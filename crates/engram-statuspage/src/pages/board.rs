@@ -334,8 +334,8 @@ fn tile_spark(kind: &str, trend: &Value, owner: &Value) -> R<String> {
         return Ok(String::new());
     }
     Ok(match kind {
-        "task" => spark(&last7(at(trend, "done")?)?),
-        "note" => spark(&last7(at(trend, "notes")?)?),
+        "task" => spark_said(&last7(at(trend, "done")?)?, "완료"),
+        "note" => spark_said(&last7(at(trend, "notes")?)?, "노트"),
         "bot" => {
             let mut sum: Vec<i128> = Vec::new();
             for g in items(at(trend, "by_actor")?)? {
@@ -349,7 +349,7 @@ fn tile_spark(kind: &str, trend: &Value, owner: &Value) -> R<String> {
                     sum.iter_mut().zip(n).for_each(|(a, b)| *a += b);
                 }
             }
-            spark(&sum)
+            spark_said(&sum, "기록")
         }
         _ => String::new(),
     })
@@ -970,7 +970,15 @@ fn week_grid(d: &Value, lo: Date, today: Date) -> R<String> {
         let parts = [("일정", &events), ("할 일", &task_li), ("노트", &notes)];
         let done: Vec<String> = tasks.iter().filter(|r| r.0 == "done").map(|r| task_bujo(r.0, r.1, &r.2)).collect::<R<_>>()?;
         // 노트는 봇 작업일지로 하루 수십 개가 되어 칸을 수천 px 로 늘렸다. 완료처럼 접는다.
-        let rows: Vec<String> = parts[..2].iter().flat_map(|x| x.1.iter()).filter(|row| !done.contains(row)).cloned().collect();
+        // 오늘 칸에 밀린 일이 줄줄이 깔리면 그 칸만 길어진다. 주간에서는 한 줄로 접는다(원래 날 칸에도 같은 일이 보인다)
+        let late: Vec<String> = if day == today {
+            tasks.iter().filter(|r| r.0 == "carried").map(|r| task_bujo(r.0, r.1, &r.2)).collect::<R<_>>()?
+        } else {
+            Vec::new()
+        };
+        let rows: Vec<String> =
+            parts[..2].iter().flat_map(|x| x.1.iter()).filter(|row| !done.contains(row) && !late.contains(row)).cloned().collect();
+        let late = fold(&format!("late-{iso}"), "밀림", &late).replacen("<details ", r#"<details class="carry" "#, 1);
         let shut = fold(&format!("done-{iso}"), "완료", &done) + &fold(&format!("notes-{iso}"), "노트", &notes);
         let marks = week_marks(at(d, "routines")?, n)?;
         let state = format!(
@@ -982,28 +990,31 @@ fn week_grid(d: &Value, lo: Date, today: Date) -> R<String> {
             } else {
                 ""
             },
-            if !rows.is_empty() || !shut.is_empty() || !marks.is_empty() { "" } else { " empty" }
+            if !rows.is_empty() || !late.is_empty() || !shut.is_empty() || !marks.is_empty() { "" } else { " empty" }
         );
         let tally = parts.iter().filter(|x| !x.1.is_empty()).map(|x| format!("{} {}", x.0, x.1.len())).collect::<Vec<_>>().join(" | ");
-        let list = if !rows.is_empty() || shut.is_empty() { log(&rows, "없어요") } else { String::new() };
+        let list = if !rows.is_empty() || (shut.is_empty() && late.is_empty()) { log(&rows, "없어요") } else { String::new() };
         let head = format!("/?view=day&at={iso}");
         out += &card_opt(
             &format!("day{state}"),
             weekday_of(day),
             format!("{}{}", md_day(day), if day == today { " 오늘" } else { "" }),
-            &format!("{marks}{list}{shut}"),
+            &format!("{marks}{late}{list}{shut}"),
             Opt { head_href: Some(&head), tally: &tally, ..Opt::default() },
         );
     }
     Ok(out)
 }
 
-fn date_li(day: Date, events: &[&Value], today: Date) -> R<String> {
+/// 날짜 줄 끝에 그날 남은 할 일 수를 적는다. 이 수 이상이면 몰린 날로 보고 굵게 한다.
+const BUSY_DAY: usize = 5;
+
+fn date_li(day: Date, events: &[&Value], todo: usize, today: Date) -> R<String> {
     let cls = some_of(
         &[
             if day.weekday() >= 5 { "we" } else { "" },
             if day == today { "today" } else { "" },
-            if events.is_empty() { "blank" } else { "" },
+            if events.is_empty() && todo == 0 { "blank" } else { "" },
         ],
         " ",
     );
@@ -1014,8 +1025,12 @@ fn date_li(day: Date, events: &[&Value], today: Date) -> R<String> {
         .collect::<R<Vec<_>>>()?
         .join(" ");
     let attr = if cls.is_empty() { String::new() } else { format!(r#" class="{cls}""#) };
+    let n = match todo {
+        0 => String::new(),
+        n => format!(r#"<span class="{}">할 일 {n}</span>"#, if n >= BUSY_DAY { "n many" } else { "n" }),
+    };
     Ok(format!(
-        r#"<li{attr}><a href="{}"><span class="d">{}</span><span class="w">{}</span><span>{text}{}</span></a></li>"#,
+        r#"<li{attr}><a href="{}"><span class="d">{}</span><span class="w">{}</span><span>{text}{}</span>{n}</a></li>"#,
         e(&format!("/?view=day&at={day}")),
         day.d,
         weekday_of(day),
@@ -1031,13 +1046,20 @@ fn month_grid(d: &Value, lo: Date, hi: Date, today: Date, word: &str) -> R<Strin
         by_day.entry(ev_on(ev)?).or_default().push(ev);
     }
     let days = (0..=hi.since(lo)).map(|n| plus(lo, n)).collect::<R<Vec<_>>>()?;
+    let rows = bujo_rows(p, lo, hi, today, true)?;
+    // 날짜 줄의 할 일 수는 그날에 잡힌 열린 일만 센다. 밀린 일은 지난 날 것이라 어느 날에도 세지 않는다
+    let mut todo: IndexMap<String, usize> = IndexMap::new();
+    for r in rows.iter().filter(|r| r.0 == "open") {
+        if let Ok(Value::Str(on)) = get(r.1, "day") {
+            *todo.entry(on.clone()).or_default() += 1;
+        }
+    }
     let mut dates = String::new();
     for day in &days {
         let evs = by_day.get(day.iso().as_str()).map_or(&[][..], Vec::as_slice);
-        dates += &date_li(*day, evs, today)?;
+        dates += &date_li(*day, evs, todo.get(&day.iso()).copied().unwrap_or(0), today)?;
     }
     let dates = format!(r#"<ul class="dates">{dates}</ul><details id="blank-days"><summary>빈 날도 보기</summary></details>"#);
-    let rows = bujo_rows(p, lo, hi, today, true)?;
     let n = left_count(&rows);
     let near_end = lo <= today && today <= hi && hi.since(today) < MONTH_END_DAYS && n != 0;
     let callout = if near_end {
@@ -1210,9 +1232,9 @@ mod tests {
         )
         .unwrap();
         let me = Value::str("me");
-        assert_eq!(tile_spark("task", &trend, &me).unwrap(), spark(&[1, 2, 3, 4, 5, 6, 7]), "끝 일곱 날만");
+        assert_eq!(tile_spark("task", &trend, &me).unwrap(), spark_said(&[1, 2, 3, 4, 5, 6, 7], "완료"), "끝 일곱 날만");
         assert_eq!(tile_spark("note", &trend, &me).unwrap(), "", "전부 0 이면 선이 없다");
-        assert_eq!(tile_spark("bot", &trend, &me).unwrap(), spark(&[2, 0, 0, 0, 0, 0, 2]), "봇은 소유자를 빼고 더한다");
+        assert_eq!(tile_spark("bot", &trend, &me).unwrap(), spark_said(&[2, 0, 0, 0, 0, 0, 2], "기록"), "봇은 소유자를 빼고 더한다");
         assert_eq!(tile_spark("event", &trend, &me).unwrap(), "", "추이가 없는 칸");
         assert_eq!(tile_spark("task", &Value::Null, &me).unwrap(), "", "추이를 못 읽었으면 숫자만");
         let t = fixed_tile("/tasks", "할 일", "task");

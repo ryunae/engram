@@ -110,7 +110,7 @@ pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work
         let more = int_get(g, "more", 0)?;
         let cut = if more > 0 { format!(r#"<p class="m">더 있는 {more}건은 가져오지 않았어요</p>"#) } else { String::new() };
         blocks += &format!(
-            r#"<details id="a-{name}" class="bot" open><summary>{}</summary>{}{}{cut}<p class="m"><a href="/bots/{}">최근 7일</a></p></details>"#,
+            r#"<details id="a-{name}" class="bot" open><summary>{}</summary>{}{}{cut}<p class="m"><a href="/bots/{}">{name} 최근 7일 보기</a></p></details>"#,
             e(&head),
             flow_switch(actor, f.folded)?,
             f.html,
@@ -122,7 +122,12 @@ pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work
     } else {
         // 봇이 둘 이상일 때만 견준다
         let shares = if list.len() > 1 { format!(r#"<ul class="rates bots">{shares}</ul>"#) } else { String::new() };
-        format!(r#"{shares}<p class="m">봇이 한 일 | 봇 {}</p>{blocks}"#, list.len())
+        // 막대가 무엇을 견주는지는 막대 위에 적는다(아래에 있으면 막대를 다 본 뒤에야 읽힌다)
+        format!(
+            r#"<h2>{} 봇별 기록 <span class="c">봇 {}</span></h2>{shares}{blocks}"#,
+            if day == today { "오늘" } else { "이 날" },
+            list.len()
+        )
     };
     let cards = if day == today { work_cards(work)? } else { String::new() }; // 지금 하는 일은 오늘만 뜻이 있다
     Ok(head + &format!(r#"<div class="sheet">{cards}{}</div>"#, bare("bot", &inner)))
@@ -177,7 +182,12 @@ pub fn bots_page(groups: &Value, owner: &Value, one: bool, work: &Value) -> R<St
     } else {
         // 봇이 둘 이상일 때만 견준다. 한 봇만 보는 화면에서는 막대가 늘 꽉 차서 뜻이 없다
         let shares = if list.len() > 1 { format!(r#"<ul class="rates bots">{shares}</ul>"#) } else { String::new() };
-        format!(r#"{shares}<p class="m">최근 7일 | 봇별</p>{blocks}"#)
+        let title = if list.len() > 1 {
+            format!(r#"<h2>최근 7일 봇별 기록 <span class="c">봇 {}</span></h2>"#, list.len())
+        } else {
+            r#"<p class="m">최근 7일</p>"#.to_owned()
+        };
+        format!("{title}{shares}{blocks}")
     };
     Ok(page_head("봇이 한 일", list.len()) + &format!(r#"<div class="sheet">{}{}</div>"#, work_cards(work)?, bare("bot", &inner)))
 }
