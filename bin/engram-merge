@@ -1,0 +1,363 @@
+#!/bin/sh
+# 머지 입구. PR 을 머지한 모습(refs/pull/N/merge)을 따로 꺼내 이 맥의 bin/engram-check 를 돌리고,
+# 결과를 PR 머리 커밋에 상태 `engram-check` 로 남긴다. 통과하면 검사한 머리·바탕 그대로일 때만 머지한다.
+# 0 머지함 / 1 검사 실패 또는 머지 실패 / 2 시작 안 함.
+# 쓰는 법: bin/engram-merge <PR 번호> [gh pr merge 옵션, 기본 --merge]
+# 통과 상태 설명 "맥 검사 통과 (바탕 <7자>)" 은 bin/engram-deploy 가 배포 전에 읽는다. 모양을 바꾸면 같이 바꾼다.
+# engram-check 가 의존성 취약점 검사를 건너뛰고 통과했으면 머지는 하되 설명 끝에 " · 의존성 검사 건너뜀" 을 붙인다. engram-deploy 는 이 글이 있으면 배포하지 않는다.
+# 검사 스크립트는 PR 쪽이 아니라 지금 꺼내 둔 저장소의 것을 쓴다(PR 이 검사를 빼도 그대로 돈다).
+# GitHub 의 머지 모습이 옛 머리·옛 바탕이면 PR 을 다시 읽어 GitHub 에 새로 만들게 하고 ENGRAM_MERGE_PAUSE(기본 30)초씩
+# ENGRAM_MERGE_TRIES(기본 10)번까지 기다린다. 그래도 그대로면 지금처럼 2 로 멈춘다. 충돌이면 바로 멈춘다.
+# 시험 단계에서만 실패했고 실패한 시험이 ENGRAM_MERGE_RERUN_MAX(기본 5)개 이하면 그 시험만 한 번 다시 돌린다.
+# 다시 돌려 통과하면 머지하되 다시 돌린 시험을 출력과 상태 설명("... · 다시 돌려 통과 N개")에 남긴다. 또 실패하면 멈춘다.
+# GitHub 의 머지 모습이 옛 바탕이거나 없으면 기다리지 않고 여기서 바탕 끝과 PR 머리를 직접 합쳐(git merge-tree) 그 모습을 검사한다.
+# 합친 모습이 GitHub 가 실제로 만든 머지 커밋과 같은지는 머지 뒤에 트리를 견줘 확인하고, 다르면 상태를 failure 로 바꿔
+# bin/engram-deploy 가 배포하지 않게 한다. ENGRAM_MERGE_LOCAL=0 이면 예전처럼 GitHub 의 머지 모습만 기다린다.
+# 검사를 통과하면 "머지한 모습의 트리 + 검사 스크립트 + rustc + OS + 검사 환경변수"를 열쇠로 target/merge-logs/passed.tsv 에 적는다.
+# 다음에 같은 열쇠가 ENGRAM_MERGE_REUSE_HOURS(기본 24)시간 안에 있으면 engram-check 를 다시 돌리지 않는다(상태 설명 "... · 통과 재사용").
+# 트리가 한 글자라도 다르면 열쇠가 달라 전체 검사를 돈다. PR 커밋 경계 검사는 늘 돈다. 0 이면 끈다.
+# 다시 돌려 통과한 검사와 의존성 취약점 검사를 건너뛴 통과는 적지 않는다.
+# 검사 전에 검사 빌드 캐시(target/merge)에 남은 .o 전부를 치운다(아래 prune_merge_cache). 증분 캐시와 target 크기 상한은 bin/engram-check 가 본다.
+# 머지한 뒤에는 그 PR 브랜치를 꺼내 둔 작업 폴더(git worktree)의 target/ 를 지우고(아래 prune_pr_worktree_target),
+# 다른 작업 폴더 중 ENGRAM_MERGE_IDLE_DAYS(기본 3)일 동안 빌드가 없던 곳의 target/ 도 지운다(아래 prune_idle_worktree_targets). 못 지워도 0 으로 끝난다.
+set -eu
+# 실패한 시험만 다시 돌릴 때도 봇 토큰이 섞이지 않게 비운다(engram-check 와 같은 이유).
+unset ENGRAM_TOKEN ENGRAM_TOKEN_FILE
+[ $# -ge 1 ] || { echo "쓰는 법: bin/engram-merge <PR 번호> [gh pr merge 옵션]" >&2; exit 2; }
+pr=$1; shift
+case $pr in ''|*[!0-9]*) echo "PR 번호가 아닙니다: $pr" >&2; exit 2 ;; esac
+# 기본 머지 제목 "Merge pull request #N from <계정>/<브랜치>" 는 계정 이름이 들어가 푸시 전 금지어 검사에 걸린다. 계정 없는 제목을 쓴다.
+[ $# -gt 0 ] || set -- --merge --subject "PR #$pr 머지"
+command -v gh >/dev/null || { echo "gh 가 없습니다" >&2; exit 2; }
+top=$(git rev-parse --show-toplevel)
+check="$top/bin/engram-check"
+[ -x "$check" ] || { echo "검사 스크립트가 없습니다: $check" >&2; exit 2; }
+
+# GitHub 가 만든 머지 모습을 받는다. 충돌이 있으면 이 ref 가 없다.
+# 머지·푸시 바로 뒤에는 GitHub 가 머지 모습을 아직 옛 머리·옛 바탕으로 들고 있다. PR 을 읽으면(pulls/N) GitHub 가
+# 머지 가능 여부와 머지 모습을 새로 만든다. 그래서 바로 멈추지 않고 PR 을 다시 읽은 뒤 기다렸다 다시 본다.
+# 머리 커밋도 볼 때마다 다시 읽는다. 푸시 바로 뒤에는 gh pr view 가 옛 머리를 주므로 한 번만 읽으면 새 머지 모습과 끝까지 안 맞는다.
+ref="refs/engram-merge/$pr"
+base_tip() { git ls-remote origin "refs/heads/$base" | cut -f1; }
+drop_refs() { for r in "$ref" "$ref.head" "$ref.base"; do git update-ref -d "$r" 2>/dev/null || :; done; }
+# GitHub 의 머지 모습 대신 바탕 끝과 PR 머리를 여기서 합친다. 0 합침($ref, $mbase) / 1 못 함(예전처럼 기다린다). 충돌이면 바로 멈춘다.
+# gh pr view 가 준 머리가 PR 의 실제 머리(refs/pull/N/head)와 다르면 합치지 않는다(푸시 바로 뒤 옛 머리 읽기).
+local_merge() {
+  [ "${ENGRAM_MERGE_LOCAL:-1}" != 0 ] || return 1
+  git fetch -q origin "+refs/pull/$pr/head:$ref.head" "+refs/heads/$base:$ref.base" 2>/dev/null || return 1
+  [ "$(git rev-parse "$ref.head")" = "$head" ] || return 1
+  lbase=$(git rev-parse "$ref.base")
+  ltree=$(git merge-tree --write-tree "$lbase" "$head" 2>/dev/null) && lrc=0 || lrc=$?
+  if [ "$lrc" -eq 1 ]; then
+    drop_refs
+    echo "PR #$pr 가 바탕 브랜치($base)와 충돌합니다. 머지하지 않습니다" >&2
+    exit 2
+  fi
+  # 옛 git(2.38 전)은 --write-tree 를 모른다. 그때는 예전 길로 간다
+  [ "$lrc" -eq 0 ] || return 1
+  ltree=$(printf '%s\n' "$ltree" | head -n 1)
+  # 이 커밋은 검사하려고 여기에만 만든다(올리지 않는다). 작성자는 맥의 git 설정과 무관하게 고정한다
+  lcommit=$(GIT_AUTHOR_NAME=engram-merge GIT_AUTHOR_EMAIL=engram-merge@example.invalid \
+    GIT_COMMITTER_NAME=engram-merge GIT_COMMITTER_EMAIL=engram-merge@example.invalid \
+    git commit-tree "$ltree" -p "$lbase" -p "$head" -m "engram-merge: PR #$pr 를 여기서 합친 모습") || return 1
+  git update-ref "$ref" "$lcommit"
+  mbase=$lbase
+}
+tries=${ENGRAM_MERGE_TRIES:-10}
+pause=${ENGRAM_MERGE_PAUSE:-30}
+try=1
+while :; do
+  view=$(gh pr view "$pr" --json state,isDraft,headRefOid,baseRefName,headRefName --jq '[.state, .isDraft, .headRefOid, .baseRefName, .headRefName] | @tsv') || exit 2
+  IFS='	' read -r state draft head base hbranch <<EOF
+$view
+EOF
+  [ "$state" = OPEN ] || { echo "PR #$pr 가 열려 있지 않습니다($state)" >&2; exit 2; }
+  [ "$draft" = false ] || { echo "PR #$pr 가 draft 입니다. 준비되면 다시 도세요" >&2; exit 2; }
+  if git fetch -q origin "+refs/pull/$pr/merge:$ref" 2>/dev/null; then
+    mbase=$(git rev-parse "$ref^1")
+    mhead=$(git rev-parse "$ref^2")
+    if [ "$mhead" != "$head" ]; then why="옛 머리 커밋"
+    elif [ "$(base_tip)" != "$mbase" ]; then why="옛 바탕 브랜치($base)"
+    else break
+    fi
+  else
+    why="없음"
+  fi
+  if local_merge; then
+    echo "GitHub 의 머지 모습이 $why 이라 여기서 직접 합쳐 검사합니다(바탕 $(echo "$mbase" | cut -c1-7))" >&2
+    break
+  fi
+  mergeable=$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq '.mergeable') || mergeable=
+  [ "$mergeable" != false ] || { echo "PR #$pr 가 바탕 브랜치($base)와 충돌합니다. 머지하지 않습니다" >&2; exit 2; }
+  if [ "$try" -ge "$tries" ]; then
+    echo "머지 모습이 ${tries}번 기다려도 $why 입니다. 잠시 뒤 다시 도세요" >&2
+    exit 2
+  fi
+  echo "머지 모습이 아직 $why 입니다. GitHub 에 다시 만들게 하고 ${pause}초 뒤 다시 봅니다($try/$tries)" >&2
+  sleep "$pause"
+  try=$((try + 1))
+done
+
+status() { # <state> <설명>
+  gh api -X POST "repos/{owner}/{repo}/statuses/$head" -f state="$1" -f context=engram-check -f description="$2" >/dev/null ||
+    echo "상태를 남기지 못했습니다($1)" >&2
+}
+
+# 검사 체크아웃은 늘 같은 자리에 두고 빌드 캐시도 따로 쓴다. 시험 코드는 env!("CARGO_MANIFEST_DIR") 로
+# 체크아웃 경로를 빌드 결과에 박는데, cargo 는 경로만 바뀐 것을 다시 빌드할 까닭으로 보지 않는다.
+# 그래서 매번 다른 임시 폴더에서 원래 저장소의 target 을 같이 쓰면, 지운 폴더 경로가 박힌 결과가 남아
+# 다음 검사가 NotFound 로 모두 실패했다(#4384).
+wt="$top/target/merge-wt"
+[ ! -e "$wt" ] || { echo "다른 머지 검사가 돌고 있거나 지난 검사가 남았습니다: $wt (안 돌고 있으면 git worktree remove --force 로 치우세요)" >&2; exit 2; }
+# 기록은 임시 폴더가 아니라 저장소의 target/merge-logs 에 둔다. 임시 폴더는 맥을 다시 켜면 비워져
+# 어느 시험이 왜 흔들렸는지 뒤에 볼 수 없었다. 30일 넘은 기록은 여기서 지운다.
+logs="$top/target/merge-logs"
+mkdir -p "$logs"
+find "$logs" -type f -name 'engram-merge-*' -mtime +30 -delete 2>/dev/null || :
+log=$(mktemp "$logs/engram-merge-$pr.$(date +%Y%m%d-%H%M%S).XXXXXX")
+cleanup() { git worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"; drop_refs; }
+trap cleanup EXIT INT TERM
+git worktree add -q --detach "$wt" "$ref"
+
+# 검사 빌드 캐시(target/merge)의 남은 중간 파일을 치운다. 맥 dev 빌드는 디버그 정보를 켜면 split-debuginfo 기본값이 unpacked 라
+# rustc 가 디버그 정보를 담은 목적 파일(*.rcgu.o)을 링크 뒤에도 debug/deps 에 남긴다(리눅스는 off 라 지운다).
+# 코드가 바뀌어 코드 묶음(CGU) 이름이 바뀌면 새 .o 가 생기고 옛 .o 는 아무도 지우지 않는다(cargo 는 target 을 청소하지 않는다).
+# 7일 넘은 것만 지우던 때 이틀 만에 94만 개가 쌓여, 시험 실행 파일 하나를 띄우는 데 0.7초에서 11초로,
+# 증분 빌드가 8초에서 3분으로 늘었다(11/26, 검사 한 번 6분 → 25분). 그래서 Cargo.toml 이 dev 디버그 정보를 끄고,
+# 여기서는 나이를 보지 않고 debug/deps/*.o 를 모두 지운다. 이 캐시로는 한 번에 검사 하나만 돌아(위 $wt) 쓰는 중인 .o 가 없다.
+# 지운 .o 를 쓰던 실행 파일은 그대로 돈다(디버거가 줄 번호를 못 찾을 뿐이다).
+# debug/incremental 은 여기서 보지 않는다. 7일 넘은 것만 지우던 규칙은 검사가 하루 8~9번 돌아 옛 폴더가 계속 쌓여서(12/2, 53GB)
+# bin/engram-check 가 「최근 통과한 검사 몇 번 동안 안 쓴 것」으로 지운다. ENGRAM_MERGE_KEEP_DAYS=0 이면 .o 청소를 끈다(다른 숫자는 뜻이 없다).
+# 치운 뒤 deps 에 남은 파일 수를 찍고 ENGRAM_MERGE_DEPS_WARN(기본 20000)개를 넘으면 경고한다(지우지는 않는다. .o 밖의 것은 빌드 결과다).
+# 지우는 범위가 target/merge 밖으로 새지 않게 실제 경로를 확인하고 심볼릭 링크는 따라가지 않는다.
+prune_merge_cache() {
+  days=${ENGRAM_MERGE_KEEP_DAYS:-1}
+  case $days in ''|*[!0-9]*) echo "ENGRAM_MERGE_KEEP_DAYS 가 숫자가 아닙니다($days). 빌드 캐시를 치우지 않습니다" >&2; return 0 ;; esac
+  [ "$days" -gt 0 ] || return 0
+  cache="$top/target/merge"
+  [ -d "$cache" ] || return 0
+  if [ -L "$top/target" ] || [ -L "$cache" ] || [ -L "$cache/debug" ]; then
+    echo "빌드 캐시 경로에 심볼릭 링크가 있어 치우지 않습니다: $cache" >&2
+    return 0
+  fi
+  real=$(cd -P "$cache" && pwd) || return 0
+  [ "$real" = "$(cd -P "$top" && pwd)/target/merge" ] || { echo "빌드 캐시 실제 경로가 다릅니다($real). 치우지 않습니다" >&2; return 0; }
+  objs=0
+  if [ -d "$real/debug/deps" ] && [ ! -L "$real/debug/deps" ]; then
+    objs=$(find "$real/debug/deps" -xdev -type f -name '*.o' -print -delete 2>/dev/null | wc -l | tr -d ' ')
+  fi
+  # 치운 뒤 deps 에 남은 파일 수를 늘 찍고, ENGRAM_MERGE_DEPS_WARN(기본 20000, 0 이면 끔)개를 넘으면 경고한다.
+  # 정상은 몇천 개다. 넘었다면 .o 말고 다른 것이 쌓이는 중이라, 검사가 느려지기 전에 여기서 드러나게 한다.
+  left=0
+  if [ -d "$real/debug/deps" ] && [ ! -L "$real/debug/deps" ]; then
+    left=$(find "$real/debug/deps" -xdev -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')
+  fi
+  echo "빌드 캐시 청소: .o ${objs}개 지움, deps 에 남은 파일 ${left}개 ($real)"
+  warn=${ENGRAM_MERGE_DEPS_WARN:-20000}
+  case $warn in ''|*[!0-9]*) warn=20000 ;; esac
+  if [ "$warn" -gt 0 ] && [ "$left" -gt "$warn" ]; then
+    echo "!!! 주의: 검사 빌드 캐시 deps 에 파일이 ${left}개 있습니다(기준 ${warn}개). 검사가 느려집니다. 무엇이 쌓이는지 보고, 급하면 검사가 안 도는 때 cargo clean --target-dir \"$cache\" 로 비우세요(다음 검사 한 번은 전체 빌드) !!!" >&2
+  fi
+}
+prune_merge_cache
+
+status pending "맥에서 검사 중 (바탕 $(echo "$mbase" | cut -c1-7))"
+echo "PR #$pr 검사: 머리 $(echo "$head" | cut -c1-7), 바탕 $(echo "$mbase" | cut -c1-7). 기록: $log"
+# PR 커밋(작성자 이메일, 메시지, 더한 줄)을 먼저 본다. pre-push 훅은 원격에 있는 커밋을 빼고 보므로
+# 클라우드에서 밀어 올린 커밋은 여기서만 걸린다. 검사 도구는 PR 쪽이 아니라 지금 저장소의 것을 쓴다.
+bnd=$(cd "$top" && cargo run -q --locked -p engram-ops --bin check-boundary -- --commits "$mbase..$head" 2>&1) && rc=0 || rc=$?
+printf '%s\n' "$bnd" >"$log"
+if [ "$rc" -ne 0 ]; then
+  printf '%s\n' "$bnd" | tail -n 40
+  status failure "PR 커밋 경계 검사 실패. 기록: $(basename "$log")"
+  echo "PR 커밋 경계 검사 실패. 머지하지 않습니다. 기록: $log" >&2
+  exit 1
+fi
+# PR 제목과 본문도 같은 규칙으로 본다. 공개 저장소에서는 PR 글도 누구나 읽는데 커밋 검사는 그 글을 보지 않는다.
+# 걸리면 PR 글을 고친 뒤 다시 돈다. 고치기 전 글은 PR 의 수정 기록에 남으니 그것도 지운다.
+ptext=$(gh pr view "$pr" --json title,body --jq '.title, .body') || { echo "PR #$pr 의 제목과 본문을 읽지 못했습니다" >&2; exit 2; }
+bnd=$(cd "$top" && printf '%s\n' "$ptext" | cargo run -q --locked -p engram-ops --bin check-boundary -- --stdin 2>&1) && rc=0 || rc=$?
+printf '%s\n' "$bnd" >>"$log"
+if [ "$rc" -ne 0 ]; then
+  printf '%s\n' "$bnd" | tail -n 40
+  status failure "PR 글 경계 검사 실패. 기록: $(basename "$log")"
+  echo "PR 제목이나 본문이 경계 검사에 걸렸습니다(stdin:줄 = 제목이 1줄). 머지하지 않습니다. 기록: $log" >&2
+  exit 1
+fi
+failed="$log.failed"
+note=
+
+# 같은 내용 통과 재사용. 열쇠가 같으면 engram-check 가 보는 것(파일 전부, 검사 스크립트, 컴파일러, OS, 검사 환경변수)이 같다.
+# 시간이 지나면 달라지는 것(취약점 권고 DB, Chrome·Postgres 판)은 열쇠에 없어서 ENGRAM_MERGE_REUSE_HOURS 로 나이를 묶는다.
+passed="$logs/passed.tsv"
+tree=$(git rev-parse "$ref^{tree}")
+key=$({
+  echo "$tree"
+  git hash-object "$check"
+  (cd "$wt" && rustc -Vv 2>/dev/null) || echo "rustc 없음"
+  uname -srm
+  echo "audit=${ENGRAM_CHECK_AUDIT:-1} jobs=${ENGRAM_CHECK_JOBS:-2}"
+} | git hash-object --stdin)
+hours=${ENGRAM_MERGE_REUSE_HOURS:-24}
+case $hours in ''|*[!0-9]*) echo "ENGRAM_MERGE_REUSE_HOURS 가 숫자가 아닙니다($hours). 통과를 재사용하지 않습니다" >&2; hours=0 ;; esac
+now=$(date +%s)
+hit=
+if [ "$hours" -gt 0 ] && [ -f "$passed" ]; then
+  hit=$(awk -F'\t' -v k="$key" -v min=$((now - hours * 3600)) '$1 == k && $2 + 0 >= min { l = $0 } END { if (l != "") print l }' "$passed")
+fi
+if [ -n "$hit" ]; then
+  IFS='	' read -r _ at opr ohead obase olog <<EOF
+$hit
+EOF
+  note=" · 통과 재사용"
+  echo "같은 내용(트리 $(echo "$tree" | cut -c1-7))이 $(( (now - at) / 60 ))분 전에 통과했습니다(PR #$opr, 머리 $ohead, 바탕 $obase, 기록 $olog). 검사를 다시 돌리지 않습니다" | tee -a "$log"
+elif (cd "$wt" && ENGRAM_CHECK_FAILED="$failed" CARGO_TARGET_DIR="$top/target/merge" "$check") 2>&1 | tee -a "$log" | tail -n 40 && \
+   tail -n 1 "$log" | grep -q '모두 통과'; then
+  # 고스란히 통과한 것만 적는다. 나이 넘은 줄은 이때 버린다
+  if [ "$hours" -gt 0 ] && [ "$(tail -n 1 "$log")" = "engram-check: 모두 통과" ]; then
+    { [ ! -f "$passed" ] || awk -F'\t' -v min=$((now - hours * 3600)) '$2 + 0 >= min' "$passed"
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$key" "$(date +%s)" "$pr" "$(echo "$head" | cut -c1-7)" "$(echo "$mbase" | cut -c1-7)" "$(basename "$log")"
+    } >"$passed.new" && mv "$passed.new" "$passed" || echo "통과 기록을 남기지 못했습니다: $passed" >&2
+  fi
+else
+  # 시험 단계에서 실패한 시험만 한 번 다시 돌린다. 모양·clippy·빌드 실패는 목록이 비어 그대로 멈춘다.
+  # 목록은 PR 시험이 찍은 글에서 오므로 cargo 인자와 시험 이름에 쓰는 글자만 받는다.
+  n=$( [ -s "$failed" ] && wc -l <"$failed" | tr -d ' ' || echo 0)
+  bad=$(grep -cv "$(printf '^[A-Za-z0-9_ -]*\t[A-Za-z0-9_:]*$')" "$failed" 2>/dev/null || :)
+  if [ "$n" -eq 0 ] || [ "$n" -gt "${ENGRAM_MERGE_RERUN_MAX:-5}" ] || [ "${bad:-0}" -ne 0 ]; then
+    [ "$n" -eq 0 ] || echo "실패한 시험 ${n}개(다시 돌리는 상한 ${ENGRAM_MERGE_RERUN_MAX:-5}개, 못 읽은 줄 ${bad:-0}개)라 다시 돌리지 않습니다" >&2
+    status failure "맥 검사 실패. 기록: $(basename "$log")"
+    echo "검사 실패. 머지하지 않습니다. 기록: $log" >&2
+    exit 1
+  fi
+  echo "=== 실패한 시험 ${n}개만 한 번 다시 돌립니다(흔들림 의심) ===" | tee -a "$log"
+  sed 's/^/  /' "$failed" | tee -a "$log"
+  again=
+  tab=$(printf '\t')
+  while IFS="$tab" read -r args name; do
+    # shellcheck disable=SC2086 # args 는 cargo 가 찍은 "-p <크레이트> --test <이름>" 이다. 나눠 넘긴다
+    if [ -n "$name" ]; then
+      (cd "$wt" && CARGO_TARGET_DIR="$top/target/merge" cargo test -j 4 --locked $args -- --exact "$name") </dev/null >>"$log" 2>&1 || again="$again $args:$name"
+    else
+      (cd "$wt" && CARGO_TARGET_DIR="$top/target/merge" cargo test -j 4 --locked $args) </dev/null >>"$log" 2>&1 || again="$again $args"
+    fi
+  done <"$failed"
+  if [ -n "$again" ]; then
+    status failure "맥 검사 실패(다시 돌려도 실패 ${n}개 중 일부). 기록: $(basename "$log")"
+    echo "다시 돌려도 실패:$again" | tee -a "$log" >&2
+    echo "검사 실패. 머지하지 않습니다. 기록: $log" >&2
+    exit 1
+  fi
+  note=" · 다시 돌려 통과 ${n}개"
+  {
+    echo "!!! 처음엔 실패했다가 다시 돌려 통과한 시험(흔들리는 시험, 고칠 것) !!!"
+    sed 's/^/  /' "$failed"
+  } | tee -a "$log" >&2
+fi
+# 의존성 취약점 검사를 건너뛴 통과는 상태 설명에 남긴다. engram-check 는 건너뛸 때 주의 줄을 찍고 통과하면 마지막 줄에도 적는다.
+# 다시 돌려 통과한 검사는 마지막 줄이 없으므로 기록 전체에서 engram-check 가 찍은 줄을 찾는다. 통과를 재사용한 기록에는 이 줄이 없다
+if grep -q '^engram-check: .*의존성 취약점 검사.*건너' "$log"; then
+  note="$note · 의존성 검사 건너뜀"
+  echo "주의: 의존성 취약점 검사를 건너뛴 통과입니다. 상태 설명에 남깁니다. bin/engram-deploy 는 이 머지를 배포하지 않습니다" >&2
+fi
+status success "맥 검사 통과 (바탕 $(echo "$mbase" | cut -c1-7))$note"
+
+# 검사하는 동안 바탕 브랜치가 움직였으면 검사한 모습과 달라지므로 머지하지 않는다.
+[ "$(base_tip)" = "$mbase" ] || { echo "검사하는 동안 바탕 브랜치($base)가 움직였습니다. 다시 도세요" >&2; exit 1; }
+gh pr merge "$pr" --match-head-commit "$head" "$@" || exit 1
+echo "PR #$pr 머지함"
+# GitHub 가 만든 머지 커밋이 검사한 모습과 같은 트리인지 본다. 여기서 직접 합친 모습을 검사했을 때 이것이 마지막 확인이다.
+# 다르면 이미 머지는 됐으므로 상태를 failure 로 바꿔 bin/engram-deploy 가 이 커밋을 배포하지 않게 한다.
+if git fetch -q origin "+refs/heads/$base:$ref.base" 2>/dev/null &&
+   [ "$(git rev-parse -q --verify "$ref.base^1" 2>/dev/null)" = "$mbase" ] &&
+   [ "$(git rev-parse -q --verify "$ref.base^2" 2>/dev/null)" = "$head" ]; then
+  got=$(git rev-parse "$ref.base^{tree}")
+  if [ "$got" != "$tree" ]; then
+    status failure "머지 결과가 검사한 모습과 다름 (검사 $(echo "$tree" | cut -c1-7), 머지 $(echo "$got" | cut -c1-7))"
+    echo "!!! 머지된 커밋의 트리($got)가 검사한 트리($tree)와 다릅니다. 배포하지 말고 main 에서 bin/engram-check 를 돌리세요 !!!" >&2
+    exit 1
+  fi
+  echo "머지 결과가 검사한 모습과 같습니다(트리 $(echo "$tree" | cut -c1-7))"
+else
+  echo "주의: 머지 커밋을 읽지 못해 검사한 모습과 같은지 확인하지 못했습니다(--merge 가 아닌 머지거나 바탕이 더 움직임)" >&2
+fi
+
+# <폴더> 아래를 작업 폴더(cwd)로 둔 cargo·rustc·bin/engram-check 프로세스가 있나. 0 있다(또는 볼 수 없다) / 1 없다.
+# cargo 는 시험 실행 파일이 도는 동안에도 부모로 살아 있어서 빌드와 시험이 함께 잡힌다.
+wt_busy() {
+  pids=$({ pgrep -x cargo; pgrep -x rustc; pgrep -f 'bin/engram-check'; } 2>/dev/null | tr '\n' ',')
+  [ -n "$pids" ] || return 1
+  lsof=$(command -v lsof) || lsof=/usr/sbin/lsof
+  [ -x "$lsof" ] || return 0
+  "$lsof" -a -p "${pids%,}" -d cwd -Fn 2>/dev/null |
+    P="n$1" awk '$0 == ENVIRON["P"] || index($0, ENVIRON["P"] "/") == 1 { f = 1 } END { exit !f }'
+}
+# 머지된 PR 브랜치를 꺼내 둔 작업 폴더(git worktree)의 target/ 만 지운다. 작업 폴더마다 target 을 따로 쓰므로(#4384)
+# 머지 뒤에는 그 폴더의 빌드 결과가 디스크만 차지한다. 작업 폴더, 소스, 브랜치는 그대로 둔다.
+# 이 저장소($top)와 그 target 아래(merge, merge-wt, merge-logs)는 건드리지 않는다. target 이 심볼릭 링크면 두고,
+# 그 폴더에서 빌드·시험이 돌고 있으면 건너뛴다. 꺼내 둔 폴더나 target 이 없으면 아무것도 하지 않는다.
+# 머지는 이미 끝났으므로 여기서 무엇이 실패해도 종료 코드는 바꾸지 않는다.
+prune_pr_worktree_target() {
+  [ -n "$hbranch" ] || return 0
+  pw=$(git -C "$top" worktree list --porcelain 2>/dev/null |
+    awk -v b="branch refs/heads/$hbranch" '/^worktree / { p = substr($0, 10) } $0 == b { print p; exit }')
+  [ -n "$pw" ] || return 0
+  pw=$(cd -P "$pw" 2>/dev/null && pwd) || return 0
+  rtop=$(cd -P "$top" && pwd) || return 0
+  ptarget="$pw/target"
+  # 이 저장소 자체, 이 저장소의 target 아래, 이 저장소를 품은 target 은 지우지 않는다
+  case $pw/ in "$rtop/" | "$rtop/target/"*) return 0 ;; esac
+  case $rtop/ in "$ptarget/"*) return 0 ;; esac
+  if [ -L "$ptarget" ]; then
+    echo "머지된 작업 폴더의 target 이 심볼릭 링크라 두었습니다: $ptarget" >&2
+    return 0
+  fi
+  [ -d "$ptarget" ] || return 0
+  if wt_busy "$pw"; then
+    echo "머지된 작업 폴더에서 빌드·시험이 돌고 있어(또는 볼 수 없어) target 을 두었습니다: $ptarget" >&2
+    return 0
+  fi
+  if perr=$(rm -rf "$ptarget" 2>&1); then
+    echo "머지된 작업 폴더의 target 을 지웠습니다: $ptarget"
+  else
+    echo "주의: 머지된 작업 폴더의 target 을 다 지우지 못했습니다: $ptarget ($(printf '%s\n' "$perr" | tail -n 1)). 머지는 끝났습니다" >&2
+  fi
+  return 0
+}
+prune_pr_worktree_target || echo "주의: 머지된 작업 폴더의 target 청소가 실패했습니다. 머지는 끝났습니다" >&2
+
+# 이 저장소에 딸린 다른 작업 폴더(git worktree)들의 target/ 중 ENGRAM_MERGE_IDLE_DAYS(기본 3, 0 이면 끔)일 동안 빌드가 없던 것을 지운다.
+# 머지된 PR 의 작업 폴더만 치우던 때, 브랜치를 바꿔 쓰거나 PR 없이 끝난 작업 폴더의 target 이 그대로 남아 쌓였다(12/2).
+# 「빌드가 없었다」는 target 아래 3단(target, debug, deps·.fingerprint/<단위>·incremental/<크레이트> 등) 중
+# 그 기간 안에 바뀐 것이 하나도 없다는 뜻이다. cargo 가 무엇을 다시 빌드하면 이 중 하나가 바뀐다.
+# 지키는 것은 prune_pr_worktree_target 과 같다: 이 저장소와 그 target 아래, 이 저장소를 품은 target, 심볼릭 링크,
+# 빌드·시험이 돌고 있는 폴더는 건너뛴다. 작업 폴더, 소스, 브랜치는 그대로 둔다. 작업 폴더가 사라진 등록은 건너뛴다.
+prune_idle_worktree_targets() {
+  idle=${ENGRAM_MERGE_IDLE_DAYS:-3}
+  case $idle in ''|*[!0-9]*) echo "ENGRAM_MERGE_IDLE_DAYS 가 숫자가 아닙니다($idle). 작업 폴더 target 을 치우지 않습니다" >&2; return 0 ;; esac
+  [ "$idle" -gt 0 ] || return 0
+  rtop=$(cd -P "$top" && pwd) || return 0
+  git -C "$top" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | while IFS= read -r pw; do
+    pw=$(cd -P "$pw" 2>/dev/null && pwd) || continue
+    ptarget="$pw/target"
+    case $pw/ in "$rtop/" | "$rtop/target/"*) continue ;; esac
+    case $rtop/ in "$ptarget/"*) continue ;; esac
+    [ -d "$ptarget" ] && [ ! -L "$ptarget" ] || continue
+    if [ -n "$(find "$ptarget" -xdev -maxdepth 3 -mtime -"$idle" -print 2>/dev/null | head -n 1)" ]; then
+      continue
+    fi
+    if wt_busy "$pw"; then
+      echo "작업 폴더에서 빌드·시험이 돌고 있어(또는 볼 수 없어) target 을 두었습니다: $ptarget" >&2
+      continue
+    fi
+    sz=$(du -sk "$ptarget" 2>/dev/null | cut -f1)
+    if perr=$(rm -rf "$ptarget" 2>&1); then
+      echo "${idle}일 동안 빌드가 없던 작업 폴더의 target 을 지웠습니다: $ptarget ($(( (${sz:-0} + 524288) / 1048576 ))GB)"
+    else
+      echo "주의: 작업 폴더의 target 을 다 지우지 못했습니다: $ptarget ($(printf '%s\n' "$perr" | tail -n 1))" >&2
+    fi
+  done
+  return 0
+}
+prune_idle_worktree_targets || echo "주의: 작업 폴더 target 청소가 실패했습니다. 머지는 끝났습니다" >&2
+case $note in *"다시 돌려 통과"*) echo "주의: 흔들린 시험을 다시 돌려 통과시켰습니다. 목록: $failed" >&2 ;; esac

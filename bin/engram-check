@@ -1,0 +1,228 @@
+#!/bin/sh
+# 머지 전에 이 맥에서 도는 검사. GitHub Actions 를 대신한다(11/17). 하나라도 실패하면 거기서 멈춘다. 전체 약 10분.
+# 차례: 모양 → 경계 → 의존성 취약점 → clippy → 모듈 뺀 빌드 clippy → 시험.
+# 모델 서버 시험은 따로 돈다(README 「확인」).
+# ENGRAM_CHECK_FAILED=<파일> 이면 시험 단계에서 실패한 시험을 줄마다 "<cargo test 인자>TAB<시험 이름>" 으로 적는다.
+# 이름을 못 읽은 실패(시험 실행 파일이 죽음 등)는 이름 칸을 비운다(그 실행 파일 전체). bin/engram-merge 가 이것만 한 번 다시 돌린다.
+# 시험 단계는 check-tests(engram-ops)가 한 번 빌드한 시험 실행 파일을 ENGRAM_CHECK_JOBS(기본 2)개씩 함께 돌린다.
+# ENGRAM_CHECK_JOBS=1 이면 예전처럼 cargo test 하나로 하나씩 돌린다(되돌리는 길).
+# 의존성 취약점 단계는 cargo audit(RustSec)이 Cargo.lock 을 본다. 취약점이 있으면 멈춘다(관리 안 됨 같은 경고는 찍기만 한다).
+# cargo-audit 이 없거나, 권고 DB 를 한 번도 못 받은 채 망이 끊겼으면 건너뛰고 마지막 줄에 그 사실을 적는다.
+# DB 갱신만 실패했으면 받아 둔 DB 로 본다. ENGRAM_CHECK_AUDIT=0 이면 이 단계를 건너뛴다.
+# 고칠 수 없는 권고를 넘기려면 .cargo/audit.toml 의 [advisories] ignore 에 번호와 이유를 적는다.
+# 빌드 캐시가 쌓이지 않게 검사가 스스로 치운다(12/2, 맥 SSD 가 target 85GB 로 찼음). 셋 다 0 이면 끈다.
+#   시작: 디스크 남은 공간이 ENGRAM_CHECK_MIN_FREE_GB(기본 30)GB 보다 적으면 크게 경고한다(멈추지는 않는다).
+#   통과: 쓰는 빌드 캐시(CARGO_TARGET_DIR, 없으면 ./target)의 증분 캐시 폴더 중 최근 통과한 검사
+#         ENGRAM_CHECK_INC_RUNS(기본 3)번 동안 아무도 쓰지 않은 것을 지운다(아래 prune_incremental).
+#   끝(통과·실패): 저장소 target(release 뺌)이 ENGRAM_CHECK_TARGET_MAX_GB(기본 30)GB 를 넘으면 debug·testkit-bins 를 비운다(아래 cap_target).
+#   치운 결과는 「모두 통과」 줄 앞에 찍는다(bin/engram-merge 가 마지막 줄을 본다).
+set -eu
+# 봇 토큰(ENGRAM_TOKEN·ENGRAM_TOKEN_FILE)은 시험이 띄우는 시험용 API 에 보내면 bad_token 이다. 세션 환경에 있어도 비운다.
+unset ENGRAM_TOKEN ENGRAM_TOKEN_FILE
+cd "$(git rev-parse --show-toplevel)"
+target_dir=${CARGO_TARGET_DIR:-$PWD/target}
+case $target_dir in /*) ;; *) target_dir=$PWD/$target_dir ;; esac
+
+gb() { echo $(( ($1 + 524288) / 1048576 )); } # KB → GB(반올림)
+num() { case $1 in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; } # <값> <기본값>
+
+# <폴더> 안의 파일을 cargo·rustc·clippy-driver 가 잡고 있나(작업 폴더, 연 파일, cargo 의 .cargo-lock). 0 잡음(또는 볼 수 없음) / 1 아님.
+# 이 검사의 cargo 는 다 끝난 뒤에 부르므로, 잡혀 있으면 다른 빌드(사람·다른 작업 폴더)다.
+busy_under() {
+  pids=$({ pgrep -x cargo; pgrep -x rustc; pgrep -x clippy-driver; } 2>/dev/null | tr '\n' ',')
+  [ -n "$pids" ] || return 1
+  lsof=$(command -v lsof) || lsof=/usr/sbin/lsof
+  [ -x "$lsof" ] || return 0
+  "$lsof" -p "${pids%,}" -Fn 2>/dev/null |
+    P="n$1" awk '$0 == ENVIRON["P"] || index($0, ENVIRON["P"] "/") == 1 { f = 1 } END { exit !f }'
+}
+
+# 디스크가 모자라면 빌드가 중간에 「No space left on device」로 죽고, 그 전에 맥 전체가 느려진다. 미리 크게 알린다.
+disk_warn() {
+  min=$(num "${ENGRAM_CHECK_MIN_FREE_GB:-30}" 30)
+  [ "$min" -gt 0 ] || return 0
+  d=$target_dir
+  while [ ! -d "$d" ]; do d=$(dirname "$d"); done
+  free=$(df -Pk "$d" 2>/dev/null | awk 'NR == 2 { print $4 }')
+  case $free in ''|*[!0-9]*) return 0 ;; esac
+  [ "$free" -lt $((min * 1048576)) ] || return 0
+  echo "!!! 주의: 디스크 남은 공간이 $(gb "$free")GB 입니다(기준 ${min}GB). 빌드가 중간에 죽을 수 있습니다. du -sh target/* 와 작업 폴더들의 target 을 보세요 !!!" >&2
+}
+
+# 증분 캐시(<빌드 캐시>/debug/incremental/<크레이트>-<해시>)는 rustc 가 빌드 설정(의존성 판, rustc 판, feature,
+# clippy·시험·빌드)마다 해시를 달리해 새로 만들고, 옛 해시 폴더는 아무도 지우지 않는다(cargo 도 안 지운다).
+# 예전엔 bin/engram-merge 가 7일 넘게 안 바뀐 것만 지웠는데 검사가 하루 8~9번 돌아 옛 폴더가 7일 안에 계속 쌓였다
+# (engram_cli 72벌, target/merge 53GB). 그래서 나이 대신 「최근 통과한 검사 N번 동안 쓰였나」로 본다.
+# 검사마다 시작할 때 <빌드 캐시>/.engram-check-runs/<시각>.<pid> 를 만들고, 실패하면 지운다(통과한 검사만 센다).
+# 통과하면 최근 N개 중 가장 오래된 기록보다 뒤에 바뀌지 않은 크레이트 폴더를 지운다. rustc 는 그 크레이트를
+# 다시 컴파일할 때만 폴더를 바꾸므로, 이번에 바뀌지 않아 다시 컴파일되지 않은 크레이트 폴더도 N번이 지나면 지워진다.
+# 그 크레이트가 나중에 바뀌면 그때 한 번만 증분 없이 컴파일한다(다시 만들어질 뿐 결과는 같다). N=1 이 가장 빡빡하다.
+# testkit 이 따로 빌드하는 <빌드 캐시>/testkit-bins/<기능>/debug/incremental 도 같이 본다.
+# 빌드 캐시나 그 안 폴더가 심볼릭 링크면 건드리지 않고, 다른 cargo·rustc 가 그 빌드 캐시를 쓰고 있으면 건너뛴다.
+runs_dir="$target_dir/.engram-check-runs"
+run_stamp=
+start_run() {
+  [ "$(num "${ENGRAM_CHECK_INC_RUNS:-3}" 3)" -gt 0 ] || return 0
+  [ ! -L "$target_dir" ] && [ ! -L "$runs_dir" ] || return 0
+  mkdir -p "$runs_dir" 2>/dev/null || return 0
+  run_stamp="$runs_dir/$(date +%s).$$"
+  : >"$run_stamp" 2>/dev/null || run_stamp=
+}
+prune_incremental() {
+  keep=$(num "${ENGRAM_CHECK_INC_RUNS:-3}" 3)
+  [ "$keep" -gt 0 ] && [ -n "$run_stamp" ] && [ -f "$run_stamp" ] || return 0
+  # 기록 이름은 <시각>.<pid>. 새것부터 늘어놓아 keep 번째가 기준이고, 그보다 옛 기록은 지운다
+  ref=$(ls "$runs_dir" | sort -t. -k1,1nr -k2,2nr | sed -n "${keep}p")
+  ls "$runs_dir" | sort -t. -k1,1nr -k2,2nr | sed "1,${keep}d" | while IFS= read -r f; do rm -f "$runs_dir/$f"; done
+  if [ -z "$ref" ]; then
+    echo "빌드 캐시: 통과한 검사 기록이 아직 ${keep}번이 안 돼 증분 캐시를 두었습니다($target_dir)"
+    return 0
+  fi
+  if busy_under "$target_dir"; then
+    echo "빌드 캐시: 다른 빌드가 $target_dir 를 쓰고 있어(또는 볼 수 없어) 증분 캐시를 두었습니다" >&2
+    return 0
+  fi
+  n=0
+  for inc in "$target_dir/debug/incremental" "$target_dir"/testkit-bins/*/debug/incremental; do
+    [ -d "$inc" ] || continue
+    up=$(dirname "$inc")
+    [ ! -L "$inc" ] && [ ! -L "$up" ] && [ ! -L "$(dirname "$up")" ] || continue
+    # -type d 는 링크를 고르지 않는다(링크는 l). 링크 너머는 지우지 않는다
+    k=$(find "$inc" -xdev -mindepth 1 -maxdepth 1 -type d ! -newer "$runs_dir/$ref" -print 2>/dev/null |
+      while IFS= read -r d; do rm -rf "$d" && echo "$d"; done | wc -l | tr -d ' ')
+    n=$((n + k))
+  done
+  echo "빌드 캐시: 최근 통과한 검사 ${keep}번 동안 안 쓴 증분 캐시 폴더 ${n}개 지움($target_dir)"
+}
+
+# 저장소 target(작업 폴더에서 돌아도 본 저장소의 것) 전체가 상한을 넘으면 다시 만들 수 있는 것부터 비운다.
+# 차례: target/debug, target/testkit-bins(사람·Cursor 빌드), 그다음 target/merge/debug, target/merge/testkit-bins(머지 검사 캐시).
+# 이 검사가 쓰는 빌드 캐시 안의 것은 맨 뒤로 미루고, 검사가 실패했으면(머지 스크립트가 실패한 시험을 다시 돌린다) 비우지 않는다.
+# target/release(배포 빌드)와 target/merge-wt(검사 체크아웃)·merge-logs 는 건드리지 않고, 크기에서도 release 는 뺀다.
+# 그 폴더를 다른 cargo·rustc 가 쓰고 있거나 심볼릭 링크면 건너뛴다. 다 비워도 넘으면 크게 경고한다.
+cap_target() { # <ok|fail>
+  max=$(num "${ENGRAM_CHECK_TARGET_MAX_GB:-30}" 30)
+  [ "$max" -gt 0 ] || return 0
+  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  case $common in */.git) ;; *) return 0 ;; esac
+  root="${common%/.git}/target"
+  [ -d "$root" ] && [ ! -L "$root" ] || return 0
+  root=$(cd -P "$root" && pwd) || return 0
+  treal=$target_dir
+  [ ! -d "$treal" ] || treal=$(cd -P "$treal" && pwd)
+  total=$(du -sk "$root" 2>/dev/null | cut -f1)
+  rel=0
+  [ ! -d "$root/release" ] || [ -L "$root/release" ] || rel=$(du -sk "$root/release" 2>/dev/null | cut -f1)
+  total=$(( $(num "$total" 0) - $(num "$rel" 0) ))
+  limit=$((max * 1048576))
+  if [ "$total" -le "$limit" ]; then
+    echo "빌드 캐시: target $(gb "$total")GB(release 뺌, 상한 ${max}GB)"
+    return 0
+  fi
+  mine= others=
+  for c in debug testkit-bins merge/debug merge/testkit-bins; do
+    case "$root/$c" in "$treal/debug" | "$treal/testkit-bins") mine="$mine $c" ;; *) others="$others $c" ;; esac
+  done
+  [ "$1" = ok ] || mine=
+  before=$total
+  for c in $others $mine; do
+    [ "$total" -gt "$limit" ] || break
+    p="$root/$c"
+    [ -d "$p" ] && [ ! -L "$p" ] && [ ! -L "$(dirname "$p")" ] || continue
+    if busy_under "$p"; then
+      echo "빌드 캐시: 다른 빌드가 쓰고 있어(또는 볼 수 없어) 두었습니다: $p" >&2
+      continue
+    fi
+    s=$(num "$(du -sk "$p" 2>/dev/null | cut -f1)" 0)
+    if rm -rf "$p" 2>/dev/null; then
+      total=$((total - s))
+      echo "빌드 캐시: target 이 상한 ${max}GB 를 넘어 $p 를 비웠습니다($(gb "$s")GB)"
+    else
+      echo "빌드 캐시: $p 를 다 비우지 못했습니다" >&2
+      total=$(( $(num "$(du -sk "$root" 2>/dev/null | cut -f1)" 0) - $(num "$rel" 0) ))
+    fi
+  done
+  if [ "$total" -gt "$limit" ]; then
+    echo "!!! 주의: target 이 $(gb "$total")GB 로 상한 ${max}GB 를 넘습니다(비우기 전 $(gb "$before")GB). du -sh $root/* 로 무엇이 큰지 보세요 !!!" >&2
+  else
+    echo "빌드 캐시: target $(gb "$before")GB → $(gb "$total")GB(release 뺌, 상한 ${max}GB)"
+  fi
+}
+
+# 통과하면 맨 끝(「모두 통과」 줄 앞)에서 치우고, 실패하면 여기서 실패한 검사 기록을 지우고 상한만 본다. 치우기가 실패해도 결과는 그대로다.
+tidy_done=
+on_exit() {
+  rc=$?
+  trap - EXIT
+  if [ -z "$tidy_done" ]; then
+    [ -z "$run_stamp" ] || rm -f "$run_stamp"
+    cap_target fail || :
+  fi
+  exit "$rc"
+}
+trap on_exit EXIT
+disk_warn || :
+start_run || :
+audit_skip=
+audit() {
+  if [ "${ENGRAM_CHECK_AUDIT:-1}" = 0 ]; then
+    audit_skip="ENGRAM_CHECK_AUDIT=0"
+  elif ! cargo audit --version >/dev/null 2>&1; then
+    audit_skip="cargo-audit 없음. 설치: cargo install cargo-audit --locked"
+  elif out=$(cargo audit -q 2>&1); then
+    [ -z "$out" ] || printf '%s\n' "$out"
+    return 0
+  elif [ ! -d "${CARGO_HOME:-$HOME/.cargo}/advisory-db" ]; then
+    # 받아 둔 DB 가 없으니 실패는 받기 실패다(받았으면 폴더가 생긴다)
+    printf '%s\n' "$out" >&2
+    audit_skip="권고 DB 를 받지 못함"
+  elif cargo audit -q --no-fetch --stale; then
+    # 받아 둔 DB 로는 통과했으니 앞의 실패는 갱신 실패다(갱신됐으면 같은 DB 라 여기서도 실패한다)
+    printf '%s\n' "$out" >&2
+    echo "engram-check: 주의: 권고 DB 를 갱신하지 못해 받아 둔 DB 로 의존성 취약점을 봤습니다" >&2
+    return 0
+  else
+    echo "engram-check: 의존성 취약점 검사 실패. 위 권고의 Solution 대로 올리거나(cargo update -p <크레이트>), 못 고치면 .cargo/audit.toml 에 이유와 함께 넘긴다" >&2
+    return 1
+  fi
+  echo "engram-check: 주의: 의존성 취약점 검사를 건너뜁니다($audit_skip)" >&2
+}
+cargo fmt --all -- --check
+cargo run -q --locked -p engram-ops --bin check-boundary -- --tracked
+audit
+cargo clippy -j 4 --workspace --all-targets --locked -- -D warnings
+# 모듈을 모두 뺀 빌드(cargo feature, engram-core module.rs)도 경고 없이 서는지. 코어가 모듈 코드를 부르면 여기서 걸린다
+cargo clippy -j 4 --locked -p engram-api -p engram-statuspage -p engram-cli -p engram-mcp -p engram-ops --bins --no-default-features -- -D warnings
+if [ "${ENGRAM_CHECK_JOBS:-2}" != 1 ]; then
+  cargo run -q --locked -p engram-ops --bin check-tests
+elif [ -z "${ENGRAM_CHECK_FAILED:-}" ]; then
+  cargo test -j 4 --workspace --exclude engram-models --no-fail-fast --locked
+else
+  : >"$ENGRAM_CHECK_FAILED"
+  out=$(mktemp "${TMPDIR:-/tmp}/engram-check-test.XXXXXX")
+  { cargo test -j 4 --workspace --exclude engram-models --no-fail-fast --locked 2>&1 && echo 0 >"$out.rc" || echo $? >"$out.rc"; } | tee "$out"
+  rc=$(cat "$out.rc")
+  # 실행 파일마다 libtest 는 끝에 "failures:" 아래 이름을 4칸 들여 적고, cargo 는 "to rerun pass `<인자>`" 를 찍는다.
+  # 마지막 "failures:" 뒤의 이름만 모은다(앞쪽 같은 머리 아래는 시험 출력이라 아무 글이나 있다)
+  awk '
+    /^ *Running / { n = 0; kept = 0; inside = 0; next }
+    /^failures:$/ { n = 0; inside = 1; next }
+    inside && /^    [^ ]+$/ { names[++n] = substr($0, 5); next }
+    /^test result: / { kept = inside ? n : 0; n = 0; inside = 0; next }
+    /to rerun pass `/ {
+      a = $0; sub(/.*to rerun pass `/, "", a); sub(/`.*/, "", a)
+      if (kept == 0) print a "\t"
+      for (i = 1; i <= kept; i++) print a "\t" names[i]
+      kept = 0
+    }' "$out" >"$ENGRAM_CHECK_FAILED"
+  rm -f "$out" "$out.rc"
+  [ "$rc" -eq 0 ] || exit "$rc"
+fi
+tidy_done=1
+prune_incremental || echo "빌드 캐시: 증분 캐시를 치우다 실패했습니다" >&2
+cap_target ok || echo "빌드 캐시: target 상한을 보다 실패했습니다" >&2
+if [ -n "$audit_skip" ]; then
+  echo "engram-check: 모두 통과(의존성 취약점 검사는 건너뜀: $audit_skip)"
+else
+  echo "engram-check: 모두 통과"
+fi

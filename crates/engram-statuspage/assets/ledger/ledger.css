@@ -1,0 +1,198 @@
+.ltabs{width:fit-content;max-width:100%;margin:0 0 var(--sp-4);overflow-x:auto}
+.ltabs a{white-space:nowrap}
+/* 폰: 탭 일곱 개가 한 줄에 다 보이게 폭을 나눠 쓴다 */
+@media (max-width:767px){.ltabs{width:100%}.ltabs a{flex:1 1 auto;justify-content:center;padding:0 var(--sp-1)}}
+.ltabs .c,.lsec h2 .c{margin-left:var(--sp-1);color:var(--text-2);font-weight:400}
+.lsheet{display:grid;gap:var(--sp-4)}
+.lsheet .card{margin:0}
+.lsheet h2{margin:0 0 var(--sp-3)}
+.lsheet h2.lh{margin:var(--sp-4) 0 var(--sp-2);font-size:var(--fs-m)}
+.lsheet p.sub{margin:0 0 var(--sp-3);color:var(--text-2);font-size:var(--fs-s)}
+.lsheet .msg{margin:var(--sp-2) 0 0;font-size:var(--fs-s);color:var(--warn)}
+.lsheet .msg.note{color:var(--text-2)}
+.lsheet .msg:empty{display:none}
+.lsheet .acts{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:0 0 var(--sp-3)}
+/* 칸·단추 모양은 공용(page.css 의 .fields·button·button.pri)을 쓴다. 여기서 높이·테두리를 다시 적지 않는다 */
+.lsheet :is(input,select){min-width:0}
+.lsheet input:is([type=checkbox],[type=radio]):not(.ldir input){width:18px;height:18px;margin:0;accent-color:var(--action)}
+.lnote{margin:0;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-m);background:var(--warn-bg);font-size:var(--fs-s)}
+.lnote.ok{background:var(--ok-bg);color:var(--text-1)}
+.lnote.bad{background:var(--danger-bg)}
+.lgrid{display:grid;gap:var(--sp-4);align-items:start}
+.lmain,.lside{min-width:0}
+@media (min-width:1200px){.lgrid{grid-template-columns:minmax(0,1fr) var(--panel-w,22rem)}.lside{position:sticky;top:var(--sp-4)}}
+.lmonth{display:flex;align-items:center;gap:var(--sp-2);margin:0 0 var(--sp-3)}
+.lmonth b{min-width:8em;text-align:center;font-size:var(--fs-m)}
+.lmrow{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);margin:0 0 var(--sp-3)}
+.lmrow .lmonth{margin:0;min-width:0}
+@media (min-width:1200px){.lgo{display:none}}
+@media (max-width:767px){.lmrow .lmonth b{min-width:6.5em}}
+.lsum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-2);margin:0 0 var(--sp-3)}
+.lsum div{display:grid;gap:2px;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-m);background:var(--fill-1);min-width:0}
+.lsum small{color:var(--text-2);font-size:var(--fs-xs)}
+.lsum b{font-size:var(--fs-m);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.lsum .lvs{font-variant-numeric:tabular-nums}
+.lsum .lvs span{white-space:nowrap}
+@media (max-width:767px){.lsum div{padding:var(--sp-2)}}
+.amt{font-variant-numeric:tabular-nums;white-space:nowrap}
+.amt.in{color:var(--ok)}
+.amt.zero{color:var(--text-2)}
+.ltxs{list-style:none;margin:0;padding:0;display:grid}
+.ltx{border-bottom:1px solid var(--line-1)}
+.ltx>:is(a,.lrv){display:grid;grid-template-columns:3.2em minmax(0,1fr) auto;align-items:center;gap:var(--sp-2);min-height:52px;padding:var(--sp-2) 0;color:inherit;text-decoration:none}
+@media (hover:hover){.ltx>a:hover{background:var(--fill-0)}}
+.ltx .ld{color:var(--text-2);font-size:var(--fs-s);font-variant-numeric:tabular-nums}
+.ltx .lw{display:grid;min-width:0}
+.ltx .lw b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ltx .lw small{color:var(--text-2);font-size:var(--fs-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ltx.void .lw b,.ltx.void .amt{text-decoration:line-through;color:var(--text-3)}
+.lbadge{display:inline-block;margin-left:var(--sp-1);padding:0 var(--sp-1);border-radius:var(--r-s);background:var(--fill-2);color:var(--text-1);font-size:var(--fs-xs);line-height:1.6}
+.lbadge.warn{background:var(--warn-bg);color:var(--warn)}
+.lbadge.off{background:var(--fill-1);color:var(--text-3)}
+.lacts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);padding:0 0 var(--sp-2) 3.6em}
+.lacts .lpick{display:flex;align-items:center;justify-content:center;width:var(--ctl);height:var(--ctl)}
+.ltx.busy{opacity:.5}
+form.ladd{display:grid;gap:var(--sp-3);margin:0}
+form.ladd label,form.lopen label,form.lvoid label,form.lunlock label,.lfix label{display:grid;gap:var(--sp-1);font-size:var(--fs-s);color:var(--text-2)}
+form.ladd :is(input,select),form.lopen input,form.lvoid input,form.lunlock input,.lfix :is(select,input){width:100%}
+form.ladd input[name=amount]{font-size:var(--fs-l);font-variant-numeric:tabular-nums}
+.ldir{width:100%}
+.ldir label{position:relative}
+.ldir label{flex:1;display:flex;align-items:center;justify-content:center;min-height:calc(var(--ctl) - 4px);border-radius:var(--r-s);color:var(--text-2);font-size:var(--fs-s);cursor:pointer}
+.ldir input{position:absolute;opacity:0;pointer-events:none}
+.ldir label:has(input:checked){background:var(--bg-overlay);color:var(--text-1);font-weight:500;box-shadow:0 0 0 1px var(--line-2)}
+.ldir label:has(input:focus-visible){outline:2px solid var(--focus)}
+.lday{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:var(--sp-2);align-items:end}
+.lday button{color:var(--text-1)}
+.lvat{margin:0}
+.lvat[open]{display:grid;gap:var(--sp-2)}
+.lvat button{justify-self:start}
+.lfix{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3) 3.6em;padding:var(--sp-3);border-radius:var(--r-m);background:var(--fill-1)}
+.ltxn .lfix{margin-left:0}
+.lfix .lrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:var(--sp-2);align-items:end}
+.lfix .lsumline{margin:0;font-size:var(--fs-s);color:var(--text-2)}
+.lfix .lsumline.bad{color:var(--danger)}
+.lfacts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--sp-1) var(--sp-3);margin:0 0 var(--sp-3)}
+.lfacts dt{color:var(--text-2);font-size:var(--fs-s)}
+.lfacts dd{margin:0;overflow-wrap:anywhere}
+.llines small{display:block;color:var(--text-3);font-size:var(--fs-xs)}
+.lsheet .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lrep tfoot th{border-top:1px solid var(--line-2)}
+.lrep tr.lhalf td{font-weight:500;background:var(--fill-0)}
+.lrep{width:100%}
+.lchart{margin:0 0 var(--sp-4);max-width:60rem}
+.lchart figcaption{display:flex;align-items:center;gap:var(--sp-1);margin:0 0 var(--sp-2);color:var(--text-2);font-size:var(--fs-xs)}
+.lchart .k{width:10px;height:10px;border-radius:var(--r-s);background:var(--lc-out)}
+.lchart .k.in{background:var(--lc-in)}
+.lchart .k.out{margin-left:var(--sp-2)}
+.lreport{--lc-in:var(--c-project);--lc-out:var(--c-task)}
+@media (prefers-color-scheme:dark){.lreport{--lc-in:color-mix(in srgb,var(--c-project) 80%,var(--bg-canvas));--lc-out:color-mix(in srgb,var(--c-task) 80%,var(--bg-canvas))}}
+.lplot{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:var(--sp-2)}
+.ly{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;color:var(--text-3);font-size:var(--fs-xs);line-height:1;font-variant-numeric:tabular-nums}
+svg.lbars{display:block;width:100%;height:10rem;overflow:visible}
+.lbars path{fill:none;stroke:var(--line-2);stroke-width:1;vector-effect:non-scaling-stroke}
+.lbars path.base{stroke:var(--line-strong)}
+.lbars .in{fill:var(--lc-in)}
+.lbars .out{fill:var(--lc-out)}
+.lx{grid-column:2;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));list-style:none;margin:var(--sp-1) 0 0;padding:0;color:var(--text-3);font-size:var(--fs-xs);text-align:center;font-variant-numeric:tabular-nums}
+.lcat{margin:0 0 var(--sp-3)}
+.lcat caption{text-align:left;font-weight:600;padding:0 0 var(--sp-1)}
+.lcat th[scope=row]{font-weight:400}
+.lcat .n{display:inline-block;min-width:9em;margin-right:var(--sp-2);overflow-wrap:anywhere}
+.lcat svg.gauge{width:min(14em,30vw);height:6px;margin:0}
+.lcat.out svg.gauge rect:not(.t){fill:var(--lc-out)}
+.lcat.in svg.gauge rect:not(.t){fill:var(--lc-in)}
+.lcat td.num{width:1%}
+@media (max-width:767px){svg.lbars{height:8rem}.lcat .n{display:block;min-width:0;margin:0}.lcat svg.gauge{display:block;width:100%;margin:2px 0}}
+.lfiles{list-style:none;margin:0 0 var(--sp-3);padding:0;display:grid;gap:var(--sp-2)}
+.lfiles li{display:flex;align-items:center;gap:var(--sp-2);justify-content:space-between}
+.lfiles a{overflow-wrap:anywhere}
+.lup{position:relative;display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m);font-size:var(--fs-s);font-weight:500;cursor:pointer}
+@media (hover:hover){.lup:hover{background:var(--fill-1)}}
+.lup:has(input:focus-visible){outline:2px solid var(--focus)}
+.lup input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+form.lvoid,form.lunlock{display:grid;gap:var(--sp-2);margin:var(--sp-3) 0 0;padding:var(--sp-3) 0 0;border-top:1px solid var(--line-1)}
+form.lvoid button,form.lunlock button{justify-self:start}
+.lblocks{list-style:none;margin:0 0 var(--sp-3);padding:0;display:grid;gap:var(--sp-2)}
+.lblocks li{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;min-height:var(--ctl)}
+.lblocks a{display:inline-flex;align-items:center;min-width:var(--ctl);min-height:var(--ctl)}
+.lblocks small{flex-basis:100%;color:var(--text-2);font-size:var(--fs-xs)}
+.lok{color:var(--ok);font-size:var(--fs-s)}
+.lok .i{vertical-align:-.15em;margin-right:2px}
+.lbad{color:var(--danger);font-size:var(--fs-s);font-weight:500}
+.lperiods{list-style:none;margin:0;padding:0;display:grid}
+.lperiods li{display:flex;align-items:center;gap:var(--sp-2);min-height:44px;border-bottom:1px solid var(--line-1)}
+.lperiods a{flex:1;align-self:stretch;display:flex;align-items:center;color:inherit;text-decoration:none}
+.lperiods a.on{font-weight:600}
+.lbals{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-3);grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr))}
+.lbal{margin:0;display:grid;gap:var(--sp-2)}
+.lbh{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 var(--sp-2);align-items:baseline}
+.lbh small{grid-column:1;color:var(--text-2);font-size:var(--fs-xs)}
+.lbh .amt{grid-column:2;grid-row:1 / span 2;font-size:var(--fs-m)}
+.lbal p.sub{margin:0}
+form.lopen{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:var(--sp-2);align-items:end}
+form.lopen .msg{grid-column:1 / -1}
+@media (max-width:767px){.lfix{margin-left:0}.lacts{padding-left:0}.lfix .lrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.lfix .lrow label:first-child{grid-column:1 / -1}form.lopen{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}form.lopen button{grid-column:1 / -1}}
+.lfix .lrows{display:grid;gap:var(--sp-2)}
+.lfix .acts{margin:0}
+/* 검토: 거래처 묶음 */
+.lgrps{list-style:none;margin:0;padding:0;display:grid}
+.lgrp{padding:var(--sp-3) 0;border-bottom:1px solid var(--line-2);display:grid;gap:var(--sp-2)}
+.lgrp:last-child{border-bottom:0;padding-bottom:0}
+.lgrp.busy{opacity:.6}
+.lgh{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--sp-2)}
+.lgh .lw{display:grid;min-width:0}
+.lgh .lw b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lgh .lw small{color:var(--text-2);font-size:var(--fs-xs)}
+.lhint{margin:0;color:var(--text-2);font-size:var(--fs-s)}
+/* 분류와 개인/사업은 폰에서도 한 줄에 나란히. 거래처 키워드 칸은 규칙을 저장하겠다고 표시했을 때만 보인다 */
+.lgform{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--sp-2)}
+.lgform>label:not(.lrule){display:grid;gap:var(--sp-1);color:var(--text-2);font-size:var(--fs-s)}
+.lgform>label select{width:100%;max-width:100%}
+.lgform .acts{margin:0}
+.lgform :is(.lrule,.lpat,.acts,.msg){grid-column:1/-1}
+.lgform>.lrule{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl);font-size:var(--fs-s)}
+.lpat input{width:100%}
+.lgform:not(:has(input[name=save]:checked)) .lpat{display:none}
+.lgrp details summary{cursor:pointer;color:var(--text-2);font-size:var(--fs-s)}
+.lrules{list-style:none;margin:0;padding:0;display:grid}
+.lrules li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--sp-2);padding:var(--sp-2) 0;border-bottom:1px solid var(--line-1)}
+.lrules .lw{display:grid;min-width:0}
+.lrules .lw small{color:var(--text-2);font-size:var(--fs-xs)}
+/* 계정 화면과 고르기 칸의 새 계정 칸 */
+.laccs{list-style:none;margin:0;padding:0;display:grid}
+.lacc{border-bottom:1px solid var(--line-1)}
+.lacc:last-child{border-bottom:0}
+.lah{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--sp-2);min-height:52px;padding:var(--sp-1) 0}
+.lah .lw{display:grid;min-width:0}
+.lah .lw b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lah .lw small{color:var(--text-2);font-size:var(--fs-xs);overflow-wrap:anywhere}
+button.licon{display:inline-flex;align-items:center;justify-content:center;width:var(--ctl);padding:0;border:0;background:none;color:var(--text-3)}
+@media (hover:hover){button.licon:hover{color:var(--text-1)}}
+.laccounts .lmain{display:grid;gap:var(--sp-4)}
+.laccoff summary{cursor:pointer;list-style:none}
+.laccoff summary::-webkit-details-marker{display:none}
+.laccoff summary h2{display:inline-flex;align-items:center;min-height:var(--ctl);margin:0}
+.laccoff[open] summary{margin:0 0 var(--sp-2)}
+form.laccnew,form.laccf,.lnewacc{display:grid;gap:var(--sp-3);margin:0}
+:is(form.laccnew,form.laccf,.lnewacc) label{display:grid;gap:var(--sp-1);font-size:var(--fs-s);color:var(--text-2)}
+:is(form.laccnew,form.laccf,.lnewacc) :is(input,select){width:100%}
+:is(form.laccnew,form.laccf,.lnewacc) :is(.acts,.sub){margin:0}
+form.laccf{padding:var(--sp-3);margin:0 0 var(--sp-3);border-radius:var(--r-m);background:var(--fill-1)}
+.lnewacc{grid-column:1 / -1;padding:var(--sp-3);border-radius:var(--r-m);background:var(--fill-1)}
+@media (min-width:768px){form.laccf,.lnewacc{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}:is(form.laccf,.lnewacc) :is(.acts,.sub,.msg){grid-column:1 / -1}}
+@media (max-width:1199px){.laccounts .lside{order:-1}}
+/* 받은 내역: 결제수단 연결 줄과 받은 줄 */
+.linst{list-style:none;margin:0;padding:0;display:grid}
+.linst li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;align-items:end;gap:var(--sp-2);padding:var(--sp-2) 0;border-bottom:1px solid var(--line-1)}
+.linst li:last-child{border-bottom:0}
+.linst .lw{display:grid;min-width:0;align-self:center}
+.linst .lw b{font-weight:500;overflow-wrap:anywhere}
+.linst .lw small{color:var(--text-2);font-size:var(--fs-xs)}
+.linst label{display:grid;gap:var(--sp-1);font-size:var(--fs-s);color:var(--text-2)}
+.linst select{width:100%}
+.linst .msg{grid-column:1 / -1}
+@media (max-width:767px){.linst li{grid-template-columns:minmax(0,1fr) auto}.linst .lw{grid-column:1 / -1}}
+.linr .lacts .lhint{flex:1 1 12em}
+/* 폰에서는 안내 글이 제 줄을 쓰고 고르기 칸, 같은 거래, 제외가 한 줄에 선다 */
+@media (max-width:767px){.linr .lacts .lhint{flex-basis:100%;order:-1}}

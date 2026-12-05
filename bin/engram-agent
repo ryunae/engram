@@ -1,0 +1,11 @@
+#!/bin/sh
+# AI 실행기 입구. launchd 의 engram-agent-jobs·report·models 는 이 스크립트를 /bin/sh 로 부른다(bin/engram-prune 과 같은 모양).
+# launchd 가 ~/engram/current/engram-agent 를 바로 띄우면 배포로 실행 파일이 바뀐 뒤 첫 실행이
+# "Launch Constraint Violation" 으로 막히고 launchd 가 작업을 내려 버린다(2026-11-30 15:42 engram-agent-jobs).
+ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+TOOL="$ROOT/current/engram-agent"
+if [ ! -x "$TOOL" ]; then
+  echo "실행 파일이 없습니다: $TOOL (릴리스를 ~/engram/current 에 먼저 배포하세요)" >&2
+  exit 1
+fi
+exec "$TOOL" "$@"

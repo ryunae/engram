@@ -1,0 +1,9 @@
+#!/bin/sh
+# 배포한 Rust 판(~/engram/current)을 쓴다. 배포가 없는 곳에서는 저장소의 bin/check-boundary 나 빌드한 것을 쓰고, 그것도 없으면 건너뛴다(머지 전에 bin/engram-check 가 본다).
+tool="${ENGRAM_HOME:-$HOME/engram}/current/check-boundary"
+top=$(git rev-parse --show-toplevel)
+[ -x "$tool" ] || tool="$top/bin/check-boundary"
+[ -x "$tool" ] || tool="$top/target/release/check-boundary"
+[ -x "$tool" ] || tool="$top/target/debug/check-boundary"
+[ -x "$tool" ] || { echo "check-boundary 가 없어 경계 검사를 건너뜁니다(cargo build -p engram-ops --bin check-boundary)" >&2; exit 0; }
+exec "$tool" --staged

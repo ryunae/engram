@@ -1,0 +1,394 @@
+/* 원고 화면(/write). 1001px 이상은 차례 | 가운데 | 패널(정보·자료·AI 가운데 하나) 세 칸. 1000px 이하는 패널이 위 줄 단추로 여는 오른쪽 서랍, 700px 이하는 가운데만 두고 차례는 왼쪽 서랍, 패널은 아래 시트다. */
+body.board main:has(.write){max-width:none}
+.write{display:grid;grid-template-columns:200px minmax(0,1fr) 280px;grid-template-rows:auto 1fr;gap:var(--sp-3) var(--sp-5);align-items:start}
+.wbar{grid-column:2;display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl)}
+.wbar>button{display:none}
+.wbar .wpath{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wbar .seg{margin-left:auto}
+.wbind{grid-column:1;grid-row:1/span 2}
+.wmid{grid-column:2;min-width:0}
+.wai,.wlib,.winfo{grid-column:3;grid-row:1/span 2}
+.wsnap,.wref{grid-column:2;min-width:0;font-size:var(--fs-s)}
+.wbind,.wai,.wlib,.winfo{position:sticky;top:var(--sp-4);max-height:calc(100dvh - 2*var(--sp-4));overflow-y:auto;font-size:var(--fs-s)}
+.whead{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);min-height:var(--ctl);font-weight:600}
+.whead h2{margin:0;font-size:var(--fs-m)}
+.whead .wclose{display:none}
+.wpath{margin:0;font-size:var(--fs-xs)}
+.wpath a{color:inherit;text-decoration:none}
+@media (hover:hover){.wpath a:hover{text-decoration:underline}}
+.wmid .dochead,.wmid form.iedit.doc{max-width:720px}
+/* 제목 위 한 줄(몇 화 · 라벨 · 진행). 글자 수 줄은 본문 아래에 붙어 쓰는 동안 늘 보인다 */
+.weye{margin:0 0 var(--sp-1);font-size:var(--fs-xs)}
+.wnew:not(:focus-within):has(input[name=title]:placeholder-shown) textarea{display:none}
+/* 카드를 끄는 동안 새 글 칸은 제목만 남긴다. 띠 높이가 덜 출렁여 제자리로 돌아오기 쉽다 */
+.wmid:has(.wcard.dragging) .wnew .row{display:none}
+/* 본문 위 줄거리(카드에 보이는 줄). 누르면 칸이 열리고 벗어나면 저장한다(edit.js) */
+.wsyn{margin:var(--sp-2) 0 var(--sp-3);color:var(--text-3);font-size:var(--fs-xs)}
+.wsyn>label{display:grid;gap:var(--sp-1)}
+.wmid .wsyn button.val{margin:0 -.7em;width:calc(100% + 1.4em);color:var(--text-2)}
+/* 입력 칸·드롭다운 모양과 주 단추는 공용(page.css 의 .fields·button.pri). 여기에는 자리만 적는다 */
+.wsyn textarea{width:100%;padding-block:.5em;resize:vertical}
+.wfoot{position:sticky;bottom:0;z-index:1;margin-top:var(--sp-3);padding:var(--sp-2) 0;border-top:1px solid var(--line-2);background:var(--bg-pane)}
+html:has(.wfoot){scroll-padding-bottom:5em}
+.wcount{margin:0;font-size:var(--fs-xs)}
+.wcount b{font-weight:600;color:var(--text-1);font-variant-numeric:tabular-nums}
+/* 회차 목표를 채운 만큼의 막대. 다 채우면 색이 바뀐다 */
+.wprog{display:block;width:100%;height:4px;margin:var(--sp-1) 0 0;border:0;border-radius:var(--r-s);background:var(--fill-2);overflow:hidden;appearance:none;-webkit-appearance:none}
+.wprog::-webkit-progress-bar{background:var(--fill-2)}
+.wprog::-webkit-progress-value{background:var(--action)}
+.wprog::-moz-progress-bar{background:var(--action)}
+.wprog.full::-webkit-progress-value{background:var(--ok)}
+.wprog.full::-moz-progress-bar{background:var(--ok)}
+
+/* 차례: 구역 사이는 가는 선, 줄은 누르는 곳이라 올리면 옅게, 누르면 더 짙게 */
+.wbind section{border-top:1px solid var(--line-2);padding:var(--sp-2) 0}
+.wbind h2{margin:0;font-size:var(--fs-xs);font-weight:500;color:var(--text-3)}
+.wbind details{margin:0;border-top:1px solid var(--line-2)}
+.wbind details>summary{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl);padding:0 var(--sp-2);border-radius:var(--r-m);font-size:var(--fs-xs);font-weight:500;color:var(--text-2);list-style:none;cursor:pointer}
+.wbind details>summary::-webkit-details-marker{display:none}
+@media (hover:hover){.wbind details>summary:hover{background:var(--fill-1);color:var(--text-1)}}
+.wbind h2 a{color:var(--text-3)}
+.wbind ul{list-style:none;margin:0;padding:0}
+.wbind ul ul{padding-left:var(--sp-3)}
+.wbind li{margin:0}
+.wbind a{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl);padding:0 var(--sp-2);border-radius:var(--r-m);color:var(--text-2);text-decoration:none}
+@media (hover:hover){.wbind a:hover{background:var(--fill-1);color:var(--text-1)}}
+.wbind a:active{background:var(--fill-3)}
+.wbind a.on{background:var(--fill-2);color:var(--text-1);font-weight:500}
+.wbind a .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wbind a[data-label]:not([data-label=""])::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--wl,var(--text-3))}
+.wbind a :is(.ep,.wn){flex:none;font-size:var(--fs-xs);color:var(--text-3);font-variant-numeric:tabular-nums}
+.wbind .trash a{text-decoration:line-through}
+.wbind .trash p{margin:0;padding:0 var(--sp-2) var(--sp-2);font-size:var(--fs-xs)}
+/* 파일로 받기. 줄마다 이름과 형식 넷 */
+.wbind .wgoal{display:block;padding:var(--sp-1) var(--sp-2);font-size:var(--fs-s)}.wbind .wgoal label{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl);font-weight:600;color:var(--text-2);white-space:nowrap}.wbind .wgoal label>:is(.val,input){flex:1 1 0;min-width:0;font-weight:400}
+.wbind .wget{padding:var(--sp-1) var(--sp-2) var(--sp-2);font-size:var(--fs-s)}
+.wbind .wget h3{margin:0 0 var(--sp-1);font-size:inherit;font-weight:600;color:var(--text-2)}
+.wbind .wget p{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-2);margin:0;min-height:var(--ctl)}
+.wbind .wget span{flex:0 0 5em;color:var(--text-2)}
+.wbind .wdel{padding:var(--sp-1) var(--sp-2) var(--sp-3)}
+.wbind .trash .wipe{padding:0 var(--sp-2) var(--sp-2)}
+[data-label="빨강"]{--wl:#d9463b}[data-label="주황"]{--wl:#e08a1e}[data-label="노랑"]{--wl:#c9a406}[data-label="초록"]{--wl:#2f9e62}[data-label="파랑"]{--wl:#2f7fd6}[data-label="보라"]{--wl:#8a63d2}
+
+/* 카드 판: 격자. 카드는 통째로 링크이고 손잡이(⠿)로도 끈다 */
+.wcards{list-style:none;margin:var(--sp-3) 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:var(--sp-3)}
+.wcards>li{margin:0;min-width:0}
+.wcard{position:relative;border:1px solid var(--line-1);border-left:3px solid var(--wl,var(--line-1));border-radius:var(--r-l);background:var(--bg-raised);cursor:grab;user-select:none;-webkit-user-select:none;transition:background-color var(--t-fast) var(--ease),transform var(--t-fast) var(--ease),box-shadow var(--t-fast) var(--ease)}
+@media (hover:hover){.wcard:hover{background:var(--fill-1)}}
+.wcard:active{background:var(--fill-2);transform:scale(.98)}
+.wcard.dragging{opacity:.6;cursor:grabbing;box-shadow:var(--shadow-pop);transform:none}
+.wcard>a{display:flex;flex-direction:column;gap:var(--sp-1);min-height:120px;padding:var(--sp-3);padding-right:calc(var(--ctl) + var(--sp-1));color:var(--text-1);text-decoration:none;-webkit-user-drag:none}
+.wcard .top{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-xs);color:var(--text-3)}
+.wcard .n{font-variant-numeric:tabular-nums;font-weight:600}
+.wcard .top .badge{margin-left:auto}
+.wcard .ep{font-weight:600;color:var(--text-2);font-variant-numeric:tabular-nums}
+.wcard b{font-weight:600;overflow-wrap:anywhere}
+.wcard .syn{font-size:var(--fs-s);color:var(--text-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;overflow-wrap:anywhere}
+.wcard .m{margin-top:auto;font-size:var(--fs-xs)}
+.wcard .grip{position:absolute;top:var(--sp-1);right:var(--sp-1);display:grid;place-items:center;width:var(--ctl);min-height:var(--ctl);padding:0;border:0;color:var(--text-3);cursor:grab;touch-action:none}
+.wcard.into{border-color:var(--action);box-shadow:0 0 0 2px var(--action);background:var(--fill-2)}
+.wcard .wmv{position:absolute;right:var(--sp-1);bottom:var(--sp-1);display:grid;place-items:center;width:var(--ctl);min-height:var(--ctl);padding:0;border:0;color:var(--text-3)}
+.wsum{margin:var(--sp-1) 0 0;font-variant-numeric:tabular-nums}
+dialog.wmove{width:min(26em,calc(100vw - 2*var(--sp-4)));margin:auto;padding:0;border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-overlay);color:var(--text-1);box-shadow:var(--shadow-modal)}
+dialog.wmove::backdrop{background:rgb(0 0 0/.32)}
+/* 모션(2026-11-27): 창은 살짝 커지며 나타나고(--t-large) 배경이 함께 어두워진다. 닫힐 때는 한 단계 짧게(--t-normal). 닫히는 동안은 눌리지 않는다.
+   @starting-style·allow-discrete 를 모르는 브라우저에서는 지금처럼 바로 뜨고 바로 닫힌다 */
+dialog.wmove{opacity:0;transform:scale(.98);transition:opacity var(--t-normal) var(--ease-exit),transform var(--t-normal) var(--ease-exit),overlay var(--t-normal) allow-discrete,display var(--t-normal) allow-discrete}
+dialog.wmove[open]{opacity:1;transform:none;transition:opacity var(--t-large) var(--ease),transform var(--t-large) var(--ease),overlay var(--t-large) allow-discrete,display var(--t-large) allow-discrete}
+dialog.wmove:not([open]),dialog.wmove:not([open])::backdrop{pointer-events:none}
+dialog.wmove::backdrop{opacity:0;transition:opacity var(--t-normal) var(--ease-exit),overlay var(--t-normal) allow-discrete,display var(--t-normal) allow-discrete}
+dialog.wmove[open]::backdrop{opacity:1;transition:opacity var(--t-large) var(--ease),overlay var(--t-large) allow-discrete,display var(--t-large) allow-discrete}
+@starting-style{dialog.wmove[open]{opacity:0;transform:scale(.98)}dialog.wmove[open]::backdrop{opacity:0}}
+@media (prefers-reduced-motion:reduce){dialog.wmove,dialog.wmove::backdrop{transition:none!important}}
+dialog.wmove form{display:grid;gap:var(--sp-3);margin:0;padding:var(--sp-4)}
+dialog.wmove h2{margin:0;font-size:var(--fs-m);overflow-wrap:anywhere}
+dialog.wmove label{display:grid;gap:var(--sp-1);font-size:var(--fs-s);color:var(--text-2)}
+dialog.wmove select{width:100%;min-width:0}
+dialog.wmove .row{display:flex;justify-content:flex-end;gap:var(--sp-2)}
+dialog.wmove .said:empty{display:none}
+.wnew{border:1px dashed var(--line-1);border-radius:var(--r-l);padding:var(--sp-3)}
+form.wadd{display:grid;gap:var(--sp-2);margin:0}
+form.wadd .row{display:flex;gap:var(--sp-2)}
+form.wadd .row select{flex:1}
+:is(form.wadd,form.wprop,form.wljoin,form.wlnew) :is(input,select,textarea){width:100%;min-width:0}
+:is(form.wadd,form.wprop) textarea{padding-block:.5em;resize:vertical}
+:is(form.wadd,form.wprop,form.wljoin,form.wlnew) button[type=submit]{flex:none}
+@media (hover:hover){:is(form.wadd,form.wprop,form.wljoin,form.wlnew) button[type=submit]:hover:not(:disabled){background:var(--action-hover)}}
+
+/* AI 칸 */
+.wjobs{display:flex;flex-wrap:wrap;gap:var(--sp-1);margin:var(--sp-2) 0}
+.wjobs button[aria-pressed=true]{background:var(--fill-3);border-color:transparent;font-weight:600}
+.wai details{margin:var(--sp-2) 0}
+.wai>details{border-top:1px solid var(--line-2)}
+.wai>h3:first-of-type{margin-top:var(--sp-2)}
+/* 정보 칸: 글의 칸들(줄거리, 라벨, 진행 …) */
+.winfo .pbox{display:grid;gap:var(--sp-1);padding:var(--sp-2) 0}
+.wai details>summary{font-size:var(--fs-s);font-weight:500;min-height:var(--ctl);display:flex;align-items:center;gap:var(--sp-2);border-radius:var(--r-m)}
+.wctx ul{list-style:none;margin:0;padding:0;color:var(--text-2)}
+.wctx li{overflow-wrap:anywhere}
+.wctx b{font-weight:500;color:var(--text-3);margin-right:var(--sp-1)}
+.wask{margin:var(--sp-2) 0}
+.wask p{margin:0 0 var(--sp-1)}
+.wcmd{margin:0 0 var(--sp-1);padding:var(--sp-2);border-radius:var(--r-m);background:var(--fill-1);font:var(--fs-xs)/1.5 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere}
+form.wprop{display:grid;gap:var(--sp-2);margin:var(--sp-3) 0}
+.wai h3{margin:var(--sp-4) 0 var(--sp-1)}
+.wprops ul{list-style:none;margin:0;padding:0}
+.wprops li{margin:0;border-top:1px solid var(--line-3)}
+.wai details.wp{margin:0}
+.wai details.wp>summary{flex-wrap:wrap;padding:0 var(--sp-2);margin:0 calc(-1*var(--sp-2));font-weight:400}
+@media (hover:hover){.wai details.wp>summary:hover{background:var(--fill-1)}}
+.wai details.wp>summary:active{background:var(--fill-3)}
+.wp[data-status=open] .badge{color:var(--c-event);font-weight:600}
+.wp p{margin:var(--sp-1) 0;overflow-wrap:anywhere}
+.wfinds ul{list-style:none;margin:0;padding:0}
+.wfind{margin:0;padding:var(--sp-1) 0;border-top:1px solid var(--line-3)}
+.wfind p{margin:var(--sp-1) 0;overflow-wrap:anywhere}
+.wfind .wfq{display:block;width:100%;margin:0;text-align:left;font:inherit;color:inherit;overflow-wrap:anywhere}
+.wfind button.wfq{min-height:var(--ctl);padding:var(--sp-1) var(--sp-2);margin:0 calc(-1*var(--sp-2));width:calc(100% + 2*var(--sp-2));border:0;border-radius:var(--r-m);background:none;cursor:pointer}
+@media (hover:hover){.wfind button.wfq:hover{background:var(--fill-1)}}
+.wfind button.wfq:active{background:var(--fill-3)}
+.wfind .badge{color:var(--c-event);font-weight:600}
+.wfdone .wfind .badge,.wfind p.wfq .badge{color:var(--text-3)}
+.wfdone .wfind .wfq{color:var(--text-2)}
+.wfact{display:flex;gap:var(--sp-2);margin:var(--sp-1) 0}
+.wfact button{min-height:var(--ctl);padding:0 var(--sp-3)}
+.wfinds .said:empty{display:none}
+.wrun{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-2);margin:var(--sp-2) 0}.wrun>p{margin:0;flex:1 1 100%}.wrun select{flex:1 1 8em;min-width:0}.wrun .wrunst:empty,.wrun .said:empty{display:none}
+
+/* 자료 칸. 넓은 화면(1001px 이상)은 오른쪽 패널에서 정보·AI 와 자리를 같이 쓴다(.wtabs 로 고르고 body 의 data-wside 에 적는다. 없으면 AI). 시트는 누르면 그 자리에서 펼쳐진다 */
+.wtabs{display:flex;gap:var(--sp-1)}
+.wtabs button[aria-pressed=true]{background:var(--fill-3);border-color:transparent;font-weight:600}
+.wlib>.said:empty,.wlib form .said:empty{display:none}
+.wlib>p{margin:var(--sp-2) 0}
+.wlg{border-top:1px solid var(--line-2);padding:var(--sp-2) 0}
+.wlg>h3{margin:0;font-size:var(--fs-s);font-weight:600;overflow-wrap:anywhere}
+.wlg>p{margin:var(--sp-1) 0;font-size:var(--fs-xs)}
+.wlh{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)}
+.wlh>h3{margin:0;min-width:0;font-size:var(--fs-s);font-weight:600;overflow-wrap:anywhere}
+.wlh>a.wgo{flex:none}
+.wlg>h4{margin:var(--sp-2) 0 0;font-size:var(--fs-xs);font-weight:500;color:var(--text-3)}
+.wsheets{list-style:none;margin:0;padding:0}
+.wsheets>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:0 var(--sp-1);margin:0;border-top:1px solid var(--line-3)}
+.wsheets>li>details{margin:0;min-width:0}
+.wsheets>li>details>summary{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--sp-2);min-height:var(--ctl);padding:var(--sp-1) var(--sp-2);margin:0 calc(-1*var(--sp-2)) 0 calc(-1*var(--sp-2));border-radius:var(--r-m);font-weight:400;cursor:pointer}
+@media (hover:hover){.wsheets>li>details>summary:hover{background:var(--fill-1)}}
+.wsheets>li>details>summary:active{background:var(--fill-3)}
+.wsheets>li>details>summary>b{font-weight:600;overflow-wrap:anywhere}
+.wsheets>li>details>summary>.m{flex:1 1 100%;font-size:var(--fs-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wsheets>li>details[open]>summary>.m{display:none}
+.wshb{padding:0 0 var(--sp-2);overflow-wrap:anywhere}
+.wshb:empty::before{content:"읽는 중...";font-size:var(--fs-xs);color:var(--text-3)}
+.wshb>p.m{margin:var(--sp-1) 0 0;font-size:var(--fs-xs)}
+.wsheets>li>button.wlk{padding:0 var(--sp-3)}
+button.wloff{margin-top:var(--sp-2);padding:0 var(--sp-2);border-color:transparent;color:var(--text-3);font-size:var(--fs-xs);font-weight:400}
+.wlib details.wladd{margin:0;border-top:1px solid var(--line-2);padding:var(--sp-1) 0}
+.wlib details.wladd>summary{display:flex;align-items:center;min-height:var(--ctl);font-size:var(--fs-s);font-weight:500;border-radius:var(--r-m);cursor:pointer}
+.wlib details.wladd>p{margin:0 0 var(--sp-2);font-size:var(--fs-xs)}
+form.wljoin,form.wlnew{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:0 0 var(--sp-2)}
+:is(form.wljoin,form.wlnew) :is(input,select){flex:1 1 8em}
+:is(form.wljoin,form.wlnew) .said{flex:1 1 100%;margin:0}
+/* 스냅샷 칸. 1001px 이상은 오른쪽 패널의 한 칸이고, 그 아래는 서랍이 아니라 본문 아래 단추 줄(.iacts 의 .wsnapt) 밑으로 펼친다(body 의 data-wsnap). 비교를 연 동안은 data-open 으로 펴 둔다 */
+form.wsnapf,form.wsrenf{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:var(--sp-2) 0}
+:is(form.wsnapf,form.wsrenf) input{flex:1 1 8em;min-width:0}
+:is(form.wsnapf,form.wsrenf) .said{flex:1 1 100%;margin:0}
+:is(form.wsnapf,form.wsrenf) .said:empty{display:none}
+.wsnaps ul{list-style:none;margin:0;padding:0}
+.wsnaps li{display:flex;flex-wrap:wrap;align-items:center;margin:0;border-top:1px solid var(--line-3)}
+.wsnaps a{flex:1 1 0;min-width:0;display:grid;min-height:var(--ctl);padding:var(--sp-1) var(--sp-2);border-radius:var(--r-m);color:inherit;text-decoration:none}
+@media (hover:hover){.wsnaps a:hover{background:var(--fill-1)}}
+.wsnaps a:active{background:var(--fill-3)}
+.wsnaps a[aria-current]{background:var(--fill-2)}
+.wsnaps b{font-weight:500;overflow-wrap:anywhere}
+.wsnaps a .m{font-size:var(--fs-xs)}
+/* 줄 끝의 연필은 이름만 바꾼다. 누르면 그 줄 아래에 칸이 펴진다(write.js). 「이름 있는 것만」은 이름 없는 줄을 가린다 */
+.wsnaps button.wsren{flex:none;display:inline-flex;align-items:center;justify-content:center;width:var(--ctl);height:var(--ctl);padding:0;border:0;border-radius:var(--r-m);background:none;color:var(--text-3)}
+@media (hover:hover){.wsnaps button.wsren:hover{background:var(--fill-1);color:var(--text-1)}}
+.wsnaps button.wsren:active{background:var(--fill-3)}
+form.wsrenf{flex:1 1 100%;margin:0;padding:0 var(--sp-2) var(--sp-2)}
+label.wnamed{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl);padding:0 var(--sp-2);font-size:var(--fs-xs);color:var(--text-2)}
+.wsnap:has(.wnamed input:checked) .wsnaps li:not([data-named]){display:none}
+/* 비교 대상: 지금 글이나 같은 글의 다른 스냅샷 */
+label.cwith{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin:var(--sp-2) 0;font-size:var(--fs-s);color:var(--text-2)}
+label.cwith select{flex:0 1 22em;min-width:0;max-width:100%}
+/* 모션(2026-11-27): 패널 탭을 바꾸면 내용이 옅게 겹쳐 바뀌고, 집중 모드를 켜고 끄면 자리가 바뀐 것들이 옅게 나타난다.
+   body 의 data-wmove 는 누른 직후에만 잠깐 붙는다(1분 새로 고침이 갈아 끼울 때는 움직이지 않게) */
+body[data-wmove=zen] .wmid{animation:fade var(--t-slow) var(--ease)}
+body[data-wmove=unzen] :is(nav,.wbind,.wai,.wlib,.winfo,.wsnap,.wref,.wpath,.wmid){animation:fade var(--t-normal) var(--ease)}
+@media (min-width:1200px){
+body[data-wmove=tab] :is(.wai,.wlib,.winfo,.wsnap,.wref){animation:fade var(--t-fast) var(--ease)}
+.whead:has(.wtabs) h2{display:none}
+.wsnap,.wref{grid-column:3;grid-row:1/span 2;position:sticky;top:var(--sp-4);max-height:calc(100dvh - 2*var(--sp-4));overflow-y:auto}
+button.wsnapt,button.wreft{display:none}
+body[data-wside=info] :is(.wai,.wlib,.wsnap,.wref),body[data-wside=lib] :is(.wai,.winfo,.wsnap,.wref),body[data-wside=snap] :is(.wai,.wlib,.winfo,.wref),body[data-wside=ref] :is(.wai,.wlib,.winfo,.wsnap),body:not([data-wside]) :is(.wlib,.winfo,.wsnap,.wref){display:none}
+}
+
+/* 제안 비교(가운데). 왼쪽이 지금 글, 오른쪽이 제안이다. 같은 글은 양쪽에 같이 흐르고 바뀐 조각마다 고르는 칸이 있다 */
+.wcmp{max-width:1100px}
+.chead{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)}
+.chead h1{margin:0}
+.wcmp>p{margin:var(--sp-1) 0;overflow-wrap:anywhere}
+.cnote{color:var(--text-2)}
+.cwarn{color:var(--warn);background:var(--warn-bg);border-radius:var(--r-m);padding:.5em .7em}
+.cacts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin-top:var(--sp-3)}
+@media (hover:hover){.wcmp button.cin:hover:not(:disabled){background:var(--action-hover)}}
+.wcmp button.cin:disabled{opacity:.5;cursor:default}
+a.wgo{display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m);color:var(--text-1);font-size:var(--fs-s);font-weight:500;text-decoration:none}
+@media (hover:hover){a.wgo:hover{background:var(--fill-1)}}
+a.wgo:active{background:var(--fill-3)}
+a.wgo[aria-current]{background:var(--fill-2)}
+
+/* 참조 칸. 이 원고의 다른 글을 옆에 두고 읽는다(읽기 전용). 1001px 이상은 오른쪽 패널의 한 칸(1200px 이상에서는 넓힌다), 그 아래는 본문 아래 단추 줄(.iacts 의 .wreft) 밑으로 펼친다(body 의 data-wref, 글을 고른 동안은 data-open) */
+.wrefbar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--sp-2);margin:var(--sp-2) 0}
+.wref a.wrprev{flex:none;display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m);color:var(--text-1);font-weight:500;text-decoration:none}
+@media (hover:hover){.wref a.wrprev:hover{background:var(--fill-1)}}
+.wref a.wrprev:active{background:var(--fill-3)}
+details.wrefpick{flex:1 1 12em;min-width:0}
+details.wrefpick>summary{display:flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-2);border-radius:var(--r-m);color:var(--text-2);cursor:pointer}
+@media (hover:hover){details.wrefpick>summary:hover{background:var(--fill-1)}}
+details.wrefpick input{width:100%;min-width:0;margin:var(--sp-1) 0}
+details.wrefpick ul{list-style:none;margin:0;padding:0;max-height:40dvh;overflow-y:auto}
+details.wrefpick li{margin:0}
+details.wrefpick li[hidden]{display:none}
+details.wrefpick li a{display:flex;align-items:center;min-height:var(--ctl);padding:var(--sp-1) var(--sp-2);border-radius:var(--r-m);color:inherit;text-decoration:none;overflow-wrap:anywhere}
+details.wrefpick li[data-depth="2"] a{padding-left:var(--sp-4)}
+details.wrefpick li:is([data-depth="3"],[data-depth="4"],[data-depth="5"],[data-depth="6"],[data-depth="7"],[data-depth="8"]) a{padding-left:var(--sp-6)}
+@media (hover:hover){details.wrefpick li a:hover{background:var(--fill-1)}}
+details.wrefpick li a:active{background:var(--fill-3)}
+details.wrefpick li a[aria-current]{background:var(--fill-2)}
+.wrefdoc{border-top:1px solid var(--line-2)}
+.wrefdoc>header{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl)}
+.wrefdoc>header h3{flex:1;min-width:0;margin:0;font-size:var(--fs-m);overflow-wrap:anywhere}
+.wrefdoc>header .m{flex:none;font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
+.wrefdoc>header a{flex:none;display:inline-flex;align-items:center;justify-content:center;width:var(--ctl);height:var(--ctl);border-radius:var(--r-m);color:var(--text-3)}
+@media (hover:hover){.wrefdoc>header a:hover{background:var(--fill-1);color:var(--text-1)}}
+.wrefdoc .md{font-size:var(--fs-m);overflow-wrap:anywhere}
+@media (min-width:1200px){body[data-wside=ref] .write:not(.listing,.reading){grid-template-columns:200px minmax(0,1fr) 400px}}
+/* 이어 보기(view=read). 패널이 없어 차례와 가운데 두 칸이다. 글마다 제목 줄 · 글자 수 · 「수정」, 아래로 본문이 이어진다 */
+@media (min-width:1200px){.write.reading{grid-template-columns:200px minmax(0,1fr)}}
+.wread{max-width:720px}
+.wread>h1{margin:0}
+.wread>h1 .m{font-size:var(--fs-s);font-weight:400}
+.wpiece{margin-top:var(--sp-5)}
+.wpiece>header{display:flex;align-items:center;gap:var(--sp-2);border-bottom:1px solid var(--line-3)}
+.wpiece>header :is(h2,h3){flex:1;min-width:0;margin:0;overflow-wrap:anywhere}
+.wpiece>header h2{font-size:var(--fs-l)}
+.wpiece>header h3{font-size:var(--fs-m);font-weight:500;color:var(--text-2)}
+.wpiece>header .m{flex:none;font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
+.wpiece>header a,.wrnext a{flex:none;display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-2);border-radius:var(--r-m);font-size:var(--fs-s);color:var(--text-2);text-decoration:none}
+@media (hover:hover){.wpiece>header a:hover,.wrnext a:hover{background:var(--fill-1);color:var(--text-1)}}
+.wpiece>header a:active,.wrnext a:active{background:var(--fill-3)}
+.wpiece .md{margin-top:var(--sp-2)}
+.wrnext{display:flex;align-items:center;gap:var(--sp-3);margin:var(--sp-5) 0 0}
+.wrnext a{padding:0 var(--sp-3);border:1px solid var(--line-1);color:var(--text-1);font-weight:500}
+@media (max-width:1199px){
+.write{grid-template-columns:180px minmax(0,1fr)}
+.wtabs{display:none}
+/* 스냅샷 칸이 본문 바로 아래 줄에 붙게, 차례는 세 줄을 다 차지하고 남는 높이는 마지막 줄이 가진다 */
+.write{grid-template-rows:auto auto 1fr}
+.wbind{grid-row:1/span 3}
+.wsnap,.wref{display:none;max-width:720px;padding-top:var(--sp-2);border-top:1px solid var(--line-2)}
+body[data-wsnap] .wsnap,.wsnap[data-open],body[data-wref] .wref,.wref[data-open]{display:block;animation:wsnap-in var(--t-normal) var(--ease)}
+@keyframes wsnap-in{from{opacity:0;translate:0 calc(var(--shift)/-2)}}
+:is(.wsnap,.wref) .whead .wclose{display:none}
+.wfoot{bottom:calc(55px + env(safe-area-inset-bottom,0px))}
+}
+/* 아이패드 세로 폭: 패널(정보·자료·AI)은 위 줄 단추로 여는 오른쪽 서랍이다. 가림막이 없어 열어 둔 채로 본문을 쓴다.
+   main 의 쌓임 층은 올리지 않는다(올리면 본문이 아래 탭 막대 위로 비친다). 대신 서랍 끝을 탭 막대 높이만큼 띄운다 */
+@media (min-width:768px) and (max-width:1199px){
+.wbar>button:not([data-wopen=bind]){display:inline-flex;align-items:center}
+.wai,.wlib,.winfo{display:none;position:fixed;z-index:30;top:0;right:0;bottom:0;width:min(86vw,340px);max-height:none;margin:0;padding:calc(var(--sp-3) + env(safe-area-inset-top,0px)) var(--sp-4) calc(5.5em + env(safe-area-inset-bottom,0px));border:0;border-left:1px solid var(--line-2);background:var(--bg-overlay);box-shadow:var(--shadow-modal);overflow-y:auto;overscroll-behavior:contain}
+body[data-wopen=lib] .wlib,body[data-wopen=ai] .wai,body[data-wopen=info] .winfo{display:block}
+/* 모션(2026-11-27): 서랍은 오른쪽에서 밀려 들어오고(--t-large) 닫힐 때 한 단계 짧게 빠진다. 닫히는 동안은 눌리지 않는다 */
+.wai,.wlib,.winfo{opacity:0;transform:translateX(var(--shift));pointer-events:none;transition:opacity var(--t-normal) var(--ease-exit),transform var(--t-normal) var(--ease-exit),display var(--t-normal) allow-discrete}
+body[data-wopen=lib] .wlib,body[data-wopen=ai] .wai,body[data-wopen=info] .winfo{opacity:1;transform:none;pointer-events:auto;transition:opacity var(--t-large) var(--ease),transform var(--t-large) var(--ease),display var(--t-large) allow-discrete}
+@starting-style{body[data-wopen=lib] .wlib,body[data-wopen=ai] .wai,body[data-wopen=info] .winfo{opacity:0;transform:translateX(var(--shift))}}
+/* 서랍이 열린 동안은 차례를 접고 본문을 서랍 왼쪽으로 좁혀, 글과 패널을 나란히 본다 */
+body[data-wopen] .wbind{display:none}
+body[data-wopen] .write{grid-template-columns:minmax(0,1fr);padding-right:min(86vw,340px)}
+body[data-wopen] :is(.wbar,.wmid,.wsnap,.wref){grid-column:1}
+:is(.wai,.wlib,.winfo) .whead .wclose{display:inline-flex;align-items:center}
+}
+@media (max-width:767px){
+.write{display:block}
+.wbar>button{display:inline-flex;align-items:center}
+.wbar{margin-bottom:var(--sp-2)}
+.wbar{flex-wrap:wrap}
+.wbar .wpath{order:9;flex:1 0 100%}
+/* 보기 전환은 단추 줄 아래에 제 줄을 가진다(넷이 되어 단추들과 한 줄에 들지 않는다). 칸은 폭을 고르게 나눈다 */
+.wbar .seg{order:8;flex:1 1 100%;margin:0}
+.wbar .seg a{flex:1 1 0;min-width:0;justify-content:center}
+.wbind,.wai,.wlib,.winfo{display:none;position:fixed;z-index:30;margin:0;padding:var(--sp-3) var(--sp-4);background:var(--bg-overlay);box-shadow:var(--shadow-modal);overflow-y:auto;overscroll-behavior:contain;font-size:var(--fs-l);border:0}
+.wbind{left:0;top:0;bottom:0;width:min(86vw,320px);max-height:none;padding-top:calc(var(--sp-3) + env(safe-area-inset-top,0px));padding-bottom:calc(var(--sp-3) + env(safe-area-inset-bottom,0px))}
+.wai,.wlib,.winfo{left:0;right:0;top:auto;bottom:0;max-height:82dvh;border-radius:var(--r-l) var(--r-l) 0 0;padding-bottom:calc(var(--sp-4) + env(safe-area-inset-bottom,0px))}
+body[data-wopen=bind] .wbind,body[data-wopen=ai] .wai,body[data-wopen=lib] .wlib,body[data-wopen=info] .winfo{display:block}
+/* 모션(2026-11-27): 차례는 왼쪽에서, 패널은 아래에서 밀려 들어오고 가림막이 함께 어두워진다. 닫힐 때는 한 단계 짧게, 그동안은 눌리지 않는다 */
+.wbind,.wai,.wlib,.winfo{opacity:0;pointer-events:none;transition:opacity var(--t-normal) var(--ease-exit),transform var(--t-normal) var(--ease-exit),display var(--t-normal) allow-discrete}
+.wbind{transform:translateX(calc(-1*var(--shift)))}
+.wai,.wlib,.winfo{transform:translateY(var(--shift))}
+body[data-wopen=bind] .wbind,body[data-wopen=ai] .wai,body[data-wopen=lib] .wlib,body[data-wopen=info] .winfo{opacity:1;transform:none;pointer-events:auto;transition:opacity var(--t-large) var(--ease),transform var(--t-large) var(--ease),display var(--t-large) allow-discrete}
+@starting-style{body[data-wopen=bind] .wbind{opacity:0;transform:translateX(calc(-1*var(--shift)))}body[data-wopen=ai] .wai,body[data-wopen=lib] .wlib,body[data-wopen=info] .winfo{opacity:0;transform:translateY(var(--shift))}}
+body[data-wopen] .write::before{animation:fade var(--t-large) var(--ease)}
+/* main 은 화면 전환 이름 때문에 자기 쌓임 층이다. 서랍이 열리면 그 층을 아래 탭 막대(15) 위로 올리고, 가림막은 같은 층 안에서 서랍 바로 아래에 둔다 */
+body[data-wopen] main{position:relative;z-index:20}
+body[data-wopen] .write::before{content:"";position:fixed;inset:0;z-index:25;background:rgb(0 0 0/.32)}
+body[data-wopen]{overflow:hidden}
+.whead .wclose{display:inline-flex;align-items:center}
+.wcards{grid-template-columns:minmax(0,1fr)}
+.wcard>a{min-height:0}
+.wmid{font-size:var(--fs-l)}
+/* 비교는 위아래로 쌓는다(page.css). 조각 칸의 이름표: 지금 글 아래에 제안 */
+.cold::before{content:"지금 글"}
+.wcmp.was .cold::before{content:"제안 때의 글"}
+.cnew::before{content:"제안"}
+.wcmp.snap .cold::before{content:"스냅샷"}
+.wcmp.snap .cnew::before{content:"지금 글"}
+.wcmp.snap.two .cold::before{content:"먼저 남긴 스냅샷"}
+.wcmp.snap.two .cnew::before{content:"나중 스냅샷"}
+}
+/* 집중 모드와 본문 명조. 단추는 write.js 가 윗줄에 넣는다 */
+.wbar>button[aria-pressed=true]{background:var(--fill-1);color:var(--text-1)}
+.wbar>button:is(.wzen,.wmj){display:inline-flex;align-items:center}
+body.wserif .wmid :is(.md,.docbody>textarea){font-family:var(--font-serif)}
+body.wfocus nav,body.wfocus :is(.wbind,.wai,.wlib,.winfo,.wpath),body.wfocus .wbar>:not(.wzen,.wmj){display:none}
+body.wfocus .write{display:block}
+body.wfocus .wbar{justify-content:flex-end}
+body.wfocus .wmid{max-width:680px;margin-inline:auto}
+.wcard[data-g]{overflow:hidden}
+.wcard[data-g]::before,.wcard[data-g]::after{content:"";position:absolute;left:0;bottom:0;height:3px;pointer-events:none}
+.wcard[data-g]::before{width:100%;background:var(--fill-2)}
+.wcard[data-g]::after{background:var(--action)}
+.wcard[data-g="0"]::after{width:0%}
+.wcard[data-g="1"]::after{width:10%}
+.wcard[data-g="2"]::after{width:20%}
+.wcard[data-g="3"]::after{width:30%}
+.wcard[data-g="4"]::after{width:40%}
+.wcard[data-g="5"]::after{width:50%}
+.wcard[data-g="6"]::after{width:60%}
+.wcard[data-g="7"]::after{width:70%}
+.wcard[data-g="8"]::after{width:80%}
+.wcard[data-g="9"]::after{width:90%}
+.wcard[data-g="10"]::after{width:100%}
+/* 장마다 띠: 원고 맨 위의 장은 온 줄을 차지하고, 제목 줄 아래에 그 장의 카드가 놓인다 */
+.wcard.wband{grid-column:1/-1;border:0;border-radius:0;background:none;cursor:default;padding:0 0 var(--sp-3);border-bottom:1px solid var(--line-2)}
+@media (hover:hover){.wcard.wband:hover{background:none}}
+.wcard.wband:active{background:none;transform:none}
+.wcard.wband.into{box-shadow:0 0 0 2px var(--action);border-radius:var(--r-l);background:var(--fill-1)}
+.wband>.bh{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl)}
+.wband>.bh>a{display:inline;min-height:0;padding:0;color:var(--text-1);text-decoration:none}
+@media (hover:hover){.wband>.bh>a:hover{text-decoration:underline}}
+.wband>.bh>.m{margin:0;font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
+.wband>.bh>.grip{position:static;margin-left:auto}
+.wband>.bh>.wmv{position:static}
+.wband>.wcards{margin-top:var(--sp-2)}
+/* 폰: 윗줄 단추 여섯(차례·본문/카드·정보·AI·집중·명조)이 375px 에서도 한 줄에 들어가게 사이와 안쪽 여백을 줄인다 */
+@media (max-width:767px){.wbar{gap:var(--sp-1)}.wbar>button{padding-inline:var(--sp-2);min-width:var(--ctl);justify-content:center}}
+/* 끄는 카드가 들어와 있는 띠 */
+.wband:has(>.wcards>.wcard.dragging){background:var(--fill-1)}
+.wband .wnew{cursor:auto;user-select:text;-webkit-user-select:text}
+/* 인쇄(2026-11-27): 글 칸만 남긴다. 차례·패널·보기 전환·「수정」·「더 보기」는 뺀다 */
+@media print{
+.write{display:block!important}
+.write>aside,.wbar,.wpiece>header a,.wrnext{display:none!important}
+.wread{max-width:none}
+.wpiece{break-inside:auto}
+}

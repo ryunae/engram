@@ -1,0 +1,508 @@
+//! 프로젝트 페이지, 프로젝트 목록, 캔버스.
+
+use super::*;
+
+const REVIEW_DAYS: i64 = 14;
+/// 프로젝트 화면이 받는 변경 기록 줄 수.
+pub const CHANGES_ASKED: i128 = 20;
+const REVIEW_ACTS: [(&str, &str); 3] = [("keep", "계속"), ("hold", "보류"), ("finish", "완료")];
+const STAGES: [&str; 5] = ["계획중", "진행중", "완료", "보류", "보관"];
+const SHELVED: [(&str, &str, &[&str]); 2] = [("paused", "보류", &["보류"]), ("ended", "완료/보관", &["완료", "보관"])];
+
+fn head_rows(p: &Value) -> R<Vec<String>> {
+    // 종류는 늘 보이고, 나머지는 값이 있을 때만 줄을 낸다. 이름·상태·마감·요약은 바로 고치는 칸이다
+    let kind = at(p, "type")?;
+    let form = if truthy(kind) { format!(" | 양식 {}", e(s_of(kind)?)) } else { String::new() };
+    let parent = at(p, "parent")?;
+    let mut children = Vec::new();
+    for c in items(at(p, "children")?)? {
+        children.push(format!(r#"{} <span class="m">{}</span>"#, project_a(c)?, es(c, "status")?));
+    }
+    let rows = [
+        ("종류", e(cli::subkind_word(at(p, "subkind")?)?) + &form),
+        ("별칭", e(&joined(at(p, "aliases")?, ", ")?)),
+        ("상위 프로젝트", if truthy(parent) { project_a(parent)? } else { String::new() }),
+        ("하위", children.join(", ")),
+    ];
+    Ok(rows.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!(r#"<p><span class="m">{k}</span> {v}</p>"#)).collect())
+}
+
+pub fn project_task(it: &Value, status: &str, place: bool, work: &Value) -> R<String> {
+    let key = match status {
+        "done" => "done",
+        "cancelled" => "dropped",
+        _ => "open",
+    };
+    let mut bits = Vec::new();
+    if status == "blocked" {
+        bits.push("막힘".to_owned());
+    }
+    let day = at(it, "day")?;
+    bits.push(if truthy(day) { cli::md(day)? } else { "날짜 없음".to_owned() });
+    if place && truthy(at(it, "project")?) {
+        bits.push(s_of(at(it, "project")?)?.to_owned());
+    }
+    let mut expired = false;
+    if truthy(work) {
+        let stage = at(work, "stage")?;
+        if ["doing", "review", "expired", "waiting"].iter().any(|k| is(stage, k)) {
+            bits.push(cli::stage_word(stage)?.to_owned());
+        }
+        let who = at(work, "assignee")?;
+        if truthy(who) {
+            bits.push(s_of(who)?.to_owned());
+        }
+        expired = is(stage, "expired");
+    }
+    let unlock = if expired { unlock_button(at(it, "id")?)? } else { String::new() };
+    task_row(key, it, &(mark(&bits.join(" | ")) + &unlock), true, false)
+}
+
+/// `(work or {}).get("items", [])`.
+fn work_list<'a>(work: &'a Value, k: &str) -> R<&'a [Value]> {
+    if !truthy(work) {
+        return Ok(&[]);
+    }
+    match cli::get_key(work, k)? {
+        Some(v) => items(v),
+        None => Ok(&[]),
+    }
+}
+
+pub(super) fn work_count(work: &Value, k: &str) -> R<usize> {
+    Ok(work_list(work, k)?.len())
+}
+
+pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>, work: &Value) -> R<String> {
+    let p = at(d, "project")?;
+    let area = is(at(p, "subkind")?, "area"); // 영역은 이어진 프로젝트 안의 일까지 모으니 어느 프로젝트의 일인지 보인다
+    let board: IndexMap<String, &Value> = work_list(work, "items")?.iter().map(|r| Ok((str_of(at(r, "id")?), r))).collect::<R<_>>()?;
+    let mut open_rows = Vec::new();
+    for s in ["todo", "blocked"] {
+        for it in items(at(d, s)?)? {
+            let got = board.get(&str_of(at(it, "id")?)).copied().unwrap_or(&Value::Null);
+            open_rows.push(project_task(it, s, area, got)?);
+        }
+    }
+    let shut =
+        |k: &str, status: &str| items(at(d, k)?)?.iter().map(|it| project_task(it, status, area, &Value::Null)).collect::<R<Vec<_>>>();
+    let (done_rows, drop_rows) = (shut("done", "done")?, shut("cancelled", "cancelled")?);
+    let mut fold = String::new();
+    if !done_rows.is_empty() || !drop_rows.is_empty() {
+        fold = format!(
+            r#"<details id="closed"><summary>완료 {} | 취소 {}</summary>{}{}</details>"#,
+            done_rows.len(),
+            drop_rows.len(),
+            log(&done_rows, ""),
+            log(&drop_rows, "")
+        );
+    }
+    let names = get(d, "names")?;
+    let add = match today {
+        Some(t) => add_form(None, t, names, Some(p))?,
+        None => String::new(),
+    };
+    let list = if !open_rows.is_empty() || fold.is_empty() { log(&open_rows, "할 일이 없어요") } else { String::new() };
+    let tasks = card("task", "할 일", format!("남음 {}", open_rows.len()), &format!("{add}{list}{fold}{SAID}"));
+    let dated = |it: &Value| {
+        let day = at(it, "day")?;
+        note_li(it, owner, if truthy(day) { Some(cli::md(day)?) } else { None })
+    };
+    let links = shown_links(at(d, "links")?, &[])?;
+    let changes = at(d, "changes")?;
+    // 화면은 최근 CHANGES_ASKED 줄까지만 받는다. 꽉 찼으면 더 있을 수 있으니 전체 수처럼 읽히지 않게 「최근」을 붙인다
+    let n = cli::len(changes)?;
+    // 「봇이 한 일」과 같은 칸 모양이다. 여러 사람의 줄이 섞이므로 줄마다 이름표를 단다.
+    // 묶음(details)에 bot 을 붙이면 머리 줄에 접기 화살표가 하나 더 생긴다. 안쪽 칸에만 붙여 날짜 소제목 모양을 빌린다
+    let drawn = feed::feed(items(changes)?, owner, true, Some(s_of(at(p, "name")?)?))?;
+    let changes = format!(
+        r#"<details id="changes"><summary>변경 기록 <span class="m">{}{n}개</span></summary><div class="bot">{}{}</div></details>"#,
+        if n >= CHANGES_ASKED { "최근 " } else { "" },
+        flow_switch(&Value::str("changes"), drawn.folded)?,
+        if n == 0 { r#"<p class="m">변경 기록이 없어요</p>"#.to_owned() } else { drawn.html }
+    );
+    let rows = head_rows(p)?;
+    let id = at(p, "id")?;
+    let split = rows.len().min(1);
+    let area_part = if area {
+        String::new()
+    } else {
+        let names = if truthy(names) { cli::get_key(names, "area")? } else { None };
+        area_box(p, names.unwrap_or(&Value::List(Vec::new())))?
+    };
+    let (n_done, n_todo, n_blocked) = (cli::len(at(d, "done")?)?, cli::len(at(d, "todo")?)?, cli::len(at(d, "blocked")?)?);
+    let info = format!(
+        r#"{}{}{}{area_part}{}<p><a class="go" href="/canvas/{}">{}</a></p>"#,
+        progress_line(n_done, n_todo, n_blocked, at(p, "due")?, today)?,
+        kv(&rows[..split]),
+        pedit_form(p, &statuses_of(p, types)?)?,
+        kv(&rows[split..]),
+        str_of(id),
+        go_label("캔버스로 보기 >")
+    );
+    // 큰 제목이 곧 이름 칸이다. 「정보」의 이름 줄은 숨겨 두고, 제목을 누르면 열린다(항목 화면과 같다, edit.js).
+    let mut out = format!(
+        r#"<h1 class="ttl" tabindex="0" role="button" aria-label="이름 수정">{}</h1><div class="sheet">{}{tasks}"#,
+        es(p, "name")?,
+        card("project", "정보", "", &info)
+    );
+    let events = get(d, "events")?;
+    if truthy(events) {
+        let rows = items(events)?.iter().map(event_li).collect::<R<Vec<_>>>()?;
+        out += &card("event", "일정", rows.len(), &log(&rows, ""));
+    }
+    let notes = at(d, "notes")?;
+    out += &card("note", "노트", cli::len(notes)?, &listed(items(notes)?, |it| dated(it), "노트가 없어요")?);
+    let journal = at(d, "journal")?;
+    let inner = log_form(id)? + &listed(items(journal)?, |it| dated(it), "작업일지가 없어요")?;
+    out += &card("journal", "최근 작업일지", cli::len(journal)?, &inner);
+    out += &card("note", "연결", links.len(), &listed(&links, |xa| link_li(xa.0, xa.1), "연결이 없어요")?);
+    // 되돌릴 수 없는 단추는 매일 보는 머리 칸이 아니라 맨 아래 접힌 칸에 둔다(노트 더보기 메뉴와 같은 원칙)
+    Ok(out
+        + &format!(
+            r#"<section class="card changes">{changes}</section><section class="card pwipe"><details id="wipe"><summary>지우기</summary>{}</details></section></div>"#,
+            wipe_box(id, "project")?
+        ))
+}
+
+/// 프로젝트 머리의 진행 한 줄: 막대, 남은 일과 완료 수, 마감까지 남은 날. 할 일도 마감도 없으면 줄을 내지 않는다.
+fn progress_line(done: i128, todo: i128, blocked: i128, due: &Value, today: Option<Date>) -> R<String> {
+    let mut bits = Vec::new();
+    if done + todo + blocked > 0 {
+        bits.push(format!("남은 일 {}", todo + blocked));
+        bits.push(format!("완료 {done}"));
+    }
+    if let (true, Some(today)) = (truthy(due), today) {
+        let left = Date::of(&slice(s_of(due)?, 0, 10))?.since(today);
+        bits.push(match left {
+            0 => "오늘 마감".to_owned(),
+            n if n > 0 => format!("마감까지 {n}일"),
+            n => format!("마감 {}일 지남", -n),
+        });
+    }
+    if bits.is_empty() {
+        return Ok(String::new());
+    }
+    let bad = if blocked > 0 { format!(r#" <span class="mapbad">막힘 {blocked}</span>"#) } else { String::new() };
+    let bar = if done + todo + blocked > 0 { share_bar(done, todo, blocked) } else { String::new() };
+    Ok(format!(r#"<p class="pprog">{bar}<span>{}{bad}</span></p>"#, e(&bits.join(" | "))))
+}
+
+fn project_li(r: &Value) -> R<String> {
+    let mut counts = Vec::new();
+    for s in TASK_STATUSES {
+        let n = at(r, s)?;
+        if truthy(n) {
+            counts.push(format!("{} {}", cli::status_word(s).unwrap_or(s), str_of(n)));
+        }
+    }
+    // 캔버스 조감도와 같은 막대를 쓴다. 진한 쪽이 남은 일이다(예전에는 여기만 진한 쪽이 완료였다)
+    let (done, todo, blocked) = (int_get(r, "done", 0)?, int_get(r, "todo", 0)?, int_get(r, "blocked", 0)?);
+    let share = if done + todo + blocked > 0 { share_bar(done, todo, blocked) } else { String::new() };
+    let due = get(r, "due")?;
+    if truthy(due) {
+        counts.push(format!("마감 {}", cli::md(due)?));
+    }
+    let badge = if counts.is_empty() {
+        "<span></span>".to_owned()
+    } else {
+        format!(r#"<span class="badge">{share}{}</span>"#, e(&counts.join(" | ")))
+    };
+    Ok(format!("<li><span></span><span>{}</span>{badge}</li>", project_a(r)?))
+}
+
+/// 그 프로젝트의 마지막 기록 날(KST). 옛 API 라서 last_at 이 없거나 셀 기록이 없으면 None.
+fn last_day(r: &Value) -> R<Option<Date>> {
+    let stamp = get(r, "last_at")?;
+    if truthy(stamp) { stamp_day(stamp).map(Some) } else { Ok(None) }
+}
+
+/// REVIEW_DAYS 동안 기록이 없는 프로젝트. /projects 가 계획중·진행중만 주므로 보류·완료·보관은 들지 않는다. 오래된 것부터.
+pub fn review_rows(rows: &Value, today: Date) -> R<Vec<&Value>> {
+    let mut stale = Vec::new();
+    for r in items(rows)? {
+        if !matches!(get(r, "id")?, Value::Null) && last_day(r)?.is_some_and(|day| today.since(day) >= REVIEW_DAYS) {
+            stale.push(r);
+        }
+    }
+    sort_keyed(stale, |r| Ok((last_day(r)?, num(at(r, "id")?)?)))
+}
+
+pub(super) fn review_card(rows: &Value, today: Date) -> R<String> {
+    let stale = review_rows(rows, today)?;
+    if stale.is_empty() {
+        return Ok(String::new());
+    }
+    let buttons: String =
+        REVIEW_ACTS.iter().map(|(op, label)| format!(r#"<button type="button" data-rv="{op}">{label}</button>"#)).collect();
+    let acts = format!(r#"<span class="rv">{buttons}</span>"#);
+    let mut li = Vec::new();
+    for r in &stale {
+        let Some(day) = last_day(r)? else { return Err(crash("AttributeError: last_day")) };
+        let badge = mark(&format!("마지막 기록 {} | {}일 전", md_day(day), today.since(day)));
+        li.push(format!(r#"<li data-pid="{}"><span></span><span>{}</span>{badge}{acts}</li>"#, id_of(r, "id")?, project_a(r)?));
+    }
+    let hint = format!(
+        r#"<p class="m">{REVIEW_DAYS}일 동안 기록이 없는 계획중, 진행중 프로젝트예요. '계속'은 작업일지 한 줄을 남기고, '보류', '완료'는 상태를 바꿔요. 어느 쪽이든 여기서 빠져요.</p>"#
+    );
+    let inner = format!("{}{hint}{SAID}", log(&li, ""));
+    Ok(card_opt("review", "검토할 프로젝트", stale.len(), &inner, Opt { anchor: "review", ..Opt::default() }))
+}
+
+fn shelved_li(r: &Value) -> R<String> {
+    Ok(format!(
+        r#"<li data-pid="{}"><span></span><span>{}</span>{}<span class="rv"><button type="button" data-rv="resume">다시 진행</button></span></li>"#,
+        id_of(r, "id")?,
+        project_a(r)?,
+        mark(s_of(at(r, "status")?)?)
+    ))
+}
+
+/// 기본 목록에서 빠진 프로젝트(보류, 완료·보관)를 접어 두고 「다시 진행」으로 되돌린다. every 는 /projects?all=1.
+fn shelved_folds(every: &Value) -> R<String> {
+    let mut out = String::new();
+    for (key, label, stages) in SHELVED {
+        let mut got = Vec::new();
+        for r in items(every)? {
+            let stage = get(r, "stage")?;
+            if !matches!(get(r, "id")?, Value::Null) && stages.iter().any(|s| is(stage, s)) {
+                got.push(shelved_li(r)?);
+            }
+        }
+        if !got.is_empty() {
+            out += &format!(r#"<details id="{key}"><summary>{label} {}</summary>{}</details>"#, got.len(), log(&got, ""));
+        }
+    }
+    Ok(out)
+}
+
+/// 만들기 칸. 종류는 지금 탭이 정하고, 만들면 그 페이지로 간다. 틀(`ty`)이 있으면 그 틀로 만든다(/write 의 「원고」는 원고 화면으로 간다, edit.js).
+pub(super) fn pnew_form(kind: &str, word: &str, ty: &str) -> String {
+    let ty = if ty.is_empty() { String::new() } else { format!(r#" data-type="{}""#, e(ty)) };
+    format!(
+        r#"<form class="pnew fields" data-kind="{kind}"{ty}><input type="text" name="pname" maxlength="200" placeholder="새 {word} 이름" aria-label="새 {word} 이름"><button class="pri">{word} 만들기</button>{SAID}</form>"#
+    )
+}
+
+/// 프로젝트 페이지 「정보」의 「고치기」. 바꾼 칸만 보낸다. 상태는 그 틀의 상태(틀이 없으면 공통 단계).
+pub fn pedit_form(p: &Value, statuses: &[String]) -> R<String> {
+    let status = s_of(at(p, "status")?)?;
+    let options: IndexSet<&str> = statuses.iter().map(String::as_str).chain([status]).collect();
+    let pick: String =
+        options.iter().map(|v| format!("<option{}>{}</option>", if *v == status { " selected" } else { "" }, e(v))).collect();
+    let stage = get(p, "stage")?;
+    let tail = if truthy(stage) && !is(stage, status) { format!(" ({})", str_of(at(p, "stage")?)) } else { String::new() };
+    let name = s_of(at(p, "name")?)?;
+    let due = at(p, "due")?;
+    let summary = if truthy(get(p, "summary_cut")?) {
+        format!(
+            r#"<label>요약 <span class="body">{}</span></label><p class="m">{}</p>"#,
+            e(s_of(&cli::marked(p, "summary")?)?),
+            e(LONG_BODY)
+        )
+    } else {
+        let text = text_or(at(p, "summary")?, "")?;
+        format!(r#"<label>요약 {}<textarea name="summary" rows="3" maxlength="2000" hidden>{}</textarea></label>"#, val(&text), e(&text))
+    };
+    Ok(format!(
+        r#"<form class="pedit fields" data-id="{}" data-version="{}"><label class="ttl" hidden>이름 {}<input type="text" name="pname" maxlength="200" value="{}" hidden></label><label>상태 {}<select name="status" hidden>{pick}</select></label><label>마감 {}{}</label>{summary}{SAID}</form>"#,
+        id_of(p, "id")?,
+        id_of(p, "version")?,
+        val(name),
+        e(name),
+        val(&format!("{status}{tail}")),
+        val(&day_val(due)?),
+        clearable("due", due)?
+    ))
+}
+
+pub fn statuses_of(p: &Value, types: &Value) -> R<Vec<String>> {
+    let want = get(p, "type")?;
+    for t in items(types)? {
+        if get(t, "name")? == want {
+            let got = get(t, "statuses")?;
+            let list: Vec<String> =
+                if truthy(got) { items(got)?.iter().map(|s| Ok(s_of(at(s, "value")?)?.to_owned())).collect::<R<_>>()? } else { Vec::new() };
+            return Ok(if list.is_empty() { STAGES.map(str::to_owned).to_vec() } else { list });
+        }
+    }
+    Ok(STAGES.map(str::to_owned).to_vec())
+}
+
+/// /projects. 프로젝트, 영역, 거래처, 저장소를 탭으로 나누고 탭마다 그 종류를 만든다. 모르는 종류는 프로젝트 탭이다.
+pub fn projects_page(rows: &Value, today: Date, every: &Value, kind: &str) -> R<String> {
+    let (kind, word) = SUBKINDS.into_iter().find(|(k, _)| *k == kind).unwrap_or(SUBKINDS[0]);
+    let listed = |k: &str| -> R<&[Value]> {
+        let got = at(rows, k)?;
+        if truthy(got) { items(got) } else { Ok(&[]) }
+    };
+    let count = |k: &str| -> R<usize> { Ok(listed(k)?.iter().filter(|r| !matches!(get(r, "id"), Ok(Value::Null))).count()) };
+    let mut tabs = String::new();
+    for (k, w) in SUBKINDS {
+        let n = count(k)?;
+        let href = if k == "project" { "/projects".to_owned() } else { format!("/projects?kind={k}") };
+        tabs += &format!(r#"<a href="{href}"{}>{w} {n}</a>"#, if k == kind { r#" class="on""# } else { "" });
+    }
+    let li = listed(kind)?.iter().map(project_li).collect::<R<Vec<_>>>()?;
+    let (review, rest) = if kind == "project" {
+        (review_card(at(rows, kind)?, today)?, format!("{}{}", shelved_folds(every)?, if truthy(every) { SAID } else { "" }))
+    } else {
+        (String::new(), String::new())
+    };
+    let keys = if li.iter().any(|row| row.contains(r#"<svg class="mapbar""#)) {
+        format!(r#"<p class="devlegend m">{SHARE_KEYS}</p>"#)
+    } else {
+        String::new()
+    };
+    let body = format!("{}{}{keys}{rest}", pnew_form(kind, word, ""), log(&li, "아직 없어요"));
+    Ok(page_head(KINDS_PAGE, "")
+        + &format!(r#"<div class="seg kinds">{tabs}</div><div class="sheet">{review}{}</div>"#, bare("project", &body)))
+}
+
+fn canvas_row(p: &Value) -> R<String> {
+    let busy = num(at(p, "todo")?)? + num(at(p, "blocked")?)?;
+    let count = if busy != 0 { format!(r#"<span class="m">할 일 {busy}</span>"#) } else { String::new() };
+    Ok(format!(r#"<li><span></span><span><a href="/canvas/{}">{}</a></span>{count}</li>"#, str_of(at(p, "id")?), es(p, "name")?))
+}
+
+/// 완료, 남은 일, 막힘의 비율을 한 줄로 그린 막대. 캔버스 조감도, 분류 목록, 프로젝트 머리가 같이 쓴다.
+/// 숫자는 옆 글자에 있어 막대는 읽어 주지 않는다. 셋 다 0 이면 빈 바탕만 남는다.
+fn share_bar(done: i128, todo: i128, blocked: i128) -> String {
+    let total = done + todo + blocked;
+    let (mut x, mut segs) = (0, String::new());
+    for (class, n) in [("d", done), ("o", todo), ("x", blocked)] {
+        if n > 0 {
+            let w = (n * 100 / total).max(1);
+            segs += &format!(r#"<rect class="{class}" x="{x}" width="{w}" height="4"/>"#);
+            x += w;
+        }
+    }
+    format!(
+        r#"<svg class="mapbar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="t" width="100" height="4"/>{segs}</svg>"#
+    )
+}
+
+/// 막대 색의 뜻. 막대가 있는 화면 아래에 한 번 적는다.
+const SHARE_KEYS: &str = r#"<span class="mapkey d">완료</span><span class="mapkey o">남은 일</span><span class="mapkey x">막힘</span>"#;
+
+/// 조감도의 칸 하나. 막대는 완료, 남은 일, 막힘의 비율이다.
+fn map_tile(p: &Value) -> R<String> {
+    let (done, todo, blocked) = (int_get(p, "done", 0)?, int_get(p, "todo", 0)?, int_get(p, "blocked", 0)?);
+    let total = done + todo + blocked;
+    let bar = share_bar(done, todo, blocked);
+    let mut lead = Vec::new();
+    for (key, word) in [("stage", ""), ("due", "마감 ")] {
+        let v = get(p, key)?;
+        if truthy(v) {
+            lead.push(format!("{word}{}", if key == "due" { cli::md(v)? } else { e(s_of(v)?) }));
+        }
+    }
+    let mut counts = Vec::new();
+    for (word, n) in [("할 일", todo + blocked), ("완료", done)] {
+        if n > 0 {
+            counts.push(format!("{word} {n}"));
+        }
+    }
+    let bad = if blocked > 0 { format!(r#" <span class="mapbad">막힘 {blocked}</span>"#) } else { String::new() };
+    Ok(format!(
+        r#"<a class="maptile{}" href="/canvas/{}"><b>{}{bad}</b><small>{}</small>{bar}<small>{}</small></a>"#,
+        if total == 0 { " none" } else { "" },
+        str_of(at(p, "id")?),
+        es(p, "name")?,
+        lead.join(" | "),
+        if counts.is_empty() { "아직 비어 있음".to_owned() } else { counts.join(" | ") },
+    ))
+}
+
+/// 캔버스 첫 화면. 영역과 프로젝트는 한 장의 조감도로 펴고, 많은 거래처와 저장소는 접어 둔다. 할 일 있는 곳이 먼저다.
+/// 완료·보관은 /projects 가 안 주므로 저절로 빠진다.
+pub fn canvas_picker(groups: &Value) -> R<String> {
+    let sorted = |key: &str| -> R<Vec<&Value>> {
+        let mut got = Vec::new();
+        for p in items(at(groups, key)?)? {
+            if !matches!(at(p, "id")?, Value::Null) {
+                got.push(p);
+            }
+        }
+        sort_keyed(got, |p| Ok((-(num(at(p, "todo")?)? + num(at(p, "blocked")?)?), s_of(at(p, "name")?)?.to_owned())))
+    };
+    let map = |key: &str, title: &str| -> R<String> {
+        let tiles = sorted(key)?.iter().map(|p| map_tile(p)).collect::<R<Vec<_>>>()?;
+        let body = if tiles.is_empty() { log(&[], "없어요") } else { format!(r#"<div class="map">{}</div>"#, tiles.concat()) };
+        Ok(card("project", title, tiles.len(), &body))
+    };
+    let fold = |key: &str, title: &str| -> R<String> {
+        let li = sorted(key)?.iter().map(|p| canvas_row(p)).collect::<R<Vec<_>>>()?;
+        Ok(format!(
+            r#"<section class="card"><details><summary>{title} <span class="m">{}곳</span></summary>{}</details></section>"#,
+            li.len(),
+            log(&li, "없어요")
+        ))
+    };
+    Ok(format!(
+        r#"{}<div class="sheet">{}{}{}{}</div><p class="devlegend m">{SHARE_KEYS}</p>"#,
+        page_head(CANVAS, ""),
+        map("area", "영역")?,
+        map("project", "프로젝트")?,
+        fold("client", "거래처")?,
+        fold("repo", "저장소")?
+    ))
+}
+
+/// 판(자유 배치) 탭의 사용법.
+const BOARD_HELP: &str = "<ol><li><b>위는 생각 공간, 아래는 프로젝트 줄이에요.</b> 이 판 자체의 메모와 일은 생각 공간에, 하위 프로젝트의 일은 그 줄에 서요.</li><li><b>카드를 끌어 원하는 곳에 놓으면</b> 그 자리가 남아요. 판 밖에서 생긴 할 일은 그 줄 끝에 붙어요.</li><li><b>빈 곳을 두 번 누르면</b> 그 자리에 메모나 할 일(날짜도)을 써요. 생각 공간이면 이 판, 줄이면 그 프로젝트에 저장돼요.</li><li><b>할 일 카드의 체크 칸</b>을 누르면 완료돼요. 완료한 일은 흐리게 남다가 7일이 지나면 줄 왼쪽 '완료한 것'으로 접혀요.</li><li><b>카드를 다른 줄이나 생각 공간에 끌면</b> 옮길지 물어요. 프로젝트 판에서는 메모는 생각 공간, 할 일은 줄에 서요. 왼쪽 인박스에 놓으면 인박스로 뺄지 물어요.</li><li>요즘 움직임이 없는 프로젝트는 아래 '나머지'에 접혀 있어요. 거기에 쓰거나 카드를 놓으면 줄이 펼쳐져요.</li><li><b>카드 가장자리의 파란 점</b>을 끌어 다른 카드나 줄에 놓으면 연결돼요. 판에서 그은 선만 보여요.</li><li>카드를 누르면 오른쪽 칸(좁은 화면은 아래 칸)에서 본문을 읽고 바로 수정해요. 빈 곳을 누르면 칸이 닫혀요. Cmd+Z 나 알림의 '되돌리기'로 되돌려요.</li><li><b>아이패드, 폰:</b> 카드를 길게 누르거나 고른 카드를 끌면 옮겨요. 그냥 밀면 판이 움직이고, 두 손가락으로 벌리거나 오므려 키우고 줄여요. 연결 점은 카드를 고르면 나와요.</li></ol>";
+
+/// 판 하나의 뼈대. 그리는 일은 static/canvas.js 가 하고, 처음 그릴 자료는 페이지에 실어 보낸다.
+pub fn canvas_page(data: &Value) -> R<String> {
+    let r = at(at(data, "board")?, "root")?;
+    let blob = json::dumps(data, false, false).replace('<', "\\u003c");
+    let parent = get(r, "parent")?;
+    let up = if truthy(parent) {
+        format!(r#" | <a href="/canvas/{}">{}</a>"#, str_of(at(parent, "id")?), es(parent, "name")?)
+    } else {
+        String::new()
+    };
+    let id = str_of(at(r, "id")?);
+    let help = BOARD_HELP;
+    Ok(format!(
+        r##"<div class="cv" id="cv"><aside class="cvlib" id="cvlib"><p class="cvup"><a href="/canvas">{}캔버스 선택</a>{up}</p><h1>{}</h1><p class="cvup"><a href="/project/{id}">{}</a></p><input id="cvq" type="search" placeholder="검색해서 캔버스에 놓기" aria-label="검색해서 캔버스에 놓기"><div id="cvfound"></div><div id="cvrows"></div></aside><section id="cvboard" tabindex="-1" aria-label="캔버스"><div id="cvworld"><svg id="cvarrows" aria-hidden="true"><defs><marker id="cvhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker></defs><g id="cvpaths"></g></svg></div><div id="cvnewbox" hidden><div class="cvnewkind"><button type="button" data-newkind="note" aria-pressed="true">메모</button><button type="button" data-newkind="task" aria-pressed="false">할 일</button><input id="cvnewday" type="date" aria-label="날짜" hidden></div><input id="cvnew" placeholder="제목, Enter로 추가" aria-label="새 메모나 할 일"><small id="cvnewto"></small></div><div class="cvzoom"><button type="button" id="cvzo" aria-label="줄이기">{}</button><span id="cvzv"></span><button type="button" id="cvzi" aria-label="키우기">{}</button><button type="button" id="cvzf">전체 보기</button></div><div class="cvzoom cvask"><button type="button" id="cvhelpbtn" popovertarget="cvhelp" aria-label="사용법">{}</button></div></section><aside class="cvside" id="cvside" aria-label="수정" hidden><button type="button" class="cvclose" data-do="close" aria-label="닫기">{}</button><div id="cvpane"></div></aside><div class="cvhelp" id="cvhelp" popover><div class="ph">이렇게 써요</div>{help}</div><div id="cvghost" hidden></div><div id="cvtoast" role="status" hidden></div><datalist id="cvnames"></datalist></div><script type="application/json" id="cvdata">{blob}</script>"##,
+        icon("chevron-left"),
+        es(r, "name")?,
+        go_label("프로젝트 페이지 >"),
+        icon("minus"),
+        icon("plus"),
+        icon("circle-help"),
+        icon("x")
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_row_shows_share_bar_and_due() {
+        let row = json::loads(r#"{"id": 2, "name": "가계 부", "todo": 2, "blocked": 1, "done": 1, "cancelled": 5, "due": "2026-12-20"}"#)
+            .unwrap();
+        let li = project_li(&row).unwrap();
+        let want = format!(r#"<span class="badge">{}할 일 2 | 막힘 1 | 완료 1 | 취소 5 | 마감 12/20</span>"#, share_bar(1, 2, 1));
+        assert!(li.contains(&want), "{li}");
+        assert!(
+            share_bar(1, 2, 1).contains(r#"<rect class="d" x="0" width="25" height="4"/><rect class="o" x="25" width="50" height="4"/>"#)
+        );
+        let empty = json::loads(r#"{"id": 3, "name": "빈 곳", "todo": 0, "blocked": 0, "done": 0, "cancelled": 0}"#).unwrap();
+        assert!(!project_li(&empty).unwrap().contains("<svg"), "할 일이 없으면 막대도 없다");
+    }
+
+    #[test]
+    fn progress_line_counts_days_to_due() {
+        let day = |s: &str| Some(Date::of(s).unwrap());
+        let line = progress_line(9, 10, 1, &Value::str("2026-12-20"), day("2026-12-04")).unwrap();
+        assert!(line.starts_with(r#"<p class="pprog"><svg class="mapbar""#), "{line}");
+        assert!(line.ends_with(r#"<span>남은 일 11 | 완료 9 | 마감까지 16일 <span class="mapbad">막힘 1</span></span></p>"#), "{line}");
+        let late = progress_line(0, 0, 0, &Value::str("2026-12-01"), day("2026-12-04")).unwrap();
+        assert_eq!(late, r#"<p class="pprog"><span>마감 3일 지남</span></p>"#);
+        assert!(progress_line(0, 1, 0, &Value::str("2026-12-04"), day("2026-12-04")).unwrap().contains("오늘 마감"));
+        assert_eq!(progress_line(0, 0, 0, &Value::Null, day("2026-12-04")).unwrap(), "");
+    }
+}

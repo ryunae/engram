@@ -1,0 +1,70 @@
+# 로컬 복사본은 config/engram.toml 이다. 그 파일은 git에 넣지 않는다.
+primary_host = "your-hostname"     # scutil --get LocalHostName. 다르면 쓰기 거부
+epoch = 1                          # kb.meta.epoch 와 같아야 쓰기 허용
+engram_url = "http://127.0.0.1:8765"
+engram_allowed_hosts = []          # 127.0.0.1·localhost 말고 engram 과 상태 화면 tailnet 쪽이 받을 Host 이름(예: 이 맥의 MagicDNS 이름). 실제 이름은 config/engram.toml 에만
+status_url = "http://127.0.0.1:8766"
+engram_actors = ["mybot", "claude-code", "codex", "cursor", "grok-build", "grokbot", "user"]   # 쓰기의 actor 로 받는 이름표(인증 아님). 없는 이름은 400 unknown_actor. grok-build 는 코딩 도구, grokbot 은 그록 대화 봇
+owner_actor = "user"               # 지우기와 그 스위치를 할 수 있는 이름표 하나(engram_actors 안의 이름). 없거나 비면 아무도 못 한다(403 not_owner)
+# token_dir = "~/engram/state/tokens"  # 환경 변수 ENGRAM_TOKEN(_FILE) 이 없을 때 engram-cli 가 쓰기 actor 이름의 토큰 파일을 여기서 읽는다(Cursor·Grok Build 처럼 환경 변수를 넣을 자리가 없는 도구용)
+engram_require_token = false       # true 면 토큰(Authorization: Bearer egt_…) 없는 쓰기는 401 token_required. 토큰은 bin 의 engram-token 으로 만든다. 켜기 전에 API 로그의 no_token 줄이 없어졌는지 본다
+engram_require_via = false         # true 면 grokbot(이름) 쓰기 본문에 via 가 없을 때 400 via_required. 없거나 false 면 그대로 받는다
+bot_new_tags = ""                  # "review" 면 소유자가 아닌 이름표가 처음 쓰는 태그에 확인필요 가 붙는다. 빈 값이면 그냥 받는다
+models_url = ""                    # 모델 서버(engram-models) 주소. http://127.0.0.1:포트 만 허용. 비어 있으면 키워드 검색만 한다
+models = false                     # true 면 API 가 models_url 의 모델을 써서 임베딩·리랭크를 한다(ENGRAM_MODELS=1 로도 켠다)
+
+[db]
+host = "127.0.0.1"
+port = 5432
+name = "knowledge"
+user = "knowledge_app"
+password_file = "~/.secrets/postgres-knowledge_app.pw"   # 시작할 때 읽어 메모리에서만 씀
+pg_bin = "/opt/homebrew/opt/postgresql@18/bin"
+
+[paths]
+state_dir = "~/engram/state"
+backup_dir = "~/engram/backups"
+tmp_dir = "~/engram/tmp"
+
+[export]
+# 비어 있으면 내보내지 않는다. 실제 경로는 config/engram.toml 에만 적는다.
+# 이 이름은 내보내기가 관리하는 심볼릭 링크다. 동기화되는 폴더 안을 가리키지 않는다.
+dir = ""
+
+[status]
+# true 면 상태 화면(8766)만 tailscale IPv4 에도 연다. engram(8765)는 127.0.0.1 만
+tailnet = false
+tailscale_bin = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+# 고치기를 허락할 사람 기기의 StableID(`tailscale whois --json`의 `Node.StableID`, `tailscale status --json`의 `ID`). 비면 tailnet에서는 보기만이다. 글자 목록이 아니면 띄울 때 한 줄 남기고 빈 것과 같다.
+# 봇 박스는 넣지 않는다. 실제 값은 config/engram.toml 에만 적는다.
+edit_devices = []
+# 이 포트(예: 8769)에 `tailscale serve`(HTTPS) 뒤의 127.0.0.1 문을 연다. 그 문은 앞문이 적은 tailnet 기기만 받고 고치기는 edit_devices 의 기기만이다.
+# 8766 에 tailscale serve 를 붙이지 않는다. 그쪽은 이 맥 안의 문이라 다르게 다룬다. 비우면(주석) 끈다.
+# serve_port = 8769
+# /dev 가 행이 없는 저장소도 찾는 폴더. 그 바로 아래의 git 저장소를 본다. 빈 값이면 끈다.
+dev_root = ""
+# true 면 대시보드(일간 회고 카드, 주간 노트 줄)가 회고 제목 대신 「회고」만 보인다. /retro 와 글 페이지에는 제목이 그대로 나온다.
+hide_retro_titles = false
+
+# 모듈 칸. 칸마다 [[status.tiles]] 하나다.
+# slug 는 [a-z0-9-]{1,32}이고 주소는 /m/<slug>다. url 호스트는 127.0.0.1 만이다. 틀린 칸은 시작할 때 한 줄 남기고 뺀다.
+# 모듈은 GET <url>?days=7 에 {"as_of": "YYYY-MM-DD", "counts": [{"label", "n"}], "runs": [{"at", "actor", "label", "n"}]}로 답한다.
+# [[status.tiles]]
+# slug = "example"
+# title = "모듈 칸"
+# url = "http://127.0.0.1:8767/example/tile"
+
+# 켤 기능 모듈. 이 표나 enabled 가 없으면 모두 켠다. 이름은 manuscript(원고, /ms·/write), work(작업판, /work·/dev), agent(AI 담당, /agent).
+# 꺼진 모듈은 API 가 404 no_route 로 답하고, 화면은 없는 페이지이며 메뉴에서 빠진다. DB 의 데이터는 그대로 남는다. 바꾸면 API 와 화면을 다시 띄운다.
+# [modules]
+# enabled = ["manuscript", "work", "agent"]
+
+# AI 담당(agent)의 API 키 폴백. 로컬 CLI 가 로그인 끊김·구독 한도로 실패하고, /ai 에서 그 자리의 폴백을 켜고 이달 한도를 넣었을 때만
+# engram-agent 가 직접 API 로 한 번 더 보낸다. 키 파일은 key_dir 안의 anthropic(Claude), gemini(Gemini)이고 첫 줄만 읽는다(폴더 700, 파일 600).
+# 단가(달러/백만 토큰, [입력, 출력])가 없는 모델은 API 로 돌리지 않는다. 별칭(opus 등)도 마찬가지다. 비용은 어림값이니 각 회사 콘솔에도 키 한도를 건다.
+# [agent]
+# key_dir = "~/engram/state/agent-keys"
+# [agent.price]
+# "claude-opus-5-5" = [4, 20]
+
+# 모듈은 자기 섹션과 키를 이 파일에 더할 수 있다. 코어는 읽지 않는다.

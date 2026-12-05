@@ -1,0 +1,50 @@
+CREATE OR REPLACE FUNCTION core.create_item(p_doc bigint, p_actor text, p_occ timestamp with time zone, p_it jsonb)
+ RETURNS bigint
+ LANGUAGE plpgsql
+AS $function$
+declare
+  v_kind text := case when jsonb_typeof(p_it) = 'object' then p_it ->> 'kind' end;
+  v_sub text := p_it ->> 'subkind';
+  v_type text := p_it ->> 'type';
+  v_init jsonb; v_id bigint;
+begin
+  perform core.assert_gated();
+  -- 틀로 검사한 쓰기가 커밋할 때까지 그 틀의 put_type 을 기다리게 한다(put_type 의 update 와 부딪힘).
+  perform 1 from core.types where name = v_type for share;
+  if not coalesce(v_kind = any (core.kinds()), false)
+     or (case when v_kind = 'project' then not coalesce(v_sub = any (core.subkinds()), false) else v_sub is not null end)
+     or (v_type is not null and not exists (select 1 from core.types t where t.name = v_type and t.kind = v_kind
+                                             and (t.subkinds = '{}' or v_sub = any (t.subkinds))))
+     or jsonb_typeof(coalesce(p_it -> 'aliases', '[]')) <> 'array'
+     or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_it -> 'aliases') = 'array' then p_it -> 'aliases' end) a
+                 where jsonb_typeof(a) <> 'string')
+     or jsonb_typeof(coalesce(p_it -> 'raw_frontmatter', 'null')) not in ('object', 'null')
+     or jsonb_typeof(coalesce(p_it -> 'source_path', 'null')) not in ('string', 'null') then
+    raise exception 'kb_reject:invalid_change';
+  end if;
+  v_init := core.normalize(v_kind, v_type, p_it - array['kind', 'subkind', 'type', 'aliases', 'raw_frontmatter', 'source_path']);
+  if not v_init ? 'title' or (v_kind = 'event' and not v_init ? 'day') then
+    raise exception 'kb_reject:invalid_change';
+  end if;
+  v_init := jsonb_build_object('body', '', 'tags', '[]'::jsonb, 'status', (core.statuses(v_kind, v_type))[1],
+              'day', case when v_kind = 'note' then to_jsonb((p_occ at time zone core.tz())::date) else 'null' end)
+            || case when v_kind = 'project' then '{}' else '{"project_id": null}' end::jsonb
+            || case when v_kind = 'event' then '{"starts_at": null, "ends_at": null}' else '{}' end::jsonb
+            || case when v_type is not null and not v_init ? 'props' then jsonb_build_object('props', core.validate_props(v_type, '{}'))
+                    else '{}' end
+            || v_init;
+  insert into core.items (kind, subkind, type, document_id, title, body, project_id, tags, props, raw_frontmatter, source_path,
+                          archived_date, original_folder, recyclable, return_target, created_by, occurred_at)
+  select v_kind, v_sub, v_type, p_doc, r.title, r.body, r.project_id, r.tags, coalesce(r.props, '{}'),
+         nullif(p_it -> 'raw_frontmatter', 'null'), p_it ->> 'source_path',
+         r.archived_date, r.original_folder, r.recyclable, r.return_target, p_actor, p_occ
+    from jsonb_populate_record(null::core.items, v_init) r
+  returning id into v_id;
+  insert into core.item_events (item_id, version, actor, document_id, occurred_at, changes)
+  values (v_id, 1, p_actor, p_doc, p_occ, v_init);
+  if v_kind = 'project' then perform core.claim_alias(v_id, v_init ->> 'title', p_actor); end if;
+  perform core.claim_alias(v_id, a, p_actor) from jsonb_array_elements_text(coalesce(p_it -> 'aliases', '[]')) a;
+  perform core.sync_mentions(v_id, v_init ->> 'body', p_actor, p_occ);
+  if v_kind = 'event' then perform core.check_event_range(v_id); end if;
+  return v_id;
+end $function$;

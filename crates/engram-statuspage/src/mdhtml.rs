@@ -1,0 +1,1419 @@
+//! 입력 글자는 모두 `e` 를 한 번 지나고, 태그와 속성은 이 파일의 고정 글자에서만 나온다.
+//!
+//! 정규식 대신 손으로 쓴 판별기다. 함수마다 옮긴 정규식을 적어 둔다. 모든 규칙이 한 시작점에서 후보가 하나뿐이라
+//! 되돌아갈 일이 없고, 왼쪽부터 대안 순서로 본다.
+
+use engram_core::{nfc, py};
+use indexmap::IndexMap;
+
+use crate::mathml;
+use crate::v::e;
+
+pub type Wiki<'a> = Option<&'a IndexMap<String, String>>;
+
+const MAX_QUOTE: usize = 4;
+const MAX_LIST: usize = 8;
+/// 문단 줄의 들여쓰기 단계. 앞 공백 두 칸이 한 단계고 여기까지만 센다.
+const MAX_INDENT: usize = 6;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Blank,
+    Fence,
+    Heading,
+    Rule,
+    Quote,
+    Task,
+    Bullet,
+    Ordered,
+    Row,
+    Math,
+    Text,
+}
+
+/// `LINE.match` 의 결과. 변형이 `m.lastgroup` 이고 칸이 이름 붙은 묶음이다.
+#[derive(Clone, Copy)]
+enum Line<'a> {
+    Blank,
+    Fence {
+        ch: char,
+        len: usize,
+        info: &'a str,
+    },
+    Heading {
+        hashes: usize,
+        text: Option<&'a str>,
+    },
+    Rule,
+    Quote(&'a str),
+    Task {
+        mark: char,
+        text: Option<&'a str>,
+    },
+    Bullet(Option<&'a str>),
+    Ordered {
+        num: u32,
+        text: Option<&'a str>,
+    },
+    Row,
+    /// `$$` 만 있는 줄(`None`)이거나 한 줄 수식 `$$…$$`(안쪽 글).
+    Math(Option<&'a str>),
+    Text,
+}
+
+impl Line<'_> {
+    fn kind(self) -> Kind {
+        match self {
+            Line::Blank => Kind::Blank,
+            Line::Fence { .. } => Kind::Fence,
+            Line::Heading { .. } => Kind::Heading,
+            Line::Rule => Kind::Rule,
+            Line::Quote(_) => Kind::Quote,
+            Line::Task { .. } => Kind::Task,
+            Line::Bullet(_) => Kind::Bullet,
+            Line::Ordered { .. } => Kind::Ordered,
+            Line::Row => Kind::Row,
+            Line::Math(_) => Kind::Math,
+            Line::Text => Kind::Text,
+        }
+    }
+}
+
+fn is_item(kind: Kind) -> bool {
+    matches!(kind, Kind::Task | Kind::Bullet | Kind::Ordered)
+}
+
+fn is_tab(c: char) -> bool {
+    c == ' ' || c == '\t'
+}
+
+/// `(?:[ \t](.*))?$` 자리. 끝이면 `Some(None)`, 맞지 않으면 `None`.
+fn tail(rest: &str) -> Option<Option<&str>> {
+    match rest.chars().next() {
+        None => Some(None),
+        Some(c) if is_tab(c) => Some(Some(&rest[1..])),
+        Some(_) => None,
+    }
+}
+
+/// `LINE`. 줄에는 `\n` 이 없어서 `$` 는 끝이고 `.*` 는 나머지 전부다.
+fn match_line(b: &str) -> Line<'_> {
+    let Some(first) = b.chars().next() else { return Line::Blank };
+    // (?P<fch>`{3,}(?=[^`]*$)|~{3,})(?P<info>.*)
+    if first == '`' || first == '~' {
+        let len = b.len() - b.trim_start_matches(first).len();
+        let info = &b[len..];
+        if len >= 3 && (first == '~' || !info.contains('`')) {
+            return Line::Fence { ch: first, len, info };
+        }
+    }
+    // (?P<hashes>#{1,6})(?:[ \t](?P<htext>.*))?$
+    if first == '#' {
+        let rest = b.trim_start_matches('#');
+        let hashes = b.len() - rest.len();
+        if hashes <= 6
+            && let Some(text) = tail(rest)
+        {
+            return Line::Heading { hashes, text };
+        }
+    }
+    // 같은 글자 셋 이상과 공백만 있는 줄
+    if matches!(first, '-' | '*' | '_') && b.chars().all(|c| c == first || is_tab(c)) && b.chars().filter(|&c| c == first).count() >= 3 {
+        return Line::Rule;
+    }
+    if let Some(text) = b.strip_prefix('>') {
+        return Line::Quote(text);
+    }
+    if matches!(first, '-' | '*' | '+') {
+        let rest = &b[1..];
+        // [-*+][ \t]+\[(?P<mark>[ xX])\](?:[ \t](?P<ttext>.*))?$
+        let after = rest.trim_start_matches(is_tab);
+        if after.len() < rest.len()
+            && let [b'[', mark @ (b' ' | b'x' | b'X'), b']', ..] = after.as_bytes()
+            && let Some(text) = tail(&after[3..])
+        {
+            return Line::Task { mark: *mark as char, text };
+        }
+        // [-*+](?:[ \t](?P<btext>.*))?$
+        if let Some(text) = tail(rest) {
+            return Line::Bullet(text);
+        }
+    }
+    // (?P<num>[0-9]{1,9})[.)](?:[ \t](?P<otext>.*))?$
+    let digits = b.bytes().take_while(u8::is_ascii_digit).count();
+    if (1..=9).contains(&digits)
+        && matches!(b.as_bytes().get(digits), Some(b'.' | b')'))
+        && let Some(text) = tail(&b[digits + 1..])
+        && let Ok(num) = b[..digits].parse()
+    {
+        return Line::Ordered { num, text };
+    }
+    // \$\$[ \t]*$ | \$\$(?P<math>[^$]*[^$\s][^$]*)\$\$[ \t]*$
+    if let Some(rest) = b.strip_prefix("$$") {
+        let rest = rest.trim_end_matches(is_tab);
+        if rest.is_empty() {
+            return Line::Math(None);
+        }
+        if let Some(inner) = rest.strip_suffix("$$").filter(|x| !x.contains('$') && !py::strip(x).is_empty()) {
+            return Line::Math(Some(inner));
+        }
+    }
+    if b.contains('|') { Line::Row } else { Line::Text }
+}
+
+/// `str.expandtabs(4)` 의 길이.
+fn tab_width(s: &str) -> usize {
+    s.chars().fold(0, |col, c| if c == '\t' { col + 4 - col % 4 } else { col + 1 })
+}
+
+fn classify(line: &str, depth: usize) -> (Kind, usize, Line<'_>) {
+    let body = line.trim_start_matches([' ', '\t']);
+    let indent = tab_width(&line[..line.len() - body.len()]);
+    let m = match_line(body);
+    let block_only = matches!(m.kind(), Kind::Fence | Kind::Heading | Kind::Rule | Kind::Quote | Kind::Row | Kind::Math);
+    let quote = matches!(m.kind(), Kind::Quote);
+    let kind = if block_only && (indent > 3 || (quote && depth >= MAX_QUOTE)) { Kind::Text } else { m.kind() };
+    (kind, indent, m)
+}
+
+/// `CELL.split(s)`. 앞 글자가 `\` 이면 나누지 않는다.
+fn split_cells(s: &str) -> Vec<&str> {
+    let (mut out, mut at, mut before) = (Vec::new(), 0, '\0');
+    for (i, c) in s.char_indices() {
+        if c == '|' && before != '\\' {
+            out.push(&s[at..i]);
+            at = i + 1;
+        }
+        before = c;
+    }
+    out.push(&s[at..]);
+    out
+}
+
+fn cells(line: &str) -> Vec<String> {
+    let s = py::strip(line);
+    let s = s.strip_prefix('|').unwrap_or(s);
+    let s = if s.ends_with('|') && !s.ends_with("\\|") { &s[..s.len() - 1] } else { s };
+    split_cells(s).into_iter().map(|c| py::strip(c).to_owned()).collect()
+}
+
+/// `DELIM.fullmatch`: `:?-+:?`.
+fn delim(c: &str) -> bool {
+    let c = c.strip_prefix(':').unwrap_or(c);
+    let c = c.strip_suffix(':').unwrap_or(c);
+    !c.is_empty() && c.bytes().all(|b| b == b'-')
+}
+
+fn table_start(lines: &[String], i: usize, depth: usize) -> bool {
+    let Some(next) = lines.get(i + 1) else { return false };
+    if classify(next, depth).0 != Kind::Row {
+        return false;
+    }
+    let row = cells(next);
+    row.iter().all(|c| delim(c)) && row.len() == cells(&lines[i]).len()
+}
+
+#[derive(Clone, Copy)]
+struct Fence {
+    ch: char,
+    len: usize,
+    indent: usize,
+}
+
+fn closes(m: Line<'_>, fence: Fence) -> bool {
+    matches!(m, Line::Fence { ch, len, info } if ch == fence.ch && len >= fence.len && py::strip(info).is_empty())
+}
+
+fn fence_in(line: &str) -> Option<(char, usize)> {
+    match match_line(py::strip(line)) {
+        Line::Fence { ch, len, .. } => Some((ch, len)),
+        _ => None,
+    }
+}
+
+fn code_line(line: &str, indent: usize) -> String {
+    let (mut col, mut cut) = (0, 0);
+    for c in line.chars() {
+        col = if c == '\t' { col + 4 - col % 4 } else { col + 1 };
+        if !is_tab(c) || col > indent {
+            break;
+        }
+        cut += 1;
+    }
+    line[cut..].to_owned()
+}
+
+fn take_fence(lines: &[String], mut i: usize, fence: Fence) -> (Vec<String>, usize) {
+    let mut body = Vec::new();
+    while let Some(line) = lines.get(i) {
+        let (kind, _, m) = classify(line, 0);
+        i += 1;
+        if kind == Kind::Fence && closes(m, fence) {
+            break;
+        }
+        body.push(code_line(line, fence.indent));
+    }
+    (body, i)
+}
+
+fn take_item_fence(lines: &[String], mut i: usize, fence: Fence, limit: usize) -> (Vec<String>, usize) {
+    let mut body = Vec::new();
+    while let Some(line) = lines.get(i) {
+        let (kind, at, m) = classify(line, 0);
+        if closes(m, fence) {
+            return (body, i + 1);
+        }
+        if kind != Kind::Blank && at <= limit {
+            break;
+        }
+        body.push(code_line(line, fence.indent));
+        i += 1;
+    }
+    while body.last().is_some_and(|l| py::strip(l).is_empty()) {
+        body.pop();
+    }
+    (body, i)
+}
+
+fn open_fence(lines: &[String]) -> Option<Fence> {
+    let found: Vec<Line<'_>> = lines.iter().map(|l| classify(l, 0)).filter(|c| c.0 == Kind::Fence).map(|c| c.2).collect();
+    // 어림이다. 쪽 끝에서 울타리가 열린 채 잘리면 홀짝이 어긋날 수 있다.
+    match found.first() {
+        Some(Line::Fence { ch, len, info }) if found.len() % 2 == 1 && py::strip(info).is_empty() => {
+            Some(Fence { ch: *ch, len: *len, indent: 0 })
+        }
+        _ => None,
+    }
+}
+
+enum Part {
+    Text(String),
+    Code(Vec<String>),
+}
+
+struct Item {
+    indent: usize,
+    tag: &'static str,
+    start: Option<u32>,
+    mark: Option<char>,
+    /// 원문에서 이 항목이 시작하는 줄(0부터). 맨 바깥 목록에서만 원문 줄과 같다.
+    line: usize,
+    lines: Vec<Part>,
+}
+
+enum Block {
+    /// 줄과, 줄마다의 들여쓰기 단계(맨 바깥 문단만 센다. 안쪽은 모두 0).
+    Para(Vec<String>, Vec<usize>),
+    Heading(usize, String),
+    Rule,
+    Fence(Vec<String>),
+    Quote(Vec<String>),
+    List(Vec<Item>),
+    Table(Vec<Vec<String>>),
+    /// 따로 선 수식의 안쪽 글.
+    Math(String),
+}
+
+fn take_heading(hashes: usize, text: Option<&str>) -> Block {
+    let text = py::strip(text.unwrap_or(""));
+    let bare = text.trim_end_matches('#');
+    let cut = bare != text && (bare.is_empty() || bare.ends_with(is_tab));
+    Block::Heading(hashes, if cut { py::strip_end(bare) } else { text }.to_owned())
+}
+
+fn take_quote(lines: &[String], mut i: usize, depth: usize) -> (Block, usize) {
+    let mut body = Vec::new();
+    while let Some(line) = lines.get(i) {
+        let (kind, _, m) = classify(line, depth);
+        let (Kind::Quote, Line::Quote(text)) = (kind, m) else { break };
+        body.push(text.strip_prefix(' ').unwrap_or(text).to_owned());
+        i += 1;
+    }
+    (Block::Quote(body), i)
+}
+
+fn list_item(indent: usize, m: Line<'_>, line: usize) -> Item {
+    let (tag, start, mark, text) = match m {
+        Line::Ordered { num, text } => ("ol", Some(num), None, text),
+        Line::Task { mark, text } => ("ul", None, Some(mark), text),
+        Line::Bullet(text) => ("ul", None, None, text),
+        _ => ("ul", None, None, None),
+    };
+    Item { indent, tag, start, mark, line, lines: vec![Part::Text(py::strip(text.unwrap_or("")).to_owned())] }
+}
+
+fn in_text(it: &Item) -> bool {
+    matches!(it.lines.last(), Some(Part::Text(last)) if !last.is_empty() || it.mark.is_some())
+}
+
+fn interrupts(item: &Item) -> bool {
+    in_text(item) && matches!(item.start, None | Some(1))
+}
+
+type Stack = Vec<(usize, &'static str)>;
+
+fn nest(stack: &mut Stack, it: &Item) -> (Vec<&'static str>, bool) {
+    let mut closed = Vec::new();
+    while let Some(&(indent, tag)) = stack.last() {
+        if indent <= it.indent {
+            break;
+        }
+        closed.push(tag);
+        stack.pop();
+    }
+    let top = stack.last().copied();
+    let sibling = top.is_some_and(|t| t.0 == it.indent || stack.len() == MAX_LIST);
+    let same = sibling && top.is_some_and(|t| t.1 == it.tag);
+    if sibling && !same {
+        closed.extend(stack.pop().map(|t| t.1));
+    }
+    if !same {
+        stack.push((it.indent, it.tag));
+    }
+    (closed, same)
+}
+
+fn take_list(lines: &[String], mut i: usize, depth: usize) -> (Block, usize) {
+    let (mut items, mut stack, mut gap): (Vec<Item>, Stack, bool) = (Vec::new(), Vec::new(), false);
+    while let Some(line) = lines.get(i) {
+        let (mut kind, at, got) = classify(line, depth);
+        let para = items.last().is_some_and(|last| !gap && in_text(last));
+        if is_item(kind) {
+            let item = list_item(at, got, i);
+            if para && !interrupts(&item) && !nest(&mut stack.clone(), &item).1 {
+                kind = Kind::Text;
+            } else {
+                nest(&mut stack, &item);
+                items.push(item);
+                gap = false;
+            }
+        }
+        if !is_item(kind) {
+            if kind == Kind::Blank {
+                gap = true;
+            } else if gap && items.last().is_some_and(|last| at > last.indent) && fence_in(line).is_some() {
+                if let Some(last) = items.last_mut() {
+                    last.lines.push(Part::Text(py::strip(line).to_owned()));
+                }
+                gap = false;
+            } else if gap || !(at > 0 || (para && matches!(kind, Kind::Text | Kind::Row))) {
+                break;
+            } else if let Some(last) = items.last_mut() {
+                last.lines.push(Part::Text(py::strip(line).to_owned()));
+            }
+        }
+        i += 1;
+        if !matches!(kind, Kind::Blank | Kind::Task)
+            && let Some(last) = items.last_mut()
+            && let Some(Part::Text(text)) = last.lines.last()
+            && let Some((ch, len)) = fence_in(text)
+        {
+            // line.find(text[:3]): 첫 세 글자가 곧 울타리 글자다
+            let at = line.find(&ch.to_string().repeat(3)).unwrap_or(0);
+            let fence = Fence { ch, len, indent: tab_width(&line[..at]) };
+            let (body, next) = take_item_fence(lines, i, fence, last.indent);
+            last.lines.pop();
+            last.lines.push(Part::Code(body));
+            i = next;
+        }
+    }
+    (Block::List(items), i)
+}
+
+/// `$$` 줄에서 시작한 수식. 닫는 `$$` 줄이 없으면 수식이 아니다(문단으로 둔다). `(안쪽 글, 다음 줄)`.
+fn take_math(lines: &[String], i: usize, m: Line<'_>) -> Option<(String, usize)> {
+    match m {
+        Line::Math(Some(inner)) => Some((inner.to_owned(), i + 1)),
+        Line::Math(None) => {
+            let shut = lines[i + 1..].iter().position(|l| py::strip(l) == "$$")?;
+            Some((lines[i + 1..i + 1 + shut].join("\n"), i + shut + 2))
+        }
+        _ => None,
+    }
+}
+
+fn continues(lines: &[String], i: usize, depth: usize) -> bool {
+    let (kind, indent, m) = classify(&lines[i], depth);
+    if kind == Kind::Math {
+        return take_math(lines, i, m).is_none();
+    }
+    if kind == Kind::Row {
+        return !table_start(lines, i, depth);
+    }
+    kind == Kind::Text || (is_item(kind) && (indent > 3 || !interrupts(&list_item(indent, m, i))))
+}
+
+/// 문단 줄의 들여쓰기 단계. 앞 공백(탭은 4칸) 두 칸에 한 단계다. 한 칸은 세지 않는다.
+/// 인용 안쪽은 `>` 뒤 공백을 쓰는 버릇이 저마다라 세지 않는다.
+fn level(line: &str, depth: usize) -> usize {
+    if depth > 0 {
+        return 0;
+    }
+    let body = line.trim_start_matches(is_tab);
+    (tab_width(&line[..line.len() - body.len()]) / 2).min(MAX_INDENT)
+}
+
+fn take_para(lines: &[String], mut i: usize, depth: usize) -> (Block, usize) {
+    let (mut body, mut levels) = (vec![py::strip(&lines[i]).to_owned()], vec![level(&lines[i], depth)]);
+    i += 1;
+    while i < lines.len() && continues(lines, i, depth) {
+        body.push(py::strip(&lines[i]).to_owned());
+        levels.push(level(&lines[i], depth));
+        i += 1;
+    }
+    (Block::Para(body, levels), i)
+}
+
+fn take_row(lines: &[String], i: usize, depth: usize) -> (Block, usize) {
+    if !table_start(lines, i, depth) {
+        return take_para(lines, i, depth);
+    }
+    let mut rows = vec![cells(&lines[i])];
+    let mut i = i + 2;
+    while i < lines.len() && classify(&lines[i], depth).0 == Kind::Row {
+        rows.push(cells(&lines[i]));
+        i += 1;
+    }
+    (Block::Table(rows), i)
+}
+
+/// `(블록, 끝까지 왔는가, 블록이 시작하는 줄)`.
+fn group(lines: &[String], depth: usize, fence: Option<Fence>) -> Vec<(Block, bool, usize)> {
+    let (mut out, mut i) = (Vec::new(), 0);
+    if let Some(fence) = fence {
+        let (body, next) = take_fence(lines, 0, fence);
+        i = next;
+        out.push((Block::Fence(body), i == lines.len(), 0));
+    }
+    while i < lines.len() {
+        let start = i;
+        let (kind, indent, m) = classify(&lines[i], depth);
+        let (block, next) = match (kind, m) {
+            (Kind::Blank, _) => (None, i + 1),
+            (Kind::Fence, Line::Fence { ch, len, .. }) => {
+                let (body, next) = take_fence(lines, i + 1, Fence { ch, len, indent });
+                (Some(Block::Fence(body)), next)
+            }
+            (Kind::Heading, Line::Heading { hashes, text }) => (Some(take_heading(hashes, text)), i + 1),
+            (Kind::Rule, _) => (Some(Block::Rule), i + 1),
+            (Kind::Quote, _) => wrap(take_quote(lines, i, depth)),
+            (Kind::Task | Kind::Bullet | Kind::Ordered, _) => wrap(take_list(lines, i, depth)),
+            (Kind::Row, _) => wrap(take_row(lines, i, depth)),
+            (Kind::Math, m) if let Some((text, next)) = take_math(lines, i, m) => (Some(Block::Math(text)), next),
+            _ => wrap(take_para(lines, i, depth)),
+        };
+        i = next;
+        if let Some(block) = block {
+            out.push((block, i == lines.len(), start));
+        }
+    }
+    out
+}
+
+fn wrap(got: (Block, usize)) -> (Option<Block>, usize) {
+    (Some(got.0), got.1)
+}
+
+fn text_of(t: &[char]) -> String {
+    t.iter().collect()
+}
+
+fn esc(t: &[char]) -> String {
+    e(&text_of(t))
+}
+
+/// 어디까지 `ok` 가 이어지는가.
+fn run(t: &[char], mut i: usize, ok: impl Fn(char) -> bool) -> usize {
+    while t.get(i).is_some_and(|&c| ok(c)) {
+        i += 1;
+    }
+    i
+}
+
+fn has(t: &[char], i: usize, c: char) -> bool {
+    t.get(i) == Some(&c)
+}
+
+fn is_word(c: char) -> bool {
+    py::is_alnum(c) || c == '_'
+}
+
+/// `SAFE_URL` 앞머리: `https?://`, re.I | re.A 라 `ſ` 는 s 가 아니다.
+fn ascii_scheme(u: &[char]) -> bool {
+    let (http, rest) = u.split_at(u.len().min(4));
+    let rest = match rest.first() {
+        Some('s' | 'S') => &rest[1..],
+        _ => rest,
+    };
+    http.iter().collect::<String>().eq_ignore_ascii_case("http") && rest.starts_with(&[':', '/', '/'])
+}
+
+/// `SAFE_URL.fullmatch`: `(?:https?://|/(?!/))[^\x00-\x20\x7f\\]*`.
+fn allowed(u: &[char]) -> bool {
+    (ascii_scheme(u) || (has(u, 0, '/') && !has(u, 1, '/'))) && !u.iter().any(|&c| matches!(c, '\0'..=' ' | '\x7f' | '\\'))
+}
+
+fn anchor(url: &[char], text: &str) -> String {
+    let rel = if has(url, 0, '/') { "" } else { " rel=\"noopener noreferrer\"" };
+    format!("<a href=\"{}\"{rel}>{text}</a>", esc(url))
+}
+
+/// `(?i:https?://)`. `s` 자리에는 `ſ` 도 맞는다. 끝 위치를 준다.
+fn scheme(t: &[char], i: usize) -> Option<usize> {
+    let word = t.get(i..i + 4)?;
+    if !word.iter().zip("http".chars()).all(|(a, b)| a.eq_ignore_ascii_case(&b)) {
+        return None;
+    }
+    let at = if matches!(t.get(i + 4), Some('s' | 'S' | '\u{17f}')) { i + 5 } else { i + 4 };
+    t.get(at..at + 3).is_some_and(|s| s == [':', '/', '/']).then_some(at + 3)
+}
+
+/// `[^\x00-\x20<>\x7f-\U0010ffff]`.
+fn url_ch(c: char) -> bool {
+    matches!(c, '!'..='~') && c != '<' && c != '>'
+}
+
+fn dest_ch(c: char) -> bool {
+    !matches!(c, '(' | ')') && !py::is_space(c)
+}
+
+fn not_bracket(c: char) -> bool {
+    !matches!(c, '[' | ']' | '\n')
+}
+
+/// `DEST`: `[^()\s]*(?:\([^()\s]*\)[^()\s]*)?`.
+fn dest(t: &[char], i: usize) -> usize {
+    let a = run(t, i, dest_ch);
+    if has(t, a, '(') {
+        let b = run(t, a + 1, dest_ch);
+        if has(t, b, ')') {
+            return run(t, b + 1, dest_ch);
+        }
+    }
+    a
+}
+
+/// `TITLE`: `(?:[ \t]+"[^"\n]*")?`.
+fn title(t: &[char], i: usize) -> usize {
+    let a = run(t, i, is_tab);
+    if a > i && has(t, a, '"') {
+        let b = run(t, a + 1, |c| c != '"' && c != '\n');
+        if has(t, b, '"') {
+            return b + 1;
+        }
+    }
+    i
+}
+
+/// `DEST TITLE \)`. `(url 끝, 전체 끝)`.
+fn target(t: &[char], i: usize) -> Option<(usize, usize)> {
+    let url = dest(t, i);
+    let end = title(t, url);
+    has(t, end, ')').then_some((url, end + 1))
+}
+
+type Span = (usize, usize);
+
+enum Tok {
+    Esc,
+    Code(Span),
+    Embed,
+    Wiki {
+        target: Span,
+        alias: Option<Span>,
+    },
+    Link {
+        label: Span,
+        url: Span,
+    },
+    Auto(Span),
+    Broken,
+    Bare,
+    Strong(Span),
+    Em(Span),
+    Under(Span),
+    Del(Span),
+    /// 수식의 안쪽 글과, 따로 선 줄(`$$`)인가.
+    Math(Span, bool),
+}
+
+/// `` ``[^`\n]+``|`[^`\n]+` ``.
+fn code(t: &[char], i: usize) -> Option<(Tok, usize)> {
+    let not_tick = |c| c != '`' && c != '\n';
+    if has(t, i + 1, '`') {
+        let q = run(t, i + 2, not_tick);
+        return (q > i + 2 && has(t, q, '`') && has(t, q + 1, '`')).then_some((Tok::Code((i + 2, q)), q + 2));
+    }
+    let q = run(t, i + 1, not_tick);
+    (q > i + 1 && has(t, q, '`')).then_some((Tok::Code((i + 1, q)), q + 1))
+}
+
+/// `!\[\[[^\[\]\n]*\]\]|!\[[^\[\]\n]*\]\(DEST TITLE\)`.
+fn embed(t: &[char], i: usize) -> Option<(Tok, usize)> {
+    if !has(t, i + 1, '[') {
+        return None;
+    }
+    if has(t, i + 2, '[') {
+        let q = run(t, i + 3, not_bracket);
+        return (has(t, q, ']') && has(t, q + 1, ']')).then_some((Tok::Embed, q + 2));
+    }
+    let q = run(t, i + 2, not_bracket);
+    if !(has(t, q, ']') && has(t, q + 1, '(')) {
+        return None;
+    }
+    target(t, q + 2).map(|(_, end)| (Tok::Embed, end))
+}
+
+/// `\[\[(?P<target>[^\[\]|\n]+)(?:\|(?P<alias>[^\[\]\n]+))?\]\]`.
+fn wiki(t: &[char], i: usize) -> Option<(Tok, usize)> {
+    let a = run(t, i + 2, |c| not_bracket(c) && c != '|');
+    if a == i + 2 {
+        return None;
+    }
+    let mut q = a;
+    let mut alias = None;
+    if has(t, a, '|') {
+        let b = run(t, a + 1, not_bracket);
+        if b > a + 1 {
+            alias = Some((a + 1, b));
+            q = b;
+        }
+    }
+    (has(t, q, ']') && has(t, q + 1, ']')).then_some((Tok::Wiki { target: (i + 2, a), alias }, q + 2))
+}
+
+/// `\[(?P<label>[^\[\]\n]+)\]\((?P<url>DEST)TITLE\)`.
+fn link(t: &[char], i: usize) -> Option<(Tok, usize)> {
+    let q = run(t, i + 1, not_bracket);
+    if q == i + 1 || !has(t, q, ']') || !has(t, q + 1, '(') {
+        return None;
+    }
+    target(t, q + 2).map(|(url, end)| (Tok::Link { label: (i + 1, q), url: (q + 2, url) }, end))
+}
+
+/// `<(?P<aurl>(?i:https?://)[^<>\s]*)>`.
+fn auto(t: &[char], i: usize) -> Option<(Tok, usize)> {
+    let q = run(t, scheme(t, i + 1)?, |c| !matches!(c, '<' | '>') && !py::is_space(c));
+    has(t, q, '>').then_some((Tok::Auto((i + 1, q)), q + 1))
+}
+
+/// `\]\([\s<]*(?i:https?://)[^\x00-\x20<>\x7f-\U0010ffff]*`.
+fn broken(t: &[char], i: usize) -> Option<(Tok, usize)> {
+    if !has(t, i + 1, '(') {
+        return None;
+    }
+    let at = run(t, i + 2, |c| c == '<' || py::is_space(c));
+    Some((Tok::Broken, run(t, scheme(t, at)?, url_ch)))
+}
+
+/// `(?<![\w/])(?i:https?://)[^\x00-\x20<>\x7f-\U0010ffff]+`.
+fn bare(t: &[char], i: usize) -> Option<(Tok, usize)> {
+    if i > 0 && (is_word(t[i - 1]) || t[i - 1] == '/') {
+        return None;
+    }
+    let at = scheme(t, i)?;
+    let q = run(t, at, url_ch);
+    (q > at).then_some((Tok::Bare, q))
+}
+
+/// `(?<!c)c{n}(?P<x>[^c\s](?:[^c\n]*[^c\s])?)c{n}(?!c)`. 안쪽에 `c` 가 없으니 닫는 자리 후보는 하나다.
+fn wrapped(t: &[char], i: usize, c: char, n: usize) -> Option<(Span, usize)> {
+    if (i > 0 && t[i - 1] == c) || !(0..n).all(|k| has(t, i + k, c)) {
+        return None;
+    }
+    let a = i + n;
+    if t.get(a).is_none_or(|&x| x == c || py::is_space(x)) {
+        return None;
+    }
+    let q = run(t, a + 1, |x| x != c && x != '\n');
+    let shut = (0..n).all(|k| has(t, q + k, c)) && !has(t, q + n, c) && !py::is_space(t[q - 1]);
+    shut.then_some(((a, q), q + n))
+}
+
+/// `(?<!\w)_(?P<u>[^_\s](?:[^_\n]*[^_\s])?)_(?!\w)`.
+fn under(t: &[char], i: usize) -> Option<(Tok, usize)> {
+    if i > 0 && is_word(t[i - 1]) {
+        return None;
+    }
+    let a = i + 1;
+    if t.get(a).is_none_or(|&x| x == '_' || py::is_space(x)) {
+        return None;
+    }
+    let q = run(t, a + 1, |x| x != '_' && x != '\n');
+    let shut = has(t, q, '_') && !py::is_space(t[q - 1]) && !t.get(q + 1).is_some_and(|&x| is_word(x));
+    shut.then_some((Tok::Under((a, q)), q + 1))
+}
+
+/// `\$\$(?P<m>[^$]+)\$\$|\$(?P<m>[^$\s](?:[^$\n]*[^$\s])?)\$(?![0-9])`. 값을 적은 글(`$5 와 $10`)은 수식이 아니다.
+/// 안쪽에 `$` 가 없으니 닫는 자리 후보는 하나다.
+fn math(t: &[char], i: usize) -> Option<(Tok, usize)> {
+    if has(t, i + 1, '$') {
+        let q = run(t, i + 2, |x| x != '$');
+        return (q > i + 2 && has(t, q, '$') && has(t, q + 1, '$')).then_some((Tok::Math((i + 2, q), true), q + 2));
+    }
+    let a = i + 1;
+    if t.get(a).is_none_or(|&x| x == '$' || py::is_space(x)) {
+        return None;
+    }
+    let q = run(t, a + 1, |x| x != '$' && x != '\n');
+    let shut = has(t, q, '$') && !py::is_space(t[q - 1]) && !t.get(q + 1).is_some_and(char::is_ascii_digit);
+    shut.then_some((Tok::Math((a, q), false), q + 1))
+}
+
+/// `INLINE` 의 한 시작점. 첫 글자가 대안을 가른다.
+fn token(t: &[char], i: usize) -> Option<(Tok, usize)> {
+    match t[i] {
+        '\\' => t.get(i + 1).is_some_and(|c| c.is_ascii_punctuation()).then_some((Tok::Esc, i + 2)),
+        '`' => code(t, i),
+        '!' => embed(t, i),
+        '[' if has(t, i + 1, '[') => wiki(t, i),
+        '[' => link(t, i),
+        '<' => auto(t, i),
+        ']' => broken(t, i),
+        'h' | 'H' => bare(t, i),
+        '*' => wrapped(t, i, '*', 2).map(|(s, q)| (Tok::Strong(s), q)).or_else(|| wrapped(t, i, '*', 1).map(|(s, q)| (Tok::Em(s), q))),
+        '_' => under(t, i),
+        '$' => math(t, i),
+        '~' => wrapped(t, i, '~', 2).map(|(s, q)| (Tok::Del(s), q)),
+        _ => None,
+    }
+}
+
+fn wiki_link(t: &[char], target: Span, alias: Option<Span>, wiki: Wiki<'_>) -> String {
+    let aim = text_of(&t[target.0..target.1]);
+    let aim = py::strip(&aim);
+    let shown = alias.map(|(a, b)| text_of(&t[a..b]));
+    let shown = e(py::strip(shown.as_deref().unwrap_or(aim)));
+    // NUMBER: #([0-9]{1,18}), re.A
+    let number = aim.strip_prefix('#').filter(|d| (1..=18).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit()));
+    let href = match (number, wiki) {
+        (Some(n), Some(_)) => Some(format!("/item/{n}")),
+        (_, Some(w)) if !w.is_empty() => w.get(&nfc(py::strip(aim.split('#').next().unwrap_or("")))).cloned(),
+        _ => None,
+    };
+    match href {
+        Some(h) if !h.is_empty() => format!("<a href=\"{}\">{shown}</a>", e(&h)),
+        _ => shown,
+    }
+}
+
+fn bare_html(t: &[char], from: usize, to: usize) -> String {
+    let url = &t[from..to];
+    let next_alnum = t.get(to).is_some_and(|&c| py::is_alnum(c));
+    if url.last().is_some_and(|c| "/=?&#%-_+(".contains(*c)) && next_alnum {
+        return esc(url);
+    }
+    let opens = url.iter().filter(|&&c| c == '(').count();
+    let (mut closes, mut cut) = (url.iter().filter(|&&c| c == ')').count(), url.len());
+    // 앞머리의 `/` 는 어느 쪽도 아니라서 cut 이 0 까지 가지 않는다
+    while cut > 0 {
+        let c = url[cut - 1];
+        if !("?!.,:;*_~'\"".contains(c) || (c == ')' && closes > opens)) {
+            break;
+        }
+        closes -= usize::from(c == ')');
+        cut -= 1;
+    }
+    let (link, rest) = url.split_at(cut);
+    (if allowed(link) { anchor(link, &esc(link)) } else { esc(link) }) + &esc(rest)
+}
+
+/// `![설명](/img/번호)` 꼴이 글자까지 맞을 때만 그림이다. 붙여 넣어 이 서버에 올린 것만 가리킨다(`/image`).
+/// 다른 주소의 그림, 제목이 붙은 것, `![[…]]` 는 지금처럼 글자로 둔다. 바깥 주소를 그리면 글을 여는 것만으로 그쪽에 요청이 간다.
+fn image(t: &[char]) -> Option<String> {
+    let close = t.iter().position(|&c| c == ']')?;
+    let (alt, rest) = (&t[2..close], &t[close + 1..]);
+    let id = rest.strip_prefix(&['(', '/', 'i', 'm', 'g', '/'])?.strip_suffix(&[')'])?;
+    if id.is_empty() || id.len() > 18 || !id.iter().all(char::is_ascii_digit) {
+        return None;
+    }
+    Some(format!("<img src=\"/img/{}\" alt=\"{}\" loading=\"lazy\">", text_of(id), esc(alt)))
+}
+
+fn token_html(t: &[char], tok: Tok, from: usize, to: usize, wiki: Wiki<'_>) -> String {
+    let wrap = |tag: &str, (a, b): Span| format!("<{tag}>{}</{tag}>", esc(&t[a..b]));
+    match tok {
+        Tok::Esc => esc(&t[from + 1..from + 2]),
+        Tok::Code(s) => wrap("code", s),
+        Tok::Embed => image(&t[from..to]).unwrap_or_else(|| esc(&t[from..to])),
+        Tok::Broken => esc(&t[from..to]),
+        Tok::Wiki { target, alias } => wiki_link(t, target, alias, wiki),
+        Tok::Link { label, url } => {
+            let u = &t[url.0..url.1];
+            if allowed(u) { anchor(u, &esc(&t[label.0..label.1])) } else { esc(&t[from..to]) }
+        }
+        Tok::Auto((a, b)) => {
+            let u = &t[a..b];
+            if allowed(u) { anchor(u, &esc(u)) } else { esc(&t[from..to]) }
+        }
+        Tok::Bare => bare_html(t, from, to),
+        Tok::Strong(s) => wrap("strong", s),
+        Tok::Em(s) | Tok::Under(s) => wrap("em", s),
+        Tok::Del(s) => wrap("del", s),
+        Tok::Math((a, b), block) => mathml::render(&text_of(&t[a..b]), block).unwrap_or_else(|| esc(&t[from..to])),
+    }
+}
+
+fn inline(text: &str, wiki: Wiki<'_>, end: Option<&str>) -> String {
+    let t: Vec<char> = text.chars().collect();
+    let stop = end.filter(|x| text.ends_with(x)).map(|x| t.len() - x.chars().count());
+    let mut out = String::new();
+    let (mut at, mut i) = (0, 0);
+    while i < t.len() {
+        let Some((tok, to)) = token(&t, i) else {
+            i += 1;
+            continue;
+        };
+        out.push_str(&esc(&t[at..i]));
+        // 잘림 표시(...)는 주소 글자라 맨 주소 토큰이 표시까지 삼킬 수 있다
+        if matches!(tok, Tok::Bare) && stop.is_some_and(|s| to >= s) {
+            out.push_str(&esc(&t[i..to]));
+        } else {
+            out.push_str(&token_html(&t, tok, i, to, wiki));
+        }
+        at = to;
+        i = to;
+    }
+    out.push_str(&esc(&t[at..]));
+    out
+}
+
+fn lines_html(lines: &[String], wiki: Wiki<'_>, end: Option<&str>) -> String {
+    inline(&lines.join("\n"), wiki, end).replace('\n', "<br>")
+}
+
+/// 문단. 들여 쓴 줄이 없으면 예전 그대로다. 있으면 단계가 같은 이웃 줄끼리 묶어 들여 쓴 묶음을 `span.inN`(줄 상자)으로 감싼다.
+/// 묶음 사이는 상자가 줄을 바꾸니 `<br>` 을 두지 않는다. 글 안 표시(굵게 등)는 묶음 안에서만 짝을 찾는다.
+fn para_html(body: &[String], levels: &[usize], wiki: Wiki<'_>, end: Option<&str>) -> String {
+    if levels.iter().all(|&n| n == 0) {
+        return format!("<p>{}</p>", lines_html(body, wiki, end));
+    }
+    let (mut out, mut i) = (String::from("<p>"), 0);
+    while i < body.len() {
+        let n = levels[i];
+        let j = (i..body.len()).find(|&k| levels[k] != n).unwrap_or(body.len());
+        let html = lines_html(&body[i..j], wiki, end.filter(|_| j == body.len()));
+        out += &if n == 0 { html } else { format!("<span class=\"in{n}\">{html}</span>") };
+        i = j;
+    }
+    out + "</p>"
+}
+
+/// 따로 선 수식. 넓으면 옆으로 민다. 그릴 수 없으면 적은 글 그대로 둔다.
+fn math_html(text: &str) -> String {
+    match mathml::render(text, true) {
+        Some(m) => format!("<div class=\"scroll\">{m}</div>"),
+        None => format!("<p>{}</p>", e(&format!("$$\n{text}\n$$")).replace('\n', "<br>")),
+    }
+}
+
+fn code_html(lines: &[String]) -> String {
+    format!("<pre><code>{}</code></pre>", e(&lines.join("\n")))
+}
+
+fn item_html(lines: &[Part], wiki: Wiki<'_>, end: Option<&str>) -> String {
+    let (mut out, mut text) = (String::new(), Vec::new());
+    for line in lines {
+        match line {
+            Part::Text(s) => text.push(s.clone()),
+            Part::Code(body) => {
+                out += &lines_html(&text, wiki, None);
+                out += &code_html(body);
+                text.clear();
+            }
+        }
+    }
+    out + &lines_html(&text, wiki, end)
+}
+
+fn list_html(items: &[Item], wiki: Wiki<'_>, end: Option<&str>, live: bool) -> String {
+    let (mut out, mut stack): (String, Stack) = (String::new(), Vec::new());
+    for (n, it) in items.iter().enumerate() {
+        let (closed, same) = nest(&mut stack, it);
+        for tag in closed {
+            out += &format!("</li></{tag}>");
+        }
+        if same {
+            out += "</li>";
+        } else if it.tag == "ol" && it.start != Some(1) {
+            out += &format!("<ol start=\"{}\">", it.start.unwrap_or(0));
+        } else {
+            out += &format!("<{}>", it.tag);
+        }
+        let ticked = |m: char| if m == ' ' { "" } else { " checked" };
+        let boxed = it.mark.map(|m| match live {
+            true => format!("<input type=\"checkbox\"{} data-line=\"{}\" aria-label=\"할 일 표시\"> ", ticked(m), it.line),
+            false => format!("<input type=\"checkbox\"{} disabled> ", ticked(m)),
+        });
+        let class = if boxed.is_some() { " class=\"task\"" } else { "" };
+        out += &match live {
+            true => format!("<li{class} data-l=\"{}\">", it.line),
+            false => format!("<li{class}>"),
+        };
+        out += boxed.as_deref().unwrap_or("");
+        out += &item_html(&it.lines, wiki, end.filter(|_| n + 1 == items.len()));
+    }
+    for (_, tag) in stack.iter().rev() {
+        out += &format!("</li></{tag}>");
+    }
+    out
+}
+
+/// 표의 한 줄. `r` 이 머리보다 길면 마지막 칸에 닿지 않는다.
+fn row_html(tag: &str, r: &[String], width: usize, wiki: Wiki<'_>, end: Option<&str>) -> String {
+    let mut out = String::new();
+    for (n, c) in r.iter().take(width).enumerate() {
+        out += &format!("<{tag}>{}</{tag}>", inline(c, wiki, end.filter(|_| n + 1 == r.len())));
+    }
+    out
+}
+
+fn table_html(rows: &[Vec<String>], wiki: Wiki<'_>, end: Option<&str>) -> String {
+    let (head, body) = rows.split_first().map_or((&[][..], &[][..]), |(h, b)| (&h[..], b));
+    let mut out = format!("<div class=\"scroll\"><table><thead><tr>{}</tr></thead><tbody>", row_html("th", head, head.len(), wiki, None));
+    for (n, r) in body.iter().enumerate() {
+        out += &format!("<tr>{}</tr>", row_html("td", r, head.len(), wiki, end.filter(|_| n + 1 == body.len())));
+    }
+    out + "</tbody></table></div>"
+}
+
+/// `CALLOUT.match`: `\[!([A-Za-z0-9-]+)\]([+-]?)`. `(이름, 접기, 나머지)`. 접기는 `-` 면 닫힌 채, `+` 면 열린 채 접는 문단이다.
+fn callout(s: &str) -> Option<(&str, Option<bool>, &str)> {
+    let rest = s.strip_prefix("[!")?;
+    let n = rest.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'-').count();
+    let after = rest[n..].strip_prefix(']').filter(|_| n > 0)?;
+    let fold = match after.chars().next() {
+        Some('+') => Some(true),
+        Some('-') => Some(false),
+        _ => None,
+    };
+    Some((&rest[..n], fold, if fold.is_some() { &after[1..] } else { after }))
+}
+
+/// 알림 상자 이름을 네 가지 색으로 모은다(옵시디언 이름). `(class 꼬리, 제목이 없을 때 쓸 이름)`. 모르는 이름은 메모다.
+fn tone(name: &str) -> (&'static str, &'static str) {
+    match name.to_ascii_lowercase().as_str() {
+        "tip" | "hint" | "important" | "success" | "check" | "done" | "question" | "help" | "faq" => ("tip", "팁"),
+        "warning" | "caution" | "attention" => ("warn", "주의"),
+        "danger" | "error" | "bug" | "failure" | "fail" | "missing" => ("danger", "위험"),
+        _ => ("note", "메모"),
+    }
+}
+
+/// 인용이 `[!이름]` 으로 시작하면 알림 상자(`div.co`), 이름 뒤에 `-`·`+` 가 붙으면 접는 문단(`details.co`)이다.
+/// 첫 줄의 나머지가 제목이고 둘째 줄부터가 안쪽이다. 아니면 그냥 인용이다.
+fn quote_html(lines: &[String], wiki: Wiki<'_>, depth: usize, end: Option<&str>) -> String {
+    let first = lines.first().map(|l| l.trim_start_matches(py::is_space));
+    let Some((name, fold, rest)) = first.and_then(callout) else {
+        return format!("<blockquote>{}</blockquote>", blocks_html(lines, wiki, depth + 1, None, end, false));
+    };
+    let (class, label) = tone(name);
+    let rest = py::strip(rest);
+    let title = if rest.is_empty() { label.to_owned() } else { inline(rest, wiki, end.filter(|_| lines.len() == 1)) };
+    let body = blocks_html(&lines[1..], wiki, depth + 1, None, end, false);
+    match fold {
+        None => format!("<div class=\"co co-{class}\"><p class=\"co-t\">{title}</p>{body}</div>"),
+        Some(open) => {
+            let open = if open { " open" } else { "" };
+            format!("<details class=\"co co-{class}\"{open}><summary>{title}</summary>{body}</details>")
+        }
+    }
+}
+
+/// 한 줄 문단에 `[[이름]]` 하나만 있고 그 이름이 열 곳이 있으면 카드(`div.wcard`)로 그린다. 열 곳이 없으면 `None`(글자 문단 그대로).
+fn card(body: &[String], levels: &[usize], w: Wiki<'_>) -> Option<String> {
+    let [line] = body else { return None };
+    if levels.iter().any(|&n| n > 0) {
+        return None;
+    }
+    let t: Vec<char> = line.chars().collect();
+    if !(has(&t, 0, '[') && has(&t, 1, '[')) {
+        return None;
+    }
+    let (Tok::Wiki { target, alias }, end) = wiki(&t, 0)? else { return None };
+    let html = wiki_link(&t, target, alias, w);
+    (end == t.len() && html.starts_with("<a ")).then(|| format!("<div class=\"wcard\">{html}</div>"))
+}
+
+/// 맨 앞 태그에 원문 줄 번호(`data-l`)를 단다. 쓰는 칸을 열 때 누른 블록의 줄에 커서를 놓는 데 쓴다.
+fn at_line(html: String, line: usize) -> String {
+    let cut = html[1..].find([' ', '>']).map_or(html.len(), |n| n + 1);
+    format!("{} data-l=\"{line}\"{}", &html[..cut], &html[cut..])
+}
+
+/// `live` 는 맨 바깥 할 일 상자에 원문 줄 번호를 달고 누를 수 있게 둔다. 인용 안쪽은 줄이 어긋나 늘 막는다.
+/// 맨 바깥 블록과 맨 바깥 목록의 항목에는 시작 줄(`data-l`)도 단다.
+fn blocks_html(lines: &[String], wiki: Wiki<'_>, depth: usize, fence: Option<Fence>, end: Option<&str>, live: bool) -> String {
+    let mut out = String::new();
+    let live = live && depth == 0;
+    for (block, last, line) in group(lines, depth, fence) {
+        let end = end.filter(|_| last);
+        let html = match block {
+            Block::Para(body, levels) => card(&body, &levels, wiki).unwrap_or_else(|| para_html(&body, &levels, wiki, end)),
+            Block::Heading(level, text) => {
+                let tag = format!("h{}", (level + 2).min(6));
+                format!("<{tag}>{}</{tag}>", inline(&text, wiki, end))
+            }
+            Block::Rule => "<hr>".to_owned(),
+            Block::Fence(body) => code_html(&body),
+            Block::Quote(body) => quote_html(&body, wiki, depth, end),
+            Block::List(items) => {
+                out += &list_html(&items, wiki, end, live);
+                continue;
+            }
+            Block::Table(rows) => table_html(&rows, wiki, end),
+            Block::Math(text) => math_html(&text),
+        };
+        out += &if live { at_line(html, line) } else { html };
+    }
+    out
+}
+
+/// 미리보기 글자. `[[대상|별칭]]` 은 별칭, `[[대상]]` 은 대상만 남기고 나머지는 그대로 둔다(`render` 의 링크 글자와 같다).
+pub fn wiki_plain(text: &str) -> String {
+    let t: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < t.len() {
+        if has(&t, i, '[')
+            && has(&t, i + 1, '[')
+            && let Some((Tok::Wiki { target, alias }, end)) = wiki(&t, i)
+        {
+            let (a, b) = alias.unwrap_or(target);
+            out.push_str(py::strip(&text_of(&t[a..b])));
+            i = end;
+            continue;
+        }
+        out.push(t[i]);
+        i += 1;
+    }
+    out
+}
+
+/// 미리보기 한 줄에서 마크다운 표기를 떼고 글자만 남긴다(노트 목록, 검색). 줄 머리의 제목(`# `), 인용(`> `), 목록(`- `),
+/// 할 일 칸(`[ ] `), 표의 바깥 세로줄과 줄 안의 굵게(`**`), 취소선(`~~`), 코드(`` ` ``), 링크(`[글](주소)`)를 뗀다.
+/// 코드 울타리와 표 구분 줄은 빈 글이 된다. `#3437` 처럼 뒤에 빈칸이 없는 `#` 은 본문이라 그대로 둔다.
+pub fn plain_line(line: &str) -> String {
+    let mut t = line.trim();
+    if t.starts_with("```") || t.starts_with("~~~") {
+        return String::new();
+    }
+    if t.len() > 1 && t.starts_with('|') && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
+        return String::new();
+    }
+    loop {
+        let before = t;
+        if let Some(r) = t.strip_prefix('>') {
+            t = r.trim_start();
+        }
+        let hashes = t.chars().take_while(|c| *c == '#').count();
+        if (1..=6).contains(&hashes) && t[hashes..].starts_with(' ') {
+            t = t[hashes..].trim_start();
+        }
+        for mark in ["- ", "* ", "+ "] {
+            if let Some(r) = t.strip_prefix(mark) {
+                t = r.trim_start();
+            }
+        }
+        for mark in ["[ ] ", "[x] ", "[X] "] {
+            if let Some(r) = t.strip_prefix(mark) {
+                t = r.trim_start();
+            }
+        }
+        if t == before {
+            break;
+        }
+    }
+    if t.starts_with('|') && t.ends_with('|') && t.len() > 1 {
+        t = t[1..t.len() - 1].trim();
+    }
+    let c: Vec<char> = t.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < c.len() {
+        if (has(&c, i, '*') && has(&c, i + 1, '*')) || (has(&c, i, '~') && has(&c, i + 1, '~')) {
+            i += 2;
+            continue;
+        }
+        if c[i] == '`' {
+            i += 1;
+            continue;
+        }
+        let open = if has(&c, i, '!') && has(&c, i + 1, '[') {
+            Some(i + 1)
+        } else if c[i] == '[' {
+            Some(i)
+        } else {
+            None
+        };
+        if let Some(a) = open
+            && let Some(b) = (a + 1..c.len()).find(|k| c[*k] == ']')
+            && has(&c, b + 1, '(')
+            && let Some(z) = (b + 2..c.len()).find(|k| c[*k] == ')')
+        {
+            out.extend(&c[a + 1..b]);
+            i = z + 1;
+            continue;
+        }
+        out.push(c[i]);
+        i += 1;
+    }
+    out.trim().to_owned()
+}
+
+/// 글에 적힌 `[[이름]]` 의 이름들(적힌 순서, 겹치지 않게). `[[#번호]]` 와 첨부(`![[…]]`)는 뺀다.
+/// 코드 안에 적힌 표기도 담길 수 있다. 그릴 때는 쓰이지 않으니 찾는 쪽에서 몇 개 더 찾을 뿐이다.
+pub fn wiki_names(text: &str) -> Vec<String> {
+    let t: Vec<char> = text.chars().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < t.len() {
+        if t[i] == '['
+            && has(&t, i + 1, '[')
+            && (i == 0 || t[i - 1] != '!')
+            && let Some((Tok::Wiki { target, .. }, end)) = wiki(&t, i)
+        {
+            let aim = text_of(&t[target.0..target.1]);
+            let name = nfc(py::strip(aim.split('#').next().unwrap_or("")));
+            if !name.is_empty() && !out.contains(&name) {
+                out.push(name);
+            }
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+pub fn render(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool, mark: &str) -> String {
+    let word = text.rsplit(py::is_space).next().unwrap_or("");
+    let end = (cut && !word.is_empty() && word.contains("://")).then_some(mark);
+    let joined = if cut { format!("{text}{mark}") } else { text.to_owned() };
+    let lines: Vec<String> = joined.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect();
+    let fence = if cont { open_fence(&lines) } else { None };
+    blocks_html(&lines, wiki, 0, fence, end, false)
+}
+
+/// 고칠 수 있는 노트 본문 전체. `render` 와 같되 맨 바깥 할 일 상자를 누를 수 있다(`data-line` 은 원문 줄).
+/// 쪽으로 나뉘거나 잘린 본문에는 쓰지 않는다. 줄 번호가 원문과 어긋난다.
+pub fn render_live(text: &str, wiki: Wiki<'_>) -> String {
+    let lines: Vec<String> = text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect();
+    blocks_html(&lines, wiki, 0, None, None, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn md(s: &str) -> String {
+        render(s, None, false, false, "")
+    }
+
+    #[test]
+    fn blocks() {
+        assert_eq!(md("# 제목 #\n\n문단\n둘째"), "<h3>제목</h3><p>문단<br>둘째</p>");
+        assert_eq!(md("---\n> 인용\n```\n코드\n```"), "<hr><blockquote><p>인용</p></blockquote><pre><code>코드</code></pre>");
+        assert_eq!(
+            md("- [x] 끝\n- 둘\n  1. 셋"),
+            "<ul><li class=\"task\"><input type=\"checkbox\" checked disabled> 끝</li><li>둘<ol><li>셋</li></ol></li></ul>"
+        );
+        assert_eq!(
+            md("| a | b |\n|---|:-:|\n| 1 | 2 |"),
+            "<div class=\"scroll\"><table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table></div>"
+        );
+    }
+
+    #[test]
+    fn plain_tokens_in_list_stay_text() {
+        // 시각 범위·예약 번호·전화번호는 특수 문법이 아니다(2026-11-23 미리보기에서 목록이 세로로 쪼개진 일의 본문)
+        assert_eq!(
+            md("- 트리니티 B63R4W 15:30~16:25 1688-8686\n- 제주항공 UEKRHW 08:20~09:15 1599-1500"),
+            "<ul><li>트리니티 B63R4W 15:30~16:25 1688-8686</li><li>제주항공 UEKRHW 08:20~09:15 1599-1500</li></ul>"
+        );
+    }
+
+    #[test]
+    fn indented_paragraph_lines() {
+        // 들여 쓴 줄이 없거나 한 칸뿐이면 예전 그대로
+        assert_eq!(md("가\n 나"), "<p>가<br>나</p>");
+        assert_eq!(md("  가\n  나"), "<p><span class=\"in1\">가<br>나</span></p>");
+        assert_eq!(md("가\n  나\n    다\n라"), "<p>가<span class=\"in1\">나</span><span class=\"in2\">다</span>라</p>");
+        assert_eq!(md("\t가\n"), "<p><span class=\"in2\">가</span></p>");
+        assert_eq!(md(&format!("{}가", " ".repeat(40))), "<p><span class=\"in6\">가</span></p>");
+        // 목록에 달린 줄, 인용 안쪽, 코드는 건드리지 않는다
+        assert_eq!(md("- 가\n  나"), "<ul><li>가<br>나</li></ul>");
+        assert_eq!(md(">   가"), "<blockquote><p>가</p></blockquote>");
+        assert_eq!(md("```\n  가\n```"), "<pre><code>  가</code></pre>");
+        // 잘린 끝의 주소는 마지막 묶음에서만 글자로 둔다
+        assert_eq!(render("  보기 http://a.b/c", None, false, true, "..."), "<p><span class=\"in1\">보기 http://a.b/c...</span></p>");
+    }
+
+    #[test]
+    fn live_tasks_carry_source_lines() {
+        assert_eq!(
+            render_live("메모\n\n- [ ] 하나\n  - [x] 둘\n- 셋\n> - [ ] 인용", None),
+            "<p data-l=\"0\">메모</p><ul><li class=\"task\" data-l=\"2\"><input type=\"checkbox\" data-line=\"2\" aria-label=\"할 일 표시\"> 하나<ul><li class=\"task\" data-l=\"3\"><input type=\"checkbox\" checked data-line=\"3\" aria-label=\"할 일 표시\"> 둘</li></ul></li><li data-l=\"4\">셋</li></ul><blockquote data-l=\"5\"><ul><li class=\"task\"><input type=\"checkbox\" disabled> 인용</li></ul></blockquote>"
+        );
+        // 울타리 안의 할 일 모양은 상자가 아니고, 뒤의 줄 번호는 원문 그대로다
+        assert_eq!(
+            render_live("```\n- [ ] 코드\n```\n- [x] 뒤", None),
+            "<pre data-l=\"0\"><code>- [ ] 코드</code></pre><ul><li class=\"task\" data-l=\"3\"><input type=\"checkbox\" checked data-line=\"3\" aria-label=\"할 일 표시\"> 뒤</li></ul>"
+        );
+    }
+
+    #[test]
+    fn live_blocks_carry_start_lines() {
+        // 맨 바깥 블록마다 시작 줄. 빈 줄은 블록이 아니고, 여러 줄 문단·표·수식은 첫 줄을 단다
+        assert_eq!(
+            render_live("# 제목\n\n가\n나\n\n---\n| a |\n|---|\n| 1 |\n$$\nx\n$$", None),
+            "<h3 data-l=\"0\">제목</h3><p data-l=\"2\">가<br>나</p><hr data-l=\"5\"><div data-l=\"6\" class=\"scroll\"><table><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table></div><div data-l=\"9\" class=\"scroll\"><math display=\"block\"><mi>x</mi></math></div>"
+        );
+        // 읽기 전용 그리기에는 달지 않는다
+        assert!(!render("# 제목\n- 가", None, false, false, "").contains("data-l"));
+    }
+
+    #[test]
+    fn inline_tokens() {
+        assert_eq!(
+            md("**굵게** *기울임* _밑줄_ ~~취소~~ `코드` \\*"),
+            "<p><strong>굵게</strong> <em>기울임</em> <em>밑줄</em> <del>취소</del> <code>코드</code> *</p>"
+        );
+        assert_eq!(
+            md("[글](http://a.b) [x](javascript:alert(1)) <http://c.d>"),
+            "<p><a href=\"http://a.b\" rel=\"noopener noreferrer\">글</a> [x](javascript:alert(1)) <a href=\"http://c.d\" rel=\"noopener noreferrer\">http://c.d</a></p>"
+        );
+        assert_eq!(
+            md("http://a.b/c). 끝 a_b_c"),
+            "<p><a href=\"http://a.b/c\" rel=\"noopener noreferrer\">http://a.b/c</a>). 끝 a_b_c</p>"
+        );
+        assert_eq!(md("httpſ://a.b"), "<p>httpſ://a.b</p>");
+        assert_eq!(md("xhttp://a.b"), "<p>xhttp://a.b</p>");
+    }
+
+    #[test]
+    fn attached_files_are_plain_links() {
+        // 붙인 파일은 보통 링크다. 화면 모양(칩)은 CSS 의 a[href^="/file/"] 가 맡고, 내려받기는 /file/번호 의 머리글이 맡는다
+        assert_eq!(md("자료 [보고서 (최종).pdf](/file/3) 끝"), "<p>자료 <a href=\"/file/3\">보고서 (최종).pdf</a> 끝</p>");
+        assert_eq!(md("[<b>.pdf](/file/4)"), "<p><a href=\"/file/4\">&lt;b&gt;.pdf</a></p>");
+    }
+
+    #[test]
+    fn pasted_images() {
+        assert_eq!(md("앞 ![그림 \"1\"](/img/12) 뒤"), "<p>앞 <img src=\"/img/12\" alt=\"그림 &quot;1&quot;\" loading=\"lazy\"> 뒤</p>");
+        assert_eq!(md("![](/img/7)"), "<p><img src=\"/img/7\" alt=\"\" loading=\"lazy\"></p>");
+        // 이 서버의 번호 주소가 글자까지 맞을 때만 그린다
+        for s in [
+            "![a](https://example.com/a.png)",
+            "![a](/img/)",
+            "![a](/img/1x)",
+            "![a](/img/1 \"제목\")",
+            "![a](/img/1234567890123456789)",
+            "![a](//img/1)",
+            "![a](/img/../edit)",
+            "![[/img/1]]",
+            "`![a](/img/1)`",
+        ] {
+            assert!(!md(s).contains("<img"), "{s}");
+        }
+    }
+
+    #[test]
+    fn math_inline_and_block() {
+        assert_eq!(
+            md("넓이 $x^2$ 와 $a*b*c$"),
+            "<p>넓이 <math><msup><mi>x</mi><mn>2</mn></msup></math> 와 <math><mi>a</mi><mo>∗</mo><mi>b</mi><mo>∗</mo><mi>c</mi></math></p>"
+        );
+        // 값을 적은 글과 닫히지 않은 것은 그대로
+        for s in ["$5 와 $10", "$5~$8", "a $ b $ c", "\\$x$", "$x", "$$", "$$x"] {
+            assert!(!md(s).contains("<math"), "{s}");
+        }
+        assert_eq!(md("`$x$`"), "<p><code>$x$</code></p>");
+        assert_eq!(md("```\n$$\nx\n$$\n```"), "<pre><code>$$\nx\n$$</code></pre>");
+        let block = "<div class=\"scroll\"><math display=\"block\"><mi>a</mi><mo>−</mo><mi>b</mi></math></div>";
+        assert_eq!(md("앞\n$$\na\n- b\n$$\n뒤"), format!("<p>앞</p>{block}<p>뒤</p>"));
+        assert_eq!(md("$$a-b$$"), block);
+        assert_eq!(md("> $$\n> a-b\n> $$"), format!("<blockquote>{block}</blockquote>"));
+        assert_eq!(
+            md("- 가 $$a-b$$\n  $$\n  x\n  $$"),
+            "<ul><li>가 <math display=\"block\"><mi>a</mi><mo>−</mo><mi>b</mi></math><br><math display=\"block\"><mi>x</mi></math></li></ul>"
+        );
+        // 닫는 줄이 없으면 문단, 빈 수식은 적은 글 그대로
+        assert_eq!(md("$$\na\n\n뒤"), "<p>$$<br>a</p><p>뒤</p>");
+        assert_eq!(md("$$\n$$"), "<p>$$<br><br>$$</p>");
+        assert_eq!(md("$<b>$"), "<p><math><mo>&lt;</mo><mi>b</mi><mo>&gt;</mo></math></p>");
+    }
+
+    #[test]
+    fn wiki_targets() {
+        let w: IndexMap<String, String> = [("가".to_owned(), "/x".to_owned())].into_iter().collect();
+        assert_eq!(
+            render("[[가|보임]] [[#7]] [[없음]]", Some(&w), false, false, ""),
+            "<p><a href=\"/x\">보임</a> <a href=\"/item/7\">#7</a> 없음</p>"
+        );
+        assert_eq!(render("[[#7]]", None, false, false, ""), "<p>#7</p>");
+    }
+
+    #[test]
+    fn callouts_and_folds() {
+        assert_eq!(md("> [!note] 알림\n> 본문"), "<div class=\"co co-note\"><p class=\"co-t\">알림</p><p>본문</p></div>");
+        // 제목이 없으면 색 이름, 모르는 이름은 메모, 대소문자는 가리지 않는다
+        assert_eq!(md("> [!TIP]\n> - 가"), "<div class=\"co co-tip\"><p class=\"co-t\">팁</p><ul><li>가</li></ul></div>");
+        assert_eq!(md(">[!warning] **꼭**"), "<div class=\"co co-warn\"><p class=\"co-t\"><strong>꼭</strong></p></div>");
+        assert_eq!(md("> [!bug] 버그"), "<div class=\"co co-danger\"><p class=\"co-t\">버그</p></div>");
+        assert_eq!(md("> [!뭐든]"), "<blockquote><p>[!뭐든]</p></blockquote>");
+        assert_eq!(md("> [!x-y] 가"), "<div class=\"co co-note\"><p class=\"co-t\">가</p></div>");
+        // 접는 문단. - 는 닫힌 채, + 는 열린 채
+        assert_eq!(md("> [!note]- 더 보기\n> 숨긴 글"), "<details class=\"co co-note\"><summary>더 보기</summary><p>숨긴 글</p></details>");
+        assert_eq!(md("> [!tip]+\n> 가"), "<details class=\"co co-tip\" open><summary>팁</summary><p>가</p></details>");
+        // 맨 바깥이면 줄 번호를 단다. 안쪽 할 일 상자는 누르지 못한다
+        assert_eq!(
+            render_live("가\n\n> [!note]- 접기\n> - [ ] 일", None),
+            "<p data-l=\"0\">가</p><details data-l=\"2\" class=\"co co-note\"><summary>접기</summary><ul><li class=\"task\"><input type=\"checkbox\" disabled> 일</li></ul></details>"
+        );
+        // 이름이 아니면 그냥 인용
+        assert_eq!(md("> [!] 가\n> [note] 나"), "<blockquote><p>[!] 가<br>[note] 나</p></blockquote>");
+    }
+
+    #[test]
+    fn lone_wiki_link_is_a_card() {
+        let w: IndexMap<String, String> =
+            [("가".to_owned(), "/item/3".to_owned()), ("<b>".to_owned(), "/project/4".to_owned())].into_iter().collect();
+        let r = |s: &str| render(s, Some(&w), false, false, "");
+        assert_eq!(r("[[가]]"), "<div class=\"wcard\"><a href=\"/item/3\">가</a></div>");
+        assert_eq!(
+            r("[[가|보임]]\n\n[[#9]]"),
+            "<div class=\"wcard\"><a href=\"/item/3\">보임</a></div><div class=\"wcard\"><a href=\"/item/9\">#9</a></div>"
+        );
+        assert_eq!(r("[[<b>]]"), "<div class=\"wcard\"><a href=\"/project/4\">&lt;b&gt;</a></div>");
+        // 다른 글과 함께거나, 두 줄이거나, 열 곳이 없거나, 들여 썼거나, 목록이면 예전 그대로
+        assert_eq!(r("[[가]] 뒤"), "<p><a href=\"/item/3\">가</a> 뒤</p>");
+        assert_eq!(r("[[가]]\n[[가]]"), "<p><a href=\"/item/3\">가</a><br><a href=\"/item/3\">가</a></p>");
+        assert_eq!(r("[[없음]]"), "<p>없음</p>");
+        assert_eq!(r("  [[가]]"), "<p><span class=\"in1\"><a href=\"/item/3\">가</a></span></p>");
+        assert_eq!(r("- [[가]]"), "<ul><li><a href=\"/item/3\">가</a></li></ul>");
+        assert_eq!(render("[[가]]", None, false, false, ""), "<p>가</p>");
+        assert_eq!(render_live("[[가]]", Some(&w)), "<div data-l=\"0\" class=\"wcard\"><a href=\"/item/3\">가</a></div>");
+    }
+
+    #[test]
+    fn wiki_names_in_order_without_numbers_or_embeds() {
+        assert_eq!(wiki_names("[[가]] [[ 나 |보임]] [[#7]] ![[그림.png]] [[가#절]] [[다\n]] [[라]]"), ["가", "나", "라"]);
+        assert!(wiki_names("[[ ]] [[]] [x](y)").is_empty());
+    }
+
+    #[test]
+    fn cut_url_stays_plain() {
+        assert_eq!(render("보기 http://a.b/c", None, false, true, "..."), "<p>보기 http://a.b/c...</p>");
+        assert_eq!(render("```\n코드", None, true, false, ""), "<pre><code></code></pre><p>코드</p>");
+    }
+
+    #[test]
+    fn long_input_is_not_quadratic_blowup() {
+        let many = ["*a ".repeat(40_000), "[a](b ".repeat(20_000), "`".repeat(100_000), "_a".repeat(50_000), "<http://".repeat(10_000)];
+        let math = ["$a ".repeat(40_000), "$$a".repeat(40_000), "$".repeat(100_000), "$$\n".repeat(30_001), "$$\na\n".repeat(30_001)];
+        for s in many.into_iter().chain(math) {
+            assert!(!md(&s).is_empty());
+        }
+    }
+}

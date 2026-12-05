@@ -1,0 +1,258 @@
+//! 노트, 회고, 태그 페이지.
+
+use super::*;
+
+/// 목록은 이만큼씩 끊어 보이고 「더 보기」로 이만큼 더 연다(폰에서 한 화면이 수만 px 로 길어지지 않게).
+pub const PAGE_ROWS: usize = 50;
+/// API 가 한 번에 주는 노트 수의 끝(limit 상한). 이보다 많이 펼 때는 offset 으로 나눠 받는다.
+pub const NOTES_CHUNK: usize = 200;
+/// 노트 목록이 한 화면에 펼 수 있는 끝. 넘는 것은 검색이나 태그로 좁혀 본다.
+pub const NOTES_MAX: usize = 1000;
+/// 검색이 한 화면에 펼 수 있는 끝. API 는 한 번에 `NOTES_CHUNK` 개까지 주므로 그 뒤는 offset 으로 이어 받는다.
+pub const SEARCH_MAX: usize = 1000;
+/// 검색을 거르는 종류(쿼리 `k`)와 화면에 적는 말.
+pub const SEARCH_KINDS: [(&str, &str); 3] = [("task", "할 일"), ("event", "일정"), ("note", "노트")];
+const NOTE_TOP_TAGS: usize = 12; // 위에 펼칠 태그 수
+const NOTE_MORE_MIN: i128 = 5; // 접은 쪽에 넣을 최소 사용 횟수
+const TAG_WORK: [(&str, &str); 4] = [("merge", "합치기"), ("rename", "이름 바꾸기"), ("delete", "지우기"), ("add", "선택해서 추가")];
+
+pub fn notes_href(tags: &[&str], q: Option<&str>) -> String {
+    let mut pairs: Vec<(&str, &str)> = tags.iter().map(|t| ("tag", *t)).collect();
+    if let Some(q) = q.filter(|q| !q.is_empty()) {
+        pairs.push(("q", q));
+    }
+    let qs = engram_core::py::urlencode(&pairs);
+    if qs.is_empty() { "/notes".to_owned() } else { format!("/notes?{qs}") }
+}
+
+pub(super) fn found_li(it: &Value, owner: &Value) -> R<String> {
+    let tags = at(it, "tags")?;
+    let kind = note_kind(tags)?;
+    let day = at(it, "day")?;
+    let first = if truthy(day) { cli::md(day)? } else { "날짜 없음".to_owned() };
+    let name = who_of(it, "created_by", "said_by", owner)?;
+    let meta = format!("{first} | {}", s_of(&name)?);
+    let excerpt = ex_span(it)?;
+    let others = tag_spans(items(tags)?.iter().filter(|t| !is(t, &kind)))?;
+    bujo_li(None, &format!("{}{others}{excerpt}", item_a(it)?), &mark(&meta), &typ(&kind), "", &Value::Null, "")
+}
+
+fn tag_of(tags: &[String]) -> Option<&str> {
+    tags.iter().map(String::as_str).find(|t| NOTE_TYPES.contains(t))
+}
+
+pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value) -> R<String> {
+    let mut counts: IndexMap<&str, &Value> = IndexMap::new();
+    for t in items(at(data, "tags")?)? {
+        counts.insert(s_of(at(t, "tag")?)?, at(t, "n")?);
+    }
+    let has = |t: &str| tags.iter().any(|x| x == t);
+    let filtered = !tags.is_empty() || q.is_some_and(|q| !q.is_empty());
+    let chip = |t: &str, label: &str| {
+        if t.is_empty() {
+            return format!(
+                r#"<a class="chip{}" href="{}">{}</a>"#,
+                if tags.is_empty() { " on" } else { "" },
+                e(&notes_href(&[], q)),
+                e(label)
+            );
+        }
+        let flip: Vec<&str> = if has(t) {
+            tags.iter().map(String::as_str).filter(|x| *x != t).collect()
+        } else {
+            tags.iter().map(String::as_str).chain([t]).collect()
+        };
+        format!(r#"<a class="chip{}" href="{}">{}</a>"#, if has(t) { " on" } else { "" }, e(&notes_href(&flip, q)), e(label))
+    };
+    let rest: Vec<&str> = counts.keys().copied().filter(|t| !NOTE_TYPES.contains(t)).collect();
+    let mut top: Vec<&str> = rest.iter().take(NOTE_TOP_TAGS).copied().collect();
+    let mut more = Vec::new();
+    for t in rest.iter().skip(NOTE_TOP_TAGS) {
+        if counts.get(t).map_or(Ok(0), |n| num(n))? >= NOTE_MORE_MIN && !has(t) {
+            more.push(*t);
+        }
+    }
+    let extra: Vec<&str> = tags.iter().map(String::as_str).filter(|t| !NOTE_TYPES.contains(t) && !top.contains(t)).collect();
+    top.extend(extra);
+    let kinds: Vec<&str> =
+        NOTE_CHIPS.iter().copied().filter(|t| tags.is_empty() || counts.get(t).is_some_and(|n| truthy(n)) || has(t)).collect();
+    let total = at(data, "total")?;
+    let n_of = |t: &str| counts.get(t).map_or("0".to_owned(), |n| str_of(n));
+    let mut chips = vec![chip("", &if filtered { "전체".to_owned() } else { format!("전체 {}", str_of(total)) })];
+    for t in kinds.iter().chain(&top) {
+        chips.push(chip(t, &format!("{t} {}", n_of(t))));
+    }
+    let fold = if more.is_empty() {
+        String::new()
+    } else {
+        let list: String = more.iter().map(|t| chip(t, &format!("{t} {}", n_of(t)))).collect();
+        format!(r#"<details class="tags"><summary>태그 더 보기 {}</summary><div class="chips">{list}</div></details>"#, more.len())
+    };
+    let hidden: String = tags.iter().map(|t| format!(r#"<input type="hidden" name="tag" value="{}">"#, e(t))).collect();
+    let form = format!(
+        r#"<form method="get" action="/notes"><input type="search" name="q" value="{}" maxlength="200" placeholder="노트 검색" aria-label="노트 검색">{hidden}</form>"#,
+        e(q.unwrap_or(""))
+    );
+    let rows = items(at(data, "items")?)?;
+    let cap = more_link(rows.len(), num(total)?, NOTES_MAX, |n| {
+        let mut pairs: Vec<(&str, String)> = tags.iter().map(|t| ("tag", t.clone())).collect();
+        pairs.extend(q.filter(|q| !q.is_empty()).map(|q| ("q", q.to_owned())));
+        pairs.push(("n", n.to_string()));
+        let pairs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        format!("/notes?{}", engram_core::py::urlencode(&pairs))
+    });
+    let empty = if filtered { "일치하는 노트가 없어요" } else { "노트가 아직 없어요" };
+    let li = rows.iter().map(|it| found_li(it, owner)).collect::<R<Vec<_>>>()?;
+    let body = bare("note", &log(&li, empty));
+    Ok(page_head("노트", str_of(total))
+        + &format!(
+            r#"<div class="sheet">{}<div class="chips">{}</div>{fold}{form}{body}{cap}</div>"#,
+            note_form(tag_of(tags)),
+            chips.concat()
+        ))
+}
+
+/// 목록 끝의 「더 보기」. 보인 수가 전체보다 적을 때만 나온다. `cap` 에 이른 뒤에는 링크 대신 좁혀 보라는 말을 낸다.
+fn more_link(shown: usize, total: i128, cap: usize, href: impl Fn(usize) -> String) -> String {
+    if total <= shown as i128 {
+        return String::new();
+    }
+    let note = format!("{shown}/{total}개 표시");
+    if shown >= cap {
+        return format!(r#"<p class="m">{note} | 더 줄이려면 검색이나 태그로 좁혀 보세요</p>"#);
+    }
+    let next = (shown + PAGE_ROWS).min(cap);
+    format!(r#"<p class="more"><a class="chip" href="{}">{PAGE_ROWS}개 더 보기</a> <span class="m">{note}</span></p>"#, e(&href(next)))
+}
+
+/// 태그 정리. 고른 태그로 미리 보기를 먼저 보고 실행한다. 작업은 아래에서 되돌린다.
+pub fn tags_page(data: &Value, top: &Value, shown: usize) -> R<String> {
+    let (all, aliases, ops) = (items(at(data, "tags")?)?, items(at(data, "aliases")?)?, items(at(data, "ops")?)?);
+    let rows = &all[..all.len().min(shown)];
+    let mut limits = String::new();
+    for (n, label) in [(Value::Null, "전체"), (Value::int(1), "한 번만 쓴 태그"), (Value::int(4), "4번 이하")] {
+        let href = if matches!(n, Value::Null) { "/tags".to_owned() } else { format!("/tags?max={}", str_of(&n)) };
+        limits += &format!(r#"<a class="chip{}" href="{href}">{label}</a>"#, if same(&n, top) { " on" } else { "" });
+    }
+    let each = |t: &Value| -> R<String> {
+        let mut bits = Vec::new();
+        for (k, name) in [("notes", "노트"), ("tasks", "할 일"), ("events", "일정")] {
+            let n = at(t, k)?;
+            if truthy(n) {
+                bits.push(format!("{name} {}", str_of(n)));
+            }
+        }
+        Ok(bits.join(" | "))
+    };
+    let mut lines = String::new();
+    let most = rows.iter().map(|t| int_get(t, "n", 0)).collect::<R<Vec<_>>>()?.into_iter().max().unwrap_or(0);
+    for t in rows {
+        let tag = es(t, "tag")?;
+        lines += &format!(
+            r#"<li><label><input type="checkbox" name="t" value="{tag}"> {tag}</label> <span class="m">{} | {}{}</span>{}</li>"#,
+            str_of(at(t, "n")?),
+            e(&each(t)?),
+            if truthy(at(t, "protected")?) { " | 보호" } else { "" },
+            bar(int_get(t, "n", 0)?, most)
+        );
+    }
+    let choices: String = TAG_WORK.iter().map(|(k, v)| format!(r#"<option value="{k}">{v}</option>"#)).collect();
+    let bar = format!(
+        r#"<div class="tagbar fields"><select name="tag_op" aria-label="태그 작업">{choices}</select><input name="target" maxlength="60" placeholder="합칠 이름" aria-label="합칠 이름"><button type="button" data-tag-go="look">미리 보기</button><span class="ask" hidden></span><p class="picked m" role="status">선택한 태그 없음</p>{SAID}</div>"#
+    );
+    let work = format!(r#"<form class="tagform">{bar}<ul class="taglist">{lines}</ul></form>"#);
+    let mut done = String::new();
+    for o in ops {
+        let undone = truthy(at(o, "undone_at")?);
+        let op = at(o, "op")?;
+        let word = TAG_WORK.iter().find(|x| is(op, x.0)).ok_or_else(|| crash("KeyError: op"))?.1;
+        let target = at(o, "target")?;
+        done += &format!(
+            r#"<li>{word} {}{} <span class="m">{}개{}</span>{}</li>"#,
+            e(&joined(at(o, "tags")?, ", ")?),
+            if truthy(target) { format!(" -> {}", e(s_of(target)?)) } else { String::new() },
+            str_of(at(o, "n")?),
+            if undone { " | 되돌림" } else { "" },
+            if undone {
+                String::new()
+            } else {
+                format!(r#" <button type="button" data-tag-undo="{}">되돌리기</button>"#, str_of(at(o, "id")?))
+            }
+        );
+    }
+    let mut named = String::new();
+    for a in aliases {
+        named += &format!("<li>{} -> {}</li>", es(a, "alias")?, es(a, "tag")?);
+    }
+    let base = if truthy(top) { format!("/tags?max={}&", str_of(top)) } else { "/tags?".to_owned() };
+    let more = more_link(rows.len(), all.len() as i128, usize::MAX, |n| format!("{base}n={n}"));
+    let mut out = page_head("태그", all.len())
+        + &format!(r#"<div class="sheet"><div class="chips">{limits}</div>{}{more}"#, card("note", "태그", all.len(), &work));
+    if !ops.is_empty() {
+        out += &card("note", "최근 작업", ops.len(), &format!("<ul>{done}</ul>"));
+    }
+    if !aliases.is_empty() {
+        out += &card("note", "합친 이름", aliases.len(), &format!("<ul>{named}</ul>"));
+    }
+    Ok(out + "</div>")
+}
+
+pub fn retro_page(data: &Value, owner: &Value) -> R<String> {
+    let (rows, total) = (items(at(data, "items")?)?, at(data, "total")?);
+    let cap = if num(total)? > rows.len() as i128 { format!(r#"<p class="m">앞 {}개</p>"#, rows.len()) } else { String::new() };
+    let li = rows.iter().map(|it| found_li(it, owner)).collect::<R<Vec<_>>>()?;
+    let body = bare("note", &log(&li, "회고가 아직 없어요"));
+    Ok(page_head(RETRO, str_of(total)) + &format!(r#"<div class="sheet">{}{body}{cap}</div>"#, note_form(Some(RETRO))))
+}
+
+/// 노트와 회고 페이지의 남기기 칸. 첫 줄이 제목, 태그는 칩으로 고르고(보던 태그가 미리 골라짐) ⌘Enter 로 남긴다.
+pub fn note_form(tag: Option<&str>) -> String {
+    let retro = tag == Some(RETRO);
+    let types: &[&str] = if retro { &[RETRO] } else { &NOTE_CHIPS };
+    let pick = tag.filter(|t| types.contains(t)).unwrap_or(types[0]);
+    let chips: String = types
+        .iter()
+        .map(|t| format!(r##"<button type="button" class="nt" data-tag="{}" aria-pressed="{}">#{}</button>"##, e(t), *t == pick, e(t)))
+        .collect();
+    // 노트 페이지에만 「파일 가져오기」: .md·.txt 여러 개를 한 번에 노트로 만든다(고른 태그가 붙는다). 회고는 손으로 쓴다
+    let import = if retro {
+        ""
+    } else {
+        r#"<button type="button" class="nimp">파일 가져오기</button><input type="file" class="nimp" multiple accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>"#
+    };
+    format!(
+        r#"<form class="note fields"><textarea name="log" rows="3" maxlength="10000" placeholder="{} 남기기 | 첫 줄이 제목 | Cmd+Enter" aria-label="노트"></textarea><button class="pri">남기기</button><span class="nts"><span class="m">새 노트 태그</span>{chips}{import}</span>{SAID}</form>"#,
+        if retro { "회고" } else { "노트" }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tag_rows_show_use_as_bars_against_the_most_used_tag() {
+        let data = json::loads(
+            r#"{"aliases": [], "ops": [], "tags": [
+                {"tag": "메모", "n": 8, "notes": 8, "tasks": 0, "events": 0, "protected": true},
+                {"tag": "카페", "n": 2, "notes": 1, "tasks": 1, "events": 0, "protected": false}]}"#,
+        )
+        .unwrap();
+        let html = tags_page(&data, &Value::Null, PAGE_ROWS).unwrap();
+        assert!(html.contains(&format!(r#"<span class="m">8 | 노트 8 | 보호</span>{}</li>"#, bar(8, 8))), "{html}");
+        assert!(html.contains(&format!(r#"<span class="m">2 | 노트 1 | 할 일 1</span>{}</li>"#, bar(2, 8))), "{html}");
+    }
+
+    #[test]
+    fn tags_page_shows_fifty_and_offers_more() {
+        let tags: Vec<String> =
+            (0..120).map(|i| format!(r#"{{"tag": "t{i}", "n": 1, "notes": 1, "tasks": 0, "events": 0, "protected": false}}"#)).collect();
+        let data = json::loads(&format!(r#"{{"aliases": [], "ops": [], "tags": [{}]}}"#, tags.join(","))).unwrap();
+        let html = tags_page(&data, &Value::int(4), PAGE_ROWS).unwrap();
+        assert_eq!(html.matches(r#"name="t" value="#).count(), 50, "{html}");
+        assert!(html.contains(r#"href="/tags?max=4&amp;n=100">50개 더 보기"#), "{html}");
+        assert!(html.contains("50/120개 표시"), "{html}");
+        let all = tags_page(&data, &Value::Null, 120).unwrap();
+        assert!(!all.contains("더 보기</a>"), "{all}");
+    }
+}

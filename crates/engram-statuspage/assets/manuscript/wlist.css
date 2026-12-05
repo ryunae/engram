@@ -1,0 +1,146 @@
+/* 원고 「목록」 보기와 옮기기 창(write_list.rs, wlist.js). 넓으면 일곱 칸 표, 1199px 이하는 시점·장소를 제목 아래로 접고, 700px 이하는 줄마다 두 줄이다. */
+.write.listing{grid-template-columns:200px minmax(0,1fr)}
+.wlist h1{margin:0 0 var(--sp-2)}
+.wlist h1 .m{font-size:var(--fs-s);font-weight:400}
+.wlbar{display:flex;gap:var(--sp-2);margin:0}
+.wlbar .wlgo{flex:none;white-space:nowrap}
+/* 본문 검색: 머리 줄과, 줄마다 붙는 단어 주변 글 */
+.wlfound{margin:var(--sp-2) 0 0}
+.wlfound b{color:var(--text-1)}
+.wlfound .wlfn{font-variant-numeric:tabular-nums}
+.wlr .hit{grid-column:2/-1;margin:0 0 .4em;font-size:var(--fs-s);color:var(--text-2);overflow-wrap:anywhere}
+.wlr .hit mark{background:var(--warn-bg);color:var(--text-1);border-radius:var(--r-s);padding:0 .1em}
+/* 입력 칸·드롭다운 모양과 주 단추는 공용(page.css 의 .fields·button.pri). 여기에는 자리만 적는다 */
+.wlq,dialog.wfind input[type=search]{flex:1;width:100%;min-width:0}
+.wlchips{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1);margin:var(--sp-2) 0}
+.wlchips .sep{font-size:var(--fs-xs);color:var(--text-3);margin-left:var(--sp-2);white-space:nowrap}
+.wlchips .sep:first-child{margin-left:0}
+.wlchips .chip{flex:none;font-weight:400;color:var(--text-2);white-space:nowrap}
+.wlchips .chip i{font-style:normal;font-size:var(--fs-xs);color:var(--text-3);margin-left:.4em;font-variant-numeric:tabular-nums}
+.wlchips .chip[aria-pressed=true]{background:var(--fill-3);border-color:var(--text-2);color:var(--text-1);font-weight:600}
+/* 넓은 화면: 찾기와 필터가 한 줄. 칩이 넘치면 그 줄 안에서 가로로 민다 */
+@media (min-width:1200px){
+.wltop{display:flex;align-items:center;gap:var(--sp-3);min-width:0}
+.wltop .wlbar{flex:0 1 420px;min-width:320px}
+.wltop .wlchips{flex:1;min-width:0;margin:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+}
+.wl{list-style:none;margin:var(--sp-2) 0 0;padding:0;border-top:1px solid var(--line-2)}
+.wl>li{display:grid;grid-template-columns:var(--ctl) minmax(0,3fr) 4.5em 9em minmax(0,1fr) minmax(0,1fr) 3.5em;gap:0 var(--sp-2);align-items:center;margin:0;min-height:var(--ctl);border-bottom:1px solid var(--line-3)}
+.wl>li[hidden],.wlsel[hidden],.wdest [hidden]{display:none}
+.wl>.wlh{font-size:var(--fs-xs);color:var(--text-3);background:var(--fill-1)}
+.wl>.wlg{grid-template-columns:minmax(0,1fr) auto;padding:0 var(--sp-2);background:var(--fill-1);font-size:var(--fs-s);font-weight:500;color:var(--text-2)}
+.wlg .gp{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wl .num{font-size:var(--fs-xs);color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.wlr{transition:background-color var(--t-fast) var(--ease)}.wlr.sel{background:var(--fill-2)}
+/* 칩으로 거르면 줄들이 한 번 옅게 다시 들어온다(2026-11-27). 찾기 칸에 글자를 칠 때는 움직이지 않는다 */
+body[data-wmove=list] .wl{animation:fade var(--t-fast) var(--ease)}
+.wlc{display:flex;align-items:center;justify-content:center;align-self:stretch;min-height:var(--ctl);cursor:pointer}
+.wlc input{width:18px;height:18px;margin:0;accent-color:var(--action)}
+.wlr .t{display:flex;align-items:center;gap:var(--sp-2);align-self:stretch;min-width:0;color:var(--text-1);text-decoration:none}
+@media (hover:hover){.wlr .t:hover .tt{text-decoration:underline}}
+.wlr .tt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wlr .ep{flex:none;font-size:var(--fs-xs);font-weight:600;color:var(--text-2);font-variant-numeric:tabular-nums}
+.wlr .t small,.wlr .meta{display:none;font-size:var(--fs-xs);color:var(--text-3)}
+.wlr[data-label]:not([data-label=""]) .t::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--wl,var(--text-3))}
+.wlr .st.on{justify-self:start;font-size:var(--fs-xs);padding:0 .5em;border:1px solid var(--line-1);border-radius:var(--r-s);color:var(--text-2);white-space:nowrap}
+.wlr[data-st="초고"] .st{color:var(--warn);border-color:currentColor}
+.wlr[data-st="수정"] .st{color:var(--c-event);border-color:currentColor}
+.wlr[data-st="완성"] .st{color:var(--ok);border-color:currentColor}
+.wlr :is(.wpv,.wpl){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-s);color:var(--text-2)}
+.wlnone{margin:var(--sp-3) 0}
+/* 고른 글의 묶음 막대. 표 아래에 붙어 따라온다 */
+.wlsel{position:sticky;bottom:var(--sp-3);z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin-top:var(--sp-3);padding:var(--sp-2) var(--sp-3);border-radius:var(--r-l);background:var(--bg-overlay);box-shadow:var(--shadow-pop)}
+.wlsel b{margin-right:auto;font-size:var(--fs-s);font-variant-numeric:tabular-nums}
+.wlsel select{max-width:100%}
+.wlsel .said{flex-basis:100%;margin:0}
+/* 옮긴 뒤의 「되돌리기」. main 밖(body)에 붙는다 */
+.wundo{position:fixed;left:50%;bottom:calc(1em + env(safe-area-inset-bottom,0px));z-index:40;translate:-50% 0;display:flex;align-items:center;gap:.8em;width:max-content;max-width:calc(100vw - 2em);padding:.4em .5em .4em 1em;border-radius:var(--r-l);background:var(--bg-overlay);color:var(--text-1);box-shadow:var(--shadow-modal);font-size:var(--fs-s)}
+.wundo{animation:wrise var(--t-slow) var(--ease)}@keyframes wrise{from{opacity:0;translate:-50% 8px}}
+.wundo span{min-width:0;overflow-wrap:anywhere}
+.wundo button{flex:none;border:0;background:var(--fill-2)}
+.wundo.wswap button+button{background:none;color:var(--text-2);font-weight:400}
+/* 찾아 바꾸기: 찾기 줄 아래로 펼쳐지는 두 칸, 글마다 한 줄인 결과(바뀌기 전·후), 아래에 붙어 따라오는 바꾸기 단추 */
+.wlbar .wlrt{flex:none;white-space:nowrap}
+.wlbar .wlrt[aria-expanded=true]{background:var(--fill-3)}
+.wlrep{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin:var(--sp-2) 0 0;padding:var(--sp-2) var(--sp-3);border:1px solid var(--line-2);border-radius:var(--r-m);background:var(--fill-1)}
+.wlrep[hidden],.wlrs>li[hidden],.wlrmore[hidden]{display:none}
+.wlrep input[type=text]{flex:1 1 12em;min-width:0}
+.wlrep .wlrc{display:flex;align-items:center;gap:var(--sp-1);min-height:var(--ctl);font-size:var(--fs-s);color:var(--text-2);white-space:nowrap;cursor:pointer}
+.wlrep .wlrc input{width:18px;height:18px;margin:0;accent-color:var(--action)}
+.wlrep button{flex:none}
+.wlrep p{flex-basis:100%;margin:0;font-size:var(--fs-xs)}
+.wlfound .wlrn{font-variant-numeric:tabular-nums}
+.wlrs{list-style:none;margin:var(--sp-2) 0 0;padding:0;border-top:1px solid var(--line-2)}
+.wlrs>li{display:grid;grid-template-columns:var(--ctl) minmax(0,1fr) auto;gap:0 var(--sp-2);align-items:center;margin:0;padding:.2em var(--sp-2) .4em 0;border-bottom:1px solid var(--line-3)}
+.wlrr .t{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--sp-2);min-width:0;min-height:var(--ctl);align-content:center;color:var(--text-1);text-decoration:none}
+@media (hover:hover){.wlrr .t:hover .tt{text-decoration:underline}}
+.wlrr .tt{min-width:0;overflow-wrap:anywhere}
+.wlrr .t small{font-size:var(--fs-xs);color:var(--text-3)}
+.wlrr .num{font-size:var(--fs-xs);color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.wlrr[data-big] .tt{color:var(--text-2)}
+.wlrx,.wlrr .wlrest{grid-column:2/-1;margin:0}
+.wlrx{list-style:none;padding:0;font-size:var(--fs-s);color:var(--text-2);overflow-wrap:anywhere}
+.wlrx li{margin:0;padding:.1em 0}
+.wlrx mark,.wlrx ins{background:var(--warn-bg);color:var(--text-1);border-radius:var(--r-s);padding:0 .1em;text-decoration:none}
+.wlrx del{color:var(--text-3);margin-right:.2em}
+.wlrr .wlrest{font-size:var(--fs-xs)}
+.wlrmore{margin-top:var(--sp-2)}
+.wlrmore .num{font-size:var(--fs-xs);color:var(--text-3);margin-left:.3em}
+.wlrgo{position:sticky;bottom:var(--sp-3);z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin-top:var(--sp-3);padding:var(--sp-2) var(--sp-3);border-radius:var(--r-l);background:var(--bg-overlay);box-shadow:var(--shadow-pop)}
+.wlrgo .wlrdo{height:auto;min-height:var(--ctl);padding-block:.3em;overflow-wrap:anywhere}
+@media (hover:hover){.wlrgo .wlrdo:hover:not(:disabled){background:var(--action-hover)}}
+.wlrgo .said{flex-basis:100%;margin:0}
+/* 옮기기 창: 찾기 칸, 누르는 목록(최근에 옮긴 곳 → 모든 장), 넣을 자리 */
+dialog.wfind form{max-height:min(80vh,40em);grid-template-rows:auto auto minmax(0,1fr) auto auto auto}
+.wdest{min-height:6em;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--line-2);border-radius:var(--r-m)}
+.wdest .lab{margin:0;padding:var(--sp-2) var(--sp-3) var(--sp-1);font-size:var(--fs-xs);color:var(--text-3)}
+.wdest .wnone{margin:0;padding:var(--sp-2) var(--sp-3)}
+.wdest .opt{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);width:100%;min-height:var(--ctl);padding:0 var(--sp-3);border:0;border-radius:0;font-weight:400;text-align:left}
+.wdest .opt .on{min-width:0;overflow-wrap:anywhere}
+.wdest .opt .num{flex:none;font-size:var(--fs-xs);color:var(--text-3);font-variant-numeric:tabular-nums}
+.wdest .opt[aria-selected=true]{background:var(--fill-3);font-weight:600}
+
+.wdest .opt[aria-selected=true] .on{flex:1}
+
+.wdest .opt[aria-selected=true]::after{content:"";flex:none;box-sizing:border-box;width:6px;height:11px;margin:0 var(--sp-1) 3px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.wdest .opt:disabled{opacity:1;color:var(--text-3);transform:none}
+.wdest .opt.here:disabled .on::after{content:" (지금 있는 곳)"}
+.wend{display:flex;gap:2px;width:fit-content;padding:2px;border-radius:var(--r-m);background:var(--fill-1)}
+.wend button{min-height:calc(var(--ctl) - 4px);border:0;border-radius:var(--r-s);font-weight:400;color:var(--text-2)}
+.wend button[aria-pressed=true]{background:var(--bg-overlay);box-shadow:0 0 0 1px var(--line-2);color:var(--text-1);font-weight:500}
+dialog.wfind .row{flex-wrap:wrap}
+dialog.wfind button[type=submit]{min-width:0;overflow-wrap:anywhere;height:auto;padding-block:.3em}
+
+@media (max-width:1199px){
+.write.listing{grid-template-columns:180px minmax(0,1fr)}
+.wl>li{grid-template-columns:var(--ctl) minmax(0,3fr) 4.5em 9em 3.5em}
+.wl :is(.wpv,.wpl){display:none}
+.wlr .t{flex-wrap:wrap;gap:0 var(--sp-2);padding:.2em 0}
+.wlr .t small{display:block;flex-basis:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+@media (max-width:767px){
+.wl>.wlh>span{display:none}
+.wl>.wlh{grid-template-columns:var(--ctl) minmax(0,1fr)}
+.wl>.wlh::after{content:"보이는 글 전체 선택";align-self:center}
+.wl>.wlr{grid-template-columns:var(--ctl) minmax(0,1fr) auto;grid-template-areas:"c t s" "c m m" "c h h";padding:.2em var(--sp-2) .2em 0}
+.wlr .hit{grid-area:h}
+.wlr .wlc{grid-area:c}
+.wlr .t{grid-area:t;padding:0}
+.wlr .tt{white-space:normal;overflow-wrap:anywhere}
+.wlr .st{grid-area:s}
+.wlr .meta{grid-area:m;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.wlr :is(.sz,.dt),.wlr .t small{display:none}
+.wlchips{flex-wrap:nowrap;overflow-x:auto;margin-inline:calc(-1*var(--sp-1));padding-inline:var(--sp-1);scrollbar-width:none}
+/* 아래에 붙는 막대는 아래 탭 줄(52px) 위에 선다. 긴 목록에서 탭 줄에 가리지 않게 */
+.wlsel,.wlrgo{bottom:calc(52px + var(--sp-2) + env(safe-area-inset-bottom,0px))}
+.wundo.wswap{bottom:calc(52px + 1em + env(safe-area-inset-bottom,0px))}
+.wlbar{flex-wrap:wrap}
+.wlbar .wlq{flex-basis:100%}
+.wlbar :is(.wlgo,.wlrt){flex:1}
+.wundo.wswap{flex-wrap:wrap}
+/* 폰에서는 창이 아래에서 올라온다 */
+dialog.wfind{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:var(--r-l) var(--r-l) 0 0;border-width:1px 0 0}
+dialog.wmove.wfind:not([open]){transform:translateY(var(--shift))}
+@starting-style{dialog.wmove.wfind[open]{transform:translateY(var(--shift))}}
+dialog.wfind form{max-height:82vh;padding-bottom:calc(var(--sp-4) + env(safe-area-inset-bottom,0px))}
+}

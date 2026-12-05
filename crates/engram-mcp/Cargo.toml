@@ -1,0 +1,19 @@
+[package]
+name = "engram-mcp"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+# 끌 수 있는 모듈의 도구(engram-core `module.rs`). 기본은 모두 넣는다. manuscript 를 빼면 ms_context·ms_findings 가 도구 목록에 없다.
+default = ["manuscript"]
+manuscript = []
+
+[dependencies]
+engram-core = { path = "../engram-core" }
+indexmap = "2"
+
+[dev-dependencies]
+engram-cli = { path = "../engram-cli" }
+engram-testkit = { path = "../engram-testkit" }
+serde_json = { version = "1", features = ["preserve_order"] }

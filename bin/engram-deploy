@@ -1,0 +1,286 @@
+#!/bin/sh
+# 이 체크아웃의 HEAD 를 운영(~/engram/current)에 넣는다.
+#   bin/engram-deploy --check     바꾸지 않고 무엇을 할지만 본다
+#   bin/engram-deploy             빌드 → 릴리스 폴더 → 시험용 코드 검사 → 백업 → 설치 → 바뀐 서비스만 다시 띄움 → 확인 → 운영 스크립트 맞춤(없는 것은 새로 넣음) → 옛 릴리스 정리(최근 5개만 남김)
+#   bin/engram-deploy --migrate   위와 같고, 백업 뒤 운영 DB 에 마이그레이션을 적용한다
+# 설치 뒤 다시 띄우기나 확인이 실패하면 직전 릴리스로 스스로 되돌린다. 마이그레이션이 들어간 배포는 되돌리지 않고 되돌리기 명령만 찍는다.
+# 설치 자체가 실패하면 마이그레이션이 없을 때는 운영이 옛 릴리스 그대로고, 있었으면 릴리스 폴더를 남기고 다시 설치하는 명령과 방금 백업을 찍는다.
+# 릴리스에 담는 실행 파일은 아래 BINS 다. 워크스페이스에 실행 파일을 더하면 BINS 에 넣을지 정한다.
+# 시험은 돌리지 않는다. 같은 커밋에서 전체 시험을 먼저 돌린다. 체크아웃을 옮기는 일(git checkout --detach origin/main)도 밖에서 한다.
+# 지금 릴리스 뒤로 engram/migrations 가 바뀌었으면 --migrate 없이는 아무것도 바꾸지 않고 멈춘다. 운영 DB 변경은 사람이 정한다.
+# HEAD 가 bin/engram-merge 의 맥 검사를 거친 머지 커밋이 아니면 멈춘다(GitHub 화면 머지·main 에 바로 올린 커밋).
+# 의존성 취약점 검사를 건너뛴 통과, origin/main 에 없는 HEAD, 지금 릴리스 뒤 커밋(<지금 릴리스>..HEAD)이 경계 검사에 걸린 때도 멈춘다.
+# HEAD 아래에 검사 기록 없는 머지가 있으면 멈추지 않고 찍기만 한다.
+# 급할 때만 ENGRAM_DEPLOY_UNCHECKED=1 로 넘긴다. 사람이 맥에서 일부러 하는 일이다. 무엇을 넘겼는지 표준 오류에 남는다.
+set -eu
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+OPS=${ENGRAM_HOME:-$HOME/engram}
+CFG=$OPS/config/engram.toml
+DOMAIN=gui/$(id -u)
+LABEL=com.$(id -un)
+MODE=deploy
+case ${1:-} in
+  --check) MODE=check ;;
+  --migrate) MODE=migrate ;;
+  "") ;;
+  *) echo "쓰는 법: bin/engram-deploy [--check | --migrate]" >&2; exit 2 ;;
+esac
+REL=
+INSTALLED=0
+say() { printf '%s\n' "$*"; }
+die() {
+  printf 'engram-deploy: %s\n' "$*" >&2
+  # 설치 전에 멈추면 만들다 만 릴리스 폴더를 치운다. 설치 뒤에는 되돌리기에 쓰므로 둔다
+  [ -n "$REL" ] && [ "$INSTALLED" = 0 ] && rm -rf "$REL"
+  exit 1
+}
+url_of() { sed -n "s/^$1 *= *\"\\(.*\\)\"/\\1/p" "$CFG" | head -1; }
+cd "$ROOT"
+
+NEW=$(git rev-parse --short=7 HEAD)
+CUR=$(cat "$OPS/current/RELEASE" 2>/dev/null || true)
+[ -n "$CUR" ] || die "$OPS/current/RELEASE 가 없다"
+[ "$NEW" != "$CUR" ] || die "이미 운영이 $NEW 이다"
+git cat-file -e "$CUR^{commit}" 2>/dev/null || die "지금 릴리스 $CUR 를 이 체크아웃에서 못 찾는다(git fetch)"
+# 추적 안 된 파일도 본다. 마이그레이션은 이 체크아웃에서 읽으므로 커밋 안 한 .sql 이 운영 DB 에 들어갈 수 있다
+[ -z "$(git status --porcelain -- crates engram bin Cargo.toml Cargo.lock)" ] || die "코드에 커밋 안 한 변경이나 추적 안 된 파일이 있다"
+# 함수 파일(engram/functions)도 운영 DB 를 바꾸므로 마이그레이션과 같이 본다
+MIGRATIONS=$(git diff --name-only "$CUR" HEAD -- engram/migrations engram/functions)
+# 저장소가 비공개·무료 요금제라 GitHub 쪽에서 검사 없는 머지를 막지 못한다. 대신 그런 커밋이 운영에 들어가지 않게 여기서 막는다.
+# engram-merge 는 PR 머리 커밋에 상태 engram-check 를 "맥 검사 통과 (바탕 <바탕 커밋 앞 7자>)" 로 남기고 --merge 로 머지한다.
+# 그러니 HEAD 가 머지 커밋이고, 둘째 부모(PR 머리)의 engram-check 가 success 이고, 적힌 바탕이 첫째 부모면 지금 트리를 검사한 것이다.
+# 상태 설명 모양을 바꾸면 bin/engram-merge 와 같이 바꾼다. 검사를 거쳤으면 아무것도 안 찍고, 아니면 까닭을 찍는다
+# engram-merge 는 의존성 취약점 검사를 건너뛴 통과의 설명 끝에 "의존성 검사 건너뜀" 을 붙인다. 그런 통과는 검사를 거친 것으로 치지 않는다
+# record: PR 머리 $1 의 engram-check 기록을 "상태 TAB 설명" 으로 찍는다. 기록이 없으면 아무것도 안 찍고, 못 읽으면 실패한다
+record() {
+  gh api "repos/{owner}/{repo}/commits/$1/status" \
+    --jq '.statuses[] | select(.context == "engram-check") | [.state, .description] | @tsv' 2>/dev/null
+}
+unchecked() {
+  prhead=$(git rev-parse -q --verify 'HEAD^2^{commit}') || { echo "HEAD 가 머지 커밋이 아니다(main 에 바로 올렸거나 squash·rebase 머지)"; return; }
+  base1=$(git rev-parse 'HEAD^1' | cut -c1-7)
+  short=$(echo "$prhead" | cut -c1-7)
+  command -v gh >/dev/null || { echo "gh 가 없어 PR 머리 $short 의 검사 기록을 못 본다"; return; }
+  st=$(record "$prhead") || { echo "GitHub 에서 PR 머리 $short 의 검사 기록을 못 읽었다"; return; }
+  case $st in
+    '') echo "PR 머리 $short 에 engram-check 기록이 없다(GitHub 화면에서 머지했나?)" ;;
+    "success	"*"(바탕 $base1)"*"의존성 검사 건너뜀"*) echo "PR 머리 $short 는 의존성 취약점 검사를 건너뛰고 통과했다(기록: ${st#*	})" ;;
+    "success	"*"(바탕 $base1)"*) ;;
+    "success	"*) echo "PR 머리 $short 는 다른 바탕에서 검사했다(지금 바탕 $base1, 기록: ${st#*	})" ;;
+    *) echo "PR 머리 $short 의 engram-check 가 ${st%%	*} 이다" ;;
+  esac
+}
+gate=$(unchecked)
+# HEAD 가 origin/main 에 들어 있나. 부모와 상태 기록만 보면 같은 부모로 이 맥에서 만든 머지 커밋(트리가 다를 수 있다)도 지나간다.
+# fetch 는 하지 않는다. 체크아웃 옮기기처럼 밖에서 한다
+onmain=
+git merge-base --is-ancestor HEAD origin/main 2>/dev/null || onmain="HEAD 가 origin/main 에 없다(이 맥에서 만든 커밋이거나 git fetch 를 안 했다)"
+# 지금 릴리스 뒤로 들어온 커밋 전부의 경계 검사(작성자 이메일, 메시지, 더한 줄). 부르는 모양은 bin/engram-merge 와 같다.
+# engram-merge 는 PR 커밋에 이것을 돌리지만, GitHub 화면 머지로 들어온 커밋(클라우드에서 밀어 올린 것)은 pre-push 훅도 안 거쳐 여기서 처음 본다.
+# 걸린 커밋은 이미 main 에 있어 배포로는 못 고친다. 멈추는 것은 사람이 알게 하려는 것이다. 빌드 캐시가 식었으면 1분쯤 걸린다.
+# 통과하면 비우고, 걸리면 검사가 찍은 것을 담는다
+bnd=$(cargo run -q --locked -p engram-ops --bin check-boundary -- --commits "$CUR..HEAD" 2>&1) && bnd= || bnd=${bnd:-"경계 검사가 아무것도 안 찍고 실패했다"}
+if [ "${ENGRAM_DEPLOY_UNCHECKED:-}" = 1 ]; then
+  skipped() { printf 'engram-deploy: %s ENGRAM_DEPLOY_UNCHECKED=1 로 배포한다: %s\n' "$1" "$2" >&2; }
+  [ -z "$gate" ] || skipped "맥 검사를 거치지 않은 커밋을" "$gate"
+  [ -z "$onmain" ] || skipped "origin/main 에 없는 커밋을" "$onmain"
+  [ -z "$bnd" ] || skipped "경계 검사에 걸린 커밋($CUR..$NEW)을" "$bnd"
+  gate='' onmain='' bnd=''
+fi
+# 지금 릴리스 뒤 main 에 들어온 머지 가운데 HEAD 아래 것의 검사 기록. HEAD 는 위에서 봤다.
+# 그 머지의 코드는 HEAD 를 검사할 때 같이 검사됐으므로, 기록이 없거나 못 읽어도 멈추지 않고 찍기만 한다. 머지마다 gh 를 한 번 부른다
+below() {
+  n=0 nn=0 nu=0 none='' unread=''
+  for m in $(git rev-list --first-parent --merges "$CUR..HEAD~1" 2>/dev/null); do
+    n=$((n + 1))
+    name="$(echo "$m" | cut -c1-7)$(git log -1 --format=%s "$m" | sed -n 's/.*\(#[0-9][0-9]*\).*/ (\1)/p')"
+    if st=$(record "$(git rev-parse "$m^2")"); then
+      case $st in "success	"*) ;; *) nn=$((nn + 1)) none="$none $name" ;; esac
+    else
+      nu=$((nu + 1)) unread="$unread $name"
+    fi
+  done
+  [ $n -gt 0 ] || { echo "없음"; return; }
+  out="${n}개"
+  [ $nn = 0 ] || out="$out. 검사 기록 없는 머지 ${nn}개:$none"
+  [ $nu = 0 ] || out="$out. 검사 기록 못 읽음 ${nu}개:$unread"
+  [ $((nn + nu)) -gt 0 ] || out="$out, 모두 검사 기록 있음"
+  echo "$out"
+}
+# 확인에 쓸 주소는 바꾸기 전에 읽어 둔다. models_url 은 없어도 되는 설정이라 없으면 모델 서버 확인을 건너뛴다
+api=$(url_of engram_url)
+screen=$(url_of status_url)
+models_url=$(url_of models_url)
+[ -n "$api" ] && [ -n "$screen" ] || die "$CFG 에서 engram_url·status_url 을 못 읽었다"
+# 백업(매시 :07, 2~4초)·정리(매시 :17, 1초 안)·복원 점검(04:30, 5초)과 겹치지 않게 그 앞뒤 몇 분만 피한다
+# 시각은 HHMM. 피할 때는 까닭을 찍고, 아니면 아무것도 안 찍는다
+busy_at() {
+  case $1 in
+    04[23][0-9]) [ "${1#04}" -ge 29 ] && [ "${1#04}" -le 35 ] && echo "04:29~04:35 는 복원 점검 시간이라 피한다(지금 ${1%??}:${1#??})" && return ;;
+  esac
+  case ${1#??} in
+    0[6-9]) echo "매시 :06~:09 는 백업 시간이라 피한다(지금 ${1%??}:${1#??})" ;;
+    1[6-8]) echo "매시 :16~:18 은 백업 정리 시간이라 피한다(지금 ${1%??}:${1#??})" ;;
+  esac
+}
+busy=$(busy_at "$(date +%H%M)")
+# launchd 와 손으로 도는 운영 스크립트는 저장소가 아니라 $OPS/bin 의 사본을 돈다. 여기 적은 것은 없으면 새로 넣는다.
+# 나머지 bin/(engram-check, engram-deploy, engram-install, engram-install-models, engram-merge)는 체크아웃에서 돈다.
+# bin/ 에 스크립트를 더하면 어느 쪽인지 정한다. 시험(engram_deploy.rs)이 빠진 것을 잡는다
+OPS_SCRIPTS="engram-agent engram-dump.sh engram-export.sh engram-prune engram-restore-check engram-restore-drill engram-status.sh pg-watchdog.sh"
+# 릴리스 폴더에 담는 실행 파일. 지금 릴리스($OPS/current)에 없던 이름도 여기 있으면 새 릴리스에 들어간다.
+# 워크스페이스에 실행 파일을 더하면 여기 넣거나 시험(engram_deploy.rs)의 NOT_DEPLOYED 에 이유와 함께 적는다. 시험이 빠진 것을 잡는다
+BINS="check-boundary engram engram-agent engram-calendar engram-cli engram-embed engram-export engram-icons engram-mcp engram-migrate engram-models engram-prune engram-restore-check engram-scriv engram-statuspage engram-token engram-work-hook"
+# 위 목록과 $OPS/bin 에 이미 있는 이름 가운데, 운영 사본이 없거나 이 체크아웃과 다른 것
+stale_scripts() {
+  { for n in $OPS_SCRIPTS; do echo "$n"; done
+    for f in "$OPS/bin"/*; do basename "$f"; done; } | sort -u | while read -r n; do
+    [ -f "$ROOT/bin/$n" ] && ! cmp -s "$ROOT/bin/$n" "$OPS/bin/$n" 2>/dev/null && echo "$n"
+  done
+  return 0
+}
+
+say "운영 $CUR → $NEW"
+say "바뀐 마이그레이션: ${MIGRATIONS:-없음}"
+if [ "$MODE" = check ]; then
+  [ -z "$MIGRATIONS" ] || say "운영 DB 에 적용해도 되면 --migrate 로 돈다"
+  [ -z "$busy" ] || say "$busy"
+  if [ -z "$gate" ]; then say "맥 검사: 거침"; else say "맥 검사: 안 거침. 배포는 멈춘다. $gate"; fi
+  if [ -z "$onmain" ]; then say "origin/main: HEAD 가 들어 있다"; else say "origin/main: 배포는 멈춘다. $onmain"; fi
+  if [ -z "$bnd" ]; then say "범위 경계 검사($CUR..$NEW): 통과"; else say "범위 경계 검사($CUR..$NEW): 걸림. 배포는 멈춘다"; say "$bnd"; fi
+  say "HEAD 아래 머지: $(below)"
+  say "바뀔 운영 스크립트: $(stale_scripts | tr '\n' ' ')"
+  exit 0
+fi
+[ -z "$gate" ] || die "맥 검사를 거치지 않은 커밋이다. bin/engram-merge 로 머지한 커밋만 배포한다. $gate"
+[ -z "$onmain" ] || die "$onmain"
+[ -z "$bnd" ] || { printf '%s\n' "$bnd" >&2; die "지금 릴리스 뒤 커밋($CUR..$NEW)이 경계 검사에 걸렸다(위 출력)"; }
+say "HEAD 아래 머지: $(below)"
+[ -z "$busy" ] || die "$busy"
+[ -z "$MIGRATIONS" ] || [ "$MODE" = migrate ] || die "마이그레이션이 바뀌었다. 운영 DB 에 적용해도 되면 --migrate 로 다시 돈다"
+
+# 배포 둘이 겹치면 설치가 같은 임시 폴더를 쓰다 파일이 섞인다
+LOCK=$OPS/.deploy.lock
+mkdir "$LOCK" 2>/dev/null || die "다른 배포가 도는 중이다. 죽은 배포가 남긴 것이면 $LOCK 폴더를 지운다"
+# die 를 거치지 않고 끝나도(빌드나 백업 확인이 실패) 잠금과 만들다 만 릴리스 폴더를 치운다
+# shellcheck disable=SC2154
+trap 'rc=$?; [ $rc -eq 0 ] || [ -z "$REL" ] || [ "$INSTALLED" != 0 ] || rm -rf "$REL"; rmdir "$LOCK" 2>/dev/null; exit $rc' EXIT
+
+# 쓰기까지 되는지(/health?strict=1)는 배포 전에 되던 때만 배포 뒤에도 본다. 정비 중(read_only)이거나 고장 난 API 를 고치는 배포는
+# 전부터 503 이라 그것으로 되돌리면 안 된다. 옛 API 는 strict 를 모르고 넘겨 /health 와 같은 답을 준다
+health=$api/health
+if [ "$(curl -sL -o /dev/null -m 30 -w '%{http_code}' "$health?strict=1")" = 200 ]; then
+  health="$health?strict=1"
+else
+  printf 'engram-deploy: 배포 전부터 쓰기가 막혀 있었다(%s 가 200 이 아니다). 배포 뒤 확인은 %s 만 본다\n' "$health?strict=1" "$health" >&2
+fi
+
+cargo build --release --locked -j 4
+REL=$OPS/releases/$NEW
+[ ! -e "$REL" ] || { REL=; die "$OPS/releases/$NEW 가 이미 있다"; }
+mkdir "$REL"
+# 담을 실행 파일은 위 BINS 다. 지금 릴리스에 없던 것도 들어간다
+for n in $BINS; do
+  cp -p "target/release/$n" "$REL/" || die "target/release/$n 이 없다"
+done
+# mlx.metallib 은 지금 릴리스에 있을 때만 담는다
+if [ -e "$OPS/current/mlx.metallib" ]; then
+  # 방금 빌드의 mlx-sys 결과 가운데 가장 최근 것. 빌드 폴더에 옛 설정의 사본이 남아 있을 수 있다
+  # shellcheck disable=SC2012
+  lib=$(ls -t target/release/build/mlx-sys-*/out/build/lib/mlx.metallib 2>/dev/null | head -1)
+  [ -n "$lib" ] || die "빌드한 mlx.metallib 이 없다"
+  cp -p "$lib" "$REL/"
+fi
+for f in "$REL"/*; do
+  [ -x "$f" ] || continue
+  ! strings "$f" | grep -q -e ENGRAM_TEST -e '--calls' || die "시험용 코드가 든 실행 파일: $(basename "$f")"
+done
+
+log=$OPS/logs/engram-dump.log
+before=$(wc -l <"$log")
+launchctl kickstart "$DOMAIN/$LABEL.engram-dump"
+# 작업이 끝나기를 기다리지 않는다. OK 줄 뒤에도 Drive 복사·정리로 몇 분 더 돌 수 있다
+i=0
+while :; do
+  got=$(tail -n +$((before + 1)) "$log")
+  case $got in *" OK dump="*) break ;; esac
+  case $got in *" FAIL"* | *"SKIP 이미 실행 중"*) die "백업이 안 됐다: $(printf '%s\n' "$got" | tail -1)" ;; esac
+  i=$((i + 1))
+  [ $i -le 120 ] || die "2분 안에 백업 줄(OK dump)이 없다. $log 를 본다"
+  sleep 1
+done
+# 마이그레이션 뒤 설치가 실패하면 이 줄을 되돌릴 백업으로 다시 찍는다
+dump=$(printf '%s\n' "$got" | grep ' OK dump=')
+printf '%s\n' "$dump"
+
+# 파일마다 따로 커밋하므로 중간에 실패하면 앞 파일은 이미 들어가 있다. 실행 파일은 아직 옛것이다
+[ -z "$MIGRATIONS" ] || target/release/engram-migrate --config "$CFG" || die "마이그레이션 실패. 운영 DB 에 일부만 들어갔을 수 있다. 실행 파일은 바꾸지 않았다"
+
+out=$("$ROOT/bin/engram-install" "$REL" 2>&1) || {
+  printf '%s\n' "$out" >&2
+  [ -n "$MIGRATIONS" ] || die "설치 실패. 운영은 옛 릴리스 $CUR 그대로다"
+  # DB 는 이미 바뀌었다. 다시 설치에 쓸 릴리스 폴더를 남긴다(REL 을 비우면 die 와 trap 이 지우지 않는다)
+  kept=$REL
+  REL=
+  die "설치 실패. DB 는 새 스키마, 실행 파일은 옛것이다. 다시 설치: bin/engram-install $kept 뒤 engram·engram-statuspage 를 launchctl kickstart -k. DB 를 되돌리려면 방금 백업: $dump"
+}
+INSTALLED=1
+PREV=$OPS/releases/$CUR
+models=0
+restarted=
+back="되돌리기: bin/engram-install $PREV 뒤 위 서비스를 launchctl kickstart -k"
+# 다시 띄우기나 확인이 실패하면 직전 릴리스를 다시 깔고 다시 띄운 서비스를 또 띄운다.
+# 마이그레이션이 들어갔으면 DB 가 이미 바뀌어 옛 실행 파일이 맞지 않을 수 있어 사람에게 맡긴다
+gone() {
+  [ -z "$MIGRATIONS" ] || die "$1 마이그레이션이 들어가 자동으로 되돌리지 않는다. $back"
+  out=$("$ROOT/bin/engram-install" "$PREV" 2>&1) || { printf '%s\n' "$out" >&2; die "$1 되돌리기 설치도 실패했다. $back"; }
+  for svc in $restarted; do launchctl kickstart -k "$DOMAIN/$LABEL.$svc" || say "다시 못 띄움 $svc"; done
+  # 되돌렸으니 새 릴리스 폴더는 쓸 데가 없다. 남기면 같은 커밋을 다시 배포할 때 "이미 있다"로 멈춘다
+  rm -rf "$REL"
+  die "$1 직전 릴리스 $CUR 로 되돌렸다(다시 띄움:$restarted)"
+}
+for svc in engram engram-statuspage engram-models; do
+  # 마이그레이션 뒤에는 API 와 화면을 늘 다시 띄운다. 모델 서버는 무거워서 바뀐 때만
+  if [ -f "$PREV/$svc" ] && cmp -s "$PREV/$svc" "$REL/$svc"; then
+    [ -n "$MIGRATIONS" ] && [ "$svc" != engram-models ] || continue
+  fi
+  [ "$svc" = engram-models ] && models=1
+  # 못 띄운 서비스도 되돌린 뒤 다시 띄워 본다
+  restarted="$restarted $svc"
+  launchctl kickstart -k "$DOMAIN/$LABEL.$svc" || gone "$svc 를 다시 띄우지 못했다."
+  say "다시 띄움 $svc"
+done
+
+# 다시 띄운 서비스는 몇 초 동안 닿지 않는다. 200 이 될 때까지 기다린다
+# 넘겨주는 주소는 따라간다(-L). /dev 는 기본 저장소 보드(/dev?repo=)로 302 를 준다
+wait_ok() {
+  j=0
+  until [ "$(curl -sL -o /dev/null -m 30 -w '%{http_code}' "$1")" = 200 ]; do
+    j=$((j + 1))
+    [ $j -le "$2" ] || gone "$2초 안에 $1 이 200 이 아니다."
+    sleep 1
+  done
+  say "200 $1 (${j}초)"
+}
+wait_ok "$health" 60
+wait_ok "$screen/" 60
+wait_ok "$screen/dev" 60
+# 모델 서버는 가중치를 읽느라 늦다. /health 는 모델이 없어도 200 이라 따로 본다
+if [ $models = 1 ]; then
+  if [ -n "$models_url" ]; then wait_ok "$models_url/health" 180; else say "models_url 이 없어 모델 서버 확인은 건너뜀"; fi
+fi
+# 확인이 끝난 뒤에 맞춘다. 되돌린 배포는 스크립트를 건드리지 않는다
+# 도는 중인 스크립트를 덮어쓰면 셸이 섞인 내용을 읽으므로 옆에 쓰고 이름을 바꾼다
+stale_scripts | while read -r n; do
+  if [ -e "$OPS/bin/$n" ]; then what=바꿈; else what="새로 넣음"; fi
+  if mkdir -p "$OPS/bin" && cp -p "$ROOT/bin/$n" "$OPS/bin/.$n.new" && mv "$OPS/bin/.$n.new" "$OPS/bin/$n"; then say "운영 스크립트 $what $n"; else say "운영 스크립트를 못 넣음 $n"; fi
+done
+# 옛 릴리스를 치운다. 최근 KEEP 개와 방금 것, 직전 것은 되돌리기에 쓰므로 둔다. 커밋 이름(16진수)이 아닌 폴더는 건드리지 않는다
+KEEP=5
+# shellcheck disable=SC2012
+ls -t "$OPS/releases" | tail -n +$((KEEP + 1)) | while read -r n; do
+  case $n in "$NEW" | "$CUR" | "" | *[!0-9a-f]*) continue ;; esac
+  if rm -rf "${OPS:?}/releases/$n"; then say "옛 릴리스 지움 $n"; else say "옛 릴리스를 못 지움 $n"; fi
+done
+say "배포 끝 $NEW"
+say "$back"

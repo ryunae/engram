@@ -1,0 +1,92 @@
+//! 장애 띠(2026-11-27). 백업 실패 같은 운영 문제는 맥 화면 알림으로만 떠서, 폰이나 아이패드로 쓰는 동안에는 몰랐다.
+//! state 폴더에 열린 장애가 있으면 어느 화면이든 맨 위에 한 줄로 보이고, 누르면 시스템 화면으로 간다. 밖으로는 아무것도 보내지 않는다.
+
+mod common;
+
+use common::board::*;
+use engram_testkit::browser::{Answer, Asserts, Req, View};
+use engram_testkit::{Checks, json};
+
+const STRIP: &str = r#"<a class="alarm" href="/status" role="status"><b>시스템 확인 필요</b><span>백업 장애 외 1건</span></a>"#;
+
+#[test]
+fn open_incident_shows_on_every_screen() {
+    let w = Web::start(board());
+    let state = w.opens().parent().unwrap().to_owned();
+    std::fs::create_dir_all(&state).unwrap();
+    // 문제가 없으면 띠도 없다
+    assert!(!w.body("/").contains(r#"class="alarm""#));
+    std::fs::write(
+        state.join("incidents.tsv"),
+        "2026-10-27T09:00:00+09:00\tbackup\tfail\t백업 실패 rc=1\n2026-10-27T09:01:00+09:00\texport\tfail\t내보내기 실패\n\
+         2026-10-27T09:02:00+09:00\tpg-watchdog\tfail\t끊김\n2026-10-27T09:03:00+09:00\tpg-watchdog\tok\t돌아옴\n",
+    )
+    .unwrap();
+    for path in ["/", "/tasks", "/notes", "/search?q=zz", "/no-such-page"] {
+        let html = w.body(path);
+        assert!(html.contains(&format!(r#"<main id="main">{STRIP}"#)), "{path}: {html}");
+    }
+    // 시스템 화면은 같은 내용을 자세히 적으므로 띠를 두지 않는다
+    assert!(!w.body("/status").contains(r#"class="alarm""#));
+
+    let html = w.body("/");
+    let mut c = Checks::new("browser_alarm.rs");
+    let mut b = common::browser();
+    for (wide, high) in [(1280, 800), (390, 844)] {
+        let view = if wide > 700 { View::new(wide, high) } else { View::new(wide, high).phone() };
+        let mut opens: Vec<String> = Vec::new();
+        let mut p = b.page(view, |r: &Req| {
+            if !r.navigation {
+                return Answer::Abort;
+            }
+            opens.push(r.path().to_owned());
+            Answer::html(&html, "")
+        });
+        p.goto("http://engram.test/");
+        p.wait_shown("a.alarm");
+        let mut a = Asserts::default();
+        let got = p.eval(
+            r#"(() => { const s = document.querySelector('a.alarm'), r = s.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(), cs = getComputedStyle(s);
+  const next = s.nextElementSibling.getBoundingClientRect();
+  return {first: document.querySelector('main').firstElementChild === s, inside: r.left >= m.left - 1 && r.right <= m.right + 1, tall: r.height,
+    band: cs.backgroundColor !== 'rgba(0, 0, 0, 0)', above: r.bottom <= next.top + 1, wide: document.documentElement.scrollWidth <= innerWidth,
+    top: document.elementFromPoint(r.x + 20, r.y + r.height / 2)?.closest('a.alarm') === s}; })()"#,
+        );
+        a.eq((got["first"].clone(), got["above"].clone()), (json!(true), json!(true)), "본문 맨 위에 있고 다음 것과 겹치지 않는다");
+        a.eq((got["inside"].clone(), got["wide"].clone()), (json!(true), json!(true)), "본문 폭 안에 들어가고 가로로 넘치지 않는다");
+        a.eq((got["band"].clone(), got["top"].clone()), (json!(true), json!(true)), "색 띠이고 다른 것에 덮이지 않는다");
+        if wide <= 700 {
+            a.ok(got["tall"].as_f64().unwrap_or(0.0) >= 44.0, format!("띠는 44px 이상이다 {got}"));
+        }
+        p.click("a.alarm");
+        p.until("시스템 화면으로 간다", |p| p.held() == 0 && p.eval("location.pathname").as_str() == Some("/status"));
+        drop(p);
+        a.eq(opens, vec!["/".to_owned(), "/status".to_owned()], "누르면 시스템 화면을 연다");
+        a.check(&mut c, format!("장애 띠 {wide}px"));
+    }
+}
+
+/// 토큰이 14일 안에 끊기면 장애 띠가 미리 알린다. 시스템 화면은 같은 내용을 상태 칸에 적는다(띠는 없다).
+#[test]
+fn token_about_to_end_shows_on_every_screen() {
+    let tokens = json!([
+        {"actor": "claude-code", "expires_at": "2026-12-05T03:00:00+00:00", "revoked_at": null},
+        {"actor": "user", "expires_at": "2027-11-28T03:00:00+00:00", "revoked_at": null}
+    ]);
+    let status = common::with(&status(), json!({"overall": "주의", "tokens_soon": [{"actor": "claude-code", "days": 3}]}));
+    let w = Web::with(board(), Opts { status, tokens: Some(tokens), ..Opts::default() });
+    w.clock(Some("2026-12-02T12:00:00+09:00"));
+    let strip = r#"<a class="alarm" href="/status" role="status"><b>시스템 확인 필요</b><span>토큰 만료 임박 1개</span></a>"#;
+    for path in ["/", "/tasks"] {
+        let html = w.body(path);
+        assert!(html.contains(&format!(r#"<main id="main">{strip}"#)), "{path}: {html}");
+    }
+    let sys = w.body("/status");
+    assert!(!sys.contains(r#"class="alarm""#));
+    let row = r#"<span class="st warn">주의</span><b>토큰</b><span class="v">토큰 만료 확인 필요(claude-code 3일 남음)<small>"#;
+    assert!(sys.contains(row), "{sys}");
+    if let Ok(dir) = std::env::var("ALARM_SHOTS") {
+        std::fs::write(format!("{dir}/home.html"), common::inlined(&w.body("/"))).unwrap();
+        std::fs::write(format!("{dir}/status.html"), common::inlined(&sys)).unwrap();
+    }
+}

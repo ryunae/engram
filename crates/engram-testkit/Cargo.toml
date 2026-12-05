@@ -1,0 +1,16 @@
+[package]
+name = "engram-testkit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 시험 장치. 다른 크레이트의 dev-dependencies 로 쓴다. engram-ops 만 check-tests(시험 실행기) 때문에 dependencies 로 둔다.
+# 운영 실행 파일은 쓰지 않는다.
+
+[dependencies]
+base64 = "0.22"
+engram-core = { path = "../engram-core", features = ["db"] }
+libc = "0.2"
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt", "time"] }
+toml = "1"

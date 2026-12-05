@@ -1,0 +1,17 @@
+/* 인쇄·PDF 로 저장(2026-11-27). 글만 남긴다: 메뉴·단추·입력 칸은 빼고, 어두운 화면에서도 흰 종이에 검은 글자로 찍는다 */
+@media print{
+@page{margin:18mm 16mm}
+html,body{background:#fff!important}
+body{display:block;min-height:0}
+nav,.skip,.tabs,#undo,.dmenu,.said,a.alarm,dialog,main button,main input:not(:where(.md li.task input)),main select,main textarea,main form:not(.iedit){display:none!important}
+main{max-width:none;padding:0}
+main,main *{color:#000!important;background:transparent!important;box-shadow:none!important;animation:none!important;transition:none!important}
+main .sheet,main .card{border:0;padding:0}
+main :is(h1,h2,h3,h4){break-after:avoid}
+main :is(pre,blockquote,table,figure,img,tr){break-inside:avoid}
+main .md :is(th,td){border:1px solid #999}
+main .md pre{border:1px solid #999;white-space:pre-wrap}
+main .md a[href^="http"]::after{content:" (" attr(href) ")";font-size:var(--fs-s);overflow-wrap:anywhere}
+/* 접어 둔 문단도 종이에는 펼쳐 찍는다 */
+main .md details::details-content{height:auto!important;opacity:1!important;content-visibility:visible!important;transition:none!important}
+}

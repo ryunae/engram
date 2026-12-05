@@ -1,0 +1,241 @@
+#!/bin/bash
+# engram-dump.sh v2 - knowledge DB 암호화 덤프 + 매니페스트 + Drive 하루 1번 복사 (S0)
+# 사용: ENGRAM_DB=knowledge ENGRAM_BACKUP_DIR=~/engram/backups ~/engram/bin/engram-dump.sh
+# 접속: 로컬 peer 소켓(비밀번호 안 씀).
+# 암호화: age 공개키로만. 결과는 *.age 만 남고, 평문은 암호화 성공 시 지움.
+#   암호화 실패 시 평문도 지우고 로그에 ENCRYPT FAIL, rc=4 로 끝냄.
+#   강제 종료·전원 끊김으로 남은 평문 임시 파일은 다음 실행이 lock 을 잡은 뒤 치운다.
+# 덤프와 질의는 잠금을 60초 넘게 기다리지 않는다. 멈춘 채 안 끝나면 launchd 가 다음 시각에도 띄우지 않아 백업이 말없이 끊긴다.
+# Drive: ENGRAM_DRIVE_DIR 이 있을 때만 .age 를 복사한다. 개인 경로는 이 파일에 적지 않는다.
+# 로컬 보관 정리는 engram-prune(launchd 따로). Drive 보관 정리는 하루 첫 Drive 복사 성공 뒤 engram-prune --drive --apply 를 한 번 부른다.
+#   engram-prune 은 배포한 Rust 실행 파일 ~/engram/current/engram-prune 이다.
+#   그 정리가 실패해도 DRIVE PRUNE FAIL 만 남기고 덤프 결과(rc·매니페스트)는 그대로다.
+# Drive 복사(ENGRAM_DRIVE_COPY_TIMEOUT, 기본 300초)와 정리(ENGRAM_DRIVE_PRUNE_TIMEOUT, 기본 180초)는 시간 제한이 있다. 먹통 마운트가 lock 을 붙들지 않게 넘으면 끊고 DRIVE FAIL 시간 초과 / DRIVE PRUNE FAIL 시간 초과 를 남긴다.
+set -euo pipefail
+umask 077
+
+PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@18/bin}"
+AGE=/opt/homebrew/bin/age
+DB="${ENGRAM_DB:-knowledge}"
+OPS="$HOME/engram"
+OUT="${ENGRAM_BACKUP_DIR:-$OPS/backups}"
+LOG="$OPS/logs/engram-dump.log"
+STATE="$OPS/state"
+PUBFILE="${ENGRAM_AGE_PUB:-$OPS/keys/engram-backup-age-public.txt}"
+DRIVE_DIR="${ENGRAM_DRIVE_DIR:-}"
+PRUNE="$OPS/current/engram-prune"
+
+mkdir -p "$OUT" "$OPS/logs" "$STATE"
+chmod 700 "$OUT" "$STATE"
+
+log() { echo "$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M:%S KST') db=$DB $*" >> "$LOG"; }
+
+LOCK="$OUT/.engram-dump.lock"
+# 90분 넘은 lock 은 죽은 실행(강제 종료·전원 끊김)으로 보고 치움. 매시 실행이라 60분보다 커야 도는 덤프를 안 건드림
+if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +90 2>/dev/null)" ] && rmdir "$LOCK" 2>/dev/null; then log "오래된 lock 치움"; fi
+if ! mkdir "$LOCK" 2>/dev/null; then log "SKIP 이미 실행 중(lock) rc=75"; echo "lock exists: $LOCK" >&2; exit 75; fi
+TMP=""
+# 실패는 로그와 상태 화면에만 남아 열어 봐야 보였다. launchd 작업으로 돌 때는 화면 알림도 띄운다(시험과 손 실행에서는 안 띄움)
+
+# 장애 기록(상태 화면용). DB 와 무관한 파일이라 Postgres 가 죽어도 남는다. 출처의 직전 줄과 같은 종류·글이면 다시 안 쓴다(매분·매시 실행이 로그를 불리지 않게). 실패해도 본 작업은 안 막는다
+incident() { # incident <출처> <fail|ok> <글>
+  local f="$STATE/incidents.tsv" last t="${3//[$'\t\n']/ }"
+  last=$(awk -F'\t' -v s="$1" '$2==s{l=$3"\t"$4} END{print l}' "$f" 2>/dev/null || true)
+  [ "$last" = "$2"$'\t'"$t" ] && return 0
+  [ "$2" = ok ] && case "$last" in fail*) ;; *) return 0;; esac
+  printf '%s\t%s\t%s\t%s\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" "$1" "$2" "$t" >> "$f" 2>/dev/null || true
+}
+notify() { case "${XPC_SERVICE_NAME:-}" in *engram-dump*) /usr/bin/osascript -e "display notification \"$1\" with title \"Engram 백업\"" >/dev/null 2>&1 || true ;; esac; }
+cleanup() {
+  rc=$?; [ -n "$TMP" ] && rm -f "$TMP"; rmdir "$LOCK" 2>/dev/null || true
+  if [ $rc -ne 0 ]; then log "FAIL rc=$rc"; incident backup fail "백업 실패 rc=$rc(engram-dump.log 참고)"; notify "백업 실패 rc=$rc. ~/engram/logs/engram-dump.log 를 보세요"
+  else incident backup ok "백업 성공"; fi
+  exit $rc
+}
+trap cleanup EXIT
+# lock 을 쥐었으니 도는 덤프는 이것뿐이다. 남아 있는 임시 파일은 죽은 실행의 평문이다(복원 연습의 .tmp-drill-* 은 건드리지 않음)
+for f in "$OUT"/.tmp-"$DB"-*.dump "$OUT"/.tmp-globals-*.sql "$OUT"/.tmp-conf-*.tar "$OUT"/.tmp-man-*.json; do
+  [ -e "$f" ] || continue
+  rm -f "$f"; log "남은 임시 파일 치움 $(basename "$f")"
+done
+
+# ponytail: 잠금 대기와 긴 질의만 끊는다. 서버가 답 없이 멈춘 경우는 못 끊는다. 그런 일이 생기면 Drive 단계의 시간 제한 감시를 덤프에도 건다
+WAIT_MS=60000
+PSQL() { PGOPTIONS="-c lock_timeout=$WAIT_MS -c statement_timeout=300000" "$PGBIN/psql" -X -v ON_ERROR_STOP=1 -At "$@"; }
+fsize() { stat -f %z "$1"; }
+sha() { shasum -a 256 "$1" | awk '{print $1}'; }
+is_age() { [ "$(head -c 22 "$1")" = "age-encryption.org/v1" ]; }
+
+# 공개키 확인(없으면 평문만 남기지 않도록 시작 전에 실패)
+[ -x "$AGE" ] || { log "ENCRYPT FAIL age 없음"; exit 4; }
+[ -s "$PUBFILE" ] || { log "ENCRYPT FAIL 공개키 파일 없음"; exit 4; }
+RECIP="$(cat "$PUBFILE")"
+case "$RECIP" in age1*) ;; *) log "ENCRYPT FAIL 공개키 형식 이상"; exit 4;; esac
+
+# enc_from <평문임시파일> <최종평문이름>: 성공하면 <최종평문이름>.age 생성 + 평문임시 삭제
+# 실패하면 평문도 지우고 rc=4. 평문을 남기면 정리 도구가 .age 만 다뤄서 암호화 안 된 사본이 계속 남는다. 앞 시각의 백업이 있다
+enc_from() {
+  local src="$1" dst="$2" t="$2.age.tmp"
+  if "$AGE" -r "$RECIP" -o "$t" "$src" && [ -s "$t" ] && is_age "$t"; then
+    chmod 600 "$t"; mv "$t" "$dst.age"; rm -f "$src"
+  else
+    rm -f "$t" "$src"; TMP=""
+    log "ENCRYPT FAIL $(basename "$dst") 평문 지움"; exit 4
+  fi
+}
+
+DAY=$(TZ=Asia/Seoul date +%Y%m%d)
+STAMP=$(TZ=Asia/Seoul date +%Y%m%d-%H%M)
+BASE="$OUT/$DB-$STAMP"
+n=1; B0="$BASE"
+while [ -e "$BASE.dump" ] || [ -e "$BASE.dump.age" ] || [ -e "$BASE.manifest.json.age" ]; do n=$((n+1)); BASE="$B0-$n"; done
+DUMP="$BASE.dump"; MAN="$BASE.manifest.json"
+
+log "START"
+t0=$(date +%s)
+
+# 행 수를 세는 질의(덤프 전·후 두 번 쓴다)
+ROWS_SQL="select coalesce(jsonb_object_agg(n.nspname||'.'||c.relname,
+  (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text::bigint), '{}'::jsonb)
+from pg_class c join pg_namespace n on n.oid=c.relnamespace
+where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg\\_%'"
+# 덤프 직전 행 수. 덤프 중에 행이 늘고 줄 수 있어, 복원 연습은 덤프 전·후 사이에 들어오면 정상으로 본다
+ROWS0=$(PSQL -d "$DB" -c "$ROWS_SQL") || ROWS0="{}"   # 못 세도 백업은 계속한다(복원 연습은 이때 정확히 같아야 통과)
+
+# (a) 덤프 -> 임시 -> 암호화
+TMP="$OUT/.tmp-$DB-$$.dump"
+"$PGBIN/pg_dump" --lock-wait-timeout=$WAIT_MS -Fc -d "$DB" -f "$TMP"
+chmod 600 "$TMP"
+t1=$(date +%s)
+PSHA=$(sha "$TMP"); PSIZE=$(fsize "$TMP")
+enc_from "$TMP" "$DUMP"; TMP=""
+ESHA=$(sha "$DUMP.age"); ESIZE=$(fsize "$DUMP.age")
+
+# (b) 하루 1번 globals + conf (암호화본 기준)
+G="$OUT/globals-$DAY.sql"; C="$OUT/conf-$DAY.tar"
+if [ ! -e "$G.age" ]; then
+  TMP="$OUT/.tmp-globals-$$.sql"
+  "$PGBIN/pg_dumpall" --lock-wait-timeout=$WAIT_MS -g -f "$TMP"; chmod 600 "$TMP"
+  enc_from "$TMP" "$G"; TMP=""
+  log "globals 생성 $(basename "$G").age"
+fi
+if [ ! -e "$C.age" ]; then
+  CONF=$(PSQL -d "$DB" -c "show config_file"); HBA=$(PSQL -d "$DB" -c "show hba_file")
+  TMP="$OUT/.tmp-conf-$$.tar"
+  tar -cf "$TMP" -C "$(dirname "$CONF")" "$(basename "$CONF")" -C "$(dirname "$HBA")" "$(basename "$HBA")"; chmod 600 "$TMP"
+  enc_from "$TMP" "$C"; TMP=""
+  log "conf 사본 생성 $(basename "$C").age"
+fi
+
+# (c) 매니페스트(평문 sha + 암호화본 sha) -> 암호화
+BINV=$("$PGBIN/pg_dump" --version)
+NOW=$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')
+TMP="$OUT/.tmp-man-$$.json"
+PSQL -d "$DB" -v psha="$PSHA" -v psize="$PSIZE" -v esha="$ESHA" -v esize="$ESIZE" -v binv="$BINV" -v now="$NOW" \
+  -v dumpf="$(basename "$DUMP").age" -v secs="$((t1-t0))" -v rows0="$ROWS0" > "$TMP" <<'SQL'
+select jsonb_pretty(jsonb_build_object(
+  'db', current_database(),
+  'created_at_kst', :'now',
+  'dump_file', :'dumpf',
+  'dump_plain_sha256', :'psha',
+  'dump_plain_bytes', (:'psize')::bigint,
+  'dump_age_sha256', :'esha',
+  'dump_age_bytes', (:'esize')::bigint,
+  'dump_seconds', (:'secs')::int,
+  'encryption', 'age (X25519 recipient)',
+  'server_version', version(),
+  'server_version_num', current_setting('server_version_num')::int,
+  'binary_version', :'binv',
+  'encoding', pg_encoding_to_char(d.encoding),
+  'locale_provider', d.datlocprovider,
+  'lc_collate', d.datcollate,
+  'lc_ctype', d.datctype,
+  'extensions', (select coalesce(jsonb_object_agg(extname, extversion), '{}'::jsonb) from pg_extension),
+  'schema_migration', (select case when to_regclass('public.schema_migrations') is null then null
+       else (xpath('/row/v/text()', query_to_xml('select max(version)::text as v from public.schema_migrations', false, true, '')))[1]::text end),
+  'row_counts_before', (:'rows0')::jsonb,
+  'row_counts', (select coalesce(jsonb_object_agg(n.nspname||'.'||c.relname,
+       (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text::bigint), '{}'::jsonb)
+     from pg_class c join pg_namespace n on n.oid=c.relnamespace
+     where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg\_%')
+)) from pg_database d where d.datname = current_database();
+SQL
+chmod 600 "$TMP"
+# 상태 화면용 요약(비밀 없음: 표 이름·행 수 합계·버전·sha)
+/usr/bin/jq -c '{db, created_at_kst, dump_file, dump_age_bytes, dump_age_sha256, dump_plain_sha256, server_version_num, extensions, schema_migration, tables: (.row_counts|length), total_rows: ([.row_counts[]]|add // 0)}' "$TMP" > "$STATE/last-dump-$DB.json.tmp"
+mv "$STATE/last-dump-$DB.json.tmp" "$STATE/last-dump-$DB.json"
+enc_from "$TMP" "$MAN"; TMP=""
+
+log "OK dump=$(basename "$DUMP").age plain_bytes=$PSIZE age_bytes=$ESIZE secs=$((t1-t0)) plain_sha=${PSHA:0:12} age_sha=${ESHA:0:12}"
+echo "$DUMP.age"
+
+# (d) Drive 하루 1번 복사(.age 만)
+# 시간 제한 감시(macOS 에는 timeout 이 없음): 백그라운드로 돌리고 1초마다 kill -0 로 보다가, 초과하면 TERM 뒤 KILL. 초과는 124.
+# 먹통 마운트에서 KILL 도 안 듣는 프로세스를 wait 하면 같이 멈추므로 초과 뒤에는 wait 하지 않고 버려 둔다.
+watchdog() {
+  _w=$1; shift
+  "$@" & _p=$!
+  _i=0
+  while kill -0 "$_p" 2>/dev/null; do
+    if [ "$_i" -ge "$_w" ]; then
+      pkill -TERM -P "$_p" 2>/dev/null || true; kill -TERM "$_p" 2>/dev/null || true; sleep 1
+      pkill -KILL -P "$_p" 2>/dev/null || true; kill -KILL "$_p" 2>/dev/null || true
+      return 124
+    fi
+    sleep 1; _i=$((_i+1))
+  done
+  wait "$_p"
+}
+# 예산(초)은 환경변수로, 숫자가 아니면 기본값
+budget() { case "$1" in ''|*[!0-9]*) echo "$2";; *) echo "$1";; esac; }
+
+# 복사 블록. 백그라운드 서브셸로 돌아서 exit 는 이 블록만 끝냄(rc 는 그대로 위로 전달)
+drive_copy() {
+  trap - EXIT
+  [ -d "$(dirname "$DRIVE_DIR")" ] || { log "DRIVE FAIL 마운트 없음"; exit 5; }
+  mkdir -p "$DRIVE_DIR"
+  for f in "$DUMP.age" "$MAN.age" "$G.age" "$C.age"; do
+    [ -e "$f" ] || continue
+    case "$f" in *.age) ;; *) log "DRIVE FAIL .age 아님 $(basename "$f")"; exit 5;; esac
+    is_age "$f" || { log "DRIVE FAIL 헤더 이상 $(basename "$f")"; exit 5; }
+    b=$(basename "$f")
+    if [ -e "$DRIVE_DIR/$b" ]; then log "DRIVE KEEP 이미 있음 $b"; continue; fi
+    cp "$f" "$DRIVE_DIR/.$b.part" && mv "$DRIVE_DIR/.$b.part" "$DRIVE_DIR/$b" || { rm -f "$DRIVE_DIR/.$b.part"; log "DRIVE FAIL 복사 $b"; exit 5; }
+    log "DRIVE COPY $b bytes=$(fsize "$DRIVE_DIR/$b")"
+  done
+  echo "$NOW $(basename "$DUMP").age" > "$STATE/last-drive-copy-$DB.txt"
+  log "DRIVE OK"
+}
+
+if [ -z "$DRIVE_DIR" ]; then
+  # 말없이 건너뛰면 Drive 사본이 안 만들어지는 걸 모른다. 하루 한 번만 남긴다(매시 실행이라 매번 남기면 로그가 찬다)
+  SKIPF="$STATE/drive-skip-noted-$DB.txt"
+  if [ "$(cat "$SKIPF" 2>/dev/null || true)" != "$DAY" ]; then
+    log "DRIVE SKIP ENGRAM_DRIVE_DIR 없음 — Drive 사본을 안 만듦"
+    echo "$DAY" > "$SKIPF"
+  fi
+fi
+if [ -n "$DRIVE_DIR" ]; then
+  # 하루 1번 표식은 로컬 상태 파일로 판단(launchd 에서는 Drive 폴더 목록 읽기가 막힐 수 있음)
+  LASTF="$STATE/last-drive-copy-$DB.txt"; LASTD=""
+  [ ! -e "$LASTF" ] || LASTD=$(awk '{print $1}' "$LASTF" | cut -c1-10 | tr -d '-')
+  if [ "$LASTD" = "$DAY" ]; then
+    log "DRIVE SKIP 오늘 복사본 있음"
+  else
+    watchdog "$(budget "${ENGRAM_DRIVE_COPY_TIMEOUT:-}" 300)" drive_copy </dev/null >/dev/null 2>&1 && CRC=0 || CRC=$?
+    if [ "$CRC" -ne 0 ]; then
+      if [ "$CRC" -eq 124 ]; then
+        log "DRIVE FAIL 시간 초과"
+        watchdog 10 rm -f "$DRIVE_DIR/.$(basename "$DUMP").age.part" "$DRIVE_DIR/.$(basename "$MAN").age.part" "$DRIVE_DIR/.$(basename "$G").age.part" "$DRIVE_DIR/.$(basename "$C").age.part" </dev/null >/dev/null 2>&1 || true
+        CRC=5
+      fi
+      exit "$CRC"
+    fi
+    # 정리는 덤프를 실패시키지 않는다. 출력은 임시 파일로 받아(TMP 는 종료 때 지워짐) 멈춘 정리가 파이프를 붙들지 못하게 함
+    TMP="$STATE/.prune-$DB-$$.out"
+    prune_run() { "$PRUNE" --drive "$DRIVE_DIR" --apply </dev/null >"$TMP" 2>&1; }
+    watchdog "$(budget "${ENGRAM_DRIVE_PRUNE_TIMEOUT:-}" 180)" prune_run 2>/dev/null && PRC=0 || PRC=$?   # 2>/dev/null: 셸의 "Terminated" 알림이 로그에 안 섞이게
+    while IFS= read -r l; do [ -z "$l" ] || log "$l"; done < "$TMP"
+    if [ "$PRC" -eq 124 ]; then log "DRIVE PRUNE FAIL 시간 초과"; elif [ "$PRC" -ne 0 ]; then log "DRIVE PRUNE FAIL rc=$PRC"; fi
+  fi
+fi

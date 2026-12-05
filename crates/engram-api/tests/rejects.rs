@@ -1,0 +1,103 @@
+//! 거절 장부(마이그레이션 042). 경로표에 있는 쓰기가 4xx 로 거절될 때만 남고, 본문 값은 남지 않는다.
+
+mod common;
+
+use std::fs::File;
+use std::time::{Duration, Instant};
+
+use common::{s, start_api, strs};
+use engram_core::pg::PgFail;
+use engram_testkit::db::{TestDb, base};
+use engram_testkit::{Checks, Tmp, Value, json};
+
+#[test]
+fn rejects() {
+    let mut c = Checks::new("rejects");
+    let db = TestDb::migrated("rejects");
+    let tmp = Tmp::new("rejects");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let log = File::create(tmp.join("api.log")).unwrap();
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], Some(&log));
+    let run = |sql: &str| db.run(sql).unwrap_or_else(|e| panic!("{e:?}: {sql}"));
+    run("insert into ops.rejections (at, actor, method, path, status, reason) \
+         values (now() - interval '91 days', 'user', 'PUT', '/item', 409, 'old')");
+
+    let cap = |key: &str, actor: &str, text: &str| json!({"actor": actor, "source_key": key, "said_by": "user", "text": text, "items": [{"kind": "task", "title": "장부 시험"}]});
+    let (st, made) = api.post("/capture", &cap("r1", "mybot", "장부 시험"));
+    let id = made["items"][0]["id"].as_i64().unwrap_or(0);
+    let refused = [
+        api.put("/item", &json!({"actor": "mybot", "id": id, "expected_version": 99, "changes": {"status": "done"}})).0,
+        api.post("/capture", &cap("r2", "mybot", "password=x1")).0,
+        api.post("/capture", &cap("r3", "mallory-the-stranger", "장부 시험")).0,
+        api.bytes("POST", "/capture", Some(b"not json"), &[]).0,
+    ];
+    let quiet = [api.get("/item?id=999999").0, api.post("/no-such-write", &json!({"actor": "mybot"})).0];
+    c.check_d(
+        "R0 남길 거절 넷(409·422·400·400)과 남기지 않을 것(성공 201, 읽기 404, 없는 경로 404)",
+        st == 201 && refused == [409, 422, 400, 400] && quiet == [404, 404],
+        format!("{st} {refused:?} {quiet:?}"),
+    );
+
+    // 장부는 응답 뒤에 따로 쓴다. 다 찰 때까지 잠깐 기다린다
+    let t0 = Instant::now();
+    let mut view = Value::Null;
+    while t0.elapsed() < Duration::from_secs(10) {
+        view = api.get("/rejects").1;
+        if view["total"] == 4 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let recent = view["recent"].as_array().cloned().unwrap_or_default();
+    let row = |reason: &str| recent.iter().find(|r| r["reason"] == reason).cloned().unwrap_or(Value::Null);
+    c.check_d(
+        "R1 쓰기 거절 넷만 남는다. 성공한 쓰기, 읽기 404, 경로표에 없는 경로는 남지 않는다",
+        view["total"] == 4 && view["days"] == 7 && recent.len() == 4,
+        &view,
+    );
+    c.check_d(
+        "R2 이유·상태·경로가 맞고, 이름표는 설정에 있는 것만 남는다",
+        row("version_conflict")["status"] == 409
+            && row("version_conflict")["actor"] == "mybot"
+            && row("version_conflict")["path"] == "/item"
+            && row("version_conflict")["method"] == "PUT"
+            && row("secret")["status"] == 422
+            && row("secret")["rule"] == "password"
+            && row("unknown_actor")["actor"].is_null()
+            && row("bad_request")["actor"].is_null()
+            && row("bad_request")["path"] == "/capture",
+        &view["recent"],
+    );
+    let stored = db.scalar("select coalesce(string_agg(r::text, ' '), '') from ops.rejections r").unwrap_or_default();
+    c.check_d(
+        "R3 본문 값(비밀값, 모르는 이름표, 원문 글)은 장부에 없다",
+        !stored.contains("password=") && !stored.contains("mallory") && !stored.contains("장부 시험"),
+        &stored,
+    );
+    c.check_d(
+        "R4 90일이 지난 줄은 다음 거절을 남길 때 지워진다",
+        db.scalar("select count(*) from ops.rejections where reason = 'old'").ok().as_deref() == Some("0"),
+        "",
+    );
+    c.check(
+        "R5 장부 줄은 고칠 수 없다(덧붙이기만)",
+        db.run("update ops.rejections set reason = 'x'") == Err(PgFail::Reject("history_append_only".into())),
+    );
+    let by = view["by"].as_array().cloned().unwrap_or_default();
+    c.check_d("R6 이유·이름표별 수", by.len() == 4 && by.iter().all(|b| b["n"] == 1), &view["by"]);
+
+    let away = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", "MacBook-Test")], Some(&log));
+    let (st, _) = away.put("/item", &json!({"actor": "mybot", "id": id, "expected_version": 99, "changes": {"status": "done"}}));
+    std::thread::sleep(Duration::from_secs(1));
+    let total = db.scalar("select count(*) from ops.rejections").unwrap_or_default();
+    c.check_d("R7 정본이 아닌 기기의 API 는 거절을 DB 에 쓰지 않는다", st == 403 && total == "4", format!("{st} {total}"));
+
+    let (st, b) = api.get("/rejects?days=abc");
+    let (st90, b90) = api.get("/rejects?days=1000");
+    c.check_d(
+        "R8 days 는 숫자만, 1~90 으로 맞춘다",
+        st == 400 && b["error"] == "bad_request" && st90 == 200 && b90["days"] == 90,
+        format!("{st} {b} {st90}"),
+    );
+}

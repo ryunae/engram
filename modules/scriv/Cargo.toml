@@ -1,0 +1,27 @@
+[package]
+name = "engram-scriv"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 모듈: 닫힌 .scriv 가져오기와 공식 앱으로 내보내기. .scriv 형식을 아는 코드는 여기에만 둔다.
+# 코어 크레이트(crates/)는 이 크레이트에 기대지 않는다. 이 크레이트가 코어의 도구(설정, HTTP 클라이언트)를 가져다 쓰고,
+# 원고를 읽고 쓰는 일은 코어 HTTP API(/ms, /type, /project, /link)로만 한다.
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "engram-scriv"
+path = "src/main.rs"
+
+[dependencies]
+encoding_rs = "0.8"
+engram-cli = { path = "../../crates/engram-cli" }
+engram-core = { path = "../../crates/engram-core" }
+roxmltree = "0.21"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+engram-testkit = { path = "../../crates/engram-testkit" }
+toml = "1"

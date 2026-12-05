@@ -1,0 +1,12 @@
+#!/bin/sh
+# 백업 정리 입구. launchd 는 이 스크립트를 /bin/sh 로 부른다(engram-restore-check 와 같은 모양).
+# launchd 가 ~/engram/current/engram-prune 을 바로 띄우면, 배포로 실행 파일이 바뀐 뒤 첫 실행이
+# "Launch Constraint Violation" 으로 막히고 launchd 가 작업을 내려 버린다(2026-11-27·11-30 두 번 멈춤).
+# /bin/sh 를 띄우고 여기서 exec 하면 막히지 않는다(engram-dump.sh·engram-restore-check 는 배포 뒤에도 계속 돌았다).
+ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+TOOL="$ROOT/current/engram-prune"
+if [ ! -x "$TOOL" ]; then
+  echo "실행 파일이 없습니다: $TOOL (릴리스를 ~/engram/current 에 먼저 배포하세요)" >&2
+  exit 1
+fi
+exec "$TOOL" "$@"

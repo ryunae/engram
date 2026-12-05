@@ -1,0 +1,671 @@
+(()=>{let ed=null,ro=false;const SAY={"version_conflict": "다른 곳에서 먼저 바뀌었어요. 확인하고 다시 해 주세요.", "kept_text": "다른 곳에서 먼저 바뀌었어요. 수정한 내용은 입력칸에 남겨 두었어요. 확인하고 다시 저장해 주세요.", "not_found": "선택한 항목이 지워졌어요. 새로 고침해서 확인해 주세요.", "secret": "비밀번호나 API 키처럼 보이는 내용이라 저장하지 않았어요.", "unknown_project": "그 프로젝트를 찾지 못했어요. 다시 선택해 주세요.", "view_only": "이 기기에서는 보기만 돼요.", "purge_closed": "삭제 기능이 꺼져 있어요. 터미널에서 삭제 스위치를 켜 주세요.", "not_owner": "소유자만 지울 수 있어요.", "tag_protected": "화면이 쓰는 태그라 바꾸거나 지울 수 없어요.", "tag_same": "같은 이름으로는 합칠 수 없어요.", "tag_no_scope": "추가할 곳을 선택하거나 검색해 주세요.", "tag_undone": "이미 되돌린 작업이에요.", "purge_changed": "안의 항목이 바뀌었어요. 다시 눌러서 확인해 주세요.", "bad_time": "끝 시각은 시작 시각보다 늦어야 해요.", "bad_range": "끝 날짜는 시작 날짜와 같거나 뒤여야 해요.", "bad_repeat": "반복 규칙을 이해하지 못했어요. '매주 월수', '매달 | 10번', '매일 | 12/31까지'처럼 써 주세요.", "invalid_event_range": "끝 날짜는 시작 날짜와 같거나 뒤여야 하고, 하루 일정이면 끝 시각이 시작 시각보다 늦어야 해요.", "edit_off": "수정 기능이 꺼져 있어요. 설정을 확인해 주세요.", "bad_request": "제목이나 날짜가 맞지 않아요. 수정해서 다시 해 주세요.", "source_key_reused": "앞서 보낸 내용이 이미 저장됐을 수 있어 다시 저장하지 않았어요. 확인한 뒤 다시 보내면 새로 저장해요.", "bad_day": "날짜를 끝까지 입력하거나 날짜 없음을 눌러 주세요.", "unknown_routine": "그 루틴을 찾지 못했어요. 새로 고침해서 확인해 주세요.", "routine_exists": "같은 이름의 루틴이 이미 있어요. 다른 이름을 써 주세요.", "bad_routine": "이름을 입력하고 요일을 하나 이상 선택해 주세요.", "none_picked": "옮길 일을 하나 이상 선택해 주세요.", "no_title": "날짜와 +프로젝트 말고 할 일 제목도 입력해 주세요.", "no_such_project": "프로젝트가 없어요. +이름을 지우면 프로젝트 없이 추가해요.", "pick_project": "프로젝트가 없어요. 아래 후보를 누르면 그 프로젝트에 추가해요.", "unknown_area": "그 영역이 없어요. 새로 고침해서 확인해 주세요.", "no_stage": "이 프로젝트의 양식에는 그 단계의 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.", "invalid_status": "이 프로젝트의 양식에는 그 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.", "not_a_project": "프로젝트가 아니에요. 새로 고침해서 확인해 주세요.", "not_loggable": "할 일이나 프로젝트에만 작업일지를 남길 수 있어요.", "no_ev_title": "날짜와 시각 말고 일정 이름도 입력해 주세요.", "alias_taken": "같은 이름이나 별칭의 프로젝트가 이미 있어요. 다른 이름을 써 주세요.", "unsaved": "수정한 내용이 있어요. 저장하거나 닫기를 눌러 주세요.", "saved": "저장했어요.", "wait": "연결이 끊겼어요. 연결되면 저장할게요.", "out": "연결이 끊겼어요. 연결되면 추가할게요.", "long_body": "본문이 길어 화면에서는 수정할 수 없어요. 봇이나 CLI로 수정해 주세요.", "not_a_note": "노트나 일정이 아니에요. 새로 고침해서 확인해 주세요.", "api_timeout": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.", "internal": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.", "": "Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},INBOX="인박스",NO_HOME="프로젝트 없음",DROP=["•", "취소"],H={"X-Engram-Edit":"1"},
+NAMES=["title","day","project_id","body","tag_list"],LABEL={title:"제목",day:"날짜",project_id:"프로젝트",body:"본문",tag_list:"태그"},
+fields=f=>NAMES.map(n=>q(f,`[name=${n}]`)),
+tagsOf=s=>[...new Set(s.split(/[,\s]+/).map(x=>x.replace(/^#/,"")).filter(Boolean))],same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),on=(t,h)=>document.addEventListener(t,h),
+hex=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join(""),
+call=async(u,b,stay)=>{try{const r=await fetch(u,{method:b&&"POST",cache:"no-store",keepalive:!!stay,body:b&&JSON.stringify(b),
+headers:b?{...H,"Content-Type":"application/json"}:H});return[r.status,await r.json().catch(()=>({}))]}catch{return[0,{}]}},
+hold=(x,on)=>{x.busy=on;x.setAttribute("aria-busy",on?"true":"false")},
+say=(f,k)=>{const s=q(f,".said");s.classList.remove("note");return s.textContent=Object.hasOwn(SAY,k)?SAY[k]:SAY[""]},
+// 문제가 아닌 말(되묻기, 끝났다는 말)은 note 를 붙여 차분한 색으로 보인다. 문제는 say 가 note 를 뗀다
+calm=(s,t)=>{s.classList.add("note");return s.textContent=t},
+told=(f,c,b)=>say(f,c===504?"api_timeout":b.error),
+// 닫을 때는 뚝 사라지지 않고 위로 살짝 올라가며 옅어지고, 차지하던 높이도 함께 줄어든다(2026-11-23, 날짜 달력 PR 364 와 같은 움직임).
+// 사라지는 동안은 .out 이라 눌리지 않고(inert) 열린 편집 칸으로 치지 않아 바로 다시 누르면 새 칸이 뜬다. 안에 있던 커서는 먼저 뺀다.
+// 움직임 줄이기면 전환 시간이 0 이라 바로 뺀다. 시험의 가짜 DOM 은 진짜 Element 가 아니라 바로 뺀다
+gone=w=>{if(!w||w.classList.contains("out"))return;const a=document.activeElement;if(a&&w.contains(a))a.blur();
+ if(typeof Element!=="function"||!(w instanceof Element))return w.remove();
+ w.inert=true;w.setAttribute("aria-hidden","true");w.style.height=w.offsetHeight+"px";void w.offsetHeight;w.classList.add("out");w.style.height="0px";
+ const ms=parseFloat(getComputedStyle(w).transitionDuration)*1000||0;ms?setTimeout(()=>w.remove(),ms+60):w.remove()},
+close=(f=ed,back)=>{if(ed===f)ed=null;gone(f?.parentNode);back&&f?.row.focus();if(f?.areaed)row(f.row,1)},
+fill=(f,t)=>{const[ti,da,pr,bo,tg]=fields(f),p=t.project_id??null;if(p!==null&&!q(pr,`option[value="${p}"]`))pr.append(new Option(t.project??"",p));
+q(pr,'option[value=""]').textContent=t.areas?.some(a=>a.link_id)?NO_HOME:INBOX;ti.value=t.title;da.value=t.day??"";pr.value=p??"";bo.value=t.body??"";bo.disabled=t.body==null;if(t.body==null)bo.placeholder=SAY.long_body;
+tg.value=(t.tags??[]).join(", ");f.was=cur(f);f.orig={title:t.title,day:t.day??null,project_id:p,body:t.body??"",tag_list:t.tags??[]};f.v=t.version;
+f.classList.toggle("shut",/done|cancelled/.test(t.status));q(f,"fieldset").disabled=false},
+clash=(f,rows)=>{q(f,".clash")?.remove();if(!rows.length)return;const p=document.createElement("p");p.className="said clash";p.textContent=`지금 저장된 값: ${rows.join(", ")}`;q(f,".said").after(p)},
+refill=(f,t,ch)=>{ch={...ch,...diff(f)};const was=f.was,typed=fields(f).map(x=>x.value);fill(f,t);fields(f).forEach((x,i)=>{if(NAMES[i]in ch)x.value=typed[i]});
+const now={title:t.title,day:t.day??"없음",project_id:t.project??"없음",body:t.body??SAY.long_body,tag_list:(t.tags??[]).join(", ")};
+say(f,Object.keys(ch).length?"kept_text":"version_conflict");clash(f,NAMES.filter(k=>k in ch&&!same(f.was[k],was[k])&&!same(f.was[k],ch[k])).map(k=>`${LABEL[k]} '${now[k]}'`))},
+open=async li=>{const f=q(document,"#editor").content.firstElementChild.cloneNode(true),w=document.createElement("li"),id=li.dataset.id;
+w.className="ed";w.append(f);li.after(w);ed=f;f.row=li;q(f,".full").href="/item/"+id;const[c,b]=await call("/edit?id="+id);if(ed!==f)return;
+if(c!==200){f.classList.add("ro");return say(f,["view_only","edit_off","not_found"].includes(b.error)?b.error:"")}
+for(const p of b.projects)q(f,`optgroup[data-kind=${p.subkind}]`)?.append(new Option(p.name,p.id));
+for(const g of f.querySelectorAll("optgroup"))g.children.length||g.remove();fill(f,b.task);q(f,".made").textContent=b.made??"";
+const ab=q(f,".areas");ab.dataset.id=id;ab.hidden=!b.areas?.length;for(const a of b.areas??[])chip(ab,a);q(f,"input").focus()},
+chip=(box,a)=>{const c=document.createElement("button");c.setAttribute("type","button");c.setAttribute("class","area");c.dataset.area=a.id;
+if(a.link_id)c.dataset.link=a.link_id;c.setAttribute("aria-pressed",String(a.on));c.disabled=a.on&&!a.link_id;c.textContent=a.name;box.append(" ",c)},
+area=async b=>{const box=b.closest(".areas"),f=b.closest("form")??box,link=b.dataset.link;if(box.busy)return;hold(box,1);
+const[c,r]=await call("/edit",link?{op:"unlink",link:+link}:{op:"area",from:+box.dataset.id,to:+b.dataset.area});hold(box,0);
+if(c!==200)return told(f,c,r);b.dataset.link=r.link??"";b.setAttribute("aria-pressed",String(!link));f.areaed=1},
+row=async(li,gone)=>{try{const s=`li[data-id="${li.dataset.id}"]`,n=(await page())?.querySelectorAll(s)??[];
+all(s).forEach((r,i)=>{if(n[i]){r.replaceWith(n[i]);if(ed?.row===r)ed.row=n[i]}else if(gone)r.remove()})}catch{}},
+spot=li=>[li.dataset.id,all("li[data-id]").indexOf(li)],
+back=([id,i])=>{const a=all("li[data-id]"),m=a.filter(r=>r.dataset.id===id);(m.find(r=>a.indexOf(r)>=i)??m.at(-1)??a[i]??a.at(-1))?.focus()},
+cur=f=>{const[ti,da,pr,bo,tg]=fields(f);return{title:ti.value.trim(),day:da.value||null,project_id:pr.value?+pr.value:null,
+...(!bo.disabled&&{body:bo.value.trim()}),tag_list:tagsOf(tg.value)}},
+diff=f=>{if(fields(f)[1].validity.badInput)return null;const now=cur(f),ch={};for(const k in now)if(!same(now[k],f.was[k]))ch[k]=now[k];return ch},
+dirty=f=>{if(!f?.v)return false;const ch=diff(f);return!ch||Object.keys(ch).length>0},
+stay=()=>{if(!dirty(ed))return 0;say(ed,"unsaved");if(!ed.contains(document.activeElement))q(ed,"input").focus();return 1},
+send=async(f,op,ch={})=>{const[c,b]=await call("/edit",{op,id:+f.row.dataset.id,version:f.v,...ch});
+if(c===200){f.v=b.item.version;Object.assign(f.was,ch);return 1}
+if(b.error==="version_conflict"&&b.item)return void refill(f,b.item,ch);told(f,c,b);if(c===504||c===500)row(f.row)},
+moved=(f,ch)=>"옮겼어요 | "+[..."day"in ch?[ch.day?mdw(ch.day):"날짜 없음"]:[],
+..."project_id"in ch?[[...fields(f)[2].querySelectorAll("option")].find(o=>o.value===String(ch.project_id??""))?.textContent]:[]].join(" | "),
+act=async(f,op)=>{if(f.busy||!f.v)return;const ch=diff(f),li=f.row,at=spot(li);if(!ch)return say(f,"bad_day");
+const set=Object.keys(ch).length;if(!set&&op==="set")return close(f,1);const prev=Object.fromEntries(Object.keys(ch).map(k=>[k,f.orig[k]]));
+hold(f,1);const ok=(!set||await send(f,"set",ch))&&(op==="set"||await send(f,op));hold(f,0);if(!ok)return;
+if(op==="done"||op==="drop")undo(li.dataset.id,f.v,"reopen",f.was.title,op);else if(op==="set"&&("day"in ch||"project_id"in ch))undo(li.dataset.id,f.v,"set",f.was.title,moved(f,ch),prev);
+close(f,op==="drop");if(op!=="drop")return reload().then(()=>back(at));
+for(const r of all(`li[data-id="${li.dataset.id}"]`)){const[g,t,m]=r.children;r.className="dropped";
+if(g.matches("button.tick")){g.textContent="";g.dataset.op="reopen";g.setAttribute("aria-label","다시 열기")}else g.textContent=DROP[0];
+if(ch.title)t.textContent=ch.title;m.className="badge";m.textContent=DROP[1]}},
+add=async(f,pick)=>{const i=q(f,"input"),v=i.value.trim();if(!v||f.busy)return;const names=known(f);if(pick)names.add(nm(pick));
+const r=read(v,f.dataset.today,names,known(f,"areas"));if(pick&&nm(r.proj??"")!==nm(pick)){r.proj=pick;r.inbox=false}const as=plain(r,v);
+if(!r.title)return say(f,"no_title");const day=r.day??(f.dataset.day||null);f.rid||=hex();hold(f,1);
+const own=!r.proj&&!r.inbox&&f.dataset.pid;
+const body={op:"add",request_id:f.rid,title:r.title,...(day&&{day}),...(r.proj&&{project:r.proj}),...(r.inbox&&{project_id:null}),...(own&&{project_id:+own}),...(r.tags.length&&{tags:r.tags}),...(r.areas.length&&{areas:r.areas}),...(!as&&{text:v})},[c,b]=await call("/edit",body);
+hold(f,0);if(!c&&store()){hints(f);return oqueue(f,body,r.title,{title:v})}if(c===200){f.rid=null;i.value="";q(f,".said").textContent="";hints(f);const p=q(f,".parse");if(p)p.textContent="";await reload();fresh(b.item?.id);
+const n=f.isConnected?f:q(document,`form.add[data-day="${f.dataset.day}"]`);if(!as&&n)q(n,".parse").textContent=`추가했어요. '${r.title}' | ${line({...r,proj:b.item?.project??r.proj},day)}`;return}
+if(b.error==="source_key_reused")f.rid=null;if(b.error!=="unknown_project")return told(f,c,b);
+const s=q(f,".said");s.classList.toggle("note",!!b.candidates?.length);s.textContent=`'${b.project??r.proj}' ${b.candidates?.length?SAY.pick_project:SAY.no_such_project}`;
+for(const x of b.candidates??[]){const c=document.createElement("button");c.setAttribute("type","button");c.setAttribute("class","cand");
+c.dataset.name=x.name;c.textContent=x.name;s.append(" ",c)}},
+toggle=li=>{const same=ed?.row===li;close(ed,same);same||open(li)},
+WAS={title:"title",pname:"title",day:"day",due:"day",project_id:"project_id",body:"body",summary:"body",tag_list:"tags",status:"status",starts:"starts_at",ends:"ends_at",end_day:"end_day",repeat:"repeat",tz:"tz"},
+// 반복 규칙(055)을 반복 칸의 글로. 서버의 cli::repeat_text 와 같은 글이다
+repT=r=>{const u=r&&{day:["매일","일"],week:["매주","주"],month:["매달","달"],year:["매년","년"]}[r.every];if(!u)return"";const n=r.interval??1;
+return[(n>1?n+u[1]+"마다":u[0])+(r.days?.length?" "+r.days.map(d=>"월화수목금토일"[d-1]).join(""):""),r.until?r.until+"까지":r.count?r.count+"번":""].filter(Boolean).join(" | ")},
+stored=(t,n)=>{if(n==="wkind")return String((t.props??{}).kind??"");if(n==="repeat")return repT(t.repeat);const v=WAS[n]?t[WAS[n]]:(t.props??{})[n];return n==="tag_list"?(v??[]).join(", "):n==="starts"||n==="ends"?(v??"").slice(0,5):String(v??"")},
+cellV=(n,s)=>{const v=n==="tag_list"?tagsOf(s):s.trim();return["day","due","starts","ends","end_day","repeat","tz"].includes(n)?v||null:n==="project_id"?(v?+v:null):v},
+optText=(x,v)=>[...x.querySelectorAll("option")].find(o=>o.value===v)?.textContent??"",
+shownV=x=>x.matches("select")?optText(x,x.value):x.type==="date"?(x.value?mdw(x.value):""):x.value.trim(),
+cellOf=x=>(x.closest(".dayf")??x).previousElementSibling,
+probe=async()=>{const[c]=await call("/edit?probe=1");ro=c===403||c===503;document.documentElement.classList.toggle("can",!ro)},
+// 반복 일정의 한 회차. skip 은 이 날만 제외, unskip 은 뺀 날 되살리기, detach 는 그 회차를 한 번짜리 일정으로 새로 만든 뒤 이 날을 뺀다.
+// 만들기가 먼저라 뒤가 실패해도 일정은 남고, 다시 누르면 같은 request_id 라 또 만들지 않는다. 달력에서 떼어 냈으면 달력에 남아 새 일정을 펼친다(거기서 바로 고친다)
+// 달력에서 일정의 날짜가 바뀌면(바로 고치기, 이 날만 떼어 내기) 그 일정이 펼쳐진 달력 주소. 보던 틀(달 m·주 w)은 그대로 둔다
+calTo=(day,id)=>{const u=new URL(location.href),p=u.searchParams;if(p.has("w"))p.set("w",day);else p.set("m",day.slice(0,7));p.set("d",day);p.set("e",id);u.hash="ev-"+id;return u.pathname+u.search+u.hash},
+occ=async b=>{if(b.busy)return;const s=q(b.closest(".occ"),".occsaid"),id=+b.dataset.id,day=b.dataset.day,k=b.dataset.occ,
+bad=(c,x)=>{hold(b,0);const e=c===504?"api_timeout":x.error;s.textContent=Object.hasOwn(SAY,e)?SAY[e]:SAY[""]};hold(b,1);s.textContent="";
+if(k==="detach"&&!b.made){b.rid||=hex();const[c,x]=await call("/edit",{op:"detach",id,request_id:b.rid,day});if(c!==200)return bad(c,x);b.made=x.item.id}
+const[c,x]=await call("/edit",{op:k==="unskip"?"unskip":"skip",id,day});if(c!==200)return bad(c,x);hold(b,0);if(b.made)return location.assign(b.closest(".calv")?calTo(day,b.made):"/item/"+b.made);await reload()},
+// 달력에서 펼친 일정의 메모(일정 본문)를 그 자리에서 저장한다. 다른 곳에서 먼저 바뀌었으면 쓴 글은 칸에 두고 새 판만 받아, 다시 누르면 저장한다.
+memo=async f=>{if(f.busy)return;hold(f,1);const[c,b]=await call("/edit",{op:"iset",id:+f.dataset.id,version:+f.dataset.version,body:q(f,"textarea").value.trim()});hold(f,0);
+if(c===200)return reload();if(b.error==="version_conflict"&&b.item){f.dataset.version=b.item.version;return say(f,"kept_text")}told(f,c,b)},
+// 일정의 「할 일 더하기」. 할 일을 따로 만들고(날짜는 칸의 값) 그 일정에 잇는다. 만들기가 먼저라 잇기가 실패해도 할 일은 남고, 다시 누르면 같은 request_id 라 또 만들지 않는다.
+evTask=async f=>{const i=q(f,"[name=title]"),v=i.value.trim(),day=q(f,"[name=day]").value,box=f.closest(".evk");if(!v||f.busy)return;f.rid||=hex();hold(f,1);
+if(!f.made){const[c,b]=await call("/edit",{op:"add",request_id:f.rid,title:v,...(day&&{day})});if(c!==200){hold(f,0);if(b.error==="source_key_reused")f.rid=null;return told(box,c,b)}f.made=b.item.id}
+const[c,b]=await call("/edit",{op:"attach",from:f.made,to:+f.dataset.ev});hold(f,0);if(c!==200)return told(box,c,b);await reload()},
+unlock=async b=>{b.disabled=true;const[c]=await call("/edit",{op:"unlock",id:+b.dataset.id});if(c===200)return reload();b.disabled=false;b.textContent="풀지 못했어요"},
+// 대시보드 「AI 리포트」의 「읽음」. 그 앞의 안 읽은 리포트도 함께 읽음이 된다
+rread=async b=>{b.disabled=true;const[c,x]=await call("/edit",{op:"rread",report:+b.dataset.id});if(c===200)return reload();b.disabled=false;told(b.closest(".card"),c,x)},
+fieldIn=c=>c.matches("[name]")?c:q(c,"[name]"),
+liveOpen=async(v,e)=>{if(ro){await probe();if(ro)return say(v.closest("form"),"view_only")}const c=v.nextElementSibling,at=v.matches(".md")?hitAt(v,e):null;v.hidden=true;c.hidden=false;
+if(!v.matches(".md"))return fieldIn(c).focus();grow(c);if(!at)return c.focus();c.setSelectionRange(at.o,at.o);c.focus({preventScroll:true});try{scrollBy(0,c.getBoundingClientRect().top+caretY(c,at.o)-at.y)}catch{}},
+// 노트 본문 쓰는 칸(2026-11-22). 읽는 모양과 같은 글 모양으로 열고, 글 길이만큼 늘어나며, 누른 블록(원문 줄 data-l)의 누른 글자 자리에 커서를 둔다
+DOCT="form.iedit.doc textarea[name=body]",
+grow=t=>{if(!t?.matches?.(DOCT)||t.hidden)return;const y=scrollY;t.style.height="auto";t.style.height=t.scrollHeight+t.offsetHeight-t.clientHeight+"px";if(scrollY!==y)scrollTo(scrollX,y)},
+lineOff=(s,n)=>{let o=0;for(let i=0;i<n;i++){const k=s.indexOf("\n",o);if(k<0)return s.length;o=k+1}return o},
+// 누른 글자 앞뒤 몇 글자를 원문에서 찾는다. 못 찾으면 블록의 첫 줄 앞. {o: 원문 글자 자리, y: 누른 줄의 화면 위치}
+hitAt=(v,e)=>{const b=e?.target?.closest?.("[data-l]");if(!b||!v.contains(b))return null;const s=v.nextElementSibling.value,o=lineOff(s,+b.dataset.l);let at=o,y=b.getBoundingClientRect().top;
+try{const r=document.caretRangeFromPoint?.(e.clientX,e.clientY),p=r?null:document.caretPositionFromPoint?.(e.clientX,e.clientY),n=r?.startContainer??p?.offsetNode,k=r?r.startOffset:p?.offset;
+if(n?.nodeType===3&&b.contains(n)){const end=s.indexOf("\n\n",o),lim=end<0?s.length:end,before=n.data.slice(0,k).slice(-12),after=n.data.slice(k,k+12);
+const i=before?s.indexOf(before,o):-1,j=i<0&&after?s.indexOf(after,o):-1;if(i>=0&&i<=lim)at=i+before.length;else if(j>=0&&j<=lim)at=j;
+const lh=parseFloat(getComputedStyle(v).lineHeight)||20;y=e.clientY-lh/2}}catch{}return{o:Math.min(at,s.length),y}},
+// 글자 자리의 칸 안 높이. 같은 모양의 숨은 상자에 앞 글을 넣어 잰다
+caretY=(t,o)=>{const d=document.createElement("div"),cs=getComputedStyle(t);for(const k of["boxSizing","width","paddingTop","paddingRight","paddingBottom","paddingLeft","borderTopWidth","borderRightWidth","borderBottomWidth","borderLeftWidth","borderStyle","fontFamily","fontSize","fontWeight","lineHeight","letterSpacing","wordSpacing","tabSize","overflowWrap","wordBreak"])d.style[k]=cs[k];
+Object.assign(d.style,{position:"absolute",visibility:"hidden",top:"0",left:"-9999px",whiteSpace:"pre-wrap"});d.textContent=t.value.slice(0,o);const m=document.createElement("span");m.textContent="\u200b";d.append(m);document.body.append(d);const y=m.offsetTop;d.remove();return y},
+liveShut=(x,back)=>{const a=document.activeElement,here=a===x||a===q(document,"body"),v=cellOf(x),c=v.nextElementSibling,tt=x.closest("label.ttl");if(!v.matches(".md")){const t=shownV(x);v.textContent=t||"없음";v.classList.toggle("empty",!t)}c.hidden=true;v.hidden=false;if(tt)tt.hidden=true;if(back&&here)(tt?q(document,"h1.ttl"):v).focus()},
+openTitle=async()=>{const l=q(document,"label.ttl");if(!l)return;const v=q(l,".val");l.hidden=false;await liveOpen(v);if(!v.hidden)l.hidden=true},
+settle=x=>{if(x.matches("select"))x.querySelectorAll("option").forEach(o=>o.defaultSelected=o.value===x.value);else x.defaultValue=x.value},
+quiet=f=>{q(f,".said").textContent="";q(f,".clash")?.remove();q(f,".fixes")?.remove()},
+stuck=(f,x,again)=>{f.stuck=x;q(f,".fixes")?.remove();const p=document.createElement("p");p.className="fixes";for(const[k,t]of[...(again?[["again",again]]:[]),["back","취소"]]){
+const b=document.createElement("button");b.setAttribute("type","button");b.dataset.cell=k;b.textContent=t;p.append(b," ")}q(f,".said").after(p)},
+refresh=async()=>{const a=document.activeElement,c=a?.matches?.(".val")?a.nextElementSibling:null,n=c?fieldIn(c)?.name:null;await reload();if(!n)return;
+const f=q(document,"form.iedit,form.pedit"),x=f&&q(f,`[name=${n}]`);if(x)cellOf(x).focus()},
+commit=(x,enter)=>{if(x.sending||x.locked)return;const f=x.closest("form"),n=x.name;if(x.validity?.badInput)return say(f,"bad_day");
+if(same(cellV(n,x.value),cellV(n,dv(x)))){waits.delete(x);x.wait=0;x.value=dv(x);ddrop(dkey(x));x.held=null;quiet(f);return liveShut(x,enter)}if(x.held===x.value&&!enter)return;
+x.sending=1;x.held=null;x.readOnly=true;if(x.matches("select"))x.disabled=true;f.jobs=(f.jobs??0)+1;
+f.line=(f.line??Promise.resolve()).then(()=>liveSave(f,x,enter)).catch(()=>say(f,"")).finally(()=>{x.sending=0;x.readOnly=!!x.locked;x.disabled=false;if(!--f.jobs&&!q(f,".val[hidden]"))refresh()})},
+cancelCell=x=>{if(x.sending)return;const late=x.locked;waits.delete(x);x.wait=0;x.value=dv(x);ddrop(dkey(x));x.held=null;x.locked=false;x.readOnly=false;quiet(x.closest("form"));liveShut(x,1);if(late)reload()},
+liveSave=async(f,x,enter)=>{const n=x.name,base=dv(x),op=f.dataset.op||(f.matches("form.pedit")?"pset":"iset"),id=+f.dataset.id,
+send=()=>call("/edit",{op,id,version:+f.dataset.version,[n]:cellV(n,x.value)},1);hold(f,1);let[c,b]=await send();
+const gone=t=>(n==="body"||n==="summary")&&t.body==null;if(b.error==="version_conflict"&&b.item&&!gone(b.item)&&stored(b.item,n)===base){f.dataset.version=b.item.version;[c,b]=await send()}hold(f,0);
+if(!c){x.held=x.value;stuck(f,x);waitOn(x,f);return dsync(x)}
+if(x.wait){waits.delete(x);x.wait=0;dsync(x);if(b.error==="version_conflict"&&b.item&&!gone(b.item)&&same(cellV(n,stored(b.item,n)),cellV(n,x.value))){c=200;b={item:b.item}}}
+const ia=q(document,".iacts"),cq=f.matches(".evq"); // 달력에서 펼친 일정을 바로 고치는 칸. 화면 제목(「일정」)은 건드리지 않고, 날짜가 바뀌면 그 날로 주소를 옮겨 새로 읽는다
+if(c===200){for(const g of all(`form.iedit[data-id="${id}"]`))g.dataset.version=b.item.version;f.dataset.version=b.item.version;if(ia)ia.dataset.version=b.item.version;if(n==="tag_list")x.value=tagsOf(x.value).join(", ");else if(n==="repeat")x.value=repT(b.item.repeat);else if(!x.matches("select"))x.value=x.value.trim();
+settle(x);dsync(x);quiet(f);liveShut(x,enter);if(!cq&&(n==="title"||n==="pname"))q(document,"h1").textContent=x.value;
+if(cq&&(n==="day"||n==="end_day")&&b.item.day)history.replaceState(history.state,"",calTo(b.item.day,id));
+undo(id,b.item.version,op,cq?b.item.title:q(document,"h1")?.textContent,"저장했어요",{[n]:cellV(n,base)});
+if(n==="body"&&cellOf(x).matches(".md")){const m=(await page())?.querySelector(".val.md");if(m)cellOf(x).replaceWith(m)}return}
+if(b.error!=="version_conflict"||!b.item){if(b.error==="bad_request"&&(n==="starts"||n==="ends"))say(f,"bad_time");else if(b.error==="bad_request"&&n==="end_day")say(f,"bad_range");else if(b.error==="bad_request"&&n==="repeat")say(f,"bad_repeat");else told(f,c,b);x.held=x.value;return stuck(f,x,"다시 저장")}
+f.dataset.version=b.item.version;if(ia)ia.dataset.version=b.item.version;if(gone(b.item)){x.locked=true;say(f,"long_body");return stuck(f,x)}
+const now=stored(b.item,n),typed=x.value;if(x.matches("select")){if(now&&![...x.querySelectorAll("option")].some(o=>o.value===now))x.append(new Option(b.item.project??now,now));
+x.querySelectorAll("option").forEach(o=>o.defaultSelected=o.value===now)}else x.defaultValue=now;x.value=typed;x.held=typed;dsync(x);
+say(f,"kept_text");clash(f,[`${LABEL[n]??x.closest("label")?.firstChild.textContent.trim()??n} '${(x.matches("select")?optText(x,now):now)||"없음"}'`]);stuck(f,x,"내 글로 저장")},
+clean=f=>{f.classList.remove("dirty");for(const x of f.querySelectorAll("[name]")){if(x.matches("select"))x.querySelectorAll("option").forEach(o=>o.defaultSelected=o.value===x.value);
+else x.defaultValue=x.value}if(f.contains(document.activeElement))document.activeElement.blur()},
+// 연결을 기다려 저장(2026-11-28). 오프라인(서비스 워커가 보인 저장한 화면)이나 Tailscale 이 끊겨 저장 요청이 맥에 닿지 않으면(응답 없음)
+// 칸(form.iedit·pedit)과 새 노트·작업일지 칸을 waits 에 두고 「연결되면 저장할게요」를 보인다. 3·6·12·30초 간격으로, 그리고 online·화면이 다시 보일 때 바로 다시 보낸다.
+// 아이폰 홈 화면 앱은 Background Sync 가 없어 화면이 떠 있는 동안만 보낸다. 칸의 글은 기기 보관에 q 표시와 함께 남아, 앱을 닫았다 열면 저장된 글이
+// 그대로일 때(base 가 같을 때) 다시 기다려 보낸다. 그사이 다른 곳에서 바뀌었으면 보내지 않고 「이어 쓰기 / 버리기」로 묻는다. 맥에서는 판(version)으로 겹침을 가린다.
+// 쓰는 중인 칸(초점)은 건너뛰고 칸을 벗어날 때 평소처럼 저장한다. 보낸 요청이 닿았는데 답만 잃었으면 다음 요청이 판 겹침으로 오고, 그 값이 보낸 글과 같으면 저장된 것으로 본다.
+// 새 노트·작업일지는 같은 request_id 로 다시 보내 두 번 생기지 않는다
+WT=[3e3,6e3,12e3,3e4],waits=new Set,
+waitOn=(t,f,soon)=>{t.wait=(t.wait??0)+1;waits.add(t);calm(q(f,".said"),SAY.wait);clearTimeout(waitOn.t);waitOn.t=setTimeout(retry,soon?0:WT[Math.min(t.wait-1,WT.length-1)])},
+retry=()=>{clearTimeout(waitOn.t);osend();let left=0;for(const t of[...waits]){if(!t.isConnected){waits.delete(t);continue}
+if(t.matches("form")){if(!q(t,"textarea,input[name=log]")?.value.trim()){waits.delete(t);t.wait=0;continue}if(!t.busy)(t.matches("form.log")?log:note)(t);continue}
+if(t.sending)continue;if(document.activeElement===t){left=1;continue}t.held=null;commit(t)}if(left)waitOn.t=setTimeout(retry,WT.at(-1))},
+// 새로 만들기도 연결을 기다려 보낸다(2026-11-28). 할 일 빠른 추가(form.add)·일정 추가(form.evadd)·원고 새 글(form.wadd, write.js 가 engram:out 으로 넘김)이
+// 맥에 닿지 않으면 보낸 요청을 그대로(같은 request_id) 기기 보관의 보낼 목록(out:)에 두고 칸을 비워 다음 것을 바로 쓰게 한다. 맥은 같은 request_id·같은 내용이면
+// 새로 만들지 않고 앞서 만든 것을 돌려주므로(replayed), 답만 잃은 요청을 다시 보내도 하나만 생긴다. 목록은 그 칸이 없는 화면에서도, 앱을 닫았다 열어도
+// 3·6·12·30초 간격과 online·화면이 다시 보일 때 쌓인 차례대로 보낸다. 504 도 같은 키로 다시 보내면 안전해 기다린다. 맥이 거절하면(없는 +프로젝트 같은 것)
+// 보내기를 멈추고, 그 칸이 있는 화면에서 글을 칸에 되돌려 까닭을 보인다. 「버리기」는 그 칸의 기다리는 것을 지운다
+OK="engram:draft:out:",
+okey=f=>`${location.pathname}|${f.matches("form.wadd")?"w"+f.dataset.parent:(f.matches("form.evadd")?"e":"a")+(f.dataset.day??"")}`,
+oall=()=>{const s=store(),o=[];if(!s)return o;try{for(let i=0;i<s.length;i++){const k=s.key(i);if(!k?.startsWith(OK))continue;const d=dget(k);if(d?.b?.request_id)o.push(d)}}catch{}return o.sort((a,b)=>a.at-b.at)},
+oqueue=(f,b,v,vals)=>{dput(OK+b.request_id,{v,b,k:okey(f),vals,at:Date.now()});f.rid=null;for(const x of f.querySelectorAll("input[type=text],textarea"))x.value="";const p=q(f,".parse");if(p)p.textContent="";oshow();osoon()},
+osoon=now=>{clearTimeout(osoon.t);if(oall().some(d=>!d.bad))osoon.t=setTimeout(retry,now?0:WT[Math.min(osoon.n=(osoon.n??-1)+1,WT.length-1)])},
+oshow=()=>{const o=oall();for(const f of all("form.add,form.evadd,form.wadd")){const k=okey(f),mine=o.filter(d=>d.k===k),s=q(f,".said");if(!s)continue;
+const bad=mine.find(d=>d.bad),i=q(f,"[name=title]");if(bad&&i&&!i.value.trim()){for(const[n,v]of Object.entries(bad.vals??{title:bad.v})){const x=q(f,`[name=${n}]`);if(x)x.value=v}ddrop(OK+bad.b.request_id);say(f,bad.bad);continue}
+const w=mine.filter(d=>!d.bad);if(!w.length){if(s.dataset.out){s.textContent="";delete s.dataset.out}continue}
+calm(s,`${SAY.out} ${w.map(d=>`'${d.v}'`).join(" | ")}`);s.dataset.out="1";const x=document.createElement("button");x.type="button";x.className="odrop";x.textContent="버리기";s.append(" ",x)}},
+osend=async()=>{if(osend.on)return;osend.on=1;const done=[];let left=0;try{for(const d of oall()){if(d.bad)continue;const k=OK+d.b.request_id,[c,b]=await call("/edit",d.b);
+if(!c||c===504){left=1;break}if(c===200||b.error==="source_key_reused"){ddrop(k);done.push(d);continue}dput(k,{...d,bad:b.error||"bad_request"})}}finally{osend.on=0}
+if(done.length&&typeof reload==="function")await reload();oshow();for(const f of all("form.add,form.evadd,form.wadd")){const s=q(f,".said"),got=done.filter(d=>d.k===okey(f));if(got.length&&s&&!s.dataset.out&&!s.textContent)calm(s,`추가했어요. ${got.map(d=>`'${d.v}'`).join(" | ")}`)}
+if(left)osoon();else osoon.n=-1},
+// 쓰던 글 기기 보관(2026-11-24). 아이패드 웹 앱이 화면을 버리거나 연결이 끊겨도 쓰던 글이 남게, 고치는 칸(form.iedit·pedit 의 글 칸)과
+// 새 노트·작업일지 칸에 쓰는 글을 이 기기의 localStorage 에만 둔다(서버로 보내지 않는다). 그림은 올린 주소만 본문에 있어 글만 남는다.
+// 쓰는 동안은 잠깐 쉬었다가 적고, 화면이 가려지거나 떠날 때는 바로 적는다. 저장되거나 취소하면 지운다. 14일 넘은 것과 40개를 넘는 옛것은 치운다.
+// 다시 열었을 때 남은 글이 저장된 글과 다르면 칸에 바로 넣지 않고 「이어 쓰기 / 버리기」를 묻는다(앞이 저장된 글과 같으면 끝 40자를, 아니면 앞 40자를 보여 준다). 쓰기 시작할 때의 글과 지금 저장된 글이 다르면
+// (그사이 다른 곳에서 바뀜) 그렇다고 알린다. 새 노트·작업일지 칸은 저장된 글이 없으니 바로 넣는다. localStorage 가 없으면(가짜 DOM 시험) 아무 일도 안 한다
+DK="engram:draft:",DWAIT=400,DDAYS=14,DMAX=40,DLEN=200000,DNAME={title:"제목",pname:"이름",body:"본문",summary:"요약",tag_list:"태그"},
+DBACK="이 기기에 남아 있던 글을 불러왔어요. 필요 없으면 지워 주세요.",dts=new Map,
+store=()=>{try{return typeof localStorage==="object"&&localStorage||null}catch{return null}},
+dkey=x=>{if(!store()||!x?.matches?.("textarea,input[type=text]"))return null;const f=x.closest("form"),id=f?.dataset.id;
+if(f?.matches("form.iedit,form.pedit"))return id&&x.name?`${DK}cell:${id}:${x.name}`:null;if(!x.matches("textarea"))return null;
+return f?.matches("form.log")?id?`${DK}log:${id}`:null:f?.matches("form.note")?`${DK}note:${location.pathname}`:null},
+dget=k=>{try{const d=JSON.parse(store().getItem(k)??"null");return d&&typeof d.v==="string"?d:null}catch{return null}},
+ddrop=k=>{if(!k)return;clearTimeout(dts.get(k)?.t);dts.delete(k);try{store().removeItem(k)}catch{}},
+dsweep=most=>{const s=store(),rows=[];try{for(let i=0;i<s.length;i++){const k=s.key(i);if(k?.startsWith(DK))rows.push([k,dget(k)?.at??0])}
+rows.sort((a,b)=>b[1]-a[1]).forEach(([k,at],i)=>{if(i>=most||Date.now()-at>DDAYS*864e5)s.removeItem(k)})}catch{}},
+dput=(k,d)=>{const s=store(),t=JSON.stringify(d);if(d.v.length>DLEN)return;try{s.setItem(k,t)}catch{dsweep(DMAX>>1);try{s.setItem(k,t)}catch{}}},
+dsync=x=>{const k=dkey(x);if(!k)return;const base=dv(x);if(!x.value.trim()||x.value.trim()===base.trim())return ddrop(k);
+clearTimeout(dts.get(k)?.t);dts.delete(k);dput(k,{v:x.value,base,at:Date.now(),...(x.wait&&{q:1})})},
+dlater=x=>{const k=dkey(x);if(!k)return;clearTimeout(dts.get(k)?.t);dts.set(k,{x,t:setTimeout(()=>dsync(x),DWAIT)})},
+dflush=()=>{for(const{x}of[...dts.values()])dsync(x)},
+dwhen=at=>{const t=new Date(at),p=n=>String(n).padStart(2,"0");return`${t.getMonth()+1}/${t.getDate()} ${p(t.getHours())}:${p(t.getMinutes())}`},
+doffer=()=>{if(!store())return;for(const f of all("form.iedit,form.pedit,form.log,form.note"))for(const x of f.querySelectorAll("textarea,input[type=text]")){
+const k=dkey(x),d=k&&!dts.has(k)?dget(k):null;if(!d)continue;const base=dv(x);if(d.v.trim()===base.trim()){ddrop(k);continue}if(x.value!==base)continue;
+if(!f.matches("form.iedit,form.pedit")){x.value=d.v;q(f,".said").textContent=DBACK;continue}
+if(d.q&&typeof d.base==="string"&&d.base.trim()===base.trim()){x.value=d.v;const l=x.closest("label.ttl"),v=cellOf(x);if(l)l.hidden=false;if(v){v.hidden=true;v.nextElementSibling.hidden=false;grow(x)}x.held=x.value;stuck(f,x);waitOn(x,f,1);continue}
+if([...f.querySelectorAll(".draft")].some(p=>p.k===k))continue;const p=document.createElement("p"),m=document.createElement("span"),one=t=>t.trim().replace(/\s+/g," "),all1=one(d.v),tail=all1.length>40&&!!one(base)&&all1.startsWith(one(base).slice(0,40)),cut=tail?"..."+all1.slice(-40):all1.slice(0,40)+(all1.length>40?"...":"");
+p.className="draft";p.setAttribute("role","status");p.k=k;p.x=x;
+m.textContent=`${DNAME[x.name]??"글"} | ${dwhen(d.at)}에 이 기기에서 쓰다 만 글이 있어요. '${cut}'`+(typeof d.base==="string"&&d.base.trim()!==base.trim()?" 그 뒤 다른 곳에서 바뀌었어요. 불러온 뒤 확인하고 저장해 주세요.":"");
+p.append(m);for(const[key,t]of[["use","이어 쓰기"],["drop","버리기"]]){const b=document.createElement("button");b.setAttribute("type","button");b.dataset.draft=key;b.textContent=t;p.append(" ",b)}
+q(f,".said").after(p)}},
+// 이어 쓰기는 칸을 열고 남은 글을 넣기만 한다. 저장은 평소처럼 칸을 벗어날 때 한다. 칸을 못 열면(보기만 되는 기기) 안내를 다시 건다
+dtake=async b=>{const p=b.closest(".draft"),x=p.x,k=p.k,d=dget(k);p.remove();if(b.dataset.draft==="drop"||!d)return ddrop(k);if(!x.isConnected)return doffer();
+if(x.closest("label.ttl"))await openTitle();else if(!cellOf(x).hidden)await liveOpen(cellOf(x));if(x.hidden)return doffer();
+x.value=d.v;grow(x);x.focus();x.dispatchEvent(new Event("input",{bubbles:true}))},
+lost=(n,v)=>{const t=document.createElement("textarea");t.name="left";t.readOnly=true;t.setAttribute("aria-label","칸이 없어 넣지 못한 글");t.value=v;q(n,".said").before(t)},
+ask=(w,text,keys)=>{const a=q(w,".ask");w.classList.add("asking");a.textContent=text;a.hidden=false;for(const[k,label,bad]of keys){const b=document.createElement("button");
+b.setAttribute("type","button");if(bad)b.setAttribute("class","bad");b.dataset.wipe=k;b.textContent=label;a.append(" ",b)}},
+shut=w=>{const a=q(w,".ask");w.classList.remove("asking");a.hidden=true;a.textContent=""},
+sureSync=i=>{const w=i.closest(".wipe"),ok=i.value.trim()===w.sure;q(w,".ask").querySelectorAll("button.bad").forEach(b=>b.disabled=!ok)},
+sure=(w,t)=>{const a=q(w,".ask"),i=document.createElement("input");w.sure=t;i.type="text";i.className="sure";i.autocomplete="off";i.placeholder=t;i.setAttribute("aria-label","지울 제목 입력");
+a.insertBefore(i,a.querySelector("button"));if(t)a.querySelectorAll("button.bad").forEach(b=>b.disabled=true)},
+purging=(w,r)=>{const t=q(document,"h1")?.textContent??"",n=r.counts,also=[n.item_events&&`변경 기록 ${n.item_events}줄`,n.links&&`연결 ${n.links}개`].filter(Boolean).join("과 ");
+if(r.inside){ask(w,`'${t}' 안에 항목이 ${r.inside}개 있어요. 되돌릴 수 없어요. 지우려면 제목을 똑같이 입력하세요.`,[["yes","프로젝트만 지우기 (안의 항목은 인박스로)",1],["all",`안의 항목까지 ${r.inside}개 모두 지우기`,1],["no","취소"]]);return sure(w,t)}
+ask(w,`'${t}' 항목을 완전히 지워요.${also?` ${also}도 함께 사라져요.`:""} 되돌릴 수 없어요. 지우려면 제목을 똑같이 입력하세요.`,[["yes","완전 삭제",1],["no","취소"]]);sure(w,t)},
+clearing=(w,r)=>{const n=r.counts,g=n.item_events+n.trimmed;if(!g)return calm(q(w,".said"),"지울 기록이 없어요");
+ask(w,`이전 변경 기록 ${g}줄을 지워요. 지금 값은 그대로예요. 미룸 횟수와 과거 날짜 화면은 달라질 수 있고, 되돌릴 수 없어요.`,[["yes","기록 지우기",1],["no","취소"]])},
+// 원고 고르기의 「보관한 원고」와 원고 화면 차례의 「원고 삭제」: 원고와 그 안의 글을 지운다. 자료집으로 옮긴 시트처럼 원고 밖에 놓인 것은 남는다
+bookGone=(w,r)=>{const t=w.dataset.title;ask(w,`'${t}' 원고와 그 안의 글 ${r.inside}개를 완전히 지워요.${r.kept?` 원고 밖에 놓인 ${r.kept}개(자료집 시트 ${r.kept_sheets}개)는 남아요.`:""} 되돌릴 수 없어요. 지우려면 제목을 똑같이 입력하세요.`,[["yes","완전 삭제",1],["no","취소"]]);sure(w,t)},
+// 원고 화면의 「휴지통 비우기」(제목 없음: 지울 글 수를 입력)와 아래에 글이 있는 휴지통 글의 「완전 삭제」(제목을 입력)
+emptying=(w,r)=>{const t=w.dataset.title,n=r.inside;if(!n)return calm(q(w,".said"),"지울 글이 없어요");const more=`${n}개(${r.chars.toLocaleString("ko-KR")}자${r.snapshots?`, 스냅샷 ${r.snapshots}개`:""})`;
+if(t){ask(w,`'${t}' 글과 그 아래 글까지 ${more}를 완전히 지워요. 되돌릴 수 없어요. 지우려면 제목을 똑같이 입력하세요.`,[["yes","완전 삭제",1],["no","취소"]]);return sure(w,t)}
+const names=r.titles.map(x=>`'${x}'`).join(", ")+(n>r.titles.length?` 외 ${n-r.titles.length}개`:"");
+ask(w,`휴지통의 글 ${more}를 완전히 지워요: ${names}. 되돌릴 수 없어요. 지우려면 글 수 ${n}을 입력하세요.`,[["yes","휴지통 비우기",1],["no","취소"]]);sure(w,String(n))},
+picks=f=>[...f.querySelectorAll("[name=t]")].filter(x=>x.checked).map(x=>x.value),few=a=>a.slice(0,8).join(", ")+(a.length>8?` 외 ${a.length-8}개`:""),
+tagSync=f=>{const op=q(f,"select").value,i=q(f,"[name=target]"),names=picks(f);i.hidden=op==="delete";
+i.placeholder=op==="rename"?"새 이름":op==="add"?"추가할 태그":names.length>1?`비우면 '${names[0]}'로 합쳐요`:"합칠 이름";
+q(f,".picked").textContent=names.length?`선택한 태그 ${names.length}개: ${few(names)}`:"선택한 태그 없음";q(f,".ask").hidden=true;q(f,".said").textContent=""},
+tagGo=async b=>{const f=b.closest(".tagform"),said=q(f,".said"),ask=q(f,".ask"),go=b.dataset.tagGo==="yes",tag_op=q(f,"select").value,names=picks(f),typed=q(f,"[name=target]").value.trim(),
+target=tag_op==="merge"&&names.length>1?typed||names[0]:typed,body=tag_op==="add"?{scope:names}:{names};
+said.classList.remove("note");if(!names.length)return said.textContent="태그를 먼저 선택해 주세요";if(tag_op==="merge"&&!target)return said.textContent="합칠 태그를 2개 이상 선택하거나 이름을 입력해 주세요";if(tag_op!=="delete"&&!target)return said.textContent="이름을 입력해 주세요";
+const[c,r]=await call("/edit",{op:"tags",tag_op,...body,...(tag_op!=="delete"&&{target}),...(go&&{apply:true})});
+if(c!==200)return said.textContent=SAY[r.error]||"처리하지 못했어요";if(go)return location.reload();
+ask.hidden=false;ask.textContent="";const y=document.createElement("button");y.setAttribute("type","button");y.dataset.tagGo="yes";y.textContent="실행";ask.append(y);
+const what=tag_op==="delete"?`${few(names)} 지우기`:tag_op==="add"?`${few(names)}에 ${target} 추가`:`${few(names.filter(n=>n!==target))} -> ${target}`;
+calm(said,`${what} | 항목 ${r.count}개가 바뀌어요`+(r.samples.length?`: ${r.samples.slice(0,3).join(", ")}`:""))},
+tagUndo=async b=>{const[c,r]=await call("/edit",{op:"tags-undo",op_id:+b.dataset.tagUndo});if(c===200)location.reload();else b.textContent=SAY[r.error]||"되돌리지 못했어요"},
+wipe=async b=>{const w=b.closest(".wipe"),k=b.dataset.wipe;if(w.busy)return;if(k==="no")return shut(w);if((w.op==="purge"||w.op==="ms-purge"||w.op==="ms-empty")&&(k==="yes"||k==="all")){const i=q(w,".sure");if(i&&i.value.trim()!==w.sure)return i.focus()}const look=k==="purge"||k==="clear"||k==="ms-purge"||k==="ms-empty";if(look)w.op=k;
+const inside=w.inside;shut(w);q(w,".said").textContent="";hold(w,1);
+const[c,r]=await call("/edit",{op:w.op,id:+w.dataset.id,...(!look&&{apply:true}),...(k==="all"&&{contents:true,inside}),...((w.op==="ms-purge"||w.op==="ms-empty")&&!look&&{inside})});hold(w,0);
+if(c!==200)return told(w,c,r);if(look){w.inside=r.inside;return w.op==="purge"?purging(w,r):w.op==="ms-purge"?bookGone(w,r):w.op==="ms-empty"?emptying(w,r):clearing(w,r)}
+if(w.op==="ms-purge"||w.op==="ms-empty"){if(w.dataset.back)location.href=w.dataset.back;else reload();return}if(w.op==="purge"){location.href=w.dataset.back||BACK[w.dataset.kind];return}await reload();const n=q(document,".wipe");if(n)calm(q(n,".said"),`변경 기록 ${r.counts.item_events+r.counts.trimmed}줄을 지웠어요`)},
+iop=async b=>{const f=b.closest("[data-version]"),op=b.dataset.iop;if(f.busy)return;hold(f,1);
+const[c,r]=await call("/edit",{op,id:+f.dataset.id,version:+f.dataset.version,...(b.dataset.to?{to:+b.dataset.to}:{})});hold(f,0);
+if(c!==200){if(r.error==="version_conflict"&&r.item){f.dataset.version=r.item.version;await reload()}return told(q(document,".iacts")||f,c,r)}
+if(op==="back")return location.assign("/item/"+f.dataset.id);
+if(op==="done"||op==="drop")undo(f.dataset.id,r.item?.version,f.dataset.kind==="task"?"reopen":"restore",q(document,"h1")?.textContent,op==="drop"&&f.dataset.kind!=="task"?"삭제했어요":op);return reload()},
+UNDO={done:"완료했어요",drop:"취소했어요"},BACK={task:"/tasks",note:"/notes",event:"/events",project:"/projects"},
+undo=(id,v,op,title,did,prev)=>{if(v==null)return;let t=q(document,"#undo");if(!t){t=document.createElement("div");t.setAttribute("id","undo");
+t.setAttribute("role","status");q(document,"body").append(t)}const b=document.createElement("button");b.setAttribute("type","button");
+b.className="undo";b.dataset.id=id;b.dataset.v=v;b.dataset.op=op;b.prev=prev;b.textContent="되돌리기";
+t.textContent=`${title?`'${title}' `:""}${UNDO[did]??did}. `;t.append(b);show(t)},
+show=t=>{t.hidden=false;clearTimeout(t.tm);t.tm=setTimeout(()=>t.hidden=true,8000)},
+unwind=async b=>{const t=b.closest("#undo"),vs=b.dataset.v.split(",");if(b.disabled)return;b.disabled=true;let c,r;
+for(const[i,id]of b.dataset.id.split(",").entries()){[c,r]=await call("/edit",{op:b.dataset.op,id:+id,version:+vs[i],...b.prev});if(c!==200)break}
+if(c===200){t.hidden=true;if(r.item?.day&&q(document,"form.evq")&&("day"in(b.prev??{})||"end_day"in(b.prev??{})))history.replaceState(history.state,"",calTo(r.item.day,r.item.id));return reload()}
+t.textContent=c===504?SAY.api_timeout:Object.hasOwn(SAY,r.error)?SAY[r.error]:SAY[""];show(t);return reload()},
+rowTitle=li=>{const s=li.children[1],x=[...s.children].map(c=>c.textContent).join(""),t=s.textContent;return t.slice(0,t.length-x.length).trim()},pnew=async f=>{const i=q(f,"[name=pname]"),v=i.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
+const ty=f.dataset.type,[c,b]=await call("/edit",{op:"pnew",request_id:f.rid,pname:v,subkind:f.dataset.kind,...(ty&&{type:ty})});hold(f,0);
+if(c===200){f.rid=null;location.href=(ty?"/write/":"/project/")+b.item.id;return}if(b.error==="source_key_reused")f.rid=null;told(f,c,b)},
+note=async f=>{const t=q(f,"textarea,input[name=log]"),v=t.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
+const tags=[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag);
+if(!tags.length&&f.dataset.tag)tags.push(f.dataset.tag);const quick=f.classList.contains("quick");
+const[c,b]=await call("/edit",{op:"note",request_id:f.rid,log:v,...(tags.length&&{tags})});hold(f,0);if(!c)return waitOn(f,f);const auto=f.wait;waits.delete(f);f.wait=0;
+if(c===200){const line=v.split("\n")[0];f.rid=null;t.value="";ddrop(dkey(t));await reload();
+const n=q(document,quick?"form.note.quick":"form.note");
+if(n){if(quick)q(n,".parse").textContent=`남겼어요. '${line}'`;if(!auto)q(n,"textarea,input[name=log]").focus()}return}
+if(b.error==="source_key_reused")f.rid=null;if(quick)q(f,".parse").textContent="";told(f,c,b)},
+// 파일 가져오기(2026-11-29): 고른 .md·.txt 를 하나씩 「노트 남기기」로 보낸다(고른 태그가 붙는다). 첫 줄이 「# 제목」이면 그 글이 제목이고, 아니면 파일 이름이 제목이다.
+// 맨 앞 YAML 머리말(--- … ---)은 본문 끝의 접는 문단 「원래 속성」으로 옮긴다. UTF-8 로 읽히지 않으면 EUC-KR(윈도 메모장)로 읽는다. 줄바꿈·탭 말고 보이지 않는 글자는 뺀다.
+// 요청 번호는 글과 태그의 SHA-256 앞 16바이트라, 같은 파일을 다시 가져오면 새로 만들지 않고 「이미 있음」으로 센다(HTTPS 에서만. 아니면 무작위 번호라 다시 만든다)
+IMAX=40000,IFILES=50,
+itext=async x=>{const b=new Uint8Array(await x.arrayBuffer());try{return new TextDecoder("utf-8",{fatal:true}).decode(b)}catch{return new TextDecoder("euc-kr").decode(b)}},
+ilog=(name,raw)=>{let t=raw.replace(/\r\n?/g,"\n").replace(/[\p{Cc}\p{Cf}]/gu,c=>c==="\n"||c==="\t"?c:""),meta="";
+const m=/^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(t);if(m){meta=m[1].trim();t=t.slice(m[0].length)}
+const h=/^\s*#[ \t]+(.+?)[ \t#]*(?:\n|$)/.exec(t);let title=name.replace(/\.(md|markdown|txt)$/i,"").trim()||"가져온 노트",body=t;if(h){title=h[1].trim();body=t.slice(h[0].length)}
+body=body.trim();if(meta)body+=(body?"\n\n":"")+"> [!note]- 원래 속성\n"+meta.split("\n").map(l=>"> "+l).join("\n");return body?`${title}\n${body}`:title},
+irid=async(log,tags)=>{try{const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([log,tags])));return Array.from(new Uint8Array(d).slice(0,16),b=>b.toString(16).padStart(2,"0")).join("")}catch{return hex()}},
+nimp=async(f,files)=>{if(f.busy||!files.length)return;const s=q(f,".said");s.classList.remove("note");
+if(files.length>IFILES)return s.textContent=`한 번에 ${IFILES}개까지 가져올 수 있어요`;
+const tags=[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag);
+hold(f,1);let made=0,had=0,dead=0,stop="";const skip=[];
+for(const[i,x]of files.entries()){calm(s,`가져오는 중 ${i+1}/${files.length}`);
+if(!/\.(md|markdown|txt)$/i.test(x.name)&&!/^text\//.test(x.type)){skip.push(`${x.name}(글 파일 아님)`);continue}
+if(x.size>IMAX*4){skip.push(`${x.name}(4만 자 넘음)`);continue}
+let log;try{log=ilog(x.name,await itext(x))}catch{skip.push(`${x.name}(읽지 못함)`);continue}
+if([...log].length>IMAX){skip.push(`${x.name}(4만 자 넘음)`);continue}
+const[c,b]=await call("/edit",{op:"note",request_id:await irid(log,tags),log,...(tags.length&&{tags})});
+if(c===200){if(!b.replayed)made++;else if(b.item?.status==="cancelled")dead++;else had++;continue}
+if(c===400||b.error==="secret"){skip.push(`${x.name}(${b.error==="secret"?"비밀번호처럼 보이는 글":"저장할 수 없는 글자"})`);continue}
+stop=c===504?SAY.api_timeout:Object.hasOwn(SAY,b.error)?SAY[b.error]:SAY[""];break}
+hold(f,0);if(made)await reload();
+const n=q(document,"form.note")??f,ns=q(n,".said"),msg=[made&&`${made}개를 노트로 만들었어요.`,had&&`${had}개는 이미 있어 그대로 뒀어요.`,
+dead&&`${dead}개는 전에 지운 노트와 같아 다시 만들지 않았어요.`,skip.length&&`건너뜀: ${skip.join(", ")}`,stop].filter(Boolean).join(" ");
+if(stop||skip.length){ns.classList.remove("note");ns.textContent=msg}else calm(ns,msg)},
+hm=(h,m)=>h<24&&m<60?`${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`:null,
+clock=(w,nx,pm)=>{let m;const h=x=>pm&&x<12?x+12:x;
+if(m=/^(\d{1,2}):(\d{2})(?:[-~](\d{1,2}):(\d{2}))?$/.exec(w))return[hm(h(+m[1]),+m[2]),m[3]?hm(h(+m[3]),+m[4]):null,0];
+if(m=/^(\d{1,2})시(?:(반)|(\d{1,2})분)?$/.exec(w)){const half=!m[2]&&!m[3]&&nx==="반",mins=!m[2]&&!m[3]&&/^(\d{1,2})분$/.exec(nx??"");
+return[hm(h(+m[1]),m[2]||half?30:+(m[3]??(mins?mins[1]:0))),null,half||mins?1:0]}return null},
+// 반복 낱말: 「매주」로 시작하면 바로 뒤의 요일(월수금·평일)과 끝(12/31까지·10번)까지가 반복 글이다. 뜻은 서버가 읽는다(repeat::parse)
+REP0=/^(매일|매주|매달|매월|매년|매해|격일|격주|격월|\d{1,2}(일|주|달|개월|년)마다)$/,REP1=/^(평일|주말|[월화수목금토일]+(요일)?|(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2})까지|\d{1,3}(번|회))$/,
+readEv=(raw,today)=>{const t=ymd(today),ws=raw.trim().split(/\s+/),title=[],rep=[];let day=null,s=null,e=null,all=false,end=null;
+for(let i=0;i<ws.length;i++){const w=ws[i],ap=w==="오전"||w==="오후",j=ap?i+1:i;
+if(!rep.length&&REP0.test(w)){rep.push(w);while(REP1.test((ws[i+1]??"").replace(/[\u00b7,]/g,"")))rep.push(ws[++i]);continue}
+const til=!end&&w.length>1&&w[0]==="~"?when(w.slice(1),ws[i+1],ws[i+2],t):null;
+if(til&&til[0]){end=iso(til[0]);i+=til[1]-1;const n=ws[i+1]==="오전"||ws[i+1]==="오후",c=clock(ws[i+(n?2:1)]??"",ws[i+(n?3:2)],ws[i+1]==="오후");
+if(c&&c[0]&&!c[1]){e=c[0];i+=(n?2:1)+c[2]}continue}
+if(w==="종일"&&!s&&!all){all=true;continue}
+const c=s||all?null:clock(ws[j]??"",ws[j+1],w==="오후");
+if(c&&c[0]&&(!c[1]||c[1]>c[0])){[s,e]=c;i=j+c[2];continue}
+const got=day?null:when(w,ws[i+1],ws[i+2],t);if(got&&got[0]){day=iso(got[0]);i+=got[1]-1;continue}title.push(w)}
+return{title:title.join(" "),day,s,e,end,rep:rep.join(" ")}},
+evSpan=(r,d)=>r.end&&r.end>d?`${mdw(d)} ${r.s||"종일"} ~ ${mdw(r.end)}${r.e?" "+r.e:""}`:`${mdw(d)} ${r.s?r.s+(r.e?"~"+r.e:""):"종일"}`,
+evLine=(r,d)=>evSpan(r,d)+(r.rep?` | 반복 ${r.rep}`:""),
+lookEv=f=>{const v=q(f,"input").value.trim(),p=q(f,".parse");if(!p)return;if(!v)return p.textContent="";const r=readEv(v,f.dataset.today);
+p.textContent=r.title?`Enter로 추가 '${r.title}' | ${evLine(r,r.day??f.dataset.day)}${f.dataset.tzn&&r.s?` | ${f.dataset.tzn} 시각`:""}`:SAY.no_ev_title},
+addEv=async f=>{const i=q(f,"input"),v=i.value.trim();if(!v||f.busy)return;const r=readEv(v,f.dataset.today);
+if(!r.title)return say(f,"no_ev_title");const day=r.day??f.dataset.day;f.rid||=hex();hold(f,1);
+const body={op:"event",request_id:f.rid,title:r.title,day,...(r.s&&{starts_at:r.s}),...(r.e&&{ends_at:r.e}),...(r.end&&r.end!==day&&{end_day:r.end}),...(r.rep&&{repeat:r.rep}),...(f.dataset.tz&&r.s&&{tz:f.dataset.tz}),...(r.title!==v&&{text:v})},[c,b]=await call("/edit",body);
+hold(f,0);if(!c&&store())return oqueue(f,body,r.title,{title:v});if(c===200){f.rid=null;i.value="";await reload();const n=f.matches(".evsheet")&&f.isConnected&&!f.classList.contains("out")?f:q(document,`form.evadd[data-day="${f.dataset.day}"]`);
+if(n){q(n,".parse").textContent=`추가했어요. '${r.title}' | ${evLine(r,day)}`;q(n,"input").focus()}return}
+if(b.error==="source_key_reused")f.rid=null;say(f,b.field==="ends_at"?"bad_time":b.field==="end_day"?"bad_range":b.field==="repeat"?"bad_repeat":c===504?"api_timeout":b.error)},
+log=async f=>{const t=q(f,"textarea"),v=t.value.trim(),id=f.dataset.id;if(!v||f.busy)return;f.rid||=hex();hold(f,1);
+const[c,b]=await call("/edit",{op:"log",id:+id,request_id:f.rid,log:v});hold(f,0);if(!c)return waitOn(f,f);const auto=f.wait;waits.delete(f);f.wait=0;
+if(c===200){f.rid=null;t.value="";ddrop(dkey(t));await reload();if(!auto)q(document,`form.log[data-id="${id}"]`)?.querySelector("textarea").focus();return}
+if(b.error==="source_key_reused")f.rid=null;told(f,c,b)},
+review=async b=>{const li=b.closest("li[data-pid]"),card=b.closest(".card"),op=b.dataset.rv;if(li.busy)return;hold(li,1);
+const[s,r]=await call("/edit",{op,id:+li.dataset.pid,...(op==="keep"&&{request_id:hex()})});hold(li,0);
+if(s===200)return reload();told(card,s,r)},
+WD="일월화수목금토",ymd=s=>{const[y,m,d]=s.split("-").map(Number);return new Date(Date.UTC(y,m-1,d))},
+iso=t=>t.toISOString().slice(0,10),plus=(t,n)=>new Date(t.getTime()+n*864e5),
+mdw=s=>{const t=ymd(s),y=s.slice(0,4),now=q(document,"[data-today]")?.dataset.today.slice(0,4);return`${!now||y===now?"":y+"년 "}${t.getUTCMonth()+1}/${t.getUTCDate()}(${WD[t.getUTCDay()]})`},
+REL={"오늘":0,"내일":1,"모레":2,"글피":3},
+when=(w,nx,nx2,t)=>{let m;if(w in REL)return[plus(t,REL[w]),1];
+if(m=/^(\d{1,2})\/(\d{1,2})$/.exec(w))return[ahead(t,+m[1],+m[2]),1];
+if((m=/^(\d{1,2})월$/.exec(w))&&(nx=/^(\d{1,2})일$/.exec(nx??"")))return[ahead(t,+m[1],+nx[1]),2];
+if((m=/^(\d{1,3})일(후|뒤)?$/.exec(w))&&(m[2]||/^(후|뒤)$/.test(nx??"")))return[plus(t,+m[1]),m[2]?1:2];
+const mon=plus(t,7-(t.getUTCDay()+6)%7),wk=x=>"월화수목금토일".indexOf((/^([월화수목금토일])요일$/.exec(x??"")??[])[1]);
+if(w==="다음주"||w==="다음"&&nx==="주"){const k=w==="다음주"?1:2,i=wk(k===1?nx:nx2);return i<0?[mon,k]:[plus(mon,i),k+1]}
+if((m=wk(w))>=0)return[plus(t,(m+1-t.getUTCDay()+7)%7||7),1];return null},
+ahead=(t,mo,d)=>{let x=new Date(Date.UTC(t.getUTCFullYear(),mo-1,d));if(x.getUTCMonth()!==mo-1)return null;
+if(x<t)x=new Date(Date.UTC(t.getUTCFullYear()+1,mo-1,d));return x},
+nm=s=>s.normalize("NFC").toLowerCase().replace(/\s+/g," ").trim(),
+listed=(f,k)=>{try{return JSON.parse(f.dataset[k]||"[]")}catch{return[]}},
+known=(f,k="names")=>new Set(listed(f,k).map(nm)),
+named=(ws,i,names)=>{for(let j=ws.length;j>i;j--){const s=ws.slice(i,j).join(" ").slice(1).replace(/[,.]$/,"");if(names.has(nm(s)))return[s,j-i-1]}return[null,0]},
+read=(raw,today,names=new Set(),areas=new Set())=>{const t=ymd(today),ws=raw.trim().split(/\s+/),title=[],tags=[],spots=[];let day=null,proj=null;
+for(let i=0;i<ws.length;i++){const w=ws[i];if(w.length>1&&w[0]==="+"&&!proj){const[s,k]=named(ws,i,new Set([...names,...areas]));proj=s??w.slice(1).replace(/[,.]$/,"");i+=k;continue}
+if(w.length>1&&w[0]==="@"){const[s,k]=named(ws,i,areas);if(s){spots.includes(s)||spots.push(s);i+=k;continue}}
+if(w.length>1&&w[0]==="#"){const g=w.slice(1).replace(/[,.]$/,"");tags.includes(g)||tags.push(g);continue}
+const got=day?null:when(w,ws[i+1],ws[i+2],t);if(got&&got[0]){day=iso(got[0]);i+=got[1]-1;continue}title.push(w)}
+const inbox=proj===INBOX;return{title:title.join(" "),day,proj:inbox?null:proj,inbox,tags,areas:spots}},
+line=(r,d)=>`${d?mdw(d):"날짜 없음"}${r.proj?" | +"+r.proj:r.inbox?" | "+INBOX:""}${r.areas.map(x=>" | @"+x).join("")}${r.tags.map(x=>" | #"+x).join("")}`,
+plain=(r,v)=>r.title===v&&!r.day&&!r.proj&&!r.inbox&&!r.tags.length&&!r.areas.length,
+token=i=>{const v=i.value,at=i.selectionStart??v.length,m=/(?:^|\s)([+@])([^+@#]*)$/.exec(v.slice(0,at));return m&&{sign:m[1],word:m[2],start:at-m[2].length-1,end:at}},
+hints=f=>{const h=q(f,".hints");if(!h)return;h.textContent="";const t=token(q(f,"input"));if(!t)return;const w=nm(t.word),cap=6,late=n=>nm(n).startsWith(w)?0:1;
+const hit=listed(f,t.sign==="+"?"names":"areas").filter(n=>nm(n).includes(w)&&nm(n)!==w).sort((x,y)=>late(x)-late(y));
+for(const n of hit.slice(0,cap)){const b=document.createElement("button");
+b.setAttribute("type","button");b.setAttribute("class","sug");b.dataset.name=n;b.textContent=t.sign+n;h.append(b," ")}
+if(hit.length>cap){const m=document.createElement("span");m.setAttribute("class","m");m.textContent=`외 ${hit.length-cap}개 | 더 입력하세요`;h.append(m)}},
+fit=(f,n)=>{const i=q(f,"input"),t=token(i);if(!t)return;i.value=i.value.slice(0,t.start)+t.sign+n+" "+i.value.slice(t.end);i.focus();look(f)},
+look=f=>{hints(f);const v=q(f,"input").value.trim(),r=v&&read(v,f.dataset.today,known(f),known(f,"areas")),p=q(f,".parse");if(!p)return;
+p.textContent=!v||plain(r,v)?"":r.title?`Enter로 추가 '${r.title}' | ${line(r.proj||r.inbox?r:{...r,proj:f.dataset.pname},r.day??(f.dataset.day||null))}`:SAY.no_title},
+mk=(li,on)=>{li.classList.toggle("sel",on);const t=q(li,"button.tick");t.setAttribute("aria-label","선택");t.setAttribute("aria-pressed",String(on))},
+pick=li=>mk(li,!li.classList.contains("sel")),
+bulk=async b=>{const card=b.closest(".card"),box=b.closest(".bulk");
+if(b.matches(".pick")){if(card.classList.contains("picking"))return reload();close(ed);card.classList.add("picking");
+b.setAttribute("aria-pressed","true");b.textContent="선택 끝내기";return card.querySelectorAll("li.carried").forEach(li=>mk(li,true))}
+const rows=card.querySelectorAll("li.sel"),to=b.dataset.to,done=b.dataset.said;if(!rows.length)return say(card,"none_picked");
+if(box.busy)return;hold(box,1);let n=0,skip=0,why=null;const gone=[];
+for(const li of rows){const id=+li.dataset.id,[c,t]=await call("/edit?id="+id);if(c!==200){why=c===504?"api_timeout":t.error??"";break}
+const k=t.task;if(/done|cancelled/.test(k.status)){skip++;continue}if(to!=="drop"&&(k.day??"")===to){n++;continue}
+const[s,r]=await call("/edit",to==="drop"?{op:"drop",id,version:k.version}:{op:"set",id,version:k.version,day:to||null});
+if(s===200){n++;if(to==="drop")gone.push([id,r.item?.version])}else if(r.error==="version_conflict")skip++;else{why=s===504?"api_timeout":r.error??"";break}}
+hold(box,0);await reload();if(gone.length)undo(gone.map(x=>x[0]),gone.map(x=>x[1]),"reopen",null,`${n}개를 ${done}`);
+const nc=q(document,".card.task");if(!nc)return;
+q(nc,".said").classList.toggle("note",!skip&&why===null);q(nc,".said").textContent=[n&&!gone.length?`${n}개를 ${done}.`:"",skip?`${skip}개는 다른 곳에서 먼저 바뀌어 그대로 뒀어요.`:"",
+why===null?"":Object.hasOwn(SAY,why)?SAY[why]:SAY[""]].filter(Boolean).join(" ")},
+chk=async b=>{const c=b.closest(".card"),k=b.dataset.key,done=b.getAttribute("aria-pressed")!=="true",g=q(b,".g"),txt=g.textContent,kids=[...g.children],
+show=(on,t,...x)=>{b.setAttribute("aria-pressed",String(on));g.textContent=t;g.append(...x)};b.disabled=true;show(done,done?"×":"");
+const[s,r]=await call("/edit",{op:"check",day:b.dataset.day,key:k,label:b.dataset.label,done,request_id:hex()});
+if(s===200)return reload().then(()=>q(document,`button.chk[data-key="${k}"]`)?.focus());show(!done,txt,...kids);told(c,s,r);
+if(r.error==="view_only")c.querySelectorAll("button.chk").forEach(x=>x.disabled=true);else b.disabled=false},
+// 완료한 줄은 바로 빠지지 않고 --t-linger 만큼 머문다. 그 사이 다른 줄을 또 완료하면 마지막 누름부터 다시 잰다(연달아 체크할 때 줄이 발밑에서 움직이지 않게).
+// 움직임 줄이기거나 화면이 아닌 곳(시험용 DOM)에서는 기다리지 않는다
+lull=async()=>{if(typeof matchMedia!=="function"||typeof getComputedStyle!=="function"||matchMedia("(prefers-reduced-motion:reduce)").matches)return;
+let ms=0;try{ms=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--t-linger"))||0}catch{}for(let d;(d=(lull.at||0)+ms-Date.now())>0;)await new Promise(r=>setTimeout(r,d))},
+// 방금 더한 줄은 바탕이 잠깐 짙었다가 돌아온다
+fresh=id=>{const li=id&&q(document,`li[data-id="${id}"]`);if(!li)return;li.classList.add("fresh");setTimeout(()=>li.classList.remove("fresh"),1000)},
+finish=async b=>{const li=b.closest("li[data-id]"),id=+li.dataset.id,card=b.closest(".card"),sib=[...li.parentNode.children],
+done=b.dataset.op==="done",to=done?sib.slice(sib.indexOf(li)+1).find(x=>x.dataset.id)?.dataset.id:id,was=[li.className,b.getAttribute("aria-pressed")],
+show=(cls,on)=>{li.className=cls;b.setAttribute("aria-pressed",on)};b.disabled=true;show(done?"done":"open",String(done));if(done){li.dataset.ticking="1";lull.at=Date.now()}
+const[c,t]=await call("/edit?id="+id);if(c!==200){b.disabled=false;delete li.dataset.ticking;show(...was);return say(card,["view_only","edit_off","not_found"].includes(t.error)?t.error:"")}
+const[s,r]=await call("/edit",{op:b.dataset.op,id,version:t.task.version});
+if(s===200&&b.dataset.op==="done")undo(id,r.item?.version,"reopen",rowTitle(li),"done");
+if(s===200&&done)await lull();
+if(s===200)return reload().then(()=>(to&&q(document,`li[data-id="${to}"]`)?.querySelector("button.tick")||q(document,"form.add")?.querySelector("input"))?.focus());
+b.disabled=false;delete li.dataset.ticking;show(...was);told(card,s,r)},
+cell=async i=>{const f=i.closest("form.fill");if(!f||f.busy||i.value===i.defaultValue)return;f.rid||=hex();hold(f,1);
+const[c,b]=await call("/edit",{op:"fill",request_id:f.rid,type:f.dataset.type,day:f.dataset.day,name:i.name,value:i.value});hold(f,0);
+if(c===200){f.rid=null;i.defaultValue=i.value;const s=q(f,".said");calm(s,SAY.saved);setTimeout(()=>{if(s.textContent===SAY.saved)s.textContent=""},2000);return}
+if(b.error==="source_key_reused")f.rid=null;told(f,c,b)},
+picked=f=>[...f.querySelectorAll("[data-d]")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>+x.dataset.d),
+press=(f,ds)=>f.querySelectorAll("[data-d]").forEach(x=>x.setAttribute("aria-pressed",ds.includes(+x.dataset.d))),
+rform=f=>({k:f.dataset.key,name:q(f,"input").value,was:q(f,"input").defaultValue,ds:picked(f),days:f.dataset.days,line:q(f,".m")?.textContent,said:q(f,".said").textContent,note:q(f,".clash")}),
+rback=o=>{const home=q(document,o.k?`form.routine[data-key="${o.k}"]`:"form.routine.new"),n=home??q(document,"form.routine.new"),m=q(n,"input"),moved=o.ds.join()!==o.days,rows=[];
+if(!home){if(o.name!==o.was)lost(n,o.name);return[n,o.name!==o.was]}
+if(o.name!==o.was){if(m.defaultValue!==o.was&&m.defaultValue!==o.name)rows.push(`이름 '${m.defaultValue}'`);m.value=o.name}
+if(moved){const now=q(n,".m")?.textContent;if(now!==o.line&&n.dataset.days!==o.ds.join())rows.push(`요일 '${now}'`);press(n,o.ds)}
+n.classList.toggle("dirty",m.value!==m.defaultValue||picked(n).join()!==n.dataset.days);q(n,".said").textContent=o.said;
+if(rows.length)clash(n,rows);else if(o.note)q(n,".said").after(o.note);return[n,o.name!==o.was||moved]},
+rsend=async(f,body)=>{if(f.busy)return;hold(f,1);const[c,b]=await call("/edit",{op:"routine",version:+f.dataset.version,...body});hold(f,0);
+if(c!==200&&b.error!=="version_conflict")return say(f,c===504?"api_timeout":b.error==="bad_request"?"bad_routine":b.error);
+const me=rform(f),others=all("form.routine.dirty").filter(x=>x!==f).map(rform);if(c===200)clean(f);await reload(false,()=>clean(f));others.forEach(rback);if(c===200)return;
+const[n,kept]=rback(me);say(n,kept?"kept_text":"version_conflict")},
+save=f=>{const i=q(f,"input"),name=i.value.trim(),ds=picked(f),k=f.dataset.key,moved=ds.join()!==f.dataset.days;
+if(!name||!ds.length&&(moved||!k))return say(f,"bad_routine");if(k&&!moved&&name===i.defaultValue)return;
+rsend(f,k?{act:"set",key:k,...(name!==i.defaultValue&&{new_name:name}),...(moved&&{days:ds})}:{act:"add",name,days:ds})},
+tap=(f,b)=>{const a=b?.dataset.act;if(b?.dataset.d||b?.matches(".every")){f.classList.add("dirty");
+return b.dataset.d?b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true"):press(f,[1,2,3,4,5,6,7])}
+if(!a)return;if(a==="remove"&&!(b.armed>Date.now())){b.was??=b.textContent;b.armed=Date.now()+3000;b.textContent="한 번 더 누르면 삭제돼요";
+return setTimeout(()=>{b.armed=0;b.textContent=b.was},3000)}rsend(f,{act:a,key:f.dataset.key})};
+addEventListener("beforeunload",e=>{if(dirty(ed))e.preventDefault()});
+// 일간 맨 위의 더하는 한 줄: 메모·할 일·일정 가운데 고른 칸만 보인다. 고른 것은 기기에 남기고, 새로 고침으로 화면이 바뀌어도 다시 맞춘다
+const QF={note:"form.note",task:"form.add",event:"form.evadd"},
+qpick=k=>{const b=q(document,".qadd");if(!b)return;try{k?localStorage.setItem("qadd",k):k=localStorage.getItem("qadd")}catch{}if(!QF[k])k="note";b.dataset.q=k;
+for(const x of b.querySelectorAll("button[data-q]"))x.setAttribute("aria-pressed",String(x.dataset.q===k));return b};
+qpick();on("engram:reloaded",()=>qpick());addEventListener("pageshow",()=>qpick());
+on("click",e=>{const b=e.target.closest?.("button[data-q]"),f=b&&q(qpick(b.dataset.q),QF[b.dataset.q]);if(f)q(f,"input")?.focus()});
+on("input",e=>dlater(e.target));addEventListener("pagehide",dflush);addEventListener("online",retry);addEventListener("pageshow",()=>{if(waits.size||oall().length)retry()});on("visibilitychange",()=>{if(!document.hidden&&(waits.size||oall().length))retry()});on("engram:reloaded",oshow);on("engram:out",e=>{const d=e.detail;if(!store())return;d.took=1;oqueue(d.f,d.b,d.v,d.vals)});if(store()){oshow();if(oall().some(d=>!d.bad))osoon(1)}on("visibilitychange",()=>{if(document.hidden)dflush()});on("engram:reloaded",doffer);if(store()){dsweep(DMAX);doffer()}
+on("input",e=>{const su=e.target.closest(".sure");if(su)sureSync(su);e.target.closest("form.routine")?.classList.add("dirty");const f=e.target.closest("form.add");if(f&&!f.rid)f.rid=hex();if(f)look(f);const v=e.target.closest("form.evadd");if(v)lookEv(v);const tf=e.target.closest(".tagform");if(tf)tagSync(tf);const qn=e.target.closest("form.note.quick");if(qn)q(qn,".parse").textContent=""});
+on("change",e=>{const im=e.target.closest?.("input.nimp");if(im){const fs=[...im.files];im.value="";return nimp(im.closest("form"),fs)}});
+on("change",e=>{const i=e.target.closest("input");if(i&&i.closest("form.fill"))cell(i);if(e.target.matches("select")&&e.target.closest("form.iedit,form.pedit"))commit(e.target,1)});
+on("focusout",e=>{const d=e.target.closest?.(".dayf"),x=d?q(d,"[name]"):e.target;if(!x?.matches?.("[name]")||!x.closest("form.iedit,form.pedit")||document.activeElement===x)return;if(d&&e.relatedTarget&&d.contains(e.relatedTarget))return;commit(x)});
+on("pointerdown",e=>{if(e.target?.closest?.("button.clear,button[data-cell]"))e.preventDefault()});
+let held=null;const orderSpot=t=>t?.closest?.("[data-order]")??(a=>a?.parentNode?.matches?.("nav")&&!a.matches(".brand")?a:null)(t?.closest?.("a"));
+const band=x=>{while(x&&!x.matches(".h"))x=x.previousElementSibling;return x}; // 메뉴 묶음 이름 줄. 끌기는 같은 묶음 안에서만 된다
+on("pointerdown",e=>{const c=e.target?.closest?.("[data-order]");if(c)c.draggable=!!e.target.closest("h2")});
+on("dragstart",e=>{const x=orderSpot(e.target);if(!x||x.dataset.order&&!x.draggable)return;held=x;x.classList.add("dragging");e.dataTransfer.effectAllowed="move"});
+on("dragover",e=>{const y=held&&orderSpot(e.target);if(!y||y.parentNode!==held.parentNode||band(y)!==band(held))return;e.preventDefault();if(y===held||Date.now()<(held.cool??0))return;
+const r=y.getBoundingClientRect(),to=e.clientY<r.top+r.height/2?y:y.nextSibling;if(to===held||to===held.nextSibling)return;
+held.cool=Date.now()+flip([...y.parentNode.children].filter(c=>c!==held&&orderSpot(c)===c),()=>y.parentNode.insertBefore(held,to))});
+on("dragend",async()=>{if(!held)return;const x=held,keys=[...x.parentNode.children].filter(c=>orderSpot(c)===c).map(c=>c.dataset.order??c.getAttribute("href"));held=null;x.classList.remove("dragging");landed(x);
+const[c]=await call("/edit",{op:"order",name:x.matches("a")?"nav":"day_cards",keys});if(c!==200)location.reload()});
+addEventListener("beforeunload",e=>{if(all("[name]").some(x=>x.closest("form.iedit,form.pedit")&&!x.sending&&x.value!==dv(x)))e.preventDefault()});
+if(q(document,"form.iedit,form.pedit,.workcards"))probe();
+on("engram:reloaded",()=>{if(q(document,"form.evq"))probe()}); // 달력은 일정을 펼칠 때 고치는 칸이 생긴다
+// 탭 바꾸기(/tabs): 고른 네 화면을 저장한다. 같은 화면을 두 번 고르면 저장하지 않고 알린다. 「기본값으로」는 빈 목록을 저장한다
+const tabset=async(f,keys)=>{const m=q(f,".msg");if(new Set(keys).size<keys.length){m.textContent="같은 화면을 두 번 골랐습니다.";return}
+const[c]=await call("/edit",{op:"order",name:"tabs",keys});if(c===200)location.reload();else m.textContent="저장하지 못했습니다."};
+on("click",e=>{const f=e.target?.closest?.("button[data-reset]")?.closest("form.tabset");if(f)tabset(f,[])});
+// AI 담당(/ai): 담당을 바꾸면 모델 칸을 그 회사의 공식 목록(.sheet.ai 의 data-models)으로 다시 채우고, 모델을 바꾸면 그 모델이 받는 effort 만 남긴다.
+// 저장은 ai 동작이다. 칸을 비운 채 보내면 API 가 그 칸을 지우므로 이름표(data-labels)까지 함께 보낸다
+const AIEF={low:"낮음",medium:"보통",high:"높음",max:"최대"},AINOTE={off:"이 모듈은 AI가 맡지 않아요.",grok:"grokbot이 맡아요. 모델은 grokbot 설정을 따라요.",claude:"이 맥에 로그인된 계정으로 실행해요.",gemini:"이 맥에 로그인된 계정으로 실행해요."},
+AISAY={unknown_model:"목록에 없는 모델이에요. 새로 고침해서 다시 골라 주세요.",unknown_module:"꺼진 모듈이에요. 새로 고침해 주세요.",not_owner:"소유자만 바꿀 수 있어요.",invalid_change:"고른 값이 맞지 않아요. API 키 실행을 켜면 한도도 넣어 주세요.",bad_request:"고른 값이 맞지 않아요. 다시 확인해 주세요."},
+aiList=f=>{let d={};try{d=JSON.parse(f.closest(".sheet.ai")?.dataset.models||"{}")}catch{}return d[f.elements.engine.value]||[]},
+aiFill=(s,rows,keep)=>{s.replaceChildren(new Option("기본",""),...rows.map(([v,t])=>new Option(t,v)));s.value=rows.some(r=>r[0]===keep)?keep:""},
+aiEffort=f=>{const x=f.elements,row=aiList(f).find(r=>r[0]===x.model.value);aiFill(x.effort,(row?.[2]||[]).map(k=>[k,AIEF[k]||k]),x.effort.value)},
+aiEngine=f=>{const x=f.elements,en=x.engine.value;q(f,"fieldset.aim").disabled=!/^(claude|gemini)$/.test(en);
+ aiFill(x.model,aiList(f).map(([v,t])=>[v,t&&t!==v?`${t} (${v})`:v]),x.model.value);aiEffort(f);q(f,".aino").textContent=AINOTE[en]||""},
+aiSave=async f=>{const m=q(f,".msg"),x=f.elements;if(f.busy)return;m.classList.remove("note");
+ const b={op:"ai",module:f.dataset.module,engine:x.engine.value};try{b.labels=JSON.parse(f.dataset.labels||"[]")}catch{b.labels=[]}
+ if(!q(f,"fieldset.aim").disabled){if(x.model.value)b.model=x.model.value;if(x.effort.value)b.effort=x.effort.value;b.fallback=x.fallback.checked;
+  const cap=x.month_cap_usd.value.trim();if(cap!==""){const n=Number(cap);if(!Number.isInteger(n)||n<0||n>1000){m.textContent="한도는 0~1000 사이 정수(달러)로 넣어 주세요.";return}b.month_cap_usd=n}
+  if(b.fallback&&!("month_cap_usd"in b)){m.textContent="API 키로 실행하려면 이달 한도를 넣어 주세요.";x.month_cap_usd.focus();return}}
+ hold(f,1);const[c,r]=await call("/edit",b);hold(f,0);
+ if(c===200){calm(m,"저장했어요.");return}
+ m.textContent=AISAY[r.error]??(c===504?SAY.api_timeout:Object.hasOwn(SAY,r.error)?SAY[r.error]:SAY[""])};
+on("change",e=>{const t=e.target,f=t?.closest?.("form.aiset");if(!f)return;q(f,".msg").textContent="";
+ if(t.name==="engine")aiEngine(f);else if(t.name==="model")aiEffort(f);else if(t.name==="fallback")f.elements.month_cap_usd.required=t.checked});
+on("submit",e=>{const f=e.target;if(f.matches?.("form.aiset")){e.preventDefault();aiSave(f)}});
+on("submit",e=>{const f=e.target;if(f.matches("form.tabset")){e.preventDefault();return tabset(f,[...f.querySelectorAll("select")].map(x=>x.value))}if(f.matches("form.fill,form.iedit,form.pedit"))return e.preventDefault();
+const go=f.matches("form.editor")?x=>act(x,"set"):f.matches("form.add")?add:f.matches("form.routine")?save:f.matches("form.log")?log:f.matches("form.note")?note:f.matches("form.evadd")?addEv:f.matches("form.evmemo")?memo:f.matches("form.evtask")?evTask:f.matches("form.pnew")?pnew:null;if(go){e.preventDefault();if(f.matches("form.editor")||!stay())go(f)}});
+on("input",e=>grow(e.target));addEventListener("resize",()=>grow(q(document,DOCT)));
+on("engram:commit",e=>{const x=e.target;if(x?.matches?.("[name]")&&x.closest("form.iedit,form.pedit"))commit(x,1)}); // compose.js 가 글을 바꾼 뒤 저장을 맡긴다
+on("click",e=>{const k=e.target.closest("button.unlock");if(k)return unlock(k);const rr=e.target.closest("button.rread");if(rr)return rread(rr);const oc=e.target.closest("button[data-occ]");if(oc)return occ(oc);const f=e.target.closest("form.editor");if(e.target.closest(f?"a":"a,button,li[data-id]")&&stay())return e.preventDefault();
+const fd=e.target.closest("summary")?.parentNode;if(fd?.matches("details.find")&&!fd.open){e.preventDefault();fd.open=true;return q(fd,"input").focus()}
+const un=e.target.closest("button.undo");if(un)return unwind(un);const dr=e.target.closest("button[data-draft]");if(dr)return dtake(dr);
+const od=e.target.closest("button.odrop");if(od){const k=okey(od.closest("form"));for(const d of oall())if(d.k===k&&!d.bad)ddrop(OK+d.b.request_id);return oshow()}const ar=e.target.closest("button.area");if(ar)return area(ar);const hn=e.target.closest("button.sug");if(hn)return fit(hn.closest("form.add"),hn.dataset.name);
+if(e.target.closest("h1.ttl"))return openTitle();const va=e.target.closest(".val");if(va&&!e.target.closest("a,summary")){if(!va.hidden&&!(va.matches(".md")&&String(getSelection())!==""))liveOpen(va,e);return}
+const ce=e.target.closest("button[data-cell]");if(ce){const x=ce.closest("form").stuck;return ce.dataset.cell==="again"?commit(x,1):cancelCell(x)}
+const cl=e.target.closest("button.clear");if(cl){const i=cl.parentNode.querySelector("input");if(i){i.value="";commit(i,1)}return}const cd=e.target.closest("button.cand");if(cd)return add(cd.closest("form.add"),cd.dataset.name);
+const rv=e.target.closest("button[data-rv]");if(rv)return review(rv);
+const tg=e.target.closest("button[data-tag-go]");if(tg)return tagGo(tg);const tu=e.target.closest("button[data-tag-undo]");if(tu)return tagUndo(tu);const wi=e.target.closest("button[data-wipe]");if(wi)return wipe(wi);const io=e.target.closest("button[data-iop]");if(io)return iop(io);
+const ni=e.target.closest("button.nimp");if(ni)return q(ni.closest("form"),"input.nimp")?.click();const pr=e.target.closest("button.print");if(pr){pr.closest("details").open=false;return window.print()}
+const nt=e.target.closest("button.nt");if(nt)return nt.setAttribute("aria-pressed",String(nt.getAttribute("aria-pressed")!=="true"));
+const o=e.target.closest("button[data-op]")?.dataset.op;
+if(f)return o==="undate"?q(f,"[name=day]").value="":o==="cancel"?close(f,1):o&&act(f,o);
+const r=e.target.closest("form.routine");if(r)return tap(r,e.target.closest("button"));
+const b=e.target.closest("button.chk");if(b)return b.disabled||chk(b);
+const bk=e.target.closest("button.pick,button[data-to]");if(bk)return bulk(bk);
+const sl=e.target.closest("li.carried");if(sl&&sl.closest(".card.picking"))return pick(sl);if(e.target.closest(".card.picking"))return;
+const tick=e.target.closest("button.tick");if(tick)return tick.disabled||finish(tick);
+const li=e.target.closest("li[data-id]");if(li)toggle(li)});
+on("keydown",e=>{const lx=e.target?.matches?.("[name]")&&e.target.closest("form.iedit,form.pedit")?e.target:null;
+if(lx&&e.key==="Escape"){e.preventDefault();return cancelCell(lx)}if(lx&&e.key==="Enter"&&!e.isComposing&&(!lx.matches("textarea")||e.metaKey||e.ctrlKey)){e.preventDefault();return commit(lx,1)}
+if(e.target?.matches?.(".val.md")&&(e.key==="Enter"||e.key===" ")){e.preventDefault();return liveOpen(e.target)}if(e.target?.matches?.("h1.ttl")&&(e.key==="Enter"||e.key===" ")){e.preventDefault();return openTitle()}
+const af=e.target?.closest?.("form.add"),hn=af&&e.key==="Tab"&&!e.shiftKey&&q(af,"button.sug");if(hn){e.preventDefault();if(e.isComposing)return af.addEventListener("compositionend",()=>fit(af,hn.dataset.name),{once:true});return fit(af,hn.dataset.name)}
+const lf=e.target?.closest?.("form.log,form.note");if(lf&&(e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();return stay()||(lf.matches("form.log")?log(lf):note(lf))}
+const ut=q(document,"#undo");if((e.metaKey||e.ctrlKey)&&e.key==="z"&&ut&&!ut.hidden&&!e.target?.closest?.("input,textarea,select")){
+const ub=q(ut,"button.undo");if(ub){e.preventDefault();return stay()||unwind(ub)}}
+if(e.key==="Escape"){if(stay())return;close(ed,1);if(q(document,".card.picking"))reload()}
+else if(e.key==="Enter"&&e.target.matches("input")&&e.target.closest("form.fill")){e.preventDefault();cell(e.target)}
+else if(e.key==="Enter"&&e.target.matches("li[data-id]"))e.target.closest(".card.picking")?e.target.matches(".carried")&&pick(e.target):stay()||toggle(e.target)})})();// 날짜 달력(2026-11-22). 아이패드 웹 앱(크롬·Safari 의 홈 화면 웹 앱)에서는 기본 날짜 달력이 날짜를 눌러도 고르지 못했다(일반 탭에서는 됨, 원인은 브라우저 쪽으로 추정).
+// 웹 앱으로 열었을 때만 기본 달력 대신 이 달력을 날짜 칸 아래에 띄운다. 고른 값은 원래 칸에 넣고 input·change 를 보내 저장 흐름은 그대로 둔다.
+// 맨 위에서는 듣기만 한다(가짜 DOM 시험에서도 이 파일이 돈다)
+(()=>{const app=()=>typeof navigator==="object"&&navigator.standalone===true||typeof matchMedia==="function"&&!!matchMedia("(display-mode: standalone)")?.matches,
+date=t=>!!t?.matches?.("main input[type=date]:not(:disabled)"),pad=n=>String(n).padStart(2,"0"),
+iso=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()),
+parse=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||"");return m?new Date(+m[1],m[2]-1,+m[3]):null};
+let box=null,cur=null,view=null,out=null;
+// 닫을 때 날짜 칸에 커서를 돌려 두지 않는다. 아이패드는 날짜 칸에 커서가 가면 기본 달력을 또 띄운다(2026-11-22 배포 뒤 확인)
+// 닫을 때는 뚝 사라지지 않고 위로 살짝 올라가며 옅어지고, 차지하던 높이도 함께 줄어든다(2026-11-23). 사라지는 동안은 .out 이라 눌리지 않고 열린 달력으로 치지 않는다.
+// 움직임 줄이기면 전환 시간이 0 이라 바로 뺀다
+const shut=()=>{if(!box)return;const a=document.activeElement;if(a&&(box.contains(a)||a===cur))a.blur();const b=box;box=null;cur=null;
+ b.removeAttribute("role");b.setAttribute("aria-hidden","true");b.style.height=b.offsetHeight+"px";void b.offsetHeight;b.classList.add("out");b.style.height="0px";
+ const ms=typeof getComputedStyle==="function"?parseFloat(getComputedStyle(b).transitionDuration)*1000||0:0;ms?setTimeout(()=>b.remove(),ms+60):b.remove()},
+pick=v=>{const i=cur;if(!i)return;i.value=v;for(const t of["input","change"])i.dispatchEvent(new Event(t,{bubbles:true}));
+ if(i.closest("form.iedit,form.pedit"))i.dispatchEvent(new Event("engram:commit",{bubbles:true}));shut()},
+el=(tag,cls,txt,at={})=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;for(const k in at)e.setAttribute(k,at[k]);return e},
+bt=(txt,at,cls)=>el("button",cls,txt,{type:"button",...at}),
+draw=()=>{const y=view.getFullYear(),m=view.getMonth(),lead=new Date(y,m,1).getDay(),n=new Date(y,m+1,0).getDate(),now=iso(new Date()),on=cur.value,
+ inn=el("div","dpkin"),hd=el("div","dpkh"),g=el("div","dpkg"),ft=el("div","dpkf");
+ hd.append(bt("<",{"data-cal":"-1","aria-label":"이전 달"}),el("b",null,`${y}년 ${m+1}월`),bt(">",{"data-cal":"1","aria-label":"다음 달"}));
+ for(const w of"일월화수목금토")g.append(el("span","dpkw",w));for(let k=0;k<lead;k++)g.append(el("span"));
+ for(let d=1;d<=n;d++){const v=`${y}-${pad(m+1)}-${pad(d)}`;g.append(bt(String(d),{"data-day":v,"aria-pressed":String(v===on)},v===now?"today":null))}
+ ft.append(bt("오늘",{"data-day":now}),bt("닫기",{"data-cal":"x"}));inn.append(hd,g,ft);box.replaceChildren(inn)},
+open=i=>{if(cur===i&&box)return;shut();cur=i;i.readOnly=true;view=parse(i.value)??new Date();view.setDate(1);
+ box=document.createElement("div");box.className="dpk";box.setAttribute("role","dialog");box.setAttribute("aria-label","날짜 선택");draw();i.parentNode.append(box);
+ box.querySelector("[aria-pressed=true]")?.focus({preventScroll:true})};
+// 달력 바깥을 누르면 누름이 끝날 때(pointerup) 닫는다(2026-11-25). 누르는 순간 닫으면 달력 높이만큼 화면이 밀려, 뗄 때 그 단추가 손가락 밑에 없어
+// click 이 가지 않았다(「날짜 없음」 과 달력 아래 단추의 첫 누름이 먹히지 않음). out 은 누를 때 떠 있던 달력이고, 그 누름이 다른 달력을 열었으면 닫지 않는다
+document.addEventListener("pointerdown",e=>{out=box&&!box.contains(e.target)&&e.target!==cur?box:null;if(!date(e.target)||!app())return;
+ e.preventDefault();e.target.readOnly=true;open(e.target)},true);
+for(const t of["pointerup","pointercancel"])document.addEventListener(t,()=>{if(out&&out===box)shut();out=null},true);
+document.addEventListener("click",e=>{if(date(e.target)&&app()){e.preventDefault();return open(e.target)}
+ const b=box&&e.target.closest?.(".dpk button");if(!b||!box.contains(b))return;e.preventDefault();e.stopPropagation();
+ if(b.dataset.day)return pick(b.dataset.day);if(b.dataset.cal==="x")return shut();view.setMonth(view.getMonth()+ +b.dataset.cal);draw()},true);
+document.addEventListener("keydown",e=>{if(box&&e.key==="Escape"&&(box.contains(e.target)||e.target===cur)){e.preventDefault();e.stopPropagation();return shut()}
+ if(date(e.target)&&app()&&[" ","Enter","ArrowDown"].includes(e.key)){e.preventDefault();e.stopPropagation();open(e.target)}},true)})();
+// 일정 달력 손가락 조작(2026-11-22). 폰·아이패드에서 날짜 칸을 누르면 화면 위에 그날 일정 더하기 칸이 뜨고 바로 쓸 수 있다.
+// 달력을 옆으로 밀면 이전·다음 달로 넘긴다(세로 스크롤은 브라우저가 그대로 한다, .cal 의 touch-action:pan-y). 마우스로 누르면 예전처럼 날짜 칸이 링크다.
+// 이전·다음 달 화면은 끌기 전에 미리 읽어 그 달력(.calghost)을 양옆에 숨겨 붙여 둔다(2026-11-23, 끌기 시작한 뒤 읽으면 늦게 붙어 끊겼다).
+// 밀면 두 달이 손가락을 따라 함께 밀리고(transform 만), 놓으면 끝까지 미끄러진 뒤 읽어 둔 화면으로 main 을 바꾼다(다시 읽거나 화면 전환을 겹치지 않는다).
+// clip-path 로 달력 칸 밖(넓은 화면의 옆 목록)은 가린다. 칸 높이는 일정 수와 상관없이 같다(calendar.rs 의 CAL_CHIPS).
+// 더하기 칸은 main 밖(body 끝)에 둔다. 목록을 새로 읽어 main 을 바꿔도 칸과 커서가 남는다. 맨 위에서는 듣기만 한다(가짜 DOM 시험에서도 이 파일이 돈다).
+// 누름마다 도는 closest 는 가짜 DOM 이 아는 한 단계 선택자만 쓴다(.dn, .cal, .evx)
+(()=>{let kind="",sheet=null,drag=null,swiped=0,turning=false;const docs=new Map;
+// 주간 보기 시간축(2026-11-24). 서버가 적어 둔 분(data-s·e)과 나란히 놓을 줄(data-c 째/data-n 줄)대로 그날 칸 안에 일정을 놓는다.
+// CSP 가 style 속성을 막아 자리는 여기서 준다. 놓기 전(.laid 없음)과 스크립트가 없을 때는 그날 칸에 위에서부터 쌓여 있다
+const layCal=g=>{const lo=+g.dataset.lo*60,all=+g.dataset.hi*60-lo;if(!(all>0))return;
+ for(const a of g.querySelectorAll(".tv")){const s=+a.dataset.s,e=+a.dataset.e,n=+a.dataset.n||1;
+  a.style.top=(s-lo)/all*100+"%";a.style.height=(e-s)/all*100+"%";a.style.left=+a.dataset.c/n*100+"%";a.style.width=100/n+"%"}
+ g.classList.add("laid");for(const x of g.querySelectorAll(".nowl"))x.remove();
+ // 오늘 칸에 지금 시각 선. 보이는 시간 밖이면 긋지 않는다
+ const t=g.querySelector(".wkc.today"),d=new Date,m=d.getHours()*60+d.getMinutes()-lo;
+ if(t&&m>=0&&m<=all){const i=document.createElement("i");i.className="nowl";i.setAttribute("aria-hidden","true");i.style.top=m/all*100+"%";t.append(i)}},
+lay=()=>{try{for(const g of document.querySelectorAll(".wk"))if(g.dataset?.hi)layCal(g)}catch{}},
+touchy=()=>kind==="touch"||kind==="pen",
+el=(tag,cls,txt,at={})=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;for(const k in at)e.setAttribute(k,at[k]);return e},
+fit=()=>{const v=typeof visualViewport==="object"?visualViewport:null;if(sheet&&v)sheet.style.transform=`translateY(${Math.max(0,v.offsetTop)}px)`},
+// 닫을 때는 위로 살짝 올라가며 옅어진 뒤 빠진다(2026-11-23). 사라지는 동안은 .out 이라 눌리지 않고, 바로 다시 날짜를 누르면 새 칸이 뜬다
+shut=()=>{if(!sheet)return;const s=sheet,a=document.activeElement;sheet=null;if(a&&s.contains(a))a.blur();
+ if(typeof Element!=="function"||!(s instanceof Element))return s.remove();
+ s.inert=true;s.setAttribute("aria-hidden","true");s.classList.add("out");
+ const ms=parseFloat(getComputedStyle(s).animationDuration)*1000||0;ms?setTimeout(()=>s.remove(),ms+60):s.remove()},
+// 새로 읽기(refresh.js 의 reload)가 없거나 실패하면 그 주소로 간다
+go=async href=>{history.replaceState(history.state,"",href);if(typeof reload==="function")await reload()},
+open=a=>{const c=a.closest(".cell"),g=c?.closest(".cal"),day=c?.dataset.day;if(!day)return;
+ document.querySelectorAll("main .cal .cell.sel").forEach(x=>x.classList.remove("sel"));c.classList.add("sel");
+ if(!sheet){sheet=el("form","evadd evsheet",null,{"aria-label":"일정 추가"});const hd=el("div","evsh");
+  const x=el("button","evx",null,{type:"button","aria-label":"닫기"});x.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-x"/></svg>';hd.append(el("b"),x);
+  sheet.append(hd,el("input",null,null,{type:"text",name:"title",maxlength:"200",placeholder:"일정 추가 | 15:00 미팅","aria-label":"일정 추가",autocomplete:"off",enterkeyhint:"done"}),
+   el("p","parse",null,{role:"status"}),el("p","said",null,{role:"status"}));document.body.append(sheet)}
+ else if(sheet.dataset.day!==day)for(const p of sheet.querySelectorAll(".parse,.said"))p.textContent="";
+ sheet.dataset.day=day;sheet.dataset.today=g.dataset.today||day;if(g.dataset.tz){sheet.dataset.tz=g.dataset.tz;sheet.dataset.tzn=g.dataset.tzn}
+ sheet.querySelector(".evsh b").textContent=(a.getAttribute("aria-label")||day).split(",")[0];
+ // 누름 안에서 커서를 둬야 폰이 자판을 띄운다
+ const i=sheet.querySelector("input");i.focus({preventScroll:true});fit();
+ if(i.value.trim())i.dispatchEvent(new Event("input",{bubbles:true}));
+ go(a.href)},
+// 이웃 달 화면은 끌기 전에 미리 읽어 둔다(폰·아이패드로 열 때, 손가락이 닿을 때, 달을 넘긴 뒤). 끌기 시작한 뒤에 읽으면 손가락이 움직이는 동안
+// 옆이 비어 있다가 늦게 붙어 끊겨 보인다. 주소마다 한 번 읽고 10초 넘게 지난 것은 다시 읽되, 새 것이 올 때까지 옛 것을 쓴다. 못 읽은 것은 남기지 않는다
+fetchDoc=href=>{const x=docs.get(href);if(x&&(x.busy||Date.now()-x.at<10000))return x.p;
+ const y={at:Date.now(),doc:x?.doc||null,busy:true};docs.set(href,y);
+ y.p=fetch(href,{cache:"no-store"}).then(async r=>r.ok?new DOMParser().parseFromString(await r.text(),"text/html"):null).catch(()=>null)
+  .then(doc=>{y.busy=false;if(doc?.querySelector("main .cal")){y.doc=doc;attach()}else if(!y.doc)docs.delete(href);return y.doc});
+ return y.p},
+// 지금 달력과 [쪽, 주소](-1 이전 달, 1 다음 달)
+near=()=>{const c=document.querySelector("main .cal"),[prev,next]=document.querySelectorAll("main .calbar a.cb:not(.now)");
+ return c&&prev&&next?{c,to:[[-1,prev.href],[1,next.href]]}:null},
+ghostOf=(c,s)=>[...c.children].find(x=>x.classList.contains("calghost")&&+x.dataset.s===s),
+// 읽어 둔 이웃 달력(.calghost)을 양옆에 미리 붙여 둔다. 밀 때만 보인다(.moving). 미는 동안에는 붙은 것을 바꾸지 않는다
+attach=()=>{const n=near();if(!n)return;const moving=n.c.classList.contains("moving");
+ for(const [s,to] of n.to){const src=docs.get(to)?.doc?.querySelector("main .cal"),old=ghostOf(n.c,s);
+  if(!src||old&&(moving||old.dataset.to===to&&old.src===src))continue;
+  const g=document.importNode(src,true);g.classList.add("calghost");if(s<0)g.classList.add("prev");g.dataset.s=s;g.dataset.to=to;g.src=src;
+  g.setAttribute("aria-hidden","true");g.inert=true;g.querySelectorAll(".sel").forEach(x=>x.classList.remove("sel"));if(g.dataset.hi)layCal(g);old?old.replaceWith(g):n.c.append(g)}},
+prime=()=>{const n=near();if(!n)return;attach();for(const [,to] of n.to)fetchDoc(to)},
+coarse=()=>typeof matchMedia==="function"&&matchMedia("(any-pointer:coarse)").matches,
+// 달력을 dx 만큼 옮기고, 원래 자리 밖은 가린다
+put=(d,dx)=>{d.g.style.transform=`translateX(${dx}px)`;d.g.style.clipPath=`inset(-2px ${dx}px -2px ${-dx}px)`},
+// 전환이 끝나기를 기다린다(움직임 줄이기면 바로)
+settle=el=>new Promise(ok=>{const ms=parseFloat(getComputedStyle(el).transitionDuration)*1000||0;if(!ms)return ok();let t=0;
+ const f=e=>{if(e&&e.target!==el)return;clearTimeout(t);el.removeEventListener("transitionend",f);ok()};el.addEventListener("transitionend",f);t=setTimeout(f,ms+100)}),
+end=async e=>{const d=drag;if(!d||e.pointerId!==d.id)return;drag=null;if(!d.on)return;swiped=Date.now();
+ const w=d.g.getBoundingClientRect().width||1,fast=Math.abs(d.dx)>30&&Math.abs(d.dx)/Math.max(1,Date.now()-d.t)>0.5,
+  s=d.dx<0?1:-1,to=(near()?.to.find(x=>x[0]===s)||[])[1]||"";
+ if(e.type==="pointercancel"||!to||!(Math.abs(d.dx)>w*0.2||fast)){d.g.classList.remove("swiping");put(d,0);
+  await settle(d.g);if(drag)return;d.g.classList.remove("moving");d.g.style.transform="";d.g.style.clipPath="";return}
+ shut();turning=true;
+ try{const y=docs.get(to)||{p:fetchDoc(to)},doc=y.doc||await y.p;attach();
+  // 읽지 못했으면 예전처럼 그 주소로 간다
+  if(!doc?.querySelector("main .cal")||!ghostOf(d.g,s)){location.assign(to);return}
+  d.g.classList.remove("swiping");put(d,-s*w);await settle(d.g);
+  // 떠나는 달은 버리지 않고 돌아올 때의 옆 달로 쓴다(곧 새로 읽는다)
+  const m=document.querySelector("main").cloneNode(true),back=document.implementation.createHTMLDocument("");
+  m.querySelectorAll(".calghost").forEach(x=>x.remove());back.body.append(back.importNode(m,true));
+  history.replaceState(history.state,"",to);if(typeof reload==="function")await reload(false,null,doc);
+  if(d.g.isConnected){location.assign(to);return}
+  const b=(near()?.to.find(x=>x[0]===-s)||[])[1];if(b&&!docs.get(b)?.doc)docs.set(b,{at:0,doc:back,busy:false,p:Promise.resolve(back)});
+  prime();
+  // 오래전에 읽어 둔 화면이었으면 지금 것을 다시 읽어, 그사이 바뀐 일정이 있으면 바꿔 놓는다(밀거나 쓰는 중이 아닐 때)
+  if(Date.now()-(y.at||0)>=10000)fetchDoc(to).then(n=>{const a=n?.querySelector("main"),now=document.querySelector("main");
+   if(a&&now&&!drag&&!turning&&!sheet&&location.href===to&&a.innerHTML!==doc.querySelector("main")?.innerHTML&&typeof reload==="function")reload(false,null,n)})}
+ finally{turning=false}};
+lay();document.addEventListener("engram:reloaded",lay);
+addEventListener("pageshow",()=>{if(coarse())prime()});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){lay();if(coarse())prime()}});
+document.addEventListener("pointerdown",e=>{kind=e.pointerType||"";const t=e.target;
+ if(sheet&&!sheet.contains(t)&&!t?.closest?.(".dn")?.closest(".cal")&&!sheet.querySelector("input").value.trim())shut();
+ if(touchy()&&!turning)prime();
+ const g=touchy()&&e.isPrimary!==false&&!turning?t?.closest?.(".cal"):null;
+ drag=g?{g,id:e.pointerId,x:e.clientX,y:e.clientY,t:Date.now(),dx:0,on:false}:null},true);
+document.addEventListener("pointermove",e=>{const d=drag;if(!d||e.pointerId!==d.id)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;
+ if(!d.on){if(Math.abs(dy)>10&&Math.abs(dy)>=Math.abs(dx)){drag=null;return}if(Math.abs(dx)<10)return;d.on=true;d.g.classList.add("swiping","moving")}
+ d.dx=dx;put(d,dx)},{passive:true});
+document.addEventListener("pointerup",end,true);document.addEventListener("pointercancel",end,true);
+document.addEventListener("click",e=>{const t=e.target;
+ if(Date.now()-swiped<500&&t?.closest?.(".cal")){e.preventDefault();e.stopPropagation();return}
+ if(sheet&&t?.closest?.(".evx")){e.preventDefault();e.stopPropagation();return shut()}
+ const a=t?.closest?.(".dn");if(!a?.closest(".cal")||!touchy())return;e.preventDefault();e.stopPropagation();open(a)},true);
+document.addEventListener("keydown",e=>{if(sheet&&e.key==="Escape"&&sheet.contains(e.target)){e.preventDefault();e.stopPropagation();shut()}},true);
+if(typeof visualViewport==="object"&&visualViewport){visualViewport.addEventListener("resize",fit);visualViewport.addEventListener("scroll",fit)}})();
+// 노트 한 건 화면의 왼쪽 목록(2026-11-26). 넓은 화면(1200px~)에서만, 마지막으로 본 /notes 목록을 읽어 main 옆에 둔다.
+// 서버가 그리는 것은 그대로고 스크립트가 없으면 목록이 없을 뿐이다. 「목록」 단추로 접고, 접은 것은 기기에 남는다.
+(()=>{try{if(typeof matchMedia!=="function"||typeof sessionStorage!=="object"||typeof DOMParser!=="function")return;
+const K="notes-from",H="notes-list",W=matchMedia("(min-width:1200px)"),
+get=k=>{try{return sessionStorage.getItem(k)}catch{return null}},put=(k,v)=>{try{sessionStorage.setItem(k,v)}catch{}};
+if(location.pathname==="/notes"){put(K,location.pathname+location.search);put(H,"");return}
+const here=()=>document.querySelector(".sheet.doc");if(!here()||!W.addEventListener)return;
+let side=null,busy=false;
+const shut=()=>{try{return localStorage.getItem("nlist")==="0"}catch{return false}},
+paint=()=>{document.body.classList.toggle("nl",!!side&&!shut());const b=document.querySelector(".nlt");if(b)b.setAttribute("aria-pressed",String(!!side&&!shut()))},
+pick=html=>new DOMParser().parseFromString(html,"text/html").querySelector("ul.log"),
+fill=html=>{const ul=pick(html);if(!ul)return;
+ if(!side){side=document.createElement("aside");side.className="nlist";side.setAttribute("aria-label","노트 목록");document.querySelector("main").before(side)}
+ const top=document.createElement("a");top.className="nall";top.href=get(K)||"/notes";top.textContent="노트 전체";side.replaceChildren(top,document.importNode(ul,true));
+ for(const a of side.querySelectorAll("li a"))if(a.getAttribute("href")===location.pathname)a.setAttribute("aria-current","page");paint()},
+btn=()=>{const h=document.querySelector(".dochead");if(!h||h.querySelector(".nlt"))return;const b=document.createElement("button");b.setAttribute("type","button");b.className="nlt";b.textContent="목록";h.prepend(b);paint()},
+load=async()=>{if(!W.matches||!here())return;btn();const c=get(H);if(c)fill(c);if(busy)return;busy=true;
+ try{const r=await fetch(get(K)||"/notes",{headers:{Accept:"text/html"}});if(r.ok){const ul=pick(await r.text());if(ul){put(H,ul.outerHTML);fill(ul.outerHTML)}}}catch{}busy=false};
+document.addEventListener("click",e=>{if(!e.target?.closest?.(".nlt"))return;try{localStorage.setItem("nlist",shut()?"1":"0")}catch{}paint()});
+document.addEventListener("engram:reloaded",load);W.addEventListener("change",load);load()}catch{}})();

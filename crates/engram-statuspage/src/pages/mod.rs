@@ -1,0 +1,718 @@
+//! 화면을 그리는 함수들. 모듈(engram-core `module.rs`)이 가진 화면은 모듈 이름의 폴더(`agent/`, `manuscript/`, `work/`)에 둔다.
+//! 묶음 `d` 는 `Value` 사전이고, 그 안의 날짜(`lo`, `hi`)는 ISO 글자다.
+
+#[cfg(feature = "agent")]
+mod agent;
+mod board;
+mod bots;
+mod calendar;
+mod diff;
+mod feed;
+mod item;
+#[cfg(feature = "ledger")]
+mod ledger;
+mod lists;
+#[cfg(feature = "manuscript")]
+mod manuscript;
+mod notes;
+mod project;
+mod review;
+mod schedule;
+mod shell;
+mod status;
+#[cfg(feature = "work")]
+mod work;
+
+use std::cmp::Reverse;
+use std::fmt::Display;
+
+use engram_cli::render as cli;
+use engram_core::py::slice;
+use engram_core::{INBOX, ROUTINE, TRIAGE_TAG, json};
+use indexmap::{IndexMap, IndexSet};
+
+use crate::date::{self, Date};
+use crate::mdhtml;
+use crate::v::{R, Value, at, chars, crash, e, es, get, id_of, int_of, is, items, no_bidi, num, s_of, same, str_of, truthy};
+use crate::zone;
+
+#[cfg(feature = "agent")]
+pub use agent::*;
+pub use board::*;
+pub use bots::*;
+pub use calendar::*;
+pub(crate) use diff::diff_rows;
+pub use item::*;
+#[cfg(feature = "ledger")]
+pub use ledger::*;
+pub use lists::*;
+#[cfg(feature = "manuscript")]
+pub use manuscript::*;
+pub use notes::*;
+pub use project::*;
+pub use review::*;
+pub use schedule::*;
+pub use shell::*;
+pub use status::*;
+#[cfg(feature = "work")]
+pub use work::*;
+
+pub const ME: &str = "나";
+pub const ASKED: &str = "내가 시킴";
+pub const RETRO: &str = "회고";
+pub const CANVAS: &str = "캔버스";
+pub const OTHER_KINDS: [&str; 3] = ["client", "repo", "area"]; // /projects 에서 프로젝트 탭 말고 따로 받는 종류
+pub const HOMES: [&str; 3] = ["project", "client", "repo"]; // 일이 사는 곳. 영역은 사는 곳이 아니라 따로 붙인다
+const NO_HOME: &str = "프로젝트 없음";
+const NOTE_TYPES: [&str; 4] = [RETRO, "메모", "지식", "작업일지"];
+const NOTE_CHIPS: [&str; 3] = ["메모", "지식", "작업일지"]; // 회고는 노트 화면이 아니라 /retro 에 있다
+const IMPORT_NOTE_TYPE: &str = "볼트 노트";
+const LONG_BODY: &str = "본문이 길어 화면에서는 수정할 수 없어요. 봇이나 CLI로 수정해 주세요.";
+const SAID: &str = r#"<p class="said" role="status"></p>"#;
+const SUBKINDS: [(&str, &str); 4] = [("project", "프로젝트"), ("area", "영역"), ("client", "거래처"), ("repo", "저장소")];
+/// /projects 의 이름. 프로젝트, 영역, 거래처, 저장소를 다 아우른다(메뉴, 칸, 제목).
+pub const KINDS_PAGE: &str = "분류";
+const TASK_STATUSES: [&str; 4] = ["todo", "blocked", "done", "cancelled"];
+const CARRY_SHOW: i128 = 1;
+const CARRY_WARN: i128 = 3;
+/// AI 엔진·effort 의 보이는 이름. AI 담당 화면(agent)과 원고 「맡기기」(manuscript)가 같이 쓴다. 엔진 값은 API(`engram-api` 의 agent.rs)와 같다.
+#[cfg(any(feature = "agent", feature = "manuscript"))]
+pub const AI_ENGINES: [(&str, &str); 4] = [("off", "끔"), ("grok", "그록"), ("claude", "Claude"), ("gemini", "Gemini")];
+#[cfg(any(feature = "agent", feature = "manuscript"))]
+const EFFORT_NAMES: [(&str, &str); 4] = [("low", "낮음"), ("medium", "보통"), ("high", "높음"), ("max", "최대")];
+
+#[cfg(any(feature = "agent", feature = "manuscript"))]
+pub fn engine_name(m: &str) -> &str {
+    AI_ENGINES.iter().find(|s| s.0 == m).map_or(m, |s| s.1)
+}
+
+#[cfg(any(feature = "agent", feature = "manuscript"))]
+pub fn effort_name(m: &str) -> &str {
+    EFFORT_NAMES.iter().find(|s| s.0 == m).map_or(m, |s| s.1)
+}
+
+pub const NAV_ICONS: [(&str, &str); 16] = [
+    ("/", "layout-dashboard"),
+    ("/inbox", "inbox"),
+    ("/tasks", "list-todo"),
+    ("/events", "calendar"),
+    ("/notes", "file-text"),
+    ("/retro", "notebook-pen"),
+    ("/tags", "tag"),
+    ("/write", "book-open"),
+    ("/projects", "folder"),
+    ("/canvas", "layout-grid"),
+    ("/dev", "git-branch"),
+    ("/routines", "repeat"),
+    ("/bots", "bot"),
+    ("/ai", "sparkles"),
+    ("/ledger", "wallet"),
+    ("/status", "activity"),
+];
+/// 기호, 이름, 칸 이름.
+const GLYPHS: [(&str, &str, &str); 7] = [
+    ("•", "할 일", "open"),
+    ("×", "완료", "done"),
+    ("•", "취소", "dropped"),
+    (">", "밀림", "carried"),
+    ("<", "미래로 옮김", "future"),
+    ("○", "일정", "event"),
+    ("–", "노트", "note"),
+];
+
+fn glyph(key: &str) -> R<(&'static str, &'static str, &'static str)> {
+    GLYPHS.iter().find(|g| g.2 == key).copied().ok_or_else(|| crash(format!("KeyError: {key}")))
+}
+
+fn mark_of(cell: &str) -> R<&'static str> {
+    Ok(match cell {
+        "done" => "×",
+        "missed" => "놓침",
+        "due" => "•",
+        "free" | "none" => "",
+        k => return Err(crash(format!("KeyError: {k}"))),
+    })
+}
+
+fn overall(s: &Value) -> R<&'static str> {
+    match s_of(at(s, "overall")?)? {
+        "정상" => Ok("ok"),
+        "주의" => Ok("warn"),
+        "멈춤" => Ok("stop"),
+        k => Err(crash(format!("KeyError: {k}"))),
+    }
+}
+
+/// `d + timedelta(days=n)`. 1~9999년을 벗어나면 OverflowError 다.
+fn plus(d: Date, n: i64) -> R<Date> {
+    let got = d.plus(n);
+    if (1..=9999).contains(&got.y) { Ok(got) } else { Err(crash("OverflowError: date value out of range")) }
+}
+
+/// `d[k]` 를 날짜로.
+fn day_at(d: &Value, k: &str) -> R<Date> {
+    Date::of(s_of(at(d, k)?)?)
+}
+
+/// `datetime.fromisoformat(v).astimezone(KST).date()`.
+fn stamp_day(v: &Value) -> R<Date> {
+    Ok(date::here_of(s_of(v)?).ok_or_else(|| crash("ValueError: 시각"))?.date)
+}
+
+/// `(v or default)`.
+fn text_or(v: &Value, default: &str) -> R<String> {
+    Ok(if truthy(v) { s_of(v)?.to_owned() } else { default.to_owned() })
+}
+
+/// `html.escape(v or "")`.
+fn es_or(v: &Value) -> R<String> {
+    Ok(e(&text_or(v, "")?))
+}
+
+/// `str(v or "")`.
+fn str_or(v: &Value) -> String {
+    if truthy(v) { str_of(v) } else { String::new() }
+}
+
+/// `(v or "")[:5]`.
+fn head5(v: &Value) -> R<String> {
+    Ok(slice(&text_or(v, "")?, 0, 5))
+}
+
+/// `cli.md(s[:10])`.
+fn md10(iso: &Value) -> R<String> {
+    cli::md(&Value::Str(slice(s_of(iso)?, 0, 10)))
+}
+
+fn md_day(d: Date) -> String {
+    format!("{}/{}", d.m, d.d)
+}
+
+fn weekday_of(d: Date) -> &'static str {
+    cli::DAYS[d.weekday() as usize]
+}
+
+/// `sep.join(v)`. 글이 아닌 칸이 있으면 TypeError 다.
+fn joined(v: &Value, sep: &str) -> R<String> {
+    Ok(items(v)?.iter().map(s_of).collect::<R<Vec<_>>>()?.join(sep))
+}
+
+/// `sep.join(filter(None, parts))`.
+fn some_of(parts: &[&str], sep: &str) -> String {
+    parts.iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(sep)
+}
+
+/// `sorted(rows, key=key)`. 안정 정렬이다. `reverse=True` 는 `Reverse` 키로 쓴다. 같은 키끼리는 넣은 순서 그대로다.
+fn sort_keyed<T, K: Ord>(rows: Vec<T>, key: impl Fn(&T) -> R<K>) -> R<Vec<T>> {
+    let mut keyed = rows.into_iter().map(|r| Ok((key(&r)?, r))).collect::<R<Vec<_>>>()?;
+    keyed.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(keyed.into_iter().map(|x| x.1).collect())
+}
+
+/// `d.get(k, default)` 인 정수.
+fn int_get(d: &Value, k: &str, default: i128) -> R<i128> {
+    match cli::get_key(d, k)? {
+        Some(v) => num(v),
+        None => Ok(default),
+    }
+}
+
+pub fn short_time(iso: &Value) -> R<String> {
+    if !truthy(iso) {
+        return Ok("없음".to_owned());
+    }
+    Ok(match date::here_of(s_of(iso)?) {
+        Some(t) => format!("{:02}/{:02} {}", t.date.m, t.date.d, t.hm()),
+        None => "읽기 실패".to_owned(),
+    })
+}
+
+/// 장애 띠. 대시보드에만 있던 장애 알약(열린 장애만)을 대신한다. 문제가 없으면 빈 글이다. 첫 문제를 적고 나머지는 수로 줄인다. 누르면 시스템 화면으로 간다.
+pub fn alarm_strip(alarms: &[String]) -> String {
+    let Some(first) = alarms.first() else { return String::new() };
+    let rest = if alarms.len() > 1 { format!(" 외 {}건", alarms.len() - 1) } else { String::new() };
+    format!(r#"<a class="alarm" href="/status" role="status"><b>시스템 확인 필요</b><span>{}{rest}</span></a>"#, e(first))
+}
+
+/// 불러오지 못한 자리. 「없음」(빈 상태)과 달리 눈에 띄게 그리고 「다시 시도」를 둔다(2026-11-27).
+/// 「다시 시도」는 지금 주소를 다시 여는 링크라 스크립트가 없어도 된다.
+pub fn unread(what: &str) -> String {
+    format!(r#"<p class="unread" role="status">{what} <a href="">다시 시도</a></p>"#)
+}
+
+pub fn icon(name: &str) -> String {
+    format!(r##"<svg class="i" aria-hidden="true"><use href="#i-{name}"/></svg>"##)
+}
+
+pub fn nav_icon(href: &str) -> String {
+    icon(NAV_ICONS.iter().find(|x| x.0 == href).map_or("puzzle", |x| x.1))
+}
+
+fn mark_html(cell: &str) -> R<String> {
+    // 놓침은 기호 없이 빈 칸에 색만 둔다(동그라미는 일정 전용). 좁은 표 칸이라 글자는 title 로
+    Ok(if cell == "missed" { r#"<span class="miss" title="놓침" aria-label="놓침"></span>"#.to_owned() } else { e(mark_of(cell)?) })
+}
+
+fn weekday(iso: &str) -> R<&'static str> {
+    Ok(weekday_of(Date::of(iso)?))
+}
+
+pub fn day_label(iso: &str) -> R<String> {
+    let d = Date::of(iso)?;
+    Ok(format!("{}월 {}일 {}요일", d.m, d.d, weekday_of(d)))
+}
+
+/// `pages.who`. 사람 이름이 글이 아니면 그 값 그대로 돌아온다. `join` 은 끊기고 f-string 은 `None` 을 쓴다.
+pub fn who(actor: &Value, said_by: Option<&Value>, owner: &Value) -> Value {
+    if actor != owner && !said_by.is_some_and(|s| is(s, "user")) {
+        return actor.clone();
+    }
+    Value::Str(cli::who(actor, said_by, owner, ME))
+}
+
+fn who_of(it: &Value, k: &str, said: &str, owner: &Value) -> R<Value> {
+    Ok(who(at(it, k)?, Some(get(it, said)?), owner))
+}
+
+pub fn made_line(it: &Value, owner: &Value, today: Date) -> R<String> {
+    let (stamp, by) = (get(it, "occurred_at")?, get(it, "created_by")?);
+    if !(truthy(stamp) && truthy(by)) {
+        return Ok(String::new());
+    }
+    let made = stamp_day(stamp)?;
+    let ago = today.since(made);
+    let when = if ago > 0 { format!("{ago}일 전") } else { "오늘".to_owned() };
+    let name = who(by, Some(get(it, "said_by")?), owner);
+    Ok(format!("{}/{} 만든 날 | {when} | {}", made.m, made.d, s_of(&name)?))
+}
+
+fn asked(n: i128) -> String {
+    if n != 0 { format!(" | {ASKED} {n}") } else { String::new() }
+}
+
+fn asked_today(groups: &Value) -> R<String> {
+    let mut n = 0;
+    for g in items(groups)? {
+        n += int_get(g, "asked_today", 0)?;
+    }
+    Ok(asked(n))
+}
+
+fn item_a(it: &Value) -> R<String> {
+    Ok(format!(r#"<a href="/item/{}">{}</a>"#, str_of(at(it, "id")?), es(it, "title")?))
+}
+
+/// 전체 가운데 얼마인지 보이는 가로 막대. 화면 정책이 인라인 style 을 막아 길이는 SVG 속성으로 넣는다.
+/// 숫자는 늘 옆 글자에 있어 막대는 읽어 주지 않는다. 0 이 아니면 한 칸은 보이게 한다.
+fn bar(n: i128, of: i128) -> String {
+    let pct = if n <= 0 || of <= 0 { 0 } else { (n * 100 / of).clamp(1, 100) };
+    format!(
+        r#"<svg class="gauge" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="t" width="100" height="4"/><rect width="{pct}" height="4"/></svg>"#
+    )
+}
+
+/// 값들의 흐름을 보이는 꺾은선. 가장 큰 값이 맨 위다. 전부 0 이거나 값이 하나면 그리지 않는다.
+fn spark(vals: &[i128]) -> String {
+    let top = vals.iter().copied().max().unwrap_or(0);
+    if vals.len() < 2 || top <= 0 {
+        return String::new();
+    }
+    let said = format!("최근 {}일 {}", vals.len(), vals.iter().map(i128::to_string).collect::<Vec<_>>().join(", "));
+    let step = 60 / (vals.len() as i128 - 1);
+    let points: Vec<String> =
+        vals.iter().enumerate().map(|(i, v)| format!("{},{}", i as i128 * step, 15 - (*v).max(0) * 14 / top)).collect();
+    format!(
+        r#"<svg class="spark" viewBox="0 0 60 16" preserveAspectRatio="none" role="img" aria-label="{said}"><title>{said}</title><polyline points="{}"/></svg>"#,
+        points.join(" ")
+    )
+}
+
+/// 날짜별 값 목록의 끝 일곱 날.
+fn last7(v: &Value) -> R<Vec<i128>> {
+    let all = items(v)?;
+    all[all.len().saturating_sub(7)..].iter().map(num).collect()
+}
+
+fn mark_as(text: &str, cls: &str) -> String {
+    format!(r#"<span class="{}">{}</span>"#, some_of(&["badge", cls], " "), e(text))
+}
+
+fn mark(text: &str) -> String {
+    mark_as(text, "")
+}
+
+fn tm(text: &str) -> String {
+    if text.is_empty() { String::new() } else { format!(r#"<span class="tm">{}</span>"#, e(text)) }
+}
+
+fn typ(kind: &str) -> String {
+    let kind = no_bidi(kind);
+    if kind.is_empty() { String::new() } else { format!(r#"<span class="typ">{}</span>"#, e(&kind)) }
+}
+
+fn note_kind(tags: &Value) -> R<String> {
+    let list = items(tags)?;
+    if let Some(Value::Str(t)) = list.iter().find(|t| NOTE_TYPES.iter().any(|n| is(t, n))) {
+        return Ok(t.clone());
+    }
+    Ok(match list.first() {
+        Some(t) => s_of(t)?.to_owned(),
+        None => String::new(),
+    })
+}
+
+/// 없는 항목 번호는 `Value::Null` 로 준다.
+fn bujo_li(key: Option<&str>, title: &str, badge: &str, lead: &str, sub: &str, id: &Value, extra: &str) -> R<String> {
+    let (mark_glyph, cls) = match key {
+        Some(k) => {
+            let g = glyph(k)?;
+            (g.0, g.2)
+        }
+        None => ("", ""),
+    };
+    let cls = some_of(&[cls, extra], " ");
+    let mut attr = if cls.is_empty() { String::new() } else { format!(r#" class="{cls}""#) };
+    if !matches!(id, Value::Null) {
+        attr += &format!(r#" data-id="{}" tabindex="0""#, int_of(id)?);
+    }
+    let badge = if badge.is_empty() { "<span></span>" } else { badge };
+    Ok(format!(r#"<li{attr}><span class="g">{}</span><span>{lead}{title}{sub}</span>{badge}</li>"#, e(mark_glyph)))
+}
+
+/// 일간 할 일 제목 뒤. 프로젝트가 있으면 그 이름, 없으면 영역 이름. 둘 다 없으면 비운다. 봇 이름은 넣지 않는다.
+/// 일이 놓인 곳의 이름. 프로젝트가 있으면 프로젝트, 없으면 영역이다.
+fn place_of(it: &Value) -> R<&Value> {
+    let project = get(it, "project")?;
+    Ok(if truthy(project) { project } else { get(it, "area")? })
+}
+
+fn project_tag(it: &Value) -> R<String> {
+    let place = place_of(it)?;
+    Ok(if truthy(place) { format!(r#" <span class="pj">{}</span>"#, e(s_of(place)?)) } else { String::new() })
+}
+
+fn counted(it: &Value) -> R<bool> {
+    Ok(int_get(it, "moves", 0)? >= CARRY_SHOW)
+}
+
+fn task_row(key: &str, it: &Value, badge: &str, tick: bool, project: bool) -> R<String> {
+    let tag = if project { project_tag(it)? } else { String::new() };
+    if !tick {
+        return bujo_li(Some(key), &(es(it, "title")? + &tag), badge, "", "", at(it, "id")?, "");
+    }
+    let (_, name, cls) = glyph(key)?;
+    let (op, label, pressed) = match key {
+        "done" => ("reopen", "다시 열기", "true"),
+        "dropped" => ("reopen", "다시 열기", "false"),
+        _ => ("done", "완료", "false"),
+    };
+    let btn = format!(r#"<button type="button" class="tick" data-op="{op}" aria-pressed="{pressed}" aria-label="{label}"></button>"#);
+    let late = if key == "carried" && !counted(it)? { format!(r#"<span class="late">{}</span>"#, e(name)) } else { String::new() };
+    let badge = if badge.is_empty() { "<span></span>" } else { badge };
+    Ok(format!(
+        r#"<li class="{cls}" data-id="{}" tabindex="0">{btn}<span>{}{late}{tag}</span>{badge}</li>"#,
+        id_of(it, "id")?,
+        es(it, "title")?
+    ))
+}
+
+/// 더하기 칸이 띄어쓰기까지 이름으로 읽고 후보로 내도록 건네는 이름들. 최근에 쓴 곳이 앞이다. 인박스 줄(id 없음)은 뺀다.
+pub fn project_names(projects: &Value, kinds: &[&str]) -> R<Vec<String>> {
+    let mut rows = Vec::new();
+    if truthy(projects) {
+        for k in kinds {
+            let got = get(projects, k)?;
+            if truthy(got) {
+                for r in items(got)? {
+                    if !matches!(get(r, "id")?, Value::Null) {
+                        rows.push(r);
+                    }
+                }
+            }
+        }
+    }
+    let rows = sort_keyed(rows, |r| Ok(Reverse(text_or(get(r, "last_at")?, "")?)))?;
+    let names = rows.iter().map(|r| Ok(s_of(at(r, "name")?)?.to_owned())).collect::<R<IndexSet<_>>>()?;
+    Ok(names.into_iter().collect())
+}
+
+/// 할 일 더하기 칸. project 가 있으면(프로젝트 페이지) +이름 없이 쓴 할 일이 그 프로젝트로 간다.
+fn add_form(day: Option<&str>, today: Date, projects: &Value, project: Option<&Value>) -> R<String> {
+    let label = match project {
+        Some(p) => format!("이 {}에 할 일 추가", if is(get(p, "subkind")?, "area") { "영역" } else { "프로젝트" }),
+        None if day.is_some_and(|d| !d.is_empty()) => "할 일 추가 | 내일 +프로젝트".to_owned(),
+        None => format!("{INBOX}에 추가"),
+    };
+    let mut known = String::new();
+    for (k, names) in [("names", project_names(projects, &HOMES)?), ("areas", project_names(projects, &["area"])?)] {
+        if !names.is_empty() {
+            let list = Value::List(names.into_iter().map(Value::Str).collect());
+            known += &format!(r#" data-{k}="{}""#, e(&json::dumps(&list, false, false)));
+        }
+    }
+    let pin = match project {
+        Some(p) => format!(r#" data-pid="{}" data-pname="{}""#, id_of(p, "id")?, es(p, "name")?),
+        None => String::new(),
+    };
+    Ok(format!(
+        r#"<form class="add fields" data-day="{}" data-today="{today}"{known}{pin}><input type="text" name="title" maxlength="200" placeholder="{label}" aria-label="{label}"><p class="hints"></p><p class="parse" role="status"></p>{SAID}</form>"#,
+        day.unwrap_or("")
+    ))
+}
+
+fn log(rows: &[String], empty: &str) -> String {
+    if rows.is_empty() { format!(r#"<p class="m">{empty}</p>"#) } else { format!(r#"<ul class="log">{}</ul>"#, rows.concat()) }
+}
+
+/// 「전체 ›」처럼 다음 화면으로 가는 이름. 끝 기호를 아이콘으로 그린다.
+fn go_label(text: &str) -> String {
+    match text.strip_suffix(" >") {
+        Some(name) => e(name) + &icon("chevron-right"),
+        None => e(text),
+    }
+}
+
+/// `card` 의 이름 인자들. 안 주면 기본값이다.
+#[derive(Default)]
+struct Opt<'a> {
+    href: Option<&'a str>,
+    link: Option<&'a str>,
+    head_href: Option<&'a str>,
+    tally: &'a str,
+    anchor: &'a str,
+    bare: bool,
+}
+
+const SETTINGS: Opt = Opt { href: Some("/routines"), link: Some("설정 >"), head_href: None, tally: "", anchor: "", bare: false };
+
+fn card(kind: &str, title: &str, count: impl Display, rows: &str) -> String {
+    card_opt(kind, title, count, rows, Opt::default())
+}
+
+/// `card("kind", ..., bare=True)`. 제목 줄 없이 페이지 머리가 수를 든다.
+fn bare(kind: &str, rows: &str) -> String {
+    card_opt(kind, "", "", rows, Opt { bare: true, ..Opt::default() })
+}
+
+fn to(href: &str) -> Opt<'_> {
+    Opt { href: Some(href), ..Opt::default() }
+}
+
+/// 카드 하나. bare 면 제목 줄을 그리지 않는다(페이지 제목과 같은 말이 두 번 보이지 않게, page_head 가 수를 든다).
+fn card_opt(kind: &str, title: &str, count: impl Display, rows: &str, o: Opt<'_>) -> String {
+    let anchor = if o.anchor.is_empty() { String::new() } else { format!(r#" id="{}""#, e(o.anchor)) };
+    if o.bare {
+        return format!(r#"<section class="card {kind}"{anchor}>{rows}</section>"#);
+    }
+    let more =
+        o.href.map_or(String::new(), |h| format!(r#"<a class="more" href="{}">{}</a>"#, e(h), go_label(o.link.unwrap_or("더보기 >"))));
+    let mut heading = format!(r#"{} <span class="c">{}</span>"#, e(title), e(&count.to_string()));
+    if let Some(h) = o.head_href {
+        heading = format!(r#"<a href="{}">{heading}</a>"#, e(h));
+    }
+    let side = if o.tally.is_empty() { String::new() } else { format!(r#"<span class="tally">{}</span>"#, e(o.tally)) };
+    format!(r#"<section class="card {kind}"{anchor}><h2>{heading}{side}{more}</h2>{rows}</section>"#)
+}
+
+/// 목록 페이지의 머리. 제목 옆에 그 페이지 카드의 수를 단다(카드는 제목 줄 없이 bare 로).
+fn page_head(title: &str, count: impl Display) -> String {
+    let count = count.to_string();
+    let c = if count.is_empty() { String::new() } else { format!(r#" <span class="c">{}</span>"#, e(&count)) };
+    format!(r#"<div class="head"><h1>{}</h1>{c}</div>"#, e(title))
+}
+
+/// 노트 목록·찾기의 미리보기 한 줄. 링크와 마크다운 표기는 글자만 두고, 제목을 되풀이하는 앞부분은 낱말이 끝나는 자리에서만 뗀다
+/// (봇 노트 제목은 본문 첫 줄을 자른 것이다).
+fn ex_span(it: &Value) -> R<String> {
+    let ex = at(it, "excerpt")?;
+    if !truthy(ex) {
+        return Ok(String::new());
+    }
+    let ex = mdhtml::plain_line(&mdhtml::wiki_plain(s_of(ex)?));
+    let title = get(it, "title")?;
+    let title = if truthy(title) { s_of(title)? } else { "" };
+    let cut = title.strip_suffix("...").or_else(|| title.strip_suffix('\u{2026}')).unwrap_or(title); // 말줄임표만. 앞 마침표는 본문이다
+    let rest = match ex.strip_prefix(cut) {
+        Some(r) if !cut.is_empty() && !r.starts_with(char::is_alphanumeric) => r.trim_start(),
+        _ => &ex,
+    };
+    Ok(if rest.is_empty() { String::new() } else { format!(r#"<span class="ex">{}</span>"#, e(rest)) })
+}
+
+fn render_cut(it: &Value) -> R<String> {
+    Ok(mdhtml::render(s_of(at(it, "body")?)?, None, false, truthy(get(it, "body_cut")?), "..."))
+}
+
+pub fn note_li(it: &Value, owner: &Value, when: Option<String>) -> R<String> {
+    let first = match when.filter(|w| !w.is_empty()) {
+        Some(w) => w,
+        None => cli::hm(at(it, "occurred_at")?)?,
+    };
+    let name = who_of(it, "created_by", "said_by", owner)?;
+    let mut meta = vec![first, s_of(&name)?.to_owned()];
+    for t in items(at(it, "tags")?)? {
+        meta.push(s_of(t)?.to_owned());
+    }
+    let body = if truthy(at(it, "body")?) { format!(r#"<div class="md">{}</div>"#, render_cut(it)?) } else { String::new() };
+    Ok(format!(r#"<li>{} <span class="m">{}</span>{body}</li>"#, item_a(it)?, e(&meta.join(" | "))))
+}
+
+fn listed<T>(rows: &[T], li: impl Fn(&T) -> R<String>, empty: &str) -> R<String> {
+    if rows.is_empty() {
+        return Ok(format!(r#"<p class="m">{empty}</p>"#));
+    }
+    Ok(format!("<ul>{}</ul>", rows.iter().map(li).collect::<R<Vec<_>>>()?.concat()))
+}
+
+/// 일정 줄의 날. 여러 날 일정은 걸친 날마다 줄이 오고 그 줄의 날이 `on` 이다. 하루 일정은 `day` 다.
+fn ev_on(ev: &Value) -> R<&str> {
+    let on = get(ev, "on")?;
+    s_of(if truthy(on) { on } else { at(ev, "day")? })
+}
+
+/// 전날부터 이어지는 여러 날 일정의 줄인가.
+fn ev_cont(ev: &Value) -> R<bool> {
+    Ok(matches!(cli::multi_day(ev)?, Some((n, _)) if n > 1))
+}
+
+/// 하루 안 차례: 이어지는 일정이 먼저, 그다음 시작 시각(없으면 종일이 먼저), 번호.
+fn ev_key(ev: &Value) -> R<(String, i128)> {
+    let start = if ev_cont(ev)? { String::new() } else { text_or(at(ev, "starts_at")?, "")? };
+    Ok((start, num(at(ev, "id")?)?))
+}
+
+/// 일정 시각 칸 글. 하루 일정은 시작 시각만(없으면 빈 글), 여러 날 일정은 `cli::span` 이다(15:00~, 종일, ~11:00).
+fn ev_lead(ev: &Value) -> R<String> {
+    if cli::multi_day(ev)?.is_some() { cli::span(ev) } else { head5(at(ev, "starts_at")?) }
+}
+
+/// 제목 뒤 여러 날 표시(` (~12/13 11:00)`, ` (2/3일째)`, ` (끝)`)와 반복 규칙(`매주 월·수`). 한 번짜리 하루 일정은 빈 글이다.
+fn ev_tail(ev: &Value) -> R<String> {
+    let t = cli::span_tail(ev)?;
+    let mut out = if t.is_empty() { String::new() } else { format!(r#"<span class="evspan">{}</span>"#, e(&t)) };
+    if let Some(rule) = cli::repeat_of(ev)? {
+        out += &format!(r#"<span class="evspan">{}</span>"#, e(&cli::repeat_text(rule)?));
+    }
+    Ok(out + &ev_zone(ev)?)
+}
+
+/// 시각 일정의 시간대 표시. 집이 아닌 곳의 일정에는 그곳 이름을 늘 적고, 집 일정에는 기기가 다른 곳에 있을 때만 적는다.
+/// 기기의 시각으로 바꾼 값(「여기 12:00」)은 zone.js 가 `data-at`(그 일정의 벽시계)·`data-tz` 를 읽어 곁들인다. 종일 일정은 빈 글이다.
+fn ev_zone(ev: &Value) -> R<String> {
+    let start = get(ev, "starts_at")?;
+    if !truthy(start) {
+        return Ok(String::new());
+    }
+    let tz = match get(ev, "tz")? {
+        Value::Str(z) if z != zone::HOME && zone::shaped(z) => z.as_str(),
+        _ if zone::away().is_some() => zone::HOME,
+        _ => return Ok(String::new()),
+    };
+    Ok(format!(
+        r#"<span class="evspan evz" data-at="{}T{}" data-tz="{tz}">{}</span>"#,
+        es(ev, "day")?,
+        e(&head5(start)?),
+        e(&zone::word(tz))
+    ))
+}
+
+fn event_li(it: &Value) -> R<String> {
+    let span = cli::span(it)?;
+    let lead = tm(if span.is_empty() { "종일" } else { &span }) + " ";
+    bujo_li(Some("event"), &item_a(it)?, "", &lead, &ev_tail(it)?, &Value::Null, "")
+}
+
+pub fn change_line(c: &Value, owner: &Value) -> R<String> {
+    let when = at(c, "received_at")?;
+    let kind = at(c, "type")?;
+    if is(kind, "purge") {
+        let by = str_of(&who(at(c, "purged_by")?, None, owner));
+        let n = str_of(at(c, "items")?);
+        let reason = str_of(at(c, "reason")?);
+        if cli::get_key(c, "what")?.is_some() {
+            let done = if is(at(c, "what")?, "item") {
+                format!("항목 {n}개 완전 삭제")
+            } else {
+                format!("항목 {n}개 변경 기록 지움")
+            };
+            return Ok(format!("{} {done} | 지운 사람 {by} | 이유 {reason}", cli::hm(when)?));
+        }
+        return Ok(format!(
+            "{} 원문 #{} 지워짐 | 항목 {n}개 | 지운 사람 {by} | 이유 {reason}",
+            cli::hm(when)?,
+            str_of(at(c, "document_id")?)
+        ));
+    }
+    if is(kind, "run") {
+        return Ok(format!(
+            "{} {} | {} {} {}",
+            cli::hm(when)?,
+            str_of(at(c, "actor")?),
+            str_of(at(c, "title")?),
+            str_of(at(c, "label")?),
+            str_of(at(c, "n")?)
+        ));
+    }
+    cli::change_line(c, owner, ME)
+}
+
+fn change_li(c: &Value, owner: &Value, badge: &str) -> R<String> {
+    Ok(format!("<li>{}{badge}</li>", e(&format!("{} {}", md10(at(c, "received_at")?)?, change_line(c, owner)?))))
+}
+
+/// 기기가 집이 아닌 곳에 있을 때 일정 더하기 칸과 달력에 다는 속성(그곳 시간대와 이름). 집이면 빈 글이다.
+fn away_attrs() -> String {
+    zone::away().map(|z| format!(r#" data-tz="{}" data-tzn="{}""#, e(&z), e(&zone::word(&z)))).unwrap_or_default()
+}
+
+/// 일정 더하기 칸. 「내일 15:00 원장님 미팅」처럼 날짜·시각·이름을 한 줄로 읽는다. 날짜가 없으면 칸의 날이다.
+/// 기기가 집이 아닌 곳에 있으면 시각을 그곳 시각으로 읽는다(`data-tz`, 시각 있는 일정에만 붙는다). 바꾸려면 일정의 「시간대」 칸에서 고친다.
+pub fn ev_form(day: Date, today: Date) -> String {
+    let tz = away_attrs();
+    format!(
+        r#"<form class="evadd fields" data-day="{day}" data-today="{today}"{tz}><input type="text" name="title" maxlength="200" placeholder="일정 추가 | 15:00 미팅" aria-label="일정 추가"><p class="parse" role="status"></p>{SAID}</form>"#
+    )
+}
+
+fn tag_spans<'a>(tags: impl IntoIterator<Item = &'a Value>) -> R<String> {
+    tags.into_iter().map(|t| Ok(format!(r#" <span class="tag">{}</span>"#, e(s_of(t)?)))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spark_is_a_line_scaled_to_its_largest_value() {
+        // 일곱 값이 가로 0~60 에 고르게, 가장 큰 값이 맨 위(1), 0 이 맨 아래(15)다
+        let want = r#"<svg class="spark" viewBox="0 0 60 16" preserveAspectRatio="none" role="img" aria-label="최근 7일 0, 7, 14, 7, 0, 0, 14"><title>최근 7일 0, 7, 14, 7, 0, 0, 14</title><polyline points="0,15 10,8 20,1 30,8 40,15 50,15 60,1"/></svg>"#;
+        assert_eq!(spark(&[0, 7, 14, 7, 0, 0, 14]), want);
+        assert_eq!(spark(&[0, 0, 0]), "", "전부 0 이면 그리지 않는다");
+        assert_eq!(spark(&[5]), "", "값이 하나면 선이 아니다");
+    }
+
+    #[test]
+    fn bar_is_an_svg_whose_length_is_an_attribute() {
+        // 화면 정책이 인라인 style 을 막아 길이는 SVG 속성이다
+        let want = r#"<svg class="gauge" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="t" width="100" height="4"/><rect width="25" height="4"/></svg>"#;
+        assert_eq!(bar(1, 4), want);
+        assert!(bar(9, 4).contains(r#"<rect width="100" height="4"/>"#), "넘치면 가득 찬 막대다");
+        assert!(bar(1, 1000).contains(r#"<rect width="1" height="4"/>"#), "0 이 아니면 한 칸은 보인다");
+        assert!(bar(0, 0).contains(r#"<rect width="0" height="4"/>"#));
+    }
+
+    #[test]
+    fn python_rules_that_tests_do_not_reach() {
+        assert_eq!(parse_month("٢٠٢٦-١١"), Date::new(2026, 11, 1));
+        assert!(parse_month("2026-13").is_none() && parse_month("0001-01").is_none() && parse_month("2026-1").is_none());
+        assert!(plus(Date::new(9999, 12, 31).unwrap(), 1).is_err());
+        let saved = Value::List(vec![Value::str("c"), Value::str("b"), Value::str("c")]);
+        assert_eq!(in_order(vec!["a", "b", "c"], &saved, |r| r).unwrap(), ["b", "a", "c"]); // 고정한 기대값
+    }
+
+    #[test]
+    fn no_script_means_none() {
+        let (page, policy) = doc("t", "", "", Doc { refresh: false, seen: false, ..Doc::default() });
+        assert!(policy.contains("script-src 'none'") && !page.contains("<script>"));
+    }
+}

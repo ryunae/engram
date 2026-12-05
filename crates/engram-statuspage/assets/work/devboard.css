@@ -1,0 +1,97 @@
+/* 개발 보드(/dev?repo=). artiboard 의 배치를 Engram 토큰으로 그린다 */
+/* 머리: 고르기로 돌아가기(작게) → 저장소 이름(크게)과 git 줄 → 다른 저장소 확인 대기(알림 칸) */
+.dbback{display:inline-block;margin:0 0 6px;font-size:var(--fs-s);color:var(--text-2);text-decoration:none}
+@media (hover:hover){.dbback:hover{color:var(--text-1)}}
+.dbtop{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin:0 0 10px}
+.dbtop h1{margin:0}
+.dbgit{color:var(--text-2);font-size:var(--fs-s)}
+.dbcheck{margin:0 0 14px;padding:7px 12px;border:1px solid var(--line-2);border-left:3px solid var(--warn);border-radius:var(--r-s);font-size:var(--fs-s);color:var(--text-2)}
+/* 고르기 화면(/dev): 저장소 카드 */
+.dbcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-top:14px}
+.dbcard{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line-2);border-radius:var(--r-m);background:var(--bg-raised);color:inherit;text-decoration:none}
+@media (hover:hover){.dbcard:hover{border-color:var(--link)}}
+.dbcard b{font-size:var(--fs-l);font-weight:600}
+.dbcard span{font-size:var(--fs-s);color:var(--text-2)}
+.dbcard span.attn{color:var(--warn)}
+.dbcard small{font-size:var(--fs-xs);color:var(--text-2)}
+#db{position:relative}
+#dbbar{margin:4px 0 16px}
+#dbbar .segs{display:flex;height:6px;border-radius:var(--r-pill);overflow:hidden;background:var(--fill-2);gap:2px}
+#dbbar .seg{display:block;min-width:0}
+#dbbar .legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:var(--fs-s);color:var(--text-2)}
+#dbbar .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.s-done{background:var(--ok)}.s-review{background:var(--c-note)}.s-doing{background:var(--link)}.s-blocked{background:var(--warn)}.s-todo{background:var(--text-2)}
+.dbtools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 18px}
+.dbtools .dbtabs{display:flex;border:1px solid var(--line-2);border-radius:var(--r-s);overflow:hidden}
+.dbtools .dbtabs button{font:inherit;background:none;border:0;padding:5px 12px;color:var(--text-2);cursor:pointer}
+.dbtools .dbtabs button[aria-current]{background:var(--fill-2);color:var(--text-1)}
+.dbtools kbd{margin-left:6px;font-size:var(--fs-xs);color:var(--text-2)}
+@media (pointer:coarse){.dbtools kbd{display:none}}   /* 휴대폰에는 키보드가 없다 */
+#dbfind{flex:1;min-width:180px;max-width:360px;font:inherit}
+#dbnewonly{font:inherit;border:1px solid var(--line-2);border-radius:var(--r-pill);background:none;padding:4px 12px;color:var(--text-2);cursor:pointer}
+#dbnewonly[aria-pressed=true]{color:var(--text-1);border-color:var(--link)}
+#dbview section{margin:0 0 26px}
+#dbview h2{font-size:var(--fs-l);margin:0 0 10px}
+#dbview h2 small,#dbview h3 small{color:var(--text-2);font-weight:400;margin-left:8px}
+#dbview h3{font-size:var(--fs-s);margin:16px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.dbchip{border:1px solid var(--line-2);border-radius:var(--r-pill);padding:3px 10px;font-size:var(--fs-s);color:var(--text-2)}
+.dbchip b{color:var(--text-1);font-weight:500}   /* .chip 은 page.css 의 flex 칩과 이름이 겹쳐 띄어쓰기가 사라졌다 */
+.rows{list-style:none;margin:0;padding:0;border:1px solid var(--line-2);border-radius:var(--r-m)}
+.rows:empty{display:none}
+.rows li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:8px 12px;border-top:1px solid var(--line-2);cursor:pointer}
+.rows li[hidden]{display:none}
+.rows li:first-child{border-top:0}
+.rows li:focus{background:var(--fill-2);outline:none}
+@media (hover:hover){.rows li:hover{background:var(--fill-2);outline:none}}
+.rows .key{color:var(--text-2);font-family:ui-monospace,monospace;font-size:var(--fs-s)}
+.rows b{font-weight:500}
+.rows .right{margin-left:auto;color:var(--text-2);font-size:var(--fs-s)}
+.rows .when{color:var(--text-2);font-size:var(--fs-s);min-width:64px}
+.rows .tag{font-size:var(--fs-xs);color:var(--text-2)}
+.rows.act p{flex-basis:100%;margin:2px 0 0 74px;color:var(--text-2);font-size:var(--fs-s)}
+.rows li.new::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--link);align-self:center}
+.badge{font-size:var(--fs-xs);border-radius:var(--r-s);padding:1px 6px;background:var(--fill-2)}
+.badge.blocked,.badge.decision,.badge.late{color:var(--warn)}
+.badge.hold{color:var(--text-2)}
+.badge.review{color:var(--c-note)}
+.badge.expired{color:var(--text-2)}
+.badge.merge{color:var(--ok)}
+.dbside{position:fixed;right:16px;top:72px;bottom:16px;width:min(380px,90vw);overflow:auto;background:var(--bg-raised);border:1px solid var(--line-2);border-radius:var(--r-m);padding:14px 16px;box-shadow:var(--shadow-pop);z-index:20}
+.dbside .close{float:right;font:inherit;background:none;border:0;font-size:20px;cursor:pointer;color:var(--text-2)}
+.dbside .log{white-space:pre-wrap}
+.dbside .why{color:var(--warn)}.dbside .why.hold{color:var(--text-2)}
+.dbside .open{display:inline-block;margin-top:12px}
+#dbmore{font:inherit;margin-top:8px;background:none;border:1px solid var(--line-2);border-radius:var(--r-s);padding:4px 10px;cursor:pointer}
+#dbkanban{display:grid;grid-template-columns:repeat(5,minmax(180px,1fr));gap:12px;overflow-x:auto}
+.kcol{background:var(--fill-2);border-radius:var(--r-m);padding:10px}
+.kcol h3{margin:0 0 8px;font-size:var(--fs-s)}
+.kcol .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.kcards{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.kcards li{display:flex;flex-wrap:wrap;gap:2px 8px;background:var(--bg-raised);border:1px solid var(--line-2);border-radius:var(--r-s);padding:8px 10px;cursor:pointer}
+.kcards li[hidden]{display:none}
+.kcards li:focus{border-color:var(--link);outline:none}
+@media (hover:hover){.kcards li:hover{border-color:var(--link);outline:none}}
+.kcards .key{color:var(--text-2);font-size:var(--fs-xs);font-family:ui-monospace,monospace}
+.kcards .right{margin-left:auto;font-size:var(--fs-xs);color:var(--warn)}
+.kcards b{flex-basis:100%;font-weight:500}
+.kcards li.new{border-left:3px solid var(--link)}
+#dbchain{margin:0 0 10px;font-weight:500}
+#dbgraph .gwrap{position:relative;overflow-x:auto;padding:4px 0}
+#dbgraph .glines{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+#dbgraph .glines path{fill:none;stroke:var(--text-2);stroke-width:1.2}
+#dbgraph .glines path.dim{opacity:.15}
+#dbgraph .gsteps{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(200px,240px);gap:48px;position:relative}
+.gstep h3{margin:0 0 8px;font-size:var(--fs-s)}
+.gstep h3 small{color:var(--text-2);font-weight:400;margin-left:6px}
+.gstep ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.gstep li{background:var(--bg-raised);border:1px solid var(--line-2);border-left:3px solid var(--text-2);border-radius:var(--r-s);padding:8px 10px;cursor:pointer;transition:opacity var(--t-slow) var(--ease)}
+.gstep li.done{border-left-color:var(--ok);opacity:.7}
+.gstep li.chain{border-color:var(--link)}
+.gstep li.ghost{border-style:dashed;background:transparent}
+.gstep li.dim{opacity:.25}
+.gstep .key{display:block;color:var(--text-2);font-size:var(--fs-xs)}
+.gstep b{font-weight:500}
+.gstep .right{display:block;color:var(--text-2);font-size:var(--fs-xs)}
+#dbgraph .loose{margin-top:18px}
+#dbgraph .loose summary{cursor:pointer;font-weight:500}

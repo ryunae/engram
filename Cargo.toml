@@ -1,0 +1,15 @@
+[workspace]
+members = ["crates/engram-api", "crates/engram-cli", "crates/engram-compile", "crates/engram-core", "crates/engram-mcp", "crates/engram-models", "crates/engram-ops", "crates/engram-sim", "crates/engram-statuspage", "crates/engram-testkit", "crates/engram-work-hook", "modules/scriv"]
+resolver = "3"
+
+# dev·test 빌드는 디버그 정보를 뺀다. 맥은 디버그 정보를 실행 파일에 넣지 않고 목적 파일(deps/*.rcgu.o)에 남겨 두는데
+# (split-debuginfo 기본값 unpacked), 코드가 바뀔 때마다 새 이름으로 생기고 아무도 지우지 않는다. 머지 검사 캐시에서
+# 이틀 만에 94만 개가 쌓였고 그동안 검사가 6분에서 25분으로 늘었다(11/26).
+# panic 이 찍는 파일·줄과 backtrace 의 함수 이름은 그대로 나온다. backtrace 의 줄 번호만 없다.
+# 줄 번호가 필요하면 그때만 CARGO_PROFILE_DEV_DEBUG=line-tables-only 를 준다.
+[profile.dev]
+debug = false
+
+# 작업 스레드가 죽으면 프로세스를 끝내 launchd 가 다시 띄우게 한다.
+[profile.release]
+panic = "abort"

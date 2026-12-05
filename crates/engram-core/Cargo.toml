@@ -1,0 +1,21 @@
+[package]
+name = "engram-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+# DB 접속. API 와 화면만 쓴다. CLI 에는 넣지 않는다.
+db = ["dep:base64", "dep:tokio", "dep:tokio-postgres"]
+
+[dependencies]
+base64 = { version = "0.22", optional = true }
+indexmap = "2"
+libc = "0.2"
+tokio = { version = "1", features = ["rt", "sync", "time"], optional = true }
+tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"], optional = true }
+toml = "1"
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+sha2 = "0.10"

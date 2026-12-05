@@ -1,0 +1,30 @@
+# 비밀·운영 데이터와 개인 설계 노트는 절대 넣지 않는다
+docs/
+backups/
+logs/
+state/
+keys/
+tmp/
+config/engram.toml
+*.pw
+*.age
+*.key
+*private*
+.secrets/
+.env
+*.env
+__pycache__/
+*.pyc
+.venv/
+venv-models/
+*.egg-info/
+.DS_Store
+
+# Rust 빌드 결과
+/target/
+
+# 세션 기록은 이 저장소에 두지 않는다(AGENTS.md)
+sessions/
+
+# TLA+ 도구는 받아서 쓴다(verify-item-cas/check.sh 가 받는 법과 sha256 을 안다)
+.cursor/skills/verify-item-cas/vendor/

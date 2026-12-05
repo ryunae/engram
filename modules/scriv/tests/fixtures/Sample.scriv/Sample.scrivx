@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<ScrivenerProject Template="No" Version="2.0" Identifier="5B2F0C1E-0000-4000-8000-00000000F1C7" Creator="engram-scriv fixture" Modified="2026-11-25 02:00:00 +0900">
+    <Binder>
+        <BinderItem UUID="A0000000-0000-4000-8000-000000000001" Type="DraftFolder" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>초고</Title>
+            <MetaData></MetaData>
+            <Children>
+        <BinderItem UUID="A0000000-0000-4000-8000-000000000002" Type="Folder" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>1장 겨울역</Title>
+            <MetaData><IncludeInCompile>Yes</IncludeInCompile></MetaData>
+            <CorkboardSettings><FreeformCorkboardDocuments><IndexCardBinderID Position="12.5,40">A0000000-0000-4000-8000-000000000003</IndexCardBinderID><IndexCardBinderID Position="310,-8">A0000000-0000-4000-8000-000000000004</IndexCardBinderID></FreeformCorkboardDocuments></CorkboardSettings>
+            <Children>
+        <BinderItem UUID="A0000000-0000-4000-8000-000000000003" Type="Text" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>기차가 떠난다</Title>
+            <MetaData><IncludeInCompile>Yes</IncludeInCompile><LabelID>1</LabelID><StatusID>2</StatusID><CustomMetaData><MetaDataItem><FieldID>pov</FieldID><Value>민서</Value></MetaDataItem><MetaDataItem><FieldID>place</FieldID><Value>간이역</Value></MetaDataItem><MetaDataItem><FieldID>storydate</FieldID><Value>2024-12-21 00:00:00 +0900</Value></MetaDataItem><MetaDataItem><FieldID>mood</FieldID><Value>쓸쓸함</Value></MetaDataItem><MetaDataItem><FieldID>cast</FieldID><Value>민서, 역장</Value></MetaDataItem></CustomMetaData></MetaData>
+            <Keywords><KeywordID>1</KeywordID><KeywordID>2</KeywordID></Keywords>
+            <Target Type="Words" Notify="No">500</Target>
+        </BinderItem>
+        <BinderItem UUID="A0000000-0000-4000-8000-000000000004" Type="Text" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>편지</Title>
+            <MetaData><IncludeInCompile>Yes</IncludeInCompile><LabelID>2</LabelID><StatusID>1</StatusID><CustomMetaData><MetaDataItem><FieldID>pov</FieldID><Value>지후</Value></MetaDataItem><MetaDataItem><FieldID>storydate</FieldID><Value>겨울 어느 날</Value></MetaDataItem></CustomMetaData></MetaData>
+            <Keywords><KeywordID>1</KeywordID></Keywords>
+            <Target Type="Characters" Notify="No">3000</Target>
+        </BinderItem>
+        <BinderItem UUID="A0000000-0000-4000-8000-000000000005" Type="Text" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>버린 장면</Title>
+            <MetaData></MetaData>
+        </BinderItem>
+            </Children>
+        </BinderItem>
+        <BinderItem UUID="A0000000-0000-4000-8000-000000000006" Type="Folder" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>2장</Title>
+            <MetaData><IncludeInCompile>Yes</IncludeInCompile></MetaData>
+            <Children>
+        <BinderItem UUID="A0000000-0000-4000-8000-000000000007" Type="Text" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>집</Title>
+            <MetaData><IncludeInCompile>Yes</IncludeInCompile></MetaData>
+        </BinderItem>
+            </Children>
+        </BinderItem>
+            </Children>
+        </BinderItem>
+        <BinderItem UUID="A0000000-0000-4000-8000-000000000008" Type="Folder" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>인물</Title>
+            <MetaData></MetaData>
+            <Children>
+        <BinderItem UUID="A0000000-0000-4000-8000-000000000009" Type="Text" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>민서</Title>
+            <MetaData></MetaData>
+        </BinderItem>
+        <BinderItem UUID="A0000000-0000-4000-8000-00000000000A" Type="Text" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>역장</Title>
+            <MetaData></MetaData>
+        </BinderItem>
+            </Children>
+        </BinderItem>
+        <BinderItem UUID="A0000000-0000-4000-8000-00000000000B" Type="Folder" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>장소</Title>
+            <MetaData></MetaData>
+            <Children>
+        <BinderItem UUID="A0000000-0000-4000-8000-00000000000C" Type="Text" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>간이역</Title>
+            <MetaData></MetaData>
+        </BinderItem>
+            </Children>
+        </BinderItem>
+        <BinderItem UUID="A0000000-0000-4000-8000-00000000000D" Type="ResearchFolder" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>자료</Title>
+            <MetaData></MetaData>
+            <Children>
+        <BinderItem UUID="A0000000-0000-4000-8000-00000000000E" Type="Text" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>시간표 메모</Title>
+            <MetaData></MetaData>
+        </BinderItem>
+        <BinderItem UUID="A0000000-0000-4000-8000-00000000000F" Type="PDF" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>노선도</Title>
+            <MetaData><FileExtension>pdf</FileExtension></MetaData>
+        </BinderItem>
+            </Children>
+        </BinderItem>
+        <BinderItem UUID="A0000000-0000-4000-8000-000000000010" Type="TrashFolder" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>휴지통</Title>
+            <MetaData></MetaData>
+            <Children>
+        <BinderItem UUID="A0000000-0000-4000-8000-000000000011" Type="Text" Created="2026-11-25 02:00:00 +0900" Modified="2026-11-25 02:00:00 +0900">
+            <Title>지운 글</Title>
+            <MetaData></MetaData>
+        </BinderItem>
+            </Children>
+        </BinderItem>
+    </Binder>
+    <Collections>
+        <Collection Title="Binder" ID="C0000000-0000-4000-8000-000000000001" Type="Binder"/>
+        <Collection Title="Search Results" ID="C0000000-0000-4000-8000-000000000002" Type="SearchResults"/>
+        <Collection Title="다시 볼 장면" ID="C0000000-0000-4000-8000-000000000003" Type="Arbitrary" Color="0.5 0.5 0.5">
+            <BinderUUIDs><BinderUUID>A0000000-0000-4000-8000-000000000003</BinderUUID><BinderUUID>A0000000-0000-4000-8000-000000000007</BinderUUID></BinderUUIDs>
+        </Collection>
+    </Collections>
+    <LabelSettings>
+        <Title>Label</Title>
+        <DefaultLabelID>-1</DefaultLabelID>
+        <Labels>
+            <Label ID="-1">No Label</Label>
+            <Label ID="1" Color="0.85 0.27 0.23">민서 시점</Label>
+            <Label ID="2" Color="0.18 0.5 0.84">지후 시점</Label>
+            <Label ID="3" Color="0.5 0.5 0.5">안 쓰는 라벨</Label>
+        </Labels>
+    </LabelSettings>
+    <StatusSettings>
+        <Title>Status</Title>
+        <DefaultStatusID>-1</DefaultStatusID>
+        <StatusItems>
+            <Status ID="-1">No Status</Status>
+            <Status ID="1">To Do</Status>
+            <Status ID="2">First Draft</Status>
+        </StatusItems>
+    </StatusSettings>
+    <Keywords>
+        <Keyword ID="1"><Title>겨울</Title><Color>0.2 0.4 0.9</Color></Keyword>
+        <Keyword ID="2"><Title>역</Title><Color>0.6 0.6 0.1</Color></Keyword>
+    </Keywords>
+    <CustomMetaDataSettings>
+        <MetaDataField ID="pov" Type="Text" Wraps="No" Align="Left"><Title>시점</Title></MetaDataField>
+        <MetaDataField ID="place" Type="Text" Wraps="No" Align="Left"><Title>장소</Title></MetaDataField>
+        <MetaDataField ID="storydate" Type="Date" Wraps="No" Align="Left"><Title>Story Date</Title></MetaDataField>
+        <MetaDataField ID="mood" Type="Text" Wraps="No" Align="Left"><Title>분위기</Title></MetaDataField>
+        <MetaDataField ID="cast" Type="Text" Wraps="No" Align="Left"><Title>등장인물</Title></MetaDataField>
+    </CustomMetaDataSettings>
+    <ProjectTargets Notify="No">
+        <DraftTarget Type="Words" CurrentCompileGroupOnly="No">50000</DraftTarget>
+    </ProjectTargets>
+</ScrivenerProject>

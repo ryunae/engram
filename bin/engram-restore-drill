@@ -1,0 +1,105 @@
+#!/bin/bash
+# 복원 연습: 암호화 백업을 개인키로 풀어 임시 DB 에 되살리고, 덤프 때 적어 둔 매니페스트와 견준다.
+# 매일 도는 복원 점검은 개인키가 없어 백업이 실제로 열리는지는 못 본다. 그건 이걸 가끔 손으로 돌려서 본다.
+# 사용: bin/engram-restore-drill [덤프.age]   (없으면 가장 최근 것)
+#   터미널에서 돌리면 개인키를 물어본다(입력은 화면에 안 보인다). 파이프로 줘도 된다: op read 'op://…' | bin/engram-restore-drill
+# 개인키는 이 셸의 변수로만 있고 파일·인자·로그에 남기지 않는다. 평문 덤프와 임시 DB 는 끝나면(실패해도) 지운다.
+# 종료 코드: 0 통과 / 1 실패(어느 단계인지 찍는다) / 2 시작 안 함
+set -euo pipefail
+umask 077
+
+PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@18/bin}"
+AGE=/opt/homebrew/bin/age
+DB="${ENGRAM_DB:-knowledge}"
+OPS="$HOME/engram"
+OUT="${ENGRAM_BACKUP_DIR:-$OPS/backups}"
+LOG="$OPS/logs/restore-drill.log"
+SCRATCH="${DB}_drill"
+
+# 덤프가 하나도 없으면 ls 가 실패하고 pipefail 때문에 아래 안내를 찍기 전에 조용히 끝났다. 실패해도 이어가게 한다.
+DUMP="${1:-$(ls "$OUT/$DB"-*.dump.age 2>/dev/null | sort | tail -1 || true)}"
+if [ -z "$DUMP" ] || [ ! -f "$DUMP" ]; then
+  echo "시작 안 함: 덤프가 없어요 (${1:-$OUT/$DB-*.dump.age})" >&2
+  echo "  먼저 bin/engram-dump.sh 를 돌리거나, 덤프 경로를 인자로 주세요: bin/engram-restore-drill <덤프.age>" >&2
+  exit 2
+fi
+MAN="${DUMP%.dump.age}.manifest.json.age"
+[ -f "$MAN" ] || { echo "시작 안 함: 매니페스트가 없어요 ($MAN)" >&2; exit 2; }
+
+if [ -t 0 ]; then
+  printf '개인키(AGE-SECRET-KEY-1…)를 붙여 넣고 Enter. 화면에는 안 보여요: ' >&2
+  IFS= read -rs KEY; echo >&2
+else
+  KEY=$(cat)
+fi
+[ -n "$KEY" ] || { echo "시작 안 함: 개인키가 비었어요" >&2; exit 2; }
+
+mkdir -p "$OPS/logs"
+STATE="$OPS/state"
+PLAIN="$OUT/.tmp-drill-$$.dump"
+step=start; t0=$(date +%s)
+say() { echo "$*"; echo "$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M:%S KST') db=$DB $*" >> "$LOG"; }
+# 장애 기록(상태 화면용, DB 와 무관한 파일). 직전 줄과 같은 종류·글이면 다시 안 쓴다. 실패해도 연습 결과는 그대로다
+incident() { # incident <fail|ok> <글>
+  local f="$STATE/incidents.tsv" last t="${2//[$'\t\n']/ }"
+  last=$(awk -F'\t' '$2=="restore-drill"{l=$3"\t"$4} END{print l}' "$f" 2>/dev/null || true)
+  [ "$last" = "$1"$'\t'"$t" ] && return 0
+  [ "$1" = ok ] && case "$last" in fail*) ;; *) return 0;; esac
+  printf '%s\t%s\t%s\t%s\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" restore-drill "$1" "$t" >> "$f" 2>/dev/null || true
+}
+cleanup() {
+  rc=$?
+  rm -f "$PLAIN"
+  "$PGBIN/dropdb" --if-exists "$SCRATCH" >/dev/null 2>&1 || true
+  [ $rc -eq 0 ] || { say "실패 step=$step dump=$(basename "$DUMP")"; incident fail "복원 연습 실패 step=$step(restore-drill.log 참고)"; rc=1; }
+  exit $rc
+}
+trap cleanup EXIT
+# printf 는 셸 내장이라 키가 다른 프로세스의 인자로 보이지 않는다
+unlock() { printf '%s\n' "$KEY" | "$AGE" -d -i - "$@"; }
+PSQL() { "$PGBIN/psql" -X -v ON_ERROR_STOP=1 -At "$@"; }
+
+step=decrypt
+WANT=$(unlock "$MAN")
+unlock -o "$PLAIN" "$DUMP"
+
+step=sha
+[ "$(shasum -a 256 "$PLAIN" | awk '{print $1}')" = "$(printf '%s' "$WANT" | /usr/bin/jq -r .dump_plain_sha256)" ]
+
+step=createdb
+"$PGBIN/dropdb" --if-exists "$SCRATCH"
+"$PGBIN/createdb" "$SCRATCH"
+
+step=pg_restore
+"$PGBIN/pg_restore" --exit-on-error -d "$SCRATCH" "$PLAIN"
+
+# 표마다 행 수를 덤프 때와 똑같이 세어 매니페스트와 견준다.
+# 매니페스트의 행 수는 덤프가 끝난 뒤에 세므로, 덤프 도중 들어온 행 때문에 어긋날 수 있다.
+# 덤프 직전 행 수(row_counts_before)가 있으면 복원본은 [직전, 직후] 사이면 통과다(줄지 않고 늘기만 하는 표 기준).
+# 직전 값이 없는 옛 매니페스트는 예전처럼 정확히 같아야 통과한다.
+step=row_counts
+GOT=$(PSQL -d "$SCRATCH" <<'SQL'
+select coalesce(jsonb_object_agg(n.nspname||'.'||c.relname,
+  (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text::bigint), '{}'::jsonb)
+from pg_class c join pg_namespace n on n.oid=c.relnamespace
+where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg\_%';
+SQL
+)
+AFTER=$(printf '%s' "$WANT" | /usr/bin/jq -c .row_counts)
+BEFORE=$(printf '%s' "$WANT" | /usr/bin/jq -c '.row_counts_before // {}')
+# 어긋난 표를 "표 복원본 직전 직후" 줄로 뽑는다. 없으면 통과.
+BAD=$(/usr/bin/jq -rn --argjson got "$GOT" --argjson after "$AFTER" --argjson before "$BEFORE" '
+  ((($got|keys) + ($after|keys)) | unique)[] as $t
+  | ($got[$t]) as $g | ($after[$t]) as $a | ($before[$t]) as $b
+  | select( if ($before|length) == 0 or $b == null then $g != $a
+            else ($g == null or $a == null or $g < ([$a,$b]|min) or $g > ([$a,$b]|max)) end )
+  | "\($t) 복원본=\($g) 직전=\($b) 직후=\($a)"')
+if [ -n "$BAD" ]; then
+  say "행 수 불일치"
+  printf '%s\n' "$BAD" | while IFS= read -r l; do say "  $l"; done
+  false
+fi
+
+step=done
+incident ok "복원 연습 통과"
+say "통과 $(printf '%s' "$GOT" | /usr/bin/jq -r '"tables=\(length) rows=\([.[]]|add // 0)"') dump=$(basename "$DUMP") secs=$(( $(date +%s) - t0 ))"

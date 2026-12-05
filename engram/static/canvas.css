@@ -1,0 +1,151 @@
+body.board main:has(.cv){padding:0;height:100vh;overflow:hidden;word-break:normal}
+.cv{position:relative;display:grid;grid-template-columns:clamp(216px,16vw,280px) minmax(0,1fr);height:100%;font-size:var(--fs-s);line-height:1.45}
+.cv button,.cv input,.cv textarea{min-height:0;font:inherit;color:inherit}
+.cv h1{font-size:var(--fs-l);margin:0 0 var(--sp-3)}
+.cv h3{margin:2px 0 10px;font-size:var(--fs-l);line-height:1.3}
+.cvlib{background:var(--bg-canvas);border-right:1px solid var(--line-2);overflow:auto;padding:12px}
+.cvlib h2{margin:2px 2px 8px;font-size:var(--fs-s);font-weight:600}
+.cvlib .cvup{margin:0 0 var(--sp-2);font-size:var(--fs-xs);color:var(--text-2)}
+.cvlib .cvup a{display:inline-flex;align-items:center;gap:2px}
+.cvlib.over{box-shadow:inset 0 0 0 2px var(--link)}
+.cvlib .gap{height:12px}
+.cvlib>input{width:100%;padding:6px 9px;border:1px solid var(--line-2);border-radius:var(--r-s);background:var(--bg-raised);margin-bottom:6px}
+.row{display:flex;gap:9px;align-items:flex-start;background:var(--bg-raised);border:1px solid var(--line-2);border-radius:var(--r-s);padding:7px 9px;margin-bottom:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+@media (hover:hover){.row:hover{border-color:var(--text-2)}}
+.row.on{border-color:var(--link);box-shadow:0 0 0 1px var(--link)}
+.row i{flex:none;width:10px;height:10px;border-radius:50%;margin-top:5px}
+.row i.task{background:var(--c-task)}.row i.note{background:var(--c-note)}.row i.event{background:var(--c-event)}.row i.project{background:var(--c-project);border-radius:var(--r-s)}
+.row div{min-width:0}
+.row b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row small{display:block;color:var(--text-2);font-size:var(--fs-xs)}
+#cvboard{position:relative;overflow:hidden;background-color:var(--bg-pane);background-image:radial-gradient(var(--line-2) 1px,transparent 1px);background-size:24px 24px;touch-action:none;cursor:grab;outline:0}
+#cvboard.panning{cursor:grabbing}
+#cvworld{position:absolute;left:0;top:0;transform-origin:0 0}
+#cvarrows{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;z-index:2;pointer-events:none}
+#cvarrows .a{stroke:var(--link);stroke-width:2;fill:none}
+#cvarrows .a.weak{stroke:var(--text-2);stroke-width:1.3;opacity:.7}
+#cvarrows .a.draft{stroke-dasharray:7 5}
+#cvarrows .a.on{stroke-width:3.5}
+#cvarrows .hit{stroke:transparent;stroke-width:16;fill:none;pointer-events:stroke;cursor:pointer}
+#cvhead path{fill:var(--link)}
+.sec,.card{transition:left var(--t-slow) var(--ease),top var(--t-slow) var(--ease),width var(--t-slow) var(--ease),height var(--t-slow) var(--ease)}
+.cv.lifting .sec,.cv.lifting .card{transition:none}
+.card.lifted{transition:none}
+.sec{position:absolute;z-index:1;border-radius:var(--r-l);border:1.5px solid color-mix(in srgb,var(--c-project) 40%,var(--line-2));background:color-mix(in srgb,var(--c-project) 7%,transparent)}
+.sec .head{display:flex;flex-wrap:nowrap;gap:8px;align-items:baseline;margin:0;padding:9px 12px;user-select:none;-webkit-user-select:none}
+.sec .head.meta{flex-wrap:wrap;row-gap:0;padding:3px 12px 1px;line-height:1.15}
+.sec .head b{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sec .head.meta b{flex-basis:100%}
+.sec .head .lead{flex:none;white-space:nowrap;color:var(--text-2);font-size:var(--fs-xs)}
+.sec .head small{flex:none;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-2);font-size:var(--fs-xs)}
+.sec .head.meta small{flex:0 1 auto;max-width:none}
+.sec .head a.more{flex:none;white-space:nowrap;color:var(--link);font-size:var(--fs-xs);text-decoration:none}
+@media (hover:hover){.sec .head a.more:hover{text-decoration:underline}}
+.sec .none{padding:6px 12px;font-size:var(--fs-xs);color:var(--text-2)}
+.sec.over{border-color:var(--link);border-style:solid;background:color-mix(in srgb,var(--link) 14%,transparent)}
+.sec.on{box-shadow:0 0 0 2px var(--link)}
+.card{position:absolute;z-index:3;width:190px;height:84px;overflow:visible;background:var(--bg-raised);border:1px solid var(--line-2);border-left:3px solid var(--text-2);border-radius:var(--r-s);padding:7px 10px 8px;cursor:grab;box-shadow:var(--shadow-pop);user-select:none;-webkit-user-select:none;touch-action:none}
+.card.task{border-left-color:var(--c-task)}.card.note{border-left-color:var(--c-note)}.card.event{border-left-color:var(--c-event)}.card.done{border-left-color:var(--ok);background:var(--bg-canvas)}
+/* 끝난 카드는 카드를 통째로 흐리게 하지 않는다(글자 대비가 3.6:1 로 떨어졌다). 글자색과 취소선으로 가린다 */
+.card.done b{color:var(--text-2);text-decoration:line-through}
+.card:focus-visible{outline:2px solid var(--link);outline-offset:1px}
+.card.on{outline:2px solid var(--link);outline-offset:1px}
+.card.target{outline:3px solid var(--link);outline-offset:1px}
+.card.st-blocked{border-left-color:var(--c-event)}
+.card.late:not(.st-blocked){border-left-color:var(--warn)}
+.card.st-blocked.late{box-shadow:inset 0 -3px 0 var(--warn)}
+.card a.pr{position:absolute;right:8px;bottom:6px;font-size:var(--fs-xs)}
+.card.lifted{z-index:5;box-shadow:var(--shadow-pop);cursor:grabbing}
+.card small{display:block;color:var(--text-2);font-size:var(--fs-xs)}
+.card b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:500;line-height:1.3;margin-top:1px}
+.h{position:absolute;width:12px;height:12px;border-radius:50%;background:var(--link);border:2px solid var(--bg-raised);opacity:0;cursor:crosshair;transition:opacity var(--t-fast) var(--ease)}
+.h::after{content:"";position:absolute;inset:-9px}
+.h{pointer-events:none}
+.card.on .h{opacity:1;pointer-events:auto}
+@media (hover:hover){.card:hover .h{opacity:1;pointer-events:auto}}
+.h.t{top:-7px;left:calc(50% - 6px)}.h.b{bottom:-7px;left:calc(50% - 6px)}.h.l{left:-8px;top:calc(50% - 6px)}.h.r{right:-7px;top:calc(50% - 6px)}
+.cv.lifting .h{opacity:0!important}
+.cvzoom{position:absolute;left:12px;bottom:12px;z-index:6;display:flex;gap:4px;align-items:center;background:var(--bg-raised);border:1px solid var(--line-2);border-radius:var(--r-m);padding:3px}
+.cvzoom button{background:none;border:0;padding:2px 9px;border-radius:var(--r-s);cursor:pointer}
+@media (hover:hover){.cvzoom button:hover{background:var(--fill-2)}}
+.cvzoom span{font-size:var(--fs-xs);color:var(--text-2);min-width:38px;text-align:center}
+#cvnewbox{position:absolute;z-index:7;width:280px;padding:6px 9px;border:1px solid var(--link);border-radius:var(--r-s);background:var(--bg-raised)}
+#cvnewbox[hidden]{display:none}
+#cvnew{width:100%;padding:0;border:0;outline:0;background:none}
+#cvnewto{display:block;margin-top:4px;color:var(--text-2);font-size:var(--fs-xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cvzoom.cvask{left:auto;right:12px}
+.cvside{position:absolute;top:0;right:0;bottom:0;z-index:8;width:clamp(232px,17vw,300px);background:var(--bg-canvas);border-left:1px solid var(--line-2);box-shadow:var(--shadow-pop);overflow:auto;padding:14px}
+.cvclose{position:absolute;top:8px;right:8px;background:none;border:0;padding:0 6px;color:var(--text-2);font-size:var(--fs-l);cursor:pointer}
+@media (hover:hover){.cvclose:hover{color:var(--text-1)}}
+.ph{font-size:var(--fs-xs);color:var(--text-2)}
+.cvside label{display:block;font-size:var(--fs-xs);color:var(--text-2);margin-top:10px}
+.cvside input,.cvside textarea{display:block;width:100%;margin-top:3px;padding:6px 9px;border:1px solid var(--line-2);border-radius:var(--r-s);background:var(--bg-raised);font-size:var(--fs-m);color:var(--text-1)}
+.cvside textarea{min-height:58px;resize:vertical}
+.cvside .btns{display:flex;gap:8px;margin-top:14px}
+.cvside .btns button,.cvside .solid,.cvside a.solid{flex:1;padding:6px 10px;background:var(--bg-raised);border:1px solid var(--line-2);border-radius:var(--r-s);cursor:pointer;color:var(--text-1);text-align:center;text-decoration:none}
+@media (hover:hover){.cvside .btns button:hover,.cvside .solid:hover{background:var(--fill-2)}}
+.cvside .solid{display:block;width:100%;margin-top:6px}
+.sugbox{margin-top:10px;padding:8px 10px;border:1px dashed var(--c-task);border-radius:var(--r-s)}
+.sec2{margin-top:14px;font-size:var(--fs-xs);color:var(--text-2)}
+#cvbody{white-space:pre-wrap;margin-top:6px;max-height:14em;overflow:auto;overflow-wrap:anywhere}
+#cvbody:empty{display:none}
+.dayrow{display:flex;gap:6px;align-items:center}.dayrow input{flex:1;min-width:0}.dayrow button{flex:none;background:none;border:1px solid var(--line-2);border-radius:var(--r-s);color:var(--text-2);cursor:pointer;padding:2px 8px;font-size:var(--fs-xs)}
+.lk{display:flex;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line-2)}
+.lk a{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;color:inherit;text-decoration:none}
+@media (hover:hover){.lk a:hover{color:var(--link)}}
+.lk button{background:none;border:0;color:var(--text-2);cursor:pointer;padding:0 4px}
+.lk i{flex:none;width:8px;height:8px;border-radius:50%}
+.lk i.task{background:var(--c-task)}.lk i.note{background:var(--c-note)}.lk i.event{background:var(--c-event)}.lk i.done{background:var(--ok)}.lk i.project{background:var(--c-project)}
+.hint{color:var(--text-2);margin-top:6px}
+.cvhelp{inset:auto 12px 56px auto;margin:0;box-sizing:border-box;width:320px;max-height:calc(100vh - 80px);padding:12px 14px;background:var(--bg-raised);color:var(--text-1);border:1px solid var(--line-2);border-radius:var(--r-m);box-shadow:var(--shadow-pop)}
+.cvhelp ol{padding-left:18px;margin:8px 0 0}.cvhelp li{margin:8px 0}
+#cvghost{position:fixed;z-index:30;pointer-events:none;transform:translate(12px,10px);max-width:250px;background:var(--bg-raised);border:1px solid var(--link);border-radius:var(--r-s);padding:5px 9px;box-shadow:var(--shadow-pop)}
+#cvghost[hidden]{display:none}
+#cvghost small{display:block;color:var(--link);font-size:var(--fs-xs)}
+#cvtoast{position:fixed;z-index:40;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:12px;align-items:center;background:var(--text-1);color:var(--bg-pane);padding:8px 14px;border-radius:var(--r-m);max-width:92vw}
+#cvtoast[hidden]{display:none}
+#cvtoast button{background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;padding:0}
+@media (max-width:1199px){body.board main:has(.cv){height:calc(100dvh - 52px - env(safe-area-inset-bottom, 0px));padding:0}}
+/* 1199px 이하: 왼쪽 목록은 제목만 남기고, 고치는 칸은 오른쪽 대신 아래에서 올라온다(오른쪽 칸 표준) */
+@media (max-width:1199px){
+ .cv{display:flex;flex-direction:column}
+ .cvlib{flex:none;border-right:0;border-bottom:1px solid var(--line-2);padding:8px 12px;overflow:hidden}
+ .cvlib h1{margin:0}
+ .cvlib>:not(h1){display:none}
+ #cvboard{flex:1;min-height:0}
+ .cvside{top:auto;left:0;width:auto;max-height:55%;border-left:0;border-top:1px solid var(--line-2);border-top-left-radius:var(--r-l);border-top-right-radius:var(--r-l);padding-bottom:calc(14px + env(safe-area-inset-bottom, 0px))}
+ /* 사용법은 아래 탭 막대(52px)와 배율 막대 위에 뜬다 */
+ .cvhelp{inset:auto 12px calc(124px + env(safe-area-inset-bottom, 0px)) 12px;width:auto;max-height:calc(100dvh - 190px)}
+}
+/* 손가락: 누르는 자리를 키우고, 길게 누를 때 글 고르기·메뉴가 뜨지 않게 한다. 왼쪽 목록 줄은 세로로 넘길 수 있다 */
+@media (pointer:coarse){
+ .card,.row{-webkit-touch-callout:none}
+ .row{touch-action:pan-y}
+ .row.lifted{border-color:var(--link);box-shadow:0 0 0 1px var(--link)}
+ .h{width:18px;height:18px}
+ .h::after{inset:-12px}
+ .h.t{top:-10px;left:calc(50% - 9px)}.h.b{bottom:-10px;left:calc(50% - 9px)}.h.l{left:-11px;top:calc(50% - 9px)}.h.r{right:-10px;top:calc(50% - 9px)}
+ .cvchk{width:22px;height:22px;top:5px;right:5px}
+ .cvchk[aria-pressed="true"]::after{left:6px;top:2px;width:6px;height:11px}
+ .card:has(.cvchk) small{padding-right:26px}
+ .cvzoom button{min-width:44px;min-height:44px;padding:0 12px}
+ #cvghost{transform:translate(-50%,calc(-100% - 36px))}
+}
+
+/* 사람이 놓은 카드 아래에, 놓은 적 없는 카드가 모이는 줄의 이름표 */
+.sec.think{background:color-mix(in srgb,var(--text-2) 5%,transparent);border-color:var(--line-2);border-style:dashed}
+.sec.quiet{opacity:.7}
+.cvfold{flex:none;margin-left:auto;border:0;background:none;padding:0;font:inherit;font-size:var(--fs-xs);color:var(--text-2);cursor:pointer;white-space:nowrap}
+@media (hover:hover){.cvfold:hover,.cvrestrow button:hover{color:var(--text)}}
+.cvrestrow{position:absolute;z-index:1;white-space:nowrap}
+.cvrestrow button{border:1px dashed var(--line-2);border-radius:var(--r-l);background:none;padding:6px 12px;font:inherit;font-size:var(--fs-s);color:var(--text-2);cursor:pointer}
+.cvchk{position:absolute;top:7px;right:7px;z-index:2;width:16px;height:16px;padding:0;border:1.5px solid var(--line-2);border-radius:var(--r-s);background:var(--bg-raised);cursor:pointer}
+.cvchk[aria-pressed="true"]{background:var(--link);border-color:var(--link)}
+.cvchk[aria-pressed="true"]::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid var(--bg-raised);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.card:has(.cvchk) small{padding-right:20px}
+.cvnewkind{display:flex;gap:4px;align-items:center;margin-bottom:4px}
+.cvnewkind button{border:1px solid var(--line-2);border-radius:var(--r-s);background:none;padding:1px 8px;font:inherit;font-size:var(--fs-xs);color:var(--text-2);cursor:pointer}
+.cvnewkind button[aria-pressed="true"]{border-color:var(--link);color:var(--link)}
+#cvnewday{margin-left:auto;font:inherit;font-size:var(--fs-xs)}
+:is(.cvfold,#cvrest,.hint) svg.i{width:14px;height:14px;vertical-align:-2px}
+@media (pointer:coarse) and (min-width:1200px){.cvhelp{bottom:68px}}

@@ -1,0 +1,39 @@
+[package]
+name = "engram-cli"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "engram-cli"
+path = "src/main.rs"
+
+# 옛 원장(구글시트 CSV)을 장부로 한 번 옮기는 도구(모듈 ledger, L2). 체크아웃의 target/release 에서 돌린다
+[[bin]]
+name = "engram-ledger-migrate"
+path = "src/bin/engram-ledger-migrate.rs"
+required-features = ["ledger"]
+
+[features]
+# 끌 수 있는 모듈의 명령(engram-core `module.rs`). 기본은 모두 넣는다. 뺀 모듈의 명령은 도움말에 없고 모르는 명령이다.
+default = ["manuscript", "work", "ledger"]
+manuscript = []
+work = []
+ledger = []
+# 시험 전용 값(ENGRAM_TEST_TIMEOUT). 릴리스에는 넣지 않는다.
+testing = []
+
+[dependencies]
+engram-core = { path = "../engram-core" }
+indexmap = "2"
+regex = "1"
+sha2 = "0.10"
+ureq = { version = "2", default-features = false }
+
+[dev-dependencies]
+engram-cli = { path = ".", features = ["testing"] }
+engram-testkit = { path = "../engram-testkit" }
+serde_json = { version = "1", features = ["preserve_order"] }

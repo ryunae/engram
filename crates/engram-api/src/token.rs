@@ -1,0 +1,270 @@
+//! 봇 토큰(마이그레이션 077, 함수 `auth.token_use`). 보안 경계라 혼자 고치지 않는다.
+//!
+//! `Authorization: Bearer egt_<64자 16진수>` 가 오면 DB 에 원문의 sha256 만 보내 확인한다. 틀리거나 끊긴 토큰은 401 이다.
+//! 토큰이 있으면 쓰기의 actor 는 토큰의 actor 다. 본문 actor 는 비거나 같아야 하고 다르면 403 이다.
+//! 토큰이 없으면 지금처럼 본문 actor 를 받는다. 설정 `engram_require_token = true` 면 토큰 없는 쓰기는 401 이다.
+
+use std::collections::HashSet;
+use std::sync::{LazyLock, Mutex};
+
+use axum::http::HeaderMap;
+use axum::http::header::AUTHORIZATION;
+use engram_core::json::Value;
+use engram_core::pg::lit_str;
+use sha2::{Digest, Sha256};
+
+use crate::App;
+use crate::fail::{D, Fail, reject};
+
+pub const PREFIX: &str = "egt_";
+
+pub enum Bearer {
+    None,
+    Bad,
+    /// 원문의 sha256 16진수.
+    Sha(String),
+}
+
+/// 머리글의 토큰. 모양이 틀리면 `Bad` 다(DB 에 가지 않는다).
+pub fn bearer(headers: &HeaderMap) -> Bearer {
+    let Some(v) = headers.get(AUTHORIZATION) else { return Bearer::None };
+    let Ok(v) = v.to_str() else { return Bearer::Bad };
+    let Some(raw) = v.strip_prefix("Bearer ") else { return Bearer::Bad };
+    if !well_formed(raw) {
+        return Bearer::Bad;
+    }
+    Bearer::Sha(sha_hex(raw))
+}
+
+/// `egt_` 뒤 소문자 16진수 64자.
+pub fn well_formed(raw: &str) -> bool {
+    raw.strip_prefix(PREFIX).is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+pub fn sha_hex(raw: &str) -> String {
+    Sha256::digest(raw.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub struct Who {
+    pub actor: String,
+    pub scopes: Vec<String>,
+}
+
+/// 경로가 요구하는 범위. 읽기는 그 경로의 모듈이 정하고(`Module::read_scope`, 기본 read), 쓰기도 모듈이 정한다
+/// (`Module::work_write`, 작업판 쓰기와 원고 제안·지적은 work). 코어 읽기는 read, 코어 쓰기는 write 다.
+pub fn need(method: &str, path: &str) -> &'static str {
+    match method {
+        "GET" => engram_core::module::read_scope(path),
+        _ => engram_core::module::write_scope(path),
+    }
+}
+
+/// owner 는 모든 범위를, write 는 work 를 품는다. ledger 같은 모듈 전용 범위는 owner 말고는 아무것도 품지 않는다.
+pub fn allows(scopes: &[String], need: &str) -> bool {
+    let has = |s: &str| scopes.iter().any(|x| x == s);
+    has("owner") || has(need) || (need == "work" && has("write"))
+}
+
+/// 범위 검사. 토큰이 있으면 그 범위가 `need` 를 품어야 하고(403 token_scope), 없으면 모듈 전용 범위(ledger·owner)만
+/// 401 token_required 다. 강제(`engram_require_token`)를 끈 채로도 토큰 없는 요청이 장부를 보지 못하게 한다.
+pub fn check(who: Option<&Who>, need: &str) -> Result<(), Fail> {
+    match who {
+        Some(w) if !allows(&w.scopes, need) => Err(reject("token_scope")),
+        None if engram_core::module::needs_token(need) => Err(reject("token_required")),
+        _ => Ok(()),
+    }
+}
+
+/// 없거나 false 면 끈다. 칸이 있는데 참·거짓이 아니면 켠 것으로 본다(잘못 적은 값으로 열리지 않게).
+pub fn required(raw: &toml::Table) -> bool {
+    raw.get("engram_require_token").is_some_and(|v| v.as_bool() != Some(false))
+}
+
+/// 토큰 없는 쓰기를 `(경로, actor)` 마다 처음 한 번만 적는다. 강제 전에 빠뜨린 호출자를 찾는 용도다.
+pub fn note_missing(path: &str, d: &D) {
+    static SEEN: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+    let actor = match d.get("actor") {
+        Some(Value::Str(a)) => a.as_str(),
+        _ => "-",
+    };
+    let key = format!("{path} {actor}");
+    let Ok(mut seen) = SEEN.lock() else { return };
+    if seen.len() < 1000 && seen.insert(key.clone()) {
+        say!("no_token {key}");
+    }
+}
+
+/// 토큰의 actor 를 본문에 넣는다. 본문 actor 가 다르면 거절이다.
+pub fn stamp(who: &Who, d: &mut D) -> Result<(), Fail> {
+    match d.get("actor") {
+        None => {}
+        Some(Value::Str(a)) if *a == who.actor => {}
+        Some(_) => return Err(reject("actor_mismatch")),
+    }
+    d.insert("actor".to_owned(), Value::str(&who.actor));
+    Ok(())
+}
+
+/// 파일을 꽂은 모듈(core.file_pins.owner)이 요구하는 읽기 범위. 모르는 이름이면 owner 로 본다.
+fn pin_scope(owner: &str) -> &'static str {
+    match engram_core::module::ALL.iter().find(|m| m.name() == owner) {
+        Some(m) => m.api().first().map_or("owner", |head| m.read_scope(head)),
+        None => "owner",
+    }
+}
+
+impl App {
+    /// 이 파일을 내려받는 데 더 필요한 범위. 꽂은 모듈이 없으면 빈 목록이다.
+    pub async fn pinned_scopes(&self, file_id: i64) -> Result<Vec<&'static str>, Fail> {
+        let out = self
+            .sj(&format!("select coalesce(jsonb_agg(owner order by owner), '[]') from core.file_pins where file_id = {file_id}"))
+            .await?;
+        let Value::List(owners) = out else { return Err(Fail::Crash("TypeError: file_pins")) };
+        Ok(owners.iter().map(|o| if let Value::Str(o) = o { pin_scope(o) } else { "owner" }).collect())
+    }
+
+    /// 살아 있는 토큰이면 `Some`. 없거나 끊기거나 지난 토큰은 `None`.
+    pub async fn token(&self, sha: &str) -> Result<Option<Who>, Fail> {
+        let out = self.sj(&format!("select coalesce(auth.token_use({}), 'null'::jsonb)", lit_str(sha))).await?;
+        let Value::Dict(m) = out else { return Ok(None) };
+        let (Some(Value::Str(actor)), Some(Value::List(scopes))) = (m.get("actor"), m.get("scopes")) else {
+            return Err(Fail::Crash("TypeError: token_use"));
+        };
+        let scopes = scopes.iter().filter_map(|s| if let Value::Str(s) = s { Some(s.clone()) } else { None }).collect();
+        Ok(Some(Who { actor: actor.clone(), scopes }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shapes() {
+        let good = format!("{PREFIX}{}", "a1".repeat(32));
+        assert!(well_formed(&good));
+        assert!(!well_formed(&good.to_uppercase()));
+        assert!(!well_formed(&good[..good.len() - 1]));
+        assert!(!well_formed(&format!("{good}0")));
+        assert!(!well_formed(&"a1".repeat(32)));
+        assert_eq!(sha_hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    #[test]
+    fn scopes() {
+        let s = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        assert_eq!(need("GET", "/work"), "read");
+        assert_eq!(need("POST", "/work/post"), "work");
+        assert_eq!(need("POST", "/capture"), "write");
+        assert_eq!(need("POST", "/ms/proposal"), "work");
+        assert_eq!(need("POST", "/ms/findings"), "work");
+        assert_eq!(need("POST", "/ms/proposal/accept"), "write");
+        assert_eq!(need("POST", "/ms/proposal/reject"), "write");
+        assert_eq!(need("POST", "/ms/finding/set"), "write");
+        assert_eq!(need("POST", "/ms/add"), "write");
+        assert!(allows(&s(&["read", "work"]), "work"));
+        assert!(!allows(&s(&["read", "work"]), "write"));
+        assert!(allows(&s(&["write"]), "work"));
+        assert!(!allows(&s(&["work"]), "read"));
+        assert!(allows(&s(&["owner"]), "write"));
+        // 모듈 전용 범위: write·read 는 ledger 를 품지 않고 owner 만 품는다. ledger 는 read 를 품지 않는다
+        assert!(!allows(&s(&["read", "work", "write"]), "ledger"));
+        assert!(allows(&s(&["owner"]), "ledger"));
+        assert!(allows(&s(&["read", "ledger"]), "ledger"));
+        assert!(!allows(&s(&["ledger"]), "read"));
+    }
+
+    /// read·work 토큰 봇이 하던 읽기는 그대로 된다. 지금 있는 GET 경로 전부.
+    #[test]
+    fn bot_reads_unchanged() {
+        let bot = ["read".to_owned(), "work".to_owned()];
+        for p in GET_PATHS {
+            assert_eq!(need("GET", p), "read", "{p}");
+            assert!(allows(&bot, need("GET", p)), "{p}");
+        }
+    }
+
+    /// 경로표(`routes`)의 GET 경로와 http.rs 가 바로 받는 /health·/find.
+    pub(crate) const GET_PATHS: &[&str] = &[
+        "/health",
+        "/find",
+        "/item",
+        "/item/versions",
+        "/item/version",
+        "/item/version/compare",
+        "/items",
+        "/today",
+        "/day",
+        "/period",
+        "/projects",
+        "/project",
+        "/days",
+        "/triage",
+        "/resolve",
+        "/links",
+        "/journal",
+        "/changes",
+        "/activity",
+        "/trend",
+        "/types",
+        "/daily",
+        "/routines",
+        "/board",
+        "/tags",
+        "/prefs",
+        "/image",
+        "/file",
+        "/rejects",
+        "/work",
+        "/work/start",
+        "/work/now",
+        "/work/overview",
+        "/work/board",
+        "/work/unsaid",
+        "/ms/children",
+        "/ms/scene",
+        "/ms/words",
+        "/ms/tree",
+        "/ms/books",
+        "/ms/daily",
+        "/ms/library",
+        "/ms/find",
+        "/ms/find-exact",
+        "/ms/context",
+        "/ms/snapshots",
+        "/ms/snapshot",
+        "/ms/snapshot/compare",
+        "/ms/proposals",
+        "/ms/proposal",
+        "/ms/findings",
+        "/ms/spots",
+        "/agent/assign",
+        "/agent/models",
+        "/agent/runs",
+        "/agent/spend",
+        "/agent/reports",
+        "/agent/jobs",
+    ];
+
+    #[test]
+    fn pins_ask_for_the_module_scope() {
+        assert_eq!(pin_scope("ledger"), "ledger");
+        assert_eq!(pin_scope("work"), "read");
+        assert_eq!(pin_scope("nope"), "owner");
+        let bot = Who { actor: "bot".into(), scopes: vec!["read".into(), "work".into()] };
+        assert!(matches!(check(Some(&bot), "ledger"), Err(Fail::Reject(r, _)) if r == "token_scope"));
+        assert!(matches!(check(None, "ledger"), Err(Fail::Reject(r, _)) if r == "token_required"));
+        assert!(check(None, "read").is_ok());
+        let me = Who { actor: "user".into(), scopes: vec!["owner".into()] };
+        assert!(check(Some(&me), "ledger").is_ok());
+    }
+
+    #[test]
+    fn require_flag() {
+        let t = |s: &str| toml::from_str::<toml::Table>(s).unwrap();
+        assert!(!required(&t("")));
+        assert!(!required(&t("engram_require_token = false")));
+        assert!(required(&t("engram_require_token = true")));
+        assert!(required(&t("engram_require_token = \"no\"")));
+    }
+}

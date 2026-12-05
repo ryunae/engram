@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.example.pg-watchdog</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/YOURNAME/engram/bin/pg-watchdog.sh</string>
+  </array>
+  <key>StartInterval</key><integer>60</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>/Users/YOURNAME/engram/logs/pg-watchdog.launchd.out</string>
+  <key>StandardErrorPath</key><string>/Users/YOURNAME/engram/logs/pg-watchdog.launchd.err</string>
+  <key>WorkingDirectory</key><string>/Users/YOURNAME/engram</string>
+</dict>
+</plist>

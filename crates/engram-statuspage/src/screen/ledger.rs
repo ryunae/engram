@@ -1,0 +1,196 @@
+//! 모듈 장부(`ledger`)의 화면: `/ledger`(입력), `/ledger/review`, `/ledger/inbox`(받은 내역), `/ledger/report`, `/ledger/close`, `/ledger/balances`, `/ledger/accounts`, `/ledger/txn/<번호>`.
+//!
+//! 장부는 주인 기기(고칠 수 있는 기기)에서만 보인다. API 는 소유자 토큰으로 읽는다(`Ops::call_owner`, ledger 범위는 owner 만 품는다).
+//! 토큰이 없거나 모자라면(401·403) 그 사정을 적은 화면을 낸다.
+
+use super::*;
+
+enum Page<'a> {
+    Home,
+    Review,
+    Inbox,
+    Report,
+    Close,
+    Balances,
+    Accounts,
+    Txn(&'a str),
+}
+
+pub(super) fn route(c: &Ctx<'_>, path: &str) -> Option<R<Out>> {
+    let page = match path {
+        "/ledger" => Page::Home,
+        "/ledger/review" => Page::Review,
+        "/ledger/inbox" => Page::Inbox,
+        "/ledger/report" => Page::Report,
+        "/ledger/close" => Page::Close,
+        "/ledger/balances" => Page::Balances,
+        "/ledger/accounts" => Page::Accounts,
+        _ => Page::Txn(id_in(path, "/ledger/txn/")?),
+    };
+    Some(ledger(c, page))
+}
+
+fn shown(code: u16, title: &str, body: String) -> R<Out> {
+    Ok(Out::Page(Drawn { code, title: title.to_owned(), body, refresh: false, edit: false, here: Some("/ledger"), write: false }))
+}
+
+/// `YYYY-MM` 꼴이면 그 글.
+fn month_of(qs: &Qs) -> Option<&str> {
+    first(qs, "month").filter(|m| m.len() == 7 && parse_day(&format!("{m}-01")).is_some())
+}
+
+fn ledger(c: &Ctx<'_>, page: Page<'_>) -> R<Out> {
+    if !c.mine {
+        return shown(403, "회계", pages::ledger_not_mine());
+    }
+    match ledger_page(c, page) {
+        Err(Stop::Api(Status::Code(401 | 403), _)) => shown(403, "회계", pages::ledger_no_token()),
+        other => other,
+    }
+}
+
+fn ledger_page(c: &Ctx<'_>, page: Page<'_>) -> R<Out> {
+    let ops = c.ops;
+    let api = |p: &str| ops.call_owner("GET", p, None);
+    let now = today();
+    let this_month = now.iso()[..7].to_owned();
+    let waiting_of = |got: &Value| -> R<usize> { Ok(items(at(got, "waiting")?)?.len()) };
+    match page {
+        Page::Home => {
+            let m = month_of(c.qs).unwrap_or(&this_month).to_owned();
+            let (txns, pnl) = (format!("/ledger/txns?month={m}&limit=1000"), format!("/ledger/pnl?from={m}&to={m}"));
+            // 지난달 합계. 이번 달은 아직 다 안 지났으니 지난달도 같은 날까지만 센다(날짜로 묻는 pnl/by 의 total)
+            let before = pages::month_add(&m, -1);
+            let prev = if m == this_month {
+                let end = (1..=now.d).rev().find(|d| parse_day(&format!("{before}-{d:02}")).is_some()).unwrap_or(1);
+                format!("/ledger/pnl/by?by=project&from={before}-01&to={before}-{end:02}")
+            } else {
+                format!("/ledger/pnl?from={before}&to={before}")
+            };
+            let got = fetch_concurrently(jobs![
+                "txns" => || api(&txns),
+                "pnl" => || api(&pnl),
+                "prev" => || api(&prev),
+                "accounts" => || api("/ledger/accounts"),
+                "entities" => || api("/ledger/entities"),
+                "waiting" => || api("/ledger/txns?waiting=1&limit=1000"),
+            ])?;
+            let body = pages::ledger_home(
+                &m,
+                now,
+                at(&got, "txns")?,
+                at(&got, "pnl")?,
+                at(&got, "prev")?,
+                at(&got, "accounts")?,
+                at(&got, "entities")?,
+                waiting_of(&got)?,
+            )?;
+            shown(200, "회계", body)
+        }
+        Page::Review => {
+            let got = fetch_concurrently(jobs![
+                "waiting" => || api("/ledger/txns?waiting=1&limit=1000"),
+                "groups" => || api("/ledger/review-groups"),
+                "rules" => || api("/ledger/rules"),
+                "accounts" => || api("/ledger/accounts"),
+                "entities" => || api("/ledger/entities"),
+            ])?;
+            let body = pages::ledger_review(
+                at(&got, "waiting")?,
+                at(&got, "groups")?,
+                at(&got, "rules")?,
+                at(&got, "accounts")?,
+                at(&got, "entities")?,
+            )?;
+            shown(200, "회계 검토", body)
+        }
+        Page::Inbox => {
+            let got = fetch_concurrently(jobs![
+                "inbox" => || api("/ledger/inbox"),
+                "accounts" => || api("/ledger/accounts"),
+                "entities" => || api("/ledger/entities"),
+                "waiting" => || api("/ledger/txns?waiting=1&limit=1000"),
+            ])?;
+            let body = pages::ledger_inbox(at(&got, "inbox")?, at(&got, "accounts")?, at(&got, "entities")?, waiting_of(&got)?)?;
+            shown(200, "회계 받은 내역", body)
+        }
+        Page::Txn(id) => {
+            let one = format!("/ledger/txn?id={id}");
+            let got = fetch_concurrently(jobs![
+                "txn" => || api(&one),
+                "accounts" => || api("/ledger/accounts"),
+                "entities" => || api("/ledger/entities"),
+                "waiting" => || api("/ledger/txns?waiting=1&limit=1000"),
+            ])?;
+            let body = pages::ledger_txn(at(&got, "txn")?, at(&got, "accounts")?, at(&got, "entities")?, waiting_of(&got)?)?;
+            shown(200, &format!("거래 {id}"), body)
+        }
+        Page::Report => {
+            let year = first(c.qs, "year")
+                .filter(|y| y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|y| y.parse::<i32>().ok())
+                .filter(|y| (2000..=2099).contains(y))
+                .unwrap_or(now.y);
+            let entity = first(c.qs, "entity")
+                .filter(|e| (1..=32).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+                .unwrap_or("");
+            let q = if entity.is_empty() { String::new() } else { format!("&entity={entity}") };
+            let pnl = format!("/ledger/pnl?from={year}-01&to={year}-12{q}");
+            let by = format!("/ledger/pnl/by?by=project&from={year}-01-01&to={year}-12-31{q}");
+            let vat = format!("/ledger/vat?year={year}{q}");
+            let got = fetch_concurrently(jobs![
+                "pnl" => || api(&pnl),
+                "by" => || api(&by),
+                "vat" => || api(&vat),
+                "entities" => || api("/ledger/entities"),
+                "waiting" => || api("/ledger/txns?waiting=1&limit=1000"),
+            ])?;
+            let body = pages::ledger_report(
+                year,
+                entity,
+                at(&got, "pnl")?,
+                at(&got, "by")?,
+                at(&got, "vat")?,
+                at(&got, "entities")?,
+                waiting_of(&got)?,
+            )?;
+            shown(200, "회계 통계", body)
+        }
+        Page::Close => {
+            let got = fetch_concurrently(jobs![
+                "periods" => || api("/ledger/periods"),
+                "integrity" => || api("/ledger/integrity"),
+                "waiting" => || api("/ledger/txns?waiting=1&limit=1000"),
+            ])?;
+            // 고른 달이 없으면 지난달까지 가운데 아직 열린 가장 옛 달(다음에 잠글 달), 없으면 이번 달
+            let periods = at(&got, "periods")?;
+            let m = match month_of(c.qs) {
+                Some(m) => m.to_owned(),
+                None => items(periods)?
+                    .iter()
+                    .rev()
+                    .filter(|p| get(p, "status").is_ok_and(|s| !is(s, "locked")))
+                    .filter_map(|p| if let Ok(Value::Str(m)) = get(p, "month") { Some(m.clone()) } else { None })
+                    .find(|m| *m < this_month)
+                    .unwrap_or_else(|| this_month.clone()),
+            };
+            let check = api(&format!("/ledger/lock-check?month={m}"))?;
+            let body = pages::ledger_close(&m, periods, &check, at(&got, "integrity")?, waiting_of(&got)?)?;
+            shown(200, "회계 마감", body)
+        }
+        Page::Balances => {
+            let got = fetch_concurrently(jobs![
+                "rows" => || api("/ledger/balances"),
+                "waiting" => || api("/ledger/txns?waiting=1&limit=1000"),
+            ])?;
+            shown(200, "회계 잔액", pages::ledger_balances(at(&got, "rows")?, now, waiting_of(&got)?)?)
+        }
+        Page::Accounts => {
+            let got = fetch_concurrently(jobs![
+                "accounts" => || api("/ledger/accounts?archived=1"),
+                "waiting" => || api("/ledger/txns?waiting=1&limit=1000"),
+            ])?;
+            shown(200, "회계 계정", pages::ledger_accounts(at(&got, "accounts")?, waiting_of(&got)?)?)
+        }
+    }
+}

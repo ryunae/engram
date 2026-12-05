@@ -1,0 +1,688 @@
+//! 항목 페이지와 그 칸들.
+
+use super::*;
+
+fn has_link(it: &Value) -> R<bool> {
+    let areas = get(it, "areas")?;
+    if !truthy(areas) {
+        return Ok(false);
+    }
+    for a in items(areas)? {
+        if truthy(get(a, "link_id")?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// `project_a({"id": id, "name": name})`.
+fn project_link(id: &Value, name: &Value) -> R<String> {
+    if matches!(id, Value::Null) {
+        return Ok(format!(r#"<a href="/inbox">{INBOX}</a>"#));
+    }
+    Ok(format!(r#"<a href="{}">{}</a>"#, e(&format!("/project/{}", str_of(id))), e(s_of(name)?)))
+}
+
+pub fn project_a(p: &Value) -> R<String> {
+    let id = get(p, "id")?;
+    if matches!(id, Value::Null) {
+        return project_link(id, id);
+    }
+    project_link(id, at(p, "name")?)
+}
+
+pub fn kv(rows: &[String]) -> String {
+    if rows.is_empty() { String::new() } else { format!(r#"<div class="kv">{}</div>"#, rows.concat()) }
+}
+
+pub fn link_li(x: &Value, arrow: &str) -> R<String> {
+    let it = at(x, "item")?;
+    let kind = at(it, "kind")?;
+    let target = if is(kind, "project") { project_link(at(it, "id")?, at(it, "title")?)? } else { item_a(it)? };
+    Ok(format!(r#"<li>{} {arrow} {target} <span class="m">{}</span></li>"#, es(x, "label")?, cli::kind_word(kind)?))
+}
+
+pub fn shown_links<'a>(links: &'a Value, skip: &[&Value]) -> R<Vec<(&'a Value, &'static str)>> {
+    let mut out = Vec::new();
+    for (side, arrow) in [("out", "-&gt;"), ("in", "&lt;-")] {
+        for x in items(at(links, side)?)? {
+            let it = at(x, "item")?;
+            if is(at(it, "status")?, "cancelled") {
+                continue;
+            }
+            let id = at(it, "id")?;
+            if !skip.iter().any(|s| same(s, id)) {
+                out.push((x, arrow));
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub fn wiki_targets(links: &Value) -> R<IndexMap<String, String>> {
+    let mut found: IndexMap<String, IndexSet<String>> = IndexMap::new();
+    for (x, _) in shown_links(links, &[])? {
+        let it = at(x, "item")?;
+        let page = if is(at(it, "kind")?, "project") { "project" } else { "item" };
+        let key = engram_core::nfc(s_of(at(it, "title")?)?);
+        found.entry(key).or_default().insert(format!("/{page}/{}", id_of(it, "id")?));
+    }
+    Ok(found
+        .into_iter()
+        .filter(|(_, hrefs)| hrefs.len() == 1)
+        .filter_map(|(title, hrefs)| Some((title, hrefs.into_iter().next()?)))
+        .collect())
+}
+
+pub fn unlock_button(item_id: &Value) -> R<String> {
+    Ok(format!(r#"<button type="button" class="unlock" data-id="{}">잠금 풀기</button>"#, int_of(item_id)?))
+}
+
+fn journal_li(it: &Value, owner: &Value) -> R<String> {
+    let stamp = at(it, "occurred_at")?;
+    let name = who_of(it, "created_by", "said_by", owner)?;
+    Ok(format!("<li>{} | {} {} | {}</li>", item_a(it)?, md10(stamp)?, cli::hm(stamp)?, e(s_of(&name)?)))
+}
+
+/// 할 일·프로젝트 페이지의 「작업일지 남기기」. 첫 줄이 제목, ⌘Enter(Ctrl+Enter)로 남긴다.
+pub fn log_form(item_id: &Value) -> R<String> {
+    Ok(format!(
+        r#"<form class="log fields" data-id="{}"><textarea name="log" rows="3" maxlength="10000" placeholder="작업일지 남기기 | 첫 줄이 제목 | Cmd+Enter" aria-label="작업일지"></textarea><button class="pri">남기기</button>{SAID}</form>"#,
+        int_of(item_id)?
+    ))
+}
+
+pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choices: &Value) -> R<String> {
+    let (st, kind) = (at(it, "status")?, at(it, "kind")?);
+    let editable = is(kind, "task") || is(kind, "note") || is(kind, "event");
+    let status = if is(st, "cancelled") && !is(kind, "task") {
+        "삭제".to_owned()
+    } else if matches!(st, Value::Null) || is(st, "active") {
+        String::new()
+    } else {
+        cli::shown("status", st, Some(&Value::str("task")))?
+    };
+    let word = if is(kind, "note") { "" } else { cli::kind_word(kind)? };
+    let by = who_of(it, "created_by", "said_by", owner)?;
+    let day = at(it, "day")?;
+    let mut label = if truthy(day) { day_label(s_of(day)?)? } else { String::new() };
+    let last = get(it, "end_day")?;
+    if is(kind, "event") && truthy(day) && truthy(last) && s_of(last)? > s_of(day)? {
+        label = format!("{label} ~ {}", day_label(s_of(last)?)?);
+    }
+    // 반복 일정의 날짜는 첫 날짜다. 규칙을 옆에 적는다
+    if is(kind, "event")
+        && let Some(rule) = cli::repeat_of(it)?
+    {
+        label = format!("{label}부터 {}", cli::repeat_text(rule)?);
+    }
+    let by_text = if truthy(&by) { s_of(&by)? } else { "" };
+    let meta: IndexSet<&str> = [word, status.as_str(), label.as_str(), by_text].into_iter().filter(|x| !x.is_empty()).collect();
+    let meta = meta.into_iter().collect::<Vec<_>>().join(" | ");
+    let pid = at(it, "project_id")?;
+    let project = if truthy(pid) {
+        format!(r#" <span class="m">프로젝트</span> {}"#, project_link(pid, at(it, "project")?)?)
+    } else {
+        String::new()
+    };
+    let (id, n, parts) = (str_of(at(it, "id")?), num(at(it, "body_part")?)?, num(at(it, "body_parts")?)?);
+    let back = if n > 1 { format!(r#"<a href="/item/{id}?part={}">이전 페이지</a>"#, n - 1) } else { String::new() };
+    let forth = if n < parts { format!(r#"<a href="/item/{id}?part={}">다음 페이지</a>"#, n + 1) } else { String::new() };
+    let page_no = format!("{n}/{parts}쪽");
+    let skip: Vec<&Value> = if truthy(journal) { items(journal)?.iter().map(|j| at(j, "id")).collect::<R<_>>()? } else { Vec::new() };
+    let linked = shown_links(links, &skip)?;
+    let raw = at(it, "body")?;
+    let inner = if truthy(raw) { mdhtml::render(s_of(raw)?, Some(&wiki_targets(links)?), n > 1, n < parts, "") } else { String::new() };
+    let body =
+        if inner.is_empty() { r#"<p class="m">본문이 없어요</p>"#.to_owned() } else { format!(r#"<div class="md">{inner}</div>"#) };
+    let turn = if parts > 1 { format!("<p>{}</p>", some_of(&[&back, &page_no, &forth], " ")) } else { String::new() };
+    let note_whole = is(kind, "note") && whole_body(it)?;
+    // 고치는 칸의 읽기 모양은 할 일 상자를 누를 수 있다. 상자가 원문 줄 번호를 들고, 누르면 그 줄만 바꿔 본문을 저장한다
+    let live = if note_whole && truthy(raw) { mdhtml::render_live(s_of(raw)?, Some(&wiki_targets(links)?)) } else { String::new() };
+    if is(kind, "note") {
+        let summary =
+            format!(r#"<span class="m">{}</span>{}{}{project}"#, e(&meta), tag_spans(items(at(it, "tags")?)?)?, area_names(it, choices)?);
+        let read = if inner.is_empty() { String::new() } else { format!(r#"<div class="md">{inner}</div>{turn}"#) };
+        let links = card("note", "연결", linked.len(), &listed(&linked, |xa| link_li(xa.0, xa.1), "연결이 없어요")?);
+        return note_doc(it, choices, &live, &summary, &read, &links);
+    }
+    let form = if editable { iedit_form(it, choices, if note_whole { &live } else { "" })? } else { String::new() };
+    let titled = !form.is_empty();
+    let show_body = form.is_empty() || !whole_body(it)?;
+    let mut blocks = Vec::new();
+    if !form.is_empty() {
+        blocks.push(form);
+    }
+    if show_body {
+        blocks.push(card("note", "본문", "", &(body + &turn)));
+    }
+    if !matches!(journal, Value::Null) {
+        let list = listed(items(journal)?, |j| journal_li(j, owner), "이 할 일에 연결된 작업일지가 아직 없어요")?;
+        blocks.push(card("journal", "작업일지", cli::len(journal)?, &(log_form(at(it, "id")?)? + &list)));
+    }
+    blocks.push(card("note", "연결", linked.len(), &listed(&linked, |xa| link_li(xa.0, xa.1), "연결이 없어요")?));
+    // 지우는 단추는 맨 아래 한 줄. 할 일의 완료·취소는 주 단추라 제목 밑에 둔다
+    let (top, tail) = if !editable {
+        (String::new(), String::new())
+    } else if is(kind, "task") {
+        (item_acts(it)?, wipe_box(at(it, "id")?, "task")?)
+    } else {
+        (String::new(), item_acts(it)? + &wipe_box(at(it, "id")?, s_of(kind)?)?)
+    };
+    let tail = if tail.is_empty() { tail } else { format!(r#"<div class="tail">{tail}</div>"#) };
+    // 고치는 칸이 있으면 큰 제목이 곧 제목 칸이다. 정보 칸의 제목 줄은 숨겨 두고, 제목을 누르면 열린다(edit.js).
+    let heading = if titled {
+        format!(r#"<h1 class="ttl" tabindex="0" role="button" aria-label="제목 수정">{}</h1>"#, es(it, "title")?)
+    } else {
+        format!("<h1>{}</h1>", es(it, "title")?)
+    };
+    Ok(format!(
+        r#"{}<p><span class="m">{}</span>{}{project}</p>{}{top}<div class="sheet">{}</div>{tail}"#,
+        heading,
+        e(&meta),
+        tag_spans(items(at(it, "tags")?)?)?,
+        area_box(it, choices)?,
+        blocks.concat()
+    ))
+}
+
+/// 지금 값을 보여 주는 단추. 누르면 곁의 칸이 열리고, 칸을 벗어나면 저장한다.
+pub fn val(text: &str) -> String {
+    if text.is_empty() {
+        r#"<button type="button" class="val empty">없음</button>"#.to_owned()
+    } else {
+        format!(r#"<button type="button" class="val">{}</button>"#, e(text))
+    }
+}
+
+pub fn day_val(day: &Value) -> R<String> {
+    Ok(if truthy(day) { format!("{}({})", cli::md(day)?, weekday(s_of(day)?)?) } else { String::new() })
+}
+
+/// 「기록 지우기」와 「완전 삭제」. 먼저 미리 보기로 지울 것을 보이고, 완전 삭제는 제목을 똑같이 입력해야 지운다.
+/// 완전 삭제는 기록 지우기와 떨어진 자기 줄(.danger)에 둔다.
+pub fn wipe_box(item_id: &Value, kind: &str) -> R<String> {
+    Ok(format!(
+        r#"<div class="wipe" data-id="{}" data-kind="{}"><button type="button" data-wipe="clear">기록 지우기</button><div class="danger"><button type="button" class="bad" data-wipe="purge">완전 삭제</button><span class="m">되돌릴 수 없음 | 제목 입력 필요</span></div><div class="ask" hidden></div>{SAID}</div>"#,
+        int_of(item_id)?,
+        e(kind)
+    ))
+}
+
+/// 노트 더보기 메뉴에 넣는 `wipe_box`. 줄마다 단추 하나이고 무엇을 지우는지 한 줄 설명이 단추 안에 붙는다.
+fn wipe_rows(item_id: &Value, kind: &str) -> R<String> {
+    Ok(format!(
+        r#"<div class="wipe" data-id="{}" data-kind="{}"><button type="button" data-wipe="clear">기록 지우기<small>변경 기록만 지움 | 노트는 남음</small></button><div class="danger"><button type="button" class="bad" data-wipe="purge">완전 삭제<small>되돌릴 수 없음 | 제목 입력 필요</small></button></div><div class="ask" hidden></div>{SAID}</div>"#,
+        int_of(item_id)?,
+        e(kind)
+    ))
+}
+
+/// 메뉴 줄의 한 줄 설명. 노트를 지우는 「삭제」에만 붙는다.
+fn act_hint(op: &str) -> &'static str {
+    if op == "drop" { "<small>목록에서 숨김 | 복원 가능</small>" } else { "" }
+}
+
+/// 노트를 목록 맨 위에 두는 태그. `core.note_list`(076)가 이 태그를 본다.
+pub const PIN_TAG: &str = "고정";
+
+/// 항목 페이지 제목 아래 단추. 할 일은 완료·취소·다시 열기, 노트·일정은 삭제·복원. 누른 뒤에는 「되돌리기」가 잠깐 뜬다.
+fn item_acts(it: &Value) -> R<String> {
+    item_acts_in(it, false)
+}
+
+/// `menu` 면 노트 더보기 메뉴에 넣는 모양이다(단추 안에 한 줄 설명).
+fn item_acts_in(it: &Value, menu: bool) -> R<String> {
+    // 판을 모르면 덮어쓸 수 있어 단추를 그리지 않는다
+    if matches!(get(it, "version")?, Value::Null) {
+        return Ok(String::new());
+    }
+    let s = at(it, "status")?;
+    let shut = is(s, "cancelled");
+    let mut acts = Vec::new();
+    if is(at(it, "kind")?, "task") {
+        acts.push(if is(s, "done") || shut { ("reopen", "다시 열기") } else { ("done", "완료") });
+        if !shut {
+            acts.push(("drop", "할 일 취소"));
+        }
+    } else {
+        acts.push(if shut { ("restore", "복원") } else { ("drop", "삭제") });
+    }
+    // 노트는 목록 맨 위에 고정할 수 있다(태그 「고정」). 지운 노트에는 두지 않는다
+    if is(at(it, "kind")?, "note") && !shut {
+        let pinned = items(at(it, "tags")?)?.iter().any(|t| is(t, PIN_TAG));
+        acts.insert(0, if pinned { ("unpin", "고정 해제") } else { ("pin", "고정") });
+    }
+    let buttons: String = acts
+        .iter()
+        .map(|(op, label)| format!(r#"<button type="button" data-iop="{op}">{label}{}</button>"#, if menu { act_hint(op) } else { "" }))
+        .collect();
+    Ok(format!(
+        r#"<div class="iacts" data-id="{}" data-version="{}" data-kind="{}">{buttons}{SAID}</div>"#,
+        id_of(it, "id")?,
+        id_of(it, "version")?,
+        es(it, "kind")?
+    ))
+}
+
+/// 영역 칸의 줄. 고를 수 있는 영역과 지금 붙은 영역을 합친다. link_id 가 없는 켠 줄은 프로젝트에서 따라와 못 뗀다.
+pub fn area_rows(it: &Value, choices: &Value) -> R<Vec<Value>> {
+    let areas = get(it, "areas")?;
+    let mut now: IndexMap<String, &Value> = IndexMap::new();
+    if truthy(areas) {
+        for a in items(areas)? {
+            now.insert(str_of(at(a, "id")?), a);
+        }
+    }
+    let mut names: IndexMap<String, (&Value, &Value)> = IndexMap::new();
+    for c in items(choices)? {
+        if is(at(c, "subkind")?, "area") {
+            names.insert(str_of(at(c, "id")?), (at(c, "id")?, at(c, "name")?));
+        }
+    }
+    for (k, a) in &now {
+        let id = at(a, "id")?;
+        let name = at(a, "name")?;
+        match names.get_mut(k) {
+            Some(slot) => slot.1 = name,
+            None => {
+                names.insert(k.clone(), (id, name));
+            }
+        }
+    }
+    let rows = sort_keyed(names.into_iter().collect::<Vec<_>>(), |x| Ok(s_of(x.1.1)?.to_owned()))?;
+    rows.iter()
+        .map(|(k, (id, name))| {
+            let (link, via) = match now.get(k) {
+                Some(a) => (get(a, "link_id")?.clone(), get(a, "via")?.clone()),
+                None => (Value::Null, Value::Null),
+            };
+            Ok(Value::dict([
+                ("id", (*id).clone()),
+                ("name", (*name).clone()),
+                ("link_id", link),
+                ("via", via),
+                ("on", Value::Bool(now.contains_key(k))),
+            ]))
+        })
+        .collect()
+}
+
+/// 영역 칸. 「저장」과 따로 누를 때마다 바로 붙이고 뗀다(화면 저장 한 번은 API 호출 한 번이다).
+pub fn area_box(it: &Value, choices: &Value) -> R<String> {
+    let mut rows = Vec::new();
+    for a in area_rows(it, choices)? {
+        let (link_id, on, via) = (at(&a, "link_id")?, truthy(at(&a, "on")?), at(&a, "via")?);
+        let linked = truthy(link_id);
+        let link = if linked { format!(r#" data-link="{}""#, int_of(link_id)?) } else { String::new() };
+        let shut = if on && !linked { " disabled" } else { "" };
+        let hint = if truthy(via) { format!(r#" title="{} 프로젝트에서 이어받음""#, e(s_of(via)?)) } else { String::new() };
+        rows.push(format!(
+            r#"<button type="button" class="area" data-area="{}"{link} aria-pressed="{on}"{shut}{hint}>{}</button>"#,
+            id_of(&a, "id")?,
+            es(&a, "name")?
+        ));
+    }
+    if rows.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(format!(
+        r#"<p class="areas" data-id="{}"><span class="m">영역</span> {} <span class="said" role="status"></span></p>"#,
+        id_of(it, "id")?,
+        rows.join(" ")
+    ))
+}
+
+/// 할 일 「고치기」의 프로젝트 칸. 인박스와 종류별 묶음. 지금 든 프로젝트가 목록에 없으면 끝에 더한다.
+pub fn project_select(it: &Value, choices: &Value) -> R<String> {
+    let now = get(it, "project_id")?;
+    let list = items(choices)?;
+    let pick = |v: &Value| if same(v, now) { " selected" } else { "" };
+    let mut groups = String::new();
+    for k in HOMES {
+        let mut got = Vec::new();
+        for c in list {
+            if is(at(c, "subkind")?, k) {
+                got.push(c);
+            }
+        }
+        if !got.is_empty() {
+            let word = cli::subkind_word(&Value::str(k))?;
+            groups += &format!(r#"<optgroup label="{}">"#, e(word));
+            for c in got {
+                groups += &format!(r#"<option value="{}"{}>{}</option>"#, id_of(c, "id")?, pick(at(c, "id")?), es(c, "name")?);
+            }
+            groups += "</optgroup>";
+        }
+    }
+    let mut shown = false;
+    for c in list {
+        let sub = at(c, "subkind")?;
+        shown |= HOMES.iter().any(|k| is(sub, k)) && same(at(c, "id")?, now);
+    }
+    let stray = if matches!(now, Value::Null) || shown {
+        String::new()
+    } else {
+        format!(r#"<option value="{}" selected>{}</option>"#, int_of(now)?, es_or(get(it, "project")?)?)
+    };
+    // 프로젝트에서 따라온 영역은 프로젝트를 빼면 같이 빠진다
+    let label = if has_link(it)? { NO_HOME } else { INBOX };
+    Ok(format!(r#"<select name="project_id" hidden><option value=""{}>{label}</option>{groups}{stray}</select>"#, pick(&Value::Null)))
+}
+
+/// 일정의 시간대 칸. 시작·끝 시각이 어느 곳의 시각인지 고른다. 처음 값은 집 시간대(서울)이고 값을 두지 않는다.
+/// 목록에 없는 이름(기기가 알려 준 곳)은 그 이름 그대로 한 줄 더한다. 기기가 있는 곳은 zone.js 가 목록에 더한다.
+fn zone_row(it: &Value) -> R<String> {
+    let now = match get(it, "tz")? {
+        Value::Str(z) if z != zone::HOME && zone::shaped(z) => z.as_str(),
+        _ => "",
+    };
+    let pick = |on: bool| if on { " selected" } else { "" };
+    let mut options = format!(r#"<option value=""{}>{}</option>"#, pick(now.is_empty()), zone::word(zone::HOME));
+    for (name, word) in zone::ZONES {
+        options += &format!(r#"<option value="{name}"{}>{word}</option>"#, pick(now == name));
+    }
+    if !now.is_empty() && !zone::ZONES.iter().any(|z| z.0 == now) {
+        options += &format!(r#"<option value="{now}" selected>{}</option>"#, e(&zone::word(now)));
+    }
+    let shown = zone::word(if now.is_empty() { zone::HOME } else { now });
+    Ok(format!(r#"<label>시간대 {}<select name="tz" hidden>{options}</select></label>"#, val(&shown)))
+}
+
+/// 일정의 반복 칸. 「매주 월·수 · 12/31까지」처럼 한 줄로 쓰고 비우면 한 번짜리 일정이다(읽기는 `repeat::parse`).
+/// 「이 날만」 뺀 날이 있으면 그 아래에 날마다 되살리는 단추를 둔다(edit.js 의 occ, op unskip).
+fn repeat_rows(it: &Value) -> R<String> {
+    let rule = cli::repeat_of(it)?;
+    let text = match rule {
+        Some(r) => cli::repeat_text(r)?,
+        None => String::new(),
+    };
+    let mut out = format!(
+        r#"<label>반복 {}<input type="text" name="repeat" maxlength="{}" value="{}" placeholder="매주 월수 | 12/31까지" hidden></label>"#,
+        val(&text),
+        crate::repeat::TEXT_MAX,
+        e(&text)
+    );
+    let skipped = rule.map(crate::repeat::skipped).unwrap_or_default();
+    if !skipped.is_empty() {
+        let id = id_of(it, "id")?;
+        let mut keys = String::new();
+        for d in &skipped {
+            keys += &format!(
+                r#" <button type="button" data-occ="unskip" data-id="{id}" data-day="{}">{} 복원</button>"#,
+                e(d),
+                e(&day_val(&Value::str(d))?)
+            );
+        }
+        out += &format!(r#"<div class="occ"><span class="m">제외한 날</span>{keys}<p class="occsaid" role="status"></p></div>"#);
+    }
+    Ok(out)
+}
+
+pub fn whole_body(it: &Value) -> R<bool> {
+    let parts = cli::get_key(it, "body_parts")?;
+    if !parts.is_none_or(|p| same(p, &Value::int(1))) {
+        return Ok(false);
+    }
+    let most = if is(at(it, "kind")?, "note") { crate::edits::NOTE_MAX } else { crate::edits::LOG_MAX };
+    Ok(chars(&text_or(at(it, "body")?, "")?) <= most)
+}
+
+/// 할 일·노트·일정의 칸. 값을 누르면 그 칸만 열리고 칸을 벗어나면 그 칸만 저장한다. 쪽으로 나뉘거나 1만 자(노트는 4만 자)를 넘는 본문은 화면에서 고치지 않는다.
+/// 할 일은 날짜(비우면 날짜 없음)와 프로젝트도 고치고 set 으로, 노트·일정은 iset 으로 보낸다. 노트의 본문은 읽기 모양(body)을 눌러서 고친다.
+pub fn iedit_form(it: &Value, choices: &Value, body: &str) -> R<String> {
+    let Some(b) = iedit_bits(it, choices, body)? else {
+        return Ok(String::new());
+    };
+    let kind = at(it, "kind")?;
+    let k = if is(kind, "note") {
+        "note"
+    } else if is(kind, "task") {
+        "task"
+    } else {
+        "event"
+    };
+    let info = card(k, "정보", "", &(b.title + &b.rows + &b.long + SAID));
+    let cell = if b.cell.is_empty() { String::new() } else { card("note", "본문", "", &b.cell) };
+    Ok(format!("{}{info}{cell}</form>", b.open))
+}
+
+/// 고치는 칸의 조각. 정보 카드(할 일·일정)와 문서형 노트가 같은 칸을 다르게 놓는다.
+struct Bits {
+    open: String,
+    title: String,
+    rows: String,
+    long: String,
+    cell: String,
+}
+
+fn iedit_bits(it: &Value, choices: &Value, body: &str) -> R<Option<Bits>> {
+    // 판을 모르면 덮어쓸 수 있어 칸을 그리지 않는다
+    if matches!(get(it, "version")?, Value::Null) {
+        return Ok(None);
+    }
+    let kind = at(it, "kind")?;
+    let (task, note, event, whole) = (is(kind, "task"), is(kind, "note"), is(kind, "event"), whole_body(it)?);
+    let title = s_of(at(it, "title")?)?;
+    let title = format!(
+        r#"<label class="ttl" hidden>제목 {}<input type="text" name="title" maxlength="200" value="{}" hidden></label>"#,
+        val(title),
+        e(title)
+    );
+    let mut rows = Vec::new();
+    if task || event {
+        let day = at(it, "day")?;
+        let input = if task { clearable("day", day)? } else { format!(r#"<input type="date" name="day" value="{}" hidden>"#, es_or(day)?) };
+        rows.push(format!("<label>날짜 {}{input}</label>", val(&day_val(day)?)));
+    }
+    if event {
+        // 끝 날짜가 없거나 날짜와 같으면 하루 일정이다. 비우면 하루 일정으로 돌아간다
+        let last = get(it, "end_day")?;
+        rows.push(format!("<label>끝 날짜 {}{}</label>", val(&day_val(last)?), clearable("end_day", last)?));
+        for (label, name, key) in [("시작", "starts", "starts_at"), ("끝", "ends", "ends_at")] {
+            let cut = head5(get(it, key)?)?;
+            rows.push(format!(r#"<label>{label} {}<input type="time" name="{name}" value="{}" hidden></label>"#, val(&cut), e(&cut)));
+        }
+        rows.push(repeat_rows(it)?);
+        rows.push(zone_row(it)?);
+    }
+    if task {
+        let project = get(it, "project")?;
+        let name = if truthy(project) {
+            s_of(project)?
+        } else if has_link(it)? {
+            NO_HOME
+        } else {
+            INBOX
+        };
+        rows.push(format!("<label>프로젝트 {}{}</label>", val(name), project_select(it, choices)?));
+    }
+    // 막힌 일만 종류를 고른다. 값은 작업 칸 kind 이고 없으면 그냥 막힘이다
+    if task && is(get(it, "status")?, "blocked") {
+        let props = get(it, "props")?;
+        let now = if matches!(props, Value::Dict(_)) { str_or(get(props, "kind")?) } else { String::new() };
+        let mut options = String::new();
+        let mut shown = "막힘";
+        for (value, word) in [("", "막힘"), ("hold", "보류"), ("decision", "결정 대기")] {
+            let picked = now == value;
+            if picked {
+                shown = word;
+            }
+            options += &format!(r#"<option value="{value}"{}>{word}</option>"#, if picked { " selected" } else { "" });
+        }
+        rows.push(format!(r#"<label>막힘 종류 {}<select name="wkind" hidden>{options}</select></label>"#, val(shown)));
+    }
+    let long = if whole { String::new() } else { format!(r#"<p class="m">{}</p>"#, e(LONG_BODY)) };
+    if whole && !note {
+        let raw = text_or(at(it, "body")?, "")?;
+        rows.push(format!(
+            r#"<label>본문 {}<textarea name="body" rows="5" maxlength="10000" hidden>{}</textarea></label>"#,
+            val(&raw),
+            e(&raw)
+        ));
+    }
+    let tags = joined(at(it, "tags")?, ", ")?;
+    rows.push(format!(
+        r#"<label>태그 {}<input type="text" name="tag_list" maxlength="400" value="{}" placeholder="쉼표로 구분" hidden></label>"#,
+        val(&tags),
+        e(&tags)
+    ));
+    // 빈 본문은 빈 본문 안내 대신 쓰는 칸을 바로 연다. 읽기 모양은 숨긴 채 두어 저장 뒤에 갈아 끼울 자리로 쓴다
+    let cell = if note && whole {
+        let (v, t) = if body.is_empty() { (r#" empty" hidden"#, "") } else { (r#"""#, " hidden") };
+        format!(
+            r#"<div class="val md{v} tabindex="0" role="button" aria-label="본문 수정">{}</div><textarea name="body" rows="16" maxlength="{}" placeholder="{}"{t}>{}</textarea>"#,
+            if body.is_empty() { WRITE_HERE } else { body },
+            crate::edits::NOTE_MAX,
+            WRITE_HINT,
+            es_or(at(it, "body")?)?
+        )
+    } else {
+        String::new()
+    };
+    let op = if task { r#" data-op="set""# } else { "" };
+    let open = format!(
+        r#"<form class="iedit{} fields" data-id="{}" data-version="{}"{op}>"#,
+        if note { " doc" } else { "" },
+        id_of(it, "id")?,
+        id_of(it, "version")?
+    );
+    Ok(Some(Bits { open, title, rows: rows.concat(), long, cell }))
+}
+
+/// 빈 본문의 읽기 모양(쓰는 칸을 닫았을 때)과 쓰는 칸의 안내.
+const WRITE_HERE: &str = "눌러서 쓰기 시작";
+const WRITE_HINT: &str = "여기에 쓰기 시작 | [[ 로 연결 | / 로 명령";
+
+/// 노트 한 건은 카드 없이 문서 한 칼럼이다. 제목 → 속성 한 줄(누르면 펼침) → 본문 → 연결.
+/// 삭제·기록 지우기·완전 삭제는 제목 옆 「⋯」 메뉴로 모은다. 메뉴는 한 줄에 하나씩이고, 지우는 셋은 「지우기」 아래에 모여 한 줄 설명이 붙는다.
+fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, read: &str, links: &str) -> R<String> {
+    let id = at(it, "id")?;
+    let bits = iedit_bits(it, choices, live)?;
+    let areas = area_box(it, choices)?;
+    let props =
+        |rows: &str| format!(r#"<details class="props"><summary>{summary}</summary><div class="pbox">{areas}{rows}</div></details>"#);
+    let doc = match &bits {
+        Some(b) => {
+            let shown = if b.cell.is_empty() { read.to_owned() } else { format!(r#"<div class="docbody">{}</div>"#, b.cell) };
+            format!("{}{}{}{SAID}{}{shown}</form>", b.open, b.title, props(&b.rows), b.long)
+        }
+        None => props("") + &if read.is_empty() { r#"<p class="m">본문이 없어요</p>"#.to_owned() } else { read.to_owned() },
+    };
+    // 옛 판은 본문이 바뀐 판의 목록이다. 누르면 그때 글을 보고 되돌릴 수 있다
+    // 「인쇄」는 홈 화면 웹 앱처럼 브라우저 메뉴가 없는 곳에서도 종이·PDF 로 낼 수 있게 둔다(인쇄 모양은 print.css)
+    let acts = format!(r#"<a class="olds" href="/item/{}?old=0">옛 판</a><button type="button" class="print">인쇄</button>"#, int_of(id)?)
+        + r#"<span class="h">지우기</span>"#
+        + &item_acts_in(it, true)?
+        + &wipe_rows(id, "note")?;
+    let more = icon("ellipsis");
+    let heading = if bits.is_some() {
+        format!(r#"<h1 class="ttl" tabindex="0" role="button" aria-label="제목 수정">{}</h1>"#, es(it, "title")?)
+    } else {
+        format!("<h1>{}</h1>", es(it, "title")?)
+    };
+    Ok(format!(
+        r#"<div class="dochead">{heading}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div><div class="sheet doc">{doc}{links}</div>"#
+    ))
+}
+
+/// 속성 줄에 보일 붙은 영역 이름.
+fn area_names(it: &Value, choices: &Value) -> R<String> {
+    let mut out = String::new();
+    for a in area_rows(it, choices)? {
+        if truthy(at(&a, "on")?) {
+            out += &format!(r#" <span class="ar">{}</span>"#, es(&a, "name")?);
+        }
+    }
+    Ok(out)
+}
+
+/// 비울 수 있는 날짜 칸. 휴대폰 날짜 고르개에는 비우는 단추가 없을 때가 있어 「비우기」를 곁에 둔다.
+pub fn clearable(name: &str, day: &Value) -> R<String> {
+    Ok(format!(
+        r#"<span class="dayf" hidden><input type="date" name="{name}" value="{}"><button type="button" class="clear">비우기</button></span>"#,
+        es_or(day)?
+    ))
+}
+
+/// 노트의 옛 판(2026-11-27). 본문이 바뀐 판의 목록과, 고른 판(`shown`)의 그때 글이다. 읽기만 하고 「이 판으로 되돌리기」만 쓴다.
+/// 되돌리면 지금 글 위에 새 판이 하나 더 생기므로 지금 글도 목록에 남는다. `shown` 의 `version` 이 지금 본문의 판이면 단추가 없다.
+/// `cmp` 는 `/item/version/compare` 의 답이다(주소의 `cmp=1`). 있으면 그때 글 대신 지금 글과의 줄 비교를 보인다(2026-11-29).
+/// 판을 고르면 목록은 카드(`.card`)로 들어가 1200px 이상에서 오른쪽 칸에 서고, 그 아래 폭에서는 글 밑으로 펼친다(page.css 의 `.sheet.doc>.card`).
+pub fn old_page(id: &str, versions: &Value, shown: Option<&Value>, cmp: Option<&Value>, owner: &Value) -> R<String> {
+    let rows = items(versions)?;
+    let newest = rows.first().map(|r| at(r, "version")).transpose()?;
+    let picked = shown.map(|s| at(s, "version")).transpose()?;
+    let who = |r: &Value| -> R<String> {
+        let actor = at(r, "actor")?;
+        Ok(if same(actor, owner) { "나".to_owned() } else { e(&str_of(actor)) })
+    };
+    let mut list = String::new();
+    for r in rows {
+        let v = at(r, "version")?;
+        let on = picked.is_some_and(|p| same(p, v));
+        list += &format!(
+            r#"<li{}><a href="/item/{id}?old={n}"{}>{n}판</a> <span class="m">{} | {} | {}자</span>{}</li>"#,
+            if on { r#" class="on""# } else { "" },
+            if on { r#" aria-current="true""# } else { "" },
+            e(&short_time(at(r, "at")?)?),
+            who(r)?,
+            int_of(at(r, "chars")?)?,
+            if newest.is_some_and(|x| same(x, v)) { r#" <span class="tag">지금</span>"# } else { "" },
+            n = int_of(v)?
+        );
+    }
+    let list = if list.is_empty() {
+        r#"<p class="m">남은 판이 없어요</p>"#.to_owned()
+    } else {
+        format!(r#"<ul class="log vers">{list}</ul>"#)
+    };
+    let Some(s) = shown else {
+        return Ok(format!(r#"<p class="m"><a href="/item/{id}">지금 글로</a></p><div class="sheet doc olds">{list}</div>"#));
+    };
+    let (v, now) = (int_of(at(s, "version")?)?, int_of(at(s, "current")?)?);
+    let current = newest.is_some_and(|x| same(x, at(s, "version").unwrap_or(&Value::Null)));
+    let raw = s_of(at(s, "body")?)?;
+    let cmp = cmp.filter(|_| !current);
+    let text = match cmp {
+        Some(c) => old_compare(raw, c, &v)?,
+        None if raw.is_empty() => r#"<p class="m">본문이 없어요</p>"#.to_owned(),
+        None => format!(r#"<div class="md">{}</div>"#, mdhtml::render(raw, None, false, false, "")),
+    };
+    let (act, seg) = if current {
+        (r#"<span class="m">지금 글이에요</span>"#.to_owned(), String::new())
+    } else {
+        let tab = |on: bool, href: String, name: &str| {
+            format!(r#"<a href="{href}"{}>{name}</a>"#, if on { r#" class="on" aria-current="page""# } else { "" })
+        };
+        (
+            format!(r#"<button type="button" data-iop="back" data-to="{v}">이 판으로 되돌리기</button>"#),
+            format!(
+                r#"<div class="seg" role="group" aria-label="보기">{}{}</div>"#,
+                tab(cmp.is_none(), format!("/item/{id}?old={v}"), "읽기"),
+                tab(cmp.is_some(), format!("/item/{id}?old={v}&amp;cmp=1"), "지금 글과 비교")
+            ),
+        )
+    };
+    Ok(format!(
+        r#"<p class="m"><a href="/item/{id}">지금 글로</a></p><div class="sheet doc olds" data-id="{id}" data-version="{now}" data-kind="note"><div class="oldhead"><span class="m">{v}판 | {} | {}</span>{act}</div>{seg}{SAID}{text}<div class="card"><h2>판 목록</h2>{list}</div></div>"#,
+        e(&short_time(at(s, "at")?)?),
+        who(s)?,
+    ))
+}
+
+/// 옛 판과 지금 글의 줄 비교. 왼쪽이 그때 글(`then`), 오른쪽이 지금 글이다. 같은 글은 양쪽에 같이 흐르고 긴 것은 접는다.
+fn old_compare(then: &str, c: &Value, v: &str) -> R<String> {
+    let pieces = items(at(c, "pieces")?)?;
+    if pieces.is_empty() {
+        return Ok(r#"<section class="ocmp" aria-label="지금 글과 비교"><p class="m">지금 글과 같아요</p></section>"#.to_owned());
+    }
+    let (del, add) = pieces.iter().try_fold((0, 0), |(d, a), p| -> R<(i128, i128)> {
+        Ok((d + num(at(p, "removed")?)? as i128, a + num(at(p, "added")?)? as i128))
+    })?;
+    Ok(format!(
+        r#"<section class="ocmp" aria-label="지금 글과 비교"><p class="m">변경 {}곳 | {del}줄 삭제 | {add}줄 추가</p><div class="ccols" aria-hidden="true"><b>그때 글 | {v}판</b><b>지금 글</b></div>{}</section>"#,
+        pieces.len(),
+        diff_rows(then, pieces, false)?
+    ))
+}

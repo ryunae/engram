@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Dispatcher for the verify-engram skill helpers.
+set -euo pipefail
+BIN="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=common.sh
+source "$BIN/common.sh"
+
+usage() {
+  cat <<'EOF'
+usage: verify-engram <command> [args]
+
+commands:
+  launch                 start isolated API + rt_ DB (writes ACTIVE)
+  doctor                 read-only health of ACTIVE instance
+  cli -- <args...>       engram-cli against ACTIVE config
+  evidence <label> [--stdin file] -- <cmd...>
+                         capture argv/stdout/stderr/exit under evidence/
+  prove capture-today    drive the mapped capture-today feature once
+  cleanup                stop ACTIVE PID, drop rt_ DB; keep evidence/
+  active                 print ACTIVE env (or say none)
+  evidence-path          print evidence dir for ACTIVE (or last PROOF if none)
+
+Never uses production DB knowledge or ports 8765/8766/8768.
+EOF
+}
+
+cmd="${1:-}"
+if [[ -z "$cmd" || "$cmd" == "-h" || "$cmd" == "--help" ]]; then
+  usage
+  exit 0
+fi
+shift || true
+
+case "$cmd" in
+  launch) "$BIN/launch.sh" "$@" ;;
+  doctor) "$BIN/doctor.sh" "$@" ;;
+  cli) "$BIN/cli.sh" "$@" ;;
+  evidence) "$BIN/evidence.sh" "$@" ;;
+  prove)
+    case "${1:-}" in
+      capture-today) shift; "$BIN/prove-capture-today.sh" "$@" ;;
+      *)
+        echo "verify-engram prove: unknown feature '${1:-}' (known: capture-today)" >&2
+        exit 2
+        ;;
+    esac
+    ;;
+  cleanup) "$BIN/cleanup.sh" "$@" ;;
+  active)
+    if [[ -f "$(active_file)" ]]; then
+      cat "$(active_file)"
+    else
+      echo "none"
+    fi
+    ;;
+  evidence-path)
+    if [[ -f "$(active_file)" ]]; then
+      # shellcheck disable=SC1090
+      source "$(active_file)"
+      printf '%s\n' "$EVIDENCE_DIR"
+    else
+      last="$(ls -1d "$(evidence_root)"/*/ 2>/dev/null | tail -n1 || true)"
+      if [[ -n "$last" ]]; then
+        printf '%s\n' "${last%/}"
+      else
+        echo "verify-engram: no evidence yet" >&2
+        exit 1
+      fi
+    fi
+    ;;
+  *)
+    echo "verify-engram: unknown command '$cmd'" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

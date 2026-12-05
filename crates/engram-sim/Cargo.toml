@@ -1,0 +1,24 @@
+[package]
+name = "engram-sim"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 시뮬레이션(봇·사람 여럿)과 화면 시험 묶음.
+# 운영 실행 파일은 의존으로 넣지 않고 testkit 의 cargo_bin(_with) 으로 따로 빌드해 띄운다.
+# 그래서 화면의 testing 기능이 루트의 `cargo build --release` 에 섞이지 않는다. 실행은 examples/ 다.
+
+[dependencies]
+engram-core = { path = "../engram-core", features = ["db"] }
+engram-testkit = { path = "../engram-testkit" }
+indexmap = "2"
+libc = "0.2"
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = "1"
+
+[dev-dependencies]
+unicode-normalization = "0.1"
+
+[[test]]
+name = "sim"
+harness = false

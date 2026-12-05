@@ -1,0 +1,41 @@
+CREATE OR REPLACE FUNCTION core.project_lists(p_subkinds text[], p_all boolean DEFAULT false)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+AS $function$
+  with s as not materialized (select * from core.state_at('infinity')),
+  touch as (
+    select coalesce(i.project_id, i.id) as pid, i.occurred_at as at, i.document_id
+      from core.items i
+     where i.kind = 'project' or i.project_id is not null
+    union all
+    select coalesce(i.project_id, i.id), e.occurred_at, e.document_id
+      from core.item_events e join core.items i on i.id = e.item_id
+     where i.kind = 'project' or i.project_id is not null),
+  last as (
+    select t.pid, max(t.at) as last_at
+      from touch t left join core.documents d on d.id = t.document_id
+     where d.said_by is distinct from 'bot'
+     group by t.pid),
+  listed as (
+    select c.*, l.last_at
+      from (select p.id, p.title as name, i.subkind, i.type, p.status, core.stage_of(i.type, p.status) as stage, p.day as due,
+                   count(t.id) filter (where t.status = 'todo') as todo,
+                   count(t.id) filter (where t.status = 'blocked') as blocked,
+                   count(t.id) filter (where t.status = 'done') as done,
+                   count(t.id) filter (where t.status = 'cancelled') as cancelled
+              from s p join core.items i on i.id = p.id
+              left join lateral core.member_ids(p.id) m(id) on true
+              left join s t on t.id = m.id and t.kind = 'task'
+             where p.kind = 'project' and i.subkind = any(p_subkinds)
+             group by p.id, p.title, i.subkind, i.type, p.status, p.day) c
+      left join last l on l.pid = c.id),
+  grouped as (
+    select r.subkind, jsonb_agg(to_jsonb(r) order by r.name, r.id) as rows
+      from listed r
+     where p_all or r.stage in ('계획중', '진행중')
+     group by r.subkind)
+  select coalesce(jsonb_object_agg(k.subkind, coalesce(g.rows, '[]')), '{}')
+    from (select distinct u.subkind from unnest(p_subkinds) u(subkind) where u.subkind is not null) k
+    left join grouped g on g.subkind = k.subkind
+$function$;

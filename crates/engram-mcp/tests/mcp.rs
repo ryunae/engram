@@ -1,0 +1,761 @@
+//! 가짜 API 서버(빈 포트)와 임시 폴더만 쓴다.
+//! MCP 는 라이브러리가 없다. 답 하나를 보는 시험은 실행 파일에 한 줄을 보내 받은 한 줄로 본다.
+//! CLI 가 안 뜬 것을 보는 자리는, MCP 옆에 부름을 적는 가짜 engram-cli 를 둔 사본으로 본다.
+
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use engram_cli::args::Ns;
+use engram_cli::commands::{Steps, request};
+use engram_core::json::Value as EValue;
+use engram_core::proc;
+use engram_testkit::fake::{Fake, Reply, Req};
+use engram_testkit::proc::profile_dir;
+use engram_testkit::{Tmp, Value, json, unique};
+
+const MCP: &str = env!("CARGO_BIN_EXE_engram-mcp");
+/// MCP 가 받는 프로토콜 버전. 맨 앞이 기본이다.
+const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const BAD: &str = "칸이 맞지 않아요";
+
+type Out = (i32, String, String);
+type Row = (String, String, Vec<u8>);
+
+fn queries() -> Vec<String> {
+    ["강아지 산책", " ", "?", "\"", "-foo", "--json", "a&b=c", "🐶"]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .chain(["가".repeat(201), String::new()])
+        .collect()
+}
+
+fn item() -> Value {
+    json!({"id": 12, "kind": "task", "title": "산책 시키기", "body": "저녁에 강아지 산책", "project": null, "tags": [],
+           "version": 3, "status": "todo", "day": "2026-10-27", "starts_at": null, "ends_at": null, "assignee": null, "created_by": "mybot"})
+}
+
+fn with(mut base: Value, over: Value) -> Value {
+    if let (Value::Object(m), Value::Object(o)) = (&mut base, over) {
+        for (k, v) in o {
+            m.insert(k, v);
+        }
+    }
+    base
+}
+
+/// MCP 가 띄우는 engram-cli. 실행 파일 옆에 있어야 한다.
+/// 그래서 장치의 `cargo_bin`(따로 둔 target) 대신 이 target 에 빌드한다. engram-cli 시험의 `testing` 실행 파일을 덮지 않게 같은 기능으로 빌드한다.
+fn cli_bin() -> &'static Path {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+        cmd.args(["build", "-q", "-p", "engram-cli", "--bin", "engram-cli", "--features", "testing"])
+            .current_dir(env!("CARGO_MANIFEST_DIR"));
+        if profile_dir().file_name().is_some_and(|n| n == "release") {
+            cmd.arg("--release");
+        }
+        assert!(cmd.status().unwrap().success(), "engram-cli 빌드 실패");
+        let p = Path::new(MCP).with_file_name("engram-cli");
+        assert!(p.is_file(), "{}", p.display());
+        p
+    })
+}
+
+/// `json.dumps` 기본값(ensure_ascii, `", "`, `": "`). 보내는 줄의 바이트를 고정한다.
+fn pydumps(v: &Value) -> String {
+    match v {
+        Value::String(s) => {
+            let mut out = String::from("\"");
+            for c in s.chars() {
+                match c {
+                    '"' => out.push_str("\\\""),
+                    '\\' => out.push_str("\\\\"),
+                    '\n' => out.push_str("\\n"),
+                    '\r' => out.push_str("\\r"),
+                    '\t' => out.push_str("\\t"),
+                    '\x08' => out.push_str("\\b"),
+                    '\x0c' => out.push_str("\\f"),
+                    ' '..='~' => out.push(c),
+                    _ => {
+                        let mut buf = [0u16; 2];
+                        for u in c.encode_utf16(&mut buf) {
+                            out.push_str(&format!("\\u{u:04x}"));
+                        }
+                    }
+                }
+            }
+            out + "\""
+        }
+        Value::Array(a) => format!("[{}]", a.iter().map(pydumps).collect::<Vec<_>>().join(", ")),
+        Value::Object(m) => {
+            format!("{{{}}}", m.iter().map(|(k, v)| format!("{}: {}", pydumps(&json!(k)), pydumps(v))).collect::<Vec<_>>().join(", "))
+        }
+        other => other.to_string(),
+    }
+}
+
+fn parse_q(path: &str) -> String {
+    let query = path.split_once('?').map_or("", |p| p.1);
+    for pair in query.split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        if k == "q" && !v.is_empty() {
+            let (b, mut out, mut i) = (v.as_bytes(), Vec::new(), 0);
+            while i < b.len() {
+                match b[i] {
+                    b'+' => out.push(b' '),
+                    b'%' if i + 2 < b.len() => {
+                        out.push(u8::from_str_radix(&v[i + 1..i + 3], 16).unwrap());
+                        i += 2;
+                    }
+                    c => out.push(c),
+                }
+                i += 1;
+            }
+            return String::from_utf8_lossy(&out).into_owned();
+        }
+    }
+    String::new()
+}
+
+fn call(id: i64, name: Value, arguments: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}})
+}
+
+/// `(메서드, 경로) → (상태, 답)`.
+type Routes = Arc<Mutex<HashMap<(String, String), (u16, Value)>>>;
+
+struct M {
+    routes: Routes,
+    seen: Arc<Mutex<Vec<Row>>>,
+    _fake: Fake,
+    tmp: Tmp,
+    config: String,
+}
+
+impl M {
+    fn new() -> M {
+        let routes: Routes = Arc::default();
+        let seen: Arc<Mutex<Vec<Row>>> = Arc::default();
+        let (r, s) = (routes.clone(), seen.clone());
+        let fake = Fake::start(move |q: &Req| {
+            s.lock().unwrap().push((q.method.clone(), q.path.clone(), q.body.clone()));
+            let (status, out) = if q.method == "GET" && q.path.split('?').next() == Some("/find") {
+                let found = parse_q(&q.path);
+                let found = found.trim();
+                if found.is_empty() || found.chars().count() > 200 {
+                    (400, json!({"error": "bad_request", "detail": "q"}))
+                } else {
+                    (
+                        200,
+                        json!({"rows": [{"item_id": 12, "document_id": 5, "title": "산책 시키기", "excerpt": parse_q(&q.path),
+                                           "said_by": "user", "actor": "mybot"}], "partial": false}),
+                    )
+                }
+            } else {
+                r.lock().unwrap().get(&(q.method.clone(), q.path.clone())).cloned().unwrap_or((404, json!({"error": "no_route"})))
+            };
+            Some(Reply::bytes(status, "application/json; charset=utf-8", out.to_string()))
+        });
+        let tmp = Tmp::new("mcp");
+        let config = tmp.join("engram.toml");
+        fs::write(&config, format!("engram_url = \"http://127.0.0.1:{}\"\n", fake.port)).unwrap();
+        cli_bin();
+        M { routes, seen, _fake: fake, config: config.to_string_lossy().into_owned(), tmp }
+    }
+
+    fn route(&self, method: &str, path: &str, status: u16, body: Value) {
+        self.routes.lock().unwrap().insert((method.to_owned(), path.to_owned()), (status, body));
+    }
+
+    fn paths(&self) -> Vec<String> {
+        self.seen.lock().unwrap().iter().map(|r| r.1.clone()).collect()
+    }
+
+    fn cli(&self, args: &[&str]) -> Out {
+        let mut cmd = Command::new(cli_bin());
+        cmd.args(args).env_clear().env("ENGRAM_CONFIG", &self.config).current_dir(self.tmp.path()).stdin(Stdio::null());
+        let p = proc::run(&mut cmd, Duration::from_secs(30)).expect("engram-cli 가 30초 안에 끝나야 한다");
+        (p.status.code().unwrap_or(-1), String::from_utf8(p.stdout).unwrap(), String::from_utf8(p.stderr).unwrap())
+    }
+
+    /// MCP 를 띄워 표준 입력을 주고 끝까지 받는다.
+    fn serve_with(&self, cmd: &Path, data: &[u8]) -> (i32, Vec<u8>, Vec<u8>) {
+        let mut c = Command::new(cmd);
+        c.env_clear().env("ENGRAM_CONFIG", &self.config).current_dir(self.tmp.path());
+        if data.is_empty() {
+            c.stdin(Stdio::null());
+        } else {
+            let f = self.tmp.join(format!("stdin-{}", unique()));
+            fs::write(&f, data).unwrap();
+            c.stdin(File::open(&f).unwrap());
+        }
+        // 리눅스에서는 방금 복사한 실행 파일을 옆 시험이 띄운 자식이 잠깐 쓰기로 쥐고 있을 수 있다(Text file busy). 놓을 때까지 다시 띄운다
+        let mut tries = 0;
+        let p = loop {
+            match proc::run(&mut c, Duration::from_secs(60)) {
+                Err(proc::RunError::Os(e)) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                got => break got.expect("engram-mcp 가 60초 안에 끝나야 한다"),
+            }
+        };
+        (p.status.code().unwrap_or(-1), p.stdout, p.stderr)
+    }
+
+    fn serve(&self, lines: &[String]) -> (i32, Vec<u8>, Vec<u8>) {
+        self.serve_with(Path::new(MCP), lines.iter().map(|l| format!("{l}\n")).collect::<String>().as_bytes())
+    }
+
+    fn replies_raw(&self, cmd: &Path, data: &[u8]) -> Vec<Value> {
+        let (rc, out, err) = self.serve_with(cmd, data);
+        assert_eq!((rc, String::from_utf8_lossy(&err).into_owned()), (0, String::new()));
+        String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    fn replies(&self, msgs: &[Value]) -> Vec<Value> {
+        self.replies_lines(&msgs.iter().map(pydumps).collect::<Vec<_>>())
+    }
+
+    fn replies_lines(&self, lines: &[String]) -> Vec<Value> {
+        self.replies_raw(Path::new(MCP), lines.iter().map(|l| format!("{l}\n")).collect::<String>().as_bytes())
+    }
+
+    /// 한 줄을 보내 받은 답. 답이 없으면 None.
+    fn answer_by(&self, cmd: &Path, msg: &Value) -> Option<Value> {
+        let mut got = self.replies_raw(cmd, format!("{}\n", pydumps(msg)).as_bytes());
+        assert!(got.len() <= 1, "{got:?}");
+        got.pop()
+    }
+
+    fn answer(&self, msg: &Value) -> Option<Value> {
+        self.answer_by(Path::new(MCP), msg)
+    }
+
+    fn call_tool(&self, name: &str, arguments: Value) -> Value {
+        self.answer(&call(1, json!(name), arguments)).expect("답이 없음")
+    }
+
+    fn assert_same(&self, name: &str, arguments: Value, cli_args: &[&str]) -> Vec<String> {
+        let mark = self.paths().len();
+        let (rc, out, err) = self.cli(cli_args);
+        let cli_paths = self.paths()[mark..].to_vec();
+        let reply = self.call_tool(name, arguments);
+        let mcp_paths = self.paths()[mark + cli_paths.len()..].to_vec();
+        assert!(reply.get("result").is_some(), "{reply}");
+        let result = &reply["result"];
+        assert_eq!(result["content"][0]["type"], "text");
+        assert_eq!(
+            (result["isError"].clone(), result["content"][0]["text"].clone()),
+            (json!(rc != 0), json!((out + &err).trim_end_matches('\n')))
+        );
+        assert_eq!(mcp_paths, cli_paths);
+        [cli_paths, mcp_paths].concat()
+    }
+
+    /// MCP 사본 옆에 부름을 적고 실패하는 가짜 engram-cli 를 둔다. 돌려주는 것은 (MCP 사본, 부름 기록).
+    fn spy(&self) -> (PathBuf, PathBuf) {
+        let dir = self.tmp.join(format!("spy-{}", unique()));
+        fs::create_dir_all(&dir).unwrap();
+        let mcp = dir.join("engram-mcp");
+        fs::copy(MCP, &mcp).unwrap();
+        let log = dir.join("spawned.log");
+        let cli = dir.join("engram-cli");
+        fs::write(
+            &cli,
+            format!("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\037' \"$a\"; done >> \"{0}\"\necho >> \"{0}\"\nexit 1\n", log.display()),
+        )
+        .unwrap();
+        let mut perm = fs::metadata(&cli).unwrap().permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
+        fs::set_permissions(&cli, perm).unwrap();
+        (mcp, log)
+    }
+}
+
+/// 가짜 CLI 가 받은 인자들. 부름마다 한 줄.
+fn spawned(log: &Path) -> Vec<Vec<String>> {
+    fs::read_to_string(log)
+        .map(|t| t.lines().map(|l| l.split('\x1f').filter(|a| !a.is_empty()).map(str::to_owned).collect()).collect())
+        .unwrap_or_default()
+}
+
+mod mcp {
+    use super::*;
+
+    #[test]
+    fn test_lists_exactly_five_read_tools() {
+        let m = M::new();
+        let reply = m.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
+        let tools = reply["result"]["tools"].as_array().unwrap();
+        assert_eq!(
+            tools.iter().map(|t| t["name"].clone()).collect::<Vec<_>>(),
+            [json!("search"), json!("get"), json!("status"), json!("ms_context"), json!("ms_findings")]
+        );
+        assert_eq!(
+            tools[0]["inputSchema"],
+            json!({
+            "type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"], "additionalProperties": false})
+        );
+        assert_eq!(
+            tools[1]["inputSchema"],
+            json!({
+            "type": "object", "properties": {"id": {"type": "integer"}, "part": {"type": "integer"}}, "required": ["id"],
+            "additionalProperties": false})
+        );
+        assert_eq!(tools[2]["inputSchema"], json!({"type": "object", "properties": {}, "required": [], "additionalProperties": false}));
+        assert_eq!(
+            tools[3]["inputSchema"],
+            json!({
+            "type": "object",
+            "properties": {"id": {"type": "integer"}, "job": {"type": "string", "enum": ["draft", "polish", "check", "digest"]}},
+            "required": ["id"], "additionalProperties": false})
+        );
+    }
+
+    #[test]
+    fn test_ms_context_job_is_a_listed_word_before_the_separator() {
+        // 선택 칸 job 은 정해진 낱말만 받는다. 다른 글자(플래그처럼 생긴 것 포함)는 CLI 를 띄우지 않는다
+        let m = M::new();
+        let (spy, log) = m.spy();
+        for arguments in [json!({"id": 15}), json!({"id": 15, "job": "check"}), json!({"job": "digest", "id": 15})] {
+            m.answer_by(&spy, &call(1, json!("ms_context"), arguments));
+        }
+        let want = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            spawned(&log),
+            [
+                want(&["ms", "context", "--", "15"]),
+                want(&["ms", "context", "--job", "check", "--", "15"]),
+                want(&["ms", "context", "--job", "digest", "--", "15"])
+            ]
+        );
+        let (spy, log) = m.spy();
+        for arguments in [
+            json!({"id": 15, "job": "--budget"}),
+            json!({"id": 15, "job": "write"}),
+            json!({"id": 15, "job": 1}),
+            json!({"id": 15, "budget": 5000}),
+            json!({"job": "draft"}),
+            json!({"id": "15"}),
+        ] {
+            let reply = m.answer_by(&spy, &call(1, json!("ms_context"), arguments.clone())).unwrap();
+            assert_eq!(reply["result"]["isError"], true, "{arguments}");
+        }
+        assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
+        let bundle = json!({"id": 15, "version": 3, "job": "check", "budget": 30000, "chars": 9, "search": "keyword_only", "sections": [
+            {"key": "now", "title": "이번 글", "chars": 9, "cut": false, "items": [{"id": 15, "version": 3, "title": "5화", "text": "이번 본문"}]}]});
+        m.route("GET", "/ms/context?id=15&job=check", 200, bundle);
+        assert_eq!(
+            m.assert_same("ms_context", json!({"id": 15, "job": "check"}), &["ms", "context", "--job", "check", "--", "15"]),
+            ["/ms/context?id=15&job=check"; 2]
+        );
+    }
+
+    #[test]
+    fn test_ms_findings_status_is_a_listed_word() {
+        let m = M::new();
+        let (spy, log) = m.spy();
+        for arguments in [json!({"id": 15}), json!({"id": 15, "status": "open"})] {
+            m.answer_by(&spy, &call(1, json!("ms_findings"), arguments));
+        }
+        let want = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(spawned(&log), [want(&["ms", "findings", "--", "15"]), want(&["ms", "findings", "--status", "open", "--", "15"])]);
+        let (spy, log) = m.spy();
+        for arguments in [json!({"id": 15, "status": "--json"}), json!({"id": 15, "status": "done"}), json!({"status": "open"})] {
+            let reply = m.answer_by(&spy, &call(1, json!("ms_findings"), arguments.clone())).unwrap();
+            assert_eq!(reply["result"]["isError"], true, "{arguments}");
+        }
+        assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
+        m.route("GET", "/ms/findings?id=15&status=open", 200, json!([]));
+        assert_eq!(
+            m.assert_same("ms_findings", json!({"id": 15, "status": "open"}), &["ms", "findings", "--status", "open", "--", "15"]),
+            ["/ms/findings?id=15&status=open"; 2]
+        );
+    }
+
+    #[test]
+    fn test_write_tool_rejected_before_cli() {
+        let m = M::new();
+        let (spy, log) = m.spy();
+        for name in ["capture", "set"] {
+            let reply = m.answer_by(&spy, &call(1, json!(name), json!({"text": "x"}))).unwrap();
+            assert_eq!(reply["error"]["code"], -32602);
+            assert_eq!(reply["error"]["message"], format!("읽기 도구가 아니에요: {name}"));
+            assert!(reply.get("result").is_none());
+        }
+        assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
+        assert_eq!(m.paths(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn test_search_matches_cli_for_ten_queries() {
+        let m = M::new();
+        assert_eq!(queries().len(), 10);
+        for q in queries() {
+            for path in m.assert_same("search", json!({"q": q}), &["search", "--", q.as_str()]) {
+                assert!(path.starts_with("/find?"), "{path}");
+                assert!(!path.contains("limit"), "{path}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_bad_args_never_reach_cli() {
+        let m = M::new();
+        let (spy, log) = m.spy();
+        for (name, arguments) in [
+            ("get", json!({"id": "12"})),
+            ("get", json!({"id": true})),
+            ("search", json!({"q": "x", "limit": 5})),
+            ("get", json!({"id": 12, "part": "2"})),
+            ("get", json!({"id": 12, "part": true})),
+            ("get", json!({"id": 12, "part": 2.0})),
+            ("get", json!({"part": 2})),
+            ("get", json!({"id": 12, "part": 2, "limit": 5})),
+            ("search", json!({"q": "x", "part": 2})),
+            ("status", json!({"part": 2})),
+        ] {
+            let reply = m.answer_by(&spy, &call(1, json!(name), arguments.clone())).unwrap();
+            assert_eq!(reply["result"]["isError"], true, "{arguments}");
+            assert_eq!(reply["result"]["content"][0]["text"], BAD);
+        }
+        assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
+        assert_eq!(m.paths(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn test_get_and_status_paths() {
+        let m = M::new();
+        m.route("GET", "/item?id=12", 200, item());
+        m.route(
+            "GET",
+            "/health",
+            200,
+            json!({"ok": true, "db": "up", "writable": true, "write_block_reason": null, "embed": true, "rerank": false}),
+        );
+        assert_eq!(m.assert_same("get", json!({"id": 12}), &["get", "--", "12"]), ["/item?id=12", "/item?id=12"]);
+        assert_eq!(m.assert_same("status", json!({}), &["status"]), ["/health", "/health"]);
+        m.route(
+            "GET",
+            "/health",
+            503,
+            json!({"ok": false, "db": "down", "writable": false, "write_block_reason": "read_only", "embed": false, "rerank": true}),
+        );
+        m.assert_same("status", json!({}), &["status"]);
+        m.route("GET", "/health", 503, json!({"ok": false, "db": "down"}));
+        m.assert_same("status", json!({}), &["status"]);
+        assert!(m.paths().iter().all(|p| p.starts_with("/item") || p == "/health"));
+    }
+
+    #[test]
+    fn test_get_part_goes_before_the_separator() {
+        // 선택 칸 part 는 정수라서 플래그가 될 수 없다. `--part N` 으로 `--` 앞에 둔다. `get -- 12 --part 2` 는 CLI 가 거절한다
+        let m = M::new();
+        let (spy, log) = m.spy();
+        for arguments in [json!({"id": 12}), json!({"id": 12, "part": 2}), json!({"part": 2, "id": 12})] {
+            m.answer_by(&spy, &call(1, json!("get"), arguments));
+        }
+        let want = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            spawned(&log),
+            [want(&["get", "--", "12"]), want(&["get", "--part", "2", "--", "12"]), want(&["get", "--part", "2", "--", "12"])]
+        );
+        m.route("GET", "/item?id=12", 200, item());
+        m.route("GET", "/item?id=12&part=2", 200, with(item(), json!({"body": "둘째 쪽 글", "body_parts": 3, "body_part": 2})));
+        assert_eq!(m.assert_same("get", json!({"id": 12}), &["get", "--", "12"]), ["/item?id=12"; 2]);
+        assert_eq!(m.assert_same("get", json!({"id": 12, "part": 2}), &["get", "--part", "2", "--", "12"]), ["/item?id=12&part=2"; 2]);
+        let result = m.call_tool("get", json!({"id": 12, "part": 2}))["result"].clone();
+        assert_eq!(result["isError"], false);
+        assert!(
+            result["content"][0]["text"].as_str().unwrap().ends_with("둘째 쪽 글\n\n(2/3쪽 | 다음: engram-cli get 12 --part 3)"),
+            "{result}"
+        );
+        // 음수도 정수라 CLI 가 값으로 받아 API 까지 간다. 거절은 API 가 한다
+        m.route("GET", "/item?id=12&part=-1", 400, json!({"error": "bad_request", "detail": "part 는 1부터 3까지"}));
+        let result = m.call_tool("get", json!({"id": 12, "part": -1}))["result"].clone();
+        assert_eq!(result["isError"], true);
+        assert!(result["content"][0]["text"].as_str().unwrap().contains("part 는 1부터 3까지"));
+    }
+
+    #[test]
+    fn test_notification_gets_no_reply() {
+        let m = M::new();
+        assert_eq!(m.answer(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})), None);
+        let (_, out, _) = m.serve(&[
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.to_owned(),
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.to_owned(),
+        ]);
+        let out = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(serde_json::from_str::<Value>(lines[0]).unwrap()["result"], json!({}));
+    }
+
+    #[test]
+    fn test_initialize_echoes_known_version() {
+        let m = M::new();
+        for version in VERSIONS {
+            let reply =
+                m.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": version}})).unwrap();
+            assert_eq!(reply["result"]["protocolVersion"], version);
+        }
+        let reply =
+            m.answer(&json!({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "1999-01-01"}})).unwrap();
+        assert_eq!(reply["result"]["protocolVersion"], VERSIONS[0]);
+        assert_eq!(reply["result"]["capabilities"], json!({"tools": {}}));
+        assert_eq!(reply["result"]["serverInfo"], json!({"name": "engram", "version": "0.1.0"}));
+    }
+
+    /// 도구 이름이 CLI 명령이고, 그 명령이 본문 없는 GET 이다. `engram_cli::commands::request` 로 본다.
+    #[test]
+    fn test_tool_names_are_get_only_cli_commands() {
+        let m = M::new();
+        let reply = m.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
+        let names: Vec<String> =
+            reply["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect();
+        let sample = |name: &str| {
+            let mut ns = Ns::default();
+            match name {
+                "search" => ns.set("q", EValue::str("강아지")),
+                "get" | "ms_context" | "ms_findings" => ns.set("id", EValue::int(12)),
+                _ => {}
+            }
+            ns
+        };
+        let mut paths = HashMap::new();
+        for name in &names {
+            // 도구 이름의 `_` 는 CLI 의 낱말 사이다
+            let Ok(Steps::Call(method, path, body)) = request(&name.replace('_', " "), &sample(name)) else {
+                panic!("CLI 명령이 아님: {name}")
+            };
+            assert_eq!((method, body), ("GET", None), "{name}");
+            assert!(!path.contains("limit"), "{name}");
+            paths.insert(name.clone(), path);
+        }
+        assert!(paths["search"].starts_with("/find?"));
+        assert_eq!(paths["get"], "/item?id=12");
+        assert_eq!(paths["status"], "/health");
+        assert_eq!(paths["ms_context"], "/ms/context?id=12");
+        assert_eq!(paths["ms_findings"], "/ms/findings?id=12");
+    }
+}
+
+/// 서버를 프로세스로 띄워 줄을 주고받는다.
+mod stdio {
+    use super::*;
+
+    #[test]
+    fn test_replies_are_exact_lines() {
+        let m = M::new();
+        let (_, out, _) = m.serve(&[
+            pydumps(&json!({"jsonrpc": "2.0", "id": 7, "method": "ping"})),
+            pydumps(&json!({"jsonrpc": "2.0", "id": "가", "method": "initialize", "params": {"protocolVersion": "2025-03-26"}})),
+            pydumps(&json!({"jsonrpc": "2.0", "id": 1.50, "method": "없는것"})),
+            "{".into(),
+            "[1]".into(),
+            "3".into(),
+            r#"{"jsonrpc": "2.0", "id": 123456789012345678901234567890, "method": "ping"}"#.into(),
+        ]);
+        let want = [
+            "{\"jsonrpc\": \"2.0\", \"id\": 7, \"result\": {}}",
+            "{\"jsonrpc\": \"2.0\", \"id\": \"가\", \"result\": {\"protocolVersion\": \"2025-03-26\", \"capabilities\": {\"tools\": {}}, \
+                     \"serverInfo\": {\"name\": \"engram\", \"version\": \"0.1.0\"}}}",
+            "{\"jsonrpc\": \"2.0\", \"id\": 1.5, \"error\": {\"code\": -32601, \"message\": \"없는 메서드예요\"}}",
+            "{\"jsonrpc\": \"2.0\", \"id\": null, \"error\": {\"code\": -32700, \"message\": \"JSON 이 아니에요\"}}",
+            "{\"jsonrpc\": \"2.0\", \"id\": null, \"error\": {\"code\": -32600, \"message\": \"객체가 아니에요\"}}",
+            "{\"jsonrpc\": \"2.0\", \"id\": null, \"error\": {\"code\": -32600, \"message\": \"객체가 아니에요\"}}",
+            "{\"jsonrpc\": \"2.0\", \"id\": 123456789012345678901234567890, \"result\": {}}",
+        ];
+        assert_eq!(String::from_utf8(out).unwrap(), want.iter().map(|x| format!("{x}\n")).collect::<String>());
+    }
+
+    /// 기대 바이트는 2026-11-07 에 찍어 둔 것에 ms_context(2026-11-25)를 더한 것이다. 모양은 `json.dumps(..., ensure_ascii=False)` 다.
+    #[test]
+    fn test_tool_list_bytes() {
+        let m = M::new();
+        let want = r#"{"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "search", "description": "원문 글에 맞는 항목. engram-cli search 와 같은 결과", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"], "additionalProperties": false}}, {"name": "get", "description": "항목 하나의 지금 상태와 본문. id 는 search 줄의 id. 긴 본문은 쪽으로 나뉘고, 끝 줄이 알려주는 대로 part(1부터)로 다음 쪽을 연다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "part": {"type": "integer"}}, "required": ["id"], "additionalProperties": false}}, {"name": "status", "description": "API, DB, 쓰기, 의미 검색, 리랭커 상태", "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}, {"name": "ms_context", "description": "원고 글 하나의 봇 맥락 묶음. 작품 고정부, 아크 요약, 이은 시트, 직전 글, 관련 과거 대목, 이번 글을 글자 예산 안에서 준다. id 는 원고 글 id. job 은 draft(기본), polish, check, digest", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "job": {"type": "string", "enum": ["draft", "polish", "check", "digest"]}}, "required": ["id"], "additionalProperties": false}}, {"name": "ms_findings", "description": "원고 글 하나에 올라온 지적(설정 충돌, 시간 어긋남, 말투, 미회수 복선) 목록. id 는 원고 글 id. status 는 open, fixed, skipped 중 하나로 거른다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "status": {"type": "string", "enum": ["open", "fixed", "skipped"]}}, "required": ["id"], "additionalProperties": false}}]}}"#;
+        let (_, out, _) = m.serve(&[pydumps(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))]);
+        assert_eq!(String::from_utf8(out).unwrap(), format!("{want}\n"));
+    }
+
+    #[test]
+    fn test_no_reply_without_an_id() {
+        let m = M::new();
+        let got = m.replies_lines(&[
+            pydumps(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})),
+            pydumps(&json!({"jsonrpc": "2.0", "id": null, "method": "ping"})),
+            String::new(),
+            "   ".into(),
+            "\u{a0}\u{3000}".into(),
+            pydumps(&json!({"jsonrpc": "2.0", "id": 0, "method": "ping"})),
+        ]);
+        assert_eq!(got, [json!({"jsonrpc": "2.0", "id": 0, "result": {}})]);
+    }
+
+    #[test]
+    fn test_only_a_newline_ends_a_line() {
+        let m = M::new();
+        let ping = |id: i64| pydumps(&json!({"jsonrpc": "2.0", "id": id, "method": "ping"}));
+        let raw = format!("{}\r\n{}\r{}\n{}", ping(1), ping(2), ping(3), ping(4));
+        let got = m.replies_raw(Path::new(MCP), raw.as_bytes());
+        assert_eq!(got.iter().map(|r| r["id"].clone()).collect::<Vec<_>>(), [json!(1), Value::Null, json!(4)]);
+    }
+
+    #[test]
+    fn test_initialize_versions() {
+        let m = M::new();
+        let mut asks: Vec<Value> = VERSIONS.iter().map(|v| json!(v)).collect();
+        asks.extend([json!("1999-01-01"), Value::Null, json!(5), json!(["2025-06-18"])]);
+        let mut msgs: Vec<Value> = asks
+            .iter()
+            .enumerate()
+            .map(|(i, v)| json!({"jsonrpc": "2.0", "id": i, "method": "initialize", "params": {"protocolVersion": v}}))
+            .collect();
+        msgs.push(json!({"jsonrpc": "2.0", "id": 99, "method": "initialize", "params": []}));
+        let got = m.replies(&msgs);
+        let mut want: Vec<Value> = VERSIONS.iter().map(|v| json!(v)).collect();
+        want.extend(std::iter::repeat_n(json!(VERSIONS[0]), 5));
+        assert_eq!(got.iter().map(|r| r["result"]["protocolVersion"].clone()).collect::<Vec<_>>(), want);
+    }
+
+    #[test]
+    fn test_search_matches_cli_for_ten_queries() {
+        let m = M::new();
+        let got =
+            m.replies(&queries().iter().enumerate().map(|(i, q)| call(i as i64, json!("search"), json!({"q": q}))).collect::<Vec<_>>());
+        assert_eq!(got.len(), queries().len());
+        for (reply, q) in got.iter().zip(queries()) {
+            let (rc, out, err) = m.cli(&["search", "--", q.as_str()]);
+            assert_eq!(
+                (reply["result"]["isError"].clone(), reply["result"]["content"].clone()),
+                (json!(rc != 0), json!([{"type": "text", "text": (out + &err).trim_end_matches('\n')}])),
+                "{q}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_bad_args_never_reach_cli() {
+        let m = M::new();
+        let bad = [
+            ("get", json!({"id": "12"})),
+            ("get", json!({"id": true})),
+            ("search", json!({"q": "x", "limit": 5})),
+            ("get", json!({"id": 12, "part": "2"})),
+            ("get", json!({"id": 12, "part": true})),
+            ("get", json!({"id": 12, "part": 2.0})),
+            ("get", json!({"part": 2})),
+            ("get", json!({"id": 12, "part": 2, "limit": 5})),
+            ("search", json!({"q": "x", "part": 2})),
+            ("status", json!({"part": 2})),
+            ("search", json!({"q": 5})),
+            ("search", json!({})),
+            ("get", json!([12])),
+            ("search", json!("x")),
+        ];
+        let got = m.replies(&bad.iter().enumerate().map(|(i, (name, args))| call(i as i64, json!(name), args.clone())).collect::<Vec<_>>());
+        assert_eq!(
+            got.iter().map(|r| r["result"].clone()).collect::<Vec<_>>(),
+            vec![json!({"content": [{"type": "text", "text": BAD}], "isError": true}); bad.len()]
+        );
+        assert_eq!(m.paths(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn test_empty_arguments_count_as_none_given() {
+        let m = M::new();
+        m.route("GET", "/health", 200, json!({"db": "up"}));
+        for arguments in [Value::Null, json!([]), json!(""), json!(0), json!(false)] {
+            assert_eq!(
+                m.replies(&[call(1, json!("status"), arguments.clone())])[0]["result"]["content"][0]["text"],
+                "DB 켜짐",
+                "{arguments}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_write_tool_rejected_before_cli() {
+        let m = M::new();
+        let names = [json!("capture"), json!("set"), Value::Null, json!(5)];
+        let got = m.replies(&names.iter().enumerate().map(|(i, n)| call(i as i64, n.clone(), json!({"text": "x"}))).collect::<Vec<_>>());
+        let shown = ["capture", "set", "None", "5"]; // 글로 적은 이름. null 은 None 이다
+        assert_eq!(
+            got.iter().map(|r| (r["error"]["code"].clone(), r["error"]["message"].clone())).collect::<Vec<_>>(),
+            shown.iter().map(|n| (json!(-32602), json!(format!("읽기 도구가 아니에요: {n}")))).collect::<Vec<_>>()
+        );
+        let got = m.replies(&[call(1, json!(["capture"]), json!({})), call(2, json!({"a": 1}), json!({}))]);
+        assert_eq!(
+            got.iter().map(|r| (r["id"].clone(), r["error"]["code"].clone())).collect::<Vec<_>>(),
+            [(json!(1), json!(-32603)), (json!(2), json!(-32603))]
+        );
+        assert_eq!(m.paths(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn test_get_and_status() {
+        let m = M::new();
+        m.route("GET", "/item?id=12", 200, item());
+        m.route("GET", "/item?id=12&part=2", 200, with(item(), json!({"body": "둘째 쪽 글", "body_parts": 3, "body_part": 2})));
+        m.route("GET", "/item?id=12&part=-1", 400, json!({"error": "bad_request", "detail": "part 는 1부터 3까지"}));
+        m.route("GET", "/health", 503, json!({"ok": false, "db": "down"}));
+        let got = m.replies(&[
+            call(1, json!("get"), json!({"id": 12})),
+            call(2, json!("get"), json!({"part": 2, "id": 12})),
+            call(3, json!("get"), json!({"id": 12, "part": -1})),
+            call(4, json!("status"), json!({})),
+            call(5, json!("get"), json!({"id": 99})),
+        ]);
+        assert_eq!(m.paths(), ["/item?id=12", "/item?id=12&part=2", "/item?id=12&part=-1", "/health", "/item?id=99"]);
+        let results: Vec<&Value> = got.iter().map(|r| &r["result"]).collect();
+        assert_eq!(results.iter().map(|r| r["isError"].clone()).collect::<Vec<_>>(), [false, false, true, true, true].map(Value::Bool));
+        assert!(
+            results[1]["content"][0]["text"].as_str().unwrap().ends_with("둘째 쪽 글\n\n(2/3쪽 | 다음: engram-cli get 12 --part 3)"),
+            "{}",
+            results[1]
+        );
+        assert!(results[2]["content"][0]["text"].as_str().unwrap().contains("part 는 1부터 3까지"));
+        assert!(results[3]["content"][0]["text"].as_str().unwrap().starts_with("DB 내려감\nengram-cli: "), "{}", results[3]);
+    }
+
+    #[test]
+    fn test_cli_text_gets_text_mode_newlines() {
+        let m = M::new();
+        m.route("GET", "/item?id=12", 200, with(item(), json!({"body": "가\r\n나\r다\n\n"})));
+        let got = m.replies(&[call(1, json!("get"), json!({"id": 12}))]);
+        let text = got[0]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.ends_with("가\n나\n다"), "{text:?}");
+        assert!(!text.contains('\r'));
+    }
+
+    #[test]
+    fn test_values_python_cannot_pass_to_a_program_are_internal_errors() {
+        let m = M::new();
+        let got = m.replies_lines(&[
+            pydumps(&call(1, json!("search"), json!({"q": "a\u{0}b"}))),
+            r#"{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "search", "arguments": {"q": "\ud800"}}}"#.into(),
+            pydumps(&json!({"jsonrpc": "2.0", "id": 3, "method": "ping"})),
+        ]);
+        let ids: Vec<(Value, Value)> =
+            got.iter().map(|r| (r["id"].clone(), r.get("error").map_or(Value::Null, |e| e["code"].clone()))).collect();
+        assert_eq!(ids, [(json!(1), json!(-32603)), (json!(2), json!(-32603)), (json!(3), Value::Null)]);
+        assert_eq!(m.paths(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn test_missing_cli_stops_at_start() {
+        let m = M::new();
+        let alone = m.tmp.join("alone");
+        fs::create_dir_all(&alone).unwrap();
+        let cmd = alone.join("engram-mcp");
+        fs::copy(MCP, &cmd).unwrap();
+        let (rc, out, err) = m.serve_with(&cmd, b"");
+        assert_eq!((rc, out), (1, Vec::new()));
+        assert!(String::from_utf8_lossy(&err).contains("engram-cli 가 없어요"));
+    }
+}

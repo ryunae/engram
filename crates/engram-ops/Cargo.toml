@@ -1,0 +1,38 @@
+[package]
+name = "engram-ops"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+# 끌 수 있는 모듈의 실행 파일(engram-core `module.rs`). 기본은 모두 넣는다. agent 를 빼면 engram-agent(맡기기 실행기)가 빌드에 없다.
+default = ["agent"]
+agent = []
+
+[[bin]]
+name = "engram-agent"
+path = "src/bin/engram-agent.rs"
+required-features = ["agent"]
+
+[[test]]
+name = "agent_jobs"
+required-features = ["agent"]
+
+[[test]]
+name = "agent_models"
+required-features = ["agent"]
+
+[dependencies]
+engram-cli = { path = "../engram-cli", default-features = false }
+engram-core = { path = "../engram-core", features = ["db"] }
+# check-tests 가 시작할 때 남은 시험 DB 를 치우는 데 쓴다. 다른 실행 파일은 쓰지 않는다
+engram-testkit = { path = "../engram-testkit" }
+indexmap = "2"
+libc = "0.2"
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "time"] }
+tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
+toml = "1"
+ureq = { version = "2", default-features = false, features = ["tls"] }

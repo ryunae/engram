@@ -1,0 +1,200 @@
+//! 저장소 `bin/pg-watchdog.sh` 를 가짜 HOME·가짜 명령(pg_isready, curl, launchctl)으로 돌린다.
+//! Postgres 는 답하는데 API `/health` 가 `"functions": false` 를 연속 2번 주면 ALERT 와 장애 기록 한 줄만 내고 재시작하지 않는지,
+//! API 에 안 닿거나 `functions` 칸이 없는 옛 API 에는 아무 파일도 건드리지 않는지 본다. 실제 Postgres·API 에는 닿지 않는다.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::Command;
+
+use engram_core::json::{Value, dumps};
+use engram_testkit::{Checks, Tmp};
+use indexmap::IndexMap;
+
+const URL: &str = "http://127.0.0.1:1/health";
+
+fn put(path: &Path, body: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, body).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// API 가 `/health` 본문을 만드는 그 `dumps` 로 만든다. 띄어쓰기가 바뀌면 감시가 못 알아보므로 이 시험이 실패한다.
+fn health(functions: Option<bool>) -> String {
+    let mut m = IndexMap::new();
+    m.insert("ok".to_owned(), Value::Bool(functions != Some(false)));
+    m.insert("db".to_owned(), Value::Str("up".to_owned()));
+    if let Some(f) = functions {
+        m.insert("functions".to_owned(), Value::Bool(f));
+    }
+    m.insert("writable".to_owned(), Value::Bool(functions != Some(false)));
+    dumps(&Value::Dict(m), false, false)
+}
+
+struct World {
+    home: Tmp,
+    /// 없으면 `HEALTH_URL` 을 주지 않는다(설정 파일에서 읽는 길)
+    url: Option<&'static str>,
+}
+
+impl World {
+    fn new() -> World {
+        let home = Tmp::new("pg-watchdog-test");
+        let fake = home.join("fake");
+        let d = fake.display();
+        put(&fake.join("pg_isready"), &format!("#!/bin/sh\n[ ! -e '{d}/pg-down' ]\n"));
+        put(&fake.join("curl"), &format!("#!/bin/sh\necho \"$*\" >> '{d}/curl.log'\ncat '{d}/body'\nexit \"$(cat '{d}/rc')\"\n"));
+        put(&fake.join("launchctl"), &format!("#!/bin/sh\necho \"$*\" >> '{d}/launchctl.log'\n"));
+        World { home, url: Some(URL) }
+    }
+
+    /// 가짜 curl 이 다음부터 줄 답. `None` 이면 API 에 안 닿은 것(curl rc 7, 본문 없음).
+    fn api(&self, body: Option<String>) {
+        fs::write(self.home.join("fake/rc"), if body.is_some() { "0" } else { "7" }).unwrap();
+        fs::write(self.home.join("fake/body"), body.unwrap_or_default()).unwrap();
+    }
+
+    /// 감시를 한 번 돌린다(launchd 의 1분 한 번).
+    fn tick(&self) -> i32 {
+        let fake = self.home.join("fake");
+        let mut cmd = Command::new("/bin/bash");
+        cmd.arg(format!("{}/bin/pg-watchdog.sh", engram_ops::root()))
+            .env_clear()
+            .env("HOME", self.home.path())
+            .env("PATH", format!("{}:/usr/bin:/bin", fake.display()))
+            .env("PGBIN", &fake)
+            // 부팅 직후 예외와 재시작 뒤 기다림을 끈다
+            .env("WATCHDOG_UPTIME", "9999")
+            .env("WATCHDOG_WAIT", "0");
+        if let Some(u) = self.url {
+            cmd.env("HEALTH_URL", u);
+        }
+        cmd.output().unwrap().status.code().unwrap_or(-1)
+    }
+
+    fn read(&self, rel: &str) -> String {
+        fs::read_to_string(self.home.join(rel)).unwrap_or_default()
+    }
+
+    fn alerts(&self) -> usize {
+        self.read("engram/state/ALERT").matches("ALERT DB 함수 실패").count()
+    }
+
+    fn incidents(&self) -> Vec<String> {
+        self.read("engram/state/incidents.tsv").lines().map(|l| l.split_once('\t').map_or(l, |x| x.1).to_owned()).collect()
+    }
+
+    fn restarts(&self) -> usize {
+        self.read("fake/launchctl.log").lines().count() + self.read("engram/state/pg-restarts.log").lines().count()
+    }
+
+    /// 감시가 남긴 것이 하나도 없다: 상태 폴더가 비었고 로그도 없다.
+    fn untouched(&self) -> bool {
+        fs::read_dir(self.home.join("engram/state")).unwrap().count() == 0 && !self.home.join("engram/logs").exists()
+    }
+}
+
+#[test]
+fn pg_watchdog_functions() {
+    let mut t = Checks::new("test_pg_watchdog");
+    let fail = "pg-watchdog\tfail\tDB 함수 실패";
+
+    let w = World::new();
+    w.api(Some(health(Some(false))));
+    let rc = w.tick();
+    t.check_d("F1 함수 실패 1번 → ALERT·장애 기록 없음", rc == 0 && w.alerts() == 0 && w.incidents().is_empty(), format!("rc={rc}"));
+    w.tick();
+    let inc = w.incidents();
+    t.check_d(
+        "F2 함수 실패 연속 2번 → ALERT 한 덩이와 장애 기록 fail 한 줄",
+        w.alerts() == 1 && inc.len() == 1 && inc[0].starts_with(fail),
+        format!("{inc:?}"),
+    );
+    t.check_d("F3 재시작 명령 0번(launchctl 안 부름, 재시작 기록 없음)", w.restarts() == 0, w.read("fake/launchctl.log"));
+    let curl = w.read("fake/curl.log");
+    t.check_d(
+        "F4 /health 를 5초 한도로 HEALTH_URL 에서 읽음",
+        curl.lines().count() == 2 && curl.lines().all(|l| l.contains("-m 5") && l.ends_with(URL)),
+        &curl,
+    );
+    w.tick();
+    w.api(None);
+    w.tick();
+    t.check_d(
+        "F5 계속 실패하거나 API 가 잠깐 내려가도 ALERT·장애 기록이 늘지 않음",
+        w.alerts() == 1 && w.incidents().len() == 1,
+        format!("{:?}", w.incidents()),
+    );
+    w.api(Some(health(Some(true))));
+    w.tick();
+    w.tick();
+    let inc = w.incidents();
+    t.check_d(
+        "F6 함수가 돌아오면 ok 한 줄(DB 함수 회복), 세던 파일 지움, 그 뒤로는 조용함",
+        inc.len() == 2 && inc[1] == "pg-watchdog\tok\tDB 함수 회복" && !w.home.join("engram/state/pg-watchdog.funcfail").exists(),
+        format!("{inc:?}"),
+    );
+    t.check("F7 끝까지 재시작 명령 0번", w.restarts() == 0);
+
+    // 조용한 길: 세 번 돌려도 파일·로그를 건드리지 않는다
+    for (name, body) in [
+        ("Q1 API 에 안 닿음(curl 실패)", None),
+        ("Q2 functions 칸이 없는 옛 API", Some(health(None))),
+        ("Q3 functions 가 true", Some(health(Some(true)))),
+    ] {
+        let w = World::new();
+        w.api(body);
+        let rcs = [w.tick(), w.tick(), w.tick()];
+        t.check_d(
+            format!("{name} → ALERT 없음, 아무 파일도 안 건드림"),
+            rcs == [0; 3] && w.alerts() == 0 && w.untouched(),
+            format!("{rcs:?}"),
+        );
+    }
+
+    // 연속이 끊기면 다시 센다
+    for (name, between) in [("R1 실패 1번 뒤 회복", Some(health(Some(true)))), ("R2 실패 1번 뒤 API 에 안 닿음", None)] {
+        let w = World::new();
+        w.api(Some(health(Some(false))));
+        w.tick();
+        w.api(between);
+        w.tick();
+        w.api(Some(health(Some(false))));
+        w.tick();
+        t.check_d(
+            format!("{name}, 다시 실패 1번 → ALERT 없음"),
+            w.alerts() == 0 && w.incidents().is_empty() && w.restarts() == 0,
+            w.read("engram/logs/pg-watchdog.log"),
+        );
+    }
+
+    // 주소: HEALTH_URL 이 없으면 설정 파일의 engram_url, 그것도 없으면 보지 않는다
+    let mut w = World::new();
+    w.url = None;
+    w.api(Some(health(Some(false))));
+    w.tick();
+    t.check("U1 설정 파일이 없으면 API 를 부르지 않음", w.read("fake/curl.log").is_empty() && w.untouched());
+    put(&w.home.join("engram/config/engram.toml"), "engram_url = \"http://127.0.0.1:2\"\nstatus_url = \"http://127.0.0.1:3\"\n");
+    w.tick();
+    w.tick();
+    let curl = w.read("fake/curl.log");
+    t.check_d(
+        "U2 설정의 engram_url 에 /health 를 붙여 읽고, 연속 2번이면 ALERT",
+        curl.lines().all(|l| l.ends_with("http://127.0.0.1:2/health")) && w.alerts() == 1,
+        &curl,
+    );
+
+    // 가짜 명령이 제대로 걸렸는지: Postgres 가 죽으면 원래대로 재시작하고, 그때는 API 를 보지 않는다
+    let w = World::new();
+    w.api(Some(health(Some(false))));
+    fs::write(w.home.join("fake/pg-down"), "").unwrap();
+    w.tick();
+    w.tick();
+    t.check_d(
+        "P1 pg_isready 연속 2번 실패 → launchctl kickstart 1번, API 는 안 부름",
+        w.read("fake/launchctl.log").lines().filter(|l| l.starts_with("kickstart ")).count() == 1
+            && w.read("fake/curl.log").is_empty()
+            && w.alerts() == 0,
+        w.read("fake/launchctl.log"),
+    );
+}

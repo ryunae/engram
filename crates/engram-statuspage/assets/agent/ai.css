@@ -1,0 +1,17 @@
+.sheet.ai .aiseats{display:grid;gap:var(--sp-3);grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr))}
+.sheet.ai .aiseat{margin:0}
+form.aiset{display:grid;gap:var(--sp-3)}
+form.aiset fieldset{display:grid;gap:var(--sp-3);margin:0;padding:0;border:0;min-width:0}
+form.aiset fieldset[disabled]{display:none}
+form.aiset label{display:grid;gap:var(--sp-1);font-size:var(--fs-s);color:var(--text-2)}
+form.aiset select,form.aiset input[type=number]{width:100%;max-width:none}
+form.aiset label.aifb{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl-l);color:var(--text-1)}
+form.aiset label.aifb input{width:20px;height:20px;margin:0}
+form.aiset .acts{display:flex;gap:var(--sp-2);margin:0}
+form.aiset .acts button{min-height:var(--ctl-l)}
+form.aiset .msg{margin:0;font-size:var(--fs-s);color:var(--warn)}
+form.aiset .msg.note{color:var(--text-2)}
+form.aiset .msg:empty{display:none}
+form.aiset p.m{margin:0}
+form.aiset p.aiwarn{color:var(--warn)}
+.sheet.ai .airuns th,.sheet.ai .airuns td{white-space:nowrap}

@@ -1,0 +1,274 @@
+//! `bin/engram-dump.sh` 의 Drive 복사와 정리(D1~D9b).
+//! 저장소 `bin/engram-dump.sh` 를 가짜 HOME·임시 age 키·시험 DB(`rt_dumpfix_*`)로만 돌린다.
+//! 스크립트가 부르는 가짜 HOME 의 `engram/current/engram-prune` 자리에 이 크레이트의 Rust `engram-prune` 을 링크로 둔다.
+//! 실제 backups·state·logs·키·Drive·knowledge DB 는 안 건드린다.
+
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use engram_testkit::db::TestDb;
+use engram_testkit::time::Dt;
+use engram_testkit::{Checks, Tmp, Value, json};
+use regex::Regex;
+
+const HEADER: &[u8] = b"age-encryption.org/v1";
+
+struct World {
+    home: Tmp,
+    tool: PathBuf,
+    env: Vec<(String, String)>,
+}
+
+impl World {
+    /// `subprocess.run(["/bin/bash", tool], timeout=40, env={**env, **extra})`. 시간을 넘기면 rc -1 이고 lock 을 치운다.
+    fn timed_dump(&self, extra: &[(&str, &str)]) -> (i32, String, f64) {
+        let t = Instant::now();
+        let mut cmd = Command::new("/bin/bash");
+        cmd.arg(&self.tool).env_clear().envs(self.env.iter().map(|(k, v)| (k.as_str(), v.as_str()))).envs(extra.iter().copied());
+        let child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let pid = child.id() as libc::pid_t;
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(child.wait_with_output());
+        });
+        match rx.recv_timeout(Duration::from_secs(40)) {
+            Ok(o) => {
+                let o = o.unwrap();
+                (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), t.elapsed().as_secs_f64())
+            }
+            Err(_) => {
+                // SAFETY: 이 시험이 띄운 bash 에만 보낸다
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+                let _ = fs::remove_dir(self.lock());
+                (-1, String::new(), t.elapsed().as_secs_f64())
+            }
+        }
+    }
+
+    /// 한 번 돌려 (rc, 이번에 늘어난 로그 줄, 덤프 파일 이름, 걸린 초).
+    fn run(&self, extra: &[(&str, &str)]) -> (i32, Vec<String>, String, f64) {
+        let n = self.log().len();
+        let (rc, out, secs) = self.timed_dump(extra);
+        let dumpf = Path::new(out.trim()).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        (rc, self.log()[n..].to_vec(), dumpf, secs)
+    }
+
+    fn ops(&self, p: &str) -> PathBuf {
+        self.home.join("engram").join(p)
+    }
+
+    fn lock(&self) -> PathBuf {
+        self.ops("backups/.engram-dump.lock")
+    }
+
+    fn log(&self) -> Vec<String> {
+        fs::read_to_string(self.ops("logs/engram-dump.log")).unwrap_or_default().lines().map(str::to_owned).collect()
+    }
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> =
+        fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn ages(dir: &Path) -> Vec<String> {
+    names(dir).into_iter().filter(|n| n.ends_with(".age")).collect()
+}
+
+fn tail(v: &[String], n: usize) -> &[String] {
+    &v[v.len().saturating_sub(n)..]
+}
+
+#[test]
+fn engram_dump_drive() {
+    let home = Tmp::new("dump-drive-test");
+    fs::create_dir_all(home.join("engram/current")).unwrap();
+    let prune = Path::new(env!("CARGO_BIN_EXE_engram-prune"));
+    let current = home.join("engram/current/engram-prune");
+    symlink(prune, &current).unwrap();
+    let db = TestDb::empty("dumpfix");
+    let keygen = Command::new("/opt/homebrew/bin/age-keygen").arg("-o").arg(home.join("age-key.txt")).output().unwrap();
+    assert!(keygen.status.success());
+    let pubkey = String::from_utf8_lossy(&keygen.stderr).split("Public key: ").nth(1).unwrap().to_owned();
+    let pubf = home.join("age-public.txt");
+    fs::write(&pubf, pubkey).unwrap();
+    fs::create_dir(home.join("drive")).unwrap(); // 마운트된 Drive 의 부모 폴더 흉내
+    let drive = home.join("drive/engram");
+    let s = |p: &Path| p.to_string_lossy().into_owned();
+    let env = vec![
+        ("HOME".to_owned(), s(home.path())),
+        ("TMPDIR".to_owned(), s(home.path())),
+        ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+        ("ENGRAM_DB".to_owned(), db.name.clone()),
+        ("ENGRAM_AGE_PUB".to_owned(), s(&pubf)),
+        ("ENGRAM_DRIVE_DIR".to_owned(), s(&drive)),
+    ];
+    let w = World { tool: format!("{}/bin/engram-dump.sh", engram_ops::root()).into(), env, home };
+    let state = w.ops(&format!("state/last-drive-copy-{}.txt", db.name));
+    let backups = w.ops("backups");
+    let last_dump = || -> Value {
+        serde_json::from_str(&fs::read_to_string(w.ops(&format!("state/last-dump-{}.json", db.name))).unwrap_or_default())
+            .unwrap_or(Value::Null)
+    };
+    let mut t = Checks::new("test_engram_dump_drive");
+
+    // 첫 실행이 걸린 시간이 평소 덤프 한 번(시간 초과 시험의 기준)
+    let (rc, _, _, base) = w.run(&[]);
+    let local = ages(&backups);
+    let copied = ages(&drive);
+    t.check_d("D1 상태 파일 없는 첫 복사 → rc 0", rc == 0, format!("rc={rc} {:?}", tail(&w.log(), 1)));
+    t.check_d(
+        "D2 첫 복사 → 로컬 .age 4개(덤프·매니페스트·globals·conf)가 Drive 에 그대로",
+        local.len() == 4 && copied == local,
+        format!("local={local:?} drive={copied:?}"),
+    );
+    t.check("D3 첫 복사 → 상태 파일 기록", state.exists());
+
+    let (rc, _, _, _) = w.run(&[]);
+    let log = w.log();
+    let after = ages(&drive);
+    t.check_d(
+        "D4 같은 날 두 번째 → rc 0, DRIVE SKIP, 새로 복사한 것 없음",
+        rc == 0 && tail(&log, 3).iter().any(|x| x.contains("DRIVE SKIP")) && after == copied,
+        format!("rc={rc} drive={after:?}"),
+    );
+
+    // D5 test_dump_not_failed_by_prune_failure
+    let bad = drive.join("globals-20260231.sql.age");
+    fs::write(&bad, [HEADER, b"\nbad date"].concat()).unwrap();
+    let _ = fs::remove_file(&state);
+    let (rc, new, dumpf, _) = w.run(&[]);
+    let manifest = backups.join(dumpf.replace(".dump.age", ".manifest.json.age"));
+    t.check_d(
+        "D5 test_dump_not_failed_by_prune_failure 정리가 거부돼도 덤프 rc 0, DRIVE OK 뒤 DRIVE PRUNE FAIL rc=2, 덤프 FAIL 없음, 매니페스트·상태 그대로",
+        rc == 0
+            && new.iter().any(|x| x.contains("DRIVE PRUNE REFUSE"))
+            && new.last().is_some_and(|x| x.ends_with(&format!("db={} DRIVE PRUNE FAIL rc=2", db.name)))
+            && !new.iter().any(|x| x.contains(" FAIL") && !x.contains("DRIVE PRUNE"))
+            && last_dump()["dump_file"] == json!(dumpf)
+            && fs::read(&manifest).is_ok_and(|b| b.starts_with(HEADER))
+            && drive.join(&dumpf).exists(),
+        format!("rc={rc} tail={:?}", tail(&new, 2)),
+    );
+    fs::remove_file(&bad).unwrap();
+
+    // D6 test_dump_runs_drive_prune_after_copy. 시험 DB 덤프는 knowledge- 이름이 아니라 정리가 안 건드린다. 정리 대상은 가짜 knowledge 세트
+    let today = Dt::now_kst();
+    let (y, m, _) = today.days(-130).ymd();
+    let old = Dt::date(y, m, 10);
+    for d in (0..14).map(|i| today.days(-i)).chain([old, Dt::date(y, m, 11)]) {
+        let d = d.fmt("%Y%m%d");
+        for n in [
+            format!("knowledge-{d}-0007.dump.age"),
+            format!("knowledge-{d}-0007.manifest.json.age"),
+            format!("conf-{d}.tar.age"),
+            format!("globals-{d}.sql.age"),
+        ] {
+            if !drive.join(&n).exists() {
+                fs::write(drive.join(&n), [HEADER, b"\nfake ", n.as_bytes()].concat()).unwrap();
+            }
+        }
+    }
+    let _ = fs::remove_file(&state);
+    let (rc, new, _, _) = w.run(&[]);
+    let left = names(&drive);
+    let (old_d, old_ym) = (old.fmt("%Y%m%d"), old.fmt("%Y%m"));
+    t.check_d(
+        "D6 하루 첫 복사 성공 뒤 정리가 --apply 로 돈다: 60일 밖 세트는 지우고 그 달 마지막 세트는 월말본으로, DRIVE PRUNE OK",
+        rc == 0
+            && new.iter().any(|x| x.ends_with("DRIVE OK"))
+            && new.iter().any(|x| x.contains("DRIVE PRUNE OK renamed=4 deleted=4"))
+            && !left.iter().any(|n| n.contains(&format!("-{old_d}")))
+            && left.contains(&format!("knowledge-{old_ym}-monthend.dump.age"))
+            && left.contains(&format!("globals-{old_ym}-monthend.sql.age")),
+        format!("rc={rc} tail={:?}", tail(&new, 2)),
+    );
+
+    // D7 test_normal_path_lines_unchanged
+    let _ = fs::remove_file(&state);
+    let (rc, new, _, _) = w.run(&[]);
+    let stamp = Regex::new(r"^\S+ \S+ KST db=\S+ ").unwrap();
+    let shape = Regex::new(r"^DRIVE (COPY \S+ bytes=\d+|KEEP 이미 있음 \S+|OK)$").unwrap();
+    let drive_lines: Vec<String> =
+        new.iter().filter(|x| x.contains(" DRIVE ") && !x.contains("DRIVE PRUNE")).map(|x| stamp.replace(x, "").into_owned()).collect();
+    t.check_d(
+        "D7 test_normal_path_lines_unchanged 평소 경로: DRIVE COPY·KEEP 뒤 DRIVE OK 로 끝나고 시간 초과 줄 없음, 정리 줄은 DRIVE PRUNE",
+        rc == 0
+            && drive_lines.iter().all(|x| shape.is_match(x))
+            && drive_lines.last().is_some_and(|x| x == "DRIVE OK")
+            && drive_lines.first().is_some_and(|x| x.starts_with("DRIVE COPY "))
+            && new.iter().any(|x| x.contains("DRIVE PRUNE"))
+            && !new.iter().any(|x| x.contains("시간 초과")),
+        format!("rc={rc} lines={drive_lines:?}"),
+    );
+    let (rc, _, _, _) = w.run(&[]);
+    t.check(
+        "D7b 같은 날 두 번째는 DRIVE SKIP 오늘 복사본 있음",
+        rc == 0 && w.log().last().is_some_and(|l| l.ends_with("DRIVE SKIP 오늘 복사본 있음")),
+    );
+
+    // D8 test_hanging_prune_times_out_dump_succeeds. 멈춘 정리를 current/engram-prune 자리에 잠깐 둔다
+    let fake_prune = w.home.join("fakebin/engram-prune");
+    fs::create_dir(fake_prune.parent().unwrap()).unwrap();
+    fs::write(&fake_prune, "#!/bin/sh\nexec sleep 60\n").unwrap();
+    fs::set_permissions(&fake_prune, fs::Permissions::from_mode(0o755)).unwrap();
+    let hanging_prune = |on: bool| {
+        fs::remove_file(&current).unwrap();
+        symlink(if on { fake_prune.as_path() } else { prune }, &current).unwrap();
+    };
+    let _ = fs::remove_file(&state);
+    hanging_prune(true);
+    let (rc, new, _, secs) = w.run(&[("ENGRAM_DRIVE_PRUNE_TIMEOUT", "2")]);
+    t.check_d(
+        "D8 test_hanging_prune_times_out_dump_succeeds 멈춘 정리는 예산 안에 끊기고 덤프는 rc 0, DRIVE OK 뒤 DRIVE PRUNE FAIL 시간 초과, lock 풀림",
+        rc == 0
+            && secs < base + 2.0 + 10.0
+            && new.iter().any(|x| x.ends_with("DRIVE OK"))
+            && new.last().is_some_and(|x| x.ends_with(&format!("db={} DRIVE PRUNE FAIL 시간 초과", db.name)))
+            && !new.iter().any(|x| x.contains(" FAIL rc=") || x.contains("Terminated"))
+            && !w.lock().exists()
+            && last_dump()["dump_file"].as_str().is_some_and(|f| drive.join(f).exists()),
+        format!("rc={rc} secs={secs:.1} base={base:.1} tail={:?}", tail(&new, 2)),
+    );
+    let (rc, new, _, _) = w.run(&[("ENGRAM_DRIVE_PRUNE_TIMEOUT", "2")]);
+    hanging_prune(false);
+    t.check_d(
+        "D8b 이어지는 덤프가 lock 에 막히지 않고 돈다",
+        rc == 0 && new.iter().any(|x| x.ends_with(" START")) && !new.iter().any(|x| x.contains("rc=75")),
+        format!("rc={rc}"),
+    );
+
+    // D9 test_hanging_copy_times_out_lock_released
+    let fakecp = w.home.join("fakecp");
+    fs::create_dir(&fakecp).unwrap();
+    fs::write(fakecp.join("cp"), "#!/bin/sh\n: > \"$2\"\nexec sleep 60\n").unwrap(); // .part 를 만들고 멈춤(먹통 마운트 흉내)
+    fs::set_permissions(fakecp.join("cp"), fs::Permissions::from_mode(0o755)).unwrap();
+    let _ = fs::remove_file(&state);
+    let path = format!("{}:/usr/bin:/bin", s(&fakecp));
+    let (rc, new, _, secs) = w.run(&[("ENGRAM_DRIVE_COPY_TIMEOUT", "2"), ("PATH", &path)]);
+    let parts: Vec<String> = names(&drive).into_iter().filter(|n| n.starts_with('.') && n.ends_with(".part")).collect();
+    t.check_d(
+        "D9 test_hanging_copy_times_out_lock_released 멈춘 복사는 예산 안에 끊기고 DRIVE FAIL 시간 초과, 복사 실패와 같은 rc 5, .part 없음, 상태·DRIVE OK 없음, lock 풀림",
+        rc == 5
+            && secs < base + 2.0 + 10.0
+            && new.iter().any(|x| x.ends_with(&format!("db={} DRIVE FAIL 시간 초과", db.name)))
+            && parts.is_empty()
+            && !new.iter().any(|x| x.contains("Terminated"))
+            && !state.exists()
+            && !new.iter().any(|x| x.ends_with("DRIVE OK"))
+            && !w.lock().exists(),
+        format!("rc={rc} secs={secs:.1} base={base:.1} part={parts:?} tail={:?}", tail(&new, 3)),
+    );
+    let (rc, new, _, _) = w.run(&[]);
+    t.check_d(
+        "D9b 다음 덤프는 lock 없이 돌아 복사를 다시 하고 DRIVE OK",
+        rc == 0 && new.iter().any(|x| x.ends_with("DRIVE OK")),
+        format!("rc={rc} tail={:?}", tail(&new, 2)),
+    );
+}

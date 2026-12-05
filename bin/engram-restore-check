@@ -1,0 +1,9 @@
+#!/bin/sh
+# 복원 점검 입구. 0 통과 / 1 점검 실패 / 2 시작 안 함. 배포한 Rust 실행 파일을 부른다.
+ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+TOOL="$ROOT/current/engram-restore-check"
+if [ ! -x "$TOOL" ]; then
+  echo "실행 파일이 없습니다: $TOOL (릴리스를 ~/engram/current 에 먼저 배포하세요)" >&2
+  exit 1
+fi
+exec "$TOOL" "$@"

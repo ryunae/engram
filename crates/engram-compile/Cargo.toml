@@ -1,0 +1,16 @@
+[package]
+name = "engram-compile"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 원고를 받아 보는 파일로 묶는다: txt, docx(워드), hwpx(한글), pdf. 글을 읽어 오는 일은 하지 않는다(부르는 쪽이 준다).
+# PDF 에 넣는 글꼴은 `fonts/` 의 나눔명조(OFL 1.1, `fonts/LICENSE-nanum.txt`)다. 쓰인 글자만 잘라 넣는다.
+
+[dependencies]
+krilla = { version = "0.8", default-features = false }
+skrifa = "0.42"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+roxmltree = "0.21"
