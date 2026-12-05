@@ -8,7 +8,7 @@ use common::board::*;
 use engram_testkit::browser::{Answer, Asserts, Req, View};
 use engram_testkit::{Checks, json};
 
-/// 추이 선이 있는 칸마다 `[이름 글, 큰 숫자, 설명 글, 선]` 이 보이는지.
+/// 추이 선이 있는 칸마다 `[이름 글, 큰 숫자, 설명 글, 선, 선의 뜻]` 이 보이는지.
 const LOOK: &str = r#"(() => [...document.querySelectorAll('.tiles .tile')].filter(t => t.querySelector('svg.spark')).map(t =>
   [...t.children].map(x => getComputedStyle(x).display !== 'none')))()"#;
 
@@ -33,7 +33,7 @@ fn spark_tiles_hide_their_line_of_text_on_phones() {
         let got = p.eval(LOOK);
         let rows = got.as_array().unwrap();
         a.eq(rows.len(), 3, "할 일, 노트, 봇이 한 일 칸에 선이 있다");
-        a.eq(got.clone(), json!(vec![json!([true, true, want_text, true]); 3]), "이름, 숫자, 설명 글, 선");
+        a.eq(got.clone(), json!(vec![json!([true, true, want_text, true, true]); 3]), "이름, 숫자, 설명 글, 선, 선의 뜻");
         a.check(&mut c, format!("{width}px: 설명 글은 {}", if want_text { "보인다" } else { "숨는다" }));
     }
 }

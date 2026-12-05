@@ -1372,7 +1372,7 @@ fn bots_test_bots_groups_with_many_actors() {
         &[
             r#"<div class="head"><a class="arr" href="/bots?day="#,
             "요일</h1></div>", // 오늘은 다음 날로 가는 단추와 「오늘」 단추가 없다
-            "봇이 한 일 | 봇 22",
+            r#"<h2>오늘 봇별 기록 <span class="c">봇 22</span></h2><ul class="rates bots">"#,
             r#"<details id="a-mybot""#,
             "<summary>mybot | 3건 | 완료 1 | 삭제 1 | 원문 1 | 마지막 08:33</summary>",
             r#"<details id="a-bot-21""#,
@@ -1380,7 +1380,7 @@ fn bots_test_bots_groups_with_many_actors() {
         ],
     );
     assert_eq!(main.matches(r#"<details id="a-"#).count(), 22);
-    has(&main, r#"<p class="m"><a href="/bots/mybot">최근 7일</a></p></details>"#);
+    has(&main, r#"<p class="m"><a href="/bots/mybot">mybot 최근 7일 보기</a></p></details>"#);
     hasnt(&main, "<h3>");
     let open = main.match_indices("<details").filter(|(i, _)| {
         let tag = &main[i + 8..];
@@ -1419,7 +1419,7 @@ fn bots_test_bots_pick_a_day() {
             r#"<a class="arr" href="/bots?day=2026-10-30" aria-label="다음 날">"#,
             r#"<a class="chip" href="/bots">오늘</a></div>"#,
             r#"<details id="a-mybot" class="bot" open>"#,
-            r#"</ul><p class="m">더 있는 1197건은 가져오지 않았어요</p><p class="m"><a href="/bots/mybot">최근 7일</a></p></details>"#,
+            r#"</ul><p class="m">더 있는 1197건은 가져오지 않았어요</p><p class="m"><a href="/bots/mybot">mybot 최근 7일 보기</a></p></details>"#,
         ],
     );
     hasnt(&main, "지금 하는 일");
@@ -2349,6 +2349,7 @@ fn views_test_week_folds_done_and_hides_daily_notes() {
     let pw = p_week();
     let mut tasks = pw["tasks"].as_array().unwrap().clone();
     tasks.push(ptask(12, "토요일 완료한 일", "2026-10-31", json!({"status": "done", "done_at": "2026-10-31T09:00:00+09:00"})));
+    tasks.push(ptask(13, "월요일에 둔 일", "2026-10-26", json!({})));
     let mut notes = pw["notes"].as_array().unwrap().clone();
     notes.extend([
         pnote(90, "끼니 2026-10-28", json!(["끼니"]), "2026-10-28"),
@@ -2363,6 +2364,15 @@ fn views_test_week_folds_done_and_hides_daily_notes() {
     hasnt(days["10/27"].split("<details").next().unwrap(), "화요일 완료한 일");
     has(&days["10/31"], r#"<details id="done-2026-10-31"><summary>완료 1</summary>"#);
     hasnt(&days["10/31"], "없어요"); // 완료한 일만 있는 날은 비어 있지 않다
+    // 오늘 칸의 밀린 일은 맨 위 한 줄로 접힌다. 원래 날 칸에는 그대로 보인다
+    let late = task_li("carried", "&gt;", 13, "월요일에 둔 일", r#"<span class="badge">10/26부터</span>"#);
+    has(
+        &days["10/29"],
+        format!(r#"<details class="carry" id="late-2026-10-29"><summary>밀림 1</summary><ul class="log">{late}</ul></details>"#),
+    );
+    hasnt(days["10/29"].split("</details>").nth(1).unwrap(), "월요일에 둔 일");
+    has(&days["10/26"], "월요일에 둔 일");
+    hasnt(&days["10/26"], "late-");
     hasnt(&days["10/28"], "끼니 2026-10-28"); // 틀 이름과 날짜뿐인 제목은 그날 일간에서 본다
     hasnt(&days["10/28"], "루틴 2026-10-28");
     has(&days["10/28"], r#"<a href="/item/92">끼니 고민</a>"#); // 직접 쓴 제목은 남는다
@@ -2499,7 +2509,10 @@ fn views_test_month_dates_card() {
     assert_eq!(rows.iter().filter(|r| !r.0.split_whitespace().any(|x| x == "blank")).map(|r| r.1).collect::<Vec<_>>(), [3, 29]);
     assert_eq!(rows[2].2, "토");
     assert_eq!(rows[2].3, "○ 개천절");
-    assert_eq!(rows[28].3, r#"○ 종일 휴가 ○ <span class="tm">15:00</span>치과 | 오늘"#);
+    assert_eq!(
+        rows[28].3, r#"○ 종일 휴가 ○ <span class="tm">15:00</span>치과 | 오늘</span><span class="n">할 일 1"#,
+        "날짜 줄 끝에 그날 남은 할 일 수"
+    );
     has(&dates, r#"</ul><details id="blank-days"><summary>빈 날도 보기</summary></details>"#);
     let tasks = card_of(&main, "task");
     in_order(

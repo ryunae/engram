@@ -321,9 +321,26 @@ fn spark(vals: &[i128]) -> String {
     let step = 60 / (vals.len() as i128 - 1);
     let points: Vec<String> =
         vals.iter().enumerate().map(|(i, v)| format!("{},{}", i as i128 * step, 15 - (*v).max(0) * 14 / top)).collect();
+    // 끝점은 길이 0 인 선이다. 둥근 끝과 non-scaling-stroke 덕에 가로로 늘어난 그림에서도 둥근 점으로 보인다
+    let end = points.last().cloned().unwrap_or_default();
     format!(
-        r#"<svg class="spark" viewBox="0 0 60 16" preserveAspectRatio="none" role="img" aria-label="{said}"><title>{said}</title><polyline points="{}"/></svg>"#,
+        r#"<svg class="spark" viewBox="0 0 60 16" preserveAspectRatio="none" role="img" aria-label="{said}"><title>{said}</title><polyline points="{}"/><polyline class="end" points="{end} {end}"/></svg>"#,
         points.join(" ")
+    )
+}
+
+/// 꺾은선과 그 뜻 한 줄(「최근 7일 완료 21 | 오늘 3」). 좁은 화면은 `.w` 를 숨겨 「7일 완료 21」만 남긴다. 선이 없으면 글도 없다.
+fn spark_said(vals: &[i128], word: &str) -> String {
+    let line = spark(vals);
+    if line.is_empty() {
+        return line;
+    }
+    format!(
+        r#"{line}<span class="spk"><span class="w">최근 </span>{}일 {} {}<span class="w"> | 오늘 {}</span></span>"#,
+        vals.len(),
+        e(word),
+        vals.iter().sum::<i128>(),
+        vals.last().copied().unwrap_or(0)
     )
 }
 
@@ -685,8 +702,13 @@ mod tests {
     #[test]
     fn spark_is_a_line_scaled_to_its_largest_value() {
         // 일곱 값이 가로 0~60 에 고르게, 가장 큰 값이 맨 위(1), 0 이 맨 아래(15)다
-        let want = r#"<svg class="spark" viewBox="0 0 60 16" preserveAspectRatio="none" role="img" aria-label="최근 7일 0, 7, 14, 7, 0, 0, 14"><title>최근 7일 0, 7, 14, 7, 0, 0, 14</title><polyline points="0,15 10,8 20,1 30,8 40,15 50,15 60,1"/></svg>"#;
+        let want = r#"<svg class="spark" viewBox="0 0 60 16" preserveAspectRatio="none" role="img" aria-label="최근 7일 0, 7, 14, 7, 0, 0, 14"><title>최근 7일 0, 7, 14, 7, 0, 0, 14</title><polyline points="0,15 10,8 20,1 30,8 40,15 50,15 60,1"/><polyline class="end" points="60,1 60,1"/></svg>"#;
         assert_eq!(spark(&[0, 7, 14, 7, 0, 0, 14]), want);
+        assert_eq!(
+            spark_said(&[0, 7, 14, 7, 0, 0, 14], "완료"),
+            format!(r#"{want}<span class="spk"><span class="w">최근 </span>7일 완료 42<span class="w"> | 오늘 14</span></span>"#)
+        );
+        assert_eq!(spark_said(&[0, 0, 0], "완료"), "", "선이 없으면 글도 없다");
         assert_eq!(spark(&[0, 0, 0]), "", "전부 0 이면 그리지 않는다");
         assert_eq!(spark(&[5]), "", "값이 하나면 선이 아니다");
     }

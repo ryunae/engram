@@ -924,8 +924,18 @@ pub fn ledger_balances(rows: &Value, today: Date, waiting: usize) -> R<String> {
         } else {
             "대조한 잔액 없음".to_owned()
         };
+        // 자산이 0 아래면 기초 잔액이 없거나 입금이 빠진 것이다. 마이너스 통장이면 실제 값이어도 뜬다
+        let below = sk(r, "type") == "asset" && nk(r, "now") < 0;
+        let (flag, last) = if below {
+            (
+                r#"<span class="lbadge warn">확인 필요</span>"#,
+                format!("{last} | 자산인데 잔액이 0보다 작아요. 기초 잔액이나 빠진 입금을 확인하세요."),
+            )
+        } else {
+            ("", last)
+        };
         list += &format!(
-            r#"<li class="card lbal"><div class="lbh"><b>{}</b><small>{}</small><span class="amt">{}</span></div><p class="sub">{last}</p><form class="lopen" data-account="{}"><label>날짜<input name="as_of" value="{today}" inputmode="numeric" pattern="\d{{4}}-\d{{2}}-\d{{2}}" required></label><label>{}<input name="balance" inputmode="numeric" pattern="-?[0-9,]*" required></label><button type="submit" class="pri">잔액 맞추기</button><p class="msg" role="status"></p></form></li>"#,
+            r#"<li class="card lbal"><div class="lbh"><b>{}</b><small>{}{flag}</small><span class="amt">{}</span></div><p class="sub">{last}</p><form class="lopen" data-account="{}"><label>날짜<input name="as_of" value="{today}" inputmode="numeric" pattern="\d{{4}}-\d{{2}}-\d{{2}}" required></label><label>{}<input name="balance" inputmode="numeric" pattern="-?[0-9,]*" required></label><button type="submit" class="pri">잔액 맞추기</button><p class="msg" role="status"></p></form></li>"#,
             e(sk(r, "name")),
             type_name(sk(r, "type")),
             won(nk(r, "now")),
@@ -1431,6 +1441,12 @@ mod tests {
         );
         let html = ledger_balances(&rows, Date::of("2026-11-30").unwrap(), 0).unwrap();
         assert!(html.contains("차이 2,372,069") && html.contains(r#"data-account="BANK-A""#), "{html}");
+        assert!(!html.contains("확인 필요"), "0 이상인 자산에는 딱지가 없다");
+        let rows = j(r#"[{"code": "BANK-B", "name": "시험 통장", "type": "asset", "now": -1000, "checked": null},
+                {"code": "CARD-B", "name": "시험 카드", "type": "liability", "now": -2000, "checked": null}]"#);
+        let html = ledger_balances(&rows, Date::of("2026-11-30").unwrap(), 0).unwrap();
+        assert_eq!(html.matches(r#"<small>자산<span class="lbadge warn">확인 필요</span></small>"#).count(), 1, "{html}");
+        assert_eq!(html.matches("자산인데 잔액이 0보다 작아요").count(), 1, "부채는 음수여도 딱지가 없다: {html}");
     }
 
     #[test]
