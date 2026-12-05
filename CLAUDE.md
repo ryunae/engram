@@ -2,7 +2,7 @@
 
 # Engram
 
-Rust 워크스페이스. Postgres 하나를 본체로 둔 세컨드브레인 DB와 API·CLI·MCP·상태 화면·모델 서버. 설계는 `DESIGN.md`, 설치·사용법은 `README.md`가 기준이다. 여기에는 다시 적지 않는다.
+Rust 워크스페이스. Postgres 하나를 본체로 둔 세컨드브레인 DB와 API·CLI·MCP·상태 화면·모델 서버. 설계는 `DESIGN.md`, 설치·사용법은 `README.ko.md`(한글, 전체)와 `README.md`(영문, 간추림)가 기준이다. 여기에는 다시 적지 않는다.
 
 ## 명령 (저장소 루트, 판은 `rust-toolchain.toml`)
 
