@@ -1,0 +1,666 @@
+# Engram
+
+[English](README.md) | 한국어
+
+너와 나의 기억에 대한 갈무리.
+
+여러 봇이 함께 쓰는 세컨드브레인 데이터베이스다. 봇 여럿이 동시에 내 일을 움직여도 아무것도 조용히 사라지지 않고, 누가 언제 무엇을 했는지 다 남는다.
+
+본체는 Postgres 데이터베이스 하나다. 봇은 같은 스킬 글(`SKILL.md`)을 읽고 같은 API로 붙는다. 봇마다 따로 만들지 않고, 봇 이름은 소유자가 아니다. 사람은 대부분 봇에게 말로 남기고 묻는다. 화면은 하루 한 번 확인할 때 연다.
+
+## 한눈에
+
+- 2026-10-27에 시작해 매일 쓰는 운영 중인 시스템이다. 이 저장소는 공개용으로 새로 만든 것이라 커밋 이력이 짧다. 그 전의 커밋 1,700여 개와 PR 570여 개는 개인 값이 섞여 있어 비공개 보관본에 남겼다.
+- Rust 워크스페이스 크레이트 11개와 모듈 1개, Rust 약 12만 줄, SQL 약 1만 6천 줄(마이그레이션 84개, DB 함수 파일 278개), 시험 함수 1,400여 개.
+- Grok 같은 봇 여럿이 한 사람의 일을 함께 굴린다. 봇은 이름표마다 따로 낸 토큰으로 API에 붙고, 토큰의 범위(읽기, 작업판, 받은 내역 넣기 등)만큼만 쓴다. 봇이 무엇을 바꿨는지는 지울 수 없는 변경 기록에 남고, 두 봇이 같은 것을 동시에 바꾸면 늦은 쪽이 409를 받는다.
+- 사람이 쓰는 화면, 봇이 쓰는 CLI와 MCP, 코딩 에이전트의 작업판이 모두 같은 API와 같은 Postgres를 본다.
+
+```mermaid
+flowchart LR
+  bots["봇 (Grok, Claude, ChatGPT 등)"] -->|"토큰과 범위"| api
+  agents["코딩 에이전트"] --> cli["engram-cli"]
+  agents --> mcp["engram-mcp"]
+  cli --> api["engram-api (HTTP)"]
+  mcp --> api
+  person["사람 (브라우저, 홈 화면 웹앱)"] --> page["engram-statuspage (화면)"]
+  page --> api
+  api --> db[("Postgres: 항목, 변경 기록, 검색")]
+  api --> models["engram-models (임베딩, 재순위)"]
+  ops["engram-ops (백업, 복원 점검, 마이그레이션)"] --> db
+```
+
+| 데스크톱 | 폰 |
+|---|---|
+| ![대시보드 데스크톱 화면](.github/readme/dashboard-desktop.png) | ![대시보드 폰 화면](.github/readme/dashboard-phone.png) |
+
+화면 캡처는 시험용으로 지어낸 자료로 찍었다.
+
+## 누구를 위한 것인가
+
+ChatGPT, Claude, Grok, Meta AI 같은 여러 회사의 봇과 Claude Code, Codex, Cursor 같은 코딩 에이전트로 자기 일을 굴리는 사람을 위한 것이다. 이런 사람에게는 두 가지가 필요하다.
+
+- 어떤 봇이든 같은 길로 붙는다.
+- 봇이 한 일은 반드시 남는다.
+
+그래서 파일 대신, 변경 기록을 지울 수 없게 남기는 데이터베이스를 골랐다. 그만큼 일반 노트 앱보다 다루기 어렵다.
+
+이런 경우에는 맞지 않는다.
+
+- 노트를 직접 쓰고 다듬는 일이 중심이다. 옵시디언 같은 편집기가 낫다. Engram의 노트 칸은 마크다운 글 칸 하나다.
+- 휴대폰 앱이 필요하다. 앱은 없다. 휴대폰에서는 봇에게 말하거나, Tailscale을 켜고 맥의 화면을 브라우저(홈 화면 웹앱)로 연다.
+- 늘 켜 둘 맥이 없다. 지금은 macOS(Homebrew, launchd)에서만 돈다.
+- 기록을 평문 파일로 직접 고치고 싶다. 마크다운 내보내기(`engram-export`)는 읽기 전용 사본이다.
+
+## 왜 파일이 아니라 데이터베이스인가
+
+Engram은 옵시디언 볼트를 봇 여럿의 공용 저장소로 쓰다가 시작했다. 사람이 쓰는 노트로는 좋았다. 겪은 문제는 넷이었다. 봇이 도는 기기의 동기화가 자주 멈췄다. 봇이 읽는 값이 조금씩 틀어졌다. 봇이 한 일이 잘 보이지 않았다. 봇이 만든 파일이 사람 노트보다 많아져서, 기기마다 동기화를 기다리다 결국 노트를 보지 않게 됐다.
+
+동기화 문제는 기록을 한 곳에 두고 봇과 기기가 그곳에 묻게 하면 풀린다. 데이터베이스를 고른 이유는 나머지 둘이다. 쓰기 전에 검사하고, 버전이 맞을 때만 고치고, 누가 바꿨는지 지울 수 없게 남기는 일은 파일로는 할 수 없다. 아래 표는 두 봇이 동시에 움직일 때 그 차이를 보여 준다. 파일 쪽에서 쓰기를 잃는 일은 시험으로 확인했고, 실제로 잃은 사례를 센 것은 아니다.
+
+| 두 봇이 동시에 움직이는 장면 | 파일 노트(예: 옵시디언 볼트) | Engram |
+|---|---|---|
+| 같은 날 노트를 동시에 고친다. 한쪽은 할 일을 체크하고, 한쪽은 할 일을 더한다 | 나중에 쓴 쪽이 파일 전체를 덮어 한쪽 변경이 사라진다 | 할 일 하나가 행 하나라 서로 부딪치지 않는다 |
+| 같은 할 일을 한쪽은 완료, 한쪽은 막힘으로 바꾼다 | 마지막에 닿은 값이 이긴다 | 늦게 온 쪽은 409를 받고 아무것도 바뀌지 않는다. 봇은 지금 상태를 다시 보여 주고 사람에게 묻는다 |
+| "2번 끝"이라고 했는데 그 사이 다른 봇이 줄을 더했다 | 줄 순서가 밀려 다른 일이 체크된다 | 번호를 항목 id와 버전으로 바꿔 부르므로 그 일이 끝난다 |
+| 한쪽 봇이 다른 기기의 사본을 본다 | 동기화되기 전까지 옛 내용으로 답한다 | 사본이 없다. 붙은 봇은 모두 같은 데이터베이스에 묻는다 |
+| 같은 프로젝트를 다른 이름으로 부른다 | 태그와 링크가 둘로 갈린다 | 별칭이 한 행으로 풀어 준다. 모르는 이름이면 쓰지 않고 후보를 돌려준다 |
+| 봇은 "했어요"라고 했는데 실제로는 없다 | 봇은 자기 사본에 쓴 데까지만 안다. 나중에 덮이거나 병합이 틀어져도 모른다 | 데이터베이스에 들어간 뒤에만 성공으로 답한다. 실패하면 성공처럼 보이는 출력을 내지 않는다 |
+| 누가 언제 무엇을 바꿨는지 따진다 | 파일에는 적을 칸이 없다 | 모든 쓰기에 누가·받은 시각·일어난 시각이 붙고, 그 기록은 고치거나 지울 수 없다 |
+
+근거는 아래와 같다.
+
+- 파일 잠금은 약속한 프로그램끼리만 지킨다. 두 작성자가 같은 파일에 300번씩 쓰는 시험을 세 번 했다. 둘 다 잠금을 지키면 잃은 쓰기가 0이었고, 한쪽만 지키면 300번 중 190~300번이 사라졌다. 봇은 읽고 생각한 뒤에 쓴다. 그래서 생각하는 몇 초에서 몇십 초가 통째로 충돌 구간이 된다.
+- 옵시디언 Sync는 기기 사이에서 엇갈린 마크다운 수정을 자동으로 합친다. 공식 문서도 합치다가 글이 겹치거나 형식이 깨질 수 있고, 그때는 손으로 고쳐야 한다고 적는다([Troubleshoot Obsidian Sync](https://obsidian.md/help/sync/troubleshoot)).
+- Engram의 버전 충돌은 `crates/engram-api/tests/core_api.rs`의 B2가 확인한다. 낡은 버전으로 고치면 409와 지금 상태가 돌아온다.
+
+## 예: 두 봇이 같은 할 일을 바꿀 때
+
+두 봇이 같은 목록을 보고 있다. 할 일 42번은 버전 3이다.
+
+```bash
+engram-cli set 42 --version 3 --status done --actor mybot
+# 종료 코드 0. 42번은 완료이 되고 버전 4가 된다.
+
+engram-cli set 42 --version 3 --status blocked --actor claude-code
+# 종료 코드 3. 아무것도 바뀌지 않는다.
+# 표준 출력: "## 바꾸지 않음: 버전이 달라요 (지금 v4)"와 지금 상태
+# 표준 오류: "engram-cli: 충돌이라 아무것도 바꾸지 않았어요 (version_conflict)"
+```
+
+두 번째 봇은 스킬 글대로 목록을 다시 불러 사람에게 확인받는다. 성공한 바꾸기는 누가·언제와 함께 변경 기록에 남고 `engram-cli today`와 화면의 「할 일」에 보인다. 거절된 쪽은 아무것도 바꾸지 않았으므로 기록도 없다.
+
+## 어떻게 도나
+
+- 기록은 노트가 아니라 행이다. 받은 말의 원문은 `documents`에 남기고 고치지 않는다. 할 일·일정·메모·프로젝트는 `items` 한 표에 둔다. 변경 기록은 덧붙이기만 된다. 데이터베이스 트리거가 고치기·지우기·비우기를 거절한다.
+- 보기는 같은 행을 거른 것이다. 「오늘」, 「지난 날」, 프로젝트, 저널은 따로 저장하지 않는다. 지난 날의 할 일 상태·날짜는 그날 끝 전에 일어난 기록으로 계산한다. 일정의 시작·끝·버전은 항목과 같다. 제목·본문·태그·프로젝트 이름은 지금 값이라, 나중에 고친 이름이 지난 날에도 보인다.
+- 쓰는 문은 하나다. HTTP API 하나가 받고, CLI는 그 클라이언트다. MCP는 `engram-mcp`다. stdio로 `engram-cli`의 search, get, status, ms context, ms findings만 띄운다. API는 127.0.0.1에서만 듣고, Host가 받는 이름이 아니거나 Origin 머리가 달린 요청(브라우저가 보낸 것)은 막는다.
+- 들어오는 문에서 거른다. 같은 출처키로 다시 오면 새로 만들지 않고 처음 결과를 돌려준다. 비밀값으로 보이면 422로 받지 않는다. 애매한 말은 봇이 `확인필요` 태그와 후보 2개를 붙여 남기고, 나중에 사람에게 묻는다(`engram-cli triage`).
+- 봇은 스킬을 붙여 들어온다. `skills/`의 `SKILL.md`가 절차다. 봇마다 사본을 만들지 않는다.
+- 휴대폰은 봇, 맥은 화면이다. 휴대폰에서는 봇에게 말하는 쪽이 빠르고, 맥에서는 화면에 바로 치는 쪽이 편하다. 그래서 매일 쓰는 일은 화면에서도 끝나게 하고, 키보드만으로(칸에 치고 Enter·⌘Enter) 되게 한다. 화면은 127.0.0.1에서 열고, 켜면 tailnet에서도 열린다. 화면에서 고치는 것은 할 일(줄과 할 일 페이지), 루틴, 그날 틀 노트 칸, 「검토할 프로젝트」, 프로젝트 만들기·고치기와 프로젝트 페이지의 할 일 추가, 작업일지·노트 남기기, 일간의 노트 한 줄, 노트·일정 고치기, 일정 추가이고, 이 맥과 `[status] edit_devices`의 사람 기기에서만 된다(「고치기 길」). 원고(`/write`)와 회계(`/ledger`)도 화면에서 쓴다. 별칭, 틀처럼 드문 일은 봇이나 CLI로만 한다.
+- 잃지 않게 한다. 매시 age로 암호화한 덤프와 매일 복원 점검을 launchd로 돌린다(견본은 `launchd/`). 푸는 키는 이 맥에 두지 않는다.
+
+## 지금 상태
+
+된다.
+
+- 말 남기기, 버전을 맞춘 바꾸기, 지울 수 없는 변경 기록
+- 「오늘」·「지난 날」·저널·프로젝트 보기
+- 프로젝트 행, 별칭, 연결, 속성 틀
+- 확인필요 목록, CLI, 사람용 화면
+- 할 일 담당. 자기 이름표만 맡고 내려놓는다. 다른 이름표가 맡고 있으면 거절한다.
+- 암호화 덤프, 복원 점검
+- 거절 장부. 거절된 쓰기를 값 없이 누가·언제·왜만 남긴다(`engram-cli rejects`).
+- 봇의 항목 검색. `find`와 `search`가 키워드 원문과 가까운 벡터 원문을 모으고, 리랭커가 순서를 정한 뒤 원문 개수로 자른다.
+- 읽기 MCP. `engram-mcp`가 search, get, status, ms_context, ms_findings를 stdio로 붙인다.
+- 잘못 넣은 원문 지우기. 소유자만 하고, 기본은 미리 보기다.
+- 봇별 토큰과 범위. 설정 `engram_require_token = true`면 토큰 없는 쓰기는 401 `token_required`다(아래 「토큰」).
+- 다른 기기의 봇. tailnet 안에서 `tailscale serve`가 `/api` 경로를 이 맥의 127.0.0.1:8765로 넘기면 토큰으로 붙는다. 그 이름은 `engram_allowed_hosts`에 넣고 토큰 강제를 켠다. 인터넷에서 붙는 길은 없다.
+- 글에 그림과 파일 붙이기(파일 하나 10MB까지, 「지우기」의 그림과 파일 정리).
+- 모듈: 원고(`manuscript`), 작업판(`work`), AI 담당과 하루 리포트(`agent`), 회계와 받은 내역(`ledger`). 설정으로 끄거나 빼고 빌드한다(「설정」).
+- HTTPS 문으로 연 화면의 오프라인 읽기와, 끊긴 동안 쓴 글 나중에 보내기.
+
+아직이다.
+
+- tailnet 밖(인터넷)에서 도는 봇이 붙는 길.
+- 읽기의 토큰 강제. `engram_require_token`은 쓰기만 막는다. 토큰 없는 읽기는 장부처럼 모듈이 범위를 정한 경로에서만 401이다. `/api`를 tailnet에 열면 그 안의 기기는 토큰 없이 나머지를 읽는다.
+- 할 일 상태는 할 일·막힘·완료·취소뿐이다. 담당이 없어도 끝낼 수 있다. `set --assignee`로는 남에게 넘기지 못한다. 다른 봇에게 맡기는 길은 작업판의 `work add --for`뿐이다.
+- 봇끼리 중복. 출처키에 봇 이름표가 들어가서, 같은 말을 두 봇이 각자 남기면 두 행이 된다.
+- 캘린더로 보내는 쓰기. `engram-calendar preview`는 `held`만 돌려주고 넣지 않는다.
+
+### 토큰
+
+`engram-token --config … --new claude-code --scope read,work --out <파일>`로 만들고(owner 범위는 `owner_actor`에게만), 봇은 환경 변수 `ENGRAM_TOKEN` 또는 `ENGRAM_TOKEN_FILE`로 넘긴다. 환경 변수를 넣을 자리가 없는 도구는 설정 `token_dir`에 `<이름표>` 파일을 두면 engram-cli가 쓰기의 actor 로 골라 읽는다. 토큰이 오면 API가 actor와 범위(read·work·write·owner·ledger·ledger_inbox)를 토큰으로 정하고(원고 제안 `/ms/proposal`·지적 `/ms/findings` 올리기는 work로 된다. 수락·거절은 write), 없으면 강제를 끈 동안에는 본문 `actor` 이름표를 그대로 받는다. 모듈은 읽기 경로에도 자기 범위를 정할 수 있다(`Module::read_scope`, 기본 read). `ledger`처럼 read·work·write가 아닌 범위는 owner만 품고(write·read 토큰으로는 안 된다), 강제를 끈 채로도 토큰 없는 요청은 401이다. 강제를 끈 동안 토큰 없는 쓰기는 API 로그에 `no_token` 한 줄을 남긴다. 그 줄이 사라지면 설정 `engram_require_token = true`로 강제한다. `--list`·`--revoke <id>`로 보고 끊는다.
+
+## 올리지 않는 것
+
+개인 노트, 비밀번호, 백업, 로그, 볼트 원문, 클라우드 경로, 호스트 이름은 올리지 않는다. 그런 값은 `config/engram.toml`과 환경 변수에만 둔다. 그 파일은 git에 넣지 않는다.
+
+### 시뮬레이션
+
+`crates/engram-sim/`은 봇 여럿과 사람이 같은 Engram을 동시에 쓰는 상황을 시험 DB에서 재현한다. 실제 API, 상태 화면, CLI, MCP, Chrome을 띄우고, 판이 끝나면 호출 장부와 DB를 맞춰 본다. 실DB와 운영 포트는 건드리지 않는다. 모델 서버는 가짜를 쓴다.
+
+```bash
+cargo run -p engram-sim --example sim -- --config config/engram.toml --stage solo --people --seed 1
+cargo run -p engram-sim --example sim -- --config config/engram.toml --stage same --seed 1
+cargo run -p engram-sim --example sim -- --config config/engram.toml --stage mixed --people --seed 1
+cargo run -p engram-sim --example sim -- --config config/engram.toml --stage fault --people --seed 1
+cargo run -p engram-sim --example sim -- --config config/engram.toml --stage day --scale 3 --minutes 20 --people --seed 1
+cargo run -p engram-sim --example sim -- --config config/engram.toml --stage day --scale 8 --minutes 20 --people --own-cluster --seed 1
+cargo run -p engram-sim --example sim -- --config config/engram.toml --stage limit --own-cluster --seed 1
+```
+
+규모 8 이상과 `limit`는 `--own-cluster`로만 돈다. 운영과 Postgres 연결 한도를 나눠 쓰지 않기 위해서다. 보고서는 `tmp/sim/<시각>/report.md`에 남는다. 어긴 규칙이 있으면 종료 코드 1이다.
+
+### 경계 검사
+
+`check-boundary`(배포한 `~/engram/current/check-boundary`)는 개인 값이 저장소에 들어가지 않게 막는다. 걸리면 `경로:줄: 규칙`만 내고 찾은 글자는 내지 않는다. 줄 0은 경로 이름 자체다. 깨끗하면 0, 위반이 있으면 1, 사용 오류는 2로 끝난다.
+
+```bash
+~/engram/current/check-boundary --tracked                 # 추적 중인 모든 파일
+~/engram/current/check-boundary --staged                  # 커밋하려고 올린 파일
+~/engram/current/check-boundary --push origin/main..HEAD  # 밀어 올릴 커밋의 더한 줄, 메시지, 작성자 이메일
+~/engram/current/check-boundary --commits origin/main..origin/<브랜치>  # 같은 검사를 원격에 있는 커밋까지
+gh pr view <번호> --json title,body --jq '.title, .body' | ~/engram/current/check-boundary --stdin  # PR 제목과 본문
+```
+
+목록 없이 도는 일반 규칙은 아래와 같다. 자리 표시는 오른쪽 값을 쓴다.
+
+| 규칙 | 걸리는 것 | 자리 표시 |
+|---|---|---|
+| `home-path` | `/Users/<이름>` | `/Users/YOURNAME` |
+| `launchd-label` | `com.<낱말>.` 이름표 | `com.example.` |
+| `tailnet-host` | `*.ts.net` | `*.example.ts.net` |
+| `cgnat-ip` | 100.64.0.0/10 안의 IPv4 | 없음 |
+| `email` | 이메일 주소 | `*@users.noreply.github.com`, `noreply@anthropic.com`, `@example.` 도메인 |
+| `age-key` | `age1` 공개키 | 없음 |
+| `core-imports-module` | `engram/`의 파일이 `modules/` 아래 패키지를 import | 없음 |
+| `author-email` | `--push`·`--commits`에서 noreply가 아닌 작성자 이메일 | `*@users.noreply.github.com`, `noreply@anthropic.com`(클라우드 세션) |
+
+`--push`(pre-push 훅)는 원격 추적 브랜치에 이미 있는 커밋을 빼고 본다. 그래서 클라우드에서 밀어 올린 커밋은 맥 훅이 보지 못한다. 대신 `bin/engram-merge`가 머지 전에 `--commits <바탕>..<PR 머리>`로 PR 커밋 전부를 본다. 여기서 걸리면 main에 들어가지 않는다.
+
+규칙에서 빼 줄 파일은 스크립트의 `EXEMPT`에만 이유와 함께 적는다. 지금은 이 검사의 시험 파일 하나다.
+
+누구나 일반 규칙만으로 돌릴 수 있다. 관리자는 공개하지 않는 금지어 목록을 더 건다. 목록은 한 줄에 하나, `#`은 주석이고, 대소문자를 가리지 않고 파일 내용과 경로에서 찾는다. 경로가 디렉터리면 그 안의 `*.txt`를 모두 읽는다. 가리킨 목록이 없으면 2로 멈춘다.
+
+```bash
+git config engram.denylist <목록 파일 또는 디렉터리>   # 또는 ENGRAM_DENYLIST=<경로>
+git config core.hooksPath .githooks                   # pre-commit 은 --staged, pre-push 는 --push
+```
+
+## 설치
+
+PostgreSQL 18, PGroonga, pgvector, age, cmake는 Homebrew로 깐다. Rust는 rustup으로 깔면 `rust-toolchain.toml`의 판을 저절로 쓴다. 모델 서버(`engram-models`)는 MLX를 쓰므로 Xcode의 Metal Toolchain도 있어야 한다.
+
+```bash
+brew install postgresql@18 pgroonga pgvector age cmake
+cargo build --release --locked -j 4
+```
+
+실행 파일은 `target/release/`에 생긴다. `engram`(API), `engram-cli`, `engram-mcp`, `engram-statuspage`, `engram-restore-check`, `engram-migrate`, `engram-embed`, `engram-export`, `engram-prune`, `engram-calendar`, `engram-icons`, `engram-token`, `engram-agent`, `engram-scriv`, `engram-ledger-migrate`, `engram-models`, `engram-work-hook`, `check-boundary`, `check-tests`다. 모델 서버는 MLX 빌드가 만든 `mlx.metallib`(`target/release/build/mlx-sys-*/out/build/lib/`)을 옆에 두어야 돈다. `engram-migrate`와 `engram-icons`는 빌드한 체크아웃의 `engram/migrations`, `engram/functions`, `engram/static`을 읽으므로 운영에 쓸 체크아웃에서 빌드한다. 모델 가중치는 `bin/engram-install-models`가 `~/engram/models`로 옮기고 `models.lock`으로 확인한다.
+
+운영은 `~/engram/releases/<커밋>/`에 실행 파일과 `mlx.metallib`을 모으고 `bin/engram-install`로 `~/engram/current/`에 넣는다. 이 스크립트는 실행 파일을 늘 같은 인증서(`ENGRAM_SIGN_IDENTITY`, 기본 `Engram Local Signing`)와 파일 이름으로 서명한다. macOS가 문서 폴더·Google Drive 허락을 실행 파일의 경로와 서명으로 기억하기 때문이다. 되돌릴 때도 이전 릴리스 폴더로 같은 스크립트를 돈다. 운영 체크아웃을 배포할 커밋으로 옮긴 뒤 `bin/engram-deploy`가 빌드, 릴리스 폴더, 시험용 코드 검사, 백업, 설치, 바뀐 서비스만 다시 띄우기, 확인을 한 번에 한다. 다시 띄우기나 확인이 실패하면 직전 릴리스로 되돌린다(마이그레이션이 들어간 배포는 되돌리기 명령만 찍는다). 확인이 끝나면 운영 스크립트(`engram-deploy`의 `OPS_SCRIPTS`: 덤프·내보내기·백업 정리·복원 점검·복원 연습·백업 상태·PG 감시·AI 실행기)를 `~/engram/bin/`에 맞춘다. launchd 작업과 손으로 도는 운영 명령이 그 사본을 돌기 때문이다. 없는 스크립트는 새로 넣고, 이미 있는데 이 체크아웃의 `bin/`과 다른 것은 바꾼다. 체크아웃에서만 도는 `engram-check`, `engram-deploy`, `engram-install`, `engram-install-models`, `engram-merge`는 넣지 않는다. `bin/`에 스크립트를 더하면 `OPS_SCRIPTS`에 넣을지 정한다. 정하지 않으면 시험이 실패한다. `--check`는 아무것도 바꾸지 않고 할 일만 보여 준다. 맥 검사를 거친 머지인지, HEAD가 `origin/main`에 있는지, 지금 릴리스 뒤 커밋이 경계 검사를 통과하는지를 먼저 보고 아니면 멈춘다(「확인」). 지금 릴리스 뒤로 마이그레이션이나 함수 파일(`engram/functions`)이 바뀌었으면 `--migrate`를 줘야 운영 DB에 적용하고, 없으면 멈춘다. 매시 :06~:09(백업)와 :16~:18(백업 정리), 04:29~04:35(복원 점검)에는 돌지 않는다. 시험은 돌리지 않으니 같은 커밋에서 전체 시험을 먼저 돌린다. 덤프와 백업 상태 스크립트는 `bin/engram-dump.sh`, `bin/engram-status.sh`다.
+
+### 작업판 훅
+
+`engram-work-hook`은 코딩 세션을 작업판에 잇는다. 아래 예는 릴리스의 실행 파일을 `~/engram/bin/`에 둔 경우다. 설치하지 않아도 `engram-cli work`는 그대로 된다. Claude Code는 설정의 `hooks`에 이렇게 넣는다.
+
+```json
+{"hooks": {
+  "SessionStart": [{"hooks": [{"type": "command", "timeout": 5, "command": "~/engram/bin/engram-work-hook session-start"}]}],
+  "UserPromptSubmit": [{"hooks": [{"type": "command", "timeout": 5, "command": "~/engram/bin/engram-work-hook touch"}]}],
+  "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "timeout": 5, "command": "~/engram/bin/engram-work-hook touch"}]}],
+  "Stop": [{"hooks": [{"type": "command", "timeout": 5, "command": "~/engram/bin/engram-work-hook stop"}]}],
+  "SessionEnd": [{"hooks": [{"type": "command", "timeout": 5, "command": "~/engram/bin/engram-work-hook session-end"}]}]
+}}
+```
+
+세션을 시작하면 `work start` 요약이 맥락에 들어가고, `work settle --all`을 뒤에서 띄운다. 어느 저장소의 세션이든 머지된 일을 모든 저장소에서 끝낸다. 기다리지 않는다. 일 없는 저장소에서는 요약이 0줄이다. `touch`는 60초에 한 번 기한을 늘린다. Stop은 잡은 뒤 글이 없는 일이 있으면 일마다 한 번 인계를 남기라고 막는다. PR을 만들거나 main에 푸시하고 판에 안 쓰면 턴 끝에 한 번 묻는다. 세션이 끝나면 기한을 10분 안으로 당긴다.
+
+모든 길이 2초 안에 끝나고, 무슨 일이 나도 말없이 종료 0이다. 값을 적지 않는 한 줄 로그가 `~/engram/logs/work-hook.log`에 남는다. `ENGRAM_CLI`, `ENGRAM_ACTOR`로 명령 경로와 이름표를 바꾼다. 기본은 `~/engram/current/engram-cli`와 `claude-code`다. `GROK_SESSION_ID`가 있으면 이름표는 `grok-build`다.
+
+설정을 Engram 없는 컴퓨터와 나눠 쓰면 파일이 없어 훅 오류가 뜬다. 그때는 `command`를 `[ -x ~/engram/bin/engram-work-hook ] && ~/engram/bin/engram-work-hook touch || true`처럼 감싼다.
+
+세션 값은 도구가 준 `session_id` 전체이고, 글자 규칙에 안 맞으면 세션 없이 진행한다. Bash 명령은 도구가 넣어 주는 `CLAUDE_CODE_SESSION_ID`로 같은 세션이 된다.
+
+### 데이터베이스
+
+앱 계정 `knowledge_app`과 DB `knowledge`를 만든다. 확장 두 개(vector, pgroonga)는 이 맥 사용자가 로컬 소켓으로 만든다. 마이그레이션은 확장을 만들지 않는다.
+
+```bash
+PG=/opt/homebrew/opt/postgresql@18/bin
+mkdir -p ~/.secrets && chmod 700 ~/.secrets
+(umask 077; openssl rand -hex 24 > ~/.secrets/postgres-knowledge_app.pw)
+$PG/psql -X -d postgres -v pw="$(cat ~/.secrets/postgres-knowledge_app.pw)" <<'SQL'
+create role knowledge_app login password :'pw';
+SQL
+$PG/createdb -O knowledge_app knowledge
+$PG/psql -X -d knowledge -c 'create extension vector' -c 'create extension pgroonga'
+```
+
+설정을 복사하고 `primary_host`를 `scutil --get LocalHostName` 값으로 바꾼 뒤 마이그레이션을 적용한다.
+
+```bash
+mkdir -p config && cp engram/engram.toml.example config/engram.toml
+target/release/engram-migrate --config config/engram.toml
+```
+
+DB 함수의 원본은 `engram/functions/<스키마>/<이름>.sql`이다. `engram-migrate`는 마이그레이션을 끝까지 올린 뒤 그 폴더의 함수를 한 트랜잭션에서 모두 다시 깐다. 마이그레이션(077부터)은 표·열·데이터와 `drop function`만 맡는다. 함수만 다시 깔 때는 `engram-migrate --config … --functions-only`이고, 함수를 되돌릴 때는 그 폴더를 옛 커밋으로 맞춘 뒤 같은 명령을 돈다.
+
+새 DB에는 DB가 정본인 폴더가 없다. 이대로면 노트 쓰기만 `409 folder_not_db`다. 할 일 접수는 이 폴더와 상관없다. 노트를 쓸 폴더를 정한다.
+
+```bash
+$PG/psql -X -d knowledge -c "insert into kb.folder_authority (folder, authority) values ('journal', 'db')"
+```
+
+`target/release/engram --config config/engram.toml`로 띄우고 `curl -s 127.0.0.1:8765/health`의 `writable`이 `true`면 된다.
+
+`/health`의 `functions`는 DB 함수(plpgsql)가 답하는지다. `false`면 `ok`와 `writable`이 `false`이고 `write_block_reason`이 `functions_down`이며 503이다. `embed`와 `rerank`는 모델 서버가 지금 답할 때만 `true`다. 쓰기까지 돼야 하는 확인은 `/health?strict=1`을 쓴다. `writable`이 `false`면 503이고, `strict`가 없으면 읽기 전용 정비와 정본이 아닌 호스트는 200이다.
+
+원문은 2,000자마다 조각 하나로 벡터를 둔다. 찾기는 모든 조각에서 가까운 것을 찾는다. 리랭커는 원문마다 가까운 조각이나 낱말이 든 첫 조각으로 순서를 매긴다. 낱말이 든 조각은 낱말 둘레 600자만 리랭커에 넘긴다. 리랭커 시간이 글 길이에 비례해서다. 뜻으로만 맞은 조각은 통째로 넘긴다.
+
+모델 서버가 죽거나 답이 없으면 `/find`는 키워드로 찾은 것을 주고 `partial: true`를 붙인다. 질의 벡터는 10초, 순서 매기기는 15초까지 기다려 CLI의 30초 안에 끝난다. CLI는 맨 위에 `모델이 멈춰 키워드로 찾은 결과예요. 없다고 단정하지 마세요.`를 찍는다.
+
+`/health`의 `embed_missing`은 벡터 조각이 모자란 원문 수다. API는 이 수를 60초 동안 기억해 내고, 채우기가 묶음을 넣으면 다시 센다. 모델 서버가 붙으면 API가 그 원문을 오래된 것부터 2만 자씩 묶어 뒤에서 채운다. 2만 자보다 긴 원문은 혼자 한 묶음이다. 모델 서버가 오류로 답하거나 벡터가 틀리면 묶음이 실패한 것이고, 그때는 하나씩 다시 넣는다. 혼자서도 실패한 원문은 건너뛰고 `임베딩 보류 document=<id>`를 남긴다. 다 돌면 API의 표준 오류에 `빈 벡터 채움 <수> 건너뜀 <수>`를 남긴다. DB가 쓰기를 막거나 내려가면, 또는 모델 서버가 연결을 거절하거나 답하지 않으면 `임베딩 보류 빈 벡터 채우기 멈춤` 한 줄을 남기고 멈춘다. 남은 것과 건너뛴 것은 `/health`가 빈 벡터를 다시 셀 때 다시 채운다. 한 번 돌고 나면 10분 뒤에야 또 돈다(`ENGRAM_REFILL_SECONDS`로 바꾼다). API를 다시 띄울 때도 채운다.
+
+한꺼번에 가져올 때는 `POST /capture`와 `PUT /item`에 `"index": false`를 넣는다. 그러면 쓰기마다 벡터를 넣지 않고 뒤에서 도는 채우기가 넣는다. 기본은 `true`이고, 불리언이 아니면 400이다.
+
+덤프(`bin/engram-dump.sh`)는 age 공개키가 있어야 돈다. 키는 다른 기기에서 `age-keygen`으로 만들고, 공개키(`age1…`) 한 줄만 `keys/engram-backup-age-public.txt` 또는 `ENGRAM_AGE_PUB`에 둔다. 개인키는 이 맥에 두지 않는다. 암호화가 실패하면 평문 덤프를 남기지 않고 지운 뒤 종료 코드 4로 끝난다. launchd 작업으로 돌다 실패하면 화면 알림(`Engram 백업`)을 띄운다.
+
+개인키가 없으니 이 맥은 백업을 풀어 보지 못한다. 그래서 복원 점검이 공개키를 처음 본 것과 비교한다. 처음 본 키의 지문을 `state/age-pub.sha256`에 적어 두고, 그 뒤 키 파일이 달라지면 점검이 `age_key`로 실패하고 상태 화면이 알린다. 키를 일부러 바꿨으면 그 파일을 지운다. 다음 점검이 새 키를 적는다. 이 비교는 키가 바뀐 것만 잡는다. 백업이 실제로 열리는지는 `bin/engram-restore-drill`로 가끔 직접 본다. 터미널에서 돌리면 개인키를 물어보고(입력은 안 보인다), 가장 최근 덤프를 풀어 임시 DB `knowledge_drill`에 되살린 뒤 평문 해시와 표마다 행 수를 매니페스트와 견준다. 통과하면 `통과 tables=… rows=…`를 찍고 `logs/restore-drill.log`에 한 줄 남긴다. 개인키는 파일에 쓰지 않고, 평문 덤프와 임시 DB는 실패해도 지운다. 연습은 월 1회 사람이 한다(개인키를 자동화에 넣지 않는다). 통과·실패는 장애 기록(`state/incidents.tsv`, 출처 `restore-drill`)에도 남고, 상태 화면이 `restore-drill.log`의 마지막 통과를 보여 준다. 35일을 넘기면 상태가 "주의"가 된다.
+
+Postgres 메이저 판을 올린 뒤에는 `$PG/psql -X -d knowledge -c 'REINDEX INDEX core.aliases_name'`을 한 번 돈다. 이름 비교(`core.norm_name`)의 `lower()`가 판의 유니코드 표에 따라 달라질 수 있어서다.
+
+### 확인
+
+시험은 모두 Rust다. 시험 DB는 로컬 Postgres에 `rt_`로 시작하는 이름으로 만들었다 지운다. 실DB `knowledge`와 운영 포트(8765·8766·8768)에는 쓰지 않는다. 바탕 설정은 `ENGRAM_TEST_CONFIG`, 없으면 `~/engram/config/engram.toml`을 읽기만 한다. 화면 시험은 Chrome을 `--remote-debugging-pipe`로 띄운다. 경로는 `ENGRAM_CHROME`, 없으면 Playwright 캐시의 가장 새 `chrome-headless-shell`(Dock에 안 뜬다), 그것도 없으면 `/Applications/Google Chrome.app`이다.
+
+```bash
+cargo test -j 4 --workspace --exclude engram-models --no-fail-fast --locked   # 약 10분
+cargo test --release -p engram-models --lib --test contract --locked         # 모델 서버
+cargo fmt --all -- --check
+cargo clippy -j 4 --workspace --all-targets --locked -- -D warnings
+```
+
+모델 서버의 `golden` 시험은 가중치를 읽으므로 모델 서버가 떠 있는 동안 돌리지 않는다. GitHub Actions는 쓰지 않는다. 머지 전에 이 맥에서 `bin/engram-check`를 돌린다. 모양, 경계 검사, 의존성 취약점 검사, clippy, 모듈을 뺀 빌드의 clippy, 전체 시험을 차례로 돌고 하나라도 실패하면 멈춘다. 의존성 취약점 검사는 `cargo audit`(RustSec 권고)이 `Cargo.lock`을 보는 것이고, 한 번 `cargo install cargo-audit --locked`로 깔아 둔다. 취약점이 있으면 멈춘다. 깔려 있지 않거나 권고 DB를 한 번도 받지 못한 채 망이 끊겼으면 건너뛰고 마지막 줄에 「의존성 취약점 검사는 건너뜀」과 이유를 적는다. DB 갱신만 실패했으면 받아 둔 DB로 본다. `ENGRAM_CHECK_AUDIT=0`이면 건너뛴다. 고칠 수 없는 권고는 `.cargo/audit.toml`의 `[advisories] ignore`에 번호와 이유를 적어 넘긴다. 전체 시험은 `check-tests`가 시험을 한 번 빌드한 뒤 시험 실행 파일을 2개씩 함께 돌린다(`ENGRAM_CHECK_JOBS`, `1`이면 예전처럼 `cargo test` 하나로 하나씩). 함께 도는 실행 파일끼리는 포트 구간을 나누고(`ENGRAM_TEST_PORT_SLOT`), Chrome은 파일 잠금으로 한 번에 하나만 띄운다. 오래 걸린 것부터 잡으려고 걸린 시간을 빌드 폴더의 `check-tests-times.tsv`에 남긴다. 빌드 캐시는 검사가 스스로 치운다. 시작할 때 디스크 남은 공간이 30GB(`ENGRAM_CHECK_MIN_FREE_GB`)보다 적으면 크게 경고한다. 통과하면 쓰는 빌드 캐시의 증분 캐시(`debug/incremental`, `testkit-bins/*/debug/incremental`) 중 최근 통과한 검사 3번(`ENGRAM_CHECK_INC_RUNS`) 동안 안 쓴 크레이트 폴더를 지운다. 의존성·rustc·빌드 방식이 바뀔 때마다 새 폴더가 생기고 옛것은 아무도 지우지 않기 때문이다. 끝나면(실패해도) 저장소 `target`에서 `release`를 뺀 크기가 30GB(`ENGRAM_CHECK_TARGET_MAX_GB`)를 넘을 때 `target/debug`, `target/testkit-bins`, `target/merge/debug`, `target/merge/testkit-bins` 차례로 비운다. 이 검사가 쓰는 것은 맨 뒤이고 실패했으면 비우지 않는다. 다른 cargo가 쓰는 폴더와 `target/release`는 건드리지 않는다. 셋 다 0이면 끈다.
+
+머지는 이 맥에서 `bin/engram-merge <PR 번호>`로 한다. PR을 머지한 모습을 따로 꺼내 `bin/engram-check`를 돌리고, 결과를 PR 머리 커밋에 상태 `engram-check`로 남긴다. 통과하고 그동안 머리 커밋과 바탕 브랜치가 그대로일 때만 머지한다. GitHub의 머지 모습이 옛 바탕이거나 아직 없으면 기다리지 않고 맥에서 바탕 끝과 PR 머리를 직접 합쳐(`git merge-tree`) 그 모습을 검사한다. 머지한 뒤 GitHub가 만든 머지 커밋의 트리가 검사한 트리와 같은지 확인하고, 다르면 상태를 실패로 바꿔 `bin/engram-deploy`가 배포하지 않게 한다. `ENGRAM_MERGE_LOCAL=0`이면 예전처럼 GitHub의 머지 모습만 쓴다. PR 머리를 옛것으로 읽었으면(푸시 바로 뒤) PR을 다시 읽고 30초씩 10번까지 기다렸다 다시 본다(`ENGRAM_MERGE_PAUSE`, `ENGRAM_MERGE_TRIES`). 충돌이면 바로 멈춘다. 검사를 통과하면 머지한 모습의 트리, 검사 스크립트, rustc 판, OS, 검사 환경변수를 묶은 열쇠를 `target/merge-logs/passed.tsv`에 적는다. 같은 열쇠가 24시간(`ENGRAM_MERGE_REUSE_HOURS`, 0이면 끔) 안에 통과한 적이 있으면 `bin/engram-check`를 다시 돌리지 않고 상태 설명에 「통과 재사용」을 붙인다. 통과한 뒤 머지 단계에서 멈췄거나 같은 내용을 다른 PR로 옮겼을 때 쓰인다. 바탕이 움직여 트리가 달라지면 전체 검사를 돈다. PR 커밋 경계 검사와 PR 제목·본문 경계 검사(`check-boundary --stdin`)는 늘 돈다. PR 글이 걸리면 글을 고치고 PR의 수정 기록에서 옛 글도 지운 뒤 다시 돈다. 다시 돌려 통과한 검사와 의존성 취약점 검사를 건너뛴 통과는 적지 않는다. 시험 단계에서만 실패했고 실패한 시험이 5개(`ENGRAM_MERGE_RERUN_MAX`) 이하면 그 시험만 한 번 다시 돌린다. 다시 돌려 통과하면 머지하되 상태 설명에 「다시 돌려 통과 N개」를 붙이고 목록을 출력과 기록에 남긴다. 흔들리는 시험이니 따로 고친다. 또 실패하면 멈춘다. 검사 스크립트는 PR 쪽이 아니라 맥에 꺼내 둔 저장소의 것을 쓴다. 검사는 늘 `target/merge-wt`에서 `target/merge` 빌드 캐시로 돈다. 시험이 체크아웃 경로를 빌드 결과에 박는데 cargo는 경로가 바뀌어도 다시 빌드하지 않아서, 다른 자리의 체크아웃과 캐시를 같이 쓰면 사라진 경로를 찾다 실패하기 때문이다. 머지한 뒤에는 그 PR 브랜치를 꺼내 둔 작업 폴더(git worktree)가 있으면 그 폴더의 `target/`을 지우고, 다른 작업 폴더 중 3일(`ENGRAM_MERGE_IDLE_DAYS`, 0이면 끔) 동안 빌드가 없던 곳의 `target/`도 지운다. 작업 폴더, 소스, 브랜치는 두고, 머지를 돈 저장소의 `target/`은 건드리지 않는다. 그 폴더에서 `cargo`·`rustc`·`bin/engram-check`가 돌고 있으면 건너뛰고, 못 지워도 머지 결과는 그대로다. PR 화면에 `engram-check` 통과 표시가 없으면 맥 검사를 거치지 않은 머지다. GitHub의 브랜치 보호 규칙은 쓰지 않으므로, `bin/engram-deploy`가 배포 전에 막는다. 배포할 HEAD가 머지 커밋이고 PR 머리(둘째 부모)의 `engram-check`가 첫째 부모를 바탕으로 통과한 기록이어야 배포한다. GitHub 화면 머지, main에 바로 올린 커밋, squash·rebase 머지는 멈춘다(`--check`에도 찍힌다). `bin/engram-merge`는 의존성 취약점 검사를 건너뛴 통과도 머지하지만 상태 설명 끝에 「의존성 검사 건너뜀」을 붙이고, 배포는 그런 통과에서 멈춘다. 배포는 HEAD만이 아니라 지금 릴리스 뒤 커밋 전체(`<지금 릴리스>..HEAD`)도 본다. HEAD가 `origin/main`에 없으면 멈춘다(이 맥에서 만든 머지 커밋. 배포는 `git fetch`를 하지 않으니 체크아웃을 옮길 때 받아 둔다). 그 범위의 커밋 경계 검사(`check-boundary --commits`)에 걸려도 멈추고 검사가 찍은 것을 보여 준다. 화면 머지로 들어온 커밋은 여기서 처음 검사받는다. 걸린 커밋은 이미 main에 있어 배포로는 못 고치니, 보고 넘길지 정한다. 이 검사는 `cargo run`이라 빌드 캐시가 식었으면 1분쯤 걸린다. HEAD 아래에 검사 기록 없는 머지가 있으면 멈추지 않고 `HEAD 아래 머지: 3개. 검사 기록 없는 머지 1개: 4feca20 (#394)`처럼 찍기만 한다. 그 코드는 HEAD를 검사할 때 같이 검사됐기 때문이다. 기록을 못 읽어도 멈추지 않는다. `--check`는 `origin/main`과의 관계, 범위 경계 검사 결과, HEAD 아래 머지를 한 줄씩 더 찍는다. 급할 때만 `ENGRAM_DEPLOY_UNCHECKED=1 bin/engram-deploy`로 넘기며, 무엇을 넘겼는지 표준 오류에 찍는다.
+
+## 설정
+
+예시는 `engram/engram.toml.example`이다. 로컬 복사본은 `config/engram.toml`이다.
+
+기능 모듈은 `[modules] enabled`로 고른다. 이름은 `manuscript`(원고), `work`(작업판), `agent`(AI 담당), `ledger`(회계)이고, 칸이 없으면 모두 켠다. 꺼진 모듈은 API가 `404 no_route`로 답하고 화면은 없는 페이지이며 메뉴에서 빠진다. DB의 데이터는 그대로 남는다. 모듈을 아예 빼고 빌드할 수도 있다(cargo feature `manuscript`·`work`·`agent`·`ledger`, 기본은 모두 넣음). 예: `cargo build --release --locked -p engram-api -p engram-statuspage --no-default-features --features work`. 빌드에 없는 모듈은 설정이 켜도 꺼진 것과 같고, 시작할 때 로그에 한 줄 남는다. 시험은 기본 빌드(모두 넣음)로만 돈다.
+
+AI 담당(`agent`)은 자리(`manuscript`·`report`·`work`·`notes`·`calendar`)마다 맡을 AI를 정한다. `GET /agent/assign`이 자리 목록을, `POST /agent/assign`(소유자만, 본문 `module`·`engine`(`off`·`grok`·`claude`·`gemini`)·`model`·`effort`·`fallback`·`month_cap_usd`·`labels`)이 한 자리를 통째로 바꾼다. 모델은 `GET /agent/models`의 공식 목록에 있는 것만, effort는 그 모델이 받는 단계만 고른다. API 키 폴백은 이달 한도(달러)가 있어야 켠다. `GET /agent/runs`는 러너가 남긴 실행 기록(로컬/API, 걸린 시간, 어림 비용)이다. 키·토큰 같은 비밀값은 DB에 두지 않는다.
+
+`engram-agent`는 먼저 맥에 로그인된 CLI로 돌린다. 이때 `ANTHROPIC_API_KEY`·`GEMINI_API_KEY` 같은 키 변수는 지워 CLI가 키를 쓰지 않게 한다. CLI가 로그인 끊김이나 구독 한도로 실패했을 때만, 그 자리의 폴백이 켜져 있고, 모델을 골랐고(「기본」은 안 됨), 그 모델의 단가가 설정 `[agent.price]`에 있고, 키 파일(`[agent] key_dir`의 `anthropic`·`gemini`, 첫 줄)이 있으면 실행기가 직접 HTTPS로 한 번 더 보낸다(Anthropic Messages API, Gemini `generateContent`, 도구 없음, 답 1만6천 토큰까지). 이달 API 비용 + 이번에 들 수 있는 가장 큰 비용(프롬프트 글자 수를 입력 토큰으로, 답 상한을 출력 토큰으로 센 값)이 한도를 넘으면 보내지 않는다. 답 모양이 틀렸거나 시간이 넘은 실패는 API로 다시 하지 않는다. 비용은 API가 돌려준 토큰 수에 단가를 곱한 어림값이고 `agent.runs`에 `auth = api`로 남는다. `GET /agent/spend`가 이달 자리별 합계, 키 파일이 있는 엔진, 단가가 있는 모델을 돌려준다(키 값은 읽지 않는다). `/ai` 화면은 자리마다 이달 API 비용과 한도, 폴백을 켰는데 키·단가가 없어 쓰이지 않는 까닭을 보여 준다.
+
+모델 칸은 `agent.models`에 있는 것만 고른다. `~/engram/current/engram-agent models [--dry-run]`가 목록을 채운다. Claude는 키 파일이 있으면 Anthropic `GET /v1/models`(effort는 모델이 받는 low·medium·high·max)를, 없으면 Claude Code 별칭 `opus`·`sonnet`·`haiku`를 넣는다. 별칭은 단가가 없어 API 폴백에는 못 쓴다. Gemini는 키 파일이 있으면 `models.list`(generateContent를 받는 gemini 모델, 생각을 받으면 low·high)를, 없으면 로그인된 `agy models` 출력(`슬러그<TAB>표시 이름`)에서 `gemini`로 시작하는 것을 넣는다. agy는 effort를 슬러그 끝(`-low`·`-medium`·`-high`·`-max`)에 붙여 내므로, 접미사를 떼어 바탕 모델 하나로 묶고 붙어 있던 단계를 effort로 둔다. 실행은 `agy -p=… --model 바탕 --effort 단계`이고, 슬러그에 이미 effort가 붙어 있으면 `--effort`를 주지 않는다(agy가 거절함). 한 엔진이 실패해도 다른 엔진은 넣고 1로 끝난다. 목록에서 사라진 모델은 지우지 않고 본 때(`seen_at`)만 멈춘다. 매일 7시 10분 실행은 `launchd/com.example.engram-agent-models.plist` 견본을 쓴다.
+
+하루 리포트는 리포트 자리를 맡은 AI(`claude`·`gemini`)가 만든다. `~/engram/current/engram-agent run report [--day today|tomorrow|YYYY-MM-DD]`가 그날과 전날 기록(`engram-cli day`)을 AI에게 주고, AI는 도구 없이 JSON(한 줄 요약·한 일·밀린 것·오늘 할 것 3개)만 답한다. 글은 실행기가 짜고, 문맥에 없는 항목 번호는 뗀다. 문맥은 4만 자, 본문은 4천 자까지다. 결과는 `agent.reports`에 하루 하나 남고(다시 만들면 바꿔 쓴다) 대시보드의 「AI 리포트」 카드에 보인다. `GET /agent/reports`가 목록과 안 읽은 수를, `POST /agent/report/read`(소유자만, 본문 `id`)가 그 리포트와 앞의 안 읽은 것을 읽음으로 바꾼다. 안 읽은 앞날 리포트가 3개면 새로 만들지 않는다(`--force`로 넘긴다). 매일 7시 30분 실행은 `launchd/com.example.engram-agent-report.plist` 견본을 쓴다.
+
+원고 화면 AI 칸의 「맡기기」는 /ai에서 정한 원고 담당(`claude`·`gemini`)에게 그 글의 일을 맡긴다. 고르는 일은 다듬기(`polish`), 이어 쓰기(`continue`), 장면 요약(`synopsis`), 일관성 검사(`check`)다. 화면이 `POST /agent/job`(소유자만, 본문 `module`·`kind`·`target`)으로 `agent.jobs`에 한 줄 넣고, 맥의 `~/engram/current/engram-agent jobs`가 먼저 맡긴 것부터 세 개까지 집어 `run manuscript --job <kind>`와 같이 돌린다. 일관성 검사는 지적으로, 나머지는 제안으로 올린다(본문은 그대로, 원고 화면에서 수락·거절). 제안 일에서 AI는 도구 없이 `{"text": …, "note": …}` 하나만 답하고 실행기가 검사한다. 다듬은 글이 본문 길이의 60~140% 밖이면, 이어 쓴 글이 1만2천 자를, 요약이 600자를, 본문이 4만 자를 넘으면 올리지 않는다. 이어 쓰기는 AI가 뒤에 붙일 글만 주고 실행기가 본문 뒤에 빈 줄을 두고 잇는다. 고칠 곳이 없다는 답이면 올리지 않고 끝낸다. 걸린 까닭과, 그사이 글이 바뀌어 못 올린 것은 실행 기록에 남아 「맡기기」 칸에 보인다. 담당이 끔·박스 봇이면 받지 않는다(`no_worker`). 같은 일이 기다리는 중이면 새로 만들지 않고, 자리마다 기다리는 일은 다섯 개까지다. 20분 넘게 도는 채인 일은 다음에 집을 때 실패로 닫는다. `GET /agent/jobs?module=&target=`가 맡긴 일과 마지막 실행의 실패 까닭을 보여 준다. 1분마다 실행은 `launchd/com.example.engram-agent-jobs.plist` 견본을 쓴다.
+
+드라이브 복사는 `ENGRAM_DRIVE_DIR`이 있을 때만 한다. 그 경로는 스크립트에 적지 않는다.
+
+드라이브 사본은 하루 첫 복사가 끝난 뒤 `~/engram/current/engram-prune --drive "$ENGRAM_DRIVE_DIR" --apply`가 정리한다. 오늘 포함 60개 날짜의 세트는 그대로 둔다. 그보다 오래된 달은 세트 하나만 남긴다. 그 세트는 다음 달 1~3일의 가장 이른 세트이고, 없으면 그 달의 마지막 세트다. 남긴 세트는 `knowledge-YYYYMM-monthend.dump.age`처럼 이름에 `YYYYMM-monthend`를 단다. 원래 시각은 매니페스트 안에 그대로 있다. 나머지는 지운다. 폴더가 이상하면(최근 14일 세트가 7개 미만, dump 없는 세트, 날짜를 못 읽는 이름) 아무것도 바꾸지 않는다. 결과는 `engram-dump.log`의 `DRIVE PRUNE …` 줄이다. 정리가 실패해도 덤프는 실패하지 않는다. `--apply` 없이 돌리면 계획만 보여준다. 하루 첫 세트가 7개 모이기 전(새로 시작한 직후 첫 일주일)에는 최근 14일 세트가 7개 미만이라 매일 `DRIVE PRUNE REFUSE`와 `DRIVE PRUNE FAIL rc=2`가 남는다. 아무것도 지우지 않는 설계된 동작이고, 7개가 모이면 저절로 풀린다.
+
+launchd는 `engram-prune`을 `/bin/sh ~/engram/bin/engram-prune --apply`로 부른다(견본 `launchd/com.example.engram-prune.plist`). 스크립트가 `current/engram-prune`을 `exec`한다. launchd가 `current/engram-prune`을 바로 띄우면 배포로 실행 파일이 바뀐 뒤 첫 실행이 `Launch Constraint Violation`(OS_REASON_CODESIGNING)으로 막히고, launchd가 작업을 내려 맥을 다시 켤 때까지 돌지 않는다(2026-11-27, 11-30에 겪음). 덤프·복원 점검처럼 `/bin/sh`·`/bin/bash`로 부르는 작업은 배포 뒤에도 돈다.
+
+`engram-prune --apply`는 시작할 때 `~/engram/state/prune-last-start`(KST 시각, pid)를, 끝날 때 `prune-last-end`(KST 시각, rc)를 한 줄씩 바꿔 쓴다. 실행 기록(`prune-*.log`)은 끝에 한꺼번에 쓰여서 도중에 죽거나 launchd가 띄우지 않으면 흔적이 없기 때문이다. 상태 화면은 시작 표식이 3시간 넘게 오래되면 「백업 정리가 3시간 넘게 안 돎」, 시작 뒤 30분이 지나도 끝 표식이 없으면 「백업 정리가 끝나지 않음」을 장애 띠와 시스템 화면에 올린다. 표식이 아직 없으면(첫 실행 전) 아무것도 올리지 않는다.
+
+로그 폴더 정리도 `engram-prune`이 맡는다(`--apply`일 때). `prune-*.log`는 14일이 지나면 지운다. launchd 서비스 로그(`*.launchd.*`)와 감시·내보내기 같은 `.log`는 8MB를 넘으면 `.1` 하나로 넘기고 비운다. 읽는 쪽이 있는 `engram-dump.log`와 `restore-drill.log`는 건드리지 않는다.
+
+Drive 복사와 정리는 시간 제한 안에서만 돈다. 클라우드 동기화 폴더가 멈추면 둘 다 끝나지 않아 매시 덤프의 lock이 풀리지 않고 이후 백업이 말없이 건너뛰기 때문이다. 예산은 `ENGRAM_DRIVE_COPY_TIMEOUT`(기본 300초)과 `ENGRAM_DRIVE_PRUNE_TIMEOUT`(기본 180초)이다. 넘으면 TERM, 이어서 KILL로 끊고 `DRIVE FAIL 시간 초과` 또는 `DRIVE PRUNE FAIL 시간 초과`를 남긴 뒤 덤프를 마친다. 복사가 끊기면 남은 `.part`를 지우고 복사 실패와 같은 종료 코드 5로 끝나며, 다음 실행이 다시 복사한다. 정리가 끊겨도 덤프는 실패하지 않는다.
+
+
+태그 가운데 둘은 보이는 곳을 가른다. `봇용`은 봇끼리 보는 노트이고 `업무`는 개인 노트와 따로 볼 노트다. 둘 다 전체 노트 목록·검색·태그 수에서 빠지고, 그 태그를 고르면 그 안의 노트와 태그만 보인다. `회고` 노트도 노트 목록에서 빠지고 화면 「회고」(`/retro`)에 따로 모인다. 봇의 `find`·`search`에는 나온다. 그날 틀 노트도 목록에서 빠진다. 가져온 볼트 노트와 봇용 노트는 하루·기간 보기에도 나오지 않는다.
+
+### 태그 관리
+
+화면 「태그」와 `engram-cli tag`가 같은 API를 쓴다. 소유자만 한다. 실행 전에 미리 보기로 바뀌는 수를 보여 준다. 항목마다 변경 기록이 남고, 작업 한 번은 「최근 작업」이나 `engram-cli tag undo <번호>`로 되돌린다.
+
+```bash
+engram-cli tags --max 1                                  # 한 번만 쓴 태그
+engram-cli tag rename 까페 카페 --actor user --apply
+engram-cli tag merge dev 개발자 --into 개발 --actor user --apply
+engram-cli tag delete 임시 --actor user --apply           # 항목은 남고 태그만 뗀다
+engram-cli tag add 여행 --scope 제주 --actor user --apply
+```
+
+`--apply`가 없으면 미리 보기다. 합친 옛 이름은 기억해 두고, 봇이나 가져오기가 옛 이름을 보내면 새 이름으로 들어간다. `메모`, `회고`, `지식`, `작업일지`, `확인필요`, `봇용`, `업무`, `민감`, `인박스`는 화면이 쓰는 이름이라 바꾸거나 지울 수 없고, 그 태그로 합치는 것은 된다. 설정 `bot_new_tags = "review"`를 켜면 소유자가 아닌 이름표가 처음 쓰는 태그에 `확인필요`가 붙는다. 이름표는 인증이 아니므로 사고를 막는 장치다.
+
+화면에서 합칠 때는 태그를 둘 이상 체크하고 미리 보기를 누른다. 이름을 비우면 체크한 것 중 가장 많이 쓴 태그로 합치고, 체크한 태그 이름을 적으면 그 태그로 합친다. 고른 태그가 지워지지 않게 이 화면은 1분 새로 고침을 하지 않는다.
+
+노트 화면의 칩은 여럿 켤 수 있다. 고른 태그를 모두 가진 노트만 보이고, 태그 수도 그 노트 기준으로 다시 센다.
+
+`launchd/`의 경로는 `/Users/YOURNAME/engram`이고 이름표는 `com.example.`이다. 이 맥에서 쓸 때는 그 자리를 자신의 홈 경로와 이름으로 바꾼다.
+
+API와 상태 화면을 상시 띄우려면 두 파일을 설치한다.
+
+```sh
+me=$(id -un)
+for n in engram engram-statuspage; do
+  sed -e "s#/Users/YOURNAME#$HOME#g" -e "s#com\.example\.#com.$me.#g" launchd/com.example.$n.plist > ~/Library/LaunchAgents/com.$me.$n.plist
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.$me.$n.plist
+done
+```
+
+코드나 설정을 바꾼 뒤에는 `launchctl kickstart -k gui/$(id -u)/com.$(id -un).engram`과 `launchctl kickstart -k gui/$(id -u)/com.$(id -un).engram-statuspage`로 다시 띄운다. 새 릴리스는 「설치」의 `bin/engram-install`로 넣는다.
+
+새 마이그레이션이 든 판으로 올릴 때는 API를 다시 띄우기 전에 `~/engram/current/engram-migrate --config config/engram.toml`을 돈다. 끝 줄 `끝: 새로 적용 …개, 현재 버전 N`의 N이 `engram/migrations`의 마지막 번호인지 본다. 판마다 따로 지킬 순서가 있으면 그 PR 본문에 적는다.
+
+`[status] tailnet = true`면 상태 화면이 이 맥의 Tailscale IPv4에도 열린다. 그쪽에서 고치는 것은 `[status] edit_devices`에 적은 기기만이다(「고치기 길」). MagicDNS 이름으로 열려면 그 이름을 `engram_allowed_hosts`에 넣는다. 넣지 않은 이름은 403이다.
+
+HTTPS로 열려면 `[status] serve_port = 8769`를 넣고 Tailscale 관리 화면에서 MagicDNS와 HTTPS 인증서를 켠 뒤 `tailscale serve --bg http://127.0.0.1:8769`를 한 번 돈다. 주소는 `https://<이 맥의 MagicDNS 이름>/`이고, 그 이름은 `engram_allowed_hosts`에 있어야 한다. 이 문은 `tailscale serve`가 적어 넘긴 기기 주소(`X-Forwarded-For` 하나, `X-Forwarded-Proto: https`)만 믿고, 그 기기를 `tailscale whois`로 물어 `edit_devices`에 있을 때만 고친다. 표시가 없거나 둘이거나 tailnet 밖 주소이거나 Funnel(인터넷) 요청이면 화면도 403이다. `tailscale serve`는 8766에 붙이지 않는다. 8766의 127.0.0.1 쪽은 이 맥 안의 브라우저 문이다. 주소가 바뀌므로 홈 화면에 둔 웹앱은 새 주소로 다시 추가하고, 기기에 남은 쓰다 만 글(임시 저장)은 옛 주소에 남는다.
+
+HTTPS 문으로 연 화면은 오프라인으로도 읽힌다(서비스 워커 `/sw.js`). 화면은 늘 맥에 먼저 묻고, 답이 오면 그 답을 보이며 사본을 이 기기에 남긴다(최근 150개). 8초 안에 답이 없거나 연결이 끊기면 마지막 사본에 「연결이 끊겨 …에 저장한 화면」 띠를 얹어 보인다. 본 적 없는 화면은 「연결이 안 돼요」다. 끊긴 동안 칸에서 고친 글과 새 노트·작업일지는 「연결되면 저장할게요」로 기다렸다가, 화면이 떠 있는 동안 연결이 돌아오면 저절로 저장된다(3·6·12·30초 간격). 앱을 닫았다 열면 기기 보관에 남은 글을 다시 보내는데, 그사이 다른 곳에서 바뀐 칸은 보내지 않고 「이어 쓰기 / 버리기」로 묻는다. 할 일 빠른 추가·일정 추가·원고 새 글은 「연결되면 추가할게요」와 함께 칸을 비우고 이 기기의 보낼 목록에 쌓여(여럿 쌓을 수 있다), 연결되면 쌓인 차례대로 처음과 같은 요청 번호(request_id)로 보낸다. 맥은 같은 번호를 한 번만 만들어 답만 잃은 요청을 다시 보내도 둘이 생기지 않는다. 맥이 거절하면 글을 칸에 되돌려 까닭을 보이고, 「버리기」는 기다리는 것을 지운다. iOS 홈 화면 앱은 백그라운드 동기화가 없어 앱이 닫혀 있는 동안에는 보내지 않는다. 127.0.0.1과 tailnet IP 쪽(http)에서는 등록하지 않는다. 사본은 그 기기 브라우저의 사이트 데이터라, 지우려면 그 기기에서 사이트 데이터를 지운다.
+
+## 화면
+
+`engram-statuspage`는 `status_url`(기본 `http://127.0.0.1:8766`)에서 듣는다. 화면은 API의 클라이언트다. DB에 붙지 않고 API 읽기 경로로만 받는다. 노트 찾기도 `/find`를 부르지 않고 SQL로만 찾으므로 모델 서버를 기다리지 않는다.
+
+| 주소 | 보이는 것 |
+|---|---|
+| `/` | 「대시보드」. 일간·주간·월간 보기(`?view=day\|week\|month&at=YYYY-MM-DD`), 찾기 띠, 그 기간의 카드 |
+| `/inbox` | 인박스. 프로젝트도 영역도 없는 할 일 |
+| `/tasks` | 오늘 할 일과 더하기 칸 |
+| `/events` | 월 달력·주간 보기(`?w=날짜`, 시간축)와 그날 일정. 펼친 일정은 그 자리에서 제목·날짜·시각을 고친다 |
+| `/notes`, `/retro` | 노트와 회고. 남기기 칸, 종류 칩, 글자 찾기 |
+| `/search?q=` | 할 일, 일정, 노트를 글자로 찾기 |
+| `/tags` | 「태그」. 태그 목록과 바꾸기·합치기·지우기(「태그 관리」) |
+| `/day/<날짜>` | 대시보드의 그날 일간 보기(`/?view=day&at=<날짜>`)로 넘긴다 |
+| `/item/<id>` | 항목 하나의 전문, 상태 단추, 「정보」 칸, 할 일이면 작업일지 |
+| `/write`, `/write/<원고 id>` | 「원고」. 원고 고르기와 원고 하나의 차례·본문·AI 칸(「원고」). 모듈 `manuscript` |
+| `/projects`, `/project/<id>` | 프로젝트 목록과 「검토할 프로젝트」, 프로젝트 하나의 할 일·노트·작업일지·변경 기록 |
+| `/canvas`, `/canvas/<id>` | 「캔버스」. 프로젝트나 영역 하나의 판. `?view=steps`는 일을 선후 단계로 본다 |
+| `/dev` | 「개발」. 내가 처리할 것, 어제·오늘 커밋, 내 개발 전체 |
+| `/bots`, `/bots?day=<날짜>` | 그날 봇마다 한 일. 날짜를 주지 않으면 오늘이고, 오늘은 지금 하는 일과 확인 필요도 보인다 |
+| `/bots/<이름표>` | 한 봇의 최근 7일 |
+| `/routines` | 루틴 설정 |
+| `/ai` | 「AI」. 자리마다 맡을 AI와 이달 API 비용(「설정」). 모듈 `agent` |
+| `/ledger` | 「회계」. 내역, 검토, 받은 내역, 통계, 마감, 잔액, 계정(「회계」). 주인 기기에서만. 모듈 `ledger` |
+| `/m/<slug>` | 모듈 칸 하나(설정의 `[[status.tiles]]`) |
+| `/status`, `/status.json` | 「시스템」. 상태, 백업, 복원 점검, 접속한 날 |
+| `/calendar.ics` | 일정 구독(읽기 전용 iCalendar) |
+
+- 고치기 길: 화면에서 고치는 것은 모두 `GET /edit`와 `POST /edit` 한 길로 간다. 할 일 줄을 누르면 그 줄 아래에 고치는 칸이 열린다.
+- 되돌리기: 할 일을 끝내거나 버리면 `되돌리기` 단추가 8초 동안 뜬다. 입력 칸 밖에서 ⌘Z(Ctrl+Z)를 눌러도 된다.
+- 1분 새로 고침: 페이지 안의 스크립트가 1분마다 같은 주소를 받아 `<main>`만 바꾼다. 입력하거나 고치는 중이면 그 차례를 건너뛴다.
+- tailnet: `[status] tailnet = true`면 같은 화면이 이 맥의 Tailscale IPv4에도 열린다. 그쪽은 고치기 길 말고는 읽기만 한다.
+- 일정 구독: `GET /calendar.ics`는 일정을 iCalendar 글로 준다. 폰 캘린더에서 「구독 캘린더 추가」에 `http://<화면 주소>:8766/calendar.ics`를 넣으면 폰이 주기적으로 읽어 가고 알림도 폰이 낸다(시각 일정 30분 전, 종일 일정 그날 09:00. 폰의 구독 설정에서 끌 수 있다). 읽기 전용이고 제목·날짜·시각만 싣는다(본문·태그·할 일·노트는 없다). 범위는 오늘 앞 6주부터 뒤 48주까지다. 다른 화면과 같은 문을 지나므로 tailnet 밖에서는 열리지 않고, 폰에 Tailscale이 켜져 있을 때만 새로 받는다. 폰에서 Engram으로 쓰는 길은 없다.
+- 화면 폭: 폰은 767px 이하, 패드는 768~1199px, 데스크톱은 1200px 이상이다. 배치가 바뀌는 경계는 이 둘(768, 1200)뿐이고, 좁은 쪽부터 쓴다. 360px에서도 가로로 넘치지 않아야 한다.
+- 없는 주소와 없는 항목은 404, 지운 항목은 410, API에 닿지 않으면 502다.
+- 화면이 읽는 API는 모두 GET이고 127.0.0.1에서만 듣는다. 봇이 일을 잡고 기록하는 길은 `engram-cli work`이고 쓰는 법은 `skills/engram-work/SKILL.md`에 있다.
+- 아이콘은 `engram/static/`에 있고, 로고를 바꾸면 `~/engram/current/engram-icons <원본.png>` 하나로 모두 다시 만든다.
+
+화면별 세부 동작(딱지 글자, 줄 차례, 칸 모양)은 여기 적지 않는다. 시험(`crates/engram-statuspage/tests/`)이 기준이다.
+
+## CLI
+
+`engram-cli`는 봇이 이 맥에서 부르는 API 클라이언트다. 설정의 `engram_url`에만 붙고 데이터베이스에는 붙지 않는다. 설정은 `--config`, 없으면 `ENGRAM_CONFIG`, 그다음 `~/engram/config/engram.toml`에서 찾는다.
+
+봇 앱은 PATH 없이 부를 수 있다.
+
+```bash
+~/engram/current/engram-cli today
+~/engram/current/engram-cli set 12 --version 3 --status done --actor mybot
+~/engram/current/engram-cli capture < payload.json
+```
+
+명령은 아래와 같다. 기본 출력은 봇이 그대로 옮기는 마크다운이고, `--json`이면 API 응답을 그대로 낸다. `--json`도 제어 글자와 서식 글자(방향 글자 포함)는 `\u202e`처럼 이스케이프한다. 그래서 읽은 값은 같고 터미널 글이 뒤집히지 않는다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `today` | 오늘 할 일, 오늘 일정, 날짜 없는 할 일 개수 |
+| `day <날짜>` | 그날의 완료한 일, 안 끝난 일, 일정, 메모, 변경 기록 |
+| `journal [날짜]` | 한 일, 남긴 말, 안 끝난 일. 날짜가 없으면 오늘 |
+| `capture`, `set <id>` | 말 남기기, 항목 바꾸기 |
+| `triage [--limit N]` | 확인필요 메모, 오래된 것부터. 기본 5개, 많아야 20개 |
+| `search <검색어>` | 봇의 항목 검색. `find`와 같은 두 줄 꼴이고 경로는 돌려주지 않는다 |
+| `tags [--max N]`, `tag rename\|merge\|delete\|add\|undo …` | 태그 목록과 수, 태그 바꾸기·합치기·떼기·더하기·되돌리기(「태그 관리」) |
+| `find <검색어>` | 원문 글에 맞는 항목 id와 그 원문의 맞은 줄, 누가 한 말인지 |
+| `get <id> [--part K]` | 항목 하나의 지금 상태와 본문. 긴 본문은 쪽으로 나뉜다 |
+| `status` | DB, 쓰기, 의미 검색(`embed`), 리랭커(`rerank`). 503이어도 본문의 값을 낸다 |
+| `rejects [--days N]` | 거절 장부. 경로표에 있는 쓰기가 4xx로 거절된 이유와 이름표별 수, 최근 20줄(기본 7일, 1~90). 남는 것은 시각, 설정에 있는 이름표, 경로, 상태 코드, 오류 코드, 비밀값이면 규칙 이름뿐이고 본문 값은 남지 않는다. 90일이 지난 줄은 다음 거절 때 지운다. 화면 `/dev` 맨 위에도 한 줄로 보인다 |
+| `purge <원문 id> --actor … --reason … [--apply]`, `purge-switch on\|off --actor …` | 원문 지우기, 지우기 스위치. 소유자만 |
+| `purge-item <항목 id> --actor … --reason … [--with-contents] [--apply]`, `clear-history [<항목 id>] [--before 날짜] --actor … --reason … [--apply]` | 항목 완전 삭제, 옛 변경 기록 지우기. 소유자만, 기본은 미리 보기 |
+| `projects [--kind …] [--all]` | 프로젝트·영역·거래처·저장소 목록. 기본은 계획중·진행중 프로젝트 |
+| `project show <이름\|id>` | 프로젝트 머리, 연결, 상태별 할 일. `show`는 빼도 된다 |
+| `project new <이름> --kind …`, `project set <id>` | 프로젝트 행 만들기, 바꾸기 |
+| `resolve <이름>` | 이름·별칭으로 프로젝트 찾기 |
+| `alias add\|rm <id> <별칭>` | 별칭 붙이기, 떼기 |
+| `link add <from> <to> --kind …`, `link rm <연결 id>`, `links <id>` | 연결 잇기, 끊기, 보기. 영역을 붙일 때는 `--kind area`다. `links`는 영역에 붙은 일을 영역 쪽에서 나열하지 않는다(`project show <영역>`이 모아 보인다) |
+| `ms init`, `ms children\|scene\|words <id>`, `ms tree <원고 id>`, `ms books`, `ms find <원고 id> <낱말>`, `ms replace <원고 id> <찾을 말> …`, `ms replace-undo …`, `ms daily [<원고 id>]`, `ms context <id> [--job …] [--budget N]`, `ms add\|move\|renumber …`, `ms snap\|snaps\|snapshot\|diff\|restore …`, `ms propose\|proposals\|proposal\|accept\|reject …`, `ms flag\|findings …` | 원고: 나무와 차례, 장면 문맥, 글자 수, 원고 전체 목록과 요약, 원고 안 찾기, 찾아 바꾸기, 하루 쓴 양, 봇 맥락 묶음, 스냅샷, 제안, 지적(「원고」) |
+| `ms import <.scriv 경로> [--apply --actor …]`, `ms export <원고 id> --out <.zip\|.scriv> [--format rtf\|scriv]` | 닫힌 스크리브너 패키지 가져오기(기본은 미리 보기)와 내보내기. 모듈 `engram-scriv`가 한다(「원고」) |
+| `types` | 속성 틀 목록. label이 있는 칸은 `피아노(select) [r1]`처럼 label 뒤에 key를 단다 |
+| `work start [--repo R] [--limit N]` | 내 일과 마지막 글, 지정된 일, 할 수 있는 일, 확인 대기를 15줄 안에. 그 아래 「알아 둘 것」으로 이 저장소 프로젝트의 지식 노트 제목을 12줄까지. 없으면 아무것도 안 찍고 종료 0 |
+| `work list [--project P] [--repo R]` | 일, 계산한 단계, 담당, PR. `--json`이면 선행까지 |
+| `work add --title T [--project P] [--repo R] [--for 이름표] [--after ID,...] [--ref R] [--body B]`, `work plan --file F` | 일 하나, 여러 일과 선행 한 번에. 같은 날 같은 내용은 같은 답이다 |
+| `work claim <id> [--ttl T] [--force] [--text T]` | 잡기. 기한은 `10m`, `2h`, `24h` 모양이다 |
+| `work post <id> --text T [--branch B] [--pr URL\|번호] [--blocked 이유] [--kind hold\|decision] [--unblock]` | 작업일지와 칸, 상태를 한 번에. `--pr 7`·`#7`은 이 폴더 저장소의 PR 주소로 바꿔 보낸다. `--pr ''`는 PR을 비운다. `--kind`는 막힌 종류(보류·결정 대기)이고 `--blocked`와 함께 쓴다 |
+| `work done <id> --evidence E [--text T]`, `work release <id> [--text T] [--force]` | 완료와 증거, 내려놓기와 인계 |
+| `work touch [--ttl T] [--end]`, `work unsaid` | 이 세션의 기한 연장, 세션 끝 표시, 잡은 뒤 글 없는 일 |
+| `work settle [--repo R] [--all]` | 이 저장소의 검토 일을, `--all`이면 모든 저장소의 검토 일을 `gh`로 확인한다. 머지됐으면 머지 커밋을 증거로 끝내고, 머지 없이 닫혔으면 `pr` 칸을 비워 만료로 돌린다. 재작업 중인 일은 건드리지 않는다. `gh`가 없거나 10초를 넘기면 건너뛰고 종료 0이다. 남은 일은 다음 번이다 |
+| `type put <JSON 파일> --actor … [--version N]` | 틀 올리기. 파일의 `name`, `kind`, `props`와 있으면 `subkinds`, `statuses`를 보낸다. `props`가 없으면 보내지 않고 종료 2다. 같은 정의면 판이 그대로다 |
+| `daily <틀> [<칸>=<값> …] [--day …] [--only-empty]` | 그날 틀 노트 읽기. 칸을 주면 채운다. 쓸 때는 `--actor`, `--source-key`, `--text`가 꼭 있다 |
+| `routine add <이름> --days …`, `routine set <이름> [--days …] [--name …]`, `routine pause\|resume\|remove <이름>` | 루틴 정의 바꾸기. `--actor`가 꼭 있다. 요일은 `월,수`처럼 쉼표나 `·`로 잇거나 `매일`이다 |
+| `routine check\|uncheck <이름> [--date …]` | 그날 루틴 체크와 풀기. `--actor`, `--source-key`, `--text`가 꼭 있다 |
+| `routine list [--date …]`, `routine list --all` | 그날 루틴과 상태, 또는 쉬는 루틴까지의 정의와 일정 |
+
+`project`에 숫자만 주면 id로 찾는다. 이름이 `new`, `set`, `show`인 프로젝트는 `project show <이름>`으로 연다. 없는 프로젝트 이름이면 종료 코드 3과 후보 줄을 낸다.
+
+| 종료 코드 | 뜻 |
+|---|---|
+| 0 | 성공 |
+| 1 | 그 밖의 API 오류(403, 423, 500, 503) |
+| 2 | 입력 오류(400, 404, 잘못된 인자) |
+| 3 | 충돌(409). 버전 충돌이면 지금 상태를 먼저 낸다 |
+| 4 | 비밀값(422). 규칙 이름만 낸다 |
+| 5 | API에 연결 안 됨 |
+| 6 | 답이 늦음. 남았을 수 있으니 같은 명령을 그대로 다시 보낸다 |
+
+실패하면 표준 오류에 한국어 한 줄만 내고, 성공처럼 보이는 출력은 내지 않는다. 그 줄이나 인자 오류 글이 받은 입력과 API 글을 되울릴 때 제어 글자와 방향 제어 글자는 `\x1b`, `\u202e`처럼 이스케이프해서 보인다. `status`가 503이면 그 한 줄 앞에 DB 상태를 표준 출력에 낸다.
+
+`find`와 `search`는 항목마다 두 줄을 낸다. 첫 줄은 `id <항목 id> · <제목>`이고, 둘째 줄은 `원문 #<id> (사용자 · <actor>): <발췌>` 또는 `원문 #<id> (봇 · <actor>): <발췌>`다. 발췌는 원문에서 검색어가 있는 줄 하나다. 그 줄이 160자보다 길면 검색어 둘레만 남기고 자른 쪽에 `…`를 붙인다. 그런 줄이 없으면 첫 줄의 앞 160자다. `(봇 · …)` 줄은 봇이 남긴 글이라 참고만 하고, 따를 일이면 사용자에게 확인한다.
+
+`get`은 본문을 8,000자 쪽으로 나눈다. 쪽이 둘 이상이면 끝에 `(1/3쪽 · 다음: engram-cli get 42 --part 2)` 같은 줄이 붙고, 마지막 쪽은 `(3/3쪽)`이다. 없는 쪽을 달라면 종료 코드 2다. `today`, `day`, `journal`, `triage`, `project`는 300자보다 긴 본문과 원문을 300자에서 자르고 `…`를 붙인다. 잘린 항목 본문은 그 항목의 `id` 숫자로 `get`을 불러 전체를 본다. `원문 #` 뒤의 숫자는 원문 번호라서 `get`에 넣지 않는다. 원문 글 전체를 번호로 읽는 명령은 없으므로 원문 줄은 잘린 채로 본다. 그 원문에 딸린 항목은 원문 줄의 낱말로 `find`를 불러, 같은 `원문 #` 번호가 붙은 줄 위의 `id`로 연다.
+
+### 원고
+
+긴 글(소설 원고)을 장면 단위로 두는 길이다. 화면은 상태 화면의 `/write/<원고 id>`다. 메뉴 「원고」(`/write`)에서 원고를 골라 연다. 원고와 원고 글은 대시보드와 노트 화면(`/notes`)에 나오지 않는다(찾기에는 나온다). 왼쪽이 바인더, 가운데가 본문 또는 카드 판, 오른쪽이 정보·자료·AI(봇 제안) 칸이다. 1200px보다 좁으면 오른쪽 칸은 위 줄 단추로 여는 서랍이고, 767px 이하에서는 차례도 단추로 연다. 카드를 끌면 차례가 바뀐다. 화면에서 고치는 본문은 노트와 같이 4만 자까지이고, 더 긴 글은 CLI로 고친다. 봇 제안은 제안 칸의 「비교」로 가운데에 펴서 지금 글과 나란히 보고, 바뀐 곳을 선택해 「반영」하거나 「거절」한다. 반영 전 글은 스냅샷으로 남고, 제안 뒤에 글이 바뀌었으면 넣지 않고 지금 글을 다시 보여 준다. 원고는 틀 「원고」의 프로젝트이고, 장·장면·인물·장소 시트는 틀 「원고 글」의 노트다. 역할은 `role` 칸(`scene`, `chapter`, `folder`, `character`, `place`, `episode`, `item`, `lore`)이다. 줄거리(`synopsis`), 라벨(`label`), 진행 상태(`scene_status`), 포함(`include`), 노트(`notes`), 목표(`target_words`), 시점(`pov`), 장소(`place`), 이야기 날짜(`story_date`)는 그 틀의 칸이라 `PUT /item`의 `props`로 고친다. 라벨과 진행 상태의 목록은 틀의 선택지다. 선택지는 `type put`으로 더할 수 있고 빼지는 못한다. 라벨은 바인더 점과 카드 왼쪽 띠의 색으로 보이는 표시이고, 누구 눈으로 쓴 장면인지는 따로 시점(`pov`)에 적는다. 기본 라벨 여섯(빨강 …)은 이름대로 칠하고, 그 밖의 라벨 색은 라벨 칸 정의의 `colors`(이름 → `#rrggbb`, 스크리브너 가져오기가 채운다)를 따른다. 원고 글은 날짜 화면의 그날 노트에 나오지 않는다.
+
+틀 둘은 처음 한 번 `ms init --actor …`(`POST /ms/init`)으로 올린다. 이미 있는 틀은 건드리지 않아서 여러 번 불러도 된다. 올리기 전에는 `ms add`와 틀 「원고」 프로젝트 만들기가 400 `invalid_type`이다.
+
+- 나무: 글은 연결 `in`으로 그릇(원고, 장) 하나에 든다. 그릇은 장 하나뿐이다. 폴더는 뺐고, 틀에 남은 옛 값 `folder`는 화면이 장으로 읽는다. 형제 차례는 그 연결의 `n`이다. `ms children <그릇 id>`가 차례대로 보여 주고, `ms add <그릇 id> --title … --said-by user|bot --actor …`가 맨 뒤에 새 글을 만들고, `ms move <id> --parent <그릇 id> [--before <형제 id>]`가 옮긴다. 옮길 때는 그 글의 연결 하나만 끊고 다시 잇는다. `ms renumber <그릇 id> [--order id,id,…]`는 1, 2, 3으로 다시 매긴다. 자기 아래로 옮기면 409 `link_cycle`이다. 여러 글은 `ms move --ids id,id,… --parent <그릇 id> [--before <형제 id>]`(`POST /ms/move`의 `ids`, 1~200개, `id`와 같이 주면 400)로 한 번에 옮긴다. 준 차례가 아니라 지금의 바인더 순서대로 `before` 앞(없으면 맨 뒤)에 들어가고, 하나라도 거절되면 아무것도 옮기지 않는다. 이미 그 그릇에 있는 글은 자리만 바뀐다. 그릇과 그 아래 글을 같이 주면 아래 글도 그릇 밖으로 나와 나란히 놓인다. 답은 `{"moved": [id, …]}`다.
+- 원고 전체: `ms tree <원고 id>`(`GET /ms/tree?id=`)는 원고 아래 모든 글을 바인더 순서로 한 번에 준다. 답은 `{root: {id, title, version}, items}`이고 줄에는 `id`, `parent`, `depth`(원고 바로 아래가 1), `pos`(형제 사이 자리), `title`, `version`, `status`, `role`, `synopsis`, `scene_status`, `label`, `include`, `pov`, `place`, `episode_no`, `chars_sp`(공백 포함 글자 수), `target_chars`, `published_at`, `kids`(바로 아래 글 수), `counted`(글자 수에 드는가), `edited_at`(마지막으로 바뀐 시각), `cast`·`setting`(이은 시트 id 목록)이 있다. 본문은 없다. 발행 여부는 `published_at`이 있는지로 본다. 원고(틀 「원고」의 프로젝트)가 아니면 400 `not_manuscript`다. 부를 때마다 모든 글의 글자 수를 새로 센다. `ms books`(`GET /ms/books`)는 원고마다 한 줄로 `{id, name, notes, episodes, episodes_full, total_chars_sp, by_status, edited_at, edited}`를 최근에 고친 순서로 준다. 세는 글은 제외·취소하지 않은 글뿐이고(`ms words`와 같다), `by_status`는 진행 상태별 글 수(회차 `episode`와 장면 `scene`만 세고 장·폴더·인물·장소는 뺀다, 상태가 없는 글은 빈 이름), `episodes_full`은 공백 포함 글자 수가 목표에 닿은 회차 수, `edited`는 마지막으로 바뀐 글 `{id, title}`이다.
+- 원고 안 찾기: `ms find <원고 id> <낱말> [--limit N]`(`GET /ms/find?id=&q=&limit=`, 기본 50, 많아야 200)은 그 원고의 원고 글만 찾는다. 답은 `{search, items}`이고 글마다 `{id, title, hits, text}`다. `text`는 지금 본문에서 낱말 둘레 300자, `hits`는 본문에 낱말이 나온 횟수(낱말이 여럿이면 합)다. 찾는 길은 봇 맥락의 `past` 구역과 같아서 한계도 같다. 모델 서버가 없거나 멈췄으면 `search`가 `keyword_only`이고, 모델이 가깝다고 본 글은 낱말이 없어도 `hits` 0으로 나오며, 원문을 남기지 않고 바뀐 본문은 잡히지 않을 수 있다. 또 전체에서 200건을 먼저 뽑은 뒤 원고의 글만 남기므로, 다른 노트에 같은 낱말이 아주 많으면 원고 안의 글을 놓칠 수 있다. 본문이 빈 글은 싣지 않는다. 빈 `q`는 400이다. 화면에서는 원고 「목록」 보기의 찾기 칸에서 Enter 나 「본문 검색」을 누른다(`/write/<원고>?view=list&q=…&body=1`). 표에 그 단어가 나온 글만 바인더 순서로 남고 켜 둔 칩이 그대로 걸린다(한 번에 50개까지). 칩 「인물」·「장소」는 그 시트가 연결된 글만 남긴다.
+- 찾아 바꾸기(CLI): `ms replace <원고 id> <찾을 말> [--case]`는 미리 보기다(`GET /ms/find-exact`). 글마다 버전과 횟수, 앞의 세 곳을 보여 주고 끝 줄에 `--rows <글 id:버전,…>`를 찍는다. 같은 명령에 `--with <바꿀 말> --actor <이름표> --rows …`를 붙이면 그 글들만 바꾼다(`POST /ms/replace`). 셋 중 하나라도 빠지면 아무것도 보내지 않는다. 글마다 바꾸기 전 스냅샷이 남고, 미리 본 뒤 고쳐진 글은 건너뛴다. 끝 줄의 `ms replace-undo <원고 id> --actor … --rows <스냅샷 id:버전,…>`가 되돌린다. 화면과 달리 한 번에 고른 글만 바꾸므로 봇은 사람이 미리 보기를 보고 바꾸라고 한 뒤에만 `--rows`를 붙인다.
+- 하루 쓴 양(CLI): `ms daily <원고 id> [--days N]`(`GET /ms/daily`)이 오늘 쓴 양과 하루 목표, 쓴 날마다의 값, 오늘 바뀐 글을 낸다. id가 없으면 원고마다 한 줄이다. 목표는 원고의 `daily_target` 칸이고 화면의 원고 정보에서 정한다.
+- 공용 자료집: 인물·장소·아이템·설정 시트(`role`이 `character`·`place`·`item`·`lore`인 원고 글)를 원고 밖 「자료집」(틀 「자료집」의 프로젝트)에 한 장씩 두고 여러 원고가 같이 쓴다. 자료집은 `project new <이름> --kind project --type 자료집`으로 만들고, 시트는 `ms add <자료집 id> --role character …`로 넣고, 원고에는 `link add <원고 id> <자료집 id> --kind bookmark`로 잇는다. 원고 하나가 자료집 여럿을, 자료집 하나를 원고 여럿이 이을 수 있다. 글에서 시트로는 인물 `cast`, 장소 `setting`, 아이템·설정 `bookmark`로 잇는다. 틀 「자료집」은 `ms init`이 올리고(없는 틀만 만든다), 이미 있는 틀 「원고 글」의 역할에 `item`·`lore`를 더하는 것은 `type put`이다. `ms library <원고 id|글 id>`(`GET /ms/library?id=`)는 `{id, book, libraries, local}`을 준다. `libraries`는 원고가 이은 자료집마다 `{id, title, version, link, books, sheets}`이고 `books`는 같은 자료집을 잇는 다른 원고, `sheets`의 줄은 `{id, title, version, role, summary(본문 첫 줄 120자), chars, linked}`다. 글 id로 읽으면 그 글에서 건 연결이 `linked`(`{link, kind}`)에 든다. `local`은 원고 안에 남아 있는 시트다. 취소한 시트는 나오지 않는다. 시트는 어디에 놓여도 글자 수에 들지 않는다(「제외」 표시가 없어도). 자료집은 `ms books`에 나오지 않고 `ms tree <자료집 id>`로 읽을 수 있다. `ms shelve <원고 id> <자료집 id>`(`POST /ms/shelve`, `{book, library, apply}`)는 원고 안의 시트를 자료집 맨 뒤로 옮기고 원고에 자료집을 잇는다. `--apply`가 없으면 옮길 시트와 지금 그릇만 보여 주고 쓰지 않는다. 그 출력이 되돌릴 때 쓸 기록이다(되돌리기는 `ms move <시트 id> --parent <원래 그릇>`). 글에서 건 연결은 그대로 남는다. 원고마다 다른 내용은 공용 시트가 아니라 그 원고의 `notes`에 적는다(맥락의 `book` 구역으로 실린다).
+- 읽기: `ms scene <id>`는 장면 하나와 봇이 쓸 문맥을 한 번에 준다. 본문, 칸, 태그, 글자 수와 목표, 그릇 안 자리, 바인더 순서로 앞뒤 글의 줄거리, `cast`·`setting`으로 이은 인물·장소 시트의 본문, `bookmark`로 이은 참조다. 인물·장소·참조는 `link add <장면 id> <대상 id> --kind cast|setting|bookmark`로 잇는다. `ms words <id>`는 그 글과 아래 전체의 글자 수다. `include`가 `제외`인 글과 취소한 글, 그 아래는 세지 않는다. 서버가 공백 포함 글자 수(`chars_sp`)를 주면 `ms words`가 「공백 포함 N자」를 덧붙인다.
+- 봇 맥락: `ms context <id> [--job draft|polish|check|digest] [--budget N]`(`GET /ms/context?id=&job=&budget=`)은 봇이 일 하나에 읽을 글을 정해진 순서와 글자 예산 안에서 한 번에 준다. 봇은 글을 고치기 전에 이것을 읽는다. 답은 `{id, version, job, budget, chars, search, sections}`이고 구역(`sections`)은 `{key, title, chars, cut, items}`, 글(`items`)은 `{id, version, title, text}`다. 구역은 이 순서다. 바뀌지 않는 것이 앞이고 이번 글이 맨 뒤다.
+  - `book`: 원고의 `notes`(문체·시점·금칙).
+  - `arcs`: 이 글이 든 그릇들(`above`가 참)과 그보다 앞에 놓인 그릇의 줄거리. 세지 않는 그릇은 뺀다.
+  - `sheets`: 이 글에 `cast`·`setting`·`bookmark`로 이은 글의 본문(`link`가 이은 종류). 원고 밖의 노트도 `bookmark`로 이으면 들어온다. 위 그릇(장)에 이은 글(`via`가 `above`)과 원고에 이은 글(`via`가 `book`)도 본문 전체로 들어온다. 그 뒤에 원고가 이은 자료집의 나머지 시트가 제목과 첫 줄 120자만(`link`가 `library`, 많아야 100개) 붙는다. 같은 글은 앞쪽 하나로만 싣는다. `digest`는 자료집의 나머지를 받지 않는다.
+  - `state`, `threads`: 회차 기록과 복선의 자리다. 지금은 늘 비어 있다.
+  - `recent`: `ms scene`의 앞 글과 같은 규칙(바인더 순서에서 같은 역할, 세는 글)으로 앞 글 셋의 줄거리. 바로 앞 글은 본문 끝 1,500자가 `tail`에 온다.
+  - `past`: 이 글의 줄거리(없으면 제목)로 `find`와 같은 길(낱말 후보와 벡터 후보를 리랭커로 줄 세움)을 돌려, 같은 원고의 원고 글 중 다른 구역에 없는 글을 다섯 개까지 싣는다. 글마다 지금 본문에서 낱말 둘레 600자다. 모델 서버가 없거나 멈췄으면 낱말 후보만 쓰고 `search`가 `keyword_only`다(다 됐으면 `ranked`, 원고에 들지 않은 글이면 `none`). 찾기는 원문(`core.documents`)에서 하므로 원문을 남기지 않고 바뀐 본문(제안 수락, 스냅샷 되돌리기)의 새 글은 원문에 없어 잡히지 않을 수 있다.
+  - `now`: 이 글의 본문(`text`)과 `synopsis`, `notes`, `target_chars`, `target_words`.
+
+  일마다 받는 구역과 기본 예산이 다르다. `draft`(기본)는 여덟 구역 전부에 24,000자, `polish`는 `book`·`now`에 8,000자, `check`는 `book`·`sheets`·`state`·`threads`·`past`·`now`에 30,000자, `digest`는 `sheets`(제목만)·`state`·`threads`·`now`에 12,000자다. 기본 예산은 실제 원고로 재 보지 않은 값이라 `--budget`(1,000~200,000)으로 바꿔 가며 맞춘다. 글자 수는 제목과 글을 합쳐 센다. 예산을 넘으면 `sheets`를 첫 문단(500자까지)으로, 그래도 넘으면 `arcs`를 이 글이 든 그릇의 줄거리 300자로, 그래도 넘으면 `recent`의 본문 꼬리를 줄이고, 줄인 구역은 `cut`이 참이다. `past`가 든 일은 예산의 1/4(많아야 3,000자)을 `past` 몫으로 남기고 줄이며, 남은 예산에 못 들어간 대목이 있으면 `past`의 `cut`이 참이다. `book`과 `now`는 자르지 않아서 `chars`가 `budget`보다 클 수 있다. 사람이 읽는 출력은 구역 제목과 글이고, 맨 끝에 구역별 글자 수와 줄인 구역을 적는다. 원고 글이 아니면 400 `not_manuscript`, 모르는 일이나 범위 밖 예산이면 400이다. `ms scene`은 그대로다(화면이 쓴다).
+- 스냅샷: `ms snap <id>`가 지금 제목과 본문을 남긴다. `ms snaps`, `ms snapshot`, `ms diff <스냅샷 id> [--with <스냅샷 id>]`로 보고 견준다. `ms restore <스냅샷 id> --version <지금 버전>`은 되돌리기 전 글을 먼저 스냅샷으로 남기고 되돌린다.
+- 제안: 봇은 장면 본문과 줄거리를 `set`으로 바로 바꾸지 않고 `ms propose <id> --version <읽은 버전> --text …`(줄거리는 `--field synopsis`)로 제안을 남긴다. 제안은 본문을 바꾸지 않는다. `ms proposal <제안 id>`가 바뀐 줄을 조각으로 보여 주고, `ms accept <제안 id> [--pieces 1,3]`이 고른 조각만 넣는다. 넣기 전에 스냅샷을 먼저 남기고, 글이 그사이 바뀌었으면 409 `version_conflict`로 아무것도 넣지 않는다. `POST /ms/proposal/accept`에 넣는 쪽이 본 버전을 `expected_version`으로 같이 보내면(화면이 그렇게 한다) 제안이 읽은 버전과 다를 때도 같은 409다. `ms reject <제안 id>`는 본문을 두고 제안만 닫는다. 수락은 사람이 넣으라고 한 제안에만 쓴다.
+- 지적: 일관성 검사(시트와 어긋난 문장 찾기)는 본문을 고친 제안 대신 지적을 올린다. `ms flag <id> --version <읽은 버전> --items '[{"kind": "setting", "quote": "문제 문장", "against": <어긋난 글 id>, "note": "까닭"}]'`(파일은 `--file`)이고 본문은 바뀌지 않는다. 종류는 `setting`(설정 충돌), `time`(시간 어긋남), `voice`(말투), `thread`(미회수 복선)다. 문장은 지금 본문에 글자 그대로 있어야 하고(없으면 400), 같은 종류·같은 문장의 열린 지적은 다시 만들지 않는다. `ms findings <id> [--status open|fixed|skipped]`가 목록이다. 「고침」「넘김」은 사람이 화면에서 누르는 표시이고 본문은 사람이 직접 고친다. 문장이 고쳐져 본문에서 사라지면 지적은 남고 「본문에 없음」으로 보인다.
+
+- 파일로 받기: 상태 화면의 `GET /write/<원고 id>/export?format=txt|docx|hwpx|pdf`가 원고를 파일 하나로 묶어 내려 준다(읽기뿐이다). 원고 화면에서는 차례 맨 아래 「더보기」의 「파일로 받기」에 형식 넷이 있고, 글을 골랐으면 「이 글만」 줄이 하나 더 있다. `at=<글 id>`를 주면 그 글과 그 아래만 묶는다(회차 하나, 장 하나). 넣는 글은 글자 수 세기와 같다. 「제외」한 글과 취소한 글, 그 아래는 빼고(`ms tree`의 `counted`), 인물·장소·소품·설정 시트와 컬렉션(`role`이 `character`·`place`·`item`·`lore`·`collection`)과 그 아래도 뺀다. 장·폴더·회차는 제목 줄이 되고(회차는 「3화 제목」) 장면은 본문만 이어지며 장면 사이는 한 줄을 비운다. 원고 전체를 받으면 맨 앞에 원고 이름이 나가고 가장 얕은 제목(장이나 회차)마다 새 쪽에서 시작한다. 본문에서 옮기는 서식은 굵게, 기울임, 제목 줄(`#`), 장면 나눔 줄(`---`, `***` → 가운데 `* * *`)뿐이고 나머지 마크다운 표시는 글자 그대로 나간다. 빈 줄이 아닌 줄 하나가 문단 하나다. `txt`는 UTF-8(BOM 있음)이고 본문의 빈 줄을 그대로 둔다. `docx`(워드)와 `hwpx`(한글)는 글꼴을 넣지 않고 이름만 적는다(「바탕」, 「함초롬바탕」). 한글의 옛 `.hwp`는 만들지 않는다. `pdf`는 A4 이고 나눔명조(OFL 1.1, `crates/engram-compile/fonts/`)에서 쓰인 글자만 잘라 넣어 글꼴이 없는 기기에서도 한글이 보인다. 글꼴에 없는 글자(그림 글자 등)는 빈 네모로 나오고, 기울임은 글자를 기울여 그린다. 제목 줄은 워드의 탐색 창과 PDF 책갈피에 잡힌다. 파일 이름은 `<원고 이름>.<형식>`이고 글 하나를 받으면 `<원고 이름> - <글 제목>.<형식>`이다. 묶을 글이 없거나 없는 글이면 404, 형식이 없거나 모르는 값이면 400, API 가 답하지 못하면 502 다. 묶는 일은 라이브러리 `crates/engram-compile`이 한다.
+- 스크리브너: 닫힌 `.scriv` 패키지를 한 방향으로 가져오고, 공식 앱에서 컴파일할 수 있게 내보낸다. 일은 모듈 `modules/scriv`의 실행 파일 `engram-scriv`가 하고 `engram-cli ms import|export`는 옆에 놓인 그 파일을 부른다(없으면 종료 2). `ms import <패키지>`는 미리 보기다. 만들 글, 틀에 더할 선택지와 칸, 넣지 않는 것, 빠지는 서식을 보여 주고 아무것도 만들지 않는다. `--apply --actor <이름표>`를 붙이면 만든다. 패키지에 잠금 파일(`Files/user.lock` 등)이 있으면 스크리브너에서 열려 있는 것으로 보고 미리 보기도 적용도 거절한다(종료 2). 바인더 나무와 제목, 본문(RTF를 마크다운으로, 굵게와 기울임만 남는다), 줄거리, 노트, 라벨과 색(틀 선택지와 `label` 칸의 `colors`), 상태(`scene_status`), 키워드(태그), 사용자 메타데이터(시점·장소·날짜는 `pov`·`place`·`story_date`, 나머지는 같은 이름의 글 칸), 컴파일 포함(`include`), 단어 수 목표, 인물·장소 폴더의 글(`role`이 `character`·`place`, 폴더 이름이 다르면 `--characters`·`--places`), 손으로 모은 컬렉션(`role`이 `collection`인 글과 `bookmark` 연결), 자유 배치 자리(`GET|POST /ms/spots`, 화면은 아직 없다)를 넣는다. 휴지통, 글이 아닌 자료, 스크리브너 스냅샷, 저장된 검색, 글자 수 목표는 넣지 않고 미리 보기에 적는다. 비밀값으로 보이는 본문이나 칸은 미리 보기가 어느 글인지 알리고, 적용은 그 칸만 비운 채 나머지를 넣는다. 이 검사는 아무것도 쓰지 않는 `POST /ms/check`에 글을 보내 쓰기 문을 그대로 거치게 하는 것이라, 걸린 글은 다른 거절처럼 거절 기록(`rejects`)에 남는다. 같은 패키지를 같은 이름표로 다시 적용하면 이미 만든 글은 다시 만들지 않는다. `ms export <원고 id> --out <이름>.zip`은 포함된 글만 바인더 차례로 든 RTF 파일 나무를 zip 하나로 낸다(공식 앱에서 풀어서 File ▸ Import ▸ Files…). `--format scriv --out <이름>.scriv`는 줄거리·노트·라벨·상태·키워드·목표까지 실은 닫힌 패키지를 새로 만든다. 공식 맥 앱에서 바로 연다. 열리지 않으면 `--format rtf`로 내보낸다. 어느 쪽이든 있는 파일이나 열려 있는 패키지 위에는 쓰지 않는다.
+
+이름표는 인증이 아니라서 API가 봇의 `set`을 막지는 않는다. 스냅샷과 제안은 스키마 `manuscript`에 있고 같은 데이터베이스라 덤프에 들어간다. 항목을 완전히 지우면 그 스냅샷과 제안도 지워진다.
+
+### 그날 틀 노트
+
+노트 틀을 고칠 때는 값이 끊기는 변경을 거절한다(400 `invalid_type`, 어느 칸인지 `key`). 칸을 빼기, 내부 이름 바꾸기, 형식이나 `ref_kind` 바꾸기, 선택지 줄이기가 그렇다. 칸 추가, `label` 고치기, 선택지 추가, `"hidden": true`로 숨기기와 다시 보이기는 바로 된다. 숨긴 칸은 화면과 `fields`에서 빠지지만 값은 남고 쓰기도 받는다. 꼭 있어야 하는 칸은 숨길 수 없다. 프로젝트 틀과 루틴에는 이 규칙이 아니라 각자의 검사가 있다.
+
+
+그날 틀 노트는 틀과 날마다 하나인 노트다. 틀은 `kind`가 `note`인 `core.types` 행이고, 그 `props`의 칸이 노트의 칸이다. `POST /daily`는 그날 노트를 찾아 칸을 채우고, 없으면 만든다. 받는 칸은 `actor`, `type`, `set`(칸 1~20개, 값은 200자까지의 글), `source_key`, `text`와 있으면 `day`, `only_empty`다. 만들면 201, 아니면 200이고 답은 `{"item", "created", "noop", "replayed", "was", "kept", "fields"}`다. `replayed`는 같은 출처 키를 다시 보내 이번에는 아무것도 쓰지 않고 처음 결과를 돌려줬는지다. 틀이 없거나 `note`가 아니면 400 `invalid_type`, 틀에 없는 칸은 400 `invalid_props`다. 값의 줄바꿈과 탭 같은 공백 덩어리는 빈칸 하나로 접는다. 본문 한 줄이 칸 하나라서다. 제어 글자와 보이지 않는 서식 글자(방향 제어 글자 등)는 그 칸 이름을 단 400 `bad_request`다. 칸 이름에 그런 글자가 있으면 이름을 달지 않은 400이다. 이모지를 잇는 ZWJ와 ZWNJ는 받는다. 그러나 글자, 숫자, 부호, 기호가 하나도 없는 값은 보이는 글자가 없어서 빈 값이다. ZWJ, ZWNJ, 빈칸, 한글 채움 글자(U+3164 등), 빈 점자(U+2800)뿐인 값이 그렇다. 루틴 이름과 화면 고치기의 제목도 같은 규칙(`visible`)을 쓴다. 코드는 API(`crates/engram-api/src/routine.rs`)와 화면(`crates/engram-statuspage/src/v.rs`)에 하나씩 있다.
+
+노트를 만든 원문의 출처 키 `daily:<YYYY-MM-DD>:<틀>`이 그 노트의 정체다. 제목은 `<틀> <YYYY-MM-DD>`, 태그는 `[<틀>]`, `day`는 그날이다. 본문은 틀의 칸 차례로 값이 있는 칸만 `- <칸>: <값>` 줄로 쓰고, 칸이 바뀔 때마다 다시 만든다. 그래서 본문은 손으로 고칠 곳이 아니다. 칸에 `label`이 있으면 본문, `fields`, CLI 글은 그것을 보인다. 보내는 키와 `props`의 키는 늘 칸 `name`이다.
+
+합친 값이 지금 값과 같으면 아무것도 쓰지 않는다. 원문, 변경 기록, 버전이 모두 그대로다. 빈 값은 그 칸을 지운다. `only_empty`면 이미 값이 있는 칸은 두고 `kept`에 적는다. 취소한 그날 노트에 빈 아닌 값을 보내면 같은 쓰기 하나로 다시 살린다. 같은 값이어도 그렇다. 칸을 지우기만 하면 취소 그대로다. `only_empty`면 빈 칸을 실제로 채울 때만 살린다. 모든 칸을 지키거나 같은 값이면 아무것도 쓰지 않고 취소 그대로다. 원문의 `said_by`는 늘 `user`다. 찾기, 만들기, 채우기는 API 프로세스 안의 잠금 하나로 줄 세운다. 그래서 두 봇이 같은 때 다른 칸을 채워도 노트는 하나다. 잠금 밖의 쓰기(`PUT /item`)와 버전이 부딪히면 새 항목으로 다시 합쳐 다섯 번까지 다시 보낸다. 처음 보내기까지 여섯 번 모두 지면 409 `version_conflict`와 새 항목이다. 잠금은 API 프로세스마다 하나라서 모든 틀과 날의 채우기가 한 줄로 선다. 같은 DB에 쓰는 둘째 API를 띄우면 이름표가 다른 두 봇이 같은 날 노트를 둘 만들 수 있고, 이름표가 같으면 둘째가 409 `source_key_reused`다.
+
+```bash
+engram-cli daily 날씨 오전=맑음 --actor mybot --source-key mybot:dm:2001 --text '오전 맑음'
+engram-cli daily 날씨 --day 2026-10-30
+```
+
+`daily`는 `## <제목> · <칸> <값> · …` 한 줄을 낸다. 바뀐 칸은 `- <칸> 바꿈, 전 값 <옛 값>`, 지킨 칸은 `- <칸> 그대로 둠` 줄이 붙는다. 같은 값이면 첫 줄이 `## 이미 그대로예요`다. 틀과 칸은 `engram-cli type put`으로 올린다.
+
+### 루틴
+
+루틴은 코어 틀 「루틴」(`kind` `note`)의 칸 하나다. 칸 정의는 `{"name": "r1", "label": "피아노", "format": "select", "options": ["했음"], "plan": [...]}`이다. `name`은 루틴의 key다. `add`가 지금 정의의 가장 큰 번호에 1을 더해 정하고, 바뀌지 않으며, 다시 쓰이지 않는다. key는 `r1`부터 `r999999999`까지다. `label`은 사람이 부르는 이름이고 이름을 바꾸면 이것만 바뀐다. 그래서 이름을 바꿔도 key와 지난 체크는 그대로다. label은 공백 덩어리(NBSP와 유니코드 공백 포함)를 한 칸으로 접고 앞뒤를 잘라 저장한다. 목록과 글에는 저장한 label 그대로 보인다. 살아 있거나 쉬는 루틴끼리는 label이 서로 다르다. 겹침과 이름으로 찾기는 `core.norm_name`과 같은 뜻(NFC, 소문자, 공백 접기)으로 비교한다. 그래서 `Yoga`와 `yoga`는 같은 이름이고, `yoga`를 `Yoga`로 바꾸기는 된다. 뺀 루틴의 label로 다시 더하면 새 key의 새 루틴이다.
+
+`plan`은 날짜 붙은 일정 줄의 목록이다. 줄은 `{"from": "YYYY-MM-DD", "days": [1, 3]}`(ISO 요일, 월 1, 일 7, 일곱이면 매일)이나 `{"from", "state": "paused"}`(쉼), `{"from", "state": "ended"}`(뺌)다. 그날 적용 줄은 `from`이 그날 이하인 마지막 줄이다. 일정을 바꾸면 오늘부터 줄이 붙고, 오늘 이미 바꾼 줄이 있으면 그 줄을 마지막 뜻으로 고친다. 고친 줄이 어제까지의 줄과 같으면 오늘 줄을 지운다. 그래서 같은 날 바꿨다 되돌리면 `plan`과 `since`가 처음 그대로다. 지난날은 그때의 줄로 계산되므로 일정을 바꿔도 지난날의 표시는 바뀌지 않는다. 칸 상태는 다섯이다. `done`은 체크가 있는 날, `missed`는 할 날인데 체크 없이 지난날, `due`는 오늘부터의 할 날, `free`는 하는 루틴의 다른 요일, `none`은 쉼, 뺌, 첫 줄 앞의 날이다.
+
+체크는 그날 「루틴」 노트(그날 틀 노트)의 `props`에서 그 key의 값 `했음`이다. `POST /daily`에 틀 `루틴`과 `{"r1": "했음"}`을 보내면 체크하고, 빈 값을 보내면 푼다. 지난날도 되고, 루틴을 시작하기 전의 날도 된다. 그래서 지난 체크를 가져올 수 있다. DB 오늘 뒤의 날은 체크도 풀기도 400 `bad_request`이고 아무것도 쓰지 않는다. 다른 값은 DB의 선택지 검사가 400 `invalid_props`로 막는다. 취소한 「루틴」 노트의 체크는 세지 않는다.
+
+`POST /routine`은 정의 바꾸기 다섯이다. 받는 칸은 `actor`, `op`와 있으면 `name`(label), `key`, `days`, `new_name`, `expected_version`이다. `add`는 `name`과 `days`가 꼭 있다. 다른 op는 `key`나 `name` 중 하나로 루틴을 찾고, `name`으로는 뺀 루틴을 찾지 않는다. `set`은 `days`로 새 일정 줄을, `new_name`으로 새 label을 둔다. `pause`는 쉼 줄을, `resume`은 가장 최근 요일의 줄을, `remove`는 뺌 줄을 붙인다. `resume`의 가장 최근 요일은 「루틴」 판마다의 정의(`core.type_events`)에서 그 루틴이 마지막으로 하던 요일이다. 그래서 같은 날 `set` 다음 `pause`를 했어도 그 `set`의 요일로 돌아온다. 요일 줄이 한 번도 없는 루틴(`PUT /type`으로 쉼 줄만 올린 것)의 `resume`은 400 `invalid_type`과 `<이름> 루틴은 다시 할 요일이 없어요` 글이다. `set`으로 요일을 정하면 다시 한다. 칸은 지우지 않는다. 그래서 뺀 루틴의 지난 체크가 남고 key가 다시 나오지 않는다. 뺀 루틴은 `remove` 말고 다른 바꾸기를 받지 않는다. 이미 그 상태면 아무것도 쓰지 않고 `noop`이 참이다. 답은 `{"version", "routine": {"key", "label", "days", "state", "since"}, "noop"}`다. 없는 루틴은 400 `unknown_routine`, 살아 있거나 쉬는 다른 루틴과 겹친 label은 409 `routine_exists`다. `expected_version`이 낡으면 아무것도 쓰지 않고 409 `version_conflict`와 지금 `version`, `routines`를 준다. 정의 바꾸기는 API 프로세스 안의 잠금 하나로 줄 세운다. 그래서 같은 때 온 바꾸기도 모두 들어간다. 잠금 밖의 쓰기(`PUT /type`, 같은 DB의 둘째 API)와 부딪히면 판을 주지 않았을 때 다섯 번까지 다시 읽어 바꾼다.
+
+`PUT /type`으로 「루틴」을 올려도 같은 검사를 지난다. key는 `r` 다음 0으로 시작하지 않는 1~9자리 숫자, label은 공백을 접은 NFC 글 1~40자이고 제어 글자가 없으며 그날 틀 노트 값과 같은 규칙으로 보이는 글자가 있다. 칸 키는 `name`, `label`, `format`, `options`, `plan` 다섯뿐이다. `format`은 `select`, `options`는 `["했음"]`이다. `plan`은 1~50줄이고 `from`이 줄마다 늦어진다. 지금 정의의 key를 빼거나 낡은 `expected_version`을 주면 거절한다. 새 루틴의 key는 지금 정의의 다음 key부터 빈틈 없이 이어야 한다. 뺀 루틴의 key도 센다. 틈이 있으면 그 key와 `새 루틴 key 는 r<n> 부터 빈틈 없이 이어야 해요` 글이다. 그래서 `add`가 받을 key가 늘 남는다. 지금 루틴의 `plan`은 한 줄도 바꾸거나 붙일 수 없다. 일정은 `POST /routine`으로만 바뀐다. 그래서 지난날의 표시가 바뀌지 않고 뺀 루틴이 되살아나지 않는다. 새 루틴은 지난날부터의 `plan`으로 올릴 수 있지만 DB 오늘 뒤의 줄은 둘 수 없다. label은 바꿀 수 있으나 지금 살아 있거나 쉬는 다른 루틴의 label로는 바꾸지 못한다. 다른 틀의 칸에 `plan`이 있어도 거절한다. 틀리면 400 `invalid_type`이고 칸 이름이 key 모양이면 `key`로 돌려준다.
+
+```bash
+engram-cli routine add 피아노 --days 월,수,금 --actor user
+engram-cli routine check 피아노 --actor mybot --source-key mybot:dm:4001 --text '피아노 쳤어'
+engram-cli routine list --all
+```
+
+`routine check`와 `uncheck`는 `GET /routines`의 정의에서 빼지 않은 루틴 가운데 이름이 같은(대소문자와 공백은 가리지 않는다) key를 찾고, 그다음 `POST /daily`로 그날 「루틴」 노트의 그 key를 `했음`이나 빈 값으로 둔다. 찾기와 쓰기 사이에 이름이 바뀌어도 key라서 같은 루틴에 들어간다. 없는 이름이면 `POST /daily`를 부르지 않고 `<이름>은 루틴에 없어요`(`unknown_routine`, 종료 코드 2)다. 정의 바꾸기(`set`, `pause`, `resume`, `remove`)도 없는 이름이면 같은 글이다. 체크 글은 저장한 이름으로 `피아노 ✓ 10/30 금`이다. 이미 체크돼 있으면 `이미 체크돼 있어요 · 피아노 ✓ 10/30 금`, 풀면 `피아노 체크 풀림 10/30 금`, 이미 풀려 있으면 `이미 풀려 있어요 · 피아노 10/30 금`이다. 정의 바꾸기 글은 `## 루틴 v<판>` 다음 `- 요가 더함 월·수`, `- 피아노 화·목으로 바꿈, 10/30부터`, `- 산책 쉼`, `- 산책 다시 매일`, `- 줄넘기 뺌, 지난 체크는 남음`, `- 산책을 걷기로 바꿈` 같은 줄이고, 이미 그 상태면 `- 산책 이미 그대로예요`다. `list`는 `## 루틴 10/30 금` 다음 그날 칸이 `none`이 아닌 루틴마다 `- ✓ 피아노`(함), `- · 산책`(할 날, 아직), `- ○ 산책`(지난날 안 함), `- 쉬는 날 수채화` 줄을 낸다. `--all`은 뺀 루틴을 빼고 `- 피아노 월·수·금, 10/1부터 [r1]`, `- 줄넘기 쉼, 10/23부터 [r3]`처럼 줄 끝에 key를 단다.
+
+봇은 체크와 정의 바꾸기를 서로 다른 명령으로 부른다. 루틴 이름과 했다는 말이면 `routine check`를 부르고 결과 줄로 답한다. 「루틴」이라는 말이 있을 때만 정의를 바꾸고, 저장 전에 한 줄로 확인받는다. 그 밖의 말은 짧게 묻고 아무것도 쓰지 않는다.
+
+### 회계
+
+관리용 회계(가계부 + 사업 손익)다. 화면 이름은 「회계」. 세무 신고용 장부가 아니고, 신고는 세무사·홈택스에 맡긴다. 모듈 `ledger`, 스키마 `ledger`(마이그레이션 082~085)이고 화면은 상태 화면 `/ledger`다. 저장은 복식(거래 한 건 = 줄 여러 개, 차변 +·대변 −, 원 단위 정수), 입력은 가계부처럼 한다. 장부는 하나이고 줄마다 귀속 주체(`entity`: 가구·사업 등)를 단다.
+
+- 범위: 읽기와 초안·영수증(`/ledger/draft`, `/ledger/draft/edit`, `/ledger/draft/discard`, `/ledger/receipt`)은 `ledger` 범위, 확정·void·검토 표시·잠금·계정·주체·잔액 확인점은 `owner` 범위이면서 `owner_actor` 이름표만 된다. 둘 다 토큰이 꼭 있어야 하고(강제를 꺼도 401), read·write 토큰으로는 읽지도 못한다. 봇에게는 `--scope read,work,ledger` 토큰을 준다. 받은 내역 넣기(`POST /ledger/inbox`)만 `ledger_inbox` 범위다. 이 범위만 가진 토큰은 장부를 읽지도, 초안을 만들지도 못한다. 명세서를 정리하는 봇에게는 `--scope ledger_inbox` 하나만 준다.
+- 받은 내역: 봇이 명세서에서 뽑은 거래 줄을 `POST /ledger/inbox {items: [{date, time?, amount, counterparty?, instrument, ref?, kind?, category?, memo?, source?}]}`(1~200줄)로 넣는다. `amount`는 통장·카드에서 본 부호(나가면 −), `instrument`는 결제수단 이름(「현대카드(0000)」 같은 글)이다. 거래는 만들지 않고 `ledger.import_rows`에 둔다. 같은 줄은 한 번만 받는다: `ref`(승인번호 등)가 있으면 수단+`ref`, 없으면 수단·날짜·시각·거래처·금액과 그 묶음 안에서 같은 값의 순번이 열쇠다(같은 날 같은 커피 두 잔은 둘 다 받는다). 응답은 `{received, same}`뿐이다. 소유자는 `GET /ledger/inbox`로 아직 정하지 않은 줄을 보고(줄마다 결제수단 계정, 거래처 규칙의 분류 제안 `suggest`, 장부에 이미 있을 수 있는 확정 거래 `same`: 같은 계정·금액·날짜 ±1일, 계정에 잇지 않은 결제수단은 `unknown`), `POST /ledger/instrument {label, account}`로 결제수단을 통장·카드 계정에 한 번 잇는다. `POST /ledger/inbox/accept {rows: [{import_id, row_no}], category?, entity?, pattern?}`가 가계부식 거래를 만들어 바로 확정한다(`source: import`, 분류를 안 주면 규칙의 계정, 규칙도 없으면 `no_category`, `pattern`을 주면 규칙으로 남김). `POST /ledger/inbox/skip {rows, as: matched, txn}`은 장부에 이미 있는 거래에 잇고, `{rows, as: ignored, reason}`은 버린다.
+- 확인 못 함: 거래 검토 표시 `unverified`. 이관 거래(`source: migrate`) 중 기억이 안 나 확인할 수 없는 것을 「확인함」과 섞지 않고 검토를 끝낸다. `POST /ledger/reclass {items, unverified: true}`(분류는 그대로) 또는 `POST /ledger/review {…, review: "unverified"}`. 이관 거래가 아니면 `not_migrated`.
+- 초안: `POST /ledger/draft`. 가계부식 `{date, time?, account, category, amount, entity?, project_id?, memo?, counterparty?, source_key?}`의 `amount`는 통장·카드에서 본 부호다(나가면 −). `account`에 `amount`, `category`에 `−amount` 두 줄이 되고 주체·프로젝트는 `category` 줄에 붙는다. 복식 꼴은 `{date, lines: [{account, amount, entity?, project_id?, memo?}]}`. 같은 `source_key`면 새로 만들지 않고 그 거래를 `replayed: true`로 돌려준다. 초안은 지우지 않고 버린다(`discard`, 사유 필요, void로 남음).
+- 확정: `POST /ledger/post {ids}`는 여러 초안을 한 번에 확정한다. 하나라도 줄 합이 0이 아니거나 초안이 아니면 하나도 확정하지 않는다. 확정 거래는 고치지 않고 `void`(사유)하거나 열린 달에 조정 거래(`source: adjust`, `adjusts`)를 둔다.
+- 달 잠금: `GET /ledger/lock-check?month=YYYY-MM`이 막는 것(초안, 검토 필요 확정 거래, 잔액 확인점 불일치, 영수증 없는 사업 비용 거래)을 보여 주고, `POST /ledger/lock {month}`은 그것이 모두 0일 때만 잠그고 건수·회전액·체크섬을 남긴다. `POST /ledger/unlock {month, reason}`은 기록을 남긴다. `GET /ledger/periods`의 `intact`가 잠근 뒤 바뀌지 않았는지를 보여 준다.
+- DB가 지키는 것: 확정 거래 줄 합 = 0(커밋 때), 확정·void 거래 고치기 거절(void·검토 표시만), 거래 지우기 거절, 잠긴 달의 거래 만들기·고치기 거절, 함수를 거치지 않은 SQL 쓰기 거절(`ungated_write`). 트리거는 함수 파일(`engram/functions/ledger/`)이 함수와 같이 다시 건다.
+- 영수증: `POST /ledger/receipt {txn_id, file_id}` 또는 `{txn_id, name, mime, hex}`(파일째 올리기, 10MB). 파일은 `core.file_pins`에 `ledger`로 꽂혀 치우지 않고, `GET /file`에서도 `ledger` 범위를 요구한다. 상태 화면 `/file/<번호>`는 고칠 수 있는 기기(주인 기기)에서만 소유자 토큰(`token_dir/<owner_actor>`)으로 받아 영수증도 열린다.
+- 읽기: `GET /ledger/txns?month=&state=&account=&waiting=1&limit=`, `/ledger/txn?id=`(줄·영수증·바뀜 기록), `/ledger/accounts`, `/ledger/entities`, `/ledger/trial?from=&to=`(합계잔액시산표).
+- 부가세: 계정에 `vat`를 단다(`POST /ledger/account {…, vat: "input"}`은 부가세대급금·자산, `"output"`은 부가세예수금·부채, 보관 안 한 계정 중 역할마다 하나). 가계부식 초안에 `vat`(세액, 양의 정수)를 주면 세 줄이 된다: 나가는 돈이면 대급금 `+vat`, 들어오는 돈이면 예수금 `−vat`, `category`는 그만큼 뺀 공급가액. 부가세 계정이 없으면 `no_vat_account`.
+- 보고서(확정 거래만, 그때 계산): `GET /ledger/pnl?from=YYYY-MM&to=YYYY-MM&entity=`(월별 손익, 최대 24달, 계정별 달 금액 포함), `/ledger/pnl/by?by=project|counterparty&from=&to=&entity=`(프로젝트별·거래처별 손익, 묶을 것 없는 줄은 끝에 `key: null` 한 줄), `/ledger/vat?year=&entity=`(분기·과세기간별 매출세액·매입세액·공급가액, 참고용. 신고 뒤 납부·환급 정산 거래는 세지 않는다). 수익·비용 모두 + 로 보이고 순이익 = 수익 − 비용. 아직 확정 안 한 초안 수를 `drafts`로 함께 준다.
+- 고치기: `POST /ledger/redo {id, expected_version, lines?|account·category·amount?, date?, memo?, counterparty?, reason?}`(owner)는 확정 거래를 고친 새 거래(`source: adjust`, `adjusts`)로 넣어 확정하고 원 거래를 void한다. 줄을 안 주면 원 줄 그대로다(이관 보류 정리, 분류 바꾸기).
+- 기초 잔액: `POST /ledger/opening {account, as_of, balance}`(owner)는 통장·카드 계정의 그날 끝 실제 잔액을 확인점으로 남기고, 기록된 잔액과의 차이를 `EQ.OPENING`(기초 잔액, 없으면 만든다) 상대 거래로 그 계정 첫 거래 전날에 넣어 확정한다. 차이가 0이면 거래를 만들지 않는다. `GET /ledger/balances`는 통장·카드 계정(부가세 계정 빼고)마다 오늘 잔액과 마지막 확인점을 준다.
+- 화면(`/ledger`, 주인 기기에서만): 내역(가계부식 적기, 지출·수입·이체, 부가세 10%, 거래의 줄·영수증 붙이기·취소), 검토(이관 보류·초안·검토 필요: 맞아요·고치기·확정·버리기), 받은 내역(봇이 넣은 줄을 반영하거나 넘기기, 결제수단 잇기), 통계(월별 손익·분류별·프로젝트별·부가세, 주체 필터), 마감(잠그기 전 막는 것, 잠금·풀기), 잔액(기초 잔액 맞추기), 계정. 쓰기는 모두 `POST /ledger/act` 하나로 받아 칸을 거르고 소유자 이름표·소유자 토큰으로 API에 넘긴다. 소유자 토큰 파일이 없으면 회계 화면은 그 사정을 보여 준다.
+- 정합성 검사: `GET /ledger/integrity`(`ledger.integrity()`)는 확정 거래 줄 합, 전체 합 0, 잠긴 달 체크섬, 영수증 핀을 다시 센다. 매일 `engram-restore-check`가 운영 DB와 복원한 DB 둘 다에서 부르고(장부 스키마가 없으면 `ledger: null`), 어긋나면 `RESTORE-ALERT`에 `key=ledger` 한 줄을 남겨 상태 화면 띠로 보인다.
+- 옛 원장 이관(한 번만): 구글시트 「원장」·「계좌」 탭을 CSV로 받아 체크아웃에서 `target/release/engram-ledger-migrate --config … --ledger 원장.csv --accounts 계좌.csv --expect rows=…,sum=…,income=…,expense=…,offset=…,debt=… [--same 체크카드=통장] [--apply]`. `--expect`는 시트 월별요약 탭의 숫자(행 수, 금액 합, 수입, 총지출, 배우자 분담, 부채상환)다. 먼저 CSV에서 다시 세어 맞추고, `POST /ledger/migrate`(owner)가 DB에 넣고 확정한 뒤 장부 줄에서 다시 세어 하나라도 다르면 모두 되돌린다. `--apply`가 없으면 미리 보기(넣어 보고 세고 되돌림)다. 단식 줄은 두 줄 거래가 되고, 본인 계좌 사이 이체 짝은 거래 하나, 통장에 한 번 더 찍힌 중복 줄은 거래 없이 `ledger.legacy`·`ledger.import_rows`에만 남는다. 배우자 분담 입금은 `EXP.OFFSET.SPOUSE`, 흐름과 분류가 어긋난 줄은 시트 숫자 그대로 `*.MIGRATE.HOLD` 계정에 넣고 검토 필요로 둔다(고치는 것은 조정 거래로). 사업 후보·미분류는 주체 없이 검토 필요다. 기초 잔액과 달 잠금은 따로 한다.
+
+### 지우기
+
+잘못 넣은 원문은 소유자만 지운다. 소유자는 설정 `owner_actor`에 적은 이름표 하나다. 그 이름도 `engram_actors`에 있어야 하고, 없으면 400 `unknown_actor`다. `owner_actor`가 비었거나 다른 이름표가 부르면 403 `not_owner`다.
+
+```bash
+engram-cli purge 31 --actor user --reason "잘못 넣음"           # 미리 보기. 아무것도 지우지 않는다
+engram-cli purge 31 --actor user --reason "잘못 넣음" --apply   # 지운다
+engram-cli purge-switch off --actor user                          # 지우기를 막는다. on 이면 다시 연다
+```
+
+`31`은 검색 줄의 `원문 #31`이다. 지우면 그 원문, 거기서 태어난 항목, 그 항목의 변경 기록·연결·연결 기록·별칭·별칭 기록, 원문의 벡터가 사라진다. 미리 보기는 지울 항목 id와 표마다 행 수를 보여 준다. 그 원문이 다른 항목을 바꿨거나, 남는 항목이 지울 프로젝트에 속하거나 그 프로젝트를 부모로 두면 얽힘이다. 얽힘이 있으면 종료 코드 3이고 아무것도 지우지 않는다.
+
+지운 일은 `core.purges`에 남고, 그 기록은 고치거나 지울 수 없다. 원문 번호, 항목 id, 행 수, 지운 이름표, 이유, 지운 시각, 원래 원문의 이름표(`document_actor`)와 말한 쪽(`document_said_by`)만 적는다. 원문 글은 남기지 않는다.
+
+스위치가 꺼져 있으면 `--apply`는 409 `purge_closed`, 종료 코드 3이다. 미리 보기는 꺼져 있어도 된다. 마이그레이션 018은 스위치를 켠 채로 시작한다. 지금 값은 `/health`의 `purge_open`이다.
+
+항목 하나를 지울 때는 `purge-item`을 쓴다. 할 일, 노트, 일정, 프로젝트, 영역을 고를 수 있다.
+
+```bash
+engram-cli purge-item 42 --actor user --reason "시험 정리"                  # 미리 보기
+engram-cli purge-item 42 --actor user --reason "시험 정리" --apply          # 지운다. 프로젝트 안의 항목은 인박스로 간다
+engram-cli purge-item 42 --actor user --reason "시험 정리" --with-contents --apply   # 프로젝트 안의 항목까지 지운다
+```
+
+지우면 항목, 변경 기록, 연결, 연결 기록, 별칭, 캔버스 자리가 사라진다. 원문과 벡터는 다른 항목이 쓰지 않을 때만 지운다. 한 원문에서 태어난 일이 둘이면 원문은 남는다. 하위 프로젝트는 지우지 않고 부모 연결만 끊는다. 영역을 지우면 거기 잇던 일은 남고 연결만 사라진다.
+
+옛 변경 기록만 지울 때는 `clear-history`를 쓴다. 상태, 날짜, 일정 시각, 담당은 변경 기록에만 있으므로 값마다 가장 늦은 줄을 남기고, 그 줄에서도 그 값만 남긴다. 항목의 마지막 줄과 가장 새 원문을 가리키는 줄도 내용 없이 남겨서 최근 활동 시각과 가져오기의 판 비교가 그대로다. 그래서 지금 값은 바뀌지 않는다. 대신 그 항목의 `미룸 <수>번`이 줄고, 지난 날 화면에서 그 항목의 모습이 달라질 수 있다. 기록이 가리키던 원문은 쓰는 곳이 없어지면 함께 지운다.
+
+```bash
+engram-cli clear-history 42 --actor user --reason "기록 정리"                 # 미리 보기
+engram-cli clear-history 42 --actor user --reason "기록 정리" --apply         # 항목 하나
+engram-cli clear-history --before 2026-10-01 --actor user --reason "기록 정리" --apply   # 그 날짜 앞의 기록 전체
+```
+
+글에 붙여 넣은 그림(`core.images`)은 어떤 글의 지금 본문에도 `/img/번호` 글자가 없으면 치운다. API 가 한 시간마다 보고, 안 쓰인다고 처음 본 때부터 7일이 지난 그림을 지운다. 그 사이에 글자를 되돌리거나 같은 그림을 다시 붙여 넣으면 남는다. 옛 변경 기록과 원문에만 남은 글자는 그림을 붙잡지 않는다. 이미 떠 둔 백업에는 보관 기간만큼 남는다. 지금 안 쓰이는 그림은 `POST /image/sweep`(소유자만, 본문 `{"actor": …}`)으로 본다. `"apply": true` 를 주면 그 자리에서 한 번 돌린다.
+
+글에 붙인 일반 파일(`core.files`, PDF·문서·표 등)도 같은 규칙으로 치운다. 글 칸의 「파일」 단추나 `/파일` 명령, 끌어다 놓기로 붙이면 본문에 `[이름](/file/번호)` 가 들어간다. 한 개 10MB 까지이고 같은 바이트·같은 이름은 한 번만 둔다. 상태 화면의 `GET /file/<번호>` 는 늘 내려받기(`Content-Disposition: attachment`)로 주고, 페이지·스크립트가 될 수 있는 종류는 `application/octet-stream` 으로 알린다. 지금 안 쓰이는 파일은 `POST /file/sweep` 으로 본다. 모듈이 꽂아 둔 파일(`core.file_pins`, 장부 영수증 등. `core.file_pin`·`core.file_unpin`)은 본문에 없어도 치우지 않고, 핀을 빼기 전에는 지울 수도 없다. 꽂힌 파일을 `GET /file`로 받으려면 꽂은 모듈의 읽기 범위(장부는 `ledger`)도 있어야 한다.
+
+두 명령 모두 화면의 항목 페이지와 프로젝트 페이지에 있다. 「완전 삭제」와 「기록 지우기」를 누르면 먼저 미리 보기로 지울 것을 보여 주고, 확인을 눌러야 지운다. 프로젝트 안에 항목이 있으면 「프로젝트만 지우기」와 「안의 항목까지 모두 지우기」 중에 고른다. 확인하는 사이 안의 항목 수가 바뀌면 지우지 않고 다시 확인하게 한다. 화면에서 지울 수 있는 기기는 고치기가 되는 기기와 같고, 지운 이름표는 소유자, 이유는 `화면에서 지움`이다. 지운 일은 `core.purges`에 `kind`(`document`, `item`, `history`)와 행 수만 남는다.
+
+DB에서 지워도 백업에는 남는다. 이 맥의 로컬 덤프는 최근 48개 시간별 사본과 그 앞 14개 날짜의 하루 사본을 남기므로 약 16일 동안 남는다. 드라이브의 날마다 사본은 60일 동안 남고, 정리로 지운 뒤에도 드라이브 휴지통에 30일 더 있다. 월말 사본은 지우지 않으므로 계속 남는다.
+
+### 내보내기
+
+`engram-export`는 모든 항목을 읽기 전용 마크다운 폴더로 뽑는다. DB는 읽기만 하고 SQL 한 번이라 한 시점의 행이다. 폴더는 종류마다 하나(`노트/`, `할 일/`, `일정/`, `프로젝트/`)이고 파일은 `<제목> (<id>).md`다. 파일은 앞머리와 본문이다. 앞머리 값은 한 줄 JSON이고 빈 칸은 쓰지 않는다. 본문은 항목 본문 그대로다. 폴더에서 고친 것은 Engram에 돌아가지 않는다. `--out`이 비어 있지 않으면 쓰지 않고 종료 코드 2, DB를 읽지 못하면 폴더를 만들지 않고 1이다.
+
+```bash
+engram-export --out /tmp/engram-export
+engram-export                            # 설정 [export] dir 로 뽑고 바꿔치기한다
+```
+
+`--out` 없이 부르면 설정 `[export] dir`을 쓴다. 비어 있으면 `내보내기 꺼짐` 한 줄만 내고 종료 코드 0이다. `dir`은 내보내기가 관리하는 심볼릭 링크다. 새 폴더 `<dir>-<YYYYMMDD-HHMMSS>.tmp`에 다 쓴 뒤 `.tmp`를 떼고 링크를 이름 바꾸기 한 번(`rename`)으로 갈아 끼운다. 그다음 링크가 가리키지 않는 `<dir>-<시각>` 폴더를 지운다. 그래서 읽는 쪽은 늘 옛 폴더 전체나 새 폴더 전체를 본다. 지운 원문의 글은 다음 내보내기부터 폴더에 없다. `dir` 자리에 링크가 아닌 폴더나 파일이 있으면 아무것도 지우지 않고 종료 코드 2다. 두 실행은 `state_dir/export.lock`으로 겹치지 않고, 잠겨 있으면 2다. 성공하면 `state_dir/last-export.json`에 끝난 시각, 종류별 수, 폴더 이름을 쓴다. 실패하면 그 파일을 두고 표준 오류에 한 줄을 낸다. 내보낸 폴더는 평문이다. `dir`을 동기화되는 폴더 안에 두면 자물쇠 없이 맥 밖으로 나간다.
+
+`bin/engram-export.sh`는 `engram-export`를 부르고 성공하면 내보낸 폴더를 맥 밖 사본으로 잠근다. 실패하면 그 종료 코드로 끝나고 사본을 만들지 않는다. 폴더 자리는 `engram-export --print-dir`로 설정에서 읽는다. 공개키는 덤프와 같은 `ENGRAM_AGE_PUB`(없으면 같은 기본값)이고 `age1`로 시작해야 한다. `ENGRAM_DRIVE_DIR`이 비면 사본을 건너뛰고 한 줄만 남긴다. 있으면 `tar`를 `age -r`에 파이프로 바로 넘겨 평문 tar를 디스크에 두지 않고, 머리글을 본 뒤 `engram-export.tar.age` 하나를 덮어쓴다. 날짜별로 쌓지 않으므로 지운 원문은 다음 사본부터 없다. 드라이브의 휴지통과 판 기록은 지우지 못한다. 암호화 실패는 종료 코드 4, 사본 폴더 실패는 5다. 로그는 `~/engram/logs/engram-export.log`에 한 줄씩 남는다. `engram-prune --drive`는 이 사본을 `UNTOUCHED`로만 찍고 지우지 않는다.
+
+```bash
+ENGRAM_DRIVE_DIR=<사본 폴더> bin/engram-export.sh
+```
+
+매일 03:47에 돌리려면 견본 `launchd/com.example.engram-export.plist`를 설치한다. 덤프(매시 :07), 정리(매시 :17), 복원 점검(04:30)과 겹치지 않는 시각이다. 먼저 견본의 `ENGRAM_DRIVE_DIR` 자리표시를 사본 폴더로 바꾸고, 설정 `[export] dir`이 동기화되는 폴더 밖인지 본다. 다음 날 `state_dir/last-export.json`과 로그 한 줄로 첫 실행을 본다.
+
+```sh
+me=$(id -un)
+sed -e "s#/Users/YOURNAME#$HOME#g" -e "s#com\.example\.#com.$me.#g" launchd/com.example.engram-export.plist > ~/Library/LaunchAgents/com.$me.engram-export.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.$me.engram-export.plist
+```
+
+되돌리려면 작업을 내리고 plist를 지운다. 내보낸 폴더와 사본은 그대로 남는다.
+
+```sh
+launchctl bootout gui/$(id -u)/com.$(id -un).engram-export
+rm ~/Library/LaunchAgents/com.$(id -un).engram-export.plist
+```
+
+## 스킬
+
+절차는 스킬이다. 봇 이름은 소유자가 아니다. 스킬을 붙인 봇은 같은 계약을 쓴다.
+
+| 스킬 | 하는 일 |
+|---|---|
+| `skills/engram-record` | 원문, 항목, 프로젝트 행 |
+| `skills/engram-capture` | 접수 API 하나, 즉시 저장 |
+| `skills/engram-triage` | 저녁 질문 |
+| `skills/engram-calendar` | 캘린더와 맞추기 |
+| `skills/engram-cli` | 오늘 할 일과 프로젝트 보기, 남기기, 바꾸기 |
+| `skills/engram-today` | 봇이 오늘 할 일을 묻고, 말을 남기고, "2번 끝"처럼 바꾸는 법 |
+| `skills/engram-work` | 작업판에서 일을 만들고 잡고 기록하고 끝내는 법 |
+| `skills/engram-mcp` | 읽기 전용 MCP 다섯 도구 |
+| `skills/engram-vector` | 키워드와 벡터를 한 검색으로 |
+
+`engram-calendar`는 아직 계약만 있다. 구현 상태는 각 `SKILL.md` 제목 아래 `상태:` 줄에 적는다.
+
+Cursor에서는 이 폴더를 프로젝트 스킬로 붙인다. 다른 봇은 같은 `SKILL.md` 경로를 읽게 하면 된다. 봇마다 사본을 만들지 않는다.
+
+## 지금 도구가 하는 일
+
+로컬 Postgres에 붙어서 노트를 읽고 쓴다. 쓰기는 127.0.0.1만 받는다. 데이터베이스 이름은 `knowledge`다.
+
+다른 사이트의 페이지가 브라우저로 보낸 요청은 `403 bad_host`·`bad_origin`으로 막는다. `Origin`이 붙은 요청과, 브라우저가 `Sec-Fetch-Site`로 다른 사이트에서 왔다고 알린 요청(`<img>`·`<script>`로 보낸 GET처럼 `Origin`이 없는 것)이 `bad_origin`이다. 봇·CLI·curl과 127.0.0.1로 연 화면은 지난다. 127.0.0.1·localhost 말고 받을 이름(예: `tailscale serve`로 붙는 이 맥의 이름)은 `config/engram.toml`의 `engram_allowed_hosts`에 적는다.
+
+상태 화면의 tailnet 쪽(`[status] tailnet = true`)은 지금 묶인 tailscale IPv4와 `engram_allowed_hosts`의 이름(예: MagicDNS 이름)만 Host·Origin으로 받는다. 다른 이름은 127.0.0.1 쪽과 같은 403이다.
+
+## 라이선스
+
+MIT(`LICENSE`). 함께 실은 글꼴과 아이콘은 각자의 라이선스를 따른다: Pretendard와 나눔명조(`engram/static/LICENSE-pretendard.txt`, `engram/static/LICENSE-nanum-myeongjo.txt`, `crates/engram-compile/fonts/LICENSE-nanum.txt`), Lucide 아이콘(`engram/static/LICENSE-lucide.txt`).
