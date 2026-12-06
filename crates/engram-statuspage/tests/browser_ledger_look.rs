@@ -88,6 +88,10 @@ fn routes() -> Routes {
         .set(prev_api(), json!({"total": {"income": 0, "expense": 60000, "net": -60000}}))
         .set("/ledger/txn?id=1", txn(1, "posted", "동네 마트", "E.FOOD", 12000))
         .set(
+            "/ledger/find?limit=200&min=10000",
+            json!({"rows": [txn(4, "posted", "ATM", "E.FOOD", 50000), txn(1, "posted", "동네 마트", "E.FOOD", 12000)], "more": true}),
+        )
+        .set(
             "/ledger/accounts?archived=1",
             json!([
                 {"code": "A.BANK", "name": "생활 통장", "type": "asset", "institution": "은행", "lines": 40, "archived": false},
@@ -160,6 +164,7 @@ fn ledger_controls_follow_the_shared_look() {
         ("home", "/ledger"),
         ("txn", "/ledger/txn/1"),
         ("accounts", "/ledger/accounts"),
+        ("find", "/ledger/find?min=10000"),
     ]
     .into_iter()
     .map(|(k, path)| (k, path, w.body(path)))
@@ -421,4 +426,47 @@ fn ledger_review_rule_and_add_requests() {
         "내역 추가 요청",
     );
     a.check(&mut c, "내역 추가");
+}
+
+/// 찾기 화면(/ledger/find): 거름이 없으면 안내만, 찾으면 달마다 묶고 건수와 들어온 돈, 나간 돈을 보인다.
+/// 잘렸으면 좁혀 달라고 하고, 칸 꼴이 틀리면(API 400) 그 사정과 넣은 값을 그대로 둔다. 내역 화면에 찾기 칸이 있다.
+#[test]
+fn ledger_find_page() {
+    let w =
+        Web::start(routes().set("/ledger/find?limit=200&q=%EB%A7%88%ED%8A%B8&from=2026-01-01", json!({"rows": [], "more": false})).fail(
+            "/ledger/find?limit=200&min=abc",
+            400,
+            json!({"error": "bad_request", "detail": "min 는 0 이상 금액"}),
+        ));
+    let home = w.body("/ledger");
+    assert!(home.contains(r#"<form class="lq" method="get" action="/ledger/find" role="search">"#), "내역 화면에 찾기 칸이 없다");
+
+    let blank = w.body("/ledger/find");
+    assert!(blank.contains(r#"<form class="lfind card" method="get" action="/ledger/find""#), "{blank}");
+    assert!(blank.contains("숫자만 넣으면 그 금액인 거래도 찾아요"), "{blank}");
+    assert!(blank.contains(r#"<details class="lmore">"#), "거름이 없으면 자세한 칸은 접힌다");
+    assert!(blank.contains(r#"<a href="/ledger" class="on" aria-current="page">내역</a>"#), "찾기는 내역 탭 아래");
+    assert!(blank.contains(r#"<option value="E.FOOD">식비</option>"#), "계정 고르기");
+
+    let got = w.body("/ledger/find?min=10000");
+    for want in [
+        "<b>2건</b>",
+        r#"나간 돈 <span class="amt out">-62,000</span>"#,
+        r#"<details class="lmore" open>"#,
+        "앞의 2건만 보여요",
+        r#"<h2 class="lh">2026년 11월</h2>"#,
+        r#"href="/ledger/txn/4""#,
+        r#"href="/ledger/txn/1""#,
+        r#"name="min" value="10000""#,
+    ] {
+        assert!(got.contains(want), "{want}: {got}");
+    }
+    assert_eq!(got.matches(r#"<h2 class="lh">"#).count(), 1, "같은 달은 한 묶음");
+
+    let none = w.body("/ledger/find?q=%EB%A7%88%ED%8A%B8&from=2026-01-01");
+    assert!(none.contains("찾은 내역이 없어요") && none.contains(r#"name="q" value="마트""#), "{none}");
+    assert!(!none.contains("들어온 돈"), "합이 0 인 쪽은 적지 않는다");
+
+    let bad = w.body("/ledger/find?min=abc");
+    assert!(bad.contains("칸을 확인해 주세요") && bad.contains(r#"name="min" value="abc""#), "{bad}");
 }

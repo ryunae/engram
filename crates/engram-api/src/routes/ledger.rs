@@ -42,6 +42,7 @@ pub fn reads<'a>(a: &'a Arc<App>, path: &str, q: &'a Q) -> Option<Job<'a>> {
     Some(match path {
         "/ledger/txns" => Box::pin(a.ledger_txns(q)),
         "/ledger/txn" => Box::pin(a.ledger_txn(q)),
+        "/ledger/find" => Box::pin(a.ledger_find(q)),
         "/ledger/accounts" => Box::pin(a.ledger_accounts(q)),
         "/ledger/entities" => Box::pin(a.ledger_entities(q)),
         "/ledger/periods" => Box::pin(a.ledger_periods(q)),

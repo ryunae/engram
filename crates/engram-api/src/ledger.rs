@@ -88,6 +88,63 @@ impl App {
         .await
     }
 
+    /// 거래 찾기. `q`(거래처·메모·계정 이름, 숫자만이면 금액도), `from`·`to`(날짜), `account`(계정 코드),
+    /// `min`·`max`(금액, 원), `state`, `limit`(기본 200, 최대 1000). 거름이 하나도 없으면 400. 답은 `{rows, more}`.
+    pub async fn ledger_find(&self, q: &Q) -> R {
+        let text = first(q, "q").map(str::trim).filter(|s| !s.is_empty());
+        if text.is_some_and(|s| s.chars().count() > 100) {
+            return Err(bad("q 는 100자까지"));
+        }
+        let day = |k: &str| match first(q, k).filter(|s| !s.is_empty()) {
+            None => Ok(None),
+            some => need_day(some, k).map(Some),
+        };
+        let (from, to) = (day("from")?, day("to")?);
+        if let (Some(f), Some(t)) = (from, to)
+            && f > t
+        {
+            return Err(bad("from 이 to 보다 늦음"));
+        }
+        let won = |k: &str| -> R<Option<i64>> {
+            match first(q, k).map(|s| s.trim().replace(',', "")).filter(|s| !s.is_empty()) {
+                None => Ok(None),
+                Some(s) => s
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|n| (0..=100_000_000_000_000).contains(n))
+                    .map(Some)
+                    .ok_or_else(|| bad(format!("{k} 는 0 이상 금액"))),
+            }
+        };
+        let (min, max) = (won("min")?, won("max")?);
+        if let (Some(a), Some(b)) = (min, max)
+            && a > b
+        {
+            return Err(bad("min 이 max 보다 큼"));
+        }
+        let account = first(q, "account").filter(|s| !s.is_empty());
+        let state = first(q, "state").filter(|s| !s.is_empty());
+        if state.is_some_and(|s| !STATES.contains(&s)) {
+            return Err(bad("state 는 draft, posted, void"));
+        }
+        if text.is_none() && from.is_none() && to.is_none() && account.is_none() && min.is_none() && max.is_none() && state.is_none() {
+            return Err(bad("찾을 거름이 없음(q, from, to, account, min, max, state)"));
+        }
+        let limit = need_limit(q, 200, 1000, "limit")?;
+        let n = |v: Option<i64>| v.map_or("null".to_owned(), |n| n.to_string());
+        self.sj(&format!(
+            "select ledger.txn_find({}, {}::date, {}::date, {}, {}, {}, {}, {limit})",
+            lit_opt(text),
+            lit_opt(from),
+            lit_opt(to),
+            lit_opt(account),
+            n(min),
+            n(max),
+            lit_opt(state)
+        ))
+        .await
+    }
+
     pub async fn ledger_txn(&self, q: &Q) -> R {
         let out = self.sj(&format!("select coalesce(ledger.txn_get({}), 'null'::jsonb)", need_id(q)?)).await?;
         if out == Value::Null { Err(crate::fail::reject("not_found")) } else { Ok(out) }

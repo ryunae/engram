@@ -933,3 +933,100 @@ fn ledger_inbox_and_unverified() {
     let (_, integ) = get("/ledger/integrity", &me);
     assert_eq!(integ["ok"], json!(true), "{integ}");
 }
+
+/// 거래 찾기(`/ledger/find`): 거래처·메모·계정 이름·금액 글자, 기간, 계정, 금액 범위(부가세 줄 빼고), 상태, 잘림 표시.
+#[test]
+fn ledger_find_by_text_amount_period_and_account() {
+    let db = TestDb::migrated("ledger_find");
+    let tmp = Tmp::new("ledger_find");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let me = make(&db, 1, "user", &["owner"]);
+    let bot = make(&db, 2, "mybot", &["read", "work", "ledger"]);
+    let reader = make(&db, 3, "mybot", &["read", "work"]);
+    let get = |path: &str, auth: &str| api.call("GET", path, None, &[("Authorization", auth)]);
+    let post = |path: &str, body: Value, auth: &str| api.call("POST", path, Some(&body), &[("Authorization", auth)]);
+    // 주소 칸의 한글은 %XX 로
+    let enc = |s: &str| {
+        s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>()
+    };
+
+    for (code, name, ty) in [
+        ("BANK-A", "생활 통장", "asset"),
+        ("EXP.FOOD", "식비", "expense"),
+        ("EXP.SAAS", "구독", "expense"),
+        ("INC.SALES", "매출", "income"),
+    ] {
+        assert_eq!(post("/ledger/account", json!({"code": code, "name": name, "type": ty}), &me).0, 200);
+    }
+    assert_eq!(post("/ledger/account", json!({"code": "VAT-IN", "name": "부가세대급금", "type": "asset", "vat": "input"}), &me).0, 200);
+    let put = |b: Value| -> i64 {
+        let (st, d) = post("/ledger/draft", b, &me);
+        assert_eq!(st, 200, "{d}");
+        d["id"].as_i64().unwrap()
+    };
+    let t1 = put(
+        json!({"date": "2026-01-05", "account": "BANK-A", "category": "EXP.FOOD", "amount": -12000, "counterparty": "동네 마트", "memo": "장보기"}),
+    );
+    let t2 = put(
+        json!({"date": "2026-02-10", "account": "BANK-A", "category": "EXP.SAAS", "amount": -33000, "vat": 3000, "counterparty": "OBSIDIAN"}),
+    );
+    let t3 = put(
+        json!({"date": "2026-03-01", "account": "BANK-A", "category": "INC.SALES", "amount": 1500000, "counterparty": "회사", "memo": "1월 급여"}),
+    );
+    let t4 = put(json!({"date": "2026-03-02", "account": "BANK-A", "category": "EXP.FOOD", "amount": -4500, "counterparty": "동네 마트"}));
+    let (st, p) = post("/ledger/post", json!({"ids": [t2, t3, t4]}), &me);
+    assert_eq!(st, 200, "{p}");
+    let (_, v4) = get(&format!("/ledger/txn?id={t4}"), &me);
+    let (st, vd) = post("/ledger/void", json!({"id": t4, "expected_version": v4["version"], "reason": "중복"}), &me);
+    assert_eq!(st, 200, "{vd}");
+
+    let ids = |path: &str| -> Vec<i64> {
+        let (st, v) = get(path, &me);
+        assert_eq!(st, 200, "{path}: {v}");
+        v["rows"].as_array().unwrap().iter().map(|t| t["id"].as_i64().unwrap()).collect()
+    };
+    // 글자: 거래처, 대소문자 무시, 메모, 계정 이름. 새 날부터
+    assert_eq!(ids(&format!("/ledger/find?q={}", enc("마트"))), [t4, t1]);
+    assert_eq!(ids("/ledger/find?q=obsidian"), [t2]);
+    assert_eq!(ids(&format!("/ledger/find?q={}", enc("급여"))), [t3]);
+    assert_eq!(ids(&format!("/ledger/find?q={}", enc("식비"))), [t4, t1]);
+    // 숫자만이면 금액도(쉼표 무시). 부가세 줄 금액으로는 찾지 않는다
+    assert_eq!(ids("/ledger/find?q=12000"), [t1]);
+    assert_eq!(ids(&format!("/ledger/find?q={}", enc("12,000"))), [t1]);
+    assert_eq!(ids("/ledger/find?q=3000"), Vec::<i64>::new());
+    // 기간(양 끝 포함), 계정, 상태
+    assert_eq!(ids("/ledger/find?from=2026-02-01&to=2026-03-01"), [t3, t2]);
+    assert_eq!(ids("/ledger/find?account=EXP.SAAS"), [t2]);
+    assert_eq!(ids("/ledger/find?state=void"), [t4]);
+    assert_eq!(ids("/ledger/find?state=draft"), [t1]);
+    // 금액 범위: 줄 금액의 절댓값, 부가세 줄(3,000)은 빼고
+    assert_eq!(ids("/ledger/find?min=3000&max=5000"), [t4]);
+    assert_eq!(ids(&format!("/ledger/find?min={}", enc("10,000"))), [t3, t2, t1]);
+    assert_eq!(ids(&format!("/ledger/find?q={}&min=10000", enc("마트"))), [t1]);
+    // 잘림: limit 보다 많으면 more
+    let (_, v) = get(&format!("/ledger/find?q={}&limit=1", enc("마트")), &me);
+    assert_eq!((v["rows"].as_array().unwrap().len(), v["more"].as_bool()), (1, Some(true)), "{v}");
+    let (_, v) = get(&format!("/ledger/find?q={}", enc("마트")), &me);
+    assert_eq!(v["more"].as_bool(), Some(false), "{v}");
+    // 줄·영수증을 목록과 같은 꼴로 싣는다
+    let (_, v) = get("/ledger/find?q=obsidian", &me);
+    assert_eq!(v["rows"][0]["lines"].as_array().map(Vec::len), Some(3), "{v}");
+    // 틀린 칸은 400, 거름이 없어도 400
+    for bad in [
+        "/ledger/find",
+        "/ledger/find?q=%20",
+        "/ledger/find?from=2026-03-01&to=2026-02-01",
+        "/ledger/find?from=2026-02-30",
+        "/ledger/find?min=abc",
+        "/ledger/find?min=-1",
+        "/ledger/find?min=5000&max=10",
+        "/ledger/find?state=x",
+    ] {
+        assert_eq!(get(bad, &me).0, 400, "{bad}");
+    }
+    // 읽기는 ledger 범위(봇도), read 토큰은 못 본다
+    assert_eq!(get("/ledger/find?q=obsidian", &bot).0, 200);
+    assert_eq!(err(&get("/ledger/find?q=obsidian", &reader).1), Some("token_scope"));
+}
