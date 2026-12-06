@@ -273,7 +273,7 @@ Personal notes, passwords, backups, logs, cloud paths and host names are never c
 | `/bots`, `/bots/<label>` | What each bot did that day, and one bot's last 7 days |
 | `/routines` | Routine settings |
 | `/ai` | Which AI is assigned to each seat and this month's API cost (module `agent`) |
-| `/ledger` | Ledger: entries, review, inbox, statistics, closing, balances, accounts. Owner device only (module `ledger`) |
+| `/ledger` | Ledger: entries, search, review, inbox, statistics, closing, balances, accounts. Owner device only (module `ledger`) |
 | `/status`, `/status.json` | System: status, backups, restore check |
 | `/calendar.ics` | Read-only iCalendar feed of events |
 

@@ -1,4 +1,4 @@
-//! 모듈 장부(`ledger`)의 화면: `/ledger`(입력), `/ledger/review`, `/ledger/inbox`(받은 내역), `/ledger/report`, `/ledger/close`, `/ledger/balances`, `/ledger/accounts`, `/ledger/txn/<번호>`.
+//! 모듈 장부(`ledger`)의 화면: `/ledger`(입력), `/ledger/review`, `/ledger/inbox`(받은 내역), `/ledger/report`, `/ledger/close`, `/ledger/balances`, `/ledger/accounts`, `/ledger/find`(찾기), `/ledger/txn/<번호>`.
 //!
 //! 장부는 주인 기기(고칠 수 있는 기기)에서만 보인다. API 는 소유자 토큰으로 읽는다(`Ops::call_owner`, ledger 범위는 owner 만 품는다).
 //! 토큰이 없거나 모자라면(401·403) 그 사정을 적은 화면을 낸다.
@@ -13,6 +13,7 @@ enum Page<'a> {
     Close,
     Balances,
     Accounts,
+    Find,
     Txn(&'a str),
 }
 
@@ -25,6 +26,7 @@ pub(super) fn route(c: &Ctx<'_>, path: &str) -> Option<R<Out>> {
         "/ledger/close" => Page::Close,
         "/ledger/balances" => Page::Balances,
         "/ledger/accounts" => Page::Accounts,
+        "/ledger/find" => Page::Find,
         _ => Page::Txn(id_in(path, "/ledger/txn/")?),
     };
     Some(ledger(c, page))
@@ -185,6 +187,30 @@ fn ledger_page(c: &Ctx<'_>, page: Page<'_>) -> R<Out> {
             ])?;
             shown(200, "회계 잔액", pages::ledger_balances(at(&got, "rows")?, now, waiting_of(&got)?)?)
         }
+        Page::Find => {
+            let f = find_of(c.qs);
+            let got = fetch_concurrently(jobs![
+                "accounts" => || api("/ledger/accounts?archived=1"),
+                "waiting" => || api("/ledger/txns?waiting=1&limit=1000"),
+            ])?;
+            // 칸 꼴이 틀리면(API 400) 빈 결과 대신 그 사정을 적는다
+            let got_find = if f.any() {
+                match api(&find_api(&f)) {
+                    Ok(v) => Some(v),
+                    Err(Stop::Api(Status::Code(400), _)) => None,
+                    Err(other) => return Err(other),
+                }
+            } else {
+                None
+            };
+            let found = match (&got_find, f.any()) {
+                (Some(v), _) => pages::Found::Got(v),
+                (None, true) => pages::Found::Bad,
+                (None, false) => pages::Found::None,
+            };
+            let body = pages::ledger_find(&f, found, at(&got, "accounts")?, waiting_of(&got)?)?;
+            shown(200, "회계 찾기", body)
+        }
         Page::Accounts => {
             let got = fetch_concurrently(jobs![
                 "accounts" => || api("/ledger/accounts?archived=1"),
@@ -193,4 +219,26 @@ fn ledger_page(c: &Ctx<'_>, page: Page<'_>) -> R<Out> {
             shown(200, "회계 계정", pages::ledger_accounts(at(&got, "accounts")?, waiting_of(&got)?)?)
         }
     }
+}
+
+/// 주소의 찾기 칸. 앞뒤 빈칸을 빼고, 너무 긴 글은 자른다(API 가 꼴을 다시 본다).
+fn find_of(qs: &Qs) -> pages::LedgerFind {
+    let one = |k: &str, top: usize| first(qs, k).map(|s| s.trim().chars().take(top).collect::<String>()).unwrap_or_default();
+    pages::LedgerFind {
+        q: one("q", 100),
+        from: one("from", 10),
+        to: one("to", 10),
+        account: one("account", 80),
+        min: one("min", 20),
+        max: one("max", 20),
+        state: one("state", 10),
+    }
+}
+
+/// 찾기 칸으로 만든 API 주소. 빈 칸은 넣지 않는다.
+fn find_api(f: &pages::LedgerFind) -> String {
+    let all =
+        [("q", &f.q), ("from", &f.from), ("to", &f.to), ("account", &f.account), ("min", &f.min), ("max", &f.max), ("state", &f.state)];
+    let pairs: Vec<(&str, &str)> = all.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (*k, v.as_str())).collect();
+    format!("/ledger/find?limit=200&{}", urlencode(&pairs))
 }

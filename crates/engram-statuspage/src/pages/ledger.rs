@@ -1,7 +1,7 @@
 //! 장부(`/ledger`, 모듈 ledger) 화면. 가계부처럼 적고(날짜·금액·통장/카드·분류), 저장은 복식(API 가 줄 둘로 바꾼다).
 //!
 //! 화면 여섯: 입력(`/ledger`), 검토(`/ledger/review`), 보고서(`/ledger/report`), 마감(`/ledger/close`), 잔액(`/ledger/balances`),
-//! 계정(`/ledger/accounts`)과
+//! 계정(`/ledger/accounts`), 찾기(`/ledger/find`)와
 //! 거래 하나(`/ledger/txn/<번호>`). 동작은 ledger.js 가 `POST /ledger/act` 로 보낸다(`edits::ledger_act`).
 //! 장부는 주인 기기에서만 보이고, 금액은 이 화면 밖(대시보드, 로그)에 내지 않는다.
 
@@ -321,7 +321,7 @@ pub fn ledger_home(
         String::new()
     };
     Ok(format!(
-        r#"{}<div class="lsheet fields lhome" data-picks="{}">{waiting_note}<div class="lgrid"><section class="lmain"><div class="lmrow">{}<button type="button" class="pri lgo" data-go="ladd">내역 추가</button></div>{}<h2 class="lh">이번 달 내역</h2>{list}</section><aside class="lside">{}</aside></div></div>"#,
+        r#"{}<div class="lsheet fields lhome" data-picks="{}">{waiting_note}<div class="lgrid"><section class="lmain"><div class="lmrow">{}<button type="button" class="pri lgo" data-go="ladd">내역 추가</button></div>{}<div class="lhrow"><h2 class="lh">이번 달 내역</h2><form class="lq" method="get" action="/ledger/find" role="search"><input type="search" name="q" maxlength="100" placeholder="내역 찾기" aria-label="내역 찾기"></form></div>{list}</section><aside class="lside">{}</aside></div></div>"#,
         head("/ledger", waiting),
         picks_json(accounts, entities)?,
         month_bar("/ledger", month),
@@ -1467,4 +1467,123 @@ mod tests {
         let empty = ledger_accounts(&j("[]"), 0).unwrap();
         assert!(empty.contains("계정이 없어요"), "{empty}");
     }
+}
+
+/// 찾기 화면의 거름 값(주소의 칸 그대로). 화면이 칸을 다시 채우고, API 주소를 만든다.
+#[derive(Default)]
+pub struct LedgerFind {
+    pub q: String,
+    pub from: String,
+    pub to: String,
+    pub account: String,
+    pub min: String,
+    pub max: String,
+    pub state: String,
+}
+
+impl LedgerFind {
+    /// 거름이 하나라도 있는지.
+    pub fn any(&self) -> bool {
+        [&self.q, &self.from, &self.to, &self.account, &self.min, &self.max, &self.state].iter().any(|s| !s.is_empty())
+    }
+}
+
+/// 찾기 칸의 계정 고르기: 「모든 계정」과 보류를 뺀 계정(보관한 것도), 종류마다.
+fn find_account_select(accounts: &Value, on: &str) -> R<String> {
+    let mut groups = String::new();
+    for (t, name) in TYPE_NAMES {
+        let opts: String = items(accounts)?
+            .iter()
+            .filter(|a| sk(a, "type") == t && !sk(a, "code").ends_with(HOLD_SUFFIX))
+            .map(|a| {
+                let off = if truthy(get(a, "archived").unwrap_or(&Value::Null)) { " (보관)" } else { "" };
+                option(sk(a, "code"), &format!("{}{off}", sk(a, "name")), sk(a, "code") == on, "")
+            })
+            .collect();
+        if !opts.is_empty() {
+            groups += &format!(r#"<optgroup label="{name}">{opts}</optgroup>"#);
+        }
+    }
+    Ok(format!(r#"<label>계정<select name="account"><option value="">모든 계정</option>{groups}</select></label>"#))
+}
+
+/// 찾기 화면에 보일 결과.
+pub enum Found<'a> {
+    /// 거름이 없다(안내만).
+    None,
+    /// 칸 꼴이 틀렸다(API 400).
+    Bad,
+    /// `/ledger/find` 의 답(`{rows, more}`).
+    Got(&'a Value),
+}
+
+/// 찾기 화면: 거름 칸과 찾은 거래(달마다 묶음).
+pub fn ledger_find(f: &LedgerFind, found: Found<'_>, accounts: &Value, waiting: usize) -> R<String> {
+    let states: String = [("", "모든 상태"), ("posted", "확정"), ("draft", "임시"), ("void", "취소")]
+        .iter()
+        .map(|(v, t)| option(v, t, f.state == *v, ""))
+        .collect();
+    let more_on = [&f.from, &f.to, &f.account, &f.min, &f.max, &f.state].iter().any(|s| !s.is_empty());
+    let form = format!(
+        r#"<form class="lfind card" method="get" action="/ledger/find" role="search" autocomplete="off"><h2>찾기</h2>
+<div class="lqrow"><label>찾을 말<input type="search" name="q" value="{}" maxlength="100" placeholder="거래처, 메모, 분류, 금액"></label><button type="submit" class="pri">찾기</button></div>
+<details class="lmore"{}><summary>기간, 금액, 계정, 상태</summary>
+<div class="lrange"><label>시작일<input name="from" value="{}" pattern="\d{{4}}-\d{{2}}-\d{{2}}" placeholder="YYYY-MM-DD"></label><label>종료일<input name="to" value="{}" pattern="\d{{4}}-\d{{2}}-\d{{2}}" placeholder="YYYY-MM-DD"></label></div>
+<div class="lrange"><label>최소 금액<input name="min" value="{}" inputmode="numeric" pattern="[0-9,]*" placeholder="0"></label><label>최대 금액<input name="max" value="{}" inputmode="numeric" pattern="[0-9,]*" placeholder="0"></label></div>
+{}<label>상태<select name="state">{states}</select></label>
+<a class="lclear" href="/ledger/find">모두 지우기</a></details></form>"#,
+        e(&f.q),
+        if more_on { " open" } else { "" },
+        e(&f.from),
+        e(&f.to),
+        e(&f.min),
+        e(&f.max),
+        find_account_select(accounts, &f.account)?,
+    );
+    let main = match found {
+        Found::None => r#"<p class="m">거래처, 메모, 금액, 기간, 계정으로 찾아요. 숫자만 넣으면 그 금액인 거래도 찾아요.</p>"#.to_owned(),
+        Found::Bad => r#"<p class="lnote bad">칸을 확인해 주세요. 날짜는 YYYY-MM-DD, 금액은 숫자로, 시작일은 종료일보다 앞, 최소 금액은 최대 금액보다 작게 넣어요.</p>"#.to_owned(),
+        Found::Got(got) => {
+            let rows = items(get(got, "rows")?)?;
+            let more = truthy(get(got, "more").unwrap_or(&Value::Null));
+            if rows.is_empty() {
+                r#"<p class="m">찾은 내역이 없어요</p>"#.to_owned()
+            } else {
+                let (mut inflow, mut outflow) = (0i128, 0i128);
+                let mut out = String::new();
+                let mut month = "";
+                let mut list = String::new();
+                for t in rows {
+                    let r = row_of(t)?;
+                    if sk(t, "state") != "void" && !r.transfer {
+                        if r.amount > 0 { inflow += r.amount } else { outflow += r.amount }
+                    }
+                    let m = sk(t, "date").get(..7).unwrap_or("");
+                    if m != month {
+                        if !list.is_empty() {
+                            out += &format!(r#"<ul class="ltxs">{list}</ul>"#);
+                            list.clear();
+                        }
+                        out += &format!(r#"<h2 class="lh">{}</h2>"#, e(&month_label(m)));
+                        month = m;
+                    }
+                    list += &txn_li(t, "", "")?;
+                }
+                out += &format!(r#"<ul class="ltxs">{list}</ul>"#);
+                let cut = if more { format!(r#"<p class="lnote">앞의 {}건만 보여요. 거름을 더 좁혀 주세요.</p>"#, rows.len()) } else { String::new() };
+                let mut sums = String::new();
+                if inflow != 0 {
+                    sums += &format!("<span>들어온 돈 {}</span>", signed(inflow));
+                }
+                if outflow != 0 {
+                    sums += &format!("<span>나간 돈 {}</span>", signed(outflow));
+                }
+                format!(r#"{cut}<p class="lfound"><b>{}건</b>{sums}</p>{out}"#, rows.len())
+            }
+        }
+    };
+    Ok(format!(
+        r#"{}<div class="lsheet fields lfindp"><div class="lgrid"><section class="lmain">{main}</section><aside class="lside">{form}</aside></div></div>"#,
+        head("/ledger", waiting)
+    ))
 }
