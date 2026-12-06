@@ -176,8 +176,10 @@ fn ledger_page(c: &Ctx<'_>, page: Page<'_>) -> R<Out> {
                     .find(|m| *m < this_month)
                     .unwrap_or_else(|| this_month.clone()),
             };
-            let check = api(&format!("/ledger/lock-check?month={m}"))?;
-            let body = pages::ledger_close(&m, periods, &check, at(&got, "integrity")?, waiting_of(&got)?)?;
+            let (check, posted) = (format!("/ledger/lock-check?month={m}"), format!("/ledger/txns?month={m}&state=posted&limit=1"));
+            let more = fetch_concurrently(jobs!["check" => || api(&check), "posted" => || api(&posted)])?;
+            let posted = !items(at(&more, "posted")?)?.is_empty();
+            let body = pages::ledger_close(&m, periods, at(&more, "check")?, at(&got, "integrity")?, posted, waiting_of(&got)?)?;
             shown(200, "회계 마감", body)
         }
         Page::Balances => {
@@ -214,9 +216,10 @@ fn ledger_page(c: &Ctx<'_>, page: Page<'_>) -> R<Out> {
         Page::Accounts => {
             let got = fetch_concurrently(jobs![
                 "accounts" => || api("/ledger/accounts?archived=1"),
+                "entities" => || api("/ledger/entities"),
                 "waiting" => || api("/ledger/txns?waiting=1&limit=1000"),
             ])?;
-            shown(200, "회계 계정", pages::ledger_accounts(at(&got, "accounts")?, waiting_of(&got)?)?)
+            shown(200, "회계 계정", pages::ledger_accounts(at(&got, "accounts")?, at(&got, "entities")?, waiting_of(&got)?)?)
         }
     }
 }

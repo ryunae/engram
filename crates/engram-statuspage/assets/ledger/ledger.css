@@ -161,8 +161,8 @@ form.lopen .msg{grid-column:1 / -1}
 .lrules .lw small{color:var(--text-2);font-size:var(--fs-xs)}
 /* 계정 화면과 고르기 칸의 새 계정 칸 */
 .laccs{list-style:none;margin:0;padding:0;display:grid}
-.lacc{border-bottom:1px solid var(--line-1)}
-.lacc:last-child{border-bottom:0}
+.lacc,.lent{border-bottom:1px solid var(--line-1)}
+.lacc:last-child,.lent:last-child{border-bottom:0}
 .lah{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--sp-2);min-height:52px;padding:var(--sp-1) 0}
 .lah .lw{display:grid;min-width:0}
 .lah .lw b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -174,14 +174,19 @@ button.licon{display:inline-flex;align-items:center;justify-content:center;width
 .laccoff summary::-webkit-details-marker{display:none}
 .laccoff summary h2{display:inline-flex;align-items:center;min-height:var(--ctl);margin:0}
 .laccoff[open] summary{margin:0 0 var(--sp-2)}
-form.laccnew,form.laccf,.lnewacc{display:grid;gap:var(--sp-3);margin:0}
-:is(form.laccnew,form.laccf,.lnewacc) label{display:grid;gap:var(--sp-1);font-size:var(--fs-s);color:var(--text-2)}
-:is(form.laccnew,form.laccf,.lnewacc) :is(input,select){width:100%}
-:is(form.laccnew,form.laccf,.lnewacc) :is(.acts,.sub){margin:0}
+form.laccnew,form.lentnew,form.laccf,.lnewacc{display:grid;gap:var(--sp-3);margin:0}
+:is(form.laccnew,form.lentnew,form.laccf,.lnewacc) label{display:grid;gap:var(--sp-1);font-size:var(--fs-s);color:var(--text-2)}
+:is(form.laccnew,form.lentnew,form.laccf,.lnewacc) :is(input,select){width:100%}
+:is(form.laccnew,form.lentnew,form.laccf,.lnewacc) :is(.acts,.sub){margin:0}
 form.laccf{padding:var(--sp-3);margin:0 0 var(--sp-3);border-radius:var(--r-m);background:var(--fill-1)}
 .lnewacc{grid-column:1 / -1;padding:var(--sp-3);border-radius:var(--r-m);background:var(--fill-1)}
 @media (min-width:768px){form.laccf,.lnewacc{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}:is(form.laccf,.lnewacc) :is(.acts,.sub,.msg){grid-column:1 / -1}}
 @media (max-width:1199px){.laccounts .lside{order:-1}}
+form.lentnew{padding:var(--sp-3) 0 0;margin:var(--sp-3) 0 0;border-top:1px solid var(--line-1)}
+form.lentnew h3{margin:0}
+/* 계정이 없는 첫 화면: 한 줄 설명과 시작 세트 단추 하나 */
+.lstart{display:grid;gap:var(--sp-3);max-width:var(--entry-w,760px)}
+.lstart :is(h2,p){margin:0}
 /* 받은 내역: 결제수단 연결 줄과 받은 줄 */
 .linst{list-style:none;margin:0;padding:0;display:grid}
 .linst li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;align-items:end;gap:var(--sp-2);padding:var(--sp-2) 0;border-bottom:1px solid var(--line-1)}
