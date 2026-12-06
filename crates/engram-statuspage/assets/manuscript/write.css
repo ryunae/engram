@@ -392,3 +392,7 @@ body.wfocus .wmid{max-width:680px;margin-inline:auto}
 .wread{max-width:none}
 .wpiece{break-inside:auto}
 }
+/* 빈 원고: 한 줄 설명과 「첫 장면 쓰기」 단추 하나 */
+.wfirst{display:grid;gap:var(--sp-2);justify-items:start;max-width:var(--entry-w,760px);margin:var(--sp-3) 0 0}
+.wfirst p{margin:0}
+.wfirst .said:empty{display:none}

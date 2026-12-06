@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// 원고·자료집 만들기(`pnew` + 틀 「원고」나 「자료집」)인데 `/types` 에 그 틀이 없으면 먼저 보낼 요청 `/ms/init`.
+/// 첫 이용자가 CLI 없이 화면에서 원고를 만들게 한다. `ms init` 은 없는 틀만 만들어 운영 DB(틀이 있음)에서는 부르지 않는다.
+pub fn ms_frames_first(e: &Edit, types: &dyn Fn() -> R<Value>, owner: &str) -> R<Option<Api>> {
+    let want = match (e.op.as_str(), e.changes.get("type")) {
+        ("pnew", Some(Value::Str(t))) if t == MS_BOOK || t == MS_SHELF => t.clone(),
+        _ => return Ok(None),
+    };
+    let have = items(&types()?)?.iter().any(|t| get(t, "name").is_ok_and(|n| is(n, &want)));
+    Ok((!have).then(|| ("POST", "/ms/init", Value::dict([("actor", Value::str(owner))]))))
+}
+
 /// 원고 화면에서 고치는 틀 칸. ms-set 이 props 로 옮긴다.
 pub const MS_PROPS: [&str; 12] = [
     "synopsis",
@@ -435,3 +446,34 @@ pub(super) static OPS: &[Op] = &[
         ..BASE
     },
 ];
+
+#[cfg(test)]
+mod frames_tests {
+    use super::*;
+
+    fn pnew(kind: Option<&str>) -> Edit {
+        let mut changes = Changes::new();
+        changes.insert("pname".to_owned(), Value::str("첫 원고"));
+        if let Some(k) = kind {
+            changes.insert("type".to_owned(), Value::str(k));
+        }
+        Edit { op: "pnew".to_owned(), id: Value::Null, version: Value::Null, changes, request_id: Value::Null }
+    }
+
+    #[test]
+    fn frames_come_first_only_when_missing() {
+        let none = || Ok(json::loads("[]").unwrap());
+        let both = || Ok(json::loads(r#"[{"name": "원고"}, {"name": "자료집"}]"#).unwrap());
+        let got = ms_frames_first(&pnew(Some(MS_BOOK)), &none, "user").unwrap();
+        assert_eq!(
+            got.map(|(m, p, b)| (m, p, json::dumps(&b, false, false))),
+            Some(("POST", "/ms/init", r#"{"actor": "user"}"#.to_owned()))
+        );
+        assert!(ms_frames_first(&pnew(Some(MS_SHELF)), &none, "user").unwrap().is_some());
+        assert!(ms_frames_first(&pnew(Some(MS_BOOK)), &both, "user").unwrap().is_none(), "틀이 있으면 쓰지 않는다");
+        // 보통 프로젝트와 다른 틀은 /types 를 읽지도 않는다
+        let never = || -> R<Value> { panic!("읽으면 안 된다") };
+        assert!(ms_frames_first(&pnew(None), &never, "user").unwrap().is_none());
+        assert!(ms_frames_first(&pnew(Some("루틴")), &never, "user").unwrap().is_none());
+    }
+}
