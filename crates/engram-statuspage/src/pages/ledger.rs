@@ -274,17 +274,14 @@ fn versus(now: i128, before: i128, base: &str) -> String {
 }
 
 /// 숫자 셋(수입·지출·순). `before` 는 견줄 지난달의 (수입, 지출, 부르는 말)이고, 없으면 비교 줄을 적지 않는다.
+/// 모양은 공용 숫자 칸(`stats`)이다.
 fn totals(income: i128, expense: i128, before: Option<(i128, i128, &str)>) -> String {
     let vs = |now: i128, pick: fn(i128, i128) -> i128| before.map_or(String::new(), |(i, x, base)| versus(now, pick(i, x), base));
-    format!(
-        r#"<div class="lsum"><div><small>수입</small><b class="amt in">{}</b>{}</div><div><small>지출</small><b class="amt out">{}</b>{}</div><div><small>차액</small><b class="amt">{}</b>{}</div></div>"#,
-        won(income),
-        vs(income, |i, _| i),
-        won(expense),
-        vs(expense, |_, x| x),
-        won(income - expense),
-        vs(income - expense, |i, x| i - x)
-    )
+    stats(&[
+        ("수입", format!(r#"<b class="amt in">{}</b>"#, won(income)), vs(income, |i, _| i)),
+        ("지출", format!(r#"<b class="amt out">{}</b>"#, won(expense)), vs(expense, |_, x| x)),
+        ("차액", format!(r#"<b class="amt">{}</b>"#, won(income - expense)), vs(income - expense, |i, x| i - x)),
+    ])
 }
 
 /// 입력 화면: 이 달의 합계, 적기 칸, 이 달 거래. `prev` 는 지난달 합계(`total`)를 든 답이다.

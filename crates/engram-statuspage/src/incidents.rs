@@ -7,6 +7,8 @@ use std::path::Path;
 
 use engram_core::json::Value;
 
+use crate::date::{Date, Stamp, parse_stamp};
+
 /// 파일이 커져도 끝쪽 이만큼만 본다(로그 회전은 따로).
 const TAIL_LINES: usize = 300;
 /// 화면에 보이는 기록 줄 수.
@@ -67,12 +69,70 @@ fn dict(e: &Entry) -> Value {
     ])
 }
 
-/// `(열린 장애, 최근 기록 최신순)`.
-pub fn values(state_dir: &Path) -> (Value, Value) {
+/// 상태 띠의 날 수.
+pub const DAYS: i64 = 30;
+/// 띠를 늘 그리는 출처. 기록이 없어도 「장애 없음」 띠가 보인다. 다른 출처는 기록이 있을 때만 뒤에 붙는다.
+const ALWAYS: [&str; 3] = ["pg-watchdog", "backup", "export"];
+/// 띠 하나를 펼쳤을 때 보이는 기록 줄 수.
+const STRIP_LINES: usize = 10;
+
+fn day_of(at: &str) -> Option<Date> {
+    parse_stamp(at).map(|(t, aware)| if aware { t.kst().date } else { Stamp { micros: t.micros - 9 * 3600 * 1_000_000 }.kst().date })
+}
+
+/// 출처마다 최근 `DAYS` 일(`today` 까지)의 하루 상태. 장애 줄이 있었거나 장애가 열려 있던 날은 `stop` 이다.
+/// 끝쪽 줄만 읽으니(`TAIL_LINES`) 그보다 앞서 열린 장애는 모른다.
+pub fn days(entries: &[Entry], today: Date) -> Value {
+    let first = today.plus(1 - DAYS);
+    let mut sources: Vec<&str> = ALWAYS.to_vec();
+    for x in entries {
+        if !sources.contains(&x.source.as_str()) {
+            sources.push(&x.source);
+        }
+    }
+    let strips = sources.iter().map(|src| {
+        let mine: Vec<&Entry> = entries.iter().filter(|x| x.source == *src).collect();
+        let mut bad = vec![false; DAYS as usize];
+        let mut mark = |from: Date, to: Date| {
+            for k in 0..DAYS {
+                let d = first.plus(k);
+                if d >= from && d <= to {
+                    bad[k as usize] = true;
+                }
+            }
+        };
+        let mut down: Option<Date> = None;
+        for x in &mine {
+            let Some(d) = day_of(&x.at) else { continue };
+            if x.fail {
+                mark(d, d);
+                down.get_or_insert(d);
+            } else if let Some(from) = down.take() {
+                mark(from, d);
+            }
+        }
+        if let Some(from) = down {
+            mark(from, today);
+        }
+        let lines: Vec<Value> =
+            mine.iter().rev().filter(|x| day_of(&x.at).is_some_and(|d| d >= first)).take(STRIP_LINES).map(|&x| dict(x)).collect();
+        Value::dict([
+            ("source", Value::str(*src)),
+            ("from", Value::str(first.iso())),
+            ("days", Value::List(bad.iter().map(|b| Value::str(if *b { "stop" } else { "ok" })).collect())),
+            ("open", Value::Bool(down.is_some())),
+            ("lines", Value::List(lines)),
+        ])
+    });
+    Value::List(strips.collect())
+}
+
+/// `(열린 장애, 최근 기록 최신순, 출처별 최근 날 띠)`.
+pub fn values(state_dir: &Path, today: Date) -> (Value, Value, Value) {
     let all = read(state_dir);
     let opened = Value::List(open(&all).into_iter().map(dict).collect());
     let recent = Value::List(all.iter().rev().take(SHOWN).map(dict).collect());
-    (opened, recent)
+    (opened, recent, days(&all, today))
 }
 
 #[cfg(test)]
@@ -100,6 +160,39 @@ mod tests {
     fn a_later_ok_closes_and_a_later_fail_reopens() {
         let all = entries("t\tbackup\tfail\ta\nt\tbackup\tok\tb\nt\tbackup\tfail\tc\n");
         assert_eq!(open(&all).iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), ["c"]);
+    }
+
+    /// 장애 줄이 있던 날, 장애가 열려 있던 날은 빨간 칸이다. 회복 줄만 있는 날과 창 밖의 날은 칸이 아니다.
+    #[test]
+    fn days_mark_fail_days_and_days_an_outage_stayed_open() {
+        let all = entries(
+            "2026-10-01T09:00:00+09:00\tbackup\tfail\t창 밖\n\
+             2026-10-01T10:00:00+09:00\tbackup\tok\t회복\n\
+             2026-11-28T23:50:00+09:00\tbackup\tfail\t백업 실패\n\
+             2026-11-30T01:00:00+09:00\tbackup\tok\t회복\n\
+             2026-12-07T02:00:00+09:00\tpg-watchdog\tfail\t응답 없음\n\
+             2026-12-01T00:00:00+09:00\tsync\tok\t다른 출처\n",
+        );
+        let today = Date::of("2026-12-07").unwrap();
+        let v = days(&all, today);
+        let strips = crate::v::items(&v).unwrap();
+        let src: Vec<String> = strips.iter().map(|s| crate::v::str_of(crate::v::at(s, "source").unwrap())).collect();
+        assert_eq!(src, ["pg-watchdog", "backup", "export", "sync"], "늘 그리는 셋 다음에 기록 있는 출처");
+        let bad = |k: usize| -> Vec<usize> {
+            crate::v::items(crate::v::at(&strips[k], "days").unwrap())
+                .unwrap()
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| crate::v::is(d, "stop"))
+                .map(|(i, _)| i)
+                .collect()
+        };
+        // 창 첫날은 11/8(0번), 11/28 = 20번, 11/30 = 22번, 12/7 = 29번
+        assert_eq!(bad(1), [20, 21, 22], "백업은 실패한 날부터 회복한 날까지");
+        assert_eq!(bad(0), [29], "열린 장애는 오늘까지");
+        assert!(crate::v::truthy(crate::v::at(&strips[0], "open").unwrap()));
+        assert!(bad(2).is_empty() && bad(3).is_empty());
+        assert_eq!(crate::v::items(crate::v::at(&strips[1], "lines").unwrap()).unwrap().len(), 2, "창 안의 줄만, 최신순");
     }
 
     #[test]

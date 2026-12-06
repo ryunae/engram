@@ -468,7 +468,7 @@ fn test_api_down_keeps_status_page() {
     assert_in(&body, "Engram에 연결할 수 없어요");
     let (code, body) = site.get("/status");
     assert_eq!(code, 200);
-    assert_in(&body, r#"<p class="s ok">정상</p>"#);
+    assert_in(&body, r#"<span class="hpill ok">정상</span>"#);
 }
 
 // ---- Abandoned ----

@@ -116,18 +116,10 @@ main details:not(:where(.md *))>summary::-webkit-details-marker{display:none}
 :is(details.tags,details.bot,#blank-days)>summary::before{content:"";display:inline-block;width:6px;height:6px;margin:0 var(--sp-2) 0 2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);vertical-align:.12em;transition:transform var(--t-normal) var(--ease)}
 :is(details.tags,details.bot,#blank-days)[open]>summary::before{transform:rotate(45deg)}
 .f{margin-top:2.5em;font-size:var(--fs-s);color:var(--text-2)}
-.s{font-size:var(--fs-xl);font-weight:600;margin:0}
 .ok{color:var(--ok)}
 .warn{color:var(--warn)}
 .stop{color:var(--danger)}
 /* 시스템 점검 항목: 상태 | 이름 | 값과 기준. 폰에서는 값이 아래 줄로 내려간다(아래 767px 묶음) */
-.syschk{list-style:none;margin:var(--sp-3) 0;padding:0;display:grid}
-.syschk li{display:grid;grid-template-columns:4.5em 7em minmax(0,1fr);gap:2px var(--sp-3);align-items:baseline;padding:var(--sp-2) 0;border-bottom:1px solid var(--line-1)}
-.syschk li:first-child{border-top:1px solid var(--line-1)}
-.syschk .st{font-size:var(--fs-s);font-weight:600;white-space:nowrap}
-.syschk .st .i{width:14px;height:14px;vertical-align:-.15em;margin-right:2px}
-.syschk .v{min-width:0;overflow-wrap:anywhere}
-.syschk small{display:block;color:var(--text-2);font-size:var(--fs-xs)}
 button{font:inherit;font-size:var(--fs-s);font-weight:500;min-height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m);background:transparent;color:var(--text-1);cursor:pointer}
 @media (hover:hover){button:not(.tick,.val):hover:not(:disabled){background:var(--fill-1)}}
 .scroll{overflow-x:auto}
@@ -779,8 +771,6 @@ div.qadd>form:is(.note,.add,.evadd){flex:1 1 14em;min-width:0;margin:0}
 .qseg button[aria-pressed=true]{background:var(--bg-overlay);box-shadow:0 0 0 1px var(--line-2);color:var(--text-1);font-weight:500}
 @media (max-width:767px){
 body.board main:has(.grid.daily){max-width:40rem}
-.syschk li{grid-template-columns:4.5em minmax(0,1fr)}
-.syschk .v{grid-column:1/-1}
 body.board main:has(.sheet){max-width:40rem}
 .grid.daily{display:flex;flex-direction:column}
 .grid.daily{grid-template-columns:1fr}
@@ -1183,3 +1173,40 @@ ul.wbooks .wstack{grid-column:1/-1}
 main>.sheet:has(form:is(.add,.pnew,.routine)),.qadd,.calv form.evadd{max-width:var(--entry-w)}
 /* 와이드 모니터(2560, 3440): 대시보드와 달력처럼 폭을 다 쓰는 화면도 --wide-w 에서 멈춘다. 원고, 캔버스, 개발 보드는 창 폭을 그대로 쓴다 */
 body.board main:where(:not(:has(.write,.cv,.devall,.devlegend))){max-width:var(--wide-w)}
+/* 공용 부품(2026-12-07). 새 모양은 화면 CSS 에 다시 적지 말고 이 칸과 pages/mod.rs 의 같은 이름 함수(pill, irows, ustrip, stats)를 쓴다 */
+.hpill{align-self:center;display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:var(--r-pill);border:1px solid var(--line-1);font-size:var(--fs-s);font-weight:500;white-space:nowrap}
+.hpill::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.hpill.m{color:var(--text-2)}
+.irows{list-style:none;margin:var(--sp-3) 0;padding:0;border:1px solid var(--line-1);border-radius:var(--r-m)}
+.irows li{display:flex;gap:var(--sp-3);align-items:flex-start;padding:var(--sp-3);border-top:1px solid var(--line-1)}
+.irows li:first-child{border-top:0}
+.irows .ib{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:var(--r-s);border:1px solid var(--line-1);color:var(--text-2)}
+.irows li[data-lv=ok] .ib{color:var(--ok)}
+.irows li[data-lv=warn] .ib{color:var(--warn);background:var(--warn-bg);border-color:transparent}
+.irows li[data-lv=stop] .ib{color:var(--danger);background:var(--danger-bg);border-color:transparent}
+.irows li>div{min-width:0;padding-top:1px}
+.irows b{font-weight:600}
+.irows small{display:block;margin-top:2px;color:var(--text-2);font-size:var(--fs-xs);overflow-wrap:anywhere}
+main details.ustrip{margin:var(--sp-3) 0 var(--sp-4)}
+main details.ustrip>summary{display:block;min-height:44px;font-size:var(--fs-m);font-weight:400;list-style:none;cursor:pointer}
+main details.ustrip>summary::-webkit-details-marker{display:none}
+main details.ustrip.ustrip>summary::before,main details.ustrip.ustrip>summary::after{content:none;display:none}
+.uh{display:flex;justify-content:space-between;gap:var(--sp-2);font-size:var(--fs-s)}
+.uh b{font-weight:600}
+.uh span{font-size:var(--fs-xs)}
+.ubars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;list-style:none;margin:6px 0 4px;padding:0}
+.ubars li{height:28px;border-radius:var(--r-xs);background:color-mix(in srgb,var(--ok) 55%,transparent)}
+.ubars li.warn{background:var(--warn)}
+.ubars li.stop{background:var(--danger)}
+details.ustrip[open] .ubars li:not(.stop){background:color-mix(in srgb,var(--ok) 35%,transparent)}
+.ux{display:flex;justify-content:space-between;gap:var(--sp-2);color:var(--text-3);font-size:var(--fs-xs)}
+details.ustrip .log{margin:var(--sp-2) 0 0}
+details.ustrip ul.log>li{grid-template-columns:auto 1fr;margin:0;padding:var(--sp-1) 0}
+details.ustrip ul.log>li>span:first-child{white-space:nowrap;font-weight:700}
+.stats{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:0 0 var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-raised)}
+.stats>div{display:grid;gap:2px;align-content:start;padding:var(--sp-3);min-width:0}
+.stats>div+div{border-left:1px dashed var(--line-strong)}
+.stats>div>small:first-child{color:var(--text-2);font-size:var(--fs-xs)}
+.stats b{font-size:var(--fs-l);font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.stats small{font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
+@media (min-width:768px){.stats>div{padding:var(--sp-4)}.stats b{font-size:var(--fs-xl)}}

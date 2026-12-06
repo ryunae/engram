@@ -778,7 +778,8 @@ fn editor_test_list_pages_say_title_once() {
     hasnt(&kinds, "<h2>분류 <span");
     has(&kinds, r#"<section class="card project">"#);
     let status = w.main("/status");
-    assert!(status.starts_with(r#"<div class="head"><h1>시스템</h1></div>"#), "{status}"); // 메뉴 이름과 같은 제목, 카드는 「상태」
+    // 메뉴 이름과 같은 제목, 카드는 「상태」. 제목 옆은 전체 상태 알약(2026-12-07)
+    assert!(status.starts_with(r#"<div class="head"><h1>시스템</h1><span class="hpill ok">정상</span></div>"#), "{status}");
     has(&status, r#"<h2>상태 <span class="c"></span></h2>"#);
     // 목록 줄: 카드 안 링크는 마우스를 올릴 때만 밑줄, 그냥 목록도 점 없이 칸 줄(둘 다 노트 본문 .md 안은 빼고), 기호 없는 줄은 기호 칸을 접는다
     let css = page_css();
