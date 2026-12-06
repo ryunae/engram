@@ -32,6 +32,8 @@ const SAY={
  api_timeout:"저장됐을 수 있어요. 새로 고침해서 확인해 주세요.",
  internal:"저장됐을 수 있어요. 새로 고침해서 확인해 주세요.",
  account_taken:"같은 이름의 계정이 이미 있어요. 목록에서 선택해 주세요.",
+ ledger_started:"계정이 이미 있어요. 새로 고침해서 확인해 주세요.",
+ entity_taken:"같은 이름의 개인/사업이 이미 있어요.",
  account_in_use:"거래가 있는 계정은 종류를 바꿀 수 없어요.",
  unknown_instrument:"결제수단을 먼저 통장이나 카드에 연결해 주세요.",
  no_category:"분류를 선택해 주세요.",
@@ -39,7 +41,7 @@ const SAY={
  not_migrated:"확인 못 함은 시트에서 가져온 거래에만 쓸 수 있어요.",
  api_down:"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요.",
  "":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."};
-const FIELD={rows:"고른 내역",label:"결제수단",name:"이름",type:"종류",institution:"기관",holder:"명의",pattern:"거래처 키워드",items:"묶음",amount:"금액",date:"날짜",account:"통장/카드",category:"분류",vat:"세액",reason:"사유",balance:"잔액",as_of:"날짜",lines:"줄",memo:"메모",counterparty:"거래처",ids:"고른 거래"};
+const FIELD={kind:"종류",rows:"고른 내역",label:"결제수단",name:"이름",type:"종류",institution:"기관",holder:"명의",pattern:"거래처 키워드",items:"묶음",amount:"금액",date:"날짜",account:"통장/카드",category:"분류",vat:"세액",reason:"사유",balance:"잔액",as_of:"날짜",lines:"줄",memo:"메모",counterparty:"거래처",ids:"고른 거래"};
 const HOLD=".MIGRATE.HOLD",KEEP="engram.ledger.last";
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const num=s=>{const t=String(s||"").replace(/[,\s원]/g,"");return /^-?\d{1,15}$/.test(t)?Number(t):null};
@@ -170,6 +172,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("button[dat
    return run(sec.closest(".lsheet"),{op:"post",ids:ids.slice(0,500)})}
   case"receipt-drop":return run(box,{op:"receipt-drop",txn_id:id,file_id:Number(b.dataset.file)});
   case"lock":{const m=b.closest("[data-month]");return run(b.closest("section"),{op:"lock",month:m.dataset.month})}
+  case"starter":return run(b.closest("section"),{op:"starter"});
  }});
 
 // ── 폼: 거래 취소, 잠금 풀기, 잔액 맞추기 ──
@@ -234,6 +237,10 @@ const accNew=$("form.laccnew");
 if(accNew)accNew.addEventListener("submit",e=>{e.preventDefault();const f=accNew.elements,name=f.name.value.trim();
  if(!name){say(accNew,"이름을 입력해 주세요.");f.name.focus();return}
  run(accNew,{op:"account",new:true,name,type:f.type.value,institution:f.institution.value.trim()||null})});
+const entNew=$("form.lentnew");
+if(entNew)entNew.addEventListener("submit",e=>{e.preventDefault();const f=entNew.elements,name=f.name.value.trim();
+ if(!name){say(entNew,"이름을 입력해 주세요.");f.name.focus();return}
+ run(entNew,{op:"entity",name,kind:f.kind.value})});
 const accOf=li=>{try{return JSON.parse(li.dataset.acc||"{}")}catch{return{}}};
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-act^=acc-]");if(!b)return;const li=b.closest(".lacc"),a=accOf(li);
  if(b.dataset.act!=="acc-edit")return;const old=$("form.laccf",li);if(old){old.remove();return}

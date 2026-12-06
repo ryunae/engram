@@ -160,8 +160,133 @@ pub fn ledger_parse(raw: &Value, owner: &str) -> Result<(&'static str, &'static 
     Ok((act.name, act.path, Value::Dict(body), post))
 }
 
+/// 시작 세트: 계정이 하나도 없는 장부에 한 번에 만드는 통장·카드·분류 `(코드, 이름, 종류)`. 이름은 사용자가 12/6 확인했다.
+/// 만든 뒤에는 계정 화면에서 이름을 고치거나 보관한다.
+pub const STARTER: [(&str, &str, &str); 13] = [
+    ("AST.BANK", "통장", "asset"),
+    ("AST.CASH", "현금", "asset"),
+    ("LIA.CARD", "카드", "liability"),
+    ("EXP.FOOD", "식비", "expense"),
+    ("EXP.CAFE", "카페", "expense"),
+    ("EXP.GOODS", "생활용품", "expense"),
+    ("EXP.TRANSPORT", "교통", "expense"),
+    ("EXP.HOUSING", "주거", "expense"),
+    ("EXP.PHONE", "통신", "expense"),
+    ("EXP.MEDICAL", "의료", "expense"),
+    ("EXP.ETC", "기타 지출", "expense"),
+    ("INC.SALARY", "급여", "income"),
+    ("INC.ETC", "기타 수입", "income"),
+];
+/// 시작 세트의 개인/사업 하나 `(코드, 이름, 종류)`. 개인/사업이 하나도 없을 때만 만든다.
+pub const STARTER_ENTITY: (&str, &str, &str) = ("home", "개인", "household");
+/// 개인/사업 추가 칸의 종류와 코드 머리(코드는 화면에 보이지 않는다).
+const ENTITY_KINDS: [(&str, &str); 2] = [("household", "home"), ("business", "biz")];
+
+fn api_error(s: &Stop) -> Option<&str> {
+    match s {
+        Stop::Api(_, Value::Dict(d)) => match d.get("error") {
+            Some(Value::Str(e)) => Some(e.as_str()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn live(list: &Value) -> R<Vec<&Value>> {
+    Ok(items(list)?.iter().filter(|x| !truthy(get(x, "archived").unwrap_or(&Value::Null))).collect())
+}
+
+/// 시작 세트(`op: starter`). 보관하지 않은 계정이 있으면 만들지 않는다(ledger_started). 같은 코드가 이미 있으면(보관한 계정) 건너뛴다.
+fn starter(owner: &str, call: &dyn Fn(&str, &Value) -> R<Value>, read: &dyn Fn(&str) -> R<Value>) -> E<Value> {
+    if !live(&read("/ledger/accounts")?)?.is_empty() {
+        return Err(Refused::new("ledger_started").into());
+    }
+    let mut made = 0;
+    for (code, name, kind) in STARTER {
+        let body = Value::dict([
+            ("actor", Value::str(owner)),
+            ("new", Value::Bool(true)),
+            ("code", Value::str(code)),
+            ("name", Value::str(name)),
+            ("type", Value::str(kind)),
+        ]);
+        match call("/ledger/account", &body) {
+            Ok(_) => made += 1,
+            Err(s) if api_error(&s) == Some("account_taken") => {}
+            Err(s) => return Err(s.into()),
+        }
+    }
+    if items(&read("/ledger/entities")?)?.is_empty() {
+        let (code, name, kind) = STARTER_ENTITY;
+        call(
+            "/ledger/entity",
+            &Value::dict([
+                ("actor", Value::str(owner)),
+                ("code", Value::str(code)),
+                ("name", Value::str(name)),
+                ("kind", Value::str(kind)),
+            ]),
+        )?;
+    }
+    Ok(Value::dict([("ok", Value::Bool(true)), ("op", Value::str("starter")), ("made", Value::int(made))]))
+}
+
+/// 개인/사업 추가(`op: entity`, 칸 name·kind). 코드는 종류 머리(home, biz)에 아직 안 쓴 번호를 붙여 짓는다.
+/// API 의 entity_put 은 같은 코드를 덮어쓰므로 보관한 것까지 피한다. 보관 안 한 같은 이름이 있으면 entity_taken.
+fn entity_new(
+    raw: &IndexMap<String, Value>,
+    owner: &str,
+    call: &dyn Fn(&str, &Value) -> R<Value>,
+    read: &dyn Fn(&str) -> R<Value>,
+) -> E<Value> {
+    if let Some(k) = raw.keys().find(|k| !["op", "name", "kind"].contains(&k.as_str())) {
+        return Err(Refused::bad(k).into());
+    }
+    let name = match raw.get("name") {
+        Some(Value::Str(s)) if (1..=40).contains(&chars(s.trim())) && !s.contains('\0') => s.trim().to_owned(),
+        _ => return Err(Refused::bad("name").into()),
+    };
+    let Some((kind, head)) = ENTITY_KINDS.iter().find(|(k, _)| matches!(raw.get("kind"), Some(Value::Str(s)) if s == k)) else {
+        return Err(Refused::bad("kind").into());
+    };
+    let all = read("/ledger/entities")?;
+    if live(&all)?.iter().any(|x| sk(x, "name").to_lowercase() == name.to_lowercase()) {
+        return Err(Refused::new("entity_taken").into());
+    }
+    let taken: Vec<&str> = items(&all)?.iter().map(|x| sk(x, "code")).collect();
+    let code = (1..)
+        .map(|n| if n == 1 { (*head).to_owned() } else { format!("{head}{n}") })
+        .find(|c| !taken.contains(&c.as_str()))
+        .unwrap_or_default();
+    let out = call(
+        "/ledger/entity",
+        &Value::dict([("actor", Value::str(owner)), ("code", Value::Str(code)), ("name", Value::Str(name)), ("kind", Value::str(*kind))]),
+    )?;
+    Ok(Value::dict([("ok", Value::Bool(true)), ("op", Value::str("entity")), ("out", out)]))
+}
+
+fn sk<'a>(v: &'a Value, k: &str) -> &'a str {
+    match get(v, k) {
+        Ok(Value::Str(s)) => s,
+        _ => "",
+    }
+}
+
 /// 동작 하나를 API 에 보낸다. 입력(add)은 초안을 만든 뒤 바로 확정한다. 확정이 안 되면 초안은 남고 그 거절을 돌려준다.
-pub fn ledger_act(raw: &Value, owner: &str, call: &dyn Fn(&str, &Value) -> R<Value>) -> E<Value> {
+/// `read` 는 소유자 토큰으로 GET 한다(시작 세트와 개인/사업 추가가 지금 있는 것을 본다).
+pub fn ledger_act(raw: &Value, owner: &str, call: &dyn Fn(&str, &Value) -> R<Value>, read: &dyn Fn(&str) -> R<Value>) -> E<Value> {
+    if let Value::Dict(d) = raw {
+        match d.get("op") {
+            Some(Value::Str(op)) if op == "starter" => {
+                if let Some(k) = d.keys().find(|k| *k != "op") {
+                    return Err(Refused::bad(k).into());
+                }
+                return starter(owner, call, read);
+            }
+            Some(Value::Str(op)) if op == "entity" => return entity_new(d, owner, call, read),
+            _ => {}
+        }
+    }
     let (name, path, body, post) = ledger_parse(raw, owner)?;
     let out = call(path, &body)?;
     if !post {
@@ -262,12 +387,74 @@ mod tests {
             sent.borrow_mut().push((path.to_owned(), json::dumps(body, false, false)));
             Ok(if path == "/ledger/draft" { j(r#"{"id": 41, "state": "draft"}"#) } else { j(r#"{"posted": [41]}"#) })
         };
-        let out = ledger_act(&j(r#"{"op": "add", "date": "2026-11-30", "account": "A", "category": "B", "amount": -1}"#), "user", &call)
+        let out =
+            ledger_act(&j(r#"{"op": "add", "date": "2026-11-30", "account": "A", "category": "B", "amount": -1}"#), "user", &call, &|_| {
+                Ok(j("[]"))
+            })
             .ok()
             .unwrap();
         assert_eq!(get(&out, "id").unwrap(), &Value::Int("41".to_owned()));
         let sent = sent.into_inner();
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[1], ("/ledger/post".to_owned(), r#"{"actor": "user", "ids": [41]}"#.to_owned()));
+    }
+
+    #[test]
+    fn starter_makes_the_set_once() {
+        let sent = RefCell::new(Vec::new());
+        let call = |path: &str, body: &Value| -> R<Value> {
+            sent.borrow_mut().push((path.to_owned(), json::dumps(body, false, false)));
+            // 보관한 같은 코드가 있으면 건너뛴다
+            if json::dumps(body, false, false).contains("EXP.CAFE") {
+                return Err(Stop::Api(engram_cli::Status::Code(409), j(r#"{"error": "account_taken"}"#)));
+            }
+            Ok(j("{}"))
+        };
+        let empty = |_: &str| Ok(j("[]"));
+        let out = ledger_act(&j(r#"{"op": "starter"}"#), "user", &call, &empty).ok().unwrap();
+        assert_eq!(get(&out, "made").unwrap(), &Value::int(12));
+        let got = sent.borrow().clone();
+        assert_eq!(got.len(), 14);
+        assert_eq!(
+            got[0],
+            (
+                "/ledger/account".to_owned(),
+                r#"{"actor": "user", "new": true, "code": "AST.BANK", "name": "통장", "type": "asset"}"#.to_owned()
+            )
+        );
+        assert_eq!(
+            got[13],
+            ("/ledger/entity".to_owned(), r#"{"actor": "user", "code": "home", "name": "개인", "kind": "household"}"#.to_owned())
+        );
+        // 보관 안 한 계정이 있으면 만들지 않는다. 다른 칸은 받지 않는다
+        let some = |_: &str| Ok(j(r#"[{"code": "BANK-A", "archived": false}]"#));
+        let r = ledger_act(&j(r#"{"op": "starter"}"#), "user", &call, &some).err();
+        assert!(matches!(r, Some(Fail::Refused(r)) if r.code == "ledger_started"));
+        let r = ledger_act(&j(r#"{"op": "starter", "x": 1}"#), "user", &call, &empty).err();
+        assert!(matches!(r, Some(Fail::Refused(r)) if r.field.as_deref() == Some("x")));
+    }
+
+    #[test]
+    fn entity_gets_a_free_code() {
+        let sent = RefCell::new(Vec::new());
+        let call = |path: &str, body: &Value| -> R<Value> {
+            sent.borrow_mut().push((path.to_owned(), json::dumps(body, false, false)));
+            Ok(j("{}"))
+        };
+        let have = |_: &str| {
+            Ok(j(r#"[{"code": "home", "name": "개인", "archived": false}, {"code": "biz", "name": "옛 가게", "archived": true}]"#))
+        };
+        ledger_act(&j(r#"{"op": "entity", "name": " 카페 ", "kind": "business"}"#), "user", &call, &have).ok().unwrap();
+        assert_eq!(sent.borrow()[0].1, r#"{"actor": "user", "code": "biz2", "name": "카페", "kind": "business"}"#);
+        for (raw, code) in [
+            (r#"{"op": "entity", "name": "개인", "kind": "household"}"#, "entity_taken"),
+            (r#"{"op": "entity", "name": "", "kind": "household"}"#, "bad_request"),
+            (r#"{"op": "entity", "name": "가", "kind": "spouse_business"}"#, "bad_request"),
+            (r#"{"op": "entity", "name": "가", "kind": "household", "code": "x"}"#, "bad_request"),
+        ] {
+            let r = ledger_act(&j(raw), "user", &call, &have).err();
+            assert!(matches!(&r, Some(Fail::Refused(r)) if r.code == code), "{raw}");
+        }
+        assert_eq!(sent.borrow().len(), 1);
     }
 }

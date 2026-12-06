@@ -474,7 +474,16 @@ fn cards(w: &W<'_>) -> R<String> {
             }
         }
     }
-    Ok(format!(r#"<ul class="wcards" data-parent="{}">{lis}{}</ul>"#, e(w.at), new_li(w, serial)))
+    // 빈 원고: 장 하나와 장면 하나를 만들고 바로 본문을 여는 단추 하나(write.js 의 first). 새 글 칸은 그 아래 그대로다
+    let first = if n == 0 && w.at == w.root && !w.shelf {
+        format!(
+            r#"<div class="card wfirst" data-root="{}"><p>아직 글이 없어요. 장 하나와 장면 하나를 만들고 바로 쓰기 시작해요.</p><button type="button" class="pri" data-wfirst>첫 장면 쓰기</button>{SAID}</div>"#,
+            e(w.root)
+        )
+    } else {
+        String::new()
+    };
+    Ok(format!(r#"{first}<ul class="wcards" data-parent="{}">{lis}{}</ul>"#, e(w.at), new_li(w, serial)))
 }
 
 /// 틀 「원고 글」의 칸 정의 하나.

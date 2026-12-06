@@ -300,6 +300,14 @@ pub fn ledger_home(
     entities: &Value,
     waiting: usize,
 ) -> R<String> {
+    // 계정이 하나도 없으면 적을 수 없다. 입력 칸 대신 시작 세트 단추 하나를 둔다(첫 이용자 길, 빈 DB 걷기 시험)
+    if !items(accounts)?.iter().any(|a| !truthy(get(a, "archived").unwrap_or(&Value::Null))) {
+        return Ok(format!(
+            r#"{}<div class="lsheet fields lhome"><section class="card lstart"><h2>회계 시작하기</h2><p>통장, 현금, 카드와 자주 쓰는 지출 분류 8개, 수입 분류 2개를 한 번에 만들어요.</p><p class="sub">{}</p><p class="acts"><button type="button" class="pri" data-act="starter">시작 세트 만들기</button></p><p class="sub">이름은 만든 뒤 <a href="/ledger/accounts">계정</a>에서 바꾸거나 보관할 수 있어요. 직접 하나씩 만들어도 돼요.</p><p class="msg" role="status"></p></section></div>"#,
+            head("/ledger", waiting),
+            e(&crate::edits::STARTER.iter().map(|x| x.1).collect::<Vec<_>>().join(", "))
+        ));
+    }
     let total = get(pnl, "total")?;
     let before = get(prev, "total").ok().filter(|t| truthy(t)).map(|t| (nk(t, "income"), nk(t, "expense")));
     let prev_month = month_add(month, -1);
@@ -825,7 +833,8 @@ pub fn ledger_report(year: i32, entity: &str, pnl: &Value, by_project: &Value, v
 }
 
 /// 마감: 달마다 잠김 여부, 고른 달의 잠금 검사와 잠그기·풀기.
-pub fn ledger_close(month: &str, periods: &Value, check: &Value, integrity: &Value, waiting: usize) -> R<String> {
+/// `posted` 는 그 달에 확정한 거래가 있는지다. 없으면 마감 단추를 끈다(빈 달을 잠그지 않게).
+pub fn ledger_close(month: &str, periods: &Value, check: &Value, integrity: &Value, posted: bool, waiting: usize) -> R<String> {
     let mut rows = String::new();
     for p in items(periods)? {
         let m = sk(p, "month");
@@ -887,12 +896,19 @@ pub fn ledger_close(month: &str, periods: &Value, check: &Value, integrity: &Val
             e(&month_label(month))
         )
     } else {
+        let ok = truthy(get(check, "ok")?);
         format!(
             r#"<p class="acts lockact" data-month="{}"><button type="button" data-act="lock" class="pri"{}>{} 마감</button></p>{}"#,
             e(month),
-            if truthy(get(check, "ok")?) { "" } else { " disabled" },
+            if ok && posted { "" } else { " disabled" },
             e(&month_label(month)),
-            if truthy(get(check, "ok")?) { "" } else { r#"<p class="sub">남은 항목을 처리하면 마감할 수 있어요.</p>"# }
+            if !ok {
+                r#"<p class="sub">남은 항목을 처리하면 마감할 수 있어요.</p>"#
+            } else if !posted {
+                r#"<p class="sub">이 달에는 내역이 없어요. 내역을 적으면 마감할 수 있어요.</p>"#
+            } else {
+                ""
+            }
         )
     };
     let integ = match get(integrity, "ok")? {
@@ -963,6 +979,13 @@ const ACCOUNT_KINDS: [(&str, &str, &str); 5] = [
     ("equity", "자본", "기초 잔액, 조정용 계정이에요."),
 ];
 
+/// 개인/사업의 종류(DB 값 → 화면 말). 추가 칸은 앞의 둘만 고른다.
+const ENTITY_KINDS: [(&str, &str); 3] = [("household", "개인"), ("business", "사업"), ("spouse_business", "배우자 사업")];
+
+fn entity_kind(k: &str) -> &str {
+    ENTITY_KINDS.iter().find(|x| x.0 == k).map_or(k, |x| x.1)
+}
+
 /// 계정 한 줄. 고치기 칸은 ledger.js 가 `data-acc` 로 만든다.
 fn account_li(a: &Value) -> String {
     let code = sk(a, "code");
@@ -1004,7 +1027,7 @@ fn account_li(a: &Value) -> String {
 
 /// 계정 화면: 종류마다 계정 목록(이름·종류·기관·명의 고치기, 보관), 보관한 계정, 계정 추가 칸.
 /// 계정은 지우지 않는다. 거래 줄이 있어도 보관하면 고르기 칸에서만 빠지고 기록은 남는다.
-pub fn ledger_accounts(accounts: &Value, waiting: usize) -> R<String> {
+pub fn ledger_accounts(accounts: &Value, entities: &Value, waiting: usize) -> R<String> {
     let all = items(accounts)?;
     let off = |a: &Value| truthy(get(a, "archived").unwrap_or(&Value::Null));
     let mut body = String::new();
@@ -1029,8 +1052,27 @@ pub fn ledger_accounts(accounts: &Value, waiting: usize) -> R<String> {
         );
     }
     if body.is_empty() {
-        body = r#"<section class="card"><p class="m">계정이 없어요. 계정 추가에서 추가해 주세요.</p></section>"#.to_owned();
+        body = r#"<section class="card"><p class="m">계정이 없어요. <a href="/ledger">내역</a>에서 시작 세트를 만들거나 계정 추가에서 추가해 주세요.</p></section>"#.to_owned();
     }
+    // 개인/사업. 내역의 「개인/사업」 고르기에 나오는 것이다. 보관한 것은 빼고 보인다
+    let ents: String = items(entities)?
+        .iter()
+        .filter(|x| !truthy(get(x, "archived").unwrap_or(&Value::Null)))
+        .map(|x| {
+            format!(
+                r#"<li class="lent"><div class="lah"><span class="lw"><b>{}</b><small>{}</small></span></div></li>"#,
+                e(sk(x, "name")),
+                entity_kind(sk(x, "kind"))
+            )
+        })
+        .collect();
+    let ents =
+        if ents.is_empty() { r#"<p class="m">아직 없어요.</p>"#.to_owned() } else { format!(r#"<ul class="laccs">{ents}</ul>"#) };
+    // 추가 칸은 목록 아래(좁은 화면에서 계정 추가 칸 위에 쌓이지 않게)
+    let ent_kinds: String = ENTITY_KINDS[..2].iter().map(|(t, name)| option(t, name, false, "")).collect();
+    body += &format!(
+        r#"<section class="card lsec lents"><h2>개인/사업</h2><p class="sub">내역마다 개인 돈인지 사업 돈인지 나눠 봐요.</p>{ents}<form class="lentnew" autocomplete="off"><h3>개인/사업 추가</h3><label>이름<input name="name" maxlength="40" placeholder="예: 개인, 가게 이름" required></label><label>종류<select name="kind" required>{ent_kinds}</select></label><p class="acts"><button type="submit" class="pri">추가</button></p><p class="msg" role="status"></p></form></section>"#
+    );
     let kinds: String = ACCOUNT_KINDS.iter().map(|(t, name, _)| option(t, name, false, "")).collect();
     Ok(format!(
         r#"{}<div class="lsheet fields laccounts"><div class="lgrid"><section class="lmain">{body}</section><aside class="lside"><form class="laccnew card" autocomplete="off"><h2>계정 추가</h2><label>이름<input name="name" maxlength="80" required></label><label>종류<select name="type" required>{kinds}</select></label><label>기관<input name="institution" maxlength="80" placeholder="은행 또는 카드사(선택)"></label><p class="acts"><button type="submit" class="pri">추가</button></p><p class="msg" role="status"></p></form></aside></div><p class="msg" role="status"></p></div>"#,
@@ -1344,6 +1386,20 @@ mod tests {
         assert!(!html.contains(r#"<option value="EXP.MIGRATE.HOLD""#));
     }
 
+    /// 계정이 하나도 없으면 입력 칸 대신 시작 세트 단추 하나만 둔다.
+    #[test]
+    fn home_without_accounts_offers_the_starter() {
+        let none = j(r#"{"total": null, "drafts": 0}"#);
+        let html = ledger_home("2026-12", Date::of("2026-12-06").unwrap(), &j("[]"), &none, &none, &j("[]"), &j("[]"), 0).unwrap();
+        assert!(html.contains(r#"<button type="button" class="pri" data-act="starter">시작 세트 만들기</button>"#), "{html}");
+        assert!(html.contains("식비, 카페") && !html.contains("form class=\"ladd"), "{html}");
+        let archived = j(r#"[{"code": "A", "name": "옛 통장", "type": "asset", "archived": true}]"#);
+        let html = ledger_home("2026-12", Date::of("2026-12-06").unwrap(), &j("[]"), &none, &none, &archived, &j("[]"), 0).unwrap();
+        assert!(html.contains("data-act=\"starter\""), "보관한 계정만 있으면 아직 시작 전이다");
+        let html = ledger_home("2026-12", Date::of("2026-12-06").unwrap(), &j("[]"), &none, &none, &j(ACCOUNTS), &j(ENTITIES), 0).unwrap();
+        assert!(!html.contains("data-act=\"starter\"") && html.contains("form class=\"ladd"), "{html}");
+    }
+
     /// 요약 칸마다 지난달과 견준 한 줄. 이번 달은 지난달의 같은 날까지와 견준다고 적는다.
     #[test]
     fn home_totals_compare_with_last_month() {
@@ -1428,7 +1484,7 @@ mod tests {
         let check = j(
             r#"{"month": "2026-11", "locked": false, "drafts": 1, "needs_review": 0, "missing_receipts": 0, "balance_mismatch": [], "ok": false}"#,
         );
-        let html = ledger_close("2026-11", &periods, &check, &j(r#"{"ok": true}"#), 1).unwrap();
+        let html = ledger_close("2026-11", &periods, &check, &j(r#"{"ok": true}"#), true, 1).unwrap();
         assert!(html.contains("2026년 11월 마감<") && html.contains(" disabled>") && html.contains("마감 뒤 변경됨"), "{html}");
         // 상태는 색 말고 글과 아이콘으로도 읽힌다
         assert!(
@@ -1436,6 +1492,14 @@ mod tests {
             "{html}"
         );
         assert!(html.contains("처리하면 마감할 수 있어요") && !html.contains("빨간"), "{html}");
+        // 검사는 통과해도 확정한 내역이 없는 달은 마감 단추를 끈다
+        let clean = j(
+            r#"{"month": "2026-12", "locked": false, "drafts": 0, "needs_review": 0, "missing_receipts": 0, "balance_mismatch": [], "ok": true}"#,
+        );
+        let html = ledger_close("2026-12", &periods, &clean, &j(r#"{"ok": true}"#), false, 0).unwrap();
+        assert!(html.contains(" disabled>2026년 12월 마감<") && html.contains("이 달에는 내역이 없어요"), "{html}");
+        let html = ledger_close("2026-12", &periods, &clean, &j(r#"{"ok": true}"#), true, 0).unwrap();
+        assert!(html.contains(r#"class="pri">2026년 12월 마감<"#) && !html.contains("내역이 없어요"), "{html}");
         let rows = j(
             r#"[{"code": "BANK-A", "name": "토스 통장", "type": "asset", "now": 3480355, "checked": {"as_of": "2026-10-28", "balance": 5852424, "ledger": 3480355}}]"#,
         );
@@ -1456,7 +1520,9 @@ mod tests {
             {"code": "VAT-IN", "name": "부가세대급금", "type": "asset", "vat": "input", "lines": 0, "archived": false},
             {"code": "EXP.FOOD", "name": "식비", "type": "expense", "lines": 3, "archived": false},
             {"code": "EXP.OLD", "name": "옛 분류", "type": "expense", "lines": 0, "archived": true}]"#);
-        let html = ledger_accounts(&accounts, 4).unwrap();
+        let ents = j(r#"[{"code": "home", "name": "개인", "kind": "household", "archived": false},
+            {"code": "biz", "name": "카페", "kind": "business", "archived": false}, {"code": "old", "name": "닫은 가게", "kind": "business", "archived": true}]"#);
+        let html = ledger_accounts(&accounts, &ents, 4).unwrap();
         assert!(html.contains(r#"href="/ledger/accounts" class="on""#), "{html}");
         // 종류 차례: 지출이 자산보다 먼저
         assert!(html.find("<h2>지출").unwrap() < html.find("<h2>자산").unwrap(), "{html}");
@@ -1464,8 +1530,16 @@ mod tests {
         assert!(html.contains("보관한 계정 <span class=\"c\">1</span>") && html.contains("옛 분류"), "{html}");
         assert!(html.contains(r#"<form class="laccnew card""#) && html.contains(r#"<button type="submit" class="pri">추가</button>"#));
         assert!(html.contains(r#"&quot;archived&quot;: true"#), "보관 여부를 수정 칸에 넘긴다");
-        let empty = ledger_accounts(&j("[]"), 0).unwrap();
-        assert!(empty.contains("계정이 없어요"), "{empty}");
+        // 개인/사업 목록과 추가 칸. 종류는 화면 말로, 보관한 것은 빼고
+        assert!(
+            html.contains("<b>카페</b><small>사업</small>")
+                && html.contains("<b>개인</b><small>개인</small>")
+                && !html.contains("닫은 가게"),
+            "{html}"
+        );
+        assert!(html.contains(r#"<form class="lentnew""#) && html.contains(r#"<option value="business">사업</option>"#), "{html}");
+        let empty = ledger_accounts(&j("[]"), &j("[]"), 0).unwrap();
+        assert!(empty.contains("계정이 없어요") && empty.contains("시작 세트"), "{empty}");
     }
 }
 

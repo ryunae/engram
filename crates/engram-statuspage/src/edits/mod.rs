@@ -35,7 +35,7 @@ use links::*;
 pub use ms::*;
 pub use project::*;
 
-pub const STATUS: [(&str, u16); 12] = [
+pub const STATUS: [(&str, u16); 14] = [
     ("bad_host", 403),
     ("bad_origin", 403),
     ("no_edit_header", 403),
@@ -48,6 +48,9 @@ pub const STATUS: [(&str, u16); 12] = [
     ("not_loggable", 400),
     ("not_a_note", 400),
     ("no_stage", 409),
+    // 장부 시작 세트를 계정이 이미 있는 장부에 누름, 같은 이름의 개인/사업이 이미 있음
+    ("ledger_started", 409),
+    ("entity_taken", 409),
 ];
 pub const JOURNAL: &str = "작업일지";
 pub const LINK_KIND: &str = "related";

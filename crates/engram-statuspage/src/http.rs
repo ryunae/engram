@@ -538,6 +538,10 @@ impl Asked {
                     e = prep(e, &item, &types)?;
                 }
             }
+            #[cfg(feature = "manuscript")]
+            if let Some((method, path, body)) = edits::ms_frames_first(&e, &|| call("GET", "/types", Value::Null), &owner)? {
+                call(method, path, body)?;
+            }
             let (method, path, body) = edits::to_api(&e, &owner)?;
             let out = edits::answer(&e, &call(method, path, body)?)?;
             let item = get(&out, "item")?;
@@ -757,7 +761,8 @@ impl Asked {
             *op = name.chars().filter(char::is_ascii_alphanumeric).take(20).collect();
         }
         let call = |path: &str, body: &Value| ops.call_owner("POST", path, Some(json::dumps(body, true, false).as_bytes()));
-        edits::ledger_act(&raw, &owner, &call)
+        let read = |path: &str| ops.call_owner("GET", path, None);
+        edits::ledger_act(&raw, &owner, &call, &read)
     }
 
     #[cfg(feature = "ledger")]
