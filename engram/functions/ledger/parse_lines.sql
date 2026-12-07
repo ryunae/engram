@@ -69,7 +69,7 @@ begin
         raise exception 'kb_reject:invalid_change';
       end if;
       prj := (ln ->> 'project_id')::bigint;
-      if not exists (select 1 from core.items where id = prj and kind = 'project') then raise exception 'kb_reject:not_a_project'; end if;
+      if not exists (select 1 from core.items where id = prj and kind = 'project' and subkind <> all (core.who_kinds())) then raise exception 'kb_reject:not_a_project'; end if;
     end if;
     if (ln ? 'currency_original') <> (ln ? 'amount_original') then raise exception 'kb_reject:invalid_change'; end if;
     if coalesce(length(ln ->> 'memo'), 0) > 200 then raise exception 'kb_reject:invalid_change'; end if;

@@ -4,7 +4,7 @@ CREATE OR REPLACE FUNCTION core.capture(p_self_host text, p_epoch integer, p_act
 AS $function$
 declare
   v_occ timestamptz; v_sha text; v_doc bigint; v_old text; v_replayed boolean := false; r record;
-  v_area bigint; v_areas bigint[]; v_id bigint;
+  v_area bigint; v_areas bigint[]; v_with bigint[]; v_id bigint;
 begin
   perform core.gate(p_self_host, p_epoch);
   perform set_config('TimeZone', core.tz(), true);
@@ -32,9 +32,14 @@ begin
       -- 영역은 사는 곳이 아니다. 프로젝트 칸에 영역이 와도 영역 연결이 된다.
       v_area := core.area_in(r.it);
       v_areas := core.area_ids(r.it);
-      v_id := core.create_item(v_doc, p_actor, v_occ, r.it - case when v_area is null then array['areas'] else array['areas', 'project', 'project_id'] end);
+      -- 사람과 장소는 사는 곳이 아니라 with 연결이다. 모르는 이름은 만들지 않고 거절한다(unknown_with).
+      v_with := core.with_ids(r.it);
+      v_id := core.create_item(v_doc, p_actor, v_occ,
+                r.it - case when v_area is null then array['areas', 'with'] else array['areas', 'with', 'project', 'project_id'] end);
       perform core.add_link(p_self_host, p_epoch, p_actor, v_id, x.area, 'area', '{}', p_occurred_at)
          from (select distinct a as area from unnest(v_areas || v_area) a where a is not null) x;
+      perform core.add_link(p_self_host, p_epoch, p_actor, v_id, x.who, 'with', '{}', p_occurred_at)
+         from (select distinct w as who from unnest(v_with) w) x;
     end loop;
   end if;
 

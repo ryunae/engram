@@ -14,7 +14,7 @@ use crate::ids;
 use crate::render::DAYS;
 
 pub const DEFAULT_CONFIG: &str = "~/engram/config/engram.toml";
-const SUBKINDS: [&str; 4] = ["project", "area", "client", "repo"];
+const SUBKINDS: [&str; 6] = ["project", "area", "client", "repo", "person", "place"];
 const SET_FIELDS: [&str; 12] =
     ["status", "title", "body", "day", "project", "assignee", "starts_at", "ends_at", "end_day", "repeat", "tz", "tags"];
 const SET_EXTRAS: [&str; 3] = ["occurred_at", "source_key", "text"];
@@ -286,7 +286,7 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             vec![
                 Arg::pos("from_id").conv(int),
                 Arg::pos("to_id").conv(int),
-                Arg::opt("--kind").req().help("parent, related, source, depends_on, result_of, area, in, bookmark, cast, setting"),
+                Arg::opt("--kind").req().help("parent, related, source, depends_on, result_of, area, with, in, bookmark, cast, setting"),
                 actor(),
                 Arg::opt("--props").conv(from_json).help("JSON 객체"),
                 Arg::opt("--occurred-at"),

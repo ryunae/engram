@@ -180,7 +180,12 @@ fn foundation_api() {
     c.check("K3 없는 연결 끊기 404", api.post("/link/remove", &json!({"actor": "user", "id": 999999})).0 == 404);
 
     let types = api.get("/types");
-    c.check_d("T1 틀 목록 200, 처음엔 비어 있음", types == (200, json!([])), format!("{types:?}"));
+    let type_names = |types: &Value| types.as_array().map_or_else(Vec::new, |a| a.iter().map(|t| t["name"].clone()).collect::<Vec<_>>());
+    c.check_d(
+        "T1 틀 목록 200, 처음엔 마이그레이션 088 이 넣은 사람, 장소 틀만 있음",
+        types.0 == 200 && type_names(&types.1) == [json!("사람"), json!("장소")],
+        format!("{types:?}"),
+    );
     let repo_type = json!({"actor": "user", "name": "dev-project", "kind": "project", "subkinds": ["repo"],
         "statuses": [{"value": "운영중", "stage": "진행중"}, {"value": "중단", "stage": "보류"}],
         "props": [{"name": "stack", "format": "text", "aliases": ["기술"]}]});
@@ -192,9 +197,13 @@ fn foundation_api() {
         "T2 틀 넣기 200 과 버전, 같은 틀은 같은 버전, 목록에 보임",
         first == v1
             && second == v1
-            && types.as_array().map_or_else(Vec::new, |a| a.iter().map(|t| t["name"].clone()).collect::<Vec<_>>())
-                == [json!("dev-project")]
-            && types[0]["statuses"] == repo_type["statuses"],
+            // 이름 정렬은 DB 로캘을 따른다(맥은 한글이 앞에 올 수 있다). 순서 없이 본다
+            && {
+                let mut got = type_names(&types);
+                got.sort_by_key(|v| v.to_string());
+                got == [json!("dev-project"), json!("사람"), json!("장소")]
+            }
+            && types.as_array().and_then(|a| a.iter().find(|t| t["name"] == "dev-project")).map(|t| &t["statuses"]) == Some(&repo_type["statuses"]),
         format!("{first:?} {types}"),
     );
     let (st, repo) = api.post(

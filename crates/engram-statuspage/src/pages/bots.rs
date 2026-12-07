@@ -236,7 +236,7 @@ pub fn module_page(t: &Value, m: &Value) -> R<String> {
 }
 
 /// 거절 코드(engram-api fail.rs)를 쉬운 말로. 표에 없는 코드는 화면에 그대로 내지 않고 「기타 거절」로 적는다.
-const REJECT_WORDS: [(&str, &str); 27] = [
+const REJECT_WORDS: [(&str, &str); 28] = [
     ("version_conflict", "그사이 변경됨"),
     ("not_claimed", "안 잡은 일"),
     ("claimed", "남이 잡은 일"),
@@ -246,6 +246,7 @@ const REJECT_WORDS: [(&str, &str); 27] = [
     ("reserved", "예약된 이름"),
     ("unknown_project", "없는 프로젝트"),
     ("unknown_area", "없는 영역"),
+    ("unknown_with", "없는 사람이나 장소"),
     ("unknown_actor", "모르는 이름표"),
     ("future_occurred_at", "미래 시각"),
     ("invalid_change", "잘못된 변경"),

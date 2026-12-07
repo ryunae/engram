@@ -67,7 +67,9 @@ disable-model-invocation: true
   --occurred-at 2026-10-26T21:00:00+09:00 --source-key mybot:dm:1000
 ```
 
-`capture`가 종료 코드 3과 함께 `## 그런 영역이 없어요`를 내면 아무것도 남지 않았다. `areas`를 빼고 같은 출처키로 먼저 저장한 뒤 후보를 보여 주고 묻는다.
+`capture`가 종료 코드 3과 함께 `## 그런 영역이 없어요`를 내면 아무것도 남지 않았다. `areas`를 빼고 같은 출처키로 먼저 저장한 뒤 후보를 보여 주고 묻는다. `## 그런 사람이나 장소가 없어요`면 `with`를 빼고 같은 방법으로 한다. 모르는 사람이나 장소를 봇이 만들지 않는다.
+
+일에 사람이나 장소를 나중에 붙이려면 `link add <일 id> <사람 id> --kind with`다. 사람과 장소는 `--project`나 `--kind area`로 잇지 못한다.
 
 「이 일 영역에도 넣어줘」는 `set --project`가 아니라 `link add <일 id> <영역 id> --kind area`다. `set --project <영역>`을 보내도 프로젝트는 그대로 두고 영역만 붙는다.
 
