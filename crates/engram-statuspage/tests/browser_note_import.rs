@@ -105,12 +105,12 @@ fn notes_import_files_and_print_button() {
                 r = all.map(x => x.getBoundingClientRect()), h = m.querySelector('.h').getBoundingClientRect(), ctl = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ctl-l'));
                 all.sort((x, y) => x.getBoundingClientRect().top - y.getBoundingClientRect().top);
                 return {names: all.map(x => x.firstChild.textContent), left: new Set(r.map(x => Math.round(x.left))).size, wide: new Set(r.map(x => Math.round(x.width))).size,
-                        tall: r.every(x => x.height >= ctl), below: all.slice(3).every(x => x.getBoundingClientRect().top >= h.bottom) && all.slice(0, 3).every(x => x.getBoundingClientRect().bottom <= h.top),
-                        hints: all.slice(3).map(x => x.querySelector('small')?.textContent ?? '')} })()"#,
+                        tall: r.every(x => x.height >= ctl), below: all.slice(4).every(x => x.getBoundingClientRect().top >= h.bottom) && all.slice(0, 4).every(x => x.getBoundingClientRect().bottom <= h.top),
+                        hints: all.slice(4).map(x => x.querySelector('small')?.textContent ?? '')} })()"#,
         );
         a.eq(
             rows,
-            json!({"names": ["옛 판", "인쇄", "고정", "삭제", "기록 지우기", "완전 삭제"], "left": 1, "wide": 1, "tall": true, "below": true,
+            json!({"names": ["옛 판", "인쇄", "공유", "고정", "삭제", "기록 지우기", "완전 삭제"], "left": 1, "wide": 1, "tall": true, "below": true,
                    "hints": ["목록에서 숨김 | 복원 가능", "변경 기록만 지움 | 노트는 남음", "되돌릴 수 없음 | 제목 입력 필요"]}),
             format!("{at}: 메뉴 줄 모양"),
         );

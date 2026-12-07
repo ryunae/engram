@@ -953,7 +953,7 @@ li.grp a,.taglist label,details.bot>p.m a{display:inline-flex;align-items:center
 main>.sheet{max-width:880px}
 main>.sheet:has(+.devlegend){max-width:none}
 }
-.dochead,.sheet.doc{max-width:680px}
+.dochead,.dochead+.panel,.sheet.doc{max-width:680px}
 .nlist,.nlt{display:none}
 .sheet.tasks h3:not(:where(.md *)){font-size:var(--fs-m);font-weight:600;color:var(--text-1)}
 .sheet.tasks h3 .c{margin-left:var(--sp-1);font-size:var(--fs-xs);font-weight:500;color:var(--text-2)}
@@ -989,7 +989,7 @@ body.nl .nlist{display:block;flex:none;box-sizing:border-box;width:280px;height:
 .nlist li a{display:block;color:var(--text-1);font-size:var(--fs-s);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nlist li a[aria-current]{font-weight:600}
 .nlist .badge{display:block;margin:0;padding:0;background:none;color:var(--text-2);font-size:var(--fs-xs);text-align:left}
-body:not(.nl) main>:is(.dochead,.sheet.doc){max-width:min(680px,calc(100% - 260px - var(--sp-6)))}
+body:not(.nl) main>:is(.dochead,.dochead+.panel,.sheet.doc){max-width:min(680px,calc(100% - 260px - var(--sp-6)))}
 body:not(.nl) .sheet.doc{position:relative}
 body:not(.nl) .sheet.doc>.card{position:absolute;top:0;left:calc(100% + var(--sp-6));width:260px}
 body:not(.nl) .sheet.doc>.card>h2{padding-top:0;border-top:0}
@@ -1011,13 +1011,14 @@ details.dmenu>.menu{position:absolute;right:0;top:calc(100% + var(--sp-1));z-ind
    .iacts 와 .wipe 는 상자를 없애고(display:contents) 단추를 메뉴 줄로 세운다. 순서는 order 로 정한다 */
 details.dmenu>.menu{display:flex;flex-direction:column;padding:var(--sp-1)}
 details.dmenu :is(.iacts,.wipe,.wipe .danger){display:contents}
-details.dmenu .menu :is(a.olds,button.print,.iacts>button,.wipe>button,.danger>button){display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;box-sizing:border-box;width:100%;min-height:var(--ctl-l);margin:0;padding:var(--sp-1) var(--sp-2);border:0;border-radius:var(--r-s);background:transparent;color:var(--text-1);font-size:var(--fs-s);font-weight:400;text-align:left;text-decoration:none}
+details.dmenu .menu :is(a.olds,button.print,button.shr,.iacts>button,.wipe>button,.danger>button){display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;box-sizing:border-box;width:100%;min-height:var(--ctl-l);margin:0;padding:var(--sp-1) var(--sp-2);border:0;border-radius:var(--r-s);background:transparent;color:var(--text-1);font-size:var(--fs-s);font-weight:400;text-align:left;text-decoration:none}
 details.dmenu .menu button.bad{color:var(--danger)}
 details.dmenu .menu button small{color:var(--text-2);font-size:var(--fs-xs);font-weight:400}
-@media (hover:hover){details.dmenu .menu :is(a.olds,button.print,.iacts>button,.wipe>button,.danger>button):hover:not(:disabled){background:var(--fill-2)}}
+@media (hover:hover){details.dmenu .menu :is(a.olds,button.print,button.shr,.iacts>button,.wipe>button,.danger>button):hover:not(:disabled){background:var(--fill-2)}}
 details.dmenu .menu .h{order:4;margin-top:var(--sp-1);padding:var(--sp-2) var(--sp-2) var(--sp-1);border-top:1px solid var(--line-2);font-size:var(--fs-xs);font-weight:500;color:var(--text-3)}
 details.dmenu a.olds{order:1}
 details.dmenu button.print{order:2}
+details.dmenu button.shr{order:2}
 details.dmenu .iacts>button{order:3}
 details.dmenu .iacts>button[data-iop=drop]{order:5}
 details.dmenu .wipe>button{order:6}
@@ -1220,3 +1221,26 @@ details.ustrip ul.log>li>span:first-child{white-space:nowrap;font-weight:700}
 .stats b{font-size:var(--fs-l);font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .stats small{font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
 @media (min-width:768px){.stats>div{padding:var(--sp-4)}.stats b{font-size:var(--fs-xl)}}
+/* 줄 아래 펼치는 칸(pages/mod.rs panel): 머리에 이름과 닫기, 아래에 내용. 입력 칸 폭(--entry-w)을 넘지 않는다 */
+.panel{box-sizing:border-box;max-width:var(--entry-w);margin:var(--sp-2) 0 var(--sp-4);padding:var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-raised)}
+.panel[hidden]{display:none}
+.phead{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);margin:0 0 var(--sp-2)}
+.phead b{font-size:var(--fs-m);font-weight:600}
+.phead .px{display:inline-flex;align-items:center;justify-content:center;min-width:var(--ctl);padding:0;border:0;color:var(--text-2)}
+.panel>p.m{margin:0 0 var(--sp-3);font-size:var(--fs-s);color:var(--text-2)}
+.panel .said{margin:var(--sp-2) 0 0;font-size:var(--fs-s)}
+.panel .said:empty{display:none}
+.panel .irows{margin-bottom:0}
+.irows li>button{flex:none;margin-left:auto;align-self:center}
+/* 읽기만 하는 글 칸과 복사 단추(pages/mod.rs copy_row) */
+.copyrow{display:flex;gap:var(--sp-2);align-items:stretch}
+.copyrow input{flex:1 1 auto;min-width:0;font-family:ui-monospace,Menlo,monospace}
+.copyrow button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:var(--ctl-l)}
+.copyrow svg.i{width:var(--icon);height:var(--icon)}
+/* 노트 공유 칸 */
+.share .snew{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3)}
+.share .snew label{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-s)}
+.share .snew button.pri{min-height:var(--ctl-l)}
+.share .sgot{margin-top:var(--sp-3)}
+.share .sgot small{display:block;margin-top:var(--sp-1);color:var(--text-2);font-size:var(--fs-xs)}
+.share .slist button.bad.sure{background:var(--danger);border-color:var(--danger);color:var(--on-action)}
