@@ -4,7 +4,7 @@ CREATE OR REPLACE FUNCTION core.set_board_spots(p_self_host text, p_epoch intege
 AS $function$
 begin
   perform core.gate(p_self_host, p_epoch);
-  if not exists (select 1 from core.items where id = p_root and kind = 'project') then
+  if not exists (select 1 from core.items where id = p_root and kind = 'project' and subkind <> all (core.who_kinds())) then
     raise exception 'kb_reject:not_found';
   end if;
   if p_spots = '{}'::jsonb then

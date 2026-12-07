@@ -18,6 +18,11 @@ begin
                           or exists (select 1 from core.items where id = p_from and subkind = 'area')) then
     raise exception 'kb_reject:invalid_link';
   end if;
+  -- 사람, 장소(who_kinds)는 일이 사는 곳이 아니다. with 연결은 그쪽만 가리키고, 부모와 영역 연결은 그쪽에 닿지 않는다.
+  if (p_kind = 'with' and not exists (select 1 from core.items where id = p_to and subkind = any (core.who_kinds())))
+     or (p_kind in ('parent', 'area') and exists (select 1 from core.items where id in (p_from, p_to) and subkind = any (core.who_kinds()))) then
+    raise exception 'kb_reject:invalid_link';
+  end if;
   select id into v_id from core.links where from_id = p_from and to_id = p_to and kind = p_kind;
   if found then return v_id; end if;
   if lk.one_per_from and exists (select 1 from core.links where from_id = p_from and kind = p_kind) then

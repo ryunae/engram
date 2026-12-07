@@ -6,7 +6,7 @@ declare
   v_drop text[];
 begin
   perform core.gate(p_self_host, p_epoch);
-  if not exists (select 1 from core.items where id = p_root and kind = 'project') then
+  if not exists (select 1 from core.items where id = p_root and kind = 'project' and subkind <> all (core.who_kinds())) then
     raise exception 'kb_reject:not_found';
   end if;
   if jsonb_typeof(p_set) <> 'object' or jsonb_typeof(p_drop) <> 'array' then

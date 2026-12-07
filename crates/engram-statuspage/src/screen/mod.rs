@@ -775,6 +775,7 @@ pub fn api_refusal(status: Status, body: &Value, op: Option<&Op>) -> R<(u16, Val
         (Some(op), "version_conflict") => op.kept,
         (_, "unknown_project") => &["project", "candidates"],
         (_, "unknown_area") => &["area", "candidates"],
+        (_, "unknown_with") => &["with", "candidates"],
         _ => &[],
     };
     let shown = op.and_then(|op| op.renames.iter().find(|r| r.0 == err)).map_or(err, |r| r.1);

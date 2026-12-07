@@ -16,7 +16,7 @@ use crate::value::{at, dict_of, eq, i128_of, into_dict, list_of, strings};
 
 const PERIOD_DAYS: i64 = 42;
 const JOURNAL_TAG: &str = "작업일지";
-const SUBKINDS: [&str; 4] = ["project", "area", "client", "repo"];
+const SUBKINDS: [&str; 6] = ["project", "area", "client", "repo", "person", "place"];
 const STATUSES: [&str; 4] = ["todo", "blocked", "done", "cancelled"];
 const COUNT_SECONDS: u64 = 60;
 /// `/health` 가 모델 서버의 답을 기다리는 한도. 모델 서버가 답 없이 물고 있어도 `/health` 는 이 안에 온다.
@@ -447,14 +447,16 @@ impl App {
     pub async fn projects(&self, q: &Q) -> R {
         let every = first(q, "all").unwrap_or("0");
         if !matches!(every, "0" | "1") {
-            return Err(bad("subkind 는 project, area, client, repo, all 은 0 또는 1"));
+            return Err(bad("subkind 는 project, area, client, repo, person, place, all 은 0 또는 1"));
         }
         let every = every == "1";
         if let Some(many) = first(q, "subkinds") {
             let kinds: Vec<&str> = many.split(',').collect();
             let dup = kinds.iter().enumerate().any(|(n, k)| kinds[..n].contains(k));
             if first(q, "subkind").is_some() || dup || !kinds.iter().all(|k| SUBKINDS.contains(k)) {
-                return Err(bad("subkinds 는 project, area, client, repo 를 쉼표로, 겹치지 않게(subkind 와 함께 쓰지 않는다)"));
+                return Err(bad(
+                    "subkinds 는 project, area, client, repo, person, place 를 쉼표로, 겹치지 않게(subkind 와 함께 쓰지 않는다)",
+                ));
             }
             let arr = kinds.iter().map(|k| lit_str(k)).collect::<Vec<_>>().join(", ");
             let got = self.sj(&format!("select core.project_lists(array[{arr}]::text[], {})", lit_bool(every))).await?;
@@ -467,7 +469,7 @@ impl App {
         }
         let subkind = first(q, "subkind").unwrap_or("project");
         if !SUBKINDS.contains(&subkind) {
-            return Err(bad("subkind 는 project, area, client, repo, all 은 0 또는 1"));
+            return Err(bad("subkind 는 project, area, client, repo, person, place, all 은 0 또는 1"));
         }
         let rows = self.sj(&format!("select core.project_list({}, {})", lit_str(subkind), lit_bool(every))).await?;
         self.shaped(subkind, rows).await

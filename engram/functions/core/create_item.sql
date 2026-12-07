@@ -5,7 +5,8 @@ AS $function$
 declare
   v_kind text := case when jsonb_typeof(p_it) = 'object' then p_it ->> 'kind' end;
   v_sub text := p_it ->> 'subkind';
-  v_type text := p_it ->> 'type';
+  -- 사람과 장소는 틀을 주지 않으면 제 틀(사람, 장소)을 쓴다. 상태가 활성, 보관 둘이다.
+  v_type text := coalesce(p_it ->> 'type', case when v_kind = 'project' then core.who_type(v_sub) end);
   v_init jsonb; v_id bigint;
 begin
   perform core.assert_gated();

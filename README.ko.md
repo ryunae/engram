@@ -425,12 +425,12 @@ HTTPS 문으로 연 화면은 오프라인으로도 읽힌다(서비스 워커 `
 | `rejects [--days N]` | 거절 장부. 경로표에 있는 쓰기가 4xx로 거절된 이유와 이름표별 수, 최근 20줄(기본 7일, 1~90). 남는 것은 시각, 설정에 있는 이름표, 경로, 상태 코드, 오류 코드, 비밀값이면 규칙 이름뿐이고 본문 값은 남지 않는다. 90일이 지난 줄은 다음 거절 때 지운다. 화면 `/dev` 맨 위에도 한 줄로 보인다 |
 | `purge <원문 id> --actor … --reason … [--apply]`, `purge-switch on\|off --actor …` | 원문 지우기, 지우기 스위치. 소유자만 |
 | `purge-item <항목 id> --actor … --reason … [--with-contents] [--apply]`, `clear-history [<항목 id>] [--before 날짜] --actor … --reason … [--apply]` | 항목 완전 삭제, 옛 변경 기록 지우기. 소유자만, 기본은 미리 보기 |
-| `projects [--kind …] [--all]` | 프로젝트·영역·거래처·저장소 목록. 기본은 계획중·진행중 프로젝트 |
+| `projects [--kind …] [--all]` | 프로젝트·영역·거래처·저장소·사람·장소 목록. 기본은 계획중·진행중 프로젝트 |
 | `project show <이름\|id>` | 프로젝트 머리, 연결, 상태별 할 일. `show`는 빼도 된다 |
 | `project new <이름> --kind …`, `project set <id>` | 프로젝트 행 만들기, 바꾸기 |
 | `resolve <이름>` | 이름·별칭으로 프로젝트 찾기 |
 | `alias add\|rm <id> <별칭>` | 별칭 붙이기, 떼기 |
-| `link add <from> <to> --kind …`, `link rm <연결 id>`, `links <id>` | 연결 잇기, 끊기, 보기. 영역을 붙일 때는 `--kind area`다. `links`는 영역에 붙은 일을 영역 쪽에서 나열하지 않는다(`project show <영역>`이 모아 보인다) |
+| `link add <from> <to> --kind …`, `link rm <연결 id>`, `links <id>` | 연결 잇기, 끊기, 보기. 영역을 붙일 때는 `--kind area`다. `links`는 영역에 붙은 일을 영역 쪽에서 나열하지 않는다(`project show <영역>`이 모아 보인다). 사람·장소(`--kind person`, `place`로 만든 행)는 `--kind with`로 잇는다. 사람·장소는 일이 사는 곳이 아니라 `--project`, 부모, 영역 연결이 되지 않고, 남기기 항목의 `with`(이름 목록)로도 붙는다. 모르는 이름이면 409 `unknown_with`와 후보 |
 | `ms init`, `ms children\|scene\|words <id>`, `ms tree <원고 id>`, `ms books`, `ms find <원고 id> <낱말>`, `ms replace <원고 id> <찾을 말> …`, `ms replace-undo …`, `ms daily [<원고 id>]`, `ms context <id> [--job …] [--budget N]`, `ms add\|move\|renumber …`, `ms snap\|snaps\|snapshot\|diff\|restore …`, `ms propose\|proposals\|proposal\|accept\|reject …`, `ms flag\|findings …` | 원고: 나무와 차례, 장면 문맥, 글자 수, 원고 전체 목록과 요약, 원고 안 찾기, 찾아 바꾸기, 하루 쓴 양, 봇 맥락 묶음, 스냅샷, 제안, 지적(「원고」) |
 | `ms import <.scriv 경로> [--apply --actor …]`, `ms export <원고 id> --out <.zip\|.scriv> [--format rtf\|scriv]` | 닫힌 스크리브너 패키지 가져오기(기본은 미리 보기)와 내보내기. 모듈 `engram-scriv`가 한다(「원고」) |
 | `types` | 속성 틀 목록. label이 있는 칸은 `피아노(select) [r1]`처럼 label 뒤에 key를 단다 |

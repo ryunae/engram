@@ -32,6 +32,10 @@ begin
     if coalesce(v_cur, '') <> '' and v_cur <> p_actor and core.claim_live(p_id) then raise exception 'kb_reject:claimed'; end if;
   end if;
   v_occ := core.occurred(p_occurred_at);
+  -- 사람, 장소와 일이 사는 곳은 서로 바뀌지 않는다. 바뀌면 붙은 일과 with 연결이 맞지 않는 행을 가리킨다.
+  if coalesce(it.subkind = any (core.who_kinds()), false) <> coalesce(v_sub = any (core.who_kinds()), false) then
+    raise exception 'kb_reject:invalid_change';
+  end if;
   if v_type is distinct from it.type or v_sub is distinct from it.subkind then
     if v_type is not null and not exists (select 1 from core.types t where t.name = v_type and (t.subkinds = '{}' or v_sub = any (t.subkinds))) then
       raise exception 'kb_reject:invalid_change';

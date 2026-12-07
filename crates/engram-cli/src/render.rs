@@ -110,6 +110,8 @@ pub fn subkind_word(v: &Value) -> R<&'static str> {
         "area" => "영역",
         "client" => "거래처",
         "repo" => "저장소",
+        "person" => "사람",
+        "place" => "장소",
         k => return Err(crash(format!("KeyError: {k}"))),
     })
 }
@@ -406,6 +408,19 @@ fn area_lines(it: &Value) -> R<Vec<String>> {
     Ok(vec![format!("- 영역: {}", names.join(", "))])
 }
 
+/// 붙은 사람과 장소(with 연결). 없으면 줄이 없다.
+fn with_lines(it: &Value) -> R<Vec<String>> {
+    let with = get_or(it, "with")?;
+    if !truthy(with) {
+        return Ok(vec![]);
+    }
+    let names: Vec<String> = items(with)?
+        .iter()
+        .map(|w| Ok(format!("{} ({}, 연결 {})", text(w, "name")?, subkind_word(at(w, "subkind")?)?, text(w, "link_id")?)))
+        .collect::<R<_>>()?;
+    Ok(vec![format!("- 대상: {}", names.join(", "))])
+}
+
 fn state_fields(kind: &Value) -> R<Vec<&'static str>> {
     let mut f = ITEM_FIELDS.to_vec();
     match s_of(kind)? {
@@ -447,6 +462,7 @@ fn state(it: &Value) -> R<Vec<String>> {
         }
     }
     out.extend(area_lines(it)?);
+    out.extend(with_lines(it)?);
     out.extend(via_line(it)?);
     Ok(out)
 }
@@ -937,10 +953,11 @@ pub fn render_unknown(body: &Value) -> R<String> {
     for c in items(at(body, "candidates")?)? {
         lines.push(format!("- 후보: {} | id {} | {}", text(c, "name")?, text(c, "id")?, subkind_word(at(c, "subkind")?)?));
     }
-    let area = get_key(body, "area")?;
-    let (what, name) = match area {
-        Some(a) => ("영역이", a.clone()),
-        None => {
+    let (area, with) = (get_key(body, "area")?, get_key(body, "with")?);
+    let (what, name) = match (area, with) {
+        (Some(a), _) => ("영역이", a.clone()),
+        (None, Some(w)) => ("사람이나 장소가", w.clone()),
+        (None, None) => {
             let p = get_or(body, "project")?;
             ("프로젝트가", if truthy(p) { p.clone() } else { Value::str("--project 로 알려 주세요") })
         }

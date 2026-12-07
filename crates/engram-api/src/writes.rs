@@ -99,6 +99,15 @@ impl App {
                 }
                 Err(self.unknown_area(&names).await)
             }
+            Err(Fail::Reject(reason, _)) if reason == "unknown_with" => {
+                let mut names = Vec::new();
+                for it in list_of(&rows)? {
+                    if let Value::Dict(m) = it {
+                        names.extend(items_of(m.get("with"))?);
+                    }
+                }
+                Err(self.unknown_name(&names, "resolve_who", "unknown_with", "with").await)
+            }
             Err(Fail::Reject(reason, _)) if reason == "unknown_project" => {
                 let names: Vec<Value> = list_of(&rows)?.iter().filter_map(|it| dict_of(it).ok()?.get("project").cloned()).collect();
                 Err(self.unknown_project(&names).await)

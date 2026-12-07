@@ -88,7 +88,9 @@ fn test_types(c: &mut Checks, w: &W) {
     let again = w.post("/ms/init", json!({}));
     c.check_d(
         "T0 틀은 마이그레이션이 아니라 /ms/init 이 올린다. 두 번 불러도 같은 답이고 틀 기록은 셋뿐(원고, 원고 글, 자료집)",
-        before == (200, json!([]))
+        before.0 == 200
+            && before.1.as_array().map(|a| a.iter().map(|t| t["name"].clone()).collect::<Vec<_>>())
+                == Some(vec![json!("사람"), json!("장소")])
             && first
                 == (
                     200,

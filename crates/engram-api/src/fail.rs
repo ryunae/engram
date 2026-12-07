@@ -107,6 +107,7 @@ mod tests {
         ("project_via_capture", 400),
         ("unknown_project", 409),
         ("unknown_area", 409),
+        ("unknown_with", 409),
         ("alias_taken", 409),
         ("claimed", 409),
         ("not_claimed", 409),
