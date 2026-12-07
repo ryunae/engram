@@ -62,7 +62,9 @@ pub const ASKED: &str = "내가 시킴";
 pub const RETRO: &str = "회고";
 pub const CANVAS: &str = "캔버스";
 pub const OTHER_KINDS: [&str; 3] = ["client", "repo", "area"]; // /projects 에서 프로젝트 탭 말고 따로 받는 종류
-pub const HOMES: [&str; 3] = ["project", "client", "repo"]; // 일이 사는 곳. 영역은 사는 곳이 아니라 따로 붙인다
+pub const HOMES: [&str; 3] = ["project", "client", "repo"];
+/// 사람과 장소(088). 일이 사는 곳이 아니라 @ 로 붙는 이름 있는 행이다
+pub const WHO_KINDS: [&str; 2] = ["person", "place"]; // 일이 사는 곳. 영역은 사는 곳이 아니라 따로 붙인다
 const NO_HOME: &str = "프로젝트 없음";
 const NOTE_TYPES: [&str; 4] = [RETRO, "메모", "지식", "작업일지"];
 const NOTE_CHIPS: [&str; 3] = ["메모", "지식", "작업일지"]; // 회고는 노트 화면이 아니라 /retro 에 있다
@@ -453,6 +455,17 @@ pub fn project_names(projects: &Value, kinds: &[&str]) -> R<Vec<String>> {
     Ok(names.into_iter().collect())
 }
 
+/// @ 후보로 건네는 사람과 장소: `data-who="[[이름, 종류], …]"`(최근에 이어진 것이 앞). 없으면 빈 글자다.
+pub fn who_attr(projects: &Value) -> R<String> {
+    let mut list = Vec::new();
+    for k in WHO_KINDS {
+        for n in project_names(projects, &[k])? {
+            list.push(Value::List(vec![Value::Str(n), Value::str(k)]));
+        }
+    }
+    Ok(if list.is_empty() { String::new() } else { format!(r#" data-who="{}""#, e(&json::dumps(&Value::List(list), false, false))) })
+}
+
 /// 할 일 더하기 칸. project 가 있으면(프로젝트 페이지) +이름 없이 쓴 할 일이 그 프로젝트로 간다.
 fn add_form(day: Option<&str>, today: Date, projects: &Value, project: Option<&Value>) -> R<String> {
     let label = match project {
@@ -467,6 +480,7 @@ fn add_form(day: Option<&str>, today: Date, projects: &Value, project: Option<&V
             known += &format!(r#" data-{k}="{}""#, e(&json::dumps(&list, false, false)));
         }
     }
+    known += &who_attr(projects)?;
     let pin = match project {
         Some(p) => format!(r#" data-pid="{}" data-pname="{}""#, id_of(p, "id")?, es(p, "name")?),
         None => String::new(),
@@ -772,7 +786,7 @@ fn away_attrs() -> String {
 pub fn ev_form(day: Date, today: Date) -> String {
     let tz = away_attrs();
     format!(
-        r#"<form class="evadd fields" data-day="{day}" data-today="{today}"{tz}><input type="text" name="title" maxlength="200" placeholder="일정 추가 | 15:00 미팅" aria-label="일정 추가"><p class="parse" role="status"></p>{SAID}</form>"#
+        r#"<form class="evadd fields" data-day="{day}" data-today="{today}"{tz}><input type="text" name="title" maxlength="200" placeholder="일정 추가 | 15:00 미팅" aria-label="일정 추가"><p class="hints"></p><p class="parse" role="status"></p>{SAID}</form>"#
     )
 }
 

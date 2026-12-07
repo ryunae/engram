@@ -76,7 +76,7 @@ const VERSION_TOP: i128 = (1 << 31) - 1;
 const CHANGES: &[&str] = &["title", "day", "project_id", "body", "tag_list", "wkind"];
 /// 막힌 일의 종류(작업 칸 kind). 빈 글자는 칸을 지워 그냥 막힘으로 돌린다.
 pub const WORK_KINDS: [&str; 3] = ["", "hold", "decision"];
-const SUBKINDS: [&str; 4] = ["project", "area", "client", "repo"];
+const SUBKINDS: [&str; 6] = ["project", "area", "client", "repo", "person", "place"];
 const WIPE_KINDS: &[&str] = &["task", "note", "event", "project"];
 
 /// `STATUS[code]`.
@@ -199,7 +199,7 @@ pub static OPS: &[Op] = &[
     Op {
         name: "add",
         needs: &["request_id", "title"],
-        may: &["day", "project_id", "project", "tags", "areas", "text"],
+        may: &["day", "project_id", "project", "tags", "areas", "with", "text"],
         call: capture,
         answer: capture_answer,
         fits: Some(add_fits),
@@ -254,7 +254,7 @@ pub static OPS: &[Op] = &[
     Op {
         name: "event",
         needs: &["request_id", "title", "day"],
-        may: &["starts_at", "ends_at", "end_day", "repeat", "tz", "text"],
+        may: &["starts_at", "ends_at", "end_day", "repeat", "tz", "with", "text"],
         call: event,
         answer: capture_answer,
         fits: Some(event_fits),
@@ -301,6 +301,8 @@ pub static OPS: &[Op] = &[
     // 영역 칸. 한 번 누를 때 연결 하나를 잇는다. 떼기는 unlink 다
     Op { name: "area", needs: &["from", "to"], call: area_link, answer: link_answer, ..BASE },
     Op { name: "unlink", needs: &["link"], call: unlink, answer: plain_answer, ..BASE },
+    // 사람, 장소 칸(088). 할 일, 일정, 노트에서 사람이나 장소로 잇는다. 떼기는 unlink 다
+    Op { name: "with", needs: &["from", "to"], call: with_link, answer: link_answer, ..BASE },
     Op { name: "adopt", needs: &["id", "parent"], call: adopt, answer: link_answer, kinds: &["project"], ..BASE },
     Op { name: "spot", needs: &["id", "spots", "drop"], call: save_spot, answer: plain_answer, kinds: &["project"], ..BASE },
     // 메뉴와 일간 카드를 끌어서 정한 순서

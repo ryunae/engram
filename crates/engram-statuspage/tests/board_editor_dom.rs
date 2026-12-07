@@ -220,10 +220,10 @@ fn editor_test_at_suggests_areas() {
         json!({}),
     );
     assert_eq!(out["all"], json!(["@아버지", "@개인 건강"]));
-    assert_eq!(out["some"], json!(["@개인 건강"]));
-    assert_eq!(out["value"], "병원 @개인 건강 ");
+    assert_eq!(out["some"], json!(["@개인 건강", "새 사람으로 추가", "새 장소로 추가"]));
+    assert_eq!(out["value"], "병원 @개인 건강 ", "Tab 은 새로 만들기가 아니라 첫 후보를 넣는다");
     assert_eq!(out["none"], json!([]));
-    assert_eq!(out["nothing"], json!([]));
+    assert_eq!(out["nothing"], json!(["새 사람으로 추가", "새 장소로 추가"]), "없는 이름이면 새 사람, 새 장소로 만들 단추만 나온다");
 }
 
 /// `Editor.hint_scene(names, words)`. 낱말마다 `[후보 단추 글들, 안내 글]`.
@@ -1507,4 +1507,119 @@ fn editor_test_typing_waits_for_the_answer() {
             return out;"#,
     ));
     assert_eq!(out, json!({"locked": true, "esc": ["보낸 글", false], "done": [false, "보낸 글"]}));
+}
+
+/// 사람, 장소(088)가 있는 길. 할 일 추가 칸의 data-who 로 간다.
+fn who_routes() -> Routes {
+    editor_routes()
+        .set("/projects?subkind=person", json!([sub(20, "김원장", "person")]))
+        .set("/projects?subkind=place", json!([sub(21, "A치과 회의실", "place")]))
+}
+
+#[test]
+fn editor_test_at_picks_people_and_keeps_the_name() {
+    let out = scene_with(
+        "/tasks",
+        who_routes(),
+        r#"
+            answer(c => c.url === "/edit" ? [200, {ok: true, item: {id: 1, project: null}}] : c.url === "/here" ? [200, page] : [404, {}]);
+            const form = document.querySelector("form.add"), i = field(form, "title"), out = {};
+            const hints = () => form.querySelectorAll("button.sug").map(b => [b.textContent, b.dataset.word ?? null]);
+            await type(i, "전화 @김"); out.some = hints();
+            await click(form.querySelector("button.sug"));
+            out.value = i.value;
+            await type(i, "@김원장에게 전화 @A치과 회의실 @아버지");
+            out.seen = form.querySelector(".parse").textContent;
+            await submit(form);
+            out.posts = calls.filter(c => c.url === "/edit").map(c => { const {request_id, ...b} = c.body; return b; });
+            return out;"#,
+        Value::Null,
+        json!({}),
+    );
+    assert_eq!(out["some"], json!([["@김원장", "사람"], ["새 사람으로 추가", null], ["새 장소로 추가", null]]), "후보에 종류가 붙는다");
+    assert_eq!(out["value"], "전화 @김원장", "사람을 고르면 띄어쓰기 없이 이름 바로 뒤에 커서가 온다");
+    assert_eq!(out["seen"], "Enter로 추가 '김원장에게 전화 A치과 회의실' | 10/27(화) | @아버지 | @김원장 | @A치과 회의실");
+    assert_eq!(
+        out["posts"],
+        json!([{"op": "add", "title": "김원장에게 전화 A치과 회의실", "day": "2026-10-27", "areas": ["아버지"],
+                "with": ["김원장", "A치과 회의실"], "text": "@김원장에게 전화 @A치과 회의실 @아버지"}]),
+        "조사가 붙어도 사람으로 알고, 제목에는 @ 만 뗀 이름이 남는다"
+    );
+}
+
+#[test]
+fn editor_test_at_makes_a_new_person() {
+    let out = scene_with(
+        "/tasks",
+        who_routes(),
+        r#"
+            answer(c => c.url === "/edit" && c.body.op === "pnew" ? [200, {ok: true, item: {id: 30}}] : c.url === "/here" ? [200, page] : [404, {}]);
+            const form = document.querySelector("form.add"), i = field(form, "title"), out = {};
+            const hints = () => form.querySelectorAll("button.sug").map(b => b.textContent);
+            await type(i, "@김원"); out.near = hints();
+            await type(i, "연락 @박실장");
+            await click(form.querySelector("button.sug.new"));
+            out.posts = calls.filter(c => c.url === "/edit").map(c => { const {request_id, ...b} = c.body; return b; });
+            out.value = i.value;
+            out.seen = form.querySelector(".parse").textContent;
+            await type(i, "@박"); out.now = hints();
+            return out;"#,
+        Value::Null,
+        json!({}),
+    );
+    assert_eq!(out["near"], json!(["@김원장", "새 사람으로 추가", "새 장소로 추가"]));
+    assert_eq!(out["posts"], json!([{"op": "pnew", "pname": "박실장", "subkind": "person"}]));
+    assert_eq!(out["value"], "연락 @박실장");
+    assert_eq!(out["seen"], "Enter로 추가 '연락 박실장' | 10/27(화) | @박실장");
+    assert_eq!(out["now"], json!(["@박실장", "새 사람으로 추가", "새 장소로 추가"]), "만든 사람은 바로 후보에 든다");
+}
+
+#[test]
+fn editor_test_row_editor_shows_people() {
+    let task = with(&edit_task(), json!({"with": [{"id": 20, "name": "김원장", "subkind": "person", "link_id": 41}]}));
+    let out = scene(
+        "/tasks",
+        r#"
+            answer(c => c.url.startsWith("/edit?id=") ? [200, {task, projects, areas: [], made: ""}]
+                      : c.url === "/edit" && c.body.op === "with" ? [200, {ok: true, link: 42}]
+                      : c.url === "/edit" ? [200, {ok: true}] : c.url === "/here" ? [200, page] : [404, {}]);
+            await click(row(12));
+            const box = editor().querySelector(".areas"), b = box.querySelector("button.area"), out = {};
+            out.shown = [box.hidden, b.textContent, b.getAttribute("aria-pressed")];
+            await click(b); await click(b);
+            out.posts = calls.filter(c => c.url === "/edit").map(c => c.body);
+            return out;"#,
+        json!({"task": task, "projects": edit_projects()}),
+    );
+    assert_eq!(out["shown"], json!([false, "김원장", "true"]));
+    assert_eq!(out["posts"], json!([{"op": "unlink", "link": 41}, {"op": "with", "from": 12, "to": 20}]), "떼고 다시 잇는다");
+}
+
+/// 일정 추가 칸도 @ 로 사람, 장소를 잇는다. 이름 목록은 칸에 처음 들어올 때 /canvas.json?who=1 에서 받는다.
+#[test]
+fn editor_test_event_box_reads_people() {
+    let mut out = scene(
+        &at_page(),
+        r#"
+            answer(c => c.url === "/canvas.json?who=1" ? [200, {who: [[20, "김원장", "person"], [21, "A치과", "place"]]}]
+                      : c.url === "/edit" ? [200, {ok: true, item: {id: 94}}] : c.url === "/here" ? [200, page] : [404, {}]);
+            const f = () => document.querySelector("form.evadd"), box = () => f().querySelector("input"), out = {};
+            fire("focusin", box()); await settle();
+            await type(box(), "내일 오후 3시 @김");
+            out.some = f().querySelectorAll("button.sug").map(b => [b.textContent, b.dataset.word ?? null]);
+            await type(box(), "내일 오후 3시 @김원장과 미팅 @A치과");
+            out.seen = f().querySelector(".parse").textContent;
+            await submit(f());
+            out.sent = calls.filter(c => c.url === "/edit").at(-1).body;
+            return out;"#,
+        json!({}),
+    );
+    assert_eq!(out["some"], json!([["@김원장", "사람"], ["새 사람으로 추가", null], ["새 장소로 추가", null]]));
+    assert_eq!(out["seen"], "Enter로 추가 '김원장과 미팅 A치과' | 10/30(금) 15:00 | @김원장 | @A치과");
+    assert_rid(&pop(&mut out["sent"], "request_id"));
+    assert_eq!(
+        out["sent"],
+        json!({"op": "event", "title": "김원장과 미팅 A치과", "day": "2026-10-30", "starts_at": "15:00",
+               "with": ["김원장", "A치과"], "text": "내일 오후 3시 @김원장과 미팅 @A치과"})
+    );
 }

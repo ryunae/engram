@@ -23,7 +23,7 @@ const CANVAS_KINDS: [&str; 3] = ["client", "repo", "area"];
 const CANVAS_BODY: usize = 2000;
 /// API 가 본문 한 쪽에 주는 글자 수(`limits::ITEM_PAGE_CHARS`).
 const PART_CHARS: usize = 8000;
-const HOME_KINDS: [&str; 3] = ["client", "repo", "area"];
+const HOME_KINDS: [&str; 5] = ["client", "repo", "area", "person", "place"];
 const NOT_FOUND: &str = r#"<h1>없는 페이지예요</h1><p class="m"><a href="/">대시보드로 가기</a></p>"#;
 const API_DOWN: &str = r#"<h1>Engram에 연결할 수 없어요</h1><p class="unread" role="status">서버가 응답하지 않아요. <a href="">다시 시도</a></p><p class="m">백업과 DB 상태는 <a href="/status">시스템</a>에서 봐요.</p>"#;
 const MODULE_DEADLINE: Duration = Duration::from_secs(2);
@@ -661,6 +661,10 @@ fn joined_note(get: Get<'_>, id: &str, first: &Value) -> R<Option<Value>> {
 pub fn canvas_json(get: Get<'_>, query: &str) -> R<(u16, Value)> {
     let qs = parse_qs(query);
     let answer = (|| {
+        // @ 후보: 사람, 장소, 영역, 거래처, 프로젝트. 일정 칸과 본문 칸이 한 번 받아 둔다(`[[id, 이름, 종류], …]`)
+        if qs.contains_key("who") {
+            return Ok((200, Value::dict([("who", who_rows(&projects(get, &["client", "area", "person", "place"])?)?)])));
+        }
         if let Some(q) = first(&qs, "q") {
             let found = get(&format!("/items?{}", urlencode(&[("kind", "all"), ("q", q), ("limit", "30")])))?;
             return Ok((200, Value::dict([("found", found)])));
@@ -692,10 +696,30 @@ pub fn canvas_json(get: Get<'_>, query: &str) -> R<(u16, Value)> {
     }
 }
 
+/// 사람, 장소가 앞이고 그다음 영역, 거래처, 프로젝트. 틀 안에서는 최근에 이어진 것이 앞이다.
+fn who_rows(got: &Value) -> R<Value> {
+    let mut out = Vec::new();
+    for k in ["person", "place", "area", "client", "project"] {
+        let rows = get(got, k)?;
+        if !truthy(rows) {
+            continue;
+        }
+        let mut rows: Vec<&Value> = items(rows)?.iter().filter(|r| !matches!(get(r, "id"), Ok(Value::Null))).collect();
+        rows.sort_by_key(|r| std::cmp::Reverse(get(r, "last_at").ok().and_then(|v| s_of(v).ok()).unwrap_or("").to_owned()));
+        for r in rows {
+            out.push(Value::List(vec![at(r, "id")?.clone(), at(r, "name")?.clone(), Value::str(k)]));
+        }
+    }
+    Ok(Value::List(out))
+}
+
 fn project_choices(get: Get<'_>, t: &Value, got: &Value) -> R<Value> {
     let Value::Dict(groups) = got else { return Err(crash("AttributeError: values")) };
     let mut out = Vec::new();
-    for ps in groups.values() {
+    for (k, ps) in groups {
+        if pages::WHO_KINDS.contains(&k.as_str()) {
+            continue; // 사람과 장소는 일이 사는 곳이 아니다
+        }
         for p in items(ps)? {
             if !is(at(p, "name")?, NO_PROJECT) {
                 out.push(Value::dict([
@@ -748,6 +772,7 @@ pub fn edit_form(get: Get<'_>, task_id: i64, owner: &Value) -> E<Value> {
     task.insert("body".to_owned(), edit_body(t)?);
     task.insert("tags".to_owned(), or_list("tags")?);
     task.insert("areas".to_owned(), or_list("areas")?);
+    task.insert("with".to_owned(), or_list("with")?);
     let areas = pages::area_rows(t, &rows)?;
     Ok(Value::dict([
         ("task", Value::Dict(task)),

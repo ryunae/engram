@@ -43,6 +43,10 @@ pub(super) fn area_link(e: &Edit, owner: &str) -> R<Api> {
     link_body(e, owner, "area")
 }
 
+pub(super) fn with_link(e: &Edit, owner: &str) -> R<Api> {
+    link_body(e, owner, "with")
+}
+
 pub(super) fn unlink(e: &Edit, owner: &str) -> R<Api> {
     Ok(("POST", "/link/remove", Value::dict([("actor", Value::str(owner)), ("id", entry(&e.changes, "link")?.clone())])))
 }

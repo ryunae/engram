@@ -483,7 +483,7 @@ fn test_statuspage_edit() {
         st == 200
             && f["task"]
                 == json!({"id": qi["id"], "version": qi["version"], "title": "끝난 일감 마무리", "day": null, "status": "todo",
-                          "project_id": projects["끝난 일감"], "project": "끝난 일감", "body": "", "tags": [], "areas": []})
+                          "project_id": projects["끝난 일감"], "project": "끝난 일감", "body": "", "tags": [], "areas": [], "with": []})
             && api_rows.contains(&json!("(없음)"))
             && listed.iter().map(|(n, k)| (n.as_str().unwrap_or(""), k.as_str().unwrap_or(""))).eq(want_listed)
             && f["projects"].as_array().unwrap().iter().map(|r| &r["id"]).eq(want_listed.iter().map(|(n, _)| &projects[n])),
@@ -1067,6 +1067,36 @@ fn canvas_checks(c: &mut Checks, w: &World, t: &HashMap<String, Value>, projects
             && bad.0 == 400
             && bad.1["error"] == "invalid_link",
         (&on, &off, &bad),
+    );
+
+    let person =
+        w.post("/project", json!({"actor": "user", "name": "화면 사람", "subkind": "person", "source_key": "edit:person"}))["project"]["id"]
+            .clone();
+    let met = edit(local, json!({"op": "add", "request_id": "d".repeat(32), "title": "사람 일", "with": ["화면 사람"]}));
+    let stranger = edit(local, json!({"op": "add", "request_id": "e".repeat(32), "title": "사람 일", "with": ["없는 사람"]}));
+    let tied = edit(local, json!({"op": "with", "from": loose, "to": person}));
+    let with_ids: Vec<Value> = w.item(&loose)["with"].as_array().unwrap().iter().map(|a| a["link_id"].clone()).collect();
+    let untied = edit(local, json!({"op": "unlink", "link": tied.1["link"]}));
+    let not_person = edit(local, json!({"op": "with", "from": loose, "to": area}));
+    let met_with: Vec<Value> = if met.0 == 200 {
+        w.item(&met.1["item"]["id"])["with"].as_array().unwrap().iter().map(|a| a["id"].clone()).collect()
+    } else {
+        Vec::new()
+    };
+    ck(
+        c,
+        "E67 더하기 칸이 사람을 실어 보내고 모르는 사람은 409 unknown_with 이며, 사람 단추는 사람에게만 잇고 뗀다",
+        met.0 == 200
+            && met_with == [person.clone()]
+            && stranger.0 == 409
+            && stranger.1["error"] == "unknown_with"
+            && tied.0 == 200
+            && with_ids == [tied.1["link"].clone()]
+            && untied.0 == 200
+            && w.item(&loose)["with"] == json!([])
+            && not_person.0 == 400
+            && not_person.1["error"] == "invalid_link",
+        (&met, &stranger, &tied, &untied, &not_person),
     );
 
     w.who("botbox");
