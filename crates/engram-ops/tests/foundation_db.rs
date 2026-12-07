@@ -601,15 +601,104 @@ fn test_new_title_links_older_bodies(c: &Core, ck: &mut Checks) {
     both.sort();
     ck.check_d("test_new_title_links_older_bodies: 제목을 바꿔 이름이 맞아도 이어진다", links() == both, format!("{:?}", links()));
     c.update(other, 2, &json!({"title": "또 다른 이름"}), O).unwrap();
-    ck.check_d("test_new_title_links_older_bodies: 제목을 바꿔 이름이 틀어지면 끊긴다", links() == [later], format!("{:?}", links()));
+    ck.check_d(
+        "test_new_title_links_older_bodies: 제목을 또 바꿔도 [[옛 제목]] 은 그대로 이어진다(옛 제목이 별칭으로 남는다)",
+        links() == both && aliases(c, other) == ["바뀔 이름"],
+        format!("{:?} {:?}", links(), aliases(c, other)),
+    );
     o(c, "note", "나중 노트", json!({}));
     ck.check_d(
         "test_new_title_links_older_bodies: 같은 이름이 또 생기면 어느 쪽인지 몰라 끊긴다",
-        links().is_empty(),
+        links() == [other],
         format!("{:?}", links()),
     );
     o(c, "note", "코드 안 이름", json!({}));
-    ck.check_d("test_new_title_links_older_bodies: 코드 안의 이름은 잇지 않는다", links().is_empty(), format!("{:?}", links()));
+    ck.check_d("test_new_title_links_older_bodies: 코드 안의 이름은 잇지 않는다", links() == [other], format!("{:?}", links()));
+}
+
+fn aliases(c: &Core, item: i64) -> Vec<String> {
+    c.rows(&format!("select alias from core.aliases where item_id = {item} order by alias collate \"C\""))
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["alias"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn test_path_and_table_links(c: &Core, ck: &mut Checks) {
+    let book = id(&o(c, "note", "경로 끝 책", json!({})));
+    let shop = id(&o(c, "note", "경로 끝 가게", json!({})));
+    let full = id(&o(c, "note", "가/나", json!({})));
+    let body = "[[자료/책장/경로 끝 책]] [[../업체/경로 끝 가게#메뉴]]\n| 칸 | [[경로 끝 책\\|별칭]] |\n[[가/나]] [[없는/경로 끝 없음]]";
+    let nt = id(&o(c, "note", "경로 링크 글", json!({"body": body})));
+    let mut want = vec![book, shop, full];
+    want.sort();
+    ck.check_d(
+        "test_path_and_table_links: 폴더 경로 링크는 마지막 조각으로, 표 안 [[이름\\|별칭]] 은 \\ 를 떼고 잇는다. 이름 그대로 있으면 그쪽",
+        mentions(c, nt) == want,
+        format!("{:?}", mentions(c, nt)),
+    );
+    let later = id(&o(c, "note", "경로 끝 없음", json!({})));
+    want.push(later);
+    want.sort();
+    ck.check_d(
+        "test_path_and_table_links: 경로 링크가 가리키는 제목의 노트가 나중에 생겨도 이어진다",
+        mentions(c, nt) == want,
+        format!("{:?}", mentions(c, nt)),
+    );
+}
+
+fn test_rename_keeps_links(c: &Core, ck: &mut Checks) {
+    let target = id(&o(c, "note", "이름 바뀔 노트", json!({})));
+    let unref = id(&o(c, "note", "아무도 안 부르는 노트", json!({})));
+    let nt = id(&o(c, "note", "부르는 글", json!({"body": "[[이름 바뀔 노트|보임]] 과 [[폴더/이름 바뀔 노트]]"})));
+    c.update(target, 1, &json!({"title": "새 이름 노트"}), O).unwrap();
+    c.update(unref, 1, &json!({"title": "안 불린 새 이름"}), O).unwrap();
+    let ev =
+        c.scalar(&format!("select count(*) from core.alias_events where item_id = {target} and op = 'add' and alias = '이름 바뀔 노트'"));
+    ck.check_d(
+        "test_rename_keeps_links: 이름을 바꿔도 [[옛 제목]] 링크가 남고 옛 제목은 별칭(기록 포함), 부르는 글이 없으면 별칭을 남기지 않는다",
+        mentions(c, nt) == [target] && aliases(c, target) == ["이름 바뀔 노트"] && aliases(c, unref).is_empty() && ev == "1",
+        format!("{:?} {:?} {:?} {ev:?}", mentions(c, nt), aliases(c, target), aliases(c, unref)),
+    );
+    let twin_a = id(&o(c, "note", "쌍둥이 제목", json!({})));
+    o(c, "note", "쌍둥이 제목", json!({}));
+    o(c, "note", "쌍둥이 부르는 글", json!({"body": "[[쌍둥이 제목]]"}));
+    c.update(twin_a, 1, &json!({"title": "쌍둥이 하나"}), O).unwrap();
+    ck.check_d(
+        "test_rename_keeps_links: 같은 제목의 다른 노트가 남아 있으면 옛 제목을 별칭으로 남기지 않는다",
+        aliases(c, twin_a).is_empty(),
+        format!("{:?}", aliases(c, twin_a)),
+    );
+    c.update(target, 2, &json!({"title": "이름 바뀔 노트"}), O).unwrap();
+    c.update(target, 3, &json!({"title": "세 번째 이름"}), O).unwrap();
+    ck.check_d(
+        "test_rename_keeps_links: 옛 제목으로 되돌렸다 다시 바꿔도 링크가 남는다",
+        mentions(c, nt) == [target],
+        format!("{:?} {:?}", mentions(c, nt), aliases(c, target)),
+    );
+}
+
+fn test_relink_all(c: &Core, ck: &mut Checks) {
+    // 규칙을 바꾸기 전에 쓴 글처럼: 연결 없이 본문만 있는 글, 이름을 바꾸고 별칭을 남기지 않은 노트
+    let book = id(&o(c, "note", "다시 잇기 책", json!({})));
+    let moved = id(&o(c, "note", "다시 잇기 옛 이름", json!({})));
+    let nt = id(&o(c, "note", "다시 잇기 글", json!({"body": "[[A/B/다시 잇기 책]] [[다시 잇기 옛 이름]]"})));
+    c.update(moved, 1, &json!({"title": "다시 잇기 새 이름"}), O).unwrap();
+    c.run(&format!("delete from core.aliases where item_id = {moved}; delete from core.links where from_id = {nt};")).unwrap();
+    let got = c.call("select core.relink_all('relink-test')");
+    let again = c.call("select core.relink_all('relink-test')");
+    let mut want = vec![book, moved];
+    want.sort();
+    ck.check_d(
+        "test_relink_all: 옛 글의 경로 링크와 옛 제목 링크를 다시 잇고(더하기만), 두 번 돌리면 할 일이 없다",
+        mentions(c, nt) == want
+            && aliases(c, moved) == ["다시 잇기 옛 이름"]
+            && got["aliases"].as_i64() >= Some(1)
+            && got["links"].as_i64() >= Some(2)
+            && again == json!({"aliases": 0, "links": 0}),
+        format!("{:?} {got} {again}", mentions(c, nt)),
+    );
 }
 
 fn test_mention_ascii_digits_only(c: &Core, ck: &mut Checks) {
@@ -901,9 +990,9 @@ fn test_links_of_both_directions(c: &Core, ck: &mut Checks) {
     ck.check_d(
         "test_links_of_both_directions: 나가는 연결은 종류 이름, 들어오는 연결은 반대 이름과 상대 행과 그 지금 상태",
         got == json!({"out": [{"id": out_id, "kind": "related", "label": "관련", "props": {},
-                               "item": {"id": b, "kind": "project", "title": "연결 프로젝트", "status": "계획중"}}],
+                               "item": {"id": b, "kind": "project", "title": "연결 프로젝트", "status": "계획중", "aliases": ["연결 프로젝트"]}}],
                       "in": [{"id": in_id, "kind": "source", "label": "파생", "props": {},
-                              "item": {"id": t, "kind": "task", "title": "연결 할 일", "status": "todo"}}]}),
+                              "item": {"id": t, "kind": "task", "title": "연결 할 일", "status": "todo", "aliases": []}}]}),
         &got,
     );
 }
@@ -1200,6 +1289,9 @@ fn foundation_db() {
         ("test_body_names_become_mentions", test_body_names_become_mentions),
         ("test_new_title_links_older_bodies", test_new_title_links_older_bodies),
         ("test_mention_ascii_digits_only", test_mention_ascii_digits_only),
+        ("test_path_and_table_links", test_path_and_table_links),
+        ("test_rename_keeps_links", test_rename_keeps_links),
+        ("test_relink_all", test_relink_all),
         ("test_update_item_project", test_update_item_project),
         ("test_update_project_type_and_subkind", test_update_project_type_and_subkind),
         ("test_put_type_cas", test_put_type_cas),

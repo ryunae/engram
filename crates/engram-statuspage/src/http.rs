@@ -1026,7 +1026,11 @@ fn preview_of(req: &Value, get: screen::Get<'_>) -> (u16, Value) {
                 let wiki: indexmap::IndexMap<String, String> = mdhtml::wiki_names(t)
                     .into_iter()
                     .take(PREVIEW_NAMES)
-                    .filter_map(|name| name_href(get, &name).map(|href| (name, href)))
+                    .filter_map(|name| {
+                        // 폴더 경로 링크는 마지막 조각으로도 찾는다(mdhtml wiki_find)
+                        let href = name_href(get, &name).or_else(|| name_href(get, &mdhtml::wiki_leaf(&name)?))?;
+                        Some((name, href))
+                    })
                     .collect();
                 (200, Value::dict([("html", Value::Str(mdhtml::render(t, Some(&wiki), false, false, "")))]))
             }

@@ -665,6 +665,7 @@ fn embed(t: &[char], i: usize) -> Option<(Tok, usize)> {
 }
 
 /// `\[\[(?P<target>[^\[\]|\n]+)(?:\|(?P<alias>[^\[\]\n]+))?\]\]`.
+/// 표 안에서는 별칭 앞 세로줄을 `\|` 로 적는다(`[[이름\|별칭]]`). 그 `\` 는 이름이 아니다(DB `core.body_refs` 와 같은 규칙).
 fn wiki(t: &[char], i: usize) -> Option<(Tok, usize)> {
     let a = run(t, i + 2, |c| not_bracket(c) && c != '|');
     if a == i + 2 {
@@ -672,14 +673,37 @@ fn wiki(t: &[char], i: usize) -> Option<(Tok, usize)> {
     }
     let mut q = a;
     let mut alias = None;
+    let mut name_end = a;
     if has(t, a, '|') {
         let b = run(t, a + 1, not_bracket);
         if b > a + 1 {
             alias = Some((a + 1, b));
             q = b;
+            if t[a - 1] == '\\' {
+                name_end = a - 1;
+            }
         }
     }
-    (has(t, q, ']') && has(t, q + 1, ']')).then_some((Tok::Wiki { target: (i + 2, a), alias }, q + 2))
+    (has(t, q, ']') && has(t, q + 1, ']') && name_end > i + 2).then_some((Tok::Wiki { target: (i + 2, name_end), alias }, q + 2))
+}
+
+/// `[[이름#절]]` 의 이름(앞뒤 빈칸을 떼고 NFC). DB `core.ref_name` 과 같은 규칙이다.
+pub fn wiki_key(aim: &str) -> String {
+    nfc(py::strip(aim.split('#').next().unwrap_or("")))
+}
+
+/// 옵시디언 폴더 경로 링크(`[[자료/책장/이름]]`, `[[../업체/이름]]`)의 마지막 조각. 경로가 없으면 `None`.
+/// DB `core.ref_leaf` 와 같은 규칙이다.
+pub fn wiki_leaf(name: &str) -> Option<String> {
+    let (_, leaf) = name.rsplit_once('/')?;
+    let leaf = py::strip(leaf);
+    (!leaf.is_empty()).then(|| leaf.to_owned())
+}
+
+/// `[[이름]]` 이 갈 곳. 이름 그대로 먼저, 없을 때만 경로의 마지막 조각으로 찾는다(DB `core.ref_target` 과 같은 차례).
+pub fn wiki_find<'a>(w: &'a IndexMap<String, String>, aim: &str) -> Option<&'a String> {
+    let key = wiki_key(aim);
+    w.get(&key).or_else(|| w.get(&wiki_leaf(&key)?))
 }
 
 /// `\[(?P<label>[^\[\]\n]+)\]\((?P<url>DEST)TITLE\)`.
@@ -788,7 +812,7 @@ fn wiki_link(t: &[char], target: Span, alias: Option<Span>, wiki: Wiki<'_>) -> S
     let number = aim.strip_prefix('#').filter(|d| (1..=18).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit()));
     let href = match (number, wiki) {
         (Some(n), Some(_)) => Some(format!("/item/{n}")),
-        (_, Some(w)) if !w.is_empty() => w.get(&nfc(py::strip(aim.split('#').next().unwrap_or("")))).cloned(),
+        (_, Some(w)) if !w.is_empty() => wiki_find(w, aim).cloned(),
         _ => None,
     };
     match href {
@@ -1174,7 +1198,7 @@ pub fn wiki_names(text: &str) -> Vec<String> {
             && let Some((Tok::Wiki { target, .. }, end)) = wiki(&t, i)
         {
             let aim = text_of(&t[target.0..target.1]);
-            let name = nfc(py::strip(aim.split('#').next().unwrap_or("")));
+            let name = wiki_key(&aim);
             if !name.is_empty() && !out.contains(&name) {
                 out.push(name);
             }
@@ -1438,6 +1462,30 @@ mod tests {
         assert_eq!(r("- [[가]]"), "<ul><li><a href=\"/item/3\">가</a></li></ul>");
         assert_eq!(render("[[가]]", None, false, false, ""), "<p>가</p>");
         assert_eq!(render_live("[[가]]", Some(&w)), "<div data-l=\"0\" class=\"wcard\"><a href=\"/item/3\">가</a></div>");
+    }
+
+    #[test]
+    fn wiki_path_and_table_links() {
+        let w: IndexMap<String, String> =
+            [("책".to_owned(), "/item/1".to_owned()), ("가/나".to_owned(), "/item/2".to_owned()), ("나".to_owned(), "/item/3".to_owned())]
+                .into_iter()
+                .collect();
+        let r = |s: &str| render(s, Some(&w), false, false, "");
+        // 옵시디언 폴더 경로 링크는 마지막 조각으로, 이름 그대로 있으면 그쪽
+        assert_eq!(r("[[자료/책장/책]] 뒤"), "<p><a href=\"/item/1\">자료/책장/책</a> 뒤</p>");
+        assert_eq!(
+            r("[[../업체/책#절|보임]] [[가/나]] [[다/라]]"),
+            "<p><a href=\"/item/1\">보임</a> <a href=\"/item/2\">가/나</a> 다/라</p>"
+        );
+        // 표 안 [[이름\|별칭]]: 세로줄 앞 \ 는 이름이 아니다. 칸도 나뉘지 않는다
+        assert_eq!(
+            r("| 가 | 나 |\n| - | - |\n| [[책\\|읽을 책]] | [[A/책\\|b]] |"),
+            "<div class=\"scroll\"><table><thead><tr><th>가</th><th>나</th></tr></thead><tbody><tr><td><a href=\"/item/1\">읽을 책</a></td><td><a href=\"/item/1\">b</a></td></tr></tbody></table></div>"
+        );
+        assert_eq!(wiki_names("[[책\\|별칭]] [[\\|x]]"), ["책"]);
+        assert_eq!(wiki_leaf("a/b/ c "), Some("c".to_owned()));
+        assert_eq!(wiki_leaf("a/"), None);
+        assert_eq!(wiki_leaf("a"), None);
     }
 
     #[test]
