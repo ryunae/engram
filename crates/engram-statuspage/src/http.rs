@@ -528,7 +528,7 @@ impl Asked {
                     return Err(Refused::new(match op.kinds {
                         ["project"] => "not_a_project",
                         ["task", "project"] => "not_loggable",
-                        ["note", "event"] | ["note"] => "not_a_note",
+                        ["note", "log", "event"] | ["note", "log"] | ["note", "event"] | ["note"] => "not_a_note",
                         _ => "not_a_task",
                     })
                     .into());

@@ -16,53 +16,11 @@ const NOTE_TOP_TAGS: usize = 12; // 위에 펼칠 태그 수
 const NOTE_MORE_MIN: i128 = 5; // 접은 쪽에 넣을 최소 사용 횟수
 const TAG_WORK: [(&str, &str); 4] = [("merge", "합치기"), ("rename", "이름 바꾸기"), ("delete", "지우기"), ("add", "선택해서 추가")];
 
-/// 노트 목록을 쓴 사람으로 나눈 보기. 기본은 주인이 쓴 노트다. 쓴 사람은 API 가 토큰의 이름표로 정한 `created_by` 다.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum NoteWho {
-    Mine,
-    Bots,
-    All,
-}
-
-impl NoteWho {
-    /// 쿼리 `who` 를 읽는다. 모르는 값은 기본(내 노트)이다.
-    pub fn of(v: Option<&str>) -> Self {
-        match v {
-            Some("bots") => Self::Bots,
-            Some("all") => Self::All,
-            _ => Self::Mine,
-        }
-    }
-
-    /// 화면 주소의 `who` 값. 기본은 주소에 적지 않는다.
-    fn query(self) -> Option<&'static str> {
-        match self {
-            Self::Mine => None,
-            Self::Bots => Some("bots"),
-            Self::All => Some("all"),
-        }
-    }
-
-    /// API `/items` 의 `who` 값. 모두는 적지 않는다.
-    pub fn api(self) -> Option<&'static str> {
-        match self {
-            Self::Mine => Some("mine"),
-            Self::Bots => Some("bots"),
-            Self::All => None,
-        }
-    }
-}
-
-/// 노트 목록의 보기 탭(내 노트, 봇 기록, 모두). 공용 `.seg.kinds` 를 쓴다.
-const WHO_TABS: [(NoteWho, &str, &str); 3] =
-    [(NoteWho::Mine, "mine", "내 노트"), (NoteWho::Bots, "bots", "봇 기록"), (NoteWho::All, "", "모두")];
-
-pub fn notes_href(tags: &[&str], q: Option<&str>, who: NoteWho) -> String {
+pub fn notes_href(tags: &[&str], q: Option<&str>) -> String {
     let mut pairs: Vec<(&str, &str)> = tags.iter().map(|t| ("tag", *t)).collect();
     if let Some(q) = q.filter(|q| !q.is_empty()) {
         pairs.push(("q", q));
     }
-    pairs.extend(who.query().map(|w| ("who", w)));
     let qs = engram_core::py::urlencode(&pairs);
     if qs.is_empty() { "/notes".to_owned() } else { format!("/notes?{qs}") }
 }
@@ -83,7 +41,7 @@ fn tag_of(tags: &[String]) -> Option<&str> {
     tags.iter().map(String::as_str).find(|t| NOTE_TYPES.contains(t))
 }
 
-pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, who: NoteWho, owner: &Value) -> R<String> {
+pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value) -> R<String> {
     let mut counts: IndexMap<&str, &Value> = IndexMap::new();
     for t in items(at(data, "tags")?)? {
         counts.insert(s_of(at(t, "tag")?)?, at(t, "n")?);
@@ -95,7 +53,7 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, who: NoteWho, 
             return format!(
                 r#"<a class="chip{}" href="{}">{}</a>"#,
                 if tags.is_empty() { " on" } else { "" },
-                e(&notes_href(&[], q, who)),
+                e(&notes_href(&[], q)),
                 e(label)
             );
         }
@@ -104,7 +62,7 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, who: NoteWho, 
         } else {
             tags.iter().map(String::as_str).chain([t]).collect()
         };
-        format!(r#"<a class="chip{}" href="{}">{}</a>"#, if has(t) { " on" } else { "" }, e(&notes_href(&flip, q, who)), e(label))
+        format!(r#"<a class="chip{}" href="{}">{}</a>"#, if has(t) { " on" } else { "" }, e(&notes_href(&flip, q)), e(label))
     };
     let rest: Vec<&str> = counts.keys().copied().filter(|t| !NOTE_TYPES.contains(t)).collect();
     let mut top: Vec<&str> = rest.iter().take(NOTE_TOP_TAGS).copied().collect();
@@ -130,10 +88,7 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, who: NoteWho, 
         let list: String = more.iter().map(|t| chip(t, &format!("{t} {}", n_of(t)))).collect();
         format!(r#"<details class="tags"><summary>태그 더 보기 {}</summary><div class="chips">{list}</div></details>"#, more.len())
     };
-    let mut hidden: String = tags.iter().map(|t| format!(r#"<input type="hidden" name="tag" value="{}">"#, e(t))).collect();
-    if let Some(w) = who.query() {
-        hidden += &format!(r#"<input type="hidden" name="who" value="{w}">"#);
-    }
+    let hidden: String = tags.iter().map(|t| format!(r#"<input type="hidden" name="tag" value="{}">"#, e(t))).collect();
     let form = format!(
         r#"<form method="get" action="/notes"><input type="search" name="q" value="{}" maxlength="200" placeholder="노트 검색" aria-label="노트 검색">{hidden}</form>"#,
         e(q.unwrap_or(""))
@@ -142,36 +97,17 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, who: NoteWho, 
     let cap = more_link(rows.len(), num(total)?, NOTES_MAX, |n| {
         let mut pairs: Vec<(&str, String)> = tags.iter().map(|t| ("tag", t.clone())).collect();
         pairs.extend(q.filter(|q| !q.is_empty()).map(|q| ("q", q.to_owned())));
-        pairs.extend(who.query().map(|w| ("who", w.to_owned())));
         pairs.push(("n", n.to_string()));
         let pairs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
         format!("/notes?{}", engram_core::py::urlencode(&pairs))
     });
-    let empty = match (filtered, who) {
-        (true, _) => "일치하는 노트가 없어요",
-        (false, NoteWho::Bots) => "봇 기록이 아직 없어요",
-        (false, _) => "노트가 아직 없어요",
-    };
+    let empty = if filtered { "일치하는 노트가 없어요" } else { "노트가 아직 없어요" };
     let li = rows.iter().map(|it| found_li(it, owner)).collect::<R<Vec<_>>>()?;
     let body = bare("note", &log(&li, empty));
-    let tag_refs: Vec<&str> = tags.iter().map(String::as_str).collect();
-    let counts_of = get(data, "who")?;
-    let mut seg = String::new();
-    for (w, key, word) in WHO_TABS {
-        let n = if key.is_empty() || !matches!(counts_of, Value::Dict(_)) { &Value::Null } else { get(counts_of, key)? };
-        let label = if matches!(n, Value::Int(_)) { format!("{word} {}", str_of(n)) } else { word.to_owned() };
-        seg += &format!(
-            r#"<a href="{}"{}>{}</a>"#,
-            e(&notes_href(&tag_refs, q, w)),
-            if w == who { r#" class="on" aria-current="page""# } else { "" },
-            e(&label)
-        );
-    }
-    // 새 노트 칸은 내 노트에서만. 봇 기록에서 쓰면 내 노트로 들어가 지금 보는 목록에 안 보인다
-    let form_new = if who == NoteWho::Bots { String::new() } else { note_form(tag_of(tags)) };
     Ok(page_head("노트", str_of(total))
         + &format!(
-            r#"<div class="seg kinds" role="navigation" aria-label="쓴 사람">{seg}</div><div class="sheet">{form_new}<div class="chips">{}</div>{fold}{form}{body}{cap}</div>"#,
+            r#"<div class="sheet">{}<div class="chips">{}</div>{fold}{form}{body}{cap}</div>"#,
+            note_form(tag_of(tags)),
             chips.concat()
         ))
 }

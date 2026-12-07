@@ -494,35 +494,6 @@ fn board_api() {
         format!("{} {:?} {}", all_hits["total"], len(&tail["items"]), stepped.len()),
     );
 
-    // 쓴 사람(who). 주인(owner_actor=user)이 쓴 것과 봇이 쓴 것을 나눈다. 봇 기록은 숨김 태그(업무)도 보인다.
-    let by = |title: &str, tags: &[&str], key: &str, hm: &str, actor: &str| {
-        id(&core.capture_as(&json!([note(title, tags, "")]), key, "원문", "user", Some(&kst(D1, hm)), actor)["items"][0])
-    };
-    let (mine, bot_hidden, bot_plain) = (
-        by("주인 노트 qxwho", &["메모"], "w1", "15:00", "user"),
-        by("봇 업무 qxwho", &["업무"], "w2", "15:10", "mybot"),
-        by("봇 메모 qxwho", &["메모"], "w3", "15:20", "mybot"),
-    );
-    let who = |w: &str| t.notes(&[("q", "qxwho"), ("who", w)]);
-    let (w_mine, w_bots, w_all, w_bad) = (who("mine"), who("bots"), t.notes(&[("q", "qxwho")]), who("me"));
-    let (memo_mine, memo_bots) =
-        (t.notes(&[("tag", "메모"), ("q", "qxwho"), ("who", "mine")]), t.notes(&[("tag", "업무"), ("who", "bots")]));
-    c.check_d(
-        "N5e who=mine 은 주인이 쓴 노트만, who=bots 는 봇이 쓴 노트를 숨김 태그까지, 없으면 지금처럼 모두(숨김 뺌), 모르는 값은 400, 탭 수는 who 칸",
-        w_mine.0 == 200
-            && ids(&w_mine.1["items"]) == [mine]
-            && w_mine.1["total"] == 1
-            && w_mine.1["who"] == json!({"mine": 1, "bots": 2})
-            && w_bots.0 == 200
-            && ids(&w_bots.1["items"]) == [bot_plain, bot_hidden]
-            && w_bots.1["who"] == json!({"mine": 1, "bots": 2})
-            && ids(&w_all.1["items"]) == [bot_plain, mine]
-            && w_bad.0 == 400
-            && ids(&memo_mine.1["items"]) == [mine]
-            && ids(&memo_bots.1["items"]).contains(&bot_hidden),
-        format!("{w_mine:?} {w_bots:?} {w_all:?} {w_bad:?} {memo_mine:?}"),
-    );
-
     let tk = t.one(json!([task("작업일지 달 일", D1)]), "j0", &kst(D1, "08:00"))[0].clone();
     let tid = id(&tk);
     let a_log = t.one(json!([note("작업일지 가", &["작업일지"], &format!("[[#{tid}]] 에 붙인 첫 줄\n둘째 줄"))]), "j1", &kst(D1, "10:00"))
@@ -880,7 +851,7 @@ fn board_api() {
         st == 200
             && only_note["total"] == 1
             && ids(&only_note["items"]) == [id(&marked[2])]
-            && keyset(&only_note) == set_of(&["total", "who", "tags", "items"])
+            && keyset(&only_note) == set_of(&["total", "tags", "items"])
             && s2 == 200
             && ids(&still["items"]) == [id(&hit)]
             && t.get("/items?kind=task").0 == 400,

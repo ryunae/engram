@@ -711,6 +711,32 @@ fn editor_test_note_page_is_one_column() {
     has(w.main("/item/12"), "<h2>정보");
 }
 
+/// 작업일지(log)는 노트처럼 문서 모양으로 고친다(2026-12-07, 091 뒤). 제목, 본문, 태그, 삭제, 옛 판은 되고
+/// 고정과 공유는 노트만이다. 지우기 안내는 작업일지라고 적는다.
+#[test]
+fn editor_test_log_page_edits_like_a_note() {
+    let log = with(
+        &said(),
+        json!({"kind": "log", "tags": ["작업일지"], "project_id": null, "body": "버튼 고침", "body_parts": 1, "body_part": 1}),
+    );
+    let page = Web::start(task_page_routes(json!({})).set("/item?id=42", log)).main("/item/42");
+    in_order(
+        &page,
+        &[
+            r#"<div class="dochead"><h1 class="ttl" tabindex="0" role="button" aria-label="제목 수정">"#,
+            r#"<a class="olds" href="/item/42?old=0">옛 판</a><button type="button" class="print">인쇄</button><span class="h">지우기</span>"#,
+            r#"data-kind="log"><button type="button" data-iop="drop">삭제"#,
+            r#"<div class="wipe" data-id="42" data-kind="log"><button type="button" data-wipe="clear">기록 지우기<small>변경 기록만 지움 | 작업일지는 남음</small>"#,
+            r#"<div class="sheet doc"><form class="iedit doc fields""#,
+            "<label>태그 ",
+            r#"<textarea name="body" rows="16" maxlength="40000""#,
+        ],
+    );
+    hasnt(&page, r#"class="shr""#);
+    hasnt(&page, r#"class="share"#);
+    hasnt(&page, r#"data-iop="pin""#);
+}
+
 /// 노트 본문 첫 줄 「# 제목」이 제목과 같으면 읽기 모양에서는 빼고(쓰는 칸에는 남김), 다르면 그대로 보인다(2026-12-07).
 #[test]
 fn editor_test_note_title_line_shows_once() {

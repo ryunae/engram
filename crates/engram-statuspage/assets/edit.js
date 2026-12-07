@@ -257,7 +257,7 @@ const[c,r]=await call("/edit",{op,id:+f.dataset.id,version:+f.dataset.version,..
 if(c!==200){if(r.error==="version_conflict"&&r.item){f.dataset.version=r.item.version;await reload()}return told(q(document,".iacts")||f,c,r)}
 if(op==="back")return location.assign("/item/"+f.dataset.id);
 if(op==="done"||op==="drop")undo(f.dataset.id,r.item?.version,f.dataset.kind==="task"?"reopen":"restore",q(document,"h1")?.textContent,op==="drop"&&f.dataset.kind!=="task"?"삭제했어요":op);return reload()},
-UNDO={done:"완료했어요",drop:"취소했어요"},BACK={task:"/tasks",note:"/notes",event:"/events",project:"/projects"},
+UNDO={done:"완료했어요",drop:"취소했어요"},BACK={task:"/tasks",note:"/notes",log:"/",event:"/events",project:"/projects"},
 undo=(id,v,op,title,did,prev)=>{if(v==null)return;let t=q(document,"#undo");if(!t){t=document.createElement("div");t.setAttribute("id","undo");
 t.setAttribute("role","status");q(document,"body").append(t)}const b=document.createElement("button");b.setAttribute("type","button");
 b.className="undo";b.dataset.id=id;b.dataset.v=v;b.dataset.op=op;b.prev=prev;b.textContent="되돌리기";

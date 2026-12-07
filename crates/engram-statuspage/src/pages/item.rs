@@ -95,6 +95,8 @@ pub fn log_form(item_id: &Value) -> R<String> {
 pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choices: &Value) -> R<String> {
     let (st, kind) = (at(it, "status")?, at(it, "kind")?);
     let editable = is(kind, "task") || is(kind, "note") || is(kind, "event");
+    // 작업일지(log)는 노트처럼 문서 모양으로 보이고 고친다(제목, 본문, 태그, 삭제). 고정과 공유는 노트만이다
+    let doc = is(kind, "note") || is(kind, "log");
     let status = if is(st, "cancelled") && !is(kind, "task") {
         "삭제".to_owned()
     } else if matches!(st, Value::Null) || is(st, "active") {
@@ -146,10 +148,10 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
     let body =
         if inner.is_empty() { r#"<p class="m">본문이 없어요</p>"#.to_owned() } else { format!(r#"<div class="md">{inner}</div>"#) };
     let turn = if parts > 1 { format!("<p>{}</p>", some_of(&[&back, &page_no, &forth], " ")) } else { String::new() };
-    let note_whole = is(kind, "note") && whole_body(it)?;
+    let note_whole = doc && whole_body(it)?;
     // 고치는 칸의 읽기 모양은 할 일 상자를 누를 수 있다. 상자가 원문 줄 번호를 들고, 누르면 그 줄만 바꿔 본문을 저장한다
     let live = if note_whole && !inner.is_empty() { mdhtml::render_live(s_of(raw)?, Some(&wiki_targets(links)?)) } else { String::new() };
-    if is(kind, "note") {
+    if doc {
         let summary =
             format!(r#"<span class="m">{}</span>{}{}{project}"#, e(&meta), tag_spans(items(at(it, "tags")?)?)?, area_names(it, choices)?);
         let read = if inner.is_empty() { String::new() } else { format!(r#"<div class="md">{inner}</div>{turn}"#) };
@@ -222,9 +224,10 @@ pub fn wipe_box(item_id: &Value, kind: &str) -> R<String> {
 /// 노트 더보기 메뉴에 넣는 `wipe_box`. 줄마다 단추 하나이고 무엇을 지우는지 한 줄 설명이 단추 안에 붙는다.
 fn wipe_rows(item_id: &Value, kind: &str) -> R<String> {
     Ok(format!(
-        r#"<div class="wipe" data-id="{}" data-kind="{}"><button type="button" data-wipe="clear">기록 지우기<small>변경 기록만 지움 | 노트는 남음</small></button><div class="danger"><button type="button" class="bad" data-wipe="purge">완전 삭제<small>되돌릴 수 없음 | 제목 입력 필요</small></button></div><div class="ask" hidden></div>{SAID}</div>"#,
+        r#"<div class="wipe" data-id="{}" data-kind="{}"><button type="button" data-wipe="clear">기록 지우기<small>변경 기록만 지움 | {}는 남음</small></button><div class="danger"><button type="button" class="bad" data-wipe="purge">완전 삭제<small>되돌릴 수 없음 | 제목 입력 필요</small></button></div><div class="ask" hidden></div>{SAID}</div>"#,
         int_of(item_id)?,
-        e(kind)
+        e(kind),
+        if kind == "log" { "작업일지" } else { "노트" }
     ))
 }
 
@@ -434,7 +437,7 @@ pub fn whole_body(it: &Value) -> R<bool> {
     if !parts.is_none_or(|p| same(p, &Value::int(1))) {
         return Ok(false);
     }
-    let most = if is(at(it, "kind")?, "note") { crate::edits::NOTE_MAX } else { crate::edits::LOG_MAX };
+    let most = if is(at(it, "kind")?, "note") || is(at(it, "kind")?, "log") { crate::edits::NOTE_MAX } else { crate::edits::LOG_MAX };
     Ok(chars(&text_or(at(it, "body")?, "")?) <= most)
 }
 
@@ -472,7 +475,7 @@ fn iedit_bits(it: &Value, choices: &Value, body: &str) -> R<Option<Bits>> {
         return Ok(None);
     }
     let kind = at(it, "kind")?;
-    let (task, note, event, whole) = (is(kind, "task"), is(kind, "note"), is(kind, "event"), whole_body(it)?);
+    let (task, note, event, whole) = (is(kind, "task"), is(kind, "note") || is(kind, "log"), is(kind, "event"), whole_body(it)?);
     let title = s_of(at(it, "title")?)?;
     let title = format!(
         r#"<label class="ttl" hidden>제목 {}<input type="text" name="title" maxlength="200" value="{}" hidden></label>"#,
@@ -582,19 +585,22 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, read: &str, 
     // 옛 판은 본문이 바뀐 판의 목록이다. 누르면 그때 글을 보고 되돌릴 수 있다
     // 「인쇄」는 홈 화면 웹 앱처럼 브라우저 메뉴가 없는 곳에서도 종이·PDF 로 낼 수 있게 둔다(인쇄 모양은 print.css)
     // 「공유」는 줄 아래 공유 칸을 연다(edit.js 의 share). 링크 목록은 칸을 열 때 주인 기기에서만 받는다
+    let kind = s_of(at(it, "kind")?)?;
+    let shareable = kind == "note";
     let acts = format!(
-        r#"<a class="olds" href="/item/{}?old=0">옛 판</a><button type="button" class="print">인쇄</button><button type="button" class="shr">공유</button>"#,
-        int_of(id)?
+        r#"<a class="olds" href="/item/{}?old=0">옛 판</a><button type="button" class="print">인쇄</button>{}"#,
+        int_of(id)?,
+        if shareable { r#"<button type="button" class="shr">공유</button>"# } else { "" }
     ) + r#"<span class="h">지우기</span>"#
         + &item_acts_in(it, true)?
-        + &wipe_rows(id, "note")?;
+        + &wipe_rows(id, kind)?;
     let more = icon("ellipsis");
     let heading = if bits.is_some() {
         format!(r#"<h1 class="ttl" tabindex="0" role="button" aria-label="제목 수정">{}</h1>"#, es(it, "title")?)
     } else {
         format!("<h1>{}</h1>", es(it, "title")?)
     };
-    let share = share_panel(int_of(id)?);
+    let share = if shareable { share_panel(int_of(id)?) } else { String::new() };
     Ok(format!(
         r#"<div class="dochead">{heading}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}<div class="sheet doc">{doc}{links}</div>"#
     ))
