@@ -132,13 +132,23 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
     let skip: Vec<&Value> = if truthy(journal) { items(journal)?.iter().map(|j| at(j, "id")).collect::<R<_>>()? } else { Vec::new() };
     let linked = shown_links(links, &skip)?;
     let raw = at(it, "body")?;
-    let inner = if truthy(raw) { mdhtml::render(s_of(raw)?, Some(&wiki_targets(links)?), n > 1, n < parts, "") } else { String::new() };
+    // 노트 본문 첫 줄 「# 제목」이 위 제목과 같으면 읽기 모양에서는 빼서 제목이 한 번만 보이게 한다(고치는 칸에는 그대로 있다)
+    let shown_raw = match raw {
+        Value::Str(t) if is(kind, "note") && n <= 1 => Value::Str(mdhtml::without_title_line(t, s_of(at(it, "title")?)?).into_owned()),
+        _ => raw.clone(),
+    };
+    let raw = &shown_raw;
+    let inner = if str_or(raw).trim().is_empty() {
+        String::new()
+    } else {
+        mdhtml::render(s_of(raw)?, Some(&wiki_targets(links)?), n > 1, n < parts, "")
+    };
     let body =
         if inner.is_empty() { r#"<p class="m">본문이 없어요</p>"#.to_owned() } else { format!(r#"<div class="md">{inner}</div>"#) };
     let turn = if parts > 1 { format!("<p>{}</p>", some_of(&[&back, &page_no, &forth], " ")) } else { String::new() };
     let note_whole = is(kind, "note") && whole_body(it)?;
     // 고치는 칸의 읽기 모양은 할 일 상자를 누를 수 있다. 상자가 원문 줄 번호를 들고, 누르면 그 줄만 바꿔 본문을 저장한다
-    let live = if note_whole && truthy(raw) { mdhtml::render_live(s_of(raw)?, Some(&wiki_targets(links)?)) } else { String::new() };
+    let live = if note_whole && !inner.is_empty() { mdhtml::render_live(s_of(raw)?, Some(&wiki_targets(links)?)) } else { String::new() };
     if is(kind, "note") {
         let summary =
             format!(r#"<span class="m">{}</span>{}{}{project}"#, e(&meta), tag_spans(items(at(it, "tags")?)?)?, area_names(it, choices)?);
