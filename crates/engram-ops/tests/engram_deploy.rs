@@ -533,6 +533,7 @@ fn every_bin_script_is_ops_or_checkout_only() {
 
 /// 운영 릴리스에 담지 않는 실행 파일과 그 까닭.
 const NOT_DEPLOYED: &[(&str, &str)] = &[
+    ("check-audit", "bin/engram-check 와 bin/engram-audit-daily 가 체크아웃에서 cargo run 으로 돌린다. 운영에서 돌 일이 없다"),
     ("check-tests", "bin/engram-check 가 체크아웃에서 cargo run 으로 돌리는 시험 실행기다. 운영에서 돌 일이 없다"),
     ("engram-ledger-migrate", "옛 원장을 장부로 한 번 옮기는 도구다. 체크아웃의 target/release 에서 돌린다"),
     ("migration-renumber", "bin/engram-merge 가 머지 전에 체크아웃에서 cargo run 으로 돌린다. 운영에서 돌 일이 없다"),

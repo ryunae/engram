@@ -256,6 +256,8 @@ key=$({
   (cd "$wt" && rustc -Vv 2>/dev/null) || echo "rustc 없음"
   uname -srm
   echo "audit=${ENGRAM_CHECK_AUDIT:-1} jobs=${ENGRAM_CHECK_JOBS:-2}"
+  # 의존성 권고는 바탕 Cargo.lock 대비 바뀐 크레이트만 멈추므로 같은 트리라도 바탕 Cargo.lock 이 다르면 결과가 다르다
+  git rev-parse -q --verify "$mbase:Cargo.lock" || echo "바탕 Cargo.lock 없음"
 } | git hash-object --stdin)
 hours=${ENGRAM_MERGE_REUSE_HOURS:-24}
 case $hours in ''|*[!0-9]*) echo "ENGRAM_MERGE_REUSE_HOURS 가 숫자가 아닙니다($hours). 통과를 재사용하지 않습니다" >&2; hours=0 ;; esac
@@ -270,7 +272,7 @@ $hit
 EOF
   note=" · 통과 재사용"
   echo "같은 내용(트리 $(echo "$tree" | cut -c1-7))이 $(( (now - at) / 60 ))분 전에 통과했습니다(PR #$opr, 머리 $ohead, 바탕 $obase, 기록 $olog). 검사를 다시 돌리지 않습니다" | tee -a "$log"
-elif (cd "$wt" && ENGRAM_CHECK_FAILED="$failed" CARGO_TARGET_DIR="$top/target/merge" "$check") 2>&1 | tee -a "$log" | tail -n 40 && \
+elif (cd "$wt" && ENGRAM_CHECK_AUDIT_BASE="$mbase" ENGRAM_CHECK_FAILED="$failed" CARGO_TARGET_DIR="$top/target/merge" "$check") 2>&1 | tee -a "$log" | tail -n 40 && \
    tail -n 1 "$log" | grep -q '모두 통과'; then
   # 고스란히 통과한 것만 적는다. 나이 넘은 줄은 이때 버린다
   if [ "$hours" -gt 0 ] && [ "$(tail -n 1 "$log")" = "engram-check: 모두 통과" ]; then

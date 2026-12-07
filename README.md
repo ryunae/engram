@@ -208,7 +208,7 @@ cargo fmt --all -- --check
 cargo clippy -j 4 --workspace --all-targets --locked -- -D warnings
 ```
 
-GitHub Actions is not used. Before a merge, `bin/engram-check` runs on the Mac: formatting, boundary check, dependency advisory check (`cargo audit`), clippy, clippy on a build without modules, and the full test suite, stopping at the first failure. Merges go through `bin/engram-merge <PR number>`, which checks the merged result, records an `engram-check` status on the PR head commit, and merges only when it passed. `bin/engram-deploy` refuses to deploy a commit that did not come through that path. Details: [확인](README.ko.md#확인).
+GitHub Actions is not used. Before a merge, `bin/engram-check` runs on the Mac: formatting, boundary check, dependency advisory check (`cargo audit`; only crates the change adds or re-versions, plus everything the public share server uses, can fail it; advisories on crates already on main only warn and `bin/engram-audit-daily` opens a draft fix PR each morning), clippy, clippy on a build without modules, and the full test suite, stopping at the first failure. Merges go through `bin/engram-merge <PR number>`, which checks the merged result, records an `engram-check` status on the PR head commit, and merges only when it passed. `bin/engram-deploy` refuses to deploy a commit that did not come through that path. Details: [확인](README.ko.md#확인).
 
 ### Simulation
 
