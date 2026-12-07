@@ -1237,6 +1237,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
     if path == "/notes" {
         let tags: Vec<String> = qs.get("tag").map_or(Vec::new(), |t| t.iter().filter(|t| !t.is_empty()).cloned().collect());
         let q = Some(strip(first(qs, "q").unwrap_or(""))).filter(|q| !q.is_empty());
+        let who = pages::NoteWho::of(first(qs, "who"));
         let mut want = vec![("kind", "note")];
         want.extend(tags.iter().map(|t| ("tag", t.as_str())));
         want.extend(q.map(|q| ("q", q)));
@@ -1252,6 +1253,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             if got > 0 {
                 pairs.push(("offset", &offset));
             }
+            pairs.extend(who.api().map(|w| ("who", w)));
             let mut part = get(&format!("/items?{}", urlencode(&pairs)))?;
             let rows = match at(&part, "items")? {
                 Value::List(l) => l.len(),
@@ -1269,7 +1271,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
                 break;
             }
         }
-        return page("노트", pages::notes_page(&data, &tags, q, owner)?);
+        return page("노트", pages::notes_page(&data, &tags, q, who, owner)?);
     }
     if path == "/retro" {
         return page(

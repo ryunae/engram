@@ -472,7 +472,7 @@ pub fn board() -> Routes {
             with(&empty_inbox(), json!({"todo": [item(5, "소속 없는 일", json!({"project": null}))]})),
         )
         .set("/items?kind=note&limit=5", notes())
-        .set("/items?kind=note&limit=50", notes())
+        .set("/items?kind=note&limit=50&who=mine", notes())
         .set("/triage?limit=20", json!([said()]))
         .set("/item?id=42", with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1})))
         .set("/links?id=42", no_links())

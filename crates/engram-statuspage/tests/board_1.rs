@@ -60,7 +60,7 @@ fn board_test_board_tiles_and_pills() {
     let week = w.main(&format!("/?view=week&at={AT}"));
     in_order(&week, &[r#"<span class="sub">할 일</span>"#, r#"<span class="sub">일정</span>"#, r#"<span class="sub">분류</span>"#]); // 프로젝트 칸은 넷을 아우르는 「분류」다(2026-11-09)
     hasnt(&week, r#"href="/status">시스템"#);
-    has(&week, format!(r#"<a class="pill warn" href="/notes?tag={TRIAGE}">확인 필요 1</a>"#));
+    has(&week, format!(r#"<a class="pill warn" href="/notes?tag={TRIAGE}&amp;who=all">확인 필요 1</a>"#));
     has(&week, r#"<a href="/status">상태 <span class="ok">정상</span></a></p>"#);
     has(&main, r#"<p class="f">백업 10/27 21:00 | 복원 점검 10/27 03:00 통과"#);
     has(&main, r#"<a href="/status">상태 <span class="ok">정상</span></a></p>"#);
@@ -746,8 +746,41 @@ fn notes_test_notes_page_chips_and_form() {
     has(&main, r#"<form method="get" action="/notes">"#);
     has(&main, r#"<input type="search" name="q""#);
     has(&main, r#"href="/item/42""#);
-    let w = Web::start(board().set("/items?kind=note&limit=50", no_notes()));
+    let w = Web::start(board().set("/items?kind=note&limit=50&who=mine", no_notes()));
     has(w.main("/notes"), "노트가 아직 없어요");
+}
+
+#[test]
+fn notes_test_notes_page_splits_mine_and_bots() {
+    let counted = with(&notes(), json!({"who": {"mine": 7, "bots": 30}}));
+    let w = Web::start(
+        board()
+            .set("/items?kind=note&limit=50&who=mine", counted.clone())
+            .set("/items?kind=note&limit=50&who=bots", counted.clone())
+            .set("/items?kind=note&limit=50", counted),
+    );
+    // 기본은 내 노트. 탭 셋은 공용 .seg.kinds 이고 수는 API 의 who 칸이다
+    let mine = w.main("/notes");
+    in_order(
+        &mine,
+        &[
+            r#"<div class="seg kinds" role="navigation" aria-label="쓴 사람">"#,
+            r#"<a href="/notes" class="on" aria-current="page">내 노트 7</a>"#,
+            r#"<a href="/notes?who=bots">봇 기록 30</a>"#,
+            r#"<a href="/notes?who=all">모두</a>"#,
+        ],
+    );
+    has(&mine, r#"class="nimp""#);
+    assert!(w.seen().iter().any(|p| p == "/items?kind=note&limit=50&who=mine"));
+    // 봇 기록은 who=bots 로 읽고, 태그·검색 링크가 탭을 지키며, 새 노트 칸은 없다
+    let bots = w.main("/notes?who=bots");
+    has(&bots, r#"<a href="/notes?who=bots" class="on" aria-current="page">봇 기록 30</a>"#);
+    has(&bots, r#"<input type="hidden" name="who" value="bots">"#);
+    has(&bots, r#"href="/notes?tag=%EC%9E%91%EC%97%85%EC%9D%BC%EC%A7%80&amp;who=bots""#);
+    hasnt(&bots, r#"class="nimp""#);
+    // 모두는 API 에 who 를 보내지 않는다
+    w.main("/notes?who=all");
+    assert!(w.seen().iter().any(|p| p == "/items?kind=note&limit=50"));
 }
 
 #[test]
@@ -784,7 +817,7 @@ fn notes_test_reflections_have_their_own_page() {
 
 #[test]
 fn notes_test_notes_page_folds_tags_beyond_the_top() {
-    let w = Web::start(board().set("/items?kind=note&limit=50", with(&notes(), json!({"tags": many_tags()}))));
+    let w = Web::start(board().set("/items?kind=note&limit=50&who=mine", with(&notes(), json!({"tags": many_tags()}))));
     let main = w.main("/notes");
     let (top, more) = main.split_once("<details").unwrap();
     has(top, ">tag11 89</a>");
@@ -796,7 +829,7 @@ fn notes_test_notes_page_folds_tags_beyond_the_top() {
 
 #[test]
 fn notes_test_notes_page_keeps_the_picked_rare_tag_visible() {
-    let w = Web::start(board().set("/items?kind=note&tag=rare&limit=50", with(&notes(), json!({"tags": many_tags()}))));
+    let w = Web::start(board().set("/items?kind=note&tag=rare&limit=50&who=mine", with(&notes(), json!({"tags": many_tags()}))));
     let main = w.main("/notes?tag=rare");
     has(main.split("<details").next().unwrap(), r#"<a class="chip on" href="/notes">rare 2</a>"#); // 켠 칩을 누르면 끈다
 }
@@ -807,15 +840,15 @@ fn notes_test_notes_page_pages_by_fifty() {
     let rows = |n: i64| -> Vec<Value> { (0..n).map(|i| note_row(100 + i, &format!("노트 {i}"), json!(["메모"]), "")).collect() };
     let w = Web::start(
         board()
-            .set("/items?kind=note&limit=50", with(&notes(), json!({"total": 880, "items": rows(50)})))
-            .set("/items?kind=note&limit=100", with(&notes(), json!({"total": 880, "items": rows(100)}))),
+            .set("/items?kind=note&limit=50&who=mine", with(&notes(), json!({"total": 880, "items": rows(50)})))
+            .set("/items?kind=note&limit=100&who=mine", with(&notes(), json!({"total": 880, "items": rows(100)}))),
     );
     let main = w.main("/notes");
     has(&main, r#"<a class="chip" href="/notes?n=100">50개 더 보기</a>"#);
     has(&main, "50/880개 표시");
     let more = w.main("/notes?n=100");
     has(&more, r#"href="/notes?n=150""#);
-    assert!(w.seen().iter().any(|p| p == "/items?kind=note&limit=100"));
+    assert!(w.seen().iter().any(|p| p == "/items?kind=note&limit=100&who=mine"));
     // 모르는 값·너무 작은 값은 처음 쪽
     hasnt(w.main("/notes?n=abc"), "n=100\"><");
 }
@@ -827,20 +860,20 @@ fn notes_test_notes_page_more_keeps_the_filter_and_stops_at_the_cap() {
     let tag = "/items?kind=note&tag=%EB%A9%94%EB%AA%A8";
     let w = Web::start(
         board()
-            .set(format!("{tag}&limit=50"), at(50, 1200))
-            .set(format!("{tag}&limit=200"), at(200, 1200))
-            .set(format!("{tag}&limit=200&offset=200"), at(200, 1200))
-            .set(format!("{tag}&limit=50&offset=200"), at(50, 1200))
-            .set(format!("{tag}&limit=200&offset=400"), at(200, 1200))
-            .set(format!("{tag}&limit=200&offset=600"), at(200, 1200))
-            .set(format!("{tag}&limit=200&offset=800"), at(200, 1200)),
+            .set(format!("{tag}&limit=50&who=mine"), at(50, 1200))
+            .set(format!("{tag}&limit=200&who=mine"), at(200, 1200))
+            .set(format!("{tag}&limit=200&offset=200&who=mine"), at(200, 1200))
+            .set(format!("{tag}&limit=50&offset=200&who=mine"), at(50, 1200))
+            .set(format!("{tag}&limit=200&offset=400&who=mine"), at(200, 1200))
+            .set(format!("{tag}&limit=200&offset=600&who=mine"), at(200, 1200))
+            .set(format!("{tag}&limit=200&offset=800&who=mine"), at(200, 1200)),
     );
     has(w.main("/notes?tag=%EB%A9%94%EB%AA%A8"), r#"href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;n=100""#);
     // 200개를 넘기면 offset 으로 이어 받아 한 목록으로 합친다(옛 상한 200 에서 막히지 않는다)
     let more = w.main("/notes?tag=%EB%A9%94%EB%AA%A8&n=250");
     has(&more, "250/1200개 표시");
     has(&more, r#"href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;n=300""#);
-    assert!(w.seen().iter().any(|p| p == &format!("{tag}&limit=50&offset=200")));
+    assert!(w.seen().iter().any(|p| p == &format!("{tag}&limit=50&offset=200&who=mine")));
     // 화면의 끝(1000)에서는 링크 대신 좁혀 보라는 말
     let capped = w.main("/notes?tag=%EB%A9%94%EB%AA%A8&n=1000");
     hasnt(&capped, "더 보기</a>");
@@ -856,7 +889,9 @@ fn notes_test_notes_page_stops_fetching_when_a_chunk_comes_back_short() {
     let at = |from: i64, n: i64| with(&notes(), json!({"total": 230, "items": rows(from, n)}));
     let base = "/items?kind=note";
     // 이어 받는 길은 offset=200 하나만 둔다. 더 부르면 가짜 API 에 없는 길이라 화면이 깨진다.
-    let w = Web::start(board().set(format!("{base}&limit=200"), at(0, 200)).set(format!("{base}&limit=200&offset=200"), at(200, 30)));
+    let w = Web::start(
+        board().set(format!("{base}&limit=200&who=mine"), at(0, 200)).set(format!("{base}&limit=200&offset=200&who=mine"), at(200, 30)),
+    );
     let exact = w.main("/notes?n=200");
     has(&exact, "200/230개 표시");
     assert!(!w.seen().iter().any(|p| p.contains("offset")), "딱 200개는 한 번에 받는다: {:?}", w.seen());
@@ -870,13 +905,17 @@ fn notes_test_notes_page_stops_fetching_when_a_chunk_comes_back_short() {
         assert_eq!(all.matches(&format!(">{title}<")).count(), 1, "{title}");
     }
     let asked: Vec<String> = w.seen().into_iter().filter(|p| p.starts_with(base)).collect();
-    assert_eq!(asked, [format!("{base}&limit=200"), format!("{base}&limit=200&offset=200")], "모자란 쪽을 받으면 더 부르지 않는다");
+    assert_eq!(
+        asked,
+        [format!("{base}&limit=200&who=mine"), format!("{base}&limit=200&offset=200&who=mine")],
+        "모자란 쪽을 받으면 더 부르지 않는다"
+    );
 }
 
 #[test]
 fn notes_test_notes_page_picks_several_tags() {
     let tags = json!([{"tag": "tag0", "n": 9}, {"tag": "tag1", "n": 5}, {"tag": "tag2", "n": 3}]);
-    let want = "/items?kind=note&tag=tag0&tag=tag1&limit=50";
+    let want = "/items?kind=note&tag=tag0&tag=tag1&limit=50&who=mine";
     let w = Web::start(board().set(want, with(&notes(), json!({"total": 1, "items": first_note(), "tags": tags}))));
     let (code, body) = w.get("/notes?tag=tag0&tag=tag1");
     assert_eq!(code, 200);
@@ -912,7 +951,7 @@ fn notes_test_excerpt_plain_and_not_repeating_title() {
     let found = Value::Array(rows.as_array().unwrap().iter().map(|r| with(r, json!({"kind": "note"}))).collect());
     let w = Web::start(
         board()
-            .set("/items?kind=note&limit=50", with(&notes(), json!({"items": rows})))
+            .set("/items?kind=note&limit=50&who=mine", with(&notes(), json!({"items": rows})))
             .set(format!("/items?kind=all&q={WORD}&limit=51"), found),
     );
     for path in ["/notes".to_owned(), format!("/search?q={WORD}")] {
@@ -963,7 +1002,7 @@ fn notes_test_tags_page_lists_tags_aliases_and_undo() {
 
 #[test]
 fn notes_test_notes_query_passes_through() {
-    let want = format!("/items?kind=note&tag={TRIAGE}&q=%EC%97%94%EA%B7%B8%EB%9E%A8&limit=50");
+    let want = format!("/items?kind=note&tag={TRIAGE}&q=%EC%97%94%EA%B7%B8%EB%9E%A8&limit=50&who=mine");
     let w = Web::start(board().set(want.clone(), with(&notes(), json!({"total": 1, "items": first_note()}))));
     let (code, body) = w.get(&format!("/notes?tag={TRIAGE}&q=%EC%97%94%EA%B7%B8%EB%9E%A8"));
     assert_eq!(code, 200);
@@ -1081,7 +1120,7 @@ fn notes_test_triage_pill() {
     assert_eq!(main.matches("확인 필요").count(), 1);
     has(
         between(&main, r#"<p class="fold attn" aria-label="확인할 것">"#, "</p>").unwrap(),
-        format!(r#"<a class="pill warn" href="/notes?tag={TRIAGE}">확인 필요 2</a>"#),
+        format!(r#"<a class="pill warn" href="/notes?tag={TRIAGE}&amp;who=all">확인 필요 2</a>"#),
     );
     let (w, empty) = board_at(board().set("/triage?limit=20", json!([])), Opts::default());
     hasnt(&empty, "확인 필요");
@@ -1092,8 +1131,8 @@ fn notes_test_triage_pill() {
 fn notes_test_pages_never_call_find() {
     let w = Web::start(
         board()
-            .set("/items?kind=note&q=%EC%97%94%EA%B7%B8%EB%9E%A8&limit=50", notes())
-            .set(format!("/items?kind=note&tag={RETRO}&limit=50"), notes()),
+            .set("/items?kind=note&q=%EC%97%94%EA%B7%B8%EB%9E%A8&limit=50&who=mine", notes())
+            .set(format!("/items?kind=note&tag={RETRO}&limit=50&who=mine"), notes()),
     );
     let mut paths: Vec<String> = PAGES.iter().map(|p| (*p).to_owned()).collect();
     paths.extend(view_pages());
@@ -1103,7 +1142,7 @@ fn notes_test_pages_never_call_find() {
     }
     let seen = w.seen();
     assert!(seen.contains(&format!("/items?kind=all&q={WORD}&limit=51")));
-    assert!(seen.iter().any(|p| p == "/items?kind=note&q=%EC%97%94%EA%B7%B8%EB%9E%A8&limit=50"));
+    assert!(seen.iter().any(|p| p == "/items?kind=note&q=%EC%97%94%EA%B7%B8%EB%9E%A8&limit=50&who=mine"));
     assert_eq!(seen.iter().filter(|p| p.starts_with("/find")).count(), 0);
 }
 
@@ -1299,7 +1338,7 @@ fn markdown_test_titles_stay_plain() {
     let w = Web::start(
         no_retro_day(board())
             .set(
-                "/items?kind=note&limit=50",
+                "/items?kind=note&limit=50&who=mine",
                 with(&notes(), json!({"items": [with(&notes()["items"][0], json!({"title": title, "excerpt": excerpt}))]})),
             )
             .set(format!("/items?kind=all&q={WORD}&limit=51"), found)
@@ -1691,7 +1730,7 @@ fn said_by_test_item_and_journal_show_who() {
             .set("/journal?id=12", logs)
             .set("/item?id=43", own)
             .set("/links?id=43", no_links())
-            .set("/items?kind=note&limit=50", found),
+            .set("/items?kind=note&limit=50&who=mine", found),
         opts_owner("user"),
     );
     let main = w.main("/item/12");
@@ -1908,7 +1947,7 @@ fn views_test_dashboard_title_and_nav() {
     has(
         &week,
         format!(
-            r#"<div class="head">{}<h1>10/26 월 ~ 11/1 일</h1>{}<a class="pill warn" href="/notes?tag={TRIAGE}">확인 필요 1</a></div>"#,
+            r#"<div class="head">{}<h1>10/26 월 ~ 11/1 일</h1>{}<a class="pill warn" href="/notes?tag={TRIAGE}&amp;who=all">확인 필요 1</a></div>"#,
             arr("/?view=week&amp;at=2026-10-19", "< 지난 주"),
             arr("/?view=week&amp;at=2026-11-02", "다음 주 >")
         ),
@@ -2206,7 +2245,7 @@ fn views_test_period_arrows() {
         has(
             &body,
             format!(
-                r#"<div class="head">{}<h1>{label}</h1>{}{today}<a class="pill warn" href="/notes?tag={TRIAGE}">확인 필요 1</a></div>"#,
+                r#"<div class="head">{}<h1>{label}</h1>{}{today}<a class="pill warn" href="/notes?tag={TRIAGE}&amp;who=all">확인 필요 1</a></div>"#,
                 arr(back.0, back.1),
                 arr(fwd.0, fwd.1)
             ),
