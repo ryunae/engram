@@ -37,7 +37,7 @@ pub use ms::*;
 pub use project::*;
 pub use share::*;
 
-pub const STATUS: [(&str, u16); 15] = [
+pub const STATUS: [(&str, u16); 17] = [
     ("bad_host", 403),
     ("bad_origin", 403),
     ("no_edit_header", 403),
@@ -55,6 +55,10 @@ pub const STATUS: [(&str, u16); 15] = [
     ("entity_taken", 409),
     // 공유 링크의 바깥 주소(share_public_url)가 설정에 없어 링크를 만들지 않음
     ("share_no_public", 409),
+    // 미연결 언급 잇기: 그 사이 본문이 바뀌어 링크 없이 적은 그 이름이 없거나, 화면에서 고칠 수 없는 긴 본문
+    ("no_mention", 409),
+    // 화면이 읽은 판이 낡음. 보통은 API 가 답하지만, 고칠 자리를 화면이 고르는 동작(mlink)은 먼저 막는다
+    ("version_conflict", 409),
 ];
 pub const JOURNAL: &str = "작업일지";
 pub const LINK_KIND: &str = "related";
@@ -300,6 +304,8 @@ pub static OPS: &[Op] = &[
         prep: Some(item_fits),
         ..BASE
     },
+    // 미연결 언급의 "연결": 그 항목 본문에서 링크 없이 적은 첫 이름을 [[이름]] 으로(판 검사)
+    Op { name: "mlink", needs: &["id", "version", "mention"], kinds: &["note", "task", "event"], prep: Some(mention_link), ..BASE },
     Op { name: "restore", needs: &["id", "version"], fixed: &[("status", Lit::S("active"))], kinds: &["note", "log", "event"], ..BASE },
     // 카드 판의 화살표와 프로젝트 묶기
     Op { name: "link", needs: &["from", "to"], call: link, answer: link_answer, ..BASE },

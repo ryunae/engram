@@ -55,6 +55,15 @@ pub(super) fn title_of(v: &Value) -> F<String> {
     Ok(t)
 }
 
+/// 미연결 언급으로 이을 이름: 제목 규칙에 세 글자 이상, [[ ]] 안에 들어갈 수 없는 글자(`[` `]` `|` `#` 줄바꿈)는 없다.
+pub(super) fn mention(v: &Value) -> F<Value> {
+    let t = title_of(v)?;
+    if chars(&t) < 3 || t.contains(['[', ']', '|', '#', '\n', '\r']) {
+        return Err(Bad);
+    }
+    Ok(Value::Str(t))
+}
+
 pub(super) fn title(v: &Value) -> F<Value> {
     title_of(v).map(Value::Str)
 }
@@ -284,6 +293,7 @@ pub(super) fn field(k: &str, v: &Value) -> F<Value> {
         "version" => version(v),
         "request_id" => request_id(v),
         "title" | "pname" => title(v),
+        "mention" => mention(v),
         "day" | "due" | "end_day" => day(v),
         "project_id" => nullable(v, item_id),
         "org" => org(v),

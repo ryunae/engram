@@ -711,7 +711,7 @@ fn editor_test_note_page_is_one_column() {
     has(w.main("/item/12"), "<h2>정보");
 }
 
-/// 노트 목차와 백링크 문맥(2026-12-08). 맨 바깥 제목이 셋 이상이면 본문 위에 접힌 「목차」, 제목에는 id 가 붙어
+/// 노트 목차, 백링크 문맥, 링크 없는 언급(2026-12-08). 맨 바깥 제목이 셋 이상이면 본문 위에 접힌 "목차", 제목에는 id 가 붙어
 /// 목차와 `[[#절]]` 이 그리로 간다. 들어오는 연결은 상대 본문에서 이 노트를 부른 줄(ctx)을 표기를 떼고 한 줄 붙인다.
 #[test]
 fn editor_test_note_toc_and_backlink_context() {
@@ -734,8 +734,11 @@ fn editor_test_note_toc_and_backlink_context() {
             r#"<h4 data-l="4" id="둘-굵게">둘 <strong>굵게</strong></h4>"#,
             r##"<p data-l="8"><a href="#하나">#하나</a></p>"##,
             r#"<a href="/item/7">부른 노트</a> <span class="m">메모</span><span class="ctx">회의에서 이것 을 정함</span></li>"#,
+            r#"<details class="umen" data-id="42"><summary>링크 없는 언급</summary><p class="m wait">불러오는 중</p><ul></ul><p class="said" role="status"></p></details>"#,
         ],
     );
+    // 링크 없는 언급은 노트의 연결 카드에만 있다(할 일에는 없음)
+    hasnt(w.main("/item/12"), r#"class="umen""#);
     // 제목이 둘뿐이면 목차가 없다
     let w = Web::start(
         task_page_routes(json!({}))

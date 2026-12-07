@@ -562,6 +562,12 @@ impl App {
         self.sj(&format!("select core.name_find({}, {limit}, {})", lit_str(term), lit_bool(exact))).await
     }
 
+    /// 미연결 언급(`core.unlinked_mentions`): 이 항목의 이름을 링크 없이 글로만 적은 다른 항목.
+    pub async fn unlinked(&self, q: &Q) -> R {
+        let limit = need_limit(q, 20, 50, "limit")?;
+        self.sj(&format!("select core.unlinked_mentions({}, {limit})", need_id(q)?)).await
+    }
+
     pub async fn links(&self, q: &Q) -> R {
         self.sj(&format!("select core.links_of({})", need_id(q)?)).await
     }

@@ -1154,6 +1154,43 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
         (&filled, &note),
     );
 
+    let made = w.post(
+        "/capture",
+        json!({"actor": "user", "source_key": "edit:mlink", "said_by": "user", "text": "언급 잇기",
+               "items": [{"kind": "note", "title": "잇기 대상 노트", "tags": ["메모"]},
+                         {"kind": "note", "title": "잇기 부른 글", "tags": ["메모"], "body": "`잇기 대상 노트`\n오늘 잇기 대상 노트 를 봤다"}]}),
+    )["items"]
+        .clone();
+    let (target, caller) = (made[0]["id"].clone(), made[1]["id"].clone());
+    let listed = send(local, "GET", &format!("/unlinked?id={target}"), None, &[], None);
+    let caller_s = caller.to_string();
+    let linked = edit(local, json!({"op": "mlink", "id": caller, "version": 1, "mention": "잇기 대상 노트"}));
+    let again = edit(local, json!({"op": "mlink", "id": caller, "version": 2, "mention": "잇기 대상 노트"}));
+    let stale = edit(local, json!({"op": "mlink", "id": caller, "version": 1, "mention": "잇기 대상 노트"}));
+    let short = edit(local, json!({"op": "mlink", "id": caller, "version": 2, "mention": "잇기"}));
+    let after = w.item(&caller);
+    let outs: Vec<Value> =
+        w.get(&format!("/links?id={caller}"))["out"].as_array().unwrap().iter().map(|r| r["item"]["id"].clone()).collect();
+    let left = send(local, "GET", &format!("/unlinked?id={target}"), None, &[], None);
+    ck(
+        c,
+        "E69 링크 없는 언급 목록에 부른 글과 그 줄이 나오고, mlink 는 코드 밖 첫 언급만 [[이름]] 으로 바꿔 연결한다. \
+         없는 언급은 409 no_mention, 낡은 판은 409 version_conflict, 2글자 이름은 400",
+        listed.0 == 200
+            && listed.1["items"]
+                .as_array()
+                .map(|a| a.iter().any(|r| r["id"] == caller_s.as_str() && r["ctx"] == "오늘 잇기 대상 노트 를 봤다"))
+                == Some(true)
+            && linked.0 == 200
+            && after["body"] == "`잇기 대상 노트`\n오늘 [[잇기 대상 노트]] 를 봤다"
+            && outs.contains(&target)
+            && again == err(409, "no_mention")
+            && stale == err(409, "version_conflict")
+            && short == (400, json!({"error": "bad_request", "field": "mention"}))
+            && left.1["items"] == json!([]),
+        (&listed, &linked, &again, &stale, &short, &after["body"], &left),
+    );
+
     let saved = edit(local, json!({"op": "order", "name": "nav", "keys": ["/tasks", "/projects"]}));
     let prefs = w.get("/prefs");
     ck(

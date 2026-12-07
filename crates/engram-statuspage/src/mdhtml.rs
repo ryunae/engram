@@ -1315,6 +1315,72 @@ pub fn render_live_doc(text: &str, wiki: Wiki<'_>) -> (String, Vec<Head>) {
     (html, heads)
 }
 
+/// 미연결 언급 잇기: 본문에서 `name` 을 링크 없이 적은 첫 자리를 `[[name]]` 으로 바꾼 글. 없으면 `None`.
+/// 코드 울타리 안, `` `코드` ``, `[[링크]]`, `![[첨부]]` 안은 건너뛴다(DB `core.mention_line` 과 같은 규칙).
+pub fn mention_spot(body: &str, name: &str) -> Option<String> {
+    if name.is_empty() {
+        return None;
+    }
+    let mut fence: Option<(char, usize)> = None;
+    let mut at = 0;
+    for line in body.split_inclusive('\n') {
+        let start = at;
+        at += line.len();
+        let opener = fence_in(line.trim_end_matches(['\n', '\r']));
+        if let Some((c, n)) = fence {
+            if opener.is_some_and(|(oc, on)| oc == c && on >= n) {
+                fence = None;
+            }
+            continue;
+        }
+        if opener.is_some() {
+            fence = opener;
+            continue;
+        }
+        if let Some(i) = plain_spot(line, name) {
+            let i = start + i;
+            return Some(format!("{}[[{name}]]{}", &body[..i], &body[i + name.len()..]));
+        }
+    }
+    None
+}
+
+/// 줄 안에서 `name` 이 코드와 [[ ]] 밖에 처음 나오는 바이트 자리.
+fn plain_spot(line: &str, name: &str) -> Option<usize> {
+    let b = line.as_bytes();
+    let mut masked = vec![false; b.len()];
+    // `[^`]*` 쌍을 왼쪽부터
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'`'
+            && let Some(j) = line[i + 1..].find('`')
+        {
+            masked[i..=i + 1 + j].iter_mut().for_each(|m| *m = true);
+            i += j + 2;
+            continue;
+        }
+        i += 1;
+    }
+    // !?\[\[[^]]*\]\] 를 코드 밖에서
+    let mut i = 0;
+    while i + 1 < b.len() {
+        if !masked[i]
+            && b[i] == b'['
+            && b[i + 1] == b'['
+            && let Some(j) = line[i + 2..].find(']')
+            && b.get(i + 2 + j + 1) == Some(&b']')
+            && !masked[i + 2..i + 2 + j + 2].iter().any(|m| *m)
+        {
+            let from = if i > 0 && b[i - 1] == b'!' && !masked[i - 1] { i - 1 } else { i };
+            masked[from..i + 2 + j + 2].iter_mut().for_each(|m| *m = true);
+            i += j + 4;
+            continue;
+        }
+        i += 1;
+    }
+    line.match_indices(name).map(|(k, _)| k).find(|&k| !masked[k..k + name.len()].iter().any(|m| *m))
+}
+
 /// 본문 첫 줄이 「# 제목」이면 그 제목(DB 의 `core.title_line` 과 같은 규칙). 틀 없는 노트는 이 줄이 곧 노트 제목이다.
 /// 첫 줄만 보고, #는 하나에 뒤에 빈칸이 있어야 한다. 끝의 닫는 #(「# 제목 #」)는 뺀다.
 pub fn title_line(text: &str) -> Option<String> {
@@ -1551,6 +1617,17 @@ mod tests {
         assert_eq!(r("- [[가]]"), "<ul><li><a href=\"/item/3\">가</a></li></ul>");
         assert_eq!(render("[[가]]", None, false, false, ""), "<p>가</p>");
         assert_eq!(render_live("[[가]]", Some(&w)), "<div data-l=\"0\" class=\"wcard\"><a href=\"/item/3\">가</a></div>");
+    }
+
+    #[test]
+    fn mention_spot_skips_code_and_links() {
+        let body = "```\n카페 매뉴얼\n```\n`카페 매뉴얼` [[카페 매뉴얼 2]] ![[카페 매뉴얼.png]]\n앞 카페 매뉴얼 뒤 카페 매뉴얼";
+        assert_eq!(
+            mention_spot(body, "카페 매뉴얼").as_deref(),
+            Some("```\n카페 매뉴얼\n```\n`카페 매뉴얼` [[카페 매뉴얼 2]] ![[카페 매뉴얼.png]]\n앞 [[카페 매뉴얼]] 뒤 카페 매뉴얼")
+        );
+        assert_eq!(mention_spot("`카페 매뉴얼` 과 [[카페 매뉴얼]]", "카페 매뉴얼"), None);
+        assert_eq!(mention_spot("가 카페 매뉴얼", ""), None);
     }
 
     #[test]

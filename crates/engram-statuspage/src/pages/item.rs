@@ -172,7 +172,9 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         let summary =
             format!(r#"<span class="m">{}</span>{}{}{project}"#, e(&meta), tag_spans(items(at(it, "tags")?)?)?, area_names(it, choices)?);
         let read = if inner.is_empty() { String::new() } else { format!(r#"<div class="md">{inner}</div>{turn}"#) };
-        let links = card("note", "연결", linked.len(), &listed(&linked, |xa| link_li(xa.0, xa.1), "연결이 없어요")?);
+        // 미연결 언급은 고칠 수 있는 노트 화면에서만(누르면 남의 본문을 고친다). 연결 카드 안 맨 아래에 접어 두고 열 때 읽는다(edit.js)
+        let unlinked = if editable && is(kind, "note") { umen_box(int_of(at(it, "id")?)?) } else { String::new() };
+        let links = card("note", "연결", linked.len(), &(listed(&linked, |xa| link_li(xa.0, xa.1), "연결이 없어요")? + &unlinked));
         return note_doc(it, choices, &live, &summary, &toc, &read, &links);
     }
     let form = if editable { iedit_form(it, choices, if note_whole { &live } else { "" })? } else { String::new() };
@@ -213,6 +215,13 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         area_box(it, choices)?,
         blocks.concat()
     ))
+}
+
+/// 미연결 언급 칸. 이 노트의 제목이나 별칭을 링크 없이 글로만 적은 항목을 연 때 읽어 보이고(edit.js), "연결"로 그 자리를 [[이름]] 으로 바꾼다.
+fn umen_box(id: impl Display) -> String {
+    format!(
+        r#"<details class="umen" data-id="{id}"><summary>링크 없는 언급</summary><p class="m wait">불러오는 중</p><ul></ul><p class="said" role="status"></p></details>"#
+    )
 }
 
 /// 본문 위 목차(공용 `details.toc`). 맨 바깥 제목이 셋 이상일 때만. 가장 얕은 제목이 1단이고 깊을수록 들여 쓴다(3단까지).
