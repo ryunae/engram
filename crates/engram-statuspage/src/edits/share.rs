@@ -30,7 +30,7 @@ pub fn public_base(raw: &toml::Table) -> Option<String> {
     ok.then(|| v.to_owned())
 }
 
-/// `public` 은 [`public_base`] 의 값이다. 없으면 만든 답의 `url` 이 null 이고 화면은 `path` 만 보인다.
+/// `public` 은 [`public_base`] 의 값이다. 없으면 `make` 는 `share_no_public` 으로 거절하고, `list` 답의 `public` 이 거짓이다.
 pub fn share_act(
     raw: &Value,
     owner: &str,
@@ -44,7 +44,7 @@ pub fn share_act(
         "list" => {
             only(d, &["item"])?;
             let list = read(&format!("/shares?item={}", id_of(d, "item")?))?;
-            Ok(Value::dict([("ok", Value::Bool(true)), ("list", list)]))
+            Ok(Value::dict([("ok", Value::Bool(true)), ("list", list), ("public", Value::Bool(public.is_some()))]))
         }
         "make" => {
             only(d, &["item", "days"])?;
@@ -53,10 +53,12 @@ pub fn share_act(
                 Some(Value::Int(n)) if ["0", "1", "7", "30"].contains(&n.as_str()) => n.clone(),
                 _ => return Err(Refused::bad("days").into()),
             };
+            // 바깥 주소가 없으면 받은 사람이 열 수 없는 링크라 만들지 않는다
+            let Some(base) = public else { return Err(Refused::new("share_no_public").into()) };
             let body = Value::dict([("actor", Value::str(owner)), ("item", Value::Int(item)), ("days", Value::Int(days))]);
             let out = call("/share", &body)?;
             let path = s_of(at(&out, "path")?)?.to_owned();
-            let url = public.map_or(Value::Null, |b| Value::str(format!("{b}{path}")));
+            let url = Value::str(format!("{base}{path}"));
             Ok(Value::dict([
                 ("ok", Value::Bool(true)),
                 ("id", at(&out, "id")?.clone()),
@@ -105,15 +107,18 @@ mod tests {
             json::dumps(&made, false, false),
             r#"{"ok": true, "id": 3, "expires_at": null, "path": "/s/abc", "url": "https://share.example:8443/s/abc"}"#
         );
-        let bare = share_act(&j(r#"{"op": "make", "item": 42, "days": 0}"#), "user", None, &call, &read).unwrap_or_else(|_| panic!("bare"));
-        assert!(matches!(get(&bare, "url"), Ok(Value::Null)));
+        let bare = share_act(&j(r#"{"op": "make", "item": 42, "days": 0}"#), "user", None, &call, &read);
+        assert!(matches!(bare, Err(Fail::Refused(Refused { code: "share_no_public", .. }))), "바깥 주소가 없으면 만들지 않는다");
+        let listed = share_act(&j(r#"{"op": "list", "item": 42}"#), "user", Some("https://share.example"), &call, &read)
+            .unwrap_or_else(|_| panic!("list"));
+        assert_eq!(json::dumps(&listed, false, false), r#"{"ok": true, "list": [], "public": true}"#);
         assert!(share_act(&j(r#"{"op": "revoke", "id": 3}"#), "user", None, &call, &read).is_ok());
         assert!(share_act(&j(r#"{"op": "list", "item": 42}"#), "user", None, &call, &read).is_ok());
         assert_eq!(
             *sent.borrow(),
             vec![
                 ("/share".to_owned(), r#"{"actor": "user", "item": 42, "days": 7}"#.to_owned()),
-                ("/share".to_owned(), r#"{"actor": "user", "item": 42, "days": 0}"#.to_owned()),
+                ("/shares?item=42".to_owned(), String::new()),
                 ("/share/revoke".to_owned(), r#"{"actor": "user", "id": 3}"#.to_owned()),
                 ("/shares?item=42".to_owned(), String::new()),
             ]

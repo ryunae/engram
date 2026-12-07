@@ -141,6 +141,7 @@ impl World {
             ("engram_actors", actors),
             ("owner_actor", s("user")),
             ("token_dir", w(&work.join("tokens"))),
+            ("share_public_url", s("https://share.example:8443")),
         ] {
             raw.insert(k.into(), v);
         }
@@ -2096,8 +2097,8 @@ fn share_ops(c: &mut Checks, w: &World) {
     let path = made.1["path"].as_str().unwrap_or("").to_owned();
     ck(
         c,
-        "S2 주인 기기에서 링크를 만들고, 공개 주소 설정이 없으면 경로만 준다",
-        made.0 == 200 && made.1["ok"] == true && path.len() == 46 && path.starts_with("/s/") && made.1["url"].is_null(),
+        "S2 주인 기기에서 링크를 만들고, 바깥 주소를 붙인 전체 링크를 준다",
+        made.0 == 200 && path.len() == 46 && path.starts_with("/s/") && made.1["url"] == format!("https://share.example:8443{path}"),
         &made,
     );
     let list = share_op(w, json!({"op": "list", "item": note}));
@@ -2105,7 +2106,11 @@ fn share_ops(c: &mut Checks, w: &World) {
     ck(
         c,
         "S3 목록에 그 링크가 있고 링크 글자는 없다",
-        list.0 == 200 && rows.len() == 1 && rows[0]["id"] == made.1["id"] && !list.1.to_string().contains(&path[3..]),
+        list.0 == 200
+            && list.1["public"] == true
+            && rows.len() == 1
+            && rows[0]["id"] == made.1["id"]
+            && !list.1.to_string().contains(&path[3..]),
         &list,
     );
     let bad = share_op(w, json!({"op": "make", "item": note, "days": 2}));

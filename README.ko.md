@@ -573,7 +573,7 @@ engram-cli routine list --all
 $PG/psql -X -v ON_ERROR_STOP=1 -d knowledge -v role=engram_share -v pw="$(cat ~/.secrets/postgres-engram_share.pw)" -f engram/share-role.sql
 ```
 
-- 화면: 노트 한 건의 「⋯」 메뉴 「공유」가 제목 아래 공유 칸을 연다. 기간을 골라 「링크 만들기」를 누르면 링크를 한 번 보이고(복사 단추), 아래 목록에서 「끊기」를 두 번 눌러 끊는다. 화면 서버가 `POST /share/act`로 받아 소유자 토큰(`token_dir/<owner_actor>`)으로 API를 부르니 주인 기기에서만 된다. 링크 앞부분은 `share_public_url`(예: `https://<맥 이름>:8443`)이고 없으면 `/s/<토큰>`만 보인다.
+- 화면: 노트 한 건의 「⋯」 메뉴 「공유」가 제목 아래 공유 칸을 연다. 기간을 골라 「링크 만들기」를 누르면 링크를 한 번 보이고(복사 단추), 아래 목록에서 「끊기」를 두 번 눌러 끊는다. 화면 서버가 `POST /share/act`로 받아 소유자 토큰(`token_dir/<owner_actor>`)으로 API를 부르니 주인 기기에서만 된다. 링크 앞부분은 `share_public_url`(예: `https://<맥 이름>:8443`)이다. 이 값이 없으면 받은 사람이 열 수 없는 링크라 화면이 「링크 만들기」를 막고 그렇다고 알린다(`/share/act`도 `share_no_public` 409로 거절).
 - 바깥에 열기: Tailscale Funnel로 `/s` 경로만 8443에 잇는다(오픈소스판 tailscaled 필요). 화면 서버(443)는 Funnel 요청을 받지 않는다. 링크 주소에는 이 맥의 tailnet 이름이 보인다.
 - 함수 `share.view`·`share.image`의 인자나 반환형을 바꿔 다시 만들면 grant가 사라진다. 그때는 역할 스크립트를 다시 돌린다.
 
