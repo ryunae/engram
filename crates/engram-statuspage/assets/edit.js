@@ -673,3 +673,38 @@ load=async()=>{if(!W.matches||!here())return;btn();const c=get(H);if(c)fill(c);i
  try{const r=await fetch(get(K)||"/notes",{headers:{Accept:"text/html"}});if(r.ok){const ul=pick(await r.text());if(ul){put(H,ul.outerHTML);fill(ul.outerHTML)}}}catch{}busy=false};
 document.addEventListener("click",e=>{if(!e.target?.closest?.(".nlt"))return;try{localStorage.setItem("nlist",shut()?"1":"0")}catch{}paint()});
 document.addEventListener("engram:reloaded",load);W.addEventListener("change",load);load()}catch{}})();
+// 줄 아래 펼치는 칸(.panel)의 닫기와 복사 줄(.copyrow), 노트 공유 칸(.share). 공유는 /share/act 로 보낸다(주인 기기만, 서버가 막는다)
+(()=>{try{const SAY={"view_only":"이 기기에서는 공유 링크를 다룰 수 없어요.","edit_off":"공유를 쓸 수 없는 설정이에요.","not_found":"공유할 수 있는 노트가 아니에요(원고 글이나 지운 노트는 안 돼요).","share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크를 끊어 주세요.","share_too_many_images":"그림이 50장보다 많아 공유할 수 없어요.","api_timeout":"응답이 늦어요. 목록을 다시 열어 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
+H={"X-Engram-Edit":"1","Content-Type":"application/json"},
+call=async b=>{try{const r=await fetch("/share/act",{method:"POST",cache:"no-store",headers:H,body:JSON.stringify(b)});return[r.status,await r.json().catch(()=>({}))]}catch{return[0,{}]}},
+why=(j,code)=>SAY[j?.error||""]??(code?`처리하지 못했어요(${j?.error||code}).`:SAY[""]),
+say=(p,t,note)=>{const s=p.querySelector(".said");if(s){s.textContent=t||"";s.classList.toggle("note",!!note)}},
+two=n=>String(n).padStart(2,"0"),
+when=s=>{const d=new Date(s);return isNaN(d)?"":`${d.getMonth()+1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`},
+row=x=>{const li=document.createElement("li"),box=document.createElement("span"),div=document.createElement("div"),b=document.createElement("b"),sm=document.createElement("small"),cut=document.createElement("button");
+ const lv=x.expired?"stop":"ok";li.dataset.lv=lv;box.className="ib";box.setAttribute("role","img");box.setAttribute("aria-label",x.expired?"끝남":"열림");
+ box.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-link"/></svg>';
+ b.textContent=x.expired?"끝난 링크":x.expires_at?`${when(x.expires_at)}까지`:"끝나지 않음";
+ sm.textContent=`만든 때 ${when(x.created_at)}`+(x.images?` | 그림 ${x.images}장`:"");
+ cut.type="button";cut.className="bad scut";cut.dataset.sid=x.id;cut.textContent="끊기";div.append(b,sm);li.append(box,div,cut);return li},
+list=async p=>{const ul=p.querySelector(".slist");const[code,j]=await call({op:"list",item:+p.dataset.item});
+ if(code!==200||!j.ok){say(p,why(j,code));return}const xs=Array.isArray(j.list)?j.list:[];ul.replaceChildren(...xs.map(row));ul.hidden=!xs.length},
+open=p=>{p.hidden=false;say(p,"");list(p);p.querySelector("select")?.focus()},
+make=async(p,btn)=>{btn.disabled=true;say(p,"만드는 중",true);const got=p.querySelector(".sgot"),days=+(p.querySelector("select[name=days]")?.value??7);
+ const[code,j]=await call({op:"make",item:+p.dataset.item,days});btn.disabled=false;
+ if(code!==200||!j.ok){say(p,why(j,code));return}
+ const inp=got.querySelector("input");inp.value=j.url||j.path||"";got.hidden=false;
+ say(p,j.url?"링크를 만들었어요. 복사해서 보내 주세요.":"링크를 만들었어요. 공개 주소가 아직 설정되지 않아 뒷부분만 보여요.",true);inp.focus();inp.select();list(p)},
+cut=async(p,btn)=>{if(!btn.classList.contains("sure")){btn.classList.add("sure");btn.textContent="한 번 더 누르면 끊어요";return}
+ btn.disabled=true;const[code,j]=await call({op:"revoke",id:+btn.dataset.sid});
+ if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}say(p,"끊었어요. 이 링크는 이제 열리지 않아요.",true);list(p)},
+copy=async btn=>{const inp=btn.closest(".copyrow")?.querySelector("input");if(!inp||!inp.value)return;let ok=false;
+ try{await navigator.clipboard.writeText(inp.value);ok=true}catch{inp.focus();inp.select()}
+ const p=btn.closest(".panel");if(p)say(p,ok?"복사했어요.":"글이 선택돼 있어요. 길게 눌러 복사해 주세요.",true)};
+document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;
+ const sh=t.closest("button.shr");if(sh){const d=sh.closest("details");if(d)d.open=false;const p=document.querySelector(".share");if(p)open(p);return}
+ const px=t.closest("button.px");if(px){const pn=px.closest(".panel");if(pn)pn.hidden=true;return}
+ const cp=t.closest("button.ccopy");if(cp)return copy(cp);
+ const p=t.closest(".share");if(!p)return;
+ const mk=t.closest("button.smake");if(mk)return make(p,mk);
+ const sc=t.closest("button.scut");if(sc)return cut(p,sc)})}catch{}})();

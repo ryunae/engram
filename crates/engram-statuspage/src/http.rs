@@ -765,10 +765,42 @@ impl Asked {
         edits::ledger_act(&raw, &owner, &call, &read)
     }
 
+    /// 노트 공유 링크 칸의 동작(`edits::share_act`). 문은 `ledger_try` 와 같다. 로그에는 동작 이름과 결과만 남긴다(링크 글자는 남기지 않는다).
+    fn share_try(&mut self, who: &mut Option<String>, op: &mut String) -> E<Value> {
+        if self.header("X-Engram-Edit").as_deref() != Some("1") {
+            return Err(Refused::new("no_edit_header").into());
+        }
+        if content_type(self.header("Content-Type").as_deref()) != "application/json" {
+            return Err(Refused::new("bad_content_type").into());
+        }
+        *who = Some(self.device()?);
+        let ops = self.site.ops.clone();
+        let owner = edits::owner(&ops.cfg.raw)?;
+        let raw = edits::load(self.body());
+        if let Ok(Value::Str(name)) = get(&raw, "op") {
+            *op = name.chars().filter(char::is_ascii_alphanumeric).take(20).collect();
+        }
+        let public = edits::public_base(&ops.cfg.raw);
+        let call = |path: &str, body: &Value| ops.call_owner("POST", path, Some(json::dumps(body, true, false).as_bytes()));
+        let read = |path: &str| ops.call_owner("GET", path, None);
+        edits::share_act(&raw, &owner, public.as_deref(), &call, &read)
+    }
+
+    fn share_act(&mut self) -> R<Reply> {
+        let (mut who, mut op) = (None, "-".to_owned());
+        let got = self.share_try(&mut who, &mut op);
+        self.act_reply(got, "share", &op, who.as_deref())
+    }
+
     #[cfg(feature = "ledger")]
     fn ledger_act(&mut self) -> R<Reply> {
         let (mut who, mut op) = (None, "-".to_owned());
         let got = self.ledger_try(&mut who, &mut op);
+        self.act_reply(got, "ledger", &op, who.as_deref())
+    }
+
+    /// `/ledger/act`·`/share/act` 의 답. 거절은 `edits::STATUS`, API 거절은 `api_refusal` 로 바꾼다. 로그에는 동작 이름과 결과만.
+    fn act_reply(&mut self, got: E<Value>, what: &str, op: &str, who: Option<&str>) -> R<Reply> {
         let (code, out, note) = match got {
             Ok(out) => (200, out, None),
             Err(Fail::Refused(r)) => {
@@ -790,7 +822,7 @@ impl Asked {
         if let Some(note) = note.filter(|n| !n.is_empty()) {
             why += &format!(" {note}");
         }
-        say!("{} ledger {op} {code} {}{why}", date::now_kst().iso(), who.as_deref().unwrap_or("-"));
+        say!("{} {what} {op} {code} {}{why}", date::now_kst().iso(), who.unwrap_or("-"));
         Ok(self.out(code, json_bytes(&out)?, JSON, Vec::new(), NO_STORE))
     }
 
@@ -911,6 +943,9 @@ impl Asked {
         }
         if path == "/schedule" {
             return Ok(self.schedule());
+        }
+        if path == "/share/act" {
+            return self.share_act();
         }
         #[cfg(feature = "ledger")]
         if path == "/ledger/act" && !self.site.ops.modules.screen_off(&path) {

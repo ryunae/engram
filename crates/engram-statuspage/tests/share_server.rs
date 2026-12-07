@@ -108,7 +108,8 @@ fn share_server_serves_only_live_shares() {
     for p in ["/", "/s/", "/api/items", "/item/1", "/img/1", "/file/1", "/s/../api/health"] {
         assert_eq!(get(port, p).status, 404, "{p}");
     }
-    let post = http::request(port, "POST", &format!("/s/{TOKEN}"), Some(b"x"), &[]);
+    // 본문이 커도 답을 끝까지 읽는다(서버가 본문을 읽고 버린 뒤 닫는다. 안 읽고 닫으면 RST 로 답이 사라질 수 있다)
+    let post = http::request(port, "POST", &format!("/s/{TOKEN}"), Some(&[b'x'; 32 * 1024]), &[]);
     assert_eq!((post.status, post.header("Allow")), (405, Some("GET, HEAD")));
     assert_eq!(http::request(port, "HEAD", &format!("/s/{TOKEN}"), None, &[]).status, 200);
 

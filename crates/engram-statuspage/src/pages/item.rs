@@ -571,8 +571,11 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, read: &str, 
     };
     // 옛 판은 본문이 바뀐 판의 목록이다. 누르면 그때 글을 보고 되돌릴 수 있다
     // 「인쇄」는 홈 화면 웹 앱처럼 브라우저 메뉴가 없는 곳에서도 종이·PDF 로 낼 수 있게 둔다(인쇄 모양은 print.css)
-    let acts = format!(r#"<a class="olds" href="/item/{}?old=0">옛 판</a><button type="button" class="print">인쇄</button>"#, int_of(id)?)
-        + r#"<span class="h">지우기</span>"#
+    // 「공유」는 줄 아래 공유 칸을 연다(edit.js 의 share). 링크 목록은 칸을 열 때 주인 기기에서만 받는다
+    let acts = format!(
+        r#"<a class="olds" href="/item/{}?old=0">옛 판</a><button type="button" class="print">인쇄</button><button type="button" class="shr">공유</button>"#,
+        int_of(id)?
+    ) + r#"<span class="h">지우기</span>"#
         + &item_acts_in(it, true)?
         + &wipe_rows(id, "note")?;
     let more = icon("ellipsis");
@@ -581,9 +584,26 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, read: &str, 
     } else {
         format!("<h1>{}</h1>", es(it, "title")?)
     };
+    let share = share_panel(int_of(id)?);
     Ok(format!(
-        r#"<div class="dochead">{heading}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div><div class="sheet doc">{doc}{links}</div>"#
+        r#"<div class="dochead">{heading}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}<div class="sheet doc">{doc}{links}</div>"#
     ))
+}
+
+/// 공유 기간 고르개의 값과 이름. 값은 API 의 days 다(0 은 끝나지 않음). 처음 고른 값은 7일이다.
+const SHARE_DAYS: [(&str, &str); 4] = [("1", "1일"), ("7", "7일"), ("30", "30일"), ("0", "끝나지 않음")];
+
+/// 노트 공유 칸(공용 `panel`). 기간을 골라 링크를 만들면 그 링크를 한 번만 보이고, 아래에 이 노트의 링크 목록과 끊기 단추가 온다.
+fn share_panel(id: impl Display) -> String {
+    let days: String = SHARE_DAYS
+        .iter()
+        .map(|(v, name)| format!(r#"<option value="{v}"{}>{name}</option>"#, if *v == "7" { " selected" } else { "" }))
+        .collect();
+    let body = format!(
+        r#"<p class="m">링크를 아는 사람은 누구나 이 노트를 읽을 수 있어요. 만든 때의 글을 복사해 두므로 노트를 고쳐도 링크의 글은 그대로예요. 연결한 노트와 첨부 파일은 보이지 않아요.</p><div class="snew"><label>기간 <select name="days">{days}</select></label><button type="button" class="pri smake">링크 만들기</button></div><div class="sgot" hidden>{}<small>이 링크는 지금 한 번만 보여요. 잃어버리면 끊고 새로 만들어 주세요.</small></div><p class="said" role="status"></p><ul class="irows slist" hidden></ul>"#,
+        copy_row("공유 링크")
+    );
+    panel("share fields", "공유 링크", &format!(r#" data-item="{id}""#), &body)
 }
 
 /// 속성 줄에 보일 붙은 영역 이름.

@@ -597,6 +597,25 @@ pub(crate) fn stats(cells: &[(&str, String, String)]) -> String {
     format!(r#"<div class="stats">{inner}</div>"#)
 }
 
+/// 줄 아래 펼치는 칸(`.panel`): 굵은 이름과 닫기 단추가 있는 머리, 그 아래 `body`(이미 그린 조각). 처음에는 숨겨 둔다.
+/// 여는 단추는 화면 쪽 스크립트가 `hidden` 을 뗀다. 닫기(`.px`)는 edit.js 가 모든 `.panel` 에 똑같이 건다.
+pub(crate) fn panel(cls: &str, name: &str, attrs: &str, body: &str) -> String {
+    format!(
+        r#"<section class="panel {cls}"{attrs} hidden aria-label="{0}"><div class="phead"><b>{0}</b><button type="button" class="px" aria-label="닫기" title="닫기">{1}</button></div>{body}</section>"#,
+        e(name),
+        icon("x")
+    )
+}
+
+/// 읽기만 하는 글 칸과 복사 단추 한 줄(`.copyrow`). 값은 스크립트가 넣는다. 복사(`button.ccopy`)는 edit.js 가 앞 칸의 값을 옮긴다.
+pub(crate) fn copy_row(label: &str) -> String {
+    format!(
+        r#"<div class="copyrow"><input type="text" readonly aria-label="{}" value=""><button type="button" class="ccopy">{}복사</button></div>"#,
+        e(label),
+        icon("copy")
+    )
+}
+
 /// 목록 페이지의 머리. 제목 옆에 그 페이지 카드의 수를 단다(카드는 제목 줄 없이 bare 로).
 fn page_head(title: &str, count: impl Display) -> String {
     let count = count.to_string();

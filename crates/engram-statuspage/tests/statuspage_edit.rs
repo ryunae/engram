@@ -20,6 +20,7 @@ use engram_testkit::db::{TestDb, base};
 use engram_testkit::proc::{Proc, cargo_bin, free_port, wait_port};
 use engram_testkit::time::Dt;
 use engram_testkit::{Checks, Tmp, Value, http, json};
+use sha2::{Digest, Sha256};
 
 const OTHER_SITE: &str = "http://127.0.0.1:18820";
 const FAR_DAY: &str = "2030-01-02";
@@ -139,6 +140,7 @@ impl World {
             ("engram_allowed_hosts", toml::Value::Array(Vec::new())),
             ("engram_actors", actors),
             ("owner_actor", s("user")),
+            ("token_dir", w(&work.join("tokens"))),
         ] {
             raw.insert(k.into(), v);
         }
@@ -1084,6 +1086,7 @@ fn canvas_checks(c: &mut Checks, w: &World, t: &HashMap<String, Value>, projects
 /// 다른 검사가 지나지 않는 동작들. 끝에서 31개 동작이 모두 200 으로 지나갔는지 로그로 센다.
 fn other_ops(c: &mut Checks, w: &World, today: &str) {
     let local = w.local;
+    share_ops(c, w);
     w.http("PUT", "/type", json!({"actor": "user", "name": "운동", "kind": "note", "props": [{"name": "체중", "format": "text"}]}));
     let filled = edit(local, json!({"op": "fill", "request_id": rid(60), "type": "운동", "day": today, "name": "체중", "value": "60"}));
     let note = w.get(&format!("/daily?day={}&type={}", q(today), q("운동"))).get(0).cloned().unwrap_or(json!({}));
@@ -2033,4 +2036,57 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
         Calls::new().ok("edits.ops", json!([])).as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap().to_owned()).collect();
     let missing: Vec<&String> = ops.iter().filter(|o| !passed.contains(*o)).collect();
     ck(c, &format!("E43 {}개 동작이 모두 200 으로 한 번 이상 지나갔다", ops.len()), !ops.is_empty() && missing.is_empty(), &missing);
+}
+
+/// 노트 공유 칸(`POST /share/act`): 머리글이 없으면 403, 주인 기기에서 만들기·목록·끊기. 링크 글자는 화면 로그에 남지 않는다.
+fn share_op(w: &World, body: Value) -> (u16, Value) {
+    send(w.local, "POST", "/share/act", Some(body.to_string().into_bytes()), &EDIT, None)
+}
+
+fn share_ops(c: &mut Checks, w: &World) {
+    let key = "edit:share";
+    // 공유 API 는 owner 범위라 화면이 소유자 토큰 파일(token_dir/<owner_actor>)을 싣는다
+    let raw = format!("egt_{}", "5a".repeat(32));
+    let sha: String = Sha256::digest(raw.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    w.admin(&format!("select auth.token_new('user', array['owner']::text[], 30, '시험', '{sha}', 'user')"));
+    let dir = w.work.join("tokens");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("user"), format!("{raw}\n")).unwrap();
+    let note = w.post("/capture", json!({"actor": "user", "source_key": key, "said_by": "user", "text": "공유", "items": [{"kind": "note", "title": "공유할 노트", "body": "본문"}]}))["items"][0]["id"].clone();
+    let bare = send(
+        w.local,
+        "POST",
+        "/share/act",
+        Some(json!({"op": "list", "item": note}).to_string().into_bytes()),
+        &[("Content-Type", Some("application/json"))],
+        None,
+    );
+    ck(c, "S1 머리글 없는 공유 요청은 막는다", bare.0 == 403 && bare.1["error"] == "no_edit_header", &bare);
+    let made = share_op(w, json!({"op": "make", "item": note, "days": 7}));
+    let path = made.1["path"].as_str().unwrap_or("").to_owned();
+    ck(
+        c,
+        "S2 주인 기기에서 링크를 만들고, 공개 주소 설정이 없으면 경로만 준다",
+        made.0 == 200 && made.1["ok"] == true && path.len() == 46 && path.starts_with("/s/") && made.1["url"].is_null(),
+        &made,
+    );
+    let list = share_op(w, json!({"op": "list", "item": note}));
+    let rows = list.1["list"].as_array().cloned().unwrap_or_default();
+    ck(
+        c,
+        "S3 목록에 그 링크가 있고 링크 글자는 없다",
+        list.0 == 200 && rows.len() == 1 && rows[0]["id"] == made.1["id"] && !list.1.to_string().contains(&path[3..]),
+        &list,
+    );
+    let bad = share_op(w, json!({"op": "make", "item": note, "days": 2}));
+    ck(c, "S4 고를 수 없는 기간은 거절", bad.0 == 400 && bad.1["field"] == "days", &bad);
+    let cut = share_op(w, json!({"op": "revoke", "id": made.1["id"]}));
+    let after = share_op(w, json!({"op": "list", "item": note}));
+    ck(c, "S5 끊으면 목록에서 빠진다", cut == (200, json!({"ok": true, "revoked": true})) && after.1["list"] == json!([]), (&cut, &after));
+    ck(
+        c,
+        "S6 화면 로그에 링크 글자가 없다",
+        !path.is_empty() && !w.hlog().contains(&path[3..]) && w.hlog().contains("share make 200"),
+        w.hlog(),
+    );
 }

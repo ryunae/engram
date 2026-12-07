@@ -29,7 +29,7 @@ use std::time::Duration;
 
 use engram_core::json::Value;
 use engram_core::pg::Pg;
-use http_body_util::Full;
+use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -253,9 +253,16 @@ fn log_line(method: &Method, kind: &str, code: StatusCode) {
     let _ = writeln!(std::io::stderr(), "{method} {kind} {}", code.as_u16());
 }
 
+/// 읽고 버리는 요청 본문의 끝. 넘으면 그만 읽는다(연결은 어차피 닫는다).
+const DRAIN_MAX: usize = 64 * 1024;
+
 async fn serve(app: Arc<App>, req: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infallible> {
-    let (got, kind) = answer(&app, req.method(), req.uri().path()).await;
-    log_line(req.method(), kind, got.code);
+    let (head, body) = req.into_parts();
+    // 본문은 쓰지 않지만 읽고 버린다. 안 읽은 바이트가 남은 채 연결을 닫으면 TCP 가 RST 를 보내
+    // 상대가 405 답을 읽기 전에 끊길 수 있다(맥에서 POST 시험이 가끔 실패하던 것)
+    let _ = http_body_util::Limited::new(body, DRAIN_MAX).collect().await;
+    let (got, kind) = answer(&app, &head.method, head.uri.path()).await;
+    log_line(&head.method, kind, got.code);
     Ok(respond(got))
 }
 
