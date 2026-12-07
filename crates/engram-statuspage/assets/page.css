@@ -176,8 +176,8 @@ main details.bot>summary{font-size:var(--fs-m);white-space:nowrap;overflow:hidde
 .seg{display:flex;flex:none;gap:2px;padding:2px;background:var(--fill-1);border-radius:var(--r-m)}
 .seg a{display:flex;align-items:center;min-height:calc(var(--ctl) - 4px);padding:0 var(--sp-3);border-radius:var(--r-s);color:var(--text-2);font-size:var(--fs-s);text-decoration:none}
 .seg.kinds{width:fit-content;max-width:100%;margin:0 0 var(--sp-3)}
-/* 종류 탭이 여섯(사람, 장소 더함)이라 좁은 폭에서는 글자를 꺾지 않고 탭을 다음 줄로 넘긴다. 지금 탭이 늘 보인다 */
-.seg.kinds{flex-wrap:wrap}.seg.kinds a{flex:none;white-space:nowrap}
+/* 종류 탭이 여섯(사람, 장소 더함)이라 좁은 폭에서는 글자를 꺾지 않고 탭을 다음 줄로 넘긴다. 지금 탭이 늘 보인다. 줄 사이를 띄워 위아래 탭의 누르는 자리(44px)가 겹치지 않게 한다 */
+.seg.kinds{flex-wrap:wrap;row-gap:6px}.seg.kinds a{flex:none;white-space:nowrap}
 .seg a.on{position:relative;isolation:isolate;color:var(--text-1);font-weight:500}
 .seg a.on::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--bg-overlay);box-shadow:0 0 0 1px var(--line-2);view-transition-name:seg-on}
 .period{display:flex;flex-wrap:wrap;align-items:center;gap:.6em;margin:1em 0 .2em;font-size:var(--fs-l)}
