@@ -16,6 +16,8 @@ use std::process::{Child, Command};
 use engram_testkit::Tmp;
 
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../bin/engram-merge");
+/// 가짜 cargo 가 `cargo run ... --bin migration-renumber -- <인자>` 를 받으면 진짜 도구를 돌린다
+const RENUMBER: &str = env!("CARGO_BIN_EXE_migration-renumber");
 
 fn put(path: &Path, body: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -176,7 +178,10 @@ fn merge_env(base: Base, check: Check, env: &[(&str, &str)], prep: impl FnOnce(&
     put(
         &fake.join("cargo"),
         &format!(
-            "#!/bin/sh\necho \"cargo $*\" >> {log}\ncase \"$*\" in *check-boundary*) exit 0 ;; esac\n[ {rerun_ok} = true ] || exit 101\n"
+            "#!/bin/sh\necho \"cargo $*\" >> {log}\ncase \"$*\" in *check-boundary*) exit 0 ;;\n\
+             *migration-renumber*) while [ \"$1\" != -- ]; do shift; done; shift; exec {renumber} \"$@\" ;;\nesac\n\
+             [ {rerun_ok} = true ] || exit 101\n",
+            renumber = RENUMBER
         ),
     );
 
@@ -515,7 +520,7 @@ fn same_content_pass_is_reused() {
         "배포 관문이 읽는 모양은 그대로: {st:?}"
     );
     assert_eq!(lines(&r, "cargo run").len(), 4, "PR 커밋과 PR 글 경계 검사는 매번 돈다: {}", r.calls);
-    assert_eq!(r.calls.lines().filter(|l| l.starts_with("cargo run") && l.ends_with("-- --stdin")).count(), 2, "{}", r.calls);
+    assert_eq!(r.calls.lines().filter(|l| l.starts_with("cargo run") && l.ends_with("-- --pr-text")).count(), 2, "{}", r.calls);
     assert_eq!(lines(&r, "gh pr view 1 --json title,body").len(), 2, "{}", r.calls);
     assert_eq!(lines(&r, "gh pr merge").len(), 2, "{}", r.calls);
 }
@@ -795,4 +800,82 @@ fn failed_check_keeps_idle_worktree_targets() {
     });
     assert_eq!(r.rc, 1, "{}", r.err);
     assert!(r.tmp.join("idle/target/debug/deps/libx.rlib").exists(), "머지하지 않았으면 치우지 않는다: {}", r.err);
+}
+
+/// PR 과 바탕이 같은 마이그레이션 번호(001)를 따로 더한 모습을 만든다. 원격의 PR 머리(`refs/pull/1/head`)는 PR 브랜치를 따라가고
+/// GitHub 머지 모습은 없다(여기서 직접 합친다). 가짜 gh 는 PR 머리를 원격에서 그때그때 읽는다.
+fn twin_migrations(tmp: &Path, repo: &Path) {
+    let origin = tmp.join("origin.git");
+    let w = |p: &str, body: &str| {
+        fs::create_dir_all(repo.join(p).parent().unwrap()).unwrap();
+        fs::write(repo.join(p), body).unwrap();
+    };
+    let head = git(repo, &["rev-parse", "pr"]);
+    git(repo, &["checkout", "-q", "pr"]);
+    w("engram/migrations/001_pr.sql", "-- 001: PR 쪽\nselect 1;\n");
+    w("crates/x/tests/m.rs", "let up = migrate_upto(&db, Some(0)); // 001 앞까지\nassert!(version(&db) >= 1);\nlet n = 1; // 001\n");
+    git(repo, &["add", "."]);
+    git(repo, &["commit", "-qm", "pr 마이그레이션"]);
+    git(repo, &["push", "-q", "origin", "pr:refs/heads/pr"]);
+    git(repo, &["checkout", "-q", "main"]);
+    w("engram/migrations/001_main.sql", "select 2;\n");
+    git(repo, &["add", "."]);
+    git(repo, &["commit", "-qm", "main 마이그레이션"]);
+    git(repo, &["push", "-q", "origin", "main"]);
+    git(&origin, &["update-ref", "-d", "refs/pull/1/merge"]);
+    git(&origin, &["update-ref", "-d", "refs/pull/1/head"]);
+    git(&origin, &["symbolic-ref", "refs/pull/1/head", "refs/heads/pr"]);
+    let gh = tmp.join("fake/gh");
+    let body = fs::read_to_string(&gh).unwrap();
+    assert!(body.contains(&format!("{head}\\tmain\\n")), "{body}");
+    put(
+        &gh,
+        &body.replace(
+            &format!("{head}\\tmain\\n"),
+            &format!("%s\\tmain\\tpr\\n' \"$(git --git-dir={} rev-parse refs/heads/pr)\"; : '", origin.display()),
+        ),
+    );
+}
+
+#[test]
+fn twin_migration_number_is_renumbered_on_pr_branch() {
+    let r = merge_with(Base::Fresh, Check::Pass, twin_migrations);
+    assert_eq!(r.rc, 0, "{}", r.err);
+    let origin = r.tmp.join("origin.git");
+    let tree = git(&origin, &["ls-tree", "-r", "--name-only", "refs/heads/pr"]);
+    assert!(tree.contains("engram/migrations/002_pr.sql") && !tree.contains("001_pr.sql"), "PR 쪽 번호를 바탕 끝 다음으로: {tree}");
+    let sql = git(&origin, &["show", "refs/heads/pr:engram/migrations/002_pr.sql"]);
+    assert!(sql.starts_with("-- 002: PR 쪽"), "{sql}");
+    let t = git(&origin, &["show", "refs/heads/pr:crates/x/tests/m.rs"]);
+    assert_eq!(
+        t, "let up = migrate_upto(&db, Some(1)); // 002 앞까지\nassert!(version(&db) >= 2);\nlet n = 1; // 002",
+        "시험의 앞까지 번호도 따라 옮긴다"
+    );
+    let main_tree = git(&origin, &["ls-tree", "-r", "--name-only", "refs/heads/main"]);
+    assert!(main_tree.contains("001_main.sql") && !main_tree.contains("002_pr.sql"), "바탕은 건드리지 않는다: {main_tree}");
+    let (author, parent) =
+        (git(&origin, &["log", "-1", "--format=%ae %s", "refs/heads/pr"]), git(&origin, &["rev-parse", "refs/heads/pr^"]));
+    assert!(author.starts_with("t@t chore(migrations):"), "PR 머리 작성자 그대로, 커밋 하나: {author}");
+    assert_eq!(parent, git(&r.tmp.join("repo"), &["rev-parse", "pr"]), "앞으로 감기만 한다");
+    assert!(r.err.contains("다시 매깁니다") && r.err.contains("처음부터 다시 돕니다"), "{}", r.err);
+    let new_head = git(&origin, &["rev-parse", "refs/heads/pr"]);
+    let merges = lines(&r, "gh pr merge");
+    assert!(merges.len() == 1 && merges[0].contains(&new_head), "고친 머리를 검사하고 머지한다: {}", r.calls);
+    assert_eq!(checks(&r), 1, "{}", r.calls);
+    assert!(!r.tmp.join("repo/target/merge-renumber").exists(), "번호 작업 폴더를 치운다");
+}
+
+#[test]
+fn renumber_can_be_turned_off() {
+    let r = merge_env(Base::Fresh, Check::Pass, &[("ENGRAM_MERGE_RENUMBER", "0")], twin_migrations);
+    assert_eq!(r.rc, 0, "끄면 지금처럼 그대로 검사로 간다: {}", r.err);
+    let tree = git(&r.tmp.join("origin.git"), &["ls-tree", "-r", "--name-only", "refs/heads/pr"]);
+    assert!(tree.contains("001_pr.sql"), "{tree}");
+}
+
+#[test]
+fn pr_without_new_migration_skips_renumber() {
+    let r = merge(Base::Fresh, Check::Pass);
+    assert_eq!(r.rc, 0, "{}", r.err);
+    assert!(!r.calls.contains("migration-renumber"), "마이그레이션을 더하지 않은 PR 은 도구를 돌리지 않는다: {}", r.calls);
 }

@@ -40,6 +40,7 @@ Rust 워크스페이스. Postgres 하나를 본체로 둔 세컨드브레인 DB�
 ## 머지·배포
 
 - GitHub Actions는 쓰지 않는다. 머지는 맥에서 `bin/engram-merge <PR 번호>`로 한다(맥 검사를 거치고 PR 머리 커밋에 `engram-check` 상태를 남긴다). 화면에서 직접 머지하지 않는다. PR 머지는 사람이 정한다.
+- 마이그레이션 번호는 main 끝 다음으로 잡되, 겹치면 `bin/engram-merge`가 머지 전에 다시 매겨 PR 브랜치에 올린다(`migration-renumber`). 시험에서 새 마이그레이션의 「앞까지」는 `migrate_upto(&db, Some(N))`처럼 그 줄에 적어야 따라 옮겨진다.
 - 배포는 맥에서 `bin/engram-deploy`. `--check`는 할 일만 보여 준다. 마이그레이션이 바뀌었으면 `--migrate`가 있어야 한다.
 - `bin/`에 스크립트를 더하면 `engram-deploy`의 `OPS_SCRIPTS`에 넣을지 시험의 `CHECKOUT_ONLY`에 넣을지 정한다. 정하지 않으면 시험이 실패한다.
 - PR 본문은 `.github/pull_request_template.md` 칸을 따른다.
