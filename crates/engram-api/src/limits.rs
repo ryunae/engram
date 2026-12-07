@@ -112,6 +112,9 @@ pub fn excerpt(text: &str, term: &str) -> String {
     let (text, term) = (nfc(text), nfc(term));
     let lines: Vec<String> = text.split('\n').map(strip).filter(|s| !s.is_empty()).map(str::to_owned).collect();
     let width = EXCERPT_CHARS;
+    // 노트 첫 줄 「# 제목」은 제목과 같으므로(core.title_line) 찾는 말이 없으면 다음 줄을 미리보기로 쓴다
+    let titled = lines.len() > 1 && (lines[0].starts_with("# ") || lines[0].starts_with("#\t"));
+    let lines = if titled && (term.is_empty() || first_match(&lines, &term).is_none()) { lines[1..].to_vec() } else { lines };
     let Some(hit) = first_match(&lines, &term) else {
         return lines.first().map_or(String::new(), |l| slice(l, 0, width as usize));
     };
@@ -195,6 +198,10 @@ mod tests {
         assert_eq!(excerpt("\n  첫 줄 \n둘째", "없는 말"), "첫 줄");
         assert_eq!(excerpt("   \n", "x"), "");
         assert_eq!(excerpt("한 줄", ""), "한 줄");
+        assert_eq!(excerpt("# 제목\n\n둘째 줄", ""), "둘째 줄");
+        assert_eq!(excerpt("# 제목\n둘째 줄", "없는 말"), "둘째 줄");
+        assert_eq!(excerpt("# 제목\n둘째 줄", "제목"), "# 제목");
+        assert_eq!(excerpt("# 제목만", ""), "# 제목만");
     }
 
     #[test]

@@ -93,7 +93,8 @@ impl Module for Agent {
 }
 
 /// 장부(관리용 가계부 + 사업 손익). read 토큰을 가진 봇에게 보이지 않게 읽기·쓰기 모두 `ledger` 범위다.
-/// 봇이 할 수 있는 것은 초안·가져오기·영수증 붙이기까지이고, 확정·void·잠금·계정 고치기는 `owner` 다.
+/// 봇이 할 수 있는 것은 초안·가져오기·영수증 붙이기까지다. 확정·잠금·계정 고치기·받은 내역 정하기는 `ledger_owner`
+/// (주인이 장부 관리를 맡긴 봇이 자기 이름으로 한다)이고, void·잠금 풀기·이관처럼 되돌리기 어려운 것은 `owner` 다.
 /// write 는 ledger 를 품지 않아 write 를 가진 개발봇도 장부를 못 본다. 화면(`/ledger`)은 L3 에서 더한다.
 struct Ledger;
 
@@ -110,15 +111,17 @@ impl Module for Ledger {
     fn screens(&self) -> &'static [&'static str] {
         &["/ledger"]
     }
-    /// 받은 내역(봇이 넣은 명세서 줄 원본)은 소유자만 본다.
+    /// 받은 내역(봇이 넣은 명세서 줄 원본)은 소유자와 장부를 맡은 봇(ledger_owner)만 본다.
     fn read_scope(&self, path: &str) -> &'static str {
-        if path == LEDGER_INBOX { "owner" } else { "ledger" }
+        if path == LEDGER_INBOX { "ledger_owner" } else { "ledger" }
     }
     fn write_scope(&self, path: &str) -> &'static str {
         if path == LEDGER_INBOX {
             "ledger_inbox"
         } else if LEDGER_BOT_WRITES.contains(&path) {
             "ledger"
+        } else if LEDGER_OWNER_WRITES.contains(&path) {
+            "ledger_owner"
         } else {
             "owner"
         }
@@ -130,6 +133,24 @@ const LEDGER_INBOX: &str = "/ledger/inbox";
 
 /// 장부 쓰기 중 봇(ledger 범위)이 하는 것. 나머지 장부 쓰기는 모두 owner 다(새 경로를 더하면 owner 가 기본).
 const LEDGER_BOT_WRITES: [&str; 4] = ["/ledger/draft", "/ledger/draft/edit", "/ledger/draft/discard", "/ledger/receipt"];
+
+/// 장부 쓰기 중 장부를 맡은 봇(ledger_owner 범위)도 하는 것. 확정과 정리이고, 기록에는 그 봇 이름이 남는다.
+/// 여기 없는 장부 쓰기(void·잠금 풀기·이관·다시 하기·자동 확정 취소·영수증 떼기·주체)는 owner 만 한다.
+const LEDGER_OWNER_WRITES: [&str; 13] = [
+    "/ledger/post",
+    "/ledger/review",
+    "/ledger/account",
+    "/ledger/balance",
+    "/ledger/lock",
+    "/ledger/opening",
+    "/ledger/reclass",
+    "/ledger/rule",
+    "/ledger/inbox/accept",
+    "/ledger/inbox/skip",
+    "/ledger/instrument",
+    "/ledger/inbox/auto",
+    "/ledger/category-map",
+];
 
 /// 이 저장소가 아는 모듈 전부.
 pub static ALL: [&dyn Module; 4] = [&Manuscript, &Work, &Agent, &Ledger];
@@ -174,7 +195,8 @@ fn read_scope_in(all: &[&'static dyn Module], path: &str) -> &'static str {
 /// 토큰 범위 이름 전부. DB 의 `auth.tokens.scopes` 검사(081)와 `engram-token --scope` 가 같은 목록을 쓴다.
 /// owner 는 전부를, write 는 work 를 품는다. ledger 는 owner 만 품는다(write 를 가진 개발봇이 장부를 못 보게).
 /// ledger_inbox 도 owner 만 품는다. 이 범위만 가진 봇은 받은 내역 넣기(`POST /ledger/inbox`) 말고는 아무것도 못 한다.
-pub const SCOPES: [&str; 6] = ["read", "work", "write", "owner", "ledger", "ledger_inbox"];
+/// ledger_owner 는 ledger 를 품고 owner 만 이것을 품는다. 장부 확정·정리를 맡은 봇의 범위다.
+pub const SCOPES: [&str; 7] = ["read", "work", "write", "owner", "ledger", "ledger_inbox", "ledger_owner"];
 
 /// 토큰 없이 받던 범위(read·work·write)가 아니면 토큰이 꼭 있어야 한다. 강제(`engram_require_token`)를 끈 채로도
 /// 토큰 없는 요청이 모듈 전용 범위를 지나가지 못하게 한다.
@@ -379,24 +401,24 @@ mod tests {
         for p in LEDGER_BOT_WRITES {
             assert_eq!(write_scope(p), "ledger", "{p}");
         }
+        for p in LEDGER_OWNER_WRITES {
+            assert_eq!(write_scope(p), "ledger_owner", "{p}");
+        }
         for p in [
-            "/ledger/post",
             "/ledger/void",
-            "/ledger/lock",
             "/ledger/unlock",
-            "/ledger/account",
+            "/ledger/migrate",
             "/ledger/receipt/drop",
+            "/ledger/entity",
             "/ledger/new",
             "/ledger/redo",
-            "/ledger/opening",
-            "/ledger/inbox/accept",
-            "/ledger/inbox/skip",
-            "/ledger/instrument",
+            "/ledger/inbox/undo",
         ] {
             assert_eq!(write_scope(p), "owner", "{p}");
         }
-        // 받은 내역: 넣기만 ledger_inbox, 보기는 소유자
-        assert_eq!((write_scope("/ledger/inbox"), read_scope("/ledger/inbox")), ("ledger_inbox", "owner"));
+        // 받은 내역: 넣기만 ledger_inbox, 보기는 소유자와 장부를 맡은 봇
+        assert_eq!((write_scope("/ledger/inbox"), read_scope("/ledger/inbox")), ("ledger_inbox", "ledger_owner"));
+        assert!(needs_token("ledger_owner"));
         assert!(needs_token("ledger_inbox"));
         assert!(needs_token(read_scope("/ledger/txns")) && needs_token(write_scope("/ledger/draft")));
         assert_eq!(screen_owner("/ledger/review").map(|m| m.name()), Some("ledger"));

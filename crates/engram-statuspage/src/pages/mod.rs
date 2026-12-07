@@ -621,6 +621,37 @@ pub(crate) fn panel(cls: &str, name: &str, attrs: &str, body: &str) -> String {
     )
 }
 
+/// 요약 한 줄(`.sumline`): 이름과 숫자 몇 쌍, 그 줄 끝에 주 단추 하나(`act`, 이미 그린 조각, 없으면 빈 글).
+/// 숫자는 이미 그린 조각이다. 폰에서는 단추가 아래 줄 전체 폭으로 내려간다.
+#[cfg(feature = "ledger")]
+pub(crate) fn sumline(cells: &[(&str, String)], act: &str) -> String {
+    let dl: String = cells.iter().map(|(name, value)| format!("<div><dt>{}</dt><dd>{value}</dd></div>", e(name))).collect();
+    format!(r#"<div class="sumline"><dl>{dl}</dl>{act}</div>"#)
+}
+
+/// 묶음(`.grp`): 머리(굵은 이름, 회색 한 줄, 오른쪽 값)를 누르면 안의 줄(`body`)이 펼쳐진다.
+/// 선은 바깥일수록 진하다: 구역 제목 선(`--line-head`) > 묶음 테두리(`--line-1`) > 안 줄 사이(`--line-3`).
+/// `meta`·`side`·`body` 는 이미 그린 조각, `attrs` 는 앞에 빈칸을 둔 속성 조각이다.
+#[cfg(feature = "ledger")]
+pub(crate) fn grp(name: &str, meta: &str, side: &str, body: &str, open: bool, attrs: &str) -> String {
+    format!(
+        r#"<details class="grp"{attrs}{}><summary><span class="gw"><b>{}</b><small>{meta}</small></span><span class="gs">{side}</span></summary><div class="gb">{body}</div></details>"#,
+        if open { " open" } else { "" },
+        e(name)
+    )
+}
+
+/// 줄 아래 고치기(`.rowfix`): 한 줄 요약(날짜, 굵은 이름과 회색 한 줄, 오른쪽 금액)을 누르면 그 줄 바로 아래에 `body` 가 펼쳐진다.
+/// 묶음(`grp`) 안에 쌓아 쓴다. `meta`·`amount`·`body` 는 이미 그린 조각, `attrs` 는 앞에 빈칸을 둔 속성 조각이다.
+#[cfg(feature = "ledger")]
+pub(crate) fn rowfix(day: &str, name: &str, meta: &str, amount: &str, body: &str, attrs: &str) -> String {
+    format!(
+        r#"<details class="rowfix"{attrs}><summary><span class="rd">{}</span><span class="rw"><b>{}</b><small>{meta}</small></span><span class="ra">{amount}</span></summary><div class="rb">{body}</div></details>"#,
+        e(day),
+        e(name)
+    )
+}
+
 /// 읽기만 하는 글 칸과 복사 단추 한 줄(`.copyrow`). 값은 스크립트가 넣는다. 복사(`button.ccopy`)는 edit.js 가 앞 칸의 값을 옮긴다.
 pub(crate) fn copy_row(label: &str) -> String {
     format!(

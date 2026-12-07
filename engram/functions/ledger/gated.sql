@@ -34,3 +34,7 @@ drop trigger if exists gated on ledger.rules;
 create trigger gated before insert or update or delete on ledger.rules for each statement execute function ledger.gated ();
 drop trigger if exists gated on ledger.instruments;
 create trigger gated before insert or update or delete on ledger.instruments for each statement execute function ledger.gated ();
+drop trigger if exists gated on ledger.category_maps;
+create trigger gated before insert or update or delete on ledger.category_maps for each statement execute function ledger.gated ();
+drop trigger if exists gated on ledger.accept_runs;
+create trigger gated before insert or update or delete on ledger.accept_runs for each statement execute function ledger.gated ();

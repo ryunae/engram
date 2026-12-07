@@ -26,6 +26,12 @@ begin
   v_init := core.normalize(v_kind, v_type, p_it - array['kind', 'subkind', 'type', 'aliases', 'raw_frontmatter', 'source_path']);
   -- 작업일지 태그를 단 노트는 작업일지(log)로 넣는다. 옛 봇 프롬프트가 노트로 보내도 노트 목록, 검색에 섞이지 않는다.
   if v_kind = 'note' and v_type is null and coalesce(v_init -> 'tags' ? '작업일지', false) then v_kind := 'log'; end if;
+  -- 틀 없는 노트는 본문 첫 줄 「# 제목」이 제목이다. 제목과 본문이 따로 와도 본문을 따른다(제목만 오면 그대로).
+  -- 작업일지 노트는 첫 줄이 제목인 따로 규칙이라 뺀다.
+  if v_kind = 'note' and v_type is null and core.title_line(v_init ->> 'body') is not null
+     and not coalesce(v_init -> 'tags' ? '작업일지', false) then
+    v_init := v_init || jsonb_build_object('title', core.title_line(v_init ->> 'body'));
+  end if;
   if not v_init ? 'title' or (v_kind = 'event' and not v_init ? 'day') then
     raise exception 'kb_reject:invalid_change';
   end if;

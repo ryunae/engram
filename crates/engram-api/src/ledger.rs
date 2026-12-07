@@ -1,8 +1,10 @@
 //! 장부(`/ledger`, 모듈 `ledger`, 마이그레이션 082). 관리용 가계부 + 사업 손익. 저장은 복식, 입력은 가계부처럼.
 //!
-//! 읽기와 봇 쓰기(초안·영수증)는 `ledger` 범위, 확정·void·잠금·계정 고치기는 `owner` 범위다(`module::Ledger`).
-//! 받은 내역 넣기(`POST /ledger/inbox`)만 `ledger_inbox` 범위다. 그 토큰은 장부를 읽지 못하고, 받은 내역은 소유자만 본다.
-//! 범위는 `http::serve` 가 토큰으로 이미 봤다. owner 쓰기는 여기서 한 번 더 소유자 이름표인지 본다(`App::owner`).
+//! 읽기와 봇 쓰기(초안·영수증)는 `ledger` 범위, 확정·잠금·계정 고치기·받은 내역 정하기는 `ledger_owner` 범위,
+//! void·잠금 풀기·이관처럼 되돌리기 어려운 것은 `owner` 범위다(`module::Ledger`).
+//! 받은 내역 넣기(`POST /ledger/inbox`)만 `ledger_inbox` 범위다. 그 토큰은 장부를 읽지 못하고, 받은 내역은 소유자와 ledger_owner 봇만 본다.
+//! 범위는 `http::serve` 가 토큰으로 이미 봤다. owner 쓰기는 여기서 한 번 더 소유자 이름표인지 보고(`App::owner`),
+//! ledger_owner 쓰기는 소유자가 정해져 있는지만 본다(`App::keeper`). 기록에는 쓴 봇의 이름표가 남는다.
 //! 일은 스키마 `ledger` 의 함수가 하고, 줄 합 0·잠긴 달·확정 거래 고치기는 DB 트리거가 지킨다.
 
 use engram_core::json::Value;
@@ -250,7 +252,7 @@ impl App {
 
     /// 초안 여러 개 확정. 하나라도 안 되면 하나도 확정하지 않는다.
     pub async fn ledger_post(&self, d: D) -> R {
-        let w = self.owner(&d)?;
+        let w = self.keeper(&d)?;
         let Some(Value::List(ids)) = d.get("ids") else { return Err(bad("ids 가 없음")) };
         if ids.is_empty() || ids.len() > POST_TOP {
             return Err(bad(format!("ids 는 1~{POST_TOP}개")));
@@ -272,7 +274,7 @@ impl App {
     }
 
     pub async fn ledger_review(&self, d: D) -> R {
-        let w = self.owner(&d)?;
+        let w = self.keeper(&d)?;
         let (id, ev) = (need_int(&d, "id")?, need_int(&d, "expected_version")?);
         let review = need_str(&d, "review")?;
         if !matches!(review, "confirmed" | "needs_review" | "unverified") {
@@ -319,7 +321,7 @@ impl App {
     }
 
     pub async fn ledger_account(&self, d: D) -> R {
-        let w = self.owner(&d)?;
+        let w = self.keeper(&d)?;
         self.sj(&format!("select ledger.account_put({w}, {})", jsonb(&Value::Dict(d.clone())))).await
     }
 
@@ -343,7 +345,7 @@ impl App {
 
     /// 잔액 확인점. `balance` 는 원 단위 정수(부채는 갚을 돈을 + 로).
     pub async fn ledger_balance(&self, d: D) -> R {
-        let w = self.owner(&d)?;
+        let w = self.keeper(&d)?;
         let account = need_str(&d, "account")?;
         let as_of = need_day(opt_str(&d, "as_of")?, "as_of")?;
         let balance = match d.get("balance") {
@@ -356,7 +358,7 @@ impl App {
     }
 
     pub async fn ledger_lock(&self, d: D) -> R {
-        let w = self.owner(&d)?;
+        let w = self.keeper(&d)?;
         let m = need_month(opt_str(&d, "month")?, "month")?;
         self.sj(&format!("select ledger.lock({w}, {}::date)", lit_str(&m))).await
     }
@@ -380,7 +382,7 @@ impl App {
 
     /// 기초 잔액 맞추기. `balance` 는 그날 끝 잔액(원, 부채는 갚을 돈을 +). 다르면 차이를 기초 잔액 거래로 확정한다(`ledger.opening`).
     pub async fn ledger_opening(&self, d: D) -> R {
-        let w = self.owner(&d)?;
+        let w = self.keeper(&d)?;
         let account = need_str(&d, "account")?;
         let as_of = need_day(opt_str(&d, "as_of")?, "as_of")?;
         let balance = match d.get("balance") {
@@ -393,7 +395,7 @@ impl App {
     /// 검토 묶음 한 번에 고치기: `items`([{id, version}] 1~500개)의 분류 계정·주체를 바꾸고 검토를 끝낸다(`ledger.reclass`).
     /// `pattern` 을 주면 같은 계정·주체를 거래처 규칙으로 남긴다.
     pub async fn ledger_reclass(&self, d: D) -> R {
-        let w = self.owner(&d)?;
+        let w = self.keeper(&d)?;
         match d.get("items") {
             Some(Value::List(x)) if (1..=POST_TOP).contains(&x.len()) => {}
             _ => return Err(bad(format!("items 는 1~{POST_TOP}개"))),
@@ -405,7 +407,7 @@ impl App {
 
     /// 거래처 규칙 만들기·고치기·보관(`ledger.rule_put`). 본문 {pattern, side, account?, entity?, archived?}.
     pub async fn ledger_rule(&self, d: D) -> R {
-        let w = self.owner(&d)?;
+        let w = self.keeper(&d)?;
         let mut p = d.clone();
         p.shift_remove("actor");
         self.sj(&format!("select ledger.rule_put({w}, {})", jsonb(&Value::Dict(p)))).await
@@ -431,21 +433,44 @@ impl App {
 
     /// 받은 내역 확정(`ledger.inbox_accept`). 본문 {rows: [{import_id, row_no}], category?, entity?, pattern?}.
     pub async fn ledger_inbox_accept(&self, d: D) -> R {
-        let w = self.owner(&d)?;
+        let w = self.keeper(&d)?;
         let p = rows_body(&d)?;
         self.sj(&format!("select ledger.inbox_accept({w}, {})", jsonb(&Value::Dict(p)))).await
     }
 
     /// 받은 내역을 거래로 만들지 않고 닫기(`ledger.inbox_skip`). 본문 {rows, as: matched|ignored, txn?, reason?}.
     pub async fn ledger_inbox_skip(&self, d: D) -> R {
-        let w = self.owner(&d)?;
+        let w = self.keeper(&d)?;
         let p = rows_body(&d)?;
         self.sj(&format!("select ledger.inbox_skip({w}, {})", jsonb(&Value::Dict(p)))).await
     }
 
+    /// 받은 내역 자동 확정(`ledger.inbox_auto`). 본문 {expect}: 화면이 보여 준 자동 확정 건수. 수가 바뀌었으면 409.
+    pub async fn ledger_inbox_auto(&self, d: D) -> R {
+        self.ledger_owner_call("inbox_auto", d, true).await
+    }
+
+    /// 자동 확정 묶음 취소(`ledger.run_undo`). 본문 {run, reason?}.
+    pub async fn ledger_inbox_undo(&self, d: D) -> R {
+        self.ledger_owner_call("run_undo", d, false).await
+    }
+
+    /// 봇 분류 이름을 계정에 잇기(`ledger.category_map_put`). 본문 {label, side, account(null 이면 지움), entity?}.
+    pub async fn ledger_category_map(&self, d: D) -> R {
+        self.ledger_owner_call("category_map_put", d, true).await
+    }
+
+    /// 소유자(keeper 가 참이면 ledger_owner 봇도)만 하는 장부 함수 `ledger.<f>(쓰는 이, 본문)` 부르기(본문에서 actor 는 뺀다).
+    async fn ledger_owner_call(&self, f: &str, d: D, keeper: bool) -> R {
+        let w = if keeper { self.keeper(&d)? } else { self.owner(&d)? };
+        let mut p = d.clone();
+        p.shift_remove("actor");
+        self.sj(&format!("select ledger.{f}({w}, {})", jsonb(&Value::Dict(p)))).await
+    }
+
     /// 결제수단 이름을 통장·카드 계정에 잇기(`ledger.instrument_put`). 본문 {label, account}.
     pub async fn ledger_instrument(&self, d: D) -> R {
-        let w = self.owner(&d)?;
+        let w = self.keeper(&d)?;
         let mut p = d.clone();
         p.shift_remove("actor");
         self.sj(&format!("select ledger.instrument_put({w}, {})", jsonb(&Value::Dict(p)))).await

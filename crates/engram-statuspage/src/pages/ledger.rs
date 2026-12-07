@@ -1094,12 +1094,43 @@ fn inbox_category_select(accounts: &Value, on: &str) -> R<String> {
     Ok(format!(r#"<label>분류<select name="account" required>{}{groups}</select></label>"#, option("", "선택", on.is_empty(), "")))
 }
 
-/// 받은 줄 하나. 장부에 같은 금액 거래가 있으면 기본으로 빼 두고, 그 거래와 같다고 표시할 수 있게 한다.
-fn inbox_row_li(r: &Value) -> R<String> {
+/// 확인 필요한 까닭(DB `inbox_pick` 의 wait) `(값, 묶음 이름, 안내)`. 이 순서로 보인다. 결제수단 모름(instrument)은 위 「결제수단 연결」이 맡는다.
+const WAITS: [(&str, &str, &str); 5] = [
+    ("same", "장부에 같은 금액", "이미 적어 둔 거래일 수 있어요. 같은 거래면 같은 거래를 눌러요."),
+    ("category", "분류 못 정함", "분류를 고르고 확정해요. 다음에도 같은 분류를 켜 두면 이 거래처는 다음부터 알아서 들어가요."),
+    ("gateway", "결제 통로 이름뿐", "토스페이처럼 결제 통로 이름만 있어서 가게를 알 수 없어요. 분류를 확인해 주세요."),
+    ("large", "큰 금액", "자동 확정 상한보다 큰 금액이에요. 분류를 확인하고 확정해요."),
+    ("locked", "마감한 달", "마감한 달의 내역이에요. 넣으려면 마감 화면에서 그 달 마감을 먼저 취소해요."),
+];
+
+fn inbox_key(r: &Value) -> String {
     let key = Value::dict([
         ("import_id", get(r, "import_id").cloned().unwrap_or(Value::Null)),
         ("row_no", get(r, "row_no").cloned().unwrap_or(Value::Null)),
     ]);
+    e(&json::dumps(&key, false, false))
+}
+
+fn inbox_entity_select(entities: &Value, on: &str) -> R<String> {
+    let ents: String = items(entities)?
+        .iter()
+        .filter(|x| !truthy(get(x, "archived").unwrap_or(&Value::Null)))
+        .map(|x| option(sk(x, "code"), sk(x, "name"), on == sk(x, "code"), ""))
+        .collect();
+    Ok(format!(r#"<label>개인/사업<select name="entity">{}{ents}</select></label>"#, option("", "선택 안 함", on.is_empty(), "")))
+}
+
+/// 받은 줄 하나(`rowfix`): 요약 줄을 누르면 아래에 분류·개인/사업 고르기와 확정·제외가 펼쳐진다.
+/// 분류는 자동 판단(plan) 또는 규칙 제안을 미리 고른다. `repeat` 이면(같은 거래처가 여럿) 「다음에도 같은 분류」를 켜 둔다.
+fn inbox_row(r: &Value, accounts: &Value, entities: &Value, repeat: bool) -> R<String> {
+    let plan = get(r, "plan").ok().filter(|v| matches!(v, Value::Dict(_)));
+    let suggest = get(r, "suggest").ok().filter(|v| matches!(v, Value::Dict(_)));
+    let wait = plan.map(|p| sk(p, "wait")).unwrap_or("");
+    let (acc_on, ent_on) = match (plan.map(|p| sk(p, "account")).filter(|a| !a.is_empty()), suggest) {
+        (Some(a), _) => (a, plan.map(|p| sk(p, "entity")).unwrap_or("")),
+        (None, Some(g)) => (sk(g, "account"), sk(g, "entity")),
+        (None, None) => ("", ""),
+    };
     let same = match get(r, "same") {
         Ok(Value::List(x)) => x.first().map(str_of),
         _ => None,
@@ -1110,63 +1141,102 @@ fn inbox_row_li(r: &Value) -> R<String> {
         .copied()
         .collect::<Vec<_>>()
         .join(" | ");
-    let head = if sk(r, "counterparty").is_empty() { "거래처 없음" } else { sk(r, "counterparty") };
+    let cp = sk(r, "counterparty");
+    let gateway = truthy(get(r, "gateway").unwrap_or(&Value::Null));
+    let rule_on = repeat && !gateway && !cp.trim().is_empty();
     let same_part = match &same {
         Some(id) => format!(
-            r#"<span class="lhint">내역에 <a href="/ledger/txn/{id}">같은 금액 거래</a>가 있어요.</span><button type="button" data-act="inb-same">같은 거래</button>"#
+            r#"<p class="lhint">내역에 <a href="/ledger/txn/{id}">같은 금액 거래</a>가 있어요. 같은 거래면 받은 줄은 넣지 않고 그 거래에 이어요.</p>"#
         ),
         None => String::new(),
     };
-    Ok(format!(
-        r#"<li class="ltx linr" data-row="{}"{}><div class="lrv"><span class="ld">{}</span><span class="lw"><b>{}</b><small>{}</small></span>{}</div><div class="lacts"><label class="lpick"><input type="checkbox" name="inc"{} aria-label="확정에 넣기"></label>{same_part}<button type="button" data-act="inb-skip">제외</button></div></li>"#,
-        e(&json::dumps(&key, false, false)),
-        same.as_ref().map(|id| format!(r#" data-same="{id}""#)).unwrap_or_default(),
-        e(&short_day(sk(r, "date"))),
-        e(head),
-        e(&sub),
-        signed(nk(r, "amount")),
-        if same.is_some() { "" } else { " checked" },
-    ))
+    let (pri, rest) = match (wait, &same) {
+        ("locked", _) => (String::new(), r#"<button type="button" data-act="inb-skip">제외</button>"#.to_owned()),
+        (_, Some(_)) => (
+            r#"<button type="button" data-act="inb-same" class="pri">같은 거래</button>"#.to_owned(),
+            r#"<button type="button" data-act="inb-one">따로 확정</button><button type="button" data-act="inb-skip">제외</button>"#
+                .to_owned(),
+        ),
+        _ => (
+            r#"<button type="button" data-act="inb-one" class="pri">확정</button>"#.to_owned(),
+            r#"<button type="button" data-act="inb-skip">제외</button>"#.to_owned(),
+        ),
+    };
+    let form = if wait == "locked" {
+        format!(r#"<p class="acts">{rest}</p><p class="msg" role="status"></p>"#)
+    } else {
+        format!(
+            r#"{same_part}<div class="lgform">{}{}<label class="lrule"><input type="checkbox" name="save"{}>이 거래처는 다음에도 같은 분류</label><label class="lpat">거래처 키워드<input name="pattern" maxlength="100" value="{}"></label><p class="acts">{pri}{rest}</p><p class="msg" role="status"></p></div>"#,
+            inbox_category_select(accounts, acc_on)?,
+            inbox_entity_select(entities, ent_on)?,
+            if rule_on { " checked" } else { "" },
+            e(cp.trim()),
+        )
+    };
+    let attrs = format!(
+        r#" data-row="{}" data-side="{}"{}"#,
+        inbox_key(r),
+        e(sk(r, "side")),
+        same.as_ref().map(|id| format!(r#" data-same="{id}""#)).unwrap_or_default()
+    );
+    Ok(rowfix(&short_day(sk(r, "date")), if cp.is_empty() { "거래처 없음" } else { cp }, &e(&sub), &signed(nk(r, "amount")), &form, &attrs))
 }
 
-/// 받은 내역 묶음 하나(같은 거래처, 같은 방향): 머리, 분류·개인/사업 고르기(규칙 제안을 미리), 확정·제외, 줄 목록.
-fn inbox_group_li(cp: &str, side: &str, rows: &[&Value], accounts: &Value, entities: &Value) -> R<String> {
-    let n = rows.len();
-    let total: i128 = rows.iter().map(|r| nk(r, "amount")).sum();
-    let suggest = rows.iter().find_map(|r| get(r, "suggest").ok().filter(|v| matches!(v, Value::Dict(_))));
-    let (acc_on, ent_on) = match suggest {
-        Some(g) => (sk(g, "account"), Some(sk(g, "entity"))),
-        None => ("", None),
-    };
-    let hint = match suggest {
-        Some(g) => format!(r#"<p class="lhint">규칙 {}에 따라 미리 선택했어요.</p>"#, e(sk(g, "pattern"))),
-        None => String::new(),
-    };
-    let ents: String = items(entities)?
-        .iter()
-        .filter(|x| !truthy(get(x, "archived").unwrap_or(&Value::Null)))
-        .map(|x| option(sk(x, "code"), sk(x, "name"), ent_on == Some(sk(x, "code")), ""))
-        .collect();
-    let any_same = rows.iter().any(|r| matches!(get(r, "same"), Ok(Value::List(x)) if !x.is_empty()));
-    let list: String = rows.iter().map(|r| inbox_row_li(r)).collect::<R<Vec<_>>>()?.concat();
-    Ok(format!(
-        r#"<li class="lgrp linb" data-side="{}"><div class="lgh"><span class="lw"><b>{}</b><small>{n}건{}</small></span>{}</div>{hint}<div class="lgform">{}<label>개인/사업<select name="entity">{}{ents}</select></label><label class="lrule"><input type="checkbox" name="save">다음에도 같은 분류 제안</label><label class="lpat">거래처 키워드<input name="pattern" maxlength="100" value="{}"></label><p class="acts"><button type="button" data-act="inb-ok" class="pri">선택한 내역 확정</button><button type="button" data-act="inb-drop">모두 제외</button></p><p class="msg" role="status"></p></div><details{}><summary>내역 {n}건 보기</summary><ul class="ltxs">{list}</ul></details></li>"#,
-        e(side),
-        e(if cp.is_empty() { "거래처 없음" } else { cp }),
-        if suggest.is_some() { r#"<span class="lbadge">규칙 제안</span>"# } else { "" },
-        signed(total),
-        inbox_category_select(accounts, acc_on)?,
-        option("", "선택 안 함", ent_on.is_none_or(str::is_empty), ""),
-        e(cp),
-        if any_same || n == 1 { " open" } else { "" },
-    ))
-}
-
-/// 받은 내역 화면: 결제수단 연결(처음 보는 카드·통장), 거래처별 묶음(분류 골라 확정, 제외, 장부에 이미 있는 거래).
+/// 받은 내역 화면(2026-12-07 다시 짬). 위에서 아래로 읽는다:
+/// 1 요약 한 줄(자동 분류, 확인 필요, 결제수단 연결 건수)과 「N건 확정」 단추 하나, 2 결제수단 연결, 3 분류 짝짓기(봇 분류 이름을 장부 분류에),
+/// 4 확인 필요(까닭별 묶음, 줄을 누르면 그 아래에서 고침), 5 자동 분류(분류별 묶음, 접어 둠), 6 최근 확정 묶음(마감 전까지 취소).
 pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: usize) -> R<String> {
     let rows = items(get(inbox, "rows")?)?;
     let unknown = items(get(inbox, "unknown")?)?;
+    let labels = get(inbox, "labels").ok().map(items).transpose()?.unwrap_or(&[]);
+    let runs = get(inbox, "runs").ok().map(items).transpose()?.unwrap_or(&[]);
+    let auto_max = get(inbox, "auto_max").ok().map(n).unwrap_or(0);
+    let names: HashMap<&str, &str> = items(accounts)?.iter().map(|a| (sk(a, "code"), sk(a, "name"))).collect();
+    let wait_of = |r: &Value| -> String {
+        match get(r, "plan") {
+            Ok(p @ Value::Dict(_)) => sk(p, "wait").to_owned(),
+            // 판단이 없는 옛 답: 결제수단을 모르면 연결부터, 아니면 사람이 본다
+            _ if sk(r, "account").is_empty() => "instrument".to_owned(),
+            _ => "category".to_owned(),
+        }
+    };
+    let known: Vec<&Value> = rows.iter().filter(|r| wait_of(r) != "instrument").collect();
+    let auto: Vec<&Value> = known.iter().copied().filter(|r| wait_of(r).is_empty()).collect();
+    let check: Vec<&Value> = known.iter().copied().filter(|r| !wait_of(r).is_empty()).collect();
+    let unknown_n: i128 = unknown.iter().map(|u| nk(u, "count")).sum();
+    // 같은 거래처가 확인 필요에 둘 이상이면 「다음에도 같은 분류」를 켜 둔다
+    let mut seen: HashMap<(String, &str), usize> = HashMap::new();
+    for r in &check {
+        *seen.entry((sk(r, "counterparty").trim().to_owned(), sk(r, "side"))).or_default() += 1;
+    }
+    let repeat = |r: &Value| seen.get(&(sk(r, "counterparty").trim().to_owned(), sk(r, "side"))).is_some_and(|c| *c > 1);
     let mut body = String::new();
+    if !rows.is_empty() {
+        let auto_total: i128 = auto.iter().map(|r| nk(r, "amount")).sum();
+        let act = if auto.is_empty() {
+            String::new()
+        } else {
+            format!(r#"<button type="button" class="pri" data-act="inb-auto" data-expect="{}">{}건 확정</button>"#, auto.len(), auto.len())
+        };
+        let mut cells = vec![
+            ("자동 분류", format!("{}건", auto.len())),
+            ("자동 분류 합계", signed(auto_total)),
+            ("확인 필요", format!("{}건", check.len())),
+        ];
+        if unknown_n > 0 {
+            cells.push(("결제수단 연결", format!("{unknown_n}건")));
+        }
+        let note = if auto.is_empty() {
+            "분류가 정해진 내역이 없어요. 아래 확인 필요부터 봐 주세요."
+        } else {
+            "분류가 정해진 내역을 한 번에 확정해요. 확정한 뒤에도 마감 전까지는 아래 최근 확정에서 묶음째 취소할 수 있어요."
+        };
+        body += &format!(
+            r#"<section class="card lsec linsum"><h2>받은 내역 <span class="c">{}</span></h2>{}<p class="sub">{note}</p><p class="msg" role="status"></p></section>"#,
+            rows.len(),
+            sumline(&cells, &act)
+        );
+    }
     if !unknown.is_empty() {
         let money: String = items(accounts)?
             .iter()
@@ -1191,31 +1261,102 @@ pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: 
             unknown.len()
         )
     }
-    // 묶음: 결제수단을 아는 줄만. 결제 통로 이름뿐인 거래처는 하나씩
-    let mut order: Vec<(String, String)> = Vec::new();
-    let mut by: HashMap<(String, String), Vec<&Value>> = HashMap::new();
-    for (i, r) in rows.iter().enumerate() {
-        if sk(r, "account").is_empty() {
-            continue;
-        }
-        let cp = sk(r, "counterparty").trim().to_owned();
-        let one = truthy(get(r, "gateway").unwrap_or(&Value::Null));
-        let key = (if one { format!("{cp}\u{0}{i}") } else { cp }, sk(r, "side").to_owned());
-        if !by.contains_key(&key) {
-            order.push(key.clone());
-        }
-        by.entry(key).or_default().push(r);
+    if !labels.is_empty() {
+        let lis: String = labels
+            .iter()
+            .map(|l| {
+                let side = if sk(l, "side") == "in" { "수입" } else { "지출" };
+                Ok(format!(
+                    r#"<li data-label="{}" data-side="{}"><span class="lw"><b>{}</b><small>{side} {}건</small></span>{}<button type="button" data-act="inb-map" class="pri">연결</button><p class="msg" role="status"></p></li>"#,
+                    e(sk(l, "label")),
+                    e(sk(l, "side")),
+                    e(sk(l, "label")),
+                    nk(l, "count"),
+                    inbox_category_select(accounts, "")?
+                ))
+            })
+            .collect::<R<Vec<_>>>()?
+            .concat();
+        body += &format!(
+            r#"<section class="card lsec"><h2>분류 짝짓기 <span class="c">{}</span></h2><p class="sub">명세서에 적힌 분류 이름을 장부 분류에 한 번 이어 두면, 그 이름이 붙은 내역은 다음부터 알아서 분류돼요.</p><ul class="linst lmaps">{lis}</ul></section>"#,
+            labels.len()
+        );
     }
-    order.sort_by_key(|k| std::cmp::Reverse(by[k].len()));
-    let shown: usize = by.values().map(Vec::len).sum();
-    if !order.is_empty() {
-        let mut glist = String::new();
-        for k in &order {
-            let cp = k.0.split('\u{0}').next().unwrap_or("");
-            glist += &inbox_group_li(cp, &k.1, &by[k], accounts, entities)?;
+    if !check.is_empty() {
+        let mut groups = String::new();
+        for (w, name, hint) in WAITS {
+            let mut these: Vec<&Value> = check.iter().copied().filter(|r| wait_of(r) == w).collect();
+            if these.is_empty() {
+                continue;
+            }
+            these.sort_by(|a, b| sk(a, "counterparty").trim().cmp(sk(b, "counterparty").trim()).then(sk(a, "date").cmp(sk(b, "date"))));
+            let total: i128 = these.iter().map(|r| nk(r, "amount")).sum();
+            let hint = if w == "large" && auto_max > 0 {
+                format!("{}원보다 큰 금액이에요. 분류를 확인하고 확정해요.", won(auto_max))
+            } else {
+                hint.to_owned()
+            };
+            let list: String = these.iter().map(|r| inbox_row(r, accounts, entities, repeat(r))).collect::<R<Vec<_>>>()?.concat();
+            let list = format!(r#"<p class="lhint">{}</p>{list}"#, e(&hint));
+            groups += &grp(name, &format!("{}건", these.len()), &signed(total), &list, true, &format!(r#" data-wait="{w}""#));
+        }
+        // 위 표에 없는 까닭(새 값)은 한 묶음으로 모은다
+        let other: Vec<&Value> = check.iter().copied().filter(|r| !WAITS.iter().any(|x| x.0 == wait_of(r))).collect();
+        if !other.is_empty() {
+            let total: i128 = other.iter().map(|r| nk(r, "amount")).sum();
+            let list: String = other.iter().map(|r| inbox_row(r, accounts, entities, repeat(r))).collect::<R<Vec<_>>>()?.concat();
+            groups += &grp("그 밖", &format!("{}건", other.len()), &signed(total), &list, true, "");
         }
         body += &format!(
-            r#"<section class="card lsec"><h2>받은 내역 <span class="c">{shown}</span></h2><p class="sub">명세서에서 가져온 내역이에요. 분류를 고르고 확정하면 내역에 들어가요. 이미 적어 둔 거래와 같은 금액이면 빼 두었어요.</p><ul class="lgrps">{glist}</ul></section>"#
+            r#"<section class="card lsec"><h2>확인 필요 <span class="c">{}</span></h2><p class="sub">줄을 누르면 그 아래에서 분류를 고르고 확정해요.</p>{groups}</section>"#,
+            check.len()
+        );
+    }
+    if !auto.is_empty() {
+        let mut order: Vec<&str> = Vec::new();
+        let mut by: HashMap<&str, Vec<&Value>> = HashMap::new();
+        for r in &auto {
+            let acc = get(r, "plan").map(|p| sk(p, "account")).unwrap_or("");
+            if !by.contains_key(acc) {
+                order.push(acc);
+            }
+            by.entry(acc).or_default().push(r);
+        }
+        order.sort_by_key(|k| std::cmp::Reverse(by[k].len()));
+        let mut groups = String::new();
+        for k in order {
+            let these = &by[k];
+            let total: i128 = these.iter().map(|r| nk(r, "amount")).sum();
+            let list: String = these.iter().map(|r| inbox_row(r, accounts, entities, false)).collect::<R<Vec<_>>>()?.concat();
+            groups += &grp(names.get(k).copied().unwrap_or(k), &format!("{}건", these.len()), &signed(total), &list, false, "");
+        }
+        body += &format!(
+            r#"<section class="card lsec"><h2>자동 분류 <span class="c">{}</span></h2><p class="sub">거래처 규칙이나 명세서 분류로 정해진 내역이에요. 묶음을 누르면 줄이 보이고, 줄을 누르면 하나만 따로 고쳐요.</p>{groups}</section>"#,
+            auto.len()
+        );
+    }
+    if !runs.is_empty() {
+        let lis: String = runs
+            .iter()
+            .map(|u| {
+                let locked = truthy(get(u, "locked").unwrap_or(&Value::Null));
+                let (note, act) = if locked {
+                    (" | 마감한 달이 있어 취소할 수 없어요", "")
+                } else {
+                    ("", r#"<button type="button" data-act="inb-undo">취소</button>"#)
+                };
+                Ok(format!(
+                    r#"<li data-run="{}"><span class="lw"><b>{}건 확정</b><small>{}{note}</small></span>{}{act}<p class="msg" role="status"></p></li>"#,
+                    nk(u, "run"),
+                    nk(u, "n"),
+                    e(&short_time(get(u, "at")?)?),
+                    signed(nk(u, "total")),
+                ))
+            })
+            .collect::<R<Vec<_>>>()?
+            .concat();
+        body += &format!(
+            r#"<section class="card lsec"><h2>최근 확정</h2><p class="sub">한 번에 확정한 묶음이에요. 취소하면 그 거래는 취소되고 내역은 다시 여기로 돌아와요.</p><ul class="lruns">{lis}</ul></section>"#
         );
     }
     if body.is_empty() {
