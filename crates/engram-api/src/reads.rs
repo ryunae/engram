@@ -359,7 +359,17 @@ impl App {
         let limit = need_limit(q, 50, 200, "limit")?;
         // offset 이 0 이면 세 인자로 불러, 049 마이그레이션 전의 함수와도 맞는다.
         let offset = need_offset(q, 100_000, "offset")?;
-        let skip = if offset > 0 { format!(", {offset}") } else { String::new() };
+        // who 는 쓴 사람(created_by)으로 거른다. mine 은 주인 이름표(owner_actor)가 쓴 노트, bots 는 그 밖이다.
+        // 없으면 네 인자 이하로 불러, 086 마이그레이션 전의 함수와도 맞는다.
+        let skip = match first(q, "who").unwrap_or("") {
+            "" if offset > 0 => format!(", {offset}"),
+            "" => String::new(),
+            who @ ("mine" | "bots") => {
+                let owner = self.owner_actor().filter(|o| !o.is_empty()).ok_or_else(|| bad("주인 이름표(owner_actor)가 설정에 없음"))?;
+                format!(", {offset}, {}, {}", lit_str(who), lit_str(owner))
+            }
+            _ => return Err(bad("who 는 mine 또는 bots")),
+        };
         let mut out = self
             .sj(&format!(
                 "select core.note_list(array(select jsonb_array_elements_text({}::jsonb)), {}, {limit}{skip})",

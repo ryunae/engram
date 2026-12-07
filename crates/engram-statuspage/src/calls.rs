@@ -326,7 +326,13 @@ fn run(name: &str, a: &Args<'_>) -> Result<Value, Fail> {
         "pages.bots_page" => Value::Str(pages::bots_page(a.of(0, "groups")?, a.of(1, "owner")?, a.flag(2, "one")?, a.of(3, "work")?)?),
         "pages.module_page" => Value::Str(pages::module_page(a.of(0, "t")?, a.of(1, "m")?)?),
         "pages.tags_page" => Value::Str(pages::tags_page(a.of(0, "data")?, a.of(1, "top")?, usize::MAX)?),
-        "pages.notes_page" => Value::Str(pages::notes_page(a.of(0, "data")?, &strs(a.of(1, "tags")?)?, a.opt(2, "q")?, a.of(3, "owner")?)?),
+        "pages.notes_page" => Value::Str(pages::notes_page(
+            a.of(0, "data")?,
+            &strs(a.of(1, "tags")?)?,
+            a.opt(2, "q")?,
+            pages::NoteWho::Mine,
+            a.of(3, "owner")?,
+        )?),
         "pages.retro_page" => Value::Str(pages::retro_page(a.of(0, "data")?, a.of(1, "owner")?)?),
         "pages.item_page" => {
             let (no_choices, choices) = (Value::List(Vec::new()), a.of(4, "choices")?);
