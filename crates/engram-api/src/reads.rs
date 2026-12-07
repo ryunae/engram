@@ -369,19 +369,13 @@ impl App {
         let limit = need_limit(q, 50, 200, "limit")?;
         // offset 이 0 이면 세 인자로 불러, 049 마이그레이션 전의 함수와도 맞는다.
         let offset = need_offset(q, 100_000, "offset")?;
-        // who 는 쓴 사람(created_by)으로 거른다. mine 은 주인 이름표(owner_actor)가 쓴 노트, bots 는 그 밖이다.
-        // 없으면 네 인자 이하로 불러, 086 마이그레이션 전의 함수와도 맞는다.
-        let skip = match first(q, "who").unwrap_or("") {
-            // 작업일지(log)는 091 의 일곱째 인자로만 읽는다
-            "" if kind == "log" => format!(", {offset}, null, null, 'log'"),
-            _ if kind == "log" => return Err(bad("who 는 kind=note 에서만")),
-            "" if offset > 0 => format!(", {offset}"),
-            "" => String::new(),
-            who @ ("mine" | "bots") => {
-                let owner = self.owner_actor().filter(|o| !o.is_empty()).ok_or_else(|| bad("주인 이름표(owner_actor)가 설정에 없음"))?;
-                format!(", {offset}, {}, {}", lit_str(who), lit_str(owner))
-            }
-            _ => return Err(bad("who 는 mine 또는 bots")),
+        // 작업일지(log)는 다섯째 인자로 읽는다. 노트는 offset 이 0 이면 세 인자로 부른다.
+        let skip = if kind == "log" {
+            format!(", {offset}, 'log'")
+        } else if offset > 0 {
+            format!(", {offset}")
+        } else {
+            String::new()
         };
         let mut out = self
             .sj(&format!(

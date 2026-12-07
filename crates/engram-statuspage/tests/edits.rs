@@ -435,6 +435,16 @@ fn test_log_writes_a_work_note() {
     }
     assert!(matches!(e.parse(json!({"op": "log", "id": 7, "log": "제목"})), Err(Fail::Refused(_))));
     assert_eq!(e.kinds("log"), json!(["task", "project"]));
+    // 작업일지 한 건은 노트처럼 고치고 지운다(고정은 노트만)
+    for (op, want) in [
+        ("iset", json!(["note", "log", "event"])),
+        ("drop", json!(["task", "note", "log", "event"])),
+        ("restore", json!(["note", "log", "event"])),
+        ("back", json!(["note", "log"])),
+        ("pin", json!(["note"])),
+    ] {
+        assert_eq!(e.kinds(op), want, "{op}");
+    }
     let mut prep = |log: &str, item: &Value| {
         let parsed = e.p(json!({"op": "log", "id": item["id"], "request_id": RID, "log": log}));
         e.0.ok("edits.for_log", json!([parsed, item, []]))
@@ -597,7 +607,7 @@ fn test_body_tags_and_note_event_edits() {
     ] {
         assert_eq!(iset(&item, kw).unwrap_err().refused(), ("bad_request".to_owned(), json!(field)));
     }
-    assert_eq!(e.kinds("drop"), json!(["task", "note", "event"]));
+    assert_eq!(e.kinds("drop"), json!(["task", "note", "log", "event"]));
     assert_eq!(e.api(json!({"op": "restore", "id": 30, "version": 2}), "user")[2]["changes"], json!({"status": "active"}));
 }
 

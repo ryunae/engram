@@ -505,11 +505,7 @@ pub fn attention(d: &Value, inbox_n: usize, review: usize, work_check: usize) ->
     }
     let triage = at(d, "triage")?;
     if truthy(triage) {
-        bits.push(format!(
-            r#"<a class="pill warn" href="{}">확인 필요 {}</a>"#,
-            e(&notes_href(&[TRIAGE_TAG], None, NoteWho::All)),
-            str_of(triage)
-        ));
+        bits.push(format!(r#"<a class="pill warn" href="{}">확인 필요 {}</a>"#, e(&notes_href(&[TRIAGE_TAG], None)), str_of(triage)));
     }
     if inbox_n != 0 {
         bits.push(format!(r#"<a class="chip" href="/inbox">인박스 {inbox_n}</a>"#));
@@ -1188,7 +1184,7 @@ pub fn board(d: &Value, tiles: &Value) -> R<String> {
         day_head(lo, plan.soon, &arrow(back, &day_move_label(back, shown, false)?), &forth)?
     } else {
         let pill = if truthy(triage) {
-            format!(r#"<a class="pill warn" href="{}">확인 필요 {}</a>"#, e(&notes_href(&[TRIAGE_TAG], None, NoteWho::All)), str_of(triage))
+            format!(r#"<a class="pill warn" href="{}">확인 필요 {}</a>"#, e(&notes_href(&[TRIAGE_TAG], None)), str_of(triage))
         } else {
             String::new()
         };

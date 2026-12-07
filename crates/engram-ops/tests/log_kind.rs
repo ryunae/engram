@@ -36,11 +36,7 @@ fn kind_of(c: &Core, id: i64) -> String {
 }
 
 fn list(c: &Core, kind: &str, q: Option<&str>) -> Vec<i64> {
-    let v = c.call(&format!(
-        "select core.note_list(array[]::text[], {}, 200, 0, null, null, {})",
-        q.map_or("null".to_owned(), lit_str),
-        lit_str(kind)
-    ));
+    let v = c.call(&format!("select core.note_list(array[]::text[], {}, 200, 0, {})", q.map_or("null".to_owned(), lit_str), lit_str(kind)));
     ids(&v["items"])
 }
 
@@ -169,6 +165,29 @@ fn log_nowhere() {
         "N10b 그 연결도 일의 연결 칸이 아니라 작업일지 칸에 나온다",
         journal(&c, t).contains(&tagged) && !backlinks(&c, t).contains(&tagged),
         format!("{:?}", journal(&c, t)),
+    );
+    // 화면의 작업일지 페이지는 노트처럼 고치고 지운다(iset, drop, restore). DB 가 log 를 받아야 한다
+    let ver = |i: i64| c.scalar(&format!("select version from core.items where id = {i}")).parse::<i64>().unwrap();
+    let fixed =
+        c.update(tagged, ver(tagged), &json!({"title": "고친 작업일지 qxnew", "body": "본문 고침", "tags": ["작업일지", "검토"]}), O);
+    let dropped = c.update(tagged, ver(tagged), &json!({"status": "cancelled"}), O);
+    let back = c.update(tagged, ver(tagged), &json!({"status": "active"}), O);
+    ck.check_d(
+        "N11 작업일지의 제목, 태그를 고치고 지웠다 되살린다(종류는 log 그대로)",
+        fixed.is_ok()
+            && dropped.is_ok()
+            && back.is_ok()
+            && kind_of(&c, tagged) == "log"
+            && c.rows(&format!("select title, status, tags from core.state_at('infinity') where id = {tagged}"))
+                == json!([{"title": "고친 작업일지 qxnew", "status": "active", "tags": ["작업일지", "검토"]}]),
+        format!("{fixed:?} {dropped:?} {back:?}"),
+    );
+    let decided = said(&c, "note", "결정 qxrule", json!({"tags": ["결정기록"]}));
+    let looped = said(&c, "note", "원인 qxrule", json!({"tags": ["개선루프", "원인"]}));
+    let kept = said(&c, "note", "지식 qxrule", json!({"tags": ["지식"]}));
+    ck.check(
+        "N2b 결정기록, 개선루프 태그 노트도 log 로 들어가고 지식 노트는 노트 그대로",
+        kind_of(&c, decided) == "log" && kind_of(&c, looped) == "log" && kind_of(&c, kept) == "note",
     );
     let kinds = c.scalar("select array_to_string(core.kinds(), ',')");
     ck.check_d("N10 종류 목록에 log", kinds.split(',').any(|k| k == "log"), &kinds);

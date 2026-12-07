@@ -79,7 +79,7 @@ const CHANGES: &[&str] = &["title", "day", "project_id", "body", "tag_list", "wk
 /// 막힌 일의 종류(작업 칸 kind). 빈 글자는 칸을 지워 그냥 막힘으로 돌린다.
 pub const WORK_KINDS: [&str; 3] = ["", "hold", "decision"];
 const SUBKINDS: [&str; 6] = ["project", "area", "client", "repo", "person", "place"];
-const WIPE_KINDS: &[&str] = &["task", "note", "event", "project"];
+const WIPE_KINDS: &[&str] = &["task", "note", "log", "event", "project"];
 
 /// `STATUS[code]`.
 pub fn status(code: &str) -> Option<u16> {
@@ -193,9 +193,15 @@ const BASE: Op = Op {
 pub static OPS: &[Op] = &[
     Op { name: "set", needs: &["id", "version"], may: CHANGES, prep: Some(for_work_kind), ..BASE },
     Op { name: "done", needs: &["id", "version"], fixed: &[("status", Lit::S("done"))], ..BASE },
-    Op { name: "drop", needs: &["id", "version"], fixed: &[("status", Lit::S("cancelled"))], kinds: &["task", "note", "event"], ..BASE },
+    Op {
+        name: "drop",
+        needs: &["id", "version"],
+        fixed: &[("status", Lit::S("cancelled"))],
+        kinds: &["task", "note", "log", "event"],
+        ..BASE
+    },
     Op { name: "reopen", needs: &["id", "version"], fixed: &[("status", Lit::S("todo"))], ..BASE },
-    Op { name: "back", needs: &["id", "version", "to"], call: body_back, kinds: &["note"], ..BASE },
+    Op { name: "back", needs: &["id", "version", "to"], call: body_back, kinds: &["note", "log"], ..BASE },
     Op { name: "pin", needs: &["id", "version"], fixed: &[("pin", Lit::S("on"))], call: pin, kinds: &["note"], ..BASE },
     Op { name: "unpin", needs: &["id", "version"], fixed: &[("pin", Lit::S("off"))], call: unpin, kinds: &["note"], ..BASE },
     Op {
@@ -289,11 +295,11 @@ pub static OPS: &[Op] = &[
         name: "iset",
         needs: &["id", "version"],
         may: &["title", "body", "tag_list", "day", "starts", "ends", "end_day", "repeat", "tz", "project_id"],
-        kinds: &["note", "event"],
+        kinds: &["note", "log", "event"],
         prep: Some(item_fits),
         ..BASE
     },
-    Op { name: "restore", needs: &["id", "version"], fixed: &[("status", Lit::S("active"))], kinds: &["note", "event"], ..BASE },
+    Op { name: "restore", needs: &["id", "version"], fixed: &[("status", Lit::S("active"))], kinds: &["note", "log", "event"], ..BASE },
     // 카드 판의 화살표와 프로젝트 묶기
     Op { name: "link", needs: &["from", "to"], call: link, answer: link_answer, ..BASE },
     // 일정에서 만든 할 일을 그 일정에 잇는다(달력의 「할 일 더하기」)
