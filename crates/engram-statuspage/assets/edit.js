@@ -456,25 +456,29 @@ on("engram:reloaded",()=>{if(q(document,"form.evq"))probe()}); // 달력은 일�
 const tabset=async(f,keys)=>{const m=q(f,".msg");if(new Set(keys).size<keys.length){m.textContent="같은 화면을 두 번 골랐습니다.";return}
 const[c]=await call("/edit",{op:"order",name:"tabs",keys});if(c===200)location.reload();else m.textContent="저장하지 못했습니다."};
 on("click",e=>{const f=e.target?.closest?.("button[data-reset]")?.closest("form.tabset");if(f)tabset(f,[])});
-// AI 담당(/ai): 담당을 바꾸면 모델 칸을 그 회사의 공식 목록(.sheet.ai 의 data-models)으로 다시 채우고, 모델을 바꾸면 그 모델이 받는 effort 만 남긴다.
-// 저장은 ai 동작이다. 칸을 비운 채 보내면 API 가 그 칸을 지우므로 이름표(data-labels)까지 함께 보낸다
-const AIEF={low:"낮음",medium:"보통",high:"높음",max:"최대"},AINOTE={off:"이 모듈은 AI가 맡지 않아요.",grok:"grokbot이 맡아요. 모델은 grokbot 설정을 따라요.",claude:"이 맥에 로그인된 계정으로 실행해요.",gemini:"이 맥에 로그인된 계정으로 실행해요."},
+// AI 담당(/ai): 자리마다 한 줄(.aiseat). 담당을 바꾸면 모델 칸을 그 회사의 공식 목록(.sheet.ai 의 data-models)으로 다시 채우고, 모델을 바꾸면 그 모델이 받는 effort 만 남긴다.
+// 저장 단추 하나가 바꾼 줄만 ai 동작으로 하나씩 보낸다. 칸을 비운 채 보내면 API 가 그 칸을 지우므로 이름표(data-labels)까지 함께 보낸다
+const AIEF={low:"낮음",medium:"보통",high:"높음",max:"최대"},AINOTE={off:"AI가 맡지 않아요.",grok:"Grok이 맡아요. 모델은 Grok 쪽 설정을 따라요.",claude:"",gemini:""},
 AISAY={unknown_model:"목록에 없는 모델이에요. 새로 고침해서 다시 골라 주세요.",unknown_module:"꺼진 모듈이에요. 새로 고침해 주세요.",not_owner:"소유자만 바꿀 수 있어요.",invalid_change:"고른 값이 맞지 않아요. API 키 실행을 켜면 한도도 넣어 주세요.",bad_request:"고른 값이 맞지 않아요. 다시 확인해 주세요."},
-aiList=f=>{let d={};try{d=JSON.parse(f.closest(".sheet.ai")?.dataset.models||"{}")}catch{}return d[f.elements.engine.value]||[]},
-aiFill=(s,rows,keep)=>{s.replaceChildren(new Option("기본",""),...rows.map(([v,t])=>new Option(t,v)));s.value=rows.some(r=>r[0]===keep)?keep:""},
-aiEffort=f=>{const x=f.elements,row=aiList(f).find(r=>r[0]===x.model.value);aiFill(x.effort,(row?.[2]||[]).map(k=>[k,AIEF[k]||k]),x.effort.value)},
-aiEngine=f=>{const x=f.elements,en=x.engine.value;q(f,"fieldset.aim").disabled=!/^(claude|gemini)$/.test(en);
- aiFill(x.model,aiList(f).map(([v,t])=>[v,t&&t!==v?`${t} (${v})`:v]),x.model.value);aiEffort(f);q(f,".aino").textContent=AINOTE[en]||""},
-aiSave=async f=>{const m=q(f,".msg"),x=f.elements;if(f.busy)return;m.classList.remove("note");
- const b={op:"ai",module:f.dataset.module,engine:x.engine.value};try{b.labels=JSON.parse(f.dataset.labels||"[]")}catch{b.labels=[]}
- if(!q(f,"fieldset.aim").disabled){if(x.model.value)b.model=x.model.value;if(x.effort.value)b.effort=x.effort.value;b.fallback=x.fallback.checked;
-  const cap=x.month_cap_usd.value.trim();if(cap!==""){const n=Number(cap);if(!Number.isInteger(n)||n<0||n>1000){m.textContent="한도는 0~1000 사이 정수(달러)로 넣어 주세요.";return}b.month_cap_usd=n}
-  if(b.fallback&&!("month_cap_usd"in b)){m.textContent="API 키로 실행하려면 이달 한도를 넣어 주세요.";x.month_cap_usd.focus();return}}
- hold(f,1);const[c,r]=await call("/edit",b);hold(f,0);
- if(c===200){calm(m,"저장했어요.");return}
- m.textContent=AISAY[r.error]??(c===504?SAY.api_timeout:Object.hasOwn(SAY,r.error)?SAY[r.error]:SAY[""])};
-on("change",e=>{const t=e.target,f=t?.closest?.("form.aiset");if(!f)return;q(f,".msg").textContent="";
- if(t.name==="engine")aiEngine(f);else if(t.name==="model")aiEffort(f);else if(t.name==="fallback")f.elements.month_cap_usd.required=t.checked});
+aiEl=(r,n)=>r.querySelector(`[name=${n}]`),aiName=r=>q(r,".setname").textContent,
+aiList=r=>{let d={};try{d=JSON.parse(r.closest(".sheet.ai")?.dataset.models||"{}")}catch{}return d[aiEl(r,"engine").value]||[]},
+aiFill=(s,first,rows,keep)=>{s.replaceChildren(new Option(first,""),...rows.map(([v,t])=>new Option(t,v)));s.value=rows.some(r=>r[0]===keep)?keep:""},
+aiEffort=r=>{const m=aiEl(r,"model"),ef=aiEl(r,"effort"),row=aiList(r).find(x=>x[0]===m.value);aiFill(ef,"기본 effort",(row?.[2]||[]).map(k=>[k,`effort ${AIEF[k]||k}`]),ef.value);ef.disabled=!m.value},
+aiEngine=r=>{const en=aiEl(r,"engine").value;q(r,"fieldset.aim").disabled=!/^(claude|gemini)$/.test(en);
+ aiFill(aiEl(r,"model"),"기본 모델",aiList(r).map(([v,t])=>[v,t||v]),aiEl(r,"model").value);aiEffort(r);q(r,".aino").textContent=AINOTE[en]??""},
+aiBody=r=>{const b={op:"ai",module:r.dataset.module,engine:aiEl(r,"engine").value};try{b.labels=JSON.parse(r.dataset.labels||"[]")}catch{b.labels=[]}
+ if(q(r,"fieldset.aim").disabled)return b;const md=aiEl(r,"model").value,ef=aiEl(r,"effort").value,cap=aiEl(r,"month_cap_usd"),c=cap.value.trim();
+ if(md)b.model=md;if(md&&ef)b.effort=ef;b.fallback=aiEl(r,"fallback").checked;
+ if(c!==""){const n=Number(c);if(!Number.isInteger(n)||n<0||n>1000){q(r,"details.aiapi").open=true;cap.focus();return"한도는 0~1000 사이 정수(달러)로 넣어 주세요."}b.month_cap_usd=n}
+ if(b.fallback&&!("month_cap_usd"in b)){q(r,"details.aiapi").open=true;cap.focus();return"API 키로 실행하려면 이달 한도를 넣어 주세요."}return b},
+aiSave=async f=>{const m=q(f,".msg");if(f.busy)return;m.classList.remove("note");m.textContent="";
+ const rows=[...f.querySelectorAll(".aiseat[data-dirty]")];if(!rows.length){calm(m,"바뀐 것이 없어요.");return}
+ const bodies=[];for(const r of rows){const b=aiBody(r);if(typeof b==="string"){m.textContent=`${aiName(r)}: ${b}`;return}bodies.push([r,b])}
+ hold(f,1);const bad=[];for(const[r,b]of bodies){const[c,x]=await call("/edit",b);if(c===200)delete r.dataset.dirty;else bad.push(`${aiName(r)}: ${AISAY[x.error]??(c===504?SAY.api_timeout:Object.hasOwn(SAY,x.error)?SAY[x.error]:SAY[""])}`)}
+ hold(f,0);if(bad.length)m.textContent=bad.join(" ");else calm(m,"저장했어요.")};
+on("change",e=>{const t=e.target,r=t?.closest?.(".aiseat");if(!r)return;r.dataset.dirty="";q(r.closest("form"),".msg").textContent="";
+ if(t.name==="engine")aiEngine(r);else if(t.name==="model")aiEffort(r);else if(t.name==="fallback"){aiEl(r,"month_cap_usd").required=t.checked;q(r,".aist").textContent=t.checked?"켜짐":"꺼짐"}});
+on("input",e=>{const r=e.target?.closest?.(".aiseat");if(r)r.dataset.dirty=""});
 on("submit",e=>{const f=e.target;if(f.matches?.("form.aiset")){e.preventDefault();aiSave(f)}});
 on("submit",e=>{const f=e.target;if(f.matches("form.tabset")){e.preventDefault();return tabset(f,[...f.querySelectorAll("select")].map(x=>x.value))}if(f.matches("form.fill,form.iedit,form.pedit"))return e.preventDefault();
 const go=f.matches("form.editor")?x=>act(x,"set"):f.matches("form.add")?add:f.matches("form.routine")?save:f.matches("form.log")?log:f.matches("form.note")?note:f.matches("form.evadd")?addEv:f.matches("form.evmemo")?memo:f.matches("form.evtask")?evTask:f.matches("form.pnew")?pnew:null;if(go){e.preventDefault();if(f.matches("form.editor")||!stay())go(f)}});

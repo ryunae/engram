@@ -562,6 +562,33 @@ fn run_job(pg: &Pg, raw: &toml::Table, config: Option<&str>, job: &Value) -> Res
     run_manuscript(pg, raw, config, target, kind, Some(id), false)
 }
 
+/// 모델 목록을 이만큼 지나면 `jobs` 가 다시 채운다. 따로 `models` 작업을 깔지 않아도 화면 고르는 칸이 비지 않게 한다.
+const MODELS_EVERY_SEC: u64 = 24 * 3600;
+
+/// 모델 목록이 비었거나 하루가 지났으면 `models` 와 같이 채운다. 실패해도 일은 돈다. 시도한 시각은 `[paths] state_dir` 의
+/// 표시 파일로 남겨 실패가 매분 되풀이되지 않게 한다(state_dir 이 없으면 채우지 않는다).
+fn models_if_stale(pg: &Pg, raw: &toml::Table) {
+    let Some(dir) = raw.get("paths").and_then(|p| p.get("state_dir")).and_then(toml::Value::as_str) else { return };
+    let stamp = engram_core::expand(dir).join("agent-models.stamp");
+    let tried_recently = std::fs::metadata(&stamp)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|d| d.as_secs() < MODELS_EVERY_SEC);
+    if tried_recently {
+        return;
+    }
+    let stale =
+        pg.scalar(&format!("select coalesce(max(seen_at) < now() - interval '{MODELS_EVERY_SEC} seconds', true) from agent.models"));
+    if !matches!(stale.as_deref().map(str::trim), Ok("t" | "true")) {
+        return;
+    }
+    let _ = std::fs::write(&stamp, b"");
+    if let Err(e) = models::refresh(pg, raw, false) {
+        err(&format!("engram-agent: 모델 목록을 못 채움: {e}"));
+    }
+}
+
 /// 화면이 맡긴 일을 먼저 맡긴 것부터 집어 돌리고 닫는다. 하나가 실패해도 다음 일은 돈다. `--dry-run` 은 기다리는 일만 보여 준다.
 fn run_jobs(pg: &Pg, raw: &toml::Table, config: Option<&str>, dry: bool) -> Result<u8, String> {
     if dry {
@@ -577,6 +604,7 @@ fn run_jobs(pg: &Pg, raw: &toml::Table, config: Option<&str>, dry: bool) -> Resu
         out(&format!("기다리는 일 {}개{}{}", waiting.len(), if waiting.is_empty() { "" } else { ": " }, waiting.join(", ")));
         return Ok(0);
     }
+    models_if_stale(pg, raw);
     let mut failed = 0;
     for _ in 0..JOBS_PER_RUN {
         let got = pg.scalar(&format!("select agent.job_take({JOB_STALE_MIN})")).map_err(|e| e.to_string())?;

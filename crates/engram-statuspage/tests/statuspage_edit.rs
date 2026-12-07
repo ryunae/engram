@@ -1145,8 +1145,8 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
             && unknown.0 == 400
             && unknown.1["error"] == "unknown_model"
             && no_cap.0 == 400
-            && ai_page.contains(r#"<option value="claude-opus-5-5" selected>Opus 5.5 (claude-opus-5-5)</option>"#)
-            && ai_page.contains(r#"<option value="high" selected>높음</option>"#)
+            && ai_page.contains(r#"<option value="claude-opus-5-5" selected>Opus 5.5</option>"#)
+            && ai_page.contains(r#"<option value="high" selected>effort 높음</option>"#)
             && off.0 == 200
             && after["engine"] == "off"
             && after["model"].is_null(),

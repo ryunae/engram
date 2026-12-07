@@ -71,76 +71,95 @@ fn seats_can_be_chosen_and_saved() {
     p.goto("http://engram.test/ai");
     p.wait_shown("form.aiset");
     let mut a = Asserts::default();
-    let ms = r#"form.aiset[data-module=manuscript]"#;
-    a.eq(p.count("form.aiset"), 5, "자리 다섯");
+    let ms = r#"form.aiset .aiseat[data-module=manuscript]"#;
+    let msg = "form.aiset .msg";
+    let save = "form.aiset button[type=submit]";
+    let set = |p: &mut engram_testkit::browser::Page<'_>, sel: &str, v: &str| {
+        p.eval(&format!(
+            "(() => {{ const s = document.querySelector({sel:?}); s.value = {v:?}; s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()"
+        ));
+    };
+    a.eq(p.count("form.aiset .aiseat"), 5, "자리 다섯이 한 양식 안의 줄");
+    a.eq(p.count("form.aiset button[type=submit]"), 1, "저장 단추는 하나");
     a.eq(opts(&mut p, &format!("{ms} select[name=model]")), json!(["", "claude-opus-5-5", "claude-sonnet-5-5"]), "Claude 모델만");
     a.eq(opts(&mut p, &format!("{ms} select[name=effort]")), json!(["", "low", "medium", "high", "max"]), "Opus 의 effort");
+    a.eq(p.text(r#"form.aiset .aiseat[data-module=work] .aino"#), "Grok이 맡아요. 모델은 Grok 쪽 설정을 따라요.".to_owned(), "Grok 설명");
+    a.eq(
+        p.eval(r#"[...document.querySelector('form.aiset .aiseat select[name=engine]').options].map(o => o.text)"#),
+        json!(["끔", "Grok", "Claude", "Gemini"]),
+        "담당 이름은 영문으로 맞춘다",
+    );
     let got = p.eval(
-        r#"(() => { const tabs = document.querySelector('.tabs').getBoundingClientRect(), f = document.querySelector('form.aiset[data-module=manuscript]');
-  f.querySelector('button[type=submit]').scrollIntoView({block: 'center'});
-  const all = [...document.querySelectorAll('form.aiset select, form.aiset button')].filter(x => x.offsetParent);
+        r#"(() => { const tabs = document.querySelector('.tabs').getBoundingClientRect(), b = document.querySelector('form.aiset button[type=submit]');
+  b.scrollIntoView({block: 'center'});
+  const all = [...document.querySelectorAll('form.aiset select, form.aiset button, form.aiset summary')].filter(x => x.offsetParent);
   return {tall: all.every(x => x.getBoundingClientRect().height >= 44), wide: document.documentElement.scrollWidth <= innerWidth,
-    clear: f.querySelector('button[type=submit]').getBoundingClientRect().bottom <= tabs.top,
-    off: getComputedStyle(document.querySelector('form.aiset[data-module=report] fieldset')).display}; })()"#,
+    clear: b.getBoundingClientRect().bottom <= tabs.top,
+    off: getComputedStyle(document.querySelector('form.aiset .aiseat[data-module=report] fieldset')).display,
+    api: document.querySelector('form.aiset .aiseat[data-module=manuscript] details.aiapi').open}; })()"#,
     );
     a.eq((got["tall"].clone(), got["wide"].clone()), (json!(true), json!(true)), "누르는 것은 44px 이상이고 가로로 넘치지 않는다");
     a.eq(
-        (got["clear"].clone(), got["off"].clone()),
-        (json!(true), json!("none")),
-        "저장 단추가 탭 막대에 가리지 않고 끈 자리는 모델 칸이 숨는다",
+        (got["clear"].clone(), got["off"].clone(), got["api"].clone()),
+        (json!(true), json!("none"), json!(false)),
+        "저장 단추가 탭 막대에 가리지 않고, 끈 자리는 모델 칸이 숨고, API 키 실행은 접혀 있다",
     );
     let look = p.eval(common::FIELDS_LOOK);
     a.eq(look["bad"].clone(), json!([]), "드롭다운, 숫자 칸, 주 단추가 공용 모양이다");
     a.eq(look["n"].as_u64().is_some_and(|n| n >= 5), true, "자리마다 칸을 쟀다");
 
-    // 모델을 바꾸면 그 모델이 받는 effort 만 남고, 받지 않는 값은 「기본」으로 돌아간다
-    p.eval(&format!(
-        "(() => {{ const s = document.querySelector('{ms} select[name=model]'); s.value = 'claude-sonnet-5-5'; s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()"
-    ));
+    // 아무것도 안 바꾸고 저장하면 보내지 않는다
+    p.click(save);
+    p.until("바뀐 것 없음", |p| p.text(msg) == "바뀐 것이 없어요.");
+    a.eq(sent.borrow().len(), 0, "바뀐 줄이 없으면 보내지 않는다");
+
+    // 모델을 바꾸면 그 모델이 받는 effort 만 남고, 받지 않는 값은 「기본」으로 돌아간다. 기본 모델이면 effort 칸은 잠긴다
+    set(&mut p, &format!("{ms} select[name=model]"), "claude-sonnet-5-5");
     a.eq(opts(&mut p, &format!("{ms} select[name=effort]")), json!(["", "low", "medium"]), "Sonnet 의 effort");
     a.eq(p.value(&format!("{ms} select[name=effort]")), String::new(), "받지 않는 high 는 기본으로");
+    set(&mut p, &format!("{ms} select[name=model]"), "");
+    a.eq(p.eval(&format!("document.querySelector('{ms} select[name=effort]').disabled")), json!(true), "기본 모델이면 effort 를 못 고른다");
 
     // 담당을 Gemini 로 바꾸면 모델 칸이 Gemini 목록이 된다
-    p.eval(&format!(
-        "(() => {{ const s = document.querySelector('{ms} select[name=engine]'); s.value = 'gemini'; s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()"
-    ));
+    set(&mut p, &format!("{ms} select[name=engine]"), "gemini");
     a.eq(opts(&mut p, &format!("{ms} select[name=model]")), json!(["", "gemini-3-pro"]), "Gemini 모델만");
 
-    // API 키 실행을 켜고 한도를 비우면 보내지 않고 알린다
+    // API 키 실행을 켜고 한도를 비우면 보내지 않고, 접힌 칸을 펼쳐 알린다
+    set(&mut p, &format!("{ms} select[name=model]"), "gemini-3-pro");
+    set(&mut p, &format!("{ms} select[name=effort]"), "low");
     p.eval(&format!(
-        "(() => {{ const f = document.querySelector('{ms}'), s = f.querySelector('select[name=model]'); s.value = 'gemini-3-pro'; s.dispatchEvent(new Event('change', {{bubbles: true}}));
-  const e = f.querySelector('select[name=effort]'); e.value = 'low'; const x = f.querySelector('input[name=fallback]'); x.checked = true; x.dispatchEvent(new Event('change', {{bubbles: true}}));
-  f.querySelector('input[name=month_cap_usd]').required = false; }})()"
+        "(() => {{ const f = document.querySelector('{ms}'), x = f.querySelector('input[name=fallback]'); x.checked = true; x.dispatchEvent(new Event('change', {{bubbles: true}})); }})()"
     ));
-    p.click(&format!("{ms} button[type=submit]"));
-    p.until("한도 알림", |p| p.text(&format!("{ms} .msg")) == "API 키로 실행하려면 이달 한도를 넣어 주세요.");
+    a.eq(p.text(&format!("{ms} .aist")), "켜짐".to_owned(), "접힌 제목에 켜짐이 보인다");
+    p.click(save);
+    p.until("한도 알림", |p| p.text(msg) == "원고: API 키로 실행하려면 이달 한도를 넣어 주세요.");
     a.eq(sent.borrow().len(), 0, "한도 없이는 보내지 않는다");
+    a.eq(p.eval(&format!("document.querySelector('{ms} details.aiapi').open")), json!(true), "한도 칸이 보이게 펼친다");
 
     p.fill(&format!("{ms} input[name=month_cap_usd]"), "5");
-    p.click(&format!("{ms} button[type=submit]"));
+    p.click(save);
     p.until("저장", |_| sent.borrow().len() == 1);
     a.eq(
         sent.borrow()[0].clone(),
         json!({"op": "ai", "module": "manuscript", "engine": "gemini", "labels": ["claude-code"], "model": "gemini-3-pro", "effort": "low", "fallback": true, "month_cap_usd": 5}),
-        "고른 값과 이름표를 보낸다",
+        "바꾼 줄만, 고른 값과 이름표를 보낸다",
     );
     p.quiet(); // 답을 받아 적을 때까지
-    p.until("저장했어요", |p| p.text(&format!("{ms} .msg")) == "저장했어요.");
+    p.until("저장했어요", |p| p.text(msg) == "저장했어요.");
 
-    // 끄면 모델 칸은 보내지 않는다. 거절은 그 까닭을 적는다
+    // 끄면 모델 칸은 보내지 않는다. 거절은 그 자리 이름과 까닭을 적는다
     *answer.borrow_mut() = (403, json!({"error": "not_owner"}));
-    p.eval(&format!(
-        "(() => {{ const s = document.querySelector('{ms} select[name=engine]'); s.value = 'off'; s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()"
-    ));
-    p.click(&format!("{ms} button[type=submit]"));
+    set(&mut p, &format!("{ms} select[name=engine]"), "off");
+    p.click(save);
     p.quiet();
-    p.until("거절", |p| p.text(&format!("{ms} .msg")) == "소유자만 바꿀 수 있어요.");
+    p.until("거절", |p| p.text(msg) == "원고: 소유자만 바꿀 수 있어요.");
+    a.eq(sent.borrow().len(), 2, "저장된 줄은 다시 보내지 않는다");
     a.eq(
         sent.borrow()[1].clone(),
         json!({"op": "ai", "module": "manuscript", "engine": "off", "labels": ["claude-code"]}),
         "끔은 모델 칸 없이",
     );
-    a.eq(p.text(&format!("{ms} .aino")), "이 모듈은 AI가 맡지 않아요.".to_owned(), "끔의 설명");
+    a.eq(p.text(&format!("{ms} .aino")), "AI가 맡지 않아요.".to_owned(), "끔의 설명");
     a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "스크립트 오류가 없다");
     drop(p);
     a.check(&mut c, "AI 담당 390px");
