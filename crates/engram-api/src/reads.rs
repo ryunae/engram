@@ -77,7 +77,7 @@ fn numbered_with_journal(view: &mut D) -> R<()> {
         tasks.push(it.clone());
     }
     let mut notes = list_of(view.get("notes").ok_or(Fail::Crash("KeyError"))?)?.to_vec();
-    // 작업일지는 090 부터 노트와 따로 온다(logs). 노트와 같은 차례(남긴 시각, 번호)로 섞어 본다. 그 전 함수는 노트에 태그로 섞여 온다
+    // 작업일지는 091 부터 노트와 따로 온다(logs). 노트와 같은 차례(남긴 시각, 번호)로 섞어 본다. 그 전 함수는 노트에 태그로 섞여 온다
     if let Some(logs) = view.shift_remove("logs") {
         notes.extend(list_of(&logs)?.iter().cloned());
         let mut keyed = notes
@@ -372,7 +372,7 @@ impl App {
         // who 는 쓴 사람(created_by)으로 거른다. mine 은 주인 이름표(owner_actor)가 쓴 노트, bots 는 그 밖이다.
         // 없으면 네 인자 이하로 불러, 086 마이그레이션 전의 함수와도 맞는다.
         let skip = match first(q, "who").unwrap_or("") {
-            // 작업일지(log)는 090 의 일곱째 인자로만 읽는다
+            // 작업일지(log)는 091 의 일곱째 인자로만 읽는다
             "" if kind == "log" => format!(", {offset}, null, null, 'log'"),
             _ if kind == "log" => return Err(bad("who 는 kind=note 에서만")),
             "" if offset > 0 => format!(", {offset}"),

@@ -1,8 +1,8 @@
-//! 090 작업일지 종류(log). 시험 DB `rt_logkind_*` 만 쓴다.
+//! 091 작업일지 종류(log). 시험 DB `rt_logkind_*` 만 쓴다.
 //!
-//! M: 089 까지만 올린 DB 에 옛 모양 작업일지(노트 + 태그 작업일지)를 넣고 090 을 올리면, 같은 번호 그대로 log 가 되고
+//! M: 090 까지만 올린 DB 에 옛 모양 작업일지(노트 + 태그 작업일지)를 넣고 091 을 올리면, 같은 번호 그대로 log 가 되고
 //!    연결과 바뀐 기록이 남으며, 옮긴 행이 ops.kind_moves 에 적히는지.
-//! N: 090 뒤 새 작업일지(작업판 글, 화면의 남기기, 태그만 단 노트)는 log 로 들어가고, 노트 목록, 노트 찾기, 찾기(/find),
+//! N: 091 뒤 새 작업일지(작업판 글, 화면의 남기기, 태그만 단 노트)는 log 로 들어가고, 노트 목록, 노트 찾기, 찾기(/find),
 //!    날짜 보기의 노트, 연결(백링크) 어디에도 나오지 않으며, 그 일의 작업일지 칸과 날짜 보기의 한 일에는 나오는지.
 
 mod common;
@@ -16,7 +16,7 @@ fn item(c: &Core, id: i64) -> Value {
     c.call(&format!("select core.item({id})"))
 }
 
-/// 노트를 만들고 태그를 작업일지로 바꾼다. 고치기는 종류를 바꾸지 않으므로 090 전의 작업일지와 같은 모양(노트 + 태그)이 된다.
+/// 노트를 만들고 태그를 작업일지로 바꾼다. 고치기는 종류를 바꾸지 않으므로 091 전의 작업일지와 같은 모양(노트 + 태그)이 된다.
 fn old_log(c: &Core, title: &str, body: &str) -> i64 {
     let made = o(c, "note", title, json!({"body": body}));
     let id = id(&made);
@@ -68,13 +68,13 @@ fn work(c: &Core, name: &str, args: &str) -> Value {
 }
 
 #[test]
-fn upgrade_090() {
+fn upgrade_091() {
     let mut ck = Checks::new("log_kind M");
     let db = TestDb::empty("logkind_up");
     let c = Core::new(&db);
-    let up = migrate_upto(&db, Some(89));
-    ck.check_d("M0 089 까지만 적용", up.status.success() && version(&db) <= 89, last_line(&stdout(&up)));
-    // 089 에는 함수 파일이 깔리지 않는다. 지금 함수를 깔아 옛 데이터를 넣는다(종류 검사는 아직 089 의 것).
+    let up = migrate_upto(&db, Some(90));
+    ck.check_d("M0 090 까지만 적용", up.status.success() && version(&db) <= 90, last_line(&stdout(&up)));
+    // 090 에는 함수 파일이 깔리지 않는다. 지금 함수를 깔아 옛 데이터를 넣는다(종류 검사는 아직 090 의 것).
     let f = std::process::Command::new(env!("CARGO_BIN_EXE_engram-migrate"))
         .args(["--config", &base().path.to_string_lossy(), "--db", &db.name, "--functions-only"])
         .output()
@@ -87,10 +87,10 @@ fn upgrade_090() {
     let note = id(&o(&c, "note", "사람 노트 qxlog", json!({"tags": ["메모"], "body": format!("[[#{log}]] 를 본다")})));
     let before = (item(&c, log), c.rows(&format!("select * from core.item_events where item_id = {log} order by version")));
     let links_before = c.rows(&format!("select id, from_id, to_id, kind from core.links where {log} in (from_id, to_id) order by id"));
-    ck.check("M2 090 전에는 작업일지가 노트다", kind_of(&c, log) == "note" && kind_of(&c, note) == "note");
+    ck.check("M2 091 전에는 작업일지가 노트다", kind_of(&c, log) == "note" && kind_of(&c, note) == "note");
 
     let up = migrate_upto(&db, None);
-    ck.check_d("M3 090 적용", up.status.success() && version(&db) >= 90, last_line(&stdout(&up)));
+    ck.check_d("M3 091 적용", up.status.success() && version(&db) >= 91, last_line(&stdout(&up)));
     let after = item(&c, log);
     let mut was = before.0.clone();
     was["kind"] = json!("log");
