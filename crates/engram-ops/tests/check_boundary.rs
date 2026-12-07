@@ -291,6 +291,48 @@ fn check_boundary() {
     let (rc, out) = stdin("제목\n\n시험: cd /Users/YOURNAME/engram\n");
     t.check_d("S2 깨끗한 글은 0", rc == 0 && out.is_empty(), &out);
 
+    // PR 본문 첫 줄 출처 주석(--pr-text). 로그인이 금지어여도 꼭 그 모양, 그 자리면 받는다
+    let login = "octo-fig";
+    let pr_deny = root.join("pr-deny.txt");
+    fs::write(&pr_deny, format!("{login}\n")).unwrap();
+    let pr_deny_s = pr_deny.to_string_lossy().into_owned();
+    let pr_text = |mode: &str, text: &str| {
+        let f = root.join("pr-text.txt");
+        fs::write(&f, text).unwrap();
+        let (rc, out, err) = env(
+            Command::new(TOOL).arg(mode).stdin(fs::File::open(&f).unwrap()).current_dir(&r.dir),
+            &r.root,
+            &[("ENGRAM_DENYLIST", &pr_deny_s)],
+        );
+        (rc, out + &err)
+    };
+    let attr = |login: &str| format!("<!-- claude-projects-attribution: {{\"github_login\":\"{login}\"}} -->");
+    let (rc, out) = pr_text("--pr-text", &format!("제목\n{}\n_요청: 사람_\n\n본문\n", attr(login)));
+    t.check_d("P1 본문 첫 줄 출처 주석의 로그인은 금지어여도 받는다", rc == 0 && out.is_empty(), &out);
+    let (rc, out) = pr_text("--pr-text", &format!("제목\r\n{}\r\n본문\r\n", attr(login)));
+    t.check_d("P2 GitHub 가 준 CRLF 줄도 같다", rc == 0 && out.is_empty(), &out);
+    let (rc, out) = pr_text("--pr-text", &format!("제목\n본문\n{}\n", attr(login)));
+    t.check_d("P3 다른 줄에 있으면 막는다", rc == 1 && out.contains("stdin:3: denylist"), &out);
+    let (rc, out) = pr_text("--stdin", &format!("제목\n{}\n", attr(login)));
+    t.check_d("P4 --stdin 은 예외 없이 본다", rc == 1 && out.contains("stdin:2: denylist"), &out);
+    let (rc, out) = pr_text("--pr-text", &format!("{login} 고침\n{}\n", attr(login)));
+    t.check_d("P5 제목의 로그인은 막는다", rc == 1 && out.contains("stdin:1: denylist") && !out.contains("stdin:2:"), &out);
+    for (n, bad) in [
+        format!(" {}", attr(login)),
+        format!("{} 그리고 {login}", attr(login)),
+        format!("<!-- claude-projects-attribution: {{\"github_login\":\"{login}\",\"x\":\"{login}\"}} -->"),
+        attr(&format!("{login} {login}")),
+        attr(&format!("{login}--x")),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let (rc, out) = pr_text("--pr-text", &format!("제목\n{bad}\n"));
+        t.check_d(format!("P6.{n} 모양이 조금이라도 다르면 막는다"), rc == 1 && out.contains("stdin:2: denylist"), &out);
+    }
+    let (rc, out) = pr_text("--pr-text", &format!("제목\n{}\n", attr(&format!("x{}", "@corp.co.kr"))));
+    t.check_d("P7 로그인 자리에 로그인 아닌 글은 받지 않는다", rc == 1 && out.contains("stdin:2:"), &out);
+
     let hooks = Path::new(engram_ops::root()).join(".githooks");
     let h = Repo::new(&root, "hooks");
     let remote = root.join("remote.git");

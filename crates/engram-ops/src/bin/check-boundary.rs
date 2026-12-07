@@ -4,7 +4,9 @@
 //!   check-boundary --staged           커밋하려고 올린 파일(pre-commit)
 //!   check-boundary --push <범위>      밀어 올릴 커밋의 더한 줄, 커밋 메시지, 작성자 이메일(pre-push)
 //!   check-boundary --commits <범위>   범위의 커밋 전부. 원격에 있어도 본다(bin/engram-merge 가 PR 커밋을 본다)
-//!   check-boundary --stdin            표준 입력의 글(bin/engram-merge 가 PR 제목과 본문을 본다)
+//!   check-boundary --stdin            표준 입력의 글
+//!   check-boundary --pr-text          표준 입력의 PR 제목(1줄)과 본문(2줄부터). bin/engram-merge 가 쓴다.
+//!                                     본문 첫 줄이 Claude 세션이 붙이는 출처 주석과 꼭 같은 모양이면 그 안의 GitHub 로그인만 빼고 본다
 //!
 //! 출력은 '경로:줄: 규칙' 뿐이고 찾은 글자는 내지 않는다. 종료 코드: 0 깨끗함, 1 위반, 2 사용 오류.
 //! 정규식의 앞뒤를 보는 조건과 `\w`, `\d`, `\b` 는 유니코드 뜻으로 손으로 적는다.
@@ -22,7 +24,10 @@ const NOREPLY_AUTHOR: &str = "@users.noreply.github.com";
 const AGENT_AUTHOR: &str = "noreply@anthropic.com";
 const LABEL_PLACEHOLDER: &str = "example";
 const GENERIC: [&str; 6] = ["home-path", "launchd-label", "tailnet-host", "cgnat-ip", "email", "age-key"];
-const USAGE: &str = "usage: check-boundary [-h] (--tracked | --staged | --push RANGE | --commits RANGE | --stdin)";
+const USAGE: &str = "usage: check-boundary [-h] (--tracked | --staged | --push RANGE | --commits RANGE | --stdin | --pr-text)";
+/// PR 본문 첫 줄의 출처 주석. `<!-- claude-projects-attribution: {"github_login":"<로그인>"} -->` 한 줄이다.
+const ATTRIBUTION_HEAD: &str = "<!-- claude-projects-attribution: {\"github_login\":\"";
+const ATTRIBUTION_TAIL: &str = "\"} -->";
 
 /// `Usage` 는 종료 2, `Crash` 는 종료 1 이다.
 enum Halt {
@@ -180,6 +185,18 @@ fn age_key(s: &str) -> bool {
             && c.get(p + 4..p + 62).is_some_and(|k| k.iter().all(|x| key(*x)))
             && c.get(p + 62).is_none_or(|x| !word(*x))
     })
+}
+
+/// PR 본문 첫 줄이 출처 주석과 꼭 같은 모양이면 로그인 자리를 `x` 로 바꾼 줄. 아니면 `None`.
+/// 로그인은 GitHub 규칙(영숫자와 `-`, 1~39자, `-` 로 시작·끝나지 않고 `--` 없음)만 받는다. 앞뒤 공백, 다른 키, 둘째 줄 이후는 받지 않는다.
+fn attribution_masked(line: &str) -> Option<String> {
+    let login = line.strip_prefix(ATTRIBUTION_HEAD)?.strip_suffix(ATTRIBUTION_TAIL)?;
+    let ok = (1..=39).contains(&login.len())
+        && login.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && !login.starts_with('-')
+        && !login.ends_with('-')
+        && !login.contains("--");
+    ok.then(|| format!("{ATTRIBUTION_HEAD}x{ATTRIBUTION_TAIL}"))
 }
 
 /// `^\s*(?:from|import)\s+([A-Za-z_]\w*)` 의 이름.
@@ -438,6 +455,7 @@ enum Mode {
     Push(String),
     Commits(String),
     Stdin,
+    PrText,
 }
 
 /// argparse 의 꼭 하나 고르는 묶음. 줄인 플래그도 받는다.
@@ -452,7 +470,7 @@ fn mode(args: &[String]) -> Result<Option<Mode>, String> {
             Some((n, v)) if n.starts_with("--") => (n.to_owned(), Some(v.to_owned())),
             _ => (arg.clone(), None),
         };
-        let full = ["--tracked", "--staged", "--push", "--commits", "--stdin"]
+        let full = ["--tracked", "--staged", "--push", "--commits", "--stdin", "--pr-text"]
             .into_iter()
             .filter(|f| name.len() > 2 && f.starts_with(&name))
             .collect::<Vec<_>>();
@@ -461,6 +479,7 @@ fn mode(args: &[String]) -> Result<Option<Mode>, String> {
             "--tracked" => Mode::Tracked,
             "--staged" => Mode::Staged,
             "--stdin" => Mode::Stdin,
+            "--pr-text" => Mode::PrText,
             "--push" => Mode::Push(inline.or_else(|| it.next().cloned()).ok_or("argument --push: expected one argument")?),
             _ => Mode::Commits(inline.or_else(|| it.next().cloned()).ok_or("argument --commits: expected one argument")?),
         };
@@ -471,7 +490,8 @@ fn mode(args: &[String]) -> Result<Option<Mode>, String> {
         }
         got = Some(((*flag).to_owned(), m));
     }
-    got.map(|g| Some(g.1)).ok_or_else(|| "one of the arguments --tracked --staged --push --commits --stdin is required".to_owned())
+    got.map(|g| Some(g.1))
+        .ok_or_else(|| "one of the arguments --tracked --staged --push --commits --stdin --pr-text is required".to_owned())
 }
 
 fn run(m: Mode) -> Result<BTreeSet<(String, usize, String)>, Halt> {
@@ -487,11 +507,16 @@ fn run(m: Mode) -> Result<BTreeSet<(String, usize, String)>, Halt> {
         }
         Mode::Push(rng) => scan_push(&mut sc, &rng, true)?,
         Mode::Commits(rng) => scan_push(&mut sc, &rng, false)?,
-        Mode::Stdin => {
+        Mode::Stdin | Mode::PrText => {
+            let pr = matches!(m, Mode::PrText);
             let mut raw = Vec::new();
             std::io::Read::read_to_end(&mut std::io::stdin(), &mut raw).map_err(crash)?;
             for (i, s) in split_lines(&utf8(&raw)?).iter().enumerate() {
-                sc.text("stdin", i + 1, s);
+                // 1줄은 제목, 2줄은 본문 첫 줄이다. 출처 주석은 그 자리에서만 로그인을 가린다
+                match (pr && i == 1).then(|| attribution_masked(s)).flatten() {
+                    Some(masked) => sc.text("stdin", i + 1, &masked),
+                    None => sc.text("stdin", i + 1, s),
+                }
             }
         }
     }

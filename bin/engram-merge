@@ -18,6 +18,9 @@
 # 트리가 한 글자라도 다르면 열쇠가 달라 전체 검사를 돈다. PR 커밋 경계 검사는 늘 돈다. 0 이면 끈다.
 # 다시 돌려 통과한 검사와 의존성 취약점 검사를 건너뛴 통과는 적지 않는다.
 # 검사 전에 검사 빌드 캐시(target/merge)에 남은 .o 전부를 치운다(아래 prune_merge_cache). 증분 캐시와 target 크기 상한은 bin/engram-check 가 본다.
+# 검사 전에 PR 이 더한 마이그레이션 번호가 바탕 끝 이하이거나 서로 겹치면(두 PR 이 같은 번호를 따로 잡은 때)
+# migration-renumber 로 바탕 끝 다음 번호로 다시 매긴 커밋을 PR 브랜치에 올리고 처음부터 다시 돈다(아래 renumber_migrations).
+# ENGRAM_MERGE_RENUMBER=0 이면 끄고, 그때 번호가 겹치면 engram-check 나 배포의 engram-migrate 가 멈춘다.
 # 머지한 뒤에는 그 PR 브랜치를 꺼내 둔 작업 폴더(git worktree)의 target/ 를 지우고(아래 prune_pr_worktree_target),
 # 다른 작업 폴더 중 ENGRAM_MERGE_IDLE_DAYS(기본 3)일 동안 빌드가 없던 곳의 target/ 도 지운다(아래 prune_idle_worktree_targets). 못 지워도 0 으로 끝난다.
 set -eu
@@ -98,6 +101,60 @@ EOF
   try=$((try + 1))
 done
 
+# PR 이 더한 마이그레이션 번호를 바탕 끝 다음으로 다시 매긴다. 할 일이 없으면 그냥 돌아온다.
+# 고쳤으면 PR 머리 위에 커밋 하나를 만들어 PR 브랜치에 밀어 올리고(앞으로 감기만, 강제 푸시 없음) 이 스크립트를 처음부터 다시 돈다.
+# 도구는 PR 쪽이 아니라 지금 저장소($top)의 것을 쓴다. 커밋 작성자는 PR 머리 커밋의 작성자 그대로다(경계 검사를 이미 받는 주소).
+# 커밋 글 훅은 저장소의 .githooks 만 쓴다(맥의 다른 훅이 커밋 글에 줄을 붙이지 않게). 다시 돌았는데 또 고칠 것이 나오면 멈춘다.
+renumber_migrations() {
+  [ "${ENGRAM_MERGE_RENUMBER:-1}" != 0 ] || return 0
+  # PR 이 마이그레이션 폴더에 새 파일을 더하지 않았으면 볼 것이 없다
+  ! git diff --quiet --diff-filter=A "$mbase...$head" -- engram/migrations modules 2>/dev/null || return 0
+  rwt="$top/target/merge-renumber"
+  [ ! -e "$rwt" ] || git worktree remove --force "$rwt" 2>/dev/null || rm -rf "$rwt"
+  git worktree prune 2>/dev/null || :
+  git worktree add -q --detach "$rwt" "$head" || { echo "번호 확인용 작업 폴더를 만들지 못했습니다: $rwt" >&2; exit 2; }
+  rn=$(cd "$rwt" && cargo run -q --locked --manifest-path "$top/Cargo.toml" -p engram-ops --bin migration-renumber -- --base "$mbase" --write 2>&1) && rrc=0 || rrc=$?
+  if [ "$rrc" -ne 0 ]; then
+    git worktree remove --force "$rwt" 2>/dev/null || rm -rf "$rwt"
+    printf '%s\n' "$rn" >&2
+    echo "마이그레이션 번호 확인이 실패했습니다. 머지하지 않습니다" >&2
+    exit 2
+  fi
+  if [ -z "$(git -C "$rwt" status --porcelain)" ]; then
+    git worktree remove --force "$rwt" 2>/dev/null || rm -rf "$rwt"
+    return 0
+  fi
+  if [ -n "${ENGRAM_MERGE_RENUMBERED:-}" ]; then
+    git worktree remove --force "$rwt" 2>/dev/null || rm -rf "$rwt"
+    printf '%s\n' "$rn" >&2
+    echo "마이그레이션 번호를 고쳐 올린 뒤에도 또 고칠 것이 있습니다. 머지하지 않습니다" >&2
+    exit 2
+  fi
+  [ -n "$hbranch" ] || { git worktree remove --force "$rwt" 2>/dev/null || :; echo "PR 브랜치 이름을 몰라 마이그레이션 번호를 고쳐 올리지 못합니다" >&2; exit 2; }
+  echo "PR #$pr 의 마이그레이션 번호가 바탕($base $(echo "$mbase" | cut -c1-7))과 겹쳐 다시 매깁니다:"
+  printf '%s\n' "$rn" | sed 's/^/  /'
+  an=$(git log -1 --format=%an "$head") ae=$(git log -1 --format=%ae "$head")
+  msg="chore(migrations): 번호를 바탕 끝 다음으로 다시 매김
+
+engram-merge 가 머지 전에 고쳤다(바탕 $(echo "$mbase" | cut -c1-7)).
+$(printf '%s\n' "$rn" | grep -- ' -> ')"
+  if ! (cd "$rwt" && git add -A &&
+        GIT_AUTHOR_NAME=$an GIT_AUTHOR_EMAIL=$ae GIT_COMMITTER_NAME=$an GIT_COMMITTER_EMAIL=$ae \
+          git -c core.hooksPath=.githooks commit -q -m "$msg" &&
+        git push -q origin "HEAD:refs/heads/$hbranch"); then
+    git worktree remove --force "$rwt" 2>/dev/null || rm -rf "$rwt"
+    echo "번호를 고친 커밋을 PR 브랜치($hbranch)에 올리지 못했습니다(브랜치가 그새 움직였을 수 있음). 머지하지 않습니다" >&2
+    exit 2
+  fi
+  echo "PR 브랜치($hbranch)에 올렸습니다($(git -C "$rwt" rev-parse --short HEAD)). 처음부터 다시 돕니다"
+  git worktree remove --force "$rwt" 2>/dev/null || rm -rf "$rwt"
+  drop_refs
+  ENGRAM_MERGE_RENUMBERED=1
+  export ENGRAM_MERGE_RENUMBERED
+  exec sh "$0" "$pr" "$@"
+}
+renumber_migrations "$@"
+
 status() { # <state> <설명>
   gh api -X POST "repos/{owner}/{repo}/statuses/$head" -f state="$1" -f context=engram-check -f description="$2" >/dev/null ||
     echo "상태를 남기지 못했습니다($1)" >&2
@@ -175,8 +232,10 @@ if [ "$rc" -ne 0 ]; then
 fi
 # PR 제목과 본문도 같은 규칙으로 본다. 공개 저장소에서는 PR 글도 누구나 읽는데 커밋 검사는 그 글을 보지 않는다.
 # 걸리면 PR 글을 고친 뒤 다시 돈다. 고치기 전 글은 PR 의 수정 기록에 남으니 그것도 지운다.
+# --pr-text 는 1줄을 제목, 2줄을 본문 첫 줄로 본다. 본문 첫 줄이 Claude 세션이 붙이는 출처 주석과 꼭 같은 모양이면
+# 그 안의 GitHub 로그인만 금지어 검사에서 뺀다(다른 줄·다른 모양의 로그인은 그대로 막는다). 머지 커밋 본문은 PR 제목이라 이 줄은 git 에 들어가지 않는다.
 ptext=$(gh pr view "$pr" --json title,body --jq '.title, .body') || { echo "PR #$pr 의 제목과 본문을 읽지 못했습니다" >&2; exit 2; }
-bnd=$(cd "$top" && printf '%s\n' "$ptext" | cargo run -q --locked -p engram-ops --bin check-boundary -- --stdin 2>&1) && rc=0 || rc=$?
+bnd=$(cd "$top" && printf '%s\n' "$ptext" | cargo run -q --locked -p engram-ops --bin check-boundary -- --pr-text 2>&1) && rc=0 || rc=$?
 printf '%s\n' "$bnd" >>"$log"
 if [ "$rc" -ne 0 ]; then
   printf '%s\n' "$bnd" | tail -n 40
