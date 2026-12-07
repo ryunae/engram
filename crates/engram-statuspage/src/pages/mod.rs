@@ -591,6 +591,7 @@ pub(crate) fn ustrip(name: &str, now: (&str, &str), days: &[(&str, String)], end
 }
 
 /// 숫자 칸 묶음(`.stats`): 칸마다 이름, 큰 숫자, 아래 한 줄. 칸 사이는 점선이다. 값과 아래 줄은 이미 그린 조각이다.
+#[cfg(feature = "ledger")]
 pub(crate) fn stats(cells: &[(&str, String, String)]) -> String {
     let inner: String = cells.iter().map(|(name, value, note)| format!(r#"<div><small>{}</small>{value}{note}</div>"#, e(name))).collect();
     format!(r#"<div class="stats">{inner}</div>"#)
