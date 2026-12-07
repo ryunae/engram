@@ -83,7 +83,7 @@ fn token_about_to_end_shows_on_every_screen() {
     }
     let sys = w.body("/status");
     assert!(!sys.contains(r#"class="alarm""#));
-    let row = r#"<span class="st warn">주의</span><b>토큰</b><span class="v">토큰 만료 확인 필요(claude-code 3일 남음)<small>"#;
+    let row = r##"<li data-lv="warn"><span class="ib" role="img" aria-label="주의"><svg class="i" aria-hidden="true"><use href="#i-triangle-alert"/></svg></span><div><b>토큰</b> <span class="pill warn">주의</span><small>토큰 만료 확인 필요(claude-code 3일 남음) | "##;
     assert!(sys.contains(row), "{sys}");
     if let Ok(dir) = std::env::var("ALARM_SHOTS") {
         std::fs::write(format!("{dir}/home.html"), common::inlined(&w.body("/"))).unwrap();

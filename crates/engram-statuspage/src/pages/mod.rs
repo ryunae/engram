@@ -531,6 +531,72 @@ fn card_opt(kind: &str, title: &str, count: impl Display, rows: &str, o: Opt<'_>
     format!(r#"<section class="card {kind}"{anchor}><h2>{heading}{side}{more}</h2>{rows}</section>"#)
 }
 
+// ---- 공용 부품(2026-12-07). 새 모양은 여기와 page.css 「공용 부품」 칸에 두고 화면마다 다시 적지 않는다 ----
+
+/// 상태 알약: 점과 한 낱말. `lv` 는 ok, warn, stop, m(참고) 가운데 하나다. 페이지 머리 제목 옆에 둔다.
+pub(crate) fn pill(lv: &str, word: &str) -> String {
+    format!(r#"<span class="hpill {lv}">{}</span>"#, e(word))
+}
+
+/// 제목 옆에 알약(이미 그린 조각)을 단 페이지 머리.
+pub(crate) fn page_head_with(title: &str, side: &str) -> String {
+    format!(r#"<div class="head"><h1>{}</h1>{side}</div>"#, e(title))
+}
+
+/// 아이콘 줄 하나: 상태 아이콘 상자, 이름, 주의 딱지, 회색 한 줄. `meta` 는 이미 이스케이프한 조각이다.
+/// `word` 는 상태 낱말이다. 상자에 읽는 말로 달고, `tag` 이면 이름 옆 딱지로도 보인다(주의, 멈춤처럼 눈에 띄어야 할 때).
+pub(crate) struct IRow<'a> {
+    pub lv: &'a str,
+    /// 그린 아이콘(`icon("이름")`). 이름을 글자로 적어야 스프라이트 시험이 찾는다
+    pub icon: String,
+    pub word: &'a str,
+    pub tag: bool,
+    pub name: &'a str,
+    pub meta: String,
+}
+
+/// 아이콘 줄 목록(`.irows`). 줄마다 상자 안 아이콘은 `lv` 색을 따른다.
+pub(crate) fn irows(rows: &[IRow<'_>]) -> String {
+    let li: String = rows
+        .iter()
+        .map(|r| {
+            let tag = if r.tag { format!(r#" <span class="pill {}">{}</span>"#, r.lv, e(r.word)) } else { String::new() };
+            let meta = if r.meta.is_empty() { String::new() } else { format!("<small>{}</small>", r.meta) };
+            format!(
+                r#"<li data-lv="{}"><span class="ib" role="img" aria-label="{}">{}</span><div><b>{}</b>{tag}{meta}</div></li>"#,
+                r.lv,
+                e(r.word),
+                r.icon,
+                e(r.name)
+            )
+        })
+        .collect();
+    format!(r#"<ul class="irows">{li}</ul>"#)
+}
+
+/// 하루 한 칸 상태 띠(`.ustrip`). `days` 는 오래된 날부터 (칸 class, 칸 설명). 띠를 누르면 `body` 가 아래로 펼쳐진다.
+/// 칸 하나는 44px 보다 작아 띠 전체가 누름 대상이다.
+pub(crate) fn ustrip(name: &str, now: (&str, &str), days: &[(&str, String)], ends: (&str, &str), summary: &str, body: &str) -> String {
+    let cells: String = days.iter().map(|(cls, title)| format!(r#"<li class="{cls}" title="{}"></li>"#, e(title))).collect();
+    format!(
+        r#"<details class="ustrip"><summary><span class="uh"><b>{}</b><span class="{}">{}</span></span><ol class="ubars" aria-label="{}">{cells}</ol><span class="ux"><span>{}</span><span>{}</span><span>{}</span></span></summary>{body}</details>"#,
+        e(name),
+        now.0,
+        e(now.1),
+        e(summary),
+        e(ends.0),
+        e(summary),
+        e(ends.1)
+    )
+}
+
+/// 숫자 칸 묶음(`.stats`): 칸마다 이름, 큰 숫자, 아래 한 줄. 칸 사이는 점선이다. 값과 아래 줄은 이미 그린 조각이다.
+#[cfg(feature = "ledger")]
+pub(crate) fn stats(cells: &[(&str, String, String)]) -> String {
+    let inner: String = cells.iter().map(|(name, value, note)| format!(r#"<div><small>{}</small>{value}{note}</div>"#, e(name))).collect();
+    format!(r#"<div class="stats">{inner}</div>"#)
+}
+
 /// 목록 페이지의 머리. 제목 옆에 그 페이지 카드의 수를 단다(카드는 제목 줄 없이 bare 로).
 fn page_head(title: &str, count: impl Display) -> String {
     let count = count.to_string();

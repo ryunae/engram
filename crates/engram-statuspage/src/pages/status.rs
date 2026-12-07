@@ -74,6 +74,60 @@ fn incidents_section(list: &Value) -> R<String> {
     ))
 }
 
+/// 출처마다 최근 30일 띠. 띠를 누르면 그 출처의 기록이 아래로 펼쳐진다. 값이 없으면(옛 상태) 칸을 그리지 않는다.
+fn strips_section(list: &Value) -> R<String> {
+    let strips = items_or_empty(list)?;
+    if strips.is_empty() {
+        return Ok(String::new());
+    }
+    let mut out = String::new();
+    for x in strips {
+        let from = Date::of(s_of(at(x, "from")?)?)?;
+        let days: Vec<(&str, String)> = items(at(x, "days")?)?
+            .iter()
+            .enumerate()
+            .map(|(k, d)| {
+                let day = from.plus(k as i64);
+                let bad = is(d, "stop");
+                (if bad { "stop" } else { "ok" }, format!("{}/{} {}", day.m, day.d, if bad { "장애" } else { "장애 없음" }))
+            })
+            .collect();
+        let n = days.iter().filter(|d| d.0 == "stop").count();
+        let open = truthy(at(x, "open")?);
+        let lines = items_or_empty(at(x, "lines")?)?;
+        let body = if lines.is_empty() {
+            r#"<p class="m">이 기간 기록이 없어요</p>"#.to_owned()
+        } else {
+            let li: String = lines
+                .iter()
+                .map(|l| {
+                    let fail = is(at(l, "kind")?, "fail");
+                    Ok(format!(
+                        r#"<li><span class="{}">{}</span> {} | {}</li>"#,
+                        if fail { "stop" } else { "ok" },
+                        if fail { "장애" } else { "회복" },
+                        e(&short_time(at(l, "at")?)?),
+                        e(&str_of(at(l, "text")?))
+                    ))
+                })
+                .collect::<R<_>>()?;
+            format!(r#"<ul class="log">{li}</ul>"#)
+        };
+        let first = format!("{}/{}", from.m, from.d);
+        out += &ustrip(
+            crate::incidents::label(&str_of(at(x, "source")?)),
+            if open { ("stop", "장애") } else { ("ok", "정상") },
+            &days,
+            (&first, "오늘"),
+            &format!("{}일 중 장애 {n}일", days.len()),
+            &body,
+        );
+    }
+    Ok(format!(
+        r#"<section class="card strips"><h2>최근 30일</h2><p class="m">띠를 누르면 그 기록이 아래로 펼쳐져요(KST)</p>{out}</section>"#
+    ))
+}
+
 /// 목록이 없거나(옛 상태) 비었으면 빈 조각.
 fn items_or_empty(v: &Value) -> R<&[Value]> {
     if truthy(v) { items(v) } else { Ok(&[]) }
@@ -88,22 +142,45 @@ enum Lv {
     Note,
 }
 
-/// 점검 항목 한 줄: 상태(글자와 색, 정상은 체크 아이콘) | 이름 | 값 | 기준. `value` 와 `rule` 은 날 글자다.
-fn check_row(lv: Lv, name: &str, value: &str, rule: &str) -> String {
-    let (cls, said) = match lv {
-        Lv::Ok => ("ok", format!("{}정상", icon("check"))),
-        Lv::Warn => ("warn", "주의".to_owned()),
-        Lv::Stop => ("stop", "멈춤".to_owned()),
-        Lv::Note => ("m", "참고".to_owned()),
-    };
-    let rule = if rule.is_empty() { String::new() } else { format!(r#"<small>{}</small>"#, e(rule)) };
-    format!(r#"<li><span class="st {cls}">{said}</span><b>{name}</b><span class="v">{}{rule}</span></li>"#, e(value))
+impl Lv {
+    /// (class, 낱말, 그린 아이콘).
+    fn look(self) -> (&'static str, &'static str, String) {
+        match self {
+            Lv::Ok => ("ok", "정상", icon("check")),
+            Lv::Warn => ("warn", "주의", icon("triangle-alert")),
+            Lv::Stop => ("stop", "멈춤", icon("x")),
+            Lv::Note => ("m", "참고", icon("minus")),
+        }
+    }
+}
+
+/// 점검 항목 한 줄: 상태 | 이름 | 값 | 기준. `value` 와 `rule` 은 날 글자다.
+struct Check {
+    lv: Lv,
+    name: String,
+    value: String,
+    rule: String,
+}
+
+/// 점검 목록을 공용 아이콘 줄로. 주의와 멈춤은 이름 옆에 딱지가 붙고, 값과 기준은 회색 한 줄이다.
+fn check_rows(rows: &[Check]) -> String {
+    let rows: Vec<IRow<'_>> = rows
+        .iter()
+        .map(|c| {
+            let (lv, word, icon) = c.lv.look();
+            let meta = [c.value.as_str(), c.rule.as_str()].iter().filter(|x| !x.is_empty()).map(|x| e(x)).collect::<Vec<_>>().join(" | ");
+            IRow { lv, icon, word, tag: matches!(c.lv, Lv::Warn | Lv::Stop), name: &c.name, meta }
+        })
+        .collect();
+    irows(&rows)
 }
 
 /// 시스템 점검 항목. 전체 상태(`overall`)를 정하는 조건을 한 줄씩 적는다(`Ops::status` 와 같은 조건).
-fn checks(s: &Value) -> R<Vec<(Lv, String)>> {
+fn checks(s: &Value) -> R<Vec<Check>> {
     let mut rows = Vec::new();
-    let mut add = |lv: Lv, name: &str, value: &str, rule: &str| rows.push((lv, check_row(lv, name, value, rule)));
+    let mut add = |lv: Lv, name: &str, value: &str, rule: &str| {
+        rows.push(Check { lv, name: name.to_owned(), value: value.to_owned(), rule: rule.to_owned() })
+    };
     let flag = |bad: bool, lv: Lv| if bad { lv } else { Lv::Ok };
     let pg = truthy(at(s, "postgres")?);
     add(flag(!pg, Lv::Stop), "Postgres", if pg { "응답 있음" } else { "postgres 응답 없음" }, "");
@@ -172,9 +249,9 @@ fn checks(s: &Value) -> R<Vec<(Lv, String)>> {
 
 pub fn status_body(s: &Value, msg: &str, local: bool, opened: &Value) -> R<String> {
     let rows = checks(s)?;
-    let bad = rows.iter().filter(|r| matches!(r.0, Lv::Warn | Lv::Stop)).count();
+    let bad = rows.iter().filter(|r| matches!(r.lv, Lv::Warn | Lv::Stop)).count();
     let summary = if bad == 0 { "확인할 항목 없음".to_owned() } else { format!("확인할 항목 {bad}개") };
-    let list: String = rows.into_iter().map(|r| r.1).collect();
+    let list = check_rows(&rows);
     let restore = if local {
         format!(
             r#"<form method="post" action="/restore-check"><button {}>복원 점검</button></form>"#,
@@ -184,15 +261,14 @@ pub fn status_body(s: &Value, msg: &str, local: bool, opened: &Value) -> R<Strin
         r#"<p class="m">복원 점검 버튼은 이 기기 안(127.0.0.1)에서만</p>"#.to_owned()
     };
     let state = format!(
-        r#"<p class="s {}">{}</p><p class="m">{summary}</p><ul class="syschk">{list}</ul>{restore}<p><a href="/schedule">예약 작업</a> <span class="m">이 맥의 launchd 작업</span></p><p class="m">{}</p>"#,
-        overall(s)?,
-        es(s, "overall")?,
+        r#"<p class="m">{summary}</p>{list}{restore}<p><a href="/schedule">예약 작업</a> <span class="m">이 맥의 launchd 작업</span></p><p class="m">{}</p>"#,
         e(msg)
     );
     Ok(format!(
-        r#"{}<div class="sheet">{}{}<section class="card">{}</section></div><p class="f">복호화 복원은 개인키가 있는 다른 기기에서만 가능</p>"#,
-        page_head("시스템", ""),
+        r#"{}<div class="sheet">{}{}{}<section class="card">{}</section></div><p class="f">복호화 복원은 개인키가 있는 다른 기기에서만 가능</p>"#,
+        page_head_with("시스템", &pill(overall(s)?, &str_of(at(s, "overall")?))),
         card("status", "상태", "", &state),
+        strips_section(get(s, "incidents_days")?)?,
         incidents_section(get(s, "incidents")?)?,
         opens_section(opened)?
     ))
@@ -208,6 +284,22 @@ pub fn purged_page(p: &Value, owner: &Value) -> R<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 점검 줄 하나의 HTML(공용 아이콘 줄). `meta` 는 이스케이프한 회색 줄이다.
+    fn row(lv: &str, name: &str, meta: &str) -> String {
+        let (word, ic, tag) = match lv {
+            "ok" => ("정상", "check", false),
+            "warn" => ("주의", "triangle-alert", true),
+            "stop" => ("멈춤", "x", true),
+            _ => ("참고", "minus", false),
+        };
+        let tag = if tag { format!(r#" <span class="pill {lv}">{word}</span>"#) } else { String::new() };
+        let meta = if meta.is_empty() { String::new() } else { format!("<small>{meta}</small>") };
+        format!(
+            r#"<li data-lv="{lv}"><span class="ib" role="img" aria-label="{word}">{}</span><div><b>{name}</b>{tag}{meta}</div></li>"#,
+            icon(ic)
+        )
+    }
 
     #[test]
     fn incidents_section_lists_fail_and_recovery_and_is_empty_without_rows() {
@@ -233,11 +325,14 @@ mod tests {
             .unwrap();
             status_body(&s, "", true, &json::loads(r#"{"days": []}"#).unwrap()).unwrap()
         };
-        let row = |v: &str| format!(r#"<li><span class="st warn">주의</span><b>Engram API</b><span class="v">{v}</span></li>"#);
-        assert!(body("functions_down").contains(&row("DB 함수 실패(engram functions_down)")), "{}", body("functions_down"));
-        assert!(body("db_down").contains(&row("engram db_down")), "{}", body("db_down"));
-        let fine = format!(r#"<span class="st ok">{}정상</span><b>Engram API</b><span class="v">응답 있음</span>"#, icon("check"));
-        assert!(body("up").contains(&fine), "{}", body("up"));
+        assert!(
+            body("functions_down").contains(&row("warn", "Engram API", "DB 함수 실패(engram functions_down)")),
+            "{}",
+            body("functions_down")
+        );
+        assert!(body("db_down").contains(&row("warn", "Engram API", "engram db_down")), "{}", body("db_down"));
+        assert!(body("up").contains(&row("ok", "Engram API", "응답 있음")), "{}", body("up"));
+        assert!(body("up").contains(r#"<div class="head"><h1>시스템</h1><span class="hpill warn">주의</span></div>"#), "제목 옆 알약");
     }
 
     #[test]
@@ -250,7 +345,8 @@ mod tests {
         )
         .unwrap();
         let body = status_body(&s, "", true, &json::loads(r#"{"days": []}"#).unwrap()).unwrap();
-        let want = r#"<span class="st warn">주의</span><b>토큰</b><span class="v">토큰 만료 확인 필요(box 오늘 만료, claude-code 3일 남음)<small>"#;
+        let want =
+            r#"<b>토큰</b> <span class="pill warn">주의</span><small>토큰 만료 확인 필요(box 오늘 만료, claude-code 3일 남음) | 기준"#;
         assert!(body.contains(want), "{body}");
     }
 
@@ -268,22 +364,47 @@ mod tests {
         .unwrap();
         let body = status_body(&s, "", false, &json::loads(r#"{"days": []}"#).unwrap()).unwrap();
         for want in [
-            r#"<p class="m">확인할 항목 7개</p><ul class="syschk">"#,
-            r#"<li><span class="st stop">멈춤</span><b>Postgres</b><span class="v">postgres 응답 없음</span></li>"#,
-            r#"<span class="st warn">주의</span><b>감시 알림</b><span class="v">감시 NOTICE 있음</span>"#,
-            r#"<span class="st warn">주의</span><b>백업</b><span class="v">10/27 21:00 | 백업이 90분 넘게 없음<small>KST | 기준 90분 안</small>"#,
-            r#"<span class="st warn">주의</span><b>백업 정리</b><span class="v">백업 정리가 끝나지 않음</span>"#,
-            r#"<span class="st m">참고</span><b>Drive 사본</b>"#,
-            r#"<span class="st warn">주의</span><b>복원 점검</b><span class="v">10/27 20:00 실패(비교 불일치)<small>"#,
-            r#"<span class="st warn">주의</span><b>복원 연습</b><span class="v">기록 없음<small>기준 35일 안 | 월 1회"#,
-            r#"<span class="st m">참고</span><b>벡터</b><span class="v">벡터 없는 원문 3개</span>"#,
-            r#"<b>토큰</b><span class="v">곧 끝나는 토큰 없음<small>기준 만료까지 14일 넘게 남음</small>"#,
-            r#"<span class="st warn">주의</span><b>열린 장애</b><span class="v">백업 장애: 백업 실패 &lt;rc=1&gt;</span>"#,
-            r#"<p class="m">복원 점검 버튼은 이 기기 안(127.0.0.1)에서만</p>"#,
+            r#"<p class="m">확인할 항목 7개</p><ul class="irows">"#.to_owned(),
+            row("stop", "Postgres", "postgres 응답 없음"),
+            row("warn", "감시 알림", "감시 NOTICE 있음"),
+            row("warn", "백업", "10/27 21:00 | 백업이 90분 넘게 없음 | KST | 기준 90분 안"),
+            row("warn", "백업 정리", "백업 정리가 끝나지 않음"),
+            r#"<span class="ib" role="img" aria-label="참고">"#.to_owned(),
+            r#"<b>복원 점검</b> <span class="pill warn">주의</span><small>10/27 20:00 실패(비교 불일치) | 기준"#.to_owned(),
+            r#"<b>복원 연습</b> <span class="pill warn">주의</span><small>기록 없음 | 기준 35일 안 | 월 1회"#.to_owned(),
+            row("m", "벡터", "벡터 없는 원문 3개"),
+            r#"<b>토큰</b><small>곧 끝나는 토큰 없음 | 기준 만료까지 14일 넘게 남음</small>"#.to_owned(),
+            row("warn", "열린 장애", "백업 장애: 백업 실패 &lt;rc=1&gt;"),
+            r#"<p class="m">복원 점검 버튼은 이 기기 안(127.0.0.1)에서만</p>"#.to_owned(),
+            r#"<span class="hpill stop">멈춤</span>"#.to_owned(),
         ] {
-            assert!(body.contains(want), "{want}\n{body}");
+            assert!(body.contains(&want), "{want}\n{body}");
         }
         assert!(!body.contains("<form"), "다른 기기에는 단추가 없다");
+    }
+
+    /// 출처마다 30칸 띠, 장애 날은 빨간 칸, 펼치면 기록 줄. 값이 없는 옛 상태에서는 칸이 없다.
+    #[test]
+    fn strips_show_each_source_by_day() {
+        let list = json::loads(
+            r#"[{"source": "backup", "from": "2026-11-08", "open": true,
+                 "days": ["ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","ok","stop","stop"],
+                 "lines": [{"at": "2026-12-06T23:50:00+09:00", "source": "backup", "kind": "fail", "text": "백업 실패 <rc=1>"}]},
+                {"source": "export", "from": "2026-11-08", "open": false, "days": [], "lines": []}]"#,
+        )
+        .unwrap();
+        let html = strips_section(&list).unwrap();
+        for want in [
+            r#"<b>백업</b><span class="stop">장애</span></span><ol class="ubars" aria-label="30일 중 장애 2일">"#,
+            r#"<li class="ok" title="11/8 장애 없음"></li>"#,
+            r#"<li class="stop" title="12/7 장애"></li></ol>"#,
+            r#"<span class="ux"><span>11/8</span><span>30일 중 장애 2일</span><span>오늘</span></span></summary><ul class="log"><li><span class="stop">장애</span> 12/06 23:50 | 백업 실패 &lt;rc=1&gt;</li></ul></details>"#,
+            r#"<b>내보내기</b><span class="ok">정상</span>"#,
+            r#"<p class="m">이 기간 기록이 없어요</p>"#,
+        ] {
+            assert!(html.contains(want), "{want}\n{html}");
+        }
+        assert_eq!(strips_section(&Value::Null).unwrap(), "");
     }
 
     #[test]

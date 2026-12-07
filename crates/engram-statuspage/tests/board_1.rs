@@ -681,7 +681,7 @@ fn board_test_status_shows_missing_vectors() {
     for (missing, line) in [(json!(3), Some("벡터 없는 원문 3개")), (json!(0), None), (Value::Null, None)] {
         let w = Web::with(board(), Opts { status: with(&status(), json!({"embed_missing": missing})), ..Opts::default() });
         let body = w.body("/status");
-        has(&body, r#"<p class="s ok">정상</p>"#);
+        has(&body, r#"<span class="hpill ok">정상</span>"#);
         match line {
             Some(l) => has(&body, l),
             None => hasnt(&body, "벡터 없는 원문"),

@@ -27,13 +27,6 @@
 .lmrow .lmonth{margin:0;min-width:0}
 @media (min-width:1200px){.lgo{display:none}}
 @media (max-width:767px){.lmrow .lmonth b{min-width:6.5em}}
-.lsum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-2);margin:0 0 var(--sp-3)}
-.lsum div{display:grid;gap:2px;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-m);background:var(--fill-1);min-width:0}
-.lsum small{color:var(--text-2);font-size:var(--fs-xs)}
-.lsum b{font-size:var(--fs-m);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.lsum .lvs{font-variant-numeric:tabular-nums}
-.lsum .lvs span{white-space:nowrap}
-@media (max-width:767px){.lsum div{padding:var(--sp-2)}}
 .amt{font-variant-numeric:tabular-nums;white-space:nowrap}
 .amt.in{color:var(--ok)}
 .amt.zero{color:var(--text-2)}
@@ -70,6 +63,7 @@ form.ladd input[name=amount]{font-size:var(--fs-l);font-variant-numeric:tabular-
 .lfix{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3) 3.6em;padding:var(--sp-3);border-radius:var(--r-m);background:var(--fill-1)}
 .ltxn .lfix{margin-left:0}
 .lfix .lrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:var(--sp-2);align-items:end}
+.stats .lvs span{white-space:nowrap}
 .lfix .lsumline{margin:0;font-size:var(--fs-s);color:var(--text-2)}
 .lfix .lsumline.bad{color:var(--danger)}
 .lfacts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--sp-1) var(--sp-3);margin:0 0 var(--sp-3)}

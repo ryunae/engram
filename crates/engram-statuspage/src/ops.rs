@@ -216,7 +216,7 @@ impl Ops {
             }
             stale = date::now().micros - t.micros > STALE_MICROS;
         }
-        let (incidents_open, incidents_recent) = incidents::values(&sd);
+        let (incidents_open, incidents_recent, incidents_days) = incidents::values(&sd, date::now_kst().date);
         let has_incident = truthy(&incidents_open);
         // 복원 연습 기록은 로그 폴더에 있다. 설정에 없으면 state 폴더의 형제 logs/
         let log_dir = self.cfg.path_of("log_dir").ok().or_else(|| sd.parent().map(|p| p.join("logs")));
@@ -258,6 +258,7 @@ impl Ops {
             ("prune_alarm", prune.map_or(Value::Null, Value::str)),
             ("tokens_soon", tokens::values(&soon)),
             ("incidents_open", incidents_open),
+            ("incidents_days", incidents_days),
             ("incidents", incidents_recent),
         ]))
     }
