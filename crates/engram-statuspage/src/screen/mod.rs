@@ -880,7 +880,8 @@ fn has_tag(tags: &Value, tag: &str) -> R<bool> {
 fn board_page(c: &Ctx<'_>, view: &str, day: Option<Date>) -> R<Out> {
     let (ops, get, owner) = (c.ops, c.get, c.owner);
     let (lo, hi) = pages::period_bounds(view, day, today())?;
-    let (period, inbox, notes) = (format!("/period?from={lo}&to={hi}"), inbox_api(), "/items?kind=note&limit=5");
+    // 최근 노트도 /notes 기본처럼 내 노트만(봇 작업일지는 봇 기록 탭에서 본다)
+    let (period, inbox, notes) = (format!("/period?from={lo}&to={hi}"), inbox_api(), "/items?kind=note&limit=5&who=mine");
     let mut all = jobs!["period" => || get(&period)];
     if view == "day" {
         all.extend(jobs![

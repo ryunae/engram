@@ -199,7 +199,7 @@ pub fn full() -> Routes {
         .set("/project?id=2", project())
         .set("/changes?id=2&limit=20", json!([]))
         .set("/resolve?name=%EA%B0%80%EA%B3%84+%EB%B6%80", head(2, "가계 부"))
-        .set("/items?kind=note&limit=5", no_notes())
+        .set("/items?kind=note&limit=5&who=mine", no_notes())
         .set("/triage?limit=20", json!([]))
         .set("/activity?days=7&per_actor=3", json!([]))
         .set(format!("/period?from={now}&to={now}"), period(&now, None, None, json!({})))
@@ -471,7 +471,7 @@ pub fn board() -> Routes {
             format!("/project?name={NO_PROJECT}"),
             with(&empty_inbox(), json!({"todo": [item(5, "소속 없는 일", json!({"project": null}))]})),
         )
-        .set("/items?kind=note&limit=5", notes())
+        .set("/items?kind=note&limit=5&who=mine", notes())
         .set("/items?kind=note&limit=50&who=mine", notes())
         .set("/triage?limit=20", json!([said()]))
         .set("/item?id=42", with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1})))
