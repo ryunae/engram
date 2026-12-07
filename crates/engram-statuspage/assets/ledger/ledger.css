@@ -229,3 +229,14 @@ form.lq input[type=search]{width:100%;max-width:none}
 .lreview .ltxs .ltx:last-child{border-bottom:0}
 .lreview :is(.ltxs,.lrules){max-width:var(--entry-w)}
 .lreview .lrules li{border-bottom-color:var(--line-3)}
+/* 내역(2026-12-07): 이 달 목록은 날짜 묶음(ghead) 아래 줄. 날짜는 머리에 있으니 줄에서 뺀다 */
+.ldays{max-width:var(--entry-w)}
+.ldays .ltx{border-bottom:1px solid var(--line-3)}
+.ldays .ltxs .ltx:last-child{border-bottom:0}
+.ldays .ltx>a{grid-template-columns:minmax(0,1fr) auto}
+.ldays .ltx .ld{display:none}
+/* 거래 하나: 요약 한 줄 아래 사실, 줄 표, 동작. 표와 고치기 칸은 입력 칸 폭까지, 거래 취소는 접어 둔다 */
+.ltxn .card>:is(.lfacts,.scroll,.lbox,.lfiles){max-width:var(--entry-w)}
+.ltxn .lh3{margin:var(--sp-3) 0 var(--sp-1);font-size:var(--fs-s);font-weight:600;color:var(--text-2)}
+.ltxn details.grp{margin-top:var(--sp-3)}
+.ltxn details.grp form.lvoid{margin:0;padding:var(--sp-3) 0;border-top:0}
