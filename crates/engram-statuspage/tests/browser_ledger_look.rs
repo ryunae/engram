@@ -44,22 +44,34 @@ fn txn(id: i64, state: &str, cp: &str, cat: &str, amount: i64) -> Value {
     })
 }
 
-/// 받은 내역: 처음 보는 카드 하나, 규칙에 맞는 묶음(같은 날 같은 커피 둘), 장부에 같은 금액이 있는 줄 하나.
+/// 받은 내역: 처음 보는 카드 하나, 규칙으로 자동 분류된 커피 둘, 장부에 같은 금액이 있는 줄 하나,
+/// 분류 못 정한 같은 거래처 둘(명세서 분류 「구독료」), 자동 확정 상한을 넘는 줄 하나. 최근 확정 묶음 둘(하나는 마감한 달).
 fn inbox() -> Value {
-    let row = |id: i64, n: i64, cp: &str, amount: i64, same: Value, suggest: Value| {
-        json!({"import_id": id, "row_no": n, "date": "2026-11-03", "time": "08:30:00", "amount": amount, "counterparty": cp,
-               "instrument": "신용카드(0000)", "side": "out", "account": "L.CARD", "gateway": false, "same": same, "suggest": suggest})
+    let row = |n: i64, day: &str, cp: &str, amount: i64, same: Value, plan: Value| {
+        json!({"import_id": 7, "row_no": n, "date": day, "time": "08:30:00", "amount": amount, "counterparty": cp, "category_hint": if cp == "넷플" { "구독료" } else { "" },
+               "instrument": "신용카드(0000)", "side": "out", "account": "L.CARD", "gateway": false, "same": same, "plan": plan})
     };
-    let rule = json!({"rule_id": 1, "pattern": "커피", "account": "E.FOOD", "entity": "me"});
+    let food = json!({"account": "E.FOOD", "entity": "me", "by": "rule"});
     json!({
         "rows": [
-            row(7, 1, "커피집", -4500, Value::Null, rule.clone()),
-            row(7, 2, "커피집", -4500, Value::Null, rule),
-            row(7, 3, "동네 마트", -12000, json!([1]), Value::Null)
+            row(1, "2026-11-03", "커피집", -4500, Value::Null, food.clone()),
+            row(2, "2026-11-04", "커피집", -4500, Value::Null, food),
+            row(3, "2026-11-03", "동네 마트", -12000, json!([1]), json!({"wait": "same"})),
+            row(4, "2026-11-05", "넷플", -17000, Value::Null, json!({"wait": "category"})),
+            row(5, "2026-11-06", "넷플", -17000, Value::Null, json!({"wait": "category"})),
+            row(6, "2026-11-07", "가구점", -450000, Value::Null, json!({"account": "E.FOOD", "by": "map", "wait": "large"}))
         ],
         "unknown": [{"label": "새카드(1111)", "count": 2}],
         "instruments": [{"label": "신용카드(0000)", "account": "L.CARD"}],
-        "waiting": 5
+        "auto": 2,
+        "auto_max": 300000,
+        "labels": [{"label": "구독료", "side": "out", "count": 2}],
+        "maps": [],
+        "runs": [
+            {"run": 3, "n": 12, "total": -80000, "actor": "owner", "at": "2026-12-07T06:00:00Z", "locked": false},
+            {"run": 2, "n": 4, "total": -9000, "actor": "owner", "at": "2026-11-30T06:00:00Z", "locked": true}
+        ],
+        "waiting": 8
     })
 }
 
@@ -305,7 +317,8 @@ fn ledger_new_account_from_the_instrument_dropdown() {
     a.check(&mut c, "결제수단 연결에서 새 계정 추가");
 }
 
-/// 받은 내역 화면: 결제수단 연결, 규칙 제안을 미리 고른 묶음 확정, 같은 금액 줄은 빼 두고 「같은 거래」로 잇기.
+/// 받은 내역 화면(2026-12-07): 위에서 아래로 요약 한 줄과 「N건 확정」, 결제수단 연결, 분류 짝짓기, 확인 필요(까닭별 묶음), 자동 분류(분류별, 접힘), 최근 확정.
+/// 줄을 누르면 그 아래에서 분류를 고쳐 확정한다. 같은 거래처가 여럿이면 「다음에도 같은 분류」가 켜져 있다.
 /// 검토 화면: 옛 시트에서 가져온 묶음은 「확인 못 함」으로 끝낸다.
 #[test]
 fn ledger_inbox_and_unverified_buttons() {
@@ -314,7 +327,8 @@ fn ledger_inbox_and_unverified_buttons() {
     let review = w.body("/ledger/review");
     let main = w.main("/ledger/inbox");
     assert!(main.contains("받은 내역") && !main.contains('\u{b7}'), "가운뎃점 없이: {main}");
-    assert!(main.contains("신용카드(0000) | 08:30<") && !main.contains("08:30:00"), "시각은 시:분까지만: {main}");
+    assert!(main.contains("신용카드(0000) | 08:30 | 구독료<") && !main.contains("08:30:00"), "시각은 시:분까지만: {main}");
+    assert!(main.contains("300,000원보다 큰 금액"), "큰 금액 안내에 상한: {main}");
     let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut c = Checks::new("browser_ledger_look.rs");
     let mut b = common::browser();
@@ -331,50 +345,72 @@ fn ledger_inbox_and_unverified_buttons() {
     p.wait_shown("main .lsheet");
     let mut a = Asserts::default();
     let state = p.eval(
-        r#"(() => { const g = [...document.querySelectorAll('.linb')]; return {
-            groups: g.map(x => x.querySelector('.lgh b').textContent),
-            picked: g.map(x => [x.querySelector('select[name=account]').value, x.querySelector('select[name=entity]').value]),
-            inc: [...document.querySelectorAll('.linr input[name=inc]')].map(i => i.checked) } })()"#,
+        r#"(() => { const rows = [...document.querySelectorAll('details.rowfix')]; return {
+            sections: [...document.querySelectorAll('.linbox>section>h2')].map(h => h.firstChild.textContent.trim()),
+            auto: document.querySelector('button[data-act=inb-auto]').dataset.expect,
+            groups: [...document.querySelectorAll('details.grp')].map(g => [g.querySelector('summary b').textContent, g.open]),
+            picked: rows.map(r => [r.querySelector('summary b').textContent, r.querySelector('select[name=account]')?.value ?? null, r.querySelector('input[name=save]')?.checked ?? null]),
+            pri: rows.map(r => r.querySelector('.rb button.pri')?.dataset.act ?? null),
+            undo: [...document.querySelectorAll('.lruns li')].map(li => !!li.querySelector('button[data-act=inb-undo]')) } })()"#,
     );
     a.eq(
         state,
-        json!({"groups": ["커피집", "동네 마트"], "picked": [["E.FOOD", "me"], ["", ""]], "inc": [true, true, false]}),
-        "규칙 제안을 미리 고르고, 같은 금액 줄은 빼 둔다",
+        json!({
+            "sections": ["받은 내역", "결제수단 연결", "분류 짝짓기", "확인 필요", "자동 분류", "최근 확정"],
+            "auto": "2",
+            "groups": [["장부에 같은 금액", true], ["분류 못 정함", true], ["큰 금액", true], ["식비", false]],
+            "picked": [["동네 마트", "", false], ["넷플", "", true], ["넷플", "", true], ["가구점", "E.FOOD", false], ["커피집", "E.FOOD", false], ["커피집", "E.FOOD", false]],
+            "pri": ["inb-same", "inb-one", "inb-one", "inb-one", "inb-one", "inb-one"],
+            "undo": [true, false]
+        }),
+        "읽는 순서, 미리 고른 분류, 같은 거래처면 규칙 켜 둠, 마감한 묶음은 취소 없음",
     );
-    // 폰 폭: 탭 일곱 개가 한 줄에 다 보이고, 분류와 개인/사업이 나란하고, 거래처 키워드 칸은 규칙을 저장하겠다고 할 때만 이름표와 함께 나온다
+    // 폰 폭: 탭이 한 줄에 다 보이고, 줄을 열면 분류와 개인/사업이 나란하고, 거래처 키워드 칸은 규칙을 켤 때만 나온다
     let phone = p.eval(
-        r#"(() => { const g = document.querySelector('.linb'), top = n => g.querySelector(`select[name=${n}]`).getBoundingClientRect().top,
-            t = document.querySelector('.ltabs'), pat = g.querySelector('.lpat'), save = g.querySelector('input[name=save]'), hidden = pat.getClientRects().length === 0;
-            save.click(); const shown = pat.getClientRects().length > 0; save.click();
-            return {row: Math.abs(top('account') - top('entity')) < 1, tabs: t.scrollWidth <= t.clientWidth, hidden, shown, label: pat.firstChild.textContent} })()"#,
+        r#"(() => { const r = document.querySelectorAll('details.rowfix')[1]; r.open = true;
+            const top = n => r.querySelector(`select[name=${n}]`).getBoundingClientRect().top,
+            t = document.querySelector('.ltabs'), pat = r.querySelector('.lpat'), save = r.querySelector('input[name=save]'), shown = pat.getClientRects().length > 0;
+            save.click(); const hidden = pat.getClientRects().length === 0; save.click();
+            return {row: Math.abs(top('account') - top('entity')) < 1, tabs: t.scrollWidth <= t.clientWidth, hidden, shown, label: pat.firstChild.textContent,
+                    wide: document.documentElement.scrollWidth <= document.documentElement.clientWidth} })()"#,
     );
-    a.eq(phone, json!({"row": true, "tabs": true, "hidden": true, "shown": true, "label": "거래처 키워드"}), "폰 폭 받은 내역 묶음");
-    // 폰 폭: 같은 금액 줄의 고르기 칸, 「같은 거래」, 「제외」가 한 줄에 서고 안내 글은 그 위 줄을 쓴다
-    let acts = p.eval(
-        r#"(() => { const li = document.querySelector('.linr[data-same]'); li.closest('details').open = true;
-            const y = s => { const r = li.querySelector(s).getBoundingClientRect(); return Math.round(r.top + r.height / 2) };
-            return {row: y('button[data-act=inb-same]') === y('button[data-act=inb-skip]') && y('.lpick') === y('button[data-act=inb-skip]'),
-                    hint: li.querySelector('.lhint').getBoundingClientRect().bottom <= li.querySelector('button[data-act=inb-skip]').getBoundingClientRect().top} })()"#,
+    a.eq(
+        phone,
+        json!({"row": true, "tabs": true, "hidden": true, "shown": true, "label": "거래처 키워드", "wide": true}),
+        "폰 폭 받은 내역 줄",
     );
-    a.eq(acts, json!({"row": true, "hint": true}), "폰 폭 받은 내역 줄의 단추");
-    // 결제수단 연결
+    // 결제수단 연결, 한 번에 확정, 분류 짝짓기
     p.eval("document.querySelector('.linst select').value = 'A.BANK'; document.querySelector('.linst button').click(); true");
     p.wait_for("document.querySelector('.linst .msg').textContent !== '' && !document.querySelector('.linst button').disabled");
-    // 묶음 확정(커피 둘), 같은 거래로 잇기
-    p.eval("document.querySelector('.linb button[data-act=inb-ok]').click(); true");
-    p.wait_for("!document.querySelector('.linb button[data-act=inb-ok]').disabled");
-    p.eval("document.querySelectorAll('.linb')[1].querySelector('button[data-act=inb-same]').click(); true");
-    p.wait_for("[...document.querySelectorAll('.linr .msg, .linb .msg')].some(m => m.textContent.includes('분류'))");
+    p.eval("document.querySelector('button[data-act=inb-auto]').click(); true");
+    p.wait_for("!document.querySelector('button[data-act=inb-auto]').disabled");
+    p.eval("document.querySelector('.lmaps select').value = 'E.SUB'; document.querySelector('.lmaps button').click(); true");
+    p.wait_for("!document.querySelector('.lmaps button').disabled");
+    // 줄 하나: 분류를 안 고르면 보내지 않고, 고르면 규칙과 함께 확정. 같은 거래로 잇기, 묶음 취소
+    let r1 = "document.querySelectorAll('details.rowfix')[1]";
+    p.eval(&format!("{r1}.open = true; {r1}.querySelector('button[data-act=inb-one]').click(); true"));
+    p.wait_for(&format!("{r1}.querySelector('.msg').textContent.includes('분류')"));
+    p.eval(&format!(
+        "{r1}.querySelector('select[name=account]').value = 'E.SUB'; {r1}.querySelector('button[data-act=inb-one]').click(); true"
+    ));
+    p.wait_for(&format!("!{r1}.querySelector('button[data-act=inb-one]').disabled"));
+    p.eval("const r = document.querySelector('details.rowfix'); r.open = true; r.querySelector('button[data-act=inb-same]').click(); true");
+    p.wait_for("!document.querySelector('details.rowfix button[data-act=inb-same]').disabled");
+    p.eval("document.querySelector('button[data-act=inb-undo]').click(); true");
+    p.wait_for("[...document.querySelectorAll('.lruns .msg')].some(m => m.textContent.includes('분류'))");
     a.eq(
         sent.lock().unwrap().clone(),
         vec![
             json!({"op": "instrument", "label": "새카드(1111)", "account": "A.BANK"}),
-            json!({"op": "inbox-accept", "rows": [{"import_id": 7, "row_no": 1}, {"import_id": 7, "row_no": 2}], "category": "E.FOOD", "entity": "me"}),
+            json!({"op": "inbox-auto", "expect": 2}),
+            json!({"op": "category-map", "label": "구독료", "side": "out", "account": "E.SUB"}),
+            json!({"op": "inbox-accept", "rows": [{"import_id": 7, "row_no": 4}], "category": "E.SUB", "entity": "", "pattern": "넷플"}),
             json!({"op": "inbox-skip", "rows": [{"import_id": 7, "row_no": 3}], "as": "matched", "txn": 1}),
+            json!({"op": "inbox-undo", "run": 3}),
         ],
         "받은 내역 요청",
     );
-    a.check(&mut c, "받은 내역 연결, 확정, 같은 거래");
+    a.check(&mut c, "받은 내역 연결, 한 번에 확정, 짝짓기, 줄 하나 확정, 같은 거래, 묶음 취소");
     sent.lock().unwrap().clear();
     p.goto("http://engram.test/ledger/review");
     p.wait_shown("main .lsheet");

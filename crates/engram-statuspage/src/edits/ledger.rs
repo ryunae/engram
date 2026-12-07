@@ -57,6 +57,10 @@ static ACTS: &[Act] = &[
     Act { name: "inbox-accept", path: "/ledger/inbox/accept", needs: &["rows", "category"], may: &["entity", "pattern"] },
     Act { name: "inbox-skip", path: "/ledger/inbox/skip", needs: &["rows", "as"], may: &["txn", "reason"] },
     Act { name: "instrument", path: "/ledger/instrument", needs: &["label", "account"], may: &[] },
+    // 받은 내역 자동 확정: 화면에 보인 자동 분류 건수(expect)와 DB 가 센 수가 다르면 하나도 안 넣는다. 묶음째 취소, 봇 분류 이름을 장부 분류에 잇기
+    Act { name: "inbox-auto", path: "/ledger/inbox/auto", needs: &["expect"], may: &[] },
+    Act { name: "inbox-undo", path: "/ledger/inbox/undo", needs: &["run"], may: &["reason"] },
+    Act { name: "category-map", path: "/ledger/category-map", needs: &["label", "side", "account"], may: &["entity"] },
     // 거래처 규칙 만들기·고치기·보관
     Act { name: "rule", path: "/ledger/rule", needs: &["pattern", "side"], may: &["account", "entity", "archived"] },
     Act { name: "void", path: "/ledger/void", needs: &["id", "expected_version", "reason"], may: &[] },
@@ -73,7 +77,7 @@ fn kind_of(k: &str) -> K {
     match k {
         "name" | "institution" | "label" => K::Text(80),
         "holder" => K::Text(40),
-        "id" | "expected_version" | "txn_id" | "file_id" | "project_id" | "txn" => K::Id,
+        "id" | "expected_version" | "txn_id" | "file_id" | "project_id" | "txn" | "run" | "expect" => K::Id,
         "amount" | "vat" | "balance" => K::Won,
         "draft" | "archived" | "new" | "unverified" => K::Flag,
         "items" => K::Items,
