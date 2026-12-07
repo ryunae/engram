@@ -204,8 +204,10 @@ const el=(tag,props={},...kids)=>{const x=Object.assign(document.createElement(t
 const field=(label,input)=>el("label",{},label,input);
 const kindSel=(name,on,only)=>{const s=el("select",{name});for(const[t,n]of KINDS)if(!only||only.includes(t))s.append(new Option(n,t,false,t===on));return s};
 const accSels=()=>$$(".lsheet select[name=account],.lsheet form.ladd select[name=category]");
-// 이 칸이 받는 종류. 적기 칸은 방향에 따라, 나머지는 모두
-const kindsOf=s=>{const all=KINDS.map(k=>k[0]),f=s.closest("form.ladd");if(!f)return all;
+// 이 칸이 받는 종류. 결제수단 연결은 통장·카드만(카드면 부채 먼저), 적기 칸은 방향에 따라, 나머지는 모두
+const kindsOf=s=>{const all=KINDS.map(k=>k[0]),f=s.closest("form.ladd"),inst=s.closest(".linst li");
+ if(inst)return/카드/.test(inst.dataset.label||"")?["liability","asset"]:["asset","liability"];
+ if(!f)return all;
  if(s.name==="account")return["asset","liability"];
  const d=$("input[name=dir]:checked",f)?.value||"out";return d==="in"?["income"]:d==="move"?["asset","liability","equity"]:["expense"]};
 const putOption=(s,a,pick)=>{const label=GROUP[a.type]||a.type;let g=$$("optgroup",s).find(x=>x.label===label);
@@ -222,12 +224,16 @@ document.addEventListener("change",e=>{const s=e.target;if(!(s instanceof HTMLSe
  const box=el("div",{className:"lnewacc"},field("새 계정 이름",nm),field("종류",ty),el("p",{className:"acts"},ok,no),el("p",{className:"msg",role:"status"}));
  at.after(box);nm.focus();
  no.onclick=()=>{box.remove();s.focus()};
- const add=async()=>{const name=nm.value.trim();if(!name){say(box,"이름을 입력해 주세요.");nm.focus();return}
+ const add=async()=>{if(ok.disabled)return;const name=nm.value.trim();if(!name){say(box,"이름을 입력해 주세요.");nm.focus();return}
   ok.disabled=no.disabled=true;say(box,"저장 중",true);
   const[code,j]=await call({op:"account",new:true,name,type:ty.value});
-  if(!(code===200&&j.ok&&j.out?.code)){ok.disabled=no.disabled=false;say(box,why(j,code));return}
+  if(!(code===200&&j.ok&&j.out?.code)){ok.disabled=no.disabled=false;
+   // 같은 종류·같은 이름이 이미 있으면 이 칸 목록에서 그 계정을 바로 고른다. 목록에 없으면 어느 종류인지 알려 준다
+   const same=j?.error==="account_taken"&&[...s.options].find(o=>o.value&&o.value!==NEW&&o.text.trim().toLowerCase()===name.toLowerCase()&&(!o.dataset.type||o.dataset.type===ty.value));
+   if(same){s.value=same.value;box.remove();s.dispatchEvent(new Event("change",{bubbles:true}));s.focus();return}
+   say(box,j?.error==="account_taken"?`같은 이름의 ${GROUP[ty.value]||""} 계정이 이미 있어요. 계정 화면에서 종류나 이름을 바꿔 주세요.`:why(j,code));return}
   const a={code:j.out.code,name:j.out.name,type:j.out.type};
-  for(const x of accSels())if(x===s||(!x.closest("form.ladd")&&!x.closest(".laccounts"))||$$("optgroup",x).some(g=>g.label===GROUP[a.type]))putOption(x,a,x===s);
+  for(const x of accSels())if((!x.closest(".linst")||kindsOf(x).includes(a.type))&&(x===s||(!x.closest("form.ladd")&&!x.closest(".laccounts"))||$$("optgroup",x).some(g=>g.label===GROUP[a.type])))putOption(x,a,x===s);
   for(const h of $$("[data-picks]")){try{const p=JSON.parse(h.dataset.picks||"{}");(p.accounts=p.accounts||[]).push([a.code,a.name,a.type]);h.dataset.picks=JSON.stringify(p)}catch{}}
   box.remove();s.dispatchEvent(new Event("change",{bubbles:true}));s.focus()};
  ok.onclick=add;nm.addEventListener("keydown",k=>{if(k.key==="Enter"&&!k.isComposing){k.preventDefault();add()}})});
