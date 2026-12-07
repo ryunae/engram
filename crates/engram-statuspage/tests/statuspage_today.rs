@@ -420,6 +420,7 @@ fn test_tailnet_project_page_has_no_form() {
     let mut outside = cut(&body, r#"<template id="editor">"#, "</template>");
     outside = cut(&outside, r#"<button type="button" class="tick""#, "</button>");
     outside = cut(&outside, r#"<form class="nfind""#, "</form>"); // 옆 메뉴 검색 칸(GET)
+    outside = cut(&outside, r#"<button type="button" class="gobtn""#, "</button>"); // 아래 탭의 「찾기」(빠른 열기, 읽기만)
     for cls in ["log", "pedit", "add"] {
         outside = cut(&outside, &format!(r#"<form class="{cls} fields""#), "</form>"); // 고치기 길의 작업일지·고치기·할 일 추가 칸
     }

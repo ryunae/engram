@@ -1,6 +1,6 @@
 // 빠른 열기(2026-11-27, 노트 제목 2026-12-07). ⌘K(맥)나 Ctrl+K, 폰·패드는 아래 탭의 「찾기」로 연다.
 // 빈 칸이면 이 기기에서 최근 연 항목과 메뉴의 화면. 글을 치면 화면 이름, 최근 항목, 제목(서버 /go)을 좁히고,
-// 같은 제목이 없으면 「새 노트」, 맨 끝은 그 말로 검색. 최근 항목은 이 기기의 localStorage 에만 둔다(서버로 보내지 않는다).
+// 그 아래는 그 말로 검색, 같은 제목이 없으면 맨 끝이 「새 노트」. 최근 항목은 이 기기의 localStorage 에만 둔다(서버로 보내지 않는다).
 // 화면 목록은 따로 두지 않고 지금 페이지의 메뉴(nav 의 링크)를 읽는다. 다시 누르거나 Escape, 바깥을 누르면 닫힌다.
 (()=>{let box=null,seq=0,timer=0,found=[];
 const RK="engram:recent",RMAX=12,
@@ -13,16 +13,17 @@ if(!t||seen.has(h))continue;seen.add(h);out.push([h,t])}return out},
 shut=()=>{const b=box;box=null;clearTimeout(timer);if(b){if(b.open)b.close();b.remove()}},
 row=(ul,h,t,note)=>{const li=document.createElement("li"),a=document.createElement("a");a.setAttribute("href",h);a.textContent=t;
 if(note){const m=document.createElement("span");m.className="m";m.textContent=note;a.append(m)}li.append(a);ul.append(li)},
-draw=()=>{const q=box.querySelector("input").value.trim(),ul=box.querySelector("ul"),low=q.toLowerCase(),seen=new Set(),rows=[];ul.textContent="";
+draw=keep=>{const q=box.querySelector("input").value.trim(),ul=box.querySelector("ul"),low=q.toLowerCase(),seen=new Set(),rows=[];ul.textContent="";
 const add=(h,t,note)=>{if(seen.has(h))return;seen.add(h);rows.push([h,t,note])};
 for(const r of recent())if(r.h!==location.pathname&&(!q||r.t.toLowerCase().includes(low)))add(r.h,r.t,"최근");
 if(q)for(const f of found)add(f.href,f.title,f.kind==="note"?"":f.kind==="project"?"프로젝트":f.kind==="task"?"할 일":"일정");
 for(const[h,t]of links())if(t.toLowerCase().includes(low))add(h,t,"화면");
-if(q&&![...recent(),...found.map(f=>({t:f.title}))].some(r=>r.t.toLowerCase()===low))add("/open?name="+encodeURIComponent(q),"새 노트 '"+q+"'","");
 if(q)add("/search?q="+encodeURIComponent(q),"'"+q+"' 검색","");
-rows.forEach(([h,t,note],i)=>row(ul,h,t,note));const first=ul.querySelector("a");if(first)first.className="on"},
+if(q&&![...recent(),...found.map(f=>({t:f.title}))].some(r=>r.t.toLowerCase()===low))add("/open?name="+encodeURIComponent(q),"새 노트 '"+q+"'","");
+rows.forEach(([h,t,note])=>row(ul,h,t,note));const all=[...ul.querySelectorAll("a")],pick=keep&&all.find(a=>a.getAttribute("href")===keep)||all[0];if(pick)pick.className="on"},
 ask=()=>{const q=box.querySelector("input").value.trim(),n=++seq;clearTimeout(timer);if(!q){found=[];return draw()}
-draw();timer=setTimeout(()=>fetch("/go?q="+encodeURIComponent(q),{cache:"no-store"}).then(r=>r.ok?r.json():{items:[]}).then(d=>{if(box&&n===seq){found=Array.isArray(d.items)?d.items:[];draw()}}).catch(()=>{}),150)},
+draw();timer=setTimeout(()=>fetch("/go?q="+encodeURIComponent(q),{cache:"no-store"}).then(r=>r.ok?r.json():{items:[]}).then(d=>{if(!box||n!==seq)return;const f=Array.isArray(d.items)?d.items:[];if(!f.length&&!found.length)return;
+const on=box.querySelector("a.on");found=f;draw(on&&on!==box.querySelector("a")?on.getAttribute("href"):"")}).catch(()=>{}),150)},
 move=d=>{const all=[...box.querySelectorAll("a")],i=all.findIndex(a=>a.className==="on");if(!all.length)return;
 const n=(i+d+all.length)%all.length;all.forEach((a,k)=>{a.className=k===n?"on":""});const li=all[n].parentNode,ul=li.parentNode,t=li.offsetTop-ul.offsetTop;
 if(t<ul.scrollTop)ul.scrollTop=t;else if(t+li.offsetHeight>ul.scrollTop+ul.clientHeight)ul.scrollTop=t+li.offsetHeight-ul.clientHeight},

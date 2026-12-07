@@ -1,5 +1,5 @@
 //! 빠른 이동(2026-11-27, `assets/go.js`). ⌘K 로 작은 창을 열어 메뉴의 화면 이름을 글자로 좁히고 Enter 로 간다.
-//! 맞는 화면이 없으면 그 말로 검색한다. 다시 누르거나 Escape 로 닫힌다.
+//! 맞는 화면이 없으면 그 말로 검색한다(그 아래 줄은 그 이름의 새 노트). 다시 누르거나 Escape 로 닫힌다.
 
 mod common;
 
@@ -57,7 +57,8 @@ fn shortcut_opens_a_jump_box() {
         let got = p.eval(STATE);
         let mut want = hits.clone();
         want.push(p.eval(&format!("'/search?q=' + encodeURIComponent({notes:?})")).as_str().unwrap().to_owned());
-        a.eq(got["hrefs"].clone(), json!(want), "글자로 좁히고 마지막 줄은 검색이다");
+        want.push(p.eval(&format!("'/open?name=' + encodeURIComponent({notes:?})")).as_str().unwrap().to_owned());
+        a.eq(got["hrefs"].clone(), json!(want), "글자로 좁히고 그 아래는 검색, 같은 제목이 없으면 맨 끝은 새 노트다");
         p.press("ArrowDown");
         a.eq(p.eval(STATE)["on"].clone(), json!(1), "아래 화살표로 다음 줄");
         p.press("ArrowUp");
@@ -75,7 +76,11 @@ fn shortcut_opens_a_jump_box() {
         p.press("Meta+k");
         p.wait_shown("dialog.go");
         p.type_text("zzq");
-        a.eq(p.eval(STATE)["hrefs"].clone(), json!(["/search?q=zzq"]), "맞는 화면이 없으면 검색 한 줄");
+        a.eq(
+            p.eval(STATE)["hrefs"].clone(),
+            json!(["/search?q=zzq", "/open?name=zzq"]),
+            "맞는 화면이 없으면 검색이 첫 줄이고 새 노트가 그 아래",
+        );
         p.press("Enter");
         p.until("검색으로 간다", |p| {
             p.held() == 0
