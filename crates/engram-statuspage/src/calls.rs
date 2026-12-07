@@ -194,6 +194,12 @@ fn run(name: &str, a: &Args<'_>) -> Result<Value, Fail> {
             let mark = a.opt(4, "mark")?.unwrap_or("");
             Value::Str(mdhtml::render(text, wiki.as_ref(), a.flag(2, "cont")?, a.flag(3, "cut")?, mark))
         }
+        "mdhtml.render_doc" => {
+            let wiki = wiki_of(a.of(1, "wiki")?)?;
+            let (html, heads) = mdhtml::render_doc(a.text(0, "text")?, wiki.as_ref(), a.flag(2, "cont")?, false);
+            let heads = heads.into_iter().map(|h| Value::List(vec![Value::int(h.level as i128), Value::Str(h.id), Value::Str(h.text)]));
+            Value::List(vec![Value::Str(html), Value::List(heads.collect())])
+        }
         "opens.how" => opens::how(text_of(get(a.of(0, "headers")?, "X-Engram-Seen")?)).map_or(Value::Null, Value::str),
         "opens.read" => {
             let (loads, marks) = opens::read(Path::new(a.text(0, "path")?))?;

@@ -1265,7 +1265,7 @@ fn markdown_test_item_body_markdown() {
     has(
         &main,
         format!(
-            r#"<div class="md"><h4>둘째 제목</h4><ul><li class="task">{BOX} 할 일</li><li class="task"><input type="checkbox" checked disabled> 완료한 일</li></ul><pre><code>&lt;script&gt;alert(1)&lt;/script&gt;</code></pre></div>"#
+            r#"<div class="md"><h4 id="둘째-제목">둘째 제목</h4><ul><li class="task">{BOX} 할 일</li><li class="task"><input type="checkbox" checked disabled> 완료한 일</li></ul><pre><code>&lt;script&gt;alert(1)&lt;/script&gt;</code></pre></div>"#
         ),
     );
     hasnt(&main, r#"class="body""#);

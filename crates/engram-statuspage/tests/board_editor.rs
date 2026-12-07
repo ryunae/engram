@@ -711,6 +711,39 @@ fn editor_test_note_page_is_one_column() {
     has(w.main("/item/12"), "<h2>정보");
 }
 
+/// 노트 목차와 백링크 문맥(2026-12-08). 맨 바깥 제목이 셋 이상이면 본문 위에 접힌 「목차」, 제목에는 id 가 붙어
+/// 목차와 `[[#절]]` 이 그리로 간다. 들어오는 연결은 상대 본문에서 이 노트를 부른 줄(ctx)을 표기를 떼고 한 줄 붙인다.
+#[test]
+fn editor_test_note_toc_and_backlink_context() {
+    let body = "# 하나\n\n글\n\n## 둘 **굵게**\n\n### 셋\n\n[[#하나]]";
+    let links = json!({"out": [], "in": [{"id": 9, "kind": "mention", "label": "언급됨", "props": {}, "ctx": "- 회의에서 [[회고#하나|이것]] 을 **정함**",
+                                          "item": {"id": 7, "kind": "note", "title": "부른 노트", "status": "active", "aliases": []}}]});
+    let w = Web::start(
+        task_page_routes(json!({}))
+            .set("/item?id=42", with(&said(), json!({"project_id": null, "body": body, "body_parts": 1, "body_part": 1})))
+            .set("/links?id=42", links),
+    );
+    let note = w.main("/item/42");
+    in_order(
+        &note,
+        &[
+            r#"</details><p class="said" role="status"></p>"#,
+            r##"<details class="toc"><summary><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>목차<span class="m">3</span></summary><ol><li class="t1"><a href="#하나">하나</a></li><li class="t2"><a href="#둘-굵게">둘 굵게</a></li><li class="t3"><a href="#셋">셋</a></li></ol></details>"##,
+            r#"<div class="docbody">"#,
+            r#"<h3 data-l="0" id="하나">하나</h3>"#,
+            r#"<h4 data-l="4" id="둘-굵게">둘 <strong>굵게</strong></h4>"#,
+            r##"<p data-l="8"><a href="#하나">#하나</a></p>"##,
+            r#"<a href="/item/7">부른 노트</a> <span class="m">메모</span><span class="ctx">회의에서 이것 을 정함</span></li>"#,
+        ],
+    );
+    // 제목이 둘뿐이면 목차가 없다
+    let w = Web::start(
+        task_page_routes(json!({}))
+            .set("/item?id=42", with(&said(), json!({"project_id": null, "body": "# 가\n\n## 나", "body_parts": 1, "body_part": 1}))),
+    );
+    hasnt(w.main("/item/42"), r#"class="toc""#);
+}
+
 /// 작업일지(log)는 노트처럼 문서 모양으로 고친다(2026-12-07, 091 뒤). 제목, 본문, 태그, 삭제, 옛 판은 되고
 /// 고정과 공유는 노트만이다. 지우기 안내는 작업일지라고 적는다.
 #[test]

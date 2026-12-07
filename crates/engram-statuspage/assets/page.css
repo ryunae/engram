@@ -1078,6 +1078,21 @@ details.props[open]>summary::before{transform:rotate(45deg)}
 details.props .ar{font-size:var(--fs-xs);padding:0 .45em;border:1px solid var(--line-2);border-radius:var(--r-s);white-space:nowrap}
 details.props>.pbox{display:grid;gap:var(--sp-1);padding:var(--sp-2) 0 var(--sp-3);border-bottom:1px solid var(--line-1)}
 details.props>.pbox>.areas{margin:0}
+/* 목차(공용, item.rs toc_box). 본문 위에 접혀 있고 누르면 맨 바깥 제목 목록. 줄을 누르면 그 제목으로 간다 */
+main details.toc{margin:0;border-bottom:1px solid var(--line-1)}
+main details.toc>summary{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl);margin:0;font-size:var(--fs-s);font-weight:400;color:var(--text-2);cursor:pointer;list-style:none}
+details.toc>summary::-webkit-details-marker{display:none}
+details.toc>summary svg.i{width:16px;height:16px}
+details.toc>summary .m{font-size:var(--fs-xs)}
+details.toc>ol{list-style:none;margin:0;padding:0 0 var(--sp-2)}
+details.toc>ol>li{margin:0}
+details.toc>ol a{display:flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-2);border-radius:var(--r-s);color:var(--text-1);text-decoration:none;overflow-wrap:anywhere}
+@media (hover:hover){details.toc>ol a:hover{background:var(--fill-1)}}
+details.toc>ol>li.t2>a{padding-left:calc(var(--sp-2) + 1em)}
+details.toc>ol>li.t3>a{padding-left:calc(var(--sp-2) + 2em);color:var(--text-2)}
+.md :is(h3,h4,h5,h6)[id]{scroll-margin-top:4.5em}
+/* 백링크 문맥(item.rs link_li): 상대 노트에서 이 노트를 부른 줄. 연결 줄 아래 흐린 글 한 줄, 길면 두 줄에서 자른다 */
+li>.ctx{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:2px;font-size:var(--fs-s);color:var(--text-2);overflow-wrap:anywhere}
 form.iedit.doc>.said:empty{display:none}
 .doc .val.md,form.iedit.doc .docbody>textarea{font-size:var(--fs-read);line-height:var(--lh-read)}
 form.iedit.doc .docbody>textarea{display:block;width:calc(100% + 1.4em);max-width:none;min-height:8em;margin:0 -.7em;padding:.3em .7em;border:1px solid transparent;border-radius:var(--r-m);background:var(--fill-1);resize:none;overflow:hidden}

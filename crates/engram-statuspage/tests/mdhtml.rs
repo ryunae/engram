@@ -307,6 +307,12 @@ fn render(c: &mut Calls, text: &str, wiki: Option<&Value>, cont: bool) -> String
     c.ok("mdhtml.render", json!([text, wiki, cont])).as_str().unwrap().to_owned()
 }
 
+/// `mdhtml.render_doc(text, wiki, cont)`: 제목에 id 를 단 본문과 목차 `[[단계, id, 글]]`.
+fn doc(c: &mut Calls, text: &str, wiki: Option<&Value>, cont: bool) -> (String, Value) {
+    let got = c.ok("mdhtml.render_doc", json!([text, wiki, cont]));
+    (got[0].as_str().unwrap().to_owned(), got[1].clone())
+}
+
 fn problems(out: &str) -> Vec<String> {
     check(&format!("<div class=\"md\">{out}</div>")).0
 }
@@ -614,7 +620,7 @@ fn test_cut_urls() {
         (format!("| 가 | 나 |\n|---|---|\n| {a} | {b} |"), cells(&link(a), &link(b))),
         (format!("보기 {a} 끝"), format!("<p>보기 {} 끝</p>", link(a))),
         (format!("보기 {a} "), format!("<p>보기 {}</p>", link(a))),
-        (format!("## {a} ##"), format!("<h4>{}</h4>", link(a))),
+        (format!("## {a} ##"), format!("<h4 id=\"{a}\">{}</h4>", link(a))), // 항목 화면의 제목은 id 가 붙는다
         (format!("[글]({a})"), format!("<p><a href=\"{a}\"{WEB}>글</a></p>")),
         (format!("<{a}>"), format!("<p>{}</p>", link(a))),
     ];
@@ -657,6 +663,7 @@ fn test_xss_corpus() {
     for w in [None, Some(wiki())] {
         let out = render(&mut c, &text, w.as_ref(), false);
         assert_eq!(problems(&out), Vec::<String>::new());
+        assert_eq!(problems(&doc(&mut c, &text, w.as_ref(), false).0), Vec::<String>::new());
         for tag in ["<script", "<img", "<svg", "<iframe", "<style", "<a href=\"javascript", "<!--"] {
             assert!(!out.contains(tag), "{tag}");
         }
@@ -678,6 +685,9 @@ fn test_fuzz() {
         let w = (n % 2 == 1).then(wiki);
         let out = render(&mut c, &text, w.as_ref(), n % 3 == 0);
         assert_eq!(problems(&out), Vec::<String>::new(), "{text:?}");
+        if n % 5 == 0 {
+            assert_eq!(problems(&doc(&mut c, &text, w.as_ref(), n % 3 == 0).0), Vec::<String>::new(), "{text:?}");
+        }
     }
 }
 
@@ -775,7 +785,7 @@ fn test_obsidian() {
     assert!(!out.contains("<a href"));
     assert_eq!(
         render(&mut c, "[[위키 B]] [[위키 B|별칭]] [[ 위키 B ]] [[위키 B#제목]] [[없는 노트]] [[없는 노트|별칭 둘]]", Some(&wiki()), false),
-        "<p><a href=\"/item/2\">위키 B</a> <a href=\"/item/2\">별칭</a> <a href=\"/item/2\">위키 B</a> <a href=\"/item/2\">위키 B#제목</a> <a class=\"wnew\" href=\"/open?name=%EC%97%86%EB%8A%94+%EB%85%B8%ED%8A%B8\">없는 노트</a> <a class=\"wnew\" href=\"/open?name=%EC%97%86%EB%8A%94+%EB%85%B8%ED%8A%B8\">별칭 둘</a></p>"
+        "<p><a href=\"/item/2\">위키 B</a> <a href=\"/item/2\">별칭</a> <a href=\"/item/2\">위키 B</a> <a href=\"/item/2#제목\">위키 B#제목</a> <a class=\"wnew\" href=\"/open?name=%EC%97%86%EB%8A%94+%EB%85%B8%ED%8A%B8\">없는 노트</a> <a class=\"wnew\" href=\"/open?name=%EC%97%86%EB%8A%94+%EB%85%B8%ED%8A%B8\">별칭 둘</a></p>"
     );
     let decomposed = nfd("회의록");
     assert_eq!(
@@ -790,6 +800,40 @@ fn test_obsidian() {
         "<div class=\"wcard\"><a href=\"/item/2\">위키 B</a></div><details class=\"co co-tip\" open><summary>펼친 <strong>문단</strong></summary><div class=\"wcard\"><a href=\"/item/2\">위키 B</a></div></details>"
     );
     assert!(problems(&lone).is_empty(), "{:?}", problems(&lone));
+}
+
+#[test]
+fn test_heading_ids_and_links() {
+    let mut c = Calls::new();
+    let text = "# 첫 절\n\n## 둘째 **절**  이름\n\n> # 인용 안 제목\n\n### 첫 절\n\n# \"따옴표\" & <꺾쇠> #?%\n\n[[#첫 절]] [[위키 B#둘째 절 이름]] [[위키 B#가#나 다]] [[#]]";
+    let (out, heads) = doc(&mut c, text, Some(&wiki()), false);
+    assert_eq!(problems(&out), Vec::<String>::new());
+    // 맨 바깥 제목만 id 와 목차를 얻는다. 같은 글은 -2, 빈칸 묶음은 -, 주소에서 뜻이 있는 글자는 뺀다
+    assert_eq!(
+        heads,
+        json!([
+            [1, "첫-절", "첫 절"],
+            [2, "둘째-절-이름", "둘째 절  이름"],
+            [3, "첫-절-2", "첫 절"],
+            [1, "따옴표-꺾쇠", "\"따옴표\" & <꺾쇠> #?%"]
+        ])
+    );
+    for want in [
+        "<h3 id=\"첫-절\">첫 절</h3>",
+        "<h4 id=\"둘째-절-이름\">둘째 <strong>절</strong>  이름</h4>",
+        "<blockquote><h3>인용 안 제목</h3></blockquote>",
+        "<h5 id=\"첫-절-2\">첫 절</h5>",
+        "<h3 id=\"따옴표-꺾쇠\">&quot;따옴표&quot; &amp; &lt;꺾쇠&gt; #?%</h3>",
+        // 같은 노트 안 제목, 다른 노트의 절(여럿이면 마지막), 절이 빈 것은 글자
+        "<a href=\"#첫-절\">#첫 절</a> <a href=\"/item/2#둘째-절-이름\">위키 B#둘째 절 이름</a> <a href=\"/item/2#나-다\">위키 B#가#나 다</a> #</p>",
+    ] {
+        assert!(out.contains(want), "{want}\n{out}");
+    }
+    // 링크를 그리지 않는 화면(wiki 없음)은 제목 id 만 있고 [[#절]] 은 글자
+    let (plain, _) = doc(&mut c, "# 가\n\n[[#가]]", None, false);
+    assert_eq!(plain, "<h3 id=\"가\">가</h3><p>#가</p>");
+    // 예전 render 는 그대로(id 없음)
+    assert_eq!(render(&mut c, "# 가", None, false), "<h3>가</h3>");
 }
 
 #[test]
