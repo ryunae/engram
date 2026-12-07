@@ -934,6 +934,131 @@ fn ledger_inbox_and_unverified() {
     assert_eq!(integ["ok"], json!(true), "{integ}");
 }
 
+/// 받은 내역 자동 확정(마이그레이션 089). 거래처 규칙 → 분류 짝 → 같은 이름 계정 순서로 분류를 정하고, 예외(결제수단 모름·마감한 달·
+/// 분류 못 정함·결제 통로·큰 금액)는 남긴다. 단추 한 번(expect 건수)으로 확정하고, 묶음째 취소하면 받은 줄이 다시 기다린다.
+#[test]
+fn ledger_inbox_auto_and_undo() {
+    let db = TestDb::migrated("ledger_inbox_auto");
+    let tmp = Tmp::new("ledger_inbox_auto");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["boxbot", "mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let me = make(&db, 1, "user", &["owner"]);
+    let inbox = make(&db, 2, "boxbot", &["ledger_inbox"]);
+    let bot = make(&db, 3, "mybot", &["read", "work", "ledger"]);
+    let get = |path: &str, auth: &str| api.call("GET", path, None, &[("Authorization", auth)]);
+    let post = |path: &str, body: Value, auth: &str| api.call("POST", path, Some(&body), &[("Authorization", auth)]);
+
+    for (code, name, ty) in [
+        ("CARD-H", "현대카드", "liability"),
+        ("EXP.FOOD", "식비", "expense"),
+        ("EXP.CAFE", "카페", "expense"),
+        ("EXP.SHOP", "생활", "expense"),
+        ("INC.CB", "캐시백", "income"),
+    ] {
+        assert_eq!(post("/ledger/account", json!({"code": code, "name": name, "type": ty}), &me).0, 200);
+    }
+    assert_eq!(post("/ledger/entity", json!({"code": "home", "name": "집", "kind": "household"}), &me).0, 200);
+    assert_eq!(post("/ledger/rule", json!({"pattern": "스타벅스", "side": "out", "account": "EXP.CAFE", "entity": "home"}), &me).0, 200);
+    assert_eq!(post("/ledger/instrument", json!({"label": "현대카드(0000)", "account": "CARD-H"}), &me).0, 200);
+    // 10월은 비어 있을 때 마감한다(그 달 받은 줄은 locked 로 남는다)
+    let (st, body) = post("/ledger/lock", json!({"month": "2026-10"}), &me);
+    assert_eq!(st, 200, "{body}");
+
+    let card = "현대카드(0000)";
+    let items = json!([
+        {"date": "2026-11-03", "amount": -4500, "counterparty": "(주)스타벅스커피코리아", "instrument": card, "category": "카페/간식"},
+        {"date": "2026-11-04", "amount": -12000, "counterparty": "김밥집", "instrument": card, "category": "식비"},
+        {"date": "2026-11-05", "amount": 42, "counterparty": "카드 캐시백", "instrument": card, "category": "캐시백"},
+        {"date": "2026-11-06", "amount": -8000, "counterparty": "동네 편의점", "instrument": card, "category": "편의점"},
+        {"date": "2026-11-07", "amount": -500000, "counterparty": "큰 가게", "instrument": card, "category": "식비"},
+        {"date": "2026-11-08", "amount": -3000, "counterparty": "네이버페이", "instrument": card, "category": "식비"},
+        {"date": "2026-11-09", "amount": -1000, "counterparty": "어딘가", "instrument": "모르는카드", "category": "식비"},
+        {"date": "2026-10-10", "amount": -2000, "counterparty": "김밥집", "instrument": card, "category": "식비"}
+    ]);
+    assert_eq!(post("/ledger/inbox", json!({"items": items}), &inbox).1, json!({"received": 8, "same": 0}));
+
+    // ── 판단: 규칙, 같은 이름 계정(방향에 맞는 종류)은 자동. 나머지는 이유와 함께 남는다
+    let (st, list) = get("/ledger/inbox", &me);
+    assert_eq!(st, 200, "{list}");
+    let plan = |list: &Value, cp: &str| list["rows"].as_array().unwrap().iter().find(|r| r["counterparty"] == cp).unwrap()["plan"].clone();
+    assert_eq!(plan(&list, "(주)스타벅스커피코리아"), json!({"account": "EXP.CAFE", "entity": "home", "by": "rule"}));
+    assert_eq!(plan(&list, "카드 캐시백"), json!({"account": "INC.CB", "by": "name"}));
+    assert_eq!(plan(&list, "동네 편의점"), json!({"wait": "category"}));
+    assert_eq!(plan(&list, "큰 가게"), json!({"account": "EXP.FOOD", "by": "name", "wait": "large"}));
+    assert_eq!(plan(&list, "네이버페이")["wait"], "gateway");
+    assert_eq!(plan(&list, "어딘가")["wait"], "instrument");
+    let oct = list["rows"].as_array().unwrap().iter().find(|r| r["date"] == "2026-10-10").unwrap().clone();
+    assert_eq!(oct["plan"]["wait"], "locked");
+    assert_eq!((list["auto"].clone(), list["auto_max"].clone()), (json!(3), json!(300000)));
+    assert_eq!(list["labels"], json!([{"label": "편의점", "side": "out", "count": 1}]));
+
+    // ── 분류 짝: 소유자만. 짝을 지으면 다음 판단부터 자동이다
+    let map = json!({"label": "편의점", "side": "out", "account": "EXP.SHOP", "entity": "home"});
+    assert_eq!(err(&post("/ledger/category-map", map.clone(), &bot).1), Some("token_scope"));
+    assert_eq!(
+        err(&post("/ledger/category-map", json!({"label": "편의점", "side": "x", "account": "EXP.SHOP"}), &me).1),
+        Some("invalid_change")
+    );
+    let (st, body) = post("/ledger/category-map", map, &me);
+    assert_eq!((st, body.clone()), (200, json!({"label": "편의점", "side": "out", "account": "EXP.SHOP", "entity": "home"})), "{body}");
+    let (_, list) = get("/ledger/inbox", &me);
+    assert_eq!((plan(&list, "동네 편의점")["by"].clone(), list["auto"].clone()), (json!("map"), json!(4)));
+    assert_eq!(list["maps"].as_array().map(Vec::len), Some(1));
+
+    // ── 한 번에 확정: 화면이 본 수(expect)와 다르면 아무것도 안 한다. 봇은 못 한다
+    assert_eq!(err(&post("/ledger/inbox/auto", json!({"expect": 4}), &bot).1), Some("token_scope"));
+    let (st, body) = post("/ledger/inbox/auto", json!({"expect": 3}), &me);
+    assert_eq!((st, err(&body)), (409, Some("version_conflict")), "{body}");
+    assert_eq!(get("/ledger/inbox", &me).1["waiting"], json!(8));
+    let (st, run1) = post("/ledger/inbox/auto", json!({"expect": 4}), &me);
+    assert_eq!((st, run1["n"].clone(), run1["total"].clone()), (200, json!(4), json!(-24458)), "{run1}");
+    let first = run1["posted"][0].clone();
+    let (_, t) = get(&format!("/ledger/txn?id={first}"), &me);
+    assert_eq!(
+        (t["state"].as_str(), t["source"].as_str(), t["review"].as_str(), t["lines"][1]["account"].as_str()),
+        (Some("posted"), Some("import"), Some("confirmed"), Some("EXP.CAFE")),
+        "{t}"
+    );
+    let (_, list) = get("/ledger/inbox", &me);
+    assert_eq!((list["waiting"].clone(), list["auto"].clone()), (json!(4), json!(0)));
+    assert_eq!(list["runs"][0]["run"], run1["run"]);
+    assert_eq!((list["runs"][0]["n"].clone(), list["runs"][0]["locked"].clone()), (json!(4), json!(false)));
+
+    // ── 묶음 취소: 거래는 void, 받은 줄은 다시 기다린다. 두 번은 못 한다. 다시 확정하면 같은 열쇠로 새 거래가 생긴다
+    assert_eq!(err(&post("/ledger/inbox/undo", json!({"run": run1["run"]}), &bot).1), Some("token_scope"));
+    let (st, body) = post("/ledger/inbox/undo", json!({"run": run1["run"]}), &me);
+    assert_eq!((st, body["undone"].clone()), (200, json!(4)), "{body}");
+    assert_eq!(err(&post("/ledger/inbox/undo", json!({"run": run1["run"]}), &me).1), Some("not_waiting"));
+    let (_, t) = get(&format!("/ledger/txn?id={first}"), &me);
+    assert_eq!((t["state"].as_str(), t["void_reason"].as_str()), (Some("void"), Some("자동 확정 취소")), "{t}");
+    let (_, list) = get("/ledger/inbox", &me);
+    assert_eq!((list["waiting"].clone(), list["auto"].clone(), list["runs"].clone()), (json!(8), json!(4), json!([])));
+    let (st, run2) = post("/ledger/inbox/auto", json!({"expect": 4}), &me);
+    assert_eq!(st, 200, "{run2}");
+    assert!(run2["posted"].as_array().unwrap().iter().all(|id| !run1["posted"].as_array().unwrap().contains(id)), "{run2}");
+
+    // ── 그 뒤 고친 거래가 있으면 취소하지 않는다(run_changed). 마감한 달이면 트리거가 막는다(period_locked)
+    let one = run2["posted"][3].clone();
+    let (_, t) = get(&format!("/ledger/txn?id={one}"), &me);
+    let (st, body) = post("/ledger/void", json!({"id": one, "expected_version": t["version"], "reason": "시험"}), &me);
+    assert_eq!(st, 200, "{body}");
+    let (st, body) = post("/ledger/inbox/undo", json!({"run": run2["run"]}), &me);
+    assert_eq!((st, err(&body)), (409, Some("run_changed")), "{body}");
+    let (_, list) = get("/ledger/inbox", &me);
+    assert_eq!(list["waiting"], json!(4), "실패한 취소는 아무것도 바꾸지 않는다");
+
+    let (_, d) = post("/ledger/draft", json!({"date": "2026-12-01", "account": "CARD-H", "category": "EXP.FOOD", "amount": -1}), &me);
+    assert_eq!(post("/ledger/post", json!({"ids": [d["id"]]}), &me).0, 200);
+    let (st, run3) = post("/ledger/inbox/auto", json!({"expect": 1}), &me);
+    // 위에서 void 한 줄은 받은 줄이 drafted 로 남아 다시 확정되지 않는다. 남은 자동 확정 후보가 없으면 expect 와 달라 409
+    assert_eq!((st, err(&run3)), (409, Some("version_conflict")), "{run3}");
+    let (st, body) = post("/ledger/lock", json!({"month": "2026-11"}), &me);
+    assert_eq!(st, 200, "{body}");
+    let (_, list) = get("/ledger/inbox", &me);
+    assert_eq!(list["runs"][0]["locked"], json!(true), "{list}");
+}
+
 /// 거래 찾기(`/ledger/find`): 거래처·메모·계정 이름·금액 글자, 기간, 계정, 금액 범위(부가세 줄 빼고), 상태, 잘림 표시.
 #[test]
 fn ledger_find_by_text_amount_period_and_account() {

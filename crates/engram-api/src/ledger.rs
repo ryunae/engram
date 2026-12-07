@@ -443,6 +443,29 @@ impl App {
         self.sj(&format!("select ledger.inbox_skip({w}, {})", jsonb(&Value::Dict(p)))).await
     }
 
+    /// 받은 내역 자동 확정(`ledger.inbox_auto`). 본문 {expect}: 화면이 보여 준 자동 확정 건수. 수가 바뀌었으면 409.
+    pub async fn ledger_inbox_auto(&self, d: D) -> R {
+        self.ledger_owner_call("inbox_auto", d).await
+    }
+
+    /// 자동 확정 묶음 취소(`ledger.run_undo`). 본문 {run, reason?}.
+    pub async fn ledger_inbox_undo(&self, d: D) -> R {
+        self.ledger_owner_call("run_undo", d).await
+    }
+
+    /// 봇 분류 이름을 계정에 잇기(`ledger.category_map_put`). 본문 {label, side, account(null 이면 지움), entity?}.
+    pub async fn ledger_category_map(&self, d: D) -> R {
+        self.ledger_owner_call("category_map_put", d).await
+    }
+
+    /// 소유자만 하는 장부 함수 `ledger.<f>(쓰는 이, 본문)` 부르기(본문에서 actor 는 뺀다).
+    async fn ledger_owner_call(&self, f: &str, d: D) -> R {
+        let w = self.owner(&d)?;
+        let mut p = d.clone();
+        p.shift_remove("actor");
+        self.sj(&format!("select ledger.{f}({w}, {})", jsonb(&Value::Dict(p)))).await
+    }
+
     /// 결제수단 이름을 통장·카드 계정에 잇기(`ledger.instrument_put`). 본문 {label, account}.
     pub async fn ledger_instrument(&self, d: D) -> R {
         let w = self.owner(&d)?;

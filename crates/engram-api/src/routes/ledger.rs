@@ -34,6 +34,9 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
         "/ledger/inbox/accept" => route(|a, d| Box::pin(a.ledger_inbox_accept(d)), OK),
         "/ledger/inbox/skip" => route(|a, d| Box::pin(a.ledger_inbox_skip(d)), OK),
         "/ledger/instrument" => route(|a, d| Box::pin(a.ledger_instrument(d)), OK),
+        "/ledger/inbox/auto" => route(|a, d| Box::pin(a.ledger_inbox_auto(d)), OK),
+        "/ledger/inbox/undo" => route(|a, d| Box::pin(a.ledger_inbox_undo(d)), OK),
+        "/ledger/category-map" => route(|a, d| Box::pin(a.ledger_category_map(d)), OK),
         _ => None,
     }
 }
