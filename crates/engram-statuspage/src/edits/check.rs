@@ -282,7 +282,7 @@ pub(super) fn field(k: &str, v: &Value) -> F<Value> {
         "type" | "project" => type_name(v),
         "value" => cell_value(v),
         "tags" => tags(v),
-        "areas" => area_list(v),
+        "areas" | "with" => area_list(v),
         "text" => said(v),
         "log" => log_text(v),
         "starts_at" | "ends_at" => clock(v),

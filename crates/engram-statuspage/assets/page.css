@@ -533,9 +533,12 @@ main:has(.calv){max-width:72em}
 .hint{margin-top:1.2em}
 form.add .parse{margin:.3em 0 0;font-size:var(--fs-xs);color:var(--text-2)}
 form.add .parse:empty{display:none}
-form.add .hints{margin:.3em 0 0}
-form.add .hints:empty{display:none}
-form.add .hints .m{font-size:var(--fs-xs);white-space:nowrap}
+/* 한 줄 칸의 + @ 후보 줄(할 일 추가, 일정 추가가 같이 쓴다). 사람, 장소, 영역 후보는 흐린 글씨로 종류를 붙인다 */
+:is(form.add,form.evadd) .hints{margin:.3em 0 0}
+:is(form.add,form.evadd) .hints:empty{display:none}
+:is(form.add,form.evadd) .hints .m{font-size:var(--fs-xs);white-space:nowrap;color:var(--text-2);font-weight:400}
+:is(form.add,form.evadd) .hints .sug[data-word]::after{content:" " attr(data-word);font-size:var(--fs-xs);color:var(--text-2);font-weight:400}
+:is(form.add,form.evadd) .hints .sug.new{border-style:dashed;color:var(--text-2)}
 .areas{position:relative;display:flex;flex-wrap:wrap;gap:var(--sp-1);margin:.4em 0;padding-left:calc(var(--label) + var(--label-gap));font-size:var(--fs-input)}
 .areas[hidden]{display:none}
 .areas>.m{position:absolute;left:0;font-size:var(--fs-s);line-height:var(--ctl)}

@@ -277,7 +277,12 @@ pub fn combined_projects(path: &str, look: impl Fn(&str) -> Option<(u16, Value)>
             (k, false) => format!("/projects?subkind={k}"),
             (k, true) => format!("/projects?subkind={k}&all=1"),
         };
-        let (code, v) = look(&one)?;
+        // 사람, 장소(088)는 적어 두지 않았으면 빈 목록이다. 옛 시험의 길을 다 고치지 않는다
+        let (code, v) = match look(&one) {
+            Some(got) => got,
+            None if matches!(k, "person" | "place") => (200, Value::Array(Vec::new())),
+            None => return None,
+        };
         if code != 200 {
             return Some((code, v));
         }

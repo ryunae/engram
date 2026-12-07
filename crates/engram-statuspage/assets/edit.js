@@ -1,4 +1,4 @@
-(()=>{let ed=null,ro=false;const SAY={"version_conflict": "다른 곳에서 먼저 바뀌었어요. 확인하고 다시 해 주세요.", "kept_text": "다른 곳에서 먼저 바뀌었어요. 수정한 내용은 입력칸에 남겨 두었어요. 확인하고 다시 저장해 주세요.", "not_found": "선택한 항목이 지워졌어요. 새로 고침해서 확인해 주세요.", "secret": "비밀번호나 API 키처럼 보이는 내용이라 저장하지 않았어요.", "unknown_project": "그 프로젝트를 찾지 못했어요. 다시 선택해 주세요.", "view_only": "이 기기에서는 보기만 돼요.", "purge_closed": "삭제 기능이 꺼져 있어요. 터미널에서 삭제 스위치를 켜 주세요.", "not_owner": "소유자만 지울 수 있어요.", "tag_protected": "화면이 쓰는 태그라 바꾸거나 지울 수 없어요.", "tag_same": "같은 이름으로는 합칠 수 없어요.", "tag_no_scope": "추가할 곳을 선택하거나 검색해 주세요.", "tag_undone": "이미 되돌린 작업이에요.", "purge_changed": "안의 항목이 바뀌었어요. 다시 눌러서 확인해 주세요.", "bad_time": "끝 시각은 시작 시각보다 늦어야 해요.", "bad_range": "끝 날짜는 시작 날짜와 같거나 뒤여야 해요.", "bad_repeat": "반복 규칙을 이해하지 못했어요. '매주 월수', '매달 | 10번', '매일 | 12/31까지'처럼 써 주세요.", "invalid_event_range": "끝 날짜는 시작 날짜와 같거나 뒤여야 하고, 하루 일정이면 끝 시각이 시작 시각보다 늦어야 해요.", "edit_off": "수정 기능이 꺼져 있어요. 설정을 확인해 주세요.", "bad_request": "제목이나 날짜가 맞지 않아요. 수정해서 다시 해 주세요.", "source_key_reused": "앞서 보낸 내용이 이미 저장됐을 수 있어 다시 저장하지 않았어요. 확인한 뒤 다시 보내면 새로 저장해요.", "bad_day": "날짜를 끝까지 입력하거나 날짜 없음을 눌러 주세요.", "unknown_routine": "그 루틴을 찾지 못했어요. 새로 고침해서 확인해 주세요.", "routine_exists": "같은 이름의 루틴이 이미 있어요. 다른 이름을 써 주세요.", "bad_routine": "이름을 입력하고 요일을 하나 이상 선택해 주세요.", "none_picked": "옮길 일을 하나 이상 선택해 주세요.", "no_title": "날짜와 +프로젝트 말고 할 일 제목도 입력해 주세요.", "no_such_project": "프로젝트가 없어요. +이름을 지우면 프로젝트 없이 추가해요.", "pick_project": "프로젝트가 없어요. 아래 후보를 누르면 그 프로젝트에 추가해요.", "unknown_area": "그 영역이 없어요. 새로 고침해서 확인해 주세요.", "no_stage": "이 프로젝트의 양식에는 그 단계의 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.", "invalid_status": "이 프로젝트의 양식에는 그 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.", "not_a_project": "프로젝트가 아니에요. 새로 고침해서 확인해 주세요.", "not_loggable": "할 일이나 프로젝트에만 작업일지를 남길 수 있어요.", "no_ev_title": "날짜와 시각 말고 일정 이름도 입력해 주세요.", "alias_taken": "같은 이름이나 별칭의 프로젝트가 이미 있어요. 다른 이름을 써 주세요.", "unsaved": "수정한 내용이 있어요. 저장하거나 닫기를 눌러 주세요.", "saved": "저장했어요.", "wait": "연결이 끊겼어요. 연결되면 저장할게요.", "out": "연결이 끊겼어요. 연결되면 추가할게요.", "long_body": "본문이 길어 화면에서는 수정할 수 없어요. 봇이나 CLI로 수정해 주세요.", "not_a_note": "노트나 일정이 아니에요. 새로 고침해서 확인해 주세요.", "api_timeout": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.", "internal": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.", "": "Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},INBOX="인박스",NO_HOME="프로젝트 없음",DROP=["•", "취소"],H={"X-Engram-Edit":"1"},
+(()=>{let ed=null,ro=false;const SAY={"version_conflict": "다른 곳에서 먼저 바뀌었어요. 확인하고 다시 해 주세요.", "kept_text": "다른 곳에서 먼저 바뀌었어요. 수정한 내용은 입력칸에 남겨 두었어요. 확인하고 다시 저장해 주세요.", "not_found": "선택한 항목이 지워졌어요. 새로 고침해서 확인해 주세요.", "secret": "비밀번호나 API 키처럼 보이는 내용이라 저장하지 않았어요.", "unknown_project": "그 프로젝트를 찾지 못했어요. 다시 선택해 주세요.", "view_only": "이 기기에서는 보기만 돼요.", "purge_closed": "삭제 기능이 꺼져 있어요. 터미널에서 삭제 스위치를 켜 주세요.", "not_owner": "소유자만 지울 수 있어요.", "tag_protected": "화면이 쓰는 태그라 바꾸거나 지울 수 없어요.", "tag_same": "같은 이름으로는 합칠 수 없어요.", "tag_no_scope": "추가할 곳을 선택하거나 검색해 주세요.", "tag_undone": "이미 되돌린 작업이에요.", "purge_changed": "안의 항목이 바뀌었어요. 다시 눌러서 확인해 주세요.", "bad_time": "끝 시각은 시작 시각보다 늦어야 해요.", "bad_range": "끝 날짜는 시작 날짜와 같거나 뒤여야 해요.", "bad_repeat": "반복 규칙을 이해하지 못했어요. '매주 월수', '매달 | 10번', '매일 | 12/31까지'처럼 써 주세요.", "invalid_event_range": "끝 날짜는 시작 날짜와 같거나 뒤여야 하고, 하루 일정이면 끝 시각이 시작 시각보다 늦어야 해요.", "edit_off": "수정 기능이 꺼져 있어요. 설정을 확인해 주세요.", "bad_request": "제목이나 날짜가 맞지 않아요. 수정해서 다시 해 주세요.", "source_key_reused": "앞서 보낸 내용이 이미 저장됐을 수 있어 다시 저장하지 않았어요. 확인한 뒤 다시 보내면 새로 저장해요.", "bad_day": "날짜를 끝까지 입력하거나 날짜 없음을 눌러 주세요.", "unknown_routine": "그 루틴을 찾지 못했어요. 새로 고침해서 확인해 주세요.", "routine_exists": "같은 이름의 루틴이 이미 있어요. 다른 이름을 써 주세요.", "bad_routine": "이름을 입력하고 요일을 하나 이상 선택해 주세요.", "none_picked": "옮길 일을 하나 이상 선택해 주세요.", "no_title": "날짜와 +프로젝트 말고 할 일 제목도 입력해 주세요.", "no_such_project": "프로젝트가 없어요. +이름을 지우면 프로젝트 없이 추가해요.", "pick_project": "프로젝트가 없어요. 아래 후보를 누르면 그 프로젝트에 추가해요.", "unknown_area": "그 영역이 없어요. 새로 고침해서 확인해 주세요.", "no_stage": "이 프로젝트의 양식에는 그 단계의 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.", "invalid_status": "이 프로젝트의 양식에는 그 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.", "not_a_project": "프로젝트가 아니에요. 새로 고침해서 확인해 주세요.", "not_loggable": "할 일이나 프로젝트에만 작업일지를 남길 수 있어요.", "no_ev_title": "날짜와 시각 말고 일정 이름도 입력해 주세요.", "alias_taken": "같은 이름이나 별칭의 프로젝트가 이미 있어요. 다른 이름을 써 주세요.", "unknown_with": "그 사람이나 장소가 없어요. 새로 고침해서 확인해 주세요.", "who_taken": "이미 있는 이름이에요. 다른 사람이면 '김민수 A치과'처럼 구분 이름을 넣어 주세요.", "unsaved": "수정한 내용이 있어요. 저장하거나 닫기를 눌러 주세요.", "saved": "저장했어요.", "wait": "연결이 끊겼어요. 연결되면 저장할게요.", "out": "연결이 끊겼어요. 연결되면 추가할게요.", "long_body": "본문이 길어 화면에서는 수정할 수 없어요. 봇이나 CLI로 수정해 주세요.", "not_a_note": "노트나 일정이 아니에요. 새로 고침해서 확인해 주세요.", "api_timeout": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.", "internal": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.", "": "Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},INBOX="인박스",NO_HOME="프로젝트 없음",DROP=["•", "취소"],H={"X-Engram-Edit":"1"},
 NAMES=["title","day","project_id","body","tag_list"],LABEL={title:"제목",day:"날짜",project_id:"프로젝트",body:"본문",tag_list:"태그"},
 fields=f=>NAMES.map(n=>q(f,`[name=${n}]`)),
 tagsOf=s=>[...new Set(s.split(/[,\s]+/).map(x=>x.replace(/^#/,"")).filter(Boolean))],same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),on=(t,h)=>document.addEventListener(t,h),
@@ -31,11 +31,13 @@ w.className="ed";w.append(f);li.after(w);ed=f;f.row=li;q(f,".full").href="/item/
 if(c!==200){f.classList.add("ro");return say(f,["view_only","edit_off","not_found"].includes(b.error)?b.error:"")}
 for(const p of b.projects)q(f,`optgroup[data-kind=${p.subkind}]`)?.append(new Option(p.name,p.id));
 for(const g of f.querySelectorAll("optgroup"))g.children.length||g.remove();fill(f,b.task);q(f,".made").textContent=b.made??"";
-const ab=q(f,".areas");ab.dataset.id=id;ab.hidden=!b.areas?.length;for(const a of b.areas??[])chip(ab,a);q(f,"input").focus()},
+const ab=q(f,".areas"),ws=b.task.with??[];ab.dataset.id=id;ab.hidden=!b.areas?.length&&!ws.length;for(const a of b.areas??[])chip(ab,a);
+// 붙은 사람, 장소(with 연결). 누르면 떼고, 다시 누르면 다시 잇는다
+for(const w of ws)chip(ab,{id:w.id,name:w.name,link_id:w.link_id,on:true,op:"with"});q(f,"input").focus()},
 chip=(box,a)=>{const c=document.createElement("button");c.setAttribute("type","button");c.setAttribute("class","area");c.dataset.area=a.id;
-if(a.link_id)c.dataset.link=a.link_id;c.setAttribute("aria-pressed",String(a.on));c.disabled=a.on&&!a.link_id;c.textContent=a.name;box.append(" ",c)},
+if(a.link_id)c.dataset.link=a.link_id;if(a.op){c.dataset.op=a.op;c.classList.add("who")}c.setAttribute("aria-pressed",String(a.on));c.disabled=a.on&&!a.link_id;c.textContent=a.name;box.append(" ",c)},
 area=async b=>{const box=b.closest(".areas"),f=b.closest("form")??box,link=b.dataset.link;if(box.busy)return;hold(box,1);
-const[c,r]=await call("/edit",link?{op:"unlink",link:+link}:{op:"area",from:+box.dataset.id,to:+b.dataset.area});hold(box,0);
+const[c,r]=await call("/edit",link?{op:"unlink",link:+link}:{op:b.dataset.op||"area",from:+box.dataset.id,to:+b.dataset.area});hold(box,0);
 if(c!==200)return told(f,c,r);b.dataset.link=r.link??"";b.setAttribute("aria-pressed",String(!link));f.areaed=1},
 row=async(li,gone)=>{try{const s=`li[data-id="${li.dataset.id}"]`,n=(await page())?.querySelectorAll(s)??[];
 all(s).forEach((r,i)=>{if(n[i]){r.replaceWith(n[i]);if(ed?.row===r)ed.row=n[i]}else if(gone)r.remove()})}catch{}},
@@ -60,10 +62,10 @@ for(const r of all(`li[data-id="${li.dataset.id}"]`)){const[g,t,m]=r.children;r.
 if(g.matches("button.tick")){g.textContent="";g.dataset.op="reopen";g.setAttribute("aria-label","다시 열기")}else g.textContent=DROP[0];
 if(ch.title)t.textContent=ch.title;m.className="badge";m.textContent=DROP[1]}},
 add=async(f,pick)=>{const i=q(f,"input"),v=i.value.trim();if(!v||f.busy)return;const names=known(f);if(pick)names.add(nm(pick));
-const r=read(v,f.dataset.today,names,known(f,"areas"));if(pick&&nm(r.proj??"")!==nm(pick)){r.proj=pick;r.inbox=false}const as=plain(r,v);
+const r=read(v,f.dataset.today,names,known(f,"areas"),whoSet(f));if(pick&&nm(r.proj??"")!==nm(pick)){r.proj=pick;r.inbox=false}const as=plain(r,v);
 if(!r.title)return say(f,"no_title");const day=r.day??(f.dataset.day||null);f.rid||=hex();hold(f,1);
 const own=!r.proj&&!r.inbox&&f.dataset.pid;
-const body={op:"add",request_id:f.rid,title:r.title,...(day&&{day}),...(r.proj&&{project:r.proj}),...(r.inbox&&{project_id:null}),...(own&&{project_id:+own}),...(r.tags.length&&{tags:r.tags}),...(r.areas.length&&{areas:r.areas}),...(!as&&{text:v})},[c,b]=await call("/edit",body);
+const body={op:"add",request_id:f.rid,title:r.title,...(day&&{day}),...(r.proj&&{project:r.proj}),...(r.inbox&&{project_id:null}),...(own&&{project_id:+own}),...(r.tags.length&&{tags:r.tags}),...(r.areas.length&&{areas:r.areas}),...(r.with.length&&{with:r.with}),...(!as&&{text:v})},[c,b]=await call("/edit",body);
 hold(f,0);if(!c&&store()){hints(f);return oqueue(f,body,r.title,{title:v})}if(c===200){f.rid=null;i.value="";q(f,".said").textContent="";hints(f);const p=q(f,".parse");if(p)p.textContent="";await reload();fresh(b.item?.id);
 const n=f.isConnected?f:q(document,`form.add[data-day="${f.dataset.day}"]`);if(!as&&n)q(n,".parse").textContent=`추가했어요. '${r.title}' | ${line({...r,proj:b.item?.project??r.proj},day)}`;return}
 if(b.error==="source_key_reused")f.rid=null;if(b.error!=="unknown_project")return told(f,c,b);
@@ -306,8 +308,9 @@ if(m=/^(\d{1,2})시(?:(반)|(\d{1,2})분)?$/.exec(w)){const half=!m[2]&&!m[3]&&n
 return[hm(h(+m[1]),m[2]||half?30:+(m[3]??(mins?mins[1]:0))),null,half||mins?1:0]}return null},
 // 반복 낱말: 「매주」로 시작하면 바로 뒤의 요일(월수금·평일)과 끝(12/31까지·10번)까지가 반복 글이다. 뜻은 서버가 읽는다(repeat::parse)
 REP0=/^(매일|매주|매달|매월|매년|매해|격일|격주|격월|\d{1,2}(일|주|달|개월|년)마다)$/,REP1=/^(평일|주말|[월화수목금토일]+(요일)?|(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2})까지|\d{1,3}(번|회))$/,
-readEv=(raw,today)=>{const t=ymd(today),ws=raw.trim().split(/\s+/),title=[],rep=[];let day=null,s=null,e=null,all=false,end=null;
+readEv=(raw,today,who=new Set())=>{const t=ymd(today),ws=raw.trim().split(/\s+/),title=[],rep=[],withs=[];let day=null,s=null,e=null,all=false,end=null;
 for(let i=0;i<ws.length;i++){const w=ws[i],ap=w==="오전"||w==="오후",j=ap?i+1:i;
+if(w.length>1&&w[0]==="@"){const[n,m,shown]=whoAt(ws,i,who);if(n){withs.includes(n)||withs.push(n);title.push(shown);i+=m;continue}}
 if(!rep.length&&REP0.test(w)){rep.push(w);while(REP1.test((ws[i+1]??"").replace(/[\u00b7,]/g,"")))rep.push(ws[++i]);continue}
 const til=!end&&w.length>1&&w[0]==="~"?when(w.slice(1),ws[i+1],ws[i+2],t):null;
 if(til&&til[0]){end=iso(til[0]);i+=til[1]-1;const n=ws[i+1]==="오전"||ws[i+1]==="오후",c=clock(ws[i+(n?2:1)]??"",ws[i+(n?3:2)],ws[i+1]==="오후");
@@ -316,14 +319,14 @@ if(w==="종일"&&!s&&!all){all=true;continue}
 const c=s||all?null:clock(ws[j]??"",ws[j+1],w==="오후");
 if(c&&c[0]&&(!c[1]||c[1]>c[0])){[s,e]=c;i=j+c[2];continue}
 const got=day?null:when(w,ws[i+1],ws[i+2],t);if(got&&got[0]){day=iso(got[0]);i+=got[1]-1;continue}title.push(w)}
-return{title:title.join(" "),day,s,e,end,rep:rep.join(" ")}},
+return{title:title.join(" "),day,s,e,end,rep:rep.join(" "),with:withs}},
 evSpan=(r,d)=>r.end&&r.end>d?`${mdw(d)} ${r.s||"종일"} ~ ${mdw(r.end)}${r.e?" "+r.e:""}`:`${mdw(d)} ${r.s?r.s+(r.e?"~"+r.e:""):"종일"}`,
-evLine=(r,d)=>evSpan(r,d)+(r.rep?` | 반복 ${r.rep}`:""),
-lookEv=f=>{const v=q(f,"input").value.trim(),p=q(f,".parse");if(!p)return;if(!v)return p.textContent="";const r=readEv(v,f.dataset.today);
+evLine=(r,d)=>evSpan(r,d)+(r.rep?` | 반복 ${r.rep}`:"")+(r.with??[]).map(x=>" | @"+x).join(""),
+lookEv=f=>{const v=q(f,"input").value.trim(),p=q(f,".parse");if(!p)return;if(!v)return p.textContent="";const r=readEv(v,f.dataset.today,whoSet(f));
 p.textContent=r.title?`Enter로 추가 '${r.title}' | ${evLine(r,r.day??f.dataset.day)}${f.dataset.tzn&&r.s?` | ${f.dataset.tzn} 시각`:""}`:SAY.no_ev_title},
-addEv=async f=>{const i=q(f,"input"),v=i.value.trim();if(!v||f.busy)return;const r=readEv(v,f.dataset.today);
+addEv=async f=>{const i=q(f,"input"),v=i.value.trim();if(!v||f.busy)return;const r=readEv(v,f.dataset.today,whoSet(f));
 if(!r.title)return say(f,"no_ev_title");const day=r.day??f.dataset.day;f.rid||=hex();hold(f,1);
-const body={op:"event",request_id:f.rid,title:r.title,day,...(r.s&&{starts_at:r.s}),...(r.e&&{ends_at:r.e}),...(r.end&&r.end!==day&&{end_day:r.end}),...(r.rep&&{repeat:r.rep}),...(f.dataset.tz&&r.s&&{tz:f.dataset.tz}),...(r.title!==v&&{text:v})},[c,b]=await call("/edit",body);
+const body={op:"event",request_id:f.rid,title:r.title,day,...(r.s&&{starts_at:r.s}),...(r.e&&{ends_at:r.e}),...(r.end&&r.end!==day&&{end_day:r.end}),...(r.rep&&{repeat:r.rep}),...(f.dataset.tz&&r.s&&{tz:f.dataset.tz}),...(r.with.length&&{with:r.with}),...(r.title!==v&&{text:v})},[c,b]=await call("/edit",body);
 hold(f,0);if(!c&&store())return oqueue(f,body,r.title,{title:v});if(c===200){f.rid=null;i.value="";await reload();const n=f.matches(".evsheet")&&f.isConnected&&!f.classList.contains("out")?f:q(document,`form.evadd[data-day="${f.dataset.day}"]`);
 if(n){q(n,".parse").textContent=`추가했어요. '${r.title}' | ${evLine(r,day)}`;q(n,"input").focus()}return}
 if(b.error==="source_key_reused")f.rid=null;say(f,b.field==="ends_at"?"bad_time":b.field==="end_day"?"bad_range":b.field==="repeat"?"bad_repeat":c===504?"api_timeout":b.error)},
@@ -351,22 +354,47 @@ nm=s=>s.normalize("NFC").toLowerCase().replace(/\s+/g," ").trim(),
 listed=(f,k)=>{try{return JSON.parse(f.dataset[k]||"[]")}catch{return[]}},
 known=(f,k="names")=>new Set(listed(f,k).map(nm)),
 named=(ws,i,names)=>{for(let j=ws.length;j>i;j--){const s=ws.slice(i,j).join(" ").slice(1).replace(/[,.]$/,"");if(names.has(nm(s)))return[s,j-i-1]}return[null,0]},
-read=(raw,today,names=new Set(),areas=new Set())=>{const t=ymd(today),ws=raw.trim().split(/\s+/),title=[],tags=[],spots=[];let day=null,proj=null;
+read=(raw,today,names=new Set(),areas=new Set(),who=new Set())=>{const t=ymd(today),ws=raw.trim().split(/\s+/),title=[],tags=[],spots=[],withs=[];let day=null,proj=null;
 for(let i=0;i<ws.length;i++){const w=ws[i];if(w.length>1&&w[0]==="+"&&!proj){const[s,k]=named(ws,i,new Set([...names,...areas]));proj=s??w.slice(1).replace(/[,.]$/,"");i+=k;continue}
-if(w.length>1&&w[0]==="@"){const[s,k]=named(ws,i,areas);if(s){spots.includes(s)||spots.push(s);i+=k;continue}}
+if(w.length>1&&w[0]==="@"){const[s,k]=named(ws,i,areas);if(s){spots.includes(s)||spots.push(s);i+=k;continue}
+const[n,m,shown]=whoAt(ws,i,who);if(n){withs.includes(n)||withs.push(n);title.push(shown);i+=m;continue}}
 if(w.length>1&&w[0]==="#"){const g=w.slice(1).replace(/[,.]$/,"");tags.includes(g)||tags.push(g);continue}
 const got=day?null:when(w,ws[i+1],ws[i+2],t);if(got&&got[0]){day=iso(got[0]);i+=got[1]-1;continue}title.push(w)}
-const inbox=proj===INBOX;return{title:title.join(" "),day,proj:inbox?null:proj,inbox,tags,areas:spots}},
-line=(r,d)=>`${d?mdw(d):"날짜 없음"}${r.proj?" | +"+r.proj:r.inbox?" | "+INBOX:""}${r.areas.map(x=>" | @"+x).join("")}${r.tags.map(x=>" | #"+x).join("")}`,
-plain=(r,v)=>r.title===v&&!r.day&&!r.proj&&!r.inbox&&!r.tags.length&&!r.areas.length,
+const inbox=proj===INBOX;return{title:title.join(" "),day,proj:inbox?null:proj,inbox,tags,areas:spots,with:withs}},
+// @ 뒤 이름이 사람, 장소면 [이름, 더 읽은 낱말 수, 제목에 남길 글]. 이름 뒤에 조사가 붙어도 안다(「@김원장에게」). 제목에는 @ 만 뗀다
+JOSA=["이랑","에게","한테","에서","께","님","과","와","랑","의","은","는","이","가","을","를","에"],
+whoAt=(ws,i,who)=>{if(!who.size)return[null,0,null];for(let j=ws.length;j>i;j--){const raw=ws.slice(i,j).join(" ").slice(1),s=raw.replace(/[,.]$/,"");if(who.has(nm(s)))return[s,j-i-1,raw];
+for(const p of JOSA)if(s.length>p.length&&s.endsWith(p)&&who.has(nm(s.slice(0,-p.length))))return[s.slice(0,-p.length),j-i-1,raw]}return[null,0,null]},
+// 사람과 장소: 칸의 data-who([[이름, 종류], …]). 일정 칸은 처음 눌렀을 때 화면 서버에서 받아 둔다(/canvas.json?who=1)
+whos=f=>listed(f,"who").filter(x=>Array.isArray(x)&&typeof x[0]==="string"),
+whoSet=f=>new Set(whos(f).map(x=>nm(x[0]))),
+WHO_WORD={person:"사람",place:"장소",area:"영역",client:"거래처",project:"프로젝트"},
+whoLoad=async f=>{if(f.dataset.who||f.whoAsked)return;f.whoAsked=1;try{const r=await fetch("/canvas.json?who=1",{cache:"no-store"});if(!r.ok)return;const b=await r.json();
+f.dataset.who=JSON.stringify((b.who??[]).filter(x=>x[2]==="person"||x[2]==="place").map(x=>[x[1],x[2]]))}catch{}},
+line=(r,d)=>`${d?mdw(d):"날짜 없음"}${r.proj?" | +"+r.proj:r.inbox?" | "+INBOX:""}${r.areas.map(x=>" | @"+x).join("")}${(r.with??[]).map(x=>" | @"+x).join("")}${r.tags.map(x=>" | #"+x).join("")}`,
+plain=(r,v)=>r.title===v&&!r.day&&!r.proj&&!r.inbox&&!r.tags.length&&!r.areas.length&&!r.with?.length,
 token=i=>{const v=i.value,at=i.selectionStart??v.length,m=/(?:^|\s)([+@])([^+@#]*)$/.exec(v.slice(0,at));return m&&{sign:m[1],word:m[2],start:at-m[2].length-1,end:at}},
-hints=f=>{const h=q(f,".hints");if(!h)return;h.textContent="";const t=token(q(f,"input"));if(!t)return;const w=nm(t.word),cap=6,late=n=>nm(n).startsWith(w)?0:1;
-const hit=listed(f,t.sign==="+"?"names":"areas").filter(n=>nm(n).includes(w)&&nm(n)!==w).sort((x,y)=>late(x)-late(y));
-for(const n of hit.slice(0,cap)){const b=document.createElement("button");
-b.setAttribute("type","button");b.setAttribute("class","sug");b.dataset.name=n;b.textContent=t.sign+n;h.append(b," ")}
-if(hit.length>cap){const m=document.createElement("span");m.setAttribute("class","m");m.textContent=`외 ${hit.length-cap}개 | 더 입력하세요`;h.append(m)}},
-fit=(f,n)=>{const i=q(f,"input"),t=token(i);if(!t)return;i.value=i.value.slice(0,t.start)+t.sign+n+" "+i.value.slice(t.end);i.focus();look(f)},
-look=f=>{hints(f);const v=q(f,"input").value.trim(),r=v&&read(v,f.dataset.today,known(f),known(f,"areas")),p=q(f,".parse");if(!p)return;
+hints=f=>{const h=q(f,".hints");if(!h)return;h.textContent="";const t=token(q(f,"input"));if(!t)return;const w=nm(t.word),cap=6,late=n=>nm(n[0]).startsWith(w)?0:1;
+// @ 는 영역과 사람, 장소를 함께 고른다. 후보마다 종류를 흐린 글씨로 붙인다
+const pool=t.sign==="+"?listed(f,"names").map(n=>[n,""]):[...listed(f,"areas").map(n=>[n,"area"]),...whos(f)];
+const hit=pool.filter(n=>nm(n[0]).includes(w)&&nm(n[0])!==w).sort((x,y)=>late(x)-late(y));
+for(const[n,k]of hit.slice(0,cap)){const b=document.createElement("button");
+b.setAttribute("type","button");b.setAttribute("class","sug");b.dataset.name=n;if(k)b.dataset.kind=k;b.textContent=t.sign+n;if(k)b.dataset.word=WHO_WORD[k];h.append(b," ")}
+if(hit.length>cap){const m=document.createElement("span");m.setAttribute("class","m");m.textContent=`외 ${hit.length-cap}개 | 더 입력하세요`;h.append(m)}
+// 친 이름이 아직 없으면 새 사람, 새 장소로 바로 만든다. 같은 이름(영역 포함)이 있으면 숨긴다
+const word=t.word.trim();if(t.sign==="@"&&word&&!/[@#+]/.test(word)&&!pool.some(n=>nm(n[0])===w)&&!whoAt(["@"+word],0,whoSet(f))[0])
+for(const[k,label]of[["person","새 사람으로 추가"],["place","새 장소로 추가"]]){const b=document.createElement("button");
+b.setAttribute("type","button");b.setAttribute("class","sug new");b.dataset.new=k;b.dataset.name=word;b.textContent=label;h.append(b," ")}},
+fit=(f,n,k)=>{const i=q(f,"input"),t=token(i);if(!t)return;const who=k==="person"||k==="place";
+// 사람, 장소는 조사를 붙여 쓰도록 띄어쓰기 없이 이름 바로 뒤에 커서를 둔다
+i.value=i.value.slice(0,t.start)+t.sign+n+(who?"":" ")+i.value.slice(t.end);const at=t.start+1+n.length+(who?0:1);i.focus();i.setSelectionRange?.(at,at);seen(f)},
+seen=f=>f.matches("form.evadd")?(hints(f),lookEv(f)):look(f),
+// 「새 사람으로 추가」: 이름만으로 만들고 후보 목록에 넣은 뒤 그 이름을 칸에 넣는다. 같은 이름이 있으면 묻는다
+newWho=async(f,b)=>{const name=b.dataset.name,kind=b.dataset.new;if(f.busy)return;hold(f,1);
+const[c,r]=await call("/edit",{op:"pnew",request_id:hex(),pname:name,subkind:kind});hold(f,0);
+if(c===200){f.dataset.who=JSON.stringify([[name,kind],...whos(f)]);return fit(f,name,kind)}
+if(r?.error==="alias_taken"){const s=q(f,".said");if(s)s.textContent=SAY.who_taken;const i=q(f,"input"),t=token(i);if(t){i.value=i.value.slice(0,t.start)+"@"+name+" "+i.value.slice(t.end);i.focus()}return}told(f,c,r)},
+look=f=>{hints(f);const v=q(f,"input").value.trim(),r=v&&read(v,f.dataset.today,known(f),known(f,"areas"),whoSet(f)),p=q(f,".parse");if(!p)return;
 p.textContent=!v||plain(r,v)?"":r.title?`Enter로 추가 '${r.title}' | ${line(r.proj||r.inbox?r:{...r,proj:f.dataset.pname},r.day??(f.dataset.day||null))}`:SAY.no_title},
 mk=(li,on)=>{li.classList.toggle("sel",on);const t=q(li,"button.tick");t.setAttribute("aria-label","선택");t.setAttribute("aria-pressed",String(on))},
 pick=li=>mk(li,!li.classList.contains("sel")),
@@ -435,7 +463,7 @@ for(const x of b.querySelectorAll("button[data-q]"))x.setAttribute("aria-pressed
 qpick();on("engram:reloaded",()=>qpick());addEventListener("pageshow",()=>qpick());
 on("click",e=>{const b=e.target.closest?.("button[data-q]"),f=b&&q(qpick(b.dataset.q),QF[b.dataset.q]);if(f)q(f,"input")?.focus()});
 on("input",e=>dlater(e.target));addEventListener("pagehide",dflush);addEventListener("online",retry);addEventListener("pageshow",()=>{if(waits.size||oall().length)retry()});on("visibilitychange",()=>{if(!document.hidden&&(waits.size||oall().length))retry()});on("engram:reloaded",oshow);on("engram:out",e=>{const d=e.detail;if(!store())return;d.took=1;oqueue(d.f,d.b,d.v,d.vals)});if(store()){oshow();if(oall().some(d=>!d.bad))osoon(1)}on("visibilitychange",()=>{if(document.hidden)dflush()});on("engram:reloaded",doffer);if(store()){dsweep(DMAX);doffer()}
-on("input",e=>{const su=e.target.closest(".sure");if(su)sureSync(su);e.target.closest("form.routine")?.classList.add("dirty");const f=e.target.closest("form.add");if(f&&!f.rid)f.rid=hex();if(f)look(f);const v=e.target.closest("form.evadd");if(v)lookEv(v);const tf=e.target.closest(".tagform");if(tf)tagSync(tf);const qn=e.target.closest("form.note.quick");if(qn)q(qn,".parse").textContent=""});
+on("input",e=>{const su=e.target.closest(".sure");if(su)sureSync(su);e.target.closest("form.routine")?.classList.add("dirty");const f=e.target.closest("form.add");if(f&&!f.rid)f.rid=hex();if(f)look(f);const v=e.target.closest("form.evadd");if(v){hints(v);lookEv(v)}const tf=e.target.closest(".tagform");if(tf)tagSync(tf);const qn=e.target.closest("form.note.quick");if(qn)q(qn,".parse").textContent=""});
 on("change",e=>{const im=e.target.closest?.("input.nimp");if(im){const fs=[...im.files];im.value="";return nimp(im.closest("form"),fs)}});
 on("change",e=>{const i=e.target.closest("input");if(i&&i.closest("form.fill"))cell(i);if(e.target.matches("select")&&e.target.closest("form.iedit,form.pedit"))commit(e.target,1)});
 on("focusout",e=>{const d=e.target.closest?.(".dayf"),x=d?q(d,"[name]"):e.target;if(!x?.matches?.("[name]")||!x.closest("form.iedit,form.pedit")||document.activeElement===x)return;if(d&&e.relatedTarget&&d.contains(e.relatedTarget))return;commit(x)});
@@ -482,12 +510,12 @@ on("input",e=>{const r=e.target?.closest?.(".aiseat");if(r)r.dataset.dirty=""});
 on("submit",e=>{const f=e.target;if(f.matches?.("form.aiset")){e.preventDefault();aiSave(f)}});
 on("submit",e=>{const f=e.target;if(f.matches("form.tabset")){e.preventDefault();return tabset(f,[...f.querySelectorAll("select")].map(x=>x.value))}if(f.matches("form.fill,form.iedit,form.pedit"))return e.preventDefault();
 const go=f.matches("form.editor")?x=>act(x,"set"):f.matches("form.add")?add:f.matches("form.routine")?save:f.matches("form.log")?log:f.matches("form.note")?note:f.matches("form.evadd")?addEv:f.matches("form.evmemo")?memo:f.matches("form.evtask")?evTask:f.matches("form.pnew")?pnew:null;if(go){e.preventDefault();if(f.matches("form.editor")||!stay())go(f)}});
-on("input",e=>grow(e.target));addEventListener("resize",()=>grow(q(document,DOCT)));
+on("input",e=>grow(e.target));on("focusin",e=>{const v=e.target?.closest?.("form.evadd");if(v)whoLoad(v)});addEventListener("resize",()=>grow(q(document,DOCT)));
 on("engram:commit",e=>{const x=e.target;if(x?.matches?.("[name]")&&x.closest("form.iedit,form.pedit"))commit(x,1)}); // compose.js 가 글을 바꾼 뒤 저장을 맡긴다
 on("click",e=>{const k=e.target.closest("button.unlock");if(k)return unlock(k);const rr=e.target.closest("button.rread");if(rr)return rread(rr);const oc=e.target.closest("button[data-occ]");if(oc)return occ(oc);const f=e.target.closest("form.editor");if(e.target.closest(f?"a":"a,button,li[data-id]")&&stay())return e.preventDefault();
 const fd=e.target.closest("summary")?.parentNode;if(fd?.matches("details.find")&&!fd.open){e.preventDefault();fd.open=true;return q(fd,"input").focus()}
 const un=e.target.closest("button.undo");if(un)return unwind(un);const dr=e.target.closest("button[data-draft]");if(dr)return dtake(dr);
-const od=e.target.closest("button.odrop");if(od){const k=okey(od.closest("form"));for(const d of oall())if(d.k===k&&!d.bad)ddrop(OK+d.b.request_id);return oshow()}const ar=e.target.closest("button.area");if(ar)return area(ar);const hn=e.target.closest("button.sug");if(hn)return fit(hn.closest("form.add"),hn.dataset.name);
+const od=e.target.closest("button.odrop");if(od){const k=okey(od.closest("form"));for(const d of oall())if(d.k===k&&!d.bad)ddrop(OK+d.b.request_id);return oshow()}const ar=e.target.closest("button.area");if(ar)return area(ar);const hn=e.target.closest("button.sug");if(hn){const hf=hn.closest("form.add,form.evadd");return hn.dataset.new?newWho(hf,hn):fit(hf,hn.dataset.name,hn.dataset.kind)}
 if(e.target.closest("h1.ttl"))return openTitle();const va=e.target.closest(".val");if(va&&!e.target.closest("a,summary")){if(!va.hidden&&!(va.matches(".md")&&String(getSelection())!==""))liveOpen(va,e);return}
 const ce=e.target.closest("button[data-cell]");if(ce){const x=ce.closest("form").stuck;return ce.dataset.cell==="again"?commit(x,1):cancelCell(x)}
 const cl=e.target.closest("button.clear");if(cl){const i=cl.parentNode.querySelector("input");if(i){i.value="";commit(i,1)}return}const cd=e.target.closest("button.cand");if(cd)return add(cd.closest("form.add"),cd.dataset.name);
@@ -506,7 +534,7 @@ const li=e.target.closest("li[data-id]");if(li)toggle(li)});
 on("keydown",e=>{const lx=e.target?.matches?.("[name]")&&e.target.closest("form.iedit,form.pedit")?e.target:null;
 if(lx&&e.key==="Escape"){e.preventDefault();return cancelCell(lx)}if(lx&&e.key==="Enter"&&!e.isComposing&&(!lx.matches("textarea")||e.metaKey||e.ctrlKey)){e.preventDefault();return commit(lx,1)}
 if(e.target?.matches?.(".val.md")&&(e.key==="Enter"||e.key===" ")){e.preventDefault();return liveOpen(e.target)}if(e.target?.matches?.("h1.ttl")&&(e.key==="Enter"||e.key===" ")){e.preventDefault();return openTitle()}
-const af=e.target?.closest?.("form.add"),hn=af&&e.key==="Tab"&&!e.shiftKey&&q(af,"button.sug");if(hn){e.preventDefault();if(e.isComposing)return af.addEventListener("compositionend",()=>fit(af,hn.dataset.name),{once:true});return fit(af,hn.dataset.name)}
+const af=e.target?.closest?.("form.add,form.evadd"),hn=af&&e.key==="Tab"&&!e.shiftKey&&Array.from(af.querySelectorAll("button.sug")).find(b=>!b.dataset.new);if(hn){e.preventDefault();if(e.isComposing)return af.addEventListener("compositionend",()=>fit(af,hn.dataset.name,hn.dataset.kind),{once:true});return fit(af,hn.dataset.name,hn.dataset.kind)}
 const lf=e.target?.closest?.("form.log,form.note");if(lf&&(e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();return stay()||(lf.matches("form.log")?log(lf):note(lf))}
 const ut=q(document,"#undo");if((e.metaKey||e.ctrlKey)&&e.key==="z"&&ut&&!ut.hidden&&!e.target?.closest?.("input,textarea,select")){
 const ub=q(ut,"button.undo");if(ub){e.preventDefault();return stay()||unwind(ub)}}
@@ -582,7 +610,7 @@ open=a=>{const c=a.closest(".cell"),g=c?.closest(".cal"),day=c?.dataset.day;if(!
  if(!sheet){sheet=el("form","evadd evsheet",null,{"aria-label":"일정 추가"});const hd=el("div","evsh");
   const x=el("button","evx",null,{type:"button","aria-label":"닫기"});x.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-x"/></svg>';hd.append(el("b"),x);
   sheet.append(hd,el("input",null,null,{type:"text",name:"title",maxlength:"200",placeholder:"일정 추가 | 15:00 미팅","aria-label":"일정 추가",autocomplete:"off",enterkeyhint:"done"}),
-   el("p","parse",null,{role:"status"}),el("p","said",null,{role:"status"}));document.body.append(sheet)}
+   el("p","hints"),el("p","parse",null,{role:"status"}),el("p","said",null,{role:"status"}));document.body.append(sheet)}
  else if(sheet.dataset.day!==day)for(const p of sheet.querySelectorAll(".parse,.said"))p.textContent="";
  sheet.dataset.day=day;sheet.dataset.today=g.dataset.today||day;if(g.dataset.tz){sheet.dataset.tz=g.dataset.tz;sheet.dataset.tzn=g.dataset.tzn}
  sheet.querySelector(".evsh b").textContent=(a.getAttribute("aria-label")||day).split(",")[0];

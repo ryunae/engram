@@ -14,7 +14,12 @@ const CMDS=[["제목","heading h 제목","## ",""],["할 일","todo task 할일 
 const TEX="frac:분수:{}{} sqrt:√:{} sum:∑: int:∫: prod:∏: lim:극한: infty:∞: alpha:α: beta:β: gamma:γ: delta:δ: epsilon:ϵ: theta:θ: lambda:λ: mu:μ: pi:π: sigma:σ: phi:ϕ: omega:ω: Delta:Δ: Sigma:Σ: Omega:Ω: times:×: cdot:⋅: div:÷: pm:±: le:≤: ge:≥: ne:≠: approx:≈: to:→: Rightarrow:⇒: in:∈: subset:⊂: cup:∪: cap:∩: forall:∀: exists:∃: partial:∂: nabla:∇: cdots:⋯: mathbb:ℝ:{} text:글:{} hat:모자:{} vec:벡터:{} bar:윗줄:{} left:괄호:( begin:행렬:{pmatrix} textcolor:색:{red}{}";
 // 커서가 수식 안인가. 앞쪽 「$$」 가 홀수거나, 이 줄의 「$」 가 홀수다
 const inMath=(v,end)=>{const b=v.slice(0,end);if((b.split("$$").length-1)%2)return true;return(b.slice(b.lastIndexOf("\n")+1).replace(/\\\$|\$\$/g,"").split("$").length-1)%2===1};
-let box=null,st=null,seq=0,wait=0;
+let box=null,st=null,seq=0,wait=0,who=null;
+// 본문의 「@」: 사람, 장소, 영역, 거래처, 프로젝트를 골라 [[#번호|이름]] 으로 넣는다. 후보는 화면 서버에서 한 번 받아 둔다.
+// 원고 편집기(data-op 가 ms- 로 시작)에서는 끈다. 소설 인물은 자료집 시트를 쓴다
+const WHO_WORD={person:"사람",place:"장소",area:"영역",client:"거래처",project:"프로젝트"};
+const whoList=async()=>{if(who)return who;try{const r=await fetch("/canvas.json?who=1",{cache:"no-store"});who=r.ok?((await r.json()).who||[]):[]}catch{who=[]}return who};
+const atOk=ta=>!String(ta.closest("form")?.dataset?.op||"").startsWith("ms-");
 const pane=()=>{if(box)return box;box=document.createElement("ul");box.id="cmenu";box.className="cmenu";box.setAttribute("role","listbox");box.hidden=true;
  // 「그림」 은 파일 고르는 창을 띄워야 해서 누름이 끝난 click 에서 고른다(손가락 pointerdown 은 브라우저가 창을 열어 주지 않는다)
  box.addEventListener("pointerdown",e=>{e.preventDefault();const li=e.target.closest("li[data-n]");if(li&&st){st.at=+li.dataset.n;if(!st.items[st.at].file)pick()}});
@@ -46,7 +51,14 @@ const pick=()=>{if(!st||!st.items.length)return close();const it=st.items[st.at]
  if(it.tex){const[n,,tail]=it.tex,open=tail.indexOf("{}");put(ta,from,end,"\\"+n+tail,from+n.length+1+(open<0?tail.length:open+1));return}
  if(it.file){put(ta,from,end,"",from);return it.file==="doc"?chooseDoc(ta):choose(ta)}
  if(it.cmd){const[,,pre,post]=it.cmd,before=it.cmd[0]==="오늘 날짜"?today():pre;put(ta,from,end,before+post,from+before.length);return}
+ if(it.who){const text=`[[#${it.who[0]}|${it.who[1]}]]`;put(ta,from,end,text,from+text.length);return}
  const tail=ta.value.slice(end,end+2)==="]]"?"":"]]",text=it.ref+tail;put(ta,from,end,text,from+it.ref.length+2)};
+// 친 글과 이름이 앞부분부터 맞는 것이 먼저, 8개까지. 맞는 것이 없으면 창을 닫는다(「@인스타아이디」 같은 글을 막지 않는다)
+const lookWho=async(ta,from,q)=>{const n=++seq,all=await whoList();if(n!==seq||!st||st.ta!==ta||st.from!==from)return;
+ const w=q.normalize("NFC").toLowerCase(),late=x=>x[1].toLowerCase().startsWith(w)?0:1;
+ const hit=all.filter(x=>String(x[1]).toLowerCase().includes(w)).sort((a,b)=>late(a)-late(b)).slice(0,8);
+ if(!hit.length)return close();
+ st.items=hit.map(x=>({label:x[1],hint:WHO_WORD[x[2]]||"",who:[x[0],String(x[1]).replace(/[\[\]|\n]/g," ").trim()]}));st.at=Math.min(st.at,st.items.length-1);paint()};
 const look=async(ta,from,q)=>{const n=++seq;let found=[];
  if(q){const r=await fetch("/canvas.json?q="+encodeURIComponent(q),{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null);found=(r&&r.found)||[]}
  if(n!==seq||!st||st.ta!==ta||st.from!==from)return;
@@ -60,6 +72,9 @@ const scan=ta=>{const end=ta.selectionStart;if(end!==ta.selectionEnd)return clos
  const l=/\[\[([^\[\]|\n#]{0,40})$/.exec(before);
  if(l){const from=end-l[1].length,q=l[1].trim(),again=st&&st.ta===ta&&st.kind==="link"&&st.from===from;
   if(!again)st={ta,kind:"link",from,items:[],at:0};if(again&&st.q===q)return;st.q=q;if(!again)paint();clearTimeout(wait);wait=setTimeout(()=>look(ta,from,q),q?150:0);return}
+ const a=/(?:^|\s)@([^\s@\[\]|#]{0,20})$/.exec(line);
+ if(a&&atOk(ta)&&!inMath(ta.value,end)){const from=end-a[1].length-1,q=a[1],again=st&&st.ta===ta&&st.kind==="who"&&st.from===from;
+  if(!again)st={ta,kind:"who",from,items:[],at:0};if(again&&st.q===q)return;st.q=q;return void lookWho(ta,from,q)}
  const x=/\\([A-Za-z]{1,14})$/.exec(line);
  if(x&&inMath(ta.value,end)){const q=x[1],low=q.toLowerCase(),items=TEX.split(" ").map(s=>s.split(":")).filter(s=>s[0].toLowerCase().startsWith(low)).sort((a,b)=>(b[0]===q)-(a[0]===q)).slice(0,8).map(s=>({label:"\\"+s[0],hint:s[1],tex:s}));
   if(!items.length||(items.length===1&&items[0].tex[0]===q&&!items[0].tex[2]))return close();
