@@ -197,8 +197,13 @@ fn foundation_api() {
         "T2 틀 넣기 200 과 버전, 같은 틀은 같은 버전, 목록에 보임",
         first == v1
             && second == v1
-            && type_names(&types) == [json!("dev-project"), json!("사람"), json!("장소")]
-            && types[0]["statuses"] == repo_type["statuses"],
+            // 이름 정렬은 DB 로캘을 따른다(맥은 한글이 앞에 올 수 있다). 순서 없이 본다
+            && {
+                let mut got = type_names(&types);
+                got.sort_by_key(|v| v.to_string());
+                got == [json!("dev-project"), json!("사람"), json!("장소")]
+            }
+            && types.as_array().and_then(|a| a.iter().find(|t| t["name"] == "dev-project")).map(|t| &t["statuses"]) == Some(&repo_type["statuses"]),
         format!("{first:?} {types}"),
     );
     let (st, repo) = api.post(
