@@ -392,7 +392,7 @@ fn group_entity_select(entities: &Value, on: Option<&str>) -> R<String> {
 }
 
 /// 거래처 묶음 하나: 머리(거래처, 건수, 합, 지금 분류), 고르기 칸(규칙이 있으면 그 값을 미리), 거래 목록(펼치기).
-fn group_li(g: &Value, by_id: &HashMap<String, &Value>, accounts: &Value, entities: &Value) -> R<String> {
+fn group_li(g: &Value, by_id: &HashMap<String, &Value>, accounts: &Value, entities: &Value, open: bool) -> R<String> {
     let cp = sk(g, "counterparty");
     let n = nk(g, "n");
     let rule = get(g, "rule").ok().filter(|r| matches!(r, Value::Dict(_)));
@@ -429,26 +429,22 @@ fn group_li(g: &Value, by_id: &HashMap<String, &Value>, accounts: &Value, entiti
             list += &txn_li(t, extra, &txn_attrs(t)?)?;
         }
     }
-    Ok(format!(
-        r#"<li class="lgrp" data-items="{}" data-side="{}"><div class="lgh"><span class="lw"><b>{}</b><small>{}건 | 현재 {}{}</small></span>{}</div>{hint}<div class="lgform">{}{}<label class="lrule"><input type="checkbox" name="save"{}>다음에도 같은 분류 제안</label><label class="lpat">거래처 키워드<input name="pattern" maxlength="100" value="{}"></label><p class="acts"><button type="button" data-act="grp-fix" class="pri">일괄 수정</button><button type="button" data-act="grp-ok">{}건 모두 확인</button>{}</p><p class="msg" role="status"></p></div><details><summary>내역 {}건 보기</summary><ul class="ltxs">{list}</ul></details></li>"#,
+    let meta = format!("{n}건 | 현재 {}{}", e(&now_what), if rule.is_some() { r#" <span class="lbadge">규칙 제안</span>"# } else { "" });
+    let inner = format!(
+        r#"<div class="lgrp" data-items="{}" data-side="{}">{hint}<div class="lgform">{}{}<label class="lrule"><input type="checkbox" name="save"{}>다음에도 같은 분류 제안</label><label class="lpat">거래처 키워드<input name="pattern" maxlength="100" value="{}"></label><p class="acts"><button type="button" data-act="grp-fix" class="pri">일괄 수정</button><button type="button" data-act="grp-ok">{n}건 모두 확인</button>{}</p><p class="msg" role="status"></p></div><ul class="ltxs">{list}</ul></div>"#,
         e(&json::dumps(&Value::List(pairs), false, false)),
         e(sk(g, "side")),
-        e(if cp.is_empty() { "거래처 없음" } else { cp }),
-        n,
-        e(&now_what),
-        if rule.is_some() { r#"<span class="lbadge">규칙 제안</span>"# } else { "" },
-        signed(nk(g, "total")),
         group_account_select(accounts, acc_on)?,
         group_entity_select(entities, ent_on)?,
         if rule.is_some() { " checked" } else { "" },
         e(pattern),
-        n,
         if old { r#"<button type="button" data-act="grp-unv">확인 못 함</button>"# } else { "" },
-        n,
-    ))
+    );
+    Ok(grp(if cp.is_empty() { "거래처 없음" } else { cp }, &meta, &signed(nk(g, "total")), &inner, open, ""))
 }
 
-/// 검토 화면: 이관 보류, 초안(확정·버리기), 거래처별 묶음(한 번에 고치기·규칙), 하나씩 볼 것(결제 통로 등), 쓰는 규칙.
+/// 검토 화면(2026-12-07 다시 짬). 위에서 아래로: 요약 한 줄, 임시 저장(확정·버리기), 가져오기 보류, 거래처별 묶음(첫 묶음만 펼침,
+/// 한 번에 고치기·규칙), 하나씩 볼 것(결제 통로 등), 쓰는 규칙(접힘). 묶음·요약은 공용 부품 grp·sumline 이다.
 pub fn ledger_review(waiting: &Value, groups: &Value, rules: &Value, accounts: &Value, entities: &Value) -> R<String> {
     let rows = items(waiting)?;
     let by_id: HashMap<String, &Value> = rows.iter().filter_map(|t| get(t, "id").ok().map(|i| (str_of(i), t))).collect();
@@ -461,7 +457,7 @@ pub fn ledger_review(waiting: &Value, groups: &Value, rules: &Value, accounts: &
         }
         ng += 1;
         ngt += nk(g, "n");
-        glist += &group_li(g, &by_id, accounts, entities)?;
+        glist += &group_li(g, &by_id, accounts, entities, ng == 1)?;
     }
     let (mut held, mut drafts, mut check) = (String::new(), String::new(), String::new());
     let (mut nh, mut nd, mut nc) = (0, 0, 0);
@@ -491,9 +487,16 @@ pub fn ledger_review(waiting: &Value, groups: &Value, rules: &Value, accounts: &
         }
     }
     let mut body = String::new();
-    if nh > 0 {
+    if !rows.is_empty() {
+        let mut cells = vec![("검토할 거래", format!("{}건", rows.len()))];
+        for (name, k) in [("임시 저장", nd), ("거래처 묶음", ngt), ("개별 확인", nc), ("가져오기 보류", nh)] {
+            if k > 0 {
+                cells.push((name, format!("{k}건")));
+            }
+        }
         body += &format!(
-            r#"<section class="card lsec"><h2>가져오기 보류 <span class="c">{nh}</span></h2><p class="sub">시트에서 가져올 때 분류가 맞지 않은 거래예요. 수정에서 계정을 바꿔 주세요.</p><ul class="ltxs">{held}</ul></section>"#
+            r#"<section class="card lsec lrevsum"><h2>검토</h2>{}<p class="sub">위에서부터 차례로 정리해요. 거래처 묶음은 누르면 펼쳐지고, 한 번에 고치거나 모두 확인할 수 있어요.</p></section>"#,
+            sumline(&cells, "")
         );
     }
     if nd > 0 {
@@ -501,9 +504,14 @@ pub fn ledger_review(waiting: &Value, groups: &Value, rules: &Value, accounts: &
             r#"<section class="card lsec"><h2>임시 저장 <span class="c">{nd}</span></h2><p class="sub">확정해야 통계에 들어가요.</p><p class="acts"><button type="button" data-act="post-picked" class="pri">선택 확정</button><button type="button" data-act="post-all">모두 확정</button></p><ul class="ltxs">{drafts}</ul></section>"#
         );
     }
+    if nh > 0 {
+        body += &format!(
+            r#"<section class="card lsec"><h2>가져오기 보류 <span class="c">{nh}</span></h2><p class="sub">시트에서 가져올 때 분류가 맞지 않은 거래예요. 수정에서 계정을 바꿔 주세요.</p><ul class="ltxs">{held}</ul></section>"#
+        );
+    }
     if ng > 0 {
         body += &format!(
-            r#"<section class="card lsec"><h2>거래처별 분류 <span class="c">{ngt}</span></h2><p class="sub">같은 거래처끼리 묶었어요. 일괄 수정은 묶음 전체에 적용돼요. 기억나지 않는 옛 내역은 확인 못 함으로 끝낼 수 있어요.</p><ul class="lgrps">{glist}</ul></section>"#
+            r#"<section class="card lsec"><h2>거래처별 분류 <span class="c">{ngt}</span></h2><p class="sub">같은 거래처끼리 묶었어요. 일괄 수정은 묶음 전체에 적용돼요. 기억나지 않는 옛 내역은 확인 못 함으로 끝낼 수 있어요.</p>{glist}</section>"#
         );
     }
     if nc > 0 {
@@ -526,8 +534,11 @@ pub fn ledger_review(waiting: &Value, groups: &Value, rules: &Value, accounts: &
         })
         .collect();
     if !rule_rows.is_empty() {
+        let nr = items(rules)?.len();
+        let list = format!(r#"<ul class="lrules">{rule_rows}</ul><p class="msg" role="status"></p>"#);
         body += &format!(
-            r#"<section class="card lsec"><h2>자동 분류 규칙</h2><p class="sub">거래처에 이 키워드가 있으면 검토할 때 미리 선택해요.</p><ul class="lrules">{rule_rows}</ul><p class="msg" role="status"></p></section>"#
+            r#"<section class="card lsec"><h2>자동 분류 규칙</h2><p class="sub">거래처에 이 키워드가 있으면 검토할 때와 받은 내역에서 미리 선택해요.</p>{}</section>"#,
+            grp("규칙 보기", &format!("{nr}개"), "", &list, false, "")
         );
     }
     if body.is_empty() {
