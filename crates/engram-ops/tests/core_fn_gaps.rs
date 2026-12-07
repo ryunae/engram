@@ -22,7 +22,7 @@ fn gated(c: &Core) -> Vec<(String, String)> {
                           from unnest(p.proargtypes::oid[]) with ordinality t(t, ord) where t.ord > 2)) as call, \
                 p.proisstrict as strict \
            from pg_proc p join pg_namespace n on n.oid = p.pronamespace \
-          where n.nspname in ('core', 'notes', 'search', 'kb', 'ops') and p.proargnames[1:2] = array['p_self_host', 'p_epoch'] \
+          where n.nspname in ('core', 'notes', 'search', 'kb', 'ops', 'share') and p.proargnames[1:2] = array['p_self_host', 'p_epoch'] \
           order by 1",
     );
     rows.as_array()

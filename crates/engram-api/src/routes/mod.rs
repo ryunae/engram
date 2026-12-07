@@ -76,6 +76,8 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
         "/purge-item" => route(|a, d| Box::pin(a.purge_item(d)), OK),
         "/clear-history" => route(|a, d| Box::pin(a.clear_history(d)), OK),
         "/purge-switch" => route(|a, d| Box::pin(a.purge_switch(d)), OK),
+        "/share" => route(|a, d| Box::pin(a.share_new(d)), Done::Code(201)),
+        "/share/revoke" => route(|a, d| Box::pin(a.share_revoke(d)), OK),
         _ => None,
     }
 }
@@ -121,6 +123,7 @@ pub fn reads<'a>(a: &'a Arc<App>, path: &str, q: &'a Q) -> Option<Job<'a>> {
         "/image" => Box::pin(a.image(q)),
         "/file" => Box::pin(a.file(q)),
         "/rejects" => Box::pin(a.rejects(q)),
+        "/shares" => Box::pin(a.shares(q)),
         _ => return None,
     })
 }

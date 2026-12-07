@@ -146,11 +146,24 @@ pub fn screen_owner(path: &str) -> Option<&'static dyn Module> {
 
 /// 쓰기 경로가 요구하는 범위. 코어 경로는 write, 모듈 경로는 [`Module::write_scope`](기본은 work 또는 write).
 pub fn write_scope(path: &str) -> &'static str {
+    if owner_only(path) {
+        return "owner";
+    }
     api_owner(path).map_or("write", |m| m.write_scope(path))
+}
+
+/// 코어 경로 가운데 소유자만 쓰는 것. 노트 공유 링크(만들기·끊기·목록)는 바깥에 글을 내보내니 봇이 못 한다.
+const OWNER_ONLY: [&str; 2] = ["/share", "/shares"];
+
+fn owner_only(path: &str) -> bool {
+    OWNER_ONLY.iter().any(|h| under(path, h))
 }
 
 /// 읽기 경로가 요구하는 범위. 코어 경로와 [`Module::read_scope`] 를 고치지 않은 모듈은 read 다.
 pub fn read_scope(path: &str) -> &'static str {
+    if owner_only(path) {
+        return "owner";
+    }
     read_scope_in(&ALL, path)
 }
 
@@ -387,6 +400,17 @@ mod tests {
         assert!(needs_token("ledger_inbox"));
         assert!(needs_token(read_scope("/ledger/txns")) && needs_token(write_scope("/ledger/draft")));
         assert_eq!(screen_owner("/ledger/review").map(|m| m.name()), Some("ledger"));
+    }
+
+    #[test]
+    fn share_paths_are_owner_only() {
+        for p in ["/share", "/share/revoke", "/shares"] {
+            assert_eq!((write_scope(p), read_scope(p)), ("owner", "owner"), "{p}");
+        }
+        assert!(needs_token(write_scope("/share")));
+        for p in ["/sharex", "/s", "/item", "/image"] {
+            assert_eq!((write_scope(p), read_scope(p)), ("write", "read"), "{p}");
+        }
     }
 
     #[test]

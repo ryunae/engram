@@ -32,6 +32,7 @@ mod purge;
 mod reads;
 mod routes;
 mod routine;
+mod share;
 mod token;
 mod value;
 #[cfg(feature = "work")]
