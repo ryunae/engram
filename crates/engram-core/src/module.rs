@@ -392,6 +392,9 @@ mod tests {
             "/ledger/inbox/accept",
             "/ledger/inbox/skip",
             "/ledger/instrument",
+            "/ledger/inbox/auto",
+            "/ledger/inbox/undo",
+            "/ledger/category-map",
         ] {
             assert_eq!(write_scope(p), "owner", "{p}");
         }
