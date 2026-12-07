@@ -1089,6 +1089,9 @@ fn ledger_inbox_auto_and_undo() {
     assert_eq!((list["waiting"].clone(), list["auto"].clone()), (json!(4), json!(0)));
     assert_eq!(list["runs"][0]["run"], run1["run"]);
     assert_eq!((list["runs"][0]["n"].clone(), list["runs"][0]["locked"].clone()), (json!(4), json!(false)));
+    // 마감 검사는 이 달에 한 번에 확정한 거래 수와 아직 남은 받은 줄 수를 알려 준다(막지는 않는다)
+    let (_, chk) = get("/ledger/lock-check?month=2026-11", &me);
+    assert_eq!((chk["auto"].clone(), chk["inbox_new"].clone()), (json!(4), json!(3)), "{chk}");
 
     // ── 묶음 취소: 거래는 void, 받은 줄은 다시 기다린다. 두 번은 못 한다. 다시 확정하면 같은 열쇠로 새 거래가 생긴다
     assert_eq!(err(&post("/ledger/inbox/undo", json!({"run": run1["run"]}), &bot).1), Some("token_scope"));
