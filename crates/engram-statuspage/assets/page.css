@@ -1240,6 +1240,34 @@ details.ustrip ul.log>li>span:first-child{white-space:nowrap;font-weight:700}
 .copyrow input{flex:1 1 auto;min-width:0;font-family:ui-monospace,Menlo,monospace}
 .copyrow button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:var(--ctl-l)}
 .copyrow svg.i{width:var(--icon);height:var(--icon)}
+/* 요약 한 줄(pages/mod.rs sumline): 이름과 숫자 몇 쌍, 끝에 주 단추 하나. 폰은 단추가 아래 줄 전체 폭 */
+.sumline{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-3) var(--sp-5);max-width:var(--entry-w);margin:var(--sp-3) 0}
+.sumline dl{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-5);flex:1 1 auto;margin:0}
+.sumline dl>div{display:grid;gap:2px;min-width:0}
+.sumline dt{color:var(--text-2);font-size:var(--fs-xs)}
+.sumline dd{margin:0;font-size:var(--fs-l);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sumline>button{flex:1 1 100%}
+@media (min-width:768px){.sumline>button{flex:none}}
+/* 묶음(pages/mod.rs grp)과 줄 아래 고치기(rowfix). 선은 바깥일수록 진하다: 구역 제목 --line-head > 묶음 테두리 --line-1 > 줄 사이 --line-3 */
+main details.grp{max-width:var(--entry-w);margin:0 0 var(--sp-2);border:1px solid var(--line-1);border-radius:var(--r-m)}
+main details.grp>summary,main details.rowfix>summary{display:grid;align-items:center;gap:var(--sp-2);min-height:44px;list-style:none;cursor:pointer;font-size:var(--fs-m);font-weight:400}
+main details.grp>summary{grid-template-columns:minmax(0,1fr) auto 12px;padding:var(--sp-2) var(--sp-3)}
+main details.rowfix>summary{grid-template-columns:3.2em minmax(0,1fr) auto 12px;padding:var(--sp-2) 0}
+:is(details.grp,details.rowfix)>summary::-webkit-details-marker{display:none}
+main details.grp.grp>summary::before,main details.rowfix.rowfix>summary::before{content:none;display:none}
+:is(details.grp,details.rowfix)>summary::after{content:"";justify-self:center;width:6px;height:6px;border-right:1.5px solid var(--text-3);border-bottom:1.5px solid var(--text-3);transform:rotate(45deg);transition:transform var(--t-normal) var(--ease)}
+:is(details.grp,details.rowfix)[open]>summary::after{transform:rotate(-135deg)}
+details.grp>summary .gw,details.rowfix>summary .rw{display:grid;min-width:0}
+details.grp>summary b{font-weight:600;overflow-wrap:anywhere}
+details.rowfix>summary b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is(details.grp,details.rowfix)>summary small{color:var(--text-2);font-size:var(--fs-xs);overflow-wrap:anywhere}
+details.grp>summary .gs,details.rowfix>summary .ra{font-variant-numeric:tabular-nums;white-space:nowrap}
+details.rowfix>summary .rd{color:var(--text-2);font-size:var(--fs-s);font-variant-numeric:tabular-nums}
+details.grp>.gb{padding:0 var(--sp-3);border-top:1px solid var(--line-1)}
+main details.rowfix{margin:0;border-top:1px solid var(--line-3)}
+details.grp>.gb>details.rowfix:first-child{border-top:0}
+details.rowfix>.rb{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3);padding:var(--sp-3);border-radius:var(--r-m);background:var(--fill-0)}
+@media (hover:hover){:is(details.grp,details.rowfix)>summary:hover b{text-decoration:underline;text-underline-offset:3px}}
 /* 노트 공유 칸 */
 .share .snew{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3)}
 .share .snew label{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-s)}

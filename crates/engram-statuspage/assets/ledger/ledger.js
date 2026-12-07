@@ -12,7 +12,8 @@ const SAY={
  txn_posted:"이미 확정한 거래예요. 새로 고침해서 확인해 주세요.",
  not_draft:"임시 저장이 아니에요. 새로 고침해서 확인해 주세요.",
  not_posted:"확정한 거래만 수정할 수 있어요.",
- not_waiting:"이미 검토가 끝난 거래가 섞여 있어요. 새로 고침해서 확인해 주세요.",
+ not_waiting:"이미 처리된 항목이 섞여 있어요. 새로 고침해서 확인해 주세요.",
+ run_changed:"묶음 안의 거래가 그 뒤에 바뀌어서 한 번에 취소할 수 없어요. 거래를 하나씩 취소해 주세요.",
  not_simple:"줄이 셋 이상인 거래가 섞여 있어요. 그 거래는 하나씩 수정해 주세요.",
  gateway_rule:"결제 통로 이름(토스페이 등)으로는 규칙을 만들 수 없어요. 가게 이름을 넣어 주세요.",
  not_locked:"마감한 달이 아니에요.",
@@ -41,7 +42,7 @@ const SAY={
  not_migrated:"확인 못 함은 시트에서 가져온 거래에만 쓸 수 있어요.",
  api_down:"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요.",
  "":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."};
-const FIELD={kind:"종류",rows:"고른 내역",label:"결제수단",name:"이름",type:"종류",institution:"기관",holder:"명의",pattern:"거래처 키워드",items:"묶음",amount:"금액",date:"날짜",account:"통장/카드",category:"분류",vat:"세액",reason:"사유",balance:"잔액",as_of:"날짜",lines:"줄",memo:"메모",counterparty:"거래처",ids:"고른 거래"};
+const FIELD={kind:"종류",rows:"고른 내역",label:"결제수단",name:"이름",type:"종류",institution:"기관",holder:"명의",pattern:"거래처 키워드",items:"묶음",amount:"금액",date:"날짜",account:"통장/카드",category:"분류",vat:"세액",reason:"사유",balance:"잔액",as_of:"날짜",lines:"줄",memo:"메모",counterparty:"거래처",ids:"고른 거래",expect:"건수",run:"묶음",side:"방향"};
 const HOLD=".MIGRATE.HOLD",KEEP="engram.ledger.last";
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const num=s=>{const t=String(s||"").replace(/[,\s원]/g,"");return /^-?\d{1,15}$/.test(t)?Number(t):null};
@@ -135,23 +136,21 @@ const group=async(b,act)=>{const g=b.closest(".lgrp"),f=$(".lgform",g);let items
   body.account=a;if(en!=="=")body.entity=en;
   if($("input[name=save]",f).checked){const pt=$("input[name=pattern]",f).value.trim();if(!pt){say(f,"거래처 키워드를 입력해 주세요.");return}body.pattern=pt}}
  return run(f,body,g)};
-// ── 받은 내역: 결제수단 연결, 묶음 확정·제외, 한 줄 제외·같은 거래 ──
+// ── 받은 내역: 한 번에 확정·묶음 취소, 결제수단 연결, 분류 짝짓기, 줄 하나 확정·제외·같은 거래 ──
 const rowKey=li=>{try{return JSON.parse(li.dataset.row||"null")}catch{return null}};
 const inbox=(b,act)=>{
- if(act==="inst"){const li=b.closest("li"),a=$("select[name=account]",li).value;if(!a){say(li,"통장이나 카드를 선택해 주세요.");return}
-  return run(li,{op:"instrument",label:li.dataset.label,account:a})}
- if(act==="inb-skip"||act==="inb-same"){const li=b.closest(".linr"),k=rowKey(li);if(!k)return;
-  const body=act==="inb-same"?{op:"inbox-skip",rows:[k],as:"matched",txn:Number(li.dataset.same)}:{op:"inbox-skip",rows:[k],as:"ignored",reason:"화면에서 제외"};
-  return run(li,body,li)}
- const g=b.closest(".lgrp"),f=$(".lgform",g);
- if(act==="inb-drop"){const rows=$$(".linr",g).map(rowKey).filter(Boolean);if(!rows.length)return;
-  return run(f,{op:"inbox-skip",rows:rows.slice(0,500),as:"ignored",reason:"화면에서 제외"},g)}
- const rows=$$(".linr",g).filter(li=>$("input[name=inc]",li)?.checked).map(rowKey).filter(Boolean);
- if(!rows.length){say(f,"확정할 내역을 선택해 주세요.");return}
+ if(act==="inb-auto"){const sec=b.closest("section");return run(sec,{op:"inbox-auto",expect:Number(b.dataset.expect)})}
+ if(act==="inb-undo"){const li=b.closest("li");return run(li,{op:"inbox-undo",run:Number(li.dataset.run)})}
+ if(act==="inst"||act==="inb-map"){const li=b.closest("li"),a=$("select[name=account]",li).value;
+  if(!a){say(li,act==="inst"?"통장이나 카드를 선택해 주세요.":"분류를 선택해 주세요.");return}
+  return run(li,act==="inst"?{op:"instrument",label:li.dataset.label,account:a}:{op:"category-map",label:li.dataset.label,side:li.dataset.side,account:a})}
+ const li=b.closest(".rowfix"),k=rowKey(li),f=$(".rb",li);if(!k)return;
+ if(act==="inb-skip")return run(f,{op:"inbox-skip",rows:[k],as:"ignored",reason:"화면에서 제외"},li);
+ if(act==="inb-same")return run(f,{op:"inbox-skip",rows:[k],as:"matched",txn:Number(li.dataset.same)},li);
  const a=$("select[name=account]",f).value;if(!a){say(f,"분류를 선택해 주세요.");return}
- const body={op:"inbox-accept",rows:rows.slice(0,500),category:a,entity:$("select[name=entity]",f).value};
+ const body={op:"inbox-accept",rows:[k],category:a,entity:$("select[name=entity]",f).value};
  if($("input[name=save]",f).checked){const pt=$("input[name=pattern]",f).value.trim();if(!pt){say(f,"거래처 키워드를 입력해 주세요.");return}body.pattern=pt}
- return run(f,body,g)};
+ return run(f,body,li)};
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-act]");if(!b)return;const act=b.dataset.act;
  if(act==="grp-fix"||act==="grp-ok"||act==="grp-unv"){e.stopImmediatePropagation();group(b,act);return}
  if(act==="unv"){e.stopImmediatePropagation();const h=rowOf(b);run(h,{op:"reclass",items:[{id:Number(h.dataset.id),version:Number(h.dataset.ver)}],unverified:true},b.closest(".ltx"));return}
@@ -205,7 +204,7 @@ const field=(label,input)=>el("label",{},label,input);
 const kindSel=(name,on,only)=>{const s=el("select",{name});for(const[t,n]of KINDS)if(!only||only.includes(t))s.append(new Option(n,t,false,t===on));return s};
 const accSels=()=>$$(".lsheet select[name=account],.lsheet form.ladd select[name=category]");
 // 이 칸이 받는 종류. 결제수단 연결은 통장·카드만(카드면 부채 먼저), 적기 칸은 방향에 따라, 나머지는 모두
-const kindsOf=s=>{const all=KINDS.map(k=>k[0]),f=s.closest("form.ladd"),inst=s.closest(".linst li");
+const kindsOf=s=>{const all=KINDS.map(k=>k[0]),f=s.closest("form.ladd"),inst=s.closest(".linst:not(.lmaps) li");
  if(inst)return/카드/.test(inst.dataset.label||"")?["liability","asset"]:["asset","liability"];
  if(!f)return all;
  if(s.name==="account")return["asset","liability"];
@@ -218,7 +217,7 @@ document.addEventListener("focusin",e=>{const s=e.target;if(s instanceof HTMLSel
 document.addEventListener("change",e=>{const s=e.target;if(!(s instanceof HTMLSelectElement)||s.value!==NEW)return;
  s.value=s.dataset.prev||"";const at=s.closest(".lrow")||s.closest("label");
  if(at.nextElementSibling?.classList.contains("lnewacc")){at.nextElementSibling.querySelector("input").focus();return}
- const only=kindsOf(s),grp=s.closest(".lgrp"),on=grp?.dataset.side==="in"&&only.includes("income")?"income":only[0];
+ const only=kindsOf(s),grp=s.closest("[data-side]"),on=grp?.dataset.side==="in"&&only.includes("income")?"income":only[0];
  const nm=el("input",{name:"acc_name",maxLength:80,required:true}),ty=kindSel("acc_type",on,only);
  const ok=el("button",{type:"button",className:"pri",textContent:"추가"}),no=el("button",{type:"button",textContent:"취소"});
  const box=el("div",{className:"lnewacc"},field("새 계정 이름",nm),field("종류",ty),el("p",{className:"acts"},ok,no),el("p",{className:"msg",role:"status"}));
@@ -233,7 +232,7 @@ document.addEventListener("change",e=>{const s=e.target;if(!(s instanceof HTMLSe
    if(same){s.value=same.value;box.remove();s.dispatchEvent(new Event("change",{bubbles:true}));s.focus();return}
    say(box,j?.error==="account_taken"?`같은 이름의 ${GROUP[ty.value]||""} 계정이 이미 있어요. 계정 화면에서 종류나 이름을 바꿔 주세요.`:why(j,code));return}
   const a={code:j.out.code,name:j.out.name,type:j.out.type};
-  for(const x of accSels())if((!x.closest(".linst")||kindsOf(x).includes(a.type))&&(x===s||(!x.closest("form.ladd")&&!x.closest(".laccounts"))||$$("optgroup",x).some(g=>g.label===GROUP[a.type])))putOption(x,a,x===s);
+  for(const x of accSels())if((!x.closest(".linst:not(.lmaps)")||kindsOf(x).includes(a.type))&&(x===s||(!x.closest("form.ladd")&&!x.closest(".laccounts"))||$$("optgroup",x).some(g=>g.label===GROUP[a.type])))putOption(x,a,x===s);
   for(const h of $$("[data-picks]")){try{const p=JSON.parse(h.dataset.picks||"{}");(p.accounts=p.accounts||[]).push([a.code,a.name,a.type]);h.dataset.picks=JSON.stringify(p)}catch{}}
   box.remove();s.dispatchEvent(new Event("change",{bubbles:true}));s.focus()};
  ok.onclick=add;nm.addEventListener("keydown",k=>{if(k.key==="Enter"&&!k.isComposing){k.preventDefault();add()}})});

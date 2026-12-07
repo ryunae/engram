@@ -192,9 +192,16 @@ form.lentnew h3{margin:0}
 .linst select{width:100%}
 .linst .msg{grid-column:1 / -1}
 @media (max-width:767px){.linst li{grid-template-columns:minmax(0,1fr) auto}.linst .lw{grid-column:1 / -1}}
-.linr .lacts .lhint{flex:1 1 12em}
-/* 폰에서는 안내 글이 제 줄을 쓰고 고르기 칸, 같은 거래, 제외가 한 줄에 선다 */
-@media (max-width:767px){.linr .lacts .lhint{flex-basis:100%;order:-1}}
+/* 받은 내역 줄 아래 고치기 칸과 최근 확정 묶음 */
+.rowfix .rb .lgform .acts{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.rowfix .rb>.acts{margin:0}
+.grp>.gb>.lhint{margin:var(--sp-2) 0 var(--sp-1)}
+.lruns{list-style:none;margin:0;padding:0;display:grid}
+.lruns li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:var(--sp-2) var(--sp-3);min-height:44px;padding:var(--sp-2) 0;border-top:1px solid var(--line-3)}
+.lruns li:first-child{border-top:0}
+.lruns .lw{display:grid;min-width:0}
+.lruns .lw small{color:var(--text-2);font-size:var(--fs-xs)}
+.lruns .msg{grid-column:1 / -1}
 /* 찾기(/ledger/find): 데스크톱은 오른쪽 칸, 그 아래 폭은 거름 칸이 결과 위에 */
 form.lfind{display:grid;gap:var(--sp-3);margin:0}
 form.lfind label{display:grid;gap:var(--sp-1);font-size:var(--fs-s);color:var(--text-2);min-width:0}
@@ -213,3 +220,6 @@ a.lclear{display:inline-flex;align-items:center;min-height:var(--ctl);justify-se
 .lhrow h2.lh{margin:0;white-space:nowrap}
 form.lq{flex:0 1 16em;min-width:0}
 form.lq input[type=search]{width:100%;max-width:none}
+/* 받은 내역 목록은 입력 칸 폭(--entry-w)까지만: 눈이 한 줄을 끝까지 따라가게 */
+.linbox :is(.linst,.lruns){max-width:var(--entry-w)}
+.rowfix .rb .lgform{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
