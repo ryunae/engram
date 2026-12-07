@@ -50,6 +50,8 @@ pub const JOBS: &[Job] = &[
     Job { name: "engram-agent-jobs", title: "AI 맡기기 실행", toggle: true, change: Change::Every },
     Job { name: "engram-agent-report", title: "하루 AI 리포트", toggle: true, change: Change::Daily },
     Job { name: "engram-agent-models", title: "AI 모델 목록 갱신", toggle: true, change: Change::Daily },
+    // main 의존성 보안 권고 점검. 고칠 것이 있으면 draft PR 만 만든다(알림 없음)
+    Job { name: "engram-audit-daily", title: "의존성 권고 점검", toggle: true, change: Change::Daily },
 ];
 
 const RUN_TIMEOUT: Duration = Duration::from_secs(5);
