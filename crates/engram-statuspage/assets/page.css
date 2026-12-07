@@ -113,8 +113,8 @@ summary{cursor:pointer}
 main details:not(:where(.md *)){margin-top:1.8em}
 main details:not(:where(.md *))>summary{font-weight:600;font-size:var(--fs-l);list-style:none}
 main details:not(:where(.md *))>summary::-webkit-details-marker{display:none}
-:is(details.tags,details.bot,#blank-days)>summary::before{content:"";display:inline-block;width:6px;height:6px;margin:0 var(--sp-2) 0 2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);vertical-align:.12em;transition:transform var(--t-normal) var(--ease)}
-:is(details.tags,details.bot,#blank-days)[open]>summary::before{transform:rotate(45deg)}
+:is(details.tags,details.bot,details.fold,#blank-days)>summary::before{content:"";display:inline-block;width:6px;height:6px;margin:0 var(--sp-2) 0 2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);vertical-align:.12em;transition:transform var(--t-normal) var(--ease)}
+:is(details.tags,details.bot,details.fold,#blank-days)[open]>summary::before{transform:rotate(45deg)}
 .f{margin-top:2.5em;font-size:var(--fs-s);color:var(--text-2)}
 .ok{color:var(--ok)}
 .warn{color:var(--warn)}
@@ -285,6 +285,16 @@ li.grp a{color:var(--text-3);font-size:var(--fs-xs);font-weight:500;text-decorat
 .when{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
 .when input{flex:1 1 9em}
 .when button{flex:none}
+/* 설정 줄 목록(공용): 줄마다 이름과 칸. 폰은 위아래, 768px 부터 이름 | 칸. 접어 둘 고급 칸은 details.fold */
+.setrows{display:grid;gap:0;max-width:60rem}
+.setrow{display:grid;gap:var(--sp-2);padding:var(--sp-3) 0;border-bottom:1px solid var(--line-2);min-width:0}
+.setrow:first-of-type{padding-top:0}
+.setname{font-weight:600;color:var(--text-1)}
+.setctl{display:grid;gap:var(--sp-2);min-width:0}
+main details.fold{margin:0}
+main details.fold>summary{display:flex;align-items:center;min-height:44px;font-size:var(--fs-s);font-weight:400;color:var(--text-2)}
+main details.fold[open]>summary{color:var(--text-1)}
+@media (min-width:768px){.setrow{grid-template-columns:8rem minmax(0,1fr);align-items:start}.setname{display:flex;align-items:center;min-height:var(--ctl-l)}}
 .acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(4em,1fr));gap:var(--sp-2)}
 .editor .acts{display:flex;flex-wrap:wrap}
 .editor .acts button{min-width:4.5em}

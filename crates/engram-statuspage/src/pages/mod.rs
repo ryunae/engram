@@ -77,7 +77,7 @@ const CARRY_SHOW: i128 = 1;
 const CARRY_WARN: i128 = 3;
 /// AI 엔진·effort 의 보이는 이름. AI 담당 화면(agent)과 원고 「맡기기」(manuscript)가 같이 쓴다. 엔진 값은 API(`engram-api` 의 agent.rs)와 같다.
 #[cfg(any(feature = "agent", feature = "manuscript"))]
-pub const AI_ENGINES: [(&str, &str); 4] = [("off", "끔"), ("grok", "그록"), ("claude", "Claude"), ("gemini", "Gemini")];
+pub const AI_ENGINES: [(&str, &str); 4] = [("off", "끔"), ("grok", "Grok"), ("claude", "Claude"), ("gemini", "Gemini")];
 #[cfg(any(feature = "agent", feature = "manuscript"))]
 const EFFORT_NAMES: [(&str, &str); 4] = [("low", "낮음"), ("medium", "보통"), ("high", "높음"), ("max", "최대")];
 

@@ -72,8 +72,9 @@ fn option(value: &str, text: &str, on: bool) -> String {
     format!(r#"<option value="{}"{}>{}</option>"#, e(value), if on { " selected" } else { "" }, e(text))
 }
 
+/// 모델 칸에 보이는 이름. 보이는 이름이 있으면 그것만 쓴다(좁은 화면에서 잘리지 않게).
 fn model_label(slug: &str, title: &str) -> String {
-    if title.is_empty() || title == slug { slug.to_owned() } else { format!("{title} ({slug})") }
+    if title.is_empty() { slug.to_owned() } else { title.to_owned() }
 }
 
 /// 이달 API 로 쓴 돈과 폴백 준비 상태 한 줄. `spend` 는 `/agent/spend`(못 읽으면 null).
@@ -114,8 +115,17 @@ fn spend_line(spend: &Value, module: &str, engine: &str, model: Option<&str>, fa
     Ok(out)
 }
 
-/// 자리 하나의 칸.
-fn seat_form(a: &Value, p: &[(String, Vec<Pick>)], spend: &Value) -> R<String> {
+/// 담당별 한 줄 설명. 화면 JS(edit.js 의 AINOTE)와 같은 말이다. AI 가 맡는 자리는 설명 없이 모델 칸이 보인다.
+fn engine_note(engine: &str) -> &'static str {
+    match engine {
+        "off" => "AI가 맡지 않아요.",
+        "grok" => "Grok이 맡아요. 모델은 Grok 쪽 설정을 따라요.",
+        _ => "",
+    }
+}
+
+/// 자리 하나의 줄(공용 `.setrow`). 이름, 담당, 모델, effort 를 한 줄에 두고 API 키 실행은 접어 둔다.
+fn seat_row(a: &Value, p: &[(String, Vec<Pick>)], spend: &Value) -> R<String> {
     let module = s_of(at(a, "module")?)?;
     let engine = s_of(at(a, "engine")?)?;
     let model = opt_text(get(a, "model")?)?;
@@ -124,9 +134,10 @@ fn seat_form(a: &Value, p: &[(String, Vec<Pick>)], spend: &Value) -> R<String> {
     let cap = get(a, "month_cap_usd")?;
     let ai = matches!(engine, "claude" | "gemini");
     let list: &[Pick] = p.iter().find(|x| x.0 == engine).map_or(&[], |x| &x.1);
+    let name = seat_name(module);
 
     let engines: String = AI_ENGINES.iter().map(|(k, n)| option(k, n, *k == engine)).collect();
-    let mut models = option("", "기본", model.is_none());
+    let mut models = option("", "기본 모델", model.is_none());
     for (s, t, _) in list {
         models += &option(s, &model_label(s, t), Some(s.as_str()) == model);
     }
@@ -138,38 +149,33 @@ fn seat_form(a: &Value, p: &[(String, Vec<Pick>)], spend: &Value) -> R<String> {
         Some((_, _, ef)) => ef.iter().map(String::as_str).collect(),
         None => Vec::new(),
     };
-    let mut efforts = option("", "기본", effort.is_none());
+    let mut efforts = option("", "기본 effort", effort.is_none());
     for k in AI_EFFORTS.iter().filter(|k| allowed.contains(k) || effort == Some(**k)) {
-        efforts += &option(k, effort_name(k), effort == Some(*k));
+        efforts += &option(k, &format!("effort {}", effort_name(k)), effort == Some(*k));
     }
     let labels = match get(a, "labels")? {
         Value::List(x) => x.clone(),
         _ => Vec::new(),
     };
-    let names: Vec<String> = labels.iter().map(str_of).collect();
-    let who = if names.is_empty() { String::new() } else { format!(r#"<p class="m">이름표 {}</p>"#, e(&names.join(", "))) };
     let by = get(a, "updated_by")?;
     let when = if truthy(by) {
         format!(r#"<p class="m">마지막 수정 {} | {}</p>"#, e(&str_of(by)), e(&short_time(get(a, "updated_at")?)?))
     } else {
         String::new()
     };
-    let note = match engine {
-        "off" => "이 모듈은 AI가 맡지 않아요.",
-        "grok" => "grokbot이 맡아요. 모델은 grokbot 설정을 따라요.",
-        _ => "이 맥에 로그인된 계정으로 실행해요.",
-    };
     let cap_v = if matches!(cap, Value::Null) { String::new() } else { str_of(cap) };
     let spent = spend_line(spend, module, engine, model, fallback, cap)?;
-    let dis = if ai { "" } else { " disabled" };
     Ok(format!(
-        r#"<section class="card aiseat"><h2>{title}</h2><form class="aiset fields" data-module="{module}" data-labels="{labels}"><label>담당 <select name="engine">{engines}</select></label><fieldset class="aim"{dis}><label>모델 <select name="model">{models}</select></label><label>effort <select name="effort">{efforts}</select></label><label class="aifb"><input type="checkbox" name="fallback"{fb}> 로그인 실패 때 API 키로 실행</label><label>이달 API 한도(달러) <input type="number" name="month_cap_usd" min="0" max="1000" step="1" inputmode="numeric" value="{cap_v}"{need}></label></fieldset><p class="m aino">{note}</p>{spent}<p class="acts"><button type="submit" class="pri">저장</button></p><p class="msg" role="status"></p>{who}{when}</form></section>"#,
-        title = e(seat_name(module)),
+        r#"<div class="setrow aiseat" data-module="{module}" data-labels="{labels}"><span class="setname">{name}</span><div class="setctl"><select name="engine" aria-label="{name} 담당">{engines}</select><fieldset class="aim"{dis}><select name="model" aria-label="{name} 모델">{models}</select><select name="effort" aria-label="{name} effort"{edis}>{efforts}</select><details class="fold aiapi"><summary>API 키 실행 <span class="aist">{fbt}</span></summary><p class="m">평소에는 이 맥에 로그인된 계정으로 실행해요.</p><label class="aifb"><input type="checkbox" name="fallback"{fb}> 로그인 실패 때 API 키로 실행</label><label>이달 API 한도(달러) <input type="number" name="month_cap_usd" min="0" max="1000" step="1" inputmode="numeric" value="{cap_v}"{need}></label>{spent}{when}</details></fieldset><p class="m aino">{note}</p></div></div>"#,
         module = e(module),
+        name = e(name),
         labels = e(&json::dumps(&Value::List(labels), false, false)),
+        dis = if ai { "" } else { " disabled" },
+        edis = if model.is_none() { " disabled" } else { "" },
+        fbt = if fallback { "켜짐" } else { "꺼짐" },
         fb = if fallback { " checked" } else { "" },
         need = if fallback { " required" } else { "" },
-        note = e(note),
+        note = e(engine_note(engine)),
     ))
 }
 
@@ -220,15 +226,15 @@ pub fn ai_page(assign: &Value, models: &Value, runs: &Value, spend: &Value) -> R
     let p = pickable(models)?;
     let mut seats = String::new();
     for a in items(assign)? {
-        seats += &seat_form(a, &p, spend)?;
+        seats += &seat_row(a, &p, spend)?;
     }
     let empty = if p.iter().all(|x| x.1.is_empty()) {
-        r#"<p class="m">모델 목록이 아직 없어요. 러너가 하루 한 번 채워요. 그동안은 '기본' 모델로 실행해요.</p>"#
+        r#"<p class="m aiempty">모델 목록이 아직 없어요. 맥의 AI 실행기가 하루 한 번 채우면 모델과 effort를 고를 수 있어요. 그동안은 기본 모델로 실행해요.</p>"#
     } else {
         ""
     };
     Ok(format!(
-        r#"{head}<div class="sheet ai" data-models="{}"><p class="sub">모듈마다 일을 맡을 AI를 고릅니다. 소유자만 바꿀 수 있어요.</p>{empty}<div class="aiseats">{seats}</div>{}</div>"#,
+        r#"{head}<div class="sheet ai" data-models="{}"><p class="sub">모듈마다 일을 맡을 AI를 고릅니다. 소유자만 바꿀 수 있어요.</p><section class="card"><form class="aiset fields setrows" novalidate>{empty}{seats}<p class="acts"><button type="submit" class="pri">저장</button></p><p class="msg" role="status"></p></form></section>{}</div>"#,
         e(&models_json(&p)),
         runs_table(runs)?
     ))
@@ -265,17 +271,17 @@ mod tests {
         assert!(html.contains("지금은 API로 다시 하지 않아요: 맥에 API 키 파일이 없어요<"), "단가는 있고 키만 없다 {html}");
         // 끈 자리에는 비용 줄이 없다
         assert_eq!(html.matches("aispend").count(), 1, "{html}");
-        assert!(html.contains(r#"<h2>원고</h2>"#) && html.contains(r#"<h2>리포트</h2>"#), "{html}");
-        assert!(html.contains(r#"<option value="claude-opus-5-5" selected>Opus 5.5 (claude-opus-5-5)</option>"#), "{html}");
+        assert!(html.contains(r#"<span class="setname">원고</span>"#) && html.contains(r#"<span class="setname">리포트</span>"#), "{html}");
+        assert!(html.contains(r#"<option value="claude-opus-5-5" selected>Opus 5.5</option>"#), "{html}");
         // 오래 안 보인 모델은 고르는 칸에서 빠진다
         assert!(!html.contains("claude-old"), "{html}");
         // effort 는 그 모델이 받는 것만, max 는 없다
-        assert!(html.contains(r#"<option value="high" selected>높음</option>"#) && !html.contains(r#"value="max""#), "{html}");
+        assert!(html.contains(r#"<option value="high" selected>effort 높음</option>"#) && !html.contains(r#"value="max""#), "{html}");
         assert!(html.contains(r#"name="fallback" checked"#) && html.contains(r#"value="0" required"#), "{html}");
         // 끈 자리는 모델 칸이 잠긴다
         assert!(html.contains(r#"data-module="report""#) && html.contains(r#"<fieldset class="aim" disabled>"#), "{html}");
         assert!(html.contains("실패</span> timeout") && html.contains("1.5초") && html.contains("<td>-</td>"), "{html}");
-        assert!(html.contains("이름표 claude-code") && html.contains("마지막 수정 user"), "{html}");
+        assert!(html.contains("마지막 수정 user") && html.contains(r#"API 키 실행 <span class="aist">켜짐</span>"#), "{html}");
         assert!(html.contains("gemini-3-pro"), "모델 자료가 data-models 에 든다 {html}");
     }
 
@@ -286,7 +292,7 @@ mod tests {
         let html =
             ai_page(&j(r#"[{"module": "work", "engine": "grok", "labels": []}]"#), &Value::Null, &Value::Null, &Value::Null).unwrap();
         assert!(
-            html.contains("모델 목록이 아직 없어요") && html.contains("아직 실행 기록이 없어요") && html.contains("grokbot이 맡아요"),
+            html.contains("모델 목록이 아직 없어요") && html.contains("아직 실행 기록이 없어요") && html.contains("Grok이 맡아요"),
             "{html}"
         );
     }

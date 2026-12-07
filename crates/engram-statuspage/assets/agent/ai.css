@@ -1,17 +1,24 @@
-.sheet.ai .aiseats{display:grid;gap:var(--sp-3);grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr))}
-.sheet.ai .aiseat{margin:0}
-form.aiset{display:grid;gap:var(--sp-3)}
-form.aiset fieldset{display:grid;gap:var(--sp-3);margin:0;padding:0;border:0;min-width:0}
-form.aiset fieldset[disabled]{display:none}
-form.aiset label{display:grid;gap:var(--sp-1);font-size:var(--fs-s);color:var(--text-2)}
+form.aiset .setctl{grid-template-columns:minmax(0,1fr);align-items:start}
+form.aiset fieldset.aim{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-2);margin:0;padding:0;border:0;min-width:0}
+form.aiset fieldset.aim[disabled]{display:none}
 form.aiset select,form.aiset input[type=number]{width:100%;max-width:none}
+form.aiset details.aiapi{grid-column:1/-1;display:block}
+form.aiset details.aiapi>summary{gap:var(--sp-1)}
+form.aiset details.aiapi[open]>summary{margin-bottom:var(--sp-1)}
+form.aiset details.aiapi>:not(summary){margin:0 0 var(--sp-2)}
+form.aiset details.aiapi label:not(.aifb){display:grid;gap:var(--sp-1);font-size:var(--fs-s);color:var(--text-2)}
 form.aiset label.aifb{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl-l);color:var(--text-1)}
 form.aiset label.aifb input{width:20px;height:20px;margin:0}
-form.aiset .acts{display:flex;gap:var(--sp-2);margin:0}
-form.aiset .acts button{min-height:var(--ctl-l)}
-form.aiset .msg{margin:0;font-size:var(--fs-s);color:var(--warn)}
+form.aiset .aino{margin:0;font-size:var(--fs-s);color:var(--text-2);display:flex;align-items:center}
+form.aiset .aino:empty{display:none}
+form.aiset .aiempty{margin:0 0 var(--sp-3);color:var(--warn)}
+form.aiset .acts{display:flex;gap:var(--sp-2);margin:var(--sp-3) 0 0}
+form.aiset .acts button{min-height:var(--ctl-l);min-width:6em}
+form.aiset .msg{margin:var(--sp-2) 0 0;font-size:var(--fs-s);color:var(--warn)}
 form.aiset .msg.note{color:var(--text-2)}
 form.aiset .msg:empty{display:none}
 form.aiset p.m{margin:0}
 form.aiset p.aiwarn{color:var(--warn)}
+@media (min-width:768px){form.aiset .setctl{grid-template-columns:minmax(0,11rem) minmax(0,1fr)}form.aiset .aino{min-height:var(--ctl-l)}}
+.sheet.ai .airuns{margin-top:var(--sp-3)}
 .sheet.ai .airuns th,.sheet.ai .airuns td{white-space:nowrap}
