@@ -151,6 +151,7 @@ const GET_PATHS: &[&str] = &[
     "/resolve",
     "/links",
     "/names",
+    "/unlinked",
     "/journal",
     "/changes",
     "/activity",

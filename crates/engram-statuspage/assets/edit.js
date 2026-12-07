@@ -742,3 +742,25 @@ document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;
  const p=t.closest(".share");if(!p)return;
  const mk=t.closest("button.smake");if(mk)return make(p,mk);
  const sc=t.closest("button.scut");if(sc)return cut(p,sc)})}catch{}})();
+// 미연결 언급(2026-12-08): 노트 아래 접힌 "링크 없는 언급"을 열 때 /unlinked 로 읽는다. 줄마다 "연결"을 누르면 그 항목 본문에서
+// 이 노트 이름을 링크 없이 적은 첫 자리를 [[이름]] 으로 바꾼다(mlink, 본 판과 다르면 막힘). 이으면 그 줄을 뺀다
+(()=>{try{const SAY={"version_conflict":"그 항목이 다른 곳에서 먼저 바뀌었어요. 새로 고침해서 다시 해 주세요.","no_mention":"그 항목에는 이제 링크 없이 적은 이름이 없어요. 새로 고침해서 확인해 주세요.","view_only":"이 기기에서는 보기만 돼요.","not_found":"그 항목이 지워졌어요. 새로 고침해서 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
+H={"X-Engram-Edit":"1","Content-Type":"application/json"},
+say=(d,t,calm)=>{const s=d.querySelector(".said");if(!s)return;s.classList.toggle("note",!!calm);s.textContent=t},
+el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x},
+load=async d=>{if(d.dataset.got)return;d.dataset.got="1";let j=null;
+ try{const r=await fetch("/unlinked?id="+encodeURIComponent(d.dataset.id),{cache:"no-store"});if(r.ok)j=await r.json()}catch{}
+ const wait=d.querySelector("p.wait");if(wait)wait.remove();
+ if(!j){d.dataset.got="";say(d,SAY[""]);return}
+ const rows=Array.isArray(j.items)?j.items:[],ul=d.querySelector("ul");
+ if(!rows.length){say(d,"링크 없이 이 이름을 적은 곳이 없어요",true);return}
+ for(const x of rows){const li=el("li"),top=el("div","uhead"),a=el("a",null,x.title),b=el("button","ulink","연결");a.setAttribute("href",x.href);
+  b.setAttribute("type","button");b.dataset.id=String(x.id);b.dataset.version=String(x.version);b.dataset.name=x.name;
+  top.append(a,b);li.append(top);if(x.ctx)li.append(el("span","ctx",x.ctx));ul.append(li)}},
+link=async(d,b)=>{if(b.disabled)return;b.disabled=true;let code=0,j={};
+ try{const r=await fetch("/edit",{method:"POST",cache:"no-store",headers:H,body:JSON.stringify({op:"mlink",id:+b.dataset.id,version:+b.dataset.version,mention:b.dataset.name})});
+  code=r.status;j=await r.json().catch(()=>({}))}catch{}
+ if(code===200&&j.ok){const li=b.closest("li");if(li)li.remove();say(d,"연결했어요. 연결 목록에는 새로 고치면 보여요",true);return}
+ b.disabled=false;say(d,Object.hasOwn(SAY,j.error)?SAY[j.error]:SAY[""])};
+document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.matches&&d.matches("details.umen")&&d.open)load(d)},true);
+document.addEventListener("click",e=>{const b=e.target&&e.target.closest&&e.target.closest("button.ulink");const d=b&&b.closest("details.umen");if(d)link(d,b)})}catch{}})();

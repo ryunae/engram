@@ -391,6 +391,9 @@ impl Asked {
         if path == "/go" {
             return self.go(&query);
         }
+        if path == "/unlinked" {
+            return self.unlinked(&query);
+        }
         if let Some((_, data, ctype)) = ICONS.iter().find(|i| i.0 == path) {
             return Ok(self.out(200, Bytes::from_static(data), ctype, Vec::new(), "public, max-age=86400"));
         }
@@ -507,6 +510,35 @@ impl Asked {
             let (Ok(id), Ok(kind), Some(title)) = (crate::v::id_of(it, "id"), at(it, "kind"), get_title(it)) else { continue };
             let page = if crate::v::is(kind, "project") { "project" } else { "item" };
             out.push(Value::dict([("href", Value::Str(format!("/{page}/{id}"))), ("title", Value::Str(title)), ("kind", kind.clone())]));
+        }
+        Ok(self.out(200, json_bytes(&Value::dict([("items", Value::List(out))]))?, JSON, Vec::new(), NO_STORE))
+    }
+
+    /// 미연결 언급(노트 화면의 접힌 칸이 열릴 때 읽는다). API `/unlinked` 를 화면에 쓸 모양으로:
+    /// `{"items": [{id, version, href, title, kind, name, ctx}]}`. ctx 는 마크다운 표기를 뗀 줄이다.
+    fn unlinked(&mut self, query: &str) -> R<Reply> {
+        let qs = parse_qs(query);
+        let id = qs.get("id").and_then(|v| v.first()).filter(|s| (1..=18).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()));
+        let found = match id {
+            Some(id) => self.site.ops.call("GET", &format!("/unlinked?id={id}&limit=20"), None).unwrap_or(Value::List(Vec::new())),
+            None => Value::List(Vec::new()),
+        };
+        let mut out = Vec::new();
+        for it in items(&found).unwrap_or(&[]) {
+            let (Ok(id), Ok(kind), Some(title)) = (crate::v::id_of(it, "id"), at(it, "kind"), get_title(it)) else { continue };
+            let text = |k: &str| match get(it, k) {
+                Ok(Value::Str(s)) => s.clone(),
+                _ => String::new(),
+            };
+            out.push(Value::dict([
+                ("id", Value::Str(id.to_string())),
+                ("version", get(it, "version").cloned().unwrap_or(Value::Null)),
+                ("href", Value::Str(format!("/item/{id}"))),
+                ("title", Value::Str(title)),
+                ("kind", kind.clone()),
+                ("name", Value::Str(text("name"))),
+                ("ctx", Value::Str(crate::mdhtml::plain_line(&crate::mdhtml::wiki_plain(&text("ctx"))))),
+            ]));
         }
         Ok(self.out(200, json_bytes(&Value::dict([("items", Value::List(out))]))?, JSON, Vec::new(), NO_STORE))
     }

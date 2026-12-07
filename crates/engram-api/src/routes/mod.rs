@@ -111,6 +111,7 @@ pub fn reads<'a>(a: &'a Arc<App>, path: &str, q: &'a Q) -> Option<Job<'a>> {
         "/resolve" => Box::pin(a.resolve(q)),
         "/links" => Box::pin(a.links(q)),
         "/names" => Box::pin(a.names(q)),
+        "/unlinked" => Box::pin(a.unlinked(q)),
         "/journal" => Box::pin(a.journal(q)),
         "/changes" => Box::pin(a.changes(q)),
         "/activity" => Box::pin(a.activity(q)),

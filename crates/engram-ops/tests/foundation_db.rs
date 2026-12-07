@@ -725,6 +725,37 @@ fn test_name_find(c: &Core, ck: &mut Checks) {
     );
 }
 
+fn test_unlinked_mentions(c: &Core, ck: &mut Checks) {
+    let target = id(&o(c, "note", "미연결 대상 노트", json!({})));
+    add_alias(c, target, "미연결별칭").unwrap();
+    add_alias(c, target, "대상").unwrap();
+    let plain = id(&o(c, "note", "미연결 글 하나", json!({"body": "머리\n오늘 미연결 대상 노트 를 읽었다\n끝"})));
+    let by_alias = id(&o(c, "task", "미연결 글 둘", json!({"body": "별칭으로 미연결별칭 부름"})));
+    let code = id(&o(c, "note", "미연결 글 셋", json!({"body": "`미연결 대상 노트`\n```\n미연결 대상 노트\n```"})));
+    let linked = id(&o(c, "note", "미연결 글 넷", json!({"body": "[[미연결 대상 노트]] 그리고 미연결 대상 노트"})));
+    let gone = id(&o(c, "task", "미연결 글 다섯", json!({"body": "미연결 대상 노트 확인"})));
+    c.update(gone, 1, &json!({"status": "cancelled"}), O).unwrap();
+    let short = id(&o(c, "note", "미연결 글 여섯", json!({"body": "대상 만 적음"})));
+    let got = c.call(&format!("select core.unlinked_mentions({target}, 20)"));
+    let rows = got.as_array().unwrap();
+    let ids: Vec<i64> = rows.iter().map(|r| r["id"].as_i64().unwrap()).collect();
+    let row = |i: i64| rows.iter().find(|r| r["id"] == i).cloned().unwrap_or(Value::Null);
+    let one = c.call(&format!("select core.unlinked_mentions({target}, 1)"));
+    ck.check_d(
+        "test_unlinked_mentions: 제목과 3글자 이상 별칭을 본문에 링크 없이 적은 글만, 코드와 이미 이은 글과 취소한 일은 빼고, 부른 줄을 ctx 로",
+        ids.len() == 2
+            && ids.contains(&plain)
+            && ids.contains(&by_alias)
+            && ![code, linked, gone, short, target].iter().any(|x| ids.contains(x))
+            && row(plain)["ctx"] == json!("오늘 미연결 대상 노트 를 읽었다")
+            && row(plain)["name"] == json!("미연결 대상 노트")
+            && row(plain)["version"] == json!(1)
+            && row(by_alias)["name"] == json!("미연결별칭")
+            && one.as_array().map(Vec::len) == Some(1),
+        &got,
+    );
+}
+
 fn test_relink_all(c: &Core, ck: &mut Checks) {
     // 규칙을 바꾸기 전에 쓴 글처럼: 연결 없이 본문만 있는 글, 이름을 바꾸고 별칭을 남기지 않은 노트
     let book = id(&o(c, "note", "다시 잇기 책", json!({})));
@@ -1339,6 +1370,7 @@ fn foundation_db() {
         ("test_rename_keeps_links", test_rename_keeps_links),
         ("test_relink_all", test_relink_all),
         ("test_name_find", test_name_find),
+        ("test_unlinked_mentions", test_unlinked_mentions),
         ("test_update_item_project", test_update_item_project),
         ("test_update_project_type_and_subkind", test_update_project_type_and_subkind),
         ("test_put_type_cas", test_put_type_cas),

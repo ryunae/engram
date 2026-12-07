@@ -203,6 +203,7 @@ mod tests {
         "/resolve",
         "/links",
         "/names",
+        "/unlinked",
         "/journal",
         "/changes",
         "/activity",

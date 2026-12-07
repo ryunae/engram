@@ -16,6 +16,26 @@ pub(super) fn merged(start: Vec<(&str, Value)>, c: &Changes) -> Value {
     Value::Dict(out)
 }
 
+/// 미연결 언급 잇기(`mlink`). 읽은 본문에서 이름(`mention`)을 링크 없이 적은 첫 자리를 `[[name]]` 으로 바꾼 본문만 보낸다.
+/// 바꿀 자리가 없거나 화면에서 고칠 수 없는 긴 본문이면 `no_mention`. 화면이 본 판과 다르면 `version_conflict`.
+pub fn mention_link(mut e: Edit, item: &Value, _types: &Value) -> E<Edit> {
+    let name = s_of(entry(&e.changes, "mention")?)?.to_owned();
+    if !crate::pages::whole_body(item)? {
+        return Err(Refused::new("no_mention").into());
+    }
+    let body = match get(item, "body")? {
+        Value::Str(b) => b.as_str(),
+        _ => "",
+    };
+    // 그새 판이 바뀌었으면 바꿀 자리를 새 본문에서 다시 고르지 않는다(같은 본문이면 API 가 판을 보지 않고 그대로 두므로 여기서 막는다)
+    if !same(get(item, "version")?, &e.version) {
+        return Err(Refused::new("version_conflict").into());
+    }
+    let Some(next) = crate::mdhtml::mention_spot(body, &name) else { return Err(Refused::new("no_mention").into()) };
+    e.changes = [("body".to_owned(), Value::Str(next))].into_iter().collect();
+    Ok(e)
+}
+
 /// 노트 옛 판의 「이 판으로 되돌리기」. 본문만 `to` 판의 것으로 바꾼다. 옛 본문은 API 가 DB 에서 읽어 넣는다.
 /// 화면이 본 판과 다르면 version_conflict 로 아무것도 바꾸지 않는다.
 pub(super) fn body_back(e: &Edit, owner: &str) -> R<Api> {

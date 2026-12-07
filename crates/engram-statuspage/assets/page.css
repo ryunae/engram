@@ -1073,8 +1073,8 @@ form.iedit.doc{margin:0;gap:var(--sp-2)}
 main details.props{margin:0}
 main details.props>summary{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-2);min-height:var(--ctl);margin:0;font-size:var(--fs-s);font-weight:400;color:var(--text-2)}
 details.props>summary>.m:empty{display:none}
-details.props>summary::before{content:"";flex:none;width:6px;height:6px;margin:0 var(--sp-1) 0 2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform var(--t-normal) var(--ease)}
-details.props[open]>summary::before{transform:rotate(45deg)}
+details.props>summary::before,details.umen>summary::before{content:"";flex:none;width:6px;height:6px;margin:0 var(--sp-1) 0 2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform var(--t-normal) var(--ease)}
+details.props[open]>summary::before,details.umen[open]>summary::before{transform:rotate(45deg)}
 details.props .ar{font-size:var(--fs-xs);padding:0 .45em;border:1px solid var(--line-2);border-radius:var(--r-s);white-space:nowrap}
 details.props>.pbox{display:grid;gap:var(--sp-1);padding:var(--sp-2) 0 var(--sp-3);border-bottom:1px solid var(--line-1)}
 details.props>.pbox>.areas{margin:0}
@@ -1092,6 +1092,16 @@ details.toc>ol>li.t2>a{padding-left:calc(var(--sp-2) + 1em)}
 details.toc>ol>li.t3>a{padding-left:calc(var(--sp-2) + 2em);color:var(--text-2)}
 .md :is(h3,h4,h5,h6)[id]{scroll-margin-top:4.5em}
 /* 백링크 문맥(item.rs link_li): 상대 노트에서 이 노트를 부른 줄. 연결 줄 아래 흐린 글 한 줄, 길면 두 줄에서 자른다 */
+/* 미연결 언급(item.rs umen_box, edit.js): 연결 아래 접힌 칸. 줄마다 제목, "연결" 단추, 그 줄의 문맥 */
+main details.umen{margin:var(--sp-3) 0 0;border-top:1px solid var(--line-1)}
+main details.umen>summary{display:flex;align-items:center;gap:var(--sp-1);list-style:none;min-height:var(--ctl);font-size:var(--fs-s);color:var(--text-2);cursor:pointer}
+details.umen>summary::-webkit-details-marker{display:none}
+details.umen>ul{list-style:none;margin:0;padding:0}
+details.umen>ul>li{padding:var(--sp-1) 0;border-bottom:1px solid var(--line-3)}
+details.umen .uhead{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)}
+details.umen .uhead>a{overflow-wrap:anywhere}
+details.umen .uhead>button{flex:none}
+details.umen>p.said:empty{display:none}
 li>.ctx{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:2px;font-size:var(--fs-s);color:var(--text-2);overflow-wrap:anywhere}
 form.iedit.doc>.said:empty{display:none}
 .doc .val.md,form.iedit.doc .docbody>textarea{font-size:var(--fs-read);line-height:var(--lh-read)}
