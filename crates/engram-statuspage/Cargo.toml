@@ -12,6 +12,11 @@ path = "src/main.rs"
 name = "engram-restore-check"
 path = "src/restore_check.rs"
 
+# 노트 공유 링크의 공개 쪽. 화면 서버와 따로 돈다(share_server.rs 머리 설명)
+[[bin]]
+name = "engram-share"
+path = "src/share_server.rs"
+
 [features]
 # 시험 전용: 시계·상태 파일, 루프백 tailnet 포트, --calls. 릴리스에는 넣지 않는다.
 testing = ["manuscript", "work", "agent", "ledger"]
@@ -27,7 +32,7 @@ ledger = []
 base64 = "0.22"
 engram-cli = { path = "../engram-cli", default-features = false }
 engram-compile = { path = "../engram-compile", optional = true }
-engram-core = { path = "../engram-core" }
+engram-core = { path = "../engram-core", features = ["db"] }
 flate2 = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }

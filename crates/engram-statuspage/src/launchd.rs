@@ -40,6 +40,8 @@ pub const JOBS: &[Job] = &[
     Job { name: "engram", title: "API 서버", toggle: false, change: Change::No },
     Job { name: "engram-statuspage", title: "화면 서버", toggle: false, change: Change::No },
     Job { name: "engram-models", title: "모델 서버", toggle: false, change: Change::No },
+    // 공유 링크 공개 쪽. 끄면 모든 공유 링크가 바로 안 열린다(급히 막는 스위치)
+    Job { name: "engram-share", title: "공유 링크 서버", toggle: true, change: Change::No },
     Job { name: "pg-watchdog", title: "DB 감시", toggle: false, change: Change::No },
     Job { name: "engram-dump", title: "백업", toggle: false, change: Change::No },
     Job { name: "engram-prune", title: "오래된 기록 정리", toggle: false, change: Change::No },
