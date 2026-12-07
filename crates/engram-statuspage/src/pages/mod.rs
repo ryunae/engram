@@ -641,6 +641,13 @@ pub(crate) fn grp(name: &str, meta: &str, side: &str, body: &str, open: bool, at
     )
 }
 
+/// 목록 안 묶음 머리(`.ghead`): 굵은 이름, 회색 한 줄, 오른쪽 값. 접지 않는 묶음(날짜별 목록 등)의 머리다.
+/// 머리 위 선은 --line-1, 그 아래 줄 사이는 --line-3 이라 묶음 경계가 줄 경계보다 진하다. `meta`·`side` 는 이미 그린 조각이다.
+#[cfg(feature = "ledger")]
+pub(crate) fn ghead(name: &str, meta: &str, side: &str) -> String {
+    format!(r#"<div class="ghead"><span class="gw"><b>{}</b><small>{meta}</small></span><span class="gs">{side}</span></div>"#, e(name))
+}
+
 /// 줄 아래 고치기(`.rowfix`): 한 줄 요약(날짜, 굵은 이름과 회색 한 줄, 오른쪽 금액)을 누르면 그 줄 바로 아래에 `body` 가 펼쳐진다.
 /// 묶음(`grp`) 안에 쌓아 쓴다. `meta`·`amount`·`body` 는 이미 그린 조각, `attrs` 는 앞에 빈칸을 둔 속성 조각이다.
 #[cfg(feature = "ledger")]

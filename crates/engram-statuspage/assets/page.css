@@ -1268,6 +1268,13 @@ main details.rowfix{margin:0;border-top:1px solid var(--line-3)}
 details.grp>.gb>details.rowfix:first-child{border-top:0}
 details.rowfix>.rb{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3);padding:var(--sp-3);border-radius:var(--r-m);background:var(--fill-0)}
 @media (hover:hover){:is(details.grp,details.rowfix)>summary:hover b{text-decoration:underline;text-underline-offset:3px}}
+/* 목록 안 묶음 머리(pages/mod.rs ghead): 접지 않는 묶음. 머리 위 선 --line-1 > 그 아래 줄 사이 --line-3 */
+.ghead{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:var(--sp-2);margin-top:var(--sp-3);padding:var(--sp-3) 0 var(--sp-1);border-top:1px solid var(--line-1)}
+.ghead:first-child{margin-top:0;border-top:0}
+.ghead .gw{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--sp-2);min-width:0}
+.ghead b{font-weight:600}
+.ghead small{color:var(--text-2);font-size:var(--fs-xs)}
+.ghead .gs{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 /* 노트 공유 칸 */
 .share .snew{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3)}
 .share .snew label{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-s)}

@@ -284,6 +284,35 @@ fn totals(income: i128, expense: i128, before: Option<(i128, i128, &str)>) -> St
     ])
 }
 
+/// 이 달 내역을 날짜별로 묶는다(받은 순서 그대로, 같은 날이 이어지면 한 묶음). 머리는 날짜와 요일, 건수, 그날 오간 돈(이체 뺌)이다.
+fn day_groups(txns: &[Value]) -> R<String> {
+    let mut out = String::new();
+    let mut i = 0;
+    while i < txns.len() {
+        let day = sk(&txns[i], "date");
+        let mut j = i;
+        while j < txns.len() && sk(&txns[j], "date") == day {
+            j += 1;
+        }
+        let these = &txns[i..j];
+        let mut sum = 0;
+        for t in these {
+            let r = row_of(t)?;
+            if !r.transfer && sk(t, "state") != "void" {
+                sum += r.amount;
+            }
+        }
+        let label = match Date::of(day) {
+            Ok(d) => format!("{}월 {}일 {}", d.m, d.d, weekday_of(d)),
+            Err(_) => day.to_owned(),
+        };
+        let rows: String = these.iter().map(|t| txn_li(t, "", "")).collect::<R<Vec<_>>>()?.concat();
+        out += &format!(r#"{}<ul class="ltxs">{rows}</ul>"#, ghead(&label, &format!("{}건", these.len()), &signed(sum)));
+        i = j;
+    }
+    Ok(if out.is_empty() { out } else { format!(r#"<div class="ldays">{out}</div>"#) })
+}
+
 /// 입력 화면: 이 달의 합계, 적기 칸, 이 달 거래. `prev` 는 지난달 합계(`total`)를 든 답이다.
 /// 보는 달이 이번 달이면 `prev` 는 지난달의 같은 날까지라, 비교 줄에 "이맘때"를 적는다. 지난달에 수입도 지출도 없으면 견주지 않는다.
 #[allow(clippy::too_many_arguments)]
@@ -314,12 +343,8 @@ pub fn ledger_home(
         if today.iso().starts_with(month) { " 이맘때" } else { "" }
     );
     let before = before.filter(|b| *b != (0, 0)).map(|(i, x)| (i, x, base.as_str()));
-    let list: Vec<String> = items(txns)?.iter().map(|t| txn_li(t, "", "")).collect::<R<_>>()?;
-    let list = if list.is_empty() {
-        r#"<p class="m">이번 달 내역이 없어요</p>"#.to_owned()
-    } else {
-        format!(r#"<ul class="ltxs">{}</ul>"#, list.concat())
-    };
+    let list = day_groups(items(txns)?)?;
+    let list = if list.is_empty() { r#"<p class="m">이번 달 내역이 없어요</p>"#.to_owned() } else { list };
     let waiting_note = if waiting > 0 {
         format!(r#"<p class="lnote"><a href="/ledger/review">검토할 내역 {waiting}건</a>이 있어요.</p>"#)
     } else {
@@ -561,15 +586,21 @@ pub fn ledger_txn(t: &Value, accounts: &Value, entities: &Value, waiting: usize)
         "posted" => "확정",
         _ => "취소",
     };
-    let mut facts = vec![("날짜", format!("{} {}", sk(t, "date"), sk(t, "time")).trim().to_owned()), ("상태", state_name.to_owned())];
+    let amount = if r.transfer { format!(r#"<span class="amt zero">{}</span>"#, won(r.amount)) } else { signed(r.amount) };
+    let mut top = vec![
+        ("금액", amount),
+        ("날짜", e(format!("{} {}", sk(t, "date"), hour_min(sk(t, "time"))).trim())),
+        ("상태", state_name.to_owned()),
+    ];
     if state != "void" {
         let shown = match review {
             "needs_review" => "필요",
             "unverified" => "확인 못 함",
             _ => "완료",
         };
-        facts.push(("검토", shown.to_owned()));
+        top.push(("검토", shown.to_owned()));
     }
+    let mut facts: Vec<(&str, String)> = Vec::new();
     for (k, name) in [("counterparty", "거래처"), ("memo", "메모"), ("void_reason", "취소 사유")] {
         if !sk(t, k).is_empty() {
             facts.push((name, sk(t, k).to_owned()));
@@ -579,6 +610,7 @@ pub fn ledger_txn(t: &Value, accounts: &Value, entities: &Value, waiting: usize)
         facts.push(("원래 거래", format!("#{a}")));
     }
     let facts: String = facts.iter().map(|(k, v)| format!("<dt>{k}</dt><dd>{}</dd>", e(v))).collect();
+    let facts = if facts.is_empty() { String::new() } else { format!(r#"<dl class="lfacts">{facts}</dl>"#) };
     let mut lines = String::new();
     for l in items(get(t, "lines")?).unwrap_or(&[]) {
         let a = nk(l, "amount");
@@ -621,18 +653,26 @@ pub fn ledger_txn(t: &Value, accounts: &Value, entities: &Value, waiting: usize)
     let acts = match state {
         "draft" => r#"<p class="acts"><button type="button" data-act="post">확정</button><button type="button" data-act="discard">삭제</button></p>"#.to_owned(),
         "posted" => format!(
-            r#"<p class="acts">{}<button type="button" data-act="fix">수정</button></p><form class="lvoid"><label>취소 사유<input name="reason" maxlength="200" required></label><button type="submit">거래 취소</button></form>"#,
-            if review == "needs_review" { r#"<button type="button" data-act="ok">확인</button>"# } else { r#"<button type="button" data-act="recheck">검토 필요로 표시</button>"# }
+            r#"<p class="acts">{}<button type="button" data-act="fix">수정</button></p>{}"#,
+            if review == "needs_review" { r#"<button type="button" data-act="ok">확인</button>"# } else { r#"<button type="button" data-act="recheck">검토 필요로 표시</button>"# },
+            grp(
+                "거래 취소",
+                "취소한 거래는 통계에서 빠지고 기록은 남아요",
+                "",
+                r#"<form class="lvoid"><label>취소 사유<input name="reason" maxlength="200" required></label><button type="submit">거래 취소</button></form>"#,
+                false,
+                r#" data-void="1""#
+            )
         ),
         _ => String::new(),
     };
     let title = [sk(t, "counterparty"), sk(t, "memo")].into_iter().find(|s| !s.is_empty()).unwrap_or(&r.what).to_owned();
     Ok(format!(
-        r#"{}<div class="lsheet fields ltxn" data-picks="{}"><section class="card"><h2>{} {}</h2><dl class="lfacts">{facts}</dl><div class="scroll"><table class="llines"><thead><tr><th>계정</th><th class="num">차변</th><th class="num">대변</th><th>개인/사업</th></tr></thead><tbody>{lines}</tbody></table></div><div class="lbox" data-id="{id}" data-ver="{}" data-lines="{}">{acts}<p class="msg" role="status"></p></div></section><section class="card"><h2>영수증</h2>{receipts}<div class="lbox" data-id="{id}">{upload}<p class="msg" role="status"></p></div></section></div>"#,
+        r#"{}<div class="lsheet fields ltxn" data-picks="{}"><section class="card"><h2>{}</h2>{}{facts}<h3 class="lh3">줄</h3><div class="scroll"><table class="llines"><thead><tr><th>계정</th><th class="num">차변</th><th class="num">대변</th><th>개인/사업</th></tr></thead><tbody>{lines}</tbody></table></div><div class="lbox" data-id="{id}" data-ver="{}" data-lines="{}">{acts}<p class="msg" role="status"></p></div></section><section class="card"><h2>영수증</h2>{receipts}<div class="lbox" data-id="{id}">{upload}<p class="msg" role="status"></p></div></section></div>"#,
         head("", waiting),
         picks_json(accounts, entities)?,
         e(&title),
-        if r.transfer { format!(r#"<span class="amt zero">{}</span>"#, won(r.amount)) } else { signed(r.amount) },
+        sumline(&top, ""),
         str_of(get(t, "version")?),
         lines_attr(t)?,
     ))
