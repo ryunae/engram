@@ -1277,6 +1277,7 @@ fn render_in(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool, mark: &str, head
 
 /// 고칠 수 있는 노트 본문 전체. `render` 와 같되 맨 바깥 할 일 상자를 누를 수 있다(`data-line` 은 원문 줄).
 /// 쪽으로 나뉘거나 잘린 본문에는 쓰지 않는다. 줄 번호가 원문과 어긋난다.
+#[cfg(any(feature = "manuscript", test))] // 원고 장면만 쓴다. 노트 화면은 제목 id 를 다는 `render_live_doc`
 pub fn render_live(text: &str, wiki: Wiki<'_>) -> String {
     let lines: Vec<String> = text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect();
     blocks_html(&lines, wiki, 0, None, None, true, None)
