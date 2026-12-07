@@ -59,10 +59,10 @@ pub fn need(method: &str, path: &str) -> &'static str {
     }
 }
 
-/// owner 는 모든 범위를, write 는 work 를 품는다. ledger 같은 모듈 전용 범위는 owner 말고는 아무것도 품지 않는다.
+/// owner 는 모든 범위를, write 는 work 를, ledger_owner 는 ledger 를 품는다. 그 밖의 모듈 전용 범위는 owner 말고는 아무것도 품지 않는다.
 pub fn allows(scopes: &[String], need: &str) -> bool {
     let has = |s: &str| scopes.iter().any(|x| x == s);
-    has("owner") || has(need) || (need == "work" && has("write"))
+    has("owner") || has(need) || (need == "work" && has("write")) || (need == "ledger" && has("ledger_owner"))
 }
 
 /// 범위 검사. 토큰이 있으면 그 범위가 `need` 를 품어야 하고(403 token_scope), 없으면 모듈 전용 범위(ledger·owner)만

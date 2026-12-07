@@ -109,10 +109,10 @@ A token is made per bot label with a set of scopes, and the bot passes it throug
 engram-token --config config/engram.toml --new mybot --scope read,work --out <file>
 ```
 
-- Scopes are `read`, `work`, `write`, `owner`, `ledger` and `ledger_inbox`. The owner scope is issued only to the configured `owner_actor`.
+- Scopes are `read`, `work`, `write`, `owner`, `ledger`, `ledger_inbox` and `ledger_owner`. The owner scope is issued only to the configured `owner_actor`.
 - When a token is present, the API takes the actor and scopes from the token, not from the request body.
 - With `engram_require_token = true`, a write without a token is 401 `token_required`.
-- A module can define its own scope for its routes. A bot that only files statement lines for the ledger gets `ledger_inbox` alone: it can add inbox rows and can neither read the ledger nor create drafts.
+- A module can define its own scope for its routes. A bot that only files statement lines for the ledger gets `ledger_inbox` alone: it can add inbox rows and can neither read the ledger nor create drafts. A bot the owner trusts with bookkeeping gets `ledger_owner`: it accepts inbox rows, posts, sets opening balances and locks months under its own name; voids, unlocks and migrations stay with the owner.
 - A bot on another device connects inside the tailnet: `tailscale serve` forwards the `/api` path to this Mac's 127.0.0.1:8765 and the bot uses its token. There is no path from the public internet.
 - `--list` and `--revoke <id>` show and cut tokens. Rejected writes are kept in a rejection ledger without their values: who, when and why only (`engram-cli rejects`).
 

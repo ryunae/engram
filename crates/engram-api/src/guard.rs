@@ -166,6 +166,16 @@ impl App {
         }
     }
 
+    /// 장부를 맡은 봇(ledger_owner 범위)도 하는 장부 쓰기. 범위는 `http::serve` 가 이미 봤다: 토큰 없이는 오지 못하고
+    /// (`module::needs_token`), 토큰은 ledger_owner 나 owner 를 품어야 한다. 본문의 actor 는 토큰의 이름표다(`token::stamp`).
+    /// 그래서 여기서는 소유자가 정해져 있는지만 본다. 설정에 소유자가 없으면 아무도 못 한다(`owner` 와 같다).
+    pub fn keeper(&self, d: &D) -> Result<String, Fail> {
+        match self.owner_actor() {
+            Some(name) if !name.is_empty() => self.writer(d),
+            _ => Err(reject("not_owner")),
+        }
+    }
+
     /// 쓰기 본문의 `via`. 없으면 빈 글(트리거가 direct). 있으면 같은 트랜잭션의 `set_config`.
     pub fn via_prefix(&self, actor: &str, d: &D) -> Result<String, Fail> {
         let require = require_via(&self.raw).map_err(crate::fail::bad)?;
