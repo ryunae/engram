@@ -61,18 +61,19 @@ pub const ME: &str = "나";
 pub const ASKED: &str = "내가 시킴";
 pub const RETRO: &str = "회고";
 pub const CANVAS: &str = "캔버스";
-pub const OTHER_KINDS: [&str; 3] = ["client", "repo", "area"]; // /projects 에서 프로젝트 탭 말고 따로 받는 종류
+pub const OTHER_KINDS: [&str; 5] = ["client", "repo", "area", "person", "place"]; // /projects 에서 프로젝트 탭 말고 따로 받는 종류
 pub const HOMES: [&str; 3] = ["project", "client", "repo"];
 /// 사람과 장소(088). 일이 사는 곳이 아니라 @ 로 붙는 이름 있는 행이다
-pub const WHO_KINDS: [&str; 2] = ["person", "place"]; // 일이 사는 곳. 영역은 사는 곳이 아니라 따로 붙인다
+pub const WHO_KINDS: [&str; 2] = ["person", "place"];
 const NO_HOME: &str = "프로젝트 없음";
 const NOTE_TYPES: [&str; 4] = [RETRO, "메모", "지식", "작업일지"];
 const NOTE_CHIPS: [&str; 2] = ["메모", "지식"]; // 회고는 노트 화면이 아니라 /retro 에 있다
 const IMPORT_NOTE_TYPE: &str = "볼트 노트";
 const LONG_BODY: &str = "본문이 길어 화면에서는 수정할 수 없어요. 봇이나 CLI로 수정해 주세요.";
 const SAID: &str = r#"<p class="said" role="status"></p>"#;
-const SUBKINDS: [(&str, &str); 4] = [("project", "프로젝트"), ("area", "영역"), ("client", "거래처"), ("repo", "저장소")];
-/// /projects 의 이름. 프로젝트, 영역, 거래처, 저장소를 다 아우른다(메뉴, 칸, 제목).
+const SUBKINDS: [(&str, &str); 6] =
+    [("project", "프로젝트"), ("area", "영역"), ("client", "거래처"), ("repo", "저장소"), ("person", "사람"), ("place", "장소")];
+/// /projects 의 이름. 프로젝트, 영역, 거래처, 저장소, 사람, 장소를 다 아우른다(메뉴, 칸, 제목).
 pub const KINDS_PAGE: &str = "분류";
 const TASK_STATUSES: [&str; 4] = ["todo", "blocked", "done", "cancelled"];
 const CARRY_SHOW: i128 = 1;
@@ -93,7 +94,7 @@ pub fn effort_name(m: &str) -> &str {
     EFFORT_NAMES.iter().find(|s| s.0 == m).map_or(m, |s| s.1)
 }
 
-pub const NAV_ICONS: [(&str, &str); 16] = [
+pub const NAV_ICONS: [(&str, &str); 17] = [
     ("/", "layout-dashboard"),
     ("/inbox", "inbox"),
     ("/tasks", "list-todo"),
@@ -103,6 +104,7 @@ pub const NAV_ICONS: [(&str, &str); 16] = [
     ("/tags", "tag"),
     ("/write", "book-open"),
     ("/projects", "folder"),
+    ("/people", "users"),
     ("/canvas", "layout-grid"),
     ("/dev", "git-branch"),
     ("/routines", "repeat"),
@@ -468,7 +470,13 @@ pub fn who_attr(projects: &Value) -> R<String> {
 
 /// 할 일 더하기 칸. project 가 있으면(프로젝트 페이지) +이름 없이 쓴 할 일이 그 프로젝트로 간다.
 fn add_form(day: Option<&str>, today: Date, projects: &Value, project: Option<&Value>) -> R<String> {
+    // 사람, 장소는 일이 사는 곳이 아니다. 그 페이지에서 더한 일은 사는 곳 없이 그 사람(장소)에 잇는다(edit.js 의 data-wname)
+    let who = match project {
+        Some(p) => WHO_KINDS.iter().any(|k| is(get(p, "subkind").unwrap_or(&Value::Null), k)),
+        None => false,
+    };
     let label = match project {
+        Some(p) if who => format!("이 {} 이어진 할 일 추가", if is(get(p, "subkind")?, "place") { "장소와" } else { "사람과" }),
         Some(p) => format!("이 {}에 할 일 추가", if is(get(p, "subkind")?, "area") { "영역" } else { "프로젝트" }),
         None if day.is_some_and(|d| !d.is_empty()) => "할 일 추가 | 내일 +프로젝트".to_owned(),
         None => format!("{INBOX}에 추가"),
@@ -482,6 +490,7 @@ fn add_form(day: Option<&str>, today: Date, projects: &Value, project: Option<&V
     }
     known += &who_attr(projects)?;
     let pin = match project {
+        Some(p) if who => format!(r#" data-wname="{}""#, es(p, "name")?),
         Some(p) => format!(r#" data-pid="{}" data-pname="{}""#, id_of(p, "id")?, es(p, "name")?),
         None => String::new(),
     };

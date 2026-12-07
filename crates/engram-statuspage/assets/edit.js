@@ -62,7 +62,7 @@ for(const r of all(`li[data-id="${li.dataset.id}"]`)){const[g,t,m]=r.children;r.
 if(g.matches("button.tick")){g.textContent="";g.dataset.op="reopen";g.setAttribute("aria-label","다시 열기")}else g.textContent=DROP[0];
 if(ch.title)t.textContent=ch.title;m.className="badge";m.textContent=DROP[1]}},
 add=async(f,pick)=>{const i=q(f,"input"),v=i.value.trim();if(!v||f.busy)return;const names=known(f);if(pick)names.add(nm(pick));
-const r=read(v,f.dataset.today,names,known(f,"areas"),whoSet(f));if(pick&&nm(r.proj??"")!==nm(pick)){r.proj=pick;r.inbox=false}const as=plain(r,v);
+const r=pin(f,read(v,f.dataset.today,names,known(f,"areas"),whoSet(f)));if(pick&&nm(r.proj??"")!==nm(pick)){r.proj=pick;r.inbox=false}const as=plain(r,v);
 if(!r.title)return say(f,"no_title");const day=r.day??(f.dataset.day||null);f.rid||=hex();hold(f,1);
 const own=!r.proj&&!r.inbox&&f.dataset.pid;
 const body={op:"add",request_id:f.rid,title:r.title,...(day&&{day}),...(r.proj&&{project:r.proj}),...(r.inbox&&{project_id:null}),...(own&&{project_id:+own}),...(r.tags.length&&{tags:r.tags}),...(r.areas.length&&{areas:r.areas}),...(r.with.length&&{with:r.with}),...(!as&&{text:v})},[c,b]=await call("/edit",body);
@@ -186,7 +186,7 @@ if(left)osoon();else osoon.n=-1},
 // 쓰는 동안은 잠깐 쉬었다가 적고, 화면이 가려지거나 떠날 때는 바로 적는다. 저장되거나 취소하면 지운다. 14일 넘은 것과 40개를 넘는 옛것은 치운다.
 // 다시 열었을 때 남은 글이 저장된 글과 다르면 칸에 바로 넣지 않고 「이어 쓰기 / 버리기」를 묻는다(앞이 저장된 글과 같으면 끝 40자를, 아니면 앞 40자를 보여 준다). 쓰기 시작할 때의 글과 지금 저장된 글이 다르면
 // (그사이 다른 곳에서 바뀜) 그렇다고 알린다. 새 노트·작업일지 칸은 저장된 글이 없으니 바로 넣는다. localStorage 가 없으면(가짜 DOM 시험) 아무 일도 안 한다
-DK="engram:draft:",DWAIT=400,DDAYS=14,DMAX=40,DLEN=200000,DNAME={title:"제목",pname:"이름",body:"본문",summary:"요약",tag_list:"태그"},
+DK="engram:draft:",DWAIT=400,DDAYS=14,DMAX=40,DLEN=200000,DNAME={title:"제목",pname:"이름",body:"본문",summary:"요약",memo:"메모",tag_list:"태그"},
 DBACK="이 기기에 남아 있던 글을 불러왔어요. 필요 없으면 지워 주세요.",dts=new Map,
 store=()=>{try{return typeof localStorage==="object"&&localStorage||null}catch{return null}},
 dkey=x=>{if(!store()||!x?.matches?.("textarea,input[type=text]"))return null;const f=x.closest("form"),id=f?.dataset.id;
@@ -398,7 +398,8 @@ newWho=async(f,b)=>{const name=b.dataset.name,kind=b.dataset.new;if(f.busy)retur
 const[c,r]=await call("/edit",{op:"pnew",request_id:hex(),pname:name,subkind:kind});hold(f,0);
 if(c===200){f.dataset.who=JSON.stringify([[name,kind],...whos(f)]);return fit(f,name,kind)}
 if(r?.error==="alias_taken"){const s=q(f,".said");if(s)s.textContent=SAY.who_taken;const i=q(f,"input"),t=token(i);if(t){i.value=i.value.slice(0,t.start)+"@"+name+" "+i.value.slice(t.end);i.focus()}return}told(f,c,r)},
-look=f=>{hints(f);const v=q(f,"input").value.trim(),r=v&&read(v,f.dataset.today,known(f),known(f,"areas"),whoSet(f)),p=q(f,".parse");if(!p)return;
+pin=(f,r)=>{const w=f.dataset.wname;if(r&&w&&!r.with.includes(w))r.with.push(w);return r},
+look=f=>{hints(f);const v=q(f,"input").value.trim(),r=v&&pin(f,read(v,f.dataset.today,known(f),known(f,"areas"),whoSet(f))),p=q(f,".parse");if(!p)return;
 p.textContent=!v||plain(r,v)?"":r.title?`Enter로 추가 '${r.title}' | ${line(r.proj||r.inbox?r:{...r,proj:f.dataset.pname},r.day??(f.dataset.day||null))}`:SAY.no_title},
 mk=(li,on)=>{li.classList.toggle("sel",on);const t=q(li,"button.tick");t.setAttribute("aria-label","선택");t.setAttribute("aria-pressed",String(on))},
 pick=li=>mk(li,!li.classList.contains("sel")),

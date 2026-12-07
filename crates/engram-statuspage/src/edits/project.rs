@@ -11,6 +11,7 @@ pub(super) fn project_set(e: &Edit, owner: &str) -> R<Api> {
             "status" => "status",
             "due" => "day",
             "summary" => "body",
+            "props" => "props",
             k => return Err(crash(format!("KeyError: {k}"))),
         };
         changes.insert(to.to_owned(), v.clone());
@@ -25,6 +26,31 @@ pub(super) fn project_set(e: &Edit, owner: &str) -> R<Api> {
             ("changes", Value::Dict(changes)),
         ]),
     ))
+}
+
+/// 사람, 장소 페이지의 「소속」(행 번호)과 「메모」: 그 틀 칸만 바꿔 props 를 통째로 보낸다(PUT /item 의 props 는 갈아 끼운다).
+/// 빈 값은 칸을 뺀다. 읽은 판과 보낸 판이 다르면 서버가 version_conflict 로 막으므로 그새 바뀐 다른 칸을 덮지 않는다.
+pub fn for_org(mut e: Edit, item: &Value, _types: &Value) -> E<Edit> {
+    let asked: Vec<(&str, Value)> = [("org", crate::pages::ORG), ("memo", crate::pages::MEMO)]
+        .into_iter()
+        .filter_map(|(k, name)| e.changes.shift_remove(k).map(|v| (name, v)))
+        .collect();
+    if asked.is_empty() {
+        return Ok(e);
+    }
+    let mut props = match get(item, "props")? {
+        Value::Dict(m) => m.clone(),
+        _ => IndexMap::new(),
+    };
+    for (name, v) in asked {
+        if matches!(&v, Value::Null) || is(&v, "") {
+            props.shift_remove(name);
+        } else {
+            props.insert(name.to_owned(), v);
+        }
+    }
+    e.changes.insert("props".to_owned(), Value::Dict(props));
+    Ok(e)
 }
 
 /// /projects 의 「새 프로젝트」. 상태는 API 가 그 종류의 첫 상태(계획중)로 채운다.

@@ -3,11 +3,16 @@
 use super::*;
 
 const REVIEW_DAYS: i64 = 14;
+/// 사람 틀(088)의 소속 칸 이름. 값은 거래처나 프로젝트 행 번호다.
+pub(crate) const ORG: &str = "소속";
+/// 사람, 장소 틀(088)의 메모 칸 이름.
+pub(crate) const MEMO: &str = "메모";
 /// 프로젝트 화면이 받는 변경 기록 줄 수.
 pub const CHANGES_ASKED: i128 = 20;
 const REVIEW_ACTS: [(&str, &str); 3] = [("keep", "계속"), ("hold", "보류"), ("finish", "완료")];
 const STAGES: [&str; 5] = ["계획중", "진행중", "완료", "보류", "보관"];
 const SHELVED: [(&str, &str, &[&str]); 2] = [("paused", "보류", &["보류"]), ("ended", "완료/보관", &["완료", "보관"])];
+const WHO_SHELVED: [(&str, &str, &[&str]); 1] = [("ended", "보관", &["보관"])];
 
 fn head_rows(p: &Value) -> R<Vec<String>> {
     // 종류는 늘 보이고, 나머지는 값이 있을 때만 줄을 낸다. 이름·상태·마감·요약은 바로 고치는 칸이다
@@ -76,16 +81,21 @@ pub(super) fn work_count(work: &Value, k: &str) -> R<usize> {
 pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>, work: &Value) -> R<String> {
     let p = at(d, "project")?;
     let area = is(at(p, "subkind")?, "area"); // 영역은 이어진 프로젝트 안의 일까지 모으니 어느 프로젝트의 일인지 보인다
+    // 사람, 장소 페이지: 이어진 일은 여러 프로젝트의 일이라 어느 프로젝트인지 보이고, 영역, 캔버스, 작업일지 칸이 없다
+    let who = WHO_KINDS.iter().any(|k| is(at(p, "subkind").unwrap_or(&Value::Null), k));
+    let place = is(at(p, "subkind")?, "place");
+    let names = get(d, "names")?;
     let board: IndexMap<String, &Value> = work_list(work, "items")?.iter().map(|r| Ok((str_of(at(r, "id")?), r))).collect::<R<_>>()?;
     let mut open_rows = Vec::new();
     for s in ["todo", "blocked"] {
         for it in items(at(d, s)?)? {
             let got = board.get(&str_of(at(it, "id")?)).copied().unwrap_or(&Value::Null);
-            open_rows.push(project_task(it, s, area, got)?);
+            open_rows.push(project_task(it, s, area || who, got)?);
         }
     }
-    let shut =
-        |k: &str, status: &str| items(at(d, k)?)?.iter().map(|it| project_task(it, status, area, &Value::Null)).collect::<R<Vec<_>>>();
+    let shut = |k: &str, status: &str| {
+        items(at(d, k)?)?.iter().map(|it| project_task(it, status, area || who, &Value::Null)).collect::<R<Vec<_>>>()
+    };
     let (done_rows, drop_rows) = (shut("done", "done")?, shut("cancelled", "cancelled")?);
     let mut fold = String::new();
     if !done_rows.is_empty() || !drop_rows.is_empty() {
@@ -97,7 +107,6 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
             log(&drop_rows, "")
         );
     }
-    let names = get(d, "names")?;
     let add = match today {
         Some(t) => add_form(None, t, names, Some(p))?,
         None => String::new(),
@@ -108,7 +117,11 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
         let day = at(it, "day")?;
         note_li(it, owner, if truthy(day) { Some(cli::md(day)?) } else { None })
     };
-    let links = shown_links(at(d, "links")?, &[])?;
+    // 본문에서 이 행을 언급한 글은 「언급된 글」에 따로 모은다. 최근에 언급한 것이 위다
+    let (mut said, links): (Vec<_>, Vec<_>) = shown_links(at(d, "links")?, &[])?
+        .into_iter()
+        .partition(|(x, arrow)| *arrow == "&lt;-" && get(x, "kind").is_ok_and(|k| is(k, "mention")));
+    said.reverse();
     let changes = at(d, "changes")?;
     // 화면은 최근 CHANGES_ASKED 줄까지만 받는다. 꽉 찼으면 더 있을 수 있으니 전체 수처럼 읽히지 않게 「최근」을 붙인다
     let n = cli::len(changes)?;
@@ -124,38 +137,57 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
     let rows = head_rows(p)?;
     let id = at(p, "id")?;
     let split = rows.len().min(1);
-    let area_part = if area {
+    let area_part = if area || who {
         String::new()
     } else {
         let names = if truthy(names) { cli::get_key(names, "area")? } else { None };
         area_box(p, names.unwrap_or(&Value::List(Vec::new())))?
     };
     let (n_done, n_todo, n_blocked) = (cli::len(at(d, "done")?)?, cli::len(at(d, "todo")?)?, cli::len(at(d, "blocked")?)?);
+    let canvas = if who {
+        String::new()
+    } else {
+        format!(r#"<p><a class="go" href="/canvas/{}">{}</a></p>"#, str_of(id), go_label("캔버스로 보기 >"))
+    };
+    let orgs = if is(at(p, "subkind")?, "person") { Some(org_choices(names)?) } else { None };
     let info = format!(
-        r#"{}{}{}{area_part}{}<p><a class="go" href="/canvas/{}">{}</a></p>"#,
+        r#"{}{}{}{area_part}{}{canvas}"#,
         progress_line(n_done, n_todo, n_blocked, at(p, "due")?, today)?,
         kv(&rows[..split]),
-        pedit_form(p, &statuses_of(p, types)?)?,
+        pedit_form_at(p, &statuses_of(p, types)?, who, orgs.as_deref())?,
         kv(&rows[split..]),
-        str_of(id),
-        go_label("캔버스로 보기 >")
     );
     // 큰 제목이 곧 이름 칸이다. 「정보」의 이름 줄은 숨겨 두고, 제목을 누르면 열린다(항목 화면과 같다, edit.js).
-    let mut out = format!(
-        r#"<h1 class="ttl" tabindex="0" role="button" aria-label="이름 수정">{}</h1><div class="sheet">{}{tasks}"#,
-        es(p, "name")?,
-        card("project", "정보", "", &info)
-    );
+    // 사람, 장소는 제목 옆에 상태 알약을 단다(보관하면 @ 후보에서 빠진다)
+    let title = format!(r#"<h1 class="ttl" tabindex="0" role="button" aria-label="이름 수정">{}</h1>"#, es(p, "name")?);
+    let title = if who {
+        let stage = get(p, "stage")?;
+        let lv = if is(stage, "보관") { "m" } else { "ok" };
+        format!(
+            r#"<div class="head">{title}{}</div>"#,
+            pill(lv, &format!("{} | {}", cli::subkind_word(at(p, "subkind")?)?, s_of(at(p, "status")?)?))
+        )
+    } else {
+        title
+    };
+    let mut out = format!(r#"{title}<div class="sheet">{}"#, card("project", "정보", "", &info));
     let events = get(d, "events")?;
-    if truthy(events) {
+    let events = if truthy(events) {
         let rows = items(events)?.iter().map(event_li).collect::<R<Vec<_>>>()?;
-        out += &card("event", "일정", rows.len(), &log(&rows, ""));
-    }
+        card("event", "일정", rows.len(), &log(&rows, ""))
+    } else {
+        String::new()
+    };
+    // 장소는 일정이 먼저다
+    out += &if place { format!("{events}{tasks}") } else { format!("{tasks}{events}") };
+    out += &said_card(&said)?;
     let notes = at(d, "notes")?;
     out += &card("note", "노트", cli::len(notes)?, &listed(items(notes)?, |it| dated(it), "노트가 없어요")?);
-    let journal = at(d, "journal")?;
-    let inner = log_form(id)? + &listed(items(journal)?, |it| dated(it), "작업일지가 없어요")?;
-    out += &card("journal", "최근 작업일지", cli::len(journal)?, &inner);
+    if !who {
+        let journal = at(d, "journal")?;
+        let inner = log_form(id)? + &listed(items(journal)?, |it| dated(it), "작업일지가 없어요")?;
+        out += &card("journal", "최근 작업일지", cli::len(journal)?, &inner);
+    }
     out += &card("note", "연결", links.len(), &listed(&links, |xa| link_li(xa.0, xa.1), "연결이 없어요")?);
     // 되돌릴 수 없는 단추는 매일 보는 머리 칸이 아니라 맨 아래 접힌 칸에 둔다(노트 더보기 메뉴와 같은 원칙)
     Ok(out
@@ -163,6 +195,30 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
             r#"<section class="card changes">{changes}</section><section class="card pwipe"><details id="wipe"><summary>지우기</summary>{}</details></section></div>"#,
             wipe_box(id, "project")?
         ))
+}
+
+/// 「언급된 글」: 본문에 이 행을 [[ ]] 나 @ 로 적은 노트, 작업일지, 할 일. 프로젝트, 영역, 거래처, 사람, 장소 페이지가 같이 쓴다.
+fn said_card(said: &[(&Value, &str)]) -> R<String> {
+    let mut rows = Vec::new();
+    for (x, _) in said {
+        let it = at(x, "item")?;
+        rows.push(format!(r#"<li>{} <span class="m">{}</span></li>"#, item_a(it)?, cli::kind_word(at(it, "kind")?)?));
+    }
+    Ok(card("note", "언급된 글", rows.len(), &listed(&rows, |r| Ok(r.clone()), "언급한 글이 없어요")?))
+}
+
+/// 사람의 소속으로 고를 수 있는 행: 거래처, 프로젝트(이름순). names 는 /projects?subkinds= 의 답이다.
+fn org_choices(names: &Value) -> R<Vec<(String, String)>> {
+    let mut out = Vec::new();
+    for k in ["client", "project"] {
+        let list = if truthy(names) { cli::get_key(names, k)? } else { None };
+        for r in list.map_or(Ok(&[][..]), items)? {
+            if !matches!(get(r, "id")?, Value::Null) {
+                out.push((str_of(at(r, "id")?), s_of(at(r, "name")?)?.to_owned()));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// 프로젝트 머리의 진행 한 줄: 막대, 남은 일과 완료 수, 마감까지 남은 날. 할 일도 마감도 없으면 줄을 내지 않는다.
@@ -249,9 +305,9 @@ pub(super) fn review_card(rows: &Value, today: Date) -> R<String> {
     Ok(card_opt("review", "검토할 프로젝트", stale.len(), &inner, Opt { anchor: "review", ..Opt::default() }))
 }
 
-fn shelved_li(r: &Value) -> R<String> {
+fn shelved_li(r: &Value, again: &str) -> R<String> {
     Ok(format!(
-        r#"<li data-pid="{}"><span></span><span>{}</span>{}<span class="rv"><button type="button" data-rv="resume">다시 진행</button></span></li>"#,
+        r#"<li data-pid="{}"><span></span><span>{}</span>{}<span class="rv"><button type="button" data-rv="resume">{again}</button></span></li>"#,
         id_of(r, "id")?,
         project_a(r)?,
         mark(s_of(at(r, "status")?)?)
@@ -259,14 +315,16 @@ fn shelved_li(r: &Value) -> R<String> {
 }
 
 /// 기본 목록에서 빠진 프로젝트(보류, 완료·보관)를 접어 두고 「다시 진행」으로 되돌린다. every 는 /projects?all=1.
-fn shelved_folds(every: &Value) -> R<String> {
+/// 사람, 장소는 보관 하나만 있고 「다시 활성」이다(every 는 그 종류의 전체 목록).
+fn shelved_folds(every: &Value, who: bool) -> R<String> {
     let mut out = String::new();
-    for (key, label, stages) in SHELVED {
+    let folds: &[(&str, &str, &[&str])] = if who { &WHO_SHELVED } else { &SHELVED };
+    for (key, label, stages) in folds {
         let mut got = Vec::new();
         for r in items(every)? {
             let stage = get(r, "stage")?;
             if !matches!(get(r, "id")?, Value::Null) && stages.iter().any(|s| is(stage, s)) {
-                got.push(shelved_li(r)?);
+                got.push(shelved_li(r, if who { "다시 활성" } else { "다시 진행" })?);
             }
         }
         if !got.is_empty() {
@@ -285,16 +343,25 @@ pub(super) fn pnew_form(kind: &str, word: &str, ty: &str) -> String {
 }
 
 /// 프로젝트 페이지 「정보」의 「고치기」. 바꾼 칸만 보낸다. 상태는 그 틀의 상태(틀이 없으면 공통 단계).
-pub fn pedit_form(p: &Value, statuses: &[String]) -> R<String> {
+/// `who` 면 요약 대신 틀 칸 「메모」를 고친다. `orgs` 가 있으면(사람) 「소속」 고르기 칸을 더한다. 값은 행 번호, 빈 값은 소속 없음이다.
+pub fn pedit_form_at(p: &Value, statuses: &[String], who: bool, orgs: Option<&[(String, String)]>) -> R<String> {
     let status = s_of(at(p, "status")?)?;
     let options: IndexSet<&str> = statuses.iter().map(String::as_str).chain([status]).collect();
     let pick: String =
         options.iter().map(|v| format!("<option{}>{}</option>", if *v == status { " selected" } else { "" }, e(v))).collect();
     let stage = get(p, "stage")?;
-    let tail = if truthy(stage) && !is(stage, status) { format!(" ({})", str_of(at(p, "stage")?)) } else { String::new() };
+    let tail = if !who && truthy(stage) && !is(stage, status) { format!(" ({})", str_of(at(p, "stage")?)) } else { String::new() };
     let name = s_of(at(p, "name")?)?;
     let due = at(p, "due")?;
-    let summary = if truthy(get(p, "summary_cut")?) {
+    // 사람, 장소의 메모는 틀 칸 「메모」다(봇도 같은 칸에 쓴다). 프로젝트는 요약(본문)이다
+    let summary = if who {
+        let props = get(p, "props")?;
+        let memo = match if truthy(props) { cli::get_key(props, MEMO)? } else { None } {
+            Some(Value::Str(m)) => m.clone(),
+            _ => String::new(),
+        };
+        format!(r#"<label>{MEMO} {}<textarea name="memo" rows="3" maxlength="2000" hidden>{}</textarea></label>"#, val(&memo), e(&memo))
+    } else if truthy(get(p, "summary_cut")?) {
         format!(
             r#"<label>요약 <span class="body">{}</span></label><p class="m">{}</p>"#,
             e(s_of(&cli::marked(p, "summary")?)?),
@@ -304,8 +371,21 @@ pub fn pedit_form(p: &Value, statuses: &[String]) -> R<String> {
         let text = text_or(at(p, "summary")?, "")?;
         format!(r#"<label>요약 {}<textarea name="summary" rows="3" maxlength="2000" hidden>{}</textarea></label>"#, val(&text), e(&text))
     };
+    let org = match orgs {
+        Some(list) => {
+            let props = get(p, "props")?;
+            let now = if truthy(props) { cli::get_key(props, ORG)?.map(str_of).unwrap_or_default() } else { String::new() };
+            let shown = list.iter().find(|(id, _)| *id == now).map_or("", |(_, n)| n.as_str());
+            let pick: String = std::iter::once((String::new(), "(없음)".to_owned()))
+                .chain(list.iter().cloned())
+                .map(|(id, n)| format!(r#"<option value="{id}"{}>{}</option>"#, if id == now { " selected" } else { "" }, e(&n)))
+                .collect();
+            format!(r#"<label>{ORG} {}<select name="org" hidden>{pick}</select></label>"#, val(shown))
+        }
+        None => String::new(),
+    };
     Ok(format!(
-        r#"<form class="pedit fields" data-id="{}" data-version="{}"><label class="ttl" hidden>이름 {}<input type="text" name="pname" maxlength="200" value="{}" hidden></label><label>상태 {}<select name="status" hidden>{pick}</select></label><label>마감 {}{}</label>{summary}{SAID}</form>"#,
+        r#"<form class="pedit fields" data-id="{}" data-version="{}"><label class="ttl" hidden>이름 {}<input type="text" name="pname" maxlength="200" value="{}" hidden></label><label>상태 {}<select name="status" hidden>{pick}</select></label><label>마감 {}{}</label>{org}{summary}{SAID}</form>"#,
         id_of(p, "id")?,
         id_of(p, "version")?,
         val(name),
@@ -333,7 +413,7 @@ pub fn statuses_of(p: &Value, types: &Value) -> R<Vec<String>> {
 pub fn projects_page(rows: &Value, today: Date, every: &Value, kind: &str) -> R<String> {
     let (kind, word) = SUBKINDS.into_iter().find(|(k, _)| *k == kind).unwrap_or(SUBKINDS[0]);
     let listed = |k: &str| -> R<&[Value]> {
-        let got = at(rows, k)?;
+        let got = get(rows, k)?; // 사람, 장소(088)를 모르는 옛 답에는 그 칸이 없다
         if truthy(got) { items(got) } else { Ok(&[]) }
     };
     let count = |k: &str| -> R<usize> { Ok(listed(k)?.iter().filter(|r| !matches!(get(r, "id"), Ok(Value::Null))).count()) };
@@ -343,9 +423,11 @@ pub fn projects_page(rows: &Value, today: Date, every: &Value, kind: &str) -> R<
         let href = if k == "project" { "/projects".to_owned() } else { format!("/projects?kind={k}") };
         tabs += &format!(r#"<a href="{href}"{}>{w} {n}</a>"#, if k == kind { r#" class="on""# } else { "" });
     }
-    let li = listed(kind)?.iter().map(project_li).collect::<R<Vec<_>>>()?;
-    let (review, rest) = if kind == "project" {
-        (review_card(at(rows, kind)?, today)?, format!("{}{}", shelved_folds(every)?, if truthy(every) { SAID } else { "" }))
+    let who = WHO_KINDS.contains(&kind);
+    let li = if who { who_rows(rows, listed(kind)?)? } else { listed(kind)?.iter().map(project_li).collect::<R<Vec<_>>>()? };
+    let (review, rest) = if kind == "project" || who {
+        let review = if who { String::new() } else { review_card(at(rows, kind)?, today)? };
+        (review, format!("{}{}", shelved_folds(every, who)?, if truthy(every) { SAID } else { "" }))
     } else {
         (String::new(), String::new())
     };
@@ -354,9 +436,59 @@ pub fn projects_page(rows: &Value, today: Date, every: &Value, kind: &str) -> R<
     } else {
         String::new()
     };
-    let body = format!("{}{}{keys}{rest}", pnew_form(kind, word, ""), log(&li, "아직 없어요"));
+    let list = if who && !li.is_empty() { format!(r#"<ul class="log who">{}</ul>"#, li.concat()) } else { log(&li, "아직 없어요") };
+    let body = format!("{}{list}{keys}{rest}", pnew_form(kind, word, ""));
     Ok(page_head(KINDS_PAGE, "")
         + &format!(r#"<div class="seg kinds">{tabs}</div><div class="sheet">{review}{}</div>"#, bare("project", &body)))
+}
+
+/// 사람, 장소 탭의 줄: 이름, 소속, 열린 일 수, 마지막으로 이어진 날. 최근에 이어진 것이 위다. 폰에서는 이름과 열린 일 수만 보인다(page.css).
+fn who_rows(rows: &Value, listed: &[Value]) -> R<Vec<String>> {
+    let named = named_rows(rows)?;
+    let mut got: Vec<&Value> = listed.iter().filter(|r| !matches!(get(r, "id"), Ok(Value::Null))).collect();
+    got = sort_keyed(got, |r| Ok((std::cmp::Reverse(last_day(r)?), s_of(at(r, "name")?)?.to_owned())))?;
+    let mut out = Vec::new();
+    for r in got {
+        let open = int_get(r, "todo", 0)? + int_get(r, "blocked", 0)?;
+        let org = match org_of(r, &named)? {
+            Some(o) => format!(r#" <small class="worg">{}</small>"#, e(o)),
+            None => String::new(),
+        };
+        let day = match last_day(r)? {
+            Some(d) => format!(r#"<span class="wday">{}</span>"#, md_day(d)),
+            None => String::new(),
+        };
+        let badge = if open > 0 { format!("열린 일 {open}") } else { String::new() };
+        out.push(format!(r#"<li><span></span><span>{}{org}</span><span class="badge">{}{day}</span></li>"#, project_a(r)?, e(&badge)));
+    }
+    Ok(out)
+}
+
+/// /projects?subkinds= 의 모든 줄을 id 로 찾는 표(사람의 소속 이름을 찾는다).
+fn named_rows(rows: &Value) -> R<IndexMap<String, String>> {
+    let mut out = IndexMap::new();
+    if let Value::Dict(d) = rows {
+        for list in d.values() {
+            if !truthy(list) {
+                continue;
+            }
+            for r in items(list)? {
+                if !matches!(get(r, "id")?, Value::Null) {
+                    out.insert(str_of(at(r, "id")?), s_of(at(r, "name")?)?.to_owned());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// 사람의 소속(틀 칸 「소속」, 행 번호) 이름. 없거나 목록에 없는 행이면 None.
+fn org_of<'a>(r: &Value, named: &'a IndexMap<String, String>) -> R<Option<&'a str>> {
+    let props = get(r, "props")?;
+    if !truthy(props) {
+        return Ok(None);
+    }
+    Ok(cli::get_key(props, ORG)?.and_then(|v| named.get(&str_of(v))).map(String::as_str))
 }
 
 fn canvas_row(p: &Value) -> R<String> {

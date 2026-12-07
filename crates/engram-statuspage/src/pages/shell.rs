@@ -54,7 +54,7 @@ const GROUPS: [&str; 4] = ["", "기록", "정리", "운영"];
 fn group_of(href: &str) -> usize {
     match href {
         "/" | "/inbox" => 0,
-        "/projects" | "/canvas" | "/ledger" => 2,
+        "/projects" | "/people" | "/canvas" | "/ledger" => 2,
         "/dev" | "/bots" | "/ai" | "/status" => 3,
         _ => 1,
     }
@@ -76,10 +76,10 @@ fn menu<'a>(tiles: &'a Value, order: &Value, mods: &Modules) -> R<Vec<(&'a str, 
     let retro = listed.iter().position(|(h, _)| *h == "/retro").map_or(0, |k| k + 1); // 태그는 노트와 회고 곁이다
     listed.insert(retro, ("/tags", "태그"));
     listed.insert(retro + 1, ("/write", crate::edits::MS_BOOK)); // 원고는 대시보드가 아니라 이 메뉴로만 들어간다
-    let after = listed.iter().position(|(h, _)| *h == "/projects").map_or(listed.len(), |k| k + 1); // 캔버스는 프로젝트 바로 뒤
+    let after = listed.iter().position(|(h, _)| *h == "/projects").map_or(listed.len(), |k| k + 1); // 사람, 캔버스는 프로젝트 바로 뒤
     let mut pairs = vec![("/", "대시보드"), ("/inbox", INBOX)];
     pairs.extend_from_slice(&listed[..after]);
-    pairs.extend([("/canvas", CANVAS), ("/ledger", "회계"), ("/dev", "개발")]);
+    pairs.extend([("/people", "사람"), ("/canvas", CANVAS), ("/ledger", "회계"), ("/dev", "개발")]);
     pairs.extend_from_slice(&listed[after..]);
     pairs.extend([("/ai", "AI 담당"), ("/status", "시스템")]);
     pairs.retain(|p| !mods.screen_off(p.0)); // 꺼진 모듈의 화면은 메뉴에 없다

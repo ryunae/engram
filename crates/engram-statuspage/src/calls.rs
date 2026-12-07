@@ -372,7 +372,7 @@ fn run(name: &str, a: &Args<'_>) -> Result<Value, Fail> {
             pair(page, policy)
         }
         "pages.note_form" => Value::Str(pages::note_form(a.opt(0, "tag")?)),
-        "pages.pedit_form" => Value::Str(pages::pedit_form(a.of(0, "p")?, &strs(a.of(1, "statuses")?)?)?),
+        "pages.pedit_form" => Value::Str(pages::pedit_form_at(a.of(0, "p")?, &strs(a.of(1, "statuses")?)?, false, None)?),
         "pages.iedit_form" => {
             let (no_choices, choices) = (Value::List(Vec::new()), a.of(1, "choices")?);
             let choices = if matches!(choices, Value::Null) { &no_choices } else { choices };

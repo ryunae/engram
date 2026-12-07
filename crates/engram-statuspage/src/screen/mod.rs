@@ -1222,13 +1222,12 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
     if path == "/events" {
         return events_page(c);
     }
-    if path == "/projects" {
-        let got =
-            fetch_concurrently(jobs!["rows" => move || projects(get, &pages::OTHER_KINDS), "every" => move || get("/projects?all=1")])?;
-        return page(
-            pages::KINDS_PAGE,
-            pages::projects_page(at(&got, "rows")?, today(), at(&got, "every")?, first(qs, "kind").unwrap_or("project"))?,
-        );
+    if path == "/projects" || path == "/people" {
+        // 사람, 장소 탭의 접힌 줄(보관)은 그 종류의 전체 목록에서 고른다. 프로젝트 탭은 프로젝트 전체다
+        let kind = if path == "/people" { "person" } else { first(qs, "kind").unwrap_or("project") };
+        let every = if pages::WHO_KINDS.contains(&kind) { format!("/projects?subkind={kind}&all=1") } else { "/projects?all=1".to_owned() };
+        let got = fetch_concurrently(jobs!["rows" => move || projects(get, &pages::OTHER_KINDS), "every" => move || get(&every)])?;
+        return page(pages::KINDS_PAGE, pages::projects_page(at(&got, "rows")?, today(), at(&got, "every")?, kind)?);
     }
     if path == "/bots" {
         let asked = first(qs, "day");

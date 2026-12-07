@@ -16,7 +16,7 @@ fn has_link(it: &Value) -> R<bool> {
 }
 
 /// `project_a({"id": id, "name": name})`.
-fn project_link(id: &Value, name: &Value) -> R<String> {
+pub fn project_link(id: &Value, name: &Value) -> R<String> {
     if matches!(id, Value::Null) {
         return Ok(format!(r#"<a href="/inbox">{INBOX}</a>"#));
     }
