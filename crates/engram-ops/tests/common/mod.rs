@@ -187,7 +187,7 @@ pub fn fails(c: &Core, sql: &str) -> Option<String> {
 
 /// `view[k]` 줄 가운데 id 가 같은 것이 있는 칸 이름(정렬).
 pub fn sections(view: &Value, id: i64) -> Vec<&'static str> {
-    let mut out: Vec<&str> = ["done", "open", "notes", "events"]
+    let mut out: Vec<&str> = ["done", "open", "notes", "logs", "events"]
         .into_iter()
         .filter(|k| view[*k].as_array().is_some_and(|rows| rows.iter().any(|r| r["id"].as_i64() == Some(id))))
         .collect();
