@@ -1,0 +1,123 @@
+#!/bin/sh
+# 매일 아침 main 전체의 의존성 보안 권고를 본다(12/7). 머지 검사(bin/engram-check)는 PR 이 바꾼 크레이트와 공유 서버 의존성만 막고
+# main 에 이미 있던 크레이트의 권고는 경고만 찍으므로, 그 권고는 여기서 고친다.
+# 권고가 있으면 origin/main 을 따로 꺼낸 작업 폴더에서 권고 붙은 크레이트마다 cargo update -p <이름@판> 을 하고,
+# Cargo.lock 이 바뀌었으면 deps/audit-<날짜> 브랜치로 올려 draft PR 을 만든다. 머지는 늘 하던 대로 bin/engram-merge 로 한다.
+# 알림은 따로 보내지 않는다. 기록만 <체크아웃>/target/audit-logs/ 에 남긴다(30일 넘은 기록은 지운다).
+# 열린 deps/audit-* PR 이 있으면 새로 만들지 않는다(그 PR 이 머지된 다음 날 남은 것을 다시 본다).
+# cargo update 로 안 풀리는 권고(고친 판이 없음, Cargo.toml 판 범위 밖)는 기록에만 남는다. 머지 검사에서는 경고로 보인다.
+#
+# 쓰는 법: engram-audit-daily <저장소 체크아웃>   (launchd/com.example.engram-audit-daily.plist, 운영 사본 ~/engram/bin/ 에서 돈다)
+# 커밋은 체크아웃의 git 작성자(noreply 주소)로, 저장소 훅(.githooks, 경계 검사)을 거쳐 만든다.
+# 종료 코드: 0 권고 없음·PR 만듦·할 일 없음, 1 실패.
+set -eu
+PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH
+unset ENGRAM_TOKEN ENGRAM_TOKEN_FILE
+[ $# -eq 1 ] || { echo "쓰는 법: engram-audit-daily <저장소 체크아웃>" >&2; exit 2; }
+top=$(cd "$1" && git rev-parse --show-toplevel) || { echo "git 체크아웃이 아닙니다: $1" >&2; exit 1; }
+cd "$top"
+
+logs="$top/target/audit-logs"
+mkdir -p "$logs"
+find "$logs" -type f -name 'audit-*' -mtime +30 -delete 2>/dev/null || :
+day=$(date +%Y%m%d)
+log="$logs/audit-$day.log"
+exec >>"$log" 2>&1
+echo "=== $(date '+%Y-%m-%d %H:%M:%S') 의존성 권고 점검 ==="
+
+command -v cargo-audit >/dev/null || { echo "cargo-audit 없음. 설치: cargo install cargo-audit --locked"; exit 1; }
+command -v gh >/dev/null || { echo "gh 없음"; exit 1; }
+git fetch -q origin main || { echo "origin main 을 받지 못했습니다"; exit 1; }
+
+open=$(gh api "repos/{owner}/{repo}/pulls?state=open&per_page=100" --jq '.[] | select(.head.ref | startswith("deps/audit-")) | .number') ||
+  { echo "열린 PR 목록을 읽지 못했습니다"; exit 1; }
+if [ -n "$open" ]; then
+  echo "열린 고침 PR 이 있어 새로 만들지 않습니다: #$(echo "$open" | tr '\n' ' ')"
+  exit 0
+fi
+
+wt="$top/target/audit-wt"
+if [ -e "$wt" ]; then git worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"; fi
+git worktree prune 2>/dev/null || :
+git worktree add -q --detach "$wt" origin/main
+work=$(mktemp -d "${TMPDIR:-/tmp}/engram-audit.XXXXXX")
+cleanup() { cd "$top"; git worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"; rm -rf "$work"; }
+trap cleanup EXIT INT TERM
+cd "$wt"
+# 검사 빌드 캐시와 따로 둔다(check-audit 하나만 빌드한다)
+CARGO_TARGET_DIR="$top/target/audit"
+export CARGO_TARGET_DIR
+
+# cargo audit --json 을 check-audit --all --crates 에 넘긴다. 권고 붙은 크레이트(이름@판)는 $work/crates, 보고는 $work/report
+judge() {
+  json=$(cargo audit -q --json) || :
+  printf '%s\n' "$json" | cargo run -q --locked -p engram-ops --bin check-audit -- --all --crates >"$work/crates" 2>"$work/report"
+}
+rc=0
+judge || rc=$?
+cat "$work/report"
+case $rc in
+  0) echo "권고 없음"; exit 0 ;;
+  1) ;;
+  *) echo "cargo audit 보고서를 읽지 못했습니다(종료 $rc). 권고 DB 받기 실패일 수 있습니다"; exit 1 ;;
+esac
+cp "$work/report" "$work/before"
+
+while IFS= read -r c; do
+  [ -n "$c" ] || continue
+  echo "cargo update -p $c"
+  cargo update -q -p "$c" || echo "올리지 못함: $c"
+done <"$work/crates"
+if git diff --quiet -- Cargo.lock; then
+  echo "cargo update 로 바뀐 판이 없습니다. 고친 판이 없거나 Cargo.toml 판 범위 밖입니다. 손으로 볼 것"
+  exit 0
+fi
+rc=0
+judge || rc=$?
+cat "$work/report"
+[ "$rc" -le 1 ] || { echo "고친 뒤 보고서를 읽지 못했습니다(종료 $rc)"; exit 1; }
+left=$(grep -c '^engram-check: RUSTSEC-' "$work/report" || :)
+
+branch="deps/audit-$day"
+date_h=$(date +%Y-%m-%d)
+git add Cargo.lock
+git -c core.hooksPath=.githooks commit -q -m "fix(deps): 의존성 보안 권고 고침 ($date_h)" \
+  -m "매일 아침 점검(bin/engram-audit-daily)이 권고 붙은 크레이트를 cargo update 로 올렸다." ||
+  { echo "커밋하지 못했습니다(경계 검사?)"; exit 1; }
+git -c core.hooksPath=.githooks push -q origin "HEAD:refs/heads/$branch" || { echo "푸시하지 못했습니다: $branch"; exit 1; }
+
+{
+  echo "## Why"
+  echo "매일 아침 main 전체 의존성 권고 점검에서 권고가 나왔어요. 머지 검사는 main 에 있던 크레이트 권고를 경고만 하니 여기서 고쳐요."
+  echo
+  echo "## What changed"
+  echo "- 권고 붙은 크레이트를 cargo update -p 로 올렸어요(Cargo.lock 만 바뀜)."
+  echo
+  echo "## Scope"
+  echo "- Cargo.lock 만. 고친 판이 없거나 Cargo.toml 판 범위 밖인 권고는 남아요(남은 권고 ${left:-0}개)."
+  echo
+  echo "## Blast Radius"
+  echo "- 의존성 판만 바뀌어요. 되돌리기는 이 머지를 revert 하면 돼요."
+  echo
+  echo "## Migration"
+  echo "- [x] 없음"
+  echo
+  echo "## Verification"
+  echo "고치기 전 보고:"
+  echo
+  echo '```'
+  sed 's/^engram-check: //' "$work/before"
+  echo '```'
+  echo
+  echo "고친 뒤 보고:"
+  echo
+  echo '```'
+  sed 's/^engram-check: //' "$work/report"
+  echo '```'
+  echo
+  echo "전체 검사는 bin/engram-merge 가 돌아요."
+} >"$work/body"
+gh pr create --draft --base main --head "$branch" --title "fix(deps): 의존성 보안 권고 고침 ($date_h)" --body-file "$work/body" ||
+  { echo "PR 을 만들지 못했습니다. 브랜치 $branch 는 올라가 있습니다"; exit 1; }
+echo "draft PR 을 만들었습니다: $branch"

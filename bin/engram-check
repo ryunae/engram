@@ -6,7 +6,10 @@
 # 이름을 못 읽은 실패(시험 실행 파일이 죽음 등)는 이름 칸을 비운다(그 실행 파일 전체). bin/engram-merge 가 이것만 한 번 다시 돌린다.
 # 시험 단계는 check-tests(engram-ops)가 한 번 빌드한 시험 실행 파일을 ENGRAM_CHECK_JOBS(기본 2)개씩 함께 돌린다.
 # ENGRAM_CHECK_JOBS=1 이면 예전처럼 cargo test 하나로 하나씩 돌린다(되돌리는 길).
-# 의존성 취약점 단계는 cargo audit(RustSec)이 Cargo.lock 을 본다. 취약점이 있으면 멈춘다(관리 안 됨 같은 경고는 찍기만 한다).
+# 의존성 취약점 단계는 cargo audit(RustSec)이 Cargo.lock 을 보고 check-audit(engram-ops)이 가른다(12/7).
+# 멈추는 것은 이 변경이 새로 들이거나 판을 바꾼 크레이트(바탕 Cargo.lock 대비)와 공유 서버(engram-share)가 쓰는 크레이트의 권고뿐이다.
+# main 에 이미 있던 크레이트의 권고는 경고만 찍는다(그 고침은 매일 아침 bin/engram-audit-daily 가 PR 로 만든다). 관리 안 됨 같은 경고도 찍기만 한다.
+# 바탕은 ENGRAM_CHECK_AUDIT_BASE(bin/engram-merge 가 넣는다), 없으면 git merge-base HEAD origin/main. 못 읽으면 모든 권고로 멈춘다.
 # cargo-audit 이 없거나, 권고 DB 를 한 번도 못 받은 채 망이 끊겼으면 건너뛰고 마지막 줄에 그 사실을 적는다.
 # DB 갱신만 실패했으면 받아 둔 DB 로 본다. ENGRAM_CHECK_AUDIT=0 이면 이 단계를 건너뛴다.
 # 고칠 수 없는 권고를 넘기려면 .cargo/audit.toml 의 [advisories] ignore 에 번호와 이유를 적는다.
@@ -164,26 +167,39 @@ trap on_exit EXIT
 disk_warn || :
 start_run || :
 audit_skip=
+# cargo audit --json 을 check-audit 에 넘긴다. 종료 코드는 check-audit 의 것(0 통과, 1 멈출 권고, 3 보고서가 아님 = 권고 DB 받기 실패 등)
+audit_judge() {
+  json=$(cargo audit -q --json "$@" 2>"$audit_err") || :
+  printf '%s\n' "$json" | cargo run -q --locked -p engram-ops --bin check-audit
+}
 audit() {
   if [ "${ENGRAM_CHECK_AUDIT:-1}" = 0 ]; then
     audit_skip="ENGRAM_CHECK_AUDIT=0"
   elif ! cargo audit --version >/dev/null 2>&1; then
     audit_skip="cargo-audit 없음. 설치: cargo install cargo-audit --locked"
-  elif out=$(cargo audit -q 2>&1); then
-    [ -z "$out" ] || printf '%s\n' "$out"
-    return 0
-  elif [ ! -d "${CARGO_HOME:-$HOME/.cargo}/advisory-db" ]; then
-    # 받아 둔 DB 가 없으니 실패는 받기 실패다(받았으면 폴더가 생긴다)
-    printf '%s\n' "$out" >&2
-    audit_skip="권고 DB 를 받지 못함"
-  elif cargo audit -q --no-fetch --stale; then
-    # 받아 둔 DB 로는 통과했으니 앞의 실패는 갱신 실패다(갱신됐으면 같은 DB 라 여기서도 실패한다)
-    printf '%s\n' "$out" >&2
-    echo "engram-check: 주의: 권고 DB 를 갱신하지 못해 받아 둔 DB 로 의존성 취약점을 봤습니다" >&2
-    return 0
   else
-    echo "engram-check: 의존성 취약점 검사 실패. 위 권고의 Solution 대로 올리거나(cargo update -p <크레이트>), 못 고치면 .cargo/audit.toml 에 이유와 함께 넘긴다" >&2
-    return 1
+    audit_err=$(mktemp "${TMPDIR:-/tmp}/engram-check-audit.XXXXXX")
+    rc=0
+    audit_judge || rc=$?
+    if [ "$rc" -eq 3 ]; then
+      cat "$audit_err" >&2
+      if [ ! -d "${CARGO_HOME:-$HOME/.cargo}/advisory-db" ]; then
+        # 받아 둔 DB 가 없으니 실패는 받기 실패다(받았으면 폴더가 생긴다)
+        audit_skip="권고 DB 를 받지 못함"
+      else
+        rc=0
+        audit_judge --no-fetch --stale || rc=$?
+        # 받아 둔 DB 로는 보고서가 나왔으니 앞의 실패는 갱신 실패다
+        [ "$rc" -eq 3 ] && audit_skip="권고 DB 를 읽지 못함" ||
+          echo "engram-check: 주의: 권고 DB 를 갱신하지 못해 받아 둔 DB 로 의존성 취약점을 봤습니다" >&2
+      fi
+    fi
+    rm -f "$audit_err"
+    if [ -z "$audit_skip" ]; then
+      [ "$rc" -eq 0 ] && return 0
+      echo "engram-check: 의존성 취약점 검사 실패. 위 「멈춤」 권고의 고친 판으로 올리거나(cargo update -p <크레이트>), 못 고치면 .cargo/audit.toml 에 이유와 함께 넘긴다" >&2
+      return 1
+    fi
   fi
   echo "engram-check: 주의: 의존성 취약점 검사를 건너뜁니다($audit_skip)" >&2
 }

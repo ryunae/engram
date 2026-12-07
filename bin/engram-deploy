@@ -128,7 +128,7 @@ busy=$(busy_at "$(date +%H%M)")
 # launchd 와 손으로 도는 운영 스크립트는 저장소가 아니라 $OPS/bin 의 사본을 돈다. 여기 적은 것은 없으면 새로 넣는다.
 # 나머지 bin/(engram-check, engram-deploy, engram-install, engram-install-models, engram-merge)는 체크아웃에서 돈다.
 # bin/ 에 스크립트를 더하면 어느 쪽인지 정한다. 시험(engram_deploy.rs)이 빠진 것을 잡는다
-OPS_SCRIPTS="engram-agent engram-dump.sh engram-export.sh engram-prune engram-restore-check engram-restore-drill engram-status.sh pg-watchdog.sh"
+OPS_SCRIPTS="engram-agent engram-audit-daily engram-dump.sh engram-export.sh engram-prune engram-restore-check engram-restore-drill engram-status.sh pg-watchdog.sh"
 # 릴리스 폴더에 담는 실행 파일. 지금 릴리스($OPS/current)에 없던 이름도 여기 있으면 새 릴리스에 들어간다.
 # 워크스페이스에 실행 파일을 더하면 여기 넣거나 시험(engram_deploy.rs)의 NOT_DEPLOYED 에 이유와 함께 적는다. 시험이 빠진 것을 잡는다
 BINS="check-boundary engram engram-agent engram-calendar engram-cli engram-embed engram-export engram-icons engram-mcp engram-migrate engram-models engram-prune engram-restore-check engram-scriv engram-share engram-statuspage engram-token engram-work-hook"
