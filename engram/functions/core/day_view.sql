@@ -46,6 +46,10 @@ begin
       'notes', (select coalesce(jsonb_agg(to_jsonb(s) || jsonb_build_object('said_by', d.said_by) order by s.occurred_at, s.id), '[]')
                   from s join core.documents d on d.id = s.document_id
                  where s.kind = 'note' and s.status = 'active' and s.day = p_day and not core.day_hidden(s.id, s.tags)),
+      -- 작업일지(log)는 노트와 따로 준다. 그날 한 일(journal)에만 들어간다
+      'logs', (select coalesce(jsonb_agg(to_jsonb(s) || jsonb_build_object('said_by', d.said_by) order by s.occurred_at, s.id), '[]')
+                  from s join core.documents d on d.id = s.document_id
+                 where s.kind = 'log' and s.status = 'active' and s.day = p_day and not core.day_hidden(s.id, s.tags)),
       'events', (select coalesce(jsonb_agg(to_jsonb(ev) || core.event_occ(ev.day, ev.end_day, ev.repeat, o.d, p_day)
                                            order by o.d < p_day desc, ev.starts_at nulls first, ev.id), '[]')
                    from ev

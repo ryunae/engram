@@ -11,5 +11,7 @@ AS $function$
                                     'item', jsonb_build_object('id', i.id, 'kind', i.kind, 'title', i.title, 'status', i.status)) as v
             from core.links l join core.link_kinds k on k.name = l.kind
             join core.state_at('infinity') i on i.id = case when l.from_id = p_id then l.to_id else l.from_id end
-           where p_id in (l.from_id, l.to_id) and not (l.kind in ('area', 'with') and l.to_id = p_id)) x
+           where p_id in (l.from_id, l.to_id) and not (l.kind in ('area', 'with') and l.to_id = p_id)
+             -- 작업일지는 그 일의 작업일지 칸에 나온다. 연결(백링크)에는 넣지 않는다
+             and not (i.kind = 'log' and l.to_id = p_id)) x
 $function$;

@@ -10,5 +10,5 @@ begin
                               order by n.occurred_at, n.id), '[]')
       from core.state_at('infinity') n left join core.documents d on d.id = n.document_id
      where n.id in (select to_id from core.links where from_id = p_id union select from_id from core.links where to_id = p_id)
-       and n.kind = 'note' and n.status = 'active' and '작업일지' = any (n.tags));
+       and n.kind = 'log' and n.status = 'active');
 end $function$;

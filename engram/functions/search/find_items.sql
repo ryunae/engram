@@ -23,12 +23,12 @@ begin
     linked as (
       select h.document_id, h.score, i.id as item_id, i.title
         from hit h
-        join core.items i on i.document_id = h.document_id
+        join core.items i on i.document_id = h.document_id and i.kind <> 'log'
       union
       select h.document_id, h.score, i.id, i.title
         from hit h
         join core.item_events e on e.document_id = h.document_id
-        join core.items i on i.id = e.item_id
+        join core.items i on i.id = e.item_id and i.kind <> 'log'
        where e.document_id is not null
     ),
     picked as (

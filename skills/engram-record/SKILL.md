@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 원문은 `documents`에 두고 고치지 않는다. 같은 출처키로 다른 내용을 보내지 않는다. 보내면 거절되고 아무것도 바뀌지 않는다.
 
-항목은 `items` 하나다. `kind`는 `event`, `task`, `note`, `project` 중 하나다. 메모, 회고, 지식, 작업일지는 태그다.
+항목은 `items` 하나다. `kind`는 `event`, `task`, `note`, `project`, `log` 중 하나다. 메모, 회고, 지식은 노트의 태그다. `log`는 작업일지이고 노트 목록과 찾기에 나오지 않는다. 태그 `작업일지`를 단 노트는 `log`로 들어간다. 사람이 다시 읽을 글은 작업일지로 두지 않는다.
 
 프로젝트·영역·거래처·저장소는 `kind = project`인 행이고 세부 종류(`subkind`)로 나눈다. 할 일·일정·메모는 `project_id`로 그 행을 가리킨다. 이름과 별칭은 `core.aliases`에 있고, 별칭 하나는 행 하나만 가리킨다. 종류별 상태 목록과 속성은 틀(`core.types`)에, 행끼리의 부모·관련·출처 연결은 `core.links`에 있다.
 

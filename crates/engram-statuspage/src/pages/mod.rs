@@ -67,7 +67,7 @@ pub const HOMES: [&str; 3] = ["project", "client", "repo"];
 pub const WHO_KINDS: [&str; 2] = ["person", "place"]; // 일이 사는 곳. 영역은 사는 곳이 아니라 따로 붙인다
 const NO_HOME: &str = "프로젝트 없음";
 const NOTE_TYPES: [&str; 4] = [RETRO, "메모", "지식", "작업일지"];
-const NOTE_CHIPS: [&str; 3] = ["메모", "지식", "작업일지"]; // 회고는 노트 화면이 아니라 /retro 에 있다
+const NOTE_CHIPS: [&str; 2] = ["메모", "지식"]; // 회고는 노트 화면이 아니라 /retro 에 있다
 const IMPORT_NOTE_TYPE: &str = "볼트 노트";
 const LONG_BODY: &str = "본문이 길어 화면에서는 수정할 수 없어요. 봇이나 CLI로 수정해 주세요.";
 const SAID: &str = r#"<p class="said" role="status"></p>"#;

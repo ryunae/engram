@@ -9,7 +9,7 @@ AS $function$
          s.version, s.day, s.project_id, s.project, s.assignee, c.session, c.until, x.live, i.props, d.ids, w.ids,
          (select n.title from core.links l
             join core.state_at('infinity') n on n.id = case when l.from_id = s.id then l.to_id else l.from_id end
-           where s.id in (l.from_id, l.to_id) and n.kind = 'note' and n.status = 'active' and '작업일지' = any (n.tags)
+           where s.id in (l.from_id, l.to_id) and n.kind = 'log' and n.status = 'active'
            order by n.occurred_at desc, n.id desc limit 1)
     from core.state_at('infinity') s
     join core.items i on i.id = s.id

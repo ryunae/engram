@@ -99,6 +99,7 @@ pub fn kind_word(v: &Value) -> R<&'static str> {
         "task" => "할 일",
         "event" => "일정",
         "note" => "메모",
+        "log" => "작업일지",
         "project" => "프로젝트",
         k => return Err(crash(format!("KeyError: {k}"))),
     })
@@ -378,7 +379,7 @@ fn bullets(list: &Value, owner: &Value) -> R<Vec<String>> {
                 task_line(it, owner)?
             } else if is(k, "event") {
                 event_line(it)?
-            } else if is(k, "note") {
+            } else if is(k, "note") || is(k, "log") {
                 note_line(it)?
             } else {
                 return Err(crash("KeyError: kind"));
@@ -425,7 +426,7 @@ fn state_fields(kind: &Value) -> R<Vec<&'static str>> {
     let mut f = ITEM_FIELDS.to_vec();
     match s_of(kind)? {
         "task" => f.push("assignee"),
-        "note" => {}
+        "note" | "log" => {}
         "event" => f.extend(["starts_at", "ends_at"]),
         "project" => f = vec!["title", "status", "day", "body"],
         k => return Err(crash(format!("KeyError: {k}"))),

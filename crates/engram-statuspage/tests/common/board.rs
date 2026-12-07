@@ -235,7 +235,7 @@ pub fn note_row(id: i64, title: &str, tags: Value, excerpt: &str) -> Value {
 
 pub fn notes() -> Value {
     json!({"total": 1, "tags": [{"tag": "회고", "n": 4, "last_day": "2026-10-26", "last_day_n": 3},
-                                {"tag": "작업일지", "n": 1, "last_day": "2026-10-27", "last_day_n": 1},
+                                {"tag": "지식", "n": 1, "last_day": "2026-10-27", "last_day_n": 1},
                                 {"tag": "확인필요", "n": 1, "last_day": "2026-10-25", "last_day_n": 1}],
            "items": [note_row(42, "회고", json!(["회고"]), "오늘 엔그램 관련해서"), note_row(44, "작업일지 한 줄", json!(["작업일지"]), "")]})
 }

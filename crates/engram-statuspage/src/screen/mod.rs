@@ -185,7 +185,7 @@ fn inbox_api() -> String {
 }
 
 fn canvas_logs() -> String {
-    format!("/items?{}", urlencode(&[("kind", "note"), ("tag", edits::JOURNAL), ("limit", "200")]))
+    format!("/items?{}", urlencode(&[("kind", "log"), ("limit", "200")]))
 }
 
 /// `[0-9]{1,18}` 이 경로의 나머지를 다 채우면 그 글자.

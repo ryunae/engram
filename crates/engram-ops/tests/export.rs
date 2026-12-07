@@ -23,7 +23,7 @@ use engram_testkit::{Checks, Tmp, Value, json};
 
 const D0: &str = "2026-03-10";
 const D1: &str = "2026-03-11";
-const FOLDERS: [&str; 4] = ["노트", "일정", "프로젝트", "할 일"];
+const FOLDERS: [&str; 5] = ["노트", "일정", "작업일지", "프로젝트", "할 일"];
 const BODY: &str = "| 칸 | 값 |\n|---|---|\n| 가 | 1 |\n\n- [ ] 다음 주 코스 정하기\n- [x] ~~우산~~ 챙기기\n[[산책 코스]]를 다시 본다.\n```python\nprint('코드')\n---\n```\n줄 끝\r\n마지막 줄\n";
 
 fn kst(day: &str, hm: &str) -> String {
@@ -273,7 +273,7 @@ fn export_test() {
     let r = export(w, &conf, Some(&out), None);
     let files = tree(&out);
     let got: BTreeMap<String, Vec<String>> = FOLDERS.iter().map(|f| ((*f).to_owned(), names(&out.join(f)))).collect();
-    let want: BTreeMap<String, Vec<String>> = [
+    let mut want: BTreeMap<String, Vec<String>> = [
         ("노트", format!("봄 산책 메모 ({}).md", id(&note))),
         ("일정", format!("산책 ({}).md", id(&event))),
         ("프로젝트", format!("산책 모임 ({proj}).md")),
@@ -282,14 +282,15 @@ fn export_test() {
     .into_iter()
     .map(|(k, v)| (k.to_owned(), vec![v]))
     .collect();
+    want.insert("작업일지".to_owned(), Vec::new());
     let modes: BTreeSet<u32> =
         std::iter::once(out.clone()).chain(walk(&out)).map(|p| fs::metadata(&p).unwrap().permissions().mode() & 0o777).collect();
     t.check_d(
-        "E1 노트, 할 일, 일정, 프로젝트가 네 폴더에 하나씩, 이름은 <제목> (<id>).md, 끝 줄은 종류별 수",
+        "E1 노트, 할 일, 일정, 프로젝트가 네 폴더에 하나씩(작업일지 폴더는 비어 있음), 이름은 <제목> (<id>).md, 끝 줄은 종류별 수",
         r.rc == 0
             && names(&out) == FOLDERS
             && got == want
-            && r.out.trim().split('\n').next_back() == Some("내보냄 노트 1 · 할 일 1 · 일정 1 · 프로젝트 1"),
+            && r.out.trim().split('\n').next_back() == Some("내보냄 노트 1 · 작업일지 0 · 할 일 1 · 일정 1 · 프로젝트 1"),
         format!("{} {:?} {:?}", r.rc, r.err.trim(), got),
     );
     t.check_d(
@@ -488,8 +489,10 @@ fn export_test() {
         .iter()
         .map(|r| (r["kind"].as_str().unwrap().to_owned(), r["n"].as_i64().unwrap()))
         .collect();
-    let want_counts: serde_json::Map<String, Value> =
-        ["note", "task", "event", "project"].iter().map(|k| ((*k).to_owned(), json!(by_kind.get(*k).copied().unwrap_or(0)))).collect();
+    let want_counts: serde_json::Map<String, Value> = ["note", "log", "task", "event", "project"]
+        .iter()
+        .map(|k| ((*k).to_owned(), json!(by_kind.get(*k).copied().unwrap_or(0))))
+        .collect();
     t.check_d(
         "S5 last-export.json 의 수가 시험 DB 의 종류별 수와 같고 폴더 이름과 끝난 시각이 있다",
         rec["counts"] == Value::Object(want_counts)
