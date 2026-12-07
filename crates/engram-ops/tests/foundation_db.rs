@@ -679,6 +679,34 @@ fn test_rename_keeps_links(c: &Core, ck: &mut Checks) {
     );
 }
 
+fn test_backlink_context(c: &Core, ck: &mut Checks) {
+    let target = id(&o(c, "note", "문맥 대상", json!({})));
+    add_alias(c, target, "문맥 별명").unwrap();
+    let by_name = id(&o(
+        c,
+        "note",
+        "문맥 부르는 글",
+        json!({"body": "첫 줄\n```\n[[문맥 대상]] 코드 안\n```\n- 회의에서 [[문맥 대상#절|이것]] 을 정함\n[[문맥 대상]] 둘째"}),
+    ));
+    let by_path = id(&o(c, "note", "문맥 경로 글", json!({"body": "앞\n볼트에서 [[자료/문맥 별명]] 가져옴"})));
+    let by_num = id(&o(c, "note", "문맥 번호 글", json!({"body": format!("번호로 [[#{target}]] 부름")})));
+    let plain = id(&o(c, "task", "문맥 없는 일", json!({})));
+    add_link(c, plain, target, "source").unwrap();
+    let got = c.call(&format!("select core.links_of({target})"));
+    let ctx = |from: i64| {
+        got["in"].as_array().unwrap().iter().find(|x| x["item"]["id"] == json!(from)).map(|x| x.get("ctx").cloned().unwrap_or(Value::Null))
+    };
+    ck.check_d(
+        "test_backlink_context: 들어오는 연결에 상대 본문에서 이 노트를 부른 첫 줄(코드 울타리 밖, 별칭, 경로, #번호 포함)을 ctx 로, 부른 줄이 없으면 ctx 없음",
+        ctx(by_name) == Some(json!("- 회의에서 [[문맥 대상#절|이것]] 을 정함"))
+            && ctx(by_path) == Some(json!("볼트에서 [[자료/문맥 별명]] 가져옴"))
+            && ctx(by_num) == Some(json!(format!("번호로 [[#{target}]] 부름")))
+            && ctx(plain) == Some(Value::Null)
+            && got["out"].as_array().unwrap().iter().all(|x| x.get("ctx").is_none()),
+        &got,
+    );
+}
+
 fn test_name_find(c: &Core, ck: &mut Checks) {
     let a = id(&o(c, "note", "이름찾기 노트", json!({})));
     let b = id(&o(c, "note", "앞에 이름찾기 노트 둘", json!({})));
@@ -1320,6 +1348,7 @@ fn foundation_db() {
         ("test_project_page_shape", test_project_page_shape),
         ("test_archived_project_keeps_items_in_day_view", test_archived_project_keeps_items_in_day_view),
         ("test_links_of_both_directions", test_links_of_both_directions),
+        ("test_backlink_context", test_backlink_context),
         ("test_today_renders_with_projects", test_today_renders_with_projects),
         ("test_helpers_need_gate", test_helpers_need_gate),
         ("test_type_change_checks_current_status", test_type_change_checks_current_status),

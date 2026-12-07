@@ -700,6 +700,40 @@ pub fn wiki_leaf(name: &str) -> Option<String> {
     (!leaf.is_empty()).then(|| leaf.to_owned())
 }
 
+/// `[[이름#절]]` 의 절을 제목 id 로. 절이 여럿(`#절#소절`)이면 마지막 것이다. 절이 없거나 비면 `None`.
+fn heading_frag(aim: &str) -> Option<String> {
+    let (_, rest) = aim.split_once('#')?;
+    let id = heading_id(rest.rsplit('#').next().unwrap_or(""));
+    (!id.is_empty()).then_some(id)
+}
+
+/// 제목 글을 주소 끝(`#절`)에 쓸 id 로. 마크다운 표기를 떼고 빈칸 묶음은 `-` 하나, 주소와 속성에서 뜻이 있는 글자는 뺀다.
+/// 같은 글이면 늘 같은 id 라서 다른 노트의 `[[노트#절]]` 도 이 규칙으로 주소를 만든다. 120자까지.
+pub fn heading_id(text: &str) -> String {
+    let plain = plain_line(&wiki_plain(text));
+    let mut out = String::new();
+    for c in plain.chars() {
+        if c.is_whitespace() || c == '-' {
+            if !out.is_empty() && !out.ends_with('-') {
+                out.push('-');
+            }
+        } else if !c.is_control() && !"\"'<>&#?%\\".contains(c) {
+            out.push(c);
+        }
+        if out.chars().count() >= 120 {
+            break;
+        }
+    }
+    out.trim_end_matches('-').to_owned()
+}
+
+/// 본문 맨 바깥 제목 하나(목차 한 줄). `level` 은 `#` 의 수다.
+pub struct Head {
+    pub level: usize,
+    pub id: String,
+    pub text: String,
+}
+
 /// `[[이름]]` 이 갈 곳. 이름 그대로 먼저, 없을 때만 경로의 마지막 조각으로 찾는다(DB `core.ref_target` 과 같은 차례).
 pub fn wiki_find<'a>(w: &'a IndexMap<String, String>, aim: &str) -> Option<&'a String> {
     let key = wiki_key(aim);
@@ -810,9 +844,12 @@ fn wiki_link(t: &[char], target: Span, alias: Option<Span>, wiki: Wiki<'_>) -> S
     let shown = e(py::strip(shown.as_deref().unwrap_or(aim)));
     // NUMBER: #([0-9]{1,18}), re.A
     let number = aim.strip_prefix('#').filter(|d| (1..=18).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit()));
+    let frag = heading_frag(aim);
     let href = match (number, wiki) {
         (Some(n), Some(_)) => Some(format!("/item/{n}")),
-        (_, Some(w)) if !w.is_empty() => wiki_find(w, aim).cloned(),
+        // 같은 노트 안 제목(`[[#절]]`). 제목 id 는 `render_doc` 이 단다
+        (None, Some(_)) if wiki_key(aim).is_empty() => frag.as_ref().map(|f| format!("#{f}")),
+        (_, Some(w)) if !w.is_empty() => wiki_find(w, aim).map(|h| frag.as_ref().map_or_else(|| h.clone(), |f| format!("{h}#{f}"))),
         _ => None,
     };
     match href {
@@ -1033,12 +1070,12 @@ fn tone(name: &str) -> (&'static str, &'static str) {
 fn quote_html(lines: &[String], wiki: Wiki<'_>, depth: usize, end: Option<&str>) -> String {
     let first = lines.first().map(|l| l.trim_start_matches(py::is_space));
     let Some((name, fold, rest)) = first.and_then(callout) else {
-        return format!("<blockquote>{}</blockquote>", blocks_html(lines, wiki, depth + 1, None, end, false));
+        return format!("<blockquote>{}</blockquote>", blocks_html(lines, wiki, depth + 1, None, end, false, None));
     };
     let (class, label) = tone(name);
     let rest = py::strip(rest);
     let title = if rest.is_empty() { label.to_owned() } else { inline(rest, wiki, end.filter(|_| lines.len() == 1)) };
-    let body = blocks_html(&lines[1..], wiki, depth + 1, None, end, false);
+    let body = blocks_html(&lines[1..], wiki, depth + 1, None, end, false, None);
     match fold {
         None => format!("<div class=\"co co-{class}\"><p class=\"co-t\">{title}</p>{body}</div>"),
         Some(open) => {
@@ -1060,8 +1097,8 @@ fn card(body: &[String], levels: &[usize], w: Wiki<'_>) -> Option<String> {
     }
     let (Tok::Wiki { target, alias }, end) = wiki(&t, 0)? else { return None };
     let html = wiki_link(&t, target, alias, w);
-    // 이어진 곳이 없는 이름(`a.wnew`)은 카드로 만들지 않는다
-    (end == t.len() && html.starts_with("<a href")).then(|| format!("<div class=\"wcard\">{html}</div>"))
+    // 이어진 곳이 없는 이름(`a.wnew`)과 같은 노트 안 제목(`[[#절]]`)은 카드로 만들지 않는다
+    (end == t.len() && html.starts_with("<a href=\"/")).then(|| format!("<div class=\"wcard\">{html}</div>"))
 }
 
 /// 맨 앞 태그에 원문 줄 번호(`data-l`)를 단다. 쓰는 칸을 열 때 누른 블록의 줄에 커서를 놓는 데 쓴다.
@@ -1072,7 +1109,15 @@ fn at_line(html: String, line: usize) -> String {
 
 /// `live` 는 맨 바깥 할 일 상자에 원문 줄 번호를 달고 누를 수 있게 둔다. 인용 안쪽은 줄이 어긋나 늘 막는다.
 /// 맨 바깥 블록과 맨 바깥 목록의 항목에는 시작 줄(`data-l`)도 단다.
-fn blocks_html(lines: &[String], wiki: Wiki<'_>, depth: usize, fence: Option<Fence>, end: Option<&str>, live: bool) -> String {
+fn blocks_html(
+    lines: &[String],
+    wiki: Wiki<'_>,
+    depth: usize,
+    fence: Option<Fence>,
+    end: Option<&str>,
+    live: bool,
+    mut heads: Option<&mut Vec<Head>>,
+) -> String {
     let mut out = String::new();
     let live = live && depth == 0;
     for (block, last, line) in group(lines, depth, fence) {
@@ -1081,7 +1126,9 @@ fn blocks_html(lines: &[String], wiki: Wiki<'_>, depth: usize, fence: Option<Fen
             Block::Para(body, levels) => card(&body, &levels, wiki).unwrap_or_else(|| para_html(&body, &levels, wiki, end)),
             Block::Heading(level, text) => {
                 let tag = format!("h{}", (level + 2).min(6));
-                format!("<{tag}>{}</{tag}>", inline(&text, wiki, end))
+                let id = heads.as_deref_mut().map(|h| take_id(h, level, &text)).unwrap_or_default();
+                let at = if id.is_empty() { String::new() } else { format!(" id=\"{}\"", e(&id)) };
+                format!("<{tag}{at}>{}</{tag}>", inline(&text, wiki, end))
             }
             Block::Rule => "<hr>".to_owned(),
             Block::Fence(body) => code_html(&body),
@@ -1216,19 +1263,56 @@ pub fn wiki_names(text: &str) -> Vec<String> {
 }
 
 pub fn render(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool, mark: &str) -> String {
+    render_in(text, wiki, cont, cut, mark, None)
+}
+
+fn render_in(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool, mark: &str, heads: Option<&mut Vec<Head>>) -> String {
     let word = text.rsplit(py::is_space).next().unwrap_or("");
     let end = (cut && !word.is_empty() && word.contains("://")).then_some(mark);
     let joined = if cut { format!("{text}{mark}") } else { text.to_owned() };
     let lines: Vec<String> = joined.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect();
     let fence = if cont { open_fence(&lines) } else { None };
-    blocks_html(&lines, wiki, 0, fence, end, false)
+    blocks_html(&lines, wiki, 0, fence, end, false, heads)
 }
 
 /// 고칠 수 있는 노트 본문 전체. `render` 와 같되 맨 바깥 할 일 상자를 누를 수 있다(`data-line` 은 원문 줄).
 /// 쪽으로 나뉘거나 잘린 본문에는 쓰지 않는다. 줄 번호가 원문과 어긋난다.
+#[cfg(any(feature = "manuscript", test))] // 원고 장면만 쓴다. 노트 화면은 제목 id 를 다는 `render_live_doc`
 pub fn render_live(text: &str, wiki: Wiki<'_>) -> String {
     let lines: Vec<String> = text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect();
-    blocks_html(&lines, wiki, 0, None, None, true)
+    blocks_html(&lines, wiki, 0, None, None, true, None)
+}
+
+/// 제목 id 를 하나 정해 목차에 넣는다. 같은 id 가 앞에 있으면 `-2`, `-3` 을 붙인다. 글이 없는 제목은 id 가 없다.
+fn take_id(heads: &mut Vec<Head>, level: usize, text: &str) -> String {
+    let base = heading_id(text);
+    if base.is_empty() {
+        return base;
+    }
+    let mut id = base.clone();
+    let mut n = 1;
+    while heads.iter().any(|h| h.id == id) {
+        n += 1;
+        id = format!("{base}-{n}");
+    }
+    heads.push(Head { level, id: id.clone(), text: plain_line(&wiki_plain(text)) });
+    id
+}
+
+/// 노트 화면의 본문(`render` 나 `render_live` 와 같다). 맨 바깥 제목에 id 를 달고 그 목록(목차)도 준다.
+/// `[[노트#절]]`, `[[#절]]` 이 이 id 로 간다. 한 화면에 한 번만 쓴다(id 가 겹치지 않게).
+pub fn render_doc(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool) -> (String, Vec<Head>) {
+    let mut heads = Vec::new();
+    let html = render_in(text, wiki, cont, cut, "", Some(&mut heads));
+    (html, heads)
+}
+
+/// `render_live` 에 `render_doc` 처럼 제목 id 를 단 것.
+pub fn render_live_doc(text: &str, wiki: Wiki<'_>) -> (String, Vec<Head>) {
+    let mut heads = Vec::new();
+    let lines: Vec<String> = text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect();
+    let html = blocks_html(&lines, wiki, 0, None, None, true, Some(&mut heads));
+    (html, heads)
 }
 
 /// 본문 첫 줄이 「# 제목」이면 그 제목(DB 의 `core.title_line` 과 같은 규칙). 틀 없는 노트는 이 줄이 곧 노트 제목이다.
@@ -1480,7 +1564,7 @@ mod tests {
         assert_eq!(r("[[자료/책장/책]] 뒤"), "<p><a href=\"/item/1\">자료/책장/책</a> 뒤</p>");
         assert_eq!(
             r("[[../업체/책#절|보임]] [[가/나]] [[다/라]]"),
-            "<p><a href=\"/item/1\">보임</a> <a href=\"/item/2\">가/나</a> <a class=\"wnew\" href=\"/open?name=%EB%8B%A4%2F%EB%9D%BC\">다/라</a></p>"
+            "<p><a href=\"/item/1#절\">보임</a> <a href=\"/item/2\">가/나</a> <a class=\"wnew\" href=\"/open?name=%EB%8B%A4%2F%EB%9D%BC\">다/라</a></p>"
         );
         // 표 안 [[이름\|별칭]]: 세로줄 앞 \ 는 이름이 아니다. 칸도 나뉘지 않는다
         assert_eq!(

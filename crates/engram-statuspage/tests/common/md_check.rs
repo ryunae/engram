@@ -203,7 +203,16 @@ fn link_ok(a: &Attrs) -> bool {
     if href.starts_with("/open?name=") && a.iter().any(|x| x.0 == "class") {
         return path(&href) && same(a, &[("class", Some("wnew")), ("href", Some(&href))]);
     }
+    // 같은 노트 안 제목(`[[#절]]`, mdhtml heading_id)
+    if let Some(id) = href.strip_prefix('#') {
+        return head_id(id) && same(a, &[("href", Some(&href))]);
+    }
     path(&href) && same(a, &[("href", Some(&href))])
+}
+
+/// 제목 id(mdhtml `heading_id`). 비지 않고, 빈칸과 주소와 속성에서 뜻이 있는 글자가 없다.
+fn head_id(v: &str) -> bool {
+    !v.is_empty() && plain(v) && !v.contains(['"', '\'', '<', '>', '&', '#', '?', '%'])
 }
 
 /// 붙여 넣은 그림의 주소. `/img/[0-9]{1,18}` 전체.
@@ -255,6 +264,9 @@ fn attrs_ok(tag: &str, attrs: &Attrs) -> bool {
         "div" => ["scroll", "wcard"].iter().chain(&TONES).any(|c| same(attrs, &[("class", Some(c))])),
         "details" => TONES.iter().any(|c| same(attrs, &[("class", Some(c))]) || same(attrs, &[("class", Some(c)), ("open", None)])),
         "p" => attrs.is_empty() || same(attrs, &[("class", Some("co-t"))]),
+        "h3" | "h4" | "h5" | "h6" => {
+            attrs.is_empty() || attrs.len() == 1 && attrs[0].0 == "id" && head_id(attrs[0].1.as_deref().unwrap_or(""))
+        }
         "li" => attrs.is_empty() || same(attrs, &[("class", Some("task"))]),
         "math" => attrs.is_empty() || same(attrs, &[("display", Some("block"))]),
         "mo" => attrs.is_empty() || same(attrs, &[("movablelimits", Some("true"))]),
@@ -704,6 +716,9 @@ fn tag_text(page: &str, lt: usize) -> Option<usize> {
             .and_then(|r| r.strip_suffix("\" loading=\"lazy\""))
             .is_some_and(|r| r.split_once("\" alt=\"").is_some_and(|(src, alt)| image_src(src) && !alt.contains(['<', '>', '"'])))
         || inner.strip_prefix("mrow mathcolor=\"").and_then(|r| r.strip_suffix('"')).is_some_and(color)
+        || ["h3", "h4", "h5", "h6"]
+            .iter()
+            .any(|h| inner.strip_prefix(h).and_then(|r| r.strip_prefix(" id=\"")).and_then(|r| r.strip_suffix('"')).is_some_and(head_id))
         || inner
             .strip_prefix("a class=\"wnew\" href=\"/open?name=")
             .is_some_and(|r| r.find('"').is_some_and(|q| !r[..q].contains(['<', '>']) && &r[q..] == "\""))

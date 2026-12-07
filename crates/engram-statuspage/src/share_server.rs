@@ -123,7 +123,8 @@ fn drop_local_links(html: &str) -> String {
 /// 이 링크의 그림 주소로 바꾼다. 변환기는 글자 안의 따옴표를 바꿔 쓰니 `<img src="/img/` 는 그림 태그에서만 나온다.
 fn body_html(body: &str, token: &str) -> String {
     let text = body.replace("/share-img/", "/img/");
-    let html = mdhtml::render(&text, None, false, false, "");
+    // 제목 id 는 노트 화면과 같다(주소 끝 #절로 그 자리에 간다)
+    let html = mdhtml::render_doc(&text, None, false, false).0;
     drop_local_links(&html.replace("<img src=\"/img/", &format!("<img src=\"/s/{token}/img/")))
 }
 

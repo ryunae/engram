@@ -39,7 +39,15 @@ pub fn link_li(x: &Value, arrow: &str) -> R<String> {
     let it = at(x, "item")?;
     let kind = at(it, "kind")?;
     let target = if is(kind, "project") { project_link(at(it, "id")?, at(it, "title")?)? } else { item_a(it)? };
-    Ok(format!(r#"<li>{} {arrow} {target} <span class="m">{}</span></li>"#, es(x, "label")?, cli::kind_word(kind)?))
+    // 들어오는 연결에는 상대 본문에서 이 항목을 부른 줄(DB links_of 의 ctx)을 마크다운 표기를 뗀 글로 한 줄 붙인다
+    let ctx = match get(x, "ctx")? {
+        Value::Str(line) => {
+            let plain = mdhtml::plain_line(&mdhtml::wiki_plain(line));
+            if plain.is_empty() { String::new() } else { format!(r#"<span class="ctx">{}</span>"#, e(&plain)) }
+        }
+        _ => String::new(),
+    };
+    Ok(format!(r#"<li>{} {arrow} {target} <span class="m">{}</span>{ctx}</li>"#, es(x, "label")?, cli::kind_word(kind)?))
 }
 
 pub fn shown_links<'a>(links: &'a Value, skip: &[&Value]) -> R<Vec<(&'a Value, &'static str)>> {
@@ -146,23 +154,26 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         _ => raw.clone(),
     };
     let raw = &shown_raw;
-    let inner = if str_or(raw).trim().is_empty() {
-        String::new()
+    // 맨 바깥 제목에는 id 가 붙고(`[[노트#절]]`), 제목이 셋 이상인 한 쪽짜리 본문은 위에 목차를 둔다
+    let (inner, heads) = if str_or(raw).trim().is_empty() {
+        (String::new(), Vec::new())
     } else {
-        mdhtml::render(s_of(raw)?, Some(&wiki_targets(links)?), n > 1, n < parts, "")
+        mdhtml::render_doc(s_of(raw)?, Some(&wiki_targets(links)?), n > 1, n < parts)
     };
+    let toc = if parts == 1 { toc_box(&heads) } else { String::new() };
     let body =
         if inner.is_empty() { r#"<p class="m">본문이 없어요</p>"#.to_owned() } else { format!(r#"<div class="md">{inner}</div>"#) };
     let turn = if parts > 1 { format!("<p>{}</p>", some_of(&[&back, &page_no, &forth], " ")) } else { String::new() };
     let note_whole = doc && whole_body(it)?;
     // 고치는 칸의 읽기 모양은 할 일 상자를 누를 수 있다. 상자가 원문 줄 번호를 들고, 누르면 그 줄만 바꿔 본문을 저장한다
-    let live = if note_whole && !inner.is_empty() { mdhtml::render_live(s_of(raw)?, Some(&wiki_targets(links)?)) } else { String::new() };
+    let live =
+        if note_whole && !inner.is_empty() { mdhtml::render_live_doc(s_of(raw)?, Some(&wiki_targets(links)?)).0 } else { String::new() };
     if doc {
         let summary =
             format!(r#"<span class="m">{}</span>{}{}{project}"#, e(&meta), tag_spans(items(at(it, "tags")?)?)?, area_names(it, choices)?);
         let read = if inner.is_empty() { String::new() } else { format!(r#"<div class="md">{inner}</div>{turn}"#) };
         let links = card("note", "연결", linked.len(), &listed(&linked, |xa| link_li(xa.0, xa.1), "연결이 없어요")?);
-        return note_doc(it, choices, &live, &summary, &read, &links);
+        return note_doc(it, choices, &live, &summary, &toc, &read, &links);
     }
     let form = if editable { iedit_form(it, choices, if note_whole { &live } else { "" })? } else { String::new() };
     let titled = !form.is_empty();
@@ -172,7 +183,7 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         blocks.push(form);
     }
     if show_body {
-        blocks.push(card("note", "본문", "", &(body + &turn)));
+        blocks.push(card("note", "본문", "", &(toc.clone() + &body + &turn)));
     }
     if !matches!(journal, Value::Null) {
         let list = listed(items(journal)?, |j| journal_li(j, owner), "이 할 일에 연결된 작업일지가 아직 없어요")?;
@@ -202,6 +213,23 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         area_box(it, choices)?,
         blocks.concat()
     ))
+}
+
+/// 본문 위 목차(공용 `details.toc`). 맨 바깥 제목이 셋 이상일 때만. 가장 얕은 제목이 1단이고 깊을수록 들여 쓴다(3단까지).
+fn toc_box(heads: &[mdhtml::Head]) -> String {
+    if heads.len() < 3 {
+        return String::new();
+    }
+    let top = heads.iter().map(|h| h.level).min().unwrap_or(1);
+    let rows: String = heads
+        .iter()
+        .map(|h| format!(r##"<li class="t{}"><a href="#{}">{}</a></li>"##, (h.level - top).min(2) + 1, e(&h.id), e(&h.text)))
+        .collect();
+    format!(
+        r#"<details class="toc"><summary>{}목차<span class="m">{}</span></summary><ol>{rows}</ol></details>"#,
+        icon("list"),
+        heads.len()
+    )
 }
 
 /// 지금 값을 보여 주는 단추. 누르면 곁의 칸이 열리고, 칸을 벗어나면 저장한다.
@@ -575,7 +603,7 @@ const WRITE_HINT: &str = "여기에 쓰기 시작 | [[ 로 연결 | / 로 명령
 
 /// 노트 한 건은 카드 없이 문서 한 칼럼이다. 제목 → 속성 한 줄(누르면 펼침) → 본문 → 연결.
 /// 삭제·기록 지우기·완전 삭제는 제목 옆 「⋯」 메뉴로 모은다. 메뉴는 한 줄에 하나씩이고, 지우는 셋은 「지우기」 아래에 모여 한 줄 설명이 붙는다.
-fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, read: &str, links: &str) -> R<String> {
+fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, read: &str, links: &str) -> R<String> {
     let id = at(it, "id")?;
     let bits = iedit_bits(it, choices, live)?;
     let areas = area_box(it, choices)?;
@@ -584,9 +612,9 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, read: &str, 
     let doc = match &bits {
         Some(b) => {
             let shown = if b.cell.is_empty() { read.to_owned() } else { format!(r#"<div class="docbody">{}</div>"#, b.cell) };
-            format!("{}{}{}{SAID}{}{shown}</form>", b.open, b.title, props(&b.rows), b.long)
+            format!("{}{}{}{SAID}{}{toc}{shown}</form>", b.open, b.title, props(&b.rows), b.long)
         }
-        None => props("") + &if read.is_empty() { r#"<p class="m">본문이 없어요</p>"#.to_owned() } else { read.to_owned() },
+        None => props("") + toc + &if read.is_empty() { r#"<p class="m">본문이 없어요</p>"#.to_owned() } else { read.to_owned() },
     };
     // 옛 판은 본문이 바뀐 판의 목록이다. 누르면 그때 글을 보고 되돌릴 수 있다
     // 「인쇄」는 홈 화면 웹 앱처럼 브라우저 메뉴가 없는 곳에서도 종이·PDF 로 낼 수 있게 둔다(인쇄 모양은 print.css)
