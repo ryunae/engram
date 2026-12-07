@@ -64,8 +64,14 @@ pub fn wiki_targets(links: &Value) -> R<IndexMap<String, String>> {
     for (x, _) in shown_links(links, &[])? {
         let it = at(x, "item")?;
         let page = if is(at(it, "kind")?, "project") { "project" } else { "item" };
-        let key = engram_core::nfc(s_of(at(it, "title")?)?);
-        found.entry(key).or_default().insert(format!("/{page}/{}", id_of(it, "id")?));
+        let href = format!("/{page}/{}", id_of(it, "id")?);
+        found.entry(engram_core::nfc(s_of(at(it, "title")?)?)).or_default().insert(href.clone());
+        // 별칭과 옛 제목(이름을 바꾸면 DB 가 별칭으로 남긴다)도 같은 곳으로 간다. 겹치면 DB 처럼 잇지 않는다
+        if let Value::List(names) = get(it, "aliases")? {
+            for name in names {
+                found.entry(engram_core::nfc(s_of(name)?)).or_default().insert(href.clone());
+            }
+        }
     }
     Ok(found
         .into_iter()

@@ -15,7 +15,8 @@ begin
     if opener is not null then fence := opener; continue; end if;
     line := regexp_replace(regexp_replace(line, '`[^`]*`', '', 'g'), '!\[\[[^]]*\]\]', '', 'g');
     for m in select regexp_matches(line, '\[\[([^][|]+)(\|[^][]*)?\]\]', 'g') loop
-      out := out || btrim(m[1]);
+      -- 표 안에서는 별칭 앞 세로줄을 \| 로 적는다([[이름\|별칭]]). 그 \ 는 이름이 아니다(화면 mdhtml wiki 와 같은 규칙)
+      out := out || btrim(case when m[2] is not null then regexp_replace(m[1], '\\$', '') else m[1] end);
     end loop;
   end loop;
   return out;
