@@ -1100,6 +1100,32 @@ fn canvas_checks(c: &mut Checks, w: &World, t: &HashMap<String, Value>, projects
         (&met, &stranger, &tied, &untied, &not_person),
     );
 
+    let client = w.post("/project", json!({"actor": "user", "name": "화면 거래처", "subkind": "client", "source_key": "edit:client"}))["project"]
+        ["id"]
+        .clone();
+    let v = w.item(&person)["version"].clone();
+    let set_org = edit(local, json!({"op": "pset", "id": person, "version": v, "org": client.to_string()}));
+    let props_on = w.item(&person)["props"].clone();
+    let v = w.item(&person)["version"].clone();
+    let cleared = edit(local, json!({"op": "pset", "id": person, "version": v, "org": ""}));
+    let props_off = w.item(&person)["props"].clone();
+    let v = w.item(&person)["version"].clone();
+    let bad_org = edit(local, json!({"op": "pset", "id": person, "version": v, "org": "열"}));
+    let memo = edit(local, json!({"op": "pset", "id": person, "version": v, "memo": "화요일 통화"}));
+    let memo_on = w.item(&person)["props"].clone();
+    ck(
+        c,
+        "E68 사람 페이지의 소속 고르기는 틀 칸 소속에 행 번호를 넣고, 빈 값은 칸을 빼며, 숫자 아닌 값은 400 이다. 메모는 틀 칸 메모다",
+        set_org.0 == 200
+            && props_on == json!({"소속": client})
+            && cleared.0 == 200
+            && props_off == json!({})
+            && bad_org.0 == 400
+            && memo.0 == 200
+            && memo_on == json!({"메모": "화요일 통화"}),
+        (&set_org, &props_on, &cleared, &props_off, &bad_org, &memo, &memo_on),
+    );
+
     w.who("botbox");
     let views: Vec<u16> = [
         json!({"op": "area", "from": one, "to": area}),

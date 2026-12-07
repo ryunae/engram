@@ -142,6 +142,24 @@ fn test_unknown_with_leaves_nothing(c: &Core, ck: &mut Checks) {
 }
 
 type T = fn(&Core, &mut Checks);
+/// 사람 탭은 최근에 이어진 사람이 위다. 사람의 마지막 기록에는 그 사람을 잇거나 본문에서 언급한 때가 든다. 틀 칸(소속)도 목록에 실린다.
+fn test_list_last_and_props(c: &Core, ck: &mut Checks) {
+    let org = pj(c, "목록 거래처", "client");
+    let kim = p(c, "목록 김원장", json!({"subkind": "person", "props": {"소속": id(&org)}}));
+    let row = |c: &Core| -> Value {
+        let all = c.call("select core.project_list('person', true)");
+        all.as_array().unwrap().iter().find(|r| r["id"] == kim["id"]).cloned().unwrap_or(Value::Null)
+    };
+    ck.check_d("목록 줄에 틀 칸이 실린다", row(c)["props"] == json!({"소속": id(&org)}), row(c));
+    let before = row(c)["last_at"].clone();
+    o(c, "task", "목록 전화", json!({"with": ["목록 김원장"]}));
+    let k = id(&kim);
+    let same = c.call(&format!(
+        "select to_jsonb((r ->> 'last_at')::timestamptz = (select max(occurred_at) from core.links where to_id = {k} and kind = 'with'))
+           from jsonb_array_elements(core.project_list('person', true)) r where (r ->> 'id')::bigint = {k}"
+    ));
+    ck.check_d("잇는 때가 마지막 기록이 된다", same == json!(true) && row(c)["last_at"] != before, format!("{before} {}", row(c)));
+}
 
 #[test]
 fn people() {
@@ -150,6 +168,7 @@ fn people() {
         ("test_not_a_home", test_not_a_home),
         ("test_capture_with", test_capture_with),
         ("test_unknown_with_leaves_nothing", test_unknown_with_leaves_nothing),
+        ("test_list_last_and_props", test_list_last_and_props),
     ];
     let mut ck = Checks::new("people");
     let db = TestDb::migrated("people");

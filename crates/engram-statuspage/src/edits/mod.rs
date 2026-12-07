@@ -285,9 +285,10 @@ pub static OPS: &[Op] = &[
     Op {
         name: "pset",
         needs: &["id", "version"],
-        may: &["pname", "status", "due", "summary"],
+        may: &["pname", "status", "due", "summary", "org", "memo"],
         call: project_set,
         kinds: &["project"],
+        prep: Some(for_org),
         ..BASE
     },
     // 노트·일정 페이지의 「고치기」와 「되살리기」(버리기는 drop)

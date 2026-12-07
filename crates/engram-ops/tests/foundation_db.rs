@@ -777,7 +777,7 @@ fn test_projects_lists_by_subkind(c: &Core, ck: &mut Checks) {
         "test_projects_lists_by_subkind: 기본은 진행 중인 project 만(상태·단계·마감·할 일 수), client·repo 는 각자, 보관은 p_all 로",
         default.iter().map(strip).collect::<Vec<_>>()
             == [json!({"id": live, "name": "목록 진행", "subkind": "project", "type": null, "status": "진행중", "stage": "진행중", "due": "2026-04-01",
-                       "todo": 2, "blocked": 0, "done": 1, "cancelled": 0})]
+                       "props": {}, "todo": 2, "blocked": 0, "done": 1, "cancelled": 0})]
             && default.iter().chain(&clients).chain(&every).all(|r| truthy(&r["last_at"]))
             && names(&clients) == [json!("목록 client")]
             && names(&lst(&[json!("repo")])) == [json!("목록 repo")]

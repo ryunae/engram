@@ -261,6 +261,18 @@ pub(super) fn zone_name(v: &Value) -> F<Value> {
     if crate::zone::shaped(text(v)?) { Ok(v.clone()) } else { Err(Bad) }
 }
 
+/// 사람의 소속 고르기 칸: 고르기 칸이 보내는 글자 번호를 받는다. 빈 글자나 null 은 소속 없음이다.
+pub(super) fn org(v: &Value) -> F<Value> {
+    match v {
+        Value::Null => Ok(Value::Null),
+        Value::Str(s) if s.is_empty() => Ok(Value::Null),
+        Value::Str(s) if !s.is_empty() && s.len() <= 18 && s.bytes().all(|b| b.is_ascii_digit()) => {
+            item_id(&Value::Int(s.parse().map_err(|_| Bad)?))
+        }
+        _ => item_id(v),
+    }
+}
+
 pub(super) fn nullable(v: &Value, check: fn(&Value) -> F<Value>) -> F<Value> {
     if matches!(v, Value::Null) { Ok(Value::Null) } else { check(v) }
 }
@@ -274,6 +286,7 @@ pub(super) fn field(k: &str, v: &Value) -> F<Value> {
         "title" | "pname" => title(v),
         "day" | "due" | "end_day" => day(v),
         "project_id" => nullable(v, item_id),
+        "org" => org(v),
         "key" => key(v),
         "label" | "name" | "new_name" | "status" | "target" => label(v),
         "done" | "contents" | "apply" => flag(v),
@@ -288,7 +301,7 @@ pub(super) fn field(k: &str, v: &Value) -> F<Value> {
         "starts_at" | "ends_at" => clock(v),
         "subkind" => one_of(v, &SUBKINDS),
         "wkind" => one_of(v, &WORK_KINDS),
-        "summary" => long_text(v, SUMMARY_MAX),
+        "summary" | "memo" => long_text(v, SUMMARY_MAX),
         "body" => long_text(v, LOG_MAX),
         "tag_list" => tag_list(v),
         "spots" => spots(v),

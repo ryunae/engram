@@ -176,6 +176,8 @@ main details.bot>summary{font-size:var(--fs-m);white-space:nowrap;overflow:hidde
 .seg{display:flex;flex:none;gap:2px;padding:2px;background:var(--fill-1);border-radius:var(--r-m)}
 .seg a{display:flex;align-items:center;min-height:calc(var(--ctl) - 4px);padding:0 var(--sp-3);border-radius:var(--r-s);color:var(--text-2);font-size:var(--fs-s);text-decoration:none}
 .seg.kinds{width:fit-content;max-width:100%;margin:0 0 var(--sp-3)}
+/* 종류 탭이 여섯(사람, 장소 더함)이라 좁은 폭에서는 글자를 꺾지 않고 탭을 다음 줄로 넘긴다. 지금 탭이 늘 보인다. 줄 사이를 띄워 위아래 탭의 누르는 자리(44px)가 겹치지 않게 한다 */
+.seg.kinds{flex-wrap:wrap;row-gap:6px}.seg.kinds a{flex:none;white-space:nowrap}
 .seg a.on{position:relative;isolation:isolate;color:var(--text-1);font-weight:500}
 .seg a.on::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--bg-overlay);box-shadow:0 0 0 1px var(--line-2);view-transition-name:seg-on}
 .period{display:flex;flex-wrap:wrap;align-items:center;gap:.6em;margin:1em 0 .2em;font-size:var(--fs-l)}
@@ -1224,6 +1226,9 @@ details.ustrip ul.log>li>span:first-child{white-space:nowrap;font-weight:700}
 .stats b{font-size:var(--fs-l);font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .stats small{font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
 @media (min-width:768px){.stats>div{padding:var(--sp-4)}.stats b{font-size:var(--fs-xl)}}
+/* 사람, 장소 목록(pages/project.rs who_rows): 폰은 이름과 열린 일 수만, 패드부터 소속과 마지막으로 이어진 날도 보인다 */
+ul.log.who .worg,ul.log.who .wday{display:none;color:var(--text-2);font-size:var(--fs-xs);font-weight:400}
+@media (min-width:768px){ul.log.who .worg,ul.log.who .wday{display:inline}ul.log.who .wday{margin-left:var(--sp-2)}}
 /* 줄 아래 펼치는 칸(pages/mod.rs panel): 머리에 이름과 닫기, 아래에 내용. 입력 칸 폭(--entry-w)을 넘지 않는다 */
 .panel{box-sizing:border-box;max-width:var(--entry-w);margin:var(--sp-2) 0 var(--sp-4);padding:var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-raised)}
 .panel[hidden]{display:none}
