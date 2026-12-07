@@ -182,6 +182,13 @@ fn log_nowhere() {
                 == json!([{"title": "고친 작업일지 qxnew", "status": "active", "tags": ["작업일지", "검토"]}]),
         format!("{fixed:?} {dropped:?} {back:?}"),
     );
+    let decided = said(&c, "note", "결정 qxrule", json!({"tags": ["결정기록"]}));
+    let looped = said(&c, "note", "원인 qxrule", json!({"tags": ["개선루프", "원인"]}));
+    let kept = said(&c, "note", "지식 qxrule", json!({"tags": ["지식"]}));
+    ck.check(
+        "N2b 결정기록, 개선루프 태그 노트도 log 로 들어가고 지식 노트는 노트 그대로",
+        kind_of(&c, decided) == "log" && kind_of(&c, looped) == "log" && kind_of(&c, kept) == "note",
+    );
     let kinds = c.scalar("select array_to_string(core.kinds(), ',')");
     ck.check_d("N10 종류 목록에 log", kinds.split(',').any(|k| k == "log"), &kinds);
 }
