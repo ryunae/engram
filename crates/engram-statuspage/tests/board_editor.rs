@@ -711,6 +711,24 @@ fn editor_test_note_page_is_one_column() {
     has(w.main("/item/12"), "<h2>정보");
 }
 
+/// 노트 본문 첫 줄 「# 제목」이 제목과 같으면 읽기 모양에서는 빼고(쓰는 칸에는 남김), 다르면 그대로 보인다(2026-12-07).
+#[test]
+fn editor_test_note_title_line_shows_once() {
+    let page = |title: &str, body: &str| {
+        let note = with(&said(), json!({"title": title, "project_id": null, "body": body, "body_parts": 1, "body_part": 1}));
+        Web::start(task_page_routes(json!({})).set("/item?id=42", note)).main("/item/42")
+    };
+    let same = page("회의 메모", "# 회의 메모\n\n- [ ] 하나");
+    has(&same, r#"<h1 class="ttl" tabindex="0" role="button" aria-label="제목 수정">회의 메모</h1>"#);
+    hasnt(&same, "<h3");
+    has(&same, r#"data-line="2""#); // 줄을 비우기만 해서 할 일 상자의 원문 줄 번호는 그대로
+    has(&same, "# 회의 메모\n"); // 쓰는 칸에는 첫 줄이 남는다
+    let only = page("회의 메모", "# 회의 메모");
+    has(&only, r#"<div class="val md empty" hidden"#);
+    let differ = page("다른 제목", "# 회의 메모\n본문");
+    has(&differ, "<h3");
+}
+
 #[test]
 fn editor_test_item_pages_mark_their_menu() {
     // 할 일·노트·일정 한 건 페이지는 그 종류의 메뉴(옆줄과 폰 아래 탭)를 지금 자리로 보인다

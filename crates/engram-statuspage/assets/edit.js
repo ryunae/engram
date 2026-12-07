@@ -119,6 +119,10 @@ caretY=(t,o)=>{const d=document.createElement("div"),cs=getComputedStyle(t);for(
 Object.assign(d.style,{position:"absolute",visibility:"hidden",top:"0",left:"-9999px",whiteSpace:"pre-wrap"});d.textContent=t.value.slice(0,o);const m=document.createElement("span");m.textContent="\u200b";d.append(m);document.body.append(d);const y=m.offsetTop;d.remove();return y},
 liveShut=(x,back)=>{const a=document.activeElement,here=a===x||a===q(document,"body"),v=cellOf(x),c=v.nextElementSibling,tt=x.closest("label.ttl");if(!v.matches(".md")){const t=shownV(x);v.textContent=t||"없음";v.classList.toggle("empty",!t)}c.hidden=true;v.hidden=false;if(tt)tt.hidden=true;if(back&&here)(tt?q(document,"h1.ttl"):v).focus()},
 openTitle=async()=>{const l=q(document,"label.ttl");if(!l)return;const v=q(l,".val");l.hidden=false;await liveOpen(v);if(!v.hidden)l.hidden=true},
+// 노트는 본문 첫 줄 「# 제목」이 제목이다(서버 core.update_item). 본문을 고치면 제목이, 제목을 고치면 본문 첫 줄이 따라 바뀌므로 둘 다 서버 값으로 맞추고 읽기 모양을 다시 받는다
+retitle=async(f,n,it)=>{const t=q(f,"input[name=title]"),y=q(f,"textarea[name=body]");if(typeof it?.title==="string"){q(document,"h1").textContent=it.title;if(t){t.value=t.defaultValue=it.title;const v=cellOf(t);if(v&&!v.matches(".md"))v.textContent=it.title}}
+if(n==="title"&&y&&typeof it?.body==="string"&&y.value!==it.body)y.value=y.defaultValue=it.body;
+const c=y&&cellOf(y),m=c?.matches(".md")?(await page())?.querySelector(".val.md"):null;if(m){if(y.hidden)m.hidden=false;c.replaceWith(m)}},
 settle=x=>{if(x.matches("select"))x.querySelectorAll("option").forEach(o=>o.defaultSelected=o.value===x.value);else x.defaultValue=x.value},
 quiet=f=>{q(f,".said").textContent="";q(f,".clash")?.remove();q(f,".fixes")?.remove()},
 stuck=(f,x,again)=>{f.stuck=x;q(f,".fixes")?.remove();const p=document.createElement("p");p.className="fixes";for(const[k,t]of[...(again?[["again",again]]:[]),["back","취소"]]){
@@ -140,7 +144,7 @@ if(c===200){for(const g of all(`form.iedit[data-id="${id}"]`))g.dataset.version=
 settle(x);dsync(x);quiet(f);liveShut(x,enter);if(!cq&&(n==="title"||n==="pname"))q(document,"h1").textContent=x.value;
 if(cq&&(n==="day"||n==="end_day")&&b.item.day)history.replaceState(history.state,"",calTo(b.item.day,id));
 undo(id,b.item.version,op,cq?b.item.title:q(document,"h1")?.textContent,"저장했어요",{[n]:cellV(n,base)});
-if(n==="body"&&cellOf(x).matches(".md")){const m=(await page())?.querySelector(".val.md");if(m)cellOf(x).replaceWith(m)}return}
+if(f.matches(".doc")&&(n==="title"||n==="body"))await retitle(f,n,b.item);else if(n==="body"&&cellOf(x).matches(".md")){const m=(await page())?.querySelector(".val.md");if(m)cellOf(x).replaceWith(m)}return}
 if(b.error!=="version_conflict"||!b.item){if(b.error==="bad_request"&&(n==="starts"||n==="ends"))say(f,"bad_time");else if(b.error==="bad_request"&&n==="end_day")say(f,"bad_range");else if(b.error==="bad_request"&&n==="repeat")say(f,"bad_repeat");else told(f,c,b);x.held=x.value;return stuck(f,x,"다시 저장")}
 f.dataset.version=b.item.version;if(ia)ia.dataset.version=b.item.version;if(gone(b.item)){x.locked=true;say(f,"long_body");return stuck(f,x)}
 const now=stored(b.item,n),typed=x.value;if(x.matches("select")){if(now&&![...x.querySelectorAll("option")].some(o=>o.value===now))x.append(new Option(b.item.project??now,now));

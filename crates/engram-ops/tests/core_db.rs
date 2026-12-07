@@ -1122,3 +1122,88 @@ fn core_db_health() {
         format!("{twice:?} {after_fill} {cached} {after_minute} {:?}", fill_lines(&log_of(&l))),
     );
 }
+
+/// 틀 없는 노트의 제목은 본문 첫 줄 「# 제목」이다(2026-12-07). 본문을 고치면 제목이, 제목을 고치면 본문 첫 줄이 따라간다.
+#[test]
+fn core_db_title_line() {
+    let mut ck = Checks::new("core_db");
+    let db = TestDb::migrated("core_db_title");
+    let c = Core::new(&db);
+    let at0 = kst(D0, "09:00");
+    let item = |id: i64| c.call(&format!("select core.item({id})"));
+
+    let n1 =
+        one(&c, json!([{"kind": "note", "title": "클로드 스킬 통합 관리", "body": "# 스킬 사용법 (봇 포함)\n\n본문"}]), "t1", at(&at0));
+    ck.check_d("H1 제목과 첫 # 줄이 다르게 오면 첫 줄을 제목으로", n1["title"] == json!("스킬 사용법 (봇 포함)"), &n1["title"]);
+
+    let n2 = one(&c, json!([{"kind": "note", "body": "#  본문만 #\n둘째 줄"}]), "t2", at(&at0));
+    ck.check_d("H2 제목 없이 본문만 와도 첫 # 줄이 제목, 닫는 #는 뺌", n2["title"] == json!("본문만"), &n2["title"]);
+
+    let n3 = one(&c, json!([{"kind": "note", "title": "그냥 제목", "body": "## 둘째 크기\n#태그"}]), "t3", at(&at0));
+    ck.check_d("H3 첫 줄이 # 하나+빈칸이 아니면 제목은 따로", n3["title"] == json!("그냥 제목"), &n3["title"]);
+    let rej = c.capture(&json!([{"kind": "note", "body": "제목 줄 없음"}]), "t3b", at(&at0));
+    ck.check("H3b 제목도 # 줄도 없으면 예전처럼 거절", rej.is_err());
+
+    let (i1, t1) = (id(&n1), kst(D0, "10:00"));
+    let r = upd(&c, i1, 1, json!({"body": "# 고친 제목\n\n본문"}), at(&t1));
+    ck.check_d("U1 본문 첫 줄을 고치면 제목도 바뀜", r["item"]["title"] == json!("고친 제목"), &r["item"]);
+
+    let t2 = kst(D0, "11:00");
+    let r = upd(&c, i1, 2, json!({"title": "제목 칸에서 고침"}), at(&t2));
+    ck.check_d(
+        "U2 제목만 고치면 본문 첫 줄이 따라 바뀌고 나머지 줄은 그대로",
+        r["item"]["title"] == json!("제목 칸에서 고침") && r["item"]["body"] == json!("# 제목 칸에서 고침\n\n본문"),
+        &r["item"],
+    );
+
+    let t3 = kst(D0, "12:00");
+    let r = upd(&c, i1, 3, json!({"title": "둘 다", "body": "# 본문이 이김\n끝"}), at(&t3));
+    ck.check_d(
+        "U3 제목과 본문이 같이 오면 본문 첫 줄을 따르고 superseded 에 title",
+        r["item"]["title"] == json!("본문이 이김") && r["superseded"] == json!(["title"]),
+        &r,
+    );
+
+    let i3 = id(&n3);
+    let r = upd(&c, i3, 1, json!({"title": "따로 제목"}), at(&t1));
+    ck.check_d(
+        "U4 # 줄 없는 본문은 제목만 바뀌고 본문은 그대로",
+        r["item"]["title"] == json!("따로 제목") && r["item"]["body"] == json!("## 둘째 크기\n#태그"),
+        &r["item"],
+    );
+
+    let r = upd(&c, i3, 2, json!({"body": "# 이제 첫 줄 제목\n본문"}), at(&t2));
+    ck.check_d("U5 나중에 # 줄을 넣으면 그때부터 제목이 따라감", r["item"]["title"] == json!("이제 첫 줄 제목"), &r["item"]);
+
+    let i2 = id(&n2);
+    let r = upd(&c, i2, 1, json!({"title": "줄\n바꿈"}), at(&t1));
+    ck.check_d(
+        "U6 제목의 줄바꿈은 빈칸이 되어 본문 첫 줄 하나로 남음",
+        r["item"]["title"] == json!("줄 바꿈") && r["item"]["body"] == json!("# 줄 바꿈\n둘째 줄"),
+        &r["item"],
+    );
+
+    let tk = one(&c, json!([{"kind": "task", "title": "할 일 제목", "day": D0, "body": "# 다른 줄"}]), "t4", at(&at0));
+    ck.check_d("K1 할 일은 본문 # 줄과 상관없음", tk["title"] == json!("할 일 제목"), &tk["title"]);
+
+    let jn = one(&c, json!([{"kind": "note", "title": "작업 기록", "tags": ["작업일지"], "body": "# 다른 줄\n글"}]), "t6", at(&at0));
+    let r = upd(&c, id(&jn), 1, json!({"body": "# 또 다른 줄\n글"}), at(&t1));
+    ck.check_d(
+        "K4 작업일지 노트는 제목을 본문 첫 줄로 바꾸지 않음",
+        jn["title"] == json!("작업 기록") && r["item"]["title"] == json!("작업 기록"),
+        &r["item"],
+    );
+
+    // 틀 있는 노트(원고 글 등)는 제외한다. 노트 틀을 하나 만들어 본다
+    c.scalar(&format!(
+        "select core.put_type({}, {}, 'admin', '시험 노트 틀', 'note', '{{}}', '[]', '[]', null)::text",
+        lit_str(&c.host),
+        c.epoch
+    ));
+    let typed = one(&c, json!([{"kind": "note", "type": "시험 노트 틀", "title": "장면 이름", "body": "# 장 제목\n글"}]), "t5", at(&at0));
+    ck.check_d("K2 틀 있는 노트는 제목을 바꾸지 않음", typed["title"] == json!("장면 이름"), &typed["title"]);
+    let r = upd(&c, id(&typed), 1, json!({"title": "새 장면 이름"}), at(&t1));
+    ck.check_d("K3 틀 있는 노트의 제목 고치기는 본문을 건드리지 않음", r["item"]["body"] == json!("# 장 제목\n글"), &r["item"]);
+
+    ck.check_d("V1 노트 판 기록의 본문은 고친 본문", item(i1)["version"] == json!(4), &item(i1)["version"]);
+}

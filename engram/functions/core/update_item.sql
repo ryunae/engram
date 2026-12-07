@@ -5,7 +5,7 @@ AS $function$
 declare
   it core.items; v_type text; v_sub text; v_req jsonb; v_occ timestamptz; v_sha text; v_old text; v_doc bigint; v_eff jsonb;
   v_new integer; v_replayed boolean := false; v_noop boolean := false; v_item jsonb; v_who text; v_cur text;
-  v_area bigint := core.area_in(p_changes); v_asked jsonb := p_changes;
+  v_area bigint := core.area_in(p_changes); v_asked jsonb := p_changes; v_head text; v_body text; v_said jsonb := '{}';
 begin
   perform core.gate(p_self_host, p_epoch);
   perform set_config('TimeZone', core.tz(), true);
@@ -20,6 +20,24 @@ begin
   v_sub := case when p_changes ? 'subkind' then p_changes ->> 'subkind' else it.subkind end;
   perform 1 from core.types where name = v_type for share;
   v_req := core.normalize(it.kind, v_type, p_changes);
+  -- 틀 없는 노트는 본문 첫 줄 「# 제목」과 제목이 같다. 본문이 오면 그 첫 줄로 제목을 맞추고(둘 다 오면 본문을 따른다),
+  -- 제목만 오고 지금 본문이 「# 」 줄로 시작하면 그 줄을 새 제목으로 바꾼다. 「# 」 줄이 없는 본문은 예전처럼 제목과 따로다.
+  -- 작업일지 노트는 뺀다(작업일지는 첫 줄이 제목인 따로 규칙이다).
+  if it.kind = 'note' and v_type is null
+     and not (case when v_req ? 'tags' then v_req -> 'tags' ? '작업일지' else '작업일지' = any (it.tags) end) then
+    if v_req ? 'body' then
+      v_head := core.title_line(v_req ->> 'body');
+      if v_head is not null then
+        -- 같이 온 제목이 본문 첫 줄과 다르면 답의 superseded 에 title 로 알린다
+        if v_req ? 'title' then v_said := jsonb_build_object('title', v_req -> 'title'); end if;
+        v_req := v_req || jsonb_build_object('title', v_head);
+      end if;
+    elsif v_req ? 'title' and core.title_line(it.body) is not null then
+      v_body := core.with_title_line(it.body, v_req ->> 'title');
+      v_head := core.title_line(v_body);
+      if v_head is not null then v_req := v_req || jsonb_build_object('title', v_head, 'body', v_body); end if;
+    end if;
+  end if;
   -- 끝낸 일을 다시 열면 그 판의 PR 과 증거는 이번 일이 아니다. 지난 값은 변경 기록에 남는다.
   if it.kind = 'task' and v_req ->> 'status' in ('todo', 'blocked') and not v_req ? 'props' and it.props ?| array['pr', 'evidence']
      and (select a.status from core.state_at('infinity') a where a.id = p_id) in ('done', 'cancelled') then
@@ -116,6 +134,6 @@ begin
   end if;
   return jsonb_build_object('item', v_item, 'replayed', v_replayed, 'noop', v_noop,
            'area_added', v_area is not null and not v_replayed,
-           'superseded', coalesce((select jsonb_agg(c.key order by c.key) from jsonb_each(v_req) c
+           'superseded', coalesce((select jsonb_agg(c.key order by c.key) from jsonb_each(v_req || v_said) c
                                     where v_item -> c.key is distinct from c.value), '[]'));
 end $function$;

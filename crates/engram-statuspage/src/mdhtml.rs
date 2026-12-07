@@ -1202,12 +1202,56 @@ pub fn render_live(text: &str, wiki: Wiki<'_>) -> String {
     blocks_html(&lines, wiki, 0, None, None, true)
 }
 
+/// 본문 첫 줄이 「# 제목」이면 그 제목(DB 의 `core.title_line` 과 같은 규칙). 틀 없는 노트는 이 줄이 곧 노트 제목이다.
+/// 첫 줄만 보고, #는 하나에 뒤에 빈칸이 있어야 한다. 끝의 닫는 #(「# 제목 #」)는 뺀다.
+pub fn title_line(text: &str) -> Option<String> {
+    let first = text.split('\n').next().unwrap_or("").trim_end_matches([' ', '\t', '\r']);
+    let rest = first.strip_prefix('#')?;
+    if !rest.starts_with([' ', '\t']) {
+        return None;
+    }
+    let rest = rest.trim_start_matches([' ', '\t']);
+    let bare = rest.trim_end_matches('#');
+    let rest = if bare != rest && bare.ends_with([' ', '\t']) { bare } else { rest };
+    let t = rest.trim_matches([' ', '\t']);
+    (!t.is_empty()).then(|| t.to_owned())
+}
+
+/// 첫 줄 「# 제목」이 화면 제목(`title`)과 같으면 그 줄을 빈 줄로 바꾼 본문. 제목이 두 번 보이지 않게 한다.
+/// 줄을 지우지 않고 비우므로 할 일 상자의 원문 줄 번호(`render_live`)는 그대로다.
+pub fn without_title_line<'a>(text: &'a str, title: &str) -> std::borrow::Cow<'a, str> {
+    if title_line(text).is_some_and(|t| t == title.trim()) {
+        return std::borrow::Cow::Owned(text.find('\n').map_or_else(String::new, |i| text[i..].to_owned()));
+    }
+    std::borrow::Cow::Borrowed(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn md(s: &str) -> String {
         render(s, None, false, false, "")
+    }
+
+    #[test]
+    fn title_line_is_first_hash_line() {
+        assert_eq!(title_line("# 스킬 사용법 (봇 포함)\n\n본문").as_deref(), Some("스킬 사용법 (봇 포함)"));
+        assert_eq!(title_line("#  제목 #  \r\n둘").as_deref(), Some("제목"));
+        assert_eq!(title_line("# C# 메모").as_deref(), Some("C# 메모"));
+        assert_eq!(title_line("## 둘째 제목\n"), None);
+        assert_eq!(title_line("#태그\n"), None);
+        assert_eq!(title_line("\n# 둘째 줄"), None);
+        assert_eq!(title_line("# \n"), None);
+        assert_eq!(title_line(""), None);
+    }
+
+    #[test]
+    fn same_title_line_is_blanked_keeping_line_numbers() {
+        assert_eq!(without_title_line("# 제목\n\n- [ ] 할 일", "제목"), "\n\n- [ ] 할 일");
+        assert_eq!(without_title_line("# 제목", " 제목 "), "");
+        assert_eq!(without_title_line("# 다른 제목\n본문", "제목"), "# 다른 제목\n본문");
+        assert_eq!(without_title_line("본문\n# 제목", "제목"), "본문\n# 제목");
     }
 
     #[test]
