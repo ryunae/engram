@@ -366,7 +366,7 @@ fn test_review_ops_work_on_projects() {
     assert_eq!(
         e.api(json!({"op": "keep", "id": 9, "request_id": RID}), "user"),
         json!(["POST", "/capture", {"actor": "user", "source_key": format!("dashboard:{RID}"), "said_by": "user", "text": "검토: 계속 진행",
-                                    "items": [{"kind": "note", "title": "검토: 계속 진행", "project_id": 9, "tags": ["작업일지"]}]}])
+                                    "items": [{"kind": "log", "title": "검토: 계속 진행", "project_id": 9, "tags": ["작업일지"]}]}])
     );
     let hub = json!({"name": "client-hub", "statuses": [{"value": "활성", "stage": "진행중"}, {"value": "일시중지", "stage": "보류"},
                                                          {"value": "종료", "stage": "완료"}]});
@@ -452,7 +452,7 @@ fn test_log_writes_a_work_note() {
     assert_eq!(
         e.to_api(&made, "user"),
         json!(["POST", "/capture", {"actor": "user", "source_key": format!("dashboard:{RID}"), "said_by": "user", "text": "화면 고침 끝\n버튼 두 개 더함",
-                                    "items": [{"kind": "note", "title": "화면 고침 끝", "body": "버튼 두 개 더함\n\n[[#7]]", "tags": ["작업일지"], "project_id": 12}]}])
+                                    "items": [{"kind": "log", "title": "화면 고침 끝", "body": "버튼 두 개 더함\n\n[[#7]]", "tags": ["작업일지"], "project_id": 12}]}])
     );
     assert_eq!(pick(&a), json!(["한 줄", "[[#8]]", null]));
     assert_eq!(pick(&b), json!(["회의 정리", "결정 셋", 12]));
@@ -1515,7 +1515,7 @@ fn test_review_buttons_reach_projects_only() {
     assert_eq!(g.edit(true, &json!({"op": "keep", "id": 9, "request_id": RID}), &EDIT).0, 200);
     assert_eq!(
         (g.writes().last().cloned(), g.last_body()["items"].clone()),
-        (Some("/capture".to_owned()), json!([{"kind": "note", "title": "검토: 계속 진행", "project_id": 9, "tags": ["작업일지"]}]))
+        (Some("/capture".to_owned()), json!([{"kind": "log", "title": "검토: 계속 진행", "project_id": 9, "tags": ["작업일지"]}]))
     );
     let before = g.writes().len();
     assert_eq!(g.edit(true, &json!({"op": "hold", "id": 7}), &EDIT), (400, json!({"error": "not_a_project"})));
@@ -1536,13 +1536,13 @@ fn test_log_reaches_tasks_and_projects_only() {
         (g.writes().last().cloned(), g.last_body()["items"].clone()),
         (
             Some("/capture".to_owned()),
-            json!([{"kind": "note", "title": "할 일 쪽 기록", "body": "[[#7]]", "tags": ["작업일지"], "project_id": null}])
+            json!([{"kind": "log", "title": "할 일 쪽 기록", "body": "[[#7]]", "tags": ["작업일지"], "project_id": null}])
         )
     );
     assert_eq!(g.edit(true, &json!({"op": "log", "id": 12, "request_id": RID, "log": "프로젝트 쪽\n둘째 줄"}), &EDIT).0, 200);
     assert_eq!(
         g.last_body()["items"][0],
-        json!({"kind": "note", "title": "프로젝트 쪽", "body": "둘째 줄", "tags": ["작업일지"], "project_id": 12})
+        json!({"kind": "log", "title": "프로젝트 쪽", "body": "둘째 줄", "tags": ["작업일지"], "project_id": 12})
     );
     let before = g.writes().len();
     assert_eq!(

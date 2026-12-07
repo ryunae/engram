@@ -738,8 +738,7 @@ fn notes_test_notes_page_chips_and_form() {
         &[
             r#"<a class="chip on" href="/notes">전체 1</a>"#,
             ">메모 0</a>",
-            ">지식 0</a>",
-            ">작업일지 1</a>",
+            ">지식 1</a>",
             &format!(r#"href="/notes?tag={TRIAGE}">확인필요 1</a>"#),
         ],
     );
@@ -776,7 +775,7 @@ fn notes_test_notes_page_splits_mine_and_bots() {
     let bots = w.main("/notes?who=bots");
     has(&bots, r#"<a href="/notes?who=bots" class="on" aria-current="page">봇 기록 30</a>"#);
     has(&bots, r#"<input type="hidden" name="who" value="bots">"#);
-    has(&bots, r#"href="/notes?tag=%EC%9E%91%EC%97%85%EC%9D%BC%EC%A7%80&amp;who=bots""#);
+    has(&bots, r#"href="/notes?tag=%EC%A7%80%EC%8B%9D&amp;who=bots""#);
     hasnt(&bots, r#"class="nimp""#);
     // 모두는 API 에 who 를 보내지 않는다
     w.main("/notes?who=all");
@@ -1088,7 +1087,7 @@ fn notes_test_note_tiles_and_recent_list() {
     let memo = |c: &mut Calls, n: Value| shown_tile(c, memo_t.clone(), "pages.note_tile", view_data(&p27(), json!({"notes": n})));
     let retro_href = format!("/notes?tag={RETRO}");
     assert_eq!(retro(&mut c, notes()), tile("tile", &retro_href, "회고", 3, "어제 | 전체 4"));
-    assert_eq!(memo(&mut c, notes()), tile("tile", "/notes", "노트", 1, "작업일지 1"));
+    assert_eq!(memo(&mut c, notes()), tile("tile", "/notes", "노트", 1, "지식 1"));
     let main = board_main(no_retro_day(board()));
     hasnt(&main, "최근 노트");
     hasnt(&main, r#"<div class="tiles">"#);

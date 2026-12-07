@@ -531,7 +531,7 @@ pub fn week_fixture() -> Value {
 
 // ---- 캔버스 고정 값(test_canvas_page) ----
 
-pub const CANVAS_LOGS: &str = "/items?kind=note&tag=%EC%9E%91%EC%97%85%EC%9D%BC%EC%A7%80&limit=200";
+pub const CANVAS_LOGS: &str = "/items?kind=log&limit=200";
 pub const FOUND_API: &str = "/items?kind=all&q=%EC%B0%BE%EC%9D%84&limit=30";
 
 /// `root(id, name, subkind="project", stage="진행중", open=0, notes=0, done=0, more=0, parent=None)`.

@@ -10,7 +10,7 @@ declare
 begin
   return (core.capture(p_self_host, p_epoch, p_actor, coalesce(p_key, gen_random_uuid()::text), 'bot', p_text,
     jsonb_build_array(jsonb_build_object(
-      'kind', 'note', 'title', case when v_cut then rtrim(left(v_first, 117)) || '...' else v_first end,
+      'kind', 'log', 'title', case when v_cut then rtrim(left(v_first, 117)) || '...' else v_first end,
       'body', btrim(v_rest || E'\n\n[[#' || p_id || ']]', E' \t\r\n'),
       'tags', jsonb_build_array('작업일지'), 'project_id', p_project)), null) ->> 'document_id')::bigint;
 end $function$;

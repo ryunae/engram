@@ -221,6 +221,8 @@ fn near_sql(vec: &str, only: Option<&str>) -> String {
             format!(" and {cond}"),
         ),
     };
+    // 작업일지(log)는 찾기에 나오지 않는다. 작업판의 그 일 페이지에서 본다
+    let items = format!("{items} and i.kind <> 'log'");
     format!(
         "with near as (\
          select document_id, chunk_no, (embedding <=> {vec}) as dist from search.embeddings \

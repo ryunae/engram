@@ -399,13 +399,16 @@ fn board_api() {
     );
 
     let (st, got) = t.notes(&[]);
+    let logs_all = t.get("/items?kind=log");
     let rows = if st == 200 { got["items"].clone() } else { json!([]) };
     let retro = if st == 200 { arr(&got["tags"]).into_iter().find(|t| t["tag"] == "회고").unwrap_or(Value::Null) } else { Value::Null };
     c.check_d(
-        "N1 목록은 회고를 뺀 유효한 노트 둘을 늦은 것부터 주고, 줄마다 body 대신 excerpt, 취소한 노트와 할 일은 없다, 회고 태그 줄은 2개와 마지막 날",
+        "N1 목록은 회고를 뺀 유효한 노트를 늦은 것부터 주고, 줄마다 body 대신 excerpt, 취소한 노트와 할 일과 작업일지는 없다, 회고 태그 줄은 2개와 마지막 날",
         st == 200
-            && got["total"] == 2
-            && ids(&rows) == [id(&log_note), id(&memo)]
+            && got["total"] == 1
+            && ids(&rows) == [id(&memo)]
+            && log_note["kind"] == "log"
+            && ids(&logs_all.1["items"]) == [id(&log_note)]
             && has_excerpt_not_body(&rows)
             && retro == json!({"tag": "회고", "n": 2, "last_day": D1, "last_day_n": 1})
             && set_of(&["id", "title", "excerpt", "tags", "day", "occurred_at", "created_by", "project"]).is_subset(&keyset(&rows[0])),
@@ -455,25 +458,25 @@ fn board_api() {
             && long_q.0 == 400
             && s5 == 200
             && len(&capped["items"]) == Some(200)
-            && capped["total"] == 209
+            && capped["total"] == 208
             && s6 == 200
             && len(&usual["items"]) == Some(50),
         format!("{bad_kind:?} {missing_kind:?} {long_q:?} {s5} {:?} {} {s6}", len(&capped["items"]), capped["total"]),
     );
 
-    // 이어 받기(offset). 209개를 80개씩 받아 한 번에 받은 목록과 맞춘다(200 상한 때문에 한 번에 받기는 두 쪽이다).
+    // 이어 받기(offset). 208개를 80개씩 받아 한 번에 받은 목록과 맞춘다(200 상한 때문에 한 번에 받기는 두 쪽이다).
     let part = |limit: &str, offset: &str| t.notes(&[("limit", limit), ("offset", offset)]);
     let whole: Vec<i64> = [ids(&capped["items"]), ids(&part("200", "200").1["items"])].concat();
     let walked: Vec<i64> = ["0", "80", "160"].iter().flat_map(|o| ids(&part("80", o).1["items"])).collect();
     c.check_d(
         "N5a offset 으로 80개씩 이어 받으면 겹치거나 빠지지 않고 차례가 같다",
-        whole.len() == 209 && whole.iter().collect::<BTreeSet<_>>().len() == 209 && walked == whole,
+        whole.len() == 208 && whole.iter().collect::<BTreeSet<_>>().len() == 208 && walked == whole,
         format!("{} {}", whole.len(), walked.len()),
     );
-    let (past, edge) = (part("50", "209"), part("50", "208"));
+    let (past, edge) = (part("50", "208"), part("50", "207"));
     c.check_d(
-        "N5b 끝을 넘긴 offset 은 빈 목록이고 total 은 그대로, 마지막 한 줄은 offset=208",
-        past.0 == 200 && len(&past.1["items"]) == Some(0) && past.1["total"] == 209 && ids(&edge.1["items"]) == whole[208..],
+        "N5b 끝을 넘긴 offset 은 빈 목록이고 total 은 그대로, 마지막 한 줄은 offset=207",
+        past.0 == 200 && len(&past.1["items"]) == Some(0) && past.1["total"] == 208 && ids(&edge.1["items"]) == whole[207..],
         format!("{past:?} {:?}", ids(&edge.1["items"])),
     );
     let (word, minus, huge) = (part("50", "abc"), part("50", "-5"), part("50", "99999999999999999999"));
@@ -571,12 +574,13 @@ fn board_api() {
         v.dedup_by_key(|x| x.0);
         v
     };
-    let mut want = vec![(id(&a_log), json!("active")), (b_log, json!("active")), (plain, json!("active")), (gone_log, json!("cancelled"))];
-    want.sort_by_key(|x| x.0);
+    let (_, from_log) = t.get(&format!("/links?id={b_log}"));
     c.check_d(
-        "J3 /links 의 상대 항목에 지금 상태가 붙어 화면이 취소한 노트를 연결 칸에서 뺄 수 있다",
-        st == 200 && status_of == want,
-        format!("{st} {around}"),
+        "J3 /links 의 상대 항목에 지금 상태가 붙는다. 그 일로 들어오는 작업일지 연결은 작업일지 칸에 있으니 /links 에는 없고, 작업일지 쪽에서는 보인다",
+        st == 200
+            && status_of == vec![(plain, json!("active"))]
+            && arr(&from_log["out"]).iter().any(|x| id(&x["item"]) == tid && x["item"]["status"] == "todo"),
+        format!("{st} {around} {from_log}"),
     );
 
     core.seed_projects(&["작업 가", "작업 나"]);

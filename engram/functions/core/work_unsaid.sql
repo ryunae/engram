@@ -8,6 +8,6 @@ AS $function$
    where c.actor = p_actor and c.session = p_session
      and not exists (select 1 from core.links l
                        join core.state_at('infinity') n on n.id = case when l.from_id = s.id then l.to_id else l.from_id end
-                      where s.id in (l.from_id, l.to_id) and n.kind = 'note' and n.status = 'active'
-                        and '작업일지' = any (n.tags) and n.received_at > c.claimed_at)
+                      where s.id in (l.from_id, l.to_id) and n.kind = 'log' and n.status = 'active'
+                        and n.received_at > c.claimed_at)
 $function$;

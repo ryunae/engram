@@ -22,9 +22,9 @@ begin
                     where q.kind = 'project')),
     'notes', (select coalesce(jsonb_agg(to_jsonb(n) || jsonb_build_object('said_by', d.said_by) order by n.occurred_at desc, n.id desc), '[]')
                 from s n left join core.documents d on d.id = n.document_id
-               where n.kind = 'note' and n.status = 'active' and n.id = any (v_ids) and not '작업일지' = any (n.tags)),
+               where n.kind = 'note' and n.status = 'active' and n.id = any (v_ids)),
     'journal', (select coalesce(jsonb_agg(to_jsonb(n) || jsonb_build_object('said_by', d.said_by) order by n.occurred_at desc, n.id desc), '[]')
-                  from (select * from s n where n.kind = 'note' and n.status = 'active' and n.id = any (v_ids) and '작업일지' = any (n.tags)
+                  from (select * from s n where n.kind = 'log' and n.status = 'active' and n.id = any (v_ids)
                          order by n.occurred_at desc, n.id desc limit 10) n
                   left join core.documents d on d.id = n.document_id),
     'events', (select coalesce(jsonb_agg(to_jsonb(n) order by n.day desc, n.id desc), '[]')

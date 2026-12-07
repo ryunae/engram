@@ -86,7 +86,7 @@ fn core_api() {
     let cap = json!({"actor": "mybot", "source_key": "mybot:chat1:msg1", "said_by": "user",
         "text": "오늘 엔그램 관련해서 프로젝트 뒤집었다가 다시 해서 너무 힘들었다.",
         "items": [{"kind": "task", "title": "엔그램 다시 세우기", "project": "engram", "day": today},
-                  {"kind": "note", "title": "엔그램 뒤집었다 다시 함", "tags": ["회고", "작업일지"]}]});
+                  {"kind": "note", "title": "엔그램 뒤집었다 다시 함", "tags": ["회고"]}]});
     let (st, first) = api.post("/capture", &cap);
     let kinds: Vec<&Value> = first["items"].as_array().map_or_else(Vec::new, |a| a.iter().map(|i| &i["kind"]).collect());
     c.check_d(
@@ -343,8 +343,8 @@ fn core_api() {
     );
     let j = &t["journal"];
     c.check_d(
-        "R2 저널: 한 일 = 끝낸 할 일 + 작업일지 메모, 남긴 말 = 사용자 말에서 나온 메모, 안 끝난 일 = open",
-        ids(&j["done"]) == [task_id, note_id] && ids(&j["said"]) == [note_id] && j["open"] == t["open"],
+        "R2 저널: 한 일 = 끝낸 할 일, 남긴 말 = 사용자 말에서 나온 메모, 안 끝난 일 = open",
+        ids(&j["done"]) == [task_id] && ids(&j["said"]) == [note_id] && j["open"] == t["open"],
         format!("{:?} {:?}", ids(&j["done"]), ids(&j["said"])),
     );
     let key = |it: &Value| (it["project"].is_null(), it["project"].as_str().unwrap_or("").to_owned(), it["id"].as_i64().unwrap_or(-1));
@@ -503,6 +503,23 @@ fn core_api() {
         format!("{:?}", sizes.iter().map(|x| x.0).collect::<Vec<_>>()),
     );
 
+    let (st, made_log) = api.post(
+        "/capture",
+        &json!({"actor": "mybot", "source_key": "mybot:log1", "said_by": "bot", "text": "엔그램 qxlogtoday 정리함",
+                "items": [{"kind": "note", "title": "엔그램 qxlogtoday 정리함", "tags": ["작업일지"]}]}),
+    );
+    let log_id = ids(&made_log["items"]).first().copied().unwrap_or(-1);
+    let (_, t2) = api.get("/today");
+    let (_, lf) = api.get("/find?q=qxlogtoday");
+    c.check_d(
+        "R2b 태그 작업일지를 단 노트는 작업일지(log)로 들어가 저널의 한 일에만 있고, 노트와 찾기에는 없다",
+        st == 201
+            && made_log["items"][0]["kind"] == "log"
+            && ids(&t2["journal"]["done"]).contains(&log_id)
+            && !ids(&t2["notes"]).contains(&log_id)
+            && lf["rows"] == json!([]),
+        format!("{st} {:?} {}", ids(&t2["journal"]["done"]), lf),
+    );
     let long_text = "가".repeat(25000) + "qxlimit" + &"나".repeat(24993);
     let (_, big) = api.post(
         "/capture",

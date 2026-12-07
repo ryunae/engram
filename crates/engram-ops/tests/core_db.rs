@@ -384,12 +384,12 @@ fn core_db() {
         .map(|x| (x["type"].as_str().unwrap_or("").to_owned(), x.get("item_id").and_then(Value::as_i64)))
         .collect();
     ck.check_d(
-        "T1 오늘 보기: 오늘 날짜, 오늘 받은 원문과 기록이 변경 기록에, 날짜 없는 할 일 수",
+        "T1 오늘 보기: 오늘 날짜, 오늘 받은 원문과 기록이 변경 기록에, 날짜 없는 할 일 수, 작업일지는 logs",
         tv["date"] == today.as_str()
             && kinds.contains(&("document".to_owned(), None))
             && kinds.contains(&("event".to_owned(), Some(id(&today_items["items"][0]))))
             && tv["undated"] == 1
-            && sections(&tv, id(&today_items["items"][1])) == ["notes"],
+            && sections(&tv, id(&today_items["items"][1])) == ["logs"],
         &tv["undated"],
     );
     let projects = c.call("select core.projects()");

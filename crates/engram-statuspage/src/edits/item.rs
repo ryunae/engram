@@ -181,7 +181,7 @@ pub(super) fn capture(e: &Edit, owner: &str) -> R<Api> {
 pub(super) fn keep(e: &Edit, owner: &str) -> R<Api> {
     let note = entry(&e.changes, "journal")?;
     let item = Value::dict([
-        ("kind", Value::str("note")),
+        ("kind", Value::str("log")),
         ("title", note.clone()),
         ("project_id", e.id.clone()),
         ("tags", Value::List(vec![Value::str(JOURNAL)])),
@@ -189,11 +189,11 @@ pub(super) fn keep(e: &Edit, owner: &str) -> R<Api> {
     capture_body(e, owner, note.clone(), item)
 }
 
-/// 「작업일지 남기기」: 글 그대로를 원문으로, 첫 줄을 제목으로 하는 작업일지 노트 하나.
+/// 「작업일지 남기기」: 글 그대로를 원문으로, 첫 줄을 제목으로 하는 작업일지(log) 하나.
 pub(super) fn log_note(e: &Edit, owner: &str) -> R<Api> {
     let c = &e.changes;
     let mut item = vec![
-        ("kind", Value::str("note")),
+        ("kind", Value::str("log")),
         ("title", entry(c, "title")?.clone()),
         ("body", entry(c, "body")?.clone()),
         ("tags", Value::List(vec![Value::str(JOURNAL)])),

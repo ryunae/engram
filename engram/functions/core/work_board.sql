@@ -25,7 +25,7 @@ begin
                          join core.state_at('infinity') ti on ti.id = t.id   -- 지금 제목(이름을 바꾼 일도)
                          join core.links l on t.id in (l.from_id, l.to_id)
                          join core.state_at('infinity') n on n.id = case when l.from_id = t.id then l.to_id else l.from_id end
-                        where n.kind = 'note' and n.status = 'active' and '작업일지' = any (n.tags)
+                        where n.kind = 'log' and n.status = 'active'
                         order by t.id, n.occurred_at desc, n.id desc) z
                      order by z.at desc, z.nid desc limit 30) y));
 end $function$;

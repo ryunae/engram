@@ -1,4 +1,4 @@
-CREATE OR REPLACE FUNCTION core.note_list(p_tags text[], p_q text, p_limit integer, p_offset integer DEFAULT 0, p_who text DEFAULT NULL::text, p_owner text DEFAULT NULL::text)
+CREATE OR REPLACE FUNCTION core.note_list(p_tags text[], p_q text, p_limit integer, p_offset integer DEFAULT 0, p_who text DEFAULT NULL::text, p_owner text DEFAULT NULL::text, p_kind text DEFAULT 'note'::text)
  RETURNS jsonb
  LANGUAGE plpgsql
 AS $function$
@@ -8,18 +8,23 @@ declare
   skip integer := least(greatest(coalesce(p_offset, 0), 0), 1000000);
   hits jsonb;
   who text := nullif(p_who, '');
+  k text := coalesce(nullif(p_kind, ''), 'note');
 begin
   perform set_config('TimeZone', core.tz(), true);
   -- 쓴 사람 거르개. mine 은 주인(p_owner)이 쓴 노트, bots 는 그 밖의 이름표가 쓴 노트다. 비면 모두.
   if who is not null and (who not in ('mine', 'bots') or nullif(p_owner, '') is null) then
     raise exception 'kb_reject:bad_who';
   end if;
+  -- 종류는 노트(note)나 작업일지(log). 작업일지는 노트 목록에 섞이지 않고 이 인자로만 읽는다.
+  if k not in ('note', 'log') then
+    raise exception 'kb_reject:bad_kind';
+  end if;
   if cleaned is not null then
     execute $sql$
       select coalesce(jsonb_object_agg(i.id, pgroonga_score(i.tableoid, i.ctid)), '{}')
         from core.items i
-       where i.kind = 'note' and (i.title &@~ $1 or i.body &@~ $1)
-    $sql$ into hits using pgroonga_query_escape(cleaned);
+       where i.kind = $2 and (i.title &@~ $1 or i.body &@~ $1)
+    $sql$ into hits using pgroonga_query_escape(cleaned), k;
   end if;
   return (
     with active as materialized (
@@ -27,7 +32,7 @@ begin
              a.tags && array['봇용', '업무', '회고'] or exists (select 1 from core.items i join core.documents d on d.id = i.document_id
                                                         where i.id = a.id and d.source_key like 'daily:%') as hidden
         from core.state_at('infinity') a
-       where a.kind = 'note' and a.status = 'active'
+       where a.kind = k and a.status = 'active'
          and not exists (select 1 from core.items i where i.id = a.id and i.type = '원고 글')),
     matched as (
       -- 태그·낱말로 거른 것. 숨김(봇용, 업무, 회고 태그와 하루 기록)은 아래에서 본다. 봇 기록은 숨김도 보인다.

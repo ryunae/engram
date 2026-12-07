@@ -186,7 +186,8 @@ fn test_project_board(c: &mut Checks, b: &B) {
     let t = b.task("남은 일", me, json!({"day": "2026-11-09"}));
     let blocked = b.task("막힌 일", me, json!({}));
     b.core.update(blocked, 1, &json!({"status": "blocked"}));
-    let n = b.note("작업 노트", me, &["작업일지"]);
+    let n = b.note("작업 노트", me, &["메모"]);
+    let log = b.note("작업일지 한 줄", me, &["작업일지"]);
     let done = b.task("완료한 일", me, json!({}));
     b.core.update(done, 1, &json!({"status": "done"}));
     let gone = b.task("버린 일", me, json!({}));
@@ -200,8 +201,11 @@ fn test_project_board(c: &mut Checks, b: &B) {
         root,
     );
     c.check_d(
-        "BV3 프로젝트의 할 일과 노트가 카드로 오고, 버린 것과 다른 곳의 항목은 안 온다",
-        [t, blocked, n, done].iter().all(|i| truthy(&card(&v, *i))) && !truthy(&card(&v, gone)) && !truthy(&card(&v, other)),
+        "BV3 프로젝트의 할 일과 노트가 카드로 오고, 버린 것과 다른 곳의 항목과 작업일지는 안 온다",
+        [t, blocked, n, done].iter().all(|i| truthy(&card(&v, *i)))
+            && !truthy(&card(&v, gone))
+            && !truthy(&card(&v, other))
+            && !truthy(&card(&v, log)),
         format!("{:?}", titles(&v)),
     );
     let row = card(&v, t);
@@ -212,7 +216,7 @@ fn test_project_board(c: &mut Checks, b: &B) {
             == [&json!("task"), &json!("남은 일"), &json!("todo"), &json!("2026-11-09"), &json!(1), &json!(pid)]
             && note_card.is_object()
             && note_card.get("body").is_none()
-            && note_card["tags"] == json!(["작업일지"]),
+            && note_card["tags"] == json!(["메모"]),
         &row,
     );
     c.check_d(

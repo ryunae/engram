@@ -15,7 +15,7 @@ use engram_core::py;
 use engram_ops::pg::{Fail, Pg};
 use engram_ops::{Local, PyErr, err, is_digit, out, pure_path};
 
-const FOLDERS: [(&str, &str); 4] = [("note", "노트"), ("task", "할 일"), ("event", "일정"), ("project", "프로젝트")];
+const FOLDERS: [(&str, &str); 5] = [("note", "노트"), ("log", "작업일지"), ("task", "할 일"), ("event", "일정"), ("project", "프로젝트")];
 const KEYS: [&str; 23] = [
     "engram_id",
     "kind",
@@ -186,7 +186,14 @@ fn read_rows(raw: &toml::Table) -> R<Vec<Value>> {
 
 fn summary(n: &Counts) -> String {
     let of = |k: &str| n.get(k).copied().unwrap_or(0);
-    format!("내보냄 노트 {} · 할 일 {} · 일정 {} · 프로젝트 {}", of("note"), of("task"), of("event"), of("project"))
+    format!(
+        "내보냄 노트 {} · 작업일지 {} · 할 일 {} · 일정 {} · 프로젝트 {}",
+        of("note"),
+        of("log"),
+        of("task"),
+        of("event"),
+        of("project")
+    )
 }
 
 fn lexists(p: &Path) -> bool {

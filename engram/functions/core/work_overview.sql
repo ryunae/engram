@@ -24,7 +24,7 @@ begin
                  from core.state_at('infinity') n
                  join core.links l on n.id in (l.from_id, l.to_id)
                  join core.items i on i.id = case when l.from_id = n.id then l.to_id else l.from_id end
-                where n.kind = 'note' and n.status = 'active' and '작업일지' = any (n.tags) and i.kind = 'task'
+                where n.kind = 'log' and n.status = 'active' and i.kind = 'task'
                   and n.occurred_at >= date_trunc('day', now()) - interval '1 day'
                 order by n.occurred_at desc, n.id desc limit 200) x));
 end $function$;
