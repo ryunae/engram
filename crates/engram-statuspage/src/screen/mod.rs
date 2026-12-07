@@ -1079,6 +1079,23 @@ fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {
     Ok(Out::Page(Drawn { code: 200, title: s_of(title)?.to_owned(), body, refresh: false, edit, here, write: false }))
 }
 
+/// 본문의 `[[이름]]` 을 누른 곳(`/open?name=`). DB 의 잇는 규칙(`core.name_find` exact)으로 찾아 하나면 그 항목,
+/// 없으면 그 이름으로 새 노트 칸(폴더 경로면 마지막 조각), 둘 이상이면 검색으로 보낸다. 없는 이름으로 같은 제목을 또 만들지 않게 한다.
+fn open_name(c: &Ctx<'_>, name: &str) -> R<Out> {
+    if name.is_empty() || chars(name) > 200 {
+        return missing();
+    }
+    let found = (c.get)(&format!("/names?{}", urlencode(&[("q", name), ("exact", "1"), ("limit", "5")])))?;
+    let rows = items(&found)?;
+    let key = crate::mdhtml::wiki_key(name);
+    let to = match rows {
+        [one] => format!("/{}/{}", if is(at(one, "kind")?, "project") { "project" } else { "item" }, str_of(at(one, "id")?)),
+        [] => format!("/notes?{}", urlencode(&[("new", crate::mdhtml::wiki_leaf(&key).unwrap_or(key).as_str())])),
+        _ => format!("/search?{}", urlencode(&[("q", key.as_str())])),
+    };
+    Ok(Out::Moved(to))
+}
+
 fn project_view(c: &Ctx<'_>, name: &str) -> R<Out> {
     let get = c.get;
     if name == NO_PROJECT || name == INBOX {
@@ -1118,6 +1135,9 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             return missing();
         }
         return board_page(c, view, day);
+    }
+    if path == "/open" {
+        return open_name(c, strip(first(qs, "name").unwrap_or("")));
     }
     if path == "/search" {
         let q = strip(first(qs, "q").unwrap_or(""));

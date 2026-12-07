@@ -202,6 +202,7 @@ mod tests {
         "/triage",
         "/resolve",
         "/links",
+        "/names",
         "/journal",
         "/changes",
         "/activity",

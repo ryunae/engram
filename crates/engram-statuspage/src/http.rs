@@ -388,6 +388,9 @@ impl Asked {
         if path == "/seen" {
             return Ok(self.seen(&query));
         }
+        if path == "/go" {
+            return self.go(&query);
+        }
         if let Some((_, data, ctype)) = ICONS.iter().find(|i| i.0 == path) {
             return Ok(self.out(200, Bytes::from_static(data), ctype, Vec::new(), "public, max-age=86400"));
         }
@@ -487,6 +490,25 @@ impl Asked {
             crate::opens::record(&self.site.ops.opens_path, date::now_kst(), place, &self.peer, how, page.split('?').next().unwrap_or(""));
         }
         Reply { code: 204, head: vec![("Cache-Control", NO_STORE.to_owned())], body: Bytes::new() }
+    }
+
+    /// 빠른 이동(go.js)의 제목 찾기. `{"items": [{href, title, kind}]}`. API 가 답하지 않으면 빈 목록이다(검색 줄은 그대로 뜬다).
+    fn go(&mut self, query: &str) -> R<Reply> {
+        let qs = parse_qs(query);
+        let q = qs.get("q").and_then(|v| v.first()).map_or("", |s| py::strip(s));
+        let found = if q.is_empty() || q.chars().count() > 200 {
+            Value::List(Vec::new())
+        } else {
+            let path = format!("/names?{}", py::urlencode(&[("q", q), ("limit", "10")]));
+            self.site.ops.call("GET", &path, None).unwrap_or(Value::List(Vec::new()))
+        };
+        let mut out = Vec::new();
+        for it in items(&found).unwrap_or(&[]) {
+            let (Ok(id), Ok(kind), Some(title)) = (crate::v::id_of(it, "id"), at(it, "kind"), get_title(it)) else { continue };
+            let page = if crate::v::is(kind, "project") { "project" } else { "item" };
+            out.push(Value::dict([("href", Value::Str(format!("/{page}/{id}"))), ("title", Value::Str(title)), ("kind", kind.clone())]));
+        }
+        Ok(self.out(200, json_bytes(&Value::dict([("items", Value::List(out))]))?, JSON, Vec::new(), NO_STORE))
     }
 
     fn device(&self) -> Result<String, Refused> {
@@ -1346,7 +1368,7 @@ mod tests {
             Value::dict([(
                 "html",
                 Value::str(
-                    "<p><a href=\"/item/7\">장부</a> <a href=\"/project/3\">집</a> 둘 없음 고장 <a href=\"/item/5\">#5</a> <a href=\"/item/7\">가계부</a> <code>[[집]]</code></p>"
+                    "<p><a href=\"/item/7\">장부</a> <a href=\"/project/3\">집</a> <a class=\"wnew\" href=\"/open?name=%EB%91%98\">둘</a> <a class=\"wnew\" href=\"/open?name=%EC%97%86%EC%9D%8C\">없음</a> <a class=\"wnew\" href=\"/open?name=%EA%B3%A0%EC%9E%A5\">고장</a> <a href=\"/item/5\">#5</a> <a href=\"/item/7\">가계부</a> <code>[[집]]</code></p>"
                 )
             )])
         );

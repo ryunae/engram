@@ -890,7 +890,7 @@ fn editor_test_phone_tabs_carry_every_link() {
     let (wide, phone) = css.split_once("@media (max-width:767px){").unwrap();
     has(wide, ".tabs{display:none}");
     for rule in [
-        "body.board .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;",
+        "body.board .tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);position:fixed;",
         "padding-bottom:env(safe-area-inset-bottom, 0px)",
         "body.board #undo{bottom:calc(52px + 1em",
         // 지금 탭은 진한 글자. 흐린 탭 기본 규칙(body.board .tabs>a)보다 세게 써야 색이 묻히지 않는다

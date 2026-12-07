@@ -102,6 +102,8 @@ main .md details.co[open]>summary::before{transform:rotate(45deg)}
 /* 붙인 파일([이름](/file/번호)). 누르면 내려받는다. 끝의 아래 꺾쇠는 테두리로 그린다(글자 기호 없음) */
 .md a[href^="/file/"]{display:inline-flex;align-items:center;gap:var(--sp-2);max-width:100%;padding:1px var(--sp-2);border:1px solid var(--line-1);border-radius:var(--r-s);background:var(--bg-raised);color:var(--text-1);text-decoration:none;overflow-wrap:anywhere;vertical-align:baseline}
 .md a[href^="/file/"]::after{content:"";flex:none;width:6px;height:6px;margin:0 2px 3px;border-right:1.5px solid var(--text-3);border-bottom:1.5px solid var(--text-3);transform:rotate(45deg)}
+/* 이어진 곳이 없는 [[이름]](누르면 찾아 열거나 새 노트). 옵시디언처럼 흐린 점선 밑줄 */
+.md a.wnew{color:var(--text-2);text-decoration-style:dashed}
 @media (hover:hover){.md a[href^="/file/"]:hover{background:var(--fill-1)}}
 .md ul{list-style-type:disc}
 .md :is(ul,ol) ul{list-style-type:circle}
@@ -324,12 +326,13 @@ p.offline{margin:0 0 var(--sp-4);padding:var(--sp-2) var(--sp-3);border-radius:v
 a.alarm>b{font-weight:600}
 /* 빠른 이동(⌘K, 2026-11-27). 화면 위쪽에 뜨는 작은 창: 입력 칸과 그 아래 화면 목록 */
 dialog.go{width:min(32rem,calc(100vw - 32px));max-height:min(70dvh,32rem);margin:12dvh auto auto;padding:var(--sp-2);border:0;border-radius:var(--r-l);background:var(--bg-overlay);color:var(--text-1);box-shadow:var(--shadow-modal);overflow:hidden}
-dialog.go[open]{display:flex;flex-direction:column;gap:var(--sp-2)}
+dialog.go[open]{display:flex;flex-direction:column;align-items:stretch;gap:var(--sp-2)}
 dialog.go::backdrop{background:rgb(0 0 0/.3)}
 dialog.go input{width:100%;max-width:none;box-sizing:border-box}
 dialog.go ul{list-style:none;margin:0;padding:0;overflow-y:auto}
 dialog.go li a{display:flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-3);border-radius:var(--r-m);color:inherit;text-decoration:none}
 dialog.go li a.on{background:var(--fill-2)}
+dialog.go li a .m{margin-left:auto;padding-left:var(--sp-2);font-size:var(--fs-xs);color:var(--text-3)}
 @media (hover:hover){dialog.go li a:hover{background:var(--fill-2)}}
 /* 탭 바꾸기(/tabs): 자리마다 고르는 칸 하나, 아래에 저장 */
 form.tabset{display:grid;gap:var(--sp-3);max-width:24rem;margin-top:var(--sp-3)}
@@ -862,13 +865,14 @@ body.board main{padding-bottom:calc(5.5em + env(safe-area-inset-bottom, 0px))}
 body.board nav>a.brand{display:none}
 body.board nav{padding:0;border:0}
 body.board main{padding-top:calc(1em + env(safe-area-inset-top, 0px))}
-body.board .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:15;background:color-mix(in srgb,var(--bg-canvas) 86%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-top:1px solid var(--line-2);padding-bottom:env(safe-area-inset-bottom, 0px)}
+body.board .tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);position:fixed;left:0;right:0;bottom:0;z-index:15;background:color-mix(in srgb,var(--bg-canvas) 86%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-top:1px solid var(--line-2);padding-bottom:env(safe-area-inset-bottom, 0px)}
 body.board .tabs a{background:none;border-radius:0}
 body.board .tabs{view-transition-name:tabs}
-body.board .tabs>a,.tabs summary{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;padding:0 var(--sp-1);font-size:var(--fs-xs);color:var(--text-3);text-decoration:none;list-style:none;white-space:nowrap}
+body.board .tabs>a,.tabs>button.gobtn,.tabs summary{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;padding:0 var(--sp-1);font-size:var(--fs-xs);color:var(--text-3);text-decoration:none;list-style:none;white-space:nowrap}
 body.board .tabs svg.i{width:20px;height:20px}
 .tabs summary::-webkit-details-marker{display:none}
-body.board .tabs>a,.tabs summary{position:relative}
+body.board .tabs>a,.tabs>button.gobtn,.tabs summary{position:relative}
+.tabs>button.gobtn{border:0;border-radius:0;background:none;font:inherit;font-size:var(--fs-xs);cursor:pointer}
 body.board .tabs>a.on,body.board .tabs .more.on>summary{color:var(--text-1);font-weight:500}
 body.board .tabs .more[open]>summary{color:var(--text-1)}
 .tabs .menu{position:absolute;right:var(--sp-2);bottom:calc(100% + var(--sp-2));min-width:12em;padding:var(--sp-1);background:var(--bg-overlay);border-radius:var(--r-l);box-shadow:var(--shadow-pop);animation:pop var(--t-normal) var(--ease);transform-origin:bottom right}

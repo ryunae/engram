@@ -588,6 +588,8 @@ fn outside(body: &str) -> String {
     for cls in ["tick", "chk"] {
         s = cut_all_if(&s, &format!(r#"<button type="button" class="{cls}"#), "</button>", word);
     }
+    // 아래 탭의 「찾기」(빠른 열기). 읽기만 하는 화면에서도 여는 단추다
+    s = cut_all(&s, r#"<button type="button" class="gobtn""#, "</button>");
     s = cut_all(&s, r#"<div class="qseg""#, "</div>");
     s = cut_bulk(&s);
     for cls in ["log", "note", "evadd", "pnew", "pedit"] {
@@ -1338,6 +1340,30 @@ fn markdown_test_summary_stays_plain() {
 }
 
 #[test]
+fn markdown_test_open_name_and_quick_titles() {
+    let one = json!([{"id": 50, "kind": "note", "title": "위키 B"}]);
+    let two = json!([{"id": 50, "kind": "note", "title": "겹침"}, {"id": 51, "kind": "note", "title": "겹침"}]);
+    let w = Web::start(
+        board()
+            .set("/names?q=%EC%9C%84%ED%82%A4+B&exact=1&limit=5", one.clone())
+            .set("/names?q=%EA%B0%80%2F%EB%82%98%2F%EC%97%86%EC%9D%8C&exact=1&limit=5", json!([]))
+            .set("/names?q=%EA%B2%B9%EC%B9%A8&exact=1&limit=5", two)
+            .set("/names?q=%EC%9C%84%ED%82%A4&limit=10", one),
+    );
+    // 하나면 그 항목, 없으면 그 이름(폴더 경로면 마지막 조각)으로 새 노트 칸, 둘 이상이면 검색
+    assert_eq!(w.redirect("/open?name=%EC%9C%84%ED%82%A4+B", true), (302, "/item/50".to_owned()));
+    assert_eq!(
+        w.redirect("/open?name=%EA%B0%80%2F%EB%82%98%2F%EC%97%86%EC%9D%8C", true),
+        (302, "/notes?new=%EC%97%86%EC%9D%8C".to_owned())
+    );
+    assert_eq!(w.redirect("/open?name=%EA%B2%B9%EC%B9%A8", true), (302, "/search?q=%EA%B2%B9%EC%B9%A8".to_owned()));
+    // 빠른 열기의 제목 찾기
+    let (code, body) = w.get("/go?q=%EC%9C%84%ED%82%A4");
+    assert_eq!(code, 200);
+    assert_eq!(body, r#"{"items": [{"href": "/item/50", "title": "위키 B", "kind": "note"}]}"#);
+}
+
+#[test]
 fn markdown_test_item_page_wiki_link() {
     let links = json!({"out": [md_link(50, "위키 B", "note", "active"), md_link(2, "가계 부", "project", "active"), md_link(51, "겹친 제목", "note", "active"),
                                md_link(52, "겹친 제목", "note", "active"), md_link(53, "버린 노트", "note", "cancelled")],
@@ -1352,7 +1378,10 @@ fn markdown_test_item_page_wiki_link() {
         w.main("/item/42"),
         concat!(
             r#"<div class="val md" tabindex="0" role="button" aria-label="본문 수정"><p data-l="0"><a href="/item/50">위키 B</a> <a href="/item/50">별칭</a> <a href="/project/2">가계 부</a> "#,
-            "겹친 제목 버린 노트 없는 노트 ![[위키 B]]</p></div>"
+            // 이어진 곳이 없거나 하나로 정해지지 않는 이름은 찾아 열거나 새 노트로 가는 링크
+            r#"<a class="wnew" href="/open?name=%EA%B2%B9%EC%B9%9C+%EC%A0%9C%EB%AA%A9">겹친 제목</a> "#,
+            r#"<a class="wnew" href="/open?name=%EB%B2%84%EB%A6%B0+%EB%85%B8%ED%8A%B8">버린 노트</a> "#,
+            r#"<a class="wnew" href="/open?name=%EC%97%86%EB%8A%94+%EB%85%B8%ED%8A%B8">없는 노트</a> ![[위키 B]]</p></div>"#
         ),
     );
 }

@@ -817,6 +817,10 @@ fn wiki_link(t: &[char], target: Span, alias: Option<Span>, wiki: Wiki<'_>) -> S
     };
     match href {
         Some(h) if !h.is_empty() => format!("<a href=\"{}\">{shown}</a>", e(&h)),
+        // 이어진 곳이 없는 이름: 누르면 찾아 열거나 그 이름으로 새 노트(`/open`). 링크를 그리는 화면에서만
+        _ if number.is_none() && wiki.is_some() && !wiki_key(aim).is_empty() => {
+            format!("<a class=\"wnew\" href=\"/open?{}\">{shown}</a>", e(&py::urlencode(&[("name", wiki_key(aim).as_str())])))
+        }
         _ => shown,
     }
 }
@@ -1056,7 +1060,8 @@ fn card(body: &[String], levels: &[usize], w: Wiki<'_>) -> Option<String> {
     }
     let (Tok::Wiki { target, alias }, end) = wiki(&t, 0)? else { return None };
     let html = wiki_link(&t, target, alias, w);
-    (end == t.len() && html.starts_with("<a ")).then(|| format!("<div class=\"wcard\">{html}</div>"))
+    // 이어진 곳이 없는 이름(`a.wnew`)은 카드로 만들지 않는다
+    (end == t.len() && html.starts_with("<a href")).then(|| format!("<div class=\"wcard\">{html}</div>"))
 }
 
 /// 맨 앞 태그에 원문 줄 번호(`data-l`)를 단다. 쓰는 칸을 열 때 누른 블록의 줄에 커서를 놓는 데 쓴다.
@@ -1417,7 +1422,7 @@ mod tests {
         let w: IndexMap<String, String> = [("가".to_owned(), "/x".to_owned())].into_iter().collect();
         assert_eq!(
             render("[[가|보임]] [[#7]] [[없음]]", Some(&w), false, false, ""),
-            "<p><a href=\"/x\">보임</a> <a href=\"/item/7\">#7</a> 없음</p>"
+            "<p><a href=\"/x\">보임</a> <a href=\"/item/7\">#7</a> <a class=\"wnew\" href=\"/open?name=%EC%97%86%EC%9D%8C\">없음</a></p>"
         );
         assert_eq!(render("[[#7]]", None, false, false, ""), "<p>#7</p>");
     }
@@ -1457,7 +1462,7 @@ mod tests {
         // 다른 글과 함께거나, 두 줄이거나, 열 곳이 없거나, 들여 썼거나, 목록이면 예전 그대로
         assert_eq!(r("[[가]] 뒤"), "<p><a href=\"/item/3\">가</a> 뒤</p>");
         assert_eq!(r("[[가]]\n[[가]]"), "<p><a href=\"/item/3\">가</a><br><a href=\"/item/3\">가</a></p>");
-        assert_eq!(r("[[없음]]"), "<p>없음</p>");
+        assert_eq!(r("[[없음]]"), "<p><a class=\"wnew\" href=\"/open?name=%EC%97%86%EC%9D%8C\">없음</a></p>");
         assert_eq!(r("  [[가]]"), "<p><span class=\"in1\"><a href=\"/item/3\">가</a></span></p>");
         assert_eq!(r("- [[가]]"), "<ul><li><a href=\"/item/3\">가</a></li></ul>");
         assert_eq!(render("[[가]]", None, false, false, ""), "<p>가</p>");
@@ -1475,7 +1480,7 @@ mod tests {
         assert_eq!(r("[[자료/책장/책]] 뒤"), "<p><a href=\"/item/1\">자료/책장/책</a> 뒤</p>");
         assert_eq!(
             r("[[../업체/책#절|보임]] [[가/나]] [[다/라]]"),
-            "<p><a href=\"/item/1\">보임</a> <a href=\"/item/2\">가/나</a> 다/라</p>"
+            "<p><a href=\"/item/1\">보임</a> <a href=\"/item/2\">가/나</a> <a class=\"wnew\" href=\"/open?name=%EB%8B%A4%2F%EB%9D%BC\">다/라</a></p>"
         );
         // 표 안 [[이름\|별칭]]: 세로줄 앞 \ 는 이름이 아니다. 칸도 나뉘지 않는다
         assert_eq!(
@@ -1483,6 +1488,12 @@ mod tests {
             "<div class=\"scroll\"><table><thead><tr><th>가</th><th>나</th></tr></thead><tbody><tr><td><a href=\"/item/1\">읽을 책</a></td><td><a href=\"/item/1\">b</a></td></tr></tbody></table></div>"
         );
         assert_eq!(wiki_names("[[책\\|별칭]] [[\\|x]]"), ["책"]);
+        // 이어진 곳이 없는 이름은 찾아 열거나 새 노트로 가는 링크(링크를 그리는 화면에서만). 번호와 빈 이름은 글자
+        assert_eq!(
+            r("[[없는 이름#절|보임]]"),
+            "<p><a class=\"wnew\" href=\"/open?name=%EC%97%86%EB%8A%94+%EC%9D%B4%EB%A6%84\">보임</a></p>"
+        );
+        assert_eq!(render("[[없는 이름]]", None, false, false, ""), "<p>없는 이름</p>");
         assert_eq!(wiki_leaf("a/b/ c "), Some("c".to_owned()));
         assert_eq!(wiki_leaf("a/"), None);
         assert_eq!(wiki_leaf("a"), None);
