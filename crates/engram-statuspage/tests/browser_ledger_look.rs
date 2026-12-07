@@ -258,6 +258,53 @@ fn ledger_new_account_from_the_review_dropdown() {
     a.check(&mut c, "계정 수정 칸");
 }
 
+/// 결제수단 연결 칸의 「새 계정 추가」: 종류는 통장·카드(카드 이름이면 부채 먼저)만 고를 수 있고,
+/// 같은 이름이 이미 있다는 답이 오면 목록의 그 계정을 바로 고르거나(목록에 있을 때), 계정 화면으로 안내한다(없을 때).
+#[test]
+fn ledger_new_account_from_the_instrument_dropdown() {
+    let w = Web::start(routes());
+    let inbox = w.body("/ledger/inbox");
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut c = Checks::new("browser_ledger_look.rs");
+    let mut b = common::browser();
+    let got = sent.clone();
+    let mut p = b.page(View::new(390, 844).phone(), move |r: &Req| match (r.navigation, r.url.ends_with("/ledger/act")) {
+        (true, _) => Answer::html(&inbox, ""),
+        (false, true) => {
+            got.lock().unwrap().push(r.json());
+            Answer::json(409, &json!({"error": "account_taken"}))
+        }
+        _ => Answer::Abort,
+    });
+    p.goto("http://engram.test/ledger/inbox");
+    p.wait_shown("main .lsheet");
+    let pick = r#"(() => { const s = document.querySelector('.linst select'); s.focus(); s.value = '__new'; s.dispatchEvent(new Event('change', {bubbles: true})); return true })()"#;
+    p.eval(pick);
+    p.wait_shown(".linst .lnewacc");
+    let mut a = Asserts::default();
+    let kinds = p.eval(r#"[...document.querySelectorAll('.linst .lnewacc select[name=acc_type] option')].map(o => [o.value, o.selected])"#);
+    a.eq(kinds, json!([["asset", false], ["liability", true]]), "카드 이름이면 부채가 먼저 골라지고 지출, 수입은 없다");
+    // 목록에 없는 같은 이름(다른 화면에서 보관 안 한 같은 종류): 계정 화면으로 안내
+    p.fill(".linst .lnewacc input[name=acc_name]", "새카드");
+    p.click(".linst .lnewacc button.pri");
+    p.wait_for("document.querySelector('.linst .lnewacc .msg').textContent.includes('계정 화면')");
+    // 목록에 있는 같은 이름: 그 계정을 고르고 칸을 닫는다
+    p.fill(".linst .lnewacc input[name=acc_name]", "생활 통장");
+    p.eval("document.querySelector('.linst .lnewacc select[name=acc_type]').value = 'asset'; true");
+    p.click(".linst .lnewacc button.pri");
+    p.wait_for("!document.querySelector('.linst .lnewacc')");
+    a.eq(p.eval("document.querySelector('.linst select').value"), json!("A.BANK"), "같은 이름 계정이 골라진다");
+    a.eq(
+        sent.lock().unwrap().clone(),
+        vec![
+            json!({"op": "account", "new": true, "name": "새카드", "type": "liability"}),
+            json!({"op": "account", "new": true, "name": "생활 통장", "type": "asset"}),
+        ],
+        "새 계정 요청",
+    );
+    a.check(&mut c, "결제수단 연결에서 새 계정 추가");
+}
+
 /// 받은 내역 화면: 결제수단 연결, 규칙 제안을 미리 고른 묶음 확정, 같은 금액 줄은 빼 두고 「같은 거래」로 잇기.
 /// 검토 화면: 옛 시트에서 가져온 묶음은 「확인 못 함」으로 끝낸다.
 #[test]
