@@ -767,12 +767,15 @@ fn test_obsidian() {
     ] {
         assert!(out.contains(literal), "{literal}");
     }
-    assert!(out.contains("없는 노트로 가는 없는 노트 는 글자예요."));
+    // 이어진 곳이 없는 이름은 찾아 열거나 새 노트로 가는 흐린 링크
+    assert!(out.contains(
+        "없는 노트로 가는 <a class=\"wnew\" href=\"/open?name=%EC%97%86%EB%8A%94+%EB%85%B8%ED%8A%B8\">없는 노트</a> 는 글자예요."
+    ));
     assert!(out.contains("<div class=\"co co-note\"><p class=\"co-t\">알림</p><p>콜아웃은 알림 상자로 보여요.</p></div>"));
-    assert!(!out.contains("<a "));
+    assert!(!out.contains("<a href"));
     assert_eq!(
         render(&mut c, "[[위키 B]] [[위키 B|별칭]] [[ 위키 B ]] [[위키 B#제목]] [[없는 노트]] [[없는 노트|별칭 둘]]", Some(&wiki()), false),
-        "<p><a href=\"/item/2\">위키 B</a> <a href=\"/item/2\">별칭</a> <a href=\"/item/2\">위키 B</a> <a href=\"/item/2\">위키 B#제목</a> 없는 노트 별칭 둘</p>"
+        "<p><a href=\"/item/2\">위키 B</a> <a href=\"/item/2\">별칭</a> <a href=\"/item/2\">위키 B</a> <a href=\"/item/2\">위키 B#제목</a> <a class=\"wnew\" href=\"/open?name=%EC%97%86%EB%8A%94+%EB%85%B8%ED%8A%B8\">없는 노트</a> <a class=\"wnew\" href=\"/open?name=%EC%97%86%EB%8A%94+%EB%85%B8%ED%8A%B8\">별칭 둘</a></p>"
     );
     let decomposed = nfd("회의록");
     assert_eq!(

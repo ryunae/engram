@@ -548,6 +548,20 @@ impl App {
         self.named(q, "core.project_page({}) -> 'project'").await
     }
 
+    /// 이름으로 항목 찾기(`core.name_find`). `exact=1` 이면 `[[이름]]` 이 갈 곳, 아니면 빠른 열기의 제목 찾기.
+    pub async fn names(&self, q: &Q) -> R {
+        let term = py::strip(first(q, "q").unwrap_or(""));
+        if term.is_empty() {
+            return Err(bad("q 가 없음"));
+        }
+        if term.chars().count() > 200 {
+            return Err(bad("q 가 너무 김"));
+        }
+        let limit = need_limit(q, 10, 50, "limit")?;
+        let exact = first(q, "exact") == Some("1");
+        self.sj(&format!("select core.name_find({}, {limit}, {})", lit_str(term), lit_bool(exact))).await
+    }
+
     pub async fn links(&self, q: &Q) -> R {
         self.sj(&format!("select core.links_of({})", need_id(q)?)).await
     }

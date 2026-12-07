@@ -199,6 +199,10 @@ fn link_ok(a: &Attrs) -> bool {
     if web(&href) {
         return same(a, &[("href", Some(&href)), ("rel", Some(REL))]);
     }
+    // 이어진 곳이 없는 [[이름]](찾아 열거나 새 노트, mdhtml wiki_link)
+    if href.starts_with("/open?name=") && a.iter().any(|x| x.0 == "class") {
+        return path(&href) && same(a, &[("class", Some("wnew")), ("href", Some(&href))]);
+    }
     path(&href) && same(a, &[("href", Some(&href))])
 }
 
@@ -700,6 +704,9 @@ fn tag_text(page: &str, lt: usize) -> Option<usize> {
             .and_then(|r| r.strip_suffix("\" loading=\"lazy\""))
             .is_some_and(|r| r.split_once("\" alt=\"").is_some_and(|(src, alt)| image_src(src) && !alt.contains(['<', '>', '"'])))
         || inner.strip_prefix("mrow mathcolor=\"").and_then(|r| r.strip_suffix('"')).is_some_and(color)
+        || inner
+            .strip_prefix("a class=\"wnew\" href=\"/open?name=")
+            .is_some_and(|r| r.find('"').is_some_and(|q| !r[..q].contains(['<', '>']) && &r[q..] == "\""))
         || inner.strip_prefix("a href=\"").is_some_and(|r| {
             r.find('"').is_some_and(|q| !r[..q].contains(['<', '>']) && matches!(&r[q..], "\"" | "\" rel=\"noopener noreferrer\""))
         });

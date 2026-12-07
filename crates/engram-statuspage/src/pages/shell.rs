@@ -184,7 +184,8 @@ fn tabs(pairs: &[(&str, &str)], shown: &[&str], here: &str) -> String {
     more += &format!(r#"<a class="set" href="/tabs"{}>{}탭 바꾸기</a>"#, on("/tabs"), icon("ellipsis"));
     let open = if here == "/tabs" || rest.iter().any(|(h, _)| *h == here) { " on" } else { "" };
     format!(
-        r#"<div class="tabs" role="navigation" aria-label="아래 메뉴">{main}<details class="more{open}"><summary>{}더보기</summary><div class="menu">{more}</div></details></div>"#,
+        r#"<div class="tabs" role="navigation" aria-label="아래 메뉴">{main}<button type="button" class="gobtn" aria-label="빠른 열기">{}찾기</button><details class="more{open}"><summary>{}더보기</summary><div class="menu">{more}</div></details></div>"#,
+        icon("search"),
         icon("ellipsis")
     )
 }

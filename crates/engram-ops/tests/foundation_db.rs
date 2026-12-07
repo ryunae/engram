@@ -679,6 +679,24 @@ fn test_rename_keeps_links(c: &Core, ck: &mut Checks) {
     );
 }
 
+fn test_name_find(c: &Core, ck: &mut Checks) {
+    let a = id(&o(c, "note", "이름찾기 노트", json!({})));
+    let b = id(&o(c, "note", "앞에 이름찾기 노트 둘", json!({})));
+    let gone = id(&o(c, "task", "이름찾기 취소한 일", json!({})));
+    c.update(gone, 1, &json!({"status": "cancelled"}), O).unwrap();
+    add_alias(c, b, "이름찾기 별명").unwrap();
+    let ids = |v: Value| v.as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect::<Vec<_>>();
+    let fuzzy = ids(c.call("select core.name_find('이름찾기', 10, false)"));
+    let exact = ids(c.call("select core.name_find('폴더/이름찾기 노트', 5, true)"));
+    let alias = ids(c.call("select core.name_find('이름찾기 별명', 5, true)"));
+    let none = c.call("select core.name_find('이름찾기 없음', 5, true)");
+    ck.check_d(
+        "test_name_find: 제목 찾기는 앞이 같은 것부터, 취소한 것은 빼고, 별칭도 찾는다. exact 는 [[이름]] 규칙(경로의 마지막 조각, 별칭)",
+        fuzzy.first() == Some(&a) && fuzzy.contains(&b) && !fuzzy.contains(&gone) && exact == [a] && alias == [b] && none == json!([]),
+        format!("{fuzzy:?} {exact:?} {alias:?} {none}"),
+    );
+}
+
 fn test_relink_all(c: &Core, ck: &mut Checks) {
     // 규칙을 바꾸기 전에 쓴 글처럼: 연결 없이 본문만 있는 글, 이름을 바꾸고 별칭을 남기지 않은 노트
     let book = id(&o(c, "note", "다시 잇기 책", json!({})));
@@ -1292,6 +1310,7 @@ fn foundation_db() {
         ("test_path_and_table_links", test_path_and_table_links),
         ("test_rename_keeps_links", test_rename_keeps_links),
         ("test_relink_all", test_relink_all),
+        ("test_name_find", test_name_find),
         ("test_update_item_project", test_update_item_project),
         ("test_update_project_type_and_subkind", test_update_project_type_and_subkind),
         ("test_put_type_cas", test_put_type_cas),
