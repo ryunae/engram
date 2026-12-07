@@ -934,6 +934,71 @@ fn ledger_inbox_and_unverified() {
     assert_eq!(integ["ok"], json!(true), "{integ}");
 }
 
+/// 장부를 맡은 봇(마이그레이션 090, ledger_owner 범위). 주인 토큰을 빌리지 않고 받은 내역 확정·결제수단·기초 잔액·잠금을
+/// 자기 이름으로 한다. void·잠금 풀기·자동 확정 취소는 여전히 주인만 한다.
+#[test]
+fn ledger_owner_bot() {
+    let db = TestDb::migrated("ledger_keeper");
+    let tmp = Tmp::new("ledger_keeper");
+    let conf =
+        common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["boxbot", "keeper", "mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let me = make(&db, 1, "user", &["owner"]);
+    let inbox = make(&db, 2, "boxbot", &["ledger_inbox"]);
+    let keeper = make(&db, 3, "keeper", &["read", "ledger_owner"]);
+    let bot = make(&db, 4, "mybot", &["read", "ledger"]);
+    let get = |path: &str, auth: &str| api.call("GET", path, None, &[("Authorization", auth)]);
+    let post = |path: &str, body: Value, auth: &str| api.call("POST", path, Some(&body), &[("Authorization", auth)]);
+
+    // 계정 만들기, 결제수단 잇기, 장부 읽기(ledger 를 품는다)
+    for (code, ty) in [("CARD-H", "liability"), ("BANK-T", "asset"), ("EXP.FOOD", "expense")] {
+        let (st, body) = post("/ledger/account", json!({"code": code, "name": code, "type": ty}), &keeper);
+        assert_eq!(st, 200, "{body}");
+    }
+    assert_eq!(post("/ledger/instrument", json!({"label": "현대카드(0000)", "account": "CARD-H"}), &keeper).0, 200);
+    assert_eq!(get("/ledger/accounts", &keeper).0, 200);
+    // ledger 봇은 여전히 못 한다
+    assert_eq!(err(&post("/ledger/account", json!({"code": "X", "name": "X", "type": "expense"}), &bot).1), Some("token_scope"));
+    assert_eq!(err(&get("/ledger/inbox", &bot).1), Some("token_scope"));
+
+    // 받은 내역을 보고 확정한다. 기록에는 keeper 가 남는다
+    let one = json!({"items": [{"date": "2026-11-03", "amount": -4500, "counterparty": "김밥집", "instrument": "현대카드(0000)"}]});
+    assert_eq!(post("/ledger/inbox", one, &inbox).0, 200);
+    let (st, list) = get("/ledger/inbox", &keeper);
+    assert_eq!(st, 200, "{list}");
+    let r = &list["rows"][0];
+    let (st, got) = post(
+        "/ledger/inbox/accept",
+        json!({"rows": [{"import_id": r["import_id"], "row_no": r["row_no"]}], "category": "EXP.FOOD"}),
+        &keeper,
+    );
+    assert_eq!(st, 200, "{got}");
+    let txn = got["posted"][0].as_i64().unwrap();
+    let (_, t) = get(&format!("/ledger/txn?id={txn}"), &keeper);
+    assert_eq!(
+        (t["state"].as_str(), t["actor"].as_str(), t["posted_by"].as_str()),
+        (Some("posted"), Some("keeper"), Some("keeper")),
+        "{t}"
+    );
+
+    // 기초 잔액과 잠금도 한다
+    let (st, body) = post("/ledger/opening", json!({"account": "BANK-T", "as_of": "2026-11-30", "balance": 1000}), &keeper);
+    assert_eq!(st, 200, "{body}");
+    let (st, body) = post("/ledger/lock", json!({"month": "2026-11"}), &keeper);
+    assert_eq!(st, 200, "{body}");
+
+    // 되돌리기 어려운 것은 주인만: 잠금 풀기, void
+    assert_eq!(err(&post("/ledger/unlock", json!({"month": "2026-11", "reason": "x"}), &keeper).1), Some("token_scope"));
+    assert_eq!(
+        err(&post("/ledger/void", json!({"id": txn, "expected_version": t["version"], "reason": "x"}), &keeper).1),
+        Some("token_scope")
+    );
+    assert_eq!(post("/ledger/unlock", json!({"month": "2026-11", "reason": "시험"}), &me).0, 200);
+    // 토큰 없이는 안 된다
+    assert_eq!(err(&api.post("/ledger/lock", &json!({"actor": "keeper", "month": "2026-11"})).1), Some("token_required"));
+}
+
 /// 받은 내역 자동 확정(마이그레이션 089). 거래처 규칙 → 분류 짝 → 같은 이름 계정 순서로 분류를 정하고, 예외(결제수단 모름·마감한 달·
 /// 분류 못 정함·결제 통로·큰 금액)는 남긴다. 단추 한 번(expect 건수)으로 확정하고, 묶음째 취소하면 받은 줄이 다시 기다린다.
 #[test]
