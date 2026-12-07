@@ -223,3 +223,9 @@ form.lq input[type=search]{width:100%;max-width:none}
 /* 받은 내역 목록은 입력 칸 폭(--entry-w)까지만: 눈이 한 줄을 끝까지 따라가게 */
 .linbox :is(.linst,.lruns){max-width:var(--entry-w)}
 .rowfix .rb .lgform{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+/* 검토 화면(2026-12-07): 거래처 묶음은 공용 grp 안에. 선은 바깥일수록 진하다(구역 제목 > 묶음 테두리 > 줄 사이 --line-3), 목록은 입력 칸 폭까지 */
+.grp>.gb>.lgrp{padding:var(--sp-3) 0;border-bottom:0}
+.lreview .ltx{border-bottom-color:var(--line-3)}
+.lreview .ltxs .ltx:last-child{border-bottom:0}
+.lreview :is(.ltxs,.lrules){max-width:var(--entry-w)}
+.lreview .lrules li{border-bottom-color:var(--line-3)}
