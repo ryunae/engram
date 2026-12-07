@@ -59,7 +59,7 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
                         links.borrow_mut().retain(|l| l["id"] != got["id"]);
                         Answer::json(200, &json!({"ok": true, "revoked": true}))
                     }
-                    _ => Answer::json(200, &json!({"ok": true, "list": links.borrow().clone()})),
+                    _ => Answer::json(200, &json!({"ok": true, "list": links.borrow().clone(), "public": true})),
                 }
             }
             _ => Answer::Abort,
@@ -119,4 +119,39 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
         a.check(&mut c, format!("{at}: 노트 공유 칸"));
     }
+}
+
+/// 바깥에서 여는 주소(share_public_url)가 설정에 없으면 받은 사람이 열 수 없는 링크라 만들지 않는다.
+/// 칸을 열면 「링크 만들기」가 눌리지 않고 왜 그런지 한 줄로 알린다.
+#[test]
+fn notes_share_panel_waits_for_the_public_address() {
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": "본문"}));
+    let item = Web::start(board().set("/item?id=42", note).set("/links?id=42", no_links())).body("/item/42");
+    let mut c = Checks::new("browser_share.rs");
+    let mut b = common::browser();
+    let made = RefCell::new(0);
+    let mut p = b.page(View::new(360, 760).phone(), |r: &Req| match r.pathname() {
+        "/item/42" => Answer::html(&item, ""),
+        "/share/act" if r.method == "POST" => {
+            if r.json()["op"] == "make" {
+                *made.borrow_mut() += 1;
+            }
+            Answer::json(200, &json!({"ok": true, "list": [], "public": false}))
+        }
+        _ => Answer::Abort,
+    });
+    p.goto("https://engram.test/item/42");
+    p.wait_shown("details.dmenu summary");
+    p.click("details.dmenu summary");
+    p.wait_shown("details.dmenu button.shr");
+    p.click("details.dmenu button.shr");
+    p.wait_for("document.querySelector('.panel.share button.smake').disabled === true");
+    let mut a = Asserts::default();
+    a.ok(p.text(".panel.share .said").contains("주소가 아직 설정되지 않아 링크를 만들 수 없어요"), "왜 못 만드는지 알린다");
+    p.click(".panel.share button.smake");
+    p.idle(200);
+    a.eq(*made.borrow(), 0, "만들기 요청을 보내지 않는다");
+    a.eq(p.visible(".panel.share .sgot"), false, "링크 칸은 숨긴 채");
+    shot(&mut p, "share-360-nopublic");
+    a.check(&mut c, "바깥 주소 없음");
 }

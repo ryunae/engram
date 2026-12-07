@@ -702,7 +702,7 @@ load=async()=>{if(!W.matches||!here())return;btn();const c=get(H);if(c)fill(c);i
 document.addEventListener("click",e=>{if(!e.target?.closest?.(".nlt"))return;try{localStorage.setItem("nlist",shut()?"1":"0")}catch{}paint()});
 document.addEventListener("engram:reloaded",load);W.addEventListener("change",load);load()}catch{}})();
 // 줄 아래 펼치는 칸(.panel)의 닫기와 복사 줄(.copyrow), 노트 공유 칸(.share). 공유는 /share/act 로 보낸다(주인 기기만, 서버가 막는다)
-(()=>{try{const SAY={"view_only":"이 기기에서는 공유 링크를 다룰 수 없어요.","edit_off":"공유를 쓸 수 없는 설정이에요.","not_found":"공유할 수 있는 노트가 아니에요(원고 글이나 지운 노트는 안 돼요).","share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크를 끊어 주세요.","share_too_many_images":"그림이 50장보다 많아 공유할 수 없어요.","api_timeout":"응답이 늦어요. 목록을 다시 열어 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
+(()=>{try{const SAY={"view_only":"이 기기에서는 공유 링크를 다룰 수 없어요.","edit_off":"공유를 쓸 수 없는 설정이에요.","not_found":"공유할 수 있는 노트가 아니에요(원고 글이나 지운 노트는 안 돼요).","share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크를 끊어 주세요.","share_no_public":"바깥에서 여는 주소가 아직 설정되지 않아 링크를 만들 수 없어요. 설정이 끝나면 다시 열어 주세요.","share_too_many_images":"그림이 50장보다 많아 공유할 수 없어요.","api_timeout":"응답이 늦어요. 목록을 다시 열어 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
 H={"X-Engram-Edit":"1","Content-Type":"application/json"},
 call=async b=>{try{const r=await fetch("/share/act",{method:"POST",cache:"no-store",headers:H,body:JSON.stringify(b)});return[r.status,await r.json().catch(()=>({}))]}catch{return[0,{}]}},
 why=(j,code)=>SAY[j?.error||""]??(code?`처리하지 못했어요(${j?.error||code}).`:SAY[""]),
@@ -716,13 +716,14 @@ row=x=>{const li=document.createElement("li"),box=document.createElement("span")
  sm.textContent=`만든 때 ${when(x.created_at)}`+(x.images?` | 그림 ${x.images}장`:"");
  cut.type="button";cut.className="bad scut";cut.dataset.sid=x.id;cut.textContent="끊기";div.append(b,sm);li.append(box,div,cut);return li},
 list=async p=>{const ul=p.querySelector(".slist");const[code,j]=await call({op:"list",item:+p.dataset.item});
- if(code!==200||!j.ok){say(p,why(j,code));return}const xs=Array.isArray(j.list)?j.list:[];ul.replaceChildren(...xs.map(row));ul.hidden=!xs.length},
+ if(code!==200||!j.ok){say(p,why(j,code));return}const xs=Array.isArray(j.list)?j.list:[];ul.replaceChildren(...xs.map(row));ul.hidden=!xs.length;
+ const mk=p.querySelector("button.smake");if(mk)mk.disabled=j.public===false;if(j.public===false)say(p,SAY.share_no_public)},
 open=p=>{p.hidden=false;say(p,"");list(p);p.querySelector("select")?.focus()},
 make=async(p,btn)=>{btn.disabled=true;say(p,"만드는 중",true);const got=p.querySelector(".sgot"),days=+(p.querySelector("select[name=days]")?.value??7);
  const[code,j]=await call({op:"make",item:+p.dataset.item,days});btn.disabled=false;
  if(code!==200||!j.ok){say(p,why(j,code));return}
- const inp=got.querySelector("input");inp.value=j.url||j.path||"";got.hidden=false;
- say(p,j.url?"링크를 만들었어요. 복사해서 보내 주세요.":"링크를 만들었어요. 공개 주소가 아직 설정되지 않아 뒷부분만 보여요.",true);inp.focus();inp.select();list(p)},
+ const inp=got.querySelector("input");inp.value=j.url||"";got.hidden=false;
+ say(p,"링크를 만들었어요. 복사해서 보내 주세요.",true);inp.focus();inp.select();list(p)},
 cut=async(p,btn)=>{if(!btn.classList.contains("sure")){btn.classList.add("sure");btn.textContent="한 번 더 누르면 끊어요";return}
  btn.disabled=true;const[code,j]=await call({op:"revoke",id:+btn.dataset.sid});
  if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}say(p,"끊었어요. 이 링크는 이제 열리지 않아요.",true);list(p)},
