@@ -871,11 +871,23 @@ pub fn ledger_report(year: i32, entity: &str, pnl: &Value, by_project: &Value, v
     } else {
         ""
     };
+    let year_sum = if truthy(total) && (nk(total, "income") != 0 || nk(total, "expense") != 0) {
+        sumline(
+            &[
+                ("수입", format!(r#"<span class="amt in">{}</span>"#, won(nk(total, "income")))),
+                ("지출", format!(r#"<span class="amt">{}</span>"#, won(nk(total, "expense")))),
+                ("차액", signed(nk(total, "net"))),
+            ],
+            "",
+        )
+    } else {
+        String::new()
+    };
     let drafts = nk(pnl, "drafts");
     let draft_note =
         if drafts > 0 { format!(r#"<p class="lnote">임시 저장 {drafts}건은 빠져 있어요.</p>"#) } else { String::new() };
     Ok(format!(
-        r#"{}<div class="lsheet fields lreport"><div class="seg kinds" role="navigation" aria-label="개인/사업">{seg}</div>{years}{draft_note}<section class="card"><h2>월별 수입 지출</h2>{months}</section>{cats}{projects}<section class="card"><h2>부가세 요약</h2><p class="sub">참고용이에요. 신고는 세무사와 홈택스에서 해요.</p>{vat_note}<div class="scroll"><table class="lrep" aria-label="부가세 요약"><thead><tr><th scope="col">기간</th><th scope="col" class="num">매출 공급가액</th><th scope="col" class="num">매출세액</th><th scope="col" class="num">매입세액</th><th scope="col" class="num">납부세액</th></tr></thead><tbody>{vats}</tbody></table></div></section></div>"#,
+        r#"{}<div class="lsheet fields lreport"><div class="seg kinds" role="navigation" aria-label="개인/사업">{seg}</div>{years}{year_sum}{draft_note}<section class="card"><h2>월별 수입 지출</h2>{months}</section>{cats}{projects}<section class="card"><h2>부가세 요약</h2><p class="sub">참고용이에요. 신고는 세무사와 홈택스에서 해요.</p>{vat_note}<div class="scroll"><table class="lrep" aria-label="부가세 요약"><thead><tr><th scope="col">기간</th><th scope="col" class="num">매출 공급가액</th><th scope="col" class="num">매출세액</th><th scope="col" class="num">매입세액</th><th scope="col" class="num">납부세액</th></tr></thead><tbody>{vats}</tbody></table></div></section></div>"#,
         head("/ledger/report", waiting)
     ))
 }
@@ -937,6 +949,27 @@ pub fn ledger_close(month: &str, periods: &Value, check: &Value, integrity: &Val
             e(&list)
         )
     };
+    let blocking = nk(check, "drafts") + nk(check, "needs_review") + nk(check, "missing_receipts") + mismatch.len() as i128;
+    let (auto, inbox_new) = (nk(check, "auto"), nk(check, "inbox_new"));
+    let mut cells = vec![("마감 전에 정리", if blocking == 0 { "없음".to_owned() } else { format!("{blocking}건") })];
+    if auto > 0 {
+        cells.push(("한 번에 확정", format!("{auto}건")));
+    }
+    if inbox_new > 0 {
+        cells.push(("받은 내역 남음", format!("{inbox_new}건")));
+    }
+    let close_sum = sumline(&cells, "");
+    let mut notes = String::new();
+    if auto > 0 {
+        notes += &format!(
+            r#"<li>받은 내역 한 번에 확정 <span class="lok">{auto}건</span><small>마감하면 이 달이 든 확정 묶음은 받은 내역에서 취소할 수 없어요.</small></li>"#
+        );
+    }
+    if inbox_new > 0 {
+        notes += &format!(
+            r#"<li><a href="/ledger/inbox">받은 내역</a> <span class="lbad">{inbox_new}건 남음</span><small>마감을 막지는 않아요. 마감한 달의 받은 내역은 넣을 수 없어요.</small></li>"#
+        );
+    }
     let act = if locked {
         format!(
             r#"<form class="lunlock" data-month="{0}"><p class="sub">{1}은 마감했어요. 수정할 것은 열린 달에 조정 거래로 넣어 주세요.</p><label>마감 취소 사유<input name="reason" maxlength="200" required></label><button type="submit">마감 취소</button></form>"#,
@@ -965,7 +998,7 @@ pub fn ledger_close(month: &str, periods: &Value, check: &Value, integrity: &Val
         _ => "",
     };
     Ok(format!(
-        r#"{}<div class="lsheet fields lclose">{integ}<div class="lgrid"><section class="lmain card"><h2>{}</h2><ul class="lblocks">{blocks}{bal}</ul>{act}<p class="msg" role="status"></p></section><aside class="lside card"><h2>월</h2><ul class="lperiods">{rows}</ul></aside></div></div>"#,
+        r#"{}<div class="lsheet fields lclose">{integ}<div class="lgrid"><section class="lmain card"><h2>{}</h2>{close_sum}<ul class="lblocks">{blocks}{bal}{notes}</ul>{act}<p class="msg" role="status"></p></section><aside class="lside card"><h2>월</h2><ul class="lperiods">{rows}</ul></aside></div></div>"#,
         head("/ledger/close", waiting),
         e(&month_label(month))
     ))
@@ -1007,13 +1040,34 @@ pub fn ledger_balances(rows: &Value, today: Date, waiting: usize) -> R<String> {
             if sk(r, "type") == "liability" { "그날 갚을 금액" } else { "그날 잔액" }
         );
     }
+    let all = items(rows)?;
+    let off = all
+        .iter()
+        .filter(|r| {
+            let c = get(r, "checked").unwrap_or(&Value::Null);
+            (truthy(c) && nk(c, "balance") != nk(c, "ledger")) || (sk(r, "type") == "asset" && nk(r, "now") < 0)
+        })
+        .count();
+    let never = all.iter().filter(|r| !truthy(get(r, "checked").unwrap_or(&Value::Null))).count();
+    let summary = if all.is_empty() {
+        String::new()
+    } else {
+        sumline(
+            &[
+                ("통장, 카드", format!("{}개", all.len())),
+                ("차이 있음", if off == 0 { "없음".to_owned() } else { format!("{off}개") }),
+                ("대조 안 함", format!("{never}개")),
+            ],
+            "",
+        )
+    };
     let list = if list.is_empty() {
         r#"<p class="m">통장, 카드 계정이 없어요</p>"#.to_owned()
     } else {
         format!(r#"<ul class="lbals">{list}</ul>"#)
     };
     Ok(format!(
-        r#"{}<div class="lsheet fields lbalances"><p class="sub">은행, 카드 앱의 잔액을 넣으면 차이를 기초 잔액으로 맞춰요.</p>{list}</div>"#,
+        r#"{}<div class="lsheet fields lbalances">{summary}<p class="sub">은행, 카드 앱의 잔액을 넣으면 차이를 기초 잔액으로 맞춰요.</p>{list}</div>"#,
         head("/ledger/balances", waiting)
     ))
 }

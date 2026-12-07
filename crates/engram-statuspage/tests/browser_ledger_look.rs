@@ -88,7 +88,37 @@ fn routes() -> Routes {
     ]);
     let rules = json!([{"pattern": "넷플", "side": "out", "account_name": "구독", "entity_name": "개인"}]);
     let month = &now_day()[..7];
+    let year = &now_day()[..4];
     board()
+        .set(
+            format!("/ledger/pnl?from={year}-01&to={year}-12"),
+            json!({"months": [{"month": format!("{year}-10"), "income": 3000000, "expense": 1800000}, {"month": format!("{year}-11"), "income": 2500000, "expense": 2100000}],
+                   "total": {"income": 5500000, "expense": 3900000, "net": 1600000},
+                   "accounts": [{"type": "expense", "name": "식비", "total": 900000}, {"type": "expense", "name": "구독", "total": 120000}, {"type": "income", "name": "매출", "total": 5500000}],
+                   "drafts": 1}),
+        )
+        .set(
+            format!("/ledger/pnl/by?by=project&from={year}-01-01&to={year}-12-31"),
+            json!({"rows": [{"key": 1, "name": "가게", "income": 5500000, "expense": 2000000, "net": 3500000}, {"key": null, "name": null, "income": 0, "expense": 1900000, "net": -1900000}]}),
+        )
+        .set(
+            format!("/ledger/vat?year={year}"),
+            json!({"periods": [{"period": "Q4", "sales_supply": 5000000, "output_tax": 500000, "input_tax": 120000, "net": 380000}], "vat_accounts": {"input": "VAT.IN"}}),
+        )
+        .set("/ledger/periods", json!([{"month": "2026-11", "status": "open", "intact": null}, {"month": "2026-10", "status": "locked", "intact": true}]))
+        .set("/ledger/integrity", json!({"ok": true}))
+        .set(
+            "/ledger/lock-check?month=2026-11",
+            json!({"month": "2026-11", "locked": false, "drafts": 1, "needs_review": 3, "missing_receipts": 0,
+                   "balance_mismatch": [{"account": "A.BANK", "name": "생활 통장", "as_of": "2026-11-30", "balance": 500000, "ledger": 480000}],
+                   "auto": 70, "inbox_new": 2, "ok": false}),
+        )
+        .set("/ledger/txns?month=2026-11&state=posted&limit=1", json!([txn(1, "posted", "동네 마트", "E.FOOD", 12000)]))
+        .set(
+            "/ledger/balances",
+            json!([{"code": "A.BANK", "name": "생활 통장", "type": "asset", "now": 480000, "checked": {"as_of": "2026-11-30", "balance": 500000, "ledger": 480000}},
+                   {"code": "L.CARD", "name": "신용카드", "type": "liability", "now": -320000, "checked": null}]),
+        )
         .set("/ledger/txns?waiting=1&limit=1000", waiting.clone())
         .set("/ledger/review-groups", groups)
         .set("/ledger/rules", rules)
@@ -177,6 +207,9 @@ fn ledger_controls_follow_the_shared_look() {
         ("txn", "/ledger/txn/1"),
         ("accounts", "/ledger/accounts"),
         ("find", "/ledger/find?min=10000"),
+        ("report", "/ledger/report"),
+        ("close", "/ledger/close?month=2026-11"),
+        ("balances", "/ledger/balances"),
     ]
     .into_iter()
     .map(|(k, path)| (k, path, w.body(path)))

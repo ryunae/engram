@@ -240,3 +240,12 @@ form.lq input[type=search]{width:100%;max-width:none}
 .ltxn .lh3{margin:var(--sp-3) 0 var(--sp-1);font-size:var(--fs-s);font-weight:600;color:var(--text-2)}
 .ltxn details.grp{margin-top:var(--sp-3)}
 .ltxn details.grp form.lvoid{margin:0;padding:var(--sp-3) 0;border-top:0}
+/* 통계·마감·잔액·계정(2026-12-07): 맨 위 요약 한 줄, 표와 목록은 입력 칸 폭까지, 줄 사이 --line-3(머리 아래는 --line-1) */
+.lreport .card>:is(.scroll,.lchart),.lreport>.sumline{max-width:var(--entry-w)}
+.lrep tbody :is(td,th){border-bottom-color:var(--line-3)}
+.lrep thead th{border-bottom:1px solid var(--line-1)}
+.lclose .lblocks{gap:0;max-width:var(--entry-w)}
+.lclose .lblocks li{padding:var(--sp-2) 0;border-bottom:1px solid var(--line-3)}
+.lclose .lblocks li:last-child{border-bottom:0}
+.lacc,.lent{border-bottom-color:var(--line-3)}
+.laccounts .lmain :is(.laccs,ul){max-width:var(--entry-w)}
