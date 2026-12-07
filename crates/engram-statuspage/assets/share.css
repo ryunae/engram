@@ -1,0 +1,42 @@
+/* 공유 링크 쪽(engram-share). 화면의 tokens.css 변수 위에 얹는다. 글 하나만 읽는 쪽이라 노트 본문(.md) 모양만 있다 */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg-pane);color:var(--text-1);font-family:var(--font-sans);font-size:var(--fs-m);line-height:var(--lh-body);overflow-wrap:anywhere}
+main.share{max-width:var(--entry-w);margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-6)}
+main.share h1{margin:0 0 var(--sp-2);font-size:var(--fs-xl);line-height:var(--lh-tight);font-weight:700}
+main.share .until{margin:0 0 var(--sp-5);color:var(--text-3);font-size:var(--fs-s)}
+a{color:var(--link);text-underline-offset:3px}
+.md{font-size:var(--fs-read);line-height:var(--lh-read)}
+.md>:first-child{margin-top:0}
+.md p{margin:.6em 0}
+.md :is(h1,h2){font-size:var(--fs-xl);line-height:var(--lh-tight);margin:1.2em 0 .4em}
+.md h2{font-size:var(--fs-l)}
+.md :is(h3,h4,h5,h6){font-size:var(--fs-m);font-weight:600;margin:.9em 0 .3em}
+.md h3{font-size:var(--fs-l)}
+.md img{display:block;max-width:100%;height:auto;margin:.6em 0;border-radius:var(--r-m)}
+.md pre{overflow-x:auto;background:var(--fill-1);border-radius:var(--r-s);padding:.5em .7em;font-size:var(--fs-s);line-height:var(--lh-body)}
+.md code{font-family:var(--font-mono)}
+.md :not(pre)>code{background:var(--fill-2);border-radius:var(--r-s);padding:0 .25em;font-size:.9em}
+.md blockquote{margin:.5em 0;padding-left:.8em;border-left:3px solid var(--line-2);color:var(--text-2)}
+.md .co{margin:.6em 0;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-m);background:var(--fill-1);--co:var(--link)}
+.md .co-tip{background:var(--ok-bg);--co:var(--ok)}
+.md .co-warn{background:var(--warn-bg);--co:var(--warn)}
+.md .co-danger{background:var(--danger-bg);--co:var(--danger)}
+.md .co>:first-child{margin-top:0}
+.md .co>:last-child{margin-bottom:0}
+.md .co-t,.md details.co>summary{margin:0;font-size:var(--fs-m);font-weight:600;color:var(--co)}
+.md details.co>summary{cursor:pointer}
+.md :is(ul,ol){padding-left:1.4em}
+.md ul{list-style-type:disc}
+.md :is(ul,ol) ul{list-style-type:circle}
+.md :is(ul,ol) :is(ul,ol) ul{list-style-type:square}
+.md li.task{list-style:none}
+.md li.task input{margin:0 .4em 0 -1.3em;pointer-events:none}
+.md hr{border:0;border-top:1px solid var(--line-2);margin:1.2em 0}
+.md .scroll{overflow-x:auto}
+.md table{border-collapse:collapse;font-size:var(--fs-m);line-height:var(--lh-body)}
+.md :is(td,th){border:1px solid var(--line-1);padding:.3em .6em;text-align:left;vertical-align:top;overflow-wrap:normal}
+.md th{background:var(--fill-1);font-weight:600}
+.md mark{background:var(--warn-bg);color:inherit}
+@media (min-width:768px){main.share{padding:var(--sp-6) var(--sp-5)}}
+@media (min-width:1200px){main.share{padding-top:48px}}

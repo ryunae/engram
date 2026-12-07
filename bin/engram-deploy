@@ -111,6 +111,7 @@ below() {
 api=$(url_of engram_url)
 screen=$(url_of status_url)
 models_url=$(url_of models_url)
+share_url=$(url_of share_url)
 [ -n "$api" ] && [ -n "$screen" ] || die "$CFG 에서 engram_url·status_url 을 못 읽었다"
 # 백업(매시 :07, 2~4초)·정리(매시 :17, 1초 안)·복원 점검(04:30, 5초)과 겹치지 않게 그 앞뒤 몇 분만 피한다
 # 시각은 HHMM. 피할 때는 까닭을 찍고, 아니면 아무것도 안 찍는다
@@ -130,7 +131,7 @@ busy=$(busy_at "$(date +%H%M)")
 OPS_SCRIPTS="engram-agent engram-dump.sh engram-export.sh engram-prune engram-restore-check engram-restore-drill engram-status.sh pg-watchdog.sh"
 # 릴리스 폴더에 담는 실행 파일. 지금 릴리스($OPS/current)에 없던 이름도 여기 있으면 새 릴리스에 들어간다.
 # 워크스페이스에 실행 파일을 더하면 여기 넣거나 시험(engram_deploy.rs)의 NOT_DEPLOYED 에 이유와 함께 적는다. 시험이 빠진 것을 잡는다
-BINS="check-boundary engram engram-agent engram-calendar engram-cli engram-embed engram-export engram-icons engram-mcp engram-migrate engram-models engram-prune engram-restore-check engram-scriv engram-statuspage engram-token engram-work-hook"
+BINS="check-boundary engram engram-agent engram-calendar engram-cli engram-embed engram-export engram-icons engram-mcp engram-migrate engram-models engram-prune engram-restore-check engram-scriv engram-share engram-statuspage engram-token engram-work-hook"
 # 위 목록과 $OPS/bin 에 이미 있는 이름 가운데, 운영 사본이 없거나 이 체크아웃과 다른 것
 stale_scripts() {
   { for n in $OPS_SCRIPTS; do echo "$n"; done
@@ -251,6 +252,16 @@ for svc in engram engram-statuspage engram-models; do
   say "다시 띄움 $svc"
 done
 
+# 공유 링크 공개 쪽은 launchd 에 올린 맥에서만 다시 띄운다(켜는 일은 사람이 한다. README 「공유 링크」).
+# 올리지 않은 맥에서 kickstart 가 실패해 배포가 되돌려지지 않게 먼저 묻는다
+share=0
+if launchctl print "$DOMAIN/$LABEL.engram-share" >/dev/null 2>&1 && ! { [ -f "$PREV/engram-share" ] && cmp -s "$PREV/engram-share" "$REL/engram-share"; }; then
+  restarted="$restarted engram-share"
+  launchctl kickstart -k "$DOMAIN/$LABEL.engram-share" || gone "engram-share 를 다시 띄우지 못했다."
+  say "다시 띄움 engram-share"
+  share=1
+fi
+
 # 다시 띄운 서비스는 몇 초 동안 닿지 않는다. 200 이 될 때까지 기다린다
 # 넘겨주는 주소는 따라간다(-L). /dev 는 기본 저장소 보드(/dev?repo=)로 302 를 준다
 wait_ok() {
@@ -265,6 +276,9 @@ wait_ok() {
 wait_ok "$health" 60
 wait_ok "$screen/" 60
 wait_ok "$screen/dev" 60
+if [ $share = 1 ]; then
+  if [ -n "$share_url" ]; then wait_ok "$share_url/s/-/share.css" 30; else say "share_url 이 없어 공유 서버 확인은 건너뜀"; fi
+fi
 # 모델 서버는 가중치를 읽느라 늦다. /health 는 모델이 없어도 200 이라 따로 본다
 if [ $models = 1 ]; then
   if [ -n "$models_url" ]; then wait_ok "$models_url/health" 180; else say "models_url 이 없어 모델 서버 확인은 건너뜀"; fi

@@ -341,6 +341,8 @@ Procedures are skills. A bot that attaches a skill uses the same contract as eve
 
 The API accepts writes on 127.0.0.1 only. Requests sent by a page on another site through a browser are blocked with `403 bad_host` or `bad_origin`. Bots, the CLI, curl and screens opened on 127.0.0.1 pass. Any other accepted name, such as this Mac's name behind `tailscale serve`, must be listed in `engram_allowed_hosts`.
 
+Shared note links are the one public path. `engram-share` listens on 127.0.0.1, answers GET only for `/s/<token>` (a snapshot copy of one note), and reads the database as a role that can call two functions and nothing else. Only the owner can create or revoke a link (`POST /share`, `POST /share/revoke`). See README.ko.md for setup.
+
 ## License
 
 MIT (`LICENSE`). Bundled fonts and icons keep their own licenses: Pretendard and Nanum Myeongjo (`engram/static/LICENSE-pretendard.txt`, `engram/static/LICENSE-nanum-myeongjo.txt`, `crates/engram-compile/fonts/LICENSE-nanum.txt`) and Lucide icons (`engram/static/LICENSE-lucide.txt`).

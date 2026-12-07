@@ -4,6 +4,7 @@ epoch = 1                          # kb.meta.epoch 와 같아야 쓰기 허용
 engram_url = "http://127.0.0.1:8765"
 engram_allowed_hosts = []          # 127.0.0.1·localhost 말고 engram 과 상태 화면 tailnet 쪽이 받을 Host 이름(예: 이 맥의 MagicDNS 이름). 실제 이름은 config/engram.toml 에만
 status_url = "http://127.0.0.1:8766"
+share_url = "http://127.0.0.1:8770"   # 공유 링크 공개 쪽(engram-share). 127.0.0.1 만. 바깥에는 Tailscale Funnel 이 /s 경로만 잇는다
 engram_actors = ["mybot", "claude-code", "codex", "cursor", "grok-build", "grokbot", "user"]   # 쓰기의 actor 로 받는 이름표(인증 아님). 없는 이름은 400 unknown_actor. grok-build 는 코딩 도구, grokbot 은 그록 대화 봇
 owner_actor = "user"               # 지우기와 그 스위치를 할 수 있는 이름표 하나(engram_actors 안의 이름). 없거나 비면 아무도 못 한다(403 not_owner)
 # token_dir = "~/engram/state/tokens"  # 환경 변수 ENGRAM_TOKEN(_FILE) 이 없을 때 engram-cli 가 쓰기 actor 이름의 토큰 파일을 여기서 읽는다(Cursor·Grok Build 처럼 환경 변수를 넣을 자리가 없는 도구용)
@@ -20,6 +21,11 @@ name = "knowledge"
 user = "knowledge_app"
 password_file = "~/.secrets/postgres-knowledge_app.pw"   # 시작할 때 읽어 메모리에서만 씀
 pg_bin = "/opt/homebrew/opt/postgresql@18/bin"
+
+# 공유 링크 공개 쪽이 DB 에 붙는 역할. 스키마 share 의 두 함수만 부를 수 있다(engram/share-role.sql 로 만든다)
+[share]
+user = "engram_share"
+password_file = "~/.secrets/postgres-engram_share.pw"
 
 [paths]
 state_dir = "~/engram/state"

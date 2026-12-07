@@ -559,6 +559,23 @@ engram-cli routine list --all
 - 정합성 검사: `GET /ledger/integrity`(`ledger.integrity()`)는 확정 거래 줄 합, 전체 합 0, 잠긴 달 체크섬, 영수증 핀을 다시 센다. 매일 `engram-restore-check`가 운영 DB와 복원한 DB 둘 다에서 부르고(장부 스키마가 없으면 `ledger: null`), 어긋나면 `RESTORE-ALERT`에 `key=ledger` 한 줄을 남겨 상태 화면 띠로 보인다.
 - 옛 원장 이관(한 번만): 구글시트 「원장」·「계좌」 탭을 CSV로 받아 체크아웃에서 `target/release/engram-ledger-migrate --config … --ledger 원장.csv --accounts 계좌.csv --expect rows=…,sum=…,income=…,expense=…,offset=…,debt=… [--same 체크카드=통장] [--apply]`. `--expect`는 시트 월별요약 탭의 숫자(행 수, 금액 합, 수입, 총지출, 배우자 분담, 부채상환)다. 먼저 CSV에서 다시 세어 맞추고, `POST /ledger/migrate`(owner)가 DB에 넣고 확정한 뒤 장부 줄에서 다시 세어 하나라도 다르면 모두 되돌린다. `--apply`가 없으면 미리 보기(넣어 보고 세고 되돌림)다. 단식 줄은 두 줄 거래가 되고, 본인 계좌 사이 이체 짝은 거래 하나, 통장에 한 번 더 찍힌 중복 줄은 거래 없이 `ledger.legacy`·`ledger.import_rows`에만 남는다. 배우자 분담 입금은 `EXP.OFFSET.SPOUSE`, 흐름과 분류가 어긋난 줄은 시트 숫자 그대로 `*.MIGRATE.HOLD` 계정에 넣고 검토 필요로 둔다(고치는 것은 조정 거래로). 사업 후보·미분류는 주체 없이 검토 필요다. 기초 잔액과 달 잠금은 따로 한다.
 
+### 공유 링크
+
+노트 하나를 링크로 남에게 보여 준다(옵시디언 Share Note, 노션 공유 링크와 같은 쓰임). 링크를 연 사람은 그 노트의 사본 하나만 본다.
+
+- 만들기·끊기·목록: `POST /share {item, days}`(days는 1·7·30, 0은 끝나지 않음, 없으면 7), `POST /share/revoke {id}`, `GET /shares?item=`. 셋 다 `owner` 범위이면서 `owner_actor` 이름표만 된다. 봇은 read·write 토큰이 있어도 못 한다. 만든 응답의 `path`(`/s/<토큰>`)가 링크이고 이때 한 번만 보인다. DB에는 토큰의 sha256만 있다.
+- 사본: 만들 때의 제목·본문과 본문의 그림을 스키마 `share`에 복사한다. 원본을 고쳐도 링크의 글은 그대로이고, 다시 공유하면 새 링크다. 노트를 완전 삭제하면 공유도 지워진다. `[[링크]]`는 글자로, 첨부 파일과 이 서버 안 주소 링크는 글자만 보인다.
+- 공개 쪽 `engram-share`: `share_url`(`http://127.0.0.1:8770`)에서 GET·HEAD만 받는다. 경로는 `/s/<토큰>`, `/s/<토큰>/img/<n>`, `/s/-/share.css`뿐이고 없거나 끝났거나 끊은 링크는 같은 404다. 응답마다 검색 제외(noindex), no-referrer, no-store, 스크립트 없는 CSP를 단다. DB에는 공개 전용 역할(`[share] user`)로 붙고, 그 역할은 `share.view`·`share.image` 두 함수만 부를 수 있다.
+- 켜기(맥에서 한 번, 관리자 계정): 비밀번호 파일을 만들고 역할 스크립트를 돌린 뒤 `[share]`와 `share_url`을 설정에 적고 launchd에 올린다. 배포(`engram-deploy`)는 올린 맥에서만 바뀐 `engram-share`를 다시 띄운다.
+
+```sh
+(umask 077; openssl rand -hex 24 > ~/.secrets/postgres-engram_share.pw)
+$PG/psql -X -v ON_ERROR_STOP=1 -d knowledge -v role=engram_share -v pw="$(cat ~/.secrets/postgres-engram_share.pw)" -f engram/share-role.sql
+```
+
+- 바깥에 열기: Tailscale Funnel로 `/s` 경로만 8443에 잇는다(오픈소스판 tailscaled 필요). 화면 서버(443)는 Funnel 요청을 받지 않는다. 링크 주소에는 이 맥의 tailnet 이름이 보인다.
+- 함수 `share.view`·`share.image`의 인자나 반환형을 바꿔 다시 만들면 grant가 사라진다. 그때는 역할 스크립트를 다시 돌린다.
+
 ### 지우기
 
 잘못 넣은 원문은 소유자만 지운다. 소유자는 설정 `owner_actor`에 적은 이름표 하나다. 그 이름도 `engram_actors`에 있어야 하고, 없으면 400 `unknown_actor`다. `owner_actor`가 비었거나 다른 이름표가 부르면 403 `not_owner`다.
