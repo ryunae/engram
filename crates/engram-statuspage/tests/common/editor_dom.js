@@ -60,6 +60,17 @@ class El {
   querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
   focus() { if (this.isConnected) focused = this; }
   blur() { if (focused === this) focused = null; }
+  // 가짜 노드에서 보낸 입력 이벤트를 페이지가 document 에 단 리스너까지 전달한다.
+  // 브라우저 Event 의 target 은 읽기 전용이라, 못 심으면 같은 모양의 이벤트를 만든다.
+  dispatchEvent(ev) {
+    let sent = ev;
+    if (!ev.target) {
+      try { ev.target = this; }
+      catch { sent = {type: ev.type, target: this, bubbles: !!ev.bubbles, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }}; }
+    }
+    for (const f of [...(on.window[sent.type] ?? []), ...(on.document[sent.type] ?? [])]) f(sent);
+    return true;
+  }
 }
 
 function one(el, sel) {
@@ -103,7 +114,17 @@ const docOf = html => {
     const chosen = opts.find(o => o.defaultSelected) ?? opts[0];
     s.value = s.defaultValue = chosen ? chosen.value : "";
   }
-  for (const t of d.querySelectorAll("textarea")) t.value = t.defaultValue = t.textContent;
+  for (const t of d.querySelectorAll("textarea")) {
+    t.value = t.defaultValue = t.textContent;
+    t.setSelectionRange = function (a, b) {
+      const n = this.value.length, s = Math.max(0, Math.min(a ?? 0, n)), e = Math.max(s, Math.min(b ?? s, n));
+      this.selectionStart = s; this.selectionEnd = e;
+    };
+    t.setRangeText = function (text, start, end) {
+      this.value = this.value.slice(0, start) + text + this.value.slice(end);
+      this.selectionStart = this.selectionEnd = start + String(text).length;
+    };
+  }
   return d;
 };
 
@@ -129,7 +150,12 @@ Object.assign(globalThis, {
   setTimeout: f => timers.push(f),
   clearTimeout: () => {},
   Option: function (text, value) { const o = new El("option", {value: String(value)}); o.textContent = text; return o; },
-  DOMParser: class { parseFromString(text) { return docOf(text); } },
+  // 본문 페이지는 <main id="main"> 만 남긴다. 조각 HTML(붙여넣기)은 브라우저처럼 body 안에 담는다.
+  DOMParser: class { parseFromString(text) {
+    if (text.includes('<main id="main">')) return docOf(text);
+    const d = new El("#document"), body = new El("body");
+    d.body = body; d.append(body); parse(body, text); return d;
+  } },
   fetch: async (url, o = {}) => {
     const call = {method: o.method ?? "GET", url, headers: o.headers ?? {}, body: o.body === undefined ? undefined : JSON.parse(o.body)};
     if (!url.startsWith("/seen")) calls.push(call);
@@ -142,7 +168,7 @@ Object.assign(globalThis, {
 Date.now = () => now;
 
 const fire = (type, target, extra = {}) => {
-  const ev = {type, target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...extra};
+  const ev = {type, target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...extra};
   for (const f of [...(on.window[type] ?? []), ...(on.document[type] ?? [])]) f(ev);
   return ev;
 };
