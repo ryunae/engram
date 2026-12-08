@@ -755,7 +755,7 @@ form.routine:not(.dirty):not(.new) .save{background:transparent;border-color:var
 .week .day.empty h2{margin:0;padding:0;border:0}
 .week .day.empty>p.m{margin:0}
 }
-/* 틀(2026-11-26): 넓은 화면의 옆 메뉴는 좁게 두고(아이콘 위, 이름 아래) 늘 여는 화면과 지금 화면만 보인다. 「더보기」를 누르면 본문 위로 펼쳐져 검색 칸·묶음 이름·나머지 화면이 나온다. 좁은 화면(1000px 이하)은 아래 탭 막대를 쓴다 */nav .nfoot{display:none}
+/* 틀(2026-11-26): 넓은 화면의 옆 메뉴는 좁게 두고(아이콘 위, 이름 아래) 늘 여는 화면과 지금 화면만 보인다. 「더보기」를 누르면 메뉴가 넓어지고 본문이 그만큼 옆으로 밀려 검색 칸·묶음 이름·나머지 화면이 나온다. 좁은 화면(1000px 이하)은 아래 탭 막대를 쓴다 */nav .nfoot{display:none}
 @media (min-width:1200px){
 nav{display:flex;flex-direction:column;z-index:var(--z-nav);transition:width var(--t-normal) var(--ease)}
 nav>a{flex:none}
@@ -764,7 +764,7 @@ nav .navall summary{display:flex;align-items:center;gap:var(--sp-2);min-height:v
 nav .navall summary::-webkit-details-marker{display:none}
 @media (hover:hover){nav .navall summary:hover{background:var(--fill-1);color:var(--text-1)}}
 nav .navall[open] summary{background:var(--fill-2);color:var(--text-1);font-weight:500}
-nav:has(.navall[open]){width:var(--nav-open);margin-right:calc(var(--nav-w) - var(--nav-open));box-shadow:var(--shadow-pop)}
+nav:has(.navall[open]){width:var(--nav-open)}
 nav:has(.navall[open]) .nfoot>a{display:none}
 nav:not(:has(.navall[open])){padding:var(--sp-3) var(--sp-1)}
 nav:not(:has(.navall[open])) :is(.nfind,.h),nav:not(:has(.navall[open]))>a:not(.on,.brand,:is([href="/"],[href="/inbox"],[href="/tasks"],[href="/events"],[href="/notes"],[href="/write"])){display:none}
