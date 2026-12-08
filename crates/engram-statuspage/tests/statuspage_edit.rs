@@ -2015,15 +2015,18 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
          그보다 큰 판에는 단추가 없다. 숫자가 아닌 판, 노트가 아닌 항목은 404, 낡은 버전은 409, botbox 는 403, 할 일은 400 이고, back 은 본문만 옛 글로 바꿔 새 판을 만든다",
         second.0 == 200
             && doc.0 == 200
-            && text(&doc).contains(&format!(r#"<a class="olds" href="/item/{oid}?old=0">옛 판</a>"#))
+            && text(&doc).contains(&format!(r#"<a class="olds" href="/item/{oid}?old=0">버전 관리</a>"#))
             && list.0 == 200
-            && text(&list).contains(&format!(r#"<li><a href="/item/{oid}?old={v2}">{v2}판</a> <span class="m">"#))
+            && text(&list).contains(&format!(r#"<li><a href="/item/{oid}?old={v2}">버전 {v2}</a> <span class="m">"#))
+            && text(&list).contains("<title>옛 판 노트 버전 관리 - Engram</title>")
             && text(&list).contains(r#" | mybot | 8자</span> <span class="tag">지금</span></li>"#)
             && text(&list).contains(r#" | 나 | 3자</span></li>"#)
             && !text(&list).contains("data-iop")
             && first.0 == 200
             && text(&first).contains(&format!(r#"<div class="sheet doc olds" data-id="{oid}" data-version="{v2}" data-kind="note">"#))
-            && text(&first).contains(&format!(r#"<button type="button" data-iop="back" data-to="{v1}">이 판으로 되돌리기</button>"#))
+            && text(&first).contains(&format!(r#"<button type="button" data-iop="back" data-to="{v1}">이 버전으로 되돌리기</button>"#))
+            && text(&first).contains(&format!(r#"<div class="oldhead"><span class="m">버전 {v1} | "#))
+            && text(&first).contains("<h2>버전 목록</h2>")
             && text(&first).contains(r#"<div class="md"><p>첫 글</p>"#)
             && now.0 == 200
             && text(&now).contains("<strong>글</strong>")
