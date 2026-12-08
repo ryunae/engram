@@ -5,7 +5,10 @@
 //! `html.parser.HTMLParser(convert_charrefs=False)` 의 판별(3.15)을 이 검사가 닿는 만큼 손으로 옮겼다.
 
 const MD: &str = "<div class=\"md\">";
-pub const TAGS: [&str; 49] = [
+pub const TAGS: [&str; 52] = [
+    "mark",
+    "sup",
+    "section",
     "details",
     "summary",
     "img",
@@ -65,7 +68,11 @@ const CHARREFS: [&str; 1] = ["x27"];
 const RAW_TEXT: [&str; 7] = ["script", "style", "xmp", "iframe", "noembed", "noframes", "plaintext"];
 const RCDATA: [&str; 2] = ["textarea", "title"];
 /// 변환기가 내는 태그 글 중 고정된 것. `<` 와 `>` 사이다.
-const FIXED: [&str; 46] = [
+const FIXED: [&str; 50] = [
+    "sup class=\"fnref\"",
+    "/sup",
+    "section class=\"fns\"",
+    "/section",
     "span class=\"in1\"",
     "span class=\"in2\"",
     "span class=\"in3\"",
@@ -116,7 +123,8 @@ const FIXED: [&str; 46] = [
 /// 알림 상자와 접는 문단의 색.
 const TONES: [&str; 4] = ["co co-note", "co co-tip", "co co-warn", "co co-danger"];
 /// `/?(...)` 갈래. 여는 것과 닫는 것 둘 다 된다.
-const PAIRED: [&str; 41] = [
+const PAIRED: [&str; 42] = [
+    "mark",
     "summary",
     "mrow",
     "mi",
@@ -196,6 +204,15 @@ fn same(a: &Attrs, want: &[(&str, Option<&str>)]) -> bool {
 
 fn link_ok(a: &Attrs) -> bool {
     let href = a.iter().find(|x| x.0 == "href").and_then(|x| x.1.clone()).unwrap_or_default();
+    let of = |k: &str| a.iter().find(|x| x.0 == k).and_then(|x| x.1.as_deref());
+    // 각주 부름과 돌아가기(mdhtml `with_notes`)
+    if a.iter().any(|x| x.0 == "id") {
+        return of("id").is_some_and(fnref_id) && href.strip_prefix('#').is_some_and(fn_id) && a.len() == 2;
+    }
+    if of("class") == Some("fnback") {
+        return href.strip_prefix('#').is_some_and(fnref_id)
+            && same(a, &[("class", Some("fnback")), ("href", Some(&href)), ("aria-label", Some("본문으로"))]);
+    }
     if web(&href) {
         return same(a, &[("href", Some(&href)), ("rel", Some(REL))]);
     }
@@ -213,6 +230,26 @@ fn link_ok(a: &Attrs) -> bool {
 /// 제목 id(mdhtml `heading_id`). 비지 않고, 빈칸과 주소와 속성에서 뜻이 있는 글자가 없다.
 fn head_id(v: &str) -> bool {
     !v.is_empty() && plain(v) && !v.contains(['"', '\'', '<', '>', '&', '#', '?', '%'])
+}
+
+/// 숫자 1~9자리 전체.
+fn digits(v: &str) -> bool {
+    (1..=9).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// 각주 목록 항목 id `-fn-N`, 부른 자리 id `-fnref-N` 또는 `-fnref-N-K`(mdhtml `with_notes`).
+fn fn_id(v: &str) -> bool {
+    v.strip_prefix("-fn-").is_some_and(digits)
+}
+
+fn fnref_id(v: &str) -> bool {
+    v.strip_prefix("-fnref-").is_some_and(|r| r.split_once('-').map_or(digits(r), |(n, k)| digits(n) && digits(k)))
+}
+
+/// 그림 너비. 1~2000 이나 1%~100%.
+fn img_width(v: &str) -> bool {
+    let (n, max) = v.strip_suffix('%').map_or((v, 2000), |n| (n, 100));
+    digits(n) && !n.starts_with('0') && n.parse::<u32>().is_ok_and(|x| x <= max)
 }
 
 /// 붙여 넣은 그림의 주소. `/img/[0-9]{1,18}` 전체.
@@ -267,7 +304,13 @@ fn attrs_ok(tag: &str, attrs: &Attrs) -> bool {
         "h3" | "h4" | "h5" | "h6" => {
             attrs.is_empty() || attrs.len() == 1 && attrs[0].0 == "id" && head_id(attrs[0].1.as_deref().unwrap_or(""))
         }
-        "li" => attrs.is_empty() || same(attrs, &[("class", Some("task"))]),
+        "li" => {
+            attrs.is_empty()
+                || same(attrs, &[("class", Some("task"))])
+                || attrs.len() == 1 && attrs[0].0 == "id" && fn_id(attrs[0].1.as_deref().unwrap_or(""))
+        }
+        "sup" => same(attrs, &[("class", Some("fnref"))]),
+        "section" => same(attrs, &[("class", Some("fns"))]),
         "math" => attrs.is_empty() || same(attrs, &[("display", Some("block"))]),
         "mo" => attrs.is_empty() || same(attrs, &[("movablelimits", Some("true"))]),
         "mover" => attrs.is_empty() || same(attrs, &[("accent", Some("true"))]),
@@ -275,7 +318,8 @@ fn attrs_ok(tag: &str, attrs: &Attrs) -> bool {
         "mi" => attrs.is_empty() || same(attrs, &[("mathvariant", Some("normal"))]),
         "img" => {
             let of = |k: &str| attrs.iter().find(|x| x.0 == k).and_then(|x| x.1.as_deref());
-            attrs.len() == 3 && of("src").is_some_and(image_src) && of("alt").is_some() && of("loading") == Some("lazy")
+            let width = of("width").map_or(Some(3), |w| img_width(w).then_some(4));
+            width == Some(attrs.len()) && of("src").is_some_and(image_src) && of("alt").is_some() && of("loading") == Some("lazy")
         }
         "span" => ["eq", "eqn", "eqn auto", "in1", "in2", "in3", "in4", "in5", "in6"].iter().any(|c| same(attrs, &[("class", Some(c))])),
         "mtable" => attrs.is_empty() || same(attrs, &[("class", Some("eqs"))]),
@@ -711,10 +755,19 @@ fn tag_text(page: &str, lt: usize) -> Option<usize> {
             .and_then(|r| r.strip_suffix('"'))
             .is_some_and(|d| (1..=9).contains(&d.len()) && d.bytes().all(|x| x.is_ascii_digit()))
         || inner.strip_prefix("mspace width=\"").and_then(|r| r.strip_suffix('"')).is_some_and(em)
+        || inner.strip_prefix("img src=\"").and_then(|r| r.strip_suffix("\" loading=\"lazy\"")).is_some_and(|r| {
+            let r = r.rsplit_once("\" width=\"").filter(|(_, w)| img_width(w)).map_or(r, |(r, _)| r);
+            r.split_once("\" alt=\"").is_some_and(|(src, alt)| image_src(src) && !alt.contains(['<', '>', '"']))
+        })
+        || inner.strip_prefix("li id=\"").and_then(|r| r.strip_suffix('"')).is_some_and(fn_id)
         || inner
-            .strip_prefix("img src=\"")
-            .and_then(|r| r.strip_suffix("\" loading=\"lazy\""))
-            .is_some_and(|r| r.split_once("\" alt=\"").is_some_and(|(src, alt)| image_src(src) && !alt.contains(['<', '>', '"'])))
+            .strip_prefix("a id=\"")
+            .and_then(|r| r.split_once("\" href=\"#"))
+            .is_some_and(|(id, r)| fnref_id(id) && r.strip_suffix('"').is_some_and(fn_id))
+        || inner
+            .strip_prefix("a class=\"fnback\" href=\"#")
+            .and_then(|r| r.strip_suffix("\" aria-label=\"본문으로\""))
+            .is_some_and(fnref_id)
         || inner.strip_prefix("mrow mathcolor=\"").and_then(|r| r.strip_suffix('"')).is_some_and(color)
         || ["h3", "h4", "h5", "h6"]
             .iter()

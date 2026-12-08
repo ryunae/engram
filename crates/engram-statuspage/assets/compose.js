@@ -8,7 +8,7 @@ const today=()=>{const d=new Date();return `${d.getFullYear()}-${z(d.getMonth()+
 // [이름, 찾는 말, 커서 앞에 넣을 글, 커서 뒤에 넣을 글]
 const CMDS=[["제목","heading h 제목","## ",""],["할 일","todo task 할일 체크","- [ ] ",""],["목록","list bullet 목록","- ",""],
  ["번호 목록","ol number 번호","1. ",""],["인용","quote 인용","> ",""],["알림 상자","callout 콜아웃 알림 메모","> [!note] ",""],["팁 상자","tip callout 팁 알림","> [!tip] ",""],["주의 상자","warning caution callout 주의 경고 알림","> [!warning] ",""],["접는 문단","fold toggle details 접기 토글 펼치기","> [!note]- ","\n> "],
- ["코드","code 코드","```\n","\n```"],["표","table 표","| 칸 | 칸 |\n|---|---|\n| "," |  |"],["구분선","hr rule 구분선 줄","---\n",""],
+ ["코드","code 코드","```\n","\n```"],["표","table 표","| 칸 | 칸 |\n|---|---|\n| "," |  |"],["구분선","hr rule 구분선 줄","---\n",""],["형광펜","highlight mark 형광펜 강조","==","=="],["각주","footnote 각주 주석 설명","[^1]: ",""],
  ["오늘 날짜","date today 날짜 오늘","",""],["연결","link 연결 링크","[[",""],["수식","math tex 수식","$","$"],["수식 줄","mathblock display 수식 줄 블록","$$\n","\n$$"],["그림","image img photo picture 그림 사진","",""],["파일","file attach pdf doc 파일 첨부 문서","",""]];
 // 수식 안에서 「\」 뒤에 권하는 명령. 이름:보이는 글:뒤에 붙일 글. 그리는 쪽(mathml.rs)이 모두 알아야 한다(그쪽 시험이 이 줄을 읽는다)
 const TEX="frac:분수:{}{} sqrt:√:{} sum:∑: int:∫: prod:∏: lim:극한: infty:∞: alpha:α: beta:β: gamma:γ: delta:δ: epsilon:ϵ: theta:θ: lambda:λ: mu:μ: pi:π: sigma:σ: phi:ϕ: omega:ω: Delta:Δ: Sigma:Σ: Omega:Ω: times:×: cdot:⋅: div:÷: pm:±: le:≤: ge:≥: ne:≠: approx:≈: to:→: Rightarrow:⇒: in:∈: subset:⊂: cup:∪: cap:∩: forall:∀: exists:∃: partial:∂: nabla:∇: cdots:⋯: mathbb:ℝ:{} text:글:{} hat:모자:{} vec:벡터:{} bar:윗줄:{} left:괄호:( begin:행렬:{pmatrix} textcolor:색:{red}{}";

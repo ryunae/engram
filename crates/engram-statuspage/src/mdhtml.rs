@@ -633,6 +633,9 @@ enum Tok {
     Em(Span),
     Under(Span),
     Del(Span),
+    Mark(Span),
+    /// 각주 부름(`[^이름]`). 번호와 이 각주를 부른 몇 번째인가.
+    Note(usize, usize),
     /// 수식의 안쪽 글과, 따로 선 줄(`$$`)인가.
     Math(Span, bool),
 }
@@ -774,6 +777,99 @@ fn bare(t: &[char], i: usize) -> Option<(Tok, usize)> {
     (q > at).then_some((Tok::Bare, q))
 }
 
+/// 한 번 그리는 동안의 각주. 정의(이름 → 설명, 적힌 차례)와 처음 부른 차례의 (이름, 부른 수).
+// ponytail: 그리는 함수마다 인자를 늘리지 않으려고 스레드 칸에 둔다. 그리기가 겹쳐 돌지 않는 동안만 맞다
+struct Notes {
+    defs: IndexMap<String, String>,
+    used: Vec<(String, usize)>,
+}
+
+thread_local! {
+    static NOTES: std::cell::RefCell<Option<Notes>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `\[\^(?P<name>[^\]\s]+)\]`. 정의가 있는 이름만 각주다. 처음 부른 차례로 번호를 단다.
+fn note_ref(t: &[char], i: usize) -> Option<(Tok, usize)> {
+    let q = run(t, i + 2, |c| c != ']' && !py::is_space(c));
+    if q == i + 2 || !has(t, q, ']') {
+        return None;
+    }
+    let name = text_of(&t[i + 2..q]);
+    NOTES.with_borrow_mut(|notes| {
+        let notes = notes.as_mut().filter(|n| n.defs.contains_key(&name))?;
+        let n = match notes.used.iter().position(|u| u.0 == name) {
+            Some(n) => n,
+            None => {
+                notes.used.push((name, 0));
+                notes.used.len() - 1
+            }
+        };
+        notes.used[n].1 += 1;
+        Some((Tok::Note(n + 1, notes.used[n].1), q + 1))
+    })
+}
+
+/// 맨 앞에서 시작하는 각주 정의 줄(`[^이름]: 설명`)의 이름과 설명.
+fn note_def(line: &str) -> Option<(&str, &str)> {
+    let (name, text) = line.strip_prefix("[^")?.split_once("]:")?;
+    (!name.is_empty() && !name.contains(|c: char| c == ']' || py::is_space(c))).then_some((name, py::strip(text)))
+}
+
+/// 본문에서 부르는 각주 정의 줄을 빈 줄로 바꿔(줄 번호는 그대로) 정의를 모은다. 울타리 안 줄과 아무도 안 부르는 정의는 둔다.
+fn take_notes(lines: &mut [String], fence: Option<Fence>) -> IndexMap<String, String> {
+    let mut open = fence;
+    let mut found = Vec::new();
+    for (n, line) in lines.iter().enumerate() {
+        let (kind, at, m) = classify(line, 0);
+        if kind == Kind::Fence {
+            open = match (open, m) {
+                (Some(f), _) if closes(m, f) => None,
+                (None, Line::Fence { ch, len, .. }) => Some(Fence { ch, len, indent: at }),
+                (o, _) => o,
+            };
+        } else if open.is_none()
+            && let Some((name, _)) = note_def(line)
+        {
+            found.push((n, name.to_owned()));
+        }
+    }
+    let rest =
+        lines.iter().enumerate().filter(|(n, _)| !found.iter().any(|f| f.0 == *n)).map(|(_, l)| l.as_str()).collect::<Vec<_>>().join("\n");
+    let mut defs: IndexMap<String, String> = IndexMap::new();
+    for (n, name) in found {
+        if !rest.contains(&format!("[^{name}]")) {
+            continue;
+        }
+        let text = note_def(&lines[n]).map_or("", |d| d.1).to_owned();
+        let def = defs.entry(name).or_default();
+        *def = if def.is_empty() { text } else { format!("{def} {text}") };
+        lines[n].clear();
+    }
+    defs
+}
+
+/// 각주를 모아 그린다. `body` 가 본문을 그리는 동안 부른 각주에 번호가 붙고, 본문 끝에 번호 차례로 목록을 단다.
+/// 빈 줄로 바꾼 정의를 부른 자리가 코드 안뿐이면 번호 뒤에 돌아가기 링크 없이 붙인다(글을 잃지 않게).
+fn with_notes(mut lines: Vec<String>, fence: Option<Fence>, wiki: Wiki<'_>, body: impl FnOnce(&[String]) -> String) -> String {
+    let defs = take_notes(&mut lines, fence);
+    if defs.is_empty() {
+        NOTES.set(None);
+        return body(&lines);
+    }
+    NOTES.set(Some(Notes { defs, used: Vec::new() }));
+    let html = body(&lines);
+    let Some(Notes { defs, used }) = NOTES.take() else { return html };
+    let rest = defs.keys().filter(|k| !used.iter().any(|u| &u.0 == *k)).map(|k| (k.clone(), 0)).collect::<Vec<_>>();
+    let mut out = String::from("<section class=\"fns\"><ol>");
+    for (n, (name, uses)) in used.into_iter().chain(rest).enumerate() {
+        let n = n + 1;
+        let back =
+            if uses > 0 { format!(" <a class=\"fnback\" href=\"#-fnref-{n}\" aria-label=\"본문으로\">^</a>") } else { String::new() };
+        out += &format!("<li id=\"-fn-{n}\">{}{back}</li>", inline(&defs[&name], wiki, None));
+    }
+    html + &out + "</ol></section>"
+}
+
 /// `(?<!c)c{n}(?P<x>[^c\s](?:[^c\n]*[^c\s])?)c{n}(?!c)`. 안쪽에 `c` 가 없으니 닫는 자리 후보는 하나다.
 fn wrapped(t: &[char], i: usize, c: char, n: usize) -> Option<(Span, usize)> {
     if (i > 0 && t[i - 1] == c) || !(0..n).all(|k| has(t, i + k, c)) {
@@ -825,6 +921,7 @@ fn token(t: &[char], i: usize) -> Option<(Tok, usize)> {
         '`' => code(t, i),
         '!' => embed(t, i),
         '[' if has(t, i + 1, '[') => wiki(t, i),
+        '[' if has(t, i + 1, '^') => note_ref(t, i).or_else(|| link(t, i)),
         '[' => link(t, i),
         '<' => auto(t, i),
         ']' => broken(t, i),
@@ -833,6 +930,7 @@ fn token(t: &[char], i: usize) -> Option<(Tok, usize)> {
         '_' => under(t, i),
         '$' => math(t, i),
         '~' => wrapped(t, i, '~', 2).map(|(s, q)| (Tok::Del(s), q)),
+        '=' => wrapped(t, i, '=', 2).map(|(s, q)| (Tok::Mark(s), q)),
         _ => None,
     }
 }
@@ -887,12 +985,22 @@ fn bare_html(t: &[char], from: usize, to: usize) -> String {
 /// 다른 주소의 그림, 제목이 붙은 것, `![[…]]` 는 지금처럼 글자로 둔다. 바깥 주소를 그리면 글을 여는 것만으로 그쪽에 요청이 간다.
 fn image(t: &[char]) -> Option<String> {
     let close = t.iter().position(|&c| c == ']')?;
-    let (alt, rest) = (&t[2..close], &t[close + 1..]);
+    let (mut alt, rest) = (&t[2..close], &t[close + 1..]);
     let id = rest.strip_prefix(&['(', '/', 'i', 'm', 'g', '/'])?.strip_suffix(&[')'])?;
     if id.is_empty() || id.len() > 18 || !id.iter().all(char::is_ascii_digit) {
         return None;
     }
-    Some(format!("<img src=\"/img/{}\" alt=\"{}\" loading=\"lazy\">", text_of(id), esc(alt)))
+    // `![설명|300]`, `![설명|50%]`: 마지막 `|` 뒤는 너비다. 받을 수 없는 값이면 크기만 버린다
+    let mut width = String::new();
+    if let Some(bar) = alt.iter().rposition(|&c| c == '|') {
+        let size = text_of(&alt[bar + 1..]);
+        let (num, max) = size.strip_suffix('%').map_or((size.as_str(), 2000), |n| (n, 100));
+        if (1..=4).contains(&num.len()) && num.bytes().all(|b| b.is_ascii_digit()) && (1..=max).contains(&num.parse::<u32>().unwrap_or(0)) {
+            width = format!(" width=\"{}{}\"", num.parse::<u32>().unwrap_or(0), if max == 100 { "%" } else { "" });
+        }
+        alt = &alt[..bar];
+    }
+    Some(format!("<img src=\"/img/{}\" alt=\"{}\"{width} loading=\"lazy\">", text_of(id), esc(alt)))
 }
 
 fn token_html(t: &[char], tok: Tok, from: usize, to: usize, wiki: Wiki<'_>) -> String {
@@ -915,6 +1023,11 @@ fn token_html(t: &[char], tok: Tok, from: usize, to: usize, wiki: Wiki<'_>) -> S
         Tok::Strong(s) => wrap("strong", s),
         Tok::Em(s) | Tok::Under(s) => wrap("em", s),
         Tok::Del(s) => wrap("del", s),
+        Tok::Mark(s) => wrap("mark", s),
+        Tok::Note(n, k) => {
+            let at = if k == 1 { String::new() } else { format!("-{k}") };
+            format!("<sup class=\"fnref\"><a id=\"-fnref-{n}{at}\" href=\"#-fn-{n}\">{n}</a></sup>")
+        }
         Tok::Math((a, b), block) => mathml::render(&text_of(&t[a..b]), block).unwrap_or_else(|| esc(&t[from..to])),
     }
 }
@@ -1272,7 +1385,7 @@ fn render_in(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool, mark: &str, head
     let joined = if cut { format!("{text}{mark}") } else { text.to_owned() };
     let lines: Vec<String> = joined.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect();
     let fence = if cont { open_fence(&lines) } else { None };
-    blocks_html(&lines, wiki, 0, fence, end, false, heads)
+    with_notes(lines, fence, wiki, |lines| blocks_html(lines, wiki, 0, fence, end, false, heads))
 }
 
 /// 고칠 수 있는 노트 본문 전체. `render` 와 같되 맨 바깥 할 일 상자를 누를 수 있다(`data-line` 은 원문 줄).
@@ -1280,7 +1393,7 @@ fn render_in(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool, mark: &str, head
 #[cfg(any(feature = "manuscript", test))] // 원고 장면만 쓴다. 노트 화면은 제목 id 를 다는 `render_live_doc`
 pub fn render_live(text: &str, wiki: Wiki<'_>) -> String {
     let lines: Vec<String> = text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect();
-    blocks_html(&lines, wiki, 0, None, None, true, None)
+    with_notes(lines, None, wiki, |lines| blocks_html(lines, wiki, 0, None, None, true, None))
 }
 
 /// 제목 id 를 하나 정해 목차에 넣는다. 같은 id 가 앞에 있으면 `-2`, `-3` 을 붙인다. 글이 없는 제목은 id 가 없다.
@@ -1311,7 +1424,7 @@ pub fn render_doc(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool) -> (String,
 pub fn render_live_doc(text: &str, wiki: Wiki<'_>) -> (String, Vec<Head>) {
     let mut heads = Vec::new();
     let lines: Vec<String> = text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect();
-    let html = blocks_html(&lines, wiki, 0, None, None, true, Some(&mut heads));
+    let html = with_notes(lines, None, wiki, |lines| blocks_html(lines, wiki, 0, None, None, true, Some(&mut heads)));
     (html, heads)
 }
 
@@ -1482,6 +1595,89 @@ mod tests {
         assert_eq!(
             render_live("```\n- [ ] 코드\n```\n- [x] 뒤", None),
             "<pre data-l=\"0\"><code>- [ ] 코드</code></pre><ul><li class=\"task\" data-l=\"3\"><input type=\"checkbox\" checked data-line=\"3\" aria-label=\"할 일 표시\"> 뒤</li></ul>"
+        );
+    }
+
+    #[test]
+    fn highlight_marks_like_strong() {
+        assert_eq!(md("가 ==형광펜== 나"), "<p>가 <mark>형광펜</mark> 나</p>");
+        assert_eq!(md("==<b>&=="), "<p><mark>&lt;b&gt;&amp;</mark></p>");
+        // 비교식은 굵게와 같은 빈칸 규칙으로 막힌다
+        assert_eq!(md("a == b == c"), "<p>a == b == c</p>");
+        assert_eq!(md("===가==="), "<p>===가===</p>");
+        assert_eq!(md("==가 ==나"), "<p>==가 ==나</p>");
+    }
+
+    #[test]
+    fn image_size_after_bar() {
+        let img = |alt: &str, w: &str| format!("<p><img src=\"/img/1\" alt=\"{alt}\"{w} loading=\"lazy\"></p>");
+        assert_eq!(md("![고양이|300](/img/1)"), img("고양이", " width=\"300\""));
+        assert_eq!(md("![고양이|50%](/img/1)"), img("고양이", " width=\"50%\""));
+        assert_eq!(md("![고양이|2000](/img/1)"), img("고양이", " width=\"2000\""));
+        assert_eq!(md("![고양이|100%](/img/1)"), img("고양이", " width=\"100%\""));
+        // 상한을 넘거나 숫자·% 가 아니면 크기만 버린다
+        for bad in ["2001", "0", "101%", "0%", "abc", "30px", "-5", "1.5", ""] {
+            assert_eq!(md(&format!("![고양이|{bad}](/img/1)")), img("고양이", ""), "{bad}");
+        }
+        assert_eq!(md("![<b>\"|300](/img/1)"), img("&lt;b&gt;&quot;", " width=\"300\""));
+        assert_eq!(md("![가|나|40](/img/1)"), img("가|나", " width=\"40\""));
+        assert_eq!(md("![고양이](/img/1)"), img("고양이", ""));
+        // 바깥 주소는 크기가 있어도 그리지 않는다
+        assert_eq!(md("![고양이|300](https://x.example/a.png)"), "<p>![고양이|300](https://x.example/a.png)</p>");
+    }
+
+    const BACK: &str = " <a class=\"fnback\" href=\"#-fnref-{n}\" aria-label=\"본문으로\">^</a>";
+
+    fn note_ref(n: usize, id: &str) -> String {
+        format!("<sup class=\"fnref\"><a id=\"-fnref-{id}\" href=\"#-fn-{n}\">{n}</a></sup>")
+    }
+
+    fn notes(rows: &[&str]) -> String {
+        let li: String = rows
+            .iter()
+            .enumerate()
+            .map(|(k, r)| format!("<li id=\"-fn-{}\">{r}{}</li>", k + 1, BACK.replace("{n}", &(k + 1).to_string())))
+            .collect();
+        format!("<section class=\"fns\"><ol>{li}</ol></section>")
+    }
+
+    #[test]
+    fn footnotes_number_by_first_use() {
+        assert_eq!(
+            md("본문[^가] 그리고[^나]\n\n[^나]: 둘째\n[^가]: 첫째 **굵게**"),
+            format!("<p>본문{} 그리고{}</p>{}", note_ref(1, "1"), note_ref(2, "2"), notes(&["첫째 <strong>굵게</strong>", "둘째"]))
+        );
+        // 같은 각주를 두 번 부르면 번호는 같고 부른 자리 id 는 겹치지 않는다. 돌아가기는 처음 부른 자리로
+        assert_eq!(
+            md("가[^a] 나[^a]\n\n[^a]: 설명"),
+            format!("<p>가{} 나{}</p>{}", note_ref(1, "1"), note_ref(1, "1-2"), notes(&["설명"]))
+        );
+    }
+
+    #[test]
+    fn footnote_edges() {
+        // 정의가 없는 참조, 아무도 안 부르는 정의, 코드 울타리 안 정의는 글자 그대로
+        assert_eq!(md("[^없음] 글"), "<p>[^없음] 글</p>");
+        assert_eq!(md("[^z]: 안 쓰임"), "<p>[^z]: 안 쓰임</p>");
+        assert_eq!(md("가[^a]\n\n```\n[^a]: 코드\n```"), "<p>가[^a]</p><pre><code>[^a]: 코드</code></pre>");
+        // 같은 이름의 정의가 여럿이면 차례로 이어 붙인다(글을 잃지 않는다)
+        assert_eq!(md("가[^a]\n\n[^a]: 하나\n[^a]: 둘"), format!("<p>가{}</p>{}", note_ref(1, "1"), notes(&["하나 둘"])));
+        // 이름과 설명은 이스케이프한다. 번호만 보인다
+        assert_eq!(md("가[^<b>]\n\n[^<b>]: <i>설명</i>"), format!("<p>가{}</p>{}", note_ref(1, "1"), notes(&["&lt;i&gt;설명&lt;/i&gt;"])));
+        // 설명 안의 각주 부름은 각주가 되지 않는다
+        assert_eq!(md("가[^a]\n\n[^a]: 또[^a]"), format!("<p>가{}</p>{}", note_ref(1, "1"), notes(&["또[^a]"])));
+    }
+
+    #[test]
+    fn footnotes_keep_heading_ids_and_live_lines() {
+        // 제목 id 는 `-` 로 시작하지 않아(heading_id) 각주 id 와 겹치지 않는다
+        let (html, heads) = render_doc("# -fn-1\n\n가[^a]\n\n[^a]: 설명", None, false, false);
+        assert_eq!(heads[0].id, "fn-1");
+        assert!(html.starts_with("<h3 id=\"fn-1\">-fn-1</h3>") && html.contains("id=\"-fn-1\""), "{html}");
+        // 정의 줄은 비운 줄이 되어 뒤 블록의 원문 줄 번호가 그대로다
+        assert_eq!(
+            render_live("가[^a]\n\n[^a]: 설명\n\n뒤", None),
+            format!("<p data-l=\"0\">가{}</p><p data-l=\"4\">뒤</p>{}", note_ref(1, "1"), notes(&["설명"]))
         );
     }
 

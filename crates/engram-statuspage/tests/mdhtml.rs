@@ -196,7 +196,13 @@ const REFUSED: [&str; 19] = [
     "",
     "ftp://ok.example",
 ];
-const TOKENS: [&str; 86] = [
+const TOKENS: [&str; 92] = [
+    "==",
+    "[^1]",
+    "[^가]",
+    "\n[^1]: ",
+    "\n[^가]: ",
+    "|300",
     "![",
     "](/img/1)",
     "](/img/",
@@ -704,6 +710,12 @@ fn test_check_sees_breakouts() {
         "<p>&#106;</p>",
         "<P>x</P>",
         "<p><a href=\"/x\" >y</a></p>",
+        "<p><img src=\"/img/1\" alt=\"a\" width=\"2001\" loading=\"lazy\"></p>",
+        "<p><img src=\"/img/1\" alt=\"a\" width=\"300px\" loading=\"lazy\"></p>",
+        "<p><sup>1</sup></p>",
+        "<p><a id=\"x\" href=\"#-fn-1\">1</a></p>",
+        "<ol><li id=\"첫-절\">x</li></ol>",
+        "<p><mark class=\"x\">y</mark></p>",
     ] {
         assert_ne!(problems(out), Vec::<String>::new(), "{out}");
     }
@@ -834,6 +846,29 @@ fn test_heading_ids_and_links() {
     assert_eq!(plain, "<h3 id=\"가\">가</h3><p>#가</p>");
     // 예전 render 는 그대로(id 없음)
     assert_eq!(render(&mut c, "# 가", None, false), "<h3>가</h3>");
+}
+
+/// 형광펜, 그림 크기, 각주(2026-12-08). 그린 것이 그리기 계약(md_check)을 지키고, 공유 화면처럼 링크를 그리지 않을 때도 같다.
+#[test]
+fn test_note_syntax_keeps_contract() {
+    let mut c = Calls::new();
+    let text = "# 머리\n\n가 ==형광== 나[^가] 다[^b] 또[^가]\n\n![그림|300](/img/1) ![반|50%](/img/2) ![큼|9999](/img/3)\n\n> 인용 ==안== [^b]\n\n- 목록[^가]\n\n[^가]: 첫 **설명** [[위키 B]]\n[^b]: <script>x</script> ==둘==";
+    for w in [None, Some(wiki())] {
+        let out = render(&mut c, text, w.as_ref(), false);
+        assert_eq!(problems(&out), Vec::<String>::new(), "{out}");
+        let (out, _) = doc(&mut c, text, w.as_ref(), false);
+        assert_eq!(problems(&out), Vec::<String>::new(), "{out}");
+        for want in [
+            "<mark>형광</mark>",
+            "<img src=\"/img/1\" alt=\"그림\" width=\"300\" loading=\"lazy\">",
+            "<img src=\"/img/2\" alt=\"반\" width=\"50%\" loading=\"lazy\">",
+            "<img src=\"/img/3\" alt=\"큼\" loading=\"lazy\">",
+            "<sup class=\"fnref\"><a id=\"-fnref-1-3\" href=\"#-fn-1\">1</a></sup>",
+            "<li id=\"-fn-2\">&lt;script&gt;x&lt;/script&gt; <mark>둘</mark> <a class=\"fnback\" href=\"#-fnref-2\" aria-label=\"본문으로\">^</a></li>",
+        ] {
+            assert!(out.contains(want), "{want}\n{out}");
+        }
+    }
 }
 
 #[test]
