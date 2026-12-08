@@ -102,3 +102,31 @@ fn menu_groups_skip_link_and_phone_targets() {
     }
     a.check(&mut c, "폰에서 누르는 자리가 44px 이상이다");
 }
+
+/// 1200px 이상에서 「더보기」를 열면 메뉴가 본문 위로 겹치지 않고, 닫으면 좁은 폭으로 돌아온다.
+#[test]
+fn wide_more_pushes_the_body() {
+    let web = Web::start(board());
+    let home = web.body(&format!("/?at={AT}"));
+    let mut b = common::browser();
+    let mut c = Checks::new("browser_nav_groups.rs");
+    let mut p = b.page(View::new(1280, 800), |r: &Req| match r.pathname() {
+        "/" if r.navigation => Answer::html(&home, ""),
+        _ => Answer::Abort,
+    });
+    p.goto(&format!("http://engram.test/?at={AT}"));
+    let mut a = Asserts::default();
+    a.ok(p.eval("innerWidth") == json!(1280), "창이 1200px 이상이다");
+    let closed = p.rect("nav");
+    p.eval("document.querySelector('nav details.navall').open = true");
+    let nav = p.rect("nav");
+    let main = p.rect("main");
+    let nav_right = nav.x + nav.w;
+    let main_left = main.x;
+    a.ok(nav.w > closed.w, format!("더보기를 열면 메뉴가 넓어진다({} → {})", closed.w, nav.w));
+    a.ok(nav_right <= main_left, format!("펼친 메뉴 오른쪽({nav_right})이 본문 왼쪽({main_left})을 넘지 않는다"));
+    p.eval("document.querySelector('nav details.navall').open = false");
+    let back = p.rect("nav");
+    a.ok((back.w - closed.w).abs() < 0.5, format!("닫으면 메뉴 폭이 {}에서 {}로 돌아온다", closed.w, back.w));
+    a.check(&mut c, "넓은 화면에서 더보기는 본문을 밀고, 닫으면 좁아진다");
+}
