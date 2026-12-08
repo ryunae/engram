@@ -1431,6 +1431,88 @@ fn test_project_list_last_at(c: &Core, ck: &mut Checks) {
     );
 }
 
+fn test_dangling_refs(c: &Core, ck: &mut Checks) {
+    let live = id(&o(c, "note", "있는노트", json!({})));
+    add_alias(c, live, "있는별칭").unwrap();
+    let _task = id(&o(c, "task", "할일제목", json!({"body": "[[할일이부른없는이름]]"})));
+    let gone = id(&o(c, "note", "버린이름", json!({"body": "[[없는취소호출]]"})));
+    c.update(gone, 1, &json!({"status": "cancelled"}), O).unwrap();
+    let one = id(&o(
+        c,
+        "note",
+        "부르는 하나",
+        json!({"body": "[[끊긴없는이름]]\n[[끊긴없는이름]]\n[[있는노트]]\n[[있는별칭]]\n[[폴더/있는노트]]\n[[폴더/없는이름]]\n[[폴더/버린이름]]\n[[끊긴절#절]]\n[[있는노트#없는절]]\n[[할일제목]]"}),
+    ));
+    let two = id(&o(c, "note", "부르는 둘", json!({"body": "앞에 [[끊긴없는이름]] 뒤\n[[버린이름]]"})));
+    let fenced = id(&o(
+        c,
+        "note",
+        "울타리 글",
+        json!({"body": "[[울타리밖]]\n`[[코드안]]`\n```\n[[울타리안]]\n```\n![[임베드없음]]\n[[없는표\\|보이는말]]"}),
+    ));
+    let _dup_a = id(&o(c, "note", "같은이름", json!({})));
+    let _dup_b = id(&o(c, "note", "같은이름", json!({})));
+    let _self_note = id(&o(c, "note", "나자신", json!({"body": "[[나자신]]\n[[같은이름]]"})));
+    let related = id(&o(c, "note", "관련부르는쪽", json!({"body": "[[있는노트]]"})));
+    add_link(c, related, live, "related").unwrap();
+    let missing: i64 = c.scalar("select coalesce(max(id), 0) + 1000 from core.items").parse().unwrap();
+    let hashed = id(&o(c, "note", "번호 부르는 글", json!({"body": format!("[[#{live}]] [[#{missing}]]")})));
+    let mut many = Vec::new();
+    for n in 0..21 {
+        many.push(id(&o(c, "note", &format!("많은 {n}"), json!({"body": "[[많은호출]]"}))));
+    }
+    many.sort();
+    let got = c.call("select core.dangling_refs(100)");
+    let rows = got.as_array().unwrap();
+    let row = |name: &str| rows.iter().find(|r| r["name"] == name).cloned().unwrap_or(Value::Null);
+    let names: Vec<&str> = rows.iter().map(|r| r["name"].as_str().unwrap()).collect();
+    let callers = |r: &Value| r["items"].as_array().unwrap().iter().map(|it| it["id"].as_i64().unwrap()).collect::<Vec<_>>();
+    let missing_name = format!("#{missing}");
+    let live_name = format!("#{live}");
+    let top = c.call("select core.dangling_refs(1)");
+    let wanted =
+        ["끊긴없는이름", "폴더/없는이름", "폴더/버린이름", "끊긴절", "버린이름", "울타리밖", "없는표", missing_name.as_str(), "많은호출"];
+    let absent = [
+        "있는노트",
+        "있는별칭",
+        "폴더/있는노트",
+        "할일제목",
+        "울타리안",
+        "코드안",
+        "임베드없음",
+        "없는취소호출",
+        "할일이부른없는이름",
+        "같은이름",
+        "나자신",
+        live_name.as_str(),
+    ];
+    let pair = row("끊긴없는이름");
+    let crowd = row("많은호출");
+    ck.check_d(
+        "test_dangling_refs: 없는 이름은 부른 노트별로 묶고, 살아있는 제목·별칭·경로의 마지막 조각·코드 울타리·취소한 글·할 일 본문은 빼며, 휴지통 제목과 없는 #번호는 남긴다",
+        wanted.iter().all(|n| names.contains(n))
+            && absent.iter().all(|n| !names.contains(n))
+            && pair["n"] == json!(2)
+            && callers(&pair) == {
+                let mut ids = vec![one, two];
+                ids.sort();
+                ids
+            }
+            && pair["items"].as_array().unwrap().iter().all(|it| it["title"].is_string())
+            && row("울타리밖")["n"] == json!(1)
+            && callers(&row("울타리밖")) == vec![fenced]
+            && row("버린이름")["n"] == json!(1)
+            && callers(&row("버린이름")) == vec![two]
+            && row(&missing_name)["n"] == json!(1)
+            && callers(&row(&missing_name)) == vec![hashed]
+            && crowd["n"] == json!(21)
+            && callers(&crowd) == many[..20]
+            && top.as_array().map(|a| a.len()) == Some(1)
+            && top[0]["name"] == "많은호출",
+        format!("{got} {top}"),
+    );
+}
+
 type T = fn(&Core, &mut Checks);
 
 #[test]
@@ -1489,6 +1571,7 @@ fn foundation_db() {
         ("test_gate_flag_bound_to_transaction", test_gate_flag_bound_to_transaction),
         ("test_put_type_waits_for_writers", test_put_type_waits_for_writers),
         ("test_project_list_last_at", test_project_list_last_at),
+        ("test_dangling_refs", test_dangling_refs),
     ];
     let mut ck = Checks::new("foundation_db");
     let db = TestDb::migrated("foundation_db");
