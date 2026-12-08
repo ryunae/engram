@@ -153,8 +153,9 @@ fn dangling_fold(data: &Value) -> R<String> {
 }
 
 /// `core.section_refs` 가 준 `[[노트#절]]` 가운데 대상 노트에 그 절 제목이 없는 것. 끊긴 링크 줄 꼴(`name`, `n`, `items`, `target`).
-/// 제목 id 는 노트 화면과 같은 길로 만든다: 첫 줄 「# 제목」을 빼고(`without_title_line`) `render_doc` 이 단 id.
-/// ponytail: 여러 쪽으로 나뉜 긴 본문도 통째로 본다. 둘째 쪽부터의 같은 제목 `-2` 접미가 화면과 어긋날 수 있다.
+/// 제목 id 는 링크가 여는 노트 화면 1쪽과 같은 길로 만든다: API 가 `/item` 처럼 자른 1쪽에서 첫 줄 「# 제목」을 빼고
+/// (`without_title_line`) `render_doc(1쪽, cont=false, cut=다음 쪽이 있음)` 이 단 id(`pages/item.rs`).
+/// 같은 노트 안 `[[#절]]` 은 부른 노트가 대상이라, 묶음 열쇠는 대상과 원문이다. 부른 수가 많은 순, 같으면 원문 순.
 fn missing_sections(got: &Value) -> R<Vec<Value>> {
     if !matches!(got, Value::Dict(_)) {
         return Ok(Vec::new());
@@ -165,10 +166,14 @@ fn missing_sections(got: &Value) -> R<Vec<Value>> {
         let body = str_or(get(t, "body")?);
         let shown =
             if is(get(t, "kind")?, "note") { mdhtml::without_title_line(&body, &str_or(get(t, "title")?)) } else { body.as_str().into() };
-        let heads = mdhtml::render_doc(&shown, None, false, false).1;
+        let parts = match get(t, "body_parts")? {
+            Value::Null => 1,
+            n => num(n)?,
+        };
+        let heads = mdhtml::render_doc(&shown, None, false, parts > 1).1;
         ids.insert(str_of(at(t, "id")?), heads.into_iter().map(|h| h.id).collect());
     }
-    let mut groups: IndexMap<String, (Value, Vec<Value>)> = IndexMap::new();
+    let mut groups: IndexMap<(String, String), Vec<Value>> = IndexMap::new();
     for r in refs {
         let aim = s_of(at(r, "ref")?)?;
         let target = at(r, "target")?;
@@ -177,15 +182,17 @@ fn missing_sections(got: &Value) -> R<Vec<Value>> {
             continue;
         }
         let caller = Value::dict([("id", at(r, "id")?.clone()), ("title", at(r, "title")?.clone())]);
-        groups.entry(aim.to_owned()).or_insert_with(|| (target.clone(), Vec::new())).1.push(caller);
+        groups.entry((str_of(target), aim.to_owned())).or_default().push(caller);
     }
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by(|((_, a), x), ((_, b), y)| y.len().cmp(&x.len()).then_with(|| a.cmp(b)));
     Ok(groups
         .into_iter()
         .take(100)
-        .map(|(name, (target, mut callers))| {
+        .map(|((target, name), mut callers)| {
             let n = Value::int(callers.len() as i128);
             callers.truncate(20);
-            Value::dict([("name", Value::str(name)), ("n", n), ("items", Value::List(callers)), ("target", target)])
+            Value::dict([("name", Value::str(name)), ("n", n), ("items", Value::List(callers)), ("target", Value::Int(target))])
         })
         .collect())
 }
@@ -349,24 +356,84 @@ mod tests {
     }
 
     fn section_page(refs: &[(i64, &str, &str)], body: &str) -> String {
-        let refs: Vec<String> = refs
+        let refs: Vec<(i64, &str, &str, i64)> = refs.iter().map(|(id, title, r)| (*id, *title, *r, 5)).collect();
+        sections_page(&refs, &[(5, "대상", body, 1)])
+    }
+
+    /// 부른 줄은 (부른 노트, 그 제목, 원문, 대상), 대상은 (id, 제목, API 가 준 1쪽 본문, 전체 쪽 수).
+    fn sections_page(refs: &[(i64, &str, &str, i64)], targets: &[(i64, &str, &str, i64)]) -> String {
+        let s = |v: &str| Value::str(v);
+        let refs = refs
             .iter()
-            .map(|(id, title, r)| {
-                format!(
-                    r#"{{"id":{id},"title":{},"ref":{},"target":5}}"#,
-                    json::dumps(&Value::str(*title), false, false),
-                    json::dumps(&Value::str(*r), false, false)
-                )
+            .map(|(id, title, r, t)| {
+                Value::dict([("id", Value::int(*id as i128)), ("title", s(title)), ("ref", s(r)), ("target", Value::int(*t as i128))])
             })
             .collect();
-        let data = json::loads(&format!(
-            r#"{{"total":0,"tags":[],"items":[],"dangling":[{{"name":"없는이름","n":1,"items":[{{"id":9,"title":"아홉"}}]}}],
-                "sections":{{"refs":[{}],"targets":[{{"id":5,"title":"대상","kind":"note","body":{}}}]}}}}"#,
-            refs.join(","),
-            json::dumps(&Value::str(body), false, false)
-        ))
-        .unwrap();
+        let targets = targets
+            .iter()
+            .map(|(id, title, body, parts)| {
+                Value::dict([
+                    ("id", Value::int(*id as i128)),
+                    ("title", s(title)),
+                    ("kind", s("note")),
+                    ("body", s(body)),
+                    ("body_part", Value::int(1)),
+                    ("body_parts", Value::int(*parts as i128)),
+                ])
+            })
+            .collect();
+        let mut data =
+            json::loads(r#"{"total":0,"tags":[],"items":[],"dangling":[{"name":"없는이름","n":1,"items":[{"id":9,"title":"아홉"}]}]}"#)
+                .unwrap();
+        if let Value::Dict(d) = &mut data {
+            d.insert("sections".to_owned(), Value::dict([("refs", Value::List(refs)), ("targets", Value::List(targets))]));
+        }
         notes_page(&data, &[], None, &Value::Null).unwrap()
+    }
+
+    fn shown(html: &str, r: &str) -> bool {
+        html.contains(&format!(r#">{}</a> <span class="m">"#, e(r)))
+    }
+
+    /// 리뷰의 세 경우. 대상 본문은 API 가 링크가 여는 1쪽(8,000자)만 준다. 칸은 그 1쪽의 제목 id 로만 가린다.
+    #[test]
+    fn dangling_sections_judge_on_the_first_page_only() {
+        let fill = "가".repeat(7000);
+        // 뒤쪽에만 있는 절, 1·2쪽에 같은 제목(1쪽에는 `같음` 하나뿐), 1쪽에서 열린 채 넘어간 울타리
+        let later = format!("## 앞절\n{fill}");
+        let dup = format!("## 같음\n{fill}");
+        let fence = format!("## 앞\n```\n{fill}");
+        let refs = [
+            (7, "부름", "뒤#뒤절", 1),
+            (7, "부름", "뒤#앞절", 1),
+            (7, "부름", "둘#같음", 2),
+            (7, "부름", "둘#같음-2", 2),
+            (7, "부름", "울#앞", 3),
+            (7, "부름", "울#사이제목", 3),
+        ];
+        let html = sections_page(&refs, &[(1, "뒤", &later, 2), (2, "둘", &dup, 2), (3, "울", &fence, 2)]);
+        for r in ["뒤#뒤절", "둘#같음-2", "울#사이제목"] {
+            assert!(shown(&html, r), "{r}: {html}");
+        }
+        for r in ["뒤#앞절", "둘#같음", "울#앞"] {
+            assert!(!shown(&html, r), "{r}: {html}");
+        }
+    }
+
+    #[test]
+    fn dangling_sections_check_same_note_links_against_the_caller() {
+        let refs = [(7, "부름", "#없는절", 7), (7, "부름", "#있는절", 7), (7, "부름", "#12#없는절", 7)];
+        let html = sections_page(&refs, &[(7, "부름", "[[#없는절]] [[#있는절]]\n## 있는절", 1)]);
+        assert!(html.contains(r#"<li><a href="/item/7">#없는절</a> <span class="m">1</span> <a href="/item/7">부름</a></li>"#), "{html}");
+        assert!(shown(&html, "#12#없는절") && !shown(&html, "#있는절"), "{html}");
+    }
+
+    #[test]
+    fn dangling_sections_sort_by_callers_like_names() {
+        let refs = [(7, "가", "대상#가 없음", 5), (7, "가", "대상#하 없음", 5), (8, "나", "대상#하 없음", 5)];
+        let html = sections_page(&refs, &[(5, "대상", "", 1)]);
+        let (a, b) = (html.find(">대상#하 없음<").unwrap(), html.find(">대상#가 없음<").unwrap());
+        assert!(a < b, "{html}");
     }
 
     #[test]
