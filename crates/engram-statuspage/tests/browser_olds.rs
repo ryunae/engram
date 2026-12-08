@@ -66,7 +66,7 @@ fn old_version_is_shown_and_brought_back() {
   return {text: document.querySelector('.sheet.olds .md').textContent.trim(), on: document.querySelector('ul.vers > li.on a').textContent,
     tall: r.height, top: document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2) === b, wide: document.documentElement.scrollWidth <= innerWidth}; })()"#,
         );
-        a.eq((shown["text"].clone(), shown["on"].clone()), (json!("첫 글"), json!("1판")), "고른 판의 그때 글을 보인다");
+        a.eq((shown["text"].clone(), shown["on"].clone()), (json!("첫 글"), json!("버전 1")), "고른 판의 그때 글을 보인다");
         a.eq((shown["top"].clone(), shown["wide"].clone()), (json!(true), json!(true)), "단추가 덮이지 않고 가로로 넘치지 않는다");
         if wide <= 700 {
             a.ok(shown["tall"].as_f64().unwrap_or(0.0) >= 44.0, format!("되돌리기 단추는 44px 이상이다 {shown}"));

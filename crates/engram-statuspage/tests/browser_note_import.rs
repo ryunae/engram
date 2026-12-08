@@ -110,7 +110,7 @@ fn notes_import_files_and_print_button() {
         );
         a.eq(
             rows,
-            json!({"names": ["옛 판", "인쇄", "공유", "고정", "삭제", "기록 지우기", "완전 삭제"], "left": 1, "wide": 1, "tall": true, "below": true,
+            json!({"names": ["버전 관리", "인쇄", "공유", "고정", "삭제", "기록 지우기", "완전 삭제"], "left": 1, "wide": 1, "tall": true, "below": true,
                    "hints": ["목록에서 숨김 | 복원 가능", "변경 기록만 지움 | 노트는 남음", "되돌릴 수 없음 | 제목 입력 필요"]}),
             format!("{at}: 메뉴 줄 모양"),
         );

@@ -631,7 +631,7 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, r
     let kind = s_of(at(it, "kind")?)?;
     let shareable = kind == "note";
     let acts = format!(
-        r#"<a class="olds" href="/item/{}?old=0">옛 판</a><button type="button" class="print">인쇄</button>{}"#,
+        r#"<a class="olds" href="/item/{}?old=0">버전 관리</a><button type="button" class="print">인쇄</button>{}"#,
         int_of(id)?,
         if shareable { r#"<button type="button" class="shr">공유</button>"# } else { "" }
     ) + r#"<span class="h">지우기</span>"#
@@ -701,7 +701,7 @@ pub fn old_page(id: &str, versions: &Value, shown: Option<&Value>, cmp: Option<&
         let v = at(r, "version")?;
         let on = picked.is_some_and(|p| same(p, v));
         list += &format!(
-            r#"<li{}><a href="/item/{id}?old={n}"{}>{n}판</a> <span class="m">{} | {} | {}자</span>{}</li>"#,
+            r#"<li{}><a href="/item/{id}?old={n}"{}>버전 {n}</a> <span class="m">{} | {} | {}자</span>{}</li>"#,
             if on { r#" class="on""# } else { "" },
             if on { r#" aria-current="true""# } else { "" },
             e(&short_time(at(r, "at")?)?),
@@ -712,7 +712,7 @@ pub fn old_page(id: &str, versions: &Value, shown: Option<&Value>, cmp: Option<&
         );
     }
     let list = if list.is_empty() {
-        r#"<p class="m">남은 판이 없어요</p>"#.to_owned()
+        r#"<p class="m">남은 버전이 없어요</p>"#.to_owned()
     } else {
         format!(r#"<ul class="log vers">{list}</ul>"#)
     };
@@ -735,7 +735,7 @@ pub fn old_page(id: &str, versions: &Value, shown: Option<&Value>, cmp: Option<&
             format!(r#"<a href="{href}"{}>{name}</a>"#, if on { r#" class="on" aria-current="page""# } else { "" })
         };
         (
-            format!(r#"<button type="button" data-iop="back" data-to="{v}">이 판으로 되돌리기</button>"#),
+            format!(r#"<button type="button" data-iop="back" data-to="{v}">이 버전으로 되돌리기</button>"#),
             format!(
                 r#"<div class="seg" role="group" aria-label="보기">{}{}</div>"#,
                 tab(cmp.is_none(), format!("/item/{id}?old={v}"), "읽기"),
@@ -744,7 +744,7 @@ pub fn old_page(id: &str, versions: &Value, shown: Option<&Value>, cmp: Option<&
         )
     };
     Ok(format!(
-        r#"<p class="m"><a href="/item/{id}">지금 글로</a></p><div class="sheet doc olds" data-id="{id}" data-version="{now}" data-kind="note"><div class="oldhead"><span class="m">{v}판 | {} | {}</span>{act}</div>{seg}{SAID}{text}<div class="card"><h2>판 목록</h2>{list}</div></div>"#,
+        r#"<p class="m"><a href="/item/{id}">지금 글로</a></p><div class="sheet doc olds" data-id="{id}" data-version="{now}" data-kind="note"><div class="oldhead"><span class="m">버전 {v} | {} | {}</span>{act}</div>{seg}{SAID}{text}<div class="card"><h2>버전 목록</h2>{list}</div></div>"#,
         e(&short_time(at(s, "at")?)?),
         who(s)?,
     ))
@@ -760,8 +760,31 @@ fn old_compare(then: &str, c: &Value, v: &str) -> R<String> {
         Ok((d + num(at(p, "removed")?)? as i128, a + num(at(p, "added")?)? as i128))
     })?;
     Ok(format!(
-        r#"<section class="ocmp" aria-label="지금 글과 비교"><p class="m">변경 {}곳 | {del}줄 삭제 | {add}줄 추가</p><div class="ccols" aria-hidden="true"><b>그때 글 | {v}판</b><b>지금 글</b></div>{}</section>"#,
+        r#"<section class="ocmp" aria-label="지금 글과 비교"><p class="m">변경 {}곳 | {del}줄 삭제 | {add}줄 추가</p><div class="ccols" aria-hidden="true"><b>그때 글 | 버전 {v}</b><b>지금 글</b></div>{}</section>"#,
         pieces.len(),
         diff_rows(then, pieces, get(c, "marks")?, false)?
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(src: &str) -> Value {
+        json::loads(src).unwrap()
+    }
+
+    #[test]
+    fn old_page_words_say_version() {
+        let none = old_page("7", &p("[]"), None, None, &p(r#""user""#)).unwrap();
+        assert!(none.contains("남은 버전이 없어요"), "{none}");
+        let rows = p(r#"[{"version": 3, "at": "2026-12-01T09:00:00+09:00", "actor": "user", "chars": 3},
+                         {"version": 1, "at": "2026-11-30T09:00:00+09:00", "actor": "user", "chars": 2}]"#);
+        let shown = p(r#"{"version": 1, "current": 3, "at": "2026-11-30T09:00:00+09:00", "actor": "user", "body": "첫 글"}"#);
+        let cmp =
+            p(r#"{"pieces": [{"n": 1, "line": 1, "removed": 1, "added": 1, "before": "첫 글", "after": "둘째 글"}], "marks": [null]}"#);
+        let got = old_page("7", &rows, Some(&shown), Some(&cmp), &p(r#""user""#)).unwrap();
+        assert!(got.contains("<b>그때 글 | 버전 1</b>"), "{got}");
+        assert!(!got.contains("판"), "{got}");
+    }
 }

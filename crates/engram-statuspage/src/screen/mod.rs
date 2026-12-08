@@ -1035,7 +1035,7 @@ fn old_view(c: &Ctx<'_>, id: &str, old: &str) -> R<Out> {
     );
     let retro = has_tag(at(it, "tags")?, pages::RETRO)?;
     let here = Some(if retro { "/retro" } else { "/notes" });
-    Ok(Out::Page(Drawn { code: 200, title: format!("{title} 옛 판"), body, refresh: false, edit: true, here, write: false }))
+    Ok(Out::Page(Drawn { code: 200, title: format!("{title} 버전 관리"), body, refresh: false, edit: true, here, write: false }))
 }
 
 fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {

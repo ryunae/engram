@@ -653,7 +653,7 @@ fn editor_test_toss_buttons_sit_at_the_bottom() {
         &note,
         &[
             &format!(r#"<div class="dochead">{TITLE_H1}회고</h1>"#),
-            r##"<details class="dmenu"><summary aria-label="더 보기" title="더 보기"><svg class="i" aria-hidden="true"><use href="#i-ellipsis"/></svg></summary><div class="menu"><a class="olds" href="/item/42?old=0">옛 판</a><button type="button" class="print">인쇄</button><button type="button" class="shr">공유</button><span class="h">지우기</span><div class="iacts""##,
+            r##"<details class="dmenu"><summary aria-label="더 보기" title="더 보기"><svg class="i" aria-hidden="true"><use href="#i-ellipsis"/></svg></summary><div class="menu"><a class="olds" href="/item/42?old=0">버전 관리</a><button type="button" class="print">인쇄</button><button type="button" class="shr">공유</button><span class="h">지우기</span><div class="iacts""##,
             r#"<button type="button" data-iop="drop">삭제<small>목록에서 숨김 | 복원 가능</small></button>"#,
             r#"<div class="wipe""#,
             r#"<button type="button" data-wipe="clear">기록 지우기<small>변경 기록만 지움 | 노트는 남음</small></button>"#,
@@ -760,7 +760,7 @@ fn editor_test_log_page_edits_like_a_note() {
         &page,
         &[
             r#"<div class="dochead"><h1 class="ttl" tabindex="0" role="button" aria-label="제목 수정">"#,
-            r#"<a class="olds" href="/item/42?old=0">옛 판</a><button type="button" class="print">인쇄</button><span class="h">지우기</span>"#,
+            r#"<a class="olds" href="/item/42?old=0">버전 관리</a><button type="button" class="print">인쇄</button><span class="h">지우기</span>"#,
             r#"data-kind="log"><button type="button" data-iop="drop">삭제"#,
             r#"<div class="wipe" data-id="42" data-kind="log"><button type="button" data-wipe="clear">기록 지우기<small>변경 기록만 지움 | 작업일지는 남음</small>"#,
             r#"<div class="sheet doc"><form class="iedit doc fields""#,
