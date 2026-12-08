@@ -1326,6 +1326,14 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
                 break;
             }
         }
+        // 함수가 아직 없거나 읽기가 실패해도 노트 목록은 그대로 그린다.
+        let dangling = match get("/dangling?limit=100") {
+            Ok(Value::List(rows)) => Value::List(rows),
+            _ => Value::List(Vec::new()),
+        };
+        if let Value::Dict(base) = &mut data {
+            base.insert("dangling".to_owned(), dangling);
+        }
         return page("노트", pages::notes_page(&data, &tags, q, owner)?);
     }
     if path == "/retro" {

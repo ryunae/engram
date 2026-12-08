@@ -204,6 +204,7 @@ mod tests {
         "/links",
         "/names",
         "/unlinked",
+        "/dangling",
         "/journal",
         "/changes",
         "/activity",

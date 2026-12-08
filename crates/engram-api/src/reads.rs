@@ -569,6 +569,12 @@ impl App {
         self.sj(&format!("select core.unlinked_mentions({}, {limit})", need_id(q)?)).await
     }
 
+    /// 끊긴 위키 링크(`core.dangling_refs`): 노트 본문의 [[이름]] 중 살아있는 제목·별칭이 없는 것.
+    pub async fn dangling(&self, q: &Q) -> R {
+        let limit = need_limit(q, 100, 100, "limit")?;
+        self.sj(&format!("select core.dangling_refs({limit})")).await
+    }
+
     pub async fn links(&self, q: &Q) -> R {
         self.sj(&format!("select core.links_of({})", need_id(q)?)).await
     }

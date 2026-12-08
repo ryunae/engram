@@ -104,12 +104,44 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     let empty = if filtered { "일치하는 노트가 없어요" } else { "노트가 아직 없어요" };
     let li = rows.iter().map(|it| found_li(it, owner)).collect::<R<Vec<_>>>()?;
     let body = bare("note", &log(&li, empty));
+    let dangle = dangling_fold(data)?;
     Ok(page_head("노트", str_of(total))
         + &format!(
-            r#"<div class="sheet">{}<div class="chips">{}</div>{fold}{form}{body}{cap}</div>"#,
+            r#"<div class="sheet">{}<div class="chips">{}</div>{fold}{dangle}{form}{body}{cap}</div>"#,
             note_form(tag_of(tags)),
             chips.concat()
         ))
+}
+
+/// 노트 본문의 `[[이름]]` 중 가리키는 곳이 없는 이름. 누르면 본문의 없는 링크와 같이 `/open?name=` 으로 간다.
+/// `#번호` 는 글자만 낸다. `/open` 이 빈 이름의 새 노트로 보내기 때문이다. 부른 노트 링크는 그대로다.
+fn dangling_fold(data: &Value) -> R<String> {
+    let Value::List(rows) = get(data, "dangling")? else { return Ok(String::new()) };
+    if rows.is_empty() {
+        return Ok(String::new());
+    }
+    let mut lines = String::new();
+    for row in rows {
+        let name = s_of(at(row, "name")?)?;
+        let hash_id = name.strip_prefix('#').is_some_and(|rest| (1..=18).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_digit()));
+        let label = if hash_id {
+            e(name)
+        } else {
+            let href = format!("/open?{}", engram_core::py::urlencode(&[("name", name)]));
+            format!(r#"<a href="{}">{}</a>"#, e(&href), e(name))
+        };
+        let n = num(at(row, "n")?)?;
+        let callers = items(at(row, "items")?)?;
+        let mut links = String::new();
+        for it in callers {
+            links.push(' ');
+            links.push_str(&item_a(it)?);
+        }
+        let rest = n - callers.len() as i128;
+        let more = if rest > 0 { format!(r#" <span class="m">외 {rest}</span>"#) } else { String::new() };
+        lines.push_str(&format!(r#"<li>{label} <span class="m">{n}</span>{links}{more}</li>"#));
+    }
+    Ok(format!(r#"<details class="dangle"><summary>끊긴 링크 {}</summary><ul>{lines}</ul></details>"#, rows.len()))
 }
 
 /// 목록 끝의 「더 보기」. 보인 수가 전체보다 적을 때만 나온다. `cap` 에 이른 뒤에는 링크 대신 좁혀 보라는 말을 낸다.
@@ -241,6 +273,45 @@ mod tests {
         let html = tags_page(&data, &Value::Null, PAGE_ROWS).unwrap();
         assert!(html.contains(&format!(r#"<span class="m">8 | 노트 8 | 보호</span>{}</li>"#, bar(8, 8))), "{html}");
         assert!(html.contains(&format!(r#"<span class="m">2 | 노트 1 | 할 일 1</span>{}</li>"#, bar(2, 8))), "{html}");
+    }
+
+    #[test]
+    fn dangling_section_escapes_names_and_reuses_open() {
+        let data = json::loads(
+            r#"{"total":0,"tags":[],"items":[],"dangling":[
+                {"name":"<b>없음</b>","n":3,"items":[{"id":7,"title":"</a><script>x"},{"id":8,"title":"둘째"}]}
+            ]}"#,
+        )
+        .unwrap();
+        let html = notes_page(&data, &[], None, &Value::Null).unwrap();
+        let want = r#"<details class="dangle"><summary>끊긴 링크 1</summary><ul><li><a href="/open?name=%3Cb%3E%EC%97%86%EC%9D%8C%3C%2Fb%3E">&lt;b&gt;없음&lt;/b&gt;</a> <span class="m">3</span> <a href="/item/7">&lt;/a&gt;&lt;script&gt;x</a> <a href="/item/8">둘째</a> <span class="m">외 1</span></li></ul></details>"#;
+        assert!(html.contains(want), "{html}");
+        assert!(!html.contains("<b>"), "{html}");
+        assert!(!html.contains("<script>"), "{html}");
+    }
+
+    #[test]
+    fn dangling_hash_number_is_text_and_keeps_caller_links() {
+        let data =
+            json::loads(r##"{"total":0,"tags":[],"items":[],"dangling":[{"name":"#12345","n":1,"items":[{"id":7,"title":"부른 글"}]}]}"##)
+                .unwrap();
+        let html = notes_page(&data, &[], None, &Value::Null).unwrap();
+        assert!(
+            html.contains(r#"<li>#12345 <span class="m">1</span> <a href="/item/7">부른 글</a></li>"#) && !html.contains("open?name="),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn notes_page_hides_dangling_when_absent_or_empty() {
+        let bare = json::loads(r#"{"total":0,"tags":[],"items":[]}"#).unwrap();
+        let empty = json::loads(r#"{"total":0,"tags":[],"items":[],"dangling":[]}"#).unwrap();
+        let bad = json::loads(r#"{"total":0,"tags":[],"items":[],"dangling":"nope"}"#).unwrap();
+        for data in [&bare, &empty, &bad] {
+            let html = notes_page(data, &[], None, &Value::Null).unwrap();
+            assert!(!html.contains("dangle"), "{html}");
+            assert!(!html.contains("끊긴"), "{html}");
+        }
     }
 
     #[test]
