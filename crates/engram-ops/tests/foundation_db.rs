@@ -756,6 +756,55 @@ fn test_backlink_blocks(c: &Core, ck: &mut Checks) {
     );
 }
 
+fn test_backlink_block_edges(c: &Core, ck: &mut Checks) {
+    let target = id(&o(c, "note", "가장자리 대상", json!({})));
+    let r = "[[가장자리 대상]]";
+    let note = |title: &str, body: String| id(&o(c, "note", title, json!({"body": body})));
+    let crlf = note("가장자리 CRLF", format!("첫 줄 {r}\r\n둘째 줄\r\n\r\n딴 문단\r\n"));
+    let tab_blank = note("가장자리 탭 빈 줄", format!("가 {r}\n\t \n나"));
+    let tab_child = note("가장자리 탭 하위", format!("  - 부모 {r}\n\t- 자식\n- 다른"));
+    let tab_parent = note("가장자리 탭 부모", format!("\t- 탭 부모 {r}\n  - 두 칸은 더 얕음\n\t\t- 더 깊음"));
+    let emoji = note("가장자리 이모지", format!("👍🏽 {r} 좋아"));
+    let rule = note("가장자리 수평선", format!("앞 문단\n---\n뒤 문단 {r}"));
+    let first = note("가장자리 앞 부름", format!("{r} {} {r} {}", "가".repeat(400), "나".repeat(400)));
+    let both = note("가장자리 둘 부름", format!("{} {r} 다 {r} {}", "가".repeat(400), "나".repeat(400)));
+    let got = c.call(&format!("select core.links_of({target})"));
+    let ctx = |from: i64| got["in"].as_array().unwrap().iter().find(|x| x["item"]["id"] == json!(from)).cloned().unwrap_or(Value::Null);
+    let text = |from: i64| ctx(from)["ctx"][0]["text"].clone();
+    let hits = |from: i64| ctx(from)["ctx"][0]["hits"].clone();
+    let sliced = |from: i64| -> Vec<String> {
+        let t: Vec<char> = text(from).as_str().unwrap_or("").chars().collect();
+        hits(from)
+            .as_array()
+            .map(|h| h.iter().map(|x| t[x[0].as_u64().unwrap() as usize..x[1].as_u64().unwrap() as usize].iter().collect()).collect())
+            .unwrap_or_default()
+    };
+    ck.check_d(
+        "test_backlink_block_edges: CRLF 의 \\r 은 떼고 빈 줄로 문단을 나누며, 탭과 빈칸만 있는 줄도 빈 줄이다",
+        text(crlf) == json!(format!("첫 줄 {r}\n둘째 줄")) && hits(crlf) == json!([[4, 15]]) && text(tab_blank) == json!(format!("가 {r}")),
+        &got,
+    );
+    ck.check_d(
+        "test_backlink_block_edges: 탭 들여쓰기는 화면(mdhtml tab_width)처럼 4칸 탭 자리로 센다",
+        text(tab_child) == json!(format!("  - 부모 {r}\n\t- 자식"))
+            && text(tab_parent) == json!(format!("\t- 탭 부모 {r}"))
+            && ctx(tab_parent)["ctx_count"] == json!(1),
+        &got,
+    );
+    ck.check_d(
+        "test_backlink_block_edges: 이모지(두 글자짜리 포함) 뒤의 자리도 글자 수로 맞고, 수평선은 문단을 나눈다",
+        hits(emoji) == json!([[3, 14]]) && sliced(emoji) == [r] && text(rule) == json!(format!("뒤 문단 {r}")),
+        &got,
+    );
+    ck.check_d(
+        "test_backlink_block_edges: 300자가 넘는 블록은 처음 부른 곳 둘레만 남기고, 잘린 창 밖의 부른 곳은 hits 에서 뺀다. 창 안이면 둘 다",
+        hits(first) == json!([[0, 11]])
+            && text(first).as_str().is_some_and(|t| t.chars().count() == 301 && !t.starts_with('…') && t.ends_with('…'))
+            && sliced(both) == [r, r],
+        &got,
+    );
+}
+
 fn test_name_find(c: &Core, ck: &mut Checks) {
     let a = id(&o(c, "note", "이름찾기 노트", json!({})));
     let b = id(&o(c, "note", "앞에 이름찾기 노트 둘", json!({})));
@@ -1431,6 +1480,7 @@ fn foundation_db() {
         ("test_links_of_both_directions", test_links_of_both_directions),
         ("test_backlink_context", test_backlink_context),
         ("test_backlink_blocks", test_backlink_blocks),
+        ("test_backlink_block_edges", test_backlink_block_edges),
         ("test_today_renders_with_projects", test_today_renders_with_projects),
         ("test_helpers_need_gate", test_helpers_need_gate),
         ("test_type_change_checks_current_status", test_type_change_checks_current_status),

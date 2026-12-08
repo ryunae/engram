@@ -65,7 +65,9 @@ pub fn link_li(x: &Value, arrow: &str) -> R<String> {
 fn backlink_block(b: &Value) -> R<String> {
     const OPEN: char = '\u{e000}';
     const SHUT: char = '\u{e001}';
-    let text: Vec<char> = s_of(at(b, "text")?)?.chars().filter(|c| *c != OPEN && *c != SHUT).collect();
+    // 글이 없는 블록(옛 모양이나 깨진 값)은 화면 전체를 멈추지 않고 건너뛴다
+    let Ok(Value::Str(text)) = get(b, "text") else { return Ok(String::new()) };
+    let text: Vec<char> = text.chars().filter(|c| *c != OPEN && *c != SHUT).collect();
     let mut cut: Vec<(usize, char)> = Vec::new();
     if let Value::List(hits) = get(b, "hits")? {
         for h in hits {
@@ -866,6 +868,14 @@ mod tests {
             link_li(&back("\"ctx\": [{\"text\": \"앞\u{e000}[[대상]]\u{e001} 뒤\", \"hits\": [[1, 99]]}], \"ctx_count\": 1,"), "&lt;-")
                 .unwrap();
         assert!(got.contains(r#"<span class="ctx">앞대상 뒤</span>"#), "{got}");
+    }
+
+    #[test]
+    fn backlink_block_without_text_is_skipped() {
+        let got =
+            link_li(&back(r#""ctx": [{"text": null, "hits": []}, {"text": "가 [[대상]]", "hits": [[2, 8]]}], "ctx_count": 2,"#), "&lt;-")
+                .unwrap();
+        assert!(got.ends_with(r#"<span class="m">메모</span><span class="ctx">가 <mark>대상</mark></span></li>"#), "{got}");
     }
 
     #[test]

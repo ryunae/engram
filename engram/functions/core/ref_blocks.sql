@@ -9,27 +9,39 @@ AS $function$
 -- 앞 3곳만 {"text", "hits"} 로 주고(hits 는 글자 위치 [시작, 끝) 의 [[ ]]) count 는 모든 곳의 수. 블록 글은 300자까지,
 -- 넘으면 처음 부른 곳을 가운데 두고 잘라 앞뒤에 … 를 붙인다. 부른 곳이 없으면 null
 declare
-  ls text[] := string_to_array(coalesce(p_body, ''), E'\n');
-  n int := coalesce(array_length(ls, 1), 0);
+  ls text[];
+  n int;
   kinds text[] := '{}'; ind int[] := '{}';
-  fence text := null; opener text; line text; ref text; name text; t text; m text; mm text[];
+  fence text := null; opener text; line text; lead text; col int; k int; ref text; name text; t text; m text; mm text[];
   i int; s int; e int; last_e int := 0; hs int; he int; pos int; st int; len int; pre int;
   hit boolean; hits jsonb; blocks jsonb := '[]'; total int := 0;
   cap constant int := 300;
   wiki constant text := '\[\[([^][|\n]+)(\|[^][\n]*)?\]\]';
   skip constant text := '`[^`\n]*`|!\[\[[^]\n]*\]\]';
 begin
+  -- [[ 가 없는 본문(이름으로 부르지 않은 연결)은 훑지 않는다
+  if p_body is null or strpos(p_body, '[[') = 0 then return null; end if;
+  -- CRLF 의 \r 은 떼고 나눈다. 남기면 빈 줄이 빈 줄이 아니라 문단이 통째로 붙는다
+  ls := string_to_array(replace(p_body, E'\r', ''), E'\n');
+  n := coalesce(array_length(ls, 1), 0);
   for i in 1..n loop
     line := ls[i];
     opener := substring(line from '^[ \t]*(`{3,}|~{3,})');
+    ind[i] := 0;
     if fence is not null then
       kinds[i] := 'code';
       if opener is not null and left(opener, 1) = left(fence, 1) and length(opener) >= length(fence) then fence := null; end if;
       continue;
     end if;
     if opener is not null then fence := opener; kinds[i] := 'code'; continue; end if;
-    ind[i] := length(substring(line from '^[ \t]*'));
-    kinds[i] := case when btrim(line) = '' then 'blank'
+    -- 들여쓰기 폭은 탭을 4칸 탭 자리까지로 센다(화면 mdhtml 의 tab_width 와 같다)
+    lead := substring(line from '^[ \t]*'); col := 0;
+    for k in 1..length(lead) loop
+      col := case when substr(lead, k, 1) = E'\t' then col + 4 - col % 4 else col + 1 end;
+    end loop;
+    ind[i] := col;
+    -- 수평선(---, ***, ___)은 빈 줄처럼 문단을 나눈다. * * * 가 목록 항목으로 읽히지 않게 목록보다 먼저 본다
+    kinds[i] := case when btrim(line, E' \t') = '' or line ~ '^[ \t]{0,3}([-*_])([ \t]*\1){2,}[ \t]*$' then 'blank'
                      when line ~ '^[ \t]{0,3}#{1,6}([ \t]|$)' then 'head'
                      when line ~ '^[ \t]*([-*+]|[0-9]{1,9}[.)])([ \t]|$)' then 'item'
                      else 'text' end;
@@ -52,7 +64,7 @@ begin
     last_e := e;
     total := total + 1;
     if total > 3 then continue; end if;
-    select string_agg(rtrim(x), E'\n' order by o) into t from unnest(ls[s:e]) with ordinality u(x, o);
+    select string_agg(rtrim(x, E' \t'), E'\n' order by o) into t from unnest(ls[s:e]) with ordinality u(x, o);
     -- 코드와 넣기는 같은 길이의 빈칸으로 가려 자리는 그대로 둔다
     m := t; pos := 1;
     loop
