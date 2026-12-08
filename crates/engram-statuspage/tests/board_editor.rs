@@ -1030,3 +1030,73 @@ fn test_calendar_out_chips_are_dim() {
     let css = page_css();
     assert!(css.contains(".cell.out .ev{color:var(--text-2);background:var(--fill-1)}"));
 }
+
+/// 링크 미리보기(2026-12-08). 본문의 다른 노트 링크에 마우스를 올리면 `/peek?id=` 로 그 노트의 제목, 종류, 본문 앞부분을 읽는다.
+/// 앞부분은 마크다운 블록 경계에서 자르고(3블록 또는 600자까지), 없거나 지운 항목은 짧은 안내다.
+#[test]
+fn editor_test_link_peek() {
+    let long = (1..=5).map(|n| format!("{n}번 문단 {}", "가".repeat(310))).collect::<Vec<_>>().join("\n\n");
+    let w = Web::start(
+        board()
+            .set(
+                "/item?id=7",
+                item(
+                    7,
+                    "<b>미리</b> 노트",
+                    json!({"kind": "note", "status": "active", "body_parts": 1,
+                     "body": "# 머리\n\n첫 문단 [[이어진 글]] <script>x</script>\n\n```\n코드\n\n안\n```\n\n넷째 블록은 안 보임"}),
+                ),
+            )
+            .set(
+                "/links?id=7",
+                json!({"out": [{"id": 1, "kind": "mention", "label": "언급", "props": {},
+                                "item": {"id": 8, "kind": "note", "title": "이어진 글", "status": "active", "aliases": []}}], "in": []}),
+            )
+            .set("/item?id=9", item(9, "긴 노트", json!({"kind": "note", "status": "active", "body_parts": 1, "body": long})))
+            .set("/links?id=9", no_links())
+            .set("/item?id=10", item(10, "지운 노트", json!({"kind": "note", "status": "cancelled", "body_parts": 1, "body": "비밀 본문"})))
+            .set("/links?id=10", no_links())
+            .set(
+                "/item?id=12",
+                item(12, "취소한 일", json!({"kind": "task", "status": "cancelled", "body_parts": 1, "body": "취소한 일 본문"})),
+            )
+            .set("/links?id=12", no_links())
+            .set(
+                "/item?id=13",
+                item(13, "지운 일정", json!({"kind": "event", "status": "cancelled", "body_parts": 1, "body": "일정 메모"})),
+            )
+            .set("/links?id=13", no_links())
+            .fail("/item?id=11", 404, json!({"error": "not_found"}))
+            .fail("/links?id=11", 404, json!({"error": "not_found"})),
+    );
+    let peek = |id: &str| {
+        let (code, body) = w.get(&format!("/peek?id={id}"));
+        (code, serde_json::from_str::<Value>(&body).unwrap_or(Value::Null)["html"].as_str().unwrap_or("").to_owned())
+    };
+    let (code, html) = peek("7");
+    assert_eq!(code, 200, "{html}");
+    in_order(
+        &html,
+        &[
+            r#"<div class="peekh"><a href="/item/7">&lt;b&gt;미리&lt;/b&gt; 노트</a><span class="m">메모</span></div><div class="md">"#,
+            "머리</h",
+            r#"첫 문단 <a href="/item/8">이어진 글</a> &lt;script&gt;x&lt;/script&gt;"#,
+            "코드\n\n안",
+            r#"<p class="m peekmore"><a href="/item/7">이어서 읽기</a></p>"#,
+        ],
+    );
+    assert!(!html.contains("넷째 블록"), "{html}");
+    let (_, html) = peek("9");
+    assert!(html.contains("1번 문단") && html.contains("2번 문단") && !html.contains("3번 문단") && html.contains("이어서 읽기"), "{html}");
+    let (code, html) = peek("10");
+    assert_eq!((code, html.as_str()), (200, r#"<p class="m">지운 항목이에요</p>"#));
+    // 취소한 할 일은 휴지통이 아니라 본문을 보이고, 지운 일정은 노트처럼 짧은 안내다
+    let (_, html) = peek("12");
+    assert!(html.contains("취소한 일 본문") && html.contains(r#"<span class="m">할 일</span>"#), "{html}");
+    assert_eq!(peek("13"), (200, r#"<p class="m">지운 항목이에요</p>"#.to_owned()));
+    let (code, html) = peek("11");
+    assert_eq!((code, html.as_str()), (200, r#"<p class="m">없는 항목이에요</p>"#));
+    for bad in ["", "abc", "0x1", "1234567890123456789"] {
+        assert_eq!(w.get(&format!("/peek?id={bad}")).0, 400, "{bad}");
+    }
+}

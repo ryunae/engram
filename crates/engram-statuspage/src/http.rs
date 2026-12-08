@@ -394,6 +394,9 @@ impl Asked {
         if path == "/unlinked" {
             return self.unlinked(&query);
         }
+        if path == "/peek" {
+            return self.peek(&query);
+        }
         if let Some((_, data, ctype)) = ICONS.iter().find(|i| i.0 == path) {
             return Ok(self.out(200, Bytes::from_static(data), ctype, Vec::new(), "public, max-age=86400"));
         }
@@ -512,6 +515,23 @@ impl Asked {
             out.push(Value::dict([("href", Value::Str(format!("/{page}/{id}"))), ("title", Value::Str(title)), ("kind", kind.clone())]));
         }
         Ok(self.out(200, json_bytes(&Value::dict([("items", Value::List(out))]))?, JSON, Vec::new(), NO_STORE))
+    }
+
+    /// 링크 미리보기(노트 본문의 링크에 마우스를 올리거나 초점이 가면 edit.js 가 읽는다). `{"html": 칸}`. 칸은 서버가 이스케이프해 만든
+    /// 조각이다. 번호가 아니면 400, API 가 답하지 않으면 502. 공유 서버에는 없다(다른 노트를 보이지 않는다).
+    fn peek(&mut self, query: &str) -> R<Reply> {
+        let qs = parse_qs(query);
+        let id = qs.get("id").and_then(|v| v.first()).filter(|s| (1..=18).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()));
+        let Some(id) = id else {
+            return Ok(self.out(400, json_bytes(&Value::dict([("error", Value::str("bad_id"))]))?, JSON, Vec::new(), NO_STORE));
+        };
+        let ops = self.site.ops.clone();
+        let (code, v) = match screen::peek(&|p| ops.call("GET", p, None), id) {
+            Ok(html) => (200, Value::dict([("html", Value::Str(html))])),
+            Err(Stop::Api(..)) => (502, Value::dict([("error", Value::str("api_down"))])),
+            Err(e) => return Err(e),
+        };
+        Ok(self.out(code, json_bytes(&v)?, JSON, Vec::new(), NO_STORE))
     }
 
     /// 미연결 언급(노트 화면의 접힌 칸이 열릴 때 읽는다). API `/unlinked` 를 화면에 쓸 모양으로:

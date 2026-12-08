@@ -1324,3 +1324,8 @@ details.rowfix>.rb{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3);padding:v
 .share .sgot{margin-top:var(--sp-3)}
 .share .sgot small{display:block;margin-top:var(--sp-1);color:var(--text-2);font-size:var(--fs-xs)}
 .share .slist button.bad.sure{background:var(--danger);border-color:var(--danger);color:var(--on-action)}
+/* 링크 미리보기(edit.js). 본문 링크 아래 뜨는 작은 칸: 제목과 종류, 본문 앞부분 */
+.peek{position:fixed;z-index:40;box-sizing:border-box;width:min(26rem,calc(100vw - 16px));max-height:min(22rem,60vh);overflow:auto;padding:var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-raised);box-shadow:var(--shadow-pop);color:var(--text-1);font-size:var(--fs-s);animation:pop var(--t-normal) var(--ease)}
+.peekh{display:flex;gap:var(--sp-2);align-items:baseline;margin-bottom:var(--sp-2);font-weight:600}
+.peek .md>:first-child{margin-top:0}
+.peek .peekmore{margin:var(--sp-2) 0 0}

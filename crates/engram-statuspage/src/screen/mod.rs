@@ -1038,6 +1038,18 @@ fn old_view(c: &Ctx<'_>, id: &str, old: &str) -> R<Out> {
     Ok(Out::Page(Drawn { code: 200, title: format!("{title} 버전 관리"), body, refresh: false, edit: true, here, write: false }))
 }
 
+/// 링크 미리보기(`/peek?id=`)의 칸 HTML. 항목과 연결(본문의 `[[ ]]` 를 링크로 그리려고)을 같이 읽는다. 없는 항목은 짧은 안내다.
+pub fn peek(get: Get<'_>, id: &str) -> R<String> {
+    let (item, links) = (format!("/item?id={id}"), format!("/links?id={id}"));
+    match fetch_concurrently(jobs!["item" => || get(&item), "links" => || get(&links)]) {
+        Err(Stop::Api(Status::Code(404), _)) => Ok(pages::peek_note("없는 항목이에요")),
+        got => {
+            let got = got?;
+            pages::peek_html(at(&got, "item")?, at(&got, "links")?)
+        }
+    }
+}
+
 fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {
     let get = c.get;
     if let Some(old) = first(c.qs, "old") {
