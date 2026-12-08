@@ -55,6 +55,141 @@ pub(crate) fn pieces<'a>(before: &'a str, after: &'a str) -> Vec<Piece<'a>> {
     out
 }
 
+/// 줄 안에서 이보다 많이 바뀌면(글자 비율) 줄 전체가 바뀐 것으로 본다.
+const REWRITE: f64 = 0.7;
+
+/// 한글 음절, 한자, 가나는 한 글자가 한 토큰이다. 조사 하나, 어미 하나가 바뀐 것만 보이게 한다.
+fn syllable(c: char) -> bool {
+    matches!(c as u32, 0xAC00..=0xD7A3 | 0x1100..=0x115F | 0x3130..=0x318F | 0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF)
+}
+
+/// 앞 글자에 붙어 한 덩어리로 보이는 글자: 결합 부호, 이체 선택자, ZWJ, 피부색, 태그, 풀어 쓴 한글의 중성·종성.
+fn joins(c: char) -> bool {
+    matches!(c as u32,
+        0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F
+        | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF | 0x200D | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F
+        | 0x1160..=0x11FF | 0xD7B0..=0xD7FF)
+}
+
+fn regional(c: char) -> bool {
+    matches!(c as u32, 0x1F1E6..=0x1F1FF)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Word,
+    Space,
+    One,
+}
+
+/// 줄을 토큰으로 나눈다. `(시작 글자 위치, 끝 글자 위치)`. 같은 글이면 같은 토큰이다.
+/// 영문·숫자는 이어진 낱말, 빈칸은 이어진 묶음, 한글 음절과 그 밖의 글자(구두점, 그림 글자)는 한 글자씩이고,
+/// 붙는 글자(`joins`)와 ZWJ 다음 글자, 국기 두 글자는 앞 토큰에 붙인다.
+fn tokens(cs: &[char]) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize, Kind)> = Vec::new();
+    for (i, &c) in cs.iter().enumerate() {
+        let kind = if c.is_whitespace() {
+            Kind::Space
+        } else if (c.is_alphanumeric() || c == '_') && !syllable(c) {
+            Kind::Word
+        } else {
+            Kind::One
+        };
+        if let Some(last) = out.last_mut() {
+            let prev = cs[i - 1];
+            let flag = regional(c) && last.1 - last.0 == 1 && regional(prev);
+            if (joins(c) && kind != Kind::Space) || prev == '\u{200d}' || flag || (kind == last.2 && kind != Kind::One) {
+                last.1 = i + 1;
+                continue;
+            }
+        }
+        out.push((i, i + 1, kind));
+    }
+    out.into_iter().map(|(a, b, _)| (a, b)).collect()
+}
+
+/// 바뀐 토큰을 이어 붙인 범위.
+fn spans(tok: &[(usize, usize)], kept: &[bool]) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for (&(a, b), &k) in tok.iter().zip(kept) {
+        if k {
+            continue;
+        }
+        match out.last_mut() {
+            Some(last) if last.1 == a => last.1 = b,
+            _ => out.push((a, b)),
+        }
+    }
+    out
+}
+
+/// 한 줄 안에서 바뀐 범위(글자 위치, 끝 제외). `(앞 줄의 범위, 뒤 줄의 범위)`.
+/// 줄의 70% 넘게 바뀌었거나, 한쪽이 비었거나, 계산이 너무 크면 `None`(줄 전체가 바뀐 것으로 본다).
+pub(crate) fn line_marks(before: &str, after: &str) -> Option<Marks> {
+    let (x, y): (Vec<char>, Vec<char>) = (before.chars().collect(), after.chars().collect());
+    if x.is_empty() || y.is_empty() {
+        return None;
+    }
+    let (tx, ty) = (tokens(&x), tokens(&y));
+    let (n, m) = (tx.len(), ty.len());
+    if n.saturating_mul(m) > DIFF_CELLS {
+        return None;
+    }
+    let a: Vec<&[char]> = tx.iter().map(|&(s, e)| &x[s..e]).collect();
+    let b: Vec<&[char]> = ty.iter().map(|&(s, e)| &y[s..e]).collect();
+    let w = m + 1;
+    let mut t = vec![0u32; (n + 1) * w];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            t[i * w + j] = if a[i] == b[j] { t[(i + 1) * w + j + 1] + 1 } else { t[(i + 1) * w + j].max(t[i * w + j + 1]) };
+        }
+    }
+    let (mut ka, mut kb) = (vec![false; n], vec![false; m]);
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if a[i] == b[j] {
+            (ka[i], kb[j]) = (true, true);
+            (i, j) = (i + 1, j + 1);
+        } else if t[(i + 1) * w + j] >= t[i * w + j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    let (sa, sb) = (spans(&tx, &ka), spans(&ty, &kb));
+    let changed: usize = sa.iter().chain(&sb).map(|(s, e)| e - s).sum();
+    if changed as f64 > REWRITE * (x.len() + y.len()) as f64 {
+        return None;
+    }
+    Some((sa, sb))
+}
+
+/// 같은 줄 수로 바뀐 조각은 줄끼리 짝지어 줄 안 범위를 센다. 위치는 조각 글(`\n` 으로 이은 것)의 글자 위치다.
+/// 짝 가운데 하나도 줄 안 범위가 없으면(모두 거의 다시 씀) `None` 이고 화면은 줄 전체를 바뀐 것으로 그린다.
+fn piece_marks(old: &[&str], new: &[&str]) -> Option<Marks> {
+    if old.is_empty() || old.len() != new.len() {
+        return None;
+    }
+    let (mut out, mut any, mut at) = ((Vec::new(), Vec::new()), false, (0, 0));
+    for (x, y) in old.iter().zip(new) {
+        let (lx, ly) = (x.chars().count(), y.chars().count());
+        let (sx, sy) = match line_marks(x, y) {
+            Some(got) => {
+                any = true;
+                got
+            }
+            None => (if lx > 0 { vec![(0, lx)] } else { vec![] }, if ly > 0 { vec![(0, ly)] } else { vec![] }),
+        };
+        out.0.extend(sx.into_iter().map(|(s, e)| (s + at.0, e + at.0)));
+        out.1.extend(sy.into_iter().map(|(s, e)| (s + at.1, e + at.1)));
+        at = (at.0 + lx + 1, at.1 + ly + 1);
+    }
+    any.then_some(out)
+}
+
+/// 글자 위치 범위 목록.
+pub(crate) type Marks = (Vec<(usize, usize)>, Vec<(usize, usize)>);
+
 /// 조각 목록의 JSON. `n` 은 수락할 때 고르는 번호(1부터), `line` 은 앞 글의 줄(1부터)이다.
 pub(crate) fn pieces_json(before: &str, all: &[Piece]) -> Value {
     let a: Vec<&str> = before.split('\n').collect();
@@ -71,6 +206,20 @@ pub(crate) fn pieces_json(before: &str, all: &[Piece]) -> Value {
     Value::List(all.iter().enumerate().map(row).collect())
 }
 
+/// 조각마다 줄 안 바뀐 범위. `pieces_json` 과 같은 차례의 목록이고, 응답에서 `pieces` 옆 `marks` 로 싣는다.
+/// 한 칸은 `{"before": [[시작, 끝], …], "after": […]}`(조각 글의 글자 위치, 끝 제외)이거나 `null`(줄 전체로 그림)이다.
+pub(crate) fn marks_json(before: &str, all: &[Piece]) -> Value {
+    let a: Vec<&str> = before.split('\n').collect();
+    let list = |v: Vec<(usize, usize)>| {
+        Value::List(v.into_iter().map(|(s, e)| Value::List(vec![Value::int(s as i128), Value::int(e as i128)])).collect())
+    };
+    let one = |p: &Piece| match piece_marks(&a[p.at..p.at + p.del], &p.add) {
+        Some((x, y)) => Value::dict([("before", list(x)), ("after", list(y))]),
+        None => Value::Null,
+    };
+    Value::List(all.iter().map(one).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,5 +234,77 @@ mod tests {
             got,
             r#"[{"n": 1, "line": 2, "removed": 1, "added": 1, "before": "나", "after": "나2"}, {"n": 2, "line": 4, "removed": 0, "added": 1, "before": "", "after": "라"}]"#
         );
+    }
+
+    fn m(b: &str, a: &str) -> Option<Marks> {
+        line_marks(b, a)
+    }
+
+    #[test]
+    fn one_particle_changes_one_syllable() {
+        assert_eq!(m("민수가 왔다", "민수는 왔다"), Some((vec![(2, 3)], vec![(2, 3)])));
+        assert_eq!(m("지수는 문을 닫았다.", "지수는 문을 열었다."), Some((vec![(7, 9)], vec![(7, 9)])));
+    }
+
+    #[test]
+    fn latin_words_change_whole() {
+        assert_eq!(m("I like red apples", "I like green apples"), Some((vec![(7, 10)], vec![(7, 12)])));
+    }
+
+    #[test]
+    fn added_words_mark_only_the_new_side() {
+        assert_eq!(m("눈이 내렸다.", "밤새 눈이 내렸다."), Some((vec![], vec![(0, 3)])));
+    }
+
+    #[test]
+    fn mostly_rewritten_line_is_whole() {
+        assert_eq!(m("비가 내렸다", "눈부신 아침!"), None);
+    }
+
+    #[test]
+    fn empty_side_is_whole() {
+        assert_eq!(m("", "새 글"), None);
+        assert_eq!(m("가나다", ""), None);
+        assert_eq!(m("", ""), None);
+    }
+
+    #[test]
+    fn emoji_and_combining_marks_stay_whole() {
+        // 피부색이 붙은 그림 글자, 결합 악센트, ZWJ 로 이은 가족 그림 글자는 한 덩어리다
+        assert_eq!(m("좋아요 👍🏽 끝", "좋아요 👍🏿 끝"), Some((vec![(4, 6)], vec![(4, 6)])));
+        assert_eq!(m("cafe\u{301} 메뉴판", "cafe 메뉴판"), Some((vec![(0, 5)], vec![(0, 4)])));
+        assert_eq!(m("👨\u{200d}👩\u{200d}👧 우리 가족 사진", "👨\u{200d}👩\u{200d}👦 우리 가족 사진"), Some((vec![(0, 5)], vec![(0, 5)])));
+        assert_eq!(m("한글 가\u{1161} 끝말", "한글 나\u{1161} 끝말"), Some((vec![(3, 5)], vec![(3, 5)])));
+    }
+
+    #[test]
+    fn too_long_line_is_whole() {
+        let b = "가".repeat(1001);
+        let a = format!("{}나", "가".repeat(1000));
+        assert_eq!(m(&b, &a), None);
+    }
+
+    #[test]
+    fn marks_json_is_a_list_beside_pieces() {
+        let before = "가\n나\n다";
+        let got = json::dumps(&marks_json(before, &pieces(before, "가\n나2\n다\n라")), false, false);
+        assert_eq!(got, r#"[{"before": [], "after": [[1, 2]]}, null]"#);
+    }
+
+    #[test]
+    fn equal_sized_piece_pairs_lines_and_offsets_cross_newlines() {
+        let before = "민수가 왔다\n비가 내렸다";
+        let after = "민수는 왔다\n눈부신 아침!";
+        let got = json::dumps(&marks_json(before, &pieces(before, after)), false, false);
+        // 둘째 짝은 거의 다 바뀌어 그 줄 전체가 한 범위다. 위치는 "\n" 으로 이은 조각 글에서 센다
+        assert_eq!(got, r#"[{"before": [[2, 3], [7, 13]], "after": [[2, 3], [7, 14]]}]"#);
+    }
+
+    #[test]
+    fn unequal_or_whole_pieces_have_no_marks() {
+        let got = json::dumps(&marks_json("가\n나", &pieces("가\n나", "가\n다\n라")), false, false);
+        assert_eq!(got, "[null]");
+        let got = json::dumps(&marks_json("비가 내렸다", &pieces("비가 내렸다", "눈부신 아침!")), false, false);
+        assert_eq!(got, "[null]");
     }
 }

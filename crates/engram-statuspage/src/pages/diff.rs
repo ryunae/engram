@@ -1,5 +1,6 @@
 //! 줄 비교 칸 그리기. 원고 제안·스냅샷 비교(`manuscript/write.rs`)와 노트 옛 판 비교(`item.rs`)가 같이 쓴다.
-//! 조각(`pieces`)은 API 가 센다(`engram-api` 의 `diff.rs`). 모양은 page.css 의 `.ccols` `.csame` `.cpiece`.
+//! 조각(`pieces`)은 API 가 센다(`engram-api` 의 `diff.rs`). 줄 안 바뀐 범위는 그 옆 `marks` 목록으로 같은 차례로 온다.
+//! 모양은 page.css 의 `.ccols` `.csame` `.cpiece` `.cw`.
 
 use super::*;
 
@@ -17,6 +18,38 @@ pub(crate) fn side(class: &str, text: &str, lines: usize) -> String {
         e(text)
     };
     format!(r#"<div class="ctext {class}">{inner}</div>"#)
+}
+
+/// `marks` 의 한쪽(`[[시작, 끝], …]`, 글자 위치)을 읽는다. 차례대로 겹치지 않고 글 안에 있어야 한다. 아니면 `None`(줄 전체로 그림).
+fn ranges(v: &Value, len: usize) -> Option<Vec<(usize, usize)>> {
+    let Value::List(list) = v else { return None };
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for r in list {
+        let Value::List(pair) = r else { return None };
+        let [Value::Int(a), Value::Int(b)] = pair.as_slice() else { return None };
+        let (a, b): (usize, usize) = (a.parse().ok()?, b.parse().ok()?);
+        if a >= b || b > len || out.last().is_some_and(|&(_, end)| end > a) {
+            return None;
+        }
+        out.push((a, b));
+    }
+    Some(out)
+}
+
+/// 바뀐 조각의 한쪽. `marks` 가 맞으면 그 범위만 `mark` 로 강조하고 칸 바탕은 뺀다(`.cw`). 아니면 `side` 그대로다.
+fn marked_side(class: &str, text: &str, lines: usize, marks: &Value) -> String {
+    let cs: Vec<char> = text.chars().collect();
+    let Some(rs) = ranges(marks, cs.len()).filter(|_| lines > 0 && !text.trim().is_empty()) else {
+        return side(class, text, lines);
+    };
+    let (mut out, mut i) = (String::new(), 0);
+    for (a, b) in rs {
+        out += &e(&cs[i..a].iter().collect::<String>());
+        out += &format!("<mark>{}</mark>", e(&cs[a..b].iter().collect::<String>()));
+        i = b;
+    }
+    out += &e(&cs[i..].iter().collect::<String>());
+    format!(r#"<div class="ctext {class} cw">{out}</div>"#)
 }
 
 /// 양쪽이 같은 글 한 묶음. 좁은 화면에서는 한쪽만 보인다.
@@ -45,7 +78,8 @@ fn same_rows(lines: &[&str], before: bool, after: bool) -> String {
 }
 
 /// 바뀐 조각 하나. 왼쪽이 앞 글(제안이면 지금 글, 옛 판이면 그때 글), 오른쪽이 뒤 글이다. 고를 수 있으면 체크 칸이 붙는다(처음에는 모두 고른 채).
-pub(crate) fn piece_row(p: &Value, pick: bool) -> R<String> {
+/// `marks` 는 이 조각의 줄 안 바뀐 범위(API `marks` 목록의 한 칸)다. `null` 이거나 모양이 틀리면 줄 전체로 그린다.
+pub(crate) fn piece_row(p: &Value, marks: &Value, pick: bool) -> R<String> {
     let n = int_of(at(p, "n")?)?;
     let (del, add) = (num(at(p, "removed")?)? as usize, num(at(p, "added")?)? as usize);
     let what = match (del, add) {
@@ -59,22 +93,100 @@ pub(crate) fn piece_row(p: &Value, pick: bool) -> R<String> {
     } else {
         format!(r#"<p class="cpick">{head}</p>"#)
     };
+    let marks = |k: &str| match marks {
+        Value::Dict(m) => m.get(k).unwrap_or(&Value::Null),
+        _ => &Value::Null,
+    };
     Ok(format!(
         r#"<div class="cpiece">{head}{}{}</div>"#,
-        side("cold", s_of(at(p, "before")?)?, del),
-        side("cnew", s_of(at(p, "after")?)?, add)
+        marked_side("cold", s_of(at(p, "before")?)?, del, marks("before")),
+        marked_side("cnew", s_of(at(p, "after")?)?, add, marks("after"))
     ))
 }
 
+/// `marks`(API 가 `pieces` 옆에 같은 차례로 주는 목록)의 `k` 번째. 목록이 없으면(옛 API) `null` 이다.
+pub(crate) fn marks_at(marks: &Value, k: usize) -> &Value {
+    match marks {
+        Value::List(list) => list.get(k).unwrap_or(&Value::Null),
+        _ => &Value::Null,
+    }
+}
+
 /// 앞 글(`before`)을 따라가며 같은 글과 바뀐 조각을 차례로 그린다.
-pub(crate) fn diff_rows(before: &str, pieces: &[Value], pick: bool) -> R<String> {
+pub(crate) fn diff_rows(before: &str, pieces: &[Value], marks: &Value, pick: bool) -> R<String> {
     let lines: Vec<&str> = before.split('\n').collect();
     let (mut out, mut i) = (String::new(), 0);
     for (k, piece) in pieces.iter().enumerate() {
         let from = (num(at(piece, "line")?)? as usize).saturating_sub(1).clamp(i, lines.len());
         out += &same_rows(&lines[i..from], k > 0, true);
-        out += &piece_row(piece, pick)?;
+        out += &piece_row(piece, marks_at(marks, k), pick)?;
         i = (from + num(at(piece, "removed")?)? as usize).min(lines.len());
     }
     Ok(out + &same_rows(&lines[i..], !pieces.is_empty(), false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(src: &str) -> Value {
+        json::loads(src).unwrap()
+    }
+
+    #[test]
+    fn marked_piece_highlights_only_changed_parts_and_escapes() {
+        let got = piece_row(
+            &p(r#"{"n": 1, "line": 3, "removed": 1, "added": 1, "before": "a<b 가&", "after": "a<b 나&"}"#),
+            &p(r#"{"before": [[4, 5]], "after": [[4, 5]]}"#),
+            false,
+        )
+        .unwrap();
+        assert!(got.contains(r#"<div class="ctext cold cw">a&lt;b <mark>가</mark>&amp;</div>"#), "{got}");
+        assert!(got.contains(r#"<div class="ctext cnew cw">a&lt;b <mark>나</mark>&amp;</div>"#), "{got}");
+    }
+
+    #[test]
+    fn empty_mark_list_keeps_side_plain_and_offsets_count_chars() {
+        let got = piece_row(
+            &p(r#"{"n": 1, "line": 1, "removed": 1, "added": 1, "before": "x 👍🏽", "after": "x 👍🏽 <끝>"}"#),
+            &p(r#"{"before": [], "after": [[4, 8]]}"#),
+            false,
+        )
+        .unwrap();
+        assert!(got.contains(r#"<div class="ctext cold cw">x 👍🏽</div>"#), "{got}");
+        assert!(got.contains(r#"<div class="ctext cnew cw">x 👍🏽<mark> &lt;끝&gt;</mark></div>"#), "{got}");
+    }
+
+    #[test]
+    fn piece_without_marks_is_drawn_as_before() {
+        let piece = p(r#"{"n": 2, "line": 4, "removed": 1, "added": 1, "before": "<가>", "after": "나"}"#);
+        let want = r#"<div class="cpiece"><label class="cpick"><input type="checkbox" data-n="2" checked><b>변경 2</b> <span class="m">4번째 줄 | 1줄을 1줄로</span></label><div class="ctext cold">&lt;가&gt;</div><div class="ctext cnew">나</div></div>"#;
+        assert_eq!(piece_row(&piece, &Value::Null, true).unwrap(), want);
+        assert_eq!(piece_row(&piece, &p("[1, 2]"), true).unwrap(), want);
+    }
+
+    #[test]
+    fn broken_marks_fall_back_to_whole_side() {
+        let piece = p(r#"{"n": 1, "line": 1, "removed": 1, "added": 1, "before": "가나다", "after": "가나라"}"#);
+        for marks in [r#"[[0, 9]]"#, r#"[[2, 1]]"#, r#"[[0, 2], [1, 3]]"#, r#"[["a", 1]]"#, r#""x""#] {
+            let got = piece_row(&piece, &p(&format!(r#"{{"before": {marks}, "after": [[2, 3]]}}"#)), false).unwrap();
+            assert!(got.contains(r#"<div class="ctext cold">가나다</div>"#), "{marks}: {got}");
+            assert!(got.contains(r#"<div class="ctext cnew cw">가나<mark>라</mark></div>"#), "{marks}: {got}");
+        }
+    }
+
+    #[test]
+    fn diff_rows_takes_marks_beside_pieces() {
+        let pieces = [
+            p(r#"{"n": 1, "line": 2, "removed": 1, "added": 1, "before": "민수가 왔다", "after": "민수는 왔다"}"#),
+            p(r#"{"n": 2, "line": 3, "removed": 1, "added": 1, "before": "끝 줄", "after": "새 끝"}"#),
+        ];
+        let marks = p(r#"[{"before": [[2, 3]], "after": [[2, 3]]}, null]"#);
+        let got = diff_rows("첫 줄\n민수가 왔다\n끝 줄", &pieces, &marks, false).unwrap();
+        assert!(got.contains(r#"<div class="ctext cold cw">민수<mark>가</mark> 왔다</div>"#), "{got}");
+        assert!(got.contains(r#"<div class="ctext cold">끝 줄</div>"#), "{got}");
+        // 옛 API 처럼 marks 가 없어도 그린다
+        let old = diff_rows("첫 줄\n민수가 왔다\n끝 줄", &pieces, &Value::Null, false).unwrap();
+        assert!(old.contains(r#"<div class="ctext cold">민수가 왔다</div>"#), "{old}");
+    }
 }

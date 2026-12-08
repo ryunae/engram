@@ -1053,6 +1053,11 @@ label.cpick:active{background:var(--fill-3)}
 .cnew{background:var(--ok-bg)}
 .cpiece:has(input:not(:checked)) .cold,.cpiece.whole .ctext{background:none}
 .cpiece:has(input:not(:checked)) .cnew{background:none;opacity:.5}
+/* 줄 안에서 바뀐 곳만 강조(.cw, pages/diff.rs). 칸 바탕은 빼고 바뀐 글자만 색을 칠한다. 지운 글은 색에 기대지 않게 취소선도 긋는다 */
+.ctext.cw{background:none}
+.cold mark{background:var(--danger-bg);color:inherit;text-decoration:line-through;text-decoration-color:var(--danger)}
+.cnew mark{background:var(--ok-bg);color:inherit}
+.cpiece:has(input:not(:checked)) mark{background:none;text-decoration:none}
 :is(.wcmp,.ocmp) details.cskip{margin:0}
 :is(.wcmp,.ocmp) details.cskip>summary{display:flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-2);border-radius:var(--r-m);font-size:var(--fs-xs);color:var(--text-3)}
 @media (hover:hover){:is(.wcmp,.ocmp) details.cskip>summary:hover{background:var(--fill-1)}}
