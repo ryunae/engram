@@ -1,5 +1,5 @@
 // 글 칸 도우미. 줄 앞 「/」 명령, 「[[」 이름 잇기, 수식($…$, $$…$$) 안의 「\」 명령, ⌘B·⌘I·⌘E(코드)·⌘⇧X(취소선), 글을 골라 둔 ⌘K, Tab·Shift+Tab 들여쓰기, 그림 넣기(붙여넣기·「그림」 단추·「/그림」), Alt+↑↓ 줄 옮기기, Alt+Shift+↑↓ 줄 복제, 번호 목록 번호 다시 매기기, 새 글 칸의 미리보기. Enter 로 목록 잇기, 고른 글에 주소 붙여 링크 만들기. 노트 본문의 할 일 상자 누르기와 코드 블록 「복사」 단추.
-// 본문은 지금처럼 마크다운 글로만 저장한다. 이 파일은 입력칸의 글자만 바꾸고, 저장은 edit.js 가 한다.
+// 본문은 지금처럼 마크다운 글로만 저장한다. 웹에서 붙인 글도 마크다운으로 바꿔 넣는다. 이 파일은 입력칸의 글자만 바꾸고, 저장은 edit.js 가 한다.
 (()=>{
 // 노트·일정의 본문 칸, 작업일지·노트 남기기 칸, 편집기의 본문 칸. 고르개는 시험의 가짜 DOM 도 읽는 모양만 쓴다
 const field=t=>!!(t?.matches?.("textarea")&&t.closest("form.iedit,form.log,form.note,form.editor")&&(t.matches("textarea[name=body]")||t.closest("form.log,form.note")));
@@ -94,6 +94,7 @@ document.addEventListener("keydown",e=>{const ta=e.target;if(!field(ta)||e.isCom
   if(k==="ArrowDown"||k==="ArrowUp"){stop();const n=st.items.length;if(n){st.at=(st.at+(k==="ArrowDown"?1:n-1))%n;paint()}return}
   if((k==="Enter"||k==="Tab")&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&st.items.length){stop();return pick()}
   if(k==="Escape"){stop();return close()}}
+ if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.key?.length===1&&"*_`~=".includes(e.key)&&ta.selectionStart!==ta.selectionEnd){e.preventDefault();e.stopPropagation();return wrap(ta,e.key,e.key)}
  if(!(e.metaKey||e.ctrlKey)||e.altKey)return;
  const code=e.code||"";
  // ⌘⇧X: 고른 글을 「~~」 로 감싸 취소선. Shift 가 붙은 다른 조합은 브라우저에 둔다
@@ -282,11 +283,94 @@ document.addEventListener("input",e=>{const ta=e.target;if((e.inputType!=="inser
  const o=/^(\d+)([.)])$/.exec(m[2]),at=o&&span(ls,k-1),same=at&&at.length>1&&at.every(x=>OL.exec(ls[x])[2]===o[1]);
  const nl=ls.slice();nl[k]=m[1]+(o?(same?o[1]:+o[1]+1)+o[2]:m[2])+m[3]+(m[4]?"[ ] ":"")+ls[k];
  if(o)renum(nl,k,first(nl,k));swap(ta,ls,nl,k,0,0,ls[k])});
+// 웹에서 붙인 HTML. 제목, 굵게, 기울임, 링크, 목록, 코드, 인용, 표만 마크다운으로 바꾸고 나머지는 글자다.
+// script, style, noscript 는 버린다. 링크 주소는 https 만 받고, 글이 이미 마크다운이면 그대로 둔다. VS Code 코드는 코드 블록으로 넣는다.
+// 바꾼 결과가 비었으면 브라우저 붙여넣기에 맡긴다. script 만 있으면 그 글은 넣지 않는다.
+const tagOf=n=>String(n.tagName||n.tag||"").toLowerCase();
+const kidsOf=n=>n.childNodes?[...n.childNodes]:(n.kids||[]);
+const isEl=n=>!!n&&(n.nodeType===1||(typeof n==="object"&&!!n.tag));
+const BLOCK=/^(h[1-6]|p|div|ul|ol|pre|blockquote|table|hr)$/;
+const fenceOf=(lang,body)=>{const src=String(body).replace(/\r\n?/g,"\n").replace(/\n$/,""),n=(src.match(/`+/g)||[]).reduce((m,s)=>Math.max(m,s.length),0),q="`".repeat(Math.max(3,n+1));return q+lang+"\n"+src+"\n"+q};
+const markOf=(inner,mark)=>{const lead=inner.match(/^\s*/)[0],trail=inner.match(/\s*$/)[0],mid=inner.slice(lead.length,inner.length-trail.length).trim();return mid?lead+mark+mid+mark+trail:""};
+const inl=n=>{
+ if(typeof n==="string"||n?.nodeType===3)return String(n.textContent??n).replace(/\s+/g," ");
+ if(!isEl(n))return "";
+ const t=tagOf(n);
+ if(t==="script"||t==="style"||t==="noscript")return "";
+ if(t==="br")return "\n";
+ if(BLOCK.test(t))return flow(n).join("\n\n");
+ const inner=kidsOf(n).map(inl).join("");
+ if(t==="strong"||t==="b")return markOf(inner,"**");
+ if(t==="em"||t==="i")return markOf(inner,"*");
+ if(t==="code"){const s=inner.replace(/\s+/g," ").trim();if(!s)return "";const k=(s.match(/`+/g)||[]).reduce((m,x)=>Math.max(m,x.length),0);if(!k)return "`"+s+"`";const q="`".repeat(k+1);return q+" "+s+" "+q}
+ if(t==="a"){const href=String(n.getAttribute?.("href")||"").replace(/[\x00-\x1f]/g,"").trim();if(!href||!/^https?:\/\//i.test(href))return inner;const label=inner.replace(/\s+/g," ").trim();if(!label)return "";
+  const url=href.replace(/ /g,"%20").replace(/\(/g,"%28").replace(/\)/g,"%29").replace(/</g,"%3C").replace(/>/g,"%3E");return `[${label.replace(/\[/g,"(").replace(/\]/g,")")}](${url})`}
+ return inner};
+const listHas=k=>isEl(k)&&(tagOf(k)==="ul"||tagOf(k)==="ol"||kidsOf(k).some(listHas));
+const list=(n,ol,pad)=>{let i=0;const out=[];for(const c of kidsOf(n)){if(!isEl(c)||tagOf(c)!=="li")continue;i++;
+ const marker=ol?i+". ":"- ",hang=pad+" ".repeat(marker.length),chunks=[];
+ const pushIn=s=>{if(!s)return;const last=chunks[chunks.length-1];if(last&&last.t==="in")last.s+=s;else chunks.push({t:"in",s})};
+ const walk=k=>{
+  if(typeof k==="string"||k?.nodeType===3)return pushIn(String(k.textContent??k).replace(/\s+/g," "));
+  if(!isEl(k))return;
+  const t=tagOf(k);
+  if(t==="script"||t==="style"||t==="noscript")return;
+  if(t==="ul"||t==="ol")return chunks.push({t:"list",s:list(k,t==="ol",hang)});
+  if((t==="div"||t==="blockquote")&&listHas(k))return kidsOf(k).forEach(walk);
+  if(BLOCK.test(t)){const s=flow(k).join("\n\n").trim();if(s)chunks.push({t:"block",s});return}
+  pushIn(inl(k))};
+ kidsOf(c).forEach(walk);
+ const lines=[];let started=false;
+ const emit=s=>{const parts=s.split("\n");if(!started){lines.push(pad+marker+parts[0]);started=true;parts.slice(1).forEach(x=>lines.push(hang+x));return}parts.forEach(x=>lines.push(hang+x))};
+ for(const ch of chunks){if(ch.t==="list"){if(!started){lines.push(pad+marker);started=true}if(ch.s)lines.push(ch.s);continue}const s=ch.s.trim();if(s)emit(s)}
+ if(!lines.length)lines.push(pad+marker);out.push(lines.join("\n"))}return out.join("\n")};
+const cell=n=>inl(n).trim().replace(/\|/g,"\\|").replace(/\n+/g," ");
+const tbl=n=>{const rs=[];const walk=e=>{if(!isEl(e))return;if(tagOf(e)==="tr"){rs.push(kidsOf(e).filter(c=>isEl(c)&&/^(td|th)$/.test(tagOf(c))).map(cell));return}kidsOf(e).forEach(walk)};walk(n);
+ const rows=rs.filter(r=>r.length);if(!rows.length)return "";const w=Math.max(...rows.map(r=>r.length)),line=r=>"| "+Array.from({length:w},(_,i)=>r[i]??"").join(" | ")+" |";
+ return [line(rows[0]),"| "+Array.from({length:w},()=>"---").join(" | ")+" |",...rows.slice(1).map(line)].join("\n")};
+const fence=n=>{const code=n.querySelector?.("code")||n,lang=(String(code.getAttribute?.("class")||"").match(/language-([\w#+.-]+)/)||[])[1]||"";return fenceOf(lang,code.textContent??"")};
+const flow=n=>{
+ if(typeof n==="string"||n?.nodeType===3){const s=String(n.textContent??n).replace(/\s+/g," ").trim();return s?[s]:[]}
+ if(!isEl(n))return [];
+ const t=tagOf(n);
+ if(t==="script"||t==="style"||t==="noscript")return [];
+ if(/^h[1-6]$/.test(t)){const s=kidsOf(n).map(inl).join("").trim();return s?["#".repeat(+t[1])+" "+s]:[]}
+ if(t==="pre")return [fence(n)];
+ if(t==="blockquote"){const s=kidsOf(n).flatMap(flow).join("\n\n");return s?[s.split("\n").map(l=>l?"> "+l:">").join("\n")]:[]}
+ if(t==="ul"||t==="ol"){const s=list(n,t==="ol","");return s?[s]:[]}
+ if(t==="table"){const s=tbl(n);return s?[s]:[]}
+ if(t==="hr")return ["---"];
+ if(t==="p"||t==="div"){const ks=kidsOf(n);if(ks.some(k=>isEl(k)&&BLOCK.test(tagOf(k))))return ks.flatMap(flow);const s=ks.map(inl).join("").trim();return s?[s]:[]}
+ const ks=kidsOf(n);
+ if(ks.some(k=>isEl(k)&&BLOCK.test(tagOf(k))))return ks.flatMap(flow);
+ const s=inl(n).trim();return s?[s]:[]};
+const htmlToMd=html=>{let doc;try{doc=new DOMParser().parseFromString(String(html),"text/html")}catch{return ""}
+ const root=doc.body||doc.querySelector?.("body")||doc;return flow(root).join("\n\n").replace(/\n{3,}/g,"\n\n").trim()};
+const FORMAT=/<(h[1-6]|strong|b|em|i|a|ul|ol|li|pre|code|blockquote|table|hr)\b/i;
+const SEP=/^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/;
+const looksMd=(s,html)=>{if(!s||!s.trim())return false;const lines=s.split(/\r?\n/).map(l=>l.trim());let lists=0;
+ for(let i=0;i<lines.length;i++){const l=lines[i];if(!l)continue;
+  if(/^#{1,6}\s+\S/.test(l)||/^(`{3,}|~{3,})/.test(l)||SEP.test(l))return true;
+  if(/^[-*+]\s+\S/.test(l)||/^\d{1,9}[.)]\s+\S/.test(l))lists++}
+ if(/\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)|\[\[[^\]|\n]+\]\]/.test(s))return true;
+ return lists>=2&&!FORMAT.test(html||"")};
+// 고른 범위가 표시를 반쯤 자르면 true. 표시 한가운데서 시작하거나, 여는 표시와 닫는 표시 중 하나만 안에 있을 때.
+const halfMark=(v,a,b)=>{const mark="*_`~=",cut=i=>i>0&&i<v.length&&v[i]===v[i-1]&&mark.includes(v[i]);if(cut(a)||cut(b))return true;
+ const s=v.slice(a,b),n={};for(const m of s.matchAll(/(\*\*|__|~~|==|[*_`~=])/g)){const t=m[1],i=m.index;
+  if(t[0]==="_"&&/\w/.test(s[i-1]||"")&&/\w/.test(s[i+t.length]||""))continue;n[t]=(n[t]||0)+1}
+ return Object.values(n).some(c=>c%2)};
 // 글을 골라 두고 주소(http, https)를 붙여 넣으면 '[고른 글](주소)' 로 만든다. 고른 글이 여러 줄이거나 대괄호, 주소가 들었으면, 또 수식 안이면 그냥 붙여 넣는다.
-// 주소의 괄호는 %28·%29 로 바꿔 링크가 중간에서 끊기지 않게 한다
-document.addEventListener("paste",e=>{const ta=e.target;if(!field(ta))return;const a=ta.selectionStart,b=ta.selectionEnd,sel=ta.value.slice(a,b),url=(e.clipboardData?.getData("text/plain")||"").trim();
- if(a===b||!sel.trim()||/[\[\]\n]/.test(sel)||/https?:\/\//i.test(sel)||!/^https?:\/\/[^\s<>\\]+$/i.test(url)||inMath(ta.value,a))return;
+// 표시를 반쯤 걸친 선택도 그냥 붙여 넣는다. 주소의 괄호는 %28·%29 로 바꿔 링크가 중간에서 끊기지 않게 한다
+document.addEventListener("paste",e=>{if(e.defaultPrevented)return;const ta=e.target;if(!field(ta))return;const a=ta.selectionStart,b=ta.selectionEnd,sel=ta.value.slice(a,b),url=(e.clipboardData?.getData("text/plain")||"").trim();
+ if(a===b||!sel.trim()||/[\[\]\n]/.test(sel)||/https?:\/\//i.test(sel)||!/^https?:\/\/[^\s<>\\]+$/i.test(url)||inMath(ta.value,a)||halfMark(ta.value,a,b))return;
  e.preventDefault();close();const text=`[${sel}](${url.replace(/\(/g,"%28").replace(/\)/g,"%29")})`;put(ta,a,b,text,a+text.length)});
+document.addEventListener("paste",e=>{if(e.defaultPrevented)return;const ta=e.target,dt=e.clipboardData;if(!field(ta)||!dt?.getData)return;
+ const plain=dt.getData("text/plain")||"",vs=dt.getData("vscode-editor-data")||"",html=dt.getData("text/html")||"";
+ if(vs){let mode="";try{mode=String(JSON.parse(vs).mode||"")}catch{mode=""}
+  if(mode&&!/^(markdown|plaintext|plain)$/i.test(mode)){e.preventDefault();close();const text=fenceOf(mode.replace(/[^\w.+#-]/g,""),plain),a=ta.selectionStart,b=ta.selectionEnd;return put(ta,a,b,text,a+text.length)}}
+ if(looksMd(plain,html))return;if(!html.trim())return;const md=htmlToMd(html);
+ if(!md){if(/<script\b/i.test(html)){e.preventDefault();close()}return}
+ e.preventDefault();close();const a=ta.selectionStart,b=ta.selectionEnd;put(ta,a,b,md,a+md.length)});
 // 코드 블록 '복사' 단추. 본문(.md)의 pre 를 상자(div.cbox)로 감싸 오른쪽 위에 단다. 본문은 저장 뒤와 미리보기 때 갈아 끼워지므로 바뀔 때마다 다시 단다.
 // 안쪽 주소(http)에서는 navigator.clipboard 가 없어 숨은 칸을 골라 복사하는 옛 길로 간다. 단추를 눌러도 본문 고치는 칸은 열리지 않는다
 const copy=async t=>{try{await navigator.clipboard.writeText(t);return true}catch{}
