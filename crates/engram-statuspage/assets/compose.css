@@ -45,3 +45,7 @@ textarea[hidden]+.cbar,.pv:not([hidden])+.cbar>:is(.picb,.docb){display:none}
 .cbox:hover>.cpy,.cpy:focus-visible{opacity:1}
 }
 /* 미리보기는 옅게 들어온다(2026-11-27). 쓰는 칸으로 돌아갈 때는 바로 커서가 가야 해서 움직이지 않는다 */.pv{animation:fade var(--t-fast) var(--ease)}
+.md mark{background:var(--warn-bg);color:inherit;border-radius:var(--r-xs);padding:0 .1em}
+.md sup.fnref{line-height:0}
+.md sup.fnref a,.md a.fnback{text-decoration:none}
+.md section.fns{margin-top:1.2em;padding-top:.4em;border-top:1px solid var(--line-2);font-size:var(--fs-m);color:var(--text-2)}
