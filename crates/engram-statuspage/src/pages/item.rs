@@ -103,6 +103,80 @@ fn backlink_block(b: &Value) -> R<String> {
     Ok(if fair { plain.replace(OPEN, "<mark>").replace(SHUT, "</mark>") } else { plain.replace([OPEN, SHUT], "") })
 }
 
+/// 링크 미리보기(`/peek`)에 싣는 앞부분: 마크다운 블록(빈 줄로 나뉜 덩어리) 3개 또는 600자까지. 코드 울타리 안의 빈 줄은 블록을
+/// 나누지 않는다. 한 블록이 아주 길면 1500자에서 줄 경계로 끊는다. 뒤에 글이 더 있으면 `true`.
+pub(crate) fn peek_cut(text: &str) -> (String, bool) {
+    const BLOCKS: usize = 3;
+    const CHARS: usize = 600;
+    const HARD: usize = 1500;
+    let lines: Vec<&str> = text.lines().collect();
+    let rest = |i: usize| lines[i..].iter().any(|l| !l.trim().is_empty());
+    let (mut out, mut blocks, mut chars, mut inside) = (Vec::new(), 0, 0, false);
+    let mut fence: Option<(char, usize)> = None;
+    for (i, line) in lines.iter().enumerate() {
+        let t = line.trim_start();
+        let mark = t.chars().next().filter(|c| *c == '`' || *c == '~').map(|c| (c, t.chars().take_while(|x| *x == c).count()));
+        if fence.is_none() && line.trim().is_empty() {
+            if inside {
+                (blocks, inside) = (blocks + 1, false);
+                if blocks >= BLOCKS || chars >= CHARS {
+                    return (out.join("\n"), rest(i));
+                }
+            }
+            continue;
+        }
+        let n = line.chars().count();
+        if chars + n > HARD {
+            if out.is_empty() {
+                return (line.chars().take(HARD).collect(), true);
+            }
+            return (out.join("\n"), true);
+        }
+        match (fence, mark) {
+            (None, Some((c, k))) if k >= 3 => fence = Some((c, k)),
+            (Some((c, k)), Some((m, j))) if m == c && j >= k && t.trim_end().chars().all(|x| x == c) => fence = None,
+            _ => {}
+        }
+        if !inside && blocks > 0 {
+            out.push("");
+        }
+        out.push(line);
+        (chars, inside) = (chars + n, true);
+    }
+    (out.join("\n"), false)
+}
+
+/// 링크 미리보기 칸의 HTML. 제목(그 항목으로 가는 링크)과 종류, 본문 앞부분을 화면 본문과 같은 마크다운 그리기(`mdhtml::render`)로.
+/// 지운 항목은 짧은 안내만 낸다(본문을 보이지 않는다). 글은 모두 이스케이프한 것이다.
+pub fn peek_html(it: &Value, links: &Value) -> R<String> {
+    if is(at(it, "status")?, "cancelled") {
+        return Ok(peek_note("지운 항목이에요"));
+    }
+    let id = id_of(it, "id")?;
+    let raw = match get(it, "body")? {
+        Value::Str(s) => s.as_str(),
+        _ => "",
+    };
+    let (text, cut) = peek_cut(raw);
+    let parts = get(it, "body_parts")?;
+    let more = cut || (matches!(parts, Value::Int(_)) && num(parts)? > 1);
+    let body = if text.trim().is_empty() {
+        r#"<p class="m">본문이 없어요</p>"#.to_owned()
+    } else {
+        format!(r#"<div class="md">{}</div>"#, mdhtml::render(&text, Some(&wiki_targets(links)?), false, false, ""))
+    };
+    Ok(format!(
+        r#"<div class="peekh"><a href="/item/{id}">{}</a><span class="m">{}</span></div>{body}{}"#,
+        es(it, "title")?,
+        cli::kind_word(at(it, "kind")?)?,
+        if more { format!(r#"<p class="m peekmore"><a href="/item/{id}">이어서 읽기</a></p>"#) } else { String::new() }
+    ))
+}
+
+pub fn peek_note(say: &str) -> String {
+    format!(r#"<p class="m">{say}</p>"#)
+}
+
 pub fn shown_links<'a>(links: &'a Value, skip: &[&Value]) -> R<Vec<(&'a Value, &'static str)>> {
     let mut out = Vec::new();
     for (side, arrow) in [("out", "-&gt;"), ("in", "&lt;-")] {

@@ -764,3 +764,26 @@ link=async(d,b)=>{if(b.disabled)return;b.disabled=true;let code=0,j={};
  b.disabled=false;say(d,Object.hasOwn(SAY,j.error)?SAY[j.error]:SAY[""])};
 document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.matches&&d.matches("details.umen")&&d.open)load(d)},true);
 document.addEventListener("click",e=>{const b=e.target&&e.target.closest&&e.target.closest("button.ulink");const d=b&&b.closest("details.umen");if(d)link(d,b)})}catch{}})();
+// 링크 미리보기(2026-12-08): 본문(.docbody, .md)의 /item/<번호> 링크에 마우스를 0.35초 두거나 키보드 초점이 가면 /peek 가 만든 칸을
+// 링크 아래에 띄운다(넣는 HTML 은 서버가 이스케이프해 만든 조각뿐). 칸이나 링크를 떠나거나 Esc 면 닫는다. 터치 화면(hover:none)에서는
+// 띄우지 않는다. 같은 항목은 이 쪽에서 한 번만 묻는다(got)
+(()=>{try{if(!matchMedia("(hover:hover) and (pointer:fine)").matches)return;
+const got=new Map(),WAIT=350;let box=null,on=null,wait=0,shut=0;
+const target=x=>{const a=x instanceof Element?x.closest("a[href]"):null;if(!a||a.closest(".peek,textarea,[contenteditable]")||!a.closest(".docbody,.md"))return null;
+ const m=/^\/item\/(\d{1,18})$/.exec(a.getAttribute("href"));return m?[a,m[1]]:null},
+load=id=>{if(!got.has(id))got.set(id,fetch("/peek?id="+id,{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)
+ .then(j=>{if(!j||typeof j.html!=="string"){got.delete(id);return null}return j.html}));return got.get(id)},
+close=()=>{clearTimeout(wait);clearTimeout(shut);if(box){box.remove();box=null}if(on){on.removeAttribute("aria-describedby");on=null}},
+place=a=>{const r=a.getBoundingClientRect(),w=box.offsetWidth,h=box.offsetHeight,vw=document.documentElement.clientWidth,vh=innerHeight;
+ let y=r.bottom+6;if(y+h>vh-8&&r.top-h-6>=8)y=r.top-h-6;box.style.left=Math.max(8,Math.min(r.left,vw-w-8))+"px";box.style.top=y+"px"},
+show=async(a,id)=>{const html=await load(id);if(!html||on!==a)return;if(box)box.remove();box=document.createElement("div");
+ box.className="peek";box.id="peek";box.setAttribute("role","tooltip");box.innerHTML=html;document.body.append(box);a.setAttribute("aria-describedby","peek");place(a)},
+start=(a,id)=>{clearTimeout(shut);if(on===a)return;close();on=a;wait=setTimeout(()=>show(a,id),WAIT)},
+leave=to=>{if(to instanceof Node&&(box?.contains(to)||on?.contains(to)))return;clearTimeout(shut);shut=setTimeout(close,150)},
+mine=x=>on&&(on.contains(x)||box?.contains(x));
+document.addEventListener("pointerover",e=>{if(box?.contains(e.target)){clearTimeout(shut);return}const t=target(e.target);if(t)start(...t)});
+document.addEventListener("pointerout",e=>{if(mine(e.target))leave(e.relatedTarget)});
+document.addEventListener("focusin",e=>{if(box?.contains(e.target)){clearTimeout(shut);return}const t=target(e.target);if(t)start(...t)});
+document.addEventListener("focusout",e=>{if(mine(e.target))leave(e.relatedTarget)});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&on)close()});
+addEventListener("scroll",()=>{if(box&&on)place(on)},{passive:true})}catch{}})();
