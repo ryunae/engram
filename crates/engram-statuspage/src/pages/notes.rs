@@ -113,18 +113,26 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
         ))
 }
 
-/// 노트 본문의 `[[이름]]` 중 가리키는 곳이 없는 이름. 누르면 본문의 없는 링크와 같이 `/open?name=` 으로 간다.
+/// 노트 본문의 `[[이름]]` 중 가리키는 곳이 없는 이름과, 노트는 있는데 절이 없는 `[[노트#절]]`.
+/// 이름은 누르면 본문의 없는 링크와 같이 `/open?name=` 으로, 절은 그 노트(절 없이)로 간다.
 /// `#번호` 는 글자만 낸다. `/open` 이 빈 이름의 새 노트로 보내기 때문이다. 부른 노트 링크는 그대로다.
 fn dangling_fold(data: &Value) -> R<String> {
-    let Value::List(rows) = get(data, "dangling")? else { return Ok(String::new()) };
+    let mut rows = match get(data, "dangling")? {
+        Value::List(rows) => rows.clone(),
+        _ => Vec::new(),
+    };
+    rows.extend(missing_sections(get(data, "sections")?)?);
     if rows.is_empty() {
         return Ok(String::new());
     }
     let mut lines = String::new();
-    for row in rows {
+    for row in &rows {
         let name = s_of(at(row, "name")?)?;
         let hash_id = name.strip_prefix('#').is_some_and(|rest| (1..=18).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_digit()));
-        let label = if hash_id {
+        let target = get(row, "target")?;
+        let label = if truthy(target) {
+            format!(r#"<a href="/item/{}">{}</a>"#, e(&str_of(target)), e(name))
+        } else if hash_id {
             e(name)
         } else {
             let href = format!("/open?{}", engram_core::py::urlencode(&[("name", name)]));
@@ -142,6 +150,51 @@ fn dangling_fold(data: &Value) -> R<String> {
         lines.push_str(&format!(r#"<li>{label} <span class="m">{n}</span>{links}{more}</li>"#));
     }
     Ok(format!(r#"<details class="dangle"><summary>끊긴 링크 {}</summary><ul>{lines}</ul></details>"#, rows.len()))
+}
+
+/// `core.section_refs` 가 준 `[[노트#절]]` 가운데 대상 노트에 그 절 제목이 없는 것. 끊긴 링크 줄 꼴(`name`, `n`, `items`, `target`).
+/// 제목 id 는 링크가 여는 노트 화면 1쪽과 같은 길로 만든다: API 가 `/item` 처럼 자른 1쪽에서 첫 줄 「# 제목」을 빼고
+/// (`without_title_line`) `render_doc(1쪽, cont=false, cut=다음 쪽이 있음)` 이 단 id(`pages/item.rs`).
+/// 같은 노트 안 `[[#절]]` 은 부른 노트가 대상이라, 묶음 열쇠는 대상과 원문이다. 부른 수가 많은 순, 같으면 원문 순.
+fn missing_sections(got: &Value) -> R<Vec<Value>> {
+    if !matches!(got, Value::Dict(_)) {
+        return Ok(Vec::new());
+    }
+    let (Value::List(refs), Value::List(targets)) = (get(got, "refs")?, get(got, "targets")?) else { return Ok(Vec::new()) };
+    let mut ids: IndexMap<String, IndexSet<String>> = IndexMap::new();
+    for t in targets {
+        let body = str_or(get(t, "body")?);
+        let shown =
+            if is(get(t, "kind")?, "note") { mdhtml::without_title_line(&body, &str_or(get(t, "title")?)) } else { body.as_str().into() };
+        let parts = match get(t, "body_parts")? {
+            Value::Null => 1,
+            n => num(n)?,
+        };
+        let heads = mdhtml::render_doc(&shown, None, false, parts > 1).1;
+        ids.insert(str_of(at(t, "id")?), heads.into_iter().map(|h| h.id).collect());
+    }
+    let mut groups: IndexMap<(String, String), Vec<Value>> = IndexMap::new();
+    for r in refs {
+        let aim = s_of(at(r, "ref")?)?;
+        let target = at(r, "target")?;
+        let Some(frag) = mdhtml::heading_frag(aim) else { continue };
+        if ids.get(&str_of(target)).is_none_or(|have| have.contains(&frag)) {
+            continue;
+        }
+        let caller = Value::dict([("id", at(r, "id")?.clone()), ("title", at(r, "title")?.clone())]);
+        groups.entry((str_of(target), aim.to_owned())).or_default().push(caller);
+    }
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by(|((_, a), x), ((_, b), y)| y.len().cmp(&x.len()).then_with(|| a.cmp(b)));
+    Ok(groups
+        .into_iter()
+        .take(100)
+        .map(|((target, name), mut callers)| {
+            let n = Value::int(callers.len() as i128);
+            callers.truncate(20);
+            Value::dict([("name", Value::str(name)), ("n", n), ("items", Value::List(callers)), ("target", Value::Int(target))])
+        })
+        .collect())
 }
 
 /// 목록 끝의 「더 보기」. 보인 수가 전체보다 적을 때만 나온다. `cap` 에 이른 뒤에는 링크 대신 좁혀 보라는 말을 낸다.
@@ -302,11 +355,120 @@ mod tests {
         );
     }
 
+    fn section_page(refs: &[(i64, &str, &str)], body: &str) -> String {
+        let refs: Vec<(i64, &str, &str, i64)> = refs.iter().map(|(id, title, r)| (*id, *title, *r, 5)).collect();
+        sections_page(&refs, &[(5, "대상", body, 1)])
+    }
+
+    /// 부른 줄은 (부른 노트, 그 제목, 원문, 대상), 대상은 (id, 제목, API 가 준 1쪽 본문, 전체 쪽 수).
+    fn sections_page(refs: &[(i64, &str, &str, i64)], targets: &[(i64, &str, &str, i64)]) -> String {
+        let s = |v: &str| Value::str(v);
+        let refs = refs
+            .iter()
+            .map(|(id, title, r, t)| {
+                Value::dict([("id", Value::int(*id as i128)), ("title", s(title)), ("ref", s(r)), ("target", Value::int(*t as i128))])
+            })
+            .collect();
+        let targets = targets
+            .iter()
+            .map(|(id, title, body, parts)| {
+                Value::dict([
+                    ("id", Value::int(*id as i128)),
+                    ("title", s(title)),
+                    ("kind", s("note")),
+                    ("body", s(body)),
+                    ("body_part", Value::int(1)),
+                    ("body_parts", Value::int(*parts as i128)),
+                ])
+            })
+            .collect();
+        let mut data =
+            json::loads(r#"{"total":0,"tags":[],"items":[],"dangling":[{"name":"없는이름","n":1,"items":[{"id":9,"title":"아홉"}]}]}"#)
+                .unwrap();
+        if let Value::Dict(d) = &mut data {
+            d.insert("sections".to_owned(), Value::dict([("refs", Value::List(refs)), ("targets", Value::List(targets))]));
+        }
+        notes_page(&data, &[], None, &Value::Null).unwrap()
+    }
+
+    fn shown(html: &str, r: &str) -> bool {
+        html.contains(&format!(r#">{}</a> <span class="m">"#, e(r)))
+    }
+
+    /// 리뷰의 세 경우. 대상 본문은 API 가 링크가 여는 1쪽(8,000자)만 준다. 칸은 그 1쪽의 제목 id 로만 가린다.
+    #[test]
+    fn dangling_sections_judge_on_the_first_page_only() {
+        let fill = "가".repeat(7000);
+        // 뒤쪽에만 있는 절, 1·2쪽에 같은 제목(1쪽에는 `같음` 하나뿐), 1쪽에서 열린 채 넘어간 울타리
+        let later = format!("## 앞절\n{fill}");
+        let dup = format!("## 같음\n{fill}");
+        let fence = format!("## 앞\n```\n{fill}");
+        let refs = [
+            (7, "부름", "뒤#뒤절", 1),
+            (7, "부름", "뒤#앞절", 1),
+            (7, "부름", "둘#같음", 2),
+            (7, "부름", "둘#같음-2", 2),
+            (7, "부름", "울#앞", 3),
+            (7, "부름", "울#사이제목", 3),
+        ];
+        let html = sections_page(&refs, &[(1, "뒤", &later, 2), (2, "둘", &dup, 2), (3, "울", &fence, 2)]);
+        for r in ["뒤#뒤절", "둘#같음-2", "울#사이제목"] {
+            assert!(shown(&html, r), "{r}: {html}");
+        }
+        for r in ["뒤#앞절", "둘#같음", "울#앞"] {
+            assert!(!shown(&html, r), "{r}: {html}");
+        }
+    }
+
+    #[test]
+    fn dangling_sections_check_same_note_links_against_the_caller() {
+        let refs = [(7, "부름", "#없는절", 7), (7, "부름", "#있는절", 7), (7, "부름", "#12#없는절", 7)];
+        let html = sections_page(&refs, &[(7, "부름", "[[#없는절]] [[#있는절]]\n## 있는절", 1)]);
+        assert!(html.contains(r#"<li><a href="/item/7">#없는절</a> <span class="m">1</span> <a href="/item/7">부름</a></li>"#), "{html}");
+        assert!(shown(&html, "#12#없는절") && !shown(&html, "#있는절"), "{html}");
+    }
+
+    #[test]
+    fn dangling_sections_sort_by_callers_like_names() {
+        let refs = [(7, "가", "대상#가 없음", 5), (7, "가", "대상#하 없음", 5), (8, "나", "대상#하 없음", 5)];
+        let html = sections_page(&refs, &[(5, "대상", "", 1)]);
+        let (a, b) = (html.find(">대상#하 없음<").unwrap(), html.find(">대상#가 없음<").unwrap());
+        assert!(a < b, "{html}");
+    }
+
+    #[test]
+    fn dangling_sections_follow_screen_heading_ids() {
+        let body = "# 대상\n## 있는 절\n## 가나  다 & \"따옴\"?\n## 같음\n## 같음\n```\n# 울타리\n```\n## 소절";
+        let have = ["대상#있는 절", "대상#가나 다 & \"따옴\"?", "대상#같음", "대상#같음-2", "대상#없음#소절", "대상", "대상#"];
+        let miss = ["대상#같음-3", "대상#울타리", "대상#옛 제목", "대상#대상"];
+        let refs: Vec<(i64, &str, &str)> = have.iter().chain(&miss).map(|r| (7, "부름", *r)).collect();
+        let html = section_page(&refs, body);
+        assert!(html.contains("<summary>끊긴 링크 5</summary>"), "{html}");
+        assert!(html.contains(r#"<li><a href="/open?name=%EC%97%86%EB%8A%94%EC%9D%B4%EB%A6%84">없는이름</a>"#), "{html}");
+        for r in miss {
+            assert!(
+                html.contains(&format!(r#"<li><a href="/item/5">{}</a> <span class="m">1</span> <a href="/item/7">부름</a></li>"#, e(r))),
+                "{r}: {html}"
+            );
+        }
+        for r in have {
+            assert!(!html.contains(&format!(r#">{}</a> <span"#, e(r))), "{r}: {html}");
+        }
+    }
+
+    #[test]
+    fn dangling_sections_group_callers_and_escape() {
+        let html = section_page(&[(7, "<i>부름</i>", "대상#<b>옛</b>"), (8, "또", "대상#<b>옛</b>")], "## 새 제목");
+        let want = r#"<li><a href="/item/5">대상#&lt;b&gt;옛&lt;/b&gt;</a> <span class="m">2</span> <a href="/item/7">&lt;i&gt;부름&lt;/i&gt;</a> <a href="/item/8">또</a></li>"#;
+        assert!(html.contains(want), "{html}");
+        assert!(!html.contains("<b>") && !html.contains("<i>"), "{html}");
+    }
+
     #[test]
     fn notes_page_hides_dangling_when_absent_or_empty() {
         let bare = json::loads(r#"{"total":0,"tags":[],"items":[]}"#).unwrap();
         let empty = json::loads(r#"{"total":0,"tags":[],"items":[],"dangling":[]}"#).unwrap();
-        let bad = json::loads(r#"{"total":0,"tags":[],"items":[],"dangling":"nope"}"#).unwrap();
+        let bad = json::loads(r#"{"total":0,"tags":[],"items":[],"dangling":"nope","sections":"nope"}"#).unwrap();
         for data in [&bare, &empty, &bad] {
             let html = notes_page(data, &[], None, &Value::Null).unwrap();
             assert!(!html.contains("dangle"), "{html}");

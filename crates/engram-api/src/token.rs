@@ -205,6 +205,7 @@ mod tests {
         "/names",
         "/unlinked",
         "/dangling",
+        "/section_refs",
         "/journal",
         "/changes",
         "/activity",

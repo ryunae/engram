@@ -153,6 +153,7 @@ const GET_PATHS: &[&str] = &[
     "/names",
     "/unlinked",
     "/dangling",
+    "/section_refs",
     "/journal",
     "/changes",
     "/activity",

@@ -574,6 +574,26 @@ fn core_api() {
             && bad.iter().all(|(s, b)| *s == 400 && b["error"] == "bad_request" && truthy(&b["detail"])),
         format!("{lens:?} {:?}", bad.iter().map(|(s, b)| (s, &b["error"])).collect::<Vec<_>>()),
     );
+    let long_aim = format!("## 앞절\n{}\n## 뒤절\n{}", "가".repeat(8100), "나".repeat(5000));
+    let sec_req = with(
+        &cap,
+        json!({"source_key": "sec1", "said_by": "bot", "text": "절 링크", "items": [
+            {"kind": "note", "title": "긴 절 대상", "body": long_aim},
+            {"kind": "note", "title": "긴 절 부름", "body": "[[긴 절 대상#뒤절]]"}]}),
+    );
+    let (st, wrote) = api.post("/capture", &sec_req);
+    let aim_id = ids(&wrote["items"])[0];
+    let (s2, secs) = api.get("/section_refs");
+    let aim = secs["targets"].as_array().and_then(|ts| ts.iter().find(|t| t["id"] == aim_id)).cloned().unwrap_or(Value::Null);
+    let page1: String = long_aim.chars().take(8000).collect();
+    c.check_d(
+        "S1 절 링크 대상 본문은 링크가 여는 /item 1쪽과 같다(8,000자, 다음 쪽 있음)",
+        (st, s2) == (201, 200)
+            && aim["body"] == page1.as_str()
+            && (aim["body_part"].clone(), aim["body_parts"].as_u64().unwrap_or(0) > 1) == (json!(1), true)
+            && Some(aim["body"].clone()) == Some(api.get(&format!("/item?id={aim_id}")).1["body"].clone()),
+        format!("{st} {s2} {} {}", chars(&aim["body"]), aim["body_parts"]),
+    );
     let echo_text = "다".repeat(20000);
     let echo_req = with(
         &cap,

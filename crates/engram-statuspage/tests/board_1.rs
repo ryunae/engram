@@ -781,6 +781,32 @@ fn notes_test_notes_page_shows_dangling_and_still_lists_when_it_fails() {
 }
 
 #[test]
+fn notes_test_notes_page_shows_dangling_sections_and_still_lists_when_it_fails() {
+    let got = json!({
+        "refs": [
+            {"id": 7, "title": "부르는 글", "ref": "대상#<b>없는 절</b>", "target": 5},
+            {"id": 7, "title": "부르는 글", "ref": "대상#있는 절", "target": 5}
+        ],
+        "targets": [{"id": 5, "title": "대상", "kind": "note", "body": "## 있는 절"}]
+    });
+    let ok = Web::start(board().set("/section_refs", got));
+    let (code, body) = ok.get("/notes");
+    assert_eq!(code, 200);
+    let main = main_of(&body);
+    has(&main, r#"<details class="dangle"><summary>끊긴 링크 1</summary>"#);
+    has(&main, r#"<a href="/item/5">대상#&lt;b&gt;없는 절&lt;/b&gt;</a>"#);
+    hasnt(&main, "대상#있는 절");
+    hasnt(&main, "<b>없는");
+    has(&main, r#"href="/item/42""#);
+    let bad = Web::start(board().fail("/section_refs", 500, json!({"error": "boom"})));
+    let (code, body) = bad.get("/notes");
+    assert_eq!(code, 200);
+    let main = main_of(&body);
+    hasnt(&main, "dangle");
+    has(&main, r#"href="/item/42""#);
+}
+
+#[test]
 fn notes_test_note_lists_have_no_mark() {
     let w = Web::start(board().set(format!("/items?kind=note&tag={RETRO}&limit=200"), notes()));
     for path in ["/notes", "/retro"] {
