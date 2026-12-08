@@ -762,6 +762,25 @@ fn notes_test_notes_page_leaves_reflections_out() {
 }
 
 #[test]
+fn notes_test_notes_page_shows_dangling_and_still_lists_when_it_fails() {
+    let rows = json!([{"name": "없는이름", "n": 1, "items": [{"id": 7, "title": "부르는 글"}]}]);
+    let ok = Web::start(board().set("/dangling?limit=100", rows));
+    let (code, body) = ok.get("/notes");
+    assert_eq!(code, 200);
+    let main = main_of(&body);
+    has(&main, r#"<details class="dangle">"#);
+    has(&main, "없는이름");
+    has(&main, r#"href="/item/42""#);
+    let bad = Web::start(board().fail("/dangling?limit=100", 500, json!({"error": "boom"})));
+    let (code, body) = bad.get("/notes");
+    assert_eq!(code, 200);
+    let main = main_of(&body);
+    hasnt(&main, "dangle");
+    hasnt(&main, "끊긴");
+    has(&main, r#"href="/item/42""#);
+}
+
+#[test]
 fn notes_test_note_lists_have_no_mark() {
     let w = Web::start(board().set(format!("/items?kind=note&tag={RETRO}&limit=200"), notes()));
     for path in ["/notes", "/retro"] {

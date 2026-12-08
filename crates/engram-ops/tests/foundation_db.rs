@@ -1470,12 +1470,12 @@ fn test_dangling_refs(c: &Core, ck: &mut Checks) {
     let missing_name = format!("#{missing}");
     let live_name = format!("#{live}");
     let top = c.call("select core.dangling_refs(1)");
-    let wanted =
-        ["끊긴없는이름", "폴더/없는이름", "폴더/버린이름", "끊긴절", "버린이름", "울타리밖", "없는표", missing_name.as_str(), "많은호출"];
+    let wanted = ["끊긴없는이름", "폴더/없는이름", "끊긴절", "울타리밖", "없는표", missing_name.as_str(), "많은호출"];
     let absent = [
         "있는노트",
         "있는별칭",
         "폴더/있는노트",
+        "폴더/버린이름",
         "할일제목",
         "울타리안",
         "코드안",
@@ -1484,12 +1484,13 @@ fn test_dangling_refs(c: &Core, ck: &mut Checks) {
         "할일이부른없는이름",
         "같은이름",
         "나자신",
+        "버린이름",
         live_name.as_str(),
     ];
     let pair = row("끊긴없는이름");
     let crowd = row("많은호출");
     ck.check_d(
-        "test_dangling_refs: 없는 이름은 부른 노트별로 묶고, 살아있는 제목·별칭·경로의 마지막 조각·코드 울타리·취소한 글·할 일 본문은 빼며, 휴지통 제목과 없는 #번호는 남긴다",
+        "test_dangling_refs: 없는 이름은 부른 노트별로 묶고, 살아있는 제목·별칭·경로의 마지막 조각·코드 울타리·취소한 글·할 일 본문·휴지통 제목은 빼며, 없는 #번호는 남긴다",
         wanted.iter().all(|n| names.contains(n))
             && absent.iter().all(|n| !names.contains(n))
             && pair["n"] == json!(2)
@@ -1501,8 +1502,6 @@ fn test_dangling_refs(c: &Core, ck: &mut Checks) {
             && pair["items"].as_array().unwrap().iter().all(|it| it["title"].is_string())
             && row("울타리밖")["n"] == json!(1)
             && callers(&row("울타리밖")) == vec![fenced]
-            && row("버린이름")["n"] == json!(1)
-            && callers(&row("버린이름")) == vec![two]
             && row(&missing_name)["n"] == json!(1)
             && callers(&row(&missing_name)) == vec![hashed]
             && crowd["n"] == json!(21)

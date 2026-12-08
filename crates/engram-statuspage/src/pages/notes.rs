@@ -114,6 +114,7 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
 }
 
 /// 노트 본문의 `[[이름]]` 중 가리키는 곳이 없는 이름. 누르면 본문의 없는 링크와 같이 `/open?name=` 으로 간다.
+/// `#번호` 는 글자만 낸다. `/open` 이 빈 이름의 새 노트로 보내기 때문이다. 부른 노트 링크는 그대로다.
 fn dangling_fold(data: &Value) -> R<String> {
     let Value::List(rows) = get(data, "dangling")? else { return Ok(String::new()) };
     if rows.is_empty() {
@@ -122,7 +123,13 @@ fn dangling_fold(data: &Value) -> R<String> {
     let mut lines = String::new();
     for row in rows {
         let name = s_of(at(row, "name")?)?;
-        let href = format!("/open?{}", engram_core::py::urlencode(&[("name", name)]));
+        let hash_id = name.strip_prefix('#').is_some_and(|rest| (1..=18).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_digit()));
+        let label = if hash_id {
+            e(name)
+        } else {
+            let href = format!("/open?{}", engram_core::py::urlencode(&[("name", name)]));
+            format!(r#"<a href="{}">{}</a>"#, e(&href), e(name))
+        };
         let n = num(at(row, "n")?)?;
         let callers = items(at(row, "items")?)?;
         let mut links = String::new();
@@ -132,7 +139,7 @@ fn dangling_fold(data: &Value) -> R<String> {
         }
         let rest = n - callers.len() as i128;
         let more = if rest > 0 { format!(r#" <span class="m">외 {rest}</span>"#) } else { String::new() };
-        lines.push_str(&format!(r#"<li><a href="{}">{}</a> <span class="m">{n}</span>{links}{more}</li>"#, e(&href), e(name)));
+        lines.push_str(&format!(r#"<li>{label} <span class="m">{n}</span>{links}{more}</li>"#));
     }
     Ok(format!(r#"<details class="dangle"><summary>끊긴 링크 {}</summary><ul>{lines}</ul></details>"#, rows.len()))
 }
@@ -281,6 +288,18 @@ mod tests {
         assert!(html.contains(want), "{html}");
         assert!(!html.contains("<b>"), "{html}");
         assert!(!html.contains("<script>"), "{html}");
+    }
+
+    #[test]
+    fn dangling_hash_number_is_text_and_keeps_caller_links() {
+        let data =
+            json::loads(r##"{"total":0,"tags":[],"items":[],"dangling":[{"name":"#12345","n":1,"items":[{"id":7,"title":"부른 글"}]}]}"##)
+                .unwrap();
+        let html = notes_page(&data, &[], None, &Value::Null).unwrap();
+        assert!(
+            html.contains(r#"<li>#12345 <span class="m">1</span> <a href="/item/7">부른 글</a></li>"#) && !html.contains("open?name="),
+            "{html}"
+        );
     }
 
     #[test]

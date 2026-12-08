@@ -6,7 +6,7 @@ AS $function$
   -- 노트 본문의 [[이름]] 중 살아있는 제목·별칭이 없는 것. [{name, n, items:[{id,title}]}]
   -- 이름은 100개까지(부른 많은 순, 같으면 이름순). 부른 글은 이름마다 20개만 보이고 n 은 전체 수다.
   -- 부르는 쪽은 status 가 active 인 노트만(note_list 와 같음). 할 일·일정 본문과 취소한 노트는 세지 않는다.
-  -- 대상은 취소가 아닌 항목의 제목·별칭(노트 말고 할 일·일정도). 취소한 제목만 있으면 없는 이름이다.
+  -- 대상은 제목·별칭(노트 말고 할 일·일정도, 취소한 글의 제목·별칭도). 누르면 그 글로 가므로 끊긴 것이 아니다.
   -- 이름 규칙은 body_refs·ref_name·ref_leaf 와 같다. 코드 울타리와 ![[임베드]] 는 body_refs 가 빼 둔다.
   -- 경로([[폴더/이름]])는 통째로 없으면 마지막 조각으로 찾고, 묶을 때는 적은 이름 그대로다.
   -- [[#번호]] 는 그 항목이 없거나 취소면 번호 문자열로 묶는다. 같은 이름이 둘 이상이거나 자기 제목, 관련 연결은
@@ -22,7 +22,7 @@ AS $function$
   ),
   refs as (
     select c.id, c.title,
-           case when btrim(r.ref) ~ '^#[0-9]{1,18}$' then btrim(r.ref) else core.ref_name(r.ref) end as name
+           case when r.ref ~ '^#[0-9]{1,18}$' then r.ref else core.ref_name(r.ref) end as name
       from callers c
       cross join lateral unnest(core.body_refs(c.body)) as r(ref)
   ),
@@ -30,24 +30,23 @@ AS $function$
     select distinct id, title, name from refs where name is not null and btrim(name) <> ''
   ),
   live_names as (
-    select title as name from live where status is distinct from 'cancelled' and title <> ''
+    select title as name from live where title <> ''
     union
     select a.alias from core.aliases a
       join live i on i.id = a.item_id
-     where i.status is distinct from 'cancelled' and a.alias <> ''
+     where a.alias <> ''
   ),
   dangling as (
     select n.*
       from named n
      where case
        when n.name ~ '^#[0-9]{1,18}$' then
-         case when substr(n.name, 2)::numeric > 9223372036854775807 then true
-              else not exists (select 1 from live i
-                                where i.id = substr(n.name, 2)::bigint
-                                  and i.status is distinct from 'cancelled') end
+         not exists (select 1 from live i
+                      where i.id = substr(n.name, 2)::bigint
+                        and i.status is distinct from 'cancelled')
        else not exists (select 1 from live_names l where l.name = n.name)
-        and not exists (select 1 from live_names l
-                         where core.ref_leaf(n.name) is not null and l.name = core.ref_leaf(n.name))
+        -- 해시 조회가 되게 단순 등호로 둔다
+        and not exists (select 1 from live_names l where l.name = core.ref_leaf(n.name))
      end
   ),
   grouped as (
