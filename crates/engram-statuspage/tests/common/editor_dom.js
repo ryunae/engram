@@ -124,6 +124,8 @@ const docOf = html => {
       this.value = this.value.slice(0, start) + text + this.value.slice(end);
       this.selectionStart = this.selectionEnd = start + String(text).length;
     };
+    t.setCustomValidity = function () {};
+    t.reportValidity = function () { return true; };
   }
   return d;
 };
