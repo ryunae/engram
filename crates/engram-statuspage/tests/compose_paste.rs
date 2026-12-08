@@ -123,7 +123,7 @@ fn html_paste_becomes_markdown_and_half_a_marker_is_not_a_link() {
             ["drop", "앞뒤\n\n본문", true],
             ["data", "링크", true],
             ["tabjs", "탭우회", true],
-            ["label", "[글\\]주입(x)](https://a.b/c)", true],
+            ["label", "[글)주입(x)](https://a.b/c)", true],
             ["space", "[공백주소](https://a.b/a%20b)", true],
             ["angles", "[글](https://a.b/c%3Cd%3E)", true],
             ["https", "[글](HTTPS://a.b/c)", true],
@@ -202,6 +202,43 @@ fn typed_marker_wraps_the_selection() {
             ["meta", "가나다", false, 0, 3],
             ["nokey", "가나다", false, 0, 3],
             ["twice", "가나다", true, 0, 3],
+        ])
+    );
+}
+
+const BLOCKS: &str = r##"
+const ta = [...document.querySelectorAll("textarea")].find(t => t.getAttribute("name") === "body" && t.closest("form.iedit"));
+if (!ta || !ta.setSelectionRange) throw new Error("본문 칸 없음");
+const clip = m => ({files: [], getData: t => m[t] ?? ""});
+const paste = m => {
+  ta.value = m.base ?? "";
+  ta.setSelectionRange(m.a ?? 0, m.b ?? 0);
+  const ev = fire("paste", ta, {clipboardData: clip(m)});
+  return [ta.value, ev.defaultPrevented];
+};
+const html = fragment => paste({"text/html": fragment, "text/plain": "글"});
+const row = (name, fragment) => { const g = html(fragment); return [name, g[0], g[1]]; };
+const tbl = paste({base: "기존", "text/plain": "| 가 | 나 |\n| --- | --- |\n| 1 | 2 |", "text/html": "<p>다른</p>"});
+return [
+  row("lbrack", "<p><a href=\"https://a.b/c\">글[주입]</a></p>"),
+  row("lipre", "<ul><li>설명<pre><code>let a = 1;\nlet b = 2;</code></pre></li></ul>"),
+  row("litable", "<ul><li>표<table><tr><th>이름</th><th>값</th></tr><tr><td>가</td><td>1</td></tr></table></li></ul>"),
+  row("lih2", "<ul><li><h2>소제목</h2></li></ul>"),
+  ["tblmd", tbl[0], tbl[1]],
+];
+"##;
+
+#[test]
+fn list_blocks_keep_their_syntax_and_link_labels_use_parens() {
+    let out = scene(BLOCKS);
+    assert_eq!(
+        out,
+        json!([
+            ["lbrack", "[글(주입)](https://a.b/c)", true],
+            ["lipre", "- 설명\n  ```\n  let a = 1;\n  let b = 2;\n  ```", true],
+            ["litable", "- 표\n  | 이름 | 값 |\n  | --- | --- |\n  | 가 | 1 |", true],
+            ["lih2", "- ## 소제목", true],
+            ["tblmd", "기존", false],
         ])
     );
 }

@@ -304,7 +304,7 @@ const inl=n=>{
  if(t==="em"||t==="i")return markOf(inner,"*");
  if(t==="code"){const s=inner.replace(/\s+/g," ").trim();if(!s)return "";const k=(s.match(/`+/g)||[]).reduce((m,x)=>Math.max(m,x.length),0);if(!k)return "`"+s+"`";const q="`".repeat(k+1);return q+" "+s+" "+q}
  if(t==="a"){const href=String(n.getAttribute?.("href")||"").replace(/[\x00-\x1f]/g,"").trim();if(!href||!/^https?:\/\//i.test(href))return inner;const label=inner.replace(/\s+/g," ").trim();if(!label)return "";
-  const url=href.replace(/ /g,"%20").replace(/\(/g,"%28").replace(/\)/g,"%29").replace(/</g,"%3C").replace(/>/g,"%3E");return `[${label.replace(/[\[\]]/g,ch=>"\\"+ch)}](${url})`}
+  const url=href.replace(/ /g,"%20").replace(/\(/g,"%28").replace(/\)/g,"%29").replace(/</g,"%3C").replace(/>/g,"%3E");return `[${label.replace(/\[/g,"(").replace(/\]/g,")")}](${url})`}
  return inner};
 const listHas=k=>isEl(k)&&(tagOf(k)==="ul"||tagOf(k)==="ol"||kidsOf(k).some(listHas));
 const list=(n,ol,pad)=>{let i=0;const out=[];for(const c of kidsOf(n)){if(!isEl(c)||tagOf(c)!=="li")continue;i++;
@@ -317,7 +317,7 @@ const list=(n,ol,pad)=>{let i=0;const out=[];for(const c of kidsOf(n)){if(!isEl(
   if(t==="script"||t==="style"||t==="noscript")return;
   if(t==="ul"||t==="ol")return chunks.push({t:"list",s:list(k,t==="ol",hang)});
   if((t==="div"||t==="blockquote")&&listHas(k))return kidsOf(k).forEach(walk);
-  if(BLOCK.test(t)){const ks=kidsOf(k),s=ks.some(x=>isEl(x)&&BLOCK.test(tagOf(x)))?flow(k).join("\n\n").trim():ks.map(inl).join("").trim();if(s)chunks.push({t:"block",s});return}
+  if(BLOCK.test(t)){const s=flow(k).join("\n\n").trim();if(s)chunks.push({t:"block",s});return}
   pushIn(inl(k))};
  kidsOf(c).forEach(walk);
  const lines=[];let started=false;
@@ -351,7 +351,6 @@ const SEP=/^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/;
 const looksMd=(s,html)=>{if(!s||!s.trim())return false;const lines=s.split(/\r?\n/).map(l=>l.trim());let lists=0;
  for(let i=0;i<lines.length;i++){const l=lines[i];if(!l)continue;
   if(/^#{1,6}\s+\S/.test(l)||/^(`{3,}|~{3,})/.test(l)||SEP.test(l))return true;
-  if(l.includes("|")&&SEP.test(lines[i+1]||""))return true;
   if(/^[-*+]\s+\S/.test(l)||/^\d{1,9}[.)]\s+\S/.test(l))lists++}
  if(/\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)|\[\[[^\]|\n]+\]\]/.test(s))return true;
  return lists>=2&&!FORMAT.test(html||"")};
