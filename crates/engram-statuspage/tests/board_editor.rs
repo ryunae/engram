@@ -716,7 +716,7 @@ fn editor_test_note_page_is_one_column() {
 #[test]
 fn editor_test_note_toc_and_backlink_context() {
     let body = "# 하나\n\n글\n\n## 둘 **굵게**\n\n### 셋\n\n[[#하나]]";
-    let links = json!({"out": [], "in": [{"id": 9, "kind": "mention", "label": "언급됨", "props": {}, "ctx": "- 회의에서 [[회고#하나|이것]] 을 **정함**",
+    let links = json!({"out": [], "in": [{"id": 9, "kind": "mention", "label": "언급됨", "props": {}, "ctx": [{"text": "- 회의에서 [[회고#하나|이것]] 을 **정함**", "hits": [[7, 19]]}], "ctx_count": 1,
                                           "item": {"id": 7, "kind": "note", "title": "부른 노트", "status": "active", "aliases": []}}]});
     let w = Web::start(
         task_page_routes(json!({}))
@@ -733,7 +733,7 @@ fn editor_test_note_toc_and_backlink_context() {
             r#"<h3 data-l="0" id="하나">하나</h3>"#,
             r#"<h4 data-l="4" id="둘-굵게">둘 <strong>굵게</strong></h4>"#,
             r##"<p data-l="8"><a href="#하나">#하나</a></p>"##,
-            r#"<a href="/item/7">부른 노트</a> <span class="m">메모</span><span class="ctx">회의에서 이것 을 정함</span></li>"#,
+            r#"<a href="/item/7">부른 노트</a> <span class="m">메모</span><span class="ctx">회의에서 <mark>이것</mark> 을 정함</span></li>"#,
             r#"<details class="umen" data-id="42"><summary>링크 없는 언급</summary><p class="m wait">불러오는 중</p><ul></ul><p class="said" role="status"></p></details>"#,
         ],
     );

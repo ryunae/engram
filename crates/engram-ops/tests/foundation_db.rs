@@ -693,16 +693,114 @@ fn test_backlink_context(c: &Core, ck: &mut Checks) {
     let plain = id(&o(c, "task", "문맥 없는 일", json!({})));
     add_link(c, plain, target, "source").unwrap();
     let got = c.call(&format!("select core.links_of({target})"));
-    let ctx = |from: i64| {
-        got["in"].as_array().unwrap().iter().find(|x| x["item"]["id"] == json!(from)).map(|x| x.get("ctx").cloned().unwrap_or(Value::Null))
+    let ctx = |from: i64| got["in"].as_array().unwrap().iter().find(|x| x["item"]["id"] == json!(from)).cloned().unwrap_or(Value::Null);
+    let one = |t: &str, h: (usize, usize)| json!({"text": t, "hits": [[h.0, h.1]]});
+    ck.check_d(
+        "test_backlink_context: 들어오는 연결에 상대 본문에서 이 노트를 부른 블록들(코드 울타리 밖, 별칭, 경로, #번호 포함)을 ctx 로, \
+         부른 곳의 수를 ctx_count 로. 목록 항목은 그 항목만, 문단은 빈 줄까지, 부른 곳이 없으면 둘 다 없음",
+        ctx(by_name)["ctx"] == json!([one("- 회의에서 [[문맥 대상#절|이것]] 을 정함", (7, 21)), one("[[문맥 대상]] 둘째", (0, 9))])
+            && ctx(by_name)["ctx_count"] == json!(2)
+            && ctx(by_path)["ctx"] == json!([one("앞\n볼트에서 [[자료/문맥 별명]] 가져옴", (7, 19))])
+            && ctx(by_num)["ctx"] == json!([one(&format!("번호로 [[#{target}]] 부름"), (4, 4 + 5 + target.to_string().chars().count()))])
+            && ctx(plain).get("ctx").is_none()
+            && ctx(plain).get("ctx_count").is_none()
+            && got["out"].as_array().unwrap().iter().all(|x| x.get("ctx").is_none()),
+        &got,
+    );
+}
+
+fn test_backlink_blocks(c: &Core, ck: &mut Checks) {
+    let target = id(&o(c, "note", "블록 대상", json!({})));
+    let body = "앞 글\n\n# 머리 [[블록 대상]]\n첫 문단 한 줄\n둘째 줄 [[블록 대상]] 있음\n\n- 위 항목 [[블록 대상]]\n  - 아래 [[블록 대상]]\n    - 더 아래\n- 다른 항목\n\n\
+                ```\n[[블록 대상]] 코드\n```\n\n[[블록 대상|별칭]] 셋째 문단\n[[블록 대상]] 같은 문단 다시\n\n마지막 [[블록 대상]]";
+    let many = id(&o(c, "note", "블록 여럿 글", json!({"body": body})));
+    let long = format!("{} [[블록 대상]] {}", "가".repeat(400), "나".repeat(400));
+    let far = id(&o(c, "note", "블록 긴 글", json!({"body": long})));
+    let got = c.call(&format!("select core.links_of({target})"));
+    let ctx = |from: i64| got["in"].as_array().unwrap().iter().find(|x| x["item"]["id"] == json!(from)).cloned().unwrap_or(Value::Null);
+    let texts: Vec<Value> = ctx(many)["ctx"].as_array().map(|a| a.iter().map(|b| b["text"].clone()).collect()).unwrap_or_default();
+    // 모든 hits 는 그 블록 글에서 [[ ]] 를 가리킨다(글자 수로 센 자리)
+    let aimed = |x: &Value| {
+        x["ctx"].as_array().is_some_and(|a| {
+            a.iter().all(|b| {
+                let t: Vec<char> = b["text"].as_str().unwrap().chars().collect();
+                b["hits"].as_array().is_some_and(|h| {
+                    !h.is_empty()
+                        && h.iter().all(|r| {
+                            let (s, e) = (r[0].as_u64().unwrap() as usize, r[1].as_u64().unwrap() as usize);
+                            e <= t.len() && t[s..e].iter().collect::<String>().starts_with("[[블록 대상")
+                        })
+                })
+            })
+        })
     };
     ck.check_d(
-        "test_backlink_context: 들어오는 연결에 상대 본문에서 이 노트를 부른 첫 줄(코드 울타리 밖, 별칭, 경로, #번호 포함)을 ctx 로, 부른 줄이 없으면 ctx 없음",
-        ctx(by_name) == Some(json!("- 회의에서 [[문맥 대상#절|이것]] 을 정함"))
-            && ctx(by_path) == Some(json!("볼트에서 [[자료/문맥 별명]] 가져옴"))
-            && ctx(by_num) == Some(json!(format!("번호로 [[#{target}]] 부름")))
-            && ctx(plain) == Some(Value::Null)
-            && got["out"].as_array().unwrap().iter().all(|x| x.get("ctx").is_none()),
+        "test_backlink_blocks: 제목 줄은 그 줄만, 문단은 빈 줄과 제목 사이 덩어리, 목록 항목은 하위 항목까지, 코드 울타리 안은 건너뛰고, \
+         같은 블록은 한 번, 3곳까지 주고 ctx_count 는 모든 곳의 수",
+        texts
+            == [
+                json!("# 머리 [[블록 대상]]"),
+                json!("첫 문단 한 줄\n둘째 줄 [[블록 대상]] 있음"),
+                json!("- 위 항목 [[블록 대상]]\n  - 아래 [[블록 대상]]\n    - 더 아래"),
+            ]
+            && ctx(many)["ctx"][2]["hits"] == json!([[7, 16], [24, 33]])
+            && ctx(many)["ctx_count"] == json!(5)
+            && aimed(&ctx(many)),
+        &got,
+    );
+    let t = ctx(far)["ctx"][0]["text"].as_str().unwrap_or("").to_owned();
+    ck.check_d(
+        "test_backlink_blocks: 300자가 넘는 블록은 부른 곳을 가운데 두고 잘라 앞뒤에 말줄임표",
+        t.starts_with('…') && t.ends_with('…') && t.chars().count() == 302 && t.contains(" [[블록 대상]] ") && aimed(&ctx(far)),
+        &got,
+    );
+}
+
+fn test_backlink_block_edges(c: &Core, ck: &mut Checks) {
+    let target = id(&o(c, "note", "가장자리 대상", json!({})));
+    let r = "[[가장자리 대상]]";
+    let note = |title: &str, body: String| id(&o(c, "note", title, json!({"body": body})));
+    let crlf = note("가장자리 CRLF", format!("첫 줄 {r}\r\n둘째 줄\r\n\r\n딴 문단\r\n"));
+    let tab_blank = note("가장자리 탭 빈 줄", format!("가 {r}\n\t \n나"));
+    let tab_child = note("가장자리 탭 하위", format!("  - 부모 {r}\n\t- 자식\n- 다른"));
+    let tab_parent = note("가장자리 탭 부모", format!("\t- 탭 부모 {r}\n  - 두 칸은 더 얕음\n\t\t- 더 깊음"));
+    let emoji = note("가장자리 이모지", format!("👍🏽 {r} 좋아"));
+    let rule = note("가장자리 수평선", format!("앞 문단\n---\n뒤 문단 {r}"));
+    let first = note("가장자리 앞 부름", format!("{r} {} {r} {}", "가".repeat(400), "나".repeat(400)));
+    let both = note("가장자리 둘 부름", format!("{} {r} 다 {r} {}", "가".repeat(400), "나".repeat(400)));
+    let got = c.call(&format!("select core.links_of({target})"));
+    let ctx = |from: i64| got["in"].as_array().unwrap().iter().find(|x| x["item"]["id"] == json!(from)).cloned().unwrap_or(Value::Null);
+    let text = |from: i64| ctx(from)["ctx"][0]["text"].clone();
+    let hits = |from: i64| ctx(from)["ctx"][0]["hits"].clone();
+    let sliced = |from: i64| -> Vec<String> {
+        let t: Vec<char> = text(from).as_str().unwrap_or("").chars().collect();
+        hits(from)
+            .as_array()
+            .map(|h| h.iter().map(|x| t[x[0].as_u64().unwrap() as usize..x[1].as_u64().unwrap() as usize].iter().collect()).collect())
+            .unwrap_or_default()
+    };
+    ck.check_d(
+        "test_backlink_block_edges: CRLF 의 \\r 은 떼고 빈 줄로 문단을 나누며, 탭과 빈칸만 있는 줄도 빈 줄이다",
+        text(crlf) == json!(format!("첫 줄 {r}\n둘째 줄")) && hits(crlf) == json!([[4, 15]]) && text(tab_blank) == json!(format!("가 {r}")),
+        &got,
+    );
+    ck.check_d(
+        "test_backlink_block_edges: 탭 들여쓰기는 화면(mdhtml tab_width)처럼 4칸 탭 자리로 센다",
+        text(tab_child) == json!(format!("  - 부모 {r}\n\t- 자식"))
+            && text(tab_parent) == json!(format!("\t- 탭 부모 {r}"))
+            && ctx(tab_parent)["ctx_count"] == json!(1),
+        &got,
+    );
+    ck.check_d(
+        "test_backlink_block_edges: 이모지(두 글자짜리 포함) 뒤의 자리도 글자 수로 맞고, 수평선은 문단을 나눈다",
+        hits(emoji) == json!([[3, 14]]) && sliced(emoji) == [r] && text(rule) == json!(format!("뒤 문단 {r}")),
+        &got,
+    );
+    ck.check_d(
+        "test_backlink_block_edges: 300자가 넘는 블록은 처음 부른 곳 둘레만 남기고, 잘린 창 밖의 부른 곳은 hits 에서 뺀다. 창 안이면 둘 다",
+        hits(first) == json!([[0, 11]])
+            && text(first).as_str().is_some_and(|t| t.chars().count() == 301 && !t.starts_with('…') && t.ends_with('…'))
+            && sliced(both) == [r, r],
         &got,
     );
 }
@@ -1381,6 +1479,8 @@ fn foundation_db() {
         ("test_archived_project_keeps_items_in_day_view", test_archived_project_keeps_items_in_day_view),
         ("test_links_of_both_directions", test_links_of_both_directions),
         ("test_backlink_context", test_backlink_context),
+        ("test_backlink_blocks", test_backlink_blocks),
+        ("test_backlink_block_edges", test_backlink_block_edges),
         ("test_today_renders_with_projects", test_today_renders_with_projects),
         ("test_helpers_need_gate", test_helpers_need_gate),
         ("test_type_change_checks_current_status", test_type_change_checks_current_status),

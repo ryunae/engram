@@ -1107,7 +1107,10 @@ details.umen .uhead{display:flex;align-items:center;justify-content:space-betwee
 details.umen .uhead>a{overflow-wrap:anywhere}
 details.umen .uhead>button{flex:none}
 details.umen>p.said:empty{display:none}
-li>.ctx{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:2px;font-size:var(--fs-s);color:var(--text-2);overflow-wrap:anywhere}
+li>.ctx{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin-top:2px;font-size:var(--fs-s);color:var(--text-2);overflow-wrap:anywhere;white-space:pre-line}
+/* 백링크 블록에서 이 노트를 부른 [[ ]] 자리. 부른 곳이 3곳보다 많으면 "외 N곳" */
+li>.ctx mark{background:var(--warn-bg);color:inherit;border-radius:var(--r-xs)}
+li>.ctxmore{display:block;margin-top:2px;font-size:var(--fs-s)}
 form.iedit.doc>.said:empty{display:none}
 .doc .val.md,form.iedit.doc .docbody>textarea{font-size:var(--fs-read);line-height:var(--lh-read)}
 form.iedit.doc .docbody>textarea{display:block;width:calc(100% + 1.4em);max-width:none;min-height:8em;margin:0 -.7em;padding:.3em .7em;border:1px solid transparent;border-radius:var(--r-m);background:var(--fill-1);resize:none;overflow:hidden}

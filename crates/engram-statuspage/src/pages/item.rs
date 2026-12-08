@@ -39,15 +39,68 @@ pub fn link_li(x: &Value, arrow: &str) -> R<String> {
     let it = at(x, "item")?;
     let kind = at(it, "kind")?;
     let target = if is(kind, "project") { project_link(at(it, "id")?, at(it, "title")?)? } else { item_a(it)? };
-    // 들어오는 연결에는 상대 본문에서 이 항목을 부른 줄(DB links_of 의 ctx)을 마크다운 표기를 뗀 글로 한 줄 붙인다
-    let ctx = match get(x, "ctx")? {
-        Value::Str(line) => {
-            let plain = mdhtml::plain_line(&mdhtml::wiki_plain(line));
-            if plain.is_empty() { String::new() } else { format!(r#"<span class="ctx">{}</span>"#, e(&plain)) }
+    // 들어오는 연결에는 상대 본문에서 이 항목을 부른 블록들(DB links_of 의 ctx, 앞 3곳)을 마크다운 표기를 뗀 글로 붙이고
+    // 부른 [[ ]] 는 <mark> 로 칠한다. 더 있으면 "외 N곳"
+    let mut ctx = String::new();
+    if let Value::List(blocks) = get(x, "ctx")? {
+        for b in blocks {
+            let plain = backlink_block(b)?;
+            if !plain.is_empty() {
+                ctx += &format!(r#"<span class="ctx">{plain}</span>"#);
+            }
         }
-        _ => String::new(),
-    };
+        if let Value::Int(all) = get(x, "ctx_count")?
+            && let Ok(all) = all.parse::<usize>()
+            && all > blocks.len()
+            && !ctx.is_empty()
+        {
+            ctx += &format!(r#"<span class="ctxmore m">외 {}곳</span>"#, all - blocks.len());
+        }
+    }
     Ok(format!(r#"<li>{} {arrow} {target} <span class="m">{}</span>{ctx}</li>"#, es(x, "label")?, cli::kind_word(kind)?))
+}
+
+/// 백링크 블록 하나(`{text, hits}`)를 줄마다 표기를 뗀 글로. 부른 자리(`hits`, 글자 위치)는 표식 글자로 감싸 표기를 뗀 뒤
+/// `<mark>` 로 바꾼다. 표식이 짝이 안 맞거나 자리가 글 밖이면 칠하지 않고 글만 둔다.
+fn backlink_block(b: &Value) -> R<String> {
+    const OPEN: char = '\u{e000}';
+    const SHUT: char = '\u{e001}';
+    // 글이 없는 블록(옛 모양이나 깨진 값)은 화면 전체를 멈추지 않고 건너뛴다
+    let Ok(Value::Str(text)) = get(b, "text") else { return Ok(String::new()) };
+    let text: Vec<char> = text.chars().filter(|c| *c != OPEN && *c != SHUT).collect();
+    let mut cut: Vec<(usize, char)> = Vec::new();
+    if let Value::List(hits) = get(b, "hits")? {
+        for h in hits {
+            if let Value::List(r) = h
+                && let [Value::Int(s), Value::Int(e)] = r.as_slice()
+                && let (Ok(s), Ok(e)) = (s.parse::<usize>(), e.parse::<usize>())
+                && s < e
+                && e <= text.len()
+            {
+                cut.extend([(s, OPEN), (e, SHUT)]);
+            }
+        }
+    }
+    cut.sort_by_key(|(at, c)| (*at, *c == OPEN));
+    let mut raw = String::new();
+    let mut k = 0;
+    for (i, c) in text.iter().enumerate() {
+        while k < cut.len() && cut[k].0 == i {
+            raw.push(cut[k].1);
+            k += 1;
+        }
+        raw.push(*c);
+    }
+    raw.extend(cut[k..].iter().map(|x| x.1));
+    let lines: Vec<String> =
+        raw.split('\n').map(|l| mdhtml::plain_line(&mdhtml::wiki_plain(l))).filter(|l| !l.trim_matches([OPEN, SHUT]).is_empty()).collect();
+    let plain = e(&lines.join("\n"));
+    let mut depth = 0i32;
+    let fair = plain.chars().all(|c| {
+        depth += (c == OPEN) as i32 - (c == SHUT) as i32;
+        (0..=1).contains(&depth)
+    }) && depth == 0;
+    Ok(if fair { plain.replace(OPEN, "<mark>").replace(SHUT, "</mark>") } else { plain.replace([OPEN, SHUT], "") })
 }
 
 pub fn shown_links<'a>(links: &'a Value, skip: &[&Value]) -> R<Vec<(&'a Value, &'static str)>> {
@@ -772,6 +825,57 @@ mod tests {
 
     fn p(src: &str) -> Value {
         json::loads(src).unwrap()
+    }
+
+    fn back(ctx: &str) -> Value {
+        p(&format!(
+            r#"{{"id": 9, "kind": "mention", "label": "언급됨", "props": {{}}, {ctx}
+                 "item": {{"id": 7, "kind": "note", "title": "부른 노트", "status": "active", "aliases": []}}}}"#
+        ))
+    }
+
+    #[test]
+    fn backlink_blocks_mark_the_call_and_escape() {
+        let got = link_li(
+            &back(r#""ctx": [{"text": "<b>&</b> 회의에서 [[회고#하나|이것]] 을 **정함**", "hits": [[14, 26]]}], "ctx_count": 1,"#),
+            "&lt;-",
+        )
+        .unwrap();
+        assert!(got.contains(r#"<span class="ctx">&lt;b&gt;&amp;&lt;/b&gt; 회의에서 <mark>이것</mark> 을 정함</span>"#), "{got}");
+        assert!(!got.contains("ctxmore"), "{got}");
+    }
+
+    #[test]
+    fn backlink_blocks_group_under_the_note_with_more_count() {
+        let ctx = r#""ctx": [{"text": "- 위 [[대상]]\n  - 아래 **굵게**", "hits": [[4, 10]]}, {"text": "…가가 [[대상|별칭]] 나…", "hits": [[4, 13]]}], "ctx_count": 5,"#;
+        let got = link_li(&back(ctx), "&lt;-").unwrap();
+        assert_eq!(
+            got,
+            "<li>언급됨 &lt;- <a href=\"/item/7\">부른 노트</a> <span class=\"m\">메모</span>\
+             <span class=\"ctx\">위 <mark>대상</mark>\n아래 굵게</span><span class=\"ctx\">…가가 <mark>별칭</mark> 나…</span>\
+             <span class=\"ctxmore m\">외 3곳</span></li>"
+        );
+    }
+
+    #[test]
+    fn backlink_without_blocks_or_with_bad_hits_stays_plain() {
+        for ctx in ["", r#""ctx": [],"#, r#""ctx": null, "ctx_count": 0,"#] {
+            let got = link_li(&back(ctx), "&lt;-").unwrap();
+            assert!(!got.contains("ctx"), "{got}");
+        }
+        // 글에 든 표식 글자는 지우고, 자리가 글 밖이면 표시 없이 글만
+        let got =
+            link_li(&back("\"ctx\": [{\"text\": \"앞\u{e000}[[대상]]\u{e001} 뒤\", \"hits\": [[1, 99]]}], \"ctx_count\": 1,"), "&lt;-")
+                .unwrap();
+        assert!(got.contains(r#"<span class="ctx">앞대상 뒤</span>"#), "{got}");
+    }
+
+    #[test]
+    fn backlink_block_without_text_is_skipped() {
+        let got =
+            link_li(&back(r#""ctx": [{"text": null, "hits": []}, {"text": "가 [[대상]]", "hits": [[2, 8]]}], "ctx_count": 2,"#), "&lt;-")
+                .unwrap();
+        assert!(got.ends_with(r#"<span class="m">메모</span><span class="ctx">가 <mark>대상</mark></span></li>"#), "{got}");
     }
 
     #[test]

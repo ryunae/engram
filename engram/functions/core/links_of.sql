@@ -12,9 +12,10 @@ AS $function$
                                                                 -- 본문의 [[별칭]]·[[옛 제목]] 도 화면에서 링크가 되게(item.rs wiki_targets)
                                                                 'aliases', (select coalesce(jsonb_agg(a.alias order by a.alias collate "C"), '[]')
                                                                               from core.aliases a where a.item_id = i.id)))
-                 -- 들어오는 연결은 상대 본문에서 이 항목을 부르는 줄(백링크 문맥). 그런 줄이 없으면 ctx 가 없다
+                 -- 들어오는 연결은 상대 본문에서 이 항목을 부르는 블록들(백링크 문맥, 앞 3곳)과 모든 곳의 수. 그런 곳이 없으면 둘 다 없다
                  || case when l.to_id = p_id then coalesce(
-                      (select jsonb_build_object('ctx', c) from core.ref_line(i.body, p_id, me.names) c where c is not null), '{}') else '{}' end as v
+                      (select jsonb_build_object('ctx', r -> 'blocks', 'ctx_count', r -> 'count')
+                         from core.ref_blocks(i.body, p_id, me.names) r where r is not null), '{}') else '{}' end as v
             from (select array(select x from (select title from core.items where id = p_id
                                                union all select alias from core.aliases where item_id = p_id) n(x)
                                 where x is not null and x <> '') as names) me
