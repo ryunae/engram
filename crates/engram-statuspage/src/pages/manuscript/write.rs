@@ -728,9 +728,10 @@ fn snap_compare(w: &W<'_>, it: &Value, s: &Value, list: &Value) -> R<String> {
     };
     let back = href(w.root, w.at, "text");
     let pieces = items(at(s, "pieces")?)?;
+    let marks = get(s, "marks")?;
     let rows = match get(s, "before_text")? {
-        Value::Str(before) => diff_rows(before, pieces, get(s, "marks")?, false)?,
-        _ => pieces.iter().enumerate().map(|(k, p)| piece_row(p, marks_at(get(s, "marks")?, k), false)).collect::<R<String>>()?,
+        Value::Str(before) => diff_rows(before, pieces, marks, false)?,
+        _ => pieces.iter().enumerate().map(|(k, p)| piece_row(p, marks_at(marks, k), false)).collect::<R<String>>()?,
     };
     let same = pieces.is_empty();
     let acts = match (two, same) {

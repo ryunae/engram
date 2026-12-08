@@ -176,6 +176,31 @@ mod tests {
     }
 
     #[test]
+    fn multi_line_marks_cut_across_newlines() {
+        // API 가 2줄 → 2줄 조각에 주는 모양: 위치는 "\n" 으로 이은 조각 글에서 센다. 둘째 줄은 거의 다 바뀌어 줄 전체가 한 범위다
+        let got = piece_row(
+            &p(r#"{"n": 1, "line": 1, "removed": 2, "added": 2, "before": "민수가 왔다\n비가 내렸다", "after": "민수는 왔다\n눈부신 아침!"}"#),
+            &p(r#"{"before": [[2, 3], [7, 13]], "after": [[2, 3], [7, 14]]}"#),
+            false,
+        )
+        .unwrap();
+        assert!(got.contains("<div class=\"ctext cold cw\">민수<mark>가</mark> 왔다\n<mark>비가 내렸다</mark></div>"), "{got}");
+        assert!(got.contains("<div class=\"ctext cnew cw\">민수<mark>는</mark> 왔다\n<mark>눈부신 아침!</mark></div>"), "{got}");
+    }
+
+    #[test]
+    fn blank_side_keeps_blank_line_label() {
+        let got = piece_row(
+            &p(r#"{"n": 1, "line": 1, "removed": 1, "added": 1, "before": "   ", "after": "가 "}"#),
+            &p(r#"{"before": [[0, 3]], "after": [[0, 1]]}"#),
+            false,
+        )
+        .unwrap();
+        assert!(got.contains(r#"<div class="ctext cold"><span class="m">빈 줄 1</span></div>"#), "{got}");
+        assert!(got.contains(r#"<div class="ctext cnew cw"><mark>가</mark> </div>"#), "{got}");
+    }
+
+    #[test]
     fn diff_rows_takes_marks_beside_pieces() {
         let pieces = [
             p(r#"{"n": 1, "line": 2, "removed": 1, "added": 1, "before": "민수가 왔다", "after": "민수는 왔다"}"#),

@@ -55,8 +55,12 @@ pub(crate) fn pieces<'a>(before: &'a str, after: &'a str) -> Vec<Piece<'a>> {
     out
 }
 
-/// 줄 안에서 이보다 많이 바뀌면(글자 비율) 줄 전체가 바뀐 것으로 본다.
-const REWRITE: f64 = 0.7;
+/// 줄 안에서 이보다 많이 바뀌면(글자 비율 `REWRITE_IN / REWRITE_OF`, 70%) 줄 전체가 바뀐 것으로 본다.
+const REWRITE_IN: usize = 7;
+const REWRITE_OF: usize = 10;
+
+/// 한 응답(`marks_json` 한 번)에서 줄 안 비교에 쓰는 표 칸의 합의 끝. 다 쓰면 남은 줄은 줄 전체로 그린다.
+const MARK_CELLS: usize = 2 * DIFF_CELLS;
 
 /// 한글 음절, 한자, 가나는 한 글자가 한 토큰이다. 조사 하나, 어미 하나가 바뀐 것만 보이게 한다.
 fn syllable(c: char) -> bool {
@@ -98,7 +102,7 @@ fn tokens(cs: &[char]) -> Vec<(usize, usize)> {
         if let Some(last) = out.last_mut() {
             let prev = cs[i - 1];
             let flag = regional(c) && last.1 - last.0 == 1 && regional(prev);
-            if (joins(c) && kind != Kind::Space) || prev == '\u{200d}' || flag || (kind == last.2 && kind != Kind::One) {
+            if (kind != Kind::Space && (joins(c) || prev == '\u{200d}')) || flag || (kind == last.2 && kind != Kind::One) {
                 last.1 = i + 1;
                 continue;
             }
@@ -125,30 +129,38 @@ fn spans(tok: &[(usize, usize)], kept: &[bool]) -> Vec<(usize, usize)> {
 
 /// 한 줄 안에서 바뀐 범위(글자 위치, 끝 제외). `(앞 줄의 범위, 뒤 줄의 범위)`.
 /// 줄의 70% 넘게 바뀌었거나, 한쪽이 비었거나, 계산이 너무 크면 `None`(줄 전체가 바뀐 것으로 본다).
-pub(crate) fn line_marks(before: &str, after: &str) -> Option<Marks> {
+pub(crate) fn line_marks(before: &str, after: &str, budget: &mut usize) -> Option<Marks> {
     let (x, y): (Vec<char>, Vec<char>) = (before.chars().collect(), after.chars().collect());
     if x.is_empty() || y.is_empty() {
         return None;
     }
     let (tx, ty) = (tokens(&x), tokens(&y));
-    let (n, m) = (tx.len(), ty.len());
-    if n.saturating_mul(m) > DIFF_CELLS {
-        return None;
-    }
     let a: Vec<&[char]> = tx.iter().map(|&(s, e)| &x[s..e]).collect();
     let b: Vec<&[char]> = ty.iter().map(|&(s, e)| &y[s..e]).collect();
+    // 앞뒤로 같은 토큰은 표 없이 「같음」이다. 긴 문단의 한 글자 고침도 가운데만 표를 채운다
+    let pre = a.iter().zip(&b).take_while(|(p, q)| p == q).count();
+    let suf = a[pre..].iter().rev().zip(b[pre..].iter().rev()).take_while(|(p, q)| p == q).count();
+    let (n, m) = (a.len() - pre - suf, b.len() - pre - suf);
+    let cells = n.saturating_mul(m);
+    if cells > DIFF_CELLS || cells > *budget {
+        return None;
+    }
+    *budget -= cells;
+    let (ma, mb) = (&a[pre..pre + n], &b[pre..pre + m]);
     let w = m + 1;
     let mut t = vec![0u32; (n + 1) * w];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            t[i * w + j] = if a[i] == b[j] { t[(i + 1) * w + j + 1] + 1 } else { t[(i + 1) * w + j].max(t[i * w + j + 1]) };
+            t[i * w + j] = if ma[i] == mb[j] { t[(i + 1) * w + j + 1] + 1 } else { t[(i + 1) * w + j].max(t[i * w + j + 1]) };
         }
     }
-    let (mut ka, mut kb) = (vec![false; n], vec![false; m]);
+    let (mut ka, mut kb) = (vec![true; a.len()], vec![true; b.len()]);
+    ka[pre..pre + n].fill(false);
+    kb[pre..pre + m].fill(false);
     let (mut i, mut j) = (0, 0);
     while i < n && j < m {
-        if a[i] == b[j] {
-            (ka[i], kb[j]) = (true, true);
+        if ma[i] == mb[j] {
+            (ka[pre + i], kb[pre + j]) = (true, true);
             (i, j) = (i + 1, j + 1);
         } else if t[(i + 1) * w + j] >= t[i * w + j + 1] {
             i += 1;
@@ -158,7 +170,8 @@ pub(crate) fn line_marks(before: &str, after: &str) -> Option<Marks> {
     }
     let (sa, sb) = (spans(&tx, &ka), spans(&ty, &kb));
     let changed: usize = sa.iter().chain(&sb).map(|(s, e)| e - s).sum();
-    if changed as f64 > REWRITE * (x.len() + y.len()) as f64 {
+    // 정수로 비교한다. f64 의 0.7 * 180.0 은 125.99999999999999 라 정확히 70% 인 줄을 넘는다고 본다
+    if changed.saturating_mul(REWRITE_OF) > REWRITE_IN.saturating_mul(x.len() + y.len()) {
         return None;
     }
     Some((sa, sb))
@@ -166,16 +179,17 @@ pub(crate) fn line_marks(before: &str, after: &str) -> Option<Marks> {
 
 /// 같은 줄 수로 바뀐 조각은 줄끼리 짝지어 줄 안 범위를 센다. 위치는 조각 글(`\n` 으로 이은 것)의 글자 위치다.
 /// 짝 가운데 하나도 줄 안 범위가 없으면(모두 거의 다시 씀) `None` 이고 화면은 줄 전체를 바뀐 것으로 그린다.
-fn piece_marks(old: &[&str], new: &[&str]) -> Option<Marks> {
+fn piece_marks(old: &[&str], new: &[&str], budget: &mut usize) -> Option<Marks> {
     if old.is_empty() || old.len() != new.len() {
         return None;
     }
     let (mut out, mut any, mut at) = ((Vec::new(), Vec::new()), false, (0, 0));
     for (x, y) in old.iter().zip(new) {
         let (lx, ly) = (x.chars().count(), y.chars().count());
-        let (sx, sy) = match line_marks(x, y) {
+        let (sx, sy) = match line_marks(x, y, budget) {
             Some(got) => {
-                any = true;
+                // 바뀐 곳이 없는 짝(같은 빈칸 줄 등)은 줄 안 강조가 있다고 치지 않는다
+                any |= !(got.0.is_empty() && got.1.is_empty());
                 got
             }
             None => (if lx > 0 { vec![(0, lx)] } else { vec![] }, if ly > 0 { vec![(0, ly)] } else { vec![] }),
@@ -213,7 +227,8 @@ pub(crate) fn marks_json(before: &str, all: &[Piece]) -> Value {
     let list = |v: Vec<(usize, usize)>| {
         Value::List(v.into_iter().map(|(s, e)| Value::List(vec![Value::int(s as i128), Value::int(e as i128)])).collect())
     };
-    let one = |p: &Piece| match piece_marks(&a[p.at..p.at + p.del], &p.add) {
+    let mut budget = MARK_CELLS;
+    let one = |p: &Piece| match piece_marks(&a[p.at..p.at + p.del], &p.add, &mut budget) {
         Some((x, y)) => Value::dict([("before", list(x)), ("after", list(y))]),
         None => Value::Null,
     };
@@ -237,7 +252,13 @@ mod tests {
     }
 
     fn m(b: &str, a: &str) -> Option<Marks> {
-        line_marks(b, a)
+        let mut plenty = usize::MAX;
+        line_marks(b, a, &mut plenty)
+    }
+
+    /// 한글 음절 `n` 개. `from` 부터 차례로 서로 다른 글자다.
+    fn syl(from: u32, n: u32) -> String {
+        (from..from + n).map(|c| char::from_u32(c).unwrap()).collect()
     }
 
     #[test]
@@ -254,11 +275,6 @@ mod tests {
     #[test]
     fn added_words_mark_only_the_new_side() {
         assert_eq!(m("눈이 내렸다.", "밤새 눈이 내렸다."), Some((vec![], vec![(0, 3)])));
-    }
-
-    #[test]
-    fn mostly_rewritten_line_is_whole() {
-        assert_eq!(m("비가 내렸다", "눈부신 아침!"), None);
     }
 
     #[test]
@@ -279,9 +295,75 @@ mod tests {
 
     #[test]
     fn too_long_line_is_whole() {
+        // 양 끝이 달라 앞뒤 같은 글을 떼어도 가운데 토큰이 1003 × 1003 이라 표가 DIFF_CELLS 를 넘는다
+        let b = format!("다{}라", "가".repeat(1001));
+        let a = format!("마{}바", "가".repeat(1001));
+        assert_eq!(m(&b, &a), None);
+    }
+
+    #[test]
+    fn one_fix_in_long_paragraph_is_marked() {
+        // 한 줄짜리 긴 문단에서 한 글자만 고친 것. 앞뒤 같은 글은 표를 만들기 전에 뗀다
         let b = "가".repeat(1001);
         let a = format!("{}나", "가".repeat(1000));
-        assert_eq!(m(&b, &a), None);
+        assert_eq!(m(&b, &a), Some((vec![(1000, 1001)], vec![(1000, 1001)])));
+        let b = format!("{}다{}", "가".repeat(3000), "나".repeat(3000));
+        let a = format!("{}라{}", "가".repeat(3000), "나".repeat(3000));
+        assert_eq!(m(&b, &a), Some((vec![(3000, 3001)], vec![(3000, 3001)])));
+    }
+
+    #[test]
+    fn rewrite_boundary_is_seventy_percent() {
+        // 바뀐 글자 / 양쪽 글자 합. 70% 까지는 줄 안 강조, 넘으면 줄 전체
+        let near = |common: u32, left: u32, right: u32| {
+            let head = syl(0xAC00, common);
+            m(&format!("{head}{}", syl(0xB000, left)), &format!("{head}{}", syl(0xC000, right)))
+        };
+        assert!(near(2, 5, 4).is_some(), "9/13 = 69.2%");
+        assert!(near(3, 7, 7).is_some(), "14/20 = 70%");
+        assert!(near(27, 63, 63).is_some(), "126/180 = 70% (0.7 * 180.0 은 f64 에서 125.99999999999999)");
+        assert_eq!(near(3, 7, 8), None, "15/21 = 71.4%");
+        assert_eq!(near(27, 63, 64), None, "127/181 = 70.2%");
+    }
+
+    #[test]
+    fn piece_marks_share_one_cell_budget() {
+        // 줄마다 가운데가 600 × 600 = 360000 칸이다. 예산 500000 이면 첫 줄만 줄 안으로 세고 둘째 줄은 줄 전체다
+        let line = |l: char, r: char| format!("{l}{}{r}", "가".repeat(598));
+        let (b1, b2, a1, a2) = (line('다', '라'), line('마', '바'), line('사', '아'), line('자', '차'));
+        let mut budget = 500_000;
+        let got = piece_marks(&[&b1, &b2], &[&a1, &a2], &mut budget);
+        assert_eq!(got, Some((vec![(0, 1), (599, 600), (601, 1201)], vec![(0, 1), (599, 600), (601, 1201)])));
+        assert_eq!(budget, 500_000 - 360_000);
+        // 처음부터 모자라면 계산하지 않고 null
+        assert_eq!(piece_marks(&[&b1], &[&a1], &mut 1000), None);
+    }
+
+    #[test]
+    fn unchanged_pair_alone_does_not_turn_on_marks() {
+        // 다른 줄은 다 다시 썼고 같은 빈칸 줄만 짝이 맞으면 조각 전체를 줄 단위로 그린다
+        let mut plenty = usize::MAX;
+        assert_eq!(piece_marks(&["비가 내렸다", "  "], &["눈부신 아침!", "  "], &mut plenty), None);
+    }
+
+    #[test]
+    fn mostly_rewritten_line_is_whole() {
+        assert_eq!(m("비가 내렸다", "눈부신 아침!"), None);
+    }
+
+    #[test]
+    fn zwj_does_not_swallow_a_following_space() {
+        // ZWJ 다음 글자는 앞 토큰에 붙지만 빈칸은 붙이지 않는다
+        assert_eq!(m("가\u{200d} 나다라마", "가\u{200d}  나다라마"), Some((vec![(2, 3)], vec![(2, 4)])));
+    }
+
+    #[test]
+    fn decomposed_hangul_and_flags_stay_whole() {
+        // 풀어 쓴(NFD) 한글 한 음절: 초성 + 중성 + 종성. 각 → 낙
+        assert_eq!(m("한 \u{1100}\u{1161}\u{11a8} 끝", "한 \u{1102}\u{1161}\u{11a8} 끝"), Some((vec![(2, 5)], vec![(2, 5)])));
+        // 국기는 지역 글자 두 개가 한 덩어리, 이어 붙은 국기는 두 개씩 나뉜다
+        assert_eq!(m("🇰🇷 여행 계획", "🇺🇸 여행 계획"), Some((vec![(0, 2)], vec![(0, 2)])));
+        assert_eq!(m("🇰🇷🇺🇸 회의 메모", "🇰🇷🇯🇵 회의 메모"), Some((vec![(2, 4)], vec![(2, 4)])));
     }
 
     #[test]

@@ -674,7 +674,11 @@ fn test_proposals(c: &mut Checks, w: &W, k: &Book) {
             && w.get(&format!("/ms/proposal?id={pid}&full=1")).1["proposed_text"] == proposed,
         &got,
     );
-    c.check_d("P3b 제안 읽기의 marks 는 pieces 와 같은 수다", got["marks"].as_array().is_some_and(|a| a.len() == 2), &got);
+    c.check_d(
+        "P3b 제안 읽기의 marks 는 pieces 와 같은 차례다. 첫 줄은 더한 「놀랄 만큼 」만, 새로 이은 줄은 null",
+        got["marks"] == json!([{"before": [], "after": [[4, 10]]}, null]),
+        &got,
+    );
     let (st, b) = w.post("/ms/proposal", json!({"id": s2, "expected_version": v, "text": before["body"]}));
     c.check_d("P4 지금 글과 같은 제안은 400", st == 400 && b["error"] == "invalid_change", &b);
     let (st, b) =
