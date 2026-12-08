@@ -815,10 +815,31 @@ fn note_def(line: &str) -> Option<(&str, &str)> {
     (!name.is_empty() && !name.contains(|c: char| c == ']' || py::is_space(c))).then_some((name, py::strip(text)))
 }
 
-/// 본문에서 부르는 각주 정의 줄을 빈 줄로 바꿔(줄 번호는 그대로) 정의를 모은다. 울타리 안 줄과 아무도 안 부르는 정의는 둔다.
+/// 한 줄에서 코드(`` `…` ``) 밖, 탈출(`\[`)이 아닌 각주 부름의 이름들.
+fn note_calls(line: &str, out: &mut Vec<String>) {
+    let t: Vec<char> = line.chars().collect();
+    let mut i = 0;
+    while i < t.len() {
+        i = match t[i] {
+            '\\' if t.get(i + 1).is_some_and(char::is_ascii_punctuation) => i + 2,
+            '`' => code(&t, i).map_or(i + 1, |(_, q)| q),
+            '[' if has(&t, i + 1, '^') => {
+                let q = run(&t, i + 2, |c| c != ']' && !py::is_space(c));
+                if q > i + 2 && has(&t, q, ']') {
+                    out.push(text_of(&t[i + 2..q]));
+                }
+                i + 2
+            }
+            _ => i + 1,
+        };
+    }
+}
+
+/// 본문에서 부르는 각주 정의 줄을 빈 줄로 바꿔(줄 번호는 그대로) 정의를 모은다.
+/// 울타리 안 줄, 그리고 울타리·코드 안이나 탈출한 부름뿐인 정의는 글자 그대로 둔다.
 fn take_notes(lines: &mut [String], fence: Option<Fence>) -> IndexMap<String, String> {
     let mut open = fence;
-    let mut found = Vec::new();
+    let (mut found, mut calls) = (Vec::new(), Vec::new());
     for (n, line) in lines.iter().enumerate() {
         let (kind, at, m) = classify(line, 0);
         if kind == Kind::Fence {
@@ -831,13 +852,13 @@ fn take_notes(lines: &mut [String], fence: Option<Fence>) -> IndexMap<String, St
             && let Some((name, _)) = note_def(line)
         {
             found.push((n, name.to_owned()));
+        } else if open.is_none() {
+            note_calls(line, &mut calls);
         }
     }
-    let rest =
-        lines.iter().enumerate().filter(|(n, _)| !found.iter().any(|f| f.0 == *n)).map(|(_, l)| l.as_str()).collect::<Vec<_>>().join("\n");
     let mut defs: IndexMap<String, String> = IndexMap::new();
     for (n, name) in found {
-        if !rest.contains(&format!("[^{name}]")) {
+        if !calls.contains(&name) {
             continue;
         }
         let text = note_def(&lines[n]).map_or("", |d| d.1).to_owned();
@@ -849,7 +870,7 @@ fn take_notes(lines: &mut [String], fence: Option<Fence>) -> IndexMap<String, St
 }
 
 /// 각주를 모아 그린다. `body` 가 본문을 그리는 동안 부른 각주에 번호가 붙고, 본문 끝에 번호 차례로 목록을 단다.
-/// 빈 줄로 바꾼 정의를 부른 자리가 코드 안뿐이면 번호 뒤에 돌아가기 링크 없이 붙인다(글을 잃지 않게).
+/// 그리는 쪽이 부름으로 읽지 않은 정의(`[[^이름]]` 처럼 다른 표기 안)는 돌아가기 링크 없이 붙인다(글을 잃지 않게).
 fn with_notes(mut lines: Vec<String>, fence: Option<Fence>, wiki: Wiki<'_>, body: impl FnOnce(&[String]) -> String) -> String {
     let defs = take_notes(&mut lines, fence);
     if defs.is_empty() {
@@ -992,7 +1013,8 @@ fn image(t: &[char]) -> Option<String> {
     }
     // `![설명|300]`, `![설명|50%]`: 마지막 `|` 뒤는 너비다. 받을 수 없는 값이면 크기만 버린다
     let mut width = String::new();
-    if let Some(bar) = alt.iter().rposition(|&c| c == '|') {
+    // 표처럼 `\|` 는 세로줄 탈출이다. 크기를 가르지 않고 설명에는 `|` 로 남는다
+    if let Some(bar) = (0..alt.len()).rev().find(|&k| alt[k] == '|' && (k == 0 || alt[k - 1] != '\\')) {
         let size = text_of(&alt[bar + 1..]);
         let (num, max) = size.strip_suffix('%').map_or((size.as_str(), 2000), |n| (n, 100));
         if (1..=4).contains(&num.len()) && num.bytes().all(|b| b.is_ascii_digit()) && (1..=max).contains(&num.parse::<u32>().unwrap_or(0)) {
@@ -1000,7 +1022,7 @@ fn image(t: &[char]) -> Option<String> {
         }
         alt = &alt[..bar];
     }
-    Some(format!("<img src=\"/img/{}\" alt=\"{}\"{width} loading=\"lazy\">", text_of(id), esc(alt)))
+    Some(format!("<img src=\"/img/{}\" alt=\"{}\"{width} loading=\"lazy\">", text_of(id), esc(alt).replace("\\|", "|")))
 }
 
 fn token_html(t: &[char], tok: Tok, from: usize, to: usize, wiki: Wiki<'_>) -> String {
@@ -1621,6 +1643,8 @@ mod tests {
         }
         assert_eq!(md("![<b>\"|300](/img/1)"), img("&lt;b&gt;&quot;", " width=\"300\""));
         assert_eq!(md("![가|나|40](/img/1)"), img("가|나", " width=\"40\""));
+        // 표처럼 `\|` 는 세로줄 탈출이다. 크기가 아니다
+        assert_eq!(md("![가\\|300](/img/1)"), img("가|300", ""));
         assert_eq!(md("![고양이](/img/1)"), img("고양이", ""));
         // 바깥 주소는 크기가 있어도 그리지 않는다
         assert_eq!(md("![고양이|300](https://x.example/a.png)"), "<p>![고양이|300](https://x.example/a.png)</p>");
@@ -1664,6 +1688,12 @@ mod tests {
         assert_eq!(md("가[^a]\n\n[^a]: 하나\n[^a]: 둘"), format!("<p>가{}</p>{}", note_ref(1, "1"), notes(&["하나 둘"])));
         // 이름과 설명은 이스케이프한다. 번호만 보인다
         assert_eq!(md("가[^<b>]\n\n[^<b>]: <i>설명</i>"), format!("<p>가{}</p>{}", note_ref(1, "1"), notes(&["&lt;i&gt;설명&lt;/i&gt;"])));
+        // 코드 안이거나 탈출한 부름뿐이면 정의를 가져가지 않는다(정의 줄은 글자 그대로)
+        assert_eq!(md("```\n[^a]\n```\n\n[^a]: 설명"), "<pre><code>[^a]</code></pre><p>[^a]: 설명</p>");
+        assert_eq!(md("`[^a]`\n\n[^a]: 설명"), "<p><code>[^a]</code></p><p>[^a]: 설명</p>");
+        assert_eq!(md("글 \\[^a]\n\n[^a]: 설명"), "<p>글 [^a]</p><p>[^a]: 설명</p>");
+        // 진짜 부름이 하나라도 있으면 각주다
+        assert_eq!(md("`[^a]` 가[^a]\n\n[^a]: 설명"), format!("<p><code>[^a]</code> 가{}</p>{}", note_ref(1, "1"), notes(&["설명"])));
         // 설명 안의 각주 부름은 각주가 되지 않는다
         assert_eq!(md("가[^a]\n\n[^a]: 또[^a]"), format!("<p>가{}</p>{}", note_ref(1, "1"), notes(&["또[^a]"])));
     }

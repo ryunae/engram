@@ -37,10 +37,9 @@ a{color:var(--link);text-underline-offset:3px}
 .md table{border-collapse:collapse;font-size:var(--fs-m);line-height:var(--lh-body)}
 .md :is(td,th){border:1px solid var(--line-1);padding:.3em .6em;text-align:left;vertical-align:top;overflow-wrap:normal}
 .md th{background:var(--fill-1);font-weight:600}
-.md mark{background:var(--warn-bg);color:inherit}
+.md mark{background:var(--warn-bg);color:inherit;border-radius:var(--r-xs);padding:0 .1em}
 @media (min-width:768px){main.share{padding:var(--sp-6) var(--sp-5)}}
 @media (min-width:1200px){main.share{padding-top:48px}}
-.md mark{background:var(--warn-bg);color:inherit;border-radius:var(--r-xs);padding:0 .1em}
 .md sup.fnref{line-height:0}
 .md sup.fnref a,.md a.fnback{text-decoration:none}
 .md section.fns{margin-top:1.2em;padding-top:.4em;border-top:1px solid var(--line-2);font-size:var(--fs-m);color:var(--text-2)}
