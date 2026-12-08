@@ -113,18 +113,26 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
         ))
 }
 
-/// 노트 본문의 `[[이름]]` 중 가리키는 곳이 없는 이름. 누르면 본문의 없는 링크와 같이 `/open?name=` 으로 간다.
+/// 노트 본문의 `[[이름]]` 중 가리키는 곳이 없는 이름과, 노트는 있는데 절이 없는 `[[노트#절]]`.
+/// 이름은 누르면 본문의 없는 링크와 같이 `/open?name=` 으로, 절은 그 노트(절 없이)로 간다.
 /// `#번호` 는 글자만 낸다. `/open` 이 빈 이름의 새 노트로 보내기 때문이다. 부른 노트 링크는 그대로다.
 fn dangling_fold(data: &Value) -> R<String> {
-    let Value::List(rows) = get(data, "dangling")? else { return Ok(String::new()) };
+    let mut rows = match get(data, "dangling")? {
+        Value::List(rows) => rows.clone(),
+        _ => Vec::new(),
+    };
+    rows.extend(missing_sections(get(data, "sections")?)?);
     if rows.is_empty() {
         return Ok(String::new());
     }
     let mut lines = String::new();
-    for row in rows {
+    for row in &rows {
         let name = s_of(at(row, "name")?)?;
         let hash_id = name.strip_prefix('#').is_some_and(|rest| (1..=18).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_digit()));
-        let label = if hash_id {
+        let target = get(row, "target")?;
+        let label = if truthy(target) {
+            format!(r#"<a href="/item/{}">{}</a>"#, e(&str_of(target)), e(name))
+        } else if hash_id {
             e(name)
         } else {
             let href = format!("/open?{}", engram_core::py::urlencode(&[("name", name)]));
@@ -142,6 +150,44 @@ fn dangling_fold(data: &Value) -> R<String> {
         lines.push_str(&format!(r#"<li>{label} <span class="m">{n}</span>{links}{more}</li>"#));
     }
     Ok(format!(r#"<details class="dangle"><summary>끊긴 링크 {}</summary><ul>{lines}</ul></details>"#, rows.len()))
+}
+
+/// `core.section_refs` 가 준 `[[노트#절]]` 가운데 대상 노트에 그 절 제목이 없는 것. 끊긴 링크 줄 꼴(`name`, `n`, `items`, `target`).
+/// 제목 id 는 노트 화면과 같은 길로 만든다: 첫 줄 「# 제목」을 빼고(`without_title_line`) `render_doc` 이 단 id.
+/// ponytail: 여러 쪽으로 나뉜 긴 본문도 통째로 본다. 둘째 쪽부터의 같은 제목 `-2` 접미가 화면과 어긋날 수 있다.
+fn missing_sections(got: &Value) -> R<Vec<Value>> {
+    if !matches!(got, Value::Dict(_)) {
+        return Ok(Vec::new());
+    }
+    let (Value::List(refs), Value::List(targets)) = (get(got, "refs")?, get(got, "targets")?) else { return Ok(Vec::new()) };
+    let mut ids: IndexMap<String, IndexSet<String>> = IndexMap::new();
+    for t in targets {
+        let body = str_or(get(t, "body")?);
+        let shown =
+            if is(get(t, "kind")?, "note") { mdhtml::without_title_line(&body, &str_or(get(t, "title")?)) } else { body.as_str().into() };
+        let heads = mdhtml::render_doc(&shown, None, false, false).1;
+        ids.insert(str_of(at(t, "id")?), heads.into_iter().map(|h| h.id).collect());
+    }
+    let mut groups: IndexMap<String, (Value, Vec<Value>)> = IndexMap::new();
+    for r in refs {
+        let aim = s_of(at(r, "ref")?)?;
+        let target = at(r, "target")?;
+        let Some(frag) = mdhtml::heading_frag(aim) else { continue };
+        if ids.get(&str_of(target)).is_none_or(|have| have.contains(&frag)) {
+            continue;
+        }
+        let caller = Value::dict([("id", at(r, "id")?.clone()), ("title", at(r, "title")?.clone())]);
+        groups.entry(aim.to_owned()).or_insert_with(|| (target.clone(), Vec::new())).1.push(caller);
+    }
+    Ok(groups
+        .into_iter()
+        .take(100)
+        .map(|(name, (target, mut callers))| {
+            let n = Value::int(callers.len() as i128);
+            callers.truncate(20);
+            Value::dict([("name", Value::str(name)), ("n", n), ("items", Value::List(callers)), ("target", target)])
+        })
+        .collect())
 }
 
 /// 목록 끝의 「더 보기」. 보인 수가 전체보다 적을 때만 나온다. `cap` 에 이른 뒤에는 링크 대신 좁혀 보라는 말을 낸다.
@@ -302,11 +348,60 @@ mod tests {
         );
     }
 
+    fn section_page(refs: &[(i64, &str, &str)], body: &str) -> String {
+        let refs: Vec<String> = refs
+            .iter()
+            .map(|(id, title, r)| {
+                format!(
+                    r#"{{"id":{id},"title":{},"ref":{},"target":5}}"#,
+                    json::dumps(&Value::str(*title), false, false),
+                    json::dumps(&Value::str(*r), false, false)
+                )
+            })
+            .collect();
+        let data = json::loads(&format!(
+            r#"{{"total":0,"tags":[],"items":[],"dangling":[{{"name":"없는이름","n":1,"items":[{{"id":9,"title":"아홉"}}]}}],
+                "sections":{{"refs":[{}],"targets":[{{"id":5,"title":"대상","kind":"note","body":{}}}]}}}}"#,
+            refs.join(","),
+            json::dumps(&Value::str(body), false, false)
+        ))
+        .unwrap();
+        notes_page(&data, &[], None, &Value::Null).unwrap()
+    }
+
+    #[test]
+    fn dangling_sections_follow_screen_heading_ids() {
+        let body = "# 대상\n## 있는 절\n## 가나  다 & \"따옴\"?\n## 같음\n## 같음\n```\n# 울타리\n```\n## 소절";
+        let have = ["대상#있는 절", "대상#가나 다 & \"따옴\"?", "대상#같음", "대상#같음-2", "대상#없음#소절", "대상", "대상#"];
+        let miss = ["대상#같음-3", "대상#울타리", "대상#옛 제목", "대상#대상"];
+        let refs: Vec<(i64, &str, &str)> = have.iter().chain(&miss).map(|r| (7, "부름", *r)).collect();
+        let html = section_page(&refs, body);
+        assert!(html.contains("<summary>끊긴 링크 5</summary>"), "{html}");
+        assert!(html.contains(r#"<li><a href="/open?name=%EC%97%86%EB%8A%94%EC%9D%B4%EB%A6%84">없는이름</a>"#), "{html}");
+        for r in miss {
+            assert!(
+                html.contains(&format!(r#"<li><a href="/item/5">{}</a> <span class="m">1</span> <a href="/item/7">부름</a></li>"#, e(r))),
+                "{r}: {html}"
+            );
+        }
+        for r in have {
+            assert!(!html.contains(&format!(r#">{}</a> <span"#, e(r))), "{r}: {html}");
+        }
+    }
+
+    #[test]
+    fn dangling_sections_group_callers_and_escape() {
+        let html = section_page(&[(7, "<i>부름</i>", "대상#<b>옛</b>"), (8, "또", "대상#<b>옛</b>")], "## 새 제목");
+        let want = r#"<li><a href="/item/5">대상#&lt;b&gt;옛&lt;/b&gt;</a> <span class="m">2</span> <a href="/item/7">&lt;i&gt;부름&lt;/i&gt;</a> <a href="/item/8">또</a></li>"#;
+        assert!(html.contains(want), "{html}");
+        assert!(!html.contains("<b>") && !html.contains("<i>"), "{html}");
+    }
+
     #[test]
     fn notes_page_hides_dangling_when_absent_or_empty() {
         let bare = json::loads(r#"{"total":0,"tags":[],"items":[]}"#).unwrap();
         let empty = json::loads(r#"{"total":0,"tags":[],"items":[],"dangling":[]}"#).unwrap();
-        let bad = json::loads(r#"{"total":0,"tags":[],"items":[],"dangling":"nope"}"#).unwrap();
+        let bad = json::loads(r#"{"total":0,"tags":[],"items":[],"dangling":"nope","sections":"nope"}"#).unwrap();
         for data in [&bare, &empty, &bad] {
             let html = notes_page(data, &[], None, &Value::Null).unwrap();
             assert!(!html.contains("dangle"), "{html}");

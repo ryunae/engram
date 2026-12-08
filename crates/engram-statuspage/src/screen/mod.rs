@@ -1331,8 +1331,10 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             Ok(Value::List(rows)) => Value::List(rows),
             _ => Value::List(Vec::new()),
         };
+        let sections = get("/section_refs").unwrap_or(Value::Null);
         if let Value::Dict(base) = &mut data {
             base.insert("dangling".to_owned(), dangling);
+            base.insert("sections".to_owned(), sections);
         }
         return page("노트", pages::notes_page(&data, &tags, q, owner)?);
     }

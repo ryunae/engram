@@ -704,7 +704,7 @@ pub fn wiki_leaf(name: &str) -> Option<String> {
 }
 
 /// `[[이름#절]]` 의 절을 제목 id 로. 절이 여럿(`#절#소절`)이면 마지막 것이다. 절이 없거나 비면 `None`.
-fn heading_frag(aim: &str) -> Option<String> {
+pub fn heading_frag(aim: &str) -> Option<String> {
     let (_, rest) = aim.split_once('#')?;
     let id = heading_id(rest.rsplit('#').next().unwrap_or(""));
     (!id.is_empty()).then_some(id)

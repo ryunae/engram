@@ -1512,6 +1512,57 @@ fn test_dangling_refs(c: &Core, ck: &mut Checks) {
     );
 }
 
+fn test_section_refs(c: &Core, ck: &mut Checks) {
+    let aim = id(&o(c, "note", "절있는노트", json!({"body": "## 있는 절"})));
+    let aka = id(&o(c, "note", "별칭노트", json!({"body": "## 다른 절"})));
+    add_alias(c, aka, "절별칭").unwrap();
+    let _dup_a = id(&o(c, "note", "두개절이름", json!({})));
+    let _dup_b = id(&o(c, "note", "두개절이름", json!({})));
+    let caller = id(&o(
+        c,
+        "note",
+        "절 부르는 글",
+        json!({"body": "[[절있는노트#없는 절]]\n[[절있는노트#있는 절|보이는말]]\n[[절있는노트#가#나]]\n[[절별칭#절]]\n[[폴더/절있는노트#길]]\n[[절있는노트]]\n[[없는노트이름#절]]\n[[두개절이름#절]]\n[[#제자리절]]\n[[#12#절]]\n```\n[[절있는노트#울타리]]\n```\n[[절있는노트#없는 절]]"}),
+    ));
+    let gone = id(&o(c, "note", "취소부른글", json!({"body": "[[절있는노트#취소]]"})));
+    c.update(gone, 1, &json!({"status": "cancelled"}), O).unwrap();
+    let got = c.call("select core.section_refs()");
+    let mut refs: Vec<(i64, String, i64)> = got["refs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["id"] == caller || r["id"] == gone)
+        .map(|r| (r["id"].as_i64().unwrap(), r["ref"].as_str().unwrap().to_owned(), r["target"].as_i64().unwrap()))
+        .collect();
+    refs.sort();
+    let mut want: Vec<(i64, String, i64)> = [
+        ("절별칭#절", aka),
+        ("절있는노트#가#나", aim),
+        ("절있는노트#없는 절", aim),
+        ("절있는노트#있는 절", aim),
+        ("폴더/절있는노트#길", aim),
+    ]
+    .iter()
+    .map(|(r, t)| (caller, (*r).to_owned(), *t))
+    .collect();
+    want.sort();
+    let mut targets: Vec<(i64, String)> = got["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["id"] == aim || t["id"] == aka)
+        .map(|t| (t["id"].as_i64().unwrap(), t["body"].as_str().unwrap().to_owned()))
+        .collect();
+    targets.sort();
+    let titled = got["targets"].as_array().unwrap().iter().all(|t| t["title"].is_string() && t["kind"] == "note")
+        && got["refs"].as_array().unwrap().iter().filter(|r| r["id"] == caller).all(|r| r["title"] == "절 부르는 글");
+    ck.check_d(
+        "test_section_refs: 대상이 하나로 잡히는 [[노트#절]] 만 부른 노트·원문·대상으로 내고, 대상 본문은 한 번씩 준다. 이름 없는 것·이름이 둘인 것·제자리 절·#번호·울타리·취소한 글은 뺀다",
+        refs == want && targets == vec![(aim, "## 있는 절".to_owned()), (aka, "## 다른 절".to_owned())] && titled,
+        got.to_string(),
+    );
+}
+
 type T = fn(&Core, &mut Checks);
 
 #[test]
@@ -1571,6 +1622,7 @@ fn foundation_db() {
         ("test_put_type_waits_for_writers", test_put_type_waits_for_writers),
         ("test_project_list_last_at", test_project_list_last_at),
         ("test_dangling_refs", test_dangling_refs),
+        ("test_section_refs", test_section_refs),
     ];
     let mut ck = Checks::new("foundation_db");
     let db = TestDb::migrated("foundation_db");

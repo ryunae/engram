@@ -575,6 +575,11 @@ impl App {
         self.sj(&format!("select core.dangling_refs({limit})")).await
     }
 
+    /// 대상이 글 하나로 잡히는 [[노트#절]] 과 대상 본문(`core.section_refs`). 절이 있는지는 화면이 가린다.
+    pub async fn section_refs(&self) -> R {
+        self.sj("select core.section_refs()").await
+    }
+
     pub async fn links(&self, q: &Q) -> R {
         self.sj(&format!("select core.links_of({})", need_id(q)?)).await
     }
