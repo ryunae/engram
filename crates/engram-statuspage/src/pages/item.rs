@@ -104,7 +104,7 @@ fn backlink_block(b: &Value) -> R<String> {
 }
 
 /// 링크 미리보기(`/peek`)에 싣는 앞부분: 마크다운 블록(빈 줄로 나뉜 덩어리) 3개 또는 600자까지. 코드 울타리 안의 빈 줄은 블록을
-/// 나누지 않는다. 한 블록이 아주 길면 1500자에서 줄 경계로 끊는다. 뒤에 글이 더 있으면 `true`.
+/// 나누지 않는다. 한 블록이 아주 길면 1500자에서 줄 경계로 끊고, 첫 줄부터 1500자를 넘으면 그 줄을 1500자에서 자른다. 뒤에 글이 더 있으면 `true`.
 pub(crate) fn peek_cut(text: &str) -> (String, bool) {
     const BLOCKS: usize = 3;
     const CHARS: usize = 600;
@@ -147,9 +147,11 @@ pub(crate) fn peek_cut(text: &str) -> (String, bool) {
 }
 
 /// 링크 미리보기 칸의 HTML. 제목(그 항목으로 가는 링크)과 종류, 본문 앞부분을 화면 본문과 같은 마크다운 그리기(`mdhtml::render`)로.
-/// 지운 항목은 짧은 안내만 낸다(본문을 보이지 않는다). 글은 모두 이스케이프한 것이다.
+/// 지운 노트·일정은 짧은 안내만 낸다(본문을 보이지 않는다). 글은 모두 이스케이프한 것이다.
 pub fn peek_html(it: &Value, links: &Value) -> R<String> {
-    if is(at(it, "status")?, "cancelled") {
+    // 노트·일정의 cancelled 는 휴지통(복원할 수 있는 삭제)이라 본문을 보이지 않는다. 할 일의 cancelled 는 「취소한 일」이라 본문을 보인다
+    let kind = at(it, "kind")?;
+    if is(at(it, "status")?, "cancelled") && (is(kind, "note") || is(kind, "event")) {
         return Ok(peek_note("지운 항목이에요"));
     }
     let id = id_of(it, "id")?;
@@ -168,13 +170,13 @@ pub fn peek_html(it: &Value, links: &Value) -> R<String> {
     Ok(format!(
         r#"<div class="peekh"><a href="/item/{id}">{}</a><span class="m">{}</span></div>{body}{}"#,
         es(it, "title")?,
-        cli::kind_word(at(it, "kind")?)?,
+        cli::kind_word(kind)?,
         if more { format!(r#"<p class="m peekmore"><a href="/item/{id}">이어서 읽기</a></p>"#) } else { String::new() }
     ))
 }
 
 pub fn peek_note(say: &str) -> String {
-    format!(r#"<p class="m">{say}</p>"#)
+    format!(r#"<p class="m">{}</p>"#, e(say))
 }
 
 pub fn shown_links<'a>(links: &'a Value, skip: &[&Value]) -> R<Vec<(&'a Value, &'static str)>> {
@@ -950,6 +952,11 @@ mod tests {
             link_li(&back(r#""ctx": [{"text": null, "hits": []}, {"text": "가 [[대상]]", "hits": [[2, 8]]}], "ctx_count": 2,"#), "&lt;-")
                 .unwrap();
         assert!(got.ends_with(r#"<span class="m">메모</span><span class="ctx">가 <mark>대상</mark></span></li>"#), "{got}");
+    }
+
+    #[test]
+    fn peek_note_escapes() {
+        assert_eq!(peek_note("<b>&"), r#"<p class="m">&lt;b&gt;&amp;</p>"#);
     }
 
     #[test]

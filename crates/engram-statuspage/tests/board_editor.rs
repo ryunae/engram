@@ -1056,6 +1056,16 @@ fn editor_test_link_peek() {
             .set("/links?id=9", no_links())
             .set("/item?id=10", item(10, "지운 노트", json!({"kind": "note", "status": "cancelled", "body_parts": 1, "body": "비밀 본문"})))
             .set("/links?id=10", no_links())
+            .set(
+                "/item?id=12",
+                item(12, "취소한 일", json!({"kind": "task", "status": "cancelled", "body_parts": 1, "body": "취소한 일 본문"})),
+            )
+            .set("/links?id=12", no_links())
+            .set(
+                "/item?id=13",
+                item(13, "지운 일정", json!({"kind": "event", "status": "cancelled", "body_parts": 1, "body": "일정 메모"})),
+            )
+            .set("/links?id=13", no_links())
             .fail("/item?id=11", 404, json!({"error": "not_found"}))
             .fail("/links?id=11", 404, json!({"error": "not_found"})),
     );
@@ -1080,6 +1090,10 @@ fn editor_test_link_peek() {
     assert!(html.contains("1번 문단") && html.contains("2번 문단") && !html.contains("3번 문단") && html.contains("이어서 읽기"), "{html}");
     let (code, html) = peek("10");
     assert_eq!((code, html.as_str()), (200, r#"<p class="m">지운 항목이에요</p>"#));
+    // 취소한 할 일은 휴지통이 아니라 본문을 보이고, 지운 일정은 노트처럼 짧은 안내다
+    let (_, html) = peek("12");
+    assert!(html.contains("취소한 일 본문") && html.contains(r#"<span class="m">할 일</span>"#), "{html}");
+    assert_eq!(peek("13"), (200, r#"<p class="m">지운 항목이에요</p>"#.to_owned()));
     let (code, html) = peek("11");
     assert_eq!((code, html.as_str()), (200, r#"<p class="m">없는 항목이에요</p>"#));
     for bad in ["", "abc", "0x1", "1234567890123456789"] {

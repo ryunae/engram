@@ -25,7 +25,15 @@ fn routes() -> Routes {
         )
         .set("/item?id=7", item(7, "이어진 글", json!({"kind": "note", "status": "active", "body_parts": 1, "body": "미리 본문 **굵게**"})))
         .set("/links?id=7", no_links())
-        .set("/item?id=9", item(9, "다른 글", json!({"kind": "task", "status": "todo", "body_parts": 1, "body": "할 일 본문"})))
+        .set(
+            "/item?id=9",
+            item(
+                9,
+                "다른 글",
+                json!({"kind": "task", "status": "todo", "body_parts": 1,
+                 "body": format!("할 일 본문\n\n{}\n\n{}", "긴 줄 ".repeat(60), "더 긴 줄 ".repeat(50))}),
+            ),
+        )
         .set("/links?id=9", no_links())
 }
 
@@ -76,6 +84,13 @@ fn link_peek_opens_on_hover_and_focus() {
     p.mouse_move(1200.0, 780.0, 3);
     p.wait_for("!document.querySelector('.peek')"); // 다시 닫힌다
     a.eq(asked.borrow().clone(), vec!["/peek?id=7".to_owned()], "같은 링크는 한 번만 묻는다");
+    // 기다리는 사이(0.35초 전)에 떠나면 칸이 잠깐이라도 뜨지 않는다. 같은 링크라 답은 이미 있다
+    p.eval("window.__flash = 0; new MutationObserver(m => { if (document.querySelector('.peek')) __flash++ }).observe(document.body, {childList: true})");
+    p.hover(".docbody a[href=\"/item/7\"]");
+    p.eval("new Promise(r => setTimeout(r, 250))");
+    p.mouse_move(1200.0, 780.0, 1);
+    p.eval("new Promise(r => setTimeout(r, 700))");
+    a.eq(p.eval("__flash"), json!(0), "기다리는 사이에 떠나면 뜨지 않는다");
     p.focus(".docbody a[href=\"/item/9\"]");
     p.wait_shown(".peek");
     let got = p.eval("document.querySelector('.peek').textContent");
@@ -88,6 +103,34 @@ fn link_peek_opens_on_hover_and_focus() {
     a.ok(p.eval(BOX).is_null(), "본문 밖 링크에는 뜨지 않는다");
     drop(p);
     a.check(&mut c, "1280px 마우스와 초점");
+
+    // 창이 낮아 링크 위아래 어디에도 칸이 다 들어가지 않으면 칸을 화면 안(8px 안쪽)에 묶는다
+    let mut p = b.page(View::new(1280, 300), |r: &Req| match r.pathname() {
+        "/item/42" if r.navigation => Answer::html(&w.body(r.path()), ""),
+        "/peek" => {
+            let (code, body) = w.get(r.path());
+            Answer::json(code, &serde_json::from_str::<Value>(&body).unwrap_or(Value::Null))
+        }
+        _ => Answer::Abort,
+    });
+    p.goto("http://engram.test/item/42");
+    p.wait_shown(".docbody a[href=\"/item/9\"]");
+    p.eval(
+        "(() => { const a = document.querySelector('.docbody a[href=\"/item/9\"]'); scrollBy(0, a.getBoundingClientRect().top - 130); })()",
+    );
+    p.hover(".docbody a[href=\"/item/9\"]");
+    p.wait_shown(".peek");
+    let got = p.eval(
+        "(() => { const r = document.querySelector('.peek').getBoundingClientRect(), a = document.querySelector('.docbody a[href=\"/item/9\"]').getBoundingClientRect(); \
+         return {top: r.top, bottom: r.bottom, high: innerHeight, link: a.top, tall: r.height}; })()",
+    );
+    let mut a = Asserts::default();
+    a.ok(
+        got["top"].as_f64().is_some_and(|t| t >= 8.0) && got["bottom"].as_f64() <= got["high"].as_f64().map(|h| h - 8.0),
+        format!("낮은 창에서도 칸이 화면 안 {got}"),
+    );
+    drop(p);
+    a.check(&mut c, "1280x300 낮은 창");
 
     let asked: RefCell<Vec<String>> = RefCell::new(Vec::new());
     let mut p = b.page(View::new(390, 844).phone(), |r: &Req| match r.pathname() {
