@@ -117,7 +117,8 @@ fn old_version_is_compared_with_now() {
             )
             .set(
                 "/item/version/compare?id=7&v=1",
-                json!({"id": 7, "kind": "note", "title": "옛 판 노트", "current": 3, "version": 1, "actor": "user", "at": TS, "same": false, "pieces": pieces}),
+                json!({"id": 7, "kind": "note", "title": "옛 판 노트", "current": 3, "version": 1, "actor": "user", "at": TS, "same": false, "pieces": pieces,
+                       "marks": [{"before": [], "after": [[5, 9]]}, null]}),
             ),
     );
     let mut c = Checks::new("browser_olds.rs");
@@ -147,7 +148,11 @@ fn old_version_is_compared_with_now() {
     fold: s.querySelectorAll('details.cskip').length, back: s.querySelectorAll('.oldhead button[data-iop=back]').length,
     right: cr.left >= sr.right - 1, below: cr.top >= mr.bottom - 1, wide: document.documentElement.scrollWidth <= innerWidth,
     cols: getComputedStyle(s.querySelector('.cpiece')).gridTemplateColumns.split(' ').length,
-    label: getComputedStyle(s.querySelector('.cpiece .cnew'), '::before').content}; })()"#,
+    label: getComputedStyle(s.querySelector('.cpiece .cnew'), '::before').content,
+    marks: [...s.querySelectorAll('.cpiece mark')].map(x => x.textContent),
+    plain: getComputedStyle(s.querySelector('.cpiece .cnew.cw')).backgroundColor,
+    lit: getComputedStyle(s.querySelector('.cpiece .cnew mark')).backgroundColor !== 'rgba(0, 0, 0, 0)',
+    whole: getComputedStyle(s.querySelectorAll('.cpiece .cnew')[1]).backgroundColor !== 'rgba(0, 0, 0, 0)'}; })()"#,
         );
         a.eq(
             (got["on"].clone(), got["pieces"].clone(), got["back"].clone()),
@@ -158,6 +163,11 @@ fn old_version_is_compared_with_now() {
             (got["old"].clone(), got["now"].clone()),
             (json!(["3번째 줄", "없음"]), json!(["3번째 줄을 고침", "새로 쓴 끝줄"])),
             "왼쪽(위)이 그때 글, 오른쪽(아래)이 지금 글",
+        );
+        a.eq(
+            (got["marks"].clone(), got["plain"].clone(), got["lit"].clone(), got["whole"].clone()),
+            (json!(["을 고침"]), json!("rgba(0, 0, 0, 0)"), json!(true), json!(true)),
+            "한 줄이 한 줄로 바뀐 조각은 바뀐 글자만 칠하고, marks 가 없는 조각은 칸 전체를 칠한다",
         );
         a.eq(got["fold"].clone(), json!(1), "조각 사이의 같은 글 9줄은 접는다");
         a.eq(got["wide"].clone(), json!(true), "가로로 넘치지 않는다");

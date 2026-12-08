@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::edits::{LOG_MAX, MS_ROLES, MS_SHELF, MS_TYPE, NOTE_MAX, SUMMARY_MAX};
-use crate::pages::diff::{piece_row, side};
+use crate::pages::diff::{marks_at, piece_row, side};
 
 const ROLE_WORDS: [&str; 7] = ["장면", "장", "인물", "장소", "회차", "아이템", "설정"];
 /// 시트의 역할. 자료 서랍이 이 차례로 묶는다. `(역할, 이름, 글에서 시트로 거는 연결)`.
@@ -728,9 +728,10 @@ fn snap_compare(w: &W<'_>, it: &Value, s: &Value, list: &Value) -> R<String> {
     };
     let back = href(w.root, w.at, "text");
     let pieces = items(at(s, "pieces")?)?;
+    let marks = get(s, "marks")?;
     let rows = match get(s, "before_text")? {
-        Value::Str(before) => diff_rows(before, pieces, false)?,
-        _ => pieces.iter().map(|p| piece_row(p, false)).collect::<R<String>>()?,
+        Value::Str(before) => diff_rows(before, pieces, marks, false)?,
+        _ => pieces.iter().enumerate().map(|(k, p)| piece_row(p, marks_at(marks, k), false)).collect::<R<String>>()?,
     };
     let same = pieces.is_empty();
     let acts = match (two, same) {
@@ -846,7 +847,7 @@ fn compare(w: &W<'_>, it: &Value, p: &Value) -> R<String> {
             side("cnew", then, usize::from(!then.is_empty()))
         )
     } else {
-        diff_rows(before, pieces, open)?
+        diff_rows(before, pieces, get(p, "marks")?, open)?
     };
     let warn = if open && stale {
         format!(

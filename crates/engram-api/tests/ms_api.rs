@@ -551,6 +551,7 @@ fn test_snapshots(c: &mut Checks, w: &W, k: &Book) {
             && diff["from"].get("body").is_none(),
         &diff,
     );
+    c.check_d("N3b 비교의 marks 는 조각마다 하나, 줄 수가 다른 조각은 null", diff["marks"] == json!([null]), &diff);
     let (st, b) = w.post("/ms/snapshot/restore", json!({"id": sid, "expected_version": 1}));
     c.check_d(
         "N4 낡은 버전으로 되돌리면 409 version_conflict 와 지금 글, 아무것도 안 바뀐다",
@@ -671,6 +672,11 @@ fn test_proposals(c: &mut Checks, w: &W, k: &Book) {
             && got["stale"] == false
             && got.get("proposed_text").is_none()
             && w.get(&format!("/ms/proposal?id={pid}&full=1")).1["proposed_text"] == proposed,
+        &got,
+    );
+    c.check_d(
+        "P3b 제안 읽기의 marks 는 pieces 와 같은 차례다. 첫 줄은 더한 「놀랄 만큼 」만, 새로 이은 줄은 null",
+        got["marks"] == json!([{"before": [], "after": [[4, 10]]}, null]),
         &got,
     );
     let (st, b) = w.post("/ms/proposal", json!({"id": s2, "expected_version": v, "text": before["body"]}));

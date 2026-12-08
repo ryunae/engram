@@ -632,6 +632,11 @@ fn board_api() {
             && t.get("/item/version/compare?id=999999&v=1").0 == 404,
         format!("{cmp:?} {cmp_now:?}"),
     );
+    c.check_d(
+        "V2c /item/version/compare 는 pieces 옆에 같은 차례로 줄 안 바뀐 글자 범위(marks)를 준다",
+        cmp.1["marks"] == json!([{"before": [[0, 1]], "after": [[0, 2]]}]) && cmp_now.1["marks"] == json!([]),
+        format!("{:?} {:?}", cmp.1["marks"], cmp_now.1["marks"]),
+    );
     let stale = put(2, json!({"changes": {}, "body_from_version": 1}));
     let both = put(3, json!({"changes": {"body": "x"}, "body_from_version": 1}));
     let none = put(3, json!({"changes": {}, "body_from_version": 0}));

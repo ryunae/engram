@@ -11,7 +11,7 @@ use crate::App;
 use crate::args::{
     crash, first, is_true, jsonb, need_id, need_int, need_limit, need_part, need_reason, need_str, no_names, opt_int, opt_str, wants_index,
 };
-use crate::diff::{Piece, pieces, pieces_json};
+use crate::diff::{Piece, marks_json, pieces, pieces_json};
 use crate::fail::{D, Fail, Q, R, bad, reject};
 use crate::reads::paged;
 use crate::value::{at, i128_of, into_dict, list_of, text};
@@ -409,7 +409,7 @@ impl App {
             .await?;
         let (from, to) = (text(at(&both, "from")?, "body")?, text(at(&both, "to")?, "body")?);
         let all = pieces(from, to);
-        let list = pieces_json(from, &all);
+        let (list, marks) = (pieces_json(from, &all), marks_json(from, &all));
         let mut out = into_dict(both.clone())?;
         for side in ["from", "to"] {
             if let Some(Value::Dict(m)) = out.get_mut(side) {
@@ -418,6 +418,7 @@ impl App {
         }
         out.insert("same".into(), Value::Bool(all.is_empty()));
         out.insert("pieces".into(), list);
+        out.insert("marks".into(), marks);
         Ok(Value::Dict(out))
     }
 
@@ -592,7 +593,8 @@ impl App {
     pub async fn ms_proposal(&self, q: &Q) -> R {
         let p = self.sj(&format!("select manuscript.proposal({})", need_id(q)?)).await?;
         let before = text(&p, "before_text")?;
-        let list = pieces_json(before, &pieces(before, text(&p, "proposed_text")?));
+        let all = pieces(before, text(&p, "proposed_text")?);
+        let (list, marks) = (pieces_json(before, &all), marks_json(before, &all));
         let mut out = into_dict(p.clone())?;
         if first(q, "full") != Some("1") {
             for k in ["before_text", "proposed_text", "applied_text"] {
@@ -600,6 +602,7 @@ impl App {
             }
         }
         out.insert("pieces".into(), list);
+        out.insert("marks".into(), marks);
         Ok(Value::Dict(out))
     }
 

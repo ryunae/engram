@@ -762,6 +762,6 @@ fn old_compare(then: &str, c: &Value, v: &str) -> R<String> {
     Ok(format!(
         r#"<section class="ocmp" aria-label="지금 글과 비교"><p class="m">변경 {}곳 | {del}줄 삭제 | {add}줄 추가</p><div class="ccols" aria-hidden="true"><b>그때 글 | {v}판</b><b>지금 글</b></div>{}</section>"#,
         pieces.len(),
-        diff_rows(then, pieces, false)?
+        diff_rows(then, pieces, get(c, "marks")?, false)?
     ))
 }

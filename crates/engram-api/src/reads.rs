@@ -8,7 +8,7 @@ use engram_core::{INBOX, NO_PROJECT, py};
 
 use crate::App;
 use crate::args::{crash, first, iso_date, need_date, need_id, need_limit, need_name, need_offset, need_part, ordinal};
-use crate::diff::{pieces, pieces_json};
+use crate::diff::{marks_json, pieces, pieces_json};
 use crate::fail::{D, Fail, Q, R, bad, reject};
 use crate::limits::{excerpt_rows, page, trim_view};
 use crate::models::{KEYWORD_DOCS, cut_documents};
@@ -334,6 +334,7 @@ impl App {
         let all = pieces(then, now);
         row.insert("same".into(), Value::Bool(all.is_empty()));
         row.insert("pieces".into(), pieces_json(then, &all));
+        row.insert("marks".into(), marks_json(then, &all));
         Ok(Value::Dict(row))
     }
 
