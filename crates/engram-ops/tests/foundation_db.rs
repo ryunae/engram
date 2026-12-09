@@ -1559,10 +1559,10 @@ fn test_section_refs(c: &Core, ck: &mut Checks) {
     let titled = got["targets"].as_array().unwrap().iter().all(|t| t["title"].is_string() && t["kind"] == "note")
         && got["refs"].as_array().unwrap().iter().filter(|r| r["id"] == caller).all(|r| r["title"] == "절 부르는 글");
     ck.check_d(
-        "test_section_refs: 대상이 하나로 잡히는 [[노트#절]] 과 같은 노트 안 [[#절]](대상은 부른 노트)을 부른 노트·원문·대상으로 내고, 대상 본문은 한 번씩 1쪽(8,000자)보다 넉넉한 10,000자까지 준다. 이름 없는 것·이름이 둘인 것·#번호·울타리·취소한 글은 뺀다",
+        "test_section_refs: 대상이 하나로 잡히는 [[노트#절]] 과 같은 노트 안 [[#절]](대상은 부른 노트)을 부른 노트·원문·대상으로 내고, 대상 본문은 한 번씩 통째로 준다(쪽 나누기는 API). 이름 없는 것·이름이 둘인 것·#번호·울타리·취소한 글은 뺀다",
         refs == want
             && targets == vec![(aim, "## 있는 절".to_owned()), (aka, "## 다른 절".to_owned()), (caller, call_body.to_owned())]
-            && long_body == Some(10000)
+            && long_body == Some(12000)
             && titled,
         got.to_string(),
     );

@@ -787,7 +787,7 @@ fn notes_test_notes_page_shows_dangling_sections_and_still_lists_when_it_fails()
             {"id": 7, "title": "부르는 글", "ref": "대상#<b>없는 절</b>", "target": 5},
             {"id": 7, "title": "부르는 글", "ref": "대상#있는 절", "target": 5}
         ],
-        "targets": [{"id": 5, "title": "대상", "kind": "note", "body": "## 있는 절"}]
+        "targets": [{"id": 5, "title": "대상", "kind": "note", "body_pages": ["## 있는 절"]}]
     });
     let ok = Web::start(board().set("/section_refs", got));
     let (code, body) = ok.get("/notes");
@@ -1074,6 +1074,31 @@ fn notes_test_long_note_stays_paged() {
     let main = w.main("/item/42");
     has(&main, "1/2쪽");
     has(&main, "화면에서는 수정할 수 없어요");
+}
+
+/// 쪽으로 나뉜 노트의 절 주소(`#절`)가 지금 쪽에 없으면 화면 JS 가 `/heads?id=` 로 「제목 id → 쪽」 표를 읽어 그 쪽으로 간다.
+/// 표는 노트 화면과 같은 쪽 그리기(`mdhtml::page_heads`)로 만들고, 같은 id 는 처음 쪽이다. 이어 붙여 보이는 노트(5쪽까지)는 0(쪽 없이 연다).
+#[test]
+fn notes_test_heads_maps_sections_to_pages() {
+    let w = Web::start(long_note_routes());
+    let main = w.main("/item/9");
+    has(&main, r#"<p class="turn">"#);
+    has(&main, r##"<a href="#뒤-절">#뒤 절</a>"##);
+    assert!(!w.seen().iter().any(|p| p.contains("part=")), "쪽을 볼 때는 다른 쪽을 읽지 않는다 {:?}", w.seen());
+    let one = w.main("/item/42");
+    hasnt(&one, "turn");
+    let (code, body) = w.get("/heads?id=9");
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({"pages": {"앞-절": 1, "같음": 1, "뒤-절": 4, "끝": 6}}),
+        "같은 id 는 처음 쪽, 첫 줄 제목은 빠진다"
+    );
+    let (code, body) = w.get("/heads?id=8");
+    assert_eq!((code, serde_json::from_str::<Value>(&body).unwrap()), (200, json!({"pages": {"하나": 0, "같음": 0, "같음-2": 0}})));
+    for bad in ["x", "", "1234567890123456789"] {
+        assert_eq!(w.get(&format!("/heads?id={bad}")).0, 400, "{bad}");
+    }
 }
 
 #[test]

@@ -576,13 +576,22 @@ impl App {
     }
 
     /// 대상이 글 하나로 잡히는 [[노트#절]] 과 대상 본문(`core.section_refs`). 절이 있는지는 화면이 가린다.
-    /// 대상 본문은 링크(`/item/번호#절`)가 여는 1쪽으로 `/item` 과 같이 자른다(`body_part`, `body_parts` 도 붙는다).
+    /// 대상 본문은 `/item` 과 같은 쪽(`page`)으로 모두 나눠 `body_pages` 로 준다. 절이 어느 쪽에 있든 그 쪽이 열리기 때문이다.
     pub async fn section_refs(&self) -> R {
         let mut got = self.sj("select core.section_refs()").await?;
         if let Value::Dict(d) = &mut got
             && let Some(Value::List(targets)) = d.get_mut("targets")
         {
-            *targets = std::mem::take(targets).into_iter().map(|t| paged(t, 1)).collect::<Result<_, _>>()?;
+            for t in targets.iter_mut() {
+                let Value::Dict(t) = t else { return Err(Fail::Crash("TypeError")) };
+                let body = match t.shift_remove("body") {
+                    Some(Value::Str(s)) => s,
+                    _ => String::new(),
+                };
+                let total = page(&body, 1).map_err(Fail::Bad)?.1;
+                let pages = (1..=total).map(|k| page(&body, k as i128).map(|p| Value::Str(p.0))).collect::<Result<_, _>>();
+                t.insert("body_pages".into(), Value::List(pages.map_err(Fail::Bad)?));
+            }
         }
         Ok(got)
     }

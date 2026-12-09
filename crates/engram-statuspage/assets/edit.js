@@ -787,3 +787,12 @@ document.addEventListener("focusin",e=>{if(box?.contains(e.target)){clearTimeout
 document.addEventListener("focusout",e=>{if(mine(e.target))leave(e.relatedTarget)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&on)close()});
 addEventListener("scroll",()=>{if(box&&on)place(on)},{passive:true})}catch{}})();
+// 긴 노트의 절 주소(2026-12-09). 쪽으로 나뉜 항목 화면(쪽 넘김 줄 p.turn)에서 주소의 #절 이 지금 쪽에 없으면 /heads 의 「제목 id → 쪽」 표를 읽어
+// 그 쪽(?part=)으로 옮겨 간다. 다른 노트에서 온 링크(/item/번호#절)와 같은 노트 안 목차 링크(#절) 둘 다다. 0 은 이어 붙여 보이는 노트라 쪽 없이 연다.
+// 표에 없는 절(정말 없는 절)은 그대로 둔다.
+(()=>{const m=location.pathname.match(/^\/item\/([0-9]{1,18})$/);if(!m)return;
+const want=()=>{try{return decodeURIComponent(location.hash.slice(1))}catch{return""}},
+hop=()=>{const id=want();if(!id||!document.querySelector("p.turn")||document.getElementById(id))return;
+fetch("/heads?id="+m[1],{cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>{const p=d?.pages?.[id];if(!Number.isInteger(p)||want()!==id)return;
+const to=m[0]+(p?"?part="+p:"")+location.hash;if(to!==location.pathname+location.search+location.hash)location.replace(to)}).catch(()=>{})};
+hop();addEventListener("hashchange",hop)})();

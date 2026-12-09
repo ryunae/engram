@@ -627,27 +627,59 @@ fn canvas_data(get: Get<'_>, root: i64) -> R<Value> {
     Ok(Value::Dict(out))
 }
 
-/// 캔버스가 그리는 중에 읽는 길. 판 다시 받기, 찾기, 고치기 칸의 본문.
-/// 쪽으로 나뉜 노트 본문을 이어 붙인 항목. 이으면 NOTE_MAX 안이라 화면에서 통째로 읽고 고친다.
-/// 노트가 아니거나, 한 쪽이거나, 너무 길거나, 읽는 사이 판이 바뀌면 None 이고 쪽 나눔을 그대로 둔다.
-fn joined_note(get: Get<'_>, id: &str, first: &Value) -> R<Option<Value>> {
+/// 노트를 쪽을 이어 붙여 한 화면에 보이는 쪽 수의 끝(`joined_note`). 이어 붙이면 `NOTE_MAX` 안이다.
+pub const JOIN_PARTS: usize = edits::NOTE_MAX.div_ceil(PART_CHARS);
+
+/// 쪽으로 나뉜 항목의 쪽 본문들(1쪽은 `first`). 나머지 쪽은 함께 읽는다. 읽는 사이 판이 바뀌면 None.
+fn part_bodies(get: Get<'_>, id: &str, first: &Value) -> R<Option<Vec<String>>> {
     let parts = get_key(first, "body_parts")?.map_or(Ok(1), crate::v::num)?;
-    if !is(at(first, "kind")?, "note") || parts < 2 || parts > edits::NOTE_MAX.div_ceil(PART_CHARS) as i128 {
-        return Ok(None);
+    let mut pages = vec![match get_key(first, "body")? {
+        Some(Value::Str(b)) => b.clone(),
+        _ => String::new(),
+    }];
+    if parts < 2 {
+        return Ok(Some(pages));
     }
     let mut jobs = Vec::new();
     for n in 2..=parts {
         jobs.extend(jobs![n.to_string() => move || get(&format!("/item?id={id}&part={n}"))]);
     }
     let got = fetch_concurrently(jobs)?;
-    let mut body = s_of(at(first, "body")?)?.to_owned();
     for n in 2..=parts {
         let p = at(&got, &n.to_string())?;
         if !same(at(p, "version")?, at(first, "version")?) {
             return Ok(None);
         }
-        body += s_of(at(p, "body")?)?;
+        pages.push(s_of(at(p, "body")?)?.to_owned());
     }
+    Ok(Some(pages))
+}
+
+/// 절 주소의 쪽 찾기(`/heads?id=`). `{"pages": {제목 id: 쪽}}`. 쪽으로 나뉜 노트 화면에서 주소의 `#절` 이 지금 쪽에 없으면
+/// 화면 JS(edit.js)가 읽고 그 쪽(`?part=`)으로 간다. 쪽 없이 열면 이어 붙여 보이는 노트는 모두 0(쪽 없이 연다).
+/// 표는 `mdhtml::page_heads` 다(끊긴 링크 칸과 같은 규칙).
+pub fn heads(get: Get<'_>, id: &str) -> R<Value> {
+    let first = get(&format!("/item?id={id}"))?;
+    let title = if is(at(&first, "kind")?, "note") { Some(s_of(at(&first, "title")?)?) } else { None };
+    let (pages, joined) = match joined_note(get, id, &first)? {
+        Some(it) => (vec![s_of(at(&it, "body")?)?.to_owned()], true),
+        None => (part_bodies(get, id, &first)?.unwrap_or_default(), false),
+    };
+    let found = crate::mdhtml::page_heads(&pages, title);
+    let pages = found.into_iter().map(|(h, p)| (h, Value::int(if joined { 0 } else { p as i128 }))).collect();
+    Ok(Value::dict([("pages", Value::Dict(pages))]))
+}
+
+/// 캔버스가 그리는 중에 읽는 길. 판 다시 받기, 찾기, 고치기 칸의 본문.
+/// 쪽으로 나뉜 노트 본문을 이어 붙인 항목. 이으면 NOTE_MAX 안이라 화면에서 통째로 읽고 고친다.
+/// 노트가 아니거나, 한 쪽이거나, 너무 길거나, 읽는 사이 판이 바뀌면 None 이고 쪽 나눔을 그대로 둔다.
+fn joined_note(get: Get<'_>, id: &str, first: &Value) -> R<Option<Value>> {
+    let parts = get_key(first, "body_parts")?.map_or(Ok(1), crate::v::num)?;
+    if !is(at(first, "kind")?, "note") || parts < 2 || parts > JOIN_PARTS as i128 {
+        return Ok(None);
+    }
+    let Some(pages) = part_bodies(get, id, first)? else { return Ok(None) };
+    let body = pages.concat();
     if chars(&body) > edits::NOTE_MAX {
         return Ok(None);
     }
