@@ -789,10 +789,15 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&on)close()});
 addEventListener("scroll",()=>{if(box&&on)place(on)},{passive:true})}catch{}})();
 // 긴 노트의 절 주소(2026-12-09). 쪽으로 나뉜 항목 화면(쪽 넘김 줄 p.turn)에서 주소의 #절 이 지금 쪽에 없으면 /heads 의 「제목 id → 쪽」 표를 읽어
 // 그 쪽(?part=)으로 옮겨 간다. 다른 노트에서 온 링크(/item/번호#절)와 같은 노트 안 목차 링크(#절) 둘 다다. 0 은 이어 붙여 보이는 노트라 쪽 없이 연다.
-// 표에 없는 절(정말 없는 절)은 그대로 둔다.
+// 표에 없는 절(정말 없는 절)은 그대로 둔다. 제목 앞 이모지는 id 에서 빠졌다(2026-12-09, mdhtml heading_id·lead_emoji 와 같은 범위):
+// 이모지가 붙은 옛 주소(#🧼-개인-위생)는 앞 이모지를 떼고 찾는다.
 (()=>{const m=location.pathname.match(/^\/item\/([0-9]{1,18})$/);if(!m)return;
 const want=()=>{try{return decodeURIComponent(location.hash.slice(1))}catch{return""}},
-hop=()=>{const id=want();if(!id||!document.querySelector("p.turn")||document.getElementById(id))return;
-fetch("/heads?id="+m[1],{cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>{const p=d?.pages?.[id];if(!Number.isInteger(p)||want()!==id)return;
-const to=m[0]+(p?"?part="+p:"")+location.hash;if(to!==location.pathname+location.search+location.hash)location.replace(to)}).catch(()=>{})};
+e="[\\u{1F000}-\\u{1FAFF}\\u{2300}-\\u{23FF}\\u{2600}-\\u{2775}\\u{2794}-\\u{27BF}\\u{2B00}-\\u{2BFF}\\u{FE0E}\\u{FE0F}\\u{200D}\\u{20E3}\\u{E0020}-\\u{E007F}]",lead=new RegExp("^"+e+"(?:"+e+"|-)*","u"),
+hop=()=>{const raw=want();if(!raw||document.getElementById(raw))return;
+const id=raw.replace(lead,"")||raw,hash=id===raw?location.hash:"#"+encodeURIComponent(id);
+if(id!==raw&&document.getElementById(id))return location.replace(hash);
+if(!document.querySelector("p.turn"))return;
+fetch("/heads?id="+m[1],{cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>{const p=d?.pages?.[id];if(!Number.isInteger(p)||want()!==raw)return;
+const to=m[0]+(p?"?part="+p:"")+hash;if(to!==location.pathname+location.search+location.hash)location.replace(to)}).catch(()=>{})};
 hop();addEventListener("hashchange",hop)})();

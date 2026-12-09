@@ -1098,7 +1098,7 @@ pub fn long_note_routes() -> Routes {
             json!({"project_id": null, "body": body, "body_parts": parts, "body_part": n, "version": 1}),
         )
     };
-    let bodies = ["# 긴 강의안\n[[#뒤 절]]\n## 앞 절\n## 같음", "## 같음", "가", "## 뒤 절", "나", "## 끝"];
+    let bodies = ["# 긴 강의안\n[[#뒤 절]]\n## 앞 절\n## 같음", "## 같음", "가", "## 뒤 절", "나", "## 끝\n## 🧼 씻기"];
     let mut r = board().set("/links?id=9", no_links()).set("/item?id=9", page(1, 6, bodies[0]));
     for (k, b) in bodies.iter().enumerate() {
         r = r.set(format!("/item?id=9&part={}", k + 1), page(k as i64 + 1, 6, b));

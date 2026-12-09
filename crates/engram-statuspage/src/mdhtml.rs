@@ -712,8 +712,12 @@ pub fn heading_frag(aim: &str) -> Option<String> {
 
 /// 제목 글을 주소 끝(`#절`)에 쓸 id 로. 마크다운 표기를 떼고 빈칸 묶음은 `-` 하나, 주소와 속성에서 뜻이 있는 글자는 뺀다.
 /// 같은 글이면 늘 같은 id 라서 다른 노트의 `[[노트#절]]` 도 이 규칙으로 주소를 만든다. 120자까지.
+/// 맨 앞 이모지(노션에서 가져온 제목의 꾸밈, `lead_emoji`)는 뺀다. 그래서 `[[#개인 위생]]` 도 `[[#🧼 개인 위생]]` 도 「🧼 개인 위생」으로 간다.
+/// 이모지뿐인 제목은 그대로 둔다. 화면 JS(`assets/edit.js`)가 이모지가 붙어 있던 옛 주소를 같은 규칙으로 고친다.
 pub fn heading_id(text: &str) -> String {
-    let plain = plain_line(&wiki_plain(text));
+    let full = plain_line(&wiki_plain(text));
+    let rest = full.trim_start_matches(|c: char| lead_emoji(c) || c.is_whitespace());
+    let plain = if rest.is_empty() { full.as_str() } else { rest };
     let mut out = String::new();
     for c in plain.chars() {
         if c.is_whitespace() || c == '-' {
@@ -728,6 +732,14 @@ pub fn heading_id(text: &str) -> String {
         }
     }
     out.trim_end_matches('-').to_owned()
+}
+
+/// 제목 앞에서 빼는 이모지 글자: 그림 문자 블록, 이음(ZWJ)·변형 선택자·키캡·태그 글자.
+/// 번호로 쓰는 ①(2460~)·❶(2776~2793)은 뺄 글자가 아니다. 범위를 바꾸면 `assets/edit.js` 의 같은 범위도 고친다.
+fn lead_emoji(c: char) -> bool {
+    matches!(c,
+        '\u{1F000}'..='\u{1FAFF}' | '\u{2300}'..='\u{23FF}' | '\u{2600}'..='\u{2775}' | '\u{2794}'..='\u{27BF}'
+        | '\u{2B00}'..='\u{2BFF}' | '\u{FE0E}' | '\u{FE0F}' | '\u{200D}' | '\u{20E3}' | '\u{E0020}'..='\u{E007F}')
 }
 
 /// 본문 맨 바깥 제목 하나(목차 한 줄). `level` 은 `#` 의 수다.
@@ -1580,6 +1592,37 @@ mod tests {
         }
         // 노트가 아니면 첫 줄 제목도 절이다
         assert_eq!(page_heads(&pages[..1], None).get("제목"), Some(&1));
+    }
+
+    #[test]
+    fn heading_id_skips_leading_emoji_only() {
+        // 노션에서 가져온 제목은 앞에 이모지를 단다. 링크는 이모지 없이도, 같이 적어도 그 절로 간다
+        for (text, id) in [
+            ("🧼 개인 위생", "개인-위생"),
+            ("개인 위생", "개인-위생"),
+            ("🧼개인 위생", "개인-위생"),
+            ("⚖\u{fe0f} 권리 및 클레임", "권리-및-클레임"),
+            ("👨\u{200d}👩\u{200d}👧 가족", "가족"),
+            ("🧼 📦  둘 셋", "둘-셋"),
+            ("⭐ 별", "별"),
+            // 번호로 쓰는 기호, 끝·가운데 이모지, 한글만인 제목은 그대로다
+            ("③ 자금·대출 (D-120 ~ D-90)", "③-자금·대출-(D-120-~-D-90)"),
+            ("❶ 첫째", "❶-첫째"),
+            ("1\u{fe0f}\u{20e3} 하나", "1\u{fe0f}\u{20e3}-하나"),
+            ("상담톡 ⭐", "상담톡-⭐"),
+            ("가 🧼 나", "가-🧼-나"),
+            ("한글 제목", "한글-제목"),
+            // 이모지뿐이면 이모지가 id 다
+            ("🧼", "🧼"),
+        ] {
+            assert_eq!(heading_id(text), id, "{text}");
+        }
+        assert_eq!(heading_frag("노트#🧼 개인 위생"), Some("개인-위생".to_owned()));
+        assert_eq!(heading_frag("#개인 위생"), Some("개인-위생".to_owned()));
+        let (html, heads) = render_doc("## 🧼 개인 위생\n[[#🧼 개인 위생]] [[#개인 위생]]", Some(&IndexMap::new()), false, false);
+        assert_eq!(heads.iter().map(|h| (h.id.as_str(), h.text.as_str())).collect::<Vec<_>>(), [("개인-위생", "🧼 개인 위생")]);
+        assert!(html.contains(r##"<h4 id="개인-위생">🧼 개인 위생</h4>"##), "{html}");
+        assert_eq!(html.matches(r##"<a href="#개인-위생">"##).count(), 2, "{html}");
     }
 
     #[test]

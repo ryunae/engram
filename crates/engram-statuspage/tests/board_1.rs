@@ -1091,8 +1091,8 @@ fn notes_test_heads_maps_sections_to_pages() {
     assert_eq!(code, 200, "{body}");
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({"pages": {"앞-절": 1, "같음": 1, "뒤-절": 4, "끝": 6}}),
-        "같은 id 는 처음 쪽, 첫 줄 제목은 빠진다"
+        json!({"pages": {"앞-절": 1, "같음": 1, "뒤-절": 4, "끝": 6, "씻기": 6}}),
+        "같은 id 는 처음 쪽, 첫 줄 제목은 빠진다, 제목 앞 이모지는 id 에 없다"
     );
     let (code, body) = w.get("/heads?id=8");
     assert_eq!((code, serde_json::from_str::<Value>(&body).unwrap()), (200, json!({"pages": {"하나": 0, "같음": 0, "같음-2": 0}})));

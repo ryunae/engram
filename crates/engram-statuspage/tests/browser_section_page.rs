@@ -53,12 +53,26 @@ fn section_link_opens_the_page_that_has_it() {
     p.wait_shown("p.turn");
     p.until("표를 읽는다", |_| asked.borrow().len() >= 3);
     let none = p.eval(WHERE)["at"].clone();
+    // 제목 앞 이모지가 id 에 있던 옛 주소(`#🧼-씻기`)도 그 절로 간다: 다른 쪽이면 그 쪽으로,
+    // 지금 쪽 안에서 옛 주소로 옮기면(#만 바뀌어 다시 읽지 않는다) 주소만 고친다
+    p.goto("http://engram.test/item/9#%F0%9F%A7%BC-%EC%94%BB%EA%B8%B0");
+    p.until("옛 주소도 6쪽으로 간다", |p| p.eval(WHERE)["page"].as_str().is_some_and(|t| t.contains("6/6쪽")));
+    let old_far = p.eval(WHERE);
+    p.goto("http://engram.test/item/9?part=6#%F0%9F%A7%BC-%EC%94%BB%EA%B8%B0");
+    p.until("지금 쪽 옛 주소는 주소만 고친다", |p| p.eval(WHERE)["at"].as_str().is_some_and(|t| !t.contains("%F0")));
+    let old_here = p.eval(WHERE);
     drop(p);
+    a.eq(old_far["at"].clone(), json!("/item/9?part=6#%EC%94%BB%EA%B8%B0"), "옛 주소는 새 id 주소로 바뀐다");
+    a.eq(old_far["seen"].clone(), json!(true), "옛 주소로 온 절이 화면에 보인다");
+    a.eq(old_here["at"].clone(), json!("/item/9?part=6#%EC%94%BB%EA%B8%B0"), "지금 쪽 옛 주소도 새 id 로");
+    a.eq(old_here["seen"].clone(), json!(true), "지금 쪽 옛 주소로 온 절이 화면에 보인다");
     a.eq(stay, json!("/item/9#%EC%95%9E-%EC%A0%88"), "지금 쪽에 있는 절은 옮기지 않는다");
     a.eq(none, json!("/item/9?part=1#%EC%97%86%EC%9D%8C"), "없는 절은 그대로 둔다");
     a.eq(
         opens.into_inner(),
-        ["/item/9", "/item/9?part=4", "/item/9?part=1", "/item/9?part=4", "/item/9", "/item/9?part=1"].map(str::to_owned).to_vec(),
+        ["/item/9", "/item/9?part=4", "/item/9?part=1", "/item/9?part=4", "/item/9", "/item/9?part=1", "/item/9", "/item/9?part=6"]
+            .map(str::to_owned)
+            .to_vec(),
         "쪽은 필요할 때만 옮긴다",
     );
     a.eq(asked.borrow().iter().all(|q| q == "/heads?id=9"), true, "표는 이 노트 것만 읽는다");
