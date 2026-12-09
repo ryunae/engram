@@ -360,7 +360,6 @@ mod tests {
         sections_page(&refs, &[(5, "대상", &[body])])
     }
 
-    /// 부른 줄은 (부른 노트, 그 제목, 원문, 대상), 대상은 (id, 제목, API 가 준 1쪽 본문, 전체 쪽 수).
     /// 부른 줄은 (부른 노트, 그 제목, 원문, 대상), 대상은 (id, 제목, API 가 `/item` 처럼 나눈 쪽들).
     fn sections_page(refs: &[(i64, &str, &str, i64)], targets: &[(i64, &str, &[&str])]) -> String {
         let s = |v: &str| Value::str(v);
@@ -452,6 +451,23 @@ mod tests {
                 html.contains(&format!(r#"<li><a href="/item/5">{}</a> <span class="m">1</span> <a href="/item/7">부름</a></li>"#, e(r))),
                 "{r}: {html}"
             );
+        }
+        for r in have {
+            assert!(!html.contains(&format!(r#">{}</a> <span"#, e(r))), "{r}: {html}");
+        }
+    }
+
+    #[test]
+    fn dangling_sections_match_headings_with_leading_emoji() {
+        let body = "# 대상\n## 🧼 개인 위생\n## ⚖\u{fe0f} 권리 및 클레임\n## 👨\u{200d}👩\u{200d}👧 가족\n## ③ 자금\n## 🍃 ' 차 ' 란?\n## 상담톡 ⭐";
+        let have =
+            ["대상#개인 위생", "대상#🧼 개인 위생", "대상#권리 및 클레임", "대상#⚖\u{fe0f} 권리 및 클레임", "대상#가족", "대상#③ 자금"];
+        let miss = ["대상#자금", "대상#'차'란?", "대상#상담톡", "대상#옛 절"];
+        let refs: Vec<(i64, &str, &str)> = have.iter().chain(&miss).map(|r| (7, "부름", *r)).collect();
+        let html = section_page(&refs, body);
+        assert!(html.contains("<summary>끊긴 링크 5</summary>"), "{html}");
+        for r in miss {
+            assert!(html.contains(&format!(r#">{}</a> <span class="m">1</span>"#, e(r))), "{r}: {html}");
         }
         for r in have {
             assert!(!html.contains(&format!(r#">{}</a> <span"#, e(r))), "{r}: {html}");
