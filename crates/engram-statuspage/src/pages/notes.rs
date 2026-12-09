@@ -153,32 +153,32 @@ fn dangling_fold(data: &Value) -> R<String> {
 }
 
 /// `core.section_refs` 가 준 `[[노트#절]]` 가운데 대상 노트에 그 절 제목이 없는 것. 끊긴 링크 줄 꼴(`name`, `n`, `items`, `target`).
-/// 제목 id 는 링크가 여는 노트 화면 1쪽과 같은 길로 만든다: API 가 `/item` 처럼 자른 1쪽에서 첫 줄 「# 제목」을 빼고
-/// (`without_title_line`) `render_doc(1쪽, cont=false, cut=다음 쪽이 있음)` 이 단 id(`pages/item.rs`).
+/// 절은 대상의 어느 쪽에든 있으면 끊긴 것이 아니다. 누르면 노트 화면이 그 쪽으로 간다(`/heads`, edit.js).
+/// 제목 id 는 API 가 `/item` 처럼 나눈 쪽들(`body_pages`)을 노트 화면과 같이 그린 `mdhtml::page_heads` 다.
+/// 이어 붙여 한 화면에 보이는 노트(`JOIN_PARTS` 쪽까지)는 이은 본문 하나로 매긴다.
 /// 같은 노트 안 `[[#절]]` 은 부른 노트가 대상이라, 묶음 열쇠는 대상과 원문이다. 부른 수가 많은 순, 같으면 원문 순.
 fn missing_sections(got: &Value) -> R<Vec<Value>> {
     if !matches!(got, Value::Dict(_)) {
         return Ok(Vec::new());
     }
     let (Value::List(refs), Value::List(targets)) = (get(got, "refs")?, get(got, "targets")?) else { return Ok(Vec::new()) };
-    let mut ids: IndexMap<String, IndexSet<String>> = IndexMap::new();
+    let mut ids: IndexMap<String, IndexMap<String, usize>> = IndexMap::new();
     for t in targets {
-        let body = str_or(get(t, "body")?);
-        let shown =
-            if is(get(t, "kind")?, "note") { mdhtml::without_title_line(&body, &str_or(get(t, "title")?)) } else { body.as_str().into() };
-        let parts = match get(t, "body_parts")? {
-            Value::Null => 1,
-            n => num(n)?,
-        };
-        let heads = mdhtml::render_doc(&shown, None, false, parts > 1).1;
-        ids.insert(str_of(at(t, "id")?), heads.into_iter().map(|h| h.id).collect());
+        let Value::List(pages) = get(t, "body_pages")? else { continue };
+        let mut pages: Vec<String> = pages.iter().map(str_or).collect();
+        let note = is(get(t, "kind")?, "note");
+        if note && pages.len() <= crate::screen::JOIN_PARTS {
+            pages = vec![pages.concat()];
+        }
+        let title = str_or(get(t, "title")?);
+        ids.insert(str_of(at(t, "id")?), mdhtml::page_heads(&pages, note.then_some(title.as_str())));
     }
     let mut groups: IndexMap<(String, String), Vec<Value>> = IndexMap::new();
     for r in refs {
         let aim = s_of(at(r, "ref")?)?;
         let target = at(r, "target")?;
         let Some(frag) = mdhtml::heading_frag(aim) else { continue };
-        if ids.get(&str_of(target)).is_none_or(|have| have.contains(&frag)) {
+        if ids.get(&str_of(target)).is_none_or(|have| have.contains_key(&frag)) {
             continue;
         }
         let caller = Value::dict([("id", at(r, "id")?.clone()), ("title", at(r, "title")?.clone())]);
@@ -357,11 +357,12 @@ mod tests {
 
     fn section_page(refs: &[(i64, &str, &str)], body: &str) -> String {
         let refs: Vec<(i64, &str, &str, i64)> = refs.iter().map(|(id, title, r)| (*id, *title, *r, 5)).collect();
-        sections_page(&refs, &[(5, "대상", body, 1)])
+        sections_page(&refs, &[(5, "대상", &[body])])
     }
 
     /// 부른 줄은 (부른 노트, 그 제목, 원문, 대상), 대상은 (id, 제목, API 가 준 1쪽 본문, 전체 쪽 수).
-    fn sections_page(refs: &[(i64, &str, &str, i64)], targets: &[(i64, &str, &str, i64)]) -> String {
+    /// 부른 줄은 (부른 노트, 그 제목, 원문, 대상), 대상은 (id, 제목, API 가 `/item` 처럼 나눈 쪽들).
+    fn sections_page(refs: &[(i64, &str, &str, i64)], targets: &[(i64, &str, &[&str])]) -> String {
         let s = |v: &str| Value::str(v);
         let refs = refs
             .iter()
@@ -371,14 +372,12 @@ mod tests {
             .collect();
         let targets = targets
             .iter()
-            .map(|(id, title, body, parts)| {
+            .map(|(id, title, pages)| {
                 Value::dict([
                     ("id", Value::int(*id as i128)),
                     ("title", s(title)),
                     ("kind", s("note")),
-                    ("body", s(body)),
-                    ("body_part", Value::int(1)),
-                    ("body_parts", Value::int(*parts as i128)),
+                    ("body_pages", Value::List(pages.iter().map(|p| s(p)).collect())),
                 ])
             })
             .collect();
@@ -395,27 +394,30 @@ mod tests {
         html.contains(&format!(r#">{}</a> <span class="m">"#, e(r)))
     }
 
-    /// 리뷰의 세 경우. 대상 본문은 API 가 링크가 여는 1쪽(8,000자)만 준다. 칸은 그 1쪽의 제목 id 로만 가린다.
+    /// 절은 어느 쪽에든 있으면 끊긴 것이 아니다(누르면 화면 JS 가 그 쪽으로 간다). 쪽마다 노트 화면과 같이 그려 id 를 매기므로
+    /// 같은 제목이 다른 쪽에 또 있으면 둘 다 `같음` 이다(`같음-2` 는 없다). 이어 붙여 보이는 5쪽까지의 노트는 통째로 매긴다.
     #[test]
-    fn dangling_sections_judge_on_the_first_page_only() {
-        let fill = "가".repeat(7000);
-        // 뒤쪽에만 있는 절, 1·2쪽에 같은 제목(1쪽에는 `같음` 하나뿐), 1쪽에서 열린 채 넘어간 울타리
-        let later = format!("## 앞절\n{fill}");
-        let dup = format!("## 같음\n{fill}");
-        let fence = format!("## 앞\n```\n{fill}");
+    fn dangling_sections_count_every_page() {
+        let long: &[&str] = &["## 앞절", "가", "가", "## 뒤절", "가", "## 겹\n## 겹"];
+        let twice: &[&str] = &["## 같음", "가", "## 같음", "가", "가", "가"];
+        let joined: &[&str] = &["## 같음\n", "## 같음"];
+        let fence: &[&str] = &["## 앞\n```\n", "# 안\n```\n## 사이제목", "가", "가", "가", "가"];
         let refs = [
             (7, "부름", "뒤#뒤절", 1),
             (7, "부름", "뒤#앞절", 1),
+            (7, "부름", "뒤#겹-2", 1),
+            (7, "부름", "뒤#없음", 1),
             (7, "부름", "둘#같음", 2),
             (7, "부름", "둘#같음-2", 2),
-            (7, "부름", "울#앞", 3),
-            (7, "부름", "울#사이제목", 3),
+            (7, "부름", "짧#같음-2", 3),
+            (7, "부름", "울#사이제목", 4),
+            (7, "부름", "울#안", 4),
         ];
-        let html = sections_page(&refs, &[(1, "뒤", &later, 2), (2, "둘", &dup, 2), (3, "울", &fence, 2)]);
-        for r in ["뒤#뒤절", "둘#같음-2", "울#사이제목"] {
+        let html = sections_page(&refs, &[(1, "뒤", long), (2, "둘", twice), (3, "짧", joined), (4, "울", fence)]);
+        for r in ["뒤#없음", "둘#같음-2", "울#안"] {
             assert!(shown(&html, r), "{r}: {html}");
         }
-        for r in ["뒤#앞절", "둘#같음", "울#앞"] {
+        for r in ["뒤#뒤절", "뒤#앞절", "뒤#겹-2", "둘#같음", "짧#같음-2", "울#사이제목"] {
             assert!(!shown(&html, r), "{r}: {html}");
         }
     }
@@ -423,7 +425,7 @@ mod tests {
     #[test]
     fn dangling_sections_check_same_note_links_against_the_caller() {
         let refs = [(7, "부름", "#없는절", 7), (7, "부름", "#있는절", 7), (7, "부름", "#12#없는절", 7)];
-        let html = sections_page(&refs, &[(7, "부름", "[[#없는절]] [[#있는절]]\n## 있는절", 1)]);
+        let html = sections_page(&refs, &[(7, "부름", &["[[#없는절]] [[#있는절]]\n## 있는절"])]);
         assert!(html.contains(r#"<li><a href="/item/7">#없는절</a> <span class="m">1</span> <a href="/item/7">부름</a></li>"#), "{html}");
         assert!(shown(&html, "#12#없는절") && !shown(&html, "#있는절"), "{html}");
     }
@@ -431,7 +433,7 @@ mod tests {
     #[test]
     fn dangling_sections_sort_by_callers_like_names() {
         let refs = [(7, "가", "대상#가 없음", 5), (7, "가", "대상#하 없음", 5), (8, "나", "대상#하 없음", 5)];
-        let html = sections_page(&refs, &[(5, "대상", "", 1)]);
+        let html = sections_page(&refs, &[(5, "대상", &[""])]);
         let (a, b) = (html.find(">대상#하 없음<").unwrap(), html.find(">대상#가 없음<").unwrap());
         assert!(a < b, "{html}");
     }

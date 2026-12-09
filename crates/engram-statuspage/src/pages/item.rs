@@ -292,7 +292,8 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
     let toc = if parts == 1 { toc_box(&heads) } else { String::new() };
     let body =
         if inner.is_empty() { r#"<p class="m">본문이 없어요</p>"#.to_owned() } else { format!(r#"<div class="md">{inner}</div>"#) };
-    let turn = if parts > 1 { format!("<p>{}</p>", some_of(&[&back, &page_no, &forth], " ")) } else { String::new() };
+    // 쪽 넘김 줄. 주소의 `#절` 이 이 쪽에 없으면 edit.js 가 이 줄을 보고 그 절이 있는 쪽으로 간다(`/heads`)
+    let turn = if parts > 1 { format!(r#"<p class="turn">{}</p>"#, some_of(&[&back, &page_no, &forth], " ")) } else { String::new() };
     let note_whole = doc && whole_body(it)?;
     // 고치는 칸의 읽기 모양은 할 일 상자를 누를 수 있다. 상자가 원문 줄 번호를 들고, 누르면 그 줄만 바꿔 본문을 저장한다
     let live =

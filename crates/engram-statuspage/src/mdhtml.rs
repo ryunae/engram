@@ -1442,6 +1442,23 @@ pub fn render_doc(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool) -> (String,
     (html, heads)
 }
 
+/// 쪽으로 나뉜 본문의 「제목 id → 그 제목이 있는 쪽(1부터)」. 같은 id 가 여러 쪽에 있으면 처음 쪽이다.
+/// 쪽마다 노트 화면(`pages/item.rs`)과 같이 그린다: 노트 1쪽은 첫 줄 「# 제목」을 빼고(`title`),
+/// `render_doc(쪽, cont=둘째 쪽부터, cut=다음 쪽이 있음)` 이 단 id. 절 주소가 가는 쪽과 끊긴 링크 판정이 이 표 하나를 쓴다.
+pub fn page_heads(pages: &[String], title: Option<&str>) -> IndexMap<String, usize> {
+    let mut out = IndexMap::new();
+    for (k, page) in pages.iter().enumerate() {
+        let shown = match title {
+            Some(t) if k == 0 => without_title_line(page, t),
+            _ => std::borrow::Cow::Borrowed(page.as_str()),
+        };
+        for h in render_doc(&shown, None, k > 0, k + 1 < pages.len()).1 {
+            out.entry(h.id).or_insert(k + 1);
+        }
+    }
+    out
+}
+
 /// `render_live` 에 `render_doc` 처럼 제목 id 를 단 것.
 pub fn render_live_doc(text: &str, wiki: Wiki<'_>) -> (String, Vec<Head>) {
     let mut heads = Vec::new();
@@ -1546,6 +1563,23 @@ mod tests {
 
     fn md(s: &str) -> String {
         render(s, None, false, false, "")
+    }
+
+    #[test]
+    fn page_heads_maps_ids_to_their_first_page_like_the_note_screen() {
+        let pages = ["# 제목\n## 앞\n## 같음\n## 같음".to_owned(), "## 뒤\n## 같음".to_owned(), "## 끝".to_owned()];
+        let got: Vec<(String, usize)> = page_heads(&pages, Some("제목")).into_iter().collect();
+        let want = [("앞", 1), ("같음", 1), ("같음-2", 1), ("뒤", 2), ("끝", 3)];
+        assert_eq!(got, want.map(|(id, p)| (id.to_owned(), p)));
+        // 쪽마다 노트 화면과 같은 그리기다(1쪽만 제목 줄을 빼고, 둘째 쪽부터 cont)
+        for (k, page) in pages.iter().enumerate() {
+            let shown = if k == 0 { without_title_line(page, "제목") } else { page.as_str().into() };
+            for h in render_doc(&shown, None, k > 0, k + 1 < pages.len()).1 {
+                assert!(page_heads(&pages, Some("제목")).get(&h.id).is_some_and(|p| *p <= k + 1), "{}", h.id);
+            }
+        }
+        // 노트가 아니면 첫 줄 제목도 절이다
+        assert_eq!(page_heads(&pages[..1], None).get("제목"), Some(&1));
     }
 
     #[test]

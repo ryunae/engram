@@ -585,14 +585,15 @@ fn core_api() {
     let aim_id = ids(&wrote["items"])[0];
     let (s2, secs) = api.get("/section_refs");
     let aim = secs["targets"].as_array().and_then(|ts| ts.iter().find(|t| t["id"] == aim_id)).cloned().unwrap_or(Value::Null);
-    let page1: String = long_aim.chars().take(8000).collect();
+    let pages: Vec<Value> = (1..=2).map(|k| api.get(&format!("/item?id={aim_id}&part={k}")).1["body"].clone()).collect();
     c.check_d(
-        "S1 절 링크 대상 본문은 링크가 여는 /item 1쪽과 같다(8,000자, 다음 쪽 있음)",
+        "S1 절 링크 대상 본문은 /item 과 같은 8,000자 쪽들로 모두 온다(쪽마다 /item?part= 의 본문과 같다)",
         (st, s2) == (201, 200)
-            && aim["body"] == page1.as_str()
-            && (aim["body_part"].clone(), aim["body_parts"].as_u64().unwrap_or(0) > 1) == (json!(1), true)
-            && Some(aim["body"].clone()) == Some(api.get(&format!("/item?id={aim_id}")).1["body"].clone()),
-        format!("{st} {s2} {} {}", chars(&aim["body"]), aim["body_parts"]),
+            && aim["body_pages"] == json!(pages)
+            && aim["body_pages"].as_array().map(|p| p.iter().map(|x| x.as_str().unwrap_or("")).collect::<String>())
+                == Some(long_aim.clone())
+            && aim.get("body").is_none(),
+        format!("{st} {s2} {aim}").chars().take(300).collect::<String>(),
     );
     let echo_text = "다".repeat(20000);
     let echo_req = with(

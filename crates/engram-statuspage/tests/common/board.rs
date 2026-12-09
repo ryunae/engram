@@ -1089,3 +1089,26 @@ pub fn refresh_script() -> String {
     let w = Web::start(board());
     between(&super::inlined(&w.body(&format!("/?view=week&at={AT}"))), "<script>", "</script>").unwrap().to_owned()
 }
+
+/// 6쪽짜리 긴 노트(9, 이어 붙여 보이지 않는다)와 2쪽짜리 노트(8, 이어 붙여 보인다). 절 주소가 쪽을 찾아가는 시험이 쓴다.
+pub fn long_note_routes() -> Routes {
+    let page = |n: i64, parts: i64, body: &str| {
+        with(
+            &item(9, "긴 강의안", json!({"kind": "note", "status": "active"})),
+            json!({"project_id": null, "body": body, "body_parts": parts, "body_part": n, "version": 1}),
+        )
+    };
+    let bodies = ["# 긴 강의안\n[[#뒤 절]]\n## 앞 절\n## 같음", "## 같음", "가", "## 뒤 절", "나", "## 끝"];
+    let mut r = board().set("/links?id=9", no_links()).set("/item?id=9", page(1, 6, bodies[0]));
+    for (k, b) in bodies.iter().enumerate() {
+        r = r.set(format!("/item?id=9&part={}", k + 1), page(k as i64 + 1, 6, b));
+    }
+    r.set(
+        "/item?id=8",
+        with(&said(), json!({"id": 8, "project_id": null, "body": "## 하나\n## 같음\n", "body_parts": 2, "body_part": 1, "version": 1})),
+    )
+    .set(
+        "/item?id=8&part=2",
+        with(&said(), json!({"id": 8, "project_id": null, "body": "## 같음", "body_parts": 2, "body_part": 2, "version": 1})),
+    )
+}

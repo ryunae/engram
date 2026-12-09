@@ -397,6 +397,9 @@ impl Asked {
         if path == "/peek" {
             return self.peek(&query);
         }
+        if path == "/heads" {
+            return self.heads(&query);
+        }
         if let Some((_, data, ctype)) = ICONS.iter().find(|i| i.0 == path) {
             return Ok(self.out(200, Bytes::from_static(data), ctype, Vec::new(), "public, max-age=86400"));
         }
@@ -528,6 +531,23 @@ impl Asked {
         let ops = self.site.ops.clone();
         let (code, v) = match screen::peek(&|p| ops.call("GET", p, None), id) {
             Ok(html) => (200, Value::dict([("html", Value::Str(html))])),
+            Err(Stop::Api(..)) => (502, Value::dict([("error", Value::str("api_down"))])),
+            Err(e) => return Err(e),
+        };
+        Ok(self.out(code, json_bytes(&v)?, JSON, Vec::new(), NO_STORE))
+    }
+
+    /// 절 주소의 쪽 찾기(쪽으로 나뉜 노트 화면에서 주소의 `#절` 이 지금 쪽에 없으면 edit.js 가 읽는다). `{"pages": {제목 id: 쪽}}`.
+    /// 번호가 아니면 400, API 가 답하지 않으면 502. 공유 서버에는 없다.
+    fn heads(&mut self, query: &str) -> R<Reply> {
+        let qs = parse_qs(query);
+        let id = qs.get("id").and_then(|v| v.first()).filter(|s| (1..=18).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()));
+        let Some(id) = id else {
+            return Ok(self.out(400, json_bytes(&Value::dict([("error", Value::str("bad_id"))]))?, JSON, Vec::new(), NO_STORE));
+        };
+        let ops = self.site.ops.clone();
+        let (code, v) = match screen::heads(&|p| ops.call("GET", p, None), id) {
+            Ok(v) => (200, v),
             Err(Stop::Api(..)) => (502, Value::dict([("error", Value::str("api_down"))])),
             Err(e) => return Err(e),
         };
