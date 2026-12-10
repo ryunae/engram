@@ -1560,13 +1560,32 @@ pub fn title_line(text: &str) -> Option<String> {
     (!t.is_empty()).then(|| t.to_owned())
 }
 
-/// 첫 줄 「# 제목」이 화면 제목(`title`)과 같으면 그 줄을 빈 줄로 바꾼 본문. 제목이 두 번 보이지 않게 한다.
+/// 맨 앞 빈 줄 뒤 첫 「# 제목」이 화면 제목(`title`)과 같으면 그 줄을 빈 줄로 바꾼 본문. 제목이 두 번 보이지 않게 한다.
+/// 띄어쓰기·문장부호·이모지만 다르거나 제목 앞 날짜(`2026-05-13 `)만 다른 것도 같다고 본다(`title_key`). 한쪽이 더 긴 것은 다르다.
 /// 줄을 지우지 않고 비우므로 할 일 상자의 원문 줄 번호(`render_live`)는 그대로다.
 pub fn without_title_line<'a>(text: &'a str, title: &str) -> std::borrow::Cow<'a, str> {
-    if title_line(text).is_some_and(|t| t == title.trim()) {
-        return std::borrow::Cow::Owned(text.find('\n').map_or_else(String::new, |i| text[i..].to_owned()));
+    let lead = text.len() - text.trim_start_matches(|c: char| c.is_whitespace()).len();
+    // 첫 글 줄의 시작(맨 앞 빈 줄 뒤). 줄 앞 공백은 제목 줄 규칙(`title_line`)이 따진다
+    let at = text[..lead].rfind('\n').map_or(0, |i| i + 1);
+    let rest = &text[at..];
+    let same = title_line(rest).is_some_and(|t| t == title.trim() || (title_key(&t) == title_key(title) && !title_key(title).is_empty()));
+    if same {
+        return std::borrow::Cow::Owned(text[..at].to_owned() + rest.find('\n').map_or("", |i| &rest[i..]));
     }
     std::borrow::Cow::Borrowed(text)
+}
+
+/// 제목을 견줄 글: 앞 날짜(`YYYY-MM-DD`·`YYYY.MM.DD`)를 떼고 글자·숫자만 소문자로.
+fn title_key(s: &str) -> String {
+    let t: Vec<char> = s.trim().chars().collect();
+    let digits = |i: usize, n: std::ops::RangeInclusive<usize>| {
+        let k = run(&t, i, |c| c.is_ascii_digit()) - i;
+        n.contains(&k).then_some(i + k)
+    };
+    let sep = |i: usize| t.get(i).is_some_and(|c| matches!(c, '-' | '.' | '/')).then_some(i + 1);
+    let date = digits(0, 4..=4).and_then(sep).and_then(|i| digits(i, 1..=2)).and_then(sep).and_then(|i| digits(i, 1..=2));
+    let from = date.filter(|&i| t.get(i).is_none_or(|c| !c.is_alphanumeric())).unwrap_or(0);
+    t[from..].iter().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
 }
 
 #[cfg(test)]
@@ -1982,5 +2001,23 @@ mod tests {
         for s in many.into_iter().chain(math) {
             assert!(!md(&s).is_empty());
         }
+    }
+
+    #[test]
+    fn title_line_hides_after_blank_lines_and_near_matches() {
+        // 머리말을 뗀 볼트 노트는 맨 앞에 빈 줄이 남는다(#6241)
+        assert_eq!(without_title_line("\n# 2026년 정산\n\n본문", "2026년 정산"), "\n\n\n본문");
+        // 띄어쓰기·문장부호·이모지만 다른 것, 제목 앞 날짜만 다른 것
+        assert_eq!(without_title_line("\n# AI 공부하기 : 이번 주 할 일\n본문", "AI 공부하기 이번 주 할 일"), "\n\n본문");
+        assert_eq!(without_title_line("# A-1. 문의·예약 운영(CS)\n본문", "A-1. 문의·예약 운영 CS"), "\n본문");
+        assert_eq!(without_title_line("\n# ☕ 카페 안내\n본문", "카페 안내"), "\n\n본문");
+        assert_eq!(without_title_line("\n# 팀 코칭 회의\n본문", "2026-05-13 팀 코칭 회의"), "\n\n본문");
+        // 한쪽이 더 길면, 날짜뿐인 제목이 다르면, 본문 가운데 제목이면 그대로
+        assert_eq!(without_title_line("# 팀 코칭 회의 정리\n본문", "팀 코칭 회의"), "# 팀 코칭 회의 정리\n본문");
+        assert_eq!(without_title_line("# 회의\n본문", "2026-05-13"), "# 회의\n본문");
+        assert_eq!(without_title_line("# 2026-05-13\n본문", "2026-05-13"), "\n본문");
+        assert_eq!(without_title_line("본문\n\n# 제목", "제목"), "본문\n\n# 제목");
+        assert_eq!(title_key("2026.5.3 회의"), "회의");
+        assert_eq!(title_key("2026년 정산"), "2026년연말정산");
     }
 }

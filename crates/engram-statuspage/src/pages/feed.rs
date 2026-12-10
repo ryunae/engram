@@ -188,9 +188,11 @@ fn event_line(c: &Value, older: &[Value], source: Option<&Value>, mut line: Line
             "title" if made => {}
             "title" => line.meta.push(prop("제목 고침")),
             "body" => {
+                // 첫 글 줄을 한 줄 미리보기처럼 표기를 떼고 보인다(`# 제목`, `[[링크]]`)
                 let body = cut_text(get(c, "changes")?, "body")?;
-                if !body.trim().is_empty() && !(made && same_text(&body, &title)) {
-                    line.subs.push(("본문", linked(first_line(&body))));
+                let head = body.lines().map(|l| mdhtml::plain_line(&mdhtml::wiki_plain(l))).find(|l| !l.is_empty()).unwrap_or_default();
+                if !head.is_empty() && !(made && same_text(&head, &title)) {
+                    line.subs.push(("본문", linked(&head)));
                 }
             }
             "tags" if made => {
@@ -215,6 +217,8 @@ fn event_line(c: &Value, older: &[Value], source: Option<&Value>, mut line: Line
     for (k, v) in props {
         if k == "evidence" {
             line.subs.push(("근거", linked(&str_of(v))));
+        } else if made {
+            // 만든 줄의 속성은 칩으로 늘어놓지 않는다(가져오기가 남긴 옛 앞머리, 영어 키와 경로가 보였다)
         } else if let Some(chip) = prop_html(k, v, actor, &title) {
             line.meta.push(chip);
         }
@@ -525,5 +529,23 @@ mod tests {
             r#"(<a href="https://example.com/a/b?x=1&amp;y=2" rel="noreferrer">example.com</a>, 끝) <a href="http://h.test" rel="noreferrer">h.test</a>."#
         );
         assert!(same_text("가나다라...", "가나다라마바사") && !same_text("", "가") && !same_text("가나", "다라"));
+    }
+
+    #[test]
+    fn made_rows_skip_props_and_show_body_as_plain_text() {
+        // 11/6 가져오기가 만든 줄: 옛 앞머리 props 는 칩으로 늘어놓지 않고, 본문 첫 줄은 표기를 떼고 보인다(#6241)
+        let (got, _) = html(&format!(
+            r#"[{{"type": "event", {AT}, "item_id": 3, "kind": "project", "title": "판", "version": 1, "document_id": null,
+                 "changes": {{"title": "판", "body": "\n# 판\n\n본문", "props": {{"dev_path": "/x/y", "aliases": "['가']"}}}}}},
+                {{"type": "event", {AT}, "item_id": 4, "kind": "project", "title": "둘", "version": 1, "document_id": null,
+                 "changes": {{"title": "둘", "body": "[[자료/책|책]] 과 [[노트#절]] 보기", "props": {{"pr": "https://github.com/a/b/pull/1"}}}}}},
+                {{"type": "event", {AT}, "item_id": 4, "kind": "project", "title": "둘", "version": 2, "document_id": null,
+                 "changes": {{"props": {{"memo": "남김"}}}}}}]"#
+        ));
+        assert!(!got.contains("dev_path") && !got.contains("aliases") && !got.contains("pull/1"), "{got}");
+        assert!(!got.contains("<b>본문</b>판") && !got.contains("# 판"), "제목과 같은 첫 줄은 빼고 '#' 는 보이지 않는다 {got}");
+        // 위키링크 보이는 글은 wiki_plain 을 따른다(#6240 뒤로는 「노트 > 절」)
+        assert!(got.contains("<b>본문</b>책 과 노트 &gt; 절 보기</span>") || got.contains("<b>본문</b>책 과 노트#절 보기</span>"), "{got}");
+        assert!(got.contains(r#"<span class="prop">memo 남김</span>"#), "고친 줄의 칩은 그대로 {got}");
     }
 }
