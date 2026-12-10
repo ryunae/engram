@@ -277,6 +277,10 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
     let skip: Vec<&Value> = if truthy(journal) { items(journal)?.iter().map(|j| at(j, "id")).collect::<R<_>>()? } else { Vec::new() };
     let linked = shown_links(links, &skip)?;
     let raw = at(it, "body")?;
+    let seam = match engram_cli::render::get_key(it, "body_seam")? {
+        Some(Value::Bool(b)) => Some(*b),
+        _ => None,
+    };
     // 노트 본문 첫 줄 「# 제목」이 위 제목과 같으면 읽기 모양에서는 빼서 제목이 한 번만 보이게 한다(고치는 칸에는 그대로 있다)
     let shown_raw = match raw {
         Value::Str(t) if is(kind, "note") && n <= 1 => Value::Str(mdhtml::without_title_line(t, s_of(at(it, "title")?)?).into_owned()),
@@ -287,11 +291,19 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
     let (inner, heads) = if str_or(raw).trim().is_empty() {
         (String::new(), Vec::new())
     } else {
-        mdhtml::render_doc(s_of(raw)?, Some(&wiki_targets(links)?), n > 1, n < parts)
+        // 화면 쪽(`body_seam`)은 홀로 그린다. API 쪽은 앞 쪽에서 열린 울타리를 짐작한다
+        mdhtml::render_doc(s_of(raw)?, Some(&wiki_targets(links)?), n > 1 && seam != Some(true), n < parts)
     };
     let toc = if parts == 1 { toc_box(&heads) } else { String::new() };
     let body =
         if inner.is_empty() { r#"<p class="m">본문이 없어요</p>"#.to_owned() } else { format!(r#"<div class="md">{inner}</div>"#) };
+    // 쪽 경계를 못 맞춘 쪽(API 쪽 그대로)은 이웃 쪽과 글이 빠지거나 겹칠 수 있다
+    let seamfail = if seam == Some(false) {
+        r#"<p class="m seamfail">쪽 경계를 맞추지 못했어요. 새로고침해 주세요</p>"#
+    } else {
+        ""
+    };
+    let body = format!("{seamfail}{body}");
     // 쪽 넘김 줄. 주소의 `#절` 이 이 쪽에 없으면 edit.js 가 이 줄을 보고 그 절이 있는 쪽으로 간다(`/heads`)
     let turn = if parts > 1 { format!(r#"<p class="turn">{}</p>"#, some_of(&[&back, &page_no, &forth], " ")) } else { String::new() };
     let note_whole = doc && whole_body(it)?;
@@ -301,7 +313,7 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
     if doc {
         let summary =
             format!(r#"<span class="m">{}</span>{}{}{project}"#, e(&meta), tag_spans(items(at(it, "tags")?)?)?, area_names(it, choices)?);
-        let read = if inner.is_empty() { String::new() } else { format!(r#"<div class="md">{inner}</div>{turn}"#) };
+        let read = if inner.is_empty() { String::new() } else { format!(r#"{seamfail}<div class="md">{inner}</div>{turn}"#) };
         // 미연결 언급은 고칠 수 있는 노트 화면에서만(누르면 남의 본문을 고친다). 연결 카드 안 맨 아래에 접어 두고 열 때 읽는다(edit.js)
         let unlinked = if editable && is(kind, "note") { umen_box(int_of(at(it, "id")?)?) } else { String::new() };
         let links = card("note", "연결", linked.len(), &(listed(&linked, |xa| link_li(xa.0, xa.1), "연결이 없어요")? + &unlinked));

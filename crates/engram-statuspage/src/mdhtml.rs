@@ -1459,8 +1459,15 @@ const SEAM_BACK: usize = 4000;
 
 /// API 가 글자 수로 자른 쪽들(줄·낱말 가운데서 끊긴다)을 화면에 보일 쪽으로 다시 나눈다. 쪽 수는 그대로다.
 /// 경계마다 원래 자리에서 `SEAM_BACK` 글자 안쪽으로 거슬러 가며 고른다: 빈 줄 뒤(코드 울타리 밖) → 표·울타리 밖 줄 머리 → 아무 줄 머리.
-/// 표 가운데서 끊으면 다음 쪽 앞에 그 표의 머리 두 줄을 붙인다. 줄 머리가 없으면 원래 자리 그대로다.
+/// 앞 두 단계에서는 바로 앞 글 줄이 제목인 자리를 빼서 제목이 본문과 함께 다음 쪽으로 간다.
+/// 표 가운데서 끊으면 다음 쪽 앞에 그 표의 머리 두 줄을, 코드 울타리 안에서 끊으면 여는 울타리 줄을 붙인다.
+/// 그래서 쪽마다 홀로 그려도 된다(`render_doc` 의 cont=false). 줄 머리가 없으면 원래 자리 그대로다.
 /// 경계는 그 앞의 글과 바로 다음 쪽만 본다. 그래서 n 쪽은 1~n+1 쪽만 받아 나눠도 모든 쪽으로 나눈 것과 같다.
+/// ponytail: 한 줄이 두 쪽(8천 자)보다 길면 위 「1~n+1 쪽만」이 깨져 이웃 쪽이 겹치거나 빈다(지금 가장 긴 줄 1813자).
+/// 고치려면 후보 줄의 종류를 다음 쪽 끝까지 자른 글로 정한다.
+/// ponytail: 맨 바깥 울타리만 센다. 목록 안 코드(들여 쓴 울타리)·`$$` 수식 안 빈 줄에서도 끊을 수 있다(지금 데이터에 없음).
+/// 근본 고침은 렌더러 `group()` 결과에서 후보를 고르는 것.
+/// ponytail: 경계마다 처음부터 훑고 표 머리를 거슬러 찾아 일이 쪽 수 × 줄 수로 는다(295 는 0.1초). 수 MB 노트에서만 문제다.
 pub fn seam_pages(pages: &[String]) -> Vec<String> {
     if pages.len() < 2 {
         return pages.to_vec();
@@ -1468,24 +1475,30 @@ pub fn seam_pages(pages: &[String]) -> Vec<String> {
     let text = pages.concat();
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let line = |k: usize| lines[k].trim_end_matches(['\n', '\r']);
-    // 줄마다 (바이트 시작, 글자 시작, 울타리 안에서 시작하는가)
-    let mut starts: Vec<(usize, usize, bool)> = Vec::new();
-    let (mut byte, mut ch, mut open): (usize, usize, Option<Fence>) = (0, 0, None);
+    // 줄마다 (바이트 시작, 글자 시작, 울타리 안에서 시작하면 여는 줄)
+    let mut starts: Vec<(usize, usize, Option<usize>)> = Vec::new();
+    let (mut byte, mut ch, mut open): (usize, usize, Option<(Fence, usize)>) = (0, 0, None);
     for (k, raw) in lines.iter().enumerate() {
-        starts.push((byte, ch, open.is_some()));
+        starts.push((byte, ch, open.map(|o| o.1)));
         let (kind, at, m) = classify(line(k), 0);
         if kind == Kind::Fence {
             open = match (open, m) {
-                (Some(f), _) if closes(m, f) => None,
-                (None, Line::Fence { ch, len, .. }) => Some(Fence { ch, len, indent: at }),
+                (Some((f, _)), _) if closes(m, f) => None,
+                (None, Line::Fence { ch, len, .. }) => Some((Fence { ch, len, indent: at }, k)),
                 (o, _) => o,
             };
         }
         byte += raw.len();
         ch += raw.chars().count();
     }
-    let row = |k: usize| !starts[k].2 && classify(line(k), 0).0 == Kind::Row;
+    let row = |k: usize| starts[k].2.is_none() && classify(line(k), 0).0 == Kind::Row;
     let blank = |k: usize| line(k).trim().is_empty();
+    let code = |k: usize| starts[k].2.is_some();
+    // 바로 앞 글 줄(빈 줄 건너)이 제목인가. 그 뒤에서 끊으면 제목만 앞 쪽 끝에 남는다
+    let after_head = |k: usize| {
+        let j = (0..k).rev().find(|&j| !blank(j));
+        j.is_some_and(|j| !code(j) && classify(line(j), 0).0 == Kind::Heading)
+    };
     // 경계: (바이트 자리, 그 자리에서 시작하는 줄 번호. 줄 머리가 아니면 없음)
     let (mut cuts, mut mark): (Vec<(usize, Option<usize>)>, usize) = (Vec::new(), 0);
     for p in &pages[..pages.len() - 1] {
@@ -1496,8 +1509,8 @@ pub fn seam_pages(pages: &[String]) -> Vec<String> {
             (1..lines.len()).rev().filter(|&k| starts[k].1 <= mark && starts[k].1 + SEAM_BACK >= mark && starts[k].0 > prev).collect();
         let pick = near
             .iter()
-            .find(|&&k| !starts[k].2 && blank(k - 1) && !blank(k))
-            .or_else(|| near.iter().find(|&&k| !starts[k].2 && !(row(k) && row(k - 1))))
+            .find(|&&k| !code(k) && blank(k - 1) && !blank(k) && !after_head(k))
+            .or_else(|| near.iter().find(|&&k| !code(k) && !(row(k) && row(k - 1)) && !after_head(k)))
             .or_else(|| near.first());
         cuts.push(match pick {
             Some(&k) => (starts[k].0, Some(k)),
@@ -1508,19 +1521,27 @@ pub fn seam_pages(pages: &[String]) -> Vec<String> {
     let mut from = (0, None);
     for &cut in cuts.iter().chain([&(text.len(), None)]) {
         let mut page = String::new();
-        // 표 가운데서 시작하는 쪽: 그 표의 머리 줄과 구분 줄을 앞에 붙인다
+        // 표 가운데서 시작하는 쪽: 그 표의 머리 줄과 구분 줄을 앞에 붙인다.
+        // 머리는 그리는 쪽처럼 '|' 든 줄 묶음에서 두 줄이 표 머리가 되는 첫 줄이다(묶음 맨 윗줄이 표 위 '|' 문단일 수 있다)
         if let Some(k) = from.1
             && row(k)
             && row(k - 1)
         {
-            let mut h = k - 1;
-            while h > 0 && row(h - 1) {
-                h -= 1;
+            let mut top = k - 1;
+            while top > 0 && row(top - 1) {
+                top -= 1;
             }
-            let pair = [line(h).to_owned(), line(h + 1).to_owned()];
-            if table_start(&pair, 0, 0) {
-                page += &format!("{}\n{}\n", pair[0], pair[1]);
+            let pair = |h: usize| [line(h).to_owned(), line(h + 1).to_owned()];
+            if let Some(h) = (top..k - 1).find(|&h| table_start(&pair(h), 0, 0)) {
+                page += &format!("{}\n{}\n", line(h), line(h + 1));
             }
+        }
+        // 울타리 안에서 시작하는 쪽: 여는 울타리 줄을 앞에 붙인다
+        if let Some(k) = from.1
+            && let Some(o) = starts[k].2
+        {
+            page += line(o);
+            page.push('\n');
         }
         page += &text[from.0..cut.0];
         out.push(page);
@@ -1531,7 +1552,7 @@ pub fn seam_pages(pages: &[String]) -> Vec<String> {
 
 /// 쪽으로 나뉜 본문의 「제목 id → 그 제목이 있는 쪽(1부터)」. 같은 id 가 여러 쪽에 있으면 처음 쪽이다.
 /// 쪽마다 노트 화면(`pages/item.rs`)과 같이 그린다: 노트 1쪽은 첫 줄 「# 제목」을 빼고(`title`),
-/// `render_doc(쪽, cont=둘째 쪽부터, cut=다음 쪽이 있음)` 이 단 id. 절 주소가 가는 쪽과 끊긴 링크 판정이 이 표 하나를 쓴다.
+/// `render_doc(쪽, cont=false, cut=다음 쪽이 있음)` 이 단 id(쪽은 `seam_pages` 라 홀로 그려진다). 절 주소가 가는 쪽과 끊긴 링크 판정이 이 표 하나를 쓴다.
 pub fn page_heads(pages: &[String], title: Option<&str>) -> IndexMap<String, usize> {
     let mut out = IndexMap::new();
     for (k, page) in pages.iter().enumerate() {
@@ -1539,7 +1560,7 @@ pub fn page_heads(pages: &[String], title: Option<&str>) -> IndexMap<String, usi
             Some(t) if k == 0 => without_title_line(page, t),
             _ => std::borrow::Cow::Borrowed(page.as_str()),
         };
-        for h in render_doc(&shown, None, k > 0, k + 1 < pages.len()).1 {
+        for h in render_doc(&shown, None, false, k + 1 < pages.len()).1 {
             out.entry(h.id).or_insert(k + 1);
         }
     }
@@ -1661,7 +1682,7 @@ mod tests {
         // 쪽마다 노트 화면과 같은 그리기다(1쪽만 제목 줄을 빼고, 둘째 쪽부터 cont)
         for (k, page) in pages.iter().enumerate() {
             let shown = if k == 0 { without_title_line(page, "제목") } else { page.as_str().into() };
-            for h in render_doc(&shown, None, k > 0, k + 1 < pages.len()).1 {
+            for h in render_doc(&shown, None, false, k + 1 < pages.len()).1 {
                 assert!(page_heads(&pages, Some("제목")).get(&h.id).is_some_and(|p| *p <= k + 1), "{}", h.id);
             }
         }
@@ -2092,5 +2113,35 @@ mod tests {
         }
         // 한 쪽이면 그대로
         assert_eq!(seam_pages(&["가".to_owned()]), ["가"]);
+    }
+
+    #[test]
+    fn seam_pages_keep_heading_with_body_table_head_and_open_fence() {
+        let cut = |text: &str, n: usize| -> Vec<String> {
+            let c: Vec<char> = text.chars().collect();
+            c.chunks(n).map(|p| p.iter().collect()).collect()
+        };
+        // 「제목 / 빈 줄 / 본문」: 제목 뒤 빈 줄이 아니라 제목 앞에서 끊어 제목과 본문이 함께 다음 쪽으로 간다
+        let text = format!("{}\n\n## 절\n\n{}\n", "가".repeat(30), "나".repeat(30));
+        let got = seam_pages(&cut(&text, 40));
+        assert!(got[1].starts_with("## 절\n"), "{got:?}");
+        assert_eq!(got.concat(), text);
+        // 표 바로 위 '|' 든 줄: 그리는 쪽처럼 두 줄이 표 머리가 되는 첫 줄을 머리로 붙인다
+        let rows: String = (1..=40).map(|i| format!("| {i} | x |\n")).collect();
+        let table = format!("표 1 | 월별\n| a | b |\n|---|---|\n{rows}");
+        for p in &seam_pages(&cut(&table, 100))[1..] {
+            assert!(p.starts_with("| a | b |\n|---|---|\n| "), "{p:?}");
+            assert!(!md(p).contains("<p>|"), "{p:?}");
+        }
+        // 빈 줄 없는 긴 코드 안에서 끊으면 다음 쪽 앞에 여는 울타리 줄을 붙여 홀로 그린다.
+        // 앞에 짧은 정보 없는 울타리가 있어도 뒤집히지 않는다
+        let body: String = (1..=60).map(|i| format!("x = {i}\n")).collect();
+        let code = format!("```\n짧음\n```\n```python\n{body}```\n");
+        let got = seam_pages(&cut(&code, 200));
+        for (k, p) in got.iter().enumerate().skip(1) {
+            assert!(p.starts_with("```python\nx = "), "{k}: {p:?}");
+            let html = render_doc(p, None, false, k + 1 < got.len()).0;
+            assert!(html.starts_with("<pre") && !html.contains("<p>x ="), "{k}: {html}");
+        }
     }
 }

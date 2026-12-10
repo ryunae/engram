@@ -662,7 +662,7 @@ fn part_bodies_upto(get: Get<'_>, id: &str, first: &Value, parts: i128) -> R<Opt
 
 /// 절 주소의 쪽 찾기(`/heads?id=`). `{"pages": {제목 id: 쪽}}`. 쪽으로 나뉜 노트 화면에서 주소의 `#절` 이 지금 쪽에 없으면
 /// 화면 JS(edit.js)가 읽고 그 쪽(`?part=`)으로 간다. 쪽 없이 열면 이어 붙여 보이는 노트는 모두 0(쪽 없이 연다).
-/// 표는 `mdhtml::page_heads` 다(끊긴 링크 칸과 같은 규칙).
+/// 쪽은 화면 쪽(`mdhtml::seam_pages`), 표는 `mdhtml::page_heads` 다(끊긴 링크 칸과 같은 규칙).
 pub fn heads(get: Get<'_>, id: &str) -> R<Value> {
     let first = get(&format!("/item?id={id}"))?;
     let title = if is(at(&first, "kind")?, "note") { Some(s_of(at(&first, "title")?)?) } else { None };
@@ -675,29 +675,42 @@ pub fn heads(get: Get<'_>, id: &str) -> R<Value> {
     Ok(Value::dict([("pages", Value::Dict(pages))]))
 }
 
-/// 이어 붙이지 않은 쪽 나뉜 항목의 이 쪽 본문을 화면 쪽(`mdhtml::seam_pages`, 줄·블록 경계)으로 바꾼 항목.
-/// n 쪽은 1~n+1 쪽을 함께 읽는다. 한 쪽이거나, 다른 쪽을 못 읽거나, 읽는 사이 판이 바뀌면 None 이고 API 의 쪽을 그대로 보인다.
+/// 이어 붙이지 않은 쪽 나뉜 항목의 이 쪽 본문을 화면 쪽(`mdhtml::seam_pages`, 줄·블록 경계)으로 바꾼 항목. `body_seam` 이 참이다.
+/// n 쪽은 1~n+1 쪽을 함께 읽는다. 읽는 사이 판이 바뀌면 한 번 다시 읽는다(그 판의 항목으로 보인다).
+/// 그래도 못 맞추면 API 의 쪽에 `body_seam` 거짓을 달아 화면이 새로고침하라고 알린다(이웃 쪽과 글이 빠지거나 겹칠 수 있다).
+/// 한 쪽이면 None.
 fn seamed(get: Get<'_>, id: &str, it: &Value) -> R<Option<Value>> {
     let parts = get_key(it, "body_parts")?.map_or(Ok(1), crate::v::num)?;
     let n = get_key(it, "body_part")?.map_or(Ok(1), crate::v::num)?;
     if parts < 2 || !(1..=parts).contains(&n) {
         return Ok(None);
     }
-    let first = if n == 1 {
-        it.clone()
-    } else {
-        let Ok(first) = get(&format!("/item?id={id}")) else { return Ok(None) };
-        first
-    };
-    if !same(at(&first, "version")?, at(it, "version")?) {
-        return Ok(None);
+    let mut base = it.clone();
+    for again in [false, true] {
+        let first = if n == 1 && !again { Ok(base.clone()) } else { get(&format!("/item?id={id}")) };
+        let Ok(first) = first else { break };
+        if again {
+            // 다시 읽은 판으로 보인다. 쪽 수가 바뀌었으면 못 맞춘 것
+            if get_key(&first, "body_parts")?.map_or(Ok(1), crate::v::num)? != parts {
+                break;
+            }
+            let Value::Dict(mut b) = first.clone() else { break };
+            b.insert("body_part".to_owned(), Value::int(n));
+            base = Value::Dict(b);
+        } else if !same(at(&first, "version")?, at(it, "version")?) {
+            continue;
+        }
+        // 이 쪽의 두 경계는 앞의 글과 다음 쪽만 본다(`seam_pages`)
+        let Ok(Some(pages)) = part_bodies_upto(get, id, &first, (n + 1).min(parts)) else { continue };
+        let Some(page) = crate::mdhtml::seam_pages(&pages).into_iter().nth(n as usize - 1) else { break };
+        let Value::Dict(mut b) = base else { return Ok(None) };
+        b.insert("body".to_owned(), Value::Str(page));
+        b.insert("body_seam".to_owned(), Value::Bool(true));
+        return Ok(Some(Value::Dict(b)));
     }
-    // 이 쪽의 두 경계는 앞의 글과 다음 쪽만 본다(`seam_pages`). 못 읽으면 API 의 쪽 그대로
-    let Ok(Some(pages)) = part_bodies_upto(get, id, &first, (n + 1).min(parts)) else { return Ok(None) };
-    let Some(page) = crate::mdhtml::seam_pages(&pages).into_iter().nth(n as usize - 1) else { return Ok(None) };
-    let Value::Dict(mut it) = it.clone() else { return Ok(None) };
-    it.insert("body".to_owned(), Value::Str(page));
-    Ok(Some(Value::Dict(it)))
+    let Value::Dict(mut b) = it.clone() else { return Ok(None) };
+    b.insert("body_seam".to_owned(), Value::Bool(false));
+    Ok(Some(Value::Dict(b)))
 }
 
 /// 캔버스가 그리는 중에 읽는 길. 판 다시 받기, 찾기, 고치기 칸의 본문.

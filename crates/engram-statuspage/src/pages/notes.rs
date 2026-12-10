@@ -167,9 +167,8 @@ fn missing_sections(got: &Value) -> R<Vec<Value>> {
         let Value::List(pages) = get(t, "body_pages")? else { continue };
         let mut pages: Vec<String> = pages.iter().map(str_or).collect();
         let note = is(get(t, "kind")?, "note");
-        if note && pages.len() <= crate::screen::JOIN_PARTS {
-            pages = vec![pages.concat()];
-        }
+        // 화면과 같은 쪽: 이어 붙이거나, 화면 쪽 경계(`seam_pages`)로
+        pages = if note && pages.len() <= crate::screen::JOIN_PARTS { vec![pages.concat()] } else { mdhtml::seam_pages(&pages) };
         let title = str_or(get(t, "title")?);
         ids.insert(str_of(at(t, "id")?), mdhtml::page_heads(&pages, note.then_some(title.as_str())));
     }
@@ -400,7 +399,8 @@ mod tests {
         let long: &[&str] = &["## 앞절", "가", "가", "## 뒤절", "가", "## 겹\n## 겹"];
         let twice: &[&str] = &["## 같음", "가", "## 같음", "가", "가", "가"];
         let joined: &[&str] = &["## 같음\n", "## 같음"];
-        let fence: &[&str] = &["## 앞\n```\n", "# 안\n```\n## 사이제목", "가", "가", "가", "가"];
+        // 쪽은 화면 쪽(`seam_pages`)으로 다시 나뉜다. 쪽 끝이 줄 끝이 아니면 다음 쪽 글이 같은 줄로 이어진다
+        let fence: &[&str] = &["## 앞\n```\n", "# 안\n```\n## 사이제목\n", "가\n", "가\n", "가\n", "가\n"];
         let refs = [
             (7, "부름", "뒤#뒤절", 1),
             (7, "부름", "뒤#앞절", 1),

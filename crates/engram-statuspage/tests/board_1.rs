@@ -1328,6 +1328,31 @@ fn md_link(item_id: i64, title: &str, kind: &str, status: &str) -> Value {
 }
 
 #[test]
+fn notes_test_page_seams_move_and_warn_when_they_cannot() {
+    // API 는 글자 수로 줄 가운데서 끊는다. 화면은 제목 앞 빈 줄로 경계를 옮겨 제목과 본문을 함께 다음 쪽에 보인다
+    let page = |n: i64, v: i64, body: &str| {
+        with(&said(), json!({"project_id": null, "body": body, "body_parts": 6, "body_part": n, "version": v}))
+    };
+    let parts = ["가가가\n\n## 절\n\n나나", "나\n\n다다", "다\n", "라\n", "마\n", "바"];
+    let mut r = board();
+    for (k, b) in parts.iter().enumerate() {
+        r = r.set(format!("/item?id=42&part={}", k + 1), page(k as i64 + 1, 1, b));
+    }
+    let w = Web::start(r.clone().set("/item?id=42", page(1, 1, parts[0])));
+    let one = w.main("/item/42");
+    has(&one, r#"<div class="md"><p>가가가</p></div>"#);
+    let two = w.main("/item/42?part=2");
+    has(&two, r#"<div class="md"><h4 id="절">절</h4><p>나나나</p></div>"#);
+    hasnt(&two, "쪽 경계를 맞추지 못했어요");
+    // 읽는 사이 판이 바뀌어 다시 읽어도 못 맞추면 API 쪽 그대로 보이고 새로고침하라고 알린다
+    let w = Web::start(r.set("/item?id=42", page(1, 2, parts[0])));
+    let two = w.main("/item/42?part=2");
+    has(&two, "쪽 경계를 맞추지 못했어요. 새로고침해 주세요");
+    has(&two, "<p>나</p>");
+    assert_eq!(w.seen().iter().filter(|p| *p == "/item?id=42").count(), 2, "판이 다르면 한 번 다시 읽는다 {:?}", w.seen());
+}
+
+#[test]
 fn markdown_test_item_body_markdown() {
     // 이어 붙이는 한도(4만 자, 5쪽)를 넘는 노트라 쪽마다 따로 그린다. 쪽 경계는 블록 사이로 옮긴다:
     // 1쪽 끝에서 열린 코드 블록은 통째로 2쪽에 간다(n 쪽은 1~n+1 쪽을 읽는다)
