@@ -732,7 +732,7 @@ fn editor_test_note_toc_and_backlink_context() {
             r#"<div class="docbody">"#,
             r#"<h3 data-l="0" id="하나">하나</h3>"#,
             r#"<h4 data-l="4" id="둘-굵게">둘 <strong>굵게</strong></h4>"#,
-            r##"<p data-l="8"><a href="#하나">#하나</a></p>"##,
+            r##"<p data-l="8"><a href="#하나">하나</a></p>"##,
             r#"<a href="/item/7">부른 노트</a> <span class="m">메모</span><span class="ctx">회의에서 <mark>이것</mark> 을 정함</span></li>"#,
             r#"<details class="umen" data-id="42"><summary>링크 없는 언급</summary><p class="m wait">불러오는 중</p><ul></ul><p class="said" role="status"></p></details>"#,
         ],

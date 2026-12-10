@@ -1083,7 +1083,7 @@ fn notes_test_heads_maps_sections_to_pages() {
     let w = Web::start(long_note_routes());
     let main = w.main("/item/9");
     has(&main, r#"<p class="turn">"#);
-    has(&main, r##"<a href="#뒤-절">#뒤 절</a>"##);
+    has(&main, r##"<a href="#뒤-절">뒤 절</a>"##);
     assert!(!w.seen().iter().any(|p| p.contains("part=")), "쪽을 볼 때는 다른 쪽을 읽지 않는다 {:?}", w.seen());
     let one = w.main("/item/42");
     hasnt(&one, "turn");

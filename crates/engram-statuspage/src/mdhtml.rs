@@ -638,6 +638,8 @@ enum Tok {
     Note(usize, usize),
     /// 수식의 안쪽 글과, 따로 선 줄(`$$`)인가.
     Math(Span, bool),
+    /// 표 칸 안 줄바꿈(`<br>`).
+    Br,
 }
 
 /// `` ``[^`\n]+``|`[^`\n]+` ``.
@@ -715,7 +717,7 @@ pub fn heading_frag(aim: &str) -> Option<String> {
 /// 맨 앞 이모지(노션에서 가져온 제목의 꾸밈, `lead_emoji`)는 뺀다. 그래서 `[[#개인 위생]]` 도 `[[#🧼 개인 위생]]` 도 「🧼 개인 위생」으로 간다.
 /// 이모지뿐인 제목은 그대로 둔다. 화면 JS(`assets/edit.js`)가 이모지가 붙어 있던 옛 주소를 같은 규칙으로 고친다.
 pub fn heading_id(text: &str) -> String {
-    let full = plain_line(&wiki_plain(text));
+    let full = plain_line(&wiki_text(text, false, None));
     let rest = full.trim_start_matches(|c: char| lead_emoji(c) || c.is_whitespace());
     let plain = if rest.is_empty() { full.as_str() } else { rest };
     let mut out = String::new();
@@ -956,6 +958,11 @@ fn token(t: &[char], i: usize) -> Option<(Tok, usize)> {
         '[' if has(t, i + 1, '[') => wiki(t, i),
         '[' if has(t, i + 1, '^') => note_ref(t, i).or_else(|| link(t, i)),
         '[' => link(t, i),
+        '<' if IN_CELL.get()
+            && let Some(q) = br_at(t, i) =>
+        {
+            Some((Tok::Br, q))
+        }
         '<' => auto(t, i),
         ']' => broken(t, i),
         'h' | 'H' => bare(t, i),
@@ -971,8 +978,7 @@ fn token(t: &[char], i: usize) -> Option<(Tok, usize)> {
 fn wiki_link(t: &[char], target: Span, alias: Option<Span>, wiki: Wiki<'_>) -> String {
     let aim = text_of(&t[target.0..target.1]);
     let aim = py::strip(&aim);
-    let shown = alias.map(|(a, b)| text_of(&t[a..b]));
-    let shown = e(py::strip(shown.as_deref().unwrap_or(aim)));
+    let shown = e(&alias.map_or_else(|| wiki_shown(aim, wiki), |(a, b)| py::strip(&text_of(&t[a..b])).to_owned()));
     // NUMBER: #([0-9]{1,18}), re.A
     let number = aim.strip_prefix('#').filter(|d| (1..=18).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit()));
     let frag = heading_frag(aim);
@@ -1038,10 +1044,10 @@ fn image(t: &[char]) -> Option<String> {
 }
 
 fn token_html(t: &[char], tok: Tok, from: usize, to: usize, wiki: Wiki<'_>) -> String {
-    let wrap = |tag: &str, (a, b): Span| format!("<{tag}>{}</{tag}>", esc(&t[a..b]));
+    let wrap = |tag: &str, (a, b): Span| format!("<{tag}>{}</{tag}>", inline(&text_of(&t[a..b]), wiki, None));
     match tok {
         Tok::Esc => esc(&t[from + 1..from + 2]),
-        Tok::Code(s) => wrap("code", s),
+        Tok::Code((a, b)) => format!("<code>{}</code>", esc(&t[a..b])),
         Tok::Embed => image(&t[from..to]).unwrap_or_else(|| esc(&t[from..to])),
         Tok::Broken => esc(&t[from..to]),
         Tok::Wiki { target, alias } => wiki_link(t, target, alias, wiki),
@@ -1062,6 +1068,7 @@ fn token_html(t: &[char], tok: Tok, from: usize, to: usize, wiki: Wiki<'_>) -> S
             let at = if k == 1 { String::new() } else { format!("-{k}") };
             format!("<sup class=\"fnref\"><a id=\"-fnref-{n}{at}\" href=\"#-fn-{n}\">{n}</a></sup>")
         }
+        Tok::Br => "<br>".to_owned(),
         Tok::Math((a, b), block) => mathml::render(&text_of(&t[a..b]), block).unwrap_or_else(|| esc(&t[from..to])),
     }
 }
@@ -1171,11 +1178,30 @@ fn list_html(items: &[Item], wiki: Wiki<'_>, end: Option<&str>, live: bool) -> S
     out
 }
 
+/// 표 칸 안 줄바꿈 표기(`<br>`·`<br/>`·`<br />`)의 끝 위치. 이 모양만 받는다.
+fn br_at(t: &[char], i: usize) -> Option<usize> {
+    ["<br>", "<br/>", "<br />"].iter().find(|b| t[i..].starts_with(&b.chars().collect::<Vec<_>>())).map(|b| i + b.len())
+}
+
+thread_local! {
+    /// 표 칸을 그리는 중인가. 그동안만 `<br>` 이 줄바꿈 토큰이다(굵게 안쪽을 다시 그릴 때도 이어진다)
+    static IN_CELL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// 표 칸 하나. 코드·링크 글·위키 링크 밖의 `<br>` 은 정해진 `<br>` 로 그린다(`Tok::Br`). 굵게·취소선·형광펜이 `<br>` 을 걸쳐도 짝이 그대로다.
+/// 링크 글과 위키 링크(대상·별칭) 안의 `<br>` 은 글자로 남는다.
+fn cell_html(c: &str, wiki: Wiki<'_>, end: Option<&str>) -> String {
+    IN_CELL.set(true);
+    let html = inline(c, wiki, end);
+    IN_CELL.set(false);
+    html
+}
+
 /// 표의 한 줄. `r` 이 머리보다 길면 마지막 칸에 닿지 않는다.
 fn row_html(tag: &str, r: &[String], width: usize, wiki: Wiki<'_>, end: Option<&str>) -> String {
     let mut out = String::new();
     for (n, c) in r.iter().take(width).enumerate() {
-        out += &format!("<{tag}>{}</{tag}>", inline(c, wiki, end.filter(|_| n + 1 == r.len())));
+        out += &format!("<{tag}>{}</{tag}>", cell_html(c, wiki, end.filter(|_| n + 1 == r.len())));
     }
     out
 }
@@ -1273,7 +1299,7 @@ fn blocks_html(
             Block::Para(body, levels) => card(&body, &levels, wiki).unwrap_or_else(|| para_html(&body, &levels, wiki, end)),
             Block::Heading(level, text) => {
                 let tag = format!("h{}", (level + 2).min(6));
-                let id = heads.as_deref_mut().map(|h| take_id(h, level, &text)).unwrap_or_default();
+                let id = heads.as_deref_mut().map(|h| take_id(h, level, &text, wiki)).unwrap_or_default();
                 let at = if id.is_empty() { String::new() } else { format!(" id=\"{}\"", e(&id)) };
                 format!("<{tag}{at}>{}</{tag}>", inline(&text, wiki, end))
             }
@@ -1292,8 +1318,31 @@ fn blocks_html(
     out
 }
 
-/// 미리보기 글자. `[[대상|별칭]]` 은 별칭, `[[대상]]` 은 대상만 남기고 나머지는 그대로 둔다(`render` 의 링크 글자와 같다).
+/// 별칭 없는 `[[대상]]` 의 보이는 글. 경로는 끝 이름만, `[[#절]]` 은 「절」, `[[노트#절]]` 은 「노트 > 절」.
+/// `[[#번호]]` 는 그대로다. 갈 곳(`wiki_find`)과 제목 id(`heading_id`)는 이 글을 쓰지 않는다.
+/// 이름에 `/` 가 있어도 그 이름 그대로 이어진 노트가 있으면(`wiki` 에 있음, 제목에 `/` 가 든 노트) 전체 이름을 보인다.
+/// 끝 조각으로 찾았거나 못 찾았거나 이어진 곳을 모르면(`wiki` 없음) 끝 이름이다. 보일 글이 비면 원래 글이다(`[[##]]`).
+fn wiki_shown(aim: &str, wiki: Wiki<'_>) -> String {
+    let aim = py::strip(aim);
+    let (name, sect) = aim.split_once('#').unwrap_or((aim, ""));
+    let name = py::strip(name);
+    if name.is_empty() && (sect.is_empty() || sect.bytes().all(|b| b.is_ascii_digit())) {
+        return aim.to_owned();
+    }
+    let whole = wiki.is_some_and(|w| w.contains_key(&wiki_key(aim)));
+    let name = if whole { name.to_owned() } else { wiki_leaf(name).unwrap_or_else(|| name.to_owned()) };
+    let parts = sect.split('#').map(py::strip).filter(|p| !p.is_empty());
+    let shown = std::iter::once(name.as_str()).filter(|n| !n.is_empty()).chain(parts).collect::<Vec<_>>().join(" > ");
+    if shown.is_empty() { aim.to_owned() } else { shown }
+}
+
+/// 미리보기 글자. `[[대상|별칭]]` 은 별칭, `[[대상]]` 은 보이는 글(`wiki_shown`)만 남기고 나머지는 그대로 둔다(`render` 의 링크 글자와 같다).
 pub fn wiki_plain(text: &str) -> String {
+    wiki_text(text, true, None)
+}
+
+/// `shown` 이 거짓이면 별칭 없는 링크를 대상 글 그대로 남긴다(제목 id 규칙, 바꾸면 절 주소가 바뀐다).
+fn wiki_text(text: &str, shown: bool, links: Wiki<'_>) -> String {
     let t: Vec<char> = text.chars().collect();
     let mut out = String::new();
     let mut i = 0;
@@ -1302,8 +1351,11 @@ pub fn wiki_plain(text: &str) -> String {
             && has(&t, i + 1, '[')
             && let Some((Tok::Wiki { target, alias }, end)) = wiki(&t, i)
         {
-            let (a, b) = alias.unwrap_or(target);
-            out.push_str(py::strip(&text_of(&t[a..b])));
+            match alias {
+                Some((a, b)) => out.push_str(py::strip(&text_of(&t[a..b]))),
+                None if shown => out.push_str(&wiki_shown(&text_of(&t[target.0..target.1]), links)),
+                None => out.push_str(py::strip(&text_of(&t[target.0..target.1]))),
+            }
             i = end;
             continue;
         }
@@ -1347,7 +1399,8 @@ pub fn plain_line(line: &str) -> String {
             break;
         }
     }
-    if t.starts_with('|') && t.ends_with('|') && t.len() > 1 {
+    let row = t.starts_with('|') && t.ends_with('|') && t.len() > 1;
+    if row {
         t = t[1..t.len() - 1].trim();
     }
     let c: Vec<char> = t.chars().collect();
@@ -1360,6 +1413,14 @@ pub fn plain_line(line: &str) -> String {
         }
         if c[i] == '`' {
             i += 1;
+            continue;
+        }
+        if row
+            && c[i] == '<'
+            && let Some(q) = br_at(&c, i)
+        {
+            out.push_str(" / ");
+            i = q;
             continue;
         }
         let open = if has(&c, i, '!') && has(&c, i + 1, '[') {
@@ -1431,7 +1492,7 @@ pub fn render_live(text: &str, wiki: Wiki<'_>) -> String {
 }
 
 /// 제목 id 를 하나 정해 목차에 넣는다. 같은 id 가 앞에 있으면 `-2`, `-3` 을 붙인다. 글이 없는 제목은 id 가 없다.
-fn take_id(heads: &mut Vec<Head>, level: usize, text: &str) -> String {
+fn take_id(heads: &mut Vec<Head>, level: usize, text: &str, wiki: Wiki<'_>) -> String {
     let base = heading_id(text);
     if base.is_empty() {
         return base;
@@ -1442,7 +1503,7 @@ fn take_id(heads: &mut Vec<Head>, level: usize, text: &str) -> String {
         n += 1;
         id = format!("{base}-{n}");
     }
-    heads.push(Head { level, id: id.clone(), text: plain_line(&wiki_plain(text)) });
+    heads.push(Head { level, id: id.clone(), text: plain_line(&wiki_text(text, true, wiki)) });
     id
 }
 
@@ -1657,6 +1718,63 @@ mod tests {
             md("| a | b |\n|---|:-:|\n| 1 | 2 |"),
             "<div class=\"scroll\"><table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table></div>"
         );
+    }
+
+    #[test]
+    fn marks_render_their_inside() {
+        // 굵게·기울임·취소선·형광펜 안쪽도 코드·링크·주소·탈출을 그린다(#6240)
+        assert_eq!(md("**`코드` 와 [[이름]]**"), "<p><strong><code>코드</code> 와 이름</strong></p>");
+        assert_eq!(
+            md("**[글](https://a.b) 1\\.**"),
+            "<p><strong><a href=\"https://a.b\" rel=\"noopener noreferrer\">글</a> 1.</strong></p>"
+        );
+        assert_eq!(md("*`x`*"), "<p><em><code>x</code></em></p>");
+        assert_eq!(md("~~**굵게**~~ ==`m`=="), "<p><del><strong>굵게</strong></del> <mark><code>m</code></mark></p>");
+        // 코드 안의 표기는 글자다
+        assert_eq!(md("`**a**`"), "<p><code>**a**</code></p>");
+        assert_eq!(md("**<b>**"), "<p><strong>&lt;b&gt;</strong></p>");
+    }
+
+    #[test]
+    fn table_cell_br_breaks_line() {
+        let row = |cell: &str| md(&format!("| a |\n|---|\n| {cell} |"));
+        let td = |inner: &str| {
+            format!("<div class=\"scroll\"><table><thead><tr><th>a</th></tr></thead><tbody><tr><td>{inner}</td></tr></tbody></table></div>")
+        };
+        assert_eq!(row("하나<br>둘<br/>셋<br />넷"), td("하나<br>둘<br>셋<br>넷"));
+        // 다른 모양, 코드 안, 표 밖은 글자다
+        assert_eq!(row("가<BR>나<br x>"), td("가&lt;BR&gt;나&lt;br x&gt;"));
+        assert_eq!(row("`a<br>b`"), td("<code>a&lt;br&gt;b</code>"));
+        // 굵게·취소선·형광펜이 <br> 을 걸쳐도 짝을 잃지 않는다
+        assert_eq!(row("**가<br>나**"), td("<strong>가<br>나</strong>"));
+        assert_eq!(row("~~가<br/>나~~ ==다<br />라=="), td("<del>가<br>나</del> <mark>다<br>라</mark>"));
+        assert_eq!(md("가<br>나"), "<p>가&lt;br&gt;나</p>");
+        // 링크 글과 위키 링크 안의 <br> 은 글자다
+        assert_eq!(row("[가<br>나](https://x.example)"), td(r#"<a href="https://x.example" rel="noopener noreferrer">가&lt;br&gt;나</a>"#));
+        assert_eq!(row(r"[[이름\|가<br>나]]"), td("가&lt;br&gt;나"));
+        // 한 줄 미리보기에서는 ' / '
+        assert_eq!(plain_line("| 가<br>나 | 다 |"), "가 / 나 | 다");
+        assert_eq!(plain_line("가<br>나"), "가<br>나");
+    }
+
+    #[test]
+    fn wiki_link_text_drops_path_and_shows_section() {
+        for (src, shown) in [
+            ("[[자료/책장/이름]]", "이름"),
+            ("[[../업체/이름]]", "이름"),
+            ("[[#절]]", "절"),
+            ("[[노트#절]]", "노트 &gt; 절"),
+            ("[[폴더/노트#절]]", "노트 &gt; 절"),
+            ("[[#123]]", "#123"),
+            ("[[폴더/노트|별칭]]", "별칭"),
+            // 보일 글이 비면 원래 글
+            ("[[##]]", "##"),
+        ] {
+            assert_eq!(md(src), format!("<p>{shown}</p>"), "{src}");
+        }
+        assert_eq!(wiki_plain("가 [[폴더/노트#절]] [[#절]]"), "가 노트 > 절 절");
+        // 제목 id 는 예전 규칙 그대로(절 주소가 바뀌지 않게)
+        assert_eq!(heading_id("[[폴더/노트]] 정리"), "폴더/노트-정리");
     }
 
     #[test]
@@ -1940,11 +2058,12 @@ mod tests {
                 .into_iter()
                 .collect();
         let r = |s: &str| render(s, Some(&w), false, false, "");
-        // 옵시디언 폴더 경로 링크는 마지막 조각으로, 이름 그대로 있으면 그쪽
-        assert_eq!(r("[[자료/책장/책]] 뒤"), "<p><a href=\"/item/1\">자료/책장/책</a> 뒤</p>");
+        // 옵시디언 폴더 경로 링크는 마지막 조각으로, 이름 그대로 있으면 그쪽. 보이는 글은 끝 조각으로 찾았거나 못 찾았으면 끝 이름,
+        // 이름 그대로 이어졌으면(제목에 `/` 가 든 노트) 전체 이름
+        assert_eq!(r("[[자료/책장/책]] 뒤"), "<p><a href=\"/item/1\">책</a> 뒤</p>");
         assert_eq!(
             r("[[../업체/책#절|보임]] [[가/나]] [[다/라]]"),
-            "<p><a href=\"/item/1#절\">보임</a> <a href=\"/item/2\">가/나</a> <a class=\"wnew\" href=\"/open?name=%EB%8B%A4%2F%EB%9D%BC\">다/라</a></p>"
+            "<p><a href=\"/item/1#절\">보임</a> <a href=\"/item/2\">가/나</a> <a class=\"wnew\" href=\"/open?name=%EB%8B%A4%2F%EB%9D%BC\">라</a></p>"
         );
         // 표 안 [[이름\|별칭]]: 세로줄 앞 \ 는 이름이 아니다. 칸도 나뉘지 않는다
         assert_eq!(
@@ -1952,6 +2071,9 @@ mod tests {
             "<div class=\"scroll\"><table><thead><tr><th>가</th><th>나</th></tr></thead><tbody><tr><td><a href=\"/item/1\">읽을 책</a></td><td><a href=\"/item/1\">b</a></td></tr></tbody></table></div>"
         );
         assert_eq!(wiki_names("[[책\\|별칭]] [[\\|x]]"), ["책"]);
+        // 목차 글도 같은 규칙(이어진 곳을 아는 그리기에서)
+        let heads = render_doc("## [[가/나]] 와 [[자료/책]]", Some(&w), false, false).1;
+        assert_eq!(heads[0].text, "가/나 와 책");
         // 이어진 곳이 없는 이름은 찾아 열거나 새 노트로 가는 링크(링크를 그리는 화면에서만). 번호와 빈 이름은 글자
         assert_eq!(
             r("[[없는 이름#절|보임]]"),
