@@ -1662,6 +1662,7 @@ fn same_title(a: &str, b: &str) -> bool {
 
 /// 제목을 견줄 글: (앞 날짜 `YYYY-MM-DD`·`YYYY.MM.DD` 의 숫자, 날짜를 뗀 글).
 /// 글은 글자·숫자와 `#`·`+` 만 소문자로 남긴다(`C#` 과 `C++` 는 다르다. `↔`·`㈜`·이모지·문장부호는 빠진다).
+/// 이모지는 `lead_emoji` 범위다. 그 밖의 글자 모양 기호(`Ⓜ`)는 글자로 남는다.
 fn title_key(s: &str) -> (Option<[u32; 3]>, String) {
     let t: Vec<char> = s.trim().chars().collect();
     let digits = |i: usize, n: std::ops::RangeInclusive<usize>| {
@@ -1676,7 +1677,8 @@ fn title_key(s: &str) -> (Option<[u32; 3]>, String) {
         n.resize(3, 0);
         [n[0], n[1], n[2]]
     });
-    let keep = |c: char| c.is_alphanumeric() || matches!(c, '#' | '+');
+    // 유니코드가 글자로 치는 이모지(🅰️ 등)도 뺀다(`heading_id` 의 앞 이모지 범위와 같음)
+    let keep = |c: char| (c.is_alphanumeric() && !lead_emoji(c)) || matches!(c, '#' | '+');
     (ymd, t[date.unwrap_or(0)..].iter().filter(|&&c| keep(c)).flat_map(|c| c.to_lowercase()).collect())
 }
 
@@ -2124,11 +2126,12 @@ mod tests {
         // 둘 다 날짜가 있으면 날짜도 같아야 한다(숫자로 견줌)
         assert_eq!(without_title_line("# 2026-05-14 팀 코칭 회의\n본문", "2026-05-13 팀 코칭 회의"), "# 2026-05-14 팀 코칭 회의\n본문");
         assert_eq!(without_title_line("# 2026.5.13 팀 코칭 회의\n본문", "2026-05-13 팀 코칭 회의"), "\n본문");
-        // 문장부호가 아닌 기호는 남긴다
+        // 기호는 # 와 + 만 남는다
         assert_eq!(without_title_line("# C#\n본문", "C++"), "# C#\n본문");
         assert_eq!(without_title_line("# C# 메모\n본문", "C#  메모!"), "\n본문");
-        // 목록에 없는 기호도 빠진다
-        assert_eq!(without_title_line("# 서울 ↔ 부산\n본문", "서울↔부산"), "\n본문");
+        // 다른 기호는 빠진다(본문 줄에만 ↔ 가 있어도 같은 제목)
+        assert_eq!(without_title_line("# 서울 ↔ 부산\n본문", "서울 부산"), "\n본문");
+        assert_eq!(without_title_line("# 🅰️ 계획\n본문", "계획"), "\n본문");
         assert_eq!(without_title_line("# ㈜가나 회의\n본문", "가나 회의"), "\n본문");
         // 홀로 선 \r 도 줄 끝이다(뒤 줄은 남는다)
         assert_eq!(without_title_line("# 제목\r- [ ] 할 일", "제목"), "\r- [ ] 할 일");
