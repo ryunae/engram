@@ -12,9 +12,13 @@
 #                  HEALTH_URL(없으면 설정 파일의 engram_url 에 /health 를 붙인다. 설정도 없으면 DB 함수는 보지 않는다)
 # 다른 설치: PGBIN(Postgres 실행 파일 폴더), PG_LAUNCHD_LABEL(Postgres 를 띄우는 launchd 이름표). 없으면 Homebrew postgresql@18
 # 장애 기록: STATE_DIR/incidents.tsv 에 fail/ok 한 줄(상태 화면이 읽음). DB 와 무관.
-# 본체 판: 설치된 postgres 판과 도는 서버 판이 다르면(brew 가 올림) 장애 기록 pg-version fail 과 화면 알림만 낸다. 다시 띄우지 않는다.
-#          보안 패치는 다시 띄워야 적용되지만 다시 띄우기는 사람이 정한다. 같은 판 차이는 한 번만 알리고(표식 pg-watchdog.binver), 같아지면 ok 로 닫는다.
-#          $PGBIN 에 postgres·psql 이 없으면 보지 않는다.
+# 본체 판: 설치된 postgres 판과 도는 서버 판이 다르면(brew 가 올림) 알아챈 그 실행에서 백업(engram-dump.sh)을 새로 뜨고 다시 띄운다
+#          (사용자 결정 2026-12-10. 옛 서버가 새 판 부품을 읽어 20분쯤 뒤부터 DB 함수가 깨진 일이 있었다, 2026-11-13).
+#          다시 띄우기는 pg_ctl stop -m fast 뒤 launchctl kickstart, 뜬 뒤 서버 판과 plpgsql(DO 블록)·API /health 의 DB 함수까지 본다.
+#          큰 판(첫 숫자)이 다르면, 백업이 실패하면, 다시 띄운 뒤 확인이 안 되면 장애 기록 pg-version fail·ALERT·화면 알림만 내고
+#          같은 판 차이로는 다시 시도하지 않는다(표식 pg-watchdog.binver 에 「설치 실행」). 백업이 이미 도는 중(rc 75)이면 다음 실행이 다시 본다.
+#          같아지면 표식을 지우고 ok 로 닫는다. $PGBIN 에 postgres·psql 이 없으면 보지 않는다.
+#          시험용: ENGRAM_DUMP_CMD(백업 명령, 없으면 이 파일 옆 engram-dump.sh)
 # 비밀 없음. 정상일 땐 파일·로그를 건드리지 않는다.
 set -u
 umask 077
@@ -56,22 +60,77 @@ incident() { # incident <출처> <fail|ok> <글>
 # 화면 알림. launchd 가 띄운 실행에서만 뜬다(손으로 돌리거나 시험할 때는 안 뜸). 글에 큰따옴표를 넣지 않는다
 notify() { case "${XPC_SERVICE_NAME:-}" in *pg-watchdog*) /usr/bin/osascript -e "display notification \"$1\" with title \"Engram 감시\"" >/dev/null 2>&1 || true ;; esac; }
 # 본체 판 탐침. Postgres 가 답할 때만 부른다
+pgver() { "$PGBIN/psql" -X -At -p "$PG_PORT" -d postgres -c "show server_version" 2>/dev/null | sed -n 's/^\([0-9][0-9.]*\).*/\1/p'; }
 binver() {
-  local inst run msg verf="$STATE_DIR/pg-watchdog.binver"
+  local inst run key verf="$STATE_DIR/pg-watchdog.binver" rc data t0 now
   [ -x "$PGBIN/postgres" ] && [ -x "$PGBIN/psql" ] || return 0
   inst=$("$PGBIN/postgres" --version 2>/dev/null | sed -n 's/^postgres (PostgreSQL) \([0-9][0-9.]*\).*/\1/p')
-  run=$("$PGBIN/psql" -X -At -p "$PG_PORT" -d postgres -c "show server_version" 2>/dev/null | sed -n 's/^\([0-9][0-9.]*\).*/\1/p')
+  run=$(pgver)
   [ -n "$inst" ] && [ -n "$run" ] || return 0
   if [ "$inst" = "$run" ]; then
     [ -e "$verf" ] || return 0
+    # 다시 띄운 뒤 DB 함수가 실패한 채면 닫지 않는다
+    plpgsql_ok || return 0
     rm -f "$verf"; log "Postgres 판 맞음 $run"; incident pg-version ok "Postgres $run 실행 중(설치본과 같음)"; return 0
   fi
-  msg="Postgres $inst 설치됨, $run 실행 중. 다시 띄워야 새 판(보안 패치)이 적용됨. 다시 띄우기는 사용자 확인"
-  [ "$(cat "$verf" 2>/dev/null)" = "$msg" ] && return 0
-  echo "$msg" > "$verf"
-  log "Postgres 판 바뀜 설치=$inst 실행=$run(재시작 안 함)"
-  incident pg-version fail "$msg"
-  notify "$msg"
+  key="$inst $run"
+  [ "$(cat "$verf" 2>/dev/null)" = "$key" ] && return 0
+  if [ "${inst%%.*}" != "${run%%.*}" ]; then
+    echo "$key" > "$verf"
+    binver_alert "Postgres 큰 판이 다름(설치 $inst, 실행 $run). 데이터 옮기기가 필요해 자동으로 다시 띄우지 않음. 사용자 확인 필요"
+    return 0
+  fi
+  log "Postgres 판 바뀜 설치=$inst 실행=$run: 백업 뒤 다시 띄움"
+  /bin/bash "${ENGRAM_DUMP_CMD:-$(dirname "$0")/engram-dump.sh}" >/dev/null 2>&1; rc=$?
+  if [ "$rc" = 75 ]; then log "백업이 이미 도는 중(rc=75). 다음 실행에서 다시"; return 0; fi
+  echo "$key" > "$verf"
+  incident pg-version fail "Postgres $inst 설치됨, $run 실행 중. 백업 뒤 다시 띄우는 중"
+  if [ "$rc" != 0 ]; then
+    binver_alert "Postgres $inst 설치됨, $run 실행 중. 백업 실패(rc=$rc)라 다시 띄우지 않음. 개발봇 확인 필요"
+    return 0
+  fi
+  log "백업 끝. 다시 띄움"
+  data=$("$PGBIN/psql" -X -At -p "$PG_PORT" -d postgres -c "show data_directory" 2>/dev/null)
+  t0=$(date +%s); echo "$t0" >> "$RESTARTS"
+  "$PGBIN/pg_ctl" stop -D "$data" -m fast -w -t 60 >/dev/null 2>&1; rc=$?
+  launchctl kickstart "gui/$UID_N/$LABEL" >/dev/null 2>&1 || rc=$((rc + 100))
+  until ready; do
+    now=$(date +%s); [ $((now - t0)) -ge "$WAIT" ] && break; sleep 2
+  done
+  run=$(pgver)
+  if [ "$run" != "$inst" ]; then
+    binver_alert "Postgres $inst 로 다시 띄웠지만 확인 안 됨(실행 판 ${run:-응답 없음}, 멈추기·띄우기 rc=$rc). 다시 시도하지 않음. 개발봇 확인 필요"
+    return 0
+  fi
+  if ! plpgsql_ok || ! health_ok; then
+    binver_alert "Postgres $inst 로 다시 띄웠지만 DB 함수가 실패함. 다시 시도하지 않음. 개발봇 확인 필요"
+    return 0
+  fi
+  rm -f "$verf"
+  echo "[$(ts)] Postgres 판 바뀜으로 자동 재시작 성공 $key→$inst, 걸린 $(( $(date +%s) - t0 ))초" >> "$NOTICE"
+  log "Postgres $inst 로 다시 띄움, DB 함수 확인됨"
+  incident pg-version ok "Postgres ${key#* }→$inst 다시 띄움(백업 뒤 자동, DB 함수 확인)"
+}
+# plpgsql 을 부른다(판이 어긋난 서버에서 깨지는 부품, 2026-11-13 의 plpgsql.dylib)
+plpgsql_ok() { "$PGBIN/psql" -X -At -p "$PG_PORT" -d postgres -v ON_ERROR_STOP=1 -c 'do $$ begin perform 1; end $$' >/dev/null 2>&1; }
+# 판 바뀜 처리가 멈춘 때. 장애 기록·ALERT·화면 알림. 같은 판 차이로는 다시 오지 않는다(표식)
+binver_alert() {
+  log "ALERT: $1"
+  incident pg-version fail "$1"
+  { echo "[$(ts)] ALERT Postgres 판 바뀜"; echo "$1"; echo; } >> "$ALERT"
+  notify "$1"
+}
+# API /health 의 DB 함수. 주소가 없거나 API 에 안 닿으면 따지지 않는다(plpgsql 은 DO 블록이 이미 봤다).
+# 다시 띄운 직후에는 API 의 옛 연결이 끊겨 있을 수 있어 5번까지(2초 간격) 본다
+health_ok() {
+  local url="${HEALTH_URL:-}" api body n
+  if [ -z "$url" ]; then api=$(url_of engram_url); [ -n "$api" ] || return 0; url="$api/health"; fi
+  for n in 1 2 3 4 5; do
+    body=$(curl -s -m 5 "$url" 2>/dev/null) || return 0
+    case "$body" in *'"functions": false'*) ;; *) return 0 ;; esac
+    [ "$n" = 5 ] || { [ "$WAIT" -gt 0 ] && sleep 2; }
+  done
+  return 1
 }
 ready() { "$PGBIN/pg_isready" -q -h 127.0.0.1 -p "$PG_PORT" -d postgres -t 5; }
 setfail() { local cur; cur=$(cat "$FAILF" 2>/dev/null || echo 0); [ "$cur" = "$1" ] || echo "$1" > "$FAILF"; }
