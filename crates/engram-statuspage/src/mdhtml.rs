@@ -1188,8 +1188,8 @@ thread_local! {
     static IN_CELL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// 표 칸 하나. 코드·링크 글·위키 별칭 밖의 `<br>` 은 정해진 `<br>` 로 그린다(`Tok::Br`). 굵게·취소선·형광펜이 `<br>` 을 걸쳐도 짝이 그대로다.
-/// 링크 글과 위키 별칭 안의 `<br>` 은 글자로 남는다(main 과 같음).
+/// 표 칸 하나. 코드·링크 글·위키 링크 밖의 `<br>` 은 정해진 `<br>` 로 그린다(`Tok::Br`). 굵게·취소선·형광펜이 `<br>` 을 걸쳐도 짝이 그대로다.
+/// 링크 글과 위키 링크(대상·별칭) 안의 `<br>` 은 글자로 남는다.
 fn cell_html(c: &str, wiki: Wiki<'_>, end: Option<&str>) -> String {
     IN_CELL.set(true);
     let html = inline(c, wiki, end);
@@ -1749,7 +1749,7 @@ mod tests {
         assert_eq!(row("**가<br>나**"), td("<strong>가<br>나</strong>"));
         assert_eq!(row("~~가<br/>나~~ ==다<br />라=="), td("<del>가<br>나</del> <mark>다<br>라</mark>"));
         assert_eq!(md("가<br>나"), "<p>가&lt;br&gt;나</p>");
-        // 링크 글과 위키 별칭 안의 <br> 은 글자다
+        // 링크 글과 위키 링크 안의 <br> 은 글자다
         assert_eq!(row("[가<br>나](https://x.example)"), td(r#"<a href="https://x.example" rel="noopener noreferrer">가&lt;br&gt;나</a>"#));
         assert_eq!(row(r"[[이름\|가<br>나]]"), td("가&lt;br&gt;나"));
         // 한 줄 미리보기에서는 ' / '

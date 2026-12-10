@@ -1089,11 +1089,13 @@ fn unhex(hex: &str) -> Option<Vec<u8>> {
 /// 미리보기가 받는 글자 수. 본문 칸의 `maxlength` 와 같다.
 const PREVIEW_MAX: usize = 10_000;
 
-/// 미리보기 한 번에 찾아보는 `[[이름]]` 수. 넘는 이름은 글자로 둔다.
+/// 미리보기 한 번에 찾아보는 `[[이름]]` 수. 넘는 이름은 새 노트 링크(`/open?name=`)로 보인다.
+/// ponytail: 넘는 경로 링크(`[[폴더/책]]`)는 앞 이름들이 끝 이름(`책`)으로 넣은 열쇠를 빌려 그 노트로 이어질 수 있다(지금 데이터 0건).
+/// 고치려면 넘는 이름은 `wiki` 를 거치지 않고 새 노트 링크로 그린다.
 const PREVIEW_NAMES: usize = 12;
 
 /// `[[이름]]` 이 갈 곳. 저장할 때의 규칙처럼 제목이 글자까지 같은 항목이 하나일 때만 잇는다.
-/// 찾지 못하거나 API 가 답하지 않으면 글자로 둔다. 별칭은 보지 않아, 저장한 뒤에는 이어질 이름이 여기서는 글자일 수 있다.
+/// 찾지 못하거나 API 가 답하지 않으면 새 노트 링크로 보인다. 별칭은 보지 않아, 저장한 뒤에는 이어질 이름이 여기서는 글자일 수 있다.
 fn name_href(get: screen::Get<'_>, name: &str) -> Option<String> {
     let found = get(&format!("/items?{}", py::urlencode(&[("kind", "all"), ("q", name), ("limit", "30")]))).ok()?;
     let mut hit = items(&found).ok()?.iter().filter(|it| matches!(get_title(it), Some(t) if engram_core::nfc(&t) == name));
