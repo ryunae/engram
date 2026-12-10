@@ -1069,7 +1069,8 @@ fn notes_test_long_note_stays_paged() {
     let main = w.main("/item/42");
     has(&main, "1/6쪽");
     has(&main, "화면에서는 수정할 수 없어요");
-    assert!(!w.seen().iter().any(|p| p.contains("part=")), "{:?}", w.seen());
+    // 쪽 경계를 옮기려고 다음 쪽까지만 읽는다
+    assert!(w.seen().iter().filter(|p| p.contains("part=")).all(|p| p == "/item?id=42&part=2"), "{:?}", w.seen());
     let w = Web::start(board().set("/item?id=42", page(1, 2, 1)).set("/item?id=42&part=2", page(2, 2, 2)));
     let main = w.main("/item/42");
     has(&main, "1/2쪽");
@@ -1084,7 +1085,11 @@ fn notes_test_heads_maps_sections_to_pages() {
     let main = w.main("/item/9");
     has(&main, r#"<p class="turn">"#);
     has(&main, r##"<a href="#뒤-절">뒤 절</a>"##);
-    assert!(!w.seen().iter().any(|p| p.contains("part=")), "쪽을 볼 때는 다른 쪽을 읽지 않는다 {:?}", w.seen());
+    assert!(
+        w.seen().iter().filter(|p| p.contains("part=")).all(|p| p == "/item?id=9&part=2"),
+        "쪽을 볼 때는 다음 쪽까지만 읽는다 {:?}",
+        w.seen()
+    );
     let one = w.main("/item/42");
     hasnt(&one, "turn");
     let (code, body) = w.get("/heads?id=9");
@@ -1323,19 +1328,84 @@ fn md_link(item_id: i64, title: &str, kind: &str, status: &str) -> Value {
 }
 
 #[test]
+fn notes_test_page_seams_move_and_warn_when_they_cannot() {
+    // API 는 글자 수로 줄 가운데서 끊는다. 화면은 제목 앞 빈 줄로 경계를 옮겨 제목과 본문을 함께 다음 쪽에 보인다
+    let page = |n: i64, v: i64, body: &str| {
+        with(&said(), json!({"project_id": null, "body": body, "body_parts": 6, "body_part": n, "version": v}))
+    };
+    let parts = ["가가가\n\n## 절\n\n나나", "나\n\n다다", "다\n", "라\n", "마\n", "바"];
+    let mut r = board();
+    for (k, b) in parts.iter().enumerate() {
+        r = r.set(format!("/item?id=42&part={}", k + 1), page(k as i64 + 1, 1, b));
+    }
+    let w = Web::start(r.clone().set("/item?id=42", page(1, 1, parts[0])));
+    let one = w.main("/item/42");
+    has(&one, r#"<div class="md"><p>가가가</p></div>"#);
+    let two = w.main("/item/42?part=2");
+    has(&two, r#"<div class="md"><h4 id="절">절</h4><p>나나나</p></div>"#);
+    hasnt(&two, "쪽 경계를 맞추지 못했어요");
+    // 읽는 사이 판이 바뀌어 다시 읽어도 못 맞추면 API 쪽 그대로 보이고 새로고침하라고 알린다
+    let w = Web::start(r.set("/item?id=42", page(1, 2, parts[0])));
+    let two = w.main("/item/42?part=2");
+    has(&two, "쪽 경계를 맞추지 못했어요. 새로고침해 주세요");
+    has(&two, "<p>나</p>");
+    assert_eq!(w.seen().iter().filter(|p| *p == "/item?id=42").count(), 2, "판이 다르면 한 번 다시 읽는다 {:?}", w.seen());
+}
+
+#[test]
+fn notes_test_seam_pages_render_on_their_own() {
+    // 쪽 끝이 4천 자 넘는 코드 안이라 글자 수 자리로 끊긴다. 화면 쪽은 홀로 그려서(cont=false),
+    // 쪽 머리의 짧은 정보 없는 울타리를 앞 쪽에서 열린 울타리로 잘못 짐작하지 않는다
+    let page = |n: i64, body: &str| with(&said(), json!({"project_id": null, "body": body, "body_parts": 6, "body_part": n, "version": 1}));
+    let long = "x = 1\n".repeat(800);
+    let parts = [
+        "가\n\n".to_owned(),
+        format!("```\n짧음\n```\n```python\n{long}"),
+        "x = 2\n```\n".to_owned(),
+        "나\n".into(),
+        "다\n".into(),
+        "라".into(),
+    ];
+    let mut r = board().set("/item?id=42", page(1, &parts[0]));
+    for (k, b) in parts.iter().enumerate() {
+        r = r.set(format!("/item?id=42&part={}", k + 1), page(k as i64 + 1, b));
+    }
+    let w = Web::start(r.clone());
+    let two = w.main("/item/42?part=2");
+    has(&two, r#"<div class="md"><pre><code>짧음</code></pre><pre><code>x = 1"#);
+    let three = w.main("/item/42?part=3");
+    has(&three, r#"<div class="md"><pre><code>x = 2</code></pre></div>"#);
+    // 다음 쪽만 판이 다르면(읽는 사이 고쳐짐) 한 번 다시 읽고, 그래도 다르면 알린다
+    let w = Web::start(r.clone().set(
+        "/item?id=42&part=3",
+        with(&said(), json!({"project_id": null, "body": parts[2], "body_parts": 6, "body_part": 3, "version": 2})),
+    ));
+    let two = w.main("/item/42?part=2");
+    has(&two, "쪽 경계를 맞추지 못했어요");
+    assert_eq!(w.seen().iter().filter(|p| *p == "/item?id=42").count(), 2, "{:?}", w.seen());
+    // 다른 쪽을 못 읽으면(판이 다른 것이 아님) 다시 읽지 않고 알린다
+    let w = Web::start(r.set("/item?id=42&part=3", Value::Null));
+    let two = w.main("/item/42?part=2");
+    has(&two, "쪽 경계를 맞추지 못했어요");
+    assert_eq!(w.seen().iter().filter(|p| *p == "/item?id=42").count(), 1, "{:?}", w.seen());
+}
+
+#[test]
 fn markdown_test_item_body_markdown() {
-    // 이어 붙이는 한도(4만 자, 5쪽)를 넘는 노트라 쪽마다 따로 그린다
+    // 이어 붙이는 한도(4만 자, 5쪽)를 넘는 노트라 쪽마다 따로 그린다. 쪽 경계는 블록 사이로 옮긴다:
+    // 1쪽 끝에서 열린 코드 블록은 통째로 2쪽에 간다(n 쪽은 1~n+1 쪽을 읽는다)
     let page = |n: i64, body: &str| with(&said(), json!({"project_id": null, "body": body, "body_parts": 6, "body_part": n}));
     let w = Web::start(
         board()
-            .set("/item?id=42", page(1, "## 둘째 제목\n- [ ] 할 일\n- [x] 완료한 일\n\n```py\n<script>alert(1)</script>"))
-            .set("/item?id=42&part=2", page(2, "이어진 코드\n```\n**굵게** 와 [링크](https://ok.example)")),
+            .set("/item?id=42", page(1, "## 둘째 제목\n- [ ] 할 일\n- [x] 완료한 일\n\n```py\n<script>alert(1)</script>\n"))
+            .set("/item?id=42&part=2", page(2, "이어진 코드\n```\n**굵게** 와 [링크](https://ok.example)\n"))
+            .set("/item?id=42&part=3", page(3, "끝")),
     );
     let main = w.main("/item/42");
     has(
         &main,
         format!(
-            r#"<div class="md"><h4 id="둘째-제목">둘째 제목</h4><ul><li class="task">{BOX} 할 일</li><li class="task"><input type="checkbox" checked disabled> 완료한 일</li></ul><pre><code>&lt;script&gt;alert(1)&lt;/script&gt;</code></pre></div>"#
+            r#"<div class="md"><h4 id="둘째-제목">둘째 제목</h4><ul><li class="task">{BOX} 할 일</li><li class="task"><input type="checkbox" checked disabled> 완료한 일</li></ul></div>"#
         ),
     );
     hasnt(&main, r#"class="body""#);
@@ -1343,7 +1413,8 @@ fn markdown_test_item_body_markdown() {
     let main = w.main("/item/42?part=2");
     has(
         &main,
-        r#"<div class="md"><pre><code>이어진 코드</code></pre><p><strong>굵게</strong> 와 <a href="https://ok.example" rel="noopener noreferrer">링크</a></p></div>"#,
+        r#"<div class="md"><pre><code>&lt;script&gt;alert(1)&lt;/script&gt;
+이어진 코드</code></pre><p><strong>굵게</strong> 와 <a href="https://ok.example" rel="noopener noreferrer">링크</a></p></div>"#,
     );
     has(&main, "2/6쪽");
 }

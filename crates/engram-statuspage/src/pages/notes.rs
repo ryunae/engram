@@ -154,7 +154,7 @@ fn dangling_fold(data: &Value) -> R<String> {
 
 /// `core.section_refs` 가 준 `[[노트#절]]` 가운데 대상 노트에 그 절 제목이 없는 것. 끊긴 링크 줄 꼴(`name`, `n`, `items`, `target`).
 /// 절은 대상의 어느 쪽에든 있으면 끊긴 것이 아니다. 누르면 노트 화면이 그 쪽으로 간다(`/heads`, edit.js).
-/// 제목 id 는 API 가 `/item` 처럼 나눈 쪽들(`body_pages`)을 노트 화면과 같이 그린 `mdhtml::page_heads` 다.
+/// 제목 id 는 API 가 나눈 쪽들(`body_pages`)을 화면 쪽(`mdhtml::seam_pages`)으로 다시 나눠 노트 화면과 같이 그린 `mdhtml::page_heads` 다.
 /// 이어 붙여 한 화면에 보이는 노트(`JOIN_PARTS` 쪽까지)는 이은 본문 하나로 매긴다.
 /// 같은 노트 안 `[[#절]]` 은 부른 노트가 대상이라, 묶음 열쇠는 대상과 원문이다. 부른 수가 많은 순, 같으면 원문 순.
 fn missing_sections(got: &Value) -> R<Vec<Value>> {
@@ -167,9 +167,8 @@ fn missing_sections(got: &Value) -> R<Vec<Value>> {
         let Value::List(pages) = get(t, "body_pages")? else { continue };
         let mut pages: Vec<String> = pages.iter().map(str_or).collect();
         let note = is(get(t, "kind")?, "note");
-        if note && pages.len() <= crate::screen::JOIN_PARTS {
-            pages = vec![pages.concat()];
-        }
+        // 화면과 같은 쪽: 이어 붙이거나, 화면 쪽 경계(`seam_pages`)로
+        pages = if note && pages.len() <= crate::screen::JOIN_PARTS { vec![pages.concat()] } else { mdhtml::seam_pages(&pages) };
         let title = str_or(get(t, "title")?);
         ids.insert(str_of(at(t, "id")?), mdhtml::page_heads(&pages, note.then_some(title.as_str())));
     }
@@ -400,7 +399,8 @@ mod tests {
         let long: &[&str] = &["## 앞절", "가", "가", "## 뒤절", "가", "## 겹\n## 겹"];
         let twice: &[&str] = &["## 같음", "가", "## 같음", "가", "가", "가"];
         let joined: &[&str] = &["## 같음\n", "## 같음"];
-        let fence: &[&str] = &["## 앞\n```\n", "# 안\n```\n## 사이제목", "가", "가", "가", "가"];
+        // 쪽은 화면 쪽(`seam_pages`)으로 다시 나뉜다. 쪽 끝이 줄 끝이 아니면 다음 쪽 글이 같은 줄로 이어진다
+        let fence: &[&str] = &["## 앞\n```\n", "# 안\n```\n## 사이제목\n", "가\n", "가\n", "가\n", "가\n"];
         let refs = [
             (7, "부름", "뒤#뒤절", 1),
             (7, "부름", "뒤#앞절", 1),
