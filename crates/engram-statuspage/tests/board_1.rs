@@ -1375,6 +1375,14 @@ fn notes_test_seam_pages_render_on_their_own() {
     has(&two, r#"<div class="md"><pre><code>짧음</code></pre><pre><code>x = 1"#);
     let three = w.main("/item/42?part=3");
     has(&three, r#"<div class="md"><pre><code>x = 2</code></pre></div>"#);
+    // 다음 쪽만 판이 다르면(읽는 사이 고쳐짐) 한 번 다시 읽고, 그래도 다르면 알린다
+    let w = Web::start(r.clone().set(
+        "/item?id=42&part=3",
+        with(&said(), json!({"project_id": null, "body": parts[2], "body_parts": 6, "body_part": 3, "version": 2})),
+    ));
+    let two = w.main("/item/42?part=2");
+    has(&two, "쪽 경계를 맞추지 못했어요");
+    assert_eq!(w.seen().iter().filter(|p| *p == "/item?id=42").count(), 2, "{:?}", w.seen());
     // 다른 쪽을 못 읽으면(판이 다른 것이 아님) 다시 읽지 않고 알린다
     let w = Web::start(r.set("/item?id=42&part=3", Value::Null));
     let two = w.main("/item/42?part=2");

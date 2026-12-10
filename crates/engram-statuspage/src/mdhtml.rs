@@ -1458,14 +1458,15 @@ pub fn render_doc(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool) -> (String,
 const SEAM_BACK: usize = 4000;
 
 /// API 가 글자 수로 자른 쪽들(줄·낱말 가운데서 끊긴다)을 화면에 보일 쪽으로 다시 나눈다. 쪽 수는 그대로다.
-/// 경계마다 원래 자리에서 `SEAM_BACK` 글자 안쪽으로 거슬러 가며 고른다: 빈 줄 뒤(코드 울타리 밖) → 표·울타리 밖 줄 머리 → 아무 줄 머리.
+/// 경계마다 원래 자리에서 `SEAM_BACK` 글자 안쪽으로 거슬러 가며 고른다: 빈 줄 뒤나 들여 쓰지 않은 제목 줄 앞(코드 울타리 밖) → 표·울타리 밖 줄 머리 → 아무 줄 머리.
 /// 앞 두 단계에서는 바로 앞 글 줄이 제목인 자리를 빼서 제목이 본문과 함께 다음 쪽으로 간다.
 /// 표 가운데서 끊으면 다음 쪽 앞에 그 표의 머리 두 줄을, 코드 울타리 안에서 끊으면 여는 울타리 줄을 붙인다.
 /// 그래서 쪽마다 홀로 그려도 된다(`render_doc` 의 cont=false). 줄 머리가 없으면 원래 자리 그대로다.
 /// 경계는 그 앞의 글과 바로 다음 쪽만 본다. 그래서 n 쪽은 1~n+1 쪽만 받아 나눠도 모든 쪽으로 나눈 것과 같다.
 /// ponytail: 한 줄이 두 쪽(8천 자)보다 길면 위 「1~n+1 쪽만」이 깨져 이웃 쪽이 겹치거나 빈다(지금 가장 긴 줄 1813자).
 /// 고치려면 후보 줄의 종류를 다음 쪽 끝까지 자른 글로 정한다.
-/// ponytail: 맨 바깥 울타리만 센다. 목록 안 코드(들여 쓴 울타리)·`$$` 수식 안 빈 줄에서도 끊을 수 있다(지금 데이터에 없음).
+/// ponytail: 맨 바깥 울타리만 센다. 목록 안 코드(들여 쓴 울타리)·`$$` 수식 안 빈 줄에서도 끊을 수 있고,
+/// `$$` 수식 안의 `#` 줄도 1순위 후보가 될 수 있다(지금 데이터에 없음).
 /// 근본 고침은 렌더러 `group()` 결과에서 후보를 고르는 것.
 /// ponytail: 경계마다 처음부터 훑고 표 머리를 거슬러 찾아 일이 쪽 수 × 줄 수로 는다(295 는 0.1초). 수 MB 노트에서만 문제다.
 pub fn seam_pages(pages: &[String]) -> Vec<String> {
@@ -2122,6 +2123,17 @@ mod tests {
 
     #[test]
     fn seam_pages_keep_heading_with_body_table_head_and_open_fence() {
+        {
+            let cut = |text: &str, n: usize| -> Vec<String> {
+                let c: Vec<char> = text.chars().collect();
+                c.chunks(n).map(|p| p.iter().collect()).collect()
+            };
+            // 정보 없는 울타리 코드가 여러 쪽에 걸쳐도 가운데 쪽의 「# 주석」 줄은 제목이 아니다(page_heads 는 쪽을 홀로 그린다)
+            let code = format!("```\n{}# 안\n{}```\n", "a\n".repeat(3000), "b\n".repeat(3000));
+            let pages = seam_pages(&cut(&code, 4000));
+            assert!(pages.len() > 2);
+            assert!(!page_heads(&pages, None).contains_key("안"), "{:?}", page_heads(&pages, None));
+        }
         let cut = |text: &str, n: usize| -> Vec<String> {
             let c: Vec<char> = text.chars().collect();
             c.chunks(n).map(|p| p.iter().collect()).collect()
