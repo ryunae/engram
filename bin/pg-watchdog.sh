@@ -15,7 +15,7 @@
 # 본체 판: 설치된 postgres 판과 도는 서버 판이 다르면(brew 가 올림) 알아챈 그 실행에서 백업(engram-dump.sh)을 새로 뜨고 다시 띄운다
 #          (사용자 결정 2026-12-10. 옛 서버가 새 판 부품을 읽어 20분쯤 뒤부터 DB 함수가 깨진 일이 있었다, 2026-11-13).
 #          다시 띄우기는 pg_ctl stop -m fast 뒤 launchctl kickstart(안 뜨면 한 번 더, 그다음 bootstrap), 뜬 뒤 서버 판과 plpgsql(DO 블록)·API /health 의 DB 함수까지 본다.
-#          배포 잠금(~/engram/.deploy.lock)이 있으면 다음 실행으로 미룬다. 이 백업에서는 확장 맞추기를 건너뛴다(ENGRAM_DUMP_NO_EXT).
+#          배포 잠금(~/engram/.deploy.lock)이 있으면 다음 실행으로 미룬다(60분 넘게 남으면 한 번 알림). 이 백업에서는 확장 맞추기를 건너뛴다(ENGRAM_DUMP_NO_EXT).
 #          큰 판(첫 숫자)이 다르면, 백업이 실패하면, 다시 띄운 뒤 확인이 안 되면 장애 기록 pg-version fail·ALERT·화면 알림만 내고
 #          같은 판 차이로는 다시 시도하지 않는다(표식 pg-watchdog.binver 에 「설치 실행」). 백업이 이미 도는 중(rc 75)이면 다음 실행이 다시 본다.
 #          같아지면 표식을 지우고 ok 로 닫는다. $PGBIN 에 postgres·psql 이 없으면 보지 않는다.
@@ -81,8 +81,18 @@ binver() {
     binver_alert "Postgres 큰 판이 다름(설치 $inst, 실행 $run). 데이터 옮기기가 필요해 자동으로 다시 띄우지 않음. 사용자 확인 필요"
     return 0
   fi
-  # 배포 중이면 미룬다(서버를 멈추면 마이그레이션이 끊기고, 감시 백업이 배포의 백업 확인을 막는다)
-  if [ -e "${ENGRAM_HOME:-$HOME/engram}/.deploy.lock" ]; then log "Postgres 판 바뀜 설치=$inst 실행=$run: 배포 중이라 다음 실행에서 다시"; return 0; fi
+  # 배포 중이면 미룬다(서버를 멈추면 마이그레이션이 끊기고, 감시 백업이 배포의 백업 확인을 막는다).
+  # 잠금이 60분 넘게 남아 있으면(죽은 배포일 수 있다) 이 판 바뀜에 한 번 알린다. 잠금은 사람이 지운다(engram-deploy 와 같음)
+  lock="${ENGRAM_HOME:-$HOME/engram}/.deploy.lock"
+  if [ -e "$lock" ]; then
+    log "Postgres 판 바뀜 설치=$inst 실행=$run: 배포 중이라 다음 실행에서 다시"
+    if [ -n "$(find "$lock" -maxdepth 0 -mmin +"${PG_WATCHDOG_LOCK_MIN:-60}" 2>/dev/null)" ] && [ "$(cat "$verf.lock" 2>/dev/null)" != "$key" ]; then
+      echo "$key" > "$verf.lock"
+      binver_alert "Postgres $inst 설치됨, $run 실행 중. 배포 잠금(~/engram/.deploy.lock)이 ${PG_WATCHDOG_LOCK_MIN:-60}분 넘게 남아 다시 띄우기를 미루는 중. 배포가 죽어 남은 것이면 잠금 폴더를 지워 주세요"
+    fi
+    return 0
+  fi
+  rm -f "$verf.lock"
   log "Postgres 판 바뀜 설치=$inst 실행=$run: 백업 뒤 다시 띄움"
   # 확장 맞추기는 건너뛴다(옛 서버에서 ALTER 하지 않고, 매시 백업이 알림과 함께 한다)
   ENGRAM_DUMP_NO_EXT=1 /bin/bash "${ENGRAM_DUMP_CMD:-$(dirname "$0")/engram-dump.sh}" >/dev/null 2>&1; rc=$?

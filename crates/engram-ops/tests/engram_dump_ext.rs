@@ -100,6 +100,13 @@ fn engram_dump_ext() {
     t.check_d("E3 같은 멈춤이 이어지면 → 장애 기록을 다시 안 씀", rc == 0 && inc.is_empty(), format!("{inc:?}"));
 
     admin(&db.name, "drop index t_h").unwrap();
+    // 큰 판 그대로 인덱스만 없어짐(실제 첫 배포 길: vector 0.8.7→1.0.0, 걸린 인덱스 0개). 0.9 는 올라갈 길이 없어 ALTER 가 실패한다
+    let (rc, log, inc) = run();
+    t.check_d(
+        "E4a 큰 판이어도 인덱스가 없으면 → 멈추지 않고 올리기를 시도함",
+        rc == 0 && !log.contains("EXT HOLD") && log.contains(&format!("EXT ERROR hstore 0.9→{hs}")) && inc.len() == 1,
+        format!("rc={rc} {log} {inc:?}"),
+    );
     label(&db.name, "hstore", "1.4");
     let (rc, log, inc) = run();
     t.check_d(

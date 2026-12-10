@@ -364,7 +364,21 @@ fn pg_watchdog_binary_version() {
         count("fake/dump.log") == dumps && w.read("engram/logs/pg-watchdog.log").contains("배포 중이라 다음 실행에서 다시"),
         w.read("engram/logs/pg-watchdog.log"),
     );
-    fs::remove_dir(w.home.join("engram/.deploy.lock")).unwrap();
+    // 잠금이 오래 남으면(죽은 배포) 한 번 알린다. 다시 띄우지는 않는다
+    let lock = w.home.join("engram/.deploy.lock");
+    let n = ver().len();
+    assert!(std::process::Command::new("touch").args(["-t", "202001010000"]).arg(&lock).status().unwrap().success());
+    w.tick();
+    w.tick();
+    let v = ver();
+    t.check_d(
+        "V11c 배포 잠금이 60분 넘게 남으면 → 장애 기록 fail 한 번(두 번째 실행엔 없음), 백업·재시작 없음",
+        v.len() == n + 1
+            && v[n].starts_with("pg-version\tfail\tPostgres 19.3 설치됨, 19.2 실행 중. 배포 잠금")
+            && count("fake/dump.log") == dumps,
+        v.join("|"),
+    );
+    fs::remove_dir(&lock).unwrap();
     w.tick();
     t.check_d(
         "V11b 배포가 끝나면 → 백업 뒤 다시 띄움",
