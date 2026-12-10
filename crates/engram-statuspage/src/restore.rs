@@ -225,6 +225,7 @@ impl RestoreCheck {
             ("mismatched_tables", Value::List(differ.into_iter().map(Value::str).collect())),
             ("extensions_match", Value::Bool(same(&src_ext, &dst_ext))),
             ("extensions", src_ext),
+            ("extensions_restored", dst_ext),
             ("schema_migration_match", Value::Bool(src_mig == dst_mig && same(&src_mod, &dst_mod))),
             ("schema_migration", Value::Str(src_mig)),
         ]))
@@ -451,6 +452,19 @@ fn matching(dir: &Path, head: &str, tail: &str) -> Vec<String> {
     names
 }
 
+/// 판이 다른 확장마다 `이름 실DB 판→복원본 판`. 복원본은 그 맥에 설치된 기본 판으로 깔리므로,
+/// 실DB 쪽이 낮으면 brew 가 확장을 올린 뒤 DB 가 아직 안 따라간 것이다(백업 뒤 확장 맞추기가 다음 시각에 올린다).
+fn ext_why(live: &Value, restored: &Value) -> R<String> {
+    let (Value::Dict(a), Value::Dict(b)) = (live, restored) else { return Ok("확장 버전 불일치".to_owned()) };
+    let ver = |d: &IndexMap<String, Value>, k: &str| -> R<String> {
+        d.get(k).map(|v| Ok(s_of(v)?.to_owned())).unwrap_or(Ok("없음".to_owned()))
+    };
+    let mut names: Vec<&String> = a.keys().chain(b.keys().filter(|k| !a.contains_key(*k))).filter(|k| a.get(*k) != b.get(*k)).collect();
+    names.sort();
+    let parts: Vec<String> = names.into_iter().map(|k| Ok(format!("{k} {}->{}", ver(a, k)?, ver(b, k)?))).collect::<R<_>>()?;
+    Ok(format!("확장 판 다름(실DB->복원본/설치본) {}", parts.join(", ")))
+}
+
 fn why_failed(res: &Value) -> R<(String, String)> {
     let step = get(res, "failed_step")?;
     if truthy(step) {
@@ -468,7 +482,7 @@ fn why_failed(res: &Value) -> R<(String, String)> {
         return compare(format!("행 수 불일치 {}", names.join(",")));
     }
     if !truthy(get(r, "extensions_match")?) {
-        return compare("확장 버전 불일치".to_owned());
+        return compare(ext_why(get(r, "extensions")?, get(r, "extensions_restored")?)?);
     }
     if !truthy(get(r, "schema_migration_match")?) {
         return compare("이동 버전 불일치".to_owned());
@@ -534,6 +548,11 @@ mod tests {
         assert_eq!(why_failed(&res(r#"{"failed_step": null, "cleanup_ok": false}"#)).unwrap().0, "cleanup");
         let drift = r#"{"cleanup_ok": true, "restore": {"row_counts_match": false, "mismatched_tables": ["a", "b"]}}"#;
         assert_eq!(why_failed(&res(drift)).unwrap().1, "행 수 불일치 a,b");
+        let ext = r#"{"cleanup_ok": true, "restore": {"row_counts_match": true, "extensions_match": false,
+          "extensions": {"vector": "0.8.7", "plpgsql": "1.0", "old": "1.1"}, "extensions_restored": {"plpgsql": "1.0", "vector": "1.0.0", "new": "2.0"}}}"#;
+        assert_eq!(why_failed(&res(ext)).unwrap().1, "확장 판 다름(실DB->복원본/설치본) new 없음->2.0, old 1.1->없음, vector 0.8.7->1.0.0");
+        let old = r#"{"cleanup_ok": true, "restore": {"row_counts_match": true, "extensions_match": false}}"#;
+        assert_eq!(why_failed(&res(old)).unwrap().1, "확장 버전 불일치", "옛 결과 파일(복원본 판 없음)");
         let age = r#"{"cleanup_ok": true, "restore": {"row_counts_match": true, "extensions_match": true, "schema_migration_match": true}, "age_file": {"exists": true, "is_newest": false}}"#;
         assert_eq!(why_failed(&res(age)).unwrap().1, "최신 .age 확인 실패 is_newest,bytes_ok,header_ok,sha_ok");
         let key = r#"{"cleanup_ok": true, "restore": {"row_counts_match": true, "extensions_match": true, "schema_migration_match": true}, "age_file": {"exists": true, "is_newest": true, "bytes_ok": true, "header_ok": true, "sha_ok": true, "key_ok": false}}"#;

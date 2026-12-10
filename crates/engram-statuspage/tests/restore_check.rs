@@ -18,13 +18,14 @@ use sha2::{Digest, Sha256};
 
 const KEYS: [&str; 9] =
     ["started_at_kst", "ok", "failed_step", "restore", "cleanup_ok", "ledger", "age_file", "seconds", "finished_at_kst"];
-const RKEYS: [&str; 8] = [
+const RKEYS: [&str; 9] = [
     "tables",
     "total_rows",
     "row_counts_match",
     "mismatched_tables",
     "extensions_match",
     "extensions",
+    "extensions_restored",
     "schema_migration_match",
     "schema_migration",
 ];
