@@ -633,6 +633,11 @@ pub const JOIN_PARTS: usize = edits::NOTE_MAX.div_ceil(PART_CHARS);
 /// 쪽으로 나뉜 항목의 쪽 본문들(1쪽은 `first`). 나머지 쪽은 함께 읽는다. 읽는 사이 판이 바뀌면 None.
 fn part_bodies(get: Get<'_>, id: &str, first: &Value) -> R<Option<Vec<String>>> {
     let parts = get_key(first, "body_parts")?.map_or(Ok(1), crate::v::num)?;
+    part_bodies_upto(get, id, first, parts)
+}
+
+/// `part_bodies` 의 1~`parts` 쪽까지만.
+fn part_bodies_upto(get: Get<'_>, id: &str, first: &Value, parts: i128) -> R<Option<Vec<String>>> {
     let mut pages = vec![match get_key(first, "body")? {
         Some(Value::Str(b)) => b.clone(),
         _ => String::new(),
@@ -663,11 +668,36 @@ pub fn heads(get: Get<'_>, id: &str) -> R<Value> {
     let title = if is(at(&first, "kind")?, "note") { Some(s_of(at(&first, "title")?)?) } else { None };
     let (pages, joined) = match joined_note(get, id, &first)? {
         Some(it) => (vec![s_of(at(&it, "body")?)?.to_owned()], true),
-        None => (part_bodies(get, id, &first)?.unwrap_or_default(), false),
+        None => (part_bodies(get, id, &first)?.map(|p| crate::mdhtml::seam_pages(&p)).unwrap_or_default(), false),
     };
     let found = crate::mdhtml::page_heads(&pages, title);
     let pages = found.into_iter().map(|(h, p)| (h, Value::int(if joined { 0 } else { p as i128 }))).collect();
     Ok(Value::dict([("pages", Value::Dict(pages))]))
+}
+
+/// 이어 붙이지 않은 쪽 나뉜 항목의 이 쪽 본문을 화면 쪽(`mdhtml::seam_pages`, 줄·블록 경계)으로 바꾼 항목.
+/// n 쪽은 1~n+1 쪽을 함께 읽는다. 한 쪽이거나, 다른 쪽을 못 읽거나, 읽는 사이 판이 바뀌면 None 이고 API 의 쪽을 그대로 보인다.
+fn seamed(get: Get<'_>, id: &str, it: &Value) -> R<Option<Value>> {
+    let parts = get_key(it, "body_parts")?.map_or(Ok(1), crate::v::num)?;
+    let n = get_key(it, "body_part")?.map_or(Ok(1), crate::v::num)?;
+    if parts < 2 || !(1..=parts).contains(&n) {
+        return Ok(None);
+    }
+    let first = if n == 1 {
+        it.clone()
+    } else {
+        let Ok(first) = get(&format!("/item?id={id}")) else { return Ok(None) };
+        first
+    };
+    if !same(at(&first, "version")?, at(it, "version")?) {
+        return Ok(None);
+    }
+    // 이 쪽의 두 경계는 앞의 글과 다음 쪽만 본다(`seam_pages`). 못 읽으면 API 의 쪽 그대로
+    let Ok(Some(pages)) = part_bodies_upto(get, id, &first, (n + 1).min(parts)) else { return Ok(None) };
+    let Some(page) = crate::mdhtml::seam_pages(&pages).into_iter().nth(n as usize - 1) else { return Ok(None) };
+    let Value::Dict(mut it) = it.clone() else { return Ok(None) };
+    it.insert("body".to_owned(), Value::Str(page));
+    Ok(Some(Value::Dict(it)))
 }
 
 /// 캔버스가 그리는 중에 읽는 길. 판 다시 받기, 찾기, 고치기 칸의 본문.
@@ -1094,6 +1124,11 @@ fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {
     let (item, links) = (format!("/item?{}", urlencode(&want)), format!("/links?id={id}"));
     let got = fetch_concurrently(jobs!["item" => || get(&item), "links" => || get(&links)])?;
     let joined = if want.len() == 1 { joined_note(get, id, at(&got, "item")?)? } else { None };
+    // 이어 붙이지 못한 긴 글은 쪽 경계를 줄·블록 사이로 옮겨 보인다(표·굵게가 쪽 사이에서 깨지지 않게)
+    let joined = match joined {
+        Some(j) => Some(j),
+        None => seamed(get, id, at(&got, "item")?)?,
+    };
     let it = joined.as_ref().map_or_else(|| at(&got, "item"), Ok)?;
     let kind = at(it, "kind")?;
     if is(kind, "project") {

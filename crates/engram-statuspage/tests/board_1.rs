@@ -1069,7 +1069,8 @@ fn notes_test_long_note_stays_paged() {
     let main = w.main("/item/42");
     has(&main, "1/6쪽");
     has(&main, "화면에서는 수정할 수 없어요");
-    assert!(!w.seen().iter().any(|p| p.contains("part=")), "{:?}", w.seen());
+    // 쪽 경계를 옮기려고 다음 쪽까지만 읽는다
+    assert!(w.seen().iter().filter(|p| p.contains("part=")).all(|p| p == "/item?id=42&part=2"), "{:?}", w.seen());
     let w = Web::start(board().set("/item?id=42", page(1, 2, 1)).set("/item?id=42&part=2", page(2, 2, 2)));
     let main = w.main("/item/42");
     has(&main, "1/2쪽");
@@ -1084,7 +1085,11 @@ fn notes_test_heads_maps_sections_to_pages() {
     let main = w.main("/item/9");
     has(&main, r#"<p class="turn">"#);
     has(&main, r##"<a href="#뒤-절">#뒤 절</a>"##);
-    assert!(!w.seen().iter().any(|p| p.contains("part=")), "쪽을 볼 때는 다른 쪽을 읽지 않는다 {:?}", w.seen());
+    assert!(
+        w.seen().iter().filter(|p| p.contains("part=")).all(|p| p == "/item?id=9&part=2"),
+        "쪽을 볼 때는 다음 쪽까지만 읽는다 {:?}",
+        w.seen()
+    );
     let one = w.main("/item/42");
     hasnt(&one, "turn");
     let (code, body) = w.get("/heads?id=9");
@@ -1324,18 +1329,20 @@ fn md_link(item_id: i64, title: &str, kind: &str, status: &str) -> Value {
 
 #[test]
 fn markdown_test_item_body_markdown() {
-    // 이어 붙이는 한도(4만 자, 5쪽)를 넘는 노트라 쪽마다 따로 그린다
+    // 이어 붙이는 한도(4만 자, 5쪽)를 넘는 노트라 쪽마다 따로 그린다. 쪽 경계는 블록 사이로 옮긴다:
+    // 1쪽 끝에서 열린 코드 블록은 통째로 2쪽에 간다(n 쪽은 1~n+1 쪽을 읽는다)
     let page = |n: i64, body: &str| with(&said(), json!({"project_id": null, "body": body, "body_parts": 6, "body_part": n}));
     let w = Web::start(
         board()
-            .set("/item?id=42", page(1, "## 둘째 제목\n- [ ] 할 일\n- [x] 완료한 일\n\n```py\n<script>alert(1)</script>"))
-            .set("/item?id=42&part=2", page(2, "이어진 코드\n```\n**굵게** 와 [링크](https://ok.example)")),
+            .set("/item?id=42", page(1, "## 둘째 제목\n- [ ] 할 일\n- [x] 완료한 일\n\n```py\n<script>alert(1)</script>\n"))
+            .set("/item?id=42&part=2", page(2, "이어진 코드\n```\n**굵게** 와 [링크](https://ok.example)\n"))
+            .set("/item?id=42&part=3", page(3, "끝")),
     );
     let main = w.main("/item/42");
     has(
         &main,
         format!(
-            r#"<div class="md"><h4 id="둘째-제목">둘째 제목</h4><ul><li class="task">{BOX} 할 일</li><li class="task"><input type="checkbox" checked disabled> 완료한 일</li></ul><pre><code>&lt;script&gt;alert(1)&lt;/script&gt;</code></pre></div>"#
+            r#"<div class="md"><h4 id="둘째-제목">둘째 제목</h4><ul><li class="task">{BOX} 할 일</li><li class="task"><input type="checkbox" checked disabled> 완료한 일</li></ul></div>"#
         ),
     );
     hasnt(&main, r#"class="body""#);
@@ -1343,7 +1350,8 @@ fn markdown_test_item_body_markdown() {
     let main = w.main("/item/42?part=2");
     has(
         &main,
-        r#"<div class="md"><pre><code>이어진 코드</code></pre><p><strong>굵게</strong> 와 <a href="https://ok.example" rel="noopener noreferrer">링크</a></p></div>"#,
+        r#"<div class="md"><pre><code>&lt;script&gt;alert(1)&lt;/script&gt;
+이어진 코드</code></pre><p><strong>굵게</strong> 와 <a href="https://ok.example" rel="noopener noreferrer">링크</a></p></div>"#,
     );
     has(&main, "2/6쪽");
 }

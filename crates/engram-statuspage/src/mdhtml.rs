@@ -1454,6 +1454,81 @@ pub fn render_doc(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool) -> (String,
     (html, heads)
 }
 
+/// 쪽 경계를 옮길 때 원래 자리에서 앞으로 볼 글자 수. 쪽이 이만큼까지 짧아질 수 있다.
+const SEAM_BACK: usize = 4000;
+
+/// API 가 글자 수로 자른 쪽들(줄·낱말 가운데서 끊긴다)을 화면에 보일 쪽으로 다시 나눈다. 쪽 수는 그대로다.
+/// 경계마다 원래 자리에서 `SEAM_BACK` 글자 안쪽으로 거슬러 가며 고른다: 빈 줄 뒤(코드 울타리 밖) → 표·울타리 밖 줄 머리 → 아무 줄 머리.
+/// 표 가운데서 끊으면 다음 쪽 앞에 그 표의 머리 두 줄을 붙인다. 줄 머리가 없으면 원래 자리 그대로다.
+/// 경계는 그 앞의 글과 바로 다음 쪽만 본다. 그래서 n 쪽은 1~n+1 쪽만 받아 나눠도 모든 쪽으로 나눈 것과 같다.
+pub fn seam_pages(pages: &[String]) -> Vec<String> {
+    if pages.len() < 2 {
+        return pages.to_vec();
+    }
+    let text = pages.concat();
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let line = |k: usize| lines[k].trim_end_matches(['\n', '\r']);
+    // 줄마다 (바이트 시작, 글자 시작, 울타리 안에서 시작하는가)
+    let mut starts: Vec<(usize, usize, bool)> = Vec::new();
+    let (mut byte, mut ch, mut open): (usize, usize, Option<Fence>) = (0, 0, None);
+    for (k, raw) in lines.iter().enumerate() {
+        starts.push((byte, ch, open.is_some()));
+        let (kind, at, m) = classify(line(k), 0);
+        if kind == Kind::Fence {
+            open = match (open, m) {
+                (Some(f), _) if closes(m, f) => None,
+                (None, Line::Fence { ch, len, .. }) => Some(Fence { ch, len, indent: at }),
+                (o, _) => o,
+            };
+        }
+        byte += raw.len();
+        ch += raw.chars().count();
+    }
+    let row = |k: usize| !starts[k].2 && classify(line(k), 0).0 == Kind::Row;
+    let blank = |k: usize| line(k).trim().is_empty();
+    // 경계: (바이트 자리, 그 자리에서 시작하는 줄 번호. 줄 머리가 아니면 없음)
+    let (mut cuts, mut mark): (Vec<(usize, Option<usize>)>, usize) = (Vec::new(), 0);
+    for p in &pages[..pages.len() - 1] {
+        mark += p.chars().count();
+        let prev = cuts.last().map_or(0, |c| c.0);
+        // 원래 자리 앞(같은 자리 포함)의 줄 머리들. 앞 경계와 첫 줄은 빼고, 가까운 것부터
+        let near: Vec<usize> =
+            (1..lines.len()).rev().filter(|&k| starts[k].1 <= mark && starts[k].1 + SEAM_BACK >= mark && starts[k].0 > prev).collect();
+        let pick = near
+            .iter()
+            .find(|&&k| !starts[k].2 && blank(k - 1) && !blank(k))
+            .or_else(|| near.iter().find(|&&k| !starts[k].2 && !(row(k) && row(k - 1))))
+            .or_else(|| near.first());
+        cuts.push(match pick {
+            Some(&k) => (starts[k].0, Some(k)),
+            None => (text.char_indices().nth(mark).map_or(text.len(), |x| x.0).max(prev), None),
+        });
+    }
+    let mut out = Vec::new();
+    let mut from = (0, None);
+    for &cut in cuts.iter().chain([&(text.len(), None)]) {
+        let mut page = String::new();
+        // 표 가운데서 시작하는 쪽: 그 표의 머리 줄과 구분 줄을 앞에 붙인다
+        if let Some(k) = from.1
+            && row(k)
+            && row(k - 1)
+        {
+            let mut h = k - 1;
+            while h > 0 && row(h - 1) {
+                h -= 1;
+            }
+            let pair = [line(h).to_owned(), line(h + 1).to_owned()];
+            if table_start(&pair, 0, 0) {
+                page += &format!("{}\n{}\n", pair[0], pair[1]);
+            }
+        }
+        page += &text[from.0..cut.0];
+        out.push(page);
+        from = cut;
+    }
+    out
+}
+
 /// 쪽으로 나뉜 본문의 「제목 id → 그 제목이 있는 쪽(1부터)」. 같은 id 가 여러 쪽에 있으면 처음 쪽이다.
 /// 쪽마다 노트 화면(`pages/item.rs`)과 같이 그린다: 노트 1쪽은 첫 줄 「# 제목」을 빼고(`title`),
 /// `render_doc(쪽, cont=둘째 쪽부터, cut=다음 쪽이 있음)` 이 단 id. 절 주소가 가는 쪽과 끊긴 링크 판정이 이 표 하나를 쓴다.
@@ -1982,5 +2057,40 @@ mod tests {
         for s in many.into_iter().chain(math) {
             assert!(!md(&s).is_empty());
         }
+    }
+
+    #[test]
+    fn seam_pages_cut_between_blocks() {
+        let cut = |text: &str, n: usize| -> Vec<String> {
+            let c: Vec<char> = text.chars().collect();
+            c.chunks(n).map(|p| p.iter().collect()).collect()
+        };
+        // 줄·낱말 가운데서 끊긴 쪽은 원래 자리 앞의 빈 줄 뒤로 옮긴다. 쪽 수는 그대로, 이으면 원문 그대로
+        let text = format!("{}\n\n**굵게 끝까지 않습니다**\n\n| a | b |\n|---|---|\n| 1 | 2 |\n", "가".repeat(30));
+        let raw = cut(&text, 40);
+        let got = seam_pages(&raw);
+        assert_eq!(got.len(), raw.len());
+        assert_eq!(got.concat(), text);
+        assert!(got.iter().skip(1).all(|p| p.starts_with("**") || p.starts_with("| a")), "{got:?}");
+        // 빈 줄이 없는 긴 표: 줄 머리에서 끊고 다음 쪽에 표 머리 두 줄을 붙인다
+        let rows: String = (1..=40).map(|i| format!("| {i} | x |\n")).collect();
+        let table = format!("| a | b |\n|---|---|\n{rows}");
+        let got = seam_pages(&cut(&table, 100));
+        for p in &got[1..] {
+            assert!(p.starts_with("| a | b |\n|---|---|\n| "), "{p:?}");
+            assert!(!md(p).contains("<p>|"), "{p:?}");
+        }
+        // 코드 울타리 안의 빈 줄에서는 끊지 않는다
+        let code = format!("{}\n\n```\n{}\n\n{}\n```\n", "a".repeat(5), "b".repeat(20), "c".repeat(20));
+        let got = seam_pages(&cut(&code, 40));
+        assert!(got[1].starts_with("```"), "{got:?}");
+        // n 쪽은 1~n+1 쪽만으로 나눠도 같다(화면은 그만큼만 읽는다)
+        let raw = cut(&table, 100);
+        let all = seam_pages(&raw);
+        for n in 0..raw.len() {
+            assert_eq!(seam_pages(&raw[..(n + 2).min(raw.len())])[n], all[n], "{n}");
+        }
+        // 한 쪽이면 그대로
+        assert_eq!(seam_pages(&["가".to_owned()]), ["가"]);
     }
 }
