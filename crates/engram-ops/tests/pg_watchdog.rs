@@ -214,8 +214,19 @@ fn pg_watchdog_binary_version() {
             "#!/bin/sh\necho \"$*\" >> '{d}/psql.log'\ncase \"$*\" in\n*data_directory*) echo /fake/data ;;\n*'do $$'*) [ ! -e '{d}/plfail' ] ;;\n*) echo \"$(cat '{d}/run') (Homebrew)\" ;;\nesac\n"
         ),
     );
-    put(&fake.join("pg_ctl"), &format!("#!/bin/sh\necho \"$*\" >> '{d}/pg_ctl.log'\n[ -e '{d}/stuck' ] || cp '{d}/inst' '{d}/run'\n"));
-    put(&fake.join("dump"), &format!("#!/bin/sh\necho dump >> '{d}/dump.log'\nexit \"$(cat '{d}/dumprc' 2>/dev/null || echo 0)\"\n"));
+    // `down` 이 있으면 멈춘 서버가 다시 뜨지 않는다(pg_isready 가 계속 실패)
+    put(
+        &fake.join("pg_ctl"),
+        &format!(
+            "#!/bin/sh\necho \"$*\" >> '{d}/pg_ctl.log'\n[ -e '{d}/down' ] && touch '{d}/pg-down'\n[ -e '{d}/stuck' ] || cp '{d}/inst' '{d}/run'\n"
+        ),
+    );
+    put(
+        &fake.join("dump"),
+        &format!(
+            "#!/bin/sh\necho \"dump no_ext=$ENGRAM_DUMP_NO_EXT\" >> '{d}/dump.log'\nexit \"$(cat '{d}/dumprc' 2>/dev/null || echo 0)\"\n"
+        ),
+    );
     let set = |inst: &str, run: &str| {
         fs::write(fake.join("inst"), inst).unwrap();
         fs::write(fake.join("run"), run).unwrap();
@@ -248,6 +259,7 @@ fn pg_watchdog_binary_version() {
         format!("{}\n{}", v.join("|"), w.read("fake/pg_ctl.log")),
     );
     t.check("V2b 띄운 뒤 plpgsql 을 부른다", w.read("fake/psql.log").contains("do $$ begin perform 1; end $$"));
+    t.check("V2d 감시가 부른 백업은 확장 맞추기를 건너뛴다", w.read("fake/dump.log").trim() == "dump no_ext=1");
     w.tick();
     t.check("V2c 다음 실행은 아무것도 안 함", count("fake/dump.log") == 1 && ver().len() == 2);
 
@@ -293,6 +305,12 @@ fn pg_watchdog_binary_version() {
     w.api(Some(health(Some(false))));
     w.tick();
     t.check_d("V6 API 의 DB 함수가 계속 실패 → 알림", ver().last().is_some_and(|l| l.contains("DB 함수가 실패함")), ver().join("|"));
+    w.tick();
+    t.check_d(
+        "V6b 판은 같아졌어도 API 의 DB 함수가 실패 중이면 → 닫지 않음",
+        ver().last().is_some_and(|l| l.contains("DB 함수가 실패함")) && marker(),
+        ver().join("|"),
+    );
     w.api(Some(health(Some(true))));
 
     set("18.13", "18.12");
@@ -319,6 +337,38 @@ fn pg_watchdog_binary_version() {
     t.check_d(
         "V9 같아지면 → ok 줄로 닫고 표식 지움",
         ver().last().is_some_and(|l| l.starts_with("pg-version\tok\t")) && !marker(),
+        ver().join("|"),
+    );
+
+    set("19.2", "19.1");
+    fs::write(fake.join("down"), "").unwrap();
+    let before = w.read("fake/launchctl.log").lines().count();
+    w.tick();
+    let launch: Vec<String> = w.read("fake/launchctl.log").lines().skip(before).map(str::to_owned).collect();
+    t.check_d(
+        "V10 멈춘 뒤 다시 뜨지 않으면 → kickstart 두 번, bootstrap 뒤 kickstart 한 번 더 하고 알림",
+        launch.iter().filter(|l| l.starts_with("kickstart ")).count() == 3
+            && launch.iter().filter(|l| l.starts_with("bootstrap ")).count() == 1
+            && ver().last().is_some_and(|l| l.contains("다시 뜨지 않음")),
+        format!("{launch:?} {}", ver().join("|")),
+    );
+    fs::remove_file(fake.join("down")).unwrap();
+    fs::remove_file(fake.join("pg-down")).unwrap();
+
+    set("19.3", "19.2");
+    fs::create_dir_all(w.home.join("engram/.deploy.lock")).unwrap();
+    let dumps = count("fake/dump.log");
+    w.tick();
+    t.check_d(
+        "V11 배포 중이면 → 백업·재시작 없이 다음 실행으로",
+        count("fake/dump.log") == dumps && w.read("engram/logs/pg-watchdog.log").contains("배포 중이라 다음 실행에서 다시"),
+        w.read("engram/logs/pg-watchdog.log"),
+    );
+    fs::remove_dir(w.home.join("engram/.deploy.lock")).unwrap();
+    w.tick();
+    t.check_d(
+        "V11b 배포가 끝나면 → 백업 뒤 다시 띄움",
+        count("fake/dump.log") == dumps + 1 && ver().last().is_some_and(|l| l.contains("19.2→19.3 다시 띄움")),
         ver().join("|"),
     );
 }

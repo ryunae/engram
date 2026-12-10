@@ -172,12 +172,13 @@ echo "$DUMP.age"
 # (c2) 확장 판 맞추기. brew 는 확장 파일만 올리고 DB 의 확장 판(pg_extension)은 그대로 둔다. 그러면 복원본(기본 판)과
 #   실DB 판이 어긋나 복원 점검이 실패한다. 방금 만든 덤프가 되돌릴 자리라서 여기서 한다(매시, 늦어도 1시간 안에 맞춤).
 #   큰 판(첫 숫자가 바뀜)이고 그 확장의 접근 방식·연산자 클래스를 쓰는 인덱스가 있으면 올리지 않고 알린다(REINDEX 가 필요할 수 있다).
-#   올림은 로그 EXT UPDATE 와 장애 기록 ok 줄, 멈춤·실패는 EXT HOLD·EXT FAIL 과 장애 기록 fail 줄·화면 알림.
-#   여기서 실패해도 덤프 결과(rc)는 그대로다.
+#   올림은 로그 EXT UPDATE 와 장애 기록 ok 줄, 멈춤·실패는 EXT HOLD·EXT ERROR 와, 한 실행의 문제를 모은 장애 기록 fail 한 줄·화면 알림.
+#   로그 낱말에 FAIL 을 쓰지 않는다: 백업 정리(engram-prune)와 배포가 마지막 실행의 FAIL 줄을 백업 실패로 읽는다.
+#   여기서 실패해도 덤프 결과(rc)는 그대로다. ENGRAM_DUMP_NO_EXT 가 있으면(감시가 다시 띄우기 전에 부른 백업) 건너뛴다.
 EXT_SRC=extensions
 # 장애 기록 줄을 그대로 덧붙인다(같은 일은 한 번만 일어나므로 incident 의 중복 거름을 안 거친다)
 ext_record() { printf '%s\t%s\tok\t%s\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" "$EXT_SRC" "${1//[$'\t\n']/ }" >> "$STATE/incidents.tsv" 2>/dev/null || true; }
-# 같은 실패가 이어지면 매시 알림을 다시 띄우지 않는다
+# 한 실행의 문제를 모은 글을 한 줄로. 같은 글이 이어지면 매시 알림을 다시 띄우지 않는다
 ext_fail() {
   local last
   last=$(awk -F'\t' -v s="$EXT_SRC" '$2==s{l=$3"\t"$4} END{print l}' "$STATE/incidents.tsv" 2>/dev/null || true)
@@ -185,7 +186,7 @@ ext_fail() {
   incident "$EXT_SRC" fail "$1"; notify "$1"
 }
 ext_sync() {
-  local rows name from to hold err bad=0
+  local rows name from to hold err bad=""
   rows=$(PSQL -d "$DB" -F '|' <<'SQL'
 select e.extname, e.extversion, a.default_version,
   split_part(e.extversion, '.', 1) <> split_part(a.default_version, '.', 1) and exists (
@@ -197,23 +198,23 @@ from pg_extension e join pg_available_extensions a on a.name = e.extname
 where a.default_version is not null and e.extversion <> a.default_version
 order by 1
 SQL
-  ) || { log "EXT FAIL 판 조회"; ext_fail "확장 판 조회 실패(engram-dump.log 참고)"; return 0; }
+  ) || { log "EXT ERROR 판 조회"; ext_fail "확장 판 조회 실패(engram-dump.log 참고)"; return 0; }
   while IFS='|' read -r name from to hold; do
     [ -n "$name" ] || continue
     if [ "$hold" = t ]; then
       log "EXT HOLD $name $from→$to 큰 판이고 인덱스가 있어 멈춤"
-      ext_fail "$name $from→$to: 인덱스가 있는 큰 판이라 자동으로 안 올림. REINDEX 필요 여부 확인 뒤 ALTER EXTENSION 필요"; bad=1; continue
+      bad="${bad:+$bad; }$name $from→$to: 인덱스가 있는 큰 판이라 자동으로 안 올림. REINDEX 필요 여부 확인 뒤 ALTER EXTENSION 필요"; continue
     fi
     if err=$(printf '%s\n' 'ALTER EXTENSION :"ext" UPDATE;' | PSQL -d "$DB" -v ext="$name" 2>&1); then
       log "EXT UPDATE $name $from→$to"; ext_record "$name $from→$to 올림"
     else
-      log "EXT FAIL $name $from→$to ${err%%$'\n'*}"; ext_fail "$name $from→$to 올리기 실패(engram-dump.log 참고)"; bad=1
+      log "EXT ERROR $name $from→$to ${err%%$'\n'*}"; bad="${bad:+$bad; }$name $from→$to 올리기 실패(engram-dump.log 참고)"
     fi
   done <<< "$rows"
-  [ "$bad" = 0 ] && incident "$EXT_SRC" ok "확장 판 맞음"
+  if [ -n "$bad" ]; then ext_fail "$bad"; else incident "$EXT_SRC" ok "확장 판 맞음"; fi
   return 0
 }
-ext_sync || true
+[ -n "${ENGRAM_DUMP_NO_EXT:-}" ] || ext_sync || true
 
 # (d) Drive 하루 1번 복사(.age 만)
 # 시간 제한 감시(macOS 에는 timeout 이 없음): 백그라운드로 돌리고 1초마다 kill -0 로 보다가, 초과하면 TERM 뒤 KILL. 초과는 124.
