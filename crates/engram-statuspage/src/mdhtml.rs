@@ -2018,6 +2018,6 @@ mod tests {
         assert_eq!(without_title_line("# 2026-05-13\n본문", "2026-05-13"), "\n본문");
         assert_eq!(without_title_line("본문\n\n# 제목", "제목"), "본문\n\n# 제목");
         assert_eq!(title_key("2026.5.3 회의"), "회의");
-        assert_eq!(title_key("2026년 정산"), "2026년연말정산");
+        assert_eq!(title_key("2026년 정산"), "2026년정산");
     }
 }
