@@ -715,7 +715,12 @@ fn iedit_bits(it: &Value, choices: &Value, body: &str) -> R<Option<Bits>> {
         } else {
             format!(r#"<div class="val md" tabindex="0" role="button" aria-label="본문 수정">{body}</div>"#)
         };
-        rows.push(format!(r#"<label>본문 {shown}<textarea name="body" rows="5" maxlength="10000" hidden>{}</textarea></label>"#, e(&raw)));
+        // label 의 대상을 원문 칸으로 못박는다. 안 그러면 그린 본문 안 첫 단추(코드 상자의 「코드 복사」)가 대상이 되어 본문을 누를 때마다 눌린다
+        let tid = format!("ibody-{}", e(&str_of(at(it, "id")?)));
+        rows.push(format!(
+            r#"<label for="{tid}">본문 {shown}<textarea id="{tid}" name="body" rows="5" maxlength="10000" hidden>{}</textarea></label>"#,
+            e(&raw)
+        ));
     }
     let tags = joined(at(it, "tags")?, ", ")?;
     rows.push(format!(

@@ -38,6 +38,23 @@ fn first_line(s: &str) -> &str {
     s.lines().next().unwrap_or("")
 }
 
+/// 본문 한 줄의 미리보기 글. 표기를 떼되 `[[#번호]]` 는 남긴다(`linked` 가 항목 링크로 바꾼다).
+fn plain_head(line: &str) -> String {
+    let (mut out, mut at, mut from) = (String::new(), 0, 0);
+    while let Some(i) = line[from..].find("[[#").map(|i| from + i) {
+        let tail = &line[i + 3..];
+        let n = tail.bytes().take_while(u8::is_ascii_digit).count();
+        if n > 0 && tail[n..].starts_with("]]") {
+            out += &mdhtml::wiki_plain(&line[at..i]);
+            out += &line[i..i + n + 5];
+            at = i + n + 5;
+        }
+        from = i + 3;
+        from = from.max(at);
+    }
+    mdhtml::plain_line(&(out + &mdhtml::wiki_plain(&line[at..])))
+}
+
 /// 잘린 글(`…`)과 온전한 글이 같은 글인지. 봇 노트의 제목은 본문 앞을 자른 것이라 이렇게 견준다.
 fn same_text(a: &str, b: &str) -> bool {
     let head = |s: &str| slice(first_line(s).trim().trim_end_matches("...").trim_end_matches('\u{2026}').trim_end(), 0, SAME_HEAD);
@@ -190,7 +207,7 @@ fn event_line(c: &Value, older: &[Value], source: Option<&Value>, mut line: Line
             "body" => {
                 // 첫 글 줄을 한 줄 미리보기처럼 표기를 떼고 보인다(`# 제목`, `[[링크]]`)
                 let body = cut_text(get(c, "changes")?, "body")?;
-                let head = body.lines().map(|l| mdhtml::plain_line(&mdhtml::wiki_plain(l))).find(|l| !l.is_empty()).unwrap_or_default();
+                let head = body.lines().map(plain_head).find(|l| !l.is_empty()).unwrap_or_default();
                 if !head.is_empty() && !(made && same_text(&head, &title)) {
                     line.subs.push(("본문", linked(&head)));
                 }
@@ -547,5 +564,10 @@ mod tests {
         // 위키링크 보이는 글은 wiki_plain 을 따른다(#6240 뒤로는 「노트 > 절」)
         assert!(got.contains("<b>본문</b>책 과 노트 &gt; 절 보기</span>") || got.contains("<b>본문</b>책 과 노트#절 보기</span>"), "{got}");
         assert!(got.contains(r#"<span class="prop">memo 남김</span>"#), "고친 줄의 칩은 그대로 {got}");
+        // 본문 첫 줄의 [[#번호]] 는 항목 링크로 남는다
+        let got = plain_head("[[#843]] 이어서 [[#절]] 과 [[폴더/노트]]");
+        assert!(got.starts_with("[[#843]] 이어서 ") && got.matches("[[").count() == 1, "{got}");
+        assert_eq!(plain_head("[[#12a]] [[#]]").matches("[[").count(), 0, "번호가 아니면 위키링크처럼 벗긴다");
+        assert_eq!(linked(&plain_head("- [[#843]] 이어서")), r#"<a href="/item/843">#843</a> 이어서"#);
     }
 }

@@ -13,8 +13,11 @@ use engram_testkit::{Checks, Value, json};
 #[test]
 fn task_body_renders_and_swaps_after_save() {
     let page = |body: &str| Web::start(task_page_routes(json!({"body": body}))).body("/item/12");
-    let (before, after) = (page("[[자료/이름]] 보기\n- 하나\n- 둘"), page("고친 **굵게**"));
-    assert!(before.contains(r#"<label>본문 <div class="val md" tabindex="0" role="button" aria-label="본문 수정">"#), "{before}");
+    let (before, after) = (page("[[자료/이름]] 보기\n- 하나\n- 둘\n\n```\n코드\n```"), page("고친 **굵게**"));
+    assert!(
+        before.contains(r#"<label for="ibody-12">본문 <div class="val md" tabindex="0" role="button" aria-label="본문 수정">"#),
+        "{before}"
+    );
     assert!(before.contains("<li>하나</li>") && !before.contains("[[자료/이름]] 보기</"), "{before}");
     let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
     let mut c = Checks::new("browser_task_body.rs");
@@ -30,10 +33,13 @@ fn task_body_renders_and_swaps_after_save() {
         _ => Answer::Abort,
     });
     p.goto("http://engram.test/item/12");
-    p.wait_shown("form.iedit .val.md li");
     let mut a = Asserts::default();
-    p.click("form.iedit .val.md");
+    p.wait_shown("form.iedit .val.md li");
+    // 본문을 눌러도 코드 상자의 「코드 복사」 단추가 눌리지 않는다(label 의 대상은 원문 칸)
+    p.wait_shown("form.iedit .val.md button.cpy");
+    p.click("form.iedit .val.md li");
     p.wait_shown("form.iedit textarea[name=body]");
+    a.eq(p.eval("document.querySelector('form.iedit button.cpy').getAttribute('aria-label')"), json!("코드 복사"), "복사 단추는 그대로");
     p.eval("(() => { const t = document.querySelector('form.iedit textarea[name=body]'); t.value = '고친 **굵게**'; t.dispatchEvent(new Event('input', {bubbles: true})); })()");
     p.blur("form.iedit textarea[name=body]");
     p.until("저장 요청", |_| !sent.borrow().is_empty());

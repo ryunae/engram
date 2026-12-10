@@ -707,7 +707,79 @@ pub fn wiki_leaf(name: &str) -> Option<String> {
 pub fn heading_frag(aim: &str) -> Option<String> {
     let (_, rest) = aim.split_once('#')?;
     let id = heading_id(rest.rsplit('#').next().unwrap_or(""));
-    (!id.is_empty()).then_some(id)
+    (!id.is_empty()).then(|| if taken(&id) { format!("{id}-2") } else { id })
+}
+
+/// 화면이 이미 쓰는 id(쪽 틀·화면 JS·아이콘). 제목 id 가 이것과 같으면 `-2` 를 붙인다(`take_id`, `heading_frag`).
+/// 화면에 고정 id 를 더하면 여기에도 넣는다.
+const PAGE_IDS: &[&str] = &[
+    "blank-days",
+    "changes",
+    "closed",
+    "cm",
+    "cmenu",
+    "cv",
+    "cvarrows",
+    "cvboard",
+    "cvdata",
+    "cvfound",
+    "cvghost",
+    "cvhead",
+    "cvhelp",
+    "cvhelpbtn",
+    "cvlib",
+    "cvnames",
+    "cvnew",
+    "cvnewbox",
+    "cvnewday",
+    "cvnewto",
+    "cvpane",
+    "cvpaths",
+    "cvq",
+    "cvrows",
+    "cvside",
+    "cvtoast",
+    "cvworld",
+    "cvzf",
+    "cvzi",
+    "cvzo",
+    "cvzv",
+    "db",
+    "dbact",
+    "dbattn",
+    "dbbar",
+    "dbchain",
+    "dbdata",
+    "dbfind",
+    "dbgraph",
+    "dbhead",
+    "dbkanban",
+    "dbmore",
+    "dbnewonly",
+    "dbnow",
+    "dbready",
+    "dbside",
+    "dbview",
+    "done",
+    "editor",
+    "inbox-closed",
+    "ladd",
+    "main",
+    "peek",
+    "pull",
+    "undated",
+    "undo",
+    "wctx",
+    "wfdone",
+    "wipe",
+    "wladd",
+    "wmove-t",
+    "wreq",
+    "wup",
+];
+
+fn taken(id: &str) -> bool {
+    PAGE_IDS.contains(&id) || id.starts_with("i-")
 }
 
 /// 제목 글을 주소 끝(`#절`)에 쓸 id 로. 마크다운 표기를 떼고 빈칸 묶음은 `-` 하나, 주소와 속성에서 뜻이 있는 글자는 뺀다.
@@ -1438,6 +1510,10 @@ fn take_id(heads: &mut Vec<Head>, level: usize, text: &str) -> String {
     }
     let mut id = base.clone();
     let mut n = 1;
+    if taken(&id) {
+        n = 2;
+        id = format!("{base}-2");
+    }
     while heads.iter().any(|h| h.id == id) {
         n += 1;
         id = format!("{base}-{n}");
@@ -1566,17 +1642,26 @@ pub fn title_line(text: &str) -> Option<String> {
 pub fn without_title_line<'a>(text: &'a str, title: &str) -> std::borrow::Cow<'a, str> {
     let lead = text.len() - text.trim_start_matches(|c: char| c.is_whitespace()).len();
     // 첫 글 줄의 시작(맨 앞 빈 줄 뒤). 줄 앞 공백은 제목 줄 규칙(`title_line`)이 따진다
-    let at = text[..lead].rfind('\n').map_or(0, |i| i + 1);
+    let at = text[..lead].rfind(['\r', '\n']).map_or(0, |i| i + 1);
     let rest = &text[at..];
-    let same = title_line(rest).is_some_and(|t| t == title.trim() || (title_key(&t) == title_key(title) && !title_key(title).is_empty()));
+    let first = &rest[..rest.find(['\r', '\n']).unwrap_or(rest.len())];
+    let same = title_line(first).is_some_and(|t| t == title.trim() || same_title(&t, title));
     if same {
-        return std::borrow::Cow::Owned(text[..at].to_owned() + rest.find('\n').map_or("", |i| &rest[i..]));
+        // 줄 끝은 `\r`·`\n` 중 먼저 오는 곳(홀로 선 `\r` 도 줄바꿈이다. 그 뒤 줄까지 숨기면 상자 줄 번호가 밀린다)
+        return std::borrow::Cow::Owned(text[..at].to_owned() + rest.find(['\r', '\n']).map_or("", |i| &rest[i..]));
     }
     std::borrow::Cow::Borrowed(text)
 }
 
-/// 제목을 견줄 글: 앞 날짜(`YYYY-MM-DD`·`YYYY.MM.DD`)를 떼고 글자·숫자만 소문자로.
-fn title_key(s: &str) -> String {
+/// 띄어쓰기·문장부호·이모지만 다르거나, 한쪽에만 앞 날짜가 있는 제목. 둘 다 날짜가 있으면 날짜도 같아야 한다.
+fn same_title(a: &str, b: &str) -> bool {
+    let ((da, ka), (db, kb)) = (title_key(a), title_key(b));
+    !ka.is_empty() && ka == kb && (da.is_none() || db.is_none() || da == db)
+}
+
+/// 제목을 견줄 글: (앞 날짜 `YYYY-MM-DD`·`YYYY.MM.DD` 의 숫자, 날짜를 뗀 글).
+/// 글은 빈칸·이모지·문장부호를 빼고 소문자로. `#`·`+` 같은 기호는 남긴다(`C#` 과 `C++` 는 다르다).
+fn title_key(s: &str) -> (Option<[u32; 3]>, String) {
     let t: Vec<char> = s.trim().chars().collect();
     let digits = |i: usize, n: std::ops::RangeInclusive<usize>| {
         let k = run(&t, i, |c| c.is_ascii_digit()) - i;
@@ -1584,8 +1669,19 @@ fn title_key(s: &str) -> String {
     };
     let sep = |i: usize| t.get(i).is_some_and(|c| matches!(c, '-' | '.' | '/')).then_some(i + 1);
     let date = digits(0, 4..=4).and_then(sep).and_then(|i| digits(i, 1..=2)).and_then(sep).and_then(|i| digits(i, 1..=2));
-    let from = date.filter(|&i| t.get(i).is_none_or(|c| !c.is_alphanumeric())).unwrap_or(0);
-    t[from..].iter().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
+    let date = date.filter(|&i| t.get(i).is_none_or(|c| !c.is_alphanumeric()));
+    let ymd = date.map(|i| {
+        let mut n = text_of(&t[..i]).split(['-', '.', '/']).map(|x| x.parse().unwrap_or(0)).collect::<Vec<u32>>();
+        n.resize(3, 0);
+        [n[0], n[1], n[2]]
+    });
+    let skip = |c: char| {
+        c.is_whitespace()
+            || lead_emoji(c)
+            || ".,:;!?()[]{}<>'\"-_/\\|~*\u{b7}\u{201c}\u{201d}\u{2018}\u{2019}\u{2013}\u{2014}\u{2026}\u{300c}\u{300d}\u{300e}\u{300f}"
+                .contains(c)
+    };
+    (ymd, t[date.unwrap_or(0)..].iter().filter(|&&c| !skip(c)).flat_map(|c| c.to_lowercase()).collect())
 }
 
 #[cfg(test)]
@@ -2004,6 +2100,15 @@ mod tests {
     }
 
     #[test]
+    fn heading_ids_skip_page_ids() {
+        // 화면이 쓰는 id(되돌리기 알림 `undo` 등)와 겹치면 -2. 절 링크도 같은 곳으로 간다
+        let (html, heads) = render_doc("## undo\n## undo\n## 할 일\n[[#undo]]", Some(&IndexMap::new()), false, false);
+        assert_eq!(heads.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(), ["undo-2", "undo-3", "할-일"]);
+        assert!(html.contains(r##"<a href="#undo-2">"##), "{html}");
+        assert_eq!(heading_frag("노트#i-check"), Some("i-check-2".to_owned()));
+    }
+
+    #[test]
     fn title_line_hides_after_blank_lines_and_near_matches() {
         // 머리말을 뗀 볼트 노트는 맨 앞에 빈 줄이 남는다(#6241)
         assert_eq!(without_title_line("\n# 2026년 정산\n\n본문", "2026년 정산"), "\n\n\n본문");
@@ -2017,7 +2122,16 @@ mod tests {
         assert_eq!(without_title_line("# 회의\n본문", "2026-05-13"), "# 회의\n본문");
         assert_eq!(without_title_line("# 2026-05-13\n본문", "2026-05-13"), "\n본문");
         assert_eq!(without_title_line("본문\n\n# 제목", "제목"), "본문\n\n# 제목");
-        assert_eq!(title_key("2026.5.3 회의"), "회의");
-        assert_eq!(title_key("2026년 정산"), "2026년정산");
+        assert_eq!(title_key("2026.5.3 회의"), (Some([2026, 5, 3]), "회의".to_owned()));
+        assert_eq!(title_key("2026년 정산"), (None, "2026년정산".to_owned()));
+        // 둘 다 날짜가 있으면 날짜도 같아야 한다(숫자로 견줌)
+        assert_eq!(without_title_line("# 2026-05-14 팀 코칭 회의\n본문", "2026-05-13 팀 코칭 회의"), "# 2026-05-14 팀 코칭 회의\n본문");
+        assert_eq!(without_title_line("# 2026.5.13 팀 코칭 회의\n본문", "2026-05-13 팀 코칭 회의"), "\n본문");
+        // 문장부호가 아닌 기호는 남긴다
+        assert_eq!(without_title_line("# C#\n본문", "C++"), "# C#\n본문");
+        assert_eq!(without_title_line("# C# 메모\n본문", "C#  메모!"), "\n본문");
+        // 홀로 선 \r 도 줄 끝이다(뒤 줄은 남는다)
+        assert_eq!(without_title_line("# 제목\r- [ ] 할 일", "제목"), "\r- [ ] 할 일");
+        assert_eq!(without_title_line("\r# 제목\r\n본문", "제목"), "\r\r\n본문");
     }
 }
