@@ -461,8 +461,8 @@ fn ext_why(live: &Value, restored: &Value) -> R<String> {
     };
     let mut names: Vec<&String> = a.keys().chain(b.keys().filter(|k| !a.contains_key(*k))).filter(|k| a.get(*k) != b.get(*k)).collect();
     names.sort();
-    let parts: Vec<String> = names.into_iter().map(|k| Ok(format!("{k} {}→{}", ver(a, k)?, ver(b, k)?))).collect::<R<_>>()?;
-    Ok(format!("확장 판 다름(실DB→복원본·설치본) {}", parts.join(", ")))
+    let parts: Vec<String> = names.into_iter().map(|k| Ok(format!("{k} {}->{}", ver(a, k)?, ver(b, k)?))).collect::<R<_>>()?;
+    Ok(format!("확장 판 다름(실DB->복원본/설치본) {}", parts.join(", ")))
 }
 
 fn why_failed(res: &Value) -> R<(String, String)> {
@@ -550,7 +550,7 @@ mod tests {
         assert_eq!(why_failed(&res(drift)).unwrap().1, "행 수 불일치 a,b");
         let ext = r#"{"cleanup_ok": true, "restore": {"row_counts_match": true, "extensions_match": false,
           "extensions": {"vector": "0.8.7", "plpgsql": "1.0", "old": "1.1"}, "extensions_restored": {"plpgsql": "1.0", "vector": "1.0.0", "new": "2.0"}}}"#;
-        assert_eq!(why_failed(&res(ext)).unwrap().1, "확장 판 다름(실DB→복원본·설치본) new 없음→2.0, old 1.1→없음, vector 0.8.7→1.0.0");
+        assert_eq!(why_failed(&res(ext)).unwrap().1, "확장 판 다름(실DB->복원본/설치본) new 없음->2.0, old 1.1->없음, vector 0.8.7->1.0.0");
         let old = r#"{"cleanup_ok": true, "restore": {"row_counts_match": true, "extensions_match": false}}"#;
         assert_eq!(why_failed(&res(old)).unwrap().1, "확장 버전 불일치", "옛 결과 파일(복원본 판 없음)");
         let age = r#"{"cleanup_ok": true, "restore": {"row_counts_match": true, "extensions_match": true, "schema_migration_match": true}, "age_file": {"exists": true, "is_newest": false}}"#;
