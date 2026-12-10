@@ -359,9 +359,12 @@ impl World {
     }
 
     fn run(&self, args: &[&str]) -> Out {
+        // 바깥 봇 토큰이 시험 API 에 가면 bad_token 이다(Proc::spawn 과 같다)
         let out = Command::new(env!("CARGO_BIN_EXE_engram-scriv"))
             .args(args)
             .env("ENGRAM_CONFIG", &self.conf)
+            .env_remove("ENGRAM_TOKEN")
+            .env_remove("ENGRAM_TOKEN_FILE")
             .current_dir(self.tmp.path())
             .output()
             .unwrap();
@@ -681,7 +684,13 @@ fn import_and_export() {
     fs::copy(env!("CARGO_BIN_EXE_engram-scriv"), bin.join("engram-scriv")).unwrap();
     std::os::unix::fs::symlink(bin.join("engram-cli"), w.tmp.join("cli-link")).unwrap();
     let cli = |exe: PathBuf, args: &[&str]| -> Out {
-        let out = Command::new(exe).args(args).env("ENGRAM_CONFIG", &w.conf).output().unwrap();
+        let out = Command::new(exe)
+            .args(args)
+            .env("ENGRAM_CONFIG", &w.conf)
+            .env_remove("ENGRAM_TOKEN")
+            .env_remove("ENGRAM_TOKEN_FILE")
+            .output()
+            .unwrap();
         (out.status.code().unwrap_or(-1), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
     };
     let direct = w.run(&["import", &sample]);

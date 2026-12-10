@@ -279,7 +279,13 @@ impl<'a> Bot<'a> {
         let input = self.w.work().join(format!("stdin-{}", engram_testkit::unique()));
         std::fs::write(&input, stdin).unwrap();
         let mut cmd = Command::new(&self.w.bins.cli);
-        cmd.args(args).arg("--json").env("ENGRAM_CONFIG", &self.w.conf).stdin(std::fs::File::open(&input).unwrap());
+        // 바깥 봇 토큰이 시험 API 에 가면 bad_token 이다(Proc::spawn 과 같다)
+        cmd.args(args)
+            .arg("--json")
+            .env("ENGRAM_CONFIG", &self.w.conf)
+            .env_remove("ENGRAM_TOKEN")
+            .env_remove("ENGRAM_TOKEN_FILE")
+            .stdin(std::fs::File::open(&input).unwrap());
         if let Some(p) = lock(&self.path).as_ref() {
             cmd.env("PATH", p);
         }
@@ -512,6 +518,8 @@ impl<'a> Bot<'a> {
         if mcp.is_none() {
             let mut child = Command::new(&self.w.bins.mcp)
                 .env("ENGRAM_CONFIG", &self.w.conf)
+                .env_remove("ENGRAM_TOKEN")
+                .env_remove("ENGRAM_TOKEN_FILE")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
