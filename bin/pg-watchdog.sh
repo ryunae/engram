@@ -69,10 +69,11 @@ binver() {
   run=$(pgver)
   [ -n "$inst" ] && [ -n "$run" ] || return 0
   if [ "$inst" = "$run" ]; then
-    [ -e "$verf" ] || return 0
+    # 열린 판 바뀜(다시 띄움·큰 판 알림 표식, 또는 배포 잠금 알림 표식)이 있을 때만 닫는다. 손으로 다시 띄워도 닫힌다
+    [ -e "$verf" ] || [ -e "$verf.lock" ] || return 0
     # 다시 띄운 뒤 DB 함수가 실패한 채면 닫지 않는다(다시 띄운 뒤 확인과 같은 조건)
     plpgsql_ok && health_ok || return 0
-    rm -f "$verf"; log "Postgres 판 맞음 $run"; incident pg-version ok "Postgres $run 실행 중(설치본과 같음)"; return 0
+    rm -f "$verf" "$verf.lock"; log "Postgres 판 맞음 $run"; incident pg-version ok "Postgres $run 실행 중(설치본과 같음)"; return 0
   fi
   key="$inst $run"
   [ "$(cat "$verf" 2>/dev/null)" = "$key" ] && return 0

@@ -367,18 +367,31 @@ fn pg_watchdog_binary_version() {
     // 잠금이 오래 남으면(죽은 배포) 한 번 알린다. 다시 띄우지는 않는다
     let lock = w.home.join("engram/.deploy.lock");
     let n = ver().len();
+    // 앞 단계가 남긴 다시 띄움 표식은 지운다(새 판 바뀜이 잠금 알림만 남긴 경우)
+    let _ = fs::remove_file(w.home.join("engram/state/pg-watchdog.binver"));
     assert!(std::process::Command::new("touch").args(["-t", "202001010000"]).arg(&lock).status().unwrap().success());
     w.tick();
     w.tick();
     let v = ver();
     t.check_d(
-        "V11c 배포 잠금이 60분 넘게 남으면 → 장애 기록 fail 한 번(두 번째 실행엔 없음), 백업·재시작 없음",
+        "V11c 배포 잠금이 60분 넘게 남으면 → 장애 기록 fail 과 ALERT 한 번(두 번째 실행엔 없음), 백업·재시작 없음",
         v.len() == n + 1
             && v[n].starts_with("pg-version\tfail\tPostgres 19.3 설치됨, 19.2 실행 중. 배포 잠금")
+            && w.read("engram/state/ALERT").matches("배포 잠금").count() == 1
             && count("fake/dump.log") == dumps,
-        v.join("|"),
+        format!("{}\n{}", v.join("|"), w.read("engram/state/ALERT")),
+    );
+    // 사람이 손으로 다시 띄워 판이 같아지면 잠금 알림도 닫힌다
+    set("19.3", "19.3");
+    w.tick();
+    t.check_d(
+        "V11d 잠금 알림 뒤 판이 같아지면 → 장애 기록 ok 로 닫힘",
+        ver().last().is_some_and(|l| l == "pg-version\tok\tPostgres 19.3 실행 중(설치본과 같음)")
+            && !w.home.join("engram/state/pg-watchdog.binver.lock").exists(),
+        ver().join("|"),
     );
     fs::remove_dir(&lock).unwrap();
+    set("19.3", "19.2");
     w.tick();
     t.check_d(
         "V11b 배포가 끝나면 → 백업 뒤 다시 띄움",
