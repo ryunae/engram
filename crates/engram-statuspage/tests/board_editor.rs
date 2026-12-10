@@ -534,7 +534,10 @@ fn editor_test_task_page_edits_itself() {
         .take(2)
         .collect();
     assert_eq!(options, [("", ""), ("1", " selected")]);
-    in_order(&body, &[&format!("{TITLE_H1}API 붙이기</h1>"), bar, r#"<form class="iedit fields""#, "<label>본문 ", "작업일지"]);
+    in_order(
+        &body,
+        &[&format!("{TITLE_H1}API 붙이기</h1>"), bar, r#"<form class="iedit fields""#, r#"<label for="ibody-12">본문 "#, "작업일지"],
+    );
     has(&body, r#"<label class="ttl" hidden>제목 "#); // 정보 칸의 제목 줄은 숨겨 둔다(큰 제목이 대신 눌린다)
     hasnt(&body, r#"<details id="iedit""#);
     hasnt(&body, "<h2>본문");

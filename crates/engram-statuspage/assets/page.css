@@ -640,6 +640,7 @@ to{rotate:360deg}
 @media (hover:hover){:is(form.iedit,form.pedit) button.val:hover,.val.md:hover{background:var(--fill-2)}}
 :is(form.iedit,form.pedit) button.val.empty,.val.md.empty{color:var(--text-2)}
 .val.md{white-space:normal;margin:0 -.7em;width:calc(100% + 1.4em);max-width:none}
+label>.val.md{margin:0;width:100%}label>.val.md>:first-child{margin-top:0}label>.val.md>:last-child{margin-bottom:0}
 main:has(.devall){max-width:72em}
 .devtodo{border-color:var(--line-1)}
 .devtodo .t{display:grid;grid-template-columns:4em 8em minmax(0,1fr);gap:var(--sp-2);padding:.35em 0;border-top:1px solid var(--line-2);font-size:var(--fs-s)}

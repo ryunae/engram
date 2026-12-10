@@ -307,7 +307,15 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         let links = card("note", "연결", linked.len(), &(listed(&linked, |xa| link_li(xa.0, xa.1), "연결이 없어요")? + &unlinked));
         return note_doc(it, choices, &live, &summary, &toc, &read, &links);
     }
-    let form = if editable { iedit_form(it, choices, if note_whole { &live } else { "" })? } else { String::new() };
+    // 할 일·일정 본문도 읽기 모양은 그린 글이다(누르면 원문 칸이 열린다)
+    let shown_body = if note_whole {
+        &live
+    } else if whole_body(it)? {
+        &inner
+    } else {
+        ""
+    };
+    let form = if editable { iedit_form(it, choices, shown_body)? } else { String::new() };
     let titled = !form.is_empty();
     let show_body = form.is_empty() || !whole_body(it)?;
     let mut blocks = Vec::new();
@@ -701,9 +709,16 @@ fn iedit_bits(it: &Value, choices: &Value, body: &str) -> R<Option<Bits>> {
     let long = if whole { String::new() } else { format!(r#"<p class="m">{}</p>"#, e(LONG_BODY)) };
     if whole && !note {
         let raw = text_or(at(it, "body")?, "")?;
+        // 그린 본문은 노트처럼 `.val.md` 다. 저장하면 edit.js 가 새로 그린 것으로 갈아 끼운다
+        let shown = if body.is_empty() {
+            val(&raw)
+        } else {
+            format!(r#"<div class="val md" tabindex="0" role="button" aria-label="본문 수정">{body}</div>"#)
+        };
+        // label 의 대상을 원문 칸으로 못박는다. 안 그러면 그린 본문 안 첫 단추(코드 상자의 「코드 복사」)가 대상이 되어 본문을 누를 때마다 눌린다
+        let tid = format!("ibody-{}", e(&str_of(at(it, "id")?)));
         rows.push(format!(
-            r#"<label>본문 {}<textarea name="body" rows="5" maxlength="10000" hidden>{}</textarea></label>"#,
-            val(&raw),
+            r#"<label for="{tid}">본문 {shown}<textarea id="{tid}" name="body" rows="5" maxlength="10000" hidden>{}</textarea></label>"#,
             e(&raw)
         ));
     }
