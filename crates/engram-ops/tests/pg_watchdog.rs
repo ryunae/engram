@@ -198,3 +198,59 @@ fn pg_watchdog_functions() {
         w.read("fake/launchctl.log"),
     );
 }
+
+/// 설치된 `postgres` 와 도는 서버(`psql show server_version`)의 판이 다르면 장애 기록과 표식만 남기고 다시 띄우지 않는다.
+#[test]
+fn pg_watchdog_binary_version() {
+    let w = World::new();
+    let fake = w.home.join("fake");
+    let d = fake.display();
+    put(&fake.join("postgres"), &format!("#!/bin/sh\necho \"postgres (PostgreSQL) $(cat '{d}/inst') (Homebrew)\"\n"));
+    put(&fake.join("psql"), &format!("#!/bin/sh\necho \"$*\" >> '{d}/psql.log'\necho \"$(cat '{d}/run') (Homebrew)\"\n"));
+    let set = |inst: &str, run: &str| {
+        fs::write(fake.join("inst"), inst).unwrap();
+        fs::write(fake.join("run"), run).unwrap();
+    };
+    w.api(Some(health(Some(true))));
+    let mut t = Checks::new("test_pg_watchdog_binary_version");
+
+    set("18.7", "18.7");
+    w.tick();
+    t.check_d(
+        "V1 판이 같으면 → 장애 기록·표식 없음",
+        w.incidents().is_empty() && !w.home.join("engram/state/pg-watchdog.binver").exists(),
+        w.incidents().join("|"),
+    );
+    t.check("V1b 서버 판은 postgres DB 에 묻는다", w.read("fake/psql.log").contains("-d postgres -c show server_version"));
+
+    set("18.8", "18.7");
+    w.tick();
+    w.tick();
+    let inc = w.incidents();
+    t.check_d(
+        "V2 설치 18.8·실행 18.7 → 판 차이 장애 기록 한 줄(두 번 돌아도), 재시작 0번",
+        inc.len() == 1 && inc[0].starts_with("pg-version\tfail\tPostgres 18.8 설치됨, 18.7 실행 중") && w.restarts() == 0,
+        inc.join("|"),
+    );
+    t.check(
+        "V2b 감시 로그에 판 바뀜 한 줄",
+        w.read("engram/logs/pg-watchdog.log").matches("Postgres 판 바뀜 설치=18.8 실행=18.7").count() == 1,
+    );
+
+    set("18.9", "18.7");
+    w.tick();
+    t.check_d(
+        "V3 또 올라가면 → 새 판으로 다시 알림",
+        w.incidents().last().is_some_and(|l| l.contains("18.9 설치됨")),
+        w.incidents().join("|"),
+    );
+
+    set("18.9", "18.9");
+    w.tick();
+    let inc = w.incidents();
+    t.check_d(
+        "V4 다시 띄워 같아지면 → ok 줄로 닫고 표식 지움",
+        inc.last().is_some_and(|l| l.starts_with("pg-version\tok\t")) && !w.home.join("engram/state/pg-watchdog.binver").exists(),
+        inc.join("|"),
+    );
+}

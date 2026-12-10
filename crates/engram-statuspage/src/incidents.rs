@@ -56,6 +56,8 @@ pub fn label(source: &str) -> &str {
         "backup" => "백업",
         "export" => "내보내기",
         "restore-drill" => "복원 연습",
+        "extensions" => "확장 판",
+        "pg-version" => "Postgres 판",
         other => other,
     }
 }

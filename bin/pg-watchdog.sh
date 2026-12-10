@@ -12,6 +12,9 @@
 #                  HEALTH_URL(없으면 설정 파일의 engram_url 에 /health 를 붙인다. 설정도 없으면 DB 함수는 보지 않는다)
 # 다른 설치: PGBIN(Postgres 실행 파일 폴더), PG_LAUNCHD_LABEL(Postgres 를 띄우는 launchd 이름표). 없으면 Homebrew postgresql@18
 # 장애 기록: STATE_DIR/incidents.tsv 에 fail/ok 한 줄(상태 화면이 읽음). DB 와 무관.
+# 본체 판: 설치된 postgres 판과 도는 서버 판이 다르면(brew 가 올림) 장애 기록 pg-version fail 과 화면 알림만 낸다. 다시 띄우지 않는다.
+#          보안 패치는 다시 띄워야 적용되지만 다시 띄우기는 사람이 정한다. 같은 판 차이는 한 번만 알리고(표식 pg-watchdog.binver), 같아지면 ok 로 닫는다.
+#          $PGBIN 에 postgres·psql 이 없으면 보지 않는다.
 # 비밀 없음. 정상일 땐 파일·로그를 건드리지 않는다.
 set -u
 umask 077
@@ -52,6 +55,24 @@ incident() { # incident <출처> <fail|ok> <글>
 }
 # 화면 알림. launchd 가 띄운 실행에서만 뜬다(손으로 돌리거나 시험할 때는 안 뜸). 글에 큰따옴표를 넣지 않는다
 notify() { case "${XPC_SERVICE_NAME:-}" in *pg-watchdog*) /usr/bin/osascript -e "display notification \"$1\" with title \"Engram 감시\"" >/dev/null 2>&1 || true ;; esac; }
+# 본체 판 탐침. Postgres 가 답할 때만 부른다
+binver() {
+  local inst run msg verf="$STATE_DIR/pg-watchdog.binver"
+  [ -x "$PGBIN/postgres" ] && [ -x "$PGBIN/psql" ] || return 0
+  inst=$("$PGBIN/postgres" --version 2>/dev/null | sed -n 's/^postgres (PostgreSQL) \([0-9][0-9.]*\).*/\1/p')
+  run=$("$PGBIN/psql" -X -At -p "$PG_PORT" -d postgres -c "show server_version" 2>/dev/null | sed -n 's/^\([0-9][0-9.]*\).*/\1/p')
+  [ -n "$inst" ] && [ -n "$run" ] || return 0
+  if [ "$inst" = "$run" ]; then
+    [ -e "$verf" ] || return 0
+    rm -f "$verf"; log "Postgres 판 맞음 $run"; incident pg-version ok "Postgres $run 실행 중(설치본과 같음)"; return 0
+  fi
+  msg="Postgres $inst 설치됨, $run 실행 중. 다시 띄워야 새 판(보안 패치)이 적용됨. 다시 띄우기는 사용자 확인"
+  [ "$(cat "$verf" 2>/dev/null)" = "$msg" ] && return 0
+  echo "$msg" > "$verf"
+  log "Postgres 판 바뀜 설치=$inst 실행=$run(재시작 안 함)"
+  incident pg-version fail "$msg"
+  notify "$msg"
+}
 ready() { "$PGBIN/pg_isready" -q -h 127.0.0.1 -p "$PG_PORT" -d postgres -t 5; }
 setfail() { local cur; cur=$(cat "$FAILF" 2>/dev/null || echo 0); [ "$cur" = "$1" ] || echo "$1" > "$FAILF"; }
 url_of() { sed -n "s/^$1 *= *\"\(.*\)\"/\1/p" "$CFG" 2>/dev/null | head -1; }
@@ -103,6 +124,7 @@ if ready; then
   if [ "$cur" != "0" ]; then setfail 0; log "정상 회복(직전 연속 실패 $cur)"; fi
   if [ -e "$HALTED" ]; then rm -f "$HALTED"; log "복구됨: halted 표식 지움(자동 재시작 다시 켜짐)"; fi
   funcs
+  binver
   # DB 함수가 실패 중이면 회복이라고 적지 않는다(회복은 funcs 가 적는다)
   [ "$(cat "$FUNCF" 2>/dev/null)" != 2 ] && [ -s "$STATE_DIR/incidents.tsv" ] && incident pg-watchdog ok "Postgres 응답 회복"
   exit 0
