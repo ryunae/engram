@@ -779,7 +779,7 @@ const PAGE_IDS: &[&str] = &[
 ];
 
 fn taken(id: &str) -> bool {
-    PAGE_IDS.contains(&id) || id.starts_with("i-")
+    PAGE_IDS.contains(&id) || id.starts_with("i-") || id.starts_with("ibody-")
 }
 
 /// 제목 글을 주소 끝(`#절`)에 쓸 id 로. 마크다운 표기를 떼고 빈칸 묶음은 `-` 하나, 주소와 속성에서 뜻이 있는 글자는 뺀다.
@@ -1637,7 +1637,8 @@ pub fn title_line(text: &str) -> Option<String> {
 }
 
 /// 맨 앞 빈 줄 뒤 첫 「# 제목」이 화면 제목(`title`)과 같으면 그 줄을 빈 줄로 바꾼 본문. 제목이 두 번 보이지 않게 한다.
-/// 띄어쓰기·문장부호·이모지만 다르거나 제목 앞 날짜(`2026-05-13 `)만 다른 것도 같다고 본다(`title_key`). 한쪽이 더 긴 것은 다르다.
+/// 글자·숫자와 `#`·`+` 만 견줘서 띄어쓰기·문장부호·기호·이모지만 다른 것도 같다고 본다(`title_key`). 한쪽이 더 긴 것은 다르다.
+/// 앞 날짜(`2026-05-13 `)는 한쪽에만 있으면 같고, 둘 다 있으면 날짜도 같아야 한다(`same_title`).
 /// 줄을 지우지 않고 비우므로 할 일 상자의 원문 줄 번호(`render_live`)는 그대로다.
 pub fn without_title_line<'a>(text: &'a str, title: &str) -> std::borrow::Cow<'a, str> {
     let lead = text.len() - text.trim_start_matches(|c: char| c.is_whitespace()).len();
@@ -1660,7 +1661,7 @@ fn same_title(a: &str, b: &str) -> bool {
 }
 
 /// 제목을 견줄 글: (앞 날짜 `YYYY-MM-DD`·`YYYY.MM.DD` 의 숫자, 날짜를 뗀 글).
-/// 글은 빈칸·이모지·문장부호를 빼고 소문자로. `#`·`+` 같은 기호는 남긴다(`C#` 과 `C++` 는 다르다).
+/// 글은 글자·숫자와 `#`·`+` 만 소문자로 남긴다(`C#` 과 `C++` 는 다르다. `↔`·`㈜`·이모지·문장부호는 빠진다).
 fn title_key(s: &str) -> (Option<[u32; 3]>, String) {
     let t: Vec<char> = s.trim().chars().collect();
     let digits = |i: usize, n: std::ops::RangeInclusive<usize>| {
@@ -1675,13 +1676,8 @@ fn title_key(s: &str) -> (Option<[u32; 3]>, String) {
         n.resize(3, 0);
         [n[0], n[1], n[2]]
     });
-    let skip = |c: char| {
-        c.is_whitespace()
-            || lead_emoji(c)
-            || ".,:;!?()[]{}<>'\"-_/\\|~*\u{b7}\u{201c}\u{201d}\u{2018}\u{2019}\u{2013}\u{2014}\u{2026}\u{300c}\u{300d}\u{300e}\u{300f}"
-                .contains(c)
-    };
-    (ymd, t[date.unwrap_or(0)..].iter().filter(|&&c| !skip(c)).flat_map(|c| c.to_lowercase()).collect())
+    let keep = |c: char| c.is_alphanumeric() || matches!(c, '#' | '+');
+    (ymd, t[date.unwrap_or(0)..].iter().filter(|&&c| keep(c)).flat_map(|c| c.to_lowercase()).collect())
 }
 
 #[cfg(test)]
@@ -2106,6 +2102,7 @@ mod tests {
         assert_eq!(heads.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(), ["undo-2", "undo-3", "할-일"]);
         assert!(html.contains(r##"<a href="#undo-2">"##), "{html}");
         assert_eq!(heading_frag("노트#i-check"), Some("i-check-2".to_owned()));
+        assert_eq!(heading_frag("노트#ibody-12"), Some("ibody-12-2".to_owned()), "할 일 본문 칸 id");
     }
 
     #[test]
@@ -2130,6 +2127,9 @@ mod tests {
         // 문장부호가 아닌 기호는 남긴다
         assert_eq!(without_title_line("# C#\n본문", "C++"), "# C#\n본문");
         assert_eq!(without_title_line("# C# 메모\n본문", "C#  메모!"), "\n본문");
+        // 목록에 없는 기호도 빠진다
+        assert_eq!(without_title_line("# 서울 ↔ 부산\n본문", "서울↔부산"), "\n본문");
+        assert_eq!(without_title_line("# ㈜가나 회의\n본문", "가나 회의"), "\n본문");
         // 홀로 선 \r 도 줄 끝이다(뒤 줄은 남는다)
         assert_eq!(without_title_line("# 제목\r- [ ] 할 일", "제목"), "\r- [ ] 할 일");
         assert_eq!(without_title_line("\r# 제목\r\n본문", "제목"), "\r\r\n본문");
