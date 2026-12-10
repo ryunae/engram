@@ -1353,6 +1353,36 @@ fn notes_test_page_seams_move_and_warn_when_they_cannot() {
 }
 
 #[test]
+fn notes_test_seam_pages_render_on_their_own() {
+    // 쪽 끝이 4천 자 넘는 코드 안이라 글자 수 자리로 끊긴다. 화면 쪽은 홀로 그려서(cont=false),
+    // 쪽 머리의 짧은 정보 없는 울타리를 앞 쪽에서 열린 울타리로 잘못 짐작하지 않는다
+    let page = |n: i64, body: &str| with(&said(), json!({"project_id": null, "body": body, "body_parts": 6, "body_part": n, "version": 1}));
+    let long = "x = 1\n".repeat(800);
+    let parts = [
+        "가\n\n".to_owned(),
+        format!("```\n짧음\n```\n```python\n{long}"),
+        "x = 2\n```\n".to_owned(),
+        "나\n".into(),
+        "다\n".into(),
+        "라".into(),
+    ];
+    let mut r = board().set("/item?id=42", page(1, &parts[0]));
+    for (k, b) in parts.iter().enumerate() {
+        r = r.set(format!("/item?id=42&part={}", k + 1), page(k as i64 + 1, b));
+    }
+    let w = Web::start(r.clone());
+    let two = w.main("/item/42?part=2");
+    has(&two, r#"<div class="md"><pre><code>짧음</code></pre><pre><code>x = 1"#);
+    let three = w.main("/item/42?part=3");
+    has(&three, r#"<div class="md"><pre><code>x = 2</code></pre></div>"#);
+    // 다른 쪽을 못 읽으면(판이 다른 것이 아님) 다시 읽지 않고 알린다
+    let w = Web::start(r.set("/item?id=42&part=3", Value::Null));
+    let two = w.main("/item/42?part=2");
+    has(&two, "쪽 경계를 맞추지 못했어요");
+    assert_eq!(w.seen().iter().filter(|p| *p == "/item?id=42").count(), 1, "{:?}", w.seen());
+}
+
+#[test]
 fn markdown_test_item_body_markdown() {
     // 이어 붙이는 한도(4만 자, 5쪽)를 넘는 노트라 쪽마다 따로 그린다. 쪽 경계는 블록 사이로 옮긴다:
     // 1쪽 끝에서 열린 코드 블록은 통째로 2쪽에 간다(n 쪽은 1~n+1 쪽을 읽는다)

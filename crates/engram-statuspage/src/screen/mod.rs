@@ -701,7 +701,9 @@ fn seamed(get: Get<'_>, id: &str, it: &Value) -> R<Option<Value>> {
             continue;
         }
         // 이 쪽의 두 경계는 앞의 글과 다음 쪽만 본다(`seam_pages`)
-        let Ok(Some(pages)) = part_bodies_upto(get, id, &first, (n + 1).min(parts)) else { continue };
+        // 판이 다르면(None) 한 번 다시 읽고, 읽기 실패(시간 초과 포함)면 멈춘다(알림이 늦어지지 않게)
+        let Ok(got) = part_bodies_upto(get, id, &first, (n + 1).min(parts)) else { break };
+        let Some(pages) = got else { continue };
         let Some(page) = crate::mdhtml::seam_pages(&pages).into_iter().nth(n as usize - 1) else { break };
         let Value::Dict(mut b) = base else { return Ok(None) };
         b.insert("body".to_owned(), Value::Str(page));

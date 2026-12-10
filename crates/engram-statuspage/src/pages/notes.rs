@@ -154,7 +154,7 @@ fn dangling_fold(data: &Value) -> R<String> {
 
 /// `core.section_refs` 가 준 `[[노트#절]]` 가운데 대상 노트에 그 절 제목이 없는 것. 끊긴 링크 줄 꼴(`name`, `n`, `items`, `target`).
 /// 절은 대상의 어느 쪽에든 있으면 끊긴 것이 아니다. 누르면 노트 화면이 그 쪽으로 간다(`/heads`, edit.js).
-/// 제목 id 는 API 가 `/item` 처럼 나눈 쪽들(`body_pages`)을 노트 화면과 같이 그린 `mdhtml::page_heads` 다.
+/// 제목 id 는 API 가 나눈 쪽들(`body_pages`)을 화면 쪽(`mdhtml::seam_pages`)으로 다시 나눠 노트 화면과 같이 그린 `mdhtml::page_heads` 다.
 /// 이어 붙여 한 화면에 보이는 노트(`JOIN_PARTS` 쪽까지)는 이은 본문 하나로 매긴다.
 /// 같은 노트 안 `[[#절]]` 은 부른 노트가 대상이라, 묶음 열쇠는 대상과 원문이다. 부른 수가 많은 순, 같으면 원문 순.
 fn missing_sections(got: &Value) -> R<Vec<Value>> {

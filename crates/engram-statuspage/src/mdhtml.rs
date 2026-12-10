@@ -1494,11 +1494,15 @@ pub fn seam_pages(pages: &[String]) -> Vec<String> {
     let row = |k: usize| starts[k].2.is_none() && classify(line(k), 0).0 == Kind::Row;
     let blank = |k: usize| line(k).trim().is_empty();
     let code = |k: usize| starts[k].2.is_some();
-    // 바로 앞 글 줄(빈 줄 건너)이 제목인가. 그 뒤에서 끊으면 제목만 앞 쪽 끝에 남는다
-    let after_head = |k: usize| {
-        let j = (0..k).rev().find(|&j| !blank(j));
-        j.is_some_and(|j| !code(j) && classify(line(j), 0).0 == Kind::Heading)
-    };
+    // 줄마다 그 앞의 마지막 글 줄(빈 줄 건너)
+    let mut last_text: Vec<Option<usize>> = Vec::with_capacity(lines.len());
+    for k in 0..lines.len() {
+        last_text.push(if k > 0 && !blank(k - 1) { Some(k - 1) } else { last_text.get(k.wrapping_sub(1)).copied().flatten() });
+    }
+    // 바로 앞 글 줄이 제목인가. 그 뒤에서 끊으면 제목만 앞 쪽 끝에 남는다
+    let after_head = |k: usize| last_text[k].is_some_and(|j| !code(j) && classify(line(j), 0).0 == Kind::Heading);
+    // 들여 쓰지 않은 제목 줄(위에 빈 줄이 없어도 블록 사이다)
+    let head = |k: usize| !code(k) && matches!(classify(line(k), 0), (Kind::Heading, 0, _));
     // 경계: (바이트 자리, 그 자리에서 시작하는 줄 번호. 줄 머리가 아니면 없음)
     let (mut cuts, mut mark): (Vec<(usize, Option<usize>)>, usize) = (Vec::new(), 0);
     for p in &pages[..pages.len() - 1] {
@@ -1509,7 +1513,7 @@ pub fn seam_pages(pages: &[String]) -> Vec<String> {
             (1..lines.len()).rev().filter(|&k| starts[k].1 <= mark && starts[k].1 + SEAM_BACK >= mark && starts[k].0 > prev).collect();
         let pick = near
             .iter()
-            .find(|&&k| !code(k) && blank(k - 1) && !blank(k) && !after_head(k))
+            .find(|&&k| !code(k) && (blank(k - 1) || head(k)) && !blank(k) && !after_head(k))
             .or_else(|| near.iter().find(|&&k| !code(k) && !(row(k) && row(k - 1)) && !after_head(k)))
             .or_else(|| near.first());
         cuts.push(match pick {
@@ -1536,9 +1540,10 @@ pub fn seam_pages(pages: &[String]) -> Vec<String> {
                 page += &format!("{}\n{}\n", line(h), line(h + 1));
             }
         }
-        // 울타리 안에서 시작하는 쪽: 여는 울타리 줄을 앞에 붙인다
-        if let Some(k) = from.1
-            && let Some(o) = starts[k].2
+        // 울타리 안에서 시작하는 쪽: 여는 울타리 줄을 앞에 붙인다. 줄 가운데(글자 자리)서 끊었으면 그 줄로 본다
+        let at = from.1.unwrap_or_else(|| starts.partition_point(|s| s.0 <= from.0).saturating_sub(1));
+        if from.0 > 0
+            && let Some(o) = starts[at].2
         {
             page += line(o);
             page.push('\n');
@@ -1679,7 +1684,7 @@ mod tests {
         let got: Vec<(String, usize)> = page_heads(&pages, Some("제목")).into_iter().collect();
         let want = [("앞", 1), ("같음", 1), ("같음-2", 1), ("뒤", 2), ("끝", 3)];
         assert_eq!(got, want.map(|(id, p)| (id.to_owned(), p)));
-        // 쪽마다 노트 화면과 같은 그리기다(1쪽만 제목 줄을 빼고, 둘째 쪽부터 cont)
+        // 쪽마다 노트 화면과 같은 그리기다(1쪽만 제목 줄을 빼고, 쪽은 홀로 그린다: cont=false)
         for (k, page) in pages.iter().enumerate() {
             let shown = if k == 0 { without_title_line(page, "제목") } else { page.as_str().into() };
             for h in render_doc(&shown, None, false, k + 1 < pages.len()).1 {
@@ -2133,6 +2138,16 @@ mod tests {
             assert!(p.starts_with("| a | b |\n|---|---|\n| "), "{p:?}");
             assert!(!md(p).contains("<p>|"), "{p:?}");
         }
+        // 위에 빈 줄이 없는 제목 줄도 블록 사이라 목록 가운데보다 먼저 고른다
+        let list: String = (1..=20).map(|i| format!("- 항목 {i}\n")).collect();
+        let text = format!("가\n## 절\n{list}");
+        let got = seam_pages(&cut(&text, 60));
+        assert!(got[1].starts_with("## 절\n"), "{got:?}");
+        // 울타리 안 한 줄이 4천 자를 넘어 글자 자리로 자르면, 그 쪽에도 여는 울타리 줄을 붙인다
+        let code = format!("```\n{}\n```\n", "x".repeat(9000));
+        let got = seam_pages(&cut(&code, 5000));
+        assert!(got[1].starts_with("```\nx"), "{:?}", &got[1][..10]);
+        assert!(render_doc(&got[1], None, false, false).0.starts_with("<pre"));
         // 빈 줄 없는 긴 코드 안에서 끊으면 다음 쪽 앞에 여는 울타리 줄을 붙여 홀로 그린다.
         // 앞에 짧은 정보 없는 울타리가 있어도 뒤집히지 않는다
         let body: String = (1..=60).map(|i| format!("x = {i}\n")).collect();
