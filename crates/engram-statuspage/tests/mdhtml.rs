@@ -797,7 +797,7 @@ fn test_obsidian() {
     assert!(!out.contains("<a href"));
     assert_eq!(
         render(&mut c, "[[위키 B]] [[위키 B|별칭]] [[ 위키 B ]] [[위키 B#제목]] [[없는 노트]] [[없는 노트|별칭 둘]]", Some(&wiki()), false),
-        "<p><a href=\"/item/2\">위키 B</a> <a href=\"/item/2\">별칭</a> <a href=\"/item/2\">위키 B</a> <a href=\"/item/2#제목\">위키 B#제목</a> <a class=\"wnew\" href=\"/open?name=%EC%97%86%EB%8A%94+%EB%85%B8%ED%8A%B8\">없는 노트</a> <a class=\"wnew\" href=\"/open?name=%EC%97%86%EB%8A%94+%EB%85%B8%ED%8A%B8\">별칭 둘</a></p>"
+        "<p><a href=\"/item/2\">위키 B</a> <a href=\"/item/2\">별칭</a> <a href=\"/item/2\">위키 B</a> <a href=\"/item/2#제목\">위키 B &gt; 제목</a> <a class=\"wnew\" href=\"/open?name=%EC%97%86%EB%8A%94+%EB%85%B8%ED%8A%B8\">없는 노트</a> <a class=\"wnew\" href=\"/open?name=%EC%97%86%EB%8A%94+%EB%85%B8%ED%8A%B8\">별칭 둘</a></p>"
     );
     let decomposed = nfd("회의록");
     assert_eq!(
@@ -836,14 +836,14 @@ fn test_heading_ids_and_links() {
         "<blockquote><h3>인용 안 제목</h3></blockquote>",
         "<h5 id=\"첫-절-2\">첫 절</h5>",
         "<h3 id=\"따옴표-꺾쇠\">&quot;따옴표&quot; &amp; &lt;꺾쇠&gt; #?%</h3>",
-        // 같은 노트 안 제목, 다른 노트의 절(여럿이면 마지막), 절이 빈 것은 글자
-        "<a href=\"#첫-절\">#첫 절</a> <a href=\"/item/2#둘째-절-이름\">위키 B#둘째 절 이름</a> <a href=\"/item/2#나-다\">위키 B#가#나 다</a> #</p>",
+        // 같은 노트 안 제목, 다른 노트의 절(여럿이면 마지막), 절이 빈 것은 글자. 보이는 글은 「노트 > 절」
+        "<a href=\"#첫-절\">첫 절</a> <a href=\"/item/2#둘째-절-이름\">위키 B &gt; 둘째 절 이름</a> <a href=\"/item/2#나-다\">위키 B &gt; 가 &gt; 나 다</a> #</p>",
     ] {
         assert!(out.contains(want), "{want}\n{out}");
     }
-    // 링크를 그리지 않는 화면(wiki 없음)은 제목 id 만 있고 [[#절]] 은 글자
+    // 링크를 그리지 않는 화면(wiki 없음)은 제목 id 만 있고 [[#절]] 은 「절」 글자
     let (plain, _) = doc(&mut c, "# 가\n\n[[#가]]", None, false);
-    assert_eq!(plain, "<h3 id=\"가\">가</h3><p>#가</p>");
+    assert_eq!(plain, "<h3 id=\"가\">가</h3><p>가</p>");
     // 예전 render 는 그대로(id 없음)
     assert_eq!(render(&mut c, "# 가", None, false), "<h3>가</h3>");
 }

@@ -534,7 +534,10 @@ fn editor_test_task_page_edits_itself() {
         .take(2)
         .collect();
     assert_eq!(options, [("", ""), ("1", " selected")]);
-    in_order(&body, &[&format!("{TITLE_H1}API 붙이기</h1>"), bar, r#"<form class="iedit fields""#, "<label>본문 ", "작업일지"]);
+    in_order(
+        &body,
+        &[&format!("{TITLE_H1}API 붙이기</h1>"), bar, r#"<form class="iedit fields""#, r#"<label for="ibody-12">본문 "#, "작업일지"],
+    );
     has(&body, r#"<label class="ttl" hidden>제목 "#); // 정보 칸의 제목 줄은 숨겨 둔다(큰 제목이 대신 눌린다)
     hasnt(&body, r#"<details id="iedit""#);
     hasnt(&body, "<h2>본문");
@@ -732,7 +735,7 @@ fn editor_test_note_toc_and_backlink_context() {
             r#"<div class="docbody">"#,
             r#"<h3 data-l="0" id="하나">하나</h3>"#,
             r#"<h4 data-l="4" id="둘-굵게">둘 <strong>굵게</strong></h4>"#,
-            r##"<p data-l="8"><a href="#하나">#하나</a></p>"##,
+            r##"<p data-l="8"><a href="#하나">하나</a></p>"##,
             r#"<a href="/item/7">부른 노트</a> <span class="m">메모</span><span class="ctx">회의에서 <mark>이것</mark> 을 정함</span></li>"#,
             r#"<details class="umen" data-id="42"><summary>링크 없는 언급</summary><p class="m wait">불러오는 중</p><ul></ul><p class="said" role="status"></p></details>"#,
         ],

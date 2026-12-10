@@ -1084,7 +1084,7 @@ fn notes_test_heads_maps_sections_to_pages() {
     let w = Web::start(long_note_routes());
     let main = w.main("/item/9");
     has(&main, r#"<p class="turn">"#);
-    has(&main, r##"<a href="#뒤-절">#뒤 절</a>"##);
+    has(&main, r##"<a href="#뒤-절">뒤 절</a>"##);
     assert!(
         w.seen().iter().filter(|p| p.contains("part=")).all(|p| p == "/item?id=9&part=2"),
         "쪽을 볼 때는 다음 쪽까지만 읽는다 {:?}",

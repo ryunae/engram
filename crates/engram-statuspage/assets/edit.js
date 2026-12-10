@@ -791,6 +791,8 @@ addEventListener("scroll",()=>{if(box&&on)place(on)},{passive:true})}catch{}})()
 // 그 쪽(?part=)으로 옮겨 간다. 다른 노트에서 온 링크(/item/번호#절)와 같은 노트 안 목차 링크(#절) 둘 다다. 0 은 이어 붙여 보이는 노트라 쪽 없이 연다.
 // 표에 없는 절(정말 없는 절)은 그대로 둔다. 제목 앞 이모지는 id 에서 빠졌다(2026-12-09, mdhtml heading_id·lead_emoji 와 같은 범위):
 // 이모지가 붙은 옛 주소(#🧼-개인-위생)는 앞 이모지를 떼고 찾는다.
+// ponytail: 뗀 id 가 화면 id(undo 등, mdhtml PAGE_IDS)와 같아 제목 id 가 -2 로 붙은 경우는 모른다(옛 주소가 제목으로 안 감, 지금 데이터 0건).
+// 고치려면 뗀 id 로 찾은 것이 제목(h1~h6)이 아닐 때 id+"-2" 를 찾는다.
 (()=>{const m=location.pathname.match(/^\/item\/([0-9]{1,18})$/);if(!m)return;
 const want=()=>{try{return decodeURIComponent(location.hash.slice(1))}catch{return""}},
 e="[\\u{1F000}-\\u{1FAFF}\\u{2300}-\\u{23FF}\\u{2600}-\\u{2775}\\u{2794}-\\u{27BF}\\u{2B00}-\\u{2BFF}\\u{FE0E}\\u{FE0F}\\u{200D}\\u{20E3}\\u{E0020}-\\u{E007F}]",lead=new RegExp("^"+e+"(?:"+e+"|-)*","u"),
