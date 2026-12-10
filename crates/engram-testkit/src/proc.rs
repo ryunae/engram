@@ -140,7 +140,9 @@ pub fn assert_not_live(port: u16) {
 pub struct Proc(pub Child);
 
 impl Proc {
+    /// 바깥의 `ENGRAM_TOKEN`·`ENGRAM_TOKEN_FILE` 은 넘기지 않는다. 실제 토큰이 시험 API 에 가면 `bad_token` 으로 깨진다.
     pub fn spawn(cmd: &mut Command) -> Proc {
+        cmd.env_remove("ENGRAM_TOKEN").env_remove("ENGRAM_TOKEN_FILE");
         Proc(cmd.spawn().unwrap_or_else(|e| panic!("못 띄움 {cmd:?}: {e}")))
     }
 
