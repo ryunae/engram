@@ -903,7 +903,8 @@ pub fn render_find(found: &Value) -> R<String> {
         return Ok(lines.join("\n"));
     }
     for r in items(rows)? {
-        lines.push(format!("id {} | {}", text(r, "item_id")?, text(r, "title")?));
+        let dropped = if get_key(r, "status")?.is_some_and(|s| is(s, "cancelled")) { " | 취소" } else { "" };
+        lines.push(format!("id {} | {}{dropped}", text(r, "item_id")?, text(r, "title")?));
         lines.push(format!(
             "원문 #{} ({} | {}): {}",
             text(r, "document_id")?,

@@ -222,7 +222,12 @@ fn near_sql(vec: &str, only: Option<&str>) -> String {
         ),
     };
     // 작업일지(log)는 찾기에 나오지 않는다. 작업판의 그 일 페이지에서 본다
-    let items = format!("{items} and i.kind <> 'log'");
+    // 휴지통(cancelled)에 든 노트와 일정도 나오지 않는다. 취소한 할 일은 남는다(search.find_items 와 같다)
+    let items = format!(
+        "{items} and i.kind <> 'log' and not (i.kind in ('note', 'event') and coalesce((\
+         select s.changes_slim ->> 'status' from core.item_events s where s.item_id = i.id and s.changes_slim ? 'status' \
+         order by s.occurred_at desc, s.version desc limit 1), '') = 'cancelled')"
+    );
     format!(
         "with near as (\
          select document_id, chunk_no, (embedding <=> {vec}) as dist from search.embeddings \

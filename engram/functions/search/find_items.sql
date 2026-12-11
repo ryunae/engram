@@ -21,15 +21,23 @@ begin
        where d.text &@~ $1
     ),
     linked as (
-      select h.document_id, h.score, i.id as item_id, i.title
-        from hit h
-        join core.items i on i.document_id = h.document_id and i.kind <> 'log'
-      union
-      select h.document_id, h.score, i.id, i.title
-        from hit h
-        join core.item_events e on e.document_id = h.document_id
-        join core.items i on i.id = e.item_id and i.kind <> 'log'
-       where e.document_id is not null
+      select u.document_id, u.score, u.item_id, u.title
+        from (
+          select h.document_id, h.score, i.id as item_id, i.title, i.kind
+            from hit h
+            join core.items i on i.document_id = h.document_id and i.kind <> 'log'
+          union
+          select h.document_id, h.score, i.id, i.title, i.kind
+            from hit h
+            join core.item_events e on e.document_id = h.document_id
+            join core.items i on i.id = e.item_id and i.kind <> 'log'
+           where e.document_id is not null
+        ) u
+       -- 휴지통(cancelled)에 든 노트와 일정은 찾지 않는다. 취소한 할 일은 남긴다
+       where not (u.kind in ('note', 'event')
+                  and coalesce((select s.changes_slim ->> 'status' from core.item_events s
+                                 where s.item_id = u.item_id and s.changes_slim ? 'status'
+                                 order by s.occurred_at desc, s.version desc limit 1), '') = 'cancelled')
     ),
     picked as (
       select l.document_id
