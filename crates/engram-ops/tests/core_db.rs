@@ -481,7 +481,8 @@ fn core_db() {
             && found.as_array().unwrap().iter().any(|r| r["item_id"] == id(&fresh) && r["document_text"] == "qxvum9cliupd"),
         &found,
     );
-    let nt = one(&c, json!([note("그대로")]), "emb-note", O);
+    // 노트는 지금 제목·본문으로 찾는다. 원문에만 있는 말로 찾는 길은 할 일로 본다
+    let nt = one(&c, json!([task("그대로", &today)]), "emb-note", O);
     let again = upd(
         &c,
         id(&nt),
@@ -497,8 +498,9 @@ fn core_db() {
             && found2.as_array().unwrap().iter().any(|r| r["item_id"] == id(&nt) && r["document_text"] == "qxvum9noop"),
         &found2,
     );
-    let tea = id(&one(&c, json!([note("차")]), "emb-tea", Opt { text: Some("오늘 말차를 마셨다"), ..O }));
-    let meet = id(&one(&c, json!([note("회")]), "emb-meet", Opt { text: Some("회의 - 장소 미정"), ..O }));
+    let noted = |title: &str, body: &str| json!([{"kind": "note", "title": title, "body": body}]);
+    let tea = id(&one(&c, noted("차", "오늘 말차를 마셨다"), "emb-tea", Opt { text: Some("오늘 말차를 마셨다"), ..O }));
+    let meet = id(&one(&c, noted("회", "회의 - 장소 미정"), "emb-meet", Opt { text: Some("회의 - 장소 미정"), ..O }));
     let qmark = c.rows("select item_id from search.find_items('마셨다?', 20)");
     let hyphen = c.rows("select item_id from search.find_items('회의 - 장소', 20)");
     ck.check_d(
@@ -552,8 +554,9 @@ fn core_db_search() {
     let host = host_env();
     let menv = [("ENGRAM_SELF_HOST", host.as_str()), ("ENGRAM_MODELS", "1")];
     let today = today();
-    let a = c.capture(&json!([note("가")]), "ord-a", Opt { text: Some("첫째 글 qxord"), ..O }).unwrap();
-    let b = c.capture(&json!([note("다"), note("나")]), "ord-b", Opt { text: Some("둘째 글 qxord"), ..O }).unwrap();
+    // 원문 단위로 묶이는 것은 원문으로 찾는 할 일이다(노트는 지금 글로 찾는다)
+    let a = c.capture(&json!([task("가", &today)]), "ord-a", Opt { text: Some("첫째 글 qxord"), ..O }).unwrap();
+    let b = c.capture(&json!([task("다", &today), task("나", &today)]), "ord-b", Opt { text: Some("둘째 글 qxord"), ..O }).unwrap();
 
     let modes: Arc<Mutex<Modes>> = Arc::new(Mutex::new(Modes { query: "ok", rerank: "order", ..Default::default() }));
     let m2 = modes.clone();
@@ -790,7 +793,8 @@ fn core_db_timeouts() {
     let mut ck = Checks::new("core_db_timeouts");
     let db = TestDb::migrated("core_db_hang");
     let c = Core::new(&db);
-    c.capture(&json!([note("멈춤")]), "hang", Opt { text: Some("qxhang 멈춘 서버"), ..O }).unwrap();
+    c.capture(&json!([{"kind": "note", "title": "멈춤", "body": "qxhang 멈춘 서버"}]), "hang", Opt { text: Some("qxhang 멈춘 서버"), ..O })
+        .unwrap();
     let tmp = Tmp::new("core-db-hang");
     let host = host_env();
     let menv = [("ENGRAM_SELF_HOST", host.as_str()), ("ENGRAM_MODELS", "1")];

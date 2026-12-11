@@ -128,7 +128,7 @@ Working:
 - Needs-confirmation list, CLI, screens for the person
 - Task assignment: a label claims and releases only its own tasks, and a claim held by another label is refused
 - Encrypted dumps and restore checks
-- Item search for bots: `find` and `search` gather keyword matches and nearest-vector matches, a reranker orders them, and the result is cut by number of source documents
+- Item search for bots: `find` and `search` gather keyword matches and nearest-vector matches, a reranker orders them, and the result is cut by number of source documents. Notes are matched on their current title and body, not on source documents
 - Read-only MCP
 - Removing a wrongly captured document (owner only, preview by default)
 - Per-bot tokens and scopes, and bots on other devices inside the tailnet

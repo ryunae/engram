@@ -237,7 +237,7 @@ impl App {
         let (hits, partial) = self.ranked(term, list_of(&hits)?.to_vec()).await;
         let rank = t0.elapsed().as_millis();
         let rows = cut_documents(hits, limit as usize)?;
-        let (mut said, mut states) = (Vec::new(), Vec::new());
+        let (mut said, mut notes, mut states) = (Vec::new(), Vec::new(), Vec::new());
         if !rows.is_empty() {
             // 발췌는 답에 넣을 원문에서만 SQL 이 만든다(search.excerpt). 원문 전체를 받아 오지 않는다
             let found = self
@@ -249,6 +249,17 @@ impl App {
                 ))
                 .await?;
             said = list_of(&found)?.to_vec();
+            // 노트는 지금 글로 찾았으니 발췌도 지금 글에서 만든다
+            let found = self
+                .pg
+                .json(&format!(
+                    "select id, search.excerpt(search.note_text(title, body), {}) as excerpt from core.items \
+                     where kind = 'note' and id in ({})",
+                    lit_str(term),
+                    ids_of(&rows, "item_id")?
+                ))
+                .await?;
+            notes = list_of(&found)?.to_vec();
             // 취소한 할 일을 부르는 쪽이 가리도록 줄마다 지금 상태를 붙인다
             let found = self
                 .pg
@@ -273,10 +284,17 @@ impl App {
                     status = at(s, "status")?.clone();
                 }
             }
+            let mut excerpt = at(who, "excerpt")?;
+            for n in &notes {
+                if at(n, "id")? == at(&row, "item_id")? {
+                    excerpt = at(n, "excerpt")?;
+                }
+            }
+            let excerpt = excerpt.clone();
             let mut row = into_dict(row)?;
             row.shift_remove("chunk_text");
             row.shift_remove("document_text");
-            row.insert("excerpt".into(), at(who, "excerpt")?.clone());
+            row.insert("excerpt".into(), excerpt);
             row.insert("said_by".into(), at(who, "said_by")?.clone());
             row.insert("actor".into(), at(who, "actor")?.clone());
             row.insert("status".into(), status);

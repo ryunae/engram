@@ -207,27 +207,37 @@ fn missing_sql() -> String {
     )
 }
 
-/// `only` 는 `core.items i` 에 거는 조건이다(원고 한정). 있으면 그 글의 원문 안에서만 가까운 조각을 고르고, 그 글만 돌려준다.
+/// 지금 글의 벡터가 없거나 옛 글의 것인 노트. 글은 `search.note_text`(제목과 본문)다.
+fn missing_notes_sql() -> String {
+    format!(
+        "from (select id, md5(search.note_text(title, body)) as sha, \
+         greatest(1, ceil(length(search.note_text(title, body)) / {CHUNK_CHARS}.0)) as need \
+         from core.items where kind = 'note' offset 0) d \
+         where (select count(*) from search.note_embeddings e where e.item_id = d.id \
+         and e.model = {} and e.text_md5 = d.sha and e.chunk_no < d.need) < d.need",
+        lit_str(MODEL)
+    )
+}
+
+/// 노트는 지금 글의 벡터(`search.note_embeddings`)에서, 할 일과 일정은 원문 벡터(`search.embeddings`)에서 가까운 조각을 고른다.
+/// `only` 는 `core.items i` 에 거는 조건이다(원고 한정). 있으면 그 글 안에서만 고르고, 그 글만 돌려준다.
 fn near_sql(vec: &str, only: Option<&str>) -> String {
     let model = lit_str(MODEL);
-    let (docs, items) = match only {
-        None => (String::new(), String::new()),
-        Some(cond) => (
-            format!(
-                " and document_id in (select i.document_id from core.items i where {cond} \
-                 union select e.document_id from core.item_events e join core.items i on i.id = e.item_id \
-                 where e.document_id is not null and {cond})"
-            ),
-            format!(" and {cond}"),
-        ),
-    };
+    let only = only.map_or(String::new(), |cond| format!(" and {cond}"));
     // 작업일지(log)는 찾기에 나오지 않는다. 작업판의 그 일 페이지에서 본다
     // 휴지통(cancelled)에 든 노트와 일정도 나오지 않는다. 취소한 할 일은 남는다(search.find_items 와 같다)
-    let items = format!(
-        "{items} and i.kind <> 'log' and not (i.kind in ('note', 'event') and coalesce((\
+    let live = "not (i.kind in ('note', 'event') and coalesce((\
          select s.changes_slim ->> 'status' from core.item_events s where s.item_id = i.id and s.changes_slim ? 'status' \
-         order by s.occurred_at desc, s.version desc limit 1), '') = 'cancelled')"
+         order by s.occurred_at desc, s.version desc limit 1), '') = 'cancelled')";
+    let items = format!("{only} and i.kind not in ('log', 'note') and {live}");
+    // 노트와 작업일지의 원문이 가까운 200개 자리를 차지하지 않게, 고르기 전에 뺀다
+    let docs = format!(
+        " and document_id in (select i.document_id from core.items i where i.kind not in ('log', 'note'){only} \
+         union select e.document_id from core.item_events e join core.items i on i.id = e.item_id \
+         where e.document_id is not null and i.kind not in ('log', 'note'){only})"
     );
+    // ponytail: 벡터가 지금 글의 것인지(text_md5)는 여기서 안 본다. 고친 직후 다시 만들기 전까지는 옛 글의 벡터로 나올 수 있다.
+    // 그게 문제면 near_n 에 md5 비교를 더한다(찾을 때마다 노트 전체의 md5 를 센다)
     format!(
         "with near as (\
          select document_id, chunk_no, (embedding <=> {vec}) as dist from search.embeddings \
@@ -240,12 +250,43 @@ fn near_sql(vec: &str, only: Option<&str>) -> String {
          union \
          select b.document_id, b.chunk_no, b.dist, i.id, i.title \
          from best b join core.item_events e on e.document_id = b.document_id \
-         join core.items i on i.id = e.item_id where e.document_id is not null{items}) \
+         join core.items i on i.id = e.item_id where e.document_id is not null{items}), \
+         near_n as (\
+         select n.item_id, n.chunk_no, (n.embedding <=> {vec}) as dist from search.note_embeddings n \
+         join core.items i on i.id = n.item_id \
+         where n.model = {model}{only} and i.kind = 'note' and {live} \
+         order by n.embedding <=> {vec} limit 200), \
+         best_n as (select distinct on (item_id) item_id, chunk_no, dist from near_n order by item_id, dist, chunk_no) \
          select l.item_id, l.document_id, l.title, \
          substr(d.text, l.chunk_no * {CHUNK_CHARS} + 1, {CHUNK_CHARS}) as chunk_text, l.dist as score \
          from linked l join core.documents d on d.id = l.document_id \
-         order by l.dist, l.document_id desc, l.item_id"
+         union all \
+         select i.id, i.document_id, i.title, \
+         substr(search.note_text(i.title, i.body), b.chunk_no * {CHUNK_CHARS} + 1, {CHUNK_CHARS}), b.dist \
+         from best_n b join core.items i on i.id = b.item_id \
+         order by score, document_id desc, item_id"
     )
+}
+
+/// 글마다 2,000자 조각으로 나눠 벡터를 받는다. `(글 id, 조각 번호, 벡터 SQL)`.
+async fn embed_texts(models: &Models, rows: &[(i128, String)]) -> Result<Vec<(i128, usize, String)>, EmbedFail> {
+    let mut pieces = Vec::new();
+    for (id, text) in rows {
+        for (n, part) in chunks(text).into_iter().enumerate() {
+            pieces.push((*id, n, part));
+        }
+    }
+    let sizes: Vec<(usize, usize)> = pieces.iter().enumerate().map(|(i, p)| (i, p.2.chars().count())).collect();
+    let mut vectors = Vec::with_capacity(pieces.len());
+    for call in bundles(&sizes) {
+        let texts = call.iter().map(|&i| pieces[i].2.clone()).collect::<Vec<_>>();
+        let got = reply_list(models.embed("document", texts, ENCODE_DOCUMENT_SECONDS).await?)?;
+        if got.len() != call.len() {
+            return Err(EmbedFail::Answered);
+        }
+        vectors.extend(got);
+    }
+    pieces.iter().zip(&vectors).map(|((id, n, _), v)| Ok((*id, *n, vector_sql(v)?))).collect()
 }
 
 /// 원문마다 앞의 `limit` 개만 남긴다. 같은 원문의 줄은 함께 남는다.
@@ -305,6 +346,7 @@ impl App {
     }
 
     pub async fn count_missing(&self) -> Result<i64, Fail> {
+        // 노트 벡터는 세지 않는다. 노트는 쓰기마다(`notes_later`), 붙을 때와 원문을 채울 때(`fill_missing`) 같이 채운다
         let n = self.pg.scalar(&format!("select count(*) {}", missing_sql())).await?;
         n.parse().map_err(|_| Fail::Crash("ValueError"))
     }
@@ -316,27 +358,10 @@ impl App {
         let list = ids.iter().map(i128::to_string).collect::<Vec<_>>().join(",");
         let docs = self.pg.json(&format!("select id, text from core.documents where id in ({list}) order by id")).await?;
         let docs = list_of(&docs)?;
-        let mut pieces = Vec::new();
-        for d in docs {
-            let id = i128_of(at(d, "id")?)?;
-            for (n, part) in chunks(text(d, "text")?).into_iter().enumerate() {
-                pieces.push((id, n, part));
-            }
-        }
-        let sizes: Vec<(usize, usize)> = pieces.iter().enumerate().map(|(i, p)| (i, p.2.chars().count())).collect();
-        let mut vectors = Vec::with_capacity(pieces.len());
-        for call in bundles(&sizes) {
-            let texts = call.iter().map(|&i| pieces[i].2.clone()).collect::<Vec<_>>();
-            let got = reply_list(models.embed("document", texts, ENCODE_DOCUMENT_SECONDS).await?)?;
-            if got.len() != call.len() {
-                return Err(EmbedFail::Answered);
-            }
-            vectors.extend(got);
-        }
+        let rows = docs.iter().map(|d| Ok((i128_of(at(d, "id")?)?, text(d, "text")?.to_owned()))).collect::<R<Vec<_>>>()?;
         let model = lit_str(MODEL);
         let mut script = vec!["begin;".to_owned(), format!("select kb.assert_writable({}, {});", lit_str(&self.me), self.epoch)];
-        for ((doc, n, _), v) in pieces.iter().zip(&vectors) {
-            let vec = vector_sql(v)?;
+        for (doc, n, vec) in embed_texts(models, &rows).await? {
             script.push(format!(
                 "insert into search.embeddings (document_id, chunk_no, model, embedding) \
                  values ({doc}, {n}, {model}, {vec}) \
@@ -346,6 +371,45 @@ impl App {
         script.push("commit;".to_owned());
         self.pg.run(&(script.join("\n") + "\n")).await?;
         Ok(docs.len())
+    }
+
+    /// 노트의 지금 글로 벡터를 다시 만든다. 옛 조각은 지우고 넣는다(글이 짧아지면 남는 조각이 없게).
+    async fn embed_notes(&self, models: &Models, ids: &[i128]) -> Result<usize, EmbedFail> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let list = ids.iter().map(i128::to_string).collect::<Vec<_>>().join(",");
+        let notes = self
+            .pg
+            .json(&format!(
+                "select id, search.note_text(title, body) as text, md5(search.note_text(title, body)) as sha \
+                 from core.items where kind = 'note' and id in ({list}) order by id"
+            ))
+            .await?;
+        let notes = list_of(&notes)?;
+        let rows = notes.iter().map(|d| Ok((i128_of(at(d, "id")?)?, text(d, "text")?.to_owned()))).collect::<R<Vec<_>>>()?;
+        let vectors = embed_texts(models, &rows).await?;
+        let model = lit_str(MODEL);
+        let mut script = vec!["begin;".to_owned(), format!("select kb.assert_writable({}, {});", lit_str(&self.me), self.epoch)];
+        for d in notes {
+            let id = i128_of(at(d, "id")?)?;
+            let sha = lit_str(text(d, "sha")?);
+            script.push(format!("delete from search.note_embeddings where item_id = {id} and model = {model};"));
+            for (_, n, vec) in vectors.iter().filter(|v| v.0 == id) {
+                script.push(format!(
+                    "insert into search.note_embeddings (item_id, chunk_no, model, text_md5, embedding) \
+                     values ({id}, {n}, {model}, {sha}, {vec}) \
+                     on conflict (item_id, chunk_no, model) do update set text_md5 = excluded.text_md5, embedding = excluded.embedding;"
+                ));
+            }
+        }
+        script.push("commit;".to_owned());
+        self.pg.run(&(script.join("\n") + "\n")).await?;
+        Ok(notes.len())
+    }
+
+    async fn embed_some(&self, models: &Models, ids: &[i128], notes: bool) -> Result<usize, EmbedFail> {
+        if notes { self.embed_notes(models, ids).await } else { self.embed_documents(models, ids).await }
     }
 
     async fn index_document(&self, document_id: i128) {
@@ -367,16 +431,21 @@ impl App {
         tokio::spawn(async move { app.index_document(id).await });
     }
 
-    async fn fill(&self, models: &Models, ids: &[i128]) -> Result<(usize, Vec<i128>), EmbedFail> {
+    async fn fill(&self, models: &Models, ids: &[i128], notes: bool) -> Result<(usize, Vec<i128>), EmbedFail> {
         if ids.is_empty() {
             return Ok((0, Vec::new()));
         }
         let list = ids.iter().map(i128::to_string).collect::<Vec<_>>().join(",");
-        let sizes = self.pg.json(&format!("select id, length(text) as n from core.documents where id in ({list}) order by id")).await?;
+        let sizes = if notes {
+            format!("select id, length(search.note_text(title, body)) as n from core.items where id in ({list}) order by id")
+        } else {
+            format!("select id, length(text) as n from core.documents where id in ({list}) order by id")
+        };
+        let sizes = self.pg.json(&sizes).await?;
         let sizes = list_of(&sizes)?.iter().map(|r| Ok((i128_of(at(r, "id")?)?, i128_of(at(r, "n")?)? as usize))).collect::<R<Vec<_>>>()?;
         let (mut done, mut skipped) = (0, Vec::new());
         for group in bundles(&sizes) {
-            match self.embed_documents(models, &group).await {
+            match self.embed_some(models, &group, notes).await {
                 Ok(n) => {
                     done += n;
                     self.forget_missing();
@@ -390,7 +459,7 @@ impl App {
                 Err(e) => return Err(e),
             }
             for one in group {
-                match self.embed_documents(models, &[one]).await {
+                match self.embed_some(models, &[one], notes).await {
                     Ok(n) => done += n,
                     Err(EmbedFail::Answered) => skipped.push(one),
                     Err(e) => return Err(e),
@@ -420,21 +489,48 @@ impl App {
     }
 
     async fn fill_missing(&self) {
+        self.fill_missing_of(false).await;
+        let _one = self.notes_fill.lock().await;
+        self.fill_missing_of(true).await;
+    }
+
+    /// 빈 벡터를 채운다. `notes` 면 지금 글의 벡터가 없는 노트, 아니면 원문.
+    async fn fill_missing_of(&self, notes: bool) {
         let Some(models) = self.models() else { return };
+        let (what, missing) = if notes { ("note", missing_notes_sql()) } else { ("document", missing_sql()) };
         let walk = async {
-            let rows = self.pg.json(&format!("select d.id {} order by d.id", missing_sql())).await?;
+            let rows = self.pg.json(&format!("select d.id {missing} order by d.id")).await?;
             let ids = list_of(&rows)?.iter().map(|r| i128_of(at(r, "id")?)).collect::<R<Vec<_>>>()?;
-            self.fill(models, &ids).await
+            self.fill(models, &ids, notes).await
         };
         match walk.await {
             Err(_) => say!("임베딩 보류 빈 벡터 채우기 멈춤"),
+            // 노트는 쓰기마다 보므로 할 일이 없을 때는 로그를 남기지 않는다
+            Ok((0, skipped)) if notes && skipped.is_empty() => {}
             Ok((done, skipped)) => {
-                for doc in &skipped {
-                    say!("임베딩 보류 document={doc}");
+                for id in &skipped {
+                    say!("임베딩 보류 {what}={id}");
                 }
-                say!("빈 벡터 채움 {done} 건너뜀 {}", skipped.len());
+                say!("빈 벡터 채움 {done} 건너뜀 {}{}", skipped.len(), if notes { " (노트)" } else { "" });
             }
         }
+    }
+
+    /// 쓰기 요청이 끝날 때마다 부른다. 노트는 원문 없이도 고쳐지므로(화면에서 고치기) 어느 쓰기든 지금 글과 벡터가 어긋난 노트를 찾아 다시 만든다.
+    /// 도는 중에 또 불리면 `notes_stale` 만 세우고, 도는 쪽이 한 번 더 돈다.
+    pub fn notes_later(self: &std::sync::Arc<Self>) {
+        use std::sync::atomic::Ordering::SeqCst;
+        if self.models().is_none() {
+            return;
+        }
+        self.notes_stale.store(true, SeqCst);
+        let app = self.clone();
+        tokio::spawn(async move {
+            let Ok(_one) = app.notes_fill.try_lock() else { return };
+            while app.notes_stale.swap(false, SeqCst) {
+                app.fill_missing_of(true).await;
+            }
+        });
     }
 
     async fn near_items(&self, models: &Models, term: &str, only: Option<&str>) -> Result<Vec<Value>, EmbedFail> {
@@ -588,8 +684,9 @@ mod tests {
         let all = near_sql("'[0]'::vector", None);
         assert!(!all.contains("i.project_id"), "한정이 없으면 예전 문장 그대로다");
         let one = near_sql("'[0]'::vector", Some("i.project_id = 7"));
-        // 후보를 고르기 전에 한 번(원문 두 갈래), 항목으로 잇는 두 갈래에 한 번씩
-        assert_eq!(one.matches("i.project_id = 7").count(), 4);
+        // 원문 후보를 고르기 전에 한 번(원문 두 갈래), 항목으로 잇는 두 갈래에 한 번씩, 노트 후보를 고르기 전에 한 번
+        assert_eq!(one.matches("i.project_id = 7").count(), 5);
+        assert!(one.rfind("i.project_id = 7").unwrap() < one.rfind("limit 200").unwrap(), "노트도 가까운 200개를 고르기 전에 한정한다");
         assert!(one.find("i.project_id = 7").unwrap() < one.find("limit 200").unwrap(), "가까운 200개를 고르기 전에 한정한다");
     }
 
@@ -662,6 +759,8 @@ mod tests {
             missing: std::sync::Mutex::new((None, 0)),
             forgot: std::sync::Mutex::new(None),
             refill: tokio::sync::Mutex::new(None),
+            notes_fill: tokio::sync::Mutex::new(()),
+            notes_stale: std::sync::atomic::AtomicBool::new(false),
             tag_renames: Default::default(),
             daily_lock: Default::default(),
             routine_lock: Default::default(),

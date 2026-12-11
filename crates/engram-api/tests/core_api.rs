@@ -101,13 +101,13 @@ fn core_api() {
     let matched: Vec<&Value> = rows.iter().filter(|r| [task_id, note_id].contains(&r["item_id"].as_i64().unwrap_or(-1))).collect();
     let set = |vs: Vec<&Value>| vs.into_iter().map(|v| v.to_string()).collect::<BTreeSet<_>>();
     c.check_d(
-        "F1 find 는 엔그램으로 할 일과 메모, 같은 document_id, 발췌(짧은 한 줄이라 원문과 같다), document_text 는 없다",
+        "F1 find 는 엔그램으로 할 일과 메모, 같은 document_id, 발췌는 할 일이 원문(짧은 한 줄이라 원문과 같다)이고 메모는 지금 글(제목), document_text 는 없다",
         st == 200
             && set(matched.iter().map(|r| &r["item_id"]).collect()) == set(vec![&json!(task_id), &json!(note_id)])
             && matched.len() == 2
             && set(matched.iter().map(|r| &r["document_id"]).collect()).len() == 1
             && matched[0]["document_id"] == first["document_id"]
-            && set(matched.iter().map(|r| &r["excerpt"]).collect()) == set(vec![&cap["text"]])
+            && set(matched.iter().map(|r| &r["excerpt"]).collect()) == set(vec![&cap["text"], &cap["items"][1]["title"]])
             && !rows.iter().any(|r| r.get("document_text").is_some()),
         json!(rows),
     );
@@ -166,6 +166,37 @@ fn core_api() {
             && (s2, none.clone()) == (200, json!({"rows": [], "partial": false})),
         format!("{st} {rows:?} {s2} {none}"),
     );
+    // 노트는 원문이 아니라 지금 제목·본문으로 찾는다. 할 일은 예전처럼 원문으로 찾는다
+    let now_cap = with(
+        &cap,
+        json!({"source_key": "now-note", "said_by": "bot", "text": "qxnoteold 처음에 한 말",
+               "items": [{"kind": "note", "title": "지금 글 노트", "body": "qxnotefirst 처음 본문"},
+                         {"kind": "task", "title": "지금 글 할 일", "day": today}]}),
+    );
+    let made = api.post("/capture", &now_cap).1;
+    let (now_note, now_task) = (ids(&made["items"])[0], ids(&made["items"])[1]);
+    let hit = |w: &str| -> Vec<(i64, Value, Value)> {
+        api.get(&format!("/find?q={w}")).1["rows"].as_array().map_or_else(Vec::new, |a| {
+            a.iter().map(|r| (r["item_id"].as_i64().unwrap_or(-1), r["document_id"].clone(), r["excerpt"].clone())).collect()
+        })
+    };
+    let by_old = hit("qxnoteold");
+    let by_first = hit("qxnotefirst");
+    // 화면에서 고치듯 원문 없이 본문만 바꾼다
+    let (s_edit, _) =
+        api.put("/item", &json!({"actor": "mybot", "id": now_note, "expected_version": 1, "changes": {"body": "qxnotesecond 고친 본문"}}));
+    let (gone_first, by_second) = (hit("qxnotefirst"), hit("qxnotesecond"));
+    c.check_d(
+        "N1 노트는 지금 제목·본문으로 찾는다: 원문에만 있는 말로는 할 일만 나오고, 원문 없이 고치면 옛 본문의 말로는 안 나오고 \
+         새 본문의 말로 나오며 발췌도 지금 글이고 document_id 는 처음 원문이다",
+        by_old.iter().map(|r| r.0).collect::<Vec<_>>() == [now_task]
+            && by_first.iter().map(|r| r.0).collect::<Vec<_>>() == [now_note]
+            && s_edit == 200
+            && gone_first.is_empty()
+            && by_second == [(now_note, made["document_id"].clone(), json!("qxnotesecond 고친 본문"))],
+        format!("{by_old:?} {by_first:?} {s_edit} {gone_first:?} {by_second:?}"),
+    );
+
     let (st, b) = api.get("/find");
     c.check_d("F3 find 에 q 없음 400 bad_request", st == 400 && b["error"] == "bad_request", &b);
     let n0 = count();
@@ -665,7 +696,10 @@ fn core_api() {
     {
         api.post(
             "/capture",
-            &with(&cap, json!({"source_key": key, "said_by": "bot", "text": text, "items": [{"kind": "note", "title": title}]})),
+            &with(
+                &cap,
+                json!({"source_key": key, "said_by": "bot", "text": text, "items": [{"kind": "note", "title": title, "body": text}]}),
+            ),
         );
     }
     let lengths: Arc<Mutex<Vec<Vec<usize>>>> = Arc::default();
@@ -699,7 +733,7 @@ fn core_api() {
         "L7 리랭커는 낱말이 든 조각(긴 글은 낱말 둘레 600자)으로 순서를 매기고, 응답은 발췌만 166자 이하로 준다",
         st == 200
             && ranked.iter().map(|r| r["title"].clone()).collect::<Vec<_>>() == [json!("새 긴 글"), json!("옛 짧은 글")]
-            && longest_sorted == [307, 600]
+            && longest_sorted == [315, 600]
             && ranked.iter().all(|r| {
                 r["excerpt"].as_str().unwrap_or("").contains("qxrank") && chars(&r["excerpt"]) <= 166 && r.get("document_text").is_none()
             }),
@@ -934,7 +968,9 @@ fn core_api() {
         .collect();
     let poison = api.post("/capture", &say("poison", "qxpoison 모델이 못 읽는 말", json!({}))).1["document_id"].to_string();
     let deep_text = "가".repeat(9000) + " qxdeep qxdeep qxdeep " + &"나".repeat(978);
-    let deep = api.post("/capture", &say("deep", &deep_text, json!({}))).1["document_id"].clone();
+    // 노트는 지금 글로 찾는다. 긴 원문을 찾는 길은 할 일로 본다
+    let deep_item = json!({"items": [{"kind": "task", "title": "deep", "day": today}]});
+    let deep = api.post("/capture", &say("deep", &deep_text, deep_item)).1["document_id"].clone();
     let before = count_missing(&db);
     let fill_path = work.join("fill.log");
     let fill_log = File::create(&fill_path).unwrap();
@@ -993,6 +1029,41 @@ fn core_api() {
         format!("{empty_first} {refilled}"),
     );
 
+    // 노트의 벡터는 지금 글로 만든다. 원문에는 qxdeep 이 없고 본문에만 있다(가짜 모델은 qxdeep 이 든 글만 질의와 가깝게 준다)
+    let vec_note = capi.post(
+        "/capture",
+        &with(&cap, json!({"source_key": "vec-note", "text": "원문에는 없는 말", "items": [{"kind": "note", "title": "벡터 노트", "body": "지금 글 qxdeep"}]})),
+    )
+    .1;
+    let vec_id = ids(&vec_note["items"])[0];
+    let fresh = || {
+        db.scalar(&format!(
+            "select count(*) from search.note_embeddings n join core.items i on i.id = n.item_id \
+             where i.id = {vec_id} and n.model = {} and n.text_md5 = md5(search.note_text(i.title, i.body))",
+            lit_str(common::MODEL)
+        ))
+        .unwrap()
+    };
+    let score_of = || {
+        capi.get("/find?q=qxsynonym").1["rows"]
+            .as_array()
+            .and_then(|a| a.iter().find(|r| r["item_id"] == vec_id))
+            .map(|r| r["score"].clone())
+    };
+    let made_vec = common::poll(75, Duration::from_millis(200), fresh, |n| n == "1");
+    let near_before = score_of();
+    // 원문 없이 본문만 고쳐도 벡터를 다시 만든다
+    capi.put("/item", &json!({"actor": "mybot", "id": vec_id, "expected_version": 1, "changes": {"body": "고친 글"}}));
+    let stale = fresh();
+    let remade = common::poll(75, Duration::from_millis(200), fresh, |n| n == "1");
+    let near_after = score_of();
+    c.check_d(
+        "N2 노트는 지금 글의 벡터로 찾는다: 본문에만 qxdeep 이 있는 노트가 벡터만으로(qxsynonym) 리랭커 점수 1로 나오고, \
+         원문 없이 본문을 고치면 15초 안에 벡터를 다시 만들어 그 점수로는 더 안 나온다",
+        made_vec == "1" && near_before == Some(json!(1.0)) && remade == "1" && near_after != Some(json!(1.0)),
+        format!("{made_vec} {near_before:?} {stale} {remade} {near_after:?}"),
+    );
+
     let found: Vec<(u16, Vec<Value>)> = ["qxdeep", "qxsynonym"]
         .iter()
         .map(|w| {
@@ -1017,7 +1088,7 @@ fn core_api() {
     let leave = |key: &str| {
         api.post(
             "/capture",
-            &json!({"actor": "mybot", "source_key": key, "said_by": "user", "text": format!("{word} 잘못 남긴 말 {key}"), "items": [{"kind": "note", "title": format!("지울 메모 {key}")}]}),
+            &json!({"actor": "mybot", "source_key": key, "said_by": "user", "text": format!("{word} 잘못 남긴 말 {key}"), "items": [{"kind": "note", "title": format!("지울 메모 {key}"), "body": format!("{word} 잘못 남긴 말 {key}")}]}),
         )
         .1
     };
