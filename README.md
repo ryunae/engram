@@ -343,6 +343,20 @@ The API accepts writes on 127.0.0.1 only. Requests sent by a page on another sit
 
 Shared note links are the one public path. `engram-share` listens on 127.0.0.1, answers GET only for `/s/<token>` (a snapshot copy of one note), and reads the database as a role that can call two functions and nothing else. Only the owner can create or revoke a link (`POST /share`, `POST /share/revoke`), from the API or from the share panel on a note page. See README.ko.md for setup.
 
+### Left as is on purpose
+
+Three things are known gaps and stay that way. Tightening them would stop very little on a single-user, unattended server, so secrets are kept out of notes instead.
+
+- **Reads inside the tailnet need no token.** The tailnet holds only the owner's devices and bots, and the bots already carry read tokens. Writes are gated by tokens and scopes.
+- **Postgres uses `trust` for local connections** (the Homebrew default). Postgres listens on this Mac only, and every service runs as the same macOS user, which could read the password files anyway.
+- **FileVault is off.** With it on, someone has to type a password after every restart before any service comes up. A stolen Mac exposes the database files; dumps that leave the Mac are age-encrypted and the key is not on it.
+
+The reasoning is in [일부러 그대로 둔 것](README.ko.md#일부러-그대로-둔-것).
+
+## Recovering on a new Mac
+
+Two things must exist off the Mac: the age private key and a copy of the encrypted dumps (made once a day when `ENGRAM_DRIVE_DIR` is set, so up to a day of writes can be lost). The order is: install and build, decrypt the dump, load roles and `pg_restore` into a new `knowledge` database, recreate password files and `config/engram.toml`, run `engram-migrate`, install the release, then start the launchd jobs (API first, backups after one manual run) and reissue the tokens that were stored on the Mac. The commands are in [새 맥에서 되살리기](README.ko.md#새-맥에서-되살리기). The procedure has not been run end to end yet.
+
 ## License
 
 MIT (`LICENSE`). Bundled fonts and icons keep their own licenses: Pretendard and Nanum Myeongjo (`engram/static/LICENSE-pretendard.txt`, `engram/static/LICENSE-nanum-myeongjo.txt`, `crates/engram-compile/fonts/LICENSE-nanum.txt`) and Lucide icons (`engram/static/LICENSE-lucide.txt`).
