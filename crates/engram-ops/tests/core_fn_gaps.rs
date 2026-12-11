@@ -91,10 +91,8 @@ fn empty_query_is_rejected_in_db() {
     let c = Core::new(&db);
     let find = |f: &str, q: &str| reject(c.run(&format!("select count(*) from search.{f}({q}, 5);")));
     let empty = Some("empty_query".to_owned());
-    for f in ["find", "find_items"] {
-        let got: Vec<_> = ["''", "'   '", "null"].iter().map(|q| find(f, q)).collect();
-        ck.check_d(format!("Q1 search.{f}: 빈 글, 빈칸뿐, null 은 empty_query"), got.iter().all(|g| *g == empty), format!("{got:?}"));
-    }
+    let got: Vec<_> = ["''", "'   '", "null"].iter().map(|q| find("find_items", q)).collect();
+    ck.check_d("Q1 search.find_items: 빈 글, 빈칸뿐, null 은 empty_query", got.iter().all(|g| *g == empty), format!("{got:?}"));
     let marks = find("find_items", r#"' ?"? '"#);
     ck.check_d("Q2 search.find_items: 물음표와 따옴표뿐이면 empty_query", marks == empty, format!("{marks:?}"));
     let word = find("find_items", "'qxnothinghere'");

@@ -128,21 +128,6 @@ fn check_boundary() {
     let (rc, out) = r.run(&["--tracked"]);
     t.check_d("R 경로 이름도 본다(줄 0)", rc == 1 && out.contains(&format!("launchd/{ACME}.plist:0: launchd-label")), &out);
 
-    let r = Repo::new(&root, "core-import");
-    r.write("modules/plugmod/__init__.py", "import engram\n");
-    r.write("engram/ok.py", "import json\nfrom engram import common\n");
-    r.write("engram/bad.py", "import os\nfrom plugmod import thing\n");
-    r.commit();
-    let (rc, out) = r.run(&["--tracked"]);
-    t.check_d(
-        "M 코어가 모듈을 import 하면 위반, 모듈이 코어를 쓰는 건 괜찮다",
-        rc == 1
-            && out.lines().next() == Some("engram/bad.py:2: core-imports-module")
-            && !out.contains("ok.py")
-            && !out.contains("modules/"),
-        &out,
-    );
-
     let term = "ZebraFruit";
     let r = Repo::new(&root, "deny");
     r.write("notes/x.md", "a\nb\n여기 zebrafruit 이 있다\n");

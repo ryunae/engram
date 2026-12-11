@@ -364,7 +364,7 @@ fn upgrade_061() {
 
 /// 스키마 지문. 함수 본문, 열, 제약, 색인, 트리거, 뷰, 씨앗 틀, 원장.
 fn fingerprint(db: &TestDb) -> Vec<(&'static str, String)> {
-    const IN: &str = "in ('kb', 'ops', 'search', 'notes', 'mirror', 'core')";
+    const IN: &str = "in ('kb', 'ops', 'search', 'core')";
     let parts: [(&str, String); 8] = [
         (
             "함수",

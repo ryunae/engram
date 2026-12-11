@@ -68,7 +68,7 @@ fn run_tests_migrate() {
     let vec = db
         .scalar("select count(*) from information_schema.columns where udt_name = 'vector' and table_schema in ('ops','search')")
         .unwrap();
-    t.check("M5 빈 vector 열 자리 2개(ops.ask_log, search.embeddings)", vec == "2");
+    t.check("M5 vector 열 자리 1개(search.embeddings)", vec == "1");
     let pk = db
         .scalar(
             "select coalesce(string_agg(a.attname, ',' order by k.ord), '') \

@@ -181,7 +181,6 @@ gh pr view <번호> --json title,body --jq '.title, .body' | ~/engram/current/ch
 | `cgnat-ip` | 100.64.0.0/10 안의 IPv4 | 없음 |
 | `email` | 이메일 주소 | `*@users.noreply.github.com`, `noreply@anthropic.com`, `@example.` 도메인 |
 | `age-key` | `age1` 공개키 | 없음 |
-| `core-imports-module` | `engram/`의 파일이 `modules/` 아래 패키지를 import | 없음 |
 | `author-email` | `--push`·`--commits`에서 noreply가 아닌 작성자 이메일 | `*@users.noreply.github.com`, `noreply@anthropic.com`(클라우드 세션) |
 
 `--push`(pre-push 훅)는 원격 추적 브랜치에 이미 있는 커밋을 빼고 본다. 그래서 클라우드에서 밀어 올린 커밋은 맥 훅이 보지 못한다. 대신 `bin/engram-merge`가 머지 전에 `--commits <바탕>..<PR 머리>`로 PR 커밋 전부를 본다. 여기서 걸리면 main에 들어가지 않는다.
