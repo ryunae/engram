@@ -1408,15 +1408,16 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
                 break;
             }
         }
+        // 끊긴 링크는 전체 목록에서만 센다. 좁힌 목록은 두 읽기를 건너뛴다.
         // 함수가 아직 없거나 읽기가 실패해도 노트 목록은 그대로 그린다.
-        let dangling = match get("/dangling?limit=100") {
-            Ok(Value::List(rows)) => Value::List(rows),
-            _ => Value::List(Vec::new()),
-        };
-        let sections = get("/section_refs").unwrap_or(Value::Null);
-        if let Value::Dict(base) = &mut data {
-            base.insert("dangling".to_owned(), dangling);
-            base.insert("sections".to_owned(), sections);
+        if tags.is_empty() && q.is_none() {
+            let quiet = |path: &'static str| (path.to_owned(), Box::new(move || Ok(get(path).unwrap_or(Value::Null))) as _);
+            let both = fetch_concurrently(vec![quiet("/dangling?limit=100"), quiet("/section_refs")]);
+            if let (Value::Dict(base), Ok(Value::Dict(mut both))) = (&mut data, both) {
+                let dangling = both.shift_remove("/dangling?limit=100").filter(|d| matches!(d, Value::List(_)));
+                base.insert("dangling".to_owned(), dangling.unwrap_or(Value::List(Vec::new())));
+                base.insert("sections".to_owned(), both.shift_remove("/section_refs").unwrap_or(Value::Null));
+            }
         }
         return page("노트", pages::notes_page(&data, &tags, q, owner)?);
     }
