@@ -17,6 +17,7 @@ begin
       union all select item_id from core.aliases where alias = cand) x;
     exit when found is not null;
   end loop;
+  found := core.ref_pick(found);   -- 프로젝트와 다른 글이 같은 이름이면 프로젝트로
   if cardinality(found) is distinct from 1 or found[1] = p_self then return null; end if;
   if exists (select 1 from core.links where kind = 'related' and (from_id, to_id) in ((p_self, found[1]), (found[1], p_self))) then return null; end if;
   return found[1];
