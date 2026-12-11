@@ -119,15 +119,14 @@ impl<'a> Core<'a> {
 
     pub fn update(&self, id: i64, version: i64, changes: &Value, o: Opt) -> R {
         self.try_call(&format!(
-            "select core.update_item({}, {}, {}, {id}, {version}, {}::jsonb, {}, {}, {}, {})",
+            "select core.update_item({}, {}, {}, {id}, {version}, {}::jsonb, {}, {}, {})",
             lit_str(&self.host),
             self.epoch,
             lit_str(o.actor),
             lit_str(&changes.to_string()),
             lit_opt(o.at),
             lit_opt(o.key),
-            lit_opt(o.text),
-            lit_str(o.said_by)
+            lit_opt(o.text)
         ))
     }
 

@@ -76,6 +76,8 @@ fn upgrade_091() {
         .output()
         .unwrap();
     ck.check_d("M1 함수만 깔기", f.status.success(), last_line(&stdout(&f)));
+    // 094 전이라 옛 9칸 update_item 이 새 10칸과 함께 남는다. 9칸 호출이 옛 본문으로 가지 않게 094 가 하는 대로 지운다.
+    db.admin("drop function core.update_item(text, integer, text, bigint, integer, jsonb, text, text, text)");
 
     c.seed_projects(&["A"]);
     let t = id(&o(&c, "task", "옛 일", json!({"project": "A"})));
