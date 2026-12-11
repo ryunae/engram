@@ -823,6 +823,21 @@ fn test_name_find(c: &Core, ck: &mut Checks) {
     );
 }
 
+fn test_project_name_wins(c: &Core, ck: &mut Checks) {
+    let pj = id(&p(c, "겹이름 가게", json!({})));
+    let note = id(&o(c, "note", "겹이름 가게", json!({})));
+    let (n1, n2) = (id(&o(c, "note", "겹이름 둘", json!({}))), id(&o(c, "note", "겹이름 둘", json!({}))));
+    let caller = id(&o(c, "note", "겹이름 부르는 글", json!({"body": "[[겹이름 가게]] [[폴더/겹이름 가게]] [[겹이름 둘]]"})));
+    let found = |q: &str| c.call(&format!("select core.name_find({}, 5, true)", lit_str(q)));
+    let ids = |v: Value| v.as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect::<Vec<_>>();
+    let (one, leaf, two) = (ids(found("겹이름 가게")), ids(found("폴더/겹이름 가게")), ids(found("겹이름 둘")));
+    ck.check_d(
+        "test_project_name_wins: 프로젝트와 노트가 같은 이름이면 저장한 연결과 이름 찾기(exact)가 프로젝트로(경로 링크도). 노트끼리 겹치면 예전처럼 안 잇는다",
+        mentions(c, caller) == [pj] && one == [pj] && leaf == [pj] && two == [n1, n2] && note != pj,
+        format!("{:?} {one:?} {leaf:?} {two:?}", mentions(c, caller)),
+    );
+}
+
 fn test_unlinked_mentions(c: &Core, ck: &mut Checks) {
     let target = id(&o(c, "note", "미연결 대상 노트", json!({})));
     add_alias(c, target, "미연결별칭").unwrap();
@@ -1605,6 +1620,7 @@ fn foundation_db() {
         ("test_rename_keeps_links", test_rename_keeps_links),
         ("test_relink_all", test_relink_all),
         ("test_name_find", test_name_find),
+        ("test_project_name_wins", test_project_name_wins),
         ("test_unlinked_mentions", test_unlinked_mentions),
         ("test_update_item_project", test_update_item_project),
         ("test_update_project_type_and_subkind", test_update_project_type_and_subkind),
