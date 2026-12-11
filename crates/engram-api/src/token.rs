@@ -210,6 +210,7 @@ mod tests {
         "/changes",
         "/activity",
         "/trend",
+        "/progress",
         "/types",
         "/daily",
         "/routines",
