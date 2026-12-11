@@ -225,7 +225,14 @@ fn search_li(r: &Value, today: Date) -> R<String> {
         let badge = if day.is_empty() { String::new() } else { mark(&day) };
         return bujo_li(Some("note"), &link, &badge, &typ(&note_kind(at(r, "tags")?)?), &sub, &Value::Null, "");
     }
-    let key = if is(at(r, "status")?, "done") { "done" } else { "open" };
+    let status = at(r, "status")?;
+    let key = if is(status, "done") {
+        "done"
+    } else if is(status, "cancelled") {
+        "dropped"
+    } else {
+        "open"
+    };
     bujo_li(Some(key), &link, &mark(if day.is_empty() { "날짜 없음" } else { &day }), "", &sub, &Value::Null, "")
 }
 

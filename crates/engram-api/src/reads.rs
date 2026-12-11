@@ -237,7 +237,7 @@ impl App {
         let (hits, partial) = self.ranked(term, list_of(&hits)?.to_vec()).await;
         let rank = t0.elapsed().as_millis();
         let rows = cut_documents(hits, limit as usize)?;
-        let mut said = Vec::new();
+        let (mut said, mut states) = (Vec::new(), Vec::new());
         if !rows.is_empty() {
             // 발췌는 답에 넣을 원문에서만 SQL 이 만든다(search.excerpt). 원문 전체를 받아 오지 않는다
             let found = self
@@ -245,10 +245,16 @@ impl App {
                 .json(&format!(
                     "select id, said_by, actor, search.excerpt(text, {}) as excerpt from core.documents where id in ({})",
                     lit_str(term),
-                    document_ids(&rows)?
+                    ids_of(&rows, "document_id")?
                 ))
                 .await?;
             said = list_of(&found)?.to_vec();
+            // 취소한 할 일을 부르는 쪽이 가리도록 줄마다 지금 상태를 붙인다
+            let found = self
+                .pg
+                .json(&format!("select id, status from core.state_at('infinity') where id in ({})", ids_of(&rows, "item_id")?))
+                .await?;
+            states = list_of(&found)?.to_vec();
         }
         let mut out = Vec::new();
         for row in rows {
@@ -261,12 +267,19 @@ impl App {
             }
             // 순서를 매기는 사이 지워진 원문의 줄은 뺀다
             let Some(who) = who else { continue };
+            let mut status = Value::Null;
+            for s in &states {
+                if at(s, "id")? == at(&row, "item_id")? {
+                    status = at(s, "status")?.clone();
+                }
+            }
             let mut row = into_dict(row)?;
             row.shift_remove("chunk_text");
             row.shift_remove("document_text");
             row.insert("excerpt".into(), at(who, "excerpt")?.clone());
             row.insert("said_by".into(), at(who, "said_by")?.clone());
             row.insert("actor".into(), at(who, "actor")?.clone());
+            row.insert("status".into(), status);
             out.push(Value::Dict(row));
         }
         Ok((Value::dict([("rows", Value::List(out)), ("partial", Value::Bool(partial))]), format!("sql={sql}ms rank={rank}ms")))
@@ -748,8 +761,8 @@ mod tests {
 }
 
 /// SQL 의 `in (...)` 에 넣는 원문 번호. 정수만 지난다.
-fn document_ids(rows: &[Value]) -> R<String> {
-    let mut ids = rows.iter().map(|r| i128_of(at(r, "document_id")?)).collect::<R<Vec<i128>>>()?;
+fn ids_of(rows: &[Value], key: &str) -> R<String> {
+    let mut ids = rows.iter().map(|r| i128_of(at(r, key)?)).collect::<R<Vec<i128>>>()?;
     ids.sort();
     ids.dedup();
     Ok(ids.iter().map(i128::to_string).collect::<Vec<_>>().join(","))
@@ -766,11 +779,11 @@ mod id_list_tests {
     #[test]
     fn ids_are_sorted_unique_ints() {
         let rows = [row(Value::Int("7".into())), row(Value::Int("3".into())), row(Value::Int("7".into()))];
-        assert_eq!(document_ids(&rows).unwrap(), "3,7");
+        assert_eq!(ids_of(&rows, "document_id").unwrap(), "3,7");
     }
 
     #[test]
     fn a_non_int_id_never_reaches_sql() {
-        assert!(document_ids(&[row(Value::Str("1) or (1=1".into()))]).is_err());
+        assert!(ids_of(&[row(Value::Str("1) or (1=1".into()))], "document_id").is_err());
     }
 }

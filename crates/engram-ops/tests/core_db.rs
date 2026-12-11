@@ -521,6 +521,17 @@ fn core_db() {
         top.contains(tie_ids.iter().max().unwrap()) && top.len() == 20,
         format!("{top:?}"),
     );
+    let gone: Vec<i64> = [note("버린 노트"), json!({"kind": "event", "title": "버린 일정", "day": today}), task("버린 일", &today)]
+        .into_iter()
+        .enumerate()
+        .map(|(i, it)| {
+            let it = one(&c, json!([it]), &format!("gone-{i}"), Opt { text: Some("qxvum9gone"), ..O });
+            upd(&c, id(&it), it["version"].as_i64().unwrap(), json!({"status": "cancelled"}), O);
+            id(&it)
+        })
+        .collect();
+    let left = ids(&c.rows("select item_id as id from search.find_items('qxvum9gone', 20)"));
+    ck.check_d("B4b 휴지통 노트와 일정은 찾지 않고 취소한 할 일은 찾는다", left == [gone[2]], format!("{gone:?} {left:?}"));
 }
 
 /// 가짜 모델 서버의 모드. 질의 벡터(`query`)와 순서 매기기(`rerank`)를 따로 바꾼다.
@@ -618,9 +629,11 @@ fn core_db_search() {
     );
 
     // B5: 키워드 원문과 가까운 벡터 원문. `engram-embed` 는 전부 넣고, 그 밖의 원문은 먼 벡터다.
-    let far = c.capture(&json!([task("벡터만", &today)]), "vec-far", Opt { text: Some("전혀다른글자"), ..O }).unwrap();
+    let far = c.capture(&json!([task("벡터만", &today), note("벡터 휴지통")]), "vec-far", Opt { text: Some("전혀다른글자"), ..O }).unwrap();
     let near = c.capture(&json!([task("키워드만", &today)]), "vec-kw", Opt { text: Some("qxvum9vecq"), ..O }).unwrap();
     let (far_id, near_id) = (id(&far["items"][0]), id(&near["items"][0]));
+    let trash = far["items"][1].clone();
+    upd(&c, id(&trash), trash["version"].as_i64().unwrap(), json!({"status": "cancelled"}), O);
     modes.lock().unwrap().docs = true;
     let ecfg = conf(&tmp, "embed.toml", Some(&models.url()), &[]);
     let out =
@@ -639,6 +652,12 @@ fn core_db_search() {
         "B5 키워드 원문과 가까운 벡터 원문을 한 목록으로 돌려준다",
         whole.contains(&far_id) && whole.contains(&near_id) && partial == false,
         format!("{whole:?}"),
+    );
+    let rows = api.get("/find?q=qxvum9vecq").1["rows"].clone();
+    ck.check_d(
+        "B5a 벡터로도 휴지통 노트는 찾지 않고 줄마다 상태가 붙는다",
+        !whole.contains(&id(&trash)) && rows.as_array().unwrap().iter().any(|r| r["item_id"] == near_id && r["status"] == "todo"),
+        &rows,
     );
     // 네 실패를 모델 서버의 네 모양으로 낸다: 답 없이 끊음(URLError), 시간 초과(TimeoutError, 10초), 칸 없는 답(ValueError), null 답(TypeError).
     for (name, mode) in [("URLError", "drop"), ("TimeoutError", "hang"), ("ValueError", "nofield"), ("TypeError", "null")] {
