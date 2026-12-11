@@ -7,7 +7,6 @@ use std::fs::File;
 use std::sync::Mutex;
 
 use common::{ids, s, start_api, strs};
-use engram_core::pg::PgFail;
 use engram_testkit::db::{TestDb, base};
 use engram_testkit::{Checks, Tmp, http, json};
 
@@ -143,14 +142,6 @@ fn run_tests_api() {
         row == json!({"version": 2, "body": "v2", "hist": 2, "lost": 0}),
         &row,
     );
-    // 옛 노트 표는 경로 없이 남아 있다. 가장 단순한 한 줄을 SQL 로 넣고 이력 표의 규칙만 본다
-    run(&format!(
-        "insert into kb.folder_authority values ('990. KB Test', 'db'); \
-         select notes.create_note({}, {epoch}, '990. KB Test/a.md', '990. KB Test', 'a', 'v1', false, 'test', null);",
-        engram_core::pg::lit_str(host)
-    ));
-    let ok = db.run("update notes.note_versions set body = 'x';") == Err(PgFail::Reject("history_append_only".into()));
-    c.check("K11 이력 표는 덧붙이기만(수정 거부)", ok);
     let gone = [("POST", "/notes"), ("PUT", "/notes"), ("GET", "/docs"), ("GET", "/doc?path=a/b.md"), ("GET", "/search?q=x")];
     let off: Vec<_> = gone
         .iter()

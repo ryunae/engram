@@ -240,7 +240,6 @@ check-boundary --push origin/main..HEAD  # added lines, messages and author emai
 | `cgnat-ip` | IPv4 inside 100.64.0.0/10 | none |
 | `email` | Email addresses | `*@users.noreply.github.com`, `@example.` domains |
 | `age-key` | `age1` public keys | none |
-| `core-imports-module` | A core file importing a package under `modules/` | none |
 | `author-email` | A commit author email that is not noreply (`--push`, `--commits`) | `*@users.noreply.github.com` |
 
 Anyone can run these general rules. A maintainer can add a private deny list on top:
