@@ -1,6 +1,7 @@
 //! 공유 링크 공개 쪽(`engram-share`)과 그 DB 역할(`engram/share-role.sql`). 시험 DB `rt_share_srv_*` 만 쓴다.
 //! S: 서버를 띄워 글·그림·모양·없는 링크·끝난 링크·끊은 링크와 응답 머리글을 본다. 서버는 시험 DB 에 앱 계정으로 붙는다.
 //! R: 역할 스크립트를 시험 DB 에 돌려, 그 역할이 두 함수만 부르고 표와 다른 스키마에는 못 닿는지 `set role` 로 본다.
+//!    확장이 public 에 둔 함수와 앱 계정이 share 에 새로 만든 함수도 못 부른다.
 //!    역할은 클러스터 전체라 이름을 `rt_share_<번호>` 로 짓고 끝나면 지운다. 로그인은 하지 않는다(접속 규칙이 기계마다 달라서).
 
 use std::path::Path;
@@ -174,6 +175,9 @@ fn share_role_reaches_only_two_functions() {
         "select count(*) from auth.tokens".to_owned(),
         "select count(*) from public.schema_migrations".to_owned(),
         "create table public.x (a int)".to_owned(),
+        // 확장(vector, pgroonga)이 public 에 둔 함수
+        "select public.pgroonga_command('status')".to_owned(),
+        "select public.vector_dims('[1]'::public.vector)".to_owned(),
     ] {
         let got = as_role(&sql);
         assert!(got.as_ref().is_err_and(|e| e.contains("permission denied")), "{sql}: {got:?}");
@@ -189,5 +193,10 @@ fn share_role_reaches_only_two_functions() {
     assert_eq!(flags, "falsefalsefalsetrue8");
     // 앱 계정(표의 주인)은 그대로 모든 함수를 부른다
     assert_eq!(db.scalar("select jsonb_array_length(share.list(null))").unwrap(), "1");
+    assert_eq!(db.scalar("select public.vector_dims('[1,2]'::public.vector)").unwrap(), "2");
+    // 앱 계정이 share 에 새로 만든 함수도 그 역할은 못 부른다
+    db.scalar("create function share.rt_new() returns int language sql as 'select 1'").unwrap();
+    let got = as_role("select share.rt_new()");
+    assert!(got.as_ref().is_err_and(|e| e.contains("permission denied")), "{got:?}");
     drop(db);
 }

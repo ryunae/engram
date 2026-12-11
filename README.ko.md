@@ -565,7 +565,7 @@ engram-cli routine list --all
 
 - 만들기·끊기·목록: `POST /share {item, days}`(days는 1·7·30, 0은 끝나지 않음, 없으면 7), `POST /share/revoke {id}`, `GET /shares?item=`. 셋 다 `owner` 범위이면서 `owner_actor` 이름표만 된다. 봇은 read·write 토큰이 있어도 못 한다. 만든 응답의 `path`(`/s/<토큰>`)가 링크이고 이때 한 번만 보인다. DB에는 토큰의 sha256만 있다.
 - 사본: 만들 때의 제목·본문과 본문의 그림을 스키마 `share`에 복사한다. 원본을 고쳐도 링크의 글은 그대로이고, 다시 공유하면 새 링크다. 노트를 완전 삭제하면 공유도 지워진다. `[[링크]]`는 글자로, 첨부 파일과 이 서버 안 주소 링크는 글자만 보인다.
-- 공개 쪽 `engram-share`: `share_url`(`http://127.0.0.1:8770`)에서 GET·HEAD만 받는다. 경로는 `/s/<토큰>`, `/s/<토큰>/img/<n>`, `/s/-/share.css`뿐이고 없거나 끝났거나 끊은 링크는 같은 404다. 응답마다 검색 제외(noindex), no-referrer, no-store, 스크립트 없는 CSP를 단다. DB에는 공개 전용 역할(`[share] user`)로 붙고, 그 역할은 `share.view`·`share.image` 두 함수만 부를 수 있다.
+- 공개 쪽 `engram-share`: `share_url`(`http://127.0.0.1:8770`)에서 GET·HEAD만 받는다. 경로는 `/s/<토큰>`, `/s/<토큰>/img/<n>`, `/s/-/share.css`뿐이고 없거나 끝났거나 끊은 링크는 같은 404다. 응답마다 검색 제외(noindex), no-referrer, no-store, 스크립트 없는 CSP를 단다. DB에는 공개 전용 역할(`[share] user`)로 붙는다. 그 역할은 스키마 `share`의 `share.view`·`share.image` 두 함수만 부를 수 있고, 표와 다른 스키마에는 닿지 못한다. 확장(vector, pgroonga) 함수가 있는 `public`도 못 쓴다.
 - 켜기(맥에서 한 번, 관리자 계정): 비밀번호 파일을 만들고 역할 스크립트를 돌린 뒤 `[share]`와 `share_url`을 설정에 적고 launchd에 올린다. 배포(`engram-deploy`)는 올린 맥에서만 바뀐 `engram-share`를 다시 띄운다.
 
 ```sh
@@ -576,6 +576,7 @@ $PG/psql -X -v ON_ERROR_STOP=1 -d knowledge -v role=engram_share -v pw="$(cat ~/
 - 화면: 노트 한 건의 「⋯」 메뉴 「공유」가 제목 아래 공유 칸을 연다. 기간을 골라 「링크 만들기」를 누르면 링크를 한 번 보이고(복사 단추), 아래 목록에서 「끊기」를 두 번 눌러 끊는다. 화면 서버가 `POST /share/act`로 받아 소유자 토큰(`token_dir/<owner_actor>`)으로 API를 부르니 주인 기기에서만 된다. 링크 앞부분은 `share_public_url`(예: `https://<맥 이름>:8443`)이다. 이 값이 없으면 받은 사람이 열 수 없는 링크라 화면이 「링크 만들기」를 막고 그렇다고 알린다(`/share/act`도 `share_no_public` 409로 거절).
 - 바깥에 열기: Tailscale Funnel로 `/s` 경로만 8443에 잇는다(오픈소스판 tailscaled 필요). 화면 서버(443)는 Funnel 요청을 받지 않는다. 링크 주소에는 이 맥의 tailnet 이름이 보인다.
 - 함수 `share.view`·`share.image`의 인자나 반환형을 바꿔 다시 만들면 grant가 사라진다. 그때는 역할 스크립트를 다시 돌린다.
+- 역할 스크립트는 이 DB에서 `public` 스키마를 앱 계정만 쓰게 하고, 앱 계정이 새로 만드는 함수를 아무나 부르지 못하게 한다. 그 전에 켠 곳은 스크립트를 한 번 다시 돌린다(비밀번호를 그대로 두려면 `-v pw=`). DB에 붙는 다른 역할을 만들면 `public`을 쓸 권한을 따로 준다.
 
 ### 지우기
 
