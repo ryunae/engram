@@ -112,6 +112,9 @@ pub fn excerpt(text: &str, term: &str) -> String {
     let (text, term) = (nfc(text), nfc(term));
     let lines: Vec<String> = text.split('\n').map(strip).filter(|s| !s.is_empty()).map(str::to_owned).collect();
     let width = EXCERPT_CHARS;
+    // 콜아웃 머리 줄(> [!summary] …)은 글마다 같아 미리보기가 안 된다. 다른 줄이 있으면 건너뛴다
+    let head = |l: &String| l.starts_with('>') && l.trim_start_matches(['>', ' ', '\t']).starts_with("[!");
+    let lines = if lines.iter().all(head) { lines } else { lines.into_iter().filter(|l| !head(l)).collect() };
     // 노트 첫 줄 「# 제목」은 제목과 같으므로(core.title_line) 찾는 말이 없으면 다음 줄을 미리보기로 쓴다
     let titled = lines.len() > 1 && (lines[0].starts_with("# ") || lines[0].starts_with("#\t"));
     let lines = if titled && (term.is_empty() || first_match(&lines, &term).is_none()) { lines[1..].to_vec() } else { lines };
@@ -202,6 +205,11 @@ mod tests {
         assert_eq!(excerpt("# 제목\n둘째 줄", "없는 말"), "둘째 줄");
         assert_eq!(excerpt("# 제목\n둘째 줄", "제목"), "# 제목");
         assert_eq!(excerpt("# 제목만", ""), "# 제목만");
+        assert_eq!(excerpt("# 제목\n> [!summary] 요약\n> 안쪽 첫 줄\n> 둘째", ""), "> 안쪽 첫 줄");
+        assert_eq!(excerpt("> [!note]- 접힘\n> > [!tip]\n> > 속 내용", "없는 말"), "> > 속 내용");
+        assert_eq!(excerpt("> [!summary] 요약\n본문에 표적", "표적"), "본문에 표적");
+        assert_eq!(excerpt("> [!summary] 머리만", ""), "> [!summary] 머리만");
+        assert_eq!(excerpt("> 그냥 인용\n[!아님] 줄", ""), "> 그냥 인용");
     }
 
     #[test]
