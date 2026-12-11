@@ -476,6 +476,24 @@ mod cli {
         );
         w.cli(&["set", "12", "--version", "4", "--actor", "user", "--tags", "회고, 작업일지"]);
         assert_eq!(w.sent()["changes"], json!({"tags": ["회고", "작업일지"]}));
+        assert!(w.sent().get("said_by").is_none(), "안 주면 보내지 않는다");
+        w.cli(&[
+            "set",
+            "12",
+            "--version",
+            "4",
+            "--actor",
+            "mybot",
+            "--tags",
+            "",
+            "--source-key",
+            "k2",
+            "--text",
+            "태그 정리",
+            "--said-by",
+            "bot",
+        ]);
+        assert_eq!(w.sent()["said_by"], "bot");
     }
 
     #[test]

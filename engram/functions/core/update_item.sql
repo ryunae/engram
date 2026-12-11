@@ -1,4 +1,4 @@
-CREATE OR REPLACE FUNCTION core.update_item(p_self_host text, p_epoch integer, p_actor text, p_id bigint, p_expected_version integer, p_changes jsonb, p_occurred_at text, p_source_key text, p_text text)
+CREATE OR REPLACE FUNCTION core.update_item(p_self_host text, p_epoch integer, p_actor text, p_id bigint, p_expected_version integer, p_changes jsonb, p_occurred_at text, p_source_key text, p_text text, p_said_by text DEFAULT 'user'::text)
  RETURNS jsonb
  LANGUAGE plpgsql
 AS $function$
@@ -95,7 +95,7 @@ begin
     if v_eff ? 'body' then perform core.sync_mentions(p_id, v_eff ->> 'body', p_actor, v_occ); end if;
     if p_source_key is not null then
       insert into core.documents (actor, source_key, payload_sha256, said_by, text, occurred_at)
-      values (p_actor, p_source_key, v_sha, 'user', p_text, v_occ)
+      values (p_actor, p_source_key, v_sha, p_said_by, p_text, v_occ)
       on conflict (actor, source_key) do nothing
       returning id into v_doc;
       if v_doc is null then raise exception 'kb_reject:source_key_reused'; end if;
@@ -109,7 +109,7 @@ begin
     returning i.version into v_new;
     if v_new is null then raise exception 'kb_reject:version_conflict'; end if;
     insert into core.documents (actor, source_key, payload_sha256, said_by, text, occurred_at)
-    values (p_actor, p_source_key, v_sha, 'user', p_text, v_occ)
+    values (p_actor, p_source_key, v_sha, p_said_by, p_text, v_occ)
     on conflict (actor, source_key) do nothing
     returning id into v_doc;
     if v_doc is null then raise exception 'kb_reject:source_key_reused'; end if;

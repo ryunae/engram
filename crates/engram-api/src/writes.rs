@@ -158,6 +158,12 @@ impl App {
         if key.is_none() != text.is_none() || key == Some("") || text == Some("") {
             return Err(bad("source_key 와 text 는 함께"));
         }
+        // 원문을 누가 한 말로 남길지. 없으면 user 다. 봇이 스스로 한 손질은 bot 으로 보내야 「시킨 수」에 안 섞인다.
+        let said_by = match d.get("said_by") {
+            None => "user",
+            Some(Value::Str(s)) if s == "user" || s == "bot" => s.as_str(),
+            Some(_) => return Err(bad("said_by 는 user 또는 bot")),
+        };
         let index = wants_index(&d)?;
         // 옛 판으로 되돌리기: 본문을 그 판의 것으로 바꾼다. 옛 본문은 DB 안에서 읽어 넣는다(긴 글을 주고받지 않는다).
         // 그 판까지 남은 본문이 없으면 body 가 null 이 되어 invalid_change 로 거절된다.
@@ -180,7 +186,7 @@ impl App {
         };
         let changes = Value::Dict(changes);
         let sql = format!(
-            "{}{}select core.update_item({}, {}, {}, {item_id}, {ev}, {}::jsonb{back}{pin}, {}, {}, {})",
+            "{}{}select core.update_item({}, {}, {}, {item_id}, {ev}, {}::jsonb{back}{pin}, {}, {}, {}, {})",
             no_names(&d),
             via,
             lit_str(&self.me),
@@ -189,7 +195,8 @@ impl App {
             lit_str(&dumps(&changes, true, false)),
             lit_opt(opt_str(&d, "occurred_at")?),
             lit_opt(key),
-            lit_opt(text)
+            lit_opt(text),
+            lit_str(said_by)
         );
         match self.update_and_index(&sql, item_id, index).await {
             Err(Fail::Reject(reason, _)) if reason == "unknown_project" => {
