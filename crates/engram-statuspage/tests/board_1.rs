@@ -807,6 +807,24 @@ fn notes_test_notes_page_shows_dangling_sections_and_still_lists_when_it_fails()
 }
 
 #[test]
+fn notes_test_narrowed_notes_skip_the_dangling_reads() {
+    let rows = json!([{"name": "없는이름", "n": 1, "items": [{"id": 7, "title": "부르는 글"}]}]);
+    let api = board().set("/dangling?limit=100", rows);
+    let api = api.set("/items?kind=note&tag=x&limit=50", notes()).set("/items?kind=note&q=x&limit=50", notes());
+    let w = Web::start(api);
+    for path in ["/notes?tag=x", "/notes?q=x"] {
+        let (code, body) = w.get(path);
+        assert_eq!(code, 200, "{path}");
+        hasnt(main_of(&body), "dangle");
+    }
+    let seen = w.seen();
+    assert!(!seen.iter().any(|p| p.starts_with("/dangling") || p.starts_with("/section_refs")), "{seen:?}");
+    w.get("/notes");
+    let seen = w.seen();
+    assert!(seen.iter().any(|p| p.starts_with("/dangling")) && seen.iter().any(|p| p.starts_with("/section_refs")), "{seen:?}");
+}
+
+#[test]
 fn notes_test_note_lists_have_no_mark() {
     let w = Web::start(board().set(format!("/items?kind=note&tag={RETRO}&limit=200"), notes()));
     for path in ["/notes", "/retro"] {
