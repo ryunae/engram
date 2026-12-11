@@ -1094,17 +1094,13 @@ const PREVIEW_MAX: usize = 10_000;
 /// 고치려면 넘는 이름은 `wiki` 를 거치지 않고 새 노트 링크로 그린다.
 const PREVIEW_NAMES: usize = 12;
 
-/// `[[이름]]` 이 갈 곳. 저장할 때의 규칙처럼 제목이 글자까지 같은 항목이 하나일 때만 잇는다.
-/// 찾지 못하거나 API 가 답하지 않으면 새 노트 링크로 보인다. 별칭은 보지 않아, 저장한 뒤에는 이어질 이름이 여기서는 글자일 수 있다.
-fn name_href(get: screen::Get<'_>, name: &str) -> Option<String> {
-    let found = get(&format!("/items?{}", py::urlencode(&[("kind", "all"), ("q", name), ("limit", "30")]))).ok()?;
-    let mut hit = items(&found).ok()?.iter().filter(|it| matches!(get_title(it), Some(t) if engram_core::nfc(&t) == name));
-    let it = hit.next()?;
-    if hit.next().is_some() {
-        return None;
-    }
+/// `[[이름]]` 이 갈 곳과 그 항목의 제목. 저장할 때와 같은 규칙(`core.name_find` exact: 제목이나 별칭이 글자까지 같은 것,
+/// 없으면 폴더 경로의 마지막 조각)으로 찾아 하나일 때만 잇는다. 찾지 못하거나 API 가 답하지 않으면 새 노트 링크로 보인다.
+fn name_href(get: screen::Get<'_>, name: &str) -> Option<(String, String)> {
+    let found = get(&format!("/names?{}", py::urlencode(&[("q", name), ("exact", "1"), ("limit", "5")]))).ok()?;
+    let [it] = items(&found).ok()? else { return None };
     let page = if matches!(at(it, "kind"), Ok(k) if crate::v::is(k, "project")) { "project" } else { "item" };
-    Some(format!("/{page}/{}", crate::v::id_of(it, "id").ok()?))
+    Some((engram_core::nfc(&get_title(it)?), format!("/{page}/{}", crate::v::id_of(it, "id").ok()?)))
 }
 
 fn get_title(it: &Value) -> Option<String> {
@@ -1123,13 +1119,11 @@ fn preview_of(req: &Value, get: screen::Get<'_>) -> (u16, Value) {
                     .into_iter()
                     .take(PREVIEW_NAMES)
                     .filter_map(|name| {
-                        // 폴더 경로 링크는 마지막 조각으로도 찾는다(mdhtml wiki_find). 그때는 끝 이름을 열쇠로 넣어
-                        // 노트 화면처럼 끝 이름이 보인다(이름 그대로 찾았을 때만 전체 이름)
-                        if let Some(href) = name_href(get, &name) {
-                            return Some((name, href));
-                        }
-                        let leaf = mdhtml::wiki_leaf(&name)?;
-                        name_href(get, &leaf).map(|href| (leaf, href))
+                        // 폴더 경로 링크를 끝 조각으로 찾았으면 끝 이름을 열쇠로 넣어 노트 화면처럼 끝 이름이 보인다
+                        // (제목이 이름 그대로일 때만 전체 이름)
+                        let (title, href) = name_href(get, &name)?;
+                        let key = if title == name { name } else { mdhtml::wiki_leaf(&name).unwrap_or(name) };
+                        Some((key, href))
                     })
                     .collect();
                 (200, Value::dict([("html", Value::Str(mdhtml::render(t, Some(&wiki), false, false, "")))]))
@@ -1430,9 +1424,12 @@ mod tests {
         let asked = Mutex::new(Vec::new());
         let get = |p: &str| -> R<Value> {
             asked.lock().unwrap().push(p.to_owned());
+            assert!(p.starts_with("/names?") && p.ends_with("&exact=1&limit=5"), "{p}");
             let q = parse_qs(p.split_once('?').unwrap().1)["q"][0].clone();
             Ok(json::loads_marked(match q.as_str() {
-                "가계부" => r#"[{"id": 7, "kind": "task", "title": "가계부"}, {"id": 70, "kind": "note", "title": "가계부 정리"}]"#,
+                "가계부" => r#"[{"id": 7, "kind": "task", "title": "가계부"}]"#,
+                "장부" => r#"[{"id": 7, "kind": "task", "title": "가계부"}]"#,
+                "자료/책장/책" => r#"[{"id": 4, "kind": "note", "title": "책"}]"#,
                 "집" => r#"[{"id": 3, "kind": "project", "title": "집"}]"#,
                 "책" => r#"[{"id": 4, "kind": "note", "title": "책"}]"#,
                 "가/나" => r#"[{"id": 6, "kind": "note", "title": "가/나"}]"#,
@@ -1455,10 +1452,14 @@ mod tests {
         assert_eq!(asked.lock().unwrap().len(), 5, "이름마다 한 번만 찾는다");
         let many: String = (0..PREVIEW_NAMES + 5).map(|n| format!("[[이름{n}]] ")).collect();
         // 경로 링크: 끝 조각으로 찾았으면 노트 화면처럼 끝 이름, 이름 그대로 찾았으면 전체 이름
-        let req = json::loads_marked(r#"{"text": "[[자료/책장/책]] [[가/나]]"}"#).unwrap();
+        // 별칭으로 찾은 이름은 적은 이름 그대로 보인다
+        let req = json::loads_marked(r#"{"text": "[[자료/책장/책]] [[가/나]] [[장부]]"}"#).unwrap();
         assert_eq!(
             preview_of(&req, &get).1,
-            Value::dict([("html", Value::str("<p><a href=\"/item/4\">책</a> <a href=\"/item/6\">가/나</a></p>"))])
+            Value::dict([(
+                "html",
+                Value::str("<p><a href=\"/item/4\">책</a> <a href=\"/item/6\">가/나</a> <a href=\"/item/7\">장부</a></p>")
+            )])
         );
         asked.lock().unwrap().clear();
         preview_of(&Value::dict([("text", Value::Str(many))]), &get);
