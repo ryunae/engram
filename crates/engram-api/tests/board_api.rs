@@ -1122,6 +1122,24 @@ fn board_api() {
             && user_rows.iter().filter(|r| r["received_at"].as_str().is_none_or(|a| !a.starts_with(&today_s))).count() == 1,
         format!("{s6} {} {} {} {n_user}", g["total"], g["asked"], g["asked_today"]),
     );
+    // 봇이 스스로 한 손질은 said_by 를 bot 으로 보낸다. 원문과 변경 기록 줄은 늘지만 시킨 수는 그대로다
+    let by_bot = put(
+        "other",
+        &old["items"][0],
+        json!({"title": "이틀 전 사용자 말 고침"}),
+        json!({"source_key": "sb:o6", "text": "제목 정리", "said_by": "bot"}),
+    );
+    let odd = put("other", &by_bot.1["item"], json!({"title": "x"}), json!({"source_key": "sb:o7", "text": "t", "said_by": "robot"}));
+    let (s8, oact2) = t.activity(&[("actor", "other"), ("per_actor", "200")]);
+    c.check_d(
+        "SB8 PUT /item 의 said_by 가 bot 이면 그 원문과 변경 기록은 asked 에 세지 않는다. user·bot 밖의 값은 400 이다",
+        by_bot.0 == 200
+            && odd.0 == 400
+            && s8 == 200
+            && oact2[0]["asked"] == g["asked"]
+            && oact2[0]["total"].as_i64() == g["total"].as_i64().map(|n| n + 2),
+        format!("{} {} {s8} {} {}", by_bot.0, odd.0, oact2[0]["asked"], oact2[0]["total"]),
+    );
 
     let (s7, pv) = t.period(D1, D1);
     let named = |i: i64| arr(&pv["tasks"]).into_iter().find(|x| id(x) == i).map(|x| x.get("project").cloned().unwrap_or(json!("칸 없음")));

@@ -172,6 +172,7 @@ fn set_args(fields: &[&'static str]) -> Vec<Arg> {
     for f in fields.iter().chain(&SET_EXTRAS) {
         out.push(Arg::opt(flag_of(f)));
     }
+    out.push(Arg::opt("--said-by").choices(&["user", "bot"]).help("--text 가 사용자의 말이면 user(기본), 봇이 스스로 한 손질이면 bot"));
     out
 }
 
@@ -792,6 +793,7 @@ fn set_request(a: &Ns, project: bool) -> Result<Steps, Stop> {
         ("changes", Value::Dict(changes)),
     ]);
     given(&mut body, a, &SET_EXTRAS);
+    given(&mut body, a, &["said_by"]);
     Ok(Steps::Call("PUT", "/item".to_owned(), Some(encode(body))))
 }
 
