@@ -974,8 +974,8 @@ fn board_page(c: &Ctx<'_>, view: &str, day: Option<Date>) -> R<Out> {
         }
     }
     if view != "day" && lo <= today() && today() <= hi {
-        // 칸이 있는 주간·월간에서, 오늘이 든 기간을 볼 때만 추이를 읽는다
-        all.extend(jobs!["trend" => move || work_read(get, "/trend")]);
+        // 칸이 있는 주간·월간에서, 오늘이 든 기간을 볼 때만 추이와 레벨을 읽는다. 둘 다 못 읽어도 그린다
+        all.extend(jobs!["trend" => move || work_read(get, "/trend"), "progress" => move || work_read(get, "/progress")]);
     }
     all.extend(jobs![
         "routines" => move || routines(get, lo, hi),
@@ -1297,6 +1297,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             "today" => || if this_week { get(&day_now) } else { Ok(Value::Null) },
             "projects" => move || if this_week { get("/projects").map(|p| Value::dict([("project", p)])) } else { Ok(Value::Null) },
             "retro" => || get(&retro),
+            "progress" => move || if this_week { work_read(get, "/progress") } else { Ok(Value::Null) },
         ])?;
         return page("주간 리뷰", pages::review_page(&got, lo, hi, now, owner)?);
     }

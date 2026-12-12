@@ -328,6 +328,12 @@ fn tile_with(t: &Value, big: &Value, line: &str, cls: &str, spark: &str) -> R<St
     ))
 }
 
+/// 레벨 칸. 추이 선 자리에 다음 레벨까지 찬 만큼을 막대로 둔다. 누르면 주간 리뷰로 간다.
+fn level_tile(p: &Value) -> R<String> {
+    let (into, per) = (num(at(p, "into")?)?, num(at(p, "per_level")?)?);
+    tile_with(&fixed_tile("/review", "레벨", "level"), at(p, "level")?, &format!("다음까지 {}", per - into), "", &bar(into, per))
+}
+
 /// 칸의 최근 7일 추이 선. 할 일은 끝낸 수, 노트는 남긴 수, 봇은 소유자를 뺀 이름표의 합이다. 추이를 못 읽었으면 빈 글이다.
 fn tile_spark(kind: &str, trend: &Value, owner: &Value) -> R<String> {
     if !truthy(trend) {
@@ -1170,6 +1176,11 @@ pub fn board(d: &Value, tiles: &Value) -> R<String> {
         for x in items(tiles)? {
             let (big, line, kind) = tile_value(x, d)?;
             list += &tile_with(x, &big, &line, kind, &tile_spark(s_of(at(x, "value")?)?, trend, get(d, "owner")?)?)?;
+        }
+        // 레벨은 지금의 값이라 화면이 오늘이 든 기간에만 읽어 온다. 못 읽었으면 칸이 없다
+        let level = get(d, "progress")?;
+        if truthy(level) {
+            list += &level_tile(level)?;
         }
         format!(r#"<div class="tiles">{list}</div>"#)
     };
