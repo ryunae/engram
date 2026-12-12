@@ -240,7 +240,6 @@ check-boundary --push origin/main..HEAD  # added lines, messages and author emai
 | `cgnat-ip` | IPv4 inside 100.64.0.0/10 | none |
 | `email` | Email addresses | `*@users.noreply.github.com`, `@example.` domains |
 | `age-key` | `age1` public keys | none |
-| `core-imports-module` | A core file importing a package under `modules/` | none |
 | `author-email` | A commit author email that is not noreply (`--push`, `--commits`) | `*@users.noreply.github.com` |
 
 Anyone can run these general rules. A maintainer can add a private deny list on top:
@@ -342,6 +341,20 @@ Procedures are skills. A bot that attaches a skill uses the same contract as eve
 The API accepts writes on 127.0.0.1 only. Requests sent by a page on another site through a browser are blocked with `403 bad_host` or `bad_origin`. Bots, the CLI, curl and screens opened on 127.0.0.1 pass. Any other accepted name, such as this Mac's name behind `tailscale serve`, must be listed in `engram_allowed_hosts`.
 
 Shared note links are the one public path. `engram-share` listens on 127.0.0.1, answers GET only for `/s/<token>` (a snapshot copy of one note), and reads the database as a role that can call two functions and nothing else. Only the owner can create or revoke a link (`POST /share`, `POST /share/revoke`), from the API or from the share panel on a note page. See README.ko.md for setup.
+
+### Left as is on purpose
+
+Three things are known gaps and stay that way. Tightening them would stop very little on a single-user, unattended server, so secrets are kept out of notes instead.
+
+- **Reads inside the tailnet need no token.** The tailnet holds only the owner's devices and bots, and the bots already carry read tokens. Writes are gated by tokens and scopes.
+- **Postgres uses `trust` for local connections** (the Homebrew default). Postgres listens on this Mac only, and every service runs as the same macOS user, which could read the password files anyway.
+- **FileVault is off.** With it on, someone has to type a password after every restart before any service comes up. A stolen Mac exposes the database files; dumps that leave the Mac are age-encrypted and the key is not on it.
+
+The reasoning is in [일부러 그대로 둔 것](README.ko.md#일부러-그대로-둔-것).
+
+## Recovering on a new Mac
+
+Two things must exist off the Mac: the age private key and a copy of the encrypted dumps (made once a day when `ENGRAM_DRIVE_DIR` is set, so up to a day of writes can be lost). The order is: install and build, decrypt the dump, load roles and `pg_restore` into a new `knowledge` database, recreate password files and `config/engram.toml`, run `engram-migrate`, install the release, then start the launchd jobs (API first, backups after one manual run) and reissue the tokens that were stored on the Mac. The commands are in [새 맥에서 되살리기](README.ko.md#새-맥에서-되살리기). The procedure has not been run end to end yet.
 
 ## License
 

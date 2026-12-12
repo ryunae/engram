@@ -75,7 +75,10 @@ pub fn review_page(d: &Value, lo: Date, hi: Date, today: Date, owner: &Value) ->
         day_bars(&per_day),
         go_label("주간 보기 >")
     );
-    let mut out = head + &format!(r#"<div class="sheet review">{summary}"#);
+    // 레벨도 지금의 값이라 이번 주를 볼 때만 둔다. 못 읽었으면 줄이 없다
+    let level = get(d, "progress")?;
+    let level = if this_week && truthy(level) { level_line(level)? } else { String::new() };
+    let mut out = head + &format!(r#"<div class="sheet review">{summary}{level}"#);
     out += &card("rvdone", "끝낸 일", done_li.len(), &log(&done_li, "이 주에 끝낸 일이 없어요"));
 
     // 밀린 일과 검토할 프로젝트는 지금의 상태라 이번 주를 볼 때만 둔다
@@ -102,6 +105,18 @@ pub fn review_page(d: &Value, lo: Date, hi: Date, today: Date, owner: &Value) ->
     let write = r#"<p class="m"><a href="/retro">회고 쓰기</a></p>"#;
     out += &card("note", RETRO, retro.len(), &(log(&retro, "이 주에 쓴 회고가 없어요") + write));
     Ok(out + "</div>")
+}
+
+/// 요약 아래 한 줄: 이번 주에 쌓은 수, 지금 레벨, 다음 레벨까지 찬 만큼.
+fn level_line(p: &Value) -> R<String> {
+    let (into, per) = (num(at(p, "into")?)?, num(at(p, "per_level")?)?);
+    Ok(format!(
+        r#"<p class="rvlv">이번 주에 쌓은 것 <b>{}</b><span class="m"> | </span>레벨 <b>{}</b>{}<span class="m">다음까지 {}</span></p>"#,
+        num(at(p, "week")?)?,
+        num(at(p, "level")?)?,
+        bar(into, per),
+        per - into
+    ))
 }
 
 const WEEKDAYS: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];

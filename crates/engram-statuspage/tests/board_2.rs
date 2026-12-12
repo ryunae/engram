@@ -2024,3 +2024,40 @@ fn views_test_weekly_review_gathers_the_week() {
     assert_eq!([w.get("/review?at=2026-11-05").0, w.get("/review?at=x").0], [404, 404]);
     has(w.main("/?view=week"), r#"<a class="chip" href="/review?at=2026-10-26">주간 리뷰</a>"#);
 }
+
+/// 레벨(2026-12-12): 주간·월간 칸 줄 끝에 칸 하나, 주간 리뷰 요약 아래 한 줄. 일간에는 넣지 않는다.
+/// 지금의 값이라 오늘이 든 기간에만 있고, API 가 그 길을 모르면(옛 API) 칸도 줄도 없이 그린다.
+#[test]
+fn views_test_level_sits_on_week_month_and_review_only() {
+    let gauge = r#"<svg class="gauge" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="t" width="100" height="4"/><rect width="40" height="4"/></svg>"#;
+    let tile = format!(
+        r#"<a class="tile" href="/review"><span class="sub">레벨</span><b class="big">22</b><span class="sub">다음까지 60</span>{gauge}</a></div>"#
+    );
+    let line = format!(
+        r#"</div><p class="rvlv">이번 주에 쌓은 것 <b>33</b><span class="m"> | </span>레벨 <b>22</b>{gauge}<span class="m">다음까지 60</span></p>"#
+    );
+    let routes = || {
+        board()
+            .set("/period?from=2026-10-19&to=2026-10-25", period("2026-10-19", Some("2026-10-25"), Some("2026-10-29"), json!({})))
+            .set("/day?date=2026-10-29", with(&today(), json!({"date": "2026-10-29"})))
+            .set("/items?kind=note&tag=%ED%9A%8C%EA%B3%A0&limit=200", json!({"total": 0, "tags": [], "items": []}))
+    };
+    let w = Web::start(routes().set("/progress", json!({"total": 2240, "per_level": 100, "level": 22, "into": 40, "week": 33})));
+    w.clock(Some("2026-10-29T10:00:00+09:00"));
+    for path in ["/?view=week", "/?view=month"] {
+        has(w.main(path), &tile); // 칸 줄의 맨 끝
+    }
+    has(w.main("/review"), &line); // 요약 바로 아래
+    for path in ["/", "/?view=week&at=2026-10-22", "/review?at=2026-10-22"] {
+        let (code, body) = w.get(path);
+        assert_eq!(code, 200, "{path}");
+        hasnt(main_of(&body), "레벨");
+    }
+    let old = Web::start(routes());
+    old.clock(Some("2026-10-29T10:00:00+09:00"));
+    for path in ["/?view=week", "/?view=month", "/review"] {
+        let (code, body) = old.get(path);
+        assert_eq!(code, 200, "{path}");
+        hasnt(main_of(&body), "레벨");
+    }
+}

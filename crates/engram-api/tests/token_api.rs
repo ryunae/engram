@@ -158,6 +158,7 @@ const GET_PATHS: &[&str] = &[
     "/changes",
     "/activity",
     "/trend",
+    "/progress",
     "/types",
     "/daily",
     "/routines",

@@ -199,17 +199,6 @@ fn attribution_masked(line: &str) -> Option<String> {
     ok.then(|| format!("{ATTRIBUTION_HEAD}x{ATTRIBUTION_TAIL}"))
 }
 
-/// `^\s*(?:from|import)\s+([A-Za-z_]\w*)` 의 이름.
-fn imported(s: &str) -> Option<String> {
-    let t = s.trim_start_matches(py::is_space);
-    let rest = t.strip_prefix("from").or_else(|| t.strip_prefix("import"))?;
-    let name = rest.trim_start_matches(py::is_space);
-    if name.len() == rest.len() || !name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
-        return None;
-    }
-    Some(name.chars().take_while(|c| word(*c)).collect())
-}
-
 struct Scanner {
     rules: Rules,
     terms: Vec<String>,
@@ -229,14 +218,10 @@ impl Scanner {
         }
     }
 
-    fn file(&mut self, path: &str, lines: &[(usize, String)], modules: &HashSet<String>) {
+    fn file(&mut self, path: &str, lines: &[(usize, String)]) {
         self.text(path, 0, path);
-        let core_py = path.starts_with("engram/") && path.ends_with(".py");
         for (n, s) in lines {
             self.text(path, *n, s);
-            if core_py && imported(s).is_some_and(|m| modules.contains(&m)) {
-                self.found.insert((path.to_owned(), *n, "core-imports-module".to_owned()));
-            }
         }
     }
 }
@@ -313,13 +298,6 @@ fn load_denylist() -> Result<Vec<String>, Halt> {
     Ok(terms.into_iter().collect())
 }
 
-fn module_names<'a>(paths: impl Iterator<Item = &'a str>) -> HashSet<String> {
-    paths
-        .filter(|p| p.starts_with("modules/") && p.matches('/').count() >= 2)
-        .filter_map(|p| p.split('/').nth(1).map(str::to_owned))
-        .collect()
-}
-
 fn split_lines(s: &str) -> Vec<String> {
     s.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l).to_owned()).collect()
 }
@@ -366,11 +344,10 @@ fn read_blobs(shas: &[&str]) -> Result<Vec<Vec<u8>>, Halt> {
 
 fn scan_index(sc: &mut Scanner, only: Option<&HashSet<String>>) -> Result<(), Halt> {
     let entries = index_entries()?;
-    let modules = module_names(entries.iter().map(|e| e.0.as_str()));
     let entries: Vec<&(String, String)> = entries.iter().filter(|e| only.is_none_or(|o| o.contains(&e.0))).collect();
     let blobs = read_blobs(&entries.iter().map(|e| e.1.as_str()).collect::<Vec<_>>())?;
     for (e, blob) in entries.iter().zip(blobs) {
-        sc.file(&e.0, &numbered(&blob), &modules);
+        sc.file(&e.0, &numbered(&blob));
     }
     Ok(())
 }
@@ -436,14 +413,10 @@ fn scan_push(sc: &mut Scanner, rng: &str, remotes: bool) -> Result<(), Halt> {
         for (i, s) in split_lines(body).iter().enumerate() {
             sc.text(&label, i + 1, s);
         }
-        let tree = git(&["ls-tree", "-r", "--name-only", "-z", c])?;
-        let names: Vec<String> =
-            tree.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| utf8(p).map(|s| engram_core::nfc(&s))).collect::<Result<_, _>>()?;
-        let modules = module_names(names.iter().map(String::as_str));
         let patch =
             git(&["show", "--format=", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "--diff-merges=first-parent", c])?;
         for (path, lines) in added_lines(&String::from_utf8_lossy(&patch)) {
-            sc.file(&path, &lines, &modules);
+            sc.file(&path, &lines);
         }
     }
     Ok(())
@@ -593,7 +566,5 @@ mod tests {
             &format!("mail a{at}example.com, 1+x{at}users.noreply.github.com, noreply{at}anthropic.com, postgresql{at}18.plist")
         ));
         assert!(age_key(&format!("key age1{}", "q".repeat(58))) && !age_key("key age1…") && !age_key(&format!("age1{}", "q".repeat(59))));
-        assert_eq!(imported("  from plugmod import thing"), Some("plugmod".into()));
-        assert_eq!(imported("important"), None);
     }
 }

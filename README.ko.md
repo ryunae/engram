@@ -131,6 +131,14 @@ engram-cli set 42 --version 3 --status blocked --actor claude-code
 
 `engram-token --config … --new claude-code --scope read,work --out <파일>`로 만들고(owner 범위는 `owner_actor`에게만), 봇은 환경 변수 `ENGRAM_TOKEN` 또는 `ENGRAM_TOKEN_FILE`로 넘긴다. 환경 변수를 넣을 자리가 없는 도구는 설정 `token_dir`에 `<이름표>` 파일을 두면 engram-cli가 쓰기의 actor 로 골라 읽는다. 토큰이 오면 API가 actor와 범위(read·work·write·owner·ledger·ledger_inbox)를 토큰으로 정하고(원고 제안 `/ms/proposal`·지적 `/ms/findings` 올리기는 work로 된다. 수락·거절은 write), 없으면 강제를 끈 동안에는 본문 `actor` 이름표를 그대로 받는다. 모듈은 읽기 경로에도 자기 범위를 정할 수 있다(`Module::read_scope`, 기본 read). `ledger`처럼 read·work·write가 아닌 범위는 owner만 품고(write·read 토큰으로는 안 된다), 강제를 끈 채로도 토큰 없는 요청은 401이다. 강제를 끈 동안 토큰 없는 쓰기는 API 로그에 `no_token` 한 줄을 남긴다. 그 줄이 사라지면 설정 `engram_require_token = true`로 강제한다. `--list`·`--revoke <id>`로 보고 끊는다.
 
+### 일부러 그대로 둔 것
+
+아래 셋은 빈틈인 줄 알고 그대로 둔다. 조여도 막히는 것이 적고, 혼자 쓰는 무인 서버에는 짐이 더 커서다. 대신 비밀값을 노트에 두지 않는다. 새어도 잃을 것을 줄이는 쪽이다.
+
+- tailnet 안의 읽기에는 토큰이 없다. `/api`를 `tailscale serve`로 열면 tailnet의 기기는 토큰 없이 읽고, 화면은 요청마다 소유자 토큰을 실으니 tailnet에서 화면을 여는 기기도 다 읽는다. tailnet에는 내 기기와 내 봇만 있고 봇은 이미 읽기 토큰을 가진다. 그래서 읽기에 토큰을 걸어도 봇 기기가 뚫린 경우는 못 막고, CLI·MCP·화면마다 토큰을 싣는 번거로움만 는다. 쓰기는 토큰과 범위로 막는다(「토큰」). tailnet에 남의 기기를 들이면 이 판단은 다시 한다.
+- DB 접속은 비밀번호를 보지 않는다. Homebrew가 만든 `pg_hba.conf`는 로컬 소켓과 127.0.0.1·::1을 모두 `trust`로 둔다. Postgres는 바깥 주소에 열지 않으니 붙을 수 있는 것은 이 맥 안의 프로그램뿐이고, 그 프로그램은 관리자 역할로도 붙는다. 비밀번호 방식으로 바꿔도 서비스가 모두 한 맥 계정으로 돌아서 같은 프로그램이 `~/.secrets`의 비밀번호 파일을 읽는다. 막히는 것이 없다. 그래서 공유 서버의 DB 역할(`engram_share`)이 좁은 것은 그 서버의 버그에 대비한 것이고, 프로세스를 통째로 빼앗긴 경우까지 막지는 못한다.
+- 디스크 암호화(FileVault)는 끈다. 켜면 맥이 다시 켜질 때마다 누가 암호를 쳐야 서비스가 뜬다. 정전이나 업데이트 뒤 혼자 다시 켜져야 하는 서버라 끈 채 둔다. 맥을 도둑맞으면 DB 파일은 그대로 읽힌다. 맥 밖으로 나가는 덤프는 age로 암호화돼 있고 푸는 키는 이 맥에 없다.
+
 ## 올리지 않는 것
 
 개인 노트, 비밀번호, 백업, 로그, 볼트 원문, 클라우드 경로, 호스트 이름은 올리지 않는다. 그런 값은 `config/engram.toml`과 환경 변수에만 둔다. 그 파일은 git에 넣지 않는다.
@@ -173,7 +181,6 @@ gh pr view <번호> --json title,body --jq '.title, .body' | ~/engram/current/ch
 | `cgnat-ip` | 100.64.0.0/10 안의 IPv4 | 없음 |
 | `email` | 이메일 주소 | `*@users.noreply.github.com`, `noreply@anthropic.com`, `@example.` 도메인 |
 | `age-key` | `age1` 공개키 | 없음 |
-| `core-imports-module` | `engram/`의 파일이 `modules/` 아래 패키지를 import | 없음 |
 | `author-email` | `--push`·`--commits`에서 noreply가 아닌 작성자 이메일 | `*@users.noreply.github.com`, `noreply@anthropic.com`(클라우드 세션) |
 
 `--push`(pre-push 훅)는 원격 추적 브랜치에 이미 있는 커밋을 빼고 본다. 그래서 클라우드에서 밀어 올린 커밋은 맥 훅이 보지 못한다. 대신 `bin/engram-merge`가 머지 전에 `--commits <바탕>..<PR 머리>`로 PR 커밋 전부를 본다. 여기서 걸리면 main에 들어가지 않는다.
@@ -269,6 +276,52 @@ $PG/psql -X -d knowledge -c "insert into kb.folder_authority (folder, authority)
 개인키가 없으니 이 맥은 백업을 풀어 보지 못한다. 그래서 복원 점검이 공개키를 처음 본 것과 비교한다. 처음 본 키의 지문을 `state/age-pub.sha256`에 적어 두고, 그 뒤 키 파일이 달라지면 점검이 `age_key`로 실패하고 상태 화면이 알린다. 키를 일부러 바꿨으면 그 파일을 지운다. 다음 점검이 새 키를 적는다. 이 비교는 키가 바뀐 것만 잡는다. 백업이 실제로 열리는지는 `bin/engram-restore-drill`로 가끔 직접 본다. 터미널에서 돌리면 개인키를 물어보고(입력은 안 보인다), 가장 최근 덤프를 풀어 임시 DB `knowledge_drill`에 되살린 뒤 평문 해시와 표마다 행 수를 매니페스트와 견준다. 통과하면 `통과 tables=… rows=…`를 찍고 `logs/restore-drill.log`에 한 줄 남긴다. 개인키는 파일에 쓰지 않고, 평문 덤프와 임시 DB는 실패해도 지운다. 연습은 월 1회 사람이 한다(개인키를 자동화에 넣지 않는다). 통과·실패는 장애 기록(`state/incidents.tsv`, 출처 `restore-drill`)에도 남고, 상태 화면이 `restore-drill.log`의 마지막 통과를 보여 준다. 35일을 넘기면 상태가 "주의"가 된다.
 
 Postgres 메이저 판을 올린 뒤에는 `$PG/psql -X -d knowledge -c 'REINDEX INDEX core.aliases_name'`을 한 번 돈다. 이름 비교(`core.norm_name`)의 `lower()`가 판의 유니코드 표에 따라 달라질 수 있어서다.
+
+### 새 맥에서 되살리기
+
+맥이 망가졌을 때 새 맥에서 운영 DB를 되살리는 순서다. 암호화 덤프를 임시 DB에 푸는 데까지는 복원 연습(`bin/engram-restore-drill`)이 달마다 본다. 아래 순서를 처음부터 끝까지 돌려 본 적은 아직 없고 걸리는 시간도 재지 않았다.
+
+맥 밖에 있어야 하는 것은 둘이다. 하나라도 없으면 되살리지 못한다.
+
+- age 개인키. 다른 기기나 암호 관리자에 둔다.
+- 덤프 사본. 덤프는 `ENGRAM_DRIVE_DIR`을 준 때만 맥 밖으로 나가고, 하루 한 번 그날 첫 덤프만 간다. 매시 덤프는 이 맥의 `~/engram/backups`에만 있으니 맥이 죽으면 길게는 하루 치를 잃는다. 한 벌은 덤프(`knowledge-<날짜-시각>.dump.age`), 매니페스트(`….manifest.json.age`), 역할(`globals-<날짜>.sql.age`), Postgres 설정 사본(`conf-<날짜>.tar.age`)이다.
+
+백업에 없어서 새로 만드는 것은 `config/engram.toml`, `~/.secrets`의 DB 비밀번호 파일, 이 맥에 둔 토큰 파일(`token_dir`), 서명 인증서, 모델 가중치, launchd 작업이다. 그림과 파일, 벡터, 토큰 해시는 DB 안에 있어 덤프와 함께 돌아온다.
+
+1. 도구를 깔고 빌드한다(「설치」). Postgres는 매니페스트의 `server_version_num`과 같은 메이저 판으로 깐다. 저장소는 망가진 맥이 돌리던 커밋이나 그 뒤의 main을 꺼낸다.
+2. 사본 한 벌을 `~/engram/backups`에 받고 개인키로 푼다. 개인키 파일은 끝나면 지운다.
+
+   ```bash
+   cd ~/engram/backups
+   for f in knowledge-<날짜-시각>.dump knowledge-<날짜-시각>.manifest.json globals-<날짜>.sql; do
+     age -d -i <개인키 파일> -o "$f" "$f.age"
+   done
+   shasum -a 256 knowledge-<날짜-시각>.dump    # 매니페스트의 dump_plain_sha256 과 같아야 한다
+   ```
+
+3. 역할을 넣고 DB를 되살린다. 관리자(이 맥 사용자, 로컬 소켓)로 돈다. 역할 파일에는 옛 맥 사용자 역할도 들어 있어, 이름이 같으면 「이미 있다」는 오류 한 줄이 나고 넘어간다.
+
+   ```bash
+   PG=/opt/homebrew/opt/postgresql@18/bin
+   $PG/psql -X -d postgres -f globals-<날짜>.sql
+   $PG/createdb -O knowledge_app knowledge
+   $PG/pg_restore --exit-on-error -d knowledge knowledge-<날짜-시각>.dump
+   ```
+
+   확장(vector, pgroonga)은 `pg_restore`가 만든다. 표마다 행 수를 매니페스트의 `row_counts_before`와 `row_counts` 사이인지 견준다. 맞으면 푼 평문 파일(`.dump`, `.manifest.json`, `.sql`)을 지운다.
+4. 비밀번호 파일을 새로 만들고 역할에 넣는다. `knowledge_app`은 「데이터베이스」의 `openssl` 줄로 파일을 만든 뒤 `alter role knowledge_app password …`를 돌리고, `engram_share`는 파일을 만든 뒤 `engram/share-role.sql`을 다시 돌린다(「공유 링크」).
+5. `engram/engram.toml.example`을 `config/engram.toml`로 복사해 채운다. `primary_host`는 새 맥의 `scutil --get LocalHostName` 값이다. 옛 이름이면 쓰기를 거절한다. `epoch`는 DB의 `select epoch from kb.meta`와 같아야 한다. 그다음 `target/release/engram-migrate --config config/engram.toml`로 덤프 뒤에 생긴 마이그레이션을 올리고 함수를 다시 깐다. Postgres 메이저 판이 옛 맥과 다르면 「데이터베이스」 끝의 `REINDEX`도 한 번 돈다.
+6. 서명 인증서(`Engram Local Signing`)를 키체인에 새로 만들고, 실행 파일을 `~/engram/releases/<커밋>/`에 모아 `bin/engram-install`로 넣는다. `bin/engram-deploy`는 `~/engram/current/RELEASE`가 있어야 돌아서 첫 설치에는 못 쓴다. 운영 스크립트(`OPS_SCRIPTS`)는 `~/engram/bin/`에 복사하고, 모델 가중치는 다시 받아 `bin/engram-install-models`로 넣는다.
+7. age 공개키를 `~/engram/keys/engram-backup-age-public.txt`에 둔다. 개인키에서 `age-keygen -y`로 다시 뽑을 수 있다.
+8. launchd 작업을 이 순서로 올린다. `launchd/`의 견본에서 `com.example`과 `YOURNAME`을 바꿔 `~/Library/LaunchAgents`에 두고 `launchctl bootstrap gui/$(id -u) <plist>`로 올린다.
+   1. Postgres(`brew services start postgresql@18`). 3번 전에 이미 떠 있다.
+   2. `engram`(API). `curl -s '127.0.0.1:8765/health?strict=1'`이 200일 때까지 다음으로 가지 않는다.
+   3. `engram-models`, `engram-statuspage`, `engram-share`.
+   4. `engram-dump`. 손으로 한 번 돌려 `engram-dump.log`의 `OK`와 `DRIVE OK`를 본 뒤 올린다.
+   5. `engram-prune`, `engram-restore-check`, `pg-watchdog`, 그리고 쓰던 것만 `engram-agent-*`, `engram-audit-daily`.
+9. Tailscale에 새 맥을 넣고 `tailscale serve`와 Funnel을 다시 건다(「화면」, 「공유 링크」). 맥의 tailnet 이름이 바뀌었으면 `engram_allowed_hosts`와 `share_public_url`, 봇이 쓰는 주소를 고친다.
+10. 토큰. 다른 기기의 봇이 가진 토큰은 해시가 DB에 있어 그대로 된다. 이 맥에 두었던 토큰 파일(소유자 토큰 포함)은 `engram-token --new`로 다시 만들고 옛것은 `--list`로 찾아 `--revoke`한다.
+11. 확인. `/health?strict=1`이 200이고, `engram-cli today`가 답하고, 화면이 열리고, 다음 날 복원 점검이 통과하면 끝이다.
 
 ### 확인
 

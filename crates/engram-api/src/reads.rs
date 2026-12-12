@@ -666,6 +666,11 @@ impl App {
         self.sj(&format!("select core.trend({days})")).await
     }
 
+    /// 레벨. 주인이 끝낸 일, 남긴 노트, 루틴 체크를 센 수다. 주인 이름표는 설정에만 있어 여기서 넘긴다.
+    pub async fn progress(&self, _q: &Q) -> R {
+        self.sj(&format!("select core.progress({}, (now() at time zone core.tz())::date)", lit_opt(self.owner_actor()))).await
+    }
+
     pub async fn types(&self, _q: &Q) -> R {
         Ok(self.pg.json("select name, kind, subkinds, statuses, props, version, updated_by, updated_at from core.types where name <> core.work_frame() order by name").await?)
     }

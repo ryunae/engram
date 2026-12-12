@@ -12,7 +12,7 @@ Engram은 세컨드브레인 에이전트 데이터베이스다. 데이터베이
 
 프로젝트는 끝이 있는 일이고 영역은 끝나지 않고 계속 돌보는 책임이다. 일이 사는 곳은 `project_id` 하나이고, 영역은 `area` 연결로 여러 개 붙는다. 프로젝트 칸에 영역이 오면 프로젝트는 그대로 두고 영역 연결이 된다. 프로젝트를 영역에 잇거나 영역을 부모로 두면 그 프로젝트 안의 항목은 읽을 때 계산해서 그 영역에 나온다. 복사하지 않아서 봇이 일마다 달 필요가 없다. 한 단계만 따라간다. 하위 프로젝트의 일은 하위 프로젝트가 직접 이어져야 나온다. 태그 글자가 아니라 연결로 잇는 까닭은 봇 때문이다. 틀린 이름은 거절하고 후보를 돌려주고, `link add`로 이으면 일의 버전이 오르지 않아 봇끼리 부딪히지 않는다. 영역을 붙이고 뗀 기록은 `link_events`에 있고 바뀐 기록과 「봇이 한 일」에 함께 나온다. `project_id`가 영역인 옛 행은 그대로 두고 읽기가 같이 본다. 프로젝트도 영역도 없는 할 일만 인박스다.
 
-읽기와 쓰기는 HTTP API 하나다. CLI는 그 클라이언트다. MCP는 `engram-mcp`다. stdio로 `engram-cli`의 search, get, status, ms context만 띄운다. 봇의 검색은 할 일과 일정은 원문 글, 노트는 지금 제목·본문이다. 옛 경로 검색(`GET /search`·`/docs`·`/doc`)과 경로로 쓰던 `/notes`는 걷어 냈다. 그 표(`notes.*`, `mirror.*`, `search.docs`)는 DB에 남아 있고 읽는 경로가 없다.
+읽기와 쓰기는 HTTP API 하나다. CLI는 그 클라이언트다. MCP는 `engram-mcp`다. stdio로 `engram-cli`의 search, get, status, ms context만 띄운다. 봇의 검색은 할 일과 일정은 원문 글, 노트는 지금 제목·본문이다. 옛 경로 검색(`GET /search`·`/docs`·`/doc`)과 경로로 쓰던 `/notes`는 걷어 냈다. 그 표(`notes.*`, `mirror.*`, `search.docs`)도 지웠다(마이그레이션 095).
 
 코어 코드는 `crates/`의 Rust 크레이트다. API는 `engram-api`, CLI는 `engram-cli`, 화면은 `engram-statuspage`, 운영 도구는 `engram-ops`, 모델 서버는 `engram-models`다. 스키마는 `engram/migrations/`의 SQL이고, DB 함수의 원본은 `engram/functions/<스키마>/<이름>.sql`이다. `engram-migrate`는 마이그레이션을 끝까지 올린 뒤 함수 파일을 한 트랜잭션에서 모두 다시 깐다. 077부터 마이그레이션은 함수를 만들지 않고, 인자나 반환형이 바뀔 때의 `drop function`만 맡는다. 코어는 볼트 경로, 볼트 파일, 옵시디언 설정을 읽지 않는다.
 
