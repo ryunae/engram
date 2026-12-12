@@ -279,7 +279,11 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
     }
     // 쓰기는 모두 여기서 정본 호스트와 비밀값을 본다. 처리기는 다시 보지 않으므로 새 경로도 빠지지 않는다
     match app.gate().and_then(|()| refuse_secret(&d)) {
-        Ok(()) => line.call(write(&app, d), done).await,
+        Ok(()) => {
+            let sent = line.call(write(&app, d), done).await;
+            app.notes_later();
+            sent
+        }
         Err(f) => line.fail(f),
     }
 }

@@ -445,11 +445,15 @@ fn purge() {
     );
 
     let stay = cap(
-        json!([{"kind": "note", "title": "남을 검색 메모"}]),
+        json!([{"kind": "note", "title": "남을 검색 메모", "body": "qxrace 남을 말"}]),
         "p8-a",
         Opt { text: Some("qxrace 남을 말"), said_by: "bot", actor: "otherbot", ..O },
     );
-    let gone = cap(json!([{"kind": "note", "title": "지울 검색 메모"}]), "p8-b", Opt { text: Some("qxrace 지울 말"), ..O });
+    let gone = cap(
+        json!([{"kind": "note", "title": "지울 검색 메모", "body": "qxrace 지울 말"}]),
+        "p8-b",
+        Opt { text: Some("qxrace 지울 말"), ..O },
+    );
     // 순서를 매기는 요청을 받으면 그 사이에 원문을 지운다. 문서 임베딩은 거절해 벡터로 찾는 원문이 늘지 않게 한다
     let purge_sql =
         format!("select core.purge_document({}, {epoch}, 'user', {}, {}, true)", lit_str(&host), gone["document_id"], lit_str("잘못 넣음"));

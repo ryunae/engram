@@ -79,6 +79,9 @@ pub struct App {
     pub forgot: Mutex<Option<Instant>>,
     /// 빈 벡터 채우기가 마지막으로 끝난 때. 쥐고 있는 동안은 채우는 중이다.
     pub refill: tokio::sync::Mutex<Option<Instant>>,
+    /// 노트 벡터 채우기는 한 번에 하나만 돈다. `notes_stale` 은 도는 사이 쓰기가 또 있었다는 표시다.
+    pub notes_fill: tokio::sync::Mutex<()>,
+    pub notes_stale: std::sync::atomic::AtomicBool,
     pub tag_renames: Mutex<TagRenames>,
     // ponytail: 프로세스에 잠금 하나라 모든 틀과 날의 채우기가 한 줄로 선다. API 프로세스가 둘이면 이름표가 다른 두 봇이 같은 날 노트를 둘 만든다
     pub daily_lock: tokio::sync::Mutex<()>,
@@ -251,6 +254,8 @@ async fn start(flags: Flags) -> Result<u8, String> {
         missing: Mutex::new((None, 0)),
         forgot: Mutex::new(None),
         refill: tokio::sync::Mutex::new(None),
+        notes_fill: tokio::sync::Mutex::new(()),
+        notes_stale: std::sync::atomic::AtomicBool::new(false),
         tag_renames: Mutex::default(),
         daily_lock: Default::default(),
         routine_lock: Default::default(),
