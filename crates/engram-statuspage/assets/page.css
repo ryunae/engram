@@ -446,7 +446,8 @@ svg.cols rect{fill:var(--text-2)}
 svg.spark polyline{fill:none;stroke:var(--text-2);stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
 svg.spark polyline.end{stroke:var(--text-1);stroke-width:5}
 .tile svg.gauge{display:block;width:100%;margin:var(--sp-1) 0 0}
-.tile .spk{display:block;margin-top:2px;font-size:var(--fs-xs);color:var(--text-2);white-space:nowrap}
+.tile .spk{display:block;margin-top:2px;font-size:var(--fs-xs);color:var(--text-2)}
+@media (max-width:1199px){.tile .spk .w{display:none}}
 .rates.bots svg.gauge rect:not(.t){fill:var(--text-2)}
 .chk .g:empty{display:none}
 .chk[aria-pressed=true] .g{color:var(--ok)}
@@ -814,7 +815,7 @@ a.lane{grid-template-columns:minmax(0,1fr)}
 .tile .sub:has(+svg.spark){display:none}
 .tile.hot .sub:has(+svg.spark){display:block;white-space:nowrap}
 .tile.hot .sub+svg.spark{display:none}
-.tile.hot .spk,.tile .spk .w{display:none}
+.tile.hot .spk{display:none}
 nav .brand{margin:0}
 .habits .miss{display:block;height:1.8em;margin:-.22em 0;background:color-mix(in srgb,var(--c-carry) 18%,transparent)}
 .arr .lbl{display:none}
