@@ -399,7 +399,7 @@ fn board_test_phone_layout_css() {
     let w = Web::start(board());
     let body = w.page("/");
     let phone = body.split_once("@media (max-width:767px){").unwrap().1.split("</style>").next().unwrap();
-    for rule in [".tiles{display:flex;overflow-x:auto;scroll-snap-type:x proximity;", PHONE_NAV] {
+    for rule in [".tiles{grid-template-columns:repeat(auto-fit,minmax(6.75em,1fr))}", PHONE_NAV] {
         has(phone, rule);
     }
     for hidden in [".lists{display:none}", ".card{display:none}", ".grid{display:none}"] {
@@ -2969,7 +2969,7 @@ fn views_test_phone_css() {
     let css = style_of(&body);
     let (wide, phone) = css.split_once("@media (max-width:767px){").unwrap();
     for rule in [
-        ".tiles{display:flex;overflow-x:auto;scroll-snap-type:x proximity;",
+        ".tiles{grid-template-columns:repeat(auto-fit,minmax(6.75em,1fr))}",
         ".tile .sub:last-child{display:none}",
         ".grid,.daily,.week,.month{grid-template-columns:1fr}",
         "ul.dates li.blank{display:none}",

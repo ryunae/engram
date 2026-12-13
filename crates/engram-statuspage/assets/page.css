@@ -808,11 +808,10 @@ a.lane{grid-template-columns:minmax(0,1fr)}
 .lnow{display:none}
 .lnext{flex-wrap:wrap}
 .bandrow{grid-template-columns:6em minmax(0,1fr)}
-.tiles{display:flex;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:var(--sp-1)}
-.tiles .tile{flex:0 0 6.75em;scroll-snap-align:start}
+.tiles{grid-template-columns:repeat(auto-fit,minmax(6.75em,1fr))}
+.tiles .tile.hot{grid-column:span 2}
 .tile .sub:last-child{display:none}
 .tile .sub:has(+svg.spark){display:none}
-.tiles .tile.hot{flex:0 0 auto;min-width:6.75em}
 .tile.hot .sub:has(+svg.spark){display:block;white-space:nowrap}
 .tile.hot .sub+svg.spark{display:none}
 .tile.hot .spk,.tile .spk .w{display:none}
