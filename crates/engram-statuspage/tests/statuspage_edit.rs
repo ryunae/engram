@@ -1153,6 +1153,7 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
         filled.0 == 200 && filled.1["item"]["id"] == note["id"] && note["props"] == json!({"체중": "60"}),
         (&filled, &note),
     );
+    types_ops(c, w);
 
     let made = w.post(
         "/capture",
@@ -2138,6 +2139,67 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
 /// 노트 공유 칸(`POST /share/act`): 머리글이 없으면 403, 주인 기기에서 만들기·목록·끊기. 링크 글자는 화면 로그에 남지 않는다.
 fn share_op(w: &World, body: Value) -> (u16, Value) {
     send(w.local, "POST", "/share/act", Some(body.to_string().into_bytes()), &EDIT, None)
+}
+
+/// 틀 화면(`/types`, `POST /types/act`): 새 틀, 칸 더하기, 선택지 더하기, 이름 바꾸기. 쓰는 항목과 어긋나는 바꾸기는 통째로 거절된다.
+fn types_ops(c: &mut Checks, w: &World) {
+    let act = |body: Value| send(w.local, "POST", "/types/act", Some(body.to_string().into_bytes()), &EDIT, None);
+    let frame = |name: &str| w.get("/types").as_array().unwrap().iter().find(|t| t["name"] == name).cloned().unwrap_or(json!({}));
+    let bare = send(
+        w.local,
+        "POST",
+        "/types/act",
+        Some(json!({"op": "new", "name": "독서"}).to_string().into_bytes()),
+        &[("Content-Type", Some("application/json"))],
+        None,
+    );
+    ck(c, "T1 머리글 없는 틀 요청은 막는다", bare.0 == 403 && bare.1["error"] == "no_edit_header", &bare);
+    let made = act(json!({"op": "new", "name": "독서"}));
+    ck(c, "T2 새 노트 틀을 만든다", made.0 == 200 && made.1["ok"] == true && frame("독서")["kind"] == "note", (&made, frame("독서")));
+    let again = act(json!({"op": "new", "name": "독서"}));
+    ck(c, "T3 있는 이름으로는 만들지 않는다", again.0 == 400 && again.1["field"] == "name", &again);
+    let v = |name: &str| frame(name)["version"].clone();
+    let p1 = act(json!({"op": "prop", "type": "독서", "version": v("독서"), "name": "상태", "format": "select", "options": ["읽는 중"]}));
+    let p2 = act(json!({"op": "prop", "type": "독서", "version": v("독서"), "name": "다 읽음", "format": "check"}));
+    let o1 = act(json!({"op": "option", "type": "독서", "version": v("독서"), "prop": "상태", "option": "다 읽음"}));
+    let l1 = act(json!({"op": "label", "type": "독서", "version": v("독서"), "prop": "상태", "label": "읽기 상태"}));
+    ck(
+        c,
+        "T4 칸 더하기(체크 포함), 선택지 더하기, 이름 바꾸기가 차례로 된다",
+        [&p1, &p2, &o1, &l1].iter().all(|r| r.0 == 200)
+            && frame("독서")["props"]
+                == json!([{"name": "상태", "format": "select", "options": ["읽는 중", "다 읽음"], "label": "읽기 상태"}, {"name": "다 읽음", "format": "check"}]),
+        (&p1, &p2, &o1, &l1, frame("독서")),
+    );
+    let stale = act(json!({"op": "prop", "type": "독서", "version": 1, "name": "쪽", "format": "number"}));
+    ck(c, "T5 낡은 판 번호는 거절", stale.0 == 409 && stale.1["error"] == "version_conflict", &stale);
+    // 체크 칸은 참·거짓만 받는다(값 검사는 DB 함수가 한다. `/daily` 의 set 은 글만 받아서 여기서는 함수를 바로 부른다)
+    let check = |v: &str| w.db.scalar(&format!("select core.props_against('독서', '{{\"다 읽음\": {v}}}'::jsonb) ->> '다 읽음'"));
+    let (yes, no, text) = (check("true"), check("false"), check("\"네\""));
+    ck(
+        c,
+        "T6 체크 칸은 참·거짓만 받는다",
+        yes.as_deref().ok() == Some("true")
+            && no.as_deref().ok() == Some("false")
+            && text.as_ref().is_err_and(|e| format!("{e:?}").contains("invalid_props")),
+        (&yes, &no, &text),
+    );
+    // 「운동」 틀은 쓰는 노트가 있다. 꼭 채우는 칸을 더하면 그 노트와 어긋나 통째로 거절되고 틀은 그대로다
+    let before = frame("운동");
+    let need =
+        act(json!({"op": "prop", "type": "운동", "version": before["version"], "name": "거리", "format": "number", "required": true}));
+    ck(c, "T7 쓰는 항목과 어긋나는 바꾸기는 거절되고 틀은 그대로다", need.0 >= 400 && frame("운동") == before, (&need, frame("운동")));
+    let page = http::request(w.local, "GET", "/types", None, &[]);
+    let html = page.text();
+    ck(
+        c,
+        "T8 틀 화면에 틀과 칸, 바꾸기 폼이 보인다",
+        page.status == 200
+            && html.contains("<h2>독서</h2>")
+            && html.contains("<b>읽기 상태</b>")
+            && html.contains(r#"data-op="prop" data-type="독서""#),
+        page.status,
+    );
 }
 
 fn share_ops(c: &mut Checks, w: &World) {

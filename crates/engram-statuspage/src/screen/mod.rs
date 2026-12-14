@@ -1367,6 +1367,18 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             return page(s_of(at(t, "title")?)?, pages::module_page(t, &module_data(s_of(at(t, "url")?)?, 7)?)?);
         }
     }
+    if path == "/types" {
+        let body = pages::types_page(&get("/types")?)?;
+        return Ok(Out::Page(Drawn {
+            code: 200,
+            title: "틀".to_owned(),
+            body,
+            refresh: false,
+            edit: true,
+            here: Some("/notes"),
+            write: false,
+        }));
+    }
     if path == "/tags" {
         let top = first(qs, "max").unwrap_or("");
         let top = if isdecimal(top) { Value::Int(parse_int(top).ok_or_else(|| crash("ValueError: int"))?) } else { Value::Null };

@@ -82,6 +82,8 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     for t in kinds.iter().chain(&top) {
         chips.push(chip(t, &format!("{t} {}", n_of(t))));
     }
+    // 노트의 틀(칸을 정해 둔 양식)을 만들고 고치는 화면
+    chips.push(r#"<a class="chip" href="/types">틀 관리</a>"#.to_owned());
     let fold = if more.is_empty() {
         String::new()
     } else {

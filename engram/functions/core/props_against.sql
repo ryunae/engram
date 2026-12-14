@@ -21,6 +21,7 @@ begin
         when 'text' then jsonb_typeof(v) in ('string', 'number')
         when 'date' then core.as_date(s) is not null
         when 'number' then jsonb_typeof(v) = 'number'
+        when 'check' then jsonb_typeof(v) = 'boolean'
         when 'url' then s ~ '^https?://\S+$'
         when 'select' then s is not null and (opts = '[]' or opts ? s)
         when 'multiselect' then jsonb_typeof(v) = 'array' and not exists (

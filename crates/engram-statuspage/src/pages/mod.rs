@@ -20,6 +20,7 @@ mod review;
 mod schedule;
 mod shell;
 mod status;
+mod types;
 #[cfg(feature = "work")]
 mod work;
 
@@ -54,6 +55,7 @@ pub use review::*;
 pub use schedule::*;
 pub use shell::*;
 pub use status::*;
+pub use types::*;
 #[cfg(feature = "work")]
 pub use work::*;
 
