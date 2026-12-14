@@ -982,7 +982,7 @@ details.flowsw>summary{min-height:var(--ctl)}
 .tbar .tviews{margin:0}
 .tbar form{flex:1 1 12em;margin:0}
 .tbar input[type=search]{width:100%}
-.tmd{max-width:none;font-size:inherit;line-height:inherit}
+.tmd{max-width:none;font-size:var(--fs-m);line-height:var(--lh-body)}
 .tmd li a{color:inherit;text-decoration:none;overflow-wrap:anywhere}
 .tboard li :is(select,input){font:inherit;font-size:var(--fs-input);width:100%;min-height:var(--ctl);margin-top:var(--sp-1);padding:0 var(--sp-1);border:1px solid var(--line-2);border-radius:var(--r-s);background:transparent;color:var(--text-1)}
 .tby{align-items:center}
