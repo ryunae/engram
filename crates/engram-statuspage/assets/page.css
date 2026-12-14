@@ -1162,6 +1162,7 @@ to{opacity:0;translate:0 -6px}
 body.board.typing .tabs{display:none}
 }
 body.kb main{padding-bottom:calc(var(--kb) + var(--sp-6))}
+body.kb.fb main{padding-bottom:calc(var(--kb) + 44px + var(--sp-6))}
 .card.evk{margin:.4em 0;padding:0;border:0;border-radius:0;background:none}
 .evk .md{font-size:var(--fs-s)}
 .evl .evk li{border-bottom:0;scroll-margin-top:0}

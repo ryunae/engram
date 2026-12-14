@@ -49,3 +49,8 @@ textarea[hidden]+.cbar,.pv:not([hidden])+.cbar>:is(.picb,.docb){display:none}
 .md sup.fnref{line-height:0}
 .md sup.fnref a,.md a.fnback{text-decoration:none}
 .md section.fns{margin-top:1.2em;padding-top:.4em;border-top:1px solid var(--line-2);font-size:var(--fs-m);color:var(--text-2)}
+.fbar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;overflow-x:auto;scrollbar-width:none;background:var(--bg-overlay);border-top:1px solid var(--line-1)}
+.fbar[hidden]{display:none}
+.fbar>button{flex:1 0 auto;min-width:44px;min-height:44px;padding:0 var(--sp-2);border:0;border-radius:0;background:none;color:var(--text-1);font:inherit;font-size:var(--fs-s);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fbar>button:active{background:var(--fill-2)}
+body:not(.kb) .fbar{padding-bottom:env(safe-area-inset-bottom,0px)}

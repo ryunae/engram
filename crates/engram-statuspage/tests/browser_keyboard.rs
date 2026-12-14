@@ -163,6 +163,7 @@ fn row_editor_caret_stays_above_keyboard() {
         if !touch {
             a.eq(s["typing"].clone(), json!(false), "마우스 기기에서는 typing 을 달지 않는다");
             a.eq(s["tabs"].clone(), json!("grid"), "마우스 기기에서는 쓰는 동안에도 탭 막대가 그대로다");
+            a.eq(p.eval("document.querySelector('#fbar')"), json!(null), "마우스 기기에서는 서식 줄을 달지 않는다");
             a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
             a.check(&mut c, "마우스 기기의 좁은 화면은 그대로");
             continue;
@@ -181,4 +182,101 @@ fn row_editor_caret_stays_above_keyboard() {
         a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
         a.check(&mut c, "줄 안 편집기의 커서가 자판에 가리지 않는다");
     }
+}
+
+/// 서식 줄의 자리와 글 칸 상태
+const BAR: &str = r#"(() => {
+  const f = document.querySelector('#fbar'), t = document.querySelector('form.iedit textarea[name=body]');
+  if (!f || f.hidden) return {shown: false};
+  const r = f.getBoundingClientRect(), bs = [...f.querySelectorAll('button')].map(b => b.getBoundingClientRect());
+  return {shown: true, top: r.top, bottom: r.bottom, n: bs.length, inside: bs.every(b => b.left >= 0 && b.right <= innerWidth && b.height >= 44 && b.width >= 44),
+    page: document.documentElement.scrollWidth, focus: document.activeElement === t};
+})()"#;
+
+/// 폰(390px)에서 자판이 올라오면 그 바로 위에 서식 줄이 붙고, 단추가 커서 줄의 표시를 바꾼다(2026-12-14)
+#[test]
+fn phone_format_bar_sits_above_keyboard() {
+    const PW: u32 = 390;
+    const PH: u32 = 844;
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": long_body()}));
+    let html = Web::start(board().set("/item?id=42", note).set("/links?id=42", no_links())).body("/item/42");
+    let mut c = Checks::new("browser_keyboard.rs");
+    let mut b = common::browser();
+    let mut p = b.page(View::new(PW, PH).phone(), |r: &Req| match r.pathname() {
+        "/item/42" => Answer::html(&html, ""),
+        "/edit" if r.method == "POST" => Answer::json(200, &json!({"ok": true, "item": {"id": 42, "version": 2}})),
+        "/edit" => Answer::json(200, &json!({"ok": true})),
+        _ => Answer::Abort,
+    });
+    p.init_script(FAKE_VV);
+    p.goto("http://engram.test/item/42");
+    p.wait_shown(".val.md [data-l]");
+    let mut a = Asserts::default();
+    a.eq(p.eval(BAR)["shown"].clone(), json!(false), "쓰기 전에는 서식 줄이 없다");
+    let pt = p.eval(
+        r#"(() => { const w = document.createTreeWalker(document.querySelector('.val.md'), NodeFilter.SHOW_TEXT); let n;
+  while ((n = w.nextNode()) && !n.data.includes('끝 문단')); n.parentElement.scrollIntoView({block: 'center'});
+  const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, 1); const b = r.getBoundingClientRect(); return [b.left + 1, b.top + b.height / 2]; })()"#,
+    );
+    tap_at(&mut p, pt[0].as_f64().unwrap_or(0.0), pt[1].as_f64().unwrap_or(0.0));
+    let ta = "form.iedit textarea[name=body]";
+    p.wait_shown(ta);
+    p.wait_for(&format!("document.activeElement === document.querySelector({ta:?})"));
+    let kb = 336.0;
+    let low = f64::from(PH) - kb;
+    p.eval(&format!("__kb({kb})"));
+    frames(&mut p);
+    let s = p.eval(BAR);
+    a.eq(s["shown"].clone(), json!(true), "글 칸에 쓰는 동안 서식 줄이 보인다");
+    a.ok((s["bottom"].as_f64().unwrap_or(0.0) - low).abs() <= 1.0, format!("서식 줄 아래 끝이 자판 위 끝이다 {} = {low}", s["bottom"]));
+    a.eq(s["n"].clone(), json!(8), "단추 8개");
+    a.eq(s["inside"].clone(), json!(true), "단추가 모두 화면 안이고 44px 이상이다");
+    a.eq(s["page"].clone(), json!(PW), "화면이 옆으로 밀리지 않는다");
+    let top = s["top"].as_f64().unwrap_or(0.0);
+    let y = p.eval(&caret_bottom(ta)).as_f64().unwrap_or(9999.0);
+    a.ok(y <= top + 1.0 && y > 0.0, format!("커서 줄이 서식 줄 위에 있다 {y} <= {top}"));
+
+    // 끝에 새 줄을 두고 단추를 손가락으로 누른다. 누를 때마다 마지막 줄을 본다
+    p.eval(&format!("(t => t.setSelectionRange(t.value.length, t.value.length))(document.querySelector({ta:?}))"));
+    p.press("Enter");
+    p.type_text("장보기");
+    frames(&mut p);
+    let tap = |p: &mut Page<'_>, label: &str| -> String {
+        let pt = p.eval(&format!(
+            "(() => {{ const r = document.querySelector('#fbar button[aria-label={label:?}]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()"
+        ));
+        tap_at(p, pt[0].as_f64().unwrap_or(0.0), pt[1].as_f64().unwrap_or(0.0));
+        frames(p);
+        p.eval(&format!("document.querySelector({ta:?}).value.split('\\n').pop()")).as_str().unwrap_or("").to_string()
+    };
+    a.eq(json!(tap(&mut p, "목록")), json!("- 장보기"), "목록");
+    a.eq(json!(tap(&mut p, "할 일 상자")), json!("- [ ] 장보기"), "체크");
+    a.eq(json!(tap(&mut p, "들여쓰기")), json!("  - [ ] 장보기"), "들여쓰기");
+    a.eq(json!(tap(&mut p, "내어쓰기")), json!("- [ ] 장보기"), "내어쓰기");
+    a.eq(json!(tap(&mut p, "제목")), json!("## 장보기"), "제목");
+    a.eq(json!(tap(&mut p, "제목")), json!("### 장보기"), "제목을 다시 누르면 한 단계 작게");
+    a.eq(json!(tap(&mut p, "제목")), json!("장보기"), "세 번째에 표시를 뗀다");
+    a.eq(p.eval(BAR)["focus"].clone(), json!(true), "단추를 눌러도 글 칸의 커서가 남는다");
+    a.eq(json!(tap(&mut p, "명령 고르기")), json!("/"), "「/」 는 글이 있는 줄이면 아랫줄에 넣는다");
+    p.wait_for("(m => !!m && !m.hidden)(document.querySelector('#cmenu'))");
+    let m = p
+        .eval("(() => { const m = document.querySelector('#cmenu'); return m && !m.hidden ? m.getBoundingClientRect().bottom : null; })()");
+    let top = p.eval(BAR)["top"].as_f64().unwrap_or(0.0);
+    a.ok(m.as_f64().is_some_and(|y| y <= top + 1.0), format!("명령 창이 열리고 서식 줄을 덮지 않는다 {m} <= {top}"));
+    p.press("Backspace");
+    a.eq(json!(tap(&mut p, "표 넣기")), json!("|  |  |"), "표는 빈 줄에 바로 넣는다");
+    a.ok(
+        p.eval(&format!("document.querySelector({ta:?}).value.endsWith('장보기\\n| 칸 | 칸 |\\n|---|---|\\n|  |  |')")) == json!(true),
+        "표 머리 줄과 구분 줄",
+    );
+    let y = p.eval(&caret_bottom(ta)).as_f64().unwrap_or(9999.0);
+    let top = p.eval(BAR)["top"].as_f64().unwrap_or(0.0);
+    a.ok(y <= top + 1.0 && y > 0.0, format!("넣은 뒤에도 커서 줄이 서식 줄 위에 있다 {y} <= {top}"));
+
+    p.blur(ta);
+    p.eval("__kb(0)");
+    frames(&mut p);
+    a.eq(p.eval(BAR)["shown"].clone(), json!(false), "칸을 벗어나면 서식 줄이 사라진다");
+    a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
+    a.check(&mut c, "폰 자판 위 서식 줄");
 }
