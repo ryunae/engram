@@ -41,7 +41,11 @@ fn run_tests_migrate() {
 
     let (rc1, out1) = mig(&db);
     let n_mig = n_migrations();
-    t.check_d(format!("M1 새 DB 에 이동 {n_mig}개 적용"), rc1 == 0 && out1.matches("적용 0").count() == n_mig, last_line(&out1));
+    t.check_d(
+        format!("M1 새 DB 에 이동 {n_mig}개 적용"),
+        rc1 == 0 && out1.lines().filter(|l| l.starts_with("적용 ")).count() == n_mig,
+        last_line(&out1),
+    );
     let (rc2, out2) = mig(&db);
     t.check("M2 다시 돌리면 0개(멱등)", rc2 == 0 && out2.contains("새로 적용 0개"));
     let real_sha = db.scalar("select sha256 from public.schema_migrations where version = 4").unwrap();
