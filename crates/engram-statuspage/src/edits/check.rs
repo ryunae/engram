@@ -130,6 +130,15 @@ pub(super) fn prop_value(v: &Value) -> F<Value> {
     }
 }
 
+/// 새 틀 항목의 칸 값들(tnew): 칸 이름마다 값 하나.
+pub(super) fn new_props(v: &Value) -> F<Value> {
+    let Value::Dict(d) = v else { return Err(Bad) };
+    if d.len() > 50 {
+        return Err(Bad);
+    }
+    d.iter().map(|(k, x)| Ok((label_of(&Value::str(k))?, prop_value(x)?))).collect::<F<_>>().map(Value::Dict)
+}
+
 pub(super) fn flag(v: &Value) -> F<Value> {
     if matches!(v, Value::Bool(_)) { Ok(v.clone()) } else { Err(Bad) }
 }

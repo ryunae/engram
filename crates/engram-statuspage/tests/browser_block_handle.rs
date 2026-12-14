@@ -3,11 +3,12 @@
 
 mod common;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use common::board::*;
 use common::with;
 use engram_testkit::browser::{Answer, Asserts, Page, Req, View};
+use engram_testkit::fake::Reply;
 use engram_testkit::{Checks, Value, json};
 
 const BODY: &str = "# 장보기\n\n첫 문단\n둘째 줄\n\n- 사과\n- 배\n\n## 메모\n\n끝 문단";
@@ -207,12 +208,11 @@ fn block_handle_moves_copies_deletes_and_retypes() {
         p.until("터치 저장 요청", |_| !sent.borrow().is_empty());
         a.eq(sent.borrow()[0]["body"].clone(), json!(want), format!("터치 {n}번 블록 {pick}"));
     }
-    // 저장하고 본문이 다시 그려져도 켜진 채다. 창의 「옮기기 끝」 으로 끄면 다시 쓰는 칸이 열린다
+    // 저장하고 본문이 다시 그려져도 켜진 채다. 창의 「옮기기 끝」 으로 끄면 다시 쓰는 칸이 열린다.
+    // 창은 저장 뒤에도 옮긴 블록 곁에 떠 있으므로(2026-12-15) 블록을 다시 누르지 않고 그 창에서 끈다
     p.wait_for("document.querySelector('form.iedit textarea[name=body]').sending !== 1");
     p.idle(300);
     a.eq(p.attr(".btog", "aria-pressed"), Some("true".to_owned()), "저장 뒤에도 켜져 있다");
-    let at = center(&mut p, &block(0));
-    tap_at(&mut p, at.0, at.1);
     p.wait_for("(m => !!m && !m.hidden)(document.querySelector('#bmenu'))");
     let at = center(&mut p, "document.querySelector('#bmenu li[data-k=off]')");
     tap_at(&mut p, at.0, at.1);
@@ -361,4 +361,188 @@ fn block_handle_works_again_after_a_failed_save() {
     );
     a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
     a.check(&mut c, "저장 실패 뒤 블록 손잡이");
+}
+
+/// 긴 글에서 폰으로 블록을 옮겨도 화면이 튀지 않는다(2026-12-15). 저장하고 본문을 다시 그린 뒤에도 옮긴 블록은 누르기 전과 같은 화면 높이에 있고,
+/// 창은 그 블록 곁에 다시 떠서 연달아 누를 수 있고, 쓰는 칸이나 다른 요소로 초점이 가지 않는다
+#[test]
+fn phone_block_move_keeps_the_block_where_it_was_on_screen() {
+    let join = |ps: &[String]| format!("# 긴 글\n\n{}", ps.join("\n\n"));
+    let mut ps: Vec<String> =
+        (1..=40).map(|i| if i % 4 == 0 { format!("문단 {i:02}\n둘째 줄\n셋째 줄") } else { format!("문단 {i:02}") }).collect();
+    // (블록 번호, 고를 글, 그 뒤 옮긴 블록의 번호). 블록 0 은 제목, k 는 k 번째 문단이다
+    let steps = [
+        (20, "아래로", Some(21)),
+        (21, "아래로", Some(22)),
+        (22, "위로", Some(21)),
+        (21, "복제", Some(21)),
+        (21, "할 일로 바꾸기", Some(21)),
+        (21, "지우기", None),
+    ];
+    let render = |body: &str| {
+        let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": body}));
+        Web::start(board().set("/item?id=42", note).set("/links?id=42", no_links())).body("/item/42")
+    };
+    let mut pages = vec![(join(&ps), render(&join(&ps)))];
+    for (n, pick, _) in steps {
+        let i = n - 1;
+        match pick {
+            "아래로" => ps.swap(i, i + 1),
+            "위로" => ps.swap(i, i - 1),
+            "복제" => ps.insert(i, ps[i].clone()),
+            "할 일로 바꾸기" => ps[i] = format!("- [ ] {}", ps[i]),
+            _ => drop(ps.remove(i)),
+        }
+        pages.push((join(&ps), render(&join(&ps))));
+    }
+    // 지운 뒤 21번 블록을 아래로 두 번 더 옮긴다(저장 중 연타, 그 뒤 이어 누르기)
+    for i in [20, 21] {
+        ps.swap(i, i + 1);
+        pages.push((join(&ps), render(&join(&ps))));
+    }
+    let now = RefCell::new(pages[0].1.clone());
+    let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+    let (hold, fail, version) = (Cell::new(false), Cell::new(false), Cell::new(1));
+    let mut c = Checks::new("browser_block_handle.rs");
+    let mut b = common::browser();
+    let mut p = b.page(View::new(390, 844).phone(), |r: &Req| match r.pathname() {
+        "/item/42" => Answer::html(&now.borrow(), ""),
+        "/edit" if r.method == "POST" => {
+            let got = r.json();
+            sent.borrow_mut().push(got.clone());
+            if fail.get() {
+                return Answer::json(500, &json!({"error": "internal"}));
+            }
+            if let Some((_, html)) = pages.iter().find(|(body, _)| got["body"] == json!(body)) {
+                *now.borrow_mut() = html.clone();
+            }
+            version.set(version.get() + 1);
+            let reply = Reply::json(200, &json!({"ok": true, "item": {"id": 42, "version": version.get(), "body": got["body"].clone()}}));
+            if hold.get() { Answer::Hold(reply) } else { Answer::Reply(reply) }
+        }
+        "/edit" => Answer::json(200, &json!({"ok": true})),
+        _ => Answer::Abort,
+    });
+    let block = |n: usize| format!("document.querySelectorAll('.val.md [data-l]')[{n}]");
+    const STATE: &str = r#"(() => { const a = document.activeElement, m = document.querySelector('#bmenu'), open = !!m && !m.hidden;
+  return {y: scrollY, active: a ? a.tagName + '.' + a.className : '', menu: open, typing: document.body.classList.contains('typing'),
+    body_hidden: document.querySelector('form.iedit textarea[name=body]').hidden, menu_top: open ? m.getBoundingClientRect().top : null,
+    menu_in: open && (r => r.top >= 0 && r.bottom <= innerHeight)(m.getBoundingClientRect())}; })()"#;
+    p.goto("http://engram.test/item/42");
+    p.wait_shown(".btog");
+    p.tap(".btog");
+    p.wait_for("document.querySelector('.btog').getAttribute('aria-pressed') === 'true'");
+    p.eval(&format!("scrollTo(0, scrollY + {}.getBoundingClientRect().top - 300)", block(20)));
+    p.idle(200);
+    let mut a = Asserts::default();
+    let top = |p: &mut Page<'_>, n: usize| p.eval(&format!("{}.getBoundingClientRect().top", block(n))).as_f64().unwrap();
+    let line = p.eval(&format!("parseFloat(getComputedStyle({}).lineHeight)", block(1))).as_f64().unwrap();
+    for (i, (n, pick, after)) in steps.into_iter().enumerate() {
+        sent.borrow_mut().clear();
+        // 첫 누름만 블록을 눌러 창을 연다. 그 뒤로는 다시 뜬 창을 그대로 쓴다(연달아 누르기)
+        if i == 0 {
+            let at = center(&mut p, &block(n));
+            tap_at(&mut p, at.0, at.1);
+        }
+        if i == 0 {
+            p.wait_for("(m => !!m && !m.hidden)(document.querySelector('#bmenu'))");
+        } else if p.eval(STATE)["menu"] != json!(true) {
+            a.ok(false, format!("{i} {pick}: 창이 떠 있지 않아 연달아 누를 수 없다"));
+            break;
+        }
+        let (was, before) = (top(&mut p, n), p.eval(STATE));
+        let text = p.eval(&format!("{}.textContent", block(n)));
+        let item = format!("[...document.querySelectorAll('#bmenu li:not([hidden])')].find(l => l.textContent === {pick:?})");
+        let at = center(&mut p, &item);
+        tap_at(&mut p, at.0, at.1);
+        if pick == "지우기" {
+            let at = center(&mut p, "document.querySelector('#bmenu li[data-k=del]')");
+            tap_at(&mut p, at.0, at.1);
+        }
+        p.until("터치 저장 요청", |_| !sent.borrow().is_empty());
+        a.eq(sent.borrow()[0]["body"].clone(), json!(pages[i + 1].0), format!("{i}: {n}번 블록 {pick} 저장"));
+        p.wait_for("document.querySelector('form.iedit textarea[name=body]').sending !== 1");
+        p.idle(600);
+        let s = p.eval(STATE);
+        a.eq(s["body_hidden"].clone(), json!(true), format!("{i} {pick}: 쓰는 칸이 열리지 않는다"));
+        a.eq(s["typing"].clone(), json!(false), format!("{i} {pick}: 자판이 열리는 칸에 초점이 없다"));
+        a.eq(p.attr(".btog", "aria-pressed"), Some("true".to_owned()), format!("{i} {pick}: 켜진 채다"));
+        let Some(m) = after else {
+            a.ok(
+                (s["y"].as_f64().unwrap() - before["y"].as_f64().unwrap()).abs() <= line,
+                format!("{i} {pick}: 화면이 그 자리다 ({} -> {})", before["y"], s["y"]),
+            );
+            a.eq(s["menu"].clone(), json!(false), format!("{i} {pick}: 지운 뒤에는 창이 없다"));
+            a.eq(
+                s["active"].as_str().unwrap_or("").starts_with("BODY"),
+                true,
+                format!("{i} {pick}: 초점이 다른 요소로 가지 않는다 ({})", s["active"]),
+            );
+            continue;
+        };
+        if pick != "할 일로 바꾸기" {
+            a.eq(p.eval(&format!("{}.textContent", block(m))), text, format!("{i} {pick}: {m}번이 옮긴 블록이다"));
+        }
+        let got = top(&mut p, m);
+        a.ok((got - was).abs() <= line, format!("{i} {pick}: 옮긴 블록이 같은 화면 높이에 있다 ({was} -> {got}, 한 줄 {line})"));
+        a.eq(s["menu"].clone(), json!(true), format!("{i} {pick}: 창이 다시 떠 있다"));
+        a.eq(s["menu_in"].clone(), json!(true), format!("{i} {pick}: 다시 뜬 창이 화면 안에 있다"));
+        a.eq(s["active"].clone(), before["active"].clone(), format!("{i} {pick}: 초점이 창에 그대로 있다"));
+        if let (Some(x), Some(y)) = (before["menu_top"].as_f64(), s["menu_top"].as_f64()) {
+            a.ok((x - y).abs() <= line * 4.0, format!("{i} {pick}: 창이 같은 자리 곁에 뜬다 ({x} -> {y})"));
+        }
+    }
+    // 저장하는 중에 또 눌러도(연타) 한 번만 저장한다. 답이 온 뒤 블록은 같은 화면 높이에, 창은 곁에 있다
+    const DOWN: &str = "[...document.querySelectorAll('#bmenu li:not([hidden])')].find(l => l.textContent === '아래로')";
+    const SAVED: &str = "document.querySelector('form.iedit textarea[name=body]').sending !== 1";
+    sent.borrow_mut().clear();
+    let at = center(&mut p, &block(21));
+    tap_at(&mut p, at.0, at.1);
+    p.wait_for("(m => !!m && !m.hidden)(document.querySelector('#bmenu'))");
+    let (was, text) = (top(&mut p, 21), p.eval(&format!("{}.textContent", block(21))));
+    hold.set(true);
+    let at = center(&mut p, DOWN);
+    tap_at(&mut p, at.0, at.1);
+    p.until("미룬 저장 요청", |p| p.held() == 1);
+    tap_at(&mut p, at.0, at.1);
+    tap_at(&mut p, at.0, at.1);
+    p.idle(200);
+    a.eq(json!(sent.borrow().len()), json!(1), "연타: 저장하는 중의 누름은 보내지 않는다");
+    a.eq(p.eval(STATE)["menu"].clone(), json!(true), "연타: 저장하는 중에도 창이 떠 있다");
+    hold.set(false);
+    p.release();
+    p.wait_for(SAVED);
+    p.idle(600);
+    let s = p.eval(STATE);
+    a.eq(json!(sent.borrow().len()), json!(1), "연타: 답이 온 뒤에도 한 번만 저장했다");
+    a.eq(sent.borrow()[0]["body"].clone(), json!(pages[steps.len() + 1].0), "연타: 한 칸만 내려갔다");
+    a.eq(p.eval(&format!("{}.textContent", block(22))), text.clone(), "연타: 22번이 옮긴 블록이다");
+    let got = top(&mut p, 22);
+    a.ok((got - was).abs() <= line, format!("연타: 옮긴 블록이 같은 화면 높이에 있다 ({was} -> {got}, 한 줄 {line})"));
+    a.eq(s["menu"].clone(), json!(true), "연타: 창이 다시 떠 있다");
+    a.eq(s["active"].clone(), json!("LI.bmi"), "연타: 초점이 창에 있다");
+    // 답이 온 뒤의 누름은 이어서 옮긴다
+    let at = center(&mut p, DOWN);
+    tap_at(&mut p, at.0, at.1);
+    p.until("이어 누른 저장 요청", |_| sent.borrow().len() == 2);
+    p.wait_for(SAVED);
+    p.idle(600);
+    a.eq(sent.borrow()[1]["body"].clone(), json!(pages[steps.len() + 2].0), "이어 누르기: 한 칸 더 내려갔다");
+    a.eq(p.eval(&format!("{}.textContent", block(23))), text, "이어 누르기: 23번이 옮긴 블록이다");
+    let got = top(&mut p, 23);
+    a.ok((got - was).abs() <= line, format!("이어 누르기: 옮긴 블록이 같은 화면 높이에 있다 ({was} -> {got}, 한 줄 {line})"));
+    a.eq(p.eval(STATE)["menu"].clone(), json!(true), "이어 누르기: 창이 다시 떠 있다");
+    // 저장이 실패하면 창을 닫는다(화면이 저장된 글과 달라 더 옮길 수 없다). 칸 아래 「다시 저장 / 취소」가 뜬다
+    fail.set(true);
+    sent.borrow_mut().clear();
+    let at = center(&mut p, DOWN);
+    tap_at(&mut p, at.0, at.1);
+    p.until("실패할 저장 요청", |_| !sent.borrow().is_empty());
+    p.wait_shown("form.iedit .fixes");
+    p.idle(600);
+    let s = p.eval(STATE);
+    a.eq(s["menu"].clone(), json!(false), "저장 실패: 창이 닫힌다");
+    a.eq(s["body_hidden"].clone(), json!(true), "저장 실패: 쓰는 칸이 열리지 않는다");
+    a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
+    a.check(&mut c, "폰 블록 옮기기 뒤 화면 위치");
 }

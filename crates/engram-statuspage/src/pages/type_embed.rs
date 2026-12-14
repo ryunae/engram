@@ -5,7 +5,9 @@
 
 use engram_core::json::Value;
 
-use super::type_table::{Addr, Look, TITLE, control, href, order, shown, view_board, view_cal, view_cards};
+use super::type_table::{
+    Addr, Look, TITLE, add_row, control, default_view, href, order, shown, view_board, view_cal, view_cards, view_word,
+};
 use super::{PAGE_ROWS, SAID};
 use crate::date::Date;
 use crate::v::{R, at, e, get, items, s_of, str_of};
@@ -137,15 +139,26 @@ fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
     };
     // 틀 항목 표(/types/items)의 주소와 같다
     let here = Addr { name, view: s.view, by, month: "", q: &s.q, sort, desc: s.desc && !sort.is_empty(), n: PAGE_ROWS, embed: true };
-    let full = e(&href(Addr { embed: false, ..here }));
+    // 전체 보기는 본문에 적은 보기 그대로 연다(틀의 기본 보기가 표가 아니면 표를 `table` 로 적는다)
+    let full = e(&href(Addr { embed: false, view: view_word(s.view, default_view(data).0), ..here }));
     let head = format!(r#"{NAME}<a href="{full}">{}</a> <span>{}</span></p>"#, e(name), list.len());
+    let refs: Vec<&Value> = all.iter().collect();
+    let ths: String =
+        std::iter::once("제목").chain(defs.iter().map(|d| label(d))).map(|l| format!(r#"<th scope="col">{}</th>"#, e(l))).collect();
+    // 「+ 새 항목」 줄은 표 보기에만 있다. 본문에 적은 칸만 보이므로, 안 보이는 꼭 채울 칸은 그 줄이 따로 묻는다
+    let add = if s.view.is_empty() { add_row(at(data, "type")?, &defs, &refs)? } else { String::new() };
     if list.is_empty() {
         let none =
             if needle.is_empty() { "이 틀을 쓰는 항목이 아직 없어요." } else { "찾는 말에 맞는 항목이 없어요." };
-        return Ok(format!(r#"{head}<p class="m">{none}</p>"#));
+        let empty = if add.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r#"<section class="tview">{SAID}<div class="scroll"><table class="ttable"><thead><tr>{ths}</tr></thead>{add}</table></div></section>"#
+            )
+        };
+        return Ok(format!(r#"{head}<p class="m">{none}</p>{empty}"#));
     }
-    let ths: String =
-        std::iter::once("제목").chain(defs.iter().map(|d| label(d))).map(|l| format!(r#"<th scope="col">{}</th>"#, e(l))).collect();
     let mut body = String::new();
     for it in list.iter().take(s.rows) {
         let (title, id) = (str_of(at(it, "title")?), str_of(at(it, "id")?));
@@ -168,7 +181,6 @@ fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
     } else {
         String::new()
     };
-    let refs: Vec<&Value> = all.iter().collect();
     let part = &list[..list.len().min(s.rows)];
     let drawn = match s.view {
         "board" => view_board(part, &refs, &defs, here)?,
@@ -184,7 +196,7 @@ fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
         return Ok(format!(r#"{head}<section class="tview">{SAID}{drawn}</section>{more}"#));
     }
     Ok(format!(
-        r#"{head}<section class="tview">{SAID}<div class="scroll"><table class="ttable"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table></div></section>{more}"#
+        r#"{head}<section class="tview">{SAID}<div class="scroll"><table class="ttable"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody>{add}</table></div></section>{more}"#
     ))
 }
 
@@ -357,6 +369,33 @@ mod tests {
         assert!(out.contains("2개 가운데 1개예요."), "{out}");
         // 모르는 보기는 표
         assert!(page("> [!type] 독서\n> 보기: 지도", false).0.contains("<table"));
+    }
+
+    /// 노트 안 표에도 「+ 새 항목」 줄이 있다. 본문에 적은 칸만 보이므로 안 보이는 꼭 채울 칸은 제목 칸 안에서 묻는다.
+    #[test]
+    fn add_row_asks_hidden_required_columns() {
+        let (out, _) = page("> [!type] 독서\n> 칸: 쪽", true);
+        assert!(
+            out.contains(r#"</tbody><tfoot><tr class="tnew" data-type="독서" data-kind="note">"#) && !out.contains(" name=\""),
+            "{out}"
+        );
+        assert!(out.contains(r#"<td data-th="쪽"><input inputmode="decimal" data-n="쪽""#) && !out.contains("<label>"), "{out}");
+        assert_eq!(ids(&out), ["3", "2", "1"]);
+        for view in ["보드", "카드", "달력"] {
+            assert!(!page(&format!("> [!type] 독서\n> 보기: {view}"), false).0.contains("tnew"), "{view}");
+        }
+        let d = json::loads(
+            r#"{"type": {"name": "독서", "kind": "note", "version": 1, "props": [
+                 {"name": "state", "label": "상태", "format": "select", "options": ["읽는 중"], "required": true},
+                 {"name": "쪽", "format": "number", "required": true}, {"name": "책", "format": "ref", "required": true}]},
+               "total": 0, "items": []}"#,
+        )
+        .unwrap();
+        let s = Slot { name: "독서".to_owned(), cols: vec!["쪽".to_owned()], rows: ROWS, ..Slot::default() };
+        let out = embed(&d, &s, Date::new(2026, 12, 15).unwrap()).unwrap();
+        // 빈 표에도 줄이 있고, 안 보이는 꼭 채울 칸(상태)만 따로 묻는다. 보이는 칸(쪽)과 입력이 없는 연결 칸(책)은 묻지 않는다
+        assert!(out.contains("아직 없어요.</p><section class=\"tview\">") && out.contains("</thead><tfoot>"), "{out}");
+        assert!(out.contains(r#"<label>상태 <select data-n="state""#) && out.matches("<label>").count() == 1, "{out}");
     }
 
     #[test]

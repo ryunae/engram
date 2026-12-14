@@ -1,15 +1,18 @@
 //! 틀 항목 표(/types/items?type=이름). 줄은 그 틀을 쓰는 항목, 칸은 틀의 속성이다.
 //! 정렬과 거르기는 주소(`sort`, `desc`, `q`)로 하고 서버가 그린다. 칸은 그 자리에서 고친다(edit.js 의 tcell, /edit 의 cell).
+//! 주소에 `view` 가 없으면 틀에 정해 둔 기본 보기(`default_view`, 「이 보기를 기본으로」 단추가 정한다)로 연다.
 //! 같은 줄들을 주소의 `view` 로 바꿔 본다: 표(기본), 보드(`board`, 고르기 칸으로 묶음), 카드(`cards`), 달력(`cal`, 날짜 칸으로 놓음).
 
 use std::cmp::Ordering;
 
+use engram_core::ROUTINE;
 use engram_core::json::Value;
 use engram_core::py::urlencode;
 
 use super::calendar::{cal_bounds, month_shift};
 use super::{PAGE_ROWS, SAID, icon, page_head_with, plus, weekday_of};
 use crate::date::Date;
+use crate::edits::MS_TYPE;
 use crate::v::{R, at, e, get, items, s_of, str_of};
 
 /// API 가 한 번에 주는 줄 수(`GET /type/items` 의 limit 꼭대기).
@@ -48,7 +51,7 @@ pub(super) fn order(a: &str, b: &str, number: bool, desc: bool) -> Ordering {
     if desc { by.reverse() } else { by }
 }
 
-/// 보기. 주소의 `view`(모르는 말이면 표), `by`(보드는 묶는 칸, 달력은 날짜 칸. 없거나 틀리면 첫 칸), `month`(달력의 달, 없으면 이번 달).
+/// 보기. 주소의 `view`(없으면 틀의 기본 보기, `table` 이나 모르는 말이면 표), `by`(보드는 묶는 칸, 달력은 날짜 칸. 없거나 틀리면 첫 칸), `month`(달력의 달, 없으면 이번 달).
 #[derive(Clone, Copy)]
 pub struct Look<'a> {
     pub view: &'a str,
@@ -58,6 +61,21 @@ pub struct Look<'a> {
 }
 
 const VIEWS: [(&str, &str); 4] = [("", "표"), ("board", "보드"), ("cards", "카드"), ("cal", "달력")];
+
+/// 틀에 정해 둔 기본 보기와 그 묶는 칸·날짜 칸(`GET /type/items` 의 `type.view`). 정한 적 없으면 표(`""`)다.
+pub(super) fn default_view(data: &Value) -> (&'static str, &str) {
+    let Ok(v) = get(data, "type").and_then(|t| get(t, "view")) else { return ("", "") };
+    let word = |k: &str| match get(v, k) {
+        Ok(Value::Str(s)) => s.as_str(),
+        _ => "",
+    };
+    (VIEWS.iter().map(|x| x.0).find(|x| *x == word("view")).unwrap_or(""), word("by"))
+}
+
+/// 주소에 적는 보기 말. 기본 보기가 표가 아닌 틀에서는 표를 `table` 로 적어야 표로 열린다.
+pub(super) fn view_word(view: &'static str, default: &str) -> &'static str {
+    if view.is_empty() && !default.is_empty() { "table" } else { view }
+}
 
 /// 이 화면의 주소. 빈 값과 기본값은 주소에 적지 않는다.
 #[derive(Clone, Copy)]
@@ -294,9 +312,41 @@ pub(super) fn control(def: &Value, now: Option<&Value>, label: &str) -> R<String
     })
 }
 
+/// 표 맨 아래 「+ 새 항목」 줄(`tfoot`). 제목을 적고 엔터를 치면 그 틀의 항목을 만든다(edit.js 의 tnew, /edit 의 tnew).
+/// `shown` 은 표에 보이는 칸, `all` 은 틀의 칸 전부다. 보이지 않는데 꼭 채워야 하는 칸과, 일정 틀의 날짜는 제목 칸 안에서 같이 묻는다.
+/// 칸은 본문 폼의 칸과 섞이지 않게 늘 `data-n` 을 쓴다. 프로젝트 틀과 제 화면이 따로 있는 틀(루틴, 원고 글)은 줄을 내지 않는다.
+pub(super) fn add_row(typ: &Value, shown: &[&Value], all: &[&Value]) -> R<String> {
+    let (name, kind) = (s_of(at(typ, "name")?)?, get(typ, "kind").map(str_of).unwrap_or_default());
+    if !["note", "task", "event"].contains(&kind.as_str()) || name == ROUTINE || name == MS_TYPE {
+        return Ok(String::new());
+    }
+    let blank =
+        |d: &Value| Ok::<_, crate::v::Stop>(control(d, None, &format!("새 항목 {}", label_of(d)))?.replacen(" name=\"", " data-n=\"", 1));
+    let mut asks = String::new();
+    if kind == "event" {
+        asks += r#"<label>날짜 <input type="date" data-new="day" aria-label="새 항목 날짜"></label>"#;
+    }
+    for d in all.iter().filter(|d| get(d, "required").is_ok_and(|r| matches!(r, Value::Bool(true)))) {
+        let input = blank(d)?;
+        // 연결 칸처럼 입력이 없는 칸은 여기서 채우지 못한다
+        if !shown.iter().any(|s| std::ptr::eq(*s, *d)) && input.starts_with('<') {
+            asks += &format!("<label>{} {input}</label>", e(label_of(d)));
+        }
+    }
+    let mut tds = String::new();
+    for d in shown {
+        tds += &format!(r#"<td data-th="{}">{}</td>"#, e(label_of(d)), blank(d)?);
+    }
+    Ok(format!(
+        r#"<tfoot><tr class="tnew" data-type="{}" data-kind="{kind}"><td data-th="새 항목"><span class="tnewt"><input data-new="title" placeholder="+ 새 항목" aria-label="새 항목 제목" maxlength="200" enterkeyhint="done">{asks}<button type="button" class="tadd">더하기</button></span></td>{tds}</tr></tfoot>"#,
+        e(name)
+    ))
+}
+
 /// `data` 는 `GET /type/items`(없는 틀이면 `Null`), `types` 는 `GET /types`. `rows` 는 보일 줄 수다.
 pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, rows: usize, look: &Look<'_>) -> R<String> {
-    let view = VIEWS.iter().map(|v| v.0).find(|v| *v == look.view).unwrap_or("");
+    let (dview, dby) = default_view(data);
+    let view = if look.view.is_empty() { dview } else { VIEWS.iter().map(|v| v.0).find(|v| *v == look.view).unwrap_or("") };
     let name = match data {
         Value::Null => "",
         d => s_of(at(at(d, "type")?, "name")?)?,
@@ -307,7 +357,8 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         chips += &format!(
             r#"<a class="chip{}" href="{}">{}</a>"#,
             if n == name { " on" } else { "" },
-            e(&href(Addr { name: n, view, by: "", month: "", q: "", sort: "", desc: false, n: PAGE_ROWS, embed: false })),
+            // 다른 틀은 그 틀의 기본 보기로 연다
+            e(&href(Addr { name: n, view: "", by: "", month: "", q: "", sort: "", desc: false, n: PAGE_ROWS, embed: false })),
             e(n)
         );
     }
@@ -342,14 +393,17 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
     }
     let month = look.month.map(|m| m.iso()[..7].to_owned()).unwrap_or_default();
     // 묶는 칸·날짜 칸은 그 보기가 받는 것만 남긴다(주소의 엉뚱한 by 가 링크와 숨긴 칸에 따라다니지 않게)
+    // 주소에 by 가 없고 기본 보기로 보는 중이면 기본 보기에 정해 둔 칸이다
+    let asked = if look.by.is_empty() && view == dview { dby } else { look.by };
     let by_is =
-        |f: &str| defs.iter().any(|d| get(d, "name").is_ok_and(|n| str_of(n) == look.by) && get(d, "format").is_ok_and(|x| str_of(x) == f));
+        |f: &str| defs.iter().any(|d| get(d, "name").is_ok_and(|n| str_of(n) == asked) && get(d, "format").is_ok_and(|x| str_of(x) == f));
     let by = match view {
-        "board" if by_is("select") => look.by,
-        "cal" if look.by == TITLE || by_is("date") => look.by,
+        "board" if by_is("select") => asked,
+        "cal" if asked == TITLE || by_is("date") => asked,
         _ => "",
     };
-    let here = Addr { name, view, by, month: &month, q, sort, desc: desc && !sort.is_empty(), n: rows, embed: false };
+    let here =
+        Addr { name, view: view_word(view, dview), by, month: &month, q, sort, desc: desc && !sort.is_empty(), n: rows, embed: false };
     let refs: Vec<&Value> = defs.iter().collect();
     let total = str_of(at(data, "total")?);
     let fetched = items(at(data, "items")?)?.len();
@@ -400,16 +454,22 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         String::new()
     };
     let hidden: String =
-        [("type", name), ("view", view), ("by", by), ("month", &month), ("sort", sort), ("desc", if here.desc { "1" } else { "" })]
+        [("type", name), ("view", here.view), ("by", by), ("month", &month), ("sort", sort), ("desc", if here.desc { "1" } else { "" })]
             .iter()
             .filter(|(_, v)| !v.is_empty())
             .map(|(k, v)| format!(r#"<input type="hidden" name="{k}" value="{}">"#, e(v)))
             .collect();
+    let add = if view.is_empty() { add_row(at(data, "type")?, &refs, &refs)? } else { String::new() };
     let table = if list.is_empty() {
-        format!(
-            r#"<p class="m">{}</p>"#,
-            if needle.is_empty() { "이 틀을 쓰는 항목이 아직 없어요." } else { "찾는 말에 맞는 항목이 없어요." }
-        )
+        let none =
+            if needle.is_empty() { "이 틀을 쓰는 항목이 아직 없어요." } else { "찾는 말에 맞는 항목이 없어요." };
+        // 빈 표에서도 첫 항목을 더할 수 있게 머리 줄과 「+ 새 항목」 줄은 남긴다
+        let empty = if add.is_empty() {
+            String::new()
+        } else {
+            format!(r#"<div class="scroll"><table class="ttable"><thead><tr>{head}</tr></thead>{add}</table></div>"#)
+        };
+        format!(r#"<p class="m">{none}</p>{empty}"#)
     } else {
         let part = &list[..list.len().min(rows)];
         match view {
@@ -417,7 +477,7 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
             "cards" => view_cards(part, &refs)? + &more,
             "cal" => view_cal(&list, &refs, look, here)?,
             _ => format!(
-                r#"<div class="scroll"><table class="ttable"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>{more}"#
+                r#"<div class="scroll"><table class="ttable"><thead><tr>{head}</tr></thead><tbody>{body}</tbody>{add}</table></div>{more}"#
             ),
         }
     };
@@ -427,7 +487,7 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
             format!(
                 r#"<a class="calt{}" href="{}"{}>{word}</a>"#,
                 if *v == view { " on" } else { "" },
-                e(&href(Addr { view: v, by: "", month: "", ..here })),
+                e(&href(Addr { view: view_word(v, dview), by: "", month: "", ..here })),
                 if *v == view { r#" aria-current="page""# } else { "" }
             )
         })
@@ -437,10 +497,32 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
             r#" 카드의 고르기를 바꾸면 그 줄기로 옮겨요.<span class="tdrag"> 마우스로 끌어 옮기거나, 카드 안에서 Alt+Shift+좌우 화살표를 눌러도 돼요.</span>"#
         }
         "cards" | "cal" => "",
-        _ => " 칸을 고치면 바로 저장돼요.",
+        _ if add.is_empty() => " 칸을 고치면 바로 저장돼요.",
+        _ => " 칸을 고치면 바로 저장돼요. 맨 아래 줄에 제목을 적고 엔터를 치면 새 항목이 생겨요.",
     };
+    // 지금 보기(와 묶는 칸·날짜 칸)가 기본 보기와 다르면 기본으로 정하는 단추를 낸다. edit.js 의 form.tact 가 `/types/act` 로 보낸다
+    // 칸을 적지 않은 것과 그때 실제로 열리는 첫 칸(view_board, view_cal 이 고르는 칸)은 같은 보기다
+    let first =
+        |f: &str| defs.iter().find(|d| get(d, "format").is_ok_and(|x| str_of(x) == f)).and_then(|d| get(d, "name").ok()).map(str_of);
+    let real = |b: &str| match (view, b) {
+        ("board", "") => first("select").unwrap_or_default(),
+        ("cal", "") => first("date").unwrap_or_else(|| TITLE.to_owned()),
+        ("board" | "cal", b) => b.to_owned(),
+        _ => String::new(),
+    };
+    let same = view == dview && real(by) == real(dby);
+    let keep = if same {
+        String::new()
+    } else {
+        format!(
+            r#"<form class="tact tdef" data-op="view"><input type="hidden" name="type" value="{}"><input type="hidden" name="view" value="{view}"><input type="hidden" name="by" value="{}"><button>이 보기를 기본으로</button>{SAID}</form>"#,
+            e(name),
+            e(by)
+        )
+    };
+    let kept = if same && !dview.is_empty() { " 이 틀의 기본 보기예요." } else { "" };
     Ok(format!(
-        r#"{}{picks}<section class="tview"><div class="tbar"><p class="calts tviews" role="group" aria-label="보기">{tabs}</p><form method="get" action="/types/items">{hidden}<input type="search" name="q" value="{}" maxlength="200" placeholder="이 표에서 찾기" aria-label="이 표에서 찾기"></form></div><p class="m">{count}.{capped}{hint}</p>{SAID}{table}</section>"#,
+        r#"{}{picks}<section class="tview"><div class="tbar"><p class="calts tviews" role="group" aria-label="보기">{tabs}</p><form method="get" action="/types/items">{hidden}<input type="search" name="q" value="{}" maxlength="200" placeholder="이 표에서 찾기" aria-label="이 표에서 찾기"></form></div><p class="m">{count}.{capped}{hint}{kept}</p>{SAID}{keep}{table}</section>"#,
         page_head_with(name, ""),
         e(q)
     ))
@@ -505,6 +587,68 @@ mod tests {
         assert_eq!(ids(&cut), ["3", "2"]);
         assert!(cut.contains("3개 가운데 2개"), "{cut}");
         assert!(type_table(&Value::Null, &types, "", "", false, 50, &look("", "", None)).unwrap().contains("틀을 고르면"));
+    }
+
+    /// 틀에 정해 둔 기본 보기: 주소에 view 가 없으면 그 보기와 그 칸으로 열고, 다른 보기에서만 「이 보기를 기본으로」가 나온다.
+    #[test]
+    fn opens_the_default_view_of_the_type() {
+        let types = json::loads(r#"[{"name": "독서"}, {"name": "영화"}]"#).unwrap();
+        let with = |view: &str| {
+            json::loads(&format!(
+                r#"{{"type": {{"name": "독서", "kind": "note", "version": 1, "view": {view}, "props": [
+                     {{"name": "state", "format": "select", "options": ["가"]}}, {{"name": "결", "format": "select", "options": ["나"]}},
+                     {{"name": "읽은 날", "format": "date"}}]}},
+                   "total": 1, "items": [{{"id": 1, "title": "다", "version": 5, "day": "2026-12-15", "props": {{"결": "나"}}}}]}}"#
+            ))
+            .unwrap()
+        };
+        let draw = |d: &Value, view, by| type_table(d, &types, "", "", false, 50, &look(view, by, None)).unwrap();
+        let keep = |view: &str, by: &str| {
+            format!(
+                r#"data-op="view"><input type="hidden" name="type" value="독서"><input type="hidden" name="view" value="{view}"><input type="hidden" name="by" value="{by}"><button>이 보기를 기본으로</button>"#
+            )
+        };
+        // 정한 적 없는 틀({}): 표가 기본이라 표에는 단추가 없고, 다른 보기에는 있다
+        let none = with("{}");
+        let table = draw(&none, "", "");
+        assert!(table.contains("<table") && !table.contains("기본으로") && !table.contains("기본 보기예요"), "{table}");
+        assert!(draw(&none, "board", "결").contains(&keep("board", "결")));
+        assert!(draw(&none, "cards", "").contains(&keep("cards", "")));
+
+        // 보드·결 로 정한 틀: 주소에 view 가 없으면 그 보드다. 링크와 찾기 칸은 그 보기를 적어 다닌다
+        let kept = with(r#"{"view": "board", "by": "결"}"#);
+        let board = draw(&kept, "", "");
+        assert!(
+            board.contains(r#"<a class="calt on" href="/types/items?type=%EB%8F%85%EC%84%9C&amp;view=board" aria-current="page">보드</a>"#),
+            "{board}"
+        );
+        assert!(
+            board.contains(r#"<a class="chip on" href="/types/items?type=%EB%8F%85%EC%84%9C&amp;view=board&amp;by=%EA%B2%B0">결</a>"#),
+            "{board}"
+        );
+        assert!(board.contains(r#"name="view" value="board"><input type="hidden" name="by" value="결">"#), "{board}");
+        assert!(board.contains("이 틀의 기본 보기예요.") && !board.contains("기본으로"), "{board}");
+        // 표는 table 로 적어야 표로 열린다. 거기서 누르면 표가 기본이 된다
+        assert!(board.contains(r#"href="/types/items?type=%EB%8F%85%EC%84%9C&amp;view=table">표</a>"#), "{board}");
+        let table = draw(&kept, "table", "");
+        assert!(table.contains("<table") && table.contains(&keep("", "")) && table.contains(r#"name="view" value="table""#), "{table}");
+        assert!(table.contains(r#"<a href="/types/items?type=%EB%8F%85%EC%84%9C&amp;view=table&amp;sort=state">"#), "{table}");
+        // 같은 보기라도 묶는 칸이 다르면 단추가 나온다. 다른 보기에는 기본 보기의 칸이 따라가지 않는다
+        assert!(draw(&kept, "board", "state").contains(&keep("board", "state")));
+        let cal = draw(&kept, "cal", "");
+        assert!(cal.contains(&keep("cal", "")) && !cal.contains("by=%EA%B2%B0"), "{cal}");
+        // 칸 없이 정한 보드는 첫 고르기 칸(state)이다. 그 칸을 주소에 적어도 같은 보기고, 칸을 적어 정한 것도 마찬가지다
+        let loose = with(r#"{"view": "board", "by": ""}"#);
+        assert!(draw(&loose, "board", "state").contains("이 틀의 기본 보기예요."));
+        assert!(draw(&loose, "", "결").contains(&keep("board", "결")));
+        assert!(draw(&with(r#"{"view": "board", "by": "state"}"#), "board", "").contains("이 틀의 기본 보기예요."));
+        let cal = with(r#"{"view": "cal", "by": ""}"#);
+        assert!(draw(&cal, "cal", "읽은 날").contains("이 틀의 기본 보기예요.") && draw(&cal, "cal", ".").contains(&keep("cal", ".")));
+        // 다른 틀로 가는 링크는 보기를 적지 않는다(그 틀의 기본 보기로 열린다)
+        assert!(board.contains(r#"<a class="chip" href="/types/items?type=%EC%98%81%ED%99%94">영화</a>"#), "{board}");
+        // 기본 보기의 칸이 없어졌으면 첫 칸으로 열고 단추를 다시 낸다. 모르는 보기 말은 표다
+        assert!(draw(&with(r#"{"view": "board", "by": "없는 칸"}"#), "", "").contains(&keep("board", "")));
+        assert!(draw(&with(r#"{"view": "nope", "by": 3}"#), "", "").contains("<table"));
     }
 
     /// 같은 줄들을 보드·카드·달력으로 본다. 보기와 묶는 칸은 주소에 남는다.
@@ -592,6 +736,48 @@ mod tests {
         );
     }
 
+    /// 표 맨 아래 「+ 새 항목」 줄: 표 보기에만, 만들 수 있는 틀에만 있다. 빈 표에도 남는다.
+    #[test]
+    fn add_row_sits_under_the_table() {
+        let types = json::loads("[]").unwrap();
+        let plain = type_table(&data(), &types, "", "", false, 50, &look("", "", None)).unwrap();
+        assert!(
+            plain.contains(r#"</tbody><tfoot><tr class="tnew" data-type="독서" data-kind="note"><td data-th="새 항목"><span class="tnewt"><input data-new="title" placeholder="+ 새 항목""#),
+            "{plain}"
+        );
+        // 칸은 name 없이 data-n 이고(칸 고치기와 섞이지 않게), 연결 칸은 빈 칸이다
+        assert!(
+            plain.contains(r#"<td data-th="상태"><select data-n="state" data-f="select" data-was="" aria-label="새 항목 상태">"#)
+                && plain.contains(r#"<td data-th="책"></td></tr></tfoot>"#),
+            "{plain}"
+        );
+        assert_eq!(ids(&plain), ["3", "2", "1"], "항목 줄 수는 그대로");
+        for view in ["board", "cards", "cal"] {
+            assert!(!type_table(&data(), &types, "", "", false, 50, &look(view, "", None)).unwrap().contains("tnew"), "{view}");
+        }
+        let of = |head: &str, items: &str| {
+            let d = json::loads(&format!(r#"{{"type": {{{head}, "version": 1}}, "total": 0, "items": [{items}]}}"#)).unwrap();
+            type_table(&d, &types, "", "", false, 50, &look("", "", None)).unwrap()
+        };
+        // 빈 표: 안내문 아래에 머리 줄과 더하는 줄
+        let empty = of(r#""name": "독서", "kind": "note", "props": [{"name": "쪽", "format": "number"}]"#, "");
+        assert!(
+            empty.contains("아직 없어요.</p><div class=\"scroll\"><table class=\"ttable\"><thead>") && empty.contains("</thead><tfoot>"),
+            "{empty}"
+        );
+        // 일정 틀은 날짜를 같이 묻는다
+        let event = of(r#""name": "모임", "kind": "event", "props": []"#, "");
+        assert!(event.contains(r#"data-kind="event""#) && event.contains(r#"<label>날짜 <input type="date" data-new="day""#), "{event}");
+        // 프로젝트 틀과 제 화면이 있는 틀은 줄이 없다
+        for head in [
+            r#""name": "거래처", "kind": "project", "props": []"#,
+            r#""name": "루틴", "kind": "note", "props": []"#,
+            r#""name": "원고 글", "kind": "note", "props": []"#,
+        ] {
+            assert!(!of(head, r#"{"id": 1, "title": "가", "version": 1, "props": {}}"#).contains("tnew"), "{head}");
+        }
+    }
+
     /// 글 칸에 숫자와 글자가 섞여도 차례가 돌지 않는다(값을 보고 숫자로 재면 "10" < "1a" < "2" < "10").
     #[test]
     fn mixed_text_values_sort_in_one_order() {
@@ -622,7 +808,9 @@ mod tests {
         ))
         .unwrap();
         let html = type_table(&d, &json::loads("[]").unwrap(), "", "메모", false, 100, &look("", "", None)).unwrap();
-        let got: Vec<&str> = html.split(r#"data-f="text" data-was=""#).skip(1).map(|s| s.split('"').next().unwrap()).collect();
+        // 항목 줄만 본다(맨 아래 「+ 새 항목」 줄의 빈 칸은 뺀다)
+        let rows_html = html.split("<tfoot>").next().unwrap();
+        let got: Vec<&str> = rows_html.split(r#"data-f="text" data-was=""#).skip(1).map(|s| s.split('"').next().unwrap()).collect();
         let mut want: Vec<&str> = (0..60).map(|i| vals[i % vals.len()]).collect();
         want.sort_by_key(|v| (v.is_empty(), v.to_lowercase()));
         assert_eq!(got, want);

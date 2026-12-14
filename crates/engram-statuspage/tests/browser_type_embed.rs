@@ -229,3 +229,68 @@ fn type_views_in_a_note_fit_and_move_cards() {
         a.check(&mut c, format!("{at}: 노트 안 틀 보기"));
     }
 }
+
+const ADD: &str = "# 책장\n\n> [!type] 독서\n> 칸: 쪽, 갈래\n\n끝 문단";
+
+/// 노트 안 틀 표의 「+ 새 항목」 줄(2026-12-15): 엔터를 치면 그 틀의 항목을 만든다(`/edit` 의 tnew). 본문에 적은 칸만 보이므로
+/// 안 보이는 꼭 채울 칸(상태)은 제목 옆에서 묻는다. 노트 본문 폼은 보내지 않고 쓰는 칸도 열리지 않는다.
+#[test]
+fn type_table_in_a_note_adds_an_item() {
+    let mut frame = data();
+    frame["type"]["props"][0]["required"] = json!(true);
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": ADD}));
+    let html = Web::start(
+        board().set("/item?id=42", note).set("/links?id=42", no_links()).set("/type/items?type=%EB%8F%85%EC%84%9C&limit=1000", frame),
+    )
+    .body("/item/42");
+    let mut c = Checks::new("browser_type_embed.rs");
+    let mut b = common::browser();
+    for (view, at, phone) in [(View::new(1280, 800), "1280", false), (View::new(390, 844).phone(), "390", true)] {
+        let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/item/42" => Answer::html(&html, ""),
+            "/edit" if r.method == "POST" => {
+                sent.borrow_mut().push(r.json());
+                Answer::json(200, &json!({"ok": true, "item": {"id": 99, "version": 1}}))
+            }
+            "/edit" => Answer::json(200, &json!({"ok": true})),
+            _ => Answer::Abort,
+        });
+        p.goto("https://engram.test/item/42");
+        p.wait_shown(".val.md table.ttable tfoot tr.tnew input[data-new=title]");
+        let mut a = Asserts::default();
+        let seen = p.eval(
+            r#"(() => { const boxes = [...document.querySelectorAll('.val.md tr.tnew input, .val.md tr.tnew select, .val.md tr.tnew button')].map(x => x.getBoundingClientRect());
+  return {page: document.documentElement.scrollWidth - innerWidth, n: boxes.length,
+          out: [...document.querySelectorAll('main *')].filter(x => { const r = x.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1) && !x.closest('.scroll'); }).length,
+          inside: boxes.every(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth), low: Math.min(...boxes.map(r => Math.round(r.height))),
+          asks: [...document.querySelectorAll('.val.md tr.tnew label')].map(x => x.textContent.trim().split(' ')[0])}; })()"#,
+        );
+        a.ok(seen["page"].as_i64().unwrap_or(1) <= 0, format!("{at}: 쪽이 가로로 넘치지 않는다 {}", seen["page"]));
+        a.eq(seen["out"].clone(), json!(0), format!("{at}: 화면 밖으로 밀린 요소 없음"));
+        a.eq(seen["asks"].clone(), json!(["상태"]), format!("{at}: 안 보이는 꼭 채울 칸만 따로 묻는다"));
+        a.eq(seen["n"].clone(), json!(5), format!("{at}: 제목, 상태, 단추, 쪽, 갈래"));
+        if phone {
+            a.eq(seen["inside"].clone(), json!(true), format!("{at}: 더하는 줄이 화면 폭 안"));
+            a.ok(seen["low"].as_i64().unwrap_or(0) >= 44, format!("{at}: 누르는 곳 44px 이상 {}", seen["low"]));
+        }
+        p.eval("document.querySelector('.val.md tr.tnew').scrollIntoView({block: 'center'})");
+        p.eval(r#"(() => { const s = document.querySelector('.val.md tr.tnew select[data-n=state]'); s.value = '읽는 중'; s.dispatchEvent(new Event('change', {bubbles: true})); window.before = 1; })()"#);
+        p.fill(".val.md tr.tnew [data-n='쪽']", "300");
+        p.fill(".val.md tr.tnew [data-new=title]", "새로 산 책");
+        shot(&mut p, &format!("embed-add-{at}"));
+        p.press("Enter");
+        p.wait_for("window.before === undefined && /'새로 산 책' 항목을 추가했어요/.test(document.querySelector('.bx-type .tview .said')?.textContent || '')");
+        let mut rest = sent.borrow().first().cloned().unwrap_or(json!({}));
+        rest.as_object_mut().map(|o| o.remove("request_id"));
+        a.eq(
+            (rest, sent.borrow().len()),
+            (json!({"op": "tnew", "type": "독서", "kind": "note", "title": "새로 산 책", "props": {"state": "읽는 중", "쪽": 300}}), 1),
+            format!("{at}: 보낸 것은 새 항목 하나(본문 폼과 칸 고치기는 안 간다)"),
+        );
+        a.eq(p.eval("document.querySelector('.val.md').hidden"), json!(false), format!("{at}: 본문 쓰는 칸은 안 열린다"));
+        shot(&mut p, &format!("embed-add-{at}-done"));
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 노트 안 틀 표의 새 항목 줄"));
+    }
+}

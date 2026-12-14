@@ -271,6 +271,15 @@ impl App {
         Ok(Value::dict([("ok", Value::Bool(true))]))
     }
 
+    /// 틀의 기본 보기(`core.set_type_view`). 틀 항목 표가 주소에 `view` 가 없을 때 여는 보기다. 틀 정의와 판 번호는 그대로다.
+    pub async fn type_view(&self, d: D) -> R {
+        let w = self.writer(&d)?;
+        let name = need_str(&d, "name")?;
+        let (view, by) = (opt_str(&d, "view")?.unwrap_or(""), opt_str(&d, "by")?.unwrap_or(""));
+        self.pg.scalar(&format!("select core.set_type_view({w}, {}, {}, {})", lit_str(name), lit_str(view), lit_str(by))).await?;
+        Ok(Value::dict([("ok", Value::Bool(true))]))
+    }
+
     /// 붙여 넣은 이미지 한 장을 넣고 번호를 돌려준다. 같은 바이트가 이미 있으면 그 번호다.
     /// 바이트는 소문자 16진 글자 `hex` 로 받는다. 그 글자들로는 비밀값 규칙(`guard::secret_rule`)의 어느 모양도 만들어지지 않아,
     /// 그림 바이트가 우연히 규칙에 걸려 거절되는 일이 없다(base64 는 걸릴 수 있다). 그림 안에 찍힌 글자는 보지 못한다.
