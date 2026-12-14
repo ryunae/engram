@@ -434,7 +434,7 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         .collect();
     let hint = match view {
         "board" => {
-            r#" 카드의 고르기를 바꾸면 그 줄기로 옮겨요.<span class="tdrag"> 마우스로 끌어 옮기거나, 카드 안에서 Alt+Shift+←→ 를 눌러도 돼요.</span>"#
+            r#" 카드의 고르기를 바꾸면 그 줄기로 옮겨요.<span class="tdrag"> 마우스로 끌어 옮기거나, 카드 안에서 Alt+Shift+좌우 화살표를 눌러도 돼요.</span>"#
         }
         "cards" | "cal" => "",
         _ => " 칸을 고치면 바로 저장돼요.",

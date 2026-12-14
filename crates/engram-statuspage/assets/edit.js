@@ -492,7 +492,7 @@ held.cool=Date.now()+flip([...y.parentNode.children].filter(c=>c!==held&&orderSp
 on("dragend",async()=>{if(!held)return;const x=held,keys=[...x.parentNode.children].filter(c=>orderSpot(c)===c).map(c=>c.dataset.order??c.getAttribute("href"));held=null;x.classList.remove("dragging");landed(x);
 const[c]=await call("/edit",{op:"order",name:x.matches("a")?"nav":"day_cards",keys});if(c!==200)location.reload()});
 // 보드 카드 끌기(2026-12-15): 마우스로만 끈다(폰은 고르기 그대로). 놓을 수 있는 곳은 같은 보드의 줄기다. 키보드는 카드 안에서 Alt+Shift+좌우(글 칸에서는 낱말 고르기라 뺀다)
-let tcard=null;const tli=t=>t?.closest?.(".tboard li[data-id]"),tlane=t=>{const l=tcard&&t?.closest?.(".tboard .bx-lane");return l&&l.closest(".tboard")===tcard.closest(".tboard")?l:null},
+let tcard=null;const tli=t=>{const li=t?.closest?.("li[data-id]");return li?.closest(".tboard")?li:null},tlane=t=>{const l=tcard&&t?.closest?.(".bx-lane"),b=l?.closest(".tboard");return b&&b===tcard.closest(".tboard")?l:null},
 tover=l=>{for(const x of all(".bx-lane.over"))if(x!==l)x.classList.remove("over");l?.classList.add("over")};
 on("pointerdown",e=>{const li=tli(e.target);if(!li)return;li.draggable=e.pointerType==="mouse"&&!e.target.closest("select,input");for(const a of li.querySelectorAll("a"))a.draggable=false});
 on("dragstart",e=>{const li=tli(e.target);if(!li?.draggable)return;tcard=li;li.classList.add("dragging");e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",li.dataset.id)});
