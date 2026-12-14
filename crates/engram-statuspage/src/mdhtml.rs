@@ -1173,11 +1173,61 @@ fn lines_html(lines: &[String], wiki: Wiki<'_>, end: Option<&str>) -> String {
     inline(&lines.join("\n"), wiki, end).replace('\n', "<br>")
 }
 
+/// 커버(2026-12-14). 글이 그림 한 장뿐인 문단으로 시작하면 그 그림이 커버다(`p.cover`, 캡션 없음). 공유 화면(share_server 의 top)과 같은 규칙이다:
+/// 본문이 그림 한 줄로 시작하면 커버. 노트 화면은 제목 줄을 비운 뒤라 「# 제목」 바로 아래 그림도 맨 앞이다.
+fn cover_first(html: String) -> String {
+    // 고치는 화면용 그리기(render_live_doc)는 문단에 줄 번호(`data-l`)를 단다. 그 속성은 그대로 둔다
+    let made = || {
+        let (attr, rest) = html.strip_prefix("<p")?.split_once('>')?;
+        let line = attr.strip_suffix(" class=\"pics n1\"").unwrap_or(attr);
+        let numbered =
+            line.strip_prefix(" data-l=\"").and_then(|d| d.strip_suffix('"')).is_some_and(|d| d.bytes().all(|b| b.is_ascii_digit()));
+        if !line.is_empty() && !numbered {
+            return None;
+        }
+        let rest = if line.len() < attr.len() { rest.strip_prefix("<span class=\"fig\">")? } else { rest };
+        let (img, after) = rest.strip_prefix("<img src=\"/img/")?.split_once("\">")?;
+        let (tail, after) = after.split_once("</p>")?;
+        (tail.is_empty() || tail == "</span>" || tail.starts_with("<span class=\"cap\">"))
+            .then(|| format!("<p{line} class=\"cover\"><img src=\"/img/{img}\"></p>{after}"))
+    };
+    made().unwrap_or(html)
+}
+
+/// 그림만 있는 문단(2026-12-14). 그림이 둘 이상이면 두세 칸 묶음(`p.pics.n2`·`n3`)이고, 설명(alt)은 그림 아래 캡션(`span.cap`)이다.
+/// 붙여 넣을 때 들어가는 기본 설명 「그림」(compose.js)은 캡션으로 내지 않는다.
+/// 설명 없는 그림 한 장은 예전 그대로 `<p><img></p>` 라 `None` 이다. `<img>` 글자는 그대로 둔다(공유 서버가 주소를 바꿔 쓴다).
+fn pics_html(html: &str) -> Option<String> {
+    let (mut rest, mut imgs) = (html, Vec::new());
+    loop {
+        rest = rest.trim_start().strip_prefix("<br>").unwrap_or(rest).trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        let end = rest.strip_prefix("<img src=\"/img/").and_then(|_| rest.find("\">"))? + 2;
+        imgs.push(&rest[..end]);
+        rest = &rest[end..];
+    }
+    fn cap(img: &str) -> Option<&str> {
+        img.split_once(" alt=\"").and_then(|x| x.1.split_once('"')).map(|x| x.0).filter(|a| !a.is_empty() && *a != "그림")
+    }
+    imgs.first()?;
+    if let [img] = imgs[..] {
+        cap(img)?;
+    }
+    let figs: String = imgs
+        .iter()
+        .map(|i| format!("<span class=\"fig\">{i}{}</span>", cap(i).map_or(String::new(), |c| format!("<span class=\"cap\">{c}</span>"))))
+        .collect();
+    Some(format!("<p class=\"pics n{}\">{figs}</p>", imgs.len().min(3)))
+}
+
 /// 문단. 들여 쓴 줄이 없으면 예전 그대로다. 있으면 단계가 같은 이웃 줄끼리 묶어 들여 쓴 묶음을 `span.inN`(줄 상자)으로 감싼다.
 /// 묶음 사이는 상자가 줄을 바꾸니 `<br>` 을 두지 않는다. 글 안 표시(굵게 등)는 묶음 안에서만 짝을 찾는다.
 fn para_html(body: &[String], levels: &[usize], wiki: Wiki<'_>, end: Option<&str>) -> String {
     if levels.iter().all(|&n| n == 0) {
-        return format!("<p>{}</p>", lines_html(body, wiki, end));
+        let html = lines_html(body, wiki, end);
+        return pics_html(&html).unwrap_or_else(|| format!("<p>{html}</p>"));
     }
     let (mut out, mut i) = (String::from("<p>"), 0);
     while i < body.len() {
@@ -1690,7 +1740,7 @@ fn take_id(heads: &mut Vec<Head>, level: usize, text: &str, wiki: Wiki<'_>) -> S
 pub fn render_doc(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool) -> (String, Vec<Head>) {
     let mut heads = Vec::new();
     let html = render_in(text, wiki, cont, cut, "", Some(&mut heads));
-    (html, heads)
+    (if cont { html } else { cover_first(html) }, heads)
 }
 
 /// 쪽 경계를 옮길 때 원래 자리에서 앞으로 볼 글자 수. 쪽이 이만큼까지 짧아질 수 있다.
@@ -1817,7 +1867,7 @@ pub fn render_live_doc(text: &str, wiki: Wiki<'_>) -> (String, Vec<Head>) {
     let mut heads = Vec::new();
     let lines: Vec<String> = text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect();
     let html = with_notes(lines, None, wiki, |lines| blocks_html(lines, wiki, 0, None, None, true, Some(&mut heads)));
-    (html, heads)
+    (cover_first(html), heads)
 }
 
 /// 미연결 언급 잇기: 본문에서 `name` 을 링크 없이 적은 첫 자리를 `[[name]]` 으로 바꾼 글. 없으면 `None`.
@@ -2142,9 +2192,49 @@ mod tests {
         assert_eq!(md("==가 ==나"), "<p>==가 ==나</p>");
     }
 
+    /// 그림만 있는 문단: 둘 이상이면 묶음, 설명은 캡션, 글 맨 앞 그림 한 장은 커버. 글이 섞이면 예전 그대로다.
+    #[test]
+    fn picture_groups_captions_and_cover() {
+        let i = |n: u8, alt: &str| format!("<img src=\"/img/{n}\" alt=\"{alt}\" loading=\"lazy\">");
+        let fig = |n: u8, alt: &str, cap: &str| format!("<span class=\"fig\">{}{cap}</span>", i(n, alt));
+        assert_eq!(md("![](/img/1)![그림](/img/2)"), format!("<p class=\"pics n2\">{}{}</p>", fig(1, "", ""), fig(2, "그림", "")));
+        assert_eq!(
+            md("![가](/img/1)\n![](/img/2) ![](/img/3)\n![](/img/4)"),
+            format!(
+                "<p class=\"pics n3\">{}{}{}{}</p>",
+                fig(1, "가", "<span class=\"cap\">가</span>"),
+                fig(2, "", ""),
+                fig(3, "", ""),
+                fig(4, "", "")
+            )
+        );
+        assert_eq!(md("![그림](/img/1)"), format!("<p>{}</p>", i(1, "그림")));
+        assert_eq!(
+            md("![<b>](/img/1)"),
+            format!("<p class=\"pics n1\">{}</p>", fig(1, "&lt;b&gt;", "<span class=\"cap\">&lt;b&gt;</span>"))
+        );
+        // 커버: 글(render_doc)이 그림 한 장뿐인 문단으로 시작할 때만이다. 이어지는 쪽(cont)과 글이 섞인 문단은 아니다
+        let doc = |t: &str, cont: bool| render_doc(t, None, cont, false).0;
+        let cover = format!("<p class=\"cover\">{}</p>", i(1, "입구"));
+        assert_eq!(doc("![입구](/img/1)\n\n글", false), format!("{cover}<p>글</p>"));
+        assert_eq!(doc("\n\n![](/img/1)", false), format!("<p class=\"cover\">{}</p>", i(1, "")));
+        assert_eq!(render_live_doc("![입구](/img/1)", None).0, cover.replace("<p ", "<p data-l=\"0\" "));
+        assert_eq!(doc("![입구](/img/1)", true), format!("<p class=\"pics n1\">{}</p>", fig(1, "입구", "<span class=\"cap\">입구</span>")));
+        assert_eq!(doc("![가](/img/1)![나](/img/2)", false), md("![가](/img/1)![나](/img/2)"));
+        assert_eq!(doc("![가](/img/1) 글", false), format!("<p>{} 글</p>", i(1, "가")));
+        assert_eq!(doc("글\n\n![](/img/1)", false), format!("<p>글</p><p>{}</p>", i(1, "")));
+        assert_eq!(md("앞 ![가](/img/1) ![나](/img/2)"), format!("<p>앞 {} {}</p>", i(1, "가"), i(2, "나")));
+        assert_eq!(md("![가](/img/1) 뒤"), format!("<p>{} 뒤</p>", i(1, "가")));
+    }
+
     #[test]
     fn image_size_after_bar() {
-        let img = |alt: &str, w: &str| format!("<p><img src=\"/img/1\" alt=\"{alt}\"{w} loading=\"lazy\"></p>");
+        // 설명이 있는 그림 한 장은 캡션이 붙는다
+        let img = |alt: &str, w: &str| {
+            format!(
+                "<p class=\"pics n1\"><span class=\"fig\"><img src=\"/img/1\" alt=\"{alt}\"{w} loading=\"lazy\"><span class=\"cap\">{alt}</span></span></p>"
+            )
+        };
         assert_eq!(md("![고양이|300](/img/1)"), img("고양이", " width=\"300\""));
         assert_eq!(md("![고양이|50%](/img/1)"), img("고양이", " width=\"50%\""));
         assert_eq!(md("![고양이|2000](/img/1)"), img("고양이", " width=\"2000\""));

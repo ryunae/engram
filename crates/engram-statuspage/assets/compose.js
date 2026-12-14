@@ -271,7 +271,7 @@ document.addEventListener("click",e=>{const b=e.target?.closest?.("input[data-li
  if(!m||(m[2]!==" ")===b.checked){e.preventDefault();return location.reload()}
  ls[n]=m[1]+(b.checked?"x":" ")+ls[n].slice(m[1].length+1);ta.value=ls.join("\n");b.disabled=true;
  ta.dispatchEvent(new Event("engram:commit",{bubbles:true}))},true);
-// 그림 다루기(2026-12-14). 읽는 화면(.val.md)의 그림을 누르면 작은 메뉴가 뜬다: 크기(작게·보통·크게·꽉 차게), 위로·아래로, 크게 보기, 지우기, 설명.
+// 그림 다루기(2026-12-14). 읽는 화면(.val.md)의 그림을 누르면 작은 메뉴가 뜬다: 크기(작게·보통·크게·꽉 차게), 위로·아래로, 크게 보기, 커버로, 지우기, 설명.
 // 단추는 본문의 「![설명|크기](/img/번호)」 글자만 고쳐 본문 칸으로 저장한다(할 일 상자와 같은 길). 본문 문법은 그대로다.
 // 화면의 그림과 원문의 그림 글자가 차례로 맞지 않으면(코드 안 글자 등) 고치지 않고 크게 보기만 한다. 고칠 수 없는 화면의 그림은 누르면 바로 크게 본다.
 // ponytail: 위로·아래로는 그림이 혼자 한 줄일 때만 되고, 빈 줄로 나뉜 덩어리 하나를 넘는다(연달은 그림 줄끼리는 자리를 바꾼다). 문단 안 그림은 글 칸에서 옮긴다
@@ -294,6 +294,12 @@ const picMove=(v,p,dir)=>{if(!p.solo)return null;const ls=v.split("\n"),i=p.k,li
   const after=ls.slice(i+1);return[...ls.slice(0,s),line,"",...ls.slice(s,e+1),...(after.length&&after[0].trim()?ls.slice(e+1,i):[]),...after].join("\n")}
  let s=i+1;while(s<ls.length&&blank(s))s++;if(s>=ls.length)return null;let e=s;while(e+1<ls.length&&(!blank(e+1)||fenced(ls,e+1)))e++;
  const before=ls.slice(0,i);return[...before,...(before.length&&before[before.length-1].trim()?ls.slice(i+1,s):[]),...ls.slice(s,e+1),"",line,...ls.slice(e+1)].join("\n")};
+// 커버(2026-12-14): 본문이 그림 한 줄로 시작하면 그 그림이 커버다(mdhtml.rs 의 cover_first, 공유 화면과 같은 규칙). 「커버로」 는 그 그림 글자를 본문 맨 앞
+// (첫 줄이 「# 제목」이면 그 아래)의 혼자 한 줄로 옮긴다. 이미 그 자리면 null
+const picCover=(v,p)=>{const top=t=>{const ls=t.split("\n"),k=ls.findIndex(l=>l.trim());return[ls,k>=0&&/^[ \t]{0,3}#[ \t]/.test(ls[k])?k+1:0]},[was,w]=top(v);
+ if(p.solo&&p.k===was.findIndex((l,n)=>n>=w&&l.trim())&&!(was[p.k+1]??"").trim())return null;
+ const[ls,h]=top(picDrop(v,p)),add=h?["",picText(p.alt,p.size,p.id)]:[picText(p.alt,p.size,p.id)];
+ if((ls[h]??"").trim())add.push("");ls.splice(h,0,...add);return ls.join("\n")};
 let im=null,big=null;
 // 닫을 때 설명 칸은 저장하지 않는다(상자를 먼저 떼어 change 가 나지 않는다). 글쇠로 열었으면 커서를 그림으로 돌려준다
 const imShut=()=>{if(!im)return;const{box,img}=im,back=box.contains(document.activeElement);im=null;box.remove();if(back&&img.isConnected)img.focus?.({preventScroll:true})};
@@ -311,9 +317,9 @@ const imSave=(ta,v)=>{imShut();if(v==null||ta.sending||ta.locked||v===ta.value)r
 const imOpen=img=>{const got=picOf(img);if(!got)return zoom(img);imShut();const{ta,p,v}=got,box=document.createElement("div"),row=()=>{const r=document.createElement("div");box.append(r);return r};
  const btn=(r,text,run,on)=>{const b=document.createElement("button");b.type="button";b.textContent=text;if(on!=null)b.setAttribute("aria-pressed",String(on));b.disabled=!run;if(run)b.addEventListener("click",run);r.append(b);return b};
  box.className="imenu";box.setAttribute("role","group");box.setAttribute("aria-label","그림 다루기");
- const put=(alt,size)=>v.slice(0,p.a)+picText(alt,size,p.id)+v.slice(p.b),r1=row(),r2=row(),up=picMove(v,p,-1),down=picMove(v,p,1);
+ const put=(alt,size)=>v.slice(0,p.a)+picText(alt,size,p.id)+v.slice(p.b),r1=row(),r2=row(),up=picMove(v,p,-1),down=picMove(v,p,1),cover=picCover(v,p);
  for(const[name,size]of SIZES)btn(r1,name,()=>imSave(ta,put(p.alt,p.size===size?"":size)),p.size===size);
- btn(r2,"위로",up!=null&&(()=>imSave(ta,up)));btn(r2,"아래로",down!=null&&(()=>imSave(ta,down)));btn(r2,"크게 보기",()=>zoom(img));btn(r2,"지우기",()=>imSave(ta,picDrop(v,p))).className="del";
+ btn(r2,"위로",up!=null&&(()=>imSave(ta,up)));btn(r2,"아래로",down!=null&&(()=>imSave(ta,down)));btn(r2,"크게 보기",()=>zoom(img));btn(r2,"커버로",cover!=null&&(()=>imSave(ta,cover)));btn(r2,"지우기",()=>imSave(ta,picDrop(v,p))).className="del";
  const cap=document.createElement("input");cap.type="text";cap.maxLength=200;cap.placeholder="설명";cap.setAttribute("aria-label","그림 설명");cap.value=p.alt.replace(/\\\|/g,"|");
  const capSave=()=>imSave(ta,put(cap.value.replace(/[\[\]\\\r\n]/g," ").trim(),p.size));
  cap.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();capSave()}});cap.addEventListener("change",capSave);row().append(cap);

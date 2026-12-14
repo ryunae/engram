@@ -62,8 +62,8 @@ fn picture_menu_edits_only_the_markdown() {
     p.wait_shown(".imenu");
     a.eq(
         p.eval("[...document.querySelectorAll('.imenu button')].map(b => b.textContent)"),
-        json!(["작게", "보통", "크게", "꽉 차게", "위로", "아래로", "크게 보기", "지우기"]),
-        "크기 넷과 옮기기, 크게 보기, 지우기",
+        json!(["작게", "보통", "크게", "꽉 차게", "위로", "아래로", "크게 보기", "커버로", "지우기"]),
+        "크기 넷과 옮기기, 크게 보기, 커버로, 지우기",
     );
     a.eq(p.eval(SHOWN), json!(true), "메뉴가 화면 안에 다 보인다");
     a.eq(p.eval("document.querySelector('.imenu input').value"), json!("입구"), "설명 칸에 지금 설명");
@@ -99,7 +99,7 @@ fn picture_menu_edits_only_the_markdown() {
     p.click(".val.md img[src=\"/img/13\"]");
     p.wait_shown(".imenu");
     a.eq(p.eval(&format!("document.querySelector('{}').disabled", button(2, 2))), json!(false), "아래에 코드 덩어리가 있어 내릴 수 있다");
-    p.click(&button(2, 4));
+    p.click(&button(2, 5));
     saved(&mut p, 4);
     a.eq(
         last(&sent),
@@ -168,4 +168,69 @@ fn picture_menu_fits_a_phone() {
     a.eq(p.eval("document.documentElement.scrollWidth <= innerWidth"), json!(true), "가로로 밀리지 않는다");
     a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
     a.check(&mut c, "폰 폭에서 그림 메뉴");
+}
+
+const GROUP: &str = "글\n\n![가](/img/1)\n![](/img/2)\n![](/img/3)\n\n![입구](/img/4)";
+/// 묶음의 칸들이 한 줄에 나란하고 모두 화면 안인가, 캡션 글, 가로 넘침.
+const TILES: &str = r#"(() => { const fs = [...document.querySelectorAll('.val.md p.pics.n3 .fig')].map(f => f.getBoundingClientRect());
+  return [fs.length, fs.every(r => Math.abs(r.top - fs[0].top) < 1 && r.left >= 0 && r.right <= innerWidth && r.width > 60),
+    fs.every((r, k) => !k || r.left >= fs[k - 1].right), document.querySelector('.val.md p.pics.n3 .cap').textContent,
+    document.documentElement.scrollWidth <= innerWidth]; })()"#;
+/// 커버가 본문 폭을 채우고 화면 안에 있는가.
+const COVER: &str = r#"(() => { const i = document.querySelector('.val.md p.cover img'); if (!i) return null; const r = i.getBoundingClientRect(), b = i.closest('.val').getBoundingClientRect();
+  return [r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, r.width >= b.width - 40, r.height >= 120 && r.height <= 280, document.documentElement.scrollWidth <= innerWidth]; })()"#;
+
+/// 묶음·캡션·커버(2b). 연달은 그림은 세 칸으로 나란하고, 「커버로」는 그 그림 글자를 맨 위로 옮겨 cover 를 적는다. 데스크톱과 폰 폭에서 같다.
+#[test]
+fn picture_groups_and_cover() {
+    let mut c = Checks::new("browser_pics.rs");
+    for (name, view) in [("데스크톱", View::new(1280, 900)), ("폰 390px", View::new(390, 844).phone())] {
+        let body = RefCell::new(GROUP.to_owned());
+        let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+        let mut b = common::browser();
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/item/42" => Answer::html(&page_of(&body.borrow()), ""),
+            "/edit" if r.method == "POST" => {
+                let got = r.json();
+                *body.borrow_mut() = got["body"].as_str().unwrap_or_default().to_owned();
+                sent.borrow_mut().push(got.clone());
+                Answer::json(200, &json!({"ok": true, "item": {"id": 42, "version": 2, "body": got["body"].clone()}}))
+            }
+            "/edit" => Answer::json(200, &json!({"ok": true})),
+            path if path.starts_with("/img/") => Answer::Reply(Reply::bytes(200, "image/svg+xml", SVG)),
+            _ => Answer::Abort,
+        });
+        p.watch_busy();
+        p.goto("http://engram.test/item/42");
+        p.wait_shown(".val.md p.pics.n3 img");
+        let mut a = Asserts::default();
+        a.eq(p.eval(TILES), json!([3, true, true, "가", true]), "세 칸이 한 줄에 나란히 화면 안에 있고 캡션이 보인다");
+        a.eq(p.text(".val.md p.pics.n1 .cap"), "입구".to_owned(), "혼자 있는 그림도 설명이 캡션으로 보인다");
+        p.eval("document.querySelector('.val.md img[src=\"/img/4\"]').scrollIntoView({block: 'center'})");
+        p.click(".val.md img[src=\"/img/4\"]");
+        p.wait_shown(".imenu");
+        a.eq(p.eval(SHOWN), json!(true), "메뉴가 화면 안에 다 보인다");
+        a.eq(p.text(&button(2, 4)), "커버로".to_owned(), "커버로 단추");
+        p.click(&button(2, 4));
+        p.until("본문 저장", |_| sent.borrow().len() == 1);
+        p.quiet();
+        p.wait_shown(".val.md p.cover img");
+        a.eq(
+            sent.borrow()[0]["body"].clone(),
+            json!("![입구](/img/4)\n\n글\n\n![가](/img/1)\n![](/img/2)\n![](/img/3)"),
+            "그 그림 글자가 맨 위 혼자 한 줄로 간다",
+        );
+        p.eval("scrollTo(0, 0)");
+        a.eq(p.eval(COVER), json!([true, true, true, true]), "커버가 본문 폭을 채우고 화면 안에 있다");
+        a.eq(p.eval(TILES), json!([3, true, true, "가", true]), "묶음은 그대로다");
+        p.click(".val.md p.cover img");
+        p.wait_shown(".imenu");
+        a.eq(
+            p.eval(&format!("document.querySelector('{}').disabled", button(2, 4))),
+            json!(true),
+            "이미 커버인 그림은 「커버로」가 꺼져 있다",
+        );
+        a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
+        a.check(&mut c, format!("{name}: 묶음과 캡션, 커버로"));
+    }
 }
