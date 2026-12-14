@@ -895,6 +895,10 @@ impl Asked {
         if let Ok(Value::Str(name)) = get(&raw, "op") {
             *op = name.chars().filter(char::is_ascii_alphanumeric).take(20).collect();
         }
+        if op.as_str() == "view" {
+            let post = |body: &Value| ops.call("POST", "/type/view", Some(json::dumps(body, true, false).as_bytes()));
+            return edits::type_view_act(&raw, &owner, &post);
+        }
         let put = |body: &Value| ops.call("PUT", "/type", Some(json::dumps(body, true, false).as_bytes()));
         let read = || ops.call("GET", "/types", None);
         edits::types_act(&raw, &owner, &put, &read)

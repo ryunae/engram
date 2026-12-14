@@ -66,6 +66,24 @@ fn shown(p: &Value) -> String {
     }
 }
 
+/// 틀 항목 표의 「이 보기를 기본으로」(`op: view`). 틀 정의는 건드리지 않고 `POST /type/view` 로 보기 말과 묶는 칸·날짜 칸만 보낸다.
+/// 틀 화면에서 못 고치는 틀(루틴, 프로젝트 틀)도 보기는 정할 수 있다. 없는 틀과 모르는 보기는 API 가 거절한다.
+pub fn type_view_act(raw: &Value, owner: &str, post: &dyn Fn(&Value) -> R<Value>) -> E<Value> {
+    let Value::Dict(d) = raw else { return Err(Refused::bad("body").into()) };
+    only(d, &["type", "view", "by"])?;
+    let word = |k: &str, max: usize| match d.get(k) {
+        Some(Value::Str(s)) if chars(s) <= max => Ok(Value::str(s)),
+        _ => Err(Refused::bad(k)),
+    };
+    post(&Value::dict([
+        ("actor", Value::str(owner)),
+        ("name", word("type", 200)?),
+        ("view", word("view", 10)?),
+        ("by", word("by", 200)?),
+    ]))?;
+    Ok(Value::dict([("ok", Value::Bool(true))]))
+}
+
 pub fn types_act(raw: &Value, owner: &str, put: &dyn Fn(&Value) -> R<Value>, read: &dyn Fn() -> R<Value>) -> E<Value> {
     let Value::Dict(d) = raw else { return Err(Refused::bad("body").into()) };
     let Some(Value::Str(op)) = d.get("op") else { return Err(Refused::bad("op").into()) };
@@ -194,6 +212,26 @@ mod tests {
         {"name": "루틴", "kind": "note", "subkinds": [], "statuses": [], "version": 1, "props": []},
         {"name": "원고 글", "kind": "note", "subkinds": [], "statuses": [], "version": 1, "props": []},
         {"name": "고객", "kind": "project", "subkinds": ["client"], "statuses": [], "version": 2, "props": []}]"#;
+
+    #[test]
+    fn type_view_act_sends_view_and_by_only() {
+        let sent = RefCell::new(Vec::new());
+        let post = |b: &Value| {
+            sent.borrow_mut().push(json::dumps(b, false, false));
+            Ok(Value::Null)
+        };
+        let act = |s: &str| type_view_act(&j(s), "user", &post).map(|v| json::dumps(&v, false, false));
+        assert_eq!(act(r#"{"op": "view", "type": "독서", "view": "board", "by": "state"}"#).ok(), Some(r#"{"ok": true}"#.to_owned()));
+        assert_eq!(*sent.borrow(), [r#"{"actor": "user", "name": "독서", "view": "board", "by": "state"}"#]);
+        for bad in [
+            r#"{"op": "view", "type": "독서", "view": "board"}"#,
+            r#"{"op": "view", "type": "독서", "view": "board", "by": "", "version": 1}"#,
+            r#"{"op": "view", "type": 1, "view": "", "by": ""}"#,
+        ] {
+            assert!(act(bad).is_err(), "{bad}");
+        }
+        assert_eq!(sent.borrow().len(), 1);
+    }
 
     #[test]
     fn types_act_sends_only_safe_changes() {

@@ -5,7 +5,9 @@
 
 use engram_core::json::Value;
 
-use super::type_table::{Addr, Look, TITLE, add_row, control, href, order, shown, view_board, view_cal, view_cards};
+use super::type_table::{
+    Addr, Look, TITLE, add_row, control, default_view, href, order, shown, view_board, view_cal, view_cards, view_word,
+};
 use super::{PAGE_ROWS, SAID};
 use crate::date::Date;
 use crate::v::{R, at, e, get, items, s_of, str_of};
@@ -137,7 +139,8 @@ fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
     };
     // 틀 항목 표(/types/items)의 주소와 같다
     let here = Addr { name, view: s.view, by, month: "", q: &s.q, sort, desc: s.desc && !sort.is_empty(), n: PAGE_ROWS, embed: true };
-    let full = e(&href(Addr { embed: false, ..here }));
+    // 전체 보기는 본문에 적은 보기 그대로 연다(틀의 기본 보기가 표가 아니면 표를 `table` 로 적는다)
+    let full = e(&href(Addr { embed: false, view: view_word(s.view, default_view(data).0), ..here }));
     let head = format!(r#"{NAME}<a href="{full}">{}</a> <span>{}</span></p>"#, e(name), list.len());
     let refs: Vec<&Value> = all.iter().collect();
     let ths: String =
