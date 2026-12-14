@@ -336,7 +336,15 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         list.sort_by(|a, b| order(&cell(a, sort), &cell(b, sort), number, desc));
     }
     let month = look.month.map(|m| m.iso()[..7].to_owned()).unwrap_or_default();
-    let here = Addr { name, view, by: look.by, month: &month, q, sort, desc: desc && !sort.is_empty(), n: rows, embed: false };
+    // 묶는 칸·날짜 칸은 그 보기가 받는 것만 남긴다(주소의 엉뚱한 by 가 링크와 숨긴 칸에 따라다니지 않게)
+    let by_is =
+        |f: &str| defs.iter().any(|d| get(d, "name").is_ok_and(|n| str_of(n) == look.by) && get(d, "format").is_ok_and(|x| str_of(x) == f));
+    let by = match view {
+        "board" if by_is("select") => look.by,
+        "cal" if look.by == TITLE || by_is("date") => look.by,
+        _ => "",
+    };
+    let here = Addr { name, view, by, month: &month, q, sort, desc: desc && !sort.is_empty(), n: rows, embed: false };
     let refs: Vec<&Value> = defs.iter().collect();
     let total = str_of(at(data, "total")?);
     let fetched = items(at(data, "items")?)?.len();
@@ -387,7 +395,7 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         String::new()
     };
     let hidden: String =
-        [("type", name), ("view", view), ("by", look.by), ("month", &month), ("sort", sort), ("desc", if here.desc { "1" } else { "" })]
+        [("type", name), ("view", view), ("by", by), ("month", &month), ("sort", sort), ("desc", if here.desc { "1" } else { "" })]
             .iter()
             .filter(|(_, v)| !v.is_empty())
             .map(|(k, v)| format!(r#"<input type="hidden" name="{k}" value="{}">"#, e(v)))
@@ -551,6 +559,13 @@ mod tests {
         assert!(cal.contains(r#"<div class="tday out has"><span class="tdn">1<i> 금</i></span><a class="tev" href="/item/2">"#), "{cal}");
         assert!(cal.contains(r#"href="/types/items?type=%EB%8F%85%EC%84%9C&amp;view=cal&amp;by=%EC%9D%BD%EC%9D%80+%EB%82%A0&amp;month=2027-01" aria-label="1월""#), "{cal}");
         assert!(cal.contains(r#"<a class="chip on" href="/types/items?type=%EB%8F%85%EC%84%9C&amp;view=cal&amp;by=%EC%9D%BD%EC%9D%80+%EB%82%A0">읽은 날</a>"#), "{cal}");
+        // 그 보기가 받지 않는 묶는 칸·날짜 칸은 버린다(링크와 숨긴 칸에 남지 않는다). 받는 값은 남는다
+        for (view, by) in [("board", "nope"), ("board", "쪽"), ("cal", "state"), ("", "state"), ("cards", "state")] {
+            let odd = type_table(&d, &types, "가", "", false, 2, &look(view, by, None)).unwrap();
+            assert!(!odd.contains(&format!("by={by}")) && !odd.contains(&format!(r#"name="by" value="{by}""#)), "{view} {by}: {odd}");
+        }
+        let kept = type_table(&d, &types, "가", "", false, 2, &look("board", "state", None)).unwrap();
+        assert!(kept.contains(r#"name="by" value="state""#), "{kept}");
         // 항목 날짜로 바꾸면 그 날짜로 놓인다
         let by_day = draw("cal", ".", Date::new(2026, 12, 1));
         assert!(
