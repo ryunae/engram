@@ -173,7 +173,7 @@ pub fn write_scope(path: &str) -> &'static str {
     api_owner(path).map_or("write", |m| m.write_scope(path))
 }
 
-/// 코어 경로 가운데 소유자만 쓰는 것. 노트 공유 링크(만들기·끊기·목록)는 바깥에 글을 내보내니 봇이 못 한다.
+/// 코어 경로 가운데 소유자만 쓰는 것. 노트 공유 링크(만들기·다시 내보내기·끊기·목록)는 바깥에 글을 내보내니 봇이 못 한다.
 const OWNER_ONLY: [&str; 2] = ["/share", "/shares"];
 
 fn owner_only(path: &str) -> bool {
@@ -426,7 +426,7 @@ mod tests {
 
     #[test]
     fn share_paths_are_owner_only() {
-        for p in ["/share", "/share/revoke", "/shares"] {
+        for p in ["/share", "/share/refresh", "/share/revoke", "/shares"] {
             assert_eq!((write_scope(p), read_scope(p)), ("owner", "owner"), "{p}");
         }
         assert!(needs_token(write_scope("/share")));

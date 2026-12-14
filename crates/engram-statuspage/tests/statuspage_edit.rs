@@ -1173,6 +1173,7 @@ fn canvas_checks(c: &mut Checks, w: &World, t: &HashMap<String, Value>, projects
 fn other_ops(c: &mut Checks, w: &World, today: &str) {
     let local = w.local;
     share_ops(c, w);
+    form_ops(c, w);
     w.http("PUT", "/type", json!({"actor": "user", "name": "운동", "kind": "note", "props": [{"name": "체중", "format": "text"}]}));
     let filled = edit(local, json!({"op": "fill", "request_id": rid(60), "type": "운동", "day": today, "name": "체중", "value": "60"}));
     let note = w.get(&format!("/daily?day={}&type={}", q(today), q("운동"))).get(0).cloned().unwrap_or(json!({}));
@@ -1182,6 +1183,7 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
         filled.0 == 200 && filled.1["item"]["id"] == note["id"] && note["props"] == json!({"체중": "60"}),
         (&filled, &note),
     );
+    types_ops(c, w);
 
     let made = w.post(
         "/capture",
@@ -2164,9 +2166,70 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
     ck(c, &format!("E43 {}개 동작이 모두 200 으로 한 번 이상 지나갔다", ops.len()), !ops.is_empty() && missing.is_empty(), &missing);
 }
 
-/// 노트 공유 칸(`POST /share/act`): 머리글이 없으면 403, 주인 기기에서 만들기·목록·끊기. 링크 글자는 화면 로그에 남지 않는다.
+/// 노트 공유 칸(`POST /share/act`): 머리글이 없으면 403, 주인 기기에서 만들기·목록·다시 내보내기·끊기. 링크 글자는 화면 로그에 남지 않는다.
 fn share_op(w: &World, body: Value) -> (u16, Value) {
     send(w.local, "POST", "/share/act", Some(body.to_string().into_bytes()), &EDIT, None)
+}
+
+/// 틀 화면(`/types`, `POST /types/act`): 새 틀, 칸 더하기, 선택지 더하기, 이름 바꾸기. 쓰는 항목과 어긋나는 바꾸기는 통째로 거절된다.
+fn types_ops(c: &mut Checks, w: &World) {
+    let act = |body: Value| send(w.local, "POST", "/types/act", Some(body.to_string().into_bytes()), &EDIT, None);
+    let frame = |name: &str| w.get("/types").as_array().unwrap().iter().find(|t| t["name"] == name).cloned().unwrap_or(json!({}));
+    let bare = send(
+        w.local,
+        "POST",
+        "/types/act",
+        Some(json!({"op": "new", "name": "독서"}).to_string().into_bytes()),
+        &[("Content-Type", Some("application/json"))],
+        None,
+    );
+    ck(c, "T1 머리글 없는 틀 요청은 막는다", bare.0 == 403 && bare.1["error"] == "no_edit_header", &bare);
+    let made = act(json!({"op": "new", "name": "독서"}));
+    ck(c, "T2 새 노트 틀을 만든다", made.0 == 200 && made.1["ok"] == true && frame("독서")["kind"] == "note", (&made, frame("독서")));
+    let again = act(json!({"op": "new", "name": "독서"}));
+    ck(c, "T3 있는 이름으로는 만들지 않는다", again.0 == 400 && again.1["field"] == "name", &again);
+    let v = |name: &str| frame(name)["version"].clone();
+    let p1 = act(json!({"op": "prop", "type": "독서", "version": v("독서"), "name": "상태", "format": "select", "options": ["읽는 중"]}));
+    let p2 = act(json!({"op": "prop", "type": "독서", "version": v("독서"), "name": "다 읽음", "format": "check"}));
+    let o1 = act(json!({"op": "option", "type": "독서", "version": v("독서"), "prop": "상태", "option": "다 읽음"}));
+    let l1 = act(json!({"op": "label", "type": "독서", "version": v("독서"), "prop": "상태", "label": "읽기 상태"}));
+    ck(
+        c,
+        "T4 칸 더하기(체크 포함), 선택지 더하기, 이름 바꾸기가 차례로 된다",
+        [&p1, &p2, &o1, &l1].iter().all(|r| r.0 == 200)
+            && frame("독서")["props"]
+                == json!([{"name": "상태", "format": "select", "options": ["읽는 중", "다 읽음"], "label": "읽기 상태"}, {"name": "다 읽음", "format": "check"}]),
+        (&p1, &p2, &o1, &l1, frame("독서")),
+    );
+    let stale = act(json!({"op": "prop", "type": "독서", "version": 1, "name": "쪽", "format": "number"}));
+    ck(c, "T5 낡은 판 번호는 거절", stale.0 == 409 && stale.1["error"] == "version_conflict", &stale);
+    // 체크 칸은 참·거짓만 받는다(값 검사는 DB 함수가 한다. `/daily` 의 set 은 글만 받아서 여기서는 함수를 바로 부른다)
+    let check = |v: &str| w.db.scalar(&format!("select core.props_against('독서', '{{\"다 읽음\": {v}}}'::jsonb) ->> '다 읽음'"));
+    let (yes, no, text) = (check("true"), check("false"), check("\"네\""));
+    ck(
+        c,
+        "T6 체크 칸은 참·거짓만 받는다",
+        yes.as_deref().ok() == Some("true")
+            && no.as_deref().ok() == Some("false")
+            && text.as_ref().is_err_and(|e| format!("{e:?}").contains("invalid_props")),
+        (&yes, &no, &text),
+    );
+    // 「운동」 틀은 쓰는 노트가 있다. 꼭 채우는 칸을 더하면 그 노트와 어긋나 통째로 거절되고 틀은 그대로다
+    let before = frame("운동");
+    let need =
+        act(json!({"op": "prop", "type": "운동", "version": before["version"], "name": "거리", "format": "number", "required": true}));
+    ck(c, "T7 쓰는 항목과 어긋나는 바꾸기는 거절되고 틀은 그대로다", need.0 >= 400 && frame("운동") == before, (&need, frame("운동")));
+    let page = http::request(w.local, "GET", "/types", None, &[]);
+    let html = page.text();
+    ck(
+        c,
+        "T8 틀 화면에 틀과 칸, 바꾸기 폼이 보인다",
+        page.status == 200
+            && html.contains("<h2>독서</h2>")
+            && html.contains("<b>읽기 상태</b>")
+            && html.contains(r#"data-op="prop" data-type="독서""#),
+        page.status,
+    );
 }
 
 fn share_ops(c: &mut Checks, w: &World) {
@@ -2200,13 +2263,30 @@ fn share_ops(c: &mut Checks, w: &World) {
     let rows = list.1["list"].as_array().cloned().unwrap_or_default();
     ck(
         c,
-        "S3 목록에 그 링크가 있고 링크 글자는 없다",
+        "S3 목록에 그 링크가 있고, 다시 복사할 전체 링크와 열어 본 횟수가 있다",
         list.0 == 200
             && list.1["public"] == true
             && rows.len() == 1
             && rows[0]["id"] == made.1["id"]
-            && !list.1.to_string().contains(&path[3..]),
+            && rows[0]["url"] == made.1["url"]
+            && rows[0].get("token").is_none()
+            && rows[0]["views"] == 0,
         &list,
+    );
+    w.http("PUT", "/item", json!({"actor": "user", "id": note, "expected_version": 1, "changes": {"body": "고친 본문"}}));
+    let stale = share_op(w, json!({"op": "list", "item": note}));
+    let again = share_op(w, json!({"op": "refresh", "id": made.1["id"]}));
+    let fresh = share_op(w, json!({"op": "list", "item": note}));
+    ck(
+        c,
+        "S3b 노트를 고치면 바뀜 표시가 뜨고, 다시 내보내면 같은 링크로 사라진다",
+        stale.1["list"][0]["stale"] == true
+            && again.0 == 200
+            && again.1["ok"] == true
+            && fresh.1["list"][0]["stale"] == false
+            && fresh.1["list"][0]["url"] == made.1["url"]
+            && fresh.1["list"][0]["refreshed_at"].is_string(),
+        json!([stale.1, again.1, fresh.1]),
     );
     let bad = share_op(w, json!({"op": "make", "item": note, "days": 2}));
     ck(c, "S4 고를 수 없는 기간은 거절", bad.0 == 400 && bad.1["field"] == "days", &bad);
@@ -2219,4 +2299,125 @@ fn share_ops(c: &mut Checks, w: &World) {
         !path.is_empty() && !w.hlog().contains(&path[3..]) && w.hlog().contains("share make 200"),
         w.hlog(),
     );
+}
+
+/// 공개 쪽 공유 서버(`engram-share`)를 같은 시험 DB 에 띄운다. DB 역할은 만들지 않고 앱 계정으로 붙는다(역할은 클러스터 전체라서).
+fn share_server(w: &World) -> (Proc, u16) {
+    let port = free_port();
+    let mut raw = w.raw.clone();
+    raw.insert("share_url".into(), s(&format!("http://127.0.0.1:{port}")));
+    let pw = base().db().get("password_file").and_then(toml::Value::as_str).unwrap().to_owned();
+    let share: toml::Table = [("user".to_owned(), s(base().db_user())), ("password_file".to_owned(), s(&pw))].into_iter().collect();
+    raw.insert("share".into(), toml::Value::Table(share));
+    let conf = w.work.join("share.toml");
+    std::fs::write(&conf, raw.to_string()).unwrap();
+    let mut cmd = Command::new(cargo_bin("engram-statuspage", "engram-share"));
+    cmd.args(["--config", &conf.to_string_lossy(), "--db", &w.db.name]).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut p = Proc::spawn(&mut cmd);
+    wait_port(&mut p, port, Duration::from_secs(10));
+    (p, port)
+}
+
+/// 받는 링크를 끝까지: 화면(`/share/act`) → API → DB, 그리고 공개 쪽 공유 서버. 셋 다 실행 파일이다.
+/// 만들기 → 공개 폼으로 세 줄 보내기 → 받은 줄 → 표에 넣기(힘 뺀 글, 태그, 비밀값은 남김) → 다시 복사·열림 수 → 버리기 → 마감.
+/// `share_ops` 가 놓아 둔 소유자 토큰 파일을 쓴다.
+fn form_ops(c: &mut Checks, w: &World) {
+    let body = "모임 안내\n\n| 이름 | 참석 | 한마디 |\n| --- | --- | --- |\n| 김하나 | 참석 | 케이크 |";
+    let note = w.post("/capture", json!({"actor": "user", "source_key": "edit:form", "said_by": "user", "text": "받기", "items": [{"kind": "note", "title": "참석 조사", "body": body}]}))["items"][0]["id"].clone();
+    let fields = json!([{"name": "이름", "format": "text", "required": true},
+                        {"name": "참석", "format": "select", "options": ["참석", "불참"]},
+                        {"name": "한마디", "format": "longtext"}]);
+    let made = share_op(w, json!({"op": "form", "item": note, "days": 7, "fields": fields}));
+    let path = made.1["path"].as_str().unwrap_or("").to_owned();
+    ck(
+        c,
+        "F1 받는 링크를 만들고 전체 링크를 준다",
+        made.0 == 200 && path.len() == 46 && made.1["url"] == format!("https://share.example:8443{path}"),
+        &made,
+    );
+
+    let (_share, port) = share_server(w);
+    let page = http::request(port, "GET", &path, None, &[]);
+    let html = page.text();
+    ck(
+        c,
+        "F2 공개 화면은 제목과 칸만 보인다. 노트의 표와 스크립트는 없다",
+        page.status == 200
+            && html.contains("<h1>참석 조사</h1>")
+            && html.contains("name=\"f0\"")
+            && !html.contains("김하나")
+            && !html.contains("<script"),
+        &html,
+    );
+    let form = [("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")];
+    let send_row = |vals: [&str; 3]| {
+        let b = vals.iter().enumerate().map(|(i, v)| format!("f{i}={}", q(v))).collect::<Vec<_>>().join("&");
+        http::request(port, "POST", &path, Some(b.as_bytes()), &form).status
+    };
+    let sent = [
+        send_row(["홍길동", "참석", "조금 늦어요"]),
+        send_row(["이두리", "불참", "[[비밀 노트]] @user | <b>굵게</b> https://x.example ![그림](/img/1)"]),
+        send_row(["박셋", "참석", "password = hunter2"]),
+    ];
+    let rows = share_op(w, json!({"op": "rows", "item": note}));
+    let inbox = rows.1["list"][0].clone();
+    let before = w.item(&note);
+    ck(
+        c,
+        "F3 공개 폼으로 보낸 세 줄이 받은 줄 함에 있고 노트는 그대로다",
+        sent == [303; 3]
+            && inbox["rows"].as_array().is_some_and(|r| r.len() == 3)
+            && inbox["rows"][0]["vals"] == json!(["홍길동", "참석", "조금 늦어요"])
+            && inbox["received"] == 3
+            && before["body"] == body,
+        (&sent, &rows),
+    );
+    let put = share_op(w, json!({"op": "accept", "link": made.1["id"], "version": before["version"]}));
+    let after = w.item(&note);
+    let text = after["body"].as_str().unwrap_or("");
+    ck(
+        c,
+        "F4 표에 넣으면 노트의 표에 줄이 붙는다. 바깥 글의 문법은 힘이 빠지고, 비밀값이 든 줄은 남는다",
+        put.0 == 200
+            && put.1["accepted"] == 2
+            && put.1["held"][0]["rule"] == "password"
+            && text.contains("| 김하나 | 참석 | 케이크 |\n| 홍길동 | 참석 | 조금 늦어요 |\n| 이두리 | 불참 | ")
+            && text.contains(r"\[\[비밀 노트\]\] \@user \| \<b>굵게\</b> https:\//x.example \!\[그림\](/img/1)")
+            && !text.contains("hunter2")
+            && after["tags"].as_array().is_some_and(|t| t.contains(&json!("바깥에서 받음")))
+            && !w.get(&format!("/links?id={note}")).to_string().contains("비밀 노트"),
+        (&put, &after),
+    );
+    let list = share_op(w, json!({"op": "list", "item": note}));
+    let row = list.1["list"][0].clone();
+    let re = share_op(w, json!({"op": "refresh", "id": made.1["id"]}));
+    ck(
+        c,
+        "F5 목록에서 받는 링크를 다시 복사하고 열림 수를 본다. 다시 내보내기는 읽는 링크만 된다",
+        row["kind"] == "form"
+            && row["url"] == made.1["url"]
+            && row["views"].as_i64().is_some_and(|n| n >= 1)
+            && row["received"] == 3
+            && row["pending"] == 1
+            && row["stale"].is_null()
+            && re.0 == 404
+            && http::request(port, "GET", &path, None, &[]).text().contains("name=\"f0\""),
+        (&list, &re),
+    );
+    let held = put.1["held"][0]["id"].clone();
+    let drop = share_op(w, json!({"op": "discard", "link": made.1["id"], "rows": [held]}));
+    let shut = share_op(w, json!({"op": "close", "id": made.1["id"]}));
+    let late = send_row(["늦은이", "참석", ""]);
+    let end = share_op(w, json!({"op": "rows", "item": note}));
+    ck(
+        c,
+        "F6 남은 줄을 버리고 마감하면 더 받지 않는다",
+        drop.1["discarded"] == 1
+            && shut.1["closed"] == true
+            && late == 409
+            && end.1["list"][0]["rows"] == json!([])
+            && end.1["list"][0]["closed_at"].is_string(),
+        (&drop, &shut, late, &end),
+    );
+    ck(c, "F7 화면 로그에 링크 글자가 없다", !w.hlog().contains(&path[3..]) && w.hlog().contains("share accept 200"), w.hlog());
 }

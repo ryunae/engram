@@ -23,6 +23,7 @@ mod links;
 mod ms;
 mod project;
 mod share;
+mod types;
 
 #[cfg(feature = "agent")]
 pub use agent::*;
@@ -36,6 +37,7 @@ use links::*;
 pub use ms::*;
 pub use project::*;
 pub use share::*;
+pub use types::*;
 
 pub const STATUS: [(&str, u16); 17] = [
     ("bad_host", 403),

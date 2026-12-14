@@ -230,6 +230,16 @@ fn checks(s: &Value) -> R<Vec<Check>> {
     let missing = get(s, "embed_missing")?;
     let vectors = if truthy(missing) { format!("벡터 없는 원문 {}개", str_of(missing)) } else { "없음".to_owned() };
     add(Lv::Note, "벡터", &vectors, "");
+    // 그림은 DB 에 들어가 백업에 함께 실린다. API 가 답하지 않으면 줄을 내지 않는다
+    if let Ok(Value::Dict(img)) = get(s, "images") {
+        let of = |k: &str| img.get(k).and_then(|v| str_of(v).parse::<u64>().ok()).unwrap_or(0);
+        add(
+            Lv::Note,
+            "그림",
+            &format!("{}장, {:.1} MB", of("n"), of("bytes") as f64 / 1_048_576.0),
+            "한 장 2MB까지 | DB와 백업에 함께 실림",
+        );
+    }
     let tokens = crate::tokens::line(&crate::tokens::of_values(get(s, "tokens_soon")?));
     add(
         flag(tokens.is_some(), Lv::Warn),
@@ -357,7 +367,7 @@ mod tests {
             r#"{"overall": "멈춤", "postgres": false, "engram": "up", "engram_writable": true, "alert": false,
                 "halted": false, "notice": true, "backup_at": "2026-10-27T21:00:00+09:00", "backup_stale": true,
                 "drive_at": null, "restore_check": {"ok": false, "finished_at_kst": "2026-10-27T20:00:00+09:00", "failed_step": null},
-                "restore_running": false, "embed_missing": 3, "drill_at": null, "drill_stale": true,
+                "restore_running": false, "embed_missing": 3, "images": {"n": 12, "bytes": 3670016}, "drill_at": null, "drill_stale": true,
                 "prune_alarm": "백업 정리가 끝나지 않음", "tokens_soon": [],
                 "incidents_open": [{"source": "backup", "text": "백업 실패 <rc=1>"}], "incidents": []}"#,
         )
@@ -373,6 +383,7 @@ mod tests {
             r#"<b>복원 점검</b> <span class="pill warn">주의</span><small>10/27 20:00 실패(비교 불일치) | 기준"#.to_owned(),
             r#"<b>복원 연습</b> <span class="pill warn">주의</span><small>기록 없음 | 기준 35일 안 | 월 1회"#.to_owned(),
             row("m", "벡터", "벡터 없는 원문 3개"),
+            row("m", "그림", "12장, 3.5 MB | 한 장 2MB까지 | DB와 백업에 함께 실림"),
             r#"<b>토큰</b><small>곧 끝나는 토큰 없음 | 기준 만료까지 14일 넘게 남음</small>"#.to_owned(),
             row("warn", "열린 장애", "백업 장애: 백업 실패 &lt;rc=1&gt;"),
             r#"<p class="m">복원 점검 버튼은 이 기기 안(127.0.0.1)에서만</p>"#.to_owned(),

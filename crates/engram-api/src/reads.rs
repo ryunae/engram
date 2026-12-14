@@ -144,7 +144,11 @@ impl App {
         // 탐침은 plpgsql 함수를 부른다. 평범한 SQL 만 보면 PostgreSQL 이 올라가 DB 함수가 모두 깨져도 정상으로 보인다
         // meta 는 연결 자리를 잡지 않는다. 요청이 몰려 자리가 다 찼을 때도 DB 에 닿는지는 바로 본다
         let (meta, probe, live) = tokio::join!(
-            self.pg.json_unbounded("select primary_host, epoch, read_only, purge_open from kb.meta"),
+            self.pg.json_unbounded(
+                "select primary_host, epoch, read_only, purge_open, \
+                 (select jsonb_build_object('n', count(*), 'bytes', coalesce(sum(octet_length(bytes)), 0)) from core.images) as images \
+                 from kb.meta"
+            ),
             self.pg.scalar("select core.item(0)"),
             live
         );
@@ -174,8 +178,14 @@ impl App {
             Some(Value::Dict(meta)) => meta.shift_remove("purge_open").ok_or(Fail::Crash("KeyError"))?,
             _ => Value::Bool(false),
         };
+        // 그림 장수와 바이트 합(`{n, bytes}`). 시스템 화면의 「그림」 줄이 읽는다. meta 와 한 번에 물어 왕복을 늘리지 않는다
+        let images = match m.as_mut() {
+            Some(Value::Dict(meta)) => meta.shift_remove("images").ok_or(Fail::Crash("KeyError"))?,
+            _ => Value::Null,
+        };
         out.insert("meta".into(), m.clone().unwrap_or(Value::Null));
         out.insert("purge_open".into(), purge_open);
+        out.insert("images".into(), images);
         let reason = if !functions {
             Some("functions_down")
         } else if self.me != self.primary_host {

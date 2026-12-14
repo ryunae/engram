@@ -1,4 +1,4 @@
-// 글 칸 도우미. 줄 앞 「/」 명령, 「[[」 이름 잇기, 수식($…$, $$…$$) 안의 「\」 명령, ⌘B·⌘I·⌘E(코드)·⌘⇧X(취소선), 글을 골라 둔 ⌘K, Tab·Shift+Tab 들여쓰기, 그림 넣기(붙여넣기·「그림」 단추·「/그림」), Alt+↑↓ 줄 옮기기, Alt+Shift+↑↓ 줄 복제, 번호 목록 번호 다시 매기기, 새 글 칸의 미리보기. Enter 로 목록 잇기, 고른 글에 주소 붙여 링크 만들기. 노트 본문의 할 일 상자 누르기와 코드 블록 「복사」 단추.
+// 글 칸 도우미. 그림 다루기(읽는 화면의 그림 메뉴, 고치는 칸 아래 그림 줄). 줄 앞 「/」 명령, 「[[」 이름 잇기, 수식($…$, $$…$$) 안의 「\」 명령, ⌘B·⌘I·⌘E(코드)·⌘⇧X(취소선), 글을 골라 둔 ⌘K, Tab·Shift+Tab 들여쓰기, 그림 넣기(붙여넣기·「그림」 단추·「/그림」), Alt+↑↓ 줄 옮기기, Alt+Shift+↑↓ 줄 복제, 번호 목록 번호 다시 매기기, 새 글 칸의 미리보기, 폰 자판 위 서식 줄. 노트 본문의 블록 손잡이. Enter 로 목록 잇기, 고른 글에 주소 붙여 링크 만들기. 노트 본문의 할 일 상자 누르기와 코드 블록 「복사」 단추.
 // 본문은 지금처럼 마크다운 글로만 저장한다. 웹에서 붙인 글도 마크다운으로 바꿔 넣는다. 이 파일은 입력칸의 글자만 바꾸고, 저장은 edit.js 가 한다.
 (()=>{
 // 노트·일정의 본문 칸, 작업일지·노트 남기기 칸, 편집기의 본문 칸. 고르개는 시험의 가짜 DOM 도 읽는 모양만 쓴다
@@ -8,6 +8,7 @@ const today=()=>{const d=new Date();return `${d.getFullYear()}-${z(d.getMonth()+
 // [이름, 찾는 말, 커서 앞에 넣을 글, 커서 뒤에 넣을 글]
 const CMDS=[["제목","heading h 제목","## ",""],["할 일","todo task 할일 체크","- [ ] ",""],["목록","list bullet 목록","- ",""],
  ["번호 목록","ol number 번호","1. ",""],["인용","quote 인용","> ",""],["알림 상자","callout 콜아웃 알림 메모","> [!note] ",""],["팁 상자","tip callout 팁 알림","> [!tip] ",""],["주의 상자","warning caution callout 주의 경고 알림","> [!warning] ",""],["접는 문단","fold toggle details 접기 토글 펼치기","> [!note]- ","\n> "],
+ ["숫자 칸","stats number kpi 숫자 칸 통계 지표","> [!stats]\n> - **","** 이름\n> - **0** 이름"],["단 나누기","cols columns 단 나누기 두 단 칼럼","> [!cols]\n> ","\n> ---\n> 오른쪽 단"],["카드 묶음","cards gallery 카드 묶음 갤러리","> [!cards]\n> - **","** 설명\n> - **제목** 설명"],["진행 순서","steps timeline 진행 순서 단계 차례","> [!steps]\n> 1. ","\n> 2. 다음 단계"],["보드","board kanban 보드 칸반 상태 묶기","> [!board] 상태\n> | 할 일 | 상태 |\n> |---|---|\n> | "," | 할 일 |"],["카드로 보는 표","gallery table cards 카드 표 갤러리 사진","> [!gallery]\n> | 사진 | 이름 | 설명 |\n> |---|---|---|\n> |  | "," |  |"],
  ["코드","code 코드","```\n","\n```"],["표","table 표","| 칸 | 칸 |\n|---|---|\n| "," |  |"],["구분선","hr rule 구분선 줄","---\n",""],["형광펜","highlight mark 형광펜 강조","==","=="],["각주","footnote 각주 주석 설명","[^1]: ",""],
  ["오늘 날짜","date today 날짜 오늘","",""],["연결","link 연결 링크","[[",""],["수식","math tex 수식","$","$"],["수식 줄","mathblock display 수식 줄 블록","$$\n","\n$$"],["그림","image img photo picture 그림 사진","",""],["파일","file attach pdf doc 파일 첨부 문서","",""]];
 // 수식 안에서 「\」 뒤에 권하는 명령. 이름:보이는 글:뒤에 붙일 글. 그리는 쪽(mathml.rs)이 모두 알아야 한다(그쪽 시험이 이 줄을 읽는다)
@@ -40,7 +41,7 @@ const paint=()=>{const b=pane();if(!st)return close();
   const t=document.createElement("span");t.textContent=it.label;li.append(t);if(it.hint){const h=document.createElement("span");h.className="hint";h.textContent=it.hint;li.append(h)}b.append(li)});
  b.hidden=false;st.ta.setAttribute("aria-controls","cmenu");st.ta.setAttribute("aria-expanded","true");
  if(st.items.length)st.ta.setAttribute("aria-activedescendant","cm"+st.at);else st.ta.removeAttribute("aria-activedescendant");
- const c=caret(st.ta,st.from),w=b.offsetWidth,h=b.offsetHeight,vw=innerWidth,vv=view(),vh=vv?vv.offsetTop+vv.height:innerHeight;
+ const c=caret(st.ta,st.from),w=b.offsetWidth,h=b.offsetHeight,vw=innerWidth,vv=view(),vh=(vv?vv.offsetTop+vv.height:innerHeight)-fbh();
  b.style.left=Math.max(8,Math.min(c.x,vw-w-8))+"px";b.style.top=(c.y+c.lh+h+8>vh&&c.y-h-4>0?c.y-h-4:c.y+c.lh+4)+"px";
  const o=b.querySelector("[aria-selected=true]");if(o){if(o.offsetTop<b.scrollTop)b.scrollTop=o.offsetTop;else if(o.offsetTop+o.offsetHeight>b.scrollTop+b.clientHeight)b.scrollTop=o.offsetTop+o.offsetHeight-b.clientHeight}};
 // 바꿀 자리를 고르고 글을 넣는다. execCommand 로 넣어야 되돌리기(⌘Z)가 산다
@@ -270,6 +271,143 @@ document.addEventListener("click",e=>{const b=e.target?.closest?.("input[data-li
  if(!m||(m[2]!==" ")===b.checked){e.preventDefault();return location.reload()}
  ls[n]=m[1]+(b.checked?"x":" ")+ls[n].slice(m[1].length+1);ta.value=ls.join("\n");b.disabled=true;
  ta.dispatchEvent(new Event("engram:commit",{bubbles:true}))},true);
+// 그림 다루기(2026-12-14). 읽는 화면(.val.md)의 그림을 누르면 작은 메뉴가 뜬다: 크기(작게·보통·크게·꽉 차게), 위로·아래로, 크게 보기, 커버로, 지우기, 설명.
+// 단추는 본문의 「![설명|크기](/img/번호)」 글자만 고쳐 본문 칸으로 저장한다(할 일 상자와 같은 길). 본문 문법은 그대로다.
+// 화면의 그림과 원문의 그림 글자가 차례로 맞지 않으면(코드 안 글자 등) 고치지 않고 크게 보기만 한다. 고칠 수 없는 화면의 그림은 누르면 바로 크게 본다.
+// ponytail: 위로·아래로는 그림이 혼자 한 줄일 때만 되고, 빈 줄로 나뉜 덩어리 하나를 넘는다(연달은 그림 줄끼리는 자리를 바꾼다). 문단 안 그림은 글 칸에서 옮긴다
+const PIC=/!\[([^\]\n]*)\]\(\/img\/(\d{1,18})\)/g,SIZES=[["작게","25%"],["보통","50%"],["크게","75%"],["꽉 차게","100%"]];
+// 설명 뒤 마지막 「|」(「\|」 는 아님) 다음은 크기다(mdhtml.rs 의 image 와 같다)
+const cutAlt=s=>{let k=s.length;do k=s.lastIndexOf("|",k-1);while(k>0&&s[k-1]==="\\");return k<0?[s,""]:[s.slice(0,k),s.slice(k+1)]};
+const picText=(alt,size,id)=>`![${alt.replace(/\\?\|/g,"\\|")}${size?"|"+size:""}](/img/${id})`;
+// 원문의 그림 글자들. 코드 울타리와 `코드` 안은 그림으로 그려지지 않아 뺀다. a·b 는 글자 자리, k 는 줄, solo 는 혼자 한 줄
+const picsIn=v=>{const out=[];let o=0,on=null;v.split("\n").forEach((l,k)=>{const f=/^[ \t]*(`{3,}|~{3,})(.*)$/.exec(l);
+ if(f){if(!on)on=f[1];else if(f[1][0]===on[0]&&f[1].length>=on.length&&!f[2].trim())on=null}
+ else if(!on)for(const m of l.matchAll(PIC)){if((l.slice(0,m.index).split("`").length-1)%2)continue;const[alt,size]=cutAlt(m[1]);
+  out.push({a:o+m.index,b:o+m.index+m[0].length,alt,size,id:m[2],k,solo:l.trim()===m[0]})}
+ o+=l.length+1});return out};
+const picDrop=(v,p)=>{if(!p.solo)return v.slice(0,p.a)+v.slice(p.b);const ls=v.split("\n");ls.splice(p.k,1);
+ if(p.k<ls.length&&!ls[p.k].trim()&&!(ls[p.k-1]??"").trim())ls.splice(p.k,1);return ls.join("\n")};
+const picMove=(v,p,dir)=>{if(!p.solo)return null;const ls=v.split("\n"),i=p.k,line=ls[i],j=i+dir,blank=x=>!ls[x].trim();
+ if(j<0||j>=ls.length)return null;
+ if(picsIn(ls[j]).some(x=>x.solo)){ls[i]=ls[j];ls[j]=line;return ls.join("\n")}
+ if(dir<0){let e=i-1;while(e>=0&&blank(e))e--;if(e<0)return null;let s=e;while(s>0&&(!blank(s-1)||fenced(ls,s)))s--;
+  const after=ls.slice(i+1);return[...ls.slice(0,s),line,"",...ls.slice(s,e+1),...(after.length&&after[0].trim()?ls.slice(e+1,i):[]),...after].join("\n")}
+ let s=i+1;while(s<ls.length&&blank(s))s++;if(s>=ls.length)return null;let e=s;while(e+1<ls.length&&(!blank(e+1)||fenced(ls,e+1)))e++;
+ const before=ls.slice(0,i);return[...before,...(before.length&&before[before.length-1].trim()?ls.slice(i+1,s):[]),...ls.slice(s,e+1),"",line,...ls.slice(e+1)].join("\n")};
+// 커버(2026-12-14): 본문이 그림 한 줄로 시작하면 그 그림이 커버다(mdhtml.rs 의 cover_first, 공유 화면과 같은 규칙). 「커버로」 는 그 그림 글자를 본문 맨 앞
+// (첫 줄이 「# 제목」이면 그 아래)의 혼자 한 줄로 옮긴다. 이미 그 자리면 null
+const picCover=(v,p)=>{const top=t=>{const ls=t.split("\n"),k=ls.findIndex(l=>l.trim());return[ls,k>=0&&/^[ \t]{0,3}#[ \t]/.test(ls[k])?k+1:0]},[was,w]=top(v);
+ if(p.solo&&p.k===was.findIndex((l,n)=>n>=w&&l.trim())&&!(was[p.k+1]??"").trim())return null;
+ const[ls,h]=top(picDrop(v,p)),add=h?["",picText(p.alt,p.size,p.id)]:[picText(p.alt,p.size,p.id)];
+ if((ls[h]??"").trim())add.push("");ls.splice(h,0,...add);return ls.join("\n")};
+let im=null,big=null;
+// 닫을 때 설명 칸은 저장하지 않는다(상자를 먼저 떼어 change 가 나지 않는다). 글쇠로 열었으면 커서를 그림으로 돌려준다
+const imShut=()=>{if(!im)return;const{box,img}=im,back=box.contains(document.activeElement);im=null;box.remove();if(back&&img.isConnected)img.focus?.({preventScroll:true})};
+// 메뉴는 그림 바로 아래에 둔다. 화면 아래로 넘치면 보이는 그림 끝 위로 올린다. 스크롤과 자판에도 그림을 따라간다
+const imPlace=()=>{if(!im)return;const{box,img}=im,r=img.getBoundingClientRect(),w=box.offsetWidth,h=box.offsetHeight,vv=view(),vh=vv?vv.offsetTop+vv.height:innerHeight;
+ box.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+"px";box.style.top=(r.bottom+4+h>vh?Math.max(8,Math.min(r.bottom,vh)-h-8):r.bottom+4)+"px"};
+const zoom=img=>{imShut();if(!big){big=document.createElement("dialog");big.className="ibig";big.setAttribute("aria-label","그림 크게 보기");big.append(document.createElement("img"));
+  big.addEventListener("click",()=>big.close());document.body.append(big)}
+ const i=big.firstChild;i.src=img.getAttribute("src");i.alt=img.alt;big.showModal()};
+// 누른 그림에 맞는 원문 그림 글자. 장수나 번호가 어긋나면 null
+const picOf=img=>{const va=img.closest(".val.md"),ta=va?.nextElementSibling;if(!ta?.matches?.("textarea[name=body]")||ta.locked)return null;
+ const shown=[...va.querySelectorAll('img[src^="/img/"]')],ps=picsIn(ta.value),n=shown.indexOf(img);
+ return ps.length===shown.length&&shown.every((x,k)=>x.getAttribute("src")==="/img/"+ps[k].id)?{ta,p:ps[n],v:ta.value}:null};
+const imSave=(ta,v)=>{imShut();if(v==null||ta.sending||ta.locked||v===ta.value)return;ta.value=v;ta.dispatchEvent(new Event("engram:commit",{bubbles:true}))};
+const imOpen=img=>{const got=picOf(img);if(!got)return zoom(img);imShut();const{ta,p,v}=got,box=document.createElement("div"),row=()=>{const r=document.createElement("div");box.append(r);return r};
+ const btn=(r,text,run,on)=>{const b=document.createElement("button");b.type="button";b.textContent=text;if(on!=null)b.setAttribute("aria-pressed",String(on));b.disabled=!run;if(run)b.addEventListener("click",run);r.append(b);return b};
+ box.className="imenu";box.setAttribute("role","group");box.setAttribute("aria-label","그림 다루기");
+ const put=(alt,size)=>v.slice(0,p.a)+picText(alt,size,p.id)+v.slice(p.b),r1=row(),r2=row(),up=picMove(v,p,-1),down=picMove(v,p,1),cover=picCover(v,p);
+ for(const[name,size]of SIZES)btn(r1,name,()=>imSave(ta,put(p.alt,p.size===size?"":size)),p.size===size);
+ btn(r2,"위로",up!=null&&(()=>imSave(ta,up)));btn(r2,"아래로",down!=null&&(()=>imSave(ta,down)));btn(r2,"크게 보기",()=>zoom(img));btn(r2,"커버로",cover!=null&&(()=>imSave(ta,cover)));btn(r2,"지우기",()=>imSave(ta,picDrop(v,p))).className="del";
+ const cap=document.createElement("input");cap.type="text";cap.maxLength=200;cap.placeholder="설명";cap.setAttribute("aria-label","그림 설명");cap.value=p.alt.replace(/\\\|/g,"|");
+ const capSave=()=>imSave(ta,put(cap.value.replace(/[\[\]\\\r\n]/g," ").trim(),p.size));
+ cap.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();capSave()}});cap.addEventListener("change",capSave);row().append(cap);
+ document.body.append(box);im={box,img};
+ imPlace();(box.querySelector("[aria-pressed=true]")||box.querySelector("button")).focus({preventScroll:true})};
+// 고르개는 시험의 가짜 DOM 도 읽는 모양만 쓴다(속성 고르개는 실제 화면에서만 도는 길에 둔다)
+const mdPic=t=>t?.matches?.("img")&&/^\/img\/\d+$/.test(t.getAttribute("src")||"")&&t.closest(".md")?t:null;
+// 메뉴가 떠 있을 때 본문의 다른 자리를 누르면 메뉴만 닫는다(고치는 칸이 열리지 않게 그 누름은 삼킨다)
+document.addEventListener("click",e=>{if(im?.box.contains(e.target))return;const img=mdPic(e.target),was=im?.img;imShut();
+ if(!img||img===was){if(was&&e.target?.closest?.(".val")){e.preventDefault();e.stopPropagation()}return}
+ e.preventDefault();e.stopPropagation();imOpen(img)},true);
+document.addEventListener("keydown",e=>{if(im&&e.key==="Escape"){e.preventDefault();e.stopPropagation();return imShut()}
+ if((e.key==="Enter"||e.key===" ")&&mdPic(e.target)?.closest(".val")){e.preventDefault();e.stopPropagation();imOpen(e.target)}},true);
+addEventListener("resize",imPlace);addEventListener("scroll",imPlace,true);if(view()){view().addEventListener("resize",imPlace);view().addEventListener("scroll",imPlace)}
+// 고치는 칸 아래 그림 줄. 그 글에 든 그림을 작게 늘어놓고, 누르면 글 칸에서 그 그림 글자를 골라 준다. 그림이 없으면 줄도 없다.
+// 남기기 칸(form.log, form.note)에는 달지 않는다(단추 줄이 글 칸 안에 얹혀 자리가 없다)
+const strip=ta=>{const bar=ta.bar;if(!bar?.isConnected||ta.closest("form.log,form.note"))return;const ps=picsIn(ta.value),key=ps.map(p=>p.id).join();
+ let s=ta.pics;if(!s){s=ta.pics=document.createElement("span");s.className="pstrip";s.setAttribute("role","group");s.setAttribute("aria-label","이 글의 그림");
+  s.addEventListener("pointerdown",e=>e.preventDefault());
+  s.addEventListener("click",e=>{const b=e.target.closest("button"),p=b&&picsIn(ta.value)[[...s.children].indexOf(b)];if(p){ta.focus();ta.setSelectionRange(p.a,p.b)}})}
+ if(!s.isConnected)bar.after(s);s.hidden=!ps.length;if(s.dataset.key===key)return;s.dataset.key=key;
+ s.replaceChildren(...ps.map((p,n)=>{const b=document.createElement("button"),i=document.createElement("img");b.type="button";b.setAttribute("aria-label",`그림 ${n+1} 글자 고르기`);
+  i.src="/img/"+p.id;i.alt="";i.loading="lazy";b.append(i);return b}))};
+document.addEventListener("focusin",e=>{if(field(e.target))strip(e.target)});document.addEventListener("input",e=>{if(field(e.target))strip(e.target)});
+// 블록 손잡이(2026-12-14). 고칠 수 있는 노트 본문(.val.md, 바로 뒤가 본문 칸)의 맨 바깥 블록(원문 줄 data-l)마다 왼쪽에 손잡이를 둔다.
+// 마우스 기기에만 단다(손가락으로 글 첫머리를 누르면 브라우저가 가까운 손잡이를 누른 것으로 바꿔 쓰는 칸이 안 열린다. 터치 판은 따로 만든다).
+// 누르면 위로, 아래로, 복제, 지우기, 종류 바꾸기(글, 제목, 할 일, 목록) 창이 뜨고, 끌어서 옮긴다. 본문은 마크다운 그대로다.
+// 블록의 줄 묶음만 바꿔 본문 칸으로 저장한다(할 일 상자와 같은 길, 판 번호 검사 그대로). 원래 이웃이던 블록 사이의 빈 줄은 그대로 두고,
+// 새로 이웃이 된 블록 사이에는 빈 줄 하나를 둔다(목록 항목끼리는 붙인다). 그래야 옮긴 블록이 이웃 문단에 붙지 않는다. 줄이 원문과 맞지 않으면 덮어쓰지 않고 새로 받는다
+const BLEAD=/^([ \t]*)(#{1,6}[ \t]+|[-*+][ \t]+\[[ xX]\][ \t]+|[-*+][ \t]+|\d{1,9}[.)][ \t]+)?/;
+const BACTS=[["up","위로"],["down","아래로"],["dup","복제"],["del","지우기"],["t:","글로 바꾸기"],["t:## ","제목으로 바꾸기"],["t:- [ ] ","할 일로 바꾸기"],["t:- ","목록으로 바꾸기"]];
+// 블록은 맨 바깥 것만이다(본문 바로 아래, 맨 바깥 목록의 항목). 안쪽 항목(서버가 여기에도 data-l 을 단다)은 손잡이가 없고 부모 항목의 줄 묶음에 들어 같이 움직인다
+const BSEL=":scope>[data-l],:scope>ul>[data-l],:scope>ol>[data-l]",BDEF=/^\[\^([^\]\s]+)\]:/;
+// 블록 뒤에 붙은 각주 정의 줄(`[^이름]: 설명`, 본문에서 부르는 것)은 그 블록의 것이 아니다. 손잡이 없는 묶음(d)으로 따로 두어 앞 블록을 옮기거나 지워도 제자리에 남긴다.
+// 저장이 실패해 화면이 본문 칸의 글과 달라졌으면(va.bhsSrc 는 화면이 그려진 글) 건드리지 않는다. 칸 아래 「다시 저장 / 취소」로 풀리고, 취소했는데도 다르면(다른 곳에서 바뀜) 새로 받는다
+const bact=(va,n,k,to)=>{const ta=va.nextElementSibling;if(!ta||ta.sending||ta.locked)return;
+ if(va.bhsSrc!=null&&ta.value!==va.bhsSrc)return ta.value===ta.defaultValue?location.reload():void 0;
+ const bs=[...va.querySelectorAll(BSEL)],ls=ta.value.split("\n"),at=bs.map(b=>+b.dataset.l);
+ if(!bs[n]||at.some((x,i)=>!(x<ls.length)||(i&&x<=at[i-1])))return location.reload();
+ // ponytail: 부름은 글자 그대로 찾는다(서버는 코드 글 안과 탈출한 부름을 뺀다). 어긋나면 부르지 않는 정의 줄이 앞 문단에서 떨어져 제자리에 남을 뿐이다
+ const def=i=>{const m=BDEF.exec(ls[i]);return!!m&&ls.some(l=>!BDEF.test(l)&&l.includes("[^"+m[1]+"]"))&&!fenced(ls,i)};
+ let its=[];at.forEach((s,i)=>{const seg=ls.slice(s,at[i+1]??ls.length);let e=seg.length;while(e>1&&(!seg[e-1].trim()||def(s+e-1)))e--;
+  let d=e;while(d<seg.length&&!seg[d].trim())d++;let f=seg.length;while(f>d&&!seg[f-1].trim())f--;
+  its.push({c:seg.slice(0,e),g:seg.slice(e,d),li:bs[i].tagName==="LI"});if(d<f)its.push({c:seg.slice(d,f),g:seg.slice(f),d:1})});
+ its.forEach((x,i)=>x.o=i);const gs=its.map(x=>x.g),bk=()=>its.filter(x=>!x.d),me=bk()[n],i=its.indexOf(me);
+ if(k==="up"||k==="down"||k==="to"){const j=k==="up"?n-1:k==="down"?n+1:to;if(j<0||j>=bs.length||j===n)return;its.splice(i,1);const r=bk();its.splice(j<r.length?its.indexOf(r[j]):its.indexOf(r[j-1])+1,0,me)}
+ else if(k==="dup"){its.splice(i+1,0,{...me,o:NaN})}
+ else if(k==="del"){its.splice(i,1)}
+ else if(k.startsWith("t:")){const m=BLEAD.exec(me.c[0]),pre=k.slice(2);its[i]={c:[m[1]+pre+me.c[0].slice(m[0].length),...me.c.slice(1)],li:pre[0]==="-",o:NaN}}
+ else return;
+ const out=ls.slice(0,at[0]);its.forEach((x,i)=>{const nx=its[i+1];out.push(...x.c,...(nx?x.o+1===nx.o?gs[x.o]:x.li&&nx.li?[]:[""]:gs[gs.length-1]))});
+ const v=out.join("\n");if(v===ta.value)return;va.bhsSrc=ta.value;ta.value=v;ta.dispatchEvent(new Event("engram:commit",{bubbles:true}))};
+// 손잡이 줄 세우기. 본문 크기가 바뀌면(그림이 늦게 뜨거나 창 폭이 바뀌면) 다시 잰다
+const bplace=va=>{const w=va.querySelector(":scope>.bhs");if(!w||va.hidden)return;const r=va.getBoundingClientRect(),bs=va.querySelectorAll(BSEL);
+ w.querySelectorAll(".bhb").forEach((h,i)=>{if(bs[i])h.style.top=bs[i].getBoundingClientRect().top-r.top-va.clientTop+"px"})};
+const bwatch=typeof ResizeObserver==="function"?new ResizeObserver(es=>{for(const e of es)bplace(e.target)}):null;
+const bfine=()=>{try{return!matchMedia("(pointer:coarse)").matches}catch{return false}};
+const bhang=root=>{if(!root?.querySelectorAll||!bfine())return;for(const va of root.matches?.(".val.md")?[root]:root.querySelectorAll(".val.md")){
+ if(!va.nextElementSibling?.matches?.("textarea[name=body]")||va.querySelector(":scope>.bhs"))continue;const n=va.querySelectorAll(BSEL).length;if(!n)continue;
+ const w=document.createElement("div");w.className="bhs";
+ for(let i=0;i<n;i++){const h=document.createElement("button");h.type="button";h.className="bhb";h.dataset.n=i;h.setAttribute("aria-label","블록 메뉴");h.setAttribute("aria-haspopup","menu");h.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-grip-vertical"/></svg>';w.append(h)}
+ va.append(w);bplace(va);bwatch?.observe(va)}};
+let bm=null,bst=null,drag=null;
+const bshut=()=>{bst?.h.setAttribute("aria-expanded","false");bst=null;if(bm)bm.hidden=true};
+const bopen=h=>{const va=h.closest(".val.md"),n=+h.dataset.n,b=va.querySelectorAll(BSEL)[n];if(!b)return;
+ if(!bm){bm=document.createElement("ul");bm.id="bmenu";bm.className="cmenu";bm.setAttribute("role","menu");bm.hidden=true;
+  for(const[k,t]of BACTS){const li=document.createElement("li");li.dataset.k=k;li.textContent=t;li.className="bmi";li.setAttribute("role","menuitem");li.tabIndex=0;bm.append(li)}document.body.append(bm)}
+ const text=/^(P|H[1-6]|LI)$/.test(b.tagName),last=va.querySelectorAll(BSEL).length-1;
+ for(const li of bm.children){const k=li.dataset.k;li.hidden=(k.startsWith("t:")&&!text)||(k==="up"&&!n)||(k==="down"&&n===last);if(k==="del"){li.textContent="지우기";delete li.dataset.sure}}
+ bshut();bst={va,n,h};h.setAttribute("aria-expanded","true");bm.hidden=false;const r=h.getBoundingClientRect(),w=bm.offsetWidth,mh=bm.offsetHeight;
+ bm.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+"px";bm.style.top=(r.bottom+mh+8>innerHeight&&r.top-mh-4>0?r.top-mh-4:r.bottom+4)+"px";bm.querySelector("li:not([hidden])")?.focus()};
+// 지우기는 한 번 더 눌러야 지운다(확인창 대신)
+const bpick=li=>{if(!bst||!li)return;const k=li.dataset.k;if(k==="del"&&!li.dataset.sure){li.dataset.sure=1;li.textContent="한 번 더 누르면 지워요";return}const{va,n}=bst;bshut();bact(va,n,k)};
+document.addEventListener("click",e=>{const h=e.target?.closest?.(".bhb"),li=e.target?.closest?.(".bmi");
+ if(li){e.preventDefault();e.stopPropagation();return bpick(li)}
+ if(h){e.preventDefault();e.stopPropagation();if(h.dragged)return void(h.dragged=false);return bst?.h===h?bshut():bopen(h)}
+ if(e.target?.closest?.(".bhs"))return e.stopPropagation();if(bst)bshut()},true);
+document.addEventListener("keydown",e=>{if(!bst)return;if(e.key==="Escape"){e.preventDefault();e.stopPropagation();const h=bst.h;bshut();return h.focus()}
+ const li=e.target?.closest?.(".bmi");if(li&&(e.key==="Enter"||e.key===" ")){e.preventDefault();e.stopPropagation();bpick(li)}
+ if(li&&(e.key==="ArrowDown"||e.key==="ArrowUp")){e.preventDefault();const ls=[...bm.querySelectorAll("li:not([hidden])")];ls[(ls.indexOf(li)+(e.key==="ArrowDown"?1:ls.length-1))%ls.length].focus()}},true);
+addEventListener("resize",bshut);addEventListener("scroll",e=>{if(bst&&!bm.contains(e.target))bshut()},true);
+// 손잡이를 끌면 놓을 자리에 줄(.bhl)을 보이고, 놓으면 그 자리로 옮긴다
+document.addEventListener("pointerdown",e=>{const h=e.target?.closest?.(".bhb");if(!h||e.pointerType!=="mouse"||e.button)return;drag={h,va:h.closest(".val.md"),y:e.clientY,on:false,to:-1};try{h.setPointerCapture(e.pointerId)}catch{}});
+document.addEventListener("pointermove",e=>{if(!drag)return;if(!drag.on){if(Math.abs(e.clientY-drag.y)<5)return;drag.on=true;bshut();drag.line=document.createElement("div");drag.line.className="bhl";drag.va.querySelector(":scope>.bhs").append(drag.line)}
+ const bs=[...drag.va.querySelectorAll(BSEL)],rs=bs.map(b=>b.getBoundingClientRect()),p=rs.filter(r=>r.top+r.height/2<e.clientY).length,r=drag.va.getBoundingClientRect();
+ drag.to=p;drag.line.style.top=(p<rs.length?rs[p].top:rs[rs.length-1].bottom)-r.top-drag.va.clientTop+"px"});
+const bdrop=e=>{const d=drag;drag=null;if(!d?.on)return;d.line.remove();d.h.dragged=true;setTimeout(()=>{d.h.dragged=false},0);const n=+d.h.dataset.n;if(e.type==="pointerup"&&d.to>=0)bact(d.va,n,"to",d.to>n?d.to-1:d.to)};
+document.addEventListener("pointerup",bdrop);document.addEventListener("pointercancel",bdrop);
 // Enter: 목록·할 일·번호 목록 항목에서 줄을 바꾸면 다음 항목 표시를 잇는다. 번호는 하나 올리고 뒤 번호를 다시 매긴다. 할 일은 빈 상자로 잇는다.
 // 글이 없는 빈 항목에서 Enter 면 목록을 끝낸다(안쪽 항목은 한 단계 내어 쓰고, 맨 바깥이면 표시를 지운다).
 // 글쇠가 아니라 줄이 바뀐 뒤(input 의 insertLineBreak)에 고친다. 한글을 조합하던 중의 Enter 와 폰 글쇠판도 같은 길로 온다. 코드 울타리와 수식 안은 그대로 둔다
@@ -376,13 +514,38 @@ document.addEventListener("paste",e=>{if(e.defaultPrevented)return;const ta=e.ta
 const copy=async t=>{try{await navigator.clipboard.writeText(t);return true}catch{}
  const x=document.createElement("textarea"),was=document.activeElement;x.value=t;x.readOnly=true;x.style.position="fixed";x.style.top="0";x.style.opacity="0";document.body.append(x);x.select();
  let ok=false;try{ok=document.execCommand("copy")}catch{}x.remove();was?.focus?.();return ok};
-const deck=root=>{if(!root?.querySelectorAll)return;for(const pre of root.matches?.(".md pre")?[root]:root.querySelectorAll(".md pre")){if(pre.parentElement?.matches(".cbox"))continue;
+const deck=root=>{if(!root?.querySelectorAll)return;for(const g of root.querySelectorAll('.val.md img[src^="/img/"]')){g.tabIndex=0;g.setAttribute("role","button")}for(const pre of root.matches?.(".md pre")?[root]:root.querySelectorAll(".md pre")){if(pre.parentElement?.matches(".cbox"))continue;
  const w=document.createElement("div"),b=document.createElement("button");w.className="cbox";b.type="button";b.className="cpy";b.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>';b.setAttribute("aria-label","코드 복사");
  pre.replaceWith(w);w.append(pre,b)}};
 // 시험의 가짜 DOM 은 지켜볼 수 있는 Node 가 아니라 건너뛴다
-if(document.body instanceof Node){deck(document.body);new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes)deck(n)}).observe(document.body,{childList:true,subtree:true})}
+if(document.body instanceof Node){deck(document.body);bhang(document.body);new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes){deck(n);bhang(n)}}).observe(document.body,{childList:true,subtree:true})}
 document.addEventListener("click",async e=>{const b=e.target?.closest?.("button.cpy");if(!b)return;e.preventDefault();e.stopPropagation();
  const ok=await copy(b.previousElementSibling?.textContent??"");if(ok)b.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-check"/></svg>';else b.textContent="복사 못 함";b.setAttribute("aria-label",ok?"복사됨":"복사 못 함");clearTimeout(b.back);b.back=setTimeout(()=>{b.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>';b.setAttribute("aria-label","코드 복사")},1500)},true);
+// 폰 자판 위 서식 줄(2026-12-14). 터치 기기에서 글 칸(field)에 커서가 있는 동안 자판 바로 위에 단추 한 줄을 붙인다(자리는 아래 kb 가 잡는다).
+// 제목(## → ### → 없음), 체크(- [ ]), 목록(- ) 은 커서 줄(고른 줄들) 앞의 표시를 바꾸고, 들여쓰기·내어쓰기는 Tab·Shift+Tab 과 같은 길(dent)이다.
+// 「표」 는 빈 줄이면 그 자리에, 아니면 아랫줄에 넣는다. 「/」 는 같은 식으로 「/」 를 넣어 명령 창을 연다. 누를 때 글 칸의 포커스를 뺏지 않는다(자판이 내려가지 않게)
+const LEAD=/^([ \t]*)(#{1,6}[ \t]+|[-*+][ \t]+\[[ xX]\][ \t]+|[-*+][ \t]+|\d{1,9}[.)][ \t]+)?/;
+const lead=(ta,kind)=>{const v=ta.value,ls=v.split("\n"),a=ta.selectionStart,b=ta.selectionEnd,i=lineAt(v,a),e=lineAt(v,b>a&&v[b-1]==="\n"?b-1:b),nl=ls.slice();
+ for(let x=i;x<=e;x++){if(!ls[x].trim()&&i!==e)continue;const m=LEAD.exec(ls[x]),was=m[2]||"";
+  const now=kind==="h"?(/^##[ \t]/.test(was)?"### ":/^###[ \t]/.test(was)?"":"## "):kind==="todo"?(was.includes("[")?"":"- [ ] "):/^[-*+][ \t]+$/.test(was)?"":"- ";
+  nl[x]=m[1]+now+ls[x].slice(m[0].length)}
+ let lo=i,hi=e;while(lo<hi&&ls[lo]===nl[lo])lo++;while(hi>lo&&ls[hi]===nl[hi])hi--;if(ls[lo]===nl[lo])return;
+ const off=(l,k)=>l.slice(0,k).reduce((s,x)=>s+x.length+1,0),col=c=>Math.max(0,nl[i].length-(ls[i].length-(c-off(ls,i))));
+ const one=i===e,sa=one?off(nl,i)+col(a):off(nl,i),sb=one?off(nl,i)+col(b):off(nl,e)+nl[e].length;
+ put(ta,off(ls,lo),off(ls,hi)+ls[hi].length,nl.slice(lo,hi+1).join("\n"),sa,sb)};
+// 커서 줄이 비었으면 그 줄을 pre+post 로 바꾸고, 글이 있으면 아랫줄에 넣는다. 커서는 pre 뒤
+const below=(ta,pre,post)=>{const v=ta.value,p=ta.selectionEnd,s=v.lastIndexOf("\n",p-1)+1,n=v.indexOf("\n",p),e=n<0?v.length:n,blank=!v.slice(s,e).trim(),at=blank?s:e,head=(blank?"":"\n")+pre;
+ put(ta,at,e,head+post,at+head.length)};
+const FB=[["제목","제목",ta=>lead(ta,"h")],["체크","할 일 상자",ta=>lead(ta,"todo")],["목록","목록",ta=>lead(ta,"li")],["들여","들여쓰기",ta=>dent(ta,1)],["내어","내어쓰기",ta=>dent(ta,-1)],
+ ["그림","그림 넣기",ta=>choose(ta)],["표","표 넣기",ta=>{const c=CMDS.find(x=>x[0]==="표");below(ta,c[2],c[3])}],["/","명령 고르기",ta=>{const v=ta.value,p=ta.selectionEnd;if(/^[ \t]*$/.test(v.slice(v.lastIndexOf("\n",p-1)+1,p)))put(ta,p,p,"/",p+1);else below(ta,"/","")}]];
+let fb=null;
+function fbh(){return fb&&!fb.hidden?fb.offsetHeight:0}
+const fbar=()=>{if(fb)return fb;fb=document.createElement("div");fb.id="fbar";fb.className="fbar";fb.setAttribute("role","toolbar");fb.setAttribute("aria-label","서식");fb.hidden=true;
+ FB.forEach(([t,l],n)=>{const b=document.createElement("button");b.type="button";b.textContent=t;b.setAttribute("aria-label",l);b.dataset.n=n;fb.append(b)});
+ fb.addEventListener("pointerdown",e=>e.preventDefault());
+ // 누름이 문서까지 올라가면 명령 창이 「밖을 눌렀다」 고 닫힌다
+ fb.addEventListener("click",e=>{e.stopPropagation();const b=e.target.closest("button"),ta=document.activeElement;if(!b||!field(ta))return;close();FB[+b.dataset.n][2](ta)});
+ document.body.append(fb);return fb};
 // 화면 자판(2026-11-23). 터치 기기에서 글 칸, 입력 칸에 커서가 있는 동안 body 에 typing 을 단다(아래 탭 막대를 숨긴다, page.css).
 // 자판이 화면을 가리면(visualViewport 가 창보다 낮아지면) 그 높이를 --kb 로 두고 body 에 kb 를 달아 본문 아래에 그만큼 스크롤 자리를 만든다.
 // 글 칸(field)의 커서 줄이 자판 아래로 가려지면 그만큼 페이지를 올린다(문서형 노트 칸은 늘어나고, 줄 안 편집기 칸은 안에서 스크롤한다).
@@ -394,12 +557,13 @@ const touchy=()=>ptr?ptr!=="mouse":coarse();
 const NOKEY=/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden|date|datetime-local|month|week|time)$/;
 const typer=t=>{if(!t)return false;if(t.isContentEditable)return true;const n=String(t.tagName||"").toLowerCase();
  return(n==="textarea"||(n==="input"&&!NOKEY.test(String(t.type||"text").toLowerCase())))&&!t.readOnly&&!t.disabled};
-// 커서 줄이 보이는 영역(자판 위) 안에 오도록 페이지를 올린다. 칸이 안에서 스크롤하면 칸에 보이는 자리로 좁혀 잰다
+// 커서 줄이 보이는 영역(자판 위) 안에 오도록 페이지를 올린다. 칸이 안에서 스크롤하면 칸에 보이는 자리로 좁혀 잰다. 올리면 열려 있던 명령 창이 닫히므로(위 scroll 듣개) 올린 뒤 다시 연다
 const keep=ta=>{const v=view();if(!v||ta.hidden||ta.selectionStart!==ta.selectionEnd)return;const c=caret(ta,ta.selectionEnd),r=ta.getBoundingClientRect();
- const y=Math.min(Math.max(c.y,r.top),r.bottom-c.lh),low=v.offsetTop+v.height-c.lh;if(y+c.lh>low)scrollBy(0,Math.ceil(y+c.lh-low))};
+ const y=Math.min(Math.max(c.y,r.top),r.bottom-c.lh),low=v.offsetTop+v.height-c.lh-fbh();if(y+c.lh>low){const open=!!st;scrollBy(0,Math.ceil(y+c.lh-low));if(open)setTimeout(()=>{if(document.activeElement===ta)scan(ta)},50)}};
 const kb=()=>{kbt=0;const b=document.body,a=document.activeElement;if(!b?.classList)return;const on=touchy()&&typer(a),v=view();
  const h=on&&v&&v.scale<=1.01?Math.max(0,Math.round((document.documentElement?.clientHeight||innerHeight)-v.height)):0;
  b.classList.toggle("typing",on);b.classList.toggle("kb",h>0);if(h>0)b.style.setProperty("--kb",h+"px");else b.style.removeProperty("--kb");
+ const bar=on&&field(a)&&!a.hidden;b.classList.toggle("fb",bar);if(bar||fb){const f=fbar();f.hidden=!bar;f.style.bottom=Math.max(0,h-Math.round(v?.offsetTop||0))+"px"}
  if(on&&field(a))keep(a)};
 const soon=()=>{if(kbt)return;kbt=1;if(typeof requestAnimationFrame==="function")requestAnimationFrame(kb);else setTimeout(kb,16)};
 document.addEventListener("pointerdown",e=>{ptr=e.pointerType||""},true);

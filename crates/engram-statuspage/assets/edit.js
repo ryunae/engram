@@ -713,41 +713,115 @@ load=async()=>{if(!W.matches||!here())return;btn();const c=get(H);if(c)fill(c);i
 document.addEventListener("click",e=>{if(!e.target?.closest?.(".nlt"))return;try{localStorage.setItem("nlist",shut()?"1":"0")}catch{}paint()});
 document.addEventListener("engram:reloaded",load);W.addEventListener("change",load);load()}catch{}})();
 // 줄 아래 펼치는 칸(.panel)의 닫기와 복사 줄(.copyrow), 노트 공유 칸(.share). 공유는 /share/act 로 보낸다(주인 기기만, 서버가 막는다)
-(()=>{try{const SAY={"view_only":"이 기기에서는 공유 링크를 다룰 수 없어요.","edit_off":"공유를 쓸 수 없는 설정이에요.","not_found":"공유할 수 있는 노트가 아니에요(원고 글이나 지운 노트는 안 돼요).","share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크를 끊어 주세요.","share_no_public":"바깥에서 여는 주소가 아직 설정되지 않아 링크를 만들 수 없어요. 설정이 끝나면 다시 열어 주세요.","share_too_many_images":"그림이 50장보다 많아 공유할 수 없어요.","api_timeout":"응답이 늦어요. 목록을 다시 열어 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
+// 받는 링크(2026-12-14): 종류를 「받는 링크」로 고르면 칸 정의(.sform)가 열리고 노트 첫 표의 머리 줄로 채운다. 받은 줄은 본문 아래 .inbox 에
+// 표로 보인다. 바깥 사람이 쓴 글이라 textContent 로만 넣는다. 「표에 넣기」가 끝나면 화면을 다시 읽어 노트의 표를 새로 그린다
+(()=>{try{let told=null;const SAY={"view_only":"이 기기에서는 공유 링크를 다룰 수 없어요.","edit_off":"공유를 쓸 수 없는 설정이에요.","not_found":"공유할 수 있는 노트가 아니에요(원고 글이나 지운 노트는 안 돼요).","share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크를 끊어 주세요.","share_no_public":"바깥에서 여는 주소가 아직 설정되지 않아 링크를 만들 수 없어요. 설정이 끝나면 다시 열어 주세요.","share_too_many_images":"그림이 50장보다 많아 공유할 수 없어요.","bad_share_fields":"칸을 확인해 주세요. 이름은 서로 다르게 60자까지 적고 | 는 쓸 수 없어요. '고르기'에는 고를 것을 하나 넘게 적어 주세요.","share_no_rows":"그 줄은 이미 넣었거나 버렸어요. 새로 고침해서 확인해 주세요.","version_conflict":"노트가 다른 곳에서 먼저 바뀌었어요. 새로 고침한 뒤 다시 눌러 주세요.","api_timeout":"응답이 늦어요. 목록을 다시 열어 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
 H={"X-Engram-Edit":"1","Content-Type":"application/json"},
+FMT=[["text","글"],["longtext","긴 글"],["number","숫자"],["date","날짜"],["select","고르기"]],
+X='<svg class="i" aria-hidden="true"><use href="#i-x"/></svg>',
 call=async b=>{try{const r=await fetch("/share/act",{method:"POST",cache:"no-store",headers:H,body:JSON.stringify(b)});return[r.status,await r.json().catch(()=>({}))]}catch{return[0,{}]}},
 why=(j,code)=>SAY[j?.error||""]??(code?`처리하지 못했어요(${j?.error||code}).`:SAY[""]),
 say=(p,t,note)=>{const s=p.querySelector(".said");if(s){s.textContent=t||"";s.classList.toggle("note",!!note)}},
+el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x},
+btn=(cls,text)=>{const b=el("button",cls,text);b.type="button";return b},
 two=n=>String(n).padStart(2,"0"),
 when=s=>{const d=new Date(s);return isNaN(d)?"":`${d.getMonth()+1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`},
-row=x=>{const li=document.createElement("li"),box=document.createElement("span"),div=document.createElement("div"),b=document.createElement("b"),sm=document.createElement("small"),cut=document.createElement("button");
- const lv=x.expired?"stop":"ok";li.dataset.lv=lv;box.className="ib";box.setAttribute("role","img");box.setAttribute("aria-label",x.expired?"끝남":"열림");
+till=x=>x.expired?"끝난 링크":x.expires_at?`${when(x.expires_at)}까지`:"끝나지 않음",
+state=x=>x.expired?"끝남":x.closed_at?"마감":"열림",
+row=x=>{const li=el("li"),box=el("span","ib"),div=el("div"),acts=el("span","sacts"),form=x.kind==="form",
+ b=(cls,text)=>{const o=btn(cls,text);o.dataset.sid=x.id;return o},cut=b("bad scut","끊기");
+ li.dataset.lv=x.expired?"stop":x.closed_at?"warn":"ok";box.setAttribute("role","img");box.setAttribute("aria-label",state(x));
  box.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-link"/></svg>';
- b.textContent=x.expired?"끝난 링크":x.expires_at?`${when(x.expires_at)}까지`:"끝나지 않음";
- sm.textContent=`만든 때 ${when(x.created_at)}`+(x.images?` | 그림 ${x.images}장`:"");
- cut.type="button";cut.className="bad scut";cut.dataset.sid=x.id;cut.textContent="끊기";div.append(b,sm);li.append(box,div,cut);return li},
+ div.append(el("b",0,(form?"받는 링크 | ":"")+till(x)),el("small",0,`만든 때 ${when(x.created_at)}`+(x.refreshed_at?` | 다시 내보냄 ${when(x.refreshed_at)}`:"")+(x.images?` | 그림 ${x.images}장`:"")+` | ${+x.views||0}번 열림`+(form?` | ${x.received||0}줄 받음 | ${state(x)}`:x.stale?" | 노트가 바뀜":"")));
+ // 다시 내보내기는 읽는 링크만 한다(받는 링크는 본문 사본이 없다). 마감은 받는 링크만
+ if(!x.expired){if(x.url){const c=b("scopy","링크 복사");c.dataset.url=x.url;acts.append(c)}if(!form)acts.append(b("sre","다시 내보내기"));else if(!x.closed_at)acts.append(b("sclose","마감"))}
+ if(x.pending)cut.dataset.pending=x.pending;acts.append(cut);li.append(box,div,acts);return li},
 list=async p=>{const ul=p.querySelector(".slist");const[code,j]=await call({op:"list",item:+p.dataset.item});
  if(code!==200||!j.ok){say(p,why(j,code));return}const xs=Array.isArray(j.list)?j.list:[];ul.replaceChildren(...xs.map(row));ul.hidden=!xs.length;
  const mk=p.querySelector("button.smake");if(mk)mk.disabled=j.public===false;if(j.public===false)say(p,SAY.share_no_public)},
-open=p=>{p.hidden=false;say(p,"");list(p);p.querySelector("select")?.focus()},
-make=async(p,btn)=>{btn.disabled=true;say(p,"만드는 중",true);const got=p.querySelector(".sgot"),days=+(p.querySelector("select[name=days]")?.value??7);
- const[code,j]=await call({op:"make",item:+p.dataset.item,days});btn.disabled=false;
+fld=name=>{const li=el("li"),n=el("input"),f=el("select"),o=el("input"),lb=el("label"),c=el("input"),x=btn("sfdel");
+ n.type="text";n.name="fname";n.maxLength=60;n.placeholder="칸 이름";n.setAttribute("aria-label","칸 이름");n.value=name||"";
+ f.name="ffmt";f.setAttribute("aria-label","칸 종류");for(const[v,t]of FMT){const op=el("option",0,t);op.value=v;f.append(op)}
+ o.type="text";o.name="fopts";o.placeholder="고를 것 | 쉼표로 나눠 적어요";o.setAttribute("aria-label","고를 것");o.hidden=true;
+ c.type="checkbox";c.name="freq";lb.append(c,"꼭 채움");x.setAttribute("aria-label","칸 지우기");x.title="칸 지우기";x.innerHTML=X;li.append(n,f,lb,x,o);return li},
+heads=()=>{const t=[...document.querySelectorAll(".sheet.doc table")].find(t=>!t.closest(".inbox"));
+ return t?[...t.querySelectorAll("thead th")].map(h=>h.textContent.trim()).filter(Boolean).slice(0,20):[]},
+kind=p=>{const form=p.querySelector("select[name=kind]")?.value==="form",ul=p.querySelector(".sflds");if(!ul)return;
+ p.querySelector(".sform").hidden=!form;p.querySelector(".sread").hidden=form;p.querySelector("button.smake").textContent=form?"받는 링크 만들기":"링크 만들기";
+ if(form&&!ul.children.length){const h=heads();ul.append(...(h.length?h:[""]).map(fld))}},
+fields=p=>[...p.querySelectorAll(".sflds li")].map(li=>{const v=n=>li.querySelector(`[name=${n}]`),f={name:v("fname").value.trim(),format:v("ffmt").value};
+ if(f.format==="select")f.options=[...new Set(v("fopts").value.split(",").map(s=>s.trim()).filter(Boolean))];if(v("freq").checked)f.required=true;return f}),
+open=p=>{p.hidden=false;say(p,"");kind(p);list(p);p.querySelector("select")?.focus()},
+make=async(p,btn)=>{const got=p.querySelector(".sgot"),days=+(p.querySelector("select[name=days]")?.value??7),form=p.querySelector("select[name=kind]")?.value==="form";
+ const b={op:form?"form":"make",item:+p.dataset.item,days};
+ if(form){b.fields=fields(p);const i=b.fields.findIndex(f=>!f.name);if(!b.fields.length||i>=0){say(p,"칸 이름을 적어 주세요.");p.querySelectorAll(".sflds [name=fname]")[i]?.focus();return}}
+ btn.disabled=true;say(p,"만드는 중",true);const[code,j]=await call(b);btn.disabled=false;
  if(code!==200||!j.ok){say(p,why(j,code));return}
  const inp=got.querySelector("input");inp.value=j.url||"";got.hidden=false;
- say(p,"링크를 만들었어요. 복사해서 보내 주세요.",true);inp.focus();inp.select();list(p)},
-cut=async(p,btn)=>{if(!btn.classList.contains("sure")){btn.classList.add("sure");btn.textContent="한 번 더 누르면 끊어요";return}
+ say(p,form?"받는 링크를 만들었어요. 복사해서 보내 주세요. 받은 줄은 본문 아래에 모여요.":"링크를 만들었어요. 복사해서 보내 주세요.",true);inp.focus();inp.select();list(p);if(form)load()},
+sure=(btn,text)=>{if(btn.classList.contains("sure"))return true;btn.classList.add("sure");btn.textContent=text;return false},
+cut=async(p,btn)=>{if(!sure(btn,btn.dataset.pending?`받은 줄 ${btn.dataset.pending}개도 지워져요. 한 번 더 누르면 끊어요`:"한 번 더 누르면 끊어요"))return;
  btn.disabled=true;const[code,j]=await call({op:"revoke",id:+btn.dataset.sid});
- if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}say(p,"끊었어요. 이 링크는 이제 열리지 않아요.",true);list(p)},
+ if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}say(p,"끊었어요. 이 링크는 이제 열리지 않아요.",true);list(p);load()},
+shut=async(p,btn,after)=>{if(!sure(btn,"한 번 더 누르면 마감해요"))return;
+ btn.disabled=true;const[code,j]=await call({op:"close",id:+btn.dataset.sid});
+ if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}after()},
+recopy=(p,btn)=>{const got=p.querySelector(".sgot");got.querySelector("input").value=btn.dataset.url;got.hidden=false;return copy(got.querySelector("button.ccopy"))},
+re=async(p,btn)=>{btn.disabled=true;const[code,j]=await call({op:"refresh",id:+btn.dataset.sid});
+ if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}await list(p);say(p,"다시 내보냈어요. 같은 링크에 지금 노트가 보여요.",true)},
 copy=async btn=>{const inp=btn.closest(".copyrow")?.querySelector("input");if(!inp||!inp.value)return;let ok=false;
  try{await navigator.clipboard.writeText(inp.value);ok=true}catch{inp.focus();inp.select()}
- const p=btn.closest(".panel");if(p)say(p,ok?"복사했어요.":"글이 선택돼 있어요. 길게 눌러 복사해 주세요.",true)};
+ const p=btn.closest(".panel");if(p)say(p,ok?"복사했어요.":"글이 선택돼 있어요. 길게 눌러 복사해 주세요.",true)},
+// 받은 줄 함. told 는 다음에 함을 그릴 때 보일 말({link, text, held})이다. 화면을 다시 읽어도 남는다
+ver=id=>+(document.querySelector(`[data-id="${id}"][data-version]`)?.dataset.version||0),
+picked=s=>[...s.querySelectorAll("tbody input:checked")].map(c=>+c.closest("tr").dataset.row),
+mark=s=>{const n=picked(s).length,put=s.querySelector(".iput"),drop=s.querySelector(".idrop"),all=s.querySelector(".iall"),rows=s.querySelectorAll("tbody tr").length;
+ if(put)put.textContent=n?`고른 ${n}줄 표에 넣기`:"모두 표에 넣기";if(drop){drop.disabled=!n;drop.classList.remove("sure");drop.textContent=n?`고른 ${n}줄 버리기`:"고른 줄 버리기"}
+ if(all){all.checked=n>0&&n===rows;all.indeterminate=n>0&&n<rows}},
+sec=x=>{const s=el("section","ibx"),h=el("div","ihead"),fs=Array.isArray(x.fields)?x.fields:[],live=!x.expired&&!x.closed_at;s.dataset.link=x.id;s.setAttribute("aria-label","받은 줄");
+ h.append(el("b",0,`받은 줄 ${x.rows.length}`),el("span","m",`받는 링크 | ${till(x)} | ${x.received||0}줄 받음 | ${state(x)}`));s.append(h);
+ const acts=el("div","ibtn");
+ if(x.rows.length){const wrap=el("div","scroll"),t=el("table"),hr=el("tr"),tb=el("tbody"),th=el("th","ck"),all=el("input","iall");
+  all.type="checkbox";all.setAttribute("aria-label","모두 고르기");th.append(all);hr.append(th,...fs.map(f=>el("th",0,f.name)));
+  for(const r of x.rows){const tr=el("tr"),td=el("td","ck"),c=el("input");tr.dataset.row=r.id;c.type="checkbox";c.setAttribute("aria-label","이 줄 고르기");td.append(c);
+   tr.append(td,...fs.map((_,i)=>el("td",0,String(r.vals?.[i]??""))));tb.append(tr)}
+  const head=el("thead");head.append(hr);t.append(head,tb);wrap.append(t);s.append(wrap);const d=btn("bad idrop","고른 줄 버리기");d.disabled=true;acts.append(btn("pri iput","모두 표에 넣기"),d)}
+ else s.append(el("p","m","아직 받은 줄이 없어요. 줄이 들어오면 여기에 보여요."));
+ if(live){const c=btn("iclose","마감");c.dataset.sid=x.id;acts.append(c)}
+ const sd=el("p","said");sd.setAttribute("role","status");s.append(acts,sd);return s},
+load=async()=>{const box=document.querySelector(".inbox[data-item]");if(!box)return;const t=told;told=null;const[code,j]=await call({op:"rows",item:+box.dataset.item});
+ if(code!==200||!j.ok||!Array.isArray(j.list))return;const xs=j.list.filter(x=>Array.isArray(x.rows)&&(x.rows.length||!x.expired&&!x.closed_at));
+ box.replaceChildren(...xs.map(sec));box.hidden=!xs.length;
+ if(t){const s=box.querySelector(`.ibx[data-link="${t.link}"]`)||box.querySelector(".ibx");if(s){say(s,t.text,true);for(const id of t.held||[])s.querySelector(`tr[data-row="${id}"]`)?.classList.add("held")}
+  else{const p=el("p","said note",t.text);p.setAttribute("role","status");box.replaceChildren(p);box.hidden=false}}},
+again=async()=>{if(typeof reload==="function"){await reload();if(told)load()}else location.reload()},
+put=async(s,btn)=>{const box=s.closest(".inbox"),rows=picked(s),version=ver(box.dataset.item);if(!version){say(s,SAY.version_conflict);return}
+ btn.disabled=true;say(s,"표에 넣는 중",true);const[code,j]=await call({op:"accept",link:+s.dataset.link,version,...(rows.length?{rows}:{})});btn.disabled=false;
+ if(code!==200||!j.ok){say(s,why(j,code));return}const held=Array.isArray(j.held)?j.held:[],n=+j.accepted||0;
+ const text=(n?`${n}줄을 표에 넣었어요.`:"")+(held.length?`${n?" ":""}비밀번호나 키처럼 보이는 글이 있어 ${held.length}줄은 넣지 않았어요. 확인한 뒤 버려 주세요.`:"");
+ told={link:+s.dataset.link,text,held:held.map(h=>h.id)};if(n)return again();load()},
+drop=async(s,btn)=>{const rows=picked(s);if(!rows.length||!sure(btn,`한 번 더 누르면 ${rows.length}줄을 버려요`))return;
+ btn.disabled=true;const[code,j]=await call({op:"discard",link:+s.dataset.link,rows});
+ if(code!==200||!j.ok){btn.disabled=false;say(s,why(j,code));return}told={link:+s.dataset.link,text:`${+j.discarded||0}줄을 버렸어요.`};load()};
 document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;
  const sh=t.closest("button.shr");if(sh){const d=sh.closest("details");if(d)d.open=false;const p=document.querySelector(".share");if(p)open(p);return}
  const px=t.closest("button.px");if(px){const pn=px.closest(".panel");if(pn)pn.hidden=true;return}
  const cp=t.closest("button.ccopy");if(cp)return copy(cp);
+ const s=t.closest(".ibx");if(s){const ip=t.closest("button.iput");if(ip)return put(s,ip);const id=t.closest("button.idrop");if(id)return drop(s,id);
+  const ic=t.closest("button.iclose");if(ic)return shut(s,ic,()=>{told={link:+s.dataset.link,text:"마감했어요. 이 링크로는 더 받지 않아요."};load()});return}
  const p=t.closest(".share");if(!p)return;
  const mk=t.closest("button.smake");if(mk)return make(p,mk);
- const sc=t.closest("button.scut");if(sc)return cut(p,sc)})}catch{}})();
+ const ag=t.closest("button.scopy");if(ag)return recopy(p,ag);
+ const sr=t.closest("button.sre");if(sr)return re(p,sr);
+ const fa=t.closest("button.sfadd");if(fa){const ul=p.querySelector(".sflds");if(ul.children.length<20){const li=fld("");ul.append(li);li.querySelector("input").focus()}return}
+ const fd=t.closest("button.sfdel");if(fd){fd.closest("li").remove();return}
+ const cl=t.closest("button.sclose");if(cl)return shut(p,cl,()=>{say(p,"마감했어요. 이 링크로는 더 받지 않아요.",true);list(p);load()});
+ const sc=t.closest("button.scut");if(sc)return cut(p,sc)});
+document.addEventListener("change",e=>{const t=e.target;if(!t?.closest)return;
+ const s=t.closest(".ibx");if(s){if(t.matches(".iall"))for(const c of s.querySelectorAll("tbody input[type=checkbox]"))c.checked=t.checked;return mark(s)}
+ const p=t.closest(".share");if(!p)return;if(t.matches("select[name=kind]"))return kind(p);
+ if(t.matches("select[name=ffmt]")){const o=t.closest("li").querySelector("[name=fopts]");o.hidden=t.value!=="select";if(!o.hidden)o.focus()}});
+document.addEventListener("engram:reloaded",load);load()}catch{}})();
 // 미연결 언급(2026-12-08): 노트 아래 접힌 "링크 없는 언급"을 열 때 /unlinked 로 읽는다. 줄마다 "연결"을 누르면 그 항목 본문에서
 // 이 노트 이름을 링크 없이 적은 첫 자리를 [[이름]] 으로 바꾼다(mlink, 본 판과 다르면 막힘). 이으면 그 줄을 뺀다
 (()=>{try{const SAY={"version_conflict":"그 항목이 다른 곳에서 먼저 바뀌었어요. 새로 고침해서 다시 해 주세요.","no_mention":"그 항목에는 이제 링크 없이 적은 이름이 없어요. 새로 고침해서 확인해 주세요.","view_only":"이 기기에서는 보기만 돼요.","not_found":"그 항목이 지워졌어요. 새로 고침해서 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
@@ -809,3 +883,13 @@ if(!document.querySelector("p.turn"))return;
 fetch("/heads?id="+m[1],{cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>{const p=d?.pages?.[id];if(!Number.isInteger(p)||want()!==raw)return;
 const to=m[0]+(p?"?part="+p:"")+hash;if(to!==location.pathname+location.search+location.hash)location.replace(to)}).catch(()=>{})};
 hop();addEventListener("hashchange",hop)})();
+// 틀 화면(/types): form.tact 하나가 동작 하나다. /types/act 로 보내고(주인 기기만, 서버가 막는다) 되면 화면을 다시 읽는다
+(()=>{try{const SAY={"bad_request":"이름을 확인해 주세요. 비었거나, 너무 길거나, 이미 있는 이름이에요.","version_conflict":"다른 곳에서 먼저 바뀌었어요. 새로 고침한 뒤 다시 해 주세요.","invalid_type":"이 틀은 그렇게 바꿀 수 없어요.","invalid_props":"이 틀을 쓰는 항목과 맞지 않아 바꾸지 않았어요. 꼭 채우는 칸은 쓰는 항목이 없을 때만 더할 수 있어요.","type_in_use":"이 틀을 쓰는 항목과 맞지 않아 바꾸지 않았어요.","view_only":"이 기기에서는 보기만 돼요.","api_timeout":"응답이 늦어요. 새로 고침해서 확인해 주세요."},
+FIELD={"options":"고르기 종류는 선택지를 하나 이상 적고, 다른 종류는 선택지를 비워 주세요.","option":"이미 있는 선택지이거나 더할 수 없는 칸이에요."},
+H={"X-Engram-Edit":"1","Content-Type":"application/json"};
+document.addEventListener("submit",async e=>{const f=e.target;if(!f?.matches?.("form.tact"))return;e.preventDefault();if(f.busy)return;f.busy=1;
+ const d=f.dataset,b={op:d.op},s=f.querySelector(".said");if(d.type){b.type=d.type;b.version=+d.version}if(d.prop)b.prop=d.prop;
+ for(const x of f.querySelectorAll("[name]")){if(x.type==="checkbox"){if(x.checked)b[x.name]=true}else if(x.name==="options"){const o=x.value.split(",").map(v=>v.trim()).filter(Boolean);if(o.length)b.options=o}else b[x.name]=x.value.trim()}
+ let c=0,j={};try{const r=await fetch("/types/act",{method:"POST",cache:"no-store",headers:H,body:JSON.stringify(b)});c=r.status;j=await r.json().catch(()=>({}))}catch{}
+ f.busy=0;if(c===200&&j.ok){location.reload();return}
+ if(s){s.textContent=(j.error==="bad_request"&&FIELD[j.field])||SAY[j.error]||"저장하지 못했어요. 잠시 뒤에 다시 해 주세요.";scrollBy(0,s.getBoundingClientRect().top-innerHeight/2)}})}catch{}})();

@@ -1382,6 +1382,18 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         let title = if matches!(data, Value::Null) { "틀 항목 표".to_owned() } else { format!("{name} 표") };
         return Ok(Out::Page(Drawn { code: 200, title, body, refresh: false, edit: true, here: None, write: false }));
     }
+    if path == "/types" {
+        let body = pages::types_page(&get("/types")?)?;
+        return Ok(Out::Page(Drawn {
+            code: 200,
+            title: "틀".to_owned(),
+            body,
+            refresh: false,
+            edit: true,
+            here: Some("/notes"),
+            write: false,
+        }));
+    }
     if path == "/tags" {
         let top = first(qs, "max").unwrap_or("");
         let top = if isdecimal(top) { Value::Int(parse_int(top).ok_or_else(|| crash("ValueError: int"))?) } else { Value::Null };

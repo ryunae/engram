@@ -21,6 +21,7 @@ mod schedule;
 mod shell;
 mod status;
 mod type_table;
+mod types;
 #[cfg(feature = "work")]
 mod work;
 
@@ -56,6 +57,7 @@ pub use schedule::*;
 pub use shell::*;
 pub use status::*;
 pub use type_table::*;
+pub use types::*;
 #[cfg(feature = "work")]
 pub use work::*;
 
