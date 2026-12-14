@@ -160,12 +160,26 @@ pub fn share_act(
             ]))
         }
         // 틀로 받기에서 고를 틀: 노트·할 일 틀의 이름과 칸 이름(다른 항목을 가리키는 칸과 숨긴 칸은 질문이 되지 않아 뺀다)
+        // 골라도 만들 수 없는 틀(`share.form_create_for_type` 이 share_type_unfit 으로 거절)은 목록에서 뺀다:
+        // 꼭 채우는 칸이 다른 항목을 가리키는 틀, 질문이 될 칸 이름이 「제목」이거나 | 가 들었거나 60자를 넘는 틀, 그런 칸이 19개를 넘는 틀
         "types" => {
             only(d, &[])?;
             let Value::List(all) = read("/types")? else { return Err(Refused::bad("op").into()) };
             let pick = |t: &Value| {
                 let Value::Dict(m) = t else { return None };
                 if !matches!(m.get("kind"), Some(Value::Str(k)) if k == "note" || k == "task") {
+                    return None;
+                }
+                let is = |p: &IndexMap<String, Value>, k: &str, want: &str| matches!(p.get(k), Some(Value::Str(f)) if f == want);
+                let unfit = |p: &Value| match p {
+                    Value::Dict(p) if is(p, "format", "ref") => matches!(p.get("required"), Some(Value::Bool(true))),
+                    Value::Dict(p) if matches!(p.get("hidden"), Some(Value::Bool(true))) => false,
+                    Value::Dict(p) => {
+                        !matches!(p.get("name"), Some(Value::Str(n)) if n != "제목" && n.chars().count() <= 60 && !n.contains(['|', '\n', '\r']))
+                    }
+                    _ => true,
+                };
+                if matches!(m.get("props"), Some(Value::List(ps)) if ps.iter().any(unfit)) {
                     return None;
                 }
                 let names: Vec<Value> = match m.get("props") {
@@ -183,6 +197,9 @@ pub fn share_act(
                         .collect(),
                     _ => Vec::new(),
                 };
+                if names.len() > 19 {
+                    return None;
+                }
                 Some(Value::dict([("name", m.get("name")?.clone()), ("fields", Value::List(names))]))
             };
             Ok(Value::dict([("ok", Value::Bool(true)), ("list", Value::List(all.iter().filter_map(pick).collect()))]))
@@ -390,6 +407,32 @@ mod tests {
             ]
         );
         assert_eq!(sent.borrow().len(), 9, "거절한 요청은 API 로 가지 않는다");
+    }
+
+    #[test]
+    fn types_lists_only_frames_a_form_link_can_use() {
+        let many: Vec<String> = (0..20).map(|i| format!(r#"{{"name": "칸{i}", "format": "text"}}"#)).collect();
+        let all = format!(
+            r#"[{{"name": "독서", "kind": "note", "props": [{{"name": "저자", "format": "text", "required": true}}, {{"name": "관련", "format": "ref"}}, {{"name": "메모", "format": "text", "hidden": true}}, {{"name": "쪽수", "format": "number"}}]}},
+                {{"name": "할 일 틀", "kind": "task", "props": []}},
+                {{"name": "모임", "kind": "event", "props": []}},
+                {{"name": "묶인 틀", "kind": "note", "props": [{{"name": "관련", "format": "ref", "required": true}}]}},
+                {{"name": "제목 칸 틀", "kind": "note", "props": [{{"name": "제목", "format": "text"}}]}},
+                {{"name": "세로줄 틀", "kind": "note", "props": [{{"name": "가|나", "format": "text"}}]}},
+                {{"name": "칸 많은 틀", "kind": "note", "props": [{}]}},
+                {{"name": "숨긴 제목 틀", "kind": "note", "props": [{{"name": "제목", "format": "text", "hidden": true}}]}}]"#,
+            many.join(", ")
+        );
+        let call = |_: &str, _: &Value| -> R<Value> { panic!("쓰기는 부르지 않는다") };
+        let read = |p: &str| {
+            assert_eq!(p, "/types");
+            Ok(j(&all))
+        };
+        let out = share_act(&j(r#"{"op": "types"}"#), "user", None, &call, &read).unwrap_or_else(|_| panic!("types"));
+        assert_eq!(
+            json::dumps(&out, false, false),
+            r#"{"ok": true, "list": [{"name": "독서", "fields": ["저자", "쪽수"]}, {"name": "할 일 틀", "fields": []}, {"name": "숨긴 제목 틀", "fields": []}]}"#
+        );
     }
 
     #[test]
