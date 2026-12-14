@@ -1,5 +1,5 @@
 //! 블록 손잡이(2026-12-14, `assets/compose.js`). 노트 읽는 화면의 블록 옆 손잡이로 위로, 아래로, 복제, 지우기, 종류 바꾸기를 하고
-//! 끌어서 옮긴다. 단추는 마크다운 본문의 줄 묶음만 바꿔 지금 저장 길(`/edit`)로 보낸다. 마우스 기기에만 달고(좁은 창 390px 포함) 터치 기기에는 달지 않는다.
+//! 끌어서 옮긴다. 단추는 마크다운 본문의 줄 묶음만 바꿔 지금 저장 길(`/edit`)로 보낸다. 손잡이는 마우스 기기에만 달고(좁은 창 390px 포함), 터치 기기에는 「블록 옮기기」 단추를 켠 동안만 블록을 눌러 같은 창을 연다.
 
 mod common;
 
@@ -141,21 +141,106 @@ fn block_handle_moves_copies_deletes_and_retypes() {
         a.check(&mut c, name);
     }
 
-    // 터치 기기에는 손잡이를 달지 않는다. 글 첫머리를 눌러도 지금처럼 쓰는 칸이 열린다
+    // 터치 기기에는 손잡이 대신 「블록 옮기기」 단추만 있다. 꺼져 있으면 글 첫머리를 눌러도 지금처럼 쓰는 칸이 열린다
     let mut p = b.page(View::new(390, 760).phone(), |r: &Req| match r.pathname() {
         "/item/42" => Answer::html(&html, ""),
+        "/edit" if r.method == "POST" => {
+            let got = r.json();
+            sent.borrow_mut().push(got.clone());
+            Answer::json(200, &json!({"ok": true, "item": {"id": 42, "version": 2, "body": got["body"].clone()}}))
+        }
+        "/edit" => Answer::json(200, &json!({"ok": true})),
         _ => Answer::Abort,
     });
+    const BODY_HIDDEN: &str = "document.querySelector('form.iedit textarea[name=body]').hidden";
+    let block = |n: usize| format!("document.querySelectorAll('.val.md [data-l]')[{n}]");
     p.goto("http://engram.test/item/42");
     p.wait_shown(".val.md [data-l]");
+    p.wait_shown(".btog");
     let mut a = Asserts::default();
     a.eq(json!(p.count(".val.md .bhs")), json!(0), "터치 기기에는 손잡이가 없다");
-    let at = center(&mut p, "document.querySelectorAll('.val.md [data-l]')[1]");
-    p.call("Input.dispatchTouchEvent", json!({"type": "touchStart", "touchPoints": [{"x": 18.0, "y": at.1}]}));
-    p.call("Input.dispatchTouchEvent", json!({"type": "touchEnd", "touchPoints": []}));
+    let s = p.eval(
+        r#"(() => { const r = document.querySelector('.btog').getBoundingClientRect(), v = document.querySelector('.val.md').getBoundingClientRect();
+  return {inside: r.left >= 0 && r.right <= innerWidth && r.height >= 40, above: r.bottom <= v.top, page: document.documentElement.scrollWidth, w: innerWidth}; })()"#,
+    );
+    a.eq(s["inside"].clone(), json!(true), "단추가 화면 안에 있고 손가락으로 누를 만하다");
+    a.eq(s["above"].clone(), json!(true), "단추가 본문 글을 가리지 않는다");
+    a.eq(s["page"].clone(), s["w"].clone(), "화면이 옆으로 밀리지 않는다");
+    let at = center(&mut p, &block(1));
+    tap_at(&mut p, 18.0, at.1);
     p.wait_shown("form.iedit textarea[name=body]");
+    a.eq(p.eval(MENU), json!(null), "꺼져 있으면 창이 뜨지 않는다");
+
+    // 켜고 블록을 누르면 쓰는 칸 대신 창이 뜬다. 글 첫머리를 눌러도 같다
+    let cases = [
+        (1, "아래로", "# 장보기\n\n- 사과\n\n첫 문단\n둘째 줄\n\n- 배\n\n## 메모\n\n끝 문단"),
+        (3, "위로", "# 장보기\n\n첫 문단\n둘째 줄\n\n- 배\n- 사과\n\n## 메모\n\n끝 문단"),
+        (4, "지우기", "# 장보기\n\n첫 문단\n둘째 줄\n\n- 사과\n- 배\n\n끝 문단"),
+        (5, "할 일로 바꾸기", "# 장보기\n\n첫 문단\n둘째 줄\n\n- 사과\n- 배\n\n## 메모\n\n- [ ] 끝 문단"),
+    ];
+    for (n, pick, want) in cases {
+        p.goto("http://engram.test/item/42");
+        p.wait_shown(".btog");
+        p.tap(".btog");
+        p.wait_for("document.querySelector('.btog').getAttribute('aria-pressed') === 'true'");
+        sent.borrow_mut().clear();
+        let at = center(&mut p, &block(n));
+        tap_at(&mut p, if n == 1 { 18.0 } else { at.0 }, at.1);
+        p.wait_for("(m => !!m && !m.hidden)(document.querySelector('#bmenu'))");
+        let m = p.eval(MENU);
+        a.eq(m["inside"].clone(), json!(true), format!("터치 {pick}: 창이 화면 안에 있다"));
+        if n == 1 {
+            let clear =
+                format!("document.querySelector('#bmenu').getBoundingClientRect().top >= {}.getBoundingClientRect().bottom", block(n));
+            a.eq(p.eval(&clear), json!(true), "아래에 자리가 있으면 창이 고른 블록을 가리지 않는다");
+        }
+        a.eq(p.eval(BODY_HIDDEN), json!(true), "켠 동안에는 블록을 눌러도 쓰는 칸이 열리지 않는다");
+        a.eq(p.eval("document.documentElement.scrollWidth === innerWidth"), json!(true), "창이 떠도 화면이 옆으로 밀리지 않는다");
+        let item = format!("[...document.querySelectorAll('#bmenu li:not([hidden])')].find(l => l.textContent === {pick:?})");
+        let at = center(&mut p, &item);
+        tap_at(&mut p, at.0, at.1);
+        if pick == "지우기" {
+            a.eq(json!(sent.borrow().len()), json!(0), "터치 지우기도 한 번 눌러서는 지우지 않는다");
+            let at = center(&mut p, "document.querySelector('#bmenu li[data-k=del]')");
+            tap_at(&mut p, at.0, at.1);
+        }
+        p.until("터치 저장 요청", |_| !sent.borrow().is_empty());
+        a.eq(sent.borrow()[0]["body"].clone(), json!(want), format!("터치 {n}번 블록 {pick}"));
+    }
+    // 저장하고 본문이 다시 그려져도 켜진 채다. 창의 「옮기기 끝」 으로 끄면 다시 쓰는 칸이 열린다
+    p.wait_for("document.querySelector('form.iedit textarea[name=body]').sending !== 1");
+    p.idle(300);
+    a.eq(p.attr(".btog", "aria-pressed"), Some("true".to_owned()), "저장 뒤에도 켜져 있다");
+    let at = center(&mut p, &block(0));
+    tap_at(&mut p, at.0, at.1);
+    p.wait_for("(m => !!m && !m.hidden)(document.querySelector('#bmenu'))");
+    let at = center(&mut p, "document.querySelector('#bmenu li[data-k=off]')");
+    tap_at(&mut p, at.0, at.1);
+    p.wait_for("document.querySelector('.btog').getAttribute('aria-pressed') === 'false'");
+    a.eq(p.eval(MENU), json!(null), "끄면 창이 닫힌다");
+    a.eq(p.eval(BODY_HIDDEN), json!(true), "끄는 누름으로 쓰는 칸이 열리지 않는다");
+    let at = center(&mut p, &block(0));
+    tap_at(&mut p, 18.0, at.1);
+    p.wait_shown("form.iedit textarea[name=body]");
+    // 터치로 그린 뒤 마우스 기기로 바뀌어 본문을 다시 그리면 단추를 걷고 손잡이를 단다(둘이 같이 보이지 않는다)
+    p.goto("http://engram.test/item/42");
+    p.wait_shown(".btog");
+    p.tap(".btog");
+    p.call("Emulation.setTouchEmulationEnabled", json!({"enabled": false}));
+    p.call("Emulation.setDeviceMetricsOverride", json!({"width": 390, "height": 760, "deviceScaleFactor": 1, "mobile": false}));
+    p.wait_for("!matchMedia('(pointer:coarse)').matches");
+    p.eval("(v => v.replaceWith(v.cloneNode(true)))(document.querySelector('.val.md'))");
+    p.wait_for("document.querySelectorAll('.val.md .bhs .bhb').length > 0");
+    a.eq(json!(p.count(".btog")), json!(0), "마우스로 바뀌면 단추가 남지 않는다");
+    a.eq(p.eval("document.body.classList.contains('bon')"), json!(false), "켜 둔 것도 꺼진다");
     a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
-    a.check(&mut c, "터치 기기에는 블록 손잡이 없음");
+    a.check(&mut c, "터치 기기 블록 옮기기 단추");
+}
+
+/// 손가락으로 그 자리를 누른다
+fn tap_at(p: &mut Page<'_>, x: f64, y: f64) {
+    p.call("Input.dispatchTouchEvent", json!({"type": "touchStart", "touchPoints": [{"x": x, "y": y}]}));
+    p.call("Input.dispatchTouchEvent", json!({"type": "touchEnd", "touchPoints": []}));
 }
 
 /// `n` 번 손잡이를 눌러 창에서 `pick` 을 고른다(지우기는 두 번 누른다)
