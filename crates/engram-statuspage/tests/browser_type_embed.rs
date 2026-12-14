@@ -132,3 +132,79 @@ fn type_table_in_a_note_shows_and_saves_cells() {
         a.check(&mut c, format!("{at}: 노트 안 틀 표"));
     }
 }
+
+const VIEWS: &str = "# 책장\n\n> [!type] 독서\n> 보기: 보드\n> 묶음: 상태\n\n가운데 문단\n\n> [!type] 독서\n> 보기: 카드\n> 칸: 상태, 쪽\n\n> [!type] 독서\n> 보기: 달력\n> 날짜: 읽은 날\n\n끝 문단";
+
+/// `보기:` 줄(2026-12-15): 노트 안의 틀 표를 보드·카드·달력으로 본다. 보드 카드의 고르기를 바꾸면 그 항목만 고치고 화면을 다시 읽는다.
+#[test]
+fn type_views_in_a_note_fit_and_move_cards() {
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": VIEWS}));
+    let html = Web::start(
+        board().set("/item?id=42", note).set("/links?id=42", no_links()).set("/type/items?type=%EB%8F%85%EC%84%9C&limit=1000", data()),
+    )
+    .body("/item/42");
+    let mut c = Checks::new("browser_type_embed.rs");
+    let mut b = common::browser();
+    for (view, at, phone) in [(View::new(1280, 800), "1280", false), (View::new(390, 844).phone(), "390", true)] {
+        let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/item/42" => Answer::html(&html, ""),
+            "/edit" if r.method == "POST" => {
+                sent.borrow_mut().push(r.json());
+                Answer::json(200, &json!({"ok": true, "item": {"id": 12, "version": 3}}))
+            }
+            _ => Answer::Abort,
+        });
+        p.goto("https://engram.test/item/42");
+        p.wait_shown(".val.md .tboard li");
+        let mut a = Asserts::default();
+        let look = p.eval(
+            r#"(() => {
+  const boxes = sel => [...document.querySelectorAll(sel)].map(x => x.getBoundingClientRect()).filter(r => r.width > 0);
+  return {page: document.documentElement.scrollWidth, w: innerWidth,
+          out: [...document.querySelectorAll('main *')].filter(x => { const r = x.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1) && !x.closest('.scroll'); }).length,
+          lanes: [...document.querySelectorAll('.val.md .tboard .bx-lane')].map(l => [l.querySelector('.co-t').textContent, l.querySelectorAll('li').length]),
+          cards: [...document.querySelectorAll('.val.md .tcards li')].map(l => l.textContent),
+          days: boxes('.val.md .tday').length, bar: document.querySelectorAll('.val.md .calbar a, .val.md .tby').length,
+          low: Math.min(...boxes('.val.md .tboard select').map(r => Math.round(r.height))),
+          links: [...document.querySelectorAll('.val.md .bx-type > .co-t a')].map(x => x.getAttribute('href'))};
+})()"#,
+        );
+        a.ok(look["page"].as_i64() <= look["w"].as_i64(), format!("{at}: 쪽이 가로로 넘치지 않는다 {} <= {}", look["page"], look["w"]));
+        a.eq(look["out"].clone(), json!(0), format!("{at}: 화면 밖으로 밀린 요소 없음"));
+        a.eq(look["lanes"].clone(), json!([["읽는 중 1", 1], ["다 읽음 1", 1], ["없음 1", 1]]), format!("{at}: 보드 줄기"));
+        a.eq(look["cards"][0].clone(), json!("달까지 가자상태 읽는 중쪽 120"), format!("{at}: 카드는 고른 칸만"));
+        a.eq(look["bar"].clone(), json!(0), format!("{at}: 달 넘기기와 칸 고르기 단추는 없다"));
+        if phone {
+            a.ok(look["days"].as_i64().unwrap_or(99) <= 1, format!("{at}: 폰 달력은 항목 있는 날만 {}", look["days"]));
+            a.ok(look["low"].as_i64().unwrap_or(0) >= 44, format!("{at}: 누르는 곳 44px 이상 {}", look["low"]));
+        } else {
+            a.eq(look["days"].clone(), json!(42), format!("{at}: 달력은 42칸"));
+        }
+        a.eq(
+            look["links"].clone(),
+            json!([
+                "/types/items?type=%EB%8F%85%EC%84%9C&view=board&by=state",
+                "/types/items?type=%EB%8F%85%EC%84%9C&view=cards",
+                "/types/items?type=%EB%8F%85%EC%84%9C&view=cal&by=%EC%9D%BD%EC%9D%80+%EB%82%A0"
+            ]),
+            format!("{at}: 이름은 같은 보기의 전체 화면으로 간다"),
+        );
+        shot(&mut p, &format!("views-{at}"));
+        p.eval("document.querySelector('.val.md .tcal').scrollIntoView({block: 'center'})");
+        shot(&mut p, &format!("views-{at}-cal"));
+        // 카드 바탕을 눌러도 본문 쓰는 칸은 안 열린다. 고르기를 바꾸면 그 항목만 고치고(cell) 화면을 다시 읽는다
+        p.eval("document.querySelector('.val.md .tboard li').click()");
+        p.idle(100);
+        a.eq(p.eval("document.querySelector('.val.md').hidden"), json!(false), format!("{at}: 보드를 눌러도 쓰는 칸은 안 열린다"));
+        p.eval("(() => { window.before = 1; const s = document.querySelector(\"li[data-id='12'] select[data-n=state]\"); s.value = '읽는 중'; s.dispatchEvent(new Event('change', {bubbles: true})); })()");
+        p.wait_for("window.before === undefined && !!document.querySelector('.val.md .tboard li')");
+        a.eq(
+            json!(*sent.borrow()),
+            json!([{"op": "cell", "id": 12, "version": 2, "name": "state", "value": "읽는 중"}]),
+            format!("{at}: 보낸 것은 칸 고치기뿐"),
+        );
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 노트 안 틀 보기"));
+    }
+}

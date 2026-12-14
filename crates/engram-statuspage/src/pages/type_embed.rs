@@ -1,13 +1,13 @@
 //! 노트 본문에 끼운 틀 항목 표(`> [!type] 틀 이름`). 본문에는 틀 이름과 고른 것만 남고 줄은 틀 항목이 정본이다.
 //! mdhtml 이 낸 자리(`div.bx.bx-type`)를 항목 화면이 여기서 표로 바꾼다. 칸은 틀 항목 표와 같은 길(edit.js 의 tcell, /edit 의 cell)로 고친다.
-//! 고르는 줄: `찾기: 말`, `정렬: 칸 이름`(뒤에 ` 내림` 을 붙이면 거꾸로), `칸: 이름, 이름`(보일 칸), `줄: 수`(1~50, 기본 10).
+//! 고르는 줄: `찾기: 말`, `정렬: 칸 이름`(뒤에 ` 내림` 을 붙이면 거꾸로), `칸: 이름, 이름`(보일 칸), `줄: 수`(1~50, 기본 10),
+//! `보기: 표|보드|카드|달력`(기본 표), 보드면 `묶음: 고르기 칸`, 달력이면 `날짜: 날짜 칸`(`항목 날짜` 도 된다). 보기는 틀 항목 표(type_table)와 같은 코드가 그린다.
 
 use engram_core::json::Value;
 
-use engram_core::py::urlencode;
-
-use super::SAID;
-use super::type_table::{TITLE, control, order, shown};
+use super::type_table::{Addr, Look, TITLE, control, href, order, shown, view_board, view_cal, view_cards};
+use super::{PAGE_ROWS, SAID};
+use crate::date::Date;
 use crate::v::{R, at, e, get, items, s_of, str_of};
 
 /// 자리의 여는 태그 끝. 본문 글은 따옴표가 `&quot;` 로 나가므로 이 글은 mdhtml 의 `type_slot` 만 낸다(앞에 `data-l` 이 붙을 수 있다).
@@ -27,6 +27,10 @@ struct Slot {
     desc: bool,
     cols: Vec<String>,
     rows: usize,
+    /// 틀 항목 표의 주소 말(`""` 표, `board`, `cards`, `cal`).
+    view: &'static str,
+    by: String,
+    date: String,
 }
 
 /// `v::e` 를 되돌린다. 자리 안의 글은 `e` 로만 나온다.
@@ -51,6 +55,16 @@ fn slot(inner: &str) -> Option<Slot> {
                 s.sort = up.unwrap_or(val).to_owned();
             }
             "칸" => s.cols = val.split(',').map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()).collect(),
+            "보기" => {
+                s.view = match val {
+                    "보드" => "board",
+                    "카드" => "cards",
+                    "달력" => "cal",
+                    _ => "",
+                }
+            }
+            "묶음" => s.by = val.to_owned(),
+            "날짜" => s.date = val.to_owned(),
             "줄" => s.rows = val.parse::<usize>().map_or(ROWS, |n| n.clamp(1, ROWS_MAX)),
             _ => {}
         }
@@ -67,7 +81,7 @@ fn label(d: &Value) -> &str {
 }
 
 /// 자리 하나의 안쪽. `data` 는 `GET /type/items`(없는 틀이면 `Null`).
-fn embed(data: &Value, s: &Slot) -> R<String> {
+fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
     if matches!(data, Value::Null) {
         return Ok(format!(r#"{NAME}{}</p><p class="m">이 이름의 틀을 찾지 못했어요.</p>"#, e(&s.name)));
     }
@@ -111,13 +125,19 @@ fn embed(data: &Value, s: &Slot) -> R<String> {
         let number = sort != TITLE && named(&s.sort).is_some_and(|d| get(d, "format").is_ok_and(|f| str_of(f) == "number"));
         list.sort_by(|a, b| order(&cell(a, sort), &cell(b, sort), number, s.desc));
     }
-    // 틀 항목 표(/types/items)의 주소 말(`type`, `q`, `sort`, `desc`)과 같다
-    let desc = if s.desc { "1" } else { "" };
-    let pairs: Vec<(&str, &str)> = [("type", name), ("q", s.q.as_str()), ("sort", sort), ("desc", desc)]
-        .into_iter()
-        .filter(|(k, v)| !v.is_empty() && (*k != "desc" || !sort.is_empty()))
-        .collect();
-    let full = e(&format!("/types/items?{}", urlencode(&pairs)));
+    // 묶는 칸·날짜 칸도 이름이나 보이는 이름으로 적는다. 없거나 틀리면 그 보기의 첫 칸이다
+    // 형식이 안 맞는 칸(보드에 숫자 칸, 달력에 글 칸)은 버린다. 전체 보기 링크에도 싣지 않는다
+    let is = |d: &Value, f: &str| get(d, "format").is_ok_and(|x| str_of(x) == f);
+    let key = |want: &str, f: &str| named(want).filter(|d| is(d, f)).and_then(|d| s_of(at(d, "name").ok()?).ok()).unwrap_or("");
+    let by = match s.view {
+        "board" => key(&s.by, "select"),
+        "cal" if s.date == "항목 날짜" => TITLE,
+        "cal" => key(&s.date, "date"),
+        _ => "",
+    };
+    // 틀 항목 표(/types/items)의 주소와 같다
+    let here = Addr { name, view: s.view, by, month: "", q: &s.q, sort, desc: s.desc && !sort.is_empty(), n: PAGE_ROWS, embed: true };
+    let full = e(&href(Addr { embed: false, ..here }));
     let head = format!(r#"{NAME}<a href="{full}">{}</a> <span>{}</span></p>"#, e(name), list.len());
     if list.is_empty() {
         let none =
@@ -141,18 +161,35 @@ fn embed(data: &Value, s: &Slot) -> R<String> {
         }
         body += &format!(r#"<tr data-id="{id}" data-version="{}">{tds}</tr>"#, str_of(at(it, "version")?));
     }
-    let more = if list.len() > s.rows {
+    // 고르기 칸이 없는 틀의 보드는 안내문만 나온다. 그 아래에는 「N개 가운데 M개」 를 붙이지 않는다
+    let no_board = s.view == "board" && !all.iter().any(|d| is(d, "select"));
+    let more = if list.len() > s.rows && !no_board {
         format!(r#"<p class="m">{}개 가운데 {}개예요. <a href="{full}">표 전체 보기</a></p>"#, list.len(), s.rows)
     } else {
         String::new()
     };
+    let refs: Vec<&Value> = all.iter().collect();
+    let part = &list[..list.len().min(s.rows)];
+    let drawn = match s.view {
+        "board" => view_board(part, &refs, &defs, here)?,
+        "cards" => view_cards(part, &defs)?,
+        // 달력은 이번 달의 항목을 다 놓는다
+        "cal" => {
+            let cal = view_cal(&list, &refs, &Look { view: "cal", by, month: None, today }, here)?;
+            return Ok(format!(r#"{head}<section class="tview">{cal}</section>"#));
+        }
+        _ => String::new(),
+    };
+    if !drawn.is_empty() {
+        return Ok(format!(r#"{head}<section class="tview">{SAID}{drawn}</section>{more}"#));
+    }
     Ok(format!(
         r#"{head}<section class="tview">{SAID}<div class="scroll"><table class="ttable"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table></div></section>{more}"#
     ))
 }
 
 /// 그린 본문의 틀 표 자리를 표로 바꾼다. `read` 는 틀 이름으로 `GET /type/items` 를 읽는다(없는 틀이면 `Null`).
-pub fn fill_type_slots(html: &str, mut read: impl FnMut(&str) -> R<Value>) -> R<String> {
+pub fn fill_type_slots(html: &str, today: Date, mut read: impl FnMut(&str) -> R<Value>) -> R<String> {
     let (mut out, mut rest, mut filled) = (String::with_capacity(html.len()), html, 0);
     let mut got: Vec<(String, Value)> = Vec::new();
     while let Some(at) = rest.find(OPEN) {
@@ -171,7 +208,7 @@ pub fn fill_type_slots(html: &str, mut read: impl FnMut(&str) -> R<Value>) -> R<
                     got.push((s.name.clone(), read(&s.name)?));
                 }
                 let data = &got.iter().find(|(n, _)| *n == s.name).expect("방금 넣었다").1;
-                out += &embed(data, &s)?;
+                out += &embed(data, &s, today)?;
             }
             None => out += inner,
         }
@@ -206,7 +243,7 @@ mod tests {
     fn page(md: &str, live: bool) -> (String, Vec<String>) {
         let drawn = if live { mdhtml::render_live(md, None) } else { mdhtml::render(md, None, false, false, "") };
         let mut asked = Vec::new();
-        let out = fill_type_slots(&drawn, |name| {
+        let out = fill_type_slots(&drawn, Date::new(2026, 12, 15).unwrap(), |name| {
             asked.push(name.to_owned());
             Ok(if name == "독서" { data() } else { Value::Null })
         })
@@ -261,9 +298,65 @@ mod tests {
         )
         .unwrap();
         let s = Slot { name: "독서".to_owned(), sort: "제목".to_owned(), rows: ROWS, ..Slot::default() };
-        assert_eq!(ids(&embed(&d, &s).unwrap()), ["1", "2"]);
+        assert_eq!(ids(&embed(&d, &s, Date::new(2026, 12, 15).unwrap()).unwrap()), ["1", "2"]);
         // 모르는 줄과 없는 칸 이름은 넘어간다
         assert_eq!(ids(&page("> [!type] 독서\n> 아무 말\n> 정렬: 없는 칸\n> 줄: 많이", false).0), ["3", "2", "1"]);
+    }
+
+    /// `보기:` 줄로 같은 줄들을 보드·카드·달력으로 본다. 그리는 코드는 틀 항목 표와 같고, 고르는 단추와 달 넘기기는 없다.
+    #[test]
+    fn view_line_draws_board_cards_calendar() {
+        let (out, _) = page("> [!type] 독서\n> 보기: 보드\n> 묶음: 상태", true);
+        let lanes: Vec<&str> = out.split(r#"<p class="co-t">"#).skip(2).map(|s| s.split("</p>").next().unwrap()).collect();
+        assert_eq!(lanes, ["읽는 중 <span>1</span>", "다 읽음 <span>1</span>", "없음 <span>1</span>"], "{out}");
+        assert!(out.contains(r#"<a href="/types/items?type=%EB%8F%85%EC%84%9C&amp;view=board&amp;by=state">독서</a> <span>3</span></p><section class="tview">"#), "{out}");
+        // 카드의 고르기도 name 없이 data-n 이다(본문 폼 안)
+        assert!(out.contains(r#"<li data-id="2" data-version="1"><strong><a href="/item/2">나</a></strong><span><b>쪽</b> 1200</span><span><b>책</b> 7</span><select data-n="state""#), "{out}");
+        assert!(!out.contains(" name=\"") && !out.contains("<table") && !out.contains("tby"), "{out}");
+        assert_eq!(out.matches("<div").count(), out.matches("</div>").count(), "{out}");
+        // 묶음을 안 적거나 틀리게 적으면 첫 고르기 칸이다
+        assert!(page("> [!type] 독서\n> 보기: 보드\n> 묶음: 없는 칸", false).0.contains("읽는 중 <span>1</span>"));
+
+        // 카드: 「칸:」 으로 고른 칸만, 「줄:」 만큼
+        let (out, _) = page("> [!type] 독서\n> 보기: 카드\n> 칸: 쪽\n> 줄: 2", false);
+        assert!(
+            out.contains(r#"tcards"><ul><li><strong><a href="/item/3">가 &lt;책&gt;</a></strong><span><b>쪽</b> 90</span></li><li>"#),
+            "{out}"
+        );
+        assert!(!out.contains("/item/1\"") && out.contains("3개 가운데 2개예요.") && out.contains("view=cards"), "{out}");
+
+        // 달력: 이번 달. 달 넘기기와 날짜 칸 고르기는 없고 이름을 누르면 전체 화면의 달력으로 간다
+        let d = json::loads(
+            r#"{"type": {"name": "독서", "kind": "note", "version": 1, "props": [{"name": "읽은 날", "format": "date"}]},
+               "total": 2, "items": [{"id": 1, "title": "가", "version": 1, "day": "2026-12-24", "props": {"읽은 날": "2026-12-03"}},
+                                     {"id": 2, "title": "나", "version": 1, "day": null, "props": {}}]}"#,
+        )
+        .unwrap();
+        let today = Date::new(2026, 12, 15).unwrap();
+        let cal = |date: &str| {
+            embed(&d, &Slot { name: "독서".to_owned(), rows: ROWS, view: "cal", date: date.to_owned(), ..Slot::default() }, today).unwrap()
+        };
+        let out = cal("");
+        assert!(out.contains(r#"<h2 class="cm">2026년 12월</h2></div>"#) && !out.contains("class=\"cb") && !out.contains("tby"), "{out}");
+        assert!(out.contains(r#"<span class="tdn">3<i> 목</i></span><a class="tev" href="/item/1">가</a>"#), "{out}");
+        assert!(out.contains("이 달에 1개. 날짜가 없는 항목 1개는") && out.contains(r#"view=cal">독서</a>"#), "{out}");
+        assert!(cal("읽은 날").contains("view=cal&amp;by=%EC%9D%BD%EC%9D%80+%EB%82%A0"));
+        assert_eq!(out.matches(r#"<div class="tday"#).count(), 42);
+        assert!(cal("항목 날짜").contains(r#"<span class="tdn">24<i> 목</i></span><a class="tev" href="/item/1">가</a>"#));
+        // 형식이 안 맞는 칸은 전체 보기 링크의 by 에 싣지 않는다(보드는 첫 고르기 칸, 달력은 첫 날짜 칸으로 그린다)
+        let (out, _) = page("> [!type] 독서\n> 보기: 보드\n> 묶음: 쪽", false);
+        assert!(out.contains(r#"view=board">독서</a>"#) && !out.contains("by=") && out.contains("읽는 중 <span>1</span>"), "{out}");
+        let odd = Slot { name: "독서".to_owned(), rows: ROWS, view: "cal", date: "제목 아님".to_owned(), ..Slot::default() };
+        assert!(!embed(&d, &odd, today).unwrap().contains("by="));
+        let (out, _) = page("> [!type] 독서\n> 보기: 달력\n> 날짜: 상태", false);
+        assert!(out.contains(r#"view=cal">독서</a>"#) && !out.contains("by="), "{out}");
+        // 고르기 칸이 없는 틀의 보드는 안내문만 나오고 「N개 가운데 M개」 줄이 붙지 않는다
+        let out = embed(&d, &Slot { name: "독서".to_owned(), rows: 1, view: "board", ..Slot::default() }, today).unwrap();
+        assert!(out.contains("고르기 칸이 없어요") && !out.contains("가운데") && out.ends_with("</section>"), "{out}");
+        let out = embed(&d, &Slot { name: "독서".to_owned(), rows: 1, view: "cards", ..Slot::default() }, today).unwrap();
+        assert!(out.contains("2개 가운데 1개예요."), "{out}");
+        // 모르는 보기는 표
+        assert!(page("> [!type] 독서\n> 보기: 지도", false).0.contains("<table"));
     }
 
     #[test]

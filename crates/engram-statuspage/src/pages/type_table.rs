@@ -61,18 +61,20 @@ const VIEWS: [(&str, &str); 4] = [("", "표"), ("board", "보드"), ("cards", "�
 
 /// 이 화면의 주소. 빈 값과 기본값은 주소에 적지 않는다.
 #[derive(Clone, Copy)]
-struct Addr<'a> {
-    name: &'a str,
-    view: &'a str,
-    by: &'a str,
-    month: &'a str,
-    q: &'a str,
-    sort: &'a str,
-    desc: bool,
-    n: usize,
+pub(super) struct Addr<'a> {
+    pub name: &'a str,
+    pub view: &'a str,
+    pub by: &'a str,
+    pub month: &'a str,
+    pub q: &'a str,
+    pub sort: &'a str,
+    pub desc: bool,
+    pub n: usize,
+    /// 노트 본문에 끼운 보기(type_embed). 묶는 칸·날짜 칸·달은 본문에 적은 대로라 고르는 단추와 달 넘기기를 내지 않고, 칸은 `name` 대신 `data-n` 을 쓴다.
+    pub embed: bool,
 }
 
-fn href(a: Addr<'_>) -> String {
+pub(super) fn href(a: Addr<'_>) -> String {
     let n = a.n.to_string();
     let mut pairs = vec![("type", a.name)];
     for (k, v) in [("view", a.view), ("by", a.by), ("month", a.month), ("q", a.q), ("sort", a.sort)] {
@@ -89,7 +91,7 @@ fn href(a: Addr<'_>) -> String {
     format!("/types/items?{}", urlencode(&pairs))
 }
 
-fn label_of(d: &Value) -> &str {
+pub(super) fn label_of(d: &Value) -> &str {
     match (get(d, "label"), get(d, "name")) {
         (Ok(Value::Str(l)), _) if !l.is_empty() => l,
         (_, Ok(Value::Str(n))) => n,
@@ -106,7 +108,7 @@ fn prop<'a>(it: &'a Value, key: &str) -> Option<&'a Value> {
 
 /// 묶는 칸·날짜 칸 고르기(둘 이상일 때만 보인다). `cands` 는 (주소에 적는 이름, 보이는 이름)이다.
 fn by_chips(what: &str, cands: &[(&str, &str)], on: &str, here: Addr<'_>) -> String {
-    if cands.len() < 2 {
+    if cands.len() < 2 || here.embed {
         return String::new();
     }
     let chips: String = cands
@@ -119,7 +121,7 @@ fn by_chips(what: &str, cands: &[(&str, &str)], on: &str, here: Addr<'_>) -> Str
 }
 
 /// 카드 안쪽: 제목 링크와, `skip` 칸을 뺀 값 있는 칸들(`이름 값`).
-fn card(it: &Value, defs: &[Value], skip: &str) -> R<String> {
+fn card(it: &Value, defs: &[&Value], skip: &str) -> R<String> {
     let mut out = format!(r#"<strong><a href="/item/{}">{}</a></strong>"#, str_of(at(it, "id")?), e(&str_of(at(it, "title")?)));
     for d in defs {
         let key = s_of(at(d, "name")?)?;
@@ -133,8 +135,9 @@ fn card(it: &Value, defs: &[Value], skip: &str) -> R<String> {
 
 /// 보드. 고르기 칸 하나의 값마다 줄기 하나다. 줄기 차례는 틀에 적힌 선택지, 그다음 선택지에 없는 값, 끝에 「없음」.
 /// 카드의 고르기를 바꾸면 그 줄기로 옮겨 간다(표의 칸 고치기와 같은 길, 저장되면 화면을 다시 읽는다).
-fn board(list: &[&Value], defs: &[Value], here: Addr<'_>) -> R<String> {
-    let picks: Vec<&Value> = defs.iter().filter(|d| get(d, "format").is_ok_and(|f| str_of(f) == "select")).collect();
+/// `all` 은 틀의 칸 전부(묶는 칸을 여기서 찾는다), `defs` 는 카드에 보일 칸이다.
+pub(super) fn view_board(list: &[&Value], all: &[&Value], defs: &[&Value], here: Addr<'_>) -> R<String> {
+    let picks: Vec<&Value> = all.iter().copied().filter(|d| get(d, "format").is_ok_and(|f| str_of(f) == "select")).collect();
     let Some(def) = picks.iter().find(|d| get(d, "name").is_ok_and(|n| str_of(n) == here.by)).or(picks.first()) else {
         return Ok(r#"<p class="m">보드는 고르기 칸의 값으로 묶어요. 이 틀에는 고르기 칸이 없어요. <a href="/types">틀 화면</a>에서 더할 수 있어요.</p>"#.to_owned());
     };
@@ -163,6 +166,7 @@ fn board(list: &[&Value], defs: &[Value], here: Addr<'_>) -> R<String> {
         out += &format!(r#"<div class="bx-lane"><p class="co-t">{} <span>{}</span></p><ul>"#, e(&name), got.len());
         for it in got {
             let move_to = control(def, prop(it, key), &format!("{} {}", str_of(at(it, "title")?), label_of(def)))?;
+            let move_to = if here.embed { move_to.replacen(" name=\"", " data-n=\"", 1) } else { move_to };
             out += &format!(
                 r#"<li data-id="{}" data-version="{}">{}{move_to}</li>"#,
                 str_of(at(it, "id")?),
@@ -176,7 +180,7 @@ fn board(list: &[&Value], defs: &[Value], here: Addr<'_>) -> R<String> {
 }
 
 /// 카드. 줄 하나가 카드 하나다. 노트의 커버(본문 맨 앞 그림, API 의 `cover`)가 있으면 카드 맨 위에 놓인다.
-fn cards(list: &[&Value], defs: &[Value]) -> R<String> {
+pub(super) fn view_cards(list: &[&Value], defs: &[&Value]) -> R<String> {
     let mut out = String::from(r#"<div class="md tmd"><div class="bx bx-cards bx-gallery tcards"><ul>"#);
     for it in list {
         let cover = match get(it, "cover") {
@@ -189,7 +193,7 @@ fn cards(list: &[&Value], defs: &[Value]) -> R<String> {
 }
 
 /// 달력. 날짜 칸 하나(없으면 항목의 날짜)로 한 달(월요일에 시작하는 6주)에 놓는다. 폰에서는 항목이 있는 날만 줄로 보인다(CSS).
-fn calendar(list: &[&Value], defs: &[Value], look: &Look<'_>, here: Addr<'_>) -> R<String> {
+pub(super) fn view_cal(list: &[&Value], defs: &[&Value], look: &Look<'_>, here: Addr<'_>) -> R<String> {
     let mut cands = vec![(TITLE, "항목 날짜")];
     cands.extend(
         defs.iter()
@@ -203,19 +207,26 @@ fn calendar(list: &[&Value], defs: &[Value], look: &Look<'_>, here: Addr<'_>) ->
     let (lo, _) = cal_bounds(month)?;
     let (prev, next) = (month_shift(month, -1)?, month_shift(month, 1)?);
     let to = |m: Date| e(&href(Addr { by: key, month: &m.iso()[..7], ..here }));
+    let week = ["월", "화", "수", "목", "금", "토", "일"].map(|w| format!("<span>{w}</span>")).concat();
+    let bar = if here.embed {
+        format!(r#"<h2 class="cm">{}년 {}월</h2>"#, month.y, month.m)
+    } else {
+        format!(
+            r#"<a class="cb" href="{}" aria-label="{}월">{}</a><h2 class="cm">{}년 {}월</h2><a class="cb" href="{}" aria-label="{}월">{}</a><a class="cb now" href="{}">이번 달</a>"#,
+            to(prev),
+            prev.m,
+            icon("chevron-left"),
+            month.y,
+            month.m,
+            to(next),
+            next.m,
+            icon("chevron-right"),
+            e(&href(Addr { by: key, month: "", ..here }))
+        )
+    };
     let mut out = format!(
-        r#"{}<div class="calbar"><a class="cb" href="{}" aria-label="{}월">{}</a><h2 class="cm">{}년 {}월</h2><a class="cb" href="{}" aria-label="{}월">{}</a><a class="cb now" href="{}">이번 달</a></div><div class="calw">{}</div><div class="tcal">"#,
-        by_chips("날짜 칸", &cands, key, here),
-        to(prev),
-        prev.m,
-        icon("chevron-left"),
-        month.y,
-        month.m,
-        to(next),
-        next.m,
-        icon("chevron-right"),
-        e(&href(Addr { by: key, month: "", ..here })),
-        ["월", "화", "수", "목", "금", "토", "일"].map(|w| format!("<span>{w}</span>")).concat()
+        r#"{}<div class="calbar">{bar}</div><div class="calw">{week}</div><div class="tcal">"#,
+        by_chips("날짜 칸", &cands, key, here)
     );
     let (mut inside, mut blank) = (0, 0);
     for i in 0..42 {
@@ -291,7 +302,7 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         chips += &format!(
             r#"<a class="chip{}" href="{}">{}</a>"#,
             if n == name { " on" } else { "" },
-            e(&href(Addr { name: n, view, by: "", month: "", q: "", sort: "", desc: false, n: PAGE_ROWS })),
+            e(&href(Addr { name: n, view, by: "", month: "", q: "", sort: "", desc: false, n: PAGE_ROWS, embed: false })),
             e(n)
         );
     }
@@ -333,7 +344,8 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         "cal" if look.by == TITLE || by_is("date") => look.by,
         _ => "",
     };
-    let here = Addr { name, view, by, month: &month, q, sort, desc: desc && !sort.is_empty(), n: rows };
+    let here = Addr { name, view, by, month: &month, q, sort, desc: desc && !sort.is_empty(), n: rows, embed: false };
+    let refs: Vec<&Value> = defs.iter().collect();
     let total = str_of(at(data, "total")?);
     let fetched = items(at(data, "items")?)?.len();
     let mut head = String::new();
@@ -396,9 +408,9 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
     } else {
         let part = &list[..list.len().min(rows)];
         match view {
-            "board" => board(part, defs, here)? + &more,
-            "cards" => cards(part, defs)? + &more,
-            "cal" => calendar(&list, defs, look, here)?,
+            "board" => view_board(part, &refs, &refs, here)? + &more,
+            "cards" => view_cards(part, &refs)? + &more,
+            "cal" => view_cal(&list, &refs, look, here)?,
             _ => format!(
                 r#"<div class="scroll"><table class="ttable"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>{more}"#
             ),
