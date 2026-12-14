@@ -306,6 +306,34 @@ fn board_test_board_points_to_review() {
     hasnt(board_main(board()), "검토할 프로젝트");
 }
 
+/// 받은 줄 알림(2026-12-15). 아직 표에 안 넣은 줄이 있는 노트마다 오늘 화면 맨 위에 글 한 줄. 없으면 줄이 없고 다른 날에는 읽지도 않는다.
+#[test]
+fn board_test_today_says_received_rows_in_one_line() {
+    let link = |id: i64, item: i64, kind: &str, title: &str, pending: Value| json!({"id": id, "item_id": item, "kind": kind, "title": title, "pending": pending});
+    let shares = json!([
+        link(1, 42, "form", "모임 <안내>", json!(2)),
+        link(2, 42, "form", "모임 <안내>", json!(1)),
+        link(3, 42, "read", "모임 <안내>", json!(4)),
+        link(4, 43, "read", "의견만", json!(1)),
+        link(5, 44, "form", "빈 함", json!(0)),
+        link(6, 45, "read", "의견 칸 없는 링크", Value::Null),
+    ]);
+    let w = Web::start(board().set("/shares", shares.clone()));
+    let main = w.main("/");
+    has(&main, r##"<p class="gotline"><a href="/item/42#inbox">받은 줄 3개, 의견 4개 | 모임 &lt;안내&gt;</a></p>"##);
+    has(&main, r##"<p class="gotline"><a href="/item/43#inbox">의견 1개 | 의견만</a></p>"##);
+    assert_eq!(main.matches("gotline").count(), 2, "빈 함과 의견 칸 없는 링크는 줄이 없다");
+    hasnt(w.main(&format!("/?at={DAY27}")), "gotline");
+    hasnt(Web::start(board()).main("/"), "gotline");
+    hasnt(Web::start(board().set("/shares", json!([]))).main("/"), "gotline");
+    // 노트의 받은 줄 함이 그 줄이 가리키는 곳이다
+    has(w.body("/item/42"), r#"<div class="inbox" id="inbox" data-item="42" hidden></div>"#);
+    // 본문에 「inbox」 제목이 있어도 그 id 는 받은 줄 함의 것 하나뿐이다(제목은 inbox-2)
+    let titled = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": "## inbox\n\n글"}));
+    let body = Web::start(board().set("/item?id=42", titled)).body("/item/42");
+    assert_eq!((body.matches(r#"id="inbox""#).count(), body.matches(r#"id="inbox-2""#).count()), (1, 1));
+}
+
 #[test]
 fn board_test_board_lists_on_web() {
     let mut tasks: Vec<Value> = (1..=5).map(|n| ptask(50 + n, &format!("보통 일 {n}"), DAY27, json!({}))).collect();
