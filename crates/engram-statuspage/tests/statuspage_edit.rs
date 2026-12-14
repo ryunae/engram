@@ -2135,7 +2135,7 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
     ck(c, &format!("E43 {}개 동작이 모두 200 으로 한 번 이상 지나갔다", ops.len()), !ops.is_empty() && missing.is_empty(), &missing);
 }
 
-/// 노트 공유 칸(`POST /share/act`): 머리글이 없으면 403, 주인 기기에서 만들기·목록·끊기. 링크 글자는 화면 로그에 남지 않는다.
+/// 노트 공유 칸(`POST /share/act`): 머리글이 없으면 403, 주인 기기에서 만들기·목록·다시 내보내기·끊기. 링크 글자는 화면 로그에 남지 않는다.
 fn share_op(w: &World, body: Value) -> (u16, Value) {
     send(w.local, "POST", "/share/act", Some(body.to_string().into_bytes()), &EDIT, None)
 }
@@ -2171,13 +2171,30 @@ fn share_ops(c: &mut Checks, w: &World) {
     let rows = list.1["list"].as_array().cloned().unwrap_or_default();
     ck(
         c,
-        "S3 목록에 그 링크가 있고 링크 글자는 없다",
+        "S3 목록에 그 링크가 있고, 다시 복사할 전체 링크와 열어 본 횟수가 있다",
         list.0 == 200
             && list.1["public"] == true
             && rows.len() == 1
             && rows[0]["id"] == made.1["id"]
-            && !list.1.to_string().contains(&path[3..]),
+            && rows[0]["url"] == made.1["url"]
+            && rows[0].get("token").is_none()
+            && rows[0]["views"] == 0,
         &list,
+    );
+    w.http("PUT", "/item", json!({"actor": "user", "id": note, "expected_version": 1, "changes": {"body": "고친 본문"}}));
+    let stale = share_op(w, json!({"op": "list", "item": note}));
+    let again = share_op(w, json!({"op": "refresh", "id": made.1["id"]}));
+    let fresh = share_op(w, json!({"op": "list", "item": note}));
+    ck(
+        c,
+        "S3b 노트를 고치면 바뀜 표시가 뜨고, 다시 내보내면 같은 링크로 사라진다",
+        stale.1["list"][0]["stale"] == true
+            && again.0 == 200
+            && again.1["ok"] == true
+            && fresh.1["list"][0]["stale"] == false
+            && fresh.1["list"][0]["url"] == made.1["url"]
+            && fresh.1["list"][0]["refreshed_at"].is_string(),
+        json!([stale.1, again.1, fresh.1]),
     );
     let bad = share_op(w, json!({"op": "make", "item": note, "days": 2}));
     ck(c, "S4 고를 수 없는 기간은 거절", bad.0 == 400 && bad.1["field"] == "days", &bad);

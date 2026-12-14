@@ -1,6 +1,6 @@
 //! 노트 공유 칸(2026-12-07). 노트 한 건의 「⋯」 메뉴 「공유」가 제목 줄 아래 공유 칸(공용 `.panel`)을 연다.
 //! 기간을 골라 「링크 만들기」를 누르면 링크를 복사 줄(공용 `.copyrow`)에 한 번만 보이고, 아래 목록(공용 `.irows`)에
-//! 그 링크가 붙는다. 「끊기」는 두 번 눌러야 끊는다. 폭 360·768·1180·1440 에서 가로로 넘치지 않고 누르는 곳은 44px 이상이다(폰·패드).
+//! 그 링크가 붙는다. 줄마다 열어 본 횟수가 보이고 「링크 복사」(다시 복사), 「다시 내보내기」, 「끊기」가 있다. 「끊기」는 두 번 눌러야 끊는다. 폭 360·390·768·1180·1440 에서 가로로 넘치지 않고 누르는 곳은 44px 이상이다(폰·패드).
 
 mod common;
 
@@ -37,6 +37,7 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
     let mut b = common::browser();
     for (view, at, touch) in [
         (View::new(360, 760).phone(), "360", true),
+        (View::new(390, 844).phone(), "390", true),
         (View::new(768, 1024), "768", true),
         (View::new(1180, 820), "1180", true),
         (View::new(1440, 900), "1440", false),
@@ -52,8 +53,15 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
                     "make" => {
                         let id = links.borrow().len() + 1;
                         let exp = if got["days"] == 0 { Value::Null } else { json!("2026-12-14T15:30:00+09:00") };
-                        links.borrow_mut().push(json!({"id": id, "item_id": 42, "created_at": "2026-12-07T15:30:00+09:00", "expires_at": exp, "expired": false, "images": 0}));
+                        links.borrow_mut().push(json!({"id": id, "item_id": 42, "created_at": "2026-12-07T15:30:00+09:00", "expires_at": exp, "expired": false, "images": 0, "views": 3, "stale": true, "refreshed_at": null, "url": "https://share.example:8443/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde"}));
                         Answer::json(200, &json!({"ok": true, "id": id, "path": "/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde", "url": "https://share.example:8443/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde", "expires_at": exp}))
+                    }
+                    "refresh" => {
+                        for l in links.borrow_mut().iter_mut() {
+                            l["stale"] = json!(false);
+                            l["refreshed_at"] = json!("2026-12-08T09:05:00+09:00");
+                        }
+                        Answer::json(200, &json!({"ok": true}))
                     }
                     "revoke" => {
                         links.borrow_mut().retain(|l| l["id"] != got["id"]);
@@ -96,6 +104,30 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         p.click(".panel.share .copyrow button");
         p.wait_for("/복사했어요|길게 눌러/.test(document.querySelector('.panel.share .said').textContent)");
         shot(&mut p, &format!("share-{at}-made"));
+        // 목록 줄: 열어 본 횟수와 노트가 바뀌었다는 표시, 단추 셋이 줄 안에 있다
+        let small = p.text(".panel.share .slist li small");
+        a.ok(small.contains("3번 열림") && small.contains("노트가 바뀜"), format!("{at}: 열어 본 횟수와 바뀜 표시: {small}"));
+        let fit = p.eval("(() => { const li = document.querySelector('.panel.share .slist li').getBoundingClientRect(); return [...document.querySelectorAll('.panel.share .slist li button')].map(b => b.getBoundingClientRect()).every(r => r.left >= li.left && r.right <= li.right && r.right <= innerWidth && r.bottom <= li.bottom + 1); })()");
+        a.eq(fit, json!(true), format!("{at}: 줄의 단추가 줄 밖으로 나가지 않는다"));
+        a.eq(
+            p.eval("[...document.querySelectorAll('.panel.share .slist li button')].map(b => b.textContent)"),
+            json!(["링크 복사", "다시 내보내기", "끊기"]),
+            format!("{at}: 줄의 단추"),
+        );
+        // 다시 복사: 링크 칸을 비운 뒤 목록의 「링크 복사」가 같은 링크를 다시 채운다
+        p.eval("document.querySelector('.panel.share .sgot input').value = ''; document.querySelector('.panel.share .sgot').hidden = true; document.querySelector('.panel.share .said').textContent = ''");
+        p.click(".panel.share .slist button.scopy");
+        p.wait_for("/복사했어요|길게 눌러/.test(document.querySelector('.panel.share .said').textContent)");
+        a.ok(
+            p.value(".panel.share .sgot input").ends_with("/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde"),
+            format!("{at}: 다시 복사한 링크"),
+        );
+        // 다시 내보내기: 한 번 누르면 되고 바뀜 표시가 사라진다
+        p.click(".panel.share .slist button.sre");
+        p.wait_for("document.querySelector('.panel.share .said').textContent.startsWith('다시 내보냈어요')");
+        let small = p.text(".panel.share .slist li small");
+        a.ok(small.contains("다시 내보냄 12/8 09:05") && !small.contains("노트가 바뀜"), format!("{at}: 다시 내보낸 때: {small}"));
+        shot(&mut p, &format!("share-{at}-again"));
 
         p.click(".panel.share .slist button.scut");
         a.eq(p.text(".panel.share .slist button.scut"), "한 번 더 누르면 끊어요".to_owned(), format!("{at}: 한 번 누르면 묻는다"));
@@ -110,6 +142,8 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
             json!([
                 ["list", 42, null, null],
                 ["make", 42, 7, null],
+                ["list", 42, null, null],
+                ["refresh", null, null, 1],
                 ["list", 42, null, null],
                 ["revoke", null, null, 1],
                 ["list", 42, null, null]

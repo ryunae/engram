@@ -1,8 +1,8 @@
 //! 노트 공유 링크 칸의 동작: `POST /share/act`. 문(머리글·본문 종류·주인 기기)은 `http.rs` 가 `edit` 과 같은 차례로 본다.
 //!
-//! 동작은 셋이다. `list`(그 노트의 링크 목록), `make`(새 링크, 기간 0·1·7·30일), `revoke`(끊기).
+//! 동작은 넷이다. `list`(그 노트의 링크 목록), `make`(새 링크, 기간 0·1·7·30일), `refresh`(같은 주소로 다시 내보내기), `revoke`(끊기).
 //! API 의 `/share`·`/shares` 는 owner 범위라 손잡이가 소유자 토큰을 싣는다(`Ops::call_owner`). 이름표는 늘 소유자다.
-//! 링크 글자(토큰)는 만든 답에만 있다. 로그에는 남기지 않는다.
+//! 링크 글자(토큰)는 만든 답과 목록의 `url` 에 있다(다시 복사). 로그에는 남기지 않는다.
 
 use super::*;
 
@@ -43,7 +43,18 @@ pub fn share_act(
     match op.as_str() {
         "list" => {
             only(d, &["item"])?;
-            let list = read(&format!("/shares?item={}", id_of(d, "item")?))?;
+            // 링크 글자는 공개 주소를 붙인 url 로만 내보낸다. 글자가 없는 옛 링크와 공개 주소가 없을 때는 url 이 없다
+            let with_url = |row: Value| {
+                let Value::Dict(mut m) = row else { return row };
+                if let (Some(Value::Str(t)), Some(base)) = (m.shift_remove("token"), public) {
+                    m.insert("url".to_owned(), Value::str(format!("{base}/s/{t}")));
+                }
+                Value::Dict(m)
+            };
+            let list = match read(&format!("/shares?item={}", id_of(d, "item")?))? {
+                Value::List(rows) => Value::List(rows.into_iter().map(with_url).collect()),
+                other => other,
+            };
             Ok(Value::dict([("ok", Value::Bool(true)), ("list", list), ("public", Value::Bool(public.is_some()))]))
         }
         "make" => {
@@ -66,6 +77,12 @@ pub fn share_act(
                 ("path", Value::str(path)),
                 ("url", url),
             ]))
+        }
+        "refresh" => {
+            only(d, &["id"])?;
+            let body = Value::dict([("actor", Value::str(owner)), ("id", Value::Int(id_of(d, "id")?))]);
+            call("/share/refresh", &body)?;
+            Ok(Value::dict([("ok", Value::Bool(true))]))
         }
         "revoke" => {
             only(d, &["id"])?;
@@ -99,7 +116,7 @@ mod tests {
         };
         let read = |p: &str| {
             sent.borrow_mut().push((p.to_owned(), String::new()));
-            Ok(j("[]"))
+            Ok(j(r#"[{"id": 3, "token": "abc", "views": 2}, {"id": 2, "token": null, "views": 0}]"#))
         };
         let made = share_act(&j(r#"{"op": "make", "item": 42, "days": 7}"#), "user", Some("https://share.example:8443"), &call, &read)
             .unwrap_or_else(|_| panic!("make"));
@@ -111,14 +128,21 @@ mod tests {
         assert!(matches!(bare, Err(Fail::Refused(Refused { code: "share_no_public", .. }))), "바깥 주소가 없으면 만들지 않는다");
         let listed = share_act(&j(r#"{"op": "list", "item": 42}"#), "user", Some("https://share.example"), &call, &read)
             .unwrap_or_else(|_| panic!("list"));
-        assert_eq!(json::dumps(&listed, false, false), r#"{"ok": true, "list": [], "public": true}"#);
+        assert_eq!(
+            json::dumps(&listed, false, false),
+            r#"{"ok": true, "list": [{"id": 3, "views": 2, "url": "https://share.example/s/abc"}, {"id": 2, "views": 0}], "public": true}"#,
+            "링크 글자는 url 로만 나간다. 글자가 없는 옛 링크는 url 이 없다"
+        );
+        assert!(share_act(&j(r#"{"op": "refresh", "id": 3}"#), "user", None, &call, &read).is_ok());
         assert!(share_act(&j(r#"{"op": "revoke", "id": 3}"#), "user", None, &call, &read).is_ok());
-        assert!(share_act(&j(r#"{"op": "list", "item": 42}"#), "user", None, &call, &read).is_ok());
+        let bare = share_act(&j(r#"{"op": "list", "item": 42}"#), "user", None, &call, &read).unwrap_or_else(|_| panic!("list"));
+        assert!(!json::dumps(&bare, false, false).contains("abc"), "공개 주소가 없으면 링크 글자도 내보내지 않는다");
         assert_eq!(
             *sent.borrow(),
             vec![
                 ("/share".to_owned(), r#"{"actor": "user", "item": 42, "days": 7}"#.to_owned()),
                 ("/shares?item=42".to_owned(), String::new()),
+                ("/share/refresh".to_owned(), r#"{"actor": "user", "id": 3}"#.to_owned()),
                 ("/share/revoke".to_owned(), r#"{"actor": "user", "id": 3}"#.to_owned()),
                 ("/shares?item=42".to_owned(), String::new()),
             ]
@@ -133,8 +157,9 @@ mod tests {
         assert_eq!(refused(r#"{"op": "make", "item": -1, "days": 7}"#), "item");
         assert_eq!(refused(r#"{"op": "list", "item": "42&x=1"}"#), "item");
         assert_eq!(refused(r#"{"op": "revoke", "id": 0}"#), "id");
+        assert_eq!(refused(r#"{"op": "refresh", "id": 3, "item": 42}"#), "item");
         assert_eq!(refused(r#"{"op": "view"}"#), "op");
-        assert_eq!(sent.borrow().len(), 4, "거절한 요청은 API 로 가지 않는다");
+        assert_eq!(sent.borrow().len(), 5, "거절한 요청은 API 로 가지 않는다");
     }
 
     #[test]

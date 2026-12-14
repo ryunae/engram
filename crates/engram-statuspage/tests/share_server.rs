@@ -35,8 +35,7 @@ fn shared_note(db: &TestDb, token: &str, title: &str, days: &str) -> (i64, i64) 
     .unwrap();
     let note = cap["items"][0]["id"].as_i64().unwrap();
     let made: serde_json::Value =
-        serde_json::from_str(&db.scalar(&format!("select share.create('{h}', {ep}, 'user', {note}, '{}', {days})", sha(token))).unwrap())
-            .unwrap();
+        serde_json::from_str(&db.scalar(&format!("select share.create('{h}', {ep}, 'user', {note}, '{token}', {days})")).unwrap()).unwrap();
     (note, made["id"].as_i64().unwrap())
 }
 
@@ -113,6 +112,8 @@ fn share_server_serves_only_live_shares() {
     let post = http::request(port, "POST", &format!("/s/{TOKEN}"), Some(&[b'x'; 32 * 1024]), &[]);
     assert_eq!((post.status, post.header("Allow")), (405, Some("GET, HEAD")));
     assert_eq!(http::request(port, "HEAD", &format!("/s/{TOKEN}"), None, &[]).status, 200);
+    // 열어 본 횟수: 글을 내준 요청 셋(GET 둘, HEAD 하나)만 센다. 그림·모양·없는 링크·POST 는 아니다
+    assert_eq!(db.scalar(&format!("select views from share.links where id = {id}")).unwrap(), "3");
 
     // ── 끝난 링크는 같은 404
     db.scalar(&format!(
@@ -169,7 +170,9 @@ fn share_role_reaches_only_two_functions() {
         "select count(*) from share.images".to_owned(),
         "select share.list(null)".to_owned(),
         "select share.revoke('h', 1, 'user', 1)".to_owned(),
-        format!("select share.create('h', 1, 'user', 1, '{}', 7)", sha(OTHER)),
+        format!("select share.create('h', 1, 'user', 1, '{OTHER}', 7)"),
+        "select share.refresh('h', 1, 'user', 1)".to_owned(),
+        "select share.snap(1, 1)".to_owned(),
         "select count(*) from core.items".to_owned(),
         "select core.image_get(1)".to_owned(),
         "select count(*) from auth.tokens".to_owned(),
@@ -193,6 +196,8 @@ fn share_role_reaches_only_two_functions() {
     assert_eq!(flags, "falsefalsefalsetrue8");
     // 앱 계정(표의 주인)은 그대로 모든 함수를 부른다
     assert_eq!(db.scalar("select jsonb_array_length(share.list(null))").unwrap(), "1");
+    // 그 역할이 글을 한 번 읽었다. 표는 못 고쳐도 share.view 가 열어 본 횟수를 올린다
+    assert_eq!(db.scalar("select share.list(null) -> 0 ->> 'views'").unwrap(), "1");
     assert_eq!(db.scalar("select public.vector_dims('[1,2]'::public.vector)").unwrap(), "2");
     // 앱 계정이 share 에 새로 만든 함수도 그 역할은 못 부른다
     db.scalar("create function share.rt_new() returns int language sql as 'select 1'").unwrap();

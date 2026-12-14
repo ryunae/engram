@@ -714,12 +714,14 @@ why=(j,code)=>SAY[j?.error||""]??(code?`처리하지 못했어요(${j?.error||co
 say=(p,t,note)=>{const s=p.querySelector(".said");if(s){s.textContent=t||"";s.classList.toggle("note",!!note)}},
 two=n=>String(n).padStart(2,"0"),
 when=s=>{const d=new Date(s);return isNaN(d)?"":`${d.getMonth()+1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`},
-row=x=>{const li=document.createElement("li"),box=document.createElement("span"),div=document.createElement("div"),b=document.createElement("b"),sm=document.createElement("small"),cut=document.createElement("button");
+row=x=>{const li=document.createElement("li"),box=document.createElement("span"),div=document.createElement("div"),b=document.createElement("b"),sm=document.createElement("small"),acts=document.createElement("span"),
+ btn=(cls,text)=>{const o=document.createElement("button");o.type="button";o.className=cls;o.dataset.sid=x.id;o.textContent=text;return o};
  const lv=x.expired?"stop":"ok";li.dataset.lv=lv;box.className="ib";box.setAttribute("role","img");box.setAttribute("aria-label",x.expired?"끝남":"열림");
  box.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-link"/></svg>';
  b.textContent=x.expired?"끝난 링크":x.expires_at?`${when(x.expires_at)}까지`:"끝나지 않음";
- sm.textContent=`만든 때 ${when(x.created_at)}`+(x.images?` | 그림 ${x.images}장`:"");
- cut.type="button";cut.className="bad scut";cut.dataset.sid=x.id;cut.textContent="끊기";div.append(b,sm);li.append(box,div,cut);return li},
+ sm.textContent=`만든 때 ${when(x.created_at)}`+(x.refreshed_at?` | 다시 내보냄 ${when(x.refreshed_at)}`:"")+(x.images?` | 그림 ${x.images}장`:"")+` | ${+x.views||0}번 열림`+(x.stale?" | 노트가 바뀜":"");
+ acts.className="sacts";if(!x.expired){if(x.url){const c=btn("scopy","링크 복사");c.dataset.url=x.url;acts.append(c)}acts.append(btn("sre","다시 내보내기"))}
+ acts.append(btn("bad scut","끊기"));div.append(b,sm);li.append(box,div,acts);return li},
 list=async p=>{const ul=p.querySelector(".slist");const[code,j]=await call({op:"list",item:+p.dataset.item});
  if(code!==200||!j.ok){say(p,why(j,code));return}const xs=Array.isArray(j.list)?j.list:[];ul.replaceChildren(...xs.map(row));ul.hidden=!xs.length;
  const mk=p.querySelector("button.smake");if(mk)mk.disabled=j.public===false;if(j.public===false)say(p,SAY.share_no_public)},
@@ -729,9 +731,12 @@ make=async(p,btn)=>{btn.disabled=true;say(p,"만드는 중",true);const got=p.qu
  if(code!==200||!j.ok){say(p,why(j,code));return}
  const inp=got.querySelector("input");inp.value=j.url||"";got.hidden=false;
  say(p,"링크를 만들었어요. 복사해서 보내 주세요.",true);inp.focus();inp.select();list(p)},
+again=(p,btn)=>{const got=p.querySelector(".sgot");got.querySelector("input").value=btn.dataset.url;got.hidden=false;return copy(got.querySelector("button.ccopy"))},
 cut=async(p,btn)=>{if(!btn.classList.contains("sure")){btn.classList.add("sure");btn.textContent="한 번 더 누르면 끊어요";return}
  btn.disabled=true;const[code,j]=await call({op:"revoke",id:+btn.dataset.sid});
  if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}say(p,"끊었어요. 이 링크는 이제 열리지 않아요.",true);list(p)},
+re=async(p,btn)=>{btn.disabled=true;const[code,j]=await call({op:"refresh",id:+btn.dataset.sid});
+ if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}await list(p);say(p,"다시 내보냈어요. 같은 링크에 지금 노트가 보여요.",true)},
 copy=async btn=>{const inp=btn.closest(".copyrow")?.querySelector("input");if(!inp||!inp.value)return;let ok=false;
  try{await navigator.clipboard.writeText(inp.value);ok=true}catch{inp.focus();inp.select()}
  const p=btn.closest(".panel");if(p)say(p,ok?"복사했어요.":"글이 선택돼 있어요. 길게 눌러 복사해 주세요.",true)};
@@ -741,6 +746,8 @@ document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;
  const cp=t.closest("button.ccopy");if(cp)return copy(cp);
  const p=t.closest(".share");if(!p)return;
  const mk=t.closest("button.smake");if(mk)return make(p,mk);
+ const ag=t.closest("button.scopy");if(ag)return again(p,ag);
+ const sr=t.closest("button.sre");if(sr)return re(p,sr);
  const sc=t.closest("button.scut");if(sc)return cut(p,sc)})}catch{}})();
 // 미연결 언급(2026-12-08): 노트 아래 접힌 "링크 없는 언급"을 열 때 /unlinked 로 읽는다. 줄마다 "연결"을 누르면 그 항목 본문에서
 // 이 노트 이름을 링크 없이 적은 첫 자리를 [[이름]] 으로 바꾼다(mlink, 본 판과 다르면 막힘). 이으면 그 줄을 뺀다
