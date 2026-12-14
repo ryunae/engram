@@ -270,7 +270,7 @@ fn form_rows_reach_the_note_only_through_accept() {
 fn share_schema_is_closed_to_public() {
     let db = TestDb::migrated("share_priv");
     // 공개 쪽 역할은 따로 grant 받는다. PUBLIC(모든 역할)은 스키마를 못 쓰니 안의 함수도 못 부른다.
-    // 소유자 권한으로 도는 것은 공개 쪽이 부르는 두 함수뿐이다
+    // 소유자 권한으로 도는 것은 공개 쪽이 부르는 세 함수뿐이다(읽기 둘과, 받는 링크에 한 줄 넣는 submit)
     let row = db
         .scalar(
             "select has_schema_privilege('public', 'share', 'USAGE')::text || '|' || \
@@ -282,9 +282,9 @@ fn share_schema_is_closed_to_public() {
         row,
         "false|accept:false,close:false,create:false,discard:false,form_create:false,image:true,inbox:false,list:false,revoke:false,submit:true,view:true"
     );
-    // 소유자 권한으로 도는 두 함수는 search_path 를 묶어 둔다
+    // 소유자 권한으로 도는 세 함수는 search_path 를 묶어 둔다
     let paths = db
         .scalar("select string_agg(array_to_string(proconfig, ' '), ',' order by proname) from pg_proc where pronamespace = 'share'::regnamespace and prosecdef")
         .unwrap();
-    assert_eq!(paths, ["search_path=pg_catalog, pg_temp"; 3].join(","));
+    assert_eq!(paths, "search_path=pg_catalog, pg_temp,search_path=pg_catalog, pg_temp,search_path=pg_catalog, pg_temp");
 }
