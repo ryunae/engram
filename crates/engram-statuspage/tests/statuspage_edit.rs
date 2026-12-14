@@ -2230,6 +2230,77 @@ fn types_ops(c: &mut Checks, w: &World) {
             && html.contains(r#"data-op="prop" data-type="독서""#),
         page.status,
     );
+    // 틀 항목 표의 「+ 새 항목」 줄(tnew): 접수 길로 그 틀의 항목을 만든다. 틀 값 검사는 그대로다
+    let rid = |n: u8| format!("{n:02x}").repeat(16);
+    let made = edit(
+        w.local,
+        json!({"op": "tnew", "request_id": rid(0xa1), "type": "독서", "kind": "note", "title": "표에서 만든 책", "props": {"상태": "읽는 중", "다 읽음": true}}),
+    );
+    let again = edit(
+        w.local,
+        json!({"op": "tnew", "request_id": rid(0xa1), "type": "독서", "kind": "note", "title": "표에서 만든 책", "props": {"상태": "읽는 중", "다 읽음": true}}),
+    );
+    let got = w.item(&made.1["item"]["id"]);
+    let wrong = edit(
+        w.local,
+        json!({"op": "tnew", "request_id": rid(0xa2), "type": "독서", "kind": "note", "title": "없는 선택지", "props": {"상태": "모름"}}),
+    );
+    let unknown = edit(
+        w.local,
+        json!({"op": "tnew", "request_id": rid(0xa3), "type": "독서", "kind": "note", "title": "없는 칸", "props": {"없는 칸": "x"}}),
+    );
+    let other_kind = edit(w.local, json!({"op": "tnew", "request_id": rid(0xa4), "type": "독서", "kind": "task", "title": "종류가 다름"}));
+    let project = edit(w.local, json!({"op": "tnew", "request_id": rid(0xa5), "type": "독서", "kind": "project", "title": "프로젝트"}));
+    let untitled = edit(w.local, json!({"op": "tnew", "request_id": rid(0xa6), "type": "독서", "kind": "note", "title": " "}));
+    // 루틴과 원고 글은 제 화면이 따로 만든다. 화면에 줄이 없는 것과 별개로 서버도 거절한다
+    let own_screens: Vec<(u16, Value)> = ["루틴", "원고 글"]
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            edit(
+                w.local,
+                json!({"op": "tnew", "request_id": rid(0xb0 + i as u8), "type": t, "kind": "note", "title": "표에서 만들 수 없음"}),
+            )
+        })
+        .collect();
+    // 꼭 채울 칸이 있는 틀(운동에 더한 칸은 T7 에서 거절됐으니 새 틀로 본다)
+    act(json!({"op": "new", "name": "영화"}));
+    act(json!({"op": "prop", "type": "영화", "version": v("영화"), "name": "별점", "format": "number", "required": true}));
+    let need = edit(w.local, json!({"op": "tnew", "request_id": rid(0xa7), "type": "영화", "kind": "note", "title": "별점 없음"}));
+    let filled = edit(
+        w.local,
+        json!({"op": "tnew", "request_id": rid(0xa8), "type": "영화", "kind": "note", "title": "별점 있음", "props": {"별점": 4.5}}),
+    );
+    let table =
+        http::request(w.local, "GET", &format!("/types/items?{}", engram_core::py::urlencode(&[("type", "독서")])), None, &[]).text();
+    let count = w
+        .db
+        .scalar("select count(*) from core.items where type in ('독서', '영화') and title <> '표에서 만든 책' and title <> '별점 있음'");
+    ck(
+        c,
+        "T9 표의 새 항목 줄은 그 틀의 항목을 만들고(같은 요청은 한 번만), 틀에 안 맞는 값·없는 칸·빈 꼭 채울 칸은 invalid_props, 틀과 다른 종류와 루틴·원고 글 틀은 거절되며 아무것도 남지 않는다. 표에 새 줄과 더하는 줄이 나온다",
+        made.0 == 200
+            && again.0 == 200
+            && again.1["item"]["id"] == made.1["item"]["id"]
+            && json!([got["type"], got["kind"], got["title"], got["props"]])
+                == json!(["독서", "note", "표에서 만든 책", {"상태": "읽는 중", "다 읽음": true}])
+            && wrong.1["error"] == "invalid_props"
+            && unknown.1["error"] == "invalid_props"
+            && other_kind.0 >= 400
+            && other_kind.1["error"] == "invalid_change"
+            && project.0 == 400
+            && project.1["field"] == "kind"
+            && untitled.0 == 400
+            && own_screens.iter().all(|r| r.0 == 400 && r.1["field"] == "type")
+            && w.db.scalar("select count(*) from core.items where title = '표에서 만들 수 없음'").as_deref().ok() == Some("0")
+            && need.1["error"] == "invalid_props"
+            && filled.0 == 200
+            && w.item(&filled.1["item"]["id"])["props"] == json!({"별점": 4.5})
+            && count.as_deref().ok() == Some("0")
+            && table.contains(&format!(r#"<tr data-id="{}" data-version="1">"#, made.1["item"]["id"]))
+            && table.contains(r#"<tr class="tnew" data-type="독서" data-kind="note">"#),
+        (&made, &again, &got, &wrong, &unknown, &other_kind, &project, &untitled, &own_screens, &need, &filled, &count),
+    );
 }
 
 fn share_ops(c: &mut Checks, w: &World) {

@@ -446,6 +446,15 @@ tr.go=(tr.go||Promise.resolve()).then(async()=>{const v=chk?raw:f==="number"&&ra
 const[c,b]=await call("/edit",{op:"cell",id:+tr.dataset.id,version:+tr.dataset.version,name:i.name||i.dataset.n,value:v});
 if(c===200){if(tr.matches("li"))return location.reload();tr.dataset.version=b.item.version;i.dataset.was=String(raw);calm(s,SAY.saved);setTimeout(()=>{if(s.textContent===SAY.saved)s.textContent=""},2000);return}
 if(b.error==="invalid_props"){s.classList.remove("note");s.textContent="이 칸에 넣을 수 없는 값이에요. 칸 종류와 선택지를 확인해 주세요.";return}told(w,c,b)})},
+// 틀 표 맨 아래 「+ 새 항목」 줄(tfoot 의 tr.tnew). 제목과 채운 칸만 보내 그 틀의 항목을 만들고 화면을 다시 읽는다. 다시 읽은 뒤 알림과 커서는 아래 tnewDone 이 놓는다
+tnew=async tr=>{if(tr.busy)return;const w=tr.closest(".tview"),s=q(w,".said"),ti=q(tr,"[data-new=title]"),title=ti.value.trim(),day=q(tr,"[data-new=day]"),props={},no=t=>{s.classList.remove("note");s.textContent=t};
+if(!title){no("제목을 적어 주세요.");return ti.focus()}if(day&&!day.value){no("날짜를 골라 주세요.");return day.focus()}
+for(const i of tr.querySelectorAll("[data-f]")){const f=i.dataset.f,raw=i.type==="checkbox"?i.checked:i.value.trim(),v=f==="number"&&isFinite(+raw)?+raw:f==="multiselect"?raw.split(",").map(x=>x.trim()).filter(Boolean):raw;if(raw!==""&&raw!==false&&(!Array.isArray(v)||v.length))props[i.dataset.n]=v}
+const body={op:"tnew",request_id:tr.rid||=hex(),type:tr.dataset.type,kind:tr.dataset.kind,title};if(day)body.day=day.value;if(Object.keys(props).length)body.props=props;
+hold(tr,1);const[c,b]=await call("/edit",body);hold(tr,0);
+if(c===200){try{sessionStorage.setItem("tnew",JSON.stringify([tr.dataset.type,title]))}catch{}return location.reload()}
+if(b.error==="source_key_reused")tr.rid=null;if(b.error==="invalid_props")return no("칸 값을 확인해 주세요. 꼭 채워야 하는 칸이 비었거나 칸 종류와 선택지에 맞지 않아요.");if(b.error==="invalid_change")return no("이 틀에는 여기서 항목을 더할 수 없어요. 새로 고침해서 확인해 주세요.");told(w,c,b)},
+tnewDone=()=>{try{const d=JSON.parse(sessionStorage.getItem("tnew"));sessionStorage.removeItem("tnew");const tr=d&&[...document.querySelectorAll("tr.tnew")].find(x=>x.dataset.type===d[0]);if(!tr)return;calm(q(tr.closest(".tview"),".said"),`'${d[1]}' 항목을 추가했어요.`);q(tr,"[data-new=title]").focus()}catch{}},
 picked=f=>[...f.querySelectorAll("[data-d]")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>+x.dataset.d),
 press=(f,ds)=>f.querySelectorAll("[data-d]").forEach(x=>x.setAttribute("aria-pressed",ds.includes(+x.dataset.d))),
 rform=f=>({k:f.dataset.key,name:q(f,"input").value,was:q(f,"input").defaultValue,ds:picked(f),days:f.dataset.days,line:q(f,".m")?.textContent,said:q(f,".said").textContent,note:q(f,".clash")}),
@@ -476,7 +485,8 @@ on("click",e=>{const b=e.target.closest?.("button[data-q]"),f=b&&q(qpick(b.datas
 on("input",e=>dlater(e.target));addEventListener("pagehide",dflush);addEventListener("online",retry);addEventListener("pageshow",()=>{if(waits.size||oall().length)retry()});on("visibilitychange",()=>{if(!document.hidden&&(waits.size||oall().length))retry()});on("engram:reloaded",oshow);on("engram:out",e=>{const d=e.detail;if(!store())return;d.took=1;oqueue(d.f,d.b,d.v,d.vals)});if(store()){oshow();if(oall().some(d=>!d.bad))osoon(1)}on("visibilitychange",()=>{if(document.hidden)dflush()});on("engram:reloaded",doffer);if(store()){dsweep(DMAX);doffer()}
 on("input",e=>{const su=e.target.closest(".sure");if(su)sureSync(su);e.target.closest("form.routine")?.classList.add("dirty");const f=e.target.closest("form.add");if(f&&!f.rid)f.rid=hex();if(f)look(f);const v=e.target.closest("form.evadd");if(v){hints(v);lookEv(v)}const tf=e.target.closest(".tagform");if(tf)tagSync(tf);const qn=e.target.closest("form.note.quick");if(qn)q(qn,".parse").textContent=""});
 on("change",e=>{const im=e.target.closest?.("input.nimp");if(im){const fs=[...im.files];im.value="";return nimp(im.closest("form"),fs)}});
-on("change",e=>{const i=e.target.closest("input");if(i&&i.closest("form.fill"))cell(i);if(e.target.closest("table.ttable,.tboard"))tcell(e.target);else if(e.target.matches("select")&&e.target.closest("form.iedit,form.pedit"))commit(e.target,1)});
+on("change",e=>{const i=e.target.closest("input");if(i&&i.closest("form.fill"))cell(i);if(e.target.closest("tr.tnew"));else if(e.target.closest("table.ttable,.tboard"))tcell(e.target);else if(e.target.matches("select")&&e.target.closest("form.iedit,form.pedit"))commit(e.target,1)});
+on("keydown",e=>{const tr=e.target?.closest?.("tr.tnew");if(tr&&e.key==="Enter"&&!e.isComposing&&!e.target.matches("button")){e.preventDefault();tnew(tr)}});on("click",e=>{const b=e.target?.closest?.("button.tadd");if(b)tnew(b.closest("tr"))});tnewDone();
 on("focusout",e=>{const d=e.target.closest?.(".dayf"),x=d?q(d,"[name]"):e.target;if(!x?.matches?.("[name]")||!x.closest("form.iedit,form.pedit")||document.activeElement===x)return;if(d&&e.relatedTarget&&d.contains(e.relatedTarget))return;commit(x)});
 on("pointerdown",e=>{if(e.target?.closest?.("button.clear,button[data-cell]"))e.preventDefault()});
 let held=null;const orderSpot=t=>t?.closest?.("[data-order]")??(a=>a?.parentNode?.matches?.("nav")&&!a.matches(".brand")?a:null)(t?.closest?.("a"));

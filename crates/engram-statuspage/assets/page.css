@@ -977,6 +977,12 @@ details.flowsw>summary{min-height:var(--ctl)}
 .ttable th[aria-sort=descending] a::after{content:" \25BC"}
 .ttable :is(input:not([type=checkbox]),select){font:inherit;font-size:var(--fs-input);width:100%;min-width:7em;min-height:var(--ctl);padding:0 var(--sp-1);border:1px solid transparent;border-radius:var(--r-s);background:transparent;color:var(--text-1)}
 .ttable :is(input:not([type=checkbox]),select):is(:hover,:focus){border-color:var(--line-1);background:var(--fill-0)}
+/* 표 맨 아래 「+ 새 항목」 줄: 제목 칸 안에 제목, 따로 묻는 칸(일정 날짜, 안 보이는 꼭 채울 칸), 더하기 단추가 한 줄로 놓이고 좁으면 접힌다 */
+.tnewt{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1)}
+.ttable .tnewt>input{flex:2 1 8em;width:auto}
+.tnewt label{display:flex;flex:1 1 11em;align-items:center;gap:var(--sp-1);min-width:0;font-weight:400;color:var(--text-2);white-space:nowrap}
+.ttable .tnewt label :is(input,select){flex:1;width:auto;min-width:0}
+.tnewt button{flex:none}
 /* 보기 바꾸기(2026-12-15): 표·보드·카드·달력. 보드와 카드는 노트의 배치 상자(.bx-board, .bx-gallery) 모양을 그대로 쓴다 */
 .tbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin-bottom:var(--sp-2)}
 .tbar .tviews{margin:0}
@@ -997,7 +1003,7 @@ details.flowsw>summary{min-height:var(--ctl)}
 .tday.today .tdn{font-weight:700;color:var(--action)}
 .tev{display:block;min-width:0;padding:0 .4em;border-radius:var(--r-s);font-size:var(--fs-xs);line-height:1.6;color:var(--text-1);text-decoration:none;background:var(--fill-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:767px){
-.ttable,.ttable tbody{display:block}
+.ttable,.ttable :is(tbody,tfoot){display:block}
 .ttable thead{display:none}
 .ttable tr{display:block;padding:var(--sp-2) 0;border-bottom:1px solid var(--line-1)}
 .ttable td{display:grid;grid-template-columns:minmax(5em,30%) minmax(0,1fr);gap:var(--sp-2);align-items:center;padding:var(--sp-1) 0;border:0}
@@ -1005,6 +1011,7 @@ details.flowsw>summary{min-height:var(--ctl)}
 .ttable td:first-child{display:block;font-weight:600}
 .ttable td:first-child::before{content:none}
 .ttable :is(input:not([type=checkbox]),select){border-color:var(--line-2)}
+.ttable .tnewt>input{flex-basis:100%}
 .tview .calw{display:none}
 .tcal{display:block;background:none}
 .tday{display:none}
