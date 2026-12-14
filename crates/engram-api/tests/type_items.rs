@@ -1,0 +1,59 @@
+//! 틀 표 보기가 읽는 `GET /type/items`(`core.type_items`). 시험 DB `rt_type_items_*` 만 쓴다.
+
+mod common;
+
+use common::{Core, s, start_api, strs};
+use engram_testkit::db::{TestDb, base};
+use engram_testkit::{Tmp, json};
+
+#[test]
+fn type_items_lists_live_items_with_props() {
+    let db = TestDb::migrated("type_items");
+    let c = Core::new(&db);
+    let tmp = Tmp::new("type_items");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let props = json!([{"name": "state", "label": "상태", "format": "select", "options": ["읽는 중", "다 읽음"]}, {"name": "쪽", "format": "number"}]);
+    assert_eq!(api.put("/type", &json!({"actor": "user", "name": "독서", "kind": "note", "props": props})).0, 200);
+    let cap = c.capture(
+        &json!([
+            {"kind": "note", "title": "첫 책", "type": "독서", "props": {"state": "읽는 중", "쪽": 120}},
+            {"kind": "note", "title": "둘째 책", "type": "독서", "props": {}},
+            {"kind": "note", "title": "버린 책", "type": "독서", "props": {"쪽": 1}},
+            {"kind": "note", "title": "틀 없는 노트"}
+        ]),
+        "t1",
+    );
+    let id = |n: usize| cap["items"][n]["id"].as_i64().unwrap();
+    c.update(id(2), 1, &json!({"status": "cancelled"}));
+
+    let (st, out) = api.get("/type/items?type=%EB%8F%85%EC%84%9C");
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(
+        (out["type"]["name"].as_str(), out["type"]["kind"].as_str(), out["type"]["props"].clone()),
+        (Some("독서"), Some("note"), props)
+    );
+    assert_eq!(out["total"], 2, "버린 항목과 다른 틀은 세지 않는다");
+    let rows = out["items"].as_array().unwrap();
+    let mut seen: Vec<(i64, &str, i64, &engram_testkit::Value)> = rows
+        .iter()
+        .map(|r| (r["id"].as_i64().unwrap(), r["title"].as_str().unwrap(), r["version"].as_i64().unwrap(), &r["props"]))
+        .collect();
+    seen.sort_by_key(|r| r.0);
+    assert_eq!(seen, vec![(id(0), "첫 책", 1, &json!({"state": "읽는 중", "쪽": 120})), (id(1), "둘째 책", 1, &json!({}))]);
+    assert!(rows.iter().all(|r| r["kind"] == "note" && r["status"] == "active" && r.get("body").is_none()), "{out}");
+
+    assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["items"].as_array().map(Vec::len), Some(1));
+    assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["total"], 2);
+    assert_eq!(api.get("/type/items?type=nope"), (404, json!({"error": "not_found"})));
+    // 안에서만 쓰는 작업판 틀은 GET /types 처럼 없는 틀로 친다
+    assert_eq!(c.scalar("select count(*) from core.types where name = core.work_frame()"), "1");
+    assert_eq!(
+        api.get(&format!("/type/items?type={}", common::q(&c.scalar("select core.work_frame()")))),
+        (404, json!({"error": "not_found"}))
+    );
+    assert!(api.get("/types").1.as_array().unwrap().iter().all(|t| t["name"] != c.scalar("select core.work_frame()").as_str()));
+    assert_eq!(api.get("/type/items").0, 400);
+    assert_eq!(api.get("/type/items?type=x&limit=a").0, 400);
+}

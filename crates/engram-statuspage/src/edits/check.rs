@@ -120,6 +120,16 @@ pub(super) fn cell_value(v: &Value) -> F<Value> {
     Ok(Value::Str(t))
 }
 
+/// 틀 칸 값(cell): 글, 숫자, 체크, 글 목록(여러 개 고르기). 종류가 칸에 맞는지는 API 의 틀 검사가 본다.
+pub(super) fn prop_value(v: &Value) -> F<Value> {
+    match v {
+        Value::Str(_) => cell_value(v),
+        Value::Bool(_) | Value::Int(_) | Value::Float(_) => Ok(v.clone()),
+        Value::List(l) if l.len() <= 50 => l.iter().map(cell_value).collect::<F<Vec<Value>>>().map(Value::List),
+        _ => Err(Bad),
+    }
+}
+
 pub(super) fn flag(v: &Value) -> F<Value> {
     if matches!(v, Value::Bool(_)) { Ok(v.clone()) } else { Err(Bad) }
 }

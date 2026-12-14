@@ -685,6 +685,17 @@ impl App {
         Ok(self.pg.json("select name, kind, subkinds, statuses, props, version, updated_by, updated_at from core.types where name <> core.work_frame() order by name").await?)
     }
 
+    /// 틀 `type` 을 쓰는 항목들과 그 틀의 칸 정의(`core.type_items`). 화면의 틀 표 보기가 읽는다. 없는 틀은 404.
+    pub async fn type_items(&self, q: &Q) -> R {
+        let name = first(q, "type").filter(|n| !n.is_empty() && n.chars().count() <= 200).ok_or_else(|| bad("type 이 없음"))?;
+        let limit = need_limit(q, 200, 1000, "limit")?;
+        let out = self.sj(&format!("select core.type_items({}, {limit})", lit_str(name))).await?;
+        if matches!(&out, Value::Dict(d) if matches!(d.get("type"), Some(Value::Null) | None)) {
+            return Err(reject("not_found"));
+        }
+        Ok(out)
+    }
+
     pub async fn board(&self, q: &Q) -> R {
         let root = need_id(q)?;
         self.sj(&format!("select core.board_view({root}) || jsonb_build_object('spots', coalesce((select spots from core.board_spots where root = {root}), '{{}}'))")).await

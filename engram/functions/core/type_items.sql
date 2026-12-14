@@ -1,0 +1,20 @@
+-- 틀 하나를 쓰는 항목들(화면의 틀 표 보기). 틀의 칸 정의와, 버리지 않은 항목의 제목·상태·판 번호·칸 값을 준다.
+-- 안에서만 쓰는 작업판 틀(core.work_frame())은 GET /types 처럼 없는 틀로 친다.
+-- 최근 것부터 p_limit(1~1000)개. total 은 버리지 않은 항목 전부의 수다. 없는 틀이면 type 이 null 이다.
+CREATE OR REPLACE FUNCTION core.type_items(p_type text, p_limit integer)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+AS $function$
+  with live as materialized (
+    select a.id, a.kind, a.title, a.status, a.version, a.day, a.occurred_at, i.props
+      from core.items i join core.state_at('infinity') a on a.id = i.id
+     where i.type = p_type and p_type <> core.work_frame() and a.status is distinct from 'cancelled')
+  select jsonb_build_object(
+    'type', (select jsonb_build_object('name', t.name, 'kind', t.kind, 'props', t.props, 'version', t.version)
+               from core.types t where t.name = p_type and t.name <> core.work_frame()),
+    'total', (select count(*) from live),
+    'items', (select coalesce(jsonb_agg(to_jsonb(x) order by x.occurred_at desc, x.id desc), '[]')
+                from (select * from live order by occurred_at desc, id desc
+                       limit least(greatest(coalesce(p_limit, 200), 1), 1000)) x))
+$function$;
