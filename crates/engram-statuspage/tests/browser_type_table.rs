@@ -279,3 +279,70 @@ fn type_views_switch_between_table_board_cards_calendar() {
         a.check(&mut c, format!("{at}: 틀 항목 보기 바꾸기"));
     }
 }
+
+/// 틀마다 기본 보기(2026-12-15): 주소에 view 가 없으면 틀에 정해 둔 보기로 열고, 다른 보기에서 「이 보기를 기본으로」를 누르면 그 보기를 보낸다.
+#[test]
+fn type_opens_its_default_view_and_keeps_a_new_one() {
+    let kept = |view: Value| {
+        let mut d = data();
+        d["type"]["view"] = view;
+        Web::start(
+            board()
+                .set("/types", json!([{"name": "독서", "kind": "note", "props": []}, {"name": "영화", "kind": "note", "props": []}]))
+                .set("/type/items?type=%EB%8F%85%EC%84%9C&limit=1000", d),
+        )
+    };
+    // 보드(상태로 묶음)가 기본인 틀과, 표를 기본으로 되돌린 뒤의 틀
+    let (lanes_web, table_web) = (kept(json!({"view": "board", "by": "state"})), kept(json!({"view": "", "by": ""})));
+    let lanes = lanes_web.body("/types/items?type=%EB%8F%85%EC%84%9C");
+    let table = lanes_web.body("/types/items?type=%EB%8F%85%EC%84%9C&view=table");
+    let table_kept = table_web.body("/types/items?type=%EB%8F%85%EC%84%9C&view=table");
+    let mut c = Checks::new("browser_type_table.rs");
+    let mut b = common::browser();
+    for (view, at, phone) in [(View::new(1280, 800), "1280", false), (View::new(390, 844).phone(), "390", true)] {
+        let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+        let mut p = b.page(view, |r: &Req| match (r.pathname(), r.param("view")) {
+            ("/types/items", Some("table")) if sent.borrow().is_empty() => Answer::html(&table, ""),
+            ("/types/items", Some("table")) => Answer::html(&table_kept, ""),
+            ("/types/items", _) => Answer::html(&lanes, ""),
+            ("/types/act", _) if r.method == "POST" => {
+                sent.borrow_mut().push(r.json());
+                Answer::json(200, &json!({"ok": true}))
+            }
+            _ => Answer::Abort,
+        });
+        let mut a = Asserts::default();
+        let tabs = "[...document.querySelectorAll('.tviews a')].map(x => x.textContent + (x.getAttribute('aria-current') ? '*' : ''))";
+        p.goto("https://engram.test/types/items?type=%EB%8F%85%EC%84%9C");
+        p.wait_shown(".tboard .bx-lane li");
+        a.eq(p.eval(tabs), json!(["표", "보드*", "카드", "달력"]), format!("{at}: 주소에 view 가 없으면 기본 보기(보드)"));
+        a.eq(json!(p.count("form.tdef")), json!(0), format!("{at}: 기본 보기에서는 단추가 없다"));
+        a.ok(p.text(".tview > p.m").contains("이 틀의 기본 보기예요."), format!("{at}: 기본 보기라고 알린다"));
+        a.eq(fits(&mut p, ".tviews a, .tbar input")["wide"].clone(), json!(true), format!("{at} 기본 보드: 가로로 넘치지 않는다"));
+        shot(&mut p, &format!("default-{at}-board"));
+
+        // 표로 가면(table 로 적힌 링크) 단추가 나오고, 누르면 지금 보기를 보낸 뒤 화면을 다시 읽는다
+        p.click(".tviews a:nth-child(1)");
+        p.wait_shown("table.ttable tbody tr");
+        a.ok(p.eval("location.search").as_str().unwrap_or("").contains("view=table"), format!("{at}: 표는 table 로 연다"));
+        let look = fits(&mut p, "form.tdef button, .tviews a, .tbar input");
+        a.eq(
+            (look["wide"].clone(), look["inside"].clone(), look["top"].clone(), look["n"].clone()),
+            (json!(true), json!(true), json!(true), json!(6)),
+            format!("{at} 표: 단추가 화면 안이고 가로로 넘치지 않는다"),
+        );
+        if phone {
+            let low = fits(&mut p, "form.tdef button")["low"].as_i64().unwrap_or(0);
+            a.ok(low >= 44, format!("{at}: 누르는 곳 {low}px"));
+        }
+        shot(&mut p, &format!("default-{at}-table"));
+        p.eval("window.before = 1");
+        p.click("form.tdef button");
+        p.wait_for("window.before === undefined && !!document.querySelector('table.ttable tbody tr')");
+        a.eq(json!(*sent.borrow()), json!([{"op": "view", "type": "독서", "view": "", "by": ""}]), format!("{at}: 보낸 동작"));
+        a.eq(json!(p.count("form.tdef")), json!(0), format!("{at}: 기본이 되면 단추가 없어진다"));
+        a.eq(fits(&mut p, ".tviews a, .tbar input")["wide"].clone(), json!(true), format!("{at} 정한 뒤: 가로로 넘치지 않는다"));
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 틀 기본 보기"));
+    }
+}

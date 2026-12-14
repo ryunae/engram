@@ -35,7 +35,7 @@ fn type_items_lists_live_items_with_props() {
     assert_eq!(st, 200, "{out}");
     assert_eq!(
         (out["type"]["name"].as_str(), out["type"]["kind"].as_str(), out["type"]["props"].clone()),
-        (Some("독서"), Some("note"), props)
+        (Some("독서"), Some("note"), props.clone())
     );
     assert_eq!(out["total"], 5, "버린 항목과 다른 틀은 세지 않는다");
     let rows = out["items"].as_array().unwrap();
@@ -63,6 +63,18 @@ fn type_items_lists_live_items_with_props() {
         (404, json!({"error": "not_found"}))
     );
     assert!(api.get("/types").1.as_array().unwrap().iter().all(|t| t["name"] != c.scalar("select core.work_frame()").as_str()));
+    // 기본 보기: 정한 적 없으면 {} 이고, 정해도 틀의 판 번호와 칸은 그대로다. 모르는 보기와 없는 틀은 거절한다
+    assert_eq!((out["type"]["view"].clone(), out["type"]["version"].clone()), (json!({}), json!(1)), "{out}");
+    let set = |kw: engram_testkit::Value| api.post("/type/view", &kw);
+    assert_eq!(set(json!({"actor": "user", "name": "독서", "view": "board", "by": "state"})), (200, json!({"ok": true})));
+    let t = api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["type"].clone();
+    assert_eq!((t["view"].clone(), t["version"].clone(), t["props"].clone()), (json!({"view": "board", "by": "state"}), json!(1), props));
+    assert_eq!(c.scalar("select count(*) from core.type_events where name = '독서'"), "1");
+    assert_eq!(set(json!({"actor": "user", "name": "독서"})).0, 200, "빈 값은 표로 되돌린다");
+    assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["type"]["view"], json!({"view": "", "by": ""}));
+    assert_eq!(set(json!({"actor": "user", "name": "독서", "view": "nope"})), (400, json!({"error": "invalid_type"})));
+    assert_eq!(set(json!({"actor": "user", "name": "nope", "view": "board"})), (404, json!({"error": "not_found"})));
+    assert_eq!(set(json!({"actor": "user", "name": c.scalar("select core.work_frame()"), "view": "board"})).0, 404);
     assert_eq!(api.get("/type/items").0, 400);
     assert_eq!(api.get("/type/items?type=x&limit=a").0, 400);
 }
