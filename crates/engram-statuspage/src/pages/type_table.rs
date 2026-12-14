@@ -454,7 +454,16 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         _ => " 칸을 고치면 바로 저장돼요.",
     };
     // 지금 보기(와 묶는 칸·날짜 칸)가 기본 보기와 다르면 기본으로 정하는 단추를 낸다. edit.js 의 form.tact 가 `/types/act` 로 보낸다
-    let same = view == dview && (by == dby || !matches!(view, "board" | "cal"));
+    // 칸을 적지 않은 것과 그때 실제로 열리는 첫 칸(view_board, view_cal 이 고르는 칸)은 같은 보기다
+    let first =
+        |f: &str| defs.iter().find(|d| get(d, "format").is_ok_and(|x| str_of(x) == f)).and_then(|d| get(d, "name").ok()).map(str_of);
+    let real = |b: &str| match (view, b) {
+        ("board", "") => first("select").unwrap_or_default(),
+        ("cal", "") => first("date").unwrap_or_else(|| TITLE.to_owned()),
+        ("board" | "cal", b) => b.to_owned(),
+        _ => String::new(),
+    };
+    let same = view == dview && real(by) == real(dby);
     let keep = if same {
         String::new()
     } else {
@@ -581,6 +590,13 @@ mod tests {
         assert!(draw(&kept, "board", "state").contains(&keep("board", "state")));
         let cal = draw(&kept, "cal", "");
         assert!(cal.contains(&keep("cal", "")) && !cal.contains("by=%EA%B2%B0"), "{cal}");
+        // 칸 없이 정한 보드는 첫 고르기 칸(state)이다. 그 칸을 주소에 적어도 같은 보기고, 칸을 적어 정한 것도 마찬가지다
+        let loose = with(r#"{"view": "board", "by": ""}"#);
+        assert!(draw(&loose, "board", "state").contains("이 틀의 기본 보기예요."));
+        assert!(draw(&loose, "", "결").contains(&keep("board", "결")));
+        assert!(draw(&with(r#"{"view": "board", "by": "state"}"#), "board", "").contains("이 틀의 기본 보기예요."));
+        let cal = with(r#"{"view": "cal", "by": ""}"#);
+        assert!(draw(&cal, "cal", "읽은 날").contains("이 틀의 기본 보기예요.") && draw(&cal, "cal", ".").contains(&keep("cal", ".")));
         // 다른 틀로 가는 링크는 보기를 적지 않는다(그 틀의 기본 보기로 열린다)
         assert!(board.contains(r#"<a class="chip" href="/types/items?type=%EC%98%81%ED%99%94">영화</a>"#), "{board}");
         // 기본 보기의 칸이 없어졌으면 첫 칸으로 열고 단추를 다시 낸다. 모르는 보기 말은 표다

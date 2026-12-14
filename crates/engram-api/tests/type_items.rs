@@ -73,6 +73,19 @@ fn type_items_lists_live_items_with_props() {
     assert_eq!(set(json!({"actor": "user", "name": "독서"})).0, 200, "빈 값은 표로 되돌린다");
     assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["type"]["view"], json!({"view": "", "by": ""}));
     assert_eq!(set(json!({"actor": "user", "name": "독서", "view": "nope"})), (400, json!({"error": "invalid_type"})));
+    // 묶는 칸·날짜 칸은 그 보기가 받는 칸만: 보드는 고르기 칸, 달력은 날짜 칸이나 항목 날짜(.), 표·카드는 늘 빈 값
+    for (view, by) in [("board", "쪽"), ("board", "없는 칸"), ("board", "."), ("cal", "state"), ("cal", "쪽")] {
+        assert_eq!(
+            set(json!({"actor": "user", "name": "독서", "view": view, "by": by})),
+            (400, json!({"error": "invalid_type"})),
+            "{view} {by}"
+        );
+    }
+    assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["type"]["view"], json!({"view": "", "by": ""}), "거절되면 그대로");
+    assert_eq!(set(json!({"actor": "user", "name": "독서", "view": "cal", "by": "."})).0, 200);
+    assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["type"]["view"], json!({"view": "cal", "by": "."}));
+    assert_eq!(set(json!({"actor": "user", "name": "독서", "view": "cards", "by": "state"})).0, 200);
+    assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["type"]["view"], json!({"view": "cards", "by": ""}));
     assert_eq!(set(json!({"actor": "user", "name": "nope", "view": "board"})), (404, json!({"error": "not_found"})));
     assert_eq!(set(json!({"actor": "user", "name": c.scalar("select core.work_frame()"), "view": "board"})).0, 404);
     assert_eq!(api.get("/type/items").0, 400);
