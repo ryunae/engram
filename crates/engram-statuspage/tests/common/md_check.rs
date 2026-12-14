@@ -68,7 +68,13 @@ const CHARREFS: [&str; 1] = ["x27"];
 const RAW_TEXT: [&str; 7] = ["script", "style", "xmp", "iframe", "noembed", "noframes", "plaintext"];
 const RCDATA: [&str; 2] = ["textarea", "title"];
 /// 변환기가 내는 태그 글 중 고정된 것. `<` 와 `>` 사이다.
-const FIXED: [&str; 50] = [
+const FIXED: [&str; 56] = [
+    "div",
+    "div class=\"bx bx-stats\"",
+    "div class=\"bx bx-cols\"",
+    "div class=\"bx bx-cards\"",
+    "div class=\"bx bx-steps\"",
+    "div class=\"bx-row\"",
     "sup class=\"fnref\"",
     "/sup",
     "section class=\"fns\"",
@@ -120,6 +126,8 @@ const FIXED: [&str; 50] = [
     "details class=\"co co-warn\" open",
     "details class=\"co co-danger\" open",
 ];
+/// 배치 상자(mdhtml `layout_html`). 맨 `div` 는 단 나누기(`bx-row`)의 단 하나다.
+const BOXES: [&str; 5] = ["bx bx-stats", "bx bx-cols", "bx bx-cards", "bx bx-steps", "bx-row"];
 /// 알림 상자와 접는 문단의 색.
 const TONES: [&str; 4] = ["co co-note", "co co-tip", "co co-warn", "co co-danger"];
 /// `/?(...)` 갈래. 여는 것과 닫는 것 둘 다 된다.
@@ -282,7 +290,11 @@ fn attrs_ok(tag: &str, attrs: &Attrs) -> bool {
         let v = attrs[n].1.as_deref().unwrap_or("");
         let mut rest = attrs.clone();
         rest.remove(n);
-        return (1..=6).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit()) && attrs_ok(tag, &rest);
+        // 맨 `div`(단 하나)는 맨 바깥 블록이 아니라 줄 번호가 붙지 않는다
+        return (1..=6).contains(&v.len())
+            && v.bytes().all(|b| b.is_ascii_digit())
+            && !(tag == "div" && rest.is_empty())
+            && attrs_ok(tag, &rest);
     }
     // dict(attrs) 는 같은 키의 마지막 값을 쓰지만 위에서 겹침을 이미 막았다
     match tag {
@@ -298,7 +310,7 @@ fn attrs_ok(tag: &str, attrs: &Attrs) -> bool {
             same(attrs, &[("type", Some("checkbox")), ("disabled", None)])
                 || same(attrs, &[("type", Some("checkbox")), ("checked", None), ("disabled", None)])
         }
-        "div" => ["scroll", "wcard"].iter().chain(&TONES).any(|c| same(attrs, &[("class", Some(c))])),
+        "div" => attrs.is_empty() || ["scroll", "wcard"].iter().chain(&TONES).chain(&BOXES).any(|c| same(attrs, &[("class", Some(c))])),
         "details" => TONES.iter().any(|c| same(attrs, &[("class", Some(c))]) || same(attrs, &[("class", Some(c)), ("open", None)])),
         "p" => attrs.is_empty() || same(attrs, &[("class", Some("co-t"))]),
         "h3" | "h4" | "h5" | "h6" => {
@@ -799,7 +811,7 @@ fn lexical(page: &str) -> Vec<String> {
                 }
                 depth -= 1;
             }
-            depth += i32::from(tag.starts_with("<div "));
+            depth += i32::from(tag == "<div>" || tag.starts_with("<div "));
         }
         if page.starts_with(MD) && (start != 0 || at != page.len()) {
             problems.push("md 감싸기가 입력 끝에서 닫히지 않아요".to_owned());

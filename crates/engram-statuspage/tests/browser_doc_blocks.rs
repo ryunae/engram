@@ -60,3 +60,70 @@ fn styled_blocks_draw_and_fold() {
         a.check(&mut c, "접는 문단은 눌러서 펼치고 상자는 눌러서 고친다");
     }
 }
+
+/// `BOXES_SHOTS=<폴더>` 면 그 순간의 화면을 png 로 남긴다(PR 에 붙이는 캡처).
+fn shot(p: &mut engram_testkit::browser::Page<'_>, name: &str) {
+    let Ok(dir) = std::env::var("BOXES_SHOTS") else { return };
+    use base64::Engine;
+    let v = p.call("Page.captureScreenshot", json!({"format": "png", "captureBeyondViewport": true}));
+    let png = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap()).unwrap();
+    std::fs::write(format!("{dir}/{name}.png"), png).unwrap();
+}
+
+const BOXES: &str = "> [!stats] 이번 주\n> - **4** 전체\n> - **2** 진행\n> - **25%** 완료\n\n> [!cols]\n> 왼쪽 단의 글이에요. 길어지면 이 단 안에서 줄이 바뀌어요.\n> ---\n> - 오른쪽 하나\n> - 오른쪽 둘\n\n> [!cards] 메뉴\n> - **아메리카노** 진하게\n> - **라떼** 우유 많이\n> - **아주아주긴이름의음료를적으면어떻게되는지보는카드** 설명\n\n> [!steps]\n> 1. 견적서 보내기\n> 2. 시안 확인\n> 3. 계약서 서명";
+
+/// 상자 넷의 자리. `root` 는 본문(`.md`)을 고르는 말이다. 노트 화면과 공유 화면이 같은 값을 내야 한다.
+const BOX_LOOK: &str = r#"(root => {
+  const all = s => [...document.querySelectorAll(root + ' ' + s)], r = e => e.getBoundingClientRect();
+  const rows = es => new Set(es.map(e => Math.round(r(e).top))).size;
+  const inside = all('.bx, .bx li, .bx-row>div').every(e => r(e).left >= 0 && r(e).right <= innerWidth + 0.5 && r(e).width > 0);
+  const num = all('.bx-stats li strong')[0], dot = getComputedStyle(all('.bx-steps li')[0], '::before');
+  return {wide: document.documentElement.scrollWidth <= innerWidth, inside, boxes: all('.bx').length,
+    stats: rows(all('.bx-stats li')), big: parseFloat(getComputedStyle(num).fontSize) >= 20 && getComputedStyle(num).display === 'block',
+    cols: rows(all('.bx-row>div')), cards: rows(all('.bx-cards li')), card: getComputedStyle(all('.bx-cards li')[0]).borderTopWidth,
+    steps: rows(all('.bx-steps li')), dot: dot.content, bullets: all('.bx>ul, .bx>ol').every(e => getComputedStyle(e).listStyleType === 'none')};
+})"#;
+
+#[test]
+fn layout_boxes_draw_the_same_on_note_and_share() {
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": BOXES}));
+    let html = Web::start(board().set("/item?id=42", note).set("/links?id=42", no_links())).body("/item/42");
+    let share_css = format!("{}{}", include_str!("../../../engram/static/tokens.css"), include_str!("../assets/share.css"));
+    let mut c = Checks::new("browser_doc_blocks.rs");
+    let mut b = common::browser();
+    for (view, at, phone) in [(View::new(1280, 800), "1280", false), (View::new(390, 760).phone(), "390", true)] {
+        let mut drawn = String::new();
+        for (page, root) in [("note", ".val.md"), ("share", "article.md")] {
+            // 공유 화면은 노트 화면이 그린 본문 HTML 을 공유 쪽 모양(tokens.css + share.css)에 얹어 본다. 변환기는 두 서버가 같은 것을 쓴다
+            let body = if page == "note" {
+                html.clone()
+            } else {
+                format!(
+                    "<!doctype html><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>{share_css}</style><main class=\"share\"><article class=\"md\">{drawn}</article></main>"
+                )
+            };
+            let mut p = b.page(view.clone(), |r: &Req| if r.pathname() == "/look" { Answer::html(&body, "") } else { Answer::Abort });
+            p.goto("http://engram.test/look");
+            p.wait_shown(&format!("{root} .bx-steps"));
+            let got = p.eval(&format!("{BOX_LOOK}({})", json!(root)));
+            let mut a = Asserts::default();
+            a.eq(got["boxes"].clone(), json!(4), "상자 넷");
+            a.eq(got["wide"].clone(), json!(true), "가로로 넘치지 않는다");
+            a.eq(got["inside"].clone(), json!(true), "상자와 칸이 화면 안");
+            a.eq(got["stats"].clone(), json!(1), "숫자 칸 셋은 한 줄");
+            a.eq(got["big"].clone(), json!(true), "숫자는 크게, 이름은 그 아래");
+            a.eq(got["cols"].clone(), json!(if phone { 2 } else { 1 }), "단은 넓으면 나란히, 폰에서는 위아래");
+            a.eq(got["cards"].clone(), json!(if phone { 2 } else { 1 }), "카드는 넓으면 한 줄, 폰에서는 두 줄");
+            a.eq(got["card"].clone(), json!("1px"), "카드에 테두리");
+            a.eq(got["steps"].clone(), json!(3), "단계는 위에서 아래로");
+            a.eq(got["dot"].clone(), json!("counter(bx)"), "단계마다 번호 동그라미");
+            a.eq(got["bullets"].clone(), json!(true), "상자 안 목록에는 점이 없다");
+            a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
+            a.check(&mut c, format!("{at} {page}: 배치 상자 넷"));
+            shot(&mut p, &format!("boxes-{at}-{page}"));
+            if page == "note" {
+                drawn = p.eval(&format!("document.querySelector({}).innerHTML", json!(root))).as_str().unwrap_or("").to_owned();
+            }
+        }
+    }
+}
