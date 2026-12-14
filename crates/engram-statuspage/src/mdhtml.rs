@@ -1357,7 +1357,7 @@ fn only_table(body: &[String], depth: usize) -> Option<Vec<Vec<String>>> {
 fn board_html(title: &str, rows: &[Vec<String>], wiki: Wiki<'_>) -> String {
     let head = &rows[0];
     let by = head.iter().position(|h| !title.is_empty() && h == title).unwrap_or(head.len() - 1);
-    let name = usize::from(by == 0 && head.len() > 1);
+    let name = Some(usize::from(by == 0 && head.len() > 1));
     let mut lanes: Vec<(&str, Vec<&Vec<String>>)> = Vec::new();
     for r in &rows[1..] {
         let key = r.get(by).map_or("", String::as_str);
@@ -1385,7 +1385,7 @@ fn gallery_html(title: &str, rows: &[Vec<String>], wiki: Wiki<'_>) -> String {
     let mut out = format!("<div class=\"bx bx-cards bx-gallery\">{title}<ul>");
     for r in &rows[1..] {
         let cover: String = r.iter().take(head.len()).filter(|c| pic(c)).map(|c| cell_html(c, wiki, None)).collect();
-        let name = (0..head.len()).find(|&n| r.get(n).is_some_and(|c| !pic(c) && !c.is_empty())).unwrap_or(0);
+        let name = (0..head.len()).find(|&n| r.get(n).is_some_and(|c| !pic(c) && !c.is_empty()));
         out += &format!("<li>{cover}{}</li>", card_cells(head, r, name, None, wiki));
     }
     out + "</ul></div>"
@@ -1397,10 +1397,12 @@ fn pic(c: &str) -> bool {
 }
 
 /// 카드 안쪽. `name` 칸이 제목(`strong`), `skip` 칸과 빈 칸·그림 칸은 빼고 나머지는 `머리 값` 한 줄씩(`span`).
-fn card_cells(head: &[String], r: &[String], name: usize, skip: Option<usize>, wiki: Wiki<'_>) -> String {
-    let mut out = format!("<strong>{}</strong>", r.get(name).map_or(String::new(), |c| cell_html(c, wiki, None)));
+/// 제목으로 쓸 칸이 없으면(`None`, 그림만 있는 줄) 제목을 내지 않는다.
+fn card_cells(head: &[String], r: &[String], name: Option<usize>, skip: Option<usize>, wiki: Wiki<'_>) -> String {
+    let mut out =
+        name.map_or(String::new(), |n| format!("<strong>{}</strong>", r.get(n).map_or(String::new(), |c| cell_html(c, wiki, None))));
     for (n, c) in r.iter().enumerate().take(head.len()) {
-        if n != name && Some(n) != skip && !c.is_empty() && !pic(c) {
+        if Some(n) != name && Some(n) != skip && !c.is_empty() && !pic(c) {
             out += &format!("<span><b>{}</b> {}</span>", cell_html(&head[n], wiki, None), cell_html(c, wiki, None));
         }
     }
@@ -2382,6 +2384,11 @@ mod tests {
             "<div class=\"bx bx-cards bx-gallery\"><p class=\"co-t\">메뉴</p><ul>\
              <li><img src=\"/img/3\" alt=\"라떼\" loading=\"lazy\"><strong>라떼</strong><span><b>값</b> 5,000</span></li>\
              <li><strong>차</strong></li></ul></div>"
+        );
+        // 그림만 있는 줄은 표지 하나뿐이다(제목 자리에 그림을 또 그리지 않는다)
+        assert_eq!(
+            md("> [!gallery]\n> | 사진 | 이름 |\n> |---|---|\n> | ![라떼](/img/3) |  |"),
+            "<div class=\"bx bx-cards bx-gallery\"><ul><li><img src=\"/img/3\" alt=\"라떼\" loading=\"lazy\"></li></ul></div>"
         );
         // 안쪽이 표 하나가 아니면 보통 글이다
         assert_eq!(md("> [!board]\n> 글"), "<div class=\"bx bx-board\"><p>글</p></div>");
