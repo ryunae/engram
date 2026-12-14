@@ -225,11 +225,13 @@ fn page_html(view: &Value, token: &str) -> String {
         Some(Value::Str(s)) if s.len() >= 10 => format!("<p class=\"until\">{}까지 열리는 링크예요.</p>", e(&s[..10])),
         _ => String::new(),
     };
-    let (cover, lead, body) = top(body);
+    // 노트 화면처럼 본문 첫 줄이 제목과 같은 제목 줄이면 비운다(제목이 두 번 나오지 않고, 그 아래 그림과 인용이 맨 위 자리에 든다)
+    let body = mdhtml::without_title_line(body, title);
+    let (cover, lead, body) = top(&body);
     // 커버와 소개도 본문과 같은 변환기를 거친다(그림 주소 바꾸기, 글자 바꿔 쓰기)
     let cover = cover
         .map(|c| body_html(c, token))
-        .filter(|h| h.starts_with("<p><img "))
+        .filter(|h| h.starts_with("<p><img ") || h.starts_with("<p class=\"cover\"><img "))
         .map_or(String::new(), |h| format!("<div class=\"cover\">{h}</div>"));
     let lead = lead.map_or(String::new(), |l| body_html(l, token).replacen("<p>", "<p class=\"lead\">", 1));
     shell(title, &format!("{cover}<h1>{}</h1>{lead}{until}<article class=\"md\">{}</article>", e(title), body_html(body, token)))
@@ -527,7 +529,14 @@ mod tests {
         let cover = format!(
             "<div class=\"cover\"><p><img src=\"/s/{T}/img/1\" alt=\"표지\" loading=\"lazy\"></p></div><h1>t</h1><p class=\"lead\">한 줄 &lt;소개&gt;</p>"
         );
+        // 변환기가 커버 문단에 붙이는 표시(`p.cover`, 그림 묶음 PR)는 있어도 없어도 같은 자리다
+        let html = html.replace("<p class=\"cover\">", "<p>");
         assert!(html.contains(&cover) && html.contains("<article class=\"md\"><p>본문</p></article>"), "{html}");
+        // 본문이 제목과 같은 제목 줄로 시작하면 그 줄은 비우고(제목은 한 번만), 그 아래 그림과 인용이 맨 위 자리에 든다
+        let titled = page("# t\n\n![표지](/share-img/1)\n\n> 한 줄 <소개>\n\n본문").replace("<p class=\"cover\">", "<p>");
+        assert!(titled.contains(&cover) && titled.matches("<h1").count() == 1, "{titled}");
+        // 제목과 다른 제목 줄은 본문 그대로다
+        assert!(page("# 다른 제목\n\n![](/share-img/1)").contains("다른 제목</h"));
         // 소개만, 커버만
         assert!(page("> 소개\n\n본문").contains("<h1>t</h1><p class=\"lead\">소개</p><article class=\"md\"><p>본문</p>"));
         assert!(page("![](/share-img/2)").contains("<article class=\"md\"></article>"));
