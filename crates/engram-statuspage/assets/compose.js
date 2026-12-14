@@ -374,7 +374,7 @@ const bact=(va,n,k,to)=>{const ta=va.nextElementSibling;if(!ta||ta.sending||ta.l
  else return;
  const out=ls.slice(0,at[0]);its.forEach((x,i)=>{const nx=its[i+1];out.push(...x.c,...(nx?x.o+1===nx.o?gs[x.o]:x.li&&nx.li?[]:[""]:gs[gs.length-1]))});
  const v=out.join("\n");if(v===ta.value)return;
- if(bon){const del=k==="del",b=bs[del?n-1:n];bkp={n:k==="up"||del?n-1:k==="down"?n+1:n,y:b?b.getBoundingClientRect().top:null,open:!del,x:bm&&!bm.hidden?bm.getBoundingClientRect().left:8}}
+ if(bon){const del=k==="del",b=bs[del?n-1:n];bkp={n:k==="up"||del?n-1:k==="down"?n+1:n,y:b?b.getBoundingClientRect().top:null,open:!del,x:bm&&!bm.hidden?bm.getBoundingClientRect().left:8,ta}}
  va.bhsSrc=ta.value;ta.value=v;ta.dispatchEvent(new Event("engram:commit",{bubbles:true}))};
 // 손잡이 줄 세우기. 본문 크기가 바뀌면(그림이 늦게 뜨거나 창 폭이 바뀌면) 다시 잰다
 const bplace=va=>{const w=va.querySelector(":scope>.bhs");if(!w||va.hidden)return;const r=va.getBoundingClientRect(),bs=va.querySelectorAll(BSEL);
@@ -392,12 +392,15 @@ const bhang=root=>{if(!root?.querySelectorAll)return;const fine=bfine();for(cons
 let bm=null,bst=null,drag=null,bon=false,bkp=null;
 // 폰에서 옮긴 뒤(2026-12-15): 저장하고 본문이 다시 그려지면 옮긴 블록이 누르기 전 화면 높이에 오도록 그 차이만큼 페이지를 밀고, 창을 그 블록 곁에 다시 띄운다(연달아 누르기).
 // 저장하는 동안 창을 닫지 않는다. 닫으면 초점이 body 로 떨어져 저장 뒤 본문(.val)으로 초점이 가고(edit.js liveShut), 브라우저가 그 초점을 따라 화면을 옮긴다.
-// 지우기는 앞 블록의 높이를 지키고 창을 닫는다. 본문은 두 번 다시 그려지므로(읽기 모양 바꾸기, 화면 새로 받기) 다음 누름까지 적어 둔 자리를 쓴다
+// 지우기는 앞 블록의 높이를 지키고 창을 닫는다. 본문은 두 번 다시 그려지므로(읽기 모양 바꾸기, 화면 새로 받기) 적어 둔 자리는 화면을 새로 받은 뒤(engram:reloaded)에 버린다.
+// 그때까지 저장되지 않았으면(실패, 판 겹침) 창을 닫는다. 그 전에 창 밖을 누르거나 옮기기를 꺼도 버린다. 창 안 누름은 버리지 않는다(저장 중에 또 눌러도 자리를 지킨다).
+// 자리를 맞추며 민 스크롤(bst.y)로는 창을 닫지 않는다
 const bback=va=>{if(!bkp||!va.isConnected)return;const b=va.querySelectorAll(BSEL)[bkp.n],d=b&&bkp.y!=null?b.getBoundingClientRect().top-bkp.y:0;if(Math.abs(d)>=1)scrollBy(0,d);
- if(b&&bkp.open&&bon){const r=b.getBoundingClientRect();bopen(b,bkp.n,{left:bkp.x,top:r.top,bottom:r.bottom})}else bshut()};
-document.addEventListener("pointerdown",()=>{bkp=null},true);
+ if(b&&bkp.open&&bon){const r=b.getBoundingClientRect();bopen(b,bkp.n,{left:bkp.x,top:r.top,bottom:r.bottom});bst.y=scrollY}else bshut()};
+document.addEventListener("pointerdown",e=>{if(!e.target?.closest?.("#bmenu"))bkp=null},true);
+document.addEventListener("engram:reloaded",()=>{if(!bkp||bkp.ta.sending)return;if(bkp.ta.isConnected&&bkp.ta.value!==bkp.ta.defaultValue)bshut();bkp=null});
 const bshut=()=>{bst?.h.setAttribute("aria-expanded","false");bst=null;if(bm)bm.hidden=true};
-const btog=on=>{bon=on;bshut();document.body.classList.toggle("bon",on);for(const b of document.querySelectorAll(".btog")){b.setAttribute("aria-pressed",String(on));b.textContent=on?"옮기기 끝":"블록 옮기기"}};
+const btog=on=>{bon=on;if(!on)bkp=null;bshut();document.body.classList.toggle("bon",on);for(const b of document.querySelectorAll(".btog")){b.setAttribute("aria-pressed",String(on));b.textContent=on?"옮기기 끝":"블록 옮기기"}};
 // h 는 손잡이, 터치에서는 블록 자신이다(at 은 창을 둘 자리: 옆은 누른 자리, 위아래는 블록 밖. 아래가 모자라면 블록 위)
 const bopen=(h,n=+h.dataset.n,at)=>{const va=h.closest(".val.md"),b=va.querySelectorAll(BSEL)[n];if(!b)return;
  if(!bm){bm=document.createElement("ul");bm.id="bmenu";bm.className="cmenu";bm.setAttribute("role","menu");bm.hidden=true;
@@ -405,9 +408,9 @@ const bopen=(h,n=+h.dataset.n,at)=>{const va=h.closest(".val.md"),b=va.querySele
  const text=/^(P|H[1-6]|LI)$/.test(b.tagName),last=va.querySelectorAll(BSEL).length-1;
  for(const li of bm.children){const k=li.dataset.k;li.hidden=(k.startsWith("t:")&&!text)||(k==="up"&&!n)||(k==="down"&&n===last)||(k==="off"&&!bon);if(k==="del"){li.textContent="지우기";delete li.dataset.sure}}
  bshut();bst={va,n,h};h.setAttribute("aria-expanded","true");bm.hidden=false;const r=at||h.getBoundingClientRect(),w=bm.offsetWidth,mh=bm.offsetHeight;
- bm.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+"px";bm.style.top=Math.max(8,Math.min(r.bottom+mh+8>innerHeight&&r.top-mh-4>0?r.top-mh-4:r.bottom+4,innerHeight-mh-8))+"px";bm.querySelector("li:not([hidden])")?.focus()};
+ bm.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+"px";bm.style.top=Math.max(8,Math.min(r.bottom+mh+8>innerHeight&&r.top-mh-4>0?r.top-mh-4:r.bottom+4,innerHeight-mh-8))+"px";bm.querySelector("li:not([hidden])")?.focus({preventScroll:true})};
 // 지우기는 한 번 더 눌러야 지운다(확인창 대신)
-const bpick=li=>{if(!bst||!li)return;const k=li.dataset.k;if(k==="del"&&!li.dataset.sure){li.dataset.sure=1;li.textContent="한 번 더 누르면 지워요";return}const{va,n}=bst;if(!bon||k==="off")bshut();if(k==="off")return btog(false);bact(va,n,k)};
+const bpick=li=>{if(!bst||!li)return;const k=li.dataset.k;if(k==="del"&&!li.dataset.sure){li.dataset.sure=1;li.textContent="한 번 더 누르면 지워요";return}if(k==="del"){li.textContent="지우기";delete li.dataset.sure}const{va,n}=bst;if(!bon||k==="off")bshut();if(k==="off")return btog(false);bact(va,n,k)};
 document.addEventListener("click",e=>{const h=e.target?.closest?.(".bhb"),li=e.target?.closest?.(".bmi");
  if(li){e.preventDefault();e.stopPropagation();return bpick(li)}
  if(e.target?.closest?.(".btog")){e.preventDefault();e.stopPropagation();return btog(!bon)}
@@ -419,7 +422,7 @@ document.addEventListener("click",e=>{const h=e.target?.closest?.(".bhb"),li=e.t
 document.addEventListener("keydown",e=>{if(!bst)return;if(e.key==="Escape"){e.preventDefault();e.stopPropagation();const h=bst.h;bshut();return h.focus()}
  const li=e.target?.closest?.(".bmi");if(li&&(e.key==="Enter"||e.key===" ")){e.preventDefault();e.stopPropagation();bpick(li)}
  if(li&&(e.key==="ArrowDown"||e.key==="ArrowUp")){e.preventDefault();const ls=[...bm.querySelectorAll("li:not([hidden])")];ls[(ls.indexOf(li)+(e.key==="ArrowDown"?1:ls.length-1))%ls.length].focus()}},true);
-addEventListener("resize",bshut);addEventListener("scroll",e=>{if(bst&&!bkp&&!bm.contains(e.target))bshut()},true);
+addEventListener("resize",bshut);addEventListener("scroll",e=>{if(bst&&!(bst.y!=null&&Math.abs(scrollY-bst.y)<1)&&!bm.contains(e.target))bshut()},true);
 // 손잡이를 끌면 놓을 자리에 줄(.bhl)을 보이고, 놓으면 그 자리로 옮긴다
 document.addEventListener("pointerdown",e=>{const h=e.target?.closest?.(".bhb");if(!h||e.pointerType!=="mouse"||e.button)return;drag={h,va:h.closest(".val.md"),y:e.clientY,on:false,to:-1};try{h.setPointerCapture(e.pointerId)}catch{}});
 document.addEventListener("pointermove",e=>{if(!drag)return;if(!drag.on){if(Math.abs(e.clientY-drag.y)<5)return;drag.on=true;bshut();drag.line=document.createElement("div");drag.line.className="bhl";drag.va.querySelector(":scope>.bhs").append(drag.line)}
