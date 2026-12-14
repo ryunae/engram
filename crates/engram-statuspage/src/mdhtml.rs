@@ -1173,11 +1173,61 @@ fn lines_html(lines: &[String], wiki: Wiki<'_>, end: Option<&str>) -> String {
     inline(&lines.join("\n"), wiki, end).replace('\n', "<br>")
 }
 
+/// 커버(2026-12-14). 글이 그림 한 장뿐인 문단으로 시작하면 그 그림이 커버다(`p.cover`, 캡션 없음). 공유 화면(share_server 의 top)과 같은 규칙이다:
+/// 본문이 그림 한 줄로 시작하면 커버. 노트 화면은 제목 줄을 비운 뒤라 「# 제목」 바로 아래 그림도 맨 앞이다.
+fn cover_first(html: String) -> String {
+    // 고치는 화면용 그리기(render_live_doc)는 문단에 줄 번호(`data-l`)를 단다. 그 속성은 그대로 둔다
+    let made = || {
+        let (attr, rest) = html.strip_prefix("<p")?.split_once('>')?;
+        let line = attr.strip_suffix(" class=\"pics n1\"").unwrap_or(attr);
+        let numbered =
+            line.strip_prefix(" data-l=\"").and_then(|d| d.strip_suffix('"')).is_some_and(|d| d.bytes().all(|b| b.is_ascii_digit()));
+        if !line.is_empty() && !numbered {
+            return None;
+        }
+        let rest = if line.len() < attr.len() { rest.strip_prefix("<span class=\"fig\">")? } else { rest };
+        let (img, after) = rest.strip_prefix("<img src=\"/img/")?.split_once("\">")?;
+        let (tail, after) = after.split_once("</p>")?;
+        (tail.is_empty() || tail == "</span>" || tail.starts_with("<span class=\"cap\">"))
+            .then(|| format!("<p{line} class=\"cover\"><img src=\"/img/{img}\"></p>{after}"))
+    };
+    made().unwrap_or(html)
+}
+
+/// 그림만 있는 문단(2026-12-14). 그림이 둘 이상이면 두세 칸 묶음(`p.pics.n2`·`n3`)이고, 설명(alt)은 그림 아래 캡션(`span.cap`)이다.
+/// 붙여 넣을 때 들어가는 기본 설명 「그림」(compose.js)은 캡션으로 내지 않는다.
+/// 설명 없는 그림 한 장은 예전 그대로 `<p><img></p>` 라 `None` 이다. `<img>` 글자는 그대로 둔다(공유 서버가 주소를 바꿔 쓴다).
+fn pics_html(html: &str) -> Option<String> {
+    let (mut rest, mut imgs) = (html, Vec::new());
+    loop {
+        rest = rest.trim_start().strip_prefix("<br>").unwrap_or(rest).trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        let end = rest.strip_prefix("<img src=\"/img/").and_then(|_| rest.find("\">"))? + 2;
+        imgs.push(&rest[..end]);
+        rest = &rest[end..];
+    }
+    fn cap(img: &str) -> Option<&str> {
+        img.split_once(" alt=\"").and_then(|x| x.1.split_once('"')).map(|x| x.0).filter(|a| !a.is_empty() && *a != "그림")
+    }
+    imgs.first()?;
+    if let [img] = imgs[..] {
+        cap(img)?;
+    }
+    let figs: String = imgs
+        .iter()
+        .map(|i| format!("<span class=\"fig\">{i}{}</span>", cap(i).map_or(String::new(), |c| format!("<span class=\"cap\">{c}</span>"))))
+        .collect();
+    Some(format!("<p class=\"pics n{}\">{figs}</p>", imgs.len().min(3)))
+}
+
 /// 문단. 들여 쓴 줄이 없으면 예전 그대로다. 있으면 단계가 같은 이웃 줄끼리 묶어 들여 쓴 묶음을 `span.inN`(줄 상자)으로 감싼다.
 /// 묶음 사이는 상자가 줄을 바꾸니 `<br>` 을 두지 않는다. 글 안 표시(굵게 등)는 묶음 안에서만 짝을 찾는다.
 fn para_html(body: &[String], levels: &[usize], wiki: Wiki<'_>, end: Option<&str>) -> String {
     if levels.iter().all(|&n| n == 0) {
-        return format!("<p>{}</p>", lines_html(body, wiki, end));
+        let html = lines_html(body, wiki, end);
+        return pics_html(&html).unwrap_or_else(|| format!("<p>{html}</p>"));
     }
     let (mut out, mut i) = (String::from("<p>"), 0);
     while i < body.len() {
@@ -1310,6 +1360,105 @@ fn tone(name: &str) -> (&'static str, &'static str) {
     }
 }
 
+/// 배치 상자 이름. 알림 상자와 같은 문법(`> [!이름] 제목`)이고 안쪽 글은 보통 마크다운이다. 모양은 CSS(`.bx-*`)가 그린다.
+/// `stats` 숫자 칸(목록 한 줄이 칸 하나, 굵은 글이 큰 숫자), `cols` 단 나누기(`---` 줄에서 단이 갈린다),
+/// `cards` 카드 묶음(목록 한 줄이 카드 하나), `steps` 진행 순서(번호 목록이 이어진 단계).
+/// `board`·`gallery` 는 안쪽의 표 하나를 다르게 보여 준다([`board_html`], [`gallery_html`]). 글에 남는 것은 표 그대로다.
+fn layout(name: &str) -> Option<&'static str> {
+    ["stats", "cols", "cards", "steps", "board", "gallery"].into_iter().find(|k| name.eq_ignore_ascii_case(k))
+}
+
+/// 배치 상자(`div.bx.bx-<종류>`). 제목은 적었을 때만 나온다. 접기 표시(`-`·`+`)는 보지 않는다.
+fn layout_html(kind: &str, title: &str, body: &[String], wiki: Wiki<'_>, depth: usize, end: Option<&str>) -> String {
+    if let ("board" | "gallery", Some(rows)) = (kind, only_table(body, depth + 1)) {
+        return if kind == "board" { board_html(title, &rows, wiki) } else { gallery_html(title, &rows, wiki) };
+    }
+    let title = if title.is_empty() {
+        String::new()
+    } else {
+        format!("<p class=\"co-t\">{}</p>", inline(title, wiki, end.filter(|_| body.is_empty())))
+    };
+    let inner = if kind == "cols" {
+        let parts: Vec<&[String]> = body.split(|l| py::strip(l) == "---").collect();
+        let last = parts.len() - 1;
+        let cols: String = parts
+            .iter()
+            .enumerate()
+            .map(|(n, part)| format!("<div>{}</div>", blocks_html(part, wiki, depth + 1, None, end.filter(|_| n == last), false, None)))
+            .collect();
+        format!("<div class=\"bx-row\">{cols}</div>")
+    } else {
+        blocks_html(body, wiki, depth + 1, None, end, false, None)
+    };
+    format!("<div class=\"bx bx-{kind}\">{title}{inner}</div>")
+}
+
+/// 안쪽이 표 하나뿐이면 그 표의 줄들(첫 줄이 머리). 아니면 `None`(보통 글로 그린다).
+fn only_table(body: &[String], depth: usize) -> Option<Vec<Vec<String>>> {
+    let mut blocks = group(body, depth, None).into_iter();
+    match (blocks.next(), blocks.next()) {
+        (Some((Block::Table(rows), _, _)), None) if !rows.is_empty() && !rows[0].is_empty() => Some(rows),
+        _ => None,
+    }
+}
+
+/// 보드. 표의 줄을 칸 하나의 값으로 묶어 값마다 한 줄기(`div.bx-lane`)로 보여 준다. 묶는 칸은 제목에 적은 머리 이름이고,
+/// 없거나 그런 머리가 없으면 마지막 칸이다. 줄기는 값이 처음 나온 차례다. 카드의 제목은 묶는 칸이 아닌 첫 칸이고 나머지 칸은 `머리 값` 으로 붙는다.
+fn board_html(title: &str, rows: &[Vec<String>], wiki: Wiki<'_>) -> String {
+    let head = &rows[0];
+    let by = head.iter().position(|h| !title.is_empty() && h == title).unwrap_or(head.len() - 1);
+    let name = Some(usize::from(by == 0 && head.len() > 1));
+    let mut lanes: Vec<(&str, Vec<&Vec<String>>)> = Vec::new();
+    for r in &rows[1..] {
+        let key = r.get(by).map_or("", String::as_str);
+        match lanes.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, got)) => got.push(r),
+            None => lanes.push((key, vec![r])),
+        }
+    }
+    let mut out = String::from("<div class=\"bx bx-board\">");
+    for (key, got) in lanes {
+        let key = if key.is_empty() { "없음".to_owned() } else { cell_html(key, wiki, None) };
+        out += &format!("<div class=\"bx-lane\"><p class=\"co-t\">{key} <span>{}</span></p><ul>", got.len());
+        for r in got {
+            out += &format!("<li>{}</li>", card_cells(head, r, name, Some(by), wiki));
+        }
+        out += "</ul></div>";
+    }
+    out + "</div>"
+}
+
+/// 카드로 보는 표. 줄 하나가 카드 하나다. 그림만 든 칸은 카드 맨 위 표지가 되고, 그림이 아닌 첫 칸이 카드 제목이다.
+fn gallery_html(title: &str, rows: &[Vec<String>], wiki: Wiki<'_>) -> String {
+    let head = &rows[0];
+    let title = if title.is_empty() { String::new() } else { format!("<p class=\"co-t\">{}</p>", inline(title, wiki, None)) };
+    let mut out = format!("<div class=\"bx bx-cards bx-gallery\">{title}<ul>");
+    for r in &rows[1..] {
+        let cover: String = r.iter().take(head.len()).filter(|c| pic(c)).map(|c| cell_html(c, wiki, None)).collect();
+        let name = (0..head.len()).find(|&n| r.get(n).is_some_and(|c| !pic(c) && !c.is_empty()));
+        out += &format!("<li>{cover}{}</li>", card_cells(head, r, name, None, wiki));
+    }
+    out + "</ul></div>"
+}
+
+/// 칸에 그림 하나만 있는가(`![설명](주소)`).
+fn pic(c: &str) -> bool {
+    c.starts_with("![") && c.ends_with(')') && c.matches("![").count() == 1
+}
+
+/// 카드 안쪽. `name` 칸이 제목(`strong`), `skip` 칸과 빈 칸·그림 칸은 빼고 나머지는 `머리 값` 한 줄씩(`span`).
+/// 제목으로 쓸 칸이 없으면(`None`, 그림만 있는 줄) 제목을 내지 않는다.
+fn card_cells(head: &[String], r: &[String], name: Option<usize>, skip: Option<usize>, wiki: Wiki<'_>) -> String {
+    let mut out =
+        name.map_or(String::new(), |n| format!("<strong>{}</strong>", r.get(n).map_or(String::new(), |c| cell_html(c, wiki, None))));
+    for (n, c) in r.iter().enumerate().take(head.len()) {
+        if Some(n) != name && Some(n) != skip && !c.is_empty() && !pic(c) {
+            out += &format!("<span><b>{}</b> {}</span>", cell_html(&head[n], wiki, None), cell_html(c, wiki, None));
+        }
+    }
+    out
+}
+
 /// 인용이 `[!이름]` 으로 시작하면 알림 상자(`div.co`), 이름 뒤에 `-`·`+` 가 붙으면 접는 문단(`details.co`)이다.
 /// 첫 줄의 나머지가 제목이고 둘째 줄부터가 안쪽이다. 아니면 그냥 인용이다.
 fn quote_html(lines: &[String], wiki: Wiki<'_>, depth: usize, end: Option<&str>) -> String {
@@ -1317,8 +1466,11 @@ fn quote_html(lines: &[String], wiki: Wiki<'_>, depth: usize, end: Option<&str>)
     let Some((name, fold, rest)) = first.and_then(callout) else {
         return format!("<blockquote>{}</blockquote>", blocks_html(lines, wiki, depth + 1, None, end, false, None));
     };
-    let (class, label) = tone(name);
     let rest = py::strip(rest);
+    if let Some(kind) = layout(name) {
+        return layout_html(kind, rest, &lines[1..], wiki, depth, end);
+    }
+    let (class, label) = tone(name);
     let title = if rest.is_empty() { label.to_owned() } else { inline(rest, wiki, end.filter(|_| lines.len() == 1)) };
     let body = blocks_html(&lines[1..], wiki, depth + 1, None, end, false, None);
     match fold {
@@ -1588,7 +1740,7 @@ fn take_id(heads: &mut Vec<Head>, level: usize, text: &str, wiki: Wiki<'_>) -> S
 pub fn render_doc(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool) -> (String, Vec<Head>) {
     let mut heads = Vec::new();
     let html = render_in(text, wiki, cont, cut, "", Some(&mut heads));
-    (html, heads)
+    (if cont { html } else { cover_first(html) }, heads)
 }
 
 /// 쪽 경계를 옮길 때 원래 자리에서 앞으로 볼 글자 수. 쪽이 이만큼까지 짧아질 수 있다.
@@ -1715,7 +1867,7 @@ pub fn render_live_doc(text: &str, wiki: Wiki<'_>) -> (String, Vec<Head>) {
     let mut heads = Vec::new();
     let lines: Vec<String> = text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect();
     let html = with_notes(lines, None, wiki, |lines| blocks_html(lines, wiki, 0, None, None, true, Some(&mut heads)));
-    (html, heads)
+    (cover_first(html), heads)
 }
 
 /// 미연결 언급 잇기: 본문에서 `name` 을 링크 없이 적은 첫 자리를 `[[name]]` 으로 바꾼 글. 없으면 `None`.
@@ -2040,9 +2192,49 @@ mod tests {
         assert_eq!(md("==가 ==나"), "<p>==가 ==나</p>");
     }
 
+    /// 그림만 있는 문단: 둘 이상이면 묶음, 설명은 캡션, 글 맨 앞 그림 한 장은 커버. 글이 섞이면 예전 그대로다.
+    #[test]
+    fn picture_groups_captions_and_cover() {
+        let i = |n: u8, alt: &str| format!("<img src=\"/img/{n}\" alt=\"{alt}\" loading=\"lazy\">");
+        let fig = |n: u8, alt: &str, cap: &str| format!("<span class=\"fig\">{}{cap}</span>", i(n, alt));
+        assert_eq!(md("![](/img/1)![그림](/img/2)"), format!("<p class=\"pics n2\">{}{}</p>", fig(1, "", ""), fig(2, "그림", "")));
+        assert_eq!(
+            md("![가](/img/1)\n![](/img/2) ![](/img/3)\n![](/img/4)"),
+            format!(
+                "<p class=\"pics n3\">{}{}{}{}</p>",
+                fig(1, "가", "<span class=\"cap\">가</span>"),
+                fig(2, "", ""),
+                fig(3, "", ""),
+                fig(4, "", "")
+            )
+        );
+        assert_eq!(md("![그림](/img/1)"), format!("<p>{}</p>", i(1, "그림")));
+        assert_eq!(
+            md("![<b>](/img/1)"),
+            format!("<p class=\"pics n1\">{}</p>", fig(1, "&lt;b&gt;", "<span class=\"cap\">&lt;b&gt;</span>"))
+        );
+        // 커버: 글(render_doc)이 그림 한 장뿐인 문단으로 시작할 때만이다. 이어지는 쪽(cont)과 글이 섞인 문단은 아니다
+        let doc = |t: &str, cont: bool| render_doc(t, None, cont, false).0;
+        let cover = format!("<p class=\"cover\">{}</p>", i(1, "입구"));
+        assert_eq!(doc("![입구](/img/1)\n\n글", false), format!("{cover}<p>글</p>"));
+        assert_eq!(doc("\n\n![](/img/1)", false), format!("<p class=\"cover\">{}</p>", i(1, "")));
+        assert_eq!(render_live_doc("![입구](/img/1)", None).0, cover.replace("<p ", "<p data-l=\"0\" "));
+        assert_eq!(doc("![입구](/img/1)", true), format!("<p class=\"pics n1\">{}</p>", fig(1, "입구", "<span class=\"cap\">입구</span>")));
+        assert_eq!(doc("![가](/img/1)![나](/img/2)", false), md("![가](/img/1)![나](/img/2)"));
+        assert_eq!(doc("![가](/img/1) 글", false), format!("<p>{} 글</p>", i(1, "가")));
+        assert_eq!(doc("글\n\n![](/img/1)", false), format!("<p>글</p><p>{}</p>", i(1, "")));
+        assert_eq!(md("앞 ![가](/img/1) ![나](/img/2)"), format!("<p>앞 {} {}</p>", i(1, "가"), i(2, "나")));
+        assert_eq!(md("![가](/img/1) 뒤"), format!("<p>{} 뒤</p>", i(1, "가")));
+    }
+
     #[test]
     fn image_size_after_bar() {
-        let img = |alt: &str, w: &str| format!("<p><img src=\"/img/1\" alt=\"{alt}\"{w} loading=\"lazy\"></p>");
+        // 설명이 있는 그림 한 장은 캡션이 붙는다
+        let img = |alt: &str, w: &str| {
+            format!(
+                "<p class=\"pics n1\"><span class=\"fig\"><img src=\"/img/1\" alt=\"{alt}\"{w} loading=\"lazy\"><span class=\"cap\">{alt}</span></span></p>"
+            )
+        };
         assert_eq!(md("![고양이|300](/img/1)"), img("고양이", " width=\"300\""));
         assert_eq!(md("![고양이|50%](/img/1)"), img("고양이", " width=\"50%\""));
         assert_eq!(md("![고양이|2000](/img/1)"), img("고양이", " width=\"2000\""));
@@ -2232,6 +2424,64 @@ mod tests {
         );
         // 이름이 아니면 그냥 인용
         assert_eq!(md("> [!] 가\n> [note] 나"), "<blockquote><p>[!] 가<br>[note] 나</p></blockquote>");
+    }
+
+    #[test]
+    fn layout_boxes() {
+        assert_eq!(
+            md("> [!stats] 이번 주\n> - **4** 전체\n> - **25%** 완료"),
+            "<div class=\"bx bx-stats\"><p class=\"co-t\">이번 주</p><ul><li><strong>4</strong> 전체</li><li><strong>25%</strong> 완료</li></ul></div>"
+        );
+        assert_eq!(
+            md("> [!cols]\n> 왼쪽\n> ---\n> - 오른쪽"),
+            "<div class=\"bx bx-cols\"><div class=\"bx-row\"><div><p>왼쪽</p></div><div><ul><li>오른쪽</li></ul></div></div></div>"
+        );
+        assert_eq!(md("> [!CARDS]\n> - **가** 나"), "<div class=\"bx bx-cards\"><ul><li><strong>가</strong> 나</li></ul></div>");
+        assert_eq!(
+            md("> [!steps]- 순서\n> 1. 가\n> 2. 나"),
+            "<div class=\"bx bx-steps\"><p class=\"co-t\">순서</p><ol><li>가</li><li>나</li></ol></div>"
+        );
+        // 안쪽 글은 보통 글처럼 글자로 바뀐다
+        assert_eq!(
+            md("> [!cards] <b>\n> - <script>"),
+            "<div class=\"bx bx-cards\"><p class=\"co-t\">&lt;b&gt;</p><ul><li>&lt;script&gt;</li></ul></div>"
+        );
+        assert_eq!(md("> [!cols]"), "<div class=\"bx bx-cols\"><div class=\"bx-row\"><div></div></div></div>");
+    }
+
+    #[test]
+    fn table_views() {
+        let t = "> | 할 일 | 상태 | 누구 |\n> |---|---|---|\n> | 견적 | 할 일 | 가 |\n> | 시안 | 진행 |  |\n> | 계약 | 할 일 | <나> |";
+        // 묶는 칸을 안 적으면 마지막 칸, 적으면 그 머리의 칸. 줄기는 값이 처음 나온 차례, 빈 값은 「없음」
+        assert_eq!(
+            md(&format!("> [!board] 상태\n{t}")),
+            "<div class=\"bx bx-board\">\
+             <div class=\"bx-lane\"><p class=\"co-t\">할 일 <span>2</span></p><ul>\
+             <li><strong>견적</strong><span><b>누구</b> 가</span></li><li><strong>계약</strong><span><b>누구</b> &lt;나&gt;</span></li></ul></div>\
+             <div class=\"bx-lane\"><p class=\"co-t\">진행 <span>1</span></p><ul><li><strong>시안</strong></li></ul></div></div>"
+        );
+        let last = md(&format!("> [!board]\n{t}"));
+        assert!(
+            last.contains("<p class=\"co-t\">가 <span>1</span></p>") && last.contains("<p class=\"co-t\">없음 <span>1</span></p>"),
+            "{last}"
+        );
+        assert!(last.contains("<li><strong>견적</strong><span><b>상태</b> 할 일</span></li>"), "{last}");
+        // 첫 칸으로 묶으면 둘째 칸이 카드 제목
+        assert!(md(&format!("> [!board] 할 일\n{t}")).contains("<p class=\"co-t\">견적 <span>1</span></p><ul><li><strong>할 일</strong>"));
+        // 카드로 보는 표: 그림 칸은 표지, 그림이 아닌 첫 칸이 제목
+        assert_eq!(
+            md("> [!gallery] 메뉴\n> | 사진 | 이름 | 값 |\n> |---|---|---|\n> | ![라떼](/img/3) | 라떼 | 5,000 |\n> |  | 차 |  |"),
+            "<div class=\"bx bx-cards bx-gallery\"><p class=\"co-t\">메뉴</p><ul>\
+             <li><img src=\"/img/3\" alt=\"라떼\" loading=\"lazy\"><strong>라떼</strong><span><b>값</b> 5,000</span></li>\
+             <li><strong>차</strong></li></ul></div>"
+        );
+        // 그림만 있는 줄은 표지 하나뿐이다(제목 자리에 그림을 또 그리지 않는다)
+        assert_eq!(
+            md("> [!gallery]\n> | 사진 | 이름 |\n> |---|---|\n> | ![라떼](/img/3) |  |"),
+            "<div class=\"bx bx-cards bx-gallery\"><ul><li><img src=\"/img/3\" alt=\"라떼\" loading=\"lazy\"></li></ul></div>"
+        );
+        // 안쪽이 표 하나가 아니면 보통 글이다
+        assert_eq!(md("> [!board]\n> 글"), "<div class=\"bx bx-board\"><p>글</p></div>");
     }
 
     #[test]

@@ -75,7 +75,8 @@ static ENGRAM_TOKEN: LazyLock<Regex> = LazyLock::new(|| rx(r"egt_[0-9a-f]{64}"))
 // 공백으로 `\x1c`~`\x1f` 도 받는다
 static PASSWORD: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)(password|passwd|pwd)[\s\x1c-\x1f]*=[\s\x1c-\x1f]*[^\s\x1c-\x1f]"));
 
-fn secret_rule(s: &str) -> Option<&'static str> {
+/// 비밀값 규칙에 걸리면 그 규칙 이름. 요청 본문 밖의 글(받은 줄)을 볼 때도 쓴다(`share_accept`).
+pub fn secret_rule(s: &str) -> Option<&'static str> {
     if PRIVATE_KEY.is_match(s) {
         Some("private_key")
     } else if GITHUB.is_match(s) {

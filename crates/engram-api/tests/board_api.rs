@@ -363,6 +363,12 @@ fn board_api() {
             && none == (404, json!({"error": "not_found"})),
         format!("{first:?} {again:?} {odd:?} {ghost:?} {fake:?} {none:?}"),
     );
+    let usage = api.get("/health").1["images"].clone();
+    c.check_d(
+        "IM2 /health 의 images 가 그림 장수와 바이트 합을 낸다",
+        usage == json!({"n": 1, "bytes": dot.len() / 2}),
+        format!("{usage}"),
+    );
     let send =
         |who: &str, name: &str, hex: &str| api.post("/file", &json!({"actor": who, "name": name, "mime": "application/pdf", "hex": hex}));
     let doc = send("user", "보고서.pdf", "255044462d");
