@@ -597,3 +597,62 @@ fn form_link_for_a_type_makes_items() {
         a.check(&mut c, format!("{at}: 틀로 받는 링크"));
     }
 }
+
+/// 받은 줄 알림(2026-12-15). 오늘 화면 맨 위의 글 한 줄은 폭 390(폰)과 1280 에서 가로로 넘치지 않고(긴 노트 이름은 줄을 바꾼다),
+/// 누르면 그 노트로 가서 받은 줄 함이 그려진 뒤 화면 안에 온다.
+#[test]
+fn today_line_goes_to_the_received_rows() {
+    let long =
+        "이름이 아주 긴 노트 ".repeat(12) + "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let shares = json!([
+        {"id": 5, "item_id": 42, "kind": "form", "title": long, "pending": 2},
+        {"id": 6, "item_id": 43, "kind": "read", "title": "의견만", "pending": 1},
+    ]);
+    let body = "안내\n\n".to_owned() + &"긴 본문 한 줄\n\n".repeat(60);
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": body}));
+    let w = Web::start(board().set("/shares", shares).set("/item?id=42", note).set("/links?id=42", no_links()));
+    let (home, item) = (w.body("/"), w.body("/item/42"));
+    let mut c = Checks::new("browser_share.rs");
+    let mut b = common::browser();
+    for (view, at, touch) in [(View::new(390, 844).phone(), "390", true), (View::new(1280, 800), "1280", false)] {
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/" => Answer::html(&home, ""),
+            "/item/42" => Answer::html(&item, ""),
+            "/share/act" if r.method == "POST" => match r.json()["op"].as_str().unwrap_or("") {
+                "rows" => Answer::json(200, &json!({"ok": true, "public": true, "list": [{"id": 5, "item_id": 42, "kind": "form",
+                    "created_at": "2026-12-14T15:30:00+09:00", "expires_at": null, "expired": false, "closed_at": null,
+                    "fields": [{"name": "이름", "format": "text"}], "received": 2, "max_rows": 200,
+                    "rows": [{"id": 1, "vals": ["김하나"], "received_at": "2026-12-15T10:00:00+09:00"}, {"id": 2, "vals": ["이두리"], "received_at": "2026-12-15T10:01:00+09:00"}]}]})),
+                _ => Answer::json(200, &json!({"ok": true, "list": [], "public": true})),
+            },
+            _ => Answer::Abort,
+        });
+        p.call("Emulation.setTimezoneOverride", json!({"timezoneId": "Asia/Seoul"}));
+        p.goto("https://engram.test/");
+        p.wait_shown(".gotline a");
+        let mut a = Asserts::default();
+        let look = p.eval(r#"(() => { const ls = [...document.querySelectorAll('.gotline a')], rs = ls.map(x => x.getBoundingClientRect());
+          return {over: document.documentElement.scrollWidth - innerWidth, inside: rs.every(r => r.left >= 0 && r.right <= innerWidth),
+                  low: Math.min(...rs.map(r => Math.round(r.height))), text: ls.map(x => x.textContent.slice(0, 12)), href: ls.map(x => x.getAttribute('href')),
+                  tiles: document.querySelectorAll('.tiles').length, top: rs[0].top < document.querySelector('.grid').getBoundingClientRect().top}; })()"#);
+        a.eq(json!([look["over"], look["inside"]]), json!([0, true]), format!("{at}: 긴 노트 이름에도 가로로 넘치지 않는다"));
+        a.eq(look["text"].clone(), json!(["받은 줄 2개 | 이름", "의견 1개 | 의견만"]), format!("{at}: 노트마다 글 한 줄"));
+        a.eq(look["href"].clone(), json!(["/item/42#inbox", "/item/43#inbox"]), format!("{at}: 그 노트의 받은 줄로"));
+        a.eq(json!([look["tiles"], look["top"]]), json!([0, true]), format!("{at}: 숫자 칸이 아니라 목록 위의 글 한 줄"));
+        if touch {
+            a.ok(look["low"].as_i64().unwrap() >= 44, format!("{at}: 누르는 곳 44px 이상: {}", look["low"]));
+        }
+        shot(&mut p, &format!("gotline-{at}"));
+        p.eval("document.querySelector('.gotline a').scrollIntoView({block: 'center'})");
+        p.click(".gotline a");
+        p.wait_shown(".inbox .ibx");
+        p.wait_for(
+            "(() => { const r = document.querySelector('.inbox').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; })()",
+        );
+        let there =
+            p.eval("({path: location.pathname + location.hash, over: document.documentElement.scrollWidth - innerWidth, y: scrollY > 0})");
+        a.eq(there, json!({"path": "/item/42#inbox", "over": 0, "y": true}), format!("{at}: 긴 글 아래의 받은 줄 함까지 내려간다"));
+        shot(&mut p, &format!("gotline-{at}-inbox"));
+        a.check(&mut c, format!("받은 줄 알림 {at}"));
+    }
+}

@@ -519,6 +519,39 @@ pub fn attention(d: &Value, inbox_n: usize, review: usize, work_check: usize) ->
     Ok(if bits.is_empty() { String::new() } else { format!(r#"<p class="fold attn" aria-label="확인할 것">{}</p>"#, bits.concat()) })
 }
 
+/// 오늘 화면 맨 위의 받은 줄 알림. 공유 목록(`GET /shares`)에서 아직 표에 안 넣은 줄(`pending`)이 있는 노트마다
+/// 「받은 줄 N개 | 노트 이름」 한 줄. 의견 칸(읽는 링크)으로 온 것은 「의견 N개」로 센다. 없으면 아무것도 그리지 않는다.
+/// 숫자 칸이 아니라 글 한 줄이다. 누르면 그 노트의 받은 줄 함(`#inbox`)으로 간다.
+// ponytail: 목록은 최근 링크 200개까지고 이름은 링크를 만든 때의 노트 제목이다. 모자라면 노트별로 세는 주인 쪽 함수를 따로 둔다
+pub fn got_line(shares: &Value) -> R<String> {
+    if !truthy(shares) {
+        return Ok(String::new());
+    }
+    let mut notes = IndexMap::<String, (i128, i128, String)>::new();
+    for l in items(shares)? {
+        let n = get(l, "pending")?;
+        if !truthy(n) {
+            continue;
+        }
+        let slot = notes.entry(id_of(l, "item_id")?).or_insert((0, 0, es(l, "title")?));
+        if is(get(l, "kind")?, "read") {
+            slot.1 += num(n)?;
+        } else {
+            slot.0 += num(n)?;
+        }
+    }
+    let mut out = String::new();
+    for (id, (rows, said, title)) in notes {
+        let count = match (rows, said) {
+            (r, 0) => format!("받은 줄 {r}개"),
+            (0, s) => format!("의견 {s}개"),
+            (r, s) => format!("받은 줄 {r}개, 의견 {s}개"),
+        };
+        out += &format!(r##"<p class="gotline"><a href="/item/{id}#inbox">{count} | {title}</a></p>"##);
+    }
+    Ok(out)
+}
+
 /// 일간 아래의 둘러보기 줄(노트, 날짜 없는 일, 프로젝트, 봇 기록, 모듈). 확인할 것은 맨 위 줄(`attention`)에 있다.
 pub fn fold_line(d: &Value, tiles: &Value, word: &str, busy: usize, bots: bool) -> R<String> {
     let p = at(d, "period")?;
@@ -941,6 +974,8 @@ fn day_grid(d: &Value, tiles: &Value, plan: &Agenda<'_>, lo: Date, hi: Date, tod
     side += &fold_line(d, tiles, word, busy, no_bots)?;
     let attn = attention(d, inbox_n, review, work_count(get(d, "work")?, "check")?)?;
     // 변경 기록은 넓은 왼쪽 칸, 할 일 아래다. 휴대폰에서는 맨 끝에 온다
+    // 받은 줄 알림은 오늘 화면에만 온다(화면이 오늘일 때만 읽는다)
+    let attn = attn + &got_line(get(d, "shares")?)?;
     Ok((attn, format!(r#"{tasks}<div class="stack side">{side}</div>{}"#, day_record(get(d, "record")?, get(d, "owner")?)?)))
 }
 

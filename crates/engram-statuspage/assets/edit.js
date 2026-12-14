@@ -716,8 +716,9 @@ document.addEventListener("engram:reloaded",load);W.addEventListener("change",lo
 // 받는 링크(2026-12-14): 종류를 「받는 링크」로 고르면 칸 정의(.sform)가 열리고 노트 첫 표의 머리 줄로 채운다. 받은 줄은 본문 아래 .inbox 에
 // 표로 보인다. 바깥 사람이 쓴 글이라 textContent 로만 넣는다. 「표에 넣기」가 끝나면 화면을 다시 읽어 노트의 표를 새로 그린다
 // 틀로 받기(2026-12-15): 받는 링크의 「받을 곳」을 틀로 고르면 질문이 그 틀의 칸이 되고(칸 줄 대신 질문 목록만 보인다), 받은 줄 함의 단추가 「항목으로 넣기」가 된다
+// 받은 줄 알림(2026-12-15): 오늘 화면의 한 줄(#inbox)로 왔으면 함을 그린 뒤 한 번만 그리로 내려간다(숨은 칸에는 브라우저가 못 간다)
 // 읽는 링크의 의견 칸(2026-12-15): 만들 때 「글 끝에 의견 칸 두기」를 고르거나 목록의 「의견 받기」로 켠다(op comments). 받은 의견은 받는 링크와 같은 함에 모이고 「의견 닫기」(op close)로 끈다
-(()=>{try{let told=null;const SAY={"view_only":"이 기기에서는 공유 링크를 다룰 수 없어요.","edit_off":"공유를 쓸 수 없는 설정이에요.","not_found":"공유할 수 있는 노트가 아니에요(원고 글이나 지운 노트는 안 돼요).","share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크를 끊어 주세요.","share_no_public":"바깥에서 여는 주소가 아직 설정되지 않아 링크를 만들 수 없어요. 설정이 끝나면 다시 열어 주세요.","share_too_many_images":"그림이 50장보다 많아 공유할 수 없어요.","bad_share_fields":"칸을 확인해 주세요. 이름은 서로 다르게 60자까지 적고 | 는 쓸 수 없어요. '고르기'에는 고를 것을 하나 넘게 적어 주세요.","share_type_unfit":"이 틀로는 받을 수 없어요. 칸이 19개를 넘거나, 칸 이름이 '제목'이거나, 꼭 채우는 칸이 다른 항목을 가리키는 틀이에요.","share_no_rows":"그 줄은 이미 넣었거나 버렸어요. 새로 고침해서 확인해 주세요.","version_conflict":"노트가 다른 곳에서 먼저 바뀌었어요. 새로 고침한 뒤 다시 눌러 주세요.","api_timeout":"응답이 늦어요. 목록을 다시 열어 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
+(()=>{try{let told=null,went=0;const SAY={"view_only":"이 기기에서는 공유 링크를 다룰 수 없어요.","edit_off":"공유를 쓸 수 없는 설정이에요.","not_found":"공유할 수 있는 노트가 아니에요(원고 글이나 지운 노트는 안 돼요).","share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크를 끊어 주세요.","share_no_public":"바깥에서 여는 주소가 아직 설정되지 않아 링크를 만들 수 없어요. 설정이 끝나면 다시 열어 주세요.","share_too_many_images":"그림이 50장보다 많아 공유할 수 없어요.","bad_share_fields":"칸을 확인해 주세요. 이름은 서로 다르게 60자까지 적고 | 는 쓸 수 없어요. '고르기'에는 고를 것을 하나 넘게 적어 주세요.","share_type_unfit":"이 틀로는 받을 수 없어요. 칸이 19개를 넘거나, 칸 이름이 '제목'이거나, 꼭 채우는 칸이 다른 항목을 가리키는 틀이에요.","share_no_rows":"그 줄은 이미 넣었거나 버렸어요. 새로 고침해서 확인해 주세요.","version_conflict":"노트가 다른 곳에서 먼저 바뀌었어요. 새로 고침한 뒤 다시 눌러 주세요.","api_timeout":"응답이 늦어요. 목록을 다시 열어 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
 H={"X-Engram-Edit":"1","Content-Type":"application/json"},
 FMT=[["text","글"],["longtext","긴 글"],["number","숫자"],["date","날짜"],["select","고르기"]],
 X='<svg class="i" aria-hidden="true"><use href="#i-x"/></svg>',
@@ -804,6 +805,7 @@ sec=x=>{const s=el("section","ibx"),h=el("div","ihead"),fs=Array.isArray(x.field
 load=async()=>{const box=document.querySelector(".inbox[data-item]");if(!box)return;const t=told;told=null;const[code,j]=await call({op:"rows",item:+box.dataset.item});
  if(code!==200||!j.ok||!Array.isArray(j.list))return;const xs=j.list.filter(x=>Array.isArray(x.rows)&&(x.rows.length||!x.expired&&!x.closed_at));
  box.replaceChildren(...xs.map(sec));box.hidden=!xs.length;
+ if(location.hash==="#inbox"&&xs.length&&!went){went=1;scrollTo(0,box.getBoundingClientRect().top+scrollY)}
  if(t){const s=box.querySelector(`.ibx[data-link="${t.link}"]`)||box.querySelector(".ibx");if(s){say(s,t.text,true);for(const id of t.held||[])s.querySelector(`tr[data-row="${id}"]`)?.classList.add("held")}
   else{const p=el("p","said note",t.text);p.setAttribute("role","status");box.replaceChildren(p);box.hidden=false}}},
 again=async()=>{if(typeof reload==="function"){await reload();if(told)load()}else location.reload()},
