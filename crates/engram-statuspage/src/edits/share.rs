@@ -2,7 +2,7 @@
 //!
 //! 읽는 링크의 동작은 넷이다. `list`(그 노트의 링크 목록), `make`(새 링크, 기간 0·1·7·30일), `refresh`(같은 주소로 다시 내보내기), `revoke`(끊기).
 //! 받는 링크는 다섯이다. `form`(새 받는 링크, 칸 정의와 기간), `rows`(그 노트의 받은 줄 함), `accept`(표에 넣기),
-//! `discard`(버리기), `close`(마감). 칸 정의의 뜻은 DB(`share.form_create`)가 보고 여기서는 모양만 본다.
+//! `discard`(버리기), `close`(마감). 읽는 링크 끝의 의견 칸은 `comments` 로 켜고 `close` 로 끈다. 칸 정의의 뜻은 DB(`share.form_create`)가 보고 여기서는 모양만 본다.
 //! API 의 `/share`·`/shares` 는 owner 범위라 손잡이가 소유자 토큰을 싣는다(`Ops::call_owner`). 이름표는 늘 소유자다.
 //! 링크 글자(토큰)는 만든 답과 목록의 `url` 에 있다(다시 복사). 로그에는 남기지 않는다.
 
@@ -177,6 +177,12 @@ pub fn share_act(
             let out = call("/share/close", &body)?;
             Ok(Value::dict([("ok", Value::Bool(true)), ("closed", at(&out, "closed")?.clone())]))
         }
+        "comments" => {
+            only(d, &["id"])?;
+            let body = Value::dict([("actor", Value::str(owner)), ("id", Value::Int(id_of(d, "id")?))]);
+            call("/share/comments", &body)?;
+            Ok(Value::dict([("ok", Value::Bool(true))]))
+        }
         "revoke" => {
             only(d, &["id"])?;
             let body = Value::dict([("actor", Value::str(owner)), ("id", Value::Int(id_of(d, "id")?))]);
@@ -264,6 +270,7 @@ mod tests {
                 "/share/form" => r#"{"id": 5, "expires_at": null, "token": "abc", "path": "/s/abc"}"#,
                 "/share/accept" => r#"{"item_id": 42, "accepted": 2, "item": {}, "held": [{"id": 9, "rule": "password"}]}"#,
                 "/share/discard" => r#"{"id": 5, "discarded": 1}"#,
+                "/share/comments" => r#"{"id": 3, "open": true}"#,
                 _ => r#"{"id": 5, "closed": true}"#,
             }))
         };
@@ -284,6 +291,7 @@ mod tests {
         assert!(out(r#"{"op": "accept", "link": 5, "version": 3}"#).starts_with(r#"{"ok": true, "accepted": 2"#));
         assert_eq!(out(r#"{"op": "discard", "link": 5, "rows": [9]}"#), r#"{"ok": true, "discarded": 1}"#);
         assert_eq!(out(r#"{"op": "close", "id": 5}"#), r#"{"ok": true, "closed": true}"#);
+        assert_eq!(out(r#"{"op": "comments", "id": 3}"#), r#"{"ok": true}"#);
         assert_eq!(
             *sent.borrow(),
             vec![
@@ -293,6 +301,7 @@ mod tests {
                 ("/share/accept".to_owned(), r#"{"actor": "user", "link": 5, "version": 3}"#.to_owned()),
                 ("/share/discard".to_owned(), r#"{"actor": "user", "link": 5, "rows": [9]}"#.to_owned()),
                 ("/share/close".to_owned(), r#"{"actor": "user", "id": 5}"#.to_owned()),
+                ("/share/comments".to_owned(), r#"{"actor": "user", "id": 3}"#.to_owned()),
             ]
         );
         let refused = |s: &str| match run(s, Some("https://share.example")) {
@@ -317,7 +326,8 @@ mod tests {
         assert_eq!(refused(r#"{"op": "accept", "link": 5, "version": 3, "actor": "bot"}"#), "actor");
         assert_eq!(refused(r#"{"op": "discard", "link": 0}"#), "link");
         assert_eq!(refused(r#"{"op": "close", "id": 5, "item": 1}"#), "item");
-        assert_eq!(sent.borrow().len(), 6, "거절한 요청은 API 로 가지 않는다");
+        assert_eq!(refused(r#"{"op": "comments", "id": 3, "actor": "bot"}"#), "actor");
+        assert_eq!(sent.borrow().len(), 7, "거절한 요청은 API 로 가지 않는다");
     }
 
     #[test]

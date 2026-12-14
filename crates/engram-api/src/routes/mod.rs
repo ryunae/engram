@@ -83,6 +83,7 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
         "/share/accept" => route(|a, d| Box::pin(a.share_accept(d)), OK),
         "/share/discard" => route(|a, d| Box::pin(a.share_discard(d)), OK),
         "/share/close" => route(|a, d| Box::pin(a.share_close(d)), OK),
+        "/share/comments" => route(|a, d| Box::pin(a.share_comments(d)), OK),
         _ => None,
     }
 }

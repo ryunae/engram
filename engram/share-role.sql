@@ -3,6 +3,7 @@
 --   psql -X -v ON_ERROR_STOP=1 -d knowledge -v role=engram_share -v pw="$(cat ~/.secrets/postgres-engram_share.pw)" -f engram/share-role.sql
 -- 이 역할은 스키마 share 를 쓰고 share.view·share.image·share.submit 세 함수만 부를 수 있다. 표는 하나도 못 읽는다.
 -- share.submit 은 받는 링크에 한 줄을 넣는 함수다(마이그레이션 097). 이 함수가 생긴 배포 뒤에 이 파일을 한 번 다시 돌린다.
+-- 읽는 링크 끝의 의견 칸(2026-12-15)도 share.submit 으로 받는다. 함수가 늘지 않아 그때는 다시 돌리지 않아도 된다.
 -- 그러려고 이 DB 에서 두 가지를 바꾼다(앱 계정은 스키마 share 의 주인으로 알아낸다):
 --   1) 스키마 public(확장 vector·pgroonga 의 함수가 있다)을 아무나 쓰지 못하게 한다. 앱 계정에는 따로 준다.
 --   2) 앱 계정이 앞으로 만드는 함수는 아무나 부르지 못하게 한다. 스키마 하나에만 거는 기본 권한으로는 못 막아서 DB 전체에 건다.

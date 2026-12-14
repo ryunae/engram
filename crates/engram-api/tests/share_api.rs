@@ -214,6 +214,7 @@ fn form_rows_reach_the_note_only_through_accept() {
         ("/share/accept", json!({"link": 1, "version": 1})),
         ("/share/discard", json!({"link": 1})),
         ("/share/close", json!({"id": 1})),
+        ("/share/comments", json!({"id": 1})),
     ] {
         assert_eq!(err(&post(path, b, &dev).1), Some("token_scope"), "{path}");
     }
@@ -297,6 +298,31 @@ fn form_rows_reach_the_note_only_through_accept() {
     assert_eq!(post("/share/close", json!({"id": link}), &me).1["closed"], false);
     let read = post("/share", json!({"item": note}), &me).1;
     assert_eq!(post("/share/close", json!({"id": read["id"]}), &me).1["closed"], false);
+
+    // ── 읽는 링크의 의견 칸: 켜면 같은 함으로 받고, 비밀값 거르개도 같다. 받는 링크에는 못 켠다
+    let (rid, rtoken) = (read["id"].as_i64().unwrap(), read["token"].as_str().unwrap().to_owned());
+    assert_eq!(db.scalar(&format!("select share.submit('{}', '[\"x\"]'::jsonb) is null", sha_of(&rtoken))).unwrap(), "t");
+    assert_eq!(err(&post("/share/comments", json!({"id": link}), &me).1), Some("not_found"));
+    assert_eq!(post("/share/comments", json!({}), &me).0, 400);
+    let (st, on) = post("/share/comments", json!({"id": rid}), &me);
+    assert_eq!((st, on["open"].as_bool()), (200, Some(true)), "{on}");
+    assert_eq!(view(&db, &rtoken)["open"], true);
+    for vals in [json!(["잘 읽었어요 [[비밀 노트]]"]), json!(["api_key = sk-abcdefghijklmnopqrstuvwxyz012345"])] {
+        assert_eq!(submit(&rtoken, vals.clone()), json!({"ok": true}), "{vals}");
+    }
+    let boxes = get(&format!("/shares/rows?item={note}"), &me).1;
+    let b = boxes.as_array().unwrap().iter().find(|b| b["id"] == rid).unwrap_or_else(|| panic!("{boxes}"));
+    assert_eq!((b["kind"].as_str(), b["rows"].as_array().unwrap().len()), (Some("read"), 2), "{b}");
+    let v4 = db.scalar(&format!("select version from core.items where id = {note}")).unwrap().parse::<i64>().unwrap();
+    let (st, put) = post("/share/accept", json!({"link": rid, "version": v4}), &me);
+    assert_eq!((st, put["accepted"].as_i64(), put["held"].as_array().map(Vec::len)), (200, Some(1), Some(1)), "{put}");
+    let now: String =
+        serde_json::from_str(&db.scalar(&format!("select to_jsonb(body) from core.items where id = {note}")).unwrap()).unwrap();
+    assert!(now.ends_with("| 의견 |\n| --- |\n| 잘 읽었어요 \\[\\[비밀 노트\\]\\] |") && !now.contains("sk-abc"), "{now}");
+    assert_eq!(db.scalar("select count(*) from core.links").unwrap(), "0");
+    assert_eq!(post("/share/close", json!({"id": rid}), &me).1["closed"], true);
+    assert_eq!(submit(&rtoken, json!(["늦음"])), json!({"ok": false, "error": "closed"}));
+    assert_eq!(view(&db, &rtoken)["title"], "참석 조사", "의견 칸을 닫아도 글은 열려 있다");
     assert!(get(&format!("/shares/rows?item={note}"), &me).1[0]["closed_at"].is_string());
 }
 
@@ -314,7 +340,7 @@ fn share_schema_is_closed_to_public() {
         .unwrap();
     assert_eq!(
         row,
-        "false|accept:false,close:false,create:false,discard:false,form_create:false,image:true,inbox:false,list:false,refresh:false,revoke:false,snap:false,submit:true,view:true"
+        "false|accept:false,close:false,comment_open:false,create:false,discard:false,form_create:false,image:true,inbox:false,list:false,refresh:false,revoke:false,snap:false,submit:true,view:true"
     );
     // 소유자 권한으로 도는 세 함수는 search_path 를 묶어 둔다
     let paths = db

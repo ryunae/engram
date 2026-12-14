@@ -4,6 +4,7 @@
 //! 공개 쪽(링크를 연 사람)은 이 API 를 거치지 않는다. 따로 도는 공유 서버가 `share.view`·`share.image`·`share.submit` 만 부른다.
 //! 받는 링크(097): 만들기 `POST /share/form`, 받은 줄 `GET /shares/rows`, 표에 넣기 `POST /share/accept`,
 //! 버리기 `POST /share/discard`, 마감 `POST /share/close`. 받은 줄이 노트로 넘어가는 길은 `share_accept` 하나다.
+//! 읽는 링크 끝의 의견 칸: 켜기 `POST /share/comments`. 받기·받은 줄·표에 넣기·버리기·끄기(마감)는 받는 링크의 것을 그대로 쓴다.
 
 use std::io::Read;
 
@@ -166,6 +167,12 @@ impl App {
     pub async fn share_close(&self, d: D) -> R {
         let w = self.owner(&d)?;
         self.sj(&format!("select share.close({w}, {})", need_int(&d, "id")?)).await
+    }
+
+    /// 읽는 링크 끝에 의견 칸을 켠다(껐던 링크면 다시 연다). `{id, open}`. 끄기는 `share_close` 다.
+    pub async fn share_comments(&self, d: D) -> R {
+        let w = self.owner(&d)?;
+        self.sj(&format!("select share.comment_open({w}, {})", need_int(&d, "id")?)).await
     }
 
     /// 노트 `item` 의 공유 링크를 만든다. `{id, item_id, title, created_at, expires_at, images, token, path}`.
