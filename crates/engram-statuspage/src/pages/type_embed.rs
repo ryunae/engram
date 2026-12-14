@@ -126,11 +126,13 @@ fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
         list.sort_by(|a, b| order(&cell(a, sort), &cell(b, sort), number, s.desc));
     }
     // 묶는 칸·날짜 칸도 이름이나 보이는 이름으로 적는다. 없거나 틀리면 그 보기의 첫 칸이다
-    let key = |want: &str| named(want).and_then(|d| s_of(at(d, "name").ok()?).ok()).unwrap_or("");
+    // 형식이 안 맞는 칸(보드에 숫자 칸, 달력에 글 칸)은 버린다. 전체 보기 링크에도 싣지 않는다
+    let is = |d: &Value, f: &str| get(d, "format").is_ok_and(|x| str_of(x) == f);
+    let key = |want: &str, f: &str| named(want).filter(|d| is(d, f)).and_then(|d| s_of(at(d, "name").ok()?).ok()).unwrap_or("");
     let by = match s.view {
-        "board" => key(&s.by),
+        "board" => key(&s.by, "select"),
         "cal" if s.date == "항목 날짜" => TITLE,
-        "cal" => key(&s.date),
+        "cal" => key(&s.date, "date"),
         _ => "",
     };
     // 틀 항목 표(/types/items)의 주소와 같다
@@ -159,7 +161,9 @@ fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
         }
         body += &format!(r#"<tr data-id="{id}" data-version="{}">{tds}</tr>"#, str_of(at(it, "version")?));
     }
-    let more = if list.len() > s.rows {
+    // 고르기 칸이 없는 틀의 보드는 안내문만 나온다. 그 아래에는 「N개 가운데 M개」 를 붙이지 않는다
+    let no_board = s.view == "board" && !all.iter().any(|d| is(d, "select"));
+    let more = if list.len() > s.rows && !no_board {
         format!(r#"<p class="m">{}개 가운데 {}개예요. <a href="{full}">표 전체 보기</a></p>"#, list.len(), s.rows)
     } else {
         String::new()
@@ -339,6 +343,18 @@ mod tests {
         assert!(cal("읽은 날").contains("view=cal&amp;by=%EC%9D%BD%EC%9D%80+%EB%82%A0"));
         assert_eq!(out.matches(r#"<div class="tday"#).count(), 42);
         assert!(cal("항목 날짜").contains(r#"<span class="tdn">24<i> 목</i></span><a class="tev" href="/item/1">가</a>"#));
+        // 형식이 안 맞는 칸은 전체 보기 링크의 by 에 싣지 않는다(보드는 첫 고르기 칸, 달력은 첫 날짜 칸으로 그린다)
+        let (out, _) = page("> [!type] 독서\n> 보기: 보드\n> 묶음: 쪽", false);
+        assert!(out.contains(r#"view=board">독서</a>"#) && !out.contains("by=") && out.contains("읽는 중 <span>1</span>"), "{out}");
+        let odd = Slot { name: "독서".to_owned(), rows: ROWS, view: "cal", date: "제목 아님".to_owned(), ..Slot::default() };
+        assert!(!embed(&d, &odd, today).unwrap().contains("by="));
+        let (out, _) = page("> [!type] 독서\n> 보기: 달력\n> 날짜: 상태", false);
+        assert!(out.contains(r#"view=cal">독서</a>"#) && !out.contains("by="), "{out}");
+        // 고르기 칸이 없는 틀의 보드는 안내문만 나오고 「N개 가운데 M개」 줄이 붙지 않는다
+        let out = embed(&d, &Slot { name: "독서".to_owned(), rows: 1, view: "board", ..Slot::default() }, today).unwrap();
+        assert!(out.contains("고르기 칸이 없어요") && !out.contains("가운데") && out.ends_with("</section>"), "{out}");
+        let out = embed(&d, &Slot { name: "독서".to_owned(), rows: 1, view: "cards", ..Slot::default() }, today).unwrap();
+        assert!(out.contains("2개 가운데 1개예요."), "{out}");
         // 모르는 보기는 표
         assert!(page("> [!type] 독서\n> 보기: 지도", false).0.contains("<table"));
     }
