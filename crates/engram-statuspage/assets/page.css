@@ -1223,6 +1223,8 @@ body.board.typing .tabs{display:none}
 }
 body.kb main{padding-bottom:calc(var(--kb) + var(--sp-6))}
 body.kb.fb main{padding-bottom:calc(var(--kb) + 44px + var(--sp-6))}
+/* 서식 줄은 화면 아래 44px 를 덮는다. 보이게 스크롤할 때(커서, 누르려는 단추) 그 밑에 놓이지 않게 아래 여백을 알린다 */
+html:has(body.fb){scroll-padding-bottom:calc(44px + var(--sp-2))}
 .card.evk{margin:.4em 0;padding:0;border:0;border-radius:0;background:none}
 .evk .md{font-size:var(--fs-s)}
 .evl .evk li{border-bottom:0;scroll-margin-top:0}
