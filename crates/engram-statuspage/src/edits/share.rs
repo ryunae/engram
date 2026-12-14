@@ -2,7 +2,7 @@
 //!
 //! 읽는 링크의 동작은 넷이다. `list`(그 노트의 링크 목록), `make`(새 링크, 기간 0·1·7·30일), `refresh`(같은 주소로 다시 내보내기), `revoke`(끊기).
 //! 받는 링크는 다섯이다. `form`(새 받는 링크, 칸 정의와 기간), `rows`(그 노트의 받은 줄 함), `accept`(표에 넣기),
-//! `discard`(버리기), `close`(마감). 칸 정의의 뜻은 DB(`share.form_create`)가 보고 여기서는 모양만 본다.
+//! `discard`(버리기), `close`(마감). 읽는 링크 끝의 의견 칸은 `comments` 로 켜고 `close` 로 끈다. 칸 정의의 뜻은 DB(`share.form_create`)가 보고 여기서는 모양만 본다.
 //! API 의 `/share`·`/shares` 는 owner 범위라 손잡이가 소유자 토큰을 싣는다(`Ops::call_owner`). 이름표는 늘 소유자다.
 //! 링크 글자(토큰)는 만든 답과 목록의 `url` 에 있다(다시 복사). 로그에는 남기지 않는다.
 
@@ -138,11 +138,16 @@ pub fn share_act(
             Ok(Value::dict([("ok", Value::Bool(true))]))
         }
         "form" => {
-            only(d, &["item", "days", "fields"])?;
-            let (item, days, fields) = (id_of(d, "item")?, days_of(d)?, fields_of(d)?);
+            only(d, &["item", "days", "fields", "type"])?;
+            let (item, days) = (id_of(d, "item")?, days_of(d)?);
+            // 틀로 받기: 칸 정의 대신 틀 이름을 보낸다(칸은 DB 가 틀에서 뜬다). 둘을 같이 보내면 거절한다
+            let what = match d.get("type") {
+                Some(Value::Str(t)) if !t.is_empty() && t.chars().count() <= 200 && !d.contains_key("fields") => ("type", Value::str(t)),
+                Some(_) => return Err(Refused::bad("type").into()),
+                None => ("fields", fields_of(d)?),
+            };
             let Some(base) = public else { return Err(Refused::new("share_no_public").into()) };
-            let body =
-                Value::dict([("actor", Value::str(owner)), ("item", Value::Int(item)), ("days", Value::Int(days)), ("fields", fields)]);
+            let body = Value::dict([("actor", Value::str(owner)), ("item", Value::Int(item)), ("days", Value::Int(days)), what]);
             let out = call("/share/form", &body)?;
             let path = s_of(at(&out, "path")?)?.to_owned();
             let url = Value::str(format!("{base}{path}"));
@@ -154,6 +159,51 @@ pub fn share_act(
                 ("url", url),
             ]))
         }
+        // 틀로 받기에서 고를 틀: 노트·할 일 틀의 이름과 칸 이름(다른 항목을 가리키는 칸과 숨긴 칸은 질문이 되지 않아 뺀다)
+        // 골라도 만들 수 없는 틀(`share.form_create_for_type` 이 share_type_unfit 으로 거절)은 목록에서 뺀다:
+        // 꼭 채우는 칸이 다른 항목을 가리키는 틀, 질문이 될 칸 이름이 「제목」이거나 | 가 들었거나 60자를 넘는 틀, 그런 칸이 19개를 넘는 틀
+        "types" => {
+            only(d, &[])?;
+            let Value::List(all) = read("/types")? else { return Err(Refused::bad("op").into()) };
+            let pick = |t: &Value| {
+                let Value::Dict(m) = t else { return None };
+                if !matches!(m.get("kind"), Some(Value::Str(k)) if k == "note" || k == "task") {
+                    return None;
+                }
+                let is = |p: &IndexMap<String, Value>, k: &str, want: &str| matches!(p.get(k), Some(Value::Str(f)) if f == want);
+                let unfit = |p: &Value| match p {
+                    Value::Dict(p) if is(p, "format", "ref") => matches!(p.get("required"), Some(Value::Bool(true))),
+                    Value::Dict(p) if matches!(p.get("hidden"), Some(Value::Bool(true))) => false,
+                    Value::Dict(p) => {
+                        !matches!(p.get("name"), Some(Value::Str(n)) if n != "제목" && n.chars().count() <= 60 && !n.contains(['|', '\n', '\r']))
+                    }
+                    _ => true,
+                };
+                if matches!(m.get("props"), Some(Value::List(ps)) if ps.iter().any(unfit)) {
+                    return None;
+                }
+                let names: Vec<Value> = match m.get("props") {
+                    Some(Value::List(ps)) => ps
+                        .iter()
+                        .filter_map(|p| match p {
+                            Value::Dict(p)
+                                if !matches!(p.get("format"), Some(Value::Str(f)) if f == "ref")
+                                    && !matches!(p.get("hidden"), Some(Value::Bool(true))) =>
+                            {
+                                p.get("name").cloned()
+                            }
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                if names.len() > 19 {
+                    return None;
+                }
+                Some(Value::dict([("name", m.get("name")?.clone()), ("fields", Value::List(names))]))
+            };
+            Ok(Value::dict([("ok", Value::Bool(true)), ("list", Value::List(all.iter().filter_map(pick).collect()))]))
+        }
         "rows" => {
             only(d, &["item"])?;
             let list = read(&format!("/shares/rows?item={}", id_of(d, "item")?))?;
@@ -162,9 +212,21 @@ pub fn share_act(
         "accept" => {
             only(d, &["link", "version", "rows"])?;
             let mut body = link_body(d, owner)?;
-            body.push(("version", Value::Int(id_of(d, "version")?)));
+            // 판 번호는 노트의 표에 넣을 때 쓴다. 틀로 받는 링크는 보내지 않는다(API 와 DB 가 가른다)
+            if d.contains_key("version") {
+                body.push(("version", Value::Int(id_of(d, "version")?)));
+            }
             let out = call("/share/accept", &dict_of(body))?;
-            Ok(Value::dict([("ok", Value::Bool(true)), ("accepted", at(&out, "accepted")?.clone()), ("held", at(&out, "held")?.clone())]))
+            let failed = match &out {
+                Value::Dict(m) => m.get("failed").cloned(),
+                _ => None,
+            };
+            Ok(Value::dict([
+                ("ok", Value::Bool(true)),
+                ("accepted", at(&out, "accepted")?.clone()),
+                ("held", at(&out, "held")?.clone()),
+                ("failed", failed.unwrap_or(Value::List(Vec::new()))),
+            ]))
         }
         "discard" => {
             only(d, &["link", "rows"])?;
@@ -176,6 +238,12 @@ pub fn share_act(
             let body = Value::dict([("actor", Value::str(owner)), ("id", Value::Int(id_of(d, "id")?))]);
             let out = call("/share/close", &body)?;
             Ok(Value::dict([("ok", Value::Bool(true)), ("closed", at(&out, "closed")?.clone())]))
+        }
+        "comments" => {
+            only(d, &["id"])?;
+            let body = Value::dict([("actor", Value::str(owner)), ("id", Value::Int(id_of(d, "id")?))]);
+            call("/share/comments", &body)?;
+            Ok(Value::dict([("ok", Value::Bool(true))]))
         }
         "revoke" => {
             only(d, &["id"])?;
@@ -264,6 +332,7 @@ mod tests {
                 "/share/form" => r#"{"id": 5, "expires_at": null, "token": "abc", "path": "/s/abc"}"#,
                 "/share/accept" => r#"{"item_id": 42, "accepted": 2, "item": {}, "held": [{"id": 9, "rule": "password"}]}"#,
                 "/share/discard" => r#"{"id": 5, "discarded": 1}"#,
+                "/share/comments" => r#"{"id": 3, "open": true}"#,
                 _ => r#"{"id": 5, "closed": true}"#,
             }))
         };
@@ -279,11 +348,12 @@ mod tests {
         assert_eq!(out(r#"{"op": "rows", "item": 42}"#), r#"{"ok": true, "list": [{"id": 5, "rows": []}]}"#);
         assert_eq!(
             out(r#"{"op": "accept", "link": 5, "version": 3, "rows": [9, 10]}"#),
-            r#"{"ok": true, "accepted": 2, "held": [{"id": 9, "rule": "password"}]}"#
+            r#"{"ok": true, "accepted": 2, "held": [{"id": 9, "rule": "password"}], "failed": []}"#
         );
         assert!(out(r#"{"op": "accept", "link": 5, "version": 3}"#).starts_with(r#"{"ok": true, "accepted": 2"#));
         assert_eq!(out(r#"{"op": "discard", "link": 5, "rows": [9]}"#), r#"{"ok": true, "discarded": 1}"#);
         assert_eq!(out(r#"{"op": "close", "id": 5}"#), r#"{"ok": true, "closed": true}"#);
+        assert_eq!(out(r#"{"op": "comments", "id": 3}"#), r#"{"ok": true}"#);
         assert_eq!(
             *sent.borrow(),
             vec![
@@ -293,6 +363,7 @@ mod tests {
                 ("/share/accept".to_owned(), r#"{"actor": "user", "link": 5, "version": 3}"#.to_owned()),
                 ("/share/discard".to_owned(), r#"{"actor": "user", "link": 5, "rows": [9]}"#.to_owned()),
                 ("/share/close".to_owned(), r#"{"actor": "user", "id": 5}"#.to_owned()),
+                ("/share/comments".to_owned(), r#"{"actor": "user", "id": 3}"#.to_owned()),
             ]
         );
         let refused = |s: &str| match run(s, Some("https://share.example")) {
@@ -311,13 +382,57 @@ mod tests {
             "fields"
         );
         assert_eq!(refused(r#"{"op": "form", "item": 42, "days": 3, "fields": [{"name": "이름", "format": "text"}]}"#), "days");
-        assert_eq!(refused(r#"{"op": "accept", "link": 5}"#), "version");
+        assert_eq!(refused(r#"{"op": "accept", "link": 5, "version": 0}"#), "version");
+        assert_eq!(refused(r#"{"op": "form", "item": 42, "days": 7, "type": ""}"#), "type");
+        assert_eq!(
+            refused(r#"{"op": "form", "item": 42, "days": 7, "type": "독서", "fields": [{"name": "이름", "format": "text"}]}"#),
+            "type"
+        );
+        assert_eq!(refused(r#"{"op": "types", "item": 42}"#), "item");
         assert_eq!(refused(r#"{"op": "accept", "link": 5, "version": 3, "rows": []}"#), "rows");
         assert_eq!(refused(r#"{"op": "accept", "link": 5, "version": 3, "rows": ["9"]}"#), "rows");
         assert_eq!(refused(r#"{"op": "accept", "link": 5, "version": 3, "actor": "bot"}"#), "actor");
         assert_eq!(refused(r#"{"op": "discard", "link": 0}"#), "link");
         assert_eq!(refused(r#"{"op": "close", "id": 5, "item": 1}"#), "item");
-        assert_eq!(sent.borrow().len(), 6, "거절한 요청은 API 로 가지 않는다");
+        assert_eq!(refused(r#"{"op": "comments", "id": 3, "actor": "bot"}"#), "actor");
+        // 틀로 받기: 칸 대신 틀 이름을 보내고, 넣을 때 판 번호는 없어도 된다. 틀에 안 맞아 남은 줄은 failed 로 온다
+        let typed = r#"{"op": "form", "item": 42, "days": 7, "type": "독서"}"#;
+        assert!(out(typed).starts_with(r#"{"ok": true, "id": 5"#));
+        assert!(out(r#"{"op": "accept", "link": 5}"#).ends_with(r#""failed": []}"#));
+        assert_eq!(
+            sent.borrow()[7..],
+            [
+                ("/share/form".to_owned(), r#"{"actor": "user", "item": 42, "days": 7, "type": "독서"}"#.to_owned()),
+                ("/share/accept".to_owned(), r#"{"actor": "user", "link": 5}"#.to_owned()),
+            ]
+        );
+        assert_eq!(sent.borrow().len(), 9, "거절한 요청은 API 로 가지 않는다");
+    }
+
+    #[test]
+    fn types_lists_only_frames_a_form_link_can_use() {
+        let many: Vec<String> = (0..20).map(|i| format!(r#"{{"name": "칸{i}", "format": "text"}}"#)).collect();
+        let all = format!(
+            r#"[{{"name": "독서", "kind": "note", "props": [{{"name": "저자", "format": "text", "required": true}}, {{"name": "관련", "format": "ref"}}, {{"name": "메모", "format": "text", "hidden": true}}, {{"name": "쪽수", "format": "number"}}]}},
+                {{"name": "할 일 틀", "kind": "task", "props": []}},
+                {{"name": "모임", "kind": "event", "props": []}},
+                {{"name": "묶인 틀", "kind": "note", "props": [{{"name": "관련", "format": "ref", "required": true}}]}},
+                {{"name": "제목 칸 틀", "kind": "note", "props": [{{"name": "제목", "format": "text"}}]}},
+                {{"name": "세로줄 틀", "kind": "note", "props": [{{"name": "가|나", "format": "text"}}]}},
+                {{"name": "칸 많은 틀", "kind": "note", "props": [{}]}},
+                {{"name": "숨긴 제목 틀", "kind": "note", "props": [{{"name": "제목", "format": "text", "hidden": true}}]}}]"#,
+            many.join(", ")
+        );
+        let call = |_: &str, _: &Value| -> R<Value> { panic!("쓰기는 부르지 않는다") };
+        let read = |p: &str| {
+            assert_eq!(p, "/types");
+            Ok(j(&all))
+        };
+        let out = share_act(&j(r#"{"op": "types"}"#), "user", None, &call, &read).unwrap_or_else(|_| panic!("types"));
+        assert_eq!(
+            json::dumps(&out, false, false),
+            r#"{"ok": true, "list": [{"name": "독서", "fields": ["저자", "쪽수"]}, {"name": "할 일 틀", "fields": []}, {"name": "숨긴 제목 틀", "fields": []}]}"#
+        );
     }
 
     #[test]

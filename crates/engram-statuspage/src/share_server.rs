@@ -6,6 +6,8 @@
 //! - 받는 링크(`share.view` 의 kind 가 form)는 글 대신 스크립트 없는 HTML 폼을 보인다. `POST /s/<토큰>` 이 그 한 줄을 받는다.
 //!   본문은 16KB 까지, `application/x-www-form-urlencoded` 만, 다른 사이트에서 온 보내기는 거절한다. 받으면 303 으로 돌려보낸다.
 //!   값 검사와 양 제한은 DB 함수 `share.submit` 이 한다(이 서버가 뚫려도 건너뛰지 못한다). 받은 줄은 이 서버가 다시 읽지 못한다.
+//! - 주인이 의견 칸을 켠 읽는 링크(`share.view` 에 fields 가 있고 open 이 참)는 글 끝에 같은 폼을 한 칸 붙인다. 보내는 길과 한도는 받는 링크와 같다.
+//!   남이 보낸 의견은 이 화면에 보이지 않는다. 주인이 노트에 넣고 다시 내보내야 글에 나온다.
 //! - DB 에는 공개 전용 역할(`[share] user`, 보통 engram_share)로 붙는다. 그 역할은 `share.view`·`share.image`·`share.submit` 만 부를 수 있다
 //!   (`engram/share-role.sql`). 표와 다른 스키마(확장 함수가 있는 `public` 포함)는 못 쓴다. 그래서 이 서버가 뚫려도 다른 노트·첨부·장부에 닿지 못한다.
 //! - 없는 링크, 끊은 링크, 끝난 링크는 구별하지 않고 같은 404 다. 토큰은 로그에 남기지 않는다.
@@ -55,7 +57,7 @@ const ACCEPT_WAIT: Duration = Duration::from_millis(200);
 
 /// 모든 응답에 붙는다. 그림과 모양은 이 서버에서만, 스크립트·글꼴·폼·틀 넣기는 아무 데서도 안 된다.
 const CSP: &str = "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-/// 받는 링크의 폼 화면에만 붙는다. 폼은 이 서버로만 보낸다.
+/// 폼이 그려진 화면(받는 링크, 의견 칸을 켠 읽는 링크)에만 붙는다. 폼은 이 서버로만 보낸다.
 const CSP_FORM: &str = "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 /// 보내기 본문의 끝(16KB). 넘으면 413.
 const POST_MAX: usize = 16 * 1024;
@@ -257,7 +259,22 @@ fn page_html(view: &Value, token: &str) -> String {
         .filter(|h| h.starts_with("<p><img ") || h.starts_with("<p class=\"cover\"><img "))
         .map_or(String::new(), |h| format!("<div class=\"cover\">{h}</div>"));
     let lead = lead.map_or(String::new(), |l| body_html(l, token).replacen("<p>", "<p class=\"lead\">", 1));
-    shell(title, &format!("{cover}<h1>{}</h1>{lead}{until}<article class=\"md\">{}</article>", e(title), body_html(body, token)))
+    let say = if open_form(view) { say_html(get("fields"), token) } else { String::new() };
+    shell(title, &format!("{cover}<h1>{}</h1>{lead}{until}<article class=\"md\">{}</article>{say}", e(title), body_html(body, token)))
+}
+
+/// 이 화면에 폼이 그려지는가. 받는 링크와 의견 칸을 켠 읽는 링크는 `share.view` 가 open 을 준다(마감 전이고 받을 줄이 남았을 때 참).
+fn open_form(view: &Value) -> bool {
+    matches!(view, Value::Dict(m) if matches!(m.get("open"), Some(Value::Bool(true))))
+}
+
+/// 읽는 링크 끝의 의견 칸. 칸은 받는 링크와 같은 폼이다(`share.comment_open` 이 단 「의견」 한 칸).
+fn say_html(fields: Option<&Value>, token: &str) -> String {
+    let Some(Value::List(fields)) = fields else { return String::new() };
+    format!(
+        "<section class=\"say\"><h2>의견 남기기</h2><p class=\"until\">보낸 의견은 이 글을 쓴 사람만 봐요.</p>{}</section>",
+        form_html(fields, token)
+    )
 }
 
 /// 받는 링크의 폼. 칸 이름은 차례 번호(`f0`, `f1`, …)라 칸 제목에 어떤 글자가 와도 된다. 브라우저 검사(required, maxlength, type)는
@@ -478,17 +495,16 @@ async fn answer(app: &App, a: &Ask<'_>) -> (Got, &'static str) {
         Route::Missing => (missing(), "missing"),
         // 보낸 뒤 돌아온 화면은 DB 를 읽지 않는다. `share.view` 를 부르면 보낸 사람과 새로 고침이 열어 본 횟수로 세어진다.
         // ponytail: 어느 토큰이든 같은 글을 보인다(링크가 있는지 알려 주지 않는다). 제목을 보이려면 세지 않는 읽기 함수가 있어야 한다
-        Route::Page(_) if a.query == Some("sent") => {
-            (Got::html(StatusCode::OK, note_html("보냈어요", "잘 받았어요. 이 창은 닫아도 돼요.", None)), "page")
+        // 돌아가기는 주소에 있던 토큰을 그대로 쓴다(읽는 링크의 의견이면 글로 돌아간다). 없는 토큰이면 돌아간 곳이 404 다
+        Route::Page(token) if a.query == Some("sent") => {
+            (Got::html(StatusCode::OK, note_html("보냈어요", "잘 받았어요. 이 창은 닫아도 돼요.", Some(&token))), "page")
         }
         Route::Page(token) => match ask(app, &format!("select share.view('{}')", sha_hex(&token))).await {
             None => (down(), "page"),
             Some(Value::Null) => (missing(), "page"),
             Some(view) => {
-                // 폼이 실제로 그려질 때만(받는 링크이고 아직 받는 중) 이 서버로 보내기를 푼다
-                let form = matches!(&view, Value::Dict(m) if matches!(m.get("kind"), Some(Value::Str(k)) if k == "form")
-                    && matches!(m.get("open"), Some(Value::Bool(true))));
-                (Got { form, ..Got::html(StatusCode::OK, page_html(&view, &token)) }, "page")
+                // 폼이 실제로 그려질 때만(받는 링크나 의견 칸을 켠 읽는 링크이고 아직 받는 중) 이 서버로 보내기를 푼다
+                (Got { form: open_form(&view), ..Got::html(StatusCode::OK, page_html(&view, &token)) }, "page")
             }
         },
         Route::Image(token, n) => match ask(app, &format!("select share.image('{}', {n})", sha_hex(&token))).await {
@@ -765,6 +781,27 @@ mod tests {
         assert_eq!(form_values(b"f0=%EA%B0%80%0D%0A%EB%82%98%00%07").as_deref(), Some(r#"["\uac00\n\ub098"]"#));
         assert_eq!(form_values(b"").as_deref(), Some("[]"));
         assert_eq!((form_values(b"f0=%FF"), form_values(b"f0=%4"), form_values(&[b'f', b'0', b'=', 0xff])), (None, None, None));
+    }
+
+    #[test]
+    fn read_page_ends_with_a_comment_box_only_when_open() {
+        let view = |tail: &str| {
+            engram_core::json::loads(&format!(r#"{{"title": "글", "body": "본문", "kind": "read", "expires_at": null{tail}}}"#)).unwrap()
+        };
+        let fields = r#""fields": [{"name": "의견", "format": "longtext", "required": true}]"#;
+        let on = view(&format!(r#", {fields}, "open": true"#));
+        let html = page_html(&on, T);
+        let at = html.find("<section class=\"say\"><h2>의견 남기기</h2>").unwrap_or_else(|| panic!("{html}"));
+        assert!(html.find("<p>본문</p></article>").is_some_and(|b| b < at), "의견 칸은 글 뒤에 온다: {html}");
+        assert!(html[at..].contains(&format!("<form class=\"form\" method=\"post\" action=\"/s/{T}\"")), "{html}");
+        assert!(html[at..].contains("<textarea name=\"f0\" rows=\"4\" maxlength=\"2000\" required></textarea>"), "{html}");
+        assert!(open_form(&on));
+        // 켜지 않았거나 닫았거나 다 받은 링크는 글만 보인다
+        for off in [view(""), view(&format!(r#", {fields}, "open": false"#))] {
+            let html = page_html(&off, T);
+            assert!(html.contains("<p>본문</p>") && !html.contains("<form") && !html.contains("의견"), "{html}");
+            assert!(!open_form(&off));
+        }
     }
 
     #[test]

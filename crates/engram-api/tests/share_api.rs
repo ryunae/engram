@@ -214,6 +214,7 @@ fn form_rows_reach_the_note_only_through_accept() {
         ("/share/accept", json!({"link": 1, "version": 1})),
         ("/share/discard", json!({"link": 1})),
         ("/share/close", json!({"id": 1})),
+        ("/share/comments", json!({"id": 1})),
     ] {
         assert_eq!(err(&post(path, b, &dev).1), Some("token_scope"), "{path}");
     }
@@ -297,6 +298,31 @@ fn form_rows_reach_the_note_only_through_accept() {
     assert_eq!(post("/share/close", json!({"id": link}), &me).1["closed"], false);
     let read = post("/share", json!({"item": note}), &me).1;
     assert_eq!(post("/share/close", json!({"id": read["id"]}), &me).1["closed"], false);
+
+    // ── 읽는 링크의 의견 칸: 켜면 같은 함으로 받고, 비밀값 거르개도 같다. 받는 링크에는 못 켠다
+    let (rid, rtoken) = (read["id"].as_i64().unwrap(), read["token"].as_str().unwrap().to_owned());
+    assert_eq!(db.scalar(&format!("select share.submit('{}', '[\"x\"]'::jsonb) is null", sha_of(&rtoken))).unwrap(), "t");
+    assert_eq!(err(&post("/share/comments", json!({"id": link}), &me).1), Some("not_found"));
+    assert_eq!(post("/share/comments", json!({}), &me).0, 400);
+    let (st, on) = post("/share/comments", json!({"id": rid}), &me);
+    assert_eq!((st, on["open"].as_bool()), (200, Some(true)), "{on}");
+    assert_eq!(view(&db, &rtoken)["open"], true);
+    for vals in [json!(["잘 읽었어요 [[비밀 노트]]"]), json!(["api_key = sk-abcdefghijklmnopqrstuvwxyz012345"])] {
+        assert_eq!(submit(&rtoken, vals.clone()), json!({"ok": true}), "{vals}");
+    }
+    let boxes = get(&format!("/shares/rows?item={note}"), &me).1;
+    let b = boxes.as_array().unwrap().iter().find(|b| b["id"] == rid).unwrap_or_else(|| panic!("{boxes}"));
+    assert_eq!((b["kind"].as_str(), b["rows"].as_array().unwrap().len()), (Some("read"), 2), "{b}");
+    let v4 = db.scalar(&format!("select version from core.items where id = {note}")).unwrap().parse::<i64>().unwrap();
+    let (st, put) = post("/share/accept", json!({"link": rid, "version": v4}), &me);
+    assert_eq!((st, put["accepted"].as_i64(), put["held"].as_array().map(Vec::len)), (200, Some(1), Some(1)), "{put}");
+    let now: String =
+        serde_json::from_str(&db.scalar(&format!("select to_jsonb(body) from core.items where id = {note}")).unwrap()).unwrap();
+    assert!(now.ends_with("| 의견 |\n| --- |\n| 잘 읽었어요 \\[\\[비밀 노트\\]\\] |") && !now.contains("sk-abc"), "{now}");
+    assert_eq!(db.scalar("select count(*) from core.links").unwrap(), "0");
+    assert_eq!(post("/share/close", json!({"id": rid}), &me).1["closed"], true);
+    assert_eq!(submit(&rtoken, json!(["늦음"])), json!({"ok": false, "error": "closed"}));
+    assert_eq!(view(&db, &rtoken)["title"], "참석 조사", "의견 칸을 닫아도 글은 열려 있다");
     assert!(get(&format!("/shares/rows?item={note}"), &me).1[0]["closed_at"].is_string());
 }
 
@@ -314,11 +340,140 @@ fn share_schema_is_closed_to_public() {
         .unwrap();
     assert_eq!(
         row,
-        "false|accept:false,close:false,create:false,discard:false,form_create:false,image:true,inbox:false,list:false,refresh:false,revoke:false,snap:false,submit:true,view:true"
+        "false|accept:false,close:false,comment_open:false,create:false,discard:false,form_create:false,form_create_for_type:false,image:true,inbox:false,list:false,refresh:false,revoke:false,snap:false,submit:true,view:true"
     );
     // 소유자 권한으로 도는 세 함수는 search_path 를 묶어 둔다
     let paths = db
         .scalar("select string_agg(array_to_string(proconfig, ' '), ',' order by proname) from pg_proc where pronamespace = 'share'::regnamespace and prosecdef")
         .unwrap();
     assert_eq!(paths, "search_path=pg_catalog, pg_temp,search_path=pg_catalog, pg_temp,search_path=pg_catalog, pg_temp");
+}
+
+/// 틀로 받는 링크(099). 질문은 틀의 칸에서 뜨고, 받은 줄은 `share.accept` 가 그 틀의 항목으로 만든다.
+/// 공개 쪽은 그대로 `share.submit` 만 부른다. 틀 검사·비밀값 거르개에 걸린 줄은 함에 남는다.
+#[test]
+fn form_rows_become_items_of_a_type() {
+    let db = TestDb::migrated("share_type_api");
+    let c = Core::new(&db);
+    let tmp = Tmp::new("share_type_api");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let (host, ep) = (base().primary_host().to_owned(), base().epoch());
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let me = make(&db, 1, "user", &["owner"]);
+    let get = |path: &str| api.call("GET", path, None, &[("Authorization", &me)]);
+    let post = |path: &str, body: Value| api.call("POST", path, Some(&body), &[("Authorization", &me)]);
+    let submit = |token: &str, vals: Value| -> Value {
+        let lit = vals.to_string().replace('\'', "''");
+        serde_json::from_str(&db.scalar(&format!("select share.submit('{}', '{lit}'::jsonb)", sha_of(token))).unwrap()).unwrap()
+    };
+    let put_type = |name: &str, kind: &str, props: Value| {
+        let lit = props.to_string().replace('\'', "''");
+        db.scalar(&format!("select core.put_type('{host}', {ep}, 'user', '{name}', '{kind}', null, '[]', '{lit}'::jsonb, null)")).unwrap();
+    };
+    put_type(
+        "독서",
+        "note",
+        json!([{"name": "저자", "format": "text", "required": true}, {"name": "쪽수", "format": "number"},
+               {"name": "읽은 날", "format": "date"}, {"name": "별점", "format": "select", "options": ["상", "중", "하"]},
+               {"name": "다 읽음", "format": "check"}, {"name": "갈래", "format": "multiselect", "options": ["소설", "과학", "역사"]},
+               {"name": "링크", "format": "url"}, {"name": "관련", "format": "ref", "ref_kind": "note"},
+               {"name": "메모", "format": "text", "hidden": true}]),
+    );
+    put_type("묶인 틀", "note", json!([{"name": "관련", "format": "ref", "required": true}]));
+    put_type("제목 칸 틀", "note", json!([{"name": "제목", "format": "text"}]));
+    put_type("모임", "event", json!([]));
+    let cap = c.capture(&json!([{"kind": "note", "title": "독서 모임", "body": "안내"}]), "n1");
+    let (note, v1) = (cap["items"][0]["id"].as_i64().unwrap(), cap["items"][0]["version"].as_i64().unwrap());
+
+    // ── 만들기: 못 쓰는 틀은 거절. 칸과 틀을 같이 보내도 거절
+    for bad in ["없는 틀", "작업", "묶인 틀", "제목 칸 틀", "모임"] {
+        let (st, e) = post("/share/form", json!({"item": note, "type": bad}));
+        assert_eq!((st, err(&e)), (409, Some("share_type_unfit")), "{bad}: {e}");
+    }
+    assert_eq!(post("/share/form", json!({"item": note, "type": "독서", "fields": [{"name": "a", "format": "text"}]})).0, 400);
+    assert_eq!(post("/share/form", json!({"item": note, "type": 3})).0, 400);
+    assert_eq!(db.scalar("select count(*) from share.links").unwrap(), "0");
+    let (st, made) = post("/share/form", json!({"item": note, "days": 7, "type": "독서"}));
+    assert_eq!((st, made["type"].as_str(), made["kind"].as_str()), (201, Some("독서"), Some("form")), "{made}");
+    let (link, token) = (made["id"].as_i64().unwrap(), made["token"].as_str().unwrap().to_owned());
+    // 질문: 제목이 맨 앞, 틀의 칸이 차례대로. 다른 항목을 가리키는 칸과 숨긴 칸은 없다
+    assert_eq!(
+        view(&db, &token)["fields"],
+        json!([{"name": "제목", "format": "text", "required": true}, {"name": "저자", "format": "text", "required": true},
+               {"name": "쪽수", "format": "number", "required": false}, {"name": "읽은 날", "format": "date", "required": false},
+               {"name": "별점", "format": "select", "options": ["상", "중", "하"], "required": false},
+               {"name": "다 읽음", "format": "select", "options": ["예", "아니오"], "required": false},
+               {"name": "갈래", "format": "text", "required": false}, {"name": "링크", "format": "text", "required": false}])
+    );
+
+    // ── 공개 쪽이 줄 다섯을 넣는다(받는 쪽 검사는 칸 정의만 본다)
+    assert_eq!(submit(&token, json!(["제목만"]))["error"], "bad", "꼭 채우는 저자가 빔");
+    for vals in [
+        json!(["코스모스 [[비밀 노트]] @user", "칼 세이건", "719", "2026-12-01", "상", "예", "과학, 역사", "https://example.com/a"]),
+        json!(["짧은 책", "아무개"]),
+        json!(["주소가 틀린 책", "아무개", "", "", "", "아니오", "", "주소 아님"]),
+        json!(["갈래가 틀린 책", "아무개", "", "", "", "", "요리"]),
+        json!(["비밀이 든 책", "password = hunter2"]),
+    ] {
+        assert_eq!(submit(&token, vals.clone()), json!({"ok": true}), "{vals}");
+    }
+    let boxes = get(&format!("/shares/rows?item={note}")).1;
+    assert_eq!((boxes[0]["type"].as_str(), boxes[0]["rows"].as_array().unwrap().len()), (Some("독서"), 5), "{boxes}");
+    let ids: Vec<i64> = boxes[0]["rows"].as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect();
+    assert_eq!(get(&format!("/shares?item={note}")).1[0]["type"], "독서");
+    assert_eq!(db.scalar("select count(*) from core.items where type = '독서'").unwrap(), "0", "넣기 전에는 항목이 없다");
+
+    // ── 항목으로 넣기: 판 번호 없이. 맞는 줄만 항목이 되고, 틀에 안 맞는 줄과 비밀값이 든 줄은 함에 남는다
+    let (st, out) = post("/share/accept", json!({"link": link}));
+    assert_eq!((st, out["accepted"].as_i64(), out["type"].as_str()), (200, Some(2), Some("독서")), "{out}");
+    assert_eq!(out["failed"], json!([ids[2], ids[3]]));
+    assert_eq!(out["held"], json!([{"id": ids[4], "rule": "password"}]));
+    let items: Value = serde_json::from_str(
+        &db.scalar("select jsonb_agg(jsonb_build_object('kind', kind, 'title', title, 'props', props, 'tags', tags, 'by', created_by) order by id) from core.items where type = '독서'")
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        items,
+        json!([{"kind": "note", "title": "코스모스 [[비밀 노트]] @user", "tags": ["바깥에서 받음"], "by": "user",
+                "props": {"저자": "칼 세이건", "쪽수": 719, "읽은 날": "2026-12-01", "별점": "상", "다 읽음": true,
+                          "갈래": ["과학", "역사"], "링크": "https://example.com/a"}},
+               {"kind": "note", "title": "짧은 책", "tags": ["바깥에서 받음"], "by": "user", "props": {"저자": "아무개"}}])
+    );
+    assert_eq!(db.scalar("select count(*) from core.links").unwrap(), "0", "바깥 글의 [[ ]] 와 @ 는 연결이 되지 않는다");
+    assert_eq!(db.scalar(&format!("select version from core.items where id = {note}")).unwrap(), v1.to_string(), "노트는 그대로다");
+    assert_eq!(
+        db.scalar("select string_agg(id::text, ',' order by id) from share.rows").unwrap(),
+        format!("{},{},{}", ids[2], ids[3], ids[4])
+    );
+    // 다시 눌러도 남은 줄은 그대로 남고 항목이 더 생기지 않는다. 고른 줄만 넣기도 같다
+    let (st, again) = post("/share/accept", json!({"link": link, "rows": [ids[2]]}));
+    assert_eq!((st, again["accepted"].as_i64(), again["failed"].clone()), (200, Some(0), json!([ids[2]])), "{again}");
+    assert_eq!(db.scalar("select count(*) from core.items where type = '독서'").unwrap(), "2");
+    assert_eq!(err(&post("/share/accept", json!({"link": link, "rows": [999999]})).1), Some("share_no_rows"));
+
+    // ── 틀이 바뀌어 칸이 없어지면 그 칸을 채운 줄은 남는다. 버리면 함이 빈다
+    assert_eq!(submit(&token, json!(["나중 책", "아무개", "10"])), json!({"ok": true}));
+    put_type_again(&db, &host, ep);
+    let (_, late) = post("/share/accept", json!({"link": link}));
+    assert_eq!((late["accepted"].as_i64(), late["failed"].as_array().map(Vec::len)), (Some(0), Some(3)), "{late}");
+    assert_eq!(post("/share/discard", json!({"link": link})).1["discarded"], 4);
+
+    // ── 노트의 표로 받는 링크는 전처럼 판 번호가 꼭 있어야 한다
+    let plain = post("/share/form", json!({"item": note, "fields": [{"name": "이름", "format": "text"}]})).1;
+    assert_eq!(submit(plain["token"].as_str().unwrap(), json!(["홍"])), json!({"ok": true}));
+    let (st, e) = post("/share/accept", json!({"link": plain["id"]}));
+    assert_eq!((st, err(&e)), (400, Some("invalid_change")), "{e}");
+    assert_eq!(post("/share/accept", json!({"link": plain["id"], "version": v1})).1["accepted"], 1);
+}
+
+/// 「독서」 틀에서 쪽수 칸을 뺀다(틀을 쓰는 항목에 쪽수가 없게 먼저 비운다). 나머지 칸은 그대로 둔다.
+fn put_type_again(db: &TestDb, host: &str, ep: i64) {
+    db.scalar("update core.items set props = props - '쪽수' where type = '독서'").unwrap();
+    db.scalar(&format!(
+        "select core.put_type('{host}', {ep}, 'user', name, kind, null, '[]', \
+         (select jsonb_agg(p order by n) from jsonb_array_elements(props) with ordinality x(p, n) where p ->> 'name' <> '쪽수'), version) \
+         from core.types where name = '독서'"
+    ))
+    .unwrap();
 }

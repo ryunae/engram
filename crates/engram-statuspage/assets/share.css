@@ -107,6 +107,12 @@ main.share .until{display:none}
 .form :is(input,select,textarea):focus-visible,.form button:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .form button{min-height:46px;border:0;border-radius:var(--r-m);background:var(--text-1);color:var(--bg-pane);font:inherit;font-weight:600;cursor:pointer}
 main.share .sent{margin:var(--sp-4) 0;font-size:var(--fs-read)}
+/* 읽는 링크 끝의 의견 칸(share_server say_html). 글과 선 하나로 나누고 칸은 받는 링크의 폼 그대로다. 인쇄에는 없다 */
+main.share .say{margin-top:var(--sp-6);padding-top:var(--sp-4);border-top:1px solid var(--line-1)}
+main.share .say h2{margin:0;font-size:var(--fs-l);font-weight:600}
+main.share .say .until{margin:var(--sp-1) 0 0}
+main.share .say .form{margin-top:var(--sp-3)}
+@media print{main.share .say{display:none}}
 /* 그림 묶음·캡션·커버(2026-12-14, mdhtml.rs 의 pics_html). 그림만 있는 문단에 그림이 둘이면 두 칸, 셋 이상이면 세 칸이고 칸은 4:3 으로 맞춘다. 설명은 그림 아래 작은 글 */
 .md p.pics{display:grid;gap:var(--sp-2);align-items:start}
 .md p.pics.n2{grid-template-columns:repeat(2,minmax(0,1fr))}

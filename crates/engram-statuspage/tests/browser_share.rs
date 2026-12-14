@@ -1,6 +1,7 @@
 //! 노트 공유 칸(2026-12-07). 노트 한 건의 「⋯」 메뉴 「공유」가 제목 줄 아래 공유 칸(공용 `.panel`)을 연다.
 //! 기간을 골라 「링크 만들기」를 누르면 링크를 복사 줄(공용 `.copyrow`)에 한 번만 보이고, 아래 목록(공용 `.irows`)에
-//! 그 링크가 붙는다. 줄마다 열어 본 횟수가 보이고 「링크 복사」(다시 복사), 「다시 내보내기」, 「끊기」가 있다. 「끊기」는 두 번 눌러야 끊는다. 폭 360·390·768·1180·1440 에서 가로로 넘치지 않고 누르는 곳은 44px 이상이다(폰·패드).
+//! 그 링크가 붙는다. 줄마다 열어 본 횟수가 보이고 「링크 복사」(다시 복사), 「다시 내보내기」, 「의견 받기」, 「끊기」가 있다. 「끊기」는 두 번 눌러야 끊는다.
+//! 「의견 받기」(2026-12-15)는 그 링크의 글 끝에 의견 칸을 켜고, 받은 의견은 본문 아래 받은 줄 함에 모인다. 「의견 닫기」는 한 번에 닫는다. 폭 360·390·768·1180·1440 에서 가로로 넘치지 않고 누르는 곳은 44px 이상이다(폰·패드).
 
 mod common;
 
@@ -22,7 +23,8 @@ fn shot(p: &mut Page<'_>, name: &str) {
 
 const LOOK: &str = r#"(() => {
   const p = document.querySelector('.panel.share'), r = p.getBoundingClientRect();
-  const hits = [...p.querySelectorAll('button, select, input')].filter(x => x.getClientRects().length).map(x => Math.round(x.getBoundingClientRect().height));
+  // 체크 칸은 글자까지 한 덩어리(label)가 누르는 곳이다
+  const hits = [...p.querySelectorAll('button, select, input')].filter(x => x.getClientRects().length).map(x => Math.round((x.type === 'checkbox' ? x.closest('label') : x).getBoundingClientRect().height));
   return {wide: document.documentElement.scrollWidth <= innerWidth, inside: r.left >= 0 && r.right <= innerWidth, low: Math.min(...hits),
           row: (() => { const i = p.querySelector('.copyrow input').getBoundingClientRect(), b = p.querySelector('.copyrow button').getBoundingClientRect();
                          return b.left >= i.right && Math.abs(b.top - i.top) < 2 && b.right <= r.right; })(),
@@ -67,6 +69,26 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
                         links.borrow_mut().retain(|l| l["id"] != got["id"]);
                         Answer::json(200, &json!({"ok": true, "revoked": true}))
                     }
+                    // 의견 칸 켜기와 닫기: 켠 링크는 칸 정의가 붙고, 닫으면 closed_at 이 선다
+                    "comments" | "close" => {
+                        let on = got["op"] == "comments";
+                        for l in links.borrow_mut().iter_mut().filter(|l| l["id"] == got["id"]) {
+                            l["fields"] = json!([{"name": "의견", "format": "longtext", "required": true}]);
+                            l["received"] = json!(1);
+                            l["closed_at"] = if on { Value::Null } else { json!("2026-12-08T10:00:00+09:00") };
+                        }
+                        Answer::json(200, &json!({"ok": true, "closed": !on}))
+                    }
+                    // 받은 줄 함: 의견 칸을 켠 링크마다 의견 하나
+                    "rows" => {
+                        let boxes: Vec<Value> = links
+                            .borrow()
+                            .iter()
+                            .filter(|l| l["fields"].is_array())
+                            .map(|l| with(l, json!({"kind": "read", "rows": [{"id": 1, "vals": ["좋아요 <b>굵게</b>"], "received_at": "2026-12-08T09:30:00+09:00"}]})))
+                            .collect();
+                        Answer::json(200, &json!({"ok": true, "list": boxes}))
+                    }
                     _ => Answer::json(200, &json!({"ok": true, "list": links.borrow().clone(), "public": true})),
                 }
             }
@@ -107,11 +129,11 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         // 목록 줄: 열어 본 횟수와 노트가 바뀌었다는 표시, 단추 셋이 줄 안에 있다
         let small = p.text(".panel.share .slist li small");
         a.ok(small.contains("3번 열림") && small.contains("노트가 바뀜"), format!("{at}: 열어 본 횟수와 바뀜 표시: {small}"));
-        let fit = p.eval("(() => { const li = document.querySelector('.panel.share .slist li').getBoundingClientRect(); return [...document.querySelectorAll('.panel.share .slist li button')].map(b => b.getBoundingClientRect()).every(r => r.left >= li.left && r.right <= li.right && r.right <= innerWidth && r.bottom <= li.bottom + 1); })()");
-        a.eq(fit, json!(true), format!("{at}: 줄의 단추가 줄 밖으로 나가지 않는다"));
+        let fit_js = "(() => { const li = document.querySelector('.panel.share .slist li').getBoundingClientRect(); return [...document.querySelectorAll('.panel.share .slist li button')].map(b => b.getBoundingClientRect()).every(r => r.left >= li.left && r.right <= li.right && r.right <= innerWidth && r.bottom <= li.bottom + 1); })()";
+        a.eq(p.eval(fit_js), json!(true), format!("{at}: 줄의 단추가 줄 밖으로 나가지 않는다"));
         a.eq(
             p.eval("[...document.querySelectorAll('.panel.share .slist li button')].map(b => b.textContent)"),
-            json!(["링크 복사", "다시 내보내기", "끊기"]),
+            json!(["링크 복사", "다시 내보내기", "의견 받기", "끊기"]),
             format!("{at}: 줄의 단추"),
         );
         // 다시 복사: 링크 칸을 비운 뒤 목록의 「링크 복사」가 같은 링크를 다시 채운다
@@ -129,11 +151,49 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         a.ok(small.contains("다시 내보냄 12/8 09:05") && !small.contains("노트가 바뀜"), format!("{at}: 다시 내보낸 때: {small}"));
         shot(&mut p, &format!("share-{at}-again"));
 
+        // 의견 받기: 단추가 「의견 닫기」로 바뀌고 본문 아래에 받은 의견이 글자로만 보인다. 닫기는 한 번에 된다
+        let buttons = "[...document.querySelectorAll('.panel.share .slist li button')].map(b => b.textContent)";
+        a.eq(p.visible(".inbox"), false, format!("{at}: 의견 칸을 켜기 전에는 함이 없다"));
+        p.click(".panel.share .slist button.scm");
+        p.wait_for("document.querySelector('.panel.share .said').textContent.startsWith('의견 칸을 켰어요')");
+        a.eq(p.eval(buttons), json!(["링크 복사", "다시 내보내기", "의견 닫기", "끊기"]), format!("{at}: 켠 뒤의 단추"));
+        a.ok(p.text(".panel.share .slist li small").ends_with("의견 1개 받음"), format!("{at}: 받은 의견 수"));
+        p.wait_shown(".ibx");
+        a.eq(p.text(".ibx .ihead b"), "받은 의견 1".to_owned(), format!("{at}: 받은 의견 함"));
+        a.eq(p.text(".ibx .ihead .m"), "읽는 링크 | 12/14 15:30까지 | 의견 1개 받음 | 열림".to_owned(), format!("{at}: 함의 머리 줄"));
+        a.eq(
+            p.eval("[document.querySelector('.ibx thead th:not(.ck)').textContent, document.querySelector('.ibx tbody td:not(.ck)').textContent, !!document.querySelector('.ibx tbody b')]"),
+            json!(["의견", "좋아요 <b>굵게</b>", false]),
+            format!("{at}: 의견은 글자로만"),
+        );
+        a.eq(p.eval(fit_js), json!(true), format!("{at}: 단추 넷이 줄 밖으로 나가지 않는다"));
+        p.eval("document.querySelector('.ibx').scrollIntoView({block: 'center'})");
+        let look = p.eval(INBOX_LOOK);
+        a.eq(json!([look["wide"], look["inside"], look["reach"]]), json!([true, true, true]), format!("{at}: 받은 의견 함이 화면 안"));
+        if touch {
+            a.ok(look["low"].as_i64().unwrap_or(0) >= 44, format!("{at}: 함의 단추 44px 이상 {}", look["low"]));
+        }
+        shot(&mut p, &format!("share-{at}-comments"));
+        p.eval("document.querySelector('.panel.share').scrollIntoView({block: 'start'})");
+        p.click(".panel.share .slist button.sclose");
+        p.wait_for("document.querySelector('.panel.share .said').textContent.startsWith('의견 칸을 닫았어요')");
+        a.eq(p.eval(buttons), json!(["링크 복사", "다시 내보내기", "의견 받기", "끊기"]), format!("{at}: 닫은 뒤의 단추"));
+        a.ok(p.text(".panel.share .slist li small").ends_with("의견 닫음"), format!("{at}: 닫음 표시"));
+        a.eq(p.eval("document.querySelector('.panel.share .slist li').dataset.lv"), json!("ok"), format!("{at}: 글은 그대로 열려 있다"));
+        p.wait_for(
+            "document.querySelector('.ibx .ihead .m')?.textContent.endsWith('의견 닫음') && !document.querySelector('.ibx .iclose')",
+        );
+
         p.click(".panel.share .slist button.scut");
         a.eq(p.text(".panel.share .slist button.scut"), "한 번 더 누르면 끊어요".to_owned(), format!("{at}: 한 번 누르면 묻는다"));
         p.click(".panel.share .slist button.scut");
         p.wait_for("document.querySelector('.panel.share .slist').hidden === true");
         a.ok(p.text(".panel.share .said").starts_with("끊었어요"), format!("{at}: 끊었다고 알린다"));
+        // 만들 때 「글 끝에 의견 칸 두기」를 고르면 만든 링크에 바로 켠다
+        p.click(".panel.share .scmt input");
+        p.click(".panel.share button.smake");
+        p.wait_for("/받은 의견은 본문 아래에 모여요/.test(document.querySelector('.panel.share .said').textContent)");
+        p.wait_for("document.querySelector('.panel.share .slist button.sclose')?.textContent === '의견 닫기'");
         p.click(".panel.share .px");
         a.eq(p.visible(".panel.share"), false, format!("{at}: 닫기"));
         // 받은 줄 함은 화면을 열 때와 링크를 끊은 뒤에 따로 읽는다(rows). 아래 시험이 본다
@@ -147,7 +207,14 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
                 ["list", 42, null, null],
                 ["refresh", null, null, 1],
                 ["list", 42, null, null],
+                ["comments", null, null, 1],
+                ["list", 42, null, null],
+                ["close", null, null, 1],
+                ["list", 42, null, null],
                 ["revoke", null, null, 1],
+                ["list", 42, null, null],
+                ["make", 42, 7, null],
+                ["comments", null, null, 1],
                 ["list", 42, null, null]
             ]),
             format!("{at}: 보낸 동작"),
@@ -183,7 +250,8 @@ fn form_link_collects_rows_under_the_note() {
             "/item/42" => Answer::html(&item, ""),
             "/share/act" if r.method == "POST" => {
                 let got = r.json();
-                if got["op"] != "rows" && got["op"] != "list" {
+                // 읽기만 하는 동작(받은 줄, 목록, 받을 곳에 채울 틀 목록)은 보낸 동작으로 세지 않는다
+                if got["op"] != "rows" && got["op"] != "list" && got["op"] != "types" {
                     sent.borrow_mut().push(got.clone());
                 }
                 let gone = |ids: &Value| rows.borrow_mut().retain(|r| !ids.as_array().unwrap().contains(&r["id"]));
@@ -400,4 +468,123 @@ fn notes_share_panel_waits_for_the_public_address() {
     a.eq(p.visible(".panel.share .sgot"), false, "링크 칸은 숨긴 채");
     shot(&mut p, "share-360-nopublic");
     a.check(&mut c, "바깥 주소 없음");
+}
+
+/// 틀로 받기(2026-12-15). 받는 링크의 「받을 곳」을 틀로 고르면 칸 줄 대신 그 틀로 받을 질문이 보이고, 만들 때 칸 대신 틀 이름을 보낸다.
+/// 받은 줄 함의 단추는 「항목으로 넣기」이고 판 번호를 보내지 않는다. 틀에 안 맞아 남은 줄은 표시한다. 폭 390(폰)과 1280 에서 잰다.
+#[test]
+fn form_link_for_a_type_makes_items() {
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": "안내"}));
+    let item = Web::start(board().set("/item?id=42", note).set("/links?id=42", no_links())).body("/item/42");
+    let mut c = Checks::new("browser_share.rs");
+    let mut b = common::browser();
+    for (view, at, touch) in [(View::new(390, 844).phone(), "390", true), (View::new(1280, 800), "1280", false)] {
+        let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+        let link: RefCell<Value> = RefCell::new(Value::Null);
+        let rows: RefCell<Vec<Value>> = RefCell::new(vec![
+            json!({"id": 1, "vals": ["코스모스", "칼 세이건", "719"], "received_at": "2026-12-15T10:00:00+09:00"}),
+            json!({"id": 2, "vals": ["주소가 아주 긴 책 https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "아무개", ""], "received_at": "2026-12-15T10:01:00+09:00"}),
+        ]);
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/item/42" => Answer::html(&item, ""),
+            "/share/act" if r.method == "POST" => {
+                let got = r.json();
+                if !["rows", "list", "types"].contains(&got["op"].as_str().unwrap_or("")) {
+                    sent.borrow_mut().push(got.clone());
+                }
+                match got["op"].as_str().unwrap_or("") {
+                    "types" => Answer::json(200, &json!({"ok": true, "list": [{"name": "독서", "fields": ["저자", "쪽수"]}, {"name": "이름이 아주 긴 틀 하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉 열", "fields": []}]})),
+                    "form" => {
+                        *link.borrow_mut() = json!({"id": 5, "item_id": 42, "kind": "form", "type": got["type"], "created_at": "2026-12-14T15:30:00+09:00",
+                            "expires_at": "2026-12-21T15:30:00+09:00", "expired": false, "closed_at": null, "images": 0,
+                            "fields": [{"name": "제목", "format": "text"}, {"name": "저자", "format": "text"}, {"name": "쪽수", "format": "number"}], "received": 2, "max_rows": 200});
+                        Answer::json(200, &json!({"ok": true, "id": 5, "path": "/s/x", "url": "https://share.example:8443/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde", "expires_at": "2026-12-21T15:30:00+09:00"}))
+                    }
+                    "rows" | "list" => {
+                        let mut l = link.borrow().clone();
+                        if l.is_null() {
+                            return Answer::json(200, &json!({"ok": true, "list": [], "public": true}));
+                        }
+                        l["rows"] = json!(rows.borrow().clone());
+                        Answer::json(200, &json!({"ok": true, "list": [l], "public": true}))
+                    }
+                    // 1번 줄은 항목이 되고 2번 줄은 틀에 안 맞아 남는다
+                    "accept" => {
+                        rows.borrow_mut().retain(|r| r["id"] != 1);
+                        Answer::json(200, &json!({"ok": true, "accepted": 1, "held": [], "failed": [2]}))
+                    }
+                    _ => Answer::json(400, &json!({"error": "bad_request"})),
+                }
+            }
+            _ => Answer::Abort,
+        });
+        p.call("Emulation.setTimezoneOverride", json!({"timezoneId": "Asia/Seoul"}));
+        p.goto("https://engram.test/item/42");
+        p.wait_shown("details.dmenu summary");
+        let mut a = Asserts::default();
+        let pick = |p: &mut Page<'_>, sel: &str, v: &str| {
+            p.eval(&format!("(() => {{ const x = document.querySelector('{sel}'); x.value = '{v}'; x.dispatchEvent(new Event('change', {{bubbles: true}})); }})()"));
+        };
+        let tap = |p: &mut Page<'_>, sel: &str| {
+            p.eval(&format!("document.querySelector('{sel}').scrollIntoView({{block: 'center'}})"));
+            p.click(sel);
+        };
+        p.click("details.dmenu summary");
+        p.wait_shown("details.dmenu button.shr");
+        p.click("details.dmenu button.shr");
+        p.wait_shown(".panel.share button.smake");
+        pick(&mut p, ".panel.share select[name=kind]", "form");
+        p.wait_for("document.querySelectorAll('.panel.share select[name=stype] option').length === 3");
+        a.eq(p.visible(".panel.share .sflds"), true, format!("{at}: 처음은 이 노트의 표(칸 줄이 보인다)"));
+        // 긴 이름의 틀을 골라도 넘치지 않는다
+        pick(&mut p, ".panel.share select[name=stype]", "이름이 아주 긴 틀 하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉 열");
+        let look = p.eval(LOOK);
+        a.eq(json!([look["wide"], look["inside"]]), json!([true, true]), format!("{at}: 긴 틀 이름에도 넘치지 않는다"));
+        pick(&mut p, ".panel.share select[name=stype]", "독서");
+        a.eq(
+            json!([p.visible(".panel.share .sflds"), p.visible(".panel.share .sfadd")]),
+            json!([false, false]),
+            format!("{at}: 틀을 고르면 칸 줄이 숨는다"),
+        );
+        a.ok(
+            p.text(".panel.share .stq").starts_with("질문: 제목, 저자, 쪽수."),
+            format!("{at}: 받을 질문: {}", p.text(".panel.share .stq")),
+        );
+        let look = p.eval(LOOK);
+        a.eq(json!([look["wide"], look["inside"]]), json!([true, true]), format!("{at}: 공유 칸이 화면 안"));
+        if touch {
+            a.ok(look["low"].as_i64().unwrap_or(0) >= 44, format!("{at}: 누르는 곳 44px 이상 {}", look["low"]));
+        }
+        shot(&mut p, &format!("sharetype-{at}-pick"));
+        tap(&mut p, ".panel.share button.smake");
+        p.wait_shown(".ibx");
+        a.ok(p.text(".panel.share .slist li b").starts_with("받는 링크 | 틀 독서 | "), format!("{at}: 목록에 틀 이름"));
+        a.eq(p.text(".ibx .ihead .m"), "받는 링크 | 틀 독서 | 12/21 15:30까지 | 2줄 받음 | 열림".to_owned(), format!("{at}: 함의 머리 줄"));
+        a.eq(p.text(".ibx .iput"), "모두 항목으로 넣기".to_owned(), format!("{at}: 단추 이름"));
+        tap(&mut p, ".ibx tr[data-row=\"1\"] input");
+        a.eq(p.text(".ibx .iput"), "고른 1줄 항목으로 넣기".to_owned(), format!("{at}: 고르면 단추 이름이 바뀐다"));
+        tap(&mut p, ".ibx tr[data-row=\"1\"] input");
+        tap(&mut p, ".ibx .iput");
+        p.wait_for("document.querySelectorAll('.ibx tbody tr').length === 1 && /항목으로 넣었어요/.test(document.querySelector('.ibx .said').textContent)");
+        a.eq(
+            p.text(".ibx .said"),
+            "1줄을 '독서' 항목으로 넣었어요. 1줄은 틀의 칸에 맞지 않아 넣지 못했어요. 값을 확인한 뒤 버려 주세요.".to_owned(),
+            format!("{at}: 넣은 줄과 남은 줄"),
+        );
+        a.eq(p.count(".ibx tr.held[data-row=\"2\"]"), 1, format!("{at}: 남은 줄에 표시"));
+        p.eval("document.querySelector('.ibx').scrollIntoView({block: 'center'})");
+        let look = p.eval(INBOX_LOOK);
+        a.eq(json!([look["wide"], look["inside"], look["reach"]]), json!([true, true, true]), format!("{at}: 받은 줄 함이 화면 안"));
+        if touch {
+            a.ok(look["low"].as_i64().unwrap_or(0) >= 44, format!("{at}: 함의 단추 44px 이상 {}", look["low"]));
+        }
+        shot(&mut p, &format!("sharetype-{at}-inbox"));
+        a.eq(
+            json!(sent.borrow().clone()),
+            json!([{"op": "form", "item": 42, "days": 7, "type": "독서"}, {"op": "accept", "link": 5}]),
+            format!("{at}: 칸 대신 틀 이름을 보내고, 넣을 때 판 번호는 보내지 않는다"),
+        );
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 틀로 받는 링크"));
+    }
 }
