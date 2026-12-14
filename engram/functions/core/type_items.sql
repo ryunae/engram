@@ -1,5 +1,6 @@
 -- 틀 하나를 쓰는 항목들(화면의 틀 표 보기). 틀의 칸 정의와, 버리지 않은 항목의 제목·상태·판 번호·칸 값을 준다.
 -- 안에서만 쓰는 작업판 틀(core.work_frame())은 GET /types 처럼 없는 틀로 친다.
+-- cover 는 본문이 그림 한 줄로 시작할 때(「# 제목」 줄 바로 아래도) 그 그림 번호다(노트 화면의 커버와 같은 규칙, 카드 보기가 쓴다).
 -- 최근 것부터 p_limit(1~1000)개. total 은 버리지 않은 항목 전부의 수다. 없는 틀이면 type 이 null 이다.
 CREATE OR REPLACE FUNCTION core.type_items(p_type text, p_limit integer)
  RETURNS jsonb
@@ -7,7 +8,8 @@ CREATE OR REPLACE FUNCTION core.type_items(p_type text, p_limit integer)
  STABLE
 AS $function$
   with live as materialized (
-    select a.id, a.kind, a.title, a.status, a.version, a.day, a.occurred_at, i.props
+    select a.id, a.kind, a.title, a.status, a.version, a.day, a.occurred_at, i.props,
+           (regexp_match(i.body, '^\s*(?:#[^\n]*\n\s*)?!\[[^\]]*\]\(/img/(\d{1,18})\)'))[1]::bigint as cover
       from core.items i join core.state_at('infinity') a on a.id = i.id
      where i.type = p_type and p_type <> core.work_frame() and a.status is distinct from 'cancelled')
   select jsonb_build_object(

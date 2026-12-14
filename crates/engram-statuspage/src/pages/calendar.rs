@@ -85,7 +85,7 @@ pub fn cal_bounds(month: Date) -> R<(Date, Date)> {
     Ok((lo, plus(lo, 41)?))
 }
 
-fn month_shift(month: Date, n: i64) -> R<Date> {
+pub(super) fn month_shift(month: Date, n: i64) -> R<Date> {
     let k = month.y as i64 * 12 + month.m as i64 - 1 + n;
     Date::new(k.div_euclid(12) as i32, k.rem_euclid(12) as u32 + 1, 1).ok_or_else(|| crash("ValueError: 달"))
 }

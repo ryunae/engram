@@ -18,8 +18,8 @@ fn type_items_lists_live_items_with_props() {
     assert_eq!(api.put("/type", &json!({"actor": "user", "name": "독서", "kind": "note", "props": props})).0, 200);
     let cap = c.capture(
         &json!([
-            {"kind": "note", "title": "첫 책", "type": "독서", "props": {"state": "읽는 중", "쪽": 120}},
-            {"kind": "note", "title": "둘째 책", "type": "독서", "props": {}},
+            {"kind": "note", "title": "첫 책", "type": "독서", "body": "# 첫 책\n\n![표지|300](/img/7)\n읽는 중", "props": {"state": "읽는 중", "쪽": 120}},
+            {"kind": "note", "title": "둘째 책", "type": "독서", "body": "글 먼저\n\n![뒤 그림](/img/8)", "props": {}},
             {"kind": "note", "title": "버린 책", "type": "독서", "props": {"쪽": 1}},
             {"kind": "note", "title": "틀 없는 노트"}
         ]),
@@ -42,6 +42,9 @@ fn type_items_lists_live_items_with_props() {
         .collect();
     seen.sort_by_key(|r| r.0);
     assert_eq!(seen, vec![(id(0), "첫 책", 1, &json!({"state": "읽는 중", "쪽": 120})), (id(1), "둘째 책", 1, &json!({}))]);
+    // 커버는 본문이 그림 한 줄로 시작할 때만(제목 줄 바로 아래도) 그 그림 번호다. 본문 자체는 주지 않는다
+    let cover = |n: usize| rows.iter().find(|r| r["id"] == id(n)).map(|r| r["cover"].clone());
+    assert_eq!((cover(0), cover(1)), (Some(json!(7)), Some(json!(null))), "{out}");
     assert!(rows.iter().all(|r| r["kind"] == "note" && r["status"] == "active" && r.get("body").is_none()), "{out}");
 
     assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["items"].as_array().map(Vec::len), Some(1));

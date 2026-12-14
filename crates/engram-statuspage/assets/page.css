@@ -977,6 +977,22 @@ details.flowsw>summary{min-height:var(--ctl)}
 .ttable th[aria-sort=descending] a::after{content:" \25BC"}
 .ttable :is(input:not([type=checkbox]),select){font:inherit;font-size:var(--fs-input);width:100%;min-width:7em;min-height:var(--ctl);padding:0 var(--sp-1);border:1px solid transparent;border-radius:var(--r-s);background:transparent;color:var(--text-1)}
 .ttable :is(input:not([type=checkbox]),select):is(:hover,:focus){border-color:var(--line-1);background:var(--fill-0)}
+/* 보기 바꾸기(2026-12-15): 표·보드·카드·달력. 보드와 카드는 노트의 배치 상자(.bx-board, .bx-gallery) 모양을 그대로 쓴다 */
+.tbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin-bottom:var(--sp-2)}
+.tbar .tviews{margin:0}
+.tbar form{flex:1 1 12em;margin:0}
+.tbar input[type=search]{width:100%}
+.tmd{max-width:none;font-size:inherit;line-height:inherit}
+.tmd li a{color:inherit;text-decoration:none;overflow-wrap:anywhere}
+.tboard li :is(select,input){font:inherit;font-size:var(--fs-input);width:100%;min-height:var(--ctl);margin-top:var(--sp-1);padding:0 var(--sp-1);border:1px solid var(--line-2);border-radius:var(--r-s);background:transparent;color:var(--text-1)}
+.tby{align-items:center}
+.tcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--line-2);border-block:1px solid var(--line-2)}
+.tday{display:flex;flex-direction:column;gap:2px;min-width:0;min-height:6em;padding:.3em;background:var(--bg-raised)}
+.tday.out{background:var(--bg-canvas);color:var(--text-2)}
+.tdn{font-size:var(--fs-s);font-variant-numeric:tabular-nums}
+.tdn i{display:none;font-style:normal}
+.tday.today .tdn{font-weight:700;color:var(--action)}
+.tev{display:block;min-width:0;padding:0 .4em;border-radius:var(--r-s);font-size:var(--fs-xs);line-height:1.6;color:var(--text-1);text-decoration:none;background:var(--fill-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:767px){
 .ttable,.ttable tbody{display:block}
 .ttable thead{display:none}
@@ -986,6 +1002,14 @@ details.flowsw>summary{min-height:var(--ctl)}
 .ttable td:first-child{display:block;font-weight:600}
 .ttable td:first-child::before{content:none}
 .ttable :is(input:not([type=checkbox]),select){border-color:var(--line-2)}
+.tview .calw{display:none}
+.tcal{display:block;background:none}
+.tday{display:none}
+.tday.has{display:flex;position:relative;gap:var(--sp-1);min-height:0;padding:var(--sp-2) 0 var(--sp-2) 4.5em;border-bottom:1px solid var(--line-1);background:none}
+.tday.has .tev{min-height:var(--ctl);line-height:var(--ctl);font-size:var(--fs-m)}
+.tday.has .tdn{position:absolute;left:0;top:var(--sp-2);line-height:var(--ctl);font-size:var(--fs-m)}
+.tdn i{display:inline}
+.tcal:not(:has(.has))::after{content:"이 달에는 항목이 없어요.";color:var(--text-2)}
 }
 @media (max-width:767px){
 ul.feed>li{grid-template-columns:3em 4.4em minmax(0,1fr)}
