@@ -1181,6 +1181,7 @@ to{opacity:0;translate:0 -6px}
 body.board.typing .tabs{display:none}
 }
 body.kb main{padding-bottom:calc(var(--kb) + var(--sp-6))}
+body.kb.fb main{padding-bottom:calc(var(--kb) + 44px + var(--sp-6))}
 .card.evk{margin:.4em 0;padding:0;border:0;border-radius:0;background:none}
 .evk .md{font-size:var(--fs-s)}
 .evl .evk li{border-bottom:0;scroll-margin-top:0}
@@ -1347,7 +1348,39 @@ details.rowfix>.rb{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3);padding:v
 .share .snew button.pri{min-height:var(--ctl-l)}
 .share .sgot{margin-top:var(--sp-3)}
 .share .sgot small{display:block;margin-top:var(--sp-1);color:var(--text-2);font-size:var(--fs-xs)}
-.share .slist button.bad.sure{background:var(--danger);border-color:var(--danger);color:var(--on-action)}
+.share .slist li{flex-wrap:wrap}
+.share .slist li>div{flex:1 1 12rem}
+.share .slist .sacts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--sp-2);margin-left:auto;align-self:center}
+.share .slist button.bad.sure,.ibx button.bad.sure{background:var(--danger);border-color:var(--danger);color:var(--on-action)}
+.share .skind{margin:0 0 var(--sp-2)}
+.share .skind label{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-s)}
+.share .sform{margin:0 0 var(--sp-3)}
+.share .sform>p.m{margin:0 0 var(--sp-3);font-size:var(--fs-s);color:var(--text-2)}
+.share .sflds{list-style:none;margin:0 0 var(--sp-2);padding:0;display:grid;gap:var(--sp-2)}
+.share .sflds li{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:var(--sp-2)}
+.share .sflds input[name=fname]{min-width:0;width:100%;box-sizing:border-box}
+.share .sflds input[name=fopts]{grid-column:1/-1;min-width:0;width:100%;box-sizing:border-box}
+.share .sflds input[name=fopts][hidden]{display:none}
+.share .sflds label{display:inline-flex;align-items:center;gap:var(--sp-1);min-height:var(--ctl);font-size:var(--fs-s);white-space:nowrap}
+.share .sflds label input{width:18px;height:18px;margin:0}
+.share .sflds .sfdel{display:inline-flex;align-items:center;justify-content:center;min-width:var(--ctl);padding:0;border:0;color:var(--text-2)}
+/* 받은 줄 함(노트 본문 아래). 받는 링크로 들어온 줄을 표에 넣기 전까지 여기에 둔다 */
+.inbox{margin:var(--sp-5) 0 var(--sp-4)}
+.inbox[hidden]{display:none}
+.ibx{margin-top:var(--sp-3);padding:var(--sp-3);border:1px dashed var(--line-2);border-radius:var(--r-l);background:var(--bg-raised)}
+.ibx .ihead{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--sp-1) var(--sp-3);margin-bottom:var(--sp-2)}
+.ibx .ihead b{font-weight:600}
+.ibx .ihead .m,.ibx>p.m{margin:0;font-size:var(--fs-s);color:var(--text-2)}
+.ibx table{width:100%}
+.ibx :is(td,th){padding:var(--sp-2);vertical-align:top;overflow-wrap:anywhere;white-space:pre-wrap}
+.ibx :is(td,th):not(.ck){min-width:4em}
+.ibx .ck{width:1%;white-space:nowrap}
+.ibx .ck input{width:18px;height:18px;margin:0;vertical-align:middle}
+.ibx tr.held td{background:var(--warn-bg)}
+.ibx .ibtn{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
+.ibx .ibtn:empty{display:none}
+.ibx .said{margin:var(--sp-2) 0 0;font-size:var(--fs-s)}
+.ibx .said:empty{display:none}
 /* 링크 미리보기(edit.js). 본문 링크 아래 뜨는 작은 칸: 제목과 종류, 본문 앞부분 */
 .peek{position:fixed;z-index:40;box-sizing:border-box;width:min(26rem,calc(100vw - 16px));max-height:min(22rem,60vh);overflow:auto;padding:var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-raised);box-shadow:var(--shadow-pop);color:var(--text-1);font-size:var(--fs-s);animation:pop var(--t-normal) var(--ease)}
 .peekh{display:flex;gap:var(--sp-2);align-items:baseline;margin-bottom:var(--sp-2);font-weight:600}
