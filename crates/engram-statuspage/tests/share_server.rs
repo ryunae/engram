@@ -229,7 +229,11 @@ fn submit(db: &TestDb, token: &str, vals: serde_json::Value) -> serde_json::Valu
 fn form_rows_wait_until_the_owner_accepts() {
     let db = TestDb::migrated("share_form");
     let (h, ep) = (base().primary_host().to_owned(), base().epoch());
-    let (note, ver, link) = form_note(&db, TOKEN, "앞글\n\n| 이름 | 참석 | 인원 | 날짜 | 한마디 |\n|---|---|---|---|---|\n| 김하나 | 참석 | 1 |  | 케이크 |\n\n뒷글");
+    let (note, ver, link) = form_note(
+        &db,
+        TOKEN,
+        "앞글\n\n| 이름 | 참석 | 인원 | 날짜 | 한마디 |\n|---|---|---|---|---|\n| 김하나 | 참석 | 1 |  | 케이크 |\n\n뒷글",
+    );
     let (_read_note, _) = shared_note(&db, OTHER, "읽는 링크", "7");
 
     // ── 보이는 것: 제목과 칸뿐. 본문(남이 넣은 줄이 든 표)은 없다
@@ -242,10 +246,10 @@ fn form_rows_wait_until_the_owner_accepts() {
     assert!(submit(&db, OTHER, serde_json::json!(["a"])).is_null());
     assert!(submit(&db, &TOKEN.replace('a', "b"), serde_json::json!(["a"])).is_null());
     for bad in [
-        serde_json::json!(["", "참석"]),                       // 꼭 받는 칸이 빔
-        serde_json::json!(["홍", "모름"]),                     // 고르기에 없는 값
-        serde_json::json!(["홍", "참석", "둘"]),               // 숫자가 아님
-        serde_json::json!(["홍", "참석", "2", "12월 21일"]),   // 날짜가 아님
+        serde_json::json!(["", "참석"]),                     // 꼭 받는 칸이 빔
+        serde_json::json!(["홍", "모름"]),                   // 고르기에 없는 값
+        serde_json::json!(["홍", "참석", "둘"]),             // 숫자가 아님
+        serde_json::json!(["홍", "참석", "2", "12월 21일"]), // 날짜가 아님
         serde_json::json!(["홍", "참석", "2", "", "x", "칸이 넘침"]),
         serde_json::json!(["홍", 1]),
         serde_json::json!({"이름": "홍"}),
@@ -262,7 +266,11 @@ fn form_rows_wait_until_the_owner_accepts() {
     assert_eq!(db.scalar(&format!("select version from core.items where id = {note}")).unwrap(), ver.to_string());
     assert_eq!(db.scalar("select vals ->> 0 from share.rows order by id limit 1").unwrap(), "홍길동");
     let list: serde_json::Value = serde_json::from_str(&db.scalar(&format!("select share.list({note})")).unwrap()).unwrap();
-    assert_eq!((list[0]["kind"].as_str(), list[0]["received"].as_i64(), list[0]["pending"].as_i64()), (Some("form"), Some(2), Some(2)), "{list}");
+    assert_eq!(
+        (list[0]["kind"].as_str(), list[0]["received"].as_i64(), list[0]["pending"].as_i64()),
+        (Some("form"), Some(2), Some(2)),
+        "{list}"
+    );
 
     // ── 표에 넣기: 판 번호가 다르면 아무것도 안 바뀐다
     let stale = db.scalar(&format!("select share.accept('{h}', {ep}, 'user', {link}, null, {})", ver + 5));
@@ -286,7 +294,10 @@ fn form_rows_wait_until_the_owner_accepts() {
     db.scalar(&format!("update core.items set body = '표 없는 글' where id = {note}")).unwrap();
     db.scalar(&format!("select share.accept('{h}', {ep}, 'user', {link}, null, {})", ver + 1)).unwrap();
     let body = db.scalar(&format!("select replace(body, E'\\n', '⏎') from core.items where id = {note}")).unwrap();
-    assert!(body.ends_with("표 없는 글⏎⏎| 이름 | 참석 | 인원 | 날짜 | 한마디 |⏎| --- | --- | --- | --- | --- |⏎| 이두리 |  |  |  |  |"), "{body}");
+    assert!(
+        body.ends_with("표 없는 글⏎⏎| 이름 | 참석 | 인원 | 날짜 | 한마디 |⏎| --- | --- | --- | --- | --- |⏎| 이두리 |  |  |  |  |"),
+        "{body}"
+    );
     let none = db.scalar(&format!("select share.accept('{h}', {ep}, 'user', {link}, null, {})", ver + 2));
     assert!(none.as_ref().is_err_and(|e| format!("{e:?}").contains("share_no_rows")), "{none:?}");
 
