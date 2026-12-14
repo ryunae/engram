@@ -43,3 +43,22 @@ a{color:var(--link);text-underline-offset:3px}
 .md sup.fnref{line-height:0}
 .md sup.fnref a,.md a.fnback{text-decoration:none}
 .md section.fns{margin-top:1.2em;padding-top:.4em;border-top:1px solid var(--line-2);font-size:var(--fs-m);color:var(--text-2)}
+/* 배치 상자(mdhtml layout_html): 숫자 칸 stats, 단 나누기 cols, 카드 묶음 cards, 진행 순서 steps. 노트 화면과 공유 화면이 같은 줄을 쓴다 */
+.md .bx{margin:.8em 0}
+.md .bx>.co-t{margin:0 0 var(--sp-2);font-size:var(--fs-m);font-weight:600;color:var(--text-2)}
+.md .bx>:is(ul,ol){list-style:none;margin:0;padding:0}
+.md .bx>:is(ul,ol)>li{margin:0;min-width:0}
+.md .bx-stats>ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.5rem,1fr));gap:var(--sp-2)}
+.md .bx-stats>ul>li{padding:var(--sp-2) var(--sp-3);border-radius:var(--r-m);background:var(--fill-1);font-size:var(--fs-s);line-height:var(--lh-body);color:var(--text-2)}
+.md .bx-stats>ul>li>strong:first-child{display:block;font-size:var(--fs-xl);line-height:var(--lh-tight);font-variant-numeric:tabular-nums;color:var(--text-1)}
+.md .bx-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:var(--sp-2) var(--sp-5)}
+.md .bx-row>div{min-width:0}
+.md .bx-row>div>:first-child{margin-top:0}
+.md .bx-row>div>:last-child{margin-bottom:0}
+.md .bx-cards>ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,10rem),1fr));gap:var(--sp-2)}
+.md .bx-cards>ul>li{padding:var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-raised);font-size:var(--fs-m);line-height:var(--lh-body)}
+.md .bx-cards>ul>li>strong:first-child{display:block;margin-bottom:2px;font-size:var(--fs-l)}
+.md .bx-steps>ol{counter-reset:bx}
+.md .bx-steps>ol>li{position:relative;counter-increment:bx;min-height:30px;padding:0 0 var(--sp-3) 34px}
+.md .bx-steps>ol>li::before{content:counter(bx);position:absolute;left:0;top:.2em;width:22px;height:22px;border-radius:var(--r-pill);background:var(--text-1);color:var(--bg-pane);font-size:var(--fs-s);font-weight:600;line-height:22px;text-align:center}
+.md .bx-steps>ol>li:not(:last-child)::after{content:"";position:absolute;left:10px;top:calc(.2em + 26px);bottom:2px;width:2px;background:var(--line-1)}
