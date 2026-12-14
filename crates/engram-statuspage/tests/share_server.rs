@@ -555,6 +555,16 @@ fn read_link_takes_comments_at_the_end() {
         assert!(got.as_ref().is_err_and(|e| format!("{e:?}").contains("not_found")), "{got:?}");
     }
 
+    // 끝난 링크에도 못 켠다(칸 정의가 생기지 않는다)
+    db.scalar(&format!(
+        "update share.links set created_at = now() - interval '9 days', expires_at = now() - interval '1 day' where id = {link}"
+    ))
+    .unwrap();
+    let got = call("comment_open", link);
+    assert!(got.as_ref().is_err_and(|e| format!("{e:?}").contains("not_found")), "{got:?}");
+    assert_eq!(db.scalar("select count(*) from share.forms f join share.links l on l.id = f.link_id where l.kind = 'read'").unwrap(), "0");
+    db.scalar(&format!("update share.links set expires_at = now() + interval '7 days' where id = {link}")).unwrap();
+
     // ── 켜기: 「의견」 긴 글 한 칸. 글은 그대로 보인다
     assert_eq!(call("comment_open", link).unwrap(), format!(r#"{{"id": {link}, "open": true}}"#));
     call("comment_open", link).unwrap(); // 다시 눌러도 같다

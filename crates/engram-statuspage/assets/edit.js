@@ -756,11 +756,11 @@ open=p=>{p.hidden=false;say(p,"");kind(p);list(p);p.querySelector("select")?.foc
 make=async(p,btn)=>{const got=p.querySelector(".sgot"),days=+(p.querySelector("select[name=days]")?.value??7),form=p.querySelector("select[name=kind]")?.value==="form";
  const b={op:form?"form":"make",item:+p.dataset.item,days};
  if(form){b.fields=fields(p);const i=b.fields.findIndex(f=>!f.name);if(!b.fields.length||i>=0){say(p,"칸 이름을 적어 주세요.");p.querySelectorAll(".sflds [name=fname]")[i]?.focus();return}}
- btn.disabled=true;say(p,"만드는 중",true);const[code,j]=await call(b);btn.disabled=false;
- if(code!==200||!j.ok){say(p,why(j,code));return}
+ btn.disabled=true;say(p,"만드는 중",true);const[code,j]=await call(b);
+ if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}
  const inp=got.querySelector("input");inp.value=j.url||"";got.hidden=false;
  // 의견 칸을 골랐으면 만든 링크에 바로 켠다. 못 켰으면 링크는 남고, 목록의 「의견 받기」로 다시 켠다
- const cm=!form&&p.querySelector("input[name=cmt]")?.checked,on=cm&&(await call({op:"comments",id:+j.id}))[1].ok;
+ const cm=!form&&p.querySelector("input[name=cmt]")?.checked,on=cm&&(await call({op:"comments",id:+j.id}))[1].ok;btn.disabled=false; // 의견 칸까지 켠 뒤에 단추를 푼다(연타로 링크가 둘 생기지 않게)
  say(p,form?"받는 링크를 만들었어요. 복사해서 보내 주세요. 받은 줄은 본문 아래에 모여요.":on?"링크를 만들었어요. 복사해서 보내 주세요. 받은 의견은 본문 아래에 모여요.":cm?"링크는 만들었지만 의견 칸을 켜지 못했어요. 아래 목록의 '의견 받기'를 눌러 주세요.":"링크를 만들었어요. 복사해서 보내 주세요.",!cm||on);inp.focus();inp.select();list(p);if(form||on)load()},
 cmt=async(p,btn)=>{btn.disabled=true;const[code,j]=await call({op:"comments",id:+btn.dataset.sid});
  if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}await list(p);say(p,"의견 칸을 켰어요. 링크의 글 끝에 의견 칸이 보이고, 받은 의견은 본문 아래에 모여요.",true);load()},
