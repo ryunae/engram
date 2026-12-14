@@ -871,6 +871,27 @@ fn test_note_syntax_keeps_contract() {
     }
 }
 
+/// 배치 상자(2026-12-14). 새 상자가 낸 것도 그리기 계약을 지키고, 상자 안에 적은 날것 태그는 글자로 남는다.
+#[test]
+fn test_layout_boxes_keep_contract() {
+    let mut c = Calls::new();
+    let text = "> [!stats] 이번 <b>주</b>\n> - **4** 전체\n\n> [!cols]\n> 왼쪽 <script>x</script>\n> ---\n> - 오른쪽\n\n> [!cards] 메뉴\n> - **가** <img src=x onerror=y>\n\n> [!steps]\n> 1. 하나\n> 2. 둘\n\n> [!cols]";
+    for w in [None, Some(wiki())] {
+        let out = render(&mut c, text, w.as_ref(), false);
+        assert_eq!(problems(&out), Vec::<String>::new(), "{out}");
+        let (out, _) = doc(&mut c, text, w.as_ref(), false);
+        assert_eq!(problems(&out), Vec::<String>::new(), "{out}");
+        for want in
+            ["<div class=\"bx bx-stats\">", "<div class=\"bx-row\"><div>", "<div class=\"bx bx-cards\">", "<div class=\"bx bx-steps\">"]
+        {
+            assert!(out.contains(want), "{want}\n{out}");
+        }
+    }
+    // 검증기가 모르는 상자 이름과 속성은 그대로 막는다
+    assert!(!problems("<div class=\"bx bx-x\"></div>").is_empty());
+    assert!(!problems("<div onclick=\"x\"></div>").is_empty());
+}
+
 #[test]
 fn test_number_mention_opens_the_item() {
     let mut c = Calls::new();
