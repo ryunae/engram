@@ -1,4 +1,4 @@
-// 글 칸 도우미. 줄 앞 「/」 명령, 「[[」 이름 잇기, 수식($…$, $$…$$) 안의 「\」 명령, ⌘B·⌘I·⌘E(코드)·⌘⇧X(취소선), 글을 골라 둔 ⌘K, Tab·Shift+Tab 들여쓰기, 그림 넣기(붙여넣기·「그림」 단추·「/그림」), Alt+↑↓ 줄 옮기기, Alt+Shift+↑↓ 줄 복제, 번호 목록 번호 다시 매기기, 새 글 칸의 미리보기. Enter 로 목록 잇기, 고른 글에 주소 붙여 링크 만들기. 노트 본문의 할 일 상자 누르기와 코드 블록 「복사」 단추.
+// 글 칸 도우미. 그림 다루기(읽는 화면의 그림 메뉴, 고치는 칸 아래 그림 줄). 줄 앞 「/」 명령, 「[[」 이름 잇기, 수식($…$, $$…$$) 안의 「\」 명령, ⌘B·⌘I·⌘E(코드)·⌘⇧X(취소선), 글을 골라 둔 ⌘K, Tab·Shift+Tab 들여쓰기, 그림 넣기(붙여넣기·「그림」 단추·「/그림」), Alt+↑↓ 줄 옮기기, Alt+Shift+↑↓ 줄 복제, 번호 목록 번호 다시 매기기, 새 글 칸의 미리보기. Enter 로 목록 잇기, 고른 글에 주소 붙여 링크 만들기. 노트 본문의 할 일 상자 누르기와 코드 블록 「복사」 단추.
 // 본문은 지금처럼 마크다운 글로만 저장한다. 웹에서 붙인 글도 마크다운으로 바꿔 넣는다. 이 파일은 입력칸의 글자만 바꾸고, 저장은 edit.js 가 한다.
 (()=>{
 // 노트·일정의 본문 칸, 작업일지·노트 남기기 칸, 편집기의 본문 칸. 고르개는 시험의 가짜 DOM 도 읽는 모양만 쓴다
@@ -270,6 +270,73 @@ document.addEventListener("click",e=>{const b=e.target?.closest?.("input[data-li
  if(!m||(m[2]!==" ")===b.checked){e.preventDefault();return location.reload()}
  ls[n]=m[1]+(b.checked?"x":" ")+ls[n].slice(m[1].length+1);ta.value=ls.join("\n");b.disabled=true;
  ta.dispatchEvent(new Event("engram:commit",{bubbles:true}))},true);
+// 그림 다루기(2026-12-14). 읽는 화면(.val.md)의 그림을 누르면 작은 메뉴가 뜬다: 크기(작게·보통·크게·꽉 차게), 위로·아래로, 크게 보기, 지우기, 설명.
+// 단추는 본문의 「![설명|크기](/img/번호)」 글자만 고쳐 본문 칸으로 저장한다(할 일 상자와 같은 길). 본문 문법은 그대로다.
+// 화면의 그림과 원문의 그림 글자가 차례로 맞지 않으면(코드 안 글자 등) 고치지 않고 크게 보기만 한다. 고칠 수 없는 화면의 그림은 누르면 바로 크게 본다.
+// ponytail: 위로·아래로는 그림이 혼자 한 줄일 때만 되고, 빈 줄로 나뉜 덩어리 하나를 넘는다(연달은 그림 줄끼리는 자리를 바꾼다). 문단 안 그림은 글 칸에서 옮긴다
+const PIC=/!\[([^\]\n]*)\]\(\/img\/(\d{1,18})\)/g,SIZES=[["작게","25%"],["보통","50%"],["크게","75%"],["꽉 차게","100%"]];
+// 설명 뒤 마지막 「|」(「\|」 는 아님) 다음은 크기다(mdhtml.rs 의 image 와 같다)
+const cutAlt=s=>{let k=s.length;do k=s.lastIndexOf("|",k-1);while(k>0&&s[k-1]==="\\");return k<0?[s,""]:[s.slice(0,k),s.slice(k+1)]};
+const picText=(alt,size,id)=>`![${alt.replace(/\\?\|/g,"\\|")}${size?"|"+size:""}](/img/${id})`;
+// 원문의 그림 글자들. 코드 울타리와 `코드` 안은 그림으로 그려지지 않아 뺀다. a·b 는 글자 자리, k 는 줄, solo 는 혼자 한 줄
+const picsIn=v=>{const out=[];let o=0,on=null;v.split("\n").forEach((l,k)=>{const f=/^[ \t]*(`{3,}|~{3,})(.*)$/.exec(l);
+ if(f){if(!on)on=f[1];else if(f[1][0]===on[0]&&f[1].length>=on.length&&!f[2].trim())on=null}
+ else if(!on)for(const m of l.matchAll(PIC)){if((l.slice(0,m.index).split("`").length-1)%2)continue;const[alt,size]=cutAlt(m[1]);
+  out.push({a:o+m.index,b:o+m.index+m[0].length,alt,size,id:m[2],k,solo:l.trim()===m[0]})}
+ o+=l.length+1});return out};
+const picDrop=(v,p)=>{if(!p.solo)return v.slice(0,p.a)+v.slice(p.b);const ls=v.split("\n");ls.splice(p.k,1);
+ if(p.k<ls.length&&!ls[p.k].trim()&&!(ls[p.k-1]??"").trim())ls.splice(p.k,1);return ls.join("\n")};
+const picMove=(v,p,dir)=>{if(!p.solo)return null;const ls=v.split("\n"),i=p.k,line=ls[i],j=i+dir,blank=x=>!ls[x].trim();
+ if(j<0||j>=ls.length)return null;
+ if(picsIn(ls[j]).some(x=>x.solo)){ls[i]=ls[j];ls[j]=line;return ls.join("\n")}
+ if(dir<0){let e=i-1;while(e>=0&&blank(e))e--;if(e<0)return null;let s=e;while(s>0&&(!blank(s-1)||fenced(ls,s)))s--;
+  const after=ls.slice(i+1);return[...ls.slice(0,s),line,"",...ls.slice(s,e+1),...(after.length&&after[0].trim()?ls.slice(e+1,i):[]),...after].join("\n")}
+ let s=i+1;while(s<ls.length&&blank(s))s++;if(s>=ls.length)return null;let e=s;while(e+1<ls.length&&(!blank(e+1)||fenced(ls,e+1)))e++;
+ const before=ls.slice(0,i);return[...before,...(before.length&&before[before.length-1].trim()?ls.slice(i+1,s):[]),...ls.slice(s,e+1),"",line,...ls.slice(e+1)].join("\n")};
+let im=null,big=null;
+// 닫을 때 설명 칸은 저장하지 않는다(상자를 먼저 떼어 change 가 나지 않는다). 글쇠로 열었으면 커서를 그림으로 돌려준다
+const imShut=()=>{if(!im)return;const{box,img}=im,back=box.contains(document.activeElement);im=null;box.remove();if(back&&img.isConnected)img.focus?.({preventScroll:true})};
+// 메뉴는 그림 바로 아래에 둔다. 화면 아래로 넘치면 보이는 그림 끝 위로 올린다. 스크롤과 자판에도 그림을 따라간다
+const imPlace=()=>{if(!im)return;const{box,img}=im,r=img.getBoundingClientRect(),w=box.offsetWidth,h=box.offsetHeight,vv=view(),vh=vv?vv.offsetTop+vv.height:innerHeight;
+ box.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+"px";box.style.top=(r.bottom+4+h>vh?Math.max(8,Math.min(r.bottom,vh)-h-8):r.bottom+4)+"px"};
+const zoom=img=>{imShut();if(!big){big=document.createElement("dialog");big.className="ibig";big.setAttribute("aria-label","그림 크게 보기");big.append(document.createElement("img"));
+  big.addEventListener("click",()=>big.close());document.body.append(big)}
+ const i=big.firstChild;i.src=img.getAttribute("src");i.alt=img.alt;big.showModal()};
+// 누른 그림에 맞는 원문 그림 글자. 장수나 번호가 어긋나면 null
+const picOf=img=>{const va=img.closest(".val.md"),ta=va?.nextElementSibling;if(!ta?.matches?.("textarea[name=body]")||ta.locked)return null;
+ const shown=[...va.querySelectorAll('img[src^="/img/"]')],ps=picsIn(ta.value),n=shown.indexOf(img);
+ return ps.length===shown.length&&shown.every((x,k)=>x.getAttribute("src")==="/img/"+ps[k].id)?{ta,p:ps[n],v:ta.value}:null};
+const imSave=(ta,v)=>{imShut();if(v==null||ta.sending||ta.locked||v===ta.value)return;ta.value=v;ta.dispatchEvent(new Event("engram:commit",{bubbles:true}))};
+const imOpen=img=>{const got=picOf(img);if(!got)return zoom(img);imShut();const{ta,p,v}=got,box=document.createElement("div"),row=()=>{const r=document.createElement("div");box.append(r);return r};
+ const btn=(r,text,run,on)=>{const b=document.createElement("button");b.type="button";b.textContent=text;if(on!=null)b.setAttribute("aria-pressed",String(on));b.disabled=!run;if(run)b.addEventListener("click",run);r.append(b);return b};
+ box.className="imenu";box.setAttribute("role","group");box.setAttribute("aria-label","그림 다루기");
+ const put=(alt,size)=>v.slice(0,p.a)+picText(alt,size,p.id)+v.slice(p.b),r1=row(),r2=row(),up=picMove(v,p,-1),down=picMove(v,p,1);
+ for(const[name,size]of SIZES)btn(r1,name,()=>imSave(ta,put(p.alt,p.size===size?"":size)),p.size===size);
+ btn(r2,"위로",up!=null&&(()=>imSave(ta,up)));btn(r2,"아래로",down!=null&&(()=>imSave(ta,down)));btn(r2,"크게 보기",()=>zoom(img));btn(r2,"지우기",()=>imSave(ta,picDrop(v,p))).className="del";
+ const cap=document.createElement("input");cap.type="text";cap.maxLength=200;cap.placeholder="설명";cap.setAttribute("aria-label","그림 설명");cap.value=p.alt.replace(/\\\|/g,"|");
+ const capSave=()=>imSave(ta,put(cap.value.replace(/[\[\]\\\r\n]/g," ").trim(),p.size));
+ cap.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();capSave()}});cap.addEventListener("change",capSave);row().append(cap);
+ document.body.append(box);im={box,img};
+ imPlace();(box.querySelector("[aria-pressed=true]")||box.querySelector("button")).focus({preventScroll:true})};
+// 고르개는 시험의 가짜 DOM 도 읽는 모양만 쓴다(속성 고르개는 실제 화면에서만 도는 길에 둔다)
+const mdPic=t=>t?.matches?.("img")&&/^\/img\/\d+$/.test(t.getAttribute("src")||"")&&t.closest(".md")?t:null;
+// 메뉴가 떠 있을 때 본문의 다른 자리를 누르면 메뉴만 닫는다(고치는 칸이 열리지 않게 그 누름은 삼킨다)
+document.addEventListener("click",e=>{if(im?.box.contains(e.target))return;const img=mdPic(e.target),was=im?.img;imShut();
+ if(!img||img===was){if(was&&e.target?.closest?.(".val")){e.preventDefault();e.stopPropagation()}return}
+ e.preventDefault();e.stopPropagation();imOpen(img)},true);
+document.addEventListener("keydown",e=>{if(im&&e.key==="Escape"){e.preventDefault();e.stopPropagation();return imShut()}
+ if((e.key==="Enter"||e.key===" ")&&mdPic(e.target)?.closest(".val")){e.preventDefault();e.stopPropagation();imOpen(e.target)}},true);
+addEventListener("resize",imPlace);addEventListener("scroll",imPlace,true);if(view()){view().addEventListener("resize",imPlace);view().addEventListener("scroll",imPlace)}
+// 고치는 칸 아래 그림 줄. 그 글에 든 그림을 작게 늘어놓고, 누르면 글 칸에서 그 그림 글자를 골라 준다. 그림이 없으면 줄도 없다.
+// 남기기 칸(form.log, form.note)에는 달지 않는다(단추 줄이 글 칸 안에 얹혀 자리가 없다)
+const strip=ta=>{const bar=ta.bar;if(!bar?.isConnected||ta.closest("form.log,form.note"))return;const ps=picsIn(ta.value),key=ps.map(p=>p.id).join();
+ let s=ta.pics;if(!s){s=ta.pics=document.createElement("span");s.className="pstrip";s.setAttribute("role","group");s.setAttribute("aria-label","이 글의 그림");
+  s.addEventListener("pointerdown",e=>e.preventDefault());
+  s.addEventListener("click",e=>{const b=e.target.closest("button"),p=b&&picsIn(ta.value)[[...s.children].indexOf(b)];if(p){ta.focus();ta.setSelectionRange(p.a,p.b)}})}
+ if(!s.isConnected)bar.after(s);s.hidden=!ps.length;if(s.dataset.key===key)return;s.dataset.key=key;
+ s.replaceChildren(...ps.map((p,n)=>{const b=document.createElement("button"),i=document.createElement("img");b.type="button";b.setAttribute("aria-label",`그림 ${n+1} 글자 고르기`);
+  i.src="/img/"+p.id;i.alt="";i.loading="lazy";b.append(i);return b}))};
+document.addEventListener("focusin",e=>{if(field(e.target))strip(e.target)});document.addEventListener("input",e=>{if(field(e.target))strip(e.target)});
 // Enter: 목록·할 일·번호 목록 항목에서 줄을 바꾸면 다음 항목 표시를 잇는다. 번호는 하나 올리고 뒤 번호를 다시 매긴다. 할 일은 빈 상자로 잇는다.
 // 글이 없는 빈 항목에서 Enter 면 목록을 끝낸다(안쪽 항목은 한 단계 내어 쓰고, 맨 바깥이면 표시를 지운다).
 // 글쇠가 아니라 줄이 바뀐 뒤(input 의 insertLineBreak)에 고친다. 한글을 조합하던 중의 Enter 와 폰 글쇠판도 같은 길로 온다. 코드 울타리와 수식 안은 그대로 둔다
@@ -376,7 +443,7 @@ document.addEventListener("paste",e=>{if(e.defaultPrevented)return;const ta=e.ta
 const copy=async t=>{try{await navigator.clipboard.writeText(t);return true}catch{}
  const x=document.createElement("textarea"),was=document.activeElement;x.value=t;x.readOnly=true;x.style.position="fixed";x.style.top="0";x.style.opacity="0";document.body.append(x);x.select();
  let ok=false;try{ok=document.execCommand("copy")}catch{}x.remove();was?.focus?.();return ok};
-const deck=root=>{if(!root?.querySelectorAll)return;for(const pre of root.matches?.(".md pre")?[root]:root.querySelectorAll(".md pre")){if(pre.parentElement?.matches(".cbox"))continue;
+const deck=root=>{if(!root?.querySelectorAll)return;for(const g of root.querySelectorAll('.val.md img[src^="/img/"]')){g.tabIndex=0;g.setAttribute("role","button")}for(const pre of root.matches?.(".md pre")?[root]:root.querySelectorAll(".md pre")){if(pre.parentElement?.matches(".cbox"))continue;
  const w=document.createElement("div"),b=document.createElement("button");w.className="cbox";b.type="button";b.className="cpy";b.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>';b.setAttribute("aria-label","코드 복사");
  pre.replaceWith(w);w.append(pre,b)}};
 // 시험의 가짜 DOM 은 지켜볼 수 있는 Node 가 아니라 건너뛴다
