@@ -259,13 +259,13 @@ document.addEventListener("focusin",e=>{const ta=e.target;if(!field(ta)||ta.bar?
  f.addEventListener("submit",()=>{v.hidden=true;ta.hidden=false;b.textContent="미리보기";b.setAttribute("aria-pressed","false")})});
 // 터치 화면에서는 상자(13px) 둘레 44px 안을 눌러도 상자를 누른 것으로 본다. 링크나 단추가 아닌 자리를 눌렀을 때만이고, 가장 가까운 상자 하나를 누른다
 const TOUCH=matchMedia("(pointer:coarse),(max-width:1199px)");
-document.addEventListener("click",e=>{const va=TOUCH.matches&&e.target?.closest?.(".val.md");if(!va||e.target.closest("a,summary,button,input"))return;
+document.addEventListener("click",e=>{const va=!bon&&TOUCH.matches&&e.target?.closest?.(".val.md");if(!va||e.target.closest("a,summary,button,input"))return;
  const far=b=>{const r=b.getBoundingClientRect();return Math.max(Math.abs(e.clientX-r.left-r.width/2),Math.abs(e.clientY-r.top-r.height/2))};
  const b=[...va.querySelectorAll("li.task>input[data-line]:not([disabled])")].sort((x,y)=>far(x)-far(y))[0];
  if(!b||far(b)>22)return;e.preventDefault();e.stopPropagation();b.click()},true);
 // 노트 본문의 할 일 상자. 상자가 원문 줄 번호(data-line)를 들고 있다. 그 줄의 [ ]/[x] 만 바꿔 본문 칸으로 저장한다.
 // 화면에서 줄이 원문과 맞지 않으면 덮어쓰지 않고 새로 받는다
-document.addEventListener("click",e=>{const b=e.target?.closest?.("input[data-line]");if(!b||!b.closest(".val.md"))return;e.stopPropagation();
+document.addEventListener("click",e=>{const b=e.target?.closest?.("input[data-line]");if(bon||!b||!b.closest(".val.md"))return;e.stopPropagation();
  const ta=b.closest(".val")?.nextElementSibling;if(!ta?.matches?.("textarea[name=body]")||ta.sending||ta.locked||b.disabled){e.preventDefault();return}
  const ls=ta.value.split("\n"),n=+b.dataset.line,m=/^([ \t]*[-*+][ \t]+\[)([ xX])\]/.exec(ls[n]??"");
  if(!m||(m[2]!==" ")===b.checked){e.preventDefault();return location.reload()}
@@ -328,7 +328,7 @@ const imOpen=img=>{const got=picOf(img);if(!got)return zoom(img);imShut();const{
 // 고르개는 시험의 가짜 DOM 도 읽는 모양만 쓴다(속성 고르개는 실제 화면에서만 도는 길에 둔다)
 const mdPic=t=>t?.matches?.("img")&&/^\/img\/\d+$/.test(t.getAttribute("src")||"")&&t.closest(".md")?t:null;
 // 메뉴가 떠 있을 때 본문의 다른 자리를 누르면 메뉴만 닫는다(고치는 칸이 열리지 않게 그 누름은 삼킨다)
-document.addEventListener("click",e=>{if(im?.box.contains(e.target))return;const img=mdPic(e.target),was=im?.img;imShut();
+document.addEventListener("click",e=>{if(im?.box.contains(e.target))return;const img=bon?null:mdPic(e.target),was=im?.img;imShut();
  if(!img||img===was){if(was&&e.target?.closest?.(".val")){e.preventDefault();e.stopPropagation()}return}
  e.preventDefault();e.stopPropagation();imOpen(img)},true);
 document.addEventListener("keydown",e=>{if(im&&e.key==="Escape"){e.preventDefault();e.stopPropagation();return imShut()}
@@ -345,12 +345,14 @@ const strip=ta=>{const bar=ta.bar;if(!bar?.isConnected||ta.closest("form.log,for
   i.src="/img/"+p.id;i.alt="";i.loading="lazy";b.append(i);return b}))};
 document.addEventListener("focusin",e=>{if(field(e.target))strip(e.target)});document.addEventListener("input",e=>{if(field(e.target))strip(e.target)});
 // 블록 손잡이(2026-12-14). 고칠 수 있는 노트 본문(.val.md, 바로 뒤가 본문 칸)의 맨 바깥 블록(원문 줄 data-l)마다 왼쪽에 손잡이를 둔다.
-// 마우스 기기에만 단다(손가락으로 글 첫머리를 누르면 브라우저가 가까운 손잡이를 누른 것으로 바꿔 쓰는 칸이 안 열린다. 터치 판은 따로 만든다).
+// 손잡이는 마우스 기기에만 단다(손가락으로 글 첫머리를 누르면 브라우저가 가까운 손잡이를 누른 것으로 바꿔 쓰는 칸이 안 열린다).
+// 터치 기기(2026-12-15)에는 문서형 본문(.docbody: 노트, 원고 글) 위에 「블록 옮기기」 단추(.btog)만 둔다. 켠 동안(body.bon)에만 블록을 누르면 누른 자리에 같은 창이 뜨고,
+// 그동안 본문 누름은 쓰는 칸, 할 일 상자, 그림 창, 링크로 가지 않는다. 끄면(단추나 창의 「옮기기 끝」) 지금처럼 누른 자리에서 쓰는 칸이 열린다.
 // 누르면 위로, 아래로, 복제, 지우기, 종류 바꾸기(글, 제목, 할 일, 목록) 창이 뜨고, 끌어서 옮긴다. 본문은 마크다운 그대로다.
 // 블록의 줄 묶음만 바꿔 본문 칸으로 저장한다(할 일 상자와 같은 길, 판 번호 검사 그대로). 원래 이웃이던 블록 사이의 빈 줄은 그대로 두고,
 // 새로 이웃이 된 블록 사이에는 빈 줄 하나를 둔다(목록 항목끼리는 붙인다). 그래야 옮긴 블록이 이웃 문단에 붙지 않는다. 줄이 원문과 맞지 않으면 덮어쓰지 않고 새로 받는다
 const BLEAD=/^([ \t]*)(#{1,6}[ \t]+|[-*+][ \t]+\[[ xX]\][ \t]+|[-*+][ \t]+|\d{1,9}[.)][ \t]+)?/;
-const BACTS=[["up","위로"],["down","아래로"],["dup","복제"],["del","지우기"],["t:","글로 바꾸기"],["t:## ","제목으로 바꾸기"],["t:- [ ] ","할 일로 바꾸기"],["t:- ","목록으로 바꾸기"]];
+const BACTS=[["up","위로"],["down","아래로"],["dup","복제"],["del","지우기"],["t:","글로 바꾸기"],["t:## ","제목으로 바꾸기"],["t:- [ ] ","할 일로 바꾸기"],["t:- ","목록으로 바꾸기"],["off","옮기기 끝"]];
 // 블록은 맨 바깥 것만이다(본문 바로 아래, 맨 바깥 목록의 항목). 안쪽 항목(서버가 여기에도 data-l 을 단다)은 손잡이가 없고 부모 항목의 줄 묶음에 들어 같이 움직인다
 const BSEL=":scope>[data-l],:scope>ul>[data-l],:scope>ol>[data-l]",BDEF=/^\[\^([^\]\s]+)\]:/;
 // 블록 뒤에 붙은 각주 정의 줄(`[^이름]: 설명`, 본문에서 부르는 것)은 그 블록의 것이 아니다. 손잡이 없는 묶음(d)으로 따로 두어 앞 블록을 옮기거나 지워도 제자리에 남긴다.
@@ -377,24 +379,33 @@ const bplace=va=>{const w=va.querySelector(":scope>.bhs");if(!w||va.hidden)retur
  w.querySelectorAll(".bhb").forEach((h,i)=>{if(bs[i])h.style.top=bs[i].getBoundingClientRect().top-r.top-va.clientTop+"px"})};
 const bwatch=typeof ResizeObserver==="function"?new ResizeObserver(es=>{for(const e of es)bplace(e.target)}):null;
 const bfine=()=>{try{return!matchMedia("(pointer:coarse)").matches}catch{return false}};
-const bhang=root=>{if(!root?.querySelectorAll||!bfine())return;for(const va of root.matches?.(".val.md")?[root]:root.querySelectorAll(".val.md")){
+const bhang=root=>{if(!root?.querySelectorAll)return;const fine=bfine();for(const va of root.matches?.(".val.md")?[root]:root.querySelectorAll(".val.md")){
  if(!va.nextElementSibling?.matches?.("textarea[name=body]")||va.querySelector(":scope>.bhs"))continue;const n=va.querySelectorAll(BSEL).length;if(!n)continue;
+ if(!fine){if(va.parentElement?.matches?.(".docbody")&&!va.previousElementSibling?.matches?.(".btog")){const b=document.createElement("button");b.type="button";b.className="btog";va.before(b);btog(bon)}continue}
+ // 터치로 그렸다가 마우스로 바뀐 뒤(태블릿에 마우스를 붙임) 다시 그리면 앞의 단추를 걷는다
+ if(va.previousElementSibling?.matches?.(".btog")){va.previousElementSibling.remove();if(bon)btog(false)}
  const w=document.createElement("div");w.className="bhs";
  for(let i=0;i<n;i++){const h=document.createElement("button");h.type="button";h.className="bhb";h.dataset.n=i;h.setAttribute("aria-label","블록 메뉴");h.setAttribute("aria-haspopup","menu");h.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-grip-vertical"/></svg>';w.append(h)}
  va.append(w);bplace(va);bwatch?.observe(va)}};
-let bm=null,bst=null,drag=null;
+let bm=null,bst=null,drag=null,bon=false;
 const bshut=()=>{bst?.h.setAttribute("aria-expanded","false");bst=null;if(bm)bm.hidden=true};
-const bopen=h=>{const va=h.closest(".val.md"),n=+h.dataset.n,b=va.querySelectorAll(BSEL)[n];if(!b)return;
+const btog=on=>{bon=on;bshut();document.body.classList.toggle("bon",on);for(const b of document.querySelectorAll(".btog")){b.setAttribute("aria-pressed",String(on));b.textContent=on?"옮기기 끝":"블록 옮기기"}};
+// h 는 손잡이, 터치에서는 블록 자신이다(at 은 창을 둘 자리: 옆은 누른 자리, 위아래는 블록 밖. 아래가 모자라면 블록 위)
+const bopen=(h,n=+h.dataset.n,at)=>{const va=h.closest(".val.md"),b=va.querySelectorAll(BSEL)[n];if(!b)return;
  if(!bm){bm=document.createElement("ul");bm.id="bmenu";bm.className="cmenu";bm.setAttribute("role","menu");bm.hidden=true;
   for(const[k,t]of BACTS){const li=document.createElement("li");li.dataset.k=k;li.textContent=t;li.className="bmi";li.setAttribute("role","menuitem");li.tabIndex=0;bm.append(li)}document.body.append(bm)}
  const text=/^(P|H[1-6]|LI)$/.test(b.tagName),last=va.querySelectorAll(BSEL).length-1;
- for(const li of bm.children){const k=li.dataset.k;li.hidden=(k.startsWith("t:")&&!text)||(k==="up"&&!n)||(k==="down"&&n===last);if(k==="del"){li.textContent="지우기";delete li.dataset.sure}}
- bshut();bst={va,n,h};h.setAttribute("aria-expanded","true");bm.hidden=false;const r=h.getBoundingClientRect(),w=bm.offsetWidth,mh=bm.offsetHeight;
- bm.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+"px";bm.style.top=(r.bottom+mh+8>innerHeight&&r.top-mh-4>0?r.top-mh-4:r.bottom+4)+"px";bm.querySelector("li:not([hidden])")?.focus()};
+ for(const li of bm.children){const k=li.dataset.k;li.hidden=(k.startsWith("t:")&&!text)||(k==="up"&&!n)||(k==="down"&&n===last)||(k==="off"&&!bon);if(k==="del"){li.textContent="지우기";delete li.dataset.sure}}
+ bshut();bst={va,n,h};h.setAttribute("aria-expanded","true");bm.hidden=false;const r=at||h.getBoundingClientRect(),w=bm.offsetWidth,mh=bm.offsetHeight;
+ bm.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+"px";bm.style.top=Math.max(8,Math.min(r.bottom+mh+8>innerHeight&&r.top-mh-4>0?r.top-mh-4:r.bottom+4,innerHeight-mh-8))+"px";bm.querySelector("li:not([hidden])")?.focus()};
 // 지우기는 한 번 더 눌러야 지운다(확인창 대신)
-const bpick=li=>{if(!bst||!li)return;const k=li.dataset.k;if(k==="del"&&!li.dataset.sure){li.dataset.sure=1;li.textContent="한 번 더 누르면 지워요";return}const{va,n}=bst;bshut();bact(va,n,k)};
+const bpick=li=>{if(!bst||!li)return;const k=li.dataset.k;if(k==="del"&&!li.dataset.sure){li.dataset.sure=1;li.textContent="한 번 더 누르면 지워요";return}const{va,n}=bst;bshut();if(k==="off")return btog(false);bact(va,n,k)};
 document.addEventListener("click",e=>{const h=e.target?.closest?.(".bhb"),li=e.target?.closest?.(".bmi");
  if(li){e.preventDefault();e.stopPropagation();return bpick(li)}
+ if(e.target?.closest?.(".btog")){e.preventDefault();e.stopPropagation();return btog(!bon)}
+ const pv=bon&&e.target?.closest?.(".val.md");
+ if(pv&&pv.nextElementSibling?.matches?.("textarea[name=body]")){e.preventDefault();e.stopImmediatePropagation();const bs=[...pv.querySelectorAll(BSEL)],n=bs.findIndex(b=>b.contains(e.target));
+  return n<0||bst?.h===bs[n]?bshut():bopen(bs[n],n,(r=>({left:e.clientX,top:r.top,bottom:r.bottom}))(bs[n].getBoundingClientRect()))}
  if(h){e.preventDefault();e.stopPropagation();if(h.dragged)return void(h.dragged=false);return bst?.h===h?bshut():bopen(h)}
  if(e.target?.closest?.(".bhs"))return e.stopPropagation();if(bst)bshut()},true);
 document.addEventListener("keydown",e=>{if(!bst)return;if(e.key==="Escape"){e.preventDefault();e.stopPropagation();const h=bst.h;bshut();return h.focus()}

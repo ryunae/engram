@@ -89,6 +89,13 @@ body:not(.kb) .fbar{padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (hover:hover){.val.md:hover .bhb{opacity:.45}.val.md:hover .bhb:hover{opacity:1}}
 @media (max-width:1199px){.bhb{left:-2px;width:.6em}.bhb>.i{width:12px;height:12px}}
 .bhl{position:absolute;left:0;width:100vw;max-width:var(--entry-w);height:2px;margin-top:-1px;background:var(--action);pointer-events:none}
+/* 터치 기기의 「블록 옮기기」 단추(2026-12-15). 본문 위 오른쪽에 두어 글 첫머리 누름을 가리지 않는다. 켠 동안 누를 수 있는 블록에 점선을 두른다 */
+.btog{display:block;margin:0 0 var(--sp-2) auto;padding:0 var(--sp-3);border:1px solid var(--line-2);border-radius:var(--r-s);background:none;color:var(--text-3);font-size:var(--fs-s)}
+.btog[aria-pressed=true]{border-color:var(--action);color:var(--action)}
+/* 쓰는 칸이 열린 동안에는 자리만 남긴다(없애면 누른 줄이 그만큼 올라간다) */
+.btog:has(+.val[hidden]){visibility:hidden}
+body.bon .val.md:has(+textarea[name=body]) :is(.val.md>[data-l],.val.md>ul>[data-l],.val.md>ol>[data-l]){outline:1px dashed var(--line-2);outline-offset:2px;border-radius:var(--r-s)}
+body.bon .val.md [data-l][aria-expanded=true]{outline:2px solid var(--action)}
 #bmenu{max-height:none}
 #bmenu li[hidden]{display:none}
 #bmenu li:focus-visible{outline:0;background:var(--fill-2)}
