@@ -189,6 +189,11 @@ fn block_handle_moves_copies_deletes_and_retypes() {
         p.wait_for("(m => !!m && !m.hidden)(document.querySelector('#bmenu'))");
         let m = p.eval(MENU);
         a.eq(m["inside"].clone(), json!(true), format!("터치 {pick}: 창이 화면 안에 있다"));
+        if n == 1 {
+            let clear =
+                format!("document.querySelector('#bmenu').getBoundingClientRect().top >= {}.getBoundingClientRect().bottom", block(n));
+            a.eq(p.eval(&clear), json!(true), "아래에 자리가 있으면 창이 고른 블록을 가리지 않는다");
+        }
         a.eq(p.eval(BODY_HIDDEN), json!(true), "켠 동안에는 블록을 눌러도 쓰는 칸이 열리지 않는다");
         a.eq(p.eval("document.documentElement.scrollWidth === innerWidth"), json!(true), "창이 떠도 화면이 옆으로 밀리지 않는다");
         let item = format!("[...document.querySelectorAll('#bmenu li:not([hidden])')].find(l => l.textContent === {pick:?})");
@@ -217,6 +222,17 @@ fn block_handle_moves_copies_deletes_and_retypes() {
     let at = center(&mut p, &block(0));
     tap_at(&mut p, 18.0, at.1);
     p.wait_shown("form.iedit textarea[name=body]");
+    // 터치로 그린 뒤 마우스 기기로 바뀌어 본문을 다시 그리면 단추를 걷고 손잡이를 단다(둘이 같이 보이지 않는다)
+    p.goto("http://engram.test/item/42");
+    p.wait_shown(".btog");
+    p.tap(".btog");
+    p.call("Emulation.setTouchEmulationEnabled", json!({"enabled": false}));
+    p.call("Emulation.setDeviceMetricsOverride", json!({"width": 390, "height": 760, "deviceScaleFactor": 1, "mobile": false}));
+    p.wait_for("!matchMedia('(pointer:coarse)').matches");
+    p.eval("(v => v.replaceWith(v.cloneNode(true)))(document.querySelector('.val.md'))");
+    p.wait_for("document.querySelectorAll('.val.md .bhs .bhb').length > 0");
+    a.eq(json!(p.count(".btog")), json!(0), "마우스로 바뀌면 단추가 남지 않는다");
+    a.eq(p.eval("document.body.classList.contains('bon')"), json!(false), "켜 둔 것도 꺼진다");
     a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
     a.check(&mut c, "터치 기기 블록 옮기기 단추");
 }

@@ -382,13 +382,15 @@ const bfine=()=>{try{return!matchMedia("(pointer:coarse)").matches}catch{return 
 const bhang=root=>{if(!root?.querySelectorAll)return;const fine=bfine();for(const va of root.matches?.(".val.md")?[root]:root.querySelectorAll(".val.md")){
  if(!va.nextElementSibling?.matches?.("textarea[name=body]")||va.querySelector(":scope>.bhs"))continue;const n=va.querySelectorAll(BSEL).length;if(!n)continue;
  if(!fine){if(va.parentElement?.matches?.(".docbody")&&!va.previousElementSibling?.matches?.(".btog")){const b=document.createElement("button");b.type="button";b.className="btog";va.before(b);btog(bon)}continue}
+ // 터치로 그렸다가 마우스로 바뀐 뒤(태블릿에 마우스를 붙임) 다시 그리면 앞의 단추를 걷는다
+ if(va.previousElementSibling?.matches?.(".btog")){va.previousElementSibling.remove();if(bon)btog(false)}
  const w=document.createElement("div");w.className="bhs";
  for(let i=0;i<n;i++){const h=document.createElement("button");h.type="button";h.className="bhb";h.dataset.n=i;h.setAttribute("aria-label","블록 메뉴");h.setAttribute("aria-haspopup","menu");h.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-grip-vertical"/></svg>';w.append(h)}
  va.append(w);bplace(va);bwatch?.observe(va)}};
 let bm=null,bst=null,drag=null,bon=false;
 const bshut=()=>{bst?.h.setAttribute("aria-expanded","false");bst=null;if(bm)bm.hidden=true};
 const btog=on=>{bon=on;bshut();document.body.classList.toggle("bon",on);for(const b of document.querySelectorAll(".btog")){b.setAttribute("aria-pressed",String(on));b.textContent=on?"옮기기 끝":"블록 옮기기"}};
-// h 는 손잡이, 터치에서는 블록 자신이다(at 은 누른 자리)
+// h 는 손잡이, 터치에서는 블록 자신이다(at 은 창을 둘 자리: 옆은 누른 자리, 위아래는 블록 밖. 아래가 모자라면 블록 위)
 const bopen=(h,n=+h.dataset.n,at)=>{const va=h.closest(".val.md"),b=va.querySelectorAll(BSEL)[n];if(!b)return;
  if(!bm){bm=document.createElement("ul");bm.id="bmenu";bm.className="cmenu";bm.setAttribute("role","menu");bm.hidden=true;
   for(const[k,t]of BACTS){const li=document.createElement("li");li.dataset.k=k;li.textContent=t;li.className="bmi";li.setAttribute("role","menuitem");li.tabIndex=0;bm.append(li)}document.body.append(bm)}
@@ -403,7 +405,7 @@ document.addEventListener("click",e=>{const h=e.target?.closest?.(".bhb"),li=e.t
  if(e.target?.closest?.(".btog")){e.preventDefault();e.stopPropagation();return btog(!bon)}
  const pv=bon&&e.target?.closest?.(".val.md");
  if(pv&&pv.nextElementSibling?.matches?.("textarea[name=body]")){e.preventDefault();e.stopImmediatePropagation();const bs=[...pv.querySelectorAll(BSEL)],n=bs.findIndex(b=>b.contains(e.target));
-  return n<0||bst?.h===bs[n]?bshut():bopen(bs[n],n,{left:e.clientX,top:e.clientY,bottom:e.clientY})}
+  return n<0||bst?.h===bs[n]?bshut():bopen(bs[n],n,(r=>({left:e.clientX,top:r.top,bottom:r.bottom}))(bs[n].getBoundingClientRect()))}
  if(h){e.preventDefault();e.stopPropagation();if(h.dragged)return void(h.dragged=false);return bst?.h===h?bshut():bopen(h)}
  if(e.target?.closest?.(".bhs"))return e.stopPropagation();if(bst)bshut()},true);
 document.addEventListener("keydown",e=>{if(!bst)return;if(e.key==="Escape"){e.preventDefault();e.stopPropagation();const h=bst.h;bshut();return h.focus()}
