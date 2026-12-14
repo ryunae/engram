@@ -12,7 +12,7 @@ AS $function$
                  (select count(*) from share.images g where g.link_id = l.id) as images,
                  l.token, l.views, l.refreshed_at,
                  case when l.kind = 'read' then (select i.version > l.item_version from core.items i where i.id = l.item_id) end as stale,
-                 l.kind, l.closed_at, f.fields, f.received,
+                 l.kind, l.closed_at, f.fields, f.type, f.received,
                  case when f.link_id is not null then (select count(*) from share.rows r where r.link_id = l.id) end as pending
             from share.links l left join share.forms f on f.link_id = l.id
            where p_item_id is null or l.item_id = p_item_id

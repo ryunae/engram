@@ -9,7 +9,7 @@ AS $function$
   select coalesce(jsonb_agg(jsonb_build_object(
            'id', l.id, 'item_id', l.item_id, 'kind', l.kind, 'created_at', l.created_at, 'expires_at', l.expires_at,
            'expired', l.expires_at is not null and l.expires_at <= now(), 'closed_at', l.closed_at,
-           'fields', f.fields, 'received', f.received, 'max_rows', f.max_rows,
+           'fields', f.fields, 'type', f.type, 'received', f.received, 'max_rows', f.max_rows,
            'rows', (select coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'vals', r.vals, 'received_at', r.received_at) order by r.id), '[]')
                       from share.rows r where r.link_id = l.id)) order by l.created_at, l.id), '[]')
     from share.links l join share.forms f on f.link_id = l.id

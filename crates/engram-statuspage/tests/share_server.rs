@@ -187,6 +187,7 @@ fn share_role_reaches_only_three_functions() {
         format!("select share.accept('h', 1, 'user', {link}, null, 1)"),
         format!("select share.form_create('h', 1, 'user', 1, '{TOKEN}', 7, '[]'::jsonb)"),
         "select share.comment_open('h', 1, 'user', 1)".to_owned(),
+        format!("select share.form_create_for_type('h', 1, 'user', 1, '{TOKEN}', 7, '독서')"),
         "select share.close('h', 1, 'user', 1)".to_owned(),
         "select share.list(null)".to_owned(),
         "select share.revoke('h', 1, 'user', 1)".to_owned(),

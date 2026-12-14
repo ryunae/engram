@@ -250,7 +250,8 @@ fn form_link_collects_rows_under_the_note() {
             "/item/42" => Answer::html(&item, ""),
             "/share/act" if r.method == "POST" => {
                 let got = r.json();
-                if got["op"] != "rows" && got["op"] != "list" {
+                // 읽기만 하는 동작(받은 줄, 목록, 받을 곳에 채울 틀 목록)은 보낸 동작으로 세지 않는다
+                if got["op"] != "rows" && got["op"] != "list" && got["op"] != "types" {
                     sent.borrow_mut().push(got.clone());
                 }
                 let gone = |ids: &Value| rows.borrow_mut().retain(|r| !ids.as_array().unwrap().contains(&r["id"]));
@@ -467,4 +468,123 @@ fn notes_share_panel_waits_for_the_public_address() {
     a.eq(p.visible(".panel.share .sgot"), false, "링크 칸은 숨긴 채");
     shot(&mut p, "share-360-nopublic");
     a.check(&mut c, "바깥 주소 없음");
+}
+
+/// 틀로 받기(2026-12-15). 받는 링크의 「받을 곳」을 틀로 고르면 칸 줄 대신 그 틀로 받을 질문이 보이고, 만들 때 칸 대신 틀 이름을 보낸다.
+/// 받은 줄 함의 단추는 「항목으로 넣기」이고 판 번호를 보내지 않는다. 틀에 안 맞아 남은 줄은 표시한다. 폭 390(폰)과 1280 에서 잰다.
+#[test]
+fn form_link_for_a_type_makes_items() {
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": "안내"}));
+    let item = Web::start(board().set("/item?id=42", note).set("/links?id=42", no_links())).body("/item/42");
+    let mut c = Checks::new("browser_share.rs");
+    let mut b = common::browser();
+    for (view, at, touch) in [(View::new(390, 844).phone(), "390", true), (View::new(1280, 800), "1280", false)] {
+        let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+        let link: RefCell<Value> = RefCell::new(Value::Null);
+        let rows: RefCell<Vec<Value>> = RefCell::new(vec![
+            json!({"id": 1, "vals": ["코스모스", "칼 세이건", "719"], "received_at": "2026-12-15T10:00:00+09:00"}),
+            json!({"id": 2, "vals": ["주소가 아주 긴 책 https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "아무개", ""], "received_at": "2026-12-15T10:01:00+09:00"}),
+        ]);
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/item/42" => Answer::html(&item, ""),
+            "/share/act" if r.method == "POST" => {
+                let got = r.json();
+                if !["rows", "list", "types"].contains(&got["op"].as_str().unwrap_or("")) {
+                    sent.borrow_mut().push(got.clone());
+                }
+                match got["op"].as_str().unwrap_or("") {
+                    "types" => Answer::json(200, &json!({"ok": true, "list": [{"name": "독서", "fields": ["저자", "쪽수"]}, {"name": "이름이 아주 긴 틀 하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉 열", "fields": []}]})),
+                    "form" => {
+                        *link.borrow_mut() = json!({"id": 5, "item_id": 42, "kind": "form", "type": got["type"], "created_at": "2026-12-14T15:30:00+09:00",
+                            "expires_at": "2026-12-21T15:30:00+09:00", "expired": false, "closed_at": null, "images": 0,
+                            "fields": [{"name": "제목", "format": "text"}, {"name": "저자", "format": "text"}, {"name": "쪽수", "format": "number"}], "received": 2, "max_rows": 200});
+                        Answer::json(200, &json!({"ok": true, "id": 5, "path": "/s/x", "url": "https://share.example:8443/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde", "expires_at": "2026-12-21T15:30:00+09:00"}))
+                    }
+                    "rows" | "list" => {
+                        let mut l = link.borrow().clone();
+                        if l.is_null() {
+                            return Answer::json(200, &json!({"ok": true, "list": [], "public": true}));
+                        }
+                        l["rows"] = json!(rows.borrow().clone());
+                        Answer::json(200, &json!({"ok": true, "list": [l], "public": true}))
+                    }
+                    // 1번 줄은 항목이 되고 2번 줄은 틀에 안 맞아 남는다
+                    "accept" => {
+                        rows.borrow_mut().retain(|r| r["id"] != 1);
+                        Answer::json(200, &json!({"ok": true, "accepted": 1, "held": [], "failed": [2]}))
+                    }
+                    _ => Answer::json(400, &json!({"error": "bad_request"})),
+                }
+            }
+            _ => Answer::Abort,
+        });
+        p.call("Emulation.setTimezoneOverride", json!({"timezoneId": "Asia/Seoul"}));
+        p.goto("https://engram.test/item/42");
+        p.wait_shown("details.dmenu summary");
+        let mut a = Asserts::default();
+        let pick = |p: &mut Page<'_>, sel: &str, v: &str| {
+            p.eval(&format!("(() => {{ const x = document.querySelector('{sel}'); x.value = '{v}'; x.dispatchEvent(new Event('change', {{bubbles: true}})); }})()"));
+        };
+        let tap = |p: &mut Page<'_>, sel: &str| {
+            p.eval(&format!("document.querySelector('{sel}').scrollIntoView({{block: 'center'}})"));
+            p.click(sel);
+        };
+        p.click("details.dmenu summary");
+        p.wait_shown("details.dmenu button.shr");
+        p.click("details.dmenu button.shr");
+        p.wait_shown(".panel.share button.smake");
+        pick(&mut p, ".panel.share select[name=kind]", "form");
+        p.wait_for("document.querySelectorAll('.panel.share select[name=stype] option').length === 3");
+        a.eq(p.visible(".panel.share .sflds"), true, format!("{at}: 처음은 이 노트의 표(칸 줄이 보인다)"));
+        // 긴 이름의 틀을 골라도 넘치지 않는다
+        pick(&mut p, ".panel.share select[name=stype]", "이름이 아주 긴 틀 하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉 열");
+        let look = p.eval(LOOK);
+        a.eq(json!([look["wide"], look["inside"]]), json!([true, true]), format!("{at}: 긴 틀 이름에도 넘치지 않는다"));
+        pick(&mut p, ".panel.share select[name=stype]", "독서");
+        a.eq(
+            json!([p.visible(".panel.share .sflds"), p.visible(".panel.share .sfadd")]),
+            json!([false, false]),
+            format!("{at}: 틀을 고르면 칸 줄이 숨는다"),
+        );
+        a.ok(
+            p.text(".panel.share .stq").starts_with("질문: 제목, 저자, 쪽수."),
+            format!("{at}: 받을 질문: {}", p.text(".panel.share .stq")),
+        );
+        let look = p.eval(LOOK);
+        a.eq(json!([look["wide"], look["inside"]]), json!([true, true]), format!("{at}: 공유 칸이 화면 안"));
+        if touch {
+            a.ok(look["low"].as_i64().unwrap_or(0) >= 44, format!("{at}: 누르는 곳 44px 이상 {}", look["low"]));
+        }
+        shot(&mut p, &format!("sharetype-{at}-pick"));
+        tap(&mut p, ".panel.share button.smake");
+        p.wait_shown(".ibx");
+        a.ok(p.text(".panel.share .slist li b").starts_with("받는 링크 | 틀 독서 | "), format!("{at}: 목록에 틀 이름"));
+        a.eq(p.text(".ibx .ihead .m"), "받는 링크 | 틀 독서 | 12/21 15:30까지 | 2줄 받음 | 열림".to_owned(), format!("{at}: 함의 머리 줄"));
+        a.eq(p.text(".ibx .iput"), "모두 항목으로 넣기".to_owned(), format!("{at}: 단추 이름"));
+        tap(&mut p, ".ibx tr[data-row=\"1\"] input");
+        a.eq(p.text(".ibx .iput"), "고른 1줄 항목으로 넣기".to_owned(), format!("{at}: 고르면 단추 이름이 바뀐다"));
+        tap(&mut p, ".ibx tr[data-row=\"1\"] input");
+        tap(&mut p, ".ibx .iput");
+        p.wait_for("document.querySelectorAll('.ibx tbody tr').length === 1 && /항목으로 넣었어요/.test(document.querySelector('.ibx .said').textContent)");
+        a.eq(
+            p.text(".ibx .said"),
+            "1줄을 '독서' 항목으로 넣었어요. 1줄은 틀의 칸에 맞지 않아 넣지 못했어요. 값을 확인한 뒤 버려 주세요.".to_owned(),
+            format!("{at}: 넣은 줄과 남은 줄"),
+        );
+        a.eq(p.count(".ibx tr.held[data-row=\"2\"]"), 1, format!("{at}: 남은 줄에 표시"));
+        p.eval("document.querySelector('.ibx').scrollIntoView({block: 'center'})");
+        let look = p.eval(INBOX_LOOK);
+        a.eq(json!([look["wide"], look["inside"], look["reach"]]), json!([true, true, true]), format!("{at}: 받은 줄 함이 화면 안"));
+        if touch {
+            a.ok(look["low"].as_i64().unwrap_or(0) >= 44, format!("{at}: 함의 단추 44px 이상 {}", look["low"]));
+        }
+        shot(&mut p, &format!("sharetype-{at}-inbox"));
+        a.eq(
+            json!(sent.borrow().clone()),
+            json!([{"op": "form", "item": 42, "days": 7, "type": "독서"}, {"op": "accept", "link": 5}]),
+            format!("{at}: 칸 대신 틀 이름을 보내고, 넣을 때 판 번호는 보내지 않는다"),
+        );
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 틀로 받는 링크"));
+    }
 }
