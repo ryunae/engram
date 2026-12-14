@@ -157,3 +157,123 @@ fn block_handle_moves_copies_deletes_and_retypes() {
     a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
     a.check(&mut c, "터치 기기에는 블록 손잡이 없음");
 }
+
+/// `n` 번 손잡이를 눌러 창에서 `pick` 을 고른다(지우기는 두 번 누른다)
+fn choose(p: &mut Page<'_>, n: usize, pick: &str) {
+    p.wait_for("document.querySelectorAll('.val.md .bhs .bhb').length > 0");
+    let at = center(p, &format!("document.querySelectorAll('.val.md .bhs .bhb')[{n}]"));
+    p.click_at(at.0, at.1);
+    p.wait_for("(m => !!m && !m.hidden)(document.querySelector('#bmenu'))");
+    let item = format!("[...document.querySelectorAll('#bmenu li:not([hidden])')].find(l => l.textContent === {pick:?})");
+    let at = center(p, &item);
+    p.click_at(at.0, at.1);
+    if pick == "지우기" {
+        let at = center(p, "document.querySelector('#bmenu li[data-k=del]')");
+        p.click_at(at.0, at.1);
+    }
+}
+
+/// 안쪽 목록 항목은 손잡이 없이 부모 항목과 같이 움직이고, 블록 뒤의 각주 정의는 앞 블록을 옮기거나 지워도 제자리에 남는다
+#[test]
+fn block_handle_keeps_nested_items_and_footnote_definitions_whole() {
+    const NESTED: &str = "- 하나\n  - 둘\n- 셋\n\n가[^a]\n\n[^a]: 설명\n\n끝";
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": NESTED}));
+    let html = Web::start(board().set("/item?id=42", note).set("/links?id=42", no_links())).body("/item/42");
+    let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+    let mut c = Checks::new("browser_block_handle.rs");
+    let mut b = common::browser();
+    for (view, name) in
+        [(View::new(1280, 800), "데스크톱 안쪽 항목과 각주 정의"), (View::new(390, 760), "좁은 창 390px 안쪽 항목과 각주 정의")]
+    {
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/item/42" => Answer::html(&html, ""),
+            "/edit" if r.method == "POST" => {
+                let got = r.json();
+                sent.borrow_mut().push(got.clone());
+                Answer::json(200, &json!({"ok": true, "item": {"id": 42, "version": 2, "body": got["body"].clone()}}))
+            }
+            "/edit" => Answer::json(200, &json!({"ok": true})),
+            _ => Answer::Abort,
+        });
+        let mut a = Asserts::default();
+        // 블록: 0 하나(안쪽 둘 포함), 1 셋, 2 가, 3 끝. 각주 정의 줄은 블록이 아니다
+        let cases = [
+            (0, "아래로", "- 셋\n- 하나\n  - 둘\n\n가[^a]\n\n[^a]: 설명\n\n끝"),
+            (0, "지우기", "- 셋\n\n가[^a]\n\n[^a]: 설명\n\n끝"),
+            (0, "복제", "- 하나\n  - 둘\n- 하나\n  - 둘\n- 셋\n\n가[^a]\n\n[^a]: 설명\n\n끝"),
+            (2, "지우기", "- 하나\n  - 둘\n- 셋\n\n[^a]: 설명\n\n끝"),
+            (2, "위로", "- 하나\n  - 둘\n\n가[^a]\n\n- 셋\n\n[^a]: 설명\n\n끝"),
+            (3, "위로", "- 하나\n  - 둘\n- 셋\n\n끝\n\n가[^a]\n\n[^a]: 설명"),
+        ];
+        for (n, pick, want) in cases {
+            p.goto("http://engram.test/item/42");
+            p.wait_shown(".val.md [data-l]");
+            p.wait_for("document.querySelectorAll('.val.md .bhs .bhb').length > 0");
+            if n == 0 && pick == "아래로" {
+                let s = p.eval(
+                    r#"(() => { const va = document.querySelector('.val.md'), hs = [...va.querySelectorAll('.bhs .bhb')],
+  bs = [...va.querySelectorAll(':scope>[data-l],:scope>ul>[data-l]')];
+  return {n: hs.length, all: va.querySelectorAll('[data-l]').length, page: document.documentElement.scrollWidth, w: innerWidth,
+    inside: hs.every(h => { const r = h.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.width > 0 && r.top >= 0 && r.bottom <= innerHeight; }),
+    lined: hs.every((h, i) => Math.abs(h.getBoundingClientRect().top - bs[i].getBoundingClientRect().top) <= 2)}; })()"#,
+                );
+                a.eq(s["all"].clone(), json!(5), "안쪽 항목에도 줄 번호는 있다");
+                a.eq(s["n"].clone(), json!(4), "손잡이는 맨 바깥 블록에만");
+                a.eq(s["inside"].clone(), json!(true), "손잡이가 화면 안에 있다");
+                a.eq(s["lined"].clone(), json!(true), "손잡이가 제 블록 첫 줄 높이에 있다");
+                a.eq(s["page"].clone(), s["w"].clone(), "화면이 옆으로 밀리지 않는다");
+            }
+            sent.borrow_mut().clear();
+            choose(&mut p, n, pick);
+            p.until("저장 요청", |_| !sent.borrow().is_empty());
+            a.eq(sent.borrow()[0]["body"].clone(), json!(want), format!("{n}번 블록 {pick}"));
+        }
+        a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
+        a.check(&mut c, name);
+    }
+}
+
+/// 저장이 실패해도 손잡이가 잠긴 채로 남지 않는다. 「취소」로 글을 되돌리면 다시 쓸 수 있다
+#[test]
+fn block_handle_works_again_after_a_failed_save() {
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": BODY}));
+    let html = Web::start(board().set("/item?id=42", note).set("/links?id=42", no_links())).body("/item/42");
+    let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+    let mut c = Checks::new("browser_block_handle.rs");
+    let mut b = common::browser();
+    let mut p = b.page(View::new(1280, 800), |r: &Req| match r.pathname() {
+        "/item/42" => Answer::html(&html, ""),
+        "/edit" if r.method == "POST" => {
+            let got = r.json();
+            sent.borrow_mut().push(got.clone());
+            match sent.borrow().len() {
+                1 => Answer::json(500, &json!({"error": "db_error"})),
+                _ => Answer::json(200, &json!({"ok": true, "item": {"id": 42, "version": 2, "body": got["body"].clone()}})),
+            }
+        }
+        "/edit" => Answer::json(200, &json!({"ok": true})),
+        _ => Answer::Abort,
+    });
+    let mut a = Asserts::default();
+    p.goto("http://engram.test/item/42");
+    p.wait_shown(".val.md [data-l]");
+    choose(&mut p, 1, "아래로");
+    p.until("실패하는 저장 요청", |_| sent.borrow().len() == 1);
+    p.wait_shown("form.iedit button[data-cell=back]");
+    // 저장 안 된 글이 칸에 남아 있는 동안에는 화면과 글이 달라 손잡이가 보내지 않는다
+    choose(&mut p, 1, "아래로");
+    p.idle(300);
+    a.eq(json!(sent.borrow().len()), json!(1), "저장 안 된 글 위에 또 보내지 않는다");
+    let at = center(&mut p, "document.querySelector('form.iedit button[data-cell=back]')");
+    p.click_at(at.0, at.1);
+    p.wait_for("(t => t.value === t.defaultValue)(document.querySelector('form.iedit textarea[name=body]'))");
+    choose(&mut p, 5, "위로");
+    p.until("취소 뒤 저장 요청", |_| sent.borrow().len() == 2);
+    a.eq(
+        sent.borrow()[1]["body"].clone(),
+        json!("# 장보기\n\n첫 문단\n둘째 줄\n\n- 사과\n- 배\n\n끝 문단\n\n## 메모"),
+        "실패 뒤에도 손잡이가 움직인다",
+    );
+    a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
+    a.check(&mut c, "저장 실패 뒤 블록 손잡이");
+}

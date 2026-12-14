@@ -277,34 +277,43 @@ document.addEventListener("click",e=>{const b=e.target?.closest?.("input[data-li
 // 새로 이웃이 된 블록 사이에는 빈 줄 하나를 둔다(목록 항목끼리는 붙인다). 그래야 옮긴 블록이 이웃 문단에 붙지 않는다. 줄이 원문과 맞지 않으면 덮어쓰지 않고 새로 받는다
 const BLEAD=/^([ \t]*)(#{1,6}[ \t]+|[-*+][ \t]+\[[ xX]\][ \t]+|[-*+][ \t]+|\d{1,9}[.)][ \t]+)?/;
 const BACTS=[["up","위로"],["down","아래로"],["dup","복제"],["del","지우기"],["t:","글로 바꾸기"],["t:## ","제목으로 바꾸기"],["t:- [ ] ","할 일로 바꾸기"],["t:- ","목록으로 바꾸기"]];
-const bact=(va,n,k,to)=>{const ta=va.nextElementSibling;if(!ta||ta.sending||ta.locked||va.bhsBusy)return;
- const bs=[...va.querySelectorAll("[data-l]")],ls=ta.value.split("\n"),at=bs.map(b=>+b.dataset.l);
+// 블록은 맨 바깥 것만이다(본문 바로 아래, 맨 바깥 목록의 항목). 안쪽 항목(서버가 여기에도 data-l 을 단다)은 손잡이가 없고 부모 항목의 줄 묶음에 들어 같이 움직인다
+const BSEL=":scope>[data-l],:scope>ul>[data-l],:scope>ol>[data-l]",BDEF=/^\[\^([^\]\s]+)\]:/;
+// 블록 뒤에 붙은 각주 정의 줄(`[^이름]: 설명`, 본문에서 부르는 것)은 그 블록의 것이 아니다. 손잡이 없는 묶음(d)으로 따로 두어 앞 블록을 옮기거나 지워도 제자리에 남긴다.
+// 저장이 실패해 화면이 본문 칸의 글과 달라졌으면(va.bhsSrc 는 화면이 그려진 글) 건드리지 않는다. 칸 아래 「다시 저장 / 취소」로 풀리고, 취소했는데도 다르면(다른 곳에서 바뀜) 새로 받는다
+const bact=(va,n,k,to)=>{const ta=va.nextElementSibling;if(!ta||ta.sending||ta.locked)return;
+ if(va.bhsSrc!=null&&ta.value!==va.bhsSrc)return ta.value===ta.defaultValue?location.reload():void 0;
+ const bs=[...va.querySelectorAll(BSEL)],ls=ta.value.split("\n"),at=bs.map(b=>+b.dataset.l);
  if(!bs[n]||at.some((x,i)=>!(x<ls.length)||(i&&x<=at[i-1])))return location.reload();
- let its=at.map((s,i)=>{const seg=ls.slice(s,at[i+1]??ls.length);let e=seg.length;while(e>1&&!seg[e-1].trim())e--;return{c:seg.slice(0,e),g:seg.slice(e),li:bs[i].tagName==="LI",o:i}});
- const gs=its.map(x=>x.g),me=its[n];
- if(k==="up"||k==="down"||k==="to"){const j=k==="up"?n-1:k==="down"?n+1:to;if(j<0||j>=its.length||j===n)return;its.splice(n,1);its.splice(j,0,me)}
- else if(k==="dup"){its.splice(n+1,0,{...me,o:NaN})}
- else if(k==="del"){its.splice(n,1)}
- else if(k.startsWith("t:")){const m=BLEAD.exec(me.c[0]),pre=k.slice(2);its[n]={c:[m[1]+pre+me.c[0].slice(m[0].length),...me.c.slice(1)],li:pre[0]==="-",o:NaN}}
+ // ponytail: 부름은 글자 그대로 찾는다(서버는 코드 글 안과 탈출한 부름을 뺀다). 어긋나면 부르지 않는 정의 줄이 앞 문단에서 떨어져 제자리에 남을 뿐이다
+ const def=i=>{const m=BDEF.exec(ls[i]);return!!m&&ls.some(l=>!BDEF.test(l)&&l.includes("[^"+m[1]+"]"))&&!fenced(ls,i)};
+ let its=[];at.forEach((s,i)=>{const seg=ls.slice(s,at[i+1]??ls.length);let e=seg.length;while(e>1&&(!seg[e-1].trim()||def(s+e-1)))e--;
+  let d=e;while(d<seg.length&&!seg[d].trim())d++;let f=seg.length;while(f>d&&!seg[f-1].trim())f--;
+  its.push({c:seg.slice(0,e),g:seg.slice(e,d),li:bs[i].tagName==="LI"});if(d<f)its.push({c:seg.slice(d,f),g:seg.slice(f),d:1})});
+ its.forEach((x,i)=>x.o=i);const gs=its.map(x=>x.g),bk=()=>its.filter(x=>!x.d),me=bk()[n],i=its.indexOf(me);
+ if(k==="up"||k==="down"||k==="to"){const j=k==="up"?n-1:k==="down"?n+1:to;if(j<0||j>=bs.length||j===n)return;its.splice(i,1);const r=bk();its.splice(j<r.length?its.indexOf(r[j]):its.indexOf(r[j-1])+1,0,me)}
+ else if(k==="dup"){its.splice(i+1,0,{...me,o:NaN})}
+ else if(k==="del"){its.splice(i,1)}
+ else if(k.startsWith("t:")){const m=BLEAD.exec(me.c[0]),pre=k.slice(2);its[i]={c:[m[1]+pre+me.c[0].slice(m[0].length),...me.c.slice(1)],li:pre[0]==="-",o:NaN}}
  else return;
  const out=ls.slice(0,at[0]);its.forEach((x,i)=>{const nx=its[i+1];out.push(...x.c,...(nx?x.o+1===nx.o?gs[x.o]:x.li&&nx.li?[]:[""]:gs[gs.length-1]))});
- const v=out.join("\n");if(v===ta.value)return;va.bhsBusy=true;ta.value=v;ta.dispatchEvent(new Event("engram:commit",{bubbles:true}))};
+ const v=out.join("\n");if(v===ta.value)return;va.bhsSrc=ta.value;ta.value=v;ta.dispatchEvent(new Event("engram:commit",{bubbles:true}))};
 // 손잡이 줄 세우기. 본문 크기가 바뀌면(그림이 늦게 뜨거나 창 폭이 바뀌면) 다시 잰다
-const bplace=va=>{const w=va.querySelector(":scope>.bhs");if(!w||va.hidden)return;const r=va.getBoundingClientRect(),bs=va.querySelectorAll("[data-l]");
+const bplace=va=>{const w=va.querySelector(":scope>.bhs");if(!w||va.hidden)return;const r=va.getBoundingClientRect(),bs=va.querySelectorAll(BSEL);
  w.querySelectorAll(".bhb").forEach((h,i)=>{if(bs[i])h.style.top=bs[i].getBoundingClientRect().top-r.top-va.clientTop+"px"})};
 const bwatch=typeof ResizeObserver==="function"?new ResizeObserver(es=>{for(const e of es)bplace(e.target)}):null;
 const bfine=()=>{try{return!matchMedia("(pointer:coarse)").matches}catch{return false}};
 const bhang=root=>{if(!root?.querySelectorAll||!bfine())return;for(const va of root.matches?.(".val.md")?[root]:root.querySelectorAll(".val.md")){
- if(!va.nextElementSibling?.matches?.("textarea[name=body]")||va.querySelector(":scope>.bhs"))continue;const n=va.querySelectorAll("[data-l]").length;if(!n)continue;
+ if(!va.nextElementSibling?.matches?.("textarea[name=body]")||va.querySelector(":scope>.bhs"))continue;const n=va.querySelectorAll(BSEL).length;if(!n)continue;
  const w=document.createElement("div");w.className="bhs";
  for(let i=0;i<n;i++){const h=document.createElement("button");h.type="button";h.className="bhb";h.dataset.n=i;h.setAttribute("aria-label","블록 메뉴");h.setAttribute("aria-haspopup","menu");h.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-grip-vertical"/></svg>';w.append(h)}
  va.append(w);bplace(va);bwatch?.observe(va)}};
 let bm=null,bst=null,drag=null;
 const bshut=()=>{bst?.h.setAttribute("aria-expanded","false");bst=null;if(bm)bm.hidden=true};
-const bopen=h=>{const va=h.closest(".val.md"),n=+h.dataset.n,b=va.querySelectorAll("[data-l]")[n];if(!b)return;
+const bopen=h=>{const va=h.closest(".val.md"),n=+h.dataset.n,b=va.querySelectorAll(BSEL)[n];if(!b)return;
  if(!bm){bm=document.createElement("ul");bm.id="bmenu";bm.className="cmenu";bm.setAttribute("role","menu");bm.hidden=true;
   for(const[k,t]of BACTS){const li=document.createElement("li");li.dataset.k=k;li.textContent=t;li.className="bmi";li.setAttribute("role","menuitem");li.tabIndex=0;bm.append(li)}document.body.append(bm)}
- const text=/^(P|H[1-6]|LI)$/.test(b.tagName),last=va.querySelectorAll("[data-l]").length-1;
+ const text=/^(P|H[1-6]|LI)$/.test(b.tagName),last=va.querySelectorAll(BSEL).length-1;
  for(const li of bm.children){const k=li.dataset.k;li.hidden=(k.startsWith("t:")&&!text)||(k==="up"&&!n)||(k==="down"&&n===last);if(k==="del"){li.textContent="지우기";delete li.dataset.sure}}
  bshut();bst={va,n,h};h.setAttribute("aria-expanded","true");bm.hidden=false;const r=h.getBoundingClientRect(),w=bm.offsetWidth,mh=bm.offsetHeight;
  bm.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+"px";bm.style.top=(r.bottom+mh+8>innerHeight&&r.top-mh-4>0?r.top-mh-4:r.bottom+4)+"px";bm.querySelector("li:not([hidden])")?.focus()};
@@ -321,7 +330,7 @@ addEventListener("resize",bshut);addEventListener("scroll",e=>{if(bst&&!bm.conta
 // 손잡이를 끌면 놓을 자리에 줄(.bhl)을 보이고, 놓으면 그 자리로 옮긴다
 document.addEventListener("pointerdown",e=>{const h=e.target?.closest?.(".bhb");if(!h||e.pointerType!=="mouse"||e.button)return;drag={h,va:h.closest(".val.md"),y:e.clientY,on:false,to:-1};try{h.setPointerCapture(e.pointerId)}catch{}});
 document.addEventListener("pointermove",e=>{if(!drag)return;if(!drag.on){if(Math.abs(e.clientY-drag.y)<5)return;drag.on=true;bshut();drag.line=document.createElement("div");drag.line.className="bhl";drag.va.querySelector(":scope>.bhs").append(drag.line)}
- const bs=[...drag.va.querySelectorAll("[data-l]")],rs=bs.map(b=>b.getBoundingClientRect()),p=rs.filter(r=>r.top+r.height/2<e.clientY).length,r=drag.va.getBoundingClientRect();
+ const bs=[...drag.va.querySelectorAll(BSEL)],rs=bs.map(b=>b.getBoundingClientRect()),p=rs.filter(r=>r.top+r.height/2<e.clientY).length,r=drag.va.getBoundingClientRect();
  drag.to=p;drag.line.style.top=(p<rs.length?rs[p].top:rs[rs.length-1].bottom)-r.top-drag.va.clientTop+"px"});
 const bdrop=e=>{const d=drag;drag=null;if(!d?.on)return;d.line.remove();d.h.dragged=true;setTimeout(()=>{d.h.dragged=false},0);const n=+d.h.dataset.n;if(e.type==="pointerup"&&d.to>=0)bact(d.va,n,"to",d.to>n?d.to-1:d.to)};
 document.addEventListener("pointerup",bdrop);document.addEventListener("pointercancel",bdrop);
