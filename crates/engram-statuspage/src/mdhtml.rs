@@ -1364,14 +1364,18 @@ fn tone(name: &str) -> (&'static str, &'static str) {
 /// `stats` 숫자 칸(목록 한 줄이 칸 하나, 굵은 글이 큰 숫자), `cols` 단 나누기(`---` 줄에서 단이 갈린다),
 /// `cards` 카드 묶음(목록 한 줄이 카드 하나), `steps` 진행 순서(번호 목록이 이어진 단계).
 /// `board`·`gallery` 는 안쪽의 표 하나를 다르게 보여 준다([`board_html`], [`gallery_html`]). 글에 남는 것은 표 그대로다.
+/// `type` 은 틀 항목 표가 들어갈 자리다([`type_slot`]). 글에 남는 것은 틀 이름과 고른 것뿐이고 줄은 틀 항목이 정본이다.
 fn layout(name: &str) -> Option<&'static str> {
-    ["stats", "cols", "cards", "steps", "board", "gallery"].into_iter().find(|k| name.eq_ignore_ascii_case(k))
+    ["stats", "cols", "cards", "steps", "board", "gallery", "type"].into_iter().find(|k| name.eq_ignore_ascii_case(k))
 }
 
 /// 배치 상자(`div.bx.bx-<종류>`). 제목은 적었을 때만 나온다. 접기 표시(`-`·`+`)는 보지 않는다.
 fn layout_html(kind: &str, title: &str, body: &[String], wiki: Wiki<'_>, depth: usize, end: Option<&str>) -> String {
     if let ("board" | "gallery", Some(rows)) = (kind, only_table(body, depth + 1)) {
         return if kind == "board" { board_html(title, &rows, wiki) } else { gallery_html(title, &rows, wiki) };
+    }
+    if kind == "type" && !title.is_empty() {
+        return type_slot(title, body);
     }
     let title = if title.is_empty() {
         String::new()
@@ -1391,6 +1395,13 @@ fn layout_html(kind: &str, title: &str, body: &[String], wiki: Wiki<'_>, depth: 
         blocks_html(body, wiki, depth + 1, None, end, false, None)
     };
     format!("<div class=\"bx bx-{kind}\">{title}{inner}</div>")
+}
+
+/// 틀 항목 표 자리(`> [!type] 틀 이름`). 제목이 틀 이름이고 안쪽 줄은 고른 것(`찾기: 말` 같은 줄)이다. 둘 다 글자 그대로 낸다.
+/// 항목 화면이 이 자리를 표로 바꾼다(`pages::type_embed`). 표를 읽을 수 없는 곳(공유 화면, 미리보기)에서는 이 글이 그대로 보인다.
+fn type_slot(name: &str, body: &[String]) -> String {
+    let lines: String = body.iter().map(|l| py::strip(l)).filter(|l| !l.is_empty()).map(|l| format!("<p>{}</p>", e(l))).collect();
+    format!("<div class=\"bx bx-type\"><p class=\"co-t\">{}</p>{lines}</div>", e(name))
 }
 
 /// 안쪽이 표 하나뿐이면 그 표의 줄들(첫 줄이 머리). 아니면 `None`(보통 글로 그린다).

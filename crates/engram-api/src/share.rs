@@ -4,6 +4,7 @@
 //! 공개 쪽(링크를 연 사람)은 이 API 를 거치지 않는다. 따로 도는 공유 서버가 `share.view`·`share.image`·`share.submit` 만 부른다.
 //! 받는 링크(097): 만들기 `POST /share/form`, 받은 줄 `GET /shares/rows`, 표에 넣기 `POST /share/accept`,
 //! 버리기 `POST /share/discard`, 마감 `POST /share/close`. 받은 줄이 노트로 넘어가는 길은 `share_accept` 하나다.
+//! 읽는 링크 끝의 의견 칸: 켜기 `POST /share/comments`. 받기·받은 줄·표에 넣기·버리기·끄기(마감)는 받는 링크의 것을 그대로 쓴다.
 
 use std::io::Read;
 
@@ -104,14 +105,21 @@ fn sift(rows: &[Value], want: Option<&[i64]>) -> (Vec<i64>, Vec<Value>) {
 
 impl App {
     /// 노트 `item` 의 받는 링크를 만든다. `fields` 는 칸 정의 `[{name, format, options, required}]`(검사는 `share.form_create`).
+    /// `fields` 대신 `type`(틀 이름)을 주면 질문이 그 틀의 칸이 되고 받은 줄은 그 틀의 항목이 된다(`share.form_create_for_type`).
     /// 답은 `share_new` 와 같이 `token`·`path` 가 붙는다. `token` 은 목록(`shares`)에도 다시 나온다.
     pub async fn share_form_new(&self, d: D) -> R {
         let w = self.owner(&d)?;
         let item = need_int(&d, "item")?;
         let days = days_of(&d)?.map_or("null".to_owned(), |n| n.to_string());
-        let Some(fields @ Value::List(_)) = d.get("fields") else { return Err(bad("fields 가 없음")) };
         let token = fresh_token()?;
-        let sql = format!("select share.form_create({w}, {item}, '{token}', {days}, {})", jsonb(fields));
+        // `type` 이 있으면 틀로 받는 링크다. 칸 정의는 DB 가 그 틀의 칸에서 뜬다(`fields` 는 받지 않는다)
+        let sql = match (d.get("type"), d.get("fields")) {
+            (Some(Value::Str(t)), None) if !t.is_empty() && t.chars().count() <= 200 => {
+                format!("select share.form_create_for_type({w}, {item}, '{token}', {days}, {})", engram_core::pg::lit_str(t))
+            }
+            (None, Some(fields @ Value::List(_))) => format!("select share.form_create({w}, {item}, '{token}', {days}, {})", jsonb(fields)),
+            _ => return Err(bad("fields 나 type 가운데 하나")),
+        };
         let Value::Dict(mut m) = self.sj(&sql).await? else { return Err(Fail::Crash("TypeError: share.form_create")) };
         m.insert("path".to_owned(), Value::str(format!("/s/{token}")));
         m.insert("token".to_owned(), Value::str(token));
@@ -128,12 +136,15 @@ impl App {
     }
 
     /// 받은 줄을 노트의 표에 넣는다. `{link, version, rows?}`. `rows` 가 없으면 그 링크의 받은 줄 전부.
+    /// 틀로 받는 링크면 줄마다 그 틀의 항목을 만든다. 이때 `version` 은 없어도 되고, 틀에 안 맞아 남은 줄 번호가 `failed` 로 온다.
     /// 요청 본문의 비밀값 거르개는 받은 줄을 못 본다(줄은 DB 에 있다). 그래서 넣을 줄을 먼저 읽어 같은 규칙을 돌리고,
     /// 걸리지 않은 줄 번호만 `share.accept` 에 넘긴다. 걸린 줄은 함에 남고 답의 `held`(`[{id, rule}]`)로 알린다.
     /// 읽은 뒤에 들어온 줄은 번호를 넘기지 않았으니 들어가지 않는다.
     pub async fn share_accept(&self, d: D) -> R {
         let w = self.owner(&d)?;
-        let (link, version) = (need_int(&d, "link")?, need_int(&d, "version")?);
+        let link = need_int(&d, "link")?;
+        // 판 번호는 노트의 표에 넣을 때만 쓴다. 없으면 `share.accept` 가 그 경우를 거절한다
+        let version = if d.contains_key("version") { need_int(&d, "version")?.to_string() } else { "null".to_owned() };
         let want = row_ids(&d)?;
         let boxes = self.sj(&format!("select share.inbox(null, {link})")).await?;
         let first = match &boxes {
@@ -166,6 +177,12 @@ impl App {
     pub async fn share_close(&self, d: D) -> R {
         let w = self.owner(&d)?;
         self.sj(&format!("select share.close({w}, {})", need_int(&d, "id")?)).await
+    }
+
+    /// 읽는 링크 끝에 의견 칸을 켠다(껐던 링크면 다시 연다). `{id, open}`. 끄기는 `share_close` 다.
+    pub async fn share_comments(&self, d: D) -> R {
+        let w = self.owner(&d)?;
+        self.sj(&format!("select share.comment_open({w}, {})", need_int(&d, "id")?)).await
     }
 
     /// 노트 `item` 의 공유 링크를 만든다. `{id, item_id, title, created_at, expires_at, images, token, path}`.

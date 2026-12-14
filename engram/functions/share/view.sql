@@ -2,6 +2,7 @@
 -- 공개 쪽 DB 역할은 표를 못 읽으니 소유자 권한으로 돈다(security definer). 내부 번호(노트 id)는 내주지 않는다.
 -- 읽을 때마다 열어 본 횟수(views)를 하나 올린다. 누가 열었는지는 남기지 않는다.
 -- 받는 링크(kind form)면 칸 정의 fields 와 지금 받는지(open: 마감 전이고 받을 줄이 남음)를 같이 준다. 받은 줄은 내주지 않는다.
+-- 의견 칸을 켠 읽는 링크도 fields(「의견」 한 칸)와 open 이 붙는다. 켜지 않은 읽는 링크에는 두 칸이 없다.
 CREATE OR REPLACE FUNCTION share.view(p_sha_hex text)
  RETURNS jsonb
  LANGUAGE sql

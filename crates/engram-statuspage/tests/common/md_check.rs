@@ -69,7 +69,7 @@ const CHARREFS: [&str; 1] = ["x27"];
 const RAW_TEXT: [&str; 7] = ["script", "style", "xmp", "iframe", "noembed", "noframes", "plaintext"];
 const RCDATA: [&str; 2] = ["textarea", "title"];
 /// 변환기가 내는 태그 글 중 고정된 것. `<` 와 `>` 사이다.
-const FIXED: [&str; 67] = [
+const FIXED: [&str; 68] = [
     "div",
     "span",
     "div class=\"bx bx-board\"",
@@ -80,6 +80,7 @@ const FIXED: [&str; 67] = [
     "div class=\"bx bx-cols\"",
     "div class=\"bx bx-cards\"",
     "div class=\"bx bx-steps\"",
+    "div class=\"bx bx-type\"",
     "div class=\"bx-row\"",
     "p class=\"pics n1\"",
     "p class=\"pics n2\"",
@@ -140,7 +141,7 @@ const FIXED: [&str; 67] = [
 ];
 /// 배치 상자(mdhtml `layout_html`)와 표를 다르게 보기(`board_html`·`gallery_html`). 맨 `div` 는 단 나누기(`bx-row`)의 단 하나,
 /// 맨 `span` 과 `b` 는 보드·카드의 「머리 값」 줄과 줄기의 개수다.
-const BOXES: [&str; 9] = [
+const BOXES: [&str; 10] = [
     "bx bx-stats",
     "bx bx-cols",
     "bx bx-cards",
@@ -150,6 +151,7 @@ const BOXES: [&str; 9] = [
     "bx bx-gallery",
     "bx bx-cards bx-gallery",
     "bx-lane",
+    "bx bx-type",
 ];
 /// 알림 상자와 접는 문단의 색.
 const TONES: [&str; 4] = ["co co-note", "co co-tip", "co co-warn", "co co-danger"];

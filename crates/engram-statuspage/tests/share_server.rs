@@ -1,6 +1,7 @@
 //! 공유 링크 공개 쪽(`engram-share`)과 그 DB 역할(`engram/share-role.sql`). 시험 DB `rt_share_srv_*` 만 쓴다.
 //! S: 서버를 띄워 글·그림·모양·없는 링크·끝난 링크·끊은 링크와 응답 머리글을 본다. 서버는 시험 DB 에 앱 계정으로 붙는다.
 //! F: 받는 링크. DB 함수(받기·표에 넣기·한도)와, 서버를 띄워 폼 화면·보내기·거절을 본다.
+//! C: 읽는 링크 끝의 의견 칸. 켜기 전에는 못 넣고, 켜면 받는 링크와 같은 길·같은 한도로 받고, 닫으면 글만 남는다. 화면은 1280·390 에서 잰다.
 //! R: 역할 스크립트를 시험 DB 에 돌려, 그 역할이 세 함수만 부르고 표와 다른 스키마에는 못 닿는지 `set role` 로 본다.
 //!    확장이 public 에 둔 함수와 앱 계정이 share 에 새로 만든 함수도 못 부른다.
 //!    역할은 클러스터 전체라 이름을 `rt_share_<번호>` 로 짓고 끝나면 지운다. 로그인은 하지 않는다(접속 규칙이 기계마다 달라서).
@@ -185,6 +186,9 @@ fn share_role_reaches_only_three_functions() {
         "insert into share.rows (link_id, vals) values (1, '[]')".to_owned(),
         format!("select share.accept('h', 1, 'user', {link}, null, 1)"),
         format!("select share.form_create('h', 1, 'user', 1, '{TOKEN}', 7, '[]'::jsonb)"),
+        "select share.comment_open('h', 1, 'user', 1)".to_owned(),
+        format!("select share.form_create_for_type('h', 1, 'user', 1, '{TOKEN}', 7, '독서')"),
+        "select share.close('h', 1, 'user', 1)".to_owned(),
         "select share.list(null)".to_owned(),
         "select share.revoke('h', 1, 'user', 1)".to_owned(),
         format!("select share.create('h', 1, 'user', 1, '{OTHER}', 7)"),
@@ -515,4 +519,161 @@ fn share_server_takes_one_row_per_post() {
     assert!(closed.contains("마감했어요") && !closed.contains("<form"), "{closed}");
     assert!(!shut.header("Content-Security-Policy").unwrap().contains("form-action 'self'"));
     assert_eq!(db.scalar("select count(*) from share.rows").unwrap(), "10");
+}
+
+const SAY_LOOK: &str = r#"(() => {
+  const q = s => document.querySelector(s), r = e => e.getBoundingClientRect();
+  const say = q('.say'), ta = q('.say textarea'), btn = q('.say button'), md = q('.md');
+  return {wide: document.documentElement.scrollWidth <= innerWidth,
+    inside: [say, ta, btn, q('.say h2')].every(e => r(e).left >= -0.5 && r(e).right <= innerWidth + 0.5),
+    after: r(say).top >= r(md).bottom, tap: Math.round(Math.min(r(ta).height, r(btn).height)),
+    font: parseFloat(getComputedStyle(ta).fontSize), ta_w: Math.round(r(ta).width), col: Math.round(r(md).width),
+    scripts: document.scripts.length};
+})()"#;
+
+/// 읽는 링크 끝의 의견 칸. DB 함수로 길과 한도를 보고, 진짜 engram-share 를 띄워 보내기와 화면(1280·390)을 본다.
+#[test]
+fn read_link_takes_comments_at_the_end() {
+    use engram_testkit::browser::{Answer, Asserts, Reply, Req, View};
+    use serde_json::json;
+    let db = TestDb::migrated("share_say");
+    let tmp = Tmp::new("share_say");
+    let (h, ep) = (base().primary_host().to_owned(), base().epoch());
+    let (note, link) = shared_note(&db, TOKEN, "의견 받는 글", "7");
+    let ver = db.scalar(&format!("select version from core.items where id = {note}")).unwrap().parse::<i64>().unwrap();
+    let (_n, _v, form) = form_note(&db, OTHER, "");
+    let view =
+        || -> serde_json::Value { serde_json::from_str(&db.scalar(&format!("select share.view('{}')", sha(TOKEN))).unwrap()).unwrap() };
+    let call = |f: &str, id: i64| db.scalar(&format!("select share.{f}('{h}', {ep}, 'user', {id})"));
+
+    // ── 켜기 전: 칸이 없고 넣을 수도 없다. 닫을 것도 없다
+    assert!(view().get("fields").is_none() && view().get("open").is_none(), "{}", view());
+    assert!(submit(&db, TOKEN, json!(["몰래"])).is_null());
+    assert_eq!(call("close", link).unwrap(), format!(r#"{{"id": {link}, "closed": false}}"#));
+    // 받는 링크와 없는 링크에는 못 켠다
+    for id in [form, 999_999] {
+        let got = call("comment_open", id);
+        assert!(got.as_ref().is_err_and(|e| format!("{e:?}").contains("not_found")), "{got:?}");
+    }
+
+    // 끝난 링크에도 못 켠다(칸 정의가 생기지 않는다)
+    db.scalar(&format!(
+        "update share.links set created_at = now() - interval '9 days', expires_at = now() - interval '1 day' where id = {link}"
+    ))
+    .unwrap();
+    let got = call("comment_open", link);
+    assert!(got.as_ref().is_err_and(|e| format!("{e:?}").contains("not_found")), "{got:?}");
+    assert_eq!(db.scalar("select count(*) from share.forms f join share.links l on l.id = f.link_id where l.kind = 'read'").unwrap(), "0");
+    db.scalar(&format!("update share.links set expires_at = now() + interval '7 days' where id = {link}")).unwrap();
+
+    // ── 켜기: 「의견」 긴 글 한 칸. 글은 그대로 보인다
+    assert_eq!(call("comment_open", link).unwrap(), format!(r#"{{"id": {link}, "open": true}}"#));
+    call("comment_open", link).unwrap(); // 다시 눌러도 같다
+    let v = view();
+    assert_eq!((v["kind"].as_str(), v["open"].as_bool()), (Some("read"), Some(true)), "{v}");
+    assert_eq!(v["fields"], json!([{"name": "의견", "format": "longtext", "required": true}]));
+    assert!(v["body"].as_str().unwrap().contains("첫 줄"), "{v}");
+    // 값 검사는 받는 링크와 같다: 빈 글, 2,000자 넘는 글, 칸이 넘치는 것
+    for bad in [json!([""]), json!(["  \n "]), json!(["가".repeat(2001)]), json!(["a", "b"]), json!("a")] {
+        assert_eq!(submit(&db, TOKEN, bad.clone())["error"].as_str(), Some("bad"), "{bad}");
+    }
+
+    // ── 화면: 글 끝에 의견 칸. 1280·390 에서 넘치지 않는다. 스크립트는 없고 보내기는 이 서버로만 풀린다
+    let (_p, port) = start(&tmp, &db);
+    let path = format!("/s/{TOKEN}");
+    let r = get(port, &path);
+    let html = r.text();
+    assert!(html.contains("<article class=\"md\">") && html.contains("<section class=\"say\"><h2>의견 남기기</h2>"), "{html}");
+    assert!(html.contains("<textarea name=\"f0\" rows=\"4\" maxlength=\"2000\" required>") && !html.contains("<script"), "{html}");
+    assert!(r.header("Content-Security-Policy").unwrap().contains("form-action 'self'"));
+    let mut c = engram_testkit::Checks::new("share_server.rs");
+    let mut b = common::browser();
+    for (view, at) in [(View::new(1280, 800), "1280"), (View::new(390, 760).phone(), "390")] {
+        let mut p = b.page(view, |r: &Req| {
+            let got = get(port, r.pathname());
+            let kind = got.header("Content-Type").unwrap_or("text/plain").to_owned();
+            Answer::Reply(Reply::bytes(got.status, &kind, got.body))
+        });
+        p.goto(&format!("http://engram.test/s/{TOKEN}"));
+        p.wait_for("!!document.querySelector('.say button')");
+        let got = p.eval(SAY_LOOK);
+        let mut a = Asserts::default();
+        a.eq(got["wide"].clone(), json!(true), "가로로 넘치지 않는다");
+        a.eq(got["inside"].clone(), json!(true), "의견 칸이 화면 안");
+        a.eq(got["after"].clone(), json!(true), "의견 칸은 글 아래");
+        a.ok(got["tap"].as_i64().unwrap_or(0) >= 44, format!("누르는 곳 44px 이상 {}", got["tap"]));
+        a.ok(got["font"].as_f64().unwrap_or(0.0) >= 16.0, format!("칸 글자 16px 이상 {}", got["font"]));
+        a.ok(got["ta_w"].as_i64().unwrap_or(0) <= got["col"].as_i64().unwrap_or(0), format!("칸이 글 폭을 넘지 않는다 {got}"));
+        a.eq(got["scripts"].clone(), json!(0), "스크립트 없음");
+        a.check(&mut c, format!("{at}: 읽는 링크 끝 의견 칸"));
+        p.eval("document.querySelector('.say').scrollIntoView({block: 'center'})");
+        shot(&mut p, &format!("sharesay-{at}"));
+    }
+
+    // ── 보내기: 받는 링크와 같은 길. 다른 사이트는 거절, 받으면 303, 돌아간 화면에서 글로 돌아간다
+    let form_h = [("Content-Type", "application/x-www-form-urlencoded")];
+    let send = |body: &str, extra: &[(&str, &str)]| {
+        let hs: Vec<(&str, &str)> = form_h.iter().chain(extra).copied().collect();
+        http::request(port, "POST", &path, Some(body.as_bytes()), &hs)
+    };
+    assert_eq!(send("f0=x", &[("Sec-Fetch-Site", "cross-site")]).status, 403);
+    assert_eq!(send("f0=", &[]).status, 422);
+    assert_eq!(send(&format!("f0={}", "a".repeat(17 * 1024)), &[]).status, 413);
+    assert_eq!(db.scalar("select count(*) from share.rows").unwrap(), "0");
+    // 늦어요 | [[다른 노트]] @봇 ![그림](/img/1) <b>(줄 바꿈)둘째 줄
+    let evil = "f0=%EB%8A%A6%EC%96%B4%EC%9A%94+%7C+%5B%5B%EB%8B%A4%EB%A5%B8+%EB%85%B8%ED%8A%B8%5D%5D+%40%EB%B4%87+%21%5B%EA%B7%B8%EB%A6%BC%5D%28%2Fimg%2F1%29+%3Cb%3E%0D%0A%EB%91%98%EC%A7%B8+%EC%A4%84";
+    let r = send(evil, &[("Sec-Fetch-Site", "same-origin")]);
+    assert_eq!((r.status, r.header("Location")), (303, Some(format!("/s/{TOKEN}?sent").as_str())), "{}", r.text());
+    let sent = get(port, &format!("/s/{TOKEN}?sent")).text();
+    assert!(sent.contains("보냈어요") && sent.contains(&format!("href=\"/s/{TOKEN}\"")) && !sent.contains("늦어요"), "{sent}");
+    // 남이 보낸 의견은 글에 보이지 않고, 노트도 그대로다
+    assert!(!get(port, &path).text().contains("늦어요"));
+    assert_eq!(db.scalar(&format!("select version from core.items where id = {note}")).unwrap(), ver.to_string());
+
+    // ── 받은 줄 함과 표에 넣기: 받는 링크의 것 그대로. 힘을 뺀 한 칸짜리 표가 본문 끝에 생긴다
+    let inbox: serde_json::Value = serde_json::from_str(&db.scalar(&format!("select share.inbox({note}, null)")).unwrap()).unwrap();
+    assert_eq!((inbox[0]["kind"].as_str(), inbox[0]["rows"].as_array().unwrap().len()), (Some("read"), 1), "{inbox}");
+    let list: serde_json::Value = serde_json::from_str(&db.scalar(&format!("select share.list({note})")).unwrap()).unwrap();
+    assert_eq!((list[0]["kind"].as_str(), list[0]["received"].as_i64(), list[0]["pending"].as_i64()), (Some("read"), Some(1), Some(1)));
+    db.scalar(&format!("select share.accept('{h}', {ep}, 'user', {link}, null, {ver})")).unwrap();
+    let body = db.scalar(&format!("select replace(body, E'\\n', '⏎') from core.items where id = {note}")).unwrap();
+    let want = "| 1 | 2 |⏎⏎| 의견 |⏎| --- |⏎| 늦어요 \\| \\[\\[다른 노트\\]\\] \\@봇 \\!\\[그림\\](/img/1) \\<b> 둘째 줄 |";
+    assert!(body.ends_with(want), "{body}");
+    assert_eq!(db.scalar(&format!("select '바깥에서 받음' = any (tags) from core.items where id = {note}")).unwrap(), "t");
+    assert_eq!(db.scalar("select count(*) from share.rows").unwrap(), "0");
+    // 넣은 의견은 주인이 다시 내보내기 전에는 링크의 글에 없다
+    assert!(!view()["body"].as_str().unwrap().contains("늦어요"));
+
+    // ── 한도: 링크 하나 분당 10줄, 200줄
+    for i in 0..10 {
+        assert_eq!(submit(&db, TOKEN, json!([format!("의견 {i}")]))["ok"].as_bool(), Some(true), "{i}");
+    }
+    assert_eq!(send("f0=x", &[]).status, 429);
+    db.scalar(&format!(
+        "update share.rows set received_at = now() - interval '2 minutes'; update share.forms set received = 200 where link_id = {link}"
+    ))
+    .unwrap();
+    assert_eq!(submit(&db, TOKEN, json!(["넘침"]))["error"].as_str(), Some("full"));
+    db.scalar(&format!("update share.forms set received = 11 where link_id = {link}")).unwrap();
+
+    // ── 닫기: 의견 칸만 사라지고 글은 열려 있다. 받은 의견은 남는다. 다시 켜면 이어서 받는다
+    assert_eq!(call("close", link).unwrap(), format!(r#"{{"id": {link}, "closed": true}}"#));
+    assert_eq!(submit(&db, TOKEN, json!(["늦음"]))["error"].as_str(), Some("closed"));
+    assert_eq!(send("f0=x", &[]).status, 409);
+    let shut = get(port, &path);
+    assert!(shut.status == 200 && shut.text().contains("첫 줄") && !shut.text().contains("<form") && !shut.text().contains("의견 남기기"));
+    assert!(!shut.header("Content-Security-Policy").unwrap().contains("form-action 'self'"));
+    assert_eq!(db.scalar("select count(*) from share.rows").unwrap(), "10");
+    call("comment_open", link).unwrap();
+    assert_eq!(submit(&db, TOKEN, json!(["다시"]))["ok"].as_bool(), Some(true));
+    assert_eq!(db.scalar(&format!("select received from share.forms where link_id = {link}")).unwrap(), "12");
+    // 다시 내보내도 의견 칸과 받은 의견은 그대로다. 끊으면 함께 사라진다
+    db.scalar(&format!("select share.refresh('{h}', {ep}, 'user', {link})")).unwrap();
+    assert!(view()["open"].as_bool() == Some(true) && view()["body"].as_str().unwrap().contains("늦어요"));
+    db.scalar(&format!("select share.revoke('{h}', {ep}, 'user', {link})")).unwrap();
+    assert_eq!(
+        db.scalar(&format!("select count(*) from share.rows r join share.forms f using (link_id) where link_id = {link}")).unwrap(),
+        "0"
+    );
+    assert_eq!(get(port, &path).status, 404);
 }
