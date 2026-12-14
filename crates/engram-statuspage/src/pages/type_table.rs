@@ -13,10 +13,10 @@ use crate::v::{R, at, e, get, items, s_of, str_of};
 pub const TYPE_ROWS_MAX: usize = 1000;
 
 /// 주소의 `sort` 에서 제목 칸을 가리키는 말. 이름이 점 하나인 틀 칸이 있으면 그 칸으로는 정렬하지 못한다(제목으로 잰다).
-const TITLE: &str = ".";
+pub(super) const TITLE: &str = ".";
 
 /// 칸 값을 화면 글로. 여러 개 고르기는 쉼표로 잇고, 빈 값은 빈 글이다.
-fn shown(v: Option<&Value>) -> String {
+pub(super) fn shown(v: Option<&Value>) -> String {
     match v {
         None | Some(Value::Null) => String::new(),
         Some(Value::List(l)) => l.iter().map(str_of).collect::<Vec<_>>().join(", "),
@@ -27,7 +27,7 @@ fn shown(v: Option<&Value>) -> String {
 
 /// 빈 값은 늘 뒤로. 숫자 칸(`number`)만 숫자로 재고 나머지는 글자 차례로 잰다.
 /// 값을 보고 쌍마다 숫자인지 정하면 "10" < "1a" < "2" < "10" 처럼 차례가 돌아 `sort_by` 가 패닉한다.
-fn order(a: &str, b: &str, number: bool, desc: bool) -> Ordering {
+pub(super) fn order(a: &str, b: &str, number: bool, desc: bool) -> Ordering {
     match (a.is_empty(), b.is_empty()) {
         (true, true) => return Ordering::Equal,
         (true, false) => return Ordering::Greater,
@@ -64,7 +64,7 @@ fn href(name: &str, q: &str, sort: &str, desc: bool, n: usize) -> String {
 }
 
 /// 칸 하나의 입력. `label` 은 읽는 말(항목 제목과 칸 이름)이다. 연결 칸과 모르는 종류는 글로만 보인다.
-fn control(def: &Value, now: Option<&Value>, label: &str) -> R<String> {
+pub(super) fn control(def: &Value, now: Option<&Value>, label: &str) -> R<String> {
     let (name, format) = (e(s_of(at(def, "name")?)?), s_of(at(def, "format")?)?);
     let text = shown(now);
     let common = format!(r#"name="{name}" data-f="{format}" data-was="{}" aria-label="{}""#, e(&text), e(label));
