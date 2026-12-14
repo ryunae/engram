@@ -4,8 +4,10 @@
 
 use engram_core::json::Value;
 
-use super::type_table::{TITLE, control, href, order, shown};
-use super::{PAGE_ROWS, SAID};
+use engram_core::py::urlencode;
+
+use super::SAID;
+use super::type_table::{TITLE, control, order, shown};
 use crate::v::{R, at, e, get, items, s_of, str_of};
 
 /// 자리의 여는 태그 끝. 본문 글은 따옴표가 `&quot;` 로 나가므로 이 글은 mdhtml 의 `type_slot` 만 낸다(앞에 `data-l` 이 붙을 수 있다).
@@ -100,7 +102,13 @@ fn embed(data: &Value, s: &Slot) -> R<String> {
         let number = named(&s.sort).is_some_and(|d| get(d, "format").is_ok_and(|f| str_of(f) == "number"));
         list.sort_by(|a, b| order(&cell(a, sort), &cell(b, sort), number, s.desc));
     }
-    let full = e(&href(name, &s.q, sort, s.desc && !sort.is_empty(), PAGE_ROWS));
+    // 틀 항목 표(/types/items)의 주소 말(`type`, `q`, `sort`, `desc`)과 같다
+    let desc = if s.desc { "1" } else { "" };
+    let pairs: Vec<(&str, &str)> = [("type", name), ("q", s.q.as_str()), ("sort", sort), ("desc", desc)]
+        .into_iter()
+        .filter(|(k, v)| !v.is_empty() && (*k != "desc" || !sort.is_empty()))
+        .collect();
+    let full = e(&format!("/types/items?{}", urlencode(&pairs)));
     let head = format!(r#"{NAME}<a href="{full}">{}</a> <span>{}</span></p>"#, e(name), list.len());
     if list.is_empty() {
         let none =

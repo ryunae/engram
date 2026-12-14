@@ -45,7 +45,7 @@ pub(super) fn order(a: &str, b: &str, number: bool, desc: bool) -> Ordering {
     if desc { by.reverse() } else { by }
 }
 
-pub(super) fn href(name: &str, q: &str, sort: &str, desc: bool, n: usize) -> String {
+fn href(name: &str, q: &str, sort: &str, desc: bool, n: usize) -> String {
     let n = n.to_string();
     let mut pairs = vec![("type", name)];
     if !q.is_empty() {
