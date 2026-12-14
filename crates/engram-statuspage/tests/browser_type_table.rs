@@ -218,6 +218,71 @@ fn type_views_switch_between_table_board_cards_calendar() {
             a.ok(low >= 40, format!("{at} 보드: 누르는 곳 {low}px"));
         }
         shot(&mut p, &format!("views-{at}-board"));
+        // 끌어 옮기기(2026-12-15): 넓은 화면에서는 카드를 마우스로 끌어 다른 줄기에 놓으면 고르기와 같은 cell 을 보낸다. 폰은 끌 수 없고 고르기 그대로다
+        let lane_of = |v: &str| format!(".tboard .bx-lane[data-v='{v}']");
+        a.eq(
+            p.eval("[...document.querySelectorAll('.tboard .bx-lane')].map(l => l.dataset.v)"),
+            json!(["읽는 중", "다 읽음", ""]),
+            format!("{at}: 줄기에 놓을 값"),
+        );
+        a.eq(json!(p.visible(".tdrag")), json!(!phone), format!("{at}: 끌기 안내는 마우스 화면에만"));
+        if phone {
+            p.tap("li[data-id='11'] span");
+            a.eq(
+                p.eval("document.querySelector(\"li[data-id='11']\").draggable"),
+                json!(false),
+                format!("{at}: 손가락으로는 끌리지 않는다"),
+            );
+        } else {
+            let (from, to) = (p.rect("li[data-id='11'] span").center(), p.rect(&lane_of("다 읽음")).center());
+            p.mouse_move(from.0, from.1, 1);
+            p.mouse_down();
+            p.mouse_move(from.0 + 30.0, from.1 + 10.0, 4);
+            p.mouse_move(to.0, to.1, 8);
+            p.wait_for("!!document.querySelector('.tboard li.dragging') && document.querySelector(\".bx-lane[data-v='다 읽음']\").classList.contains('over')");
+            shot(&mut p, &format!("views-{at}-board-drag"));
+            p.eval("window.before = 1");
+            p.mouse_up();
+            p.wait_for("window.before === undefined && !!document.querySelector('.tboard li')");
+            a.eq(
+                json!(*sent.borrow()),
+                json!([{"op": "cell", "id": 11, "version": 4, "name": "state", "value": "다 읽음"}]),
+                format!("{at}: 끌어 놓으면 그 줄기 값으로 cell"),
+            );
+            a.eq(p.eval("document.activeElement?.closest('li')?.dataset.id"), json!("11"), format!("{at}: 옮긴 카드를 다시 잡는다"));
+            // 같은 줄기에 놓으면 아무것도 보내지 않는다
+            sent.borrow_mut().clear();
+            let home = p.rect(&lane_of("읽는 중")).center();
+            p.mouse_move(from.0, from.1, 1);
+            p.mouse_down();
+            p.mouse_move(from.0 + 30.0, from.1 + 10.0, 4);
+            p.mouse_move(home.0, home.1 + 40.0, 4);
+            p.wait_for("!!document.querySelector('.tboard li.dragging')");
+            p.mouse_up();
+            p.wait_for("!document.querySelector('.dragging, .over')");
+            a.eq(json!(*sent.borrow()), json!([]), format!("{at}: 제자리에 놓으면 안 보낸다"));
+            // 키보드: 카드 안에서 Alt+Shift+왼쪽이면 앞 줄기로(「없음」 → 「다 읽음」). 저장되면 그 카드의 고르기를 다시 잡는다
+            p.focus("li[data-id='13'] select");
+            p.eval("window.before = 1");
+            p.press("Alt+Shift+ArrowLeft");
+            p.wait_for("window.before === undefined && !!document.querySelector('.tboard li')");
+            a.eq(
+                json!(*sent.borrow()),
+                json!([{"op": "cell", "id": 13, "version": 1, "name": "state", "value": "다 읽음"}]),
+                format!("{at}: 키보드로 앞 줄기로"),
+            );
+            a.eq(
+                p.eval("document.activeElement?.closest('li')?.dataset.id"),
+                json!("13"),
+                format!("{at}: 옮긴 카드를 다시 잡는다(키보드)"),
+            );
+            // 끝 줄기에서 더 가면 아무 일도 없다
+            sent.borrow_mut().clear();
+            p.press("Alt+Shift+ArrowRight");
+            p.idle(100);
+            a.eq(json!(*sent.borrow()), json!([]), format!("{at}: 끝 줄기에서는 안 보낸다"));
+        }
+        sent.borrow_mut().clear();
         // 카드의 고르기를 바꾸면 cell 을 보내고 화면을 다시 읽는다(다시 읽으면 심어 둔 표시가 사라진다)
         p.eval("(() => { window.before = 1; const s = document.querySelector(\"li[data-id='12'] select[name=state]\"); s.value = '읽는 중'; s.dispatchEvent(new Event('change', {bubbles: true})); })()");
         p.wait_for("window.before === undefined && !!document.querySelector('.tboard li')");
@@ -443,4 +508,77 @@ fn type_table_adds_an_item_from_the_bottom_row() {
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
         a.check(&mut c, format!("{at}: 틀 항목 표의 새 항목 줄"));
     }
+}
+
+/// 보드에서 옮기기가 거절되면(2026-12-15): 카드와 고르기는 제자리로 돌아오고, 화면을 다시 읽지 않고, 왜 안 됐는지 보인다.
+/// 선택지에 없는 값의 줄기로 옮기다 거절되면 잠깐 넣었던 선택지도 남지 않는다. 다시 잡기 표시(tmove)도 남기지 않는다.
+#[test]
+fn board_move_refused_puts_the_card_back() {
+    let mut d = data();
+    d["items"][2] = json!({"id": 13, "kind": "note", "title": "덮은 책", "status": "active", "version": 1, "props": {"state": "버림"}});
+    let web = Web::start(
+        board()
+            .set("/types", json!([{"name": "독서", "kind": "note", "props": []}]))
+            .set("/type/items?type=%EB%8F%85%EC%84%9C&limit=1000", d),
+    );
+    let lanes = web.body("/types/items?type=%EB%8F%85%EC%84%9C&view=board");
+    let mut c = Checks::new("browser_type_table.rs");
+    let mut b = common::browser();
+    let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+    let mut p = b.page(View::new(1280, 800), |r: &Req| match r.pathname() {
+        "/types/items" => Answer::html(&lanes, ""),
+        "/edit" if r.method == "POST" => {
+            let got = r.json();
+            let why = if got["value"] == "버림" { "version_conflict" } else { "invalid_props" };
+            sent.borrow_mut().push(got);
+            Answer::json(409, &json!({"error": why}))
+        }
+        _ => Answer::Abort,
+    });
+    let mut a = Asserts::default();
+    let state = |id: i64| {
+        format!(
+            "(() => {{ const li = document.querySelector(\"li[data-id='{id}']\"), s = li.querySelector('select'); return {{lane: li.closest('.bx-lane').dataset.v, value: s.value, opts: [...s.options].map(o => o.value).includes('버림'), kept: window.before, mark: sessionStorage.getItem('tmove'), said: document.querySelector('.tview .said').textContent}}; }})()"
+        )
+    };
+    p.goto("https://engram.test/types/items?type=%EB%8F%85%EC%84%9C&view=board");
+    p.wait_shown(".tboard .bx-lane li");
+    a.eq(
+        p.eval("[...document.querySelectorAll('.tboard .bx-lane')].map(l => l.dataset.v)"),
+        json!(["읽는 중", "다 읽음", "버림"]),
+        "줄기: 선택지 둘과 선택지에 없는 값 하나",
+    );
+    p.eval("window.before = 1");
+    // 판이 어긋남(version_conflict): 선택지에 없는 값 줄기로 옮기다 거절
+    p.focus("li[data-id='12'] select");
+    p.press("Alt+Shift+ArrowRight");
+    p.wait_for("/먼저 바뀌었어요/.test(document.querySelector('.tview .said').textContent)");
+    let got = p.eval(&state(12));
+    a.eq(
+        (got["lane"].clone(), got["value"].clone(), got["opts"].clone()),
+        (json!("다 읽음"), json!("다 읽음"), json!(false)),
+        "판 어긋남: 카드와 고르기는 제자리, 임시 선택지는 없다",
+    );
+    a.eq((got["kept"].clone(), got["mark"].clone()), (json!(1), json!(null)), "판 어긋남: 다시 읽지 않고 다시 잡기 표시도 없다");
+    // 틀 값 검사(invalid_props)
+    p.focus("li[data-id='11'] select");
+    p.press("Alt+Shift+ArrowRight");
+    p.wait_for("/넣을 수 없는 값/.test(document.querySelector('.tview .said').textContent)");
+    let got = p.eval(&state(11));
+    a.eq((got["lane"].clone(), got["value"].clone()), (json!("읽는 중"), json!("읽는 중")), "값 거절: 카드와 고르기는 제자리");
+    a.eq((got["kept"].clone(), got["mark"].clone()), (json!(1), json!(null)), "값 거절: 다시 읽지 않고 다시 잡기 표시도 없다");
+    // Ctrl·Cmd 가 같이 눌리면 옮기기가 아니다
+    p.press("Control+Alt+Shift+ArrowRight");
+    p.press("Meta+Alt+Shift+ArrowRight");
+    p.idle(100);
+    a.eq(
+        json!(*sent.borrow()),
+        json!([
+            {"op": "cell", "id": 12, "version": 2, "name": "state", "value": "버림"},
+            {"op": "cell", "id": 11, "version": 4, "name": "state", "value": "다 읽음"}
+        ]),
+        "보낸 동작은 거절된 둘뿐",
+    );
+    a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
+    a.check(&mut c, "보드: 옮기기가 거절되면 되돌린다");
 }
