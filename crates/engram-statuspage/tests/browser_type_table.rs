@@ -167,6 +167,7 @@ fn type_views_switch_between_table_board_cards_calendar() {
     );
     let at_view = |v: &str| web.body(&format!("/types/items?type=%EB%8F%85%EC%84%9C{v}"));
     let (table, lanes, cards, cal) = (at_view(""), at_view("&view=board"), at_view("&view=cards"), at_view("&view=cal&month=2026-12"));
+    let cal_nov = at_view("&view=cal&month=2026-11");
     let mut c = Checks::new("browser_type_table.rs");
     let mut b = common::browser();
     for (view, at, phone) in [(View::new(1280, 800), "1280", false), (View::new(390, 844).phone(), "390", true)] {
@@ -174,6 +175,7 @@ fn type_views_switch_between_table_board_cards_calendar() {
         let mut p = b.page(view, |r: &Req| match (r.pathname(), r.param("view")) {
             ("/types/items", Some("board")) => Answer::html(&lanes, ""),
             ("/types/items", Some("cards")) => Answer::html(&cards, ""),
+            ("/types/items", Some("cal")) if r.param("month") == Some("2026-11") => Answer::html(&cal_nov, ""),
             ("/types/items", Some("cal")) => Answer::html(&cal, ""),
             ("/types/items", _) => Answer::html(&table, ""),
             ("/img/9", _) => Answer::Reply(Reply::bytes(
@@ -263,6 +265,16 @@ fn type_views_switch_between_table_board_cards_calendar() {
         }
         a.ok(p.text(".tview").contains("날짜가 없는 항목 2개"), format!("{at}: 날짜 없는 항목 수"));
         shot(&mut p, &format!("views-{at}-cal"));
+        // 11월 표에는 12월 1일이 흐린 칸으로 걸친다. 폰의 줄 목록에는 다른 달 날짜를 섞지 않는다(아래 「이 달에 0개」 와 맞게)
+        p.goto("https://engram.test/types/items?type=%EB%8F%85%EC%84%9C&view=cal&month=2026-11");
+        p.wait_for("document.querySelector('.calbar .cm')?.textContent === '2026년 11월'");
+        a.eq(json!(p.count(".tday.out.has")), json!(1), format!("{at}: 다음 달 첫 주 항목이 표에 걸친다"));
+        a.eq(fits(&mut p, ".tday.has")["n"].clone(), json!(if phone { 0 } else { 1 }), format!("{at}: 폰 목록에는 다른 달 날짜가 없다"));
+        a.eq(
+            p.eval("getComputedStyle(document.querySelector('.tcal'), '::after').content.includes('항목이 없어요')"),
+            json!(phone),
+            format!("{at}: 폰은 빈 달 안내"),
+        );
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
         a.check(&mut c, format!("{at}: 틀 항목 보기 바꾸기"));
     }
