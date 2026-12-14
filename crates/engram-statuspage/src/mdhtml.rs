@@ -764,6 +764,7 @@ const PAGE_IDS: &[&str] = &[
     "dbview",
     "done",
     "editor",
+    "inbox",
     "inbox-closed",
     "ladd",
     "main",
