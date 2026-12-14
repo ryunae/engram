@@ -97,3 +97,13 @@ main.share .until{display:none}
 .md .scroll{overflow:visible}
 .md a{color:inherit}
 }
+/* 받는 링크의 폼. 칸은 세로 한 줄기이고 누르는 곳은 44px 이상이다. 글자 16px 아래로 두지 않는다(아이폰이 칸을 누를 때 화면을 키우지 않게) */
+.form{display:grid;gap:var(--sp-4);margin-top:var(--sp-4);max-width:480px}
+.form label{display:grid;gap:var(--sp-1)}
+.form .l{font-size:var(--fs-s);font-weight:600;color:var(--text-2)}
+.form .must{font-weight:400;color:var(--text-3)}
+.form :is(input,select,textarea){width:100%;min-width:0;min-height:44px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:var(--r-m);background:var(--bg-pane);color:var(--text-1);font:inherit;font-size:max(16px,var(--fs-m))}
+.form textarea{resize:vertical;line-height:var(--lh-body)}
+.form :is(input,select,textarea):focus-visible,.form button:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.form button{min-height:46px;border:0;border-radius:var(--r-m);background:var(--text-1);color:var(--bg-pane);font:inherit;font-weight:600;cursor:pointer}
+main.share .sent{margin:var(--sp-4) 0;font-size:var(--fs-read)}
