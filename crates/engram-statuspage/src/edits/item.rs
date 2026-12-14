@@ -205,6 +205,14 @@ pub(super) fn type_item(e: &Edit, owner: &str) -> R<Api> {
     capture_item(&e, owner, &kind)
 }
 
+/// 루틴과 원고 글은 제 화면이 따로 만든다. 표에 줄을 안 내는 것과 별개로 여기서도 막는다(프로젝트 틀은 `kind` 검사와 API 가 막는다).
+pub(super) fn type_item_fits(c: &Changes) -> Result<(), Refused> {
+    if c.get("type").is_some_and(|t| is(t, ROUTINE) || is(t, MS_TYPE)) {
+        return Err(Refused::bad("type"));
+    }
+    Ok(())
+}
+
 /// 「계속」: 그 프로젝트에 작업일지 한 줄을 남겨 마지막 기록을 오늘로 만든다.
 pub(super) fn keep(e: &Edit, owner: &str) -> R<Api> {
     let note = entry(&e.changes, "journal")?;

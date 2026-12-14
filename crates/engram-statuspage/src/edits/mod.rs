@@ -315,6 +315,7 @@ pub static OPS: &[Op] = &[
         may: &["day", "props"],
         call: type_item,
         answer: capture_answer,
+        fits: Some(type_item_fits),
         ..BASE
     },
     // 미연결 언급의 "연결": 그 항목 본문에서 링크 없이 적은 첫 이름을 [[이름]] 으로(판 검사)

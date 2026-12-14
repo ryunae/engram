@@ -321,7 +321,6 @@ fn type_table_adds_an_item_from_the_bottom_row() {
           return {page: document.documentElement.scrollWidth - innerWidth, n: boxes.length,
                   out: [...document.querySelectorAll('main *')].filter(x => { const r = x.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1) && !x.closest('.scroll'); }).length,
                   inside: boxes.every(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth),
-                  low: Math.min(...boxes.filter((r, i) => i !== boxes.length - 1 || true).map(r => Math.round(r.height))),
                   rows: document.querySelectorAll('table.ttable tbody tr').length}; })()";
         let seen = p.eval(look);
         a.ok(seen["page"].as_i64().unwrap_or(1) <= 0, format!("{at}: 가로로 넘치지 않는다 {}", seen["page"]));
