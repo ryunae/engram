@@ -6,7 +6,7 @@ mod common;
 use std::cell::RefCell;
 
 use common::board::*;
-use engram_testkit::browser::{Answer, Asserts, Page, Req, View};
+use engram_testkit::browser::{Answer, Asserts, Page, Reply, Req, View};
 use engram_testkit::{Checks, Value, json};
 
 /// `TABLE_SHOTS=<폴더>` 면 그 순간의 화면을 png 로 남긴다(PR 에 붙이는 캡처).
@@ -37,7 +37,7 @@ fn data() -> Value {
               {"name": "읽은 날", "format": "date"},
               {"name": "갈래", "format": "multiselect"}]},
            "total": 3, "items": [
-              {"id": 11, "kind": "note", "title": "달까지 가자", "status": "active", "version": 4, "props": {"state": "읽는 중", "쪽": 120, "갈래": ["소설", "한국"]}},
+              {"id": 11, "kind": "note", "title": "달까지 가자", "status": "active", "version": 4, "cover": 9, "props": {"state": "읽는 중", "쪽": 120, "갈래": ["소설", "한국"]}},
               {"id": 12, "kind": "note", "title": "사피엔스", "status": "active", "version": 2, "props": {"state": "다 읽음", "쪽": 636, "읽은 날": "2026-12-01"}},
               {"id": 13, "kind": "note", "title": "아직 안 읽은 책", "status": "active", "version": 1, "props": {}}]})
 }
@@ -142,5 +142,140 @@ fn type_table_sorts_filters_and_saves_cells() {
         shot(&mut p, &format!("table-{at}-found"));
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
         a.check(&mut c, format!("{at}: 틀 항목 표"));
+    }
+}
+
+/// 화면 안에 보이는지(보기 공통): 가로로 넘치지 않고, `sel` 에 맞는 보이는 것들이 모두 뷰포트 폭 안에 있다.
+fn fits(p: &mut Page<'_>, sel: &str) -> Value {
+    p.eval(&format!(
+        r#"(() => {{
+  const boxes = [...document.querySelectorAll('{sel}')].map(x => x.getBoundingClientRect()).filter(r => r.width > 0);
+  return {{wide: document.documentElement.scrollWidth <= innerWidth, n: boxes.length,
+          inside: boxes.every(r => r.left >= 0 && r.right <= innerWidth), top: boxes.length > 0 && boxes[0].top >= 0 && boxes[0].bottom <= innerHeight,
+          low: Math.min(...boxes.map(r => Math.round(r.height)))}};
+}})()"#
+    ))
+}
+
+/// 보기 바꾸기(2026-12-15): 같은 줄들을 보드·카드·달력으로 본다. 보드에서 카드의 고르기를 바꾸면 저장하고 화면을 다시 읽는다.
+#[test]
+fn type_views_switch_between_table_board_cards_calendar() {
+    let web = Web::start(
+        board()
+            .set("/types", json!([{"name": "독서", "kind": "note", "props": []}, {"name": "영화", "kind": "note", "props": []}]))
+            .set("/type/items?type=%EB%8F%85%EC%84%9C&limit=1000", data()),
+    );
+    let at_view = |v: &str| web.body(&format!("/types/items?type=%EB%8F%85%EC%84%9C{v}"));
+    let (table, lanes, cards, cal) = (at_view(""), at_view("&view=board"), at_view("&view=cards"), at_view("&view=cal&month=2026-12"));
+    let cal_nov = at_view("&view=cal&month=2026-11");
+    let mut c = Checks::new("browser_type_table.rs");
+    let mut b = common::browser();
+    for (view, at, phone) in [(View::new(1280, 800), "1280", false), (View::new(390, 844).phone(), "390", true)] {
+        let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+        let mut p = b.page(view, |r: &Req| match (r.pathname(), r.param("view")) {
+            ("/types/items", Some("board")) => Answer::html(&lanes, ""),
+            ("/types/items", Some("cards")) => Answer::html(&cards, ""),
+            ("/types/items", Some("cal")) if r.param("month") == Some("2026-11") => Answer::html(&cal_nov, ""),
+            ("/types/items", Some("cal")) => Answer::html(&cal, ""),
+            ("/types/items", _) => Answer::html(&table, ""),
+            ("/img/9", _) => Answer::Reply(Reply::bytes(
+                200,
+                "image/svg+xml",
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#8ab"/></svg>"##,
+            )),
+            ("/edit", _) if r.method == "POST" => {
+                sent.borrow_mut().push(r.json());
+                Answer::json(200, &json!({"ok": true, "item": {"id": 12, "version": 3}}))
+            }
+            _ => Answer::Abort,
+        });
+        let mut a = Asserts::default();
+        let tabs = "[...document.querySelectorAll('.tviews a')].map(x => x.textContent + (x.getAttribute('aria-current') ? '*' : ''))";
+        p.goto("https://engram.test/types/items?type=%EB%8F%85%EC%84%9C");
+        p.wait_shown("table.ttable tbody tr");
+        a.eq(p.eval(tabs), json!(["표*", "보드", "카드", "달력"]), format!("{at}: 보기 단추 넷"));
+        let look = fits(&mut p, ".tviews a, .tbar input");
+        a.eq(look["wide"].clone(), json!(true), format!("{at} 표: 가로로 넘치지 않는다"));
+        a.eq((look["inside"].clone(), look["top"].clone()), (json!(true), json!(true)), format!("{at} 표: 보기 단추와 찾기 칸이 화면 안"));
+
+        // 보드: 줄기는 선택지 차례, 값 없는 줄은 「없음」
+        p.click(".tviews a:nth-child(2)");
+        p.wait_shown(".tboard .bx-lane li");
+        a.eq(p.eval(tabs), json!(["표", "보드*", "카드", "달력"]), format!("{at}: 보드로 바뀜"));
+        a.eq(
+            p.eval("[...document.querySelectorAll('.tboard .bx-lane')].map(l => [l.querySelector('.co-t').textContent, [...l.querySelectorAll('li')].map(x => +x.dataset.id)])"),
+            json!([["읽는 중 1", [11]], ["다 읽음 1", [12]], ["없음 1", [13]]]),
+            format!("{at}: 줄기와 카드"),
+        );
+        let look = fits(&mut p, ".tboard li, .tboard li a, .tboard li select");
+        a.eq(
+            (look["wide"].clone(), look["inside"].clone(), look["n"].clone()),
+            (json!(true), json!(true), json!(9)),
+            format!("{at} 보드: 카드와 고르기가 화면 폭 안"),
+        );
+        if phone {
+            let low = fits(&mut p, ".tboard li select, .tviews a")["low"].as_i64().unwrap_or(0);
+            a.ok(low >= 40, format!("{at} 보드: 누르는 곳 {low}px"));
+        }
+        shot(&mut p, &format!("views-{at}-board"));
+        // 카드의 고르기를 바꾸면 cell 을 보내고 화면을 다시 읽는다(다시 읽으면 심어 둔 표시가 사라진다)
+        p.eval("(() => { window.before = 1; const s = document.querySelector(\"li[data-id='12'] select[name=state]\"); s.value = '읽는 중'; s.dispatchEvent(new Event('change', {bubbles: true})); })()");
+        p.wait_for("window.before === undefined && !!document.querySelector('.tboard li')");
+        a.eq(
+            json!(*sent.borrow()),
+            json!([{"op": "cell", "id": 12, "version": 2, "name": "state", "value": "읽는 중"}]),
+            format!("{at}: 보낸 동작"),
+        );
+
+        // 카드: 줄 하나가 카드 하나, 커버가 맨 위
+        p.click(".tviews a:nth-child(3)");
+        p.wait_shown(".tcards li");
+        p.wait_for("document.querySelector('.tcards img').naturalWidth > 0");
+        a.eq(
+            p.eval("[...document.querySelectorAll('.tcards li')].map(x => x.querySelector('a').textContent)"),
+            json!(["달까지 가자", "사피엔스", "아직 안 읽은 책"]),
+            format!("{at}: 카드 셋"),
+        );
+        a.eq(p.eval("document.querySelector('.tcards li').firstElementChild.tagName"), json!("IMG"), format!("{at}: 커버가 카드 맨 위"));
+        let look = fits(&mut p, ".tcards li, .tcards img, .tcards li a");
+        a.eq(
+            (look["wide"].clone(), look["inside"].clone(), look["top"].clone()),
+            (json!(true), json!(true), json!(true)),
+            format!("{at} 카드: 화면 안"),
+        );
+        shot(&mut p, &format!("views-{at}-cards"));
+
+        // 달력: 날짜 칸(읽은 날)으로 놓는다. 넓으면 7칸 표, 폰에서는 항목 있는 날만 줄로
+        p.click(".tviews a:nth-child(4)");
+        p.wait_for("!!document.querySelector('.tcal')");
+        p.goto("https://engram.test/types/items?type=%EB%8F%85%EC%84%9C&view=cal&month=2026-12");
+        p.wait_shown(".tcal .tev");
+        a.eq(p.text(".calbar .cm"), "2026년 12월".to_owned(), format!("{at}: 달"));
+        a.eq(
+            p.eval("[...document.querySelectorAll('.tday.has')].map(d => d.textContent)"),
+            json!(["1 화사피엔스"]),
+            format!("{at}: 12월 1일에 놓임"),
+        );
+        let look = fits(&mut p, ".tday, .tev, .calbar a");
+        a.eq((look["wide"].clone(), look["inside"].clone()), (json!(true), json!(true)), format!("{at} 달력: 화면 폭 안"));
+        a.eq(look["n"].clone(), json!(if phone { 1 + 1 + 3 } else { 42 + 1 + 3 }), format!("{at} 달력: 폰은 항목 있는 날만, 넓으면 42칸"));
+        if phone {
+            let low = fits(&mut p, ".tev, .calbar a")["low"].as_i64().unwrap_or(0);
+            a.ok(low >= 44, format!("{at} 달력: 누르는 곳 {low}px"));
+        }
+        a.ok(p.text(".tview").contains("날짜가 없는 항목 2개"), format!("{at}: 날짜 없는 항목 수"));
+        shot(&mut p, &format!("views-{at}-cal"));
+        // 11월 표에는 12월 1일이 흐린 칸으로 걸친다. 폰의 줄 목록에는 다른 달 날짜를 섞지 않는다(아래 「이 달에 0개」 와 맞게)
+        p.goto("https://engram.test/types/items?type=%EB%8F%85%EC%84%9C&view=cal&month=2026-11");
+        p.wait_for("document.querySelector('.calbar .cm')?.textContent === '2026년 11월'");
+        a.eq(json!(p.count(".tday.out.has")), json!(1), format!("{at}: 다음 달 첫 주 항목이 표에 걸친다"));
+        a.eq(fits(&mut p, ".tday.has")["n"].clone(), json!(if phone { 0 } else { 1 }), format!("{at}: 폰 목록에는 다른 달 날짜가 없다"));
+        a.eq(
+            p.eval("getComputedStyle(document.querySelector('.tcal'), '::after').content.includes('항목이 없어요')"),
+            json!(phone),
+            format!("{at}: 폰은 빈 달 안내"),
+        );
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 틀 항목 보기 바꾸기"));
     }
 }

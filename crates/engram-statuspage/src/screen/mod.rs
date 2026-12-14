@@ -1383,7 +1383,13 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         };
         let (q, sort) = (strip(first(qs, "q").unwrap_or("")), first(qs, "sort").unwrap_or(""));
         let desc = first(qs, "desc") == Some("1");
-        let body = pages::type_table(&data, &note_schemas(get)?, q, sort, desc, rows_asked(qs, pages::TYPE_ROWS_MAX))?;
+        let look = pages::Look {
+            view: first(qs, "view").unwrap_or(""),
+            by: first(qs, "by").unwrap_or(""),
+            month: first(qs, "month").and_then(pages::parse_month),
+            today: today(),
+        };
+        let body = pages::type_table(&data, &note_schemas(get)?, q, sort, desc, rows_asked(qs, pages::TYPE_ROWS_MAX), &look)?;
         let title = if matches!(data, Value::Null) { "틀 항목 표".to_owned() } else { format!("{name} 표") };
         return Ok(Out::Page(Drawn { code: 200, title, body, refresh: false, edit: true, here: None, write: false }));
     }

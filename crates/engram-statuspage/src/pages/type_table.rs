@@ -1,12 +1,15 @@
 //! 틀 항목 표(/types/items?type=이름). 줄은 그 틀을 쓰는 항목, 칸은 틀의 속성이다.
 //! 정렬과 거르기는 주소(`sort`, `desc`, `q`)로 하고 서버가 그린다. 칸은 그 자리에서 고친다(edit.js 의 tcell, /edit 의 cell).
+//! 같은 줄들을 주소의 `view` 로 바꿔 본다: 표(기본), 보드(`board`, 고르기 칸으로 묶음), 카드(`cards`), 달력(`cal`, 날짜 칸으로 놓음).
 
 use std::cmp::Ordering;
 
 use engram_core::json::Value;
 use engram_core::py::urlencode;
 
-use super::{PAGE_ROWS, SAID, page_head_with};
+use super::calendar::{cal_bounds, month_shift};
+use super::{PAGE_ROWS, SAID, icon, page_head_with, plus, weekday_of};
+use crate::date::Date;
 use crate::v::{R, at, e, get, items, s_of, str_of};
 
 /// API 가 한 번에 주는 줄 수(`GET /type/items` 의 limit 꼭대기).
@@ -45,22 +48,197 @@ pub(super) fn order(a: &str, b: &str, number: bool, desc: bool) -> Ordering {
     if desc { by.reverse() } else { by }
 }
 
-fn href(name: &str, q: &str, sort: &str, desc: bool, n: usize) -> String {
-    let n = n.to_string();
-    let mut pairs = vec![("type", name)];
-    if !q.is_empty() {
-        pairs.push(("q", q));
+/// 보기. 주소의 `view`(모르는 말이면 표), `by`(보드는 묶는 칸, 달력은 날짜 칸. 없거나 틀리면 첫 칸), `month`(달력의 달, 없으면 이번 달).
+#[derive(Clone, Copy)]
+pub struct Look<'a> {
+    pub view: &'a str,
+    pub by: &'a str,
+    pub month: Option<Date>,
+    pub today: Date,
+}
+
+const VIEWS: [(&str, &str); 4] = [("", "표"), ("board", "보드"), ("cards", "카드"), ("cal", "달력")];
+
+/// 이 화면의 주소. 빈 값과 기본값은 주소에 적지 않는다.
+#[derive(Clone, Copy)]
+struct Addr<'a> {
+    name: &'a str,
+    view: &'a str,
+    by: &'a str,
+    month: &'a str,
+    q: &'a str,
+    sort: &'a str,
+    desc: bool,
+    n: usize,
+}
+
+fn href(a: Addr<'_>) -> String {
+    let n = a.n.to_string();
+    let mut pairs = vec![("type", a.name)];
+    for (k, v) in [("view", a.view), ("by", a.by), ("month", a.month), ("q", a.q), ("sort", a.sort)] {
+        if !v.is_empty() {
+            pairs.push((k, v));
+        }
     }
-    if !sort.is_empty() {
-        pairs.push(("sort", sort));
-    }
-    if desc {
+    if a.desc {
         pairs.push(("desc", "1"));
     }
     if n != PAGE_ROWS.to_string() {
         pairs.push(("n", &n));
     }
     format!("/types/items?{}", urlencode(&pairs))
+}
+
+fn label_of(d: &Value) -> &str {
+    match (get(d, "label"), get(d, "name")) {
+        (Ok(Value::Str(l)), _) if !l.is_empty() => l,
+        (_, Ok(Value::Str(n))) => n,
+        _ => "",
+    }
+}
+
+fn prop<'a>(it: &'a Value, key: &str) -> Option<&'a Value> {
+    match get(it, "props") {
+        Ok(Value::Dict(p)) => p.get(key),
+        _ => None,
+    }
+}
+
+/// 묶는 칸·날짜 칸 고르기(둘 이상일 때만 보인다). `cands` 는 (주소에 적는 이름, 보이는 이름)이다.
+fn by_chips(what: &str, cands: &[(&str, &str)], on: &str, here: Addr<'_>) -> String {
+    if cands.len() < 2 {
+        return String::new();
+    }
+    let chips: String = cands
+        .iter()
+        .map(|(k, l)| {
+            format!(r#"<a class="chip{}" href="{}">{}</a>"#, if *k == on { " on" } else { "" }, e(&href(Addr { by: k, ..here })), e(l))
+        })
+        .collect();
+    format!(r#"<p class="chips tby"><span class="m">{what}</span>{chips}</p>"#)
+}
+
+/// 카드 안쪽: 제목 링크와, `skip` 칸을 뺀 값 있는 칸들(`이름 값`).
+fn card(it: &Value, defs: &[Value], skip: &str) -> R<String> {
+    let mut out = format!(r#"<strong><a href="/item/{}">{}</a></strong>"#, str_of(at(it, "id")?), e(&str_of(at(it, "title")?)));
+    for d in defs {
+        let key = s_of(at(d, "name")?)?;
+        let v = shown(prop(it, key));
+        if key != skip && !v.is_empty() {
+            out += &format!("<span><b>{}</b> {}</span>", e(label_of(d)), e(&v));
+        }
+    }
+    Ok(out)
+}
+
+/// 보드. 고르기 칸 하나의 값마다 줄기 하나다. 줄기 차례는 틀에 적힌 선택지, 그다음 선택지에 없는 값, 끝에 「없음」.
+/// 카드의 고르기를 바꾸면 그 줄기로 옮겨 간다(표의 칸 고치기와 같은 길, 저장되면 화면을 다시 읽는다).
+fn board(list: &[&Value], defs: &[Value], here: Addr<'_>) -> R<String> {
+    let picks: Vec<&Value> = defs.iter().filter(|d| get(d, "format").is_ok_and(|f| str_of(f) == "select")).collect();
+    let Some(def) = picks.iter().find(|d| get(d, "name").is_ok_and(|n| str_of(n) == here.by)).or(picks.first()) else {
+        return Ok(r#"<p class="m">보드는 고르기 칸의 값으로 묶어요. 이 틀에는 고르기 칸이 없어요. <a href="/types">틀 화면</a>에서 더할 수 있어요.</p>"#.to_owned());
+    };
+    let key = s_of(at(def, "name")?)?;
+    let mut lanes: Vec<(String, Vec<&Value>)> = match get(def, "options") {
+        Ok(Value::List(l)) => l.iter().map(|o| (str_of(o), Vec::new())).collect(),
+        _ => Vec::new(),
+    };
+    let mut none = Vec::new();
+    for it in list {
+        let v = shown(prop(it, key));
+        if v.is_empty() {
+            none.push(*it);
+        } else if let Some((_, got)) = lanes.iter_mut().find(|(k, _)| *k == v) {
+            got.push(*it);
+        } else {
+            lanes.push((v, vec![*it]));
+        }
+    }
+    if !none.is_empty() {
+        lanes.push(("없음".to_owned(), none));
+    }
+    let cands: Vec<(&str, &str)> = picks.iter().filter_map(|d| Some((s_of(at(d, "name").ok()?).ok()?, label_of(d)))).collect();
+    let mut out = format!(r#"{}<div class="md tmd"><div class="bx bx-board tboard">"#, by_chips("묶는 칸", &cands, key, here));
+    for (name, got) in lanes {
+        out += &format!(r#"<div class="bx-lane"><p class="co-t">{} <span>{}</span></p><ul>"#, e(&name), got.len());
+        for it in got {
+            let move_to = control(def, prop(it, key), &format!("{} {}", str_of(at(it, "title")?), label_of(def)))?;
+            out += &format!(
+                r#"<li data-id="{}" data-version="{}">{}{move_to}</li>"#,
+                str_of(at(it, "id")?),
+                str_of(at(it, "version")?),
+                card(it, defs, key)?
+            );
+        }
+        out += "</ul></div>";
+    }
+    Ok(out + "</div></div>")
+}
+
+/// 카드. 줄 하나가 카드 하나다. 노트의 커버(본문 맨 앞 그림, API 의 `cover`)가 있으면 카드 맨 위에 놓인다.
+fn cards(list: &[&Value], defs: &[Value]) -> R<String> {
+    let mut out = String::from(r#"<div class="md tmd"><div class="bx bx-cards bx-gallery tcards"><ul>"#);
+    for it in list {
+        let cover = match get(it, "cover") {
+            Ok(Value::Int(n)) => format!(r#"<img src="/img/{n}" alt="" loading="lazy">"#),
+            _ => String::new(),
+        };
+        out += &format!("<li>{cover}{}</li>", card(it, defs, "")?);
+    }
+    Ok(out + "</ul></div></div>")
+}
+
+/// 달력. 날짜 칸 하나(없으면 항목의 날짜)로 한 달(월요일에 시작하는 6주)에 놓는다. 폰에서는 항목이 있는 날만 줄로 보인다(CSS).
+fn calendar(list: &[&Value], defs: &[Value], look: &Look<'_>, here: Addr<'_>) -> R<String> {
+    let mut cands = vec![(TITLE, "항목 날짜")];
+    cands.extend(
+        defs.iter()
+            .filter(|d| get(d, "format").is_ok_and(|f| str_of(f) == "date"))
+            .filter_map(|d| Some((s_of(at(d, "name").ok()?).ok()?, label_of(d)))),
+    );
+    let key = cands.iter().map(|c| c.0).find(|k| *k == here.by).unwrap_or(cands[cands.len().min(2) - 1].0);
+    let day = |it: &Value| if key == TITLE { shown(get(it, "day").ok()) } else { shown(prop(it, key)) };
+    let month = look.month.unwrap_or(look.today);
+    let month = plus(month, 1 - month.d as i64)?;
+    let (lo, _) = cal_bounds(month)?;
+    let (prev, next) = (month_shift(month, -1)?, month_shift(month, 1)?);
+    let to = |m: Date| e(&href(Addr { by: key, month: &m.iso()[..7], ..here }));
+    let mut out = format!(
+        r#"{}<div class="calbar"><a class="cb" href="{}" aria-label="{}월">{}</a><h2 class="cm">{}년 {}월</h2><a class="cb" href="{}" aria-label="{}월">{}</a><a class="cb now" href="{}">이번 달</a></div><div class="calw">{}</div><div class="tcal">"#,
+        by_chips("날짜 칸", &cands, key, here),
+        to(prev),
+        prev.m,
+        icon("chevron-left"),
+        month.y,
+        month.m,
+        to(next),
+        next.m,
+        icon("chevron-right"),
+        e(&href(Addr { by: key, month: "", ..here })),
+        ["월", "화", "수", "목", "금", "토", "일"].map(|w| format!("<span>{w}</span>")).concat()
+    );
+    let (mut inside, mut blank) = (0, 0);
+    for i in 0..42 {
+        let d = plus(lo, i)?;
+        let iso = d.iso();
+        let mut links = String::new();
+        for it in list.iter().filter(|it| day(it) == iso) {
+            links += &format!(r#"<a class="tev" href="/item/{}">{}</a>"#, str_of(at(it, "id")?), e(&str_of(at(it, "title")?)));
+            inside += usize::from(d.m == month.m);
+        }
+        let mut cls = String::from("tday");
+        for (hit, word) in [(d.m != month.m, " out"), (d == look.today, " today"), (!links.is_empty(), " has")] {
+            if hit {
+                cls += word;
+            }
+        }
+        out += &format!(r#"<div class="{cls}"><span class="tdn">{}<i> {}</i></span>{links}</div>"#, d.d, weekday_of(d));
+    }
+    for it in list {
+        blank += usize::from(day(it).is_empty());
+    }
+    let blank = if blank > 0 { format!(" 날짜가 없는 항목 {blank}개는 달력에 나오지 않아요.") } else { String::new() };
+    Ok(format!(r#"{out}</div><p class="m">이 달에 {inside}개.{blank}</p>"#))
 }
 
 /// 칸 하나의 입력. `label` 은 읽는 말(항목 제목과 칸 이름)이다. 연결 칸과 모르는 종류는 글로만 보인다.
@@ -101,7 +279,8 @@ pub(super) fn control(def: &Value, now: Option<&Value>, label: &str) -> R<String
 }
 
 /// `data` 는 `GET /type/items`(없는 틀이면 `Null`), `types` 는 `GET /types`. `rows` 는 보일 줄 수다.
-pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, rows: usize) -> R<String> {
+pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, rows: usize, look: &Look<'_>) -> R<String> {
+    let view = VIEWS.iter().map(|v| v.0).find(|v| *v == look.view).unwrap_or("");
     let name = match data {
         Value::Null => "",
         d => s_of(at(at(d, "type")?, "name")?)?,
@@ -112,7 +291,7 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         chips += &format!(
             r#"<a class="chip{}" href="{}">{}</a>"#,
             if n == name { " on" } else { "" },
-            e(&href(n, "", "", false, PAGE_ROWS)),
+            e(&href(Addr { name: n, view, by: "", month: "", q: "", sort: "", desc: false, n: PAGE_ROWS })),
             e(n)
         );
     }
@@ -145,6 +324,16 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
             defs.iter().any(|d| get(d, "name").is_ok_and(|n| str_of(n) == sort) && get(d, "format").is_ok_and(|f| str_of(f) == "number"));
         list.sort_by(|a, b| order(&cell(a, sort), &cell(b, sort), number, desc));
     }
+    let month = look.month.map(|m| m.iso()[..7].to_owned()).unwrap_or_default();
+    // 묶는 칸·날짜 칸은 그 보기가 받는 것만 남긴다(주소의 엉뚱한 by 가 링크와 숨긴 칸에 따라다니지 않게)
+    let by_is =
+        |f: &str| defs.iter().any(|d| get(d, "name").is_ok_and(|n| str_of(n) == look.by) && get(d, "format").is_ok_and(|x| str_of(x) == f));
+    let by = match view {
+        "board" if by_is("select") => look.by,
+        "cal" if look.by == TITLE || by_is("date") => look.by,
+        _ => "",
+    };
+    let here = Addr { name, view, by, month: &month, q, sort, desc: desc && !sort.is_empty(), n: rows };
     let total = str_of(at(data, "total")?);
     let fetched = items(at(data, "items")?)?.len();
     let mut head = String::new();
@@ -165,7 +354,7 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         };
         head += &format!(
             r#"<th scope="col" aria-sort="{aria}"><a href="{}">{}</a></th>"#,
-            e(&href(name, q, key, on && !desc, rows)),
+            e(&href(Addr { sort: key, desc: on && !desc, ..here })),
             e(&label)
         );
     }
@@ -176,44 +365,63 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         let mut tds = format!(r#"<td data-th="제목"><a href="/item/{id}">{}</a></td>"#, e(&title));
         for d in defs {
             let key = s_of(at(d, "name")?)?;
-            let label = match get(d, "label") {
-                Ok(Value::Str(l)) if !l.is_empty() => l.as_str(),
-                _ => key,
-            };
-            let now = match get(it, "props") {
-                Ok(Value::Dict(p)) => p.get(key),
-                _ => None,
-            };
-            tds += &format!(r#"<td data-th="{}">{}</td>"#, e(label), control(d, now, &format!("{title} {label}"))?);
+            let label = label_of(d);
+            tds += &format!(r#"<td data-th="{}">{}</td>"#, e(label), control(d, prop(it, key), &format!("{title} {label}"))?);
         }
         body += &format!(r#"<tr data-id="{id}" data-version="{}">{tds}</tr>"#, str_of(at(it, "version")?));
     }
     let count = if needle.is_empty() { format!("{total}개") } else { format!("{total}개 가운데 {}개", list.len()) };
     let capped = if fetched >= TYPE_ROWS_MAX { format!(" 최근 {TYPE_ROWS_MAX}개 안에서 보여 줘요.") } else { String::new() };
-    let more = if list.len() > rows {
+    // 달력은 그 달의 항목을 다 놓는다. 나머지 보기는 표처럼 rows 개씩 보인다
+    let more = if list.len() > rows && view != "cal" {
         format!(
             r#"<p class="more"><a class="chip" href="{}">{PAGE_ROWS}개 더 보기</a> <span class="m">{}개 가운데 {rows}개</span></p>"#,
-            e(&href(name, q, sort, desc, rows + PAGE_ROWS)),
+            e(&href(Addr { n: rows + PAGE_ROWS, ..here })),
             list.len()
         )
     } else {
         String::new()
     };
-    let hidden: String = [("type", name), ("sort", sort), ("desc", if desc && !sort.is_empty() { "1" } else { "" })]
-        .iter()
-        .filter(|(_, v)| !v.is_empty())
-        .map(|(k, v)| format!(r#"<input type="hidden" name="{k}" value="{}">"#, e(v)))
-        .collect();
+    let hidden: String =
+        [("type", name), ("view", view), ("by", by), ("month", &month), ("sort", sort), ("desc", if here.desc { "1" } else { "" })]
+            .iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, v)| format!(r#"<input type="hidden" name="{k}" value="{}">"#, e(v)))
+            .collect();
     let table = if list.is_empty() {
         format!(
             r#"<p class="m">{}</p>"#,
             if needle.is_empty() { "이 틀을 쓰는 항목이 아직 없어요." } else { "찾는 말에 맞는 항목이 없어요." }
         )
     } else {
-        format!(r#"<div class="scroll"><table class="ttable"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>{more}"#)
+        let part = &list[..list.len().min(rows)];
+        match view {
+            "board" => board(part, defs, here)? + &more,
+            "cards" => cards(part, defs)? + &more,
+            "cal" => calendar(&list, defs, look, here)?,
+            _ => format!(
+                r#"<div class="scroll"><table class="ttable"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>{more}"#
+            ),
+        }
+    };
+    let tabs: String = VIEWS
+        .iter()
+        .map(|(v, word)| {
+            format!(
+                r#"<a class="calt{}" href="{}"{}>{word}</a>"#,
+                if *v == view { " on" } else { "" },
+                e(&href(Addr { view: v, by: "", month: "", ..here })),
+                if *v == view { r#" aria-current="page""# } else { "" }
+            )
+        })
+        .collect();
+    let hint = match view {
+        "board" => " 카드의 고르기를 바꾸면 그 줄기로 옮겨요.",
+        "cards" | "cal" => "",
+        _ => " 칸을 고치면 바로 저장돼요.",
     };
     Ok(format!(
-        r#"{}{picks}<section class="tview"><form method="get" action="/types/items">{hidden}<input type="search" name="q" value="{}" maxlength="200" placeholder="이 표에서 찾기" aria-label="이 표에서 찾기"></form><p class="m">{count}.{capped} 칸을 고치면 바로 저장돼요.</p>{SAID}{table}</section>"#,
+        r#"{}{picks}<section class="tview"><div class="tbar"><p class="calts tviews" role="group" aria-label="보기">{tabs}</p><form method="get" action="/types/items">{hidden}<input type="search" name="q" value="{}" maxlength="200" placeholder="이 표에서 찾기" aria-label="이 표에서 찾기"></form></div><p class="m">{count}.{capped}{hint}</p>{SAID}{table}</section>"#,
         page_head_with(name, ""),
         e(q)
     ))
@@ -238,6 +446,10 @@ mod tests {
         .unwrap()
     }
 
+    fn look(view: &'static str, by: &'static str, month: Option<Date>) -> Look<'static> {
+        Look { view, by, month, today: Date::new(2026, 12, 15).unwrap() }
+    }
+
     fn ids(html: &str) -> Vec<&str> {
         html.split(r#"<tr data-id=""#).skip(1).map(|s| s.split('"').next().unwrap()).collect()
     }
@@ -245,7 +457,7 @@ mod tests {
     #[test]
     fn sorts_filters_and_draws_controls() {
         let types = json::loads(r#"[{"name": "독서"}, {"name": "영화"}]"#).unwrap();
-        let plain = type_table(&data(), &types, "", "", false, 50).unwrap();
+        let plain = type_table(&data(), &types, "", "", false, 50, &look("", "", None)).unwrap();
         assert_eq!(ids(&plain), ["3", "2", "1"]);
         assert!(plain.contains(r#"<a class="chip on" href="/types/items?type=%EB%8F%85%EC%84%9C">독서</a>"#), "{plain}");
         assert!(
@@ -256,22 +468,105 @@ mod tests {
         // 연결 칸은 글로만 보인다
         assert!(plain.contains(r#"<td data-th="책">7</td>"#), "{plain}");
         // 숫자 칸은 숫자로 재고, 빈 값은 어느 쪽 정렬에서도 뒤다
-        assert_eq!(ids(&type_table(&data(), &types, "", "쪽", false, 50).unwrap()), ["3", "2", "1"]);
-        assert_eq!(ids(&type_table(&data(), &types, "", "쪽", true, 50).unwrap()), ["2", "3", "1"]);
-        assert_eq!(ids(&type_table(&data(), &types, "", ".", true, 50).unwrap()), ["1", "2", "3"]);
+        assert_eq!(ids(&type_table(&data(), &types, "", "쪽", false, 50, &look("", "", None)).unwrap()), ["3", "2", "1"]);
+        assert_eq!(ids(&type_table(&data(), &types, "", "쪽", true, 50, &look("", "", None)).unwrap()), ["2", "3", "1"]);
+        assert_eq!(ids(&type_table(&data(), &types, "", ".", true, 50, &look("", "", None)).unwrap()), ["1", "2", "3"]);
         // 정렬을 고르지 않으면 받은 차례 그대로고 어느 머리 칸에도 표시가 없다
         assert!(!plain.contains("ending"), "{plain}");
-        assert!(type_table(&data(), &types, "", "쪽", true, 50).unwrap().contains(
+        assert!(type_table(&data(), &types, "", "쪽", true, 50, &look("", "", None)).unwrap().contains(
             r#"<th scope="col" aria-sort="descending"><a href="/types/items?type=%EB%8F%85%EC%84%9C&amp;sort=%EC%AA%BD">쪽</a>"#
         ));
-        let found = type_table(&data(), &types, "읽음", "", false, 50).unwrap();
+        let found = type_table(&data(), &types, "읽음", "", false, 50, &look("", "", None)).unwrap();
         assert_eq!(ids(&found), ["3"]);
         assert!(found.contains("3개 가운데 1개"), "{found}");
-        assert!(type_table(&data(), &types, "없는 말", "", false, 50).unwrap().contains("찾는 말에 맞는 항목이 없어요."));
-        let cut = type_table(&data(), &types, "", "", false, 2).unwrap();
+        assert!(
+            type_table(&data(), &types, "없는 말", "", false, 50, &look("", "", None)).unwrap().contains("찾는 말에 맞는 항목이 없어요.")
+        );
+        let cut = type_table(&data(), &types, "", "", false, 2, &look("", "", None)).unwrap();
         assert_eq!(ids(&cut), ["3", "2"]);
         assert!(cut.contains("3개 가운데 2개"), "{cut}");
-        assert!(type_table(&Value::Null, &types, "", "", false, 50).unwrap().contains("틀을 고르면"));
+        assert!(type_table(&Value::Null, &types, "", "", false, 50, &look("", "", None)).unwrap().contains("틀을 고르면"));
+    }
+
+    /// 같은 줄들을 보드·카드·달력으로 본다. 보기와 묶는 칸은 주소에 남는다.
+    #[test]
+    fn views_draw_the_same_rows() {
+        let types = json::loads("[]").unwrap();
+        let d = json::loads(
+            r#"{"type": {"name": "독서", "kind": "note", "version": 1, "props": [
+                 {"name": "state", "label": "상태", "format": "select", "options": ["읽는 중", "다 읽음", "안 읽음"]},
+                 {"name": "쪽", "format": "number"}, {"name": "읽은 날", "format": "date"}]},
+               "total": 4, "items": [
+                 {"id": 4, "title": "가 <책>", "version": 2, "day": "2026-11-30", "cover": 9, "props": {"state": "다 읽음", "쪽": 90, "읽은 날": "2026-12-03"}},
+                 {"id": 3, "title": "나", "version": 1, "day": null, "cover": null, "props": {"state": "옛 값", "읽은 날": "2026-12-03"}},
+                 {"id": 2, "title": "다", "version": 5, "day": "2026-12-15", "props": {"state": "읽는 중", "읽은 날": "2027-01-01"}},
+                 {"id": 1, "title": "라", "version": 1, "day": "2026-12-15", "props": {}}]}"#,
+        )
+        .unwrap();
+        let draw = |view, by, month| type_table(&d, &types, "", "", false, 50, &look(view, by, month)).unwrap();
+        // 표: 보기 단추 넷, 지금 보기에 표시
+        let table = draw("", "", None);
+        assert!(table.contains(r#"<a class="calt on" href="/types/items?type=%EB%8F%85%EC%84%9C" aria-current="page">표</a>"#), "{table}");
+        assert!(table.contains(r#"<a class="calt" href="/types/items?type=%EB%8F%85%EC%84%9C&amp;view=board">보드</a>"#), "{table}");
+        assert!(draw("nope", "", None).contains("<table"), "모르는 보기는 표");
+
+        // 보드: 줄기는 선택지 차례(빈 줄기도), 선택지에 없는 값, 없음. 카드는 옮기는 고르기를 갖는다
+        let board = draw("board", "", None);
+        let lanes: Vec<&str> = board.split(r#"<p class="co-t">"#).skip(1).map(|s| s.split("</p>").next().unwrap()).collect();
+        assert_eq!(
+            lanes,
+            ["읽는 중 <span>1</span>", "다 읽음 <span>1</span>", "안 읽음 <span>0</span>", "옛 값 <span>1</span>", "없음 <span>1</span>"]
+        );
+        assert!(
+            board.contains(r#"<li data-id="4" data-version="2"><strong><a href="/item/4">가 &lt;책&gt;</a></strong><span><b>쪽</b> 90</span><span><b>읽은 날</b> 2026-12-03</span><select name="state" data-f="select" data-was="다 읽음""#),
+            "{board}"
+        );
+        assert!(!board.contains("<table") && !board.contains("tby"), "{board}");
+        let found = type_table(&d, &types, "가", "", false, 50, &look("board", "", None)).unwrap();
+        assert!(
+            found.contains(r#"name="view" value="board""#) && found.contains("4개 가운데 1개") && !found.contains("/item/3"),
+            "{found}"
+        );
+        let cut = type_table(&d, &types, "", "", false, 2, &look("board", "", None)).unwrap();
+        assert!(cut.contains("/item/3") && !cut.contains("/item/2\"") && cut.contains("view=board&amp;n=52"), "{cut}");
+        let plain = json::loads(r#"{"type": {"name": "메모", "kind": "note", "version": 1, "props": []}, "total": 1, "items": [{"id": 1, "title": "가", "version": 1, "props": {}}]}"#).unwrap();
+        assert!(type_table(&plain, &types, "", "", false, 50, &look("board", "", None)).unwrap().contains("고르기 칸이 없어요"));
+
+        // 카드: 커버가 있으면 맨 위 그림
+        let cards = draw("cards", "", None);
+        assert!(cards.contains(r#"<li><img src="/img/9" alt="" loading="lazy"><strong><a href="/item/4">"#), "{cards}");
+        assert!(cards.contains(r#"<li><strong><a href="/item/3">나</a></strong><span><b>상태</b> 옛 값</span>"#), "{cards}");
+
+        // 달력: 날짜 칸이 있으면 그 칸으로, 달은 오늘의 달. 42칸
+        let cal = draw("cal", "", None);
+        assert_eq!(cal.matches(r#"<div class="tday"#).count(), 42);
+        assert!(cal.contains("2026년 12월") && cal.contains("이 달에 2개. 날짜가 없는 항목 1개는"), "{cal}");
+        assert!(cal.contains(r#"<div class="tday has"><span class="tdn">3<i> 목</i></span><a class="tev" href="/item/4">가 &lt;책&gt;</a><a class="tev" href="/item/3">나</a></div>"#), "{cal}");
+        assert!(cal.contains(r#"<div class="tday today"><span class="tdn">15<i> 화</i></span></div>"#), "{cal}");
+        // 다음 달 첫 주는 이 달 표에도 흐리게 걸친다
+        assert!(cal.contains(r#"<div class="tday out has"><span class="tdn">1<i> 금</i></span><a class="tev" href="/item/2">"#), "{cal}");
+        assert!(cal.contains(r#"href="/types/items?type=%EB%8F%85%EC%84%9C&amp;view=cal&amp;by=%EC%9D%BD%EC%9D%80+%EB%82%A0&amp;month=2027-01" aria-label="1월""#), "{cal}");
+        assert!(cal.contains(r#"<a class="chip on" href="/types/items?type=%EB%8F%85%EC%84%9C&amp;view=cal&amp;by=%EC%9D%BD%EC%9D%80+%EB%82%A0">읽은 날</a>"#), "{cal}");
+        // 그 보기가 받지 않는 묶는 칸·날짜 칸은 버린다(링크와 숨긴 칸에 남지 않는다). 받는 값은 남는다
+        for (view, by) in [("board", "nope"), ("board", "쪽"), ("cal", "state"), ("", "state"), ("cards", "state")] {
+            let odd = type_table(&d, &types, "가", "", false, 2, &look(view, by, None)).unwrap();
+            assert!(!odd.contains(&format!("by={by}")) && !odd.contains(&format!(r#"name="by" value="{by}""#)), "{view} {by}: {odd}");
+        }
+        let kept = type_table(&d, &types, "가", "", false, 2, &look("board", "state", None)).unwrap();
+        assert!(kept.contains(r#"name="by" value="state""#), "{kept}");
+        // 항목 날짜로 바꾸면 그 날짜로 놓인다
+        let by_day = draw("cal", ".", Date::new(2026, 12, 1));
+        assert!(
+            by_day.contains(
+                r#"<span class="tdn">15<i> 화</i></span><a class="tev" href="/item/2">다</a><a class="tev" href="/item/1">라</a>"#
+            ),
+            "{by_day}"
+        );
+        assert!(
+            by_day.contains("이 달에 2개. 날짜가 없는 항목 1개는")
+                && by_day.contains(r#"<div class="tday out has"><span class="tdn">30<i> 월</i>"#),
+            "{by_day}"
+        );
     }
 
     /// 글 칸에 숫자와 글자가 섞여도 차례가 돌지 않는다(값을 보고 숫자로 재면 "10" < "1a" < "2" < "10").
@@ -303,7 +598,7 @@ mod tests {
             rows.join(",")
         ))
         .unwrap();
-        let html = type_table(&d, &json::loads("[]").unwrap(), "", "메모", false, 100).unwrap();
+        let html = type_table(&d, &json::loads("[]").unwrap(), "", "메모", false, 100, &look("", "", None)).unwrap();
         let got: Vec<&str> = html.split(r#"data-f="text" data-was=""#).skip(1).map(|s| s.split('"').next().unwrap()).collect();
         let mut want: Vec<&str> = (0..60).map(|i| vals[i % vals.len()]).collect();
         want.sort_by_key(|v| (v.is_empty(), v.to_lowercase()));

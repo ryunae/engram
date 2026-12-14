@@ -18,10 +18,13 @@ fn type_items_lists_live_items_with_props() {
     assert_eq!(api.put("/type", &json!({"actor": "user", "name": "독서", "kind": "note", "props": props})).0, 200);
     let cap = c.capture(
         &json!([
-            {"kind": "note", "title": "첫 책", "type": "독서", "props": {"state": "읽는 중", "쪽": 120}},
-            {"kind": "note", "title": "둘째 책", "type": "독서", "props": {}},
+            {"kind": "note", "title": "첫 책", "type": "독서", "body": "# 첫 책\n\n![표지|300](/img/7)\n\n읽는 중", "props": {"state": "읽는 중", "쪽": 120}},
+            {"kind": "note", "title": "둘째 책", "type": "독서", "body": "글 먼저\n\n![뒤 그림](/img/8)", "props": {}},
             {"kind": "note", "title": "버린 책", "type": "독서", "props": {"쪽": 1}},
-            {"kind": "note", "title": "틀 없는 노트"}
+            {"kind": "note", "title": "틀 없는 노트"},
+            {"kind": "note", "title": "줄이 이어진 책", "type": "독서", "body": "![표지](/img/9)\n읽는 중", "props": {}},
+            {"kind": "note", "title": "글이 붙은 책", "type": "독서", "body": "![표지](/img/10) 글", "props": {}},
+            {"kind": "note", "title": "그림뿐인 책", "type": "독서", "body": "![표지](/img/11)", "props": {}}
         ]),
         "t1",
     );
@@ -34,18 +37,24 @@ fn type_items_lists_live_items_with_props() {
         (out["type"]["name"].as_str(), out["type"]["kind"].as_str(), out["type"]["props"].clone()),
         (Some("독서"), Some("note"), props)
     );
-    assert_eq!(out["total"], 2, "버린 항목과 다른 틀은 세지 않는다");
+    assert_eq!(out["total"], 5, "버린 항목과 다른 틀은 세지 않는다");
     let rows = out["items"].as_array().unwrap();
     let mut seen: Vec<(i64, &str, i64, &engram_testkit::Value)> = rows
         .iter()
         .map(|r| (r["id"].as_i64().unwrap(), r["title"].as_str().unwrap(), r["version"].as_i64().unwrap(), &r["props"]))
         .collect();
     seen.sort_by_key(|r| r.0);
+    seen.truncate(2);
     assert_eq!(seen, vec![(id(0), "첫 책", 1, &json!({"state": "읽는 중", "쪽": 120})), (id(1), "둘째 책", 1, &json!({}))]);
+    // 커버는 본문이 그림 한 장뿐인 문단으로 시작할 때만(제목 줄 바로 아래도) 그 그림 번호다. 본문 자체는 주지 않는다
+    let cover = |n: usize| rows.iter().find(|r| r["id"] == id(n)).map(|r| r["cover"].clone());
+    assert_eq!((cover(0), cover(1)), (Some(json!(7)), Some(json!(null))), "{out}");
+    // 그림 뒤에 글이 아랫줄이나 같은 줄로 이어지면 노트 화면처럼 커버가 아니다
+    assert_eq!((cover(4), cover(5), cover(6)), (Some(json!(null)), Some(json!(null)), Some(json!(11))), "{out}");
     assert!(rows.iter().all(|r| r["kind"] == "note" && r["status"] == "active" && r.get("body").is_none()), "{out}");
 
     assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["items"].as_array().map(Vec::len), Some(1));
-    assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["total"], 2);
+    assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["total"], 5);
     assert_eq!(api.get("/type/items?type=nope"), (404, json!({"error": "not_found"})));
     // 안에서만 쓰는 작업판 틀은 GET /types 처럼 없는 틀로 친다
     assert_eq!(c.scalar("select count(*) from core.types where name = core.work_frame()"), "1");
