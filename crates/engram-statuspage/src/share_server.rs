@@ -138,7 +138,77 @@ fn body_html(body: &str, token: &str) -> String {
     let text = body.replace("/share-img/", "/img/");
     // 제목 id 는 노트 화면과 같다(주소 끝 #절로 그 자리에 간다)
     let html = mdhtml::render_doc(&text, None, false, false).0;
-    drop_local_links(&html.replace("<img src=\"/img/", &format!("<img src=\"/s/{token}/img/")))
+    label_cells(&drop_local_links(&html.replace("<img src=\"/img/", &format!("<img src=\"/s/{token}/img/"))))
+}
+
+/// 표의 칸마다 그 칸의 머리 글을 `data-th` 로 단다. 좁은 화면에서 표를 줄마다 카드로 보일 때 칸 이름으로 쓴다(share.css).
+/// 머리 글은 태그를 뗀 글자다. 변환기가 글자 안의 꺾쇠와 따옴표를 바꿔 쓰니 `<table>`·`<th>`·`<td>` 는 표에서만 나온다.
+fn label_cells(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = rest.find("<table>") {
+        let end = rest[at..].find("</table>").map_or(rest.len(), |e| at + e);
+        let (table, after) = (&rest[at..end], &rest[end..]);
+        let heads: Vec<String> = table
+            .split("<th>")
+            .skip(1)
+            .map(|h| {
+                let mut text = String::new();
+                let mut tag = false;
+                for c in h.split("</th>").next().unwrap_or("").chars() {
+                    match c {
+                        '<' => tag = true,
+                        '>' => tag = false,
+                        '"' if !tag => text.push_str("&quot;"),
+                        c if !tag => text.push(c),
+                        _ => {}
+                    }
+                }
+                text
+            })
+            .collect();
+        out.push_str(&rest[..at]);
+        for (r, row) in table.split("<tr>").enumerate() {
+            if r > 0 {
+                out.push_str("<tr>");
+            }
+            for (n, cell) in row.split("<td>").enumerate() {
+                if n > 0 {
+                    match heads.get(n - 1).filter(|h| !h.is_empty()) {
+                        Some(h) => out.push_str(&format!("<td data-th=\"{h}\">")),
+                        None => out.push_str("<td>"),
+                    }
+                }
+                out.push_str(cell);
+            }
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// 공유 화면 맨 위 자리. 본문이 그림 한 줄로 시작하면 그 그림이 커버(제목 위)가 되고,
+/// 그다음(또는 맨 처음) 블록이 한 줄짜리 인용(`> 글`, 알림 상자 아님)이면 그 글이 한 줄 소개(제목 아래)가 된다.
+/// `(커버 줄, 소개 글, 나머지 본문)`. 노트 화면은 이 자리를 쓰지 않는다(글은 그대로 보인다).
+fn top(body: &str) -> (Option<&str>, Option<&str>, &str) {
+    // 첫 블록이 한 줄이면 `(그 줄, 그 뒤)`
+    fn one(s: &str) -> Option<(&str, &str)> {
+        let s = s.trim_start_matches('\n');
+        let (line, after) = s.split_once('\n').unwrap_or((s, ""));
+        (after.is_empty() || after.starts_with('\n')).then_some((line.trim(), after))
+    }
+    let (mut cover, mut lead, mut rest) = (None, None, body);
+    if let Some((line, after)) = one(rest).filter(|(l, _)| l.starts_with("![") && l.ends_with(')') && l.matches("![").count() == 1) {
+        (cover, rest) = (Some(line), after);
+    }
+    fn quote(l: &str) -> Option<&str> {
+        l.strip_prefix('>').map(str::trim).filter(|t| !t.is_empty() && !t.starts_with("[!") && !t.starts_with('>'))
+    }
+    if let Some((text, after)) = one(rest).and_then(|(line, after)| Some((quote(line)?, after))) {
+        (lead, rest) = (Some(text), after);
+    }
+    (cover, lead, rest)
 }
 
 fn shell(title: &str, inner: &str) -> String {
@@ -178,7 +248,16 @@ fn page_html(view: &Value, token: &str) -> String {
         let inner = if open { form_html(fields, token) } else { "<p class=\"sent\">마감했어요. 더 받지 않아요.</p>".to_owned() };
         return shell(title, &format!("<h1>{}</h1>{until}{inner}", e(title)));
     }
-    shell(title, &format!("<h1>{}</h1>{until}<article class=\"md\">{}</article>", e(title), body_html(body, token)))
+    // 노트 화면처럼 본문 첫 줄이 제목과 같은 제목 줄이면 비운다(제목이 두 번 나오지 않고, 그 아래 그림과 인용이 맨 위 자리에 든다)
+    let body = mdhtml::without_title_line(body, title);
+    let (cover, lead, body) = top(&body);
+    // 커버와 소개도 본문과 같은 변환기를 거친다(그림 주소 바꾸기, 글자 바꿔 쓰기)
+    let cover = cover
+        .map(|c| body_html(c, token))
+        .filter(|h| h.starts_with("<p><img ") || h.starts_with("<p class=\"cover\"><img "))
+        .map_or(String::new(), |h| format!("<div class=\"cover\">{h}</div>"));
+    let lead = lead.map_or(String::new(), |l| body_html(l, token).replacen("<p>", "<p class=\"lead\">", 1));
+    shell(title, &format!("{cover}<h1>{}</h1>{lead}{until}<article class=\"md\">{}</article>", e(title), body_html(body, token)))
 }
 
 /// 받는 링크의 폼. 칸 이름은 차례 번호(`f0`, `f1`, …)라 칸 제목에 어떤 글자가 와도 된다. 브라우저 검사(required, maxlength, type)는
@@ -620,6 +699,52 @@ mod tests {
         assert!(html.contains("2026-12-14까지") && html.contains("<p>본문</p>") && html.contains("noindex"), "{html}");
         let forever = engram_core::json::loads(r#"{"title": "t", "body": "", "expires_at": null}"#).unwrap();
         assert!(!page_html(&forever, T).contains("까지"));
+    }
+
+    #[test]
+    fn page_top_has_cover_and_lead() {
+        let page = |body: &str| {
+            page_html(
+                &engram_core::json::loads(&engram_core::json::dumps(
+                    &Value::dict([("title", Value::str("t")), ("body", Value::str(body))]),
+                    false,
+                    false,
+                ))
+                .unwrap(),
+                T,
+            )
+        };
+        let html = page("![표지](/share-img/1)\n\n> 한 줄 <소개>\n\n본문");
+        let cover = format!(
+            "<div class=\"cover\"><p><img src=\"/s/{T}/img/1\" alt=\"표지\" loading=\"lazy\"></p></div><h1>t</h1><p class=\"lead\">한 줄 &lt;소개&gt;</p>"
+        );
+        // 변환기가 커버 문단에 붙이는 표시(`p.cover`, 그림 묶음 PR)는 있어도 없어도 같은 자리다
+        let html = html.replace("<p class=\"cover\">", "<p>");
+        assert!(html.contains(&cover) && html.contains("<article class=\"md\"><p>본문</p></article>"), "{html}");
+        // 본문이 제목과 같은 제목 줄로 시작하면 그 줄은 비우고(제목은 한 번만), 그 아래 그림과 인용이 맨 위 자리에 든다
+        let titled = page("# t\n\n![표지](/share-img/1)\n\n> 한 줄 <소개>\n\n본문").replace("<p class=\"cover\">", "<p>");
+        assert!(titled.contains(&cover) && titled.matches("<h1").count() == 1, "{titled}");
+        // 제목과 다른 제목 줄은 본문 그대로다
+        assert!(page("# 다른 제목\n\n![](/share-img/1)").contains("다른 제목</h"));
+        // 소개만, 커버만
+        assert!(page("> 소개\n\n본문").contains("<h1>t</h1><p class=\"lead\">소개</p><article class=\"md\"><p>본문</p>"));
+        assert!(page("![](/share-img/2)").contains("<article class=\"md\"></article>"));
+        // 자리가 아닌 것: 알림 상자, 여러 줄 인용, 글과 붙은 그림, 본문 중간의 그림과 인용
+        for body in ["> [!note] 알림", "> 가\n> 나", "![](/share-img/1)\n붙은 글", "본문\n\n![](/share-img/1)\n\n> 인용", "> > 겹"]
+        {
+            let html = page(body);
+            assert!(!html.contains("class=\"cover\"") && !html.contains("class=\"lead\""), "{body}: {html}");
+        }
+    }
+
+    #[test]
+    fn table_cells_carry_their_heads() {
+        let html = body_html("| 이름 | **값** \"x\" |\n|---|---|\n| 가 | 1 |\n| 나 | 2 |\n\n글 <td> `<td>`", T);
+        assert!(html.contains("<thead><tr><th>이름</th><th><strong>값</strong> "), "{html}");
+        assert_eq!(html.matches("<td data-th=\"이름\">").count(), 2, "{html}");
+        assert_eq!(html.matches("<td data-th=\"값 &quot;x&quot;\">").count(), 2, "{html}");
+        assert!(!html.contains("<td>") && html.matches("<td").count() == 4, "글자로 적은 <td> 는 그대로 글자다: {html}");
+        assert_eq!(label_cells("표 없음 <p>"), "표 없음 <p>");
     }
 
     #[test]

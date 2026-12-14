@@ -5,6 +5,8 @@
 //!    확장이 public 에 둔 함수와 앱 계정이 share 에 새로 만든 함수도 못 부른다.
 //!    역할은 클러스터 전체라 이름을 `rt_share_<번호>` 로 짓고 끝나면 지운다. 로그인은 하지 않는다(접속 규칙이 기계마다 달라서).
 
+mod common;
+
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -219,6 +221,93 @@ fn share_role_reaches_only_three_functions() {
     let got = as_role("select share.rt_new()");
     assert!(got.as_ref().is_err_and(|e| e.contains("permission denied")), "{got:?}");
     drop(db);
+}
+
+/// 1×1 PNG.
+const DOT: &str = "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cfc0f01f00050001ff89993d1d0000000049454e44ae426082";
+
+/// `SHARE_SHOTS=<폴더>` 면 그 순간의 화면을 png 로 남긴다(PR 에 붙이는 캡처).
+fn shot(p: &mut engram_testkit::browser::Page<'_>, name: &str) {
+    let Ok(dir) = std::env::var("SHARE_SHOTS") else { return };
+    use base64::Engine;
+    let v = p.call("Page.captureScreenshot", serde_json::json!({"format": "png", "captureBeyondViewport": true}));
+    let png = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap()).unwrap();
+    std::fs::write(format!("{dir}/{name}.png"), png).unwrap();
+}
+
+const PAGE_LOOK: &str = r#"(() => {
+  const q = s => document.querySelector(s), all = s => [...document.querySelectorAll(s)], r = e => e.getBoundingClientRect();
+  const rows = es => new Set(es.map(e => Math.round(r(e).top))).size;
+  const cover = q('.cover img'), td = q('.md table td');
+  return {wide: document.documentElement.scrollWidth <= innerWidth,
+    inside: all('.cover img, h1, .lead, .md *').filter(e => r(e).width > 0).every(e => r(e).left >= -0.5 && r(e).right <= innerWidth + 0.5),
+    cover: cover.complete && cover.naturalWidth > 0 && r(cover).bottom <= r(q('h1')).top && r(cover).width >= innerWidth * 0.5,
+    lead: r(q('.lead')).top >= r(q('h1')).bottom && r(q('.lead')).bottom <= r(q('.md')).top,
+    lanes: rows(all('.bx-lane')), gallery_img: r(q('.bx-gallery li img')).width > 50,
+    thead: getComputedStyle(q('.md thead')).display, tds: rows(all('.md table tr:nth-child(1) td')),
+    label: getComputedStyle(td, '::before').content, until: getComputedStyle(q('.until')).display};
+})()"#;
+
+/// 공유 화면(진짜 engram-share 가 그린 것)을 브라우저로 연다. 커버와 한 줄 소개, 보드와 카드로 보는 표,
+/// 좁은 화면에서 줄마다 카드가 되는 표, 인쇄 모양을 1280·390 에서 잰다.
+#[test]
+fn share_page_shows_cover_lead_table_views_and_print() {
+    use engram_testkit::browser::{Answer, Asserts, Reply, Req, View};
+    use serde_json::json;
+    let db = TestDb::migrated("share_look");
+    let tmp = Tmp::new("share_look");
+    let (h, ep) = (base().primary_host().to_owned(), base().epoch());
+    let img: serde_json::Value =
+        serde_json::from_str(&db.scalar(&format!("select core.image_add('{h}', {ep}, 'user', 'image/png', '{DOT}')")).unwrap()).unwrap();
+    let pic = format!("![표지](/img/{})", img["id"]);
+    let body = format!(
+        "{pic}\n\n> 올해 메뉴를 한 장에 모았어요\n\n> [!board] 상태\n> | 할 일 | 상태 |\n> |---|---|\n> | 견적서 보내기 | 할 일 |\n> | 시안 확인 | 진행 |\n> | 킥오프 | 완료 |\n\n\
+         > [!gallery]\n> | 사진 | 이름 | 값 |\n> |---|---|---|\n> | {pic} | 라떼 | 5,000 |\n> |  | 아메리카노 | 4,500 |\n\n\
+         | 이름 | 참석 | 한마디 |\n|---|---|---|\n| 홍길동 | 참석 | 조금 늦을 수 있어요. 길게 쓰면 이 칸 안에서 줄이 바뀌어요 |\n| 이두리 | 불참 |  |"
+    );
+    let items = json!([{"kind": "note", "title": "공유 모양", "body": body}]).to_string();
+    let cap: serde_json::Value = serde_json::from_str(
+        &db.scalar(&format!("select core.capture('{h}', {ep}, 'user', '{}', 'user', '원문', '{items}'::jsonb, null)", unique())).unwrap(),
+    )
+    .unwrap();
+    db.scalar(&format!("select share.create('{h}', {ep}, 'user', {}, '{}', 7)", cap["items"][0]["id"], TOKEN)).unwrap();
+    let (_p, port) = start(&tmp, &db);
+
+    let mut c = engram_testkit::Checks::new("share_server.rs");
+    let mut b = common::browser();
+    for (view, at, phone) in [(View::new(1280, 800), "1280", false), (View::new(390, 760).phone(), "390", true)] {
+        // 브라우저의 요청을 그대로 진짜 서버에 넘긴다(글, 모양, 그림)
+        let mut p = b.page(view, |r: &Req| {
+            let got = get(port, r.pathname());
+            let kind = got.header("Content-Type").unwrap_or("text/plain").to_owned();
+            Answer::Reply(Reply::bytes(got.status, &kind, got.body))
+        });
+        p.goto(&format!("http://engram.test/s/{TOKEN}"));
+        p.wait_for("document.querySelector('.cover img')?.complete === true && !!document.querySelector('.bx-gallery li img')?.complete");
+        let got = p.eval(PAGE_LOOK);
+        let mut a = Asserts::default();
+        a.eq(got["wide"].clone(), json!(true), "가로로 넘치지 않는다");
+        a.eq(got["inside"].clone(), json!(true), "모든 것이 화면 안");
+        a.eq(got["cover"].clone(), json!(true), "맨 위 그림은 제목 위 커버");
+        a.eq(got["lead"].clone(), json!(true), "한 줄 인용은 제목 아래 소개");
+        a.eq(got["lanes"].clone(), json!(if phone { 2 } else { 1 }), "보드 줄기는 넓으면 나란히");
+        a.eq(got["gallery_img"].clone(), json!(true), "카드로 보는 표의 그림 칸은 카드 표지");
+        a.eq(got["thead"].clone(), json!(if phone { "none" } else { "table-header-group" }), "좁으면 표 머리를 숨긴다");
+        a.eq(got["tds"].clone(), json!(if phone { 3 } else { 1 }), "좁으면 칸이 위아래로 쌓여 줄마다 카드");
+        a.eq(got["label"].clone(), json!(if phone { "\"이름\"" } else { "none" }), "좁으면 칸마다 머리 이름");
+        a.eq(got["until"].clone(), json!("block"), "화면에는 기간 안내가 보인다");
+        a.check(&mut c, format!("{at}: 공유 화면"));
+        shot(&mut p, &format!("sharepage-{at}"));
+        p.call("Emulation.setEmulatedMedia", json!({"media": "print"}));
+        let mut a = Asserts::default();
+        a.eq(p.eval("getComputedStyle(document.querySelector('.until')).display"), json!("none"), "인쇄에는 기간 안내가 없다");
+        a.eq(
+            p.eval("getComputedStyle(document.querySelector('.bx-lane')).breakInside"),
+            json!("avoid"),
+            "인쇄에서 줄기가 쪽 사이에서 잘리지 않는다",
+        );
+        a.check(&mut c, format!("{at}: 인쇄 모양"));
+    }
 }
 
 /// 노트를 넣고 `token` 으로 받는 링크를 만든다. `(노트 id, 판, 링크 id)`.

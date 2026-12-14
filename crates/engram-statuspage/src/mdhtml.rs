@@ -1313,12 +1313,16 @@ fn tone(name: &str) -> (&'static str, &'static str) {
 /// 배치 상자 이름. 알림 상자와 같은 문법(`> [!이름] 제목`)이고 안쪽 글은 보통 마크다운이다. 모양은 CSS(`.bx-*`)가 그린다.
 /// `stats` 숫자 칸(목록 한 줄이 칸 하나, 굵은 글이 큰 숫자), `cols` 단 나누기(`---` 줄에서 단이 갈린다),
 /// `cards` 카드 묶음(목록 한 줄이 카드 하나), `steps` 진행 순서(번호 목록이 이어진 단계).
+/// `board`·`gallery` 는 안쪽의 표 하나를 다르게 보여 준다([`board_html`], [`gallery_html`]). 글에 남는 것은 표 그대로다.
 fn layout(name: &str) -> Option<&'static str> {
-    ["stats", "cols", "cards", "steps"].into_iter().find(|k| name.eq_ignore_ascii_case(k))
+    ["stats", "cols", "cards", "steps", "board", "gallery"].into_iter().find(|k| name.eq_ignore_ascii_case(k))
 }
 
 /// 배치 상자(`div.bx.bx-<종류>`). 제목은 적었을 때만 나온다. 접기 표시(`-`·`+`)는 보지 않는다.
 fn layout_html(kind: &str, title: &str, body: &[String], wiki: Wiki<'_>, depth: usize, end: Option<&str>) -> String {
+    if let ("board" | "gallery", Some(rows)) = (kind, only_table(body, depth + 1)) {
+        return if kind == "board" { board_html(title, &rows, wiki) } else { gallery_html(title, &rows, wiki) };
+    }
     let title = if title.is_empty() {
         String::new()
     } else {
@@ -1337,6 +1341,72 @@ fn layout_html(kind: &str, title: &str, body: &[String], wiki: Wiki<'_>, depth: 
         blocks_html(body, wiki, depth + 1, None, end, false, None)
     };
     format!("<div class=\"bx bx-{kind}\">{title}{inner}</div>")
+}
+
+/// 안쪽이 표 하나뿐이면 그 표의 줄들(첫 줄이 머리). 아니면 `None`(보통 글로 그린다).
+fn only_table(body: &[String], depth: usize) -> Option<Vec<Vec<String>>> {
+    let mut blocks = group(body, depth, None).into_iter();
+    match (blocks.next(), blocks.next()) {
+        (Some((Block::Table(rows), _, _)), None) if !rows.is_empty() && !rows[0].is_empty() => Some(rows),
+        _ => None,
+    }
+}
+
+/// 보드. 표의 줄을 칸 하나의 값으로 묶어 값마다 한 줄기(`div.bx-lane`)로 보여 준다. 묶는 칸은 제목에 적은 머리 이름이고,
+/// 없거나 그런 머리가 없으면 마지막 칸이다. 줄기는 값이 처음 나온 차례다. 카드의 제목은 묶는 칸이 아닌 첫 칸이고 나머지 칸은 `머리 값` 으로 붙는다.
+fn board_html(title: &str, rows: &[Vec<String>], wiki: Wiki<'_>) -> String {
+    let head = &rows[0];
+    let by = head.iter().position(|h| !title.is_empty() && h == title).unwrap_or(head.len() - 1);
+    let name = Some(usize::from(by == 0 && head.len() > 1));
+    let mut lanes: Vec<(&str, Vec<&Vec<String>>)> = Vec::new();
+    for r in &rows[1..] {
+        let key = r.get(by).map_or("", String::as_str);
+        match lanes.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, got)) => got.push(r),
+            None => lanes.push((key, vec![r])),
+        }
+    }
+    let mut out = String::from("<div class=\"bx bx-board\">");
+    for (key, got) in lanes {
+        let key = if key.is_empty() { "없음".to_owned() } else { cell_html(key, wiki, None) };
+        out += &format!("<div class=\"bx-lane\"><p class=\"co-t\">{key} <span>{}</span></p><ul>", got.len());
+        for r in got {
+            out += &format!("<li>{}</li>", card_cells(head, r, name, Some(by), wiki));
+        }
+        out += "</ul></div>";
+    }
+    out + "</div>"
+}
+
+/// 카드로 보는 표. 줄 하나가 카드 하나다. 그림만 든 칸은 카드 맨 위 표지가 되고, 그림이 아닌 첫 칸이 카드 제목이다.
+fn gallery_html(title: &str, rows: &[Vec<String>], wiki: Wiki<'_>) -> String {
+    let head = &rows[0];
+    let title = if title.is_empty() { String::new() } else { format!("<p class=\"co-t\">{}</p>", inline(title, wiki, None)) };
+    let mut out = format!("<div class=\"bx bx-cards bx-gallery\">{title}<ul>");
+    for r in &rows[1..] {
+        let cover: String = r.iter().take(head.len()).filter(|c| pic(c)).map(|c| cell_html(c, wiki, None)).collect();
+        let name = (0..head.len()).find(|&n| r.get(n).is_some_and(|c| !pic(c) && !c.is_empty()));
+        out += &format!("<li>{cover}{}</li>", card_cells(head, r, name, None, wiki));
+    }
+    out + "</ul></div>"
+}
+
+/// 칸에 그림 하나만 있는가(`![설명](주소)`).
+fn pic(c: &str) -> bool {
+    c.starts_with("![") && c.ends_with(')') && c.matches("![").count() == 1
+}
+
+/// 카드 안쪽. `name` 칸이 제목(`strong`), `skip` 칸과 빈 칸·그림 칸은 빼고 나머지는 `머리 값` 한 줄씩(`span`).
+/// 제목으로 쓸 칸이 없으면(`None`, 그림만 있는 줄) 제목을 내지 않는다.
+fn card_cells(head: &[String], r: &[String], name: Option<usize>, skip: Option<usize>, wiki: Wiki<'_>) -> String {
+    let mut out =
+        name.map_or(String::new(), |n| format!("<strong>{}</strong>", r.get(n).map_or(String::new(), |c| cell_html(c, wiki, None))));
+    for (n, c) in r.iter().enumerate().take(head.len()) {
+        if Some(n) != name && Some(n) != skip && !c.is_empty() && !pic(c) {
+            out += &format!("<span><b>{}</b> {}</span>", cell_html(&head[n], wiki, None), cell_html(c, wiki, None));
+        }
+    }
+    out
 }
 
 /// 인용이 `[!이름]` 으로 시작하면 알림 상자(`div.co`), 이름 뒤에 `-`·`+` 가 붙으면 접는 문단(`details.co`)이다.
@@ -2287,6 +2357,41 @@ mod tests {
             "<div class=\"bx bx-cards\"><p class=\"co-t\">&lt;b&gt;</p><ul><li>&lt;script&gt;</li></ul></div>"
         );
         assert_eq!(md("> [!cols]"), "<div class=\"bx bx-cols\"><div class=\"bx-row\"><div></div></div></div>");
+    }
+
+    #[test]
+    fn table_views() {
+        let t = "> | 할 일 | 상태 | 누구 |\n> |---|---|---|\n> | 견적 | 할 일 | 가 |\n> | 시안 | 진행 |  |\n> | 계약 | 할 일 | <나> |";
+        // 묶는 칸을 안 적으면 마지막 칸, 적으면 그 머리의 칸. 줄기는 값이 처음 나온 차례, 빈 값은 「없음」
+        assert_eq!(
+            md(&format!("> [!board] 상태\n{t}")),
+            "<div class=\"bx bx-board\">\
+             <div class=\"bx-lane\"><p class=\"co-t\">할 일 <span>2</span></p><ul>\
+             <li><strong>견적</strong><span><b>누구</b> 가</span></li><li><strong>계약</strong><span><b>누구</b> &lt;나&gt;</span></li></ul></div>\
+             <div class=\"bx-lane\"><p class=\"co-t\">진행 <span>1</span></p><ul><li><strong>시안</strong></li></ul></div></div>"
+        );
+        let last = md(&format!("> [!board]\n{t}"));
+        assert!(
+            last.contains("<p class=\"co-t\">가 <span>1</span></p>") && last.contains("<p class=\"co-t\">없음 <span>1</span></p>"),
+            "{last}"
+        );
+        assert!(last.contains("<li><strong>견적</strong><span><b>상태</b> 할 일</span></li>"), "{last}");
+        // 첫 칸으로 묶으면 둘째 칸이 카드 제목
+        assert!(md(&format!("> [!board] 할 일\n{t}")).contains("<p class=\"co-t\">견적 <span>1</span></p><ul><li><strong>할 일</strong>"));
+        // 카드로 보는 표: 그림 칸은 표지, 그림이 아닌 첫 칸이 제목
+        assert_eq!(
+            md("> [!gallery] 메뉴\n> | 사진 | 이름 | 값 |\n> |---|---|---|\n> | ![라떼](/img/3) | 라떼 | 5,000 |\n> |  | 차 |  |"),
+            "<div class=\"bx bx-cards bx-gallery\"><p class=\"co-t\">메뉴</p><ul>\
+             <li><img src=\"/img/3\" alt=\"라떼\" loading=\"lazy\"><strong>라떼</strong><span><b>값</b> 5,000</span></li>\
+             <li><strong>차</strong></li></ul></div>"
+        );
+        // 그림만 있는 줄은 표지 하나뿐이다(제목 자리에 그림을 또 그리지 않는다)
+        assert_eq!(
+            md("> [!gallery]\n> | 사진 | 이름 |\n> |---|---|\n> | ![라떼](/img/3) |  |"),
+            "<div class=\"bx bx-cards bx-gallery\"><ul><li><img src=\"/img/3\" alt=\"라떼\" loading=\"lazy\"></li></ul></div>"
+        );
+        // 안쪽이 표 하나가 아니면 보통 글이다
+        assert_eq!(md("> [!board]\n> 글"), "<div class=\"bx bx-board\"><p>글</p></div>");
     }
 
     #[test]
