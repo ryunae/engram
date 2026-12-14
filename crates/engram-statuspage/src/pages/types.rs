@@ -1,0 +1,142 @@
+//! 틀 화면(/types). 틀은 노트에 칸을 정해 둔 양식이다. 새 틀을 만들고, 있는 노트 틀에는 안전한 바꾸기만 한다:
+//! 칸 더하기, 선택지 더하기, 보이는 이름 바꾸기. 폼 하나가 동작 하나이고 `edit.js` 가 `/types/act` 로 보낸다(`edits::types_act`).
+
+use super::*;
+use crate::edits::{TYPE_FORMATS, type_editable};
+
+const KIND_NAMES: [(&str, &str); 4] = [("note", "노트"), ("task", "할 일"), ("event", "일정"), ("project", "프로젝트")];
+
+fn format_name(f: &str) -> &str {
+    TYPE_FORMATS.iter().find(|x| x.0 == f).map_or(f, |x| x.1)
+}
+
+fn act_form(op: &str, attrs: &str, inner: &str, button: &str) -> String {
+    format!(r#"<form class="tact fields" data-op="{op}"{attrs}>{inner}<button class="save">{button}</button>{SAID}</form>"#)
+}
+
+fn prop_li(p: &Value, attrs: &str, editable: bool) -> R<String> {
+    let name = str_of(get(p, "name")?);
+    let label = get(p, "label")?;
+    let shown = if truthy(label) { str_of(label) } else { name.clone() };
+    let format = str_of(get(p, "format")?);
+    let options: Vec<String> = match get(p, "options")? {
+        Value::List(l) => l.iter().map(str_of).collect(),
+        _ => Vec::new(),
+    };
+    let mut meta = vec![format_name(&format).to_owned()];
+    if !options.is_empty() {
+        meta.push(options.join(", "));
+    }
+    if get(p, "required").is_ok_and(truthy) {
+        meta.push("꼭 채움".to_owned());
+    }
+    if get(p, "hidden").is_ok_and(truthy) {
+        meta.push("숨김".to_owned());
+    }
+    let mut tools = String::new();
+    if editable {
+        let attrs = format!(r#"{attrs} data-prop="{}""#, e(&name));
+        let mut forms = act_form(
+            "label",
+            &attrs,
+            &format!(
+                r#"<label><span>보이는 이름</span><input name="label" value="{}" maxlength="40" required enterkeyhint="done"></label>"#,
+                e(&shown)
+            ),
+            "이름 바꾸기",
+        );
+        // 선택지가 없는 고르기 칸은 무엇이든 받는다. 그런 칸에는 선택지를 더하지 않는다(더하면 그 하나만 받게 좁아진다)
+        if matches!(format.as_str(), "select" | "multiselect") && !options.is_empty() {
+            forms += &act_form(
+                "option",
+                &attrs,
+                r#"<label><span>새 선택지</span><input name="option" maxlength="40" required enterkeyhint="done"></label>"#,
+                "선택지 더하기",
+            );
+        }
+        tools = format!(r#"<details class="tmore"><summary>고치기</summary>{forms}</details>"#);
+    }
+    Ok(format!(r#"<li><div><b>{}</b><small>{}</small></div>{tools}</li>"#, e(&shown), e(&meta.join(" | "))))
+}
+
+fn type_card(t: &Value) -> R<String> {
+    let name = str_of(at(t, "name")?);
+    let kind = str_of(at(t, "kind")?);
+    let kind_name = KIND_NAMES.iter().find(|k| k.0 == kind).map_or(kind.as_str(), |k| k.1);
+    let editable = type_editable(t);
+    let attrs = format!(r#" data-type="{}" data-version="{}""#, e(&name), e(&str_of(at(t, "version")?)));
+    let props = items(at(t, "props")?)?;
+    let mut rows = String::new();
+    for p in props.iter().filter(|p| matches!(p, Value::Dict(_)) && get(p, "name").is_ok_and(truthy)) {
+        rows += &prop_li(p, &attrs, editable)?;
+    }
+    let list = if rows.is_empty() {
+        r#"<p class="m">아직 칸이 없어요</p>"#.to_owned()
+    } else {
+        format!(r#"<ul class="irows tprops">{rows}</ul>"#)
+    };
+    let add = if editable {
+        let formats: String = TYPE_FORMATS.iter().map(|(v, n)| format!(r#"<option value="{v}">{n}</option>"#)).collect();
+        let inner = format!(
+            r#"<label><span>칸 이름</span><input name="name" maxlength="40" required></label><label><span>종류</span><select name="format">{formats}</select></label><label><span>선택지 (고르기 종류일 때, 쉼표로 나눠요)</span><input name="options" maxlength="600" placeholder="예: 읽는 중, 다 읽음"></label><label class="tchk"><input type="checkbox" name="required"> 꼭 채우는 칸</label>"#
+        );
+        format!(r#"<details class="tmore"><summary>칸 더하기</summary>{}</details>"#, act_form("prop", &attrs, &inner, "칸 더하기"))
+    } else {
+        r#"<p class="m">이 틀은 여기서 고치지 않아요</p>"#.to_owned()
+    };
+    Ok(format!(
+        r#"<section class="card tframe"><h2>{}</h2><p class="m">{} 틀 | 칸 {}개</p>{list}{add}</section>"#,
+        e(&name),
+        e(kind_name),
+        props.len()
+    ))
+}
+
+pub fn types_page(types: &Value) -> R<String> {
+    let list = items(types)?;
+    // 고칠 수 있는 노트 틀을 앞에 둔다
+    let mut cards = String::new();
+    for t in list.iter().filter(|t| type_editable(t)).chain(list.iter().filter(|t| !type_editable(t))) {
+        cards += &type_card(t)?;
+    }
+    let new = act_form(
+        "new",
+        "",
+        r#"<label><span>새 틀 이름</span><input name="name" maxlength="40" required placeholder="예: 독서 기록"></label>"#,
+        "틀 만들기",
+    );
+    let intro = r#"<p class="m">틀은 노트에 칸을 정해 둔 양식이에요. 칸은 더하기만 하고 지우지 않아요. 틀을 바꾸면 그 틀을 쓰는 항목을 모두 다시 검사하고, 하나라도 어긋나면 바꾸지 않아요.</p>"#;
+    Ok(page_head("틀", list.len()) + &format!(r#"<div class="sheet">{intro}{}{cards}</div>"#, card("tframe", "새 틀", "", &new)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn types_page_offers_only_safe_changes() {
+        let types = json::loads(
+            r#"[{"name": "고객", "kind": "project", "subkinds": ["client"], "statuses": [], "version": 2, "props": [{"name": "담당", "format": "text"}]},
+                {"name": "루틴", "kind": "note", "subkinds": [], "statuses": [], "version": 1, "props": [{"name": "r1", "label": "물", "format": "select", "options": ["했음"]}]},
+                {"name": "독<서>", "kind": "note", "subkinds": [], "statuses": [], "version": 3, "props": [
+                    {"name": "state", "label": "상태", "format": "select", "options": ["읽는 중", "다 읽음"], "required": true},
+                    {"name": "쪽", "format": "number"}, {"name": "아무", "format": "multiselect"}, {"name": "끝", "format": "check"}]}]"#,
+        )
+        .unwrap();
+        let html = types_page(&types).unwrap();
+        // 고칠 수 있는 틀이 앞이고, 이름은 글자로만 나간다
+        let (book, client) = (html.find("독&lt;서&gt;").unwrap(), html.find("<h2>고객</h2>").unwrap());
+        assert!(book < client && !html.contains("독<서>"), "{html}");
+        assert!(html.contains(r#"<form class="tact fields" data-op="new">"#), "{html}");
+        assert!(html.contains("<b>상태</b><small>고르기 | 읽는 중, 다 읽음 | 꼭 채움</small>"), "{html}");
+        assert!(html.contains("<b>끝</b><small>체크</small>") && html.contains("<b>쪽</b><small>숫자</small>"), "{html}");
+        assert!(html.contains(r#"data-op="prop" data-type="독&lt;서&gt;" data-version="3""#), "{html}");
+        assert!(html.contains(r#"data-op="label" data-type="독&lt;서&gt;" data-version="3" data-prop="state""#), "{html}");
+        // 선택지 더하기는 선택지가 있는 고르기 칸에만, 고치는 폼은 고칠 수 있는 틀에만
+        assert_eq!(html.matches(r#"data-op="option""#).count(), 1, "{html}");
+        assert_eq!(html.matches(r#"data-op="prop""#).count(), 1, "{html}");
+        assert_eq!(html.matches(r#"data-op="label""#).count(), 4, "{html}");
+        assert_eq!(html.matches("이 틀은 여기서 고치지 않아요").count(), 2, "{html}");
+        assert!(html.contains(r#"<option value="check">체크</option>"#) && !html.contains("지우기"), "{html}");
+    }
+}

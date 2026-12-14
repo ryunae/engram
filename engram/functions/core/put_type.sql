@@ -18,7 +18,7 @@ begin
                  or not coalesce(s ->> 'stage' = any (core.stages()), false))
      or exists (select 1 from jsonb_array_elements(p_props) p
                  where jsonb_typeof(p -> 'name') is distinct from 'string' or p ->> 'name' = ''
-                    or coalesce(p ->> 'format' not in ('text', 'date', 'number', 'select', 'multiselect', 'url', 'ref'), true)
+                    or coalesce(p ->> 'format' not in ('text', 'date', 'number', 'select', 'multiselect', 'url', 'ref', 'check'), true)
                     or jsonb_typeof(coalesce(p -> 'aliases', '[]')) <> 'array'
                     or jsonb_typeof(coalesce(p -> 'required', 'false')) <> 'boolean'
                     or jsonb_typeof(coalesce(p -> 'options', 'null')) not in ('array', 'null')

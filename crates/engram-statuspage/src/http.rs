@@ -880,6 +880,32 @@ impl Asked {
         edits::share_act(&raw, &owner, public.as_deref(), &call, &read)
     }
 
+    /// 틀 화면의 동작(`edits::types_act`). 문은 `share_try` 와 같다. 틀 쓰기(`PUT /type`)는 다른 고치기(`/edit`)와 같은 길로 API 를 부른다.
+    fn types_try(&mut self, who: &mut Option<String>, op: &mut String) -> E<Value> {
+        if self.header("X-Engram-Edit").as_deref() != Some("1") {
+            return Err(Refused::new("no_edit_header").into());
+        }
+        if content_type(self.header("Content-Type").as_deref()) != "application/json" {
+            return Err(Refused::new("bad_content_type").into());
+        }
+        *who = Some(self.device()?);
+        let ops = self.site.ops.clone();
+        let owner = edits::owner(&ops.cfg.raw)?;
+        let raw = edits::load(self.body());
+        if let Ok(Value::Str(name)) = get(&raw, "op") {
+            *op = name.chars().filter(char::is_ascii_alphanumeric).take(20).collect();
+        }
+        let put = |body: &Value| ops.call("PUT", "/type", Some(json::dumps(body, true, false).as_bytes()));
+        let read = || ops.call("GET", "/types", None);
+        edits::types_act(&raw, &owner, &put, &read)
+    }
+
+    fn types_act(&mut self) -> R<Reply> {
+        let (mut who, mut op) = (None, "-".to_owned());
+        let got = self.types_try(&mut who, &mut op);
+        self.act_reply(got, "types", &op, who.as_deref())
+    }
+
     fn share_act(&mut self) -> R<Reply> {
         let (mut who, mut op) = (None, "-".to_owned());
         let got = self.share_try(&mut who, &mut op);
@@ -1040,6 +1066,9 @@ impl Asked {
         }
         if path == "/share/act" {
             return self.share_act();
+        }
+        if path == "/types/act" {
+            return self.types_act();
         }
         #[cfg(feature = "ledger")]
         if path == "/ledger/act" && !self.site.ops.modules.screen_off(&path) {

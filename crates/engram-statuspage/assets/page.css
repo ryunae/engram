@@ -1398,3 +1398,12 @@ details.rowfix>.rb{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3);padding:v
 .peekh{display:flex;gap:var(--sp-2);align-items:baseline;margin-bottom:var(--sp-2);font-weight:600}
 .peek .md>:first-child{margin-top:0}
 .peek .peekmore{margin:var(--sp-2) 0 0}
+/* 틀 화면(/types). 칸 줄(.tprops)의 「고치기」는 펼치면 줄 아래로 내려오고, 폼(form.tact)은 좁은 화면에서 한 칸씩 쌓인다 */
+.tprops li{flex-wrap:wrap;align-items:center}
+.tprops li>div{flex:1 1 10em}
+.tprops .tmore[open]{flex:1 1 100%}
+form.tact{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-3);align-items:flex-end;margin:var(--sp-2) 0}
+form.tact label{display:grid;gap:var(--sp-1);flex:1 1 12em;min-width:0;font-size:var(--fs-s);color:var(--text-2)}
+form.tact label.tchk{display:flex;align-items:center;gap:var(--sp-2);flex:1 1 100%;min-height:var(--ctl)}
+form.tact :is(input:not([type=checkbox]),select){width:100%;min-width:0}
+form.tact .said{flex:1 1 100%;margin:0}
