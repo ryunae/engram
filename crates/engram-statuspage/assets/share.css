@@ -62,3 +62,38 @@ a{color:var(--link);text-underline-offset:3px}
 .md .bx-steps>ol>li{position:relative;counter-increment:bx;min-height:30px;padding:0 0 var(--sp-3) 34px}
 .md .bx-steps>ol>li::before{content:counter(bx);position:absolute;left:0;top:.2em;width:22px;height:22px;border-radius:var(--r-pill);background:var(--text-1);color:var(--bg-pane);font-size:var(--fs-s);font-weight:600;line-height:22px;text-align:center}
 .md .bx-steps>ol>li:not(:last-child)::after{content:"";position:absolute;left:10px;top:calc(.2em + 26px);bottom:2px;width:2px;background:var(--line-1)}
+/* 표를 다르게 보기(mdhtml board_html·gallery_html): 보드는 값마다 한 줄기, 카드로 보는 표는 줄마다 카드. 글에 남는 것은 표다 */
+.md .bx-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:var(--sp-2);align-items:start}
+.md .bx-lane{min-width:0;padding:var(--sp-2);border-radius:var(--r-m);background:var(--fill-1)}
+.md .bx-lane>.co-t{margin:0 0 var(--sp-2);font-size:var(--fs-s);font-weight:600;color:var(--text-2)}
+.md .bx-lane>.co-t span{font-weight:400;color:var(--text-3)}
+.md .bx-lane>ul{display:grid;gap:var(--sp-1);list-style:none;margin:0;padding:0}
+.md .bx-lane>ul>li{margin:0;min-width:0;padding:var(--sp-2);border:1px solid var(--line-1);border-radius:var(--r-s);background:var(--bg-raised);font-size:var(--fs-m);line-height:var(--lh-body)}
+.md :is(.bx-lane,.bx-gallery) li>strong{display:block;font-weight:600}
+.md :is(.bx-lane,.bx-gallery) li>span{display:block;color:var(--text-2);font-size:var(--fs-s)}
+.md :is(.bx-lane,.bx-gallery) li>span>b{color:var(--text-3);font-weight:400}
+.md .bx-gallery li>strong{font-size:var(--fs-l)}
+.md .bx-gallery li>img{width:100%;aspect-ratio:4/3;object-fit:cover;margin:0 0 var(--sp-2)}
+/* 공유 화면 맨 위 자리(share_server top): 커버 그림은 제목 위, 한 줄 소개는 제목 아래 */
+main.share .cover{margin:0 0 var(--sp-4)}
+main.share .cover p{margin:0}
+main.share .cover img{display:block;width:100%;max-height:40vh;object-fit:cover;border-radius:var(--r-l)}
+main.share .lead{margin:0 0 var(--sp-3);color:var(--text-2);font-size:var(--fs-l);line-height:var(--lh-body)}
+/* 좁은 화면: 표를 줄마다 카드로. 칸 이름은 share_server label_cells 가 단 data-th */
+@media (max-width:600px){
+.md :is(table,tbody,tr,td){display:block}
+.md thead{display:none}
+.md tr{margin:.5em 0;padding:var(--sp-2) var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m)}
+.md td{border:0;padding:.15em 0;overflow-wrap:anywhere}
+.md td:empty{display:none}
+.md td[data-th]::before{content:attr(data-th);display:block;color:var(--text-3);font-size:var(--fs-xs)}
+}
+/* 인쇄: 여백은 프린터에 맡기고, 상자·카드·표 줄·그림이 쪽 사이에서 잘리지 않게 */
+@media print{
+main.share{max-width:none;padding:0}
+main.share .until{display:none}
+.md :is(.co,.bx li,.bx-lane,tr,img,pre){break-inside:avoid}
+.md :is(h1,h2,h3,h4,h5,h6){break-after:avoid}
+.md .scroll{overflow:visible}
+.md a{color:inherit}
+}
