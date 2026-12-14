@@ -444,8 +444,11 @@ if(b.error==="source_key_reused")f.rid=null;told(f,c,b)},
 tcell=i=>{const tr=i.closest("[data-id]"),w=i.closest(".tview"),f=i.dataset.f,chk=i.type==="checkbox",raw=chk?i.checked:i.value.trim();if(String(raw)===i.dataset.was)return;
 tr.go=(tr.go||Promise.resolve()).then(async()=>{const v=chk?raw:f==="number"&&raw!==""&&isFinite(+raw)?+raw:f==="multiselect"?raw.split(",").map(x=>x.trim()).filter(Boolean):raw,s=q(w,".said");
 const[c,b]=await call("/edit",{op:"cell",id:+tr.dataset.id,version:+tr.dataset.version,name:i.name||i.dataset.n,value:v});
-if(c===200){if(tr.matches("li"))return location.reload();tr.dataset.version=b.item.version;i.dataset.was=String(raw);calm(s,SAY.saved);setTimeout(()=>{if(s.textContent===SAY.saved)s.textContent=""},2000);return}
+if(c===200){if(tr.matches("li")){location.reload();return 1}tr.dataset.version=b.item.version;i.dataset.was=String(raw);calm(s,SAY.saved);setTimeout(()=>{if(s.textContent===SAY.saved)s.textContent=""},2000);return}
 if(b.error==="invalid_props"){s.classList.remove("note");s.textContent="이 칸에 넣을 수 없는 값이에요. 칸 종류와 선택지를 확인해 주세요.";return}told(w,c,b)})},
+// 보드(.tboard)의 카드를 줄기 l 로 옮긴다. 카드의 고르기 값을 그 줄기 값(data-v)으로 바꿔 tcell 로 보내니 저장 길은 고르기와 같다. 저장되면 다시 읽은 화면에서 그 카드를 다시 잡고(tmove 표시), 안 되면 고르기를 되돌린다
+tmove=(li,l)=>{const i=li&&l&&q(li,"[data-f]"),v=l?.dataset.v;if(!i||l===li.closest(".bx-lane"))return;if(i.matches("select")&&![...i.options].some(o=>o.value===v))i.append(new Option(v,v));
+i.value=v;tcell(i);li.go?.then(ok=>{if(ok)try{sessionStorage.setItem("tmove",li.dataset.id)}catch{}else i.value=i.dataset.was})},
 picked=f=>[...f.querySelectorAll("[data-d]")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>+x.dataset.d),
 press=(f,ds)=>f.querySelectorAll("[data-d]").forEach(x=>x.setAttribute("aria-pressed",ds.includes(+x.dataset.d))),
 rform=f=>({k:f.dataset.key,name:q(f,"input").value,was:q(f,"input").defaultValue,ds:picked(f),days:f.dataset.days,line:q(f,".m")?.textContent,said:q(f,".said").textContent,note:q(f,".clash")}),
@@ -488,6 +491,17 @@ const r=y.getBoundingClientRect(),to=e.clientY<r.top+r.height/2?y:y.nextSibling;
 held.cool=Date.now()+flip([...y.parentNode.children].filter(c=>c!==held&&orderSpot(c)===c),()=>y.parentNode.insertBefore(held,to))});
 on("dragend",async()=>{if(!held)return;const x=held,keys=[...x.parentNode.children].filter(c=>orderSpot(c)===c).map(c=>c.dataset.order??c.getAttribute("href"));held=null;x.classList.remove("dragging");landed(x);
 const[c]=await call("/edit",{op:"order",name:x.matches("a")?"nav":"day_cards",keys});if(c!==200)location.reload()});
+// 보드 카드 끌기(2026-12-15): 마우스로만 끈다(폰은 고르기 그대로). 놓을 수 있는 곳은 같은 보드의 줄기다. 키보드는 카드 안에서 Alt+Shift+좌우(글 칸에서는 낱말 고르기라 뺀다)
+let tcard=null;const tli=t=>t?.closest?.(".tboard li[data-id]"),tlane=t=>{const l=tcard&&t?.closest?.(".tboard .bx-lane");return l&&l.closest(".tboard")===tcard.closest(".tboard")?l:null},
+tover=l=>{for(const x of all(".bx-lane.over"))if(x!==l)x.classList.remove("over");l?.classList.add("over")};
+on("pointerdown",e=>{const li=tli(e.target);if(!li)return;li.draggable=e.pointerType==="mouse"&&!e.target.closest("select,input");for(const a of li.querySelectorAll("a"))a.draggable=false});
+on("dragstart",e=>{const li=tli(e.target);if(!li?.draggable)return;tcard=li;li.classList.add("dragging");e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",li.dataset.id)});
+on("dragover",e=>{if(!tcard)return;const l=tlane(e.target);tover(l);if(l){e.preventDefault();e.dataTransfer.dropEffect="move"}});
+on("drop",e=>{const l=tlane(e.target);if(!l)return;e.preventDefault();tmove(tcard,l)});
+on("dragend",()=>{if(!tcard)return;tcard.classList.remove("dragging");tcard=null;tover()});
+on("keydown",e=>{const li=e.altKey&&e.shiftKey&&/^Arrow(Left|Right)$/.test(e.key)&&!e.target?.matches?.("input")&&tli(e.target);if(!li)return;e.preventDefault();
+const ls=[...li.closest(".tboard").querySelectorAll(".bx-lane")];tmove(li,ls[ls.indexOf(li.closest(".bx-lane"))+(e.key==="ArrowLeft"?-1:1)])});
+try{const m=sessionStorage.getItem("tmove");if(m){sessionStorage.removeItem("tmove");q(document,`.tboard li[data-id="${+m}"] [data-f]`)?.focus()}}catch{}
 addEventListener("beforeunload",e=>{if(all("[name]").some(x=>x.closest("form.iedit,form.pedit")&&!x.sending&&x.value!==dv(x)))e.preventDefault()});
 if(q(document,"form.iedit,form.pedit,.workcards"))probe();
 on("engram:reloaded",()=>{if(q(document,"form.evq"))probe()}); // 달력은 일정을 펼칠 때 고치는 칸이 생긴다

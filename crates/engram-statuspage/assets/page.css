@@ -985,6 +985,10 @@ details.flowsw>summary{min-height:var(--ctl)}
 .tmd{max-width:none;font-size:var(--fs-m);line-height:var(--lh-body)}
 .tmd li a{color:inherit;text-decoration:none;overflow-wrap:anywhere}
 .tboard li :is(select,input){font:inherit;font-size:var(--fs-input);width:100%;min-height:var(--ctl);margin-top:var(--sp-1);padding:0 var(--sp-1);border:1px solid var(--line-2);border-radius:var(--r-s);background:transparent;color:var(--text-1)}
+.tdrag{display:none}
+.tboard li.dragging{opacity:.4}
+.tboard .bx-lane.over{outline:2px solid var(--action);outline-offset:-2px}
+@media (hover:hover) and (pointer:fine){.tdrag{display:inline}.tboard li[data-id]{cursor:grab}.tboard li :is(a,select,input){cursor:revert}}
 .tby{align-items:center}
 .tcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--line-2);border-block:1px solid var(--line-2)}
 .tday{display:flex;flex-direction:column;gap:2px;min-width:0;min-height:6em;padding:.3em;background:var(--bg-raised)}

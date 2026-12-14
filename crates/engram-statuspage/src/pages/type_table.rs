@@ -135,6 +135,7 @@ fn card(it: &Value, defs: &[&Value], skip: &str) -> R<String> {
 
 /// 보드. 고르기 칸 하나의 값마다 줄기 하나다. 줄기 차례는 틀에 적힌 선택지, 그다음 선택지에 없는 값, 끝에 「없음」.
 /// 카드의 고르기를 바꾸면 그 줄기로 옮겨 간다(표의 칸 고치기와 같은 길, 저장되면 화면을 다시 읽는다).
+/// 마우스로는 카드를 끌어 줄기에 놓고, 키보드로는 카드 안에서 Alt+Shift+좌우로 옮긴다(edit.js 의 tmove, 같은 길).
 /// `all` 은 틀의 칸 전부(묶는 칸을 여기서 찾는다), `defs` 는 카드에 보일 칸이다.
 pub(super) fn view_board(list: &[&Value], all: &[&Value], defs: &[&Value], here: Addr<'_>) -> R<String> {
     let picks: Vec<&Value> = all.iter().copied().filter(|d| get(d, "format").is_ok_and(|f| str_of(f) == "select")).collect();
@@ -157,13 +158,17 @@ pub(super) fn view_board(list: &[&Value], all: &[&Value], defs: &[&Value], here:
             lanes.push((v, vec![*it]));
         }
     }
-    if !none.is_empty() {
+    let unset = !none.is_empty();
+    if unset {
         lanes.push(("없음".to_owned(), none));
     }
     let cands: Vec<(&str, &str)> = picks.iter().filter_map(|d| Some((s_of(at(d, "name").ok()?).ok()?, label_of(d)))).collect();
     let mut out = format!(r#"{}<div class="md tmd"><div class="bx bx-board tboard">"#, by_chips("묶는 칸", &cands, key, here));
-    for (name, got) in lanes {
-        out += &format!(r#"<div class="bx-lane"><p class="co-t">{} <span>{}</span></p><ul>"#, e(&name), got.len());
+    let last = lanes.len().saturating_sub(1);
+    for (i, (name, got)) in lanes.into_iter().enumerate() {
+        // data-v 는 카드를 이 줄기에 놓을 때 저장할 값이다(「없음」 줄기는 빈 값)
+        let value = if unset && i == last { "" } else { name.as_str() };
+        out += &format!(r#"<div class="bx-lane" data-v="{}"><p class="co-t">{} <span>{}</span></p><ul>"#, e(value), e(&name), got.len());
         for it in got {
             let move_to = control(def, prop(it, key), &format!("{} {}", str_of(at(it, "title")?), label_of(def)))?;
             let move_to = if here.embed { move_to.replacen(" name=\"", " data-n=\"", 1) } else { move_to };
@@ -428,7 +433,9 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         })
         .collect();
     let hint = match view {
-        "board" => " 카드의 고르기를 바꾸면 그 줄기로 옮겨요.",
+        "board" => {
+            r#" 카드의 고르기를 바꾸면 그 줄기로 옮겨요.<span class="tdrag"> 마우스로 끌어 옮기거나, 카드 안에서 Alt+Shift+←→ 를 눌러도 돼요.</span>"#
+        }
         "cards" | "cal" => "",
         _ => " 칸을 고치면 바로 저장돼요.",
     };
@@ -534,6 +541,10 @@ mod tests {
             "{board}"
         );
         assert!(!board.contains("<table") && !board.contains("tby"), "{board}");
+        let values: Vec<&str> = board.split(r#"<div class="bx-lane" data-v=""#).skip(1).map(|s| s.split('"').next().unwrap()).collect();
+        assert_eq!(values.len(), lanes.len(), "{board}");
+        assert_eq!(values.last(), Some(&""), "「없음」 줄기에 놓으면 빈 값: {board}");
+        assert!(values[..values.len() - 1].iter().zip(&lanes).all(|(v, l)| l.starts_with(v)), "{values:?} {lanes:?}");
         let found = type_table(&d, &types, "가", "", false, 50, &look("board", "", None)).unwrap();
         assert!(
             found.contains(r#"name="view" value="board""#) && found.contains("4개 가운데 1개") && !found.contains("/item/3"),

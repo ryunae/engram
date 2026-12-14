@@ -218,6 +218,71 @@ fn type_views_switch_between_table_board_cards_calendar() {
             a.ok(low >= 40, format!("{at} 보드: 누르는 곳 {low}px"));
         }
         shot(&mut p, &format!("views-{at}-board"));
+        // 끌어 옮기기(2026-12-15): 넓은 화면에서는 카드를 마우스로 끌어 다른 줄기에 놓으면 고르기와 같은 cell 을 보낸다. 폰은 끌 수 없고 고르기 그대로다
+        let lane_of = |v: &str| format!(".tboard .bx-lane[data-v='{v}']");
+        a.eq(
+            p.eval("[...document.querySelectorAll('.tboard .bx-lane')].map(l => l.dataset.v)"),
+            json!(["읽는 중", "다 읽음", ""]),
+            format!("{at}: 줄기에 놓을 값"),
+        );
+        a.eq(json!(p.visible(".tdrag")), json!(!phone), format!("{at}: 끌기 안내는 마우스 화면에만"));
+        if phone {
+            p.tap("li[data-id='11'] span");
+            a.eq(
+                p.eval("document.querySelector(\"li[data-id='11']\").draggable"),
+                json!(false),
+                format!("{at}: 손가락으로는 끌리지 않는다"),
+            );
+        } else {
+            let (from, to) = (p.rect("li[data-id='11'] span").center(), p.rect(&lane_of("다 읽음")).center());
+            p.mouse_move(from.0, from.1, 1);
+            p.mouse_down();
+            p.mouse_move(from.0 + 30.0, from.1 + 10.0, 4);
+            p.mouse_move(to.0, to.1, 8);
+            p.wait_for("!!document.querySelector('.tboard li.dragging') && document.querySelector(\".bx-lane[data-v='다 읽음']\").classList.contains('over')");
+            shot(&mut p, &format!("views-{at}-board-drag"));
+            p.eval("window.before = 1");
+            p.mouse_up();
+            p.wait_for("window.before === undefined && !!document.querySelector('.tboard li')");
+            a.eq(
+                json!(*sent.borrow()),
+                json!([{"op": "cell", "id": 11, "version": 4, "name": "state", "value": "다 읽음"}]),
+                format!("{at}: 끌어 놓으면 그 줄기 값으로 cell"),
+            );
+            a.eq(p.eval("document.activeElement?.closest('li')?.dataset.id"), json!("11"), format!("{at}: 옮긴 카드를 다시 잡는다"));
+            // 같은 줄기에 놓으면 아무것도 보내지 않는다
+            sent.borrow_mut().clear();
+            let home = p.rect(&lane_of("읽는 중")).center();
+            p.mouse_move(from.0, from.1, 1);
+            p.mouse_down();
+            p.mouse_move(from.0 + 30.0, from.1 + 10.0, 4);
+            p.mouse_move(home.0, home.1 + 40.0, 4);
+            p.wait_for("!!document.querySelector('.tboard li.dragging')");
+            p.mouse_up();
+            p.wait_for("!document.querySelector('.dragging, .over')");
+            a.eq(json!(*sent.borrow()), json!([]), format!("{at}: 제자리에 놓으면 안 보낸다"));
+            // 키보드: 카드 안에서 Alt+Shift+왼쪽이면 앞 줄기로(「없음」 → 「다 읽음」). 저장되면 그 카드의 고르기를 다시 잡는다
+            p.focus("li[data-id='13'] select");
+            p.eval("window.before = 1");
+            p.press("Alt+Shift+ArrowLeft");
+            p.wait_for("window.before === undefined && !!document.querySelector('.tboard li')");
+            a.eq(
+                json!(*sent.borrow()),
+                json!([{"op": "cell", "id": 13, "version": 1, "name": "state", "value": "다 읽음"}]),
+                format!("{at}: 키보드로 앞 줄기로"),
+            );
+            a.eq(
+                p.eval("document.activeElement?.closest('li')?.dataset.id"),
+                json!("13"),
+                format!("{at}: 옮긴 카드를 다시 잡는다(키보드)"),
+            );
+            // 끝 줄기에서 더 가면 아무 일도 없다
+            sent.borrow_mut().clear();
+            p.press("Alt+Shift+ArrowRight");
+            p.idle(100);
+            a.eq(json!(*sent.borrow()), json!([]), format!("{at}: 끝 줄기에서는 안 보낸다"));
+        }
+        sent.borrow_mut().clear();
         // 카드의 고르기를 바꾸면 cell 을 보내고 화면을 다시 읽는다(다시 읽으면 심어 둔 표시가 사라진다)
         p.eval("(() => { window.before = 1; const s = document.querySelector(\"li[data-id='12'] select[name=state]\"); s.value = '읽는 중'; s.dispatchEvent(new Event('change', {bubbles: true})); })()");
         p.wait_for("window.before === undefined && !!document.querySelector('.tboard li')");

@@ -204,6 +204,27 @@ fn type_views_in_a_note_fit_and_move_cards() {
             json!([{"op": "cell", "id": 12, "version": 2, "name": "state", "value": "읽는 중"}]),
             format!("{at}: 보낸 것은 칸 고치기뿐"),
         );
+        // 끌어 옮기기(2026-12-15): 노트 안 보드도 넓은 화면에서는 카드를 끌어 줄기에 놓는다. 보내는 것은 같은 cell 이고 본문 쓰는 칸은 안 열린다
+        if !phone {
+            sent.borrow_mut().clear();
+            p.eval("document.querySelector('.val.md .tboard').scrollIntoView({block: 'center'})");
+            let (from, to) = (p.rect(".val.md li[data-id='11'] span").center(), p.rect(".val.md .bx-lane[data-v='다 읽음']").center());
+            p.mouse_move(from.0, from.1, 1);
+            p.mouse_down();
+            p.mouse_move(from.0 + 30.0, from.1 + 10.0, 4);
+            p.mouse_move(to.0, to.1, 8);
+            p.wait_for("document.querySelector(\".val.md .bx-lane[data-v='다 읽음']\").classList.contains('over')");
+            shot(&mut p, &format!("views-{at}-drag"));
+            p.eval("window.before = 1");
+            p.mouse_up();
+            p.wait_for("window.before === undefined && !!document.querySelector('.val.md .tboard li')");
+            a.eq(
+                json!(*sent.borrow()),
+                json!([{"op": "cell", "id": 11, "version": 4, "name": "state", "value": "다 읽음"}]),
+                format!("{at}: 끌어 놓으면 그 줄기 값으로 cell"),
+            );
+            a.eq(p.eval("document.querySelector('.val.md').hidden"), json!(false), format!("{at}: 끌어도 쓰는 칸은 안 열린다"));
+        }
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
         a.check(&mut c, format!("{at}: 노트 안 틀 보기"));
     }
