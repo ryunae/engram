@@ -812,4 +812,4 @@ document.addEventListener("submit",async e=>{const f=e.target;if(!f?.matches?.("
  for(const x of f.querySelectorAll("[name]")){if(x.type==="checkbox"){if(x.checked)b[x.name]=true}else if(x.name==="options"){const o=x.value.split(",").map(v=>v.trim()).filter(Boolean);if(o.length)b.options=o}else b[x.name]=x.value.trim()}
  let c=0,j={};try{const r=await fetch("/types/act",{method:"POST",cache:"no-store",headers:H,body:JSON.stringify(b)});c=r.status;j=await r.json().catch(()=>({}))}catch{}
  f.busy=0;if(c===200&&j.ok){location.reload();return}
- if(s){s.textContent=(j.error==="bad_request"&&FIELD[j.field])||SAY[j.error]||"저장하지 못했어요. 잠시 뒤에 다시 해 주세요.";s.scrollIntoView({block:"center"})}})}catch{}})();
+ if(s){s.textContent=(j.error==="bad_request"&&FIELD[j.field])||SAY[j.error]||"저장하지 못했어요. 잠시 뒤에 다시 해 주세요.";scrollBy(0,s.getBoundingClientRect().top-innerHeight/2)}})}catch{}})();
