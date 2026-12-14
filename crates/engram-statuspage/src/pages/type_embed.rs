@@ -75,7 +75,15 @@ fn embed(data: &Value, s: &Slot) -> R<String> {
     let all = items(at(at(data, "type")?, "props")?)?;
     // 칸은 이름이나 보이는 이름으로 고른다
     let named = |want: &str| all.iter().find(|d| label(d) == want || get(d, "name").is_ok_and(|n| str_of(n) == want));
-    let defs: Vec<&Value> = if s.cols.is_empty() { all.iter().collect() } else { s.cols.iter().filter_map(|c| named(c)).collect() };
+    let mut defs: Vec<&Value> = if s.cols.is_empty() { all.iter().collect() } else { s.cols.iter().filter_map(|c| named(c)).collect() };
+    // 같은 칸을 두 번 적어도(이름과 보이는 이름으로 한 번씩 포함) 한 번만 보인다
+    let mut seen: Vec<*const Value> = Vec::new();
+    defs.retain(|d| {
+        !seen.contains(&std::ptr::from_ref(*d)) && {
+            seen.push(std::ptr::from_ref(*d));
+            true
+        }
+    });
     let sort = match s.sort.as_str() {
         "" => "",
         "제목" => TITLE,
@@ -99,7 +107,8 @@ fn embed(data: &Value, s: &Slot) -> R<String> {
         })
         .collect();
     if !sort.is_empty() {
-        let number = named(&s.sort).is_some_and(|d| get(d, "format").is_ok_and(|f| str_of(f) == "number"));
+        // 제목으로 잴 때는 이름이 「제목」인 숫자 칸이 있어도 글자 차례다
+        let number = sort != TITLE && named(&s.sort).is_some_and(|d| get(d, "format").is_ok_and(|f| str_of(f) == "number"));
         list.sort_by(|a, b| order(&cell(a, sort), &cell(b, sort), number, s.desc));
     }
     // 틀 항목 표(/types/items)의 주소 말(`type`, `q`, `sort`, `desc`)과 같다
@@ -242,6 +251,17 @@ mod tests {
         assert_eq!(ids(&out), ["2"], "{out}");
         assert_eq!(ids(&page("> [!type] 독서\n> 정렬: 제목 내림", false).0), ["1", "2", "3"]);
         assert!(page("> [!type] 독서\n> 찾기: 없는 말", false).0.contains("찾는 말에 맞는 항목이 없어요."));
+        // 같은 칸을 두 번 적으면(이름, 보이는 이름) 한 번만 나온다
+        let (out, _) = page("> [!type] 독서\n> 칸: 쪽, 상태, state, 쪽", false);
+        assert!(out.contains(r#"<th scope="col">제목</th><th scope="col">쪽</th><th scope="col">상태</th></tr>"#), "{out}");
+        // 이름이 「제목」인 숫자 칸이 있어도 「정렬: 제목」은 항목 제목을 글자 차례로 잰다
+        let d = json::loads(
+            r#"{"type": {"name": "독서", "kind": "note", "version": 1, "props": [{"name": "제목", "format": "number"}]},
+               "total": 2, "items": [{"id": 1, "title": "10", "version": 1, "props": {}}, {"id": 2, "title": "9", "version": 1, "props": {}}]}"#,
+        )
+        .unwrap();
+        let s = Slot { name: "독서".to_owned(), sort: "제목".to_owned(), rows: ROWS, ..Slot::default() };
+        assert_eq!(ids(&embed(&d, &s).unwrap()), ["1", "2"]);
         // 모르는 줄과 없는 칸 이름은 넘어간다
         assert_eq!(ids(&page("> [!type] 독서\n> 아무 말\n> 정렬: 없는 칸\n> 줄: 많이", false).0), ["3", "2", "1"]);
     }
