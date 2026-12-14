@@ -165,6 +165,11 @@ fn picture_menu_fits_a_phone() {
         json!(true),
         "단추 높이 44px 이상",
     );
+    a.eq(
+        p.eval("[...document.querySelectorAll('.imenu button')].every(b => b.getBoundingClientRect().width >= 44)"),
+        json!(true),
+        "짧은 이름의 단추(위로)도 폭 44px 이상",
+    );
     a.eq(p.eval("document.documentElement.scrollWidth <= innerWidth"), json!(true), "가로로 밀리지 않는다");
     a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
     a.check(&mut c, "폰 폭에서 그림 메뉴");

@@ -377,6 +377,15 @@ fn form_link_collects_rows_under_the_note() {
         p.eval("document.dispatchEvent(new Event('engram:reloaded'))");
         p.wait_for("document.querySelectorAll('.ibx tbody tr').length === 3");
         a.eq(p.text(".ibx .ihead b"), "받은 줄 3".to_owned(), format!("{at}: 받은 줄 수"));
+        if touch {
+            // 체크 상자는 18px 이지만 눌리는 자리는 표 안쪽으로 44px 이다(왼쪽은 표 끝이라 오른쪽으로 민다)
+            let hit = p.eval(
+                "[...document.querySelectorAll('.ibx .ck input')].every(x => { x.scrollIntoView({block: 'center'}); const r = x.getBoundingClientRect(), cx = r.left + 9, cy = r.top + 9; \
+                 return [[r.left - 7, cy], [r.left + 35, cy], [cx, cy - 21], [cx, cy + 21]].every(([px, py]) => document.elementFromPoint(px, py) === x); })",
+            );
+            a.eq(hit, json!(true), format!("{at}: 받은 줄 체크 상자의 눌리는 자리 44px"));
+            p.eval("scrollTo(0, 0)");
+        }
         a.eq(p.text(".ibx .ihead .m"), "받는 링크 | 12/21 15:30까지 | 3줄 받음 | 열림".to_owned(), format!("{at}: 기한·받은 줄 수·열림"));
         a.eq(
             p.eval("[...document.querySelectorAll('.ibx thead th:not(.ck)')].map(x => x.textContent)"),
