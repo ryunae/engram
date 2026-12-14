@@ -197,6 +197,14 @@ pub(super) fn capture(e: &Edit, owner: &str) -> R<Api> {
     capture_item(e, owner, "task")
 }
 
+/// 틀 항목 표의 「+ 새 항목」 줄: 그 틀의 항목 하나(`{kind, type, title, day?, props?}`). 원문은 제목이다.
+pub(super) fn type_item(e: &Edit, owner: &str) -> R<Api> {
+    let mut e = e.clone();
+    let kind = str_of(entry(&e.changes, "kind")?);
+    e.changes.shift_remove("kind");
+    capture_item(&e, owner, &kind)
+}
+
 /// 「계속」: 그 프로젝트에 작업일지 한 줄을 남겨 마지막 기록을 오늘로 만든다.
 pub(super) fn keep(e: &Edit, owner: &str) -> R<Api> {
     let note = entry(&e.changes, "journal")?;

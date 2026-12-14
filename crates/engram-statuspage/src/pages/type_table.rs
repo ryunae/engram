@@ -4,12 +4,14 @@
 
 use std::cmp::Ordering;
 
+use engram_core::ROUTINE;
 use engram_core::json::Value;
 use engram_core::py::urlencode;
 
 use super::calendar::{cal_bounds, month_shift};
 use super::{PAGE_ROWS, SAID, icon, page_head_with, plus, weekday_of};
 use crate::date::Date;
+use crate::edits::MS_TYPE;
 use crate::v::{R, at, e, get, items, s_of, str_of};
 
 /// API 가 한 번에 주는 줄 수(`GET /type/items` 의 limit 꼭대기).
@@ -289,6 +291,37 @@ pub(super) fn control(def: &Value, now: Option<&Value>, label: &str) -> R<String
     })
 }
 
+/// 표 맨 아래 「+ 새 항목」 줄(`tfoot`). 제목을 적고 엔터를 치면 그 틀의 항목을 만든다(edit.js 의 tnew, /edit 의 tnew).
+/// `shown` 은 표에 보이는 칸, `all` 은 틀의 칸 전부다. 보이지 않는데 꼭 채워야 하는 칸과, 일정 틀의 날짜는 제목 칸 안에서 같이 묻는다.
+/// 칸은 본문 폼의 칸과 섞이지 않게 늘 `data-n` 을 쓴다. 프로젝트 틀과 제 화면이 따로 있는 틀(루틴, 원고 글)은 줄을 내지 않는다.
+pub(super) fn add_row(typ: &Value, shown: &[&Value], all: &[&Value]) -> R<String> {
+    let (name, kind) = (s_of(at(typ, "name")?)?, get(typ, "kind").map(str_of).unwrap_or_default());
+    if !["note", "task", "event"].contains(&kind.as_str()) || name == ROUTINE || name == MS_TYPE {
+        return Ok(String::new());
+    }
+    let blank =
+        |d: &Value| Ok::<_, crate::v::Stop>(control(d, None, &format!("새 항목 {}", label_of(d)))?.replacen(" name=\"", " data-n=\"", 1));
+    let mut asks = String::new();
+    if kind == "event" {
+        asks += r#"<label>날짜 <input type="date" data-new="day" aria-label="새 항목 날짜"></label>"#;
+    }
+    for d in all.iter().filter(|d| get(d, "required").is_ok_and(|r| matches!(r, Value::Bool(true)))) {
+        let input = blank(d)?;
+        // 연결 칸처럼 입력이 없는 칸은 여기서 채우지 못한다
+        if !shown.iter().any(|s| std::ptr::eq(*s, *d)) && input.starts_with('<') {
+            asks += &format!("<label>{} {input}</label>", e(label_of(d)));
+        }
+    }
+    let mut tds = String::new();
+    for d in shown {
+        tds += &format!(r#"<td data-th="{}">{}</td>"#, e(label_of(d)), blank(d)?);
+    }
+    Ok(format!(
+        r#"<tfoot><tr class="tnew" data-type="{}" data-kind="{kind}"><td data-th="새 항목"><span class="tnewt"><input data-new="title" placeholder="+ 새 항목" aria-label="새 항목 제목" maxlength="200" enterkeyhint="done">{asks}<button type="button" class="tadd">더하기</button></span></td>{tds}</tr></tfoot>"#,
+        e(name)
+    ))
+}
+
 /// `data` 는 `GET /type/items`(없는 틀이면 `Null`), `types` 는 `GET /types`. `rows` 는 보일 줄 수다.
 pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, rows: usize, look: &Look<'_>) -> R<String> {
     let view = VIEWS.iter().map(|v| v.0).find(|v| *v == look.view).unwrap_or("");
@@ -400,11 +433,17 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
             .filter(|(_, v)| !v.is_empty())
             .map(|(k, v)| format!(r#"<input type="hidden" name="{k}" value="{}">"#, e(v)))
             .collect();
+    let add = if view.is_empty() { add_row(at(data, "type")?, &refs, &refs)? } else { String::new() };
     let table = if list.is_empty() {
-        format!(
-            r#"<p class="m">{}</p>"#,
-            if needle.is_empty() { "이 틀을 쓰는 항목이 아직 없어요." } else { "찾는 말에 맞는 항목이 없어요." }
-        )
+        let none =
+            if needle.is_empty() { "이 틀을 쓰는 항목이 아직 없어요." } else { "찾는 말에 맞는 항목이 없어요." };
+        // 빈 표에서도 첫 항목을 더할 수 있게 머리 줄과 「+ 새 항목」 줄은 남긴다
+        let empty = if add.is_empty() {
+            String::new()
+        } else {
+            format!(r#"<div class="scroll"><table class="ttable"><thead><tr>{head}</tr></thead>{add}</table></div>"#)
+        };
+        format!(r#"<p class="m">{none}</p>{empty}"#)
     } else {
         let part = &list[..list.len().min(rows)];
         match view {
@@ -412,7 +451,7 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
             "cards" => view_cards(part, &refs)? + &more,
             "cal" => view_cal(&list, &refs, look, here)?,
             _ => format!(
-                r#"<div class="scroll"><table class="ttable"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>{more}"#
+                r#"<div class="scroll"><table class="ttable"><thead><tr>{head}</tr></thead><tbody>{body}</tbody>{add}</table></div>{more}"#
             ),
         }
     };
@@ -430,7 +469,8 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
     let hint = match view {
         "board" => " 카드의 고르기를 바꾸면 그 줄기로 옮겨요.",
         "cards" | "cal" => "",
-        _ => " 칸을 고치면 바로 저장돼요.",
+        _ if add.is_empty() => " 칸을 고치면 바로 저장돼요.",
+        _ => " 칸을 고치면 바로 저장돼요. 맨 아래 줄에 제목을 적고 엔터를 치면 새 항목이 생겨요.",
     };
     Ok(format!(
         r#"{}{picks}<section class="tview"><div class="tbar"><p class="calts tviews" role="group" aria-label="보기">{tabs}</p><form method="get" action="/types/items">{hidden}<input type="search" name="q" value="{}" maxlength="200" placeholder="이 표에서 찾기" aria-label="이 표에서 찾기"></form></div><p class="m">{count}.{capped}{hint}</p>{SAID}{table}</section>"#,
@@ -581,6 +621,48 @@ mod tests {
         );
     }
 
+    /// 표 맨 아래 「+ 새 항목」 줄: 표 보기에만, 만들 수 있는 틀에만 있다. 빈 표에도 남는다.
+    #[test]
+    fn add_row_sits_under_the_table() {
+        let types = json::loads("[]").unwrap();
+        let plain = type_table(&data(), &types, "", "", false, 50, &look("", "", None)).unwrap();
+        assert!(
+            plain.contains(r#"</tbody><tfoot><tr class="tnew" data-type="독서" data-kind="note"><td data-th="새 항목"><span class="tnewt"><input data-new="title" placeholder="+ 새 항목""#),
+            "{plain}"
+        );
+        // 칸은 name 없이 data-n 이고(칸 고치기와 섞이지 않게), 연결 칸은 빈 칸이다
+        assert!(
+            plain.contains(r#"<td data-th="상태"><select data-n="state" data-f="select" data-was="" aria-label="새 항목 상태">"#)
+                && plain.contains(r#"<td data-th="책"></td></tr></tfoot>"#),
+            "{plain}"
+        );
+        assert_eq!(ids(&plain), ["3", "2", "1"], "항목 줄 수는 그대로");
+        for view in ["board", "cards", "cal"] {
+            assert!(!type_table(&data(), &types, "", "", false, 50, &look(view, "", None)).unwrap().contains("tnew"), "{view}");
+        }
+        let of = |head: &str, items: &str| {
+            let d = json::loads(&format!(r#"{{"type": {{{head}, "version": 1}}, "total": 0, "items": [{items}]}}"#)).unwrap();
+            type_table(&d, &types, "", "", false, 50, &look("", "", None)).unwrap()
+        };
+        // 빈 표: 안내문 아래에 머리 줄과 더하는 줄
+        let empty = of(r#""name": "독서", "kind": "note", "props": [{"name": "쪽", "format": "number"}]"#, "");
+        assert!(
+            empty.contains("아직 없어요.</p><div class=\"scroll\"><table class=\"ttable\"><thead>") && empty.contains("</thead><tfoot>"),
+            "{empty}"
+        );
+        // 일정 틀은 날짜를 같이 묻는다
+        let event = of(r#""name": "모임", "kind": "event", "props": []"#, "");
+        assert!(event.contains(r#"data-kind="event""#) && event.contains(r#"<label>날짜 <input type="date" data-new="day""#), "{event}");
+        // 프로젝트 틀과 제 화면이 있는 틀은 줄이 없다
+        for head in [
+            r#""name": "거래처", "kind": "project", "props": []"#,
+            r#""name": "루틴", "kind": "note", "props": []"#,
+            r#""name": "원고 글", "kind": "note", "props": []"#,
+        ] {
+            assert!(!of(head, r#"{"id": 1, "title": "가", "version": 1, "props": {}}"#).contains("tnew"), "{head}");
+        }
+    }
+
     /// 글 칸에 숫자와 글자가 섞여도 차례가 돌지 않는다(값을 보고 숫자로 재면 "10" < "1a" < "2" < "10").
     #[test]
     fn mixed_text_values_sort_in_one_order() {
@@ -611,7 +693,9 @@ mod tests {
         ))
         .unwrap();
         let html = type_table(&d, &json::loads("[]").unwrap(), "", "메모", false, 100, &look("", "", None)).unwrap();
-        let got: Vec<&str> = html.split(r#"data-f="text" data-was=""#).skip(1).map(|s| s.split('"').next().unwrap()).collect();
+        // 항목 줄만 본다(맨 아래 「+ 새 항목」 줄의 빈 칸은 뺀다)
+        let rows_html = html.split("<tfoot>").next().unwrap();
+        let got: Vec<&str> = rows_html.split(r#"data-f="text" data-was=""#).skip(1).map(|s| s.split('"').next().unwrap()).collect();
         let mut want: Vec<&str> = (0..60).map(|i| vals[i % vals.len()]).collect();
         want.sort_by_key(|v| (v.is_empty(), v.to_lowercase()));
         assert_eq!(got, want);

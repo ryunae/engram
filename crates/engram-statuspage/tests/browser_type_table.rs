@@ -279,3 +279,102 @@ fn type_views_switch_between_table_board_cards_calendar() {
         a.check(&mut c, format!("{at}: 틀 항목 보기 바꾸기"));
     }
 }
+
+/// 표 맨 아래 「+ 새 항목」 줄(2026-12-15): 제목과 칸 값을 적고 엔터를 치면 그 틀의 항목을 만들고(`/edit` 의 tnew) 화면을 다시 읽는다.
+/// 일정 틀은 날짜를 같이 묻는다. 그 줄의 칸을 채우는 것은 칸 고치기(cell)로 가지 않는다. 1280 과 390 어느 쪽도 가로로 넘치지 않는다.
+#[test]
+fn type_table_adds_an_item_from_the_bottom_row() {
+    let data = json!({"type": {"name": "모임", "kind": "event", "version": 1, "props": [
+              {"name": "state", "label": "상태", "format": "select", "options": ["갈 것", "다녀옴"]},
+              {"name": "쪽", "format": "number"},
+              {"name": "갈래", "format": "multiselect"},
+              {"name": "확인", "format": "check"}]},
+           "total": 1, "items": [
+              {"id": 21, "kind": "event", "title": "독서 모임", "status": "active", "version": 1, "day": "2026-12-20", "props": {"state": "갈 것"}}]});
+    let html = Web::start(
+        board()
+            .set("/types", json!([{"name": "모임", "kind": "event", "props": []}]))
+            .set("/type/items?type=%EB%AA%A8%EC%9E%84&limit=1000", data),
+    )
+    .body("/types/items?type=%EB%AA%A8%EC%9E%84");
+    let mut c = Checks::new("browser_type_table.rs");
+    let mut b = common::browser();
+    for (view, at, phone) in [(View::new(1280, 800), "1280", false), (View::new(390, 844).phone(), "390", true)] {
+        let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/types/items" => Answer::html(&html, ""),
+            "/edit" if r.method == "POST" => {
+                let got = r.json();
+                sent.borrow_mut().push(got.clone());
+                if got["title"] == "거절" {
+                    Answer::json(409, &json!({"error": "invalid_props"}))
+                } else {
+                    Answer::json(200, &json!({"ok": true, "item": {"id": 99, "version": 1}}))
+                }
+            }
+            _ => Answer::Abort,
+        });
+        p.goto("https://engram.test/types/items?type=%EB%AA%A8%EC%9E%84");
+        p.wait_shown("table.ttable tfoot tr.tnew input[data-new=title]");
+        let mut a = Asserts::default();
+        let look = "(() => { const boxes = [...document.querySelectorAll('tr.tnew input, tr.tnew select, tr.tnew button')].map(x => x.getBoundingClientRect());
+          return {page: document.documentElement.scrollWidth - innerWidth, n: boxes.length,
+                  out: [...document.querySelectorAll('main *')].filter(x => { const r = x.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1) && !x.closest('.scroll'); }).length,
+                  inside: boxes.every(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth),
+                  low: Math.min(...boxes.filter((r, i) => i !== boxes.length - 1 || true).map(r => Math.round(r.height))),
+                  rows: document.querySelectorAll('table.ttable tbody tr').length}; })()";
+        let seen = p.eval(look);
+        a.ok(seen["page"].as_i64().unwrap_or(1) <= 0, format!("{at}: 가로로 넘치지 않는다 {}", seen["page"]));
+        a.eq(seen["out"].clone(), json!(0), format!("{at}: 화면 밖으로 밀린 요소 없음"));
+        a.eq((seen["inside"].clone(), seen["n"].clone()), (json!(true), json!(7)), format!("{at}: 제목·날짜·단추와 칸 넷이 화면 폭 안"));
+        a.eq(seen["rows"].clone(), json!(1), format!("{at}: 더하는 줄은 항목 줄에 섞이지 않는다"));
+        if phone {
+            // 체크 칸은 누르는 곳을 ::after 로 넓힌다(칸 고치기와 같다)
+            let low = p.eval("Math.min(...[...document.querySelectorAll('tr.tnew input:not([type=checkbox]), tr.tnew select, tr.tnew button')].map(x => Math.round(x.getBoundingClientRect().height)))");
+            a.ok(low.as_i64().unwrap_or(0) >= 44, format!("{at}: 누르는 곳 44px 이상 {low}"));
+        }
+        // 제목이 없으면 보내지 않고 알린다. 일정 틀은 날짜도 있어야 한다
+        p.eval("document.querySelector('tr.tnew [data-new=title]').focus()");
+        p.press("Enter");
+        p.wait_for("/제목을 적어/.test(document.querySelector('.tview .said').textContent)");
+        p.fill("tr.tnew [data-new=title]", "송년회");
+        p.press("Enter");
+        p.wait_for("/날짜를 골라/.test(document.querySelector('.tview .said').textContent)");
+        a.eq(json!(*sent.borrow()), json!([]), format!("{at}: 제목이나 날짜가 없으면 보내지 않는다"));
+        // 칸을 채운다(change 가 나도 칸 고치기로 가지 않는다). 숫자는 숫자로, 여러 개 고르기는 목록으로, 빈 칸은 빼고 보낸다
+        p.eval(r#"(() => { const set = (s, v) => { const x = document.querySelector('tr.tnew ' + s); if (x.type === 'checkbox') x.checked = v; else x.value = v; x.dispatchEvent(new Event('change', {bubbles: true})); };
+          set('[data-new=day]', '2026-12-31'); set('[data-n="쪽"]', '12'); set('[data-n="갈래"]', '가, 나 ,'); set('[data-n="확인"]', true); window.before = 1; })()"#);
+        shot(&mut p, &format!("add-{at}"));
+        p.eval("document.querySelector('tr.tnew [data-new=title]').focus()");
+        p.press("Enter");
+        // 화면을 다시 읽고(심어 둔 표시가 사라진다) 더했다고 알리며 커서는 다시 제목 칸에 있다
+        p.wait_for(
+            "window.before === undefined && /'송년회' 항목을 추가했어요/.test(document.querySelector('.tview .said')?.textContent || '')",
+        );
+        a.eq(p.eval("document.activeElement?.dataset?.new"), json!("title"), format!("{at}: 이어서 적을 수 있게 커서는 제목 칸"));
+        shot(&mut p, &format!("add-{at}-done"));
+        let first = sent.borrow().first().cloned().unwrap_or(json!({}));
+        a.eq(first["request_id"].as_str().map(str::len), Some(32), format!("{at}: 요청 번호"));
+        let mut rest = first.clone();
+        rest.as_object_mut().map(|o| o.remove("request_id"));
+        a.eq(
+            (rest, sent.borrow().len()),
+            (json!({"op": "tnew", "type": "모임", "kind": "event", "title": "송년회", "day": "2026-12-31", "props": {"쪽": 12, "갈래": ["가", "나"], "확인": true}}), 1),
+            format!("{at}: 보낸 것은 새 항목 하나"),
+        );
+        // 틀 값 검사에 걸리면(단추로 보낸다) 왜 안 됐는지 보이고 적은 것은 남는다
+        p.fill("tr.tnew [data-new=title]", "거절");
+        p.eval("(() => { const d = document.querySelector('tr.tnew [data-new=day]'); d.value = '2026-12-31'; })()");
+        p.click("tr.tnew button.tadd");
+        p.wait_for("/꼭 채워야 하는 칸/.test(document.querySelector('.tview .said').textContent)");
+        a.eq(
+            p.eval("document.querySelector('tr.tnew [data-new=title]').value"),
+            json!("거절"),
+            format!("{at}: 거절되면 적은 제목은 남는다"),
+        );
+        a.eq(json!(sent.borrow().len()), json!(2), format!("{at}: 단추로도 보낸다"));
+        shot(&mut p, &format!("add-{at}-refused"));
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 틀 항목 표의 새 항목 줄"));
+    }
+}

@@ -308,6 +308,15 @@ pub static OPS: &[Op] = &[
     },
     // 틀 항목 표의 칸 하나. 읽은 props 에 그 칸만 얹어 통째로 보낸다(for_cell). 값 검사는 API 의 틀 검사가 한다
     Op { name: "cell", needs: &["id", "version", "name", "value"], kinds: WIPE_KINDS, prep: Some(for_cell), ..BASE },
+    // 틀 항목 표 맨 아래 「+ 새 항목」 줄. 접수(capture) 길로 그 틀의 항목 하나를 만든다. 틀과 종류가 맞는지, 칸 값과 꼭 채울 칸은 API 의 틀 검사가 본다
+    Op {
+        name: "tnew",
+        needs: &["request_id", "type", "kind", "title"],
+        may: &["day", "props"],
+        call: type_item,
+        answer: capture_answer,
+        ..BASE
+    },
     // 미연결 언급의 "연결": 그 항목 본문에서 링크 없이 적은 첫 이름을 [[이름]] 으로(판 검사)
     Op { name: "mlink", needs: &["id", "version", "mention"], kinds: &["note", "task", "event"], prep: Some(mention_link), ..BASE },
     Op { name: "restore", needs: &["id", "version"], fixed: &[("status", Lit::S("active"))], kinds: &["note", "log", "event"], ..BASE },
@@ -405,6 +414,8 @@ pub fn parse(raw: &Value) -> Result<Edit, Refused> {
                 None if *k == "body" && op.name == "iset" => long_text(v, NOTE_MAX),
                 None if *k == "log" && op.name == "note" => log_upto(v, NOTE_MAX),
                 None if *k == "value" && op.name == "cell" => prop_value(v),
+                None if *k == "kind" && op.name == "tnew" => one_of(v, &["note", "task", "event"]),
+                None if *k == "props" && op.name == "tnew" => new_props(v),
                 None => field(k, v),
             };
             let Ok(good) = got else { return Err(Refused::bad(k)) };
