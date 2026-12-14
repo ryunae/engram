@@ -43,3 +43,12 @@ a{color:var(--link);text-underline-offset:3px}
 .md sup.fnref{line-height:0}
 .md sup.fnref a,.md a.fnback{text-decoration:none}
 .md section.fns{margin-top:1.2em;padding-top:.4em;border-top:1px solid var(--line-2);font-size:var(--fs-m);color:var(--text-2)}
+/* 그림 묶음·캡션·커버(2026-12-14, mdhtml.rs 의 pics_html). 그림만 있는 문단에 그림이 둘이면 두 칸, 셋 이상이면 세 칸이고 칸은 4:3 으로 맞춘다. 설명은 그림 아래 작은 글 */
+.md p.pics{display:grid;gap:var(--sp-2);align-items:start}
+.md p.pics.n2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.md p.pics.n3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.md .fig{display:block;min-width:0}
+.md p.pics:not(.n1) img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;margin:0}
+.md .cap{display:block;margin-top:var(--sp-1);font-size:var(--fs-s);line-height:var(--lh-body);color:var(--text-3)}
+.md p.cover{margin:0 0 var(--sp-4)}
+.md p.cover img{display:block;width:100%;height:clamp(120px,28vw,280px);object-fit:cover;margin:0}

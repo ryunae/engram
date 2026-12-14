@@ -68,7 +68,13 @@ const CHARREFS: [&str; 1] = ["x27"];
 const RAW_TEXT: [&str; 7] = ["script", "style", "xmp", "iframe", "noembed", "noframes", "plaintext"];
 const RCDATA: [&str; 2] = ["textarea", "title"];
 /// 변환기가 내는 태그 글 중 고정된 것. `<` 와 `>` 사이다.
-const FIXED: [&str; 50] = [
+const FIXED: [&str; 56] = [
+    "p class=\"pics n1\"",
+    "p class=\"pics n2\"",
+    "p class=\"pics n3\"",
+    "p class=\"cover\"",
+    "span class=\"fig\"",
+    "span class=\"cap\"",
     "sup class=\"fnref\"",
     "/sup",
     "section class=\"fns\"",
@@ -300,7 +306,7 @@ fn attrs_ok(tag: &str, attrs: &Attrs) -> bool {
         }
         "div" => ["scroll", "wcard"].iter().chain(&TONES).any(|c| same(attrs, &[("class", Some(c))])),
         "details" => TONES.iter().any(|c| same(attrs, &[("class", Some(c))]) || same(attrs, &[("class", Some(c)), ("open", None)])),
-        "p" => attrs.is_empty() || same(attrs, &[("class", Some("co-t"))]),
+        "p" => attrs.is_empty() || ["co-t", "pics n1", "pics n2", "pics n3", "cover"].iter().any(|c| same(attrs, &[("class", Some(c))])),
         "h3" | "h4" | "h5" | "h6" => {
             attrs.is_empty() || attrs.len() == 1 && attrs[0].0 == "id" && head_id(attrs[0].1.as_deref().unwrap_or(""))
         }
@@ -321,7 +327,9 @@ fn attrs_ok(tag: &str, attrs: &Attrs) -> bool {
             let width = of("width").map_or(Some(3), |w| img_width(w).then_some(4));
             width == Some(attrs.len()) && of("src").is_some_and(image_src) && of("alt").is_some() && of("loading") == Some("lazy")
         }
-        "span" => ["eq", "eqn", "eqn auto", "in1", "in2", "in3", "in4", "in5", "in6"].iter().any(|c| same(attrs, &[("class", Some(c))])),
+        "span" => ["fig", "cap", "eq", "eqn", "eqn auto", "in1", "in2", "in3", "in4", "in5", "in6"]
+            .iter()
+            .any(|c| same(attrs, &[("class", Some(c))])),
         "mtable" => attrs.is_empty() || same(attrs, &[("class", Some("eqs"))]),
         "mtd" => {
             attrs.is_empty()
