@@ -18,6 +18,7 @@ begin
   if not found then return null; end if;
   -- 같은 링크의 넣기를 줄 세운다(받은 줄 수와 한도를 정확히 센다)
   select * into f from share.forms where link_id = l.id for update;
+  if not found then return null; end if; -- 그사이 끊긴 링크
   if l.closed_at is not null then return jsonb_build_object('ok', false, 'error', 'closed'); end if;
   if f.received >= f.max_rows then return jsonb_build_object('ok', false, 'error', 'full'); end if;
   v_n := jsonb_array_length(f.fields);
