@@ -1,9 +1,12 @@
 //! `engram-share`. 노트 공유 링크의 공개 쪽이다. 링크를 받은 사람(인터넷 손님)이 여는 곳이라 화면 서버와 따로 돈다.
 //!
 //! - 127.0.0.1 의 한 포트(설정 `share_url`, 보통 `http://127.0.0.1:8770`)만 듣는다. 바깥에는 Tailscale Funnel 이 `/s` 경로만 잇는다.
-//! - GET·HEAD 만 받는다. 경로는 `/s/<토큰>`(글), `/s/<토큰>/img/<n>`(그림), `/s/-/share.css`(모양) 셋뿐이다.
+//! - GET·HEAD 를 받는다. 경로는 `/s/<토큰>`(글), `/s/<토큰>/img/<n>`(그림), `/s/-/share.css`(모양) 셋뿐이다.
 //!   Funnel 이 앞의 `/s` 를 떼고 넘겨도 되게 `/<토큰>` 꼴도 받는다. 나머지는 모두 같은 404 다.
-//! - DB 에는 공개 전용 역할(`[share] user`, 보통 engram_share)로 붙는다. 그 역할은 `share.view`·`share.image` 만 부를 수 있다
+//! - 받는 링크(`share.view` 의 kind 가 form)는 글 대신 스크립트 없는 HTML 폼을 보인다. `POST /s/<토큰>` 이 그 한 줄을 받는다.
+//!   본문은 16KB 까지, `application/x-www-form-urlencoded` 만, 다른 사이트에서 온 보내기는 거절한다. 받으면 303 으로 돌려보낸다.
+//!   값 검사와 양 제한은 DB 함수 `share.submit` 이 한다(이 서버가 뚫려도 건너뛰지 못한다). 받은 줄은 이 서버가 다시 읽지 못한다.
+//! - DB 에는 공개 전용 역할(`[share] user`, 보통 engram_share)로 붙는다. 그 역할은 `share.view`·`share.image`·`share.submit` 만 부를 수 있다
 //!   (`engram/share-role.sql`). 표와 다른 스키마(확장 함수가 있는 `public` 포함)는 못 쓴다. 그래서 이 서버가 뚫려도 다른 노트·첨부·장부에 닿지 못한다.
 //! - 없는 링크, 끊은 링크, 끝난 링크는 구별하지 않고 같은 404 다. 토큰은 로그에 남기지 않는다.
 //! - 응답마다 noindex, no-referrer, no-store, nosniff, 다른 사이트 안에 못 넣기, 이 서버 밖으로 아무것도 못 부르는 CSP 를 단다.
@@ -43,11 +46,19 @@ const USAGE: &str = "usage: engram-share [-h] --config CONFIG [--port PORT] [--d
 const TOKEN_LEN: usize = 43;
 /// 공유본 하나의 그림은 50장까지다(마이그레이션 087).
 const MAX_IMAGE: u32 = 50;
+/// 켜질 때 한 번 본다. 이 역할이 `share.submit` 을 부를 수 있는가(`t`/`f`). 함수가 아직 없으면(마이그레이션 전) 오류라 조용히 지나간다.
+const GRANT_CHECK: &str = "select has_function_privilege('share.submit(text, jsonb)', 'execute')";
 const HEADER_WAIT: Duration = Duration::from_secs(10);
 const ACCEPT_WAIT: Duration = Duration::from_millis(200);
 
 /// 모든 응답에 붙는다. 그림과 모양은 이 서버에서만, 스크립트·글꼴·폼·틀 넣기는 아무 데서도 안 된다.
 const CSP: &str = "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/// 받는 링크의 폼 화면에만 붙는다. 폼은 이 서버로만 보낸다.
+const CSP_FORM: &str = "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+/// 보내기 본문의 끝(16KB). 넘으면 413.
+const POST_MAX: usize = 16 * 1024;
+/// 폼 칸은 20개까지다(마이그레이션 097). 칸 이름은 `f0`…`f19`.
+const MAX_FIELDS: usize = 20;
 const CSS_PATH: &str = "/s/-/share.css";
 
 /// 화면과 같은 색·글자 크기 변수에 공유 쪽 모양을 붙인다. 글꼴 파일은 싣지 않는다(이 서버에 없고 CSP 가 막는다).
@@ -155,7 +166,105 @@ fn page_html(view: &Value, token: &str) -> String {
         Some(Value::Str(s)) if s.len() >= 10 => format!("<p class=\"until\">{}까지 열리는 링크예요.</p>", e(&s[..10])),
         _ => String::new(),
     };
+    if matches!(get("kind"), Some(Value::Str(k)) if k == "form") {
+        let fields = match get("fields") {
+            Some(Value::List(f)) => f.as_slice(),
+            _ => &[],
+        };
+        let open = matches!(get("open"), Some(Value::Bool(true)));
+        let until = until.replace("열리는", "받는");
+        let inner = if open { form_html(fields, token) } else { "<p class=\"sent\">마감했어요. 더 받지 않아요.</p>".to_owned() };
+        return shell(title, &format!("<h1>{}</h1>{until}{inner}", e(title)));
+    }
     shell(title, &format!("<h1>{}</h1>{until}<article class=\"md\">{}</article>", e(title), body_html(body, token)))
+}
+
+/// 받는 링크의 폼. 칸 이름은 차례 번호(`f0`, `f1`, …)라 칸 제목에 어떤 글자가 와도 된다. 브라우저 검사(required, maxlength, type)는
+/// 편의일 뿐이고 진짜 검사는 `share.submit` 이 한다.
+fn form_html(fields: &[Value], token: &str) -> String {
+    let mut out = format!("<form class=\"form\" method=\"post\" action=\"/s/{token}\" accept-charset=\"utf-8\">");
+    for (i, f) in fields.iter().take(MAX_FIELDS).enumerate() {
+        let Value::Dict(m) = f else { continue };
+        let text = |k: &str| match m.get(k) {
+            Some(Value::Str(s)) => s.as_str(),
+            _ => "",
+        };
+        let req = if matches!(m.get("required"), Some(Value::Bool(true))) { " required" } else { "" };
+        let input = match text("format") {
+            "longtext" => format!("<textarea name=\"f{i}\" rows=\"4\" maxlength=\"2000\"{req}></textarea>"),
+            "number" => format!("<input name=\"f{i}\" type=\"number\" step=\"any\" inputmode=\"decimal\"{req}>"),
+            "date" => format!("<input name=\"f{i}\" type=\"date\"{req}>"),
+            "select" => {
+                let opts: String = match m.get("options") {
+                    Some(Value::List(o)) => o
+                        .iter()
+                        .filter_map(|x| if let Value::Str(s) = x { Some(format!("<option>{}</option>", e(s))) } else { None })
+                        .collect(),
+                    _ => String::new(),
+                };
+                format!("<select name=\"f{i}\"{req}><option value=\"\">고르기</option>{opts}</select>")
+            }
+            _ => format!("<input name=\"f{i}\" type=\"text\" maxlength=\"500\"{req}>"),
+        };
+        let must = if req.is_empty() { "" } else { " <span class=\"must\">꼭 적어 주세요</span>" };
+        out.push_str(&format!("<label><span class=\"l\">{}{must}</span>{input}</label>", e(text("name"))));
+    }
+    out.push_str("<button type=\"submit\">보내기</button></form>");
+    out
+}
+
+/// 보낸 뒤와 못 받았을 때의 화면. 남이 넣은 줄은 어디에도 보이지 않는다.
+fn note_html(head: &str, line: &str, token: Option<&str>) -> String {
+    let back = token.map_or(String::new(), |t| format!("<p><a href=\"/s/{t}\">돌아가기</a></p>"));
+    shell(head, &format!("<h1>{}</h1><p class=\"sent\">{}</p>{back}", e(head), e(line)))
+}
+
+/// `application/x-www-form-urlencoded` 의 한 조각. `+` 는 빈칸, `%XX` 는 바이트. UTF-8 이 아니면 `None`.
+fn unquote(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        match b[i] {
+            b'+' => out.push(b' '),
+            b'%' => {
+                out.push(u8::from_str_radix(s.get(i + 1..i + 3)?, 16).ok()?);
+                i += 2;
+            }
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
+/// 보내기 본문에서 `f0`…`f19` 를 차례대로 꺼낸다. 가장 큰 번호까지의 글자 배열(JSON)이다. 다른 이름은 버린다.
+/// 제어 글자는 줄 바꿈과 탭만 남긴다(DB 의 jsonb 는 NUL 을 못 담는다).
+fn form_values(body: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(body).ok()?;
+    let mut vals: Vec<String> = Vec::new();
+    for pair in text.split('&').filter(|p| !p.is_empty()) {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let Some(i) = k.strip_prefix('f').and_then(|n| n.parse::<usize>().ok()).filter(|i| *i < MAX_FIELDS) else { continue };
+        if vals.len() <= i {
+            vals.resize(i + 1, String::new());
+        }
+        vals[i] = unquote(v)?.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
+    }
+    Some(engram_core::json::dumps(&Value::List(vals.into_iter().map(Value::Str).collect()), true, false))
+}
+
+/// 다른 사이트에서 온 보내기인가. 브라우저가 붙이는 `Sec-Fetch-Site` 가 있으면 same-origin 만, 없으면 `Origin` 의 호스트가 `Host` 와 같아야 한다.
+/// 둘 다 없는 요청(옛 브라우저, curl)은 받는다. 이 서버에는 로그인이 없어 남의 브라우저를 빌려 얻을 것이 없고, 양은 DB 가 막는다.
+fn cross_site(h: &hyper::HeaderMap) -> bool {
+    let get = |k: &str| h.get(k).and_then(|v| v.to_str().ok());
+    if let Some(site) = get("sec-fetch-site") {
+        return site != "same-origin";
+    }
+    match (get("origin"), get("host")) {
+        (Some(o), Some(host)) => o.split_once("://").is_none_or(|(_, rest)| !rest.eq_ignore_ascii_case(host)),
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
 }
 
 fn missing_html() -> String {
@@ -175,11 +284,15 @@ struct Got {
     code: StatusCode,
     mime: &'static str,
     body: Vec<u8>,
+    /// 폼 화면(CSP 가 이 서버로 보내기를 푼다)
+    form: bool,
+    /// 303 으로 돌려보낼 곳
+    to: Option<String>,
 }
 
 impl Got {
     fn html(code: StatusCode, body: String) -> Got {
-        Got { code, mime: "text/html; charset=utf-8", body: body.into_bytes() }
+        Got { code, mime: "text/html; charset=utf-8", body: body.into_bytes(), form: false, to: None }
     }
 }
 
@@ -187,7 +300,7 @@ fn respond(got: Got) -> Response<Full<Bytes>> {
     let mut b = Response::builder()
         .status(got.code)
         .header("Content-Type", got.mime)
-        .header("Content-Security-Policy", CSP)
+        .header("Content-Security-Policy", if got.form { CSP_FORM } else { CSP })
         .header("X-Robots-Tag", "noindex, nofollow, noarchive")
         .header("Referrer-Policy", "no-referrer")
         .header("Cache-Control", "no-store")
@@ -196,13 +309,26 @@ fn respond(got: Got) -> Response<Full<Bytes>> {
         .header("Cross-Origin-Resource-Policy", "same-origin")
         .header("Server", "engram-share");
     if got.code == StatusCode::METHOD_NOT_ALLOWED {
-        b = b.header("Allow", "GET, HEAD");
+        b = b.header("Allow", "GET, HEAD, POST");
+    }
+    if let Some(to) = &got.to {
+        b = b.header("Location", to);
     }
     b.body(Full::new(Bytes::from(got.body))).unwrap_or_else(|_| Response::new(Full::new(Bytes::new())))
 }
 
 struct App {
     pg: Pg,
+}
+
+/// 한 요청에서 길을 고르는 데 쓰는 것.
+struct Ask<'a> {
+    method: &'a Method,
+    path: &'a str,
+    query: Option<&'a str>,
+    headers: &'a hyper::HeaderMap,
+    /// 읽은 본문. 읽다가 끝(`DRAIN_MAX`)을 넘었으면 `None`.
+    body: Option<&'a [u8]>,
 }
 
 /// DB 를 못 읽으면 `None`. 링크가 없으면 `Some(Null)`.
@@ -214,19 +340,73 @@ async fn ask(app: &App, sql: &str) -> Option<Value> {
     engram_core::json::loads(&out).ok()
 }
 
-async fn answer(app: &App, method: &Method, path: &str) -> (Got, &'static str) {
+/// `POST /s/<토큰>`: 받는 링크에 한 줄 넣기.
+async fn post(app: &App, a: &Ask<'_>) -> Got {
+    let missing = || Got::html(StatusCode::NOT_FOUND, missing_html());
+    let Route::Page(token) = route(a.path) else { return missing() };
+    let note = |code: StatusCode, head: &str, line: &str| Got::html(code, note_html(head, line, Some(&token)));
+    if cross_site(a.headers) {
+        return note(StatusCode::FORBIDDEN, "못 받았어요", "다른 사이트에서 온 보내기는 받지 않아요. 링크를 직접 열어 보내 주세요.");
+    }
+    let kind = a.headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !kind.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/x-www-form-urlencoded") {
+        return note(StatusCode::UNSUPPORTED_MEDIA_TYPE, "못 받았어요", "이 화면의 칸으로만 보낼 수 있어요.");
+    }
+    let Some(body) = a.body.filter(|b| b.len() <= POST_MAX) else {
+        return note(StatusCode::PAYLOAD_TOO_LARGE, "못 받았어요", "글이 너무 길어요. 줄여서 다시 보내 주세요.");
+    };
+    let Some(vals) = form_values(body) else {
+        return note(StatusCode::UNPROCESSABLE_ENTITY, "못 받았어요", "읽을 수 없는 글자가 있어요.");
+    };
+    let sql = format!("select share.submit('{}', {}::jsonb)", sha_hex(&token), engram_core::pg::lit_str(&vals));
+    let out = match ask(app, &sql).await {
+        None => return Got::html(StatusCode::SERVICE_UNAVAILABLE, shell("잠시 뒤에", "<h1>잠시 뒤에 다시 보내 주세요</h1>")),
+        Some(Value::Dict(m)) => m,
+        Some(_) => return missing(),
+    };
+    if matches!(out.get("ok"), Some(Value::Bool(true))) {
+        // 새로 고쳐도 다시 보내지지 않게 돌려보낸다
+        let mut got = Got::html(StatusCode::SEE_OTHER, String::new());
+        got.to = Some(format!("/s/{token}?sent"));
+        return got;
+    }
+    match out.get("error") {
+        Some(Value::Str(x)) if x == "closed" => note(StatusCode::CONFLICT, "마감했어요", "더 받지 않아요."),
+        Some(Value::Str(x)) if x == "full" => note(StatusCode::CONFLICT, "마감했어요", "받을 수 있는 줄을 다 받았어요."),
+        Some(Value::Str(x)) if x == "busy" => {
+            note(StatusCode::TOO_MANY_REQUESTS, "잠시 뒤에", "지금은 많이 들어오고 있어요. 1분 뒤에 다시 보내 주세요.")
+        }
+        _ => note(StatusCode::UNPROCESSABLE_ENTITY, "못 받았어요", "칸에 맞지 않는 값이 있어요. 돌아가서 다시 적어 주세요."),
+    }
+}
+
+async fn answer(app: &App, a: &Ask<'_>) -> (Got, &'static str) {
+    let (method, path) = (a.method, a.path);
+    if method == Method::POST {
+        return (post(app, a).await, "post");
+    }
     if method != Method::GET && method != Method::HEAD {
         return (Got::html(StatusCode::METHOD_NOT_ALLOWED, String::new()), "method");
     }
     let down = || Got::html(StatusCode::SERVICE_UNAVAILABLE, shell("잠시 뒤에", "<h1>잠시 뒤에 다시 열어 주세요</h1>"));
     let missing = || Got::html(StatusCode::NOT_FOUND, missing_html());
     match route(path) {
-        Route::Css => (Got { code: StatusCode::OK, mime: "text/css; charset=utf-8", body: css().into_bytes() }, "css"),
+        Route::Css => {
+            (Got { code: StatusCode::OK, mime: "text/css; charset=utf-8", body: css().into_bytes(), form: false, to: None }, "css")
+        }
         Route::Missing => (missing(), "missing"),
         Route::Page(token) => match ask(app, &format!("select share.view('{}')", sha_hex(&token))).await {
             None => (down(), "page"),
             Some(Value::Null) => (missing(), "page"),
-            Some(view) => (Got::html(StatusCode::OK, page_html(&view, &token)), "page"),
+            Some(view) => {
+                let form = matches!(&view, Value::Dict(m) if matches!(m.get("kind"), Some(Value::Str(k)) if k == "form"));
+                let html = if form && a.query == Some("sent") {
+                    note_html("보냈어요", "잘 받았어요. 이 창은 닫아도 돼요.", None)
+                } else {
+                    page_html(&view, &token)
+                };
+                (Got { form, ..Got::html(StatusCode::OK, html) }, "page")
+            }
         },
         Route::Image(token, n) => match ask(app, &format!("select share.image('{}', {n})", sha_hex(&token))).await {
             None => (down(), "img"),
@@ -240,7 +420,7 @@ async fn answer(app: &App, method: &Method, path: &str) -> (Got, &'static str) {
                     _ => None,
                 };
                 match (mime, bytes) {
-                    (Some(mime), Some(body)) => (Got { code: StatusCode::OK, mime, body }, "img"),
+                    (Some(mime), Some(body)) => (Got { code: StatusCode::OK, mime, body, form: false, to: None }, "img"),
                     _ => (missing(), "img"),
                 }
             }
@@ -259,10 +439,11 @@ const DRAIN_MAX: usize = 64 * 1024;
 
 async fn serve(app: Arc<App>, req: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infallible> {
     let (head, body) = req.into_parts();
-    // 본문은 쓰지 않지만 읽고 버린다. 안 읽은 바이트가 남은 채 연결을 닫으면 TCP 가 RST 를 보내
-    // 상대가 405 답을 읽기 전에 끊길 수 있다(맥에서 POST 시험이 가끔 실패하던 것)
-    let _ = http_body_util::Limited::new(body, DRAIN_MAX).collect().await;
-    let (got, kind) = answer(&app, &head.method, head.uri.path()).await;
+    // 본문은 보내기(POST)에만 쓰지만 늘 읽는다. 안 읽은 바이트가 남은 채 연결을 닫으면 TCP 가 RST 를 보내
+    // 상대가 답을 읽기 전에 끊길 수 있다(맥에서 POST 시험이 가끔 실패하던 것)
+    let body = http_body_util::Limited::new(body, DRAIN_MAX).collect().await.ok().map(http_body_util::Collected::to_bytes);
+    let ask = Ask { method: &head.method, path: head.uri.path(), query: head.uri.query(), headers: &head.headers, body: body.as_deref() };
+    let (got, kind) = answer(&app, &ask).await;
     log_line(&head.method, kind, got.code);
     Ok(respond(got))
 }
@@ -348,6 +529,10 @@ fn main() -> ExitCode {
         };
         eprintln!("engram-share: http://{addr}/s/ 듣는 중");
         let app = Arc::new(App { pg });
+        // 공개 함수가 늘면 관리자가 역할 스크립트를 다시 돌려야 한다. 빠졌으면 받는 링크가 「잠시 뒤에」만 답하니 크게 알린다
+        if app.pg.scalar(GRANT_CHECK).await.is_ok_and(|o| o.trim() == "f") {
+            eprintln!("engram-share: 경고: 이 DB 역할이 share.submit 을 부를 수 없어요. 받는 링크가 줄을 못 받아요. engram/share-role.sql 을 다시 돌려 주세요");
+        }
         loop {
             let Ok((stream, _)) = listener.accept().await else {
                 tokio::time::sleep(ACCEPT_WAIT).await;
@@ -431,6 +616,44 @@ mod tests {
         assert!(html.contains("2026-12-14까지") && html.contains("<p>본문</p>") && html.contains("noindex"), "{html}");
         let forever = engram_core::json::loads(r#"{"title": "t", "body": "", "expires_at": null}"#).unwrap();
         assert!(!page_html(&forever, T).contains("까지"));
+    }
+
+    #[test]
+    fn form_page_and_posted_values() {
+        let view = engram_core::json::loads(
+            r#"{"title": "조사", "body": "", "kind": "form", "open": true, "expires_at": null,
+                "fields": [{"name": "<이름>", "format": "text", "required": true}, {"name": "고르기", "format": "select", "options": ["a\"b"]}]}"#,
+        )
+        .unwrap();
+        let html = page_html(&view, T);
+        assert!(
+            html.contains("&lt;이름&gt; <span class=\"must\">꼭 적어 주세요</span>") && html.contains("<option>a&quot;b</option>"),
+            "{html}"
+        );
+        assert!(html.contains("name=\"f0\"") && html.contains("name=\"f1\"") && html.contains("보내기"), "{html}");
+        // 칸은 차례 번호로만 받는다. 빈 번호는 빈 글자, 모르는 이름과 20번 넘는 칸은 버린다
+        assert_eq!(form_values(b"f2=c%2Bd&f0=a+b&zz=1&f20=x&f=y").as_deref(), Some(r#"["a b", "", "c+d"]"#));
+        assert_eq!(form_values(b"f0=%EA%B0%80%0D%0A%EB%82%98%00%07").as_deref(), Some(r#"["\uac00\n\ub098"]"#));
+        assert_eq!(form_values(b"").as_deref(), Some("[]"));
+        assert_eq!((form_values(b"f0=%FF"), form_values(b"f0=%4"), form_values(&[b'f', b'0', b'=', 0xff])), (None, None, None));
+    }
+
+    #[test]
+    fn posts_from_other_sites_are_refused() {
+        let h = |pairs: &[(&'static str, &'static str)]| {
+            let mut m = hyper::HeaderMap::new();
+            for (k, v) in pairs {
+                m.insert(*k, hyper::header::HeaderValue::from_static(v));
+            }
+            m
+        };
+        assert!(!cross_site(&h(&[])));
+        assert!(!cross_site(&h(&[("sec-fetch-site", "same-origin"), ("origin", "https://x.y")])));
+        assert!(cross_site(&h(&[("sec-fetch-site", "cross-site")])) && cross_site(&h(&[("sec-fetch-site", "same-site")])));
+        assert!(cross_site(&h(&[("sec-fetch-site", "none")])));
+        assert!(!cross_site(&h(&[("origin", "https://Mac.example:8443"), ("host", "mac.example:8443")])));
+        assert!(cross_site(&h(&[("origin", "https://evil.example"), ("host", "mac.example:8443")])));
+        assert!(cross_site(&h(&[("origin", "null"), ("host", "mac.example:8443")])) && cross_site(&h(&[("origin", "https://a.b")])));
     }
 
     #[test]
