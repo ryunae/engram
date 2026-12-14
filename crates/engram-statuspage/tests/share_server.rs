@@ -397,8 +397,14 @@ fn share_server_takes_one_row_per_post() {
     let r = send(ok.as_bytes(), &[("Sec-Fetch-Site", "same-origin"), ("Origin", "https://other.example")]);
     assert_eq!((r.status, r.header("Location")), (303, Some(format!("/s/{TOKEN}?sent").as_str())), "{}", r.text());
     assert_eq!(send(b"f0=%EC%9D%B4%EB%91%90%EB%A6%AC", &[("Origin", &format!("http://{host}")), ("Host", &host)]).status, 303);
+    // 돌아간 화면과 그 새로 고침은 열어 본 횟수로 세지 않고, 폼이 없으니 보내기를 푸는 CSP 도 없다
+    let views = || db.scalar("select views from share.links where kind = 'form'").unwrap();
+    let before = views();
+    let back = get(port, &format!("/s/{TOKEN}?sent"));
     let sent = get(port, &format!("/s/{TOKEN}?sent")).text();
     assert!(sent.contains("보냈어요") && !sent.contains("홍길동") && !sent.contains("<form"), "{sent}");
+    assert_eq!(views(), before);
+    assert!(!back.header("Content-Security-Policy").unwrap().contains("form-action 'self'"));
     assert_eq!(
         db.scalar("select string_agg(vals::text, ' ' order by id) from share.rows").unwrap(),
         r#"["홍길동", "참석", "2", "2026-12-21", "조금 늦어요"] ["이두리", "", "", "", ""]"#
@@ -415,7 +421,9 @@ fn share_server_takes_one_row_per_post() {
     )
     .unwrap();
     assert_eq!(send(ok.as_bytes(), &[]).status, 409);
-    let closed = get(port, &path).text();
+    let shut = get(port, &path);
+    let closed = shut.text();
     assert!(closed.contains("마감했어요") && !closed.contains("<form"), "{closed}");
+    assert!(!shut.header("Content-Security-Policy").unwrap().contains("form-action 'self'"));
     assert_eq!(db.scalar("select count(*) from share.rows").unwrap(), "10");
 }

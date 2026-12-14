@@ -10,6 +10,7 @@
 //!   (`engram/share-role.sql`). 표와 다른 스키마(확장 함수가 있는 `public` 포함)는 못 쓴다. 그래서 이 서버가 뚫려도 다른 노트·첨부·장부에 닿지 못한다.
 //! - 없는 링크, 끊은 링크, 끝난 링크는 구별하지 않고 같은 404 다. 토큰은 로그에 남기지 않는다.
 //!   `share.view` 가 글을 내줄 때마다 열어 본 횟수를 하나 올린다. 요청한 쪽의 주소나 기기는 어디에도 적지 않는다.
+//!   보낸 뒤 돌아온 화면(`?sent`)은 `share.view` 를 부르지 않아 세지 않는다.
 //! - 응답마다 noindex, no-referrer, no-store, nosniff, 다른 사이트 안에 못 넣기, 이 서버 밖으로 아무것도 못 부르는 CSP 를 단다.
 //! - 본문은 화면과 같은 `mdhtml` 로 그린다. `[[링크]]` 는 글자로, 이 서버 안 주소(`/file/…`, `/item/…`)를 가리키는 링크는 글자만 남긴다.
 
@@ -396,17 +397,19 @@ async fn answer(app: &App, a: &Ask<'_>) -> (Got, &'static str) {
             (Got { code: StatusCode::OK, mime: "text/css; charset=utf-8", body: css().into_bytes(), form: false, to: None }, "css")
         }
         Route::Missing => (missing(), "missing"),
+        // 보낸 뒤 돌아온 화면은 DB 를 읽지 않는다. `share.view` 를 부르면 보낸 사람과 새로 고침이 열어 본 횟수로 세어진다.
+        // ponytail: 어느 토큰이든 같은 글을 보인다(링크가 있는지 알려 주지 않는다). 제목을 보이려면 세지 않는 읽기 함수가 있어야 한다
+        Route::Page(_) if a.query == Some("sent") => {
+            (Got::html(StatusCode::OK, note_html("보냈어요", "잘 받았어요. 이 창은 닫아도 돼요.", None)), "page")
+        }
         Route::Page(token) => match ask(app, &format!("select share.view('{}')", sha_hex(&token))).await {
             None => (down(), "page"),
             Some(Value::Null) => (missing(), "page"),
             Some(view) => {
-                let form = matches!(&view, Value::Dict(m) if matches!(m.get("kind"), Some(Value::Str(k)) if k == "form"));
-                let html = if form && a.query == Some("sent") {
-                    note_html("보냈어요", "잘 받았어요. 이 창은 닫아도 돼요.", None)
-                } else {
-                    page_html(&view, &token)
-                };
-                (Got { form, ..Got::html(StatusCode::OK, html) }, "page")
+                // 폼이 실제로 그려질 때만(받는 링크이고 아직 받는 중) 이 서버로 보내기를 푼다
+                let form = matches!(&view, Value::Dict(m) if matches!(m.get("kind"), Some(Value::Str(k)) if k == "form")
+                    && matches!(m.get("open"), Some(Value::Bool(true))));
+                (Got { form, ..Got::html(StatusCode::OK, page_html(&view, &token)) }, "page")
             }
         },
         Route::Image(token, n) => match ask(app, &format!("select share.image('{}', {n})", sha_hex(&token))).await {
