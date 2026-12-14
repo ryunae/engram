@@ -1378,6 +1378,9 @@ details.rowfix>.rb{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3);padding:v
 .share .snew{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3)}
 .share .snew label{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-s)}
 .share .snew button.pri{min-height:var(--ctl-l)}
+.share .snew label[hidden]{display:none}
+.share .snew .scmt{min-height:var(--ctl-l);cursor:pointer}
+.share .snew .scmt input{width:18px;height:18px;margin:0}
 .share .sgot{margin-top:var(--sp-3)}
 .share .sgot small{display:block;margin-top:var(--sp-1);color:var(--text-2);font-size:var(--fs-xs)}
 .share .slist li{flex-wrap:wrap}
