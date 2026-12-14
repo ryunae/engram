@@ -1,7 +1,8 @@
 -- 공유 링크 공개 쪽(engram-share)의 DB 역할. 관리자 계정(이 맥 사용자, 로컬 소켓)으로 한 번 돌린다. 다시 돌려도 된다.
 -- 앱 계정(knowledge_app)은 역할을 못 만들어서 마이그레이션이 아니라 여기 둔다.
 --   psql -X -v ON_ERROR_STOP=1 -d knowledge -v role=engram_share -v pw="$(cat ~/.secrets/postgres-engram_share.pw)" -f engram/share-role.sql
--- 이 역할은 스키마 share 를 쓰고 share.view·share.image 두 함수만 부를 수 있다. 표는 하나도 못 읽는다.
+-- 이 역할은 스키마 share 를 쓰고 share.view·share.image·share.submit 세 함수만 부를 수 있다. 표는 하나도 못 읽는다.
+-- share.submit 은 받는 링크에 한 줄을 넣는 함수다(마이그레이션 097). 이 함수가 생긴 배포 뒤에 이 파일을 한 번 다시 돌린다.
 -- 그러려고 이 DB 에서 두 가지를 바꾼다(앱 계정은 스키마 share 의 주인으로 알아낸다):
 --   1) 스키마 public(확장 vector·pgroonga 의 함수가 있다)을 아무나 쓰지 못하게 한다. 앱 계정에는 따로 준다.
 --   2) 앱 계정이 앞으로 만드는 함수는 아무나 부르지 못하게 한다. 스키마 하나에만 거는 기본 권한으로는 못 막아서 DB 전체에 건다.
@@ -19,4 +20,4 @@ select format('grant usage on schema public to %I', pg_get_userbyid(nspowner)) f
 revoke usage on schema public from public;
 select format('alter default privileges for role %I revoke execute on functions from public', pg_get_userbyid(nspowner)) from pg_namespace where nspname = 'share' \gexec
 select format('grant usage on schema share to %I', :'role') \gexec
-select format('grant execute on function share.view(text), share.image(text, integer) to %I', :'role') \gexec
+select format('grant execute on function share.view(text), share.image(text, integer), share.submit(text, jsonb) to %I', :'role') \gexec
