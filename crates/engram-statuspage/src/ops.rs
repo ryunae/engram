@@ -71,10 +71,10 @@ fn text_stop(stop: Stop) -> String {
     }
 }
 
-/// `(engram, writable, embed_missing)`. 답이 없거나 읽지 못하면 `down` 이다.
+/// `(engram, writable, embed_missing, images)`. 답이 없거나 읽지 못하면 `down` 이다.
 /// 503 은 본문을 읽어 가린다: DB 에 닿지 못하면 `db_down`, 닿는데 DB 함수가 실패하면 `functions_down`.
-fn health_of(url: &str) -> (Value, Value, Value) {
-    let down = || (Value::str("down"), Value::Null, Value::Null);
+fn health_of(url: &str) -> (Value, Value, Value, Value) {
+    let down = || (Value::str("down"), Value::Null, Value::Null, Value::Null);
     let agent =
         ureq::AgentBuilder::new().timeout_connect(HEALTH_TIMEOUT).timeout_read(HEALTH_TIMEOUT).timeout_write(HEALTH_TIMEOUT).build();
     let resp = match agent.get(&format!("{url}/health")).call() {
@@ -94,7 +94,7 @@ fn health_of(url: &str) -> (Value, Value, Value) {
     } else {
         "db_down"
     };
-    (Value::str(engram), of("writable"), of("embed_missing"))
+    (Value::str(engram), of("writable"), of("embed_missing"), of("images"))
 }
 
 impl Ops {
@@ -179,10 +179,10 @@ impl Ops {
         got
     }
 
-    fn health(&self) -> (Value, Value, Value) {
+    fn health(&self) -> (Value, Value, Value, Value) {
         match at(&self.cfg.v, "engram_url").and_then(s_of) {
             Ok(url) => health_of(url),
-            Err(_) => (Value::str("down"), Value::Null, Value::Null),
+            Err(_) => (Value::str("down"), Value::Null, Value::Null, Value::Null),
         }
     }
 
@@ -197,7 +197,7 @@ impl Ops {
         let port = str_of(at(at(&self.cfg.v, "db")?, "port")?);
         // 실행 파일이 없거나 답이 없어도 화면은 뜬다. brew 가 PostgreSQL 경로를 바꾼 날 이 화면으로 진단한다
         let pg_up = restore::run(&self.bin, "pg_isready", &["-h", "127.0.0.1", "-p", &port, "-d", "postgres"], 10).is_ok_and(|r| r.0);
-        let (engram, writable, missing) = self.health();
+        let (engram, writable, missing, images) = self.health();
         let (alert, halted, notice) = (sd.join("ALERT").exists(), sd.join("halted").exists(), sd.join("NOTICE").exists());
         let manifest = fs::read_to_string(sd.join(format!("last-dump-{}.json", self.db))).ok().and_then(|s| json::loads(&s).ok());
         let manifest = manifest.unwrap_or_else(|| Value::Dict(Default::default()));
@@ -253,6 +253,7 @@ impl Ops {
             ("restore_check", last),
             ("restore_running", Value::Bool(running)),
             ("embed_missing", missing),
+            ("images", images),
             ("drill_at", drill_at.map_or(Value::Null, |t| Value::str(&t))),
             ("drill_stale", Value::Bool(drill_stale)),
             ("prune_alarm", prune.map_or(Value::Null, Value::str)),
@@ -330,7 +331,7 @@ mod tests {
     fn health_reads_503_bodies_and_tells_db_down_from_functions_down() {
         let state = |status: u16, body: serde_json::Value| {
             let api = Fake::start(move |_| Some(Reply::json(status, &body)));
-            let (engram, writable, missing) = health_of(&api.url());
+            let (engram, writable, missing, _) = health_of(&api.url());
             (str_of(&engram), writable, missing)
         };
         assert_eq!(
