@@ -79,6 +79,10 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
         "/share" => route(|a, d| Box::pin(a.share_new(d)), Done::Code(201)),
         "/share/refresh" => route(|a, d| Box::pin(a.share_refresh(d)), OK),
         "/share/revoke" => route(|a, d| Box::pin(a.share_revoke(d)), OK),
+        "/share/form" => route(|a, d| Box::pin(a.share_form_new(d)), Done::Code(201)),
+        "/share/accept" => route(|a, d| Box::pin(a.share_accept(d)), OK),
+        "/share/discard" => route(|a, d| Box::pin(a.share_discard(d)), OK),
+        "/share/close" => route(|a, d| Box::pin(a.share_close(d)), OK),
         _ => None,
     }
 }
@@ -130,6 +134,7 @@ pub fn reads<'a>(a: &'a Arc<App>, path: &str, q: &'a Q) -> Option<Job<'a>> {
         "/file" => Box::pin(a.file(q)),
         "/rejects" => Box::pin(a.rejects(q)),
         "/shares" => Box::pin(a.shares(q)),
+        "/shares/rows" => Box::pin(a.share_rows(q)),
         _ => return None,
     })
 }

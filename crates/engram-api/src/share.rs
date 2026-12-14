@@ -1,15 +1,18 @@
 //! 노트 공유 링크(소유자만). 만들기 `POST /share`, 다시 내보내기 `POST /share/refresh`, 끊기 `POST /share/revoke`, 목록 `GET /shares`.
 //! 네 경로 모두 owner 범위다(`engram_core::module::write_scope`·`read_scope`). 봇 토큰은 read·write 가 있어도 못 쓴다.
 //! 링크 글자(토큰)는 여기서 운영체제 난수로 만든다. DB 가 글자와 sha256 을 함께 두고, 목록(`GET /shares`)이 글자를 다시 내준다.
-//! 공개 쪽(링크를 연 사람)은 이 API 를 거치지 않는다. 따로 도는 공유 서버가 `share.view`·`share.image` 만 부른다.
+//! 공개 쪽(링크를 연 사람)은 이 API 를 거치지 않는다. 따로 도는 공유 서버가 `share.view`·`share.image`·`share.submit` 만 부른다.
+//! 받는 링크(097): 만들기 `POST /share/form`, 받은 줄 `GET /shares/rows`, 표에 넣기 `POST /share/accept`,
+//! 버리기 `POST /share/discard`, 마감 `POST /share/close`. 받은 줄이 노트로 넘어가는 길은 `share_accept` 하나다.
 
 use std::io::Read;
 
 use engram_core::json::Value;
 
 use crate::App;
-use crate::args::{first, need_int};
-use crate::fail::{D, Fail, Q, R, bad};
+use crate::args::{first, jsonb, need_int};
+use crate::fail::{D, Fail, Q, R, bad, reject};
+use crate::guard::secret_rule;
 
 /// 링크 토큰 바이트 수. 256비트라 추측할 수 없다.
 const TOKEN_BYTES: usize = 32;
@@ -49,7 +52,122 @@ fn days_of(d: &D) -> R<Option<i64>> {
     Ok((days > 0).then_some(days))
 }
 
+/// 줄 번호 목록 `rows`. 칸이 없으면 None(그 링크의 받은 줄 전부). 1~200개의 양의 정수만 받는다.
+fn row_ids(d: &D) -> R<Option<Vec<i64>>> {
+    let list = match d.get("rows") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::List(list)) if !list.is_empty() && list.len() <= 200 => list,
+        Some(_) => return Err(bad("rows 는 줄 번호 1~200개")),
+    };
+    let id = |v: &Value| match v {
+        Value::Int(n) if n.len() <= 18 => n.parse::<i64>().ok().filter(|n| *n > 0),
+        _ => None,
+    };
+    list.iter().map(id).collect::<Option<Vec<i64>>>().map(Some).ok_or_else(|| bad("rows 는 줄 번호 1~200개"))
+}
+
+fn key<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
+    match v {
+        Value::Dict(m) => m.get(k),
+        _ => None,
+    }
+}
+
+fn id_array(ids: &[i64]) -> String {
+    format!("array[{}]::bigint[]", ids.iter().map(i64::to_string).collect::<Vec<_>>().join(", "))
+}
+
+/// 받은 줄 가운데 넣을 것(`want`, 없으면 전부)을 비밀값 거르개로 가른다. `(넣을 줄 번호, 걸린 줄 [{id, rule}])`.
+fn sift(rows: &[Value], want: Option<&[i64]>) -> (Vec<i64>, Vec<Value>) {
+    let (mut clean, mut held) = (Vec::new(), Vec::new());
+    for r in rows {
+        let Some(Value::Int(n)) = key(r, "id") else { continue };
+        let Ok(id) = n.parse::<i64>() else { continue };
+        if want.is_some_and(|w| !w.contains(&id)) {
+            continue;
+        }
+        let vals = match key(r, "vals") {
+            Some(Value::List(v)) => v.as_slice(),
+            _ => &[],
+        };
+        let hit = vals.iter().find_map(|v| match v {
+            Value::Str(s) => secret_rule(s),
+            _ => None,
+        });
+        match hit {
+            Some(rule) => held.push(Value::dict([("id", Value::int(id.into())), ("rule", Value::str(rule))])),
+            None => clean.push(id),
+        }
+    }
+    (clean, held)
+}
+
 impl App {
+    /// 노트 `item` 의 받는 링크를 만든다. `fields` 는 칸 정의 `[{name, format, options, required}]`(검사는 `share.form_create`).
+    /// 답은 `share_new` 와 같이 `token`·`path` 가 붙는다. `token` 은 목록(`shares`)에도 다시 나온다.
+    pub async fn share_form_new(&self, d: D) -> R {
+        let w = self.owner(&d)?;
+        let item = need_int(&d, "item")?;
+        let days = days_of(&d)?.map_or("null".to_owned(), |n| n.to_string());
+        let Some(fields @ Value::List(_)) = d.get("fields") else { return Err(bad("fields 가 없음")) };
+        let token = fresh_token()?;
+        let sql = format!("select share.form_create({w}, {item}, '{token}', {days}, {})", jsonb(fields));
+        let Value::Dict(mut m) = self.sj(&sql).await? else { return Err(Fail::Crash("TypeError: share.form_create")) };
+        m.insert("path".to_owned(), Value::str(format!("/s/{token}")));
+        m.insert("token".to_owned(), Value::str(token));
+        Ok(Value::Dict(m))
+    }
+
+    /// 받은 줄 함. `item` 이 있으면 그 노트의 받는 링크만. 링크마다 칸 정의와 아직 표에 안 넣은 줄.
+    pub async fn share_rows(&self, q: &Q) -> R {
+        let item = match first(q, "item") {
+            None => "null".to_owned(),
+            Some(s) => s.parse::<i64>().map_err(|_| bad("item 은 숫자"))?.to_string(),
+        };
+        self.sj(&format!("select share.inbox({item}, null)")).await
+    }
+
+    /// 받은 줄을 노트의 표에 넣는다. `{link, version, rows?}`. `rows` 가 없으면 그 링크의 받은 줄 전부.
+    /// 요청 본문의 비밀값 거르개는 받은 줄을 못 본다(줄은 DB 에 있다). 그래서 넣을 줄을 먼저 읽어 같은 규칙을 돌리고,
+    /// 걸리지 않은 줄 번호만 `share.accept` 에 넘긴다. 걸린 줄은 함에 남고 답의 `held`(`[{id, rule}]`)로 알린다.
+    /// 읽은 뒤에 들어온 줄은 번호를 넘기지 않았으니 들어가지 않는다.
+    pub async fn share_accept(&self, d: D) -> R {
+        let w = self.owner(&d)?;
+        let (link, version) = (need_int(&d, "link")?, need_int(&d, "version")?);
+        let want = row_ids(&d)?;
+        let boxes = self.sj(&format!("select share.inbox(null, {link})")).await?;
+        let first = match &boxes {
+            Value::List(l) => l.first(),
+            _ => None,
+        };
+        let Some(Value::List(rows)) = first.and_then(|b| key(b, "rows")) else { return Err(reject("not_found")) };
+        let (clean, held) = sift(rows, want.as_deref());
+        if clean.is_empty() {
+            if held.is_empty() {
+                return Err(reject("share_no_rows"));
+            }
+            return Ok(Value::dict([("accepted", Value::int(0)), ("held", Value::List(held))]));
+        }
+        let out = self.sj(&format!("select share.accept({w}, {link}, {}, {version})", id_array(&clean))).await?;
+        let Value::Dict(mut m) = out else { return Err(Fail::Crash("TypeError: share.accept")) };
+        m.insert("held".to_owned(), Value::List(held));
+        Ok(Value::Dict(m))
+    }
+
+    /// 받은 줄 버리기. `{link, rows?}`. `rows` 가 없으면 전부. `{id, discarded}`.
+    pub async fn share_discard(&self, d: D) -> R {
+        let w = self.owner(&d)?;
+        let link = need_int(&d, "link")?;
+        let ids = row_ids(&d)?.map_or("null".to_owned(), |v| id_array(&v));
+        self.sj(&format!("select share.discard({w}, {link}, {ids})")).await
+    }
+
+    /// 받는 링크 마감. 더 받지 않고 받은 줄은 남는다. `{id, closed}`.
+    pub async fn share_close(&self, d: D) -> R {
+        let w = self.owner(&d)?;
+        self.sj(&format!("select share.close({w}, {})", need_int(&d, "id")?)).await
+    }
+
     /// 노트 `item` 의 공유 링크를 만든다. `{id, item_id, title, created_at, expires_at, images, token, path}`.
     /// `token` 은 목록(`shares`)에도 다시 나온다.
     pub async fn share_new(&self, d: D) -> R {

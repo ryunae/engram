@@ -1,6 +1,8 @@
 //! 노트 공유 링크 칸의 동작: `POST /share/act`. 문(머리글·본문 종류·주인 기기)은 `http.rs` 가 `edit` 과 같은 차례로 본다.
 //!
-//! 동작은 넷이다. `list`(그 노트의 링크 목록), `make`(새 링크, 기간 0·1·7·30일), `refresh`(같은 주소로 다시 내보내기), `revoke`(끊기).
+//! 읽는 링크의 동작은 넷이다. `list`(그 노트의 링크 목록), `make`(새 링크, 기간 0·1·7·30일), `refresh`(같은 주소로 다시 내보내기), `revoke`(끊기).
+//! 받는 링크는 다섯이다. `form`(새 받는 링크, 칸 정의와 기간), `rows`(그 노트의 받은 줄 함), `accept`(표에 넣기),
+//! `discard`(버리기), `close`(마감). 칸 정의의 뜻은 DB(`share.form_create`)가 보고 여기서는 모양만 본다.
 //! API 의 `/share`·`/shares` 는 owner 범위라 손잡이가 소유자 토큰을 싣는다(`Ops::call_owner`). 이름표는 늘 소유자다.
 //! 링크 글자(토큰)는 만든 답과 목록의 `url` 에 있다(다시 복사). 로그에는 남기지 않는다.
 
@@ -20,6 +22,60 @@ fn only(d: &IndexMap<String, Value>, keys: &[&str]) -> Result<(), Refused> {
         Some(k) => Err(Refused::bad(k)),
         None => Ok(()),
     }
+}
+
+fn days_of(d: &IndexMap<String, Value>) -> Result<String, Refused> {
+    match d.get("days") {
+        Some(Value::Int(n)) if ["0", "1", "7", "30"].contains(&n.as_str()) => Ok(n.clone()),
+        _ => Err(Refused::bad("days")),
+    }
+}
+
+/// 칸 정의 1~20개. 칸마다 `name`·`format` 글자와, 있으면 `options`(글자 목록)·`required`(참·거짓)만 받는다.
+fn fields_of(d: &IndexMap<String, Value>) -> Result<Value, Refused> {
+    let bad = || Refused::bad("fields");
+    let Some(Value::List(list)) = d.get("fields") else { return Err(bad()) };
+    let ok = |f: &Value| {
+        let Value::Dict(m) = f else { return false };
+        m.iter().all(|(k, v)| match (k.as_str(), v) {
+            ("name" | "format", Value::Str(_)) | ("required", Value::Bool(_)) => true,
+            ("options", Value::List(o)) => o.len() <= 30 && o.iter().all(|x| matches!(x, Value::Str(_))),
+            _ => false,
+        }) && m.contains_key("name")
+            && m.contains_key("format")
+    };
+    if list.is_empty() || list.len() > 20 || !list.iter().all(ok) {
+        return Err(bad());
+    }
+    Ok(Value::List(list.clone()))
+}
+
+/// `rows` 칸(줄 번호 1~200개). 없으면 None(그 링크의 받은 줄 전부).
+fn rows_of(d: &IndexMap<String, Value>) -> Result<Option<Value>, Refused> {
+    match d.get("rows") {
+        None => Ok(None),
+        Some(Value::List(l))
+            if !l.is_empty()
+                && l.len() <= 200
+                && l.iter().all(|v| matches!(v, Value::Int(n) if n != "0" && n.len() <= 18 && n.bytes().all(|b| b.is_ascii_digit()))) =>
+        {
+            Ok(Some(Value::List(l.clone())))
+        }
+        Some(_) => Err(Refused::bad("rows")),
+    }
+}
+
+/// `actor`, `link` 와 있으면 `rows` 를 담은 요청 본문.
+fn link_body(d: &IndexMap<String, Value>, owner: &str) -> Result<Vec<(&'static str, Value)>, Refused> {
+    let mut body = vec![("actor", Value::str(owner)), ("link", Value::Int(id_of(d, "link")?))];
+    if let Some(rows) = rows_of(d)? {
+        body.push(("rows", rows));
+    }
+    Ok(body)
+}
+
+fn dict_of(pairs: Vec<(&'static str, Value)>) -> Value {
+    Value::Dict(pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
 }
 
 /// 공개 주소의 앞부분. `share_public_url`(예: `https://<기기>.ts.net:8443`)이 `https://` 로 시작할 때만 쓴다. 끝의 `/` 는 뗀다.
@@ -60,10 +116,7 @@ pub fn share_act(
         "make" => {
             only(d, &["item", "days"])?;
             let item = id_of(d, "item")?;
-            let days = match d.get("days") {
-                Some(Value::Int(n)) if ["0", "1", "7", "30"].contains(&n.as_str()) => n.clone(),
-                _ => return Err(Refused::bad("days").into()),
-            };
+            let days = days_of(d)?;
             // 바깥 주소가 없으면 받은 사람이 열 수 없는 링크라 만들지 않는다
             let Some(base) = public else { return Err(Refused::new("share_no_public").into()) };
             let body = Value::dict([("actor", Value::str(owner)), ("item", Value::Int(item)), ("days", Value::Int(days))]);
@@ -83,6 +136,46 @@ pub fn share_act(
             let body = Value::dict([("actor", Value::str(owner)), ("id", Value::Int(id_of(d, "id")?))]);
             call("/share/refresh", &body)?;
             Ok(Value::dict([("ok", Value::Bool(true))]))
+        }
+        "form" => {
+            only(d, &["item", "days", "fields"])?;
+            let (item, days, fields) = (id_of(d, "item")?, days_of(d)?, fields_of(d)?);
+            let Some(base) = public else { return Err(Refused::new("share_no_public").into()) };
+            let body =
+                Value::dict([("actor", Value::str(owner)), ("item", Value::Int(item)), ("days", Value::Int(days)), ("fields", fields)]);
+            let out = call("/share/form", &body)?;
+            let path = s_of(at(&out, "path")?)?.to_owned();
+            let url = Value::str(format!("{base}{path}"));
+            Ok(Value::dict([
+                ("ok", Value::Bool(true)),
+                ("id", at(&out, "id")?.clone()),
+                ("expires_at", at(&out, "expires_at")?.clone()),
+                ("path", Value::str(path)),
+                ("url", url),
+            ]))
+        }
+        "rows" => {
+            only(d, &["item"])?;
+            let list = read(&format!("/shares/rows?item={}", id_of(d, "item")?))?;
+            Ok(Value::dict([("ok", Value::Bool(true)), ("list", list)]))
+        }
+        "accept" => {
+            only(d, &["link", "version", "rows"])?;
+            let mut body = link_body(d, owner)?;
+            body.push(("version", Value::Int(id_of(d, "version")?)));
+            let out = call("/share/accept", &dict_of(body))?;
+            Ok(Value::dict([("ok", Value::Bool(true)), ("accepted", at(&out, "accepted")?.clone()), ("held", at(&out, "held")?.clone())]))
+        }
+        "discard" => {
+            only(d, &["link", "rows"])?;
+            let out = call("/share/discard", &dict_of(link_body(d, owner)?))?;
+            Ok(Value::dict([("ok", Value::Bool(true)), ("discarded", at(&out, "discarded")?.clone())]))
+        }
+        "close" => {
+            only(d, &["id"])?;
+            let body = Value::dict([("actor", Value::str(owner)), ("id", Value::Int(id_of(d, "id")?))]);
+            let out = call("/share/close", &body)?;
+            Ok(Value::dict([("ok", Value::Bool(true)), ("closed", at(&out, "closed")?.clone())]))
         }
         "revoke" => {
             only(d, &["id"])?;
@@ -160,6 +253,71 @@ mod tests {
         assert_eq!(refused(r#"{"op": "refresh", "id": 3, "item": 42}"#), "item");
         assert_eq!(refused(r#"{"op": "view"}"#), "op");
         assert_eq!(sent.borrow().len(), 5, "거절한 요청은 API 로 가지 않는다");
+    }
+
+    #[test]
+    fn form_ops_force_owner_and_check_shapes() {
+        let sent = RefCell::new(Vec::new());
+        let call = |p: &str, b: &Value| {
+            sent.borrow_mut().push((p.to_owned(), json::dumps(b, false, false)));
+            Ok(j(match p {
+                "/share/form" => r#"{"id": 5, "expires_at": null, "token": "abc", "path": "/s/abc"}"#,
+                "/share/accept" => r#"{"item_id": 42, "accepted": 2, "item": {}, "held": [{"id": 9, "rule": "password"}]}"#,
+                "/share/discard" => r#"{"id": 5, "discarded": 1}"#,
+                _ => r#"{"id": 5, "closed": true}"#,
+            }))
+        };
+        let read = |p: &str| {
+            sent.borrow_mut().push((p.to_owned(), String::new()));
+            Ok(j(r#"[{"id": 5, "rows": []}]"#))
+        };
+        let run = |s: &str, public: Option<&str>| share_act(&j(s), "user", public, &call, &read);
+        let out = |s: &str| json::dumps(&run(s, Some("https://share.example")).unwrap_or_else(|_| panic!("{s}")), false, false);
+        let form = r#"{"op": "form", "item": 42, "days": 7, "fields": [{"name": "이름", "format": "text", "required": true}, {"name": "참석", "format": "select", "options": ["참석", "불참"]}]}"#;
+        assert_eq!(out(form), r#"{"ok": true, "id": 5, "expires_at": null, "path": "/s/abc", "url": "https://share.example/s/abc"}"#);
+        assert!(matches!(run(form, None), Err(Fail::Refused(Refused { code: "share_no_public", .. }))));
+        assert_eq!(out(r#"{"op": "rows", "item": 42}"#), r#"{"ok": true, "list": [{"id": 5, "rows": []}]}"#);
+        assert_eq!(
+            out(r#"{"op": "accept", "link": 5, "version": 3, "rows": [9, 10]}"#),
+            r#"{"ok": true, "accepted": 2, "held": [{"id": 9, "rule": "password"}]}"#
+        );
+        assert!(out(r#"{"op": "accept", "link": 5, "version": 3}"#).starts_with(r#"{"ok": true, "accepted": 2"#));
+        assert_eq!(out(r#"{"op": "discard", "link": 5, "rows": [9]}"#), r#"{"ok": true, "discarded": 1}"#);
+        assert_eq!(out(r#"{"op": "close", "id": 5}"#), r#"{"ok": true, "closed": true}"#);
+        assert_eq!(
+            *sent.borrow(),
+            vec![
+                ("/share/form".to_owned(), r#"{"actor": "user", "item": 42, "days": 7, "fields": [{"name": "이름", "format": "text", "required": true}, {"name": "참석", "format": "select", "options": ["참석", "불참"]}]}"#.to_owned()),
+                ("/shares/rows?item=42".to_owned(), String::new()),
+                ("/share/accept".to_owned(), r#"{"actor": "user", "link": 5, "rows": [9, 10], "version": 3}"#.to_owned()),
+                ("/share/accept".to_owned(), r#"{"actor": "user", "link": 5, "version": 3}"#.to_owned()),
+                ("/share/discard".to_owned(), r#"{"actor": "user", "link": 5, "rows": [9]}"#.to_owned()),
+                ("/share/close".to_owned(), r#"{"actor": "user", "id": 5}"#.to_owned()),
+            ]
+        );
+        let refused = |s: &str| match run(s, Some("https://share.example")) {
+            Err(Fail::Refused(r)) => r.field.unwrap_or_default(),
+            _ => "passed".to_owned(),
+        };
+        assert_eq!(refused(r#"{"op": "form", "item": 42, "days": 7}"#), "fields");
+        assert_eq!(refused(r#"{"op": "form", "item": 42, "days": 7, "fields": []}"#), "fields");
+        assert_eq!(refused(r#"{"op": "form", "item": 42, "days": 7, "fields": [{"name": "이름"}]}"#), "fields");
+        assert_eq!(
+            refused(r#"{"op": "form", "item": 42, "days": 7, "fields": [{"name": "이름", "format": "text", "actor": "bot"}]}"#),
+            "fields"
+        );
+        assert_eq!(
+            refused(r#"{"op": "form", "item": 42, "days": 7, "fields": [{"name": "이름", "format": "select", "options": [1]}]}"#),
+            "fields"
+        );
+        assert_eq!(refused(r#"{"op": "form", "item": 42, "days": 3, "fields": [{"name": "이름", "format": "text"}]}"#), "days");
+        assert_eq!(refused(r#"{"op": "accept", "link": 5}"#), "version");
+        assert_eq!(refused(r#"{"op": "accept", "link": 5, "version": 3, "rows": []}"#), "rows");
+        assert_eq!(refused(r#"{"op": "accept", "link": 5, "version": 3, "rows": ["9"]}"#), "rows");
+        assert_eq!(refused(r#"{"op": "accept", "link": 5, "version": 3, "actor": "bot"}"#), "actor");
+        assert_eq!(refused(r#"{"op": "discard", "link": 0}"#), "link");
+        assert_eq!(refused(r#"{"op": "close", "id": 5, "item": 1}"#), "item");
+        assert_eq!(sent.borrow().len(), 6, "거절한 요청은 API 로 가지 않는다");
     }
 
     #[test]

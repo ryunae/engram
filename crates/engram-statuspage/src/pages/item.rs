@@ -801,8 +801,10 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, r
         format!("<h1>{}</h1>", es(it, "title")?)
     };
     let share = if shareable { share_panel(int_of(id)?) } else { String::new() };
+    // 받은 줄 함: 받는 링크로 들어온 줄을 본문 아래에 바로 보인다. 줄은 주인 기기에서만 읽어 와 글자로 채운다(edit.js 의 inbox)
+    let inbox = if shareable { format!(r#"<div class="inbox" data-item="{}" hidden></div>"#, int_of(id)?) } else { String::new() };
     Ok(format!(
-        r#"<div class="dochead">{heading}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}<div class="sheet doc">{doc}{links}</div>"#
+        r#"<div class="dochead">{heading}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}<div class="sheet doc">{doc}{inbox}{links}</div>"#
     ))
 }
 
@@ -815,8 +817,9 @@ fn share_panel(id: impl Display) -> String {
         .iter()
         .map(|(v, name)| format!(r#"<option value="{v}"{}>{name}</option>"#, if *v == "7" { " selected" } else { "" }))
         .collect();
+    // 종류를 「받는 링크」로 바꾸면 칸 정의(.sform)가 열린다(edit.js). 칸 줄은 노트 첫 표의 머리 줄에서 채운다
     let body = format!(
-        r#"<p class="m">링크를 아는 사람은 누구나 이 노트를 읽을 수 있어요. 만든 때의 글을 복사해 두므로 노트를 고쳐도 링크의 글은 그대로예요. 다시 내보내기를 누르면 같은 링크의 글이 지금 노트로 바뀌어요. 연결한 노트와 첨부 파일은 보이지 않아요.</p><div class="snew"><label>기간 <select name="days">{days}</select></label><button type="button" class="pri smake">링크 만들기</button></div><div class="sgot" hidden>{}<small>아래 목록의 링크 복사로 언제든 다시 복사할 수 있어요.</small></div><p class="said" role="status"></p><ul class="irows slist" hidden></ul>"#,
+        r#"<div class="skind"><label>종류 <select name="kind"><option value="read" selected>읽는 링크</option><option value="form">받는 링크</option></select></label></div><p class="m sread">링크를 아는 사람은 누구나 이 노트를 읽을 수 있어요. 만든 때의 글을 복사해 두므로 노트를 고쳐도 링크의 글은 그대로예요. 다시 내보내기를 누르면 같은 링크의 글이 지금 노트로 바뀌어요. 연결한 노트와 첨부 파일은 보이지 않아요.</p><div class="sform" hidden><p class="m">링크를 받은 사람이 로그인 없이 아래 칸을 채워 한 줄을 보내요. 노트의 글과 남이 보낸 줄은 그 사람에게 보이지 않아요. 받은 줄은 본문 아래에 모이고, '표에 넣기'를 눌러야 노트의 표에 들어가요.</p><ul class="sflds"></ul><button type="button" class="sfadd">칸 더하기</button></div><div class="snew"><label>기간 <select name="days">{days}</select></label><button type="button" class="pri smake">링크 만들기</button></div><div class="sgot" hidden>{}<small>아래 목록의 링크 복사로 언제든 다시 복사할 수 있어요.</small></div><p class="said" role="status"></p><ul class="irows slist" hidden></ul>"#,
         copy_row("공유 링크")
     );
     panel("share fields", "공유 링크", &format!(r#" data-item="{id}""#), &body)

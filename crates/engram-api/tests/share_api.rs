@@ -183,11 +183,128 @@ fn share_links_are_owner_only_snapshots() {
     assert_eq!(db.scalar("select count(*) from share.images").unwrap(), "0");
 }
 
+/// 받는 링크의 주인 쪽: 만들기 → (공개 쪽이 줄을 넣음) → 받은 줄 읽기 → 표에 넣기(비밀값은 남김) → 버리기 → 마감.
+#[test]
+fn form_rows_reach_the_note_only_through_accept() {
+    let db = TestDb::migrated("share_form_api");
+    let c = Core::new(&db);
+    let tmp = Tmp::new("share_form_api");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let me = make(&db, 1, "user", &["owner"]);
+    let dev = make(&db, 2, "mybot", &["read", "write"]);
+    let get = |path: &str, auth: &str| api.call("GET", path, None, &[("Authorization", auth)]);
+    let post = |path: &str, body: Value, auth: &str| api.call("POST", path, Some(&body), &[("Authorization", auth)]);
+    let submit = |token: &str, vals: Value| -> Value {
+        let lit = vals.to_string().replace('\'', "''");
+        serde_json::from_str(&db.scalar(&format!("select share.submit('{}', '{lit}'::jsonb)", sha_of(token))).unwrap()).unwrap()
+    };
+
+    let body = "모임 안내\n\n| 이름 | 참석 | 한마디 |\n| --- | --- | --- |\n| 김하나 | 참석 | 케이크 |\n\n끝 문단";
+    let cap = c.capture(&json!([{"kind": "note", "title": "참석 조사", "body": body}]), "n1");
+    let (note, v1) = (cap["items"][0]["id"].as_i64().unwrap(), cap["items"][0]["version"].as_i64().unwrap());
+    let fields = json!([{"name": "이름", "format": "text", "required": true},
+                        {"name": "참석", "format": "select", "options": ["참석", "불참"]},
+                        {"name": "한마디", "format": "longtext"}]);
+
+    // ── 범위: 봇 토큰은 다섯 경로 모두 403
+    for (path, b) in [
+        ("/share/form", json!({"item": note, "fields": fields})),
+        ("/share/accept", json!({"link": 1, "version": 1})),
+        ("/share/discard", json!({"link": 1})),
+        ("/share/close", json!({"id": 1})),
+    ] {
+        assert_eq!(err(&post(path, b, &dev).1), Some("token_scope"), "{path}");
+    }
+    assert_eq!(err(&get("/shares/rows", &dev).1), Some("token_scope"));
+
+    // ── 만들기: 칸 정의가 틀리면 거절, 맞으면 링크는 응답에만
+    assert_eq!(post("/share/form", json!({"item": note}), &me).0, 400);
+    let (st, e) = post("/share/form", json!({"item": note, "fields": [{"name": "참석", "format": "select"}]}), &me);
+    assert_eq!((st, err(&e)), (409, Some("bad_share_fields")));
+    let (st, made) = post("/share/form", json!({"item": note, "days": 7, "fields": fields}), &me);
+    assert_eq!((st, made["kind"].as_str()), (201, Some("form")), "{made}");
+    let (link, token) = (made["id"].as_i64().unwrap(), made["token"].as_str().unwrap().to_owned());
+    assert_eq!(made["path"], format!("/s/{token}"));
+    let seen = view(&db, &token);
+    assert_eq!((seen["body"].as_str(), seen["open"].as_bool()), (Some(""), Some(true)), "받는 사람은 노트의 표를 못 본다: {seen}");
+
+    // ── 공개 쪽이 줄 넷을 넣는다. 하나는 문법 기호, 하나는 비밀값
+    for vals in [
+        json!(["홍길동", "참석", "조금 늦어요"]),
+        json!(["이두리", "불참", "[[비밀 노트]] @user | <b>굵게</b> https://x.example ![그림](/img/1)"]),
+        json!(["박셋", "참석", "password = hunter2"]),
+        json!(["최넷", "불참", "다음에"]),
+    ] {
+        assert_eq!(submit(&token, vals.clone()), json!({"ok": true}), "{vals}");
+    }
+
+    // ── 받은 줄 읽기: 넣기 전에는 노트에도 검색에도 없다
+    let (st, boxes) = get(&format!("/shares/rows?item={note}"), &me);
+    assert_eq!(st, 200, "{boxes}");
+    let b = &boxes[0];
+    assert_eq!((b["id"].as_i64(), b["received"].as_i64(), b["rows"].as_array().unwrap().len()), (Some(link), Some(4), 4));
+    assert_eq!(b["rows"][0]["vals"], json!(["홍길동", "참석", "조금 늦어요"]));
+    assert_eq!(b["fields"][1]["options"], json!(["참석", "불참"]));
+    let ids: Vec<i64> = b["rows"].as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect();
+    assert_eq!(db.scalar(&format!("select strpos(body, '홍길동') from core.items where id = {note}")).unwrap(), "0");
+    assert_eq!(get("/shares/rows?item=x", &me).0, 400);
+
+    // ── 표에 넣기: 고른 줄만, 판 번호가 낡으면 아무것도 안 바뀐다
+    assert_eq!(post("/share/accept", json!({"link": link}), &me).0, 400);
+    assert_eq!(post("/share/accept", json!({"link": link, "version": v1, "rows": []}), &me).0, 400);
+    assert_eq!(post("/share/accept", json!({"link": link, "version": v1, "rows": ["1"]}), &me).0, 400);
+    assert_eq!(post("/share/accept", json!({"link": 999999, "version": v1}), &me).0, 404);
+    let (st, e) = post("/share/accept", json!({"link": link, "version": v1 + 5, "rows": [ids[0]]}), &me);
+    assert_eq!((st, err(&e)), (409, Some("version_conflict")), "{e}");
+    assert_eq!(db.scalar("select count(*) from share.rows").unwrap(), "4");
+    let (st, one) = post("/share/accept", json!({"link": link, "version": v1, "rows": [ids[0]]}), &me);
+    assert_eq!((st, one["accepted"].as_i64(), one["held"].clone()), (200, Some(1), json!([])), "{one}");
+    let v2 = one["item"]["item"]["version"].as_i64().or(one["item"]["version"].as_i64()).unwrap();
+    assert!(v2 > v1, "{one}");
+
+    // ── 나머지 전부: 비밀값이 든 줄은 함에 남고 이유가 온다. 바깥 글의 문법은 힘이 빠진다
+    let (st, rest) = post("/share/accept", json!({"link": link, "version": v2}), &me);
+    assert_eq!((st, rest["accepted"].as_i64()), (200, Some(2)), "{rest}");
+    assert_eq!(rest["held"], json!([{"id": ids[2], "rule": "password"}]));
+    let now: String =
+        serde_json::from_str(&db.scalar(&format!("select to_jsonb(body) from core.items where id = {note}")).unwrap()).unwrap();
+    let want_head = "모임 안내\n\n| 이름 | 참석 | 한마디 |\n| --- | --- | --- |\n| 김하나 | 참석 | 케이크 |\n| 홍길동 | 참석 | 조금 늦어요 |\n| 이두리 | 불참 | ";
+    assert!(now.starts_with(want_head) && now.ends_with("| 최넷 | 불참 | 다음에 |\n\n끝 문단"), "{now}");
+    assert!(now.contains(r"\[\[비밀 노트\]\] \@user \| \<b>굵게\</b> https:\//x.example \!\[그림\](/img/1)"), "{now}");
+    assert!(!now.contains("hunter2"), "{now}");
+    assert_eq!(db.scalar(&format!("select '바깥에서 받음' = any (tags) from core.items where id = {note}")).unwrap(), "t");
+    assert_eq!(db.scalar("select count(*) from core.links").unwrap(), "0", "바깥 글의 [[ ]] 는 연결이 되지 않는다");
+    // 걸린 줄만 다시 넣으면 넣은 것 없이 이유만 온다. 없는 줄은 share_no_rows
+    let v3 = db.scalar(&format!("select version from core.items where id = {note}")).unwrap().parse::<i64>().unwrap();
+    let (st, held) = post("/share/accept", json!({"link": link, "version": v3, "rows": [ids[2]]}), &me);
+    assert_eq!((st, held["accepted"].as_i64(), held["held"][0]["rule"].as_str()), (200, Some(0), Some("password")), "{held}");
+    assert_eq!(err(&post("/share/accept", json!({"link": link, "version": v3, "rows": [999999]}), &me).1), Some("share_no_rows"));
+
+    // ── 버리기: 걸린 줄을 버리면 함이 빈다. 받은 줄 수는 그대로다
+    let (st, gone) = post("/share/discard", json!({"link": link, "rows": [ids[2]]}), &me);
+    assert_eq!((st, gone["discarded"].as_i64()), (200, Some(1)), "{gone}");
+    let b = &get(&format!("/shares/rows?item={note}"), &me).1[0];
+    assert_eq!((b["rows"].clone(), b["received"].as_i64()), (json!([]), Some(4)));
+    assert_eq!(post("/share/discard", json!({"link": link}), &me).1["discarded"], 0);
+
+    // ── 마감: 더 받지 않는다. 두 번째 마감과 읽는 링크 마감은 closed 가 거짓
+    let (st, shut) = post("/share/close", json!({"id": link}), &me);
+    assert_eq!((st, shut["closed"].as_bool()), (200, Some(true)), "{shut}");
+    assert_eq!(submit(&token, json!(["늦은이", "참석", ""])), json!({"ok": false, "error": "closed"}));
+    assert_eq!(view(&db, &token)["open"], false);
+    assert_eq!(post("/share/close", json!({"id": link}), &me).1["closed"], false);
+    let read = post("/share", json!({"item": note}), &me).1;
+    assert_eq!(post("/share/close", json!({"id": read["id"]}), &me).1["closed"], false);
+    assert!(get(&format!("/shares/rows?item={note}"), &me).1[0]["closed_at"].is_string());
+}
+
 #[test]
 fn share_schema_is_closed_to_public() {
     let db = TestDb::migrated("share_priv");
     // 공개 쪽 역할은 따로 grant 받는다. PUBLIC(모든 역할)은 스키마를 못 쓰니 안의 함수도 못 부른다.
-    // 소유자 권한으로 도는 것은 공개 쪽이 부르는 두 함수뿐이다
+    // 소유자 권한으로 도는 것은 공개 쪽이 부르는 세 함수뿐이다(읽기 둘과, 받는 링크에 한 줄 넣는 submit)
     let row = db
         .scalar(
             "select has_schema_privilege('public', 'share', 'USAGE')::text || '|' || \
@@ -195,10 +312,13 @@ fn share_schema_is_closed_to_public() {
              from pg_proc p where p.pronamespace = 'share'::regnamespace",
         )
         .unwrap();
-    assert_eq!(row, "false|create:false,image:true,list:false,refresh:false,revoke:false,snap:false,view:true");
-    // 소유자 권한으로 도는 두 함수는 search_path 를 묶어 둔다
+    assert_eq!(
+        row,
+        "false|accept:false,close:false,create:false,discard:false,form_create:false,image:true,inbox:false,list:false,refresh:false,revoke:false,snap:false,submit:true,view:true"
+    );
+    // 소유자 권한으로 도는 세 함수는 search_path 를 묶어 둔다
     let paths = db
         .scalar("select string_agg(array_to_string(proconfig, ' '), ',' order by proname) from pg_proc where pronamespace = 'share'::regnamespace and prosecdef")
         .unwrap();
-    assert_eq!(paths, "search_path=pg_catalog, pg_temp,search_path=pg_catalog, pg_temp");
+    assert_eq!(paths, "search_path=pg_catalog, pg_temp,search_path=pg_catalog, pg_temp,search_path=pg_catalog, pg_temp");
 }
