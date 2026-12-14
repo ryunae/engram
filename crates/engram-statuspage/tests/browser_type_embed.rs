@@ -1,0 +1,134 @@
+//! 노트 본문에 끼운 틀 항목 표(`> [!type] 틀 이름`, 2026-12-15). 노트를 열면 그 자리에 틀 항목이 표로 나오고, 칸을 고치면
+//! 틀 항목 표와 같은 길(`/edit` 의 cell)로 그 항목만 고친다. 노트 본문은 보내지 않고 쓰는 칸도 열리지 않는다.
+//! 폭 1280 에서는 표, 390 에서는 줄마다 카드이고 어느 쪽도 가로로 넘치지 않는다.
+
+mod common;
+
+use std::cell::RefCell;
+
+use common::board::*;
+use common::with;
+use engram_testkit::browser::{Answer, Asserts, Page, Req, View};
+use engram_testkit::{Checks, Value, json};
+
+const BODY: &str = "# 책장\n\n요즘 읽는 책이에요.\n\n> [!type] 독서\n> 칸: 상태, 쪽, 갈래\n> 정렬: 쪽 내림\n\n끝 문단";
+
+/// `EMBED_SHOTS=<폴더>` 면 그 순간의 화면을 png 로 남긴다(PR 에 붙이는 캡처).
+fn shot(p: &mut Page<'_>, name: &str) {
+    let Ok(dir) = std::env::var("EMBED_SHOTS") else { return };
+    use base64::Engine;
+    let v = p.call("Page.captureScreenshot", json!({"format": "png", "captureBeyondViewport": false}));
+    let png = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap()).unwrap();
+    std::fs::write(format!("{dir}/{name}.png"), png).unwrap();
+}
+
+/// 화면 안에 보이는지: 쪽이 가로로 넘치지 않고, 표의 모든 줄의 제목과 칸 입력이 좌우로 뷰포트 안에 있다.
+const LOOK: &str = r#"(() => {
+  const box = document.querySelector('.val.md .bx-type'), t = box.querySelector('table.ttable');
+  const boxes = [...t.querySelectorAll('tbody a, tbody input, tbody select')].map(x => x.getBoundingClientRect());
+  return {page: document.documentElement.scrollWidth, w: innerWidth,
+          inside: boxes.every(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth),
+          out: [...document.querySelectorAll('main *')].filter(x => { const r = x.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1) && !x.closest('.scroll'); }).length,
+          low: Math.min(...[...t.querySelectorAll('tbody input, tbody select')].map(x => Math.round(x.getBoundingClientRect().height))),
+          head: getComputedStyle(t.querySelector('thead')).display,
+          label: getComputedStyle(t.querySelector('tbody td:nth-child(2)'), '::before').content,
+          count: box.querySelector('.co-t').textContent, link: box.querySelector('.co-t a').getAttribute('href')};
+})()"#;
+
+fn data() -> Value {
+    json!({"type": {"name": "독서", "kind": "note", "version": 1, "props": [
+              {"name": "state", "label": "상태", "format": "select", "options": ["읽는 중", "다 읽음"]},
+              {"name": "쪽", "format": "number"},
+              {"name": "읽은 날", "format": "date"},
+              {"name": "갈래", "format": "multiselect"}]},
+           "total": 3, "items": [
+              {"id": 11, "kind": "note", "title": "달까지 가자", "status": "active", "version": 4, "props": {"state": "읽는 중", "쪽": 120, "갈래": ["소설", "한국"]}},
+              {"id": 12, "kind": "note", "title": "사피엔스: 유인원에서 사이보그까지 인간 역사의 대담하고 위대한 질문", "status": "active", "version": 2, "props": {"state": "다 읽음", "쪽": 636, "읽은 날": "2026-12-01"}},
+              {"id": 13, "kind": "note", "title": "아직 안 읽은 책", "status": "active", "version": 1, "props": {}}]})
+}
+
+#[test]
+fn type_table_in_a_note_shows_and_saves_cells() {
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": BODY}));
+    let html = Web::start(
+        board().set("/item?id=42", note).set("/links?id=42", no_links()).set("/type/items?type=%EB%8F%85%EC%84%9C&limit=1000", data()),
+    )
+    .body("/item/42");
+    let mut c = Checks::new("browser_type_embed.rs");
+    let mut b = common::browser();
+    for (view, at, phone) in [(View::new(1280, 800), "1280", false), (View::new(390, 844).phone(), "390", true)] {
+        let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/item/42" => Answer::html(&html, ""),
+            "/edit" if r.method == "POST" => {
+                let got = r.json();
+                sent.borrow_mut().push(got.clone());
+                if got["value"] == "쪽수 아님" {
+                    Answer::json(409, &json!({"error": "invalid_props"}))
+                } else {
+                    Answer::json(200, &json!({"ok": true, "item": {"id": got["id"], "version": got["version"].as_i64().unwrap_or(0) + 1}}))
+                }
+            }
+            "/edit" => Answer::json(200, &json!({"ok": true})),
+            _ => Answer::Abort,
+        });
+        p.goto("https://engram.test/item/42");
+        p.wait_shown(".val.md table.ttable tbody tr");
+        let mut a = Asserts::default();
+        let ids = "[...document.querySelectorAll('.val.md table.ttable tbody tr')].map(r => +r.dataset.id)";
+        a.eq(p.eval(ids), json!([12, 11, 13]), format!("{at}: 줄은 틀 항목, 쪽 큰 것부터, 빈 값은 뒤"));
+        let look = p.eval(LOOK);
+        a.ok(look["page"].as_i64() <= look["w"].as_i64(), format!("{at}: 쪽이 가로로 넘치지 않는다 {} <= {}", look["page"], look["w"]));
+        a.eq(look["out"].clone(), json!(0), format!("{at}: 화면 밖으로 밀린 요소 없음"));
+        a.eq(look["count"].clone(), json!("독서 3"), format!("{at}: 틀 이름과 줄 수"));
+        a.eq(
+            look["link"].clone(),
+            json!("/types/items?type=%EB%8F%85%EC%84%9C&sort=%EC%AA%BD&desc=1"),
+            format!("{at}: 이름은 표 전체로 간다"),
+        );
+        if phone {
+            a.eq(look["inside"].clone(), json!(true), format!("{at}: 줄마다 제목과 칸이 화면 안"));
+            a.eq(look["head"].clone(), json!("none"), format!("{at}: 폰에서는 머리 줄 대신"));
+            a.eq(look["label"].clone(), json!("\"상태\""), format!("{at}: 칸마다 이름이 붙는다"));
+            a.ok(look["low"].as_i64().unwrap_or(0) >= 44, format!("{at}: 누르는 곳 44px 이상 {}", look["low"]));
+        } else {
+            a.eq(look["head"].clone(), json!("table-header-group"), format!("{at}: 넓은 화면은 표"));
+        }
+        shot(&mut p, &format!("embed-{at}"));
+
+        // 칸을 고치면 그 항목만 고친다(cell). 노트 본문 폼은 보내지 않고 쓰는 칸도 열리지 않는다
+        p.fill("tr[data-id='11'] input[data-n='쪽']", "250");
+        p.press("Enter");
+        p.wait_for("document.querySelector(\"tr[data-id='11']\").dataset.version === '5'");
+        a.eq(p.text(".bx-type .tview .said"), "저장했어요.".to_owned(), format!("{at}: 표 안에서 저장했다고 알린다"));
+        p.eval("(() => { const s = document.querySelector(\"tr[data-id='11'] select[data-n=state]\"); s.value = '다 읽음'; s.dispatchEvent(new Event('change', {bubbles: true})); })()");
+        p.wait_for("document.querySelector(\"tr[data-id='11']\").dataset.version === '6'");
+        p.fill("tr[data-id='12'] input[data-n='쪽']", "쪽수 아님");
+        p.press("Enter");
+        p.wait_for("/넣을 수 없는 값/.test(document.querySelector('.bx-type .tview .said').textContent)");
+        // 칸에서 나가도(focusout) 본문 폼이 저장하러 가지 않는다
+        p.eval("document.activeElement.blur()");
+        p.idle(200);
+        a.eq(
+            json!(*sent.borrow()),
+            json!([
+                {"op": "cell", "id": 11, "version": 4, "name": "쪽", "value": 250},
+                {"op": "cell", "id": 11, "version": 5, "name": "state", "value": "다 읽음"},
+                {"op": "cell", "id": 12, "version": 2, "name": "쪽", "value": "쪽수 아님"}
+            ]),
+            format!("{at}: 보낸 것은 칸 고치기뿐"),
+        );
+        a.eq(p.eval("document.querySelector('.val.md').hidden"), json!(false), format!("{at}: 표를 만져도 본문 쓰는 칸은 안 열린다"));
+        shot(&mut p, &format!("embed-{at}-refused"));
+        // 표 밖의 글을 누르면 평소처럼 쓰는 칸이 열리고, 원문에는 자리 글만 있다
+        p.eval("document.querySelector('.val.md > p:last-of-type').click()");
+        p.wait_for("document.querySelector('.val.md').hidden === true");
+        a.eq(
+            p.eval("document.querySelector('textarea[name=body]').value"),
+            json!(BODY),
+            format!("{at}: 본문에 남는 것은 틀 이름과 고른 것뿐"),
+        );
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 노트 안 틀 표"));
+    }
+}
