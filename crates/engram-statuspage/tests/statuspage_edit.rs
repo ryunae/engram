@@ -1126,6 +1126,35 @@ fn canvas_checks(c: &mut Checks, w: &World, t: &HashMap<String, Value>, projects
         (&set_org, &props_on, &cleared, &props_off, &bad_org, &memo, &memo_on),
     );
 
+    // 틀 항목 표(/types/items)의 칸 고치기. 사람 틀의 메모(글)와 소속(연결) 칸으로 본다
+    let frame = w.item(&person)["type"].as_str().unwrap_or("").to_owned();
+    let v = w.item(&person)["version"].clone();
+    let cell_set = edit(local, json!({"op": "cell", "id": person, "version": v, "name": "메모", "value": "표에서 고침"}));
+    let cell_stale = edit(local, json!({"op": "cell", "id": person, "version": v, "name": "메모", "value": "낡은 판"}));
+    let v = w.item(&person)["version"].clone();
+    let cell_wrong = edit(local, json!({"op": "cell", "id": person, "version": v, "name": "소속", "value": "숫자 아님"}));
+    let cell_unknown = edit(local, json!({"op": "cell", "id": person, "version": v, "name": "없는 칸", "value": "x"}));
+    let cell_kept = w.item(&person)["props"].clone();
+    let table = send(local, "GET", &format!("/types/items?{}", engram_core::py::urlencode(&[("type", frame.as_str())])), None, &[], None);
+    let table = table.1.as_str().unwrap_or("").to_owned();
+    let cell_off = edit(local, json!({"op": "cell", "id": person, "version": v, "name": "메모", "value": ""}));
+    ck(
+        c,
+        "E70 틀 항목 표의 칸 고치기는 그 칸만 바꾸고, 낡은 판은 409 version_conflict, 틀에 안 맞는 값과 없는 칸은 invalid_props 로 거절되며, 빈 값은 칸을 뺀다. 표에는 그 항목 줄과 고친 값이 나온다",
+        !frame.is_empty()
+            && cell_set.0 == 200
+            && cell_stale.0 == 409
+            && cell_stale.1["error"] == "version_conflict"
+            && cell_wrong.1["error"] == "invalid_props"
+            && cell_unknown.1["error"] == "invalid_props"
+            && cell_kept == json!({"메모": "표에서 고침"})
+            && table.contains(&format!(r#"<tr data-id="{person}" data-version="{v}">"#))
+            && table.contains(r#"data-was="표에서 고침""#)
+            && cell_off.0 == 200
+            && w.item(&person)["props"] == json!({}),
+        (&cell_set, &cell_stale, &cell_wrong, &cell_unknown, &cell_kept, &frame),
+    );
+
     w.who("botbox");
     let views: Vec<u16> = [
         json!({"op": "area", "from": one, "to": area}),

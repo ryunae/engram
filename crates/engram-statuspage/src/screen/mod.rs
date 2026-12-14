@@ -1367,6 +1367,21 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             return page(s_of(at(t, "title")?)?, pages::module_page(t, &module_data(s_of(at(t, "url")?)?, 7)?)?);
         }
     }
+    if path == "/types/items" {
+        // 틀 항목 표. 정렬·거르기는 주소로 하고 여기서 그린다. 없는 틀이면 틀 고르기만 보인다
+        let name = strip(first(qs, "type").unwrap_or(""));
+        let limit = pages::TYPE_ROWS_MAX.to_string();
+        let data = if name.is_empty() {
+            Value::Null
+        } else {
+            or_on_api(get(&format!("/type/items?{}", urlencode(&[("type", name), ("limit", &limit)]))), Value::Null)?
+        };
+        let (q, sort) = (strip(first(qs, "q").unwrap_or("")), first(qs, "sort").unwrap_or(""));
+        let desc = first(qs, "desc") == Some("1");
+        let body = pages::type_table(&data, &note_schemas(get)?, q, sort, desc, rows_asked(qs, pages::TYPE_ROWS_MAX))?;
+        let title = if matches!(data, Value::Null) { "틀 항목 표".to_owned() } else { format!("{name} 표") };
+        return Ok(Out::Page(Drawn { code: 200, title, body, refresh: false, edit: true, here: None, write: false }));
+    }
     if path == "/tags" {
         let top = first(qs, "max").unwrap_or("");
         let top = if isdecimal(top) { Value::Int(parse_int(top).ok_or_else(|| crash("ValueError: int"))?) } else { Value::Null };

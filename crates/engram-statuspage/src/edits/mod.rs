@@ -304,6 +304,8 @@ pub static OPS: &[Op] = &[
         prep: Some(item_fits),
         ..BASE
     },
+    // 틀 항목 표의 칸 하나. 읽은 props 에 그 칸만 얹어 통째로 보낸다(for_cell). 값 검사는 API 의 틀 검사가 한다
+    Op { name: "cell", needs: &["id", "version", "name", "value"], kinds: WIPE_KINDS, prep: Some(for_cell), ..BASE },
     // 미연결 언급의 "연결": 그 항목 본문에서 링크 없이 적은 첫 이름을 [[이름]] 으로(판 검사)
     Op { name: "mlink", needs: &["id", "version", "mention"], kinds: &["note", "task", "event"], prep: Some(mention_link), ..BASE },
     Op { name: "restore", needs: &["id", "version"], fixed: &[("status", Lit::S("active"))], kinds: &["note", "log", "event"], ..BASE },
@@ -400,6 +402,7 @@ pub fn parse(raw: &Value) -> Result<Edit, Refused> {
                 Some(got) => got,
                 None if *k == "body" && op.name == "iset" => long_text(v, NOTE_MAX),
                 None if *k == "log" && op.name == "note" => log_upto(v, NOTE_MAX),
+                None if *k == "value" && op.name == "cell" => prop_value(v),
                 None => field(k, v),
             };
             let Ok(good) = got else { return Err(Refused::bad(k)) };

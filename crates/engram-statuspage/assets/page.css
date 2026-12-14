@@ -936,6 +936,26 @@ details.flowsw[open]>summary{background:var(--fill-2);color:var(--text-1)}
 @media (pointer:coarse){
 details.flowsw>summary{min-height:var(--ctl)}
 }
+/* 틀 항목 표(/types/items): 칸이 곧 입력이다. 테두리는 가리키거나 고칠 때만 보인다. 폰에서는 줄 하나가 카드 하나 */
+.tview form{margin-bottom:var(--sp-2)}
+.tview .said{position:sticky;top:var(--sp-2);z-index:1}
+.ttable{width:100%}
+.ttable th a{color:inherit;text-decoration:none;white-space:nowrap}
+.ttable td{vertical-align:middle}
+.ttable th[aria-sort=ascending] a::after{content:" \25B2"}
+.ttable th[aria-sort=descending] a::after{content:" \25BC"}
+.ttable :is(input:not([type=checkbox]),select){font:inherit;font-size:var(--fs-input);width:100%;min-width:7em;min-height:var(--ctl);padding:0 var(--sp-1);border:1px solid transparent;border-radius:var(--r-s);background:transparent;color:var(--text-1)}
+.ttable :is(input:not([type=checkbox]),select):is(:hover,:focus){border-color:var(--line-1);background:var(--fill-0)}
+@media (max-width:767px){
+.ttable,.ttable tbody{display:block}
+.ttable thead{display:none}
+.ttable tr{display:block;padding:var(--sp-2) 0;border-bottom:1px solid var(--line-1)}
+.ttable td{display:grid;grid-template-columns:minmax(5em,30%) minmax(0,1fr);gap:var(--sp-2);align-items:center;padding:var(--sp-1) 0;border:0}
+.ttable td::before{content:attr(data-th);color:var(--text-2)}
+.ttable td:first-child{display:block;font-weight:600}
+.ttable td:first-child::before{content:none}
+.ttable :is(input:not([type=checkbox]),select){border-color:var(--line-2)}
+}
 @media (max-width:767px){
 ul.feed>li{grid-template-columns:3em 4.4em minmax(0,1fr)}
 ul.feed .meta{grid-column:3;justify-content:flex-start;flex-wrap:wrap}

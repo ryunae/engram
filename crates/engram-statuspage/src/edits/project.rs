@@ -113,6 +113,24 @@ pub fn for_work_kind(mut e: Edit, item: &Value, _types: &Value) -> E<Edit> {
     Ok(e)
 }
 
+/// 틀 항목 표의 칸 하나: 읽은 props 에 그 칸만 바꿔 통째로 보낸다(PUT /item 의 props 는 갈아 끼운다). 빈 글과 빈 목록은 칸을 뺀다.
+/// 읽은 판과 보낸 판이 다르면 서버가 version_conflict 로 막으므로 그새 바뀐 다른 칸을 덮지 않는다.
+pub fn for_cell(mut e: Edit, item: &Value, _types: &Value) -> E<Edit> {
+    let name = s_of(entry(&e.changes, "name")?)?.to_owned();
+    let value = entry(&e.changes, "value")?.clone();
+    let mut props = match get(item, "props")? {
+        Value::Dict(m) => m.clone(),
+        _ => IndexMap::new(),
+    };
+    if is(&value, "") || matches!(&value, Value::List(l) if l.is_empty()) {
+        props.shift_remove(&name);
+    } else {
+        props.insert(name, value);
+    }
+    e.changes = [("props".to_owned(), Value::Dict(props))].into_iter().collect();
+    Ok(e)
+}
+
 /// 할 일에서 쓰면 그 할 일의 프로젝트에 넣고 본문 끝 [[#id]] 로 할 일과 잇는다. 프로젝트에서 쓰면 그 프로젝트에 넣는다.
 /// 제목은 첫 줄(LOG_TITLE 자에서 자름)이고, 첫 줄이 잘리지 않았으면 본문은 나머지 줄, 잘렸으면 글 전체다.
 pub fn for_log(mut e: Edit, item: &Value, _types: &Value) -> E<Edit> {
