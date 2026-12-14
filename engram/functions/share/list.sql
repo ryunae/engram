@@ -1,4 +1,5 @@
 -- 공유 목록(소유자 화면). p_item_id 가 있으면 그 노트 것만. 최근 것부터 200개. 링크 글자는 없다(DB 에 없다).
+-- 받는 링크(kind form)는 칸 정의 fields, 마감 closed_at, 받은 줄 수 received, 아직 표에 안 넣은 줄 수 pending 이 붙는다.
 CREATE OR REPLACE FUNCTION share.list(p_item_id bigint)
  RETURNS jsonb
  LANGUAGE sql
@@ -7,8 +8,10 @@ AS $function$
   select coalesce(jsonb_agg(x order by x.created_at desc, x.id desc), '[]')
     from (select l.id, l.item_id, l.item_version, l.title, l.created_by, l.created_at, l.expires_at,
                  l.expires_at is not null and l.expires_at <= now() as expired,
-                 (select count(*) from share.images g where g.link_id = l.id) as images
-            from share.links l
+                 (select count(*) from share.images g where g.link_id = l.id) as images,
+                 l.kind, l.closed_at, f.fields, f.received,
+                 case when f.link_id is not null then (select count(*) from share.rows r where r.link_id = l.id) end as pending
+            from share.links l left join share.forms f on f.link_id = l.id
            where p_item_id is null or l.item_id = p_item_id
            order by l.created_at desc, l.id desc
            limit 200) x

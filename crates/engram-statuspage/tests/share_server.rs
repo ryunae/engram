@@ -200,3 +200,111 @@ fn share_role_reaches_only_two_functions() {
     assert!(got.as_ref().is_err_and(|e| e.contains("permission denied")), "{got:?}");
     drop(db);
 }
+
+/// 노트를 넣고 `token` 으로 받는 링크를 만든다. `(노트 id, 판, 링크 id)`.
+fn form_note(db: &TestDb, token: &str, body: &str) -> (i64, i64, i64) {
+    let (h, ep) = (base().primary_host().to_owned(), base().epoch());
+    let items = serde_json::json!([{"kind": "note", "title": "참석 조사", "body": body}]).to_string().replace('\'', "''");
+    let cap: serde_json::Value = serde_json::from_str(
+        &db.scalar(&format!("select core.capture('{h}', {ep}, 'user', '{}', 'user', '원문', '{items}'::jsonb, null)", unique())).unwrap(),
+    )
+    .unwrap();
+    let (note, ver) = (cap["items"][0]["id"].as_i64().unwrap(), cap["items"][0]["version"].as_i64().unwrap());
+    let fields = r#"[{"name": "이름", "format": "text", "required": true},
+                     {"name": "참석", "format": "select", "options": ["참석", "불참"]},
+                     {"name": "인원", "format": "number"}, {"name": "날짜", "format": "date"}, {"name": "한마디", "format": "longtext"}]"#;
+    let made: serde_json::Value = serde_json::from_str(
+        &db.scalar(&format!("select share.form_create('{h}', {ep}, 'user', {note}, '{}', 7, '{fields}'::jsonb)", sha(token))).unwrap(),
+    )
+    .unwrap();
+    (note, ver, made["id"].as_i64().unwrap())
+}
+
+fn submit(db: &TestDb, token: &str, vals: serde_json::Value) -> serde_json::Value {
+    let out = db.scalar(&format!("select share.submit('{}', '{}'::jsonb)", sha(token), vals.to_string().replace('\'', "''"))).unwrap();
+    if out.is_empty() { serde_json::Value::Null } else { serde_json::from_str(&out).unwrap() }
+}
+
+#[test]
+fn form_rows_wait_until_the_owner_accepts() {
+    let db = TestDb::migrated("share_form");
+    let (h, ep) = (base().primary_host().to_owned(), base().epoch());
+    let (note, ver, link) = form_note(&db, TOKEN, "앞글\n\n| 이름 | 참석 | 인원 | 날짜 | 한마디 |\n|---|---|---|---|---|\n| 김하나 | 참석 | 1 |  | 케이크 |\n\n뒷글");
+    let (_read_note, _) = shared_note(&db, OTHER, "읽는 링크", "7");
+
+    // ── 보이는 것: 제목과 칸뿐. 본문(남이 넣은 줄이 든 표)은 없다
+    let view: serde_json::Value = serde_json::from_str(&db.scalar(&format!("select share.view('{}')", sha(TOKEN))).unwrap()).unwrap();
+    assert_eq!((view["kind"].as_str(), view["body"].as_str(), view["open"].as_bool()), (Some("form"), Some(""), Some(true)), "{view}");
+    assert_eq!(view["fields"].as_array().unwrap().len(), 5);
+    assert!(view.get("item_id").is_none() && view.get("id").is_none(), "{view}");
+
+    // ── 넣기: 읽는 링크와 없는 링크는 null, 안 맞는 값은 bad
+    assert!(submit(&db, OTHER, serde_json::json!(["a"])).is_null());
+    assert!(submit(&db, &TOKEN.replace('a', "b"), serde_json::json!(["a"])).is_null());
+    for bad in [
+        serde_json::json!(["", "참석"]),                       // 꼭 받는 칸이 빔
+        serde_json::json!(["홍", "모름"]),                     // 고르기에 없는 값
+        serde_json::json!(["홍", "참석", "둘"]),               // 숫자가 아님
+        serde_json::json!(["홍", "참석", "2", "12월 21일"]),   // 날짜가 아님
+        serde_json::json!(["홍", "참석", "2", "", "x", "칸이 넘침"]),
+        serde_json::json!(["홍", 1]),
+        serde_json::json!({"이름": "홍"}),
+        serde_json::json!(["가".repeat(501)]),
+        serde_json::json!(["홍", "", "", "", "가".repeat(2001)]),
+    ] {
+        assert_eq!(submit(&db, TOKEN, bad.clone())["error"].as_str(), Some("bad"), "{bad}");
+    }
+    assert_eq!(db.scalar("select count(*) from share.rows").unwrap(), "0");
+    let evil = "늦어요 | [[다른 노트]] @봇 ![그림](/img/1) <b> https://a.b/c\n둘째 줄 **굵게**";
+    assert_eq!(submit(&db, TOKEN, serde_json::json!(["  홍길동\n", "참석", "2", "2026-12-21", evil]))["ok"].as_bool(), Some(true));
+    assert_eq!(submit(&db, TOKEN, serde_json::json!(["이두리"]))["ok"].as_bool(), Some(true));
+    // 받은 줄은 함에만 있다. 노트는 그대로다
+    assert_eq!(db.scalar(&format!("select version from core.items where id = {note}")).unwrap(), ver.to_string());
+    assert_eq!(db.scalar("select vals ->> 0 from share.rows order by id limit 1").unwrap(), "홍길동");
+    let list: serde_json::Value = serde_json::from_str(&db.scalar(&format!("select share.list({note})")).unwrap()).unwrap();
+    assert_eq!((list[0]["kind"].as_str(), list[0]["received"].as_i64(), list[0]["pending"].as_i64()), (Some("form"), Some(2), Some(2)), "{list}");
+
+    // ── 표에 넣기: 판 번호가 다르면 아무것도 안 바뀐다
+    let stale = db.scalar(&format!("select share.accept('{h}', {ep}, 'user', {link}, null, {})", ver + 5));
+    assert!(stale.as_ref().is_err_and(|e| format!("{e:?}").contains("version_conflict")), "{stale:?}");
+    assert_eq!(db.scalar("select count(*) from share.rows").unwrap(), "2");
+    let first = db.scalar("select min(id) from share.rows").unwrap();
+    let done: serde_json::Value = serde_json::from_str(
+        &db.scalar(&format!("select share.accept('{h}', {ep}, 'user', {link}, array[{first}]::bigint[], {ver})")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(done["accepted"].as_i64(), Some(1), "{done}");
+    let body = db.scalar(&format!("select replace(body, E'\\n', '⏎') from core.items where id = {note}")).unwrap();
+    let want = "| 김하나 | 참석 | 1 |  | 케이크 |⏎| 홍길동 | 참석 | 2 | 2026-12-21 | 늦어요 \\| \\[\\[다른 노트\\]\\] \\@봇 \\!\\[그림\\](/img/1) \\<b> https:\\//a.b/c 둘째 줄 \\*\\*굵게\\*\\* |⏎⏎뒷글";
+    assert!(body.contains(want), "{body}");
+    assert_eq!(db.scalar(&format!("select '바깥에서 받음' = any (tags) from core.items where id = {note}")).unwrap(), "t");
+    // 바깥 글이 연결로 살아나지 않는다
+    assert_eq!(db.scalar(&format!("select count(*) from core.links where from_id = {note}")).unwrap(), "0");
+    assert_eq!(db.scalar(&format!("select cardinality(core.body_refs(body)) from core.items where id = {note}")).unwrap(), "0");
+    assert_eq!(db.scalar("select count(*) from share.rows").unwrap(), "1");
+    // 남은 줄 전부. 맞는 표가 없어졌으면 본문 끝에 새 표
+    db.scalar(&format!("update core.items set body = '표 없는 글' where id = {note}")).unwrap();
+    db.scalar(&format!("select share.accept('{h}', {ep}, 'user', {link}, null, {})", ver + 1)).unwrap();
+    let body = db.scalar(&format!("select replace(body, E'\\n', '⏎') from core.items where id = {note}")).unwrap();
+    assert!(body.ends_with("표 없는 글⏎⏎| 이름 | 참석 | 인원 | 날짜 | 한마디 |⏎| --- | --- | --- | --- | --- |⏎| 이두리 |  |  |  |  |"), "{body}");
+    let none = db.scalar(&format!("select share.accept('{h}', {ep}, 'user', {link}, null, {})", ver + 2));
+    assert!(none.as_ref().is_err_and(|e| format!("{e:?}").contains("share_no_rows")), "{none:?}");
+
+    // ── 한도: 링크 하나 분당 10줄, 받을 줄 수, 마감
+    for i in 0..8 {
+        assert_eq!(submit(&db, TOKEN, serde_json::json!([format!("사람{i}")]))["ok"].as_bool(), Some(true), "{i}");
+    }
+    db.scalar("insert into share.rows (link_id, vals) select link_id, '[\"x\"]' from share.forms, generate_series(1, 2)").unwrap();
+    assert_eq!(submit(&db, TOKEN, serde_json::json!(["넘침"]))["error"].as_str(), Some("busy"));
+    db.scalar("update share.rows set received_at = now() - interval '2 minutes'").unwrap();
+    db.scalar("update share.forms set max_rows = received + 1").unwrap();
+    assert_eq!(submit(&db, TOKEN, serde_json::json!(["마지막"]))["ok"].as_bool(), Some(true));
+    assert_eq!(submit(&db, TOKEN, serde_json::json!(["넘침"]))["error"].as_str(), Some("full"));
+    assert_eq!(db.scalar(&format!("select share.view('{}') ->> 'open'", sha(TOKEN))).unwrap(), "false");
+    db.scalar("update share.forms set max_rows = 200; update share.links set closed_at = now() where kind = 'form'").unwrap();
+    assert_eq!(submit(&db, TOKEN, serde_json::json!(["늦음"]))["error"].as_str(), Some("closed"));
+    // 끊으면 받은 줄째 사라진다
+    db.scalar(&format!("select share.revoke('{h}', {ep}, 'user', {link})")).unwrap();
+    assert_eq!(db.scalar("select (select count(*) from share.rows) + (select count(*) from share.forms)").unwrap(), "0");
+    assert!(submit(&db, TOKEN, serde_json::json!(["없음"])).is_null());
+}
