@@ -722,12 +722,14 @@ two=n=>String(n).padStart(2,"0"),
 when=s=>{const d=new Date(s);return isNaN(d)?"":`${d.getMonth()+1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`},
 till=x=>x.expired?"끝난 링크":x.expires_at?`${when(x.expires_at)}까지`:"끝나지 않음",
 state=x=>x.expired?"끝남":x.closed_at?"마감":"열림",
-row=x=>{const li=el("li"),box=el("span","ib"),div=el("div"),cut=btn("bad scut","끊기"),form=x.kind==="form";
+row=x=>{const li=el("li"),box=el("span","ib"),div=el("div"),acts=el("span","sacts"),form=x.kind==="form",
+ b=(cls,text)=>{const o=btn(cls,text);o.dataset.sid=x.id;return o},cut=b("bad scut","끊기");
  li.dataset.lv=x.expired?"stop":x.closed_at?"warn":"ok";box.setAttribute("role","img");box.setAttribute("aria-label",state(x));
  box.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-link"/></svg>';
- div.append(el("b",0,(form?"받는 링크 | ":"")+till(x)),el("small",0,`만든 때 ${when(x.created_at)}`+(x.images?` | 그림 ${x.images}장`:"")+(form?` | ${x.received||0}줄 받음 | ${state(x)}`:"")));
- cut.dataset.sid=x.id;if(x.pending)cut.dataset.pending=x.pending;li.append(box,div);
- if(form&&!x.expired&&!x.closed_at){const c=btn("sclose","마감");c.dataset.sid=x.id;li.append(c)}li.append(cut);return li},
+ div.append(el("b",0,(form?"받는 링크 | ":"")+till(x)),el("small",0,`만든 때 ${when(x.created_at)}`+(x.refreshed_at?` | 다시 내보냄 ${when(x.refreshed_at)}`:"")+(x.images?` | 그림 ${x.images}장`:"")+` | ${+x.views||0}번 열림`+(form?` | ${x.received||0}줄 받음 | ${state(x)}`:x.stale?" | 노트가 바뀜":"")));
+ // 다시 내보내기는 읽는 링크만 한다(받는 링크는 본문 사본이 없다). 마감은 받는 링크만
+ if(!x.expired){if(x.url){const c=b("scopy","링크 복사");c.dataset.url=x.url;acts.append(c)}if(!form)acts.append(b("sre","다시 내보내기"));else if(!x.closed_at)acts.append(b("sclose","마감"))}
+ if(x.pending)cut.dataset.pending=x.pending;acts.append(cut);li.append(box,div,acts);return li},
 list=async p=>{const ul=p.querySelector(".slist");const[code,j]=await call({op:"list",item:+p.dataset.item});
  if(code!==200||!j.ok){say(p,why(j,code));return}const xs=Array.isArray(j.list)?j.list:[];ul.replaceChildren(...xs.map(row));ul.hidden=!xs.length;
  const mk=p.querySelector("button.smake");if(mk)mk.disabled=j.public===false;if(j.public===false)say(p,SAY.share_no_public)},
@@ -758,6 +760,9 @@ cut=async(p,btn)=>{if(!sure(btn,btn.dataset.pending?`받은 줄 ${btn.dataset.pe
 shut=async(p,btn,after)=>{if(!sure(btn,"한 번 더 누르면 마감해요"))return;
  btn.disabled=true;const[code,j]=await call({op:"close",id:+btn.dataset.sid});
  if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}after()},
+recopy=(p,btn)=>{const got=p.querySelector(".sgot");got.querySelector("input").value=btn.dataset.url;got.hidden=false;return copy(got.querySelector("button.ccopy"))},
+re=async(p,btn)=>{btn.disabled=true;const[code,j]=await call({op:"refresh",id:+btn.dataset.sid});
+ if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}await list(p);say(p,"다시 내보냈어요. 같은 링크에 지금 노트가 보여요.",true)},
 copy=async btn=>{const inp=btn.closest(".copyrow")?.querySelector("input");if(!inp||!inp.value)return;let ok=false;
  try{await navigator.clipboard.writeText(inp.value);ok=true}catch{inp.focus();inp.select()}
  const p=btn.closest(".panel");if(p)say(p,ok?"복사했어요.":"글이 선택돼 있어요. 길게 눌러 복사해 주세요.",true)},
@@ -800,6 +805,8 @@ document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;
   const ic=t.closest("button.iclose");if(ic)return shut(s,ic,()=>{told={link:+s.dataset.link,text:"마감했어요. 이 링크로는 더 받지 않아요."};load()});return}
  const p=t.closest(".share");if(!p)return;
  const mk=t.closest("button.smake");if(mk)return make(p,mk);
+ const ag=t.closest("button.scopy");if(ag)return recopy(p,ag);
+ const sr=t.closest("button.sre");if(sr)return re(p,sr);
  const fa=t.closest("button.sfadd");if(fa){const ul=p.querySelector(".sflds");if(ul.children.length<20){const li=fld("");ul.append(li);li.querySelector("input").focus()}return}
  const fd=t.closest("button.sfdel");if(fd){fd.closest("li").remove();return}
  const cl=t.closest("button.sclose");if(cl)return shut(p,cl,()=>{say(p,"마감했어요. 이 링크로는 더 받지 않아요.",true);list(p);load()});

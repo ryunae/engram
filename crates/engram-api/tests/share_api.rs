@@ -1,6 +1,6 @@
 //! 노트 공유 링크(마이그레이션 087, 스키마 share). 만들기·끊기·목록은 owner 범위의 소유자만 한다.
-//! 공유본은 만든 때의 사본이다. 링크 글자는 DB 에 없고 sha256 만 있다. 공개 쪽이 부르는 share.view·share.image 는
-//! 링크가 살아 있을 때 그 사본만 내준다. 시험 DB `rt_share_api_*` 만 쓴다. DB 역할은 만들지 않는다(클러스터 전체라서).
+//! 공유본은 만든 때의 사본이다. 다시 내보내기(098)를 해야 같은 주소의 사본이 바뀐다. 링크 글자는 DB 에 있어 목록이 다시 내준다.
+//! 공개 쪽이 부르는 share.view·share.image 는 링크가 살아 있을 때 그 사본만 내주고, share.view 는 열어 본 횟수를 센다. 시험 DB `rt_share_api_*` 만 쓴다. DB 역할은 만들지 않는다(클러스터 전체라서).
 
 mod common;
 
@@ -67,14 +67,14 @@ fn share_links_are_owner_only_snapshots() {
     // ── 범위: 토큰 없이는 401, read·write 봇 토큰은 403
     assert_eq!(err(&api.post("/share", &json!({"actor": "user", "item": note})).1), Some("token_required"));
     assert_eq!(err(&api.get("/shares").1), Some("token_required"));
-    for (path, body) in [("/share", json!({"item": note})), ("/share/revoke", json!({"id": 1}))] {
+    for (path, body) in [("/share", json!({"item": note})), ("/share/refresh", json!({"id": 1})), ("/share/revoke", json!({"id": 1}))] {
         let (st, e) = post(path, body, &dev);
         assert_eq!((st, err(&e)), (403, Some("token_scope")), "{path}");
     }
     assert_eq!(err(&get("/shares", &dev).1), Some("token_scope"));
     assert_eq!(db.scalar("select count(*) from share.links").unwrap(), "0");
 
-    // ── 만들기: 기본 7일, 링크는 응답에만
+    // ── 만들기: 기본 7일
     let (st, made) = post("/share", json!({"item": note}), &me);
     assert_eq!(st, 201, "{made}");
     let token = made["token"].as_str().unwrap().to_owned();
@@ -85,8 +85,10 @@ fn share_links_are_owner_only_snapshots() {
         .scalar(&format!("select round(extract(epoch from expires_at - created_at) / 86400) from share.links where id = {}", made["id"]))
         .unwrap();
     assert_eq!(days, "7");
-    let leaked = db.scalar(&format!("select count(*) from share.links l where strpos(to_jsonb(l)::text, '{token}') > 0")).unwrap();
-    assert_eq!(leaked, "0", "링크 글자가 DB 에 남으면 안 된다");
+    let kept = db
+        .scalar(&format!("select token || '|' || encode(sha256, 'hex') || '|' || views from share.links where id = {}", made["id"]))
+        .unwrap();
+    assert_eq!(kept, format!("{token}|{}|0", sha_of(&token)), "링크 글자와 그 sha256 을 함께 둔다. 아직 아무도 안 열었다");
 
     // ── 공개 쪽이 보는 사본: 그림 번호는 나온 차례(b=1, a=2), 원본 번호와 노트 id 는 없다
     let seen = view(&db, &token);
@@ -99,6 +101,8 @@ fn share_links_are_owner_only_snapshots() {
     assert_eq!((image(&db, &token, 1), image(&db, &token, 2), image(&db, &token, 3)), (gif.to_owned(), png.to_owned(), String::new()));
     assert!(view(&db, "x").is_null() && view(&db, &format!("{token}x")).is_null());
     assert_eq!(db.scalar("select share.view('not hex') is null").unwrap(), "t");
+    // 열어 본 횟수: 글을 읽은 것만 센다(그림과 없는 링크는 아니다)
+    assert_eq!(db.scalar(&format!("select views from share.links where id = {}", made["id"])).unwrap(), "1");
 
     // ── 원본을 고쳐도 공유본은 그대로
     c.update(note, v1, &json!({"title": "고친 제목", "body": "고친 본문"}));
@@ -116,13 +120,43 @@ fn share_links_are_owner_only_snapshots() {
     // 본문 actor 가 소유자가 아니면 owner 토큰이어도 안 된다
     assert_eq!(err(&post("/share", json!({"item": note, "actor": "mybot"}), &me).1), Some("actor_mismatch"));
 
-    // ── 목록: 최근 것부터, 링크 글자 없음
+    // ── 목록: 최근 것부터. 링크 글자(다시 복사), 열어 본 횟수, 사본 뒤로 노트가 바뀌었는지
     let (st, list) = get(&format!("/shares?item={note}"), &me);
     assert_eq!(st, 200);
     let rows = list.as_array().unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!((rows[0]["id"].clone(), rows[1]["id"].clone()), (forever["id"].clone(), made["id"].clone()));
-    assert!(!list.to_string().contains(&token) && rows.iter().all(|r| r.get("token").is_none() && r["expired"] == false));
+    assert!(rows.iter().all(|r| r["expired"] == false && r["refreshed_at"].is_null()));
+    assert_eq!(
+        (rows[0]["token"].as_str(), rows[0]["views"].as_i64(), rows[0]["stale"].as_bool()),
+        (Some(token2.as_str()), Some(0), Some(false))
+    );
+    assert_eq!(
+        (rows[1]["token"].as_str(), rows[1]["views"].as_i64(), rows[1]["stale"].as_bool()),
+        (Some(token.as_str()), Some(2), Some(true))
+    );
+
+    // ── 다시 내보내기: 같은 주소·기간·횟수 그대로, 사본만 지금 노트로. 그림 사본도 새로 뜬다
+    let v2 = db.scalar(&format!("select version from core.items where id = {note}")).unwrap().parse::<i64>().unwrap();
+    c.update(note, v2, &json!({"body": format!("새 본문 ![](/img/{a})")}));
+    assert_eq!(view(&db, &token)["body"].as_str().map(|b| b.starts_with("첫 줄")), Some(true), "다시 내보내기 전에는 옛 사본");
+    let (st, again) = post("/share/refresh", json!({"id": made["id"]}), &me);
+    assert_eq!((st, again["title"].as_str(), again["images"].as_i64()), (200, Some("고친 제목"), Some(1)), "{again}");
+    let seen = view(&db, &token);
+    assert_eq!(
+        (seen["title"].as_str(), seen["body"].as_str(), seen["images"].clone()),
+        (Some("고친 제목"), Some("새 본문 ![](/share-img/1)"), json!([1]))
+    );
+    assert_eq!((image(&db, &token, 1), image(&db, &token, 2)), (png.to_owned(), String::new()));
+    let row = get(&format!("/shares?item={note}"), &me).1[1].clone();
+    assert_eq!(
+        (row["token"].as_str(), row["views"].as_i64(), row["stale"].as_bool()),
+        (Some(token.as_str()), Some(4), Some(false)),
+        "{row}"
+    );
+    assert!(row["refreshed_at"].is_string() && row["expires_at"] == made["expires_at"], "{row}");
+    assert_eq!(post("/share/refresh", json!({"id": 999999}), &me), (404, json!({"error": "not_found"})));
+    assert_eq!(err(&post("/share/refresh", json!({"id": made["id"], "actor": "mybot"}), &me).1), Some("actor_mismatch"));
     assert_eq!(get(&format!("/shares?item={task}"), &me).1, json!([]));
     assert_eq!(get("/shares?item=x", &me).0, 400);
 
@@ -280,7 +314,7 @@ fn share_schema_is_closed_to_public() {
         .unwrap();
     assert_eq!(
         row,
-        "false|accept:false,close:false,create:false,discard:false,form_create:false,image:true,inbox:false,list:false,revoke:false,submit:true,view:true"
+        "false|accept:false,close:false,create:false,discard:false,form_create:false,image:true,inbox:false,list:false,refresh:false,revoke:false,snap:false,submit:true,view:true"
     );
     // 소유자 권한으로 도는 세 함수는 search_path 를 묶어 둔다
     let paths = db

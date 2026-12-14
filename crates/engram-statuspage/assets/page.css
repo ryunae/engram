@@ -1328,9 +1328,10 @@ details.rowfix>.rb{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3);padding:v
 .share .snew button.pri{min-height:var(--ctl-l)}
 .share .sgot{margin-top:var(--sp-3)}
 .share .sgot small{display:block;margin-top:var(--sp-1);color:var(--text-2);font-size:var(--fs-xs)}
-.share .slist button.bad.sure,.ibx button.bad.sure{background:var(--danger);border-color:var(--danger);color:var(--on-action)}
 .share .slist li{flex-wrap:wrap}
-.share .slist li>div{flex:1 1 9em}
+.share .slist li>div{flex:1 1 12rem}
+.share .slist .sacts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--sp-2);margin-left:auto;align-self:center}
+.share .slist button.bad.sure,.ibx button.bad.sure{background:var(--danger);border-color:var(--danger);color:var(--on-action)}
 .share .skind{margin:0 0 var(--sp-2)}
 .share .skind label{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-s)}
 .share .sform{margin:0 0 var(--sp-3)}

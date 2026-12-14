@@ -36,8 +36,7 @@ fn shared_note(db: &TestDb, token: &str, title: &str, days: &str) -> (i64, i64) 
     .unwrap();
     let note = cap["items"][0]["id"].as_i64().unwrap();
     let made: serde_json::Value =
-        serde_json::from_str(&db.scalar(&format!("select share.create('{h}', {ep}, 'user', {note}, '{}', {days})", sha(token))).unwrap())
-            .unwrap();
+        serde_json::from_str(&db.scalar(&format!("select share.create('{h}', {ep}, 'user', {note}, '{token}', {days})")).unwrap()).unwrap();
     (note, made["id"].as_i64().unwrap())
 }
 
@@ -118,6 +117,8 @@ fn share_server_serves_only_live_shares() {
     assert_eq!(post.status, 404, "{}", post.text());
     assert_eq!(db.scalar("select count(*) from share.rows").unwrap(), "0");
     assert_eq!(http::request(port, "HEAD", &format!("/s/{TOKEN}"), None, &[]).status, 200);
+    // 열어 본 횟수: 글을 내준 요청 셋(GET 둘, HEAD 하나)만 센다. 그림·모양·없는 링크·POST 는 아니다
+    assert_eq!(db.scalar(&format!("select views from share.links where id = {id}")).unwrap(), "3");
 
     // ── 끝난 링크는 같은 404
     db.scalar(&format!(
@@ -181,10 +182,12 @@ fn share_role_reaches_only_three_functions() {
         "select count(*) from share.forms".to_owned(),
         "insert into share.rows (link_id, vals) values (1, '[]')".to_owned(),
         format!("select share.accept('h', 1, 'user', {link}, null, 1)"),
-        format!("select share.form_create('h', 1, 'user', 1, '{}', 7, '[]'::jsonb)", sha(TOKEN)),
+        format!("select share.form_create('h', 1, 'user', 1, '{TOKEN}', 7, '[]'::jsonb)"),
         "select share.list(null)".to_owned(),
         "select share.revoke('h', 1, 'user', 1)".to_owned(),
-        format!("select share.create('h', 1, 'user', 1, '{}', 7)", sha(OTHER)),
+        format!("select share.create('h', 1, 'user', 1, '{OTHER}', 7)"),
+        "select share.refresh('h', 1, 'user', 1)".to_owned(),
+        "select share.snap(1, 1)".to_owned(),
         "select count(*) from core.items".to_owned(),
         "select core.image_get(1)".to_owned(),
         "select count(*) from auth.tokens".to_owned(),
@@ -208,6 +211,8 @@ fn share_role_reaches_only_three_functions() {
     assert_eq!(flags, "falsefalsefalsetrue8");
     // 앱 계정(표의 주인)은 그대로 모든 함수를 부른다
     assert_eq!(db.scalar("select jsonb_array_length(share.list(null))").unwrap(), "2");
+    // 그 역할이 글을 한 번 읽었다. 표는 못 고쳐도 share.view 가 열어 본 횟수를 올린다
+    assert_eq!(db.scalar("select views from share.links where kind = 'read'").unwrap(), "1");
     assert_eq!(db.scalar("select public.vector_dims('[1,2]'::public.vector)").unwrap(), "2");
     // 앱 계정이 share 에 새로 만든 함수도 그 역할은 못 부른다
     db.scalar("create function share.rt_new() returns int language sql as 'select 1'").unwrap();
@@ -229,7 +234,7 @@ fn form_note(db: &TestDb, token: &str, body: &str) -> (i64, i64, i64) {
                      {"name": "참석", "format": "select", "options": ["참석", "불참"]},
                      {"name": "인원", "format": "number"}, {"name": "날짜", "format": "date"}, {"name": "한마디", "format": "longtext"}]"#;
     let made: serde_json::Value = serde_json::from_str(
-        &db.scalar(&format!("select share.form_create('{h}', {ep}, 'user', {note}, '{}', 7, '{fields}'::jsonb)", sha(token))).unwrap(),
+        &db.scalar(&format!("select share.form_create('{h}', {ep}, 'user', {note}, '{token}', 7, '{fields}'::jsonb)")).unwrap(),
     )
     .unwrap();
     (note, ver, made["id"].as_i64().unwrap())
@@ -392,8 +397,14 @@ fn share_server_takes_one_row_per_post() {
     let r = send(ok.as_bytes(), &[("Sec-Fetch-Site", "same-origin"), ("Origin", "https://other.example")]);
     assert_eq!((r.status, r.header("Location")), (303, Some(format!("/s/{TOKEN}?sent").as_str())), "{}", r.text());
     assert_eq!(send(b"f0=%EC%9D%B4%EB%91%90%EB%A6%AC", &[("Origin", &format!("http://{host}")), ("Host", &host)]).status, 303);
+    // 돌아간 화면과 그 새로 고침은 열어 본 횟수로 세지 않고, 폼이 없으니 보내기를 푸는 CSP 도 없다
+    let views = || db.scalar("select views from share.links where kind = 'form'").unwrap();
+    let before = views();
+    let back = get(port, &format!("/s/{TOKEN}?sent"));
     let sent = get(port, &format!("/s/{TOKEN}?sent")).text();
     assert!(sent.contains("보냈어요") && !sent.contains("홍길동") && !sent.contains("<form"), "{sent}");
+    assert_eq!(views(), before);
+    assert!(!back.header("Content-Security-Policy").unwrap().contains("form-action 'self'"));
     assert_eq!(
         db.scalar("select string_agg(vals::text, ' ' order by id) from share.rows").unwrap(),
         r#"["홍길동", "참석", "2", "2026-12-21", "조금 늦어요"] ["이두리", "", "", "", ""]"#
@@ -410,7 +421,9 @@ fn share_server_takes_one_row_per_post() {
     )
     .unwrap();
     assert_eq!(send(ok.as_bytes(), &[]).status, 409);
-    let closed = get(port, &path).text();
+    let shut = get(port, &path);
+    let closed = shut.text();
     assert!(closed.contains("마감했어요") && !closed.contains("<form"), "{closed}");
+    assert!(!shut.header("Content-Security-Policy").unwrap().contains("form-action 'self'"));
     assert_eq!(db.scalar("select count(*) from share.rows").unwrap(), "10");
 }
