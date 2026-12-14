@@ -440,10 +440,10 @@ cell=async i=>{const f=i.closest("form.fill");if(!f||f.busy||i.value===i.default
 const[c,b]=await call("/edit",{op:"fill",request_id:f.rid,type:f.dataset.type,day:f.dataset.day,name:i.name,value:i.value});hold(f,0);
 if(c===200){f.rid=null;i.defaultValue=i.value;const s=q(f,".said");calm(s,SAY.saved);setTimeout(()=>{if(s.textContent===SAY.saved)s.textContent=""},2000);return}
 if(b.error==="source_key_reused")f.rid=null;told(f,c,b)},
-// 틀 항목 표(/types/items)의 칸 하나. 줄마다 차례로 보내고(판 번호가 이어진다), 틀 값 검사에 걸리면 그 말을 보인다
+// 틀 항목 표(/types/items, 노트 본문에 끼운 표)의 칸 하나. 노트 안의 칸은 본문 폼의 칸과 섞이지 않게 name 대신 data-n 을 쓴다. 줄마다 차례로 보내고(판 번호가 이어진다), 틀 값 검사에 걸리면 그 말을 보인다
 tcell=i=>{const tr=i.closest("[data-id]"),w=i.closest(".tview"),f=i.dataset.f,chk=i.type==="checkbox",raw=chk?i.checked:i.value.trim();if(String(raw)===i.dataset.was)return;
 tr.go=(tr.go||Promise.resolve()).then(async()=>{const v=chk?raw:f==="number"&&raw!==""&&isFinite(+raw)?+raw:f==="multiselect"?raw.split(",").map(x=>x.trim()).filter(Boolean):raw,s=q(w,".said");
-const[c,b]=await call("/edit",{op:"cell",id:+tr.dataset.id,version:+tr.dataset.version,name:i.name,value:v});
+const[c,b]=await call("/edit",{op:"cell",id:+tr.dataset.id,version:+tr.dataset.version,name:i.name||i.dataset.n,value:v});
 if(c===200){if(tr.matches("li"))return location.reload();tr.dataset.version=b.item.version;i.dataset.was=String(raw);calm(s,SAY.saved);setTimeout(()=>{if(s.textContent===SAY.saved)s.textContent=""},2000);return}
 if(b.error==="invalid_props"){s.classList.remove("note");s.textContent="이 칸에 넣을 수 없는 값이에요. 칸 종류와 선택지를 확인해 주세요.";return}told(w,c,b)})},
 picked=f=>[...f.querySelectorAll("[data-d]")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>+x.dataset.d),
@@ -476,7 +476,7 @@ on("click",e=>{const b=e.target.closest?.("button[data-q]"),f=b&&q(qpick(b.datas
 on("input",e=>dlater(e.target));addEventListener("pagehide",dflush);addEventListener("online",retry);addEventListener("pageshow",()=>{if(waits.size||oall().length)retry()});on("visibilitychange",()=>{if(!document.hidden&&(waits.size||oall().length))retry()});on("engram:reloaded",oshow);on("engram:out",e=>{const d=e.detail;if(!store())return;d.took=1;oqueue(d.f,d.b,d.v,d.vals)});if(store()){oshow();if(oall().some(d=>!d.bad))osoon(1)}on("visibilitychange",()=>{if(document.hidden)dflush()});on("engram:reloaded",doffer);if(store()){dsweep(DMAX);doffer()}
 on("input",e=>{const su=e.target.closest(".sure");if(su)sureSync(su);e.target.closest("form.routine")?.classList.add("dirty");const f=e.target.closest("form.add");if(f&&!f.rid)f.rid=hex();if(f)look(f);const v=e.target.closest("form.evadd");if(v){hints(v);lookEv(v)}const tf=e.target.closest(".tagform");if(tf)tagSync(tf);const qn=e.target.closest("form.note.quick");if(qn)q(qn,".parse").textContent=""});
 on("change",e=>{const im=e.target.closest?.("input.nimp");if(im){const fs=[...im.files];im.value="";return nimp(im.closest("form"),fs)}});
-on("change",e=>{const i=e.target.closest("input");if(i&&i.closest("form.fill"))cell(i);if(e.target.closest("table.ttable,.tboard"))tcell(e.target);if(e.target.matches("select")&&e.target.closest("form.iedit,form.pedit"))commit(e.target,1)});
+on("change",e=>{const i=e.target.closest("input");if(i&&i.closest("form.fill"))cell(i);if(e.target.closest("table.ttable,.tboard"))tcell(e.target);else if(e.target.matches("select")&&e.target.closest("form.iedit,form.pedit"))commit(e.target,1)});
 on("focusout",e=>{const d=e.target.closest?.(".dayf"),x=d?q(d,"[name]"):e.target;if(!x?.matches?.("[name]")||!x.closest("form.iedit,form.pedit")||document.activeElement===x)return;if(d&&e.relatedTarget&&d.contains(e.relatedTarget))return;commit(x)});
 on("pointerdown",e=>{if(e.target?.closest?.("button.clear,button[data-cell]"))e.preventDefault()});
 let held=null;const orderSpot=t=>t?.closest?.("[data-order]")??(a=>a?.parentNode?.matches?.("nav")&&!a.matches(".brand")?a:null)(t?.closest?.("a"));
@@ -527,7 +527,7 @@ on("click",e=>{const k=e.target.closest("button.unlock");if(k)return unlock(k);c
 const fd=e.target.closest("summary")?.parentNode;if(fd?.matches("details.find")&&!fd.open){e.preventDefault();fd.open=true;return q(fd,"input").focus()}
 const un=e.target.closest("button.undo");if(un)return unwind(un);const dr=e.target.closest("button[data-draft]");if(dr)return dtake(dr);
 const od=e.target.closest("button.odrop");if(od){const k=okey(od.closest("form"));for(const d of oall())if(d.k===k&&!d.bad)ddrop(OK+d.b.request_id);return oshow()}const ar=e.target.closest("button.area");if(ar)return area(ar);const hn=e.target.closest("button.sug");if(hn){const hf=hn.closest("form.add,form.evadd");return hn.dataset.new?newWho(hf,hn):fit(hf,hn.dataset.name,hn.dataset.kind)}
-if(e.target.closest("h1.ttl"))return openTitle();const va=e.target.closest(".val");if(va&&!e.target.closest("a,summary")){if(!va.hidden&&!(va.matches(".md")&&String(getSelection())!==""))liveOpen(va,e);return}
+if(e.target.closest("h1.ttl"))return openTitle();const va=e.target.closest(".val");if(va&&!e.target.closest("a,summary,.tview")){if(!va.hidden&&!(va.matches(".md")&&String(getSelection())!==""))liveOpen(va,e);return}
 const ce=e.target.closest("button[data-cell]");if(ce){const x=ce.closest("form").stuck;return ce.dataset.cell==="again"?commit(x,1):cancelCell(x)}
 const cl=e.target.closest("button.clear");if(cl){const i=cl.parentNode.querySelector("input");if(i){i.value="";commit(i,1)}return}const cd=e.target.closest("button.cand");if(cd)return add(cd.closest("form.add"),cd.dataset.name);
 const rv=e.target.closest("button[data-rv]");if(rv)return review(rv);

@@ -1162,6 +1162,11 @@ fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {
     }
     let title = at(it, "title")?;
     let body = pages::item_page(it, at(&got, "links")?, &journal, c.owner, &choices)?;
+    // 본문에 끼운 틀 표(`> [!type] 틀 이름`)는 여기서 틀 항목을 읽어 채운다. 없는 틀이면 그 자리에 알린다
+    let limit = pages::TYPE_ROWS_MAX.to_string();
+    let body = pages::fill_type_slots(&body, |name| {
+        or_on_api(get(&format!("/type/items?{}", urlencode(&[("type", name), ("limit", &limit)]))), Value::Null)
+    })?;
     let edit = is(kind, "task") || is(kind, "note") || is(kind, "event");
     let retro = has_tag(at(it, "tags")?, pages::RETRO)?;
     let here = match kind {

@@ -20,6 +20,7 @@ mod review;
 mod schedule;
 mod shell;
 mod status;
+mod type_embed;
 mod type_table;
 mod types;
 #[cfg(feature = "work")]
@@ -56,6 +57,7 @@ pub use review::*;
 pub use schedule::*;
 pub use shell::*;
 pub use status::*;
+pub use type_embed::*;
 pub use type_table::*;
 pub use types::*;
 #[cfg(feature = "work")]

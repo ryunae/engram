@@ -875,7 +875,7 @@ fn test_note_syntax_keeps_contract() {
 #[test]
 fn test_layout_boxes_keep_contract() {
     let mut c = Calls::new();
-    let text = "> [!stats] 이번 <b>주</b>\n> - **4** 전체\n\n> [!cols]\n> 왼쪽 <script>x</script>\n> ---\n> - 오른쪽\n\n> [!cards] 메뉴\n> - **가** <img src=x onerror=y>\n\n> [!steps]\n> 1. 하나\n> 2. 둘\n\n> [!cols]\n\n> [!board] 상태\n> | 할 일 | 상태 |\n> |---|---|\n> | <script>x</script> | <b>진행</b> |\n> | 둘 |  |\n\n> [!gallery] 메뉴\n> | 사진 | 이름 | <i>값</i> |\n> |---|---|---|\n> | ![라떼](/img/3) | 라떼 | <img src=x onerror=y> |\n> | ![그림만](/img/4) |  |  |\n\n> [!gallery]\n> 표가 아닌 글\n\n> [!board]\n> 글";
+    let text = "> [!stats] 이번 <b>주</b>\n> - **4** 전체\n\n> [!cols]\n> 왼쪽 <script>x</script>\n> ---\n> - 오른쪽\n\n> [!cards] 메뉴\n> - **가** <img src=x onerror=y>\n\n> [!steps]\n> 1. 하나\n> 2. 둘\n\n> [!cols]\n\n> [!board] 상태\n> | 할 일 | 상태 |\n> |---|---|\n> | <script>x</script> | <b>진행</b> |\n> | 둘 |  |\n\n> [!gallery] 메뉴\n> | 사진 | 이름 | <i>값</i> |\n> |---|---|---|\n> | ![라떼](/img/3) | 라떼 | <img src=x onerror=y> |\n> | ![그림만](/img/4) |  |  |\n\n> [!gallery]\n> 표가 아닌 글\n\n> [!board]\n> 글\n\n> [!type] 독서 <b>\n> 찾기: <i>말</i> [[위키 B]]";
     for w in [None, Some(wiki())] {
         let out = render(&mut c, text, w.as_ref(), false);
         assert_eq!(problems(&out), Vec::<String>::new(), "{out}");
@@ -890,6 +890,8 @@ fn test_layout_boxes_keep_contract() {
             "<div class=\"bx bx-cards bx-gallery\">",
             "<div class=\"bx bx-gallery\">",
             "<li><img src=\"/img/4\" alt=\"그림만\" loading=\"lazy\"></li>",
+            // 틀 표 자리는 틀 이름과 고른 줄을 글자 그대로 낸다(항목 화면이 표로 바꾼다)
+            "<div class=\"bx bx-type\"><p class=\"co-t\">독서 &lt;b&gt;</p><p>찾기: &lt;i&gt;말&lt;/i&gt; [[위키 B]]</p></div>",
         ] {
             assert!(out.contains(want), "{want}\n{out}");
         }
