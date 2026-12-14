@@ -47,6 +47,13 @@ fn type_items_lists_live_items_with_props() {
     assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["items"].as_array().map(Vec::len), Some(1));
     assert_eq!(api.get("/type/items?type=%EB%8F%85%EC%84%9C&limit=1").1["total"], 2);
     assert_eq!(api.get("/type/items?type=nope"), (404, json!({"error": "not_found"})));
+    // 안에서만 쓰는 작업판 틀은 GET /types 처럼 없는 틀로 친다
+    assert_eq!(c.scalar("select count(*) from core.types where name = core.work_frame()"), "1");
+    assert_eq!(
+        api.get(&format!("/type/items?type={}", common::q(&c.scalar("select core.work_frame()")))),
+        (404, json!({"error": "not_found"}))
+    );
+    assert!(api.get("/types").1.as_array().unwrap().iter().all(|t| t["name"] != c.scalar("select core.work_frame()").as_str()));
     assert_eq!(api.get("/type/items").0, 400);
     assert_eq!(api.get("/type/items?type=x&limit=a").0, 400);
 }

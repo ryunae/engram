@@ -25,17 +25,22 @@ fn shown(v: Option<&Value>) -> String {
     }
 }
 
-/// 빈 값은 늘 뒤로. 둘 다 숫자면 숫자로, 아니면 글자 차례로 잰다.
-fn order(a: &str, b: &str, desc: bool) -> Ordering {
+/// 빈 값은 늘 뒤로. 숫자 칸(`number`)만 숫자로 재고 나머지는 글자 차례로 잰다.
+/// 값을 보고 쌍마다 숫자인지 정하면 "10" < "1a" < "2" < "10" 처럼 차례가 돌아 `sort_by` 가 패닉한다.
+fn order(a: &str, b: &str, number: bool, desc: bool) -> Ordering {
     match (a.is_empty(), b.is_empty()) {
         (true, true) => return Ordering::Equal,
         (true, false) => return Ordering::Greater,
         (false, true) => return Ordering::Less,
         _ => {}
     }
-    let by = match (a.parse::<f64>(), b.parse::<f64>()) {
-        (Ok(x), Ok(y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
-        _ => a.to_lowercase().cmp(&b.to_lowercase()),
+    let num = |s: &str| s.parse::<f64>().ok().filter(|n| !n.is_nan());
+    let by = match (num(a).filter(|_| number), num(b).filter(|_| number)) {
+        (Some(x), Some(y)) => x.total_cmp(&y),
+        // 숫자 칸에 숫자 아닌 값이 남아 있으면 숫자 뒤에 글자 차례로 둔다
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => a.to_lowercase().cmp(&b.to_lowercase()),
     };
     if desc { by.reverse() } else { by }
 }
@@ -136,7 +141,9 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         .collect();
     // 정렬을 고르지 않으면 API 차례(최근 것부터) 그대로다
     if !sort.is_empty() {
-        list.sort_by(|a, b| order(&cell(a, sort), &cell(b, sort), desc));
+        let number =
+            defs.iter().any(|d| get(d, "name").is_ok_and(|n| str_of(n) == sort) && get(d, "format").is_ok_and(|f| str_of(f) == "number"));
+        list.sort_by(|a, b| order(&cell(a, sort), &cell(b, sort), number, desc));
     }
     let total = str_of(at(data, "total")?);
     let fetched = items(at(data, "items")?)?.len();
@@ -265,5 +272,41 @@ mod tests {
         assert_eq!(ids(&cut), ["3", "2"]);
         assert!(cut.contains("3개 가운데 2개"), "{cut}");
         assert!(type_table(&Value::Null, &types, "", "", false, 50).unwrap().contains("틀을 고르면"));
+    }
+
+    /// 글 칸에 숫자와 글자가 섞여도 차례가 돌지 않는다(값을 보고 숫자로 재면 "10" < "1a" < "2" < "10").
+    #[test]
+    fn mixed_text_values_sort_in_one_order() {
+        let vals = ["10", "1a", "2", "", "9", "b", "02", "1e3", "NaN", "-1", "A", "10"];
+        for number in [false, true] {
+            for desc in [false, true] {
+                for a in vals {
+                    for b in vals {
+                        assert_eq!(order(a, b, number, desc), order(b, a, number, desc).reverse(), "{a:?} {b:?}");
+                        for c in vals {
+                            if order(a, b, number, desc) != Ordering::Greater && order(b, c, number, desc) != Ordering::Greater {
+                                assert_ne!(order(a, c, number, desc), Ordering::Greater, "{a:?} {b:?} {c:?} number={number} desc={desc}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(order("10", "2", false, false), Ordering::Less, "글 칸은 글자 차례");
+        assert_eq!(order("10", "2", true, false), Ordering::Greater, "숫자 칸은 숫자 차례");
+        // 표로도: 글 칸에 섞인 값을 많이 넣어 정렬해도 패닉하지 않고 글자 차례로 나온다
+        let rows: Vec<String> = (0..60)
+            .map(|i| format!(r#"{{"id": {i}, "title": "t", "version": 1, "props": {{"메모": "{}"}}}}"#, vals[i % vals.len()]))
+            .collect();
+        let d = json::loads(&format!(
+            r#"{{"type": {{"name": "독서", "kind": "note", "version": 1, "props": [{{"name": "메모", "format": "text"}}]}}, "total": 60, "items": [{}]}}"#,
+            rows.join(",")
+        ))
+        .unwrap();
+        let html = type_table(&d, &json::loads("[]").unwrap(), "", "메모", false, 100).unwrap();
+        let got: Vec<&str> = html.split(r#"data-f="text" data-was=""#).skip(1).map(|s| s.split('"').next().unwrap()).collect();
+        let mut want: Vec<&str> = (0..60).map(|i| vals[i % vals.len()]).collect();
+        want.sort_by_key(|v| (v.is_empty(), v.to_lowercase()));
+        assert_eq!(got, want);
     }
 }
