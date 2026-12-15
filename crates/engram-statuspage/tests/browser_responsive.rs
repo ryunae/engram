@@ -339,6 +339,30 @@ fn dashboard_uses_three_columns_on_very_wide_screens() {
             );
             a.eq(got["third"].as_array().map(Vec::len), Some(2), format!("셋째 칸에 봇이 한 일과 변경 기록 {got}"));
             a.ok(n(&got["gap"]) < f64::from(width) * 0.15, format!("오른쪽 빈 곳이 화면의 15% 아래 {got}"));
+            // 쓰던 칸을 둔 채 창을 1800px 아래로 줄이면 화면을 새로 받지 않고 두 카드만 제자리로 돌아간다
+            let keys = "[...document.querySelectorAll('.grid.daily > .side > [data-order]')].map(e => e.dataset.order)";
+            page.eval("document.querySelector('main input[type=text], main textarea').value = '쓰던 글'");
+            page.call(
+                "Emulation.setDeviceMetricsOverride",
+                json!({"width": 1440, "height": 1000, "deviceScaleFactor": 1, "mobile": false}),
+            );
+            page.wait_for("!document.querySelector('.grid.daily > .third')");
+            let back = page.eval(THREE);
+            a.eq(
+                (back["columns"].clone(), back["sideBot"].clone(), back["overlap"].clone()),
+                (json!(2), json!(true), json!(false)),
+                format!("두 칸으로 {back}"),
+            );
+            a.eq(page.eval("document.querySelector('main input[type=text], main textarea').value"), json!("쓰던 글"), "쓰던 글은 그대로");
+            a.eq(
+                page.eval("document.querySelector('.grid.daily').lastElementChild.matches('.card.changes')"),
+                json!(true),
+                "변경 기록은 맨 뒤 제자리",
+            );
+            let now = page.eval(keys);
+            page.goto("http://engram.test/");
+            page.wait_shown(".grid.daily");
+            a.eq(now, page.eval(keys), "봇 카드는 오른쪽 칸의 원래 순서로");
         } else {
             a.eq(
                 (got["columns"].clone(), got["third"].clone()),
