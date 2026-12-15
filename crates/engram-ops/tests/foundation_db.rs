@@ -1470,6 +1470,7 @@ fn test_highlights(c: &Core, ck: &mut Checks) {
     let live = id(&o(c, "note", "강조 노트", json!({"body": body})));
     let _long = id(&o(c, "note", "긴 강조", json!({"body": format!("=={}==", "가".repeat(201))})));
     let _bot = id(&o(c, "note", "봇 노트", json!({"body": "==봇 강조==", "tags": ["봇용"]})));
+    let _private = id(&o(c, "note", "민감 노트", json!({"body": "==민감 강조==", "tags": ["민감"]})));
     let _task = id(&o(c, "task", "할 일", json!({"body": "==할 일 강조=="})));
     let gone = id(&o(c, "note", "지운 노트", json!({"body": "==지운 강조=="})));
     c.update(gone, 1, &json!({"status": "cancelled"}), O).unwrap();
