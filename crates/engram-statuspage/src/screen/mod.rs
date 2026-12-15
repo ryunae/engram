@@ -718,7 +718,7 @@ fn seamed(get: Get<'_>, id: &str, it: &Value) -> R<Option<Value>> {
 /// 캔버스가 그리는 중에 읽는 길. 판 다시 받기, 찾기, 고치기 칸의 본문.
 /// 쪽으로 나뉜 노트 본문을 이어 붙인 항목. 이으면 NOTE_MAX 안이라 화면에서 통째로 읽고 고친다.
 /// 노트가 아니거나, 한 쪽이거나, 너무 길거나, 읽는 사이 판이 바뀌면 None 이고 쪽 나눔을 그대로 둔다.
-fn joined_note(get: Get<'_>, id: &str, first: &Value) -> R<Option<Value>> {
+pub(crate) fn joined_note(get: Get<'_>, id: &str, first: &Value) -> R<Option<Value>> {
     let parts = get_key(first, "body_parts")?.map_or(Ok(1), crate::v::num)?;
     if !is(at(first, "kind")?, "note") || parts < 2 || parts > JOIN_PARTS as i128 {
         return Ok(None);

@@ -627,6 +627,10 @@ impl Asked {
                     })
                     .into());
                 }
+                // 메모 붙이기는 읽기 여럿과 쓰기 둘이라 아래의 한 번 쓰기 길을 타지 않는다
+                if e.op == "napp" {
+                    return edits::note_append(&e, &item, &owner, &call);
+                }
                 if let Some(prep) = op.prep {
                     let types = if e.changes.contains_key("stage") { call("GET", "/types", Value::Null)? } else { Value::List(Vec::new()) };
                     e = prep(e, &item, &types)?;

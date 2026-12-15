@@ -800,10 +800,14 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, r
     // 「공유」는 줄 아래 공유 칸을 연다(edit.js 의 share). 링크 목록은 칸을 열 때 주인 기기에서만 받는다
     let kind = s_of(at(it, "kind")?)?;
     let shareable = kind == "note";
+    // 「다른 노트에 붙이기」: 살아 있는 메모(태그 「메모」)를 다른 노트 끝에 붙이고 메모는 휴지통으로 보낸다(edit.js 의 napp). 누르면 줄 아래 찾기 칸이 열린다
+    let memo =
+        shareable && bits.is_some() && !is(at(it, "status")?, "cancelled") && items(at(it, "tags")?)?.iter().any(|t| is(t, NOTE_CHIPS[0]));
     let acts = format!(
-        r#"<a class="olds" href="/item/{}?old=0">버전 관리</a><button type="button" class="print">인쇄</button>{}"#,
+        r#"<a class="olds" href="/item/{}?old=0">버전 관리</a><button type="button" class="print">인쇄</button>{}{}"#,
         int_of(id)?,
-        if shareable { r#"<button type="button" class="shr">공유</button>"# } else { "" }
+        if shareable { r#"<button type="button" class="shr">공유</button>"# } else { "" },
+        if memo { r#"<button type="button" class="napp">다른 노트에 붙이기</button>"# } else { "" }
     ) + r#"<span class="h">지우기</span>"#
         + &item_acts_in(it, true)?
         + &wipe_rows(id, kind)?;
@@ -820,11 +824,23 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, r
         String::new()
     };
     let share = if shareable { share_panel(int_of(id)?) } else { String::new() };
+    let append = if memo {
+        panel(
+            "napp fields",
+            "다른 노트에 붙이기",
+            "",
+            &format!(
+                r#"<input type="text" class="nappq" maxlength="200" autocomplete="off" placeholder="붙일 노트 이름" aria-label="붙일 노트 찾기"><ul class="nappl"></ul>{SAID}"#
+            ),
+        )
+    } else {
+        String::new()
+    };
     // 받은 줄 함: 받는 링크로 들어온 줄을 본문 아래에 바로 보인다. 줄은 주인 기기에서만 읽어 와 글자로 채운다(edit.js 의 inbox)
     let inbox =
         if shareable { format!(r#"<div class="inbox" id="inbox" data-item="{}" hidden></div>"#, int_of(id)?) } else { String::new() };
     Ok(format!(
-        r#"<div class="dochead">{heading}{full}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}<div class="sheet doc">{doc}{inbox}</div>"#
+        r#"<div class="dochead">{heading}{full}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}{append}<div class="sheet doc">{doc}{inbox}</div>"#
     ))
 }
 
