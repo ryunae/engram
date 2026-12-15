@@ -802,6 +802,13 @@ document.addEventListener("click",e=>{if(e.target?.closest?.(".npt"))return flip
  const a=e.target?.closest?.("main ul.log a"),id=idOf(a);if(!id)return;e.preventDefault();if(e.detail>1)location.href=a.href;else show(id)});
 document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing){e.preventDefault();flip()}});
 document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);paint()}catch{}})();
+// 대시보드 세 칸(2026-12-15): 아주 넓은 화면(1800px 이상)이면 오른쪽 칸의 「봇이 한 일」 과 왼쪽 아래의 「변경 기록」 을 셋째 칸(.third)으로 옮긴다. 서버가 그리는 것은 두 칸 그대로다.
+// 옮긴 카드는 순서 끌기에서 빠진다(data-order 를 뗀다). 창이 다시 좁아지면 화면을 새로 받아 두 칸으로 돌아간다.
+(()=>{try{if(typeof matchMedia!=="function"||typeof document.querySelector!=="function")return;const W=matchMedia("(min-width:1800px)"),
+lay=()=>{const g=document.querySelector("main .grid.daily"),side=g?.querySelector(":scope>.side");if(!side||!W.matches||g.querySelector(":scope>.third"))return;
+ const bot=side.querySelector(':scope>[data-order="bot"]'),ch=g.querySelector(":scope>.card.changes");if(!bot&&!ch)return;
+ const t=document.createElement("div");t.className="stack third";if(bot){bot.removeAttribute("data-order");t.append(bot)}if(ch)t.append(ch);g.append(t)};
+document.addEventListener("engram:reloaded",lay);W.addEventListener("change",()=>{if(W.matches)lay();else if(document.querySelector(".grid.daily>.third"))typeof reload==="function"?reload():location.reload()});lay()}catch{}})();
 // 줄 아래 펼치는 칸(.panel)의 닫기와 복사 줄(.copyrow), 노트 공유 칸(.share). 공유는 /share/act 로 보낸다(주인 기기만, 서버가 막는다)
 // 받는 링크(2026-12-14): 종류를 「받는 링크」로 고르면 칸 정의(.sform)가 열리고 노트 첫 표의 머리 줄로 채운다. 받은 줄은 본문 아래 .inbox 에
 // 표로 보인다. 바깥 사람이 쓴 글이라 textContent 로만 넣는다. 「표에 넣기」가 끝나면 화면을 다시 읽어 노트의 표를 새로 그린다
