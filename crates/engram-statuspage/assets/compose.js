@@ -548,8 +548,18 @@ document.addEventListener("keydown",e=>{const f=nedOf(e.target)||(typeof documen
  if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"){e.preventDefault();return ninfo(f)}
  if(e.key==="Enter"&&e.target.matches?.("input")){e.preventDefault();if(e.target.matches(".ntag"))ntag(e.target);return}
  if(e.key!=="Escape"||e.defaultPrevented)return;if(narrow()&&nopen(f))return ninfo(f,false);if(!e.target.matches?.("input,select"))location.href=f.querySelector(".nback").href});
+// 웹에서 담기(북마클릿, 2026-12-15): /notes/new#title=&url=&text= 로 열리면 「제목, 고른 문장 인용, 링크」 글을 만들고 주소에서 # 을 지운다. # 뒤는 서버로 가지 않는다.
+// 주소는 http·https 만 링크로 만들고(붙여넣기의 링크와 같은 이스케이프), 글 칸에는 값으로만 넣는다
+const clip=()=>{const p=new URLSearchParams(location.hash.slice(1));if(!["title","url","text"].some(k=>p.has(k)))return "";history.replaceState(null,"",location.pathname+location.search);
+ const title=(p.get("title")||"").replace(/\s+/g," ").trim().slice(0,300),raw=(p.get("url")||"").replace(/[\x00-\x20]/g,""),
+  text=(p.get("text")||"").slice(0,2000).trim(),quote=text&&text.split("\n").map(l=>("> "+l).trimEnd()).join("\n"),
+  url=/^https?:\/\//i.test(raw)?raw.replace(/\(/g,"%28").replace(/\)/g,"%29").replace(/</g,"%3C").replace(/>/g,"%3E"):"";
+ return [title,quote,url&&`[${(title||url).replace(/\[/g,"(").replace(/\]/g,")")}](${url})`].filter(Boolean).join("\n\n")};
 // 처음: 접은 상태를 되살리고, 글 칸 도우미의 단추 줄을 만들게 한 뒤(가짜 focusin) 위 막대로 옮긴다. 마우스 기기에서는 글 끝에 커서를 둔다
 (()=>{const f=typeof document.querySelector==="function"&&document.querySelector("form.ned");if(!f)return;let on=true;try{on=localStorage.getItem(NSIDE)!=="0"}catch{}
  f.classList.toggle("shut",!on);f.querySelector(".ninfo").setAttribute("aria-expanded",String(nopen(f)));const ta=f.querySelector("textarea");
- ta.dispatchEvent(new Event("focusin",{bubbles:true}));nsync(f);if(!coarse()){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}})();
+ ta.dispatchEvent(new Event("focusin",{bubbles:true}));nsync(f);
+ // 담은 글은 쓰던 글 뒤에 잇고, input 으로 알려 기기 보관(edit.js)과 위 막대 제목이 따라오게 한다(# 을 지운 뒤 새로고침해도 남는다)
+ const c=f.dataset.id?"":clip();if(c){const was=ta.value.replace(/\s+$/,"");ta.value=was?was+"\n\n"+c:c;ta.dispatchEvent(new Event("input",{bubbles:true}))}
+if(!coarse()){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}})();
 })();

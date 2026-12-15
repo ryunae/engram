@@ -514,6 +514,9 @@ for(const x of b.querySelectorAll("button[data-q]"))x.setAttribute("aria-pressed
 qpick();on("engram:reloaded",()=>qpick());addEventListener("pageshow",()=>qpick());
 on("click",e=>{const b=e.target.closest?.("button[data-q]"),f=b&&q(qpick(b.dataset.q),QF[b.dataset.q]);if(f)q(f,"input")?.focus()});
 on("input",e=>{if(e.target.matches?.(".nappq"))return nfind(e.target);dlater(e.target)});addEventListener("pagehide",dflush);addEventListener("online",retry);addEventListener("pageshow",()=>{if(waits.size||oall().length)retry()});on("visibilitychange",()=>{if(!document.hidden&&(waits.size||oall().length))retry()});on("engram:reloaded",oshow);on("engram:out",e=>{const d=e.detail;if(!store())return;d.took=1;oqueue(d.f,d.b,d.v,d.vals)});if(store()){oshow();if(oall().some(d=>!d.bad))osoon(1)}on("visibilitychange",()=>{if(document.hidden)dflush()});on("engram:reloaded",doffer);{const f=document.querySelector("form.ned[data-id]");if(f)f.orig=nedWas(f)}if(store()){dsweep(DMAX);doffer()}
+// 웹에서 담기 북마클릿: 보던 페이지의 제목·주소·고른 문장(2,000자까지)을 # 뒤에 실어 편집기를 새 탭으로 연다(팝업이 막히면 그 탭에서). 주소는 이 화면의 것으로 여기서 만든다. 화면을 다시 읽어 링크가 새로 그려져도(engram:reloaded) 다시 넣는다
+const nclip=()=>{const a=document.querySelector("a.nclip");if(a)a.href=`javascript:(()=>{const u=${JSON.stringify(location.origin+"/notes/new#")}+new URLSearchParams({title:document.title,url:location.href,text:String(getSelection()).slice(0,2000)});if(!window.open(u,"_blank"))location.href=u})()`};nclip();on("engram:reloaded",nclip);
+
 on("input",e=>{const su=e.target.closest(".sure");if(su)sureSync(su);e.target.closest("form.routine")?.classList.add("dirty");const f=e.target.closest("form.add");if(f&&!f.rid)f.rid=hex();if(f)look(f);const v=e.target.closest("form.evadd");if(v){hints(v);lookEv(v)}const tf=e.target.closest(".tagform");if(tf)tagSync(tf);const qn=e.target.closest("form.note.quick");if(qn)q(qn,".parse").textContent=""});
 on("change",e=>{const im=e.target.closest?.("input.nimp");if(im){const fs=[...im.files];im.value="";return nimp(im.closest("form"),fs)}});
 on("change",e=>{const i=e.target.closest("input");if(i&&i.closest("form.fill"))cell(i);if(e.target.closest("tr.tnew"));else if(e.target.closest("table.ttable,.tboard"))tcell(e.target);else if(e.target.matches("select")&&e.target.closest("form.iedit,form.pedit"))commit(e.target,1)});
@@ -602,6 +605,8 @@ if(v&&store()){const old=dget(k)?.v.trim();dput(k,{v:old?old+"\n\n"+v:v,base:"",
 e.preventDefault();return void(location.href="/notes/new"+(tags.length?"?"+tags.map(x=>"tag="+encodeURIComponent(x)).join("&"):""))}
 const na=e.target.closest("button.napp");if(na){na.closest("details").open=false;const p=q(document,".panel.napp");p.hidden=false;return q(p,"input").focus()}
 const np=e.target.closest("button.nappgo");if(np)return napp(np);
+// 「웹에서 담기」 는 북마크 막대로 옮겨 다른 사이트에서 누르는 링크다. 여기서 누르면 쓰는 법만 알린다(이 화면은 끼워 넣은 스크립트를 막는다)
+const nc=e.target.closest("a.nclip");if(nc){e.preventDefault();return void calm(q(nc.closest("form"),".said"),"북마크 막대로 끌어다 놓고, 담을 웹 페이지에서 눌러 주세요")}
 const nt=e.target.closest("button.nt");if(nt)return nt.setAttribute("aria-pressed",String(nt.getAttribute("aria-pressed")!=="true"));
 const o=e.target.closest("button[data-op]")?.dataset.op;
 if(f)return o==="undate"?q(f,"[name=day]").value="":o==="cancel"?close(f,1):o&&act(f,o);
@@ -785,16 +790,16 @@ load=async()=>{if(!W.matches||!here())return;btn();const c=get(H);if(c)fill(c);i
  try{const r=await fetch(get(K)||"/notes",{headers:{Accept:"text/html"}});if(r.ok){const ul=pick(await r.text());if(ul){put(H,ul.outerHTML);fill(ul.outerHTML)}}}catch{}busy=false};
 document.addEventListener("click",e=>{if(!e.target?.closest?.(".nlt"))return;try{localStorage.setItem("nlist",shut()?"1":"0")}catch{}paint()});
 document.addEventListener("engram:reloaded",load);W.addEventListener("change",load);load()}catch{}})();
-// 곁 칸(aside.rail, 2026-12-15): 넓은 화면(1200px 이상)에서 본문 옆 정보 칸을 「정보」 단추나 ⌘\ 로 접는다. 접은 것은 노트 편집기 옆 칸과 같은 이름(nside)으로 기기에 남는다. 넓은 화면에서는 목차를 펼쳐 둔다.
+// 곁 칸(aside.rail, 2026-12-15): 넓은 화면(1200px 이상)에서 본문 옆 정보 칸을 「정보」 단추나 ⌘\ 로 접는다. 접은 것은 노트 편집기 옆 칸과 같은 이름(nside)으로 기기에 남는다. 넓은 화면에서는 목차를 펼쳐 둔다(창을 넓혀도). 더 보기 메뉴가 없는 버전 관리 화면은 버전 목록이 곧 할 일이라 단추를 두지 않고 접지도 않는다.
 (()=>{try{if(typeof matchMedia!=="function"||!document.querySelector?.("main .rail"))return;
 const W=matchMedia("(min-width:1200px)"),shut=()=>{try{return localStorage.getItem("nside")==="0"}catch{return false}},
-paint=()=>{document.body.classList.toggle("rshut",shut());const h=document.querySelector(".dochead");let b=document.querySelector(".rlt");
- if(h&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="rlt";b.textContent="정보";b.setAttribute("aria-controls","rail");(h.querySelector(".dmenu")||h.lastChild).before(b)}
+paint=()=>{const m=document.querySelector(".dochead .dmenu");document.body.classList.toggle("rshut",shut()&&!!m);let b=document.querySelector(".rlt");
+ if(m&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="rlt";b.textContent="정보";b.setAttribute("aria-controls","rail");m.before(b)}
  if(b)b.setAttribute("aria-expanded",String(!shut()));const t=document.querySelector(".rail details.toc");if(t&&W.matches)t.open=true},
 flip=()=>{try{localStorage.setItem("nside",shut()?"1":"0")}catch{}paint()};
 document.addEventListener("click",e=>{if(e.target?.closest?.(".rlt"))flip()});
-document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing&&document.querySelector("main .rail")){e.preventDefault();flip()}});
-document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
+document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing&&document.querySelector("main .rail")&&document.querySelector(".dochead .dmenu")){e.preventDefault();flip()}});
+document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);paint()}catch{}})();
 // 노트 목록 미리 읽기(2026-12-15): 아주 넓은 화면(1800px 이상)의 /notes 에서 노트를 누르면 쪽을 옮기지 않고 목록 옆 칸(aside.npane)에 그 노트를 펼쳐 읽는다.
 // 읽기만 한다(노트 화면을 받아 그린 본문만 옮긴다). 두 번 누르거나 칸의 「한 장으로」 로 한 장 화면에 간다. 「미리 읽기」 단추나 ⌘\ 로 끄면 예전처럼 누를 때 쪽을 옮기고, 끈 것은 기기에 남는다(npane).
 (()=>{try{if(location.pathname!=="/notes"||typeof matchMedia!=="function"||typeof DOMParser!=="function")return;
@@ -809,18 +814,28 @@ show=async id=>{cur=id;mark();const n=++seq;pane.setAttribute("aria-busy","true"
  const h=el("div","nph"),full=el("a","npfull","한 장으로"),md=el("div","md"),src=doc?.querySelector(".sheet.doc .md");
  full.href="/item/"+id;full.title="한 장 화면으로 열기";h.append(el("h2",null,doc?.querySelector(".dochead h1")?.textContent||"열지 못했어요"),full);
  if(src&&!src.matches(".empty"))md.append(...document.importNode(src,true).childNodes);else md.append(el("p","m",doc?"본문이 없어요":"잠시 뒤 다시 눌러 주세요"));
- for(const i of md.querySelectorAll("input,button"))i.disabled=true;
+ for(const i of md.querySelectorAll("input,button,select,textarea"))i.disabled=true;
  pane.replaceChildren(h,md,...(doc?.querySelector("p.turn")?[el("p","m","긴 글이에요. 한 장 화면에서 이어 읽어요")]:[]));pane.scrollTop=0},
 paint=()=>{const use=on(),h=document.querySelector("main .head");document.body.classList.toggle("np",use);let b=document.querySelector(".npt");
  if(h&&!b){b=el("button","npt","미리 읽기");b.setAttribute("type","button");h.append(b)}if(b)b.setAttribute("aria-pressed",String(!off()));
  if(!use){pane?.remove();pane=null;cur=null;return mark()}
  if(!pane){pane=el("aside","npane");pane.setAttribute("aria-label","노트 읽기");document.querySelector("main").after(pane)}
- if(cur)return mark();const a=[...document.querySelectorAll("main ul.log a")].find(idOf);if(a)show(idOf(a));else pane.replaceChildren(el("p","m","노트를 고르면 여기에서 읽어요"))},
+ const as=[...document.querySelectorAll("main ul.log a")].filter(idOf),blank=()=>pane.replaceChildren(el("p","m","노트를 고르면 여기에서 읽어요"));
+ if(cur){if(as.some(a=>idOf(a)===cur))return mark();cur=null;seq++;pane.removeAttribute("aria-busy");return blank()}if(as[0])show(idOf(as[0]));else blank()},
 flip=()=>{try{localStorage.setItem("npane",off()?"1":"0")}catch{}paint()};
 document.addEventListener("click",e=>{if(e.target?.closest?.(".npt"))return flip();if(!on()||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
  const a=e.target?.closest?.("main ul.log a"),id=idOf(a);if(!id)return;e.preventDefault();if(e.detail>1)location.href=a.href;else show(id)});
 document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing){e.preventDefault();flip()}});
 document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);paint()}catch{}})();
+// 대시보드 세 칸(2026-12-15): 아주 넓은 화면(1800px 이상)이면 오른쪽 칸의 「봇이 한 일」 과 왼쪽 아래의 「변경 기록」 을 셋째 칸(.third)으로 옮긴다. 서버가 그리는 것은 두 칸 그대로다.
+// 옮긴 카드는 순서 끌기에서 빠진다(data-order 를 뗀다). 창이 다시 좁아지면 두 카드를 제자리로 돌려놓는다(화면을 새로 받지 않아 쓰던 칸이 그대로다). 봇 카드 자리는 숨은 표시(.bothome)로 기억한다.
+(()=>{try{if(typeof matchMedia!=="function"||typeof document.querySelector!=="function")return;const W=matchMedia("(min-width:1800px)"),
+lay=()=>{const g=document.querySelector("main .grid.daily"),side=g?.querySelector(":scope>.side");if(!side)return;const t=g.querySelector(":scope>.third");
+ if(!W.matches){if(!t)return;const bot=t.querySelector(":scope>div:not(.card)"),ch=t.querySelector(":scope>.card.changes"),home=side.querySelector(":scope>.bothome");
+  if(bot){bot.setAttribute("data-order","bot");if(home)home.replaceWith(bot);else side.append(bot)}if(ch)g.append(ch);return t.remove()}
+ if(t)return;const bot=side.querySelector(':scope>[data-order="bot"]'),ch=g.querySelector(":scope>.card.changes");if(!bot&&!ch)return;
+ const n=document.createElement("div");n.className="stack third";if(bot){const home=document.createElement("i");home.className="bothome";home.hidden=true;bot.before(home);bot.removeAttribute("data-order");n.append(bot)}if(ch)n.append(ch);g.append(n)};
+document.addEventListener("engram:reloaded",lay);W.addEventListener("change",lay);lay()}catch{}})();
 // 줄 아래 펼치는 칸(.panel)의 닫기와 복사 줄(.copyrow), 노트 공유 칸(.share). 공유는 /share/act 로 보낸다(주인 기기만, 서버가 막는다)
 // 받는 링크(2026-12-14): 종류를 「받는 링크」로 고르면 칸 정의(.sform)가 열리고 노트 첫 표의 머리 줄로 채운다. 받은 줄은 본문 아래 .inbox 에
 // 표로 보인다. 바깥 사람이 쓴 글이라 textContent 로만 넣는다. 「표에 넣기」가 끝나면 화면을 다시 읽어 노트의 표를 새로 그린다

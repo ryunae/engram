@@ -618,6 +618,9 @@ form.note .nt[aria-pressed="true"]{border-style:solid;border-color:var(--text-1)
 form.note .nts>.m{font-size:var(--fs-xs);align-self:center}
 /* 파일 가져오기(2026-11-29): 태그 줄 오른쪽 끝의 작은 단추 */
 form.note button.nimp{margin-left:auto;min-height:0;padding:.1em .55em;border-radius:var(--r-s);font-size:var(--fs-xs);font-weight:400;color:var(--text-2)}
+/* 웹에서 담기(2026-12-15): 파일 가져오기 옆의 북마클릿 링크. 북마크 막대가 없는 폰에서는 숨긴다 */
+form.note a.nclip{align-self:center;font-size:var(--fs-xs);color:var(--text-2)}
+@media(max-width:767px){form.note a.nclip{display:none}}
 form.note+.chips{margin-top:.2em;padding-top:.8em;border-top:1px solid var(--line-2)}
 form.evadd{margin:0 0 .6em}
 form.pnew{display:grid;grid-template-columns:1fr auto;gap:var(--sp-2);margin:0 0 .8em}
@@ -1113,9 +1116,12 @@ body.nl .nlist{display:block;flex:none;box-sizing:border-box;width:280px;height:
 }
 /* 곁 칸(aside.rail, 2026-12-15): 넓은 화면에서 본문 옆에 두는 정보 칸. 폭 단계는 폰 767px 이하 한 칸, 768~1199px 한 칸, 1200~1799px 두 칸, 1800px 이상 세 칸(또는 목록 + 내용).
    1200px 부터 화면 오른쪽 끝에 --side-w 로 붙고 본문은 남은 폭 가운데에 읽는 폭(680px)으로 온다. 노트 편집기 옆 칸(compose.css 의 .nside)과 같은 폭, 같은 접기(「정보」 단추, ⌘\, 기기 기억 nside. edit.js).
-   그보다 좁으면 칸이 풀려(display:contents) 속성과 목차는 본문 위, 나머지는 본문 아래다. 읽는 순서(DOM)는 본문 다음이 곁 칸이다 */
+   그보다 좁으면 칸이 풀려(display:contents) 보이는 순서는 예전 그대로다: 제목 칸, 속성, 알림 줄, 목차, 본문, 받은 줄 함, 연결. 읽는 순서(DOM)는 본문 다음이 곁 칸이다 */
 .rail{display:contents}
-.rail>:is(.props,.toc){order:-1}
+.sheet.doc label.ttl{order:-4}
+.rail>.props{order:-3}
+form.iedit.doc>:is(.said,.fixes,p.m){order:-2}
+.rail>.toc{order:-1}
 .rail>.card{order:1}
 .rlt{display:none}
 @media screen and (min-width:1200px){
@@ -1521,3 +1527,17 @@ body.np .npane{display:block;flex:1;min-width:0;box-sizing:border-box;height:100
 @media (hover:hover){.npfull:hover{background:var(--fill-2);color:var(--text-1)}}
 body.np main ul.log>li:has(a[aria-current]){background:var(--fill-1);border-radius:var(--r-m)}
 }
+/* 대시보드 세 칸(2026-12-15, edit.js 가 .third 를 만든다): 1800px 이상은 할 일 | 일정·루틴·기록 칸 | 봇이 한 일·변경 기록. 그보다 좁으면 두 칸 그대로다 */
+@media screen and (min-width:1800px){
+.grid.daily:has(>.third){grid-template-columns:minmax(0,3fr) minmax(0,2fr) minmax(0,2fr)}
+.grid.daily>.third{grid-column:3;grid-row:1/span 2}
+}
+/* 목록 + 자세히(2026-12-15): 1800px 이상의 할 일·인박스는 왼쪽 목록(--entry-w) 옆 나머지 폭이 모두 고치는 칸이다(그보다 좁으면 오른쪽 --panel-w 패널 그대로). 고른 줄이 없으면 그 자리에 안내 한 줄을 둔다.
+   자리를 메뉴 폭(--nav-w)으로 계산하니 메뉴를 펼쳐 둔 동안은 좁은 패널로 돌아간다 */
+@media screen and (min-width:1800px){
+body:not(:has(nav .navall[open])) .sheet.tasks ul.log>li.ed{left:calc(var(--nav-w) + var(--entry-w) + 2*var(--sp-6));width:auto;padding-inline:var(--sp-6)}
+body:not(:has(nav .navall[open])) .sheet.tasks ul.log>li.ed>form.editor{max-width:680px}
+body:not(:has(nav .navall[open])) main:has(>.sheet.tasks):not(:has(li.ed))::after{content:"일을 누르면 여기에서 자세히 보고 고쳐요";position:fixed;top:0;right:0;bottom:0;left:calc(var(--nav-w) + var(--entry-w) + 2*var(--sp-6));box-sizing:border-box;padding:var(--sp-5) var(--sp-6);border-left:1px solid var(--line-1);color:var(--text-3);font-size:var(--fs-s);pointer-events:none}
+}
+/* 2800px 이상에서 main 이 가운데로 오면 화면 왼쪽 기준으로 선 고치는 칸과 목록이 겹친다. 이 두 화면은 왼쪽에 붙여 둔다 */
+@media screen and (min-width:2800px){body.board main:has(>.sheet.tasks){margin-inline:0}}

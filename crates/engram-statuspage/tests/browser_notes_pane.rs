@@ -7,7 +7,7 @@ mod common;
 use common::board::*;
 use common::with;
 use engram_testkit::browser::{Answer, Asserts, Req, View};
-use engram_testkit::{Checks, json};
+use engram_testkit::{Checks, Value, json};
 
 const SEEN: &str = r#"(() => { const p = document.querySelector('.npane'), m = document.querySelector('main').getBoundingClientRect(), r = p?.getBoundingClientRect();
   return {over: document.documentElement.scrollWidth - innerWidth, pane: !!r && r.width > 0, path: location.pathname,
@@ -78,6 +78,12 @@ fn notes_list_opens_the_picked_note_beside_it_on_very_wide_screens() {
                 "쪽은 그대로, 옆 칸만 바뀜",
             );
             a.eq(p.eval("[...document.querySelectorAll('.npane input')].every(i => i.disabled)"), json!(true), "읽기만");
+            // 목록을 새로 받았는데 펼친 노트가 목록에 없으면 옆 칸을 비운다
+            p.eval("document.querySelector('main ul.log a[href=\"/item/44\"]').closest('li').remove(); document.dispatchEvent(new Event('engram:reloaded'))");
+            let got = p.eval(SEEN);
+            a.eq((got["title"].clone(), got["on"].clone()), (Value::Null, json!([])), format!("사라진 노트는 옆 칸에서도 비움 {got}"));
+            p.goto("http://engram.test/notes");
+            p.wait_for("document.querySelector('.npane .md')?.textContent.includes('첫 노트 본문')");
             // ⌘\ 로 끄면 옆 칸이 사라지고 기기에 남는다. 「미리 읽기」 로 다시 켠다
             p.press("Meta+\\");
             let got = p.eval(SEEN);

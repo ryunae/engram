@@ -102,7 +102,7 @@ fn open_count(tasks: &[Value]) -> R<usize> {
     Ok(n)
 }
 
-/// 할 일 화면. 넓은 화면(1200px~)에서는 줄을 누르면 고치는 칸이 오른쪽 패널로 뜬다(page.css 의 `.sheet.tasks`).
+/// 할 일 화면. 넓은 화면(1200px~)에서는 줄을 누르면 고치는 칸이 오른쪽 패널로 뜬다(page.css 의 `.sheet.tasks`). 인박스 화면도 같은 이름을 써서 같이 뜬다.
 pub fn tasks_page(today: &Value, owner: &Value, projects: &Value, ahead: &Value) -> R<String> {
     let n = open_count(items(at(today, "tasks")?)?)?;
     let day = at(today, "date")?;
@@ -156,7 +156,8 @@ fn inbox_card(page: &Value, today: Date, is_bare: bool, projects: &Value) -> R<S
 
 pub fn inbox_page(page: &Value, today: Date, projects: &Value) -> R<String> {
     let left = cli::len(at(page, "todo")?)? + cli::len(at(page, "blocked")?)?;
-    Ok(page_head(INBOX, format!("남음 {left}")) + &format!(r#"<div class="sheet">{}</div>"#, inbox_card(page, today, true, projects)?))
+    Ok(page_head(INBOX, format!("남음 {left}"))
+        + &format!(r#"<div class="sheet tasks">{}</div>"#, inbox_card(page, today, true, projects)?))
 }
 
 fn day_buttons(days: &[Value]) -> String {
