@@ -302,6 +302,10 @@ fn tag_chips(types: &[&str], on: &[&str]) -> String {
 /// 「파일 가져오기」: .md·.txt 여러 개를 한 번에 노트로 만든다(고른 태그가 붙는다).
 const IMPORT: &str = r#"<button type="button" class="nimp">파일 가져오기</button><input type="file" class="nimp" multiple accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>"#;
 
+/// 「웹에서 담기」: 북마크 막대로 끌어다 놓는 링크. 다른 사이트에서 누르면 그 페이지의 제목·주소·고른 문장을 들고 편집기가 열린다.
+/// 북마클릿 글은 화면이 뜬 뒤 edit.js 가 이 화면의 주소로 만들어 넣는다(HTML 에는 스크립트 주소가 없다). 폰에서는 숨는다.
+const CLIP: &str = r#"<a class="nclip" href="/notes/new" title="북마크 막대로 끌어다 놓고, 담을 웹 페이지에서 누르세요">웹에서 담기</a>"#;
+
 /// 회고 페이지의 남기기 칸. 첫 줄이 제목, 태그는 칩으로 고르고(보던 태그가 미리 골라짐) ⌘Enter 로 남긴다.
 pub fn note_form(tag: Option<&str>) -> String {
     let retro = tag == Some(RETRO);
@@ -322,7 +326,7 @@ fn note_line(tag: Option<&str>) -> String {
     let chips = tag_chips(&NOTE_CHIPS, &[pick]);
     let href = format!("/notes/new?{}", engram_core::py::urlencode(&[("tag", pick)]));
     format!(
-        r#"<form class="note fields" data-line><textarea name="log" rows="1" maxlength="10000" placeholder="새 노트 | Enter 남기기 | 길게 쓰려면 편집기" aria-label="노트"></textarea><a class="nfull" href="{}" title="쓰던 글을 들고 편집기로 열기">편집기</a><button class="pri">남기기</button><span class="nts"><span class="m">새 노트 태그</span>{chips}{IMPORT}</span>{SAID}</form>"#,
+        r#"<form class="note fields" data-line><textarea name="log" rows="1" maxlength="10000" placeholder="새 노트 | Enter 남기기 | 길게 쓰려면 편집기" aria-label="노트"></textarea><a class="nfull" href="{}" title="쓰던 글을 들고 편집기로 열기">편집기</a><button class="pri">남기기</button><span class="nts"><span class="m">새 노트 태그</span>{chips}{IMPORT}{CLIP}</span>{SAID}</form>"#,
         e(&href)
     )
 }
