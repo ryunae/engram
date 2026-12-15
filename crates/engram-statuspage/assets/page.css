@@ -1523,3 +1523,10 @@ body.np main ul.log>li:has(a[aria-current]){background:var(--fill-1);border-radi
 .grid.daily:has(>.third){grid-template-columns:minmax(0,3fr) minmax(0,2fr) minmax(0,2fr)}
 .grid.daily>.third{grid-column:3;grid-row:1/span 2}
 }
+/* 목록 + 자세히(2026-12-15): 1800px 이상의 할 일·인박스는 왼쪽 목록(--entry-w) 옆 나머지 폭이 모두 고치는 칸이다(그보다 좁으면 오른쪽 --panel-w 패널 그대로). 고른 줄이 없으면 그 자리에 안내 한 줄을 둔다.
+   자리를 메뉴 폭(--nav-w)으로 계산하니 메뉴를 펼쳐 둔 동안은 좁은 패널로 돌아간다 */
+@media screen and (min-width:1800px){
+body:not(:has(nav .navall[open])) .sheet.tasks ul.log>li.ed{left:calc(var(--nav-w) + var(--entry-w) + 2*var(--sp-6));width:auto;padding-inline:var(--sp-6)}
+body:not(:has(nav .navall[open])) .sheet.tasks ul.log>li.ed>form.editor{max-width:680px}
+body:not(:has(nav .navall[open])) main:has(>.sheet.tasks):not(:has(li.ed))::after{content:"일을 누르면 여기에서 자세히 보고 고쳐요";position:fixed;top:0;right:0;bottom:0;left:calc(var(--nav-w) + var(--entry-w) + 2*var(--sp-6));box-sizing:border-box;padding:var(--sp-5) var(--sp-6);border-left:1px solid var(--line-1);color:var(--text-3);font-size:var(--fs-s)}
+}
