@@ -448,6 +448,11 @@ form.fill label{grid-column:1/-1;display:grid;grid-template-columns:subgrid;alig
 form.fill .said{grid-column:1/-1}
 form.fill[data-type="볼트 노트"]{row-gap:.2em}
 .fold{display:flex;flex-wrap:wrap;gap:.4em;align-items:center;margin:.6em 0 0}
+.card.again{margin-top:var(--sp-3)}
+.agl{list-style:none;margin:0;padding:0}
+.agi{display:grid;gap:2px;padding:var(--sp-2) 0;overflow-wrap:anywhere}
+.agi+.agi{border-top:1px solid var(--line-2)}
+.ags{font-size:var(--fs-xs);color:var(--text-2)}
 .fold a{min-height:var(--ctl);display:inline-flex;align-items:center}
 .card.day h2 a{color:inherit;text-decoration:none;min-height:var(--ctl);display:inline-flex;align-items:center;gap:.25em}
 ul.dates a{display:contents;color:inherit;text-decoration:none}

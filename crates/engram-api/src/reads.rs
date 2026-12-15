@@ -616,6 +616,12 @@ impl App {
         self.sj(&format!("select core.dangling_refs({limit})")).await
     }
 
+    /// 다시 보기(`core.highlights`): 노트 본문의 ==강조== 글 몇 개. 날짜가 씨앗이라 같은 날에는 같은 것이 나온다.
+    pub async fn highlights(&self, q: &Q) -> R {
+        let (day, limit) = (need_date(q, "day")?, need_limit(q, 3, 10, "limit")?);
+        self.sj(&format!("select core.highlights({}::date, {limit})", lit_str(day))).await
+    }
+
     /// 대상이 글 하나로 잡히는 [[노트#절]] 과 대상 본문(`core.section_refs`). 절이 있는지는 화면이 가린다.
     /// 대상 본문은 `/item` 과 같은 쪽(`page`)으로 모두 나눠 `body_pages` 로 준다. 절이 어느 쪽에 있든 그 쪽이 열리기 때문이다.
     pub async fn section_refs(&self) -> R {

@@ -1007,6 +1007,8 @@ fn board_page(c: &Ctx<'_>, view: &str, day: Option<Date>) -> R<Out> {
             }
             // 받은 줄 알림 한 줄(`pages::got_line`). 못 읽으면 줄이 없을 뿐이다
             all.extend(jobs!["shares" => move || or_on_api(get("/shares"), Value::Null)]);
+            // 다시 보기 카드(`pages::again_card`). 못 읽으면 카드가 없을 뿐이다
+            all.extend(jobs!["highlights" => move || or_on_api(get(&format!("/highlights?day={lo}")), Value::Null)]);
         }
     }
     if view != "day" && lo <= today() && today() <= hi {

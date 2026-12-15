@@ -972,11 +972,35 @@ fn day_grid(d: &Value, tiles: &Value, plan: &Agenda<'_>, lo: Date, hi: Date, tod
     }
     let review = review_rows(at(projects, "project")?, today)?.len();
     side += &fold_line(d, tiles, word, busy, no_bots)?;
+    side += &again_card(get(d, "highlights")?)?;
     let attn = attention(d, inbox_n, review, work_count(get(d, "work")?, "check")?)?;
     // 변경 기록은 넓은 왼쪽 칸, 할 일 아래다. 휴대폰에서는 맨 끝에 온다
     // 받은 줄 알림은 오늘 화면에만 온다(화면이 오늘일 때만 읽는다)
     let attn = attn + &got_line(get(d, "shares")?)?;
     Ok((attn, format!(r#"{tasks}<div class="stack side">{side}</div>{}"#, day_record(get(d, "record")?, get(d, "owner")?)?)))
+}
+
+/// 다시 보기: 노트에 ==강조== 해 둔 글 몇 줄과 그 노트. 숫자는 없고, 강조한 글이 없거나 못 읽었으면 카드가 없다.
+fn again_card(rows: &Value) -> R<String> {
+    let Value::List(rows) = rows else { return Ok(String::new()) };
+    let mut out = String::new();
+    for r in rows {
+        let text = crate::mdhtml::plain_line(s_of(at(r, "text")?)?);
+        if !text.is_empty() {
+            let title = es(r, "title")?;
+            out += &format!(
+                r#"<li class="agi"><span class="what">{}</span><a class="ags" href="/item/{}">{}</a></li>"#,
+                e(&text),
+                str_of(at(r, "id")?),
+                if title.is_empty() { "제목 없음" } else { title.as_str() }
+            );
+        }
+    }
+    Ok(if out.is_empty() {
+        out
+    } else {
+        format!(r#"<section class="card again"><h2>다시 보기</h2><ul class="agl">{out}</ul></section>"#)
+    })
 }
 
 /// 접는 줄 묶음. 비었으면 아무것도 그리지 않는다.
