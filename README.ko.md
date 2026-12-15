@@ -111,7 +111,7 @@ engram-cli set 42 --version 3 --status blocked --actor claude-code
 - 암호화 덤프, 복원 점검
 - 거절 장부. 거절된 쓰기를 값 없이 누가·언제·왜만 남긴다(`engram-cli rejects`).
 - 봇의 항목 검색. `find`와 `search`가 키워드 원문과 가까운 벡터 원문을 모으고, 리랭커가 순서를 정한 뒤 원문 개수로 자른다. 노트는 원문이 아니라 지금 제목·본문으로 찾는다.
-- 읽기 MCP. `engram-mcp`가 search, get, status, ms_context, ms_findings를 stdio로 붙인다.
+- 읽기 MCP. `engram-mcp`가 search, get, status, ms_context, ms_findings를 stdio로 붙인다. 바깥에서 붙는 문은 `engram-mcp-http`다(기본 꺼짐, 「원격 MCP」).
 - 잘못 넣은 원문 지우기. 소유자만 하고, 기본은 미리 보기다.
 - 봇별 토큰과 범위. 설정 `engram_require_token = true`면 토큰 없는 쓰기는 401 `token_required`다(아래 「토큰」).
 - 다른 기기의 봇. tailnet 안에서 `tailscale serve`가 `/api` 경로를 이 맥의 127.0.0.1:8765로 넘기면 토큰으로 붙는다. 그 이름은 `engram_allowed_hosts`에 넣고 토큰 강제를 켠다. 인터넷에서 붙는 길은 없다.
@@ -129,7 +129,7 @@ engram-cli set 42 --version 3 --status blocked --actor claude-code
 
 ### 토큰
 
-`engram-token --config … --new claude-code --scope read,work --out <파일>`로 만들고(owner 범위는 `owner_actor`에게만), 봇은 환경 변수 `ENGRAM_TOKEN` 또는 `ENGRAM_TOKEN_FILE`로 넘긴다. 환경 변수를 넣을 자리가 없는 도구는 설정 `token_dir`에 `<이름표>` 파일을 두면 engram-cli가 쓰기의 actor 로 골라 읽는다. 토큰이 오면 API가 actor와 범위(read·work·write·owner·ledger·ledger_inbox)를 토큰으로 정하고(원고 제안 `/ms/proposal`·지적 `/ms/findings` 올리기는 work로 된다. 수락·거절은 write), 없으면 강제를 끈 동안에는 본문 `actor` 이름표를 그대로 받는다. 모듈은 읽기 경로에도 자기 범위를 정할 수 있다(`Module::read_scope`, 기본 read). `ledger`처럼 read·work·write가 아닌 범위는 owner만 품고(write·read 토큰으로는 안 된다), 강제를 끈 채로도 토큰 없는 요청은 401이다. 강제를 끈 동안 토큰 없는 쓰기는 API 로그에 `no_token` 한 줄을 남긴다. 그 줄이 사라지면 설정 `engram_require_token = true`로 강제한다. `--list`·`--revoke <id>`로 보고 끊는다.
+`engram-token --config … --new claude-code --scope read,work --out <파일>`로 만들고(owner 범위는 `owner_actor`에게만), 봇은 환경 변수 `ENGRAM_TOKEN` 또는 `ENGRAM_TOKEN_FILE`로 넘긴다. 환경 변수를 넣을 자리가 없는 도구는 설정 `token_dir`에 `<이름표>` 파일을 두면 engram-cli가 쓰기의 actor 로 골라 읽는다. 토큰이 오면 API가 actor와 범위(read·work·write·owner·ledger·ledger_inbox·ledger_owner·remote)를 토큰으로 정하고(원고 제안 `/ms/proposal`·지적 `/ms/findings` 올리기는 work로 된다. 수락·거절은 write), 없으면 강제를 끈 동안에는 본문 `actor` 이름표를 그대로 받는다. 모듈은 읽기 경로에도 자기 범위를 정할 수 있다(`Module::read_scope`, 기본 read). `ledger`처럼 read·work·write가 아닌 범위는 owner만 품고(write·read 토큰으로는 안 된다), 강제를 끈 채로도 토큰 없는 요청은 401이다. 강제를 끈 동안 토큰 없는 쓰기는 API 로그에 `no_token` 한 줄을 남긴다. 그 줄이 사라지면 설정 `engram_require_token = true`로 강제한다. `--list`·`--revoke <id>`로 보고 끊는다.
 
 ### 일부러 그대로 둔 것
 
@@ -203,7 +203,7 @@ brew install postgresql@18 pgroonga pgvector age cmake
 cargo build --release --locked -j 4
 ```
 
-실행 파일은 `target/release/`에 생긴다. `engram`(API), `engram-cli`, `engram-mcp`, `engram-statuspage`, `engram-restore-check`, `engram-migrate`, `engram-embed`, `engram-export`, `engram-prune`, `engram-calendar`, `engram-icons`, `engram-token`, `engram-agent`, `engram-scriv`, `engram-ledger-migrate`, `engram-models`, `engram-work-hook`, `check-boundary`, `check-tests`, `check-audit`다. 모델 서버는 MLX 빌드가 만든 `mlx.metallib`(`target/release/build/mlx-sys-*/out/build/lib/`)을 옆에 두어야 돈다. `engram-migrate`와 `engram-icons`는 빌드한 체크아웃의 `engram/migrations`, `engram/functions`, `engram/static`을 읽으므로 운영에 쓸 체크아웃에서 빌드한다. 모델 가중치는 `bin/engram-install-models`가 `~/engram/models`로 옮기고 `models.lock`으로 확인한다.
+실행 파일은 `target/release/`에 생긴다. `engram`(API), `engram-cli`, `engram-mcp`, `engram-mcp-http`, `engram-statuspage`, `engram-restore-check`, `engram-migrate`, `engram-embed`, `engram-export`, `engram-prune`, `engram-calendar`, `engram-icons`, `engram-token`, `engram-agent`, `engram-scriv`, `engram-ledger-migrate`, `engram-models`, `engram-work-hook`, `check-boundary`, `check-tests`, `check-audit`다. 모델 서버는 MLX 빌드가 만든 `mlx.metallib`(`target/release/build/mlx-sys-*/out/build/lib/`)을 옆에 두어야 돈다. `engram-migrate`와 `engram-icons`는 빌드한 체크아웃의 `engram/migrations`, `engram/functions`, `engram/static`을 읽으므로 운영에 쓸 체크아웃에서 빌드한다. 모델 가중치는 `bin/engram-install-models`가 `~/engram/models`로 옮기고 `models.lock`으로 확인한다.
 
 운영은 `~/engram/releases/<커밋>/`에 실행 파일과 `mlx.metallib`을 모으고 `bin/engram-install`로 `~/engram/current/`에 넣는다. 이 스크립트는 실행 파일을 늘 같은 인증서(`ENGRAM_SIGN_IDENTITY`, 기본 `Engram Local Signing`)와 파일 이름으로 서명한다. macOS가 문서 폴더·Google Drive 허락을 실행 파일의 경로와 서명으로 기억하기 때문이다. 되돌릴 때도 이전 릴리스 폴더로 같은 스크립트를 돈다. 운영 체크아웃을 배포할 커밋으로 옮긴 뒤 `bin/engram-deploy`가 빌드, 릴리스 폴더, 시험용 코드 검사, 백업, 설치, 바뀐 서비스만 다시 띄우기, 확인을 한 번에 한다. 다시 띄우기나 확인이 실패하면 직전 릴리스로 되돌린다(마이그레이션이 들어간 배포는 되돌리기 명령만 찍는다). 확인이 끝나면 운영 스크립트(`engram-deploy`의 `OPS_SCRIPTS`: 덤프·내보내기·백업 정리·복원 점검·복원 연습·백업 상태·PG 감시·AI 실행기)를 `~/engram/bin/`에 맞춘다. launchd 작업과 손으로 도는 운영 명령이 그 사본을 돌기 때문이다. 없는 스크립트는 새로 넣고, 이미 있는데 이 체크아웃의 `bin/`과 다른 것은 바꾼다. 체크아웃에서만 도는 `engram-check`, `engram-deploy`, `engram-install`, `engram-install-models`, `engram-merge`는 넣지 않는다. `bin/`에 스크립트를 더하면 `OPS_SCRIPTS`에 넣을지 정한다. 정하지 않으면 시험이 실패한다. `--check`는 아무것도 바꾸지 않고 할 일만 보여 준다. 맥 검사를 거친 머지인지, HEAD가 `origin/main`에 있는지, 지금 릴리스 뒤 커밋이 경계 검사를 통과하는지를 먼저 보고 아니면 멈춘다(「확인」). 지금 릴리스 뒤로 마이그레이션이나 함수 파일(`engram/functions`)이 바뀌었으면 `--migrate`를 줘야 운영 DB에 적용하고, 없으면 멈춘다. 매시 :06~:09(백업)와 :16~:18(백업 정리), 04:29~04:35(복원 점검)에는 돌지 않는다. 시험은 돌리지 않으니 같은 커밋에서 전체 시험을 먼저 돌린다. 덤프와 백업 상태 스크립트는 `bin/engram-dump.sh`, `bin/engram-status.sh`다.
 
@@ -636,6 +636,24 @@ $PG/psql -X -v ON_ERROR_STOP=1 -d knowledge -v role=engram_share -v pw="$(cat ~/
 - 함수 `share.view`·`share.image`의 인자나 반환형을 바꿔 다시 만들면 grant가 사라진다. 그때는 역할 스크립트를 다시 돌린다.
 - 역할 스크립트는 이 DB에서 `public` 스키마를 앱 계정만 쓰게 하고, 앱 계정이 새로 만드는 함수를 아무나 부르지 못하게 한다. 그 전에 켠 곳은 스크립트를 한 번 다시 돌린다(비밀번호를 그대로 두려면 `-v pw=`). DB에 붙는 다른 역할을 만들면 `public`을 쓸 권한을 따로 준다.
 
+### 원격 MCP
+
+`engram-mcp-http`는 바깥에서 붙는 MCP 손님(맞춤 커넥터 등)이 Engram을 읽는 문이다. 기본은 꺼져 있다. 설정에 `[mcp]` 칸이 없으면 시작하지 않는다.
+
+- 127.0.0.1의 한 포트만 듣는다. 443 HTTPS 입구(Cloudflare Tunnel, 리버스 프록시 등) 뒤에 둔다.
+- 도구는 search, get, status 셋이고 쓰기 도구는 없다. `POST /mcp` 하나에 JSON-RPC 메시지 하나를 받는다(Streamable HTTP, SSE와 세션은 없다).
+- 받는 토큰은 `remote` 범위 하나다. `engram-token --config … --new <이름표> --scope remote --days 90 --out <파일>`로 만든다. `remote`는 다른 범위와 섞어 줄 수 없다. 손님 쪽에는 요청 머리 `Authorization: Bearer egt_…`로 넣는다.
+- `remote` 범위는 API에서 `GET /find`, `/item`, `/health`만 된다. `민감` 태그가 붙은 글은 찾기에도 번호로 읽기에도 나오지 않는다. 민감 글과 같은 원문에서 나온 할 일도 찾기에서 빠진다. 휴지통의 노트·일정과 지운 번호는 없는 번호와 같은 답이다. 다른 범위의 읽기는 바뀌지 않는다.
+- 틀린 토큰은 401이다(분당 30회를 넘으면 틀린 요청에만 429). 맞는 토큰은 분당 60회, 동시 4개까지다. 로그에 검색어, 번호, 토큰은 적지 않는다.
+- 켜기: 아래 칸을 설정에 적고 launchd 견본 `launchd/com.example.engram-mcp-http.plist`를 올린다. 끄기: 입구를 끊거나, 서비스를 내리거나(시스템 화면에서도 끈다), `engram-token --revoke <id>`.
+
+```toml
+[mcp]
+url = "http://127.0.0.1:8771"
+host = "mcp.example.com"          # 바깥 이름. 요청의 Host 가 이것과 같아야 한다
+token_sha256 = "<16진수 64자>"    # printf %s "$TOKEN" | shasum -a 256
+```
+
 ### 지우기
 
 잘못 넣은 원문은 소유자만 지운다. 소유자는 설정 `owner_actor`에 적은 이름표 하나다. 그 이름도 `engram_actors`에 있어야 하고, 없으면 400 `unknown_actor`다. `owner_actor`가 비었거나 다른 이름표가 부르면 403 `not_owner`다.
@@ -723,6 +741,7 @@ rm ~/Library/LaunchAgents/com.$(id -un).engram-export.plist
 | `skills/engram-record` | 원문, 항목, 프로젝트 행 |
 | `skills/engram-capture` | 접수 API 하나, 즉시 저장 |
 | `skills/engram-triage` | 저녁 질문 |
+| `skills/engram-research` | 출처가 남는 조사 노트 |
 | `skills/engram-calendar` | 캘린더와 맞추기 |
 | `skills/engram-cli` | 오늘 할 일과 프로젝트 보기, 남기기, 바꾸기 |
 | `skills/engram-today` | 봇이 오늘 할 일을 묻고, 말을 남기고, "2번 끝"처럼 바꾸는 법 |

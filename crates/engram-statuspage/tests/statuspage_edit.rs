@@ -2135,6 +2135,86 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
         ),
     );
 
+    // 메모를 다른 노트 끝에 붙이기(napp): 메모 판 확인 → 노트 전 쪽 읽기 → 끝에 붙여 저장 → 메모 휴지통. 되돌리기는 back + restore
+    let note = |key: &str, title: &str, body: &str, tags: Value| {
+        w.post(
+            "/capture",
+            json!({"actor": "user", "source_key": key, "said_by": "user", "text": title, "items": [{"kind": "note", "title": title, "body": body, "tags": tags}]}),
+        )["items"][0]
+            .clone()
+    };
+    let ver = |id: &Value| w.item(id)["version"].clone();
+    let home = note("edit:napp-home", "붙일 곳 노트", "원래 글\n", json!(["지식"]));
+    let memo = note("edit:napp-memo", "붙일 메모", "", json!(["메모"]));
+    let (memo_page, home_page) = (menu(&memo["id"]), menu(&home["id"]));
+    let napp =
+        |port: u16, id: &Value, version: &Value, to: &Value| edit(port, json!({"op": "napp", "id": id, "version": version, "to": to}));
+    let own = napp(local, &memo["id"], &ver(&memo["id"]), &memo["id"]);
+    let stale_memo = napp(local, &memo["id"], &json!(ver(&memo["id"]).as_i64().unwrap() + 1), &home["id"]);
+    w.who("botbox");
+    let guest_napp = napp(w.tailnet, &memo["id"], &ver(&memo["id"]), &home["id"]);
+    w.who("phone");
+    let to_task = napp(local, &memo["id"], &ver(&memo["id"]), &guarded["id"]);
+    let gone = note("edit:napp-gone", "지운 노트", "", json!(["지식"]));
+    edit(local, json!({"op": "drop", "id": gone["id"], "version": ver(&gone["id"])}));
+    let to_gone = napp(local, &memo["id"], &ver(&memo["id"]), &gone["id"]);
+    let full = note("edit:napp-full", "꽉 찬 노트", &"가".repeat(39_995), json!(["지식"]));
+    let full_v = ver(&full["id"]);
+    let to_full = napp(local, &memo["id"], &ver(&memo["id"]), &full["id"]);
+    let untouched = (ver(&home["id"]), ver(&full["id"]), w.item(&memo["id"])["status"].clone());
+    let (home_v, home_was) = (ver(&home["id"]), w.item(&home["id"])["body"].clone());
+    let went = napp(local, &memo["id"], &ver(&memo["id"]), &home["id"]);
+    let (home_now, memo_now) = (w.item(&home["id"]), w.item(&memo["id"]));
+    // 되돌리기: 노트 본문을 붙이기 전 판으로, 메모는 복원
+    let back = edit(local, json!({"op": "back", "id": home["id"], "version": went.1["into"]["version"], "to": went.1["into"]["was"]}));
+    let alive = edit(local, json!({"op": "restore", "id": memo["id"], "version": went.1["item"]["version"]}));
+    let (home_back, memo_back) = (w.item(&home["id"]), w.item(&memo["id"]));
+    // 쪽으로 나뉜 긴 노트(8천 자 넘음)에도 전 쪽을 이어 읽어 끝에 붙인다. 본문이 있는 메모는 제목, 빈 줄, 본문으로 붙는다
+    let long = note("edit:napp-long", "긴 노트", &format!("{}끝", "나".repeat(9_000)), json!(["지식"]));
+    let memo2 = note("edit:napp-memo2", "둘째 메모", "# 둘째 메모\n\n메모 본문", json!(["메모"]));
+    let went_long = napp(local, &memo2["id"], &ver(&memo2["id"]), &long["id"]);
+    let long_now: String =
+        (1..=2).map(|n| w.get(&format!("/item?id={}&part={n}", long["id"]))["body"].as_str().unwrap_or("").to_owned()).collect();
+    ck(
+        c,
+        "E71 메모(태그 메모) 노트 메뉴에만 '다른 노트에 붙이기'와 찾기 칸이 있다. napp 은 고른 노트 끝에 빈 줄을 두고 메모 글을 붙이고 메모를 휴지통으로 보낸다. \
+         자기 자신은 400, 낡은 메모 판은 409 version_conflict, botbox 는 403, 할 일·지운 노트에는 400 not_a_note, 붙이면 4만 자를 넘으면 409 note_full 이고 \
+         거절되면 아무것도 안 바뀐다. 답의 into 로 back 과 restore 를 보내면 본문과 메모가 원래대로다. 쪽으로 나뉜 노트에도 끝에 붙는다",
+        memo_page.contains(r#"<button type="button" class="napp">다른 노트에 붙이기</button>"#)
+            && memo_page.contains(r#"<section class="panel napp fields" hidden aria-label="다른 노트에 붙이기">"#)
+            && memo_page.contains(r#"<input type="text" class="nappq" "#)
+            && !home_page.contains("napp")
+            && own == (400, json!({"error": "bad_request", "field": "to"}))
+            && stale_memo == err(409, "version_conflict")
+            && guest_napp == view_only()
+            && to_task == err(400, "not_a_note")
+            && to_gone == err(400, "not_a_note")
+            && to_full == err(409, "note_full")
+            && untouched == (home_v.clone(), full_v, json!("active"))
+            && went.0 == 200
+            && went.1["into"] == json!({"id": home["id"], "version": home_now["version"], "was": home_v, "title": "붙일 곳 노트"})
+            && home_now["body"] == "원래 글\n\n붙일 메모"
+            && memo_now["status"] == "cancelled"
+            && went.1["item"]["version"] == memo_now["version"]
+            && back.0 == 200
+            && alive.0 == 200
+            && home_back["body"] == home_was
+            && memo_back["status"] == "active"
+            && went_long.0 == 200
+            && long_now == format!("{}끝\n\n둘째 메모\n\n메모 본문", "나".repeat(9_000))
+            && w.item(&memo2["id"])["status"] == "cancelled",
+        (
+            (&own, &stale_memo, &guest_napp, &to_task, &to_gone, &to_full),
+            &untouched,
+            &went,
+            &back,
+            &alive,
+            &home_now["body"],
+            &went_long,
+            long_now.chars().count(),
+        ),
+    );
+
     let done = json!({"op": "done", "id": guarded["id"], "version": guarded["version"]});
     let far = send(local, "POST", "/edit", Some(done.to_string().into_bytes()), &EDIT, Some(own_address()));
     let proxied = edit_h(local, &done, &[EDIT[0], EDIT[1], ("X-Forwarded-For", Some("1.2.3.4"))]);

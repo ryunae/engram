@@ -448,6 +448,11 @@ form.fill label{grid-column:1/-1;display:grid;grid-template-columns:subgrid;alig
 form.fill .said{grid-column:1/-1}
 form.fill[data-type="볼트 노트"]{row-gap:.2em}
 .fold{display:flex;flex-wrap:wrap;gap:.4em;align-items:center;margin:.6em 0 0}
+.card.again{margin-top:var(--sp-3)}
+.agl{list-style:none;margin:0;padding:0}
+.agi{display:grid;gap:2px;padding:var(--sp-2) 0;overflow-wrap:anywhere}
+.agi+.agi{border-top:1px solid var(--line-2)}
+.ags{font-size:var(--fs-xs);color:var(--text-2)}
 .fold a{min-height:var(--ctl);display:inline-flex;align-items:center}
 .card.day h2 a{color:inherit;text-decoration:none;min-height:var(--ctl);display:inline-flex;align-items:center;gap:.25em}
 ul.dates a{display:contents;color:inherit;text-decoration:none}
@@ -618,6 +623,9 @@ form.note .nt[aria-pressed="true"]{border-style:solid;border-color:var(--text-1)
 form.note .nts>.m{font-size:var(--fs-xs);align-self:center}
 /* 파일 가져오기(2026-11-29): 태그 줄 오른쪽 끝의 작은 단추 */
 form.note button.nimp{margin-left:auto;min-height:0;padding:.1em .55em;border-radius:var(--r-s);font-size:var(--fs-xs);font-weight:400;color:var(--text-2)}
+/* 웹에서 담기(2026-12-15): 파일 가져오기 옆의 북마클릿 링크. 북마크 막대가 없는 폰에서는 숨긴다 */
+form.note a.nclip{align-self:center;font-size:var(--fs-xs);color:var(--text-2)}
+@media(max-width:767px){form.note a.nclip{display:none}}
 form.note+.chips{margin-top:.2em;padding-top:.8em;border-top:1px solid var(--line-2)}
 form.evadd{margin:0 0 .6em}
 form.pnew{display:grid;grid-template-columns:1fr auto;gap:var(--sp-2);margin:0 0 .8em}
@@ -1393,6 +1401,11 @@ details.ustrip ul.log>li>span:first-child{white-space:nowrap;font-weight:700}
 ul.log.who .worg,ul.log.who .wday{display:none;color:var(--text-2);font-size:var(--fs-xs);font-weight:400}
 @media (min-width:768px){ul.log.who .worg,ul.log.who .wday{display:inline}ul.log.who .wday{margin-left:var(--sp-2)}}
 /* 줄 아래 펼치는 칸(pages/mod.rs panel): 머리에 이름과 닫기, 아래에 내용. 입력 칸 폭(--entry-w)을 넘지 않는다 */
+/* 끼운 노트(![[노트 이름]], 2026-12-15): 얇은 테두리 상자에 제목(누르면 원본)과 그 노트 본문. 읽기만 된다 */
+.emb{box-sizing:border-box;max-width:100%;min-width:0;margin:var(--sp-3) 0;padding:var(--sp-2) var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m);cursor:auto}
+.emb>.embh{margin:0 0 var(--sp-1);font-size:var(--fs-s);font-weight:600}
+.emb>.md>:first-child{margin-top:0}
+.emb>.md>:last-child,.emb>p.m:last-child{margin-bottom:0}
 .panel{box-sizing:border-box;max-width:var(--entry-w);margin:var(--sp-2) 0 var(--sp-4);padding:var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-raised)}
 .panel[hidden]{display:none}
 .phead{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);margin:0 0 var(--sp-2)}
@@ -1402,6 +1415,12 @@ ul.log.who .worg,ul.log.who .wday{display:none;color:var(--text-2);font-size:var
 .panel .said{margin:var(--sp-2) 0 0;font-size:var(--fs-s)}
 .panel .said:empty{display:none}
 .panel .irows{margin-bottom:0}
+/* 메모를 다른 노트에 붙이기(2026-12-15): 찾기 칸과 그 아래 찾은 노트 줄. 줄을 누르면 바로 붙는다 */
+.panel.napp .nappq{box-sizing:border-box;width:100%}
+.panel.napp .nappl{list-style:none;margin:var(--sp-2) 0 0;padding:0}
+.panel.napp .nappl:empty{display:none}
+.panel.napp button.nappgo{display:block;box-sizing:border-box;width:100%;min-height:var(--ctl);padding:var(--sp-1) var(--sp-2);border:0;background:none;text-align:left;font:inherit;overflow-wrap:anywhere;cursor:pointer}
+.panel.napp button.nappgo:hover,.panel.napp button.nappgo:focus-visible{background:var(--fill-1)}
 .irows li>button{flex:none;margin-left:auto;align-self:center}
 /* 읽기만 하는 글 칸과 복사 단추(pages/mod.rs copy_row) */
 .copyrow{display:flex;gap:var(--sp-2);align-items:stretch}

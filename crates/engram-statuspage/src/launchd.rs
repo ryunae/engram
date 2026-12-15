@@ -42,6 +42,8 @@ pub const JOBS: &[Job] = &[
     Job { name: "engram-models", title: "모델 서버", toggle: false, change: Change::No },
     // 공유 링크 공개 쪽. 끄면 모든 공유 링크가 바로 안 열린다(급히 막는 스위치)
     Job { name: "engram-share", title: "공유 링크 서버", toggle: true, change: Change::No },
+    // 바깥 읽기 문(원격 MCP). 끄면 바깥에서 붙는 MCP 손님이 바로 끊긴다(급히 막는 스위치). 설정 [mcp] 가 없으면 올리지 않는다
+    Job { name: "engram-mcp-http", title: "원격 MCP 문", toggle: true, change: Change::No },
     Job { name: "pg-watchdog", title: "DB 감시", toggle: false, change: Change::No },
     Job { name: "engram-dump", title: "백업", toggle: false, change: Change::No },
     Job { name: "engram-prune", title: "오래된 기록 정리", toggle: false, change: Change::No },

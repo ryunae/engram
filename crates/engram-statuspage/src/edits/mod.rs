@@ -39,7 +39,7 @@ pub use project::*;
 pub use share::*;
 pub use types::*;
 
-pub const STATUS: [(&str, u16); 17] = [
+pub const STATUS: [(&str, u16); 18] = [
     ("bad_host", 403),
     ("bad_origin", 403),
     ("no_edit_header", 403),
@@ -61,6 +61,8 @@ pub const STATUS: [(&str, u16); 17] = [
     ("no_mention", 409),
     // 화면이 읽은 판이 낡음. 보통은 API 가 답하지만, 고칠 자리를 화면이 고르는 동작(mlink)은 먼저 막는다
     ("version_conflict", 409),
+    // 메모 붙이기(napp): 붙이면 노트가 화면에서 고칠 수 있는 길이(NOTE_MAX)를 넘는다
+    ("note_full", 409),
 ];
 pub const JOURNAL: &str = "작업일지";
 pub const LINK_KIND: &str = "related";
@@ -208,6 +210,8 @@ pub static OPS: &[Op] = &[
     },
     Op { name: "reopen", needs: &["id", "version"], fixed: &[("status", Lit::S("todo"))], ..BASE },
     Op { name: "back", needs: &["id", "version", "to"], call: body_back, kinds: &["note", "log"], ..BASE },
+    // 메모를 다른 노트(`to`) 끝에 붙이고 메모는 휴지통으로. 읽기와 쓰기가 여러 번이라 손잡이가 따로 돈다(note_append)
+    Op { name: "napp", needs: &["id", "version", "to"], kinds: &["note"], ..BASE },
     Op { name: "pin", needs: &["id", "version"], fixed: &[("pin", Lit::S("on"))], call: pin, kinds: &["note"], ..BASE },
     Op { name: "unpin", needs: &["id", "version"], fixed: &[("pin", Lit::S("off"))], call: unpin, kinds: &["note"], ..BASE },
     Op {

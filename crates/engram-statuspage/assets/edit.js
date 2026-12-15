@@ -257,14 +257,30 @@ const[c,r]=await call("/edit",{op,id:+f.dataset.id,version:+f.dataset.version,..
 if(c!==200){if(r.error==="version_conflict"&&r.item){f.dataset.version=r.item.version;await reload()}return told(q(document,".iacts")||f,c,r)}
 if(op==="back")return location.assign("/item/"+f.dataset.id);
 if(op==="done"||op==="drop")undo(f.dataset.id,r.item?.version,f.dataset.kind==="task"?"reopen":"restore",q(document,"h1")?.textContent,op==="drop"&&f.dataset.kind!=="task"?"삭제했어요":op);return reload()},
+// 메모를 다른 노트 끝에 붙이기(napp): 더 보기의 「다른 노트에 붙이기」 가 찾기 칸을 열고, 이름을 치면 노트를 찾아(빠른 이동과 같은 찾기) 줄로 보인다.
+// 고르면 묻지 않고 바로 붙이고 메모는 휴지통으로 간다. 「되돌리기」 가 8초 뜬다(붙인 노트 본문을 붙이기 전 판으로, 메모는 복원)
+NAPP={note_full:"붙이면 노트가 너무 길어져요(4만 자까지). 붙이지 않았어요.",not_a_note:"지운 노트이거나 노트가 아니라서 붙일 수 없어요.",not_found:"그 노트를 찾지 못했어요. 다시 찾아 주세요."},
+nfind=i=>{clearTimeout(i.tm);i.tm=setTimeout(async()=>{const p=i.closest(".napp"),l=q(p,".nappl"),v=i.value.trim(),me="/item/"+q(document,".iacts")?.dataset.id;let rows=[];
+if(v)try{const r=await fetch("/go?q="+encodeURIComponent(v),{cache:"no-store"});rows=(await r.json()).items.filter(x=>x.kind==="note"&&x.href!==me)}catch{}
+if(i.value.trim()!==v)return;l.replaceChildren(...rows.map(x=>{const li=document.createElement("li"),b=document.createElement("button");b.setAttribute("type","button");b.className="nappgo";b.dataset.to=x.href.split("/").pop();b.textContent=x.title;li.append(b);return li}));
+const s=q(p,".said");if(v&&!rows.length)calm(s,"그런 이름의 노트가 없어요");else s.textContent=""},200)},
+napp=async b=>{let p=b.closest(".napp");const ia=q(document,".iacts"),name=b.textContent;if(p.busy||!ia)return;hold(p,1);
+const[c,r]=await call("/edit",{op:"napp",id:+ia.dataset.id,version:+ia.dataset.version,to:+b.dataset.to});hold(p,0);
+if(c!==200){if(r.error==="version_conflict"){await reload();p=q(document,".panel.napp");if(!p)return;p.hidden=false}
+const s=q(p,".said");s.classList.remove("note");return s.textContent=c===504?SAY.api_timeout:NAPP[r.error]??(Object.hasOwn(SAY,r.error)?SAY[r.error]:SAY[""])}
+undo(r.into.id+","+ia.dataset.id,r.into.version+","+r.item.version,"back,restore",null,`'${name}'에 붙였어요`,[{to:r.into.was},{}]);return reload()},
 UNDO={done:"완료했어요",drop:"취소했어요"},BACK={task:"/tasks",note:"/notes",log:"/",event:"/events",project:"/projects"},
 undo=(id,v,op,title,did,prev)=>{if(v==null)return;let t=q(document,"#undo");if(!t){t=document.createElement("div");t.setAttribute("id","undo");
 t.setAttribute("role","status");q(document,"body").append(t)}const b=document.createElement("button");b.setAttribute("type","button");
 b.className="undo";b.dataset.id=id;b.dataset.v=v;b.dataset.op=op;b.prev=prev;b.textContent="되돌리기";
 t.textContent=`${title?`'${title}' `:""}${UNDO[did]??did}. `;t.append(b);show(t)},
 show=t=>{t.hidden=false;clearTimeout(t.tm);t.tm=setTimeout(()=>t.hidden=true,8000)},
-unwind=async b=>{const t=b.closest("#undo"),vs=b.dataset.v.split(",");if(b.disabled)return;b.disabled=true;let c,r;
-for(const[i,id]of b.dataset.id.split(",").entries()){[c,r]=await call("/edit",{op:b.dataset.op,id:+id,version:+vs[i],...b.prev});if(c!==200)break}
+// 붙이기 되돌리기는 걸음마다 동작이 다르다(op 와 prev 가 걸음 수만큼: 본문 되돌리기 back, 메모 복원 restore).
+// 붙인 노트가 그 뒤에 또 바뀌었거나(첫 걸음 version_conflict) 없어졌으면(not_found) 그 본문은 두고 메모만 살린 뒤 그렇게 알린다
+unwind=async b=>{const t=b.closest("#undo"),vs=b.dataset.v.split(","),ops=b.dataset.op.split(",");if(b.disabled)return;b.disabled=true;let c,r,half=0;
+for(const[i,id]of b.dataset.id.split(",").entries()){[c,r]=await call("/edit",{op:ops[i]??ops[0],id:+id,version:+vs[i],...(Array.isArray(b.prev)?b.prev[i]:b.prev)});
+if(c!==200){if(ops.length>1&&!i&&(r.error==="version_conflict"||r.error==="not_found")){half=r.error==="not_found"?2:1;continue}break}}
+if(c===200&&half){t.textContent=half>1?"메모는 되살렸어요. 붙인 노트는 그 뒤에 없어졌어요.":"메모는 되살렸어요. 붙인 노트는 그 뒤에 바뀌어서 붙인 글이 그대로 있어요.";show(t);return reload()}
 if(c===200){t.hidden=true;if(r.item?.day&&q(document,"form.evq")&&("day"in(b.prev??{})||"end_day"in(b.prev??{})))history.replaceState(history.state,"",calTo(r.item.day,r.item.id));return reload()}
 t.textContent=c===504?SAY.api_timeout:Object.hasOwn(SAY,r.error)?SAY[r.error]:SAY[""];show(t);return reload()},
 rowTitle=li=>{const s=li.children[1],x=[...s.children].map(c=>c.textContent).join(""),t=s.textContent;return t.slice(0,t.length-x.length).trim()},pnew=async f=>{const i=q(f,"[name=pname]"),v=i.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
@@ -497,7 +513,10 @@ qpick=k=>{const b=q(document,".qadd");if(!b)return;try{k?localStorage.setItem("q
 for(const x of b.querySelectorAll("button[data-q]"))x.setAttribute("aria-pressed",String(x.dataset.q===k));return b};
 qpick();on("engram:reloaded",()=>qpick());addEventListener("pageshow",()=>qpick());
 on("click",e=>{const b=e.target.closest?.("button[data-q]"),f=b&&q(qpick(b.dataset.q),QF[b.dataset.q]);if(f)q(f,"input")?.focus()});
-on("input",e=>dlater(e.target));addEventListener("pagehide",dflush);addEventListener("online",retry);addEventListener("pageshow",()=>{if(waits.size||oall().length)retry()});on("visibilitychange",()=>{if(!document.hidden&&(waits.size||oall().length))retry()});on("engram:reloaded",oshow);on("engram:out",e=>{const d=e.detail;if(!store())return;d.took=1;oqueue(d.f,d.b,d.v,d.vals)});if(store()){oshow();if(oall().some(d=>!d.bad))osoon(1)}on("visibilitychange",()=>{if(document.hidden)dflush()});on("engram:reloaded",doffer);{const f=document.querySelector("form.ned[data-id]");if(f)f.orig=nedWas(f)}if(store()){dsweep(DMAX);doffer()}
+on("input",e=>{if(e.target.matches?.(".nappq"))return nfind(e.target);dlater(e.target)});addEventListener("pagehide",dflush);addEventListener("online",retry);addEventListener("pageshow",()=>{if(waits.size||oall().length)retry()});on("visibilitychange",()=>{if(!document.hidden&&(waits.size||oall().length))retry()});on("engram:reloaded",oshow);on("engram:out",e=>{const d=e.detail;if(!store())return;d.took=1;oqueue(d.f,d.b,d.v,d.vals)});if(store()){oshow();if(oall().some(d=>!d.bad))osoon(1)}on("visibilitychange",()=>{if(document.hidden)dflush()});on("engram:reloaded",doffer);{const f=document.querySelector("form.ned[data-id]");if(f)f.orig=nedWas(f)}if(store()){dsweep(DMAX);doffer()}
+// 웹에서 담기 북마클릿: 보던 페이지의 제목·주소·고른 문장(2,000자까지)을 # 뒤에 실어 편집기를 새 탭으로 연다(팝업이 막히면 그 탭에서). 주소는 이 화면의 것으로 여기서 만든다. 화면을 다시 읽어 링크가 새로 그려져도(engram:reloaded) 다시 넣는다
+const nclip=()=>{const a=document.querySelector("a.nclip");if(a)a.href=`javascript:(()=>{const u=${JSON.stringify(location.origin+"/notes/new#")}+new URLSearchParams({title:document.title,url:location.href,text:String(getSelection()).slice(0,2000)});if(!window.open(u,"_blank"))location.href=u})()`};nclip();on("engram:reloaded",nclip);
+
 on("input",e=>{const su=e.target.closest(".sure");if(su)sureSync(su);e.target.closest("form.routine")?.classList.add("dirty");const f=e.target.closest("form.add");if(f&&!f.rid)f.rid=hex();if(f)look(f);const v=e.target.closest("form.evadd");if(v){hints(v);lookEv(v)}const tf=e.target.closest(".tagform");if(tf)tagSync(tf);const qn=e.target.closest("form.note.quick");if(qn)q(qn,".parse").textContent=""});
 on("change",e=>{const im=e.target.closest?.("input.nimp");if(im){const fs=[...im.files];im.value="";return nimp(im.closest("form"),fs)}});
 on("change",e=>{const i=e.target.closest("input");if(i&&i.closest("form.fill"))cell(i);if(e.target.closest("tr.tnew"));else if(e.target.closest("table.ttable,.tboard"))tcell(e.target);else if(e.target.matches("select")&&e.target.closest("form.iedit,form.pedit"))commit(e.target,1)});
@@ -574,7 +593,7 @@ on("click",e=>{const k=e.target.closest("button.unlock");if(k)return unlock(k);c
 const fd=e.target.closest("summary")?.parentNode;if(fd?.matches("details.find")&&!fd.open){e.preventDefault();fd.open=true;return q(fd,"input").focus()}
 const un=e.target.closest("button.undo");if(un)return unwind(un);const dr=e.target.closest("button[data-draft]");if(dr)return dtake(dr);
 const od=e.target.closest("button.odrop");if(od){const k=okey(od.closest("form"));for(const d of oall())if(d.k===k&&!d.bad)ddrop(OK+d.b.request_id);return oshow()}const ar=e.target.closest("button.area");if(ar)return area(ar);const hn=e.target.closest("button.sug");if(hn){const hf=hn.closest("form.add,form.evadd");return hn.dataset.new?newWho(hf,hn):fit(hf,hn.dataset.name,hn.dataset.kind)}
-if(e.target.closest("h1.ttl"))return openTitle();const va=e.target.closest(".val");if(va&&!e.target.closest("a,summary,.tview")){if(!va.hidden&&!(va.matches(".md")&&String(getSelection())!==""))liveOpen(va,e);return}
+if(e.target.closest("h1.ttl"))return openTitle();const va=e.target.closest(".val");if(va&&!e.target.closest("a,summary,.tview,.emb")){if(!va.hidden&&!(va.matches(".md")&&String(getSelection())!==""))liveOpen(va,e);return}
 const ce=e.target.closest("button[data-cell]");if(ce){const x=ce.closest("form").stuck;return ce.dataset.cell==="again"?commit(x,1):cancelCell(x)}
 const cl=e.target.closest("button.clear");if(cl){const i=cl.parentNode.querySelector("input");if(i){i.value="";commit(i,1)}return}const cd=e.target.closest("button.cand");if(cd)return add(cd.closest("form.add"),cd.dataset.name);
 const rv=e.target.closest("button[data-rv]");if(rv)return review(rv);
@@ -584,6 +603,10 @@ const ni=e.target.closest("button.nimp");if(ni)return q(ni.closest("form"),"inpu
 const nf=e.target.closest("a.nfull");if(nf){const f=nf.closest("form"),t=q(f,"textarea"),v=t.value.trim(),k=DK+"note:/notes/new",tags=[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag);
 if(v&&store()){const old=dget(k)?.v.trim();dput(k,{v:old?old+"\n\n"+v:v,base:"",at:Date.now()});t.value="";ddrop(dkey(t))}
 e.preventDefault();return void(location.href="/notes/new"+(tags.length?"?"+tags.map(x=>"tag="+encodeURIComponent(x)).join("&"):""))}
+const na=e.target.closest("button.napp");if(na){na.closest("details").open=false;const p=q(document,".panel.napp"),i=q(p,"input"),s=q(p,".said");clearTimeout(i.tm);i.value=q(p,".nappl").textContent=s.textContent="";s.classList.remove("note");p.hidden=false;return i.focus()}
+const np=e.target.closest("button.nappgo");if(np)return napp(np);
+// 「웹에서 담기」 는 북마크 막대로 옮겨 다른 사이트에서 누르는 링크다. 여기서 누르면 쓰는 법만 알린다(이 화면은 끼워 넣은 스크립트를 막는다)
+const nc=e.target.closest("a.nclip");if(nc){e.preventDefault();return void calm(q(nc.closest("form"),".said"),"북마크 막대로 끌어다 놓고, 담을 웹 페이지에서 눌러 주세요")}
 const nt=e.target.closest("button.nt");if(nt)return nt.setAttribute("aria-pressed",String(nt.getAttribute("aria-pressed")!=="true"));
 const o=e.target.closest("button[data-op]")?.dataset.op;
 if(f)return o==="undate"?q(f,"[name=day]").value="":o==="cancel"?close(f,1):o&&act(f,o);
@@ -593,7 +616,8 @@ const bk=e.target.closest("button.pick,button[data-to]");if(bk)return bulk(bk);
 const sl=e.target.closest("li.carried");if(sl&&sl.closest(".card.picking"))return pick(sl);if(e.target.closest(".card.picking"))return;
 const tick=e.target.closest("button.tick");if(tick)return tick.disabled||finish(tick);
 const li=e.target.closest("li[data-id]");if(li)toggle(li)});
-on("keydown",e=>{const lx=e.target?.matches?.("[name]")&&e.target.closest("form.iedit,form.pedit")?e.target:null;
+on("keydown",e=>{if(e.target?.matches?.(".nappq")&&!e.isComposing){const p=e.target.closest(".napp");if(e.key==="Escape"){e.preventDefault();return void(p.hidden=true)}if(e.key==="Enter"){e.preventDefault();return q(p,"button.nappgo")?.click()}}
+const lx=e.target?.matches?.("[name]")&&e.target.closest("form.iedit,form.pedit")?e.target:null;
 if(lx&&e.key==="Escape"){e.preventDefault();return cancelCell(lx)}if(lx&&e.key==="Enter"&&!e.isComposing&&(!lx.matches("textarea")||e.metaKey||e.ctrlKey)){e.preventDefault();return commit(lx,1)}
 if(e.target?.matches?.(".val.md")&&(e.key==="Enter"||e.key===" ")){e.preventDefault();return liveOpen(e.target)}if(e.target?.matches?.("h1.ttl")&&(e.key==="Enter"||e.key===" ")){e.preventDefault();return openTitle()}
 const af=e.target?.closest?.("form.add,form.evadd"),hn=af&&e.key==="Tab"&&!e.shiftKey&&Array.from(af.querySelectorAll("button.sug")).find(b=>!b.dataset.new);if(hn){e.preventDefault();if(e.isComposing)return af.addEventListener("compositionend",()=>fit(af,hn.dataset.name,hn.dataset.kind),{once:true});return fit(af,hn.dataset.name,hn.dataset.kind)}

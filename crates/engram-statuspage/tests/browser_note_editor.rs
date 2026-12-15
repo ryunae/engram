@@ -175,6 +175,15 @@ fn note_editor_fills_the_screen_and_the_list_has_one_line() {
                 json!(["그림", "파일"]),
                 format!("{at}: 서식 줄에 그림·파일"),
             );
+            // 「강조」 는 고른 글을 == 로 감싼다(다시 보기 카드가 꺼내는 글)
+            let was = p.eval("(() => { const t = document.querySelector('form.ned textarea'), v = t.value; t.value = '가 나 다'; t.setSelectionRange(2, 3); return v; })()");
+            p.tap("#fbar button[aria-label='형광펜으로 강조']");
+            a.eq(
+                p.eval("document.querySelector('form.ned textarea').value"),
+                json!("가 ==나== 다"),
+                format!("{at}: 강조 단추가 고른 글을 감싼다"),
+            );
+            p.eval(&format!("(() => {{ const t = document.querySelector('form.ned textarea'); t.value = {was}; t.dispatchEvent(new Event('input', {{bubbles: true}})); }})()"));
         }
 
         // 쓰던 글 되살리기: 쓰고 나갔다 다시 열면 남아 있다
@@ -382,5 +391,106 @@ fn existing_note_opens_in_the_same_editor() {
         p.eval("localStorage.clear()");
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
         a.check(&mut c, format!("{at}: 있는 노트 편집기"));
+    }
+}
+
+/// 웹에서 담기(2026-12-15): 노트 목록의 북마클릿 링크와, `#title=&url=&text=` 로 열린 편집기가 글 칸을 채우는 것.
+#[test]
+fn web_clip_fills_the_editor_from_the_hash() {
+    let w = Web::start(board());
+    let (list, editor) = (w.body("/notes"), w.body("/notes/new"));
+    assert!(!list.to_lowercase().contains("javascript:"), "HTML 에는 북마클릿 글이 없다");
+    let mut c = Checks::new("browser_note_editor.rs");
+    let mut b = common::browser();
+    const DRAFT: &str = "JSON.parse(localStorage.getItem('engram:draft:note:/notes/new'))?.v ?? null";
+    const FILLED: &str = "웹 [제목]\n\n> 고른 문장\n>\n> 둘째 문단\n\n[웹 (제목)](https://example.com/a_%28b%29?q=1)";
+    for (view, at) in [(View::new(1440, 900), "1440"), (View::new(390, 844).phone(), "390")] {
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/notes" => Answer::html(&list, ""),
+            "/notes/new" => Answer::html(&editor, ""),
+            _ => Answer::Abort,
+        });
+        let mut a = Asserts::default();
+
+        // 목록: 링크는 넓은 화면에만 보이고, 북마클릿 글은 화면이 뜬 뒤 이 화면의 주소로 만들어진다. 여기서 누르면 쓰는 법만 알린다
+        p.goto("https://engram.test/notes");
+        p.wait_shown("form.note[data-line] textarea");
+        let href = p.attr("a.nclip", "href").unwrap_or_default();
+        a.ok(
+            href.starts_with("javascript:") && href.contains("\"https://engram.test/notes/new#\""),
+            format!("{at}: 북마클릿 주소: {href}"),
+        );
+        // 화면을 다시 읽어 링크가 새로 그려져도 북마클릿 주소가 다시 들어간다(안 그러면 북마크 막대에 /notes/new 가 저장된다)
+        p.eval("(() => { document.querySelector('a.nclip').setAttribute('href', '/notes/new'); document.dispatchEvent(new Event('engram:reloaded')); })()");
+        a.ok(p.attr("a.nclip", "href").unwrap_or_default().starts_with("javascript:"), format!("{at}: 다시 읽은 뒤에도 북마클릿 주소"));
+        if at == "1440" {
+            p.click("a.nclip");
+            a.eq(
+                json!([
+                    p.text("form.note[data-line] .said"),
+                    p.eval("location.pathname"),
+                    p.eval("document.querySelector('form.note[data-line] .said').classList.contains('note')")
+                ]),
+                json!(["북마크 막대로 끌어다 놓고, 담을 웹 페이지에서 눌러 주세요", "/notes", true]),
+                format!("{at}: 목록에서 누르면 안내만"),
+            );
+        } else {
+            a.eq(p.eval("document.querySelector('a.nclip').getBoundingClientRect().width"), json!(0), format!("{at}: 폰에서는 숨는다"));
+        }
+        a.ok(p.eval("document.documentElement.scrollWidth <= innerWidth") == json!(true), format!("{at}: 목록이 넘치지 않는다"));
+        shot(&mut p, &format!("{at}-clip-list"));
+
+        // 북마클릿을 돌리면 보던 페이지의 제목·주소·고른 문장을 # 뒤에 실은 편집기 주소를 연다(팝업이 막히면 그 탭에서 — 여기서는 연 주소만 본다)
+        let opened = p.eval(
+            "(() => { let u = null; const open = window.open; window.open = x => { u = x; return {}; }; document.title = '웹 [제목]'; \
+             (0, eval)(decodeURI(document.querySelector('a.nclip').href.slice(11))); window.open = open; return u; })()",
+        );
+        let opened = opened.as_str().unwrap_or_default().to_owned();
+        a.ok(
+            opened.starts_with("https://engram.test/notes/new#title=") && opened.contains("&url=https%3A%2F%2Fengram.test%2Fnotes&text="),
+            format!("{at}: 북마클릿이 여는 주소: {opened}"),
+        );
+
+        // 편집기: 제목, 고른 문장(인용), 링크로 채우고 주소에서 # 을 지운다. 위 막대 제목도 따라온다
+        let hash = "title=%EC%9B%B9+%5B%EC%A0%9C%EB%AA%A9%5D&url=https%3A%2F%2Fexample.com%2Fa_(b)%3Fq%3D1&text=%EA%B3%A0%EB%A5%B8+%EB%AC%B8%EC%9E%A5%0A%0A%EB%91%98%EC%A7%B8+%EB%AC%B8%EB%8B%A8";
+        p.goto(&format!("https://engram.test/notes/new#{hash}"));
+        p.wait_shown("form.ned .ntools .pvb");
+        a.eq(p.value("form.ned textarea"), FILLED.to_owned(), format!("{at}: 글 칸이 찬다"));
+        a.eq(
+            json!([p.eval("location.hash"), p.eval("location.pathname")]),
+            json!(["", "/notes/new"]),
+            format!("{at}: 주소에서 # 을 지운다"),
+        );
+        a.eq(p.text("form.ned .nttl"), "웹 [제목]".to_owned(), format!("{at}: 위 막대 제목"));
+        let v = p.eval(LOOK);
+        a.ok(v["page"].as_i64() <= v["w"].as_i64() && v["out"] == json!(0), format!("{at}: 넘치지 않는다: {v}"));
+        shot(&mut p, &format!("{at}-clip-editor"));
+        // 담은 글은 기기에 남아, # 이 지워진 주소로 다시 열어도 그대로다
+        p.wait_for(&format!("({DRAFT}) !== null"));
+        p.goto("https://engram.test/notes");
+        p.wait_shown("form.note[data-line] textarea");
+        p.goto("https://engram.test/notes/new");
+        p.wait_shown("form.ned .ntools .pvb");
+        a.eq(p.value("form.ned textarea"), FILLED.to_owned(), format!("{at}: 다시 열어도 남는다"));
+
+        // 쓰던 글이 있으면 덮지 않고 그 뒤에 잇는다. http·https 가 아닌 주소는 링크로 만들지 않는다
+        p.eval("localStorage.setItem('engram:draft:note:/notes/new', JSON.stringify({v: '쓰던 글\\n', base: '', at: Date.now()}))");
+        p.goto("https://engram.test/notes");
+        p.wait_shown("form.note[data-line] textarea");
+        p.goto("https://engram.test/notes/new#title=%EB%91%98%EC%A7%B8&url=javascript%3Aalert(1)");
+        p.wait_shown("form.ned .ntools .pvb");
+        a.eq(p.value("form.ned textarea"), "쓰던 글\n\n둘째".to_owned(), format!("{at}: 쓰던 글 뒤에 잇는다"));
+        p.wait_for(&format!("({DRAFT}) === '쓰던 글\\n\\n둘째'"));
+
+        // 담는 것이 아닌 # 은 건드리지 않는다
+        p.eval("localStorage.clear()");
+        p.goto("https://engram.test/notes");
+        p.wait_shown("form.note[data-line] textarea");
+        p.goto("https://engram.test/notes/new#other");
+        p.wait_shown("form.ned .ntools .pvb");
+        a.eq(json!([p.value("form.ned textarea"), p.eval("location.hash")]), json!(["", "#other"]), format!("{at}: 다른 # 은 그대로"));
+        p.eval("localStorage.clear()");
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 웹에서 담기"));
     }
 }

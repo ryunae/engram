@@ -1465,6 +1465,33 @@ fn test_project_list_last_at(c: &Core, ck: &mut Checks) {
     );
 }
 
+fn test_highlights(c: &Core, ck: &mut Checks) {
+    let body = "앞 ==첫 강조== 뒤 ==둘째 강조==\na == b 이고 c == d\n`==코드 안==`\n```\n==울타리 안==\n```\n== 빈칸 == 과 ===셋=== 과 ==끝 빈칸 ==";
+    let live = id(&o(c, "note", "강조 노트", json!({"body": body})));
+    let _long = id(&o(c, "note", "긴 강조", json!({"body": format!("=={}==", "가".repeat(201))})));
+    let _bot = id(&o(c, "note", "봇 노트", json!({"body": "==봇 강조==", "tags": ["봇용"]})));
+    let _private = id(&o(c, "note", "민감 노트", json!({"body": "==민감 강조==", "tags": ["민감"]})));
+    let _task = id(&o(c, "task", "할 일", json!({"body": "==할 일 강조=="})));
+    let gone = id(&o(c, "note", "지운 노트", json!({"body": "==지운 강조=="})));
+    c.update(gone, 1, &json!({"status": "cancelled"}), O).unwrap();
+    let marks = c.call(&format!("select to_jsonb(core.body_marks({}))", lit_str(body)));
+    let all = c.call("select core.highlights('2026-12-15', 10)");
+    let again = c.call("select core.highlights('2026-12-15', 10)");
+    let one = c.call("select core.highlights('2026-12-15', 1)");
+    let mut texts: Vec<&str> = all.as_array().unwrap().iter().map(|r| r["text"].as_str().unwrap()).collect();
+    texts.sort();
+    ck.check_d(
+        "test_highlights: ==강조== 는 화면과 같은 규칙으로 뽑고(코드·울타리·빈칸 안쪽·=== 는 아님), 살아 있는 노트 것만, 같은 날에는 같은 차례로 준다",
+        marks == json!(["첫 강조", "둘째 강조"])
+            && texts == ["둘째 강조", "첫 강조"]
+            && all.as_array().unwrap().iter().all(|r| r["id"] == json!(live) && r["title"] == "강조 노트")
+            && all == again
+            && one.as_array().map(|a| a.len()) == Some(1)
+            && one[0] == all[0],
+        format!("{marks} {all} {one}"),
+    );
+}
+
 fn test_dangling_refs(c: &Core, ck: &mut Checks) {
     let live = id(&o(c, "note", "있는노트", json!({})));
     add_alias(c, live, "있는별칭").unwrap();
@@ -1663,6 +1690,7 @@ fn foundation_db() {
         ("test_put_type_waits_for_writers", test_put_type_waits_for_writers),
         ("test_project_list_last_at", test_project_list_last_at),
         ("test_dangling_refs", test_dangling_refs),
+        ("test_highlights", test_highlights),
         ("test_section_refs", test_section_refs),
     ];
     let mut ck = Checks::new("foundation_db");

@@ -483,13 +483,15 @@ const FB=[["제목","제목",ta=>lead(ta,"h")],["체크","할 일 상자",ta=>le
  ["그림","그림 넣기",ta=>choose(ta)],["표","표 넣기",ta=>{const c=CMDS.find(x=>x[0]==="표");below(ta,c[2],c[3])}],["/","명령 고르기",ta=>{const v=ta.value,p=ta.selectionEnd;if(/^[ \t]*$/.test(v.slice(v.lastIndexOf("\n",p-1)+1,p)))put(ta,p,p,"/",p+1);else below(ta,"/","")}]];
 // 편집기(form.ned)에서는 서식 줄 끝에 「파일」 을 더 단다(위 막대의 그림·파일 단추는 폰에서 숨는다)
 const FDOC=["파일","파일 넣기",ta=>chooseDoc(ta)];
-let fb=null,fdoc=null;
+// 「강조」 는 고른 글을 == 로 감싼다(형광펜). 다시 보기 카드가 이 글을 꺼내 보여 준다
+const FHL=["강조","형광펜으로 강조",ta=>wrap(ta,"==","==")];
+let fb=null,fdoc=null,fhl=null;
 function fbh(){return fb&&!fb.hidden?fb.offsetHeight:0}
 const fbar=()=>{if(fb)return fb;fb=document.createElement("div");fb.id="fbar";fb.className="fbar";fb.setAttribute("role","toolbar");fb.setAttribute("aria-label","서식");fb.hidden=true;
  FB.forEach(([t,l],n)=>{const b=document.createElement("button");b.type="button";b.textContent=t;b.setAttribute("aria-label",l);b.dataset.n=n;fb.append(b)});
  fb.addEventListener("pointerdown",e=>e.preventDefault());
  // 누름이 문서까지 올라가면 명령 창이 「밖을 눌렀다」 고 닫힌다
- fb.addEventListener("click",e=>{e.stopPropagation();const b=e.target.closest("button"),ta=document.activeElement;if(!b||!field(ta))return;close();(b===fdoc?FDOC:FB[+b.dataset.n])[2](ta)});
+ fb.addEventListener("click",e=>{e.stopPropagation();const b=e.target.closest("button"),ta=document.activeElement;if(!b||!field(ta))return;close();(b===fdoc?FDOC:b===fhl?FHL:FB[+b.dataset.n])[2](ta)});
  document.body.append(fb);return fb};
 // 화면 자판(2026-11-23). 터치 기기에서 글 칸, 입력 칸에 커서가 있는 동안 body 에 typing 을 단다(아래 탭 막대를 숨긴다, page.css).
 // 자판이 화면을 가리면(visualViewport 가 창보다 낮아지면) 그 높이를 --kb 로 두고 body 에 kb 를 달아 본문 아래에 그만큼 스크롤 자리를 만든다.
@@ -509,7 +511,7 @@ const kb=()=>{kbt=0;const b=document.body,a=document.activeElement;if(!b?.classL
  const h=on&&v&&v.scale<=1.01?Math.max(0,Math.round((document.documentElement?.clientHeight||innerHeight)-v.height)):0;
  b.classList.toggle("typing",on);b.classList.toggle("kb",h>0);if(h>0)b.style.setProperty("--kb",h+"px");else b.style.removeProperty("--kb");
  const bar=on&&field(a)&&!a.hidden;b.classList.toggle("fb",bar);if(bar||fb){const f=fbar();f.hidden=!bar;f.style.bottom=Math.max(0,h-Math.round(v?.offsetTop||0))+"px";
-  if(bar&&a.closest("form.ned")){if(!fdoc){fdoc=document.createElement("button");fdoc.type="button";fdoc.textContent=FDOC[0];fdoc.setAttribute("aria-label",FDOC[1])}f.append(fdoc)}else fdoc?.remove()}
+  if(bar&&a.closest("form.ned")){if(!fdoc)[fhl,fdoc]=[FHL,FDOC].map(x=>{const b=document.createElement("button");b.type="button";b.textContent=x[0];b.setAttribute("aria-label",x[1]);return b});f.append(fhl,fdoc)}else{fhl?.remove();fdoc?.remove()}}
  if(on&&field(a))keep(a)};
 const soon=()=>{if(kbt)return;kbt=1;if(typeof requestAnimationFrame==="function")requestAnimationFrame(kb);else setTimeout(kb,16)};
 document.addEventListener("pointerdown",e=>{ptr=e.pointerType||""},true);
@@ -548,8 +550,18 @@ document.addEventListener("keydown",e=>{const f=nedOf(e.target)||(typeof documen
  if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"){e.preventDefault();return ninfo(f)}
  if(e.key==="Enter"&&e.target.matches?.("input")){e.preventDefault();if(e.target.matches(".ntag"))ntag(e.target);return}
  if(e.key!=="Escape"||e.defaultPrevented)return;if(narrow()&&nopen(f))return ninfo(f,false);if(!e.target.matches?.("input,select"))location.href=f.querySelector(".nback").href});
+// 웹에서 담기(북마클릿, 2026-12-15): /notes/new#title=&url=&text= 로 열리면 「제목, 고른 문장 인용, 링크」 글을 만들고 주소에서 # 을 지운다. # 뒤는 서버로 가지 않는다.
+// 주소는 http·https 만 링크로 만들고(붙여넣기의 링크와 같은 이스케이프), 글 칸에는 값으로만 넣는다
+const clip=()=>{const p=new URLSearchParams(location.hash.slice(1));if(!["title","url","text"].some(k=>p.has(k)))return "";history.replaceState(null,"",location.pathname+location.search);
+ const title=(p.get("title")||"").replace(/\s+/g," ").trim().slice(0,300),raw=(p.get("url")||"").replace(/[\x00-\x20]/g,""),
+  text=(p.get("text")||"").slice(0,2000).trim(),quote=text&&text.split("\n").map(l=>("> "+l).trimEnd()).join("\n"),
+  url=/^https?:\/\//i.test(raw)?raw.replace(/\(/g,"%28").replace(/\)/g,"%29").replace(/</g,"%3C").replace(/>/g,"%3E"):"";
+ return [title,quote,url&&`[${(title||url).replace(/\[/g,"(").replace(/\]/g,")")}](${url})`].filter(Boolean).join("\n\n")};
 // 처음: 접은 상태를 되살리고, 글 칸 도우미의 단추 줄을 만들게 한 뒤(가짜 focusin) 위 막대로 옮긴다. 마우스 기기에서는 글 끝에 커서를 둔다
 (()=>{const f=typeof document.querySelector==="function"&&document.querySelector("form.ned");if(!f)return;let on=true;try{on=localStorage.getItem(NSIDE)!=="0"}catch{}
  f.classList.toggle("shut",!on);f.querySelector(".ninfo").setAttribute("aria-expanded",String(nopen(f)));const ta=f.querySelector("textarea");
- ta.dispatchEvent(new Event("focusin",{bubbles:true}));nsync(f);if(!coarse()){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}})();
+ ta.dispatchEvent(new Event("focusin",{bubbles:true}));nsync(f);
+ // 담은 글은 쓰던 글 뒤에 잇고, input 으로 알려 기기 보관(edit.js)과 위 막대 제목이 따라오게 한다(# 을 지운 뒤 새로고침해도 남는다)
+ const c=f.dataset.id?"":clip();if(c){const was=ta.value.replace(/\s+$/,"");ta.value=was?was+"\n\n"+c:c;ta.dispatchEvent(new Event("input",{bubbles:true}))}
+if(!coarse()){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}})();
 })();

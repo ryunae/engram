@@ -109,7 +109,7 @@ A token is made per bot label with a set of scopes, and the bot passes it throug
 engram-token --config config/engram.toml --new mybot --scope read,work --out <file>
 ```
 
-- Scopes are `read`, `work`, `write`, `owner`, `ledger`, `ledger_inbox` and `ledger_owner`. The owner scope is issued only to the configured `owner_actor`.
+- Scopes are `read`, `work`, `write`, `owner`, `ledger`, `ledger_inbox`, `ledger_owner` and `remote`. The owner scope is issued only to the configured `owner_actor`.
 - When a token is present, the API takes the actor and scopes from the token, not from the request body.
 - With `engram_require_token = true`, a write without a token is 401 `token_required`.
 - A module can define its own scope for its routes. A bot that only files statement lines for the ledger gets `ledger_inbox` alone: it can add inbox rows and can neither read the ledger nor create drafts. A bot the owner trusts with bookkeeping gets `ledger_owner`: it accepts inbox rows, posts, sets opening balances and locks months under its own name; voids, unlocks and migrations stay with the owner.
@@ -150,7 +150,7 @@ Not yet:
 |---|---|
 | `crates/engram-api` | The HTTP API |
 | `crates/engram-cli` | The CLI client that bots call |
-| `crates/engram-mcp` | Read-only stdio MCP server |
+| `crates/engram-mcp` | Read-only MCP server: stdio (`engram-mcp`) and the optional remote door (`engram-mcp-http`) |
 | `crates/engram-statuspage` | The screens (a client of the API, no database access) |
 | `crates/engram-models` | Model server for embedding and reranking (MLX, macOS only) |
 | `crates/engram-ops` | Operations tools: migrations, backup pruning, restore check, `check-boundary`, `check-tests` |
@@ -329,6 +329,7 @@ Procedures are skills. A bot that attaches a skill uses the same contract as eve
 | `skills/engram-record` | Source documents, items, project rows |
 | `skills/engram-capture` | The single capture API, saved immediately |
 | `skills/engram-triage` | The evening questions |
+| `skills/engram-research` | Research notes that keep their sources |
 | `skills/engram-calendar` | Reconciling with a calendar (contract only so far) |
 | `skills/engram-cli` | Viewing today and projects, capturing, changing |
 | `skills/engram-today` | How a bot asks about today, captures, and applies "number 2 is done" |
@@ -341,6 +342,8 @@ Procedures are skills. A bot that attaches a skill uses the same contract as eve
 The API accepts writes on 127.0.0.1 only. Requests sent by a page on another site through a browser are blocked with `403 bad_host` or `bad_origin`. Bots, the CLI, curl and screens opened on 127.0.0.1 pass. Any other accepted name, such as this Mac's name behind `tailscale serve`, must be listed in `engram_allowed_hosts`.
 
 Shared note links are the one public path. `engram-share` listens on 127.0.0.1, answers GET and HEAD for `/s/<token>` (a snapshot copy of one note) plus POST for a form link or a read link whose owner turned on the comment box (one row per request), and reads the database as a role that can call three functions and nothing else. Only the owner can create, re-export or revoke a link (`POST /share`, `POST /share/refresh`, `POST /share/revoke`), from the API or from the share panel on a note page. See README.ko.md for setup.
+
+`engram-mcp-http` is an optional read-only MCP door for remote clients (Streamable HTTP, tools search, get and status). It is off unless the config has an `[mcp]` block, listens on 127.0.0.1 only and belongs behind a 443 HTTPS entry (Cloudflare Tunnel, a reverse proxy and so on). It accepts one token of the `remote` scope, which can only `GET /find`, `/item` and `/health` and never sees items tagged `민감`. See README.ko.md for setup.
 
 ### Left as is on purpose
 
