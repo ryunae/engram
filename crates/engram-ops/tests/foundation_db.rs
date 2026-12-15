@@ -709,6 +709,25 @@ fn test_backlink_context(c: &Core, ck: &mut Checks) {
     );
 }
 
+fn test_backlink_day(c: &Core, ck: &mut Checks) {
+    let target = id(&o(c, "note", "날짜 대상", json!({"body": "[[날짜 나가는 글]]"})));
+    let dated = id(&o(c, "note", "날짜 있는 글", json!({"day": "2026-12-14", "body": "[[날짜 대상]]"})));
+    // 노트는 날짜를 주지 않으면 만든 날이 들어간다. 날짜 없는 항목은 할 일로 본다
+    let plain = id(&o(c, "task", "날짜 없는 일", json!({"body": "[[날짜 대상]]"})));
+    o(c, "note", "날짜 나가는 글", json!({"day": "2026-12-13"}));
+    let got = c.call(&format!("select core.links_of({target})"));
+    let of = |from: i64| got["in"].as_array().unwrap().iter().find(|x| x["item"]["id"] == json!(from)).cloned().unwrap_or(Value::Null);
+    ck.check_d(
+        "test_backlink_day: 들어오는 연결에 상대 항목의 날짜(day). 날짜 없는 항목과 나가는 연결에는 칸이 없음",
+        of(dated)["day"] == json!("2026-12-14")
+            && of(plain).is_object()
+            && of(plain).get("day").is_none()
+            && got["out"].as_array().unwrap().len() == 1
+            && got["out"].as_array().unwrap().iter().all(|x| x.get("day").is_none()),
+        &got,
+    );
+}
+
 fn test_backlink_blocks(c: &Core, ck: &mut Checks) {
     let target = id(&o(c, "note", "블록 대상", json!({})));
     let body = "앞 글\n\n# 머리 [[블록 대상]]\n첫 문단 한 줄\n둘째 줄 [[블록 대상]] 있음\n\n- 위 항목 [[블록 대상]]\n  - 아래 [[블록 대상]]\n    - 더 아래\n- 다른 항목\n\n\
@@ -1632,6 +1651,7 @@ fn foundation_db() {
         ("test_archived_project_keeps_items_in_day_view", test_archived_project_keeps_items_in_day_view),
         ("test_links_of_both_directions", test_links_of_both_directions),
         ("test_backlink_context", test_backlink_context),
+        ("test_backlink_day", test_backlink_day),
         ("test_backlink_blocks", test_backlink_blocks),
         ("test_backlink_block_edges", test_backlink_block_edges),
         ("test_today_renders_with_projects", test_today_renders_with_projects),
