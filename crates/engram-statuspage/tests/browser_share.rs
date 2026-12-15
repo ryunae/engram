@@ -444,6 +444,115 @@ fn form_link_collects_rows_under_the_note() {
     }
 }
 
+/// 받은 줄 CSV 내려받기(2026-12-15). 받은 줄 함의 「CSV 내려받기」는 노트 표의 줄과 받은 줄을 파일 하나로 내고, 줄을 고르면 그 줄만 낸다.
+/// 파일은 UTF-8 BOM 으로 시작하고, = + - @ 로 시작하는 칸은 ' 를 붙여 수식으로 돌지 않는다(숫자는 그대로). 공유 칸 목록의 받는 링크 줄에서도 받는다.
+/// 실제 화면의 정책(CSP) 아래에서 Chrome 이 받은 파일을 읽어 본다. 폭 390(폰)과 1280 에서 가로로 넘치지 않고 단추가 화면 안에 있다.
+#[test]
+fn received_rows_download_as_csv() {
+    let body = "모임 안내\n\n| 이름 | 참석 | 한마디 |\n| --- | --- | --- |\n| 김하나 | 참석 | 케이크 |";
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": body}));
+    let item = Web::start(board().set("/item?id=42", note).set("/links?id=42", no_links())).body("/item/42");
+    let mut c = Checks::new("browser_share.rs");
+    let mut b = common::browser();
+    const POLICY: &str =
+        "default-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+    const HEAD: &str = "\u{feff}\"이름\",\"참석\",\"한마디\",\"표에 넣음\"\r\n";
+    const TWO: &str = "\"'@이두리\",\"불참\",\"쉼표, \"\"따옴표\"\"\n둘째 줄\",\"아니오\"\r\n";
+    let all = format!(
+        "{HEAD}\"김하나\",\"참석\",\"케이크\",\"예\"\r\n\"홍길동\",\"참석\",\"'=1+1\",\"아니오\"\r\n{TWO}\"박셋\",\"-5\",\"'+82 10\",\"아니오\"\r\n"
+    );
+    for (view, at, touch) in [(View::new(390, 844).phone(), "390", true), (View::new(1280, 800), "1280", false)] {
+        let dir = b.dir().join(format!("csv-{at}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("회고 받은 줄.csv");
+        let link = json!({"id": 5, "item_id": 42, "kind": "form", "created_at": "2026-12-14T15:30:00+09:00",
+            "expires_at": "2026-12-21T15:30:00+09:00", "expired": false, "closed_at": null, "images": 0, "received": 3, "max_rows": 200, "pending": 3,
+            "url": "https://share.example:8443/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde",
+            "fields": [{"name": "이름", "format": "text"}, {"name": "참석", "format": "text"}, {"name": "한마디", "format": "longtext"}],
+            "rows": [
+                {"id": 1, "vals": ["홍길동", "참석", "=1+1"], "received_at": "2026-12-14T15:40:00+09:00"},
+                {"id": 2, "vals": ["@이두리", "불참", "쉼표, \"따옴표\"\n둘째 줄"], "received_at": "2026-12-14T15:41:00+09:00"},
+                {"id": 3, "vals": ["박셋", "-5", "+82 10"], "received_at": "2026-12-14T15:42:00+09:00"}]});
+        let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/item/42" => Answer::html(&item, POLICY),
+            "/share/act" if r.method == "POST" => {
+                let got = r.json();
+                sent.borrow_mut().push(got["op"].clone());
+                match got["op"].as_str().unwrap_or("") {
+                    "rows" | "list" => Answer::json(200, &json!({"ok": true, "list": [link], "public": true})),
+                    "types" => Answer::json(200, &json!({"ok": true, "list": []})),
+                    _ => Answer::json(400, &json!({"error": "bad_request"})),
+                }
+            }
+            _ => Answer::Abort,
+        });
+        p.call("Page.setDownloadBehavior", json!({"behavior": "allow", "downloadPath": dir.to_str().unwrap()}));
+        p.goto("https://engram.test/item/42");
+        p.wait_for("document.querySelectorAll('.ibx tbody tr').length === 3");
+        let mut a = Asserts::default();
+        // 받은 파일을 읽고 지운다(같은 이름으로 다시 받게)
+        let take = |p: &mut Page<'_>| {
+            p.until("CSV 파일", |p| {
+                p.idle(20);
+                file.exists()
+            });
+            let got = std::fs::read_to_string(&file).unwrap();
+            std::fs::remove_file(&file).unwrap();
+            got
+        };
+        let tap = |p: &mut Page<'_>, sel: &str| {
+            p.eval(&format!("document.querySelector('{sel}').scrollIntoView({{block: 'center'}})"));
+            p.click(sel);
+        };
+
+        // ── 함의 단추: 고른 줄이 없으면 노트 표의 줄 + 받은 줄 전부
+        a.eq(p.text(".ibx .icsv"), "CSV 내려받기".to_owned(), format!("{at}: 단추 이름"));
+        p.eval("document.querySelector('.ibx').scrollIntoView({block: 'center'})");
+        let look = p.eval(INBOX_LOOK);
+        a.eq(json!([look["wide"], look["inside"], look["reach"]]), json!([true, true, true]), format!("{at}: 받은 줄 함과 단추가 화면 안"));
+        a.eq(p.eval("document.documentElement.scrollWidth - innerWidth"), json!(0), format!("{at}: 가로 넘침 0"));
+        if touch {
+            a.ok(look["low"].as_i64().unwrap_or(0) >= 44, format!("{at}: 단추 44px 이상 {}", look["low"]));
+        }
+        shot(&mut p, &format!("csv-{at}-inbox"));
+        tap(&mut p, ".ibx .icsv");
+        a.eq(take(&mut p), all.clone(), format!("{at}: 노트 표의 줄과 받은 줄 전부, BOM, 수식 막기"));
+        a.eq(p.text(".ibx .said"), "4줄을 CSV 파일로 내려받았어요.".to_owned(), format!("{at}: 받은 줄 수를 알린다"));
+
+        // ── 줄을 고르면 그 줄만
+        tap(&mut p, ".ibx tr[data-row=\"2\"] input");
+        a.eq(p.text(".ibx .icsv"), "고른 1줄 CSV 내려받기".to_owned(), format!("{at}: 고르면 단추 이름이 바뀐다"));
+        a.eq(p.eval("document.documentElement.scrollWidth - innerWidth"), json!(0), format!("{at}: 긴 단추 이름에도 가로 넘침 0"));
+        tap(&mut p, ".ibx .icsv");
+        a.eq(take(&mut p), format!("{HEAD}{TWO}"), format!("{at}: 고른 줄만"));
+        a.eq(p.count(".ibx tbody tr"), 3, format!("{at}: 내려받아도 받은 줄은 함에 그대로"));
+
+        // ── 공유 칸 목록의 받는 링크 줄에서도 받는다(함이 사라진 끝난 링크에서 쓰는 길)
+        p.eval("scrollTo(0, 0)");
+        p.click("details.dmenu summary");
+        p.wait_shown("details.dmenu button.shr");
+        p.click("details.dmenu button.shr");
+        p.wait_shown(".panel.share .slist button.scsv");
+        let look = p.eval(LOOK);
+        a.eq(json!([look["wide"], look["inside"]]), json!([true, true]), format!("{at}: 공유 칸이 화면 안"));
+        a.eq(p.eval("document.documentElement.scrollWidth - innerWidth"), json!(0), format!("{at}: 공유 칸 가로 넘침 0"));
+        if touch {
+            a.ok(look["low"].as_i64().unwrap_or(0) >= 44, format!("{at}: 공유 칸 단추 44px 이상 {}", look["low"]));
+        }
+        shot(&mut p, &format!("csv-{at}-panel"));
+        tap(&mut p, ".panel.share .slist button.scsv");
+        a.eq(take(&mut p), all.clone(), format!("{at}: 목록 단추도 같은 파일"));
+        a.eq(p.text(".panel.share .said"), "4줄을 CSV 파일로 내려받았어요.".to_owned(), format!("{at}: 목록에서도 알린다"));
+        a.ok(
+            sent.borrow().iter().all(|op| op == "rows" || op == "list" || op == "types"),
+            format!("{at}: 읽기만 한다 {:?}", sent.borrow()),
+        );
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 받은 줄 CSV 내려받기"));
+    }
+}
+
 /// 바깥에서 여는 주소(share_public_url)가 설정에 없으면 받은 사람이 열 수 없는 링크라 만들지 않는다.
 /// 칸을 열면 「링크 만들기」가 눌리지 않고 왜 그런지 한 줄로 알린다.
 #[test]
