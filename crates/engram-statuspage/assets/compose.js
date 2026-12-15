@@ -516,7 +516,7 @@ document.addEventListener("pointerdown",e=>{ptr=e.pointerType||""},true);
 document.addEventListener("focusin",soon);document.addEventListener("focusout",()=>setTimeout(soon,0));
 document.addEventListener("input",e=>{if(field(e.target))soon()});
 if(view()){view().addEventListener("resize",soon);view().addEventListener("scroll",soon)}
-// 새 노트 편집기(/notes/new 의 form.ned, 2026-12-15). 위 막대에 단추를 모으고, 글 칸은 그 아래 화면을 다 쓰며 칸 안에서 스크롤한다.
+// 노트 편집기(/notes/new 와 /item/<id>/edit 의 form.ned, 2026-12-15). 있는 노트는 제목 칸이 옆 칸 맨 위에 있다. 위 막대에 단추를 모으고, 글 칸은 그 아래 화면을 다 쓰며 칸 안에서 스크롤한다.
 // 옆 칸: 태그(칩 + 입력), 날짜, 프로젝트, 목차(제목 줄을 뽑고 누르면 그 줄로). 넓은 화면은 「정보」 나 ⌘\ 로 접고 접은 상태를 기기에 기억한다. 폰(767px 이하)은 「정보」 가 아래 시트로 연다.
 // 저장과 쓰던 글 기기 보관은 edit.js(note, 쓰던 글 보관)가 한다. 여기서는 그 보관 시각을 위 막대에 보여 주기만 한다. Esc 는 뒤로(글은 기기에 남는다)
 const NSIDE="nside",nedOf=x=>x?.closest?.("form.ned")||null,narrow=()=>{try{return matchMedia("(max-width:767px)").matches}catch{return false}};
@@ -525,7 +525,7 @@ const nheads=v=>{const out=[];let o=0,on=null;for(const l of v.split("\n")){cons
  else if(!on){const m=/^(#{1,6})[ \t]+(.+?)[ \t#]*$/.exec(l);if(m)out.push({o,d:m[1].length,t:m[2]})}
  o+=l.length+1}return out};
 const nsync=f=>{const v=f.querySelector("textarea").value,hs=nheads(v),toc=f.querySelector(".ntoc"),key=hs.map(h=>h.d+h.t).join("\n");
- f.querySelector(".nttl").textContent=(v.split("\n").find(l=>l.trim())||"").replace(/^#+[ \t]*/,"").trim()||"새 노트";
+ const ti=f.querySelector("[name=title]");f.querySelector(".nttl").textContent=ti?ti.value.trim()||"제목 없음":(v.split("\n").find(l=>l.trim())||"").replace(/^#+[ \t]*/,"").trim()||"새 노트";
  if(toc.dataset.key!==key){toc.dataset.key=key;toc.replaceChildren(...hs.map((h,n)=>{const li=document.createElement("li"),b=document.createElement("button");b.type="button";b.dataset.n=n;b.textContent=h.t;li.className="d"+h.d;li.append(b);return li}))}};
 let nst=0;
 const nsaved=f=>{clearTimeout(nst);const s=f.querySelector(".nstate");s.textContent="쓰는 중";
@@ -540,7 +540,7 @@ const ntag=i=>{const box=nedOf(i).querySelector(".nts");for(const t of i.value.s
 const njump=(f,n)=>{const ta=f.querySelector("textarea"),h=nheads(ta.value)[n];if(!h)return;if(ta.hidden)f.querySelector(".pvb")?.click();if(narrow())ninfo(f,false);
  ta.focus({preventScroll:true});ta.setSelectionRange(h.o,h.o);const c=caret(ta,h.o);ta.scrollTop+=c.y-ta.getBoundingClientRect().top-c.lh};
 document.addEventListener("focusin",e=>{const f=field(e.target)&&nedOf(e.target),t=f&&f.querySelector(".ntools");if(t&&e.target.bar&&e.target.bar.parentNode!==t)t.append(e.target.bar)});
-document.addEventListener("input",e=>{const f=nedOf(e.target);if(f&&e.target.matches("textarea")){nsync(f);nsaved(f)}});
+document.addEventListener("input",e=>{const f=nedOf(e.target);if(f&&e.target.matches("textarea")){nsync(f);nsaved(f)}else if(f&&e.target.matches("[name=title]"))nsync(f)});
 document.addEventListener("change",e=>{if(e.target?.matches?.("form.ned .ntag"))ntag(e.target)});
 document.addEventListener("click",e=>{const f=nedOf(e.target);if(!f)return;if(e.target.closest(".ninfo"))return ninfo(f);if(e.target.closest(".nshut"))return ninfo(f,false);
  const b=e.target.closest(".ntoc button");if(b)njump(f,+b.dataset.n)});

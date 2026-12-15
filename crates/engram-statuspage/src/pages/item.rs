@@ -810,12 +810,18 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, r
     } else {
         format!("<h1>{}</h1>", es(it, "title")?)
     };
+    // 통째로 고칠 수 있는 노트는 한 화면 편집기(/item/<id>/edit)로도 연다. 본문을 눌러 그 자리에서 고치는 것은 그대로다
+    let full = if bits.as_ref().is_some_and(|b| !b.cell.is_empty()) && kind == "note" {
+        format!(r#"<a class="nedit" href="/item/{}/edit" title="한 화면 편집기로 고치기">편집기</a>"#, int_of(id)?)
+    } else {
+        String::new()
+    };
     let share = if shareable { share_panel(int_of(id)?) } else { String::new() };
     // 받은 줄 함: 받는 링크로 들어온 줄을 본문 아래에 바로 보인다. 줄은 주인 기기에서만 읽어 와 글자로 채운다(edit.js 의 inbox)
     let inbox =
         if shareable { format!(r#"<div class="inbox" id="inbox" data-item="{}" hidden></div>"#, int_of(id)?) } else { String::new() };
     Ok(format!(
-        r#"<div class="dochead">{heading}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}<div class="sheet doc">{doc}{inbox}{links}</div>"#
+        r#"<div class="dochead">{heading}{full}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}<div class="sheet doc">{doc}{inbox}{links}</div>"#
     ))
 }
 

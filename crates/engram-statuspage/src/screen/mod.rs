@@ -1214,6 +1214,35 @@ fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {
     Ok(Out::Page(Drawn { code: 200, title: s_of(title)?.to_owned(), body, refresh: false, edit, here, write: false }))
 }
 
+/// 있는 노트를 한 화면 편집기로 고치는 쪽(/item/<id>/edit). 본문을 통째로 고칠 수 있는 살아 있는 노트만 연다.
+/// 나머지(다른 종류, 쪽으로 나뉜 긴 글, 지운 노트)는 그 항목 화면으로 보낸다.
+fn note_edit_view(c: &Ctx<'_>, id: &str) -> R<Out> {
+    let get = c.get;
+    let (item, links) = (format!("/item?id={id}"), format!("/links?id={id}"));
+    let got = fetch_concurrently(jobs![
+        "item" => || get(&item),
+        "links" => || get(&links),
+        "projects" => || projects(get, &HOME_KINDS),
+        "tags" => || or_on_api(get("/tags"), Value::Null),
+    ])?;
+    let joined = joined_note(get, id, at(&got, "item")?)?;
+    let it = joined.as_ref().map_or_else(|| at(&got, "item"), Ok)?;
+    if !is(at(it, "kind")?, "note") || is(at(it, "status")?, "cancelled") || !pages::whole_body(it)? {
+        return Ok(Out::Moved(format!("/item/{id}")));
+    }
+    let choices = project_choices(get, it, at(&got, "projects")?)?;
+    let body = pages::note_edit(it, at(&got, "links")?, at(&got, "tags")?, &choices)?;
+    Ok(Out::Page(Drawn {
+        code: 200,
+        title: s_of(at(it, "title")?)?.to_owned(),
+        body,
+        refresh: false,
+        edit: true,
+        here: None,
+        write: false,
+    }))
+}
+
 /// 본문의 `[[이름]]` 을 누른 곳(`/open?name=`). DB 의 잇는 규칙(`core.name_find` exact)으로 찾아 하나면 그 항목,
 /// 없으면 그 이름으로 새 노트 칸(폴더 경로면 마지막 조각), 둘 이상이면 검색으로 보낸다. 없는 이름으로 같은 제목을 또 만들지 않게 한다.
 fn open_name(c: &Ctx<'_>, name: &str) -> R<Out> {
@@ -1523,6 +1552,9 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
                 owner,
             )?,
         );
+    }
+    if let Some(id) = path.strip_suffix("/edit").and_then(|p| id_in(p, "/item/")) {
+        return note_edit_view(c, id);
     }
     if let Some(id) = id_in(path, "/item/") {
         return item_view(c, id);

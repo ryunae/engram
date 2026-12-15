@@ -330,27 +330,100 @@ fn note_line(tag: Option<&str>) -> String {
 /// 편집기 옆 칸에 미리 넣어 두는 태그 이름 수(자동 완성).
 const SIDE_TAGS: usize = 300;
 
-/// 새 노트 편집기(/notes/new, 2026-12-15). 위 막대(뒤로, 저장 상태, 미리보기·그림·파일, 남기기), 화면 높이를 다 쓰는 글 칸,
-/// 옆 칸(태그·날짜·프로젝트·목차)이다. 저장은 목록의 남기기와 같은 길(edit.js 의 note)이고, 글 칸 도우미와 옆 칸 움직임은 compose.js 가 붙인다.
-/// `tags` 는 주소의 `?tag=` 들(없으면 메모), `known` 은 `/tags` 가 준 태그 목록(읽지 못했으면 Null), `choices` 는 프로젝트 목록이다.
-pub fn note_new(tags: &[String], known: &Value, choices: &Value, today: Date) -> R<String> {
-    let mut types: Vec<&str> = NOTE_CHIPS.to_vec();
-    types.extend(tags.iter().map(String::as_str).filter(|t| !NOTE_CHIPS.contains(t)));
-    let on: Vec<&str> = if tags.is_empty() { vec![NOTE_CHIPS[0]] } else { tags.iter().map(String::as_str).collect() };
+/// 편집기 옆 칸의 태그 자동 완성 목록. `known` 은 `/tags` 가 준 태그 목록(읽지 못했으면 Null).
+fn tag_names(known: &Value) -> R<String> {
     let mut names = String::new();
     if let Value::Dict(_) = known {
         for t in items(at(known, "tags")?)?.iter().take(SIDE_TAGS) {
             names += &format!(r#"<option value="{}">"#, es(t, "tag")?);
         }
     }
+    Ok(names)
+}
+
+/// 편집기 한 벌에 채울 것. `open` 은 `<form …>` 여는 글, `area` 는 글 칸, `rows` 는 옆 칸 맨 위(제목 칸)와 맨 아래(연결)에 더할 줄.
+struct Ned<'a> {
+    open: String,
+    area: String,
+    back: String,
+    title: String,
+    send: &'a str,
+    top: String,
+    chips: String,
+    names: String,
+    day: String,
+    options: String,
+    bottom: String,
+}
+
+/// 편집기(form.ned, 2026-12-15). 위 막대(뒤로, 제목, 저장 상태, 미리보기·그림·파일, 정보, 저장 단추), 화면 높이를 다 쓰는 글 칸,
+/// 옆 칸(태그·날짜·프로젝트·목차)이다. 글 칸 도우미와 옆 칸 움직임은 compose.js 가 붙이고, 저장은 edit.js 가 한다.
+fn ned_form(n: Ned<'_>) -> String {
+    let Ned { open, area, back, title, send, top, chips, names, day, options, bottom } = n;
+    format!(
+        r##"{open}{area}<div class="nbar"><a class="nback" href="{back}"><svg class="i" aria-hidden="true"><use href="#i-chevron-left"/></svg>노트</a><h1 class="nttl">{title}</h1><span class="nstate m" role="status"></span><span class="ntools"></span><button type="button" class="ninfo" aria-controls="nside" aria-expanded="true">정보</button><button class="pri">{send}</button></div>{SAID}<aside class="nside" id="nside" aria-label="노트 정보">{top}<div class="nsec"><span class="m">태그</span><span class="nts">{chips}</span><input type="text" class="ntag" maxlength="60" list="ntags" autocomplete="off" placeholder="태그 더하기 | Enter" aria-label="태그 더하기"><datalist id="ntags">{names}</datalist></div><label class="nsec"><span class="m">날짜</span><input type="date" name="day" value="{day}"></label><label class="nsec"><span class="m">프로젝트</span><select name="project_id">{options}</select></label><div class="nsec"><span class="m">목차</span><ol class="ntoc"></ol></div>{bottom}<button type="button" class="nshut">닫기</button></aside></form>"##
+    )
+}
+
+/// 새 노트 편집기(/notes/new). 첫 줄이 제목이고, 저장은 목록의 남기기와 같은 길(edit.js 의 note)이다.
+/// `tags` 는 주소의 `?tag=` 들(없으면 메모), `known` 은 `/tags` 가 준 태그 목록, `choices` 는 프로젝트 목록이다.
+pub fn note_new(tags: &[String], known: &Value, choices: &Value, today: Date) -> R<String> {
+    let mut types: Vec<&str> = NOTE_CHIPS.to_vec();
+    types.extend(tags.iter().map(String::as_str).filter(|t| !NOTE_CHIPS.contains(t)));
+    let on: Vec<&str> = if tags.is_empty() { vec![NOTE_CHIPS[0]] } else { tags.iter().map(String::as_str).collect() };
     let home = Value::dict([("project_id", Value::Null)]);
-    Ok(format!(
-        r##"<form class="note ned fields" aria-label="새 노트"><textarea name="log" rows="12" maxlength="{}" placeholder="첫 줄이 제목 | [[ 로 연결 | / 로 명령 | Cmd+Enter 남기기" aria-label="노트"></textarea><div class="nbar"><a class="nback" href="/notes"><svg class="i" aria-hidden="true"><use href="#i-chevron-left"/></svg>노트</a><h1 class="nttl">새 노트</h1><span class="nstate m" role="status"></span><span class="ntools"></span><button type="button" class="ninfo" aria-controls="nside" aria-expanded="true">정보</button><button class="pri">남기기</button></div>{SAID}<aside class="nside" id="nside" aria-label="노트 정보"><div class="nsec"><span class="m">태그</span><span class="nts">{}</span><input type="text" class="ntag" maxlength="60" list="ntags" autocomplete="off" placeholder="태그 더하기 | Enter" aria-label="태그 더하기"><datalist id="ntags">{names}</datalist></div><label class="nsec"><span class="m">날짜</span><input type="date" name="day" value="{}"></label><label class="nsec"><span class="m">프로젝트</span><select name="project_id">{}</select></label><div class="nsec"><span class="m">목차</span><ol class="ntoc"></ol></div><button type="button" class="nshut">닫기</button></aside></form>"##,
-        crate::edits::NOTE_MAX,
-        tag_chips(&types, &on),
-        today.iso(),
-        project_options(&home, choices)?
-    ))
+    Ok(ned_form(Ned {
+        open: r#"<form class="note ned fields" aria-label="새 노트">"#.to_owned(),
+        area: format!(
+            r#"<textarea name="log" rows="12" maxlength="{}" placeholder="첫 줄이 제목 | [[ 로 연결 | / 로 명령 | Cmd+Enter 남기기" aria-label="노트"></textarea>"#,
+            crate::edits::NOTE_MAX
+        ),
+        back: "/notes".to_owned(),
+        title: "새 노트".to_owned(),
+        send: "남기기",
+        top: String::new(),
+        chips: tag_chips(&types, &on),
+        names: tag_names(known)?,
+        day: today.iso(),
+        options: project_options(&home, choices)?,
+        bottom: String::new(),
+    }))
+}
+
+/// 있는 노트를 같은 편집기로 고친다(/item/<id>/edit, 2026-12-15). 글 칸은 본문이고 제목은 옆 칸 맨 위에 있다.
+/// 바뀐 칸만 본문 고치기(iset)로 보낸다(edit.js 의 nsave). 그사이 다른 곳에서 바뀌었으면 저장하지 않고 알린다.
+/// 옆 칸 끝에는 이 노트의 연결(`/links`, 날짜 포함)이 온다. `it` 은 본문이 통째로 든 노트여야 한다(`whole_body`).
+pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value) -> R<String> {
+    let id = id_of(it, "id")?;
+    let have: Vec<&str> = items(at(it, "tags")?)?.iter().map(s_of).collect::<R<_>>()?;
+    let mut types: Vec<&str> = NOTE_CHIPS.to_vec();
+    types.extend(have.iter().copied().filter(|t| !NOTE_CHIPS.contains(t)));
+    let linked = shown_links(links, &[])?;
+    Ok(ned_form(Ned {
+        open: format!(r#"<form class="note ned fields" data-id="{id}" data-version="{}" aria-label="노트 고치기">"#, id_of(it, "version")?),
+        area: format!(
+            r#"<textarea name="body" rows="12" maxlength="{}" placeholder="여기에 쓰기 시작 | [[ 로 연결 | / 로 명령 | Cmd+Enter 저장" aria-label="본문">{}</textarea>"#,
+            crate::edits::NOTE_MAX,
+            // 글 칸의 첫 줄바꿈은 브라우저가 버린다. 하나 더 넣어 본문 맨 앞 빈 줄을 지킨다
+            format_args!("\n{}", es_or(at(it, "body")?)?)
+        ),
+        back: format!("/item/{id}"),
+        title: es(it, "title")?,
+        send: "저장",
+        top: format!(
+            r#"<label class="nsec"><span class="m">제목</span><input type="text" name="title" maxlength="200" required value="{}"></label>"#,
+            es(it, "title")?
+        ),
+        chips: tag_chips(&types, &have),
+        names: tag_names(known)?,
+        day: es_or(at(it, "day")?)?,
+        options: project_options(it, choices)?,
+        bottom: format!(
+            r#"<div class="nsec nlinks"><span class="m">연결 {}</span>{}</div>"#,
+            linked.len(),
+            listed(&linked, |xa| link_li(xa.0, xa.1), "연결이 없어요")?
+        ),
+    }))
 }
 
 #[cfg(test)]

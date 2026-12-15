@@ -1,4 +1,4 @@
-//! 새 노트 편집기(/notes/new)와 노트 목록 위 한 줄 입력(2026-12-15).
+//! 노트 편집기(/notes/new, /item/<id>/edit)와 노트 목록 위 한 줄 입력(2026-12-15).
 //! 목록의 한 줄 입력은 Enter 로 바로 남기고, 「편집기」 는 쓰던 글과 고른 태그를 들고 편집기로 간다.
 //! 편집기는 메뉴 없이 화면을 다 쓰고 위 막대에 단추를 모으고(글 칸과 겹치지 않는다) 글 칸이 그 아래 화면을 다 쓴다. 옆 칸(태그·날짜·프로젝트·목차)은
 //! 넓은 화면에서 접고 펴며 접은 상태를 기억하고, 폰에서는 「정보」 로 여는 아래 시트다. 쓰던 글은 기기에 남아 다시 열면 되살아난다.
@@ -8,6 +8,7 @@ mod common;
 use std::cell::RefCell;
 
 use common::board::*;
+use common::with;
 use engram_testkit::browser::{Answer, Asserts, Page, Req, View};
 use engram_testkit::{Checks, Value, json};
 
@@ -230,5 +231,156 @@ fn note_editor_fills_the_screen_and_the_list_has_one_line() {
         p.eval("localStorage.clear()");
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
         a.check(&mut c, format!("{at}: 노트 편집기와 한 줄 입력"));
+    }
+}
+
+/// 있는 노트도 같은 편집기로 고친다(/item/<id>/edit, 2026-12-15). 글 칸은 본문, 제목은 옆 칸 맨 위이고 옆 칸 끝에 연결이 있다.
+/// 바뀐 칸만 본문 고치기로 보내고 저장되면 노트 화면으로 간다. 그사이 다른 곳에서 바뀌었으면 저장하지 않고 알린 뒤, 다시 누르면 새 판으로 저장한다.
+#[test]
+fn existing_note_opens_in_the_same_editor() {
+    let body = "첫 문단\n\n## 첫 절\n내용";
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": body, "version": 3, "day": "2026-10-27"}));
+    let links = json!({"out": [], "in": [{"id": 9, "kind": "mention", "label": "언급됨", "props": {}, "day": "2026-12-04", "item": {"id": 7, "kind": "note", "title": "부른 노트", "status": "active"}}]});
+    let known =
+        json!({"aliases": [], "ops": [], "tags": [{"tag": "독서", "n": 2, "notes": 2, "tasks": 0, "events": 0, "protected": false}]});
+    let w = Web::start(board().set("/item?id=42", note).set("/links?id=42", links).set("/tags", known));
+    let (view, editor) = (w.body("/item/42"), w.body("/item/42/edit"));
+    let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+    let mut c = Checks::new("browser_note_editor.rs");
+    let mut b = common::browser();
+    for (size, at) in [(View::new(1440, 900), "1440"), (View::new(390, 844).phone(), "390")] {
+        sent.borrow_mut().clear();
+        let mut p = b.page(size, |r: &Req| match r.pathname() {
+            "/item/42" => Answer::html(&view, ""),
+            "/item/42/edit" => Answer::html(&editor, ""),
+            "/preview" if r.method == "POST" => Answer::json(200, &json!({"html": "<p>첫 문단</p><h2>첫 절</h2>"})),
+            "/edit" if r.method == "POST" => {
+                sent.borrow_mut().push(r.json());
+                // 첫 저장은 그사이 다른 곳에서 바뀐 것으로 답한다(판 4). 둘째는 받는다
+                if sent.borrow().len() == 1 {
+                    Answer::json(
+                        409,
+                        &json!({"error": "version_conflict", "item": {"id": 42, "version": 4, "title": "회고", "body": "남이 고친 글"}}),
+                    )
+                } else {
+                    Answer::json(200, &json!({"ok": true, "item": {"id": 42, "version": 5}}))
+                }
+            }
+            "/edit" => Answer::json(200, &json!({"ok": true})),
+            _ => Answer::Abort,
+        });
+        let mut a = Asserts::default();
+
+        // 노트 화면의 「편집기」 가 이 편집기를 연다
+        p.goto("https://engram.test/item/42");
+        p.wait_shown(".dochead a.nedit");
+        a.ok(p.eval("(() => { const r = document.querySelector('.dochead a.nedit').getBoundingClientRect(); return r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()") == json!(true), format!("{at}: 노트 화면이 넘치지 않는다"));
+        p.click(".dochead a.nedit");
+        p.wait_shown("form.ned .ntools .pvb");
+        a.eq(p.eval("location.pathname"), json!("/item/42/edit"), format!("{at}: 「편집기」 가 편집기를 연다"));
+        a.eq(
+            p.eval("(() => { const f = document.querySelector('form.ned'), g = n => f.querySelector(`[name=${n}]`).value; return [g('body'), g('title'), g('day'), f.querySelector('.nttl').textContent, [...f.querySelectorAll('button.nt[aria-pressed=true]')].map(b => b.dataset.tag)]; })()"),
+            json!([body, "회고", "2026-10-27", "회고", ["회고"]]),
+            format!("{at}: 본문·제목·날짜·태그가 채워져 있다"),
+        );
+        a.eq(p.eval("[document.querySelector('form.ned .nlinks').textContent.includes('부른 노트'), document.querySelector('form.ned .nlinks').textContent.includes('12/4'), [...document.querySelectorAll('form.ned .ntoc button')].map(b => b.textContent)]"), json!([true, true, ["첫 절"]]), format!("{at}: 옆 칸에 연결(날짜 포함)과 목차"));
+
+        // 모양: 새 노트 편집기와 같다
+        for mode in ["쓰는 중", "미리보기"] {
+            if mode == "미리보기" {
+                p.click("form.ned .pvb");
+                p.wait_for("!document.querySelector('form.ned .pv').hidden");
+            }
+            let v = p.eval(LOOK);
+            let what = format!("{at} {mode}");
+            a.eq(
+                json!([v["over"].clone(), v["each"].clone(), v["sideHit"].clone(), v["out"].clone()]),
+                json!([[], false, false, 0]),
+                format!("{what}: 단추와 글 칸이 안 겹치고 밀린 요소 없음 (단추 {})", v["names"]),
+            );
+            a.eq(v["inbar"].clone(), json!(true), format!("{what}: 단추는 모두 위 막대 안"));
+            a.ok(
+                v["page"].as_i64() <= v["w"].as_i64() && v["tall"].as_i64() <= v["h"].as_i64(),
+                format!("{what}: 쪽이 넘치지 않는다 {}x{} <= {}x{}", v["page"], v["tall"], v["w"], v["h"]),
+            );
+            a.eq(
+                json!([v["top"].clone(), v["fills"].clone(), v["cover"].clone()]),
+                json!([0, 0, true]),
+                format!("{what}: 편집기가 화면을 다 쓴다"),
+            );
+            shot(&mut p, &format!("edit-{at}-{mode}"));
+        }
+        p.click("form.ned .pvb");
+        p.wait_for("!document.querySelector('form.ned textarea').hidden");
+
+        // 고치기: 본문에 한 줄 더하고, 옆 칸에서 제목·태그·프로젝트를 바꾼다
+        p.click("form.ned textarea");
+        p.type_text(" 덧붙임");
+        p.wait_for("/^임시 저장 \\d\\d:\\d\\d$/.test(document.querySelector('form.ned .nstate').textContent)");
+        a.ok(
+            p.eval("JSON.parse(localStorage.getItem('engram:draft:note:/item/42/edit')).v") == json!(format!("{body} 덧붙임")),
+            format!("{at}: 쓰던 글은 노트 번호별 자리에 남는다"),
+        );
+        if at == "390" {
+            p.tap("form.ned .ninfo");
+            p.wait_shown("form.ned .nside");
+            shot(&mut p, &format!("edit-{at}-시트"));
+        }
+        p.eval("(() => { const f = document.querySelector('form.ned'), t = f.querySelector('[name=title]'); t.value = '고친 제목'; t.dispatchEvent(new Event('input', {bubbles: true})); f.querySelector('[name=project_id]').value = '10'; })()");
+        a.eq(p.text("form.ned .nttl"), "고친 제목".to_owned(), format!("{at}: 제목 칸을 고치면 위 막대 제목도 바뀐다"));
+        p.click("form.ned .ntag");
+        p.type_text("독서");
+        p.press("Enter");
+        if at == "390" {
+            p.tap("form.ned .nshut");
+        }
+
+        // 버전 충돌: 저장하지 않고 알리고, 쓴 글은 그대로 둔다
+        p.click("form.ned .nbar button.pri");
+        p.wait_for("document.querySelector('form.ned .said').textContent !== ''");
+        a.eq(json!(sent.borrow()[0]), json!({"op": "iset", "id": 42, "version": 3, "title": "고친 제목", "body": format!("{body} 덧붙임"), "project_id": 10, "tag_list": ["회고", "독서"]}), format!("{at}: 바뀐 칸만 보낸다(날짜는 안 바꿨다)"));
+        a.ok(p.text("form.ned .said").starts_with("다른 곳에서 먼저 바뀌었어요."), format!("{at}: 버전 충돌을 알린다"));
+        a.eq(
+            json!([p.eval("location.pathname"), json!(p.value("form.ned textarea"))]),
+            json!(["/item/42/edit", format!("{body} 덧붙임")]),
+            format!("{at}: 충돌이면 떠나지 않고 쓴 글이 남는다"),
+        );
+        let v = p.eval(LOOK);
+        a.eq(
+            json!([v["over"].clone(), v["out"].clone(), json!(v["page"].as_i64() <= v["w"].as_i64())]),
+            json!([[], 0, true]),
+            format!("{at}: 안내가 떠도 단추와 글 칸이 안 겹치고 넘치지 않는다"),
+        );
+        shot(&mut p, &format!("edit-{at}-충돌"));
+
+        // 확인하고 다시 누르면 새 판으로 저장하고 노트 화면으로 간다
+        p.click("form.ned textarea");
+        p.press("Meta+Enter");
+        p.wait_for("location.pathname === '/item/42'");
+        a.eq(
+            json!([sent.borrow()[1]["version"], sent.borrow()[1]["title"]]),
+            json!([4, "고친 제목"]),
+            format!("{at}: 다시 누르면 새 판으로 보낸다"),
+        );
+        a.eq(
+            p.eval("localStorage.getItem('engram:draft:note:/item/42/edit')"),
+            Value::Null,
+            format!("{at}: 저장하면 쓰던 글 보관을 지운다"),
+        );
+
+        // 바꾼 것이 없으면 보내지 않고 돌아간다. Esc 는 뒤로
+        p.goto("https://engram.test/item/42/edit");
+        p.wait_shown("form.ned .ntools .pvb");
+        p.click("form.ned .nbar button.pri");
+        p.wait_for("location.pathname === '/item/42'");
+        a.eq(json!(sent.borrow().len()), json!(2), format!("{at}: 바꾼 것이 없으면 보내지 않는다"));
+        p.goto("https://engram.test/item/42/edit");
+        p.wait_shown("form.ned .ntools .pvb");
+        p.click("form.ned textarea");
+        p.press("Escape");
+        p.wait_for("location.pathname === '/item/42'");
+        p.eval("localStorage.clear()");
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 있는 노트 편집기"));
     }
 }
