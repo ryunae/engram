@@ -1096,9 +1096,9 @@ to{opacity:0;transform:translateX(var(--shift))}
 }
 @media (min-width:1200px){
 .nlt{display:inline-flex}
-.nlt,.rlt{align-items:center;flex:none;height:var(--ctl);padding:0 var(--sp-2);border:0;border-radius:var(--r-m);background:none;color:var(--text-2);font:inherit;font-size:var(--fs-s);cursor:pointer}
-.nlt[aria-pressed=true]{background:var(--fill-1);color:var(--text-1)}
-@media (hover:hover){:is(.nlt,.rlt):hover{background:var(--fill-1);color:var(--text-1)}}
+.nlt,.rlt,.npt{align-items:center;flex:none;height:var(--ctl);padding:0 var(--sp-2);border:0;border-radius:var(--r-m);background:none;color:var(--text-2);font:inherit;font-size:var(--fs-s);cursor:pointer}
+:is(.nlt,.npt)[aria-pressed=true]{background:var(--fill-1);color:var(--text-1)}
+@media (hover:hover){:is(.nlt,.rlt,.npt):hover{background:var(--fill-1);color:var(--text-1)}}
 body.nl .nlist{display:block;flex:none;box-sizing:border-box;width:280px;height:100vh;height:100dvh;position:sticky;top:0;overflow-y:auto;padding:var(--sp-5) var(--sp-2) var(--sp-6);border-right:1px solid var(--line-1)}
 .nlist .nall{display:flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-3);color:var(--text-2);font-size:var(--fs-s);text-decoration:none}
 @media (hover:hover){.nlist .nall:hover{color:var(--text-1)}}
@@ -1501,3 +1501,17 @@ form.tact label{display:grid;gap:var(--sp-1);flex:1 1 12em;min-width:0;font-size
 form.tact label.tchk{display:flex;align-items:center;gap:var(--sp-2);flex:1 1 100%;min-height:var(--ctl)}
 form.tact :is(input:not([type=checkbox]),select){width:100%;min-width:0}
 form.tact .said{flex:1 1 100%;margin:0}
+/* 노트 목록 미리 읽기(aside.npane, 2026-12-15, edit.js): 1800px 이상의 /notes 는 왼쪽 목록(420px) + 오른쪽에 고른 노트. 칸은 화면 끝까지 쓰고 글은 그 가운데 읽는 폭(680px)이다. 「미리 읽기」 를 끄거나 그보다 좁으면 예전 한 칸 그대로다 */
+.npane,.npt{display:none}
+@media screen and (min-width:1800px){
+.npt{display:inline-flex;margin-left:auto}
+body.np main{flex:0 0 calc(420px + 2*var(--sp-6));box-sizing:border-box;max-width:none;margin-inline:0}
+body.np .npane{display:block;flex:1;min-width:0;box-sizing:border-box;height:100vh;height:100dvh;position:sticky;top:0;overflow-y:auto;padding:var(--sp-5) var(--sp-6) 48px;border-left:1px solid var(--line-2);word-break:keep-all;overflow-wrap:anywhere}
+.npane>*{max-width:680px;margin-inline:auto}
+.npane[aria-busy]{opacity:var(--off)}
+.nph{display:flex;align-items:flex-start;gap:var(--sp-2);margin-bottom:var(--sp-3)}
+.nph>h2{flex:1 1 auto;min-width:0;margin:var(--sp-1) 0 0;font-size:var(--fs-xl)}
+.npfull{flex:none;display:inline-flex;align-items:center;min-height:var(--ctl);margin-top:var(--sp-1);padding:0 var(--sp-2);border-radius:var(--r-m);color:var(--text-2);font-size:var(--fs-s);text-decoration:none}
+@media (hover:hover){.npfull:hover{background:var(--fill-2);color:var(--text-1)}}
+body.np main ul.log>li:has(a[aria-current]){background:var(--fill-1);border-radius:var(--r-m)}
+}

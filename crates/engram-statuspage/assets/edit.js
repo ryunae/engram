@@ -776,6 +776,32 @@ flip=()=>{try{localStorage.setItem("nside",shut()?"1":"0")}catch{}paint()};
 document.addEventListener("click",e=>{if(e.target?.closest?.(".rlt"))flip()});
 document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing&&document.querySelector("main .rail")){e.preventDefault();flip()}});
 document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
+// 노트 목록 미리 읽기(2026-12-15): 아주 넓은 화면(1800px 이상)의 /notes 에서 노트를 누르면 쪽을 옮기지 않고 목록 옆 칸(aside.npane)에 그 노트를 펼쳐 읽는다.
+// 읽기만 한다(노트 화면을 받아 그린 본문만 옮긴다). 두 번 누르거나 칸의 「한 장으로」 로 한 장 화면에 간다. 「미리 읽기」 단추나 ⌘\ 로 끄면 예전처럼 누를 때 쪽을 옮기고, 끈 것은 기기에 남는다(npane).
+(()=>{try{if(location.pathname!=="/notes"||typeof matchMedia!=="function"||typeof DOMParser!=="function")return;
+const W=matchMedia("(min-width:1800px)"),off=()=>{try{return localStorage.getItem("npane")==="0"}catch{return false}},on=()=>W.matches&&!off(),
+el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x},
+idOf=a=>(/^\/item\/(\d{1,18})$/.exec(a?.getAttribute("href")||"")||[])[1];
+let pane=null,cur=null,seq=0;
+const mark=()=>{for(const a of document.querySelectorAll("main ul.log a"))if(cur&&idOf(a)===cur)a.setAttribute("aria-current","true");else a.removeAttribute("aria-current")},
+show=async id=>{cur=id;mark();const n=++seq;pane.setAttribute("aria-busy","true");let doc=null;
+ try{const r=await fetch("/item/"+id,{headers:{Accept:"text/html"}});if(r.ok)doc=new DOMParser().parseFromString(await r.text(),"text/html")}catch{}
+ if(n!==seq||!pane)return;pane.removeAttribute("aria-busy");
+ const h=el("div","nph"),full=el("a","npfull","한 장으로"),md=el("div","md"),src=doc?.querySelector(".sheet.doc .md");
+ full.href="/item/"+id;full.title="한 장 화면으로 열기";h.append(el("h2",null,doc?.querySelector(".dochead h1")?.textContent||"열지 못했어요"),full);
+ if(src&&!src.matches(".empty"))md.append(...document.importNode(src,true).childNodes);else md.append(el("p","m",doc?"본문이 없어요":"잠시 뒤 다시 눌러 주세요"));
+ for(const i of md.querySelectorAll("input,button"))i.disabled=true;
+ pane.replaceChildren(h,md,...(doc?.querySelector("p.turn")?[el("p","m","긴 글이에요. 한 장 화면에서 이어 읽어요")]:[]));pane.scrollTop=0},
+paint=()=>{const use=on(),h=document.querySelector("main .head");document.body.classList.toggle("np",use);let b=document.querySelector(".npt");
+ if(h&&!b){b=el("button","npt","미리 읽기");b.setAttribute("type","button");h.append(b)}if(b)b.setAttribute("aria-pressed",String(!off()));
+ if(!use){pane?.remove();pane=null;cur=null;return mark()}
+ if(!pane){pane=el("aside","npane");pane.setAttribute("aria-label","노트 읽기");document.querySelector("main").after(pane)}
+ if(cur)return mark();const a=[...document.querySelectorAll("main ul.log a")].find(idOf);if(a)show(idOf(a));else pane.replaceChildren(el("p","m","노트를 고르면 여기에서 읽어요"))},
+flip=()=>{try{localStorage.setItem("npane",off()?"1":"0")}catch{}paint()};
+document.addEventListener("click",e=>{if(e.target?.closest?.(".npt"))return flip();if(!on()||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+ const a=e.target?.closest?.("main ul.log a"),id=idOf(a);if(!id)return;e.preventDefault();if(e.detail>1)location.href=a.href;else show(id)});
+document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing){e.preventDefault();flip()}});
+document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);paint()}catch{}})();
 // 줄 아래 펼치는 칸(.panel)의 닫기와 복사 줄(.copyrow), 노트 공유 칸(.share). 공유는 /share/act 로 보낸다(주인 기기만, 서버가 막는다)
 // 받는 링크(2026-12-14): 종류를 「받는 링크」로 고르면 칸 정의(.sform)가 열리고 노트 첫 표의 머리 줄로 채운다. 받은 줄은 본문 아래 .inbox 에
 // 표로 보인다. 바깥 사람이 쓴 글이라 textContent 로만 넣는다. 「표에 넣기」가 끝나면 화면을 다시 읽어 노트의 표를 새로 그린다
