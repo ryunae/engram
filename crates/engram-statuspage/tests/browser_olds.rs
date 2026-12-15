@@ -141,7 +141,7 @@ fn old_version_is_compared_with_now() {
         p.click(".olds .seg a:not(.on)");
         p.wait_shown(".ocmp .cpiece");
         let got = p.eval(
-            r#"(() => { const s = document.querySelector('.sheet.olds'), card = s.querySelector(':scope > .card'), cmp = s.querySelector('.ocmp');
+            r#"(() => { const s = document.querySelector('.sheet.olds'), card = s.querySelector('.rail > .card'), cmp = s.querySelector('.ocmp');
   const sr = s.getBoundingClientRect(), cr = card.getBoundingClientRect(), mr = cmp.getBoundingClientRect();
   return {on: s.querySelector('.seg a.on').textContent, pieces: s.querySelectorAll('.cpiece').length,
     old: [...s.querySelectorAll('.cpiece .cold')].map(x => x.textContent), now: [...s.querySelectorAll('.cpiece .cnew')].map(x => x.textContent),

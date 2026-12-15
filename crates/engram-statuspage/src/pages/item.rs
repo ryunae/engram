@@ -788,9 +788,12 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, r
     let doc = match &bits {
         Some(b) => {
             let shown = if b.cell.is_empty() { read.to_owned() } else { format!(r#"<div class="docbody">{}</div>"#, b.cell) };
-            format!("{}{}{}{SAID}{}{toc}{shown}</form>", b.open, b.title, props(&b.rows), b.long)
+            format!("{}{}{SAID}{}{shown}{}</form>", b.open, b.title, b.long, rail(&(props(&b.rows) + toc + links)))
         }
-        None => props("") + toc + &if read.is_empty() { r#"<p class="m">본문이 없어요</p>"#.to_owned() } else { read.to_owned() },
+        None => {
+            (if read.is_empty() { r#"<p class="m">본문이 없어요</p>"#.to_owned() } else { read.to_owned() })
+                + &rail(&(props("") + toc + links))
+        }
     };
     // 옛 판은 본문이 바뀐 판의 목록이다. 누르면 그때 글을 보고 되돌릴 수 있다
     // 「인쇄」는 홈 화면 웹 앱처럼 브라우저 메뉴가 없는 곳에서도 종이·PDF 로 낼 수 있게 둔다(인쇄 모양은 print.css)
@@ -821,8 +824,14 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, r
     let inbox =
         if shareable { format!(r#"<div class="inbox" id="inbox" data-item="{}" hidden></div>"#, int_of(id)?) } else { String::new() };
     Ok(format!(
-        r#"<div class="dochead">{heading}{full}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}<div class="sheet doc">{doc}{inbox}{links}</div>"#
+        r#"<div class="dochead">{heading}{full}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}<div class="sheet doc">{doc}{inbox}</div>"#
     ))
+}
+
+/// 곁 칸(공용 `aside.rail`, 넓은 화면 2026-12-15). 1200px 부터 화면 오른쪽 끝에 붙은 칸이고(편집기 옆 칸과 같은 폭, 같은 접기),
+/// 그보다 좁으면 칸이 풀려 속성과 목차는 본문 위, 나머지는 본문 아래로 간다(page.css 의 `.rail`). 속성 칸의 입력이 고치는 폼에 들어 있어야 해서 폼 안 끝에 둔다.
+fn rail(inner: &str) -> String {
+    format!(r#"<aside class="rail" id="rail" aria-label="노트 정보">{inner}</aside>"#)
 }
 
 /// 공유 기간 고르개의 값과 이름. 값은 API 의 days 다(0 은 끝나지 않음). 처음 고른 값은 7일이다.
@@ -921,9 +930,10 @@ pub fn old_page(id: &str, versions: &Value, shown: Option<&Value>, cmp: Option<&
         )
     };
     Ok(format!(
-        r#"<p class="m"><a href="/item/{id}">지금 글로</a></p><div class="sheet doc olds" data-id="{id}" data-version="{now}" data-kind="note"><div class="oldhead"><span class="m">버전 {v} | {} | {}</span>{act}</div>{seg}{SAID}{text}<div class="card"><h2>버전 목록</h2>{list}</div></div>"#,
+        r#"<p class="m"><a href="/item/{id}">지금 글로</a></p><div class="sheet doc olds" data-id="{id}" data-version="{now}" data-kind="note"><div class="oldhead"><span class="m">버전 {v} | {} | {}</span>{act}</div>{seg}{SAID}{text}{}</div>"#,
         e(&short_time(at(s, "at")?)?),
         who(s)?,
+        rail(&format!(r#"<div class="card"><h2>버전 목록</h2>{list}</div>"#)),
     ))
 }
 
