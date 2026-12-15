@@ -723,6 +723,7 @@ rm ~/Library/LaunchAgents/com.$(id -un).engram-export.plist
 | `skills/engram-record` | 원문, 항목, 프로젝트 행 |
 | `skills/engram-capture` | 접수 API 하나, 즉시 저장 |
 | `skills/engram-triage` | 저녁 질문 |
+| `skills/engram-research` | 출처가 남는 조사 노트 |
 | `skills/engram-calendar` | 캘린더와 맞추기 |
 | `skills/engram-cli` | 오늘 할 일과 프로젝트 보기, 남기기, 바꾸기 |
 | `skills/engram-today` | 봇이 오늘 할 일을 묻고, 말을 남기고, "2번 끝"처럼 바꾸는 법 |
