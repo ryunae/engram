@@ -1528,5 +1528,7 @@ body.np main ul.log>li:has(a[aria-current]){background:var(--fill-1);border-radi
 @media screen and (min-width:1800px){
 body:not(:has(nav .navall[open])) .sheet.tasks ul.log>li.ed{left:calc(var(--nav-w) + var(--entry-w) + 2*var(--sp-6));width:auto;padding-inline:var(--sp-6)}
 body:not(:has(nav .navall[open])) .sheet.tasks ul.log>li.ed>form.editor{max-width:680px}
-body:not(:has(nav .navall[open])) main:has(>.sheet.tasks):not(:has(li.ed))::after{content:"일을 누르면 여기에서 자세히 보고 고쳐요";position:fixed;top:0;right:0;bottom:0;left:calc(var(--nav-w) + var(--entry-w) + 2*var(--sp-6));box-sizing:border-box;padding:var(--sp-5) var(--sp-6);border-left:1px solid var(--line-1);color:var(--text-3);font-size:var(--fs-s)}
+body:not(:has(nav .navall[open])) main:has(>.sheet.tasks):not(:has(li.ed))::after{content:"일을 누르면 여기에서 자세히 보고 고쳐요";position:fixed;top:0;right:0;bottom:0;left:calc(var(--nav-w) + var(--entry-w) + 2*var(--sp-6));box-sizing:border-box;padding:var(--sp-5) var(--sp-6);border-left:1px solid var(--line-1);color:var(--text-3);font-size:var(--fs-s);pointer-events:none}
 }
+/* 2800px 이상에서 main 이 가운데로 오면 화면 왼쪽 기준으로 선 고치는 칸과 목록이 겹친다. 이 두 화면은 왼쪽에 붙여 둔다 */
+@media screen and (min-width:2800px){body.board main:has(>.sheet.tasks){margin-inline:0}}
