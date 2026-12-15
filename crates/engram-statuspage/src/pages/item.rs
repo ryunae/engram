@@ -57,7 +57,12 @@ pub fn link_li(x: &Value, arrow: &str) -> R<String> {
             ctx += &format!(r#"<span class="ctxmore m">외 {}곳</span>"#, all - blocks.len());
         }
     }
-    Ok(format!(r#"<li>{} {arrow} {target} <span class="m">{}</span>{ctx}</li>"#, es(x, "label")?, cli::kind_word(kind)?))
+    // 들어오는 연결(백링크)은 상대 항목의 날짜를 종류 옆에 적는다(DB links_of 의 day, 날짜 없는 항목에는 없다)
+    let day = match get(x, "day")? {
+        d @ Value::Str(_) => format!(" | {}", cli::md(d)?),
+        _ => String::new(),
+    };
+    Ok(format!(r#"<li>{} {arrow} {target} <span class="m">{}{day}</span>{ctx}</li>"#, es(x, "label")?, cli::kind_word(kind)?))
 }
 
 /// 백링크 블록 하나(`{text, hits}`)를 줄마다 표기를 뗀 글로. 부른 자리(`hits`, 글자 위치)는 표식 글자로 감싸 표기를 뗀 뒤
@@ -951,6 +956,14 @@ mod tests {
         .unwrap();
         assert!(got.contains(r#"<span class="ctx">&lt;b&gt;&amp;&lt;/b&gt; 회의에서 <mark>이것</mark> 을 정함</span>"#), "{got}");
         assert!(!got.contains("ctxmore"), "{got}");
+    }
+
+    #[test]
+    fn backlink_row_shows_the_calling_notes_day() {
+        let got = link_li(&back(r#""day": "2026-12-04","#), "&lt;-").unwrap();
+        assert_eq!(got, "<li>언급됨 &lt;- <a href=\"/item/7\">부른 노트</a> <span class=\"m\">메모 | 12/4</span></li>");
+        let none = link_li(&back(r#""day": null,"#), "&lt;-").unwrap();
+        assert!(none.contains(r#"<span class="m">메모</span>"#), "{none}");
     }
 
     #[test]
