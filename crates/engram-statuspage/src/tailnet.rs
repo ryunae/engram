@@ -3,7 +3,7 @@
 use std::net::IpAddr;
 use std::process::Command;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use engram_core::json::Value;
 use engram_core::{proc, py};
@@ -16,6 +16,15 @@ use crate::ops::{Ops, status_of};
 use crate::v::{R, truthy};
 
 const LOOK_EVERY: Duration = Duration::from_secs(60);
+/// 듣지 못하는 동안에는 이 간격으로 본다. 재부팅하면 이 서비스가 Tailscale 보다 먼저 떠서, 1분을 기다리면 그동안 바깥 기기가 못 들어온다.
+const LOOK_SOON: Duration = Duration::from_secs(2);
+/// 짧게 보는 시간. Tailscale 을 꺼 둔 기기에서 2초마다 ifconfig 를 끝없이 부르지 않는다.
+const SOON_FOR: Duration = Duration::from_secs(300);
+
+/// 다음에 볼 때까지. 듣고 있으면 1분, 못 들은 지 5분 안이면 2초, 그 뒤로는 1분.
+fn look_after(listening: bool, deaf_for: Duration) -> Duration {
+    if !listening && deaf_for < SOON_FOR { LOOK_SOON } else { LOOK_EVERY }
+}
 const IFCONFIG_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// `\s+inet (\S+) --> (\S+) netmask 0xffffffff.*` 전체 일치의 두 값.
@@ -74,21 +83,23 @@ fn strerror(ex: &std::io::Error) -> String {
     text.split(" (os error").next().unwrap_or("").to_owned()
 }
 
-/// 1분마다 주소를 다시 본다. 주소가 바뀌면 듣기를 내리고 새 주소로 올린다. 듣는 주소는 `utun_ip` 가 고른 값뿐이다.
+/// 주소를 다시 본다(`look_after`). 주소가 바뀌면 듣기를 내리고 새 주소로 올린다. 듣는 주소는 `utun_ip` 가 고른 값뿐이다.
 pub async fn tailnet_loop(ops: Arc<Ops>, port: u16) {
     let (mut cur_ip, mut srv, mut said_none): (Option<String>, Option<JoinHandle<()>>, bool) = (None, None, false);
+    let mut deaf_since = Instant::now();
     loop {
         let found = ops.clone();
         let ip = tokio::task::spawn_blocking(move || tailscale_ip(&found.cfg.v)).await;
         let ip = ip.ok().and_then(Result::ok).flatten();
         if ip.is_none() && !said_none {
-            say!("{} tailnet IP 못 얻음(tailscale 꺼짐?) - 127.0.0.1 만, 1분마다 다시 봄", date::now_kst().iso());
+            say!("{} tailnet IP 못 얻음(tailscale 꺼짐?) - 127.0.0.1 만, 5분은 2초마다 그 뒤 1분마다 다시 봄", date::now_kst().iso());
         }
         said_none = ip.is_none();
         if ip != cur_ip {
             if let Some(old) = srv.take() {
                 old.abort();
                 let _ = old.await;
+                deaf_since = Instant::now();
                 say!("{} tailnet 내림 {}", date::now_kst().iso(), cur_ip.as_deref().unwrap_or("None"));
             }
             cur_ip = None;
@@ -111,7 +122,7 @@ pub async fn tailnet_loop(ops: Arc<Ops>, port: u16) {
                 }
             }
         }
-        tokio::time::sleep(LOOK_EVERY).await;
+        tokio::time::sleep(look_after(cur_ip.is_some(), deaf_since.elapsed())).await;
     }
 }
 
@@ -145,6 +156,15 @@ mod tests {
         assert_eq!(utun_ip(&format!("en0: x\n\tinet {mine} --> {mine} netmask 0xffffffff\n")), Ok(None));
         assert_eq!(utun_ip("utun3: x\n\tinet 0.0.0.0 --> 0.0.0.0 netmask 0xffffffff\n"), Ok(None));
         assert_eq!(utun_ip("utun3: x\n\tinet nope --> nope netmask 0xffffffff\n"), Err(()));
+    }
+
+    #[test]
+    fn looks_soon_only_while_newly_deaf() {
+        let s = Duration::from_secs;
+        assert_eq!(look_after(false, s(0)), s(2));
+        assert_eq!(look_after(false, s(299)), s(2));
+        assert_eq!(look_after(false, s(300)), s(60));
+        assert_eq!(look_after(true, s(0)), s(60));
     }
 
     #[test]
