@@ -618,6 +618,9 @@ form.note .nt[aria-pressed="true"]{border-style:solid;border-color:var(--text-1)
 form.note .nts>.m{font-size:var(--fs-xs);align-self:center}
 /* 파일 가져오기(2026-11-29): 태그 줄 오른쪽 끝의 작은 단추 */
 form.note button.nimp{margin-left:auto;min-height:0;padding:.1em .55em;border-radius:var(--r-s);font-size:var(--fs-xs);font-weight:400;color:var(--text-2)}
+/* 웹에서 담기(2026-12-15): 파일 가져오기 옆의 북마클릿 링크. 북마크 막대가 없는 폰에서는 숨긴다 */
+form.note a.nclip{align-self:center;font-size:var(--fs-xs);color:var(--text-2)}
+@media(max-width:767px){form.note a.nclip{display:none}}
 form.note+.chips{margin-top:.2em;padding-top:.8em;border-top:1px solid var(--line-2)}
 form.evadd{margin:0 0 .6em}
 form.pnew{display:grid;grid-template-columns:1fr auto;gap:var(--sp-2);margin:0 0 .8em}
