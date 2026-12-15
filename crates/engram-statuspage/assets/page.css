@@ -975,6 +975,11 @@ details.flowsw>summary{min-height:var(--ctl)}
 .ttable td{vertical-align:middle}
 .ttable th[aria-sort=ascending] a::after{content:" \25B2"}
 .ttable th[aria-sort=descending] a::after{content:" \25BC"}
+/* 노트 안 틀 표: 머리 칸을 누르면 화면에서만 정렬한다(edit.js 의 tsort). 「줄:」 에 잘린 줄은 hidden 으로 와 있다 */
+.bx-type .ttable thead th{cursor:pointer;white-space:nowrap}
+.bx-type .ttable th[aria-sort=ascending]::after{content:" \25B2"}
+.bx-type .ttable th[aria-sort=descending]::after{content:" \25BC"}
+.ttable tr[hidden]{display:none}
 .ttable :is(input:not([type=checkbox]),select){font:inherit;font-size:var(--fs-input);width:100%;min-width:7em;min-height:var(--ctl);padding:0 var(--sp-1);border:1px solid transparent;border-radius:var(--r-s);background:transparent;color:var(--text-1)}
 .ttable :is(input:not([type=checkbox]),select):is(:hover,:focus){border-color:var(--line-1);background:var(--fill-0)}
 /* 표 맨 아래 「+ 새 항목」 줄: 제목 칸 안에 제목, 따로 묻는 칸(일정 날짜, 안 보이는 꼭 채울 칸), 더하기 단추가 한 줄로 놓이고 좁으면 접힌다 */
