@@ -127,3 +127,9 @@ form.ned.sheet>.nside{display:flex;position:fixed;top:auto;left:0;right:0;bottom
 form.ned.sheet .nshut{display:block;order:-1;align-self:flex-end}
 }
 @media (pointer:coarse) and (max-width:767px){form.ned .ntools .cbar>:is(.picb,.docb){display:none}}
+/* 있는 노트 편집기(/item/<id>/edit): 노트 화면 제목 옆의 「편집기」 링크와 옆 칸 끝의 연결 목록 */
+.dochead>.nedit{flex:none;display:inline-flex;align-items:center;min-height:var(--ctl);margin-top:var(--sp-1);padding:0 var(--sp-2);border-radius:var(--r-m);color:var(--text-2);font-size:var(--fs-s);text-decoration:none}
+@media (hover:hover){.dochead>.nedit:hover{background:var(--fill-2)}}
+@media print{.dochead>.nedit{display:none}}
+form.ned .nlinks :is(ul,p){margin:0;padding:0;list-style:none}
+form.ned .nlinks li{padding:var(--sp-1) 0;font-size:var(--fs-s);overflow-wrap:anywhere}

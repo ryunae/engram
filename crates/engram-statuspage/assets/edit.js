@@ -204,7 +204,7 @@ dflush=()=>{for(const{x}of[...dts.values()])dsync(x)},
 dwhen=at=>{const t=new Date(at),p=n=>String(n).padStart(2,"0");return`${t.getMonth()+1}/${t.getDate()} ${p(t.getHours())}:${p(t.getMinutes())}`},
 doffer=()=>{if(!store())return;for(const f of all("form.iedit,form.pedit,form.log,form.note"))for(const x of f.querySelectorAll("textarea,input[type=text]")){
 const k=dkey(x),d=k&&!dts.has(k)?dget(k):null;if(!d)continue;const base=dv(x);if(d.v.trim()===base.trim()){ddrop(k);continue}if(x.value!==base)continue;
-if(!f.matches("form.iedit,form.pedit")){x.value=d.v;if(f.matches(".ned"))q(f,".nstate").textContent="쓰던 글을 불러왔어요";else q(f,".said").textContent=DBACK;continue}
+if(!f.matches("form.iedit,form.pedit")){x.value=d.v;if(f.matches(".ned"))q(f,".nstate").textContent="쓰던 글을 불러왔어요"+(f.dataset.id&&typeof d.base==="string"&&d.base.trim()!==base.trim()?" | 그 뒤 다른 곳에서 바뀌었어요":"");else q(f,".said").textContent=DBACK;continue}
 if(d.q&&typeof d.base==="string"&&d.base.trim()===base.trim()){x.value=d.v;const l=x.closest("label.ttl"),v=cellOf(x);if(l)l.hidden=false;if(v){v.hidden=true;v.nextElementSibling.hidden=false;grow(x)}x.held=x.value;stuck(f,x);waitOn(x,f,1);continue}
 if([...f.querySelectorAll(".draft")].some(p=>p.k===k))continue;const p=document.createElement("p"),m=document.createElement("span"),one=t=>t.trim().replace(/\s+/g," "),all1=one(d.v),tail=all1.length>40&&!!one(base)&&all1.startsWith(one(base).slice(0,40)),cut=tail?"..."+all1.slice(-40):all1.slice(0,40)+(all1.length>40?"...":"");
 p.className="draft";p.setAttribute("role","status");p.k=k;p.x=x;
@@ -270,7 +270,17 @@ t.textContent=c===504?SAY.api_timeout:Object.hasOwn(SAY,r.error)?SAY[r.error]:SA
 rowTitle=li=>{const s=li.children[1],x=[...s.children].map(c=>c.textContent).join(""),t=s.textContent;return t.slice(0,t.length-x.length).trim()},pnew=async f=>{const i=q(f,"[name=pname]"),v=i.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
 const ty=f.dataset.type,[c,b]=await call("/edit",{op:"pnew",request_id:f.rid,pname:v,subkind:f.dataset.kind,...(ty&&{type:ty})});hold(f,0);
 if(c===200){f.rid=null;location.href=(ty?"/write/":"/project/")+b.item.id;return}if(b.error==="source_key_reused")f.rid=null;told(f,c,b)},
-note=async f=>{const t=q(f,"textarea,input[name=log]"),v=t.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
+// 있는 노트 편집기(/item/<id>/edit, form.ned[data-id]). 처음 받은 값(nedWas)과 달라진 칸만 본문 고치기(iset)로 보내고, 저장되면 그 노트 화면으로 간다.
+// 그사이 다른 곳에서 바뀌었으면(version_conflict) 저장하지 않고 알린다. 쓴 글은 칸에 그대로 두고 판만 새로 맞춰, 확인한 뒤 다시 누르면 저장된다
+nedTags=f=>[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag),
+nedWas=f=>{const g=n=>dv(f.querySelector(`[name=${n}]`));return{title:g("title"),body:g("body"),day:g("day")||null,project_id:g("project_id")?+g("project_id"):null,tag_list:nedTags(f)}},
+nedNow=f=>{const g=n=>f.querySelector(`[name=${n}]`).value;return{title:g("title").trim(),body:g("body"),day:g("day")||null,project_id:g("project_id")?+g("project_id"):null,tag_list:nedTags(f)}},
+nsave=async f=>{if(f.busy)return;const id=+f.dataset.id,now=nedNow(f),ch={},t=q(f,"textarea"),s=q(f,".said");for(const k in now)if(!same(now[k],f.orig[k]))ch[k]=now[k];
+if(!now.title){s.classList.remove("note");return s.textContent="제목을 입력해 주세요"}if(!Object.keys(ch).length){ddrop(dkey(t));return void(location.href="/item/"+id)}
+hold(f,1);const[c,b]=await call("/edit",{op:"iset",id,version:+f.dataset.version,...ch});hold(f,0);
+if(c===200){t.value=dv(t);ddrop(dkey(t));return void(location.href="/item/"+id)}
+if(b.error==="version_conflict"&&b.item){f.dataset.version=b.item.version;return say(f,"kept_text")}told(f,c,b)},
+note=async f=>{if(f.dataset.id&&f.classList.contains("ned"))return nsave(f);const t=q(f,"textarea,input[name=log]"),v=t.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
 const tags=[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag);
 if(!tags.length&&f.dataset.tag)tags.push(f.dataset.tag);const quick=f.classList.contains("quick");
 // 편집기(/notes/new, form.ned)는 옆 칸의 날짜와 프로젝트를 같이 보내고, 남긴 뒤 그 노트 화면으로 간다
@@ -487,7 +497,7 @@ qpick=k=>{const b=q(document,".qadd");if(!b)return;try{k?localStorage.setItem("q
 for(const x of b.querySelectorAll("button[data-q]"))x.setAttribute("aria-pressed",String(x.dataset.q===k));return b};
 qpick();on("engram:reloaded",()=>qpick());addEventListener("pageshow",()=>qpick());
 on("click",e=>{const b=e.target.closest?.("button[data-q]"),f=b&&q(qpick(b.dataset.q),QF[b.dataset.q]);if(f)q(f,"input")?.focus()});
-on("input",e=>dlater(e.target));addEventListener("pagehide",dflush);addEventListener("online",retry);addEventListener("pageshow",()=>{if(waits.size||oall().length)retry()});on("visibilitychange",()=>{if(!document.hidden&&(waits.size||oall().length))retry()});on("engram:reloaded",oshow);on("engram:out",e=>{const d=e.detail;if(!store())return;d.took=1;oqueue(d.f,d.b,d.v,d.vals)});if(store()){oshow();if(oall().some(d=>!d.bad))osoon(1)}on("visibilitychange",()=>{if(document.hidden)dflush()});on("engram:reloaded",doffer);if(store()){dsweep(DMAX);doffer()}
+on("input",e=>dlater(e.target));addEventListener("pagehide",dflush);addEventListener("online",retry);addEventListener("pageshow",()=>{if(waits.size||oall().length)retry()});on("visibilitychange",()=>{if(!document.hidden&&(waits.size||oall().length))retry()});on("engram:reloaded",oshow);on("engram:out",e=>{const d=e.detail;if(!store())return;d.took=1;oqueue(d.f,d.b,d.v,d.vals)});if(store()){oshow();if(oall().some(d=>!d.bad))osoon(1)}on("visibilitychange",()=>{if(document.hidden)dflush()});on("engram:reloaded",doffer);{const f=document.querySelector("form.ned[data-id]");if(f)f.orig=nedWas(f)}if(store()){dsweep(DMAX);doffer()}
 on("input",e=>{const su=e.target.closest(".sure");if(su)sureSync(su);e.target.closest("form.routine")?.classList.add("dirty");const f=e.target.closest("form.add");if(f&&!f.rid)f.rid=hex();if(f)look(f);const v=e.target.closest("form.evadd");if(v){hints(v);lookEv(v)}const tf=e.target.closest(".tagform");if(tf)tagSync(tf);const qn=e.target.closest("form.note.quick");if(qn)q(qn,".parse").textContent=""});
 on("change",e=>{const im=e.target.closest?.("input.nimp");if(im){const fs=[...im.files];im.value="";return nimp(im.closest("form"),fs)}});
 on("change",e=>{const i=e.target.closest("input");if(i&&i.closest("form.fill"))cell(i);if(e.target.closest("tr.tnew"));else if(e.target.closest("table.ttable,.tboard"))tcell(e.target);else if(e.target.matches("select")&&e.target.closest("form.iedit,form.pedit"))commit(e.target,1)});
