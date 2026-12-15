@@ -445,7 +445,7 @@ fn form_link_collects_rows_under_the_note() {
 }
 
 /// 받은 줄 CSV 내려받기(2026-12-15). 받은 줄 함의 「CSV 내려받기」는 노트 표의 줄과 받은 줄을 파일 하나로 내고, 줄을 고르면 그 줄만 낸다.
-/// 파일은 UTF-8 BOM 으로 시작하고, = + - @ 로 시작하는 칸은 ' 를 붙여 수식으로 돌지 않는다(숫자는 그대로). 공유 칸 목록의 받는 링크 줄에서도 받는다.
+/// 파일은 UTF-8 BOM 으로 시작하고, = + - @ 로 시작하는 칸은(앞에 빈칸이 있어도) ' 를 붙여 수식으로 돌지 않는다(숫자는 그대로). 공유 칸 목록의 받는 링크 줄에서도 받는다.
 /// 실제 화면의 정책(CSP) 아래에서 Chrome 이 받은 파일을 읽어 본다. 폭 390(폰)과 1280 에서 가로로 넘치지 않고 단추가 화면 안에 있다.
 #[test]
 fn received_rows_download_as_csv() {
@@ -459,7 +459,7 @@ fn received_rows_download_as_csv() {
     const HEAD: &str = "\u{feff}\"이름\",\"참석\",\"한마디\",\"표에 넣음\"\r\n";
     const TWO: &str = "\"'@이두리\",\"불참\",\"쉼표, \"\"따옴표\"\"\n둘째 줄\",\"아니오\"\r\n";
     let all = format!(
-        "{HEAD}\"김하나\",\"참석\",\"케이크\",\"예\"\r\n\"홍길동\",\"참석\",\"'=1+1\",\"아니오\"\r\n{TWO}\"박셋\",\"-5\",\"'+82 10\",\"아니오\"\r\n"
+        "{HEAD}\"김하나\",\"참석\",\"케이크\",\"예\"\r\n\"홍길동\",\"참석\",\"'=1+1\",\"아니오\"\r\n{TWO}\"' =1+1\",\"-5\",\"'+82 10\",\"아니오\"\r\n"
     );
     for (view, at, touch) in [(View::new(390, 844).phone(), "390", true), (View::new(1280, 800), "1280", false)] {
         let dir = b.dir().join(format!("csv-{at}"));
@@ -472,7 +472,7 @@ fn received_rows_download_as_csv() {
             "rows": [
                 {"id": 1, "vals": ["홍길동", "참석", "=1+1"], "received_at": "2026-12-14T15:40:00+09:00"},
                 {"id": 2, "vals": ["@이두리", "불참", "쉼표, \"따옴표\"\n둘째 줄"], "received_at": "2026-12-14T15:41:00+09:00"},
-                {"id": 3, "vals": ["박셋", "-5", "+82 10"], "received_at": "2026-12-14T15:42:00+09:00"}]});
+                {"id": 3, "vals": [" =1+1", "-5", "+82 10"], "received_at": "2026-12-14T15:42:00+09:00"}]});
         let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
         let mut p = b.page(view, |r: &Req| match r.pathname() {
             "/item/42" => Answer::html(&item, POLICY),
