@@ -766,6 +766,16 @@ load=async()=>{if(!W.matches||!here())return;btn();const c=get(H);if(c)fill(c);i
  try{const r=await fetch(get(K)||"/notes",{headers:{Accept:"text/html"}});if(r.ok){const ul=pick(await r.text());if(ul){put(H,ul.outerHTML);fill(ul.outerHTML)}}}catch{}busy=false};
 document.addEventListener("click",e=>{if(!e.target?.closest?.(".nlt"))return;try{localStorage.setItem("nlist",shut()?"1":"0")}catch{}paint()});
 document.addEventListener("engram:reloaded",load);W.addEventListener("change",load);load()}catch{}})();
+// 곁 칸(aside.rail, 2026-12-15): 넓은 화면(1200px 이상)에서 본문 옆 정보 칸을 「정보」 단추나 ⌘\ 로 접는다. 접은 것은 노트 편집기 옆 칸과 같은 이름(nside)으로 기기에 남는다. 넓은 화면에서는 목차를 펼쳐 둔다.
+(()=>{try{if(typeof matchMedia!=="function"||!document.querySelector?.("main .rail"))return;
+const W=matchMedia("(min-width:1200px)"),shut=()=>{try{return localStorage.getItem("nside")==="0"}catch{return false}},
+paint=()=>{document.body.classList.toggle("rshut",shut());const h=document.querySelector(".dochead");let b=document.querySelector(".rlt");
+ if(h&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="rlt";b.textContent="정보";b.setAttribute("aria-controls","rail");(h.querySelector(".dmenu")||h.lastChild).before(b)}
+ if(b)b.setAttribute("aria-expanded",String(!shut()));const t=document.querySelector(".rail details.toc");if(t&&W.matches)t.open=true},
+flip=()=>{try{localStorage.setItem("nside",shut()?"1":"0")}catch{}paint()};
+document.addEventListener("click",e=>{if(e.target?.closest?.(".rlt"))flip()});
+document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing&&document.querySelector("main .rail")){e.preventDefault();flip()}});
+document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
 // 줄 아래 펼치는 칸(.panel)의 닫기와 복사 줄(.copyrow), 노트 공유 칸(.share). 공유는 /share/act 로 보낸다(주인 기기만, 서버가 막는다)
 // 받는 링크(2026-12-14): 종류를 「받는 링크」로 고르면 칸 정의(.sform)가 열리고 노트 첫 표의 머리 줄로 채운다. 받은 줄은 본문 아래 .inbox 에
 // 표로 보인다. 바깥 사람이 쓴 글이라 textContent 로만 넣는다. 「표에 넣기」가 끝나면 화면을 다시 읽어 노트의 표를 새로 그린다

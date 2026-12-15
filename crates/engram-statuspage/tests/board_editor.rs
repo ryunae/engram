@@ -689,15 +689,15 @@ fn editor_test_note_page_is_one_column() {
         &[
             r#"<div class="sheet doc"><form class="iedit doc fields""#,
             r#"<label class="ttl" hidden>"#,
-            r#"<details class="props"><summary><span class="m">"#,
+            r#"</label><p class="said" role="status"></p><div class="docbody"><div class="val md" tabindex="0" role="button" aria-label="본문 수정">"#,
+            r#"<textarea name="body" rows="16" maxlength="40000" placeholder="여기에 쓰기 시작 | [[ 로 연결 | / 로 명령" hidden>"#,
+            // 속성, 목차, 연결은 본문 뒤 곁 칸에 모인다(넓은 화면은 오른쪽 칸, 좁으면 CSS 가 속성을 본문 위로 올린다)
+            r#"<aside class="rail" id="rail" aria-label="노트 정보"><details class="props"><summary><span class="m">"#,
             r#"<span class="tag">회고</span>"#,
             r#"</summary><div class="pbox">"#,
             "<label>태그 ",
-            r#"</details><p class="said" role="status"></p>"#,
-            r#"<div class="docbody"><div class="val md" tabindex="0" role="button" aria-label="본문 수정">"#,
-            r#"<textarea name="body" rows="16" maxlength="40000" placeholder="여기에 쓰기 시작 | [[ 로 연결 | / 로 명령" hidden>"#,
-            "</form>",
             r#"<h2>연결 <span class="c">"#,
+            "</aside></form>",
         ],
     );
     hasnt(&note, "<h2>정보");
@@ -730,12 +730,11 @@ fn editor_test_note_toc_and_backlink_context() {
     in_order(
         &note,
         &[
-            r#"</details><p class="said" role="status"></p>"#,
-            r##"<details class="toc"><summary><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>목차<span class="m">3</span></summary><ol><li class="t1"><a href="#하나">하나</a></li><li class="t2"><a href="#둘-굵게">둘 굵게</a></li><li class="t3"><a href="#셋">셋</a></li></ol></details>"##,
-            r#"<div class="docbody">"#,
+            r#"</label><p class="said" role="status"></p><div class="docbody">"#,
             r#"<h3 data-l="0" id="하나">하나</h3>"#,
             r#"<h4 data-l="4" id="둘-굵게">둘 <strong>굵게</strong></h4>"#,
             r##"<p data-l="8"><a href="#하나">하나</a></p>"##,
+            r##"<details class="toc"><summary><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>목차<span class="m">3</span></summary><ol><li class="t1"><a href="#하나">하나</a></li><li class="t2"><a href="#둘-굵게">둘 굵게</a></li><li class="t3"><a href="#셋">셋</a></li></ol></details>"##,
             r#"<a href="/item/7">부른 노트</a> <span class="m">메모</span><span class="ctx">회의에서 <mark>이것</mark> 을 정함</span></li>"#,
             r#"<details class="umen" data-id="42"><summary>링크 없는 언급</summary><p class="m wait">불러오는 중</p><ul></ul><p class="said" role="status"></p></details>"#,
         ],
@@ -767,8 +766,8 @@ fn editor_test_log_page_edits_like_a_note() {
             r#"data-kind="log"><button type="button" data-iop="drop">삭제"#,
             r#"<div class="wipe" data-id="42" data-kind="log"><button type="button" data-wipe="clear">기록 지우기<small>변경 기록만 지움 | 작업일지는 남음</small>"#,
             r#"<div class="sheet doc"><form class="iedit doc fields""#,
-            "<label>태그 ",
             r#"<textarea name="body" rows="16" maxlength="40000""#,
+            "<label>태그 ",
         ],
     );
     hasnt(&page, r#"class="shr""#);

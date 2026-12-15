@@ -777,7 +777,7 @@ fn preview_shows_rendered_text_without_saving() {
     p.wait_shown(".val.md input[data-line]");
     // 새 글 칸(노트 남기기)을 만들어 글자를 넣고 포커스를 준다
     let made = r#"(() => { const f = document.createElement('form'); f.className = 'note';
-      f.innerHTML = '<textarea name="log"></textarea><button>남기기</button>'; document.body.append(f);
+      f.innerHTML = '<textarea name="log"></textarea><button>남기기</button>'; document.querySelector('main').append(f);
       const t = f.querySelector('textarea'); t.value = '**굵게**'; t.focus(); return !!f.querySelector('.pvb'); })()"#;
     let mut a = Asserts::default();
     a.eq(p.eval(made), json!(true), "글 칸에 포커스가 가면 미리보기 단추가 생긴다");

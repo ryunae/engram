@@ -816,7 +816,7 @@ nav{transition:none}
 }
 /* 체계(2026-11-26): 카드는 테두리 상자 대신 여백과 제목 아래 가는 선으로 나눈다. 테두리와 그림자는 따로 움직이는 것(끌리는 카드, 일정 칸, 떠 있는 창)에만 쓴다 */.card{border:0;border-radius:0;padding:0;background:none}
 .card>h2{padding-bottom:10px;border-bottom:1px solid var(--line-head)}
-.sheet.doc>.card>h2{padding-bottom:0;border-bottom:0}
+.sheet.doc .card>h2{padding-bottom:0;border-bottom:0}
 .grid,.sheet{gap:var(--sp-6)}
 /* 일간 맨 위(2026-11-26): 확인할 것 한 줄(.attn)과 더하는 한 줄(.qadd). 더하는 줄은 메모·할 일·일정 가운데 고른 칸 하나만 보인다 */.fold.attn{margin:var(--sp-3) 0 0}
 .qadd{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--sp-2);margin-top:var(--sp-4)}
@@ -1095,9 +1095,10 @@ from{opacity:0;transform:translateX(var(--shift))}
 to{opacity:0;transform:translateX(var(--shift))}
 }
 @media (min-width:1200px){
-.nlt{display:inline-flex;align-items:center;flex:none;height:var(--ctl);padding:0 var(--sp-2);border:0;border-radius:var(--r-m);background:none;color:var(--text-2);font:inherit;font-size:var(--fs-s);cursor:pointer}
+.nlt{display:inline-flex}
+.nlt,.rlt{align-items:center;flex:none;height:var(--ctl);padding:0 var(--sp-2);border:0;border-radius:var(--r-m);background:none;color:var(--text-2);font:inherit;font-size:var(--fs-s);cursor:pointer}
 .nlt[aria-pressed=true]{background:var(--fill-1);color:var(--text-1)}
-@media (hover:hover){.nlt:hover{background:var(--fill-1);color:var(--text-1)}}
+@media (hover:hover){:is(.nlt,.rlt):hover{background:var(--fill-1);color:var(--text-1)}}
 body.nl .nlist{display:block;flex:none;box-sizing:border-box;width:280px;height:100vh;height:100dvh;position:sticky;top:0;overflow-y:auto;padding:var(--sp-5) var(--sp-2) var(--sp-6);border-right:1px solid var(--line-1)}
 .nlist .nall{display:flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-3);color:var(--text-2);font-size:var(--fs-s);text-decoration:none}
 @media (hover:hover){.nlist .nall:hover{color:var(--text-1)}}
@@ -1109,15 +1110,23 @@ body.nl .nlist{display:block;flex:none;box-sizing:border-box;width:280px;height:
 .nlist li a{display:block;color:var(--text-1);font-size:var(--fs-s);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nlist li a[aria-current]{font-weight:600}
 .nlist .badge{display:block;margin:0;padding:0;background:none;color:var(--text-2);font-size:var(--fs-xs);text-align:left}
-body:not(.nl) main>:is(.dochead,.dochead+.panel,.sheet.doc){max-width:min(680px,calc(100% - 260px - var(--sp-6)))}
-body:not(.nl) .sheet.doc{position:relative}
-body:not(.nl) .sheet.doc>.card{position:absolute;top:0;left:calc(100% + var(--sp-6));width:260px}
-body:not(.nl) .sheet.doc>.card>h2{padding-top:0;border-top:0}
 }
-@media (min-width:1440px){
-body.nl .sheet.doc{position:relative}
-body.nl .sheet.doc>.card{position:absolute;top:0;left:calc(100% + var(--sp-6));width:260px}
-body.nl .sheet.doc>.card>h2{padding-top:0;border-top:0}
+/* 곁 칸(aside.rail, 2026-12-15): 넓은 화면에서 본문 옆에 두는 정보 칸. 폭 단계는 폰 767px 이하 한 칸, 768~1199px 한 칸, 1200~1799px 두 칸, 1800px 이상 세 칸(또는 목록 + 내용).
+   1200px 부터 화면 오른쪽 끝에 --side-w 로 붙고 본문은 남은 폭 가운데에 읽는 폭(680px)으로 온다. 노트 편집기 옆 칸(compose.css 의 .nside)과 같은 폭, 같은 접기(「정보」 단추, ⌘\, 기기 기억 nside. edit.js).
+   그보다 좁으면 칸이 풀려(display:contents) 속성과 목차는 본문 위, 나머지는 본문 아래다. 읽는 순서(DOM)는 본문 다음이 곁 칸이다 */
+.rail{display:contents}
+.rail>:is(.props,.toc){order:-1}
+.rail>.card{order:1}
+.rlt{display:none}
+@media screen and (min-width:1200px){
+.rail{display:flex;flex-direction:column;gap:var(--sp-4);position:fixed;z-index:5;top:0;right:0;bottom:0;box-sizing:border-box;width:var(--side-w);padding:var(--sp-5) var(--sp-4);overflow-y:auto;border-left:1px solid var(--line-2);font-size:var(--fs-s)}
+body.rshut .rail{display:none}
+body:not(.rshut) main:has(.rail){padding-right:calc(var(--side-w) + var(--sp-6))}
+main:has(.rail)>:is(.dochead,.dochead+.panel,.sheet.doc,p){margin-inline:auto}
+main:has(.rail)>p{max-width:680px}
+.rail>:is(.props,.toc){border-bottom:0}
+.sheet.doc .rail>.card>h2{padding-top:0;border-top:0;font-size:var(--fs-s)}
+.rlt{display:inline-flex;margin-top:var(--sp-1)}
 }
 .dochead{display:flex;align-items:flex-start;gap:var(--sp-2)}
 .dochead>h1{flex:1 1 auto;min-width:0;margin-bottom:0}
@@ -1229,8 +1238,8 @@ form.iedit.doc .docbody>textarea:focus-visible{outline:0;border-color:var(--line
 form.iedit.doc[aria-busy="true"]{opacity:1}
 .doc .val.md.empty{min-height:8em}
 .doc .val.md>:first-child{margin-top:0}
-.sheet.doc>.card{padding:0;border:0;background:none}
-.sheet.doc>.card>h2{padding-top:var(--sp-3);border-top:1px solid var(--line-1)}
+.sheet.doc .card{padding:0;border:0;background:none}
+.sheet.doc .card>h2{padding-top:var(--sp-3);border-top:1px solid var(--line-1)}
 .dpk{flex:0 0 100%;min-width:0}
 .dpkin{box-sizing:border-box;max-width:22em;margin-top:var(--sp-1);padding:var(--sp-2);border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-raised);box-shadow:var(--shadow-pop);color:var(--text-1);font-size:var(--fs-m);line-height:normal}
 .dpk button{font:inherit;color:inherit;background:transparent;border:0;border-radius:var(--r-m);min-height:var(--ctl);min-width:0;padding:0;cursor:pointer}
@@ -1338,8 +1347,8 @@ ul.wbooks .wstack{grid-column:1/-1}
 .cal .cell.sel{box-shadow:inset 0 0 0 99em var(--fill-2)}
 /* 반응형 구간(2026-12-03): 폰 767px 이하, 패드 768~1199px, 데스크톱 1200px 이상. 확인 폭은 360, 768, 1180, 1440. 새 항목을 적는 칸(인박스, 할 일, 일정, 프로젝트, 루틴, 일간 맨 위)은 어느 화면에서나 --entry-w 를 넘지 않는다 */
 main>.sheet:has(form:is(.add,.pnew,.routine)),.qadd,.calv form.evadd{max-width:var(--entry-w)}
-/* 와이드 모니터(2560, 3440): 대시보드와 달력처럼 폭을 다 쓰는 화면도 --wide-w 에서 멈춘다. 원고, 캔버스, 개발 보드는 창 폭을 그대로 쓴다 */
-body.board main:where(:not(:has(.write,.cv,.devall,.devlegend))){max-width:var(--wide-w)}
+/* 와이드 모니터(2026-12-15): 폭을 다 쓰는 화면은 창 폭을 그대로 쓰고 넓어진 만큼 칸을 늘린다. 2800px 이상(3440)에서만 --wide-w 에서 멈추고 가운데로 온다. 원고, 캔버스, 개발 보드는 늘 창 폭을 그대로 쓴다 */
+@media (min-width:2800px){body.board main:where(:not(:has(.write,.cv,.devall,.devlegend))){max-width:var(--wide-w);margin-inline:auto}}
 /* 공용 부품(2026-12-07). 새 모양은 화면 CSS 에 다시 적지 말고 이 칸과 pages/mod.rs 의 같은 이름 함수(pill, irows, ustrip, stats)를 쓴다 */
 .hpill{align-self:center;display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:var(--r-pill);border:1px solid var(--line-1);font-size:var(--fs-s);font-weight:500;white-space:nowrap}
 .hpill::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
