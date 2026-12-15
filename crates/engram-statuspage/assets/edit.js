@@ -753,7 +753,10 @@ document.addEventListener("engram:reloaded",load);W.addEventListener("change",lo
 // 틀로 받기(2026-12-15): 받는 링크의 「받을 곳」을 틀로 고르면 질문이 그 틀의 칸이 되고(칸 줄 대신 질문 목록만 보인다), 받은 줄 함의 단추가 「항목으로 넣기」가 된다
 // 받은 줄 알림(2026-12-15): 오늘 화면의 한 줄(#inbox)로 왔으면 함을 그린 뒤 한 번만 그리로 내려간다(숨은 칸에는 브라우저가 못 간다)
 // 읽는 링크의 의견 칸(2026-12-15): 만들 때 「글 끝에 의견 칸 두기」를 고르거나 목록의 「의견 받기」로 켠다(op comments). 받은 의견은 받는 링크와 같은 함에 모이고 「의견 닫기」(op close)로 끈다
-(()=>{try{let told=null,went=0;const SAY={"view_only":"이 기기에서는 공유 링크를 다룰 수 없어요.","edit_off":"공유를 쓸 수 없는 설정이에요.","not_found":"공유할 수 있는 노트가 아니에요(원고 글이나 지운 노트는 안 돼요).","share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크를 끊어 주세요.","share_no_public":"바깥에서 여는 주소가 아직 설정되지 않아 링크를 만들 수 없어요. 설정이 끝나면 다시 열어 주세요.","share_too_many_images":"그림이 50장보다 많아 공유할 수 없어요.","bad_share_fields":"칸을 확인해 주세요. 이름은 서로 다르게 60자까지 적고 | 는 쓸 수 없어요. '고르기'에는 고를 것을 하나 넘게 적어 주세요.","share_type_unfit":"이 틀로는 받을 수 없어요. 칸이 19개를 넘거나, 칸 이름이 '제목'이거나, 꼭 채우는 칸이 다른 항목을 가리키는 틀이에요.","share_no_rows":"그 줄은 이미 넣었거나 버렸어요. 새로 고침해서 확인해 주세요.","version_conflict":"노트가 다른 곳에서 먼저 바뀌었어요. 새로 고침한 뒤 다시 눌러 주세요.","api_timeout":"응답이 늦어요. 목록을 다시 열어 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
+// CSV 내려받기(2026-12-15): 받은 줄 함의 「CSV 내려받기」는 고른 줄이 있으면 그 줄만, 없으면 노트 표의 줄(머리 줄이 칸 이름과 같은 첫 표, 「표에 넣기」가 넣는 그 표)과
+// 받은 줄 전부를 파일 하나로 낸다. 공유 칸 목록의 받는 링크 줄에도 같은 단추가 있다(함이 사라진 끝난 링크용). 화면에 이미 있는 글로만 만들고 서버에 새로 묻지 않는다(목록 단추만 op rows).
+// 엑셀이 한글을 읽게 UTF-8 BOM 을 붙이고, = + - @ 로 시작하는 칸은(앞에 빈칸·줄 바꿈·BOM 이 있어도) 앞에 ' 를 붙여 수식으로 돌지 않게 한다(숫자만 있는 칸은 그대로)
+(()=>{try{let told=null,went=0,got=new Map();const SAY={"view_only":"이 기기에서는 공유 링크를 다룰 수 없어요.","edit_off":"공유를 쓸 수 없는 설정이에요.","not_found":"공유할 수 있는 노트가 아니에요(원고 글이나 지운 노트는 안 돼요).","share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크를 끊어 주세요.","share_no_public":"바깥에서 여는 주소가 아직 설정되지 않아 링크를 만들 수 없어요. 설정이 끝나면 다시 열어 주세요.","share_too_many_images":"그림이 50장보다 많아 공유할 수 없어요.","bad_share_fields":"칸을 확인해 주세요. 이름은 서로 다르게 60자까지 적고 | 는 쓸 수 없어요. '고르기'에는 고를 것을 하나 넘게 적어 주세요.","share_type_unfit":"이 틀로는 받을 수 없어요. 칸이 19개를 넘거나, 칸 이름이 '제목'이거나, 꼭 채우는 칸이 다른 항목을 가리키는 틀이에요.","share_no_rows":"그 줄은 이미 넣었거나 버렸어요. 새로 고침해서 확인해 주세요.","version_conflict":"노트가 다른 곳에서 먼저 바뀌었어요. 새로 고침한 뒤 다시 눌러 주세요.","api_timeout":"응답이 늦어요. 목록을 다시 열어 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
 H={"X-Engram-Edit":"1","Content-Type":"application/json"},
 FMT=[["text","글"],["longtext","긴 글"],["number","숫자"],["date","날짜"],["select","고르기"]],
 X='<svg class="i" aria-hidden="true"><use href="#i-x"/></svg>',
@@ -773,6 +776,7 @@ row=x=>{const li=el("li"),box=el("span","ib"),div=el("div"),acts=el("span","sact
  div.append(el("b",0,(form?"받는 링크 | ":"")+(x.type?`틀 ${x.type} | `:"")+till(x)),el("small",0,`만든 때 ${when(x.created_at)}`+(x.refreshed_at?` | 다시 내보냄 ${when(x.refreshed_at)}`:"")+(x.images?` | 그림 ${x.images}장`:"")+` | ${+x.views||0}번 열림`+(form?` | ${x.received||0}줄 받음 | ${state(x)}`:(x.stale?" | 노트가 바뀜":"")+(cm?` | 의견 ${x.received||0}개 받음`+(x.closed_at?" | 의견 닫음":""):""))));
  // 다시 내보내기는 읽는 링크만 한다(받는 링크는 본문 사본이 없다). 마감은 받는 링크만
  if(!x.expired){if(x.url){const c=b("scopy","링크 복사");c.dataset.url=x.url;acts.append(c)}if(!form){acts.append(b("sre","다시 내보내기"));if(cm&&!x.closed_at){const c=b("sclose","의견 닫기");c.dataset.cm=1;acts.append(c)}else acts.append(b("scm","의견 받기"))}else if(!x.closed_at)acts.append(b("sclose","마감"))}
+ if(form)acts.append(b("scsv","CSV 내려받기"));
  if(x.pending)cut.dataset.pending=x.pending;acts.append(cut);li.append(box,div,acts);return li},
 list=async p=>{const ul=p.querySelector(".slist");const[code,j]=await call({op:"list",item:+p.dataset.item});
  if(code!==200||!j.ok){say(p,why(j,code));return}const xs=Array.isArray(j.list)?j.list:[];ul.replaceChildren(...xs.map(row));ul.hidden=!xs.length;
@@ -821,10 +825,23 @@ copy=async btn=>{const inp=btn.closest(".copyrow")?.querySelector("input");if(!i
  try{await navigator.clipboard.writeText(inp.value);ok=true}catch{inp.focus();inp.select()}
  const p=btn.closest(".panel");if(p)say(p,ok?"복사했어요.":"글이 선택돼 있어요. 길게 눌러 복사해 주세요.",true)},
 // 받은 줄 함. told 는 다음에 함을 그릴 때 보일 말({link, text, held})이다. 화면을 다시 읽어도 남는다
+safe=v=>/^\s*[=+\-@]/.test(v)&&!/^[+-]?\d[\d.,]*$/.test(v)?"'"+v:v,
+cell=v=>`"${safe(String(v??"")).replace(/"/g,'""')}"`,
+kept=names=>{const t=[...document.querySelectorAll(".sheet.doc table")].find(t=>!t.closest(".inbox")&&JSON.stringify([...t.querySelectorAll("thead th")].map(h=>h.textContent.trim()))===JSON.stringify(names));
+ return t?[...t.querySelectorAll("tbody tr")].map(tr=>[...tr.cells].map(c=>c.textContent.trim())):[]},
+csv=(x,ids)=>{const fs=(Array.isArray(x.fields)?x.fields:[]).map(f=>f.name),pick=ids?.length?new Set(ids):null,fit=r=>fs.map((_,i)=>r[i]??""),
+ old=pick||x.type?[]:kept(fs),rows=(x.rows||[]).filter(r=>!pick||pick.has(r.id)),n=old.length+rows.length;if(!n)return 0;
+ const lines=[[...fs,"표에 넣음"],...old.map(r=>[...fit(r),"예"]),...rows.map(r=>[...fit(r.vals||[]),"아니오"])],a=el("a");
+ a.href=URL.createObjectURL(new Blob(["\ufeff"+lines.map(r=>r.map(cell).join(",")+"\r\n").join("")],{type:"text/csv;charset=utf-8"}));
+ a.download=`${(document.querySelector(".dochead h1")?.textContent.trim()||"노트").replace(/[\\/:*?"<>|\x00-\x1f]/g," ").slice(0,60)} 받은 줄.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e4);return n},
+csaid=n=>n?`${n}줄을 CSV 파일로 내려받았어요.`:"내려받을 줄이 없어요.",
+down=async(p,btn)=>{const[code,j]=await call({op:"rows",item:+p.dataset.item}),x=code===200&&j.ok&&Array.isArray(j.list)&&j.list.find(x=>x.id===+btn.dataset.sid);
+ if(!x){say(p,why(j,code));return}const n=csv(x);say(p,csaid(n),!!n)},
 ver=id=>+(document.querySelector(`[data-id="${id}"][data-version]`)?.dataset.version||0),
 picked=s=>[...s.querySelectorAll("tbody input:checked")].map(c=>+c.closest("tr").dataset.row),
 mark=s=>{const n=picked(s).length,put=s.querySelector(".iput"),drop=s.querySelector(".idrop"),all=s.querySelector(".iall"),rows=s.querySelectorAll("tbody tr").length;
  if(put){const to=s.dataset.type?"항목으로":"표에";put.textContent=n?`고른 ${n}줄 ${to} 넣기`:`모두 ${to} 넣기`}if(drop){drop.disabled=!n;drop.classList.remove("sure");drop.textContent=n?`고른 ${n}줄 버리기`:"고른 줄 버리기"}
+ const cv=s.querySelector(".icsv");if(cv)cv.textContent=n?`고른 ${n}줄 CSV 내려받기`:"CSV 내려받기";
  if(all){all.checked=n>0&&n===rows;all.indeterminate=n>0&&n<rows}},
 sec=x=>{const s=el("section","ibx"),h=el("div","ihead"),fs=Array.isArray(x.fields)?x.fields:[],live=!x.expired&&!x.closed_at,cm=x.kind==="read";s.dataset.link=x.id;if(cm)s.dataset.cm=1;if(x.type)s.dataset.type=x.type;s.setAttribute("aria-label",cm?"받은 의견":"받은 줄");
  h.append(el("b",0,`${cm?"받은 의견":"받은 줄"} ${x.rows.length}`),el("span","m",cm?`읽는 링크 | ${till(x)} | 의견 ${x.received||0}개 받음 | ${state(x)}`:`받는 링크 | ${x.type?`틀 ${x.type} | `:""}${till(x)} | ${x.received||0}줄 받음 | ${state(x)}`));s.append(h);
@@ -835,11 +852,12 @@ sec=x=>{const s=el("section","ibx"),h=el("div","ihead"),fs=Array.isArray(x.field
    tr.append(td,...fs.map((_,i)=>el("td",0,String(r.vals?.[i]??""))));tb.append(tr)}
   const head=el("thead");head.append(hr);t.append(head,tb);wrap.append(t);s.append(wrap);const d=btn("bad idrop","고른 줄 버리기");d.disabled=true;acts.append(btn("pri iput",x.type?"모두 항목으로 넣기":"모두 표에 넣기"),d)}
  else s.append(el("p","m",cm?"아직 받은 의견이 없어요. 링크의 글 끝에서 보낸 의견이 여기에 보여요.":"아직 받은 줄이 없어요. 줄이 들어오면 여기에 보여요."));
+ if(x.rows.length||!x.type&&kept(fs.map(f=>f.name)).length)acts.append(btn("icsv","CSV 내려받기"));
  if(live){const c=btn("iclose",cm?"의견 닫기":"마감");c.dataset.sid=x.id;if(cm)c.dataset.cm=1;acts.append(c)}
  const sd=el("p","said");sd.setAttribute("role","status");s.append(acts,sd);return s},
 load=async()=>{const box=document.querySelector(".inbox[data-item]");if(!box)return;const t=told;told=null;const[code,j]=await call({op:"rows",item:+box.dataset.item});
  if(code!==200||!j.ok||!Array.isArray(j.list))return;const xs=j.list.filter(x=>Array.isArray(x.rows)&&(x.rows.length||!x.expired&&!x.closed_at));
- box.replaceChildren(...xs.map(sec));box.hidden=!xs.length;
+ got=new Map(xs.map(x=>[x.id,x]));box.replaceChildren(...xs.map(sec));box.hidden=!xs.length;
  if(location.hash==="#inbox"&&xs.length&&!went){went=1;scrollTo(0,box.getBoundingClientRect().top+scrollY)}
  if(t){const s=box.querySelector(`.ibx[data-link="${t.link}"]`)||box.querySelector(".ibx");if(s){say(s,t.text,true);for(const id of t.held||[])s.querySelector(`tr[data-row="${id}"]`)?.classList.add("held")}
   else{const p=el("p","said note",t.text);p.setAttribute("role","status");box.replaceChildren(p);box.hidden=false}}},
@@ -859,6 +877,7 @@ document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;
  const px=t.closest("button.px");if(px){const pn=px.closest(".panel");if(pn)pn.hidden=true;return}
  const cp=t.closest("button.ccopy");if(cp)return copy(cp);
  const s=t.closest(".ibx");if(s){const ip=t.closest("button.iput");if(ip)return put(s,ip);const id=t.closest("button.idrop");if(id)return drop(s,id);
+  const iv=t.closest("button.icsv");if(iv){const x=got.get(+s.dataset.link),n=x?csv(x,picked(s)):0;say(s,csaid(n),!!n);return}
   const ic=t.closest("button.iclose");if(ic)return shut(s,ic,()=>{told={link:+s.dataset.link,text:ic.dataset.cm?"의견 칸을 닫았어요. 받은 의견은 그대로 있어요.":"마감했어요. 이 링크로는 더 받지 않아요."};load();const sp=document.querySelector(".share");if(sp&&!sp.hidden)list(sp)});return}
  const p=t.closest(".share");if(!p)return;
  const mk=t.closest("button.smake");if(mk)return make(p,mk);
@@ -868,6 +887,7 @@ document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;
  const fd=t.closest("button.sfdel");if(fd){fd.closest("li").remove();return}
  const cl=t.closest("button.sclose");if(cl)return shut(p,cl,()=>{say(p,cl.dataset.cm?"의견 칸을 닫았어요. 받은 의견은 그대로 있어요.":"마감했어요. 이 링크로는 더 받지 않아요.",true);list(p);load()});
  const cm=t.closest("button.scm");if(cm)return cmt(p,cm);
+ const cv=t.closest("button.scsv");if(cv)return down(p,cv);
  const sc=t.closest("button.scut");if(sc)return cut(p,sc)});
 document.addEventListener("change",e=>{const t=e.target;if(!t?.closest)return;
  const s=t.closest(".ibx");if(s){if(t.matches(".iall"))for(const c of s.querySelectorAll("tbody input[type=checkbox]"))c.checked=t.checked;return mark(s)}
