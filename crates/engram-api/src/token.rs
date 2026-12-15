@@ -50,6 +50,20 @@ pub struct Who {
     pub scopes: Vec<String>,
 }
 
+impl Who {
+    /// 바깥 읽기 문의 토큰. remote 가 들어 있으면 다른 범위가 같이 있어도 remote 로만 다룬다
+    /// (잘못 만든 토큰이 거르지 않은 길로 넓게 열리지 않게).
+    pub fn remote(&self) -> bool {
+        self.scopes.iter().any(|s| s == "remote")
+    }
+}
+
+/// remote 토큰에 열리는 요청. GET 이고 경로가 글자 그대로 [`REMOTE_GETS`] 중 하나다. 그 밖은 모두 403 token_scope 다.
+/// 열린 세 경로의 거르기는 `http::serve` 가 경로마다 따로 부른다(`find_items` 의 hide, `item_remote`, `health_remote`).
+pub fn remote_route(method: &str, path: &str) -> bool {
+    method == "GET" && engram_core::module::REMOTE_GETS.contains(&path)
+}
+
 /// 경로가 요구하는 범위. 읽기는 그 경로의 모듈이 정하고(`Module::read_scope`, 기본 read), 쓰기도 모듈이 정한다
 /// (`Module::work_write`, 작업판 쓰기와 원고 제안·지적은 work). 코어 읽기는 read, 코어 쓰기는 write 다.
 pub fn need(method: &str, path: &str) -> &'static str {
@@ -172,6 +186,24 @@ mod tests {
         assert!(allows(&s(&["owner"]), "ledger"));
         assert!(allows(&s(&["read", "ledger"]), "ledger"));
         assert!(!allows(&s(&["ledger"]), "read"));
+    }
+
+    /// remote 는 세 GET 경로만 열리고, 아무 범위도 품지 않고, 섞여 있어도 remote 다.
+    #[test]
+    fn remote_is_narrow() {
+        let who = |v: &[&str]| Who { actor: "bot".into(), scopes: v.iter().map(|x| (*x).to_owned()).collect() };
+        for p in GET_PATHS {
+            assert_eq!(remote_route("GET", p), ["/find", "/item", "/health"].contains(p), "{p}");
+        }
+        for p in ["/find", "/item", "/health", "/capture"] {
+            assert!(!remote_route("POST", p) && !remote_route("PUT", p), "{p}");
+        }
+        assert!(!remote_route("GET", "/item/") && !remote_route("GET", "/find/x"));
+        assert!(who(&["remote"]).remote() && who(&["read", "remote"]).remote() && !who(&["read", "work"]).remote());
+        for need in ["read", "work", "write", "owner", "ledger"] {
+            assert!(!allows(&who(&["remote"]).scopes, need), "{need}");
+        }
+        assert!(engram_core::module::needs_token("remote"));
     }
 
     /// read·work 토큰 봇이 하던 읽기는 그대로 된다. 지금 있는 GET 경로 전부.

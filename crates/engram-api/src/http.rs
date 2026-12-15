@@ -203,7 +203,13 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
             Err(f) => return line.fail(f),
         },
     };
-    if line.path != "/health"
+    // 바깥 읽기 문의 토큰(remote)은 세 GET 경로만 지나가고, 그 셋은 아래에서 걸러진 길로만 간다
+    let remote = who.as_ref().is_some_and(crate::token::Who::remote);
+    if remote {
+        if !crate::token::remote_route(&line.method, &line.path) {
+            return line.fail(reject("token_scope"));
+        }
+    } else if line.path != "/health"
         && let Err(f) = crate::token::check(who.as_ref(), crate::token::need(&line.method, &line.path))
     {
         return line.fail(f);
@@ -230,6 +236,7 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
                 let strict = crate::args::first(&q, "strict") == Some("1");
                 return match app.health().await {
                     Ok(out) => {
+                        let out = if remote { crate::reads::health_remote(out) } else { out };
                         let good = py::truthy(&out["ok"]) && (!strict || py::truthy(&out["writable"]));
                         line.send(if good { 200 } else { 503 }, &Value::Dict(out), "")
                     }
@@ -239,11 +246,19 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
             if line.path == "/find" {
                 // 찾기만 성공한 줄 끝에 어디서 걸렸는지 적는다(sql=…ms rank=…ms). 느린 쪽이 SQL 인지 모델인지 로그로 가른다
                 return match no_nul_query(&q) {
-                    Ok(()) => match app.find_items(&q).await {
+                    Ok(()) => match app.find_items(&q, remote).await {
                         Ok((out, took)) => line.send(200, &out, &took),
                         Err(f) => line.fail(f),
                     },
                     Err(f) => line.fail(f),
+                };
+            }
+            if remote {
+                // remote 에 열린 경로는 여기까지 모두 걸러진 길로 답했어야 한다. 경로 목록만 늘고 거르기가 없으면 열지 않는다
+                return match (line.path.as_str(), no_nul_query(&q)) {
+                    ("/item", Ok(())) => line.call(Box::pin(app.item_remote(&q)), Done::Code(200)).await,
+                    (_, Err(f)) => line.fail(f),
+                    _ => line.fail(reject("token_scope")),
                 };
             }
             let Some(job) = crate::routes::reads(&app, &line.path, &q) else { return line.no_route() };

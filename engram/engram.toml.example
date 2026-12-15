@@ -28,6 +28,13 @@ pg_bin = "/opt/homebrew/opt/postgresql@18/bin"
 user = "engram_share"
 password_file = "~/.secrets/postgres-engram_share.pw"
 
+# 바깥에서 붙는 읽기 MCP 문(engram-mcp-http). 이 칸이 없으면 시작하지 않는다. 127.0.0.1 만 듣고, 바깥에는 443 HTTPS 입구 뒤에 둔다
+# 토큰은 engram-token --new <actor> --scope remote 로 만들고, 그 원문의 sha256(printf %s "$TOKEN" | shasum -a 256)을 적는다
+# [mcp]
+# url = "http://127.0.0.1:8771"
+# host = "mcp.example.com"        # 바깥 이름. 요청의 Host 가 이것과 같아야 한다
+# token_sha256 = "<16진수 64자>"
+
 [paths]
 state_dir = "~/engram/state"
 backup_dir = "~/engram/backups"
