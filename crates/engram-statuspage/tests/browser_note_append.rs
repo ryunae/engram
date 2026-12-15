@@ -33,6 +33,7 @@ fn memo_is_appended_to_a_note_and_brought_back() {
     for (view, at) in [(View::new(1440, 900), "1440"), (View::new(390, 844).phone(), "390")] {
         let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
         let changed = Cell::new(false);
+        let gone = Cell::new(false);
         let mut p = b.page(view, |r: &Req| match r.pathname() {
             "/item/7" => Answer::html(&page, ""),
             "/go" => Answer::json(
@@ -48,6 +49,7 @@ fn memo_is_appended_to_a_note_and_brought_back() {
                         200,
                         &json!({"ok": true, "item": {"id": 7, "version": 4, "status": "cancelled"}, "into": {"id": 8, "version": 6, "was": 5, "title": "붙일 곳 노트"}}),
                     ),
+                    Some("back") if gone.get() => Answer::json(404, &json!({"error": "not_found"})),
                     Some("back") if changed.get() => Answer::json(409, &json!({"error": "version_conflict"})),
                     _ => Answer::json(200, &json!({"ok": true, "item": {"id": body["id"], "version": 9}})),
                 }
@@ -56,9 +58,10 @@ fn memo_is_appended_to_a_note_and_brought_back() {
             _ => Answer::Abort,
         });
         let mut a = Asserts::default();
-        for round in ["되돌림", "바뀐 뒤"] {
+        for round in ["되돌림", "바뀐 뒤", "없어진 뒤"] {
             sent.borrow_mut().clear();
             changed.set(round == "바뀐 뒤");
+            gone.set(round == "없어진 뒤");
             p.goto("https://engram.test/item/7");
             p.wait_shown("details.dmenu summary");
             // 더 보기 메뉴의 「다른 노트에 붙이기」 가 찾기 칸을 연다
@@ -82,6 +85,18 @@ fn memo_is_appended_to_a_note_and_brought_back() {
             if round == "되돌림" {
                 shot(&mut p, &format!("{at}-찾기"));
             }
+            // 칸을 다시 열면 앞의 검색어, 결과, 알림 글이 비어 있다
+            p.eval("document.querySelector('.panel.napp .said').textContent = '앞의 알림'");
+            p.click("details.dmenu summary");
+            p.wait_shown("button.napp");
+            p.click("button.napp");
+            a.eq(
+                p.eval("(() => { const p = document.querySelector('.panel.napp'); return [p.hidden, p.querySelector('.nappq').value, p.querySelectorAll('.nappl > *').length, p.querySelector('.said').textContent, document.activeElement.className]; })()"),
+                json!([false, "", 0, "", "nappq"]),
+                format!("{at} {round}: 다시 열면 비어 있다"),
+            );
+            p.type_text("붙일");
+            p.wait_shown("button.nappgo");
             // 고르면 묻지 않고 바로 붙이고 「되돌리기」 가 뜬다
             p.click("button.nappgo");
             p.wait_shown("#undo button.undo");
@@ -111,6 +126,14 @@ fn memo_is_appended_to_a_note_and_brought_back() {
             );
             if round == "되돌림" {
                 p.wait_for("document.querySelector('#undo').hidden");
+            } else if round == "없어진 뒤" {
+                // 붙인 노트가 그 사이 없어졌어도 메모는 살린다
+                p.wait_for("document.querySelector('#undo').textContent.startsWith('메모는 되살렸어요')");
+                a.eq(
+                    p.text("#undo"),
+                    "메모는 되살렸어요. 붙인 노트는 그 뒤에 없어졌어요.".to_owned(),
+                    format!("{at} {round}: 메모만 살렸다고 알린다"),
+                );
             } else {
                 // 붙인 노트가 그 뒤에 바뀌었으면 본문은 두고 메모만 살린다
                 p.wait_for("document.querySelector('#undo').textContent.startsWith('메모는 되살렸어요')");

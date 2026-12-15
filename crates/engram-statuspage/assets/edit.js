@@ -276,11 +276,11 @@ b.className="undo";b.dataset.id=id;b.dataset.v=v;b.dataset.op=op;b.prev=prev;b.t
 t.textContent=`${title?`'${title}' `:""}${UNDO[did]??did}. `;t.append(b);show(t)},
 show=t=>{t.hidden=false;clearTimeout(t.tm);t.tm=setTimeout(()=>t.hidden=true,8000)},
 // 붙이기 되돌리기는 걸음마다 동작이 다르다(op 와 prev 가 걸음 수만큼: 본문 되돌리기 back, 메모 복원 restore).
-// 붙인 노트가 그 뒤에 또 바뀌었으면(첫 걸음 version_conflict) 그 본문은 두고 메모만 살린 뒤 그렇게 알린다
+// 붙인 노트가 그 뒤에 또 바뀌었거나(첫 걸음 version_conflict) 없어졌으면(not_found) 그 본문은 두고 메모만 살린 뒤 그렇게 알린다
 unwind=async b=>{const t=b.closest("#undo"),vs=b.dataset.v.split(","),ops=b.dataset.op.split(",");if(b.disabled)return;b.disabled=true;let c,r,half=0;
 for(const[i,id]of b.dataset.id.split(",").entries()){[c,r]=await call("/edit",{op:ops[i]??ops[0],id:+id,version:+vs[i],...(Array.isArray(b.prev)?b.prev[i]:b.prev)});
-if(c!==200){if(ops.length>1&&!i&&r.error==="version_conflict"){half=1;continue}break}}
-if(c===200&&half){t.textContent="메모는 되살렸어요. 붙인 노트는 그 뒤에 바뀌어서 붙인 글이 그대로 있어요.";show(t);return reload()}
+if(c!==200){if(ops.length>1&&!i&&(r.error==="version_conflict"||r.error==="not_found")){half=r.error==="not_found"?2:1;continue}break}}
+if(c===200&&half){t.textContent=half>1?"메모는 되살렸어요. 붙인 노트는 그 뒤에 없어졌어요.":"메모는 되살렸어요. 붙인 노트는 그 뒤에 바뀌어서 붙인 글이 그대로 있어요.";show(t);return reload()}
 if(c===200){t.hidden=true;if(r.item?.day&&q(document,"form.evq")&&("day"in(b.prev??{})||"end_day"in(b.prev??{})))history.replaceState(history.state,"",calTo(r.item.day,r.item.id));return reload()}
 t.textContent=c===504?SAY.api_timeout:Object.hasOwn(SAY,r.error)?SAY[r.error]:SAY[""];show(t);return reload()},
 rowTitle=li=>{const s=li.children[1],x=[...s.children].map(c=>c.textContent).join(""),t=s.textContent;return t.slice(0,t.length-x.length).trim()},pnew=async f=>{const i=q(f,"[name=pname]"),v=i.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
@@ -603,7 +603,7 @@ const ni=e.target.closest("button.nimp");if(ni)return q(ni.closest("form"),"inpu
 const nf=e.target.closest("a.nfull");if(nf){const f=nf.closest("form"),t=q(f,"textarea"),v=t.value.trim(),k=DK+"note:/notes/new",tags=[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag);
 if(v&&store()){const old=dget(k)?.v.trim();dput(k,{v:old?old+"\n\n"+v:v,base:"",at:Date.now()});t.value="";ddrop(dkey(t))}
 e.preventDefault();return void(location.href="/notes/new"+(tags.length?"?"+tags.map(x=>"tag="+encodeURIComponent(x)).join("&"):""))}
-const na=e.target.closest("button.napp");if(na){na.closest("details").open=false;const p=q(document,".panel.napp");p.hidden=false;return q(p,"input").focus()}
+const na=e.target.closest("button.napp");if(na){na.closest("details").open=false;const p=q(document,".panel.napp"),i=q(p,"input"),s=q(p,".said");clearTimeout(i.tm);i.value=q(p,".nappl").textContent=s.textContent="";s.classList.remove("note");p.hidden=false;return i.focus()}
 const np=e.target.closest("button.nappgo");if(np)return napp(np);
 // 「웹에서 담기」 는 북마크 막대로 옮겨 다른 사이트에서 누르는 링크다. 여기서 누르면 쓰는 법만 알린다(이 화면은 끼워 넣은 스크립트를 막는다)
 const nc=e.target.closest("a.nclip");if(nc){e.preventDefault();return void calm(q(nc.closest("form"),".said"),"북마크 막대로 끌어다 놓고, 담을 웹 페이지에서 눌러 주세요")}
