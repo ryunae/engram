@@ -937,3 +937,78 @@ fn file_button_and_paste_attach_files() {
     a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
     a.check(&mut c, "큰 파일은 거절한다");
 }
+
+/// 노트·작업일지 쓰는 칸의 단추(미리보기·그림·파일, 남기기)는 글 칸 아래 줄에 있다(2026-12-15). 글 칸 위에 얹혀 마지막 줄을 덮지 않는다.
+/// 폭 1440 과 390 에서 단추 상자와 글 칸(미리보기 칸) 상자가 겹치지 않고, 단추끼리도 안 겹치고, 가로로 넘치지 않는다.
+#[test]
+fn write_box_buttons_sit_under_the_text() {
+    let notes = Web::start(board()).body("/notes");
+    let todo = with(&item(7, "보고서 쓰기", json!({})), json!({"project_id": 1, "body_parts": 1, "body_part": 1}));
+    let task = Web::start(board().set("/item?id=7", todo).set("/links?id=7", no_links()).set("/journal?id=7", json!([]))).body("/item/7");
+    // 글 칸(숨었으면 미리보기 칸)과 단추들의 상자. 겹침은 상자끼리 맞닿는 것을 넘어 1px 넘게 포개진 것만 센다
+    let look = |form: &str| {
+        format!(
+            r#"(() => {{
+  const f = document.querySelector({form:?}), t = f.querySelector('textarea'), pv = f.querySelector('.pv');
+  const box = (t.hidden ? pv : t).getBoundingClientRect(), r = x => x.getBoundingClientRect();
+  const hit = (a, b) => a.width > 0 && b.width > 0 && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const bar = f.querySelector(':scope > .cbar'), send = f.querySelector(':scope > button');
+  const btns = [...bar.querySelectorAll('button'), send].filter(b => r(b).width > 0);
+  return {{names: btns.map(b => b.textContent), over: btns.filter(b => hit(r(b), box)).map(b => b.textContent),
+          each: btns.some((b, i) => btns.some((o, j) => i < j && hit(r(b), r(o)))), under: btns.every(b => r(b).top >= box.bottom - 1),
+          page: document.documentElement.scrollWidth, w: innerWidth,
+          out: [...document.querySelectorAll('main *')].filter(x => {{ const q = r(x); return q.width > 0 && (q.right > innerWidth + 1 || q.left < -1) && !x.closest('.scroll'); }}).length}};
+}})()"#
+        )
+    };
+    let mut c = Checks::new("browser_compose.rs");
+    let mut b = common::browser();
+    for (view, at) in [(View::new(1440, 900), "1440"), (View::new(390, 844).phone(), "390")] {
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/notes" => Answer::html(&notes, ""),
+            "/item/7" => Answer::html(&task, ""),
+            "/preview" if r.method == "POST" => Answer::json(
+                200,
+                &json!({"html": "<p>첫 줄</p><p>둘째 줄</p><p>셋째 줄</p><p>넷째 줄</p><p>다섯째 줄</p><p>여섯째 줄</p>"}),
+            ),
+            "/edit" => Answer::json(200, &json!({"ok": true})),
+            _ => Answer::Abort,
+        });
+        let mut a = Asserts::default();
+        for (url, form) in [("https://engram.test/notes", "form.note.fields"), ("https://engram.test/item/7", "form.log")] {
+            p.goto(url);
+            let ta = format!("{form} textarea");
+            p.wait_shown(&ta);
+            p.click(&ta);
+            p.wait_shown(&format!("{form} > .cbar .pvb"));
+            // 칸 높이보다 긴 글을 넣고 맨 끝 줄에 커서를 둔다
+            p.eval(&format!(
+                "(() => {{ const t = document.querySelector({ta:?}); t.value = Array.from({{length: 12}}, (_, i) => `${{i + 1}}번째 줄이에요. 끝까지 보여야 해요`).join('\\n'); t.dispatchEvent(new Event('input', {{bubbles: true}})); t.setSelectionRange(t.value.length, t.value.length); t.scrollTop = t.scrollHeight; }})()"
+            ));
+            for mode in ["쓰는 중", "미리보기"] {
+                if mode == "미리보기" {
+                    p.click(&format!("{form} .pvb"));
+                    p.wait_for(&format!("!document.querySelector('{form} .pv').hidden"));
+                }
+                let v = p.eval(&look(form));
+                let what = format!("{at} {form} {mode}");
+                a.eq(v["over"].clone(), json!([]), format!("{what}: 글 칸을 덮는 단추 없음 (단추 {})", v["names"]));
+                a.eq(v["under"].clone(), json!(true), format!("{what}: 단추는 모두 글 칸 아래"));
+                a.eq(v["each"].clone(), json!(false), format!("{what}: 단추끼리 안 겹친다"));
+                a.ok(v["page"].as_i64() <= v["w"].as_i64(), format!("{what}: 쪽이 가로로 넘치지 않는다 {} <= {}", v["page"], v["w"]));
+                a.eq(v["out"].clone(), json!(0), format!("{what}: 화면 밖으로 밀린 요소 없음"));
+                if let Ok(dir) = std::env::var("CBAR_SHOTS") {
+                    use base64::Engine;
+                    p.eval(&format!("document.querySelector({form:?}).scrollIntoView({{block: 'center'}})"));
+                    let s = p.call("Page.captureScreenshot", json!({"format": "png", "captureBeyondViewport": false}));
+                    let png = base64::engine::general_purpose::STANDARD.decode(s["data"].as_str().unwrap()).unwrap();
+                    std::fs::write(format!("{dir}/{at}-{}-{mode}.png", &form[5..8]), png).unwrap();
+                }
+            }
+            // 화면을 떠날 때 쓰던 글을 묻지 않게 비운다
+            p.eval(&format!("(() => {{ const f = document.querySelector({form:?}); f.querySelector('.pvb').click(); const t = f.querySelector('textarea'); t.value = ''; t.dispatchEvent(new Event('input', {{bubbles: true}})); }})()"));
+        }
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 쓰는 칸 단추는 글 칸 아래"));
+    }
+}
