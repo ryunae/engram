@@ -1,4 +1,4 @@
-CREATE OR REPLACE FUNCTION search.find_items(p_query text, p_limit integer)
+CREATE OR REPLACE FUNCTION search.find_items(p_query text, p_limit integer, p_hide text[] DEFAULT '{}'::text[])
  RETURNS TABLE(item_id bigint, document_id bigint, title text, document_text text, score double precision)
  LANGUAGE plpgsql
  STABLE
@@ -23,21 +23,23 @@ begin
     linked as (
       select u.document_id, u.score, u.item_id, u.title, u.kind
         from (
+          -- $4 는 가릴 태그다(remote 범위의 찾기). 세 갈래 모두에서 그 태그가 붙은 항목을 뺀다
           -- 할 일과 일정은 원문(처음 글과 고친 글)으로 찾는다
           select h.document_id, h.score, i.id as item_id, i.title, i.kind
             from hit h
             join core.items i on i.document_id = h.document_id and i.kind not in ('log', 'note')
+           where not (i.tags && $4)
           union
           select h.document_id, h.score, i.id, i.title, i.kind
             from hit h
             join core.item_events e on e.document_id = h.document_id
             join core.items i on i.id = e.item_id and i.kind not in ('log', 'note')
-           where e.document_id is not null
+           where e.document_id is not null and not (i.tags && $4)
           union all
           -- 노트는 지금 제목·본문으로 찾는다(core.item_search 와 같은 색인). 지운 말로는 안 나오고, 원문 없이 고친 글도 나온다
           select i.document_id, pgroonga_score(i.tableoid, i.ctid)::double precision, i.id, i.title, i.kind
             from core.items i
-           where i.kind = 'note' and (i.title &@~ $1 or i.body &@~ $1)
+           where i.kind = 'note' and (i.title &@~ $1 or i.body &@~ $1) and not (i.tags && $4)
         ) u
        -- 휴지통(cancelled)에 든 노트와 일정은 찾지 않는다. 취소한 할 일은 남긴다
        where not (u.kind in ('note', 'event')
@@ -71,5 +73,5 @@ begin
       left join cut c on c.document_id = l.document_id and l.kind <> 'note'
       left join note_cut n on n.item_id = l.item_id and l.kind = 'note'
      order by l.score desc, l.document_id desc, l.item_id
-  $sql$ using q, n, raw;
+  $sql$ using q, n, raw, coalesce(p_hide, '{}'::text[]);
 end $function$;

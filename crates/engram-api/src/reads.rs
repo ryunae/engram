@@ -107,6 +107,17 @@ fn numbered_with_journal(view: &mut D) -> R<()> {
     Ok(())
 }
 
+/// remote 범위의 `/health`. 켜짐·꺼짐만 남기고 호스트 이름, epoch, 그림 수 같은 운영 값은 뺀다.
+pub fn health_remote(mut out: D) -> D {
+    out.retain(|k, _| ["ok", "db", "functions", "writable", "write_block_reason", "embed", "rerank"].contains(&k.as_str()));
+    out
+}
+
+/// remote 범위에 가리는 태그의 SQL 배열.
+fn hide_sql() -> String {
+    format!("array[{}]::text[]", lit_str(engram_core::module::REMOTE_HIDE))
+}
+
 /// `paged(item, part)`.
 pub fn paged(item: Value, part: i128) -> R {
     let mut item = into_dict(item)?;
@@ -231,7 +242,9 @@ impl App {
     }
 
     /// 답과 함께 로그 줄 끝에 적을 걸린 시간(`sql=…ms rank=…ms`)을 준다.
-    pub async fn find_items(&self, q: &Q) -> R<(Value, String)> {
+    /// `hide` 는 remote 범위다. 가릴 태그가 붙은 항목을 글자 찾기(SQL 함수), 벡터 찾기(`near_sql`), 답 직전(`drop_hidden`)
+    /// 세 군데에서 뺀다. 하나가 빠져도 나머지가 막는다.
+    pub async fn find_items(&self, q: &Q, hide: bool) -> R<(Value, String)> {
         let term = need_term(q)?;
         let limit = need_limit(q, 20, 50, "limit")?;
         // 쓰는 만큼만 받는다: 모델이 없으면 limit 건, 있으면 리랭커 후보 KEYWORD_DOCS 건.
@@ -240,13 +253,22 @@ impl App {
         let t0 = Instant::now();
         let hits = self
             .pg
-            .json(&format!("select item_id, document_id, title, document_text, score from search.find_items({}, {fetch})", lit_str(term)))
+            // 가릴 것이 없으면 두 인자로 불러, 101 마이그레이션 전의 함수와도 맞는다
+            .json(&format!(
+                "select item_id, document_id, title, document_text, score from search.find_items({}, {fetch}{})",
+                lit_str(term),
+                if hide { format!(", {}", hide_sql()) } else { String::new() }
+            ))
             .await?;
         let sql = t0.elapsed().as_millis();
         let t0 = Instant::now();
-        let (hits, partial) = self.ranked(term, list_of(&hits)?.to_vec()).await;
+        let only = hide.then(|| format!("not (i.tags && {})", hide_sql()));
+        let (hits, partial) = self.ranked_in(term, list_of(&hits)?.to_vec(), only.as_deref()).await;
         let rank = t0.elapsed().as_millis();
-        let rows = cut_documents(hits, limit as usize)?;
+        let mut rows = cut_documents(hits, limit as usize)?;
+        if hide {
+            rows = self.drop_hidden(rows).await?;
+        }
         let (mut said, mut notes, mut states) = (Vec::new(), Vec::new(), Vec::new());
         if !rows.is_empty() {
             // 발췌는 답에 넣을 원문에서만 SQL 이 만든다(search.excerpt). 원문 전체를 받아 오지 않는다
@@ -311,6 +333,58 @@ impl App {
             out.push(Value::Dict(row));
         }
         Ok((Value::dict([("rows", Value::List(out)), ("partial", Value::Bool(partial))]), format!("sql={sql}ms rank={rank}ms")))
+    }
+
+    /// 답 직전 거르기. 가릴 태그가 붙은 항목의 줄과, 그 줄의 원문에서 태어났거나 그 원문으로 고친 다른 항목에
+    /// 가릴 태그가 붙은 줄을 뺀다(할 일과 일정의 발췌는 원문에서 나온다). 질의가 실패하면 답 전체가 오류다.
+    async fn drop_hidden(&self, rows: Vec<Value>) -> R<Vec<Value>> {
+        if rows.is_empty() {
+            return Ok(rows);
+        }
+        let mut pairs = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let doc = match at(r, "document_id")? {
+                Value::Null => "null".to_owned(),
+                v => i128_of(v)?.to_string(),
+            };
+            pairs.push(format!("({}::bigint, {doc}::bigint)", i128_of(at(r, "item_id")?)?));
+        }
+        let hidden = self
+            .pg
+            .json(&format!(
+                "select distinct r.item_id from (values {}) r(item_id, document_id) \
+                 where exists (select 1 from core.items i where i.tags && {} and (i.id = r.item_id or i.document_id = r.document_id \
+                 or exists (select 1 from core.item_events e where e.item_id = i.id and e.document_id = r.document_id)))",
+                pairs.join(", "),
+                hide_sql()
+            ))
+            .await?;
+        let hidden = list_of(&hidden)?.iter().map(|h| i128_of(at(h, "item_id")?)).collect::<R<Vec<i128>>>()?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            if !hidden.contains(&i128_of(at(&r, "item_id")?)?) {
+                out.push(r);
+            }
+        }
+        Ok(out)
+    }
+
+    /// remote 범위의 `/item`. 가릴 태그가 붙은 항목, 휴지통(cancelled)의 노트와 일정, 없는 번호, 지운 번호는
+    /// 모두 본문 없는 같은 not_found 다. 지운 기록(purged)도 붙이지 않는다.
+    pub async fn item_remote(&self, q: &Q) -> R {
+        let (item_id, part) = (need_id(q)?, need_part(q)?);
+        let out = self.pg.scalar(&format!("select core.item({item_id})")).await?;
+        if out.is_empty() {
+            return Err(reject("not_found"));
+        }
+        let item = json::loads(&out).map_err(crash("JSONDecodeError"))?;
+        let hidden = list_of(at(&item, "tags")?)?.contains(&Value::str(engram_core::module::REMOTE_HIDE));
+        let binned =
+            [Value::str("note"), Value::str("event")].contains(at(&item, "kind")?) && at(&item, "status")? == &Value::str("cancelled");
+        if hidden || binned {
+            return Err(reject("not_found"));
+        }
+        paged(item, part)
     }
 
     /// 항목 하나의 지금 상태. 본문은 part 쪽(기본 1)만 주고 body_parts 에 전체 쪽 수를 적는다.

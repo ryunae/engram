@@ -4,6 +4,15 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[[bin]]
+name = "engram-mcp"
+path = "src/main.rs"
+
+# 바깥에서 붙는 읽기 문(Streamable HTTP). 127.0.0.1 만 듣고 설정 [mcp] 가 없으면 시작하지 않는다(http.rs 머리 설명)
+[[bin]]
+name = "engram-mcp-http"
+path = "src/http.rs"
+
 [features]
 # 끌 수 있는 모듈의 도구(engram-core `module.rs`). 기본은 모두 넣는다. manuscript 를 빼면 ms_context·ms_findings 가 도구 목록에 없다.
 default = ["manuscript"]
@@ -11,9 +20,16 @@ manuscript = []
 
 [dependencies]
 engram-core = { path = "../engram-core" }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 indexmap = "2"
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+toml = "1"
 
 [dev-dependencies]
 engram-cli = { path = "../engram-cli" }
 engram-testkit = { path = "../engram-testkit" }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
