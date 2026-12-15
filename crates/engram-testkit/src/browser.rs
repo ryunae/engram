@@ -1036,6 +1036,7 @@ fn key_def(k: &str) -> (String, String, i64, &'static str) {
         "Meta" => s("Meta", "MetaLeft", 91, ""),
         "Shift" => s("Shift", "ShiftLeft", 16, ""),
         " " => s(" ", "Space", 32, " "),
+        "\\" => s("\\", "Backslash", 220, "\\"),
         _ => {
             let c = k.chars().next().filter(|c| k.len() == 1 && c.is_ascii_alphanumeric()).unwrap_or_else(|| panic!("모르는 키: {k}"));
             let up = c.to_ascii_uppercase();

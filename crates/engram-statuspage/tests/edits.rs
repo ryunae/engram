@@ -828,6 +828,16 @@ fn test_notes_move_between_projects() {
     assert!(e.api(json!({"op": "note", "request_id": RID, "log": "새 노트"}), "other")[2]["items"][0].get("project_id").is_none());
 }
 
+/// 편집기(/notes/new)의 옆 칸: 노트 남기기가 날짜를 같이 받는다. 없으면 보내지 않고(API 가 오늘로 둔다), 날짜 꼴이 아니면 거절한다.
+#[test]
+fn test_note_takes_a_day() {
+    let mut e = E::new();
+    let sent = e.api(json!({"op": "note", "request_id": RID, "log": "새 노트", "day": "2026-12-01", "project_id": 12}), "user");
+    assert_eq!(json!([sent[2]["items"][0]["day"], sent[2]["items"][0]["project_id"]]), json!(["2026-12-01", 12]));
+    assert!(e.api(json!({"op": "note", "request_id": RID, "log": "새 노트"}), "user")[2]["items"][0].get("day").is_none());
+    assert!(matches!(e.parse(json!({"op": "note", "request_id": RID, "log": "새 노트", "day": "내일"})), Err(Fail::Refused(_))));
+}
+
 #[test]
 fn test_canvas_refusals() {
     let mut e = E::new();

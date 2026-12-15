@@ -481,13 +481,15 @@ const below=(ta,pre,post)=>{const v=ta.value,p=ta.selectionEnd,s=v.lastIndexOf("
  put(ta,at,e,head+post,at+head.length)};
 const FB=[["제목","제목",ta=>lead(ta,"h")],["체크","할 일 상자",ta=>lead(ta,"todo")],["목록","목록",ta=>lead(ta,"li")],["들여","들여쓰기",ta=>dent(ta,1)],["내어","내어쓰기",ta=>dent(ta,-1)],
  ["그림","그림 넣기",ta=>choose(ta)],["표","표 넣기",ta=>{const c=CMDS.find(x=>x[0]==="표");below(ta,c[2],c[3])}],["/","명령 고르기",ta=>{const v=ta.value,p=ta.selectionEnd;if(/^[ \t]*$/.test(v.slice(v.lastIndexOf("\n",p-1)+1,p)))put(ta,p,p,"/",p+1);else below(ta,"/","")}]];
-let fb=null;
+// 편집기(form.ned)에서는 서식 줄 끝에 「파일」 을 더 단다(위 막대의 그림·파일 단추는 폰에서 숨는다)
+const FDOC=["파일","파일 넣기",ta=>chooseDoc(ta)];
+let fb=null,fdoc=null;
 function fbh(){return fb&&!fb.hidden?fb.offsetHeight:0}
 const fbar=()=>{if(fb)return fb;fb=document.createElement("div");fb.id="fbar";fb.className="fbar";fb.setAttribute("role","toolbar");fb.setAttribute("aria-label","서식");fb.hidden=true;
  FB.forEach(([t,l],n)=>{const b=document.createElement("button");b.type="button";b.textContent=t;b.setAttribute("aria-label",l);b.dataset.n=n;fb.append(b)});
  fb.addEventListener("pointerdown",e=>e.preventDefault());
  // 누름이 문서까지 올라가면 명령 창이 「밖을 눌렀다」 고 닫힌다
- fb.addEventListener("click",e=>{e.stopPropagation();const b=e.target.closest("button"),ta=document.activeElement;if(!b||!field(ta))return;close();FB[+b.dataset.n][2](ta)});
+ fb.addEventListener("click",e=>{e.stopPropagation();const b=e.target.closest("button"),ta=document.activeElement;if(!b||!field(ta))return;close();(b===fdoc?FDOC:FB[+b.dataset.n])[2](ta)});
  document.body.append(fb);return fb};
 // 화면 자판(2026-11-23). 터치 기기에서 글 칸, 입력 칸에 커서가 있는 동안 body 에 typing 을 단다(아래 탭 막대를 숨긴다, page.css).
 // 자판이 화면을 가리면(visualViewport 가 창보다 낮아지면) 그 높이를 --kb 로 두고 body 에 kb 를 달아 본문 아래에 그만큼 스크롤 자리를 만든다.
@@ -506,11 +508,48 @@ const keep=ta=>{const v=view();if(!v||ta.hidden||ta.selectionStart!==ta.selectio
 const kb=()=>{kbt=0;const b=document.body,a=document.activeElement;if(!b?.classList)return;const on=touchy()&&typer(a),v=view();
  const h=on&&v&&v.scale<=1.01?Math.max(0,Math.round((document.documentElement?.clientHeight||innerHeight)-v.height)):0;
  b.classList.toggle("typing",on);b.classList.toggle("kb",h>0);if(h>0)b.style.setProperty("--kb",h+"px");else b.style.removeProperty("--kb");
- const bar=on&&field(a)&&!a.hidden;b.classList.toggle("fb",bar);if(bar||fb){const f=fbar();f.hidden=!bar;f.style.bottom=Math.max(0,h-Math.round(v?.offsetTop||0))+"px"}
+ const bar=on&&field(a)&&!a.hidden;b.classList.toggle("fb",bar);if(bar||fb){const f=fbar();f.hidden=!bar;f.style.bottom=Math.max(0,h-Math.round(v?.offsetTop||0))+"px";
+  if(bar&&a.closest("form.ned")){if(!fdoc){fdoc=document.createElement("button");fdoc.type="button";fdoc.textContent=FDOC[0];fdoc.setAttribute("aria-label",FDOC[1])}f.append(fdoc)}else fdoc?.remove()}
  if(on&&field(a))keep(a)};
 const soon=()=>{if(kbt)return;kbt=1;if(typeof requestAnimationFrame==="function")requestAnimationFrame(kb);else setTimeout(kb,16)};
 document.addEventListener("pointerdown",e=>{ptr=e.pointerType||""},true);
 document.addEventListener("focusin",soon);document.addEventListener("focusout",()=>setTimeout(soon,0));
 document.addEventListener("input",e=>{if(field(e.target))soon()});
 if(view()){view().addEventListener("resize",soon);view().addEventListener("scroll",soon)}
+// 새 노트 편집기(/notes/new 의 form.ned, 2026-12-15). 위 막대에 단추를 모으고, 글 칸은 그 아래 화면을 다 쓰며 칸 안에서 스크롤한다.
+// 옆 칸: 태그(칩 + 입력), 날짜, 프로젝트, 목차(제목 줄을 뽑고 누르면 그 줄로). 넓은 화면은 「정보」 나 ⌘\ 로 접고 접은 상태를 기기에 기억한다. 폰(767px 이하)은 「정보」 가 아래 시트로 연다.
+// 저장과 쓰던 글 기기 보관은 edit.js(note, 쓰던 글 보관)가 한다. 여기서는 그 보관 시각을 위 막대에 보여 주기만 한다. Esc 는 뒤로(글은 기기에 남는다)
+const NSIDE="nside",nedOf=x=>x?.closest?.("form.ned")||null,narrow=()=>{try{return matchMedia("(max-width:767px)").matches}catch{return false}};
+const nheads=v=>{const out=[];let o=0,on=null;for(const l of v.split("\n")){const f=/^[ \t]*(`{3,}|~{3,})(.*)$/.exec(l);
+ if(f){if(!on)on=f[1];else if(f[1][0]===on[0]&&f[1].length>=on.length&&!f[2].trim())on=null}
+ else if(!on){const m=/^(#{1,6})[ \t]+(.+?)[ \t#]*$/.exec(l);if(m)out.push({o,d:m[1].length,t:m[2]})}
+ o+=l.length+1}return out};
+const nsync=f=>{const v=f.querySelector("textarea").value,hs=nheads(v),toc=f.querySelector(".ntoc"),key=hs.map(h=>h.d+h.t).join("\n");
+ f.querySelector(".nttl").textContent=(v.split("\n").find(l=>l.trim())||"").replace(/^#+[ \t]*/,"").trim()||"새 노트";
+ if(toc.dataset.key!==key){toc.dataset.key=key;toc.replaceChildren(...hs.map((h,n)=>{const li=document.createElement("li"),b=document.createElement("button");b.type="button";b.dataset.n=n;b.textContent=h.t;li.className="d"+h.d;li.append(b);return li}))}};
+let nst=0;
+const nsaved=f=>{clearTimeout(nst);const s=f.querySelector(".nstate");s.textContent="쓰는 중";
+ nst=setTimeout(()=>{let d=null;try{d=JSON.parse(localStorage.getItem("engram:draft:note:"+location.pathname))}catch{}
+  const t=new Date(d?.at);s.textContent=d?`임시 저장 ${z(t.getHours())}:${z(t.getMinutes())}`:f.querySelector("textarea").value.trim()?"임시 저장 안 됨":""},700)};
+const nopen=f=>narrow()?f.classList.contains("sheet"):!f.classList.contains("shut");
+const ninfo=(f,on=!nopen(f))=>{if(narrow())f.classList.toggle("sheet",on);else{f.classList.toggle("shut",!on);try{localStorage.setItem(NSIDE,on?"1":"0")}catch{}}
+ f.querySelector(".ninfo").setAttribute("aria-expanded",String(nopen(f)))};
+const ntag=i=>{const box=nedOf(i).querySelector(".nts");for(const t of i.value.split(/[,\s]+/).map(x=>x.replace(/^#/,"")).filter(Boolean)){
+  let b=[...box.querySelectorAll("button.nt")].find(x=>x.dataset.tag===t);if(!b){b=document.createElement("button");b.type="button";b.className="nt";b.dataset.tag=t;b.textContent="#"+t;box.append(b)}
+  b.setAttribute("aria-pressed","true")}i.value=""};
+const njump=(f,n)=>{const ta=f.querySelector("textarea"),h=nheads(ta.value)[n];if(!h)return;if(ta.hidden)f.querySelector(".pvb")?.click();if(narrow())ninfo(f,false);
+ ta.focus({preventScroll:true});ta.setSelectionRange(h.o,h.o);const c=caret(ta,h.o);ta.scrollTop+=c.y-ta.getBoundingClientRect().top-c.lh};
+document.addEventListener("focusin",e=>{const f=field(e.target)&&nedOf(e.target),t=f&&f.querySelector(".ntools");if(t&&e.target.bar&&e.target.bar.parentNode!==t)t.append(e.target.bar)});
+document.addEventListener("input",e=>{const f=nedOf(e.target);if(f&&e.target.matches("textarea")){nsync(f);nsaved(f)}});
+document.addEventListener("change",e=>{if(e.target?.matches?.("form.ned .ntag"))ntag(e.target)});
+document.addEventListener("click",e=>{const f=nedOf(e.target);if(!f)return;if(e.target.closest(".ninfo"))return ninfo(f);if(e.target.closest(".nshut"))return ninfo(f,false);
+ const b=e.target.closest(".ntoc button");if(b)njump(f,+b.dataset.n)});
+document.addEventListener("keydown",e=>{const f=nedOf(e.target)||(typeof document.querySelector==="function"&&e.target===document.body?document.querySelector("form.ned"):null);if(!f||e.isComposing)return;
+ if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"){e.preventDefault();return ninfo(f)}
+ if(e.key==="Enter"&&e.target.matches?.("input")){e.preventDefault();if(e.target.matches(".ntag"))ntag(e.target);return}
+ if(e.key!=="Escape"||e.defaultPrevented)return;if(narrow()&&nopen(f))return ninfo(f,false);if(!e.target.matches?.("input,select"))location.href=f.querySelector(".nback").href});
+// 처음: 접은 상태를 되살리고, 글 칸 도우미의 단추 줄을 만들게 한 뒤(가짜 focusin) 위 막대로 옮긴다. 마우스 기기에서는 글 끝에 커서를 둔다
+(()=>{const f=typeof document.querySelector==="function"&&document.querySelector("form.ned");if(!f)return;let on=true;try{on=localStorage.getItem(NSIDE)!=="0"}catch{}
+ f.classList.toggle("shut",!on);f.querySelector(".ninfo").setAttribute("aria-expanded",String(nopen(f)));const ta=f.querySelector("textarea");
+ ta.dispatchEvent(new Event("focusin",{bubbles:true}));nsync(f);if(!coarse()){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}})();
 })();

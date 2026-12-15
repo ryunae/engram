@@ -544,8 +544,13 @@ pub fn area_box(it: &Value, choices: &Value) -> R<String> {
     ))
 }
 
-/// 할 일 「고치기」의 프로젝트 칸. 인박스와 종류별 묶음. 지금 든 프로젝트가 목록에 없으면 끝에 더한다.
+/// 할 일 「고치기」의 프로젝트 칸. 처음에는 숨겨 둔다.
 pub fn project_select(it: &Value, choices: &Value) -> R<String> {
+    Ok(format!(r#"<select name="project_id" hidden>{}</select>"#, project_options(it, choices)?))
+}
+
+/// 프로젝트 고르기의 선택지. 인박스와 종류별 묶음. 지금 든 프로젝트가 목록에 없으면 끝에 더한다.
+pub fn project_options(it: &Value, choices: &Value) -> R<String> {
     let now = get(it, "project_id")?;
     let list = items(choices)?;
     let pick = |v: &Value| if same(v, now) { " selected" } else { "" };
@@ -578,7 +583,7 @@ pub fn project_select(it: &Value, choices: &Value) -> R<String> {
     };
     // 프로젝트에서 따라온 영역은 프로젝트를 빼면 같이 빠진다
     let label = if has_link(it)? { NO_HOME } else { INBOX };
-    Ok(format!(r#"<select name="project_id" hidden><option value=""{}>{label}</option>{groups}{stray}</select>"#, pick(&Value::Null)))
+    Ok(format!(r#"<option value=""{}>{label}</option>{groups}{stray}"#, pick(&Value::Null)))
 }
 
 /// 일정의 시간대 칸. 시작·끝 시각이 어느 곳의 시각인지 고른다. 처음 값은 집 시간대(서울)이고 값을 두지 않는다.

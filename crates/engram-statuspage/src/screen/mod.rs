@@ -1448,6 +1448,25 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         let body = pages::tags_page(&get(&format!("/tags{query}"))?, &top, rows_asked(qs, usize::MAX))?;
         return Ok(Out::Page(Drawn { code: 200, title: "태그".to_owned(), body, refresh: false, edit: true, here: None, write: false }));
     }
+    if path == "/notes/new" {
+        // 새 노트 편집기. 쓰는 화면이라 1분 새로 고침은 돌지 않는다. 태그 목록은 자동 완성에만 쓰니 못 읽어도 화면은 뜬다
+        let tags: Vec<String> =
+            qs.get("tag").map_or(Vec::new(), |t| t.iter().map(|t| strip(t).to_owned()).filter(|t| !t.is_empty()).collect());
+        let got =
+            fetch_concurrently(jobs!["projects" => || projects(get, &HOME_KINDS), "tags" => || or_on_api(get("/tags"), Value::Null)])?;
+        let home = Value::dict([("project_id", Value::Null)]);
+        let choices = project_choices(get, &home, at(&got, "projects")?)?;
+        let body = pages::note_new(&tags, at(&got, "tags")?, &choices, today())?;
+        return Ok(Out::Page(Drawn {
+            code: 200,
+            title: "새 노트".to_owned(),
+            body,
+            refresh: false,
+            edit: true,
+            here: Some("/notes"),
+            write: false,
+        }));
+    }
     if path == "/notes" {
         let tags: Vec<String> = qs.get("tag").map_or(Vec::new(), |t| t.iter().filter(|t| !t.is_empty()).cloned().collect());
         let q = Some(strip(first(qs, "q").unwrap_or(""))).filter(|q| !q.is_empty());
