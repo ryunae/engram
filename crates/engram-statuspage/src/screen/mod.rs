@@ -1203,6 +1203,8 @@ fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {
     let body = pages::fill_type_slots(&body, today(), |name| {
         or_on_api(get(&format!("/type/items?{}", urlencode(&[("type", name), ("limit", &limit)]))), Value::Null)
     })?;
+    // 노트 본문의 `![[노트 이름]]` 문단은 여기서 그 노트를 읽어 상자로 바꾼다. 못 읽은 자리는 글자 그대로 둔다
+    let body = if is(kind, "note") { pages::fill_note_embeds(&body, id, |p| or_on_api(get(p), Value::Null))? } else { body };
     let edit = is(kind, "task") || is(kind, "note") || is(kind, "event");
     let retro = has_tag(at(it, "tags")?, pages::RETRO)?;
     let here = match kind {
