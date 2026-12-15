@@ -20,6 +20,8 @@ const NAME: &str = "<p class=\"co-t\">";
 const SLOTS_MAX: usize = 8;
 const ROWS: usize = 10;
 const ROWS_MAX: usize = 50;
+/// 「줄:」 에 잘린 줄까지 화면에 (숨겨서) 보내는 꼭대기. 머리 칸 정렬(edit.js 의 tsort)이 이 줄들을 같이 잰다.
+const SORT_ROWS: usize = 200;
 
 #[derive(Debug, Default, PartialEq)]
 struct Slot {
@@ -160,7 +162,10 @@ fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
         return Ok(format!(r#"{head}<p class="m">{none}</p>{empty}"#));
     }
     let mut body = String::new();
-    for it in list.iter().take(s.rows) {
+    // 머리 칸을 누르면 edit.js(tsort)가 화면에서만 다시 놓는다. 잘린 줄도 같이 재야 맞으니 숨겨서(hidden) 보낸다
+    // ponytail: 줄이 SORT_ROWS 를 넘으면 숨긴 줄을 안 보내고, 머리 칸은 그 칸으로 정렬한 표 전체로 간다. 큰 틀도 노트 안에서 재려면 정렬을 서버에 묻게 바꾼다
+    let sent = if s.view.is_empty() && list.len() <= SORT_ROWS { list.len() } else { s.rows };
+    for (i, it) in list.iter().take(sent).enumerate() {
         let (title, id) = (str_of(at(it, "title")?), str_of(at(it, "id")?));
         let mut tds = format!(r#"<td data-th="제목"><a href="/item/{id}">{}</a></td>"#, e(&title));
         for d in &defs {
@@ -172,7 +177,8 @@ fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
             let input = control(d, now, &format!("{title} {}", label(d)))?.replacen(" name=\"", " data-n=\"", 1);
             tds += &format!(r#"<td data-th="{}">{input}</td>"#, e(label(d)));
         }
-        body += &format!(r#"<tr data-id="{id}" data-version="{}">{tds}</tr>"#, str_of(at(it, "version")?));
+        let cut = if i < s.rows { "" } else { " hidden" };
+        body += &format!(r#"<tr{cut} data-id="{id}" data-version="{}">{tds}</tr>"#, str_of(at(it, "version")?));
     }
     // 고르기 칸이 없는 틀의 보드는 안내문만 나온다. 그 아래에는 「N개 가운데 M개」 를 붙이지 않는다
     let no_board = s.view == "board" && !all.iter().any(|d| is(d, "select"));
@@ -313,6 +319,26 @@ mod tests {
         assert_eq!(ids(&embed(&d, &s, Date::new(2026, 12, 15).unwrap()).unwrap()), ["1", "2"]);
         // 모르는 줄과 없는 칸 이름은 넘어간다
         assert_eq!(ids(&page("> [!type] 독서\n> 아무 말\n> 정렬: 없는 칸\n> 줄: 많이", false).0), ["3", "2", "1"]);
+    }
+
+    /// 머리 칸 정렬(edit.js 의 tsort)이 같이 재게 「줄:」 에 잘린 줄은 숨겨서 보낸다. 줄이 SORT_ROWS 를 넘거나 표가 아닌 보기면 보이는 줄만 보낸다.
+    #[test]
+    fn cut_rows_come_hidden_for_sorting() {
+        let (out, _) = page("> [!type] 독서\n> 정렬: 쪽 내림\n> 줄: 2", false);
+        assert_eq!(out.matches("<tr hidden data-id=").collect::<Vec<_>>(), ["<tr hidden data-id="], "{out}");
+        assert!(out.contains(r#"<tr hidden data-id="1" data-version="5">"#), "{out}");
+        assert!(!page("> [!type] 독서\n> 보기: 카드\n> 줄: 2", false).0.contains("hidden data-id"));
+        let many: Vec<String> =
+            (1..=SORT_ROWS + 1).map(|i| format!(r#"{{"id": {i}, "title": "책 {i}", "version": 1, "props": {{}}}}"#)).collect();
+        let d = json::loads(&format!(
+            r#"{{"type": {{"name": "독서", "kind": "note", "version": 1, "props": []}}, "total": {}, "items": [{}]}}"#,
+            many.len(),
+            many.join(",")
+        ))
+        .unwrap();
+        let s = Slot { name: "독서".to_owned(), rows: ROWS, ..Slot::default() };
+        let out = embed(&d, &s, Date::new(2026, 12, 15).unwrap()).unwrap();
+        assert_eq!((ids(&out).len(), out.contains("hidden data-id")), (ROWS, false));
     }
 
     /// `보기:` 줄로 같은 줄들을 보드·카드·달력으로 본다. 그리는 코드는 틀 항목 표와 같고, 고르는 단추와 달 넘기기는 없다.

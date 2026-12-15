@@ -490,6 +490,17 @@ on("input",e=>{const su=e.target.closest(".sure");if(su)sureSync(su);e.target.cl
 on("change",e=>{const im=e.target.closest?.("input.nimp");if(im){const fs=[...im.files];im.value="";return nimp(im.closest("form"),fs)}});
 on("change",e=>{const i=e.target.closest("input");if(i&&i.closest("form.fill"))cell(i);if(e.target.closest("tr.tnew"));else if(e.target.closest("table.ttable,.tboard"))tcell(e.target);else if(e.target.matches("select")&&e.target.closest("form.iedit,form.pedit"))commit(e.target,1)});
 on("keydown",e=>{const tr=e.target?.closest?.("tr.tnew");if(tr&&e.key==="Enter"&&!e.isComposing&&!e.target.matches("button")){e.preventDefault();tnew(tr)}});on("click",e=>{const b=e.target?.closest?.("button.tadd");if(b)tnew(b.closest("tr"))});tnewDone();
+// 노트 본문에 끼운 틀 표의 머리 칸: 누르면 그 칸으로 줄을 다시 놓고, 다시 누르면 거꾸로다. 화면에서만이고 본문의 `정렬:` 줄은 고치지 않는다(다시 읽으면 본문대로). 차례는 서버(type_table.rs 의 order)와 같다: 빈 값은 늘 뒤, 숫자 칸만 숫자로
+// 「줄:」 에 잘려 안 보이던 줄(tr[hidden])까지 같이 재고 위에서 그만큼만 보인다. 줄이 너무 많아 서버가 숨긴 줄을 안 보냈으면(「N개 가운데 M개」 만 있다) 그 칸으로 정렬한 표 전체로 간다
+const tsort=th=>{const w=th.closest(".tview"),tb=q(w,"tbody"),n=th.cellIndex;if(!tb)return;const rows=[...tb.rows],show=rows.filter(r=>!r.hidden).length,i0=q(tb,`td:nth-child(${n+1}) [data-f]`),
+more=w.nextElementSibling?.matches("p.m")&&q(w.nextElementSibling,"a");if(more&&show===rows.length){const u=new URL(more.href),k=n?i0?.dataset.n:".";if(k)u.searchParams.set("sort",k);u.searchParams.delete("desc");return location.assign(u)}
+const num=i0?.dataset.f==="number",desc=th.getAttribute("aria-sort")==="ascending",val=r=>{const c=r.cells[n],i=q(c,"[data-f]");return(i?i.type==="checkbox"?i.checked?"예":"":i.value:c.textContent).trim()},
+as=s=>num&&!isNaN(+s)?+s:null,cmp=(a,b)=>{if(!a||!b)return!a-!b;const x=as(a),y=as(b);a=a.toLowerCase();b=b.toLowerCase();const by=x!==null&&y!==null?x-y:x!==null?-1:y!==null?1:a<b?-1:a>b?1:0;return desc?-by:by};
+tb.append(...rows.map(r=>[val(r),r]).sort((a,b)=>cmp(a[0],b[0])).map(([,r],i)=>(r.hidden=i>=show,r)));for(const t of th.parentNode.cells)t.removeAttribute("aria-sort");th.setAttribute("aria-sort",desc?"descending":"ascending")},
+thOf=e=>{const th=e.target?.closest?.("th");return th?.closest(".bx-type")?th:null};
+on("click",e=>{const th=thOf(e);if(th)tsort(th)});
+// 머리 칸은 서버가 글자만 낸다. 탭이 닿기 직전에 탭 자리를 줘서 자판으로도 누른다(화면을 다시 읽어 새로 그려진 표도 같다)
+on("keydown",e=>{if(e.key==="Tab")for(const b of document.querySelectorAll(".bx-type"))for(const t of b.querySelectorAll("th"))t.tabIndex=0;const th=thOf(e);if(th&&e.target===th&&(e.key==="Enter"||e.key===" ")){e.preventDefault();tsort(th)}});
 on("focusout",e=>{const d=e.target.closest?.(".dayf"),x=d?q(d,"[name]"):e.target;if(!x?.matches?.("[name]")||!x.closest("form.iedit,form.pedit")||document.activeElement===x)return;if(d&&e.relatedTarget&&d.contains(e.relatedTarget))return;commit(x)});
 on("pointerdown",e=>{if(e.target?.closest?.("button.clear,button[data-cell]"))e.preventDefault()});
 let held=null;const orderSpot=t=>t?.closest?.("[data-order]")??(a=>a?.parentNode?.matches?.("nav")&&!a.matches(".brand")?a:null)(t?.closest?.("a"));

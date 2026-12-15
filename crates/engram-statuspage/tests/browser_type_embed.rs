@@ -294,3 +294,97 @@ fn type_table_in_a_note_adds_an_item() {
         a.check(&mut c, format!("{at}: 노트 안 틀 표의 새 항목 줄"));
     }
 }
+
+const SORT: &str = "# 책장\n\n> [!type] 독서\n> 칸: 상태, 쪽\n> 줄: 2\n\n끝 문단";
+
+/// 머리 칸을 누르면 그 칸으로 다시 놓는다(2026-12-15). 화면에서만이라 아무것도 보내지 않고 본문의 자리 글도 그대로다.
+/// 「줄:」 에 잘린 줄까지 같이 재고, 숫자 칸은 숫자로, 빈 값은 어느 쪽이든 뒤다. 폰(390)은 머리 줄이 없어 받은 차례 그대로다.
+#[test]
+fn type_table_in_a_note_sorts_by_a_head_cell() {
+    let mut d = data();
+    d["total"] = json!(4);
+    d["items"][2]["props"] = json!({"쪽": 9});
+    d["items"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": 14, "kind": "note", "title": "가장 먼저 올 책", "status": "active", "version": 1, "props": {}}));
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": SORT}));
+    let html = Web::start(
+        board().set("/item?id=42", note).set("/links?id=42", no_links()).set("/type/items?type=%EB%8F%85%EC%84%9C&limit=1000", d),
+    )
+    .body("/item/42");
+    let mut c = Checks::new("browser_type_embed.rs");
+    let mut b = common::browser();
+    for (view, at, phone) in [(View::new(1280, 800), "1280", false), (View::new(390, 844).phone(), "390", true)] {
+        let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/item/42" => Answer::html(&html, ""),
+            "/edit" if r.method == "POST" => {
+                sent.borrow_mut().push(r.json());
+                Answer::json(200, &json!({"ok": true}))
+            }
+            "/edit" => Answer::json(200, &json!({"ok": true})),
+            _ => Answer::Abort,
+        });
+        p.goto("https://engram.test/item/42");
+        p.wait_shown(".val.md table.ttable tbody tr");
+        let mut a = Asserts::default();
+        // 보이는 줄(눈에 보이는 것만)과 머리 칸 표시, 넘침
+        let seen = r#"(() => {
+  const t = document.querySelector('.val.md table.ttable');
+  return {ids: [...t.querySelectorAll('tbody tr')].filter(r => r.getBoundingClientRect().height > 0).map(r => +r.dataset.id),
+          rows: t.querySelectorAll('tbody tr').length,
+          marks: [...t.querySelectorAll('thead th')].map(h => h.getAttribute('aria-sort') || ''),
+          page: document.documentElement.scrollWidth, w: innerWidth,
+          out: [...document.querySelectorAll('main *')].filter(x => { const r = x.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1) && !x.closest('.scroll'); }).length};
+})()"#;
+        let fits = |p: &mut Page<'_>, a: &mut Asserts, ids: Value, marks: Value, what: &str| {
+            let v = p.eval(seen);
+            a.eq(v["ids"].clone(), ids, format!("{at}: {what}"));
+            a.eq(v["marks"].clone(), marks, format!("{at}: {what}: 머리 칸 표시"));
+            a.eq(v["rows"].clone(), json!(4), format!("{at}: {what}: 잘린 줄도 숨겨서 와 있다"));
+            a.ok(v["page"].as_i64() <= v["w"].as_i64(), format!("{at}: {what}: 쪽이 가로로 넘치지 않는다 {} <= {}", v["page"], v["w"]));
+            a.eq(v["out"].clone(), json!(0), format!("{at}: {what}: 화면 밖으로 밀린 요소 없음"));
+        };
+        fits(&mut p, &mut a, json!([11, 12]), json!(["", "", ""]), "받은 차례로 두 줄");
+        if phone {
+            a.eq(
+                p.eval("getComputedStyle(document.querySelector('.val.md table.ttable thead')).display"),
+                json!("none"),
+                format!("{at}: 폰에는 누를 머리 줄이 없다"),
+            );
+        } else {
+            p.click(".val.md table.ttable thead th:nth-child(3)");
+            fits(&mut p, &mut a, json!([13, 11]), json!(["", "", "ascending"]), "쪽 작은 것부터(9, 120). 글자 차례가 아니다");
+            a.eq(
+                p.eval("getComputedStyle(document.querySelector('.val.md th[aria-sort=ascending]'), '::after').content"),
+                json!("\" ▲\""),
+                format!("{at}: 정렬한 칸에 세모"),
+            );
+            shot(&mut p, &format!("sort-{at}"));
+            p.click(".val.md table.ttable thead th:nth-child(3)");
+            fits(&mut p, &mut a, json!([12, 11]), json!(["", "", "descending"]), "다시 누르면 큰 것부터. 빈 값은 그래도 뒤");
+            p.click(".val.md table.ttable thead th:nth-child(1)");
+            fits(&mut p, &mut a, json!([14, 11]), json!(["ascending", "", ""]), "제목 가나다. 잘려 있던 줄이 올라온다");
+            p.click(".val.md table.ttable thead th:nth-child(2)");
+            fits(&mut p, &mut a, json!([12, 11]), json!(["", "ascending", ""]), "고르기 칸은 고른 글자 차례");
+            // 자판: 탭이 닿고 엔터로 누른다
+            p.eval("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab', bubbles: true}))");
+            p.focus(".val.md table.ttable thead th:nth-child(1)");
+            p.press("Enter");
+            fits(&mut p, &mut a, json!([14, 11]), json!(["ascending", "", ""]), "자판으로도 누른다");
+            a.eq(
+                p.eval("document.querySelector('.val.md').hidden"),
+                json!(false),
+                format!("{at}: 머리 칸을 눌러도 본문 쓰는 칸은 안 열린다"),
+            );
+        }
+        p.idle(200);
+        a.eq(json!(*sent.borrow()), json!([]), format!("{at}: 아무것도 보내지 않는다"));
+        p.eval("document.querySelector('.val.md > p:last-of-type').click()");
+        p.wait_for("document.querySelector('.val.md').hidden === true");
+        a.eq(p.eval("document.querySelector('textarea[name=body]').value"), json!(SORT), format!("{at}: 본문의 자리 글은 그대로"));
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 노트 안 틀 표 머리 칸 정렬"));
+    }
+}
