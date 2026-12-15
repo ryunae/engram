@@ -52,6 +52,90 @@ pub(super) fn body_back(e: &Edit, owner: &str) -> R<Api> {
     ))
 }
 
+/// 붙이는 글: 메모의 제목과 본문. 화면에서 남긴 메모는 제목이 첫 줄이고 본문이 나머지라 「제목, 빈 줄, 본문」 으로 붙인다.
+/// 본문이 이미 제목으로 시작하면(봇이 남긴 글, 첫 줄이 길어 제목이 잘린 글) 본문만 붙이고, 본문 첫 줄이 `# 제목` 이면 그 줄은 뺀다.
+pub fn append_text(title: &str, body: &str) -> String {
+    let (title, body) = (py::strip(title), py::strip(body));
+    let stem = py::strip_end(title.strip_suffix("...").unwrap_or(title));
+    if title.is_empty() || (!stem.is_empty() && body.starts_with(stem)) {
+        return body.to_owned();
+    }
+    let rest = crate::mdhtml::without_title_line(body, title);
+    let rest = py::strip(&rest);
+    if rest.is_empty() { title.to_owned() } else { format!("{title}\n\n{rest}") }
+}
+
+/// 메모를 다른 노트 끝에 붙이기(`napp`). `memo` 는 손잡이가 읽은 메모(첫 쪽), `call` 은 API 를 부른다.
+/// 차례: 메모 판 확인 → 메모와 붙일 노트를 전 쪽 읽기 → 노트 끝에 붙여 저장(판 검사) → 메모를 휴지통으로.
+/// 두 저장은 한 묶음이 아니다. 앞이 실패하면 아무것도 안 바뀌고, 뒤만 실패하면 글이 두 곳에 남을 뿐 잃지 않는다.
+/// 답의 `into` 는 되돌리기에 쓴다: 붙인 노트의 새 판(`version`)과 붙이기 전 판(`was`, 본문을 이 판으로 되돌린다).
+pub fn note_append(e: &Edit, memo: &Value, owner: &str, call: &(dyn Fn(&str, &str, Value) -> R<Value> + Sync)) -> E<Value> {
+    let to = entry(&e.changes, "to")?;
+    if same(to, &e.id) {
+        return Err(Refused::bad("to").into());
+    }
+    // 메모가 그새 바뀌었으면 여기서 멈춘다. 안 그러면 노트에는 붙고 메모는 남아 글이 두 벌이 된다
+    if !same(get(memo, "version")?, &e.version) {
+        return Err(Refused::new("version_conflict").into());
+    }
+    let read = |p: &str| call("GET", p, Value::Null);
+    // 살아 있는 노트를 통째로. 쪽으로 나뉜 노트는 이어 읽는다
+    // ponytail: 이어 읽는 사이 판이 바뀐 것도 「너무 길다」 로 답한다(드물다). 가르려면 joined_note 가 까닭을 돌려주게 한다
+    let whole = |id: &str, first: &Value| -> E<Value> {
+        if !is(at(first, "kind")?, "note") || is(at(first, "status")?, "cancelled") {
+            return Err(Refused::new("not_a_note").into());
+        }
+        let it = crate::screen::joined_note(&read, id, first)?.unwrap_or_else(|| first.clone());
+        if !crate::pages::whole_body(&it)? {
+            return Err(Refused::new("note_full").into());
+        }
+        Ok(it)
+    };
+    let text_of = |it: &Value, k: &str| -> R<String> {
+        Ok(match get(it, k)? {
+            Value::Str(t) => t.clone(),
+            _ => String::new(),
+        })
+    };
+    let memo = whole(&str_of(&e.id), memo)?;
+    let to_id = str_of(to);
+    let target = whole(&to_id, &read(&format!("/item?id={to_id}"))?)?;
+    let was = text_of(&target, "body")?;
+    let add = append_text(&text_of(&memo, "title")?, &text_of(&memo, "body")?);
+    let was = py::strip_end(&was);
+    let next = if was.is_empty() { add } else { format!("{was}\n\n{add}") };
+    if chars(&next) > NOTE_MAX {
+        return Err(Refused::new("note_full").into());
+    }
+    let put = |id: &Value, version: &Value, change: (&str, Value)| {
+        call(
+            "PUT",
+            "/item",
+            Value::dict([
+                ("actor", Value::str(owner)),
+                ("id", id.clone()),
+                ("expected_version", version.clone()),
+                ("changes", Value::dict([change])),
+            ]),
+        )
+    };
+    let saved = put(to, at(&target, "version")?, ("body", Value::Str(next)))?;
+    let gone = put(&e.id, &e.version, ("status", Value::str("cancelled")))?;
+    Ok(Value::dict([
+        ("ok", Value::Bool(true)),
+        ("item", at(&gone, "item")?.clone()),
+        (
+            "into",
+            Value::dict([
+                ("id", to.clone()),
+                ("version", at(at(&saved, "item")?, "version")?.clone()),
+                ("was", at(&target, "version")?.clone()),
+                ("title", at(&target, "title")?.clone()),
+            ]),
+        ),
+    ]))
+}
+
 /// 노트 「고정」과 「고정 해제」. 태그 「고정」만 붙이거나 뗀다. 지금 태그는 API 가 DB 에서 읽으므로 다른 태그는 그대로다.
 pub(super) fn pin_to(e: &Edit, owner: &str, on: bool) -> R<Api> {
     Ok((
@@ -362,4 +446,23 @@ pub fn for_detach(mut e: Edit, item: &Value, _types: &Value) -> E<Edit> {
 /// 떼어 낸 회차를 한 번짜리 일정으로 넣는다. 칸은 for_detach 가 채웠다.
 pub(super) fn detach(e: &Edit, owner: &str) -> R<Api> {
     capture_item(e, owner, "event")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::append_text;
+
+    #[test]
+    fn append_text_keeps_the_title_once() {
+        // 화면에서 남긴 메모: 제목이 첫 줄, 본문이 나머지
+        assert_eq!(append_text("한 줄 메모", ""), "한 줄 메모");
+        assert_eq!(append_text("제목", "본문 첫 줄\n둘째 줄\n"), "제목\n\n본문 첫 줄\n둘째 줄");
+        // 본문 첫 줄이 `# 제목` 이면 그 줄은 빼고 제목은 글자로 붙인다
+        assert_eq!(append_text("제목", "# 제목\n\n본문"), "제목\n\n본문");
+        assert_eq!(append_text("제목", "# 제목"), "제목");
+        // 본문이 이미 제목으로 시작하면(봇이 남긴 글, 첫 줄이 길어 제목이 잘린 글) 본문만 붙인다
+        assert_eq!(append_text("제목", "제목\n본문"), "제목\n본문");
+        assert_eq!(append_text("긴 첫 줄이 여기서...", "긴 첫 줄이 여기서 잘렸어요\n둘째"), "긴 첫 줄이 여기서 잘렸어요\n둘째");
+        assert_eq!(append_text("", " 본문만 "), "본문만");
+    }
 }

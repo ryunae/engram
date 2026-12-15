@@ -1405,6 +1405,12 @@ ul.log.who .worg,ul.log.who .wday{display:none;color:var(--text-2);font-size:var
 .panel .said{margin:var(--sp-2) 0 0;font-size:var(--fs-s)}
 .panel .said:empty{display:none}
 .panel .irows{margin-bottom:0}
+/* 메모를 다른 노트에 붙이기(2026-12-15): 찾기 칸과 그 아래 찾은 노트 줄. 줄을 누르면 바로 붙는다 */
+.panel.napp .nappq{box-sizing:border-box;width:100%}
+.panel.napp .nappl{list-style:none;margin:var(--sp-2) 0 0;padding:0}
+.panel.napp .nappl:empty{display:none}
+.panel.napp button.nappgo{display:block;box-sizing:border-box;width:100%;min-height:var(--ctl);padding:var(--sp-1) var(--sp-2);border:0;background:none;text-align:left;font:inherit;overflow-wrap:anywhere;cursor:pointer}
+.panel.napp button.nappgo:hover,.panel.napp button.nappgo:focus-visible{background:var(--fill-1)}
 .irows li>button{flex:none;margin-left:auto;align-self:center}
 /* 읽기만 하는 글 칸과 복사 단추(pages/mod.rs copy_row) */
 .copyrow{display:flex;gap:var(--sp-2);align-items:stretch}
