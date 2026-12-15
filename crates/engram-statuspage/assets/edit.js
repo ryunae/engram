@@ -204,7 +204,7 @@ dflush=()=>{for(const{x}of[...dts.values()])dsync(x)},
 dwhen=at=>{const t=new Date(at),p=n=>String(n).padStart(2,"0");return`${t.getMonth()+1}/${t.getDate()} ${p(t.getHours())}:${p(t.getMinutes())}`},
 doffer=()=>{if(!store())return;for(const f of all("form.iedit,form.pedit,form.log,form.note"))for(const x of f.querySelectorAll("textarea,input[type=text]")){
 const k=dkey(x),d=k&&!dts.has(k)?dget(k):null;if(!d)continue;const base=dv(x);if(d.v.trim()===base.trim()){ddrop(k);continue}if(x.value!==base)continue;
-if(!f.matches("form.iedit,form.pedit")){x.value=d.v;q(f,".said").textContent=DBACK;continue}
+if(!f.matches("form.iedit,form.pedit")){x.value=d.v;if(f.matches(".ned"))q(f,".nstate").textContent="쓰던 글을 불러왔어요";else q(f,".said").textContent=DBACK;continue}
 if(d.q&&typeof d.base==="string"&&d.base.trim()===base.trim()){x.value=d.v;const l=x.closest("label.ttl"),v=cellOf(x);if(l)l.hidden=false;if(v){v.hidden=true;v.nextElementSibling.hidden=false;grow(x)}x.held=x.value;stuck(f,x);waitOn(x,f,1);continue}
 if([...f.querySelectorAll(".draft")].some(p=>p.k===k))continue;const p=document.createElement("p"),m=document.createElement("span"),one=t=>t.trim().replace(/\s+/g," "),all1=one(d.v),tail=all1.length>40&&!!one(base)&&all1.startsWith(one(base).slice(0,40)),cut=tail?"..."+all1.slice(-40):all1.slice(0,40)+(all1.length>40?"...":"");
 p.className="draft";p.setAttribute("role","status");p.k=k;p.x=x;
@@ -273,8 +273,10 @@ if(c===200){f.rid=null;location.href=(ty?"/write/":"/project/")+b.item.id;return
 note=async f=>{const t=q(f,"textarea,input[name=log]"),v=t.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
 const tags=[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag);
 if(!tags.length&&f.dataset.tag)tags.push(f.dataset.tag);const quick=f.classList.contains("quick");
-const[c,b]=await call("/edit",{op:"note",request_id:f.rid,log:v,...(tags.length&&{tags})});hold(f,0);if(!c)return waitOn(f,f);const auto=f.wait;waits.delete(f);f.wait=0;
-if(c===200){const line=v.split("\n")[0];f.rid=null;t.value="";ddrop(dkey(t));await reload();
+// 편집기(/notes/new, form.ned)는 옆 칸의 날짜와 프로젝트를 같이 보내고, 남긴 뒤 그 노트 화면으로 간다
+const dy=f.querySelector("[name=day]")?.value,pj=f.querySelector("[name=project_id]")?.value;
+const[c,b]=await call("/edit",{op:"note",request_id:f.rid,log:v,...(tags.length&&{tags}),...(dy&&{day:dy}),...(pj&&{project_id:+pj})});hold(f,0);if(!c)return waitOn(f,f);const auto=f.wait;waits.delete(f);f.wait=0;
+if(c===200){const line=v.split("\n")[0];f.rid=null;t.value="";ddrop(dkey(t));if(f.classList.contains("ned")&&b.item?.id)return void(location.href="/item/"+b.item.id);await reload();
 const n=q(document,quick?"form.note.quick":"form.note");
 if(n){if(quick)q(n,".parse").textContent=`남겼어요. '${line}'`;if(!auto)q(n,"textarea,input[name=log]").focus()}return}
 if(b.error==="source_key_reused")f.rid=null;if(quick)q(f,".parse").textContent="";told(f,c,b)},
@@ -568,6 +570,10 @@ const cl=e.target.closest("button.clear");if(cl){const i=cl.parentNode.querySele
 const rv=e.target.closest("button[data-rv]");if(rv)return review(rv);
 const tg=e.target.closest("button[data-tag-go]");if(tg)return tagGo(tg);const tu=e.target.closest("button[data-tag-undo]");if(tu)return tagUndo(tu);const wi=e.target.closest("button[data-wipe]");if(wi)return wipe(wi);const io=e.target.closest("button[data-iop]");if(io)return iop(io);
 const ni=e.target.closest("button.nimp");if(ni)return q(ni.closest("form"),"input.nimp")?.click();const pr=e.target.closest("button.print");if(pr){pr.closest("details").open=false;return window.print()}
+// 「편집기」: 한 줄 입력에 쓰던 글을 편집기의 기기 보관 자리에 옮겨 두고(이미 쓰던 글이 있으면 그 뒤에 잇는다) 고른 태그와 함께 /notes/new 로 간다
+const nf=e.target.closest("a.nfull");if(nf){const f=nf.closest("form"),t=q(f,"textarea"),v=t.value.trim(),k=DK+"note:/notes/new",tags=[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag);
+if(v&&store()){const old=dget(k)?.v.trim();dput(k,{v:old?old+"\n\n"+v:v,base:"",at:Date.now()});t.value="";ddrop(dkey(t))}
+e.preventDefault();return void(location.href="/notes/new"+(tags.length?"?"+tags.map(x=>"tag="+encodeURIComponent(x)).join("&"):""))}
 const nt=e.target.closest("button.nt");if(nt)return nt.setAttribute("aria-pressed",String(nt.getAttribute("aria-pressed")!=="true"));
 const o=e.target.closest("button[data-op]")?.dataset.op;
 if(f)return o==="undate"?q(f,"[name=day]").value="":o==="cancel"?close(f,1):o&&act(f,o);
@@ -581,7 +587,10 @@ on("keydown",e=>{const lx=e.target?.matches?.("[name]")&&e.target.closest("form.
 if(lx&&e.key==="Escape"){e.preventDefault();return cancelCell(lx)}if(lx&&e.key==="Enter"&&!e.isComposing&&(!lx.matches("textarea")||e.metaKey||e.ctrlKey)){e.preventDefault();return commit(lx,1)}
 if(e.target?.matches?.(".val.md")&&(e.key==="Enter"||e.key===" ")){e.preventDefault();return liveOpen(e.target)}if(e.target?.matches?.("h1.ttl")&&(e.key==="Enter"||e.key===" ")){e.preventDefault();return openTitle()}
 const af=e.target?.closest?.("form.add,form.evadd"),hn=af&&e.key==="Tab"&&!e.shiftKey&&Array.from(af.querySelectorAll("button.sug")).find(b=>!b.dataset.new);if(hn){e.preventDefault();if(e.isComposing)return af.addEventListener("compositionend",()=>fit(af,hn.dataset.name,hn.dataset.kind),{once:true});return fit(af,hn.dataset.name,hn.dataset.kind)}
-const lf=e.target?.closest?.("form.log,form.note");if(lf&&(e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();return stay()||(lf.matches("form.log")?log(lf):note(lf))}
+const lf=e.target?.closest?.("form.log,form.note");
+// 노트 목록의 한 줄 입력(form.note[data-line]): Enter 로 바로 남긴다. Shift+Enter 는 줄바꿈, 한글 조합 중과 명령 창이 열린 동안은 그대로 둔다
+if(lf?.matches("form.note[data-line]")&&e.target.matches("textarea")&&e.key==="Enter"&&!e.shiftKey&&!e.altKey&&!e.isComposing&&e.keyCode!==229&&e.target.getAttribute("aria-expanded")!=="true"){e.preventDefault();return stay()||note(lf)}
+if(lf&&(e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();return stay()||(lf.matches("form.log")?log(lf):note(lf))}
 const ut=q(document,"#undo");if((e.metaKey||e.ctrlKey)&&e.key==="z"&&ut&&!ut.hidden&&!e.target?.closest?.("input,textarea,select")){
 const ub=q(ut,"button.undo");if(ub){e.preventDefault();return stay()||unwind(ub)}}
 if(e.key==="Escape"){if(stay())return;close(ed,1);if(q(document,".card.picking"))reload()}

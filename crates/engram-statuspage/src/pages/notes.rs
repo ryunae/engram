@@ -110,7 +110,7 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     Ok(page_head("노트", str_of(total))
         + &format!(
             r#"<div class="sheet">{}<div class="chips">{}</div>{fold}{dangle}{form}{body}{cap}</div>"#,
-            note_form(tag_of(tags)),
+            note_line(tag_of(tags)),
             chips.concat()
         ))
 }
@@ -291,25 +291,66 @@ pub fn retro_page(data: &Value, owner: &Value) -> R<String> {
     Ok(page_head(RETRO, str_of(total)) + &format!(r#"<div class="sheet">{}{body}{cap}</div>"#, note_form(Some(RETRO))))
 }
 
-/// 노트와 회고 페이지의 남기기 칸. 첫 줄이 제목, 태그는 칩으로 고르고(보던 태그가 미리 골라짐) ⌘Enter 로 남긴다.
+/// 새 노트 태그 칩. `on` 에 든 것이 미리 골라진다.
+fn tag_chips(types: &[&str], on: &[&str]) -> String {
+    types
+        .iter()
+        .map(|t| format!(r##"<button type="button" class="nt" data-tag="{}" aria-pressed="{}">#{}</button>"##, e(t), on.contains(t), e(t)))
+        .collect()
+}
+
+/// 「파일 가져오기」: .md·.txt 여러 개를 한 번에 노트로 만든다(고른 태그가 붙는다).
+const IMPORT: &str = r#"<button type="button" class="nimp">파일 가져오기</button><input type="file" class="nimp" multiple accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>"#;
+
+/// 회고 페이지의 남기기 칸. 첫 줄이 제목, 태그는 칩으로 고르고(보던 태그가 미리 골라짐) ⌘Enter 로 남긴다.
 pub fn note_form(tag: Option<&str>) -> String {
     let retro = tag == Some(RETRO);
     let types: &[&str] = if retro { &[RETRO] } else { &NOTE_CHIPS };
     let pick = tag.filter(|t| types.contains(t)).unwrap_or(types[0]);
-    let chips: String = types
-        .iter()
-        .map(|t| format!(r##"<button type="button" class="nt" data-tag="{}" aria-pressed="{}">#{}</button>"##, e(t), *t == pick, e(t)))
-        .collect();
-    // 노트 페이지에만 「파일 가져오기」: .md·.txt 여러 개를 한 번에 노트로 만든다(고른 태그가 붙는다). 회고는 손으로 쓴다
-    let import = if retro {
-        ""
-    } else {
-        r#"<button type="button" class="nimp">파일 가져오기</button><input type="file" class="nimp" multiple accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>"#
-    };
+    let chips = tag_chips(types, &[pick]);
+    // 회고는 손으로 쓴다
+    let import = if retro { "" } else { IMPORT };
     format!(
         r#"<form class="note fields"><textarea name="log" rows="3" maxlength="10000" placeholder="{} 남기기 | 첫 줄이 제목 | Cmd+Enter" aria-label="노트"></textarea><button class="pri">남기기</button><span class="nts"><span class="m">새 노트 태그</span>{chips}{import}</span>{SAID}</form>"#,
         if retro { "회고" } else { "노트" }
     )
+}
+
+/// 노트 목록 위의 한 줄 입력(2026-12-15). Enter 로 바로 남기고, 「편집기」 는 쓰던 글을 들고 편집기(/notes/new)로 간다(edit.js).
+fn note_line(tag: Option<&str>) -> String {
+    let pick = tag.filter(|t| NOTE_CHIPS.contains(t)).unwrap_or(NOTE_CHIPS[0]);
+    let chips = tag_chips(&NOTE_CHIPS, &[pick]);
+    let href = format!("/notes/new?{}", engram_core::py::urlencode(&[("tag", pick)]));
+    format!(
+        r#"<form class="note fields" data-line><textarea name="log" rows="1" maxlength="10000" placeholder="새 노트 | Enter 남기기 | 길게 쓰려면 편집기" aria-label="노트"></textarea><a class="nfull" href="{}" title="쓰던 글을 들고 편집기로 열기">편집기</a><button class="pri">남기기</button><span class="nts"><span class="m">새 노트 태그</span>{chips}{IMPORT}</span>{SAID}</form>"#,
+        e(&href)
+    )
+}
+
+/// 편집기 옆 칸에 미리 넣어 두는 태그 이름 수(자동 완성).
+const SIDE_TAGS: usize = 300;
+
+/// 새 노트 편집기(/notes/new, 2026-12-15). 위 막대(뒤로, 저장 상태, 미리보기·그림·파일, 남기기), 화면 높이를 다 쓰는 글 칸,
+/// 옆 칸(태그·날짜·프로젝트·목차)이다. 저장은 목록의 남기기와 같은 길(edit.js 의 note)이고, 글 칸 도우미와 옆 칸 움직임은 compose.js 가 붙인다.
+/// `tags` 는 주소의 `?tag=` 들(없으면 메모), `known` 은 `/tags` 가 준 태그 목록(읽지 못했으면 Null), `choices` 는 프로젝트 목록이다.
+pub fn note_new(tags: &[String], known: &Value, choices: &Value, today: Date) -> R<String> {
+    let mut types: Vec<&str> = NOTE_CHIPS.to_vec();
+    types.extend(tags.iter().map(String::as_str).filter(|t| !NOTE_CHIPS.contains(t)));
+    let on: Vec<&str> = if tags.is_empty() { vec![NOTE_CHIPS[0]] } else { tags.iter().map(String::as_str).collect() };
+    let mut names = String::new();
+    if let Value::Dict(_) = known {
+        for t in items(at(known, "tags")?)?.iter().take(SIDE_TAGS) {
+            names += &format!(r#"<option value="{}">"#, es(t, "tag")?);
+        }
+    }
+    let home = Value::dict([("project_id", Value::Null)]);
+    Ok(format!(
+        r##"<form class="note ned fields" aria-label="새 노트"><textarea name="log" rows="12" maxlength="{}" placeholder="첫 줄이 제목 | [[ 로 연결 | / 로 명령 | Cmd+Enter 남기기" aria-label="노트"></textarea><div class="nbar"><a class="nback" href="/notes"><svg class="i" aria-hidden="true"><use href="#i-chevron-left"/></svg>노트</a><h1 class="nttl">새 노트</h1><span class="nstate m" role="status"></span><span class="ntools"></span><button type="button" class="ninfo" aria-controls="nside" aria-expanded="true">정보</button><button class="pri">남기기</button></div>{SAID}<aside class="nside" id="nside" aria-label="노트 정보"><div class="nsec"><span class="m">태그</span><span class="nts">{}</span><input type="text" class="ntag" maxlength="60" list="ntags" autocomplete="off" placeholder="태그 더하기 | Enter" aria-label="태그 더하기"><datalist id="ntags">{names}</datalist></div><label class="nsec"><span class="m">날짜</span><input type="date" name="day" value="{}"></label><label class="nsec"><span class="m">프로젝트</span><select name="project_id">{}</select></label><div class="nsec"><span class="m">목차</span><ol class="ntoc"></ol></div><button type="button" class="nshut">닫기</button></aside></form>"##,
+        crate::edits::NOTE_MAX,
+        tag_chips(&types, &on),
+        today.iso(),
+        project_options(&home, choices)?
+    ))
 }
 
 #[cfg(test)]
