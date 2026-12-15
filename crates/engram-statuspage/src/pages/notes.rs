@@ -288,7 +288,7 @@ pub fn retro_page(data: &Value, owner: &Value) -> R<String> {
     let cap = if num(total)? > rows.len() as i128 { format!(r#"<p class="m">앞 {}개</p>"#, rows.len()) } else { String::new() };
     let li = rows.iter().map(|it| found_li(it, owner)).collect::<R<Vec<_>>>()?;
     let body = bare("note", &log(&li, "회고가 아직 없어요"));
-    Ok(page_head(RETRO, str_of(total)) + &format!(r#"<div class="sheet">{}{body}{cap}</div>"#, note_form(Some(RETRO))))
+    Ok(page_head(RETRO, str_of(total)) + &format!(r#"<div class="sheet cols">{}{body}{cap}</div>"#, note_form(Some(RETRO))))
 }
 
 /// 새 노트 태그 칩. `on` 에 든 것이 미리 골라진다.

@@ -1530,3 +1530,10 @@ body:not(:has(nav .navall[open])) .sheet.tasks ul.log>li.ed{left:calc(var(--nav-
 body:not(:has(nav .navall[open])) .sheet.tasks ul.log>li.ed>form.editor{max-width:680px}
 body:not(:has(nav .navall[open])) main:has(>.sheet.tasks):not(:has(li.ed))::after{content:"일을 누르면 여기에서 자세히 보고 고쳐요";position:fixed;top:0;right:0;bottom:0;left:calc(var(--nav-w) + var(--entry-w) + 2*var(--sp-6));box-sizing:border-box;padding:var(--sp-5) var(--sp-6);border-left:1px solid var(--line-1);color:var(--text-3);font-size:var(--fs-s)}
 }
+/* 다단(2026-12-15): 1800px 이상에서 태그와 회고(.sheet.cols)는 폭 상한을 풀고 목록이 여러 단으로 흐른다. 줄은 단 사이에서 쪼개지지 않는다. 달력은 폭 상한이 없어 이미 창 폭을 다 쓴다 */
+@media screen and (min-width:1800px){
+main>.sheet:has(.taglist),main>.sheet.cols{max-width:none}
+.sheet.cols ul.log{columns:36em;column-gap:var(--sp-6)}
+.sheet.cols ul.log>li{break-inside:avoid}
+.sheet.cols>form.note{max-width:var(--entry-w)}
+}

@@ -586,3 +586,33 @@ fn ledger_find_page() {
     let bad = w.body("/ledger/find?min=abc");
     assert!(bad.contains("칸을 확인해 주세요") && bad.contains(r#"name="min" value="abc""#), "{bad}");
 }
+
+/// 다단(2026-12-15): 2560px 에서 내역 목록(`ul.ltxs`)은 여러 단으로 흐르게 열리고 가로로 넘치지 않는다. 1440px 와 390px 폰은 한 단이다.
+#[test]
+fn ledger_lists_flow_in_columns_on_very_wide_screens() {
+    let w = Web::start(routes());
+    let mut c = Checks::new("browser_ledger_look.rs(columns)");
+    let mut b = common::browser();
+    for path in ["/ledger", "/ledger/review"] {
+        let body = w.body(path);
+        for (width, phone) in [(2560u32, false), (1440, false), (390, true)] {
+            let view = if phone { View::new(width, 844).phone() } else { View::new(width, 1000) };
+            let html = body.clone();
+            let mut p = b.page(view, move |r: &Req| if r.navigation { Answer::html(&html, "") } else { Answer::Abort });
+            p.goto(&format!("http://engram.test{path}"));
+            p.wait_shown("main .lsheet");
+            let got = p.eval(
+                r#"(() => { const u = document.querySelector('ul.ltxs'), li = [...document.querySelectorAll('ul.ltxs > li')].map(e => e.getBoundingClientRect());
+  return {over: document.documentElement.scrollWidth - innerWidth, cols: u ? getComputedStyle(u).columnWidth : null,
+    inside: li.every(r => r.left >= 0 && r.right <= innerWidth + .5)}; })()"#,
+            );
+            let mut a = Asserts::default();
+            a.eq((got["over"].clone(), got["inside"].clone()), (json!(0), json!(true)), format!("가로 넘침 없음 {got}"));
+            if !got["cols"].is_null() {
+                a.eq(got["cols"] != json!("auto"), width >= 1800, format!("아주 넓을 때만 여러 단 {got}"));
+            }
+            drop(p);
+            a.check(&mut c, format!("{path} {width}px"));
+        }
+    }
+}
