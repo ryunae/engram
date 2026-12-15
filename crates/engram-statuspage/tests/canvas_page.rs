@@ -164,6 +164,26 @@ fn test_json_reads() {
     );
 }
 
+/// `[[이름#` 뒤에 권하는 제목: 노트 첫 줄 제목과 코드 안의 `#` 줄은 빼고, 적으면 그 제목으로 가는 것만 낸다.
+#[test]
+fn test_json_lists_headings_of_a_named_note() {
+    let body = "# 오류 안내\n\n## 첫 절\n글\n\n```\n# 코드 안\n```\n\n### C# 메모\n\n## [괄호] 절\n\n## 첫 절\n\n## **굵은** 절";
+    let note = json!({"id": 22, "kind": "note", "title": "오류 안내", "body": body, "version": 4, "body_parts": 1});
+    let one = json!([{"id": 22, "kind": "note", "title": "오류 안내"}]);
+    let two = json!([{"id": 22, "kind": "note", "title": "겹침"}, {"id": 23, "kind": "note", "title": "겹침"}]);
+    let mut r = canvas_routes();
+    r.insert("/names?q=%EC%98%A4%EB%A5%98+%EC%95%88%EB%82%B4&exact=1&limit=5".to_owned(), (200, one));
+    r.insert("/names?q=%EA%B2%B9%EC%B9%A8&exact=1&limit=5".to_owned(), (200, two));
+    r.insert("/names?q=%EC%97%86%EC%9D%8C&exact=1&limit=5".to_owned(), (200, json!([])));
+    r.insert("/item?id=22".to_owned(), (200, note));
+    let site = Site::start(r);
+    let (code, d) = json_get(&site, "/canvas.json?heads=%EC%98%A4%EB%A5%98+%EC%95%88%EB%82%B4");
+    assert_eq!((code, d), (200, json!({"heads": ["첫 절", "C 메모", "굵은 절"]})));
+    // 이름이 둘이거나 없으면 빈 목록이다
+    assert_eq!(json_get(&site, "/canvas.json?heads=%EA%B2%B9%EC%B9%A8"), (200, json!({"heads": []})));
+    assert_eq!(json_get(&site, "/canvas.json?heads=%EC%97%86%EC%9D%8C"), (200, json!({"heads": []})));
+}
+
 #[test]
 fn test_json_refuses_bad_ids() {
     let site = Site::start(canvas_routes());
