@@ -574,7 +574,7 @@ on("click",e=>{const k=e.target.closest("button.unlock");if(k)return unlock(k);c
 const fd=e.target.closest("summary")?.parentNode;if(fd?.matches("details.find")&&!fd.open){e.preventDefault();fd.open=true;return q(fd,"input").focus()}
 const un=e.target.closest("button.undo");if(un)return unwind(un);const dr=e.target.closest("button[data-draft]");if(dr)return dtake(dr);
 const od=e.target.closest("button.odrop");if(od){const k=okey(od.closest("form"));for(const d of oall())if(d.k===k&&!d.bad)ddrop(OK+d.b.request_id);return oshow()}const ar=e.target.closest("button.area");if(ar)return area(ar);const hn=e.target.closest("button.sug");if(hn){const hf=hn.closest("form.add,form.evadd");return hn.dataset.new?newWho(hf,hn):fit(hf,hn.dataset.name,hn.dataset.kind)}
-if(e.target.closest("h1.ttl"))return openTitle();const va=e.target.closest(".val");if(va&&!e.target.closest("a,summary,.tview")){if(!va.hidden&&!(va.matches(".md")&&String(getSelection())!==""))liveOpen(va,e);return}
+if(e.target.closest("h1.ttl"))return openTitle();const va=e.target.closest(".val");if(va&&!e.target.closest("a,summary,.tview,.emb")){if(!va.hidden&&!(va.matches(".md")&&String(getSelection())!==""))liveOpen(va,e);return}
 const ce=e.target.closest("button[data-cell]");if(ce){const x=ce.closest("form").stuck;return ce.dataset.cell==="again"?commit(x,1):cancelCell(x)}
 const cl=e.target.closest("button.clear");if(cl){const i=cl.parentNode.querySelector("input");if(i){i.value="";commit(i,1)}return}const cd=e.target.closest("button.cand");if(cd)return add(cd.closest("form.add"),cd.dataset.name);
 const rv=e.target.closest("button[data-rv]");if(rv)return review(rv);

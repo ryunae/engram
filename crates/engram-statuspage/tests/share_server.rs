@@ -149,6 +149,30 @@ impl Drop for Role {
     }
 }
 
+/// 끼운 노트(`![[노트 이름]]`)는 공유 사본에서 펴지 않는다. 다른 노트의 글이 바깥으로 나가지 않고 글자 그대로 보인다.
+#[test]
+fn share_copy_keeps_note_embeds_as_text() {
+    let db = TestDb::migrated("share_emb");
+    let tmp = Tmp::new("share_emb");
+    let (h, ep) = (base().primary_host().to_owned(), base().epoch());
+    let note = |title: &str, body: &str| -> i64 {
+        let items = format!("[{{\"kind\": \"note\", \"title\": \"{title}\", \"body\": \"{body}\"}}]");
+        let cap: serde_json::Value = serde_json::from_str(
+            &db.scalar(&format!("select core.capture('{h}', {ep}, 'user', '{}', 'user', '원문', '{items}'::jsonb, null)", unique()))
+                .unwrap(),
+        )
+        .unwrap();
+        cap["items"][0]["id"].as_i64().unwrap()
+    };
+    note("끼울 노트", "새면 안 되는 글");
+    let shared = note("공유한 노트", "앞 글\\n\\n![[끼울 노트]]\\n\\n뒤 글");
+    db.scalar(&format!("select share.create('{h}', {ep}, 'user', {shared}, '{TOKEN}', 7)")).unwrap();
+    let (_p, port) = start(&tmp, &db);
+    let html = get(port, &format!("/s/{TOKEN}")).text();
+    assert!(html.contains("<p>![[끼울 노트]]</p>") && html.contains("뒤 글"), "{html}");
+    assert!(!html.contains("새면 안 되는 글") && !html.contains("class=\"emb\""), "{html}");
+}
+
 fn role_script(db: &TestDb, role: &str) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engram/share-role.sql");
     let out = Command::new(base().pg_bin().join("psql"))
