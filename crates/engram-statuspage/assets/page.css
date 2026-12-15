@@ -395,8 +395,9 @@ form.routine .days button{flex:0 0 auto;min-width:var(--ctl);padding:0 var(--sp-
 form.routine .acts{display:flex;gap:var(--sp-2)}
 /* 삭제는 저장, 쉬기와 떨어진 오른쪽 끝에 둔다 */
 form.routine .acts button[data-act=remove]{margin-left:auto}
-:is(form.log,form.note)>textarea:first-child{grid-area:1/1;min-height:7.5em;padding:var(--sp-3) var(--sp-3) calc(var(--ctl) + var(--sp-3));border-radius:var(--r-l);background:var(--bg-raised)}
-:is(form.log,form.note)>button{grid-area:1/1;justify-self:end;align-self:end;margin:var(--sp-2)}
+/* 단추(남기기, compose.css 의 .cbar)는 글 칸 아래 줄에 둔다. 글 칸 위에 얹으면 긴 글의 마지막 줄을 덮는다 */
+:is(form.log,form.note)>textarea:first-child{grid-area:1/1;min-height:7.5em;padding:var(--sp-3);border-radius:var(--r-l);background:var(--bg-raised)}
+:is(form.log,form.note)>button{grid-area:2/1;justify-self:end}
 .card.routine{--c:var(--ok)}
 .chks{display:grid}
 .grid.daily{font-size:var(--fs-m)}

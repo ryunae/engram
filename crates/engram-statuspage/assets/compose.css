@@ -7,8 +7,8 @@
 .cbar{display:inline-flex;gap:var(--sp-2);margin:var(--sp-2) 0 0}
 textarea[hidden]+.cbar,.pv:not([hidden])+.cbar>:is(.picb,.docb){display:none}
 :is(label,.fld)>.cbar{grid-column:2;justify-self:start}
-:is(form.log,form.note)>.cbar{grid-area:1/1;justify-self:start;align-self:end;margin:var(--sp-2)}
-:is(form.log,form.note)>.pv{grid-area:1/1;min-height:7.5em;padding-bottom:calc(var(--ctl) + var(--sp-3));border-radius:var(--r-l);background:var(--bg-raised)}
+:is(form.log,form.note)>.cbar{grid-area:2/1;justify-self:start;align-self:center;margin:0}
+:is(form.log,form.note)>.pv{grid-area:1/1;min-height:7.5em;border-radius:var(--r-l);background:var(--bg-raised)}
 .pv{box-sizing:border-box;min-height:4.5rem;padding:var(--sp-2) var(--sp-3);background:var(--fill-1);border:1px solid var(--line-2);border-radius:var(--r-m)}
 .pv>:first-child{margin-top:0}
 .pv>:last-child{margin-bottom:0}
