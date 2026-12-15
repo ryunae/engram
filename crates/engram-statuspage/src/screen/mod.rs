@@ -742,6 +742,9 @@ pub fn canvas_json(get: Get<'_>, query: &str) -> R<(u16, Value)> {
         if qs.contains_key("who") {
             return Ok((200, Value::dict([("who", who_rows(&projects(get, &["client", "area", "person", "place"])?)?)])));
         }
+        if let Some(name) = first(&qs, "heads") {
+            return Ok((200, Value::dict([("heads", head_choices(get, name)?)])));
+        }
         if let Some(q) = first(&qs, "q") {
             let found = get(&format!("/items?{}", urlencode(&[("kind", "all"), ("q", q), ("limit", "30")])))?;
             return Ok((200, Value::dict([("found", found)])));
@@ -771,6 +774,37 @@ pub fn canvas_json(get: Get<'_>, query: &str) -> R<(u16, Value)> {
         Err(Stop::Api(..)) => Ok((502, Value::dict([("error", Value::str("api"))]))),
         other => other,
     }
+}
+
+/// 쓰는 칸의 `[[이름#` 뒤에 권할 제목 글(`/canvas.json?heads=이름`). 이름은 `[[이름]]` 을 누를 때와 같은 규칙(`/names` exact)으로
+/// 하나일 때만 찾는다. `[[이름#제목]]` 으로 적었을 때 읽는 화면이 그 제목으로 가는 것만 낸다:
+/// 링크에 못 쓰는 글자(`[`, `]`, `|`)가 든 제목과 같은 글의 둘째 제목(id 에 `-2` 가 붙는다)은 뺀다. `#` 은 id 에 없으니 떼고 낸다.
+fn head_choices(get: Get<'_>, name: &str) -> R<Value> {
+    let none = || Ok(Value::List(Vec::new()));
+    if name.is_empty() || chars(name) > 200 {
+        return none();
+    }
+    let found = get(&format!("/names?{}", urlencode(&[("q", name), ("exact", "1"), ("limit", "5")])))?;
+    let [one] = items(&found)? else { return none() };
+    if is(at(one, "kind")?, "project") {
+        return none();
+    }
+    let id = str_of(at(one, "id")?);
+    let first = get(&format!("/item?id={id}"))?;
+    let Some(pages) = part_bodies(get, &id, &first)? else { return none() };
+    let body = pages.concat();
+    let shown = if is(at(&first, "kind")?, "note") {
+        crate::mdhtml::without_title_line(&body, s_of(at(&first, "title")?)?)
+    } else {
+        std::borrow::Cow::Borrowed(body.as_str())
+    };
+    let heads = crate::mdhtml::render_doc(&shown, None, false, false).1;
+    let texts = heads.into_iter().filter_map(|h| {
+        let text = h.text.replace('#', "");
+        (!text.contains(['[', ']', '|']) && crate::mdhtml::heading_frag(&format!("#{text}")).as_deref() == Some(h.id.as_str()))
+            .then(|| Value::Str(text))
+    });
+    Ok(Value::List(texts.collect()))
 }
 
 /// 사람, 장소가 앞이고 그다음 영역, 거래처, 프로젝트. 틀 안에서는 최근에 이어진 것이 앞이다.

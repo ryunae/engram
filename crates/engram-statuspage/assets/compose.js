@@ -1,4 +1,4 @@
-// 글 칸 도우미. 그림 다루기(읽는 화면의 그림 메뉴, 고치는 칸 아래 그림 줄). 줄 앞 「/」 명령, 「[[」 이름 잇기, 수식($…$, $$…$$) 안의 「\」 명령, ⌘B·⌘I·⌘E(코드)·⌘⇧X(취소선), 글을 골라 둔 ⌘K, Tab·Shift+Tab 들여쓰기, 그림 넣기(붙여넣기·「그림」 단추·「/그림」), Alt+↑↓ 줄 옮기기, Alt+Shift+↑↓ 줄 복제, 번호 목록 번호 다시 매기기, 새 글 칸의 미리보기, 폰 자판 위 서식 줄. Enter 로 목록 잇기, 고른 글에 주소 붙여 링크 만들기. 노트 본문의 할 일 상자 누르기와 코드 블록 「복사」 단추.
+// 글 칸 도우미. 그림 다루기(읽는 화면의 그림 메뉴, 고치는 칸 아래 그림 줄). 줄 앞 「/」 명령, 「[[」 이름 잇기와 「[[이름#」 제목 고르기, 수식($…$, $$…$$) 안의 「\」 명령, ⌘B·⌘I·⌘E(코드)·⌘⇧X(취소선), 글을 골라 둔 ⌘K, Tab·Shift+Tab 들여쓰기, 그림 넣기(붙여넣기·「그림」 단추·「/그림」), Alt+↑↓ 줄 옮기기, Alt+Shift+↑↓ 줄 복제, 번호 목록 번호 다시 매기기, 새 글 칸의 미리보기, 폰 자판 위 서식 줄. Enter 로 목록 잇기, 고른 글에 주소 붙여 링크 만들기. 노트 본문의 할 일 상자 누르기와 코드 블록 「복사」 단추.
 // 본문은 지금처럼 마크다운 글로만 저장한다. 웹에서 붙인 글도 마크다운으로 바꿔 넣는다. 이 파일은 입력칸의 글자만 바꾸고, 저장은 edit.js 가 한다.
 (()=>{
 // 노트·일정의 본문 칸, 작업일지·노트 남기기 칸, 편집기의 본문 칸. 고르개는 시험의 가짜 DOM 도 읽는 모양만 쓴다
@@ -36,7 +36,7 @@ const caret=(ta,pos)=>{const cs=getComputedStyle(ta),m=document.createElement("d
  m.remove();return{x:Math.min(Math.max(x,r.left),r.right),y,lh}};
 const paint=()=>{const b=pane();if(!st)return close();
  b.textContent="";
- if(!st.items.length){const li=document.createElement("li");li.className="none";li.textContent=st.kind==="link"?(st.q?"찾는 중이거나 일치하는 항목이 없어요":"연결할 항목 이름을 입력하세요"):"일치하는 명령이 없어요";b.append(li)}
+ if(!st.items.length){const li=document.createElement("li");li.className="none";li.textContent=st.kind==="head"?(st.all?"고를 제목이 없어요":"제목을 찾는 중이에요"):st.kind==="link"?(st.q?"찾는 중이거나 일치하는 항목이 없어요":"연결할 항목 이름을 입력하세요"):"일치하는 명령이 없어요";b.append(li)}
  st.items.forEach((it,n)=>{const li=document.createElement("li");li.id="cm"+n;li.dataset.n=n;li.setAttribute("role","option");li.setAttribute("aria-selected",String(n===st.at));
   const t=document.createElement("span");t.textContent=it.label;li.append(t);if(it.hint){const h=document.createElement("span");h.className="hint";h.textContent=it.hint;li.append(h)}b.append(li)});
  b.hidden=false;st.ta.setAttribute("aria-controls","cmenu");st.ta.setAttribute("aria-expanded","true");
@@ -67,9 +67,16 @@ const look=async(ta,from,q)=>{const n=++seq;let found=[];
  st.items=found.slice(0,8).map(x=>{const t=String(x.title||"").trim(),plain=t&&titleOk(t)&&!many(t);
   return{label:t||"#"+x.id,hint:x.kind==="task"?"할 일":x.kind==="project"?"프로젝트":x.kind==="event"?"일정":"노트",ref:plain?t:`#${x.id}|${t.replace(/[\[\]|\n]/g," ").trim()||x.id}`}});
  st.at=Math.min(st.at,Math.max(0,st.items.length-1));paint()};
+// 「[[이름#」 뒤: 그 노트의 제목들을 한 번 받아 두고(/canvas.json?heads=), 친 글로 거른다. 고르면 [[이름#제목]] 이 된다
+const sift=()=>{const w=st.q.toLowerCase();st.items=(st.all||[]).filter(t=>t.toLowerCase().includes(w)).slice(0,8).map(t=>({label:t,hint:"제목",ref:t}));st.at=Math.min(st.at,Math.max(0,st.items.length-1));paint()};
+const lookHeads=async(ta,from,name)=>{const n=++seq,r=await fetch("/canvas.json?heads="+encodeURIComponent(name),{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null);
+ if(n!==seq||!st||st.ta!==ta||st.kind!=="head"||st.from!==from)return;st.all=(r&&r.heads)||[];sift()};
 // 커서 앞 글자를 보고 창을 열거나 닫는다
 const scan=ta=>{const end=ta.selectionStart;if(end!==ta.selectionEnd)return close();
  const before=ta.value.slice(0,end),start=before.lastIndexOf("\n")+1,line=before.slice(start);
+ const h=/\[\[([^\[\]|\n#]{1,80})#([^\[\]|\n#]{0,60})$/.exec(before);
+ if(h&&h[1].trim()){const from=end-h[2].length,q=h[2].trim(),again=st&&st.ta===ta&&st.kind==="head"&&st.from===from;
+  if(again){st.q=q;return sift()}clearTimeout(wait);st={ta,kind:"head",from,items:[],at:0,q};paint();return void lookHeads(ta,from,h[1].trim())}
  const l=/\[\[([^\[\]|\n#]{0,40})$/.exec(before);
  if(l){const from=end-l[1].length,q=l[1].trim(),again=st&&st.ta===ta&&st.kind==="link"&&st.from===from;
   if(!again)st={ta,kind:"link",from,items:[],at:0};if(again&&st.q===q)return;st.q=q;if(!again)paint();clearTimeout(wait);wait=setTimeout(()=>look(ta,from,q),q?150:0);return}

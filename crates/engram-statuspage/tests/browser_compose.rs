@@ -35,6 +35,7 @@ const VALUE: &str = "document.querySelector('form.iedit textarea[name=body]').va
 fn note_body_helpers() {
     let html = page_html();
     let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+    let asked: RefCell<Vec<String>> = RefCell::new(Vec::new());
     let mut c = Checks::new("browser_compose.rs");
     let mut b = common::browser();
     let mut p = b.page(View::new(1280, 900), |r: &Req| match r.pathname() {
@@ -45,6 +46,10 @@ fn note_body_helpers() {
             Answer::json(200, &json!({"ok": true, "item": {"id": 42, "version": 2, "body": got["body"].clone()}}))
         }
         "/edit" => Answer::json(200, &json!({"ok": true})),
+        "/canvas.json" if r.url.contains("heads=") => {
+            asked.borrow_mut().push(r.url.clone());
+            Answer::json(200, &json!({"heads": ["첫 절", "둘째 절", "끝 맺음"]}))
+        }
         "/canvas.json" => Answer::json(
             200,
             &json!({"found": [{"id": 7, "kind": "task", "title": "가계부"}, {"id": 8, "kind": "note", "title": "같은 이름"}, {"id": 9, "kind": "note", "title": "같은 이름"}]}),
@@ -100,6 +105,26 @@ fn note_body_helpers() {
     a.ok(p.eval("document.querySelector('form.iedit textarea[name=body]').hidden") == json!(false), "Esc 가 칸을 닫지 않는다");
     a.check(&mut c, "[[ 로 항목 이름을 잇는다");
 
+    // 「[[이름#」 제목 고르기: 그 노트의 제목을 한 번 받아 친 글로 거르고, 고르면 [[이름#제목]] 이 된다
+    let mut a = Asserts::default();
+    p.eval(OPEN);
+    p.call("Input.insertText", json!({"text": "[[가계부#"}));
+    p.wait_for(&format!("({MENU})?.length === 3"));
+    a.eq(p.eval(MENU), json!(["첫 절제목", "둘째 절제목", "끝 맺음제목"]), "그 노트의 제목들");
+    p.call("Input.insertText", json!({"text": "절"}));
+    a.eq(p.eval(MENU), json!(["첫 절제목", "둘째 절제목"]), "친 글로 거른다");
+    p.press("ArrowDown");
+    p.press("Enter");
+    a.eq(p.eval(VALUE), json!("[[가계부#둘째 절]]"), "이름#제목으로 잇는다");
+    a.eq(p.eval(MENU), Value::Null, "고르면 닫힌다");
+    a.eq(json!(asked.borrow().len()), json!(1), "제목은 한 번만 받는다");
+    a.ok(asked.borrow().first().is_some_and(|u| u.ends_with("heads=%EA%B0%80%EA%B3%84%EB%B6%80")), "노트 이름으로 묻는다");
+    p.call("Input.insertText", json!({"text": " [[가계부#없는"}));
+    p.wait_for(&format!("({MENU})?.[0] === '고를 제목이 없어요'"));
+    p.press("Enter");
+    a.ok(p.eval(VALUE).as_str().is_some_and(|v| v.ends_with("[[가계부#없는\n")), "고를 것이 없으면 Enter 는 줄바꿈이다");
+    a.check(&mut c, "[[이름# 으로 노트 안 제목을 고른다");
+
     // ⌘B: 고른 글을 감싸고, 다시 누르면 푼다
     let mut a = Asserts::default();
     p.eval(OPEN);
@@ -112,6 +137,32 @@ fn note_body_helpers() {
     a.eq(p.eval(again), json!("굵게"), "한 번 더 누르면 푼다");
     a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
     a.check(&mut c, "Cmd+B 로 굵게 감싸고 푼다");
+}
+
+/// 제목 고르는 창은 긴 제목이 와도 1280 과 390 화면 안에 있고, 창 안팎으로 가로 넘침이 없다.
+#[test]
+fn heading_menu_fits_wide_and_phone_screens() {
+    let html = page_html();
+    let long = "아주긴제목".repeat(12);
+    let mut c = Checks::new("browser_compose.rs");
+    let mut b = common::browser();
+    for (w, h) in [(1280, 900), (390, 844)] {
+        let mut p = b.page(View::new(w, h), |r: &Req| match r.pathname() {
+            "/item/42" => Answer::html(&html, ""),
+            "/canvas.json" => Answer::json(200, &json!({"heads": ["짧은 절", long, format!("띄어 쓴 {}", "긴 제목 ".repeat(12))]})),
+            _ => Answer::Abort,
+        });
+        p.goto("http://engram.test/item/42");
+        p.wait_shown(".val.md input[data-line]");
+        let mut a = Asserts::default();
+        a.eq(p.eval(OPEN), json!(true), "본문 칸에 커서");
+        p.call("Input.insertText", json!({"text": format!("{}[[가계부#", "가".repeat(40))}));
+        p.wait_for(&format!("({MENU})?.length === 3"));
+        let over = "(() => { const b = document.querySelector('.cmenu'), r = b.getBoundingClientRect(), d = document.documentElement; \
+                    return [Math.max(0, Math.ceil(r.right - innerWidth)), Math.max(0, Math.ceil(-r.left)), b.scrollWidth - b.clientWidth, d.scrollWidth - d.clientWidth]; })()";
+        a.eq(p.eval(over), json!([0, 0, 0, 0]), "창 오른쪽·왼쪽 넘침, 창 안 가로 넘침, 화면 가로 넘침");
+        a.check(&mut c, format!("제목 고르는 창이 {w}px 화면 안에 있다"));
+    }
 }
 
 /// 글 칸에 글을 넣고 커서(a..b)를 둔 뒤 Alt+화살표를 눌러 칸의 글과 고른 자리를 돌려준다.
