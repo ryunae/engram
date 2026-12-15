@@ -1515,3 +1515,8 @@ body.np .npane{display:block;flex:1;min-width:0;box-sizing:border-box;height:100
 @media (hover:hover){.npfull:hover{background:var(--fill-2);color:var(--text-1)}}
 body.np main ul.log>li:has(a[aria-current]){background:var(--fill-1);border-radius:var(--r-m)}
 }
+/* 대시보드 세 칸(2026-12-15, edit.js 가 .third 를 만든다): 1800px 이상은 할 일 | 일정·루틴·기록 칸 | 봇이 한 일·변경 기록. 그보다 좁으면 두 칸 그대로다 */
+@media (min-width:1800px){
+.grid.daily:has(>.third){grid-template-columns:minmax(0,3fr) minmax(0,2fr) minmax(0,2fr)}
+.grid.daily>.third{grid-column:3;grid-row:1/span 2}
+}
