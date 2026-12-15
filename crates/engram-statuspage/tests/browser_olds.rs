@@ -135,6 +135,8 @@ fn old_version_is_compared_with_now() {
             _ => Answer::Abort,
         });
         let mut a = Asserts::default();
+        // 노트 화면에서 곁 칸을 접어 두었어도 이 화면의 버전 목록은 보인다(여기에는 다시 펼 「정보」 단추가 없다)
+        p.init_script("try { localStorage.setItem('nside', '0') } catch {}");
         p.goto("http://engram.test/item/7?old=1");
         p.wait_shown(".olds .seg a.on");
         a.eq(p.text(".olds .seg a.on"), "읽기".to_owned(), "처음에는 그때 글을 읽는다");

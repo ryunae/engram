@@ -103,6 +103,17 @@ fn note_rail_sits_beside_the_body_on_wide_screens_and_folds() {
                 format!("폰은 한 칸 {got}"),
             );
             a.eq(got["toc"].clone(), json!(false), "폰은 목차를 접어 둔다");
+            // 보이는 순서는 예전 그대로다: 제목 칸, 속성, 알림 줄, 목차, 본문, 받은 줄 함, 연결
+            let order = p.eval(
+                r#"(() => { document.querySelector('label.ttl').hidden = false; document.querySelector('.inbox').hidden = false;
+  document.querySelector('.inbox').textContent = '받은 줄'; document.querySelector('form.iedit.doc > .said').textContent = '알림';
+  const tops = ['label.ttl', 'details.props', 'form.iedit.doc > .said', 'details.toc', '.docbody', '.inbox', '.rail .card'].map(s => document.querySelector(s).getBoundingClientRect().top);
+  return tops.every((t, i) => !i || t > tops[i - 1]) || tops; })()"#,
+            );
+            a.eq(order, json!(true), "좁은 화면의 보이는 순서");
+            // 창을 넓히면 곁 칸이 서고 목차가 펼쳐진다
+            p.call("Emulation.setDeviceMetricsOverride", json!({"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": false}));
+            p.wait_for("document.querySelector('details.toc').open");
         } else {
             a.eq(
                 (got["fixed"].clone(), got["clear"].clone(), got["width"].clone()),
