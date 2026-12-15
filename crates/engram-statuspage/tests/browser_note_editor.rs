@@ -175,6 +175,15 @@ fn note_editor_fills_the_screen_and_the_list_has_one_line() {
                 json!(["그림", "파일"]),
                 format!("{at}: 서식 줄에 그림·파일"),
             );
+            // 「강조」 는 고른 글을 == 로 감싼다(다시 보기 카드가 꺼내는 글)
+            let was = p.eval("(() => { const t = document.querySelector('form.ned textarea'), v = t.value; t.value = '가 나 다'; t.setSelectionRange(2, 3); return v; })()");
+            p.tap("#fbar button[aria-label='형광펜으로 강조']");
+            a.eq(
+                p.eval("document.querySelector('form.ned textarea').value"),
+                json!("가 ==나== 다"),
+                format!("{at}: 강조 단추가 고른 글을 감싼다"),
+            );
+            p.eval(&format!("(() => {{ const t = document.querySelector('form.ned textarea'); t.value = {was}; t.dispatchEvent(new Event('input', {{bubbles: true}})); }})()"));
         }
 
         // 쓰던 글 되살리기: 쓰고 나갔다 다시 열면 남아 있다

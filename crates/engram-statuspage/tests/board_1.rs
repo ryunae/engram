@@ -306,6 +306,23 @@ fn board_test_board_points_to_review() {
     hasnt(board_main(board()), "검토할 프로젝트");
 }
 
+/// 다시 보기 카드(2026-12-15). 노트에 ==강조== 해 둔 글 몇 줄이 오늘 화면 오른쪽 칸 맨 아래에 온다. 숫자는 없고, 없거나 못 읽으면 카드가 없다.
+#[test]
+fn board_test_today_shows_highlighted_lines_again() {
+    let api = format!("/highlights?day={}", now_day());
+    let rows = json!([{"id": 42, "title": "읽은 <책>", "text": "**굵은** <문장>"}, {"id": 43, "title": "", "text": "둘째 문장"}]);
+    let w = Web::start(board().set(&api, rows));
+    let main = w.main("/");
+    has(
+        &main,
+        r#"<section class="card again"><h2>다시 보기</h2><ul class="agl"><li class="agi"><span class="what">굵은 &lt;문장&gt;</span><a class="ags" href="/item/42">읽은 &lt;책&gt;</a></li><li class="agi"><span class="what">둘째 문장</span><a class="ags" href="/item/43">제목 없음</a></li></ul></section></div>"#,
+    );
+    hasnt(w.main(&format!("/?at={DAY27}")), "card again");
+    hasnt(Web::start(board()).main("/"), "card again");
+    hasnt(Web::start(board().set(&api, json!([]))).main("/"), "card again");
+    hasnt(Web::start(board().fail(&api, 500, json!({"error": "boom"}))).main("/"), "card again");
+}
+
 /// 받은 줄 알림(2026-12-15). 아직 표에 안 넣은 줄이 있는 노트마다 오늘 화면 맨 위에 글 한 줄. 없으면 줄이 없고 다른 날에는 읽지도 않는다.
 #[test]
 fn board_test_today_says_received_rows_in_one_line() {
