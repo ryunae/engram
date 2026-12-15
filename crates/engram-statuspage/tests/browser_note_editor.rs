@@ -411,6 +411,9 @@ fn web_clip_fills_the_editor_from_the_hash() {
             href.starts_with("javascript:") && href.contains("\"https://engram.test/notes/new#\""),
             format!("{at}: 북마클릿 주소: {href}"),
         );
+        // 화면을 다시 읽어 링크가 새로 그려져도 북마클릿 주소가 다시 들어간다(안 그러면 북마크 막대에 /notes/new 가 저장된다)
+        p.eval("(() => { document.querySelector('a.nclip').setAttribute('href', '/notes/new'); document.dispatchEvent(new Event('engram:reloaded')); })()");
+        a.ok(p.attr("a.nclip", "href").unwrap_or_default().starts_with("javascript:"), format!("{at}: 다시 읽은 뒤에도 북마클릿 주소"));
         if at == "1440" {
             p.click("a.nclip");
             a.eq(
