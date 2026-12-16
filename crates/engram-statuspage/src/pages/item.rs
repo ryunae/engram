@@ -397,13 +397,18 @@ fn toc_box(heads: &[mdhtml::Head]) -> String {
     )
 }
 
+const NO_VAL: &str = r#"<button type="button" class="val empty">없음</button>"#;
+
 /// 지금 값을 보여 주는 단추. 누르면 곁의 칸이 열리고, 칸을 벗어나면 저장한다.
 pub fn val(text: &str) -> String {
-    if text.is_empty() {
-        r#"<button type="button" class="val empty">없음</button>"#.to_owned()
-    } else {
-        format!(r#"<button type="button" class="val">{}</button>"#, e(text))
-    }
+    if text.is_empty() { NO_VAL.to_owned() } else { format!(r#"<button type="button" class="val">{}</button>"#, e(text)) }
+}
+
+/// 고치는 칸의 줄들. 값 없는 줄은 그리지 않고 끝의 한 줄(`.adds`)에 모아 「+ 이름」 칩으로 보인다(page.css). 누르면 그 칸이 열린다.
+pub fn field_rows(rows: Vec<String>) -> String {
+    let (adds, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(|r| r.contains(NO_VAL));
+    let adds = if adds.is_empty() { String::new() } else { format!(r#"<div class="adds">{}</div>"#, adds.concat()) };
+    rows.concat() + &adds
 }
 
 pub fn day_val(day: &Value) -> R<String> {
@@ -730,20 +735,19 @@ fn iedit_bits(it: &Value, choices: &Value, body: &str) -> R<Option<Bits>> {
         rows.push(format!(r#"<label>막힘 종류 {}<select name="wkind" hidden>{options}</select></label>"#, val(shown)));
     }
     let long = if whole { String::new() } else { format!(r#"<p class="m">{}</p>"#, e(LONG_BODY)) };
+    // 할 일·일정의 본문은 정보 표 밖 「본문」 카드에 노트 본문 모양으로 둔다(2026-12-17). 빈 본문만 표의 한 줄로 남아 「+ 본문」 칩이 된다(page.css)
+    let mut cell = String::new();
     if whole && !note {
         let raw = text_or(at(it, "body")?, "")?;
-        // 그린 본문은 노트처럼 `.val.md` 다. 저장하면 edit.js 가 새로 그린 것으로 갈아 끼운다
-        let shown = if body.is_empty() {
-            val(&raw)
-        } else {
-            format!(r#"<div class="val md" tabindex="0" role="button" aria-label="본문 수정">{body}</div>"#)
-        };
-        // label 의 대상을 원문 칸으로 못박는다. 안 그러면 그린 본문 안 첫 단추(코드 상자의 「코드 복사」)가 대상이 되어 본문을 누를 때마다 눌린다
         let tid = format!("ibody-{}", e(&str_of(at(it, "id")?)));
-        rows.push(format!(
-            r#"<label for="{tid}">본문 {shown}<textarea id="{tid}" name="body" rows="5" maxlength="10000" hidden>{}</textarea></label>"#,
-            e(&raw)
-        ));
+        let area = format!(r#"<textarea id="{tid}" name="body" rows="5" maxlength="10000" hidden>{}</textarea>"#, e(&raw));
+        if body.is_empty() {
+            // label 의 대상을 원문 칸으로 못박는다
+            rows.push(format!(r#"<label for="{tid}">본문 {}{area}</label>"#, val(&raw)));
+        } else {
+            // 그린 본문은 노트처럼 `.val.md` 다. 저장하면 edit.js 가 새로 그린 것으로 갈아 끼운다
+            cell = format!(r#"<div class="val md" tabindex="0" role="button" aria-label="본문 수정">{body}</div>{area}"#);
+        }
     }
     let tags = joined(at(it, "tags")?, ", ")?;
     rows.push(format!(
@@ -752,18 +756,16 @@ fn iedit_bits(it: &Value, choices: &Value, body: &str) -> R<Option<Bits>> {
         e(&tags)
     ));
     // 빈 본문은 빈 본문 안내 대신 쓰는 칸을 바로 연다. 읽기 모양은 숨긴 채 두어 저장 뒤에 갈아 끼울 자리로 쓴다
-    let cell = if note && whole {
+    if note && whole {
         let (v, t) = if body.is_empty() { (r#" empty" hidden"#, "") } else { (r#"""#, " hidden") };
-        format!(
+        cell = format!(
             r#"<div class="val md{v} tabindex="0" role="button" aria-label="본문 수정">{}</div><textarea name="body" rows="16" maxlength="{}" placeholder="{}"{t}>{}</textarea>"#,
             if body.is_empty() { WRITE_HERE } else { body },
             crate::edits::NOTE_MAX,
             WRITE_HINT,
             es_or(at(it, "body")?)?
-        )
-    } else {
-        String::new()
-    };
+        );
+    }
     let op = if task { r#" data-op="set""# } else { "" };
     let open = format!(
         r#"<form class="iedit{} fields" data-id="{}" data-version="{}"{op}>"#,
@@ -771,7 +773,7 @@ fn iedit_bits(it: &Value, choices: &Value, body: &str) -> R<Option<Bits>> {
         id_of(it, "id")?,
         id_of(it, "version")?
     );
-    Ok(Some(Bits { open, title, rows: rows.concat(), long, cell }))
+    Ok(Some(Bits { open, title, rows: field_rows(rows), long, cell }))
 }
 
 /// 빈 본문의 읽기 모양(쓰는 칸을 닫았을 때)과 쓰는 칸의 안내.

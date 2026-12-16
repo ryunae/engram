@@ -518,7 +518,8 @@ fn editor_test_task_page_edits_itself() {
     let form = whole(&body, r#"<form class="iedit fields""#, "</form>");
     assert!(form.starts_with(r#"<form class="iedit fields" data-id="12" data-version="4" data-op="set">"#), "{form}");
     let names: Vec<&str> = attr_all(form, r#"name=""#).into_iter().filter(|n| !n.is_empty() && n.chars().all(word)).collect();
-    assert_eq!(names, ["title", "day", "project_id", "body", "tag_list"]);
+    // 본문은 정보 표 밖 「본문」 카드에 선다(2026-12-17). 칸은 이름으로 찾으므로(edit.js 의 fields) 차례는 상관없다
+    assert_eq!(names, ["title", "day", "project_id", "tag_list", "body"]);
     let select = between(form, r#"<select name="project_id" hidden>"#, "</select>").unwrap();
     assert_eq!(optgroups(select), ["프로젝트", "거래처", "저장소"]);
     // re.findall(r'<option value="(\d*)"( selected)?>', select)[:2]
@@ -536,11 +537,31 @@ fn editor_test_task_page_edits_itself() {
     assert_eq!(options, [("", ""), ("1", " selected")]);
     in_order(
         &body,
-        &[&format!("{TITLE_H1}API 붙이기</h1>"), bar, r#"<form class="iedit fields""#, r#"<label for="ibody-12">본문 "#, "작업일지"],
+        &[
+            &format!("{TITLE_H1}API 붙이기</h1>"),
+            bar,
+            r#"<form class="iedit fields""#,
+            "<h2>본문 ",
+            r#"<div class="val md" tabindex="0" role="button" aria-label="본문 수정">"#,
+            r#"<textarea id="ibody-12" name="body""#,
+            "</form>",
+            "작업일지",
+        ],
     );
     has(&body, r#"<label class="ttl" hidden>제목 "#); // 정보 칸의 제목 줄은 숨겨 둔다(큰 제목이 대신 눌린다)
     hasnt(&body, r#"<details id="iedit""#);
-    hasnt(&body, "<h2>본문");
+    // 본문 카드는 하나뿐이고, 본문이 표의 한 줄(label)로 들어가지 않는다
+    assert_eq!(body.matches("<h2>본문").count(), 1, "{body}");
+    hasnt(&body, r#"<label for="ibody-12">"#);
+    // 값 없는 줄은 끝의 칩 줄에 모인다. 빈 본문도 그 줄의 칩이다
+    let bare = Web::start(task_page_routes(json!({"body": "", "tags": [], "day": null}))).main("/item/12");
+    let adds = whole(&bare, r#"<div class="adds">"#, "</div>");
+    in_order(
+        adds,
+        &["<label>날짜 ", r#"<label for="ibody-12">본문 <button type="button" class="val empty">없음</button>"#, "<label>태그 "],
+    );
+    hasnt(&bare, "<h2>본문");
+    hasnt(&body, r#"<div class="adds">"#);
     // 완료한 일은 다시 열기·취소, 버린 일은 다시 열기만. 판을 모르면 단추도 칸도 그리지 않는다
     for (status, want) in [("done", vec![("reopen", "다시 열기"), ("drop", "할 일 취소")]), ("cancelled", vec![("reopen", "다시 열기")])]
     {
@@ -616,7 +637,7 @@ fn editor_test_date_fields_clear_and_phone_form() {
     let w = Web::start(task_page_routes(json!({})));
     let body = w.body("/item/12");
     // iOS 가 칸을 눌러도 확대하지 않게. 노트 본문의 읽는 모양도 쓰는 칸과 같은 크기로 맞춘다
-    has(css_of(&body), "@media (pointer:coarse){main :is(input,select,textarea,.doc .val.md){font-size:16px!important}}");
+    has(css_of(&body), "@media (pointer:coarse){main :is(input,select,textarea,.doc .val.md,.card>.val.md){font-size:16px!important}}");
 }
 
 #[test]

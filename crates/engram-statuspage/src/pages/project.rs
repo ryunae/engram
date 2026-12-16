@@ -387,15 +387,18 @@ pub fn pedit_form_at(p: &Value, statuses: &[String], who: bool, orgs: Option<&[(
         }
         None => String::new(),
     };
+    let rows = field_rows(vec![
+        format!(r#"<label>상태 {}<select name="status" hidden>{pick}</select></label>"#, val(&format!("{status}{tail}"))),
+        format!("<label>마감 {}{}</label>", val(&day_val(due)?), clearable("due", due)?),
+        org,
+        summary,
+    ]);
     Ok(format!(
-        r#"<form class="pedit fields" data-id="{}" data-version="{}"><label class="ttl" hidden>이름 {}<input type="text" name="pname" maxlength="200" value="{}" hidden></label><label>상태 {}<select name="status" hidden>{pick}</select></label><label>마감 {}{}</label>{org}{summary}{SAID}</form>"#,
+        r#"<form class="pedit fields" data-id="{}" data-version="{}"><label class="ttl" hidden>이름 {}<input type="text" name="pname" maxlength="200" value="{}" hidden></label>{rows}{SAID}</form>"#,
         id_of(p, "id")?,
         id_of(p, "version")?,
         val(name),
         e(name),
-        val(&format!("{status}{tail}")),
-        val(&day_val(due)?),
-        clearable("due", due)?
     ))
 }
 
