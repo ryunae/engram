@@ -331,6 +331,7 @@ li.grp a{color:var(--text-3);font-size:var(--fs-xs);font-weight:500;text-decorat
 .editor :is(input,select,textarea):not(:where(.md *)),.add input,form.routine input,form.evadd input,form.note.quick input:not(:where(.md *)),form.fill input,:is(form.pnew,form.pedit,form.iedit) :is(input:not([type=checkbox]),select,textarea):not(:where(.md *)),:is(form.log,form.note) textarea{width:100%;min-width:0}
 .fields :is(input,select)~button{min-height:var(--ctl-l)}
 .editor button:not(:where(.md *)),form.routine button{background:transparent}
+form.routine button{min-height:var(--ctl)}
 .when{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
 .when input{flex:1 1 9em}
 .when button{flex:none}

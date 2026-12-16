@@ -1200,7 +1200,7 @@ fn day_head(lo: Date, soon: Option<&Value>, back: &str, fwd: &str) -> R<String> 
 
 /// 일간 찾기 띠 아래의 한 줄. Enter 로 노트 페이지와 같은 note 쓰기를 하고, 태그는 그 칸의 기본인 메모다.
 fn quick_note() -> String {
-    r#"<form class="note quick fields" data-tag="메모"><input type="text" name="log" maxlength="10000" placeholder="메모 한 줄 | Enter" aria-label="노트"><p class="parse" role="status"></p><p class="said" role="status"></p></form>"#.to_owned()
+    r#"<form class="note quick fields" data-tag="메모"><input type="text" name="log" maxlength="10000" placeholder="메모 추가 | 떠오른 생각" aria-label="노트"><p class="parse" role="status"></p><p class="said" role="status"></p></form>"#.to_owned()
 }
 
 /// 일간 맨 위의 더하는 한 줄. 메모·할 일·일정 가운데 고른 칸 하나만 보인다(page.css 가 `data-q` 로 가리고, edit.js 가 고른 것을 기기에 남긴다).

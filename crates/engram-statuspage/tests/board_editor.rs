@@ -247,7 +247,7 @@ fn editor_test_add_fields_where() {
         assert!(adds(&w.main(&path)).is_empty(), "{path}");
     }
     assert_eq!(adds(&w.main("/project/2")).len(), 1); // 프로젝트 페이지는 그 프로젝트로 가는 더하기 칸 하나
-    let add_inbox = add_form("", "인박스에 추가");
+    let add_inbox = add_form("", "인박스에 추가 | 우유 사기");
     assert_eq!(adds(&w.main("/inbox")), std::slice::from_ref(&add_inbox));
     in_order(&w.main("/inbox"), &["<h1>인박스</h1>", &add_inbox, r#"<ul class="log">"#]);
     let add_today = add_form("2026-10-27", ADD_TASK); // 기준 날은 API 가 준 오늘이다
