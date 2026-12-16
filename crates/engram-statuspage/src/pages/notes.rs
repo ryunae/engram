@@ -225,24 +225,23 @@ pub fn tags_page(data: &Value, top: &Value, shown: usize) -> R<String> {
         limits += &format!(r#"<a class="chip{}" href="{href}">{label}</a>"#, if same(&n, top) { " on" } else { "" });
     }
     let each = |t: &Value| -> R<String> {
-        let mut bits = Vec::new();
+        let mut bits = vec![format!(r#"<span class="m">{}</span>"#, str_of(at(t, "n")?))];
         for (k, name) in [("notes", "노트"), ("tasks", "할 일"), ("events", "일정")] {
             let n = at(t, k)?;
             if truthy(n) {
-                bits.push(format!("{name} {}", str_of(n)));
+                bits.push(format!(r#"<span class="m">{name} {}</span>"#, str_of(n)));
             }
         }
-        Ok(bits.join(" | "))
+        Ok(bits.concat())
     };
     let mut lines = String::new();
     let most = rows.iter().map(|t| int_get(t, "n", 0)).collect::<R<Vec<_>>>()?.into_iter().max().unwrap_or(0);
     for t in rows {
         let tag = es(t, "tag")?;
         lines += &format!(
-            r#"<li><label><input type="checkbox" name="t" value="{tag}"> {tag}</label> <span class="m">{} | {}{}</span>{}</li>"#,
-            str_of(at(t, "n")?),
-            e(&each(t)?),
-            if truthy(at(t, "protected")?) { " | 보호" } else { "" },
+            r#"<li><label><input type="checkbox" name="t" value="{tag}"> {tag}</label>{}{}{}</li>"#,
+            if truthy(at(t, "protected")?) { state_chip("보호") } else { String::new() },
+            each(t)?,
             bar(int_get(t, "n", 0)?, most)
         );
     }
@@ -258,11 +257,11 @@ pub fn tags_page(data: &Value, top: &Value, shown: usize) -> R<String> {
         let word = TAG_WORK.iter().find(|x| is(op, x.0)).ok_or_else(|| crash("KeyError: op"))?.1;
         let target = at(o, "target")?;
         done += &format!(
-            r#"<li>{word} {}{} <span class="m">{}개{}</span>{}</li>"#,
+            r#"<li>{word} {}{} <span class="m">{}개</span>{}{}</li>"#,
             e(&joined(at(o, "tags")?, ", ")?),
             if truthy(target) { format!(" -> {}", e(s_of(target)?)) } else { String::new() },
             str_of(at(o, "n")?),
-            if undone { " | 되돌림" } else { "" },
+            if undone { format!(" {}", state_chip("되돌림")) } else { String::new() },
             if undone {
                 String::new()
             } else {
@@ -447,8 +446,20 @@ mod tests {
         )
         .unwrap();
         let html = tags_page(&data, &Value::Null, PAGE_ROWS).unwrap();
-        assert!(html.contains(&format!(r#"<span class="m">8 | 노트 8 | 보호</span>{}</li>"#, bar(8, 8))), "{html}");
-        assert!(html.contains(&format!(r#"<span class="m">2 | 노트 1 | 할 일 1</span>{}</li>"#, bar(2, 8))), "{html}");
+        assert!(
+            html.contains(&format!(
+                r#"<span class="state">보호</span><span class="m">8</span><span class="m">노트 8</span>{}</li>"#,
+                bar(8, 8)
+            )),
+            "{html}"
+        );
+        assert!(
+            html.contains(&format!(
+                r#"</label><span class="m">2</span><span class="m">노트 1</span><span class="m">할 일 1</span>{}</li>"#,
+                bar(2, 8)
+            )),
+            "{html}"
+        );
     }
 
     #[test]

@@ -1305,8 +1305,8 @@ fn journal_test_task_page_work_logs_in_time_order() {
         &main,
         &[
             r#"<h2>작업일지 <span class="c">2</span></h2>"#,
-            r#"<a href="/item/44">작업일지 앞</a> | 10/27 09:00 | mybot"#,
-            r#"<a href="/item/46">작업일지 뒤</a> | 10/27 10:00 | mybot"#,
+            r#"<li class="wrow"><a href="/item/44">작업일지 앞</a><span class="wmeta"><span>10/27 09:00</span><span>mybot</span></span></li>"#,
+            r#"<li class="wrow"><a href="/item/46">작업일지 뒤</a><span class="wmeta"><span>10/27 10:00</span><span>mybot</span></span></li>"#,
             r#"<h2>연결 <span class="c">"#,
         ],
     );
@@ -1940,9 +1940,9 @@ fn said_by_test_item_and_journal_show_who() {
     in_order(
         &main,
         &[
-            r#"<a href="/item/44">작업일지 앞</a> | 10/27 09:00 | 나 | mybot이 넣음</li>"#,
-            r#"<a href="/item/46">작업일지 뒤</a> | 10/27 10:00 | mybot</li>"#,
-            r#"<a href="/item/48">주인 작업일지</a> | 10/27 11:00 | 나</li>"#,
+            r#"<a href="/item/44">작업일지 앞</a><span class="wmeta"><span>10/27 09:00</span><span>나</span><span>mybot이 넣음</span></span></li>"#,
+            r#"<a href="/item/46">작업일지 뒤</a><span class="wmeta"><span>10/27 10:00</span><span>mybot</span></span></li>"#,
+            r#"<a href="/item/48">주인 작업일지</a><span class="wmeta"><span>10/27 11:00</span><span>나</span></span></li>"#,
         ],
     );
     has(w.main("/item/43"), r#"<details class="props"><summary><span class="m">10월 27일 화요일 | mybot</span>"#);
@@ -1974,11 +1974,11 @@ fn said_by_test_project_notes_show_who() {
     in_order(
         &main,
         &[
-            r#"<a href="/item/42">회고</a> <span class="m">10/27 | 나 | mybot이 넣음 | 회고</span>"#,
-            r#"<a href="/item/43">봇 메모</a> <span class="m">10/27 | mybot</span>"#,
+            r#"<a href="/item/42">회고</a><span class="wmeta"><span>10/27</span><span>나</span><span>mybot이 넣음</span><span>회고</span></span>"#,
+            r#"<a href="/item/43">봇 메모</a><span class="wmeta"><span>10/27</span><span>mybot</span></span>"#,
             r#"<h2>최근 작업일지 <span class="c">"#,
-            r#"<a href="/item/45">시킨 작업일지</a> <span class="m">10/27 | 나 | mybot이 넣음 | 작업일지</span>"#,
-            r#"<a href="/item/46">주인 작업일지</a> <span class="m">10/27 | 나 | 작업일지</span>"#,
+            r#"<a href="/item/45">시킨 작업일지</a><span class="wmeta"><span>10/27</span><span>나</span><span>mybot이 넣음</span><span>작업일지</span></span>"#,
+            r#"<a href="/item/46">주인 작업일지</a><span class="wmeta"><span>10/27</span><span>나</span><span>작업일지</span></span>"#,
         ],
     );
 }

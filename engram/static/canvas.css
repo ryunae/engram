@@ -56,7 +56,11 @@ body.board main:has(.cv){padding:0;height:100vh;overflow:hidden;word-break:norma
 .card.st-blocked.late{box-shadow:inset 0 -3px 0 var(--warn)}
 .card a.pr{position:absolute;right:8px;bottom:6px;font-size:var(--fs-xs)}
 .card.lifted{z-index:5;box-shadow:var(--shadow-pop);cursor:grabbing}
-.card small{display:block;color:var(--text-2);font-size:var(--fs-xs)}
+.card small{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;color:var(--text-2);font-size:var(--fs-xs)}
+.card small>*{flex:none}
+.card small .pj{flex:0 1 auto;min-width:0}
+.card small .d{margin-left:auto}
+:is(.sec .head .lead,.sec .head small,.ph)>span+span{margin-left:8px}
 .card b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:500;line-height:1.3;margin-top:1px}
 .h{position:absolute;width:12px;height:12px;border-radius:50%;background:var(--link);border:2px solid var(--bg-raised);opacity:0;cursor:crosshair;transition:opacity var(--t-fast) var(--ease)}
 .h::after{content:"";position:absolute;inset:-9px}
