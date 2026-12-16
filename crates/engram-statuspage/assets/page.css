@@ -712,6 +712,16 @@ to{rotate:360deg}
 :is(form.iedit,form.pedit) button.val.empty,.val.md.empty{color:var(--text-2)}
 .val.md{white-space:normal;margin:0 -.7em;width:calc(100% + 1.4em);max-width:none}
 label>.val.md{margin:0;width:100%}label>.val.md>:first-child{margin-top:0}label>.val.md>:last-child{margin-bottom:0}
+.adds{display:flex;flex-wrap:wrap;gap:var(--sp-1);margin:.4em 0}
+.adds>label{flex:0 0 100%}
+:is(form.pedit,form.iedit) label:has(>.val.empty:not([hidden])){position:relative;display:inline-flex;flex:none;gap:0;align-items:center;min-height:var(--ctl);padding:0 var(--sp-3);border:1px dashed var(--line-1);border-radius:var(--r-m);font-weight:500;line-height:normal}
+:is(form.pedit,form.iedit) label:has(>.val.empty:not([hidden]))::before{content:"";width:9px;height:9px;margin:0 6px 0 0;background:linear-gradient(currentColor 0 0) center/100% 1.5px no-repeat,linear-gradient(currentColor 0 0) center/1.5px 100% no-repeat}
+:is(form.pedit,form.iedit) label>button.val.empty{position:absolute;inset:0;height:100%;min-height:0;padding:0;opacity:0;cursor:pointer}
+:is(form.pedit,form.iedit) label:has(>.val.empty:focus-visible){outline:2px solid var(--focus);outline-offset:1px}
+@media (hover:hover){:is(form.pedit,form.iedit) label:has(>.val.empty:not([hidden])):hover{background:var(--fill-1)}}
+.card>.val.md{font-size:var(--fs-read);line-height:var(--lh-read)}
+.card>.val.md>:first-child{margin-top:0}
+.card>.val.md>:last-child{margin-bottom:0}
 main:has(.devall){max-width:72em}
 .devtodo{border-color:var(--line-1)}
 .devtodo .t{display:grid;grid-template-columns:4em 8em minmax(0,1fr);gap:var(--sp-2);padding:.35em 0;border-top:1px solid var(--line-2);font-size:var(--fs-s)}
@@ -963,7 +973,7 @@ body.board #undo{bottom:calc(52px + 1em + env(safe-area-inset-bottom, 0px))}
 nav a{display:flex;align-items:center;min-height:var(--ctl)}
 }
 @media (pointer:coarse){
-main :is(input,select,textarea,.doc .val.md){font-size:16px!important}
+main :is(input,select,textarea,.doc .val.md,.card>.val.md){font-size:16px!important}
 }
 .bot h3{margin:var(--sp-3) 0 0;font-size:var(--fs-xs);font-weight:500;color:var(--text-2)}
 ul.feed{list-style:none;margin:0;padding:0}

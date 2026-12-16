@@ -540,7 +540,7 @@ const MISALIGNED: &str = r##"(() => {
   const fields = [];
   const take = (el, from) => { if (shown(el)) fields.push([name(el), Math.round(el.getBoundingClientRect().left - from.getBoundingClientRect().left)]); };
   for (const row of document.querySelectorAll('main form.fill label')) take(row.querySelector('input'), row);
-  for (const row of [...document.querySelectorAll('main :is(form.pedit,form.iedit) label')].filter(shown)) take([...row.querySelectorAll('input,select,textarea,.val')].find(shown), row);   // 숨겨 둔 제목 줄(label.ttl)은 줄맞춤 대상이 아니다
+  for (const row of [...document.querySelectorAll('main :is(form.pedit,form.iedit) label:not(:has(>.val.empty:not([hidden])))')].filter(shown)) take([...row.querySelectorAll('input,select,textarea,.val')].find(shown), row);   // 숨겨 둔 제목 줄(label.ttl)과 값 없는 줄의 「+ 이름」 칩은 줄맞춤 대상이 아니다
   for (const row of document.querySelectorAll('main .editor .fld')) take(row.lastElementChild, row);
   for (const row of document.querySelectorAll('main .areas')) { const b = row.querySelector('button'); if (b) take(b, row); }
   for (const row of document.querySelectorAll('main .kv p')) {

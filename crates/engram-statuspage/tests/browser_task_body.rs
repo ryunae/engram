@@ -15,7 +15,7 @@ fn task_body_renders_and_swaps_after_save() {
     let page = |body: &str| Web::start(task_page_routes(json!({"body": body}))).body("/item/12");
     let (before, after) = (page("[[자료/이름]] 보기\n- 하나\n- 둘\n\n```\n코드\n```"), page("고친 **굵게**"));
     assert!(
-        before.contains(r#"<label for="ibody-12">본문 <div class="val md" tabindex="0" role="button" aria-label="본문 수정">"#),
+        before.contains(r#"<h2>본문 <span class="c"></span></h2><div class="val md" tabindex="0" role="button" aria-label="본문 수정">"#),
         "{before}"
     );
     assert!(before.contains("<li>하나</li>") && !before.contains("[[자료/이름]] 보기</"), "{before}");

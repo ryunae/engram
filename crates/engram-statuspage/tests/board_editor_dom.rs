@@ -1065,11 +1065,11 @@ fn editor_test_note_and_event_pages_edit_and_toss_scene() {
         json!([
             ["title", "원장님 미팅"],
             ["day", AT],
-            ["end_day", ""],
             ["starts", "15:00"],
+            ["tz", ""],
+            ["end_day", ""],
             ["ends", ""],
             ["repeat", ""],
-            ["tz", ""],
             ["body", ""],
             ["tag_list", ""]
         ])
