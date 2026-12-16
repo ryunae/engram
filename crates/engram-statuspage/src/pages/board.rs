@@ -733,28 +733,14 @@ fn bot_rows(d: &Value) -> R<Vec<String>> {
         }
     }
     let latest = sort_keyed(today_rows, |c| Ok(Reverse(s_of(at(c, "received_at")?)?.to_owned())))?;
-    let mut out = Vec::new();
-    for c in latest.iter().take(BOT_ROWS) {
-        let line = change_line(c, at(d, "owner")?)?;
-        let (_, tail) = line.split_once(' ').ok_or_else(|| crash("IndexError: split"))?;
-        let t = e(tail);
-        out.push(bujo_li(
-            None,
-            &format!(r#"<span title="{t}">{t}</span>"#),
-            "",
-            &tm(&cli::hm(at(c, "received_at")?)?),
-            "",
-            &Value::Null,
-            "",
-        )?);
-    }
-    Ok(out)
+    latest.iter().take(BOT_ROWS).map(|c| feed::brief(c, at(d, "owner")?)).collect()
 }
 
 fn bot_card(d: &Value) -> R<String> {
     let groups = at(d, "activity")?;
     let count = format!("오늘 기록 {}{}", today_sum(groups)?, asked_today(groups)?);
-    Ok(card_opt("bot", "봇이 한 일", count, &log(&bot_rows(d)?, "오늘은 아직 없어요"), to("/bots")))
+    // 줄은 /bots 의 작업 줄(`.wrow`)이라 기호 칸이 있는 `ul.log` 가 아니다. 이름 없는 목록이라 카드의 줄 금을 그대로 받는다
+    Ok(card_opt("bot", "봇이 한 일", count, &listed(&bot_rows(d)?, |li| Ok(li.clone()), "오늘은 아직 없어요")?, to("/bots")))
 }
 
 fn bulk_bar(rows: &[Row<'_>], today: Date) -> R<String> {
@@ -896,8 +882,9 @@ fn day_grid(d: &Value, tiles: &Value, plan: &Agenda<'_>, lo: Date, hi: Date, tod
     }
     let inbox_n = inbox_rows(at(d, "inbox")?, today)?.len();
     let hidden = |r: &Row<'_>| r.0 == "future" && lo == today;
-    // 남은 일은 프로젝트(없으면 영역)끼리 묶고, 묶음 제목이 그 상세 화면으로 간다. 어디에도 안 속한 일은 묶지 않고 맨 위에 둔다
-    let (mut left, mut groups, mut done) = (Vec::new(), IndexMap::<&str, (String, Vec<String>)>::new(), Vec::new());
+    // 남은 일은 프로젝트(없으면 영역)끼리 모아 두고, 이름은 할 일 화면처럼 제목 뒤 칩으로 적는다. 칩이 그 상세 화면으로 간다.
+    // 어디에도 안 속한 일은 맨 위에 둔다
+    let (mut left, mut groups, mut done) = (Vec::new(), IndexMap::<&str, Vec<String>>::new(), Vec::new());
     for r in rows.iter().filter(|r| !hidden(r)) {
         let place = place_of(r.1)?;
         if r.0 == "done" {
@@ -920,14 +907,11 @@ fn day_grid(d: &Value, tiles: &Value, plan: &Agenda<'_>, lo: Date, hi: Date, tod
                     }
                 }
             }
-            let head = format!(r#"<li class="grp"><a href="/project/{key}">{}</a></li>"#, e(name));
-            groups.entry(name).or_insert((head, Vec::new())).1.push(task_row(r.0, r.1, &r.2, true, false)?);
+            let tag = format!(r#" <a class="pj" href="/project/{key}">{}</a>"#, e(name));
+            groups.entry(name).or_default().push(task_row_tagged(r.0, r.1, &r.2, true, &tag)?);
         }
     }
-    for (head, rows) in groups.into_values() {
-        left.push(head);
-        left.extend(rows);
-    }
+    left.extend(groups.into_values().flatten());
     let shut = fold("done", "완료", &done);
     let bulk = if lo == today { bulk_bar(&rows, today)? } else { String::new() };
     // 더하는 칸은 맨 위 한 줄(`quick_add`)에 있다. 옮기기 단추의 답은 이 카드의 `.said` 에 적힌다

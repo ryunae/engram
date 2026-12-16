@@ -735,12 +735,14 @@ fn modules_test_bot_card_rows_merge_runs() {
                 r#"<h2>봇이 한 일 <span class="c">오늘 기록 3</span><a class="more" href="/bots">더보기{}</a></h2>"#,
                 icon("chevron-right")
             ),
-            &bot_li("08:33", "원문 #57 지워짐 | 항목 1개 | 지운 사람 user | 이유 잘못 넣음"),
-            &bot_li("08:20", "mybot | 할 일 가계부 (id 7 | v2) | 상태 완료"),
-            &bot_li("08:15", "mybot | 모듈 칸 방 40"),
+            &bot_li("삭제", &bot_text("원문 #57 지워짐 | 항목 1개 | 지운 사람 user | 이유 잘못 넣음"), "mybot", "08:33"),
+            // 번호와 판(id 7 | v2)은 적지 않고 제목이 그 항목으로 간다
+            &bot_li("완료", r#"<a href="/item/7" title="가계부">가계부</a>"#, "mybot", "08:20"),
+            &bot_li("실행", &bot_text("모듈 칸 방 40"), "mybot", "08:15"),
         ],
     );
     assert_eq!(bots.matches("<li").count(), 3);
+    hasnt(&bots, "(id 7");
     hasnt(&main, r#"href="/bots">봇 기록"#);
     let m = Module::start(module_answer());
     let w = Web::with(module_routes().set(DAY_PATH, with(&p29(), json!({"today": "2026-10-30"}))), with_tiles(vec![m.tile()]));
@@ -755,11 +757,12 @@ fn modules_test_bot_rows_stay_one_line() {
     let long = with(&done_change(), json!({"title": format!("가계부 {}", "아주 긴 제목 ".repeat(30))}));
     let w = Web::start(board().set("/activity?days=7&per_actor=3", json!([with(&mybot(), json!({"rows": [long]}))])));
     let body = w.body(&format!("/?at={AT}"));
-    let text = format!("mybot | 할 일 {} (id 7 | v2) | 상태 완료", long["title"].as_str().unwrap());
-    has(card_of(&main_of(&body), "bot"), bot_li("08:20", &text));
+    let title = long["title"].as_str().unwrap();
+    let bots = card_of(&main_of(&body), "bot");
+    has(&bots, bot_li("완료", &format!(r#"<a href="/item/7" title="{title}">{title}</a>"#), "mybot", "08:20"));
     let css = css_of(&body);
     let wide = css.split("@media (max-width").next().unwrap();
-    has(wide, ".card.bot .g+span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}");
+    has(wide, ".wrow.one>.wt>:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}");
 }
 
 /// 하루 화면은 고른 날까지 닿게 모듈에 묻는다. 아주 옛 날짜는 한 해까지만 묻는다.
@@ -1236,6 +1239,16 @@ fn add_form(day: &str, label: &str, today: Option<&str>, names: &[&str], areas: 
     format!(
         r#"<form class="add fields" data-day="{day}" data-today="{today}"{known}><input type="text" name="title" maxlength="200" placeholder="{label}" aria-label="{label}"><p class="hints"></p><p class="parse" role="status"></p><p class="said" role="status"></p></form>"#
     )
+}
+
+/// 인박스 줄도 할 일 화면처럼 제목 뒤 칩으로 곳을 적는다. 인박스는 프로젝트 없는 일이라 칩에 오는 것은 영역이다.
+#[test]
+fn inbox_test_rows_say_their_area() {
+    let mut view = inbox_view(AT);
+    view["todo"][0]["area"] = json!("건강");
+    let main = Web::start(board().set(INBOX_API, view)).main("/inbox");
+    has(&main, r#"<span>다음 주 인박스 <span class="pj">건강</span></span>"#);
+    assert_eq!(main.matches(r#"class="pj""#).count(), 1);
 }
 
 #[test]

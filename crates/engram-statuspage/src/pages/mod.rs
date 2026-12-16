@@ -440,8 +440,13 @@ fn counted(it: &Value) -> R<bool> {
 
 fn task_row(key: &str, it: &Value, badge: &str, tick: bool, project: bool) -> R<String> {
     let tag = if project { project_tag(it)? } else { String::new() };
+    task_row_tagged(key, it, badge, tick, &tag)
+}
+
+/// `tag` 는 제목 뒤에 붙일 칩이다(이스케이프를 마친 글). 일간은 그 칩이 프로젝트 화면으로 가는 링크다.
+fn task_row_tagged(key: &str, it: &Value, badge: &str, tick: bool, tag: &str) -> R<String> {
     if !tick {
-        return bujo_li(Some(key), &(es(it, "title")? + &tag), badge, "", "", at(it, "id")?, "");
+        return bujo_li(Some(key), &(es(it, "title")? + tag), badge, "", "", at(it, "id")?, "");
     }
     let (_, _, cls) = glyph(key)?;
     let (op, label, pressed) = match key {

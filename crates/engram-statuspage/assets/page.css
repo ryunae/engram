@@ -246,10 +246,16 @@ main details.bot>summary{font-size:var(--fs-m);white-space:nowrap;overflow:hidde
 .card.note li.rt .md{font-size:var(--fs-m);line-height:1.6;color:var(--text-2)}
 .card.project{--c:var(--c-project)}
 .card.bot{--c:var(--c-bot)}
-.card.bot .g+span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* 봇 화면 맨 위 작업 줄(bots.rs work_row). 개발 보드 줄(devboard.css .rows)과 같은 순서: 상태 칩, 제목, 오른쪽 흐린 글, 아래 흐린 사유 한 줄 */
+/* 작업 줄(bots.rs work_row): 봇 화면 맨 위 두 묶음과 대시보드 「봇이 한 일」. 개발 보드 줄(devboard.css .rows)과 같은 순서: 상태 칩, 제목과 프로젝트 칩, 오른쪽 흐린 글, 아래 흐린 사유 한 줄 */
 .wrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--sp-2)}
-.wrow>a{flex:1 1 12em;min-width:0;font-weight:500;color:var(--text-1)}
+.wrow>.wt{flex:1 1 12em;min-width:0}
+.wrow>.wt>:first-child{font-weight:500;color:var(--text-1)}
+/* 대시보드 줄(.wrow.one)은 한 줄로 자른다(제목 전체는 title). 칩은 잘리지 않게 제목만 줄인다.
+   긴 제목이 카드 폭을 밀지 않게 제목 칸의 최소 폭을 0 으로 둔다(flex 는 안 잘린 글 폭을 그대로 바깥에 알린다) */
+.wrow.one{display:grid;grid-template-columns:auto minmax(0,1fr) auto}
+.wrow.one>.wt{display:flex;align-items:baseline;gap:var(--sp-1)}
+.wrow.one>.wt>:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wrow.one>.wt>.pj{flex:none}
 .wrow .wmeta{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:0 var(--sp-2);margin-left:auto;font-size:var(--fs-s);color:var(--text-2)}
 .wrow .wmeta>span{white-space:nowrap}
 .wrow>.md{flex-basis:100%;min-width:0}
@@ -320,10 +326,6 @@ main details#blank-days{display:none;margin:.5em 0 0}
 main details#blank-days>summary{font-size:var(--fs-s);font-weight:400;color:var(--text-2)}
 li[data-id]{cursor:pointer}
 ul.log>li.ed{display:block;padding:.4em 0 .7em}
-ul.log>li.grp{display:block;padding-bottom:0}
-ul.log>li.grp:not(:first-child){margin-top:var(--sp-2)}
-li.grp a{color:var(--text-3);font-size:var(--fs-xs);font-weight:500;text-decoration:none}
-@media (hover:hover){li.grp a:hover{color:var(--text-1);text-decoration:underline}}
 .editor,form.fill{font-size:var(--fs-input)}
 .editor fieldset{border:0;margin:0;padding:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-2)}
 .editor :is(input,select,textarea,button):not(:where(.md *)),form.routine :is(input,button),input[type=search],.fields :is(input:not([type=checkbox],[type=radio],[type=file],[type=hidden]),select,textarea){font:inherit;font-size:var(--fs-input);min-height:var(--ctl-l);border:1px solid var(--line-1);border-radius:var(--r-m);padding:var(--sp-1) var(--sp-3);background-color:var(--fill-0);color:var(--text-1);box-sizing:border-box}
@@ -673,6 +675,8 @@ form.pedit .said{margin:0}
 form.evadd .parse{margin:.3em 0 0;font-size:var(--fs-xs);color:var(--text-2)}
 form.evadd .parse:empty{display:none}
 .pj{display:inline-block;max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:text-bottom;padding:0 .45em;border-radius:var(--r-s);background:var(--fill-2);color:var(--text-2);font-size:var(--fs-xs);text-decoration:none}
+/* 일간 할 일의 칩은 프로젝트 화면으로 가는 링크다. 카드 링크의 글자색(inherit)보다 뒤에 와야 칩 색이 남는다 */
+.card a.pj{color:var(--text-2)}
 .card .rv{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:0 0 .3em}
 .card .rv button{min-height:calc(var(--ctl) - 8px);border:1px solid var(--line-1);border-radius:var(--r-l);padding:0 var(--sp-3);background:var(--bg-pane);color:var(--text-1);font:inherit;font-size:var(--fs-s);cursor:pointer}
 form.add .cand{min-height:calc(var(--ctl) - 8px);margin:var(--sp-2) var(--sp-2) 0 0;border:1px solid var(--line-1);border-radius:var(--r-l);padding:0 var(--sp-3);font-size:var(--fs-s);background:var(--bg-pane);color:var(--text-1);font:inherit;cursor:pointer}
@@ -1102,8 +1106,8 @@ h1.ttl{cursor:text;margin-inline:calc(-1*var(--sp-2));padding-inline:var(--sp-2)
 .card details:not(:where(.md *))>summary{padding-block:max(.6em,calc((var(--ctl) - 1lh)/2))}
 :is(.seg a,form.note .nt,form.note button.nimp,h1.ttl,.card .rv button,form.add .cand,.qseg button,.calt,.soon a,p.f a,.lnote a,details.props>summary a,.kv p a,.card.project>p>a:only-child,li.event>span>a,.ldir label){position:relative}
 :is(.seg a,form.note .nt,form.note button.nimp,h1.ttl,.card .rv button,form.add .cand,.qseg button,.calt,.soon a,p.f a,.lnote a,details.props>summary a,.kv p a,.card.project>p>a:only-child,li.event>span>a,.ldir label)::after{content:"";position:absolute;inset:min(0px,calc((100% - var(--ctl))/2)) 0}
-/* 줄이 이어지는 목록의 링크는 눌리는 자리를 겹치지 않고 줄 높이를 --ctl 로 키운다(묶음 제목, 태그 고르는 줄, 봇 줄의 링크) */
-li.grp a,.taglist label,details.bot>p.m a{display:inline-flex;align-items:center;min-height:var(--ctl)}
+/* 줄이 이어지는 목록의 링크는 눌리는 자리를 겹치지 않고 줄 높이를 --ctl 로 키운다(태그 고르는 줄, 봇 줄의 링크) */
+.taglist label,details.bot>p.m a{display:inline-flex;align-items:center;min-height:var(--ctl)}
 .taglist label{gap:.4em}
 .taglist li{padding:0}
 .chip,.card h2 .more{min-width:var(--ctl);justify-content:center;box-sizing:border-box}

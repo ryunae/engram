@@ -255,6 +255,56 @@ fn event_line(c: &Value, older: &[Value], source: Option<&Value>, mut line: Line
     Ok(line)
 }
 
+/// 대시보드 「봇이 한 일」의 한 줄. /bots 작업 줄(`work_row`)과 같은 차례다: 한 일 칩, 제목, 프로젝트 칩, 오른쪽 흐린 봇과 시각.
+/// 번호와 판(id, v)은 적지 않는다. 제목이 그 항목으로 가는 링크다. 프로젝트는 그 기록이 프로젝트를 정했을 때만 안다.
+/// 한 줄로 자르고 전체 글은 `title` 에 둔다.
+pub(super) fn brief(c: &Value, owner: &Value) -> R<String> {
+    let (kind, time) = (get(c, "type")?, cli::hm(at(c, "received_at")?)?);
+    let plain = |text: &str| {
+        let t = e(text);
+        format!(r#"<span title="{t}">{t}</span>"#)
+    };
+    let (mut project, mut asked) = (String::new(), "");
+    let (act, title) = if is(kind, "document") {
+        (RAW, plain(first_line(&cut_text(c, "text")?)))
+    } else if is(kind, "purge") {
+        let text = change_line(c, owner)?;
+        (GONE, plain(text.strip_prefix(&format!("{time} ")).unwrap_or(&text)))
+    } else if is(kind, "run") {
+        (RUN, plain(&format!("{} {} {}", str_of(get(c, "title")?), str_of(get(c, "label")?), str_of(get(c, "n")?))))
+    } else {
+        let line = event_line(
+            c,
+            &[],
+            None,
+            Line {
+                day: String::new(),
+                time: String::new(),
+                act: RAW,
+                what: String::new(),
+                meta: vec![],
+                refs: String::new(),
+                subs: vec![],
+            },
+        )?;
+        if let Some(p) = changes_of(c)?.and_then(|m| m.get("project")).filter(|p| truthy(p)) {
+            project = e(&str_of(p));
+        }
+        if is(get(c, "said_by")?, "user") {
+            asked = ASKED;
+        }
+        let (place, t) = (if is(get(c, "kind")?, "project") { "project" } else { "item" }, e(&str_of(get(c, "title")?)));
+        (line.act, format!(r#"<a href="/{place}/{}" title="{t}">{t}</a>"#, e(&str_of(get(c, "item_id")?))))
+    };
+    let who = e(&str_of(get(c, "actor")?));
+    // `one` 은 한 줄로 자르는 표시다(page.css `.wrow.one`)
+    Ok(work_row(&state_chip(act.1), &title, &project, &[&who, asked, &e(&time)], "", "").replacen(
+        r#"class="wrow""#,
+        r#"class="wrow one""#,
+        1,
+    ))
+}
+
 /// 원문 번호에서 그 원문을 품을 줄의 자리로. 만든 줄이 있으면 그 줄, 없으면 그 원문으로 바꾼 줄이다.
 fn homes(rows: &[Value]) -> R<HashMap<String, usize>> {
     let mut home: HashMap<String, (usize, bool)> = HashMap::new();
