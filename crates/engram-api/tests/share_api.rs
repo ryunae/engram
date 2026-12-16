@@ -445,6 +445,13 @@ fn auto_links_follow_the_note() {
     let seen = view(&db, &t1);
     assert_eq!((seen["body"].as_str(), seen["open"].as_bool(), seen["fields"].is_array()), (Some("다섯째"), Some(true), true), "{seen}");
 
+    // ── 102 전에 뜬 사본(src 없음): 본문에서 그림이 다 빠지면 다시 내보낼 때 옛 그림 사본도 지워진다
+    let id2 = l2["id"].clone();
+    db.scalar(&format!("update share.images set src = null where link_id = {id2}")).unwrap();
+    assert_eq!(db.scalar(&format!("select count(*) from share.images where link_id = {id2} and src is null")).unwrap(), "1");
+    assert_eq!(post("/share/refresh", json!({"id": id2}), &me).1["images"], 0);
+    assert_eq!((view(&db, &t2)["images"].clone(), image(&db, &t2, 1)), (json!([]), String::new()));
+
     // ── 사본 뜨기가 실패해도(그림 51장) 노트 저장은 된다. 사본은 옛 글, 다음 저장에 다시 따라온다
     let many = (1001..=1051).map(|n| format!("![](/img/{n})")).collect::<Vec<_>>().join(" ");
     let out = save(note, json!({"body": many}));
