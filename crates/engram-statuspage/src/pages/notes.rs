@@ -79,16 +79,19 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     let total = at(data, "total")?;
     let n_of = |t: &str| counts.get(t).map_or("0".to_owned(), |n| str_of(n));
     let mut chips = vec![chip("", &if filtered { "전체".to_owned() } else { format!("전체 {}", str_of(total)) })];
-    for t in kinds.iter().chain(&top) {
+    // 태그 줄은 접혀 있으면 한 줄이다(옆으로 민다). 켠 태그가 줄 밖으로 밀려나지 않게 앞에 둔다
+    let (on, off): (Vec<&str>, Vec<&str>) = kinds.iter().chain(&top).copied().partition(|t| has(t));
+    for t in on.iter().chain(&off) {
         chips.push(chip(t, &format!("{t} {}", n_of(t))));
     }
-    // 노트의 틀(칸을 정해 둔 양식)을 만들고 고치는 화면
-    chips.push(r#"<a class="chip" href="/types">틀 관리</a>"#.to_owned());
     let fold = if more.is_empty() {
         String::new()
     } else {
         let list: String = more.iter().map(|t| chip(t, &format!("{t} {}", n_of(t)))).collect();
-        format!(r#"<details class="tags"><summary>태그 더 보기 {}</summary><div class="chips">{list}</div></details>"#, more.len())
+        format!(
+            r#"<details class="tags"><summary class="chip">태그 더 보기 {}</summary><div class="chips">{list}</div></details>"#,
+            more.len()
+        )
     };
     let hidden: String = tags.iter().map(|t| format!(r#"<input type="hidden" name="tag" value="{}">"#, e(t))).collect();
     let form = format!(
@@ -109,7 +112,8 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     let dangle = dangling_fold(data)?;
     Ok(page_head("노트", str_of(total))
         + &format!(
-            r#"<div class="sheet">{}<div class="chips">{}</div>{fold}{dangle}{form}{body}{cap}</div>"#,
+            // 머리는 세 줄: 검색, 한 줄 쓰기, 거르는 줄(태그 한 줄 + 접힌 것은 칩). 「틀 관리」 는 노트의 틀(칸을 정해 둔 양식)을 만들고 고치는 화면
+            r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}{dangle}<a class="chip" href="/types">틀 관리</a></div></div>{body}{cap}</div>"#,
             note_line(tag_of(tags)),
             chips.concat()
         ))
@@ -151,7 +155,7 @@ fn dangling_fold(data: &Value) -> R<String> {
         let more = if rest > 0 { format!(r#" <span class="m">외 {rest}</span>"#) } else { String::new() };
         lines.push_str(&format!(r#"<li>{label} <span class="m">{n}</span>{links}{more}</li>"#));
     }
-    Ok(format!(r#"<details class="dangle"><summary>끊긴 링크 {}</summary><ul>{lines}</ul></details>"#, rows.len()))
+    Ok(format!(r#"<details class="dangle"><summary class="chip">끊긴 링크 {}</summary><ul>{lines}</ul></details>"#, rows.len()))
 }
 
 /// `core.section_refs` 가 준 `[[노트#절]]` 가운데 대상 노트에 그 절 제목이 없는 것. 끊긴 링크 줄 꼴(`name`, `n`, `items`, `target`).
@@ -326,7 +330,7 @@ fn note_line(tag: Option<&str>) -> String {
     let chips = tag_chips(&NOTE_CHIPS, &[pick]);
     let href = format!("/notes/new?{}", engram_core::py::urlencode(&[("tag", pick)]));
     format!(
-        r#"<form class="note fields" data-line><textarea name="log" rows="1" maxlength="10000" placeholder="새 노트 | Enter 남기기 | 길게 쓰려면 편집기" aria-label="노트"></textarea><a class="nfull" href="{}" title="쓰던 글을 들고 편집기로 열기">편집기</a><button class="pri">남기기</button><span class="nts"><span class="m">새 노트 태그</span>{chips}{IMPORT}{CLIP}</span>{SAID}</form>"#,
+        r#"<form class="note fields" data-line><textarea name="log" rows="1" maxlength="10000" placeholder="새 노트 | Enter 남기기" aria-label="노트"></textarea><a class="nfull" href="{}" title="쓰던 글을 들고 편집기로 열기">편집기</a><button class="pri">남기기</button><span class="nts"><span class="m">새 노트 태그</span>{chips}{IMPORT}{CLIP}</span>{SAID}</form>"#,
         e(&href)
     )
 }
@@ -456,7 +460,7 @@ mod tests {
         )
         .unwrap();
         let html = notes_page(&data, &[], None, &Value::Null).unwrap();
-        let want = r#"<details class="dangle"><summary>끊긴 링크 1</summary><ul><li><a href="/open?name=%3Cb%3E%EC%97%86%EC%9D%8C%3C%2Fb%3E">&lt;b&gt;없음&lt;/b&gt;</a> <span class="m">3</span> <a href="/item/7">&lt;/a&gt;&lt;script&gt;x</a> <a href="/item/8">둘째</a> <span class="m">외 1</span></li></ul></details>"#;
+        let want = r#"<details class="dangle"><summary class="chip">끊긴 링크 1</summary><ul><li><a href="/open?name=%3Cb%3E%EC%97%86%EC%9D%8C%3C%2Fb%3E">&lt;b&gt;없음&lt;/b&gt;</a> <span class="m">3</span> <a href="/item/7">&lt;/a&gt;&lt;script&gt;x</a> <a href="/item/8">둘째</a> <span class="m">외 1</span></li></ul></details>"#;
         assert!(html.contains(want), "{html}");
         assert!(!html.contains("<b>"), "{html}");
         assert!(!html.contains("<script>"), "{html}");
@@ -564,7 +568,7 @@ mod tests {
         let miss = ["대상#같음-3", "대상#울타리", "대상#옛 제목", "대상#대상"];
         let refs: Vec<(i64, &str, &str)> = have.iter().chain(&miss).map(|r| (7, "부름", *r)).collect();
         let html = section_page(&refs, body);
-        assert!(html.contains("<summary>끊긴 링크 5</summary>"), "{html}");
+        assert!(html.contains(r#"<summary class="chip">끊긴 링크 5</summary>"#), "{html}");
         assert!(html.contains(r#"<li><a href="/open?name=%EC%97%86%EB%8A%94%EC%9D%B4%EB%A6%84">없는이름</a>"#), "{html}");
         for r in miss {
             assert!(
@@ -585,7 +589,7 @@ mod tests {
         let miss = ["대상#자금", "대상#'차'란?", "대상#상담톡", "대상#옛 절"];
         let refs: Vec<(i64, &str, &str)> = have.iter().chain(&miss).map(|r| (7, "부름", *r)).collect();
         let html = section_page(&refs, body);
-        assert!(html.contains("<summary>끊긴 링크 5</summary>"), "{html}");
+        assert!(html.contains(r#"<summary class="chip">끊긴 링크 5</summary>"#), "{html}");
         for r in miss {
             assert!(html.contains(&format!(r#">{}</a> <span class="m">1</span>"#, e(r))), "{r}: {html}");
         }

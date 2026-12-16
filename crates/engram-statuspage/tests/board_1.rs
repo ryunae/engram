@@ -845,7 +845,7 @@ fn notes_test_notes_page_shows_dangling_sections_and_still_lists_when_it_fails()
     let (code, body) = ok.get("/notes");
     assert_eq!(code, 200);
     let main = main_of(&body);
-    has(&main, r#"<details class="dangle"><summary>끊긴 링크 1</summary>"#);
+    has(&main, r#"<details class="dangle"><summary class="chip">끊긴 링크 1</summary>"#);
     has(&main, r#"<a href="/item/5">대상#&lt;b&gt;없는 절&lt;/b&gt;</a>"#);
     hasnt(&main, "대상#있는 절");
     hasnt(&main, "<b>없는");
