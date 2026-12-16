@@ -239,6 +239,10 @@ fn search_li(r: &Value, today: Date) -> R<String> {
     bujo_li(Some(key), &link, &mark(if day.is_empty() { "날짜 없음" } else { &day }), "", &sub, &Value::Null, "")
 }
 
+fn count_word(word: &str, n: usize) -> String {
+    if n == 0 { String::new() } else { format!("{word} {n}") }
+}
+
 /// 글자로 찾은 것이 보인 것보다 더 있으면 `more` 에 지금 편 수(`n`)를 준다. 목록 끝에 「더 보기」가 붙고,
 /// `SEARCH_MAX` 까지 편 뒤에는 링크 대신 낱말을 더해 좁혀 보라는 말을 낸다.
 pub fn search_page(rows: &Value, q: &str, kind: Option<&str>, today: Date, more: Option<usize>) -> R<String> {
@@ -253,7 +257,29 @@ pub fn search_page(rows: &Value, q: &str, kind: Option<&str>, today: Date, more:
         String::new()
     } else {
         let list = items(rows)?;
-        let li = list.iter().map(|r| search_li(r, today)).collect::<R<Vec<_>>>()?;
+        // 끝난 할 일과 취소한 할 일은 인박스처럼 목록 아래 접힌 칸에 둔다. 찾은 수에는 그대로 든다
+        let (mut li, mut shut, mut done, mut dropped) = (Vec::new(), Vec::new(), 0, 0);
+        for r in list {
+            let row = search_li(r, today)?;
+            // 상태는 할 일에서만 읽는다(노트·일정 줄에는 없을 수 있다)
+            let status = if is(at(r, "kind")?, "task") { at(r, "status")? } else { &Value::Null };
+            if is(status, "done") {
+                done += 1;
+            } else if is(status, "cancelled") {
+                dropped += 1;
+            } else {
+                li.push(row);
+                continue;
+            }
+            shut.push(row);
+        }
+        let fold = if shut.is_empty() {
+            String::new()
+        } else {
+            let word = some_of(&[&count_word("완료", done), &count_word("취소", dropped)], " | ");
+            format!(r#"<details id="done"><summary>{word}</summary>{}</details>"#, log(&shut, ""))
+        };
+        let open = if li.is_empty() && !shut.is_empty() { String::new() } else { log(&li, "검색 결과가 없어요") };
         let count = format!("{}개{}", list.len(), if more.is_some() { " 이상" } else { "" });
         let cap = match more {
             None => String::new(),
@@ -268,7 +294,7 @@ pub fn search_page(rows: &Value, q: &str, kind: Option<&str>, today: Date, more:
             format!(r#"<a class="chip{}" href="{}">{word}</a>"#, if k == kind { " on" } else { "" }, href(k, None))
         };
         let chips: String = std::iter::once(chip(None, "전체")).chain(SEARCH_KINDS.iter().map(|(k, word)| chip(Some(k), word))).collect();
-        format!(r#"<div class="chips">{chips}</div>"#) + &card("search", &format!("'{q}'"), count, &(log(&li, "검색 결과가 없어요") + &cap))
+        format!(r#"<div class="chips">{chips}</div>"#) + &card("search", &format!("'{q}'"), count, &(open + &fold + &cap))
     };
     Ok(head + &format!(r#"<div class="sheet">{body}</div>"#))
 }
