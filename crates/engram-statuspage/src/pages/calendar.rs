@@ -244,17 +244,27 @@ fn ev_tasks(ev: &Value, links: &Value) -> R<String> {
     ))
 }
 
-/// 하루 목록의 그날 할 일. 완료 표시는 다른 화면의 할 일 줄과 같다.
-fn day_tasks(tasks: &[&Value]) -> R<String> {
+/// 하루 목록의 그날 할 일. 남은 일을 위에 두고 끝난 일은 할 일 화면처럼 「완료 N」으로 접는다.
+/// 접힌 칸에 날짜가 든 id 를 줘서, 체크 뒤 화면을 다시 그려도 펼쳐 둔 것이 그대로다.
+fn day_tasks(iso: &str, tasks: &[&Value]) -> R<String> {
     if tasks.is_empty() {
         return Ok(String::new());
     }
-    let mut rows = String::new();
+    let (mut left, mut done) = (Vec::new(), Vec::new());
     for t in tasks {
-        let key = if is(at(t, "status")?, "done") { "done" } else { "open" };
-        rows += &task_row(key, t, "", true, false)?;
+        if is(at(t, "status")?, "done") {
+            done.push(task_row("done", t, "", true, false)?);
+        } else {
+            left.push(task_row("open", t, "", true, false)?);
+        }
     }
-    Ok(format!(r#"<div class="card evk"><ul class="log">{rows}</ul>{SAID}</div>"#))
+    let left = if left.is_empty() { String::new() } else { log(&left, "") };
+    let shut = if done.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<details id="done-{}"><summary>완료 {}</summary>{}</details>"#, e(iso), done.len(), log(&done, ""))
+    };
+    Ok(format!(r#"<div class="card evk">{left}{shut}{SAID}</div>"#))
 }
 
 /// 달력에서 펼친 일정을 그 자리에서 고치는 칸(제목·날짜·끝 날짜·시작·끝). 항목 화면과 같은 칸(form.iedit)이라 값을 누르면 그 칸만 열리고,
@@ -401,7 +411,7 @@ fn cal_day(iso: &str, evs: &[&Value], tasks: &[&Value], c: &Cal) -> R<String> {
         r#"<section class="dayl"><h2>{} <span class="c">{near}{}개{todo}</span></h2>{form}{list}{}</section>"#,
         e(&day_label(iso)?),
         evs.len(),
-        day_tasks(tasks)?
+        day_tasks(iso, tasks)?
     ))
 }
 

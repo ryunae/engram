@@ -417,8 +417,12 @@ fn test_day_list_shows_that_days_tasks() {
     let day = caps(&main, r#"<section class="dayl"><h2>11월 7일 토요일"#, "</section>")[0].to_owned();
     assert_in(
         &day,
-        r#"<div class="card evk"><ul class="log"><li class="done" data-id="90" tabindex="0"><button type="button" class="tick" data-op="reopen" aria-pressed="true" aria-label="다시 열기"></button><span>장보기</span><span></span></li></ul>"#,
+        r#"<div class="card evk"><details id="done-2026-11-07"><summary>완료 1</summary><ul class="log"><li class="done" data-id="90" tabindex="0"><button type="button" class="tick" data-op="reopen" aria-pressed="true" aria-label="다시 열기"></button><span>장보기</span><span></span></li></ul></details>"#,
     );
+    // 남은 일은 접지 않고 그대로 보인다
+    let open = caps(&main, r#"<section class="dayl"><h2>11월 5일 목요일"#, "</section>")[0].to_owned();
+    assert_in(&open, r#"<ul class="log"><li class="open""#);
+    assert_not_in(&open, "<summary>완료");
     assert_not_in(&day, "이날 일정이 없어요");
     assert_not_in(&main, "밀린 일");
     assert_not_in(&main, "접은 일");

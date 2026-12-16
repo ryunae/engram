@@ -2724,6 +2724,35 @@ fn views_test_search_rows_say_when() {
 }
 
 #[test]
+fn views_test_search_folds_closed_tasks() {
+    let base = json!({"excerpt": "", "tags": [], "status": "todo", "starts_at": null, "day": null});
+    let rows = json!([
+        with(&base, json!({"id": 1, "kind": "task", "title": "끝난 일", "status": "done"})),
+        with(&base, json!({"id": 2, "kind": "task", "title": "남은 일"})),
+        with(&base, json!({"id": 3, "kind": "task", "title": "취소한 일", "status": "cancelled"})),
+        with(&base, json!({"id": 4, "kind": "note", "title": "노트", "status": "active"}))
+    ]);
+    let page = Calls::new().ok("pages.search_page", json!([rows, "일", "2026-11-04"]));
+    let page = page.as_str().unwrap();
+    has(page, r#"<span class="c">4개</span>"#);
+    let (open, shut) = page.split_once(r#"<details id="done"><summary>완료 1 | 취소 1</summary>"#).unwrap();
+    for word in ["남은 일", "노트"] {
+        has(open, word);
+        hasnt(shut, word);
+    }
+    for word in ["끝난 일", "취소한 일"] {
+        has(shut, word);
+        hasnt(open, word);
+    }
+    // 끝난 일만 찾았으면 「결과가 없어요」 없이 접힌 칸만, 끝난 일이 없으면 접힌 칸이 없다
+    let only = Calls::new().ok("pages.search_page", json!([[rows[0]], "일", "2026-11-04"]));
+    has(only.as_str().unwrap(), "<summary>완료 1</summary>");
+    hasnt(only.as_str().unwrap(), "검색 결과가 없어요");
+    let none = Calls::new().ok("pages.search_page", json!([[rows[1]], "일", "2026-11-04"]));
+    hasnt(none.as_str().unwrap(), "<details");
+}
+
+#[test]
 fn views_test_closed_changes_card_shows_it_opens() {
     let css = Calls::new().ok("pages.const", json!(["CSS"]));
     let css = css.as_str().unwrap();
@@ -2886,7 +2915,6 @@ fn views_test_search_box_and_page() {
         &main,
         &[
             &li("open", "•", r#"<a href="/item/70">찾기표지 할 일</a>"#, &when, "", None),
-            &li("done", "×", r#"<a href="/item/71">찾기표지 완료한 일</a>"#, &when, "", None),
             &li(
                 "event",
                 "○",
@@ -2903,6 +2931,9 @@ fn views_test_search_box_and_page() {
                 r#"<span class="typ">메모</span>"#,
                 None,
             ),
+            // 끝난 일은 목록 아래 접힌 칸에 든다
+            r#"<details id="done"><summary>완료 1</summary>"#,
+            &li("done", "×", r#"<a href="/item/71">찾기표지 완료한 일</a>"#, &when, "", None),
         ],
     );
     let w = Web::start(board().set("/items?kind=all&q=zz&limit=51", json!([])));
