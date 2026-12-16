@@ -625,7 +625,8 @@ fn editor_test_design_tokens() {
     let css = page_css();
     let fs: Vec<String> = ["xs", "s", "m", "l", "xl", "read", "input"].iter().map(|k| format!("var(--fs-{k})")).collect();
     let sizes: Vec<&str> = css_values(&css, "font-size:").into_iter().filter(|s| !fs.iter().any(|f| f == s)).collect();
-    assert_eq!(sizes, [".6em", "16px!important"]);
+    // 본문 속 제목(.md h3~h6)만 em 이다. 본문 크기가 자리마다 달라 그 위에 얹는다(1em, 1.3em, 1.15em)
+    assert_eq!(sizes, [".6em", "1.15em", "1.3em", "16px!important", "1em"]);
     let r: Vec<String> = ["xs", "s", "m", "l", "pill"].iter().map(|k| format!("var(--r-{k})")).collect();
     let radii: Vec<&str> = css_values(&css, "border-radius:").into_iter().filter(|s| !r.iter().any(|f| f == s)).collect();
     assert_eq!(radii, ["0", "50%", "inherit"]);

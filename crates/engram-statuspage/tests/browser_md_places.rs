@@ -95,6 +95,18 @@ fn note_body_looks_the_same_in_every_place() {
         for at in ["card", "row editor", "doc read", "doc edit"] {
             a.eq(got[at].clone(), bare.clone(), format!("{at}: 틀 없는 본문과 같은 모양"));
         }
+        // 본문 속 제목은 자리마다 그 자리 본문 글자보다 크거나 같고(# > ## > ### = 본문), 굵다. 위 여백이 아래보다 커서 아래 글에 붙는다
+        let heads = p.eval(
+            r#"(() => { const out = {}; for (const md of document.querySelectorAll('[data-at]')) {
+  const d = document.createElement('div'); d.innerHTML = '<h3>가</h3><p>글</p><h4>나</h4><h5>다</h5><h6>라</h6>'; md.append(d);
+  const px = s => parseFloat(getComputedStyle(d.querySelector(s)).fontSize), body = px('p'), h = ['h3','h4','h5','h6'].map(px);
+  const cs = getComputedStyle(d.querySelector('h3'));
+  out[md.dataset.at] = h[0] > h[1] && h[1] > h[2] && h[2] === h[3] && h[3] >= body && +cs.fontWeight >= 600 && parseFloat(cs.marginTop) > parseFloat(cs.marginBottom) || [body, h];
+} return out; })()"#,
+        );
+        for at in ["bare", "card", "row editor", "doc read", "doc edit"] {
+            a.eq(heads[at].clone(), json!(true), format!("{at}: 제목이 본문보다 크거나 같다"));
+        }
         a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
         a.check(&mut c, "노트 본문은 카드, 줄 편집기, 시트, 문서에서 같은 모양");
     }

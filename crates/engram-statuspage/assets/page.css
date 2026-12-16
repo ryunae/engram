@@ -79,8 +79,11 @@ p{margin:.5em 0}
 .red{background:var(--danger-bg);color:var(--danger)}
 .amb{background:var(--warn-bg);color:var(--warn)}
 .body{white-space:pre-wrap;margin:.1em 0 .5em}
-.md :is(h3,h4,h5,h6){font-size:var(--fs-m);font-weight:600;color:var(--text-1);margin:.9em 0 .3em}
-.md h3{font-size:var(--fs-l)}
+/* 본문 속 제목(# → h3, ## → h4, ### 아래 → h5·h6)은 본문 글자보다 크거나 같다. 본문 크기가 자리마다 달라(읽기 17, 카드 14, 폰 고치는 칸 16) em 으로 잡는다. 17 기준 22·19.5·17 */
+.md :is(h3,h4,h5,h6){font-size:1em;font-weight:600;line-height:var(--lh-tight);color:var(--text-1);margin:1.4em 0 .3em}
+.md h3{font-size:1.3em}
+.md h4{font-size:1.15em}
+.md h6{color:var(--text-2)}
 .md pre{overflow-x:auto;background:var(--fill-1);border-radius:var(--r-s);padding:.5em .7em;font-size:var(--fs-s)}
 .md code{font-family:var(--font-mono)}
 .md :not(pre)>code{background:var(--fill-2);border-radius:var(--r-s);padding:0 .25em}
