@@ -75,10 +75,6 @@ fn work_list<'a>(work: &'a Value, k: &str) -> R<&'a [Value]> {
     }
 }
 
-pub(super) fn work_count(work: &Value, k: &str) -> R<usize> {
-    Ok(work_list(work, k)?.len())
-}
-
 pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>, work: &Value) -> R<String> {
     let p = at(d, "project")?;
     let area = is(at(p, "subkind")?, "area"); // 영역은 이어진 프로젝트 안의 일까지 모으니 어느 프로젝트의 일인지 보인다

@@ -500,14 +500,14 @@ fn field_block(daily: &Value, types: &Value, day: Date, note_ids: &[&Value]) -> 
     Ok(out)
 }
 
-/// 일간 맨 위의 확인할 것 한 줄: 받은 줄·의견(`got_chips`), 봇 확인 필요, 검토할 프로젝트, 확인 필요(노트), 인박스. 하나도 없으면 줄이 없다.
+/// 일간 맨 위의 확인할 것 한 줄: 받은 줄·의견(`got_chips`), 결정 대기(봇이 사용자에게 물은 것만), 검토할 프로젝트, 확인 필요(노트), 인박스. 하나도 없으면 줄이 없다.
 pub fn attention(d: &Value, inbox_n: usize, review: usize, work_check: usize, got: &str) -> R<String> {
     let mut bits = Vec::new();
     if !got.is_empty() {
         bits.push(got.to_owned());
     }
     if work_check != 0 {
-        bits.push(format!(r#"<a class="pill warn" href="/bots">봇 확인 필요 {work_check}</a>"#));
+        bits.push(format!(r#"<a class="pill warn" href="/bots">결정 대기 {work_check}</a>"#));
     }
     if review != 0 {
         bits.push(format!(r#"<a class="pill warn" href="/projects#review">검토할 프로젝트 {review}</a>"#));
@@ -978,7 +978,7 @@ fn day_grid(d: &Value, tiles: &Value, plan: &Agenda<'_>, lo: Date, hi: Date, tod
     side += &fold_line(d, tiles, word, busy, no_bots)?;
     side += &again_card(get(d, "highlights")?)?;
     // 받은 줄 알림은 오늘 화면에만 온다(화면이 오늘일 때만 읽는다)
-    let attn = attention(d, inbox_n, review, work_count(get(d, "work")?, "check")?, &got_chips(get(d, "shares")?)?)?;
+    let attn = attention(d, inbox_n, review, super::bots::decisions(get(d, "work")?)?, &got_chips(get(d, "shares")?)?)?;
     // 변경 기록은 넓은 왼쪽 칸, 할 일 아래다. 휴대폰에서는 맨 끝에 온다
     Ok((attn, format!(r#"{tasks}<div class="stack side">{side}</div>{}"#, day_record(get(d, "record")?, get(d, "owner")?)?)))
 }
