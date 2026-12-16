@@ -323,7 +323,7 @@ fn board_test_today_shows_highlighted_lines_again() {
     hasnt(Web::start(board().fail(&api, 500, json!({"error": "boom"}))).main("/"), "card again");
 }
 
-/// 받은 줄 알림(2026-12-15). 아직 표에 안 넣은 줄이 있는 노트마다 오늘 화면 맨 위에 글 한 줄. 없으면 줄이 없고 다른 날에는 읽지도 않는다.
+/// 받은 줄 알림(2026-12-15). 아직 표에 안 넣은 줄이 있는 노트마다 오늘 화면 맨 위 확인할 것 줄에 칩 하나(2026-12-16 부터 칩). 없으면 칩이 없고 다른 날에는 읽지도 않는다.
 #[test]
 fn board_test_today_says_received_rows_in_one_line() {
     let link = |id: i64, item: i64, kind: &str, title: &str, pending: Value| json!({"id": id, "item_id": item, "kind": kind, "title": title, "pending": pending});
@@ -337,13 +337,18 @@ fn board_test_today_says_received_rows_in_one_line() {
     ]);
     let w = Web::start(board().set("/shares", shares.clone()));
     let main = w.main("/");
-    has(&main, r##"<p class="gotline"><a href="/item/42#inbox">받은 줄 3개, 의견 4개 | 모임 &lt;안내&gt;</a></p>"##);
-    has(&main, r##"<p class="gotline"><a href="/item/43#inbox">의견 1개 | 의견만</a></p>"##);
-    assert_eq!(main.matches("gotline").count(), 2, "빈 함과 의견 칸 없는 링크는 줄이 없다");
-    hasnt(w.main(&format!("/?at={DAY27}")), "gotline");
-    hasnt(Web::start(board()).main("/"), "gotline");
-    hasnt(Web::start(board().set("/shares", json!([]))).main("/"), "gotline");
-    // 노트의 받은 줄 함이 그 줄이 가리키는 곳이다
+    let line = between(&main, r#"<p class="fold attn" aria-label="확인할 것">"#, "</p>").unwrap();
+    has(line, r##"<a class="pill warn got" href="/item/42#inbox">받은 줄 3, 의견 4 | <span>모임 &lt;안내&gt;</span></a>"##);
+    has(line, r##"<a class="pill warn got" href="/item/43#inbox">의견 1 | <span>의견만</span></a>"##);
+    assert_eq!(main.matches("pill warn got").count(), 2, "빈 함과 의견 칸 없는 링크는 칩이 없다");
+    // 다른 확인할 것과 같은 줄에 서고 맨 앞이다
+    let both = Web::start(board().set("/shares", shares.clone()).set("/inbox", json!([said()]))).main("/");
+    let line = between(&both, r#"<p class="fold attn" aria-label="확인할 것">"#, "</p>").unwrap();
+    assert!(line.starts_with(r#"<a class="pill warn got""#) && both.matches("fold attn").count() == 1, "{line}");
+    hasnt(w.main(&format!("/?at={DAY27}")), "pill warn got");
+    hasnt(Web::start(board()).main("/"), "pill warn got");
+    hasnt(Web::start(board().set("/shares", json!([]))).main("/"), "pill warn got");
+    // 노트의 받은 줄 함이 그 칩이 가리키는 곳이다
     has(w.body("/item/42"), r#"<div class="inbox" id="inbox" data-item="42" hidden></div>"#);
     // 본문에 「inbox」 제목이 있어도 그 id 는 받은 줄 함의 것 하나뿐이다(제목은 inbox-2)
     let titled = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": "## inbox\n\n글"}));
