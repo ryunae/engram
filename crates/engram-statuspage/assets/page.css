@@ -247,6 +247,12 @@ main details.bot>summary{font-size:var(--fs-m);white-space:nowrap;overflow:hidde
 .card.project{--c:var(--c-project)}
 .card.bot{--c:var(--c-bot)}
 .card.bot .g+span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 봇 화면 맨 위 작업 줄(bots.rs work_row). 개발 보드 줄(devboard.css .rows)과 같은 순서: 상태 칩, 제목, 오른쪽 흐린 글, 아래 흐린 사유 한 줄 */
+.wrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--sp-2)}
+.wrow>a{flex:1 1 12em;min-width:0;font-weight:500;color:var(--text-1)}
+.wrow .wmeta{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:0 var(--sp-2);margin-left:auto;font-size:var(--fs-s);color:var(--text-2)}
+.wrow .wmeta>span{white-space:nowrap}
+.wrow .wwhy{flex-basis:100%;min-width:0;font-size:var(--fs-s);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card a:not(:where(.md *)){color:inherit;text-decoration:none;text-underline-offset:3px}
 @media (hover:hover){.card a:not(:where(.md *)):hover{text-decoration:underline}}
 .bar+.card{margin-top:1em}

@@ -138,9 +138,47 @@ fn test_blocked_lines_say_hold_or_decision() {
         row(5, "막힌 일", "blocked", json!({"props": {"blocked_on": "키 없음", "kind": "later"}}))]});
     let site = Site::start(merge(work_routes(), routes([("/work/now", check), ("/activity?days=7&per_actor=30", json!([]))])));
     let body = site.get("/bots").1;
-    assert_in(&body, r#"<span class="state hold">보류</span> 다음 달에"#);
-    assert_in(&body, r#"<span class="state decision">결정 대기</span> 규칙 둘"#);
-    assert_in(&body, r#"<span class="state blocked">막힘</span> 키 없음"#);
+    // 줄은 상태 칩, 제목, 그 아래 흐린 사유 순서다
+    assert_in(
+        &body,
+        r#"<li class="wrow"><span class="state hold">보류</span><a href="/item/3">미룬 일</a><span class="wmeta"><span>시험 스튜디오</span></span><span class="wwhy">다음 달에</span></li>"#,
+    );
+    assert_in(
+        &body,
+        r#"<li class="wrow"><span class="state decision">결정 대기</span><a href="/item/4">정할 일</a><span class="wmeta"><span>시험 스튜디오</span></span><span class="wwhy">규칙 둘</span></li>"#,
+    );
+    assert_in(
+        &body,
+        r#"<li class="wrow"><span class="state blocked">막힘</span><a href="/item/5">막힌 일</a><span class="wmeta"><span>시험 스튜디오</span></span><span class="wwhy">키 없음</span></li>"#,
+    );
+}
+
+/// 맨 위 두 묶음의 줄은 개발 보드 줄 모양이다: 상태 칩, 제목 링크, 오른쪽 흐린 글(프로젝트, 봇, 남은 시간), 아래 사유 한 줄.
+/// 칸을 세로줄( | )로 이어 붙이지 않는다.
+#[test]
+fn test_top_rows_are_cells_not_piped_text() {
+    let body = situation(work_now()).get("/bots").1;
+    let (from, to) = (body.find(r#"<div class="workcards">"#).unwrap(), body.find("만료 일").unwrap());
+    let cards = &body[from..body[to..].find("</section>").unwrap() + to];
+    assert_not_in(cards, " | ");
+    assert_eq!(cards.matches(r#"<li class="wrow">"#).count(), 5);
+    assert_in(
+        cards,
+        r#"<li class="wrow"><span class="state doing">진행</span><a href="/item/31">돌고 있는 일</a><span class="wmeta"><span>큰 일</span><span>codex</span><span>1시간 3"#,
+    );
+    assert_in(
+        cards,
+        r#"<li class="wrow"><span class="state blocked">막힘</span><a href="/item/32">막힌 일</a><span class="wmeta"><span>시험 스튜디오</span><span>mybot</span></span><span class="wwhy">키가 없다</span></li>"#,
+    );
+    assert_in(
+        cards,
+        r#"<li class="wrow"><span class="state review">검토</span><a href="/item/33">검토 일</a><span class="wmeta"><span>시험 스튜디오</span><span>mybot</span></span><span class="wwhy"><a href="https://example.test/pull/9" rel="noopener">https://example.test/pull/9</a></span></li>"#,
+    );
+    // 잠금 풀기 단추는 오른쪽 글 뒤, 줄 안에 있다
+    assert_in(
+        cards,
+        r#"<a href="/item/34">만료 일</a><span class="wmeta"><span>시험 스튜디오</span><span>codex</span></span><button type="button" class="unlock" data-id="34">잠금 풀기</button></li>"#,
+    );
 }
 
 #[test]

@@ -26,22 +26,32 @@ fn work_title(r: &Value) -> R<String> {
     Ok(format!(r#"<a href="/item/{}">{}</a>"#, id_of(r, "id")?, es(r, "title")?))
 }
 
-fn work_why(r: &Value) -> R<String> {
+/// 확인 필요 줄의 상태 칩과 그 아래 흐린 한 줄(막힌 사유, 검토할 PR 주소). 사유가 없으면 빈 글이다.
+fn work_why(r: &Value) -> R<(String, String)> {
     let props = at(r, "props")?;
     let stage = at(r, "stage")?;
     if is(stage, "blocked") {
-        return Ok(some_of(&[&state_chip(cli::blocked_word(props)?), &e(&str_or(get(props, "blocked_on")?))], " "));
+        return Ok((state_chip(cli::blocked_word(props)?), e(&str_or(get(props, "blocked_on")?))));
     }
     if is(stage, "review") {
         let pr = str_or(get(props, "pr")?);
         let link = if pr.starts_with("http://") || pr.starts_with("https://") {
-            format!(r#" <a href="{0}" rel="noopener">{0}</a>"#, e(&pr))
+            format!(r#"<a href="{0}" rel="noopener">{0}</a>"#, e(&pr))
         } else {
             String::new()
         };
-        return Ok(format!("{}{link}", state_chip("검토")));
+        return Ok((state_chip("검토"), link));
     }
-    Ok(state_chip(if is(stage, "done") { "증거 없음" } else { cli::stage_word(stage)? }))
+    Ok((state_chip(if is(stage, "done") { "증거 없음" } else { cli::stage_word(stage)? }), String::new()))
+}
+
+/// 작업 줄 하나. 개발 보드 줄과 같은 순서다: 상태 칩, 제목, 오른쪽 흐린 글(프로젝트, 봇, 남은 시간), 그 아래 흐린 사유 한 줄.
+/// 세로줄로 잇지 않고 칸마다 따로 둔다. `tail` 은 줄 끝 단추(잠금 풀기)다.
+fn work_row(chip: &str, title: &str, meta: &[&str], why: &str, tail: &str) -> String {
+    let meta: String = meta.iter().filter(|m| !m.is_empty()).map(|m| format!("<span>{m}</span>")).collect();
+    let meta = if meta.is_empty() { meta } else { format!(r#"<span class="wmeta">{meta}</span>"#) };
+    let why = if why.is_empty() { String::new() } else { format!(r#"<span class="wwhy">{why}</span>"#) };
+    format!(r#"<li class="wrow">{chip}{title}{meta}{tail}{why}</li>"#)
 }
 
 /// 사용자가 정해야 풀리는 일(막힌 일 가운데 종류가 결정 대기)의 수. 오늘 화면 맨 위 칩이 이것만 센다.
@@ -65,14 +75,13 @@ pub fn work_cards(work: &Value) -> R<String> {
         return Ok(String::new());
     }
     let live = |r: &Value| -> R<String> {
-        let (who, title, project, left) =
-            (es_or(at(r, "assignee")?)?, work_title(r)?, es_or(at(r, "project")?)?, e(&time_left(at(r, "until")?)?));
-        Ok(format!("<li>{}</li>", some_of(&[&who, &title, &project, &left], " | ")))
+        let (who, project, left) = (es_or(at(r, "assignee")?)?, es_or(at(r, "project")?)?, e(&time_left(at(r, "until")?)?));
+        Ok(work_row(&state_chip(cli::stage_word(at(r, "stage")?)?), &work_title(r)?, &[&project, &who, &left], "", ""))
     };
     let wait = |r: &Value| -> R<String> {
-        let (title, why, who, project) = (work_title(r)?, work_why(r)?, es_or(at(r, "assignee")?)?, es_or(at(r, "project")?)?);
+        let ((chip, why), who, project) = (work_why(r)?, es_or(at(r, "assignee")?)?, es_or(at(r, "project")?)?);
         let unlock = if is(at(r, "stage")?, "expired") { unlock_button(at(r, "id")?)? } else { String::new() };
-        Ok(format!("<li>{}{unlock}</li>", some_of(&[&title, &why, &who, &project], " | ")))
+        Ok(work_row(&chip, &work_title(r)?, &[&project, &who], &why, &unlock))
     };
     let (now, check) = (at(work, "now")?, at(work, "check")?);
     Ok(format!(
