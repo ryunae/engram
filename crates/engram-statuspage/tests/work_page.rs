@@ -255,6 +255,22 @@ fn test_row_has_stage_and_owner() {
     assert_in(&got, r#"<span class="badge"><span class="state doing">진행</span> 날짜 없음 | codex</span>"#);
 }
 
+/// 막힌 줄의 칩은 작업 칸 kind 를 따른다. 작업 칸이 없으면 막힘이다.
+#[test]
+fn test_a_blocked_row_says_decision_hold_or_blocked() {
+    let mut c = Calls::new();
+    let stuck = |kind: &str| with(&project_tasks()[0], json!({"stage": "blocked", "props": {"kind": kind}}));
+    for (work, chip) in [
+        (stuck("decision"), r#"<span class="state decision">결정 대기</span> "#),
+        (stuck("hold"), r#"<span class="state hold">보류</span> "#),
+        (stuck("later"), r#"<span class="state blocked">막힘</span> "#),
+        (json!(null), r#"<span class="state blocked">막힘</span> "#),
+    ] {
+        let got = c.ok("pages.project_task", json!([row_task(), "blocked", null, work])).as_str().unwrap().to_owned();
+        assert_in(&got, &format!(r#"<span class="badge">{chip}날짜 없음"#));
+    }
+}
+
 #[test]
 fn test_a_row_without_work_is_the_same_as_before() {
     let mut c = Calls::new();
