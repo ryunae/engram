@@ -637,9 +637,24 @@ form.note .nts>.m{font-size:var(--fs-xs);align-self:center}
 /* 파일 가져오기(2026-11-29): 태그 줄 오른쪽 끝의 작은 단추 */
 form.note button.nimp{margin-left:auto;min-height:0;padding:.1em .55em;border-radius:var(--r-s);font-size:var(--fs-xs);font-weight:400;color:var(--text-2)}
 /* 웹에서 담기(2026-12-15): 파일 가져오기 옆의 북마클릿 링크. 북마크 막대가 없는 폰에서는 숨긴다 */
-form.note a.nclip{align-self:center;font-size:var(--fs-xs);color:var(--text-2)}
+form.note a.nclip{align-self:center;padding:.1em .55em;border:1px solid var(--line-1);border-radius:var(--r-s);font-size:var(--fs-xs);color:var(--text-2);text-decoration:none}
 @media(max-width:767px){form.note a.nclip{display:none}}
-form.note+.chips{margin-top:.2em;padding-top:.8em;border-top:1px solid var(--line-2)}
+/* 노트 목록 머리(2026-12-16): 검색, 한 줄 쓰기, 거르는 줄. 거르는 줄은 태그 한 줄 + 「태그 더 보기」「끊긴 링크」「틀 관리」 칩이고, 칩을 펼치면 그 아래에 전부 나온다.
+   접힌 동안 태그 줄은 옆으로 민다. 「태그 더 보기」 가 없으면(태그가 적으면) 그냥 줄을 바꾼다 */
+.nhead{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-2)}
+.nhead>form{margin:0}
+.nbar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--sp-1) .3em}
+.nbar>.chips{flex:1 1 20em;min-width:0;margin:0}
+.nbar:has(>details.tags:not([open]))>.chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;mask-image:linear-gradient(to right,#000 calc(100% - 2em),transparent)}
+.nbar:has(>details.tags:not([open]))>.chips>.chip{flex:none;white-space:nowrap}
+.nbar:has(>details.tags[open])>.chips{flex-basis:100%}
+.nbar>details{margin:0}
+.nbar>details[open]{flex-basis:100%}
+.nbar>details.dangle[open]{order:1}
+main .nbar>details>summary{margin:0;font-size:var(--fs-s);font-weight:400}
+.nbar>details>summary::-webkit-details-marker{display:none}
+.nbar>details[open]>summary{margin-bottom:var(--sp-1);color:var(--text-1)}
+.nbar>details>.chips{margin:0 0 var(--sp-1)}
 form.evadd{margin:0 0 .6em}
 form.pnew{display:grid;grid-template-columns:1fr auto;gap:var(--sp-2);margin:0 0 .8em}
 form.pnew .said{grid-column:1/-1}
