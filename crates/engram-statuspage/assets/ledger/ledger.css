@@ -249,5 +249,13 @@ form.lq input[type=search]{width:100%;max-width:none}
 .lclose .lblocks li:last-child{border-bottom:0}
 .lacc,.lent{border-bottom-color:var(--line-3)}
 .laccounts .lmain :is(.laccs,ul){max-width:var(--entry-w)}
-/* 다단(2026-12-15): 1800px 이상에서 내역 목록은 여러 단으로 흐른다(위에서 아래로 읽고 다음 단으로) */
-@media screen and (min-width:1800px){.ltxs{display:block;columns:32em;column-gap:var(--sp-6)}.ltx{break-inside:avoid}}
+/* 다단(2026-12-15, 12-16 고침): 1800px 이상에서 내역 목록은 폭 상한(--entry-w)을 풀고 여러 단으로 흐른다(위에서 아래로 읽고 다음 단으로).
+   이 달 내역은 날짜 묶음째 흐른다: 단은 .ldays 가 나누고, 날짜 머리는 첫 줄과 떨어지지 않는다 */
+@media screen and (min-width:1800px){
+.ltxs{display:block;columns:32em;column-gap:var(--sp-6)}
+.ltx{break-inside:avoid}
+.lreview .ltxs{max-width:none}
+.ldays{max-width:none;columns:32em;column-gap:var(--sp-6)}
+.ldays .ltxs{columns:auto}
+.ldays .ghead{break-after:avoid}
+}

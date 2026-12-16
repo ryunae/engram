@@ -587,10 +587,24 @@ fn ledger_find_page() {
     assert!(bad.contains("칸을 확인해 주세요") && bad.contains(r#"name="min" value="abc""#), "{bad}");
 }
 
-/// 다단(2026-12-15): 2560px 에서 내역 목록(`ul.ltxs`)은 여러 단으로 흐르게 열리고 가로로 넘치지 않는다. 1440px 와 390px 폰은 한 단이다.
+/// 다단(2026-12-15, 12-16 고침): 2560px 에서 이 달 내역과 검토 목록이 실제로 여러 단에 놓이고(줄의 왼쪽 자리가 둘 이상) 가로로 넘치지 않는다.
+/// 1440px 와 390px 폰은 한 단이다. 처음 시험은 `column-width` 값만 봐서, 폭 상한(760px) 때문에 한 단인 것을 놓쳤다.
 #[test]
 fn ledger_lists_flow_in_columns_on_very_wide_screens() {
-    let w = Web::start(routes());
+    let month = &now_day()[..7];
+    let many: Vec<Value> = (1..=24)
+        .map(|i| {
+            let mut t = txn(100 + i, "posted", "ATM", "E.FOOD", 1000 * i);
+            t["date"] = json!(format!("{month}-{:02}", 1 + i / 3));
+            t
+        })
+        .collect();
+    let w = Web::start(
+        routes()
+            .set(format!("/ledger/txns?month={month}&limit=1000"), json!(many))
+            .set("/ledger/txns?waiting=1&limit=1000", json!(many))
+            .set("/ledger/review-groups", json!([])),
+    );
     let mut c = Checks::new("browser_ledger_look.rs(columns)");
     let mut b = common::browser();
     for path in ["/ledger", "/ledger/review"] {
@@ -600,16 +614,28 @@ fn ledger_lists_flow_in_columns_on_very_wide_screens() {
             let html = body.clone();
             let mut p = b.page(view, move |r: &Req| if r.navigation { Answer::html(&html, "") } else { Answer::Abort });
             p.goto(&format!("http://engram.test{path}"));
-            p.wait_shown("main .lsheet");
+            p.wait_shown("main ul.ltxs > li");
             let got = p.eval(
-                r#"(() => { const u = document.querySelector('ul.ltxs'), li = [...document.querySelectorAll('ul.ltxs > li')].map(e => e.getBoundingClientRect());
-  return {over: document.documentElement.scrollWidth - innerWidth, cols: u ? getComputedStyle(u).columnWidth : null,
-    inside: li.every(r => r.left >= 0 && r.right <= innerWidth + .5)}; })()"#,
+                r#"(() => { const box = e => e.getBoundingClientRect(), li = [...document.querySelectorAll('ul.ltxs > li')].map(box);
+  const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  return {over: document.documentElement.scrollWidth - innerWidth, n: li.length, cols: new Set(li.map(r => Math.round(r.left))).size,
+    inside: li.every(r => r.left >= 0 && r.right <= innerWidth + .5), overlap: li.some((a, i) => li.slice(i + 1).some(b => hit(a, b))),
+    lone: [...document.querySelectorAll('.ldays > .ghead')].filter(h => Math.round(box(h).left) !== Math.round(box(h.nextElementSibling.firstElementChild).left)).length}; })()"#,
             );
             let mut a = Asserts::default();
-            a.eq((got["over"].clone(), got["inside"].clone()), (json!(0), json!(true)), format!("가로 넘침 없음 {got}"));
-            if !got["cols"].is_null() {
-                a.eq(got["cols"] != json!("auto"), width >= 1800, format!("아주 넓을 때만 여러 단 {got}"));
+            a.eq(
+                (got["over"].clone(), got["inside"].clone(), got["overlap"].clone()),
+                (json!(0), json!(true), json!(false)),
+                format!("가로 넘침·겹침 없음 {got}"),
+            );
+            a.eq(got["lone"].clone(), json!(0), format!("날짜 머리가 첫 줄과 같은 단 {got}"));
+            if width >= 1800 {
+                a.ok(got["cols"].as_u64().is_some_and(|n| n >= 2), format!("아주 넓으면 실제로 여러 단 {got}"));
+            } else {
+                a.eq(got["cols"].clone(), json!(1), format!("좁으면 한 단 {got}"));
+            }
+            if width == 2560 {
+                shot(&mut p, &format!("cols{}", path.replace('/', "-")));
             }
             drop(p);
             a.check(&mut c, format!("{path} {width}px"));
