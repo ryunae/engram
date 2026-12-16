@@ -60,7 +60,8 @@ pub fn project_task(it: &Value, status: &str, place: bool, work: &Value) -> R<St
         expired = is(stage, "expired");
     }
     let unlock = if expired { unlock_button(at(it, "id")?)? } else { String::new() };
-    task_row(key, it, &(mark(&bits.join(" | ")) + &unlock), true, false)
+    // 버튼은 줄 끝 칸 안에 넣는다. 형제로 넘기면 3칸 격자의 다음 줄 기호 칸으로 밀려 세로로 깨진다
+    task_row(key, it, &format!(r#"<span class="badge">{}{unlock}</span>"#, e(&bits.join(" | "))), true, false)
 }
 
 /// `(work or {}).get("items", [])`.
@@ -274,10 +275,12 @@ fn last_day(r: &Value) -> R<Option<Date>> {
 }
 
 /// REVIEW_DAYS 동안 기록이 없는 프로젝트. /projects 가 계획중·진행중만 주므로 보류·완료·보관은 들지 않는다. 오래된 것부터.
+/// 원고와 자료집은 메뉴 「원고」로만 들어가니 뺀다. 여기서 빼야 대시보드, 분류, 주간 리뷰가 같은 수를 센다.
 pub fn review_rows(rows: &Value, today: Date) -> R<Vec<&Value>> {
     let mut stale = Vec::new();
     for r in items(rows)? {
-        if !matches!(get(r, "id")?, Value::Null) && last_day(r)?.is_some_and(|day| today.since(day) >= REVIEW_DAYS) {
+        let book = [crate::edits::MS_BOOK, crate::edits::MS_SHELF].iter().any(|k| get(r, "type").is_ok_and(|t| is(t, k)));
+        if !book && !matches!(get(r, "id")?, Value::Null) && last_day(r)?.is_some_and(|day| today.since(day) >= REVIEW_DAYS) {
             stale.push(r);
         }
     }

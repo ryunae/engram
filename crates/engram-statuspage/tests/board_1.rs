@@ -204,6 +204,9 @@ fn board_test_review_rows_pick_quiet_projects() {
         at(json!(6), "오래됨", json!("2026-09-01T09:00:00+09:00")),
         at(json!(7), "UTC 로 옴", json!("2026-10-19T16:00:00+00:00")),
         at(json!(8), "UTC 로 와서 하루 뒤", json!("2026-10-20T15:00:00+00:00")),
+        // 원고와 자료집은 메뉴 「원고」로만 들어가니 검토 대상이 아니다. 대시보드와 분류 화면이 같은 수를 센다
+        with(&at(json!(9), "오래된 원고", json!("2026-09-01T09:00:00+09:00")), json!({"type": "원고"})),
+        with(&at(json!(10), "오래된 자료집", json!("2026-09-01T09:00:00+09:00")), json!({"type": "자료집"})),
     ];
     let picked = c.ok("pages.review_rows", json!([rows, today]));
     let names: Vec<&str> = picked.as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
