@@ -366,6 +366,20 @@ fn mark_as(text: &str, cls: &str) -> String {
     format!(r#"<span class="{}">{}</span>"#, some_of(&["badge", cls], " "), e(text))
 }
 
+/// 작업 상태 칩. 이름 하나에 클래스 하나(`state` + 키)이고 개발 보드(devboard.js)의 딱지와 같은 이름이다. 색은 page.css 의 `.state`.
+fn state_chip(word: &str) -> String {
+    let key = match word {
+        "결정 대기" => " decision",
+        "막힘" => " blocked",
+        "보류" => " hold",
+        "검토" => " review",
+        "만료" => " expired",
+        "진행" => " doing",
+        _ => "",
+    };
+    format!(r#"<span class="state{key}">{}</span>"#, e(word))
+}
+
 fn mark(text: &str) -> String {
     mark_as(text, "")
 }

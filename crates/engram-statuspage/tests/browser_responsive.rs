@@ -8,6 +8,7 @@ mod common;
 use common::board::*;
 use common::board3::inbox_view;
 use common::with;
+use common::{LOW_CONTRAST, STATE_CHIPS};
 use engram_testkit::browser::{Answer, Asserts, Browser, Page, Req, View};
 use engram_testkit::{Checks, Value, json};
 
@@ -195,59 +196,6 @@ fn serve<'b>(b: &'b mut Browser, docs: &'b Docs, view: View, get_only: bool) -> 
 fn n(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
 }
-
-/// 보이는 글자와 그 뒤 바탕의 대비. WCAG AA(글자 4.5:1, 큰 글자 3:1)에 못 미치는 것을 돌려준다.
-/// 흐리게 한 줄(opacity)과 색을 섞은 바탕(color-mix)까지 합쳐서 잰다.
-const LOW_CONTRAST: &str = r##"(() => {
-  const rgba = text => {
-    const n = text.match(/[\d.]+/g).map(Number);
-    return [...(text.startsWith('color(') ? n.slice(0, 3).map(v => v * 255) : n.slice(0, 3)), n[3] ?? 1];
-  };
-  const over = (top, under) => [...top.slice(0, 3).map((v, i) => v * top[3] + under[i] * (1 - top[3])), 1];
-  const backdrop = el => {
-    const layers = [];
-    for (let n = el; n; n = n.parentElement) {
-      const c = rgba(getComputedStyle(n).backgroundColor);
-      if (c[3] > 0) layers.push(c);
-      if (c[3] === 1) break;
-    }
-    return layers.reverse().reduce((under, top) => over(top, under), [255, 255, 255, 1]);
-  };
-  const faded = el => {
-    let a = 1;
-    for (let n = el; n; n = n.parentElement) a *= +getComputedStyle(n).opacity;
-    return a;
-  };
-  const luminance = rgb => {
-    const [r, g, b] = rgb.slice(0, 3).map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
-    return .2126 * r + .7152 * g + .0722 * b;
-  };
-  const shown = el => {
-    const box = el.getBoundingClientRect();
-    return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== 'hidden'
-      && !el.closest('script,style,noscript,option,optgroup,details:not([open]) > :not(summary)');
-  };
-  const low = new Map();
-  const judge = (el, color, sample) => {
-    const style = getComputedStyle(el), px = parseFloat(style.fontSize), back = backdrop(el);
-    const fg = rgba(color), ink = over([...fg.slice(0, 3), fg[3] * faded(el)], back);
-    const [hi, lo] = [luminance(ink), luminance(back)].sort((a, b) => b - a);
-    const ratio = (hi + .05) / (lo + .05);
-    if (ratio < (px >= 24 || (px >= 18.66 && +style.fontWeight >= 700) ? 3 : 4.5)) {
-      const name = `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}`;
-      low.set(`${name} ${color}`, `${name} ${ratio.toFixed(2)}:1 ${px}px "${sample.trim().slice(0, 12)}"`);
-    }
-  };
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) {
-    const el = walker.currentNode.parentElement;
-    if (walker.currentNode.textContent.trim() && el && shown(el)) judge(el, getComputedStyle(el).color, walker.currentNode.textContent);
-  }
-  for (const el of document.querySelectorAll('input[placeholder],textarea[placeholder]')) {
-    if (shown(el) && !el.value) judge(el, getComputedStyle(el, '::placeholder').color, el.placeholder);
-  }
-  return [...low.values()];
-})()"##;
 
 const METRICS: &str = r#"(() => {
   const daily = document.querySelector('.grid.daily');
@@ -485,6 +433,14 @@ fn responsive_render_test_three_viewports() {
                 for bad in page.eval(LOW_CONTRAST).as_array().unwrap() {
                     failures.push(format!("{scheme} {width} {route}: {}", bad.as_str().unwrap()));
                 }
+            }
+            // 상태 칩 여섯과 초록 글자 칩은 고정 값 화면에 없어 견본으로 붙여 잰다
+            page.eval(STATE_CHIPS);
+            if page.count("#chips .state") != 6 {
+                failures.push(format!("{scheme} {width}: 상태 칩 견본이 안 붙음"));
+            }
+            for bad in page.eval(LOW_CONTRAST).as_array().unwrap() {
+                failures.push(format!("{scheme} {width} 상태 칩: {}", bad.as_str().unwrap()));
             }
         }
     }

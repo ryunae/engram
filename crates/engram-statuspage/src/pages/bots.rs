@@ -26,20 +26,11 @@ fn work_title(r: &Value) -> R<String> {
     Ok(format!(r#"<a href="/item/{}">{}</a>"#, id_of(r, "id")?, es(r, "title")?))
 }
 
-/// 색 칩 하나. 막힘은 빨강, 검토는 초록, 그 밖의 확인 거리(만료·대기·증거 없음)는 주황으로 구분한다.
-fn stage_chip(word: &str, tone: &str) -> String {
-    let cls = if tone == "hot" { "badge hot" } else { &format!("pill {tone}") };
-    format!(r#"<span class="{cls}">{}</span>"#, e(word))
-}
-
 fn work_why(r: &Value) -> R<String> {
     let props = at(r, "props")?;
     let stage = at(r, "stage")?;
     if is(stage, "blocked") {
-        // 보류는 일부러 미뤄 둔 것이라 주황, 막힘과 결정 대기는 손이 가야 해서 빨강이다
-        let word = cli::blocked_word(props)?;
-        let tone = if word == "보류" { "warn" } else { "hot" };
-        return Ok(some_of(&[&stage_chip(word, tone), &e(&str_or(get(props, "blocked_on")?))], " "));
+        return Ok(some_of(&[&state_chip(cli::blocked_word(props)?), &e(&str_or(get(props, "blocked_on")?))], " "));
     }
     if is(stage, "review") {
         let pr = str_or(get(props, "pr")?);
@@ -48,9 +39,9 @@ fn work_why(r: &Value) -> R<String> {
         } else {
             String::new()
         };
-        return Ok(format!("{}{link}", stage_chip("검토", "ok")));
+        return Ok(format!("{}{link}", state_chip("검토")));
     }
-    Ok(stage_chip(if is(stage, "done") { "증거 없음" } else { cli::stage_word(stage)? }, "warn"))
+    Ok(state_chip(if is(stage, "done") { "증거 없음" } else { cli::stage_word(stage)? }))
 }
 
 /// 사용자가 정해야 풀리는 일(막힌 일 가운데 종류가 결정 대기)의 수. 오늘 화면 맨 위 칩이 이것만 센다.

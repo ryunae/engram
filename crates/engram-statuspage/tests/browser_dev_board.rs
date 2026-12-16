@@ -96,6 +96,11 @@ fn dev_board_test_real_browser() {
         a.ok(p.text("#dbattn li[data-id=\"104\"]").contains("키가 없다"), "막힌 이유");
         a.eq(p.attr("#dbattn li[data-id=\"103\"] a.pr", "href").as_deref(), Some("https://example.test/pull/3"), "PR 링크");
         a.ok(p.text("#dbnow").contains("진행 2 | 검토 1 | 막힘 1"), p.text("#dbnow"));
+        // 봇 화면(work_page.rs)과 같은 클래스다: state + 상태 키
+        for (id, key, word) in [(104, "blocked", "막힘"), (102, "expired", "만료"), (103, "review", "검토")] {
+            a.eq(p.text(&format!("#dbattn li[data-id=\"{id}\"] .state.{key}")).as_str(), word, "상태 칩");
+        }
+        a.eq(p.eval(common::LOW_CONTRAST), json!([]), "대비");
         a.check(&mut c, "손봐야 할 것: 막힘, 만료, 검토");
         let mut a = Asserts::default();
         a.eq(ids(&mut p, "#dbready li"), json!([105, 106]), "바로 잡을 수 있는 것");
@@ -251,17 +256,17 @@ fn dev_board_test_real_browser() {
                 }
             }
         };
-        a.eq(p.text("#dbattn li[data-id=\"104\"] .badge").as_str(), "막힘", "kind 없음");
+        a.eq(p.text("#dbattn li[data-id=\"104\"] .state.blocked").as_str(), "막힘", "kind 없음");
         set_kind("decision");
         p.eval(TICK);
-        a.eq(p.text("#dbattn li[data-id=\"104\"] .badge.decision").as_str(), "결정 대기", "딱지");
+        a.eq(p.text("#dbattn li[data-id=\"104\"] .state.decision").as_str(), "결정 대기", "딱지");
         a.ok(p.text("#dbnow").contains("막힘 1"), "수는 막힘 칸 그대로");
         p.click("#dbattn li[data-id=\"104\"]");
         p.wait_shown("#dbside");
         a.ok(p.text("#dbside .m").contains("결정 대기") && p.text("#dbside .why").contains("정할 것: 키가 없다"), p.text("#dbside"));
         set_kind("hold");
         p.eval(TICK);
-        a.eq(p.text("#dbattn li[data-id=\"104\"] .badge.hold").as_str(), "보류", "딱지");
+        a.eq(p.text("#dbattn li[data-id=\"104\"] .state.hold").as_str(), "보류", "딱지");
         a.ok(p.text("#dbside .why.hold").contains("미룬 이유: 키가 없다"), p.text("#dbside"));
         p.press("2");
         p.wait_shown("#dbkanban");
@@ -273,7 +278,7 @@ fn dev_board_test_real_browser() {
         p.eval(TICK);
         p.press("1");
         p.wait_shown("#dbnow");
-        a.eq(p.text("#dbattn li[data-id=\"104\"] .badge.blocked").as_str(), "막힘", "모르는 값");
+        a.eq(p.text("#dbattn li[data-id=\"104\"] .state.blocked").as_str(), "막힘", "모르는 값");
         a.eq(p.errors(SKIP), vec![], "errors");
         a.check(&mut c, "막힌 일은 kind 로 '보류''결정 대기'를 가른다");
     }

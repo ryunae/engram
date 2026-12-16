@@ -12,10 +12,12 @@ fn task_li(it: &Value, owner: &Value) -> R<String> {
     if overdue {
         bits.push(format!("{}부터", cli::md(at(it, "day")?)?));
     }
-    if truthy(at(it, "blocked")?) {
-        bits.push("막힘".to_owned());
-    }
-    let badge = if bits.is_empty() { String::new() } else { mark(&bits.join(" | ")) };
+    let chip = if truthy(at(it, "blocked")?) { state_chip("막힘") } else { String::new() };
+    let badge = if bits.is_empty() && chip.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<span class="badge">{}</span>"#, some_of(&[&chip, &e(&bits.join(" | "))], " "))
+    };
     task_row(if overdue { "carried" } else { "open" }, it, &badge, true, true)
 }
 

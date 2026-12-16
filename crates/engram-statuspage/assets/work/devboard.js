@@ -52,7 +52,7 @@ function tools(){
 }
 // 한 줄: 딱지 | #번호 | 제목 | 오른쪽 덧말
 function line(t,badge,cls,right){
- return`<li data-id="${t.id}" class="${cls}${isLate(t)?" late":""}${isNew(t.id)?" new":""}" tabindex="0">${badge?`<span class="badge ${cls}">${esc(badge)}</span>`:""}<span class="key">#${t.id}</span><b>${esc(t.title)}</b><span class="right">${right}</span></li>`;
+ return`<li data-id="${t.id}" class="${cls}${isLate(t)?" late":""}${isNew(t.id)?" new":""}" tabindex="0">${badge?`<span class="state ${cls}">${esc(badge)}</span>`:""}<span class="key">#${t.id}</span><b>${esc(t.title)}</b><span class="right">${right}</span></li>`;
 }
 function now(){
  const all=items().filter(open),late=all.filter(isLate);

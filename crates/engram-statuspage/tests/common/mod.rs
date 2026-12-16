@@ -24,6 +24,66 @@ use engram_testkit::browser::{Answer, Browser, Req};
 use engram_testkit::proc::{Proc, free_port, wait_port};
 use engram_testkit::{Tmp, Value, http, json};
 
+/// 보이는 글자와 그 뒤 바탕의 대비. WCAG AA(글자 4.5:1, 큰 글자 3:1)에 못 미치는 것을 돌려준다.
+/// 흐리게 한 줄(opacity)과 색을 섞은 바탕(color-mix)까지 합쳐서 잰다.
+pub const LOW_CONTRAST: &str = r##"(() => {
+  const rgba = text => {
+    const n = text.match(/[\d.]+/g).map(Number);
+    return [...(text.startsWith('color(') ? n.slice(0, 3).map(v => v * 255) : n.slice(0, 3)), n[3] ?? 1];
+  };
+  const over = (top, under) => [...top.slice(0, 3).map((v, i) => v * top[3] + under[i] * (1 - top[3])), 1];
+  const backdrop = el => {
+    const layers = [];
+    for (let n = el; n; n = n.parentElement) {
+      const c = rgba(getComputedStyle(n).backgroundColor);
+      if (c[3] > 0) layers.push(c);
+      if (c[3] === 1) break;
+    }
+    return layers.reverse().reduce((under, top) => over(top, under), [255, 255, 255, 1]);
+  };
+  const faded = el => {
+    let a = 1;
+    for (let n = el; n; n = n.parentElement) a *= +getComputedStyle(n).opacity;
+    return a;
+  };
+  const luminance = rgb => {
+    const [r, g, b] = rgb.slice(0, 3).map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    return .2126 * r + .7152 * g + .0722 * b;
+  };
+  const shown = el => {
+    const box = el.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== 'hidden'
+      && !el.closest('script,style,noscript,option,optgroup,details:not([open]) > :not(summary)');
+  };
+  const low = new Map();
+  const judge = (el, color, sample) => {
+    const style = getComputedStyle(el), px = parseFloat(style.fontSize), back = backdrop(el);
+    const fg = rgba(color), ink = over([...fg.slice(0, 3), fg[3] * faded(el)], back);
+    const [hi, lo] = [luminance(ink), luminance(back)].sort((a, b) => b - a);
+    const ratio = (hi + .05) / (lo + .05);
+    if (ratio < (px >= 24 || (px >= 18.66 && +style.fontWeight >= 700) ? 3 : 4.5)) {
+      const name = `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}`;
+      low.set(`${name} ${color}`, `${name} ${ratio.toFixed(2)}:1 ${px}px "${sample.trim().slice(0, 12)}"`);
+    }
+  };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const el = walker.currentNode.parentElement;
+    if (walker.currentNode.textContent.trim() && el && shown(el)) judge(el, getComputedStyle(el).color, walker.currentNode.textContent);
+  }
+  for (const el of document.querySelectorAll('input[placeholder],textarea[placeholder]')) {
+    if (shown(el) && !el.value) judge(el, getComputedStyle(el, '::placeholder').color, el.placeholder);
+  }
+  return [...low.values()];
+})()"##;
+
+/// 작업 상태 칩 견본을 지금 화면 `main` 끝에 붙인다. 봇 화면, 개발 보드, 프로젝트 한 장, 할 일 줄이 같은 클래스를 쓴다.
+/// 끝의 「완료」는 밝은 화면에서 대비가 모자랐던 초록 글자다(작업일지 종류 칩). 개발 보드 「머지」는 browser_dev_board.rs 가 잰다.
+pub const STATE_CHIPS: &str = r#"document.querySelector('main').insertAdjacentHTML('beforeend',
+  '<p id="chips">' + ['decision 결정 대기', 'blocked 막힘', 'hold 보류', 'review 검토', 'expired 만료', 'doing 진행']
+    .map(c => `<span class="state ${c.split(' ')[0]}">${c.slice(c.indexOf(' ') + 1)}</span>`).join(' ')
+  + '</p><ul class="feed"><li class="f-done"><span class="act">완료</span></li></ul>')"#;
+
 /// `testing` 기능(시계 파일, 루프백 tailnet, `--calls`)을 켠 화면 실행 파일. 화면 크레이트는 라이브러리가 없어
 /// 자기 자신을 dev 의존으로 넣는 방법을 cargo 가 경고와 함께 무시한다고 알리므로 기능을 켜 따로 빌드한다.
 pub fn bin() -> PathBuf {
