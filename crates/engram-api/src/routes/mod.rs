@@ -79,6 +79,7 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
         "/purge-switch" => route(|a, d| Box::pin(a.purge_switch(d)), OK),
         "/share" => route(|a, d| Box::pin(a.share_new(d)), Done::Code(201)),
         "/share/refresh" => route(|a, d| Box::pin(a.share_refresh(d)), OK),
+        "/share/auto" => route(|a, d| Box::pin(a.share_auto(d)), OK),
         "/share/revoke" => route(|a, d| Box::pin(a.share_revoke(d)), OK),
         "/share/form" => route(|a, d| Box::pin(a.share_form_new(d)), Done::Code(201)),
         "/share/accept" => route(|a, d| Box::pin(a.share_accept(d)), OK),

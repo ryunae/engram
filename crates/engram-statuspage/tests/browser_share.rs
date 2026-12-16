@@ -65,6 +65,12 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
                         }
                         Answer::json(200, &json!({"ok": true}))
                     }
+                    "auto" => {
+                        for l in links.borrow_mut().iter_mut().filter(|l| l["id"] == got["id"]) {
+                            l["auto"] = got["on"].clone();
+                        }
+                        Answer::json(200, &json!({"ok": true, "auto": got["on"]}))
+                    }
                     "revoke" => {
                         links.borrow_mut().retain(|l| l["id"] != got["id"]);
                         Answer::json(200, &json!({"ok": true, "revoked": true}))
@@ -133,7 +139,7 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         a.eq(p.eval(fit_js), json!(true), format!("{at}: 줄의 단추가 줄 밖으로 나가지 않는다"));
         a.eq(
             p.eval("[...document.querySelectorAll('.panel.share .slist li button')].map(b => b.textContent)"),
-            json!(["링크 복사", "다시 내보내기", "의견 받기", "끊기"]),
+            json!(["링크 복사", "다시 내보내기", "자동 반영 켜기", "의견 받기", "끊기"]),
             format!("{at}: 줄의 단추"),
         );
         // 다시 복사: 링크 칸을 비운 뒤 목록의 「링크 복사」가 같은 링크를 다시 채운다
@@ -156,7 +162,7 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         a.eq(p.visible(".inbox"), false, format!("{at}: 의견 칸을 켜기 전에는 함이 없다"));
         p.click(".panel.share .slist button.scm");
         p.wait_for("document.querySelector('.panel.share .said').textContent.startsWith('의견 칸을 켰어요')");
-        a.eq(p.eval(buttons), json!(["링크 복사", "다시 내보내기", "의견 닫기", "끊기"]), format!("{at}: 켠 뒤의 단추"));
+        a.eq(p.eval(buttons), json!(["링크 복사", "다시 내보내기", "자동 반영 켜기", "의견 닫기", "끊기"]), format!("{at}: 켠 뒤의 단추"));
         a.ok(p.text(".panel.share .slist li small").ends_with("의견 1개 받음"), format!("{at}: 받은 의견 수"));
         p.wait_shown(".ibx");
         a.eq(p.text(".ibx .ihead b"), "받은 의견 1".to_owned(), format!("{at}: 받은 의견 함"));
@@ -177,9 +183,25 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         p.eval("document.querySelector('.panel.share').scrollIntoView({block: 'start'})");
         p.click(".panel.share .slist button.sclose");
         p.wait_for("document.querySelector('.panel.share .said').textContent.startsWith('의견 칸을 닫았어요')");
-        a.eq(p.eval(buttons), json!(["링크 복사", "다시 내보내기", "의견 받기", "끊기"]), format!("{at}: 닫은 뒤의 단추"));
+        a.eq(
+            p.eval(buttons),
+            json!(["링크 복사", "다시 내보내기", "자동 반영 켜기", "의견 받기", "끊기"]),
+            format!("{at}: 닫은 뒤의 단추"),
+        );
         a.ok(p.text(".panel.share .slist li small").ends_with("의견 닫음"), format!("{at}: 닫음 표시"));
         a.eq(p.eval("document.querySelector('.panel.share .slist li').dataset.lv"), json!("ok"), format!("{at}: 글은 그대로 열려 있다"));
+        // 자동 반영: 확인창 없이 한 번에 켜지고, 켠 뒤 안내 한 줄과 줄의 표시가 보인다. 끄기도 한 번
+        p.click(".panel.share .slist button.sauto");
+        p.wait_for(
+            "document.querySelector('.panel.share .said').textContent.startsWith('자동 반영을 켰어요. 고친 글이 바로 링크에 나가요')",
+        );
+        a.eq(p.text(".panel.share .slist button.sauto"), "자동 반영 끄기".to_owned(), format!("{at}: 켠 뒤의 단추 이름"));
+        a.ok(p.text(".panel.share .slist li small").contains("| 자동 반영 |"), format!("{at}: 줄의 자동 반영 표시"));
+        a.eq(p.eval(fit_js), json!(true), format!("{at}: 자동 반영을 켠 줄의 단추도 줄 안"));
+        shot(&mut p, &format!("share-{at}-auto"));
+        p.click(".panel.share .slist button.sauto");
+        p.wait_for("document.querySelector('.panel.share .said').textContent.startsWith('자동 반영을 껐어요')");
+        a.eq(p.text(".panel.share .slist button.sauto"), "자동 반영 켜기".to_owned(), format!("{at}: 끈 뒤의 단추 이름"));
         p.wait_for(
             "document.querySelector('.ibx .ihead .m')?.textContent.endsWith('의견 닫음') && !document.querySelector('.ibx .iclose')",
         );
@@ -210,6 +232,10 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
                 ["comments", null, null, 1],
                 ["list", 42, null, null],
                 ["close", null, null, 1],
+                ["list", 42, null, null],
+                ["auto", null, null, 1],
+                ["list", 42, null, null],
+                ["auto", null, null, 1],
                 ["list", 42, null, null],
                 ["revoke", null, null, 1],
                 ["list", 42, null, null],

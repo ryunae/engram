@@ -1,6 +1,7 @@
 //! 노트 공유 링크 칸의 동작: `POST /share/act`. 문(머리글·본문 종류·주인 기기)은 `http.rs` 가 `edit` 과 같은 차례로 본다.
 //!
-//! 읽는 링크의 동작은 넷이다. `list`(그 노트의 링크 목록), `make`(새 링크, 기간 0·1·7·30일), `refresh`(같은 주소로 다시 내보내기), `revoke`(끊기).
+//! 읽는 링크의 동작은 다섯이다. `list`(그 노트의 링크 목록), `make`(새 링크, 기간 0·1·7·30일), `refresh`(같은 주소로 다시 내보내기), `revoke`(끊기).
+//! `auto`(`{id, on}`)는 읽는 링크의 자동 반영을 켜고 끈다.
 //! 받는 링크는 다섯이다. `form`(새 받는 링크, 칸 정의와 기간), `rows`(그 노트의 받은 줄 함), `accept`(표에 넣기),
 //! `discard`(버리기), `close`(마감). 읽는 링크 끝의 의견 칸은 `comments` 로 켜고 `close` 로 끈다. 칸 정의의 뜻은 DB(`share.form_create`)가 보고 여기서는 모양만 본다.
 //! API 의 `/share`·`/shares` 는 owner 범위라 손잡이가 소유자 토큰을 싣는다(`Ops::call_owner`). 이름표는 늘 소유자다.
@@ -245,6 +246,13 @@ pub fn share_act(
             call("/share/comments", &body)?;
             Ok(Value::dict([("ok", Value::Bool(true))]))
         }
+        "auto" => {
+            only(d, &["id", "on"])?;
+            let Some(Value::Bool(on)) = d.get("on") else { return Err(Refused::bad("on").into()) };
+            let body = Value::dict([("actor", Value::str(owner)), ("id", Value::Int(id_of(d, "id")?)), ("on", Value::Bool(*on))]);
+            let out = call("/share/auto", &body)?;
+            Ok(Value::dict([("ok", Value::Bool(true)), ("auto", at(&out, "auto")?.clone())]))
+        }
         "revoke" => {
             only(d, &["id"])?;
             let body = Value::dict([("actor", Value::str(owner)), ("id", Value::Int(id_of(d, "id")?))]);
@@ -296,6 +304,20 @@ mod tests {
         );
         assert!(share_act(&j(r#"{"op": "refresh", "id": 3}"#), "user", None, &call, &read).is_ok());
         assert!(share_act(&j(r#"{"op": "revoke", "id": 3}"#), "user", None, &call, &read).is_ok());
+        // 자동 반영: on 은 참·거짓만, 이름표는 소유자로. 거절은 API 로 가지 않는다
+        let auto_call = |p: &str, b: &Value| {
+            sent.borrow_mut().push((p.to_owned(), json::dumps(b, false, false)));
+            Ok(j(r#"{"id": 3, "auto": true}"#))
+        };
+        let on =
+            share_act(&j(r#"{"op": "auto", "id": 3, "on": true}"#), "user", None, &auto_call, &read).unwrap_or_else(|_| panic!("auto"));
+        assert_eq!(json::dumps(&on, false, false), r#"{"ok": true, "auto": true}"#);
+        assert_eq!(sent.borrow_mut().pop(), Some(("/share/auto".to_owned(), r#"{"actor": "user", "id": 3, "on": true}"#.to_owned())));
+        for bad in
+            [r#"{"op": "auto", "id": 3}"#, r#"{"op": "auto", "id": 3, "on": 1}"#, r#"{"op": "auto", "id": 3, "on": true, "actor": "bot"}"#]
+        {
+            assert!(matches!(share_act(&j(bad), "user", None, &auto_call, &read), Err(Fail::Refused(_))), "{bad}");
+        }
         let bare = share_act(&j(r#"{"op": "list", "item": 42}"#), "user", None, &call, &read).unwrap_or_else(|_| panic!("list"));
         assert!(!json::dumps(&bare, false, false).contains("abc"), "공개 주소가 없으면 링크 글자도 내보내지 않는다");
         assert_eq!(

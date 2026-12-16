@@ -98,6 +98,11 @@ fn database_has_exactly_the_file_functions() {
         .unwrap();
     assert!(o.status.success() && stdout(&o).contains("다시 깖"), "{}", stdout(&o));
     assert_eq!(db.scalar("select count(*) from public.function_sources").unwrap(), n_ledger);
+    // 함수 파일이 거는 트리거는 다시 깔아도 하나다(share/auto_sync.sql)
+    assert_eq!(
+        db.scalar("select count(*) from pg_trigger where tgname = 'auto_sync' and tgrelid = 'core.item_events'::regclass").unwrap(),
+        "1"
+    );
 }
 
 #[test]
