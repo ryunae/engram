@@ -53,6 +53,21 @@ fn work_why(r: &Value) -> R<String> {
     Ok(stage_chip(if is(stage, "done") { "증거 없음" } else { cli::stage_word(stage)? }, "warn"))
 }
 
+/// 사용자가 정해야 풀리는 일(막힌 일 가운데 종류가 결정 대기)의 수. 오늘 화면 맨 위 칩이 이것만 센다.
+/// 보류, 막힘, 검토, 만료는 아래 「확인 필요」 카드에서만 본다(2026-12-16).
+pub(super) fn decisions(work: &Value) -> R<usize> {
+    if !truthy(work) {
+        return Ok(0);
+    }
+    let mut n = 0;
+    for r in items(at(work, "check")?)? {
+        if is(at(r, "stage")?, "blocked") && cli::blocked_word(at(r, "props")?)? == "결정 대기" {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 /// /bots 맨 위의 「지금 하는 일」과 「확인 필요」. 작업판을 못 읽으면 아무것도 안 낸다.
 pub fn work_cards(work: &Value) -> R<String> {
     if matches!(work, Value::Null) {

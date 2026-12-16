@@ -429,20 +429,15 @@ fn task_row(key: &str, it: &Value, badge: &str, tick: bool, project: bool) -> R<
     if !tick {
         return bujo_li(Some(key), &(es(it, "title")? + &tag), badge, "", "", at(it, "id")?, "");
     }
-    let (_, name, cls) = glyph(key)?;
+    let (_, _, cls) = glyph(key)?;
     let (op, label, pressed) = match key {
         "done" => ("reopen", "다시 열기", "true"),
         "dropped" => ("reopen", "다시 열기", "false"),
         _ => ("done", "완료", "false"),
     };
     let btn = format!(r#"<button type="button" class="tick" data-op="{op}" aria-pressed="{pressed}" aria-label="{label}"></button>"#);
-    let late = if key == "carried" && !counted(it)? { format!(r#"<span class="late">{}</span>"#, e(name)) } else { String::new() };
     let badge = if badge.is_empty() { "<span></span>" } else { badge };
-    Ok(format!(
-        r#"<li class="{cls}" data-id="{}" tabindex="0">{btn}<span>{}{late}{tag}</span>{badge}</li>"#,
-        id_of(it, "id")?,
-        es(it, "title")?
-    ))
+    Ok(format!(r#"<li class="{cls}" data-id="{}" tabindex="0">{btn}<span>{}{tag}</span>{badge}</li>"#, id_of(it, "id")?, es(it, "title")?))
 }
 
 /// 더하기 칸이 띄어쓰기까지 이름으로 읽고 후보로 내도록 건네는 이름들. 최근에 쓴 곳이 앞이다. 인박스 줄(id 없음)은 뺀다.

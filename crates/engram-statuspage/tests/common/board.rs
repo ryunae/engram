@@ -653,16 +653,15 @@ pub fn task_li(cls: &str, glyph: &str, id: i64, title: &str, badge: &str) -> Str
     li(cls, glyph, title, badge, "", Some(id))
 }
 
-/// `tick_li(cls, id, title, badge="<span></span>", late="밀림")`.
-pub fn tick_li(cls: &str, id: i64, title: &str, badge: &str, late: &str) -> String {
+/// `tick_li(cls, id, title, badge="<span></span>")`. 밀린 일에 「밀림」 칩은 없다(기호와 날짜만).
+pub fn tick_li(cls: &str, id: i64, title: &str, badge: &str) -> String {
     let (op, label, pressed) = match cls {
         "done" => ("reopen", "다시 열기", "true"),
         "dropped" => ("reopen", "다시 열기", "false"),
         _ => ("done", "완료", "false"),
     };
     let btn = format!(r#"<button type="button" class="tick" data-op="{op}" aria-pressed="{pressed}" aria-label="{label}"></button>"#);
-    let mark = if cls == "carried" && !late.is_empty() { format!(r#"<span class="late">{late}</span>"#) } else { String::new() };
-    format!(r#"<li class="{cls}" data-id="{id}" tabindex="0">{btn}<span>{title}{mark}</span>{badge}</li>"#)
+    format!(r#"<li class="{cls}" data-id="{id}" tabindex="0">{btn}<span>{title}</span>{badge}</li>"#)
 }
 
 // ---- 루틴 고정 값(4292~4366줄). 월간 시험이 쓴다 ----

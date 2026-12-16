@@ -13,9 +13,8 @@ use common::{Calls, inlined, md_check, with};
 use engram_testkit::time::Dt;
 use engram_testkit::{Tmp, Value, json};
 
-/// `tick_li(cls, id, title, badge)`. 밀림 표시는 기본 「밀림」.
 fn tick(cls: &str, id: i64, title: &str, badge: &str) -> String {
-    tick_li(cls, id, title, badge, "밀림")
+    tick_li(cls, id, title, badge)
 }
 
 fn opts_owner(owner: &'static str) -> Opts {
@@ -2200,6 +2199,23 @@ fn views_test_glyphs_in_rows_and_legend() {
     }
 }
 
+/// 맨 위 칩은 사용자가 정할 것(결정 대기)만 센다. 보류, 막힘, 검토, 만료는 /bots 에서만 본다.
+#[test]
+fn top_chip_counts_only_decisions() {
+    let w = |id: i64, stage: &str, props: Value| json!({"id": id, "title": "일", "stage": stage, "props": props});
+    let work = json!({"now": [w(1, "doing", json!({}))], "check": [
+        w(2, "blocked", json!({"kind": "decision"})), w(3, "blocked", json!({"kind": "decision"})),
+        w(4, "blocked", json!({"kind": "hold"})), w(5, "blocked", json!({"blocked_on": "키 없음"})),
+        w(6, "review", json!({"pr": "https://example.test/pull/9"})), w(7, "expired", json!({})), w(8, "done", json!({}))]});
+    let main = Web::start(board().set("/work/now", work)).main("/");
+    has(
+        between(&main, r#"<p class="fold attn" aria-label="확인할 것">"#, "</p>").unwrap(),
+        r#"<a class="pill warn" href="/bots">결정 대기 2</a>"#,
+    );
+    let none = json!({"now": [], "check": [w(4, "blocked", json!({"kind": "hold"})), w(6, "review", json!({}))]});
+    hasnt(Web::start(board().set("/work/now", none)).main("/"), r#"href="/bots">결정 대기"#);
+}
+
 #[test]
 fn views_test_carry_badge_thresholds() {
     let tasks = card_of(&vmain(&format!("/?at={AT}"), board()), "task");
@@ -2212,11 +2228,11 @@ fn views_test_carry_badge_thresholds() {
         between_all(&tasks, r#"<li class="carried""#, "</li>").iter().map(|r| format!(r#"<li class="carried"{r}</li>"#)).collect();
     assert_eq!(carried.len(), 1);
     for row in &carried {
-        assert_eq!(strip_tags(row).matches("밀림").count(), 1, "{row}");
+        assert!(!row.contains("밀림") && !row.contains("late"), "밀림 칩은 없다: {row}");
     }
     let stuck = with(&p29(), json!({"tasks": [ptask(40, "오래 밀린 일", "2026-10-27", json!({"moves": 3}))]}));
     let tasks = card_of(&vmain(&format!("/?at={AT}"), board().set(DAY_PATH, stuck)), "task");
-    has(&tasks, tick_li("carried", 40, "오래 밀린 일", r#"<span class="badge hot">미룸 3번 | 10/27부터</span>"#, ""));
+    has(&tasks, tick_li("carried", 40, "오래 밀린 일", r#"<span class="badge hot">미룸 3번 | 10/27부터</span>"#));
     let again = period(
         "2026-10-26",
         Some("2026-11-01"),
@@ -2270,7 +2286,7 @@ fn views_test_done_later_names_the_day() {
     ]);
     let day =
         card_of(&vmain(&format!("/?at={DAY27}"), board().set(P27_PATH, period(DAY27, None, Some(AT), json!({"tasks": late})))), "task");
-    has(&day, tick_li("carried", 15, "늦게 완료한 일", r#"<span class="badge hot">미룸 3번 | -&gt; 10-29</span>"#, ""));
+    has(&day, tick_li("carried", 15, "늦게 완료한 일", r#"<span class="badge hot">미룸 3번 | -&gt; 10-29</span>"#));
     has(&day, tick("future", 16, "옮긴 뒤 완료한 일", r#"<span class="badge to">10/28로</span>"#));
     let week = board().set(WEEK_PATH, period("2026-10-26", Some("2026-11-01"), Some(AT), json!({"tasks": late})));
     let days = day_cards(&vmain(&format!("/?view=week&at={AT}"), week));

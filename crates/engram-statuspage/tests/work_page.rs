@@ -218,12 +218,12 @@ fn fold_line(work_check: Option<i64>) -> String {
 
 #[test]
 fn test_shows_a_count() {
-    assert_in(&fold_line(Some(4)), ">봇 확인 필요 4<");
+    assert_in(&fold_line(Some(4)), ">결정 대기 4<");
 }
 
 #[test]
 fn test_hides_at_zero() {
-    assert_not_in(&fold_line(None), "봇 확인 필요");
+    assert_not_in(&fold_line(None), "결정 대기");
 }
 
 // ---- ProjectRows ----

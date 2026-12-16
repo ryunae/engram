@@ -1206,7 +1206,7 @@ fn month_day(today: &str, n: i64) -> String {
 }
 
 fn tick(cls: &str, id: i64, title: &str, badge: &str) -> String {
-    tick_li(cls, id, title, badge, "밀림")
+    tick_li(cls, id, title, badge)
 }
 
 fn badge(text: &str) -> String {

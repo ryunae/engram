@@ -111,7 +111,7 @@ fn test_task_lists_use_glyphs_not_numbers() {
         assert_in(
             &body,
             &format!(
-                r#"<li class="carried" data-id="20" tabindex="0">{TICK_DONE}<span>밀린 일<span class="late">밀림</span></span><span class="badge">10/25부터</span></li>"#
+                r#"<li class="carried" data-id="20" tabindex="0">{TICK_DONE}<span>밀린 일</span><span class="badge">10/25부터</span></li>"#
             ),
         );
     }

@@ -624,7 +624,7 @@ fn editor_test_done_and_drop() {
             return out;"#,
         editing(),
     );
-    assert_eq!(out["drop"], json!([{"op": "drop", "id": 20, "version": 3}, "dropped", ["", "밀린 일밀림", "취소"], true, "/edit"]));
+    assert_eq!(out["drop"], json!([{"op": "drop", "id": 20, "version": 3}, "dropped", ["", "밀린 일", "취소"], true, "/edit"]));
     assert_eq!(out["done"], json!([{"op": "done", "id": 12, "version": 3}, true, "/here"]));
 }
 
