@@ -267,7 +267,9 @@ fn test_only_an_expired_row_unlocks() {
     let mut c = Calls::new();
     let [doing, expired] = project_tasks();
     assert_not_in(&project_task(&mut c, &row_task(), Some(&doing)), "unlock");
-    assert_in(&project_task(&mut c, &with(&row_task(), json!({"id": 25})), Some(&expired)), r#"class="unlock""#);
+    let got = project_task(&mut c, &with(&row_task(), json!({"id": 25})), Some(&expired));
+    // 버튼은 줄 끝 칸(badge) 안에 있다. 형제로 나가면 3칸 격자의 다음 줄 좁은 기호 칸으로 밀려 세로로 깨진다
+    assert_in(&got, r#"<button type="button" class="unlock" data-id="25">잠금 풀기</button></span></li>"#);
 }
 
 // ---- StepPage ----
