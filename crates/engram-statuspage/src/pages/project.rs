@@ -38,9 +38,12 @@ pub fn project_task(it: &Value, status: &str, place: bool, work: &Value) -> R<St
         "cancelled" => "dropped",
         _ => "open",
     };
-    let mut bits = Vec::new();
+    // 상태는 칩으로 앞에 두고(봇 화면, 개발 보드와 같은 클래스), 나머지는 글로 잇는다
+    let (mut chips, mut bits) = (String::new(), Vec::new());
     if status == "blocked" {
-        bits.push("막힘".to_owned());
+        let props = if truthy(work) { get(work, "props")? } else { &Value::Null };
+        chips += &state_chip(if truthy(props) { cli::blocked_word(props)? } else { "막힘" });
+        chips += " ";
     }
     let day = at(it, "day")?;
     bits.push(if truthy(day) { cli::md(day)? } else { "날짜 없음".to_owned() });
@@ -51,7 +54,8 @@ pub fn project_task(it: &Value, status: &str, place: bool, work: &Value) -> R<St
     if truthy(work) {
         let stage = at(work, "stage")?;
         if ["doing", "review", "expired", "waiting"].iter().any(|k| is(stage, k)) {
-            bits.push(cli::stage_word(stage)?.to_owned());
+            chips += &state_chip(cli::stage_word(stage)?);
+            chips += " ";
         }
         let who = at(work, "assignee")?;
         if truthy(who) {
@@ -61,7 +65,7 @@ pub fn project_task(it: &Value, status: &str, place: bool, work: &Value) -> R<St
     }
     let unlock = if expired { unlock_button(at(it, "id")?)? } else { String::new() };
     // 버튼은 줄 끝 칸 안에 넣는다. 형제로 넘기면 3칸 격자의 다음 줄 기호 칸으로 밀려 세로로 깨진다
-    task_row(key, it, &format!(r#"<span class="badge">{}{unlock}</span>"#, e(&bits.join(" | "))), true, false)
+    task_row(key, it, &format!(r#"<span class="badge">{chips}{}{unlock}</span>"#, e(&bits.join(" | "))), true, false)
 }
 
 /// `(work or {}).get("items", [])`.

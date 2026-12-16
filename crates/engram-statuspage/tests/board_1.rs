@@ -513,7 +513,7 @@ fn board_test_tasks_and_events_pages() {
             r#"<h3>오늘 <span class="c">3</span></h3>"#,
             r#"data-id="12""#,
             r#"<span>API 붙이기 <span class="pj">engram</span></span>"#,
-            r#"<span>막힌 일 <span class="pj">engram</span></span><span class="badge">막힘</span>"#,
+            r#"<span>막힌 일 <span class="pj">engram</span></span><span class="badge"><span class="state blocked">막힘</span></span>"#,
             r#"<span>가계부 &lt;script&gt; <span class="pj">가계 부</span></span>"#,
             r#"<details id="done"><summary>완료 1</summary>"#,
             &tick("done", 14, "완료한 일", r#"<span class="badge">완료 21:05 | claude-code</span>"#),

@@ -20,7 +20,7 @@
 #dbbar .seg{display:block;min-width:0}
 #dbbar .legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:var(--fs-s);color:var(--text-2)}
 #dbbar .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
-.s-done{background:var(--ok)}.s-review{background:var(--c-note)}.s-doing{background:var(--link)}.s-blocked{background:var(--warn)}.s-todo{background:var(--text-2)}
+.s-done{background:var(--ok)}.s-review{background:var(--c-note)}.s-doing{background:var(--link)}.s-blocked{background:var(--danger)}.s-todo{background:var(--text-2)}
 .dbtools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 18px}
 .dbtools .dbtabs{display:flex;border:1px solid var(--line-2);border-radius:var(--r-s);overflow:hidden}
 .dbtools .dbtabs button{font:inherit;background:none;border:0;padding:5px 12px;color:var(--text-2);cursor:pointer}
@@ -52,10 +52,7 @@
 .rows.act p{flex-basis:100%;margin:2px 0 0 74px;color:var(--text-2);font-size:var(--fs-s)}
 .rows li.new::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--link);align-self:center}
 .badge{font-size:var(--fs-xs);border-radius:var(--r-s);padding:1px 6px;background:var(--fill-2)}
-.badge.blocked,.badge.decision,.badge.late{color:var(--warn)}
-.badge.hold{color:var(--text-2)}
-.badge.review{color:var(--c-note)}
-.badge.expired{color:var(--text-2)}
+.state.late{color:var(--warn)}
 .badge.merge{color:var(--ok)}
 .dbside{position:fixed;right:16px;top:72px;bottom:16px;width:min(380px,90vw);overflow:auto;background:var(--bg-raised);border:1px solid var(--line-2);border-radius:var(--r-m);padding:14px 16px;box-shadow:var(--shadow-pop);z-index:20}
 .dbside .close{float:right;font:inherit;background:none;border:0;font-size:20px;cursor:pointer;color:var(--text-2)}

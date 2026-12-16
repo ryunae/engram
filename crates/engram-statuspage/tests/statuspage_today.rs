@@ -105,7 +105,7 @@ fn test_task_lists_use_glyphs_not_numbers() {
         assert_in(
             &body,
             &format!(
-                r#"<li class="open" data-id="13" tabindex="0">{TICK_DONE}<span>막힌 일 <span class="pj">engram</span></span><span class="badge">막힘</span></li>"#
+                r#"<li class="open" data-id="13" tabindex="0">{TICK_DONE}<span>막힌 일 <span class="pj">engram</span></span><span class="badge"><span class="state blocked">막힘</span></span></li>"#
             ),
         );
         assert_in(

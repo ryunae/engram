@@ -94,14 +94,14 @@ fn test_bots_top_shows_both_groups() {
     assert_in_order(&body, &["지금 하는 일", "돌고 있는 일", "확인 필요", "막힌 일", "검토 일", "만료 일", "증거 없는 일"]);
 }
 
-/// 확인 필요의 이유는 색 칩으로 구분한다: 막힘 빨강, 검토 초록, 그 밖은 주황.
+/// 확인 필요의 이유는 상태 칩이다. 클래스는 `state` + 상태 키로 개발 보드(browser_dev_board.rs)와 같다.
 #[test]
-fn test_check_reasons_are_colored_chips() {
+fn test_check_reasons_are_state_chips() {
     let (_, body) = situation(work_now()).get("/bots");
-    assert_in(&body, r#"<span class="badge hot">막힘</span>"#);
-    assert_in(&body, r#"<span class="pill ok">검토</span>"#);
-    assert_in(&body, r#"<span class="pill warn">만료</span>"#);
-    assert_in(&body, r#"<span class="pill warn">증거 없음</span>"#);
+    assert_in(&body, r#"<span class="state blocked">막힘</span>"#);
+    assert_in(&body, r#"<span class="state review">검토</span>"#);
+    assert_in(&body, r#"<span class="state expired">만료</span>"#);
+    assert_in(&body, r#"<span class="state">증거 없음</span>"#);
 }
 
 /// `assertRegex(line, "1시간 3[0-9]분 남음")`.
@@ -129,7 +129,7 @@ fn test_check_lines_say_why() {
     }
 }
 
-/// 막힌 일은 작업 칸 kind 로 갈린다. 보류는 주황, 결정 대기와 그냥 막힘은 빨강이다. 모르는 값은 막힘으로 본다.
+/// 막힌 일은 작업 칸 kind 로 갈린다. 강조색은 결정 대기뿐이고 보류는 회색, 그냥 막힘은 주의색이다(page.css `.state`). 모르는 값은 막힘으로 본다.
 #[test]
 fn test_blocked_lines_say_hold_or_decision() {
     let check = json!({"now": [], "check": [
@@ -138,9 +138,9 @@ fn test_blocked_lines_say_hold_or_decision() {
         row(5, "막힌 일", "blocked", json!({"props": {"blocked_on": "키 없음", "kind": "later"}}))]});
     let site = Site::start(merge(work_routes(), routes([("/work/now", check), ("/activity?days=7&per_actor=30", json!([]))])));
     let body = site.get("/bots").1;
-    assert_in(&body, r#"<span class="pill warn">보류</span> 다음 달에"#);
-    assert_in(&body, r#"<span class="badge hot">결정 대기</span> 규칙 둘"#);
-    assert_in(&body, r#"<span class="badge hot">막힘</span> 키 없음"#);
+    assert_in(&body, r#"<span class="state hold">보류</span> 다음 달에"#);
+    assert_in(&body, r#"<span class="state decision">결정 대기</span> 규칙 둘"#);
+    assert_in(&body, r#"<span class="state blocked">막힘</span> 키 없음"#);
 }
 
 #[test]
@@ -251,8 +251,8 @@ fn project_tasks() -> [Value; 2] {
 #[test]
 fn test_row_has_stage_and_owner() {
     let got = project_task(&mut Calls::new(), &row_task(), Some(&project_tasks()[0]));
-    assert_in(&got, "진행");
-    assert_in(&got, "codex");
+    // 상태는 줄 끝 칸 맨 앞의 칩이고, 봇 화면과 개발 보드와 같은 클래스다
+    assert_in(&got, r#"<span class="badge"><span class="state doing">진행</span> 날짜 없음 | codex</span>"#);
 }
 
 #[test]
