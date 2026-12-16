@@ -348,6 +348,12 @@ fn board_test_today_says_received_rows_in_one_line() {
     hasnt(w.main(&format!("/?at={DAY27}")), "pill warn got");
     hasnt(Web::start(board()).main("/"), "pill warn got");
     hasnt(Web::start(board().set("/shares", json!([]))).main("/"), "pill warn got");
+    // 노트의 받은 줄 함이 그 칩이 가리키는 곳이다
+    has(w.body("/item/42"), r#"<div class="inbox" id="inbox" data-item="42" hidden></div>"#);
+    // 본문에 「inbox」 제목이 있어도 그 id 는 받은 줄 함의 것 하나뿐이다(제목은 inbox-2)
+    let titled = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": "## inbox\n\n글"}));
+    let body = Web::start(board().set("/item?id=42", titled)).body("/item/42");
+    assert_eq!((body.matches(r#"id="inbox""#).count(), body.matches(r#"id="inbox-2""#).count()), (1, 1));
 }
 
 #[test]
