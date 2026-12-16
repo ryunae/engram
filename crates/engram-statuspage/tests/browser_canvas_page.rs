@@ -1035,6 +1035,15 @@ fn canvas_browser_test_real_browser() {
         a.ok(n("zoom") >= least, format!("처음 배율 {} (최소 {least})", m["zoom"]));
         a.check(c, format!("{name}: 배율 막대는 손가락 크기이고 폰은 60% 이상으로 열린다"));
 
+        // 체크 칸은 그림(16px × 배율)은 그대로고, 눌리는 자리만 카드 오른쪽 위 귀퉁이에서 화면 44px 다. 카드 밖으로는 나가지 않는다
+        let mut a = Asserts::default();
+        let m = p.eval("(() => { const k = document.querySelector('[data-check]'), c = k.closest('[data-card]'), r = k.getBoundingClientRect(), cr = c.getBoundingClientRect(), \
+            z = parseInt(document.querySelector('#cvzv').textContent, 10) / 100, at = (x, y) => document.elementFromPoint(x, y); \
+            return { box: Math.round(r.width / z), in: at(cr.right - 4, cr.top + 4) === k && at(cr.right - 41, cr.top + 41) === k, \
+            out: at(cr.right - 48, cr.top + 20) !== k && at(cr.right - 20, cr.top + 48) !== k && at(cr.right + 3, cr.top + 20) !== k && at(cr.right - 20, cr.top - 3) !== k }; })()");
+        a.eq(m, json!({"box": 16, "in": true, "out": true}), "체크 칸");
+        a.check(c, format!("{name}: 카드 체크 칸은 그림 그대로, 눌리는 자리만 44px"));
+
         let mut a = Asserts::default();
         s.borrow_mut().went = None;
         p.tap(&card(21));

@@ -1071,11 +1071,11 @@ li.grp a,.taglist label,details.bot>p.m a{display:inline-flex;align-items:center
 .taglist label{gap:.4em}
 .taglist li{padding:0}
 .chip,.card h2 .more{min-width:var(--ctl);justify-content:center;box-sizing:border-box}
-/* 체크 상자는 그림은 그대로 두고 눌리는 자리만 --ctl 로 넓힌다(본문 할 일, 받은 줄, 틀 표의 체크 칸). 줄이 이어지는 본문 할 일과 틀 표의 칸은 높이를 --ctl 로 키워 자리가 겹치지 않게 한다 */
+/* 체크 상자는 그림은 그대로 두고 눌리는 자리만 --ctl 로 넓힌다(본문 할 일, 받은 줄, 틀 표의 체크 칸, 태그 고르는 칸). 줄이 이어지는 본문 할 일과 틀 표의 칸은 높이를 --ctl 로 키워 자리가 겹치지 않게 한다 */
 .val.md li.task{padding-block:max(0px,calc((var(--ctl) - 1lh)/2))}
 .ttable td{min-height:var(--ctl);box-sizing:border-box}
-:is(.val.md li.task>input:not([disabled]),.ttable input[type=checkbox],.ibx .ck input){position:relative}
-:is(.val.md li.task>input:not([disabled]),.ttable input[type=checkbox])::after{content:"";position:absolute;inset:calc((100% - var(--ctl))/2)}
+:is(.val.md li.task>input:not([disabled]),.ttable input[type=checkbox],.ibx .ck input,.taglist input){position:relative}
+:is(.val.md li.task>input:not([disabled]),.ttable input[type=checkbox],.taglist input)::after{content:"";position:absolute;inset:calc((100% - var(--ctl))/2)}
 /* 받은 줄의 체크 칸은 표 왼쪽 끝이라 자리가 표 밖으로 잘린다. 칸 높이를 키우고 자리를 오른쪽으로 민다 */
 .ibx .ck{padding-block:calc((var(--ctl) - 18px)/2)}
 .ibx .ck input::after{content:"";position:absolute;inset:calc((100% - var(--ctl))/2) calc(100% + var(--sp-2) - var(--ctl)) calc((100% - var(--ctl))/2) calc(-1*var(--sp-2))}
