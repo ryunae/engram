@@ -330,7 +330,7 @@ fn note_line(tag: Option<&str>) -> String {
     let chips = tag_chips(&NOTE_CHIPS, &[pick]);
     let href = format!("/notes/new?{}", engram_core::py::urlencode(&[("tag", pick)]));
     format!(
-        r#"<form class="note fields" data-line><textarea name="log" rows="1" maxlength="10000" placeholder="새 노트 | Enter 남기기" aria-label="노트"></textarea><a class="nfull" href="{}" title="쓰던 글을 들고 편집기로 열기">편집기</a><button class="pri">남기기</button><span class="nts"><span class="m">새 노트 태그</span>{chips}{IMPORT}{CLIP}</span>{SAID}</form>"#,
+        r#"<form class="note fields" data-line><textarea name="log" rows="1" maxlength="10000" placeholder="노트 추가 | 오늘 배운 것" aria-label="노트"></textarea><a class="nfull" href="{}" title="쓰던 글을 들고 편집기로 열기">편집기</a><button class="pri">남기기</button><span class="nts"><span class="m">새 노트 태그</span>{chips}{IMPORT}{CLIP}</span>{SAID}</form>"#,
         e(&href)
     )
 }

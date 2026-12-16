@@ -1297,7 +1297,7 @@ fn inbox_test_inbox_page_open_and_closed() {
         &w.main("/inbox"),
         &[
             "<h1>인박스</h1>",
-            &add_form("", "인박스에 추가", None, &NAMES, &[]),
+            &add_form("", "인박스에 추가 | 우유 사기", None, &NAMES, &[]),
             r#"<p class="m">인박스가 비었어요</p>"#,
             r#"<details id="inbox-closed"><summary>완료 0 | 취소 0</summary>"#,
         ],
