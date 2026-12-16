@@ -249,3 +249,5 @@ form.lq input[type=search]{width:100%;max-width:none}
 .lclose .lblocks li:last-child{border-bottom:0}
 .lacc,.lent{border-bottom-color:var(--line-3)}
 .laccounts .lmain :is(.laccs,ul){max-width:var(--entry-w)}
+/* 다단(2026-12-15): 1800px 이상에서 내역 목록은 여러 단으로 흐른다(위에서 아래로 읽고 다음 단으로) */
+@media screen and (min-width:1800px){.ltxs{display:block;columns:32em;column-gap:var(--sp-6)}.ltx{break-inside:avoid}}

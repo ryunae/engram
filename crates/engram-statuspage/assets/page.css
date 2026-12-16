@@ -1551,3 +1551,10 @@ body:not(:has(nav .navall[open])) main:has(>.sheet.tasks):not(:has(li.ed))::afte
 }
 /* 2800px 이상에서 main 이 가운데로 오면 화면 왼쪽 기준으로 선 고치는 칸과 목록이 겹친다. 이 두 화면은 왼쪽에 붙여 둔다 */
 @media screen and (min-width:2800px){body.board main:has(>.sheet.tasks){margin-inline:0}}
+/* 다단(2026-12-15): 1800px 이상에서 태그와 회고(.sheet.cols)는 폭 상한을 풀고 목록이 여러 단으로 흐른다. 줄은 단 사이에서 쪼개지지 않는다. 달력은 폭 상한이 없어 이미 창 폭을 다 쓴다 */
+@media screen and (min-width:1800px){
+main>.sheet:has(.taglist),main>.sheet.cols{max-width:none}
+.sheet.cols ul.log{columns:36em;column-gap:var(--sp-6)}
+.sheet.cols ul.log>li{break-inside:avoid}
+.sheet.cols>form.note{max-width:var(--entry-w)}
+}
