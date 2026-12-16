@@ -125,9 +125,6 @@ body.board main:has(.cv){padding:0;height:100vh;overflow:hidden;word-break:norma
  .h{width:18px;height:18px}
  .h::after{inset:-12px}
  .h.t{top:-10px;left:calc(50% - 9px)}.h.b{bottom:-10px;left:calc(50% - 9px)}.h.l{left:-11px;top:calc(50% - 9px)}.h.r{right:-10px;top:calc(50% - 9px)}
- .cvchk{width:22px;height:22px;top:5px;right:5px}
- .cvchk[aria-pressed="true"]::after{left:6px;top:2px;width:6px;height:11px}
- .card:has(.cvchk) small{padding-right:26px}
  .cvzoom button{min-width:44px;min-height:44px;padding:0 12px}
  #cvghost{transform:translate(-50%,calc(-100% - 36px))}
 }
@@ -143,6 +140,8 @@ body.board main:has(.cv){padding:0;height:100vh;overflow:hidden;word-break:norma
 .cvchk[aria-pressed="true"]{background:var(--link);border-color:var(--link)}
 .cvchk[aria-pressed="true"]::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid var(--bg-raised);border-width:0 2px 2px 0;transform:rotate(45deg)}
 .card:has(.cvchk) small{padding-right:20px}
+/* 손가락·좁은 화면: 그림(16px)은 그대로 두고 눌리는 자리만 카드 오른쪽 위 귀퉁이에서 화면 44px 로 넓힌다(--k 는 판 배율). 배율이 낮아도 카드 높이(84px)를 넘지 않는다 */
+@media (pointer:coarse),(max-width:1199px){.cvchk::before{content:"";position:absolute;top:-8.5px;right:-8.5px;width:min(calc(44px/var(--k,1)),84px);height:min(calc(44px/var(--k,1)),84px)}}
 .cvnewkind{display:flex;gap:4px;align-items:center;margin-bottom:4px}
 .cvnewkind button{border:1px solid var(--line-2);border-radius:var(--r-s);background:none;padding:1px 8px;font:inherit;font-size:var(--fs-xs);color:var(--text-2);cursor:pointer}
 .cvnewkind button[aria-pressed="true"]{border-color:var(--link);color:var(--link)}

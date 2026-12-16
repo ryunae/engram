@@ -258,7 +258,7 @@ function route(){
  for(const{id,pts}of lines)routes.set(id,smooth(pts));
 }
 function view(){
- world.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.k})`;
+ world.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.k})`;world.style.setProperty("--k",V.k);
  q("#cvzv").textContent=Math.round(V.k*100)+"%";
  board.style.backgroundPosition=`${V.x}px ${V.y}px`;board.style.backgroundSize=`${24*V.k}px ${24*V.k}px`;
 }
