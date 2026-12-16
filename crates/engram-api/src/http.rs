@@ -203,7 +203,7 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
             Err(f) => return line.fail(f),
         },
     };
-    // 바깥 읽기 문의 토큰(remote)은 세 GET 경로만 지나가고, 그 셋은 아래에서 걸러진 길로만 간다
+    // 바깥 읽기 문의 토큰(remote)은 다섯 GET 경로만 지나가고, 그 셋은 아래에서 걸러진 길로만 간다
     let remote = who.as_ref().is_some_and(crate::token::Who::remote);
     if remote {
         if !crate::token::remote_route(&line.method, &line.path) {
@@ -257,6 +257,8 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
                 // remote 에 열린 경로는 여기까지 모두 걸러진 길로 답했어야 한다. 경로 목록만 늘고 거르기가 없으면 열지 않는다
                 return match (line.path.as_str(), no_nul_query(&q)) {
                     ("/item", Ok(())) => line.call(Box::pin(app.item_remote(&q)), Done::Code(200)).await,
+                    ("/agenda", Ok(())) => line.call(Box::pin(app.agenda(&q, true)), Done::Code(200)).await,
+                    ("/todos", Ok(())) => line.call(Box::pin(app.todos(true)), Done::Code(200)).await,
                     (_, Err(f)) => line.fail(f),
                     _ => line.fail(reject("token_scope")),
                 };

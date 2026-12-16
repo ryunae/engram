@@ -95,7 +95,7 @@ The second bot follows the skill text: it reloads the list and asks the person. 
 
 - **Records are rows, not notes.** The original text of what was said is kept in `documents` and never edited. Tasks, events, notes and projects live in one table, `items`. The change log is append-only: database triggers reject update, delete and truncate.
 - **Views are filters over the same rows.** Today, past days, projects and the journal are not stored separately. A past day's task status and dates are computed from the events before the end of that day.
-- **One door for writes.** A single HTTP API accepts them and the CLI is its client. `engram-mcp` is a stdio MCP server that exposes only the read tools (search, get, status, manuscript context and findings). The API listens on 127.0.0.1 only and blocks requests whose Host is not an accepted name or that carry an Origin header (sent by a browser).
+- **One door for writes.** A single HTTP API accepts them and the CLI is its client. `engram-mcp` is a stdio MCP server that exposes only the read tools (search, get, status, agenda, todos, manuscript context and findings). The API listens on 127.0.0.1 only and blocks requests whose Host is not an accepted name or that carry an Origin header (sent by a browser).
 - **Filtering at the door.** A repeat with the same source key creates nothing new and returns the first result. Anything that looks like a secret is refused with 422. For an ambiguous message the bot saves it with a needs-confirmation tag and two candidates, and asks the person later (`engram-cli triage`).
 - **Bots come in through skills.** The `SKILL.md` files under `skills/` are the procedures. There is no per-bot copy.
 - **Phone for bots, Mac for screens.** Everyday work can be finished on the screens with the keyboard alone. The screens open on 127.0.0.1 and, when enabled, inside the tailnet. Editing from the screens works only on this Mac and on the person's devices listed in `[status] edit_devices`.
@@ -285,6 +285,7 @@ Layout breakpoints are 768px and 1200px, and nothing overflows horizontally at 3
 | Command | What it does |
 |---|---|
 | `today`, `day <date>`, `journal [date]` | Today's tasks and events, one day's record, the journal |
+| `agenda <from> [--to date]`, `todos` | Events and dated tasks in a date range (up to 31 days); every open task |
 | `capture`, `set <id>` | Capture what was said, change an item |
 | `find <query>`, `search <query>` | Item search: item id plus the matching line of the source document and who said it |
 | `get <id> [--part K]` | One item's current state and body |
@@ -343,7 +344,7 @@ The API accepts writes on 127.0.0.1 only. Requests sent by a page on another sit
 
 Shared note links are the one public path. `engram-share` listens on 127.0.0.1, answers GET and HEAD for `/s/<token>` (a snapshot copy of one note) plus POST for a form link or a read link whose owner turned on the comment box (one row per request), and reads the database as a role that can call three functions and nothing else. Only the owner can create, re-export or revoke a link (`POST /share`, `POST /share/refresh`, `POST /share/revoke`), from the API or from the share panel on a note page. See README.ko.md for setup.
 
-`engram-mcp-http` is an optional read-only MCP door for remote clients (Streamable HTTP, tools search, get and status). It is off unless the config has an `[mcp]` block, listens on 127.0.0.1 only and belongs behind a 443 HTTPS entry (Cloudflare Tunnel, a reverse proxy and so on). It accepts one token of the `remote` scope, which can only `GET /find`, `/item` and `/health` and never sees items tagged `민감`. See README.ko.md for setup.
+`engram-mcp-http` is an optional read-only MCP door for remote clients (Streamable HTTP, tools search, get, status, agenda and todos). It is off unless the config has an `[mcp]` block, listens on 127.0.0.1 only and belongs behind a 443 HTTPS entry (Cloudflare Tunnel, a reverse proxy and so on). It accepts one token of the `remote` scope, which can only `GET /find`, `/item`, `/health`, `/agenda` and `/todos` and never sees items tagged `민감`. See README.ko.md for setup.
 
 ### Left as is on purpose
 

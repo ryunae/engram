@@ -1,4 +1,4 @@
-//! 토큰 범위 remote(마이그레이션 101). 바깥 읽기 문의 토큰은 GET /find·/item·/health 만 되고, `민감` 태그가 붙은 글은 안 보인다.
+//! 토큰 범위 remote(마이그레이션 101). 바깥 읽기 문의 토큰은 GET /find·/item·/health·/agenda·/todos 만 되고, `민감` 태그가 붙은 글은 안 보인다.
 //! 같은 글이 read 토큰으로는 그대로 보이는지도 본다(다른 봇의 읽기는 바뀌지 않는다).
 
 mod common;
@@ -69,7 +69,7 @@ fn remote_scope_reads_only_what_is_not_hidden() {
     let log = leave("r6", "qxlog 일한 기록", json!([{"kind": "note", "title": "작업 기록", "tags": ["작업일지"]}]))[0];
     let hidden_log = leave("r7", "qxlog 숨길 기록", json!([{"kind": "note", "title": "숨긴 기록", "tags": ["작업일지", "민감"]}]))[0];
 
-    // 열리는 것은 GET 세 경로뿐이다
+    // 이 경로들은 안 열린다(열리는 다섯 가운데 /agenda·/todos 는 아래 시험이 본다)
     let scope = (403, json!({"error": "token_scope"}));
     for who in [&remote, &mixed] {
         for path in [
@@ -80,6 +80,8 @@ fn remote_scope_reads_only_what_is_not_hidden() {
             "/items?kind=note".to_owned(),
             "/today".to_owned(),
             "/day?date=2026-12-15".to_owned(),
+            "/period?from=2026-12-14&to=2026-12-20".to_owned(),
+            "/agenda/x?from=2026-12-14".to_owned(),
             "/work/overview".to_owned(),
             "/ms/context?id=1".to_owned(),
             "/ledger/txns".to_owned(),
@@ -88,7 +90,15 @@ fn remote_scope_reads_only_what_is_not_hidden() {
         ] {
             assert_eq!(get(who, &path), scope, "{path}");
         }
-        for (method, path) in [("POST", "/capture"), ("POST", "/work/post"), ("PUT", "/item"), ("POST", "/find"), ("PUT", "/health")] {
+        for (method, path) in [
+            ("POST", "/capture"),
+            ("POST", "/work/post"),
+            ("PUT", "/item"),
+            ("POST", "/find"),
+            ("PUT", "/health"),
+            ("POST", "/agenda"),
+            ("PUT", "/todos"),
+        ] {
             let body = json!({"source_key": "x", "said_by": "user", "text": "x", "items": [{"kind": "task", "title": "x"}]});
             assert_eq!(api.call(method, path, Some(&body), &[("Authorization", who)]), scope, "{method} {path}");
         }
@@ -175,5 +185,110 @@ fn remote_scope_reads_only_what_is_not_hidden() {
         let got = near(who);
         assert!(got.contains(&open), "{got:?}");
         assert!(![hidden, pair[0], pair[1], binned, log, hidden_log].iter().any(|id| got.contains(id)), "{got:?}");
+    }
+}
+
+/// `/agenda`·`/todos`. remote 에는 민감 항목과 민감 프로젝트의 항목이 없고, read 에는 그대로 있다.
+#[test]
+fn remote_agenda_and_todos_hide_the_same_things() {
+    let db = TestDb::migrated("remote_agenda");
+    let tmp = Tmp::new("remote_agenda");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let (remote, read, mixed) = (make(&db, 1, &["remote"]), make(&db, 2, &["read"]), make(&db, 3, &["read", "remote"]));
+    let get = |auth: &str, path: &str| api.call("GET", path, None, &[("Authorization", auth)]);
+    let mut n = 0;
+    let mut leave = |item: Value| {
+        n += 1;
+        let body = json!({"actor": "mybot", "source_key": format!("a{n}"), "said_by": "user", "text": "말", "items": [item]});
+        let (st, out) = api.post("/capture", &body);
+        assert_eq!(st, 201, "{out}");
+        ids(&out["items"])[0]
+    };
+    let set = |id: i64, status: &str| {
+        let (st, out) = api.put("/item", &json!({"actor": "mybot", "id": id, "expected_version": 1, "changes": {"status": status}}));
+        assert_eq!(st, 200, "{out}");
+    };
+    let (st, out) = api.post("/project", &json!({"actor": "mybot", "name": "비밀 계획", "source_key": "p1", "subkind": "project"}));
+    assert!(st == 200 || st == 201, "{out}");
+    assert_eq!(
+        db.scalar("update core.items set tags = array['민감'] where kind = 'project' and title = '비밀 계획' returning 1").unwrap(),
+        "1"
+    );
+
+    let meeting = leave(json!({"kind": "event", "title": "회의", "day": "2027-03-02", "starts_at": "10:00", "ends_at": "11:00"}));
+    let e_hidden = leave(json!({"kind": "event", "title": "숨긴 일정", "day": "2027-03-03", "tags": ["민감"]}));
+    let daily = leave(json!({"kind": "event", "title": "매일", "day": "2027-03-05", "repeat": {"every": "day", "count": 3}}));
+    leave(json!({"kind": "event", "title": "범위 밖", "day": "2027-04-01"}));
+    let e_gone = leave(json!({"kind": "event", "title": "취소한 일정", "day": "2027-03-04"}));
+    set(e_gone, "cancelled");
+    let e_secret = leave(json!({"kind": "event", "title": "비밀 계획 일정", "day": "2027-03-04", "project": "비밀 계획"}));
+    let plain = leave(json!({"kind": "task", "title": "보고서", "day": "2027-03-02"}));
+    let finished = leave(json!({"kind": "task", "title": "끝낸 일", "day": "2027-03-03"}));
+    set(finished, "done");
+    let t_hidden = leave(json!({"kind": "task", "title": "숨긴 할 일", "day": "2027-03-02", "tags": ["민감"]}));
+    let t_secret = leave(json!({"kind": "task", "title": "비밀 계획 할 일", "day": "2027-03-02", "project": "비밀 계획"}));
+    // 프로젝트도 날짜도 없는 할 일. 프로젝트 태그가 null 이어도 remote 에 나와야 한다
+    let inbox = leave(json!({"kind": "task", "title": "책 반납"}));
+    let repo = leave(json!({"kind": "task", "title": "저장소 일", "day": "2027-03-02"}));
+    let bot = leave(json!({"kind": "task", "title": "봇에게 맡긴 일", "day": "2027-03-02"}));
+    db.scalar(&format!("update core.items set props = props || '{{\"repo\": \"o/r\"}}' where id = {repo} returning 1")).unwrap();
+    db.scalar(&format!("update core.items set props = props || '{{\"for\": \"codex\"}}' where id = {bot} returning 1")).unwrap();
+    let t_gone = leave(json!({"kind": "task", "title": "취소한 할 일", "day": "2027-03-02"}));
+    set(t_gone, "cancelled");
+    let later = leave(json!({"kind": "task", "title": "나중 일", "day": "2027-05-01"}));
+
+    let list = |v: &Value, key: &str| -> Vec<i64> { v[key].as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect() };
+    let week = "/agenda?from=2027-03-01&to=2027-03-07";
+    for who in [&remote, &mixed] {
+        let (st, a) = get(who, week);
+        assert_eq!(st, 200, "{a}");
+        assert_eq!((list(&a, "events"), list(&a, "tasks")), (vec![meeting, daily, daily, daily], vec![plain, finished]), "{a}");
+        // 줄에는 정해진 칸만 있다. 본문도 태그도 원문도 없다
+        assert_eq!(
+            a["tasks"][1],
+            json!({"id": finished, "title": "끝낸 일", "status": "done", "day": "2027-03-03", "project": null, "dow": 3})
+        );
+        let first = &a["events"][0];
+        assert_eq!(
+            (first["day"].as_str(), first["starts_at"].as_str(), first["dow"].as_i64()),
+            (Some("2027-03-02"), Some("10:00:00"), Some(2))
+        );
+        assert_eq!(a["events"].as_array().unwrap().iter().skip(1).map(|e| e["dow"].as_i64().unwrap()).collect::<Vec<_>>(), [5, 6, 7]);
+        assert!(a.get("notes").is_none() && a.get("undated").is_none() && !a.to_string().contains("민감"), "{a}");
+        let (st, t) = get(who, "/todos");
+        assert_eq!((st, list(&t, "tasks"), t["total"].as_i64()), (200, vec![plain, later, inbox], Some(3)), "{t}");
+        assert_eq!(t["tasks"][2], json!({"id": inbox, "title": "책 반납", "status": "todo", "day": null, "project": null}));
+        assert!(!t.to_string().contains("비밀"), "{t}");
+    }
+    // read 토큰에는 가린 것이 그대로 보인다. 작업판 일과 끝낸·취소한 일은 누구에게도 todos 에 없다
+    let (_, a) = get(&read, week);
+    assert_eq!(
+        (list(&a, "events"), list(&a, "tasks")),
+        (vec![meeting, e_hidden, e_secret, daily, daily, daily], vec![plain, t_hidden, t_secret, finished])
+    );
+    let (_, t) = get(&read, "/todos");
+    assert_eq!((list(&t, "tasks"), t["total"].as_i64()), (vec![plain, t_hidden, t_secret, later, inbox], Some(5)), "{t}");
+    assert_eq!(t["tasks"][2]["project"], "비밀 계획");
+
+    // 입력 검사. to 가 없으면 하루, 31일까지
+    let (st, day) = get(&remote, "/agenda?from=2027-03-02");
+    assert_eq!((st, day["to"].as_str(), list(&day, "events"), list(&day, "tasks")), (200, Some("2027-03-02"), vec![meeting], vec![plain]));
+    assert_eq!(get(&remote, "/agenda?from=2027-03-01&to=2027-03-31").0, 200);
+    // 빈 값(`to=`)은 질의 풀이가 없는 칸으로 본다(다른 경로와 같다). 하루로 답한다
+    assert_eq!(get(&remote, "/agenda?from=2027-03-02&to=").1["to"], "2027-03-02");
+    for bad in [
+        "/agenda",
+        "/agenda?to=2027-03-02",
+        "/agenda?from=2027-02-30",
+        "/agenda?from=2027-03-01&to=2027-02-30",
+        "/agenda?from=2027-03-02&to=2027-03-01",
+        "/agenda?from=2027-03-01&to=2027-04-01",
+        "/agenda?from=%EC%96%B4%EC%A0%9C",
+    ] {
+        for who in [&remote, &read] {
+            assert_eq!(get(who, bad).0, 400, "{bad}");
+        }
     }
 }

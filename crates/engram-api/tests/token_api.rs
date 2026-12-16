@@ -144,6 +144,8 @@ const GET_PATHS: &[&str] = &[
     "/today",
     "/day",
     "/period",
+    "/agenda",
+    "/todos",
     "/projects",
     "/project",
     "/days",

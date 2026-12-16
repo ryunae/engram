@@ -38,6 +38,7 @@ impl Door {
             &cli,
             format!(
                 "#!/bin/sh\necho \"$*\" >> \"{}\"\ncase \"$1\" in\n\
+                 agenda|todos) echo \"$1 줄\" ;;\n\
                  status) echo \"token=$ENGRAM_TOKEN config=$ENGRAM_CONFIG leak=${{LEAK:-none}}\" ;;\n\
                  search) echo \"http://10.0.0.1:8765 db_error\" >&2; echo half; exit 3 ;;\n\
                  get) awk 'BEGIN {{ for (i = 0; i < 100001; i++) printf \"가\" }}' ;;\nesac\n",
@@ -136,11 +137,11 @@ fn door_checks_in_order() {
 }
 
 #[test]
-fn three_tools_and_a_bare_child() {
+fn five_tools_and_a_bare_child() {
     let d = Door::start();
     let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).json();
     let tools = r["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["search", "get", "status"]);
+    assert_eq!(tools.iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["search", "get", "status", "agenda", "todos"]);
     assert!(tools.iter().all(|t| t["description"].as_str().unwrap().ends_with(NOTE)), "{tools:?}");
     // 원고 도구는 이 문에 없다
     let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ms_context", "arguments": {"id": 1}}}));
@@ -164,8 +165,18 @@ fn three_tools_and_a_bare_child() {
     let text = r["result"]["content"][0]["text"].as_str().unwrap();
     assert_eq!(text.strip_prefix(&format!("{NOTE}\n")).map(|t| (t.chars().count(), t.chars().all(|c| c == '가'))), Some((100_000, true)));
 
-    // 봇이 준 값은 `--` 뒤로만 간다
-    assert_eq!(d.spawned(), ["status", "search -- 강아지", "get --part 2 -- 3"]);
+    // 날짜 모양이 아니면 자식을 띄우지 않는다. 맞으면 자료 표시 줄이 붙는다
+    for bad in [json!({"from": "x"}), json!({"from": "2026-12-14", "to": "--help"}), json!({})] {
+        let r = d.tool("agenda", bad.clone());
+        assert_eq!(r["result"]["content"][0]["text"], "칸이 맞지 않아요", "{bad}");
+    }
+    let r = d.tool("agenda", json!({"from": "2026-12-14", "to": "2026-12-20"}));
+    assert_eq!(r["result"]["content"][0]["text"].as_str(), Some(format!("{NOTE}\nagenda 줄").as_str()));
+    let r = d.tool("todos", json!({}));
+    assert_eq!(r["result"]["content"][0]["text"].as_str(), Some(format!("{NOTE}\ntodos 줄").as_str()));
+
+    // 봇이 준 값은 `--` 뒤로만 간다. 날짜는 모양을 본 뒤라 `--to` 뒤에 놓여도 된다
+    assert_eq!(d.spawned(), ["status", "search -- 강아지", "get --part 2 -- 3", "agenda --to 2026-12-20 -- 2026-12-14", "todos"]);
 }
 
 #[test]

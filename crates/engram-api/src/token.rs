@@ -59,7 +59,7 @@ impl Who {
 }
 
 /// remote 토큰에 열리는 요청. GET 이고 경로가 글자 그대로 [`REMOTE_GETS`] 중 하나다. 그 밖은 모두 403 token_scope 다.
-/// 열린 세 경로의 거르기는 `http::serve` 가 경로마다 따로 부른다(`find_items` 의 hide, `item_remote`, `health_remote`).
+/// 열린 경로의 거르기는 `http::serve` 가 경로마다 따로 부른다(`find_items` 의 hide, `item_remote`, `health_remote`, `agenda`·`todos` 의 remote).
 pub fn remote_route(method: &str, path: &str) -> bool {
     method == "GET" && engram_core::module::REMOTE_GETS.contains(&path)
 }
@@ -188,14 +188,14 @@ mod tests {
         assert!(!allows(&s(&["ledger"]), "read"));
     }
 
-    /// remote 는 세 GET 경로만 열리고, 아무 범위도 품지 않고, 섞여 있어도 remote 다.
+    /// remote 는 다섯 GET 경로만 열리고, 아무 범위도 품지 않고, 섞여 있어도 remote 다.
     #[test]
     fn remote_is_narrow() {
         let who = |v: &[&str]| Who { actor: "bot".into(), scopes: v.iter().map(|x| (*x).to_owned()).collect() };
         for p in GET_PATHS {
-            assert_eq!(remote_route("GET", p), ["/find", "/item", "/health"].contains(p), "{p}");
+            assert_eq!(remote_route("GET", p), ["/find", "/item", "/health", "/agenda", "/todos"].contains(p), "{p}");
         }
-        for p in ["/find", "/item", "/health", "/capture"] {
+        for p in ["/find", "/item", "/health", "/agenda", "/todos", "/capture"] {
             assert!(!remote_route("POST", p) && !remote_route("PUT", p), "{p}");
         }
         assert!(!remote_route("GET", "/item/") && !remote_route("GET", "/find/x"));
@@ -228,6 +228,8 @@ mod tests {
         "/today",
         "/day",
         "/period",
+        "/agenda",
+        "/todos",
         "/projects",
         "/project",
         "/days",

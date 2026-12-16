@@ -52,6 +52,8 @@ const TOP: &[&str] = &[
     "search",
     "get",
     "status",
+    "agenda",
+    "todos",
     "purge",
     "purge-item",
     "clear-history",
@@ -338,6 +340,11 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             vec![id(), Arg::opt("--part").conv(int).help("긴 본문의 쪽(1부터), 없으면 1")],
         ),
         "status" => ("API, DB, 검색 모델 상태", vec![]),
+        "agenda" => (
+            "날짜 범위의 일정과 그 사이가 날짜인 할 일",
+            vec![Arg::pos("from").help("YYYY-MM-DD"), Arg::opt("--to").help("YYYY-MM-DD, 없으면 from 하루. 31일까지")],
+        ),
+        "todos" => ("안 끝난 할 일 전부(작업판 일은 뺀다)", vec![]),
         "purge" => (
             "원문 하나와 거기서 태어난 것 지우기(소유자만). 기본은 미리 보기, --apply 를 붙여야 지운다",
             vec![Arg::pos("document_id").conv(int).help("원문 번호(검색 줄의 원문 #)"), actor(), reason(), apply()],
@@ -973,6 +980,14 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
             get(format!("/item?{}", urlencode(&q)))
         }
         "status" => get("/health"),
+        "agenda" => {
+            let mut q = vec![("from".to_owned(), value_of(a, "from"))];
+            if a.has("to") {
+                q.push(("to".to_owned(), value_of(a, "to")));
+            }
+            get(format!("/agenda?{}", urlencode(&q)))
+        }
+        "todos" => get("/todos"),
         "purge" => post(
             "/purge",
             dict([

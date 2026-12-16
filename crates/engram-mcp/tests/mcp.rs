@@ -288,13 +288,13 @@ mod mcp {
     use super::*;
 
     #[test]
-    fn test_lists_exactly_five_read_tools() {
+    fn test_lists_exactly_seven_read_tools() {
         let m = M::new();
         let reply = m.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
         let tools = reply["result"]["tools"].as_array().unwrap();
         assert_eq!(
             tools.iter().map(|t| t["name"].clone()).collect::<Vec<_>>(),
-            [json!("search"), json!("get"), json!("status"), json!("ms_context"), json!("ms_findings")]
+            [json!("search"), json!("get"), json!("status"), json!("agenda"), json!("todos"), json!("ms_context"), json!("ms_findings")]
         );
         assert_eq!(
             tools[0]["inputSchema"],
@@ -309,7 +309,7 @@ mod mcp {
         );
         assert_eq!(tools[2]["inputSchema"], json!({"type": "object", "properties": {}, "required": [], "additionalProperties": false}));
         assert_eq!(
-            tools[3]["inputSchema"],
+            tools[5]["inputSchema"],
             json!({
             "type": "object",
             "properties": {"id": {"type": "integer"}, "job": {"type": "string", "enum": ["draft", "polish", "check", "digest"]}},
@@ -419,6 +419,15 @@ mod mcp {
             ("get", json!({"id": 12, "part": 2, "limit": 5})),
             ("search", json!({"q": "x", "part": 2})),
             ("status", json!({"part": 2})),
+            ("agenda", json!({})),
+            ("agenda", json!({"from": "x"})),
+            ("agenda", json!({"from": 20261214})),
+            ("agenda", json!({"from": "2026-12-14", "to": "--help"})),
+            ("agenda", json!({"from": "2026-12-14", "to": "2026-12-1"})),
+            ("agenda", json!({"from": "2026-12-14 "})),
+            ("agenda", json!({"to": "2026-12-14"})),
+            ("agenda", json!({"from": "2026-12-14", "limit": 5})),
+            ("todos", json!({"q": "x"})),
         ] {
             let reply = m.answer_by(&spy, &call(1, json!(name), arguments.clone())).unwrap();
             assert_eq!(reply["result"]["isError"], true, "{arguments}");
@@ -522,6 +531,7 @@ mod mcp {
             let mut ns = Ns::default();
             match name {
                 "search" => ns.set("q", EValue::str("강아지")),
+                "agenda" => ns.set("from", EValue::str("2026-12-14")),
                 "get" | "ms_context" | "ms_findings" => ns.set("id", EValue::int(12)),
                 _ => {}
             }
@@ -540,6 +550,8 @@ mod mcp {
         assert!(paths["search"].starts_with("/find?"));
         assert_eq!(paths["get"], "/item?id=12");
         assert_eq!(paths["status"], "/health");
+        assert_eq!(paths["agenda"], "/agenda?from=2026-12-14");
+        assert_eq!(paths["todos"], "/todos");
         assert_eq!(paths["ms_context"], "/ms/context?id=12");
         assert_eq!(paths["ms_findings"], "/ms/findings?id=12");
     }
@@ -574,11 +586,11 @@ mod stdio {
         assert_eq!(String::from_utf8(out).unwrap(), want.iter().map(|x| format!("{x}\n")).collect::<String>());
     }
 
-    /// 기대 바이트는 2026-11-07 에 찍어 둔 것에 ms_context(2026-11-25)를 더한 것이다. 모양은 `json.dumps(..., ensure_ascii=False)` 다.
+    /// 기대 바이트는 2026-11-07 에 찍어 둔 것에 ms_context(2026-11-25), agenda·todos(2026-12-16)를 더한 것이다. 모양은 `json.dumps(..., ensure_ascii=False)` 다.
     #[test]
     fn test_tool_list_bytes() {
         let m = M::new();
-        let want = r#"{"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "search", "description": "원문 글에 맞는 항목. engram-cli search 와 같은 결과", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"], "additionalProperties": false}}, {"name": "get", "description": "항목 하나의 지금 상태와 본문. id 는 search 줄의 id. 긴 본문은 쪽으로 나뉘고, 끝 줄이 알려주는 대로 part(1부터)로 다음 쪽을 연다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "part": {"type": "integer"}}, "required": ["id"], "additionalProperties": false}}, {"name": "status", "description": "API, DB, 쓰기, 의미 검색, 리랭커 상태", "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}, {"name": "ms_context", "description": "원고 글 하나의 봇 맥락 묶음. 작품 고정부, 아크 요약, 이은 시트, 직전 글, 관련 과거 대목, 이번 글을 글자 예산 안에서 준다. id 는 원고 글 id. job 은 draft(기본), polish, check, digest", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "job": {"type": "string", "enum": ["draft", "polish", "check", "digest"]}}, "required": ["id"], "additionalProperties": false}}, {"name": "ms_findings", "description": "원고 글 하나에 올라온 지적(설정 충돌, 시간 어긋남, 말투, 미회수 복선) 목록. id 는 원고 글 id. status 는 open, fixed, skipped 중 하나로 거른다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "status": {"type": "string", "enum": ["open", "fixed", "skipped"]}}, "required": ["id"], "additionalProperties": false}}]}}"#;
+        let want = r#"{"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "search", "description": "원문 글에 맞는 항목. engram-cli search 와 같은 결과", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"], "additionalProperties": false}}, {"name": "get", "description": "항목 하나의 지금 상태와 본문. id 는 search 줄의 id. 긴 본문은 쪽으로 나뉘고, 끝 줄이 알려주는 대로 part(1부터)로 다음 쪽을 연다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "part": {"type": "integer"}}, "required": ["id"], "additionalProperties": false}}, {"name": "status", "description": "API, DB, 쓰기, 의미 검색, 리랭커 상태", "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}, {"name": "agenda", "description": "날짜 범위의 일정(캘린더에서 온 것 포함)과 그 사이가 날짜인 할 일. from, to 는 YYYY-MM-DD, to 를 빼면 from 하루, 31일까지. 결과 첫 줄에 오늘 날짜가 있다", "inputSchema": {"type": "object", "properties": {"from": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "to": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}}, "required": ["from"], "additionalProperties": false}}, {"name": "todos", "description": "안 끝난 할 일 전부(밀린 것, 날짜 없는 것 포함). 개발 작업판 일은 없다", "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}, {"name": "ms_context", "description": "원고 글 하나의 봇 맥락 묶음. 작품 고정부, 아크 요약, 이은 시트, 직전 글, 관련 과거 대목, 이번 글을 글자 예산 안에서 준다. id 는 원고 글 id. job 은 draft(기본), polish, check, digest", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "job": {"type": "string", "enum": ["draft", "polish", "check", "digest"]}}, "required": ["id"], "additionalProperties": false}}, {"name": "ms_findings", "description": "원고 글 하나에 올라온 지적(설정 충돌, 시간 어긋남, 말투, 미회수 복선) 목록. id 는 원고 글 id. status 는 open, fixed, skipped 중 하나로 거른다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "status": {"type": "string", "enum": ["open", "fixed", "skipped"]}}, "required": ["id"], "additionalProperties": false}}]}}"#;
         let (_, out, _) = m.serve(&[pydumps(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))]);
         assert_eq!(String::from_utf8(out).unwrap(), format!("{want}\n"));
     }
@@ -653,6 +665,15 @@ mod stdio {
             ("get", json!({"id": 12, "part": 2, "limit": 5})),
             ("search", json!({"q": "x", "part": 2})),
             ("status", json!({"part": 2})),
+            ("agenda", json!({})),
+            ("agenda", json!({"from": "x"})),
+            ("agenda", json!({"from": 20261214})),
+            ("agenda", json!({"from": "2026-12-14", "to": "--help"})),
+            ("agenda", json!({"from": "2026-12-14", "to": "2026-12-1"})),
+            ("agenda", json!({"from": "2026-12-14 "})),
+            ("agenda", json!({"to": "2026-12-14"})),
+            ("agenda", json!({"from": "2026-12-14", "limit": 5})),
+            ("todos", json!({"q": "x"})),
             ("search", json!({"q": 5})),
             ("search", json!({})),
             ("get", json!([12])),
