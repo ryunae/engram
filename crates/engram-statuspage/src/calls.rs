@@ -280,7 +280,7 @@ fn run(name: &str, a: &Args<'_>) -> Result<Value, Fail> {
             let n = |i, name| Ok::<_, Stop>(a.int(i, name, 0)? as usize);
             let bots = matches!(a.of(4, "bots")?, Value::Null) || a.flag(4, "bots")?; // 기본값이 True 다
             // 일간의 확인할 것 줄(맨 위)과 둘러보기 줄(아래)을 이어서 준다
-            let top = pages::attention(d, n(3, "inbox_n")?, n(5, "review")?, n(6, "work_check")?)?;
+            let top = pages::attention(d, n(3, "inbox_n")?, n(5, "review")?, n(6, "work_check")?, "")?;
             Value::Str(top + &pages::fold_line(d, get(d, "board_tiles")?, a.text(1, "word")?, busy, bots)?)
         }
         "pages.project_task" => {

@@ -1494,7 +1494,7 @@ details.rowfix>.rb{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3);padding:v
 /* 받은 줄 함(노트 본문 아래). 받는 링크로 들어온 줄을 표에 넣기 전까지 여기에 둔다 */
 .inbox{margin:var(--sp-5) 0 var(--sp-4)}
 .inbox[hidden]{display:none}
-/* 오늘 화면 맨 위의 받은 줄 알림(2026-12-15): 칸이 아니라 글 한 줄. 긴 노트 이름은 줄을 바꾼다 */.gotline{margin:var(--sp-3) 0 0;font-size:var(--fs-s);overflow-wrap:anywhere}.gotline a{display:inline-flex;align-items:center;min-height:var(--ctl)}
+/* 오늘 화면 맨 위의 받은 줄 알림(2026-12-16): 확인할 것 줄의 칩. 긴 노트 이름은 말줄임 */.fold.attn a.got{min-width:0;max-width:min(100%,28em);gap:.3em}.fold.attn a.got span{overflow:hidden;text-overflow:ellipsis}
 .ibx{margin-top:var(--sp-3);padding:var(--sp-3);border:1px dashed var(--line-2);border-radius:var(--r-l);background:var(--bg-raised)}
 .ibx .ihead{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--sp-1) var(--sp-3);margin-bottom:var(--sp-2)}
 .ibx .ihead b{font-weight:600}

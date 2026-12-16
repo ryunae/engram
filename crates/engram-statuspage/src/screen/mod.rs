@@ -1005,7 +1005,7 @@ fn board_page(c: &Ctx<'_>, view: &str, day: Option<Date>) -> R<Out> {
             for card in DAY_CARDS.iter().filter(|x| ops.modules.is_on(x.module)) {
                 all.extend(jobs![card.key => move || or_on_api(get(card.api), Value::Null)]);
             }
-            // 받은 줄 알림 한 줄(`pages::got_line`). 못 읽으면 줄이 없을 뿐이다
+            // 받은 줄 알림 칩(`pages::got_chips`). 못 읽으면 줄이 없을 뿐이다
             all.extend(jobs!["shares" => move || or_on_api(get("/shares"), Value::Null)]);
             // 다시 보기 카드(`pages::again_card`). 못 읽으면 카드가 없을 뿐이다
             all.extend(jobs!["highlights" => move || or_on_api(get(&format!("/highlights?day={lo}")), Value::Null)]);

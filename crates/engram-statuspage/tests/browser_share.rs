@@ -764,22 +764,28 @@ fn today_line_goes_to_the_received_rows() {
         });
         p.call("Emulation.setTimezoneOverride", json!({"timezoneId": "Asia/Seoul"}));
         p.goto("https://engram.test/");
-        p.wait_shown(".gotline a");
+        p.wait_shown(".fold.attn a.got");
         let mut a = Asserts::default();
-        let look = p.eval(r#"(() => { const ls = [...document.querySelectorAll('.gotline a')], rs = ls.map(x => x.getBoundingClientRect());
+        let look = p.eval(r#"(() => { const ls = [...document.querySelectorAll('.fold.attn a.got')], rs = ls.map(x => x.getBoundingClientRect());
           return {over: document.documentElement.scrollWidth - innerWidth, inside: rs.every(r => r.left >= 0 && r.right <= innerWidth),
                   low: Math.min(...rs.map(r => Math.round(r.height))), text: ls.map(x => x.textContent.slice(0, 12)), href: ls.map(x => x.getAttribute('href')),
-                  tiles: document.querySelectorAll('.tiles').length, top: rs[0].top < document.querySelector('.grid').getBoundingClientRect().top}; })()"#);
+                  tiles: document.querySelectorAll('.tiles').length, pill: ls.every(x => getComputedStyle(x).backgroundColor !== 'rgba(0, 0, 0, 0)' && getComputedStyle(x).textDecorationLine === 'none'),
+                  one: rs.every(r => r.height < 60), cut: (s => s.scrollWidth > s.clientWidth)(ls[0].querySelector('span')), top: rs[0].top < document.querySelector('.grid').getBoundingClientRect().top}; })()"#);
         a.eq(json!([look["over"], look["inside"]]), json!([0, true]), format!("{at}: 긴 노트 이름에도 가로로 넘치지 않는다"));
-        a.eq(look["text"].clone(), json!(["받은 줄 2개 | 이름", "의견 1개 | 의견만"]), format!("{at}: 노트마다 글 한 줄"));
+        a.eq(look["text"].clone(), json!(["받은 줄 2 | 이름이", "의견 1 | 의견만"]), format!("{at}: 노트마다 칩 하나"));
         a.eq(look["href"].clone(), json!(["/item/42#inbox", "/item/43#inbox"]), format!("{at}: 그 노트의 받은 줄로"));
-        a.eq(json!([look["tiles"], look["top"]]), json!([0, true]), format!("{at}: 숫자 칸이 아니라 목록 위의 글 한 줄"));
+        a.eq(json!([look["tiles"], look["top"]]), json!([0, true]), format!("{at}: 숫자 칸이 아니라 목록 위의 칩 줄"));
+        a.eq(
+            json!([look["pill"], look["one"], look["cut"]]),
+            json!([true, true, true]),
+            format!("{at}: 밑줄 글이 아니라 칩이고, 긴 이름은 한 줄에서 말줄임"),
+        );
         if touch {
             a.ok(look["low"].as_i64().unwrap() >= 44, format!("{at}: 누르는 곳 44px 이상: {}", look["low"]));
         }
-        shot(&mut p, &format!("gotline-{at}"));
-        p.eval("document.querySelector('.gotline a').scrollIntoView({block: 'center'})");
-        p.click(".gotline a");
+        shot(&mut p, &format!("gotchip-{at}"));
+        p.eval("document.querySelector('.fold.attn a.got').scrollIntoView({block: 'center'})");
+        p.click(".fold.attn a.got");
         p.wait_shown(".inbox .ibx");
         p.wait_for(
             "(() => { const r = document.querySelector('.inbox').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; })()",
@@ -787,7 +793,7 @@ fn today_line_goes_to_the_received_rows() {
         let there =
             p.eval("({path: location.pathname + location.hash, over: document.documentElement.scrollWidth - innerWidth, y: scrollY > 0})");
         a.eq(there, json!({"path": "/item/42#inbox", "over": 0, "y": true}), format!("{at}: 긴 글 아래의 받은 줄 함까지 내려간다"));
-        shot(&mut p, &format!("gotline-{at}-inbox"));
+        shot(&mut p, &format!("gotchip-{at}-inbox"));
         a.check(&mut c, format!("받은 줄 알림 {at}"));
     }
 }
