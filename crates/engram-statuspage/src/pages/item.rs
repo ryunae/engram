@@ -229,7 +229,8 @@ pub fn unlock_button(item_id: &Value) -> R<String> {
 fn journal_li(it: &Value, owner: &Value) -> R<String> {
     let stamp = at(it, "occurred_at")?;
     let name = who_of(it, "created_by", "said_by", owner)?;
-    Ok(format!("<li>{} | {} {} | {}</li>", item_a(it)?, md10(stamp)?, cli::hm(stamp)?, e(s_of(&name)?)))
+    let when = format!("{} {}", md10(stamp)?, cli::hm(stamp)?);
+    Ok(format!(r#"<li class="wrow">{}{}</li>"#, item_a(it)?, wmeta(&[&when, s_of(&name)?])))
 }
 
 /// 할 일·프로젝트 페이지의 「작업일지 남기기」. 첫 줄이 제목, ⌘Enter(Ctrl+Enter)로 남긴다.

@@ -734,7 +734,14 @@ pub fn note_li(it: &Value, owner: &Value, when: Option<String>) -> R<String> {
         meta.push(s_of(t)?.to_owned());
     }
     let body = if truthy(at(it, "body")?) { format!(r#"<div class="md">{}</div>"#, render_cut(it)?) } else { String::new() };
-    Ok(format!(r#"<li>{} <span class="m">{}</span>{body}</li>"#, item_a(it)?, e(&meta.join(" | "))))
+    let meta: Vec<&str> = meta.iter().map(String::as_str).collect();
+    Ok(format!(r#"<li class="wrow">{}{}{body}</li>"#, item_a(it)?, wmeta(&meta)))
+}
+
+/// 줄 오른쪽의 흐린 글(날짜, 담당, 태그). 세로줄로 이은 글(「나 | mybot이 넣음」)도 칸으로 나눈다. `.wrow` 줄 안에서 쓴다.
+fn wmeta(parts: &[&str]) -> String {
+    let spans: String = parts.iter().flat_map(|p| p.split(" | ")).map(|p| format!("<span>{}</span>", e(p))).collect();
+    format!(r#"<span class="wmeta">{spans}</span>"#)
 }
 
 fn listed<T>(rows: &[T], li: impl Fn(&T) -> R<String>, empty: &str) -> R<String> {

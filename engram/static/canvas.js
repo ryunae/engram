@@ -34,9 +34,11 @@ const isLate=c=>openTask(c)&&!!c.day&&c.day<TODAY;
 const kindName=c=>c.kind==="task"?(c.status==="done"?"완료한 일":"할 일"):(c.tags&&c.tags[0])||"노트";
 const homeName=id=>id===ROOT?D.board.root.name:kid(id)?kid(id).name:"";
 const rid=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");
-const counts=p=>[p.open&&"할 일 "+p.open,p.notes&&"노트 "+p.notes,p.done&&"완료 "+p.done].filter(Boolean).join(" | ");
-const kidCounts=k=>["할 일 "+(k.open||0),k.notes&&"노트 "+k.notes,k.done&&"완료 "+k.done].filter(Boolean).join(" | ");
-const kidLead=k=>[k.stage,k.due&&"마감 "+short(k.due)].filter(Boolean).join(" | ");
+// 딸린 글은 세로줄로 잇지 않고 칸마다 따로 둔다. 사이는 canvas.css 가 띄운다.
+const bits=a=>a.filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join("");
+const counts=p=>bits([p.open&&"할 일 "+p.open,p.notes&&"노트 "+p.notes,p.done&&"완료 "+p.done]);
+const kidCounts=k=>bits(["할 일 "+(k.open||0),k.notes&&"노트 "+k.notes,k.done&&"완료 "+k.done]);
+const kidLead=k=>bits([k.stage,k.due&&"마감 "+short(k.due)]);
 
 async function post(body){
  let r;
@@ -67,12 +69,9 @@ const toProject=(id,kind,version,pid)=>post({op:kind==="task"?"set":"iset",id,ve
 const onArea=pid=>pid===ROOT&&D.board.root.subkind==="area";   // 영역은 사는 곳이 아니라 붙이는 것이다
 const lives=c=>c.lives===undefined?c.project_id:c.lives;
 const homes=()=>D.places.filter(p=>p.subkind!=="area");
-// 카드 위 줄은 종류와 날짜, 막힘과 기한 지남이다.
-const cardTop=c=>{
- const base=kindName(c)+(c.day?" | "+short(c.day):"")+(c.lives_name?" | "+c.lives_name:"");
- const extra=[isBlocked(c)&&"막힘",isLate(c)&&"기한 지남"].filter(Boolean);
- return [base,...extra].filter(Boolean).join(" | ");
-};
+// 카드 위 줄: 상태 칩(막힘, 기한 지남), 종류, 사는 곳 칩, 오른쪽 끝에 날짜.
+const cardTop=c=>(isBlocked(c)?'<span class="state blocked">막힘</span>':"")+(isLate(c)?'<span class="state">기한 지남</span>':"")+`<span>${esc(kindName(c))}</span>`
+ +(c.lives_name?`<span class="pj">${esc(c.lives_name)}</span>`:"")+(c.day?`<span class="d">${esc(short(c.day))}</span>`:"");
 function run(msg,work,inverse){
  chain=chain.then(async()=>{
   try{
@@ -279,8 +278,8 @@ function zoomAt(px,py,nk){touched=true;nk=Math.min(ZMAX,Math.max(ZMIN,nk));V.x=p
 function node(key,make){let n=pool.get(key);if(!n){n=make();pool.set(key,n);world.append(n)}n.dataset.live="1";return n}
 const div=(k,v)=>()=>{const d=document.createElement("div");d.dataset[k]=v;return d};
 function headHtml(s){
- const lead=s.lead?`<span class="lead">${esc(s.lead)}</span>`:"";
- const counts=s.counts?`<small>${esc(s.counts)}</small>`:"";
+ const lead=s.lead?`<span class="lead">${s.lead}</span>`:"";
+ const counts=s.counts?`<small>${s.counts}</small>`:"";
  const more=s.more?`<a class="more" href="/project/${s.project}">외 ${s.more}개</a>`:"";
  const fold=s.old?`<button type="button" class="cvfold" data-done-of="${s.key}" aria-expanded="${DONE_OPEN.has(s.key)}">완료한 것 ${s.old} ${DONE_OPEN.has(s.key)?'<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg>':'<svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg>'}</button>`:"";
  return `<div class="head${s.lead?" meta":""}"><b>${esc(s.title)}</b>${lead}${counts}${more}${fold}</div>`;
@@ -305,7 +304,7 @@ function paintBoard(){
   n.tabIndex=0;n.setAttribute("role","button");n.setAttribute("aria-label",`${kindName(c)}: ${c.title}${isBlocked(c)?" 막힘":""}${isLate(c)?" 기한 지남":""}`);
   n.style.left=c.x+"px";n.style.top=c.y+"px";
   const chk=c.kind==="task"?`<button type="button" class="cvchk" data-check aria-pressed="${c.status==="done"}" aria-label="${c.status==="done"?"다시 열기":"완료"}"></button>`:"";
-  n.innerHTML=`${chk}<small>${esc(cardTop(c))}</small><b>${esc(c.title)}</b><i class="h t"></i><i class="h r"></i><i class="h b"></i><i class="h l"></i>`;
+  n.innerHTML=`${chk}<small>${cardTop(c)}</small><b>${esc(c.title)}</b><i class="h t"></i><i class="h r"></i><i class="h b"></i><i class="h l"></i>`;
  }
  for(const[k,n]of pool){if(n.dataset.live)delete n.dataset.live;else{n.remove();pool.delete(k)}}
  route();drawArrows();
@@ -335,7 +334,7 @@ const rowHtml=r=>`<div class="row${sel&&sel.t==="card"&&sel.id===r.id?" on":""}"
 function paintLib(){
  const term=q("#cvq").value.trim();
  const hit=term?homes().filter(p=>p.id!==ROOT&&!kid(p.id)&&p.name.includes(term)).slice(0,8):[];
- q("#cvrows").innerHTML=`<h2>인박스 | 할 일 ${D.inbox.length}</h2>${D.inbox.map(rowHtml).join("")||'<p class="hint">비었어요.</p>'}<div class="gap"></div><h2>프로젝트 없는 작업일지 ${D.logs.length}</h2>${D.logs.map(rowHtml).join("")||'<p class="hint">비었어요.</p>'}`;
+ q("#cvrows").innerHTML=`<h2>인박스 할 일 ${D.inbox.length}</h2>${D.inbox.map(rowHtml).join("")||'<p class="hint">비었어요.</p>'}<div class="gap"></div><h2>프로젝트 없는 작업일지 ${D.logs.length}</h2>${D.logs.map(rowHtml).join("")||'<p class="hint">비었어요.</p>'}`;
  q("#cvfound").innerHTML=hit.map(p=>`<div class="row" data-pull="${p.id}" data-title="${esc(p.name)}"><i class="project"></i><div><b>${esc(p.name)}</b><small>끌어서 여기 하위로 넣기</small></div></div>`).join("")+found.filter(r=>!card(r.id)).map(rowHtml).join("");
  q("#cvnames").innerHTML=homes().map(p=>`<option value="${esc(p.name)}">`).join("");
 }
@@ -348,12 +347,12 @@ function paintSide(){
  if(sel.t==="link"){
   const l=D.board.links.find(x=>x.id===sel.id);if(!l){sel=null;return paintSide()}
   const title=v=>kid(v)?kid(v).name:card(v)?card(v).title:"";
-  pane.innerHTML=`<div class="ph">연결 | ${esc(l.label)}</div><h3>${esc(title(l.from))}</h3><p class="hint"><svg class="i" aria-hidden="true"><use href="#i-arrow-down"/></svg></p><h3>${esc(title(l.to))}</h3>${l.kind==="mention"?'<p class="hint">본문에 쓴 언급이라 본문을 수정하면 사라져요.</p>':'<div class="btns"><button type="button" data-do="cutsel">연결 끊기</button></div>'}`;return;
+  pane.innerHTML=`<div class="ph">${bits(["연결",l.label])}</div><h3>${esc(title(l.from))}</h3><p class="hint"><svg class="i" aria-hidden="true"><use href="#i-arrow-down"/></svg></p><h3>${esc(title(l.to))}</h3>${l.kind==="mention"?'<p class="hint">본문에 쓴 언급이라 본문을 수정하면 사라져요.</p>':'<div class="btns"><button type="button" data-do="cutsel">연결 끊기</button></div>'}`;return;
  }
  if(sel.t==="sec"){
   const k=kid(sel.id);if(!k){sel=null;return paintSide()}
   const mine=D.board.cards.filter(c=>c.project_id===k.id);
-  pane.innerHTML=`<div class="ph">${esc(k.stage||"")}${k.due?" | 마감 "+short(k.due):""}</div><h3>${esc(k.name)}</h3>${mine.map(c=>`<div class="lk"><i class="${c.status==="done"?"done":c.kind}"></i><a data-open="${c.id}">${esc(c.title)}</a></div>`).join("")||'<p class="hint">아직 아무것도 없어요.</p>'}
+  pane.innerHTML=`<div class="ph">${kidLead(k)}</div><h3>${esc(k.name)}</h3>${mine.map(c=>`<div class="lk"><i class="${c.status==="done"?"done":c.kind}"></i><a data-open="${c.id}">${esc(c.title)}</a></div>`).join("")||'<p class="hint">아직 아무것도 없어요.</p>'}
   <a class="solid" href="/canvas/${k.id}">이 프로젝트의 캔버스 열기 ></a><a class="solid" href="/project/${k.id}">프로젝트 페이지 열기 ></a><button type="button" class="solid" data-do="free">하위에서 빼기</button>`;return;
  }
  const c=card(sel.id);if(!c){sel=null;return paintSide()}
