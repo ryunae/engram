@@ -340,13 +340,162 @@ fn share_schema_is_closed_to_public() {
         .unwrap();
     assert_eq!(
         row,
-        "false|accept:false,close:false,comment_open:false,create:false,discard:false,form_create:false,form_create_for_type:false,image:true,inbox:false,list:false,refresh:false,revoke:false,snap:false,submit:true,view:true"
+        "false|accept:false,auto:false,auto_sync:false,close:false,comment_open:false,create:false,discard:false,form_create:false,form_create_for_type:false,image:true,inbox:false,list:false,refresh:false,revoke:false,snap:false,submit:true,view:true"
     );
     // 소유자 권한으로 도는 세 함수는 search_path 를 묶어 둔다
     let paths = db
         .scalar("select string_agg(array_to_string(proconfig, ' '), ',' order by proname) from pg_proc where pronamespace = 'share'::regnamespace and prosecdef")
         .unwrap();
     assert_eq!(paths, "search_path=pg_catalog, pg_temp,search_path=pg_catalog, pg_temp,search_path=pg_catalog, pg_temp");
+}
+
+/// 자동 반영(102). 켠 읽는 링크는 노트가 저장될 때마다(누가 저장하든) 사본이 따라 바뀐다. 기본은 끔이고 켜고 끄기는 소유자만 한다.
+/// 민감 태그·휴지통은 자동 반영을 끄고, 사본 뜨기가 실패해도 노트 저장은 된다.
+#[test]
+fn auto_links_follow_the_note() {
+    let db = TestDb::migrated("share_auto_api");
+    let c = Core::new(&db);
+    let tmp = Tmp::new("share_auto_api");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let me = make(&db, 1, "user", &["owner"]);
+    let dev = make(&db, 2, "mybot", &["read", "write"]);
+    let get = |path: &str, auth: &str| api.call("GET", path, None, &[("Authorization", auth)]);
+    let post = |path: &str, body: Value, auth: &str| api.call("POST", path, Some(&body), &[("Authorization", auth)]);
+    let img = |mime: &str, h: &str| {
+        c.call(&format!("select core.image_add('{host}', {}, 'user', '{mime}', '{h}')", c.epoch))["id"].as_i64().unwrap()
+    };
+    let (png, gif) = ("89504e470d0a1a0a0000000d49484452", "47494638396101000100800000ffffff");
+    let (a, b) = (img("image/png", png), img("image/gif", gif));
+    let ver = |id: i64| db.scalar(&format!("select version from core.items where id = {id}")).unwrap().parse::<i64>().unwrap();
+    // 봇(mybot)의 저장과 소유자(user)의 저장. 둘 다 반영된다
+    let save = |id: i64, changes: Value| c.update(id, ver(id), &changes);
+    let save_user = |id: i64, changes: Value| {
+        c.call(&format!(
+            "select core.update_item('{host}', {}, 'user', {id}, {}, '{}'::jsonb, null, null, null)",
+            c.epoch,
+            ver(id),
+            changes.to_string().replace('\'', "''")
+        ))
+    };
+    let row = |item: i64, link: &Value| {
+        get(&format!("/shares?item={item}"), &me).1.as_array().unwrap().iter().find(|r| r["id"] == *link).cloned().unwrap()
+    };
+    let xmin = |link: &Value| {
+        db.scalar(&format!("select string_agg(xmin::text, ',' order by n) from share.images where link_id = {link}")).unwrap()
+    };
+    let auto = |link: &Value, on: bool| post("/share/auto", json!({"id": link, "on": on}), &me);
+
+    let note = c.capture(&json!([{"kind": "note", "title": "따라갈 노트", "body": format!("첫째 ![](/img/{a}) 없는 ![](/img/99999)")}]), "n1")
+        ["items"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let l1 = post("/share", json!({"item": note}), &me).1;
+    let l2 = post("/share", json!({"item": note}), &me).1;
+    let (id1, t1, t2) = (l1["id"].clone(), l1["token"].as_str().unwrap().to_owned(), l2["token"].as_str().unwrap().to_owned());
+
+    // ── 기본은 끔: 노트를 고쳐도 사본은 그대로
+    save(note, json!({"body": format!("둘째 ![](/img/{a}) 없는 ![](/img/99999)")}));
+    assert!(view(&db, &t1)["body"].as_str().unwrap().starts_with("첫째"));
+    let r = row(note, &id1);
+    assert_eq!((r["auto"].as_bool(), r["stale"].as_bool()), (Some(false), Some(true)), "{r}");
+
+    // ── 켜기는 소유자만. 켜면 그 자리에서 지금 글이 된다
+    let (st, e) = post("/share/auto", json!({"id": id1, "on": true}), &dev);
+    assert_eq!((st, err(&e)), (403, Some("token_scope")));
+    assert_eq!(err(&post("/share/auto", json!({"id": id1, "on": true, "actor": "mybot"}), &me).1), Some("actor_mismatch"));
+    assert_eq!(post("/share/auto", json!({"id": id1}), &me).0, 400);
+    assert_eq!(post("/share/auto", json!({"id": id1, "on": 1}), &me).0, 400);
+    assert_eq!(auto(&json!(999999), true), (404, json!({"error": "not_found"})));
+    assert_eq!(db.scalar(&format!("select auto from share.links where id = {id1}")).unwrap(), "f");
+    assert_eq!(auto(&id1, true), (200, json!({"id": id1, "auto": true})));
+    assert!(view(&db, &t1)["body"].as_str().unwrap().starts_with("둘째"));
+
+    // ── 봇의 저장: 제목·본문이 따라간다. 그림 목록이 그대로면 그림 줄은 다시 쓰지 않고, 본문의 그림 주소는 늘 바꾼다(없는 그림 번호도)
+    let (x0, before) = (xmin(&id1), row(note, &id1));
+    save(note, json!({"title": "고친 제목", "body": format!("셋째 ![](/img/{a}) 없는 ![](/img/99999)")}));
+    let seen = view(&db, &t1);
+    assert_eq!(
+        (seen["title"].as_str(), seen["body"].as_str(), seen["images"].clone()),
+        (Some("고친 제목"), Some("셋째 ![](/share-img/1) 없는 ![](/share-img/2)"), json!([1]))
+    );
+    assert_eq!(xmin(&id1), x0, "그림 목록이 같으면 그림 사본을 다시 쓰지 않는다");
+    assert_eq!(image(&db, &t1, 1), png);
+    let r = row(note, &id1);
+    assert_eq!((r["auto"].as_bool(), r["stale"].as_bool()), (Some(true), Some(false)), "{r}");
+    assert!(r["token"] == before["token"] && r["expires_at"] == before["expires_at"] && r["refreshed_at"].is_string(), "{r}");
+    assert_eq!(r["views"].as_i64(), before["views"].as_i64().map(|n| n + 1), "열어 본 횟수는 저장으로 바뀌지 않는다(방금 한 번 열었다)");
+
+    // ── 소유자의 저장: 그림이 바뀌면 사본 그림도 새로 뜬다
+    save_user(note, json!({"body": format!("넷째 ![](/img/{b}) ![](/img/{a})")}));
+    let seen = view(&db, &t1);
+    assert_eq!((seen["body"].as_str(), seen["images"].clone()), (Some("넷째 ![](/share-img/1) ![](/share-img/2)"), json!([1, 2])));
+    assert_eq!((image(&db, &t1, 1), image(&db, &t1, 2)), (gif.to_owned(), png.to_owned()));
+    // 태그만 바꾼 저장도 사본의 판 번호를 맞춘다(「노트가 바뀜」이 뜨지 않는다)
+    save(note, json!({"tags": ["메모"]}));
+    assert_eq!(row(note, &id1)["stale"], false);
+
+    // ── 같은 노트의 켜지 않은 링크는 그대로
+    assert!(view(&db, &t2)["body"].as_str().unwrap().starts_with("첫째"));
+
+    // ── 의견 칸과 같이: 자동 반영 뒤에도 의견 칸이 남는다
+    assert_eq!(post("/share/comments", json!({"id": id1}), &me).0, 200);
+    save(note, json!({"body": "다섯째"}));
+    let seen = view(&db, &t1);
+    assert_eq!((seen["body"].as_str(), seen["open"].as_bool(), seen["fields"].is_array()), (Some("다섯째"), Some(true), true), "{seen}");
+
+    // ── 102 전에 뜬 사본(src 없음): 본문에서 그림이 다 빠지면 다시 내보낼 때 옛 그림 사본도 지워진다
+    let id2 = l2["id"].clone();
+    db.scalar(&format!("update share.images set src = null where link_id = {id2}")).unwrap();
+    assert_eq!(db.scalar(&format!("select count(*) from share.images where link_id = {id2} and src is null")).unwrap(), "1");
+    assert_eq!(post("/share/refresh", json!({"id": id2}), &me).1["images"], 0);
+    assert_eq!((view(&db, &t2)["images"].clone(), image(&db, &t2, 1)), (json!([]), String::new()));
+
+    // ── 사본 뜨기가 실패해도(그림 51장) 노트 저장은 된다. 사본은 옛 글, 다음 저장에 다시 따라온다
+    let many = (1001..=1051).map(|n| format!("![](/img/{n})")).collect::<Vec<_>>().join(" ");
+    let out = save(note, json!({"body": many}));
+    assert_eq!(out["item"]["body"], many, "{out}");
+    assert_eq!(view(&db, &t1)["body"], "다섯째");
+    let r = row(note, &id1);
+    assert_eq!((r["auto"].as_bool(), r["stale"].as_bool()), (Some(true), Some(true)), "{r}");
+    assert_eq!(err(&post("/share/refresh", json!({"id": id1}), &me).1), Some("share_too_many_images"));
+    save(note, json!({"body": "여섯째"}));
+    assert_eq!((view(&db, &t1)["body"].as_str(), row(note, &id1)["stale"].as_bool()), (Some("여섯째"), Some(false)));
+
+    // ── 끄면 다음 저장은 안 나간다. 다시 켜면 바로 나간다
+    assert_eq!(auto(&id1, false), (200, json!({"id": id1, "auto": false})));
+    save(note, json!({"body": "일곱째"}));
+    assert_eq!(view(&db, &t1)["body"], "여섯째");
+    assert_eq!(auto(&id1, true).0, 200);
+    assert_eq!(view(&db, &t1)["body"], "일곱째");
+
+    // ── 민감 태그: 붙인 저장부터 안 나가고 자동 반영이 꺼진다. 민감 노트에는 못 켠다. 태그를 떼도 저절로 다시 켜지지 않는다
+    save(note, json!({"tags": ["민감"], "body": "숨길 글"}));
+    assert_eq!(view(&db, &t1)["body"], "일곱째");
+    assert_eq!(row(note, &id1)["auto"], false);
+    assert_eq!(err(&auto(&id1, true).1), Some("share_sensitive"));
+    save(note, json!({"tags": [], "body": "여덟째"}));
+    assert_eq!((view(&db, &t1)["body"].as_str(), row(note, &id1)["auto"].as_bool()), (Some("일곱째"), Some(false)));
+    assert_eq!(auto(&id1, true).0, 200);
+    assert_eq!(view(&db, &t1)["body"], "여덟째");
+
+    // ── 휴지통: 보내면 자동 반영이 꺼지고 링크 글은 마지막 사본 그대로. 휴지통 노트에는 못 켠다
+    save(note, json!({"status": "cancelled"}));
+    assert_eq!((view(&db, &t1)["body"].as_str(), row(note, &id1)["auto"].as_bool()), (Some("여덟째"), Some(false)));
+    assert_eq!(auto(&id1, true), (404, json!({"error": "not_found"})));
+
+    // ── 받는 링크와 끝난 링크에는 못 켠다(원고 글은 링크를 못 만들고, 노트의 틀은 나중에 바뀌지 않는다)
+    let other = c.capture(&json!([{"kind": "note", "title": "둘째 노트", "body": "글"}]), "n2")["items"][0]["id"].as_i64().unwrap();
+    let form = post("/share/form", json!({"item": other, "fields": [{"name": "이름", "format": "text"}]}), &me).1;
+    assert_eq!(auto(&form["id"], true), (404, json!({"error": "not_found"})));
+    let old = post("/share", json!({"item": other}), &me).1;
+    db.scalar(&format!(
+        "update share.links set created_at = now() - interval '9 days', expires_at = now() - interval '1 day' where id = {}",
+        old["id"]
+    ))
+    .unwrap();
+    assert_eq!(auto(&old["id"], true), (404, json!({"error": "not_found"})));
 }
 
 /// 틀로 받는 링크(099). 질문은 틀의 칸에서 뜨고, 받은 줄은 `share.accept` 가 그 틀의 항목으로 만든다.

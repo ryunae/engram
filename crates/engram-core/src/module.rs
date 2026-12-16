@@ -434,7 +434,7 @@ mod tests {
 
     #[test]
     fn share_paths_are_owner_only() {
-        for p in ["/share", "/share/refresh", "/share/revoke", "/shares"] {
+        for p in ["/share", "/share/refresh", "/share/auto", "/share/revoke", "/shares"] {
             assert_eq!((write_scope(p), read_scope(p)), ("owner", "owner"), "{p}");
         }
         assert!(needs_token(write_scope("/share")));

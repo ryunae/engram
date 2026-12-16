@@ -842,10 +842,11 @@ document.addEventListener("engram:reloaded",lay);W.addEventListener("change",lay
 // 틀로 받기(2026-12-15): 받는 링크의 「받을 곳」을 틀로 고르면 질문이 그 틀의 칸이 되고(칸 줄 대신 질문 목록만 보인다), 받은 줄 함의 단추가 「항목으로 넣기」가 된다
 // 받은 줄 알림(2026-12-15): 오늘 화면의 한 줄(#inbox)로 왔으면 함을 그린 뒤 한 번만 그리로 내려간다(숨은 칸에는 브라우저가 못 간다)
 // 읽는 링크의 의견 칸(2026-12-15): 만들 때 「글 끝에 의견 칸 두기」를 고르거나 목록의 「의견 받기」로 켠다(op comments). 받은 의견은 받는 링크와 같은 함에 모이고 「의견 닫기」(op close)로 끈다
+// 자동 반영(2026-12-16): 읽는 링크 줄의 「자동 반영 켜기」·「끄기」(op auto). 켠 링크는 노트를 저장할 때마다 링크의 글이 따라 바뀐다. 확인창 없이 켠 뒤 한 줄로 알린다
 // CSV 내려받기(2026-12-15): 받은 줄 함의 「CSV 내려받기」는 고른 줄이 있으면 그 줄만, 없으면 노트 표의 줄(머리 줄이 칸 이름과 같은 첫 표, 「표에 넣기」가 넣는 그 표)과
 // 받은 줄 전부를 파일 하나로 낸다. 공유 칸 목록의 받는 링크 줄에도 같은 단추가 있다(함이 사라진 끝난 링크용). 화면에 이미 있는 글로만 만들고 서버에 새로 묻지 않는다(목록 단추만 op rows).
 // 엑셀이 한글을 읽게 UTF-8 BOM 을 붙이고, = + - @ 로 시작하는 칸은(앞에 빈칸·줄 바꿈·BOM 이 있어도) 앞에 ' 를 붙여 수식으로 돌지 않게 한다(숫자만 있는 칸은 그대로)
-(()=>{try{let told=null,went=0,got=new Map();const SAY={"view_only":"이 기기에서는 공유 링크를 다룰 수 없어요.","edit_off":"공유를 쓸 수 없는 설정이에요.","not_found":"공유할 수 있는 노트가 아니에요(원고 글이나 지운 노트는 안 돼요).","share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크를 끊어 주세요.","share_no_public":"바깥에서 여는 주소가 아직 설정되지 않아 링크를 만들 수 없어요. 설정이 끝나면 다시 열어 주세요.","share_too_many_images":"그림이 50장보다 많아 공유할 수 없어요.","bad_share_fields":"칸을 확인해 주세요. 이름은 서로 다르게 60자까지 적고 | 는 쓸 수 없어요. '고르기'에는 고를 것을 하나 넘게 적어 주세요.","share_type_unfit":"이 틀로는 받을 수 없어요. 칸이 19개를 넘거나, 칸 이름이 '제목'이거나, 꼭 채우는 칸이 다른 항목을 가리키는 틀이에요.","share_no_rows":"그 줄은 이미 넣었거나 버렸어요. 새로 고침해서 확인해 주세요.","version_conflict":"노트가 다른 곳에서 먼저 바뀌었어요. 새로 고침한 뒤 다시 눌러 주세요.","api_timeout":"응답이 늦어요. 목록을 다시 열어 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
+(()=>{try{let told=null,went=0,got=new Map();const SAY={"view_only":"이 기기에서는 공유 링크를 다룰 수 없어요.","edit_off":"공유를 쓸 수 없는 설정이에요.","not_found":"공유할 수 있는 노트가 아니에요(원고 글이나 지운 노트는 안 돼요).","share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크를 끊어 주세요.","share_no_public":"바깥에서 여는 주소가 아직 설정되지 않아 링크를 만들 수 없어요. 설정이 끝나면 다시 열어 주세요.","share_too_many_images":"그림이 50장보다 많아 공유할 수 없어요.","share_sensitive":"민감 태그가 붙은 노트는 자동 반영을 켤 수 없어요.","bad_share_fields":"칸을 확인해 주세요. 이름은 서로 다르게 60자까지 적고 | 는 쓸 수 없어요. '고르기'에는 고를 것을 하나 넘게 적어 주세요.","share_type_unfit":"이 틀로는 받을 수 없어요. 칸이 19개를 넘거나, 칸 이름이 '제목'이거나, 꼭 채우는 칸이 다른 항목을 가리키는 틀이에요.","share_no_rows":"그 줄은 이미 넣었거나 버렸어요. 새로 고침해서 확인해 주세요.","version_conflict":"노트가 다른 곳에서 먼저 바뀌었어요. 새로 고침한 뒤 다시 눌러 주세요.","api_timeout":"응답이 늦어요. 목록을 다시 열어 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
 H={"X-Engram-Edit":"1","Content-Type":"application/json"},
 FMT=[["text","글"],["longtext","긴 글"],["number","숫자"],["date","날짜"],["select","고르기"]],
 X='<svg class="i" aria-hidden="true"><use href="#i-x"/></svg>',
@@ -862,9 +863,9 @@ row=x=>{const li=el("li"),box=el("span","ib"),div=el("div"),acts=el("span","sact
  b=(cls,text)=>{const o=btn(cls,text);o.dataset.sid=x.id;return o},cut=b("bad scut","끊기");
  li.dataset.lv=x.expired?"stop":form&&x.closed_at?"warn":"ok";box.setAttribute("role","img");box.setAttribute("aria-label",x.expired?"끝남":form&&x.closed_at?"마감":"열림");
  box.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-link"/></svg>';
- div.append(el("b",0,(form?"받는 링크 | ":"")+(x.type?`틀 ${x.type} | `:"")+till(x)),el("small",0,`만든 때 ${when(x.created_at)}`+(x.refreshed_at?` | 다시 내보냄 ${when(x.refreshed_at)}`:"")+(x.images?` | 그림 ${x.images}장`:"")+` | ${+x.views||0}번 열림`+(form?` | ${x.received||0}줄 받음 | ${state(x)}`:(x.stale?" | 노트가 바뀜":"")+(cm?` | 의견 ${x.received||0}개 받음`+(x.closed_at?" | 의견 닫음":""):""))));
+ div.append(el("b",0,(form?"받는 링크 | ":"")+(x.type?`틀 ${x.type} | `:"")+till(x)),el("small",0,`만든 때 ${when(x.created_at)}`+(x.refreshed_at?` | 다시 내보냄 ${when(x.refreshed_at)}`:"")+(x.images?` | 그림 ${x.images}장`:"")+` | ${+x.views||0}번 열림`+(form?` | ${x.received||0}줄 받음 | ${state(x)}`:(x.auto?x.stale?" | 자동 반영 실패":" | 자동 반영":x.stale?" | 노트가 바뀜":"")+(cm?` | 의견 ${x.received||0}개 받음`+(x.closed_at?" | 의견 닫음":""):""))));
  // 다시 내보내기는 읽는 링크만 한다(받는 링크는 본문 사본이 없다). 마감은 받는 링크만
- if(!x.expired){if(x.url){const c=b("scopy","링크 복사");c.dataset.url=x.url;acts.append(c)}if(!form){acts.append(b("sre","다시 내보내기"));if(cm&&!x.closed_at){const c=b("sclose","의견 닫기");c.dataset.cm=1;acts.append(c)}else acts.append(b("scm","의견 받기"))}else if(!x.closed_at)acts.append(b("sclose","마감"))}
+ if(!x.expired){if(x.url){const c=b("scopy","링크 복사");c.dataset.url=x.url;acts.append(c)}if(!form){acts.append(b("sre","다시 내보내기"));const au=b("sauto",x.auto?"자동 반영 끄기":"자동 반영 켜기");if(x.auto)au.dataset.on=1;acts.append(au);if(cm&&!x.closed_at){const c=b("sclose","의견 닫기");c.dataset.cm=1;acts.append(c)}else acts.append(b("scm","의견 받기"))}else if(!x.closed_at)acts.append(b("sclose","마감"))}
  if(form)acts.append(b("scsv","CSV 내려받기"));
  if(x.pending)cut.dataset.pending=x.pending;acts.append(cut);li.append(box,div,acts);return li},
 list=async p=>{const ul=p.querySelector(".slist");const[code,j]=await call({op:"list",item:+p.dataset.item});
@@ -908,6 +909,8 @@ shut=async(p,btn,after)=>{if(!btn.dataset.cm&&!sure(btn,"한 번 더 누르면 �
  btn.disabled=true;const[code,j]=await call({op:"close",id:+btn.dataset.sid});
  if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}after()},
 recopy=(p,btn)=>{const got=p.querySelector(".sgot");got.querySelector("input").value=btn.dataset.url;got.hidden=false;return copy(got.querySelector("button.ccopy"))},
+auto=async(p,btn)=>{btn.disabled=true;const on=!btn.dataset.on,[code,j]=await call({op:"auto",id:+btn.dataset.sid,on});
+ if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}await list(p);say(p,on?"자동 반영을 켰어요. 고친 글이 바로 링크에 나가요.":"자동 반영을 껐어요. 링크는 지금 글 그대로 남아요.",true)},
 re=async(p,btn)=>{btn.disabled=true;const[code,j]=await call({op:"refresh",id:+btn.dataset.sid});
  if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}await list(p);say(p,"다시 내보냈어요. 같은 링크에 지금 노트가 보여요.",true)},
 copy=async btn=>{const inp=btn.closest(".copyrow")?.querySelector("input");if(!inp||!inp.value)return;let ok=false;
@@ -972,6 +975,7 @@ document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;
  const mk=t.closest("button.smake");if(mk)return make(p,mk);
  const ag=t.closest("button.scopy");if(ag)return recopy(p,ag);
  const sr=t.closest("button.sre");if(sr)return re(p,sr);
+ const sa=t.closest("button.sauto");if(sa)return auto(p,sa);
  const fa=t.closest("button.sfadd");if(fa){const ul=p.querySelector(".sflds");if(ul.children.length<20){const li=fld("");ul.append(li);li.querySelector("input").focus()}return}
  const fd=t.closest("button.sfdel");if(fd){fd.closest("li").remove();return}
  const cl=t.closest("button.sclose");if(cl)return shut(p,cl,()=>{say(p,cl.dataset.cm?"의견 칸을 닫았어요. 받은 의견은 그대로 있어요.":"마감했어요. 이 링크로는 더 받지 않아요.",true);list(p);load()});
