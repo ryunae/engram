@@ -2,7 +2,7 @@
 //!
 //! - 127.0.0.1 의 한 포트(설정 `[mcp] url`, `http://127.0.0.1:<포트>`)만 듣는다. 바깥에는 443 HTTPS 입구(터널, 리버스 프록시 등)를 앞에 둔다.
 //!   설정에 `[mcp]` 칸이 없으면 시작하지 않는다.
-//! - 도구는 search, get, status 셋뿐이다. 쓰기 도구는 없다. 같은 폴더의 `engram-cli` 를 띄우고, DB 에도 API 에도 직접 붙지 않는다.
+//! - 도구는 search, get, status, agenda, todos 다섯뿐이다. 쓰기 도구는 없다. 같은 폴더의 `engram-cli` 를 띄우고, DB 에도 API 에도 직접 붙지 않는다.
 //! - 받는 토큰은 하나다. `Authorization: Bearer egt_…` 의 sha256 이 설정 `[mcp] token_sha256` 과 같아야 한다(상수 시간 비교).
 //!   그 토큰은 `remote` 범위로 만든다(`engram-token --scope remote`). 다른 봇의 토큰이 새어 이 문으로 와도 401 이다.
 //!   API 가 끊김·만료·범위를 다시 보고, `remote` 범위에서 가릴 글을 거른다. 이 문은 글자만 나른다.

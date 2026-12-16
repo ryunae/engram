@@ -15,6 +15,8 @@ use crate::models::{KEYWORD_DOCS, cut_documents};
 use crate::value::{at, dict_of, eq, i128_of, into_dict, list_of, strings};
 
 const PERIOD_DAYS: i64 = 42;
+const AGENDA_DAYS: i64 = 31;
+const TODOS_TOP: usize = 500;
 const JOURNAL_TAG: &str = "작업일지";
 const SUBKINDS: [&str; 6] = ["project", "area", "client", "repo", "person", "place"];
 const STATUSES: [&str; 4] = ["todo", "blocked", "done", "cancelled"];
@@ -573,6 +575,85 @@ impl App {
         let mut view = into_dict(self.sj(&format!("select core.period_view({}::date, {}::date, 200)", lit_str(lo), lit_str(hi))).await?)?;
         self.area_names(&mut view, ["tasks", "undated"]).await?;
         Ok(Value::Dict(view))
+    }
+
+    /// 날짜 범위의 일정과 그 사이가 날짜인 할 일. 달력의 `core.period_view` 에서 두 목록만 꺼내고 줄마다 요일(`dow`, 1=월)을 붙인다.
+    /// 본문·원문은 싣지 않는다. `remote` 면 가릴 태그가 붙은 항목과, 가릴 태그가 붙은 프로젝트에 든 항목의 줄을 뺀다.
+    pub async fn agenda(&self, q: &Q, remote: bool) -> R {
+        let lo = need_date(q, "from")?;
+        let hi = if first(q, "to").is_some() { need_date(q, "to")? } else { lo };
+        let days = |s: &str| iso_date(s).map_or(0, ordinal);
+        if lo > hi || days(hi) - days(lo) >= AGENDA_DAYS {
+            return Err(bad(format!("from 은 to 보다 늦지 않고 기간은 {AGENDA_DAYS}일까지")));
+        }
+        let view = self.sj(&format!("select core.period_view({}::date, {}::date, 1)", lit_str(lo), lit_str(hi))).await?;
+        let within = |t: &Value| Ok::<_, Fail>(matches!(at(t, "day")?, Value::Str(d) if lo <= d.as_str() && d.as_str() <= hi));
+        let mut rows: Vec<(&str, Value)> = list_of(at(&view, "events")?)?.iter().map(|e| ("events", e.clone())).collect();
+        for t in list_of(at(&view, "tasks")?)? {
+            if within(t)? {
+                let mut keep = D::new();
+                for k in ["id", "title", "status", "day", "project"] {
+                    keep.insert(k.into(), at(t, k)?.clone());
+                }
+                rows.push(("tasks", Value::Dict(keep)));
+            }
+        }
+        if remote && !rows.is_empty() {
+            let ids = rows.iter().map(|(_, r)| Ok(i128_of(at(r, "id")?)?.to_string())).collect::<R<Vec<_>>>()?.join(", ");
+            let hide = hide_sql();
+            let hidden = self
+                .sj(&format!(
+                    "select coalesce(jsonb_agg(i.id), '[]') from core.items i left join core.items p on p.id = i.project_id \
+                     where i.id = any (array[{ids}]::bigint[]) and (i.tags && {hide} or coalesce(p.tags, '{{}}') && {hide})"
+                ))
+                .await?;
+            let hidden = list_of(&hidden)?.iter().map(i128_of).collect::<R<Vec<i128>>>()?;
+            let mut kept = Vec::with_capacity(rows.len());
+            for (k, r) in rows {
+                if !hidden.contains(&i128_of(at(&r, "id")?)?) {
+                    kept.push((k, r));
+                }
+            }
+            rows = kept;
+        }
+        let (mut events, mut tasks) = (Vec::new(), Vec::new());
+        for (k, r) in rows {
+            let mut r = into_dict(r)?;
+            // 여러 날 일정의 줄은 그 줄의 날(`on`)이, 나머지는 `day` 가 그 줄의 날짜다
+            let on = match r.get("on").or(r.get("day")) {
+                Some(Value::Str(d)) => iso_date(d).map(ordinal),
+                _ => None,
+            };
+            if let Some(n) = on {
+                r.insert("dow".into(), Value::int(((n - 1).rem_euclid(7) + 1).into()));
+            }
+            if k == "events" { &mut events } else { &mut tasks }.push(Value::Dict(r));
+        }
+        Ok(Value::dict([
+            ("from", at(&view, "from")?.clone()),
+            ("to", at(&view, "to")?.clone()),
+            ("today", at(&view, "today")?.clone()),
+            ("events", Value::List(events)),
+            ("tasks", Value::List(tasks)),
+        ]))
+    }
+
+    /// 안 끝난(todo·blocked) 할 일. 작업판 일(저장소나 담당 봇이 붙은 것)은 뺀다. 날짜 빠른 것부터, 날짜 없는 것은 뒤다.
+    /// `remote` 면 가릴 태그가 붙은 할 일과 가릴 태그가 붙은 프로젝트의 할 일을 빼고, `total` 도 뺀 뒤의 수다.
+    pub async fn todos(&self, remote: bool) -> R {
+        // 프로젝트가 없는 할 일은 p.tags 가 null 이다. coalesce 없이 견주면 그 줄이 사라진다
+        let hide =
+            if remote { format!(" and not (a.tags && {0}) and not (coalesce(p.tags, '{{}}') && {0})", hide_sql()) } else { String::new() };
+        self.sj(&format!(
+            "with t as materialized (\
+               select a.id, a.title, a.status, a.day, p.title as project \
+                 from core.state_at('infinity') a left join core.items p on p.id = a.project_id \
+                where a.kind = 'task' and a.status in ('todo', 'blocked') and not core.work_task(a.id){hide}) \
+             select jsonb_build_object('today', (now() at time zone core.tz())::date, 'total', (select count(*) from t), \
+               'tasks', (select coalesce(jsonb_agg(to_jsonb(x) order by x.day nulls last, x.id), '[]') \
+                           from (select * from t order by day nulls last, id limit {TODOS_TOP}) x))"
+        ))
+        .await
     }
 
     /// 틀 하나(`subkind`, 기본 project)의 목록. `subkinds=project,client,…` 로 여럿을 한 번에 물으면 `{틀: 목록}` 이다

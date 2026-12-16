@@ -521,6 +521,64 @@ pub fn home(it: &Value) -> R<Value> {
     Ok(if truthy(p) { p.clone() } else { get_or(it, "area")?.clone() })
 }
 
+/// 할 일 한 줄의 뒤쪽: 제목 | 상태 | 프로젝트 | #번호.
+fn todo_tail(it: &Value) -> R<String> {
+    let mut parts = vec![text(it, "title")?, status_word(s_of(at(it, "status")?)?).unwrap_or("?").to_owned()];
+    if truthy(at(it, "project")?) {
+        parts.push(text(it, "project")?);
+    }
+    parts.push(format!("#{}", text(it, "id")?));
+    Ok(parts.join(" | "))
+}
+
+/// `12/16 (수)`. 요일(`dow`, 1=월)은 API 가 붙인다.
+fn day_dow(it: &Value, key: &str) -> R<String> {
+    let dow = usize::try_from(num(at(it, "dow")?)? - 1).ok().and_then(|i| DAYS.get(i)).ok_or_else(|| crash("IndexError: dow"))?;
+    Ok(format!("{} ({dow})", md(at(it, key)?)?))
+}
+
+pub fn render_agenda(d: &Value) -> R<String> {
+    let (from, to) = (text(d, "from")?, text(d, "to")?);
+    let range = if from == to { from } else { format!("{from} ~ {to}") };
+    let mut out = vec![format!("## {range} (오늘 {})", text(d, "today")?)];
+    let (events, tasks) = (items(at(d, "events")?)?, items(at(d, "tasks")?)?);
+    out.push(if events.is_empty() { "일정 없음".to_owned() } else { format!("일정 {}개", events.len()) });
+    for e in events {
+        let on = if get_key(e, "on")?.is_some() { "on" } else { "day" };
+        let time = span(e)?;
+        let time = if time.is_empty() { "종일".to_owned() } else { time };
+        out.push(format!("- {} {time} | {}{} | #{}", day_dow(e, on)?, text(e, "title")?, span_tail(e)?, text(e, "id")?));
+    }
+    out.push(if tasks.is_empty() {
+        "이 날짜의 할 일 없음".to_owned()
+    } else {
+        format!("이 날짜의 할 일 {}개", tasks.len())
+    });
+    for t in tasks {
+        out.push(format!("- {} | {}", day_dow(t, "day")?, todo_tail(t)?));
+    }
+    Ok(out.join("\n"))
+}
+
+pub fn render_todos(d: &Value) -> R<String> {
+    let (tasks, total, today) = (items(at(d, "tasks")?)?, num(at(d, "total")?)?, text(d, "today")?);
+    if tasks.is_empty() {
+        return Ok(format!("## 안 끝난 할 일 없음 (오늘 {today})"));
+    }
+    let cut = if total > tasks.len() as i128 { format!(" 중 앞 {}개", tasks.len()) } else { String::new() };
+    let mut out = vec![format!("## 안 끝난 할 일 {total}개{cut} (오늘 {today})")];
+    for t in tasks {
+        let day = at(t, "day")?;
+        let when = match day {
+            Value::Str(s) if *s < today => format!("{} (밀림)", md(day)?),
+            Value::Str(_) => md(day)?,
+            _ => "날짜 없음".to_owned(),
+        };
+        out.push(format!("- {when} | {}", todo_tail(t)?));
+    }
+    Ok(out.join("\n"))
+}
+
 pub fn render_today(d: &Value, owner: &Value) -> R<String> {
     let mut out = vec![format!("## 오늘 할 일 ({})", md(at(d, "date")?)?)];
     let mut last: Option<Value> = None;
@@ -1331,6 +1389,8 @@ pub fn render(name: &str, d: &Value, a: &Ns, owner: &Value) -> R<String> {
         "find" | "search" => render_find(d)?,
         "get" => render_item(d, owner)?,
         "status" => render_status(d)?,
+        "agenda" => render_agenda(d)?,
+        "todos" => render_todos(d)?,
         "purge" => render_purge(d)?,
         "purge-item" => render_purge_item(d)?,
         "clear-history" => render_clear_history(d)?,

@@ -972,6 +972,46 @@ mod cli {
     }
 
     #[test]
+    fn test_agenda_and_todos() {
+        let w = W::new();
+        let week = json!({"from": "2026-12-14", "to": "2026-12-20", "today": "2026-12-16",
+            "events": [{"id": 123, "title": "주간 회의", "day": "2026-12-14", "starts_at": "10:00:00", "ends_at": "11:00:00", "dow": 1},
+                       {"id": 124, "title": "휴가", "day": "2026-12-15", "starts_at": null, "ends_at": null, "dow": 2},
+                       {"id": 125, "title": "출장", "day": "2026-12-18", "starts_at": "09:00:00", "ends_at": "18:00:00",
+                        "end_day": "2026-12-19", "on": "2026-12-19", "nth": 2, "of": 2, "dow": 6}],
+            "tasks": [{"id": 88, "title": "보고서 내기", "status": "todo", "day": "2026-12-16", "project": "시범", "dow": 3},
+                      {"id": 89, "title": "책 반납", "status": "done", "day": "2026-12-17", "project": null, "dow": 4}]});
+        w.route("GET", "/agenda?from=2026-12-14&to=2026-12-20", 200, week);
+        let want = "## 2026-12-14 ~ 2026-12-20 (오늘 2026-12-16)\n일정 3개\n- 12/14 (월) 10:00~11:00 | 주간 회의 | #123\n\
+                    - 12/15 (화) 종일 | 휴가 | #124\n- 12/19 (토) ~18:00 | 출장 (끝) | #125\n이 날짜의 할 일 2개\n\
+                    - 12/16 (수) | 보고서 내기 | 할 일 | 시범 | #88\n- 12/17 (목) | 책 반납 | 완료 | #89\n";
+        assert_eq!(w.cli(&["agenda", "--to", "2026-12-20", "--", "2026-12-14"]), (0, want.to_owned(), String::new()));
+        w.route(
+            "GET",
+            "/agenda?from=2026-12-16",
+            200,
+            json!({"from": "2026-12-16", "to": "2026-12-16", "today": "2026-12-16", "events": [], "tasks": []}),
+        );
+        assert_eq!(
+            w.cli(&["agenda", "2026-12-16"]),
+            (0, "## 2026-12-16 (오늘 2026-12-16)\n일정 없음\n이 날짜의 할 일 없음\n".to_owned(), String::new())
+        );
+
+        let tasks = json!([{"id": 70, "title": "세금 신고", "status": "todo", "day": "2026-12-10", "project": null},
+                           {"id": 88, "title": "보고서 내기", "status": "blocked", "day": "2026-12-18", "project": "시범"},
+                           {"id": 91, "title": "책 반납", "status": "todo", "day": null, "project": null}]);
+        w.route("GET", "/todos", 200, json!({"today": "2026-12-16", "total": 3, "tasks": tasks.clone()}));
+        let want = "## 안 끝난 할 일 3개 (오늘 2026-12-16)\n- 12/10 (밀림) | 세금 신고 | 할 일 | #70\n\
+                    - 12/18 | 보고서 내기 | 막힘 | 시범 | #88\n- 날짜 없음 | 책 반납 | 할 일 | #91\n";
+        assert_eq!(w.cli(&["todos"]), (0, want.to_owned(), String::new()));
+        // 잘린 목록은 머리 줄이 알린다
+        w.route("GET", "/todos", 200, json!({"today": "2026-12-16", "total": 700, "tasks": tasks}));
+        assert!(w.cli(&["todos"]).1.starts_with("## 안 끝난 할 일 700개 중 앞 3개 (오늘 2026-12-16)\n"));
+        w.route("GET", "/todos", 200, json!({"today": "2026-12-16", "total": 0, "tasks": []}));
+        assert_eq!(w.cli(&["todos"]), (0, "## 안 끝난 할 일 없음 (오늘 2026-12-16)\n".to_owned(), String::new()));
+    }
+
+    #[test]
     fn test_projects() {
         let w = W::new();
         w.route(
