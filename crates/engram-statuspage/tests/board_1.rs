@@ -386,17 +386,15 @@ fn board_test_task_rows_say_their_project() {
     ]);
     let undated = json!([{"id": 52, "title": "날짜 없는 프로젝트 일", "status": "todo", "project": "engram"}]);
     let task = card_of(&board_main(board().set(P27_PATH, with(&p27(), json!({"tasks": tasks, "undated": undated})))), "task");
-    let tag = r#" <span class="pj">리본스튜디오 &lt;프로토타입&gt; 테스트</span>"#;
-    // 남은 일은 프로젝트끼리 묶여 제목 아래에 서고, 줄에는 꼬리표가 없다. 묶음 제목은 상세 화면으로 간다
+    // 남은 일의 프로젝트 이름은 할 일 화면처럼 제목 뒤 칩이다. 줄 위 묶음 제목은 없고, 칩이 상세 화면으로 간다
     in_order(
         &task,
         &[
             "<span>인박스 일</span>",
-            r#"<li class="grp"><a href="/project/%EB%A6%AC%EB%B3%B8%EC%8A%A4%ED%8A%9C%EB%94%94%EC%98%A4%20%3C%ED%94%84%EB%A1%9C%ED%86%A0%ED%83%80%EC%9E%85%3E%20%ED%85%8C%EC%8A%A4%ED%8A%B8">리본스튜디오 &lt;프로토타입&gt; 테스트</a></li>"#,
-            "<span>양산점 수업 오류</span>",
+            r#"<span>양산점 수업 오류 <a class="pj" href="/project/%EB%A6%AC%EB%B3%B8%EC%8A%A4%ED%8A%9C%EB%94%94%EC%98%A4%20%3C%ED%94%84%EB%A1%9C%ED%86%A0%ED%83%80%EC%9E%85%3E%20%ED%85%8C%EC%8A%A4%ED%8A%B8">리본스튜디오 &lt;프로토타입&gt; 테스트</a></span>"#,
         ],
     );
-    hasnt(&task, tag);
+    hasnt(&task, r#"class="grp""#);
     hasnt(&task, "날짜 없는 프로젝트 일"); // 날짜 없는 일은 일간 목록에 안 나온다
     has(&task, r#"<span>끝낸 프로젝트 일 <span class="pj">engram</span></span>"#);
     let mut c = Calls::new();
@@ -424,23 +422,20 @@ fn board_test_day_tail_is_the_project_or_the_area() {
         .set("/projects?subkind=area", json!([sub(21, "아버지", "area"), sub(22, "2026", "area")]))
         .set(P27_PATH, with(&p27(), json!({"tasks": tasks, "undated": []})));
     let task = card_of(&board_main(routes), "task");
-    // 묶지 않는 일이 맨 위, 그 아래로 프로젝트 묶음과 영역 묶음
+    // 어디에도 안 속한 일이 맨 위, 그 아래로 같은 곳의 일끼리 모인다. 곳 이름은 줄마다 제목 뒤 칩이다
     in_order(
         &task,
         &[
             "<span>없는 일</span>",
-            r#"<li class="grp"><a href="/project/Engram">Engram</a></li>"#,
-            "<span>둘 다</span>",
-            "<span>같은 곳</span>",
-            r#"<li class="grp"><a href="/project/21">아버지</a></li>"#,
-            "<span>영역만</span>",
-            r#"<li class="grp"><a href="/project/13">2026</a></li>"#,
-            "<span>숫자 이름</span>",
+            r#"<span>둘 다 <a class="pj" href="/project/Engram">Engram</a></span>"#,
+            r#"<span>같은 곳 <a class="pj" href="/project/Engram">Engram</a></span>"#,
+            r#"<span>영역만 <a class="pj" href="/project/21">아버지</a></span>"#,
+            r#"<span>숫자 이름 <a class="pj" href="/project/13">2026</a></span>"#,
         ],
     );
-    assert_eq!(task.matches(r#"class="grp""#).count(), 3);
+    assert_eq!(task.matches(r#"class="pj""#).count(), 4);
+    hasnt(&task, r#"class="grp""#);
     hasnt(&task, "건강");
-    hasnt(&task, r#"class="pj""#);
     hasnt(&task, "프로젝트 없음");
     hasnt(&task, "grokbot");
     hasnt(&task, "devbot");

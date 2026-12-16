@@ -645,8 +645,16 @@ pub fn li(cls: &str, glyph: &str, title_html: &str, badge: &str, lead: &str, id:
 
 pub const NO_BADGE: &str = "<span></span>";
 
-pub fn bot_li(hm: &str, text: &str) -> String {
-    li("", "", &format!(r#"<span title="{text}">{text}</span>"#), NO_BADGE, &format!(r#"<span class="tm">{hm}</span>"#), None)
+/// 대시보드 「봇이 한 일」 한 줄: 한 일 칩, 제목(`title` 은 그려진 글), 오른쪽 흐린 봇과 시각.
+pub fn bot_li(act: &str, title: &str, who: &str, hm: &str) -> String {
+    format!(
+        r#"<li class="wrow one"><span class="state">{act}</span><span class="wt">{title}</span><span class="wmeta"><span>{who}</span><span>{hm}</span></span></li>"#
+    )
+}
+
+/// 링크가 없는 봇 줄 제목. 한 줄로 잘리므로 전체 글을 `title` 에 둔다.
+pub fn bot_text(text: &str) -> String {
+    format!(r#"<span title="{text}">{text}</span>"#)
 }
 
 pub fn task_li(cls: &str, glyph: &str, id: i64, title: &str, badge: &str) -> String {

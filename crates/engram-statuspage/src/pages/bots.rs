@@ -45,13 +45,19 @@ fn work_why(r: &Value) -> R<(String, String)> {
     Ok((state_chip(if is(stage, "done") { "증거 없음" } else { cli::stage_word(stage)? }), String::new()))
 }
 
-/// 작업 줄 하나. 개발 보드 줄과 같은 순서다: 상태 칩, 제목, 오른쪽 흐린 글(프로젝트, 봇, 남은 시간), 그 아래 흐린 사유 한 줄.
-/// 세로줄로 잇지 않고 칸마다 따로 둔다. `tail` 은 줄 끝 단추(잠금 풀기)다.
-fn work_row(chip: &str, title: &str, meta: &[&str], why: &str, tail: &str) -> String {
+/// 작업 줄 하나. 개발 보드 줄과 같은 순서다: 상태 칩, 제목, 제목 뒤 프로젝트 칩, 오른쪽 흐린 글(봇, 남은 시간), 그 아래 흐린 사유 한 줄.
+/// 세로줄로 잇지 않고 칸마다 따로 둔다. `tail` 은 줄 끝 단추(잠금 풀기)다. 인자는 모두 이스케이프를 마친 글이다.
+/// 사유는 한 줄로 잘리므로 글뿐이면 `title` 에 전체를 둔다(링크면 주소가 이미 보인다).
+pub(super) fn work_row(chip: &str, title: &str, project: &str, meta: &[&str], why: &str, tail: &str) -> String {
+    let pj = if project.is_empty() { String::new() } else { format!(r#" <span class="pj">{project}</span>"#) };
     let meta: String = meta.iter().filter(|m| !m.is_empty()).map(|m| format!("<span>{m}</span>")).collect();
     let meta = if meta.is_empty() { meta } else { format!(r#"<span class="wmeta">{meta}</span>"#) };
-    let why = if why.is_empty() { String::new() } else { format!(r#"<span class="wwhy">{why}</span>"#) };
-    format!(r#"<li class="wrow">{chip}{title}{meta}{tail}{why}</li>"#)
+    let why = match why {
+        "" => String::new(),
+        w if w.contains('<') => format!(r#"<span class="wwhy">{w}</span>"#),
+        w => format!(r#"<span class="wwhy" title="{w}">{w}</span>"#),
+    };
+    format!(r#"<li class="wrow">{chip}<span class="wt">{title}{pj}</span>{meta}{tail}{why}</li>"#)
 }
 
 /// 사용자가 정해야 풀리는 일(막힌 일 가운데 종류가 결정 대기)의 수. 오늘 화면 맨 위 칩이 이것만 센다.
@@ -76,12 +82,12 @@ pub fn work_cards(work: &Value) -> R<String> {
     }
     let live = |r: &Value| -> R<String> {
         let (who, project, left) = (es_or(at(r, "assignee")?)?, es_or(at(r, "project")?)?, e(&time_left(at(r, "until")?)?));
-        Ok(work_row(&state_chip(cli::stage_word(at(r, "stage")?)?), &work_title(r)?, &[&project, &who, &left], "", ""))
+        Ok(work_row(&state_chip(cli::stage_word(at(r, "stage")?)?), &work_title(r)?, &project, &[&who, &left], "", ""))
     };
     let wait = |r: &Value| -> R<String> {
         let ((chip, why), who, project) = (work_why(r)?, es_or(at(r, "assignee")?)?, es_or(at(r, "project")?)?);
         let unlock = if is(at(r, "stage")?, "expired") { unlock_button(at(r, "id")?)? } else { String::new() };
-        Ok(work_row(&chip, &work_title(r)?, &[&project, &who], &why, &unlock))
+        Ok(work_row(&chip, &work_title(r)?, &project, &[&who], &why, &unlock))
     };
     let (now, check) = (at(work, "now")?, at(work, "check")?);
     Ok(format!(

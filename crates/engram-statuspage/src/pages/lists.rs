@@ -126,7 +126,7 @@ pub fn inbox_rows(page: &Value, today: Date) -> R<Vec<String>> {
         .iter()
         .map(|it| {
             let badge = if is(at(it, "day")?, &iso) { mark("오늘까지") } else { day_mark(it)? };
-            task_row("open", it, &badge, true, false)
+            task_row("open", it, &badge, true, true)
         })
         .collect()
 }
