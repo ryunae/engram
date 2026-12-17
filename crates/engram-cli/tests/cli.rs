@@ -1614,6 +1614,21 @@ mod cli {
     }
 
     #[test]
+    fn test_drift() {
+        let w = W::new();
+        w.route(
+            "GET",
+            "/drift",
+            200,
+            json!({"days": 2, "old_knowledge": 3, "rows": [{"day": "2026-12-18", "fills": 4}, {"day": "2026-12-17", "fills": 0}]}),
+        );
+        let want = "## 지난 2일 조용한 변경\n30일 넘게 안 고친 지식 노트: 3개\n- 2026-12-18 | 칸 채우기가 본문 바꿈 4번\n- 2026-12-17 | 칸 채우기가 본문 바꿈 0번\n";
+        assert_eq!(w.cli(&["drift"]), (0, want.to_owned(), String::new()));
+        w.route("GET", "/drift?days=30", 200, json!({"days": 30, "old_knowledge": 0, "rows": []}));
+        assert_eq!(w.cli(&["drift", "--days", "30"]).0, 0);
+    }
+
+    #[test]
     fn test_rejects() {
         let w = W::new();
         w.route(

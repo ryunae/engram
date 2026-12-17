@@ -1,0 +1,65 @@
+//! 조용한 변경 띠(D-7674). API `/drift`(`ops.drift_days`) 답으로 낡은 지식 노트와 칸 채우기의 본문 변경을 본다.
+
+use engram_core::json::Value;
+
+use crate::v::get;
+
+/// 칸 채우기 띠: 오늘 본문을 바꾼 횟수가 이만큼 넘고, 앞 날들 가운데 값의 이 배수보다 많으면 띄운다.
+const FILL_MIN: i64 = 3;
+const FILL_RISE: i64 = 2;
+
+fn num(d: &Value, k: &str) -> Option<i64> {
+    match get(d, k) {
+        Ok(Value::Int(n)) => n.parse::<i64>().ok(),
+        _ => None,
+    }
+}
+
+/// 띠에 적을 줄. 답 모양이 다르면(옛 API) 아무것도 적지 않는다.
+pub fn alarms(d: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(n) = num(d, "old_knowledge").filter(|n| *n > 0) {
+        out.push(format!("30일 넘게 안 고친 지식 노트 {n}개"));
+    }
+    let Ok(Value::List(rows)) = get(d, "rows") else { return out };
+    let fills: Vec<i64> = rows.iter().filter_map(|r| num(r, "fills")).collect();
+    if let Some((&today, before)) = fills.split_first()
+        && !before.is_empty()
+    {
+        let mut base = before.to_vec();
+        base.sort_unstable();
+        let mid = base[base.len() / 2];
+        if today >= FILL_MIN && today > mid * FILL_RISE {
+            out.push(format!("칸 채우기가 본문을 자주 바꿈(오늘 {today}번, 평소 {mid}번)"));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engram_core::json;
+    use engram_testkit::json as j;
+
+    fn d(old: i64, fills: &[i64]) -> Value {
+        let rows: Vec<_> = fills.iter().map(|n| j!({"day": "d", "fills": n})).collect();
+        json::loads(&j!({"days": 8, "old_knowledge": old, "rows": rows}).to_string()).unwrap()
+    }
+
+    #[test]
+    fn old_notes_show_as_a_count_only() {
+        assert_eq!(alarms(&d(4, &[0, 0])), ["30일 넘게 안 고친 지식 노트 4개"]);
+        assert!(alarms(&d(0, &[0, 0])).is_empty(), "0 이면 안 보인다");
+    }
+
+    #[test]
+    fn fills_alarm_when_today_doubles_the_usual() {
+        assert_eq!(alarms(&d(0, &[7, 3, 2, 3, 4])), ["칸 채우기가 본문을 자주 바꿈(오늘 7번, 평소 3번)"]);
+        assert!(alarms(&d(0, &[6, 3, 2, 3, 4])).is_empty(), "두 배가 안 되면 안 띄운다");
+        assert!(alarms(&d(0, &[2, 0, 0, 0])).is_empty(), "적은 날은 안 띄운다");
+        assert_eq!(alarms(&d(0, &[3, 0, 0, 1])), ["칸 채우기가 본문을 자주 바꿈(오늘 3번, 평소 0번)"]);
+        assert!(alarms(&d(0, &[9])).is_empty(), "견줄 날이 없으면 안 띄운다");
+        assert!(alarms(&Value::Null).is_empty());
+    }
+}

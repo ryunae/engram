@@ -57,6 +57,7 @@ const TOP: &[&str] = &[
     "purge",
     "purge-item",
     "clear-history",
+    "drift",
     "tags",
     "tag",
     "purge-switch",
@@ -368,6 +369,10 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
                 reason(),
                 apply(),
             ],
+        ),
+        "drift" => (
+            "조용한 변경: 30일 넘게 안 고친 지식 노트 수, 칸 채우기가 본문을 바꾼 횟수(하루 한 줄)",
+            vec![Arg::opt("--days").conv(int).help("며칠 치(기본 7, 1~30)")],
         ),
         "tags" => ("태그 목록과 수, 합친 이름", vec![Arg::opt("--max").conv(int).help("이 횟수 이하로 쓴 태그만")]),
         "rejects" => {
@@ -1026,6 +1031,7 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
             body.insert("apply".to_owned(), a.get("apply").clone());
             post("/clear-history", body)
         }
+        "drift" => get(if a.on("days") { format!("/drift?days={}", value_of(a, "days")) } else { "/drift".to_owned() }),
         "tags" => get(if a.on("max") { format!("/tags?max={}", value_of(a, "max")) } else { "/tags".to_owned() }),
         "rejects" => get(if a.on("days") { format!("/rejects?days={}", value_of(a, "days")) } else { "/rejects".to_owned() }),
         "tag rename" => tag_request(a, "rename", Value::List(vec![a.get("old").clone()]), Some(a.get("new").clone())),

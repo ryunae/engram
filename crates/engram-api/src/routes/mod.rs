@@ -134,6 +134,7 @@ pub fn reads<'a>(a: &'a Arc<App>, path: &str, q: &'a Q) -> Option<Job<'a>> {
         "/type/items" => Box::pin(a.type_items(q)),
         "/daily" => Box::pin(a.daily_read(q)),
         "/routines" => Box::pin(a.routines(q)),
+        "/drift" => Box::pin(a.drift(q)),
         "/board" => Box::pin(a.board(q)),
         "/tags" => Box::pin(a.tags(q)),
         "/prefs" => Box::pin(a.prefs(q)),
