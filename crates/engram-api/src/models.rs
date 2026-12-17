@@ -21,6 +21,9 @@ const BUDGET_CHARS: usize = 20000;
 // 리랭커는 한 건씩 돌고 시간이 건수와 글 길이에 비례한다(40건·2,000자면 7초쯤). 후보 수는 그대로 두고 넘기는 글을 줄인다
 pub const KEYWORD_DOCS: usize = 40;
 const VECTOR_DOCS: usize = 20;
+/// 뜻 찾기 거리 하한. 코사인 거리(`<=>`, 0 같음 ~ 2 반대)가 이보다 먼 조각은 후보에서 뺀다.
+/// 없는 말·오타에 가까운 200개가 그대로 붙던 것을 막는다.
+const NEAR_MAX_DIST: f64 = 0.6;
 /// 리랭커에 넘기는 글의 길이. 낱말이 처음 나오는 곳의 `RANK_LEAD` 자 앞부터 자른다.
 const RANK_CHARS: usize = 600;
 const RANK_LEAD: usize = 150;
@@ -243,7 +246,8 @@ fn near_sql(vec: &str, only: Option<&str>) -> String {
          select document_id, chunk_no, (embedding <=> {vec}) as dist from search.embeddings \
          where model = {model}{docs} \
          order by embedding <=> {vec} limit 200), \
-         best as (select distinct on (document_id) document_id, chunk_no, dist from near order by document_id, dist, chunk_no), \
+         best as (select distinct on (document_id) document_id, chunk_no, dist from near \
+         where dist <= {NEAR_MAX_DIST} order by document_id, dist, chunk_no), \
          linked as (\
          select b.document_id, b.chunk_no, b.dist, i.id as item_id, i.title \
          from best b join core.items i on i.document_id = b.document_id{items} \
@@ -256,7 +260,8 @@ fn near_sql(vec: &str, only: Option<&str>) -> String {
          join core.items i on i.id = n.item_id \
          where n.model = {model}{only} and i.kind = 'note' and {live} \
          order by n.embedding <=> {vec} limit 200), \
-         best_n as (select distinct on (item_id) item_id, chunk_no, dist from near_n order by item_id, dist, chunk_no) \
+         best_n as (select distinct on (item_id) item_id, chunk_no, dist from near_n \
+         where dist <= {NEAR_MAX_DIST} order by item_id, dist, chunk_no) \
          select l.item_id, l.document_id, l.title, \
          substr(d.text, l.chunk_no * {CHUNK_CHARS} + 1, {CHUNK_CHARS}) as chunk_text, l.dist as score \
          from linked l join core.documents d on d.id = l.document_id \
