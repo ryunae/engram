@@ -76,7 +76,10 @@ fn share_server_serves_only_live_shares() {
     let r = get(port, &format!("/s/{TOKEN}"));
     let html = r.text();
     assert_eq!(r.status, 200, "{html}");
-    assert!(html.contains("<h1>공유 &lt;노트&gt;</h1>") && html.contains("까지 열리는 링크예요"), "{html}");
+    assert!(html.contains("<h1>공유 &lt;노트&gt;</h1>"), "{html}");
+    // 글 끝의 한 줄: 「12/17 06:40 고침 | 12/24까지 열림」. 고친 때는 사본이 뜬 노트 판이 저장된 때(DB 가 준다)
+    let end = html.split_once("</article><p class=\"until end\">").map(|(_, t)| t.split_once("</p>").map_or("", |(l, _)| l)).unwrap_or("");
+    assert!(end.contains(" 고침 | ") && end.ends_with("까지 열림") && end.contains(':'), "{end:?}: {html}");
     assert!(html.contains(&format!("<img src=\"/s/{TOKEN}/img/1\" alt=\"그림\"")), "{html}");
     assert!(html.contains("다른 노트") && html.contains("파일") && html.contains("<table>"), "{html}");
     // 이 서버 안 주소 링크는 모양 파일 하나뿐이다(첨부·다른 노트 링크는 글자만)
@@ -273,7 +276,8 @@ const PAGE_LOOK: &str = r#"(() => {
     lead: r(q('.lead')).top >= r(q('h1')).bottom && r(q('.lead')).bottom <= r(q('.md')).top,
     lanes: rows(all('.bx-lane')), gallery_img: r(q('.bx-gallery li img')).width > 50,
     thead: getComputedStyle(q('.md thead')).display, tds: rows(all('.md table tr:nth-child(1) td')),
-    label: getComputedStyle(td, '::before').content, until: getComputedStyle(q('.until')).display};
+    label: getComputedStyle(td, '::before').content, until: getComputedStyle(q('.until')).display,
+    end: r(q('.until')).top >= r(q('.md')).bottom, links: all('.md a').map(a => a.target + ' ' + a.textContent)};
 })()"#;
 
 /// 공유 화면(진짜 engram-share 가 그린 것)을 브라우저로 연다. 커버와 한 줄 소개, 보드와 카드로 보는 표,
@@ -291,7 +295,8 @@ fn share_page_shows_cover_lead_table_views_and_print() {
     let body = format!(
         "{pic}\n\n> 올해 메뉴를 한 장에 모았어요\n\n> [!board] 상태\n> | 할 일 | 상태 |\n> |---|---|\n> | 견적서 보내기 | 할 일 |\n> | 시안 확인 | 진행 |\n> | 킥오프 | 완료 |\n\n\
          > [!gallery]\n> | 사진 | 이름 | 값 |\n> |---|---|---|\n> | {pic} | 라떼 | 5,000 |\n> |  | 아메리카노 | 4,500 |\n\n\
-         | 이름 | 참석 | 한마디 |\n|---|---|---|\n| 홍길동 | 참석 | 조금 늦을 수 있어요. 길게 쓰면 이 칸 안에서 줄이 바뀌어요 |\n| 이두리 | 불참 |  |"
+         | 이름 | 참석 | 한마디 |\n|---|---|---|\n| 홍길동 | 참석 | 조금 늦을 수 있어요. 길게 쓰면 이 칸 안에서 줄이 바뀌어요 |\n| 이두리 | 불참 |  |\n\n\
+         참고 https://www.example.com/docs/guides/2026/very/long/path/to/a/page/that/keeps/going?utm_source=share&id=1234567890 와 https://example.com/ 와 [이름 단 링크](https://example.com/a)"
     );
     let items = json!([{"kind": "note", "title": "공유 모양", "body": body}]).to_string();
     let cap: serde_json::Value = serde_json::from_str(
@@ -324,6 +329,12 @@ fn share_page_shows_cover_lead_table_views_and_print() {
         a.eq(got["tds"].clone(), json!(if phone { 3 } else { 1 }), "좁으면 칸이 위아래로 쌓여 줄마다 카드");
         a.eq(got["label"].clone(), json!(if phone { "\"이름\"" } else { "none" }), "좁으면 칸마다 머리 이름");
         a.eq(got["until"].clone(), json!("block"), "화면에는 기간 안내가 보인다");
+        a.eq(got["end"].clone(), json!(true), "기간 안내는 글 끝에 있다");
+        a.eq(
+            got["links"].clone(),
+            json!(["_blank example.com/docs/guides/2026/very/lon...", "_blank example.com", "_blank 이름 단 링크"]),
+            "바깥 링크는 새 탭으로 열고 맨 주소는 짧게 보인다",
+        );
         a.check(&mut c, format!("{at}: 공유 화면"));
         shot(&mut p, &format!("sharepage-{at}"));
         p.call("Emulation.setEmulatedMedia", json!({"media": "print"}));

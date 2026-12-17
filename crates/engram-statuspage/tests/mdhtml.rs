@@ -121,23 +121,17 @@ const SUBSET: [(&str, &str); 90] = [
     ("[글](https://ok.example/a?b=1&c=2)", "<p><a href=\"https://ok.example/a?b=1&amp;c=2\" rel=\"noopener noreferrer\">글</a></p>"),
     ("[항목](/item/3)", "<p><a href=\"/item/3\">항목</a></p>"),
     ("[**제목**](https://ok.example)", "<p><a href=\"https://ok.example\" rel=\"noopener noreferrer\">**제목**</a></p>"),
-    ("<https://ok.example/a>", "<p><a href=\"https://ok.example/a\" rel=\"noopener noreferrer\">https://ok.example/a</a></p>"),
-    ("보기 https://ok.example/a.", "<p>보기 <a href=\"https://ok.example/a\" rel=\"noopener noreferrer\">https://ok.example/a</a>.</p>"),
-    (
-        "(https://ok.example/a_(b))",
-        "<p>(<a href=\"https://ok.example/a_(b)\" rel=\"noopener noreferrer\">https://ok.example/a_(b)</a>)</p>",
-    ),
+    ("<https://ok.example/a>", "<p><a href=\"https://ok.example/a\" rel=\"noopener noreferrer\">ok.example/a</a></p>"),
+    ("보기 https://ok.example/a.", "<p>보기 <a href=\"https://ok.example/a\" rel=\"noopener noreferrer\">ok.example/a</a>.</p>"),
+    ("(https://ok.example/a_(b))", "<p>(<a href=\"https://ok.example/a_(b)\" rel=\"noopener noreferrer\">ok.example/a_(b)</a>)</p>"),
     (
         "링크는 https://example.com/pull/47에서 보세요",
-        "<p>링크는 <a href=\"https://example.com/pull/47\" rel=\"noopener noreferrer\">https://example.com/pull/47</a>에서 보세요</p>",
+        "<p>링크는 <a href=\"https://example.com/pull/47\" rel=\"noopener noreferrer\">example.com/pull/47</a>에서 보세요</p>",
     ),
-    (
-        "주소(https://example.com/a)는",
-        "<p>주소(<a href=\"https://example.com/a\" rel=\"noopener noreferrer\">https://example.com/a</a>)는</p>",
-    ),
+    ("주소(https://example.com/a)는", "<p>주소(<a href=\"https://example.com/a\" rel=\"noopener noreferrer\">example.com/a</a>)는</p>"),
     (
         "주소: https://example.com/a\u{3002}다음",
-        "<p>주소: <a href=\"https://example.com/a\" rel=\"noopener noreferrer\">https://example.com/a</a>\u{3002}다음</p>",
+        "<p>주소: <a href=\"https://example.com/a\" rel=\"noopener noreferrer\">example.com/a</a>\u{3002}다음</p>",
     ),
     ("<b>굵게</b> &amp; <!-- 주석 -->", "<p>&lt;b&gt;굵게&lt;/b&gt; &amp;amp; &lt;!-- 주석 --&gt;</p>"),
     ("제목\n===", "<p>제목<br>===</p>"),
@@ -561,7 +555,7 @@ fn test_links() {
     }
     assert_eq!(
         render(&mut c, "https://ok.example/\x01", None, false),
-        format!("<p><a href=\"https://ok.example/\"{WEB}>https://ok.example/</a>\x01</p>")
+        format!("<p><a href=\"https://ok.example/\"{WEB}>ok.example</a>\x01</p>")
     );
     for url in [
         "https://ko.wikipedia.org/wiki/서울",
@@ -580,7 +574,7 @@ fn test_links() {
         assert_eq!(render(&mut c, &format!("보기 {url} 끝"), None, false), format!("<p>보기 {} 끝</p>", escape(url)), "{url}");
     }
     for tail in ["\u{3002}다음", "\u{a0}다음", " 다음", "\u{1f389}", "\u{ff09}"] {
-        let want = format!("<p><a href=\"https://ok.example/a/\"{WEB}>https://ok.example/a/</a>{tail}</p>");
+        let want = format!("<p><a href=\"https://ok.example/a/\"{WEB}>ok.example/a</a>{tail}</p>");
         assert_eq!(render(&mut c, &format!("https://ok.example/a/{tail}"), None, false), want, "{tail:?}");
     }
     for text in [
@@ -609,7 +603,8 @@ fn test_links() {
 fn test_cut_urls() {
     let mut c = Calls::new();
     let (a, b) = ("https://ok.example/a", "https://ok.example/b");
-    let link = |url: &str| format!("<a href=\"{url}\"{WEB}>{url}</a>");
+    // 맨 주소는 보이는 글에서 `https://` 를 뗀다
+    let link = |url: &str| format!("<a href=\"{url}\"{WEB}>{}</a>", url.trim_start_matches("https://"));
     let cells = |x: &str, y: &str| {
         format!(
             "<div class=\"scroll\"><table><thead><tr><th>가</th><th>나</th></tr></thead><tbody><tr><td>{x}</td><td>{y}</td></tr></tbody></table></div>"
