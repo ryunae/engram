@@ -5,6 +5,7 @@ body{margin:0;background:var(--bg-pane);color:var(--text-1);font-family:var(--fo
 main.share{max-width:var(--entry-w);margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-6)}
 main.share h1{margin:0 0 var(--sp-2);font-size:var(--fs-xl);line-height:var(--lh-tight);font-weight:700}
 main.share .until{margin:0 0 var(--sp-5);color:var(--text-3);font-size:var(--fs-s)}
+main.share h1+.md{margin-top:var(--sp-5)}
 /* 글 끝의 한 줄(고친 때, 끝나는 날). 본문 아래에 작게 */
 main.share .until.end{margin:var(--sp-5) 0 0;font-size:var(--fs-xs)}
 a{color:var(--link);text-underline-offset:3px}
