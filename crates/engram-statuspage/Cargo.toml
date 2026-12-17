@@ -6,16 +6,16 @@ publish = false
 
 [[bin]]
 name = "engram-statuspage"
-path = "src/main.rs"
+path = "src/bin/engram-statuspage.rs"
 
 [[bin]]
 name = "engram-restore-check"
-path = "src/restore_check.rs"
+path = "src/bin/engram-restore-check.rs"
 
 # 노트 공유 링크의 공개 쪽. 화면 서버와 따로 돈다(share_server.rs 머리 설명)
 [[bin]]
 name = "engram-share"
-path = "src/share_server.rs"
+path = "src/bin/engram-share.rs"
 
 [features]
 # 시험 전용: 시계·상태 파일, 루프백 tailnet 포트, --calls. 릴리스에는 넣지 않는다.

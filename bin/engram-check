@@ -26,6 +26,16 @@ cd "$(git rev-parse --show-toplevel)"
 target_dir=${CARGO_TARGET_DIR:-$PWD/target}
 case $target_dir in /*) ;; *) target_dir=$PWD/$target_dir ;; esac
 
+# 구조 수치 한 줄(보기만, 멈추지 않음): 줄 수가 가장 많은 Rust 파일 다섯과 화면 크레이트(engram-statuspage)가 전체 Rust 줄에서 차지하는 몫
+structure() {
+  lines=$(git ls-files -z '*.rs' | xargs -0 wc -l | grep -v ' total$')
+  top=$(printf '%s\n' "$lines" | sort -rn | head -5 | awk '{ sub(/^crates\//, "", $2); printf "%s%s %s", s, $2, $1; s = ", " }')
+  part=$(printf '%s\n' "$lines" | awk '{ all += $1 } index($2, "crates/engram-statuspage/") == 1 { sp += $1 }
+    END { if (all) printf "%d%%(%d/%d줄)", sp * 100 / all, sp, all }')
+  echo "engram-check: 구조: 줄 수 상위 5 $top | 화면 크레이트 $part"
+}
+structure || :
+
 gb() { echo $(( ($1 + 524288) / 1048576 )); } # KB → GB(반올림)
 num() { case $1 in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; } # <값> <기본값>
 

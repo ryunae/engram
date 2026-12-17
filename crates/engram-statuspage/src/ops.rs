@@ -62,7 +62,7 @@ const PURGE_CACHE: Duration = Duration::from_secs(60);
 /// 완전 삭제 스위치가 열려 있으면 연 지 몇 초인지, 닫혔으면 빈 줄.
 /// 한계: 연 시각은 `kb.meta.updated_at` 이다. 지금은 스위치(`kb.set_purge_open`)만 이 값을 바꾼다
 /// (`set_read_only`·`bump_epoch` 는 운영에서 부르지 않음). 그런 곳이 생기면 `purge_opened_at` 칸을 따로 둔다
-#[cfg_attr(all(feature = "testing", not(test)), allow(dead_code))] // 시험 빌드는 DB 대신 파일을 읽는다
+#[cfg(any(test, not(feature = "testing")))] // 시험 빌드는 DB 대신 파일을 읽는다
 const PURGE_SQL: &str = "select case when purge_open then extract(epoch from now() - updated_at)::bigint end from kb.meta";
 
 /// 표식 파일의 첫 낱말(시각). 없거나 못 읽으면 None.

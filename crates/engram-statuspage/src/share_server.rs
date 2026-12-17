@@ -16,17 +16,6 @@
 //! - 응답마다 noindex, no-referrer, no-store, nosniff, 다른 사이트 안에 못 넣기, 이 서버 밖으로 아무것도 못 부르는 CSP 를 단다.
 //! - 본문은 화면과 같은 `mdhtml` 로 그린다. `[[링크]]` 는 글자로, 이 서버 안 주소(`/file/…`, `/item/…`)를 가리키는 링크는 글자만 남긴다.
 
-#[allow(dead_code)]
-mod mathml;
-#[allow(dead_code)]
-mod mdhtml;
-#[allow(dead_code, unused_imports)]
-mod v;
-// `mathml` 의 시험이 입력 도우미 목록을 본다
-#[cfg(test)]
-#[allow(dead_code)]
-mod assets;
-
 use std::convert::Infallible;
 use std::io::Write as _;
 use std::net::SocketAddr;
@@ -43,6 +32,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 
+use crate::mdhtml;
 use crate::v::e;
 
 const USAGE: &str = "usage: engram-share [-h] --config CONFIG [--port PORT] [--db NAME]";
@@ -616,7 +606,8 @@ fn share_db(raw: &toml::Table) -> Result<(toml::Table, u16), String> {
     Ok((db, port))
 }
 
-fn main() -> ExitCode {
+/// 실행 파일 `engram-share` 의 몸통.
+pub fn main() -> ExitCode {
     let a = match args(std::env::args().skip(1)) {
         Ok(Some(a)) => a,
         Ok(None) => {

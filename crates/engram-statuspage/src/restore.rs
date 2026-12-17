@@ -370,7 +370,6 @@ impl RestoreCheck {
     }
 
     /// 다른 점검이 잠금을 쥐고 있어 시작하지 않았다는 기록. 실행 파일만 남긴다(버튼은 `busy` 로 끝난다).
-    #[allow(dead_code)]
     pub fn lock_busy(&self) -> R<()> {
         self.alert("lock", "restore-check.lock 을 다른 점검이 잡고 있어 시작 안 함")?;
         self.log("SKIP restore-check.lock 잡혀 있음")
