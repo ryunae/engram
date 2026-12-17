@@ -455,7 +455,7 @@ q("#cvq").addEventListener("input",()=>{
  if(!term){found=[];return paintLib()}
  findT=setTimeout(async()=>{
   const r=await fetch("/canvas.json?q="+encodeURIComponent(term)).catch(()=>null);
-  if(r&&r.ok&&q("#cvq").value.trim()===term){found=(await r.json()).found.filter(x=>x.kind==="task"||x.kind==="note");paintLib()}
+  if(r&&r.ok&&q("#cvq").value.trim()===term){found=(await r.json()).found.filter(x=>(x.kind==="task"&&x.status!=="cancelled")||x.kind==="note");paintLib()}
  },250);
 });
 board.addEventListener("wheel",e=>{e.preventDefault();const r=board.getBoundingClientRect();if(e.ctrlKey||e.metaKey)zoomAt(e.clientX-r.left,e.clientY-r.top,V.k*Math.exp(-e.deltaY/250));else{touched=true;V.x-=e.deltaX;V.y-=e.deltaY;view()}},{passive:false});
