@@ -58,6 +58,9 @@ pub fn label(source: &str) -> &str {
         "restore-drill" => "복원 연습",
         "extensions" => "확장 판",
         "pg-version" => "Postgres 판",
+        "agent-report" => "하루 AI 리포트",
+        "agent-models" => "AI 모델 목록 갱신",
+        "audit" => "의존성 권고 점검",
         other => other,
     }
 }
@@ -156,6 +159,15 @@ mod tests {
         assert_eq!(open.len(), 1);
         assert_eq!(open[0].source, "backup");
         assert_eq!(open[0].text, "백업 실패 rc=1");
+    }
+
+    /// 하루 AI 리포트가 실패하면 `bin/engram-agent` 가 남기는 줄(12/16 실제 실패). 띠에는 「하루 AI 리포트 장애」로 뜬다(`Ops::alarms`).
+    #[test]
+    fn failing_morning_report_is_open_with_its_label() {
+        let all = entries("2026-12-16T07:30:05+09:00\tagent-report\tfail\t실패 rc=1 engram-agent: 문맥이 40000자를 넘어 멈춤\n");
+        let open = open(&all);
+        assert_eq!(open.iter().map(|x| label(&x.source)).collect::<Vec<_>>(), ["하루 AI 리포트"]);
+        assert_eq!(label("audit"), "의존성 권고 점검");
     }
 
     #[test]

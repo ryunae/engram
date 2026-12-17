@@ -4,6 +4,7 @@
 # 권고가 있으면 origin/main 을 따로 꺼낸 작업 폴더에서 권고 붙은 크레이트마다 cargo update -p <이름@판> 을 하고,
 # Cargo.lock 이 바뀌었으면 deps/audit-<날짜> 브랜치로 올려 draft PR 을 만든다. 머지는 늘 하던 대로 bin/engram-merge 로 한다.
 # 알림은 따로 보내지 않는다. 기록만 <체크아웃>/target/audit-logs/ 에 남긴다(30일 넘은 기록은 지운다).
+# 성공·실패는 장애 기록(운영 state/incidents.tsv, 출처 audit)에도 남긴다. 상태 화면 띠가 이것을 읽는다.
 # 열린 deps/audit-* PR 이 있으면 새로 만들지 않는다(그 PR 이 머지된 다음 날 남은 것을 다시 본다).
 # cargo update 로 안 풀리는 권고(고친 판이 없음, Cargo.toml 판 범위 밖)는 기록에만 남는다. 머지 검사에서는 경고로 보인다.
 #
@@ -14,6 +15,17 @@ set -eu
 PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export PATH
 unset ENGRAM_TOKEN ENGRAM_TOKEN_FILE
+STATE=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)/state
+# 출처의 직전 줄과 같은 종류·글이면 다시 안 쓴다. ok 는 직전이 fail 일 때만 쓴다(bin/engram-export.sh 와 같은 규칙). state 폴더가 없으면(체크아웃에서 돌림) 안 쓴다
+incident() { # incident <fail|ok> <글>
+  f="$STATE/incidents.tsv"
+  [ -d "$STATE" ] || return 0
+  last=$(awk -F'\t' '$2=="audit"{l=$3"\t"$4} END{print l}' "$f" 2>/dev/null || true)
+  [ "$last" = "$1$(printf "\t")$2" ] && return 0
+  [ "$1" = ok ] && case "$last" in fail*) ;; *) return 0 ;; esac
+  printf '%s\taudit\t%s\t%s\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" "$1" "$2" >>"$f" 2>/dev/null || true
+}
+record() { if [ "$1" -eq 0 ]; then incident ok "성공"; else incident fail "실패 rc=$1(target/audit-logs 참고)"; fi; }
 [ $# -eq 1 ] || { echo "쓰는 법: engram-audit-daily <저장소 체크아웃>" >&2; exit 2; }
 top=$(cd "$1" && git rev-parse --show-toplevel) || { echo "git 체크아웃이 아닙니다: $1" >&2; exit 1; }
 cd "$top"
@@ -25,6 +37,7 @@ day=$(date +%Y%m%d)
 log="$logs/audit-$day.log"
 exec >>"$log" 2>&1
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') 의존성 권고 점검 ==="
+trap 'record $?' EXIT
 
 command -v cargo-audit >/dev/null || { echo "cargo-audit 없음. 설치: cargo install cargo-audit --locked"; exit 1; }
 command -v gh >/dev/null || { echo "gh 없음"; exit 1; }
@@ -43,7 +56,8 @@ git worktree prune 2>/dev/null || :
 git worktree add -q --detach "$wt" origin/main
 work=$(mktemp -d "${TMPDIR:-/tmp}/engram-audit.XXXXXX")
 cleanup() { cd "$top"; git worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"; rm -rf "$work"; }
-trap cleanup EXIT INT TERM
+trap 'rc=$?; cleanup; record $rc' EXIT
+trap cleanup INT TERM
 cd "$wt"
 # 검사 빌드 캐시와 따로 둔다(check-audit 하나만 빌드한다)
 CARGO_TARGET_DIR="$top/target/audit"

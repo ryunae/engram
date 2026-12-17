@@ -4,8 +4,33 @@
 # "Launch Constraint Violation" 으로 막히고 launchd 가 작업을 내려 버린다(2026-11-30 15:42 engram-agent-jobs).
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 TOOL="$ROOT/current/engram-agent"
+# 하루 한 번 도는 리포트·모델 목록은 결과를 장애 기록(state/incidents.tsv, 출처 agent-report·agent-models)에 남긴다. 상태 화면 띠가 이것을 읽는다.
+# 매분 도는 jobs 는 맡긴 일마다 결과가 따로 남으므로 그대로 넘긴다
+case "$1 $2" in
+  "run report" | "run models") src="agent-$2" ;;
+  *) src= ;;
+esac
+# 출처의 직전 줄과 같은 종류·글이면 다시 안 쓴다. ok 는 직전이 fail 일 때만 쓴다(bin/engram-export.sh 와 같은 규칙). 실패해도 본 작업은 안 막는다
+incident() { # incident <fail|ok> <글>
+  f="$ROOT/state/incidents.tsv"
+  t=$(printf '%s' "$2" | tr '\t\n' '  ')
+  last=$(awk -F'\t' -v s="$src" '$2==s{l=$3"\t"$4} END{print l}' "$f" 2>/dev/null || true)
+  [ "$last" = "$1$(printf "\t")$t" ] && return 0
+  [ "$1" = ok ] && case "$last" in fail*) ;; *) return 0 ;; esac
+  printf '%s\t%s\t%s\t%s\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" "$src" "$1" "$t" >>"$f" 2>/dev/null || true
+}
 if [ ! -x "$TOOL" ]; then
   echo "실행 파일이 없습니다: $TOOL (릴리스를 ~/engram/current 에 먼저 배포하세요)" >&2
+  [ -z "$src" ] || incident fail "실행 파일 없음"
   exit 1
 fi
-exec "$TOOL" "$@"
+[ -n "$src" ] || exec "$TOOL" "$@"
+# 오류 끝 줄을 장애 글로 쓴다. 오류는 그대로 표준 오류(launchd 로그)에도 남긴다
+err=$(mktemp "${TMPDIR:-/tmp}/engram-agent.XXXXXX") || exec "$TOOL" "$@"
+rc=0
+"$TOOL" "$@" 2>"$err" || rc=$?
+cat "$err" >&2
+why=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1)
+rm -f "$err"
+if [ "$rc" -eq 0 ]; then incident ok "성공"; else incident fail "실패 rc=$rc ${why}"; fi
+exit "$rc"
