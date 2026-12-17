@@ -1083,6 +1083,13 @@ fn core_api() {
             && found.iter().all(|(_, rows)| rows.iter().all(|r| r.get("chunk_text").is_none() && r.get("document_text").is_none())),
         format!("{tops:?} {deep}"),
     );
+    // 가짜 모델에서 qxdeep 이 없는 글은 질의와 직각(코사인 거리 1)이다. 리랭커 점수는 qxdeep 수라 0 이다
+    let near_only = &found[1].1;
+    c.check_d(
+        "F6 뜻 찾기는 거리 하한보다 먼 조각을 뺀다: 벡터만으로 찾은(qxsynonym) 줄은 모두 질의와 가까운 글(리랭커 점수 1 이상)",
+        !near_only.is_empty() && near_only.iter().all(|r| r["score"].as_f64().is_some_and(|x| x >= 1.0)),
+        format!("{:?}", near_only.iter().map(|r| (&r["title"], &r["score"])).collect::<Vec<_>>()),
+    );
 
     let word = "qxpurge";
     let leave = |key: &str| {
