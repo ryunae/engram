@@ -68,11 +68,15 @@ pub(super) fn decisions(work: &Value) -> R<usize> {
     }
     let mut n = 0;
     for r in items(at(work, "check")?)? {
-        if is(at(r, "stage")?, "blocked") && cli::blocked_word(at(r, "props")?)? == "결정 대기" {
+        if decision(r)? {
             n += 1;
         }
     }
     Ok(n)
+}
+
+fn decision(r: &Value) -> R<bool> {
+    Ok(is(at(r, "stage")?, "blocked") && cli::blocked_word(at(r, "props")?)? == "결정 대기")
 }
 
 /// /bots 맨 위의 「지금 하는 일」과 「확인 필요」. 작업판을 못 읽으면 아무것도 안 낸다.
@@ -90,10 +94,21 @@ pub fn work_cards(work: &Value) -> R<String> {
         Ok(work_row(&chip, &work_title(r)?, &project, &[&who], &why, &unlock))
     };
     let (now, check) = (at(work, "now")?, at(work, "check")?);
+    // 사용자가 정할 것(결정 대기)이 맨 위다. 폰에서는 그것만 펴 두고 나머지는 「그 밖 N」 스위치(CSS)로 편다(2026-12-17)
+    let (mut first, mut rest) = (Vec::new(), Vec::new());
+    for r in items(check)? {
+        if decision(r)? { first.push(r) } else { rest.push(r) }
+    }
+    let others = if rest.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<details id="m-check" class="moresw"><summary>그 밖 {}</summary></details>"#, rest.len())
+    };
+    first.append(&mut rest);
     Ok(format!(
         r#"<div class="workcards">{}{}</div>"#,
         card("bot", "지금 하는 일", cli::len(now)?, &listed(items(now)?, |r| live(r), "지금 잡힌 일이 없어요")?),
-        card("bot", "확인 필요", cli::len(check)?, &listed(items(check)?, |r| wait(r), "확인할 일이 없어요")?)
+        card("bot", "확인 필요", cli::len(check)?, &(listed(&first, |r| wait(r), "확인할 일이 없어요")? + &others))
     ))
 }
 
