@@ -16,8 +16,8 @@ use engram_testkit::proc::{Proc, free_port, wait_port};
 use engram_testkit::{Checks, Tmp, Value, http, json, unique};
 use sha2::{Digest, Sha256};
 
-const KEYS: [&str; 10] =
-    ["started_at_kst", "ok", "failed_step", "restore", "cleanup_ok", "ledger", "notes", "age_file", "seconds", "finished_at_kst"];
+const KEYS: [&str; 11] =
+    ["started_at_kst", "ok", "failed_step", "restore", "cleanup_ok", "ledger", "notes", "share", "age_file", "seconds", "finished_at_kst"];
 const RKEYS: [&str; 9] = [
     "tables",
     "total_rows",
@@ -254,7 +254,9 @@ fn restore_check() {
             && r["restore"]["tables"] == 2
             && r["restore"]["total_rows"] == 9
             && r["ledger"].is_null()
-            && r["notes"].is_null(),
+            && r["notes"].is_null()
+            // 공유 역할은 클러스터 전체에 있어 이 맥에 engram_share 가 있으면 잰 값이, 없으면 null 이 온다. 모양만 본다
+            && (r["share"].is_null() || ["role", "usage", "execute"].iter().all(|k| !r["share"][k].is_null())),
         &r["failed_step"],
     );
     let leftover_dumps = fs::read_dir(&w.tmp).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("restore-check-"));
