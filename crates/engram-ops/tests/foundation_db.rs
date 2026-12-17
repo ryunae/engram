@@ -842,18 +842,28 @@ fn test_name_find(c: &Core, ck: &mut Checks) {
     );
 }
 
-fn test_project_name_wins(c: &Core, ck: &mut Checks) {
+fn test_same_name_pick(c: &Core, ck: &mut Checks) {
     let pj = id(&p(c, "겹이름 가게", json!({})));
     let note = id(&o(c, "note", "겹이름 가게", json!({})));
     let (n1, n2) = (id(&o(c, "note", "겹이름 둘", json!({}))), id(&o(c, "note", "겹이름 둘", json!({}))));
-    let caller = id(&o(c, "note", "겹이름 부르는 글", json!({"body": "[[겹이름 가게]] [[폴더/겹이름 가게]] [[겹이름 둘]]"})));
+    let (task_pj, task) = (id(&p(c, "겹이름 일감", json!({}))), id(&o(c, "task", "겹이름 일감", json!({}))));
+    let (m1, m2, m_pj) =
+        (id(&o(c, "note", "겹이름 셋", json!({}))), id(&o(c, "note", "겹이름 셋", json!({}))), id(&p(c, "겹이름 셋", json!({}))));
+    let caller = id(&o(
+        c,
+        "note",
+        "겹이름 부르는 글",
+        json!({"body": "[[겹이름 가게]] [[폴더/겹이름 가게]] [[겹이름 둘]] [[겹이름 일감]] [[겹이름 셋]]"}),
+    ));
     let found = |q: &str| c.call(&format!("select core.name_find({}, 5, true)", lit_str(q)));
     let ids = |v: Value| v.as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect::<Vec<_>>();
     let (one, leaf, two) = (ids(found("겹이름 가게")), ids(found("폴더/겹이름 가게")), ids(found("겹이름 둘")));
+    let (no_note, three) = (ids(found("겹이름 일감")), ids(found("겹이름 셋")));
+    let linked = mentions(c, caller);
     ck.check_d(
-        "test_project_name_wins: 프로젝트와 노트가 같은 이름이면 저장한 연결과 이름 찾기(exact)가 프로젝트로(경로 링크도). 노트끼리 겹치면 예전처럼 안 잇는다",
-        mentions(c, caller) == [pj] && one == [pj] && leaf == [pj] && two == [n1, n2] && note != pj,
-        format!("{:?} {one:?} {leaf:?} {two:?}", mentions(c, caller)),
+        "test_same_name_pick: 프로젝트와 노트가 같은 이름이면 저장한 연결과 이름 찾기(exact)가 노트로(경로 링크도), 같은 이름 노트가 없으면(할 일과 겹침) 프로젝트로. 노트가 둘 이상이면 프로젝트가 있어도 안 잇는다",
+        linked == [note, task_pj] && one == [note] && leaf == [note] && two == [n1, n2] && no_note == [task_pj] && three == [m1, m2, m_pj] && note != pj && task != task_pj,
+        format!("{linked:?} {one:?} {leaf:?} {two:?} {no_note:?} {three:?}"),
     );
 }
 
@@ -1666,7 +1676,7 @@ fn foundation_db() {
         ("test_rename_keeps_links", test_rename_keeps_links),
         ("test_relink_all", test_relink_all),
         ("test_name_find", test_name_find),
-        ("test_project_name_wins", test_project_name_wins),
+        ("test_same_name_pick", test_same_name_pick),
         ("test_unlinked_mentions", test_unlinked_mentions),
         ("test_update_item_project", test_update_item_project),
         ("test_update_project_type_and_subkind", test_update_project_type_and_subkind),

@@ -906,9 +906,19 @@ fn test_wiki_targets() {
     let mut c = Calls::new();
     let link = |id: i64, title: &str, kind: &str, status: &str| json!({"id": 100 + id, "kind": "related", "label": "관련", "props": {}, "item": {"id": id, "kind": kind, "title": title, "status": status}});
     let links = json!({"out": [link(50, "위키 B", "note", "active"), link(2, "가계 부", "project", "active"), link(51, "겹친 제목", "note", "active"),
-                               link(52, "겹친 제목", "note", "active"), link(53, "버린 노트", "note", "cancelled"), link(54, &nfd("회의록"), "note", "active")],
+                               link(52, "겹친 제목", "note", "active"), link(53, "버린 노트", "note", "cancelled"), link(54, &nfd("회의록"), "note", "active"),
+                               link(55, "거래처", "note", "active"), link(3, "거래처", "project", "active"),
+                               link(56, "두 프로젝트", "task", "active"), link(4, "두 프로젝트", "project", "active"), link(5, "두 프로젝트", "project", "active"),
+                               link(57, "일과 프로젝트", "task", "active"), link(6, "일과 프로젝트", "project", "active"),
+                               link(58, "두 노트와 프로젝트", "note", "active"), link(59, "두 노트와 프로젝트", "note", "active"), link(7, "두 노트와 프로젝트", "project", "active"),
+                               link(60, "노트와 일", "note", "active"), link(61, "노트와 일", "task", "active")],
                        "in": [link(50, "위키 B", "note", "active")]});
-    assert_eq!(c.ok("pages.wiki_targets", json!([links])), json!({"위키 B": "/item/50", "가계 부": "/project/2", "회의록": "/item/54"}));
+    // 프로젝트와 노트가 같은 이름이면 노트로, 노트가 없으면(할 일과 겹침) 프로젝트로(core.ref_pick 과 같다).
+    // 노트가 둘이거나 노트 없이 프로젝트가 둘이거나 프로젝트 없이 겹치면 잇지 않는다
+    assert_eq!(
+        c.ok("pages.wiki_targets", json!([links])),
+        json!({"위키 B": "/item/50", "가계 부": "/project/2", "회의록": "/item/54", "거래처": "/item/55", "일과 프로젝트": "/project/6"})
+    );
     assert_eq!(c.ok("pages.wiki_targets", json!([{"out": [], "in": []}])), json!({}));
 }
 
