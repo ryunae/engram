@@ -16,7 +16,7 @@ a{color:var(--link);text-underline-offset:3px}
 .md h3{font-size:1.3em}
 .md h4{font-size:1.15em}
 .md h6{color:var(--text-2)}
-.md img{max-width:100%;height:auto;vertical-align:middle;border-radius:var(--r-m)}
+.md img{max-width:100%;max-height:80vh;height:auto;vertical-align:middle;border-radius:var(--r-m)}
 .md pre{overflow-x:auto;background:var(--fill-1);border-radius:var(--r-s);padding:.5em .7em;font-size:var(--fs-s);line-height:var(--lh-body)}
 .md code{font-family:var(--font-mono)}
 .md :not(pre)>code{background:var(--fill-2);border-radius:var(--r-s);padding:0 .25em;font-size:.9em}
