@@ -88,7 +88,6 @@ mod tests {
         ("meta_missing", 503),
         ("read_only", 423),
         ("version_conflict", 409),
-        ("folder_not_db", 409),
         ("already_exists", 409),
         ("not_found", 404),
         ("empty_query", 400),

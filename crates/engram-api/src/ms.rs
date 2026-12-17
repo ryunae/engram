@@ -9,7 +9,7 @@ use engram_core::py;
 
 use crate::App;
 use crate::args::{
-    crash, first, is_true, jsonb, need_id, need_int, need_limit, need_part, need_reason, need_str, no_names, opt_int, opt_str, wants_index,
+    crash, first, is_true, jsonb, need_id, need_int, need_limit, need_part, need_reason, need_str, opt_int, opt_str, wants_index,
 };
 use crate::diff::{Piece, marks_json, pieces, pieces_json};
 use crate::fail::{D, Fail, Q, R, bad, reject};
@@ -455,8 +455,7 @@ impl App {
         item.insert("props".into(), Value::Dict(props));
         let index = wants_index(&d)?;
         let sql = format!(
-            "{}{via}select manuscript.add({w}, {parent}, {}, {}, {}, {}, {})",
-            no_names(&d),
+            "{via}select manuscript.add({w}, {parent}, {}, {}, {}, {}, {})",
             jsonb(&Value::Dict(item)),
             lit_str(need_str(&d, "source_key")?),
             lit_str(need_str(&d, "said_by")?),
