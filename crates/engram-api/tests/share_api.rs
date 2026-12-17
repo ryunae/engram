@@ -475,6 +475,10 @@ fn auto_links_follow_the_note() {
     assert_eq!(view(&db, &t1)["body"], "일곱째");
     assert_eq!(row(note, &id1)["auto"], false);
     assert_eq!(err(&auto(&id1, true).1), Some("share_sensitive"));
+    // 손으로 만들기·다시 내보내기도 거절. 있던 링크는 옛 사본 그대로 남는다
+    assert_eq!(post("/share", json!({"item": note}), &me), (409, json!({"error": "share_sensitive"})));
+    assert_eq!(post("/share/refresh", json!({"id": id1}), &me), (409, json!({"error": "share_sensitive"})));
+    assert_eq!(view(&db, &t1)["body"], "일곱째");
     save(note, json!({"tags": [], "body": "여덟째"}));
     assert_eq!((view(&db, &t1)["body"].as_str(), row(note, &id1)["auto"].as_bool()), (Some("일곱째"), Some(false)));
     assert_eq!(auto(&id1, true).0, 200);
