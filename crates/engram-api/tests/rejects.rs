@@ -155,3 +155,45 @@ fn long_body_cut() {
     }
     c.check_d("L6 거절은 장부에 남는다", n == "2", n);
 }
+
+/// 찾기(/find)마다 걸린 시간이 한 줄 남고, /timings 가 하루 p50·p95 로 읽는다. 질의 글은 남지 않는다.
+#[test]
+fn find_times() {
+    let mut c = Checks::new("find_times");
+    let db = TestDb::migrated("find_times");
+    let tmp = Tmp::new("find_times");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let log = File::create(tmp.join("api.log")).unwrap();
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], Some(&log));
+    let run = |sql: &str| db.run(sql).unwrap_or_else(|e| panic!("{e:?}: {sql}"));
+    run("insert into ops.find_times (at, ms, sql_ms, rank_ms) values (now() - interval '31 days', 1, 1, 0)");
+    let sts: Vec<u16> = (0..3).map(|_| api.get("/find?q=qxfindtime").0).collect();
+    let t0 = Instant::now();
+    let mut n = String::new();
+    while t0.elapsed() < Duration::from_secs(10) {
+        n = db.scalar("select count(*) from ops.find_times where at > now() - interval '1 hour'").unwrap_or_default();
+        if n == "3" {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let old = db.scalar("select count(*) from ops.find_times where at < now() - interval '30 days'").unwrap_or_default();
+    c.check_d("F1 찾기마다 한 줄, 30일 지난 줄은 지운다", sts == [200, 200, 200] && n == "3" && old == "0", format!("{sts:?} {n} {old}"));
+    let stored = db.scalar("select coalesce(string_agg(f::text, ' '), '') from ops.find_times f").unwrap_or_default();
+    c.check_d("F2 질의 글은 남지 않는다", !stored.contains("qxfindtime"), &stored);
+    let (st, d) = api.get("/timings");
+    let row = &d["rows"][0];
+    c.check_d(
+        "F3 하루 한 줄(수, p50, p95, 순위 p50)",
+        st == 200
+            && d["days"] == 7
+            && d["rows"].as_array().map(Vec::len) == Some(1)
+            && row["n"] == 3
+            && row["p95"].as_i64() >= row["p50"].as_i64(),
+        &d,
+    );
+    let (st, _) = api.get("/timings?days=31");
+    let (st0, _) = api.get("/timings?days=abc");
+    c.check_d("F4 days 는 숫자, 30 까지로 맞춘다", st == 200 && st0 == 400, format!("{st} {st0}"));
+}
