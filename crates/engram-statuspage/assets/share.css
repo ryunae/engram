@@ -1,7 +1,7 @@
 /* 공유 링크 쪽(engram-share). 화면의 tokens.css 변수 위에 얹는다. 글 하나만 읽는 쪽이라 노트 본문(.md) 모양만 있다 */
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg-pane);color:var(--text-1);font-family:var(--font-sans);font-size:var(--fs-m);line-height:var(--lh-body);overflow-wrap:anywhere}
+body{margin:0;background:var(--bg-pane);color:var(--text-1);font-family:var(--font-sans);font-size:var(--fs-m);line-height:var(--lh-body);word-break:keep-all;overflow-wrap:anywhere}
 main.share{max-width:var(--entry-w);margin:0 auto;padding:var(--sp-5) var(--sp-4) var(--sp-6)}
 main.share h1{margin:0 0 var(--sp-2);font-size:var(--fs-xl);line-height:var(--lh-tight);font-weight:700}
 main.share .until{margin:0 0 var(--sp-5);color:var(--text-3);font-size:var(--fs-s)}
@@ -16,7 +16,7 @@ a{color:var(--link);text-underline-offset:3px}
 .md h3{font-size:1.3em}
 .md h4{font-size:1.15em}
 .md h6{color:var(--text-2)}
-.md img{display:block;max-width:100%;height:auto;margin:.6em 0;border-radius:var(--r-m)}
+.md img{max-width:100%;height:auto;vertical-align:middle;border-radius:var(--r-m)}
 .md pre{overflow-x:auto;background:var(--fill-1);border-radius:var(--r-s);padding:.5em .7em;font-size:var(--fs-s);line-height:var(--lh-body)}
 .md code{font-family:var(--font-mono)}
 .md :not(pre)>code{background:var(--fill-2);border-radius:var(--r-s);padding:0 .25em;font-size:.9em}

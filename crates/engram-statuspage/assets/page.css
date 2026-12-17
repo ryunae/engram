@@ -879,6 +879,8 @@ div.qadd>form:is(.note,.add,.evadd){flex:1 1 14em;min-width:0;margin:0}
 @media (hover:hover){.qseg button:hover{color:var(--text-1)}}
 .qseg button[aria-pressed=true]{background:var(--bg-overlay);box-shadow:0 0 0 1px var(--line-2);color:var(--text-1);font-weight:500}
 @media (max-width:767px){
+/* 폰에서 칸이 여섯 넘는 표는 화면 폭에 눌려 칸마다 두세 글자씩 꺾인다. 제 폭(화면의 두 배까지)으로 펴고 .scroll 이 옆으로 민다. 칸이 적은 표는 그대로 화면 폭에 맞춘다 */
+.md .scroll>table:has(th:nth-child(6)){width:max-content;max-width:200%}
 body.board main:has(.grid.daily){max-width:40rem}
 body.board main:has(.sheet){max-width:40rem}
 .grid.daily{display:flex;flex-direction:column}
