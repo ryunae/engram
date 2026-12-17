@@ -518,13 +518,18 @@ fn run_report(pg: &Pg, raw: &toml::Table, config: Option<&str>, asked: &str, for
     let parse = |s: &str| serde_json::from_str::<Value>(s).map_err(|_| "day 답이 JSON 이 아님".to_owned());
     let before = parse(&before)?;
     let work = work_now(pg, &report::work_refs(&before))?;
-    let ctx = report::context(&day, before, parse(&now)?, work)?;
+    let (ctx, cut) = report::context(&day, before, parse(&now)?, work)?;
     let ask_text = report::prompt(&day, &ctx);
     let started = Instant::now();
     let (reply, _, run_id, how) = run_ai(pg, raw, "report", None, &w, &ask_text, report::answer)?;
     let secs = started.elapsed().as_secs();
     let (body, dropped) = report::body(&reply, &report::ids(&ctx), &report::statuses(&ctx));
-    out(&format!("{} 답 {secs}초({how}) · 리포트 {}자 · 버림 {dropped}개(없는 번호·끝난 일)", w.cli, body.chars().count()));
+    let body = report::with_cut(body, cut);
+    out(&format!(
+        "{} 답 {secs}초({how}) · 리포트 {}자 · 버림 {dropped}개(없는 번호·끝난 일) · 문맥에서 뺌 {cut}개",
+        w.cli,
+        body.chars().count()
+    ));
     if dry {
         out(&body);
         return Ok(0);
@@ -829,7 +834,7 @@ mod report {
 
     /// 안 읽은 리포트가 이만큼이면 새로 만들지 않는다.
     pub const UNREAD_STOP: i64 = 3;
-    /// AI 에게 주는 문맥의 상한(글자). 넘으면 바뀐 기록(changes)을 빼고, 그래도 넘으면 멈춘다.
+    /// AI 에게 주는 문맥의 상한(글자). 넘으면 바뀐 기록(changes)을 빼고, 그래도 넘으면 가장 큰 목록의 끝 항목부터 뺀다.
     pub const CONTEXT_TOP: usize = 40_000;
     /// 항목(`id` 가 있는 객체)에서 AI 에게 넘기는 칸. 나머지(시간대·받은 때·판 번호 등)는 글자만 먹는다.
     const ITEM_KEYS: [&str; 10] = ["id", "title", "body", "kind", "status", "project", "day", "starts_at", "done_at", "tags"];
@@ -892,8 +897,24 @@ mod report {
         out
     }
 
-    /// `work` 는 작업일지가 가리킨 할 일의 지금 상태(`id`·`title`·`status`)다.
-    pub fn context(day: &str, before: Value, now: Value, work: Value) -> Result<String, String> {
+    /// 문맥에서 가장 큰(글자 수) 비지 않은 목록의 JSON 포인터.
+    fn biggest_list(v: &Value, at: String, best: &mut Option<(usize, String)>) {
+        let key = |k: &str| k.replace('~', "~0").replace('/', "~1");
+        match v {
+            Value::Array(a) => {
+                let n = v.to_string().len();
+                if !a.is_empty() && best.as_ref().is_none_or(|b| n > b.0) {
+                    *best = Some((n, at.clone()));
+                }
+                a.iter().enumerate().for_each(|(i, x)| biggest_list(x, format!("{at}/{i}"), best));
+            }
+            Value::Object(o) => o.iter().for_each(|(k, x)| biggest_list(x, format!("{at}/{}", key(k)), best)),
+            _ => {}
+        }
+    }
+
+    /// `work` 는 작업일지가 가리킨 할 일의 지금 상태(`id`·`title`·`status`)다. 둘째 값은 넘쳐서 뺀 항목 수다.
+    pub fn context(day: &str, before: Value, now: Value, work: Value) -> Result<(String, usize), String> {
         let now = match now {
             Value::Object(o) => Value::Object(o.into_iter().filter(|(k, _)| TODAY_KEYS.contains(&k.as_str())).collect()),
             x => x,
@@ -909,10 +930,29 @@ mod report {
             }
             out = text(&ctx)?;
         }
-        if out.chars().count() > CONTEXT_TOP {
-            return Err(format!("문맥이 {CONTEXT_TOP}자를 넘어 멈춤"));
+        // ponytail: 넘칠 때마다 다시 직렬화하는 O(n²). 하루 기록 수백 개면 충분하다.
+        let mut cut = 0;
+        while out.chars().count() > CONTEXT_TOP {
+            let mut best = None;
+            biggest_list(&ctx, String::new(), &mut best);
+            let Some(a) = best.and_then(|(_, p)| ctx.pointer_mut(&p)).and_then(Value::as_array_mut) else {
+                return Err(format!("문맥이 {CONTEXT_TOP}자를 넘고 뺄 항목이 없어 멈춤"));
+            };
+            a.pop();
+            cut += 1;
+            out = text(&ctx)?;
         }
-        Ok(out)
+        Ok((out, cut))
+    }
+
+    /// 넘쳐서 뺀 항목 수를 리포트 끝에 적는다. 본문 상한을 지킨다.
+    pub fn with_cut(body: String, cut: usize) -> String {
+        if cut == 0 {
+            return body;
+        }
+        let note = format!("\n\n_문맥이 {CONTEXT_TOP}자를 넘어 항목 {cut}개를 빼고 만들었어요._");
+        let keep = BODY_TOP - note.chars().count();
+        body.chars().take(keep).collect::<String>() + &note
     }
 
     pub fn prompt(day: &str, context: &str) -> String {
@@ -1671,7 +1711,8 @@ mod tests {
             json!({"open": [{"id": 12, "kind": "task", "status": "todo", "title": "병원 미팅 [준비]"}]}),
             json!([]),
         )
-        .unwrap();
+        .unwrap()
+        .0;
         let known = report::ids(&ctx);
         assert_eq!(known.get(&12).map(String::as_str), Some("병원 미팅 준비"), "제목의 괄호는 지운다");
         let reply = "```json\n{\"headline\": \"어제는 견적서를 보냈다\", \"done\": [\"견적서 [[#99]] 보냄\\n둘째 줄\"],\
@@ -1690,9 +1731,28 @@ mod tests {
     #[test]
     fn report_context_drops_changes_when_too_big() {
         let big = "가".repeat(report::CONTEXT_TOP);
-        let ctx = report::context("2026-11-28", json!({"changes": [big], "done": []}), json!({}), json!([])).unwrap();
+        let (ctx, cut) = report::context("2026-11-28", json!({"changes": [big], "done": []}), json!({}), json!([])).unwrap();
         assert!(!ctx.contains("changes"));
-        assert!(report::context("2026-11-28", json!({"done": [big]}), json!({}), json!([])).is_err());
+        assert_eq!(cut, 0, "changes 를 빼서 맞으면 항목은 안 뺀다");
+        assert!(report::context("2026-11-28", json!({"done_at": big}), json!({}), json!([])).is_err(), "뺄 목록이 없으면 멈춘다");
+    }
+
+    /// 2026-12 아침 리포트가 「문맥 40000자 넘어 멈춤」으로 돌지 않았다. 넘치면 큰 목록 끝부터 빼서 돌고, 뺀 수를 적는다.
+    #[test]
+    fn report_context_cuts_biggest_list_and_says_so() {
+        let note = |i: i64| json!({"id": i, "title": format!("노트 {i}"), "body": "가".repeat(1000)});
+        let notes: Vec<Value> = (1..=200).map(note).collect();
+        let before = json!({"notes": notes, "done": [{"id": 900, "title": "작은 일", "kind": "task", "status": "done"}]});
+        let (ctx, cut) = report::context("2026-12-17", before, json!({}), json!([])).unwrap();
+        assert!(cut > 0 && ctx.chars().count() <= report::CONTEXT_TOP);
+        let v: Value = serde_json::from_str(&ctx).unwrap();
+        assert_eq!(v["yesterday"]["notes"].as_array().unwrap().len(), 200 - cut, "큰 목록에서만 뺀다");
+        assert_eq!(v["yesterday"]["notes"][0]["id"], 1, "앞 항목은 남긴다");
+        assert_eq!(v["yesterday"]["done"][0]["id"], 900, "작은 목록은 그대로");
+        let body = report::with_cut("가".repeat(report::BODY_TOP), cut);
+        assert!(body.chars().count() <= report::BODY_TOP);
+        assert!(body.ends_with(&format!("항목 {cut}개를 빼고 만들었어요._")));
+        assert_eq!(report::with_cut("그대로".to_owned(), 0), "그대로");
     }
 
     /// 2026-11-29 리포트가 이미 머지·닫힌 PR(505·506)을 옛 작업일지의 「남은 일」에서 읽어 밀린 것에 올렸다.
@@ -1713,7 +1773,7 @@ mod tests {
             {"id": 22, "kind": "task", "status": "cancelled", "title": "PR 506"},
             {"id": 23, "kind": "task", "status": "todo", "title": "PR 530"},
         ]);
-        let ctx = report::context("2026-11-29", before, now, work).unwrap();
+        let (ctx, _) = report::context("2026-11-29", before, now, work).unwrap();
         let st = report::statuses(&ctx);
         assert_eq!(st.get(&40), None, "전날의 열림은 믿지 않는다");
         let reply = r#"{"headline": "h", "stuck": [
@@ -1876,7 +1936,7 @@ mod tests {
         let long = "나".repeat(1000);
         let before = json!({"notes": [{"id": 7, "title": "메모", "body": long, "tz": "Asia/Seoul", "version": 3, "project": null}]});
         let now = json!({"date": "2026-11-29", "tasks": [{"id": 8, "title": "할 일"}], "notes": [{"id": 9, "title": "오늘 노트"}]});
-        let ctx: Value = serde_json::from_str(&report::context("2026-11-29", before, now, json!([])).unwrap()).unwrap();
+        let ctx: Value = serde_json::from_str(&report::context("2026-11-29", before, now, json!([])).unwrap().0).unwrap();
         let note = &ctx["yesterday"]["notes"][0];
         assert_eq!(note["body"].as_str().unwrap().chars().count(), 300);
         assert!(note.get("tz").is_none() && note.get("version").is_none() && note.get("project").is_none());
