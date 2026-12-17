@@ -29,6 +29,7 @@ mod incidents;
 mod launchd;
 mod mathml;
 mod mdhtml;
+mod notes_days;
 mod opens;
 mod ops;
 mod pages;

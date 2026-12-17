@@ -1501,6 +1501,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         }));
     }
     if path == "/notes" {
+        let t0 = std::time::Instant::now();
         let tags: Vec<String> = qs.get("tag").map_or(Vec::new(), |t| t.iter().filter(|t| !t.is_empty()).cloned().collect());
         let q = Some(strip(first(qs, "q").unwrap_or(""))).filter(|q| !q.is_empty());
         let mut want = vec![("kind", "note")];
@@ -1540,11 +1541,21 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         if tags.is_empty() && q.is_none() {
             let quiet = |path: &'static str| (path.to_owned(), Box::new(move || Ok(get(path).unwrap_or(Value::Null))) as _);
             let both = fetch_concurrently(vec![quiet("/dangling?limit=100"), quiet("/section_refs")]);
+            let mut read = false;
             if let (Value::Dict(base), Ok(Value::Dict(mut both))) = (&mut data, both) {
                 let dangling = both.shift_remove("/dangling?limit=100").filter(|d| matches!(d, Value::List(_)));
+                let sections = both.shift_remove("/section_refs").unwrap_or(Value::Null);
+                read = dangling.is_some() && matches!(sections, Value::Dict(_));
                 base.insert("dangling".to_owned(), dangling.unwrap_or(Value::List(Vec::new())));
-                base.insert("sections".to_owned(), both.shift_remove("/section_refs").unwrap_or(Value::Null));
+                base.insert("sections".to_owned(), sections);
             }
+            let html = pages::notes_page(&data, &tags, q, owner)?;
+            // 끊긴 링크를 못 읽은 그리기는 0 으로 남기지 않는다(다음 날 「늘어남」이 거짓으로 뜬다)
+            if read && let Ok(sd) = c.ops.cfg.state_dir() {
+                let broken = pages::broken_count(&data).unwrap_or(0);
+                crate::notes_days::record(&sd, &crate::date::now_kst().date.iso(), t0.elapsed().as_millis(), broken);
+            }
+            return page("노트", html);
         }
         return page("노트", pages::notes_page(&data, &tags, q, owner)?);
     }

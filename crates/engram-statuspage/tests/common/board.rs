@@ -946,6 +946,11 @@ impl Web {
     pub fn opens(&self) -> PathBuf {
         self.screen.work.join("state").join("opens.tsv")
     }
+
+    /// 노트 목록 하루 한 줄(`state_dir/notes-days.tsv`). 없으면 빈 글.
+    pub fn notes_days(&self) -> String {
+        std::fs::read_to_string(self.screen.work.join("state").join("notes-days.tsv")).unwrap_or_default()
+    }
 }
 
 /// `assert_in_order(body, *parts)`. 조각마다 처음 나온 자리가 있고 그 순서가 차례대로다.

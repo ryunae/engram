@@ -123,11 +123,7 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
 /// 이름은 누르면 본문의 없는 링크와 같이 `/open?name=` 으로, 절은 그 노트(절 없이)로 간다.
 /// `#번호` 는 글자만 낸다. `/open` 이 빈 이름의 새 노트로 보내기 때문이다. 부른 노트 링크는 그대로다.
 fn dangling_fold(data: &Value) -> R<String> {
-    let mut rows = match get(data, "dangling")? {
-        Value::List(rows) => rows.clone(),
-        _ => Vec::new(),
-    };
-    rows.extend(missing_sections(get(data, "sections")?)?);
+    let rows = broken_rows(data)?;
     if rows.is_empty() {
         return Ok(String::new());
     }
@@ -156,6 +152,21 @@ fn dangling_fold(data: &Value) -> R<String> {
         lines.push_str(&format!(r#"<li>{label} <span class="m">{n}</span>{links}{more}</li>"#));
     }
     Ok(format!(r#"<details class="dangle"><summary class="chip">끊긴 링크 {}</summary><ul>{lines}</ul></details>"#, rows.len()))
+}
+
+/// 끊긴 링크 칩의 줄들: 없는 이름과 없는 절.
+fn broken_rows(data: &Value) -> R<Vec<Value>> {
+    let mut rows = match get(data, "dangling")? {
+        Value::List(rows) => rows.clone(),
+        _ => Vec::new(),
+    };
+    rows.extend(missing_sections(get(data, "sections")?)?);
+    Ok(rows)
+}
+
+/// 화면 칩 「끊긴 링크 N」의 N(`notes_days` 가 하루 한 줄로 남긴다).
+pub fn broken_count(data: &Value) -> R<usize> {
+    Ok(broken_rows(data)?.len())
 }
 
 /// `core.section_refs` 가 준 `[[노트#절]]` 가운데 대상 노트에 그 절 제목이 없는 것. 끊긴 링크 줄 꼴(`name`, `n`, `items`, `target`).
