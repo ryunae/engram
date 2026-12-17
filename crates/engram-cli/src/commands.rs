@@ -49,6 +49,7 @@ const TOP: &[&str] = &[
     "routine",
     "triage",
     "find",
+    "find-eval",
     "search",
     "get",
     "status",
@@ -74,6 +75,8 @@ pub type Body = Option<Vec<u8>>;
 pub enum Steps {
     Call(&'static str, String, Body),
     Routine(&'static str),
+    /// 찾기 품질 묶음 파일(`find-eval`).
+    Eval(String),
     #[cfg(feature = "work")]
     Settle(Value, SettleFrom),
     Nothing,
@@ -175,6 +178,7 @@ fn set_args(fields: &[&'static str]) -> Vec<Arg> {
     for f in fields.iter().chain(&SET_EXTRAS) {
         out.push(Arg::opt(flag_of(f)));
     }
+    out.push(Arg::flag("--whole-body").help("8000자 넘는 본문을 더 짧게 덮을 때: 모든 쪽(--part)을 읽고 고친 본문이면 붙인다"));
     out.push(Arg::opt("--said-by").choices(&["user", "bot"]).help("--text 가 사용자의 말이면 user(기본), 봇이 스스로 한 손질이면 bot"));
     out
 }
@@ -335,6 +339,10 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
         ),
         "triage" => ("확인필요 메모, 오래된 것부터", vec![Arg::opt("--limit").conv(int).help("기본 5, 많아야 20")]),
         "find" => ("원문 글에 맞는 항목", vec![Arg::pos("q")]),
+        "find-eval" => (
+            "찾기 품질: 질의 묶음 파일로 Recall@5 와 걸린 시간을 잰다",
+            vec![Arg::pos("file").help(r#"JSON 목록 [{"q": "질의", "want": [기대 항목 id, …]}, …]"#)],
+        ),
         "search" => ("봇의 항목 검색. 경로는 돌려주지 않는다", vec![Arg::pos("q")]),
         "get" => (
             "항목 하나의 지금 상태와 본문. 긴 본문은 쪽으로 나뉘고 --part 로 연다",
@@ -810,6 +818,9 @@ fn set_request(a: &Ns, project: bool) -> Result<Steps, Stop> {
     ]);
     given(&mut body, a, &SET_EXTRAS);
     given(&mut body, a, &["said_by"]);
+    if a.on("whole_body") {
+        body.insert("whole_body".to_owned(), Value::Bool(true));
+    }
     Ok(Steps::Call("PUT", "/item".to_owned(), Some(encode(body))))
 }
 
@@ -981,6 +992,7 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
         }),
         "triage" => get(if a.on("limit") { format!("/triage?limit={}", value_of(a, "limit")) } else { "/triage".to_owned() }),
         "find" | "search" => get(format!("/find?{}", one("q", "q"))),
+        "find-eval" => Steps::Eval(str_of(a.get("file"))),
         "get" => {
             let mut q = vec![("id".to_owned(), value_of(a, "id"))];
             if a.has("part") {
@@ -1048,4 +1060,68 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
         _ if name.starts_with("work ") => return crate::work::request(name, a),
         _ => return Err(Stop::Crash(format!("모르는 명령: {name}"))),
     })
+}
+
+/// 찾기 품질에서 보는 위 몇 개.
+const EVAL_TOP: usize = 5;
+
+/// `find-eval`: 질의마다 `/find?limit=5` 를 부르고, 기대 항목 중 위 5개 안에 든 몫(Recall@5)을 평균한다.
+/// 질의 글과 기대 id 는 파일에만 있다(개인 자료라 저장소에 두지 않는다).
+pub fn find_eval(file: &str, api: &mut ids::Api) -> Result<Value, Stop> {
+    let bad = |why: &str| Stop::Input(format!("{file}: {why}"));
+    let Value::List(cases) = read_json(file)? else { return Err(bad("JSON 목록이 아니에요")) };
+    if cases.is_empty() {
+        return Err(bad("질의가 없어요"));
+    }
+    let (mut sum, mut ms, mut misses) = (0.0, Vec::new(), Vec::new());
+    for c in &cases {
+        let q = match c {
+            Value::Dict(m) => m.get("q").and_then(|v| if let Value::Str(s) = v { Some(s.clone()) } else { None }),
+            _ => None,
+        };
+        let want: Vec<String> = match c {
+            Value::Dict(m) => match m.get("want") {
+                Some(Value::List(l)) => l.iter().filter_map(|v| if let Value::Int(n) = v { Some(n.clone()) } else { None }).collect(),
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        };
+        let Some(q) = q.filter(|q| !q.is_empty() && !want.is_empty()) else {
+            return Err(bad("줄마다 q(글)와 want(id 목록)가 있어야 해요"));
+        };
+        let t0 = std::time::Instant::now();
+        let got = api("GET", &format!("/find?{}", urlencode(&[("q", q.as_str()), ("limit", "5")])), None)?;
+        ms.push(t0.elapsed().as_millis());
+        let mut top: Vec<String> = Vec::new();
+        if let Value::Dict(m) = &got
+            && let Some(Value::List(rows)) = m.get("rows")
+        {
+            for r in rows {
+                if let Value::Dict(r) = r
+                    && let Some(Value::Int(id)) = r.get("item_id")
+                    && !top.contains(id)
+                    && top.len() < EVAL_TOP
+                {
+                    top.push(id.clone());
+                }
+            }
+        }
+        let hit = want.iter().filter(|w| top.contains(w)).count();
+        sum += hit as f64 / want.len() as f64;
+        if hit < want.len() {
+            let ids = |l: &[String]| Value::List(l.iter().map(|n| Value::Int(n.clone())).collect());
+            misses.push(Value::dict([("q", Value::Str(q)), ("want", ids(&want)), ("got", ids(&top))]));
+        }
+    }
+    ms.sort_unstable();
+    let n = cases.len();
+    let mean = ms.iter().sum::<u128>() / n as u128;
+    let p95 = ms[(n * 95).div_ceil(100) - 1];
+    Ok(Value::dict([
+        ("n", Value::int(n as i128)),
+        ("recall_at_5", Value::Float((sum / n as f64 * 1000.0).round() / 1000.0)),
+        ("mean_ms", Value::int(mean as i128)),
+        ("p95_ms", Value::int(p95 as i128)),
+        ("misses", Value::List(misses)),
+    ]))
 }

@@ -328,7 +328,7 @@ Postgres 메이저 판을 올린 뒤에는 `$PG/psql -X -d knowledge -c 'REINDEX
 
 ### 확인
 
-시험은 모두 Rust다. 시험 DB는 로컬 Postgres에 `rt_`로 시작하는 이름으로 만들었다 지운다. 실DB `knowledge`와 운영 포트(8765·8766·8768)에는 쓰지 않는다. 바탕 설정은 `ENGRAM_TEST_CONFIG`, 없으면 `~/engram/config/engram.toml`을 읽기만 한다. 화면 시험은 Chrome을 `--remote-debugging-pipe`로 띄운다. 경로는 `ENGRAM_CHROME`, 없으면 Playwright 캐시의 가장 새 `chrome-headless-shell`(Dock에 안 뜬다), 그것도 없으면 `/Applications/Google Chrome.app`이다.
+시험은 모두 Rust다. 시험 DB는 로컬 Postgres에 `rt_`로 시작하는 이름으로 만들었다 지운다. 실DB `knowledge`와 운영 포트(8765·8766·8768)에는 쓰지 않는다. 바탕 설정은 `ENGRAM_TEST_CONFIG`, 없으면 저장소의 시험용 견본 `engram/engram.test.toml`이다. 운영 `~/engram/config/engram.toml`은 읽지 않는다. 화면 시험은 Chrome을 `--remote-debugging-pipe`로 띄운다. 경로는 `ENGRAM_CHROME`, 없으면 Playwright 캐시의 가장 새 `chrome-headless-shell`(Dock에 안 뜬다), 그것도 없으면 `/Applications/Google Chrome.app`이다.
 
 ```bash
 cargo test -j 4 --workspace --exclude engram-models --no-fail-fast --locked   # 약 10분

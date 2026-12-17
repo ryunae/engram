@@ -36,5 +36,14 @@ begin
                   current_date - (select max(e.occurred_at) from core.item_events e where e.item_id = x.id)::date) order by x.id), '[]') from (
                   select s.id, s.title from core.state_at('infinity') s
                    where s.project_id = v_project and s.kind = 'note' and s.status = 'active' and '지식' = any (s.tags)
-                   order by s.id desc limit 12) x)));
+                   order by s.id desc limit 12) x),
+      -- 14일 넘게 안 움직인 열린 일 수(2026-12-18). 일과 그 작업일지의 마지막 기록 시각으로 본다. 닫지는 않는다
+      'stale', (select count(*) from t
+                 where t.status not in ('done', 'cancelled')
+                   and greatest((select max(e.occurred_at) from core.item_events e where e.item_id = t.id),
+                                (select max(e.occurred_at) from core.links l
+                                   join core.items n on n.id = case when l.from_id = t.id then l.to_id else l.from_id end
+                                   join core.item_events e on e.item_id = n.id
+                                  where t.id in (l.from_id, l.to_id) and n.kind = 'log'))
+                       < now() - interval '14 days')));
 end $function$;

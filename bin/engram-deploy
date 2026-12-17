@@ -112,6 +112,10 @@ api=$(url_of engram_url)
 screen=$(url_of status_url)
 models_url=$(url_of models_url)
 share_url=$(url_of share_url)
+# 바깥 읽기 문은 [mcp] 칸의 url·host 다. 없으면 그 서버는 스스로 끝나므로 확인하지 않는다
+mcp_of() { sed -n "/^\[mcp\]/,/^\[/s/^$1 *= *\"\([^\"]*\)\".*/\1/p" "$CFG" | head -1; }
+mcp_url=$(mcp_of url)
+mcp_host=$(mcp_of host)
 [ -n "$api" ] && [ -n "$screen" ] || die "$CFG 에서 engram_url·status_url 을 못 읽었다"
 # 백업(매시 :07, 2~4초)·정리(매시 :17, 1초 안)·복원 점검(04:30, 5초)과 겹치지 않게 그 앞뒤 몇 분만 피한다
 # 시각은 HHMM. 피할 때는 까닭을 찍고, 아니면 아무것도 안 찍는다
@@ -128,7 +132,7 @@ busy=$(busy_at "$(date +%H%M)")
 # launchd 와 손으로 도는 운영 스크립트는 저장소가 아니라 $OPS/bin 의 사본을 돈다. 여기 적은 것은 없으면 새로 넣는다.
 # 나머지 bin/(engram-check, engram-deploy, engram-install, engram-install-models, engram-merge)는 체크아웃에서 돈다.
 # bin/ 에 스크립트를 더하면 어느 쪽인지 정한다. 시험(engram_deploy.rs)이 빠진 것을 잡는다
-OPS_SCRIPTS="engram-agent engram-audit-daily engram-dump.sh engram-export.sh engram-prune engram-restore-check engram-restore-drill engram-status.sh pg-watchdog.sh"
+OPS_SCRIPTS="engram-agent engram-audit-daily engram-dump.sh engram-pg-tests engram-export.sh engram-prune engram-restore-check engram-restore-drill engram-status.sh pg-watchdog.sh"
 # 릴리스 폴더에 담는 실행 파일. 지금 릴리스($OPS/current)에 없던 이름도 여기 있으면 새 릴리스에 들어간다.
 # 워크스페이스에 실행 파일을 더하면 여기 넣거나 시험(engram_deploy.rs)의 NOT_DEPLOYED 에 이유와 함께 적는다. 시험이 빠진 것을 잡는다
 BINS="check-boundary engram engram-agent engram-calendar engram-cli engram-embed engram-export engram-icons engram-mcp engram-mcp-http engram-migrate engram-models engram-prune engram-restore-check engram-scriv engram-share engram-statuspage engram-token engram-work-hook"
@@ -262,28 +266,38 @@ if launchctl print "$DOMAIN/$LABEL.engram-share" >/dev/null 2>&1 && ! { [ -f "$P
   share=1
 fi
 # 바깥 읽기 문. 올린 맥에서만 다시 띄운다. 설정 [mcp] 가 없으면 스스로 끝난다
+mcp=0
 if launchctl print "$DOMAIN/$LABEL.engram-mcp-http" >/dev/null 2>&1 && ! { [ -f "$PREV/engram-mcp-http" ] && cmp -s "$PREV/engram-mcp-http" "$REL/engram-mcp-http"; }; then
   restarted="$restarted engram-mcp-http"
   launchctl kickstart -k "$DOMAIN/$LABEL.engram-mcp-http" || gone "engram-mcp-http 를 다시 띄우지 못했다."
   say "다시 띄움 engram-mcp-http"
+  mcp=1
 fi
 
 # 다시 띄운 서비스는 몇 초 동안 닿지 않는다. 200 이 될 때까지 기다린다
 # 넘겨주는 주소는 따라간다(-L). /dev 는 기본 저장소 보드(/dev?repo=)로 302 를 준다
+# wait_ok <주소> <초> [기다릴 코드] [curl 인자…]
 wait_ok() {
+  u=$1 t=$2 want=${3:-200}
+  shift 2
+  [ $# -eq 0 ] || shift
   j=0
-  until [ "$(curl -sL -o /dev/null -m 30 -w '%{http_code}' "$1")" = 200 ]; do
+  until [ "$(curl -sL -o /dev/null -m 30 -w '%{http_code}' "$@" "$u")" = "$want" ]; do
     j=$((j + 1))
-    [ $j -le "$2" ] || gone "$2초 안에 $1 이 200 이 아니다."
+    [ $j -le "$t" ] || gone "$t초 안에 $u 이 $want 이 아니다."
     sleep 1
   done
-  say "200 $1 (${j}초)"
+  say "$want $u (${j}초)"
 }
 wait_ok "$health" 60
 wait_ok "$screen/" 60
 wait_ok "$screen/dev" 60
 if [ $share = 1 ]; then
   if [ -n "$share_url" ]; then wait_ok "$share_url/s/-/share.css" 30; else say "share_url 이 없어 공유 서버 확인은 건너뜀"; fi
+fi
+# 바깥 읽기 문은 확인용 주소가 없다. 바깥 이름(Host)으로 토큰 없이 물어 401(살아서 토큰을 묻는다)을 기다린다
+if [ $mcp = 1 ]; then
+  if [ -n "$mcp_url" ] && [ -n "$mcp_host" ]; then wait_ok "$mcp_url/mcp" 30 401 -H "Host: $mcp_host"; else say "[mcp] 설정이 없어 바깥 읽기 문 확인은 건너뜀"; fi
 fi
 # 모델 서버는 가중치를 읽느라 늦다. /health 는 모델이 없어도 200 이라 따로 본다
 if [ $models = 1 ]; then

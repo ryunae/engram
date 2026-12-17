@@ -132,6 +132,7 @@ fn run(argv: Vec<String>) -> Result<i32, Stop> {
     let got = match steps {
         Steps::Call(method, path, body) => api(method, &path, body),
         Steps::Routine(value) => routine_check(&mut a, value, &mut api),
+        Steps::Eval(file) => engram_cli::commands::find_eval(&file, &mut api),
         #[cfg(feature = "work")]
         Steps::Settle(who, from) => (|| {
             let rows = match from {

@@ -1,0 +1,74 @@
+#!/bin/sh
+# Postgres·확장 판이 바뀐 날에만 main 의 DB 시험 묶음을 한 번 돈다(D-7643). 이 맥은 매일 brew 로 postgresql@18·pgvector·pgroonga 를
+# 올리는데 시험은 이 맥의 Postgres 를 쓴다. 판 때문에 깨진 시험을 다음 PR 머지 때가 아니라 그날 알려고 한다.
+# 판: 설치된 postgres 판과 확장(vector, pgroonga)의 설치된 기본 판. STATE_DIR/pg-tests.versions 에 지난번 본 판을 적고, 같으면 바로 끝난다.
+# 도는 서버 판이 설치본과 다르면(pg-watchdog.sh 가 다시 띄우기 전) 다음 실행으로 미룬다. Postgres 가 답하지 않아도 그렇다.
+# 시험: origin/main 을 <체크아웃>/target/pg-tests-wt 에 꺼내 engram-ops foundation_db, engram-api foundation_api 를 -j 2 로 돈다.
+# 작업 폴더 자리와 빌드 캐시(target/pg-tests)를 늘 같게 둔다(경로가 바뀌면 시험이 옛 경로를 읽는다, #4384).
+# 실패하면 STATE_DIR/incidents.tsv 에 pg-tests fail 한 줄(상태 화면 띠). 같은 판으로는 다시 돌지 않는다. 다음 판에서 통과하면 ok 로 닫는다.
+# 기록은 <체크아웃>/target/pg-tests-logs/ (30일 넘은 것은 지운다). 알림은 따로 보내지 않는다.
+#
+# 쓰는 법: engram-pg-tests <저장소 체크아웃>   (launchd/com.example.engram-pg-tests.plist, 운영 사본 ~/engram/bin/ 에서 돈다)
+# 시험용 환경변수: STATE_DIR, PGBIN, PG_PORT
+# 종료 코드: 0 판 그대로·미룸·통과, 1 시험 실패·준비 실패, 2 쓰는 법.
+set -eu
+PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH
+unset ENGRAM_TOKEN ENGRAM_TOKEN_FILE
+[ $# -eq 1 ] || { echo "쓰는 법: engram-pg-tests <저장소 체크아웃>" >&2; exit 2; }
+top=$(cd "$1" && git rev-parse --show-toplevel) || { echo "git 체크아웃이 아닙니다: $1" >&2; exit 1; }
+PGBIN=${PGBIN:-/opt/homebrew/opt/postgresql@18/bin}
+PG_PORT=${PG_PORT:-5432}
+STATE_DIR=${STATE_DIR:-$HOME/engram/state}
+seen="$STATE_DIR/pg-tests.versions"
+
+# 장애 기록(pg-watchdog.sh 와 같은 모양). ok 는 열린 fail 을 닫을 때만 쓴다(통과마다 쓰면 띠에 늘 보인다)
+incident() { # incident <fail|ok> <글>
+  f="$STATE_DIR/incidents.tsv"
+  last=$(awk -F'\t' '$2 == "pg-tests" { l = $3 } END { print l }' "$f" 2>/dev/null || :)
+  [ "$1" = fail ] || [ "$last" = fail ] || return 0
+  printf '%s\tpg-tests\t%s\t%s\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" "$1" "$2" >>"$f" 2>/dev/null || :
+}
+
+# 돌았다는 시각 표식(STATE_DIR/last-ok-pg-tests). 판이 같아 바로 끝난 것도 돈 것이다. DB 가 안 떠 미룬 것은 아니다
+mark() { printf '%s rc=0\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" >"$STATE_DIR/last-ok-pg-tests" 2>/dev/null || :; }
+
+psql_at() { "$PGBIN/psql" -X -At -p "$PG_PORT" -d postgres -c "$1" 2>/dev/null; }
+inst=$("$PGBIN/postgres" --version 2>/dev/null | sed -n 's/^postgres (PostgreSQL) \([0-9][0-9.]*\).*/\1/p')
+run=$(psql_at 'show server_version' | sed -n 's/^\([0-9][0-9.]*\).*/\1/p') || run=
+[ -n "$inst" ] && [ "$inst" = "$run" ] || exit 0
+ext=$(psql_at "select string_agg(name || ' ' || coalesce(default_version, '-'), ', ' order by name) from pg_available_extensions where name in ('vector', 'pgroonga')") || exit 0
+ver="postgres $inst, $ext"
+[ "$(cat "$seen" 2>/dev/null)" != "$ver" ] || { mark; exit 0; }
+
+logs="$top/target/pg-tests-logs"
+mkdir -p "$logs" "$STATE_DIR"
+find "$logs" -type f -name 'pg-tests-*' -mtime +30 -delete 2>/dev/null || :
+log="$logs/pg-tests-$(date +%Y%m%d-%H%M%S)-$$.log"
+echo "=== $(date '+%Y-%m-%d %H:%M:%S') 판 바뀜: $ver (지난번: $(cat "$seen" 2>/dev/null || echo 없음)) ===" >>"$log"
+fail() {
+  echo "$1" >>"$log"
+  echo "$ver" >"$seen"
+  incident fail "Postgres·확장 판이 바뀐 뒤 main DB 시험 실패($ver). $1. 기록: target/pg-tests-logs/$(basename "$log")"
+  exit 1
+}
+cd "$top"
+git fetch -q origin main >>"$log" 2>&1 || { echo "origin main 을 받지 못했습니다. 다음 실행에서 다시" >>"$log"; exit 1; }
+wt="$top/target/pg-tests-wt"
+if [ -e "$wt" ]; then git worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"; fi
+git worktree prune 2>/dev/null || :
+git worktree add -q --detach "$wt" origin/main >>"$log" 2>&1 || fail "작업 폴더를 꺼내지 못함"
+trap 'cd "$top"; git worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"' EXIT INT TERM
+cd "$wt"
+CARGO_TARGET_DIR="$top/target/pg-tests"
+export CARGO_TARGET_DIR
+for t in "engram-ops foundation_db" "engram-api foundation_api"; do
+  # shellcheck disable=SC2086 # "<크레이트> <시험>" 을 나눠 받는다
+  set -- $t
+  echo "--- cargo test -p $1 --test $2" >>"$log"
+  cargo test -j 2 --locked -p "$1" --test "$2" >>"$log" 2>&1 || fail "$1 $2 실패"
+done
+echo "통과" >>"$log"
+echo "$ver" >"$seen"
+incident ok "판이 바뀐 뒤 main DB 시험 통과($ver)"
+mark

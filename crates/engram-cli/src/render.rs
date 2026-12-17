@@ -950,6 +950,22 @@ pub fn render_status(h: &Value) -> R<String> {
     Ok(lines.join("\n"))
 }
 
+/// 찾기 품질 한 줄과 놓친 질의.
+pub fn render_find_eval(d: &Value) -> R<String> {
+    let mut out = vec![format!(
+        "## 찾기 품질: 질의 {}개 | Recall@5 {} | 평균 {}ms | p95 {}ms",
+        text(d, "n")?,
+        text(d, "recall_at_5")?,
+        text(d, "mean_ms")?,
+        text(d, "p95_ms")?
+    )];
+    let ids = |v: &Value| -> R<String> { Ok(items(v)?.iter().map(|n| format!("#{}", str_of(n))).collect::<Vec<_>>().join(" ")) };
+    for m in items(at(d, "misses")?)? {
+        out.push(format!("- 놓침: {} | 기대 {} | 나옴 {}", text(m, "q")?, ids(at(m, "want")?)?, ids(at(m, "got")?)?));
+    }
+    Ok(out.join("\n"))
+}
+
 pub fn render_find(found: &Value) -> R<String> {
     let mut lines = Vec::new();
     if yes(found, "partial")? {
@@ -1399,6 +1415,7 @@ pub fn render(name: &str, d: &Value, a: &Ns, owner: &Value) -> R<String> {
         "routine list" => render_routine_list(d, a)?,
         "triage" => render_triage(d)?,
         "find" | "search" => render_find(d)?,
+        "find-eval" => render_find_eval(d)?,
         "get" => render_item(d, owner)?,
         "status" => render_status(d)?,
         "agenda" => render_agenda(d)?,

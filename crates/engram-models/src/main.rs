@@ -22,7 +22,7 @@ fn warm(dir: PathBuf) -> Result<Models> {
     let mut m = Models::load(&dir)?;
     m.document("시작 점검")?;
     m.query("시작 점검")?;
-    m.rerank("시작 점검", "시작 점검")?;
+    m.rerank("시작 점검", &["시작 점검".to_owned()])?;
     Ok(m)
 }
 

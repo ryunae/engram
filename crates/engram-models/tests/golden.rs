@@ -86,3 +86,15 @@ fn reranker_matches_python() {
         assert!((s - p.score).abs() <= 0.002, "{}: {s} {}", p.name, p.score);
     }
 }
+
+/// 길이가 다른 짝을 채워 한 번에 계산해도 한 건씩과 같은 점수여야 한다(채움 칸 마스크와 평균).
+#[test]
+fn reranker_batch_matches_python() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let g = golden();
+    let m = Reranker::load(&models_dir().join("kure-reranker-nano/model.safetensors")).unwrap();
+    let scores = m.score_batch(&g.pairs.iter().map(|p| p.ids.clone()).collect::<Vec<_>>()).unwrap();
+    for (p, s) in g.pairs.iter().zip(scores) {
+        assert!((s - p.score).abs() <= 0.002, "{}: {s} {}", p.name, p.score);
+    }
+}

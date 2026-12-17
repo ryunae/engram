@@ -111,10 +111,10 @@ fn deploy_mode(
     unchecked: bool,
     check: bool,
 ) -> (i32, String, String, Left) {
-    deploy_install(health, strict, migration, kick_fails, gate, unchecked, check, false)
+    deploy_install(health, strict, migration, kick_fails, gate, unchecked, check, false, "401")
 }
 
-/// `install_fails` 면 가짜 engram-install 이 기록을 남기고 실패한다.
+/// `install_fails` 면 가짜 engram-install 이 기록을 남기고 실패한다. `mcp` 는 가짜 curl 이 바깥 읽기 문(`/mcp`)에 돌려줄 상태 코드다.
 #[allow(clippy::too_many_arguments)] // 위 겹겹의 인자에 하나를 더한 맨 안쪽이다
 fn deploy_install(
     health: &str,
@@ -125,6 +125,7 @@ fn deploy_install(
     unchecked: bool,
     check: bool,
     install_fails: bool,
+    mcp: &str,
 ) -> (i32, String, String, Left) {
     let (pre, post) = strict;
     let tmp = Tmp::new("deploy-test");
@@ -181,7 +182,10 @@ fn deploy_install(
 
     put(&ops.join("current/RELEASE"), &format!("{cur}\n"));
     put(&ops.join("current/engram"), "old");
-    put(&ops.join("config/engram.toml"), "engram_url = \"http://api\"\nstatus_url = \"http://screen\"\n");
+    put(
+        &ops.join("config/engram.toml"),
+        "engram_url = \"http://api\"\nstatus_url = \"http://screen\"\n[mcp]\nurl = \"http://mcp\"\nhost = \"mcp.example.com\"\n",
+    );
     put(&ops.join("logs/engram-dump.log"), "");
     fs::create_dir_all(ops.join("releases")).unwrap();
     put(&ops.join("bin/engram-dump.sh"), "old script\n");
@@ -210,7 +214,7 @@ fn deploy_install(
         &fake.join("curl"),
         &format!(
             "#!/bin/sh\nfor u; do :; done\necho \"curl $u\" >> {log}\ncase $u in\n\
-             *strict=1*) if grep -q '^install ' {log}; then printf {post}; else printf {pre}; fi ;;\n*) printf {health} ;;\nesac\n"
+             */mcp) printf {mcp} ;;\n*strict=1*) if grep -q '^install ' {log}; then printf {post}; else printf {pre}; fi ;;\n*) printf {health} ;;\nesac\n"
         ),
     );
     put(&fake.join("date"), "#!/bin/sh\necho 1200\n");
@@ -298,11 +302,21 @@ fn deploy_ok_installs_once() {
     assert!(err.is_empty(), "{err}");
     assert!(left.release);
     assert!(left.new_bin, "지금 릴리스(current/)에 없던 실행 파일도 BINS 에 있으면 새 릴리스에 들어간다");
+    assert!(calls.contains("curl http://mcp/mcp"), "다시 띄운 바깥 읽기 문도 확인한다: {calls}");
+}
+
+#[test]
+fn deploy_rolls_back_when_mcp_door_does_not_answer() {
+    let (rc, err, calls, left) = deploy_install("200", ("200", "200"), false, false, Gate::Checked, false, false, false, "000");
+    assert_ne!(rc, 0, "{err}");
+    assert!(err.contains("http://mcp/mcp 이 401 이 아니다") && err.contains("되돌렸다"), "{err}");
+    assert_eq!(calls.lines().filter(|l| l.starts_with("install ")).count(), 2, "{calls}");
+    assert!(!left.release);
 }
 
 /// 가짜 engram-install 이 실패하는 배포. 문지기와 확인은 모두 지나간다.
 fn deploy_install_fails(migration: bool) -> (i32, String, String, Left) {
-    deploy_install("200", ("200", "200"), migration, false, Gate::Checked, false, false, true)
+    deploy_install("200", ("200", "200"), migration, false, Gate::Checked, false, false, true, "401")
 }
 
 #[test]
@@ -378,7 +392,7 @@ fn deploy_keeps_release_when_writes_were_blocked_before() {
     assert!(left.release);
     assert_eq!(
         curls(&calls),
-        ["http://api/health?strict=1", "http://api/health", "http://screen/", "http://screen/dev"],
+        ["http://api/health?strict=1", "http://api/health", "http://screen/", "http://screen/dev", "http://mcp/mcp"],
         "strict 는 미리 읽기 한 번뿐이다"
     );
 }

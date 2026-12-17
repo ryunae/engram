@@ -8,7 +8,7 @@ use crate::fail::{D, Fail, R};
 
 const EXCERPT_CHARS: i64 = 160;
 const VIEW_TEXT_CHARS: usize = 300;
-const ITEM_PAGE_CHARS: usize = 8000;
+pub const ITEM_PAGE_CHARS: usize = 8000;
 
 /// 소문자가 달라도 대문자가 같은 글자들이다.
 const CASE_FIXES: &[(u32, &[u32])] = &[

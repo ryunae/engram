@@ -54,6 +54,8 @@ pub const JOBS: &[Job] = &[
     Job { name: "engram-agent-models", title: "AI 모델 목록 갱신", toggle: true, change: Change::Daily },
     // main 의존성 보안 권고 점검. 고칠 것이 있으면 draft PR 만 만든다(알림 없음)
     Job { name: "engram-audit-daily", title: "의존성 권고 점검", toggle: true, change: Change::Daily },
+    // Postgres·확장 판이 바뀐 날만 main DB 시험. 실패는 상태 띠 한 줄
+    Job { name: "engram-pg-tests", title: "판 바뀐 뒤 DB 시험", toggle: true, change: Change::Every },
 ];
 
 const RUN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -315,6 +317,18 @@ impl Launchd {
             seen.tail = logs.first().map(|p| tail_of(p)).unwrap_or_default();
         }
         seen
+    }
+
+    /// 꺼 둔 작업 이름: plist 가 안 깔렸거나 `launchctl` 에 꺼짐. `launchctl` 을 못 부르면 깔린 것은 켜진 것으로 본다.
+    pub fn off(&self) -> Vec<&'static str> {
+        let disabled = run("launchctl", &["print-disabled", &self.domain]).map(|r| r.1).unwrap_or_default();
+        JOBS.iter()
+            .filter(|j| {
+                let label = self.label(j);
+                !self.plist(&label).is_file() || disabled_in(&disabled, &label)
+            })
+            .map(|j| j.name)
+            .collect()
     }
 
     /// 허용 목록 전부. 깔리지 않은 것도 줄로 남는다(설치 안 됨).
