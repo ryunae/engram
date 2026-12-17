@@ -46,7 +46,10 @@ pub fn project_task(it: &Value, status: &str, place: bool, work: &Value) -> R<St
         chips += " ";
     }
     let day = at(it, "day")?;
-    bits.push(if truthy(day) { cli::md(day)? } else { "날짜 없음".to_owned() });
+    // 날짜가 없으면 그리지 않는다(값 없는 줄은 비운다)
+    if truthy(day) {
+        bits.push(cli::md(day)?);
+    }
     if place && truthy(at(it, "project")?) {
         bits.push(s_of(at(it, "project")?)?.to_owned());
     }
@@ -65,7 +68,9 @@ pub fn project_task(it: &Value, status: &str, place: bool, work: &Value) -> R<St
     }
     let unlock = if expired { unlock_button(at(it, "id")?)? } else { String::new() };
     // 버튼은 줄 끝 칸 안에 넣는다. 형제로 넘기면 3칸 격자의 다음 줄 기호 칸으로 밀려 세로로 깨진다
-    task_row(key, it, &format!(r#"<span class="badge">{chips}{}{unlock}</span>"#, e(&bits.join(" | "))), true, false)
+    let inner = format!("{chips}{}{unlock}", e(&bits.join(" | ")));
+    let badge = if inner.is_empty() { String::new() } else { format!(r#"<span class="badge">{}</span>"#, inner.trim_end()) };
+    task_row(key, it, &badge, true, false)
 }
 
 /// `(work or {}).get("items", [])`.

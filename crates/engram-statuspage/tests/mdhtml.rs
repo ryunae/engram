@@ -642,19 +642,17 @@ fn test_cut_urls() {
     for (n, want) in [(1, format!("<p>{} https://e</p>", "가".repeat(7990))), (2, "<p>xample.com/pull/47 끝</p>".to_owned())] {
         assert!(shown(&page(&body, n).0, n, 2).contains(&format!("<div class=\"md\">{want}</div>")), "{n}");
     }
-    let mut note_li = |it: Value| c.ok("pages.note_li", json!([it, "me"])).as_str().unwrap().to_owned();
+    // 잘린 미리보기(일간 회고 카드). 프로젝트 화면의 노트 줄은 본문을 그리지 않는다
+    let mut cut = |body: &str, cut: bool| c.ok("mdhtml.render", json!([body, null, false, cut, "..."])).as_str().unwrap().to_owned();
     for body in
         ["참고 [문서](https://example.com/pull/4", "<https://bank.example.com/login", "자세한 건 https://docs.example.com/guide/inst"]
     {
-        let got = note_li(common::with(&note(), json!({"body": body, "body_cut": true})));
-        assert!(got.contains(&format!("<div class=\"md\"><p>{}...</p></div>", escape(body))), "{body}");
+        assert_eq!(cut(body, true), format!("<p>{}...</p>", escape(body)), "{body}");
     }
-    assert!(
-        note_li(common::with(&note(), json!({"body": format!("보기 {a}")})))
-            .contains(&format!("<div class=\"md\"><p>보기 {}</p></div>", link(a)))
-    );
-    let got = note_li(common::with(&note(), json!({"body": format!("주소 {a} 와 그 뒤"), "body_cut": true})));
-    assert!(got.contains(&format!("<div class=\"md\"><p>주소 {} 와 그 뒤...</p></div>", link(a))));
+    assert_eq!(cut(&format!("보기 {a}"), false), format!("<p>보기 {}</p>", link(a)));
+    assert_eq!(cut(&format!("주소 {a} 와 그 뒤"), true), format!("<p>주소 {} 와 그 뒤...</p>", link(a)));
+    let got = c.ok("pages.note_li", json!([common::with(&note(), json!({"body": "본문"})), "me"])).as_str().unwrap().to_owned();
+    assert!(!got.contains("본문") && !got.contains("class=\"md\""), "{got}");
 }
 
 #[test]

@@ -298,7 +298,7 @@ fn project_tasks() -> [Value; 2] {
 fn test_row_has_stage_and_owner() {
     let got = project_task(&mut Calls::new(), &row_task(), Some(&project_tasks()[0]));
     // 상태는 줄 끝 칸 맨 앞의 칩이고, 봇 화면과 개발 보드와 같은 클래스다
-    assert_in(&got, r#"<span class="badge"><span class="state doing">진행</span> 날짜 없음 | codex</span>"#);
+    assert_in(&got, r#"<span class="badge"><span class="state doing">진행</span> codex</span>"#);
 }
 
 /// 막힌 줄의 칩은 작업 칸 kind 를 따른다. 작업 칸이 없으면 막힘이다.
@@ -313,7 +313,9 @@ fn test_a_blocked_row_says_decision_hold_or_blocked() {
         (json!(null), r#"<span class="state blocked">막힘</span> "#),
     ] {
         let got = c.ok("pages.project_task", json!([row_task(), "blocked", null, work])).as_str().unwrap().to_owned();
-        assert_in(&got, &format!(r#"<span class="badge">{chip}날짜 없음"#));
+        // 날짜가 없으면 「날짜 없음」을 적지 않고 칩만 남는다
+        assert_in(&got, &format!(r#"<span class="badge">{}"#, chip.trim_end()));
+        assert_not_in(&got, "날짜 없음");
     }
 }
 

@@ -1492,9 +1492,12 @@ fn markdown_test_note_li_markdown() {
     {
         let path = "/project/2";
         let main = w.main(path);
-        has(&main, format!(r#"<div class="md"><ul><li class="task">{BOX} 할 일</li></ul><pre><code>열린 코드...</code></pre></div>"#));
-        has(&main, r#"<div class="md"><p>위키 B 와 <strong>굵게</strong></p></div>"#);
-        assert_eq!(md_check::check(&main).0, Vec::<String>::new(), "{path}");
+        // 노트와 작업일지 줄은 제목 한 줄이다. 본문 미리보기는 그리지 않는다(2026-12-17)
+        has(&main, r#"<span class="wt"><a href="/item/42">회고</a></span><span class="wmeta">"#);
+        has(&main, r#"<span class="wt"><a href="/item/43">봇 메모</a></span><span class="wmeta">"#);
+        for gone in ["열린 코드", "굵게", r#"<div class="md">"#] {
+            hasnt(&main, gone);
+        }
     }
 }
 
@@ -1974,11 +1977,11 @@ fn said_by_test_project_notes_show_who() {
     in_order(
         &main,
         &[
-            r#"<a href="/item/42">회고</a><span class="wmeta"><span>10/27</span><span>나</span><span>mybot이 넣음</span><span>회고</span></span>"#,
-            r#"<a href="/item/43">봇 메모</a><span class="wmeta"><span>10/27</span><span>mybot</span></span>"#,
+            r#"<span class="wt"><a href="/item/42">회고</a></span><span class="wmeta"><span>10/27</span><span>나</span><span>mybot이 넣음</span></span>"#,
+            r#"<span class="wt"><a href="/item/43">봇 메모</a></span><span class="wmeta"><span>10/27</span><span>mybot</span></span>"#,
             r#"<h2>최근 작업일지 <span class="c">"#,
-            r#"<a href="/item/45">시킨 작업일지</a><span class="wmeta"><span>10/27</span><span>나</span><span>mybot이 넣음</span><span>작업일지</span></span>"#,
-            r#"<a href="/item/46">주인 작업일지</a><span class="wmeta"><span>10/27</span><span>나</span><span>작업일지</span></span>"#,
+            r#"<span class="wt"><a href="/item/45">시킨 작업일지</a></span><span class="wmeta"><span>10/27</span><span>나</span><span>mybot이 넣음</span></span>"#,
+            r#"<span class="wt"><a href="/item/46">주인 작업일지</a></span><span class="wmeta"><span>10/27</span><span>나</span></span>"#,
         ],
     );
 }

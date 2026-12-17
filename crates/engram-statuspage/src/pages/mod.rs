@@ -734,13 +734,8 @@ pub fn note_li(it: &Value, owner: &Value, when: Option<String>) -> R<String> {
         None => cli::hm(at(it, "occurred_at")?)?,
     };
     let name = who_of(it, "created_by", "said_by", owner)?;
-    let mut meta = vec![first, s_of(&name)?.to_owned()];
-    for t in items(at(it, "tags")?)? {
-        meta.push(s_of(t)?.to_owned());
-    }
-    let body = if truthy(at(it, "body")?) { format!(r#"<div class="md">{}</div>"#, render_cut(it)?) } else { String::new() };
-    let meta: Vec<&str> = meta.iter().map(String::as_str).collect();
-    Ok(format!(r#"<li class="wrow">{}{}{body}</li>"#, item_a(it)?, wmeta(&meta)))
+    // 제목은 제 칸(.wt) 안에서 줄을 바꾸고 날짜·이름은 오른쪽에 남는다(/bots 작업 줄과 같은 모양)
+    Ok(format!(r#"<li class="wrow"><span class="wt">{}</span>{}</li>"#, item_a(it)?, wmeta(&[&first, s_of(&name)?])))
 }
 
 /// 줄 오른쪽의 흐린 글(날짜, 담당, 태그). 세로줄로 이은 글(「나 | mybot이 넣음」)도 칸으로 나눈다. `.wrow` 줄 안에서 쓴다.
