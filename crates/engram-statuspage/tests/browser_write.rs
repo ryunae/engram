@@ -304,6 +304,8 @@ fn wide_has_three_panes_cards_and_editor() {
     let mut a = Asserts::default();
     p.wait_for("[...document.querySelectorAll('.wcard')].map(c => c.dataset.ms).join() === '201,202,203'");
     sent.borrow_mut().clear();
+    // 옮긴 뒤 새로 읽은 화면이 온 것은 표시(data-old)가 사라진 것으로 안다
+    p.eval("document.querySelector('.wcards').dataset.old = 1");
     let (from, to) = (p.rect(".wcard[data-ms='203']").center(), p.rect(".wcard[data-ms='201']"));
     p.mouse_move(from.0, from.1, 2);
     p.mouse_down();
@@ -312,8 +314,8 @@ fn wide_has_three_panes_cards_and_editor() {
     p.until("ms-move", |_| !ops(&sent, "ms-move").is_empty());
     a.eq(ops(&sent, "ms-move")[0].clone(), json!({"op": "ms-move", "id": 203, "parent": 111, "before": 201}), "앞에 놓으면 그 카드 앞이다");
 
-    // 새 글
-    p.wait_for("!document.querySelector('.dragging')");
+    // 새 글. 새로 읽은 화면이 온 뒤에 쓴다(쓰는 도중에 화면이 바뀌지 않게)
+    p.wait_for("!document.querySelector('.dragging') && !document.querySelector('.wcards').dataset.old");
     p.click("form.wadd [name=title]");
     p.type_text("넷째 장면");
     a.ok(resting(&mut p), "새 글을 쓰는 동안 새로 고침이 쉰다");
