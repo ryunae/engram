@@ -8,27 +8,51 @@ use engram_core::pg::{Pg, PgFail};
 
 use crate::proc::cargo_bin;
 
-/// 바탕 설정. `ENGRAM_TEST_CONFIG`, 없으면 `~/engram/config/engram.toml`. 읽기만 한다.
+/// 바탕 설정. `ENGRAM_TEST_CONFIG`, 없으면 저장소 `engram/engram.test.toml`(빌드에 박아 둠).
+/// 운영 `~/engram/config/engram.toml` 로는 떨어지지 않는다. 빈 `primary_host`·`[paths]` 를 채운 사본을
+/// 임시 폴더에 써 두고 `path` 는 그 사본을 가리킨다(`engram-migrate --config` 가 읽는다).
 pub struct Cfg {
     pub path: PathBuf,
     pub raw: toml::Table,
 }
 
+pub const SAMPLE: &str = include_str!("../../../engram/engram.test.toml");
+
 pub fn base() -> &'static Cfg {
     static CFG: OnceLock<Cfg> = OnceLock::new();
     CFG.get_or_init(|| {
-        let path = match std::env::var_os("ENGRAM_TEST_CONFIG") {
-            Some(p) => PathBuf::from(p),
-            None => engram_core::expand("~/engram/config/engram.toml"),
+        let mut raw = match std::env::var_os("ENGRAM_TEST_CONFIG") {
+            Some(p) => engram_core::config::load_config(&p.to_string_lossy())
+                .unwrap_or_else(|e| panic!("ENGRAM_TEST_CONFIG 를 못 읽음({}): {e}", p.to_string_lossy())),
+            None => SAMPLE.parse::<toml::Table>().expect("engram/engram.test.toml"),
         };
-        let mut raw = engram_core::config::load_config(&path.to_string_lossy())
-            .unwrap_or_else(|e| panic!("DB 시험은 설정이 있어야 한다(ENGRAM_TEST_CONFIG 또는 ~/engram/config/engram.toml): {e}"));
         // 운영 맥의 토큰 강제와 토큰 폴더는 시험에 옮기지 않는다(시험 API 가 token_required, 시험 CLI 가 운영 토큰을 보낸다).
         // 강제를 보는 시험은 `write` 의 덮어쓰기로 켠다.
         raw.remove("engram_require_token");
         raw.remove("token_dir");
+        raw.entry("primary_host").or_insert_with(|| local_host_name().into());
+        let tmp = std::env::temp_dir().join("engram-test");
+        let paths = raw.entry("paths").or_insert_with(|| toml::Value::Table(Default::default()));
+        let paths = paths.as_table_mut().expect("설정 [paths]");
+        for (k, sub) in [("state_dir", "state"), ("backup_dir", "backups"), ("tmp_dir", "tmp")] {
+            paths.entry(k).or_insert_with(|| tmp.join(sub).to_string_lossy().into_owned().into());
+        }
+        // 내용이 같으면 같은 이름이라 시험 프로세스마다 파일이 늘지 않는다. 다른 이름에 쓰고 옮겨 반쯤 쓴 파일을 읽지 않게 한다
+        let text = raw.to_string();
+        let mut h = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&text, &mut h);
+        let path = std::env::temp_dir().join(format!("engram-test-base-{:016x}.toml", std::hash::Hasher::finish(&h)));
+        let part = path.with_extension(format!("{}.part", std::process::id()));
+        std::fs::write(&part, &text).unwrap();
+        std::fs::rename(&part, &path).unwrap();
         Cfg { path, raw }
     })
+}
+
+fn local_host_name() -> String {
+    let out = Command::new("/usr/sbin/scutil").args(["--get", "LocalHostName"]).output().expect("scutil");
+    assert!(out.status.success(), "scutil --get LocalHostName 실패");
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
 impl Cfg {
@@ -232,5 +256,28 @@ mod tests {
             assert_eq!(owner_pid(other), None, "{other}");
         }
         assert!(alive(std::process::id() as i32));
+    }
+
+    /// 견본은 운영 DB·운영 포트를 가리키지 않고, 바탕 설정은 운영 설정 파일을 읽지 않는다.
+    #[test]
+    fn base_is_not_the_production_config() {
+        let sample: toml::Table = SAMPLE.parse().unwrap();
+        let name = sample["db"]["name"].as_str().unwrap();
+        assert!(name.starts_with("rt_"), "견본 db.name: {name}");
+        for port in ["8765", "8766", "8768"] {
+            assert!(!SAMPLE.contains(&format!(":{port}")), "견본에 운영 포트 {port}");
+        }
+        assert!(!sample.contains_key("primary_host"), "견본에 이 맥 이름을 적지 않는다");
+
+        let cfg = base();
+        assert!(cfg.path.starts_with(std::env::temp_dir()), "바탕 설정 경로: {}", cfg.path.display());
+        let copy: toml::Table = std::fs::read_to_string(&cfg.path).unwrap().parse().unwrap();
+        assert_eq!(copy, cfg.raw);
+        assert!(!cfg.primary_host().is_empty());
+        if std::env::var_os("ENGRAM_TEST_CONFIG").is_none() {
+            assert_eq!(cfg.db()["name"].as_str(), Some(name));
+            let state = cfg.raw["paths"]["state_dir"].as_str().unwrap();
+            assert!(Path::new(state).starts_with(std::env::temp_dir()), "state_dir: {state}");
+        }
     }
 }

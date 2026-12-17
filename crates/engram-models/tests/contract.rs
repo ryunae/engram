@@ -25,8 +25,8 @@ impl Engine for Fake {
     fn query(&mut self, _text: &str) -> Result<Vec<f32>> {
         Ok(vec![3.0, 4.0])
     }
-    fn rerank(&mut self, _query: &str, text: &str) -> Result<f32> {
-        Ok(if text == "무한" { f32::NAN } else { 0.5 })
+    fn rerank(&mut self, _query: &str, texts: &[String]) -> Result<Vec<f32>> {
+        Ok(texts.iter().map(|t| if t == "무한" { f32::NAN } else { 0.5 }).collect())
     }
 }
 
@@ -51,7 +51,8 @@ async fn check(method: &str, path: &str, body: &str, status: u16, want: Value) {
 
 #[tokio::test]
 async fn health_and_unknown_paths() {
-    check("GET", "/health", "", 200, json!({"ok": true, "embed": true, "rerank": true})).await;
+    let empty = json!({"n": 0, "p50_ms": null, "p95_ms": null});
+    check("GET", "/health", "", 200, json!({"ok": true, "embed": true, "rerank": true, "times": {"embed": empty, "rerank": empty}})).await;
     check("GET", "/nope", "", 404, json!({"ok": false})).await;
     check("GET", "/health?x=1", "", 404, json!({"ok": false})).await;
     check("POST", "/nope", "{}", 404, json!({"error": "no_route"})).await;
@@ -90,7 +91,30 @@ async fn model_failure_is_500() {
 async fn health_keys_keep_python_order() {
     let req = Request::builder().uri("/health").body(Body::empty()).unwrap();
     let raw = app().oneshot(req).await.unwrap().into_body().collect().await.unwrap().to_bytes();
-    assert_eq!(std::str::from_utf8(&raw).unwrap(), r#"{"ok":true,"embed":true,"rerank":true}"#);
+    let empty = r#"{"n":0,"p50_ms":null,"p95_ms":null}"#;
+    assert_eq!(
+        std::str::from_utf8(&raw).unwrap(),
+        format!(r#"{{"ok":true,"embed":true,"rerank":true,"times":{{"embed":{empty},"rerank":{empty}}}}}"#)
+    );
+}
+
+/// /health 의 times 는 임베드(문서·질의)와 리랭크 요청을 따로 센다. 실패한 요청도 센다.
+#[tokio::test]
+async fn health_counts_embed_and_rerank() {
+    let app = app();
+    let call = |method: &str, path: &str, body: &str| {
+        let req = Request::builder().method(method).uri(path).body(Body::from(body.to_string())).unwrap();
+        let app = app.clone();
+        async move { serde_json::from_slice::<Value>(&app.oneshot(req).await.unwrap().into_body().collect().await.unwrap().to_bytes()).unwrap() }
+    };
+    call("POST", "/embed", r#"{"texts": ["a"]}"#).await;
+    call("POST", "/embed", r#"{"kind": "query", "texts": ["a"]}"#).await;
+    call("POST", "/embed", r#"{"texts": ["깨짐"]}"#).await;
+    call("POST", "/rerank", r#"{"query": "q", "texts": ["a"]}"#).await;
+    call("POST", "/rerank", r#"{"texts": []}"#).await;
+    let times = call("GET", "/health", "").await["times"].clone();
+    assert_eq!((times["embed"]["n"].clone(), times["rerank"]["n"].clone()), (json!(3), json!(1)), "{times}");
+    assert!(times["embed"]["p50_ms"].is_u64() && times["rerank"]["p95_ms"].is_u64(), "{times}");
 }
 
 async fn send_with(headers: &[(&str, &str)], method: &str, path: &str, body: Vec<u8>) -> (u16, Value) {
@@ -157,10 +181,11 @@ impl Engine for Slow {
     fn query(&mut self, _text: &str) -> Result<Vec<f32>> {
         Ok(vec![1.0])
     }
-    fn rerank(&mut self, _query: &str, _text: &str) -> Result<f32> {
+    /// 묶음 한 번에 30ms, 센 값은 끝낸 글 수다.
+    fn rerank(&mut self, _query: &str, texts: &[String]) -> Result<Vec<f32>> {
         std::thread::sleep(std::time::Duration::from_millis(30));
-        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(0.5)
+        self.0.fetch_add(texts.len(), std::sync::atomic::Ordering::SeqCst);
+        Ok(vec![0.5; texts.len()])
     }
 }
 
@@ -182,11 +207,11 @@ async fn client_disconnect_stops_the_job() {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
 
-    let texts = serde_json::to_string(&vec!["글"; 60]).unwrap();
+    let texts = serde_json::to_string(&vec!["글"; 480]).unwrap();
     let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
     client.write_all(&raw_request("/rerank", &format!(r#"{{"query": "q", "texts": {texts}}}"#))).await.unwrap();
     let start = std::time::Instant::now();
-    while slow.done() < 2 {
+    while slow.done() < 16 {
         assert!(start.elapsed() < Duration::from_secs(5), "리랭크가 시작하지 않았다");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
@@ -195,7 +220,7 @@ async fn client_disconnect_stops_the_job() {
     let stopped = slow.done();
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(slow.done(), stopped, "끊긴 뒤에도 리랭크가 이어졌다");
-    assert!(stopped < 60, "{stopped}");
+    assert!(stopped < 480, "{stopped}");
 
     let mut next = tokio::net::TcpStream::connect(addr).await.unwrap();
     next.write_all(&raw_request("/rerank", r#"{"query": "q", "texts": ["글"]}"#)).await.unwrap();

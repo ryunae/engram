@@ -40,6 +40,23 @@ const NOTES_SQL: &str = "select json_build_object(\
     where i.version <> coalesce((select max(e.version) from core.item_events e where e.item_id = i.id), 0)), \
   'vector_drift', (select count(distinct e.item_id) from search.note_embeddings e join core.items i on i.id = e.item_id \
     where e.text_md5 <> md5(search.note_text(i.title, i.body))))::text";
+// 공유 역할(`[share] user`)이 열어 둔 권한(운영 DB 만, 하루 한 번, `engram/share-role.sql`).
+// usage: share 밖 스키마의 USAGE. execute: 받은 세 함수(share.view·image·submit)와 확장 함수 밖의 EXECUTE.
+// 확장(vector·pgroonga)이 public 에 둔 함수는 앱 계정이 거둘 수 없고, public USAGE 가 막혀 부르지 못해 세지 않는다. 역할이 없으면 null
+fn share_sql(role: &str) -> String {
+    format!(
+        "select coalesce((select json_build_object('role', r.rolname, \
+  'usage', (select count(*) from pg_namespace n where n.nspname not in ('share', 'information_schema') and n.nspname not like 'pg\\_%' \
+    and has_schema_privilege(r.oid, n.oid, 'USAGE')), \
+  'execute', (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace \
+    where n.nspname <> 'information_schema' and n.nspname not like 'pg\\_%' \
+      and not (n.nspname = 'share' and p.proname in ('view', 'image', 'submit')) \
+      and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e') \
+      and has_function_privilege(r.oid, p.oid, 'EXECUTE')))::text \
+  from pg_roles r where r.rolname = {}), 'null')",
+        engram_core::pg::lit_str(role)
+    )
+}
 const MIG_SQL: &str = "select coalesce(max(version), 0) from public.schema_migrations";
 const MODULE_MIG_SQL: &str = "select case when to_regclass('public.module_migrations') is null then '{}' else
   (xpath('/row/j/text()', query_to_xml('select coalesce(jsonb_object_agg(module, v), ''{}'')::text as j from '
@@ -173,6 +190,15 @@ impl RestoreCheck {
         self.q_json(db, NOTES_SQL).unwrap_or_else(|_| Value::dict([("why", Value::str("노트 정합성 질의 실패"))]))
     }
 
+    /// 그 DB 에서 공유 역할이 열어 둔 권한(`{role, usage, execute}`). 설정에 `[share] user` 가 없거나 역할이 없으면 null, 묻다 실패하면 `{"why": ...}`.
+    fn share(&self, db: &str) -> Value {
+        let role = match get_nested(&self.cfg.v, "share", "user") {
+            Ok(Some(Value::Str(r))) if !r.is_empty() => r.clone(),
+            _ => return Value::Null,
+        };
+        self.q_json(db, &share_sql(&role)).unwrap_or_else(|_| Value::dict([("why", Value::str("공유 역할 권한 질의 실패"))]))
+    }
+
     /// 잡으면 열린 파일, 다른 실행이 잡고 있으면 None.
     pub fn try_lock(&self) -> R<Option<File>> {
         fs::create_dir_all(self.cfg.state_dir()?).map_err(oserr)?;
@@ -276,6 +302,8 @@ impl RestoreCheck {
         res.insert("ledger".to_owned(), ledger);
         // 복원 점검의 통과(ok)와는 따로 본다. 어긋나면 장애 띠에 한 줄(`notes_alarm`)
         res.insert("notes".to_owned(), self.notes(&self.db));
+        // 공유 역할 권한도 통과와 따로 본다. 열린 것이 있으면 띠에 한 줄(`share_alarm`)
+        res.insert("share".to_owned(), self.share(&self.db));
         let age = self.check_age()?;
         let empty = Value::Dict(IndexMap::new());
         let r = res.get("restore").unwrap_or(&empty);
@@ -412,6 +440,14 @@ pub fn notes_alarm(n: &Value) -> Option<&'static str> {
         return Some("노트 정합성 확인 실패");
     }
     ["version_drift", "vector_drift"].iter().any(|k| get(n, k).is_ok_and(truthy)).then_some("노트 정합성 어긋남")
+}
+
+/// 결과 파일의 `share` 로 본 장애 띠 글. 없거나(null) 열린 것이 0 이면 None.
+pub fn share_alarm(n: &Value) -> Option<&'static str> {
+    if get(n, "why").is_ok_and(truthy) {
+        return Some("공유 역할 권한 확인 실패");
+    }
+    ["usage", "execute"].iter().any(|k| get(n, k).is_ok_and(truthy)).then_some("공유 역할 권한 어긋남")
 }
 
 fn failed_ledger(why: &str) -> Value {
@@ -594,6 +630,52 @@ mod tests {
         assert_eq!(drift, json::loads(r#"{"version_drift": 2, "vector_drift": 1}"#).unwrap());
         assert_eq!(notes_alarm(&drift), Some("노트 정합성 어긋남"));
         assert_eq!(notes_alarm(&Value::dict([("why", Value::str("노트 정합성 질의 실패"))])), Some("노트 정합성 확인 실패"));
+    }
+
+    /// 공유 역할 권한을 마이그레이션한 `rt_` DB 에서 잰다. 마이그레이션 103 이 옛 함수의 「누구나 실행」을 거두고,
+    /// `share-role.sql` 을 돌리면 열린 것이 0 이라 띠가 없다. 누가 스키마나 함수를 다시 열면 그 수가 늘고 띠에 한 줄 뜬다.
+    #[test]
+    fn share_role_grants_are_counted_and_show_on_the_band() {
+        use engram_testkit::db::{TestDb, admin, base};
+        struct Role(String);
+        impl Drop for Role {
+            fn drop(&mut self) {
+                let _ = admin("postgres", &format!("drop role if exists {}", self.0));
+            }
+        }
+        // 역할은 DB 를 지운 뒤에 지운다(권한이 그 DB 에 있다). 값은 선언 반대 순서로 사라진다
+        let role = Role(format!("rt_share_{}", engram_testkit::unique()));
+        let db = TestDb::migrated("sharegrant");
+        admin("postgres", &format!("create role {} nologin", role.0)).unwrap();
+        let measure = || json::loads(&db.admin(&share_sql(&role.0))).unwrap();
+        assert_eq!(json::loads(&db.admin(&share_sql("rt_no_such_role"))).unwrap(), Value::Null, "역할이 없으면 null");
+        // 마이그레이션 103: 마이그레이션 시절부터 있던 함수는 아무 권한 없는 역할도 부를 수 없다
+        let can = |f: &str| db.admin(&format!("select has_function_privilege('{}', '{f}', 'EXECUTE')", role.0));
+        assert_eq!(can("kb.set_purge_open(text, integer, boolean)"), "f");
+
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engram/share-role.sql");
+        let out = Command::new(base().pg_bin().join("psql"))
+            .args(["-X", "-At", "-v", "ON_ERROR_STOP=1", "-d", &db.name, "-v", &format!("role={}", role.0), "-v", "pw=", "-f"])
+            .arg(&script)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let clean = measure();
+        assert_eq!(get(&clean, "usage").unwrap(), &Value::int(0), "{clean:?}");
+        assert_eq!(get(&clean, "execute").unwrap(), &Value::int(0), "{clean:?}");
+        assert_eq!(share_alarm(&clean), None);
+        assert_eq!(share_alarm(&Value::Null), None);
+        assert_eq!(can("share.view(text)"), "t");
+
+        db.admin(&format!(
+            "grant usage on schema core to {0}; grant execute on function kb.set_purge_open(text, integer, boolean) to {0}",
+            role.0
+        ));
+        let open = measure();
+        assert_eq!((get(&open, "usage").unwrap(), get(&open, "execute").unwrap()), (&Value::int(1), &Value::int(1)), "{open:?}");
+        assert_eq!(share_alarm(&open), Some("공유 역할 권한 어긋남"));
+        assert_eq!(share_alarm(&Value::dict([("why", Value::str("공유 역할 권한 질의 실패"))])), Some("공유 역할 권한 확인 실패"));
+        drop(db);
     }
 
     #[test]

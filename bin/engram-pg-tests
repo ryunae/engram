@@ -30,13 +30,16 @@ incident() { # incident <fail|ok> <글>
   printf '%s\tpg-tests\t%s\t%s\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" "$1" "$2" >>"$f" 2>/dev/null || :
 }
 
+# 돌았다는 시각 표식(STATE_DIR/last-ok-pg-tests). 판이 같아 바로 끝난 것도 돈 것이다. DB 가 안 떠 미룬 것은 아니다
+mark() { printf '%s rc=0\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" >"$STATE_DIR/last-ok-pg-tests" 2>/dev/null || :; }
+
 psql_at() { "$PGBIN/psql" -X -At -p "$PG_PORT" -d postgres -c "$1" 2>/dev/null; }
 inst=$("$PGBIN/postgres" --version 2>/dev/null | sed -n 's/^postgres (PostgreSQL) \([0-9][0-9.]*\).*/\1/p')
 run=$(psql_at 'show server_version' | sed -n 's/^\([0-9][0-9.]*\).*/\1/p') || run=
 [ -n "$inst" ] && [ "$inst" = "$run" ] || exit 0
 ext=$(psql_at "select string_agg(name || ' ' || coalesce(default_version, '-'), ', ' order by name) from pg_available_extensions where name in ('vector', 'pgroonga')") || exit 0
 ver="postgres $inst, $ext"
-[ "$(cat "$seen" 2>/dev/null)" != "$ver" ] || exit 0
+[ "$(cat "$seen" 2>/dev/null)" != "$ver" ] || { mark; exit 0; }
 
 logs="$top/target/pg-tests-logs"
 mkdir -p "$logs" "$STATE_DIR"
@@ -68,3 +71,4 @@ done
 echo "통과" >>"$log"
 echo "$ver" >"$seen"
 incident ok "판이 바뀐 뒤 main DB 시험 통과($ver)"
+mark

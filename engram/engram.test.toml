@@ -1,0 +1,23 @@
+# 시험 바탕 설정. ENGRAM_TEST_CONFIG 가 없으면 engram-testkit 이 이것을 쓴다(운영 config/engram.toml 은 읽지 않는다).
+# 시험은 이 사본에 db.name·포트 같은 값을 덮어써서 쓴다. primary_host 는 비워 두면 이 맥 이름(scutil)을 넣는다.
+# [paths] 를 비워 두면 임시 폴더 아래 engram-test 를 쓴다.
+epoch = 1
+engram_url = "http://127.0.0.1:9"
+status_url = "http://127.0.0.1:9"
+share_url = "http://127.0.0.1:9"
+engram_actors = ["mybot", "claude-code", "codex", "cursor", "grok-build", "grokbot", "user"]
+owner_actor = "user"
+models = false
+models_url = ""
+
+[db]
+host = "127.0.0.1"
+port = 5432
+name = "rt_base"
+user = "knowledge_app"
+password_file = "~/.secrets/postgres-knowledge_app.pw"
+pg_bin = "/opt/homebrew/opt/postgresql@18/bin"
+
+[share]
+user = "engram_share"
+password_file = "~/.secrets/postgres-engram_share.pw"

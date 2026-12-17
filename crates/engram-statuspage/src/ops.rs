@@ -55,12 +55,30 @@ pub fn find_alarm(d: &Value) -> Option<String> {
     let p95 = num(last, "p95")?;
     (mid > 0 && p95 > mid * FIND_RISE).then(|| format!("찾기가 느려짐(p95 {p95}ms, 평소 {mid}ms)"))
 }
+/// 완전 삭제 스위치는 닫으면 띠에서 곧 빠져야 해서 짧게 기억한다.
+const PURGE_CACHE: Duration = Duration::from_secs(60);
+/// 완전 삭제 스위치가 열려 있으면 연 지 몇 초인지, 닫혔으면 빈 줄.
+/// 한계: 연 시각은 `kb.meta.updated_at` 이다. 지금은 스위치(`kb.set_purge_open`)만 이 값을 바꾼다
+/// (`set_read_only`·`bump_epoch` 는 운영에서 부르지 않음). 그런 곳이 생기면 `purge_opened_at` 칸을 따로 둔다
+#[cfg_attr(all(feature = "testing", not(test)), allow(dead_code))] // 시험 빌드는 DB 대신 파일을 읽는다
+const PURGE_SQL: &str = "select case when purge_open then extract(epoch from now() - updated_at)::bigint end from kb.meta";
 
 /// 표식 파일의 첫 낱말(시각). 없거나 못 읽으면 None.
 fn mark_at(sd: &Path, name: &str) -> Option<i64> {
     let text = fs::read_to_string(sd.join(name)).ok()?;
     let (t, aware) = parse_stamp(py::split(&text).first()?)?;
     aware.then_some(t.micros)
+}
+
+/// 완전 삭제 스위치가 열린 동안의 띠 글. 닫혔으면(None) 없다. 스위치는 저절로 닫지 않는다(#7639 결정).
+pub fn purge_alarm(open_secs: Option<i64>) -> Option<String> {
+    let s = open_secs?.max(0);
+    let ago = match s {
+        ..3600 => format!("{}분째", (s / 60).max(1)),
+        3600..172_800 => format!("{}시간째", s / 3600),
+        _ => format!("{}일째", s / 86_400),
+    };
+    Some(format!("완전 삭제 스위치 열림 {ago}"))
 }
 
 /// 백업 정리 표식(`prune-last-start`·`prune-last-end`)으로 본 문제. 표식이 아예 없으면(옛 판·새 설치) 적지 않는다.
@@ -71,6 +89,44 @@ pub fn prune_alarm(sd: &Path, now: i64) -> Option<&'static str> {
     }
     let ended = mark_at(sd, "prune-last-end").is_some_and(|end| end >= start);
     (!ended && now - start > PRUNE_HUNG_MICROS).then_some("백업 정리가 끝나지 않음")
+}
+
+const HOUR_MICROS: i64 = 3600 * 1_000_000;
+const DAY_MICROS: i64 = 24 * HOUR_MICROS;
+
+/// 제때 도는지 보는 배치: (launchd 이름, 장애 출처, 예정 간격). 출처가 빈 것(복원 점검)은 결과 파일의 끝난 시각을 본다.
+/// pg-tests 는 화면에서 고를 수 있는 간격의 위 끝(`launchd::EVERY_MAX_MIN`)으로 잡는다. 백업은 「백업이 90분 넘게 없음」이 따로 본다.
+const WATCHED: &[(&str, &str, i64)] = &[
+    ("engram-agent-report", "agent-report", DAY_MICROS),
+    ("engram-agent-models", "agent-models", DAY_MICROS),
+    ("engram-audit-daily", "audit", DAY_MICROS),
+    ("engram-restore-check", "", DAY_MICROS),
+    ("engram-pg-tests", "pg-tests", crate::launchd::EVERY_MAX_MIN as i64 * 60 * 1_000_000),
+];
+
+/// 마지막 성공(`last-ok-<출처>`)이 예정 간격의 2배보다 오래된 배치마다 한 줄.
+/// 표식이 아예 없거나(옛 판·새 설치), 같은 출처 장애가 이미 떠 있거나, 꺼 둔 배치면 적지 않는다. `off` 는 오래된 것이 있을 때만 부른다.
+pub fn missed_alarms(sd: &Path, now: i64, restore_at: Option<i64>, open: &[&str], off: impl FnOnce() -> Vec<&'static str>) -> Vec<String> {
+    let late: Vec<_> = WATCHED
+        .iter()
+        .filter(|(_, src, every)| {
+            let at = if src.is_empty() { restore_at } else { mark_at(sd, &format!("last-ok-{src}")) };
+            at.is_some_and(|t| now - t > 2 * every) && !open.contains(src)
+        })
+        .collect();
+    if late.is_empty() {
+        return Vec::new();
+    }
+    let off = off();
+    late.into_iter()
+        .filter(|(job, _, _)| !off.contains(job))
+        .map(|&(job, _, every)| {
+            let title = crate::launchd::JOBS.iter().find(|j| j.name == job).map_or(job, |j| j.title);
+            let gap =
+                if every >= DAY_MICROS { format!("{}일", 2 * every / DAY_MICROS) } else { format!("{}시간", 2 * every / HOUR_MICROS) };
+            format!("{title} {gap} 넘게 안 돎")
+        })
+        .collect()
 }
 
 pub struct Ops {
@@ -89,6 +145,8 @@ pub struct Ops {
     tokens: Mutex<Option<(Instant, Vec<Soon>)>>,
     /// 찾기 시간 띠를 마지막으로 본 때와 값.
     find: Mutex<Option<(Instant, Option<String>)>>,
+    /// 완전 삭제 스위치를 마지막으로 읽은 때와 연 지 몇 초인지.
+    purge: Mutex<Option<(Instant, Option<i64>)>>,
 }
 
 fn text_stop(stop: Stop) -> String {
@@ -147,6 +205,7 @@ impl Ops {
                 running: AtomicBool::new(false),
                 tokens: Mutex::new(None),
                 find: Mutex::new(None),
+                purge: Mutex::new(None),
                 cfg: cfg.clone(),
             }))
         })()
@@ -217,6 +276,27 @@ impl Ops {
         }
         let got = self.call("GET", "/timings?days=8", None).ok().and_then(|d| find_alarm(&d));
         *slot = Some((Instant::now(), got.clone()));
+        got
+    }
+
+    /// 완전 삭제 스위치가 열려 있으면 연 지 몇 초인지(`PURGE_CACHE` 동안 기억). DB 에 못 닿으면 None, 그 문제는 다른 줄이 알린다.
+    /// 시험에서는 DB 에 묻지 않고 `ENGRAM_TEST_PURGE` 가 가리키는 파일만 읽는다.
+    fn purge_open_secs(&self) -> Option<i64> {
+        let mut slot = self.purge.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, got)) = slot.as_ref()
+            && at.elapsed() < PURGE_CACHE
+        {
+            return *got;
+        }
+        #[cfg(feature = "testing")]
+        let text = std::env::var_os("ENGRAM_TEST_PURGE").and_then(|p| fs::read_to_string(p).ok());
+        #[cfg(not(feature = "testing"))]
+        let text = restore::run(&self.bin, "psql", &["-X", "-At", "-v", "ON_ERROR_STOP=1", "-d", &self.db, "-c", PURGE_SQL], 10)
+            .ok()
+            .filter(|r| r.0)
+            .map(|r| r.1);
+        let got = text.and_then(|s| s.trim().parse().ok());
+        *slot = Some((Instant::now(), got));
         got
     }
 
@@ -307,7 +387,7 @@ impl Ops {
 
     /// 장애 띠에 적을 문제들. 모든 화면이 그릴 때마다 부르므로 state 폴더의 파일만 읽는다(토큰 만료만 한 시간에 한 번 DB 에 묻는다).
     /// 감시가 멈췄거나(ALERT·halted), 열린 장애가 있거나, 마지막 백업이 90분을 넘겼거나, 백업 정리가 멈췄거나, 마지막 복원 점검이 실패한 때다.
-    /// 복원 점검의 장부 정합성 검사(`ledger`)가 어긋났으면 「회계 정합성 어긋남」으로 적는다. 같은 점검이 잰 노트 정합성(`notes`)이 어긋나도 한 줄 적는다.
+    /// 복원 점검의 장부 정합성 검사(`ledger`)가 어긋났으면 「회계 정합성 어긋남」으로 적는다. 같은 점검이 잰 노트 정합성(`notes`)이 어긋나거나 공유 역할 권한(`share`)이 열려 있어도 한 줄씩 적는다.
     /// 백업 기록이 아예 없으면(새 설치) 적지 않는다. 자세한 것은 시스템 화면(`status`)이 본다.
     pub fn alarms(&self) -> Vec<String> {
         let Ok(sd) = self.cfg.state_dir() else { return Vec::new() };
@@ -316,7 +396,8 @@ impl Ops {
             out.push("감시 ALERT".to_owned());
         }
         let all = incidents::read(&sd);
-        for x in incidents::open(&all) {
+        let open = incidents::open(&all);
+        for x in &open {
             out.push(format!("{} 장애", incidents::label(&x.source)));
         }
         let manifest = fs::read_to_string(sd.join(format!("last-dump-{}.json", self.db))).ok().and_then(|s| json::loads(&s).ok());
@@ -333,13 +414,24 @@ impl Ops {
         if let Some(why) = self.find_slow() {
             out.push(why);
         }
+        if let Some(why) = purge_alarm(self.purge_open_secs()) {
+            out.push(why);
+        }
         let last = self.last_result();
+        let restore_at = get(&last, "finished_at_kst").ok().and_then(|v| s_of(v).ok()).and_then(parse_stamp).filter(|(_, aware)| *aware);
+        let sources: Vec<&str> = open.iter().map(|x| x.source.as_str()).collect();
+        out.extend(missed_alarms(&sd, date::now().micros, restore_at.map(|(t, _)| t.micros), &sources, || {
+            self.launchd.as_ref().map(|l| l.off()).unwrap_or_default()
+        }));
         if truthy(&last) && !get(&last, "ok").is_ok_and(truthy) {
             // 장부만 어긋났으면 그것을 적는다(복원 자체는 통과)
             let ledger_bad = get(&last, "ledger").and_then(restore::ledger_ok).is_ok_and(|ok| !ok);
             out.push(if ledger_bad { "회계 정합성 어긋남" } else { "복원 점검 실패" }.to_owned());
         }
         if let Some(why) = get(&last, "notes").ok().and_then(restore::notes_alarm) {
+            out.push(why.to_owned());
+        }
+        if let Some(why) = get(&last, "share").ok().and_then(restore::share_alarm) {
             out.push(why.to_owned());
         }
         out
@@ -373,6 +465,22 @@ mod tests {
     use engram_testkit::json;
 
     use super::*;
+
+    /// 마이그레이션한 `rt_` DB 에서 스위치가 열려 있으면 연 지 몇 초인지 나오고 띠 글이 된다. 닫으면 띠가 없다.
+    #[test]
+    fn open_purge_switch_shows_how_long_on_the_band() {
+        let db = engram_testkit::db::TestDb::migrated("purgeband");
+        let secs = || db.admin(PURGE_SQL).trim().parse::<i64>().ok();
+        db.admin("update kb.meta set purge_open = true, updated_at = now() - interval '3 hours 5 minutes'");
+        assert!(secs().is_some_and(|s| (11_100..11_200).contains(&s)));
+        assert_eq!(purge_alarm(secs()).as_deref(), Some("완전 삭제 스위치 열림 3시간째"));
+        db.admin("update kb.meta set purge_open = false");
+        assert_eq!(secs(), None);
+        assert_eq!(purge_alarm(secs()), None);
+        assert_eq!(purge_alarm(Some(5)).as_deref(), Some("완전 삭제 스위치 열림 1분째"));
+        assert_eq!(purge_alarm(Some(2_400)).as_deref(), Some("완전 삭제 스위치 열림 40분째"));
+        assert_eq!(purge_alarm(Some(3 * 86_400)).as_deref(), Some("완전 삭제 스위치 열림 3일째"));
+    }
 
     #[test]
     fn find_alarm_only_when_p95_doubles_on_a_busy_day() {
@@ -431,5 +539,39 @@ mod tests {
         assert_eq!(prune_alarm(sd, now), Some("백업 정리가 끝나지 않음"), "끝 표식이 아예 없음");
         put("prune-last-start", "깨진 글\n");
         assert_eq!(prune_alarm(sd, now), None, "못 읽으면 적지 않는다");
+    }
+
+    #[test]
+    fn missed_batches_get_one_line_each() {
+        let tmp = engram_testkit::Tmp::new("missed-alarm");
+        let sd = tmp.path();
+        let at = |s: &str| parse_stamp(s).unwrap().0.micros;
+        let now = at("2026-12-18T12:00:00+09:00");
+        let put = |src: &str, stamp: &str| fs::write(sd.join(format!("last-ok-{src}")), format!("{stamp} rc=0\n")).unwrap();
+        let none = || -> Vec<&'static str> { panic!("오래된 것이 없으면 launchctl 을 부르지 않는다") };
+        let on = Vec::new;
+        assert!(missed_alarms(sd, now, None, &[], none).is_empty(), "표식이 없으면(옛 판) 적지 않는다");
+        put("agent-report", "2026-12-16T13:00:00+09:00");
+        put("pg-tests", "2026-12-18T10:30:00+09:00");
+        assert!(missed_alarms(sd, now, Some(at("2026-12-17T04:00:00+09:00")), &[], none).is_empty(), "47시간, 1시간 반");
+        put("agent-report", "2026-12-16T11:00:00+09:00");
+        put("agent-models", "2026-12-15T11:00:00+09:00");
+        put("audit", "깨진 글");
+        put("pg-tests", "2026-12-18T09:00:00+09:00");
+        assert_eq!(
+            missed_alarms(sd, now, Some(at("2026-12-16T04:00:00+09:00")), &[], on),
+            [
+                "하루 AI 리포트 2일 넘게 안 돎",
+                "AI 모델 목록 갱신 2일 넘게 안 돎",
+                "복원 점검 2일 넘게 안 돎",
+                "판 바뀐 뒤 DB 시험 2시간 넘게 안 돎"
+            ],
+            "못 읽는 표식(audit)은 적지 않는다"
+        );
+        assert_eq!(
+            missed_alarms(sd, now, None, &["agent-models"], || vec!["engram-pg-tests"]),
+            ["하루 AI 리포트 2일 넘게 안 돎"],
+            "장애가 이미 떠 있거나 꺼 둔 배치는 겹쳐 적지 않는다"
+        );
     }
 }

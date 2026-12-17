@@ -53,10 +53,13 @@ fn failing_report_opens_an_incident_and_success_closes_it() {
 
     run(root, 1, &["run", "report"]);
     assert_eq!(lines(root).len(), 1, "같은 실패는 다시 안 쓴다");
+    let mark = root.join("state/last-ok-agent-report");
+    assert!(!mark.exists(), "실패는 성공 표식을 안 쓴다");
 
     assert_eq!(run(root, 0, &["run", "report"]).0, 0);
     run(root, 0, &["run", "report"]);
     assert_eq!(lines(root), [fail, ("agent-report".to_owned(), "ok".to_owned(), "성공".to_owned())], "성공은 열린 장애를 한 번만 닫는다");
+    assert!(fs::read_to_string(&mark).unwrap().ends_with("+09:00 rc=0\n"), "성공 시각 표식(상태 화면 「제때 안 돎」)");
 
     run(root, 1, &["run", "jobs"]);
     assert_eq!(lines(root).len(), 2, "매분 도는 jobs 는 기록하지 않는다");
