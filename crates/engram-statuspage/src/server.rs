@@ -2,45 +2,6 @@
 //! `[status] serve_port` 가 있으면 127.0.0.1 의 그 포트에 `tailscale serve`(HTTPS) 뒤의 문을 하나 더 연다. 그 문은 tailnet 쪽과 같이 읽기와 `edit_devices` 의 고치기만 된다.
 //! 복원 점검 POST 는 127.0.0.1 쪽에서만 받고, 고치기는 127.0.0.1 과 `[status] edit_devices` 의 기기에서만 된다.
 
-/// stderr 한 줄. `eprintln!` 은 쓰기가 실패하면 패닉하고, 릴리스는 패닉이 프로세스를 끝낸다.
-macro_rules! say {
-    ($($t:tt)*) => {{
-        use std::io::Write as _;
-        // 줄을 먼저 만들어 한 번에 쓴다. `writeln!` 은 조각마다 따로 써서, 로그를 읽는 쪽이 쓰다 만 줄을 보거나 줄끼리 섞였다
-        let _ = std::io::stderr().write_all(format!("{}\n", format_args!($($t)*)).as_bytes());
-    }};
-}
-
-mod assets;
-#[cfg(feature = "testing")]
-mod calls;
-mod cfg;
-#[cfg(feature = "manuscript")]
-mod compile;
-mod date;
-#[cfg(feature = "work")]
-mod devscan;
-mod drift;
-mod drill;
-mod edits;
-mod http;
-mod ics;
-mod incidents;
-mod launchd;
-mod mathml;
-mod mdhtml;
-mod notes_days;
-mod opens;
-mod ops;
-mod pages;
-mod repeat;
-mod restore;
-mod screen;
-mod tailnet;
-mod tokens;
-mod v;
-mod zone;
-
 use std::io::Write as _;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -51,6 +12,7 @@ use tokio::net::TcpListener;
 
 use crate::http::Site;
 use crate::ops::{Cfg, Ops};
+use crate::{date, http, tailnet, v};
 
 const USAGE: &str = "usage: engram-statuspage [-h] --config CONFIG";
 
@@ -129,11 +91,12 @@ fn serve_port(v: Option<Value>, main: u16) -> Result<Option<u16>, &'static str> 
     }
 }
 
+/// 실행 파일 `engram-statuspage` 의 몸통.
 #[tokio::main]
-async fn main() -> ExitCode {
+pub async fn main() -> ExitCode {
     #[cfg(feature = "testing")]
     if std::env::args().nth(1).as_deref() == Some("--calls") {
-        calls::serve();
+        crate::calls::serve();
         return ExitCode::SUCCESS;
     }
     let path = match config_flag(std::env::args().skip(1)) {

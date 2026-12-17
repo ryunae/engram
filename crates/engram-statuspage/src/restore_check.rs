@@ -1,20 +1,6 @@
 //! `engram-restore-check`. 0 통과, 1 점검 실패, 2 시작 안 함.
 //! 점검 코드는 화면 버튼과 같은 `restore.rs` 다.
 
-#[allow(dead_code)]
-mod cfg;
-#[allow(dead_code)]
-mod date;
-#[allow(dead_code)]
-mod restore;
-#[allow(dead_code)]
-mod v;
-
-/// `restore.rs` 가 `crate::ops::Cfg` 를 본다. 화면의 나머지는 이 실행 파일에 넣지 않는다.
-mod ops {
-    pub use crate::cfg::Cfg;
-}
-
 use std::io::Write as _;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -111,7 +97,8 @@ fn run(path: &str) -> Result<u8, String> {
     Ok(if ok { 0 } else { 1 })
 }
 
-fn main() -> ExitCode {
+/// 실행 파일 `engram-restore-check` 의 몸통.
+pub fn main() -> ExitCode {
     let default = std::env::var("ENGRAM_CONFIG").unwrap_or_else(|_| "~/engram/config/engram.toml".to_owned());
     let path = match config_flag(std::env::args().skip(1), default) {
         Ok(Some(path)) => path,
