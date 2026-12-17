@@ -30,6 +30,31 @@ const PRUNE_IDLE_MICROS: i64 = 3 * 3600 * 1_000_000;
 const PRUNE_HUNG_MICROS: i64 = 30 * 60 * 1_000_000;
 /// 장애 띠는 화면을 그릴 때마다 불린다. 토큰 만료는 이 시간에 한 번만 DB 에 묻는다.
 const TOKEN_CACHE: Duration = Duration::from_secs(3600);
+/// 찾기 시간 띠도 이 시간에 한 번만 API 에 묻는다.
+const FIND_CACHE: Duration = Duration::from_secs(600);
+/// 찾기 시간 띠: 그날 찾기가 이만큼 넘게 있고, p95 가 앞 날들 p95 의 가운데 값보다 이 배수 넘게 크면 띄운다.
+const FIND_MIN_N: i64 = 10;
+const FIND_RISE: i64 = 2;
+
+/// `ops.find_days` 답(최근 날이 앞)으로 본 찾기 느려짐. 앞 날 중 찾기가 FIND_MIN_N 건 넘는 날이 없으면 견줄 것이 없어 안 띄운다.
+pub fn find_alarm(d: &Value) -> Option<String> {
+    let rows = get(d, "rows").ok()?;
+    let Value::List(rows) = rows else { return None };
+    let num = |r: &Value, k: &str| match get(r, k) {
+        Ok(Value::Int(n)) => n.parse::<i64>().ok(),
+        _ => None,
+    };
+    let busy = |r: &&Value| num(r, "n").is_some_and(|n| n >= FIND_MIN_N);
+    let (last, before) = rows.split_first()?;
+    if !busy(&last) {
+        return None;
+    }
+    let mut base: Vec<i64> = before.iter().filter(busy).filter_map(|r| num(r, "p95")).collect();
+    base.sort_unstable();
+    let mid = *base.get(base.len() / 2)?;
+    let p95 = num(last, "p95")?;
+    (mid > 0 && p95 > mid * FIND_RISE).then(|| format!("찾기가 느려짐(p95 {p95}ms, 평소 {mid}ms)"))
+}
 
 /// 표식 파일의 첫 낱말(시각). 없거나 못 읽으면 None.
 fn mark_at(sd: &Path, name: &str) -> Option<i64> {
@@ -62,6 +87,8 @@ pub struct Ops {
     running: AtomicBool,
     /// 곧 끊기는 토큰을 마지막으로 읽은 때와 값.
     tokens: Mutex<Option<(Instant, Vec<Soon>)>>,
+    /// 찾기 시간 띠를 마지막으로 본 때와 값.
+    find: Mutex<Option<(Instant, Option<String>)>>,
 }
 
 fn text_stop(stop: Stop) -> String {
@@ -119,6 +146,7 @@ impl Ops {
                 launchd: crate::launchd::Launchd::system(&cfg.state_dir()?),
                 running: AtomicBool::new(false),
                 tokens: Mutex::new(None),
+                find: Mutex::new(None),
                 cfg: cfg.clone(),
             }))
         })()
@@ -175,6 +203,19 @@ impl Ops {
             return got.clone();
         }
         let got = tokens::soon(&self.token_list(), date::now().micros);
+        *slot = Some((Instant::now(), got.clone()));
+        got
+    }
+
+    /// 찾기 시간 띠. API 가 답하지 않으면 띄우지 않는다.
+    fn find_slow(&self) -> Option<String> {
+        let mut slot = self.find.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, got)) = slot.as_ref()
+            && at.elapsed() < FIND_CACHE
+        {
+            return got.clone();
+        }
+        let got = self.call("GET", "/timings?days=8", None).ok().and_then(|d| find_alarm(&d));
         *slot = Some((Instant::now(), got.clone()));
         got
     }
@@ -289,6 +330,9 @@ impl Ops {
         if let Some(why) = tokens::alarm(&self.tokens_soon(TOKEN_CACHE)) {
             out.push(why);
         }
+        if let Some(why) = self.find_slow() {
+            out.push(why);
+        }
         let last = self.last_result();
         if truthy(&last) && !get(&last, "ok").is_ok_and(truthy) {
             // 장부만 어긋났으면 그것을 적는다(복원 자체는 통과)
@@ -326,6 +370,20 @@ mod tests {
     use engram_testkit::json;
 
     use super::*;
+
+    #[test]
+    fn find_alarm_only_when_p95_doubles_on_a_busy_day() {
+        let day = |n: i64, p95: i64| json!({"day": "d", "n": n, "p50": 1, "p95": p95, "rank_p50": 1});
+        let d = |rows: Vec<engram_testkit::Value>| json::loads(&json!({"days": 8, "rows": rows}).to_string()).unwrap();
+        assert_eq!(
+            find_alarm(&d(vec![day(40, 2500), day(30, 1000), day(30, 1200), day(5, 9000)])).as_deref(),
+            Some("찾기가 느려짐(p95 2500ms, 평소 1200ms)")
+        );
+        assert_eq!(find_alarm(&d(vec![day(40, 2300), day(30, 1200)])), None, "두 배가 안 되면 안 띄운다");
+        assert_eq!(find_alarm(&d(vec![day(3, 9000), day(30, 1200)])), None, "찾기가 적은 날은 안 띄운다");
+        assert_eq!(find_alarm(&d(vec![day(40, 9000), day(2, 100)])), None, "견줄 날이 없으면 안 띄운다");
+        assert_eq!(find_alarm(&d(vec![])), None);
+    }
 
     #[test]
     fn health_reads_503_bodies_and_tells_db_down_from_functions_down() {

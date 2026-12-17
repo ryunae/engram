@@ -82,6 +82,16 @@ fn note_rejection(app: &Arc<App>, actor: Option<&str>, method: &str, path: &str,
     });
 }
 
+/// 찾기 걸린 시간(ops.find_times) 한 줄. 질의 글은 보내지 않는다. 거절 장부처럼 기다리지 않고, 실패하면 버린다.
+fn note_find_time(app: &Arc<App>, ms: u128, sql: u128, rank: u128) {
+    let n = |x: u128| x.min(i32::MAX as u128);
+    let sql = format!("select ops.note_find_time({}, {}, {}, {}, {})", lit_str(&app.me), app.epoch, n(ms), n(sql), n(rank));
+    let app = app.clone();
+    tokio::spawn(async move {
+        let _ = app.pg.scalar(&sql).await;
+    });
+}
+
 impl Line {
     fn send(&self, code: u16, body: &Value, reason: &str) -> Response {
         let raw = dumps(body, false, false);
@@ -247,7 +257,10 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
                 // 찾기만 성공한 줄 끝에 어디서 걸렸는지 적는다(sql=…ms rank=…ms). 느린 쪽이 SQL 인지 모델인지 로그로 가른다
                 return match no_nul_query(&q) {
                     Ok(()) => match app.find_items(&q, remote).await {
-                        Ok((out, took)) => line.send(200, &out, &took),
+                        Ok((out, took, (sql, rank))) => {
+                            note_find_time(&app, line.t0.elapsed().as_millis(), sql, rank);
+                            line.send(200, &out, &took)
+                        }
                         Err(f) => line.fail(f),
                     },
                     Err(f) => line.fail(f),

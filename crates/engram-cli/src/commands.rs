@@ -61,6 +61,7 @@ const TOP: &[&str] = &[
     "tag",
     "purge-switch",
     "rejects",
+    "find-times",
     #[cfg(feature = "work")]
     "work",
     #[cfg(feature = "manuscript")]
@@ -373,6 +374,7 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
         "rejects" => {
             ("거절 장부: 쓰기가 거절된 이유와 이름표별 수, 최근 20줄", vec![Arg::opt("--days").conv(int).help("며칠 치(기본 7, 1~90)")])
         }
+        "find-times" => ("찾기(/find) 걸린 시간: 하루마다 수, p50, p95", vec![Arg::opt("--days").conv(int).help("며칠 치(기본 7, 1~30)")]),
         "tag rename" => ("태그 이름 바꾸기(소유자만)", {
             let mut v = vec![Arg::pos("old"), Arg::pos("new")];
             v.extend(tag_common());
@@ -1028,6 +1030,7 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
         }
         "tags" => get(if a.on("max") { format!("/tags?max={}", value_of(a, "max")) } else { "/tags".to_owned() }),
         "rejects" => get(if a.on("days") { format!("/rejects?days={}", value_of(a, "days")) } else { "/rejects".to_owned() }),
+        "find-times" => get(if a.on("days") { format!("/timings?days={}", value_of(a, "days")) } else { "/timings".to_owned() }),
         "tag rename" => tag_request(a, "rename", Value::List(vec![a.get("old").clone()]), Some(a.get("new").clone())),
         "tag merge" => tag_request(a, "merge", a.get("names").clone(), Some(a.get("into").clone())),
         "tag delete" => tag_request(a, "delete", a.get("names").clone(), None),

@@ -1323,6 +1323,26 @@ pub fn render_rejects(d: &Value) -> R<String> {
     Ok(out.join("\n"))
 }
 
+/// 찾기 걸린 시간. 하루 한 줄, 최근 날이 위.
+pub fn render_find_times(d: &Value) -> R<String> {
+    let mut out = vec![format!("## 지난 {}일 찾기 시간", text(d, "days")?)];
+    let rows = at(d, "rows")?;
+    if !truthy(rows) {
+        out.push("없음".to_owned());
+    }
+    for r in items(rows)? {
+        out.push(format!(
+            "- {} | {}건 | p50 {}ms | p95 {}ms | 순위 p50 {}ms",
+            text(r, "day")?,
+            text(r, "n")?,
+            text(r, "p50")?,
+            text(r, "p95")?,
+            text(r, "rank_p50")?
+        ));
+    }
+    Ok(out.join("\n"))
+}
+
 pub fn render_tag_op(d: &Value) -> R<String> {
     if yes(d, "applied")? {
         return Ok(format!(
@@ -1396,6 +1416,7 @@ pub fn render(name: &str, d: &Value, a: &Ns, owner: &Value) -> R<String> {
         "clear-history" => render_clear_history(d)?,
         "tags" => render_tags(d)?,
         "rejects" => render_rejects(d)?,
+        "find-times" => render_find_times(d)?,
         "tag rename" | "tag merge" | "tag delete" | "tag add" => render_tag_op(d)?,
         "tag undo" => format!("## 되돌렸어요 (항목 {}개)", text(d, "count")?),
         "purge-switch" => format!("## 지우기 스위치를 {}", if yes(d, "purge_open")? { "켰어요" } else { "껐어요" }),
