@@ -102,6 +102,60 @@ fn rejects() {
     );
 }
 
+/// 8000자(한 쪽)를 넘는 본문을 더 짧은 본문으로 덮는 저장은 whole_body 가 있어야 받는다. 거절은 장부에 남는다.
+#[test]
+fn long_body_cut() {
+    let mut c = Checks::new("long_body_cut");
+    let db = TestDb::migrated("long_body_cut");
+    let tmp = Tmp::new("long_body_cut");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let log = File::create(tmp.join("api.log")).unwrap();
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], Some(&log));
+    let note = |key: &str, body: String| {
+        let (_, made) = api.post(
+            "/capture",
+            &json!({"actor": "mybot", "source_key": key, "said_by": "user", "text": "긴 노트", "items": [{"kind": "note", "title": key, "body": body}]}),
+        );
+        (made["items"][0]["id"].as_i64().unwrap_or(0), made["items"][0]["version"].as_i64().unwrap_or(0))
+    };
+    let put = |id: i64, v: i64, body: String, whole: Option<bool>| {
+        let mut b = json!({"actor": "mybot", "id": id, "expected_version": v, "changes": {"body": body}});
+        if let Some(w) = whole {
+            b["whole_body"] = json!(w);
+        }
+        api.put("/item", &b)
+    };
+    let long = "가".repeat(9000);
+    let (id, v) = note("long", long.clone());
+    let (st, b) = put(id, v, "가".repeat(8000), None);
+    let (st_false, _) = put(id, v, "첫 쪽만".to_owned(), Some(false));
+    c.check_d("L1 첫 쪽만 읽고 덮으면 거절", st == 409 && b["error"] == "long_body_cut" && st_false == 409, format!("{st} {b}"));
+    let (st, b) = put(id, v, format!("{long} 덧붙임"), None);
+    let v2 = b["item"]["version"].as_i64().unwrap_or(0);
+    c.check_d("L2 더 길게 고치는 저장은 그대로", st == 200 && v2 > v, format!("{st} {b}"));
+    let (st, b) = put(id, v2, "전체를 읽고 줄임".to_owned(), Some(true));
+    c.check_d("L3 전체 본문을 읽은 저장(whole_body)은 통과", st == 200 && b["item"]["body"] == "전체를 읽고 줄임", format!("{st}"));
+    let (sid, sv) = note("short", "짧은 노트".repeat(10));
+    let (st, _) = put(sid, sv, "줄임".to_owned(), None);
+    c.check_d("L4 한 쪽 안의 노트는 그대로 줄일 수 있다", st == 200, st);
+    let (st, b) = api.put("/item", &json!({"actor": "mybot", "id": sid, "expected_version": sv + 1, "changes": {}, "whole_body": "yes"}));
+    c.check_d("L5 whole_body 는 참·거짓만", st == 400, format!("{st} {b}"));
+
+    let t0 = Instant::now();
+    let mut n = String::new();
+    while t0.elapsed() < Duration::from_secs(10) {
+        n = db
+            .scalar("select count(*) from ops.rejections where reason = 'long_body_cut' and path = '/item' and actor = 'mybot'")
+            .unwrap_or_default();
+        if n == "2" {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    c.check_d("L6 거절은 장부에 남는다", n == "2", n);
+}
+
 /// 찾기(/find)마다 걸린 시간이 한 줄 남고, /timings 가 하루 p50·p95 로 읽는다. 질의 글은 남지 않는다.
 #[test]
 fn find_times() {

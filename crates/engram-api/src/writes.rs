@@ -164,6 +164,20 @@ impl App {
             Some(_) => return Err(bad("said_by 는 user 또는 bot")),
         };
         let index = wants_index(&d)?;
+        // 한 쪽(8000자)보다 긴 본문을 더 짧은 본문으로 덮는 저장은, 모든 쪽을 읽었다고 밝힌 것(whole_body)만 받는다.
+        // 첫 쪽만 읽고 고쳐 저장하면 뒤를 잃는다. 화면은 늘 전체 본문을 고치므로 whole_body 를 붙여 보낸다.
+        let whole = match d.get("whole_body") {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) => true,
+            Some(_) => return Err(bad("whole_body 는 true 또는 false")),
+        };
+        if !whole && let Some(Value::Str(new)) = changes.get("body") {
+            let was = self.pg.scalar(&format!("select coalesce(char_length(core.item({item_id}) ->> 'body'), 0)")).await?;
+            let was: usize = was.trim().parse().unwrap_or(0);
+            if was > crate::limits::ITEM_PAGE_CHARS && new.chars().count() < was {
+                return Err(reject("long_body_cut"));
+            }
+        }
         // 옛 판으로 되돌리기: 본문을 그 판의 것으로 바꾼다. 옛 본문은 DB 안에서 읽어 넣는다(긴 글을 주고받지 않는다).
         // 그 판까지 남은 본문이 없으면 body 가 null 이 되어 invalid_change 로 거절된다.
         let back = match opt_int(&d, "body_from_version")? {

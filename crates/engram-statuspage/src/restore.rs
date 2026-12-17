@@ -32,6 +32,14 @@ const EXT_SQL: &str = "select coalesce(jsonb_object_agg(extname, extversion), '{
 // 장부 모듈(ledger)이 깔린 DB 면 정합성 검사 함수가 있다. 없으면 장부 검사는 건너뛴다(null)
 const LEDGER_HAS_SQL: &str = "select to_regprocedure('ledger.integrity()') is not null";
 const LEDGER_SQL: &str = "select ledger.integrity()::text";
+// 노트 정합성(운영 DB 만, 하루 한 번). 판이 변경 기록의 마지막 판과 다른 항목, 벡터를 만든 글(text_md5)이 지금 글과 다른 노트.
+// 노트 벡터 표가 없는 DB(옛 판, 시험의 빈 DB)는 건너뛴다(null). 화면은 결과 파일만 읽으므로 화면을 열 때 드는 값이 없다
+const NOTES_HAS_SQL: &str = "select to_regclass('search.note_embeddings') is not null";
+const NOTES_SQL: &str = "select json_build_object(\
+  'version_drift', (select count(*) from core.items i \
+    where i.version <> coalesce((select max(e.version) from core.item_events e where e.item_id = i.id), 0)), \
+  'vector_drift', (select count(distinct e.item_id) from search.note_embeddings e join core.items i on i.id = e.item_id \
+    where e.text_md5 <> md5(search.note_text(i.title, i.body))))::text";
 const MIG_SQL: &str = "select coalesce(max(version), 0) from public.schema_migrations";
 const MODULE_MIG_SQL: &str = "select case when to_regclass('public.module_migrations') is null then '{}' else
   (xpath('/row/j/text()', query_to_xml('select coalesce(jsonb_object_agg(module, v), ''{}'')::text as j from '
@@ -155,6 +163,16 @@ impl RestoreCheck {
         self.q_json(db, LEDGER_SQL).unwrap_or_else(|_| failed_ledger("ledger.integrity() 실패"))
     }
 
+    /// 그 DB 의 노트 정합성(`{version_drift, vector_drift}`). 표가 없으면 null, 묻다 실패하면 `{"why": ...}`.
+    fn notes(&self, db: &str) -> Value {
+        match self.q(db, NOTES_HAS_SQL) {
+            Ok(has) if has == "t" => {}
+            Ok(_) => return Value::Null,
+            Err(_) => return Value::dict([("why", Value::str("노트 확인 질의 실패"))]),
+        }
+        self.q_json(db, NOTES_SQL).unwrap_or_else(|_| Value::dict([("why", Value::str("노트 정합성 질의 실패"))]))
+    }
+
     /// 잡으면 열린 파일, 다른 실행이 잡고 있으면 None.
     pub fn try_lock(&self) -> R<Option<File>> {
         fs::create_dir_all(self.cfg.state_dir()?).map_err(oserr)?;
@@ -256,6 +274,8 @@ impl RestoreCheck {
         };
         let ledger_ok = ledger_ok(&ledger)?;
         res.insert("ledger".to_owned(), ledger);
+        // 복원 점검의 통과(ok)와는 따로 본다. 어긋나면 장애 띠에 한 줄(`notes_alarm`)
+        res.insert("notes".to_owned(), self.notes(&self.db));
         let age = self.check_age()?;
         let empty = Value::Dict(IndexMap::new());
         let r = res.get("restore").unwrap_or(&empty);
@@ -384,6 +404,14 @@ impl RestoreCheck {
         }
         fs::rename(&self.alert_path, dst).map_err(oserr)
     }
+}
+
+/// 결과 파일의 `notes` 로 본 장애 띠 글. 없거나(null) 어긋남이 0 이면 None.
+pub fn notes_alarm(n: &Value) -> Option<&'static str> {
+    if get(n, "why").is_ok_and(truthy) {
+        return Some("노트 정합성 확인 실패");
+    }
+    ["version_drift", "vector_drift"].iter().any(|k| get(n, k).is_ok_and(truthy)).then_some("노트 정합성 어긋남")
 }
 
 fn failed_ledger(why: &str) -> Value {
@@ -527,6 +555,46 @@ fn key_same(state: &Path) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 마이그레이션한 `rt_` DB 에 어긋남을 만들면 노트 정합성 질의가 그 수를 세고 장애 띠 글이 나온다. 깨끗한 DB 는 0 이라 띠가 없다.
+    #[test]
+    fn notes_drift_is_counted_and_shows_on_the_band() {
+        let db = engram_testkit::db::TestDb::migrated("notedrift");
+        let measure = || json::loads(&db.admin(NOTES_SQL)).unwrap();
+        assert_eq!(db.admin(NOTES_HAS_SQL), "t");
+        let clean = measure();
+        assert_eq!(clean, json::loads(r#"{"version_drift": 0, "vector_drift": 0}"#).unwrap());
+        assert_eq!(notes_alarm(&clean), None);
+        assert_eq!(notes_alarm(&Value::Null), None, "표가 없는 DB");
+
+        // 변경 기록 없이 들어간 노트 둘(판 1, 기록 0). 하나는 옛 글의 벡터, 하나는 지금 글의 벡터
+        let note = |title: &str| -> i64 {
+            db.admin(&format!(
+                "with d as (insert into core.documents (actor, source_key, payload_sha256, said_by, text, occurred_at) \
+                 values ('mybot', '{title}', 'x', 'bot', '본문', now()) returning id) \
+                 insert into core.items (kind, document_id, title, body, created_by, occurred_at) \
+                 select 'note', id, '{title}', '본문', 'mybot', now() from d returning id"
+            ))
+            .lines()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+        };
+        let (stale, fresh) = (note("옛"), note("새"));
+        let vector = |id: i64, md5: &str| {
+            db.admin(&format!(
+                "insert into search.note_embeddings (item_id, chunk_no, model, text_md5, embedding) \
+                 values ({id}, 0, 'm', {md5}, array_fill(0, array[1024])::vector)"
+            ));
+        };
+        vector(stale, "'옛 글'");
+        vector(fresh, &format!("(select md5(search.note_text(title, body)) from core.items where id = {fresh})"));
+        let drift = measure();
+        assert_eq!(drift, json::loads(r#"{"version_drift": 2, "vector_drift": 1}"#).unwrap());
+        assert_eq!(notes_alarm(&drift), Some("노트 정합성 어긋남"));
+        assert_eq!(notes_alarm(&Value::dict([("why", Value::str("노트 정합성 질의 실패"))])), Some("노트 정합성 확인 실패"));
+    }
 
     #[test]
     fn scratch_names_like_python() {

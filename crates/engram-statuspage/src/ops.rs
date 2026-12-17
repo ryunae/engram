@@ -307,7 +307,7 @@ impl Ops {
 
     /// 장애 띠에 적을 문제들. 모든 화면이 그릴 때마다 부르므로 state 폴더의 파일만 읽는다(토큰 만료만 한 시간에 한 번 DB 에 묻는다).
     /// 감시가 멈췄거나(ALERT·halted), 열린 장애가 있거나, 마지막 백업이 90분을 넘겼거나, 백업 정리가 멈췄거나, 마지막 복원 점검이 실패한 때다.
-    /// 복원 점검의 장부 정합성 검사(`ledger`)가 어긋났으면 「회계 정합성 어긋남」으로 적는다.
+    /// 복원 점검의 장부 정합성 검사(`ledger`)가 어긋났으면 「회계 정합성 어긋남」으로 적는다. 같은 점검이 잰 노트 정합성(`notes`)이 어긋나도 한 줄 적는다.
     /// 백업 기록이 아예 없으면(새 설치) 적지 않는다. 자세한 것은 시스템 화면(`status`)이 본다.
     pub fn alarms(&self) -> Vec<String> {
         let Ok(sd) = self.cfg.state_dir() else { return Vec::new() };
@@ -338,6 +338,9 @@ impl Ops {
             // 장부만 어긋났으면 그것을 적는다(복원 자체는 통과)
             let ledger_bad = get(&last, "ledger").and_then(restore::ledger_ok).is_ok_and(|ok| !ok);
             out.push(if ledger_bad { "회계 정합성 어긋남" } else { "복원 점검 실패" }.to_owned());
+        }
+        if let Some(why) = get(&last, "notes").ok().and_then(restore::notes_alarm) {
+            out.push(why.to_owned());
         }
         out
     }

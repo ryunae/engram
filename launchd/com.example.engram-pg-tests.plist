@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.example.engram-pg-tests</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>/Users/YOURNAME/engram/bin/engram-pg-tests</string>
+    <string>/Users/YOURNAME/Documents/Dev/engram</string>
+  </array>
+  <!-- 1시간마다 판만 본다(psql 두 번). 판이 바뀐 때만 시험을 돈다 -->
+  <key>StartInterval</key><integer>3600</integer>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>/dev/null</string>
+  <key>StandardErrorPath</key><string>/Users/YOURNAME/engram/logs/engram-pg-tests.launchd.err</string>
+  <key>WorkingDirectory</key><string>/Users/YOURNAME/engram</string>
+</dict>
+</plist>
