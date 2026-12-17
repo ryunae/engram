@@ -202,11 +202,11 @@ pub fn shown_links<'a>(links: &'a Value, skip: &[&Value]) -> R<Vec<(&'a Value, &
 }
 
 pub fn wiki_targets(links: &Value) -> R<IndexMap<String, String>> {
-    let mut found: IndexMap<String, IndexSet<String>> = IndexMap::new();
+    let mut found: IndexMap<String, IndexSet<(String, bool)>> = IndexMap::new();
     for (x, _) in shown_links(links, &[])? {
         let it = at(x, "item")?;
         let page = if is(at(it, "kind")?, "project") { "project" } else { "item" };
-        let href = format!("/{page}/{}", id_of(it, "id")?);
+        let href = (format!("/{page}/{}", id_of(it, "id")?), is(at(it, "kind")?, "note"));
         found.entry(engram_core::nfc(s_of(at(it, "title")?)?)).or_default().insert(href.clone());
         // 별칭과 옛 제목(이름을 바꾸면 DB 가 별칭으로 남긴다)도 같은 곳으로 간다. 겹치면 DB 처럼 잇지 않는다
         if let Value::List(names) = get(it, "aliases")? {
@@ -215,17 +215,18 @@ pub fn wiki_targets(links: &Value) -> R<IndexMap<String, String>> {
             }
         }
     }
-    // 프로젝트와 다른 글이 같은 이름이면 프로젝트로 간다(DB 의 core.ref_pick 과 같은 규칙). 그 밖에 겹치면 잇지 않는다
+    // 프로젝트와 노트가 같은 이름이면 노트로, 노트가 없으면 프로젝트로 간다(DB 의 core.ref_pick 과 같은 규칙). 그 밖에 겹치면 잇지 않는다
     Ok(found
         .into_iter()
         .filter_map(|(title, hrefs)| {
-            let mut projects = hrefs.iter().filter(|h| h.starts_with("/project/"));
-            let pick = match (hrefs.len(), projects.next(), projects.next()) {
+            let project = |(href, _): &&(String, bool)| href.starts_with("/project/");
+            let pick = match (hrefs.len(), hrefs.iter().filter(|h| h.1).count(), hrefs.iter().filter(project).count()) {
                 (1, _, _) => hrefs.first(),
-                (_, Some(project), None) => Some(project),
+                (_, 1, 1..) => hrefs.iter().find(|h| h.1),
+                (_, 0, 1) => hrefs.iter().find(project),
                 _ => None,
             };
-            pick.cloned().map(|href| (title, href))
+            pick.map(|(href, _)| (title, href.clone()))
         })
         .collect())
 }
