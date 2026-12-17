@@ -111,8 +111,13 @@ fn runs_db_tests_once_per_version_change_and_reports_to_band() {
         ]
     );
     assert!(m.incidents().is_empty(), "처음 통과는 띠에 쓰지 않는다");
-    // 판 그대로면 돌지 않는다
+    let mark = m.tmp.join("state/last-ok-pg-tests");
+    assert!(fs::read_to_string(&mark).unwrap().ends_with("+09:00 rc=0\n"), "돈 시각 표식(상태 화면 「제때 안 돎」)");
+    // 판 그대로면 돌지 않는다. 그래도 돈 것이라 표식은 쓴다
+    fs::remove_file(&mark).unwrap();
     assert_eq!(m.run(), (0, vec![]));
+    assert!(mark.exists());
+    fs::remove_file(&mark).unwrap();
     // 설치본만 올라가고 서버는 옛 판(다시 띄우기 전)이면 미룬다. 답이 없어도 미룬다
     m.knob("inst", "18.2");
     assert_eq!(m.run(), (0, vec![]));
@@ -120,6 +125,7 @@ fn runs_db_tests_once_per_version_change_and_reports_to_band() {
     fs::write(m.tmp.join("knobs/down"), "").unwrap();
     assert_eq!(m.run(), (0, vec![]));
     fs::remove_file(m.tmp.join("knobs/down")).unwrap();
+    assert!(!mark.exists(), "미룬 것은 돈 것이 아니다");
     // 서버가 새 판으로 뜬 뒤 시험이 깨지면 첫 실패에서 멈추고 띠에 한 줄
     m.knob("cargo_rc", "101");
     let (rc, calls) = m.run();

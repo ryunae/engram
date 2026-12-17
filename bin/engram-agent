@@ -32,5 +32,9 @@ rc=0
 cat "$err" >&2
 why=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1)
 rm -f "$err"
-if [ "$rc" -eq 0 ]; then incident ok "성공"; else incident fail "실패 rc=$rc ${why}"; fi
+# 성공 시각 표식(state/last-ok-<출처>). 상태 화면이 「제때 안 돎」을 본다
+if [ "$rc" -eq 0 ]; then
+  incident ok "성공"
+  printf '%s rc=0\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" >"$ROOT/state/last-ok-$src" 2>/dev/null || true
+else incident fail "실패 rc=$rc ${why}"; fi
 exit "$rc"
