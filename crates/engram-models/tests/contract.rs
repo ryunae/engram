@@ -25,8 +25,8 @@ impl Engine for Fake {
     fn query(&mut self, _text: &str) -> Result<Vec<f32>> {
         Ok(vec![3.0, 4.0])
     }
-    fn rerank(&mut self, _query: &str, text: &str) -> Result<f32> {
-        Ok(if text == "무한" { f32::NAN } else { 0.5 })
+    fn rerank(&mut self, _query: &str, texts: &[String]) -> Result<Vec<f32>> {
+        Ok(texts.iter().map(|t| if t == "무한" { f32::NAN } else { 0.5 }).collect())
     }
 }
 
@@ -157,10 +157,11 @@ impl Engine for Slow {
     fn query(&mut self, _text: &str) -> Result<Vec<f32>> {
         Ok(vec![1.0])
     }
-    fn rerank(&mut self, _query: &str, _text: &str) -> Result<f32> {
+    /// 묶음 한 번에 30ms, 센 값은 끝낸 글 수다.
+    fn rerank(&mut self, _query: &str, texts: &[String]) -> Result<Vec<f32>> {
         std::thread::sleep(std::time::Duration::from_millis(30));
-        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(0.5)
+        self.0.fetch_add(texts.len(), std::sync::atomic::Ordering::SeqCst);
+        Ok(vec![0.5; texts.len()])
     }
 }
 
@@ -182,11 +183,11 @@ async fn client_disconnect_stops_the_job() {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
 
-    let texts = serde_json::to_string(&vec!["글"; 60]).unwrap();
+    let texts = serde_json::to_string(&vec!["글"; 480]).unwrap();
     let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
     client.write_all(&raw_request("/rerank", &format!(r#"{{"query": "q", "texts": {texts}}}"#))).await.unwrap();
     let start = std::time::Instant::now();
-    while slow.done() < 2 {
+    while slow.done() < 16 {
         assert!(start.elapsed() < Duration::from_secs(5), "리랭크가 시작하지 않았다");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
@@ -195,7 +196,7 @@ async fn client_disconnect_stops_the_job() {
     let stopped = slow.done();
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(slow.done(), stopped, "끊긴 뒤에도 리랭크가 이어졌다");
-    assert!(stopped < 60, "{stopped}");
+    assert!(stopped < 480, "{stopped}");
 
     let mut next = tokio::net::TcpStream::connect(addr).await.unwrap();
     next.write_all(&raw_request("/rerank", r#"{"query": "q", "texts": ["글"]}"#)).await.unwrap();
