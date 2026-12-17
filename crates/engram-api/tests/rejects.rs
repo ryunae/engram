@@ -168,6 +168,8 @@ fn find_times() {
     let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], Some(&log));
     let run = |sql: &str| db.run(sql).unwrap_or_else(|e| panic!("{e:?}: {sql}"));
     run("insert into ops.find_times (at, ms, sql_ms, rank_ms) values (now() - interval '31 days', 1, 1, 0)");
+    // 찾기 품질 재기(eval=1)는 남기지 않는다. 먼저 불러 두고 뒤의 세 줄만 세어지는지 본다
+    let eval = api.get("/find?q=qxfindtime&eval=1").0;
     let sts: Vec<u16> = (0..3).map(|_| api.get("/find?q=qxfindtime").0).collect();
     let t0 = Instant::now();
     let mut n = String::new();
@@ -178,6 +180,9 @@ fn find_times() {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+    std::thread::sleep(Duration::from_millis(300));
+    let settled = db.scalar("select count(*) from ops.find_times where at > now() - interval '1 hour'").unwrap_or_default();
+    c.check_d("F0 eval=1 찾기는 시간 기록에 남지 않는다", eval == 200 && settled == "3", format!("{eval} {settled}"));
     let old = db.scalar("select count(*) from ops.find_times where at < now() - interval '30 days'").unwrap_or_default();
     c.check_d("F1 찾기마다 한 줄, 30일 지난 줄은 지운다", sts == [200, 200, 200] && n == "3" && old == "0", format!("{sts:?} {n} {old}"));
     let stored = db.scalar("select coalesce(string_agg(f::text, ' '), '') from ops.find_times f").unwrap_or_default();

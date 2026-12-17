@@ -5,6 +5,8 @@
 # Cargo.lock 이 바뀌었으면 deps/audit-<날짜> 브랜치로 올려 draft PR 을 만든다. 머지는 늘 하던 대로 bin/engram-merge 로 한다.
 # 알림은 따로 보내지 않는다. 기록만 <체크아웃>/target/audit-logs/ 에 남긴다(30일 넘은 기록은 지운다).
 # 성공·실패는 장애 기록(운영 state/incidents.tsv, 출처 audit)에도 남긴다. 상태 화면 띠가 이것을 읽는다.
+# 권고 점검 앞에 찾기 품질도 잰다(12/18): state/find-eval.json 으로 engram-cli find-eval 을 돌려 state/last-find-eval.json 에 남기고,
+# Recall@5 가 0.9 밑이거나 못 재면 장애 기록(출처 find-eval). 권고 점검의 성공·실패와는 따로 센다.
 # 열린 deps/audit-* PR 이 있으면 새로 만들지 않는다(그 PR 이 머지된 다음 날 남은 것을 다시 본다).
 # cargo update 로 안 풀리는 권고(고친 판이 없음, Cargo.toml 판 범위 밖)는 기록에만 남는다. 머지 검사에서는 경고로 보인다.
 #
@@ -17,13 +19,23 @@ export PATH
 unset ENGRAM_TOKEN ENGRAM_TOKEN_FILE
 STATE=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)/state
 # 출처의 직전 줄과 같은 종류·글이면 다시 안 쓴다. ok 는 직전이 fail 일 때만 쓴다(bin/engram-export.sh 와 같은 규칙). state 폴더가 없으면(체크아웃에서 돌림) 안 쓴다
-incident() { # incident <fail|ok> <글>
-  f="$STATE/incidents.tsv"
+incident() { # incident <fail|ok> <글> [출처, 기본 audit]
+  f="$STATE/incidents.tsv" src=${3:-audit}
   [ -d "$STATE" ] || return 0
-  last=$(awk -F'\t' '$2=="audit"{l=$3"\t"$4} END{print l}' "$f" 2>/dev/null || true)
+  last=$(awk -F'\t' -v s="$src" '$2==s{l=$3"\t"$4} END{print l}' "$f" 2>/dev/null || true)
   [ "$last" = "$1$(printf "\t")$2" ] && return 0
   [ "$1" = ok ] && case "$last" in fail*) ;; *) return 0 ;; esac
-  printf '%s\taudit\t%s\t%s\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" "$1" "$2" >>"$f" 2>/dev/null || true
+  printf '%s\t%s\t%s\t%s\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" "$src" "$1" "$2" >>"$f" 2>/dev/null || true
+}
+# 찾기 품질. 질의 파일이나 운영 실행 파일(<운영>/current/engram-cli)이 없으면 건너뛴다. eval=1 로 불러 찾기 느림 띠(ops.find_times)에 섞이지 않는다
+find_eval() {
+  cli="$STATE/../current/engram-cli"
+  [ -f "$STATE/find-eval.json" ] && [ -x "$cli" ] || return 0
+  out=$("$cli" find-eval --json "$STATE/find-eval.json") || { incident fail "잴 수 없음" find-eval; return 0; }
+  printf '%s\n' "$out" >"$STATE/last-find-eval.json"
+  r=$(printf '%s\n' "$out" | sed -n 's/^ *"recall_at_5": *\([0-9.]*\).*/\1/p' | head -1)
+  echo "찾기 품질 Recall@5 ${r:-?}"
+  if awk -v r="$r" 'BEGIN{exit !(r != "" && r + 0 >= 0.9)}'; then incident ok "Recall@5 $r" find-eval; else incident fail "Recall@5 ${r:-?} < 0.9" find-eval; fi
 }
 # 성공하면 시각 표식(state/last-ok-audit)도 쓴다. 상태 화면이 「제때 안 돎」을 본다
 mark() { [ -d "$STATE" ] && printf '%s rc=0\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" >"$STATE/last-ok-audit" 2>/dev/null || :; }
@@ -38,6 +50,7 @@ find "$logs" -type f -name 'audit-*' -mtime +30 -delete 2>/dev/null || :
 day=$(date +%Y%m%d)
 log="$logs/audit-$day.log"
 exec >>"$log" 2>&1
+find_eval
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') 의존성 권고 점검 ==="
 trap 'record $?' EXIT
 
