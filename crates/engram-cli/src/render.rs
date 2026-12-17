@@ -1309,6 +1309,18 @@ pub fn render_tags(d: &Value) -> R<String> {
 }
 
 /// 거절 장부. 이름표가 없는 줄은 설정에 없는 이름표이거나 이름표 없이 온 쓰기다.
+/// 조용한 변경. 낡은 지식 노트 수 한 줄, 그 아래 칸 채우기가 본문을 바꾼 횟수를 하루 한 줄(최근 날이 위).
+pub fn render_drift(d: &Value) -> R<String> {
+    let mut out = vec![
+        format!("## 지난 {}일 조용한 변경", text(d, "days")?),
+        format!("30일 넘게 안 고친 지식 노트: {}개", text(d, "old_knowledge")?),
+    ];
+    for r in items(at(d, "rows")?)? {
+        out.push(format!("- {} | 칸 채우기가 본문 바꿈 {}번", text(r, "day")?, text(r, "fills")?));
+    }
+    Ok(out.join("\n"))
+}
+
 pub fn render_rejects(d: &Value) -> R<String> {
     let who = |r: &Value| -> R<String> {
         Ok(if matches!(at(r, "actor")?, Value::Null) { "이름표 없음".to_owned() } else { text(r, "actor")? })
@@ -1431,6 +1443,7 @@ pub fn render(name: &str, d: &Value, a: &Ns, owner: &Value) -> R<String> {
         "purge" => render_purge(d)?,
         "purge-item" => render_purge_item(d)?,
         "clear-history" => render_clear_history(d)?,
+        "drift" => render_drift(d)?,
         "tags" => render_tags(d)?,
         "rejects" => render_rejects(d)?,
         "find-times" => render_find_times(d)?,

@@ -20,6 +20,7 @@ mod compile;
 mod date;
 #[cfg(feature = "work")]
 mod devscan;
+mod drift;
 mod drill;
 mod edits;
 mod http;

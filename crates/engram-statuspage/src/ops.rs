@@ -30,6 +30,8 @@ const PRUNE_IDLE_MICROS: i64 = 3 * 3600 * 1_000_000;
 const PRUNE_HUNG_MICROS: i64 = 30 * 60 * 1_000_000;
 /// 장애 띠는 화면을 그릴 때마다 불린다. 토큰 만료는 이 시간에 한 번만 DB 에 묻는다.
 const TOKEN_CACHE: Duration = Duration::from_secs(3600);
+/// 조용한 변경 띠(`drift`)도 이 시간에 한 번만 API 에 묻는다.
+const DRIFT_CACHE: Duration = Duration::from_secs(600);
 /// 찾기 시간 띠도 이 시간에 한 번만 API 에 묻는다.
 const FIND_CACHE: Duration = Duration::from_secs(600);
 /// 찾기 시간 띠: 그날 찾기가 이만큼 넘게 있고, p95 가 앞 날들 p95 의 가운데 값보다 이 배수 넘게 크면 띄운다.
@@ -140,6 +142,8 @@ pub struct Ops {
     pub modules: engram_core::module::Modules,
     /// 이 맥의 launchd 예약 작업(`/schedule`). 사용자를 모르면 None.
     pub launchd: Option<crate::launchd::Launchd>,
+    /// 조용한 변경 띠를 마지막으로 본 때와 값.
+    drift: Mutex<Option<(Instant, Vec<String>)>>,
     running: AtomicBool,
     /// 곧 끊기는 토큰을 마지막으로 읽은 때와 값.
     tokens: Mutex<Option<(Instant, Vec<Soon>)>>,
@@ -202,6 +206,7 @@ impl Ops {
                 tiles: module_tiles(&cfg.v)?,
                 modules: modules.clone(),
                 launchd: crate::launchd::Launchd::system(&cfg.state_dir()?),
+                drift: Mutex::new(None),
                 running: AtomicBool::new(false),
                 tokens: Mutex::new(None),
                 find: Mutex::new(None),
@@ -262,6 +267,19 @@ impl Ops {
             return got.clone();
         }
         let got = tokens::soon(&self.token_list(), date::now().micros);
+        *slot = Some((Instant::now(), got.clone()));
+        got
+    }
+
+    /// 조용한 변경 띠(`drift.rs`). API 가 답하지 않으면 띄우지 않는다.
+    fn drift(&self) -> Vec<String> {
+        let mut slot = self.drift.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, got)) = slot.as_ref()
+            && at.elapsed() < DRIFT_CACHE
+        {
+            return got.clone();
+        }
+        let got = self.call("GET", "/drift?days=8", None).map(|d| crate::drift::alarms(&d)).unwrap_or_default();
         *slot = Some((Instant::now(), got.clone()));
         got
     }
@@ -428,6 +446,7 @@ impl Ops {
             let ledger_bad = get(&last, "ledger").and_then(restore::ledger_ok).is_ok_and(|ok| !ok);
             out.push(if ledger_bad { "회계 정합성 어긋남" } else { "복원 점검 실패" }.to_owned());
         }
+        out.extend(self.drift());
         if let Some(why) = get(&last, "notes").ok().and_then(restore::notes_alarm) {
             out.push(why.to_owned());
         }

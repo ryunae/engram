@@ -901,6 +901,11 @@ impl App {
         json::loads(&out).map_err(crash("JSONDecodeError"))
     }
 
+    /// 30일 넘은 지식 노트 수와 칸 채우기가 본문을 바꾼 횟수(하루씩). `days` 기본 7, 1~30.
+    pub async fn drift(&self, q: &Q) -> R {
+        self.sj(&format!("select ops.drift_days({})", need_limit(q, 7, 30, "days")?)).await
+    }
+
     pub async fn prefs(&self, _q: &Q) -> R {
         self.sj("select core.pref_list()").await
     }
