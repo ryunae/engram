@@ -320,9 +320,12 @@ ul.dates .w{color:var(--text-2)}
 ul.dates li.we .d,ul.dates li.we .w{color:var(--danger)}
 ul.dates li.today{background:var(--fill-2);border-radius:var(--r-s);font-weight:600}
 ul.dates li.blank .d{color:var(--text-2);font-weight:400}
+ul.dates li.blank{display:none}
+.card:has(#blank-days[open]) li.blank{display:grid}
+ul.dates .dln{display:block}
 ul.dates .n{padding-right:.4em;font-size:var(--fs-xs);font-weight:400;color:var(--text-2);white-space:nowrap}
 ul.dates .n.many{color:var(--c-task);font-weight:600}
-main details#blank-days{display:none;margin:.5em 0 0}
+main details#blank-days{margin:.5em 0 0}
 main details#blank-days>summary{font-size:var(--fs-s);font-weight:400;color:var(--text-2)}
 li[data-id]{cursor:pointer}
 ul.log>li.ed{display:block;padding:.4em 0 .7em}
@@ -922,9 +925,6 @@ nav .brand{margin:0}
 .bar:not(:has(.find)) .seg{flex:1 1 100%}
 .bar:not(:has(.find)) .seg a{flex:1;justify-content:center;padding:0 .2em}
 .grid,.daily,.week,.month{grid-template-columns:1fr}
-ul.dates li.blank{display:none}
-main details#blank-days{display:block}
-.card:has(#blank-days[open]) li.blank{display:grid}
 form.fill[data-type="볼트 노트"] label>span{padding-right:.45em}
 form.pnew{grid-template-columns:1fr}
 form.pnew input{grid-column:1/-1}
