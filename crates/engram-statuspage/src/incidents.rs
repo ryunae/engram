@@ -52,6 +52,7 @@ pub fn open(entries: &[Entry]) -> Vec<&Entry> {
 /// 출처 이름을 화면 말로.
 pub fn label(source: &str) -> &str {
     match source {
+        "pg-tests" => "판 바뀐 뒤 DB 시험",
         "pg-watchdog" => "Postgres 감시",
         "backup" => "백업",
         "export" => "내보내기",
