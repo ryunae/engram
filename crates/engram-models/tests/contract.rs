@@ -51,7 +51,8 @@ async fn check(method: &str, path: &str, body: &str, status: u16, want: Value) {
 
 #[tokio::test]
 async fn health_and_unknown_paths() {
-    check("GET", "/health", "", 200, json!({"ok": true, "embed": true, "rerank": true})).await;
+    let empty = json!({"n": 0, "p50_ms": null, "p95_ms": null});
+    check("GET", "/health", "", 200, json!({"ok": true, "embed": true, "rerank": true, "times": {"embed": empty, "rerank": empty}})).await;
     check("GET", "/nope", "", 404, json!({"ok": false})).await;
     check("GET", "/health?x=1", "", 404, json!({"ok": false})).await;
     check("POST", "/nope", "{}", 404, json!({"error": "no_route"})).await;
@@ -90,7 +91,30 @@ async fn model_failure_is_500() {
 async fn health_keys_keep_python_order() {
     let req = Request::builder().uri("/health").body(Body::empty()).unwrap();
     let raw = app().oneshot(req).await.unwrap().into_body().collect().await.unwrap().to_bytes();
-    assert_eq!(std::str::from_utf8(&raw).unwrap(), r#"{"ok":true,"embed":true,"rerank":true}"#);
+    let empty = r#"{"n":0,"p50_ms":null,"p95_ms":null}"#;
+    assert_eq!(
+        std::str::from_utf8(&raw).unwrap(),
+        format!(r#"{{"ok":true,"embed":true,"rerank":true,"times":{{"embed":{empty},"rerank":{empty}}}}}"#)
+    );
+}
+
+/// /health 의 times 는 임베드(문서·질의)와 리랭크 요청을 따로 센다. 실패한 요청도 센다.
+#[tokio::test]
+async fn health_counts_embed_and_rerank() {
+    let app = app();
+    let call = |method: &str, path: &str, body: &str| {
+        let req = Request::builder().method(method).uri(path).body(Body::from(body.to_string())).unwrap();
+        let app = app.clone();
+        async move { serde_json::from_slice::<Value>(&app.oneshot(req).await.unwrap().into_body().collect().await.unwrap().to_bytes()).unwrap() }
+    };
+    call("POST", "/embed", r#"{"texts": ["a"]}"#).await;
+    call("POST", "/embed", r#"{"kind": "query", "texts": ["a"]}"#).await;
+    call("POST", "/embed", r#"{"texts": ["깨짐"]}"#).await;
+    call("POST", "/rerank", r#"{"query": "q", "texts": ["a"]}"#).await;
+    call("POST", "/rerank", r#"{"texts": []}"#).await;
+    let times = call("GET", "/health", "").await["times"].clone();
+    assert_eq!((times["embed"]["n"].clone(), times["rerank"]["n"].clone()), (json!(3), json!(1)), "{times}");
+    assert!(times["embed"]["p50_ms"].is_u64() && times["rerank"]["p95_ms"].is_u64(), "{times}");
 }
 
 async fn send_with(headers: &[(&str, &str)], method: &str, path: &str, body: Vec<u8>) -> (u16, Value) {

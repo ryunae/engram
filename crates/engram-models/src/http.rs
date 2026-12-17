@@ -14,7 +14,12 @@ use axum::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{collections::HashSet, future::Future, sync::LazyLock};
+use std::{
+    collections::{HashSet, VecDeque},
+    future::Future,
+    sync::{Arc, LazyLock, Mutex},
+    time::Instant,
+};
 
 /// 본문 상한. 정상 요청 중 가장 큰 것은 리랭크다. 글 60건(키워드 40 + 벡터 20)이 낱말을 못 찾으면 조각을 통째로
 /// 넘겨 최대 12만 자이고, `ensure_ascii` 라 한글은 6바이트, 이모지는 12바이트다(한글 약 0.7MB, 전부 이모지면 약 1.4MB).
@@ -24,6 +29,54 @@ pub const BODY_TOP: usize = 4 << 20;
 
 /// `models_url` 은 `http://127.0.0.1:포트` 만 허용된다(API·`engram-embed`). 손으로 치는 curl 을 위해 localhost 도 둔다.
 static ALLOWED: LazyLock<HashSet<String>> = LazyLock::new(|| ["127.0.0.1", "localhost"].map(str::to_owned).into());
+
+/// p50·p95 를 낼 때 보는 최근 요청 수. 넘으면 오래된 것부터 버린다.
+pub const RECENT: usize = 500;
+
+#[derive(Default)]
+struct Lane {
+    n: u64,
+    recent: VecDeque<u64>,
+}
+
+impl Lane {
+    fn add(&mut self, ms: u64) {
+        self.n += 1;
+        if self.recent.len() == RECENT {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(ms);
+    }
+
+    fn view(&self) -> Value {
+        let mut v: Vec<u64> = self.recent.iter().copied().collect();
+        v.sort_unstable();
+        // 가장 가까운 순위(nearest rank)
+        let at = |p: usize| v.get((v.len() * p).div_ceil(100).saturating_sub(1)).copied();
+        json!({"n": self.n, "p50_ms": at(50), "p95_ms": at(95)})
+    }
+}
+
+/// 서버가 뜬 뒤의 요청 수와 최근 RECENT 건의 걸린 시간. 실패한 요청도 센다(기다린 시간은 같다).
+#[derive(Clone, Default)]
+struct Times(Arc<Mutex<[Lane; 2]>>);
+
+impl Times {
+    async fn time<F: Future>(&self, lane: usize, f: F) -> F::Output {
+        let t0 = Instant::now();
+        let out = f.await;
+        self.0.lock().unwrap_or_else(|e| e.into_inner())[lane].add(t0.elapsed().as_millis() as u64);
+        out
+    }
+
+    fn view(&self) -> Value {
+        let l = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        json!({"embed": l[EMBED].view(), "rerank": l[RERANK].view()})
+    }
+}
+
+const EMBED: usize = 0;
+const RERANK: usize = 1;
 
 fn reply(status: StatusCode, body: impl Serialize) -> Response {
     let raw = serde_json::to_vec(&body).expect("숫자와 문자열만 보낸다");
@@ -80,7 +133,7 @@ async fn read(headers: &HeaderMap, body: Body) -> Option<Vec<u8>> {
     to_bytes(body, BODY_TOP).await.ok().map(|b| b.to_vec())
 }
 
-async fn post(worker: Worker, path: &str, raw: &[u8]) -> Response {
+async fn post(worker: Worker, times: &Times, path: &str, raw: &[u8]) -> Response {
     let body: Value = if raw.is_empty() {
         json!({})
     } else {
@@ -95,27 +148,29 @@ async fn post(worker: Worker, path: &str, raw: &[u8]) -> Response {
     let Some(texts) = strings(body.get("texts")) else { return bad_request() };
     if path == "/rerank" {
         let Some(query) = body.get("query").and_then(Value::as_str).map(str::to_owned) else { return bad_request() };
-        return answer("scores", worker.rerank(query, texts), |v: &Vec<f32>| v.iter().all(|x| x.is_finite())).await;
+        return times.time(RERANK, answer("scores", worker.rerank(query, texts), |v: &Vec<f32>| v.iter().all(|x| x.is_finite()))).await;
     }
     let vectors = |v: &Vec<Vec<f32>>| v.iter().flatten().all(|x| x.is_finite());
     if body.get("kind").and_then(Value::as_str) == Some("query") {
-        answer("vectors", worker.query(texts), vectors).await
+        times.time(EMBED, answer("vectors", worker.query(texts), vectors)).await
     } else {
-        answer("vectors", worker.documents(texts), vectors).await
+        times.time(EMBED, answer("vectors", worker.documents(texts), vectors)).await
     }
 }
 
-async fn handle(State(worker): State<Worker>, req: Request) -> Response {
+async fn handle(State((worker, times)): State<(Worker, Times)>, req: Request) -> Response {
     let (parts, body) = req.into_parts();
     if let Some(reason) = refuse(&parts.headers) {
         return reply(StatusCode::FORBIDDEN, json!({"error": reason}));
     }
     let path = parts.uri.path_and_query().map_or("/", |p| p.as_str());
     match parts.method {
-        Method::GET if path == "/health" => reply(StatusCode::OK, json!({"ok": true, "embed": true, "rerank": true})),
+        Method::GET if path == "/health" => {
+            reply(StatusCode::OK, json!({"ok": true, "embed": true, "rerank": true, "times": times.view()}))
+        }
         Method::GET => reply(StatusCode::NOT_FOUND, json!({"ok": false})),
         Method::POST => match read(&parts.headers, body).await {
-            Some(raw) => post(worker, path, &raw).await,
+            Some(raw) => post(worker, &times, path, &raw).await,
             None => too_large(),
         },
         _ => StatusCode::NOT_IMPLEMENTED.into_response(),
@@ -124,5 +179,24 @@ async fn handle(State(worker): State<Worker>, req: Request) -> Response {
 
 /// 크기는 `read` 가 `BODY_TOP` 으로 직접 본다. axum 기본 상한(2MB)과 겹치지 않게 끈다.
 pub fn router(worker: Worker) -> Router {
-    Router::new().fallback(handle).layer(DefaultBodyLimit::disable()).with_state(worker)
+    Router::new().fallback(handle).layer(DefaultBodyLimit::disable()).with_state((worker, Times::default()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lane_keeps_recent_and_counts_all() {
+        let mut l = Lane::default();
+        assert_eq!(l.view(), json!({"n": 0, "p50_ms": null, "p95_ms": null}));
+        for ms in 1..=100 {
+            l.add(ms);
+        }
+        assert_eq!(l.view(), json!({"n": 100, "p50_ms": 50, "p95_ms": 95}));
+        for _ in 0..RECENT {
+            l.add(7);
+        }
+        assert_eq!(l.view(), json!({"n": 100 + RECENT as u64, "p50_ms": 7, "p95_ms": 7}), "옛 값은 밀려난다");
+    }
 }
