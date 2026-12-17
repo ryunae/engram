@@ -517,11 +517,13 @@ fn received_rows_download_as_csv() {
         p.goto("https://engram.test/item/42");
         p.wait_for("document.querySelectorAll('.ibx tbody tr').length === 3");
         let mut a = Asserts::default();
-        // 받은 파일을 읽고 지운다(같은 이름으로 다시 받게)
+        // 받은 파일을 읽고 지운다(같은 이름으로 다시 받게). Chrome 은 받는 동안 내용을 `.crdownload` 에 쓰고 제 이름으로는 빈 파일을
+        // 먼저 만들어 두었다가 다 받으면 덮어쓴다. 파일이 있는 것만 보면 그 빈 파일을 읽을 수 있어 `.crdownload` 가 없어질 때까지 기다린다
         let take = |p: &mut Page<'_>| {
             p.until("CSV 파일", |p| {
                 p.idle(20);
                 file.exists()
+                    && !std::fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".crdownload"))
             });
             let got = std::fs::read_to_string(&file).unwrap();
             std::fs::remove_file(&file).unwrap();
