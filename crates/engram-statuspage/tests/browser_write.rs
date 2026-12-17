@@ -1474,8 +1474,9 @@ fn cards_move_into_holders() {
     p.goto(DRAFT);
     p.wait_shown(".wcards .wcard");
 
-    // 2장을 1장 카드 가운데에 끌어 놓는다
+    // 2장을 1장 카드 가운데에 끌어 놓는다. 옮긴 뒤 새로 읽은 화면이 온 것은 표시(data-old)가 사라진 것으로 안다
     let mut a = Asserts::default();
+    p.eval("document.querySelector('.wcards').dataset.old = 1");
     let (from, to) = (p.rect(".wcard[data-ms='112']").center(), p.rect(".wcard[data-ms='111']").center());
     p.mouse_move(from.0, from.1, 2);
     p.mouse_down();
@@ -1489,9 +1490,12 @@ fn cards_move_into_holders() {
     p.mouse_up();
     p.until("ms-move", |_| !ops(&sent, "ms-move").is_empty());
     a.eq(ops(&sent, "ms-move")[0].clone(), json!({"op": "ms-move", "id": 112, "parent": 111}), "그릇 안으로 간다");
-    p.wait_for("!document.querySelector('.dragging') && !document.querySelector('.into')");
+    // 새로 읽은 화면이 온 뒤에 다음 끌기를 시작한다. 끄는 도중에 화면이 바뀌면 끌던 카드가 문서에서 떨어져 옮기기가 나가지 않는다
+    p.wait_for(
+        "!document.querySelector('.dragging') && !document.querySelector('.into') && !document.querySelector('.wcards').dataset.old",
+    );
 
-    // 그릇의 앞쪽 가장자리는 예전처럼 차례 바꾸기다. 옮긴 뒤 새로 읽은 화면이 온 것은 표시(data-old)가 사라진 것으로 안다
+    // 그릇의 앞쪽 가장자리는 예전처럼 차례 바꾸기다
     sent.borrow_mut().clear();
     p.eval("document.querySelector('.wcards').dataset.old = 1");
     let (from, to) = (p.rect(".wcard[data-ms='112']").center(), p.rect(".wcard[data-ms='111']"));
