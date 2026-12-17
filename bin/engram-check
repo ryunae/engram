@@ -26,13 +26,32 @@ cd "$(git rev-parse --show-toplevel)"
 target_dir=${CARGO_TARGET_DIR:-$PWD/target}
 case $target_dir in /*) ;; *) target_dir=$PWD/$target_dir ;; esac
 
-# 구조 수치 한 줄(보기만, 멈추지 않음): 줄 수가 가장 많은 Rust 파일 다섯과 화면 크레이트(engram-statuspage)가 전체 Rust 줄에서 차지하는 몫
+# 구조 수치 한 줄(보기만, 멈추지 않음): 줄 수가 가장 많은 Rust 파일 다섯과 화면 크레이트(engram-statuspage)가 전체 Rust 줄에서 차지하는 몫.
+# 지난번 통과한 검사의 값(<git 공용 폴더>/engram-check-structure, 머지 작업 폴더와 체크아웃이 같이 본다)과 견줘, 3000줄 넘는 파일이 새로 생겼거나 화면 크레이트 몫이
+# 2%p 넘게 올랐으면 줄 앞에 「주의(…)」를 붙인다. 값은 검사가 통과했을 때만 바꾼다(실패한 검사의 값과 견주지 않게).
+structure_file="$(git rev-parse --path-format=absolute --git-common-dir)/engram-check-structure"
+structure_now=
 structure() {
   lines=$(git ls-files -z '*.rs' | xargs -0 wc -l | grep -v ' total$')
   top=$(printf '%s\n' "$lines" | sort -rn | head -5 | awk '{ sub(/^crates\//, "", $2); printf "%s%s %s", s, $2, $1; s = ", " }')
   part=$(printf '%s\n' "$lines" | awk '{ all += $1 } index($2, "crates/engram-statuspage/") == 1 { sp += $1 }
     END { if (all) printf "%d%%(%d/%d줄)", sp * 100 / all, sp, all }')
-  echo "engram-check: 구조: 줄 수 상위 5 $top | 화면 크레이트 $part"
+  # 몫은 천분율로 적는다(2%p = 20)
+  share=$(printf '%s\n' "$lines" | awk '{ all += $1 } index($2, "crates/engram-statuspage/") == 1 { sp += $1 }
+    END { printf "%d", all ? sp * 1000 / all : 0 }')
+  big=$(printf '%s\n' "$lines" | awk '$1 > 3000 { print $2 }' | sort)
+  structure_now=$(printf 'share %s\n%s' "$share" "$big")
+  warn=
+  if [ -f "$structure_file" ]; then
+    new=$(printf '%s\n' "$big" | awk 'FNR == NR { seen[$0] = 1; next } $0 != "" && !seen[$0] { printf "%s%s", s, $0; s = ", " }' "$structure_file" -)
+    [ -z "$new" ] || warn="3000줄 넘는 새 파일 $new"
+    was=$(sed -n 's/^share //p' "$structure_file")
+    case $was in
+      '' | *[!0-9]*) ;;
+      *) [ $((share - was)) -le 20 ] || warn="${warn:+$warn, }화면 크레이트 몫 +$(awk -v d=$((share - was)) 'BEGIN { printf "%.1f", d / 10 }')%p" ;;
+    esac
+  fi
+  echo "engram-check: ${warn:+주의($warn) }구조: 줄 수 상위 5 $top | 화면 크레이트 $part"
 }
 structure || :
 
@@ -245,6 +264,11 @@ else
   [ "$rc" -eq 0 ] || exit "$rc"
 fi
 tidy_done=1
+# 다음 검사가 견줄 구조 값. 통과한 검사만 남긴다
+if [ -n "$structure_now" ]; then
+  printf '%s\n' "$structure_now" >"$structure_file" 2>/dev/null ||
+    echo "engram-check: 구조 값을 남기지 못했습니다: $structure_file" >&2
+fi
 prune_incremental || echo "빌드 캐시: 증분 캐시를 치우다 실패했습니다" >&2
 cap_target ok || echo "빌드 캐시: target 상한을 보다 실패했습니다" >&2
 if [ -n "$audit_skip" ]; then
