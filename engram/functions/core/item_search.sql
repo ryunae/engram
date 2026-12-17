@@ -18,7 +18,8 @@ begin
                       from core.items i
                      where i.kind in ('task', 'event', 'note') and (i.title &@~ $1 or i.body &@~ $1)) h
               join core.state_at('infinity') a on a.id = h.id
-             where a.status <> 'cancelled'
+             -- 휴지통(cancelled)에 든 노트와 일정은 찾지 않는다. 취소한 할 일은 남긴다(search.find_items 와 같다)
+             where a.status <> 'cancelled' or a.kind = 'task'
              order by h.score desc, a.id desc
              limit $2) x
   $sql$ into found using pgroonga_query_escape(cleaned), n;
@@ -47,7 +48,8 @@ begin
                       from core.items i
                      where i.kind in ('task', 'event', 'note') and i.kind = any ($4) and (i.title &@~ $1 or i.body &@~ $1)) h
               join core.state_at('infinity') a on a.id = h.id
-             where a.status <> 'cancelled'
+             -- 휴지통(cancelled)에 든 노트와 일정은 찾지 않는다. 취소한 할 일은 남긴다(search.find_items 와 같다)
+             where a.status <> 'cancelled' or a.kind = 'task'
              order by h.score desc, a.id desc
              limit $2 offset $3) x
   $sql$ into found using pgroonga_query_escape(cleaned), n, skip, kinds;

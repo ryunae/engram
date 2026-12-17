@@ -810,23 +810,29 @@ fn board_api() {
             {"kind": "task", "title": "찾기표지 할 일", "day": iso(0)},
             {"kind": "event", "title": "찾기표지 일정", "day": iso(0), "starts_at": "11:00"},
             note("찾기표지 노트", &["메모"], "첫 줄\n찾기표지 가 든 둘째 줄"),
-            {"kind": "task", "title": "찾기표지 취소한 일", "day": iso(0)}
+            {"kind": "task", "title": "찾기표지 취소한 일", "day": iso(0)},
+            {"kind": "event", "title": "찾기표지 취소한 일정", "day": iso(0), "starts_at": "12:00"},
+            note("찾기표지 버린 노트", &["메모"], "본문")
         ]),
         "is:marked",
         &ago(0, 20),
     );
-    core.update_as(id(&marked[3]), 1, &json!({"status": "cancelled"}), Some(&ago(0, 1)), None, None);
+    for gone in &marked[3..] {
+        core.update_as(id(gone), 1, &json!({"status": "cancelled"}), Some(&ago(0, 1)), None, None);
+    }
     core.seed_projects(&["찾기표지 프로젝트"]);
     let all = |q: &str| t.get(&format!("/items?{}", form(&[("kind", "all"), ("q", q)])));
     let (st, found) = all("찾기표지");
     let by_kind = |k: &str| arr(&found).into_iter().find(|r| r["kind"] == k).unwrap_or(Value::Null);
     let kinds: BTreeSet<String> = arr(&found).iter().map(|r| r["kind"].as_str().unwrap_or("").to_owned()).collect();
     c.check_d(
-        "IS1 kind=all 은 찾기표지로 할 일, 일정, 노트 셋을 주고 프로젝트와 취소한 것은 없다. 줄은 body 대신 excerpt",
+        "IS1 kind=all 은 찾기표지로 할 일, 일정, 노트 셋과 취소한 할 일(status 가 cancelled)을 주고 프로젝트와 휴지통에 든 일정·노트는 없다. \
+         줄은 body 대신 excerpt",
         st == 200
-            && len(&found) == Some(3)
+            && len(&found) == Some(4)
             && kinds == set_of(&["task", "event", "note"])
-            && ids(&found).into_iter().collect::<BTreeSet<_>>() == marked[..3].iter().map(id).collect()
+            && ids(&found).into_iter().collect::<BTreeSet<_>>() == marked[..4].iter().map(id).collect()
+            && arr(&found).iter().filter(|r| r["status"] == "cancelled").map(id).collect::<Vec<_>>() == [id(&marked[3])]
             && arr(&found).iter().all(|r| keyset(r) == set_of(&["id", "kind", "title", "excerpt", "tags", "status", "day", "starts_at"]))
             && by_kind("note")["excerpt"] == "찾기표지 가 든 둘째 줄"
             && by_kind("event")["starts_at"] == "11:00:00",
@@ -844,13 +850,13 @@ fn board_api() {
     let pick = |extra: &str| t.get(&format!("/items?{}{extra}", form(&[("kind", "all"), ("q", "찾기표지")])));
     let kinds_of = |v: &Value| arr(v).iter().map(|r| r["kind"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>();
     let (tasks, two) = (pick("&only=task"), pick("&only=task&only=note"));
-    let paged: Vec<Value> = (0..4).flat_map(|n| ids(&pick(&format!("&limit=1&offset={n}")).1)).map(|i| json!(i)).collect();
+    let paged: Vec<Value> = (0..5).flat_map(|n| ids(&pick(&format!("&limit=1&offset={n}")).1)).map(|i| json!(i)).collect();
     let bad_only = [pick("&only=project").0, pick("&only=").0, pick("&offset=x").0];
     c.check_d(
         "IS5 kind=all 의 only 는 그 종류만 주고(되풀이하면 여럿), offset 은 그만큼 건너뛴다. 한 줄씩 이어 읽으면 한 번에 읽은 차례와 같고 끝을 넘으면 빈다. \
          모르는 종류와 숫자가 아닌 offset 은 400",
         tasks.0 == 200
-            && kinds_of(&tasks.1) == ["task"]
+            && kinds_of(&tasks.1) == ["task", "task"]
             && kinds_of(&two.1).iter().cloned().collect::<BTreeSet<_>>() == set_of(&["task", "note"])
             && paged == ids(&found).into_iter().map(|i| json!(i)).collect::<Vec<_>>()
             && bad_only == [400, 200, 400],
