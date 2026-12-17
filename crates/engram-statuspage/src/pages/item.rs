@@ -215,10 +215,18 @@ pub fn wiki_targets(links: &Value) -> R<IndexMap<String, String>> {
             }
         }
     }
+    // 프로젝트와 다른 글이 같은 이름이면 프로젝트로 간다(DB 의 core.ref_pick 과 같은 규칙). 그 밖에 겹치면 잇지 않는다
     Ok(found
         .into_iter()
-        .filter(|(_, hrefs)| hrefs.len() == 1)
-        .filter_map(|(title, hrefs)| Some((title, hrefs.into_iter().next()?)))
+        .filter_map(|(title, hrefs)| {
+            let mut projects = hrefs.iter().filter(|h| h.starts_with("/project/"));
+            let pick = match (hrefs.len(), projects.next(), projects.next()) {
+                (1, _, _) => hrefs.first(),
+                (_, Some(project), None) => Some(project),
+                _ => None,
+            };
+            pick.cloned().map(|href| (title, href))
+        })
         .collect())
 }
 
