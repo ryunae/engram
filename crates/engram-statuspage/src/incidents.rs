@@ -56,6 +56,7 @@ pub fn label(source: &str) -> &str {
         "structure" => "구조 수치",
         "pg-watchdog" => "Postgres 감시",
         "backup" => "백업",
+        "docs-backup" => "문서 백업",
         "export" => "내보내기",
         "restore-drill" => "복원 연습",
         "extensions" => "확장 판",

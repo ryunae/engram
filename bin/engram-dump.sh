@@ -8,7 +8,7 @@
 # 덤프와 질의는 잠금을 60초 넘게 기다리지 않는다. 멈춘 채 안 끝나면 launchd 가 다음 시각에도 띄우지 않아 백업이 말없이 끊긴다.
 # Drive: ENGRAM_DRIVE_DIR 이 있을 때만 .age 를 복사한다. 개인 경로는 이 파일에 적지 않는다.
 # 개발 문서: ENGRAM_DOCS_DIR(저장소 docs/ 처럼 git 에 없는 폴더)이 있으면 하루 1번 docs-<날짜>.tar.age 로 묶어 같은 길(Drive 복사·정리)에 태운다.
-#   비었으면 아무것도 안 한다. 폴더가 없거나 묶기에 실패하면 DOCS SKIP·DOCS ERROR 한 줄만 남기고 덤프는 그대로다.
+#   비었으면 아무것도 안 한다. 폴더가 없거나 묶기에 실패하면 DOCS SKIP·DOCS ERROR 한 줄과 장애 기록 docs-backup fail 을 남기고 덤프는 그대로다. 묶음이 생기면 ok 로 닫는다.
 # 로컬 보관 정리는 engram-prune(launchd 따로). Drive 보관 정리는 하루 첫 Drive 복사 성공 뒤 engram-prune --drive --apply 를 한 번 부른다.
 #   engram-prune 은 배포한 Rust 실행 파일 ~/engram/current/engram-prune 이다.
 #   그 정리가 실패해도 DRIVE PRUNE FAIL 만 남기고 덤프 결과(rc·매니페스트)는 그대로다.
@@ -133,14 +133,14 @@ fi
 D="$OUT/docs-$DAY.tar"
 if [ -n "$DOCS_DIR" ] && [ ! -e "$D.age" ]; then
   if [ ! -d "$DOCS_DIR" ]; then
-    log "DOCS SKIP 폴더 없음"
+    log "DOCS SKIP 폴더 없음"; incident docs-backup fail "문서 폴더 없음(ENGRAM_DOCS_DIR)"
   else
     TMP="$OUT/.tmp-docs-$$.tar"
     if tar -cf "$TMP" -C "$(dirname "$DOCS_DIR")" "$(basename "$DOCS_DIR")" 2>/dev/null; then
       chmod 600 "$TMP"; enc_from "$TMP" "$D"; TMP=""
-      log "docs 묶음 생성 $(basename "$D").age bytes=$(fsize "$D.age")"
+      log "docs 묶음 생성 $(basename "$D").age bytes=$(fsize "$D.age")"; incident docs-backup ok "문서 묶음 생성"
     else
-      rm -f "$TMP"; TMP=""; log "DOCS ERROR 묶기 실패"
+      rm -f "$TMP"; TMP=""; log "DOCS ERROR 묶기 실패"; incident docs-backup fail "문서 묶기 실패(폴더 읽기 권한 확인, engram-dump.log 참고)"
     fi
   fi
 fi

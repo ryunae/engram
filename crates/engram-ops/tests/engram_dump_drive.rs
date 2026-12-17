@@ -276,11 +276,20 @@ fn engram_dump_drive() {
     let docs = w.home.join("repo/docs");
     let docs_s = s(&docs);
     let docs_age = format!("docs-{}.tar.age", Dt::now_kst().fmt("%Y%m%d"));
+    // 장애 기록에서 docs-backup 의 마지막 종류(fail/ok)
+    let docs_inc = || {
+        fs::read_to_string(w.ops("state/incidents.tsv"))
+            .unwrap_or_default()
+            .lines()
+            .rev()
+            .find_map(|l| l.split('\t').collect::<Vec<_>>().get(1..3).filter(|c| c[0] == "docs-backup").map(|c| c[1].to_owned()))
+            .unwrap_or_default()
+    };
     let (rc, new, _, _) = w.run(&[("ENGRAM_DOCS_DIR", &docs_s)]);
     t.check_d(
-        "D10 docs 폴더가 없으면 DOCS SKIP 폴더 없음 한 줄, 덤프 rc 0, 묶음 없음",
-        rc == 0 && new.iter().any(|x| x.ends_with("DOCS SKIP 폴더 없음")) && !backups.join(&docs_age).exists(),
-        format!("rc={rc} tail={:?}", tail(&new, 2)),
+        "D10 docs 폴더가 없으면 DOCS SKIP 폴더 없음 한 줄과 docs-backup fail, 덤프 rc 0, 묶음 없음",
+        rc == 0 && new.iter().any(|x| x.ends_with("DOCS SKIP 폴더 없음")) && !backups.join(&docs_age).exists() && docs_inc() == "fail",
+        format!("rc={rc} inc={} tail={:?}", docs_inc(), tail(&new, 2)),
     );
     fs::create_dir_all(docs.join("research")).unwrap();
     fs::write(docs.join("research/a.md"), "평가").unwrap();
@@ -313,8 +322,9 @@ fn engram_dump_drive() {
             && drive.join(&docs_age).exists()
             && fs::read(backups.join(&docs_age)).is_ok_and(|b| b.starts_with(HEADER))
             && !names(&backups).iter().any(|n| n.starts_with(".tmp-docs-"))
-            && listed.lines().any(|l| l == "docs/research/a.md"),
-        format!("rc={rc} listed={listed:?} tail={:?}", tail(&new, 3)),
+            && listed.lines().any(|l| l == "docs/research/a.md")
+            && docs_inc() == "ok",
+        format!("rc={rc} inc={} listed={listed:?} tail={:?}", docs_inc(), tail(&new, 3)),
     );
     let (rc, new, _, _) = w.run(&[("ENGRAM_DOCS_DIR", &docs_s)]);
     t.check_d(
@@ -322,4 +332,16 @@ fn engram_dump_drive() {
         rc == 0 && !new.iter().any(|x| x.contains("docs 묶음") || x.contains("DOCS ")),
         format!("rc={rc}"),
     );
+    // 읽을 수 없는 파일이 있으면 묶기 실패(launchd 가 ~/Documents 를 못 읽을 때와 같은 모양)
+    let locked = docs.join("research/locked.md");
+    fs::write(&locked, "x").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::remove_file(backups.join(&docs_age)).unwrap();
+    let (rc, new, _, _) = w.run(&[("ENGRAM_DOCS_DIR", &docs_s)]);
+    t.check_d(
+        "D10d 묶기에 실패하면 DOCS ERROR 한 줄과 docs-backup fail, 덤프 rc 0",
+        rc == 0 && new.iter().any(|x| x.ends_with("DOCS ERROR 묶기 실패")) && !backups.join(&docs_age).exists() && docs_inc() == "fail",
+        format!("rc={rc} inc={} tail={:?}", docs_inc(), tail(&new, 2)),
+    );
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o600)).unwrap();
 }
