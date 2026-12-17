@@ -5,7 +5,7 @@ AS $function$
 declare
   old_name text;
 begin
-  if current_setting('engram.no_names', true) = 'on' or (tg_op = 'UPDATE' and new.title = old.title) then
+  if tg_op = 'UPDATE' and new.title = old.title then
     return null;
   end if;
   -- 제목을 바꿔도 다른 글의 [[옛 제목]] 은 이 항목을 가리킨다: 옛 제목을 가리키는 글이 있을 때만 옛 제목을 별칭으로 남긴다.

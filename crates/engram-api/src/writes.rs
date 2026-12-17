@@ -9,7 +9,7 @@ use engram_core::pg::{lit_opt, lit_str};
 use engram_core::{TRIAGE_TAG, py};
 
 use crate::App;
-use crate::args::{crash, jsonb, need_int, need_str, no_names, opt_int, opt_str, tag_names, text_array, wants_index};
+use crate::args::{crash, jsonb, need_int, need_str, opt_int, opt_str, tag_names, text_array, wants_index};
 use crate::fail::{D, Fail, R, bad, reject};
 use crate::reads::paged;
 use crate::value::{at, dict_of, int_of, into_dict, items_of, list_of};
@@ -68,10 +68,9 @@ impl App {
         let text = need_str(&d, "text")?;
         let rows = Value::List(items);
         let sql = format!(
-            "{}{}select jsonb_set(c, '{{items}}', (select coalesce(jsonb_agg(core.item((x ->> 'id')::bigint) order by n), '[]') \
+            "{}select jsonb_set(c, '{{items}}', (select coalesce(jsonb_agg(core.item((x ->> 'id')::bigint) order by n), '[]') \
              from jsonb_array_elements(c -> 'items') with ordinality x(x, n))) \
              from core.capture({}, {}, {}, {}, {}, {}, {}, {}) c",
-            no_names(&d),
             via,
             lit_str(&self.me),
             self.epoch,
@@ -186,8 +185,7 @@ impl App {
         };
         let changes = Value::Dict(changes);
         let sql = format!(
-            "{}{}select core.update_item({}, {}, {}, {item_id}, {ev}, {}::jsonb{back}{pin}, {}, {}, {}, {})",
-            no_names(&d),
+            "{}select core.update_item({}, {}, {}, {item_id}, {ev}, {}::jsonb{back}{pin}, {}, {}, {}, {})",
             via,
             lit_str(&self.me),
             self.epoch,

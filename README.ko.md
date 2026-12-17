@@ -253,12 +253,6 @@ target/release/engram-migrate --config config/engram.toml
 
 DB 함수의 원본은 `engram/functions/<스키마>/<이름>.sql`이다. `engram-migrate`는 마이그레이션을 끝까지 올린 뒤 그 폴더의 함수를 한 트랜잭션에서 모두 다시 깐다. 마이그레이션(077부터)은 표·열·데이터와 `drop function`만 맡는다. 함수만 다시 깔 때는 `engram-migrate --config … --functions-only`이고, 함수를 되돌릴 때는 그 폴더를 옛 커밋으로 맞춘 뒤 같은 명령을 돈다.
 
-새 DB에는 DB가 정본인 폴더가 없다. 이대로면 노트 쓰기만 `409 folder_not_db`다. 할 일 접수는 이 폴더와 상관없다. 노트를 쓸 폴더를 정한다.
-
-```bash
-$PG/psql -X -d knowledge -c "insert into kb.folder_authority (folder, authority) values ('journal', 'db')"
-```
-
 `target/release/engram --config config/engram.toml`로 띄우고 `curl -s 127.0.0.1:8765/health`의 `writable`이 `true`면 된다.
 
 `/health`의 `functions`는 DB 함수(plpgsql)가 답하는지다. `false`면 `ok`와 `writable`이 `false`이고 `write_block_reason`이 `functions_down`이며 503이다. `embed`와 `rerank`는 모델 서버가 지금 답할 때만 `true`다. 쓰기까지 돼야 하는 확인은 `/health?strict=1`을 쓴다. `writable`이 `false`면 503이고, `strict`가 없으면 읽기 전용 정비와 정본이 아닌 호스트는 200이다.

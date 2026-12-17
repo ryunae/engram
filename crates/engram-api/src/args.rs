@@ -162,11 +162,6 @@ pub fn text_array(names: &[String]) -> String {
     format!("array[{}]::text[]", names.iter().map(|n| lit_str(n)).collect::<Vec<_>>().join(", "))
 }
 
-/// `"names": false` 면 본문의 [[이름]] 을 잇지 않는다. 쿼리 하나가 세션 하나다.
-pub fn no_names(d: &D) -> &'static str {
-    if matches!(d.get("names"), Some(Value::Bool(false))) { "select set_config('engram.no_names', 'on', false);\n" } else { "" }
-}
-
 pub fn wants_index(d: &D) -> R<bool> {
     match d.get("index") {
         None => Ok(true),
