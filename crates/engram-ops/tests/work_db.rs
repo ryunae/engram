@@ -334,6 +334,21 @@ fn work_db() {
     let newer: Vec<Value> = (0..12).map(|i| note(&format!("지식 {i}"), json!(["지식"]))).collect();
     let notes = start("mybot", "s1", Some("o/w25"))["notes"].clone();
     ck.check_d("W25j 최근 12개까지, 번호 순이다", ids(&notes) == ids(&json!(newer)), &notes);
+    let old_at = |n: &str| {
+        let kw = json!({"project": "F", "props": {"repo": "o/w25s"}});
+        cap(json!([task(n, kw)]), &format!("s-{n}"), at("2026-03-10T09:00:00+09:00")).unwrap()["items"][0].clone()
+    };
+    let (still, moved, closed) = (old_at("오래 멈춘 일"), old_at("글을 남긴 옛 일"), old_at("닫은 옛 일"));
+    upd(&closed, 1, json!({"status": "done"}), at("2026-03-11T09:00:00+09:00")).unwrap();
+    claim(&c, &moved, by("mybot", "s1")).unwrap();
+    post(&c, &moved, json!({}), by("mybot", "s1")).unwrap();
+    mk("새 일", json!({"repo": "o/w25s"}));
+    let stale = start("mybot", "s1", Some("o/w25s"))["stale"].clone();
+    ck.check_d(
+        "W25k 14일 넘게 안 움직인 열린 일만 센다(닫은 일, 글을 남긴 일, 새 일은 빼고). 일은 그대로 열려 있다",
+        stale == 1 && info(&c, &still)["status"] == "todo",
+        &stale,
+    );
     let redo = mk("재작업", json!({"repo": "o/w25z"}));
     upd(&redo, 1, json!({"assignee": "mybot", "props": {"repo": "o/w25z", "pr": "https://x.test/2"}}), as_("mybot")).unwrap();
     expire(&c, &redo);
