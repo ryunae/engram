@@ -677,6 +677,12 @@ form.evadd .parse:empty{display:none}
 .pj{display:inline-block;max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:text-bottom;padding:0 .45em;border-radius:var(--r-s);background:var(--fill-2);color:var(--text-2);font-size:var(--fs-xs);text-decoration:none}
 /* 일간 할 일의 칩은 프로젝트 화면으로 가는 링크다. 카드 링크의 글자색(inherit)보다 뒤에 와야 칩 색이 남는다 */
 .card a.pj{color:var(--text-2)}
+/* 폰에서 칩 링크는 보이는 크기 그대로 두고 눌리는 자리만 위아래 --ctl 까지 넓힌다. 칩이 overflow:hidden 이라 밖으로 내민 ::after 는 잘린다.
+   그래서 칩을 padding 으로 키우고 음수 margin 으로 줄 높이를 되돌린 뒤, 보이는 바탕은 ::before 가 원래 자리에만 칠한다 */
+@media (pointer:coarse),(max-width:1199px){
+a.pj{--hit:calc((var(--ctl) - 1lh)/2);position:relative;z-index:0;padding-block:var(--hit);margin-block:calc(-1*var(--hit));border-radius:0;background:none}
+a.pj::before{content:"";position:absolute;z-index:-1;inset:var(--hit) 0;border-radius:var(--r-s);background:var(--fill-2)}
+}
 .card .rv{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:0 0 .3em}
 .card .rv button{min-height:calc(var(--ctl) - 8px);border:1px solid var(--line-1);border-radius:var(--r-l);padding:0 var(--sp-3);background:var(--bg-pane);color:var(--text-1);font:inherit;font-size:var(--fs-s);cursor:pointer}
 form.add .cand{min-height:calc(var(--ctl) - 8px);margin:var(--sp-2) var(--sp-2) 0 0;border:1px solid var(--line-1);border-radius:var(--r-l);padding:0 var(--sp-3);font-size:var(--fs-s);background:var(--bg-pane);color:var(--text-1);font:inherit;cursor:pointer}

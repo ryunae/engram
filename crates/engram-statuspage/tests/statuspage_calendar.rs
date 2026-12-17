@@ -335,6 +335,11 @@ fn test_repeat_event_opens_only_the_picked_occurrence() {
 
 /// 주간 회의(70)의 본문·연결과, 목록 구간의 할 일을 함께 주는 가짜 API.
 fn memo_site(body: &str) -> Site {
+    memo_site_with(body, &[])
+}
+
+/// `more`: 목록 구간에 더 넣을 할 일.
+fn memo_site_with(body: &str, more: &[Value]) -> Site {
     let rows = vec![weekly("2026-11-03"), weekly("2026-11-05"), weekly("2026-11-10"), weekly("2026-11-12")];
     let ev = json!({"id": 70, "kind": "event", "title": "주간 회의", "body": body, "tags": [], "version": 4, "status": "active",
                     "day": "2026-11-03", "body_part": 1, "body_parts": 1});
@@ -348,6 +353,9 @@ fn memo_site(body: &str) -> Site {
         {"id": 91, "title": "밀린 일", "status": "todo", "day": "2026-11-01", "done_at": null, "moves": 2, "left": [], "project": null},
         {"id": 92, "title": "접은 일", "status": "cancelled", "day": "2026-11-06", "done_at": null, "moves": 0, "left": [], "project": null},
     ]);
+    let mut all = tasks.as_array().unwrap().clone();
+    all.extend_from_slice(more);
+    let tasks = Value::Array(all);
     let mut r = calendar_routes();
     r.extend(routes([
         (NOV.to_owned(), with(&period("2026-10-26", Some("2026-12-06"), None), json!({"events": rows}))),
@@ -426,6 +434,30 @@ fn test_day_list_shows_that_days_tasks() {
     assert_not_in(&day, "이날 일정이 없어요");
     assert_not_in(&main, "밀린 일");
     assert_not_in(&main, "접은 일");
+}
+
+/// 같은 날에 남은 일과 끝난 일이 섞여 와도(끝난 일이 먼저 와도) 남은 일이 위, 끝난 일은 그 아래 「완료 N」 안이다.
+#[test]
+fn test_day_list_puts_open_tasks_above_the_done_fold() {
+    let task = |id: i64, title: &str, status: &str| {
+        json!({"id": id, "title": title, "status": status, "day": "2026-11-07", "done_at": if status == "done" { json!("2026-11-07T02:00:00Z") } else { Value::Null },
+               "moves": 0, "left": [], "project": null})
+    };
+    let more = [task(93, "우유 사기", "todo"), task(94, "빨래", "done"), task(95, "청소", "todo")];
+    let main = page(&memo_site_with("", &more), "/events?m=2026-11&d=2026-11-05&e=70");
+    let day = caps(&main, r#"<section class="dayl"><h2>11월 7일 토요일"#, "</section>")[0].to_owned();
+    assert_in_order(
+        &day,
+        &[
+            r#"<div class="card evk"><ul class="log"><li class="open" data-id="93""#,
+            r#"<li class="open" data-id="95""#,
+            r#"</ul><details id="done-2026-11-07"><summary>완료 2</summary><ul class="log"><li class="done" data-id="90""#,
+            r#"<li class="done" data-id="94""#,
+            "</ul></details>",
+        ],
+    );
+    assert_eq!(day.matches(r#"<li class="open""#).count(), 2);
+    assert_eq!(day.matches(r#"<li class="done""#).count(), 2);
 }
 
 // ---- 주간 보기(시간축)와 달력에서 바로 고치기 ----

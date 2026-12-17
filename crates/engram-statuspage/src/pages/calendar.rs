@@ -238,7 +238,7 @@ fn ev_tasks(ev: &Value, links: &Value) -> R<String> {
     let list = if rows.is_empty() { String::new() } else { format!(r#"<ul class="log">{rows}</ul>"#) };
     let iplus = icon("plus");
     Ok(format!(
-        r#"<div class="card evk">{list}<details><summary>할 일 추가</summary><form class="evtask" data-ev="{}"><input type="text" name="title" maxlength="200" placeholder="이 일정 때문에 할 일" aria-label="할 일 제목"><input type="date" name="day" value="{}" aria-label="할 일 날짜"><button type="submit" aria-label="추가">{iplus}</button></form></details>{SAID}</div>"#,
+        r#"<div class="card evk">{list}<details><summary>할 일 추가</summary><form class="evtask" data-ev="{}"><input type="text" name="title" maxlength="200" placeholder="할 일 추가 | 자료 인쇄" aria-label="할 일 제목"><input type="date" name="day" value="{}" aria-label="할 일 날짜"><button type="submit" aria-label="추가">{iplus}</button></form></details>{SAID}</div>"#,
         id_of(ev, "id")?,
         es(ev, "day")?
     ))
