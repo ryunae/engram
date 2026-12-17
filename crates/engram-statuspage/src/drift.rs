@@ -1,4 +1,4 @@
-//! 조용한 변경 띠(D-7674). API `/drift`(`ops.drift_days`) 답으로 낡은 지식 노트와 칸 채우기의 본문 변경을 본다.
+//! 조용한 변경 띠(D-7674). API `/drift`(`ops.drift_days`) 답으로 낡은 지식 노트, 긴 노트 덮어쓰기 거절, 칸 채우기의 본문 변경을 본다.
 
 use engram_core::json::Value;
 
@@ -22,6 +22,10 @@ pub fn alarms(d: &Value) -> Vec<String> {
         out.push(format!("30일 넘게 안 고친 지식 노트 {n}개"));
     }
     let Ok(Value::List(rows)) = get(d, "rows") else { return out };
+    // 긴 노트 덮어쓰기 거절(D-7701): 오늘 한 건이라도 있으면 띄운다. 거절된 저장은 글을 잃지 않았지만 쓴 쪽은 모를 수 있다
+    if let Some(n) = rows.first().and_then(|r| num(r, "cuts")).filter(|n| *n > 0) {
+        out.push(format!("긴 노트 덮어쓰기 거절 오늘 {n}건"));
+    }
     let fills: Vec<i64> = rows.iter().filter_map(|r| num(r, "fills")).collect();
     if let Some((&today, before)) = fills.split_first()
         && !before.is_empty()
@@ -61,5 +65,17 @@ mod tests {
         assert_eq!(alarms(&d(0, &[3, 0, 0, 1])), ["칸 채우기가 본문을 자주 바꿈(오늘 3번, 평소 0번)"]);
         assert!(alarms(&d(0, &[9])).is_empty(), "견줄 날이 없으면 안 띄운다");
         assert!(alarms(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn long_body_cuts_alarm_on_any_today() {
+        let rows = |cuts: &[i64]| {
+            let rows: Vec<_> = cuts.iter().map(|n| j!({"day": "d", "fills": 0, "cuts": n})).collect();
+            json::loads(&j!({"days": 8, "old_knowledge": 0, "rows": rows}).to_string()).unwrap()
+        };
+        assert_eq!(alarms(&rows(&[2, 0])), ["긴 노트 덮어쓰기 거절 오늘 2건"]);
+        assert_eq!(alarms(&rows(&[1])), ["긴 노트 덮어쓰기 거절 오늘 1건"], "한 건이어도, 견줄 날이 없어도 띄운다");
+        assert!(alarms(&rows(&[0, 5])).is_empty(), "어제 것만 있으면 안 띄운다");
+        assert!(alarms(&d(0, &[0, 0])).is_empty(), "cuts 가 없는 옛 답은 조용하다");
     }
 }

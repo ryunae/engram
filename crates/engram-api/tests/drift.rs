@@ -1,4 +1,4 @@
-//! 조용한 변경(`/drift`, `ops.drift_days`). 30일 넘게 안 고친 지식 노트 수와 칸 채우기가 본문을 바꾼 횟수를 하루씩 준다.
+//! 조용한 변경(`/drift`, `ops.drift_days`). 30일 넘게 안 고친 지식 노트 수와, 칸 채우기가 본문을 바꾼 횟수·긴 노트 덮어쓰기 거절 수를 하루씩 준다.
 
 mod common;
 
@@ -61,6 +61,13 @@ fn drift() {
     let plain = note("plain", "보통 노트", &[], None);
     put(&plain, 1, json!({"body": "사람이 고친 글"}));
 
+    // 긴 노트 덮어쓰기 거절(D-7701): 오늘 둘, 어제 하나, 다른 거절은 세지 않는다. 장부에 적는 길은 rejects.rs 가 본다
+    db.run(
+        "insert into ops.rejections (at, actor, method, path, status, reason) values \
+         (now(), 'mybot', 'PUT', '/item', 409, 'long_body_cut'), (now(), 'mybot', 'PUT', '/item', 409, 'long_body_cut'), \
+         (now() - interval '1 day', 'mybot', 'PUT', '/item', 409, 'long_body_cut'), (now(), 'mybot', 'PUT', '/item', 409, 'version_conflict')",
+    )
+    .unwrap();
     let (st, d) = api.get("/drift");
     let rows = d["rows"].as_array().cloned().unwrap_or_default();
     c.check_d(
@@ -71,6 +78,11 @@ fn drift() {
     c.check_d(
         "D2 칸 채우기 노트(daily:)의 본문 변경만 오늘 줄에 센다. 본문 아닌 변경과 다른 노트는 빼고, 빈 날도 0 으로 7줄",
         d["days"] == 7 && rows.len() == 7 && rows[0]["fills"] == 2 && rows[1..].iter().all(|r| r["fills"] == 0),
+        &d,
+    );
+    c.check_d(
+        "D4 긴 노트 덮어쓰기 거절을 그날 줄에 센다(다른 거절은 빼고)",
+        rows.len() == 7 && rows[0]["cuts"] == 2 && rows[1]["cuts"] == 1 && rows[2..].iter().all(|r| r["cuts"] == 0),
         &d,
     );
     let (st30, d30) = api.get("/drift?days=30");
