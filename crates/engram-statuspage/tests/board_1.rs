@@ -811,20 +811,28 @@ fn notes_test_notes_page_leaves_reflections_out() {
 #[test]
 fn notes_test_notes_page_shows_dangling_and_still_lists_when_it_fails() {
     let rows = json!([{"name": "없는이름", "n": 1, "items": [{"id": 7, "title": "부르는 글"}]}]);
-    let ok = Web::start(board().set("/dangling?limit=100", rows));
+    let ok = Web::start(board().set("/dangling?limit=100", rows).set("/section_refs", json!({"refs": [], "targets": []})));
+    std::fs::create_dir_all(ok.opens().parent().unwrap()).unwrap();
     let (code, body) = ok.get("/notes");
     assert_eq!(code, 200);
     let main = main_of(&body);
     has(&main, r#"<details class="dangle">"#);
     has(&main, "없는이름");
     has(&main, r#"href="/item/42""#);
+    // 전체 목록을 그릴 때마다 그날 줄(날짜, 그린 수, 0.8초 넘은 수, 끊긴 링크 수)을 고친다
+    ok.get("/notes");
+    let line = ok.notes_days();
+    let f: Vec<&str> = line.trim_end().split('\t').collect();
+    assert!(line.lines().count() == 1 && f.len() == 4 && f[1] == "2" && f[3] == "1", "{line:?}");
     let bad = Web::start(board().fail("/dangling?limit=100", 500, json!({"error": "boom"})));
+    std::fs::create_dir_all(bad.opens().parent().unwrap()).unwrap();
     let (code, body) = bad.get("/notes");
     assert_eq!(code, 200);
     let main = main_of(&body);
     hasnt(&main, "dangle");
     hasnt(&main, "끊긴");
     has(&main, r#"href="/item/42""#);
+    assert_eq!(bad.notes_days(), "", "끊긴 링크를 못 읽은 그리기는 남기지 않는다");
 }
 
 #[test]
