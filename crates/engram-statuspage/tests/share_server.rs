@@ -82,9 +82,9 @@ fn share_server_serves_only_live_shares() {
     assert!(end.contains(" 고침 | ") && end.ends_with("까지 열림") && end.contains(':'), "{end:?}: {html}");
     assert!(html.contains(&format!("<img src=\"/s/{TOKEN}/img/1\" alt=\"그림\"")), "{html}");
     assert!(html.contains("다른 노트") && html.contains("파일") && html.contains("<table>"), "{html}");
-    // 이 서버 안 주소 링크는 모양 파일 하나뿐이다(첨부·다른 노트 링크는 글자만)
-    assert_eq!(html.matches("href=\"/").count(), 1, "{html}");
-    assert!(html.contains("href=\"/s/-/share.css\""), "{html}");
+    // 이 서버 안 주소 링크는 모양 파일과 탭 아이콘 둘뿐이다(첨부·다른 노트 링크는 글자만)
+    assert_eq!(html.matches("href=\"/").count(), 2, "{html}");
+    assert!(html.contains("href=\"/s/-/share.css\"") && html.contains("<link rel=\"icon\" href=\"/s/-/icon.png\""), "{html}");
     for (k, v) in [
         ("Content-Type", "text/html; charset=utf-8"),
         ("X-Robots-Tag", "noindex, nofollow, noarchive"),
@@ -107,6 +107,10 @@ fn share_server_serves_only_live_shares() {
     assert_eq!(get(port, &format!("/s/{TOKEN}/img/2")).status, 404);
     let css = get(port, "/s/-/share.css");
     assert_eq!((css.status, css.header("Content-Type")), (200, Some("text/css; charset=utf-8")));
+    // 탭 아이콘: 페이지가 가리키는 주소는 그림을 준다. 브라우저가 스스로 찾는 /favicon.ico 는 여전히 없다
+    let icon = get(port, "/s/-/icon.png");
+    assert_eq!((icon.status, icon.header("Content-Type"), icon.body.starts_with(b"\x89PNG")), (200, Some("image/png"), true));
+    assert_eq!(get(port, "/favicon.ico").status, 404);
 
     // ── 없는 링크·다른 경로·다른 방법
     let missing = get(port, &format!("/s/{OTHER}"));

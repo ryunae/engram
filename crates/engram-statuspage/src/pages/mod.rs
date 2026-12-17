@@ -498,8 +498,8 @@ fn add_form(day: Option<&str>, today: Date, projects: &Value, project: Option<&V
         None => false,
     };
     let label = match project {
-        Some(p) if who => format!("이 {} 이어진 할 일 추가", if is(get(p, "subkind")?, "place") { "장소와" } else { "사람과" }),
-        Some(p) => format!("이 {}에 할 일 추가", if is(get(p, "subkind")?, "area") { "영역" } else { "프로젝트" }),
+        Some(p) if who => format!("이 {} 이어진 할 일 추가 | 내일 전화", if is(get(p, "subkind")?, "place") { "장소와" } else { "사람과" }),
+        Some(p) => format!("이 {}에 할 일 추가 | 내일 초안", if is(get(p, "subkind")?, "area") { "영역" } else { "프로젝트" }),
         None if day.is_some_and(|d| !d.is_empty()) => "할 일 추가 | 내일 +프로젝트".to_owned(),
         None => format!("{INBOX}에 추가 | 우유 사기"),
     };

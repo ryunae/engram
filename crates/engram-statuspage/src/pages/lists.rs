@@ -201,7 +201,7 @@ pub fn routines_page(d: &Value) -> R<String> {
         rows = r#"<p class="m">루틴이 없어요</p>"#.to_owned();
     }
     let new = format!(
-        r#"<form class="routine new" data-version="{v}" data-days=""><input type="text" name="label" maxlength="40" placeholder="새 루틴 이름" aria-label="새 루틴 이름" required>{}<span class="acts"><button class="save">추가</button></span>{SAID}</form>"#,
+        r#"<form class="routine new" data-version="{v}" data-days=""><input type="text" name="label" maxlength="40" placeholder="루틴 추가 | 물 마시기" aria-label="새 루틴 이름" required>{}<span class="acts"><button class="save">추가</button></span>{SAID}</form>"#,
         day_buttons(&[])
     );
     Ok(page_head(ROUTINE, live.len())

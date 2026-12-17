@@ -324,7 +324,7 @@ fn editor_test_area_page_gathers() {
     has(&body, "자동차 보험");
     has(&body, "병원");
     hasnt(&body, r#"class="areas""#);
-    has(&body, "이 영역에 할 일 추가");
+    has(&body, r#"placeholder="이 영역에 할 일 추가 | 내일 초안""#);
 }
 
 #[test]
@@ -968,7 +968,7 @@ fn editor_test_project_page_adds_to_itself() {
     let card = card_of(&body, "task");
     let b = tag(&card, r#"<form class="add fields""#);
     assert!(b.ends_with(r#" data-pid="2" data-pname="가계 부">"#), "{b}");
-    has(&body, r#"placeholder="이 프로젝트에 할 일 추가""#);
+    has(&body, r#"placeholder="이 프로젝트에 할 일 추가 | 내일 초안""#);
 }
 
 #[test]

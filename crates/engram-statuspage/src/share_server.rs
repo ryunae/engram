@@ -1,7 +1,7 @@
 //! `engram-share`. 노트 공유 링크의 공개 쪽이다. 링크를 받은 사람(인터넷 손님)이 여는 곳이라 화면 서버와 따로 돈다.
 //!
 //! - 127.0.0.1 의 한 포트(설정 `share_url`, 보통 `http://127.0.0.1:8770`)만 듣는다. 바깥에는 Tailscale Funnel 이 `/s` 경로만 잇는다.
-//! - GET·HEAD 를 받는다. 경로는 `/s/<토큰>`(글), `/s/<토큰>/img/<n>`(그림), `/s/-/share.css`(모양) 셋뿐이다.
+//! - GET·HEAD 를 받는다. 경로는 `/s/<토큰>`(글), `/s/<토큰>/img/<n>`(그림), `/s/-/share.css`(모양), `/s/-/icon.png`(탭 아이콘) 넷뿐이다.
 //!   Funnel 이 앞의 `/s` 를 떼고 넘겨도 되게 `/<토큰>` 꼴도 받는다. 나머지는 모두 같은 404 다.
 //! - 받는 링크(`share.view` 의 kind 가 form)는 글 대신 스크립트 없는 HTML 폼을 보인다. `POST /s/<토큰>` 이 그 한 줄을 받는다.
 //!   본문은 16KB 까지, `application/x-www-form-urlencoded` 만, 다른 사이트에서 온 보내기는 거절한다. 받으면 303 으로 돌려보낸다.
@@ -64,6 +64,9 @@ const POST_MAX: usize = 16 * 1024;
 /// 폼 칸은 20개까지다(마이그레이션 097). 칸 이름은 `f0`…`f19`.
 const MAX_FIELDS: usize = 20;
 const CSS_PATH: &str = "/s/-/share.css";
+/// 탭 아이콘. 페이지가 이 주소를 가리키지 않으면 브라우저가 `/favicon.ico` 를 찾다가 404 를 낸다(Funnel 은 `/s` 만 잇는다).
+const ICON_PATH: &str = "/s/-/icon.png";
+const ICON: &[u8] = include_bytes!("../../../engram/static/favicon-32.png");
 
 /// 화면과 같은 색·글자 크기 변수에 공유 쪽 모양을 붙인다. 글꼴 파일은 싣지 않는다(이 서버에 없고 CSP 가 막는다).
 fn css() -> String {
@@ -76,6 +79,7 @@ fn css() -> String {
 #[derive(Debug, PartialEq)]
 enum Route {
     Css,
+    Icon,
     Page(String),
     Image(String, u32),
     Missing,
@@ -88,6 +92,9 @@ fn token_ok(t: &str) -> bool {
 fn route(path: &str) -> Route {
     if path == CSS_PATH || path == "/-/share.css" {
         return Route::Css;
+    }
+    if path == ICON_PATH || path == "/-/icon.png" {
+        return Route::Icon;
     }
     let rest = path.strip_prefix("/s/").or_else(|| path.strip_prefix('/')).unwrap_or("");
     let parts: Vec<&str> = rest.split('/').collect();
@@ -220,7 +227,7 @@ fn shell(title: &str, inner: &str) -> String {
         "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"robots\" content=\"noindex, nofollow, noarchive\"><meta name=\"referrer\" content=\"no-referrer\">\
-         <title>{}</title><link rel=\"stylesheet\" href=\"{CSS_PATH}\"></head><body><main class=\"share\">{inner}</main></body></html>",
+         <title>{}</title><link rel=\"stylesheet\" href=\"{CSS_PATH}\"><link rel=\"icon\" href=\"{ICON_PATH}\" type=\"image/png\"></head><body><main class=\"share\">{inner}</main></body></html>",
         e(title)
     )
 }
@@ -514,6 +521,7 @@ async fn answer(app: &App, a: &Ask<'_>) -> (Got, &'static str) {
         Route::Css => {
             (Got { code: StatusCode::OK, mime: "text/css; charset=utf-8", body: css().into_bytes(), form: false, to: None }, "css")
         }
+        Route::Icon => (Got { code: StatusCode::OK, mime: "image/png", body: ICON.to_vec(), form: false, to: None }, "icon"),
         Route::Missing => (missing(), "missing"),
         // 보낸 뒤 돌아온 화면은 DB 를 읽지 않는다. `share.view` 를 부르면 보낸 사람과 새로 고침이 열어 본 횟수로 세어진다.
         // ponytail: 어느 토큰이든 같은 글을 보인다(링크가 있는지 알려 주지 않는다). 제목을 보이려면 세지 않는 읽기 함수가 있어야 한다
@@ -684,6 +692,11 @@ mod tests {
         assert_eq!(route(&format!("/s/{T}/img/1")), Route::Image(T.into(), 1));
         assert_eq!(route(&format!("/s/{T}/img/50")), Route::Image(T.into(), 50));
         assert_eq!(route("/s/-/share.css"), Route::Css);
+        assert_eq!(route("/s/-/icon.png"), Route::Icon);
+        assert_eq!(route("/-/icon.png"), Route::Icon, "Funnel 이 /s 를 떼고 넘긴 꼴");
+        // 페이지가 아이콘 주소를 스스로 가리켜서 브라우저가 /favicon.ico 를 찾지 않는다. 그 주소는 여전히 없다
+        assert!(shell("t", "").contains(r#"<link rel="icon" href="/s/-/icon.png" type="image/png">"#));
+        assert!(ICON.starts_with(b"\x89PNG"));
         for p in [
             "/".to_owned(),
             "/s/".to_owned(),
@@ -700,6 +713,8 @@ mod tests {
             "/s/../api/item".to_owned(),
             "/api/items".to_owned(),
             "/img/1".to_owned(),
+            "/favicon.ico".to_owned(),
+            "/s/-/icon.ico".to_owned(),
         ] {
             assert_eq!(route(&p), Route::Missing, "{p}");
         }

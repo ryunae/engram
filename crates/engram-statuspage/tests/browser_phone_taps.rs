@@ -128,3 +128,91 @@ fn calendar_tags_and_review_buttons_take_a_44px_tap_on_a_phone() {
         a.check(&mut c, format!("{width}: 달력 칸, 태그 체크 칸, 분류 버튼"));
     }
 }
+
+/// 폰 대시보드 줄 안의 프로젝트 칩(2026-12-17). 보이는 높이는 넓은 화면과 같고, 위아래로 빗나가도(가운데에서 20px) 칩이 받는다.
+/// 줄을 누르면 줄 편집기가 열리니, 칩을 누르려다 그 줄이나 이웃 줄을 누르지 않게 한다.
+#[test]
+fn project_chips_take_a_44px_tap_on_a_phone() {
+    let tasks = json!([
+        with(&ptask(50, "첫 일", DAY27, json!({})), json!({"project": "engram"})),
+        with(&ptask(51, "둘째 일", DAY27, json!({})), json!({"project": "가계 부"})),
+        with(&ptask(52, "셋째 일", DAY27, json!({})), json!({"project": "engram"}))
+    ]);
+    let web = Web::start(board().set(P27_PATH, with(&p27(), json!({"tasks": tasks}))));
+    let home = web.body(&format!("/?at={DAY27}"));
+    let mut c = Checks::new("browser_phone_taps.rs");
+    let mut b = common::browser();
+    let mut high = Vec::new();
+    for (width, phone) in [(390, true), (1440, false)] {
+        let view = if phone { View::new(width, 844).phone() } else { View::new(width, 900) };
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/" => Answer::html(&home, ""),
+            _ => Answer::Abort,
+        });
+        let mut a = Asserts::default();
+        p.goto("https://engram.test/");
+        p.wait_shown("a.pj");
+        a.eq(p.eval("document.querySelectorAll('li.open a.pj').length"), json!(3), "칩 셋");
+        // 보이는 칩(바탕이 칠해진 곳)의 높이. 폰에서는 눌리는 자리로 더한 위아래 padding 을 뺀다
+        high.push(p.eval("[...new Set([...document.querySelectorAll('li.open a.pj')].map(x => Math.round(x.clientHeight - 2 * parseFloat(getComputedStyle(x).paddingTop))))]"));
+        if phone {
+            let hit = "[...document.querySelectorAll('li.open a.pj')].every(x => { x.scrollIntoView({block: 'center'}); \
+                const r = x.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2; \
+                return r.height >= 44 && [-20, 0, 20].every(dy => document.elementFromPoint(cx, cy + dy) === x); })";
+            a.eq(p.eval(hit), json!(true), "칩의 눌리는 자리 높이 44px");
+            a.eq(
+                p.eval("[...document.querySelectorAll('li.open')].every(l => Math.round(l.getBoundingClientRect().height) >= 44)"),
+                json!(true),
+                "줄 높이 44px 이상(이웃 줄의 칩 자리와 겹치지 않는다)",
+            );
+            a.eq(p.eval("document.documentElement.scrollWidth <= innerWidth"), json!(true), "가로로 넘치지 않는다");
+        }
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
+        a.check(&mut c, format!("{width}: 프로젝트 칩"));
+    }
+    assert_eq!(high[0], high[1], "칩의 보이는 높이는 두 폭에서 같다");
+}
+
+/// 추가 칸의 안내 글 「무엇 추가 | 예시」(2026-12-17)는 390 폭에서 칸 안에 다 들어간다.
+/// 분류 화면의 할 일 추가 칸은 종류마다 글이 달라, 같은 칸에 네 글을 다 재 본다. 루틴 추가 칸은 그 화면에서 잰다.
+#[test]
+fn add_hints_fit_their_fields_on_a_phone() {
+    let routines = json!({"version": 3, "routines": [], "habits": []});
+    let web = Web::start(common::board3::editor_routes().set("/routines", routines));
+    let pages = ["/project/2", "/routines"].map(|p| (p, web.body(p)));
+    let mut c = Checks::new("browser_phone_taps.rs");
+    let mut b = common::browser();
+    let mut p = b.page(View::new(390, 844).phone(), |r: &Req| match pages.iter().find(|(path, _)| *path == r.pathname()) {
+        Some((_, html)) => Answer::html(html, ""),
+        None => Answer::Abort,
+    });
+    // 칸의 글꼴로 잰 글 폭이 칸 안쪽 폭(padding 뺀)보다 좁은가
+    let fits = |sel: &str, texts: &[&str]| {
+        format!(
+            "(() => {{ const x = document.querySelector(\"{sel}\"), cs = getComputedStyle(x), g = document.createElement('canvas').getContext('2d'); \
+             g.font = `${{cs.fontWeight}} ${{cs.fontSize}} ${{cs.fontFamily}}`; const room = x.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); \
+             return {}.concat([x.placeholder]).filter(t => g.measureText(t).width > room); }})()",
+            json!(texts)
+        )
+    };
+    let mut a = Asserts::default();
+    p.goto("https://engram.test/project/2");
+    p.wait_shown("form.add input[name=title]");
+    a.eq(
+        p.eval("document.querySelector('form.add input[name=title]').placeholder"),
+        json!("이 프로젝트에 할 일 추가 | 내일 초안"),
+        "프로젝트 화면의 안내 글",
+    );
+    let all = ["이 영역에 할 일 추가 | 내일 초안", "이 사람과 이어진 할 일 추가 | 내일 전화", "이 장소와 이어진 할 일 추가 | 내일 전화"];
+    a.eq(p.eval(&fits("form.add input[name=title]", &all)), json!([]), "할 일 추가 칸: 잘리는 안내 글 없음");
+    p.goto("https://engram.test/routines");
+    p.wait_shown("form.routine.new input[name=label]");
+    a.eq(
+        p.eval("document.querySelector('form.routine.new input[name=label]').placeholder"),
+        json!("루틴 추가 | 물 마시기"),
+        "루틴 화면의 안내 글",
+    );
+    a.eq(p.eval(&fits("form.routine.new input[name=label]", &[])), json!([]), "루틴 추가 칸: 잘리는 안내 글 없음");
+    a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
+    a.check(&mut c, "390: 추가 칸 안내 글");
+}

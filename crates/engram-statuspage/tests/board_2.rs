@@ -1924,7 +1924,7 @@ fn routines_test_routines_page_controls() {
     }
     assert_eq!(button_texts(&forms[0].2)[8..], ["저장", "쉬기", "삭제"]);
     has(&forms[0].2, r#"<input type="text" name="label" maxlength="40" value="피아노" "#);
-    has(&forms[3].2, r#"placeholder="새 루틴 이름""#);
+    has(&forms[3].2, r#"placeholder="루틴 추가 | 물 마시기" aria-label="새 루틴 이름""#);
     let body = w.body("/routines");
     let css = css_of(&body);
     // `form\.routine :is\(input,button\)[^{]*\{([^}]*)\}`

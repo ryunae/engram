@@ -107,7 +107,7 @@ fn people_test_person_page() {
             r#"<label>메모 "#,
             r#"<textarea name="memo" rows="3" maxlength="2000" hidden>화요일 오전에 통화</textarea>"#,
             r#"data-wname="김원장""#,
-            r#"placeholder="이 사람과 이어진 할 일 추가""#,
+            r#"placeholder="이 사람과 이어진 할 일 추가 | 내일 전화""#,
             "견적 보내기",
             r#"<section class="card note"><h2>언급된 글 <span class="c">2</span>"#,
             "통화 메모",
@@ -126,7 +126,7 @@ fn people_test_person_page() {
 fn people_test_place_page_puts_events_first() {
     let w = Web::start(people());
     let main = w.main("/project/30");
-    in_order(&main, &[r#"<span class="hpill m">장소 | 보관</span>"#, "월간 미팅", "이 장소와 이어진 할 일 추가", "의자 정리"]);
+    in_order(&main, &[r#"<span class="hpill m">장소 | 보관</span>"#, "월간 미팅", "이 장소와 이어진 할 일 추가 | 내일 전화", "의자 정리"]);
     hasnt(&main, "<select name=\"org\"");
 }
 
