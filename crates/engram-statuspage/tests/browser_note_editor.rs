@@ -494,3 +494,87 @@ fn web_clip_fills_the_editor_from_the_hash() {
         a.check(&mut c, format!("{at}: 웹에서 담기"));
     }
 }
+
+/// 넓은 화면(1440px 이상) 편집기의 「나란히」(2026-12-17). 켜면 글 칸 오른쪽에 미리보기가 늘 보이고 쓰는 대로 다시 그린다.
+/// 켠 것은 기기에 남아 다시 열어도 나란히다. 1440px 밑에서는 단추가 숨고 바꿔 보기 그대로다.
+#[test]
+fn wide_editor_shows_preview_side_by_side() {
+    let w = Web::start(board());
+    let editor = w.body("/notes/new");
+    let mut c = Checks::new("browser_note_editor.rs");
+    let mut b = common::browser();
+    const SIDE: &str = r#"(() => { const f = document.querySelector('form.ned'), r = x => x.getBoundingClientRect(), t = r(f.querySelector('textarea')), v = r(f.querySelector('.pv')), s = r(f.querySelector('.nside'));
+      return {split: f.classList.contains('split'), apart: t.width > 300 && v.width > 300 && t.right <= v.left + 1 && (s.width === 0 || v.right <= s.left + 1) && Math.abs(t.top - v.top) < 1,
+              pvb: r(f.querySelector('.pvb')).width, page: document.documentElement.scrollWidth <= innerWidth, text: f.querySelector('.pv').textContent}; })()"#;
+    for (view, at) in [(View::new(1440, 900), "1440"), (View::new(1280, 800), "1280")] {
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/notes/new" => Answer::html(&editor, ""),
+            "/preview" if r.method == "POST" => {
+                Answer::json(200, &json!({"html": format!("<p>{}</p>", r.json()["text"].as_str().unwrap_or(""))}))
+            }
+            _ => Answer::Abort,
+        });
+        let mut a = Asserts::default();
+        p.goto("https://engram.test/notes/new");
+        p.wait_shown("form.ned .ntools .pvb");
+        if at == "1280" {
+            a.eq(
+                p.eval("document.querySelector('form.ned .nsp').getBoundingClientRect().width"),
+                json!(0),
+                format!("{at}: 「나란히」 는 숨는다"),
+            );
+            p.eval("localStorage.setItem('nsplit', '1')");
+            p.goto("https://engram.test/notes/new");
+            p.wait_shown("form.ned .ntools .pvb");
+            let v = p.eval(SIDE);
+            a.eq(
+                json!([v["split"].clone(), p.eval("document.querySelector('form.ned .pv').hidden")]),
+                json!([false, true]),
+                format!("{at}: 기억해 둔 나란히도 좁은 화면에서는 바꿔 보기"),
+            );
+        } else {
+            p.click("form.ned textarea");
+            p.type_text("첫 글");
+            p.click("form.ned .nsp");
+            p.wait_for("document.querySelector('form.ned .pv').textContent === '첫 글'");
+            let v = p.eval(SIDE);
+            a.eq(
+                json!([
+                    v["split"].clone(),
+                    v["apart"].clone(),
+                    v["pvb"].clone(),
+                    v["page"].clone(),
+                    p.attr("form.ned .nsp", "aria-pressed")
+                ]),
+                json!([true, true, 0, true, "true"]),
+                format!("{at}: 글 칸과 미리보기가 나란히, 안 겹치고 안 넘친다 {v}"),
+            );
+            shot(&mut p, "1440-나란히");
+            p.click("form.ned textarea");
+            p.type_text(" 더");
+            p.wait_for("document.querySelector('form.ned .pv').textContent === '첫 글 더'");
+            a.ok(true, format!("{at}: 쓰는 대로 미리보기가 따라온다"));
+            p.click("form.ned .ninfo");
+            a.eq(p.eval(SIDE)["apart"].clone(), json!(true), format!("{at}: 옆 칸을 접어도 나란히"));
+            p.click("form.ned .ninfo");
+            p.goto("https://engram.test/notes/new");
+            p.wait_shown("form.ned > .pv");
+            p.wait_for("document.querySelector('form.ned .pv').textContent === '첫 글 더'");
+            a.eq(p.eval(SIDE)["split"].clone(), json!(true), format!("{at}: 다시 열어도 나란히"));
+            p.click("form.ned .nsp");
+            let v = p.eval(SIDE);
+            a.eq(
+                json!([
+                    v["split"].clone(),
+                    p.eval("document.querySelector('form.ned .pv').hidden"),
+                    v["pvb"].as_f64().is_some_and(|w| w > 0.0)
+                ]),
+                json!([false, true, true]),
+                format!("{at}: 끄면 바꿔 보기로"),
+            );
+        }
+        p.eval("localStorage.clear()");
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
+        a.check(&mut c, format!("{at}: 나란히 미리보기"));
+    }
+}
