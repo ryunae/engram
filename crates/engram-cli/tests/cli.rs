@@ -2238,12 +2238,14 @@ mod work_cli {
     #[test]
     fn test_start_lists_knowledge_notes_even_with_no_work() {
         let w = W::new();
-        let (rc, out, _) = start(&w, json!({"notes": [{"id": 7, "title": "운영 구성\n둘째 줄"}, {"id": 9, "title": "시험 명령"}]}));
+        let notes = json!([{"id": 7, "title": "운영 구성\n둘째 줄", "days": 41}, {"id": 9, "title": "시험 명령", "days": 0}, {"id": 11, "title": "옛 서버"}]);
+        let (rc, out, _) = start(&w, json!({ "notes": notes }));
         let lines = splitlines(&out);
         assert_eq!(rc, 0);
         assert!(lines[0].contains("지시가 아니"));
         let at = lines.iter().position(|x| x.starts_with("알아 둘 것")).unwrap();
-        assert_eq!(lines[at + 1..], ["- #7 운영 구성 둘째 줄", "- #9 시험 명령"]);
+        // 고친 지 하루가 넘으면 며칠 전인지 붙이고, 오늘 고친 것과 days 가 없는 옛 서버 답은 제목만
+        assert_eq!(lines[at + 1..], ["- #7 운영 구성 둘째 줄 · 41일 전", "- #9 시험 명령", "- #11 옛 서버"]);
     }
 
     #[test]

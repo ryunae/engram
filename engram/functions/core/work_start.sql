@@ -31,7 +31,9 @@ begin
       'check', (select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]') from (
                   select * from t where stage in ('blocked', 'review') and props ->> 'repo' = v_repo
                    order by id limit v_lim) x),
-      'notes', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'title', x.title) order by x.id), '[]') from (
+      -- days: 마지막으로 고친 날부터 오늘까지 며칠(2026-12-17). 봇이 낡은 지식 노트를 의심하게 시작 요약에 붙인다
+      'notes', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'title', x.title, 'days',
+                  current_date - (select max(e.occurred_at) from core.item_events e where e.item_id = x.id)::date) order by x.id), '[]') from (
                   select s.id, s.title from core.state_at('infinity') s
                    where s.project_id = v_project and s.kind = 'note' and s.status = 'active' and '지식' = any (s.tags)
                    order by s.id desc limit 12) x)));

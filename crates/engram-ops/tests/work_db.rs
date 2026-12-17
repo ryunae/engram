@@ -326,7 +326,7 @@ fn work_db() {
     let notes = start("mybot", "s1", Some("o/w25"))["notes"].clone();
     ck.check_d(
         "W25h 이 저장소 프로젝트의 살아 있는 지식 노트 제목이 온다",
-        notes == json!([{"id": known["id"], "title": "알아 둘 것"}]),
+        notes == json!([{"id": known["id"], "title": "알아 둘 것", "days": 0}]),
         &notes,
     );
     let none = start("mybot", "s1", Some("o/없는"))["notes"].clone();
