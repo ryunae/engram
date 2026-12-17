@@ -258,7 +258,10 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
                 return match no_nul_query(&q) {
                     Ok(()) => match app.find_items(&q, remote).await {
                         Ok((out, took, (sql, rank))) => {
-                            note_find_time(&app, line.t0.elapsed().as_millis(), sql, rank);
+                            // 찾기 품질 재기(`find-eval`, eval=1)는 찾기 느림 띠에 섞지 않는다
+                            if crate::args::first(&q, "eval") != Some("1") {
+                                note_find_time(&app, line.t0.elapsed().as_millis(), sql, rank);
+                            }
                             line.send(200, &out, &took)
                         }
                         Err(f) => line.fail(f),

@@ -1068,7 +1068,7 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
 /// 찾기 품질에서 보는 위 몇 개.
 const EVAL_TOP: usize = 5;
 
-/// `find-eval`: 질의마다 `/find?limit=5` 를 부르고, 기대 항목 중 위 5개 안에 든 몫(Recall@5)을 평균한다.
+/// `find-eval`: 질의마다 `/find?limit=5&eval=1` 을 부르고(eval=1 은 찾기 시간 기록에서 빠진다), 기대 항목 중 위 5개 안에 든 몫(Recall@5)을 평균한다.
 /// 질의 글과 기대 id 는 파일에만 있다(개인 자료라 저장소에 두지 않는다).
 pub fn find_eval(file: &str, api: &mut ids::Api) -> Result<Value, Stop> {
     let bad = |why: &str| Stop::Input(format!("{file}: {why}"));
@@ -1093,7 +1093,7 @@ pub fn find_eval(file: &str, api: &mut ids::Api) -> Result<Value, Stop> {
             return Err(bad("줄마다 q(글)와 want(id 목록)가 있어야 해요"));
         };
         let t0 = std::time::Instant::now();
-        let got = api("GET", &format!("/find?{}", urlencode(&[("q", q.as_str()), ("limit", "5")])), None)?;
+        let got = api("GET", &format!("/find?{}", urlencode(&[("q", q.as_str()), ("limit", "5"), ("eval", "1")])), None)?;
         ms.push(t0.elapsed().as_millis());
         let mut top: Vec<String> = Vec::new();
         if let Value::Dict(m) = &got

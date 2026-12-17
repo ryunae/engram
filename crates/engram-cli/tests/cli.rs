@@ -1671,11 +1671,11 @@ mod cli {
         let row = |id: i64| json!({"item_id": id, "document_id": id, "title": "t", "excerpt": "e", "score": 0.5});
         w.route(
             "GET",
-            "/find?q=%EB%B3%91%EC%9B%90&limit=5",
+            "/find?q=%EB%B3%91%EC%9B%90&limit=5&eval=1",
             200,
             json!({"rows": [row(1), row(1), row(2), row(3), row(4), row(5), row(6)], "partial": false}),
         );
-        w.route("GET", "/find?q=%EB%AF%B8%ED%8C%85&limit=5", 200, json!({"rows": [row(7)], "partial": false}));
+        w.route("GET", "/find?q=%EB%AF%B8%ED%8C%85&limit=5&eval=1", 200, json!({"rows": [row(7)], "partial": false}));
         let path = w.tmp.join("eval.json");
         std::fs::write(&path, r#"[{"q": "병원", "want": [1, 6]}, {"q": "미팅", "want": [7]}]"#).unwrap();
         let (code, out, err) = w.cli(&["find-eval", path.to_str().unwrap()]);
