@@ -341,6 +341,21 @@ fn test_failing_twice_is_not_counted_flaky() {
     let r = merge(Base::Fresh, Check::Flaky { n: 1, rerun_ok: false });
     assert_eq!(r.rc, 1, "{}", r.err);
     assert!(!r.tmp.join("repo/target/merge-logs/flaky.tsv").exists());
+    assert!(r.err.contains("30일 흔들림: 0개"), "기록이 없어도 장치가 돈 흔적을 찍는다: {}", r.err);
+}
+
+/// 기록에 30일 안 흔들림이 0건이어도(31일 전 것만) 「0개」 한 줄을 찍는다.
+#[test]
+fn no_flaky_in_30_days_still_prints_zero() {
+    let r = merge_with(Base::Fresh, Check::Pass, |_, repo| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let path = repo.join("target/merge-logs/flaky.tsv");
+        file(&path);
+        fs::write(&path, format!("{}\td\t6\t-p engram-statuspage --test browser_x\tflaky_0\n", now - 31 * 86400)).unwrap();
+        age(&path);
+    });
+    assert_eq!(r.rc, 0, "{}", r.err);
+    assert!(r.err.contains("30일 흔들림: 0개") && !r.err.contains("시험 0개"), "{}", r.err);
 }
 
 #[test]
