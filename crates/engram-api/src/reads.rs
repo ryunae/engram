@@ -246,7 +246,7 @@ impl App {
     /// 답과 함께 로그 줄 끝에 적을 걸린 시간(`sql=…ms rank=…ms`)을 준다.
     /// `hide` 는 remote 범위다. 가릴 태그가 붙은 항목을 글자 찾기(SQL 함수), 벡터 찾기(`near_sql`), 답 직전(`drop_hidden`)
     /// 세 군데에서 뺀다. 하나가 빠져도 나머지가 막는다.
-    pub async fn find_items(&self, q: &Q, hide: bool) -> R<(Value, String)> {
+    pub async fn find_items(&self, q: &Q, hide: bool) -> R<(Value, String, (u128, u128))> {
         let term = need_term(q)?;
         let limit = need_limit(q, 20, 50, "limit")?;
         // 쓰는 만큼만 받는다: 모델이 없으면 limit 건, 있으면 리랭커 후보 KEYWORD_DOCS 건.
@@ -334,7 +334,11 @@ impl App {
             row.insert("status".into(), status);
             out.push(Value::Dict(row));
         }
-        Ok((Value::dict([("rows", Value::List(out)), ("partial", Value::Bool(partial))]), format!("sql={sql}ms rank={rank}ms")))
+        Ok((
+            Value::dict([("rows", Value::List(out)), ("partial", Value::Bool(partial))]),
+            format!("sql={sql}ms rank={rank}ms"),
+            (sql, rank),
+        ))
     }
 
     /// 답 직전 거르기. 가릴 태그가 붙은 항목의 줄과, 그 줄의 원문에서 태어났거나 그 원문으로 고친 다른 항목에
@@ -909,6 +913,11 @@ impl App {
     /// 거절 장부. `days` 기본 7, 1~90.
     pub async fn rejects(&self, q: &Q) -> R {
         self.sj(&format!("select ops.rejection_summary({})", need_limit(q, 7, 90, "days")?)).await
+    }
+
+    /// 찾기 걸린 시간을 하루씩(p50·p95). `days` 기본 7, 1~30.
+    pub async fn find_times(&self, q: &Q) -> R {
+        self.sj(&format!("select ops.find_days({})", need_limit(q, 7, 30, "days")?)).await
     }
 
     pub async fn days(&self, _q: &Q) -> R {

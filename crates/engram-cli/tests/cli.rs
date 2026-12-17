@@ -1649,6 +1649,21 @@ mod cli {
         assert_eq!(w.cli(&["rejects", "--days", "30"]), (0, "## 지난 30일 거절 0건\n없음\n".to_owned(), String::new()));
     }
 
+    #[test]
+    fn test_find_times() {
+        let w = W::new();
+        w.route(
+            "GET",
+            "/timings",
+            200,
+            json!({"days": 7, "rows": [{"day": "2026-12-17", "n": 40, "p50": 900, "p95": 2400, "rank_p50": 850}]}),
+        );
+        let want = "## 지난 7일 찾기 시간\n- 2026-12-17 | 40건 | p50 900ms | p95 2400ms | 순위 p50 850ms\n";
+        assert_eq!(w.cli(&["find-times"]), (0, want.to_owned(), String::new()));
+        w.route("GET", "/timings?days=30", 200, json!({"days": 30, "rows": []}));
+        assert_eq!(w.cli(&["find-times", "--days", "30"]), (0, "## 지난 30일 찾기 시간\n없음\n".to_owned(), String::new()));
+    }
+
     /// 찾기 품질: 기대 항목 중 위 5개 안에 든 몫의 평균. 같은 항목의 원문 줄은 한 번만 센다.
     #[test]
     fn test_find_eval() {
