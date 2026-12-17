@@ -1634,6 +1634,28 @@ mod cli {
         assert_eq!(w.cli(&["rejects", "--days", "30"]), (0, "## 지난 30일 거절 0건\n없음\n".to_owned(), String::new()));
     }
 
+    /// 찾기 품질: 기대 항목 중 위 5개 안에 든 몫의 평균. 같은 항목의 원문 줄은 한 번만 센다.
+    #[test]
+    fn test_find_eval() {
+        let w = W::new();
+        let row = |id: i64| json!({"item_id": id, "document_id": id, "title": "t", "excerpt": "e", "score": 0.5});
+        w.route(
+            "GET",
+            "/find?q=%EB%B3%91%EC%9B%90&limit=5",
+            200,
+            json!({"rows": [row(1), row(1), row(2), row(3), row(4), row(5), row(6)], "partial": false}),
+        );
+        w.route("GET", "/find?q=%EB%AF%B8%ED%8C%85&limit=5", 200, json!({"rows": [row(7)], "partial": false}));
+        let path = w.tmp.join("eval.json");
+        std::fs::write(&path, r#"[{"q": "병원", "want": [1, 6]}, {"q": "미팅", "want": [7]}]"#).unwrap();
+        let (code, out, err) = w.cli(&["find-eval", path.to_str().unwrap()]);
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        assert!(out.starts_with("## 찾기 품질: 질의 2개 | Recall@5 0.75 | 평균 "), "{out}");
+        assert!(out.ends_with("\n- 놓침: 병원 | 기대 #1 #6 | 나옴 #1 #2 #3 #4 #5\n"), "{out}");
+        std::fs::write(&path, r#"[{"q": "병원"}]"#).unwrap();
+        assert_eq!(w.cli(&["find-eval", path.to_str().unwrap()]).0, 2, "want 이 없으면 입력 오류");
+    }
+
     const WRITE: [&str; 6] = ["--actor", "mybot", "--source-key", "mybot:dm:1", "--text", "오전 맑음"];
 
     fn daily_answer(props: Value, over: Value) -> Value {
