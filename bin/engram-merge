@@ -339,6 +339,21 @@ status success "맥 검사 통과 (바탕 $(echo "$mbase" | cut -c1-7))$note"
 [ "$(base_tip)" = "$mbase" ] || { echo "검사하는 동안 바탕 브랜치($base)가 움직였습니다. 다시 도세요" >&2; exit 1; }
 gh pr merge "$pr" --match-head-commit "$head" "$@" || exit 1
 echo "PR #$pr 머지함"
+# 구조 수치(D-7716): 검사 기록의 구조 줄에 「주의」가 있으면 STATE_DIR/incidents.tsv 에 structure fail 한 줄(상태 화면 띠).
+# 다음에 주의 없는 구조 줄로 머지하면 열린 fail 만 ok 로 닫는다(engram-pg-tests 의 incident() 모양). 통과를 재사용한 기록에는 구조 줄이 없어 건너뛴다
+sline=$(grep '^engram-check: .*구조: ' "$log" | tail -n 1)
+if [ -n "$sline" ]; then
+  sdir=${STATE_DIR:-$HOME/engram/state}
+  case $sline in
+    'engram-check: 주의('*) st=fail stext="PR #$pr 머지에서 구조 수치 주의: $(printf '%s\n' "$sline" | sed 's/^engram-check: 주의(\(.*\)) 구조: .*/\1/')" ;;
+    *) st=ok stext="PR #$pr 머지에서 구조 수치 주의 없음" ;;
+  esac
+  slast=$(awk -F'\t' '$2 == "structure" { l = $3 } END { print l }' "$sdir/incidents.tsv" 2>/dev/null || :)
+  if [ "$st" = fail ] || [ "$slast" = fail ]; then
+    { mkdir -p "$sdir" && printf '%s\tstructure\t%s\t%s\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" "$st" "$stext" >>"$sdir/incidents.tsv"; } 2>/dev/null ||
+      echo "주의: 구조 수치 기록을 남기지 못했습니다: $sdir/incidents.tsv. 머지는 끝났습니다" >&2
+  fi
+fi
 # GitHub 가 만든 머지 커밋이 검사한 모습과 같은 트리인지 본다. 여기서 직접 합친 모습을 검사했을 때 이것이 마지막 확인이다.
 # 다르면 이미 머지는 됐으므로 상태를 failure 로 바꿔 bin/engram-deploy 가 이 커밋을 배포하지 않게 한다.
 if git fetch -q origin "+refs/heads/$base:$ref.base" 2>/dev/null &&
