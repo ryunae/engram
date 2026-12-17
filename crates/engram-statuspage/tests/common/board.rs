@@ -994,7 +994,7 @@ const box = {type: "checkbox", value: "on", defaultValue: "", disabled: true, ma
 let tick = null, gets = 0;
 globalThis.document = {hidden: false, addEventListener: () => {}, querySelectorAll: () => [box], querySelector: () => null};
 globalThis.addEventListener = () => {};
-globalThis.location = {href: "/project/2", pathname: "/project/2"};
+globalThis.location = {href: "/?at=2026-10-29", pathname: "/"};
 globalThis.getSelection = () => "";
 globalThis.fetch = async u => { if (!String(u).startsWith("/seen")) gets++; return {ok: false}; };
 globalThis.setInterval = (f, ms) => { if (ms === 60000) tick = f; };
@@ -1003,11 +1003,17 @@ eval(src);
 (async () => { await tick(); console.log(String(gets)); })();
 "#;
 
-/// `Markdown.test_task_box_keeps_refresh` 의 입력. 노트에 체크 상자가 든 프로젝트 페이지의 스크립트. 기대: node 가 `0` 으로 끝나고 `1` 을 찍는다.
+/// `Markdown.test_task_box_keeps_refresh` 의 입력. 회고 본문에 체크 상자가 든 일간 대시보드의 스크립트
+/// (프로젝트 화면은 노트 본문을 그리지 않는다). 기대: node 가 `0` 으로 끝나고 `1` 을 찍는다.
 pub fn box_script() -> String {
-    let w = Web::start(board().set("/project?id=2", with(&project(), json!({"notes": [with(&said(), json!({"body": "- [ ] 할 일"}))]}))));
-    let body = w.body("/project/2");
-    has(main_of(&body), BOX);
+    let retro = json!({"id": 81, "title": "회고", "body": "- [ ] 할 일", "tags": ["회고"], "day": AT, "body_cut": false});
+    let record = json!({"notes": [retro], "changes": [], "changes_total": 0});
+    let w = Web::start(board().set(format!("/day?date={AT}"), record));
+    let body = w.body(&format!("/?at={AT}"));
+    has(
+        main_of(&body),
+        format!(r#"<details id="retro-81"><summary>본문</summary><div class="md"><ul><li class="task">{BOX} 할 일</li></ul></div>"#),
+    );
     between(&super::inlined(&body), "<script>", "</script>").unwrap().to_owned()
 }
 

@@ -70,10 +70,13 @@ fn test_today_sections_in_order() {
 }
 
 #[test]
-fn test_cut_note_body_is_marked() {
+fn test_project_note_rows_have_no_body() {
     let cut = with(&said(), json!({"body": "앞 300자만 온 메모", "body_cut": true, "day": "2026-10-27"}));
     let site = Site::start(put(full(), "/project?id=2", with(&project(), json!({"notes": [cut]}))));
-    assert_in(&site.get("/project/2").1, r#"<div class="md"><p>앞 300자만 온 메모...</p></div>"#);
+    // 프로젝트 화면의 노트 줄은 제목 한 줄이다. 잘린 본문의 「...」 표시는 mdhtml 시험(test_cut_urls)이 본다
+    let body = site.get("/project/2").1;
+    assert_in(&body, r#"<li class="wrow"><span class="wt"><a href="/item/42">회고</a></span>"#);
+    assert_not_in(&body, "앞 300자만 온 메모");
 }
 
 #[test]
@@ -176,7 +179,7 @@ fn test_past_day_and_project() {
             r#"<h1 class="ttl" tabindex="0" role="button" aria-label="이름 수정">가계 부</h1>"#,
             r#"<h2>할 일 <span class="c">남음 2</span></h2>"#,
             "가계부",
-            r#"<span>영수증</span><span class="badge">날짜 없음</span>"#,
+            r#"<span>영수증</span><span></span>"#,
             r#"<details id="closed"><summary>완료 1 | 취소 0</summary>"#,
             "<span>끝</span>",
         ],
@@ -375,7 +378,7 @@ fn test_project_page_sections() {
             "노트 1",
             "설계 메모10/27",
             "최근 작업일지",
-            "오늘 한 일10/27mybot작업일지",
+            "오늘 한 일10/27mybot",
             "연결 2",
             "부모 -&gt; engram 프로젝트",
             "파생 &lt;- 회의 메모 메모",

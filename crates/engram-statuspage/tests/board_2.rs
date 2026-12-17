@@ -1332,10 +1332,7 @@ fn inbox_test_dropped_row_struck() {
     let w = Web::start(board().set(INBOX_API, inbox_view(&now)).set("/project?id=2", with(&project(), json!({"cancelled": [gone]}))));
     has(w.main("/inbox"), dropped);
     let project = w.main("/project/2");
-    in_order(
-        &project,
-        &[r#"<details id="closed"><summary>완료 1 | 취소 1</summary>"#, &tick("dropped", 15, "버린 일", &badge("날짜 없음"))],
-    );
+    in_order(&project, &[r#"<details id="closed"><summary>완료 1 | 취소 1</summary>"#, &tick("dropped", 15, "버린 일", "<span></span>")]);
     hasnt(&project, "<h2>취소");
     has(w.main(&format!("/?view=week&at={AT}")), r#"<b class="dropped">•</b>취소"#);
     let day = w.page(&format!("/?at={AT}"));
