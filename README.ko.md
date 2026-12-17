@@ -359,6 +359,8 @@ AI 담당(`agent`)은 자리(`manuscript`·`report`·`work`·`notes`·`calendar`
 
 드라이브 복사는 `ENGRAM_DRIVE_DIR`이 있을 때만 한다. 그 경로는 스크립트에 적지 않는다.
 
+개발 문서(저장소 `docs/`처럼 git에 없는 폴더)도 같은 길에 태우려면 덤프 plist의 `EnvironmentVariables`에 `ENGRAM_DOCS_DIR`(그 폴더 경로)을 넣는다. 하루 첫 덤프가 폴더를 `docs-<날짜>.tar.age`로 암호화해 `~/engram/backups`에 두고, 드라이브 복사·정리도 `conf`와 똑같이 한다(로컬 14개, 드라이브 60일과 월말본). 비었으면 아무것도 안 하고, 폴더가 없으면 `DOCS SKIP 폴더 없음`, 묶기에 실패하면 `DOCS ERROR 묶기 실패` 한 줄만 남기고 덤프는 그대로다. 풀기: `age -d -i <개인키> docs-<날짜>.tar.age | tar -xf -`.
+
 드라이브 사본은 하루 첫 복사가 끝난 뒤 `~/engram/current/engram-prune --drive "$ENGRAM_DRIVE_DIR" --apply`가 정리한다. 오늘 포함 60개 날짜의 세트는 그대로 둔다. 그보다 오래된 달은 세트 하나만 남긴다. 그 세트는 다음 달 1~3일의 가장 이른 세트이고, 없으면 그 달의 마지막 세트다. 남긴 세트는 `knowledge-YYYYMM-monthend.dump.age`처럼 이름에 `YYYYMM-monthend`를 단다. 원래 시각은 매니페스트 안에 그대로 있다. 나머지는 지운다. 폴더가 이상하면(최근 14일 세트가 7개 미만, dump 없는 세트, 날짜를 못 읽는 이름) 아무것도 바꾸지 않는다. 결과는 `engram-dump.log`의 `DRIVE PRUNE …` 줄이다. 정리가 실패해도 덤프는 실패하지 않는다. `--apply` 없이 돌리면 계획만 보여준다. 하루 첫 세트가 7개 모이기 전(새로 시작한 직후 첫 일주일)에는 최근 14일 세트가 7개 미만이라 매일 `DRIVE PRUNE REFUSE`와 `DRIVE PRUNE FAIL rc=2`가 남는다. 아무것도 지우지 않는 설계된 동작이고, 7개가 모이면 저절로 풀린다.
 
 launchd는 `engram-prune`을 `/bin/sh ~/engram/bin/engram-prune --apply`로 부른다(견본 `launchd/com.example.engram-prune.plist`). 스크립트가 `current/engram-prune`을 `exec`한다. launchd가 `current/engram-prune`을 바로 띄우면 배포로 실행 파일이 바뀐 뒤 첫 실행이 `Launch Constraint Violation`(OS_REASON_CODESIGNING)으로 막히고, launchd가 작업을 내려 맥을 다시 켤 때까지 돌지 않는다(2026-11-27, 11-30에 겪음). 덤프·복원 점검처럼 `/bin/sh`·`/bin/bash`로 부르는 작업은 배포 뒤에도 돈다.

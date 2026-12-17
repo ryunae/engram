@@ -25,7 +25,7 @@ const UNKNOWN: [&str; 6] = [
     "knowledge-2026041-0007.dump.age",
     "conf-20260415.sql.age",
 ];
-const KINDS: [&str; 4] = ["dump", "manifest", "conf", "globals"];
+const KINDS: [&str; 5] = ["dump", "manifest", "conf", "globals", "docs"];
 
 fn dates() -> Vec<String> {
     (0..200).map(|i| Dt::date(2026, 10, 28).days(-i).fmt("%Y%m%d")).filter(|d| !GAPS.contains(&d.as_str())).collect()
@@ -44,6 +44,7 @@ fn name(d: &str, hm: &str, k: &str) -> String {
         "dump" => format!("knowledge-{d}-{hm}.dump.age"),
         "manifest" => format!("knowledge-{d}-{hm}.manifest.json.age"),
         "conf" => format!("conf-{d}.tar.age"),
+        "docs" => format!("docs-{d}.tar.age"),
         _ => format!("globals-{d}.sql.age"),
     }
 }
@@ -57,6 +58,7 @@ fn monthend(ym: &str, k: &str) -> String {
         "dump" => format!("knowledge-{ym}-monthend.dump.age"),
         "manifest" => format!("knowledge-{ym}-monthend.manifest.json.age"),
         "conf" => format!("conf-{ym}-monthend.tar.age"),
+        "docs" => format!("docs-{ym}-monthend.tar.age"),
         _ => format!("globals-{ym}-monthend.sql.age"),
     }
 }
@@ -383,7 +385,7 @@ fn engram_prune_drive() {
         rc == 0
             && snapshot(&drive) == orig
             && plan.first().is_some_and(|p| p.contains("mode=dry-run") && p.contains("delete_files="))
-            && lines(&out, "RENAME").len() == 16
+            && lines(&out, "RENAME").len() == MONTHEND_FROM.len() * KINDS.len()
             && lines(&out, "DELETE").len() == lines(&out0, "DELETE").len()
             && last_line(&out).starts_with("DRIVE PRUNE DRY-RUN"),
         format!("rc={rc}"),

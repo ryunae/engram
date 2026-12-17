@@ -271,4 +271,55 @@ fn engram_dump_drive() {
         rc == 0 && new.iter().any(|x| x.ends_with("DRIVE OK")),
         format!("rc={rc} tail={:?}", tail(&new, 2)),
     );
+
+    // D10 개발 문서 묶음(ENGRAM_DOCS_DIR). 폴더가 없으면 한 줄만 남기고 덤프는 그대로
+    let docs = w.home.join("repo/docs");
+    let docs_s = s(&docs);
+    let docs_age = format!("docs-{}.tar.age", Dt::now_kst().fmt("%Y%m%d"));
+    let (rc, new, _, _) = w.run(&[("ENGRAM_DOCS_DIR", &docs_s)]);
+    t.check_d(
+        "D10 docs 폴더가 없으면 DOCS SKIP 폴더 없음 한 줄, 덤프 rc 0, 묶음 없음",
+        rc == 0 && new.iter().any(|x| x.ends_with("DOCS SKIP 폴더 없음")) && !backups.join(&docs_age).exists(),
+        format!("rc={rc} tail={:?}", tail(&new, 2)),
+    );
+    fs::create_dir_all(docs.join("research")).unwrap();
+    fs::write(docs.join("research/a.md"), "평가").unwrap();
+    let _ = fs::remove_file(&state);
+    let (rc, new, _, _) = w.run(&[("ENGRAM_DOCS_DIR", &docs_s)]);
+    let plain = Command::new("/opt/homebrew/bin/age")
+        .arg("-d")
+        .arg("-i")
+        .arg(w.home.join("age-key.txt"))
+        .arg(backups.join(&docs_age))
+        .output()
+        .unwrap();
+    let listed = Command::new("/usr/bin/tar")
+        .arg("-tf")
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .and_then(|mut c| {
+            use std::io::Write;
+            c.stdin.take().unwrap().write_all(&plain.stdout)?;
+            c.wait_with_output()
+        })
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    t.check_d(
+        "D10b 하루 첫 덤프가 docs 를 암호 묶음으로 만들고 Drive 에도 복사, 풀면 docs/research/a.md",
+        rc == 0
+            && new.iter().any(|x| x.contains(&format!("docs 묶음 생성 {docs_age}")))
+            && drive.join(&docs_age).exists()
+            && fs::read(backups.join(&docs_age)).is_ok_and(|b| b.starts_with(HEADER))
+            && !names(&backups).iter().any(|n| n.starts_with(".tmp-docs-"))
+            && listed.lines().any(|l| l == "docs/research/a.md"),
+        format!("rc={rc} listed={listed:?} tail={:?}", tail(&new, 3)),
+    );
+    let (rc, new, _, _) = w.run(&[("ENGRAM_DOCS_DIR", &docs_s)]);
+    t.check_d(
+        "D10c 같은 날 두 번째는 다시 묶지 않는다",
+        rc == 0 && !new.iter().any(|x| x.contains("docs 묶음") || x.contains("DOCS ")),
+        format!("rc={rc}"),
+    );
 }

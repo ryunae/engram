@@ -28,10 +28,11 @@ const SANITY_DAYS: i64 = 14;
 const SANITY_MIN: usize = 7;
 const NEXT_MONTH_FIRST_DAYS: i64 = 3;
 /// 이 차례로 바꾸고 지운다. dump 가 맨 끝이라 끊겨도 dump 없는 세트가 안 생긴다.
-const KINDS: [(&str, &str, &str); 4] = [
+const KINDS: [(&str, &str, &str); 5] = [
     ("manifest.json", "knowledge", "manifest.json"),
     ("conf", "conf", "tar"),
     ("globals", "globals", "sql"),
+    ("docs", "docs", "tar"),
     ("dump", "knowledge", "dump"),
 ];
 
@@ -174,14 +175,14 @@ struct Scan {
     full: IndexMap<Key, IndexMap<&'static str, PathBuf>>,
     orphans: Vec<(Key, &'static str)>,
     untouched: Vec<String>,
-    /// 최신 `KEEP_DAILY` 개 밖의 하루치 `conf-*`·`globals-*` 암호화 파일. `(이름, 경로)`, 오래된 순.
+    /// 최신 `KEEP_DAILY` 개 밖의 하루치 `conf-*`·`globals-*`·`docs-*` 암호화 파일. `(이름, 경로)`, 오래된 순.
     old_daily: Vec<(String, PathBuf)>,
 }
 
 fn scan(backups: &Path) -> R<Scan> {
     let mut pairs: IndexMap<Key, IndexMap<&'static str, PathBuf>> = IndexMap::new();
     let mut untouched = Vec::new();
-    // 하루 한 번 만드는 conf·globals 는 쌍이 아니라서 따로 센다. 파일 수로 세므로 백업이 멈춰도 지우지 않는다.
+    // 하루 한 번 만드는 conf·globals·docs 는 쌍이 아니라서 따로 센다. 파일 수로 세므로 백업이 멈춰도 지우지 않는다.
     let mut daily: IndexMap<&'static str, Vec<(String, String)>> = IndexMap::new();
     for (name, file) in entries(backups)? {
         let parsed = parse_name(&name);
@@ -521,12 +522,13 @@ struct DriveScan {
     bad: Vec<String>,
 }
 
-/// `^(conf|globals)-(\d{8})\.(tar|sql)\.age$` → `(앞, 날짜, 확장자)`.
+/// `^(conf|globals|docs)-(\d{8})\.(tar|sql)\.age$` → `(앞, 날짜, 확장자)`.
 fn daily_match(name: &str) -> Option<(&'static str, String, &'static str)> {
     let s = body(name);
     let (prefix, rest) = match s.split_once('-')? {
         ("conf", r) => ("conf", r),
         ("globals", r) => ("globals", r),
+        ("docs", r) => ("docs", r),
         _ => return None,
     };
     let c = chars(rest);
@@ -539,13 +541,14 @@ fn daily_match(name: &str) -> Option<(&'static str, String, &'static str)> {
     Some((prefix, c[..end].iter().collect(), ext))
 }
 
-/// `^(knowledge|conf|globals)-(\d{6})-monthend\.(dump|manifest\.json|tar|sql)\.age$`.
+/// `^(knowledge|conf|globals|docs)-(\d{6})-monthend\.(dump|manifest\.json|tar|sql)\.age$`.
 fn monthend_match(name: &str) -> Option<(&'static str, String, &'static str)> {
     let s = body(name);
     let (prefix, rest) = match s.split_once('-')? {
         ("knowledge", r) => ("knowledge", r),
         ("conf", r) => ("conf", r),
         ("globals", r) => ("globals", r),
+        ("docs", r) => ("docs", r),
         _ => return None,
     };
     let c = chars(rest);
@@ -659,7 +662,7 @@ fn drive_plan(sc: &DriveScan, today: i64) -> R<DrivePlan> {
         }
         let s = &sets[d];
         let mut daily: Vec<(String, String)> =
-            ["conf", "globals"].iter().filter_map(|k| s.daily.get(k).map(|n| ((*k).to_owned(), n.clone()))).collect();
+            ["conf", "globals", "docs"].iter().filter_map(|k| s.daily.get(k).map(|n| ((*k).to_owned(), n.clone()))).collect();
         let keep = claims.get(d);
         if let Some((ym, key)) = keep {
             let mut moved: IndexMap<String, String> = daily.drain(..).collect();
@@ -839,7 +842,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// 최근 `KEEP_DAILY` 개 밖의 하루치 conf·globals 를 지운다. 첫 삭제 승인(prune-first-approved) 전에는 안 지우고 예정만 적는다.
+    /// 최근 `KEEP_DAILY` 개 밖의 하루치 conf·globals·docs 를 지운다. 첫 삭제 승인(prune-first-approved) 전에는 안 지우고 예정만 적는다.
     /// 한 번에 `LIMIT_PAIRS * 2` 개까지, 나머지는 다음 실행에서 이어서 지운다.
     fn prune_daily(&mut self, backups: &Path, old: &[(String, PathBuf)], approved: bool, state: &Path) -> R<()> {
         let real = self.a.on("apply") && approved;

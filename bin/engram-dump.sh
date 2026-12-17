@@ -7,6 +7,8 @@
 #   강제 종료·전원 끊김으로 남은 평문 임시 파일은 다음 실행이 lock 을 잡은 뒤 치운다.
 # 덤프와 질의는 잠금을 60초 넘게 기다리지 않는다. 멈춘 채 안 끝나면 launchd 가 다음 시각에도 띄우지 않아 백업이 말없이 끊긴다.
 # Drive: ENGRAM_DRIVE_DIR 이 있을 때만 .age 를 복사한다. 개인 경로는 이 파일에 적지 않는다.
+# 개발 문서: ENGRAM_DOCS_DIR(저장소 docs/ 처럼 git 에 없는 폴더)이 있으면 하루 1번 docs-<날짜>.tar.age 로 묶어 같은 길(Drive 복사·정리)에 태운다.
+#   비었으면 아무것도 안 한다. 폴더가 없거나 묶기에 실패하면 DOCS SKIP·DOCS ERROR 한 줄만 남기고 덤프는 그대로다.
 # 로컬 보관 정리는 engram-prune(launchd 따로). Drive 보관 정리는 하루 첫 Drive 복사 성공 뒤 engram-prune --drive --apply 를 한 번 부른다.
 #   engram-prune 은 배포한 Rust 실행 파일 ~/engram/current/engram-prune 이다.
 #   그 정리가 실패해도 DRIVE PRUNE FAIL 만 남기고 덤프 결과(rc·매니페스트)는 그대로다.
@@ -23,6 +25,7 @@ LOG="$OPS/logs/engram-dump.log"
 STATE="$OPS/state"
 PUBFILE="${ENGRAM_AGE_PUB:-$OPS/keys/engram-backup-age-public.txt}"
 DRIVE_DIR="${ENGRAM_DRIVE_DIR:-}"
+DOCS_DIR="${ENGRAM_DOCS_DIR:-}"
 PRUNE="$OPS/current/engram-prune"
 
 mkdir -p "$OUT" "$OPS/logs" "$STATE"
@@ -54,7 +57,7 @@ cleanup() {
 }
 trap cleanup EXIT
 # lock 을 쥐었으니 도는 덤프는 이것뿐이다. 남아 있는 임시 파일은 죽은 실행의 평문이다(복원 연습의 .tmp-drill-* 은 건드리지 않음)
-for f in "$OUT"/.tmp-"$DB"-*.dump "$OUT"/.tmp-globals-*.sql "$OUT"/.tmp-conf-*.tar "$OUT"/.tmp-man-*.json; do
+for f in "$OUT"/.tmp-"$DB"-*.dump "$OUT"/.tmp-globals-*.sql "$OUT"/.tmp-conf-*.tar "$OUT"/.tmp-docs-*.tar "$OUT"/.tmp-man-*.json; do
   [ -e "$f" ] || continue
   rm -f "$f"; log "남은 임시 파일 치움 $(basename "$f")"
 done
@@ -125,6 +128,21 @@ if [ ! -e "$C.age" ]; then
   tar -cf "$TMP" -C "$(dirname "$CONF")" "$(basename "$CONF")" -C "$(dirname "$HBA")" "$(basename "$HBA")"; chmod 600 "$TMP"
   enc_from "$TMP" "$C"; TMP=""
   log "conf 사본 생성 $(basename "$C").age"
+fi
+# (b2) 하루 1번 개발 문서 묶음. 덤프를 실패시키지 않는다(로그 낱말에 FAIL 을 안 쓰는 까닭은 아래 c2 참고)
+D="$OUT/docs-$DAY.tar"
+if [ -n "$DOCS_DIR" ] && [ ! -e "$D.age" ]; then
+  if [ ! -d "$DOCS_DIR" ]; then
+    log "DOCS SKIP 폴더 없음"
+  else
+    TMP="$OUT/.tmp-docs-$$.tar"
+    if tar -cf "$TMP" -C "$(dirname "$DOCS_DIR")" "$(basename "$DOCS_DIR")" 2>/dev/null; then
+      chmod 600 "$TMP"; enc_from "$TMP" "$D"; TMP=""
+      log "docs 묶음 생성 $(basename "$D").age bytes=$(fsize "$D.age")"
+    else
+      rm -f "$TMP"; TMP=""; log "DOCS ERROR 묶기 실패"
+    fi
+  fi
 fi
 
 # (c) 매니페스트(평문 sha + 암호화본 sha) -> 암호화
@@ -241,7 +259,7 @@ drive_copy() {
   trap - EXIT
   [ -d "$(dirname "$DRIVE_DIR")" ] || { log "DRIVE FAIL 마운트 없음"; exit 5; }
   mkdir -p "$DRIVE_DIR"
-  for f in "$DUMP.age" "$MAN.age" "$G.age" "$C.age"; do
+  for f in "$DUMP.age" "$MAN.age" "$G.age" "$C.age" "$D.age"; do
     [ -e "$f" ] || continue
     case "$f" in *.age) ;; *) log "DRIVE FAIL .age 아님 $(basename "$f")"; exit 5;; esac
     is_age "$f" || { log "DRIVE FAIL 헤더 이상 $(basename "$f")"; exit 5; }
@@ -273,7 +291,7 @@ if [ -n "$DRIVE_DIR" ]; then
     if [ "$CRC" -ne 0 ]; then
       if [ "$CRC" -eq 124 ]; then
         log "DRIVE FAIL 시간 초과"
-        watchdog 10 rm -f "$DRIVE_DIR/.$(basename "$DUMP").age.part" "$DRIVE_DIR/.$(basename "$MAN").age.part" "$DRIVE_DIR/.$(basename "$G").age.part" "$DRIVE_DIR/.$(basename "$C").age.part" </dev/null >/dev/null 2>&1 || true
+        watchdog 10 rm -f "$DRIVE_DIR/.$(basename "$DUMP").age.part" "$DRIVE_DIR/.$(basename "$MAN").age.part" "$DRIVE_DIR/.$(basename "$G").age.part" "$DRIVE_DIR/.$(basename "$C").age.part" "$DRIVE_DIR/.$(basename "$D").age.part" </dev/null >/dev/null 2>&1 || true
         CRC=5
       fi
       exit "$CRC"
