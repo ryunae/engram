@@ -239,11 +239,26 @@ pub fn short_time(iso: &Value) -> R<String> {
     })
 }
 
+/// 늘 켜 두는 줄. 다른 줄을 가리지 않게 맨 뒤로 보낸다(D-7700).
+const STEADY: &[&str] = &["완전 삭제 스위치 열림"];
+
 /// 장애 띠. 대시보드에만 있던 장애 알약(열린 장애만)을 대신한다. 문제가 없으면 빈 글이다. 첫 문제를 적고 나머지는 수로 줄인다. 누르면 시스템 화면으로 간다.
+/// 줄이 둘 이상이면 모든 줄을 마우스 올림(`title`)과 화면 읽기 글(`aria-label`)에 싣는다.
 pub fn alarm_strip(alarms: &[String]) -> String {
-    let Some(first) = alarms.first() else { return String::new() };
-    let rest = if alarms.len() > 1 { format!(" 외 {}건", alarms.len() - 1) } else { String::new() };
-    format!(r#"<a class="alarm" href="/status" role="status"><b>시스템 확인 필요</b><span>{}{rest}</span></a>"#, e(first))
+    let mut lines: Vec<&String> = alarms.iter().collect();
+    lines.sort_by_key(|a| STEADY.iter().any(|s| a.starts_with(s)));
+    let Some(first) = lines.first() else { return String::new() };
+    if lines.len() == 1 {
+        return format!(r#"<a class="alarm" href="/status" role="status"><b>시스템 확인 필요</b><span>{}</span></a>"#, e(first));
+    }
+    let all: Vec<&str> = lines.iter().map(|s| s.as_str()).collect();
+    format!(
+        r#"<a class="alarm" href="/status" role="status" title="{}" aria-label="시스템 확인 필요: {}"><b>시스템 확인 필요</b><span>{} 외 {}건</span></a>"#,
+        e(&all.join("\n")),
+        e(&all.join(", ")),
+        e(first),
+        lines.len() - 1
+    )
 }
 
 /// 불러오지 못한 자리. 「없음」(빈 상태)과 달리 눈에 띄게 그리고 「다시 시도」를 둔다(2026-11-27).
@@ -868,6 +883,24 @@ fn tag_spans<'a>(tags: impl IntoIterator<Item = &'a Value>) -> R<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alarm_strip_lists_every_line_and_puts_the_steady_one_last() {
+        assert_eq!(alarm_strip(&[]), "");
+        let one = alarm_strip(&["백업 장애".to_owned()]);
+        assert_eq!(one, r#"<a class="alarm" href="/status" role="status"><b>시스템 확인 필요</b><span>백업 장애</span></a>"#);
+        let lines = ["완전 삭제 스위치 열림 41일째", "30일 넘게 안 고친 지식 노트 4개", "\"따옴표\" 장애"].map(str::to_owned);
+        assert_eq!(
+            alarm_strip(&lines),
+            concat!(
+                r#"<a class="alarm" href="/status" role="status" title="30일 넘게 안 고친 지식 노트 4개"#,
+                "\n&quot;따옴표&quot; 장애\n완전 삭제 스위치 열림 41일째",
+                r#"" aria-label="시스템 확인 필요: 30일 넘게 안 고친 지식 노트 4개, &quot;따옴표&quot; 장애, 완전 삭제 스위치 열림 41일째">"#,
+                r#"<b>시스템 확인 필요</b><span>30일 넘게 안 고친 지식 노트 4개 외 2건</span></a>"#
+            ),
+            "늘 켜진 삭제 스위치 줄은 뒤로, 나머지는 받은 순서대로"
+        );
+    }
 
     #[test]
     fn spark_is_a_line_scaled_to_its_largest_value() {

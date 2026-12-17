@@ -7,7 +7,12 @@ use common::board::*;
 use engram_testkit::browser::{Answer, Asserts, Req, View};
 use engram_testkit::{Checks, json};
 
-const STRIP: &str = r#"<a class="alarm" href="/status" role="status"><b>시스템 확인 필요</b><span>백업 장애 외 1건</span></a>"#;
+/// 줄이 둘 이상이면 가려진 줄도 마우스 올림(title)과 화면 읽기 글(aria-label)에 다 있다(D-7700).
+const STRIP: &str = concat!(
+    r#"<a class="alarm" href="/status" role="status" title="백업 장애"#,
+    "\n",
+    r#"내보내기 장애" aria-label="시스템 확인 필요: 백업 장애, 내보내기 장애"><b>시스템 확인 필요</b><span>백업 장애 외 1건</span></a>"#
+);
 
 #[test]
 fn open_incident_shows_on_every_screen() {
