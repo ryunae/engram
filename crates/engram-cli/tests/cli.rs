@@ -2283,6 +2283,15 @@ mod work_cli {
     }
 
     #[test]
+    fn test_start_counts_stale_work_in_one_line() {
+        let w = W::new();
+        let (_, out, _) = start(&w, json!({"stale": 3}));
+        assert_eq!(splitlines(&out)[1..], ["14일 넘게 안 움직인 열린 일 3개: 끝났으면 닫고, 아니면 글을 남겨요"]);
+        let w = W::new();
+        assert_eq!(start(&w, json!({"stale": 0})).1, "", "0 이면 안 보인다");
+    }
+
+    #[test]
     fn test_needs_a_name() {
         let w = W::new();
         let (rc, _, err) = w.cli(&["work", "start", "--repo", "o/n"]);
