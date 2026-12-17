@@ -19,7 +19,7 @@ fn drift() {
     let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], Some(&log));
     let note = |key: &str, title: &str, tags: &[&str], at: Option<&str>| {
         let mut body = json!({"actor": "mybot", "source_key": key, "said_by": "user", "text": title,
-            "items": [{"kind": "note", "title": title, "body": "처음 글", "tags": tags}]});
+            "items": [{"kind": "note", "title": title, "body": "처음 글", "tags": tags, "project": "저장소"}]});
         if let Some(at) = at {
             body["occurred_at"] = json!(at);
         }
@@ -32,6 +32,23 @@ fn drift() {
         assert_eq!(st, 200, "{got}");
     };
     let old = "2026-01-10T09:00:00+09:00";
+    // 저장소 일이 있는 프로젝트의 지식 노트만 센다(시작 요약 「알아 둘 것」과 같은 범위)
+    for (key, name) in [("p-repo", "저장소"), ("p-other", "다른 곳")] {
+        let (st, got) = api.post("/project", &json!({"actor": "user", "source_key": key, "name": name, "subkind": "project"}));
+        assert_eq!(st, 201, "{got}");
+    }
+    let (st, got) = api.post(
+        "/capture",
+        &json!({"actor": "mybot", "source_key": "repo-task", "said_by": "user", "text": "일",
+            "items": [{"kind": "task", "title": "저장소 일", "project": "저장소", "props": {"repo": "o/drift"}}]}),
+    );
+    assert_eq!(st, 201, "{got}");
+    let (st, got) = api.post(
+        "/capture",
+        &json!({"actor": "mybot", "source_key": "k-other", "said_by": "user", "text": "다른 지식", "occurred_at": old,
+            "items": [{"kind": "note", "title": "저장소 없는 프로젝트의 옛 지식", "body": "글", "tags": ["지식"], "project": "다른 곳"}]}),
+    );
+    assert_eq!(st, 201, "{got}");
     note("k-old", "낡은 지식", &["지식"], Some(old));
     note("k-new", "새 지식", &["지식"], None);
     let gone = note("k-gone", "버린 지식", &["지식"], Some(old));
@@ -47,7 +64,7 @@ fn drift() {
     let (st, d) = api.get("/drift");
     let rows = d["rows"].as_array().cloned().unwrap_or_default();
     c.check_d(
-        "D1 살아 있는 지식 노트 중 30일 넘게 안 고친 것만 센다(취소한 것, 지식 아닌 것, 새것은 빼고)",
+        "D1 저장소 프로젝트의 살아 있는 지식 노트 중 30일 넘게 안 고친 것만 센다(취소한 것, 지식 아닌 것, 새것, 다른 프로젝트는 빼고)",
         st == 200 && d["old_knowledge"] == 1,
         &d,
     );
