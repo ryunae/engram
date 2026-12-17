@@ -432,7 +432,11 @@ fn work_command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             "일 하나 만들기",
             work_flags(vec![
                 Arg::opt("--title").req(),
-                Arg::opt("--body"),
+                Arg::opt("--goal").help("목표. 본문 틀의 첫 줄"),
+                Arg::opt("--done-when").dest("done_when").help("끝났다는 기준"),
+                Arg::opt("--avoid").help("하지 말 것"),
+                Arg::opt("--out").help("결과는 어디(파일·PR·노트)"),
+                Arg::opt("--body").help("틀 아래에 잇는 나머지 글"),
                 Arg::opt("--project").help("없으면 이 저장소의 일이 가장 최근에 쓴 프로젝트"),
                 Arg::opt("--repo").help("owner/name. 없으면 이 폴더의 git remote"),
                 Arg::opt("--for").dest("for_").help("맡길 봇의 이름표"),

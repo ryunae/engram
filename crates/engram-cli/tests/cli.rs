@@ -2333,6 +2333,40 @@ mod work_cli {
         assert_eq!(w.sent()["items"][0]["for"], json!("grokbot(인프라봇)"));
     }
 
+    /// 본문 틀 칸은 준 것만 본문 맨 위에 「이름: 값」 한 줄씩, --body 는 그 아래. 칸이 없으면 --body 그대로
+    #[test]
+    fn test_add_puts_the_frame_on_top_of_the_body() {
+        let w = W::new();
+        w.route("POST", "/work/add", 201, json!({"items": [{"key": null, "id": 7}], "document_id": 1, "replayed": false}));
+        let args = [
+            "add",
+            "--title",
+            "일",
+            "--project",
+            "P",
+            "--goal",
+            "X 사례 10개",
+            "--avoid",
+            "코드 바꾸기",
+            "--out",
+            "docs/research/x.md",
+            "--body",
+            "자세히",
+        ];
+        let (rc, _, err) = work(&w, &args);
+        assert_eq!(rc, 0, "{err}");
+        assert_eq!(
+            w.sent()["items"][0]["body"],
+            json!("목표: X 사례 10개\n하지 말 것: 코드 바꾸기\n결과는 어디: docs/research/x.md\n자세히")
+        );
+        let (rc, _, err) = work(&w, &["add", "--title", "일", "--project", "P", "--done-when", " 시험 통과 "]);
+        assert_eq!(rc, 0, "{err}");
+        assert_eq!(w.sent()["items"][0]["body"], json!("끝났다는 기준: 시험 통과"));
+        let (rc, _, err) = work(&w, &["add", "--title", "일", "--project", "P", "--body", "그대로"]);
+        assert_eq!(rc, 0, "{err}");
+        assert_eq!(w.sent()["items"][0]["body"], json!("그대로"));
+    }
+
     #[test]
     fn test_named_actor_stays() {
         let w = W::new();
