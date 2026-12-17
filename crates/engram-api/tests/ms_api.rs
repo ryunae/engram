@@ -46,10 +46,11 @@ impl W<'_> {
         self.get(&format!("/item?id={id}")).1
     }
 
-    /// 사람이 직접 고친다(PUT /item). 돌려주는 것은 새 버전.
+    /// 사람이 직접 고친다(PUT /item). 화면처럼 전체 본문을 읽은 저장(whole_body)이다. 돌려주는 것은 새 버전.
     fn set(&self, id: i64, changes: Value) -> i64 {
         let v = self.item(id)["version"].as_i64().unwrap();
-        let (st, b) = self.api.put("/item", &json!({"actor": "user", "id": id, "expected_version": v, "changes": changes}));
+        let (st, b) =
+            self.api.put("/item", &json!({"actor": "user", "id": id, "expected_version": v, "changes": changes, "whole_body": true}));
         assert_eq!(st, 200, "{b}");
         b["item"]["version"].as_i64().unwrap()
     }
