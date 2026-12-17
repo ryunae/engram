@@ -256,7 +256,7 @@ fn event_line(c: &Value, older: &[Value], source: Option<&Value>, mut line: Line
 }
 
 /// 대시보드 「봇이 한 일」의 한 줄. /bots 작업 줄(`work_row`)과 같은 차례다: 한 일 칩, 제목, 프로젝트 칩, 오른쪽 흐린 봇과 시각.
-/// 번호와 판(id, v)은 적지 않는다. 제목이 그 항목으로 가는 링크다. 프로젝트는 그 기록이 프로젝트를 정했을 때만 안다.
+/// 번호와 판(id, v)은 적지 않는다. 제목이 그 항목으로 가는 링크다. 프로젝트 칩은 그 항목이 프로젝트에 들어 있으면 늘 붙는다.
 /// 한 줄로 자르고 전체 글은 `title` 에 둔다.
 pub(super) fn brief(c: &Value, owner: &Value) -> R<String> {
     let (kind, time) = (get(c, "type")?, cli::hm(at(c, "received_at")?)?);
@@ -287,7 +287,12 @@ pub(super) fn brief(c: &Value, owner: &Value) -> R<String> {
                 subs: vec![],
             },
         )?;
-        if let Some(p) = changes_of(c)?.and_then(|m| m.get("project")).filter(|p| truthy(p)) {
+        // 줄마다 그 항목의 프로젝트가 온다(`core.change_row`). 옛 함수가 준 줄에는 없어서 그때는 이 기록이 정한 프로젝트를 쓴다.
+        let own = match get(c, "project")? {
+            Value::Dict(p) => p.get("title"),
+            _ => None,
+        };
+        if let Some(p) = own.or(changes_of(c)?.and_then(|m| m.get("project"))).filter(|p| truthy(p)) {
             project = e(&str_of(p));
         }
         if is(get(c, "said_by")?, "user") {

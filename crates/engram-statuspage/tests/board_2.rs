@@ -760,6 +760,13 @@ fn modules_test_bot_rows_stay_one_line() {
     let title = long["title"].as_str().unwrap();
     let bots = card_of(&main_of(&body), "bot");
     has(&bots, bot_li("완료", &format!(r#"<a href="/item/7" title="{title}">{title}</a>"#), "mybot", "08:20"));
+    // 프로젝트를 안 건드린 기록(완료)에도 그 항목의 프로젝트 칩이 붙는다
+    let placed = with(&done_change(), json!({"project": {"id": 3, "title": "살림 <판>"}}));
+    let w2 = Web::start(board().set("/activity?days=7&per_actor=3", json!([with(&mybot(), json!({"rows": [placed]}))])));
+    has(
+        card_of(&w2.main(&format!("/?at={AT}")), "bot"),
+        bot_li("완료", r#"<a href="/item/7" title="가계부">가계부</a> <span class="pj">살림 &lt;판&gt;</span>"#, "mybot", "08:20"),
+    );
     let css = css_of(&body);
     let wide = css.split("@media (max-width").next().unwrap();
     has(wide, ".wrow.one>.wt>:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}");

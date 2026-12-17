@@ -17,8 +17,8 @@ const D0: &str = "2026-03-10";
 const D1: &str = "2026-03-11";
 
 const DOC_ROW: [&str; 7] = ["type", "received_at", "occurred_at", "actor", "document_id", "said_by", "text"];
-const EVENT_ROW: [&str; 11] =
-    ["type", "received_at", "occurred_at", "actor", "item_id", "kind", "title", "version", "document_id", "said_by", "changes"];
+const EVENT_ROW: [&str; 12] =
+    ["type", "received_at", "occurred_at", "actor", "item_id", "kind", "title", "version", "document_id", "said_by", "project", "changes"];
 
 fn kst(day: &str, hm: &str) -> String {
     format!("{day}T{hm}:00+09:00")
@@ -574,6 +574,8 @@ fn board_api() {
                 == [(json!(work_a), json!(2)), (json!(work_a), json!(1)), (json!(pid_ga), json!(1))]
             && arr(&rows).iter().all(|r| r["type"] == "event" && keyset(r) == set_of(&EVENT_ROW))
             && rows[0]["changes"] == json!({"status": "done"})
+            && rows[0]["project"] == json!({"id": pid_ga, "title": "작업 가"}) // 프로젝트를 안 건드린 기록에도 그 항목의 프로젝트가 온다
+            && rows[2]["project"].is_null()
             && rows[1]["changes"]["project"] == "작업 가"
             && rows[1]["changes"].get("project_id").is_none(),
         format!("{st} {rows}"),
