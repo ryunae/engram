@@ -1529,7 +1529,7 @@ fn test_review_buttons_reach_projects_only() {
     g.get("/types", 200, json!([hub]));
     g.set_put(200, Body::J(json!({"item": {"id": 9, "kind": "project", "version": 5, "status": "일시중지"}})));
     assert_eq!(g.edit(true, &json!({"op": "hold", "id": 9}), &EDIT).0, 200);
-    assert_eq!(g.last_body(), json!({"actor": "user", "id": 9, "expected_version": 4, "changes": {"status": "일시중지"}}));
+    assert_eq!(g.last_body(), json!({"actor": "user", "id": 9, "expected_version": 4, "changes": {"status": "일시중지"}, "whole_body": true}));
     assert_eq!(g.edit(true, &json!({"op": "finish", "id": 9}), &EDIT), (409, json!({"error": "no_stage"})));
     g.set_put(200, Body::J(json!({"items": [{"id": 30, "kind": "note"}], "replayed": false})));
     assert_eq!(g.edit(true, &json!({"op": "keep", "id": 9, "request_id": RID}), &EDIT).0, 200);
