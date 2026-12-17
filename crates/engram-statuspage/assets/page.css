@@ -1105,6 +1105,26 @@ ul.feed>li{grid-template-columns:3em 4.4em minmax(0,1fr)}
 ul.feed .meta{grid-column:3;justify-content:flex-start;flex-wrap:wrap}
 ul.feed .sub{grid-column:3}
 }
+/* 폰의 봇 기록 줄(2026-12-17): 세 층(제목, 딱지, 본문)을 두 층으로. 내부 값(id | v)과 태그 딱지(거의 다 「작업일지」와 같은 말인 #작업일지)를 숨기고,
+   남은 딱지와 본문 한 줄을 제목 아래 한 줄에 나란히 둔다. 숨긴 것은 제목 링크로 들어가면 보인다. 넓은 화면과 프로젝트 변경 기록은 그대로.
+   제목 링크는 44px 로 눌린다. .what 이 overflow:hidden 이라 ::after 를 밖으로 내밀어도 잘리므로, 줄의 위 여백을 7px 늘리고 .what 이 그 여백까지 덮게 한다
+   (위 15 + 글 21 + 아래 8). ::after 는 .what 칸에 맞춰 잘린다. 윗줄은 건드리지 않는다. 아래 8px 는 딱지 줄에 걸치므로 줄 사이를 3px 띄워
+   딱지 링크가 가려지는 높이를 전과 같게(5px) 둔다 */
+@media (max-width:767px){
+main details.bot>summary{white-space:normal}
+details.bot ul.feed>li{grid-template-columns:3em 4.4em auto minmax(0,1fr)}
+details.bot ul.feed .what{grid-column:3/-1}
+details.bot ul.feed>li{padding-top:calc(var(--sp-2) + 7px);row-gap:3px}
+details.bot ul.feed .what{padding-top:calc(var(--sp-2) + 7px);margin-top:calc(-1*var(--sp-2) - 7px)}
+details.bot ul.feed .what a::after{inset:-24px 0}
+details.bot ul.feed :is(.ref,.tag){display:none}
+details.bot ul.feed .meta{grid-column:3;flex-wrap:nowrap;max-width:60vw;overflow:hidden}
+details.bot ul.feed .meta>a.prop{flex:none}
+details.bot ul.feed .meta>.prop.mono{min-width:0}
+details.bot ul.feed .meta:not(:has(>:not(.ref,.tag))){display:none}
+details.bot ul.feed .sub{grid-column:4;display:block;white-space:nowrap;text-overflow:ellipsis}
+details.bot ul.feed li:not(:has(.meta>:not(.ref,.tag))) .sub{grid-column:3/-1}
+}
 @media (min-width:1200px){
 .bar .find{display:none}
 .bar .seg{margin-left:auto}
