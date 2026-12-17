@@ -1016,12 +1016,19 @@ ul.feed li.f-flow,.bot h3.flow{display:none}
 .side ul.feed .meta{justify-content:flex-start;flex-wrap:wrap;row-gap:var(--sp-1)}
 :is(details.bot,#changes):has(details.flowsw[open]) li.f-flow{display:grid}
 :is(details.bot,#changes):has(details.flowsw[open]) h3.flow{display:block}
-details.flowsw{margin:var(--sp-2) 0 0}
-details.flowsw>summary{display:inline-flex;align-items:center;list-style:none;cursor:pointer;font-size:var(--fs-xs);color:var(--text-2);border:1px solid var(--line-1);border-radius:var(--r-l);padding:0 .7em;min-height:24px}
-details.flowsw>summary::-webkit-details-marker{display:none}
-details.flowsw[open]>summary{background:var(--fill-2);color:var(--text-1)}
+details:is(.flowsw,.moresw){margin:var(--sp-2) 0 0}
+details:is(.flowsw,.moresw)>summary{display:inline-flex;align-items:center;list-style:none;cursor:pointer;font-size:var(--fs-xs);color:var(--text-2);border:1px solid var(--line-1);border-radius:var(--r-l);padding:0 .7em;min-height:24px}
+details:is(.flowsw,.moresw)>summary::-webkit-details-marker{display:none}
+details:is(.flowsw,.moresw)[open]>summary{background:var(--fill-2);color:var(--text-1)}
 @media (pointer:coarse){
-details.flowsw>summary{min-height:var(--ctl)}
+details:is(.flowsw,.moresw)>summary{min-height:var(--ctl)}
+}
+/* 폰의 봇 화면(2026-12-17): 묶음마다 최근 10줄만 펴 두고 나머지는 「나머지 N줄」로 편다. 넓은 화면은 지금처럼 다 펴고 스위치를 숨긴다.
+   작업 흐름을 펴는 위 규칙(#changes 때문에 무겁다)보다 앞서야 해서 !important 다 */
+details.moresw{display:none}
+@media (max-width:767px){
+details.moresw{display:block}
+details.bot:not(:has(details.moresw[open])) :is(li.f-old,h3.old){display:none!important}
 }
 /* 틀 항목 표(/types/items): 칸이 곧 입력이다. 테두리는 가리키거나 고칠 때만 보인다. 폰에서는 줄 하나가 카드 하나 */
 .tview form{margin-bottom:var(--sp-2)}

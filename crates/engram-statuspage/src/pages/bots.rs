@@ -106,6 +106,15 @@ pub(super) fn flow_switch(actor: &Value, folded: usize) -> R<String> {
     })
 }
 
+/// 폰에서 묶음마다 최근 줄만 펴 두고 나머지를 펴는 스위치. `flow_switch` 와 같은 빈 details 다. 넓은 화면에서는 CSS 가 숨긴다.
+pub(super) fn more_switch(actor: &Value, old: usize) -> R<String> {
+    Ok(if old == 0 {
+        String::new()
+    } else {
+        format!(r#"<details id="m-{}" class="moresw"><summary>나머지 {old}줄</summary></details>"#, e(s_of(actor)?))
+    })
+}
+
 /// 하루치 「봇이 한 일」. 날짜를 고르고 그날 봇마다 한 일을 본다. `groups` 는 봇별 줄이고, 묶음의 `more` 는 가져오지 않은 줄 수다.
 pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work: &Value) -> R<String> {
     let list = items(groups)?;
@@ -131,10 +140,11 @@ pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work
         let more = int_get(g, "more", 0)?;
         let cut = if more > 0 { format!(r#"<p class="m">더 있는 {more}건은 가져오지 않았어요</p>"#) } else { String::new() };
         blocks += &format!(
-            r#"<details id="a-{name}" class="bot" open><summary>{}</summary>{}{}{cut}<p class="m"><a href="/bots/{}">{name} 최근 7일 보기</a></p></details>"#,
+            r#"<details id="a-{name}" class="bot" open><summary>{}</summary>{}{}{}{cut}<p class="m"><a href="/bots/{}">{name} 최근 7일 보기</a></p></details>"#,
             e(&head),
             flow_switch(actor, f.folded)?,
             f.html,
+            more_switch(actor, f.old)?,
             e(&crate::v::quote(s_of(actor)?, ""))
         );
     }
@@ -190,7 +200,7 @@ pub fn bots_page(groups: &Value, owner: &Value, one: bool, work: &Value) -> R<St
             cli::hm(last)?
         );
         let drawn = feed::feed(rows, owner, true, None)?;
-        let (flow, lines) = (flow_switch(actor, drawn.folded)?, drawn.html);
+        let (flow, lines) = (flow_switch(actor, drawn.folded)?, drawn.html + &more_switch(actor, drawn.old)?);
         blocks += &format!(
             r#"<details id="a-{}" class="bot"{}><summary>{}</summary>{flow}{lines}{rest}</details>"#,
             e(s_of(actor)?),

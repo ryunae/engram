@@ -328,6 +328,8 @@ pub(super) struct Feed {
     pub lines: usize,
     /// 접어 둔 줄(시작·놓음) 수.
     pub folded: usize,
+    /// 폰에서 「나머지 N줄」 뒤로 가는 줄 수. 접어 둔 줄은 뺀다.
+    pub old: usize,
     /// 한 일마다 몇 줄인지. 접어 둔 줄은 뺀다. 차례는 눈에 띄어야 할 것부터다.
     pub tally: Vec<(&'static str, usize)>,
 }
@@ -335,6 +337,9 @@ pub(super) struct Feed {
 /// 봇 하나의 줄들. `heads` 면 날짜마다 소제목을 단다. 하루만 보는 화면은 달지 않는다.
 /// `mixed` 는 여러 봇과 사용자의 줄이 섞이는 목록(프로젝트의 변경 기록)이 그 프로젝트 이름을 넘기는 자리다.
 /// 줄마다 한 사람의 이름표를 딱지로 달고, 그 프로젝트 이름 딱지는 뺀다(그 화면이 이미 그 프로젝트다).
+/// 폰의 봇 화면이 묶음마다 먼저 펴 두는 줄 수(2026-12-17 사용자 결정). 그 뒤 줄은 `f-old` 표시를 달고 CSS 가 접는다.
+pub(super) const RECENT: usize = 10;
+
 pub(super) fn feed(rows: &[Value], owner: &Value, heads: bool, mixed: Option<&str>) -> R<Feed> {
     let home = homes(rows)?;
     let docs: HashMap<String, &Value> = rows
@@ -396,21 +401,30 @@ pub(super) fn feed(rows: &[Value], owner: &Value, heads: bool, mixed: Option<&st
         lines.push(line);
     }
     let folded = lines.iter().filter(|l| l.act.0 == "f-flow").count();
+    // 보이는 줄 RECENT 개 다음부터가 옛 줄이다. 그 사이에 낀 접어 둔 줄도 같이 옛 줄이 된다
+    let cut = lines.iter().enumerate().filter(|(_, l)| l.act.0 != "f-flow").nth(RECENT).map_or(lines.len(), |(i, _)| i);
+    let old = lines[cut..].iter().filter(|l| l.act.0 != "f-flow").count();
     let mut out = String::new();
     let mut from = 0;
     while from < lines.len() {
         let to = from + lines[from..].iter().take_while(|l| l.day == lines[from].day).count();
         let day = &lines[from..to];
-        let quiet = if day.iter().all(|l| l.act.0 == "f-flow") { r#" class="flow""# } else { "" };
+        let quiet = match (day.iter().all(|l| l.act.0 == "f-flow"), from >= cut) {
+            (true, true) => r#" class="flow old""#,
+            (true, false) => r#" class="flow""#,
+            (false, true) => r#" class="old""#,
+            (false, false) => "",
+        };
         if heads {
             out += &format!("<h3{quiet}>{}</h3>", e(&day_label(&day[0].day)?));
         }
         out += r#"<ul class="feed">"#;
-        for l in day {
+        for (i, l) in day.iter().enumerate() {
+            let aged = if from + i >= cut { " f-old" } else { "" };
             let subs: String = l.subs.iter().map(|(name, html)| format!(r#"<span class="sub"><b>{name}</b>{html}</span>"#)).collect();
             let refs = if l.refs.is_empty() { String::new() } else { format!(r#"<span class="ref">{}</span>"#, e(&l.refs)) };
             out += &format!(
-                r#"<li class="{}"><span class="tm">{}</span><span class="act">{}</span><span class="what">{}</span><span class="meta">{}{refs}</span>{subs}</li>"#,
+                r#"<li class="{}{aged}"><span class="tm">{}</span><span class="act">{}</span><span class="what">{}</span><span class="meta">{}{refs}</span>{subs}</li>"#,
                 l.act.0,
                 e(&l.time),
                 l.act.1,
@@ -426,7 +440,7 @@ pub(super) fn feed(rows: &[Value], owner: &Value, heads: bool, mixed: Option<&st
         .map(|a| (a.1, lines.iter().filter(|l| l.act.1 == a.1).count()))
         .filter(|t| t.1 > 0)
         .collect();
-    Ok(Feed { html: out, lines: lines.len(), folded, tally })
+    Ok(Feed { html: out, lines: lines.len(), folded, old, tally })
 }
 
 #[cfg(test)]
@@ -619,5 +633,29 @@ mod tests {
         assert!(got.starts_with("[[#843]] 이어서 ") && got.matches("[[").count() == 1, "{got}");
         assert_eq!(plain_head("[[#12a]] [[#]]").matches("[[").count(), 0, "번호가 아니면 위키링크처럼 벗긴다");
         assert_eq!(linked(&plain_head("- [[#843]] 이어서")), r#"<a href="/item/843">#843</a> 이어서"#);
+    }
+
+    /// 보이는 줄 열 개 다음부터 옛 줄이다. 그 뒤에 낀 접어 둔 줄과, 옛 줄뿐인 날의 소제목도 같이 접힌다.
+    #[test]
+    fn lines_after_the_recent_ten_are_marked_old() {
+        let row = |n: usize, day: u8, flow: bool| {
+            let what = if flow {
+                r#""type":"item","action":"claim","kind":"task","title":"일","id":9,"version":2,"#
+            } else {
+                r#""type":"document","text":"글","#
+            };
+            format!(r#"{{{what}"document_id":{n},"actor":"mybot","said_by":"bot","received_at":"2026-10-{day}T07:00:00+09:00"}}"#)
+        };
+        let mut text: Vec<String> = (1..=11).map(|n| row(n, 29, false)).collect();
+        text.push(row(12, 28, false));
+        let f = feed(&rows(&format!("[{}]", text.join(","))), &Value::str("user"), true, None).unwrap();
+        assert_eq!((f.lines, f.old), (12, 2));
+        assert_eq!(f.html.matches(r#"<li class="f-raw">"#).count(), RECENT);
+        assert_eq!(f.html.matches(r#"<li class="f-raw f-old">"#).count(), 2);
+        assert_eq!(f.html.matches(r#"<h3 class="old">"#).count(), 1, "옛 줄뿐인 날");
+        let few: Vec<String> = (1..=10).map(|n| row(n, 29, false)).collect();
+        let f = feed(&rows(&format!("[{}]", few.join(","))), &Value::str("user"), true, None).unwrap();
+        assert_eq!(f.old, 0);
+        assert!(!f.html.contains("old"));
     }
 }
