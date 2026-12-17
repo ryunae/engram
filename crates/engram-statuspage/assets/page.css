@@ -792,9 +792,9 @@ a.lane{align-items:center;padding:.5em 0;border-top:1px solid var(--line-2);colo
 .maptile small{min-height:1.4em;font-size:var(--fs-xs);color:var(--text-2)}
 .mapbad{font-weight:400;font-size:var(--fs-xs);color:var(--danger)}
 .mapbar{width:100%;height:4px;border-radius:var(--r-pill)}
-.mapbar .t{fill:var(--fill-2)}
-.mapbar .d{fill:var(--text-3)}
-.mapbar .o{fill:var(--action)}
+/* 끝난 만큼 진하게 채운다. 남은 일은 바탕과 같은 흐린 색이라 막힘 조각의 자리만 잡아 준다 */
+.mapbar .t,.mapbar .o{fill:var(--fill-2)}
+.mapbar .d{fill:var(--action)}
 .mapbar .x{fill:var(--danger)}
 /* 같은 막대를 분류 목록 줄과 프로젝트 머리에도 쓴다(2026-12-04). 목록에서는 줄 끝 글자 앞에 짧게, 머리에서는 한 줄로 길게 */
 .badge .mapbar{flex:none;width:96px;margin-right:.6em}
@@ -821,8 +821,8 @@ a.lane{align-items:center;padding:.5em 0;border-top:1px solid var(--line-2);colo
 .rvdays rect.z{fill:var(--fill-3)}
 .rvdays p{display:grid;grid-template-columns:repeat(7,1fr);margin:var(--sp-1) 0 0;font-size:var(--fs-xs);color:var(--text-2);text-align:center;white-space:nowrap}
 .rvdays p b{font-weight:500;color:var(--text-1);font-variant-numeric:tabular-nums}
-.mapkey::before{content:"";display:inline-block;width:10px;height:4px;margin-right:.4em;border-radius:var(--r-pill);vertical-align:middle;background:var(--text-3)}
-.mapkey.o::before{background:var(--action)}
+.mapkey::before{content:"";display:inline-block;width:10px;height:4px;margin-right:.4em;border-radius:var(--r-pill);vertical-align:middle;background:var(--action)}
+.mapkey.o::before{background:var(--fill-2)}
 .mapkey.x::before{background:var(--danger)}
 .devlegend{display:flex;flex-wrap:wrap;gap:var(--sp-3);margin:.6em 0 0;font-size:var(--fs-xs)}
 .lfree{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-3);margin-top:.8em;padding-top:.6em;border-top:1px solid var(--line-2);font-size:var(--fs-s)}
