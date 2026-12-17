@@ -408,7 +408,12 @@ pub fn render_work_start(d: &Value) -> R<String> {
     if !notes.is_empty() {
         lines.push("알아 둘 것 (engram-cli get <id>):".to_owned());
         for n in notes.iter().take(NOTE_LINES) {
-            lines.push(format!("- #{} {}", text(n, "id")?, one_line(at(n, "title")?, 100)));
+            // 고친 지 하루가 넘으면 「· N일 전」. 옛 서버는 days 를 주지 않는다
+            let age = match get_or(n, "days")? {
+                Value::Int(d) if d.parse::<i64>().is_ok_and(|d| d > 0) => format!(" · {d}일 전"),
+                _ => String::new(),
+            };
+            lines.push(format!("- #{} {}{age}", text(n, "id")?, one_line(at(n, "title")?, 100)));
         }
     }
     Ok(lines.join("\n"))
