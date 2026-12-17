@@ -1,6 +1,6 @@
 //! 저장소 `bin/engram-merge` 를 가짜 원격(맨 저장소)·가짜 명령(gh, cargo, sleep)·가짜 `bin/engram-check` 로 돌린다.
 //! GitHub 머지 모습이 옛 바탕이면 PR 을 다시 읽게 하고 기다렸다 다시 보는지(상한을 넘으면 지금처럼 2 로 멈추는지, 충돌이면 바로 멈추는지),
-//! 시험 단계에서 실패한 시험만 한 번 다시 돌리고 그 사실을 상태 설명에 남기는지, 또 실패하면 멈추는지 본다.
+//! 시험 단계에서 실패한 시험만 한 번 다시 돌리고 그 사실을 상태 설명과 flaky.tsv(30일 요약 줄)에 남기는지, 또 실패하면 멈추는지 본다.
 //! GitHub 머지 모습이 옛 바탕이면 여기서 직접 합쳐 검사하는지, 진짜 충돌이면 멈추는지, 머지된 커밋이 검사한 모습과 다르면 상태를 failure 로 바꾸는지 본다.
 //! 같은 내용(머지한 모습의 트리)이 통과한 적이 있으면 검사를 다시 돌리지 않고, 내용이 다르거나 껐거나 흔들린 통과면 다시 도는지 본다.
 //! 검사 빌드 캐시(target/merge)에 남은 .o 만 치우고(증분 캐시는 bin/engram-check 몫), 그 밖(심볼릭 링크로 이어진 곳 포함)은 건드리지 않는지 본다.
@@ -302,10 +302,45 @@ fn log_is_kept_under_target_not_tmp() {
     assert_eq!(r.rc, 0, "{}", r.err);
     let logs = r.tmp.path().join("repo/target/merge-logs");
     let kept: Vec<_> = fs::read_dir(&logs).unwrap_or_else(|e| panic!("{}: {e}", logs.display())).flatten().map(|e| e.path()).collect();
-    let log = kept.iter().find(|p| p.extension().is_none_or(|x| x != "failed")).expect("기록 파일");
-    assert!(log.file_name().unwrap().to_str().unwrap().starts_with("engram-merge-1."), "{log:?}");
+    let log = kept
+        .iter()
+        .find(|p| p.file_name().unwrap().to_str().unwrap().starts_with("engram-merge-1.") && p.extension().is_none_or(|x| x != "failed"))
+        .expect("기록 파일");
     assert!(fs::read_to_string(log).unwrap().contains("다시 돌려 통과한 시험"), "{log:?}");
     assert!(kept.iter().any(|p| p.extension().is_some_and(|x| x == "failed")), "실패 목록도 함께 남는다: {kept:?}");
+}
+
+/// 다시 돌려 통과한 시험은 flaky.tsv 에 쌓이고, 30일 지우기에 걸리지 않으며, 검사 끝에 30일 요약 한 줄이 나온다.
+#[test]
+fn flaky_tests_pile_up_and_are_summed_for_30_days() {
+    let row = "-p engram-statuspage --test browser_x\tflaky_0";
+    let r = merge_with(Base::Fresh, Check::Flaky { n: 2, rerun_ok: true }, |_, repo| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let path = repo.join("target/merge-logs/flaky.tsv");
+        // 30일 안 두 번, 31일 전 한 번(세지 않는다)
+        let old = now - 31 * 86400;
+        let body = format!("{now}\td\t7\t{row}\n{now}\td\t8\t{row}\n{old}\td\t6\t{row}\n");
+        file(&path);
+        fs::write(&path, body).unwrap();
+        age(&path);
+    });
+    assert_eq!(r.rc, 0, "{}", r.err);
+    let kept = fs::read_to_string(r.tmp.join("repo/target/merge-logs/flaky.tsv")).expect("오래된 기록도 지우지 않는다");
+    let rows: Vec<&str> = kept.lines().collect();
+    assert_eq!(rows.len(), 5, "{kept}");
+    assert!(
+        rows[3].ends_with(&format!("\t1\t{row}")) && rows[4].ends_with("\t1\t-p engram-statuspage --test browser_x\tflaky_1"),
+        "{kept}"
+    );
+    assert!(r.err.contains("30일 흔들림: 시험 2개, 2번 넘은 것 1개: -p engram-statuspage --test browser_x flaky_0(3번)"), "{}", r.err);
+}
+
+/// 다시 돌려도 실패한 시험은 흔들림이 아니라 쌓지 않는다.
+#[test]
+fn test_failing_twice_is_not_counted_flaky() {
+    let r = merge(Base::Fresh, Check::Flaky { n: 1, rerun_ok: false });
+    assert_eq!(r.rc, 1, "{}", r.err);
+    assert!(!r.tmp.join("repo/target/merge-logs/flaky.tsv").exists());
 }
 
 #[test]
