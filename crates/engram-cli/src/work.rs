@@ -107,6 +107,9 @@ fn work_items(a: &Ns, head: IndexMap<String, Value>, list: Value) -> Result<Step
     Ok(Steps::Call("POST", "/work/add".to_owned(), Some(encode(body))))
 }
 
+/// `work add` 의 본문 틀 칸(인자 이름, 본문에 쓰는 이름)
+const FRAME: [(&str, &str); 4] = [("goal", "목표"), ("done_when", "끝났다는 기준"), ("avoid", "하지 말 것"), ("out", "결과는 어디")];
+
 fn put_if(m: &mut IndexMap<String, Value>, k: &'static str, a: &Ns, from: &str) {
     if a.on(from) {
         m.insert(k.to_owned(), a.get(from).clone());
@@ -156,7 +159,17 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
         }
         "work add" => {
             let mut item = dict([("title", a.get("title").clone())]);
-            put_if(&mut item, "body", a, "body");
+            // 일 본문 틀(2026-12-17): 목표, 끝났다는 기준, 하지 말 것, 결과는 어디. 준 칸만 본문 맨 위에 한 줄씩 두고 --body 를 그 아래에 잇는다
+            let frame: Vec<String> = FRAME
+                .iter()
+                .filter_map(|(k, label)| a.str(k).filter(|v| !v.trim().is_empty()).map(|v| format!("{label}: {}", v.trim())))
+                .collect();
+            let rest = a.str("body").filter(|b| !b.trim().is_empty());
+            if !frame.is_empty() {
+                item.insert("body".to_owned(), Value::Str(frame.into_iter().chain(rest.map(str::to_owned)).collect::<Vec<_>>().join("\n")));
+            } else {
+                put_if(&mut item, "body", a, "body");
+            }
             put_if(&mut item, "for", a, "for_");
             put_if(&mut item, "after", a, "after");
             let head = dict([("project", a.get("project").clone()), ("repo", opt_str(repo_or_current(a)?)), ("ref", a.get("ref").clone())]);

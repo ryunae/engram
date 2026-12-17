@@ -56,6 +56,12 @@ disable-model-invocation: true
 ~/engram/current/engram-cli work add --actor mybot --title "로그인 화면 고치기" --project 시범 --repo owner/name --ref D-12
 ```
 
+다른 봇에게 맡기거나 결과물이 따로 남는 일은 본문 틀 칸을 채운다. `--goal`(목표), `--done-when`(끝났다는 기준), `--avoid`(하지 말 것), `--out`(결과는 어디: 파일·PR·노트). 준 칸만 본문 맨 위에 「목표: …」처럼 한 줄씩 들어가고 `--body`는 그 아래에 이어진다. 맡은 봇은 이 네 줄을 먼저 읽고, 끝났다는 기준을 채웠을 때 닫는다.
+
+```sh
+~/engram/current/engram-cli work add --actor mybot --title "X 조사" --for grok-build --goal "사례 10개" --done-when "문서에 사례와 링크" --avoid "코드 바꾸기" --out "docs/research/x.md"
+```
+
 개발 일은 `work add`로 만든다. 봇 일의 표시는 repo 또는 for(담당 봇 이름표)이다. 둘 중 하나가 있으면 개인 할 일 화면(대시보드, /tasks, today, 인박스)에서 빠진다. `capture`로 만든 일도 for를 달면 개인 화면에 안 섞인다. (서버가 봇의 capture 일에 프로젝트의 최근 저장소를 채워 주지만, 프로젝트에 저장소 기록이 없으면 못 채운다.)
 
 `--project`를 빼면 이 저장소의 일이 가장 최근에 쓴 프로젝트를 쓴다. 그것도 없으면 종료 코드 3이다. 프로젝트를 새로 만들지 말고 사용자에게 묻는다.
