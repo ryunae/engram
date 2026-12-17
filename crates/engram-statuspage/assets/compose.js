@@ -249,6 +249,7 @@ const chooseDoc=ta=>{if(!din){din=document.createElement("input");din.type="file
 // 새 글 칸(노트 남기기·작업일지·편집기)에는 「미리보기」 도 단다. 지금 적은 글을 /preview 로 보내 본문 화면과 같은 변환기로 그린 걸 보여 준다.
 // 글은 저장하지 않는다. 고치는 칸(form.iedit)은 칸을 벗어나면 저장되어 읽기 모양이 바로 그 미리보기라 「미리보기」 는 달지 않는다
 const PV="form.log,form.note,form.editor";
+const pvHtml=async text=>{try{const r=await fetch("/preview",{method:"POST",cache:"no-store",headers:{"X-Engram-Edit":"1","Content-Type":"application/json"},body:JSON.stringify({text})});return r.ok?(await r.json()).html:null}catch{return null}};
 document.addEventListener("focusin",e=>{const ta=e.target;if(!field(ta)||ta.bar?.isConnected)return;
  const f=ta.closest(PV),bar=document.createElement("span"),pb=document.createElement("button");bar.className="cbar";ta.bar=bar;
  pb.type="button";pb.className="picb";pb.textContent="그림";pb.setAttribute("aria-label","그림 넣기");
@@ -259,9 +260,7 @@ document.addEventListener("focusin",e=>{const ta=e.target;if(!field(ta)||ta.bar?
  const b=document.createElement("button"),v=document.createElement("div");b.type="button";b.className="pvb";b.textContent="미리보기";b.setAttribute("aria-pressed","false");
  v.className="pv md";v.hidden=true;v.tabIndex=-1;v.setAttribute("aria-label","미리보기");ta.after(v);v.after(bar);bar.append(b,pb,db);
  b.addEventListener("click",async()=>{if(!v.hidden){v.hidden=true;ta.hidden=false;b.textContent="미리보기";b.setAttribute("aria-pressed","false");return ta.focus()}
-  b.disabled=true;let html=null;
-  try{const r=await fetch("/preview",{method:"POST",cache:"no-store",headers:{"X-Engram-Edit":"1","Content-Type":"application/json"},body:JSON.stringify({text:ta.value})});html=r.ok?(await r.json()).html:null}catch{}
-  b.disabled=false;if(html==null)return void(b.textContent="미리볼 수 없어요 | 다시");
+  b.disabled=true;const html=await pvHtml(ta.value);b.disabled=false;if(html==null)return void(b.textContent="미리볼 수 없어요 | 다시");
   v.innerHTML=html||'<p class="m">쓴 글이 없어요</p>';ta.hidden=true;v.hidden=false;b.textContent="계속 쓰기";b.setAttribute("aria-pressed","true");v.focus()});
  f.addEventListener("submit",()=>{v.hidden=true;ta.hidden=false;b.textContent="미리보기";b.setAttribute("aria-pressed","false")})});
 // 터치 화면에서는 상자(13px) 둘레 44px 안을 눌러도 상자를 누른 것으로 본다. 링크나 단추가 아닌 자리를 눌렀을 때만이고, 가장 가까운 상자 하나를 누른다
@@ -541,10 +540,17 @@ const ntag=i=>{const box=nedOf(i).querySelector(".nts");for(const t of i.value.s
   b.setAttribute("aria-pressed","true")}i.value=""};
 const njump=(f,n)=>{const ta=f.querySelector("textarea"),h=nheads(ta.value)[n];if(!h)return;if(ta.hidden)f.querySelector(".pvb")?.click();if(narrow())ninfo(f,false);
  ta.focus({preventScroll:true});ta.setSelectionRange(h.o,h.o);const c=caret(ta,h.o);ta.scrollTop+=c.y-ta.getBoundingClientRect().top-c.lh};
+// 나란히(2026-12-17): 1440px 이상에서 「나란히」 를 켜면 글 칸 오른쪽에 미리보기가 늘 보이고, 쓰다 0.5초 쉬면 다시 그린다. 켠 것은 기기에 기억(nsplit). 좁아지면 바꿔 보기로 돌아간다
+const NSPLIT="nsplit",WIDE=matchMedia("(min-width:1440px)"),nsplitOn=()=>{try{return localStorage.getItem(NSPLIT)==="1"}catch{return false}};
+let nsn=0,nsq=0;
+const ndraw=async f=>{const n=++nsn,h=await pvHtml(f.querySelector("textarea").value);if(n===nsn&&f.classList.contains("split"))f.querySelector(".pv").innerHTML=h==null?'<p class="m">미리볼 수 없어요</p>':h||'<p class="m">쓴 글이 없어요</p>'};
+const nsplit=f=>{const on=WIDE.matches&&nsplitOn(),ta=f.querySelector("textarea"),v=f.querySelector(".pv"),b=f.querySelector(".pvb");if(!v)return;
+ f.querySelector(".nsp").setAttribute("aria-pressed",String(nsplitOn()));if(on===f.classList.contains("split"))return;f.classList.toggle("split",on);
+ ta.hidden=false;v.hidden=!on;if(b){b.textContent="미리보기";b.setAttribute("aria-pressed","false")}if(on)ndraw(f)};
 document.addEventListener("focusin",e=>{const f=field(e.target)&&nedOf(e.target),t=f&&f.querySelector(".ntools");if(t&&e.target.bar&&e.target.bar.parentNode!==t)t.append(e.target.bar)});
-document.addEventListener("input",e=>{const f=nedOf(e.target);if(f&&e.target.matches("textarea")){nsync(f);nsaved(f)}else if(f&&e.target.matches("[name=title]"))nsync(f)});
+document.addEventListener("input",e=>{const f=nedOf(e.target);if(f&&e.target.matches("textarea")){nsync(f);nsaved(f);if(f.classList.contains("split")){clearTimeout(nsq);nsq=setTimeout(()=>ndraw(f),500)}}else if(f&&e.target.matches("[name=title]"))nsync(f)});
 document.addEventListener("change",e=>{if(e.target?.matches?.("form.ned .ntag"))ntag(e.target)});
-document.addEventListener("click",e=>{const f=nedOf(e.target);if(!f)return;if(e.target.closest(".ninfo"))return ninfo(f);if(e.target.closest(".nshut"))return ninfo(f,false);
+document.addEventListener("click",e=>{const f=nedOf(e.target);if(!f)return;if(e.target.closest(".ninfo"))return ninfo(f);if(e.target.closest(".nsp")){try{localStorage.setItem(NSPLIT,nsplitOn()?"0":"1")}catch{}return nsplit(f)}if(e.target.closest(".nshut"))return ninfo(f,false);
  const b=e.target.closest(".ntoc button");if(b)njump(f,+b.dataset.n)});
 document.addEventListener("keydown",e=>{const f=nedOf(e.target)||(typeof document.querySelector==="function"&&e.target===document.body?document.querySelector("form.ned"):null);if(!f||e.isComposing)return;
  if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"){e.preventDefault();return ninfo(f)}
@@ -561,6 +567,8 @@ const clip=()=>{const p=new URLSearchParams(location.hash.slice(1));if(!["title"
 (()=>{const f=typeof document.querySelector==="function"&&document.querySelector("form.ned");if(!f)return;let on=true;try{on=localStorage.getItem(NSIDE)!=="0"}catch{}
  f.classList.toggle("shut",!on);f.querySelector(".ninfo").setAttribute("aria-expanded",String(nopen(f)));const ta=f.querySelector("textarea");
  ta.dispatchEvent(new Event("focusin",{bubbles:true}));nsync(f);
+ const sp=document.createElement("button");sp.type="button";sp.className="nsp";sp.textContent="나란히";sp.setAttribute("aria-label","글과 미리보기 나란히");f.querySelector(".ninfo").before(sp);
+ nsplit(f);WIDE.addEventListener?.("change",()=>nsplit(f));f.addEventListener("submit",()=>setTimeout(()=>{f.classList.remove("split");nsplit(f)}));
  // 담은 글은 쓰던 글 뒤에 잇고, input 으로 알려 기기 보관(edit.js)과 위 막대 제목이 따라오게 한다(# 을 지운 뒤 새로고침해도 남는다)
  const c=f.dataset.id?"":clip();if(c){const was=ta.value.replace(/\s+$/,"");ta.value=was?was+"\n\n"+c:c;ta.dispatchEvent(new Event("input",{bubbles:true}))}
 if(!coarse()){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}})();
