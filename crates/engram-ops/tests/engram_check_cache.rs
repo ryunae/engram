@@ -259,3 +259,63 @@ fn low_disk_warns_loudly_but_runs() {
     let r = check(&tmp, &[], &[]);
     assert!(!r.err.contains("디스크 남은 공간"), "0 이면 끈다: {}", r.err);
 }
+
+/// `줄` 줄짜리 Rust 파일을 두고 git 에 올린다(구조 줄은 `git ls-files` 를 센다)
+fn rs(repo: &Path, path: &str, lines: usize) {
+    put(&repo.join(path), &"x\n".repeat(lines));
+    let o = Command::new("git").args(["add", path]).current_dir(repo).env("GIT_CONFIG_GLOBAL", "/dev/null").output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+}
+
+fn structure_line(out: &str) -> &str {
+    out.lines().find(|l| l.contains("구조:")).unwrap_or("")
+}
+
+/// 지난번 통과한 검사와 견줘 3000줄 넘는 새 파일이나 화면 크레이트 몫이 2%p 넘게 오르면 구조 줄 앞에 「주의」를 붙인다.
+/// 멈추지 않고, 견줄 값은 통과한 검사만 바꾼다.
+#[test]
+fn structure_line_warns_when_it_grows_against_the_last_pass() {
+    let (tmp, repo) = repo();
+    rs(&repo, "crates/engram-statuspage/src/a.rs", 100);
+    rs(&repo, "crates/engram-core/src/b.rs", 900);
+
+    // 처음: 견줄 값이 없어 주의 없이 찍고, 통과했으니 값을 남긴다
+    let r = check(&tmp, &[], &[]);
+    assert_eq!(r.rc, 0, "{}", r.err);
+    assert_eq!(
+        structure_line(&r.out),
+        "engram-check: 구조: 줄 수 상위 5 engram-core/src/b.rs 900, engram-statuspage/src/a.rs 100 | 화면 크레이트 10%(100/1000줄)"
+    );
+    assert!(repo.join(".git/engram-check-structure").exists());
+
+    // 3000줄 넘는 새 파일. 몫은 그대로(코어 쪽만 늘어 오히려 내려감)
+    rs(&repo, "crates/engram-core/src/big.rs", 3001);
+    let r = check(&tmp, &[], &[]);
+    assert_eq!(r.rc, 0, "주의는 검사를 멈추지 않는다: {}", r.err);
+    assert!(structure_line(&r.out).starts_with("engram-check: 주의(3000줄 넘는 새 파일 crates/engram-core/src/big.rs) 구조:"), "{}", r.out);
+    assert!(last(&r.out).starts_with("engram-check: 모두 통과"), "{}", r.out);
+
+    // 통과한 값과 같으면 주의가 없다
+    let r = check(&tmp, &[], &[]);
+    assert!(structure_line(&r.out).starts_with("engram-check: 구조:"), "{}", r.out);
+
+    // 화면 크레이트 몫이 2%p 넘게 오름(100/4001 → 300/4201, 2.4% → 7.1%). 실패한 검사는 값을 바꾸지 않는다
+    rs(&repo, "crates/engram-statuspage/src/a.rs", 300);
+    let r = check(&tmp, &[], &[("FAIL", "1")]);
+    assert_ne!(r.rc, 0);
+    assert!(structure_line(&r.out).starts_with("engram-check: 주의(화면 크레이트 몫 +4.7%p) 구조:"), "{}", r.out);
+    let r = check(&tmp, &[], &[]);
+    assert_eq!(r.rc, 0, "{}", r.err);
+    assert!(
+        structure_line(&r.out).starts_with("engram-check: 주의(화면 크레이트 몫 +4.7%p) 구조:"),
+        "실패한 검사의 값과 견주지 않는다: {}",
+        r.out
+    );
+    let r = check(&tmp, &[], &[]);
+    assert!(structure_line(&r.out).starts_with("engram-check: 구조:"), "{}", r.out);
+
+    // 2%p 까지는 주의가 없다(300/4201=71‰ → 380/4281=88‰, +1.7%p)
+    rs(&repo, "crates/engram-statuspage/src/a.rs", 380);
+    let r = check(&tmp, &[], &[]);
+    assert!(structure_line(&r.out).starts_with("engram-check: 구조:"), "{}", r.out);
+}
