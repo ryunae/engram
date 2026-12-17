@@ -553,6 +553,27 @@ fn allowed(u: &[char]) -> bool {
     (ascii_scheme(u) || (has(u, 0, '/') && !has(u, 1, '/'))) && !u.iter().any(|&c| matches!(c, '\0'..=' ' | '\x7f' | '\\'))
 }
 
+/// 맨 주소(링크 글이 주소 그대로인 것)의 보이는 글. `https://`·`www.`·끝 `/` 를 떼고, 40자를 넘으면 뒤를 `...` 로 줄인다(사이트 이름은 다 보인다).
+/// 누르면 가는 곳(href)은 그대로다. 이 서버 안 주소(`/…`)는 줄이지 않는다.
+fn short_url(u: &[char]) -> String {
+    const MAX: usize = 40;
+    const DOTS: usize = 3;
+    if !ascii_scheme(u) {
+        return esc(u);
+    }
+    let mut s = &u[u.iter().position(|&c| c == ':').map_or(0, |i| i + 3)..];
+    if s.len() > 4 && text_of(&s[..4]).eq_ignore_ascii_case("www.") {
+        s = &s[4..];
+    }
+    s = s.strip_suffix(&['/']).unwrap_or(s);
+    if s.is_empty() {
+        return esc(u);
+    }
+    let host = s.iter().position(|&c| matches!(c, '/' | '?' | '#')).unwrap_or(s.len());
+    let keep = host.max(MAX - DOTS);
+    if s.len() > MAX && keep < s.len() { esc(&s[..keep]) + "..." } else { esc(s) }
+}
+
 fn anchor(url: &[char], text: &str) -> String {
     let rel = if has(url, 0, '/') { "" } else { " rel=\"noopener noreferrer\"" };
     format!("<a href=\"{}\"{rel}>{text}</a>", esc(url))
@@ -1090,7 +1111,7 @@ fn bare_html(t: &[char], from: usize, to: usize) -> String {
         cut -= 1;
     }
     let (link, rest) = url.split_at(cut);
-    (if allowed(link) { anchor(link, &esc(link)) } else { esc(link) }) + &esc(rest)
+    (if allowed(link) { anchor(link, &short_url(link)) } else { esc(link) }) + &esc(rest)
 }
 
 /// `![설명](/img/번호)` 꼴이 글자까지 맞을 때만 그림이다. 붙여 넣어 이 서버에 올린 것만 가리킨다(`/image`).
@@ -1126,11 +1147,12 @@ fn token_html(t: &[char], tok: Tok, from: usize, to: usize, wiki: Wiki<'_>) -> S
         Tok::Wiki { target, alias } => wiki_link(t, target, alias, wiki),
         Tok::Link { label, url } => {
             let u = &t[url.0..url.1];
-            if allowed(u) { anchor(u, &esc(&t[label.0..label.1])) } else { esc(&t[from..to]) }
+            let name = &t[label.0..label.1];
+            if allowed(u) { anchor(u, &if name == u { short_url(u) } else { esc(name) }) } else { esc(&t[from..to]) }
         }
         Tok::Auto((a, b)) => {
             let u = &t[a..b];
-            if allowed(u) { anchor(u, &esc(u)) } else { esc(&t[from..to]) }
+            if allowed(u) { anchor(u, &short_url(u)) } else { esc(&t[from..to]) }
         }
         Tok::Bare => bare_html(t, from, to),
         Tok::Strong(s) => wrap("strong", s),
@@ -2344,12 +2366,19 @@ mod tests {
         );
         assert_eq!(
             md("[글](http://a.b) [x](javascript:alert(1)) <http://c.d>"),
-            "<p><a href=\"http://a.b\" rel=\"noopener noreferrer\">글</a> [x](javascript:alert(1)) <a href=\"http://c.d\" rel=\"noopener noreferrer\">http://c.d</a></p>"
+            "<p><a href=\"http://a.b\" rel=\"noopener noreferrer\">글</a> [x](javascript:alert(1)) <a href=\"http://c.d\" rel=\"noopener noreferrer\">c.d</a></p>"
         );
-        assert_eq!(
-            md("http://a.b/c). 끝 a_b_c"),
-            "<p><a href=\"http://a.b/c\" rel=\"noopener noreferrer\">http://a.b/c</a>). 끝 a_b_c</p>"
-        );
+        assert_eq!(md("http://a.b/c). 끝 a_b_c"), "<p><a href=\"http://a.b/c\" rel=\"noopener noreferrer\">a.b/c</a>). 끝 a_b_c</p>");
+        // 맨 주소는 보이는 글만 줄인다. 이름을 단 링크는 그대로다
+        let web = |href: &str, text: &str| format!("<p><a href=\"{href}\" rel=\"noopener noreferrer\">{text}</a></p>");
+        assert_eq!(md("https://www.a.b/"), web("https://www.a.b/", "a.b"));
+        assert_eq!(md("[https://a.b/c](https://a.b/c)"), web("https://a.b/c", "a.b/c"));
+        assert_eq!(md("[https://a.b/c](https://x.y)"), web("https://x.y", "https://a.b/c"));
+        let long = format!("https://a.b/{}?q=1", "x".repeat(50));
+        assert_eq!(md(&long), web(&long, &format!("a.b/{}...", "x".repeat(33))));
+        let host = format!("https://{}.example/p", "a".repeat(50));
+        assert_eq!(md(&host), web(&host, &format!("{}.example...", "a".repeat(50))));
+        assert_eq!(md("https://"), "<p>https://</p>");
         assert_eq!(md("httpſ://a.b"), "<p>httpſ://a.b</p>");
         assert_eq!(md("xhttp://a.b"), "<p>xhttp://a.b</p>");
     }

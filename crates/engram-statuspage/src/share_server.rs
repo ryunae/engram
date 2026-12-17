@@ -140,6 +140,8 @@ fn body_html(body: &str, token: &str) -> String {
     let text = body.replace("/share-img/", "/img/");
     // 제목 id 는 노트 화면과 같다(주소 끝 #절로 그 자리에 간다)
     let html = mdhtml::render_doc(&text, None, false, false).0;
+    // 바깥 링크는 새 탭으로 연다(읽던 글이 남는다). 변환기는 바깥 주소에만 rel 을 달고, 글자 안의 따옴표는 바꿔 쓴다
+    let html = html.replace(" rel=\"noopener noreferrer\">", " target=\"_blank\" rel=\"noopener noreferrer\">");
     label_cells(&drop_local_links(&html.replace("<img src=\"/img/", &format!("<img src=\"/s/{token}/img/"))))
 }
 
@@ -260,7 +262,27 @@ fn page_html(view: &Value, token: &str) -> String {
         .map_or(String::new(), |h| format!("<div class=\"cover\">{h}</div>"));
     let lead = lead.map_or(String::new(), |l| body_html(l, token).replacen("<p>", "<p class=\"lead\">", 1));
     let say = if open_form(view) { say_html(get("fields"), token) } else { String::new() };
-    shell(title, &format!("{cover}<h1>{}</h1>{lead}{until}<article class=\"md\">{}</article>{say}", e(title), body_html(body, token)))
+    let text = |k: &str| match get(k) {
+        Some(Value::Str(s)) => Some(s.as_str()),
+        _ => None,
+    };
+    let end = end_html(text("edited_at"), text("expires_at"));
+    shell(title, &format!("{cover}<h1>{}</h1>{lead}<article class=\"md\">{}</article>{end}{say}", e(title), body_html(body, token)))
+}
+
+/// 글 끝의 작은 한 줄: 「12/17 06:40 고침 | 12/24까지 열림」. 고친 때는 이 사본이 뜬 노트 판이 저장된 때다(`share.view` 의 edited_at).
+/// 시각은 DB 가 준 글자(`2026-12-17T06:40:12+09:00`)에서 그대로 잘라 쓴다. 끝나는 해가 고친 해와 다르면 해도 적는다.
+fn end_html(edited: Option<&str>, expires: Option<&str>) -> String {
+    fn day(s: &str) -> Option<String> {
+        Some(format!("{}/{}", s.get(5..7)?.parse::<u8>().ok()?, s.get(8..10)?.parse::<u8>().ok()?))
+    }
+    let edited = edited.and_then(|s| Some((s, format!("{} {} 고침", day(s)?, s.get(11..16)?))));
+    let expires = expires.and_then(|s| {
+        let year = if edited.as_ref().is_some_and(|(e, _)| e.get(..4) == s.get(..4)) { String::new() } else { format!("{}/", s.get(..4)?) };
+        Some(format!("{year}{}까지 열림", day(s)?))
+    });
+    let parts: Vec<String> = edited.map(|(_, t)| t).into_iter().chain(expires).collect();
+    if parts.is_empty() { String::new() } else { format!("<p class=\"until end\">{}</p>", e(&parts.join(" | "))) }
 }
 
 /// 이 화면에 폼이 그려지는가. 받는 링크와 의견 칸을 켠 읽는 링크는 `share.view` 가 open 을 준다(마감 전이고 받을 줄이 남았을 때 참).
@@ -692,7 +714,7 @@ mod tests {
             assert!(html.contains(word), "{word}: {html}");
         }
         assert!(!html.contains("href=\"/"), "이 서버 안 주소 링크가 남으면 안 된다: {html}");
-        assert!(html.contains("<a href=\"https://a.b/c\" rel=\"noopener noreferrer\">바깥</a>"), "{html}");
+        assert!(html.contains("<a href=\"https://a.b/c\" target=\"_blank\" rel=\"noopener noreferrer\">바깥</a>"), "새 탭: {html}");
         // 글자로 적은 꺾쇠와 따옴표는 그대로 글자다
         let html = body_html("<script>alert(1)</script> \"<img src=\"/img/1\">\"", T);
         assert!(!html.contains("<script") && !html.contains("<img"), "{html}");
@@ -708,13 +730,21 @@ mod tests {
     #[test]
     fn page_shows_title_body_and_end() {
         let view =
-            engram_core::json::loads(r#"{"title": "<제목>", "body": "본문", "expires_at": "2026-12-14T12:00:00+09:00", "images": []}"#)
+            engram_core::json::loads(r#"{"title": "<제목>", "body": "본문", "edited_at": "2026-12-07T06:40:12.5+09:00", "expires_at": "2026-12-14T12:00:00+09:00", "images": []}"#)
                 .unwrap();
         let html = page_html(&view, T);
         assert!(html.contains("<title>&lt;제목&gt;</title>") && html.contains("<h1>&lt;제목&gt;</h1>"), "{html}");
-        assert!(html.contains("2026-12-14까지") && html.contains("<p>본문</p>") && html.contains("noindex"), "{html}");
+        assert!(html.contains("<p>본문</p>") && html.contains("noindex"), "{html}");
+        // 고친 때와 끝나는 날은 글 끝의 한 줄이다(제목 밑이 아니다)
+        assert!(html.contains("</article><p class=\"until end\">12/7 06:40 고침 | 12/14까지 열림</p>"), "{html}");
         let forever = engram_core::json::loads(r#"{"title": "t", "body": "", "expires_at": null}"#).unwrap();
-        assert!(!page_html(&forever, T).contains("까지"));
+        assert!(!page_html(&forever, T).contains("until"));
+        assert_eq!(end_html(Some("2026-12-17T06:40:00+09:00"), None), "<p class=\"until end\">12/17 06:40 고침</p>");
+        assert_eq!(
+            end_html(Some("2026-12-30T23:05:00+09:00"), Some("2027-01-06T00:00:00+09:00")),
+            "<p class=\"until end\">12/30 23:05 고침 | 2027/1/6까지 열림</p>"
+        );
+        assert_eq!(end_html(Some("이상한 값"), Some("x")), "");
     }
 
     #[test]
