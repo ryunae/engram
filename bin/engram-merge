@@ -175,12 +175,13 @@ find "$logs" -type f -name 'engram-merge-*' -mtime +30 -delete 2>/dev/null || :
 log=$(mktemp "$logs/engram-merge-$pr.$(date +%Y%m%d-%H%M%S).XXXXXX")
 # 다시 돌려 통과한 시험(흔들림)마다 한 줄: 초, 날짜, PR, cargo 인자, 시험 이름. 위 30일 지우기에 걸리지 않는 이름이라 쌓인다.
 # 검사 끝에 30일 안의 흔들림을 한 줄로 찍는다. 2번 넘게 흔들린 시험은 이름을 붙인다(사람이 보고 일로 연다).
+# 기록이 없거나 30일 안에 0건이어도 「30일 흔들림: 0개」를 찍는다. 이 장치가 돈 흔적이 머지 기록마다 남는다.
 flaky="$logs/flaky.tsv"
 flaky_summary() {
-  [ -f "$flaky" ] || return 0
-  awk -F'\t' -v min=$(( $(date +%s) - 30 * 86400 )) '$1 + 0 >= min { c[$4 " " $5]++ }
+  { [ ! -f "$flaky" ] || cat "$flaky"; } | awk -F'\t' -v min=$(( $(date +%s) - 30 * 86400 )) '$1 + 0 >= min { c[$4 " " $5]++ }
     END { for (k in c) { n++; if (c[k] > 2) { m++; s = s " " k "(" c[k] "번)" } }
-          printf "30일 흔들림: 시험 %d개, 2번 넘은 것 %d개%s\n", n, m, (m ? ":" s : "") }' "$flaky" | tee -a "$log"
+          if (n) printf "30일 흔들림: 시험 %d개, 2번 넘은 것 %d개%s\n", n, m, (m ? ":" s : "")
+          else print "30일 흔들림: 0개" }' | tee -a "$log"
 }
 cleanup() { flaky_summary || :; git worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"; drop_refs; }
 trap cleanup EXIT INT TERM
