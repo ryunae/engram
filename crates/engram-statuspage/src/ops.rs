@@ -48,6 +48,44 @@ pub fn prune_alarm(sd: &Path, now: i64) -> Option<&'static str> {
     (!ended && now - start > PRUNE_HUNG_MICROS).then_some("백업 정리가 끝나지 않음")
 }
 
+const HOUR_MICROS: i64 = 3600 * 1_000_000;
+const DAY_MICROS: i64 = 24 * HOUR_MICROS;
+
+/// 제때 도는지 보는 배치: (launchd 이름, 장애 출처, 예정 간격). 출처가 빈 것(복원 점검)은 결과 파일의 끝난 시각을 본다.
+/// pg-tests 는 화면에서 고를 수 있는 간격의 위 끝(`launchd::EVERY_MAX_MIN`)으로 잡는다. 백업은 「백업이 90분 넘게 없음」이 따로 본다.
+const WATCHED: &[(&str, &str, i64)] = &[
+    ("engram-agent-report", "agent-report", DAY_MICROS),
+    ("engram-agent-models", "agent-models", DAY_MICROS),
+    ("engram-audit-daily", "audit", DAY_MICROS),
+    ("engram-restore-check", "", DAY_MICROS),
+    ("engram-pg-tests", "pg-tests", crate::launchd::EVERY_MAX_MIN as i64 * 60 * 1_000_000),
+];
+
+/// 마지막 성공(`last-ok-<출처>`)이 예정 간격의 2배보다 오래된 배치마다 한 줄.
+/// 표식이 아예 없거나(옛 판·새 설치), 같은 출처 장애가 이미 떠 있거나, 꺼 둔 배치면 적지 않는다. `off` 는 오래된 것이 있을 때만 부른다.
+pub fn missed_alarms(sd: &Path, now: i64, restore_at: Option<i64>, open: &[&str], off: impl FnOnce() -> Vec<&'static str>) -> Vec<String> {
+    let late: Vec<_> = WATCHED
+        .iter()
+        .filter(|(_, src, every)| {
+            let at = if src.is_empty() { restore_at } else { mark_at(sd, &format!("last-ok-{src}")) };
+            at.is_some_and(|t| now - t > 2 * every) && !open.contains(src)
+        })
+        .collect();
+    if late.is_empty() {
+        return Vec::new();
+    }
+    let off = off();
+    late.into_iter()
+        .filter(|(job, _, _)| !off.contains(job))
+        .map(|&(job, _, every)| {
+            let title = crate::launchd::JOBS.iter().find(|j| j.name == job).map_or(job, |j| j.title);
+            let gap =
+                if every >= DAY_MICROS { format!("{}일", 2 * every / DAY_MICROS) } else { format!("{}시간", 2 * every / HOUR_MICROS) };
+            format!("{title} {gap} 넘게 안 돎")
+        })
+        .collect()
+}
+
 pub struct Ops {
     pub cfg: Arc<Cfg>,
     bin: PathBuf,
@@ -275,7 +313,8 @@ impl Ops {
             out.push("감시 ALERT".to_owned());
         }
         let all = incidents::read(&sd);
-        for x in incidents::open(&all) {
+        let open = incidents::open(&all);
+        for x in &open {
             out.push(format!("{} 장애", incidents::label(&x.source)));
         }
         let manifest = fs::read_to_string(sd.join(format!("last-dump-{}.json", self.db))).ok().and_then(|s| json::loads(&s).ok());
@@ -290,6 +329,11 @@ impl Ops {
             out.push(why);
         }
         let last = self.last_result();
+        let restore_at = get(&last, "finished_at_kst").ok().and_then(|v| s_of(v).ok()).and_then(parse_stamp).filter(|(_, aware)| *aware);
+        let sources: Vec<&str> = open.iter().map(|x| x.source.as_str()).collect();
+        out.extend(missed_alarms(&sd, date::now().micros, restore_at.map(|(t, _)| t.micros), &sources, || {
+            self.launchd.as_ref().map(|l| l.off()).unwrap_or_default()
+        }));
         if truthy(&last) && !get(&last, "ok").is_ok_and(truthy) {
             // 장부만 어긋났으면 그것을 적는다(복원 자체는 통과)
             let ledger_bad = get(&last, "ledger").and_then(restore::ledger_ok).is_ok_and(|ok| !ok);
@@ -373,5 +417,39 @@ mod tests {
         assert_eq!(prune_alarm(sd, now), Some("백업 정리가 끝나지 않음"), "끝 표식이 아예 없음");
         put("prune-last-start", "깨진 글\n");
         assert_eq!(prune_alarm(sd, now), None, "못 읽으면 적지 않는다");
+    }
+
+    #[test]
+    fn missed_batches_get_one_line_each() {
+        let tmp = engram_testkit::Tmp::new("missed-alarm");
+        let sd = tmp.path();
+        let at = |s: &str| parse_stamp(s).unwrap().0.micros;
+        let now = at("2026-12-18T12:00:00+09:00");
+        let put = |src: &str, stamp: &str| fs::write(sd.join(format!("last-ok-{src}")), format!("{stamp} rc=0\n")).unwrap();
+        let none = || -> Vec<&'static str> { panic!("오래된 것이 없으면 launchctl 을 부르지 않는다") };
+        let on = Vec::new;
+        assert!(missed_alarms(sd, now, None, &[], none).is_empty(), "표식이 없으면(옛 판) 적지 않는다");
+        put("agent-report", "2026-12-16T13:00:00+09:00");
+        put("pg-tests", "2026-12-18T10:30:00+09:00");
+        assert!(missed_alarms(sd, now, Some(at("2026-12-17T04:00:00+09:00")), &[], none).is_empty(), "47시간, 1시간 반");
+        put("agent-report", "2026-12-16T11:00:00+09:00");
+        put("agent-models", "2026-12-15T11:00:00+09:00");
+        put("audit", "깨진 글");
+        put("pg-tests", "2026-12-18T09:00:00+09:00");
+        assert_eq!(
+            missed_alarms(sd, now, Some(at("2026-12-16T04:00:00+09:00")), &[], on),
+            [
+                "하루 AI 리포트 2일 넘게 안 돎",
+                "AI 모델 목록 갱신 2일 넘게 안 돎",
+                "복원 점검 2일 넘게 안 돎",
+                "판 바뀐 뒤 DB 시험 2시간 넘게 안 돎"
+            ],
+            "못 읽는 표식(audit)은 적지 않는다"
+        );
+        assert_eq!(
+            missed_alarms(sd, now, None, &["agent-models"], || vec!["engram-pg-tests"]),
+            ["하루 AI 리포트 2일 넘게 안 돎"],
+            "장애가 이미 떠 있거나 꺼 둔 배치는 겹쳐 적지 않는다"
+        );
     }
 }

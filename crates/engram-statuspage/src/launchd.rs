@@ -319,6 +319,18 @@ impl Launchd {
         seen
     }
 
+    /// 꺼 둔 작업 이름: plist 가 안 깔렸거나 `launchctl` 에 꺼짐. `launchctl` 을 못 부르면 깔린 것은 켜진 것으로 본다.
+    pub fn off(&self) -> Vec<&'static str> {
+        let disabled = run("launchctl", &["print-disabled", &self.domain]).map(|r| r.1).unwrap_or_default();
+        JOBS.iter()
+            .filter(|j| {
+                let label = self.label(j);
+                !self.plist(&label).is_file() || disabled_in(&disabled, &label)
+            })
+            .map(|j| j.name)
+            .collect()
+    }
+
     /// 허용 목록 전부. 깔리지 않은 것도 줄로 남는다(설치 안 됨).
     pub fn read(&self) -> Vec<Seen> {
         let disabled = run("launchctl", &["print-disabled", &self.domain]).map(|r| r.1).unwrap_or_default();
