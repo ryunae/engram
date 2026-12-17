@@ -151,6 +151,14 @@ fn test_blocked_lines_say_hold_or_decision() {
         &body,
         r#"<li class="wrow"><span class="state blocked">막힘</span><span class="wt"><a href="/item/5">막힌 일</a> <span class="pj">시험 스튜디오</span></span><span class="wwhy" title="키 없음">키 없음</span></li>"#,
     );
+    // 사용자가 정할 것(결정 대기)이 맨 위다. 나머지 수는 스위치가 말하고, 폰에서는 CSS 가 그 스위치 뒤로 접는다
+    let at = |word: &str| body.find(word).unwrap_or_else(|| panic!("{word}"));
+    assert!(at("정할 일") < at("미룬 일") && at("미룬 일") < at("막힌 일"), "결정 대기 먼저, 나머지는 받은 순서");
+    assert_in(&body, r#"</li></ul><details id="m-check" class="moresw"><summary>그 밖 2</summary></details>"#);
+    // 결정 대기뿐이면 스위치가 없다
+    let only = json!({"now": [], "check": [row(4, "정할 일", "blocked", json!({"props": {"blocked_on": "규칙 둘", "kind": "decision"}}))]});
+    let site = Site::start(merge(work_routes(), routes([("/work/now", only), ("/activity?days=7&per_actor=30", json!([]))])));
+    assert_not_in(&site.get("/bots").1, "moresw");
 }
 
 /// 맨 위 두 묶음의 줄은 개발 보드 줄 모양이다: 상태 칩, 제목 링크, 제목 뒤 프로젝트 칩, 오른쪽 흐린 글(봇, 남은 시간), 아래 사유 한 줄(잘리므로 title 에 전체).
