@@ -53,6 +53,7 @@ pub fn open(entries: &[Entry]) -> Vec<&Entry> {
 pub fn label(source: &str) -> &str {
     match source {
         "pg-tests" => "판 바뀐 뒤 DB 시험",
+        "structure" => "구조 수치",
         "pg-watchdog" => "Postgres 감시",
         "backup" => "백업",
         "export" => "내보내기",

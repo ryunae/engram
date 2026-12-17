@@ -929,3 +929,34 @@ fn pr_without_new_migration_skips_renumber() {
     assert_eq!(r.rc, 0, "{}", r.err);
     assert!(!r.calls.contains("migration-renumber"), "마이그레이션을 더하지 않은 PR 은 도구를 돌리지 않는다: {}", r.calls);
 }
+
+/// 가짜 검사가 구조 줄 `line` 을 찍고 통과하게 바꾼다
+fn structure_check(repo: &Path, line: &str) {
+    put(&repo.join("bin/engram-check"), &format!("#!/bin/sh\necho '{line}'\necho 'engram-check: 모두 통과'\n"));
+}
+
+/// 구조 줄에 「주의」가 있으면 incidents.tsv 에 structure fail, 다음 깨끗한 머지에 ok 로 닫고, 열린 fail 이 없으면 ok 를 쓰지 않는다
+#[test]
+fn structure_warning_opens_and_clean_merge_closes_incident() {
+    let off = &[("ENGRAM_MERGE_REUSE_HOURS", "0")];
+    let warn = "engram-check: 주의(3000줄 넘는 새 파일 crates/x.rs) 구조: 줄 수 상위 5 x.rs 3100 | 화면 크레이트 30%(3/10줄)";
+    let clean = "engram-check: 구조: 줄 수 상위 5 x.rs 2900 | 화면 크레이트 30%(3/10줄)";
+    let tsv = |r: &Run| fs::read_to_string(r.tmp.join("engram/state/incidents.tsv")).unwrap_or_default();
+    let cols = |t: &str| t.lines().map(|l| l.split('\t').skip(1).take(3).collect::<Vec<_>>().join("|")).collect::<Vec<_>>();
+
+    let r = merge_with(Base::Fresh, Check::Pass, |_, repo| structure_check(repo, clean));
+    assert_eq!(r.rc, 0, "{}", r.err);
+    assert_eq!(tsv(&r), "", "열린 fail 이 없으면 ok 를 쓰지 않는다");
+
+    structure_check(&r.tmp.join("repo"), warn);
+    let r = again(r, off);
+    assert_eq!(r.rc, 0, "주의가 있어도 머지는 한다: {}", r.err);
+    assert_eq!(cols(&tsv(&r)), ["structure|fail|PR #1 머지에서 구조 수치 주의: 3000줄 넘는 새 파일 crates/x.rs"]);
+
+    structure_check(&r.tmp.join("repo"), clean);
+    let r = again(r, off);
+    let r = again(r, off);
+    assert_eq!(r.rc, 0, "{}", r.err);
+    let t = tsv(&r);
+    assert_eq!(cols(&t)[1..], ["structure|ok|PR #1 머지에서 구조 수치 주의 없음"], "ok 는 한 번만: {t}");
+}
