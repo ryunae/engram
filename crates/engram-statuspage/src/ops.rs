@@ -30,12 +30,30 @@ const PRUNE_IDLE_MICROS: i64 = 3 * 3600 * 1_000_000;
 const PRUNE_HUNG_MICROS: i64 = 30 * 60 * 1_000_000;
 /// 장애 띠는 화면을 그릴 때마다 불린다. 토큰 만료는 이 시간에 한 번만 DB 에 묻는다.
 const TOKEN_CACHE: Duration = Duration::from_secs(3600);
+/// 완전 삭제 스위치는 닫으면 띠에서 곧 빠져야 해서 짧게 기억한다.
+const PURGE_CACHE: Duration = Duration::from_secs(60);
+/// 완전 삭제 스위치가 열려 있으면 연 지 몇 초인지, 닫혔으면 빈 줄.
+/// 한계: 연 시각은 `kb.meta.updated_at` 이다. 지금은 스위치(`kb.set_purge_open`)만 이 값을 바꾼다
+/// (`set_read_only`·`bump_epoch` 는 운영에서 부르지 않음). 그런 곳이 생기면 `purge_opened_at` 칸을 따로 둔다
+#[cfg_attr(all(feature = "testing", not(test)), allow(dead_code))] // 시험 빌드는 DB 대신 파일을 읽는다
+const PURGE_SQL: &str = "select case when purge_open then extract(epoch from now() - updated_at)::bigint end from kb.meta";
 
 /// 표식 파일의 첫 낱말(시각). 없거나 못 읽으면 None.
 fn mark_at(sd: &Path, name: &str) -> Option<i64> {
     let text = fs::read_to_string(sd.join(name)).ok()?;
     let (t, aware) = parse_stamp(py::split(&text).first()?)?;
     aware.then_some(t.micros)
+}
+
+/// 완전 삭제 스위치가 열린 동안의 띠 글. 닫혔으면(None) 없다. 스위치는 저절로 닫지 않는다(#7639 결정).
+pub fn purge_alarm(open_secs: Option<i64>) -> Option<String> {
+    let s = open_secs?.max(0);
+    let ago = match s {
+        ..3600 => format!("{}분째", (s / 60).max(1)),
+        3600..172_800 => format!("{}시간째", s / 3600),
+        _ => format!("{}일째", s / 86_400),
+    };
+    Some(format!("완전 삭제 스위치 열림 {ago}"))
 }
 
 /// 백업 정리 표식(`prune-last-start`·`prune-last-end`)으로 본 문제. 표식이 아예 없으면(옛 판·새 설치) 적지 않는다.
@@ -62,6 +80,8 @@ pub struct Ops {
     running: AtomicBool,
     /// 곧 끊기는 토큰을 마지막으로 읽은 때와 값.
     tokens: Mutex<Option<(Instant, Vec<Soon>)>>,
+    /// 완전 삭제 스위치를 마지막으로 읽은 때와 연 지 몇 초인지.
+    purge: Mutex<Option<(Instant, Option<i64>)>>,
 }
 
 fn text_stop(stop: Stop) -> String {
@@ -119,6 +139,7 @@ impl Ops {
                 launchd: crate::launchd::Launchd::system(&cfg.state_dir()?),
                 running: AtomicBool::new(false),
                 tokens: Mutex::new(None),
+                purge: Mutex::new(None),
                 cfg: cfg.clone(),
             }))
         })()
@@ -176,6 +197,27 @@ impl Ops {
         }
         let got = tokens::soon(&self.token_list(), date::now().micros);
         *slot = Some((Instant::now(), got.clone()));
+        got
+    }
+
+    /// 완전 삭제 스위치가 열려 있으면 연 지 몇 초인지(`PURGE_CACHE` 동안 기억). DB 에 못 닿으면 None, 그 문제는 다른 줄이 알린다.
+    /// 시험에서는 DB 에 묻지 않고 `ENGRAM_TEST_PURGE` 가 가리키는 파일만 읽는다.
+    fn purge_open_secs(&self) -> Option<i64> {
+        let mut slot = self.purge.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, got)) = slot.as_ref()
+            && at.elapsed() < PURGE_CACHE
+        {
+            return *got;
+        }
+        #[cfg(feature = "testing")]
+        let text = std::env::var_os("ENGRAM_TEST_PURGE").and_then(|p| fs::read_to_string(p).ok());
+        #[cfg(not(feature = "testing"))]
+        let text = restore::run(&self.bin, "psql", &["-X", "-At", "-v", "ON_ERROR_STOP=1", "-d", &self.db, "-c", PURGE_SQL], 10)
+            .ok()
+            .filter(|r| r.0)
+            .map(|r| r.1);
+        let got = text.and_then(|s| s.trim().parse().ok());
+        *slot = Some((Instant::now(), got));
         got
     }
 
@@ -289,6 +331,9 @@ impl Ops {
         if let Some(why) = tokens::alarm(&self.tokens_soon(TOKEN_CACHE)) {
             out.push(why);
         }
+        if let Some(why) = purge_alarm(self.purge_open_secs()) {
+            out.push(why);
+        }
         let last = self.last_result();
         if truthy(&last) && !get(&last, "ok").is_ok_and(truthy) {
             // 장부만 어긋났으면 그것을 적는다(복원 자체는 통과)
@@ -326,6 +371,22 @@ mod tests {
     use engram_testkit::json;
 
     use super::*;
+
+    /// 마이그레이션한 `rt_` DB 에서 스위치가 열려 있으면 연 지 몇 초인지 나오고 띠 글이 된다. 닫으면 띠가 없다.
+    #[test]
+    fn open_purge_switch_shows_how_long_on_the_band() {
+        let db = engram_testkit::db::TestDb::migrated("purgeband");
+        let secs = || db.admin(PURGE_SQL).trim().parse::<i64>().ok();
+        db.admin("update kb.meta set purge_open = true, updated_at = now() - interval '3 hours 5 minutes'");
+        assert!(secs().is_some_and(|s| (11_100..11_200).contains(&s)));
+        assert_eq!(purge_alarm(secs()).as_deref(), Some("완전 삭제 스위치 열림 3시간째"));
+        db.admin("update kb.meta set purge_open = false");
+        assert_eq!(secs(), None);
+        assert_eq!(purge_alarm(secs()), None);
+        assert_eq!(purge_alarm(Some(5)).as_deref(), Some("완전 삭제 스위치 열림 1분째"));
+        assert_eq!(purge_alarm(Some(2_400)).as_deref(), Some("완전 삭제 스위치 열림 40분째"));
+        assert_eq!(purge_alarm(Some(3 * 86_400)).as_deref(), Some("완전 삭제 스위치 열림 3일째"));
+    }
 
     #[test]
     fn health_reads_503_bodies_and_tells_db_down_from_functions_down() {
