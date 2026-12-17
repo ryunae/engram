@@ -607,7 +607,13 @@ impl Asked {
         *who = Some(self.device()?);
         let ops = self.site.ops.clone();
         let owner = edits::owner(&ops.cfg.raw)?;
-        let call = |method: &str, path: &str, body: Value| -> R<Value> {
+        let call = |method: &str, path: &str, mut body: Value| -> R<Value> {
+            // 화면은 늘 전체 본문을 읽고 고친다. 긴 노트를 짧게 줄이는 사람의 저장이 API 에서 막히지 않게 밝힌다
+            if (method, path) == ("PUT", "/item")
+                && let Value::Dict(d) = &mut body
+            {
+                d.insert("whole_body".to_owned(), Value::Bool(true));
+            }
             let raw = (!matches!(body, Value::Null)).then(|| json::dumps(&body, true, false));
             ops.call(method, path, raw.as_deref().map(str::as_bytes))
         };

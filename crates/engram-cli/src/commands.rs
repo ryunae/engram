@@ -174,6 +174,7 @@ fn set_args(fields: &[&'static str]) -> Vec<Arg> {
     for f in fields.iter().chain(&SET_EXTRAS) {
         out.push(Arg::opt(flag_of(f)));
     }
+    out.push(Arg::flag("--whole-body").help("8000자 넘는 본문을 더 짧게 덮을 때: 모든 쪽(--part)을 읽고 고친 본문이면 붙인다"));
     out.push(Arg::opt("--said-by").choices(&["user", "bot"]).help("--text 가 사용자의 말이면 user(기본), 봇이 스스로 한 손질이면 bot"));
     out
 }
@@ -805,6 +806,9 @@ fn set_request(a: &Ns, project: bool) -> Result<Steps, Stop> {
     ]);
     given(&mut body, a, &SET_EXTRAS);
     given(&mut body, a, &["said_by"]);
+    if a.on("whole_body") {
+        body.insert("whole_body".to_owned(), Value::Bool(true));
+    }
     Ok(Steps::Call("PUT", "/item".to_owned(), Some(encode(body))))
 }
 
