@@ -1071,22 +1071,32 @@ fn date_li(day: Date, events: &[&Value], todo: usize, today: Date) -> R<String> 
         " ",
     );
     let circle = e(glyph("event")?.0);
-    let text = events
-        .iter()
-        .map(|ev| Ok(format!("{circle} {}{}{}", tm(&ev_lead(ev)?), es(ev, "title")?, e(&cli::span_tail(ev)?))))
-        .collect::<R<Vec<_>>>()?
-        .join(" ");
+    // 일정마다 한 줄. 「| 오늘」은 마지막 줄 끝에 붙인다
+    let mark = if day == today { " | 오늘" } else { "" };
+    let n_ev = events.len();
+    let mut text = String::new();
+    for (i, ev) in events.iter().enumerate() {
+        text += &format!(
+            r#"<span class="dln">{circle} {}{}{}{}</span>"#,
+            tm(&ev_lead(ev)?),
+            es(ev, "title")?,
+            e(&cli::span_tail(ev)?),
+            if i + 1 == n_ev { mark } else { "" }
+        );
+    }
+    if events.is_empty() {
+        text += mark;
+    }
     let attr = if cls.is_empty() { String::new() } else { format!(r#" class="{cls}""#) };
     let n = match todo {
         0 => String::new(),
         n => format!(r#"<span class="{}">할 일 {n}</span>"#, if n >= BUSY_DAY { "n many" } else { "n" }),
     };
     Ok(format!(
-        r#"<li{attr}><a href="{}"><span class="d">{}</span><span class="w">{}</span><span>{text}{}</span>{n}</a></li>"#,
+        r#"<li{attr}><a href="{}"><span class="d">{}</span><span class="w">{}</span><span>{text}</span>{n}</a></li>"#,
         e(&format!("/?view=day&at={day}")),
         day.d,
-        weekday_of(day),
-        if day == today { " | 오늘" } else { "" }
+        weekday_of(day)
     ))
 }
 

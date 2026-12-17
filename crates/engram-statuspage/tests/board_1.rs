@@ -2795,10 +2795,11 @@ fn views_test_month_dates_card() {
     assert_eq!(with_cls("today"), [29]);
     assert_eq!(rows.iter().filter(|r| !r.0.split_whitespace().any(|x| x == "blank")).map(|r| r.1).collect::<Vec<_>>(), [3, 29]);
     assert_eq!(rows[2].2, "토");
-    assert_eq!(rows[2].3, "○ 개천절");
+    assert_eq!(rows[2].3, r#"<span class="dln">○ 개천절</span>"#);
     assert_eq!(
-        rows[28].3, r#"○ 종일 휴가 ○ <span class="tm">15:00</span>치과 | 오늘</span><span class="n">할 일 1"#,
-        "날짜 줄 끝에 그날 남은 할 일 수"
+        rows[28].3,
+        r#"<span class="dln">○ 종일 휴가</span><span class="dln">○ <span class="tm">15:00</span>치과 | 오늘</span></span><span class="n">할 일 1"#,
+        "일정마다 한 줄, 날짜 줄 끝에 그날 남은 할 일 수"
     );
     has(&dates, r#"</ul><details id="blank-days"><summary>빈 날도 보기</summary></details>"#);
     let tasks = card_of(&main, "task");
@@ -3072,11 +3073,13 @@ fn views_test_phone_css() {
         ".tiles{grid-template-columns:repeat(auto-fit,minmax(6.75em,1fr))}",
         ".tile .sub:last-child{display:none}",
         ".grid,.daily,.week,.month{grid-template-columns:1fr}",
-        "ul.dates li.blank{display:none}",
-        ".card:has(#blank-days[open]) li.blank{display:grid}",
         PHONE_NAV,
     ] {
         has(phone, rule);
+    }
+    // 빈 날 줄은 넓은 화면에서도 숨긴다
+    for rule in ["ul.dates li.blank{display:none}", ".card:has(#blank-days[open]) li.blank{display:grid}", "ul.dates .dln{display:block}"] {
+        has(wide, rule);
     }
     has(wide, ".bar{position:sticky;top:0;");
     has(wide, ".grid.daily{display:grid;grid-template-columns:3fr 2fr}");
