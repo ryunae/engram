@@ -571,7 +571,7 @@ fn engram_prune() {
     // 하루치 conf·globals: 최신 14개씩만 남기고, 승인 전엔 안 지운다
     let make_daily = |c: &Case, n: u32| {
         for i in 0..n {
-            for (pre, ext) in [("conf", "tar"), ("globals", "sql")] {
+            for (pre, ext) in [("conf", "tar"), ("globals", "sql"), ("docs", "tar")] {
                 let name = format!("{pre}-202609{:02}.{ext}.age", i + 1);
                 fs::write(c.b.join(name), b"age-encryption.org/v1\nfake").unwrap();
             }
@@ -586,19 +586,21 @@ fn engram_prune() {
         rc == 0 && c.files() == before && out.contains("[승인 대기] 삭제 예정 conf-20260901.tar.age"),
         format!("{rc} {out}"),
     );
+    // 18일: 종류마다 4개씩 12파일이라 한 번 한도(LIMIT_PAIRS * 2) 안에서 다 지운다
     let c = Case::new(&root, "x-daily", hourly(10), true);
-    make_daily(&c, 20);
+    make_daily(&c, 18);
     let (rc, out) = c.run(&["--apply"]);
     let left = c.files();
     let daily_left = |pre: &str| left.iter().filter(|n| n.starts_with(pre)).count();
     t.check_d(
-        "X2 승인 뒤에는 conf·globals 를 최신 14개씩만 남기고 가장 오래된 것부터 지운다",
+        "X2 승인 뒤에는 conf·globals·docs 를 최신 14개씩만 남기고 가장 오래된 것부터 지운다",
         rc == 0
             && daily_left("conf-") == 14
             && daily_left("globals-") == 14
-            && !left.contains(&"conf-20260906.tar.age".to_owned())
-            && left.contains(&"conf-20260907.tar.age".to_owned())
-            && left.contains(&"globals-20260920.sql.age".to_owned())
+            && daily_left("docs-") == 14
+            && !left.contains(&"conf-20260904.tar.age".to_owned())
+            && left.contains(&"conf-20260905.tar.age".to_owned())
+            && left.contains(&"globals-20260918.sql.age".to_owned())
             && c.pairs_left().len() == 10,
         format!("{rc} {out}"),
     );
