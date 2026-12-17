@@ -253,7 +253,7 @@ fn project_li(r: &Value) -> R<String> {
             counts.push(format!("{} {}", cli::status_word(s).unwrap_or(s), str_of(n)));
         }
     }
-    // 캔버스 조감도와 같은 막대를 쓴다. 진한 쪽이 남은 일이다(예전에는 여기만 진한 쪽이 완료였다)
+    // 캔버스 조감도와 같은 막대를 쓴다. 진한 쪽이 완료다
     let (done, todo, blocked) = (int_get(r, "done", 0)?, int_get(r, "todo", 0)?, int_get(r, "blocked", 0)?);
     let share = if done + todo + blocked > 0 { share_bar(done, todo, blocked) } else { String::new() };
     let due = get(r, "due")?;
