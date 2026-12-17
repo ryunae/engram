@@ -22,8 +22,9 @@ const BUDGET_CHARS: usize = 20000;
 pub const KEYWORD_DOCS: usize = 40;
 const VECTOR_DOCS: usize = 20;
 /// 뜻 찾기 거리 하한. 코사인 거리(`<=>`, 0 같음 ~ 2 반대)가 이보다 먼 조각은 후보에서 뺀다.
-/// 없는 말·오타에 가까운 200개가 그대로 붙던 것을 막는다.
-const NEAR_MAX_DIST: f64 = 0.6;
+/// 없는 말·오타에 가까운 200개가 그대로 붙던 것을 막는다. 12/18 운영 노트로 잰 가장 가까운 조각 거리:
+/// 있는 말 20개 0.451~0.713, 없는 말·오타 10개 0.730~0.839. 그 사이에 둔다. 틈이 좁아 노트가 늘면 다시 잰다.
+const NEAR_MAX_DIST: f64 = 0.72;
 /// 리랭커에 넘기는 글의 길이. 낱말이 처음 나오는 곳의 `RANK_LEAD` 자 앞부터 자른다.
 const RANK_CHARS: usize = 600;
 const RANK_LEAD: usize = 150;
