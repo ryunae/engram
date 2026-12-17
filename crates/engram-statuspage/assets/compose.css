@@ -28,7 +28,7 @@ textarea[hidden]+.cbar,.pv:not([hidden])+.cbar>:is(.picb,.docb){display:none}
 .md .eq>math{grid-column:2}
 .md .eqn{grid-column:3;justify-self:end;padding-left:var(--sp-3);color:var(--text-2);font-variant-numeric:tabular-nums}
 .md .eqn.auto::before{counter-increment:eq;content:"(" counter(eq) ")"}
-.md img{max-width:100%;max-height:80vh;height:auto;vertical-align:middle;border-radius:var(--r-m)}
+.md img{max-width:100%;max-height:80vh;height:auto;object-fit:contain;vertical-align:middle;border-radius:var(--r-m)}
 .md :is(.in1,.in2,.in3,.in4,.in5,.in6){display:block;padding-left:1.25em}
 .md .in2{padding-left:2.5em}
 .md .in3{padding-left:3.75em}
