@@ -40,11 +40,11 @@ pub const CONTRACT: &str = r#"<!-- repo-docs:contract v1 -->
 
 <!-- /repo-docs:contract -->"#;
 
-pub const CONTRACT_PUBLIC: &str = r#"<!-- repo-docs:contract-public v1 -->
+pub const CONTRACT_PUBLIC: &str = r#"<!-- repo-docs:contract-public v2 -->
 
 ## 문서
 
-이 저장소에는 개발 문서를 커밋하지 않는다. `docs/`에 새 문서를 쓰지 말고, 작업을 맡긴 사람에게 어디에 남길지 묻는다.
+이 저장소에는 개발 문서를 커밋하지 않는다. 개발 문서는 `docs/`에 쓰고, `docs/`는 `.gitignore`에 둔다.
 
 <!-- /repo-docs:contract-public -->"#;
 

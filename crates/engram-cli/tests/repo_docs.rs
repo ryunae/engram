@@ -126,6 +126,28 @@ fn test_public_block_skips_doc_rules() {
 }
 
 #[test]
+fn test_public_block_says_write_docs_but_do_not_commit() {
+    assert!(rd::CONTRACT_PUBLIC.contains("`docs/`에 쓰고"));
+    assert!(rd::CONTRACT_PUBLIC.contains("커밋하지 않는다"));
+    assert!(!rd::CONTRACT_PUBLIC.contains("쓰지 말고"));
+}
+
+#[test]
+fn test_old_public_block_is_not_current_and_gets_replaced() {
+    let old = "<!-- repo-docs:contract-public v1 -->\n\n## 문서\n\n이 저장소에는 개발 문서를 커밋하지 않는다. `docs/`에 새 문서를 쓰지 말고, 작업을 맡긴 사람에게 어디에 남길지 묻는다.\n\n<!-- /repo-docs:contract-public -->";
+    let u = Unit::new();
+    u.write("AGENTS.md", old);
+    assert_eq!(u.problems(), ["계약 블록이 없거나 현재 판이 아니다"]);
+    assert_eq!(rd::put_block(&format!("앞\n\n{old}\n"), rd::CONTRACT_PUBLIC), format!("앞\n\n{}\n", rd::CONTRACT_PUBLIC));
+}
+
+#[test]
+fn test_this_repo_agents_has_current_block() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(rd::check(&Disk::new(&root), true).is_empty());
+}
+
+#[test]
 fn test_contract_only() {
     let u = Unit::new();
     u.rm("docs/architecture.md");
