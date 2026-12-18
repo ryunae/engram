@@ -15,11 +15,14 @@ fn num(d: &Value, k: &str) -> Option<i64> {
     }
 }
 
+/// 낡은 지식 노트 줄의 앞머리. 띠가 이 줄을 맨 앞에 보이면 시스템 화면의 그 목록(#stale)으로 바로 간다(D-7960).
+pub const STALE_LINE: &str = "30일 넘게 안 고친 지식 노트";
+
 /// 띠에 적을 줄. 답 모양이 다르면(옛 API) 아무것도 적지 않는다.
 pub fn alarms(d: &Value) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(n) = num(d, "old_knowledge").filter(|n| *n > 0) {
-        out.push(format!("30일 넘게 안 고친 지식 노트 {n}개"));
+        out.push(format!("{STALE_LINE} {n}개"));
     }
     let Ok(Value::List(rows)) = get(d, "rows") else { return out };
     // 긴 노트 덮어쓰기 거절(D-7701): 오늘 한 건이라도 있으면 띄운다. 거절된 저장은 글을 잃지 않았지만 쓴 쪽은 모를 수 있다

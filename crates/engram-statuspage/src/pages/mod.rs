@@ -250,12 +250,14 @@ pub fn alarm_strip(alarms: &[String]) -> String {
     let mut lines: Vec<&String> = alarms.iter().collect();
     lines.sort_by_key(|a| STEADY.iter().any(|s| a.starts_with(s)));
     let Some(first) = lines.first() else { return String::new() };
+    // 보이는 줄이 낡은 지식 노트면 그 목록으로 바로 간다(D-7960)
+    let href = if first.starts_with(crate::drift::STALE_LINE) { "/status#stale" } else { "/status" };
     if lines.len() == 1 {
-        return format!(r#"<a class="alarm" href="/status" role="status"><b>시스템 확인 필요</b><span>{}</span></a>"#, e(first));
+        return format!(r#"<a class="alarm" href="{href}" role="status"><b>시스템 확인 필요</b><span>{}</span></a>"#, e(first));
     }
     let all: Vec<&str> = lines.iter().map(|s| s.as_str()).collect();
     format!(
-        r#"<a class="alarm" href="/status" role="status" title="{}" aria-label="시스템 확인 필요: {}"><b>시스템 확인 필요</b><span>{} 외 {}건</span></a>"#,
+        r#"<a class="alarm" href="{href}" role="status" title="{}" aria-label="시스템 확인 필요: {}"><b>시스템 확인 필요</b><span>{} 외 {}건</span></a>"#,
         e(&all.join("\n")),
         e(&all.join(", ")),
         e(first),
@@ -895,13 +897,15 @@ mod tests {
         assert_eq!(
             alarm_strip(&lines),
             concat!(
-                r#"<a class="alarm" href="/status" role="status" title="30일 넘게 안 고친 지식 노트 4개"#,
+                r#"<a class="alarm" href="/status#stale" role="status" title="30일 넘게 안 고친 지식 노트 4개"#,
                 "\n&quot;따옴표&quot; 장애\n완전 삭제 스위치 열림 41일째",
                 r#"" aria-label="시스템 확인 필요: 30일 넘게 안 고친 지식 노트 4개, &quot;따옴표&quot; 장애, 완전 삭제 스위치 열림 41일째">"#,
                 r#"<b>시스템 확인 필요</b><span>30일 넘게 안 고친 지식 노트 4개 외 2건</span></a>"#
             ),
-            "늘 켜진 삭제 스위치 줄은 뒤로, 나머지는 받은 순서대로"
+            "늘 켜진 삭제 스위치 줄은 뒤로, 나머지는 받은 순서대로. 보이는 줄이 낡은 지식 노트면 그 목록으로 간다"
         );
+        let other = alarm_strip(&["백업 장애".to_owned(), "30일 넘게 안 고친 지식 노트 4개".to_owned()]);
+        assert!(other.starts_with(r#"<a class="alarm" href="/status" "#), "보이는 줄이 다른 것이면 시스템 화면 맨 위로 {other}");
     }
 
     #[test]

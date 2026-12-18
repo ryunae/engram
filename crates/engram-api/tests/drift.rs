@@ -49,7 +49,7 @@ fn drift() {
             "items": [{"kind": "note", "title": "저장소 없는 프로젝트의 옛 지식", "body": "글", "tags": ["지식"], "project": "다른 곳"}]}),
     );
     assert_eq!(st, 201, "{got}");
-    note("k-old", "낡은 지식", &["지식"], Some(old));
+    let stale = note("k-old", "낡은 지식", &["지식"], Some(old));
     note("k-new", "새 지식", &["지식"], None);
     let gone = note("k-gone", "버린 지식", &["지식"], Some(old));
     put(&gone, 1, json!({"status": "cancelled"}));
@@ -91,5 +91,34 @@ fn drift() {
         "D3 days 는 숫자, 30 까지",
         st30 == 200 && d30["rows"].as_array().map(Vec::len) == Some(30) && st_bad == 400,
         format!("{st30} {st_bad}"),
+    );
+
+    // 띠에서 누를 목록(D-7960): 센 것과 같은 노트, 번호·제목·판·마지막으로 고친 날
+    let list = d["old_notes"].as_array().cloned().unwrap_or_default();
+    c.check_d(
+        "D5 old_notes 는 센 노트 그대로 번호, 제목, 판, 마지막 날을 준다",
+        list.len() == 1
+            && list[0]["id"] == stale["id"]
+            && list[0]["title"] == "낡은 지식"
+            && list[0]["version"] == 1
+            && list[0]["last"] == "2026-01-10",
+        &d,
+    );
+    // 「아직 맞음」: 지금 제목 그대로를 보내 바뀌는 칸 없이 원문 한 줄만 남기는 저장(화면이 주인 토큰으로 보내는 것과 같은 모양).
+    // 빈 changes 는 거절되니 같은 값을 보낸다. 본문은 그대로, 판만 오르고 목록에서 빠진다
+    let (st, got) = api.put(
+        "/item",
+        &json!({"actor": "user", "id": stale["id"], "expected_version": 1, "changes": {"title": "낡은 지식"},
+            "source_key": "dashboard:ok-1", "said_by": "user", "text": "아직 맞음"}),
+    );
+    let (_, after) = api.get("/drift");
+    c.check_d(
+        "D6 아직 맞음 뒤에는 판만 하나 오르고 본문은 그대로, 낡은 수와 목록에서 빠진다",
+        st == 200
+            && got["item"]["version"] == 2
+            && got["item"]["body"] == "처음 글"
+            && after["old_knowledge"] == 0
+            && after["old_notes"] == json!([]),
+        format!("{got} {after}"),
     );
 }

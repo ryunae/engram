@@ -377,7 +377,7 @@ const[c,b]=await call("/edit",{op:"log",id:+id,request_id:f.rid,log:v});hold(f,0
 if(c===200){f.rid=null;t.value="";ddrop(dkey(t));await reload();if(!auto)q(document,`form.log[data-id="${id}"]`)?.querySelector("textarea").focus();return}
 if(b.error==="source_key_reused")f.rid=null;told(f,c,b)},
 review=async b=>{const li=b.closest("li[data-pid]"),card=b.closest(".card"),op=b.dataset.rv;if(li.busy)return;hold(li,1);
-const[s,r]=await call("/edit",{op,id:+li.dataset.pid,...(op==="keep"&&{request_id:hex()})});hold(li,0);
+const[s,r]=await call("/edit",{op,id:+li.dataset.pid,...((op==="keep"||op==="fresh")&&{request_id:hex()})});hold(li,0);
 if(s===200)return reload();told(card,s,r)},
 WD="일월화수목금토",ymd=s=>{const[y,m,d]=s.split("-").map(Number);return new Date(Date.UTC(y,m-1,d))},
 iso=t=>t.toISOString().slice(0,10),plus=(t,n)=>new Date(t.getTime()+n*864e5),

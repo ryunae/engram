@@ -67,6 +67,8 @@ pub const STATUS: [(&str, u16); 18] = [
 pub const JOURNAL: &str = "작업일지";
 pub const LINK_KIND: &str = "related";
 pub const REVIEW_NOTE: &str = "검토: 계속 진행";
+/// 「아직 맞음」 단추가 남기는 원문.
+pub const FRESH_NOTE: &str = "아직 맞음";
 pub const BODY_MAX: usize = 256 * 1024; // 노트 본문(NOTE_MAX 자, \uXXXX 로 적어도)이 들어갈 만큼. 손잡이가 읽는 최대(READ_MAX)와 같다
 pub const LOG_MAX: usize = 10000;
 /// 화면에서 고칠 수 있는 노트 본문의 글자 수. API 가 8천 자씩 쪽으로 나눠 주는 본문을 이어 붙여 고친다. 할 일·일정 본문과 작업일지는 LOG_MAX 다.
@@ -249,6 +251,16 @@ pub static OPS: &[Op] = &[
         call: keep,
         answer: capture_answer,
         kinds: &["project"],
+        ..BASE
+    },
+    // 시스템 화면 「낡은 지식 노트」 줄의 「아직 맞음」(D-7960). 바뀌는 칸 없이 원문 한 줄만 남겨 마지막 기록 시각을 새로 한다
+    Op {
+        name: "fresh",
+        needs: &["id", "request_id"],
+        fixed: &[("said", Lit::S(FRESH_NOTE))],
+        call: fresh,
+        kinds: &["note"],
+        prep: Some(for_fresh),
         ..BASE
     },
     Op { name: "hold", needs: &["id"], fixed: &[("stage", Lit::S("보류"))], kinds: &["project"], prep: Some(for_project), ..BASE },
