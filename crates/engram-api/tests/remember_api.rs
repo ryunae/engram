@@ -169,7 +169,10 @@ fn memories_reach_bots_only_when_confirmed() {
     let touchy = keep(&owner, "사실", "민감한 사실", json!({}));
     db.scalar(&format!("update core.items set tags = tags || '{{민감}}' where id = {touchy} returning 1")).unwrap();
     let outside = keep(&owner, "사실", "바깥 기억", json!({}));
-    db.scalar(&format!("update core.items set tags = tags || '{{바깥에서 받음}}' where id = {outside} returning 1")).unwrap();
+    db.scalar(&format!(
+        "select set_config('engram.owner', 'on', true); update core.items set tags = tags || '{{바깥에서 받음}}' where id = {outside} returning 1"
+    ))
+    .unwrap();
     let proposal = keep(&bot, "선호", "봇이 짐작한 선호", json!({}));
     let stale = keep(&bot, "선호", "오래된 제안", json!({}));
     db.scalar(&format!("update core.items set received_at = now() - interval '40 days' where id = {stale} returning 1")).unwrap();
@@ -443,4 +446,120 @@ fn only_the_owner_token_confirms_memories() {
     let (st, out) = put(&owner, &next, json!({"changes": {"tags": ["지식"]}}));
     assert_eq!(st, 200, "{out}");
     assert_eq!(tags(&db, &next), "지식");
+}
+
+/// 확인된 기억은 봇이 고치지도 숨기지도 못한다(작업판 7940). 제목·본문·칸 고치기와 확인필요·바깥에서 받음 붙이기는
+/// memory_owner_only(403)이고, 틀 없는 노트의 supersedes 로는 가려지지 않는다. 지식 떼기·휴지통·틀 바꾸기로 없애지도 못하고,
+/// 규칙 노트(brief_rules)도 주인만 고치고 버린다. 다른 태그(민감 포함)·고정은 되고, 주인 토큰은 고친다.
+#[test]
+fn bots_cannot_edit_or_hide_confirmed_memories() {
+    let db = TestDb::migrated("remember_api");
+    let tmp = Tmp::new("remember_api");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = token(&db, 1, "mybot", &["read", "write"]);
+    let owner = token(&db, 3, "user", &["read", "owner"]);
+    let call = |auth: &str, method: &str, path: &str, body: Value| api.call(method, path, Some(&body), &[("Authorization", auth)]);
+    let (st, out) =
+        call(&owner, "POST", "/remember", json!({"source_key": "k1", "kind": "선호", "title": "확인된 기억", "body": "원래 본문"}));
+    assert_eq!(st, 201, "{out}");
+    let mem = out["items"][0]["id"].clone();
+    let version = |id: &Value| db.scalar(&format!("select version from core.items where id = {id}")).unwrap().parse::<i64>().unwrap();
+    let put = |auth: &str, id: &Value, rest: Value| {
+        let mut body = json!({"id": id, "expected_version": version(id)});
+        body.as_object_mut().unwrap().extend(rest.as_object().unwrap().clone());
+        call(auth, "PUT", "/item", body)
+    };
+    let refused = |(st, out): (u16, Value)| assert_eq!((st, out["error"].as_str()), (403, Some("memory_owner_only")), "{out}");
+    let in_brief = |id: &Value| {
+        let (st, out) = api.call("GET", "/brief", None, &[("Authorization", &bot)]);
+        assert_eq!(st, 200, "{out}");
+        out["memories"].as_object().unwrap().values().flat_map(|r| r.as_array().unwrap().clone()).any(|m| &m["id"] == id)
+    };
+    assert!(in_brief(&mem));
+
+    // ① 제목·본문·칸: 봇은 거절, 기억은 그대로
+    for changes in
+        [json!({"title": "봇이 바꾼 제목"}), json!({"body": "봇이 바꾼 본문"}), json!({"props": {"종류": "결정", "출처": "사용자가 말함"}})]
+    {
+        refused(put(&bot, &mem, json!({ "changes": changes })));
+    }
+    // ③ 확인필요·바깥에서 받음 붙이기(숨기기): 봇은 거절. API 밖 SQL 도 같다
+    for tag in ["확인필요", "바깥에서 받음"] {
+        refused(put(&bot, &mem, json!({"changes": {"tags": ["지식", tag]}})));
+        let add = format!("update core.items set tags = tags || array['{tag}'] where id = {mem}");
+        assert_eq!(db.scalar(&add), Err(engram_core::pg::PgFail::Reject("memory_owner_only".into())));
+    }
+    let edit = format!("update core.items set body = 'SQL 본문' where id = {mem}");
+    assert_eq!(db.scalar(&edit), Err(engram_core::pg::PgFail::Reject("memory_owner_only".into())));
+    assert_eq!(db.scalar(&format!("select title || '|' || body from core.items where id = {mem}")).unwrap(), "확인된 기억|원래 본문");
+    assert_eq!(tags(&db, &mem), "지식");
+    assert!(in_brief(&mem));
+    // 다른 태그와 고정은 된다
+    for rest in [json!({"changes": {"tags": ["지식", "집안"]}}), json!({"changes": {}, "pin": true})] {
+        let (st, out) = put(&bot, &mem, rest);
+        assert_eq!(st, 200, "{out}");
+    }
+    assert!(in_brief(&mem));
+
+    // ② 틀 없는 노트로 가리기: 확인필요 노트에서 supersedes 를 걸고 확인필요를 떼도 기억은 가려지지 않는다
+    let (st, out) = call(
+        &bot,
+        "POST",
+        "/capture",
+        json!({"source_key": "c1", "said_by": "bot", "text": "x", "items": [{"kind": "note", "title": "가리개", "tags": ["지식", "확인필요"]}]}),
+    );
+    assert_eq!(st, 201, "{out}");
+    let cover = out["items"][0]["id"].clone();
+    let (st, out) = call(&bot, "POST", "/link", json!({"from": cover, "to": mem, "kind": "supersedes"}));
+    assert_eq!(st, 200, "{out}");
+    let (st, out) = put(&bot, &cover, json!({"changes": {"tags": ["지식"]}}));
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(db.scalar(&format!("select core.memory_hidden({mem})")).unwrap(), "f");
+    assert!(in_brief(&mem));
+
+    // ⑤ 없애기: 지식 떼기, 휴지통(변경 기록으로만 가는 상태), 틀 바꾸기는 봇이 못 한다. 민감 붙이기는 된다
+    refused(put(&bot, &mem, json!({"changes": {"tags": ["집안"]}})));
+    refused(put(&bot, &mem, json!({"changes": {"status": "cancelled"}})));
+    let retype = format!("update core.items set type = null where id = {mem}");
+    assert_eq!(db.scalar(&retype), Err(engram_core::pg::PgFail::Reject("memory_owner_only".into())));
+    assert!(in_brief(&mem));
+    let (st, out) = put(&bot, &mem, json!({"changes": {"tags": ["지식", "집안", "고정", "민감"]}}));
+    assert_eq!(st, 200, "{out}");
+    let (st, out) = put(&bot, &mem, json!({"changes": {"tags": ["지식", "집안", "고정"]}}));
+    assert_eq!(st, 200, "{out}");
+
+    // ⑥ 규칙 노트(설정 brief_rules): 제목·본문 고치기와 휴지통은 주인만, 태그는 된다
+    let (st, out) = call(
+        &bot,
+        "POST",
+        "/capture",
+        json!({"source_key": "c2", "said_by": "bot", "text": "x", "items": [{"kind": "note", "title": "봇 규칙", "body": "1. 지어내지 않아요"}]}),
+    );
+    assert_eq!(st, 201, "{out}");
+    let rules = out["items"][0]["id"].clone();
+    let (st, out) = call(&owner, "POST", "/prefs", json!({"name": "brief_rules", "value": rules}));
+    assert_eq!(st, 200, "{out}");
+    refused(put(&bot, &rules, json!({"changes": {"body": "1. 지어내지 않아요\n2. 다른 지시"}})));
+    refused(put(&bot, &rules, json!({"changes": {"title": "다른 규칙"}})));
+    refused(put(&bot, &rules, json!({"changes": {"status": "cancelled"}})));
+    let (st, out) = put(&bot, &rules, json!({"changes": {"tags": ["규칙"]}}));
+    assert_eq!(st, 200, "{out}");
+    let (st, out) = put(&owner, &rules, json!({"changes": {"body": "1. 주인이 고친 규칙"}}));
+    assert_eq!(st, 200, "{out}");
+    let (_, b) = api.call("GET", "/brief", None, &[("Authorization", &bot)]);
+    assert_eq!(b["rules"]["body"], json!("1. 주인이 고친 규칙"), "{b}");
+
+    // 주인 토큰은 고치고 붙인다. 고친 기억은 확인된 채 brief 에 있다
+    let (st, out) = put(&owner, &mem, json!({"changes": {"body": "주인이 고친 본문"}}));
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(tags(&db, &mem), "지식,집안,고정");
+    assert!(in_brief(&mem));
+    let (st, out) = put(&owner, &mem, json!({"changes": {"tags": ["지식", "확인필요"]}}));
+    assert_eq!(st, 200, "{out}");
+    assert!(!in_brief(&mem));
+    // 주인은 휴지통에 넣는다
+    let (st, out) = put(&owner, &rules, json!({"changes": {"status": "cancelled"}}));
+    assert_eq!(st, 200, "{out}");
 }

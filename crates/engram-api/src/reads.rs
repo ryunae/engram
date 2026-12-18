@@ -398,8 +398,8 @@ impl App {
         Ok(out)
     }
 
-    /// remote 범위의 `/item`. 가린 항목(`core.area_hidden`: 가릴 태그가 자신·프로젝트·영역·큰 영역에 붙은 것), 휴지통(cancelled)의
-    /// 노트와 일정, 없는 번호, 지운 번호는 모두 본문 없는 같은 not_found 다. 지운 기록(purged)도 붙이지 않는다.
+    /// remote 범위의 `/item`. 가린 항목(`core.area_hidden`: 가릴 태그가 자신·프로젝트·영역·큰 영역에 붙은 것), 숨긴 기억
+    /// (`core.memory_hidden`: 확인 안 된 제안 등), 휴지통(cancelled)의 노트와 일정, 없는 번호, 지운 번호는 모두 본문 없는 같은 not_found 다. 지운 기록(purged)도 붙이지 않는다.
     /// 가린 항목을 뺐으니 `areas` 에 가린 영역은 없다. `with` 에 붙은 가린 항목(가린 영역 포함)은 뺀다.
     pub async fn item_remote(&self, q: &Q) -> R {
         let (item_id, part) = (need_id(q)?, need_part(q)?);
@@ -409,7 +409,8 @@ impl App {
             .scalar(&format!(
                 "select jsonb_set(x, '{{with}}', (select coalesce(jsonb_agg(w.v order by w.n), '[]') \
                    from jsonb_array_elements(x -> 'with') with ordinality w(v, n) where not core.area_hidden((w.v ->> 'id')::bigint, {hide}))) \
-                   from core.item({item_id}) x where x is not null and not core.area_hidden({item_id}, {hide})"
+                   from core.item({item_id}) x where x is not null and not core.area_hidden({item_id}, {hide}) \
+                   and not core.memory_hidden({item_id})"
             ))
             .await?;
         if out.is_empty() {

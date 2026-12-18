@@ -17,10 +17,14 @@ fn hex(b: &[u8]) -> String {
 
 /// 원문 토큰을 만들어 DB 에 넣고 `Authorization` 값을 돌려준다.
 fn make(db: &TestDb, n: u8, scopes: &[&str]) -> String {
+    make_for(db, n, "mybot", scopes)
+}
+
+fn make_for(db: &TestDb, n: u8, actor: &str, scopes: &[&str]) -> String {
     let raw = format!("egt_{}", hex(&[n; 32]));
     let sha = hex(&Sha256::digest(raw.as_bytes()));
     let arr = scopes.iter().map(|x| format!("'{x}'")).collect::<Vec<_>>().join(",");
-    db.scalar(&format!("select auth.token_new('mybot', array[{arr}]::text[], 30, '시험', '{sha}', 'user')")).unwrap();
+    db.scalar(&format!("select auth.token_new('{actor}', array[{arr}]::text[], 30, '시험', '{sha}', 'user')")).unwrap();
     format!("Bearer {raw}")
 }
 
@@ -68,6 +72,11 @@ fn remote_scope_reads_only_what_is_not_hidden() {
     assert_eq!(st, 200, "{out}");
     let log = leave("r6", "qxlog 일한 기록", json!([{"kind": "note", "title": "작업 기록", "tags": ["작업일지"]}]))[0];
     let hidden_log = leave("r7", "qxlog 숨길 기록", json!([{"kind": "note", "title": "숨긴 기록", "tags": ["작업일지", "민감"]}]))[0];
+    // 확인 안 된 기억 제안(core.memory_hidden): 바깥 문은 번호로도 못 연다
+    let (st, out) =
+        api.post("/remember", &json!({"actor": "mybot", "source_key": "r8", "kind": "사실", "title": "봇 제안", "body": "qxprop"}));
+    assert_eq!(st, 201, "{out}");
+    let proposal = out["items"][0]["id"].as_i64().unwrap();
 
     // 이 경로들은 안 열린다(열리는 다섯 가운데 /agenda·/todos 는 아래 시험이 본다)
     let scope = (403, json!({"error": "token_scope"}));
@@ -132,10 +141,10 @@ fn remote_scope_reads_only_what_is_not_hidden() {
         ("1".into(), "0".into(), "2".into(), "1".into())
     );
 
-    // /item: 민감, 휴지통 노트, 지운 번호, 없는 번호는 글자까지 같은 not_found 다. 지운 기록도 안 붙는다
+    // /item: 민감, 기억 제안, 휴지통 노트, 지운 번호, 없는 번호는 글자까지 같은 not_found 다. 지운 기록도 안 붙는다
     let missing = (404, json!({"error": "not_found"}));
     for who in [&remote, &mixed] {
-        for id in [hidden, pair[0], binned, gone, hidden_log, 999_999] {
+        for id in [hidden, proposal, pair[0], binned, gone, hidden_log, 999_999] {
             assert_eq!(get(who, &format!("/item?id={id}")), missing, "{id}");
         }
         for id in [open, pair[1], log] {
@@ -143,7 +152,7 @@ fn remote_scope_reads_only_what_is_not_hidden() {
             assert_eq!((st, item["id"].as_i64()), (200, Some(id)));
         }
     }
-    for id in [hidden, binned, hidden_log] {
+    for id in [hidden, proposal, binned, hidden_log] {
         assert_eq!(get(&read, &format!("/item?id={id}")).0, 200, "{id}");
     }
     assert!(get(&read, &format!("/item?id={gone}")).1.get("purged").is_some());
@@ -681,9 +690,13 @@ fn brief_by_caller() {
     assert_eq!(rules_of(&brief(Some(&read)))["id"], json!(shut_rules));
     assert_eq!(rules_of(&brief(Some(&remote))), Value::Null);
 
-    // 휴지통에 넣은 규칙 노트는 누구에게도 없다
-    let (st, out) =
-        api.put("/item", &json!({"actor": "mybot", "id": shut_rules, "expected_version": 1, "changes": {"status": "cancelled"}}));
+    // 휴지통에 넣은 규칙 노트는 누구에게도 없다. 규칙 노트를 버리는 것은 주인 토큰만이다(core.memory_confirm)
+    let trash = json!({"id": shut_rules, "expected_version": 1, "changes": {"status": "cancelled"}});
+    let writer = make(&db, 4, &["read", "write"]);
+    let (st, out) = api.call("PUT", "/item", Some(&trash), &[("Authorization", &writer)]);
+    assert_eq!((st, out["error"].as_str()), (403, Some("memory_owner_only")), "{out}");
+    let owner = make_for(&db, 3, "user", &["read", "owner"]);
+    let (st, out) = api.call("PUT", "/item", Some(&trash), &[("Authorization", &owner)]);
     assert_eq!(st, 200, "{out}");
     assert_eq!(rules_of(&brief(Some(&read))), Value::Null);
 }
