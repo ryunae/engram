@@ -426,7 +426,7 @@ impl Ops {
         if let Some(why) = prune_alarm(&sd, date::now().micros) {
             out.push(why.to_owned());
         }
-        out.extend(crate::notes_days::alarms(&sd, &date::now_kst().date.iso()));
+        out.extend(crate::draw_days::alarms(&sd, &date::now_kst().date.iso()));
         if let Some(why) = tokens::alarm(&self.tokens_soon(TOKEN_CACHE)) {
             out.push(why);
         }

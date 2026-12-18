@@ -41,6 +41,20 @@ fn details_without_id(main: &str) -> usize {
 // ======== Board ========
 
 #[test]
+fn board_test_today_board_draws_are_counted_one_line_a_day() {
+    let w = Web::start(board());
+    std::fs::create_dir_all(w.opens().parent().unwrap()).unwrap();
+    // 오늘 대시보드를 그릴 때마다 그날 줄(날짜, 그린 수, 0.5초 넘은 수, 0)을 고친다. 다른 날·주간은 세지 않는다
+    w.get("/");
+    w.get("/");
+    w.get(&format!("/?view=week&at={AT}"));
+    w.get(&format!("/?at={AT}"));
+    let line = w.board_days();
+    let f: Vec<&str> = line.trim_end().split('\t').collect();
+    assert!(line.lines().count() == 1 && f.len() == 4 && f[1] == "2" && f[3] == "0", "{line:?}");
+}
+
+#[test]
 fn board_test_board_tiles_and_pills() {
     let w = Web::start(board());
     let (code, body) = w.get("/");
