@@ -1,4 +1,4 @@
-//! `bin/engram-dump.sh` 의 Drive 복사와 정리(D1~D9b).
+//! `bin/engram-dump.sh` 의 Drive 복사와 정리(D1~D9b), 문서 묶음(D10), 시작 안내 한 장(D11).
 //! 저장소 `bin/engram-dump.sh` 를 가짜 HOME·임시 age 키·시험 DB(`rt_dumpfix_*`)로만 돌린다.
 //! 스크립트가 부르는 가짜 HOME 의 `engram/current/engram-prune` 자리에 이 크레이트의 Rust `engram-prune` 을 링크로 둔다.
 //! 실제 backups·state·logs·키·Drive·knowledge DB 는 안 건드린다.
@@ -344,4 +344,58 @@ fn engram_dump_drive() {
         format!("rc={rc} inc={} tail={:?}", docs_inc(), tail(&new, 2)),
     );
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o600)).unwrap();
+
+    // D11 시작 안내(brief) 한 장. current/engram-cli 자리에 범위 줄만 바꿔 찍는 가짜를 둔다(remote 거르기 자체는 API 시험 몫)
+    fs::write(
+        w.ops("current/engram-cli"),
+        "#!/bin/sh\n[ \"$*\" = \"brief --actor bot-x\" ] || exit 2\n[ -z \"$ENGRAM_TOKEN\" ] || exit 3\n\
+         printf '자료 한 줄\\n## 시작 안내\\n- 이름표 bot-x | 범위 %s\\n## 영역 없음\\n' \"$FAKE_SCOPE\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(w.ops("current/engram-cli"), fs::Permissions::from_mode(0o755)).unwrap();
+    let brief = w.home.join("drive/bot/brief.txt");
+    let brief_s = s(&brief);
+    let brief_inc = || {
+        fs::read_to_string(w.ops("state/incidents.tsv"))
+            .unwrap_or_default()
+            .lines()
+            .rev()
+            .find_map(|l| l.split('\t').collect::<Vec<_>>().get(1..3).filter(|c| c[0] == "brief-export").map(|c| c[1].to_owned()))
+            .unwrap_or_default()
+    };
+    let (rc, new, _, _) = w.run(&[("ENGRAM_BRIEF_FILE", &brief_s)]);
+    t.check_d(
+        "D11 이름표가 없으면 BRIEF ERROR 한 줄과 brief-export fail, 덤프 rc 0, 파일 없음",
+        rc == 0 && new.iter().any(|x| x.ends_with("BRIEF ERROR ENGRAM_BRIEF_ACTOR 없음")) && !brief.exists() && brief_inc() == "fail",
+        format!("rc={rc} tail={:?}", tail(&new, 2)),
+    );
+    let (rc, new, _, _) = w.run(&[("ENGRAM_BRIEF_FILE", &brief_s), ("ENGRAM_BRIEF_ACTOR", "bot-x"), ("FAKE_SCOPE", "read, work")]);
+    t.check_d(
+        "D11b remote 가 아닌 범위로 읽히면 쓰지 않는다(가린 영역이 섞일 수 있다)",
+        rc == 0
+            && new.iter().any(|x| x.ends_with("BRIEF ERROR remote 범위 토큰이 아니라 안 씀"))
+            && !brief.exists()
+            && brief_inc() == "fail",
+        format!("rc={rc} tail={:?}", tail(&new, 2)),
+    );
+    fs::create_dir_all(brief.parent().unwrap()).unwrap();
+    fs::write(&brief, "어제 것").unwrap();
+    let remote =
+        [("ENGRAM_BRIEF_FILE", brief_s.as_str()), ("ENGRAM_BRIEF_ACTOR", "bot-x"), ("FAKE_SCOPE", "remote"), ("ENGRAM_TOKEN", "egt_other")];
+    let (rc, new, _, _) = w.run(&remote);
+    let got = fs::read_to_string(&brief).unwrap_or_default();
+    t.check_d(
+        "D11c remote 로 읽히면 그 파일을 덮어쓰고 BRIEF OK, brief-export ok. 환경 변수 토큰은 빼고 이름표 토큰으로 읽는다. 임시 파일·.part 없음, 백업 폴더에 안 섞임",
+        rc == 0
+            && new.iter().any(|x| x.contains("BRIEF OK bytes="))
+            && got.contains("- 이름표 bot-x | 범위 remote")
+            && !got.contains("어제 것")
+            && brief_inc() == "ok"
+            && !names(&w.ops("state")).iter().any(|n| n.starts_with(".brief-"))
+            && names(brief.parent().unwrap()) == ["brief.txt"]
+            && !names(&drive).iter().any(|n| n.contains("brief")),
+        format!("rc={rc} got={got:?} tail={:?}", tail(&new, 2)),
+    );
+    let (rc, new, _, _) = w.run(&remote);
+    t.check_d("D11d 같은 날 두 번째는 다시 쓰지 않는다", rc == 0 && !new.iter().any(|x| x.contains("BRIEF")), format!("rc={rc}"));
 }
