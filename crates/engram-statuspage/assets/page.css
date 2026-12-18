@@ -1653,3 +1653,18 @@ main>.sheet:has(.taglist),main>.sheet.cols{max-width:none}
 .sheet.cols ul.log>li{break-inside:avoid}
 .sheet.cols>form.note{max-width:var(--entry-w)}
 }
+/* 기억 화면(/memory). 제안 줄은 앞에 고르기 칸, 확인된 줄은 그 자리를 비운다. 거르기·단추 줄은 좁으면 접혀 내려간다 */
+.mem .mfil,.mem .mbulk,.mem .mtools,.mem .macts{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center}
+.mem .mfil label{display:inline-flex;gap:6px;align-items:center;font-size:var(--fs-s);color:var(--text-2)}
+.mem .mfil select{max-width:12rem}
+.mem .mfil button{min-height:var(--ctl-l)}
+.mem .badge.warn{color:var(--warn);background:var(--warn-bg);border-radius:var(--r-s);padding:0 .4em;margin-left:4px;font-weight:500}
+.mem .mbulk .said,.mem .mtools .said,.mem .macts .said{flex:1 1 100%;margin:0}
+.mem .mcopy textarea{width:100%;box-sizing:border-box;font-family:ui-monospace,Menlo,monospace;font-size:var(--fs-s)}
+.mem ul.log>li.mem{grid-template-columns:var(--ctl) minmax(0,1fr);align-items:start;padding-block:var(--sp-2)}
+.mem ul.log>li.mem>.mw{grid-column:2;min-width:0;display:flex;flex-direction:column;gap:4px}
+.mem input.mpick{width:20px;height:20px;margin:2px auto 0;justify-self:center}
+.mem .mw p{margin:0;overflow-wrap:anywhere}
+.mem .mb{white-space:pre-line;color:var(--text-1)}
+.mem .macts a{display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m);font-size:var(--fs-s);color:var(--text-1);text-decoration:none}
+@media (pointer:coarse),(max-width:1199px){.mem input.mpick{width:24px;height:24px}.mem ul.log>li.mem{grid-template-columns:44px minmax(0,1fr)}}

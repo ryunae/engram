@@ -1109,6 +1109,12 @@ impl App {
         self.sj("select core.days()").await
     }
 
+    /// 기억 화면의 목록(`core.memory_list`): 제안 먼저, 줄마다 틀 칸·남긴 쪽·영역·대체 연결·비슷한 기억. 주인 화면 전용이라 바깥 문에는 없다.
+    pub async fn memories(&self, q: &Q) -> R {
+        let limit = need_limit(q, 500, 1000, "limit")?;
+        self.sj(&format!("select core.memory_list({limit})")).await
+    }
+
     pub async fn triage(&self, q: &Q) -> R {
         // 확인 목록. 기억 제안을 고르려면 틀 칸(props·type), 남긴 봇(by), 영역(areas)이 든다
         let limit = need_limit(q, 5, 200, "limit")?;

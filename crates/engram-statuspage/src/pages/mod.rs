@@ -14,6 +14,7 @@ mod ledger;
 mod lists;
 #[cfg(feature = "manuscript")]
 mod manuscript;
+mod memory;
 mod note_embed;
 mod notes;
 mod project;
@@ -52,6 +53,7 @@ pub use ledger::*;
 pub use lists::*;
 #[cfg(feature = "manuscript")]
 pub use manuscript::*;
+pub use memory::*;
 pub use note_embed::*;
 pub use notes::*;
 pub use project::*;

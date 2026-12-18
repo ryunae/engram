@@ -1071,3 +1071,26 @@ document.addEventListener("submit",async e=>{const f=e.target;if(!f?.matches?.("
  let c=0,j={};try{const r=await fetch("/types/act",{method:"POST",cache:"no-store",headers:H,body:JSON.stringify(b)});c=r.status;j=await r.json().catch(()=>({}))}catch{}
  f.busy=0;if(c===200&&j.ok){location.reload();return}
  if(s){s.textContent=(j.error==="bad_request"&&FIELD[j.field])||SAY[j.error]||"저장하지 못했어요. 잠시 뒤에 다시 해 주세요.";scrollBy(0,s.getBoundingClientRect().top-innerHeight/2)}})}catch{}})();
+// 기억 화면(/memory, 2026-12-19): 수락은 태그에서 확인필요만 떼는 노트 고치기(iset), 버리기는 휴지통(drop)이다. 판 번호는 줄(data-version)에 있다.
+// 「고른 것 수락」은 고른 제안을 하나씩 같은 길로 보낸다. 다른 곳에서 먼저 바뀐 줄은 건너뛰고 수를 알린다. 끝나면 화면을 다시 읽는다
+(()=>{try{const H={"X-Engram-Edit":"1","Content-Type":"application/json"},TRIAGE="확인필요",
+SAY={view_only:"이 기기에서는 보기만 돼요.",edit_off:"고치기가 꺼져 있어요.",not_found:"그 기억이 지워졌어요. 새로 고침해 주세요.",api_timeout:"서버가 늦어요. 잠시 뒤에 다시 해 주세요.","":"저장하지 못했어요. 잠시 뒤에 다시 해 주세요."},
+post=async b=>{try{const r=await fetch("/edit",{method:"POST",cache:"no-store",headers:H,body:JSON.stringify(b)});return[r.status,await r.json().catch(()=>({}))]}catch{return[0,{}]}},
+said=(box,t,calm)=>{const s=box?.querySelector(".said");if(s){s.textContent=t;s.classList.toggle("note",!!calm)}},
+why=(c,j)=>SAY[c===504?"api_timeout":j.error??""]??SAY[""],
+again=async()=>typeof reload==="function"?reload():location.reload(),
+accept=async li=>{const tags=JSON.parse(li.dataset.tags||"[]").filter(t=>t!==TRIAGE);return post({op:"iset",id:+li.dataset.id,version:+li.dataset.version,tag_list:tags})},
+many=async(box,rows)=>{if(box.busy)return;if(!rows.length)return said(box,"수락할 제안을 먼저 골라 주세요.");box.busy=1;box.setAttribute("aria-busy","true");let n=0,skip=0,stop=null;
+ for(const li of rows){const[c,j]=await accept(li);if(c===200)n++;else if(j.error==="version_conflict")skip++;else{stop=why(c,j);break}}
+ box.busy=0;box.setAttribute("aria-busy","false");const t=[n&&`${n}개를 수락했어요.`,skip&&`${skip}개는 다른 곳에서 먼저 바뀌어 그대로 뒀어요.`,stop].filter(Boolean).join(" ");
+ if(n)await again();said(document.querySelector(".mem .mbulk")||document.querySelector(".mem .mtools")||box,t,!skip&&!stop)},
+copy=async b=>{const t=document.querySelector(".mcopy textarea"),box=b.closest(".mtools");if(!t)return;let ok=false;
+ try{await navigator.clipboard.writeText(t.value);ok=true}catch{const d=t.closest("details");if(d)d.open=true;t.focus();t.select();try{ok=document.execCommand("copy")}catch{}}
+ said(box,ok?"복사했어요. 봇 대화 첫머리나 Gem 지시문에 붙여 넣어요.":"글을 골라 두었어요. 길게 눌러 복사해 주세요.",ok)};
+document.addEventListener("click",async e=>{const b=e.target.closest?.("button");if(!b||!b.closest(".mem"))return;const li=b.closest("li.mem");
+ if(b.matches(".mcp"))return copy(b);
+ if(b.matches(".mall")){const ps=[...document.querySelectorAll(".mem li.prop input.mpick")],on=ps.some(x=>!x.checked);ps.forEach(x=>x.checked=on);return}
+ if(b.matches(".maccs"))return many(b.closest(".mbulk"),[...document.querySelectorAll(".mem li.prop input.mpick:checked")].map(x=>x.closest("li")));
+ if(!li||b.disabled)return;b.disabled=true;const box=b.closest(".macts");
+ const[c,j]=b.matches(".macc")?await accept(li):await post({op:"drop",id:+li.dataset.id,version:+li.dataset.version});
+ if(c===200)return again();b.disabled=false;said(box,j.error==="version_conflict"?"다른 곳에서 먼저 바뀌었어요. 새로 고침해서 확인해 주세요.":why(c,j))})}catch{}})();

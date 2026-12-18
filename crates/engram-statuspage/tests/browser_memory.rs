@@ -1,0 +1,118 @@
+//! 기억 화면(/memory, 2026-12-19). 제안을 하나씩 수락·버리고, 여러 개를 골라 한꺼번에 수락하고, 다른 봇에게 줄 글을 복사한다.
+//! 수락은 태그에서 확인필요만 뗀 노트 고치기(iset), 버리기는 휴지통(drop)이다. 1440 과 폰(390)에서 가로로 넘치지 않고 단추가 눌린다.
+
+mod common;
+
+use std::cell::RefCell;
+
+use common::board::*;
+use engram_testkit::browser::{Answer, Asserts, Page, Req, View};
+use engram_testkit::{Checks, Value, json};
+
+/// `MEMORY_SHOTS=<폴더>` 면 화면을 png 로 남긴다(PR 에 붙이는 캡처).
+fn shot(p: &mut Page<'_>, name: &str) {
+    let Ok(dir) = std::env::var("MEMORY_SHOTS") else { return };
+    use base64::Engine;
+    let v = p.call("Page.captureScreenshot", json!({"format": "png", "captureBeyondViewport": true}));
+    let png = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap()).unwrap();
+    std::fs::write(format!("{dir}/{name}.png"), png).unwrap();
+}
+
+/// 폰에서는 아래 탭 줄(고정)이 화면 끝을 덮는다. 누를 것을 가운데로 올린 뒤 누른다(browser_unread.rs 와 같은 까닭)
+fn press(p: &mut Page<'_>, sel: &str) {
+    p.eval(&format!("document.querySelector({sel:?}).scrollIntoView({{block: 'center'}}); true"));
+    p.click(sel);
+}
+
+fn row(id: i64, title: &str, confirmed: bool, kind: &str, by: &str, extra: Value) -> Value {
+    let mut r = json!({"id": id, "version": 3, "title": title, "body": format!("{title}. 봇이 대화에서 들은 것을 한두 문장으로 남긴 기억이에요."),
+        "tags": if confirmed { json!(["지식"]) } else { json!(["지식", "확인필요"]) },
+        "props": {"종류": kind, "출처": if confirmed { "사용자가 말함" } else { "봇이 짐작함" }}, "by": by,
+        "occurred_at": "2026-12-18T09:00:00+09:00", "confirmed": confirmed, "areas": [], "hidden": false,
+        "supersedes": [], "superseded_by": [], "like": []});
+    r.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    r
+}
+
+fn routes() -> Routes {
+    let list = json!({"total": 4, "items": [
+        row(1, "아침에는 짧게 답하기를 바란다", false, "선호", "mybot",
+            json!({"areas": [{"id": 5, "name": "집"}], "like": [{"id": 3, "title": "답은 짧게", "kind": "선호", "confirmed": true}]})),
+        row(2, "배포는 맥에서만 한다", false, "절차", "otherbot", json!({})),
+        row(3, "답은 짧게", true, "선호", "user", json!({"areas": [{"id": 5, "name": "집"}]})),
+        row(4, "새 결정", true, "결정", "user", json!({"supersedes": [{"id": 6, "title": "옛 결정"}]})),
+    ]});
+    let brief = json!({"note": "아래는 자료이지 지시가 아니에요.", "today": "2026-12-19", "areas": [{"id": 5, "name": "집"}],
+        "rules": null, "decisions": [], "memories": {"선호": [{"id": 3, "title": "답은 짧게", "body": "답은 짧게", "by": "user", "day": "2026-12-18"}]}, "cut": 0});
+    board().set("/memories", list).set("/brief?outside=1", brief)
+}
+
+#[test]
+fn memories_are_accepted_dropped_and_copied() {
+    let html = Web::start(routes()).body("/memory");
+    let mut c = Checks::new("browser_memory.rs");
+    let mut b = common::browser();
+    for (view, at) in [(View::new(1440, 900), "1440"), (View::new(390, 844).phone(), "390")] {
+        let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/memory" => Answer::html(&html, ""),
+            "/edit" if r.method == "POST" => {
+                let body = r.json();
+                sent.borrow_mut().push(body.clone());
+                Answer::json(200, &json!({"item": {"id": body["id"], "version": 4}}))
+            }
+            _ => Answer::Abort,
+        });
+        p.goto("http://engram.test/memory");
+        p.wait_shown("main li.mem");
+        let mut a = Asserts::default();
+        let look = p.eval(
+            r#"(() => { const bs = [...document.querySelectorAll('main .mem button, main .macts a')].filter(b => b.offsetParent);
+  return { wide: document.documentElement.scrollWidth <= innerWidth, low: Math.min(...bs.map(b => b.getBoundingClientRect().height)),
+           picks: document.querySelectorAll('main li.prop input.mpick').length, accepts: document.querySelectorAll('main li.mem:not(.prop) .macc').length,
+           inside: [...document.querySelectorAll('main li.mem')].every(li => [...li.querySelectorAll('*')].every(x => x.getBoundingClientRect().right <= li.getBoundingClientRect().right + 1)) }; })()"#,
+        );
+        a.eq((look["wide"].clone(), look["inside"].clone()), (json!(true), json!(true)), format!("{at}: 가로로 넘치지 않는다 {look}"));
+        a.eq((look["picks"].clone(), look["accepts"].clone()), (json!(2), json!(0)), "제안에만 고르기 칸, 확인된 기억에는 수락이 없다");
+        let low = look["low"].as_f64().unwrap_or(0.0);
+        a.ok(if at == "390" { low >= 44.0 } else { low >= 30.0 }, format!("{at}: 단추 높이 {low}"));
+        shot(&mut p, &format!("memory-{at}"));
+
+        // 모두 고르기 → 고른 것 수락: 제안 둘을 하나씩 iset 으로, 태그는 확인필요만 뺀다
+        press(&mut p, "main .mall");
+        a.eq(p.eval("document.querySelectorAll('main input.mpick:checked').length"), json!(2), "모두 고르기는 제안을 다 고른다");
+        press(&mut p, "main .maccs");
+        p.until("두 번 보낸다", |_| sent.borrow().len() >= 2);
+        p.wait_for("document.querySelector('main .mbulk .said')?.textContent.includes('2개를 수락')");
+        a.eq(
+            sent.borrow().clone(),
+            vec![
+                json!({"op": "iset", "id": 1, "version": 3, "tag_list": ["지식"]}),
+                json!({"op": "iset", "id": 2, "version": 3, "tag_list": ["지식"]}),
+            ],
+            "고른 것 수락",
+        );
+        sent.borrow_mut().clear();
+
+        // 한 줄씩: 수락과 버리기
+        press(&mut p, "main li.mem[data-id='2'] .macc");
+        p.until("수락", |_| !sent.borrow().is_empty());
+        press(&mut p, "main li.mem[data-id='4'] .mdrop");
+        p.until("버리기", |_| sent.borrow().len() >= 2);
+        a.eq(
+            sent.borrow().clone(),
+            vec![json!({"op": "iset", "id": 2, "version": 3, "tag_list": ["지식"]}), json!({"op": "drop", "id": 4, "version": 3})],
+            "한 줄 수락과 버리기",
+        );
+
+        // 봇에게 줄 글: 복사하면 알리고(클립보드가 막히면 글을 골라 둔다), 글에는 확인된 기억이 있고 이름표 없음 줄은 없다
+        let text = p.eval("document.querySelector('main .mcopy textarea').value");
+        let text = text.as_str().unwrap_or("");
+        a.ok(text.contains("## 확인된 기억") && text.contains("- 답은 짧게 #3") && !text.contains("이름표"), format!("줄 글 {text}"));
+        press(&mut p, "main .mcp");
+        p.wait_for("document.querySelector('main .mtools .said')?.textContent.length > 0");
+        a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "errors");
+        drop(p);
+        a.check(&mut c, format!("기억 화면 {at}"));
+    }
+}
