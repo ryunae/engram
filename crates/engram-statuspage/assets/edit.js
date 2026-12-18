@@ -1,4 +1,4 @@
-(()=>{let ed=null,ro=false;const SAY={"version_conflict": "다른 곳에서 먼저 바뀌었어요. 확인하고 다시 해 주세요.", "kept_text": "다른 곳에서 먼저 바뀌었어요. 수정한 내용은 입력칸에 남겨 두었어요. 확인하고 다시 저장해 주세요.", "not_found": "선택한 항목이 지워졌어요. 새로 고침해서 확인해 주세요.", "secret": "비밀번호나 API 키처럼 보이는 내용이라 저장하지 않았어요.", "unknown_project": "그 프로젝트를 찾지 못했어요. 다시 선택해 주세요.", "view_only": "이 기기에서는 보기만 돼요.", "purge_closed": "삭제 기능이 꺼져 있어요. 터미널에서 삭제 스위치를 켜 주세요.", "not_owner": "소유자만 지울 수 있어요.", "tag_protected": "화면이 쓰는 태그라 바꾸거나 지울 수 없어요.", "tag_same": "같은 이름으로는 합칠 수 없어요.", "tag_no_scope": "추가할 곳을 선택하거나 검색해 주세요.", "tag_undone": "이미 되돌린 작업이에요.", "purge_changed": "안의 항목이 바뀌었어요. 다시 눌러서 확인해 주세요.", "bad_time": "끝 시각은 시작 시각보다 늦어야 해요.", "bad_range": "끝 날짜는 시작 날짜와 같거나 뒤여야 해요.", "bad_repeat": "반복 규칙을 이해하지 못했어요. '매주 월수', '매달 | 10번', '매일 | 12/31까지'처럼 써 주세요.", "invalid_event_range": "끝 날짜는 시작 날짜와 같거나 뒤여야 하고, 하루 일정이면 끝 시각이 시작 시각보다 늦어야 해요.", "edit_off": "수정 기능이 꺼져 있어요. 설정을 확인해 주세요.", "bad_request": "제목이나 날짜가 맞지 않아요. 수정해서 다시 해 주세요.", "source_key_reused": "앞서 보낸 내용이 이미 저장됐을 수 있어 다시 저장하지 않았어요. 확인한 뒤 다시 보내면 새로 저장해요.", "bad_day": "날짜를 끝까지 입력하거나 날짜 없음을 눌러 주세요.", "unknown_routine": "그 루틴을 찾지 못했어요. 새로 고침해서 확인해 주세요.", "routine_exists": "같은 이름의 루틴이 이미 있어요. 다른 이름을 써 주세요.", "bad_routine": "이름을 입력하고 요일을 하나 이상 선택해 주세요.", "none_picked": "옮길 일을 하나 이상 선택해 주세요.", "no_title": "날짜와 +프로젝트 말고 할 일 제목도 입력해 주세요.", "no_such_project": "프로젝트가 없어요. +이름을 지우면 프로젝트 없이 추가해요.", "pick_project": "프로젝트가 없어요. 아래 후보를 누르면 그 프로젝트에 추가해요.", "unknown_area": "그 영역이 없어요. 새로 고침해서 확인해 주세요.", "invalid_link": "그렇게 이을 수 없어요. 영역은 두 단계까지라, 작은 영역을 가진 영역이나 이미 작은 영역인 곳 밑에는 못 둬요.", "no_stage": "이 프로젝트의 양식에는 그 단계의 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.", "invalid_status": "이 프로젝트의 양식에는 그 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.", "not_a_project": "프로젝트가 아니에요. 새로 고침해서 확인해 주세요.", "not_loggable": "할 일이나 프로젝트에만 작업일지를 남길 수 있어요.", "no_ev_title": "날짜와 시각 말고 일정 이름도 입력해 주세요.", "alias_taken": "같은 이름이나 별칭의 프로젝트가 이미 있어요. 다른 이름을 써 주세요.", "unknown_with": "그 사람이나 장소가 없어요. 새로 고침해서 확인해 주세요.", "who_taken": "이미 있는 이름이에요. 다른 사람이면 '김민수 A치과'처럼 구분 이름을 넣어 주세요.", "unsaved": "수정한 내용이 있어요. 저장하거나 닫기를 눌러 주세요.", "saved": "저장했어요.", "wait": "연결이 끊겼어요. 연결되면 저장할게요.", "out": "연결이 끊겼어요. 연결되면 추가할게요.", "long_body": "본문이 길어 화면에서는 수정할 수 없어요. 봇이나 CLI로 수정해 주세요.", "not_a_note": "노트나 일정이 아니에요. 새로 고침해서 확인해 주세요.", "api_timeout": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.", "internal": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.", "": "Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},INBOX="인박스",NO_HOME="프로젝트 없음",DROP=["•", "취소"],H={"X-Engram-Edit":"1"},
+(()=>{let ed=null,ro=false;const SAY={"version_conflict": "다른 곳에서 먼저 바뀌었어요. 확인하고 다시 해 주세요.", "kept_text": "다른 곳에서 먼저 바뀌었어요. 수정한 내용은 입력칸에 남겨 두었어요. 확인하고 다시 저장해 주세요.", "not_found": "선택한 항목이 지워졌어요. 새로 고침해서 확인해 주세요.", "secret": "비밀번호나 API 키처럼 보이는 내용이라 저장하지 않았어요.", "unknown_project": "그 프로젝트를 찾지 못했어요. 다시 선택해 주세요.", "view_only": "이 기기에서는 보기만 돼요.", "purge_closed": "삭제 기능이 꺼져 있어요. 터미널에서 삭제 스위치를 켜 주세요.", "not_owner": "소유자만 지울 수 있어요.", "tag_protected": "화면이 쓰는 태그라 바꾸거나 지울 수 없어요.", "tag_same": "같은 이름으로는 합칠 수 없어요.", "tag_no_scope": "추가할 곳을 선택하거나 검색해 주세요.", "tag_undone": "이미 되돌린 작업이에요.", "purge_changed": "안의 항목이 바뀌었어요. 다시 눌러서 확인해 주세요.", "bad_time": "끝 시각은 시작 시각보다 늦어야 해요.", "bad_range": "끝 날짜는 시작 날짜와 같거나 뒤여야 해요.", "bad_repeat": "반복 규칙을 이해하지 못했어요. '매주 월수', '매달 | 10번', '매일 | 12/31까지'처럼 써 주세요.", "invalid_event_range": "끝 날짜는 시작 날짜와 같거나 뒤여야 하고, 하루 일정이면 끝 시각이 시작 시각보다 늦어야 해요.", "edit_off": "수정 기능이 꺼져 있어요. 설정을 확인해 주세요.", "bad_request": "제목이나 날짜가 맞지 않아요. 수정해서 다시 해 주세요.", "source_key_reused": "앞서 보낸 내용이 이미 저장됐을 수 있어 다시 저장하지 않았어요. 확인한 뒤 다시 보내면 새로 저장해요.", "bad_day": "날짜를 끝까지 입력하거나 날짜 없음을 눌러 주세요.", "unknown_routine": "그 루틴을 찾지 못했어요. 새로 고침해서 확인해 주세요.", "routine_exists": "같은 이름의 루틴이 이미 있어요. 다른 이름을 써 주세요.", "bad_routine": "이름을 입력하고 요일을 하나 이상 선택해 주세요.", "none_picked": "옮길 일을 하나 이상 선택해 주세요.", "no_title": "날짜와 +프로젝트 말고 할 일 제목도 입력해 주세요.", "no_such_project": "프로젝트가 없어요. +이름을 지우면 프로젝트 없이 추가해요.", "pick_project": "프로젝트가 없어요. 아래 후보를 누르면 그 프로젝트에 추가해요.", "unknown_area": "그 영역이 없어요. 새로 고침해서 확인해 주세요.", "invalid_link": "그렇게 이을 수 없어요. 영역은 두 단계까지라, 작은 영역을 가진 영역이나 이미 작은 영역인 곳 밑에는 못 둬요.", "no_stage": "이 프로젝트의 양식에는 그 단계의 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.", "invalid_status": "이 프로젝트의 양식에는 그 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.", "not_a_project": "프로젝트가 아니에요. 새로 고침해서 확인해 주세요.", "not_loggable": "할 일이나 프로젝트에만 작업일지를 남길 수 있어요.", "no_ev_title": "날짜와 시각 말고 일정 이름도 입력해 주세요.", "no_note_title": "@영역 말고 메모 내용도 입력해 주세요.", "alias_taken": "같은 이름이나 별칭의 프로젝트가 이미 있어요. 다른 이름을 써 주세요.", "unknown_with": "그 사람이나 장소가 없어요. 새로 고침해서 확인해 주세요.", "who_taken": "이미 있는 이름이에요. 다른 사람이면 '김민수 A치과'처럼 구분 이름을 넣어 주세요.", "unsaved": "수정한 내용이 있어요. 저장하거나 닫기를 눌러 주세요.", "saved": "저장했어요.", "wait": "연결이 끊겼어요. 연결되면 저장할게요.", "out": "연결이 끊겼어요. 연결되면 추가할게요.", "long_body": "본문이 길어 화면에서는 수정할 수 없어요. 봇이나 CLI로 수정해 주세요.", "not_a_note": "노트나 일정이 아니에요. 새로 고침해서 확인해 주세요.", "api_timeout": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.", "internal": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.", "": "Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},INBOX="인박스",NO_HOME="프로젝트 없음",DROP=["•", "취소"],H={"X-Engram-Edit":"1"},
 NAMES=["title","day","project_id","body","tag_list"],LABEL={title:"제목",day:"날짜",project_id:"프로젝트",body:"본문",tag_list:"태그"},
 fields=f=>NAMES.map(n=>q(f,`[name=${n}]`)),
 tagsOf=s=>[...new Set(s.split(/[,\s]+/).map(x=>x.replace(/^#/,"")).filter(Boolean))],same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),on=(t,h)=>document.addEventListener(t,h),
@@ -298,14 +298,18 @@ if(c===200){t.value=dv(t);ddrop(dkey(t));return void(location.href="/item/"+id)}
 if(b.error==="version_conflict"&&b.item){f.dataset.version=b.item.version;return say(f,"kept_text")}told(f,c,b)},
 note=async f=>{if(f.dataset.id&&f.classList.contains("ned"))return nsave(f);const t=q(f,"textarea,input[name=log]"),v=t.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
 const tags=[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag);
-if(!tags.length&&f.dataset.tag)tags.push(f.dataset.tag);const quick=f.classList.contains("quick");
+if(!tags.length&&f.dataset.tag)tags.push(f.dataset.tag);const quick=f.classList.contains("quick"),r=quick?readNote(v,known(f,"areas")):{log:v,areas:[]};if(!r.log){hold(f,0);return say(f,"no_note_title")}
 // 편집기(/notes/new, form.ned)는 옆 칸의 날짜와 프로젝트를 같이 보내고, 남긴 뒤 그 노트 화면으로 간다
 const dy=f.querySelector("[name=day]")?.value,pj=f.querySelector("[name=project_id]")?.value;
-const[c,b]=await call("/edit",{op:"note",request_id:f.rid,log:v,...(tags.length&&{tags}),...(dy&&{day:dy}),...(pj&&{project_id:+pj})});hold(f,0);if(!c)return waitOn(f,f);const auto=f.wait;waits.delete(f);f.wait=0;
-if(c===200){const line=v.split("\n")[0];f.rid=null;t.value="";ddrop(dkey(t));if(f.classList.contains("ned")&&b.item?.id)return void(location.href="/item/"+b.item.id);await reload();
+const[c,b]=await call("/edit",{op:"note",request_id:f.rid,log:r.log,...(tags.length&&{tags}),...(r.areas.length&&{areas:r.areas}),...(dy&&{day:dy}),...(pj&&{project_id:+pj})});hold(f,0);if(!c)return waitOn(f,f);const auto=f.wait;waits.delete(f);f.wait=0;
+if(c===200){f.rid=null;t.value="";ddrop(dkey(t));if(f.classList.contains("ned")&&b.item?.id)return void(location.href="/item/"+b.item.id);await reload();
 const n=q(document,quick?"form.note.quick":"form.note");
-if(n){if(quick)q(n,".parse").textContent=`남겼어요. '${line}'`;if(!auto)q(n,"textarea,input[name=log]").focus()}return}
+if(n){if(quick)q(n,".parse").textContent=`남겼어요. '${r.log.split("\n")[0]}'${r.areas.map(x=>" | @"+x).join("")}`;if(!auto)q(n,"textarea,input[name=log]").focus()}return}
 if(b.error==="source_key_reused")f.rid=null;if(quick)q(f,".parse").textContent="";told(f,c,b)},
+// 빠른 메모 칸의 @영역: 할 일 칸(read)처럼 아는 영역 이름만 떼어 그 영역에 붙인다. 영역이 없으면 글을 그대로 둔다
+readNote=(v,areas)=>{const ws=v.split(/\s+/),keep=[],spots=[];for(let i=0;i<ws.length;i++){const w=ws[i];if(w.length>1&&w[0]==="@"){const[s,k]=named(ws,i,areas);if(s){spots.includes(s)||spots.push(s);i+=k;continue}}keep.push(w)}
+return spots.length?{log:keep.join(" "),areas:spots}:{log:v,areas:[]}},
+lookNote=f=>{const r=readNote(q(f,"input").value.trim(),known(f,"areas"));q(f,".parse").textContent=!r.areas.length?"":r.log?`Enter로 추가 '${r.log}'${r.areas.map(x=>" | @"+x).join("")}`:SAY.no_note_title},
 // 파일 가져오기(2026-11-29): 고른 .md·.txt 를 하나씩 「노트 남기기」로 보낸다(고른 태그가 붙는다). 첫 줄이 「# 제목」이면 그 글이 제목이고, 아니면 파일 이름이 제목이다.
 // 맨 앞 YAML 머리말(--- … ---)은 본문 끝의 접는 문단 「원래 속성」으로 옮긴다. UTF-8 로 읽히지 않으면 EUC-KR(윈도 메모장)로 읽는다. 줄바꿈·탭 말고 보이지 않는 글자는 뺀다.
 // 요청 번호는 글과 태그의 SHA-256 앞 16바이트라, 같은 파일을 다시 가져오면 새로 만들지 않고 「이미 있음」으로 센다(HTTPS 에서만. 아니면 무작위 번호라 다시 만든다)
@@ -340,9 +344,10 @@ if(m=/^(\d{1,2})시(?:(반)|(\d{1,2})분)?$/.exec(w)){const half=!m[2]&&!m[3]&&n
 return[hm(h(+m[1]),m[2]||half?30:+(m[3]??(mins?mins[1]:0))),null,half||mins?1:0]}return null},
 // 반복 낱말: 「매주」로 시작하면 바로 뒤의 요일(월수금·평일)과 끝(12/31까지·10번)까지가 반복 글이다. 뜻은 서버가 읽는다(repeat::parse)
 REP0=/^(매일|매주|매달|매월|매년|매해|격일|격주|격월|\d{1,2}(일|주|달|개월|년)마다)$/,REP1=/^(평일|주말|[월화수목금토일]+(요일)?|(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2})까지|\d{1,3}(번|회))$/,
-readEv=(raw,today,who=new Set())=>{const t=ymd(today),ws=raw.trim().split(/\s+/),title=[],rep=[],withs=[];let day=null,s=null,e=null,all=false,end=null;
+readEv=(raw,today,who=new Set(),areas=new Set())=>{const t=ymd(today),ws=raw.trim().split(/\s+/),title=[],rep=[],withs=[],spots=[];let day=null,s=null,e=null,all=false,end=null;
 for(let i=0;i<ws.length;i++){const w=ws[i],ap=w==="오전"||w==="오후",j=ap?i+1:i;
-if(w.length>1&&w[0]==="@"){const[n,m,shown]=whoAt(ws,i,who);if(n){withs.includes(n)||withs.push(n);title.push(shown);i+=m;continue}}
+if(w.length>1&&w[0]==="@"){const[s,k]=named(ws,i,areas);if(s){spots.includes(s)||spots.push(s);i+=k;continue}
+const[n,m,shown]=whoAt(ws,i,who);if(n){withs.includes(n)||withs.push(n);title.push(shown);i+=m;continue}}
 if(!rep.length&&REP0.test(w)){rep.push(w);while(REP1.test((ws[i+1]??"").replace(/[\u00b7,]/g,"")))rep.push(ws[++i]);continue}
 const til=!end&&w.length>1&&w[0]==="~"?when(w.slice(1),ws[i+1],ws[i+2],t):null;
 if(til&&til[0]){end=iso(til[0]);i+=til[1]-1;const n=ws[i+1]==="오전"||ws[i+1]==="오후",c=clock(ws[i+(n?2:1)]??"",ws[i+(n?3:2)],ws[i+1]==="오후");
@@ -351,14 +356,14 @@ if(w==="종일"&&!s&&!all){all=true;continue}
 const c=s||all?null:clock(ws[j]??"",ws[j+1],w==="오후");
 if(c&&c[0]&&(!c[1]||c[1]>c[0])){[s,e]=c;i=j+c[2];continue}
 const got=day?null:when(w,ws[i+1],ws[i+2],t);if(got&&got[0]){day=iso(got[0]);i+=got[1]-1;continue}title.push(w)}
-return{title:title.join(" "),day,s,e,end,rep:rep.join(" "),with:withs}},
+return{title:title.join(" "),day,s,e,end,rep:rep.join(" "),areas:spots,with:withs}},
 evSpan=(r,d)=>r.end&&r.end>d?`${mdw(d)} ${r.s||"종일"} ~ ${mdw(r.end)}${r.e?" "+r.e:""}`:`${mdw(d)} ${r.s?r.s+(r.e?"~"+r.e:""):"종일"}`,
-evLine=(r,d)=>evSpan(r,d)+(r.rep?` | 반복 ${r.rep}`:"")+(r.with??[]).map(x=>" | @"+x).join(""),
-lookEv=f=>{const v=q(f,"input").value.trim(),p=q(f,".parse");if(!p)return;if(!v)return p.textContent="";const r=readEv(v,f.dataset.today,whoSet(f));
+evLine=(r,d)=>evSpan(r,d)+(r.rep?` | 반복 ${r.rep}`:"")+(r.areas??[]).map(x=>" | @"+x).join("")+(r.with??[]).map(x=>" | @"+x).join(""),
+lookEv=f=>{const v=q(f,"input").value.trim(),p=q(f,".parse");if(!p)return;if(!v)return p.textContent="";const r=readEv(v,f.dataset.today,whoSet(f),known(f,"areas"));
 p.textContent=r.title?`Enter로 추가 '${r.title}' | ${evLine(r,r.day??f.dataset.day)}${f.dataset.tzn&&r.s?` | ${f.dataset.tzn} 시각`:""}`:SAY.no_ev_title},
-addEv=async f=>{const i=q(f,"input"),v=i.value.trim();if(!v||f.busy)return;const r=readEv(v,f.dataset.today,whoSet(f));
+addEv=async f=>{const i=q(f,"input"),v=i.value.trim();if(!v||f.busy)return;const r=readEv(v,f.dataset.today,whoSet(f),known(f,"areas"));
 if(!r.title)return say(f,"no_ev_title");const day=r.day??f.dataset.day;f.rid||=hex();hold(f,1);
-const body={op:"event",request_id:f.rid,title:r.title,day,...(r.s&&{starts_at:r.s}),...(r.e&&{ends_at:r.e}),...(r.end&&r.end!==day&&{end_day:r.end}),...(r.rep&&{repeat:r.rep}),...(f.dataset.tz&&r.s&&{tz:f.dataset.tz}),...(r.with.length&&{with:r.with}),...(r.title!==v&&{text:v})},[c,b]=await call("/edit",body);
+const body={op:"event",request_id:f.rid,title:r.title,day,...(r.s&&{starts_at:r.s}),...(r.e&&{ends_at:r.e}),...(r.end&&r.end!==day&&{end_day:r.end}),...(r.rep&&{repeat:r.rep}),...(f.dataset.tz&&r.s&&{tz:f.dataset.tz}),...(r.areas.length&&{areas:r.areas}),...(r.with.length&&{with:r.with}),...(r.title!==v&&{text:v})},[c,b]=await call("/edit",body);
 hold(f,0);if(!c&&store())return oqueue(f,body,r.title,{title:v});if(c===200){f.rid=null;i.value="";await reload();const n=f.matches(".evsheet")&&f.isConnected&&!f.classList.contains("out")?f:q(document,`form.evadd[data-day="${f.dataset.day}"]`);
 if(n){q(n,".parse").textContent=`추가했어요. '${r.title}' | ${evLine(r,day)}`;q(n,"input").focus()}return}
 if(b.error==="source_key_reused")f.rid=null;say(f,b.field==="ends_at"?"bad_time":b.field==="end_day"?"bad_range":b.field==="repeat"?"bad_repeat":c===504?"api_timeout":b.error)},
@@ -401,8 +406,8 @@ for(const p of JOSA)if(s.length>p.length&&s.endsWith(p)&&who.has(nm(s.slice(0,-p
 whos=f=>listed(f,"who").filter(x=>Array.isArray(x)&&typeof x[0]==="string"),
 whoSet=f=>new Set(whos(f).map(x=>nm(x[0]))),
 WHO_WORD={person:"사람",place:"장소",area:"영역",client:"거래처",project:"프로젝트"},
-whoLoad=async f=>{if(f.dataset.who||f.whoAsked)return;f.whoAsked=1;try{const r=await fetch("/canvas.json?who=1",{cache:"no-store"});if(!r.ok)return;const b=await r.json();
-f.dataset.who=JSON.stringify((b.who??[]).filter(x=>x[2]==="person"||x[2]==="place").map(x=>[x[1],x[2]]))}catch{}},
+whoLoad=async f=>{if(f.dataset.who&&f.dataset.areas||f.whoAsked)return;f.whoAsked=1;try{const r=await fetch("/canvas.json?who=1",{cache:"no-store"});if(!r.ok)return;const b=await r.json(),w=b.who??[];
+f.dataset.who||=JSON.stringify(w.filter(x=>x[2]==="person"||x[2]==="place").map(x=>[x[1],x[2]]));f.dataset.areas||=JSON.stringify(w.filter(x=>x[2]==="area").map(x=>x[1]))}catch{}},
 line=(r,d)=>`${d?mdw(d):"날짜 없음"}${r.proj?" | +"+r.proj:r.inbox?" | "+INBOX:""}${r.areas.map(x=>" | @"+x).join("")}${(r.with??[]).map(x=>" | @"+x).join("")}${r.tags.map(x=>" | #"+x).join("")}`,
 plain=(r,v)=>r.title===v&&!r.day&&!r.proj&&!r.inbox&&!r.tags.length&&!r.areas.length&&!r.with?.length,
 token=i=>{const v=i.value,at=i.selectionStart??v.length,m=/(?:^|\s)([+@])([^+@#]*)$/.exec(v.slice(0,at));return m&&{sign:m[1],word:m[2],start:at-m[2].length-1,end:at}},
@@ -517,7 +522,7 @@ on("input",e=>{if(e.target.matches?.(".nappq"))return nfind(e.target);dlater(e.t
 // 웹에서 담기 북마클릿: 보던 페이지의 제목·주소·고른 문장(2,000자까지)을 # 뒤에 실어 편집기를 새 탭으로 연다(팝업이 막히면 그 탭에서). 주소는 이 화면의 것으로 여기서 만든다. 화면을 다시 읽어 링크가 새로 그려져도(engram:reloaded) 다시 넣는다
 const nclip=()=>{const a=document.querySelector("a.nclip");if(a)a.href=`javascript:(()=>{const u=${JSON.stringify(location.origin+"/notes/new#")}+new URLSearchParams({title:document.title,url:location.href,text:String(getSelection()).slice(0,2000)});if(!window.open(u,"_blank"))location.href=u})()`};nclip();on("engram:reloaded",nclip);
 
-on("input",e=>{const su=e.target.closest(".sure");if(su)sureSync(su);e.target.closest("form.routine")?.classList.add("dirty");const f=e.target.closest("form.add");if(f&&!f.rid)f.rid=hex();if(f)look(f);const v=e.target.closest("form.evadd");if(v){hints(v);lookEv(v)}const tf=e.target.closest(".tagform");if(tf)tagSync(tf);const qn=e.target.closest("form.note.quick");if(qn)q(qn,".parse").textContent=""});
+on("input",e=>{const su=e.target.closest(".sure");if(su)sureSync(su);e.target.closest("form.routine")?.classList.add("dirty");const f=e.target.closest("form.add");if(f&&!f.rid)f.rid=hex();if(f)look(f);const v=e.target.closest("form.evadd");if(v){hints(v);lookEv(v)}const tf=e.target.closest(".tagform");if(tf)tagSync(tf);const qn=e.target.closest("form.note.quick");if(qn)lookNote(qn)});
 on("change",e=>{const im=e.target.closest?.("input.nimp");if(im){const fs=[...im.files];im.value="";return nimp(im.closest("form"),fs)}});
 // 작은 영역 페이지의 큰 영역 고르기(.upick). 고르면 바로 붙이고, 「큰 영역 없음」은 떼기만 한다. 거절되면 그 자리에 까닭을 보이고 값을 되돌린다
 on("change",async e=>{const s=e.target.closest?.("select.adopt"),w=s?.closest(".upick");if(!w||w.busy)return;const was=[...s.options].find(o=>o.defaultSelected)?.value??"";hold(w,1);
@@ -590,7 +595,7 @@ on("input",e=>{const r=e.target?.closest?.(".aiseat");if(r)r.dataset.dirty=""});
 on("submit",e=>{const f=e.target;if(f.matches?.("form.aiset")){e.preventDefault();aiSave(f)}});
 on("submit",e=>{const f=e.target;if(f.matches("form.tabset")){e.preventDefault();return tabset(f,[...f.querySelectorAll("select")].map(x=>x.value))}if(f.matches("form.fill,form.iedit,form.pedit"))return e.preventDefault();
 const go=f.matches("form.editor")?x=>act(x,"set"):f.matches("form.add")?add:f.matches("form.routine")?save:f.matches("form.log")?log:f.matches("form.note")?note:f.matches("form.evadd")?addEv:f.matches("form.evmemo")?memo:f.matches("form.evtask")?evTask:f.matches("form.pnew")?pnew:null;if(go){e.preventDefault();if(f.matches("form.editor")||!stay())go(f)}});
-on("input",e=>grow(e.target));on("focusin",e=>{const v=e.target?.closest?.("form.evadd");if(v)whoLoad(v)});addEventListener("resize",()=>grow(q(document,DOCT)));
+on("input",e=>grow(e.target));on("focusin",e=>{const v=e.target?.closest?.("form.evadd,form.note.quick");if(v)whoLoad(v)});addEventListener("resize",()=>grow(q(document,DOCT)));
 on("engram:commit",e=>{const x=e.target;if(x?.matches?.("[name]")&&x.closest("form.iedit,form.pedit"))commit(x,1)}); // compose.js 가 글을 바꾼 뒤 저장을 맡긴다
 on("click",e=>{const k=e.target.closest("button.unlock");if(k)return unlock(k);const rr=e.target.closest("button.rread");if(rr)return rread(rr);const oc=e.target.closest("button[data-occ]");if(oc)return occ(oc);const f=e.target.closest("form.editor");if(e.target.closest(f?"a":"a,button,li[data-id]")&&stay())return e.preventDefault();
 const fd=e.target.closest("summary")?.parentNode;if(fd?.matches("details.find")&&!fd.open){e.preventDefault();fd.open=true;return q(fd,"input").focus()}

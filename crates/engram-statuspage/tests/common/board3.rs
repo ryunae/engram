@@ -22,7 +22,7 @@ pub fn inbox_view(today: &str) -> Value {
 }
 
 /// `pages.SAY`.`bad_time` 은 사전에 두 번 적혀 뒤 값이 이긴다.
-pub const SAY: [(&str, &str); 42] = [
+pub const SAY: [(&str, &str); 43] = [
     ("version_conflict", "다른 곳에서 먼저 바뀌었어요. 확인하고 다시 해 주세요."),
     ("kept_text", "다른 곳에서 먼저 바뀌었어요. 수정한 내용은 입력칸에 남겨 두었어요. 확인하고 다시 저장해 주세요."),
     ("not_found", "선택한 항목이 지워졌어요. 새로 고침해서 확인해 주세요."),
@@ -57,6 +57,7 @@ pub const SAY: [(&str, &str); 42] = [
     ("not_a_project", "프로젝트가 아니에요. 새로 고침해서 확인해 주세요."),
     ("not_loggable", "할 일이나 프로젝트에만 작업일지를 남길 수 있어요."),
     ("no_ev_title", "날짜와 시각 말고 일정 이름도 입력해 주세요."),
+    ("no_note_title", "@영역 말고 메모 내용도 입력해 주세요."),
     ("alias_taken", "같은 이름이나 별칭의 프로젝트가 이미 있어요. 다른 이름을 써 주세요."),
     ("unsaved", "수정한 내용이 있어요. 저장하거나 닫기를 눌러 주세요."),
     ("saved", "저장했어요."),
