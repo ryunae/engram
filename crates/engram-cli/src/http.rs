@@ -41,17 +41,28 @@ pub static TOKEN_DIR: OnceLock<PathBuf> = OnceLock::new();
 /// 그것도 없으면 `TOKEN_DIR/<본문 actor>` 의 첫 줄. 다 없으면 보내지 않는다.
 /// API 는 토큰이 없으면 지금처럼 본문 actor 를 받는다(설정 `engram_require_token` 을 켜기 전까지).
 pub fn token(body: Option<&[u8]>) -> Option<String> {
+    let body = body.and_then(|b| loads_bytes(b).ok());
+    token_as(body.as_ref().and_then(file_name))
+}
+
+/// [`token`] 과 같되 `TOKEN_DIR` 에서 읽을 이름표를 부르는 쪽이 준다. 읽기(`brief --actor`)에도 토큰을 싣는 길이다.
+pub fn token_as(actor: Option<&str>) -> Option<String> {
     let from_env = std::env::var("ENGRAM_TOKEN").ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
     from_env
         .or_else(|| first_line(Path::new(&std::env::var_os("ENGRAM_TOKEN_FILE").filter(|p| !p.is_empty())?)))
-        .or_else(|| first_line(&TOKEN_DIR.get()?.join(file_name(&loads_bytes(body?).ok()?)?)))
+        .or_else(|| first_line(&TOKEN_DIR.get()?.join(actor.filter(|a| safe_name(a))?)))
 }
 
-/// 본문 `actor` 가 파일 이름으로 쓸 만하면 그 이름. 경로를 벗어나는 이름은 받지 않는다.
+/// 본문 `actor` 가 파일 이름으로 쓸 만하면 그 이름.
 fn file_name(body: &Value) -> Option<&str> {
     let Value::Dict(d) = body else { return None };
     let Some(Value::Str(a)) = d.get("actor") else { return None };
-    (!a.is_empty() && !a.starts_with('.') && !a.contains(['/', '\\', '\0'])).then_some(a.as_str())
+    safe_name(a).then_some(a.as_str())
+}
+
+/// 경로를 벗어나는 이름은 받지 않는다.
+fn safe_name(a: &str) -> bool {
+    !a.is_empty() && !a.starts_with('.') && !a.contains(['/', '\\', '\0'])
 }
 
 fn first_line(path: &Path) -> Option<String> {
