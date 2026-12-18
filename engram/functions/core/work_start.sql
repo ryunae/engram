@@ -36,6 +36,8 @@ begin
                   current_date - (select max(e.occurred_at) from core.item_events e where e.item_id = x.id)::date) order by x.id), '[]') from (
                   select s.id, s.title from core.state_at('infinity') s
                    where s.project_id = v_project and s.kind = 'note' and s.status = 'active' and '지식' = any (s.tags)
+                     -- 확인 안 된 제안, 바깥에서 받은 글, 대체된 기억은 싣지 않는다(core.memory_hidden)
+                     and not core.memory_hidden(s.id)
                    order by s.id desc limit 12) x),
       -- 14일 넘게 안 움직인 열린 일 수(2026-12-18). 일과 그 작업일지의 마지막 기록 시각으로 본다. 닫지는 않는다
       'stale', (select count(*) from t

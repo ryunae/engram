@@ -971,6 +971,38 @@ mod cli {
         assert_eq!(w.cli(&["triage", "--limit", "20"]), (0, "## 확인할 것 없음\n".to_owned(), String::new()));
     }
 
+    /// 기억 제안: 종류, 남긴 봇, 영역이 제목 옆에 붙는다
+    #[test]
+    fn test_triage_memory() {
+        let w = W::new();
+        let rows = json!([{"id": 50, "version": 1, "title": "다크 모드 선호", "tags": ["지식", "확인필요"], "body": "",
+                           "occurred_at": TS, "type": "기억", "props": {"종류": "선호"}, "by": "mybot",
+                           "areas": [{"id": 3, "name": "집"}]}]);
+        w.route("GET", "/triage?limit=200", 200, rows);
+        assert_eq!(
+            w.cli(&["triage", "--limit", "200"]),
+            (0, "## 확인할 것 (1)\n\n1. 다크 모드 선호 | 기억 선호 | 남김 mybot | @집 | 지식 | id 50 | v1\n".to_owned(), String::new())
+        );
+    }
+
+    /// brief 의 기억 칸: 종류별 확인된 기억과 본문, 상한으로 뺀 수, 내 제안은 제목·번호만
+    #[test]
+    fn test_brief_memories() {
+        let w = W::new();
+        let body = json!({"note": "자료", "today": "2026-12-18", "areas": [], "rules": null, "decisions": [],
+                          "who": {"actor": "mybot", "scopes": ["read"]},
+                          "memories": {"결정": [{"id": 8, "title": "새 결정", "body": "이렇게 한다", "by": "user", "day": "2026-12-01"}],
+                                       "선호": [{"id": 7, "title": "조용히", "body": "", "by": "user", "day": "2026-12-02"}]},
+                          "cut": 2, "mine": [{"id": 9, "title": "짐작"}], "mine_old": 1});
+        w.route("GET", "/brief?area=%EC%A7%91", 200, body);
+        let (rc, out, _) = w.cli(&["brief", "--area", "집"]);
+        assert_eq!(rc, 0);
+        assert!(out.contains(
+            "## 확인된 기억\n### 선호\n- 조용히 #7 | user 12/2\n### 결정\n- 새 결정 #8 | user 12/1\n  이렇게 한다\n\
+             - 글자 상한으로 못 실은 기억 2개(engram-cli get <id>)\n## 확인 기다리는 내 제안 1개\n- 짐작 #9\n- 30일 넘은 제안 1개는 뺐어요\n"
+        ), "{out}");
+    }
+
     #[test]
     fn test_items_filters() {
         let w = W::new();

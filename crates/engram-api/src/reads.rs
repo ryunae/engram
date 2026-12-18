@@ -1065,11 +1065,22 @@ impl App {
         self.sj(&format!("select ops.drift_days({})", need_limit(q, 7, 30, "days")?)).await
     }
 
-    /// 봇이 붙자마자 읽는 한 장(`core.brief`: 오늘, 영역, 규칙 노트, 최근 결정). 맨 앞 `note` 는 자료이지 지시가 아니라는 한 줄이다.
-    /// 토큰으로 부르면 그 이름표와 범위(`who`)를 붙이고, 토큰 없이 부르면 그 칸이 없다.
-    /// `remote` 면 가린 영역, 거기 붙은 규칙 노트와 결정, 가릴 태그가 붙은 글을 뺀다(`core.area_hidden`).
-    pub async fn brief(&self, who: Option<&crate::token::Who>, remote: bool) -> R {
-        let data = into_dict(self.sj(&format!("select core.brief({})", hide_or_none(remote))).await?)?;
+    /// 봇이 붙자마자 읽는 한 장(`core.brief`: 오늘, 영역, 규칙 노트, 최근 결정 + `core.brief_memories`: 확인된 기억, 내 제안).
+    /// 맨 앞 `note` 는 자료이지 지시가 아니라는 한 줄이다.
+    /// 토큰으로 부르면 그 이름표와 범위(`who`)를 붙이고 그 봇의 확인 안 된 제안 제목(`mine`)을 싣는다. 토큰 없이 부르면 둘 다 없다.
+    /// `remote` 면 가린 영역, 거기 붙은 규칙 노트·결정·기억, 가릴 태그가 붙은 글을 뺀다(`core.area_hidden`).
+    /// `area=` 를 주면 기억은 그 영역과 영역 없는 것만이다.
+    pub async fn brief(&self, q: &Q, who: Option<&crate::token::Who>, remote: bool) -> R {
+        let area = match self.area_param(q, remote).await? {
+            Some(a) => i128_of(at(&a, "id")?)?.to_string(),
+            None => "null".to_owned(),
+        };
+        let actor = who.map_or("null".to_owned(), |w| lit_str(&w.actor));
+        let mut data = into_dict(self.sj(&format!("select core.brief({})", hide_or_none(remote))).await?)?;
+        data.extend(into_dict(self.sj(&format!("select core.brief_memories({}, {actor}, {area})", hide_or_none(remote))).await?)?);
+        if who.is_none() {
+            data.retain(|k, _| k != "mine" && k != "mine_old");
+        }
         let mut out = D::new();
         out.insert("note".into(), Value::str(BRIEF_NOTE));
         if let Some(w) = who {
@@ -1099,14 +1110,16 @@ impl App {
     }
 
     pub async fn triage(&self, q: &Q) -> R {
-        let limit = need_limit(q, 5, 20, "limit")?;
+        // 확인 목록. 기억 제안을 고르려면 틀 칸(props·type), 남긴 봇(by), 영역(areas)이 든다
+        let limit = need_limit(q, 5, 200, "limit")?;
         Ok(trim_view(
             self.sj(&format!(
                 "select set_config('TimeZone', core.tz(), false);\n\
                  select coalesce(jsonb_agg(t order by t.occurred_at, t.id), '[]') from (\
-                 select id, version, title, body, tags, occurred_at from core.state_at('infinity') \
-                 where kind = 'note' and status = 'active' and {} = any(tags) \
-                 order by occurred_at, id limit {limit}) t",
+                 select s.id, s.version, s.title, s.body, s.tags, s.occurred_at, i.type, i.props, s.created_by as by, \
+                 core.areas_of(s.id) as areas from core.state_at('infinity') s join core.items i on i.id = s.id \
+                 where s.kind = 'note' and s.status = 'active' and {} = any(s.tags) \
+                 order by s.occurred_at, s.id limit {limit}) t",
                 lit_str(engram_core::TRIAGE_TAG)
             ))
             .await?,

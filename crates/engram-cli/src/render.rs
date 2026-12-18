@@ -604,6 +604,41 @@ pub fn render_brief(d: &Value) -> R<String> {
     for x in decisions {
         out.push(format!("- {} | {} #{}", md(at(x, "day")?)?, text(x, "title")?, text(x, "id")?));
     }
+    // 옛 서버(기억 칸 이전)는 memories·cut·mine·mine_old 를 안 준다. 없음이 아니라 모름이니 단락을 통째로 뺀다
+    if let Some(memories) = get_key(d, "memories")? {
+        out.push(if !truthy(memories) { "## 확인된 기억 없음".to_owned() } else { "## 확인된 기억".to_owned() });
+        for kind in ["선호", "결정", "사실", "절차"] {
+            let Some(rows) = get_key(memories, kind)? else { continue };
+            out.push(format!("### {kind}"));
+            for m in items(rows)? {
+                out.push(format!("- {} #{} | {} {}", text(m, "title")?, text(m, "id")?, text(m, "by")?, md(at(m, "day")?)?));
+                let body = text(m, "body")?;
+                if !body.trim().is_empty() {
+                    out.push(indent(body.trim_end(), "  "));
+                }
+            }
+        }
+        let cut = num(get_key(d, "cut")?.unwrap_or(&Value::Int("0".into())))?;
+        if cut > 0 {
+            out.push(format!("- 글자 상한으로 못 실은 기억 {cut}개(engram-cli get <id>)"));
+        }
+    }
+    // 내 제안은 토큰으로 부를 때만 온다. 본문은 안 싣는다(확인 전)
+    if let Some(mine) = get_key(d, "mine")? {
+        let mine = items(mine)?;
+        out.push(if mine.is_empty() {
+            "## 확인 기다리는 내 제안 없음".to_owned()
+        } else {
+            format!("## 확인 기다리는 내 제안 {}개", mine.len())
+        });
+        for x in mine {
+            out.push(format!("- {} #{}", text(x, "title")?, text(x, "id")?));
+        }
+        let old = num(get_key(d, "mine_old")?.unwrap_or(&Value::Int("0".into())))?;
+        if old > 0 {
+            out.push(format!("- 30일 넘은 제안 {old}개는 뺐어요"));
+        }
+    }
     Ok(out.join("\n"))
 }
 
@@ -1068,6 +1103,18 @@ pub fn render_triage(rows: &Value) -> R<String> {
     let mut out = vec![format!("## 확인할 것 ({})", len(rows)?), String::new()];
     for (no, it) in items(rows)?.iter().enumerate() {
         let mut parts = vec![format!("{}. {}", no + 1, text(it, "title")?)];
+        // 기억 제안이면 종류와 남긴 봇, 영역을 같이 보인다(옛 API 는 칸이 없다)
+        if let Some(Value::Str(kind)) = get_key(it, "props")?.and_then(|p| get_key(p, "종류").ok().flatten()) {
+            parts.push(format!("기억 {kind}"));
+        }
+        if let Some(Value::Str(by)) = get_key(it, "by")? {
+            parts.push(format!("남김 {by}"));
+        }
+        if let Some(areas) = get_key(it, "areas")? {
+            for a in items(areas)? {
+                parts.push(format!("@{}", text(a, "name")?));
+            }
+        }
         for t in items(at(it, "tags")?)? {
             if !is(t, TRIAGE_TAG) {
                 parts.push(s_of(t)?.to_owned());

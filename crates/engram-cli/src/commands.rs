@@ -361,7 +361,7 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
                 Arg::flag("--all").mutex().help("쉬는 루틴까지 정의와 일정을 key 와 함께 본다"),
             ],
         ),
-        "triage" => ("확인필요 메모, 오래된 것부터", vec![Arg::opt("--limit").conv(int).help("기본 5, 많아야 20")]),
+        "triage" => ("확인필요 메모, 오래된 것부터", vec![Arg::opt("--limit").conv(int).help("기본 5, 많아야 200")]),
         "find" => ("원문 글에 맞는 항목", vec![Arg::pos("q"), area_only()]),
         "find-eval" => (
             "찾기 품질: 질의 묶음 파일로 Recall@5 와 걸린 시간을 잰다",
@@ -385,8 +385,9 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
         ),
         "status" => ("API, DB, 검색 모델 상태", vec![]),
         "brief" => (
-            "봇이 붙자마자 읽는 한 장: 영역, 규칙, 최근 결정, 내 이름표와 범위",
+            "봇이 붙자마자 읽는 한 장: 영역, 규칙, 최근 결정, 확인된 기억, 내 이름표와 범위, 내 제안",
             vec![
+                Arg::opt("--area").help("영역 이름이나 id. 기억은 그 영역(큰 영역은 작은 영역까지)과 영역 없는 것만"),
                 Arg::opt("--actor")
                     .help("이 이름표의 토큰(token_dir/<이름표>)을 실어 읽는다. 환경 변수 토큰이 먼저다. 토큰이 없으면 이름표 칸 없이 온다"),
             ],
@@ -1082,7 +1083,11 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
             get(format!("/item?{}", urlencode(&q)))
         }
         "status" => get("/health"),
-        "brief" => get("/brief"),
+        "brief" => get(if a.on("area") {
+            format!("/brief?{}", urlencode(&[("area".to_owned(), value_of(a, "area"))]))
+        } else {
+            "/brief".to_owned()
+        }),
         "doctor" => Steps::Doctor,
         "agenda" => {
             let mut q = vec![("from".to_owned(), value_of(a, "from"))];

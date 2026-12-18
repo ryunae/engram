@@ -514,12 +514,13 @@ fn core_api() {
     api.put("/item", &json!({"actor": "mybot", "id": gone, "expected_version": 1, "changes": {"status": "cancelled"}}));
     let (st, tri) = api.get("/triage");
     c.check_d(
-        "T1 확인필요는 유효한 메모만, 오래된 것부터, id·버전·제목·본문·태그·시각",
+        "T1 확인필요는 유효한 메모만, 오래된 것부터, id·버전·제목·본문·태그·시각·틀·칸·남긴 봇·영역",
         st == 200
             && ids(&tri) == [first_ask, ids(&newer["items"])[0]]
             && tri[0]
                 == json!({"id": first_ask, "version": 1, "title": "먼저 메모", "body": "후보 1: 가\n후보 2: 나",
-                          "tags": ["확인필요"], "occurred_at": "2026-03-11T09:00:00+09:00"}),
+                          "tags": ["확인필요"], "occurred_at": "2026-03-11T09:00:00+09:00",
+                          "type": null, "props": {}, "by": "mybot", "areas": []}),
         &tri,
     );
     api.post(
@@ -529,8 +530,8 @@ fn core_api() {
     let sizes: Vec<(u16, Value)> = ["", "?limit=1", "?limit=50", "?limit=x"].iter().map(|qs| api.get(&format!("/triage{qs}"))).collect();
     let shape: Vec<usize> = sizes.iter().map(|(st, b)| if *st == 200 { b.as_array().map_or(0, Vec::len) } else { *st as usize }).collect();
     c.check_d(
-        "T2 기본 5개, limit 1 은 가장 오래된 것, 많아야 20, 숫자가 아니면 400",
-        shape == [5, 1, 20, 400] && ids(&sizes[1].1) == [first_ask],
+        "T2 기본 5개, limit 1 은 가장 오래된 것, 20 넘게(많아야 200) 다 보임, 숫자가 아니면 400",
+        shape == [5, 1, 27, 400] && ids(&sizes[1].1) == [first_ask],
         format!("{:?}", sizes.iter().map(|x| x.0).collect::<Vec<_>>()),
     );
 
