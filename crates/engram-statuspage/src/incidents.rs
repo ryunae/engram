@@ -65,6 +65,7 @@ pub fn label(source: &str) -> &str {
         "agent-models" => "AI 모델 목록 갱신",
         "audit" => "의존성 권고 점검",
         "find-eval" => "찾기 품질",
+        "screen-length" => "화면 길이",
         other => other,
     }
 }
