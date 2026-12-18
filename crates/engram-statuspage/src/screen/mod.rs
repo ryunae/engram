@@ -550,31 +550,22 @@ fn card_row(r: &Value, kind: Option<&str>) -> R<Value> {
     ]))
 }
 
-/// 캔버스 고르기 화면의 재료. 캔버스는 사람이 다루는 일만 두므로 저장소(개발) 프로젝트와,
-/// 하위가 모두 저장소인 영역(「개발」)은 뺀다. 영역에 바로 붙은 일이 있어도 뺀다(개발은 /dev 에서 본다, 11/16).
-/// 판 자료는 저장소 하위를 이미 빼므로 하위는 연결(parent)로 본다. 영역은 몇 개뿐이라 하나씩 읽는다.
+/// 캔버스 고르기 화면의 재료. 캔버스는 사람이 다루는 일만 두므로 저장소 프로젝트와,
+/// 하위가 모두 저장소인 영역은 뺀다. 영역에 바로 붙은 일이 있어도 뺀다(저장소 일은 /dev 에서 본다, 11/16).
+/// 하위는 페이지의 children 으로 본다: parent 와 area 로 이어진 프로젝트가 다 들고, 보관한 것도 든다.
+/// 영역은 몇 개뿐이라 하나씩 읽는다.
 fn canvas_places(get: Get<'_>) -> R<Value> {
     let mut groups = projects(get, &CANVAS_KINDS)?;
     let Value::Dict(m) = &mut groups else { return Ok(groups) };
     m.insert("repo".to_owned(), Value::List(Vec::new()));
     if let Some(Value::List(areas)) = m.get("area").cloned() {
-        // 보관한 저장소도 저장소다
-        let repos: Vec<Value> = items(&or_on_api(get("/projects?subkind=repo&all=1"), Value::List(Vec::new()))?)?
-            .iter()
-            .filter_map(|r| get_key(r, "id").ok().flatten().cloned())
-            .collect();
         let mut kept = Vec::new();
         for a in areas {
-            let id = at(&a, "id")?;
-            let all_repo = match or_on_api(get(&format!("/links?id={}", str_of(id))), Value::Null)? {
+            let all_repo = match or_on_api(get(&format!("/project?id={}", str_of(at(&a, "id")?))), Value::Null)? {
                 Value::Null => false,
-                l => {
-                    let kids: Vec<&Value> = items(at(&l, "in")?)?
-                        .iter()
-                        .filter(|r| matches!(get_key(r, "kind"), Ok(Some(Value::Str(k))) if k == "parent"))
-                        .map(|r| at(r, "item").and_then(|i| at(i, "id")))
-                        .collect::<R<_>>()?;
-                    !kids.is_empty() && kids.iter().all(|k| repos.contains(k))
+                p => {
+                    let kids = items(at(at(&p, "project")?, "children")?)?;
+                    !kids.is_empty() && kids.iter().all(|k| matches!(get_key(k, "subkind"), Ok(Some(Value::Str(s))) if s == "repo"))
                 }
             };
             if !all_repo {

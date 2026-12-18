@@ -283,6 +283,70 @@ fn test_board_of_an_area(c: &Core, ck: &mut Checks) {
     ck.check_d("거래처 판의 일은 그대로다", plain["root"]["id"] == client["id"] && kids == BTreeSet::from([id(&pp)]), &plain["children"]);
 }
 
+/// 큰 영역 캔버스: 작은 영역 줄에 그 영역에 바로 붙은 일·노트와, 그 영역에 area 로 이은 프로젝트의 일이 놓인다.
+fn test_board_of_a_big_area(c: &Core, ck: &mut Checks) {
+    let big = pj(c, "판큰 큰", "area", json!({}));
+    let small = pj(c, "판큰 작은", "area", json!({"parent": big["id"]}));
+    let small2 = pj(c, "판큰 작은 둘", "area", json!({"parent": big["id"]}));
+    let linked = pj(c, "판큰 이은 프로젝트", "project", json!({"status": "진행중"}));
+    let l1 = link(c, &linked, &small);
+    let twice = pj(c, "판큰 둘에 이은 프로젝트", "project", json!({"status": "진행중"}));
+    let (t1, t2) = (link(c, &twice, &small2), link(c, &twice, &small));
+    let direct = tk(c, "판큰 작은에 직접", json!({"areas": ["판큰 작은"]}));
+    let memo = o(c, "note", "판큰 작은에 노트", json!({"areas": ["판큰 작은"]}));
+    let inside = tk(c, "판큰 이은 안", json!({"project": "판큰 이은 프로젝트"}));
+    let in_twice = tk(c, "판큰 둘 안", json!({"project": "판큰 둘에 이은 프로젝트"}));
+    let board = match c.try_call(&format!("select core.board_view({})", id(&big))) {
+        Ok(b) => b,
+        Err(e) => {
+            ck.check_d("작은 영역 둘에 이은 프로젝트가 있어도 판이 열린다", false, format!("{e:?}"));
+            return;
+        }
+    };
+    let cards = board["cards"].as_array().unwrap();
+    let card = |t: &Value| cards.iter().find(|x| x["id"] == t["id"]).cloned().unwrap_or_default();
+    let kids: BTreeSet<i64> = ids(&board["children"]).into_iter().collect();
+    ck.check_d("작은 영역이 줄이 된다", kids == BTreeSet::from([id(&small), id(&small2)]), &board["children"]);
+    ck.check_d("작은 영역에 바로 붙은 일은 그 줄에 놓인다", card(&direct)["project_id"] == small["id"], card(&direct));
+    ck.check_d("작은 영역에 바로 붙은 노트도", card(&memo)["project_id"] == small["id"], card(&memo));
+    ck.check(
+        "끊을 연결과 다시 이을 곳이 함께 온다",
+        card(&direct)["area_link"] == item(c, id(&direct))["areas"][0]["link_id"] && card(&direct)["area_to"] == small["id"],
+    );
+    ck.check_d(
+        "작은 영역에 이은 프로젝트의 일은 그 줄에 놓인다",
+        card(&inside)["project_id"] == small["id"] && card(&inside)["lives"] == linked["id"] && l1 > 0,
+        card(&inside),
+    );
+    let first = if t1 < t2 { &small2 } else { &small };
+    ck.check_d(
+        "작은 영역 둘에 이은 프로젝트의 일은 연결 id 가 작은 줄 하나에만",
+        card(&in_twice)["project_id"] == first["id"],
+        card(&in_twice),
+    );
+    ck.check("카드는 한 번만 나온다", cards.iter().filter(|x| x["id"] == in_twice["id"]).count() == 1);
+}
+
+/// 캔버스 고르기는 영역 페이지의 children 으로 「하위가 모두 저장소」를 본다. area 로 이은 저장소도 거기 든다.
+fn test_repo_only_area_children(c: &Core, ck: &mut Checks) {
+    let big = pj(c, "저장 큰", "area", json!({}));
+    let small = pj(c, "저장 작은", "area", json!({"parent": big["id"]}));
+    let repo = pj(c, "저장 저장소", "repo", json!({}));
+    link(c, &repo, &small);
+    let kids = page(c, id(&small))["project"]["children"].clone();
+    ck.check_d(
+        "area 로 이은 저장소가 작은 영역의 하위로 나온다",
+        kids.as_array().is_some_and(|k| k.len() == 1 && k[0]["id"] == repo["id"] && k[0]["subkind"] == "repo"),
+        &kids,
+    );
+    let up = page(c, id(&big))["project"]["children"].clone();
+    ck.check_d(
+        "큰 영역의 하위는 작은 영역이다",
+        up.as_array().is_some_and(|k| k.iter().any(|x| x["id"] == small["id"] && x["subkind"] == "area")),
+        &up,
+    );
+}
+
 fn test_parent_of_a_project_stays_apart(c: &Core, ck: &mut Checks) {
     let client = pj(c, "거래처 부모", "client", json!({}));
     let pp = pj(c, "거래처 밑 프로젝트", "project", json!({"parent": client["id"]}));
@@ -526,6 +590,8 @@ fn areas() {
         ("test_inbox_needs_neither", test_inbox_needs_neither),
         ("test_area_page_gathers", test_area_page_gathers),
         ("test_board_of_an_area", test_board_of_an_area),
+        ("test_board_of_a_big_area", test_board_of_a_big_area),
+        ("test_repo_only_area_children", test_repo_only_area_children),
         ("test_parent_of_a_project_stays_apart", test_parent_of_a_project_stays_apart),
         ("test_item_says_how_the_area_came", test_item_says_how_the_area_came),
         ("test_purge_stops_at_area_links", test_purge_stops_at_area_links),

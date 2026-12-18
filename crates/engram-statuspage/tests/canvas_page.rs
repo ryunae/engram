@@ -243,18 +243,21 @@ fn test_canvas_has_no_flow() {
     assert_not_in(&body, "view=board");
 }
 
-/// 고르기 화면에 저장소(개발) 프로젝트와, 하위가 모두 저장소인 영역은 없다. 영역에 바로 붙은 일이 있어도 숨긴다(사용자 결정 11/16).
+/// 고르기 화면에 저장소 프로젝트와, 하위가 모두 저장소인 영역은 없다. 영역에 바로 붙은 일이 있어도 숨긴다(사용자 결정 11/16).
+/// 하위는 영역 페이지의 children 이라 parent 로 이은 것과 area 로 이은 것을 같이 센다.
 #[test]
 fn test_picker_hides_dev() {
-    let child = |id: i64| json!({"id": id, "item": {"id": id, "kind": "project", "subkind": null, "title": "하위"}, "kind": "parent", "label": "하위", "props": {}});
+    let child = |id: i64, sub: &str| json!({"id": id, "name": "하위", "subkind": sub, "status": "active", "stage": "진행중"});
+    let page = |kids: Value| json!({"project": {"id": 20, "name": "큰 영역", "subkind": "area", "children": kids}});
     let dev = json!({"root": root(20, "큰 영역", json!({"subkind": "area"})), "links": [], "spots": {}, "children": [],
                      "cards": [card(90, "task", "영역에 바로 붙은 일", 20, json!({}))]});
-    let routes = put(put(canvas_routes(), "/board?id=20", dev), "/links?id=20", json!({"in": [child(72)], "out": []}));
+    let routes = put(put(canvas_routes(), "/board?id=20", dev), "/project?id=20", page(json!([child(72, "repo"), child(73, "repo")])));
     let body = Site::start(routes).get("/canvas").1;
     assert_not_in(&body, "엔진 저장소");
     assert_not_in(&body, "큰 영역");
     // 사람이 다루는 하위가 하나라도 있으면 그대로 보인다
-    let mixed = put(canvas_routes(), "/links?id=20", json!({"in": [child(72), child(30)], "out": []}));
+    let mixed = put(canvas_routes(), "/project?id=20", page(json!([child(72, "repo"), child(30, "project")])));
     assert_in(&Site::start(mixed).get("/canvas").1, "큰 영역");
+    assert_in(&Site::start(put(canvas_routes(), "/project?id=20", page(json!([])))).get("/canvas").1, "큰 영역");
     assert_in(&Site::start(canvas_routes()).get("/canvas").1, "큰 영역");
 }

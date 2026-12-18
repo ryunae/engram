@@ -400,7 +400,7 @@ function moveCard(c,pid,name,at){
  const spot=async()=>{if(at||was)await putSpot(id,at)},unspot=async()=>{if(at||was)await putSpot(id,was)};
  if(onArea(pid)){let made=null;return run("이동 -> "+name,async()=>{if(from!=null)await toProject(id,kind,version,null);made=(await post({op:"area",from:id,to:pid})).link;await spot()},
   async()=>{await post({op:"unlink",link:made});if(from!=null)await toProject(id,kind,version+1,from);await unspot()})}
- if(pid==null&&c.area_link)return run("이동 -> "+name,async()=>{await post({op:"unlink",link:c.area_link});await spot()},async()=>{await post({op:"area",from:id,to:ROOT});await unspot()});
+ if(pid==null&&c.area_link)return run("이동 -> "+name,async()=>{await post({op:"unlink",link:c.area_link});await spot()},async()=>{await post({op:"area",from:id,to:c.area_to||ROOT});await unspot()});
  run("이동 -> "+name,async()=>{await toProject(id,kind,version,pid);await spot()},async()=>{await toProject(id,kind,version+1,from);await unspot()});
 }
 async function versionOf(id,given){
