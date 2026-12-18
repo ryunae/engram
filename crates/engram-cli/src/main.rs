@@ -140,6 +140,10 @@ fn run(argv: Vec<String>) -> Result<i32, Stop> {
             None => Err(Stop::Crash("AttributeError: engram_url".to_owned())),
         },
         Steps::Call(method, path, body) => api(method, &path, body),
+        Steps::Doctor => {
+            let Some(url) = url else { return Err(Stop::Crash("AttributeError: engram_url".to_owned())) };
+            return doctor(url, a.str("actor"), wait);
+        }
         Steps::Routine(value) => routine_check(&mut a, value, &mut api),
         Steps::Eval(file) => engram_cli::commands::find_eval(&file, &mut api),
         #[cfg(feature = "work")]
@@ -169,6 +173,65 @@ fn run(argv: Vec<String>) -> Result<i32, Stop> {
         say(&text);
     }
     Ok(0)
+}
+
+/// 붙기 점검. 줄마다 「통과」나 「문제」, 끝에 결과. 문제가 하나라도 있으면 종료 1, API 에 아예 안 닿으면 그 종료 코드.
+fn doctor(url: &str, actor: Option<&str>, wait: Duration) -> Result<i32, Stop> {
+    let mut lines = vec![format!("## 붙기 점검: {}", actor.unwrap_or("이름표 없이"))];
+    let mut bad = 0;
+    let mut row = |ok: bool, text: String| {
+        bad += usize::from(!ok);
+        lines.push(format!("- {} {text}", if ok { "통과" } else { "문제" }));
+    };
+    let flat = |h: &Value| render_status(h).map(|s| s.replace('\n', ", "));
+    match http::call_with(url, "GET", "/health", None, wait, None) {
+        Ok(h) => row(true, format!("닿음: {}", flat(&h)?)),
+        Err(Stop::Api(st, _)) if st.unanswered() => {
+            row(false, format!("닿음: {} ({url})", st.exit().1));
+            say(&lines.join("\n"));
+            return Ok(st.exit().0);
+        }
+        Err(Stop::Api(st, h)) => row(false, format!("닿음: 답은 오는데 상태가 나빠요({}) {}", st.text(), flat(&h)?)),
+        Err(e) => return Err(e),
+    }
+    let token = http::token_as(actor);
+    match (&token, actor) {
+        (Some(_), _) => row(true, "토큰: 실음".to_owned()),
+        (None, Some(a)) => row(false, format!("토큰: 없음(ENGRAM_TOKEN, ENGRAM_TOKEN_FILE, token_dir/{a} 가 다 없어요)")),
+        (None, None) => row(true, "토큰: 안 실음(--actor 없이 토큰 없는 읽기만 봐요)".to_owned()),
+    }
+    let sent = token.is_some();
+    match http::call_with(url, "GET", "/brief", None, wait, token) {
+        Ok(d) => {
+            match (render::get_key(&d, "who")?, sent) {
+                (Some(w), _) => {
+                    let who = render::text(w, "actor")?;
+                    let scopes: Vec<String> = render::items(at(w, "scopes")?)?.iter().map(str_of).collect();
+                    let mine = actor.is_none_or(|a| a == who);
+                    let tail = if mine { String::new() } else { format!(" (부른 이름표 {}와 달라요)", actor.unwrap_or_default()) };
+                    row(mine, format!("이름표: {who} | 범위 {}{tail}", scopes.join(", ")));
+                }
+                (None, true) => row(false, "이름표: 토큰을 실었는데 이름표 칸이 없어요".to_owned()),
+                (None, false) => {}
+            }
+            let areas = render::items(at(&d, "areas")?)?.len();
+            let decisions = render::items(at(&d, "decisions")?)?.len();
+            match at(&d, "rules")? {
+                r @ Value::Dict(_) => {
+                    row(true, format!("시작 안내: 영역 {areas}개 | 규칙 노트 #{} | 최근 결정 {decisions}개", render::text(r, "id")?))
+                }
+                _ => row(false, format!("시작 안내: 영역 {areas}개 | 규칙 노트가 없어요 | 최근 결정 {decisions}개")),
+            }
+        }
+        Err(Stop::Api(st, body)) => {
+            let why = if st.unanswered() { st.text() } else { format!("{} {}", st.text(), reason(&body)?) };
+            row(false, format!("시작 안내: 못 읽음({})", why.trim_end()));
+        }
+        Err(e) => return Err(e),
+    }
+    lines.push(if bad == 0 { "## 결과: 통과".to_owned() } else { format!("## 결과: 문제 {bad}개") });
+    say(&lines.join("\n"));
+    Ok(i32::from(bad > 0))
 }
 
 #[cfg(feature = "manuscript")]

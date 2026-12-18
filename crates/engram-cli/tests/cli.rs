@@ -1568,6 +1568,62 @@ mod cli {
     }
 
     #[test]
+    fn test_doctor_one_screen() {
+        let w = W::new();
+        w.route("GET", "/health", 200, json!({"ok": true, "db": "up", "writable": true}));
+        let brief = json!({"note": "자료", "today": "2026-12-18", "who": {"actor": "bot1", "scopes": ["read", "work"]},
+                           "areas": [{"id": 1, "name": "가"}, {"id": 2, "name": "나"}], "rules": {"id": 77, "title": "규칙", "body": "b"},
+                           "decisions": [{"id": 5, "day": "2026-12-18", "title": "d"}]});
+        w.route("GET", "/brief", 200, brief.clone());
+        let tok = |extra: &[(&str, &str)]| {
+            let mut e = w.env();
+            e.extend(envs(extra));
+            e
+        };
+        let run = |args: &[&str], env: &[(String, String)]| w.run(args, b"", env, None);
+        let ok = "## 붙기 점검: bot1\n- 통과 닿음: DB 켜짐, 쓰기 됨\n- 통과 토큰: 실음\n- 통과 이름표: bot1 | 범위 read, work\n\
+                  - 통과 시작 안내: 영역 2개 | 규칙 노트 #77 | 최근 결정 1개\n## 결과: 통과\n";
+        assert_eq!(run(&["doctor", "--actor", "bot1"], &tok(&[("ENGRAM_TOKEN", "egt_x")])), (0, ok.to_owned(), String::new()));
+        assert_eq!(w.paths(), ["/health", "/brief"]);
+        // 남의 토큰이면 문제
+        let (rc, out, _) = run(&["doctor", "--actor", "bot2"], &tok(&[("ENGRAM_TOKEN", "egt_x")]));
+        assert_eq!(rc, 1, "{out}");
+        assert!(
+            out.contains("- 문제 이름표: bot1 | 범위 read, work (부른 이름표 bot2와 달라요)\n") && out.ends_with("## 결과: 문제 1개\n"),
+            "{out}"
+        );
+        // 토큰이 없으면 토큰 문제, 이름표 칸은 없음
+        let mut anon = brief.clone();
+        anon.as_object_mut().unwrap().remove("who");
+        w.route("GET", "/brief", 200, anon);
+        let (rc, out, _) = w.cli(&["doctor", "--actor", "bot1"]);
+        assert_eq!(rc, 1, "{out}");
+        assert!(out.contains("- 문제 토큰: 없음(ENGRAM_TOKEN, ENGRAM_TOKEN_FILE, token_dir/bot1 가 다 없어요)"), "{out}");
+        assert!(!out.contains("이름표:") && out.contains("## 결과: 문제 1개"), "{out}");
+        // 이름표 없이 부르면 토큰 없는 읽기만 보고 통과
+        assert_eq!(w.cli(&["doctor"]).0, 0);
+        // 규칙 노트가 없으면 문제
+        w.route("GET", "/brief", 200, with(brief.clone(), json!({"rules": null})));
+        let (rc, out, _) = run(&["doctor", "--actor", "bot1"], &tok(&[("ENGRAM_TOKEN", "egt_x")]));
+        assert!(rc == 1 && out.contains("- 문제 시작 안내: 영역 2개 | 규칙 노트가 없어요 | 최근 결정 1개"), "{out}");
+        // 토큰이 거절되면 못 읽음
+        w.route("GET", "/brief", 401, json!({"error": "unauthorized"}));
+        let (rc, out, _) = run(&["doctor", "--actor", "bot1"], &tok(&[("ENGRAM_TOKEN", "egt_x")]));
+        assert!(rc == 1 && out.contains("- 문제 시작 안내: 못 읽음(401 unauthorized)"), "{out}");
+        // 상태가 나빠도 이어서 본다
+        w.route("GET", "/health", 503, json!({"ok": false, "db": "down"}));
+        let (rc, out, _) = run(&["doctor", "--actor", "bot1"], &tok(&[("ENGRAM_TOKEN", "egt_x")]));
+        assert!(
+            rc == 1 && out.contains("- 문제 닿음: 답은 오는데 상태가 나빠요(503) DB 내려감\n") && out.contains("## 결과: 문제 2개"),
+            "{out}"
+        );
+        // 아예 안 닿으면 그 자리에서 멈추고 종료 5
+        let dead = w.toml("dead.toml", free_port());
+        let (rc, out, _) = w.run(&["doctor"], b"", &envs(&[("ENGRAM_CONFIG", dead.as_str())]), None);
+        assert!(rc == 5 && out.contains("- 문제 닿음: Engram API 에 닿지 않아요") && !out.contains("결과"), "{out}");
+    }
+
+    #[test]
     fn test_purge_defaults_to_dry_run() {
         let w = W::new();
         let counts = json!({"items": 2, "item_events": 3, "links": 1, "link_events": 1, "aliases": 0, "alias_events": 0, "embeddings": 1});

@@ -55,6 +55,7 @@ const TOP: &[&str] = &[
     "get",
     "status",
     "brief",
+    "doctor",
     "agenda",
     "todos",
     "purge",
@@ -82,6 +83,8 @@ pub enum Steps {
     Eval(String),
     #[cfg(feature = "work")]
     Settle(Value, SettleFrom),
+    /// 붙기 점검(`doctor`): `/health` 와 `/brief` 를 차례로 읽는다.
+    Doctor,
     Nothing,
 }
 
@@ -369,6 +372,10 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
                 Arg::opt("--actor")
                     .help("이 이름표의 토큰(token_dir/<이름표>)을 실어 읽는다. 환경 변수 토큰이 먼저다. 토큰이 없으면 이름표 칸 없이 온다"),
             ],
+        ),
+        "doctor" => (
+            "붙기 점검: 닿는지, 토큰, 이름표와 범위, 시작 안내(영역·규칙 노트)를 한 화면으로. 문제가 있으면 종료 1",
+            vec![Arg::opt("--actor").help("이 이름표의 토큰(token_dir/<이름표>)으로 점검한다. 환경 변수 토큰이 먼저다")],
         ),
         "agenda" => (
             "날짜 범위의 일정과 그 사이가 날짜인 할 일",
@@ -1047,6 +1054,7 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
         }
         "status" => get("/health"),
         "brief" => get("/brief"),
+        "doctor" => Steps::Doctor,
         "agenda" => {
             let mut q = vec![("from".to_owned(), value_of(a, "from"))];
             if a.has("to") {
