@@ -273,6 +273,20 @@ fn phone_format_bar_sits_above_keyboard() {
     let top = p.eval(BAR)["top"].as_f64().unwrap_or(0.0);
     a.ok(y <= top + 1.0 && y > 0.0, format!("넣은 뒤에도 커서 줄이 서식 줄 위에 있다 {y} <= {top}"));
 
+    // 자판만 내리고 커서는 남는다(아이폰, 2026-12-18). 아래 탭이 돌아오고 서식 줄이 숨는다. 칸을 다시 누르면 자판과 서식 줄이 돌아온다
+    p.eval("__kb(0)");
+    frames(&mut p);
+    let s = p.eval(STATE);
+    a.eq(p.eval(BAR)["shown"].clone(), json!(false), "자판을 내리면 커서가 남아도 서식 줄이 숨는다");
+    a.eq(s["typing"].clone(), json!(false), "자판을 내리면 커서가 남아도 typing 이 빠진다");
+    a.eq(s["tabs"].clone(), json!("grid"), "자판을 내리면 아래 탭 막대가 돌아온다");
+    a.eq(p.eval(&format!("document.activeElement === document.querySelector({ta:?})")), json!(true), "커서는 글 칸에 남아 있다");
+    p.eval(&format!("__kb({kb})"));
+    frames(&mut p);
+    let s = p.eval(STATE);
+    a.eq(p.eval(BAR)["shown"].clone(), json!(true), "자판이 다시 올라오면 서식 줄이 돌아온다");
+    a.eq(s["tabs"].clone(), json!("none"), "자판이 다시 올라오면 아래 탭 막대가 숨는다");
+
     p.blur(ta);
     p.eval("__kb(0)");
     frames(&mut p);

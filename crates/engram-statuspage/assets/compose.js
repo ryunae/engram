@@ -496,7 +496,8 @@ const fbar=()=>{if(fb)return fb;fb=document.createElement("div");fb.id="fbar";fb
 // 자판이 화면을 가리면(visualViewport 가 창보다 낮아지면) 그 높이를 --kb 로 두고 body 에 kb 를 달아 본문 아래에 그만큼 스크롤 자리를 만든다.
 // 글 칸(field)의 커서 줄이 자판 아래로 가려지면 그만큼 페이지를 올린다(문서형 노트 칸은 늘어나고, 줄 안 편집기 칸은 안에서 스크롤한다).
 // 창 높이는 레이아웃 높이(documentElement.clientHeight)로 잰다(아이패드 WebKit 의 innerHeight 는 보이는 영역을 따라 줄 수 있다). 손가락으로 확대한 동안(scale>1)은 자판 높이를 재지 않는다. 마우스로 누른 뒤에는 탭 막대를 그대로 둔다. 맨 위에서는 듣기만 한다(가짜 DOM 시험)
-let ptr="",kbt=0;
+// 자판을 내려도 커서가 남는다(iOS, 2026-12-18). 이 칸에서 자판이 한 번 올라왔다가(kup) 보이는 영역이 창 높이로 돌아오면 쓰는 중이 아닌 것으로 본다(아래 탭이 돌아오고 서식 막대를 숨긴다). 40px 아래는 자판이 아니다(아이패드 바깥 자판의 단축 줄은 그보다 높아 자판으로 친다)
+let ptr="",kbt=0,kup=null;
 function view(){return typeof visualViewport==="object"&&visualViewport?visualViewport:null}
 const coarse=()=>{try{return matchMedia("(pointer:coarse)").matches}catch{return false}};
 const touchy=()=>ptr?ptr!=="mouse":coarse();
@@ -506,8 +507,9 @@ const typer=t=>{if(!t)return false;if(t.isContentEditable)return true;const n=St
 // 커서 줄이 보이는 영역(자판 위) 안에 오도록 페이지를 올린다. 칸이 안에서 스크롤하면 칸에 보이는 자리로 좁혀 잰다. 올리면 열려 있던 명령 창이 닫히므로(위 scroll 듣개) 올린 뒤 다시 연다
 const keep=ta=>{const v=view();if(!v||ta.hidden||ta.selectionStart!==ta.selectionEnd)return;const c=caret(ta,ta.selectionEnd),r=ta.getBoundingClientRect();
  const y=Math.min(Math.max(c.y,r.top),r.bottom-c.lh),low=v.offsetTop+v.height-c.lh-fbh();if(y+c.lh>low){const open=!!st;scrollBy(0,Math.ceil(y+c.lh-low));if(open)setTimeout(()=>{if(document.activeElement===ta)scan(ta)},50)}};
-const kb=()=>{kbt=0;const b=document.body,a=document.activeElement;if(!b?.classList)return;const on=touchy()&&typer(a),v=view();
- const h=on&&v&&v.scale<=1.01?Math.max(0,Math.round((document.documentElement?.clientHeight||innerHeight)-v.height)):0;
+const kb=()=>{kbt=0;const b=document.body,a=document.activeElement;if(!b?.classList)return;const v=view();let on=touchy()&&typer(a);
+ const zoom=!v||v.scale>1.01;let h=on&&!zoom?Math.max(0,Math.round((document.documentElement?.clientHeight||innerHeight)-v.height)):0;
+ if(!on||kup!==a)kup=null;if(on&&h>=40)kup=a;else if(on&&kup&&!zoom){on=false;h=0}
  b.classList.toggle("typing",on);b.classList.toggle("kb",h>0);if(h>0)b.style.setProperty("--kb",h+"px");else b.style.removeProperty("--kb");
  const bar=on&&field(a)&&!a.hidden;b.classList.toggle("fb",bar);if(bar||fb){const f=fbar();f.hidden=!bar;f.style.bottom=Math.max(0,h-Math.round(v?.offsetTop||0))+"px";
   if(bar&&a.closest("form.ned")){if(!fdoc)[fhl,fdoc]=[FHL,FDOC].map(x=>{const b=document.createElement("button");b.type="button";b.textContent=x[0];b.setAttribute("aria-label",x[1]);return b});f.append(fhl,fdoc)}else{fhl?.remove();fdoc?.remove()}}
