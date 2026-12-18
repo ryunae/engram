@@ -89,7 +89,7 @@ pub fn memory_page(list: &Value, brief: Option<&str>, seen: Option<&Value>, look
         "기억이 아직 없어요. 봇이 remember 로 남기면 여기에 제안으로 와요."
     };
     let count = if filtered { format!("{} / {}", shown.len(), str_of(at(list, "total")?)) } else { str_of(at(list, "total")?) };
-    Ok(page_head("기억", count) + &format!(r#"<div class="sheet mem">{copy}{seen}{form}{bulk}{}</div>"#, bare("note", &log(&li, empty))))
+    Ok(page_head("기억", count) + &format!(r#"<div class="sheet mem">{form}{bulk}{}{copy}{seen}</div>"#, bare("note", &log(&li, empty))))
 }
 
 /// 봇마다 시작 안내를 마지막으로 읽은 때. 토큰이 있는데 7일 넘게 안 읽은 봇은 줄 끝에 표시한다(띠와 같은 판정).
@@ -234,6 +234,10 @@ mod tests {
         assert!(html.contains("비슷한 기억: <a href=\"/item/9\">옛 &lt;선호&gt;</a>"), "{html}");
         assert!(html.contains("## 시작 안내 &lt;x&gt;</textarea>"), "{html}");
         assert!(html.contains("mybot | 12/18 | 영역 집 | 봇이 짐작함"), "{html}");
+        // 거르기, 모두 고르기, 제안 목록이 맨 위다. 봇에게 줄 글은 그 아래다(2026-12-19, 제안이 첫 화면에 안 보였다)
+        let spot = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} 없음: {html}"));
+        let order = [r#"class="mfil"#, r#"class="mbulk""#, r#"<li class="mem prop""#, r#"<details class="mcopy">"#].map(spot);
+        assert!(order.is_sorted(), "{order:?}");
     }
 
     #[test]
@@ -268,6 +272,7 @@ mod tests {
         .unwrap();
         let html = memory_page(&list(), None, Some(&seen), &MemoryLook::default()).unwrap();
         assert!(html.contains(r#"<summary>봇마다 마지막으로 읽은 때 <span class="badge warn">1봇 7일 넘음</span></summary>"#), "{html}");
+        assert!(html.find(r#"<li class="mem"#) < html.find(r#"<details class="mseen">"#), "읽은 때 표는 목록 아래: {html}");
         assert!(
             html.contains(r#"<th scope="row">abot</th><td>12/19 04:30</td><td class="num">2</td><td class="num">9</td><td></td>"#),
             "{html}"

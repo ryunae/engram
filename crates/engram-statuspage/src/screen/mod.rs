@@ -1506,7 +1506,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             body,
             refresh: false,
             edit: true,
-            here: Some("/notes"),
+            here: Some("/memory"),
             write: false,
         }));
     }
