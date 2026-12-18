@@ -494,6 +494,15 @@ fn test_note_and_event_ops() {
                                     "items": [{"kind": "event", "title": "원장님 미팅", "day": "2026-11-04", "starts_at": "15:00", "ends_at": "16:30"}]}])
     );
     assert_eq!(e.api(ev.clone(), "user")[2]["items"], json!([{"kind": "event", "title": "원장님 미팅", "day": "2026-11-04"}]));
+    // 빠른 추가 칸의 @영역: 메모와 일정도 그 영역에 붙는다(capture 가 areas 를 읽는다)
+    assert_eq!(
+        e.api(json!({"op": "note", "request_id": RID, "log": "떠오른 생각", "tags": ["메모"], "areas": ["개인"]}), "user")[2]["items"],
+        json!([{"kind": "note", "title": "떠오른 생각", "body": "", "tags": ["메모"], "areas": ["개인"]}])
+    );
+    assert_eq!(
+        e.api(with(&ev, json!({"areas": ["개인"]})), "user")[2]["items"],
+        json!([{"kind": "event", "title": "원장님 미팅", "day": "2026-11-04", "areas": ["개인"]}])
+    );
     for (bad, field) in [
         (with(&ev, json!({"starts_at": "24:00"})), "starts_at"),
         (with(&ev, json!({"starts_at": "9:00"})), "starts_at"),

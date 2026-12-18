@@ -268,11 +268,18 @@ pub static OPS: &[Op] = &[
         ..BASE
     },
     // 노트 페이지의 「노트 남기기」와 일정 더하기 칸
-    Op { name: "note", needs: &["request_id", "log"], may: &["tags", "project_id", "day"], call: note, answer: capture_answer, ..BASE },
+    Op {
+        name: "note",
+        needs: &["request_id", "log"],
+        may: &["tags", "project_id", "day", "areas"],
+        call: note,
+        answer: capture_answer,
+        ..BASE
+    },
     Op {
         name: "event",
         needs: &["request_id", "title", "day"],
-        may: &["starts_at", "ends_at", "end_day", "repeat", "tz", "with", "text"],
+        may: &["starts_at", "ends_at", "end_day", "repeat", "tz", "areas", "with", "text"],
         call: event,
         answer: capture_answer,
         fits: Some(event_fits),

@@ -1623,3 +1623,51 @@ fn editor_test_event_box_reads_people() {
                "with": ["김원장", "A치과"], "text": "내일 오후 3시 @김원장과 미팅 @A치과"})
     );
 }
+
+/// 일정 추가 칸과 빠른 메모 칸도 할 일 칸처럼 @영역 을 알아듣는다. 영역 목록은 칸에 처음 들어올 때 /canvas.json?who=1 에서 받는다.
+/// 모르는 @이름은 제목에 그대로 남는다.
+#[test]
+fn editor_test_event_and_note_boxes_read_areas() {
+    let mut out = scene(
+        &at_page(),
+        r#"
+            answer(c => c.url === "/canvas.json?who=1" ? [200, {who: [[20, "김원장", "person"], [30, "개인 건강", "area"]]}]
+                      : c.url === "/edit" ? [200, {ok: true, item: {id: 94}}] : c.url === "/here" ? [200, page] : [404, {}]);
+            const f = () => document.querySelector("form.evadd"), box = () => f().querySelector("input"), out = {};
+            fire("focusin", box()); await settle();
+            await type(box(), "내일 오후 3시 @개인");
+            out.some = f().querySelectorAll("button.sug").map(b => [b.textContent, b.dataset.word ?? null]);
+            await type(box(), "내일 오후 3시 검진 @개인 건강 @김원장 @모름");
+            out.seen = f().querySelector(".parse").textContent;
+            await submit(f());
+            out.sent = calls.filter(c => c.url === "/edit").at(-1).body;
+            const n = () => document.querySelector("form.note.quick"), nbox = () => n().querySelector("input");
+            fire("focusin", nbox()); await settle();
+            await type(nbox(), "@개인 건강 떠오른 생각");
+            out.nseen = n().querySelector(".parse").textContent;
+            await submit(n());
+            out.nsent = calls.filter(c => c.url === "/edit").at(-1).body;
+            out.nsaid = n().querySelector(".parse").textContent;
+            fire("focusin", nbox()); await settle();
+            await type(nbox(), "@개인 건강");
+            out.nempty = n().querySelector(".parse").textContent;
+            await type(nbox(), "그냥 메모 @모름");
+            out.nplain = n().querySelector(".parse").textContent;
+            return out;"#,
+        json!({}),
+    );
+    assert_eq!(out["some"], json!([["@개인 건강", "영역"], ["새 사람으로 추가", null], ["새 장소로 추가", null]]));
+    assert_eq!(out["seen"], "Enter로 추가 '검진 김원장 @모름' | 10/30(금) 15:00 | @개인 건강 | @김원장");
+    assert_rid(&pop(&mut out["sent"], "request_id"));
+    assert_eq!(
+        out["sent"],
+        json!({"op": "event", "title": "검진 김원장 @모름", "day": "2026-10-30", "starts_at": "15:00",
+               "areas": ["개인 건강"], "with": ["김원장"], "text": "내일 오후 3시 검진 @개인 건강 @김원장 @모름"})
+    );
+    assert_eq!(out["nseen"], "Enter로 추가 '떠오른 생각' | @개인 건강");
+    assert_rid(&pop(&mut out["nsent"], "request_id"));
+    assert_eq!(out["nsent"], json!({"op": "note", "log": "떠오른 생각", "tags": ["메모"], "areas": ["개인 건강"]}));
+    assert_eq!(out["nsaid"], "남겼어요. '떠오른 생각' | @개인 건강");
+    assert_eq!(out["nempty"], "@영역 말고 메모 내용도 입력해 주세요.");
+    assert_eq!(out["nplain"], "", "영역이 없으면 미리보기를 내지 않는다");
+}
