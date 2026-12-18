@@ -339,12 +339,12 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             ],
         ),
         "triage" => ("확인필요 메모, 오래된 것부터", vec![Arg::opt("--limit").conv(int).help("기본 5, 많아야 20")]),
-        "find" => ("원문 글에 맞는 항목", vec![Arg::pos("q")]),
+        "find" => ("원문 글에 맞는 항목", vec![Arg::pos("q"), area_only()]),
         "find-eval" => (
             "찾기 품질: 질의 묶음 파일로 Recall@5 와 걸린 시간을 잰다",
             vec![Arg::pos("file").help(r#"JSON 목록 [{"q": "질의", "want": [기대 항목 id, …]}, …]"#)],
         ),
-        "search" => ("봇의 항목 검색. 경로는 돌려주지 않는다", vec![Arg::pos("q")]),
+        "search" => ("봇의 항목 검색. 경로는 돌려주지 않는다", vec![Arg::pos("q"), area_only()]),
         "get" => (
             "항목 하나의 지금 상태와 본문. 긴 본문은 쪽으로 나뉘고 --part 로 연다",
             vec![id(), Arg::opt("--part").conv(int).help("긴 본문의 쪽(1부터), 없으면 1")],
@@ -998,7 +998,13 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
             "/routines".to_owned()
         }),
         "triage" => get(if a.on("limit") { format!("/triage?limit={}", value_of(a, "limit")) } else { "/triage".to_owned() }),
-        "find" | "search" => get(format!("/find?{}", one("q", "q"))),
+        "find" | "search" => {
+            let mut q = vec![("q".to_owned(), value_of(a, "q"))];
+            if a.on("area") {
+                q.push(("area".to_owned(), value_of(a, "area")));
+            }
+            get(format!("/find?{}", urlencode(&q)))
+        }
         "find-eval" => Steps::Eval(str_of(a.get("file"))),
         "get" => {
             let mut q = vec![("id".to_owned(), value_of(a, "id"))];

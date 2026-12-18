@@ -1067,6 +1067,17 @@ mod cli {
         row["area_path"] = json!("큰 영역 › 가족");
         w.route("GET", "/find?q=x", 200, json!({"rows": [row], "partial": false}));
         assert_eq!(w.cli(&["search", "x"]), (0, "id 3 | t | 큰 영역 › 가족\n원문 #9 (사용자 | mybot): 한 줄\n".to_owned(), String::new()));
+
+        // search·find --area: 거른 답은 맨 위에 영역 이름, 옛 서버면 멈춘다
+        let line = "id 3 | t | 큰 영역 › 가족\n원문 #9 (사용자 | mybot): 한 줄\n";
+        w.route("GET", "/find?q=x&area=-1", 200, json!({"rows": [row.clone()], "partial": false, "area": area}));
+        for cmd in ["search", "find"] {
+            assert_eq!(w.cli(&[cmd, "x", "--area=-1"]), (0, format!("## 큰 영역 › 가족 안에서 찾음\n{line}"), String::new()));
+        }
+        w.route("GET", "/find?q=x&area=7", 200, json!({"rows": [row], "partial": false}));
+        let (rc, out, err) = w.cli(&["search", "x", "--area", "7"]);
+        assert_eq!((rc, out.as_str()), (1, ""), "{err}");
+        assert!(err.contains("서버가 영역 거르기를 몰라요"), "{err}");
     }
 
     #[test]

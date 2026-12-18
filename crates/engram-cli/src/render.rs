@@ -984,6 +984,10 @@ pub fn render_find_eval(d: &Value) -> R<String> {
 
 pub fn render_find(found: &Value) -> R<String> {
     let mut lines = Vec::new();
+    // 영역으로 거른 답이면 맨 위에 그 영역 이름. 안 거르면 지금과 같다
+    if let Some(a) = get_key(found, "area")?.filter(|a| truthy(a)) {
+        lines.push(format!("## {} 안에서 찾음", text(a, "name")?));
+    }
     if yes(found, "partial")? {
         lines.push("모델이 멈춰 키워드로 찾은 결과예요. 없다고 단정하지 마세요.".to_owned());
     }

@@ -251,25 +251,38 @@ impl App {
     /// 답과 함께 로그 줄 끝에 적을 걸린 시간(`sql=…ms rank=…ms`)을 준다.
     /// `hide` 는 remote 범위다. 가릴 태그가 붙은 항목을 글자 찾기(SQL 함수), 벡터 찾기(`near_sql`), 답 직전(`drop_hidden`)
     /// 세 군데에서 뺀다. 하나가 빠져도 나머지가 막는다.
+    /// `area=` 를 주면 그 영역 것만 글자·벡터 후보를 고르기 전에 거르고 답에 `area` 를 싣는다(`todos` 와 같은 풀기).
     pub async fn find_items(&self, q: &Q, hide: bool) -> R<(Value, String, (u128, u128))> {
         let term = need_term(q)?;
         let limit = need_limit(q, 20, 50, "limit")?;
+        let area = match self.area_param(q, hide).await? {
+            Some(a) => Some((i128_of(at(&a, "id")?)?, a)),
+            None => None,
+        };
         // 쓰는 만큼만 받는다: 모델이 없으면 limit 건, 있으면 리랭커 후보 KEYWORD_DOCS 건.
         // document_text 는 원문이 아니라 SQL 이 자른 리랭커 창이다(마이그레이션 061, search.rank_window)
         let fetch = (limit as usize).clamp(KEYWORD_DOCS, 50);
         let t0 = Instant::now();
         let hits = self
             .pg
-            // 가릴 것이 없으면 두 인자로 불러, 101 마이그레이션 전의 함수와도 맞는다
+            // 가릴 것도 영역도 없으면 두 인자로, 영역이 없으면 세 인자까지로 불러 마이그레이션 101·106 전의 함수와도 맞는다
             .json(&format!(
                 "select item_id, document_id, title, document_text, score from search.find_items({}, {fetch}{})",
                 lit_str(term),
-                if hide { format!(", {}", hide_sql()) } else { String::new() }
+                match &area {
+                    Some((id, _)) => format!(", {}, {id}", hide_or_none(hide)),
+                    None if hide => format!(", {}", hide_sql()),
+                    None => String::new(),
+                }
             ))
             .await?;
         let sql = t0.elapsed().as_millis();
         let t0 = Instant::now();
-        let only = hide.then(|| format!("not (i.tags && {})", hide_sql()));
+        let mut only = hide.then(|| format!("not (i.tags && {})", hide_sql())).into_iter().collect::<Vec<_>>();
+        if let Some((id, _)) = &area {
+            only.push(format!("i.id in (select core.member_ids({id}))"));
+        }
+        let only = (!only.is_empty()).then(|| only.join(" and "));
         let (hits, partial) = self.ranked_in(term, list_of(&hits)?.to_vec(), only.as_deref()).await;
         let rank = t0.elapsed().as_millis();
         let mut rows = cut_documents(hits, limit as usize)?;
@@ -340,11 +353,11 @@ impl App {
             out.push(Value::Dict(row));
         }
         self.area_paths(&mut out, "item_id", hide).await?;
-        Ok((
-            Value::dict([("rows", Value::List(out)), ("partial", Value::Bool(partial))]),
-            format!("sql={sql}ms rank={rank}ms"),
-            (sql, rank),
-        ))
+        let mut body = into_dict(Value::dict([("rows", Value::List(out)), ("partial", Value::Bool(partial))]))?;
+        if let Some((_, a)) = area {
+            body.insert("area".into(), a);
+        }
+        Ok((Value::Dict(body), format!("sql={sql}ms rank={rank}ms"), (sql, rank)))
     }
 
     /// 답 직전 거르기. 가릴 태그가 붙은 항목의 줄과, 그 줄의 원문에서 태어났거나 그 원문으로 고친 다른 항목에

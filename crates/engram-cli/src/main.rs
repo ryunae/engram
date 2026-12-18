@@ -152,7 +152,7 @@ fn run(argv: Vec<String>) -> Result<i32, Stop> {
         Err(e) => return Err(e),
     };
     // 영역 거르기를 모르는 옛 API 는 area= 를 버리고 전체를 준다. 그 답을 걸러진 것처럼 보이지 않는다
-    if matches!(name.as_str(), "todos" | "agenda") && a.on("area") && render::get_key(&out, "area")?.is_none() {
+    if matches!(name.as_str(), "todos" | "agenda" | "find" | "search") && a.on("area") && render::get_key(&out, "area")?.is_none() {
         return Err(Stop::Say("engram-cli: 서버가 영역 거르기를 몰라요. API 를 먼저 올려 주세요".to_owned()));
     }
     let text = if a.on("json") { as_json(&out) } else { render(&name, &out, &a, &owner)? };
