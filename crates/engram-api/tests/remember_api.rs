@@ -563,3 +563,43 @@ fn bots_cannot_edit_or_hide_confirmed_memories() {
     let (st, out) = put(&owner, &rules, json!({"changes": {"status": "cancelled"}}));
     assert_eq!(st, 200, "{out}");
 }
+
+/// 주인 아닌 이름표 하나는 확인 안 된 제안을 50개까지 쥔다. 51번째는 409 too_many_proposals.
+/// 같은 source_key 다시 보내기, 다른 봇, 주인 토큰은 막히지 않고, 주인이 하나 확인하면 자리가 난다.
+#[test]
+fn one_bot_cannot_flood_proposals() {
+    let db = TestDb::migrated("remember_api");
+    let tmp = Tmp::new("remember_api");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "otherbot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = token(&db, 1, "mybot", &["read", "write"]);
+    let other = token(&db, 2, "otherbot", &["read", "write"]);
+    let owner = token(&db, 3, "user", &["read", "owner"]);
+    let call = |auth: &str, method: &str, path: &str, body: Value| api.call(method, path, Some(&body), &[("Authorization", auth)]);
+    let remember =
+        |auth: &str, key: &str| call(auth, "POST", "/remember", json!({"source_key": key, "kind": "사실", "title": format!("제안 {key}")}));
+
+    let mut first = Value::Null;
+    for n in 0..50 {
+        let (st, out) = remember(&bot, &format!("p{n}"));
+        assert_eq!(st, 201, "{n}: {out}");
+        if n == 0 {
+            first = out["items"][0]["id"].clone();
+        }
+    }
+    let (st, out) = remember(&bot, "p50");
+    assert_eq!((st, &out["error"], &out["limit"], &out["held"]), (409, &json!("too_many_proposals"), &json!(50), &json!(50)), "{out}");
+    // 이미 받은 것을 다시 보내면 그대로 돌려준다
+    let (st, out) = remember(&bot, "p0");
+    assert_eq!((st, &out["replayed"]), (200, &json!(true)), "{out}");
+    assert_eq!(remember(&other, "o0").0, 201);
+    assert_eq!(remember(&owner, "u0").0, 201);
+
+    // 주인이 하나 확인하면 한 자리가 난다
+    let v = db.scalar(&format!("select version from core.items where id = {first}")).unwrap().parse::<i64>().unwrap();
+    let (st, out) = call(&owner, "PUT", "/item", json!({"id": first, "expected_version": v, "changes": {"tags": ["지식"]}}));
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(remember(&bot, "p50").0, 201);
+    assert_eq!(remember(&bot, "p51").0, 409);
+}

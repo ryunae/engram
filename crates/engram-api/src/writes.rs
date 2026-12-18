@@ -28,6 +28,8 @@ pub const OWNER_TOKEN: &str = "owner_token";
 /// 기억의 틀과 종류(마이그레이션 108).
 const MEMORY_TYPE: &str = "기억";
 const MEMORY_KINDS: [&str; 4] = ["선호", "결정", "사실", "절차"];
+/// 주인 아닌 이름표 하나가 쥘 수 있는 확인 안 된 기억 제안 수. 넘치면 `/remember` 가 409 `too_many_proposals`.
+const MEMORY_PROPOSALS: i64 = 50;
 
 fn null_or(n: Option<i64>) -> String {
     n.map_or("null".to_owned(), |v| v.to_string())
@@ -158,6 +160,27 @@ impl App {
             }
         }
         let owner = matches!(d.get(OWNER_TOKEN), Some(Value::Bool(true)));
+        if !owner && self.owner_actor() != Some(actor.as_str()) {
+            // 같은 source_key 다시 보내기는 새 제안이 아니라 세지 않는다
+            let held: i64 = self
+                .pg
+                .scalar(&format!(
+                    "select case when exists (select 1 from core.documents where actor = {a} and source_key = {k}) then 0 else \
+                     (select count(*) from core.items i join core.state_at('infinity') s on s.id = i.id \
+                       where i.type = '기억' and i.created_by = {a} and '확인필요' = any (s.tags) \
+                         and s.status is distinct from 'cancelled') end",
+                    a = lit_str(&actor),
+                    k = lit_str(opt_str(&d, "source_key")?.unwrap_or_default())
+                ))
+                .await?
+                .parse()
+                .map_err(|_| Fail::Crash("ParseIntError: proposals"))?;
+            if held >= MEMORY_PROPOSALS {
+                let body =
+                    [("limit".to_owned(), Value::Int(MEMORY_PROPOSALS.to_string())), ("held".to_owned(), Value::Int(held.to_string()))];
+                return Err(Fail::Reject("too_many_proposals".into(), body.into_iter().collect()));
+            }
+        }
         let mut cap = D::new();
         for k in ["actor", "source_key", "occurred_at", "via", "index", OWNER_TOKEN] {
             if let Some(v) = d.get(k) {

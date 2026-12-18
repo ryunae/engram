@@ -534,6 +534,7 @@ HTTPS 문으로 연 화면은 오프라인으로도 읽힌다(서비스 워커 `
 
 - `POST /remember {"actor", "source_key", "kind", "title", ["body", "source", "review_on", "areas", "project"]}`, `engram-cli remember <제목> --kind … [--body …] [--source 사용자가 말함|봇이 짐작함|문서에서 옴] [--review-on YYYY-MM-DD] [--area …] [--project …] [--source-key …]`. 속은 접수(`capture`)라 비밀값 거르개와 같은 `source_key` 다시 안 만들기가 그대로다.
 - 확인 여부는 토큰이 정한다. `owner` 범위 토큰으로 온 것만 확인됨이고, 그 밖(봇 토큰, 토큰 없음)은 `출처`를 무엇이라 적든 서버가 `확인필요`를 붙인다. `POST /capture`로 틀 「기억」을 바로 넣어도 같다. 본문의 `owner_token` 칸은 서버가 덮는다.
+- 주인 아닌 이름표 하나가 쥔 확인 안 된 제안(휴지통 밖)이 50개면 `/remember`는 409 `too_many_proposals`(`limit`, `held`)로 거절한다. 같은 `source_key` 다시 보내기는 그대로 돌려준다. 주인이 확인하거나 휴지통에 넣으면 자리가 난다.
 - 확인된 기억(틀 「기억」, `확인필요` 없음)은 주인만 바꾼다. 봇 토큰이 제목·본문·칸·틀을 고치거나, `지식`을 떼거나, `확인필요`·`바깥에서 받음`을 붙이거나, 휴지통에 넣고 꺼내면 403 `memory_owner_only`다(DB 트리거 `core.memory_confirm`, API 밖 SQL 도 같다). 다른 태그(`민감` 포함)·고정은 된다. 규칙 노트(설정 `brief_rules`)도 제목·본문·칸 고치기와 휴지통은 주인만이다. 고칠 것이 있으면 새 제안을 남기고 supersedes 로 잇는다. 대체 연결은 가리키는 쪽도 틀 「기억」이어야 옛 기억을 가린다.
 - `다시 볼 날`을 안 주면 `사실`은 90일 뒤, 나머지는 없다.
 - 답의 `similar`는 제목·본문이 비슷한 지식 노트 다섯(두 글자 조각이 겹친 수 순, 휴지통과 남의 확인 안 된 제안은 뺀다)이다. 저절로 합치지 않는다. 같은 뜻이면 그 노트를 고치고(확인된 기억은 주인만), 낡은 기억을 바꾸면 `engram-cli link add <새 id> <옛 id> --kind supersedes`로 잇는다(연결 종류 `supersedes`, 노트 → 노트).
