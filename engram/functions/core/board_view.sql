@@ -24,19 +24,27 @@ begin
          and i.subkind is distinct from 'repo'),
     grand as materialized (
       -- 손주(하위의 하위)는 줄이 없다. 그 일은 부모 하위 줄의 카드로 들고, lives 가 손주다
-      select g.id, g.title as name, l.to_id as kid
+      -- 작은 영역에 area 로 이은 프로젝트도 손주다. 작은 영역 둘에 이어도 줄 하나에만 놓는다(연결 id 가 작은 쪽)
+      select distinct on (g.id) g.id, g.title as name, l.to_id as kid
         from core.links l join s g on g.id = l.from_id join core.items gi on gi.id = g.id
-       where l.kind = 'parent' and l.to_id in (select id from kids) and g.kind = 'project'
-         and core.stage_of(gi.type, g.status) in ('계획중', '진행중') and gi.subkind is distinct from 'repo'),
+       where l.kind in ('parent', 'area') and l.to_id in (select id from kids) and g.kind = 'project'
+         and g.id not in (select id from kids)
+         and core.stage_of(gi.type, g.status) in ('계획중', '진행중') and gi.subkind is distinct from 'repo'
+       order by g.id, l.id),
     pool as materialized (
       -- project_id 는 판에서 놓일 구역이다. 영역에 이어져 판에 든 일은 판의 주인 구역에 놓이고, lives 가 실제로 사는 프로젝트다.
-      select t.id, t.kind, t.title, t.tags, t.status, t.day, t.version, t.occurred_at, t.project_id as lives, a.id as area_link,
+      select t.id, t.kind, t.title, t.tags, t.status, t.day, t.version, t.occurred_at, t.project_id as lives, a.id as area_link, a.to_id as area_to,
              case when t.project_id = p_root or t.project_id in (select id from kids) then t.project_id
                   when t.project_id in (select id from grand) then (select g.kid from grand g where g.id = t.project_id)
-                  else p_root end as project_id,
+                  else coalesce(a.to_id, p_root) end as project_id,
              (select g.name from grand g where g.id = t.project_id) as lives_name,
              case when t.kind = 'note' then 1 when t.status in ('todo', 'blocked') then 0 else 2 end as class
-        from s t left join core.links a on a.from_id = t.id and a.to_id = p_root and a.kind = 'area'
+        -- 판 주인이나 작은 영역(영역인 줄)에 바로 붙은 일. 둘 다면 연결 id 가 작은 쪽 하나만
+        from s t left join lateral (
+               select x.id, x.to_id from core.links x
+                where x.from_id = t.id and x.kind = 'area'
+                  and (x.to_id = p_root or x.to_id in (select id from kids where subkind = 'area'))
+                order by x.id limit 1) a on true
        where t.kind in ('task', 'note') and t.status is distinct from 'cancelled'
          and (t.project_id = p_root or t.project_id in (select id from kids) or t.project_id in (select id from grand) or a.id is not null)),
     ranked as materialized (
@@ -73,7 +81,7 @@ begin
           from kids k left join counts c on c.project_id = k.id) q),
       'cards', (select coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'kind', k.kind, 'title', k.title, 'tags', k.tags, 'status', k.status,
                                                              'day', k.day, 'version', k.version, 'project_id', k.project_id,
-                                                             'lives', k.lives, 'area_link', k.area_link, 'lives_name', k.lives_name,
+                                                             'lives', k.lives, 'area_link', k.area_link, 'area_to', k.area_to, 'lives_name', k.lives_name,
                                                              'done_at', case when k.status = 'done' then
                                                                (select max(e.occurred_at) from core.item_events e where e.item_id = k.id and e.changes ? 'status') end)
                                           order by k.project_id, k.class, k.n), '[]') from shown k),
