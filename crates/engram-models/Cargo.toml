@@ -8,7 +8,7 @@ publish = false
 anyhow = "1"
 axum = "0.8"
 clap = { version = "4", features = ["derive"] }
-engram-core = { path = "../engram-core" }
+engram-url = { path = "../engram-url" }
 mlx-rs = { version = "=0.34.0", features = ["metal-jit"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

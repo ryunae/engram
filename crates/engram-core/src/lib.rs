@@ -10,7 +10,7 @@ pub mod proc;
 pub mod py;
 pub mod pyos;
 mod unidata;
-pub mod url;
+pub use engram_url as url;
 
 use std::path::{Path, PathBuf};
 

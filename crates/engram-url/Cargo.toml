@@ -1,0 +1,16 @@
+[package]
+name = "engram-url"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# engram-core 의 url 모듈을 떼어 낸 것. 모델 서버가 Host 검사 하나 때문에 engram-core 를 링크하면
+# engram-core 가 바뀔 때마다 모델 서버 실행 파일도 바뀌어 배포가 모델을 다시 띄운다(D-7948).
+# 의존은 늘리지 않는다.
+
+[dependencies]
+indexmap = "2"
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+sha2 = "0.10"

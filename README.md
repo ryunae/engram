@@ -156,7 +156,7 @@ Not yet:
 | `crates/engram-ops` | Operations tools: migrations, backup pruning, restore check, `check-boundary`, `check-tests` |
 | `crates/engram-compile` | Bundles a manuscript into txt, docx, hwpx or pdf |
 | `crates/engram-sim` | Simulation of many bots and a person on a test database |
-| `crates/engram-core`, `engram-testkit`, `engram-work-hook` | Shared code, test helpers, coding-session hook for the work board |
+| `crates/engram-core`, `engram-url`, `engram-testkit`, `engram-work-hook` | Shared code, URL parsing and Host checks (the model server uses only this), test helpers, coding-session hook for the work board |
 | `modules/scriv` | Scrivener package import and export |
 | `engram/migrations`, `engram/functions` | Schema SQL and database function sources (`<schema>/<name>.sql`) |
 | `skills/` | Procedures bots read (`SKILL.md`) |

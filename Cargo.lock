@@ -753,6 +753,7 @@ name = "engram-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "engram-url",
  "indexmap",
  "libc",
  "sha2 0.10.9",
@@ -786,7 +787,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
- "engram-core",
+ "engram-url",
  "http-body-util",
  "mlx-rs",
  "serde",
@@ -872,6 +873,15 @@ dependencies = [
  "serde_json",
  "tokio",
  "toml",
+]
+
+[[package]]
+name = "engram-url"
+version = "0.1.0"
+dependencies = [
+ "indexmap",
+ "sha2 0.10.9",
+ "unicode-normalization",
 ]
 
 [[package]]
