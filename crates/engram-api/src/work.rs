@@ -180,7 +180,7 @@ impl App {
     }
 
     pub async fn work_now(&self, _q: &Q) -> R {
-        self.sj("select core.work_now()").await
+        self.sj(&format!("select core.work_now({})", lit_opt(self.owner_actor()))).await
     }
 
     /// 개발 화면의 저장소 보드(`core.work_board`). repo 는 owner/name 이어야 한다.
