@@ -144,7 +144,7 @@ fn loads_of(v: &Value) -> R<Vec<opens::Load>> {
     for row in items(v)? {
         let [stamp, place, client] = items(row)? else { return Err(crash("ValueError: 줄")) };
         let at = crate::date::parse_stamp(s_of(stamp)?).ok_or_else(|| crash("ValueError: 시각"))?.0;
-        out.push(opens::Load { at, place: s_of(place)?.to_owned(), client: s_of(client)?.to_owned() });
+        out.push(opens::Load { at, place: s_of(place)?.to_owned(), client: s_of(client)?.to_owned(), page: String::new() });
     }
     Ok(out)
 }

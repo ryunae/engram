@@ -1004,7 +1004,10 @@ fn opens_test_table_fills_zero_days_and_marks() {
     let path = work.join("opens.tsv");
     let p = path.to_string_lossy().into_owned();
     let mut c = Calls::new();
-    assert_eq!(c.ok("opens.table", json!([p, "2026-11-03"])), json!({"since": null, "days": [], "opened_days": 0, "visits": 0}));
+    assert_eq!(
+        c.ok("opens.table", json!([p, "2026-11-03"])),
+        json!({"since": null, "days": [], "opened_days": 0, "visits": 0, "pages": []})
+    );
     std::fs::write(
         &path,
         format!(
@@ -1033,6 +1036,7 @@ fn opens_test_table_fills_zero_days_and_marks() {
         [json!([]), json!([]), json!([]), json!([]), json!(["계획 4 반영"])]
     );
     assert_eq!((&t["since"], &t["opened_days"], &t["visits"]), (&json!("2026-10-30"), &json!(2), &json!(2)));
+    assert_eq!(t["pages"], json!([{"page": "/", "opens": 1}, {"page": "/status", "opens": 1}, {"page": "/tasks", "opens": 1}]));
     let short = c.ok("opens.table", json!([p, "2026-11-03", 2]));
     assert_eq!(
         short["days"].as_array().unwrap().iter().map(|d| d["day"].clone()).collect::<Vec<_>>(),
