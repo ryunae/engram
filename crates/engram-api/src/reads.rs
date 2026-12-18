@@ -249,7 +249,7 @@ impl App {
     }
 
     /// 답과 함께 로그 줄 끝에 적을 걸린 시간(`sql=…ms rank=…ms`)을 준다.
-    /// `hide` 는 remote 범위다. 가릴 태그가 붙은 항목을 글자 찾기(SQL 함수), 벡터 찾기(`near_sql`), 답 직전(`drop_hidden`)
+    /// `hide` 는 remote 범위다. 가린 항목(`core.area_hidden`: 가릴 태그가 자신·프로젝트·영역에 붙은 것)을 글자 찾기(SQL 함수), 벡터 찾기(`near_sql`), 답 직전(`drop_hidden`)
     /// 세 군데에서 뺀다. 하나가 빠져도 나머지가 막는다.
     /// `area=` 를 주면 그 영역 것만 글자·벡터 후보를 고르기 전에 거르고 답에 `area` 를 싣는다(`todos` 와 같은 풀기).
     pub async fn find_items(&self, q: &Q, hide: bool) -> R<(Value, String, (u128, u128))> {
@@ -278,7 +278,7 @@ impl App {
             .await?;
         let sql = t0.elapsed().as_millis();
         let t0 = Instant::now();
-        let mut only = hide.then(|| format!("not (i.tags && {})", hide_sql())).into_iter().collect::<Vec<_>>();
+        let mut only = hide.then(|| format!("not core.area_hidden(i.id, {})", hide_sql())).into_iter().collect::<Vec<_>>();
         if let Some((id, _)) = &area {
             only.push(format!("i.id in (select core.member_ids({id}))"));
         }
@@ -360,8 +360,8 @@ impl App {
         Ok((Value::Dict(body), format!("sql={sql}ms rank={rank}ms"), (sql, rank)))
     }
 
-    /// 답 직전 거르기. 가릴 태그가 붙은 항목의 줄과, 그 줄의 원문에서 태어났거나 그 원문으로 고친 다른 항목에
-    /// 가릴 태그가 붙은 줄을 뺀다(할 일과 일정의 발췌는 원문에서 나온다). 질의가 실패하면 답 전체가 오류다.
+    /// 답 직전 거르기. 가린 항목(`core.area_hidden`)의 줄과, 그 줄의 원문에서 태어났거나 그 원문으로 고친 다른 항목이
+    /// 가린 것인 줄을 뺀다(할 일과 일정의 발췌는 원문에서 나온다). 질의가 실패하면 답 전체가 오류다.
     async fn drop_hidden(&self, rows: Vec<Value>) -> R<Vec<Value>> {
         if rows.is_empty() {
             return Ok(rows);
@@ -378,8 +378,9 @@ impl App {
             .pg
             .json(&format!(
                 "select distinct r.item_id from (values {}) r(item_id, document_id) \
-                 where exists (select 1 from core.items i where i.tags && {} and (i.id = r.item_id or i.document_id = r.document_id \
-                 or exists (select 1 from core.item_events e where e.item_id = i.id and e.document_id = r.document_id)))",
+                 where exists (select 1 from core.items i where (i.id = r.item_id or i.document_id = r.document_id \
+                 or exists (select 1 from core.item_events e where e.item_id = i.id and e.document_id = r.document_id)) \
+                 and core.area_hidden(i.id, {}))",
                 pairs.join(", "),
                 hide_sql()
             ))
@@ -394,19 +395,27 @@ impl App {
         Ok(out)
     }
 
-    /// remote 범위의 `/item`. 가릴 태그가 붙은 항목, 휴지통(cancelled)의 노트와 일정, 없는 번호, 지운 번호는
-    /// 모두 본문 없는 같은 not_found 다. 지운 기록(purged)도 붙이지 않는다.
+    /// remote 범위의 `/item`. 가린 항목(`core.area_hidden`: 가릴 태그가 자신·프로젝트·영역·큰 영역에 붙은 것), 휴지통(cancelled)의
+    /// 노트와 일정, 없는 번호, 지운 번호는 모두 본문 없는 같은 not_found 다. 지운 기록(purged)도 붙이지 않는다.
+    /// 가린 항목을 뺐으니 `areas` 에 가린 영역은 없다. `with` 에 붙은 가린 항목(가린 영역 포함)은 뺀다.
     pub async fn item_remote(&self, q: &Q) -> R {
         let (item_id, part) = (need_id(q)?, need_part(q)?);
-        let out = self.pg.scalar(&format!("select core.item({item_id})")).await?;
+        let hide = hide_sql();
+        let out = self
+            .pg
+            .scalar(&format!(
+                "select jsonb_set(x, '{{with}}', (select coalesce(jsonb_agg(w.v order by w.n), '[]') \
+                   from jsonb_array_elements(x -> 'with') with ordinality w(v, n) where not core.area_hidden((w.v ->> 'id')::bigint, {hide}))) \
+                   from core.item({item_id}) x where x is not null and not core.area_hidden({item_id}, {hide})"
+            ))
+            .await?;
         if out.is_empty() {
             return Err(reject("not_found"));
         }
         let item = json::loads(&out).map_err(crash("JSONDecodeError"))?;
-        let hidden = list_of(at(&item, "tags")?)?.contains(&Value::str(engram_core::module::REMOTE_HIDE));
         let binned =
             [Value::str("note"), Value::str("event")].contains(at(&item, "kind")?) && at(&item, "status")? == &Value::str("cancelled");
-        if hidden || binned {
+        if binned {
             return Err(reject("not_found"));
         }
         paged(item, part)
@@ -636,7 +645,7 @@ impl App {
     }
 
     /// 날짜 범위의 일정과 그 사이가 날짜인 할 일. 달력의 `core.period_view` 에서 두 목록만 꺼내고 줄마다 요일(`dow`, 1=월)을 붙인다.
-    /// 본문·원문은 싣지 않는다. `remote` 면 가릴 태그가 붙은 항목과, 가릴 태그가 붙은 프로젝트에 든 항목의 줄을 뺀다.
+    /// 본문·원문은 싣지 않는다. `remote` 면 가린 항목(`core.area_hidden`: 태그, 프로젝트, 영역, 큰 영역)의 줄을 뺀다.
     /// 영역 이름표와 `area=` 는 `todos` 와 같다.
     pub async fn agenda(&self, q: &Q, remote: bool) -> R {
         let lo = need_date(q, "from")?;
@@ -660,8 +669,7 @@ impl App {
         }
         let mut cut = Vec::new();
         if remote {
-            let hide = hide_sql();
-            cut.push(format!("i.tags && {hide} or coalesce(p.tags, '{{}}') && {hide}"));
+            cut.push(format!("core.area_hidden(i.id, {})", hide_sql()));
         }
         if let Some(a) = &area {
             cut.push(format!("i.id not in (select core.member_ids({}))", i128_of(at(a, "id")?)?));
@@ -670,7 +678,7 @@ impl App {
             let ids = rows.iter().map(|(_, r)| Ok(i128_of(at(r, "id")?)?.to_string())).collect::<R<Vec<_>>>()?.join(", ");
             let hidden = self
                 .sj(&format!(
-                    "select coalesce(jsonb_agg(i.id), '[]') from core.items i left join core.items p on p.id = i.project_id \
+                    "select coalesce(jsonb_agg(i.id), '[]') from core.items i \
                      where i.id = any (array[{ids}]::bigint[]) and ({})",
                     cut.join(" or ")
                 ))
@@ -713,13 +721,11 @@ impl App {
     }
 
     /// 안 끝난(todo·blocked) 할 일. 작업판 일(저장소나 담당 봇이 붙은 것)은 뺀다. 날짜 빠른 것부터, 날짜 없는 것은 뒤다.
-    /// `remote` 면 가릴 태그가 붙은 할 일과 가릴 태그가 붙은 프로젝트의 할 일을 빼고, `total` 도 뺀 뒤의 수다.
+    /// `remote` 면 가린 할 일(`core.area_hidden`: 태그, 프로젝트, 영역, 큰 영역)을 빼고, `total` 도 뺀 뒤의 수다.
     /// 줄마다 영역 이름표(`area_path`)를 붙이고, `area=` 를 주면 그 영역 것만 남기고 답에 `area` 를 싣는다.
     pub async fn todos(&self, q: &Q, remote: bool) -> R {
         let area = self.area_param(q, remote).await?;
-        // 프로젝트가 없는 할 일은 p.tags 가 null 이다. coalesce 없이 견주면 그 줄이 사라진다
-        let mut only =
-            if remote { format!(" and not (a.tags && {0}) and not (coalesce(p.tags, '{{}}') && {0})", hide_sql()) } else { String::new() };
+        let mut only = if remote { format!(" and not core.area_hidden(a.id, {})", hide_sql()) } else { String::new() };
         if let Some(a) = &area {
             // 영역 화면(core.project_page)과 같은 함수로 거른다. 큰 영역은 자식 영역 것까지다
             only.push_str(&format!(" and a.id in (select core.member_ids({}))", i128_of(at(a, "id")?)?));

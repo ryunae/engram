@@ -11,7 +11,7 @@ AS $function$
       from core.items a
       left join core.links l on l.from_id = a.id and l.kind = 'parent'
       left join core.items b on b.id = l.to_id and b.subkind = 'area'
-     where a.subkind = 'area' and not core.area_shelved(a.id, a.type) and not (a.tags && p_hide) and not coalesce(b.tags && p_hide, false)),
+     where a.subkind = 'area' and not core.area_shelved(a.id, a.type) and not core.area_hidden(a.id, p_hide)),
   hit as (
     -- 숫자 견주기는 글자로 한다(bigint 로 바꾸면 넘치는 숫자에서 질의가 깨진다)
     select s.id, s.name from seen s
