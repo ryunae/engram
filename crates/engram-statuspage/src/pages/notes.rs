@@ -164,7 +164,7 @@ fn broken_rows(data: &Value) -> R<Vec<Value>> {
     Ok(rows)
 }
 
-/// 화면 칩 「끊긴 링크 N」의 N(`notes_days` 가 하루 한 줄로 남긴다).
+/// 화면 칩 「끊긴 링크 N」의 N(`draw_days` 가 하루 한 줄로 남긴다).
 pub fn broken_count(data: &Value) -> R<usize> {
     Ok(broken_rows(data)?.len())
 }

@@ -1302,7 +1302,16 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         if !pages::view_ok(view) || (at_day.is_some() && day.is_none()) {
             return missing();
         }
-        return board_page(c, view, day);
+        let t0 = std::time::Instant::now();
+        let out = board_page(c, view, day)?;
+        // 가장 많이 여는 오늘 대시보드만 잰다(다른 날·주간·월간은 넘어간다)
+        if view == "day"
+            && day.is_none()
+            && let Ok(sd) = ops.cfg.state_dir()
+        {
+            crate::draw_days::record(&crate::draw_days::BOARD, &sd, &crate::date::now_kst().date.iso(), t0.elapsed().as_millis(), 0);
+        }
+        return Ok(out);
     }
     if path == "/open" {
         return open_name(c, strip(first(qs, "name").unwrap_or("")));
@@ -1553,7 +1562,13 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             // 끊긴 링크를 못 읽은 그리기는 0 으로 남기지 않는다(다음 날 「늘어남」이 거짓으로 뜬다)
             if read && let Ok(sd) = c.ops.cfg.state_dir() {
                 let broken = pages::broken_count(&data).unwrap_or(0);
-                crate::notes_days::record(&sd, &crate::date::now_kst().date.iso(), t0.elapsed().as_millis(), broken);
+                crate::draw_days::record(
+                    &crate::draw_days::NOTES,
+                    &sd,
+                    &crate::date::now_kst().date.iso(),
+                    t0.elapsed().as_millis(),
+                    broken,
+                );
             }
             return page("노트", html);
         }

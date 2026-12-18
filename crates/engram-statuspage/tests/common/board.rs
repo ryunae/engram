@@ -951,6 +951,11 @@ impl Web {
     pub fn notes_days(&self) -> String {
         std::fs::read_to_string(self.screen.work.join("state").join("notes-days.tsv")).unwrap_or_default()
     }
+
+    /// 대시보드 하루 한 줄(`state_dir/board-days.tsv`). 없으면 빈 글.
+    pub fn board_days(&self) -> String {
+        std::fs::read_to_string(self.screen.work.join("state").join("board-days.tsv")).unwrap_or_default()
+    }
 }
 
 /// `assert_in_order(body, *parts)`. 조각마다 처음 나온 자리가 있고 그 순서가 차례대로다.

@@ -19,6 +19,7 @@ mod compile;
 mod date;
 #[cfg(feature = "work")]
 mod devscan;
+mod draw_days;
 mod drift;
 mod drill;
 mod edits;
@@ -28,7 +29,6 @@ mod incidents;
 mod launchd;
 mod mathml;
 mod mdhtml;
-mod notes_days;
 mod opens;
 mod ops;
 mod pages;
