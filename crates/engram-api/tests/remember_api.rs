@@ -670,3 +670,25 @@ fn brief_reads_count_token_bots_and_feed_the_band() {
 
     assert_eq!(api.call("GET", "/brief/reads", None, &[("Authorization", &remote)]).0, 403, "바깥 문 토큰은 못 읽는다");
 }
+
+/// 「7일 안 읽은 봇」은 읽기를 세기 시작한 날(ops.brief_reads 의 가장 이른 날, 없으면 오늘)부터 7일을 기다린다.
+/// 세기 전에 만든 토큰이 세기 첫날 다 띠에 뜨던 것을 막는다.
+#[test]
+fn brief_stale_waits_seven_days_from_counting_start() {
+    let db = TestDb::migrated("brief_stale_start");
+    token(&db, 1, "oldbot", &["read", "write"]);
+    db.run("update auth.tokens set created_at = now() - interval '30 days' where actor = 'oldbot'").unwrap();
+    let stale = || db.scalar("select ops.brief_seen() ->> 'stale'").unwrap();
+    let first_day = |days: u8| {
+        db.run(&format!(
+            "delete from ops.brief_reads; insert into ops.brief_reads (actor, day) values ('somebot', (now() at time zone core.tz())::date - {days})"
+        ))
+        .unwrap()
+    };
+
+    assert_eq!(stale(), "[]", "세기 전: 오늘 시작으로 본다");
+    first_day(6);
+    assert_eq!(stale(), "[]", "세기 시작한 지 6일");
+    first_day(8);
+    assert_eq!(stale(), r#"["oldbot"]"#, "세기 시작한 지 8일, 한 번도 안 읽음");
+}
