@@ -135,7 +135,7 @@ busy=$(busy_at "$(date +%H%M)")
 OPS_SCRIPTS="engram-agent engram-audit-daily engram-bot-add engram-dump.sh engram-pg-tests engram-export.sh engram-prune engram-restore-check engram-restore-drill engram-status.sh pg-watchdog.sh"
 # 릴리스 폴더에 담는 실행 파일. 지금 릴리스($OPS/current)에 없던 이름도 여기 있으면 새 릴리스에 들어간다.
 # 워크스페이스에 실행 파일을 더하면 여기 넣거나 시험(engram_deploy.rs)의 NOT_DEPLOYED 에 이유와 함께 적는다. 시험이 빠진 것을 잡는다
-BINS="check-boundary engram engram-agent engram-calendar engram-cli engram-embed engram-export engram-icons engram-mcp engram-mcp-http engram-migrate engram-models engram-prune engram-restore-check engram-scriv engram-share engram-statuspage engram-token engram-work-hook"
+BINS="check-boundary engram engram-agent engram-calendar engram-cli engram-embed engram-export engram-icons engram-mcp engram-mcp-http engram-migrate engram-models engram-prune engram-restore-check engram-scriv engram-share engram-statuspage engram-token engram-work-hook screen-length"
 # 위 목록과 $OPS/bin 에 이미 있는 이름 가운데, 운영 사본이 없거나 이 체크아웃과 다른 것
 stale_scripts() {
   { for n in $OPS_SCRIPTS; do echo "$n"; done
@@ -196,9 +196,11 @@ if [ -e "$OPS/current/mlx.metallib" ]; then
   [ -n "$lib" ] || die "빌드한 mlx.metallib 이 없다"
   cp -p "$lib" "$REL/"
 fi
+# screen-length 은 시험 장치(engram-testkit)의 Chrome 띄우기를 써서 그 잠금 이름(ENGRAM_TEST_CHROME_*)이 든다. 서비스가 아니고 GET 만 하므로 그 이름만 봐준다
+not_chrome() { if [ "${1##*/}" = screen-length ]; then sed 's/ENGRAM_TEST_CHROME_[A-Z]*//g'; else cat; fi; }
 for f in "$REL"/*; do
   [ -x "$f" ] || continue
-  ! strings "$f" | grep -q -e ENGRAM_TEST -e '--calls' || die "시험용 코드가 든 실행 파일: $(basename "$f")"
+  ! strings "$f" | not_chrome "$f" | grep -q -e ENGRAM_TEST -e '--calls' || die "시험용 코드가 든 실행 파일: $(basename "$f")"
 done
 
 log=$OPS/logs/engram-dump.log
@@ -292,6 +294,9 @@ wait_ok() {
 wait_ok "$health" 60
 wait_ok "$screen/" 60
 wait_ok "$screen/dev" 60
+# 새로 고친 화면이 깨졌는지도 본다(GET 만)
+wait_ok "$screen/memory" 60
+wait_ok "$screen/notes" 60
 if [ $share = 1 ]; then
   if [ -n "$share_url" ]; then wait_ok "$share_url/s/-/share.css" 30; else say "share_url 이 없어 공유 서버 확인은 건너뜀"; fi
 fi

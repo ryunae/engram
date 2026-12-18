@@ -119,6 +119,7 @@ mod tests {
         ("purge_changed", 409),
         ("not_owner", 403),
         ("memory_owner_only", 403),
+        ("too_many_proposals", 409),
         ("actor_mismatch", 403),
         ("token_scope", 403),
         ("bad_token", 401),

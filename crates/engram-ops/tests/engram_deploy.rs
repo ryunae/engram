@@ -192,14 +192,16 @@ fn deploy_install(
     put(&ops.join("bin/mine.sh"), "mine\n");
 
     let log = calls.display();
-    // 범위 경계 검사(cargo run … check-boundary)는 걸리면 받은 인자를 찍고 1 로 끝난다. 나머지는 빌드 흉내: BINS 를 모두 만든다
+    // 범위 경계 검사(cargo run … check-boundary)는 걸리면 받은 인자를 찍고 1 로 끝난다. 나머지는 빌드 흉내: BINS 를 모두 만든다.
+    // screen-length 에는 진짜처럼 시험 장치의 Chrome 잠금 이름을 넣는다. 배포의 시험용 코드 검사가 이것만 봐줘야 한다
     let bins = listed("BINS").join(" ");
     let boundary = if gate == Gate::Boundary { "echo \"걸림 $*\"; exit 1" } else { "exit 0" };
     put(
         &fake.join("cargo"),
         &format!(
             "#!/bin/sh\ncase \"$*\" in *check-boundary*) {boundary} ;; esac\n\
-             mkdir -p target/release\nfor n in {bins}; do printf '#!/bin/sh\\n' > target/release/$n; chmod +x target/release/$n; done\n"
+             mkdir -p target/release\nfor n in {bins}; do printf '#!/bin/sh\\n' > target/release/$n; chmod +x target/release/$n; done\n\
+             echo ENGRAM_TEST_CHROME_LOCK ENGRAM_TEST_CHROME_MARK >> target/release/screen-length\n"
         ),
     );
     put(
@@ -392,7 +394,15 @@ fn deploy_keeps_release_when_writes_were_blocked_before() {
     assert!(left.release);
     assert_eq!(
         curls(&calls),
-        ["http://api/health?strict=1", "http://api/health", "http://screen/", "http://screen/dev", "http://mcp/mcp"],
+        [
+            "http://api/health?strict=1",
+            "http://api/health",
+            "http://screen/",
+            "http://screen/dev",
+            "http://screen/memory",
+            "http://screen/notes",
+            "http://mcp/mcp"
+        ],
         "strict 는 미리 읽기 한 번뿐이다"
     );
 }
@@ -550,10 +560,6 @@ const NOT_DEPLOYED: &[(&str, &str)] = &[
     ("check-audit", "bin/engram-check 와 bin/engram-audit-daily 가 체크아웃에서 cargo run 으로 돌린다. 운영에서 돌 일이 없다"),
     ("check-tests", "bin/engram-check 가 체크아웃에서 cargo run 으로 돌리는 시험 실행기다. 운영에서 돌 일이 없다"),
     ("engram-ledger-migrate", "옛 원장을 장부로 한 번 옮기는 도구다. 체크아웃의 target/release 에서 돌린다"),
-    (
-        "screen-length",
-        "bin/engram-audit-daily 가 체크아웃에서 주 1회 cargo run 으로 돌린다. 시험 장치(Chrome)를 써서 운영 릴리스에 담지 않는다",
-    ),
     ("migration-renumber", "bin/engram-merge 가 머지 전에 체크아웃에서 cargo run 으로 돌린다. 운영에서 돌 일이 없다"),
 ];
 
