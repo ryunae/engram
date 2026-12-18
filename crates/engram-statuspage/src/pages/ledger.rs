@@ -867,7 +867,7 @@ pub fn ledger_report(year: i32, entity: &str, pnl: &Value, by_project: &Value, v
         );
     }
     let vat_note = if matches!(get(get(vat, "vat_accounts")?, "input")?, Value::Null) {
-        r#"<p class="m">부가세 계정이 없어 세액을 계산하지 못해요.</p>"#
+        r#"<p class="m">부가세 계정이 없어 세액을 계산하지 못해요</p>"#
     } else {
         ""
     };
@@ -1169,7 +1169,7 @@ pub fn ledger_accounts(accounts: &Value, entities: &Value, waiting: usize) -> R<
         })
         .collect();
     let ents =
-        if ents.is_empty() { r#"<p class="m">아직 없어요.</p>"#.to_owned() } else { format!(r#"<ul class="laccs">{ents}</ul>"#) };
+        if ents.is_empty() { r#"<p class="m">아직 없어요</p>"#.to_owned() } else { format!(r#"<ul class="laccs">{ents}</ul>"#) };
     // 추가 칸은 목록 아래(좁은 화면에서 계정 추가 칸 위에 쌓이지 않게)
     let ent_kinds: String = ENTITY_KINDS[..2].iter().map(|(t, name)| option(t, name, false, "")).collect();
     body += &format!(
