@@ -213,7 +213,7 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
             Err(f) => return line.fail(f),
         },
     };
-    // 바깥 읽기 문의 토큰(remote)은 다섯 GET 경로만 지나가고, 그 다섯은 아래에서 걸러진 길로만 간다
+    // 바깥 읽기 문의 토큰(remote)은 여섯 GET 경로만 지나가고, 그 여섯은 아래에서 걸러진 길로만 간다
     let remote = who.as_ref().is_some_and(crate::token::Who::remote);
     if remote {
         if !crate::token::remote_route(&line.method, &line.path) {
@@ -266,6 +266,13 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
                         }
                         Err(f) => line.fail(f),
                     },
+                    Err(f) => line.fail(f),
+                };
+            }
+            if line.path == "/brief" {
+                // 부른 토큰에 따라 답이 다르다(이름표·범위 칸, remote 거르기). 경로표는 토큰을 모르니 여기서 부른다
+                return match no_nul_query(&q) {
+                    Ok(()) => line.call(Box::pin(app.brief(who.as_ref(), remote)), Done::Code(200)).await,
                     Err(f) => line.fail(f),
                 };
             }

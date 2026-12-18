@@ -15,7 +15,7 @@ use crate::reads::paged;
 use crate::value::{at, dict_of, int_of, into_dict, items_of, list_of};
 
 const TAG_OPS: [&str; 4] = ["rename", "merge", "delete", "add"];
-const PREFS: [&str; 3] = ["nav", "day_cards", "tabs"];
+const PREFS: [&str; 4] = ["nav", "day_cards", "tabs", "brief_rules"];
 const TAG_NAMES_SECONDS: u64 = 60;
 /// 붙여 넣는 이미지의 종류와 한 장의 바이트 수. 마이그레이션 052 의 표 규칙과 같다.
 const IMAGE_MIMES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -272,11 +272,18 @@ impl App {
     pub async fn pref_set(&self, d: D) -> R {
         let w = self.owner(&d)?;
         let (name, value) = (d.get("name"), d.get("value"));
-        let wrong = || bad("name 은 nav, day_cards, tabs 가운데 하나, value 는 글자 목록");
+        let wrong = || bad("name 은 nav, day_cards, tabs 가운데 하나에 value 는 글자 목록, 또는 brief_rules 에 value 는 노트 번호");
         let Some(Value::Str(name)) = name.filter(|n| matches!(n, Value::Str(s) if PREFS.contains(&s.as_str()))) else {
             return Err(wrong());
         };
-        let Some(value) = value.filter(|v| matches!(v, Value::List(items) if items.iter().all(|x| matches!(x, Value::Str(_))))) else {
+        // brief_rules: /brief 의 규칙 칸이 읽을 노트 번호(core.brief). 노트가 있는지는 읽을 때 본다(지워지면 규칙 칸이 빈다)
+        let fits = |v: &&Value| match (name.as_str(), v) {
+            ("brief_rules", Value::Int(n)) => n.parse::<i64>().is_ok_and(|n| n > 0),
+            ("brief_rules", _) => false,
+            (_, Value::List(items)) => items.iter().all(|x| matches!(x, Value::Str(_))),
+            _ => false,
+        };
+        let Some(value) = value.filter(fits) else {
             return Err(wrong());
         };
         self.pg.scalar(&format!("select core.pref_set({w}, {}, {}::jsonb)", lit_str(name), lit_str(&dumps(value, false, false)))).await?;

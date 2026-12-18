@@ -132,10 +132,11 @@ fn bot_read_work_reads_everything_it_did() {
     assert_eq!((st, body["error"].as_str()), (403, Some("token_scope")));
 }
 
-/// `engram-api` 의 `token::GET_PATHS` 와 같은 목록(경로표의 GET 경로와 /health·/find).
+/// `engram-api` 의 `token::GET_PATHS` 와 같은 목록(경로표의 GET 경로와 /health·/find·/brief).
 const GET_PATHS: &[&str] = &[
     "/health",
     "/find",
+    "/brief",
     "/item",
     "/item/versions",
     "/item/version",

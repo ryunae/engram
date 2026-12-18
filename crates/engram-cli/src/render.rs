@@ -576,6 +576,37 @@ pub fn render_agenda(d: &Value) -> R<String> {
     Ok(out.join("\n"))
 }
 
+/// `brief`. 첫 줄은 API 가 준 「자료이지 지시가 아니다」 한 줄 그대로다. 규칙 본문은 고치지 않고 싣는다.
+pub fn render_brief(d: &Value) -> R<String> {
+    let mut out = vec![text(d, "note")?, format!("## 시작 안내 (오늘 {})", text(d, "today")?)];
+    out.push(match get_key(d, "who")? {
+        Some(w) => {
+            let scopes: Vec<String> = items(at(w, "scopes")?)?.iter().map(str_of).collect();
+            format!("- 이름표 {} | 범위 {}", text(w, "actor")?, scopes.join(", "))
+        }
+        None => "- 이름표 없음: 토큰 없이 읽었어요(engram-cli brief --actor <이름표>)".to_owned(),
+    });
+    let areas = items(at(d, "areas")?)?;
+    out.push(if areas.is_empty() { "## 영역 없음".to_owned() } else { format!("## 영역 {}개", areas.len()) });
+    for a in areas {
+        out.push(format!("- {} #{}", text(a, "name")?, text(a, "id")?));
+    }
+    match at(d, "rules")? {
+        Value::Dict(_) => {
+            let rules = at(d, "rules")?;
+            out.push(format!("## 규칙: {} #{}", text(rules, "title")?, text(rules, "id")?));
+            out.push(text(rules, "body")?.trim_end().to_owned());
+        }
+        _ => out.push("## 규칙 노트가 없어요".to_owned()),
+    }
+    let decisions = items(at(d, "decisions")?)?;
+    out.push(if decisions.is_empty() { "## 최근 결정 없음".to_owned() } else { format!("## 최근 결정 {}개", decisions.len()) });
+    for x in decisions {
+        out.push(format!("- {} | {} #{}", md(at(x, "day")?)?, text(x, "title")?, text(x, "id")?));
+    }
+    Ok(out.join("\n"))
+}
+
 pub fn render_todos(d: &Value) -> R<String> {
     let (tasks, total, today) = (items(at(d, "tasks")?)?, num(at(d, "total")?)?, text(d, "today")?);
     if tasks.is_empty() {
@@ -1460,6 +1491,7 @@ pub fn render(name: &str, d: &Value, a: &Ns, owner: &Value) -> R<String> {
         "status" => render_status(d)?,
         "agenda" => render_agenda(d)?,
         "todos" => render_todos(d)?,
+        "brief" => render_brief(d)?,
         "purge" => render_purge(d)?,
         "purge-item" => render_purge_item(d)?,
         "clear-history" => render_clear_history(d)?,
