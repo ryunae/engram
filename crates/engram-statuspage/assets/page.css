@@ -893,8 +893,12 @@ nav{transition:none}
 .grid,.sheet{gap:var(--sp-6)}
 /* 일간 맨 위(2026-11-26): 확인할 것 한 줄(.attn)과 더하는 한 줄(.qadd). 더하는 줄은 메모·할 일·일정 가운데 고른 칸 하나만 보인다 */.fold.attn{margin:var(--sp-3) 0 0}
 .qadd{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--sp-2);margin-top:var(--sp-4)}
-div.qadd>form:is(.note,.add,.evadd){flex:1 1 14em;min-width:0;margin:0}
-.qadd:not([data-q=note])>form.note,.qadd:not([data-q=task])>form.add,.qadd:not([data-q=event])>form.evadd{display:none}
+div.qadd>form:is(.note,.add,.evadd,.many){flex:1 1 14em;min-width:0;margin:0}
+.qadd:not([data-q=note])>form.note,.qadd:not([data-q=task])>form.add,.qadd:not([data-q=event])>form.evadd,.qadd:not([data-q=many])>form.many{display:none}
+/* 여러 줄 붙여넣기: 칸 아래 미리보기 표(종류·내용·풀이). 못 읽은 줄은 경고 색 */form.many textarea{width:100%;resize:vertical}
+.mprev{width:100%;margin-top:var(--sp-2)}.mprev th{color:var(--text-2);font-weight:500}.mprev td{overflow-wrap:anywhere;vertical-align:top}
+.mprev :is(td,th):first-child{white-space:nowrap;width:3.5em}.mprev tr.bad td{color:var(--warn)}.mprev tr.bad td:last-child{background:var(--warn-bg)}
+.mgo{margin:var(--sp-2) 0 0}
 .qseg{display:flex;flex:none;gap:2px;padding:2px;background:var(--fill-1);border-radius:var(--r-m)}
 .qseg button{min-height:calc(var(--ctl) - 4px);padding:0 var(--sp-3);border:0;border-radius:var(--r-s);background:none;color:var(--text-2);font:inherit;font-size:var(--fs-s);cursor:pointer}
 @media (hover:hover){.qseg button:hover{color:var(--text-1)}}
