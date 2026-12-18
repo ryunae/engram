@@ -264,6 +264,7 @@ Personal notes, passwords, backups, logs, cloud paths and host names are never c
 | `/notes`, `/retro` | Notes and retrospectives |
 | `/search?q=` | Text search over tasks, events and notes |
 | `/tags` | Tag list with rename, merge and delete |
+| `/memory` | Bot memories: filter, accept, edit or discard proposals (several at once), and copy the brief for another bot |
 | `/item/<id>` | One item in full, status buttons, and the work log if it is a task |
 | `/write`, `/write/<id>` | Manuscripts: binder, text, and an AI panel (module `manuscript`) |
 | `/projects`, `/project/<id>` | Project list, projects to review, and one project's tasks, notes, work log and change log |

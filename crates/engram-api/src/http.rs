@@ -270,9 +270,11 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
                 };
             }
             if line.path == "/brief" {
-                // 부른 토큰에 따라 답이 다르다(이름표·범위 칸, remote 거르기). 경로표는 토큰을 모르니 여기서 부른다
+                // 부른 토큰에 따라 답이 다르다(이름표·범위 칸, remote 거르기). 경로표는 토큰을 모르니 여기서 부른다.
+                // outside=1 은 토큰과 상관없이 바깥 문과 같이 거른다(화면의 「봇에게 줄 글 복사」). 거르기를 더하기만 한다
+                let outside = remote || crate::args::first(&q, "outside") == Some("1");
                 return match no_nul_query(&q) {
-                    Ok(()) => line.call(Box::pin(app.brief(&q, who.as_ref(), remote)), Done::Code(200)).await,
+                    Ok(()) => line.call(Box::pin(app.brief(&q, who.as_ref(), outside)), Done::Code(200)).await,
                     Err(f) => line.fail(f),
                 };
             }

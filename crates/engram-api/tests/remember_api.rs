@@ -270,6 +270,96 @@ fn memories_reach_bots_only_when_confirmed() {
     assert!(many.as_array().unwrap().len() > 25, "{}", many.as_array().unwrap().len());
 }
 
+/// 기억 화면이 읽는 둘(계획 PR 3). `/memories` 는 휴지통 밖 기억 전부를 제안 먼저 주고, 줄마다 대체 연결 양쪽·다른 봇에게 안 나가는지·
+/// 제안이면 비슷한 기억을 붙인다. `/brief?outside=1` 은 토큰 없이도 바깥 문(remote 토큰)과 같이 거른다(「봇에게 줄 글 복사」).
+#[test]
+fn memory_screen_reads() {
+    let db = TestDb::migrated("memory_screen");
+    let tmp = Tmp::new("memory_screen");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = token(&db, 1, "mybot", &["read", "write"]);
+    let owner = token(&db, 3, "user", &["read", "owner"]);
+    let remote = token(&db, 4, "mybot", &["remote"]);
+    let call = |auth: &str, method: &str, path: &str, body: Value| api.call(method, path, Some(&body), &[("Authorization", auth)]);
+    let get = |auth: Option<&str>, path: &str| {
+        let head: Vec<(&str, &str)> = auth.map(|a| ("Authorization", a)).into_iter().collect();
+        let (st, out) = api.call("GET", path, None, &head);
+        assert_eq!(st, 200, "{path} {out}");
+        out
+    };
+    let (st, out) = api.post("/project", &json!({"actor": "user", "name": "집", "source_key": "a0", "subkind": "area"}));
+    assert!(st == 200 || st == 201, "{out}");
+    let mut n = 0;
+    let mut keep = |auth: &str, kind: &str, title: &str, extra: Value| {
+        n += 1;
+        let mut body = json!({"source_key": format!("k{n}"), "kind": kind, "title": title, "occurred_at": format!("2026-01-{:02}T09:00:00+09:00", 10 + n)});
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let (st, out) = call(auth, "POST", "/remember", body);
+        assert_eq!(st, 201, "{out}");
+        out["items"][0]["id"].as_i64().unwrap()
+    };
+    let quiet = keep(&owner, "선호", "집에서는 조용히 일한다", json!({"areas": ["집"]}));
+    let old = keep(&owner, "결정", "옛 결정", json!({}));
+    let new = keep(&owner, "결정", "새 결정", json!({}));
+    let touchy = keep(&owner, "사실", "민감한 사실", json!({}));
+    db.scalar(&format!("update core.items set tags = tags || '{{민감}}' where id = {touchy} returning 1")).unwrap();
+    let gone = keep(&owner, "사실", "버린 기억", json!({}));
+    let early = keep(&bot, "선호", "집에서는 조용히 일하기를 바란다", json!({}));
+    let late = keep(&bot, "절차", "나중 제안", json!({}));
+    let (st, out) = call(&owner, "POST", "/link", json!({"from": new, "to": old, "kind": "supersedes"}));
+    assert_eq!(st, 200, "{out}");
+    let (st, out) = call(&owner, "PUT", "/item", json!({"id": gone, "expected_version": 1, "changes": {"status": "cancelled"}}));
+    assert_eq!(st, 200, "{out}");
+
+    let list = get(None, "/memories");
+    let rows = list["items"].as_array().unwrap();
+    let ids: Vec<i64> = rows.iter().map(|r| r["id"].as_i64().unwrap()).collect();
+    // 제안은 오래된 것부터, 그 뒤 확인된 것은 최근 것부터. 휴지통은 없다
+    assert_eq!(ids, vec![early, late, touchy, new, old, quiet], "{list}");
+    assert_eq!(list["total"], json!(6));
+    let row = |id: i64| rows.iter().find(|r| r["id"] == json!(id)).unwrap();
+    let e = row(early);
+    assert_eq!((&e["confirmed"], &e["by"], &e["props"]["종류"]), (&json!(false), &json!("mybot"), &json!("선호")));
+    assert!(e["like"].as_array().unwrap().iter().any(|x| x["id"] == json!(quiet)), "{e}");
+    assert_eq!(row(quiet)["like"], json!([]));
+    assert_eq!(row(quiet)["areas"][0]["name"], json!("집"));
+    assert_eq!((&row(old)["superseded_by"][0]["id"], &row(old)["hidden"]), (&json!(new), &json!(true)));
+    assert_eq!((&row(new)["supersedes"][0]["id"], &row(new)["hidden"]), (&json!(old), &json!(false)));
+    let (st, _) = api.call("GET", "/memories", None, &[("Authorization", &remote)]);
+    assert_ne!(st, 200, "바깥 문에는 없다");
+
+    // 줄 글: outside=1 은 토큰 없이도 remote 와 같은 기억만(민감한 것 뺌), 내 제안 칸은 없다
+    let mem_ids = |b: &Value| {
+        let mut v: Vec<i64> = b["memories"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|r| r.as_array().unwrap().clone())
+            .map(|m| m["id"].as_i64().unwrap())
+            .collect();
+        v.sort();
+        v
+    };
+    let out = get(None, "/brief?outside=1");
+    assert_eq!(mem_ids(&out), mem_ids(&get(Some(&remote), "/brief")));
+    let mut want = vec![quiet, new];
+    want.sort();
+    assert_eq!(mem_ids(&out), want, "{out}");
+    assert_eq!(out.get("mine"), None);
+    assert!(mem_ids(&get(None, "/brief")).contains(&touchy));
+    // 봇 토큰도 outside=1 이면 거른다(거르기를 더하기만 한다)
+    assert!(!mem_ids(&get(Some(&bot), "/brief?outside=1")).contains(&touchy));
+
+    // 화면의 수락은 주인이 태그에서 확인필요만 떼는 고치기다. 떼면 확인된 기억이 되어 줄 글에도 실린다
+    let (st, out) = call(&owner, "PUT", "/item", json!({"id": early, "expected_version": 1, "changes": {"tags": ["지식"]}}));
+    assert_eq!(st, 200, "{out}");
+    let list = get(None, "/memories");
+    assert_eq!(list["items"][0]["id"], json!(late));
+    assert!(mem_ids(&get(None, "/brief?outside=1")).contains(&early));
+}
+
 /// 기억 확인은 주인 토큰만 한다(`core.memory_confirm`, 작업판 7934). 확인 상태를 바꿀 수 있는 쓰기 길마다
 /// 봇 토큰은 memory_owner_only(403)로 거절되고 주인 토큰은 통과한다. API 를 거치지 않는 SQL 도 같은 판정을 받는다.
 #[test]

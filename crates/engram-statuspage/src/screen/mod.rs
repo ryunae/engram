@@ -1485,6 +1485,29 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             write: false,
         }));
     }
+    if path == "/memory" {
+        // 기억 화면: 목록(제안 먼저)과 다른 봇에게 줄 글. 줄 글을 못 읽어도 목록은 뜬다
+        let got = fetch_concurrently(jobs![
+            "list" => || get("/memories"),
+            "brief" => || or_on_api(get("/brief?outside=1"), Value::Null),
+        ])?;
+        let brief = match at(&got, "brief")? {
+            Value::Null => None,
+            b => Some(brief_text(b)?),
+        };
+        let pick = |k: &str| strip(first(qs, k).unwrap_or(""));
+        let look = pages::MemoryLook { state: pick("state"), kind: pick("kind"), area: pick("area"), by: pick("by") };
+        let body = pages::memory_page(at(&got, "list")?, brief.as_deref(), &look)?;
+        return Ok(Out::Page(Drawn {
+            code: 200,
+            title: "기억".to_owned(),
+            body,
+            refresh: false,
+            edit: true,
+            here: Some("/notes"),
+            write: false,
+        }));
+    }
     if path == "/tags" {
         let top = first(qs, "max").unwrap_or("");
         let top = if isdecimal(top) { Value::Int(parse_int(top).ok_or_else(|| crash("ValueError: int"))?) } else { Value::Null };
@@ -1608,6 +1631,12 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         return page("시스템", pages::status_body(&ops.status()?, c.msg, c.local, &opened)?);
     }
     missing()
+}
+
+/// 다른 봇에게 줄 글. CLI `brief` 와 같은 글이되, 토큰 없이 읽어 생기는 「이름표 없음」 줄은 뺀다(붙여 넣을 봇에게는 뜻이 없다).
+fn brief_text(b: &Value) -> R<String> {
+    let t = engram_cli::render::render_brief(b)?;
+    Ok(t.lines().filter(|l| !l.starts_with("- 이름표 없음")).collect::<Vec<_>>().join("\n"))
 }
 
 /// 시스템 > 예약 작업. 주인 기기에서만 목록을 보인다(로그 경로·오류 줄이 들어 있다).

@@ -113,7 +113,7 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     Ok(page_head("노트", str_of(total))
         + &format!(
             // 머리는 세 줄: 검색, 한 줄 쓰기, 거르는 줄(태그 한 줄 + 접힌 것은 칩). 「틀 관리」 는 노트의 틀(칸을 정해 둔 양식)을 만들고 고치는 화면
-            r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}{dangle}<a class="chip" href="/types">틀 관리</a></div></div>{body}{cap}</div>"#,
+            r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}{dangle}<a class="chip" href="/memory">기억</a><a class="chip" href="/types">틀 관리</a></div></div>{body}{cap}</div>"#,
             note_line(tag_of(tags)),
             chips.concat()
         ))
