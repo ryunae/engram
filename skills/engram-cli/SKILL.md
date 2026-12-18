@@ -8,6 +8,8 @@ disable-model-invocation: true
 
 > 상태: `engram-cli`(`crates/engram-cli`)가 있다. 읽기에 `get`과 `status`가 있다. `engram` 명령은 CLI가 아니라 HTTP 서버(127.0.0.1:8765)다.
 
+붙으면 먼저 `brief --actor <이름표>`로 시작 안내(영역, 규칙, 최근 결정)를 한 번 읽는다. 영역 목록과 규칙의 정본은 그 한 장이다.
+
 CLI는 접수 API의 클라이언트다. 설정의 `engram_url`에만 붙고 데이터베이스에 직접 붙지 않는다.
 
 설정은 `--config`, 없으면 `ENGRAM_CONFIG`, 그다음 `~/engram/config/engram.toml`이다.

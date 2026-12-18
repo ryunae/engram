@@ -157,6 +157,12 @@ impl Hook {
     fn session_start(&self) -> R<()> {
         if let Some(out) = self.call(&["start"])? {
             emit(&out);
+            // 본문은 싣지 않는다. 세션마다 40줄이 들고, 작업판만 쓰는 세션에는 영역·규칙이 필요 없다
+            emit(&format!(
+                "Engram 에 남기거나 찾기 전에 `{} brief --actor {}` 로 시작 안내(영역·규칙·최근 결정)를 먼저 읽어요.\n",
+                self.cli,
+                hook_actor()
+            ));
             self.settle()?;
         }
         fs::create_dir_all(&self.state)?;

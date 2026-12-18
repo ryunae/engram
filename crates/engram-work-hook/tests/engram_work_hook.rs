@@ -182,7 +182,9 @@ fn test_engram_work_hook() {
     b.clear();
     let (rc, out, _, _) = b.go("session-start", &s);
     let call = b.first();
-    c.check_d("H2 work start 출력을 그대로 낸다", (rc, out.as_str()) == (0, "## 작업판\n- #1 일\n"), &out);
+    c.check_d("H2 work start 출력을 그대로 낸다", rc == 0 && out.starts_with("## 작업판\n- #1 일\n"), &out);
+    let brief = format!("Engram 에 남기거나 찾기 전에 `{} brief --actor claude-code` 로", b.cli.display());
+    c.check_d("H2h 끝에 brief 를 먼저 읽으라는 한 줄을 붙인다", out.lines().last().is_some_and(|l| l.starts_with(&brief)), &out);
     c.check_d("H2a 이름표와 세션을 넘긴다", call.contains("work start --actor claude-code --session abc12345"), &call);
     c.check_d("H2b 입력의 cwd 에서 돈다", call.starts_with(repo), &call);
 
@@ -381,7 +383,7 @@ fn test_engram_work_hook() {
     std::os::unix::fs::symlink(&missing, state.join("broken.touch")).unwrap();
     fs::write(&b.start, "## 요약\n").unwrap();
     let (rc, out, _, _) = b.go("session-start", &s);
-    c.check_d("H7a 깨진 표시 파일이 있어도 시작 요약이 나온다", (rc, out.as_str()) == (0, "## 요약\n"), &out);
+    c.check_d("H7a 깨진 표시 파일이 있어도 시작 요약이 나온다", rc == 0 && out.starts_with("## 요약\n"), &out);
 
     b.clear();
     b.go("session-start", &s);
@@ -407,7 +409,7 @@ fn test_engram_work_hook() {
     let (rc, out, _, secs) = b.run("session-start", &s, Some(&lazy), None, &[]);
     c.check_d(
         "H9b settle 이 오래 걸려도 2초 안에 끝나고 요약이 나온다",
-        (rc, out.as_str()) == (0, "## 요약\n") && secs < 2.0,
+        rc == 0 && out.starts_with("## 요약\n") && secs < 2.0,
         format!("{:?}", (rc, &out, secs)),
     );
     let (rc, out, _, _) = b.run("session-start", &with_id("no-file"), Some(&missing), None, &[]);
