@@ -6,9 +6,10 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::time::{Duration, Instant};
 
 use common::*;
-use engram_core::pg::lit_str;
+use engram_core::pg::{PgFail, lit_str};
 use engram_testkit::db::TestDb;
 use engram_testkit::{Checks, Value, json};
 
@@ -350,6 +351,167 @@ fn test_area_changes_are_visible(c: &Core, ck: &mut Checks) {
     ck.check("하루 기록에도 나온다", has(&rows, "area"));
 }
 
+fn parent(c: &Core, child: &Value, up: &Value) -> Result<i64, PgFail> {
+    add_link(c, id(child), id(up), "parent")
+}
+
+fn changes_of(c: &Core, i: i64) -> Value {
+    c.call(&format!("select core.item_changes({i}, 50)"))
+}
+
+fn labels(c: &Core, items: &[&Value], hide: &[&str]) -> Vec<(i64, String)> {
+    let ids: Vec<String> = items.iter().map(|t| id(t).to_string()).collect();
+    let hide: Vec<String> = hide.iter().map(|h| lit_str(h)).collect();
+    let rows = c.rows(&format!(
+        "select * from core.area_labels(array[{}]::bigint[], array[{}]::text[]) order by id",
+        ids.join(","),
+        hide.join(",")
+    ));
+    // 둘 이상이면 영역 이름 순서라 견줄 때는 조각을 정렬한다
+    let sorted = |t: &str| {
+        let mut parts: Vec<&str> = t.split(", ").collect();
+        parts.sort();
+        parts.join(", ")
+    };
+    rows.as_array().unwrap().iter().map(|r| (r["id"].as_i64().unwrap(), sorted(r["area_path"].as_str().unwrap()))).collect()
+}
+
+fn test_big_area_gathers_small(c: &Core, ck: &mut Checks) {
+    let big = pj(c, "두단 큰", "area", json!({}));
+    let small = pj(c, "두단 작은", "area", json!({"parent": big["id"]}));
+    let linked = pj(c, "두단 이은 프로젝트", "project", json!({}));
+    link(c, &linked, &small);
+    pj(c, "두단 밑 프로젝트", "project", json!({"parent": small["id"]}));
+    let direct = tk(c, "두단 작은에 직접", json!({"areas": ["두단 작은"]}));
+    let in_linked = tk(c, "두단 이은 안", json!({"project": "두단 이은 프로젝트"}));
+    let in_under = tk(c, "두단 밑 안", json!({"project": "두단 밑 프로젝트"}));
+    let old = tk(c, "두단 예전 모양", json!({}));
+    old_shape(c, id(&old), id(&small));
+    let on_big = tk(c, "두단 큰에 직접", json!({"areas": ["두단 큰"]}));
+    let both = tk(c, "두단 둘 다", json!({"areas": ["두단 큰", "두단 작은"]}));
+    let got = on_page(c, id(&big));
+    let four: BTreeSet<i64> = [&direct, &in_linked, &in_under, &old].iter().map(|t| id(t)).collect();
+    ck.check_d("큰 영역에 자식 영역 것 4갈래가 다 나온다", four.is_subset(&got), format!("{got:?}"));
+    ck.check_d("큰 영역에 직접 붙은 것도 나온다", got.contains(&id(&on_big)) && got.contains(&id(&both)), format!("{got:?}"));
+    let todo = ids(&page(c, id(&big))["todo"]);
+    ck.check("둘 다 이은 일은 한 번만 나온다", todo.iter().filter(|&&i| i == id(&both)).count() == 1);
+    ck.check("작은 영역 페이지에 큰 영역 일은 없다", !on_page(c, id(&small)).contains(&id(&on_big)));
+    ck.check("프로젝트 페이지는 그대로다", on_page(c, id(&linked)) == BTreeSet::from([id(&in_linked)]));
+    let row = listed(c, id(&big), "area");
+    ck.check_d("목록의 수가 페이지와 같다", row["todo"].as_u64() == Some(got.len() as u64), &row);
+    let lists = c.call("select core.project_lists(array['project','client','repo','area','person','place'])");
+    let dash = lists["area"].as_array().unwrap().iter().find(|r| r["id"] == big["id"]).cloned().unwrap_or_default();
+    ck.check_d("대시보드 묶음의 수도 같다", dash["todo"].as_u64() == Some(got.len() as u64), &dash);
+}
+
+fn test_depth_is_two(c: &Core, ck: &mut Checks) {
+    let big = pj(c, "깊이 큰", "area", json!({}));
+    let small = pj(c, "깊이 작은", "area", json!({"parent": big["id"]}));
+    let other = pj(c, "깊이 다른 큰", "area", json!({}));
+    let third = pj(c, "깊이 셋째", "area", json!({}));
+    let bad = |f: &Value, t: &Value| fails(c, &link_sql(c, id(f), id(t), "parent"));
+    ck.check("세 단계는 거절한다", bad(&third, &small).as_deref() == Some("invalid_link"));
+    let pp = pj(c, "깊이 프로젝트", "project", json!({}));
+    ck.check("영역을 프로젝트 밑에 두지 않는다", bad(&third, &pp).as_deref() == Some("invalid_link"));
+    ck.check("자식 있는 영역은 남의 자식이 못 된다", bad(&big, &other).as_deref() == Some("invalid_link"));
+    ck.check("맨 위 영역 밑에는 된다", parent(c, &third, &other).is_ok());
+    let sub = |t: &Value, to: &str| reject(c.update(id(t), item(c, id(t))["version"].as_i64().unwrap(), &json!({"subkind": to}), O));
+    let under = pj(c, "깊이 작은 밑 프로젝트", "project", json!({"parent": small["id"]}));
+    ck.check("작은 영역 밑 프로젝트는 영역이 못 된다", sub(&under, "area").as_deref() == Some("invalid_change"));
+    let tied = pj(c, "깊이 이은 프로젝트", "project", json!({}));
+    link(c, &tied, &other);
+    ck.check("영역 연결 가진 프로젝트는 영역이 못 된다", sub(&tied, "area").as_deref() == Some("invalid_change"));
+    ck.check("자식 있는 영역은 프로젝트가 못 된다", sub(&big, "project").as_deref() == Some("invalid_change"));
+    ck.check("거절되면 종류는 그대로다", item(c, id(&big))["subkind"] == "area" && item(c, id(&under))["subkind"] == "project");
+    let fine = pj(c, "깊이 큰 밑 프로젝트", "project", json!({"parent": big["id"]}));
+    ck.check("맨 위 영역 밑 프로젝트는 작은 영역이 된다", sub(&fine, "area").is_none() && item(c, id(&fine))["subkind"] == "area");
+    let mv = c.try_call(&format!(
+        "select to_jsonb(core.move_under({}, {}, 'admin', {}, {}))",
+        lit_str(&c.host),
+        c.epoch,
+        id(&third),
+        id(&small)
+    ));
+    let up = c.scalar(&format!("select to_id from core.links where from_id = {} and kind = 'parent'", id(&third)));
+    ck.check_d(
+        "move_under 가 거절되면 옛 부모가 남는다",
+        reject(mv).as_deref() == Some("invalid_link") && up == id(&other).to_string(),
+        &up,
+    );
+}
+
+fn test_unlinked_from_small_shows_on_big(c: &Core, ck: &mut Checks) {
+    let big = pj(c, "기록 큰", "area", json!({}));
+    let small = pj(c, "기록 작은", "area", json!({"parent": big["id"]}));
+    let t = tk(c, "기록 작은 일", json!({}));
+    let lk = link(c, &t, &small);
+    remove_link(c, lk).unwrap();
+    let rows = changes_of(c, id(&big));
+    let gone = rows.as_array().unwrap().iter().any(|r| r["changes"]["area_removed"] == small["title"]);
+    ck.check_d("작은 영역에서 뗀 기록이 큰 영역 기록에 나온다", gone, &rows);
+}
+
+fn test_areas_of_two_levels(c: &Core, ck: &mut Checks) {
+    let big = pj(c, "칩 큰", "area", json!({}));
+    let small = pj(c, "칩 작은", "area", json!({"parent": big["id"]}));
+    let t = tk(c, "칩 작은 일", json!({"areas": ["칩 작은"]}));
+    let a = item(c, id(&t))["areas"].clone();
+    ck.check_d(
+        "작은 영역 줄에 큰 영역이 붙는다",
+        a.as_array().unwrap().len() == 1 && a[0]["parent"] == json!({"id": big["id"], "name": "칩 큰"}),
+        &a,
+    );
+    let top = tk(c, "칩 큰 일", json!({"areas": ["칩 큰"]}));
+    ck.check("맨 위 영역 줄은 부모가 비었다", item(c, id(&top))["areas"][0]["parent"].is_null());
+    let both = tk(c, "칩 둘 다", json!({"areas": ["칩 큰", "칩 작은", "칩 큰"]}));
+    let got: BTreeSet<i64> = area_ids(&item(c, id(&both))).into_iter().collect();
+    ck.check("같은 영역은 한 번이다", area_ids(&item(c, id(&both))).len() == 2 && got == BTreeSet::from([id(&big), id(&small)]));
+    let pp = pj(c, "칩 프로젝트", "project", json!({}));
+    link(c, &pp, &small);
+    let inside = tk(c, "칩 안쪽", json!({"project": "칩 프로젝트", "areas": ["칩 작은"]}));
+    let a = item(c, id(&inside))["areas"].clone();
+    ck.check_d("직접 연결이 먼저다", a.as_array().unwrap().len() == 1 && a[0]["via"].is_null() && !a[0]["link_id"].is_null(), &a);
+}
+
+fn test_area_labels(c: &Core, ck: &mut Checks) {
+    let big = pj(c, "표 큰", "area", json!({}));
+    let sm = pj(c, "표 작은", "area", json!({"parent": big["id"]}));
+    pj(c, "표 홀로", "area", json!({}));
+    let hid = pj(c, "표 가린", "area", json!({}));
+    c.update(id(&hid), hid["version"].as_i64().unwrap(), &json!({"tags": ["민감"]}), O).unwrap();
+    pj(c, "표 가린 밑", "area", json!({"parent": hid["id"]}));
+    let small = tk(c, "표 작은 일", json!({"areas": ["표 작은"]}));
+    let top = tk(c, "표 큰 일", json!({"areas": ["표 큰"]}));
+    let none = tk(c, "표 없는 일", json!({}));
+    let two = tk(c, "표 둘", json!({"areas": ["표 작은", "표 홀로"]}));
+    let pp = pj(c, "표 프로젝트", "project", json!({}));
+    link(c, &pp, &sm);
+    let inside = tk(c, "표 안쪽", json!({"project": "표 프로젝트"}));
+    let mixed = tk(c, "표 섞임", json!({"areas": ["표 가린 밑", "표 작은"]}));
+    let veiled = tk(c, "표 가린 일", json!({"areas": ["표 가린"]}));
+    let all = [&small, &top, &none, &two, &inside, &mixed, &veiled];
+    let s = |v: &str| v.to_owned();
+    let want_open = vec![
+        (id(&small), s("표 큰 › 표 작은")),
+        (id(&top), s("표 큰")),
+        (id(&two), s("표 큰 › 표 작은, 표 홀로")),
+        (id(&inside), s("표 큰 › 표 작은")),
+        (id(&mixed), s("표 가린 › 표 가린 밑, 표 큰 › 표 작은")),
+        (id(&veiled), s("표 가린")),
+    ];
+    let got = labels(c, &all, &[]);
+    ck.check_d("이름표는 「큰 › 작은」이고 영역 없는 일은 줄이 없다", got == want_open, format!("{got:?}"));
+    let want_hidden = vec![
+        (id(&small), s("표 큰 › 표 작은")),
+        (id(&top), s("표 큰")),
+        (id(&two), s("표 큰 › 표 작은, 표 홀로")),
+        (id(&inside), s("표 큰 › 표 작은")),
+        (id(&mixed), s("표 큰 › 표 작은")),
+    ];
+    let got = labels(c, &all, &["민감"]);
+    ck.check_d("가린 영역과 그 자식은 이름표에서 빠진다", got == want_hidden, format!("{got:?}"));
+}
+
 type T = fn(&Core, &mut Checks);
 
 #[test]
@@ -368,6 +530,11 @@ fn areas() {
         ("test_item_says_how_the_area_came", test_item_says_how_the_area_came),
         ("test_purge_stops_at_area_links", test_purge_stops_at_area_links),
         ("test_area_changes_are_visible", test_area_changes_are_visible),
+        ("test_big_area_gathers_small", test_big_area_gathers_small),
+        ("test_depth_is_two", test_depth_is_two),
+        ("test_unlinked_from_small_shows_on_big", test_unlinked_from_small_shows_on_big),
+        ("test_areas_of_two_levels", test_areas_of_two_levels),
+        ("test_area_labels", test_area_labels),
     ];
     let mut ck = Checks::new("areas");
     let db = TestDb::migrated("areas");
@@ -378,5 +545,61 @@ fn areas() {
             let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
             ck.check_d(name, false, msg);
         }
+    }
+}
+
+/// 큰 영역 3 · 작은 영역 10 · 프로젝트 150 · 할 일 2,000 에서 대시보드 묶음, 큰 영역 페이지, 할 일 목록이 각 0.5초 안이다.
+#[test]
+fn areas_speed() {
+    let db = TestDb::migrated("areas_speed");
+    let c = Core::new(&db);
+    let bigs: Vec<Value> = (0..3).map(|b| pj(&c, &format!("속도 큰 {b}"), "area", json!({}))).collect();
+    let smalls: Vec<Value> = (0..10).map(|s| pj(&c, &format!("속도 작은 {s}"), "area", json!({"parent": bigs[s % 3]["id"]}))).collect();
+    for n in 0..150 {
+        let pp = pj(&c, &format!("속도 프로젝트 {n}"), "project", json!({}));
+        if n % 2 == 0 {
+            link(&c, &pp, &smalls[n % 10]);
+        } else {
+            parent(&c, &pp, &smalls[n % 10]).unwrap();
+        }
+    }
+    for chunk in 0..10 {
+        let items: Vec<Value> = (0..200)
+            .map(|k| {
+                let n = chunk * 200 + k;
+                match n % 3 {
+                    0 => json!({"kind": "task", "title": format!("속도 일 {n}"), "project": format!("속도 프로젝트 {}", n % 150)}),
+                    1 => json!({"kind": "task", "title": format!("속도 일 {n}"), "areas": [format!("속도 작은 {}", n % 10)]}),
+                    _ => json!({"kind": "task", "title": format!("속도 일 {n}")}),
+                }
+            })
+            .collect();
+        c.capture(&Value::Array(items), &key(), O).unwrap();
+    }
+    let big = id(&bigs[0]);
+    let mut ck = Checks::new("areas_speed");
+    let time = |sql: &str| {
+        c.call(sql);
+        let t = Instant::now();
+        c.call(sql);
+        t.elapsed()
+    };
+    let limit = Duration::from_millis(500);
+    for (name, sql) in [
+        ("대시보드 묶음(project_lists)", "select core.project_lists(array['project','client','repo','area','person','place'])".to_owned()),
+        ("큰 영역 페이지(project_page)", format!("select core.project_page({big})")),
+        (
+            "큰 영역 할 일과 이름표(todos)",
+            format!(
+                "with t as materialized (select a.id from core.state_at('infinity') a \
+                  where a.kind = 'task' and a.status in ('todo', 'blocked') and not core.work_task(a.id) \
+                    and a.id in (select core.member_ids({big}))) \
+                 select jsonb_build_object('n', (select count(*) from t), 'labels', \
+                   (select jsonb_agg(l) from core.area_labels(array(select id from t limit 500), '{{}}') l))"
+            ),
+        ),
+    ] {
+        let took = time(&sql);
+        ck.check_d(format!("{name} 0.5초 안"), took < limit, format!("{took:?}"));
     }
 }
