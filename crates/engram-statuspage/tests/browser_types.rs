@@ -141,6 +141,16 @@ fn types_page_fits_and_sends_one_action() {
             format!("{at}: 보낸 동작"),
         );
 
+        // 칸 목록: 폰에서는 「칸 N개」로 접혀 있다가 눌러 편다. 넓은 화면은 스위치 없이 다 펴 있다
+        const SHOWN: &str = "[...document.querySelectorAll('details.tfold, ul.tprops')].map(x => x.getBoundingClientRect().height > 0)";
+        a.eq(p.eval(SHOWN), json!([phone, !phone, phone, !phone]), format!("{at}: 칸 목록 접힘"));
+        if phone {
+            p.eval("document.querySelector('details.tfold').scrollIntoView({block: 'start'})");
+            p.click("details.tfold > summary");
+            p.wait_shown(".tprops li:first-child");
+            a.eq(p.eval(SHOWN), json!([true, true, true, false]), format!("{at}: 누른 틀만 편다"));
+        }
+
         // 「고치기」를 펼치면 이름 바꾸기·선택지 더하기 폼이 화면 안에 보인다
         p.eval("document.querySelector('.tprops li').scrollIntoView({block: 'start'})");
         p.click(".tprops li:first-child details.tmore > summary");
