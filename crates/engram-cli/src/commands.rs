@@ -54,6 +54,7 @@ const TOP: &[&str] = &[
     "items",
     "get",
     "status",
+    "brief",
     "agenda",
     "todos",
     "purge",
@@ -362,6 +363,13 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             vec![id(), Arg::opt("--part").conv(int).help("긴 본문의 쪽(1부터), 없으면 1")],
         ),
         "status" => ("API, DB, 검색 모델 상태", vec![]),
+        "brief" => (
+            "봇이 붙자마자 읽는 한 장: 영역, 규칙, 최근 결정, 내 이름표와 범위",
+            vec![
+                Arg::opt("--actor")
+                    .help("이 이름표의 토큰(token_dir/<이름표>)을 실어 읽는다. 환경 변수 토큰이 먼저다. 토큰이 없으면 이름표 칸 없이 온다"),
+            ],
+        ),
         "agenda" => (
             "날짜 범위의 일정과 그 사이가 날짜인 할 일",
             vec![Arg::pos("from").help("YYYY-MM-DD"), Arg::opt("--to").help("YYYY-MM-DD, 없으면 from 하루. 31일까지"), area_only()],
@@ -1038,6 +1046,7 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
             get(format!("/item?{}", urlencode(&q)))
         }
         "status" => get("/health"),
+        "brief" => get("/brief"),
         "agenda" => {
             let mut q = vec![("from".to_owned(), value_of(a, "from"))];
             if a.has("to") {

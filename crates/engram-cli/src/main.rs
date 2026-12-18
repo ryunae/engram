@@ -134,6 +134,11 @@ fn run(argv: Vec<String>) -> Result<i32, Stop> {
         None => Err(Stop::Crash("AttributeError: engram_url".to_owned())),
     };
     let got = match steps {
+        // 읽기는 본문이 없어 본문 actor 로 토큰을 못 찾는다. brief 만 --actor 로 찾아 싣는다(부른 봇마다 답이 달라서)
+        Steps::Call(method, path, None) if name == "brief" => match url {
+            Some(url) => http::call_with(url, method, &path, None, wait, http::token_as(a.str("actor"))),
+            None => Err(Stop::Crash("AttributeError: engram_url".to_owned())),
+        },
         Steps::Call(method, path, body) => api(method, &path, body),
         Steps::Routine(value) => routine_check(&mut a, value, &mut api),
         Steps::Eval(file) => engram_cli::commands::find_eval(&file, &mut api),

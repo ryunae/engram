@@ -196,12 +196,12 @@ fn read_scope_in(all: &[&'static dyn Module], path: &str) -> &'static str {
 /// owner 는 전부를, write 는 work 를 품는다. ledger 는 owner 만 품는다(write 를 가진 개발봇이 장부를 못 보게).
 /// ledger_inbox 도 owner 만 품는다. 이 범위만 가진 봇은 받은 내역 넣기(`POST /ledger/inbox`) 말고는 아무것도 못 한다.
 /// ledger_owner 는 ledger 를 품고 owner 만 이것을 품는다. 장부 확정·정리를 맡은 봇의 범위다.
-/// remote 는 바깥에서 붙는 읽기 문(`engram-mcp-http`)의 범위다. 혼자만 쓰고, [`REMOTE_GETS`] 다섯 경로만 열리고,
+/// remote 는 바깥에서 붙는 읽기 문(`engram-mcp-http`)의 범위다. 혼자만 쓰고, [`REMOTE_GETS`] 여섯 경로만 열리고,
 /// 가릴 태그([`REMOTE_HIDE`])가 붙은 글은 안 보인다. 아무것도 품지 않고 아무도 이 범위의 거르기를 타지 않는다.
 pub const SCOPES: [&str; 8] = ["read", "work", "write", "owner", "ledger", "ledger_inbox", "ledger_owner", "remote"];
 
 /// remote 범위에 열리는 GET 경로. 글자 그대로 같아야 한다(`/item/versions` 는 아니다).
-pub const REMOTE_GETS: [&str; 5] = ["/find", "/item", "/health", "/agenda", "/todos"];
+pub const REMOTE_GETS: [&str; 6] = ["/find", "/item", "/health", "/agenda", "/todos", "/brief"];
 
 /// remote 범위에 안 보이는 태그.
 pub const REMOTE_HIDE: &str = "민감";
