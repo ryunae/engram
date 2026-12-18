@@ -1415,7 +1415,16 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         // 사람, 장소 탭의 접힌 줄(보관)은 그 종류의 전체 목록에서 고른다. 프로젝트 탭은 프로젝트 전체다
         let kind = if path == "/people" { "person" } else { first(qs, "kind").unwrap_or("project") };
         let every = if pages::WHO_KINDS.contains(&kind) { format!("/projects?subkind={kind}&all=1") } else { "/projects?all=1".to_owned() };
-        let got = fetch_concurrently(jobs!["rows" => move || projects(get, &pages::OTHER_KINDS), "every" => move || get(&every)])?;
+        // 저장소 탭만 영역 이름표를 같이 묻는다(대시보드 같은 다른 목록은 질의가 늘지 않는다)
+        let rows = move || {
+            if kind == "repo" {
+                let asked: Vec<&str> = std::iter::once("project").chain(pages::OTHER_KINDS).collect();
+                get(&format!("/projects?subkinds={}&labels=1", asked.join(",")))
+            } else {
+                projects(get, &pages::OTHER_KINDS)
+            }
+        };
+        let got = fetch_concurrently(jobs!["rows" => rows, "every" => move || get(&every)])?;
         return page(pages::KINDS_PAGE, pages::projects_page(at(&got, "rows")?, today(), at(&got, "every")?, kind)?);
     }
     if path == "/bots" {

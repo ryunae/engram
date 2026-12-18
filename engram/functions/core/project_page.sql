@@ -3,6 +3,10 @@ CREATE OR REPLACE FUNCTION core.project_page(p_id bigint)
  LANGUAGE plpgsql
 AS $function$
 declare v jsonb; v_ids bigint[] := array(select core.member_ids(p_id));
+  -- 큰 영역의 일이 어느 작은 영역 것인지(id → 이름). 자식 영역이 없으면 빈 묶음이다
+  v_sub jsonb := (select coalesce(jsonb_object_agg(m.id, c.title), '{}')
+                    from core.area_scope(p_id) a(id) join core.items c on c.id = a.id and a.id <> p_id
+                    cross join lateral core.member_ids(a.id) m(id));
 begin
   perform set_config('TimeZone', core.tz(), true);
   with s as not materialized (select * from core.state_at('infinity'))
@@ -16,7 +20,12 @@ begin
       'parent', (select jsonb_build_object('id', q.id, 'name', q.title, 'subkind', q.subkind)
                    from core.links l join core.items q on q.id = l.to_id where l.from_id = p.id and l.kind = 'parent'),
       'children', (select coalesce(jsonb_agg(jsonb_build_object('id', q.id, 'name', q.title, 'subkind', qi.subkind, 'status', q.status,
-                                                                'stage', core.stage_of(qi.type, q.status)) order by q.title, q.id), '[]')
+                                                                'stage', core.stage_of(qi.type, q.status))
+                                                  -- 자식 영역은 남은 일 수를 같이 싣는다(큰 영역 머리의 「작은 영역」 줄)
+                                                  || case when qi.subkind = 'area' then jsonb_build_object('open',
+                                                       (select count(*) from core.member_ids(q.id) m(id) join s t on t.id = m.id
+                                                         where t.kind = 'task' and t.status in ('todo', 'blocked'))) else '{}' end
+                                                  order by q.title, q.id), '[]')
                      from (select distinct x.from_id from core.links x where x.to_id = p.id and x.kind in ('parent', 'area')) l
                      join s q on q.id = l.from_id join core.items qi on qi.id = q.id
                     where q.kind = 'project')),
@@ -33,7 +42,8 @@ begin
     'links', core.links_of(p.id))
     || (select jsonb_object_agg(st, '[]'::jsonb) from unnest(core.statuses('task', null)) st)
     || coalesce((select jsonb_object_agg(g.status, g.items) from (
-                   select t.status, jsonb_agg(to_jsonb(t) order by t.day nulls last, t.id) as items
+                   select t.status, jsonb_agg(to_jsonb(t) || jsonb_strip_nulls(jsonb_build_object('sub_area', v_sub -> t.id::text))
+                                              order by t.day nulls last, t.id) as items
                      from s t where t.kind = 'task' and t.id = any (v_ids) group by t.status) g), '{}')
     into v
     from s p join core.items i on i.id = p.id

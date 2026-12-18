@@ -473,9 +473,10 @@ impl App {
     pub async fn set_parent(&self, d: D) -> R {
         let w = self.writer(&d)?;
         let id = need_int(&d, "id")?;
-        let parent = need_int(&d, "parent")?;
+        // 빈 부모(null)는 떼기만 한다. 답의 link 도 null 이다
+        let parent = null_or(opt_int(&d, "parent")?);
         let link = self.pg.scalar(&format!("select core.move_under({w}, {id}, {parent})")).await?;
-        Ok(Value::dict([("link", int_of(&link)?)]))
+        Ok(Value::dict([("link", if link.is_empty() { Value::Null } else { int_of(&link)? })]))
     }
 }
 

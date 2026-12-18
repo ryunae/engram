@@ -516,19 +516,45 @@ pub fn area_rows(it: &Value, choices: &Value) -> R<Vec<Value>> {
             }
         }
     }
-    let rows = sort_keyed(names.into_iter().collect::<Vec<_>>(), |x| Ok(s_of(x.1.1)?.to_owned()))?;
+    // 작은 영역은 「큰 > 작은」 한 칩이다(화면은 키보드 글자만, keyboard_chars.rs). 큰 영역 이름은 붙은 영역의 parent(areas_of)나 고르기 목록의 parent_id 에서 찾는다
+    let mut ups: IndexMap<String, String> = IndexMap::new();
+    for c in items(choices)? {
+        let up = get(c, "parent_id")?;
+        if truthy(up) {
+            ups.insert(str_of(at(c, "id")?), str_of(up));
+        }
+    }
+    let named = |k: &str| -> R<Option<String>> {
+        Ok(match names.get(k) {
+            Some((_, n)) => Some(s_of(n)?.to_owned()),
+            None => None,
+        })
+    };
+    let mut labels: IndexMap<String, String> = IndexMap::new();
+    for (k, (_, name)) in &names {
+        let parent = match now.get(k) {
+            Some(a) if truthy(get(a, "parent")?) => Some(s_of(at(at(a, "parent")?, "name")?)?.to_owned()),
+            _ => match ups.get(k) {
+                Some(up) => named(up)?,
+                None => None,
+            },
+        };
+        let name = s_of(name)?;
+        labels.insert(k.clone(), parent.map_or_else(|| name.to_owned(), |p| format!("{p} > {name}")));
+    }
+    let rows = sort_keyed(names.iter().collect::<Vec<_>>(), |x| Ok(labels[x.0].clone()))?;
     rows.iter()
-        .map(|(k, (id, name))| {
-            let (link, via) = match now.get(k) {
+        .map(|(k, (id, _))| {
+            let (link, via) = match now.get(*k) {
                 Some(a) => (get(a, "link_id")?.clone(), get(a, "via")?.clone()),
                 None => (Value::Null, Value::Null),
             };
             Ok(Value::dict([
                 ("id", (*id).clone()),
-                ("name", (*name).clone()),
+                ("name", Value::str(&labels[*k])),
                 ("link_id", link),
                 ("via", via),
-                ("on", Value::Bool(now.contains_key(k))),
+                ("on", Value::Bool(now.contains_key(*k))),
             ]))
         })
         .collect()

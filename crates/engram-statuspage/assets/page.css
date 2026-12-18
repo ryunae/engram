@@ -801,6 +801,10 @@ a.lane{align-items:center;padding:.5em 0;border-top:1px solid var(--line-2);colo
 .mapbar .d{fill:var(--action)}
 .mapbar .x{fill:var(--danger)}
 /* 같은 막대를 분류 목록 줄과 프로젝트 머리에도 쓴다(2026-12-04). 목록에서는 줄 끝 글자 앞에 짧게, 머리에서는 한 줄로 길게 */
+/* 영역 두 단계: 영역 탭의 작은 영역은 큰 영역 밑에 들여 세우고, 큰 영역 페이지의 긴 이름표는 폰에서 제목 아래 줄로 내린다 */
+ul.log>li.sub>span:nth-child(2){padding-left:1.25em}
+@media(max-width:767px){.sheet ul.log>li>.badge.sub{grid-column:2/-1;justify-self:start;white-space:normal}}
+.upick .said:empty{display:none}
 .badge .mapbar{flex:none;width:96px;margin-right:.6em}
 /* 폰에서는 막대와 수를 이름 아래 줄로 내린다. 패드부터는 줄 끝에 두고 폭을 맞춰 막대가 한 줄로 선다 */
 .sheet ul.log>li>.badge:has(>.mapbar){grid-column:2/-1;justify-self:start;display:flex;flex-wrap:wrap;align-items:center;white-space:normal}

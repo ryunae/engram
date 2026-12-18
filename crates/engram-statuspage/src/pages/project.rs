@@ -14,22 +14,59 @@ const STAGES: [&str; 5] = ["계획중", "진행중", "완료", "보류", "보관
 const SHELVED: [(&str, &str, &[&str]); 2] = [("paused", "보류", &["보류"]), ("ended", "완료/보관", &["완료", "보관"])];
 const WHO_SHELVED: [(&str, &str, &[&str]); 1] = [("ended", "보관", &["보관"])];
 
-fn head_rows(p: &Value) -> R<Vec<String>> {
+fn head_rows(p: &Value, areas: &[Value]) -> R<Vec<String>> {
     // 종류는 늘 보이고, 나머지는 값이 있을 때만 줄을 낸다. 이름·상태·마감·요약은 바로 고치는 칸이다
     let kind = at(p, "type")?;
     let form = if truthy(kind) { format!(" | 양식 {}", e(s_of(kind)?)) } else { String::new() };
     let parent = at(p, "parent")?;
-    let mut children = Vec::new();
+    // 자식 영역은 「하위」가 아니라 「작은 영역」 줄에 남은 일 수와 함께 선다
+    let (mut subs, mut children) = (Vec::new(), Vec::new());
     for c in items(at(p, "children")?)? {
-        children.push(format!(r#"{} <span class="m">{}</span>"#, project_a(c)?, es(c, "status")?));
+        if is(at(c, "subkind")?, "area") {
+            subs.push(format!(r#"{} <span class="m">남은 일 {}</span>"#, project_a(c)?, int_get(c, "open", 0)?));
+        } else {
+            children.push(format!(r#"{} <span class="m">{}</span>"#, project_a(c)?, es(c, "status")?));
+        }
     }
+    let area = is(at(p, "subkind")?, "area");
+    let up_area = truthy(parent) && is(at(parent, "subkind")?, "area");
     let rows = [
         ("종류", e(cli::subkind_word(at(p, "subkind")?)?) + &form),
         ("별칭", e(&joined(at(p, "aliases")?, ", ")?)),
-        ("상위 프로젝트", if truthy(parent) { project_a(parent)? } else { String::new() }),
+        ("상위 프로젝트", if truthy(parent) && !up_area { project_a(parent)? } else { String::new() }),
+        // 영역이면 큰 영역 고르기. 작은 영역을 가진 큰 영역은 남의 밑에 못 가니(DB 가 거절) 칸을 내지 않는다
+        ("큰 영역", if area && subs.is_empty() { area_pick(p, areas)? } else { String::new() }),
+        ("작은 영역", subs.join(", ")),
         ("하위", children.join(", ")),
     ];
     Ok(rows.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!(r#"<p><span class="m">{k}</span> {v}</p>"#)).collect())
+}
+
+/// 작은 영역 페이지의 큰 영역 줄: 지금 큰 영역 링크와 고르는 칸 하나. 후보는 부모가 없는 다른 영역과 「큰 영역 없음」이다.
+/// 고르면 바로 `adopt` 를 보낸다(빈 값은 떼기, edit.js). `areas` 는 `/projects` 의 영역 줄(parent_id 포함)이다.
+fn area_pick(p: &Value, areas: &[Value]) -> R<String> {
+    let id = str_of(at(p, "id")?);
+    let parent = at(p, "parent")?;
+    let now = if truthy(parent) { str_of(at(parent, "id")?) } else { String::new() };
+    let mut picks = vec![(String::new(), "큰 영역 없음".to_owned())];
+    for a in areas {
+        let aid = get(a, "id")?;
+        if matches!(aid, Value::Null) || str_of(aid) == id || truthy(get(a, "parent_id")?) {
+            continue;
+        }
+        picks.push((str_of(aid), s_of(at(a, "name")?)?.to_owned()));
+    }
+    if !now.is_empty() && !picks.iter().any(|(k, _)| *k == now) {
+        picks.push((now.clone(), s_of(at(parent, "name")?)?.to_owned()));
+    }
+    let options: String = picks
+        .iter()
+        .map(|(k, n)| format!(r#"<option value="{k}"{}>{}</option>"#, if *k == now { " selected" } else { "" }, e(n)))
+        .collect();
+    let link = if now.is_empty() { String::new() } else { format!("{} ", project_a(parent)?) };
+    Ok(format!(
+        r#"{link}<span class="upick" data-id="{id}"><select class="adopt" aria-label="큰 영역">{options}</select> <span class="said" role="status"></span></span>"#
+    ))
 }
 
 pub fn project_task(it: &Value, status: &str, place: bool, work: &Value) -> R<String> {
@@ -50,8 +87,15 @@ pub fn project_task(it: &Value, status: &str, place: bool, work: &Value) -> R<St
     if truthy(day) {
         bits.push(cli::md(day)?);
     }
-    if place && truthy(at(it, "project")?) {
-        bits.push(s_of(at(it, "project")?)?.to_owned());
+    // 큰 영역 페이지에서는 어느 작은 영역 것인지 앞에 붙인다(「작은 영역 › 프로젝트」)
+    let sub = get(it, "sub_area")?;
+    let sub = if truthy(sub) { Some(s_of(sub)?) } else { None };
+    let project = if place && truthy(at(it, "project")?) { Some(s_of(at(it, "project")?)?) } else { None };
+    match (sub, project) {
+        (Some(a), Some(p)) => bits.push(format!("{a} > {p}")),
+        (Some(a), None) => bits.push(a.to_owned()),
+        (None, Some(p)) => bits.push(p.to_owned()),
+        (None, None) => {}
     }
     let mut expired = false;
     if truthy(work) {
@@ -69,7 +113,9 @@ pub fn project_task(it: &Value, status: &str, place: bool, work: &Value) -> R<St
     let unlock = if expired { unlock_button(at(it, "id")?)? } else { String::new() };
     // 버튼은 줄 끝 칸 안에 넣는다. 형제로 넘기면 3칸 격자의 다음 줄 기호 칸으로 밀려 세로로 깨진다
     let inner = format!("{chips}{}{unlock}", e(&bits.join(" | ")));
-    let badge = if inner.is_empty() { String::new() } else { format!(r#"<span class="badge">{}</span>"#, inner.trim_end()) };
+    // 작은 영역 이름표는 길어서 폰에서는 제목 아래 줄로 내린다(page.css .badge.sub)
+    let class = if sub.is_some() { "badge sub" } else { "badge" };
+    let badge = if inner.is_empty() { String::new() } else { format!(r#"<span class="{class}">{}</span>"#, inner.trim_end()) };
     task_row(key, it, &badge, true, false)
 }
 
@@ -140,7 +186,11 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
         flow_switch(&Value::str("changes"), drawn.folded)?,
         if n == 0 { r#"<p class="m">변경 기록이 없어요</p>"#.to_owned() } else { drawn.html }
     );
-    let rows = head_rows(p)?;
+    let area_rows = match if truthy(names) { cli::get_key(names, "area")? } else { None } {
+        Some(v) => items(v)?,
+        None => &[],
+    };
+    let rows = head_rows(p, area_rows)?;
     let id = at(p, "id")?;
     let split = rows.len().min(1);
     let area_part = if area || who {
@@ -251,6 +301,11 @@ fn progress_line(done: i128, todo: i128, blocked: i128, due: &Value, today: Opti
 }
 
 fn project_li(r: &Value) -> R<String> {
+    project_li_as(r, "", "")
+}
+
+/// 목록 줄. `class` 는 줄의 클래스(영역 탭의 작은 영역 `sub`), `tail` 은 이름 옆에 붙일 글(이스케이프를 마친 것).
+fn project_li_as(r: &Value, class: &str, tail: &str) -> R<String> {
     let mut counts = Vec::new();
     for s in TASK_STATUSES {
         let n = at(r, s)?;
@@ -270,7 +325,44 @@ fn project_li(r: &Value) -> R<String> {
     } else {
         format!(r#"<span class="badge">{share}{}</span>"#, e(&counts.join(" | ")))
     };
-    Ok(format!("<li><span></span><span>{}</span>{badge}</li>", project_a(r)?))
+    let class = if class.is_empty() { String::new() } else { format!(r#" class="{class}""#) };
+    Ok(format!("<li{class}><span></span><span>{}{tail}</span>{badge}</li>", project_a(r)?))
+}
+
+/// 영역 탭의 줄: 큰 영역 밑에 그 작은 영역을 들여 세운다. 큰 영역이 목록에 없으면(보관 등) 작은 영역은 맨 위 줄처럼 선다.
+fn area_lis(listed: &[Value]) -> R<Vec<String>> {
+    let shown: Vec<String> =
+        listed.iter().map(|r| get(r, "id")).collect::<R<Vec<_>>>()?.into_iter().filter(|id| truthy(id)).map(str_of).collect();
+    let up = |r: &Value| -> R<Option<String>> {
+        let p = get(r, "parent_id")?;
+        Ok(if truthy(p) && shown.contains(&str_of(p)) { Some(str_of(p)) } else { None })
+    };
+    let mut out = Vec::new();
+    for r in listed {
+        if up(r)?.is_some() {
+            continue;
+        }
+        out.push(project_li(r)?);
+        let me = str_of(get(r, "id")?);
+        for c in listed {
+            if up(c)?.as_deref() == Some(me.as_str()) {
+                out.push(project_li_as(c, "sub", "")?);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// 저장소 탭의 줄: 이름 옆에 영역 이름표(「큰 › 작은」, `/projects?labels=1` 의 area_path)를 단다.
+fn repo_li(r: &Value) -> R<String> {
+    let label = get(r, "area_path")?;
+    // DB 이름표의 「›」는 화면에서 키보드 글자 「>」로 쓴다(keyboard_chars.rs)
+    let tail = if truthy(label) {
+        format!(r#" <small class="worg">{}</small>"#, e(&s_of(label)?.replace(" \u{203a} ", " > ")))
+    } else {
+        String::new()
+    };
+    project_li_as(r, "", &tail)
 }
 
 /// 그 프로젝트의 마지막 기록 날(KST). 옛 API 라서 last_at 이 없거나 셀 기록이 없으면 None.
@@ -343,11 +435,29 @@ fn shelved_folds(every: &Value, who: bool) -> R<String> {
 }
 
 /// 만들기 칸. 종류는 지금 탭이 정하고, 만들면 그 페이지로 간다. 틀(`ty`)이 있으면 그 틀로 만든다(/write 의 「원고」는 원고 화면으로 간다, edit.js).
+#[cfg(feature = "manuscript")]
 pub(super) fn pnew_form(kind: &str, word: &str, ty: &str) -> String {
+    pnew_form_under(kind, word, ty, "")
+}
+
+/// `under` 는 이름 칸 뒤에 둘 고르는 칸(영역 탭의 큰 영역, 이스케이프를 마친 글)이다.
+fn pnew_form_under(kind: &str, word: &str, ty: &str, under: &str) -> String {
     let ty = if ty.is_empty() { String::new() } else { format!(r#" data-type="{}""#, e(ty)) };
     format!(
-        r#"<form class="pnew fields" data-kind="{kind}"{ty}><input type="text" name="pname" maxlength="200" placeholder="새 {word} 이름" aria-label="새 {word} 이름"><button class="pri">{word} 만들기</button>{SAID}</form>"#
+        r#"<form class="pnew fields" data-kind="{kind}"{ty}><input type="text" name="pname" maxlength="200" placeholder="새 {word} 이름" aria-label="새 {word} 이름">{under}<button class="pri">{word} 만들기</button>{SAID}</form>"#
     )
+}
+
+/// 영역 탭 만들기 줄의 큰 영역 고르기. 기본은 「큰 영역 없음」, 후보는 부모가 없는 영역이다.
+fn parent_select(listed: &[Value]) -> R<String> {
+    let mut options = String::from(r#"<option value="">큰 영역 없음</option>"#);
+    for r in listed {
+        let id = get(r, "id")?;
+        if !matches!(id, Value::Null) && !truthy(get(r, "parent_id")?) {
+            options += &format!(r#"<option value="{}">{}</option>"#, str_of(id), es(r, "name")?);
+        }
+    }
+    Ok(format!(r#"<select name="parent" aria-label="큰 영역">{options}</select>"#))
 }
 
 /// 프로젝트 페이지 「정보」의 「고치기」. 바꾼 칸만 보낸다. 상태는 그 틀의 상태(틀이 없으면 공통 단계).
@@ -435,7 +545,12 @@ pub fn projects_page(rows: &Value, today: Date, every: &Value, kind: &str) -> R<
         tabs += &format!(r#"<a href="{href}"{}>{w} {n}</a>"#, if k == kind { r#" class="on""# } else { "" });
     }
     let who = WHO_KINDS.contains(&kind);
-    let li = if who { who_rows(rows, listed(kind)?)? } else { listed(kind)?.iter().map(project_li).collect::<R<Vec<_>>>()? };
+    let li = match kind {
+        _ if who => who_rows(rows, listed(kind)?)?,
+        "area" => area_lis(listed(kind)?)?,
+        "repo" => listed(kind)?.iter().map(repo_li).collect::<R<Vec<_>>>()?,
+        _ => listed(kind)?.iter().map(project_li).collect::<R<Vec<_>>>()?,
+    };
     let (review, rest) = if kind == "project" || who {
         let review = if who { String::new() } else { review_card(at(rows, kind)?, today)? };
         (review, format!("{}{}", shelved_folds(every, who)?, if truthy(every) { SAID } else { "" }))
@@ -448,7 +563,8 @@ pub fn projects_page(rows: &Value, today: Date, every: &Value, kind: &str) -> R<
         String::new()
     };
     let list = if who && !li.is_empty() { format!(r#"<ul class="log who">{}</ul>"#, li.concat()) } else { log(&li, "아직 없어요") };
-    let body = format!("{}{list}{keys}{rest}", pnew_form(kind, word, ""));
+    let under = if kind == "area" { parent_select(listed(kind)?)? } else { String::new() };
+    let body = format!("{}{list}{keys}{rest}", pnew_form_under(kind, word, "", &under));
     Ok(page_head(KINDS_PAGE, "")
         + &format!(r#"<div class="seg kinds">{tabs}</div><div class="sheet">{review}{}</div>"#, bare("project", &body)))
 }

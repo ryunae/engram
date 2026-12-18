@@ -504,6 +504,46 @@ fn test_depth_is_two(c: &Core, ck: &mut Checks) {
     );
 }
 
+/// 화면(PR 5)이 읽는 재료: 자식 영역의 남은 일 수, 할 일 줄의 작은 영역, 목록의 parent_id, 빈 부모로 떼기.
+fn test_area_screen_data(c: &Core, ck: &mut Checks) {
+    let big = pj(c, "화면 큰", "area", json!({}));
+    let small = pj(c, "화면 작은", "area", json!({"parent": big["id"]}));
+    let linked = pj(c, "화면 이은 프로젝트", "project", json!({}));
+    link(c, &linked, &small);
+    let mine = pj(c, "화면 큰 프로젝트", "project", json!({"parent": big["id"]}));
+    let in_small = tk(c, "화면 작은 프로젝트 일", json!({"project": "화면 이은 프로젝트"}));
+    let direct = tk(c, "화면 작은에 직접", json!({"areas": ["화면 작은"]}));
+    tk(c, "화면 작은 끝난 일", json!({"areas": ["화면 작은"], "status": "done"}));
+    let on_big = tk(c, "화면 큰 프로젝트 일", json!({"project": "화면 큰 프로젝트"}));
+    let pg = page(c, id(&big));
+    let kids = pg["project"]["children"].as_array().unwrap();
+    let kid = |x: &Value| kids.iter().find(|k| k["id"] == x["id"]).cloned().unwrap_or_default();
+    ck.check_d("자식 영역 줄에 남은 일 수", kid(&small)["open"].as_i64() == Some(2), kid(&small));
+    ck.check_d("영역이 아닌 하위 줄에는 남은 일 수가 없다", kid(&mine).get("open").is_none(), kid(&mine));
+    let todo = pg["todo"].as_array().unwrap();
+    let row = |t: &Value| todo.iter().find(|r| r["id"] == t["id"]).cloned().unwrap_or_default();
+    ck.check_d("작은 영역 프로젝트의 일에 작은 영역 이름", row(&in_small)["sub_area"] == small["title"], row(&in_small));
+    ck.check_d("작은 영역에 직접 붙은 일에도", row(&direct)["sub_area"] == small["title"], row(&direct));
+    ck.check_d("큰 영역 프로젝트의 일에는 없다", row(&on_big).get("sub_area").is_none(), row(&on_big));
+    let plain = page(c, id(&linked));
+    ck.check_d("프로젝트 페이지의 일에는 없다", plain["todo"][0].get("sub_area").is_none(), &plain["todo"]);
+    ck.check_d("목록의 작은 영역 줄에 parent_id", listed(c, id(&small), "area")["parent_id"] == big["id"], listed(c, id(&small), "area"));
+    ck.check("목록의 큰 영역 줄은 parent_id 가 비었다", listed(c, id(&big), "area")["parent_id"].is_null());
+    let move_under = |child: &Value, up: &str| {
+        c.try_call(&format!(
+            "select coalesce(to_jsonb(core.move_under({}, {}, 'admin', {}, {up})), 'null')",
+            lit_str(&c.host),
+            c.epoch,
+            id(child)
+        ))
+    };
+    let up_of = |x: &Value| c.scalar(&format!("select count(*) from core.links where from_id = {} and kind = 'parent'", id(x)));
+    let gone = move_under(&small, "null");
+    ck.check_d("빈 부모는 떼기만 한다", gone.as_ref().is_ok_and(Value::is_null) && up_of(&small) == "0", format!("{gone:?}"));
+    ck.check("부모가 없을 때 빈 부모도 된다", move_under(&small, "null").is_ok_and(|v| v.is_null()));
+    ck.check("뗀 뒤 큰 영역 페이지에 작은 영역 일이 없다", !on_page(c, id(&big)).contains(&id(&direct)));
+}
+
 fn test_unlinked_from_small_shows_on_big(c: &Core, ck: &mut Checks) {
     let big = pj(c, "기록 큰", "area", json!({}));
     let small = pj(c, "기록 작은", "area", json!({"parent": big["id"]}));
@@ -601,6 +641,7 @@ fn areas() {
         ("test_unlinked_from_small_shows_on_big", test_unlinked_from_small_shows_on_big),
         ("test_areas_of_two_levels", test_areas_of_two_levels),
         ("test_area_labels", test_area_labels),
+        ("test_area_screen_data", test_area_screen_data),
     ];
     let mut ck = Checks::new("areas");
     let db = TestDb::migrated("areas");
