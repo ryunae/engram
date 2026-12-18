@@ -499,7 +499,26 @@ impl App {
         if term.chars().count() > 200 {
             return Err(bad("q 가 너무 김"));
         }
+        // 기간(from·to, 그날 기준)과 남긴 이름표(by)는 노트·작업일지 목록에서만 거른다.
+        let (from, to, by) = (first(q, "from"), first(q, "to"), first(q, "by").map(py::strip));
+        for (k, d) in [("from", from), ("to", to)] {
+            if d.is_some() {
+                need_date(q, k)?;
+            }
+        }
+        if let (Some(f), Some(t)) = (from, to)
+            && f > t
+        {
+            return Err(bad("from 이 to 보다 늦음"));
+        }
+        if by.is_some_and(|b| b.is_empty() || b.chars().count() > 64) {
+            return Err(bad("by 는 1~64자"));
+        }
+        let filtered = from.is_some() || to.is_some() || by.is_some();
         if kind == "all" {
+            if filtered {
+                return Err(bad("from, to, by 는 kind note·log 에서만"));
+            }
             if term.is_empty() {
                 return Err(bad("q 가 없음"));
             }
@@ -523,7 +542,10 @@ impl App {
         // offset 이 0 이면 세 인자로 불러, 049 마이그레이션 전의 함수와도 맞는다.
         let offset = need_offset(q, 100_000, "offset")?;
         // 작업일지(log)는 다섯째 인자로 읽는다. 노트는 offset 이 0 이면 세 인자로 부른다.
-        let skip = if kind == "log" {
+        // 거르기가 있으면 여덟 인자 다 싣는다(107 마이그레이션 뒤의 모양).
+        let skip = if filtered {
+            format!(", {offset}, {}, {}::date, {}::date, {}", lit_str(kind), lit_opt(from), lit_opt(to), lit_opt(by))
+        } else if kind == "log" {
             format!(", {offset}, 'log'")
         } else if offset > 0 {
             format!(", {offset}")

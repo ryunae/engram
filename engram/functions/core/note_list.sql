@@ -1,4 +1,4 @@
-CREATE OR REPLACE FUNCTION core.note_list(p_tags text[], p_q text, p_limit integer, p_offset integer DEFAULT 0, p_kind text DEFAULT 'note'::text)
+CREATE OR REPLACE FUNCTION core.note_list(p_tags text[], p_q text, p_limit integer, p_offset integer DEFAULT 0, p_kind text DEFAULT 'note'::text, p_from date DEFAULT NULL::date, p_to date DEFAULT NULL::date, p_by text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
 AS $function$
@@ -33,7 +33,11 @@ begin
       select a.*, (hits ->> a.id::text)::double precision as score, hits is null and a.tags @> array['고정'] as pinned
         from active a
        where (case when cardinality(p_tags) = 0 then not a.hidden else a.tags @> p_tags end)
-         and (hits is null or hits ? a.id::text)),
+         and (hits is null or hits ? a.id::text)
+         -- 기간은 그날(day, 없으면 남긴 날), 이름표는 남긴 쪽(created_by). 비면 거르지 않는다
+         and (p_from is null or coalesce(a.day, a.occurred_at::date) >= p_from)
+         and (p_to is null or coalesce(a.day, a.occurred_at::date) <= p_to)
+         and (p_by is null or a.created_by = p_by)),
     per_day as (
       select t.tag, a.day, count(*) as c from active a, unnest(a.tags) t(tag)
        where t.tag = any (array['봇용', '업무', '회고'])

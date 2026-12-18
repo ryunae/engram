@@ -1062,6 +1062,27 @@ pub fn render_triage(rows: &Value) -> R<String> {
     Ok(out.join("\n"))
 }
 
+/// `/items`: 노트·작업일지 한 줄씩. 날짜, 제목, 태그, 남긴 이름표, id.
+pub fn render_items(d: &Value) -> R<String> {
+    let (rows, total) = (items(at(d, "items")?)?, num(at(d, "total")?)?);
+    if rows.is_empty() {
+        return Ok("## 맞는 항목 없음".to_owned());
+    }
+    let cut = if total > rows.len() as i128 { format!(" 중 앞 {}개", rows.len()) } else { String::new() };
+    let mut out = vec![format!("## 항목 {total}개{cut}")];
+    for it in rows {
+        let day = if truthy(at(it, "day")?) { text(it, "day")? } else { "날짜 없음".to_owned() };
+        let mut parts = vec![format!("- {day}"), text(it, "title")?];
+        let tags: Vec<String> = items(at(it, "tags")?)?.iter().map(str_of).collect();
+        if !tags.is_empty() {
+            parts.push(tags.join(", "));
+        }
+        parts.push(format!("{} | id {}", text(it, "created_by")?, text(it, "id")?));
+        out.push(parts.join(" | "));
+    }
+    Ok(out.join("\n"))
+}
+
 pub fn render_made(d: &Value) -> R<String> {
     let head = if yes(d, "replayed")? { "이미 만든 프로젝트예요" } else { "만들었어요" };
     let mut out = vec![format!("## {head} (원문 #{})", text(d, "document_id")?)];
@@ -1486,6 +1507,7 @@ pub fn render(name: &str, d: &Value, a: &Ns, owner: &Value) -> R<String> {
         "routine list" => render_routine_list(d, a)?,
         "triage" => render_triage(d)?,
         "find" | "search" => render_find(d)?,
+        "items" => render_items(d)?,
         "find-eval" => render_find_eval(d)?,
         "get" => render_item(d, owner)?,
         "status" => render_status(d)?,
