@@ -35,6 +35,7 @@ mod pages;
 mod repeat;
 mod restore;
 pub mod restore_check;
+mod save_fails;
 mod screen;
 pub mod server;
 pub mod share_server;

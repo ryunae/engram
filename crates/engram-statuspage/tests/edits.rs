@@ -1623,9 +1623,12 @@ fn test_device_gate_comes_before_the_owner_gate() {
     assert_eq!(g.edit(false, &done(), &EDIT), view_only());
     assert_eq!(g.form(false, &EDIT_ONLY), view_only());
     g.who("phone");
+    let state = g.screens.last().unwrap().work.join("state");
+    std::fs::create_dir_all(&state).unwrap();
     assert_eq!(g.edit(false, &done(), &EDIT), (503, json!({"error": "edit_off"})));
     assert_eq!(g.form(false, &EDIT_ONLY), (503, json!({"error": "edit_off"})));
     assert_eq!(g.writes(), Vec::<String>::new());
+    assert!(!state.join("save-fails.tsv").exists(), "고치기 꺼짐은 저장 실패로 세지 않는다");
 }
 
 /// 1×1 PNG 의 16진 글자.
@@ -1900,6 +1903,25 @@ fn test_timeout_after_send_is_504_and_no_answer_is_502() {
     assert_eq!(g.writes(), ["/item"]);
     drop(g.api.take());
     assert_eq!(g.edit(true, &done(), &EDIT), (502, json!({"error": "api_down"})));
+}
+
+#[test]
+fn test_save_failures_are_counted_a_day_but_refusals_are_not() {
+    let mut g = Gates::new();
+    let state = g.screens.last().unwrap().work.join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    let count = || std::fs::read_to_string(state.join("save-fails.tsv")).unwrap_or_default();
+    g.set_put(409, Body::J(json!({"error": "version_conflict"})));
+    assert_eq!(g.edit(true, &done(), &EDIT).0, 409);
+    assert_eq!(g.edit(true, &json!({"op": "nope"}), &EDIT).0, 400);
+    assert_eq!(count(), "", "입력 거절은 세지 않는다");
+    g.set_put(500, Body::J(json!({"error": "boom"})));
+    assert_eq!(g.edit(true, &done(), &EDIT).0, 500);
+    drop(g.api.take());
+    assert_eq!(g.edit(true, &done(), &EDIT), (502, json!({"error": "api_down"})));
+    let line = count();
+    let f: Vec<&str> = line.trim_end().split('\t').collect();
+    assert!(line.lines().count() == 1 && f.len() == 2 && f[1] == "2", "{line:?}");
 }
 
 #[test]

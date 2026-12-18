@@ -94,7 +94,9 @@ fn three_viewports_docs() -> Docs {
         .set(OCT_GRID, period("2026-09-28", Some("2026-11-08"), None, json!({"events": cal_events()})))
         .set(NOV_GRID, period("2026-10-26", Some("2026-12-06"), None, json!({})))
         .set("/period?from=2026-11-01&to=2026-12-12", period("2026-11-01", Some("2026-12-12"), None, json!({})))
-        .set("/period?from=2026-10-29&to=2026-12-09", period("2026-10-29", Some("2026-12-09"), None, json!({"events": cal_events()})));
+        .set("/period?from=2026-10-29&to=2026-12-09", period("2026-10-29", Some("2026-12-09"), None, json!({"events": cal_events()})))
+        .set("/types", types())
+        .set(bots_api(AT), day_feed(&bots()));
     // 시계를 AT 로 맞추니 `/tasks` 가 읽는 오늘 하루도 AT 다
     let today = routes.body(&today_api());
     let w = Web::start(routes.set(format!("/day?date={AT}"), today));
@@ -110,6 +112,9 @@ fn three_viewports_docs() -> Docs {
         "/events",
         "/events?m=2026-11",
         "/events?m=2026-11&d=2026-10-26",
+        "/notes",
+        "/bots",
+        "/types",
     ];
     paths
         .iter()
@@ -191,6 +196,35 @@ fn serve<'b>(b: &'b mut Browser, docs: &'b Docs, view: View, get_only: bool) -> 
         Some(html) if r.navigation => Answer::html(html.as_str().unwrap(), ""),
         _ => Answer::Abort,
     })
+}
+
+/// 화면 읽기 도구가 받는 이름이 빈 버튼·링크·입력칸. Chrome 이 셈한 접근 트리를 그대로 읽는다.
+fn nameless(page: &mut Page<'_>) -> Vec<String> {
+    const ROLES: [&str; 10] =
+        ["button", "link", "textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "spinbutton", "slider"];
+    let tree = page.call("Accessibility.getFullAXTree", json!({}));
+    let mut out = Vec::new();
+    for node in tree["nodes"].as_array().unwrap() {
+        let role = node["role"]["value"].as_str().unwrap_or("");
+        let name = node["name"]["value"].as_str().unwrap_or("").trim();
+        if node["ignored"] == true || !ROLES.contains(&role) || !name.is_empty() {
+            continue;
+        }
+        let obj = page.call("DOM.resolveNode", json!({"backendNodeId": node["backendDOMNodeId"]}));
+        let html = page.call(
+            "Runtime.callFunctionOn",
+            json!({"objectId": obj["object"]["objectId"], "returnByValue": true,
+                   "functionDeclaration": "function() { return this.outerHTML.slice(0, 120); }"}),
+        );
+        out.push(format!("{role} {}", html["result"]["value"].as_str().unwrap_or("?")));
+    }
+    out
+}
+
+fn types() -> Value {
+    json!([{"name": "독서", "kind": "note", "subkinds": [], "statuses": [], "version": 3, "props": [
+        {"name": "state", "label": "상태", "format": "select", "options": ["읽는 중", "다 읽음"], "required": true},
+        {"name": "쪽", "format": "number"}, {"name": "끝", "format": "check"}]}])
 }
 
 fn n(v: &Value) -> f64 {
@@ -338,6 +372,9 @@ fn responsive_render_test_three_viewports() {
             page.eval("document.fonts.ready.then(() => true)");
             let m = page.eval(METRICS);
             rows.push((width, route.clone(), m.clone()));
+            for bad in nameless(&mut page) {
+                failures.push(format!("{width} {route}: 이름 없음 {bad}"));
+            }
             if n(&m["scrollWidth"]) > w {
                 failures.push(format!("{width} {route}: scrollWidth {}", m["scrollWidth"]));
             }
