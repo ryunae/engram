@@ -480,6 +480,7 @@ HTTPS 문으로 연 화면은 오프라인으로도 읽힌다(서비스 워커 `
 | `brief [--actor 이름표]` | 봇이 붙자마자 읽는 한 장(`GET /brief`). 아래 「시작 안내 brief」 |
 | `doctor [--actor 이름표]` | 붙기 점검: 닿는지, 토큰, 서버가 본 이름표와 범위, 시작 안내(영역 수, 규칙 노트, 최근 결정)를 줄마다 통과·문제로. 문제가 있으면 종료 1. 새 봇은 `bin/engram-bot-add <이름표> --scope …`(기본은 할 일만 찍고 `--apply` 여야 토큰을 만든다. 설정은 고치지 않는다). 붙는 길은 스킬 `engram-connect` |
 | `capture`, `set <id>` | 말 남기기, 항목 바꾸기 |
+| `remember <제목> --kind 선호\|결정\|사실\|절차 --actor …` | 기억 남기기(`POST /remember`). 아래 「기억 remember」 |
 | `triage [--limit N]` | 확인필요 메모, 오래된 것부터. 기본 5개, 많아야 20개 |
 | `search <검색어>` | 봇의 항목 검색. `find`와 같은 두 줄 꼴이고 경로는 돌려주지 않는다 |
 | `tags [--max N]`, `tag rename\|merge\|delete\|add\|undo …` | 태그 목록과 수, 태그 바꾸기·합치기·떼기·더하기·되돌리기(「태그 관리」) |
@@ -520,6 +521,15 @@ HTTPS 문으로 연 화면은 오프라인으로도 읽힌다(서비스 워커 `
 - 규칙 노트는 설정 `brief_rules`가 가리키는 노트 하나다. 주인이 `POST /prefs {"actor": <주인>, "name": "brief_rules", "value": <노트 id>}`로 정하고, 글은 화면에서 그 노트를 고친다. 설정이 없거나 노트가 지워졌거나 휴지통이면 규칙 칸은 비고 CLI는 「규칙 노트가 없어요」를 낸다. 코드에 박아 둔 기본 규칙은 없다.
 - 토큰으로 부르면 그 이름표와 범위(`who`)가 붙는다. 토큰 없이 부르면(토큰을 주지 않는 stdio MCP 포함) 이름표 칸이 없다. CLI의 읽기는 본문이 없어 `token_dir`에서 토큰을 고르지 못하므로 `brief`만 `--actor <이름표>`로 `token_dir/<이름표>`를 읽어 싣는다. 환경 변수 `ENGRAM_TOKEN`·`ENGRAM_TOKEN_FILE`이 있으면 그것이 먼저다.
 - `remote` 토큰(바깥 문)에는 가린 영역(`민감` 영역과 큰 영역이 `민감`인 작은 영역), 거기 붙은 규칙 노트, `민감` 결정이 없다(`core.area_hidden`).
+
+#### 기억 remember
+
+봇이 사용자 선호·결정·사실·절차를 남기는 길이다. 새 표는 없다. 기억은 틀 「기억」(칸 `종류`, `출처`, `다시 볼 날`)이 붙은 노트에 태그 `지식`이다. 영역은 지금 영역 연결 그대로다.
+
+- `POST /remember {"actor", "source_key", "kind", "title", ["body", "source", "review_on", "areas", "project"]}`, `engram-cli remember <제목> --kind … [--body …] [--source 사용자가 말함|봇이 짐작함|문서에서 옴] [--review-on YYYY-MM-DD] [--area …] [--project …] [--source-key …]`. 속은 접수(`capture`)라 비밀값 거르개와 같은 `source_key` 다시 안 만들기가 그대로다.
+- 확인 여부는 토큰이 정한다. `owner` 범위 토큰으로 온 것만 확인됨이고, 그 밖(봇 토큰, 토큰 없음)은 `출처`를 무엇이라 적든 서버가 `확인필요`를 붙인다. `POST /capture`로 틀 「기억」을 바로 넣어도 같다. 본문의 `owner_token` 칸은 서버가 덮는다.
+- `다시 볼 날`을 안 주면 `사실`은 90일 뒤, 나머지는 없다.
+- 답의 `similar`는 제목·본문이 비슷한 지식 노트 다섯(두 글자 조각이 겹친 수 순, 휴지통과 남의 확인 안 된 제안은 뺀다)이다. 저절로 합치지 않는다. 같은 뜻이면 그 노트를 고치고, 낡은 기억을 바꾸면 `engram-cli link add <새 id> <옛 id> --kind supersedes`로 잇는다(연결 종류 `supersedes`, 노트 → 노트).
 
 
 `project`에 숫자만 주면 id로 찾는다. 이름이 `new`, `set`, `show`인 프로젝트는 `project show <이름>`으로 연다. 없는 프로젝트 이름이면 종료 코드 3과 후보 줄을 낸다.

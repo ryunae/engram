@@ -182,8 +182,8 @@ fn foundation_api() {
     let types = api.get("/types");
     let type_names = |types: &Value| types.as_array().map_or_else(Vec::new, |a| a.iter().map(|t| t["name"].clone()).collect::<Vec<_>>());
     c.check_d(
-        "T1 틀 목록 200, 처음엔 마이그레이션 088 이 넣은 사람, 장소 틀만 있음",
-        types.0 == 200 && type_names(&types.1) == [json!("사람"), json!("장소")],
+        "T1 틀 목록 200, 처음엔 마이그레이션이 넣은 틀만 있음(108 기억, 088 사람, 장소)",
+        types.0 == 200 && type_names(&types.1) == [json!("기억"), json!("사람"), json!("장소")],
         format!("{types:?}"),
     );
     let repo_type = json!({"actor": "user", "name": "dev-project", "kind": "project", "subkinds": ["repo"],
@@ -201,7 +201,7 @@ fn foundation_api() {
             && {
                 let mut got = type_names(&types);
                 got.sort_by_key(|v| v.to_string());
-                got == [json!("dev-project"), json!("사람"), json!("장소")]
+                got == [json!("dev-project"), json!("기억"), json!("사람"), json!("장소")]
             }
             && types.as_array().and_then(|a| a.iter().find(|t| t["name"] == "dev-project")).map(|t| &t["statuses"]) == Some(&repo_type["statuses"]),
         format!("{first:?} {types}"),
