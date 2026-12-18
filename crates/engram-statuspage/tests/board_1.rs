@@ -1708,7 +1708,7 @@ fn bots_test_bots_one_actor_page() {
     // assertRegex(main, r'<details id="a-mybot"[^>]* open>')
     let tag = main.split(r#"<details id="a-mybot""#).nth(1).unwrap();
     assert!(tag[..tag.find('>').unwrap()].ends_with(" open"), "{}", &tag[..200]);
-    // 폰은 최근 10줄만 펴 둔다. 그 뒤 줄은 표시만 달고(넓은 화면은 그대로 다 보인다) 스위치가 줄 수를 말한다
+    // 최근 10줄만 펴 둔다(12/18 넓은 화면도). 그 뒤 줄은 표시만 달고 CSS 가 접으며, 스위치가 줄 수를 말한다
     assert_eq!(main.matches(r#"<li class="f-raw">"#).count(), 10);
     assert_eq!(main.matches(r#"<li class="f-raw f-old">"#).count(), 35);
     has(&main, r#"</ul><details id="m-mybot" class="moresw"><summary>나머지 35줄</summary></details>"#);

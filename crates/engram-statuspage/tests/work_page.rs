@@ -151,7 +151,7 @@ fn test_blocked_lines_say_hold_or_decision() {
         &body,
         r#"<li class="wrow"><span class="state blocked">막힘</span><span class="wt"><a href="/item/5">막힌 일</a> <span class="pj">시험 스튜디오</span></span><span class="wwhy" title="키 없음">키 없음</span></li>"#,
     );
-    // 사용자가 정할 것(결정 대기)이 맨 위다. 나머지 수는 스위치가 말하고, 폰에서는 CSS 가 그 스위치 뒤로 접는다
+    // 사용자가 정할 것(결정 대기)이 맨 위다. 나머지 수는 스위치가 말하고, 모든 폭에서 CSS 가 그 스위치 뒤로 접는다(12/18)
     let at = |word: &str| body.find(word).unwrap_or_else(|| panic!("{word}"));
     assert!(at("정할 일") < at("미룬 일") && at("미룬 일") < at("막힌 일"), "결정 대기 먼저, 나머지는 받은 순서");
     assert_in(&body, r#"</li></ul><details id="m-check" class="moresw"><summary>그 밖 2</summary></details>"#);
