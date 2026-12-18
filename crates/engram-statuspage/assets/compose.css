@@ -106,6 +106,8 @@ form.ned .ntools{flex:none;display:flex}
 form.ned .ntools>.cbar{margin:0}
 form.ned .nbar>button{flex:none}
 form.ned:not(.split):has(>.pv:not([hidden])) .cbar>:is(.picb,.docb){display:none}
+/* 장애 띠는 편집기 위 막대 위에 온다. 다른 화면처럼 양옆 여백을 두고 안전 영역 아래에 놓으며, 그때 막대는 안전 영역 여백을 뺀다 */main:has(>form.ned)>a.alarm{margin:calc(var(--sp-2) + env(safe-area-inset-top,0px)) var(--sp-4) 0}
+main:has(>a.alarm)>form.ned>.nbar{padding-top:var(--sp-2)}
 form.ned>.said{grid-area:2/1/3/-1;margin:var(--sp-2) var(--sp-4) 0}
 form.note.ned>textarea:first-child,form.note.ned>.pv{grid-area:3/1;box-sizing:border-box;width:100%;height:100%;min-height:0;overflow-y:auto;padding:var(--sp-5) max(var(--sp-4),calc((100% - 44rem)/2)) 30vh;border:0;border-radius:0;background:none;font-size:var(--fs-read);line-height:var(--lh-read)}
 form.note.ned>textarea:first-child{display:block;resize:none}
