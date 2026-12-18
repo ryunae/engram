@@ -359,3 +359,88 @@ fn memory_screen_reads() {
     assert_eq!(list["items"][0]["id"], json!(late));
     assert!(mem_ids(&get(None, "/brief?outside=1")).contains(&early));
 }
+
+/// 기억 확인은 주인 토큰만 한다(`core.memory_confirm`, 작업판 7934). 확인 상태를 바꿀 수 있는 쓰기 길마다
+/// 봇 토큰은 memory_owner_only(403)로 거절되고 주인 토큰은 통과한다. API 를 거치지 않는 SQL 도 같은 판정을 받는다.
+#[test]
+fn only_the_owner_token_confirms_memories() {
+    let db = TestDb::migrated("remember_api");
+    let tmp = Tmp::new("remember_api");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = token(&db, 1, "mybot", &["read", "write"]);
+    let owner = token(&db, 3, "user", &["read", "owner"]);
+    let call = |auth: &str, method: &str, path: &str, body: Value| api.call(method, path, Some(&body), &[("Authorization", auth)]);
+    let mut n = 0;
+    let mut keep = |auth: &str, title: &str| {
+        n += 1;
+        let (st, out) = call(auth, "POST", "/remember", json!({"source_key": format!("k{n}"), "kind": "선호", "title": title}));
+        assert_eq!(st, 201, "{out}");
+        out["items"][0]["id"].clone()
+    };
+    let proposal = keep(&bot, "봇 제안");
+    let confirmed = keep(&owner, "확인된 기억");
+    let other = keep(&owner, "다른 확인된 기억");
+    let version = |id: &Value| db.scalar(&format!("select version from core.items where id = {id}")).unwrap().parse::<i64>().unwrap();
+    let put = |auth: &str, id: &Value, rest: Value| {
+        let mut body = json!({"id": id, "expected_version": version(id)});
+        body.as_object_mut().unwrap().extend(rest.as_object().unwrap().clone());
+        call(auth, "PUT", "/item", body)
+    };
+    let refused = |(st, out): (u16, Value)| assert_eq!((st, out["error"].as_str()), (403, Some("memory_owner_only")), "{out}");
+
+    // PUT /item 태그: 제안에서 확인필요 떼기
+    refused(put(&bot, &proposal, json!({"changes": {"tags": ["지식"]}})));
+    assert_eq!(tags(&db, &proposal), "지식,확인필요");
+    // 고정(pin)·칸(props)·본문은 확인필요를 건드리지 않는다
+    for rest in [
+        json!({"changes": {}, "pin": true}),
+        json!({"changes": {"props": {"종류": "선호", "출처": "사용자가 말함"}}}),
+        json!({"changes": {"body": "b"}}),
+    ] {
+        let (st, out) = put(&bot, &proposal, rest);
+        assert_eq!(st, 200, "{out}");
+        assert!(tags(&db, &proposal).contains("확인필요"));
+    }
+    // 틀 바꾸기: 노트의 틀은 원래 못 바꾼다(core.normalize)
+    let (_, plain) = call(
+        &bot,
+        "POST",
+        "/capture",
+        json!({"source_key": "c1", "said_by": "bot", "text": "x", "items": [{"kind": "note", "title": "그냥 지식", "tags": ["지식"]}]}),
+    );
+    let plain = plain["items"][0]["id"].clone();
+    let (st, _) = put(&bot, &plain, json!({"changes": {"type": "기억"}}));
+    assert_eq!(st, 400);
+    // 태그 바꾸기·합치기: 소유자만 하고 확인필요는 지킨 태그다
+    let (st, out) = call(&bot, "POST", "/tags", json!({"op": "delete", "tags": ["확인필요"], "apply": true}));
+    assert_eq!((st, out["error"].as_str()), (403, Some("not_owner")));
+    // supersedes: 확인된 기억에서 거는 것과 떼는 것은 주인만. 제안에서 거는 것은 봇도 된다
+    refused(call(&bot, "POST", "/link", json!({"from": confirmed, "to": other, "kind": "supersedes"})));
+    let (st, out) = call(&owner, "POST", "/link", json!({"from": confirmed, "to": other, "kind": "supersedes"}));
+    assert_eq!(st, 200, "{out}");
+    let link = out["id"].clone();
+    refused(call(&bot, "POST", "/link/remove", json!({"id": link})));
+    let (st, out) = call(&bot, "POST", "/link", json!({"from": proposal, "to": other, "kind": "supersedes"}));
+    assert_eq!(st, 200, "{out}");
+    let (st, out) = call(&bot, "POST", "/link/remove", json!({"id": out["id"]}));
+    assert_eq!(st, 200, "{out}");
+    let (st, out) = call(&owner, "POST", "/link/remove", json!({"id": link}));
+    assert_eq!(st, 200, "{out}");
+
+    // API 밖 SQL 도 같다: 주인 표시가 없으면 확인된 기억을 만들지도, 확인필요를 떼지도 못한다
+    let made = "select core.capture('h', 1, 'mybot', 'sql1', 'bot', 'x', \
+                '[{\"kind\": \"note\", \"type\": \"기억\", \"title\": \"SQL 기억\", \"tags\": [\"지식\"], \"props\": {\"종류\": \"선호\"}}]', null)";
+    let made = made.replace("'h', 1", &format!("'{host}', {}", base().epoch()));
+    assert_eq!(db.scalar(&made), Err(engram_core::pg::PgFail::Reject("memory_owner_only".into())));
+    let strip = format!("update core.items set tags = array['지식'] where id = {proposal}");
+    assert_eq!(db.scalar(&strip), Err(engram_core::pg::PgFail::Reject("memory_owner_only".into())));
+    assert!(db.scalar(&format!("select set_config('engram.owner', 'on', true); {strip} returning 1")).is_ok());
+
+    // 주인 토큰은 확인필요를 뗀다
+    let next = keep(&bot, "다음 제안");
+    let (st, out) = put(&owner, &next, json!({"changes": {"tags": ["지식"]}}));
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(tags(&db, &next), "지식");
+}

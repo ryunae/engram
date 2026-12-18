@@ -1003,6 +1003,31 @@ mod cli {
         ), "{out}");
     }
 
+    /// brief --start: 세션 시작 훅이 넣는 몫. 첫 줄, 규칙(2,000자 상한), 확인된 기억만이고 영역·결정·이름표·내 제안은 없다
+    #[test]
+    fn test_brief_start() {
+        let w = W::new();
+        let rules = format!("{}끝", "가".repeat(2000));
+        let body = json!({"note": "자료", "today": "2026-12-18", "areas": [{"id": 3, "name": "집"}],
+                          "rules": {"id": 4, "title": "규칙", "body": rules},
+                          "decisions": [{"id": 5, "title": "옛 결정", "day": "2026-12-01"}],
+                          "who": {"actor": "mybot", "scopes": ["read"]},
+                          "memories": {"선호": [{"id": 7, "title": "조용히", "body": "짧게", "by": "user", "day": "2026-12-02"}]},
+                          "cut": 1, "mine": [{"id": 9, "title": "짐작"}], "mine_old": 0});
+        w.route("GET", "/brief", 200, body.clone());
+        let (rc, out, _) = w.cli(&["brief", "--start"]);
+        let want = format!(
+            "자료\n## 규칙: 규칙 #4\n{}\n- 글자 상한 2000자로 뒤를 뺐어요(engram-cli get 4)\n## 확인된 기억\n### 선호\n- 조용히 #7 | user 12/2\n  짧게\n\
+             - 글자 상한으로 못 실은 기억 1개(engram-cli get <id>)\n",
+            "가".repeat(2000)
+        );
+        assert_eq!((rc, out.as_str()), (0, want.as_str()));
+        let short = with(body, json!({"rules": {"id": 4, "title": "규칙", "body": "짧은 규칙\n"}, "memories": {}, "cut": 0}));
+        w.route("GET", "/brief", 200, short);
+        let (rc, out, _) = w.cli(&["brief", "--start"]);
+        assert_eq!((rc, out.as_str()), (0, "자료\n## 규칙: 규칙 #4\n짧은 규칙\n## 확인된 기억 없음\n"));
+    }
+
     #[test]
     fn test_items_filters() {
         let w = W::new();
