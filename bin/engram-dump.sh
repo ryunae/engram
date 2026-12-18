@@ -9,6 +9,7 @@
 # Drive: ENGRAM_DRIVE_DIR 이 있을 때만 .age 를 복사한다. 개인 경로는 이 파일에 적지 않는다.
 # 개발 문서: ENGRAM_DOCS_DIR(저장소 docs/ 처럼 git 에 없는 폴더)이 있으면 하루 1번 docs-<날짜>.tar.age 로 묶어 같은 길(Drive 복사·정리)에 태운다.
 #   비었으면 아무것도 안 한다. 폴더가 없거나 묶기에 실패하면 DOCS SKIP·DOCS ERROR 한 줄과 장애 기록 docs-backup fail 을 남기고 덤프는 그대로다. 묶음이 생기면 ok 로 닫는다.
+# 시작 안내: ENGRAM_BRIEF_FILE·ENGRAM_BRIEF_ACTOR(remote 토큰 이름표)가 있으면 하루 1번 engram-cli brief 를 그 파일에 평문으로 덮어쓴다(바깥 AI 가 읽는 한 장). 자세한 것은 c3.
 # 로컬 보관 정리는 engram-prune(launchd 따로). Drive 보관 정리는 하루 첫 Drive 복사 성공 뒤 engram-prune --drive --apply 를 한 번 부른다.
 #   engram-prune 은 배포한 Rust 실행 파일 ~/engram/current/engram-prune 이다.
 #   그 정리가 실패해도 DRIVE PRUNE FAIL 만 남기고 덤프 결과(rc·매니페스트)는 그대로다.
@@ -271,6 +272,30 @@ drive_copy() {
   echo "$NOW $(basename "$DUMP").age" > "$STATE/last-drive-copy-$DB.txt"
   log "DRIVE OK"
 }
+
+# (c3) 하루 1번 바깥에 주는 시작 안내(brief) 한 장을 덮어쓴다. ENGRAM_BRIEF_FILE(쓸 파일, 보통 Drive 안)이 있을 때만.
+#   ENGRAM_BRIEF_ACTOR 는 remote 범위 토큰의 이름표다(token_dir/<이름표>). remote 로 읽어야 가린 영역·민감 글이 빠진다.
+#   답의 이름표 줄이 「이름표 <그 이름> | 범위 remote」가 아니면(토큰 없음·다른 범위) 쓰지 않는다. 평문이라 백업 폴더(ENGRAM_DRIVE_DIR) 밖에 둔다.
+#   덤프를 실패시키지 않는다. 쓴 날만 표식을 남겨, 못 쓰면 다음 시각에 다시 한다. 로그 낱말에 FAIL 을 쓰지 않는 까닭은 c2 참고
+BRIEF_FILE="${ENGRAM_BRIEF_FILE:-}"; BRIEF_ACTOR="${ENGRAM_BRIEF_ACTOR:-}"
+brief_copy() {
+  trap - EXIT
+  local d; d=$(dirname "$BRIEF_FILE")
+  [ -d "$(dirname "$d")" ] || exit 5
+  mkdir -p "$d" && cp "$TMP" "$d/.brief.part" && mv "$d/.brief.part" "$BRIEF_FILE" || { rm -f "$d/.brief.part"; exit 5; }
+}
+brief_fail() { log "BRIEF ERROR $1"; incident brief-export fail "시작 안내 내보내기: $1(engram-dump.log 참고)"; }
+if [ -n "$BRIEF_FILE" ] && [ "$(cat "$STATE/last-brief.txt" 2>/dev/null || true)" != "$DAY" ]; then
+  TMP="$STATE/.brief-$$.txt"
+  if [ -z "$BRIEF_ACTOR" ]; then brief_fail "ENGRAM_BRIEF_ACTOR 없음"
+  elif ! env -u ENGRAM_TOKEN -u ENGRAM_TOKEN_FILE "$OPS/current/engram-cli" brief --actor "$BRIEF_ACTOR" > "$TMP" 2>/dev/null; then brief_fail "읽기 실패"
+  elif ! grep -qxF -- "- 이름표 $BRIEF_ACTOR | 범위 remote" "$TMP"; then brief_fail "remote 범위 토큰이 아니라 안 씀"
+  elif watchdog "$(budget "${ENGRAM_DRIVE_COPY_TIMEOUT:-}" 300)" brief_copy </dev/null >/dev/null 2>&1; then
+    echo "$DAY" > "$STATE/last-brief.txt"; log "BRIEF OK bytes=$(fsize "$TMP")"; incident brief-export ok "시작 안내 내보냄"
+  else brief_fail "파일 쓰기 실패"
+  fi
+  rm -f "$TMP"; TMP=""
+fi
 
 if [ -z "$DRIVE_DIR" ]; then
   # 말없이 건너뛰면 Drive 사본이 안 만들어지는 걸 모른다. 하루 한 번만 남긴다(매시 실행이라 매번 남기면 로그가 찬다)
