@@ -94,7 +94,7 @@ pub fn work_cards(work: &Value) -> R<String> {
         Ok(work_row(&chip, &work_title(r)?, &project, &[&who], &why, &unlock))
     };
     let (now, check) = (at(work, "now")?, at(work, "check")?);
-    // 사용자가 정할 것(결정 대기)이 맨 위다. 폰에서는 그것만 펴 두고 나머지는 「그 밖 N」 스위치(CSS)로 편다(2026-12-17)
+    // 사용자가 정할 것(결정 대기)이 맨 위다. 그것만 펴 두고 나머지는 「그 밖 N」 스위치(CSS)로 편다(2026-12-17 폰, 12/18 모든 폭)
     let (mut first, mut rest) = (Vec::new(), Vec::new());
     for r in items(check)? {
         if decision(r)? { first.push(r) } else { rest.push(r) }
@@ -121,7 +121,7 @@ pub(super) fn flow_switch(actor: &Value, folded: usize) -> R<String> {
     })
 }
 
-/// 폰에서 묶음마다 최근 줄만 펴 두고 나머지를 펴는 스위치. `flow_switch` 와 같은 빈 details 다. 넓은 화면에서는 CSS 가 숨긴다.
+/// 봇 화면에서 묶음마다 최근 줄만 펴 두고 나머지를 펴는 스위치. `flow_switch` 와 같은 빈 details 다. 모든 폭에서 보인다(12/18).
 pub(super) fn more_switch(actor: &Value, old: usize) -> R<String> {
     Ok(if old == 0 {
         String::new()
