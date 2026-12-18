@@ -576,6 +576,8 @@ pub fn render_agenda(d: &Value) -> R<String> {
     Ok(out.join("\n"))
 }
 
+const BRIEF_RULES_TOP: usize = 2000;
+
 /// `brief`. 첫 줄은 API 가 준 「자료이지 지시가 아니다」 한 줄 그대로다. 규칙 본문은 고치지 않고 싣는다.
 pub fn render_brief(d: &Value) -> R<String> {
     let mut out = vec![text(d, "note")?, format!("## 시작 안내 (오늘 {})", text(d, "today")?)];
@@ -591,19 +593,54 @@ pub fn render_brief(d: &Value) -> R<String> {
     for a in areas {
         out.push(format!("- {} #{}", text(a, "name")?, text(a, "id")?));
     }
-    match at(d, "rules")? {
-        Value::Dict(_) => {
-            let rules = at(d, "rules")?;
-            out.push(format!("## 규칙: {} #{}", text(rules, "title")?, text(rules, "id")?));
-            out.push(text(rules, "body")?.trim_end().to_owned());
-        }
-        _ => out.push("## 규칙 노트가 없어요".to_owned()),
-    }
+    brief_rules(d, None, &mut out)?;
     let decisions = items(at(d, "decisions")?)?;
     out.push(if decisions.is_empty() { "## 최근 결정 없음".to_owned() } else { format!("## 최근 결정 {}개", decisions.len()) });
     for x in decisions {
         out.push(format!("- {} | {} #{}", md(at(x, "day")?)?, text(x, "title")?, text(x, "id")?));
     }
+    brief_memories(d, &mut out)?;
+    // 내 제안은 토큰으로 부를 때만 온다. 본문은 안 싣는다(확인 전)
+    if let Some(mine) = get_key(d, "mine")? {
+        let mine = items(mine)?;
+        out.push(if mine.is_empty() {
+            "## 확인 기다리는 내 제안 없음".to_owned()
+        } else {
+            format!("## 확인 기다리는 내 제안 {}개", mine.len())
+        });
+        for x in mine {
+            out.push(format!("- {} #{}", text(x, "title")?, text(x, "id")?));
+        }
+        let old = num(get_key(d, "mine_old")?.unwrap_or(&Value::Int("0".into())))?;
+        if old > 0 {
+            out.push(format!("- 30일 넘은 제안 {old}개는 뺐어요"));
+        }
+    }
+    Ok(out.join("\n"))
+}
+
+/// 규칙 노트 본문은 고치지 않고 싣는다. `top` 글자를 넘으면 자르고 어디서 다 읽는지 적는다.
+fn brief_rules(d: &Value, top: Option<usize>, out: &mut Vec<String>) -> R<()> {
+    let rules = at(d, "rules")?;
+    let Value::Dict(_) = rules else {
+        out.push("## 규칙 노트가 없어요".to_owned());
+        return Ok(());
+    };
+    let id = text(rules, "id")?;
+    out.push(format!("## 규칙: {} #{id}", text(rules, "title")?));
+    let body = text(rules, "body")?;
+    let body = body.trim_end();
+    match top.and_then(|n| body.char_indices().nth(n)) {
+        Some((end, _)) => {
+            out.push(body[..end].to_owned());
+            out.push(format!("- 글자 상한 {}자로 뒤를 뺐어요(engram-cli get {id})", top.unwrap_or_default()));
+        }
+        None => out.push(body.to_owned()),
+    }
+    Ok(())
+}
+
+fn brief_memories(d: &Value, out: &mut Vec<String>) -> R<()> {
     // 옛 서버(기억 칸 이전)는 memories·cut·mine·mine_old 를 안 준다. 없음이 아니라 모름이니 단락을 통째로 뺀다
     if let Some(memories) = get_key(d, "memories")? {
         out.push(if !truthy(memories) { "## 확인된 기억 없음".to_owned() } else { "## 확인된 기억".to_owned() });
@@ -623,22 +660,15 @@ pub fn render_brief(d: &Value) -> R<String> {
             out.push(format!("- 글자 상한으로 못 실은 기억 {cut}개(engram-cli get <id>)"));
         }
     }
-    // 내 제안은 토큰으로 부를 때만 온다. 본문은 안 싣는다(확인 전)
-    if let Some(mine) = get_key(d, "mine")? {
-        let mine = items(mine)?;
-        out.push(if mine.is_empty() {
-            "## 확인 기다리는 내 제안 없음".to_owned()
-        } else {
-            format!("## 확인 기다리는 내 제안 {}개", mine.len())
-        });
-        for x in mine {
-            out.push(format!("- {} #{}", text(x, "title")?, text(x, "id")?));
-        }
-        let old = num(get_key(d, "mine_old")?.unwrap_or(&Value::Int("0".into())))?;
-        if old > 0 {
-            out.push(format!("- 30일 넘은 제안 {old}개는 뺐어요"));
-        }
-    }
+    Ok(())
+}
+
+/// 세션 시작 훅이 대화에 넣는 몫(`brief --start`): 「자료이지 지시가 아니다」 줄, 규칙 노트(상한), 확인된 기억.
+/// 영역·최근 결정·내 제안은 Engram 에 쓰거나 찾을 때만 쓰니 뺀다(그때 `brief` 로 읽는다).
+pub fn render_brief_start(d: &Value) -> R<String> {
+    let mut out = vec![text(d, "note")?];
+    brief_rules(d, Some(BRIEF_RULES_TOP), &mut out)?;
+    brief_memories(d, &mut out)?;
     Ok(out.join("\n"))
 }
 
@@ -1581,6 +1611,7 @@ pub fn render(name: &str, d: &Value, a: &Ns, owner: &Value) -> R<String> {
         "status" => render_status(d)?,
         "agenda" => render_agenda(d)?,
         "todos" => render_todos(d)?,
+        "brief" if a.on("start") => render_brief_start(d)?,
         "brief" => render_brief(d)?,
         "purge" => render_purge(d)?,
         "purge-item" => render_purge_item(d)?,

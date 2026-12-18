@@ -35,6 +35,7 @@ struct Hb {
     log: PathBuf,
     start: PathBuf,
     unsaid: PathBuf,
+    brief: PathBuf,
     cli: PathBuf,
 }
 
@@ -51,9 +52,19 @@ impl Hb {
                       case \"$1 $2\" in\n\
                       \x20 \"work start\") cat \"$FAKE_START\" 2>/dev/null ;;\n\
                       \x20 \"work unsaid\") cat \"$FAKE_UNSAID\" 2>/dev/null || echo \"[]\" ;;\n\
+                      \x20 \"brief --start\") cat \"$FAKE_BRIEF\" 2>/dev/null ;;\n\
                       esac\n",
         );
-        Hb { log: root.join("calls.log"), start: root.join("start.txt"), unsaid: root.join("unsaid.json"), home, repo, cli, root }
+        Hb {
+            log: root.join("calls.log"),
+            start: root.join("start.txt"),
+            unsaid: root.join("unsaid.json"),
+            brief: root.join("brief.txt"),
+            home,
+            repo,
+            cli,
+            root,
+        }
     }
 
     fn run(&self, event: &str, payload: &Value, cli: Option<&Path>, raw: Option<&[u8]>, env: &[(&str, &str)]) -> Ran {
@@ -67,6 +78,7 @@ impl Hb {
             .env("FAKE_LOG", &self.log)
             .env("FAKE_START", &self.start)
             .env("FAKE_UNSAID", &self.unsaid)
+            .env("FAKE_BRIEF", &self.brief)
             .envs(env.iter().copied());
         let stdin = raw.map_or_else(|| payload.to_string().into_bytes(), <[u8]>::to_vec);
         if stdin.is_empty() {
@@ -94,9 +106,13 @@ impl Hb {
         fs::read_to_string(&self.log).map(|t| t.lines().map(str::to_owned).collect()).unwrap_or_default()
     }
 
-    /// 훅이 기다리는 호출. work settle 은 뒤에서 도니 언제 적힐지 모른다.
+    /// 훅이 기다리는 작업판 호출. work settle 은 뒤에서 돌고 brief 는 work start 와 같이 도니 언제 적힐지 모른다.
     fn calls(&self) -> Vec<String> {
-        self.lines().into_iter().filter(|c| !c.contains("work settle")).collect()
+        self.lines().into_iter().filter(|c| !c.contains("work settle") && !c.contains("| brief ")).collect()
+    }
+
+    fn briefs(&self) -> Vec<String> {
+        self.lines().into_iter().filter(|c| c.contains("| brief ")).collect()
     }
 
     fn first(&self) -> String {
@@ -397,6 +413,59 @@ fn test_engram_work_hook() {
     c.check_d("H9a settle 도 입력의 cwd 에서 돈다", settle.first().is_some_and(|x| x.starts_with(repo)), format!("{settle:?}"));
 
     // 뒤에서 자는 settle 은 시험이 끝날 때 멈춘다. 그래서 자기 번호를 적는다
+    // 규칙과 확인된 기억(brief --start)을 대화에 넣는다
+    fs::write(&b.start, "## 요약\n").unwrap();
+    fs::write(&b.brief, "자료예요.\n## 규칙: 규칙 #1\n- 짧게\n## 확인된 기억\n### 선호\n- 조용히 #7 | user 12/2").unwrap();
+    b.clear();
+    let (rc, out, _, _) = b.go("session-start", &s);
+    c.check_d(
+        "H13 시작 요약, brief 한 줄, 규칙과 기억 순으로 낸다",
+        rc == 0
+            && out.starts_with("## 요약\n")
+            && out.contains("시작 안내(영역·최근 결정)를 먼저 읽어요.\n자료예요.\n## 규칙: 규칙 #1\n- 짧게\n## 확인된 기억\n")
+            && out.ends_with("- 조용히 #7 | user 12/2\n"),
+        &out,
+    );
+    let briefs = b.briefs();
+    c.check_d(
+        "H13a brief --start 를 이름표로 부른다",
+        briefs.len() == 1 && briefs[0].ends_with("| brief --start --actor claude-code"),
+        format!("{:?}", b.lines()),
+    );
+    fs::write(&b.brief, "").unwrap();
+    let (rc, out, _, _) = b.go("session-start", &s);
+    c.check_d(
+        "H13b brief 가 비면 넣지 않고 규칙까지 읽으라고 한다",
+        rc == 0 && out.ends_with("시작 안내(영역·규칙·최근 결정)를 먼저 읽어요.\n"),
+        &out,
+    );
+    let no_brief = b.root.join("no-brief-cli");
+    script(
+        &no_brief,
+        "#!/bin/sh\ncase \"$1\" in\n  brief) echo 규칙; exit 3 ;;\n  work) [ \"$2\" = start ] && echo \"## 요약\" ;;\nesac\nexit 0\n",
+    );
+    let (rc, out, _, _) = b.run("session-start", &s, Some(&no_brief), None, &[]);
+    c.check_d(
+        "H13c brief 가 실패하면 조용히 빼고 규칙까지 읽으라고 한다",
+        rc == 0 && out.starts_with("## 요약\n") && !out.contains("규칙\n") && out.ends_with("(영역·규칙·최근 결정)를 먼저 읽어요.\n"),
+        &out,
+    );
+    let slow_brief = b.root.join("slow-brief-cli");
+    script(
+        &slow_brief,
+        "#!/bin/sh\ncase \"$1\" in\n  brief) exec sleep 5 ;;\n  work) [ \"$2\" = start ] && { sleep 1; echo \"## 요약\"; } ;;\nesac\nexit 0\n",
+    );
+    let (rc, out, _, secs) = b.run("session-start", &s, Some(&slow_brief), None, &[]);
+    c.check_d(
+        "H13d brief 가 멈춰도 work start 와 같이 돌아 2초 안에 끝난다",
+        rc == 0 && out.starts_with("## 요약\n") && secs < 2.0,
+        format!("{:?}", (rc, &out, secs)),
+    );
+    let brief_only = b.root.join("brief-only-cli");
+    script(&brief_only, "#!/bin/sh\ncase \"$1\" in\n  brief) echo 자료예요. ;;\n  *) exit 5 ;;\nesac\n");
+    let (rc, out, _, _) = b.run("session-start", &s, Some(&brief_only), None, &[]);
+    c.check_d("H13e 작업판을 못 읽어도 규칙과 기억은 넣는다", (rc, out.as_str()) == (0, "자료예요.\n"), &out);
+
     let lazy = b.root.join("lazy-cli");
     let pids = b.root.join("lazy.pid");
     script(
