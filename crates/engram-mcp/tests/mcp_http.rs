@@ -37,7 +37,8 @@ impl Door {
         fs::write(
             &cli,
             format!(
-                "#!/bin/sh\necho \"$*\" >> \"{}\"\ncase \"$1\" in\n\
+                "#!/bin/sh\necho \"$*\" >> \"{}\"\ncase \"$*\" in todos\\ --area=가린*) echo \"## 그런 영역이 없어요: 가린\"; echo \"10.0.0.1\" >&2; exit 3 ;; esac\n\
+                 case \"$1\" in\n\
                  agenda|todos) echo \"$1 줄\" ;;\n\
                  status) echo \"token=$ENGRAM_TOKEN config=$ENGRAM_CONFIG leak=${{LEAK:-none}}\" ;;\n\
                  search) echo \"http://10.0.0.1:8765 db_error\" >&2; echo half; exit 3 ;;\n\
@@ -175,8 +176,25 @@ fn five_tools_and_a_bare_child() {
     let r = d.tool("todos", json!({}));
     assert_eq!(r["result"]["content"][0]["text"].as_str(), Some(format!("{NOTE}\ntodos 줄").as_str()));
 
-    // 봇이 준 값은 `--` 뒤로만 간다. 날짜는 모양을 본 뒤라 `--to` 뒤에 놓여도 된다
-    assert_eq!(d.spawned(), ["status", "search -- 강아지", "get --part 2 -- 3", "agenda --to 2026-12-20 -- 2026-12-14", "todos"]);
+    // 영역을 준 읽기가 모르는 영역(409)이면 고정된 한 줄이다. 가린 영역도 같아서 있는지 알려 주지 않고, 후보도 싣지 않는다
+    let r = d.tool("todos", json!({"area": "가린"}));
+    assert_eq!((r["result"]["isError"].clone(), r["result"]["content"][0]["text"].as_str()), (json!(true), Some("모르는 영역이에요")));
+    let r = d.tool("agenda", json!({"from": "2026-12-14", "area": "-x"}));
+    assert_eq!(r["result"]["content"][0]["text"].as_str(), Some(format!("{NOTE}\nagenda 줄").as_str()));
+
+    // 봇이 준 값은 `--` 뒤로만 간다. 날짜는 모양을 본 뒤라 `--to` 뒤에 놓여도 된다. 영역은 `--area=값` 한 덩어리다
+    assert_eq!(
+        d.spawned(),
+        [
+            "status",
+            "search -- 강아지",
+            "get --part 2 -- 3",
+            "agenda --to 2026-12-20 -- 2026-12-14",
+            "todos",
+            "todos --area=가린",
+            "agenda --area=-x -- 2026-12-14"
+        ]
+    );
 }
 
 #[test]

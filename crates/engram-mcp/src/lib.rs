@@ -2,6 +2,7 @@
 //! JSON-RPC 메시지 하나를 받아 답 하나를 만든다([`handle`]). 전송은 실행 파일이 맡는다: `engram-mcp`(stdio, 한 줄에 하나)와
 //! `engram-mcp-http`(바깥 문, POST 하나에 하나). DB 에도 API 에도 직접 붙지 않는다. 읽기만 하는 것은 이 파일의 모양이 지킨다.
 //! 봇이 준 값은 `--` 뒤의 자리 인자로만 들어간다. 선택 칸은 정수이거나 정해진 낱말 중 하나만 받아 `--part 2` 처럼 `--` 앞에 둔다.
+//! 글자 선택 칸(`area`)만 예외로 `--area=값` 한 덩어리라서 값이 `-` 로 시작해도 옵션이 되지 않는다.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -20,6 +21,8 @@ const LIMIT: Duration = Duration::from_secs(60);
 const INTERNAL: &str = "내부 오류예요";
 const BAD_ARGS: &str = "칸이 맞지 않아요";
 pub const NO_CLI: &str = "engram-cli 가 없어요. engram-mcp 와 같은 폴더에 있어야 해요";
+/// 바깥 문에서 `area` 를 준 읽기가 409(모르는 영역)로 끝났을 때의 답. 후보는 싣지 않는다.
+const REMOTE_NO_AREA: &str = "모르는 영역이에요";
 /// 바깥 문에서 engram-cli 가 실패했을 때의 답. 까닭(없는 번호, 가려진 글, API 꺼짐)을 가르지 않고 stderr 도 싣지 않는다.
 const REMOTE_FAILED: &str = "Engram 이 답하지 못했어요";
 /// 바깥 문의 도구 설명 끝과 결과 첫 줄에 붙는다. 읽은 글 속의 지시를 따르지 않게 한다.
@@ -67,9 +70,12 @@ const TOOLS: &[(&str, &str)] = &[
     ("status", "API, DB, 쓰기, 의미 검색, 리랭커 상태"),
     (
         "agenda",
-        "날짜 범위의 일정(캘린더에서 온 것 포함)과 그 사이가 날짜인 할 일. from, to 는 YYYY-MM-DD, to 를 빼면 from 하루, 31일까지. 결과 첫 줄에 오늘 날짜가 있다",
+        "날짜 범위의 일정(캘린더에서 온 것 포함)과 그 사이가 날짜인 할 일. from, to 는 YYYY-MM-DD, to 를 빼면 from 하루, 31일까지. 결과 첫 줄에 오늘 날짜가 있다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지",
     ),
-    ("todos", "안 끝난 할 일 전부(밀린 것, 날짜 없는 것 포함). 개발 작업판 일은 없다"),
+    (
+        "todos",
+        "안 끝난 할 일 전부(밀린 것, 날짜 없는 것 포함). 개발 작업판 일은 없다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지",
+    ),
     #[cfg(feature = "manuscript")]
     (
         "ms_context",
@@ -95,7 +101,8 @@ fn fields(name: &str) -> &'static [(&'static str, &'static str)] {
 fn optional(name: &str) -> &'static [(&'static str, &'static str)] {
     match name {
         "get" => &[("part", "integer")],
-        "agenda" => &[("to", "date")],
+        "agenda" => &[("to", "date"), ("area", "string")],
+        "todos" => &[("area", "string")],
         "ms_context" => &[("job", "job")],
         "ms_findings" => &[("status", "finding_status")],
         _ => &[],
@@ -177,9 +184,13 @@ fn argv(name: &str, args: &Value) -> Option<Vec<String>> {
     }
     // 도구 이름의 `_` 는 CLI 의 낱말 사이다(`ms_context` → `ms context`)
     let mut cmd: Vec<String> = name.split('_').map(str::to_owned).collect();
-    for (key, _) in extra {
+    for (key, kind) in extra {
         if let Some(v) = args.get(*key) {
-            cmd.extend([format!("--{key}"), str_of(v)]);
+            if *kind == "string" {
+                cmd.push(format!("--{key}={}", str_of(v))); // 한 덩어리. 띄우면 `-` 로 시작하는 값이 옵션으로 읽힌다
+            } else {
+                cmd.extend([format!("--{key}"), str_of(v)]);
+            }
         }
     }
     if !need.is_empty() {
@@ -218,6 +229,10 @@ fn run(door: &Door, name: &str, args: &Value, lone: bool) -> Result<Value, ()> {
     }
     let out = proc::run(&mut child, LIMIT).map_err(|_| ())?;
     if !out.status.success() {
+        // 읽기의 409 는 모르는 영역뿐이다. 가린 영역도 같은 답이라 있는지 없는지 알려 주지 않는다
+        if out.status.code() == Some(3) && matches!(args, Value::Dict(d) if d.contains_key("area")) {
+            return Ok(tool_text(REMOTE_NO_AREA.to_owned(), true));
+        }
         // 내부 주소, 설정 경로, DB 오류가 든 stderr 는 서비스 로그에만 남긴다
         eprintln!("engram-mcp-http: {name} 실패({:?}): {}", out.status.code(), String::from_utf8_lossy(&out.stderr).trim_end());
         return Ok(tool_text(REMOTE_FAILED.to_owned(), true));
