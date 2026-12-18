@@ -2,6 +2,7 @@
 ::placeholder{color:var(--text-3);opacity:1}
 html,body{margin:0;background:var(--bg-pane);color:var(--text-1)}
 body{font:var(--fs-m)/var(--lh-body) var(--font-sans);display:flex;min-height:100vh;-webkit-font-smoothing:antialiased}
+/* 위 안전 영역(시계·배터리 줄) 바탕. 홈 화면 앱에서 스크롤한 글이 그 아래로 비치지 않게 막는다. 안전 영역이 없는 기기는 높이 0. 노트 편집기 위 막대와 같은 색이라 겹쳐도 티가 나지 않는다 */body::before{content:"";position:fixed;top:0;left:0;right:0;z-index:25;height:env(safe-area-inset-top,0px);background:var(--bg-pane)}
 svg.sprite{position:absolute;width:0;height:0;overflow:hidden}
 svg.i{width:var(--icon);height:var(--icon);flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 :focus-visible{outline:2px solid var(--focus);outline-offset:1px}

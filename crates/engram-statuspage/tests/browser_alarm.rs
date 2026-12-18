@@ -95,3 +95,46 @@ fn token_about_to_end_shows_on_every_screen() {
         std::fs::write(format!("{dir}/status.html"), common::inlined(&sys)).unwrap();
     }
 }
+
+/// 폰 홈 화면 앱(viewport-fit=cover)의 위 안전 영역(D-7817). 스크롤한 글이 시계·배터리 줄 아래로 비치지 않고,
+/// 노트 편집기에서도 장애 띠가 다른 화면처럼 양옆 여백을 두고 안전 영역 아래에 온다.
+#[test]
+fn phone_top_safe_area_is_covered_and_editor_strip_has_margins() {
+    let w = Web::start(board());
+    let state = w.opens().parent().unwrap().to_owned();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("incidents.tsv"), "2026-10-27T09:00:00+09:00\tbackup\tfail\t백업 실패 rc=1\n").unwrap();
+    let (list, editor) = (w.body("/notes"), w.body("/notes/new"));
+    let mut c = Checks::new("browser_alarm.rs");
+    let mut b = common::browser();
+    let mut p = b.page(View::new(390, 844).phone(), |r: &Req| match r.pathname() {
+        "/notes" => Answer::html(&list, ""),
+        "/notes/new" => Answer::html(&editor, ""),
+        _ => Answer::Abort,
+    });
+    p.call("Emulation.setSafeAreaInsetsOverride", json!({"insets": {"top": 47, "bottom": 34}}));
+    let mut a = Asserts::default();
+
+    p.goto("http://engram.test/notes");
+    p.wait_shown("a.alarm");
+    let got = p.eval(
+        r#"(() => { document.body.style.minHeight = '3000px'; scrollTo(0, 400);
+  const s = getComputedStyle(document.body, '::before'), at = document.elementFromPoint(195, 20);
+  return {tall: s.height, fixed: s.position, top: at === document.body || at === document.documentElement, scrolled: scrollY > 0}; })()"#,
+    );
+    a.eq(got, json!({"tall": "47px", "fixed": "fixed", "top": true, "scrolled": true}), "스크롤해도 안전 영역은 바탕이 덮는다");
+
+    p.goto("http://engram.test/notes/new");
+    p.wait_shown("a.alarm");
+    let got = p.eval(
+        r#"(() => { const s = document.querySelector('a.alarm').getBoundingClientRect(), bar = document.querySelector('form.ned>.nbar');
+  return {left: s.left >= 15, right: innerWidth - s.right >= 15, below: s.top >= 47, barPad: getComputedStyle(bar).paddingTop}; })()"#,
+    );
+    a.eq(
+        got,
+        json!({"left": true, "right": true, "below": true, "barPad": "8px"}),
+        "편집기 띠는 양옆 여백, 안전 영역 아래, 막대는 안전 영역을 두 번 두지 않는다",
+    );
+    drop(p);
+    a.check(&mut c, "위 안전 영역 390px");
+}
