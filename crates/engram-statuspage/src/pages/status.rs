@@ -18,10 +18,25 @@ pub fn restore_text(s: &Value) -> R<String> {
     Ok(format!("{when} 실패({})", if truthy(step) { str_of(step) } else { "비교 불일치".to_owned() }))
 }
 
+/// 지난 7일 화면별 연 횟수 위 10개. 기록이 없으면 그리지 않는다.
+fn pages_section(t: &Value) -> R<String> {
+    let rows = items_or_empty(get(t, "pages")?)?;
+    let Some(most) = rows.first().map(|r| int_get(r, "opens", 0)).transpose()? else { return Ok(String::new()) };
+    let mut body = String::new();
+    for r in rows {
+        let n = int_get(r, "opens", 0)?;
+        body += &format!(r#"<tr><td>{}</td><td>{n}</td><td class="g">{}</td></tr>"#, e(&str_of(at(r, "page")?)), bar(n, most));
+    }
+    Ok(format!(
+        r#"<h2>지난 7일 많이 연 화면</h2><div class="scroll"><table><tr><th>화면</th><th>여는 횟수</th><th class="g"></th></tr>{body}</table></div>"#
+    ))
+}
+
 fn opens_section(t: &Value) -> R<String> {
+    let pages = pages_section(t)?;
     let days = at(t, "days")?;
     if !truthy(days) {
-        return Ok(r#"<h2>접속한 날</h2><p class="m">아직 집계된 기록이 없어요</p>"#.to_owned());
+        return Ok(format!(r#"{pages}<h2>접속한 날</h2><p class="m">아직 집계된 기록이 없어요</p>"#));
     }
     let days = items(days)?;
     let since = at(t, "since")?;
@@ -43,7 +58,7 @@ fn opens_section(t: &Value) -> R<String> {
         );
     }
     Ok(format!(
-        r#"<h2>접속한 날</h2><p>{}부터 {span}일 중 접속한 날 {}일 | 접속 횟수 {}번</p><div class="scroll"><table><tr><th>날짜</th><th>접속 횟수</th><th class="g"></th><th>이 맥</th><th>다른 기기</th><th>표시</th></tr>{rows}</table></div>"#,
+        r#"{pages}<h2>접속한 날</h2><p>{}부터 {span}일 중 접속한 날 {}일 | 접속 횟수 {}번</p><div class="scroll"><table><tr><th>날짜</th><th>접속 횟수</th><th class="g"></th><th>이 맥</th><th>다른 기기</th><th>표시</th></tr>{rows}</table></div>"#,
         cli::md(since)?,
         str_of(at(t, "opened_days")?),
         str_of(at(t, "visits")?)
@@ -429,5 +444,18 @@ mod tests {
         let html = opens_section(&t).unwrap();
         assert!(html.contains(&format!(r#"<td>10</td><td class="g">{}</td>"#, bar(10, 10))), "{html}");
         assert!(html.contains(&format!(r#"<td>5</td><td class="g">{}</td>"#, bar(5, 10))), "{html}");
+        assert!(!html.contains("많이 연 화면"), "{html}");
+    }
+
+    #[test]
+    fn top_screens_show_in_order_with_bars_and_escaped_names() {
+        let t = json::loads(r#"{"days": [], "pages": [{"page": "/item", "opens": 8}, {"page": "/<b>", "opens": 2}]}"#).unwrap();
+        let html = opens_section(&t).unwrap();
+        let want = format!(
+            r#"<h2>지난 7일 많이 연 화면</h2><div class="scroll"><table><tr><th>화면</th><th>여는 횟수</th><th class="g"></th></tr><tr><td>/item</td><td>8</td><td class="g">{}</td></tr><tr><td>/&lt;b&gt;</td><td>2</td><td class="g">{}</td></tr></table></div><h2>접속한 날</h2>"#,
+            bar(8, 8),
+            bar(2, 8)
+        );
+        assert!(html.starts_with(&want), "{html}");
     }
 }

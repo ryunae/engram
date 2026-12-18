@@ -12,6 +12,9 @@ use crate::v::{R, Value, crash};
 
 pub const GAP_SECS: i64 = 30 * 60;
 pub const ROWS: i64 = 60;
+/// 시스템 화면의 「지난 7일 많이 연 화면」 기간(오늘 포함)과 줄 수.
+pub const PAGE_DAYS: i64 = 7;
+pub const PAGE_ROWS: usize = 10;
 const HOW: [&str; 2] = ["load", "back"];
 const WHERE: [&str; 2] = ["local", "tailnet"];
 static LOCK: Mutex<()> = Mutex::new(());
@@ -21,6 +24,7 @@ pub struct Load {
     pub at: Stamp,
     pub place: String,
     pub client: String,
+    pub page: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -82,7 +86,7 @@ pub fn read(path: &Path) -> R<(Vec<Load>, Marks)> {
             continue;
         }
         if let Some((at, true)) = parse_stamp(f[0]) {
-            loads.push(Load { at, place: f[1].to_owned(), client: f[2].to_owned() });
+            loads.push(Load { at, place: f[1].to_owned(), client: f[2].to_owned(), page: f[4].to_owned() });
         }
     }
     Ok((loads, marks))
@@ -116,15 +120,39 @@ fn counted(n: i64) -> Value {
     Value::int(n.into())
 }
 
+/// 숫자뿐인 마디를 뺀 화면 이름. `/item/12/edit` 은 `/item/edit`, `/write/5208` 은 `/write`.
+fn screen_of(page: &str) -> String {
+    let kept: Vec<&str> = page.split('/').filter(|s| !s.is_empty() && !s.bytes().all(|b| b.is_ascii_digit())).collect();
+    format!("/{}", kept.join("/"))
+}
+
+/// 오늘까지 `PAGE_DAYS` 일 동안 화면별로 연 횟수(새로 연 것과 뒤로 온 것 모두), 많은 순 `PAGE_ROWS` 개. 같으면 이름 순.
+fn top_pages(loads: &[Load], today: Date) -> Value {
+    let from = today.plus(1 - PAGE_DAYS);
+    let mut n = IndexMap::<String, i64>::new();
+    for x in loads {
+        let day = x.at.kst().date;
+        if from <= day && day <= today {
+            *n.entry(screen_of(&x.page)).or_default() += 1;
+        }
+    }
+    let mut rows: Vec<(String, i64)> = n.into_iter().collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    rows.truncate(PAGE_ROWS);
+    Value::List(rows.into_iter().map(|(p, c)| Value::dict([("page", Value::str(p)), ("opens", counted(c))])).collect())
+}
+
 pub fn table(path: &Path, today: Date, rows: i64) -> R<Value> {
     let (loads, marks) = read(path)?;
     let per_day = visits(&loads, GAP_SECS)?;
+    let pages = top_pages(&loads, today);
     let Some(since) = per_day.keys().chain(marks.keys()).min() else {
         return Ok(Value::dict([
             ("since", Value::Null),
             ("days", Value::List(Vec::new())),
             ("opened_days", counted(0)),
             ("visits", counted(0)),
+            ("pages", pages),
         ]));
     };
     let span = today.since(Date::of(since)?) + 1;
@@ -146,6 +174,7 @@ pub fn table(path: &Path, today: Date, rows: i64) -> R<Value> {
         ("days", Value::List(days)),
         ("opened_days", counted(per_day.len() as i64)),
         ("visits", counted(per_day.values().map(|v| v.all).sum())),
+        ("pages", pages),
     ]))
 }
 
@@ -169,7 +198,32 @@ mod tests {
         .unwrap();
         let got = table(&path, Date::of("2026-10-27").unwrap(), ROWS).unwrap();
         std::fs::remove_file(&path).unwrap();
-        let want = r#"{"since": "2026-10-26", "days": [{"day": "2026-10-27", "all": 2, "local": 1, "tailnet": 1, "marks": []}, {"day": "2026-10-26", "all": 0, "local": 0, "tailnet": 0, "marks": ["이사"]}], "opened_days": 1, "visits": 2}"#;
+        let want = r#"{"since": "2026-10-26", "days": [{"day": "2026-10-27", "all": 2, "local": 1, "tailnet": 1, "marks": []}, {"day": "2026-10-26", "all": 0, "local": 0, "tailnet": 0, "marks": ["이사"]}], "opened_days": 1, "visits": 2, "pages": [{"page": "/", "opens": 3}]}"#;
         assert_eq!(engram_core::json::dumps(&got, false, false), want);
+    }
+
+    #[test]
+    fn top_pages_last_seven_days_by_screen() {
+        let at = |d: &str, page: &str| Load {
+            at: parse_stamp(&format!("{d}T10:00:00+09:00")).unwrap().0,
+            place: "local".into(),
+            client: "1".into(),
+            page: page.into(),
+        };
+        let mut loads = vec![
+            at("2026-10-20", "/old"),
+            at("2026-10-21", "/item/1"),
+            at("2026-10-27", "/item/2/edit"),
+            at("2026-10-28", "/future"),
+            at("2026-10-27", "/write/5208"),
+            at("2026-10-26", "/write"),
+            at("2026-10-26", "/item/9"),
+        ];
+        for i in 0..12 {
+            loads.push(at("2026-10-25", &format!("/p{i:02}")));
+        }
+        let got = engram_core::json::dumps(&top_pages(&loads, Date::of("2026-10-27").unwrap()), false, false);
+        assert!(got.starts_with(r#"[{"page": "/item", "opens": 2}, {"page": "/write", "opens": 2}, {"page": "/item/edit", "opens": 1}, {"page": "/p00", "opens": 1}"#), "{got}");
+        assert!(!got.contains("/old") && !got.contains("/future") && !got.contains("/p07"), "{got}");
     }
 }
