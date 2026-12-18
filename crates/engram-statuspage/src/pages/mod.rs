@@ -935,6 +935,96 @@ mod tests {
         assert_eq!(in_order(vec!["a", "b", "c"], &saved, |r| r).unwrap(), ["b", "a", "c"]); // 고정한 기대값
     }
 
+    /// 화면 소스 파일 전부(`src/pages` 아래 `.rs`). 글 규칙 시험이 읽는다.
+    fn page_sources() -> Vec<(String, String)> {
+        let mut dirs = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src/pages"))];
+        let mut out = Vec::new();
+        while let Some(d) = dirs.pop() {
+            for f in std::fs::read_dir(&d).unwrap() {
+                let f = f.unwrap().path();
+                if f.is_dir() {
+                    dirs.push(f);
+                } else if f.extension().is_some_and(|x| x == "rs") {
+                    out.push((f.display().to_string(), std::fs::read_to_string(&f).unwrap()));
+                }
+            }
+        }
+        out
+    }
+
+    /// 빠른 추가 칸의 안내 글은 「무엇 | 예시」다. 검색, 날짜, 숫자 칸은 보지 않는다.
+    #[test]
+    fn quick_add_placeholders_say_what_then_example() {
+        let shaped = |t: &str| {
+            let mut parts = t.split(" | ");
+            parts.next().is_some_and(|w| !w.trim().is_empty()) && parts.next().is_some_and(|x| !x.trim().is_empty())
+        };
+        let mut seen = 0;
+        for (file, src) in page_sources() {
+            for quick in [
+                r#"<form class="add "#,
+                r#"<form class="note "#,
+                r#"<form class="evadd "#,
+                r#"<form class="evtask"#,
+                r#"<form class="routine new"#,
+            ] {
+                for (i, _) in src.match_indices(quick) {
+                    let line = &src[i..src[i..].find('\n').map_or(src.len(), |n| i + n)];
+                    let Some(at) = line.find(r#"placeholder=""#) else { continue };
+                    let t = &line[at + 13..];
+                    let t = &t[..t.find('"').unwrap()];
+                    seen += 1;
+                    assert!(t == "{label}" || shaped(t), "{file}: {t}");
+                }
+            }
+        }
+        assert!(seen >= 7, "빠른 추가 칸을 {seen}개만 찾았다");
+        // 할 일 칸의 안내 글은 놓인 곳마다 다르다
+        let today = Date::new(2026, 12, 18).unwrap();
+        let none = Value::Null;
+        let page = |sub: &str| json::loads(&format!(r#"{{"id": 1, "name": "가", "subkind": "{sub}"}}"#)).unwrap();
+        for (day, p) in [(None, None), (Some("2026-12-18"), None), (None, Some(page("area"))), (None, Some(page("person")))] {
+            let form = add_form(day, today, &none, p.as_ref()).unwrap();
+            let t = &form[form.find(r#"placeholder=""#).unwrap() + 13..];
+            let t = &t[..t.find('"').unwrap()];
+            assert!(shaped(t), "{t}");
+        }
+    }
+
+    /// 빈 화면 글(목록이 비었을 때 `.m` 한 줄)은 마침표 없이 「~어요」, 「~해요」처럼 「요」로 끝난다. 두 문장 이상인 안내는 보지 않는다.
+    #[test]
+    fn empty_texts_end_in_eoyo_without_a_period() {
+        let mut found: Vec<(String, String)> = Vec::new();
+        for (file, src) in page_sources() {
+            let src = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
+            // <p class="m">빈 화면 글</p>
+            for (i, _) in src.match_indices(r#"<p class="m">"#) {
+                let t = &src[i + 13..];
+                let t = &t[..t.find("</p>").unwrap_or(0)];
+                if t.contains("없") && !t.contains(['<', '{', '"']) {
+                    found.push((file.clone(), t.to_owned()));
+                }
+            }
+            // log(&줄, "빈 화면 글"), listed(&줄, |..| .., "빈 화면 글"), let none|empty = .. "빈 화면 글"
+            for line in src.lines() {
+                let empty_arg = line.contains("log(&") || line.contains("listed(&");
+                let bound = line.trim_start().starts_with("let none") || line.trim_start().starts_with("let empty");
+                let next = line.trim_start().starts_with("if needle");
+                if !(empty_arg || bound || next) {
+                    continue;
+                }
+                for (n, t) in line.split('"').enumerate() {
+                    if n % 2 == 1 && t.contains("없") && !t.contains(['<', '{']) {
+                        found.push((file.clone(), t.to_owned()));
+                    }
+                }
+            }
+        }
+        assert!(found.len() >= 30, "빈 화면 글을 {}개만 찾았다", found.len());
+        let bad: Vec<_> = found.iter().filter(|(_, t)| !t.trim_end_matches('.').contains(". ") && !t.ends_with('요')).collect();
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
     #[test]
     fn no_script_means_none() {
         let (page, policy) = doc("t", "", "", Doc { refresh: false, seen: false, ..Doc::default() });

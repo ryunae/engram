@@ -462,7 +462,7 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
     let add = if view.is_empty() { add_row(at(data, "type")?, &refs, &refs)? } else { String::new() };
     let table = if list.is_empty() {
         let none =
-            if needle.is_empty() { "이 틀을 쓰는 항목이 아직 없어요." } else { "찾는 말에 맞는 항목이 없어요." };
+            if needle.is_empty() { "이 틀을 쓰는 항목이 아직 없어요" } else { "찾는 말에 맞는 항목이 없어요" };
         // 빈 표에서도 첫 항목을 더할 수 있게 머리 줄과 「+ 새 항목」 줄은 남긴다
         let empty = if add.is_empty() {
             String::new()
@@ -581,7 +581,7 @@ mod tests {
         assert_eq!(ids(&found), ["3"]);
         assert!(found.contains("3개 가운데 1개"), "{found}");
         assert!(
-            type_table(&data(), &types, "없는 말", "", false, 50, &look("", "", None)).unwrap().contains("찾는 말에 맞는 항목이 없어요.")
+            type_table(&data(), &types, "없는 말", "", false, 50, &look("", "", None)).unwrap().contains("찾는 말에 맞는 항목이 없어요")
         );
         let cut = type_table(&data(), &types, "", "", false, 2, &look("", "", None)).unwrap();
         assert_eq!(ids(&cut), ["3", "2"]);
@@ -762,7 +762,7 @@ mod tests {
         // 빈 표: 안내문 아래에 머리 줄과 더하는 줄
         let empty = of(r#""name": "독서", "kind": "note", "props": [{"name": "쪽", "format": "number"}]"#, "");
         assert!(
-            empty.contains("아직 없어요.</p><div class=\"scroll\"><table class=\"ttable\"><thead>") && empty.contains("</thead><tfoot>"),
+            empty.contains("아직 없어요</p><div class=\"scroll\"><table class=\"ttable\"><thead>") && empty.contains("</thead><tfoot>"),
             "{empty}"
         );
         // 일정 틀은 날짜를 같이 묻는다

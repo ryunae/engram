@@ -151,7 +151,7 @@ fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
     let add = if s.view.is_empty() { add_row(at(data, "type")?, &defs, &refs)? } else { String::new() };
     if list.is_empty() {
         let none =
-            if needle.is_empty() { "이 틀을 쓰는 항목이 아직 없어요." } else { "찾는 말에 맞는 항목이 없어요." };
+            if needle.is_empty() { "이 틀을 쓰는 항목이 아직 없어요" } else { "찾는 말에 맞는 항목이 없어요" };
         let empty = if add.is_empty() {
             String::new()
         } else {
@@ -305,7 +305,7 @@ mod tests {
         let (out, _) = page("> [!type] 독서\n> 찾기: 읽는 중\n> 칸: 쪽\n> 정렬: 상태", false);
         assert_eq!(ids(&out), ["2"], "{out}");
         assert_eq!(ids(&page("> [!type] 독서\n> 정렬: 제목 내림", false).0), ["1", "2", "3"]);
-        assert!(page("> [!type] 독서\n> 찾기: 없는 말", false).0.contains("찾는 말에 맞는 항목이 없어요."));
+        assert!(page("> [!type] 독서\n> 찾기: 없는 말", false).0.contains("찾는 말에 맞는 항목이 없어요"));
         // 같은 칸을 두 번 적으면(이름, 보이는 이름) 한 번만 나온다
         let (out, _) = page("> [!type] 독서\n> 칸: 쪽, 상태, state, 쪽", false);
         assert!(out.contains(r#"<th scope="col">제목</th><th scope="col">쪽</th><th scope="col">상태</th></tr>"#), "{out}");
@@ -420,7 +420,7 @@ mod tests {
         let s = Slot { name: "독서".to_owned(), cols: vec!["쪽".to_owned()], rows: ROWS, ..Slot::default() };
         let out = embed(&d, &s, Date::new(2026, 12, 15).unwrap()).unwrap();
         // 빈 표에도 줄이 있고, 안 보이는 꼭 채울 칸(상태)만 따로 묻는다. 보이는 칸(쪽)과 입력이 없는 연결 칸(책)은 묻지 않는다
-        assert!(out.contains("아직 없어요.</p><section class=\"tview\">") && out.contains("</thead><tfoot>"), "{out}");
+        assert!(out.contains("아직 없어요</p><section class=\"tview\">") && out.contains("</thead><tfoot>"), "{out}");
         assert!(out.contains(r#"<label>상태 <select data-n="state""#) && out.matches("<label>").count() == 1, "{out}");
     }
 
