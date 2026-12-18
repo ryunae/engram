@@ -435,6 +435,7 @@ fn shelved_folds(every: &Value, who: bool) -> R<String> {
 }
 
 /// 만들기 칸. 종류는 지금 탭이 정하고, 만들면 그 페이지로 간다. 틀(`ty`)이 있으면 그 틀로 만든다(/write 의 「원고」는 원고 화면으로 간다, edit.js).
+#[cfg(feature = "manuscript")]
 pub(super) fn pnew_form(kind: &str, word: &str, ty: &str) -> String {
     pnew_form_under(kind, word, ty, "")
 }
