@@ -44,7 +44,7 @@ impl From<PgFail> for Fail {
 /// `STATUS.get(reason, 409)`.
 pub fn status(reason: &str) -> u16 {
     match reason {
-        "host_mismatch" | "epoch_mismatch" | "not_owner" | "actor_mismatch" | "token_scope" => 403,
+        "host_mismatch" | "epoch_mismatch" | "not_owner" | "actor_mismatch" | "token_scope" | "memory_owner_only" => 403,
         "bad_token" | "token_required" => 401,
         "meta_missing" => 503,
         "read_only" => 423,
@@ -118,6 +118,7 @@ mod tests {
         ("purge_entangled", 409),
         ("purge_changed", 409),
         ("not_owner", 403),
+        ("memory_owner_only", 403),
         ("actor_mismatch", 403),
         ("token_scope", 403),
         ("bad_token", 401),
