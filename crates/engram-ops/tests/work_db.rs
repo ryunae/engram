@@ -354,7 +354,7 @@ fn work_db() {
     expire(&c, &redo);
     ck.check("W28 재작업이 기한을 넘기면 검토가 아니라 만료다", info(&c, &redo)["stage"] == "expired");
 
-    let now = || c.call("select core.work_now()");
+    let now = || c.call("select core.work_now('user')");
     c.seed_projects(&["G"]);
     let g = |n: &str| one(json!([task(n, json!({"project": "G"}))]), &format!("g-{n}"));
     let [live, stuck, review, lapsed, quiet, proved, nobody] = ["살아", "막힘", "검토", "만료", "증거없음", "증거있음", "담당없음"].map(g);
@@ -376,6 +376,18 @@ fn work_db() {
     ck.check_d(
         "W26 확인 필요는 담당 있는 막힘, 검토, 만료, 14일 안 증거 없는 완료뿐이다",
         mine_ids.is_subset(&seen) && [&live, &proved, &nobody, &old].iter().all(|t| !seen.contains(&id(t))),
+        format!("{seen:?}"),
+    );
+    let (by_user, by_word) = (g("사용자가 닫음"), g("사용자 말로 닫음"));
+    for t in [&by_user, &by_word] {
+        upd(t, 1, json!({"assignee": "mybot"}), as_("mybot")).unwrap();
+    }
+    upd(&by_user, 2, json!({"status": "done"}), as_("user")).unwrap();
+    upd(&by_word, 2, json!({"status": "done"}), Opt { key: Some("닫아"), text: Some("이건 끝났어, 닫아"), ..as_("mybot") }).unwrap();
+    let seen = set(&now()["check"]);
+    ck.check_d(
+        "W26d 사람이 닫은 완료(소유자 이름표, 사용자 말이 붙은 바꿈)는 증거 없어도 안 뜬다. 봇 혼자 닫은 것만 뜬다",
+        seen.contains(&id(&quiet)) && !seen.contains(&id(&by_user)) && !seen.contains(&id(&by_word)),
         format!("{seen:?}"),
     );
     let loose = g("담당 없는 검토");
