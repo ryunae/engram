@@ -2572,3 +2572,53 @@ fn form_ops(c: &mut Checks, w: &World) {
     );
     ck(c, "F7 화면 로그에 링크 글자가 없다", !w.hlog().contains(&path[3..]) && w.hlog().contains("share accept 200"), w.hlog());
 }
+
+/// 기억 화면의 수락(한 줄과 「고른 것 수락」, 둘 다 노트 고치기 iset 으로 확인필요만 뗀다)이 기억 확인 판정
+/// (`core.memory_confirm`, 주인 토큰만)을 지난다. 화면은 쓰기에 소유자 토큰(token_dir/<owner_actor>)을 싣는다.
+/// 같은 떼기를 봇 토큰으로 API 에 바로 보내면 memory_owner_only(403)다.
+#[test]
+fn memory_accept_goes_as_owner() {
+    let w = World::new();
+    let token = |n: &str, actor: &str, scope: &str| {
+        let raw = format!("egt_{}", n.repeat(32));
+        let sha: String = Sha256::digest(raw.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        w.admin(&format!("select auth.token_new('{actor}', array['{scope}']::text[], 30, '시험', '{sha}', 'user')"));
+        raw
+    };
+    let dir = w.work.join("tokens");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("user"), format!("{}\n", token("6b", "user", "owner"))).unwrap();
+    let bot = token("7c", "mybot", "write");
+    // 토큰 없이 남긴 기억은 제안이다
+    let keep = |n: u32| {
+        let out =
+            w.post("/remember", json!({"actor": "mybot", "source_key": format!("mem{n}"), "kind": "선호", "title": format!("제안 {n}")}));
+        out["items"][0]["id"].clone()
+    };
+    let (one, two, three) = (keep(1), keep(2), keep(3));
+    let tags = |id: &Value| w.item(id)["tags"].clone();
+    assert_eq!(tags(&one), json!(["지식", "확인필요"]));
+    let accept = |id: &Value| edit(w.local, json!({"op": "iset", "id": id, "version": w.item(id)["version"], "tag_list": ["지식"]}));
+
+    // 봇 토큰으로 API 에 바로 떼면 거절
+    let auth = format!("Bearer {bot}");
+    let body = json!({"actor": "mybot", "id": three, "expected_version": w.item(&three)["version"], "changes": {"tags": ["지식"]}});
+    let (st, out) = send(
+        w.api,
+        "PUT",
+        "/item",
+        Some(body.to_string().into_bytes()),
+        &[("Content-Type", Some("application/json")), ("Authorization", Some(&auth))],
+        None,
+    );
+    assert_eq!((st, out["error"].as_str()), (403, Some("memory_owner_only")), "{out}");
+    assert_eq!(tags(&three), json!(["지식", "확인필요"]));
+
+    // 화면: 한 줄 수락, 그리고 「고른 것 수락」처럼 둘을 이어서
+    for id in [&one, &two, &three] {
+        let (st, out) = accept(id);
+        assert_eq!(st, 200, "{out}");
+        assert_eq!(tags(id), json!(["지식"]), "{id}");
+    }
+    assert_eq!(w.get("/memories")["items"].as_array().unwrap().iter().filter(|m| m["confirmed"] == json!(true)).count(), 3);
+}

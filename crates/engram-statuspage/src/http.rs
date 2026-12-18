@@ -615,7 +615,8 @@ impl Asked {
                 d.insert("whole_body".to_owned(), Value::Bool(true));
             }
             let raw = (!matches!(body, Value::Null)).then(|| json::dumps(&body, true, false));
-            ops.call(method, path, raw.as_deref().map(str::as_bytes))
+            // 주인 기기의 고치기라 소유자 토큰을 싣는다. 기억 확인(확인필요 떼기)은 owner 범위 쓰기만 통과한다(`core.memory_confirm`)
+            ops.call_owner(method, path, raw.as_deref().map(str::as_bytes))
         };
         if post {
             let mut e = edits::parse(&edits::load(self.body()))?;
