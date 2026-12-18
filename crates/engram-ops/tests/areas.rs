@@ -656,6 +656,8 @@ fn areas() {
 }
 
 /// 큰 영역 3 · 작은 영역 10 · 프로젝트 150 · 할 일 2,000 에서 대시보드 묶음, 큰 영역 페이지, 할 일 목록이 각 0.5초 안이다.
+/// 운영 모양을 따라 작은 영역 하나에 area 로 이은 거래처 58 · 저장소 35 · 끝난 일 12,000 을 더한다
+/// (`member_ids` 가 줄마다 items 를 다 훑던 회귀를 이 크기에서 잡는다).
 #[test]
 fn areas_speed() {
     let db = TestDb::migrated("areas_speed");
@@ -670,6 +672,24 @@ fn areas_speed() {
             parent(&c, &pp, &smalls[n % 10]).unwrap();
         }
     }
+    let clients: Vec<Value> = (0..58).map(|n| pj(&c, &format!("속도 거래처 {n}"), "client", json!({}))).collect();
+    for cl in &clients {
+        link(&c, cl, &smalls[0]);
+    }
+    for n in 0..35 {
+        pj(&c, &format!("속도 저장소 {n}"), "repo", json!({}));
+    }
+    // 끝난 일 1,000 은 거래처에, 나머지 11,000 은 영역 밖 저장소에 둔다(전체 행 수가 줄마다 훑는 값을 키운다)
+    for chunk in 0..60 {
+        let items: Vec<Value> = (0..200)
+            .map(|k| {
+                let n = chunk * 200 + k;
+                let home = if n < 1000 { format!("속도 거래처 {}", n % 58) } else { format!("속도 저장소 {}", n % 35) };
+                json!({"kind": "task", "title": format!("속도 끝난 일 {n}"), "status": "done", "project": home})
+            })
+            .collect();
+        c.capture(&Value::Array(items), &key(), O).unwrap();
+    }
     for chunk in 0..10 {
         let items: Vec<Value> = (0..200)
             .map(|k| {
@@ -683,6 +703,8 @@ fn areas_speed() {
             .collect();
         c.capture(&Value::Array(items), &key(), O).unwrap();
     }
+    // 운영 DB 처럼 통계를 둔다(자동 analyze). 통계 없는 플래너는 운영과 다른 계획을 골라 회귀를 가린다
+    c.run("analyze").unwrap();
     let big = id(&bigs[0]);
     let mut ck = Checks::new("areas_speed");
     let time = |sql: &str| {
@@ -708,5 +730,29 @@ fn areas_speed() {
     ] {
         let took = time(&sql);
         ck.check_d(format!("{name} 0.5초 안"), took < limit, format!("{took:?}"));
+    }
+    // 시험 행은 운영보다 좁아 시간만으로는 경계에서 흔들린다. 프로젝트 줄마다 items 를 다 훑지 않는지 계획으로 본다
+    let plan: Value = serde_json::from_str(
+        &db.admin("explain (format json) select count(*) from core.items p, lateral core.member_ids(p.id) m(id) where p.kind = 'project'"),
+    )
+    .unwrap();
+    let mut scans = Vec::new();
+    seq_scans(&plan, &mut scans);
+    ck.check_d("대시보드가 줄마다 items 를 다 훑지 않는다(member_ids)", scans == ["p"], format!("{scans:?}"));
+}
+
+/// 계획에서 items 를 순차로 훑는 노드의 별칭들.
+fn seq_scans(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Object(o) => {
+            if o.get("Node Type").and_then(Value::as_str) == Some("Seq Scan")
+                && o.get("Relation Name").and_then(Value::as_str) == Some("items")
+            {
+                out.push(o.get("Alias").and_then(Value::as_str).unwrap_or_default().to_owned());
+            }
+            o.values().for_each(|x| seq_scans(x, out));
+        }
+        Value::Array(a) => a.iter().for_each(|x| seq_scans(x, out)),
+        _ => {}
     }
 }
