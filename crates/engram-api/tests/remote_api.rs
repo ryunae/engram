@@ -429,3 +429,104 @@ fn area_labels_and_area_filter() {
     assert_eq!(get(&read, &format!("/todos?area={shut_kid}")).1["area"]["name"], "가린 큰 영역 › 가린 아래");
     assert_eq!(list(&get(&remote, &format!("/todos?area={lone}")).1, "tasks"), vec![t_mixed]);
 }
+
+/// `/find?area=` 는 후보를 고르기 **전에** 거른다. 영역 밖에 같은 낱말 노트 210개, 안에 1개를 두면 안의 것이 나온다.
+/// 글자 찾기는 같은 점수면 나중 원문이 앞이라 먼저 만든 안의 노트가 잘리고, 벡터 찾기는 가까운 200개에서 먼저 끊는다.
+#[test]
+fn find_area_filters_before_picking() {
+    let db = TestDb::migrated("find_area");
+    let tmp = Tmp::new("find_area");
+    let actors = ("engram_actors", strs(&["mybot", "user"]));
+    let conf = common::conf(&tmp, "engram.toml", &[actors.clone(), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let (remote, read) = (make(&db, 1, &["remote"]), make(&db, 2, &["read"]));
+    let mut n = 0;
+    let mut made = |name: &str| {
+        n += 1;
+        let (st, out) = api.post("/project", &json!({"actor": "mybot", "name": name, "source_key": format!("p{n}"), "subkind": "area"}));
+        assert!(st == 200 || st == 201, "{out}");
+        out["project"]["id"].as_i64().unwrap_or_else(|| out["id"].as_i64().unwrap())
+    };
+    let (big, small, shut) = (made("큰 영역"), made("작은 영역"), made("가린 영역"));
+    let (st, out) = api.post("/link", &json!({"actor": "mybot", "from": small, "to": big, "kind": "parent"}));
+    assert!(st == 200 || st == 201, "{out}");
+    db.scalar(&format!("update core.items set tags = array['민감'] where id = {shut} returning 1")).unwrap();
+    let leave = |key: String, item: Value| {
+        let body = json!({"actor": "mybot", "source_key": key, "said_by": "user", "text": "말", "items": [item]});
+        let (st, out) = api.post("/capture", &body);
+        assert_eq!(st, 201, "{out}");
+        ids(&out["items"])[0]
+    };
+    let inside = leave("in".into(), json!({"kind": "note", "title": "qxspread 안쪽 메모", "areas": ["작은 영역"]}));
+    for i in 0..210 {
+        leave(format!("out{i}"), json!({"kind": "note", "title": "qxspread 메모"}));
+    }
+    let find = |auth: &str, path: &str| {
+        let (st, out) = api.call("GET", path, None, &[("Authorization", auth)]);
+        assert_eq!(st, 200, "{path} {out}");
+        out
+    };
+
+    // 글자 찾기. 영역 없이는 잘리고, 큰 영역이나 작은 영역으로 거르면 그것만 나온다
+    assert!(!found(&find(&read, "/find?q=qxspread&limit=50")).contains(&inside));
+    for a in [big, small] {
+        let out = find(&read, &format!("/find?q=qxspread&limit=50&area={a}"));
+        assert_eq!(found(&out), [inside], "{out}");
+        assert_eq!(out["area"]["id"].as_i64(), Some(a));
+    }
+    assert!(find(&read, "/find?q=qxspread").get("area").is_none(), "영역 없는 찾기는 지금과 같다");
+    // 함수만으로도 고르기 전에 거른다. 영역 없는 세 인자 모양은 그대로다
+    let n = |args: &str| db.scalar(&format!("select count(*) from search.find_items({args})")).unwrap();
+    assert_eq!((n(&format!("'qxspread', 20, '{{}}', {big}")), n("'qxspread', 20, '{}'")), ("1".into(), "20".into()));
+    // remote 는 가린 영역으로 못 거른다(있는지도 알려 주지 않는다)
+    for who in [&remote, &read] {
+        let (st, out) = api.call("GET", &format!("/find?q=qxspread&area={shut}"), None, &[("Authorization", who)]);
+        let want = if who == &remote { (409, Some("unknown_area")) } else { (200, None) };
+        assert_eq!((st, out["error"].as_str()), want, "{out}");
+    }
+    drop(api);
+
+    // 벡터 찾기. 밖의 노트는 질의와 같은 벡터, 안의 노트는 조금 먼 벡터라 가까운 200개에 못 든다
+    let unit = |far: bool| {
+        Value::Array(
+            (0..1024)
+                .map(|i| {
+                    json!(if i == 0 {
+                        if far { 0.9 } else { 1.0 }
+                    } else if i == 1 && far {
+                        0.1
+                    } else {
+                        0.0
+                    })
+                })
+                .collect(),
+        )
+    };
+    let models = Fake::start(move |r| {
+        if r.method == "GET" {
+            return Some(Reply::json(200, &json!({"ok": true, "embed": true, "rerank": true})));
+        }
+        let texts = r.json()["texts"].as_array().unwrap().clone();
+        Some(if r.path == "/embed" {
+            Reply::json(200, &json!({"vectors": texts.iter().map(|t| unit(t.as_str().unwrap().contains("안쪽"))).collect::<Vec<_>>()}))
+        } else {
+            Reply::json(200, &json!({"scores": vec![1.0; texts.len()]}))
+        })
+    });
+    let mconf = common::conf(
+        &tmp,
+        "models.toml",
+        &[actors, ("owner_actor", s("user")), ("models", toml::Value::Boolean(true)), ("models_url", s(&models.url()))],
+    );
+    let api = start_api(&mconf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str()), ("ENGRAM_MODELS", "1")], None);
+    let filled = || db.scalar("select count(distinct item_id) from search.note_embeddings").unwrap();
+    assert_eq!(common::poll(150, Duration::from_millis(200), filled, |n| n == "211"), "211");
+    let near = |path: &str| {
+        let (st, out) = api.call("GET", path, None, &[("Authorization", &read)]);
+        assert_eq!(st, 200, "{out}");
+        found(&out)
+    };
+    assert!(!near("/find?q=qxnothing&limit=50").contains(&inside));
+    assert_eq!(near(&format!("/find?q=qxnothing&limit=50&area={big}")), [inside]);
+}

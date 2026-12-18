@@ -62,7 +62,10 @@ const JOBS: [&str; 4] = ["draft", "polish", "check", "digest"];
 const FINDING_STATUS: [&str; 3] = ["open", "fixed", "skipped"];
 
 const TOOLS: &[(&str, &str)] = &[
-    ("search", "원문 글에 맞는 항목. engram-cli search 와 같은 결과"),
+    (
+        "search",
+        "원문 글에 맞는 항목. engram-cli search 와 같은 결과. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지",
+    ),
     (
         "get",
         "항목 하나의 지금 상태와 본문. id 는 search 줄의 id. 긴 본문은 쪽으로 나뉘고, 끝 줄이 알려주는 대로 part(1부터)로 다음 쪽을 연다",
@@ -102,7 +105,7 @@ fn optional(name: &str) -> &'static [(&'static str, &'static str)] {
     match name {
         "get" => &[("part", "integer")],
         "agenda" => &[("to", "date"), ("area", "string")],
-        "todos" => &[("area", "string")],
+        "todos" | "search" => &[("area", "string")],
         "ms_context" => &[("job", "job")],
         "ms_findings" => &[("status", "finding_status")],
         _ => &[],

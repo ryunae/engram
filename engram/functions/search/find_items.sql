@@ -1,4 +1,4 @@
-CREATE OR REPLACE FUNCTION search.find_items(p_query text, p_limit integer, p_hide text[] DEFAULT '{}'::text[])
+CREATE OR REPLACE FUNCTION search.find_items(p_query text, p_limit integer, p_hide text[] DEFAULT '{}'::text[], p_area bigint DEFAULT NULL::bigint)
  RETURNS TABLE(item_id bigint, document_id bigint, title text, document_text text, score double precision)
  LANGUAGE plpgsql
  STABLE
@@ -20,6 +20,8 @@ begin
         from core.documents d
        where d.text &@~ $1
     ),
+    -- $5 는 영역(core.member_ids, 큰 영역은 자식 영역 것까지)이다. 후보를 고르기(picked) 전에 거른다
+    mem as materialized (select core.member_ids($5) as id where $5 is not null),
     linked as (
       select u.document_id, u.score, u.item_id, u.title, u.kind
         from (
@@ -29,17 +31,20 @@ begin
             from hit h
             join core.items i on i.document_id = h.document_id and i.kind not in ('log', 'note')
            where not (i.tags && $4)
+             and ($5 is null or i.id in (select m.id from mem m))
           union
           select h.document_id, h.score, i.id, i.title, i.kind
             from hit h
             join core.item_events e on e.document_id = h.document_id
             join core.items i on i.id = e.item_id and i.kind not in ('log', 'note')
            where e.document_id is not null and not (i.tags && $4)
+             and ($5 is null or i.id in (select m.id from mem m))
           union all
           -- 노트는 지금 제목·본문으로 찾는다(core.item_search 와 같은 색인). 지운 말로는 안 나오고, 원문 없이 고친 글도 나온다
           select i.document_id, pgroonga_score(i.tableoid, i.ctid)::double precision, i.id, i.title, i.kind
             from core.items i
            where i.kind = 'note' and (i.title &@~ $1 or i.body &@~ $1) and not (i.tags && $4)
+             and ($5 is null or i.id in (select m.id from mem m))
         ) u
        -- 휴지통(cancelled)에 든 노트와 일정은 찾지 않는다. 취소한 할 일은 남긴다
        where not (u.kind in ('note', 'event')
@@ -73,5 +78,5 @@ begin
       left join cut c on c.document_id = l.document_id and l.kind <> 'note'
       left join note_cut n on n.item_id = l.item_id and l.kind = 'note'
      order by l.score desc, l.document_id desc, l.item_id
-  $sql$ using q, n, raw, coalesce(p_hide, '{}'::text[]);
+  $sql$ using q, n, raw, coalesce(p_hide, '{}'::text[]), p_area;
 end $function$;
