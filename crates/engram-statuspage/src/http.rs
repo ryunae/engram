@@ -666,7 +666,10 @@ impl Asked {
     fn edit(&mut self) -> R<Reply> {
         let post = self.method == "POST";
         let (mut who, mut made, mut used) = (None, None, None);
-        let (code, out, note) = match self.edit_try(post, &mut who, &mut made, &mut used) {
+        let got = self.edit_try(post, &mut who, &mut made, &mut used);
+        // 저장이 API 5xx·시간 초과·연결 실패·화면 안 오류로 끝났다. 입력 거절(Refused, API 4xx)은 세지 않는다
+        let stopped = matches!(got, Err(Fail::Stop(_)));
+        let (code, out, note) = match got {
             Ok(out) => (200, out, None),
             Err(Fail::Refused(r)) => {
                 let code = edits::status(r.code).ok_or_else(|| crash(format!("KeyError: {}", r.code)))?;
@@ -682,6 +685,13 @@ impl Asked {
             }
             Err(Fail::Stop(other)) => (500, Value::dict([("error", Value::str("internal"))]), Some(exception_name(&other))),
         };
+        if post
+            && stopped
+            && code >= 500
+            && let Ok(sd) = self.site.ops.cfg.state_dir()
+        {
+            crate::save_fails::record(&sd, &date::now_kst().date.iso());
+        }
         self.edit_reply(code, out, who, note, made)
     }
 
