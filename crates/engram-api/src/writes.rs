@@ -23,6 +23,11 @@ const IMAGE_BYTES: usize = 2 * 1024 * 1024;
 /// 붙이는 일반 파일 한 개의 바이트 수와 이름 길이. 마이그레이션 080 의 표 규칙과 같다.
 pub const FILE_BYTES: usize = 10 * 1024 * 1024;
 pub const FILE_NAME_CHARS: usize = 200;
+/// 서버가 넣는 칸: 이 쓰기가 owner 토큰으로 왔나(`http::serve`). 손님이 보낸 값은 덮인다.
+pub const OWNER_TOKEN: &str = "owner_token";
+/// 기억의 틀과 종류(마이그레이션 108).
+const MEMORY_TYPE: &str = "기억";
+const MEMORY_KINDS: [&str; 4] = ["선호", "결정", "사실", "절차"];
 
 fn null_or(n: Option<i64>) -> String {
     n.map_or("null".to_owned(), |v| v.to_string())
@@ -59,6 +64,9 @@ impl App {
             }
             if said_by_bot && self.owner_actor() != Some(actor.as_str()) {
                 self.fill_bot_repo(&mut it).await?;
+            }
+            if !matches!(d.get(OWNER_TOKEN), Some(Value::Bool(true))) {
+                unconfirmed(&mut it);
             }
             items.push(it);
         }
@@ -113,6 +121,70 @@ impl App {
             }
             Err(e) => Err(e),
         }
+    }
+
+    /// 기억 남기기(계획 3-다). 속은 접수(capture)다. 틀 「기억」, 태그 지식, 사실의 다시 볼 날(90일 뒤)을 채우고,
+    /// 확인필요는 접수가 붙인다(owner 토큰이 아니면 출처 칸과 상관없이). 답의 similar 는 비슷한 지식 노트 후보다.
+    pub async fn remember(self: &Arc<Self>, d: D) -> R {
+        let actor = self.actor(&d)?.to_owned();
+        let kind = need_str(&d, "kind")?;
+        if !MEMORY_KINDS.contains(&kind) {
+            return Err(bad("kind 는 선호, 결정, 사실, 절차"));
+        }
+        let title = need_str(&d, "title")?;
+        let body = opt_str(&d, "body")?.unwrap_or_default();
+        let mut props = D::new();
+        props.insert("종류".into(), Value::str(kind));
+        if let Some(source) = opt_str(&d, "source")? {
+            props.insert("출처".into(), Value::str(source));
+        }
+        let review = match opt_str(&d, "review_on")? {
+            Some(day) => Some(day.to_owned()),
+            None if kind == "사실" => Some(self.pg.scalar("select ((now() at time zone core.tz())::date + 90)::text").await?),
+            None => None,
+        };
+        if let Some(day) = review {
+            props.insert("다시 볼 날".into(), Value::Str(day));
+        }
+        let mut item = D::new();
+        for (k, v) in [("kind", "note"), ("type", MEMORY_TYPE), ("title", title), ("body", body)] {
+            item.insert(k.into(), Value::str(v));
+        }
+        item.insert("tags".into(), Value::List(vec![Value::str("지식")]));
+        item.insert("props".into(), Value::Dict(props));
+        for k in ["areas", "project", "project_id"] {
+            if let Some(v) = d.get(k) {
+                item.insert(k.into(), v.clone());
+            }
+        }
+        let owner = matches!(d.get(OWNER_TOKEN), Some(Value::Bool(true)));
+        let mut cap = D::new();
+        for k in ["actor", "source_key", "occurred_at", "via", "index", OWNER_TOKEN] {
+            if let Some(v) = d.get(k) {
+                cap.insert(k.into(), v.clone());
+            }
+        }
+        cap.insert("said_by".into(), Value::str(if owner { "user" } else { "bot" }));
+        cap.insert("text".into(), Value::str(if body.is_empty() { title } else { body }));
+        cap.insert("items".into(), Value::List(vec![Value::Dict(item)]));
+        let Value::Dict(mut out) = self.capture(cap).await? else { return Err(Fail::Crash("TypeError: capture")) };
+        let made: Vec<String> = list_of(out.get("items").ok_or(Fail::Crash("KeyError"))?)?
+            .iter()
+            .filter_map(|it| match dict_of(it).ok()?.get("id") {
+                Some(Value::Int(n)) => Some(n.clone()),
+                _ => None,
+            })
+            .collect();
+        let similar = self
+            .sj(&format!(
+                "select core.memory_like({}, {}, array[{}]::bigint[])",
+                lit_str(&format!("{title} {body}")),
+                lit_str(&actor),
+                made.join(",")
+            ))
+            .await?;
+        out.insert("similar".into(), similar);
+        Ok(Value::Dict(out))
     }
 
     /// DB 는 이유 코드만 낸다. 찾지 못한 이름의 후보를 다시 찾아 본문에 붙인다.
@@ -485,6 +557,24 @@ impl App {
         let link = self.pg.scalar(&format!("select core.move_under({w}, {id}, {parent})")).await?;
         Ok(Value::dict([("link", if link.is_empty() { Value::Null } else { int_of(&link)? })]))
     }
+}
+
+/// 틀 「기억」 항목에 확인필요를 붙인다. owner 토큰이 아닌 접수는 봇이 출처를 무엇이라 적든 제안이다.
+/// 태그 칸이 목록이 아니면 그대로 둔다(DB 가 거절한다).
+fn unconfirmed(it: &mut Value) {
+    let Value::Dict(m) = it else { return };
+    if !matches!(m.get("type"), Some(Value::Str(t)) if t == MEMORY_TYPE) {
+        return;
+    }
+    let mut tags = match m.get("tags") {
+        None => Vec::new(),
+        Some(Value::List(t)) => t.clone(),
+        Some(_) => return,
+    };
+    if !tags.iter().any(|t| matches!(t, Value::Str(s) if s == TRIAGE_TAG)) {
+        tags.push(Value::str(TRIAGE_TAG));
+    }
+    m.insert("tags".into(), Value::List(tags));
 }
 
 /// 접수 보정. 작업판 모듈을 빌드에서 빼도 접수는 같아야 해서 코어 쪽에 둔다(작업판 표가 아니라 core.items 만 읽는다).

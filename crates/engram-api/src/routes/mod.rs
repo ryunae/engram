@@ -55,6 +55,7 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
     }
     match path {
         "/capture" => route(|a, d| Box::pin(a.capture(d)), Done::Made),
+        "/remember" => route(|a, d| Box::pin(a.remember(d)), Done::Made),
         "/project" => route(|a, d| Box::pin(a.create_project(d)), Done::Made),
         "/daily" => route(|a, d| Box::pin(a.daily(d)), Done::Created),
         "/routine" => route(|a, d| Box::pin(a.routine(d)), OK),

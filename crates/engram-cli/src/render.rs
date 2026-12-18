@@ -844,6 +844,26 @@ pub fn render_capture(d: &Value) -> R<String> {
     Ok(out.join("\n"))
 }
 
+/// `remember`. 비슷한 기억이 있으면 고치기(set)나 대체(link --kind supersedes)를 고른다. 저절로 합치지 않는다.
+pub fn render_remember(d: &Value) -> R<String> {
+    let mut out = Vec::new();
+    for it in items(at(d, "items")?)? {
+        let tags = at(it, "tags")?;
+        let wait = matches!(tags, Value::List(t) if t.iter().any(|x| matches!(x, Value::Str(s) if s == "확인필요")));
+        let head = if yes(d, "replayed")? { "이미 남긴 기억이에요" } else { "기억을 남겼어요" };
+        out.push(format!("## {head}: id {} | {}", text(it, "id")?, if wait { "제안(사용자 확인 전)" } else { "확인됨" }));
+    }
+    let similar = items(at(d, "similar")?)?;
+    if !similar.is_empty() {
+        out.push("비슷한 기억(같은 뜻이면 고치거나, 낡았으면 engram-cli link add <새 id> <옛 id> --kind supersedes):".to_owned());
+        for s in similar {
+            let state = if yes(s, "confirmed")? { "확인됨" } else { "제안" };
+            out.push(format!("- id {} | {} | {} | {state}", text(s, "id")?, text(s, "title")?, text(s, "kind")?));
+        }
+    }
+    Ok(out.join("\n"))
+}
+
 fn entangled_lines(rows: &Value) -> R<Vec<String>> {
     items(rows)?
         .iter()
@@ -1488,6 +1508,7 @@ pub fn render(name: &str, d: &Value, a: &Ns, owner: &Value) -> R<String> {
         "today" => render_today(d, owner)?,
         "set" | "project set" => render_set(d)?,
         "capture" => render_capture(d)?,
+        "remember" => render_remember(d)?,
         "day" => render_day(d, owner)?,
         "journal" => render_journal(d, owner)?,
         "project show" => render_project(d)?,

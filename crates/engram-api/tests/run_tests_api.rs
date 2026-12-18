@@ -81,6 +81,7 @@ fn run_tests_api() {
         ("PUT", "/item"),
         ("PUT", "/type"),
         ("POST", "/capture"),
+        ("POST", "/remember"),
         ("POST", "/project"),
         ("POST", "/daily"),
         ("POST", "/routine"),

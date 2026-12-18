@@ -35,6 +35,7 @@ const TOP: &[&str] = &[
     "today",
     "set",
     "capture",
+    "remember",
     "day",
     "journal",
     "project",
@@ -264,6 +265,21 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
         "today" => ("오늘 할 일과 일정", vec![]),
         "set" => ("항목 바꾸기", set_args(&SET_FIELDS)),
         "capture" => ("말 남기기(JSON 을 표준 입력이나 --file 로)", vec![Arg::opt("--file")]),
+        "remember" => (
+            "기억 남기기: 선호, 결정, 사실, 절차. 주인 토큰이 아니면 확인 전 제안이고, 비슷한 기억을 같이 보여 준다",
+            vec![
+                Arg::pos("title"),
+                Arg::opt("--kind").choices(&["선호", "결정", "사실", "절차"]).req(),
+                actor(),
+                Arg::opt("--body").help("한 문장에서 서너 문장. 긴 글은 노트로 두고 그 번호를 적는다"),
+                Arg::opt("--source").choices(&["사용자가 말함", "봇이 짐작함", "문서에서 옴"]).help("참고 칸. 확인 여부는 토큰이 정한다"),
+                Arg::opt("--review-on").help("다시 볼 날 YYYY-MM-DD. 없으면 사실은 90일 뒤, 나머지는 없음"),
+                Arg::opt("--area").append().dest("areas").help("영역 이름. 여러 번 써도 된다"),
+                Arg::opt("--project"),
+                Arg::opt("--source-key").help("같은 키로 다시 보내면 새로 만들지 않는다. 없으면 새 키"),
+                Arg::opt("--occurred-at"),
+            ],
+        ),
         "day" => ("그날 기록 전체", vec![Arg::pos("date").help("YYYY-MM-DD")]),
         "journal" => ("저널: 한 일, 남긴 말, 안 끝난 일", vec![Arg::pos("date").nargs(Nargs::Optional).help("YYYY-MM-DD, 없으면 오늘")]),
         "project show" => ("프로젝트 머리, 연결, 할 일 전체(show 는 빼도 됨)", vec![Arg::pos("name").help("이름, 별칭 또는 id")]),
@@ -297,7 +313,9 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             vec![
                 Arg::pos("from_id").conv(int),
                 Arg::pos("to_id").conv(int),
-                Arg::opt("--kind").req().help("parent, related, source, depends_on, result_of, area, with, in, bookmark, cast, setting"),
+                Arg::opt("--kind")
+                    .req()
+                    .help("parent, related, source, depends_on, result_of, area, with, in, bookmark, cast, setting, supersedes"),
                 actor(),
                 Arg::opt("--props").conv(from_json).help("JSON 객체"),
                 Arg::opt("--occurred-at"),
@@ -955,6 +973,17 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
                 }
             };
             Steps::Call("POST", "/capture".to_owned(), Some(label_capture(raw)))
+        }
+        "remember" => {
+            let key = a.str("source_key").filter(|k| !k.is_empty()).map_or_else(|| format!("cli:{}", ids::uuid4()), str::to_owned);
+            let mut body = dict([
+                ("actor", a.get("actor").clone()),
+                ("kind", a.get("kind").clone()),
+                ("title", a.get("title").clone()),
+                ("source_key", Value::Str(key)),
+            ]);
+            given(&mut body, a, &["body", "source", "review_on", "areas", "project", "occurred_at"]);
+            post("/remember", body)
         }
         "day" => get(format!("/day?{}", one("date", "date"))),
         "journal" => get(if a.on("date") { format!("/day?{}", one("date", "date")) } else { "/today".to_owned() }),

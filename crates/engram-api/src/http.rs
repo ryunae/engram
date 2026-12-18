@@ -313,6 +313,11 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
         None if crate::token::required(&app.raw) => return line.fail(reject("token_required")),
         None => crate::token::note_missing(&line.path, &d),
     }
+    // 기억(틀 「기억」)의 확인 여부는 본문이 아니라 토큰이 정한다. 손님이 같은 칸을 보내도 덮는다
+    if matches!(line.path.as_str(), "/capture" | "/remember") {
+        let owner = who.as_ref().is_some_and(|w| w.scopes.iter().any(|s| s == "owner"));
+        d.insert(crate::writes::OWNER_TOKEN.to_owned(), Value::Bool(owner));
+    }
     // 이름표는 설정에 있는 것만 남긴다. 모르는 이름표는 손님이 보낸 값이라 남기지 않는다
     if let Some(ledger) = &mut line.ledger {
         ledger.1 = app.actor(&d).ok().map(str::to_owned);

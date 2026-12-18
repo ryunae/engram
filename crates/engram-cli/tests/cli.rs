@@ -1293,6 +1293,50 @@ mod cli {
     }
 
     #[test]
+    fn test_remember() {
+        let w = W::new();
+        let made = item(9, "다크 모드 선호", json!({"tags": ["지식", "확인필요"]}));
+        let similar = json!([{"id": 4, "title": "다크모드를 좋아한다", "kind": "선호", "confirmed": true}]);
+        w.route("POST", "/remember", 201, json!({"document_id": 5, "replayed": false, "items": [made], "similar": similar}));
+        let (rc, out, _) = w.cli(&[
+            "remember",
+            "다크 모드 선호",
+            "--kind",
+            "선호",
+            "--actor",
+            "mybot",
+            "--body",
+            "어두운 화면",
+            "--source",
+            "사용자가 말함",
+            "--area",
+            "개인",
+            "--source-key",
+            "k1",
+        ]);
+        assert_eq!(rc, 0);
+        assert_eq!(
+            w.sent(),
+            json!({"actor": "mybot", "kind": "선호", "title": "다크 모드 선호", "source_key": "k1", "body": "어두운 화면",
+                   "source": "사용자가 말함", "areas": ["개인"]})
+        );
+        assert_eq!(
+            out,
+            "## 기억을 남겼어요: id 9 | 제안(사용자 확인 전)\n\
+             비슷한 기억(같은 뜻이면 고치거나, 낡았으면 engram-cli link add <새 id> <옛 id> --kind supersedes):\n\
+             - id 4 | 다크모드를 좋아한다 | 선호 | 확인됨\n"
+        );
+        let mine = item(9, "다크 모드 선호", json!({"tags": ["지식"]}));
+        w.route("POST", "/remember", 200, json!({"document_id": 5, "replayed": true, "items": [mine], "similar": []}));
+        let (_, out, _) = w.cli(&["remember", "t", "--kind", "사실", "--actor", "user"]);
+        assert!(w.sent()["source_key"].as_str().unwrap().starts_with("cli:"));
+        assert_eq!(out, "## 이미 남긴 기억이에요: id 9 | 확인됨\n");
+        let sent = w.n();
+        assert_eq!(w.cli(&["remember", "t", "--kind", "느낌", "--actor", "user"]).0, 2);
+        assert_eq!(w.n(), sent);
+    }
+
+    #[test]
     fn test_project_new() {
         let w = W::new();
         w.route("POST", "/project", 201, json!({"document_id": 3, "replayed": false, "project": engram()}));
