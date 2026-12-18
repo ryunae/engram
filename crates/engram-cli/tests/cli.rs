@@ -972,6 +972,40 @@ mod cli {
     }
 
     #[test]
+    fn test_items_filters() {
+        let w = W::new();
+        let rows = json!([{"id": 5, "title": "회의 메모", "day": "2026-12-15", "tags": ["회의", "봇"], "created_by": "botb"},
+                          {"id": 6, "title": "날짜 없는 메모", "day": null, "tags": [], "created_by": "botb"}]);
+        w.route(
+            "GET",
+            "/items?kind=log&tag=%ED%9A%8C%EC%9D%98&tag=%EB%B4%87&from=2026-12-01&to=2026-12-18&by=botb&limit=2",
+            200,
+            json!({"total": 9, "tags": [], "items": rows}),
+        );
+        let want = "## 항목 9개 중 앞 2개\n- 2026-12-15 | 회의 메모 | 회의, 봇 | botb | id 5\n- 날짜 없음 | 날짜 없는 메모 | botb | id 6\n";
+        let args = [
+            "items",
+            "--kind",
+            "log",
+            "--tag",
+            "회의",
+            "--tag",
+            "봇",
+            "--from",
+            "2026-12-01",
+            "--to",
+            "2026-12-18",
+            "--by",
+            "botb",
+            "--limit",
+            "2",
+        ];
+        assert_eq!(w.cli(&args), (0, want.to_owned(), String::new()));
+        w.route("GET", "/items?kind=note", 200, json!({"total": 0, "tags": [], "items": []}));
+        assert_eq!(w.cli(&["items"]), (0, "## 맞는 항목 없음\n".to_owned(), String::new()));
+    }
+
+    #[test]
     fn test_agenda_and_todos() {
         let w = W::new();
         let week = json!({"from": "2026-12-14", "to": "2026-12-20", "today": "2026-12-16",

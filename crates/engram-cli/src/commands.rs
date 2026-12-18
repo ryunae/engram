@@ -51,6 +51,7 @@ const TOP: &[&str] = &[
     "find",
     "find-eval",
     "search",
+    "items",
     "get",
     "status",
     "agenda",
@@ -345,6 +346,17 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             vec![Arg::pos("file").help(r#"JSON 목록 [{"q": "질의", "want": [기대 항목 id, …]}, …]"#)],
         ),
         "search" => ("봇의 항목 검색. 경로는 돌려주지 않는다", vec![Arg::pos("q"), area_only()]),
+        "items" => (
+            "노트·작업일지 목록. 태그, 기간, 남긴 이름표로 거른다",
+            vec![
+                Arg::opt("--kind").choices(&["note", "log"]).help("없으면 note"),
+                Arg::opt("--tag").append().default(Value::List(vec![])).help("이 태그를 모두 가진 것. 여러 번 써도 된다"),
+                Arg::opt("--from").help("YYYY-MM-DD, 그날부터"),
+                Arg::opt("--to").help("YYYY-MM-DD, 그날까지"),
+                Arg::opt("--by").help("남긴 이름표(예: claude-code)"),
+                Arg::opt("--limit").conv(int).help("기본 50, 많아야 200"),
+            ],
+        ),
         "get" => (
             "항목 하나의 지금 상태와 본문. 긴 본문은 쪽으로 나뉘고 --part 로 연다",
             vec![id(), Arg::opt("--part").conv(int).help("긴 본문의 쪽(1부터), 없으면 1")],
@@ -1004,6 +1016,18 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
                 q.push(("area".to_owned(), value_of(a, "area")));
             }
             get(format!("/find?{}", urlencode(&q)))
+        }
+        "items" => {
+            let mut q = vec![("kind".to_owned(), if a.on("kind") { value_of(a, "kind") } else { "note".to_owned() })];
+            if let Value::List(tags) = a.get("tag") {
+                q.extend(tags.iter().map(|t| ("tag".to_owned(), str_of(t))));
+            }
+            for k in ["from", "to", "by", "limit"] {
+                if a.on(k) {
+                    q.push((k.to_owned(), value_of(a, k)));
+                }
+            }
+            get(format!("/items?{}", urlencode(&q)))
         }
         "find-eval" => Steps::Eval(str_of(a.get("file"))),
         "get" => {
