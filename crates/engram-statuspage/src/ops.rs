@@ -57,6 +57,38 @@ pub fn find_alarm(d: &Value) -> Option<String> {
     let p95 = num(last, "p95")?;
     (mid > 0 && p95 > mid * FIND_RISE).then(|| format!("찾기가 느려짐(p95 {p95}ms, 평소 {mid}ms)"))
 }
+/// 봇 기억 띠(`/brief/reads`)도 이 시간에 한 번만 API 에 묻는다.
+const BRIEF_CACHE: Duration = Duration::from_secs(600);
+/// 시작 안내 파일(`engram-dump.sh` 가 하루 한 번 쓰는 `ENGRAM_BRIEF_FILE`)이 이보다 오래 안 바뀌면 띄운다.
+/// 쓸 때마다 고치는 `state/last-brief.txt` 의 고친 시각으로 본다. 그 파일이 없으면(내보내기를 안 켠 맥) 적지 않는다.
+const BRIEF_FILE_STALE: Duration = Duration::from_secs(2 * 86_400);
+
+/// `ops.brief_seen` 답으로 본 봇 기억 띠: 토큰 있는 봇이 7일 넘게 brief 안 읽음, 7일 넘은 확인 안 된 제안, 규칙 노트 없음.
+pub fn brief_alarms(d: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(Value::List(stale)) = get(d, "stale")
+        && !stale.is_empty()
+    {
+        let names: Vec<String> = stale.iter().map(str_of).collect();
+        out.push(format!("시작 안내를 7일 넘게 안 읽은 봇 {}", names.join(", ")));
+    }
+    if let Ok(Value::Int(n)) = get(d, "old_proposals")
+        && n.parse::<i64>().is_ok_and(|n| n > 0)
+    {
+        out.push(format!("7일 넘게 확인 안 된 기억 제안 {n}개"));
+    }
+    if matches!(get(d, "rules"), Ok(Value::Bool(false))) {
+        out.push("규칙 노트 없음".to_owned());
+    }
+    out
+}
+
+/// 시작 안내 파일이 `BRIEF_FILE_STALE` 넘게 안 바뀌었으면 띠 글. 내보내기 실패 자체는 `brief-export` 장애가 따로 알린다(이것은 아예 안 돈 때).
+pub fn brief_file_alarm(sd: &Path) -> Option<&'static str> {
+    let modified = fs::metadata(sd.join("last-brief.txt")).and_then(|m| m.modified()).ok()?;
+    (modified.elapsed().ok()? > BRIEF_FILE_STALE).then_some("시작 안내 파일이 이틀 넘게 안 바뀜")
+}
+
 /// 완전 삭제 스위치는 닫으면 띠에서 곧 빠져야 해서 짧게 기억한다.
 const PURGE_CACHE: Duration = Duration::from_secs(60);
 /// 완전 삭제 스위치가 열려 있으면 연 지 몇 초인지, 닫혔으면 빈 줄.
@@ -149,6 +181,8 @@ pub struct Ops {
     tokens: Mutex<Option<(Instant, Vec<Soon>)>>,
     /// 찾기 시간 띠를 마지막으로 본 때와 값.
     find: Mutex<Option<(Instant, Option<String>)>>,
+    /// 봇 기억 띠를 마지막으로 본 때와 값.
+    brief: Mutex<Option<(Instant, Vec<String>)>>,
     /// 완전 삭제 스위치를 마지막으로 읽은 때와 연 지 몇 초인지.
     purge: Mutex<Option<(Instant, Option<i64>)>>,
 }
@@ -210,6 +244,7 @@ impl Ops {
                 running: AtomicBool::new(false),
                 tokens: Mutex::new(None),
                 find: Mutex::new(None),
+                brief: Mutex::new(None),
                 purge: Mutex::new(None),
                 cfg: cfg.clone(),
             }))
@@ -298,6 +333,19 @@ impl Ops {
             return got.clone();
         }
         let got = self.call("GET", "/timings?days=8", None).ok().and_then(|d| find_alarm(&d));
+        *slot = Some((Instant::now(), got.clone()));
+        got
+    }
+
+    /// 봇 기억 띠. API 가 답하지 않으면(옛 실행 파일 포함) 띄우지 않는다.
+    fn brief_seen(&self) -> Vec<String> {
+        let mut slot = self.brief.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, got)) = slot.as_ref()
+            && at.elapsed() < BRIEF_CACHE
+        {
+            return got.clone();
+        }
+        let got = self.call("GET", "/brief/reads", None).map(|d| brief_alarms(&d)).unwrap_or_default();
         *slot = Some((Instant::now(), got.clone()));
         got
     }
@@ -439,6 +487,10 @@ impl Ops {
         if let Some(why) = self.find_slow() {
             out.push(why);
         }
+        out.extend(self.brief_seen());
+        if let Some(why) = brief_file_alarm(&sd) {
+            out.push(why.to_owned());
+        }
         if let Some(why) = purge_alarm(self.purge_open_secs()) {
             out.push(why);
         }
@@ -506,6 +558,27 @@ mod tests {
         assert_eq!(purge_alarm(Some(5)).as_deref(), Some("완전 삭제 스위치 열림 1분째"));
         assert_eq!(purge_alarm(Some(2_400)).as_deref(), Some("완전 삭제 스위치 열림 40분째"));
         assert_eq!(purge_alarm(Some(3 * 86_400)).as_deref(), Some("완전 삭제 스위치 열림 3일째"));
+    }
+
+    /// 봇 기억 띠 셋(`/brief/reads`)과 시작 안내 파일 띠. 다 괜찮으면 줄이 없다.
+    #[test]
+    fn brief_alarms_say_stale_bots_old_proposals_and_missing_rules() {
+        let d = |v: engram_testkit::Value| json::loads(&v.to_string()).unwrap();
+        assert_eq!(
+            brief_alarms(&d(json!({"rows": [], "stale": ["abot", "bbot"], "old_proposals": 3, "rules": false}))),
+            ["시작 안내를 7일 넘게 안 읽은 봇 abot, bbot", "7일 넘게 확인 안 된 기억 제안 3개", "규칙 노트 없음"]
+        );
+        assert!(brief_alarms(&d(json!({"rows": [], "stale": [], "old_proposals": 0, "rules": true}))).is_empty());
+        assert!(brief_alarms(&Value::Null).is_empty(), "옛 API 답(없음)은 띄우지 않는다");
+
+        let dir = std::env::temp_dir().join(format!("brief-file-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(brief_file_alarm(&dir), None, "내보내기를 안 켠 맥");
+        let f = fs::File::create(dir.join("last-brief.txt")).unwrap();
+        assert_eq!(brief_file_alarm(&dir), None);
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(49 * 3600)).unwrap();
+        assert_eq!(brief_file_alarm(&dir), Some("시작 안내 파일이 이틀 넘게 안 바뀜"));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

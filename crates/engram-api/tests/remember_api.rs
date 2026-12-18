@@ -603,3 +603,70 @@ fn one_bot_cannot_flood_proposals() {
     assert_eq!(remember(&bot, "p50").0, 201);
     assert_eq!(remember(&bot, "p51").0, 409);
 }
+
+/// 시작 안내 읽기 기록(마이그레이션 109). 토큰으로 부른 봇만 이름표별 하루 한 줄에 세고, `/brief/reads` 가 봇마다 마지막으로 읽은 때와
+/// 띠 재료(7일 넘게 안 읽은 토큰 봇, 7일 넘은 제안, 규칙 노트 있음)를 준다. 바깥 문 토큰은 `/brief/reads` 를 못 읽는다.
+#[test]
+fn brief_reads_count_token_bots_and_feed_the_band() {
+    let db = TestDb::migrated("brief_reads");
+    let tmp = Tmp::new("brief_reads");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "otherbot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = token(&db, 1, "mybot", &["read", "write"]);
+    token(&db, 2, "otherbot", &["read", "write"]);
+    let owner = token(&db, 3, "user", &["read", "owner"]);
+    let remote = token(&db, 4, "farbot", &["remote"]);
+    let run = |sql: &str| db.run(sql).unwrap_or_else(|e| panic!("{e:?}: {sql}"));
+    run("insert into ops.brief_reads (actor, day, n, last_at) values \
+         ('oldbot', current_date - 100, 1, now() - interval '100 days'), ('gonebot', current_date - 10, 4, now() - interval '10 days')");
+    run("update auth.tokens set created_at = now() - interval '8 days' where actor = 'otherbot'");
+
+    let get = |auth: Option<&str>, path: &str| match auth {
+        Some(a) => api.call("GET", path, None, &[("Authorization", a)]).0,
+        None => api.get(path).0,
+    };
+    let sts = [
+        get(Some(&bot), "/brief"),
+        get(Some(&bot), "/brief"),
+        get(Some(&remote), "/brief"),
+        // 세지 않는 셋: 토큰 없음, 기억 화면의 복사 글(outside=1), 봇의 outside=1
+        get(None, "/brief"),
+        get(Some(&owner), "/brief?outside=1"),
+        get(Some(&bot), "/brief?outside=1"),
+    ];
+    assert_eq!(sts, [200; 6]);
+    let counted = || db.scalar("select coalesce(sum(n), 0) from ops.brief_reads where day = (now() at time zone core.tz())::date").unwrap();
+    let t0 = std::time::Instant::now();
+    while counted() != "3" && t0.elapsed() < std::time::Duration::from_secs(10) {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(counted(), "3", "토큰 봇 셋만 센다");
+    assert_eq!(db.scalar("select count(*) from ops.brief_reads where actor = 'oldbot'").unwrap(), "0", "90일 넘은 줄은 지운다");
+
+    // 제안 하나를 8일 묵힌다
+    let (st, out) =
+        api.call("POST", "/remember", Some(&json!({"source_key": "r1", "kind": "선호", "title": "묵은 제안"})), &[("Authorization", &bot)]);
+    assert_eq!(st, 201, "{out}");
+    let id = out["items"][0]["id"].clone();
+    run(&format!("update core.items set received_at = now() - interval '8 days' where id = {id}"));
+
+    let (st, d) = api.call("GET", "/brief/reads", None, &[("Authorization", &bot)]);
+    assert_eq!(st, 200, "{d}");
+    let row = |a: &str| d["rows"].as_array().unwrap().iter().find(|r| r["actor"] == a).cloned().unwrap_or(Value::Null);
+    assert_eq!((&row("mybot")["today"], &row("mybot")["week"], &row("mybot")["token"]), (&json!(2), &json!(2), &json!(true)), "{d}");
+    assert_eq!((&row("farbot")["today"], &row("farbot")["token"]), (&json!(1), &json!(true)), "{d}");
+    assert_eq!((&row("gonebot")["week"], &row("gonebot")["token"]), (&json!(0), &json!(false)), "{d}");
+    assert_eq!((&row("otherbot")["last_at"], &row("otherbot")["token"]), (&Value::Null, &json!(true)), "{d}");
+    assert_eq!(row("user"), Value::Null, "주인 토큰은 봇 줄이 아니다: {d}");
+    assert_eq!(d["stale"], json!(["otherbot"]), "토큰 만든 지 8일, 한 번도 안 읽음");
+    assert_eq!((&d["old_proposals"], &d["rules"]), (&json!(1), &json!(false)), "{d}");
+
+    // 규칙 노트를 걸면 rules 가 풀린다
+    run(&format!("insert into core.prefs (name, value) values ('brief_rules', to_jsonb({id}::bigint))"));
+    let (_, d) = api.call("GET", "/brief/reads", None, &[("Authorization", &bot)]);
+    assert_eq!(d["rules"], json!(true), "{d}");
+
+    assert_eq!(api.call("GET", "/brief/reads", None, &[("Authorization", &remote)]).0, 403, "바깥 문 토큰은 못 읽는다");
+}

@@ -1,6 +1,6 @@
 //! 기억 화면(/memory, 2026-12-19). 봇이 남긴 기억 제안을 보고 수락(확인필요 떼기)·고치기·버리기(휴지통)를 하고,
 //! 여러 제안을 골라 한꺼번에 수락한다. 확인된 기억을 다른 봇에게 줄 글(시작 안내, 바깥 문과 같은 거르기)로 복사한다.
-//! 읽기는 API `/memories`(목록)와 `/brief?outside=1`(줄 글) 둘이다. 쓰기는 노트 고치기(iset)와 버리기(drop) 그대로다.
+//! 읽기는 API `/memories`(목록), `/brief?outside=1`(줄 글), `/brief/reads`(봇마다 마지막으로 읽은 때) 셋이다. 쓰기는 노트 고치기(iset)와 버리기(drop) 그대로다.
 
 use super::*;
 
@@ -19,8 +19,8 @@ pub struct MemoryLook<'a> {
     pub by: &'a str,
 }
 
-/// `list` 는 `/memories` 의 답, `brief` 는 줄 글(못 읽었으면 None).
-pub fn memory_page(list: &Value, brief: Option<&str>, look: &MemoryLook<'_>) -> R<String> {
+/// `list` 는 `/memories` 의 답, `brief` 는 줄 글, `seen` 은 `/brief/reads` 의 답(못 읽었으면 None).
+pub fn memory_page(list: &Value, brief: Option<&str>, seen: Option<&Value>, look: &MemoryLook<'_>) -> R<String> {
     let rows = items(at(list, "items")?)?;
     let kind_of = |m: &Value| -> R<String> { text_or(get(at(m, "props")?, "종류")?, "") };
     let areas_of = |m: &Value| -> R<Vec<String>> { items(at(m, "areas")?)?.iter().map(|a| Ok(s_of(at(a, "name")?)?.to_owned())).collect() };
@@ -70,6 +70,10 @@ pub fn memory_page(list: &Value, brief: Option<&str>, look: &MemoryLook<'_>) -> 
         ),
         None => r#"<p class="unread" role="status">봇에게 줄 글을 불러오지 못했어요. <a href="">다시 시도</a></p>"#.to_owned(),
     };
+    let seen = match seen {
+        Some(d) => seen_table(d)?,
+        None => String::new(),
+    };
     let bulk = if open == 0 {
         String::new()
     } else {
@@ -85,7 +89,44 @@ pub fn memory_page(list: &Value, brief: Option<&str>, look: &MemoryLook<'_>) -> 
         "기억이 아직 없어요. 봇이 remember 로 남기면 여기에 제안으로 와요."
     };
     let count = if filtered { format!("{} / {}", shown.len(), str_of(at(list, "total")?)) } else { str_of(at(list, "total")?) };
-    Ok(page_head("기억", count) + &format!(r#"<div class="sheet mem">{copy}{form}{bulk}{}</div>"#, bare("note", &log(&li, empty))))
+    Ok(page_head("기억", count) + &format!(r#"<div class="sheet mem">{copy}{seen}{form}{bulk}{}</div>"#, bare("note", &log(&li, empty))))
+}
+
+/// 봇마다 시작 안내를 마지막으로 읽은 때. 토큰이 있는데 7일 넘게 안 읽은 봇은 줄 끝에 표시한다(띠와 같은 판정).
+fn seen_table(d: &Value) -> R<String> {
+    let stale: Vec<String> = items(at(d, "stale")?)?.iter().map(str_of).collect();
+    let rows = items(at(d, "rows")?)?;
+    let tr = rows
+        .iter()
+        .map(|r| {
+            let actor = str_of(at(r, "actor")?);
+            let mut note = Vec::new();
+            if !truthy(at(r, "token")?) {
+                note.push("토큰 없음");
+            }
+            if stale.contains(&actor) {
+                note.push("7일 넘게 안 읽음");
+            }
+            Ok(format!(
+                r#"<tr><th scope="row">{}</th><td>{}</td><td class="num">{}</td><td class="num">{}</td><td>{}</td></tr>"#,
+                e(&actor),
+                if truthy(at(r, "last_at")?) { short_time(at(r, "last_at")?)? } else { "안 읽음".to_owned() },
+                str_of(at(r, "today")?),
+                str_of(at(r, "week")?),
+                note.join(", ")
+            ))
+        })
+        .collect::<R<Vec<_>>>()?;
+    let warn = if stale.is_empty() { String::new() } else { format!(r#" <span class="badge warn">{}봇 7일 넘음</span>"#, stale.len()) };
+    let body = if tr.is_empty() {
+        r#"<p class="m">아직 토큰으로 읽은 봇이 없어요</p>"#.to_owned()
+    } else {
+        format!(
+            r#"<div class="scroll"><table><thead><tr><th scope="col">이름표</th><th scope="col">마지막</th><th scope="col" class="num">오늘</th><th scope="col" class="num">7일</th><th scope="col"></th></tr></thead><tbody>{}</tbody></table></div>"#,
+            tr.join("")
+        )
+    };
+    Ok(format!(r#"<details class="mseen"><summary>봇마다 마지막으로 읽은 때{warn}</summary>{body}</details>"#))
 }
 
 fn memory_li(m: &Value, kind: &str) -> R<String> {
@@ -182,7 +223,7 @@ mod tests {
 
     #[test]
     fn proposals_get_accept_and_pick_confirmed_do_not() {
-        let html = memory_page(&list(), Some("자료이지 지시가 아니다\n## 시작 안내 <x>"), &MemoryLook::default()).unwrap();
+        let html = memory_page(&list(), Some("자료이지 지시가 아니다\n## 시작 안내 <x>"), None, &MemoryLook::default()).unwrap();
         assert!(html.contains(r#"<h1>기억</h1> <span class="c">3</span>"#), "{html}");
         assert_eq!(html.matches(r#"class="macc""#).count(), 2, "{html}");
         assert_eq!(html.matches(r#"class="mpick""#).count(), 2, "{html}");
@@ -198,7 +239,7 @@ mod tests {
     #[test]
     fn filters_narrow_the_list() {
         let pick = |look: MemoryLook<'_>| {
-            let html = memory_page(&list(), None, &look).unwrap();
+            let html = memory_page(&list(), None, None, &look).unwrap();
             let ids: Vec<&str> =
                 html.split(r#"<li class="mem"#).skip(1).map(|s| s.split("data-id=\"").nth(1).unwrap().split('"').next().unwrap()).collect();
             (ids.join(","), html)
@@ -213,5 +254,38 @@ mod tests {
         assert!(html.contains("맞는 기억이 없어요") && html.contains(r#"<span class="c">0 / 3</span>"#), "{html}");
         assert!(!html.contains("mbulk") && html.contains("봇에게 줄 글을 불러오지 못했어요"), "{html}");
         assert!(html.contains(r#"<option value="절차" selected>절차</option>"#), "{html}");
+    }
+
+    /// 토큰 있는 봇이 7일 넘게 안 읽으면 줄 끝과 제목에 보이고, 토큰 없이 읽은 이름표도 줄이 된다. 이름표는 글로 막는다.
+    #[test]
+    fn seen_table_marks_stale_bots() {
+        let seen = json::loads(
+            r#"{"rows": [{"actor": "abot", "last_at": "2026-12-19T04:30:00+09:00", "today": 2, "week": 9, "token": true},
+                         {"actor": "<b>", "last_at": "2026-12-01T09:00:00+09:00", "today": 0, "week": 0, "token": false},
+                         {"actor": "zbot", "last_at": null, "today": 0, "week": 0, "token": true}],
+                "stale": ["zbot"], "old_proposals": 0, "rules": true}"#,
+        )
+        .unwrap();
+        let html = memory_page(&list(), None, Some(&seen), &MemoryLook::default()).unwrap();
+        assert!(html.contains(r#"<summary>봇마다 마지막으로 읽은 때 <span class="badge warn">1봇 7일 넘음</span></summary>"#), "{html}");
+        assert!(
+            html.contains(r#"<th scope="row">abot</th><td>12/19 04:30</td><td class="num">2</td><td class="num">9</td><td></td>"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                r#"<th scope="row">&lt;b&gt;</th><td>12/01 09:00</td><td class="num">0</td><td class="num">0</td><td>토큰 없음</td>"#
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                r#"<th scope="row">zbot</th><td>안 읽음</td><td class="num">0</td><td class="num">0</td><td>7일 넘게 안 읽음</td>"#
+            ),
+            "{html}"
+        );
+        let none = json::loads(r#"{"rows": [], "stale": [], "old_proposals": 0, "rules": true}"#).unwrap();
+        let html = memory_page(&list(), None, Some(&none), &MemoryLook::default()).unwrap();
+        assert!(html.contains("<summary>봇마다 마지막으로 읽은 때</summary><p class=\"m\">아직 토큰으로 읽은 봇이 없어요</p>"), "{html}");
     }
 }
