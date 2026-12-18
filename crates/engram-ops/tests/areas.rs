@@ -616,6 +616,26 @@ fn test_area_labels(c: &Core, ck: &mut Checks) {
     ck.check_d("가린 영역과 그 자식은 이름표에서 빠진다", got == want_hidden, format!("{got:?}"));
 }
 
+fn test_archived_area_is_not_a_name(c: &Core, ck: &mut Checks) {
+    let shelved = pj(c, "보관 영역", "area", json!({"status": "보관"}));
+    let open = pj(c, "보관 영역 아님", "area", json!({}));
+    let shelved_pj = pj(c, "보관 프로젝트 이름", "project", json!({"status": "보관"}));
+    let call = |f: &str, q: &str| c.call(&format!("select core.{f}({}{})", lit_str(q), if f == "area_pick" { ", '{}'" } else { "" }));
+    let bad = reject(c.capture(&json!([{"kind": "task", "title": "x", "areas": ["보관 영역"]}]), &key(), O));
+    ck.check("보관한 영역 이름으로 붙이면 unknown_area 다", bad.as_deref() == Some("unknown_area"));
+    for f in ["resolve_area", "area_pick"] {
+        let got = call(f, "보관 영역");
+        ck.check_d(
+            format!("{f}: 보관한 영역은 풀리지 않고 후보에도 없다"),
+            got.get("id").is_none() && ids(&got["candidates"]) == [id(&open)],
+            format!("{got}"),
+        );
+        ck.check(format!("{f}: 보관 안 한 영역은 그대로 풀린다"), call(f, "보관 영역 아님")["id"] == open["id"]);
+    }
+    ck.check("area_pick: 보관한 영역의 번호도 풀리지 않는다", call("area_pick", &shelved["id"].to_string()).get("id").is_none());
+    ck.check("보관한 프로젝트 이름 풀기는 그대로다", call("resolve_project", "보관 프로젝트 이름")["id"] == shelved_pj["id"]);
+}
+
 type T = fn(&Core, &mut Checks);
 
 #[test]
@@ -624,6 +644,7 @@ fn areas() {
         ("test_link_only_points_at_an_area", test_link_only_points_at_an_area),
         ("test_capture_carries_areas", test_capture_carries_areas),
         ("test_unknown_area_leaves_nothing", test_unknown_area_leaves_nothing),
+        ("test_archived_area_is_not_a_name", test_archived_area_is_not_a_name),
         ("test_area_in_project_slot_becomes_a_link", test_area_in_project_slot_becomes_a_link),
         ("test_update_keeps_the_project", test_update_keeps_the_project),
         ("test_replay_of_an_area_update", test_replay_of_an_area_update),
