@@ -324,6 +324,8 @@ pub fn log(path: &Path) -> String {
 /// 적어 두지 않은 틀이 있으면 `None`(없는 길)이다. 다른 길도 `None` 이다.
 pub fn combined_projects(path: &str, look: impl Fn(&str) -> Option<(u16, Value)>) -> Option<(u16, Value)> {
     let rest = path.strip_prefix("/projects?subkinds=")?;
+    // 영역 이름표(`labels=1`, 저장소 탭)는 줄마다 적어 둔 area_path 를 그대로 돌려준다
+    let rest = rest.strip_suffix("&labels=1").unwrap_or(rest);
     let (kinds, all) = match rest.split_once('&') {
         Some((kinds, "all=1")) => (kinds, true),
         Some(_) => return None,

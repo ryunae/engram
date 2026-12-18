@@ -522,6 +522,11 @@ fn test_project_new_and_set_ops() {
         json!(["POST", "/project", {"actor": "user", "source_key": format!("dashboard:{RID}"), "name": "새 일감", "subkind": "client"}])
     );
     assert_eq!(e.api(json!({"op": "pnew", "request_id": RID, "pname": "기본은 프로젝트"}), "user")[2]["subkind"], json!("project"));
+    // 영역 탭 만들기 줄의 큰 영역 고르기: 고른 영역이 parent 로 간다
+    assert_eq!(
+        e.api(json!({"op": "pnew", "request_id": RID, "pname": "가족", "subkind": "area", "parent": 40}), "user")[2],
+        json!({"actor": "user", "source_key": format!("dashboard:{RID}"), "name": "가족", "subkind": "area", "parent": 40})
+    );
     // /write 의 「원고 만들기」는 틀을 함께 보낸다. 틀이 없으면 type 칸을 보내지 않는다(위)
     assert_eq!(
         e.api(json!({"op": "pnew", "request_id": RID, "pname": "겨울 소설", "subkind": "project", "type": "원고"}), "user")[2],
@@ -809,6 +814,13 @@ fn test_canvas_ops() {
     assert_eq!(e.answer(json!({"op": "link", "from": 7, "to": 8}), json!({"id": 5})), json!({"ok": true, "link": 5}));
     assert_eq!(e.answer(json!({"op": "unlink", "link": 3}), json!({"id": 3})), json!({"ok": true}));
     assert_eq!(e.answer(json!({"op": "adopt", "id": 7, "parent": 9}), json!({"link": 5})), json!({"ok": true, "link": 5}));
+    // 작은 영역 페이지의 「큰 영역 없음」: 빈 부모는 떼기만 한다(API 가 link null 로 답한다). 부모 칸이 아예 없으면 거절한다(test_canvas_refusals)
+    assert_eq!(
+        e.api(json!({"op": "adopt", "id": 7, "parent": null}), "other"),
+        json!(["POST", "/parent", {"actor": "other", "id": 7, "parent": null}])
+    );
+    assert_eq!(e.answer(json!({"op": "adopt", "id": 7, "parent": null}), json!({"link": null})), json!({"ok": true, "link": null}));
+    e.refused("edits.parse", json!({"op": "adopt", "id": 7, "parent": "x"}), "bad_request", Some("parent"));
 }
 
 #[test]

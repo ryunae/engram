@@ -23,7 +23,11 @@ AS $function$
      where d.said_by is distinct from 'bot'
      group by t.pid),
   listed as (
-    select c.*, l.last_at
+    select c.*, l.last_at,
+           -- 영역 줄의 큰 영역(영역 탭 들여쓰기, 칩의 「큰 › 작은」). 영역이 아닌 줄에는 칸을 싣지 않는다(grouped)
+           case when c.subkind = 'area' then
+             (select b.id from core.links x join core.items b on b.id = x.to_id and b.subkind = 'area'
+               where x.from_id = c.id and x.kind = 'parent') end as parent_id
       from (select p.id, p.title as name, i.subkind, i.type, i.props, p.status, core.stage_of(i.type, p.status) as stage, p.day as due,
                    count(t.id) filter (where t.status = 'todo') as todo,
                    count(t.id) filter (where t.status = 'blocked') as blocked,
@@ -36,7 +40,7 @@ AS $function$
              group by p.id, p.title, i.subkind, i.type, i.props, p.status, p.day) c
       left join last l on l.pid = c.id),
   grouped as (
-    select r.subkind, jsonb_agg(to_jsonb(r) order by r.name, r.id) as rows
+    select r.subkind, jsonb_agg(to_jsonb(r) - case when r.subkind = 'area' then '' else 'parent_id' end order by r.name, r.id) as rows
       from listed r
      where p_all or r.stage in ('계획중', '진행중')
      group by r.subkind)

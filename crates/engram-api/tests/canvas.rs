@@ -381,6 +381,15 @@ fn test_adopt(c: &mut Checks, b: &B) {
         b.adopt(p, 99999999, "user").0 == 400 && b.parents(p) == json!([{"to_id": two}]),
         b.parents(p),
     );
+    // 작은 영역 페이지의 「큰 영역 없음」(PR 5): 빈 부모는 떼기만 하고 link 는 null 이다. 묶음이 없을 때도 된다
+    let free = |child: i64| b.api.post("/parent", &json!({"actor": "user", "id": child, "parent": null}));
+    let (s3, got3) = free(p);
+    let (s4, got4) = free(p);
+    c.check_d(
+        "BV51 빈 부모는 떼기만 한다",
+        s3 == 200 && got3 == json!({"link": null}) && b.parents(p) == json!([]) && s4 == 200 && got4 == json!({"link": null}),
+        format!("{s3} {got3} {s4} {got4} {}", b.parents(p)),
+    );
 }
 
 /// 화이트보드 판 자료: 저장소 하위는 빠지고, 끝낸 시각·줄 활동·연결 props 가 온다.

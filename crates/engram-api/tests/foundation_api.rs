@@ -366,6 +366,33 @@ fn foundation_api() {
         same == [true, true] && bad == [400; 3],
         format!("{same:?} {bad:?}"),
     );
+    // 저장소 탭(PR 5): labels=1 이면 줄마다 영역 이름표(area_path, 「큰 › 작은」). 묻지 않으면 칸이 없다
+    let made = |key: &str, name: &str, kw: Value| {
+        api.post("/project", &with(&json!({"actor": "user", "source_key": key, "name": name, "subkind": "area"}), kw)).1["project"]["id"]
+            .clone()
+    };
+    let big = made("n3c-big", "이름표 큰", json!({}));
+    let small = made("n3c-small", "이름표 작은", json!({"parent": big}));
+    let repo = made("n3c-repo", "이름표 저장소", json!({"subkind": "repo"}));
+    let tied = api.post("/link", &json!({"actor": "user", "from": repo, "to": small, "kind": "area"})).0;
+    let row = |path: &str, k: &str| {
+        let got = api.get(path).1;
+        let list = if k.is_empty() { got } else { got[k].clone() };
+        list.as_array().and_then(|l| l.iter().find(|r| r["id"] == repo).cloned()).unwrap_or_default()
+    };
+    let (many, one, plain) = (
+        row("/projects?subkinds=project,repo,area&labels=1", "repo"),
+        row("/projects?subkind=repo&labels=1", ""),
+        row("/projects?subkinds=project,repo,area", "repo"),
+    );
+    c.check_d(
+        "N3c labels=1 이면 저장소 줄에 「큰 › 작은」 영역 이름표, 안 물으면 칸이 없다",
+        tied == 200
+            && many["area_path"] == "이름표 큰 › 이름표 작은"
+            && one["area_path"] == many["area_path"]
+            && plain.get("area_path").is_none(),
+        format!("{tied} {many} {one} {plain}"),
+    );
     let (st, pn) = api.get(&format!("/project?name={}", q("(없음)")));
     let (_, pg) = api.get(&format!("/project?id={engram}"));
     let want_keys: BTreeSet<String> =

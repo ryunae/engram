@@ -768,14 +768,57 @@ impl App {
                 let rows = at(&got, k)?.clone();
                 out.insert(k.into(), self.shaped(k, rows).await?);
             }
-            return Ok(Value::Dict(out));
+            return self.labeled(q, Value::Dict(out)).await;
         }
         let subkind = first(q, "subkind").unwrap_or("project");
         if !SUBKINDS.contains(&subkind) {
             return Err(bad("subkind 는 project, area, client, repo, person, place, all 은 0 또는 1"));
         }
         let rows = self.sj(&format!("select core.project_list({}, {})", lit_str(subkind), lit_bool(every))).await?;
-        self.shaped(subkind, rows).await
+        let rows = self.shaped(subkind, rows).await?;
+        self.labeled(q, rows).await
+    }
+
+    /// `labels=1` 이면 줄마다 영역 이름표(`area_path`, 「큰 › 작은」)를 단다. 분류의 저장소 탭만 묻는다.
+    /// 대시보드처럼 묻지 않는 곳은 질의가 늘지 않는다. `/projects` 는 remote 에 안 열리니 가릴 태그는 없다.
+    async fn labeled(&self, q: &Q, mut got: Value) -> R {
+        if first(q, "labels") != Some("1") {
+            return Ok(got);
+        }
+        let lists: Vec<&mut Vec<Value>> = match &mut got {
+            Value::List(l) => vec![l],
+            Value::Dict(d) => d.values_mut().filter_map(|v| if let Value::List(l) = v { Some(l) } else { None }).collect(),
+            _ => Vec::new(),
+        };
+        let mut ids = Vec::new();
+        for l in &lists {
+            for r in l.iter() {
+                if let Ok(id) = i128_of(at(r, "id")?) {
+                    ids.push(id.to_string());
+                }
+            }
+        }
+        if ids.is_empty() {
+            return Ok(got);
+        }
+        let found = self
+            .sj(&format!(
+                "select coalesce(jsonb_object_agg(id, area_path), '{{}}') from core.area_labels(array[{}]::bigint[], '{{}}')",
+                ids.join(", ")
+            ))
+            .await?;
+        for l in lists {
+            for r in l.iter_mut() {
+                let label = match at(r, "id") {
+                    Ok(id) if !matches!(id, Value::Null) => dict_of(&found)?.get(&i128_of(id)?.to_string()).cloned(),
+                    _ => None,
+                };
+                if let Value::Dict(d) = r {
+                    d.insert("area_path".into(), label.unwrap_or(Value::Null));
+                }
+            }
+        }
+        Ok(got)
     }
 
     /// 프로젝트 목록 한 틀을 이름 차례로 놓고, 틀 project 면 맨 뒤에 「프로젝트 없음」 줄을 단다.

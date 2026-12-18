@@ -62,8 +62,12 @@ pub(super) fn project_new(e: &Edit, owner: &str) -> R<Api> {
         ("name", entry(&e.changes, "pname")?.clone()),
         ("subkind", e.changes.get("subkind").cloned().unwrap_or(Value::str("project"))),
     ]);
-    if let (Value::Dict(d), Some(t)) = (&mut body, e.changes.get("type")) {
-        d.insert("type".to_owned(), t.clone());
+    if let Value::Dict(d) = &mut body {
+        for k in ["type", "parent"] {
+            if let Some(v) = e.changes.get(k) {
+                d.insert(k.to_owned(), v.clone());
+            }
+        }
     }
     Ok(("POST", "/project", body))
 }

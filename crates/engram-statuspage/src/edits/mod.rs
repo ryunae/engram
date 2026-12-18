@@ -291,7 +291,14 @@ pub static OPS: &[Op] = &[
         ..BASE
     },
     // 프로젝트 만들기와 프로젝트 페이지의 「고치기」
-    Op { name: "pnew", needs: &["request_id", "pname"], may: &["subkind", "type"], call: project_new, answer: project_answer, ..BASE },
+    Op {
+        name: "pnew",
+        needs: &["request_id", "pname"],
+        may: &["subkind", "type", "parent"],
+        call: project_new,
+        answer: project_answer,
+        ..BASE
+    },
     Op {
         name: "pset",
         needs: &["id", "version"],
@@ -336,6 +343,7 @@ pub static OPS: &[Op] = &[
     Op { name: "unlink", needs: &["link"], call: unlink, answer: plain_answer, ..BASE },
     // 사람, 장소 칸(088). 할 일, 일정, 노트에서 사람이나 장소로 잇는다. 떼기는 unlink 다
     Op { name: "with", needs: &["from", "to"], call: with_link, answer: link_answer, ..BASE },
+    // parent 가 null 이면 떼기만 한다(작은 영역 페이지의 「큰 영역 없음」)
     Op { name: "adopt", needs: &["id", "parent"], call: adopt, answer: link_answer, kinds: &["project"], ..BASE },
     Op { name: "spot", needs: &["id", "spots", "drop"], call: save_spot, answer: plain_answer, kinds: &["project"], ..BASE },
     // 메뉴와 일간 카드를 끌어서 정한 순서
@@ -410,7 +418,8 @@ pub fn parse(raw: &Value) -> Result<Edit, Refused> {
     let mut clean = Changes::new();
     for k in op.needs.iter().chain(op.may) {
         if let Some(v) = raw.get(*k) {
-            if matches!(v, Value::Null) && op.needs.contains(k) {
+            // adopt 의 parent 만 null 을 받는다(떼기)
+            if matches!(v, Value::Null) && op.needs.contains(k) && !(op.name == "adopt" && *k == "parent") {
                 return Err(Refused::bad(k));
             }
             // 노트 본문만 길게 받는다. 일정은 item_fits 가 다시 LOG_MAX 로 막는다
@@ -420,6 +429,7 @@ pub fn parse(raw: &Value) -> Result<Edit, Refused> {
                 None if *k == "log" && op.name == "note" => log_upto(v, NOTE_MAX),
                 None if *k == "value" && op.name == "cell" => prop_value(v),
                 None if *k == "kind" && op.name == "tnew" => one_of(v, &["note", "task", "event"]),
+                None if *k == "parent" && op.name == "adopt" => nullable(v, item_id),
                 None if *k == "props" && op.name == "tnew" => new_props(v),
                 None => field(k, v),
             };
