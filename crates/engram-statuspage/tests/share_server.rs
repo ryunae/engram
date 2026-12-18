@@ -404,7 +404,8 @@ fn form_rows_wait_until_the_owner_accepts() {
         serde_json::json!(["홍", "참석", "2", "12월 21일"]), // 날짜가 아님
         serde_json::json!(["홍", "참석", "2", "", "x", "칸이 넘침"]),
         serde_json::json!(["홍", 1]),
-        serde_json::json!({"이름": "홍"}),
+        serde_json::json!({"이름": "홍", "주소": "없는 칸"}),
+        serde_json::json!({"이름": ["홍"]}),
         serde_json::json!(["가".repeat(501)]),
         serde_json::json!(["홍", "", "", "", "가".repeat(2001)]),
     ] {
@@ -511,8 +512,9 @@ fn share_server_takes_one_row_per_post() {
         "f0=%ED%99%8D%EA%B8%B8%EB%8F%99&f1=%EC%B0%B8%EC%84%9D&f2=2&f3=2026-12-21&f4=%EC%A1%B0%EA%B8%88+%EB%8A%A6%EC%96%B4%EC%9A%94&x=1";
     assert_eq!(send(ok.as_bytes(), &[("Sec-Fetch-Site", "cross-site")]).status, 403);
     assert_eq!(send(ok.as_bytes(), &[("Origin", "https://evil.example")]).status, 403);
-    assert_eq!(http::request(port, "POST", &path, Some(b"[\"a\"]"), &[("Content-Type", "application/json")]).status, 415);
-    assert_eq!(http::request(port, "POST", &path, Some(ok.as_bytes()), &[]).status, 415);
+    assert_eq!(http::request(port, "POST", &path, Some(b"f0=a"), &[("Content-Type", "text/plain")]).status, 415);
+    // 본문 종류가 없으면 시험 도구가 JSON 이라고 붙인다. 폼 글은 JSON 으로 읽히지 않는다
+    assert_eq!(http::request(port, "POST", &path, Some(ok.as_bytes()), &[]).status, 422);
     let long = format!("f0=a&f4={}", "a".repeat(17 * 1024));
     assert_eq!(send(long.as_bytes(), &[]).status, 413);
     assert_eq!(send(&[b'x'; 80 * 1024], &[]).status, 413);
@@ -543,6 +545,35 @@ fn share_server_takes_one_row_per_post() {
     );
     // 노트는 그대로다. 받은 줄은 주인이 넣을 때까지 함에만 있다
     assert_eq!(db.scalar(&format!("select version from core.items where id = {note}")).unwrap(), ver.to_string());
+
+    // ── JSON: 칸 이름을 키로 한 객체 하나. 칸 차례로 들어가고 답도 JSON 이다. 거절 규칙과 한도는 폼과 같다
+    let json_h = [("Content-Type", "application/json; charset=utf-8")];
+    let post = |body: &str, extra: &[(&str, &str)]| {
+        let h: Vec<(&str, &str)> = json_h.iter().chain(extra).copied().collect();
+        http::request(port, "POST", &path, Some(body.as_bytes()), &h)
+    };
+    let r = post(r#"{"한마디": "제이슨\n둘째 줄", "인원": 3, "이름": "삼순이", "참석": "불참"}"#, &[]);
+    assert_eq!((r.status, r.header("Content-Type"), r.text().as_str()), (200, Some("application/json"), r#"{"ok": true}"#));
+    let bad = |body: &str, extra: &[(&str, &str)], code: u16, error: &str| {
+        let r = post(body, extra);
+        assert_eq!((r.status, r.text()), (code, format!(r#"{{"ok": false, "error": "{error}"}}"#)), "{body}");
+    };
+    bad(r#"{"이름": "남의 사이트"}"#, &[("Sec-Fetch-Site", "cross-site")], 403, "cross_site");
+    bad(r#"{"이름": "없는 칸", "주소": "x"}"#, &[], 422, "bad");
+    bad(r#"{"참석": "참석"}"#, &[], 422, "bad"); // 꼭 적을 칸이 빔
+    bad(r#"["배열은", "안 받음"]"#, &[], 422, "bad");
+    bad(r#"{"이름": true}"#, &[], 422, "bad");
+    bad(&format!(r#"{{"이름": "{}"}}"#, "a".repeat(17 * 1024)), &[], 413, "too_long");
+    let gone = http::request(port, "POST", &format!("/s/{OTHER}"), Some(r#"{"이름": "x"}"#.as_bytes()), &json_h);
+    assert_eq!((gone.status, gone.text()), (404, r#"{"ok": false, "error": "not_found"}"#.to_owned()));
+    // 다른 사이트의 브라우저 스크립트가 JSON 을 보내기 전에 묻는 요청은 허락하지 않는다(CORS 헤더 없음)
+    let pre = http::request(port, "OPTIONS", &path, None, &[("Origin", "https://evil.example"), ("Access-Control-Request-Method", "POST")]);
+    assert_eq!((pre.status, pre.header("Access-Control-Allow-Origin")), (405, None));
+    assert_eq!(
+        db.scalar("select vals::text from share.rows order by id desc limit 1").unwrap(),
+        r#"["삼순이", "불참", "3", "", "제이슨\n둘째 줄"]"#
+    );
+    db.scalar("delete from share.rows where vals ->> 0 = '삼순이'; update share.forms set received = received - 1").unwrap();
 
     // ── 한도와 마감
     db.scalar("insert into share.rows (link_id, vals) select link_id, '[\"x\"]' from share.forms, generate_series(1, 8)").unwrap();

@@ -4,7 +4,10 @@
 //! - GET·HEAD 를 받는다. 경로는 `/s/<토큰>`(글), `/s/<토큰>/img/<n>`(그림), `/s/-/share.css`(모양), `/s/-/icon.png`(탭 아이콘) 넷뿐이다.
 //!   Funnel 이 앞의 `/s` 를 떼고 넘겨도 되게 `/<토큰>` 꼴도 받는다. 나머지는 모두 같은 404 다.
 //! - 받는 링크(`share.view` 의 kind 가 form)는 글 대신 스크립트 없는 HTML 폼을 보인다. `POST /s/<토큰>` 이 그 한 줄을 받는다.
-//!   본문은 16KB 까지, `application/x-www-form-urlencoded` 만, 다른 사이트에서 온 보내기는 거절한다. 받으면 303 으로 돌려보낸다.
+//!   본문은 16KB 까지, `application/x-www-form-urlencoded` 와 `application/json` 만, 다른 사이트에서 온 보내기는 거절한다. 받으면 303 으로 돌려보낸다.
+//!   JSON 은 커넥터가 없는 봇이나 앱이 보내는 길이다. 칸 이름을 키로 한 객체 하나(`{"이름": "홍길동", "인원": 2}`)를 받고, 칸 차례로 바꾸는 것은
+//!   `share.submit` 이 한다(배열은 칸이 바뀌면 조용히 어긋나서 받지 않는다). 답도 JSON 이다(`{"ok": true}`, 못 받으면 `{"ok": false, "error": …}`).
+//!   CORS 헤더는 달지 않는다. 다른 사이트의 브라우저 스크립트는 JSON 을 보내기 전 묻는 요청(OPTIONS)에서 막힌다.
 //!   값 검사와 양 제한은 DB 함수 `share.submit` 이 한다(이 서버가 뚫려도 건너뛰지 못한다). 받은 줄은 이 서버가 다시 읽지 못한다.
 //! - 주인이 의견 칸을 켠 읽는 링크(`share.view` 에 fields 가 있고 open 이 참)는 글 끝에 같은 폼을 한 칸 붙인다. 보내는 길과 한도는 받는 링크와 같다.
 //!   남이 보낸 의견은 이 화면에 보이지 않는다. 주인이 노트에 넣고 다시 내보내야 글에 나온다.
@@ -370,6 +373,27 @@ fn form_values(body: &[u8]) -> Option<String> {
     Some(engram_core::json::dumps(&Value::List(vals.into_iter().map(Value::Str).collect()), true, false))
 }
 
+/// JSON 보내기 본문: 칸 이름을 키로 한 객체 하나. 값은 글자나 숫자(글자로 바꾼다), null 은 빈 칸이다. 키가 20개를 넘거나 다른 값이면 `None`.
+/// 칸 이름과 맞추는 것은 `share.submit` 이 한다. 제어 글자는 폼처럼 줄 바꿈과 탭만 남긴다.
+fn json_values(body: &[u8]) -> Option<String> {
+    let Ok(Value::Dict(m)) = engram_core::json::loads_bytes(body) else { return None };
+    if m.len() > MAX_FIELDS {
+        return None;
+    }
+    let mut out = indexmap::IndexMap::new();
+    for (k, v) in m {
+        let v = match v {
+            Value::Str(s) => s,
+            Value::Int(n) => n,
+            Value::Float(f) => f.to_string(),
+            Value::Null => String::new(),
+            _ => return None,
+        };
+        out.insert(k, Value::Str(v.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect()));
+    }
+    Some(engram_core::json::dumps(&Value::Dict(out), true, false))
+}
+
 /// 다른 사이트에서 온 보내기인가. 브라우저가 붙이는 `Sec-Fetch-Site` 가 있으면 same-origin 만, 없으면 `Origin` 의 호스트가 `Host` 와 같아야 한다.
 /// 둘 다 없는 요청(옛 브라우저, curl)은 받는다. 이 서버에는 로그인이 없어 남의 브라우저를 빌려 얻을 것이 없고, 양은 DB 가 막는다.
 fn cross_site(h: &hyper::HeaderMap) -> bool {
@@ -461,39 +485,59 @@ async fn ask(app: &App, sql: &str) -> Option<Value> {
 async fn post(app: &App, a: &Ask<'_>) -> Got {
     let missing = || Got::html(StatusCode::NOT_FOUND, missing_html());
     let Route::Page(token) = route(a.path) else { return missing() };
-    let note = |code: StatusCode, head: &str, line: &str| Got::html(code, note_html(head, line, Some(&token)));
-    if cross_site(a.headers) {
-        return note(StatusCode::FORBIDDEN, "못 받았어요", "다른 사이트에서 온 보내기는 받지 않아요. 링크를 직접 열어 보내 주세요.");
-    }
     let kind = a.headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("");
-    if !kind.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/x-www-form-urlencoded") {
-        return note(StatusCode::UNSUPPORTED_MEDIA_TYPE, "못 받았어요", "이 화면의 칸으로만 보낼 수 있어요.");
+    let kind = kind.split(';').next().unwrap_or("").trim();
+    let json = kind.eq_ignore_ascii_case("application/json");
+    // 못 받은 까닭. 폼이면 사람이 읽는 화면, JSON 이면 까닭 이름 하나
+    let note = |code: StatusCode, head: &str, line: &str, error: &str| {
+        if json {
+            let body = format!(r#"{{"ok": false, "error": "{error}"}}"#);
+            Got { code, mime: "application/json", body: body.into_bytes(), form: false, to: None }
+        } else {
+            Got::html(code, note_html(head, line, Some(&token)))
+        }
+    };
+    if cross_site(a.headers) {
+        return note(
+            StatusCode::FORBIDDEN,
+            "못 받았어요",
+            "다른 사이트에서 온 보내기는 받지 않아요. 링크를 직접 열어 보내 주세요.",
+            "cross_site",
+        );
+    }
+    if !json && !kind.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
+        return note(StatusCode::UNSUPPORTED_MEDIA_TYPE, "못 받았어요", "이 화면의 칸으로만 보낼 수 있어요.", "unsupported");
     }
     let Some(body) = a.body.filter(|b| b.len() <= POST_MAX) else {
-        return note(StatusCode::PAYLOAD_TOO_LARGE, "못 받았어요", "글이 너무 길어요. 줄여서 다시 보내 주세요.");
+        return note(StatusCode::PAYLOAD_TOO_LARGE, "못 받았어요", "글이 너무 길어요. 줄여서 다시 보내 주세요.", "too_long");
     };
-    let Some(vals) = form_values(body) else {
-        return note(StatusCode::UNPROCESSABLE_ENTITY, "못 받았어요", "읽을 수 없는 글자가 있어요.");
+    let Some(vals) = (if json { json_values(body) } else { form_values(body) }) else {
+        return note(StatusCode::UNPROCESSABLE_ENTITY, "못 받았어요", "읽을 수 없는 글자가 있어요.", "bad");
     };
     let sql = format!("select share.submit('{}', {}::jsonb)", sha_hex(&token), engram_core::pg::lit_str(&vals));
     let out = match ask(app, &sql).await {
+        None if json => return note(StatusCode::SERVICE_UNAVAILABLE, "", "", "down"),
         None => return Got::html(StatusCode::SERVICE_UNAVAILABLE, shell("잠시 뒤에", "<h1>잠시 뒤에 다시 보내 주세요</h1>")),
         Some(Value::Dict(m)) => m,
+        Some(_) if json => return note(StatusCode::NOT_FOUND, "", "", "not_found"),
         Some(_) => return missing(),
     };
     if matches!(out.get("ok"), Some(Value::Bool(true))) {
+        if json {
+            return Got { code: StatusCode::OK, mime: "application/json", body: br#"{"ok": true}"#.to_vec(), form: false, to: None };
+        }
         // 새로 고쳐도 다시 보내지지 않게 돌려보낸다
         let mut got = Got::html(StatusCode::SEE_OTHER, String::new());
         got.to = Some(format!("/s/{token}?sent"));
         return got;
     }
     match out.get("error") {
-        Some(Value::Str(x)) if x == "closed" => note(StatusCode::CONFLICT, "마감했어요", "더 받지 않아요."),
-        Some(Value::Str(x)) if x == "full" => note(StatusCode::CONFLICT, "마감했어요", "받을 수 있는 줄을 다 받았어요."),
+        Some(Value::Str(x)) if x == "closed" => note(StatusCode::CONFLICT, "마감했어요", "더 받지 않아요.", "closed"),
+        Some(Value::Str(x)) if x == "full" => note(StatusCode::CONFLICT, "마감했어요", "받을 수 있는 줄을 다 받았어요.", "full"),
         Some(Value::Str(x)) if x == "busy" => {
-            note(StatusCode::TOO_MANY_REQUESTS, "잠시 뒤에", "지금은 많이 들어오고 있어요. 1분 뒤에 다시 보내 주세요.")
+            note(StatusCode::TOO_MANY_REQUESTS, "잠시 뒤에", "지금은 많이 들어오고 있어요. 1분 뒤에 다시 보내 주세요.", "busy")
         }
-        _ => note(StatusCode::UNPROCESSABLE_ENTITY, "못 받았어요", "칸에 맞지 않는 값이 있어요. 돌아가서 다시 적어 주세요."),
+        _ => note(StatusCode::UNPROCESSABLE_ENTITY, "못 받았어요", "칸에 맞지 않는 값이 있어요. 돌아가서 다시 적어 주세요.", "bad"),
     }
 }
 
@@ -817,6 +861,21 @@ mod tests {
         assert_eq!(form_values(b"f0=%EA%B0%80%0D%0A%EB%82%98%00%07").as_deref(), Some(r#"["\uac00\n\ub098"]"#));
         assert_eq!(form_values(b"").as_deref(), Some("[]"));
         assert_eq!((form_values(b"f0=%FF"), form_values(b"f0=%4"), form_values(&[b'f', b'0', b'=', 0xff])), (None, None, None));
+    }
+
+    #[test]
+    fn json_posts_are_one_object_of_field_names() {
+        // 글자·숫자·null 만, 칸 이름은 그대로 둔다(맞추는 것은 share.submit). 제어 글자는 줄 바꿈과 탭만 남긴다
+        assert_eq!(
+            json_values(r#"{"이름": "가\u0000나\n", "인원": 2, "값": 1.5, "빈": null}"#.as_bytes()).as_deref(),
+            Some(r#"{"\uc774\ub984": "\uac00\ub098\n", "\uc778\uc6d0": "2", "\uac12": "1.5", "\ube48": ""}"#)
+        );
+        assert_eq!(json_values(b"{}").as_deref(), Some("{}"));
+        // 배열(칸이 바뀌면 조용히 어긋난다), 객체 안의 객체, 참거짓, 깨진 JSON, 칸 21개는 안 받는다
+        let many = format!("{{{}}}", (0..21).map(|i| format!(r#""k{i}": "v""#)).collect::<Vec<_>>().join(", "));
+        for bad in [r#"["a"]"#, r#"{"a": {"b": 1}}"#, r#"{"a": true}"#, r#"{"a": ["b"]}"#, "{", "\"a\"", &many] {
+            assert_eq!(json_values(bad.as_bytes()), None, "{bad}");
+        }
     }
 
     #[test]

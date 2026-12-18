@@ -518,11 +518,45 @@ if(!a)return;if(a==="remove"&&!(b.armed>Date.now())){b.was??=b.textContent;b.arm
 return setTimeout(()=>{b.armed=0;b.textContent=b.was},3000)}rsend(f,{act:a,key:f.dataset.key})};
 addEventListener("beforeunload",e=>{if(dirty(ed))e.preventDefault()});
 // 일간 맨 위의 더하는 한 줄: 메모·할 일·일정 가운데 고른 칸만 보인다. 고른 것은 기기에 남기고, 새로 고침으로 화면이 바뀌어도 다시 맞춘다
-const QF={note:"form.note",task:"form.add",event:"form.evadd"},
+const QF={note:"form.note",task:"form.add",event:"form.evadd",many:"form.many"},
 qpick=k=>{const b=q(document,".qadd");if(!b)return;try{k?localStorage.setItem("qadd",k):k=localStorage.getItem("qadd")}catch{}if(!QF[k])k="note";b.dataset.q=k;
 for(const x of b.querySelectorAll("button[data-q]"))x.setAttribute("aria-pressed",String(x.dataset.q===k));return b};
 qpick();on("engram:reloaded",()=>qpick());addEventListener("pageshow",()=>qpick());
-on("click",e=>{const b=e.target.closest?.("button[data-q]"),f=b&&q(qpick(b.dataset.q),QF[b.dataset.q]);if(f)q(f,"input")?.focus()});
+on("click",e=>{const b=e.target.closest?.("button[data-q]"),f=b&&q(qpick(b.dataset.q),QF[b.dataset.q]);if(f)q(f,"input,textarea")?.focus()});
+// 여러 줄 붙여넣기(2026-12-19): 봇이나 다른 앱이 만든 여러 줄을 한 번에 넣는다. 줄 앞의 [할 일]·[일정]·[메모]로 종류를 고르고(없으면 할 일),
+// 목록 기호(-, *, 1.)와 빈 체크(- [ ])는 뗀다. 줄마다 그 칸과 같은 한 줄 풀이(read·readEv·readNote)로 풀어 표에 보인다. 모르는 종류와 제목 없는 줄은
+// 까닭과 함께 표에 남고 보내지 않는다. 「추가」는 맞는 줄을 차례대로 보내고, 들어간 줄은 칸에서 지운다. 거절된 줄은 칸과 표에 까닭과 함께 남는다.
+// 줄마다 request_id 를 기억해 두어(같은 글이 여럿이면 몇 번째인지까지) 답을 잃고 다시 눌러도 두 번 생기지 않는다
+MKIND={"할 일":"task","할일":"task","일정":"event","메모":"note"},MWORD={task:"할 일",event:"일정",note:"메모"},MMAX=50,
+mrows=f=>{const box=f.parentElement,src=q(box,"form.add")??f,ev=q(box,"form.evadd"),day=f.dataset.day||null,seen=new Map;
+return f.querySelector("textarea").value.split("\n").filter(l=>l.trim()).map(raw=>{const n=(seen.get(raw)??0)+1;seen.set(raw,n);const row={raw,key:raw+"\n"+n};
+let t=raw.trim().replace(/^(?:[-*\u2022]\s+(?:\[[ xX]?\]\s+)?|\d{1,3}[.)]\s+)/,"");const m=/^\[([^\]]{1,10})\](?:\s+|$)/.exec(t);row.k="task";
+if(m){row.k=MKIND[m[1].trim()];t=t.slice(m[0].length);if(!row.k){row.v=t;row.bad=`[${m[1]}]은 여기서 넣지 못하는 종류예요`;return row}}row.v=t;
+if(row.k==="task"){const r=read(t,f.dataset.today,known(src),known(src,"areas"),whoSet(src));if(!r.title){row.bad=SAY.no_title;return row}const d=r.day??day;row.title=r.title;row.line=line(r,d);
+row.body={op:"add",title:r.title,...(d&&{day:d}),...(r.proj&&{project:r.proj}),...(r.inbox&&{project_id:null}),...(r.tags.length&&{tags:r.tags}),...(r.areas.length&&{areas:r.areas}),...(r.with.length&&{with:r.with}),...(!plain(r,t)&&{text:t})};return row}
+if(row.k==="event"){const r=readEv(t,f.dataset.today,whoSet(src),known(src,"areas"));if(!r.title){row.bad=SAY.no_ev_title;return row}const d=r.day??day,tz=ev?.dataset.tz;row.title=r.title;row.line=evLine(r,d);
+row.body={op:"event",title:r.title,day:d,...(r.s&&{starts_at:r.s}),...(r.e&&{ends_at:r.e}),...(r.end&&r.end!==d&&{end_day:r.end}),...(r.rep&&{repeat:r.rep}),...(tz&&r.s&&{tz}),...(r.areas.length&&{areas:r.areas}),...(r.with.length&&{with:r.with}),...(r.title!==t&&{text:t})};return row}
+const r=readNote(t,known(src,"areas"));if(!r.log){row.bad=SAY.no_note_title;return row}row.title=r.log;row.line=r.areas.map(x=>"@"+x).join(" | ");
+row.body={op:"note",log:r.log,tags:["메모"],...(r.areas.length&&{areas:r.areas})};return row})},
+mlook=f=>{const rows=mrows(f),tb=q(f,"tbody"),why=f.why??new Map,ok=rows.filter(r=>!r.bad).length,bad=rows.length-ok,btn=q(f,".mgo button");tb.textContent="";
+for(const r of rows.slice(0,MMAX)){const tr=document.createElement("tr"),no=r.bad??why.get(r.key);if(no)tr.className="bad";
+for(const t of[r.k?MWORD[r.k]:"?",r.title??r.v,no??r.line])tr.insertCell().textContent=t;tb.append(tr)}
+q(f,"table").hidden=!rows.length;const over=rows.length>MMAX;btn.disabled=!ok||over||!!f.busy;btn.textContent=ok?`${ok}줄 추가`:"추가";
+q(f,".parse").textContent=over?`한 번에 ${MMAX}줄까지 넣을 수 있어요. 지금 ${rows.length}줄이에요`:rows.length?[ok&&`${ok}줄을 넣을 수 있어요`,bad&&`${bad}줄은 못 읽어요`].filter(Boolean).join(" | "):""},
+msend=async f=>{if(f.busy)return;const rows=mrows(f);if(!rows.some(r=>!r.bad)||rows.length>MMAX)return;f.rids??=new Map;f.why=new Map;hold(f,1);mlook(f);
+const left=[];let made=0,stop="";
+for(const r of rows){if(r.bad||stop){left.push(r.raw);continue}const rid=f.rids.get(r.key)??hex();f.rids.set(r.key,rid);
+const[c,b]=await call("/edit",{...r.body,request_id:rid});if(c===200){made++;f.rids.delete(r.key);continue}left.push(r.raw);
+if(!c){stop="연결이 끊겼어요. 남은 줄은 칸에 그대로 있어요. 연결되면 다시 눌러 주세요.";continue}
+if(b.error==="source_key_reused")f.rids.delete(r.key);f.why.set(r.key,b.error==="unknown_project"?`'${b.project??""}' ${SAY.no_such_project}`:c===504?SAY.api_timeout:Object.hasOwn(SAY,b.error)?SAY[b.error]:SAY[""])}
+const t=q(f,"textarea");t.value=left.join("\n");hold(f,0);if(made)await reload();
+// 다시 그린 화면에 칸이 새로 들어왔으면(다 넣어 칸이 빈 경우) 그 칸에 알린다. 남은 줄이 있으면 칸이 그대로 남아 있다
+const n=f.isConnected?f:q(document,".qadd form.many")??f;if(n!==f){n.rids=f.rids;n.why=f.why}mlook(n);
+const msg=[made&&`${made}줄을 넣었어요.`,n.why.size&&`${n.why.size}줄은 넣지 못했어요. 표의 까닭을 보고 고쳐 다시 눌러 주세요.`,stop].filter(Boolean).join(" ");
+const s=q(n,".said");if(n.why.size||stop){s.classList.remove("note");s.textContent=msg}else calm(s,msg)};
+on("input",e=>{const f=e.target.closest?.("form.many");if(f){f.why=null;q(f,".said").textContent="";mlook(f)}});
+on("submit",e=>{const f=e.target;if(f.matches?.("form.many")){e.preventDefault();msend(f)}});
+on("keydown",e=>{const f=e.key==="Enter"&&(e.metaKey||e.ctrlKey)&&!e.isComposing&&e.target.closest?.("form.many");if(f){e.preventDefault();msend(f)}});
 on("input",e=>{if(e.target.matches?.(".nappq"))return nfind(e.target);dlater(e.target)});addEventListener("pagehide",dflush);addEventListener("online",retry);addEventListener("pageshow",()=>{if(waits.size||oall().length)retry()});on("visibilitychange",()=>{if(!document.hidden&&(waits.size||oall().length))retry()});on("engram:reloaded",oshow);on("engram:out",e=>{const d=e.detail;if(!store())return;d.took=1;oqueue(d.f,d.b,d.v,d.vals)});if(store()){oshow();if(oall().some(d=>!d.bad))osoon(1)}on("visibilitychange",()=>{if(document.hidden)dflush()});on("engram:reloaded",doffer);{const f=document.querySelector("form.ned[data-id]");if(f)f.orig=nedWas(f)}if(store()){dsweep(DMAX);doffer()}
 // 웹에서 담기 북마클릿: 보던 페이지의 제목·주소·고른 문장(2,000자까지)을 # 뒤에 실어 편집기를 새 탭으로 연다(팝업이 막히면 그 탭에서). 주소는 이 화면의 것으로 여기서 만든다. 화면을 다시 읽어 링크가 새로 그려져도(engram:reloaded) 다시 넣는다
 const nclip=()=>{const a=document.querySelector("a.nclip");if(a)a.href=`javascript:(()=>{const u=${JSON.stringify(location.origin+"/notes/new#")}+new URLSearchParams({title:document.title,url:location.href,text:String(getSelection()).slice(0,2000)});if(!window.open(u,"_blank"))location.href=u})()`};nclip();on("engram:reloaded",nclip);

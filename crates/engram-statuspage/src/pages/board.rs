@@ -1197,18 +1197,27 @@ fn quick_note() -> String {
     r#"<form class="note quick fields" data-tag="메모"><input type="text" name="log" maxlength="10000" placeholder="메모 추가 | 떠오른 생각" aria-label="노트"><p class="parse" role="status"></p><p class="said" role="status"></p></form>"#.to_owned()
 }
 
-/// 일간 맨 위의 더하는 한 줄. 메모·할 일·일정 가운데 고른 칸 하나만 보인다(page.css 가 `data-q` 로 가리고, edit.js 가 고른 것을 기기에 남긴다).
-/// 칸 셋은 전과 같은 form 이라 저장하는 길도 그대로다.
+/// 여러 줄 붙여넣기. 줄마다 할 일·일정·메모 칸과 같은 한 줄 풀이로 풀어 미리보기 표를 보이고 한 번에 넣는다(edit.js 의 mlook·msend).
+/// +프로젝트·@영역·@사람 후보는 옆의 할 일 칸(form.add)에 실린 것을 같이 쓴다.
+fn quick_many(lo: Date, today: Date) -> String {
+    format!(
+        r#"<form class="many fields" data-day="{lo}" data-today="{today}"><textarea name="lines" rows="4" maxlength="20000" placeholder="여러 줄 붙여넣기 | [할 일] 내일 전화&#10;[일정] 금 15:00 미팅&#10;[메모] 떠오른 생각" aria-label="여러 줄 붙여넣기"></textarea><p class="parse" role="status"></p><table class="mprev" hidden><thead><tr><th scope="col">종류</th><th scope="col">내용</th><th scope="col">풀이</th></tr></thead><tbody></tbody></table><p class="mgo"><button type="submit" disabled>추가</button></p><p class="said" role="status"></p></form>"#
+    )
+}
+
+/// 일간 맨 위의 더하는 한 줄. 메모·할 일·일정·여러 줄 가운데 고른 칸 하나만 보인다(page.css 가 `data-q` 로 가리고, edit.js 가 고른 것을 기기에 남긴다).
+/// 앞의 칸 셋은 전과 같은 form 이라 저장하는 길도 그대로다.
 fn quick_add(lo: Date, today: Date, projects: &Value) -> R<String> {
-    let kinds: String = [("note", "메모"), ("task", "할 일"), ("event", "일정")]
+    let kinds: String = [("note", "메모"), ("task", "할 일"), ("event", "일정"), ("many", "여러 줄")]
         .iter()
         .map(|(k, word)| format!(r#"<button type="button" data-q="{k}" aria-pressed="{}">{word}</button>"#, *k == "note"))
         .collect();
     Ok(format!(
-        r#"<div class="qadd" data-q="note"><div class="qseg" role="group" aria-label="더할 것">{kinds}</div>{}{}{}</div>"#,
+        r#"<div class="qadd" data-q="note"><div class="qseg" role="group" aria-label="더할 것">{kinds}</div>{}{}{}{}</div>"#,
         quick_note(),
         add_form(Some(&lo.iso()), today, projects, None)?,
-        ev_form(lo, today)
+        ev_form(lo, today),
+        quick_many(lo, today)
     ))
 }
 

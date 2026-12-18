@@ -217,6 +217,7 @@ fn test_tailnet_handle_has_no_form() {
                 r#"<form class="note quick fields" data-tag="메모">"#.into(),
                 add.clone(),
                 ev,
+                format!(r#"<form class="many fields" data-day="{nd}" data-today="{nd}">"#),
                 EDITOR_FORM.into(),
             ],
             "/project/2" => vec![

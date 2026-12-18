@@ -653,7 +653,7 @@ fn outside(body: &str) -> String {
     s = cut_all(&s, r#"<button type="button" class="gobtn""#, "</button>");
     s = cut_all(&s, r#"<div class="qseg""#, "</div>");
     s = cut_bulk(&s);
-    for cls in ["log", "note", "evadd", "pnew", "pedit"] {
+    for cls in ["log", "note", "evadd", "many", "pnew", "pedit"] {
         s = cut_all(&s, &format!(r#"<form class="{cls} fields""#), "</form>");
     }
     cut_all(&s, r#"<div class="wipe""#, r#"<div class="ask" hidden></div><p class="said" role="status"></p></div>"#)
