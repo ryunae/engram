@@ -1,6 +1,6 @@
 //! Host·Origin 판정이 Python 3.15.2 와 조각 조합 전체에서 같은지 본다. 기준값은 그 Python 에서 한 번 뽑아 적어 둔 것이다.
 
-use engram_core::url::urlsplit;
+use engram_url::urlsplit;
 use sha2::{Digest, Sha256};
 
 const WANT: (u32, &str) = (954304, "b06f6838817f6054b241d3816bb02eacf1eab27c2b64f0acba9a223e51cc6646");

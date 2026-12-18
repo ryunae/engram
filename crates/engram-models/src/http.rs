@@ -97,7 +97,7 @@ fn latin1(raw: &[u8]) -> String {
 }
 
 /// 본 API 의 `guard::refuse` 와 같은 규칙이다. Origin 이 있으면 이름과 상관없이 거부하고, 다른 사이트가 보낸
-/// 요청(Sec-Fetch-Site)도 거부한다. Host 는 `engram_core::url::refuse_reason` 으로 본다. DNS 리바인딩은 Host 에 걸린다.
+/// 요청(Sec-Fetch-Site)도 거부한다. Host 는 `engram_url::refuse_reason` 으로 본다. DNS 리바인딩은 Host 에 걸린다.
 pub fn refuse(headers: &HeaderMap) -> Option<&'static str> {
     if headers.contains_key(header::ORIGIN) {
         return Some("bad_origin");
@@ -105,7 +105,7 @@ pub fn refuse(headers: &HeaderMap) -> Option<&'static str> {
     if headers.get("sec-fetch-site").is_some_and(|v| !matches!(v.as_bytes(), b"none" | b"same-origin")) {
         return Some("bad_origin");
     }
-    engram_core::url::refuse_reason(headers.get(header::HOST).map(|h| latin1(h.as_bytes())).as_deref(), None, &ALLOWED)
+    engram_url::refuse_reason(headers.get(header::HOST).map(|h| latin1(h.as_bytes())).as_deref(), None, &ALLOWED)
 }
 
 fn strings(v: Option<&Value>) -> Option<Vec<String>> {

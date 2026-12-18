@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/engram-api", "crates/engram-cli", "crates/engram-compile", "crates/engram-core", "crates/engram-mcp", "crates/engram-models", "crates/engram-ops", "crates/engram-sim", "crates/engram-statuspage", "crates/engram-testkit", "crates/engram-work-hook", "modules/scriv"]
+members = ["crates/engram-api", "crates/engram-cli", "crates/engram-compile", "crates/engram-core", "crates/engram-mcp", "crates/engram-models", "crates/engram-ops", "crates/engram-sim", "crates/engram-statuspage", "crates/engram-testkit", "crates/engram-url", "crates/engram-work-hook", "modules/scriv"]
 resolver = "3"
 
 # dev·test 빌드는 디버그 정보를 뺀다. 맥은 디버그 정보를 실행 파일에 넣지 않고 목적 파일(deps/*.rcgu.o)에 남겨 두는데
