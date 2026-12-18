@@ -352,9 +352,9 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
         "status" => ("API, DB, 검색 모델 상태", vec![]),
         "agenda" => (
             "날짜 범위의 일정과 그 사이가 날짜인 할 일",
-            vec![Arg::pos("from").help("YYYY-MM-DD"), Arg::opt("--to").help("YYYY-MM-DD, 없으면 from 하루. 31일까지")],
+            vec![Arg::pos("from").help("YYYY-MM-DD"), Arg::opt("--to").help("YYYY-MM-DD, 없으면 from 하루. 31일까지"), area_only()],
         ),
-        "todos" => ("안 끝난 할 일 전부(작업판 일은 뺀다)", vec![]),
+        "todos" => ("안 끝난 할 일 전부(작업판 일은 뺀다)", vec![area_only()]),
         "purge" => (
             "원문 하나와 거기서 태어난 것 지우기(소유자만). 기본은 미리 보기, --apply 를 붙여야 지운다",
             vec![Arg::pos("document_id").conv(int).help("원문 번호(검색 줄의 원문 #)"), actor(), reason(), apply()],
@@ -763,6 +763,11 @@ fn is_id(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// 읽기를 영역 하나로 거르는 `--area`. 큰 영역은 자식 영역 것까지다.
+fn area_only() -> Arg {
+    Arg::opt("--area").help("영역 이름이나 id. 그 영역 것만 본다(큰 영역은 작은 영역 것까지)")
+}
+
 fn value_of(a: &Ns, key: &str) -> String {
     str_of(a.get(key))
 }
@@ -1008,9 +1013,12 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
             if a.has("to") {
                 q.push(("to".to_owned(), value_of(a, "to")));
             }
+            if a.on("area") {
+                q.push(("area".to_owned(), value_of(a, "area")));
+            }
             get(format!("/agenda?{}", urlencode(&q)))
         }
-        "todos" => get("/todos"),
+        "todos" => get(if a.on("area") { format!("/todos?{}", one("area", "area")) } else { "/todos".to_owned() }),
         "purge" => post(
             "/purge",
             dict([
