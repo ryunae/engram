@@ -42,7 +42,7 @@ fn head_rows(p: &Value, areas: &[Value]) -> R<Vec<String>> {
     Ok(rows.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!(r#"<p><span class="m">{k}</span> {v}</p>"#)).collect())
 }
 
-/// 작은 영역 페이지의 큰 영역 줄: 지금 큰 영역 링크와 고르는 칸 하나. 후보는 부모가 없는 다른 영역과 「큰 영역 없음」이다.
+/// 작은 영역 페이지의 큰 영역 줄: 고르는 칸 하나(이름이 두 번 서지 않게 링크는 두지 않는다, 2026-12-18). 칸은 양식 칸과 같은 모양(`fields`)이다. 후보는 부모가 없는 다른 영역과 「큰 영역 없음」이다.
 /// 고르면 바로 `adopt` 를 보낸다(빈 값은 떼기, edit.js). `areas` 는 `/projects` 의 영역 줄(parent_id 포함)이다.
 fn area_pick(p: &Value, areas: &[Value]) -> R<String> {
     let id = str_of(at(p, "id")?);
@@ -63,9 +63,8 @@ fn area_pick(p: &Value, areas: &[Value]) -> R<String> {
         .iter()
         .map(|(k, n)| format!(r#"<option value="{k}"{}>{}</option>"#, if *k == now { " selected" } else { "" }, e(n)))
         .collect();
-    let link = if now.is_empty() { String::new() } else { format!("{} ", project_a(parent)?) };
     Ok(format!(
-        r#"{link}<span class="upick" data-id="{id}"><select class="adopt" aria-label="큰 영역">{options}</select> <span class="said" role="status"></span></span>"#
+        r#"<span class="upick fields" data-id="{id}"><select class="adopt" aria-label="큰 영역">{options}</select> <span class="said" role="status"></span></span>"#
     ))
 }
 
@@ -620,7 +619,7 @@ fn org_of<'a>(r: &Value, named: &'a IndexMap<String, String>) -> R<Option<&'a st
 
 fn canvas_row(p: &Value) -> R<String> {
     let busy = num(at(p, "todo")?)? + num(at(p, "blocked")?)?;
-    let count = if busy != 0 { format!(r#"<span class="m">할 일 {busy}</span>"#) } else { String::new() };
+    let count = if busy != 0 { format!(r#"<span class="m">남은 일 {busy}</span>"#) } else { String::new() };
     Ok(format!(r#"<li><span></span><span><a href="/canvas/{}">{}</a></span>{count}</li>"#, str_of(at(p, "id")?), es(p, "name")?))
 }
 
@@ -644,8 +643,9 @@ fn share_bar(done: i128, todo: i128, blocked: i128) -> String {
 /// 막대 색의 뜻. 막대가 있는 화면 아래에 한 번 적는다.
 const SHARE_KEYS: &str = r#"<span class="mapkey d">완료</span><span class="mapkey o">남은 일</span><span class="mapkey x">막힘</span>"#;
 
-/// 조감도의 칸 하나. 막대는 완료, 남은 일, 막힘의 비율이다.
-fn map_tile(p: &Value) -> R<String> {
+/// 조감도의 칸 하나. 막대는 완료, 남은 일, 막힘의 비율이다. 수는 영역 페이지처럼 「남은 일」(막힘 포함)이다.
+/// `up` 은 작은 영역 칸의 큰 영역 이름이다. 이름 앞에 흐리게 「큰 > 」을 붙인다.
+fn map_tile(p: &Value, up: Option<&str>) -> R<String> {
     let (done, todo, blocked) = (int_get(p, "done", 0)?, int_get(p, "todo", 0)?, int_get(p, "blocked", 0)?);
     let total = done + todo + blocked;
     let bar = share_bar(done, todo, blocked);
@@ -657,21 +657,25 @@ fn map_tile(p: &Value) -> R<String> {
         }
     }
     let mut counts = Vec::new();
-    for (word, n) in [("할 일", todo + blocked), ("완료", done)] {
+    for (word, n) in [("남은 일", todo + blocked), ("완료", done)] {
         if n > 0 {
             counts.push(format!("{word} {n}"));
         }
     }
     let bad = if blocked > 0 { format!(r#" <span class="mapbad">막힘 {blocked}</span>"#) } else { String::new() };
     Ok(format!(
-        r#"<a class="maptile{}" href="/canvas/{}"><b>{}{bad}</b><small>{}</small>{bar}<small>{}</small></a>"#,
+        r#"<a class="maptile{}" href="/canvas/{}"><b>{}{}{bad}</b><small>{}</small>{bar}<small>{}</small></a>"#,
         if total == 0 { " none" } else { "" },
         str_of(at(p, "id")?),
+        up.map_or_else(String::new, |u| format!(r#"<span class="m">{} &gt; </span>"#, e(u))),
         es(p, "name")?,
         lead.join(" | "),
         if counts.is_empty() { "아직 비어 있음".to_owned() } else { counts.join(" | ") },
     ))
 }
+
+/// 조감도 칸 하나와 그 칸의 큰 영역 이름(작은 영역일 때).
+type Tile<'a> = (&'a Value, Option<String>);
 
 /// 캔버스 첫 화면. 영역과 프로젝트는 한 장의 조감도로 펴고, 많은 거래처와 저장소는 접어 둔다. 할 일 있는 곳이 먼저다.
 /// 완료·보관은 /projects 가 안 주므로 저절로 빠진다.
@@ -685,10 +689,48 @@ pub fn canvas_picker(groups: &Value) -> R<String> {
         }
         sort_keyed(got, |p| Ok((-(num(at(p, "todo")?)? + num(at(p, "blocked")?)?), s_of(at(p, "name")?)?.to_owned())))
     };
+    // 영역은 영역 탭처럼 큰 영역 밑에 작은 영역을 묶는다. 묶음마다 새 줄에서 시작한다(2026-12-18).
+    // 큰 영역이 목록에 없으면(보관, 저장소만 든 영역) 작은 영역은 따로 한 묶음이 된다
+    let groups_of = |key: &str| -> R<Vec<Vec<Tile<'_>>>> {
+        let rows = sorted(key)?;
+        if key != "area" {
+            return Ok(if rows.is_empty() { Vec::new() } else { vec![rows.into_iter().map(|p| (p, None)).collect()] });
+        }
+        let mut names = IndexMap::new();
+        for p in &rows {
+            names.insert(str_of(at(p, "id")?), s_of(at(p, "name")?)?.to_owned());
+        }
+        let up_of = |p: &Value| -> R<Option<String>> {
+            let up = get(p, "parent_id")?;
+            Ok(if truthy(up) { names.get(&str_of(up)).cloned() } else { None })
+        };
+        let mut out: Vec<Vec<Tile<'_>>> = Vec::new();
+        for p in &rows {
+            if up_of(p)?.is_some() {
+                continue;
+            }
+            let mut g = vec![(*p, None)];
+            for c in &rows {
+                if truthy(get(c, "parent_id")?) && str_of(get(c, "parent_id")?) == str_of(at(p, "id")?) {
+                    g.push((*c, up_of(c)?));
+                }
+            }
+            out.push(g);
+        }
+        Ok(out)
+    };
     let map = |key: &str, title: &str| -> R<String> {
-        let tiles = sorted(key)?.iter().map(|p| map_tile(p)).collect::<R<Vec<_>>>()?;
-        let body = if tiles.is_empty() { log(&[], "없어요") } else { format!(r#"<div class="map">{}</div>"#, tiles.concat()) };
-        Ok(card("project", title, tiles.len(), &body))
+        let mut n = 0;
+        let mut body = String::new();
+        for g in groups_of(key)? {
+            n += g.len();
+            let tiles = g.iter().map(|(p, up)| map_tile(p, up.as_deref())).collect::<R<Vec<_>>>()?;
+            body += &format!(r#"<div class="map">{}</div>"#, tiles.concat());
+        }
+        if n == 0 {
+            body = log(&[], "없어요");
+        }
+        Ok(card("project", title, n, &body))
     };
     let fold = |key: &str, title: &str| -> R<String> {
         let li = sorted(key)?.iter().map(|p| canvas_row(p)).collect::<R<Vec<_>>>()?;

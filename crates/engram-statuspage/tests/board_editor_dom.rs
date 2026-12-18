@@ -135,6 +135,24 @@ fn editor_test_area_buttons_in_the_row_editor() {
     assert_eq!(out["reloaded"], true);
 }
 
+/// 고치기 칸의 영역 칩도 한 장 화면과 같다: 큰 영역과 그 작은 영역은 한 묶음(.agrp), 작은 영역 칩은 제 이름만 보이고
+/// 읽어 주는 이름은 「큰 > 작은」이다. 큰 영역이 앞에 없는 작은 영역은 「큰 > 작은」 그대로 따로 선다(pages/item.rs 의 area_box).
+#[test]
+fn editor_test_area_chips_group_under_big_area() {
+    let area = |id: i64, name: &str, own: Value| json!({"id": id, "name": name, "own": own, "link_id": null, "via": null, "on": false});
+    let rows =
+        json!([area(1, "큰 가", Value::Null), area(2, "큰 가 > 작은 가", json!("작은 가")), area(3, "큰 다 > 작은 다", json!("작은 다"))]);
+    let out = scene(
+        "/tasks",
+        r#"
+            answer(c => c.url.startsWith("/edit?id=") ? [200, {task, projects, areas, made: ""}] : [404, {}]);
+            await click(row(12));
+            return [...editor().querySelectorAll(".agrp")].map(g => [...g.children].map(b => [b.textContent, b.getAttribute("aria-label")]));"#,
+        json!({"task": edit_task(), "projects": edit_projects(), "areas": rows}),
+    );
+    assert_eq!(out, json!([[["큰 가", null], ["작은 가", "큰 가 > 작은 가"]], [["큰 다 > 작은 다", null]]]));
+}
+
 #[test]
 fn editor_test_next_row_opens_after_an_area_click() {
     let out = scene(

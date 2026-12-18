@@ -72,7 +72,7 @@ fn area_test_big_area_page() {
     }
 }
 
-/// 목업 B: 작은 영역 머리의 「큰 영역」 줄. 지금 큰 영역 링크와 고르는 칸 하나. 후보는 「큰 영역 없음」과 부모 없는 다른 영역뿐이다
+/// 목업 B: 작은 영역 머리의 「큰 영역」 줄. 고르는 칸 하나(이름이 두 번 서지 않게 링크는 없다), 모양은 양식 칸(`fields`). 후보는 「큰 영역 없음」과 부모 없는 다른 영역뿐이다
 /// (자기와 남의 작은 영역은 빠진다). 「상위 프로젝트」 줄은 없다.
 #[test]
 fn area_test_small_area_page() {
@@ -81,7 +81,7 @@ fn area_test_small_area_page() {
     has(
         &main,
         concat!(
-            r#"<p><span class="m">큰 영역</span> <a href="/project/40">큰 가</a> <span class="upick" data-id="41">"#,
+            r#"<p><span class="m">큰 영역</span> <span class="upick fields" data-id="41">"#,
             r#"<select class="adopt" aria-label="큰 영역"><option value="">큰 영역 없음</option><option value="40" selected>큰 가</option>"#,
             r#"<option value="42">큰 나</option></select> <span class="said" role="status"></span></span></p>"#
         ),
@@ -102,7 +102,8 @@ fn area_test_project_page_stays() {
     }
 }
 
-/// 목업 D: 영역 칩은 「큰 › 작은」 한 칩이고, 큰 영역 밑에 작은 영역이 이어 선다.
+/// 목업 D: 영역 칩은 큰 영역 순으로 서고, 큰 영역과 그 작은 영역은 맞붙은 한 묶음(.agrp)이다.
+/// 작은 영역 칩은 제 이름만 보이고 읽어 주는 이름은 「큰 > 작은」이다.
 #[test]
 fn area_test_chips_join_big_and_small() {
     let w = Web::start(routes());
@@ -111,9 +112,30 @@ fn area_test_chips_join_big_and_small() {
         &main,
         &[
             r#"data-area="40" aria-pressed="false">큰 가</button>"#,
-            r#"data-area="41" aria-pressed="false">큰 가 &gt; 가족</button>"#,
-            r#"data-area="42" aria-pressed="false">큰 나</button>"#,
-            r#"data-area="43" aria-pressed="false">큰 나 &gt; 작은 다</button>"#,
+            r#"data-area="41" aria-pressed="false" aria-label="큰 가 &gt; 가족">가족</button></span>"#,
+            r#"<span class="agrp"><button type="button" class="area" data-area="42" aria-pressed="false">큰 나</button>"#,
+            r#"data-area="43" aria-pressed="false" aria-label="큰 나 &gt; 작은 다">작은 다</button></span>"#,
+        ],
+    );
+}
+
+/// 할 일 한 장의 칩도 같다. 할 일 화면은 프로젝트 고르기 목록으로 칩을 그리니 그 목록이 큰 영역(parent_id)을 실어야 한다.
+/// 작은 영역 하나에 붙은 일: 큰 영역 순으로 묶이고, 고른 작은 영역도 제 이름만 보인다. 고치기 칸(/edit?id=)이 받는 이름은 「큰 > 작은」 그대로다.
+#[test]
+fn area_test_task_chips_know_big_area() {
+    let task = with(
+        &item(42, "짐 싸기", json!({"project": null})),
+        json!({"project_id": null, "body_parts": 1, "body_part": 1, "areas": [{"id": 41, "name": "가족", "link_id": 5, "parent": {"id": 40, "name": "큰 가"}}]}),
+    );
+    let w = Web::start(routes().set("/item?id=42", task).set("/journal?id=42", json!([])));
+    let body = w.body("/item/42");
+    in_order(
+        &body,
+        &[
+            r#"data-area="40" aria-pressed="false">큰 가</button>"#,
+            r#"data-area="41" data-link="5" aria-pressed="true" aria-label="큰 가 &gt; 가족">가족</button></span>"#,
+            r#"<span class="agrp"><button type="button" class="area" data-area="42" aria-pressed="false">큰 나</button>"#,
+            r#"data-area="43" aria-pressed="false" aria-label="큰 나 &gt; 작은 다">작은 다</button></span>"#,
         ],
     );
 }
