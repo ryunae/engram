@@ -78,7 +78,7 @@ fn fail_api(status: Status, mut body: Value, cmd: &str, a: &Ns, url: &str) -> Re
     } else if status == Status::Code(409) && has("candidates")? {
         say(&render_unknown(&body)?);
         // 읽기는 바꿀 것이 없었다. 「충돌이라 아무것도 바꾸지 않았어요」를 붙이지 않는다
-        if matches!(cmd, "todos" | "agenda" | "find" | "search") {
+        if matches!(cmd, "todos" | "agenda" | "find" | "search" | "resolve") || (cmd == "project" && a.str("leaf") == Some("show")) {
             return Ok(code);
         }
     } else if status == Status::Code(409) && has("entangled")? {
