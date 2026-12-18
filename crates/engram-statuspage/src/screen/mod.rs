@@ -1490,6 +1490,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         let got = fetch_concurrently(jobs![
             "list" => || get("/memories"),
             "brief" => || or_on_api(get("/brief?outside=1"), Value::Null),
+            "seen" => || or_on_api(get("/brief/reads"), Value::Null),
         ])?;
         let brief = match at(&got, "brief")? {
             Value::Null => None,
@@ -1497,7 +1498,8 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         };
         let pick = |k: &str| strip(first(qs, k).unwrap_or(""));
         let look = pages::MemoryLook { state: pick("state"), kind: pick("kind"), area: pick("area"), by: pick("by") };
-        let body = pages::memory_page(at(&got, "list")?, brief.as_deref(), &look)?;
+        let seen = Some(at(&got, "seen")?).filter(|v| !matches!(v, Value::Null));
+        let body = pages::memory_page(at(&got, "list")?, brief.as_deref(), seen, &look)?;
         return Ok(Out::Page(Drawn {
             code: 200,
             title: "기억".to_owned(),

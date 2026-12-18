@@ -1106,6 +1106,11 @@ impl App {
         self.sj(&format!("select ops.find_days({})", need_limit(q, 7, 30, "days")?)).await
     }
 
+    /// 봇마다 시작 안내를 마지막으로 읽은 때와 기억 띠 재료(`ops.brief_seen`). 기억 화면과 띠가 읽는다.
+    pub async fn brief_reads(&self, _q: &Q) -> R {
+        self.sj("select ops.brief_seen()").await
+    }
+
     pub async fn days(&self, _q: &Q) -> R {
         self.sj("select core.days()").await
     }

@@ -92,6 +92,15 @@ fn note_find_time(app: &Arc<App>, ms: u128, sql: u128, rank: u128) {
     });
 }
 
+/// 토큰으로 부른 시작 안내 읽기를 이름표별 하루 한 줄에 센다(`ops.brief_reads`). 답을 늦추지 않게 뒤에서 남기고 실패는 버린다.
+fn note_brief_read(app: &Arc<App>, actor: &str) {
+    let sql = format!("select ops.note_brief_read({}, {}, {})", lit_str(&app.me), app.epoch, lit_str(actor));
+    let app = app.clone();
+    tokio::spawn(async move {
+        let _ = app.pg.scalar(&sql).await;
+    });
+}
+
 impl Line {
     fn send(&self, code: u16, body: &Value, reason: &str) -> Response {
         let raw = dumps(body, false, false);
@@ -273,6 +282,12 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
                 // 부른 토큰에 따라 답이 다르다(이름표·범위 칸, remote 거르기). 경로표는 토큰을 모르니 여기서 부른다.
                 // outside=1 은 토큰과 상관없이 바깥 문과 같이 거른다(화면의 「봇에게 줄 글 복사」). 거르기를 더하기만 한다
                 let outside = remote || crate::args::first(&q, "outside") == Some("1");
+                // 봇이 읽은 것만 센다: 토큰 없는 부름은 이름표를 모르고, 바깥 문 아닌 outside=1 은 기억 화면의 복사 글이다
+                if let Some(w) = &who
+                    && (remote || !outside)
+                {
+                    note_brief_read(&app, &w.actor);
+                }
                 return match no_nul_query(&q) {
                     Ok(()) => line.call(Box::pin(app.brief(&q, who.as_ref(), outside)), Done::Code(200)).await,
                     Err(f) => line.fail(f),
