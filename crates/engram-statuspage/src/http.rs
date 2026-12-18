@@ -649,6 +649,9 @@ impl Asked {
             }
             let (method, path, body) = edits::to_api(&e, &owner)?;
             let out = edits::answer(&e, &call(method, path, body)?)?;
+            if e.op == "fresh" {
+                ops.drift_forget();
+            }
             let item = get(&out, "item")?;
             if truthy(item) {
                 *made = Some(str_of(at(item, "id")?));

@@ -1628,7 +1628,9 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
     }
     if path == "/status" {
         let opened = opens::table(&ops.opens_path, today(), opens::ROWS)?;
-        return page("시스템", pages::status_body(&ops.status()?, c.msg, c.local, &opened)?);
+        // 띠의 낡은 지식 노트 줄이 여기로 온다(D-7960). API 가 답하지 않으면 목록 없이 그린다
+        let drift = (c.get)("/drift?days=8").unwrap_or(Value::Null);
+        return page("시스템", pages::status_body(&ops.status()?, c.msg, c.local, &opened, &drift)?);
     }
     missing()
 }

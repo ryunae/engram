@@ -342,7 +342,9 @@ fn run(name: &str, a: &Args<'_>) -> Result<Value, Fail> {
         "pages.project_body" => {
             Value::Str(pages::project_body(a.of(0, "d")?, a.of(1, "owner")?, a.of(2, "types")?, a.day_opt(3, "today")?, a.of(4, "work")?)?)
         }
-        "pages.status_body" => Value::Str(pages::status_body(a.of(0, "s")?, a.text(1, "msg")?, a.flag(2, "local")?, a.of(3, "opened")?)?),
+        "pages.status_body" => {
+            Value::Str(pages::status_body(a.of(0, "s")?, a.text(1, "msg")?, a.flag(2, "local")?, a.of(3, "opened")?, &Value::Null)?)
+        }
         "pages.purged_page" => Value::Str(pages::purged_page(a.of(0, "p")?, a.of(1, "owner")?)?),
         "pages.asset" => match pages::asset(a.text(0, "path")?) {
             Some((text, ctype, now)) => Value::List(vec![Value::str(text), Value::str(ctype), Value::Bool(now)]),

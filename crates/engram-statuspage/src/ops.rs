@@ -284,6 +284,11 @@ impl Ops {
         got
     }
 
+    /// 「아직 맞음」을 누른 뒤 띠가 낡은 수를 다시 읽게 한다(D-7960).
+    pub fn drift_forget(&self) {
+        *self.drift.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
     /// 찾기 시간 띠. API 가 답하지 않으면 띄우지 않는다.
     fn find_slow(&self) -> Option<String> {
         let mut slot = self.find.lock().unwrap_or_else(|e| e.into_inner());

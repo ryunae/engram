@@ -272,7 +272,36 @@ fn checks(s: &Value) -> R<Vec<Check>> {
     Ok(rows)
 }
 
-pub fn status_body(s: &Value, msg: &str, local: bool, opened: &Value) -> R<String> {
+/// 띠의 「30일 넘게 안 고친 지식 노트 N개」 줄이 가리키는 목록(D-7960). `/drift` 답의 old_notes 를 줄마다 「아직 맞음」 단추와 함께.
+/// 단추는 바뀌는 칸 없이 「아직 맞음」 한 줄만 남겨(op fresh) 마지막 기록 시각을 새로 한다. 목록이 없으면 그리지 않는다.
+pub fn stale_card(d: &Value) -> R<String> {
+    let rows = match get(d, "old_notes") {
+        Ok(v) if truthy(v) => items(v)?,
+        _ => return Ok(String::new()),
+    };
+    let total = match get(d, "old_knowledge") {
+        Ok(n @ Value::Int(_)) => str_of(n),
+        _ => rows.len().to_string(),
+    };
+    let mut li = Vec::new();
+    for r in rows {
+        li.push(format!(
+            r#"<li data-pid="{}"><span></span><span>{}</span>{}<span class="rv"><button type="button" data-rv="fresh">아직 맞음</button></span></li>"#,
+            id_of(r, "id")?,
+            item_a(r)?,
+            mark(&format!("마지막 기록 {}", cli::md(at(r, "last")?)?))
+        ));
+    }
+    let more =
+        if total != rows.len().to_string() { format!(" 오래된 것부터 {}개만 보여요.", rows.len()) } else { String::new() };
+    let hint = format!(
+        r#"<p class="m">30일 넘게 고치지 않은 지식 노트예요. 읽어 보고 아직 맞으면 '아직 맞음'을 눌러요. 노트는 그대로 두고 확인한 기록만 남겨 여기와 띠에서 빠져요. 틀렸으면 노트를 열어 고쳐요.{more}</p>"#
+    );
+    Ok(card_opt("stale", "낡은 지식 노트", total, &format!("{}{hint}{SAID}", log(&li, "")), Opt { anchor: "stale", ..Opt::default() }))
+}
+
+/// 시스템 화면. `drift` 는 `/drift` 답이다(낡은 지식 노트 목록, 못 읽었으면 Null).
+pub fn status_body(s: &Value, msg: &str, local: bool, opened: &Value, drift: &Value) -> R<String> {
     let rows = checks(s)?;
     let bad = rows.iter().filter(|r| matches!(r.lv, Lv::Warn | Lv::Stop)).count();
     let summary = if bad == 0 { "확인할 항목 없음".to_owned() } else { format!("확인할 항목 {bad}개") };
@@ -290,9 +319,10 @@ pub fn status_body(s: &Value, msg: &str, local: bool, opened: &Value) -> R<Strin
         e(msg)
     );
     Ok(format!(
-        r#"{}<div class="sheet">{}{}{}<section class="card">{}</section></div><p class="f">복호화 복원은 개인키가 있는 다른 기기에서만 가능</p>"#,
+        r#"{}<div class="sheet">{}{}{}{}<section class="card">{}</section></div><p class="f">복호화 복원은 개인키가 있는 다른 기기에서만 가능</p>"#,
         page_head_with("시스템", &pill(overall(s)?, &str_of(at(s, "overall")?))),
         card("status", "상태", "", &state),
+        stale_card(drift)?,
         strips_section(get(s, "incidents_days")?)?,
         incidents_section(get(s, "incidents")?)?,
         opens_section(opened)?
@@ -309,6 +339,23 @@ pub fn purged_page(p: &Value, owner: &Value) -> R<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_card_lists_notes_with_a_still_ok_button() {
+        let d = |total: i64| {
+            json::loads(&format!(
+                r#"{{"old_knowledge": {total}, "old_notes": [{{"id": 7, "title": "<옛> 지식", "version": 3, "last": "2026-01-10"}}]}}"#
+            ))
+            .unwrap()
+        };
+        let one = stale_card(&d(1)).unwrap();
+        assert!(one.contains(r#"<li data-pid="7"><span></span><span><a href="/item/7">&lt;옛&gt; 지식</a></span>"#), "{one}");
+        assert!(one.contains(r#"<button type="button" data-rv="fresh">아직 맞음</button>"#));
+        assert!(one.contains(r#"id="stale""#) && !one.contains("만 보여요"));
+        assert!(stale_card(&d(40)).unwrap().contains("오래된 것부터 1개만 보여요"), "센 수보다 목록이 짧으면 알린다");
+        assert_eq!(stale_card(&json::loads(r#"{"old_knowledge": 0, "old_notes": []}"#).unwrap()).unwrap(), "");
+        assert_eq!(stale_card(&Value::Null).unwrap(), "", "API 가 답하지 않으면 그리지 않는다");
+    }
 
     /// 점검 줄 하나의 HTML(공용 아이콘 줄). `meta` 는 이스케이프한 회색 줄이다.
     fn row(lv: &str, name: &str, meta: &str) -> String {
@@ -348,7 +395,7 @@ mod tests {
                     "drive_at": null, "restore_check": null, "restore_running": false}}"#
             ))
             .unwrap();
-            status_body(&s, "", true, &json::loads(r#"{"days": []}"#).unwrap()).unwrap()
+            status_body(&s, "", true, &json::loads(r#"{"days": []}"#).unwrap(), &Value::Null).unwrap()
         };
         assert!(
             body("functions_down").contains(&row("warn", "Engram API", "DB 함수 실패(engram functions_down)")),
@@ -369,7 +416,7 @@ mod tests {
                 "tokens_soon": [{"actor": "box", "days": 0}, {"actor": "claude-code", "days": 3}]}"#,
         )
         .unwrap();
-        let body = status_body(&s, "", true, &json::loads(r#"{"days": []}"#).unwrap()).unwrap();
+        let body = status_body(&s, "", true, &json::loads(r#"{"days": []}"#).unwrap(), &Value::Null).unwrap();
         let want =
             r#"<b>토큰</b> <span class="pill warn">주의</span><small>토큰 만료 확인 필요(box 오늘 만료, claude-code 3일 남음) | 기준"#;
         assert!(body.contains(want), "{body}");
@@ -387,7 +434,7 @@ mod tests {
                 "incidents_open": [{"source": "backup", "text": "백업 실패 <rc=1>"}], "incidents": []}"#,
         )
         .unwrap();
-        let body = status_body(&s, "", false, &json::loads(r#"{"days": []}"#).unwrap()).unwrap();
+        let body = status_body(&s, "", false, &json::loads(r#"{"days": []}"#).unwrap(), &Value::Null).unwrap();
         for want in [
             r#"<p class="m">확인할 항목 7개</p><ul class="irows">"#.to_owned(),
             row("stop", "Postgres", "postgres 응답 없음"),

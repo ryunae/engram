@@ -309,6 +309,31 @@ pub(super) fn keep(e: &Edit, owner: &str) -> R<Api> {
     capture_body(e, owner, note.clone(), item)
 }
 
+/// 「아직 맞음」: 지금 제목을 그대로 보내 바뀌는 칸 없이 원문 한 줄(said, FRESH_NOTE)만 남긴다. API 는 빈 changes 를 거절하고,
+/// 값이 같으면 판만 올려 빈 변경 기록을 남긴다(`core.update_item`). 낡음은 그 기록 시각으로 본다(`ops.drift_days`).
+pub(super) fn fresh(e: &Edit, owner: &str) -> R<Api> {
+    Ok((
+        "PUT",
+        "/item",
+        Value::dict([
+            ("actor", Value::str(owner)),
+            ("id", e.id.clone()),
+            ("expected_version", e.version.clone()),
+            ("changes", Value::dict([("title", entry(&e.changes, "title")?.clone())])),
+            ("source_key", source(e)),
+            ("said_by", Value::str("user")),
+            ("text", entry(&e.changes, "said")?.clone()),
+        ]),
+    ))
+}
+
+/// 「아직 맞음」은 화면이 판과 제목을 보내지 않는다. 손잡이가 읽은 항목에서 채운다.
+pub fn for_fresh(mut e: Edit, item: &Value, _: &Value) -> E<Edit> {
+    e.version = at(item, "version")?.clone();
+    e.changes.insert("title".to_owned(), at(item, "title")?.clone());
+    Ok(e)
+}
+
 /// 「작업일지 남기기」: 글 그대로를 원문으로, 첫 줄을 제목으로 하는 작업일지(log) 하나.
 pub(super) fn log_note(e: &Edit, owner: &str) -> R<Api> {
     let c = &e.changes;

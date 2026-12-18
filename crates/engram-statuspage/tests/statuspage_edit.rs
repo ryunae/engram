@@ -770,6 +770,41 @@ fn test_statuspage_edit() {
         (&put, &put_status, out),
     );
 
+    // 낡은 지식 노트(D-7960): 띠가 가리키는 시스템 화면에 목록이 서고, 「아직 맞음」(fresh)은 본문을 그대로 두고 판만 올려 목록에서 뺀다
+    w.post(
+        "/capture",
+        json!({"actor": "user", "source_key": "edit:repo-task", "said_by": "user", "text": "저장소 일",
+            "items": [{"kind": "task", "title": "저장소 일", "project_id": keep_id, "props": {"repo": "o/r"}}]}),
+    );
+    let old_note = w.post(
+        "/capture",
+        json!({"actor": "user", "source_key": "edit:old-know", "said_by": "user", "text": "옛 지식", "occurred_at": "2026-01-10T09:00:00+09:00",
+            "items": [{"kind": "note", "title": "옛 지식", "body": "옛 글", "tags": ["지식"], "project_id": keep_id}]}),
+    )["items"][0]
+        .clone();
+    let page = |p: &str| send(local, "GET", p, None, &[], None).1.as_str().unwrap_or("").to_owned();
+    let before = page("/status");
+    let pressed = [
+        edit(local, json!({"op": "fresh", "id": old_note["id"], "request_id": rid(90)})),
+        edit(local, json!({"op": "fresh", "id": t["영수증 모으기"]["id"], "request_id": rid(91)})),
+    ];
+    let after = page("/status");
+    let now_note = w.item(&old_note["id"]);
+    ck(
+        &mut c,
+        "E23c 시스템 화면에 낡은 지식 노트 줄과 「아직 맞음」 단추가 서고, fresh 는 본문·제목을 그대로 두고 판만 하나 올려          원문 「아직 맞음」을 남기며 목록에서 뺀다. 할 일 id 의 fresh 는 400 not_a_note 다",
+        before.contains(&format!(r#"<li data-pid="{}">"#, old_note["id"]))
+            && before.contains(r#"data-rv="fresh">아직 맞음</button>"#)
+            && pressed[0].0 == 200
+            && pressed[1] == err(400, "not_a_note")
+            && now_note["version"] == old_note["version"].as_i64().unwrap_or(0) + 1
+            && now_note["body"] == "옛 글"
+            && now_note["title"] == "옛 지식"
+            && w.admin(&format!("select text from core.documents where source_key = 'dashboard:{}'", rid(90))) == "아직 맞음"
+            && !after.contains("data-rv=\"fresh\""),
+        (&pressed, &now_note),
+    );
+
     let receipt = t["영수증 모으기"]["id"].clone();
     let logged = [
         edit(local, json!({"op": "log", "id": receipt, "request_id": rid(41), "log": "영수증 정리 시작\n카드 셋, 현금 둘"})),
