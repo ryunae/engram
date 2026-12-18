@@ -24,6 +24,15 @@ const SLOTS: usize = 16;
 /// 쉬게 두는 연결 수의 끝. 쿼리 자리(`SLOTS`)와 `/health` 몫을 합친 만큼이면 넘칠 일이 없다.
 const IDLE: usize = SLOTS + 2;
 
+tokio::task_local! {
+    /// 이 쓰기가 owner 범위 토큰으로 왔나. API 가 쓰기 하나를 이 안에서 돌린다(`http::serve`).
+    /// 참이면 그 동안의 쿼리는 트랜잭션 안에서 `engram.owner` 를 켠다. 기억 확인은 이것만 본다(`core.memory_confirm`).
+    pub static OWNER_WRITE: bool;
+}
+
+/// 문장 앞에 붙여 `engram.owner` 를 켠다. 줄을 내지 않아 `json`·`scalar` 의 답이 그대로다.
+const OWNER_ON: &str = "do $$ begin perform set_config('engram.owner', 'on', true); end $$;\n";
+
 #[derive(Debug, PartialEq)]
 pub enum PgFail {
     /// `KbReject`. DB 문지기가 거부한 쓰기.
@@ -144,6 +153,13 @@ impl Pg {
     }
 
     async fn exec(&self, script: &str, slots: Option<&Semaphore>) -> Result<String, PgFail> {
+        let owned;
+        let script = if OWNER_WRITE.try_with(|on| *on).unwrap_or(false) {
+            owned = format!("{OWNER_ON}{script}");
+            owned.as_str()
+        } else {
+            script
+        };
         let work = seated(slots, async {
             // 쿼리를 보낸 뒤의 실패는 다시 하지 않는다. 서버가 이미 반영했을 수 있어 같은 쓰기가 두 번 들어간다.
             let client = match self.take().await {
