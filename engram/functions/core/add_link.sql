@@ -34,6 +34,11 @@ begin
       raise exception 'kb_reject:link_cycle';
     end if;
   end if;
+  -- 영역은 두 단계까지다(고리는 위에서 먼저 link_cycle 로 알린다): 영역의 부모는 맨 위 영역이고, 자식 영역을 가진 영역은 남의 자식이 못 된다.
+  if p_kind = 'parent' and exists (select 1 from core.items where id = p_from and subkind = 'area')
+     and not core.area_nest_ok(p_from, 'area', p_to) then
+    raise exception 'kb_reject:invalid_link';
+  end if;
   insert into core.links (from_id, to_id, kind, props, created_by, occurred_at)
   values (p_from, p_to, p_kind, v_props, p_actor, v_occ)
   returning id into v_id;

@@ -3,7 +3,10 @@ CREATE OR REPLACE FUNCTION core.areas_of(p_id bigint)
  LANGUAGE sql
  STABLE
 AS $function$
-  select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name, 'link_id', w.link_id, 'via', w.via) order by w.name, w.id), '[]')
+  select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name, 'link_id', w.link_id, 'via', w.via,
+                                     'parent', (select jsonb_build_object('id', b.id, 'name', b.title) from core.links l
+                                                  join core.items b on b.id = l.to_id and b.subkind = 'area'
+                                                 where l.from_id = w.id and l.kind = 'parent')) order by w.name, w.id), '[]')
     from (select distinct on (a.id) a.id, a.title as name, x.link_id, x.via
             from (select l.to_id as id, l.id as link_id, null::text as via, 0 as ord from core.links l
                    where l.from_id = p_id and l.kind = 'area'

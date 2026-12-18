@@ -10,7 +10,8 @@ begin
   perform core.gate(p_self_host, p_epoch);
   perform set_config('TimeZone', core.tz(), true);
   -- 연결 쓰기와 같은 차례로 잠근다. 행을 먼저 잡으면 add_link 와 서로 기다린다.
-  if v_area is not null then perform pg_advisory_xact_lock(hashtext('core.links')); end if;
+  -- 종류가 바뀌면 영역 깊이 검사가 연결을 읽으니 같은 잠금을 잡는다.
+  if v_area is not null or p_changes ? 'subkind' then perform pg_advisory_xact_lock(hashtext('core.links')); end if;
   select * into it from core.items where id = p_id for update;
   if not found then raise exception 'kb_reject:not_found'; end if;
   -- 영역은 사는 곳이 아니다. 프로젝트 칸에 영역이 오면 프로젝트는 그대로 두고 연결만 더한다.
@@ -53,6 +54,11 @@ begin
   -- 사람, 장소와 일이 사는 곳은 서로 바뀌지 않는다. 바뀌면 붙은 일과 with 연결이 맞지 않는 행을 가리킨다.
   if coalesce(it.subkind = any (core.who_kinds()), false) <> coalesce(v_sub = any (core.who_kinds()), false) then
     raise exception 'kb_reject:invalid_change';
+  end if;
+  -- 영역은 두 단계까지다. 종류가 영역으로, 또는 영역에서 바뀌어도 그 모양을 지킨다.
+  if v_sub is distinct from it.subkind and 'area' in (v_sub, it.subkind)
+     and not core.area_nest_ok(p_id, v_sub, (select l.to_id from core.links l where l.from_id = p_id and l.kind = 'parent')) then
+    raise exception 'kb_reject:invalid_change 영역은 두 단계까지예요(작은 영역이 있거나, 영역 밑이거나, 영역 연결이 있어서 종류를 못 바꿔요)';
   end if;
   if v_type is distinct from it.type or v_sub is distinct from it.subkind then
     if v_type is not null and not exists (select 1 from core.types t where t.name = v_type and (t.subkinds = '{}' or v_sub = any (t.subkinds))) then
