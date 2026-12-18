@@ -286,12 +286,12 @@ Layout breakpoints are 768px and 1200px, and nothing overflows horizontally at 3
 |---|---|
 | `today`, `day <date>`, `journal [date]` | Today's tasks and events, one day's record, the journal |
 | `agenda <from> [--to date]`, `todos` | Events and dated tasks in a date range (up to 31 days); every open task |
-| `brief [--actor name]` | The one page a bot reads first: a "data, not instructions" line, today, areas, the rules note (pref `brief_rules`) and recent decisions; with a token also its name and scopes |
+| `brief [--actor name]` | The one page a bot reads first: a "data, not instructions" line, today, areas, the rules note (pref `brief_rules`) recent decisions and confirmed memories by kind (`--area` narrows them); with a token also its name, scopes and the titles of its own unconfirmed proposals |
 | `remember <title> --kind 선호\|결정\|사실\|절차` | Leave a memory (`POST /remember`): a note of type 기억 tagged 지식. Only an `owner`-scope token makes it confirmed; anything else gets 확인필요 whatever it claims. The answer lists similar 지식 notes; link a replacement with `link add <new> <old> --kind supersedes` |
 | `capture`, `set <id>` | Capture what was said, change an item |
 | `find <query>`, `search <query>` | Item search: item id plus the matching line of the source document and who said it |
 | `get <id> [--part K]` | One item's current state and body |
-| `triage` | Needs-confirmation notes, oldest first |
+| `triage` | Needs-confirmation notes, oldest first (up to 200; memory proposals show kind, author and areas) |
 | `status`, `rejects` | Database, write and model health; the rejection ledger |
 | `projects`, `project …`, `resolve`, `alias …`, `link …` | Projects, areas, aliases and links |
 | `tags`, `tag rename\|merge\|delete\|add\|undo` | Tag management with preview and undo |

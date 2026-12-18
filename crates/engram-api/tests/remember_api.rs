@@ -115,3 +115,157 @@ fn memories_are_proposals_unless_the_owner_token_says_so() {
     let (st, _) = call(&bot, "/link", json!({"from": new, "to": task, "kind": "supersedes"}));
     assert_ne!(st, 200);
 }
+
+/// 기억이 퍼지는 곳(계획 PR 2b). 확인된 기억만 시작 안내(`/brief`)에 종류별로 실리고, 확인 안 된 제안·바깥에서 받은 기억·
+/// 확인된 새 기억에 대체된 기억은 시작 안내, 찾기, 「알아 둘 것」(`/work/start`), 낡음 경보(`/drift`)에 안 나온다.
+/// 제안은 남긴 봇의 시작 안내에 제목·번호만, 30일 넘으면 수만. 확인 목록(`/triage`)은 틀 칸·남긴 봇·영역을 준다.
+#[test]
+fn memories_reach_bots_only_when_confirmed() {
+    let db = TestDb::migrated("memory_brief");
+    let tmp = Tmp::new("memory_brief");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "otherbot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = token(&db, 1, "mybot", &["read", "write"]);
+    let other = token(&db, 2, "otherbot", &["read", "write"]);
+    let owner = token(&db, 3, "user", &["read", "owner"]);
+    let remote = token(&db, 4, "mybot", &["remote"]);
+    let call = |auth: &str, path: &str, body: Value| api.call("POST", path, Some(&body), &[("Authorization", auth)]);
+    let get = |auth: Option<&str>, path: &str| {
+        let head: Vec<(&str, &str)> = auth.map(|a| ("Authorization", a)).into_iter().collect();
+        let (st, out) = api.call("GET", path, None, &head);
+        assert_eq!(st, 200, "{path} {out}");
+        out
+    };
+    // 영역 둘(하나는 가림)과 저장소 일이 있는 프로젝트
+    for (n, name) in ["집", "숨은 곳"].iter().enumerate() {
+        let (st, out) = api.post("/project", &json!({"actor": "user", "name": name, "source_key": format!("a{n}"), "subkind": "area"}));
+        assert!(st == 200 || st == 201, "{out}");
+    }
+    db.scalar("update core.items set tags = array['민감'] where title = '숨은 곳' returning 1").unwrap();
+    let (st, out) = api.post("/project", &json!({"actor": "user", "name": "저장소", "source_key": "p-repo", "subkind": "project"}));
+    assert!(st == 200 || st == 201, "{out}");
+    let (st, out) = api.post(
+        "/capture",
+        &json!({"actor": "user", "source_key": "repo", "said_by": "user", "text": "x",
+                "items": [{"kind": "task", "title": "저장소 일", "project": "저장소", "props": {"repo": "o/mem"}}]}),
+    );
+    assert_eq!(st, 201, "{out}");
+    let mut n = 0;
+    let mut keep = |auth: &str, kind: &str, title: &str, extra: Value| {
+        n += 1;
+        let mut body = json!({"source_key": format!("k{n}"), "kind": kind, "title": title, "body": format!("{title} qxmem 본문"),
+                              "project": "저장소", "occurred_at": "2026-01-10T09:00:00+09:00"});
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let (st, out) = call(auth, "/remember", body);
+        assert_eq!(st, 201, "{out}");
+        out["items"][0]["id"].as_i64().unwrap()
+    };
+    let home = keep(&owner, "선호", "집에서는 조용히", json!({"areas": ["집"]}));
+    let plain = keep(&owner, "사실", "영역 없는 사실", json!({}));
+    let old = keep(&owner, "결정", "옛 결정", json!({}));
+    let new = keep(&owner, "결정", "새 결정", json!({}));
+    let hidden = keep(&owner, "사실", "숨은 곳 사실", json!({"areas": ["숨은 곳"]}));
+    let touchy = keep(&owner, "사실", "민감한 사실", json!({}));
+    db.scalar(&format!("update core.items set tags = tags || '{{민감}}' where id = {touchy} returning 1")).unwrap();
+    let outside = keep(&owner, "사실", "바깥 기억", json!({}));
+    db.scalar(&format!("update core.items set tags = tags || '{{바깥에서 받음}}' where id = {outside} returning 1")).unwrap();
+    let proposal = keep(&bot, "선호", "봇이 짐작한 선호", json!({}));
+    let stale = keep(&bot, "선호", "오래된 제안", json!({}));
+    db.scalar(&format!("update core.items set received_at = now() - interval '40 days' where id = {stale} returning 1")).unwrap();
+    let theirs = keep(&other, "선호", "남의 제안", json!({}));
+    for (from, to) in [(new, old), (proposal, home)] {
+        let (st, out) = call(&owner, "/link", json!({"from": from, "to": to, "kind": "supersedes"}));
+        assert_eq!(st, 200, "{out}");
+    }
+    let ids = |out: &Value| {
+        let mut v: Vec<i64> = out["memories"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|r| r.as_array().unwrap().clone())
+            .map(|m| m["id"].as_i64().unwrap())
+            .collect();
+        v.sort();
+        v
+    };
+    let sorted = |mut v: Vec<i64>| {
+        v.sort();
+        v
+    };
+
+    // 봇 토큰: 확인된 기억이 종류별로. 대체된 옛 결정, 제안, 바깥 기억은 없다. 확인 안 된 제안의 supersedes 로는 안 가려진다
+    let b = get(Some(&bot), "/brief");
+    assert_eq!(ids(&b), sorted(vec![home, plain, new, hidden, touchy]), "{b}");
+    assert_eq!(b["memories"]["선호"][0]["id"], json!(home));
+    assert_eq!(b["memories"]["선호"][0]["body"], json!("집에서는 조용히 qxmem 본문"));
+    assert_eq!(b["memories"]["선호"][0]["by"], json!("user"));
+    // 내 제안: 제목·번호만, 30일 넘은 것은 수만, 남의 제안은 없다
+    assert_eq!(b["mine"], json!([{"id": proposal, "title": "봇이 짐작한 선호"}]));
+    assert_eq!((&b["mine_old"], &b["cut"]), (&json!(1), &json!(0)));
+    assert!(!b.to_string().contains("남의 제안") && !b.to_string().contains("봇이 짐작한 선호 qxmem"), "{b}");
+    let _ = theirs;
+
+    // 토큰 없음: 내 제안 칸이 없다. remote: 가린 영역과 민감 기억도 없다
+    let anon = get(None, "/brief");
+    assert_eq!((ids(&anon), anon.get("mine"), anon.get("mine_old")), (ids(&b), None, None));
+    let x = get(Some(&remote), "/brief");
+    assert_eq!(ids(&x), sorted(vec![home, plain, new]), "{x}");
+    assert_eq!(x["mine"], b["mine"]);
+    // 영역을 고르면 그 영역과 영역 없는 기억만
+    let (st, _) = api.post("/project", &json!({"actor": "user", "name": "일터", "source_key": "a9", "subkind": "area"}));
+    assert!(st == 200 || st == 201);
+    let area = |name: &str| db.scalar(&format!("select id from core.items where subkind = 'area' and title = '{name}'")).unwrap();
+    assert_eq!(ids(&get(Some(&bot), &format!("/brief?area={}", area("일터")))), sorted(vec![plain, new, touchy]));
+    assert_eq!(ids(&get(Some(&bot), &format!("/brief?area={}", area("집")))), sorted(vec![home, plain, new, touchy]));
+    let (st, out) = api.call("GET", &format!("/brief?area={}", area("숨은 곳")), None, &[("Authorization", &remote)]);
+    assert_eq!((st, out["error"].as_str()), (409, Some("unknown_area")), "{out}");
+
+    // 글자 상한: 긴 기억이 넘치면 수만 센다
+    let long = "가".repeat(600);
+    for i in 0..9 {
+        keep(&owner, "절차", &format!("긴 절차 {i}"), json!({"body": long}));
+    }
+    let full = get(Some(&bot), "/brief");
+    assert!(full["cut"].as_i64().unwrap() > 0, "{full}");
+    let longest = full["memories"]["절차"][0]["body"].as_str().unwrap().chars().count();
+    assert_eq!(longest, 500);
+
+    // 찾기: 확인된 기억은 나오고 제안·바깥·대체된 것은 누구에게도 안 나온다
+    for auth in [&bot, &owner, &remote] {
+        let (st, f) = api.call("GET", "/find?q=qxmem&limit=50", None, &[("Authorization", auth)]);
+        assert_eq!(st, 200, "{f}");
+        let got: Vec<i64> = f["rows"].as_array().unwrap().iter().map(|r| r["item_id"].as_i64().unwrap()).collect();
+        assert!(got.contains(&plain), "{f}");
+        for gone in [proposal, stale, outside, old] {
+            assert!(!got.contains(&gone), "{gone} {f}");
+        }
+    }
+
+    // 「알아 둘 것」: 같은 프로젝트의 지식 노트 가운데 제안·바깥·대체된 것은 없다
+    let w = get(None, "/work/start?actor=mybot&session=s1&repo=o/mem");
+    let notes: Vec<i64> = w["notes"].as_array().unwrap().iter().map(|x| x["id"].as_i64().unwrap()).collect();
+    assert!(notes.contains(&new), "{w}");
+    for gone in [proposal, stale, outside, old] {
+        assert!(!notes.contains(&gone), "{gone} {w}");
+    }
+
+    // 낡음 경보: 기억은 모두 30일 넘게 전 것이다. 보이는 기억만 센다(제안·바깥·대체된 것은 안 센다)
+    let shown = db.scalar(&format!(
+        "select count(*) from core.items where kind = 'note' and '지식' = any (tags) and id not in ({proposal}, {stale}, {theirs}, {outside}, {old})"
+    )).unwrap();
+    assert_eq!(get(None, "/drift")["old_knowledge"].to_string(), shown);
+
+    // 확인 목록: 틀 칸, 남긴 봇, 영역. 20개 넘게 본다
+    let t = get(None, "/triage?limit=200");
+    let row = t.as_array().unwrap().iter().find(|r| r["id"] == json!(proposal)).unwrap().clone();
+    assert_eq!(
+        (&row["type"], &row["props"]["종류"], &row["by"], &row["areas"]),
+        (&json!("기억"), &json!("선호"), &json!("mybot"), &json!([]))
+    );
+    for i in 0..25 {
+        keep(&bot, "사실", &format!("제안 {i}"), json!({}));
+    }
+    let many = get(None, "/triage?limit=200");
+    assert!(many.as_array().unwrap().len() > 25, "{}", many.as_array().unwrap().len());
+}

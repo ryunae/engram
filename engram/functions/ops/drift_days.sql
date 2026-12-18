@@ -23,6 +23,7 @@ AS $function$
     'days', p_days,
     'old_knowledge', (select count(*) from core.state_at('infinity') s
                        where s.kind = 'note' and s.status = 'active' and '지식' = any (s.tags)
+                         and not core.memory_hidden(s.id)
                          -- 시작 요약 「알아 둘 것」과 같은 범위: 저장소 일이 있는 프로젝트의 지식 노트만(2026-12-18)
                          and s.project_id in (select i.project_id from core.items i
                                                where i.kind = 'task' and i.props ? 'repo' and i.project_id is not null)

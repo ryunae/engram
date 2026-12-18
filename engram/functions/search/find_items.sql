@@ -41,9 +41,12 @@ begin
              and ($5 is null or i.id in (select m.id from mem m))
           union all
           -- 노트는 지금 제목·본문으로 찾는다(core.item_search 와 같은 색인). 지운 말로는 안 나오고, 원문 없이 고친 글도 나온다
+          -- 확인 안 된 기억 제안, 바깥에서 받은 기억, 대체된 기억은 누구에게도(맥 안, 바깥 문, 남긴 봇) 안 나온다(core.memory_hidden).
+          -- 남긴 봇은 시작 안내의 번호로 연다
           select i.document_id, pgroonga_score(i.tableoid, i.ctid)::double precision, i.id, i.title, i.kind
             from core.items i
            where i.kind = 'note' and (i.title &@~ $1 or i.body &@~ $1) and not core.area_hidden(i.id, $4)
+             and not core.memory_hidden(i.id)
              and ($5 is null or i.id in (select m.id from mem m))
         ) u
        -- 휴지통(cancelled)에 든 노트와 일정은 찾지 않는다. 취소한 할 일은 남긴다

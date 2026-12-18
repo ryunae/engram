@@ -272,7 +272,7 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
             if line.path == "/brief" {
                 // 부른 토큰에 따라 답이 다르다(이름표·범위 칸, remote 거르기). 경로표는 토큰을 모르니 여기서 부른다
                 return match no_nul_query(&q) {
-                    Ok(()) => line.call(Box::pin(app.brief(who.as_ref(), remote)), Done::Code(200)).await,
+                    Ok(()) => line.call(Box::pin(app.brief(&q, who.as_ref(), remote)), Done::Code(200)).await,
                     Err(f) => line.fail(f),
                 };
             }
