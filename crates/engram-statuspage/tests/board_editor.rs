@@ -922,8 +922,8 @@ fn editor_test_phone_tabs_carry_every_link() {
         let main = attr_all(bar, r#"<a href=""#);
         assert_eq!(main, four, "{path}");
         let all: Vec<&str> = main.into_iter().chain(attr_all(more, r#"<a href=""#)).collect();
-        // 「더보기」 안은 인박스·원고가 먼저고 나머지는 위 메뉴 순서다
-        let first = ["/inbox", "/write"];
+        // 「더보기」 안은 인박스·기억·원고가 먼저고 나머지는 위 메뉴 순서다
+        let first = ["/inbox", "/memory", "/write"];
         let rest: Vec<&str> = top.into_iter().filter(|h| !four.contains(h)).collect();
         let want: Vec<&str> = four
             .into_iter()

@@ -879,7 +879,7 @@ nav .navall[open] summary{background:var(--fill-2);color:var(--text-1);font-weig
 nav:has(.navall[open]){width:var(--nav-open)}
 nav:has(.navall[open]) .nfoot>a{display:none}
 nav:not(:has(.navall[open])){padding:var(--sp-3) var(--sp-1)}
-nav:not(:has(.navall[open])) :is(.nfind,.h),nav:not(:has(.navall[open]))>a:not(.on,.brand,:is([href="/"],[href="/inbox"],[href="/tasks"],[href="/events"],[href="/notes"],[href="/write"])){display:none}
+nav:not(:has(.navall[open])) :is(.nfind,.h),nav:not(:has(.navall[open]))>a:not(.on,.brand,:is([href="/"],[href="/inbox"],[href="/tasks"],[href="/events"],[href="/notes"],[href="/memory"],[href="/write"])){display:none}
 nav:not(:has(.navall[open])) :is(a:not(.brand),summary){flex-direction:column;justify-content:center;gap:2px;min-height:52px;padding:0 2px;font-size:var(--fs-xs);letter-spacing:-.02em;white-space:nowrap;overflow:hidden}
 nav:not(:has(.navall[open])) :is(a,summary) svg.i{width:20px;height:20px}
 nav:not(:has(.navall[open])) .brand{width:20px;margin:0 auto var(--sp-3);padding:0;gap:var(--sp-3);overflow:hidden;white-space:nowrap}

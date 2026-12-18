@@ -37,8 +37,8 @@ const OFFLINE: &str =
     r#"if(location.protocol==="https:"&&navigator.serviceWorker)navigator.serviceWorker.register("/sw.js").catch(()=>{});"#;
 const NAV_CLOSE: &str = r#"document.addEventListener("click",e=>{const d=document.querySelector("nav details.navall[open]");if(d&&!e.target.closest?.("nav"))d.open=false});document.addEventListener("keydown",e=>{const d=e.key==="Escape"&&document.querySelector("nav details.navall[open]");if(d){d.open=false;d.querySelector("summary").focus()}});"#;
 /// 좁은 옆 메뉴에 늘 보이는 화면. 나머지는 「더보기」를 눌러 펼쳐야 보인다(지금 화면은 늘 보인다). 폰 「더보기」 안에서는 이 가운데 탭에 없는 것이 맨 위다.
-/// 옆 메뉴에서는 page.css 가 같은 주소 여섯을 `href` 로 고른다(링크의 class 는 그대로 둔다). 여기를 바꾸면 거기도 바꾼다.
-const PRIMARY: [&str; 6] = ["/", "/inbox", "/tasks", "/events", "/notes", "/write"];
+/// 옆 메뉴에서는 page.css 가 같은 주소 일곱을 `href` 로 고른다(링크의 class 는 그대로 둔다). 여기를 바꾸면 거기도 바꾼다.
+const PRIMARY: [&str; 7] = ["/", "/inbox", "/tasks", "/events", "/notes", "/memory", "/write"];
 const TABS: [&str; 4] = ["/", "/tasks", "/events", "/notes"];
 
 /// 끌어서 정한 순서로 놓는다. 저장 뒤에 새로 생긴 것은 기본 차례대로 뒤에 붙는다. 같은 값이 여러 번이면 마지막 자리다.
@@ -75,7 +75,8 @@ fn menu<'a>(tiles: &'a Value, order: &Value, mods: &Modules) -> R<Vec<(&'a str, 
     }
     let retro = listed.iter().position(|(h, _)| *h == "/retro").map_or(0, |k| k + 1); // 태그는 노트와 회고 곁이다
     listed.insert(retro, ("/tags", "태그"));
-    listed.insert(retro + 1, ("/write", crate::edits::MS_BOOK)); // 원고는 대시보드가 아니라 이 메뉴로만 들어간다
+    listed.insert(retro + 1, ("/memory", "기억")); // 기억은 노트의 한 갈래라 노트·태그 곁이다
+    listed.insert(retro + 2, ("/write", crate::edits::MS_BOOK)); // 원고는 대시보드가 아니라 이 메뉴로만 들어간다
     let after = listed.iter().position(|(h, _)| *h == "/projects").map_or(listed.len(), |k| k + 1); // 사람, 캔버스는 프로젝트 바로 뒤
     let mut pairs = vec![("/", "대시보드"), ("/inbox", INBOX)];
     pairs.extend_from_slice(&listed[..after]);
@@ -425,6 +426,18 @@ mod tests {
         let off = nav(&tiles, "/", &Value::Null, &Value::Null, &none).unwrap();
         assert!(!off.contains(r#"href="/write""#) && !off.contains(r#"href="/dev""#));
         assert!(off.contains(r#"href="/notes""#) && off.contains(r#"href="/status""#));
+        // 기억(/memory)은 옆 메뉴에서 태그와 원고 사이(접힌 메뉴에도 늘 보인다), 폰에서는 「더보기」 맨 위 줄에 있다
+        let spot = |s: &str| on.find(s).unwrap_or_else(|| panic!("{s} 없음: {on}"));
+        assert!(
+            spot(r#"href="/tags""#) < spot(r#"<a href="/memory" class="">"#) && spot(r#"href="/memory""#) < spot(r#"href="/write""#),
+            "{on}"
+        );
+        let more = on.split(r#"<div class="menu">"#).nth(1).unwrap();
+        let link = format!(r#"<a href="/memory">{}기억</a>"#, icon("bookmark"));
+        assert!(more.find(&link).unwrap_or(usize::MAX) < more.find(r#"<span class="h">"#).unwrap(), "{more}");
+        assert!(PRIMARY.iter().all(|h| SHEETS[0].1.contains(&format!(r#"[href="{h}"]"#))), "page.css 의 늘 보이는 주소");
+        let at_memory = nav(&tiles, "/memory", &Value::Null, &Value::Null, &all).unwrap();
+        assert!(at_memory.contains(r#"<a href="/memory" class="on" aria-current="page">"#), "{at_memory}");
         let tabs = tabs_page(&tiles, &Value::Null, &Value::Null, &none).unwrap();
         assert!(!tabs.contains(r#"value="/write""#) && !tabs.contains(r#"value="/dev""#));
     }

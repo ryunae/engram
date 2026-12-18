@@ -104,7 +104,7 @@ pub fn effort_name(m: &str) -> &str {
     EFFORT_NAMES.iter().find(|s| s.0 == m).map_or(m, |s| s.1)
 }
 
-pub const NAV_ICONS: [(&str, &str); 17] = [
+pub const NAV_ICONS: [(&str, &str); 18] = [
     ("/", "layout-dashboard"),
     ("/inbox", "inbox"),
     ("/tasks", "list-todo"),
@@ -112,6 +112,7 @@ pub const NAV_ICONS: [(&str, &str); 17] = [
     ("/notes", "file-text"),
     ("/retro", "notebook-pen"),
     ("/tags", "tag"),
+    ("/memory", "bookmark"),
     ("/write", "book-open"),
     ("/projects", "folder"),
     ("/people", "users"),

@@ -18,6 +18,15 @@ fn shot(p: &mut Page<'_>, name: &str) {
     std::fs::write(format!("{dir}/{name}.png"), png).unwrap();
 }
 
+/// 스크롤하기 전 첫 화면만 찍는다.
+fn first_shot(p: &mut Page<'_>, name: &str) {
+    let Ok(dir) = std::env::var("MEMORY_SHOTS") else { return };
+    use base64::Engine;
+    let v = p.call("Page.captureScreenshot", json!({"format": "png"}));
+    let png = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap()).unwrap();
+    std::fs::write(format!("{dir}/{name}.png"), png).unwrap();
+}
+
 /// 폰에서는 아래 탭 줄(고정)이 화면 끝을 덮는다. 누를 것을 가운데로 올린 뒤 누른다(browser_unread.rs 와 같은 까닭)
 fn press(p: &mut Page<'_>, sel: &str) {
     p.eval(&format!("document.querySelector({sel:?}).scrollIntoView({{block: 'center'}}); true"));
@@ -71,6 +80,22 @@ fn memories_are_accepted_dropped_and_copied() {
         p.goto("http://engram.test/memory");
         p.wait_shown("main li.mem");
         let mut a = Asserts::default();
+        // 첫 화면(스크롤 전): 거르기, 「모두 고르기」, 첫 제안 줄이 화면 안이고(폰은 아래 탭 줄 위), 봇에게 줄 글은 목록 아래다
+        let first = p.eval(
+            r#"(() => { const q = s => document.querySelector(s).getBoundingClientRect();
+  const tabs = document.querySelector('.tabs'), floor = tabs && getComputedStyle(tabs).display !== 'none' ? tabs.getBoundingClientRect().top : innerHeight;
+  return { y: scrollY, floor, fil: q('main .mfil').top, all: q('main .mall').bottom, li: q('main li.prop').bottom,
+           list: q('main ul.log').bottom, copy: q('main .mcopy').top, seen: q('main .mseen').top,
+           menu: [...document.querySelectorAll('a[href="/memory"]')].map(x => x.textContent.trim()).join(',') }; })()"#,
+        );
+        let n = |k: &str| first[k].as_f64().unwrap_or(f64::MAX);
+        a.ok(
+            n("y") == 0.0 && n("fil") >= 0.0 && n("all") <= n("floor") && n("li") <= n("floor"),
+            format!("{at}: 첫 화면에 제안 목록 {first}"),
+        );
+        a.ok(n("list") <= n("copy") && n("copy") <= n("seen"), format!("{at}: 줄 글과 읽은 때 표는 목록 아래 {first}"));
+        a.eq(first["menu"].clone(), json!("기억,기억"), format!("{at}: 옆 메뉴와 더보기에 기억"));
+        first_shot(&mut p, &format!("memory-{at}-first"));
         // 봇마다 마지막으로 읽은 때: 펼치면 표가 보이고 7일 넘은 봇이 줄 끝에 적힌다
         press(&mut p, "main .mseen summary");
         let seen = p.eval("[...document.querySelectorAll('main .mseen tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())");
