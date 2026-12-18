@@ -604,22 +604,24 @@ pub fn render_brief(d: &Value) -> R<String> {
     for x in decisions {
         out.push(format!("- {} | {} #{}", md(at(x, "day")?)?, text(x, "title")?, text(x, "id")?));
     }
-    let memories = at(d, "memories")?;
-    out.push(if !truthy(memories) { "## 확인된 기억 없음".to_owned() } else { "## 확인된 기억".to_owned() });
-    for kind in ["선호", "결정", "사실", "절차"] {
-        let Some(rows) = get_key(memories, kind)? else { continue };
-        out.push(format!("### {kind}"));
-        for m in items(rows)? {
-            out.push(format!("- {} #{} | {} {}", text(m, "title")?, text(m, "id")?, text(m, "by")?, md(at(m, "day")?)?));
-            let body = text(m, "body")?;
-            if !body.trim().is_empty() {
-                out.push(indent(body.trim_end(), "  "));
+    // 옛 서버(기억 칸 이전)는 memories·cut·mine·mine_old 를 안 준다. 없음이 아니라 모름이니 단락을 통째로 뺀다
+    if let Some(memories) = get_key(d, "memories")? {
+        out.push(if !truthy(memories) { "## 확인된 기억 없음".to_owned() } else { "## 확인된 기억".to_owned() });
+        for kind in ["선호", "결정", "사실", "절차"] {
+            let Some(rows) = get_key(memories, kind)? else { continue };
+            out.push(format!("### {kind}"));
+            for m in items(rows)? {
+                out.push(format!("- {} #{} | {} {}", text(m, "title")?, text(m, "id")?, text(m, "by")?, md(at(m, "day")?)?));
+                let body = text(m, "body")?;
+                if !body.trim().is_empty() {
+                    out.push(indent(body.trim_end(), "  "));
+                }
             }
         }
-    }
-    let cut = num(at(d, "cut")?)?;
-    if cut > 0 {
-        out.push(format!("- 글자 상한으로 못 실은 기억 {cut}개(engram-cli get <id>)"));
+        let cut = num(get_key(d, "cut")?.unwrap_or(&Value::Int("0".into())))?;
+        if cut > 0 {
+            out.push(format!("- 글자 상한으로 못 실은 기억 {cut}개(engram-cli get <id>)"));
+        }
     }
     // 내 제안은 토큰으로 부를 때만 온다. 본문은 안 싣는다(확인 전)
     if let Some(mine) = get_key(d, "mine")? {
@@ -632,7 +634,7 @@ pub fn render_brief(d: &Value) -> R<String> {
         for x in mine {
             out.push(format!("- {} #{}", text(x, "title")?, text(x, "id")?));
         }
-        let old = num(at(d, "mine_old")?)?;
+        let old = num(get_key(d, "mine_old")?.unwrap_or(&Value::Int("0".into())))?;
         if old > 0 {
             out.push(format!("- 30일 넘은 제안 {old}개는 뺐어요"));
         }
