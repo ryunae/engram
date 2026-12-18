@@ -1600,6 +1600,12 @@ form.tact label{display:grid;gap:var(--sp-1);flex:1 1 12em;min-width:0;font-size
 form.tact label.tchk{display:flex;align-items:center;gap:var(--sp-2);flex:1 1 100%;min-height:var(--ctl)}
 form.tact :is(input:not([type=checkbox]),select){width:100%;min-width:0}
 form.tact .said{flex:1 1 100%;margin:0}
+/* 폰의 틀 화면(D-7771): 틀마다 칸 목록을 「칸 N개」(details.tfold)로 접어 두고 눌러 편다. 넓은 화면은 스위치를 숨기고 다 편다 */
+details.moresw.tfold{display:none}
+@media (max-width:767px){
+details.moresw.tfold{display:block}
+.tframe:has(>details.tfold:not([open]))>.tprops{display:none}
+}
 /* 노트 목록 미리 읽기(aside.npane, 2026-12-15, edit.js): 1800px 이상의 /notes 는 왼쪽 목록(420px) + 오른쪽에 고른 노트. 칸은 화면 끝까지 쓰고 글은 그 가운데 읽는 폭(680px)이다. 「미리 읽기」 를 끄거나 그보다 좁으면 예전 한 칸 그대로다 */
 .npane,.npt{display:none}
 @media screen and (min-width:1800px){

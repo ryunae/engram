@@ -66,14 +66,16 @@ fn type_card(t: &Value) -> R<String> {
     let editable = type_editable(t);
     let attrs = format!(r#" data-type="{}" data-version="{}""#, e(&name), e(&str_of(at(t, "version")?)));
     let props = items(at(t, "props")?)?;
-    let mut rows = String::new();
+    let (mut rows, mut n) = (String::new(), 0);
     for p in props.iter().filter(|p| matches!(p, Value::Dict(_)) && get(p, "name").is_ok_and(truthy)) {
         rows += &prop_li(p, &attrs, editable)?;
+        n += 1;
     }
+    // 폰(767px 이하)에서는 칸 목록을 「칸 N개」 스위치로 접어 둔다. 넓은 화면은 스위치를 숨기고 다 편다(page.css)
     let list = if rows.is_empty() {
         r#"<p class="m">아직 칸이 없어요</p>"#.to_owned()
     } else {
-        format!(r#"<ul class="irows tprops">{rows}</ul>"#)
+        format!(r#"<details class="moresw tfold"><summary>칸 {n}개</summary></details><ul class="irows tprops">{rows}</ul>"#)
     };
     let add = if editable {
         let formats: String = TYPE_FORMATS.iter().map(|(v, n)| format!(r#"<option value="{v}">{n}</option>"#)).collect();
@@ -138,5 +140,8 @@ mod tests {
         assert_eq!(html.matches(r#"data-op="label""#).count(), 4, "{html}");
         assert_eq!(html.matches("이 틀은 여기서 고치지 않아요").count(), 2, "{html}");
         assert!(html.contains(r#"<option value="check">체크</option>"#) && !html.contains("지우기"), "{html}");
+        // 폰에서 접는 스위치는 칸 목록 바로 앞에, 보이는 칸 수로
+        assert!(html.contains(r#"<details class="moresw tfold"><summary>칸 4개</summary></details><ul class="irows tprops">"#), "{html}");
+        assert_eq!(html.matches("tfold").count(), 3, "{html}");
     }
 }
