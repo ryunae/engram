@@ -427,6 +427,7 @@ impl Ops {
             out.push(why.to_owned());
         }
         out.extend(crate::notes_days::alarms(&sd, &date::now_kst().date.iso()));
+        out.extend(crate::save_fails::alarm(&sd, &date::now_kst().date.iso()));
         if let Some(why) = tokens::alarm(&self.tokens_soon(TOKEN_CACHE)) {
             out.push(why);
         }
