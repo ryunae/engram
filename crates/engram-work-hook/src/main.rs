@@ -124,22 +124,33 @@ impl Hook {
 
     /// 표준 출력을 돌려준다. 실패하면 None 이다.
     fn call(&self, args: &[&str]) -> R<Option<String>> {
-        let p = match proc::run(&mut self.work(args), WAIT) {
+        self.output(&mut self.work(args), &self.event)
+    }
+
+    fn output(&self, cmd: &mut Command, event: &str) -> R<Option<String>> {
+        let p = match proc::run(cmd, WAIT) {
             Ok(p) => p,
             Err(RunError::Timeout) => {
-                note(&self.home, &self.event, "timeout");
+                note(&self.home, event, "timeout");
                 return Ok(None);
             }
             Err(RunError::Os(_)) => {
-                note(&self.home, &self.event, "no_cli");
+                note(&self.home, event, "no_cli");
                 return Ok(None);
             }
         };
         let out = proc::text(&p.stdout).ok_or(Quit)?;
         proc::text(&p.stderr).ok_or(Quit)?;
         let code = p.status.code().unwrap_or_else(|| -p.status.signal().unwrap_or(0));
-        note(&self.home, &self.event, &if code == 0 { "ok".to_owned() } else { format!("rc={code}") });
+        note(&self.home, event, &if code == 0 { "ok".to_owned() } else { format!("rc={code}") });
         Ok((code == 0).then_some(out))
+    }
+
+    /// 규칙 노트와 확인된 기억(`brief --start`). 봇이 brief 를 스스로 읽는 데 기대지 않고 대화에 넣는다.
+    fn brief(&self) -> R<Option<String>> {
+        let mut cmd = Command::new(&self.cli);
+        cmd.args(["brief", "--start", "--actor", &hook_actor()]);
+        Ok(self.output(&mut cmd, "brief")?.filter(|out| !out.trim().is_empty()))
     }
 
     fn marker(&self, suffix: &str) -> R<PathBuf> {
@@ -155,15 +166,28 @@ impl Hook {
     }
 
     fn session_start(&self) -> R<()> {
-        if let Some(out) = self.call(&["start"])? {
+        // 둘을 같이 돌려야 2초 안에 끝난다
+        let (start, brief) = std::thread::scope(|s| {
+            let brief = s.spawn(|| self.brief());
+            (self.call(&["start"]), brief.join().unwrap_or(Err(Quit)))
+        });
+        let brief = brief.ok().flatten();
+        if let Some(out) = start? {
             emit(&out);
-            // 본문은 싣지 않는다. 세션마다 40줄이 들고, 작업판만 쓰는 세션에는 영역·규칙이 필요 없다
+            // 영역·최근 결정은 싣지 않는다. Engram 에 쓰거나 찾을 때만 쓴다
+            let what = if brief.is_some() { "영역·최근 결정" } else { "영역·규칙·최근 결정" };
             emit(&format!(
-                "Engram 에 남기거나 찾기 전에 `{} brief --actor {}` 로 시작 안내(영역·규칙·최근 결정)를 먼저 읽어요.\n",
+                "Engram 에 남기거나 찾기 전에 `{} brief --actor {}` 로 시작 안내({what})를 먼저 읽어요.\n",
                 self.cli,
                 hook_actor()
             ));
             self.settle()?;
+        }
+        if let Some(out) = brief {
+            emit(&out);
+            if !out.ends_with('\n') {
+                emit("\n");
+            }
         }
         fs::create_dir_all(&self.state)?;
         let cut = now() - MARKER_DAYS * 86400.0;
