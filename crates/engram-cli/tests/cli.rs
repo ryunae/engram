@@ -1045,8 +1045,11 @@ mod cli {
             409,
             json!({"error": "unknown_area", "area": "가", "candidates": [{"id": 7, "name": "가족", "subkind": "area"}]}),
         );
-        let (rc, out, _) = w.cli(&["todos", "--area", "가"]);
-        assert_eq!((rc, out.as_str()), (3, "## 그런 영역이 없어요: 가\n- 후보: 가족 | id 7 | 영역\n"));
+        let (rc, out, err) = w.cli(&["todos", "--area", "가"]);
+        assert_eq!((rc, out.as_str(), err.as_str()), (3, "## 그런 영역이 없어요: 가\n- 후보: 가족 | id 7 | 영역\n", ""));
+        // 쓰기는 거절 문구를 그대로 둔다
+        w.route("POST", "/capture", 409, json!({"error": "unknown_area", "area": "가", "candidates": []}));
+        assert_fails(w.run(&["capture"], b"{}", &w.env(), None), 3, &["충돌이라 아무것도 바꾸지 않았어요", "unknown_area"]);
 
         let week = json!({"from": "2026-12-14", "to": "2026-12-14", "today": "2026-12-16", "area": area,
             "events": [{"id": 123, "title": "회의", "day": "2026-12-14", "starts_at": null, "ends_at": null, "dow": 1, "area_path": "큰 영역 › 가족"}],
@@ -1227,14 +1230,14 @@ mod cli {
     fn test_unknown_project_exits_3_with_candidates() {
         let w = W::new();
         w.route("GET", "/project?name=%EC%97%94%EA%B7%B8", 409, unknown());
-        let (out, _) = assert_fails(w.cli(&["project", "엔그"]), 3, &["unknown_project"]);
-        assert_eq!(out, UNKNOWN_MD);
+        // 읽기는 바꿀 것이 없었으니 쓰기 거절 문구를 붙이지 않는다
+        assert_eq!(w.cli(&["project", "엔그"]), (3, UNKNOWN_MD.to_owned(), String::new()));
         w.route("POST", "/capture", 409, unknown());
-        let (out, _) = assert_fails(w.run(&["capture"], b"{}", &w.env(), None), 3, &["unknown_project"]);
+        let (out, _) =
+            assert_fails(w.run(&["capture"], b"{}", &w.env(), None), 3, &["충돌이라 아무것도 바꾸지 않았어요", "unknown_project"]);
         assert_eq!(out, UNKNOWN_MD);
         w.route("GET", "/resolve?name=x", 409, json!({"error": "unknown_project", "project": "x", "candidates": []}));
-        let (out, _) = assert_fails(w.cli(&["resolve", "x"]), 3, &["unknown_project"]);
-        assert_eq!(out, "## 그런 프로젝트가 없어요: x\n후보 없음\n");
+        assert_eq!(w.cli(&["resolve", "x"]), (3, "## 그런 프로젝트가 없어요: x\n후보 없음\n".to_owned(), String::new()));
     }
 
     #[test]
