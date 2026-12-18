@@ -292,3 +292,140 @@ fn remote_agenda_and_todos_hide_the_same_things() {
         }
     }
 }
+
+/// 영역 이름표(`area_path`)와 `area=` 거르기. 거른 것은 영역 화면에서 작업판 일을 뺀 것과 같고,
+/// remote 에서는 가린 영역(과 큰 영역이 가려진 작은 영역)의 이름이 줄, 후보, 머리 어디에도 없다.
+#[test]
+fn area_labels_and_area_filter() {
+    let db = TestDb::migrated("area_reads");
+    let tmp = Tmp::new("area_reads");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let (remote, read) = (make(&db, 1, &["remote"]), make(&db, 2, &["read"]));
+    let get = |auth: &str, path: &str| api.call("GET", path, None, &[("Authorization", auth)]);
+    let area = |q: &str| engram_core::py::urlencode(&[("area", q)]);
+    let mut n = 0;
+    let mut made = |name: &str, subkind: &str| {
+        n += 1;
+        let (st, out) = api.post("/project", &json!({"actor": "mybot", "name": name, "source_key": format!("p{n}"), "subkind": subkind}));
+        assert!(st == 200 || st == 201, "{out}");
+        out["project"]["id"].as_i64().unwrap_or_else(|| out["id"].as_i64().unwrap())
+    };
+    let (big, small, shut, shut_kid, lone) = (
+        made("큰 영역", "area"),
+        made("작은 영역", "area"),
+        made("가린 큰 영역", "area"),
+        made("가린 아래", "area"),
+        made("홀로 영역", "area"),
+    );
+    let proj = made("영역 안 프로젝트", "project");
+    let tie = |from: i64, to: i64, kind: &str| {
+        let (st, out) = api.post("/link", &json!({"actor": "mybot", "from": from, "to": to, "kind": kind}));
+        assert!(st == 200 || st == 201, "{out}");
+    };
+    tie(small, big, "parent");
+    tie(shut_kid, shut, "parent");
+    tie(proj, small, "area");
+    db.scalar(&format!("update core.items set tags = array['민감'] where id = {shut} returning 1")).unwrap();
+    let mut m = 0;
+    let mut leave = |item: Value| {
+        m += 1;
+        let body = json!({"actor": "mybot", "source_key": format!("a{m}"), "said_by": "user", "text": "qxarea 말", "items": [item]});
+        let (st, out) = api.post("/capture", &body);
+        assert_eq!(st, 201, "{out}");
+        ids(&out["items"])[0]
+    };
+    let t_small = leave(json!({"kind": "task", "title": "작은 일", "day": "2027-03-02", "areas": ["작은 영역"]}));
+    let t_big = leave(json!({"kind": "task", "title": "큰 일", "areas": ["큰 영역"]}));
+    let t_proj = leave(json!({"kind": "task", "title": "프로젝트 일", "project": "영역 안 프로젝트"}));
+    let t_none = leave(json!({"kind": "task", "title": "영역 없는 일"}));
+    let t_hid = leave(json!({"kind": "task", "title": "가린 영역 일", "areas": ["가린 아래"]}));
+    let t_mixed = leave(json!({"kind": "task", "title": "둘 붙은 일", "areas": ["가린 아래", "홀로 영역"]}));
+    let work = leave(json!({"kind": "task", "title": "작업판 일", "areas": ["작은 영역"]}));
+    db.scalar(&format!("update core.items set props = props || '{{\"repo\": \"o/r\"}}' where id = {work} returning 1")).unwrap();
+    let e_small = leave(json!({"kind": "event", "title": "작은 일정", "day": "2027-03-03", "areas": ["작은 영역"]}));
+    leave(json!({"kind": "event", "title": "영역 없는 일정", "day": "2027-03-03"}));
+
+    let row = |v: &Value, key: &str, id: i64| v[key].as_array().unwrap().iter().find(|r| r["id"] == id).cloned();
+    let path = |v: &Value, id: i64| row(v, "tasks", id).unwrap()["area_path"].clone();
+    let list = |v: &Value, key: &str| -> Vec<i64> {
+        let mut got: Vec<i64> = v[key].as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect();
+        got.sort_unstable();
+        got
+    };
+
+    // 늘 붙이기. 영역 없는 줄에는 칸이 없다
+    let (st, all) = get(&read, "/todos");
+    assert_eq!(st, 200, "{all}");
+    assert_eq!(path(&all, t_small), "큰 영역 › 작은 영역");
+    assert_eq!(path(&all, t_big), "큰 영역");
+    assert_eq!(path(&all, t_proj), "큰 영역 › 작은 영역", "프로젝트 안 일은 그 프로젝트의 영역을 따른다");
+    assert_eq!(path(&all, t_hid), "가린 큰 영역 › 가린 아래");
+    assert!(row(&all, "tasks", t_none).unwrap().get("area_path").is_none(), "{all}");
+    assert!(all.get("area").is_none());
+    assert_eq!(get(&read, "/todos?area=").1, all, "빈 area 는 거르지 않는다");
+
+    // 거르기는 영역 화면의 할 일에서 작업판 일을 뺀 것과 같다
+    let page: Value = serde_json::from_str(&db.scalar(&format!("select core.project_page({big})")).unwrap()).unwrap();
+    let mut want: Vec<i64> = ["todo", "blocked"]
+        .iter()
+        .flat_map(|k| page[*k].as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()))
+        .filter(|i| *i != work)
+        .collect();
+    want.sort_unstable();
+    for q in ["큰 영역", &big.to_string()] {
+        let (st, got) = get(&read, &format!("/todos?{}", area(q)));
+        assert_eq!(st, 200, "{got}");
+        assert_eq!(list(&got, "tasks"), want, "{got}");
+        assert_eq!(got["area"], json!({"id": big, "name": "큰 영역"}));
+        assert_eq!(got["total"].as_i64(), Some(want.len() as i64));
+    }
+    assert!(want.contains(&t_small) && want.contains(&t_proj) && want.contains(&t_big) && !want.contains(&t_none), "{want:?}");
+    let (_, got) = get(&read, &format!("/todos?area={small}"));
+    assert_eq!((list(&got, "tasks"), got["area"]["name"].as_str()), (vec![t_small, t_proj], Some("큰 영역 › 작은 영역")));
+
+    // 모르는 이름은 빈 결과가 아니라 후보, 영역이 아닌 id 는 후보 없는 같은 거절
+    let (st, got) = get(&read, &format!("/todos?{}", area("작은")));
+    assert_eq!((st, got["error"].as_str(), got["area"].as_str()), (409, Some("unknown_area"), Some("작은")), "{got}");
+    assert_eq!(ids(&got["candidates"]), vec![small]);
+    for q in [proj.to_string(), "99999999999999999999".to_owned()] {
+        let (st, got) = get(&read, &format!("/todos?area={q}"));
+        assert_eq!((st, got["error"].as_str(), got["candidates"].clone()), (409, Some("unknown_area"), json!([])), "{q} {got}");
+    }
+
+    // 일정과 할 일 모두 거르고 이름표를 붙인다
+    let (st, week) = get(&read, &format!("/agenda?from=2027-03-01&to=2027-03-07&{}", area("작은 영역")));
+    assert_eq!(st, 200, "{week}");
+    assert_eq!((list(&week, "events"), list(&week, "tasks")), (vec![e_small], vec![t_small]), "{week}");
+    assert_eq!(row(&week, "events", e_small).unwrap()["area_path"], "큰 영역 › 작은 영역");
+    assert!(get(&read, "/agenda?from=2027-03-01&to=2027-03-07").1.get("area").is_none());
+
+    // 찾기 줄에도 붙는다
+    let (st, found) = get(&read, "/find?q=qxarea&limit=50");
+    assert_eq!(st, 200, "{found}");
+    let hit = found["rows"].as_array().unwrap().iter().find(|r| r["item_id"] == t_small).cloned();
+    assert_eq!(hit.map(|r| r["area_path"].clone()), Some(json!("큰 영역 › 작은 영역")), "{found}");
+
+    // remote: 가린 영역과 그 자식의 이름은 어디에도 없다. 일 자체는 가린 것이 아니라 그대로 나온다
+    let (st, all) = get(&remote, "/todos");
+    assert_eq!(st, 200, "{all}");
+    assert!(!all.to_string().contains("가린 큰") && !all.to_string().contains("가린 아래"), "{all}");
+    assert!(row(&all, "tasks", t_hid).unwrap().get("area_path").is_none(), "{all}");
+    assert_eq!(path(&all, t_mixed), "홀로 영역");
+    assert_eq!(path(&all, t_small), "큰 영역 › 작은 영역");
+    let (_, found) = get(&remote, "/find?q=qxarea&limit=50");
+    assert!(!found.to_string().contains("가린 큰") && !found.to_string().contains("가린 아래"), "{found}");
+    for q in ["가린 큰 영역".to_owned(), "가린".to_owned(), shut.to_string(), shut_kid.to_string()] {
+        for path in [format!("/todos?{}", area(&q)), format!("/agenda?from=2027-03-01&{}", area(&q))] {
+            // 후보에는 보이는 영역만 있다(「가린 큰 영역」 은 「큰 영역」 을 후보로 받는다)
+            let (st, got) = get(&remote, &path);
+            assert_eq!((st, got["error"].as_str()), (409, Some("unknown_area")), "{path} {got}");
+            assert!(!ids(&got["candidates"]).iter().any(|i| [shut, shut_kid].contains(i)), "{path} {got}");
+        }
+    }
+    // read 에서는 같은 이름이 풀린다
+    assert_eq!(get(&read, &format!("/todos?area={shut}")).1["area"]["name"], "가린 큰 영역");
+    assert_eq!(get(&read, &format!("/todos?area={shut_kid}")).1["area"]["name"], "가린 큰 영역 › 가린 아래");
+    assert_eq!(list(&get(&remote, &format!("/todos?area={lone}")).1, "tasks"), vec![t_mixed]);
+}

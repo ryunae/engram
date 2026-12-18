@@ -1011,6 +1011,64 @@ mod cli {
         assert_eq!(w.cli(&["todos"]), (0, "## 안 끝난 할 일 없음 (오늘 2026-12-16)\n".to_owned(), String::new()));
     }
 
+    /// 영역 이름표는 줄 끝에만 붙는다. 거른 답은 머리 줄 앞에 영역 이름이 선다.
+    #[test]
+    fn test_area_tail_and_filter() {
+        let w = W::new();
+        let tasks = json!([{"id": 70, "title": "세금 신고", "status": "todo", "day": null, "project": null, "area_path": "큰 영역 › 가족"},
+                           {"id": 88, "title": "보고서 내기", "status": "todo", "day": null, "project": "시범", "area_path": "큰 영역, 둘째 영역"},
+                           {"id": 91, "title": "책 반납", "status": "todo", "day": null, "project": null}]);
+        let tail = "- 날짜 없음 | 세금 신고 | 할 일 | #70 | 큰 영역 › 가족\n\
+                    - 날짜 없음 | 보고서 내기 | 할 일 | 시범 | #88 | 큰 영역, 둘째 영역\n- 날짜 없음 | 책 반납 | 할 일 | #91\n";
+        w.route("GET", "/todos", 200, json!({"today": "2026-12-16", "total": 3, "tasks": tasks.clone()}));
+        assert_eq!(w.cli(&["todos"]), (0, format!("## 안 끝난 할 일 3개 (오늘 2026-12-16)\n{tail}"), String::new()));
+        let area = json!({"id": 7, "name": "큰 영역 › 가족"});
+        w.route("GET", "/todos?area=%EA%B0%80%EC%A1%B1", 200, json!({"today": "2026-12-16", "total": 3, "tasks": tasks, "area": area}));
+        assert_eq!(
+            w.cli(&["todos", "--area", "가족"]),
+            (0, format!("## 큰 영역 › 가족 | 안 끝난 할 일 3개 (오늘 2026-12-16)\n{tail}"), String::new())
+        );
+        // MCP 처럼 한 덩어리로 넘겨도, 값이 - 로 시작해도 같은 칸이다
+        w.route("GET", "/todos?area=-1", 200, json!({"today": "2026-12-16", "total": 0, "tasks": [], "area": area}));
+        assert_eq!(
+            w.cli(&["todos", "--area=-1"]),
+            (0, "## 큰 영역 › 가족 | 안 끝난 할 일 없음 (오늘 2026-12-16)\n".to_owned(), String::new())
+        );
+        // 영역 거르기를 모르는 옛 서버는 area= 를 버리고 전체를 준다. 걸러진 것처럼 보이지 않고 멈춘다
+        w.route("GET", "/todos?area=7", 200, json!({"today": "2026-12-16", "total": 0, "tasks": []}));
+        let (rc, out, err) = w.cli(&["todos", "--area", "7"]);
+        assert_eq!((rc, out.as_str()), (1, ""), "{err}");
+        assert!(err.contains("서버가 영역 거르기를 몰라요"), "{err}");
+        w.route(
+            "GET",
+            "/todos?area=%EA%B0%80",
+            409,
+            json!({"error": "unknown_area", "area": "가", "candidates": [{"id": 7, "name": "가족", "subkind": "area"}]}),
+        );
+        let (rc, out, _) = w.cli(&["todos", "--area", "가"]);
+        assert_eq!((rc, out.as_str()), (3, "## 그런 영역이 없어요: 가\n- 후보: 가족 | id 7 | 영역\n"));
+
+        let week = json!({"from": "2026-12-14", "to": "2026-12-14", "today": "2026-12-16", "area": area,
+            "events": [{"id": 123, "title": "회의", "day": "2026-12-14", "starts_at": null, "ends_at": null, "dow": 1, "area_path": "큰 영역 › 가족"}],
+            "tasks": [{"id": 88, "title": "보고서 내기", "status": "todo", "day": "2026-12-14", "project": null, "dow": 1, "area_path": "큰 영역"}]});
+        w.route("GET", "/agenda?from=2026-12-14&area=7", 200, week);
+        assert_eq!(
+            w.cli(&["agenda", "2026-12-14", "--area", "7"]),
+            (
+                0,
+                "## 큰 영역 › 가족 | 2026-12-14 (오늘 2026-12-16)\n일정 1개\n- 12/14 (월) 종일 | 회의 | #123 | 큰 영역 › 가족\n\
+                 이 날짜의 할 일 1개\n- 12/14 (월) | 보고서 내기 | 할 일 | #88 | 큰 영역\n"
+                    .to_owned(),
+                String::new()
+            )
+        );
+
+        let mut row = find_row();
+        row["area_path"] = json!("큰 영역 › 가족");
+        w.route("GET", "/find?q=x", 200, json!({"rows": [row], "partial": false}));
+        assert_eq!(w.cli(&["search", "x"]), (0, "id 3 | t | 큰 영역 › 가족\n원문 #9 (사용자 | mybot): 한 줄\n".to_owned(), String::new()));
+    }
+
     #[test]
     fn test_projects() {
         let w = W::new();

@@ -120,6 +120,11 @@ fn hide_sql() -> String {
     format!("array[{}]::text[]", lit_str(engram_core::module::REMOTE_HIDE))
 }
 
+/// remote 면 가릴 태그 배열, 아니면 빈 배열.
+fn hide_or_none(remote: bool) -> String {
+    if remote { hide_sql() } else { "'{}'::text[]".to_owned() }
+}
+
 /// `paged(item, part)`.
 pub fn paged(item: Value, part: i128) -> R {
     let mut item = into_dict(item)?;
@@ -334,6 +339,7 @@ impl App {
             row.insert("status".into(), status);
             out.push(Value::Dict(row));
         }
+        self.area_paths(&mut out, "item_id", hide).await?;
         Ok((
             Value::dict([("rows", Value::List(out)), ("partial", Value::Bool(partial))]),
             format!("sql={sql}ms rank={rank}ms"),
@@ -511,6 +517,41 @@ impl App {
         Ok(out)
     }
 
+    /// 줄마다 영역 이름표 `area_path`(「큰 › 작은」, 둘이면 쉼표)를 붙인다. 영역이 없는 줄은 그대로다.
+    /// `remote` 면 가린 영역과 그 자식 영역의 이름은 붙이지 않는다(`core.area_labels`).
+    async fn area_paths(&self, rows: &mut [Value], key: &str, remote: bool) -> R<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let got = self
+            .sj(&format!(
+                "select coalesce(jsonb_object_agg(id, area_path), '{{}}') from core.area_labels(array[{}]::bigint[], {})",
+                ids_of(rows, key)?,
+                hide_or_none(remote)
+            ))
+            .await?;
+        let got = dict_of(&got)?;
+        for r in rows.iter_mut() {
+            let id = i128_of(at(r, key)?)?.to_string();
+            if let (Some(path), Value::Dict(m)) = (got.get(&id), r) {
+                m.insert("area_path".into(), path.clone());
+            }
+        }
+        Ok(())
+    }
+
+    /// 읽기의 `area=`(이름이나 id)를 영역 하나 `{id, name}` 로 푼다. 비면 거르지 않는다(None).
+    /// 모르는 이름, 영역이 아닌 id, `remote` 에서 가린 영역은 모두 같은 `unknown_area` 와 후보다.
+    async fn area_param(&self, q: &Q, remote: bool) -> R<Option<Value>> {
+        let Some(name) = first(q, "area").map(py::strip).filter(|s| !s.is_empty()) else { return Ok(None) };
+        let got = self.sj(&format!("select core.area_pick({}, {})", lit_str(name), hide_or_none(remote))).await?;
+        if let Some(candidates) = dict_of(&got)?.get("candidates") {
+            let body = [("area".to_owned(), Value::str(name)), ("candidates".to_owned(), candidates.clone())];
+            return Err(Fail::Reject("unknown_area".to_owned(), body.into_iter().collect()));
+        }
+        Ok(Some(got))
+    }
+
     /// 프로젝트 없는 일에 영역 이름을 붙인다. 할 일 목록이 인박스 대신 그 이름 아래에 묶는다.
     async fn area_names(&self, view: &mut D, keys: [&str; 2]) -> R<()> {
         let mut ids = Vec::new();
@@ -583,6 +624,7 @@ impl App {
 
     /// 날짜 범위의 일정과 그 사이가 날짜인 할 일. 달력의 `core.period_view` 에서 두 목록만 꺼내고 줄마다 요일(`dow`, 1=월)을 붙인다.
     /// 본문·원문은 싣지 않는다. `remote` 면 가릴 태그가 붙은 항목과, 가릴 태그가 붙은 프로젝트에 든 항목의 줄을 뺀다.
+    /// 영역 이름표와 `area=` 는 `todos` 와 같다.
     pub async fn agenda(&self, q: &Q, remote: bool) -> R {
         let lo = need_date(q, "from")?;
         let hi = if first(q, "to").is_some() { need_date(q, "to")? } else { lo };
@@ -590,6 +632,7 @@ impl App {
         if lo > hi || days(hi) - days(lo) >= AGENDA_DAYS {
             return Err(bad(format!("from 은 to 보다 늦지 않고 기간은 {AGENDA_DAYS}일까지")));
         }
+        let area = self.area_param(q, remote).await?;
         let view = self.sj(&format!("select core.period_view({}::date, {}::date, 1)", lit_str(lo), lit_str(hi))).await?;
         let within = |t: &Value| Ok::<_, Fail>(matches!(at(t, "day")?, Value::Str(d) if lo <= d.as_str() && d.as_str() <= hi));
         let mut rows: Vec<(&str, Value)> = list_of(at(&view, "events")?)?.iter().map(|e| ("events", e.clone())).collect();
@@ -602,13 +645,21 @@ impl App {
                 rows.push(("tasks", Value::Dict(keep)));
             }
         }
-        if remote && !rows.is_empty() {
-            let ids = rows.iter().map(|(_, r)| Ok(i128_of(at(r, "id")?)?.to_string())).collect::<R<Vec<_>>>()?.join(", ");
+        let mut cut = Vec::new();
+        if remote {
             let hide = hide_sql();
+            cut.push(format!("i.tags && {hide} or coalesce(p.tags, '{{}}') && {hide}"));
+        }
+        if let Some(a) = &area {
+            cut.push(format!("i.id not in (select core.member_ids({}))", i128_of(at(a, "id")?)?));
+        }
+        if !cut.is_empty() && !rows.is_empty() {
+            let ids = rows.iter().map(|(_, r)| Ok(i128_of(at(r, "id")?)?.to_string())).collect::<R<Vec<_>>>()?.join(", ");
             let hidden = self
                 .sj(&format!(
                     "select coalesce(jsonb_agg(i.id), '[]') from core.items i left join core.items p on p.id = i.project_id \
-                     where i.id = any (array[{ids}]::bigint[]) and (i.tags && {hide} or coalesce(p.tags, '{{}}') && {hide})"
+                     where i.id = any (array[{ids}]::bigint[]) and ({})",
+                    cut.join(" or ")
                 ))
                 .await?;
             let hidden = list_of(&hidden)?.iter().map(i128_of).collect::<R<Vec<i128>>>()?;
@@ -633,31 +684,52 @@ impl App {
             }
             if k == "events" { &mut events } else { &mut tasks }.push(Value::Dict(r));
         }
-        Ok(Value::dict([
+        self.area_paths(&mut events, "id", remote).await?;
+        self.area_paths(&mut tasks, "id", remote).await?;
+        let mut out = into_dict(Value::dict([
             ("from", at(&view, "from")?.clone()),
             ("to", at(&view, "to")?.clone()),
             ("today", at(&view, "today")?.clone()),
             ("events", Value::List(events)),
             ("tasks", Value::List(tasks)),
-        ]))
+        ]))?;
+        if let Some(a) = area {
+            out.insert("area".into(), a);
+        }
+        Ok(Value::Dict(out))
     }
 
     /// 안 끝난(todo·blocked) 할 일. 작업판 일(저장소나 담당 봇이 붙은 것)은 뺀다. 날짜 빠른 것부터, 날짜 없는 것은 뒤다.
     /// `remote` 면 가릴 태그가 붙은 할 일과 가릴 태그가 붙은 프로젝트의 할 일을 빼고, `total` 도 뺀 뒤의 수다.
-    pub async fn todos(&self, remote: bool) -> R {
+    /// 줄마다 영역 이름표(`area_path`)를 붙이고, `area=` 를 주면 그 영역 것만 남기고 답에 `area` 를 싣는다.
+    pub async fn todos(&self, q: &Q, remote: bool) -> R {
+        let area = self.area_param(q, remote).await?;
         // 프로젝트가 없는 할 일은 p.tags 가 null 이다. coalesce 없이 견주면 그 줄이 사라진다
-        let hide =
+        let mut only =
             if remote { format!(" and not (a.tags && {0}) and not (coalesce(p.tags, '{{}}') && {0})", hide_sql()) } else { String::new() };
-        self.sj(&format!(
-            "with t as materialized (\
+        if let Some(a) = &area {
+            // 영역 화면(core.project_page)과 같은 함수로 거른다. 큰 영역은 자식 영역 것까지다
+            only.push_str(&format!(" and a.id in (select core.member_ids({}))", i128_of(at(a, "id")?)?));
+        }
+        let mut out = into_dict(
+            self.sj(&format!(
+                "with t as materialized (\
                select a.id, a.title, a.status, a.day, p.title as project \
                  from core.state_at('infinity') a left join core.items p on p.id = a.project_id \
-                where a.kind = 'task' and a.status in ('todo', 'blocked') and not core.work_task(a.id){hide}) \
+                where a.kind = 'task' and a.status in ('todo', 'blocked') and not core.work_task(a.id){only}) \
              select jsonb_build_object('today', (now() at time zone core.tz())::date, 'total', (select count(*) from t), \
                'tasks', (select coalesce(jsonb_agg(to_jsonb(x) order by x.day nulls last, x.id), '[]') \
                            from (select * from t order by day nulls last, id limit {TODOS_TOP}) x))"
-        ))
-        .await
+            ))
+            .await?,
+        )?;
+        if let Some(Value::List(tasks)) = out.get_mut("tasks") {
+            self.area_paths(tasks, "id", remote).await?;
+        }
+        if let Some(a) = area {
+            out.insert("area".into(), a);
+        }
+        Ok(Value::Dict(out))
     }
 
     /// 틀 하나(`subkind`, 기본 project)의 목록. `subkinds=project,client,…` 로 여럿을 한 번에 물으면 `{틀: 목록}` 이다

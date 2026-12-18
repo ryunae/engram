@@ -274,7 +274,7 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
                 return match (line.path.as_str(), no_nul_query(&q)) {
                     ("/item", Ok(())) => line.call(Box::pin(app.item_remote(&q)), Done::Code(200)).await,
                     ("/agenda", Ok(())) => line.call(Box::pin(app.agenda(&q, true)), Done::Code(200)).await,
-                    ("/todos", Ok(())) => line.call(Box::pin(app.todos(true)), Done::Code(200)).await,
+                    ("/todos", Ok(())) => line.call(Box::pin(app.todos(&q, true)), Done::Code(200)).await,
                     (_, Err(f)) => line.fail(f),
                     _ => line.fail(reject("token_scope")),
                 };

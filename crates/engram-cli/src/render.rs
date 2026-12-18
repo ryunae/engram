@@ -521,14 +521,30 @@ pub fn home(it: &Value) -> R<Value> {
     Ok(if truthy(p) { p.clone() } else { get_or(it, "area")?.clone() })
 }
 
-/// 할 일 한 줄의 뒤쪽: 제목 | 상태 | 프로젝트 | #번호.
+/// 할 일 한 줄의 뒤쪽: 제목 | 상태 | 프로젝트 | #번호 | 영역.
 fn todo_tail(it: &Value) -> R<String> {
     let mut parts = vec![text(it, "title")?, status_word(s_of(at(it, "status")?)?).unwrap_or("?").to_owned()];
     if truthy(at(it, "project")?) {
         parts.push(text(it, "project")?);
     }
     parts.push(format!("#{}", text(it, "id")?));
-    Ok(parts.join(" | "))
+    Ok(parts.join(" | ") + &area_tail(it)?)
+}
+
+/// 줄 끝의 영역 ` | 큰 › 작은`. 영역이 없는 줄은 빈 글이라 줄이 지금과 같다.
+fn area_tail(it: &Value) -> R<String> {
+    Ok(match get_key(it, "area_path")? {
+        Some(p) if truthy(p) => format!(" | {}", text(it, "area_path")?),
+        _ => String::new(),
+    })
+}
+
+/// 영역으로 거른 답이면 머리 줄 앞에 그 영역 이름(`## 영역 | …`).
+fn area_head(d: &Value, head: String) -> R<String> {
+    Ok(match get_key(d, "area")? {
+        Some(a) if truthy(a) => format!("## {} | {}", text(a, "name")?, head.trim_start_matches("## ")),
+        _ => head,
+    })
 }
 
 /// `12/16 (수)`. 요일(`dow`, 1=월)은 API 가 붙인다.
@@ -540,14 +556,14 @@ fn day_dow(it: &Value, key: &str) -> R<String> {
 pub fn render_agenda(d: &Value) -> R<String> {
     let (from, to) = (text(d, "from")?, text(d, "to")?);
     let range = if from == to { from } else { format!("{from} ~ {to}") };
-    let mut out = vec![format!("## {range} (오늘 {})", text(d, "today")?)];
+    let mut out = vec![area_head(d, format!("## {range} (오늘 {})", text(d, "today")?))?];
     let (events, tasks) = (items(at(d, "events")?)?, items(at(d, "tasks")?)?);
     out.push(if events.is_empty() { "일정 없음".to_owned() } else { format!("일정 {}개", events.len()) });
     for e in events {
         let on = if get_key(e, "on")?.is_some() { "on" } else { "day" };
         let time = span(e)?;
         let time = if time.is_empty() { "종일".to_owned() } else { time };
-        out.push(format!("- {} {time} | {}{} | #{}", day_dow(e, on)?, text(e, "title")?, span_tail(e)?, text(e, "id")?));
+        out.push(format!("- {} {time} | {}{} | #{}{}", day_dow(e, on)?, text(e, "title")?, span_tail(e)?, text(e, "id")?, area_tail(e)?));
     }
     out.push(if tasks.is_empty() {
         "이 날짜의 할 일 없음".to_owned()
@@ -563,10 +579,10 @@ pub fn render_agenda(d: &Value) -> R<String> {
 pub fn render_todos(d: &Value) -> R<String> {
     let (tasks, total, today) = (items(at(d, "tasks")?)?, num(at(d, "total")?)?, text(d, "today")?);
     if tasks.is_empty() {
-        return Ok(format!("## 안 끝난 할 일 없음 (오늘 {today})"));
+        return area_head(d, format!("## 안 끝난 할 일 없음 (오늘 {today})"));
     }
     let cut = if total > tasks.len() as i128 { format!(" 중 앞 {}개", tasks.len()) } else { String::new() };
-    let mut out = vec![format!("## 안 끝난 할 일 {total}개{cut} (오늘 {today})")];
+    let mut out = vec![area_head(d, format!("## 안 끝난 할 일 {total}개{cut} (오늘 {today})"))?];
     for t in tasks {
         let day = at(t, "day")?;
         let when = match day {
@@ -978,7 +994,7 @@ pub fn render_find(found: &Value) -> R<String> {
     }
     for r in items(rows)? {
         let dropped = if get_key(r, "status")?.is_some_and(|s| is(s, "cancelled")) { " | 취소" } else { "" };
-        lines.push(format!("id {} | {}{dropped}", text(r, "item_id")?, text(r, "title")?));
+        lines.push(format!("id {} | {}{dropped}{}", text(r, "item_id")?, text(r, "title")?, area_tail(r)?));
         lines.push(format!(
             "원문 #{} ({} | {}): {}",
             text(r, "document_id")?,
