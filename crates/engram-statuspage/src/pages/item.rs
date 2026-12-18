@@ -530,7 +530,7 @@ pub fn area_rows(it: &Value, choices: &Value) -> R<Vec<Value>> {
             None => None,
         })
     };
-    let mut labels: IndexMap<String, String> = IndexMap::new();
+    let (mut labels, mut owns): (IndexMap<String, String>, IndexMap<String, Option<String>>) = (IndexMap::new(), IndexMap::new());
     for (k, (_, name)) in &names {
         let parent = match now.get(k) {
             Some(a) if truthy(get(a, "parent")?) => Some(s_of(at(at(a, "parent")?, "name")?)?.to_owned()),
@@ -540,7 +540,8 @@ pub fn area_rows(it: &Value, choices: &Value) -> R<Vec<Value>> {
             },
         };
         let name = s_of(name)?;
-        labels.insert(k.clone(), parent.map_or_else(|| name.to_owned(), |p| format!("{p} > {name}")));
+        labels.insert(k.clone(), parent.as_ref().map_or_else(|| name.to_owned(), |p| format!("{p} > {name}")));
+        owns.insert(k.clone(), parent.map(|_| name.to_owned()));
     }
     let rows = sort_keyed(names.iter().collect::<Vec<_>>(), |x| Ok(labels[x.0].clone()))?;
     rows.iter()
@@ -552,6 +553,8 @@ pub fn area_rows(it: &Value, choices: &Value) -> R<Vec<Value>> {
             Ok(Value::dict([
                 ("id", (*id).clone()),
                 ("name", Value::str(&labels[*k])),
+                // 작은 영역이면 제 이름만(큰 영역 칩 바로 뒤에 설 때 칩에는 「> 작은」만 쓴다, area_box·edit.js)
+                ("own", owns[*k].as_deref().map_or(Value::Null, Value::str)),
                 ("link_id", link),
                 ("via", via),
                 ("on", Value::Bool(now.contains_key(*k))),
@@ -560,28 +563,50 @@ pub fn area_rows(it: &Value, choices: &Value) -> R<Vec<Value>> {
         .collect()
 }
 
+/// 작은 영역의 제 이름. 칩은 큰 영역 순으로 서므로(「큰 > 작은」 이름순) 작은 영역이 제 큰 영역 묶음 바로 뒤에 서면
+/// 그 묶음에 붙고 제 이름만 쓴다(`up` 은 지금 묶음의 큰 영역 이름). 아니면 None 이고 「큰 > 작은」 그대로 새 묶음이 된다.
+fn sub_of<'a>(a: &'a Value, up: Option<&str>) -> R<Option<&'a str>> {
+    let own = get(a, "own")?;
+    let (Some(up), true) = (up, truthy(own)) else { return Ok(None) };
+    let own = s_of(own)?;
+    Ok((s_of(at(a, "name")?)? == format!("{up} > {own}")).then_some(own))
+}
+
 /// 영역 칸. 「저장」과 따로 누를 때마다 바로 붙이고 뗀다(화면 저장 한 번은 API 호출 한 번이다).
+/// 큰 영역과 그 작은 영역은 붙은 칩 한 묶음(`.agrp`)이다. 작은 영역 칩은 제 이름만 보이고 읽어 주는 이름은 「큰 > 작은」이다.
+/// 폰에서 칩 줄이 늘지 않게 한다(2026-12-18). edit.js 의 chip 도 같은 규칙이다.
 pub fn area_box(it: &Value, choices: &Value) -> R<String> {
-    let mut rows = Vec::new();
+    let (mut groups, mut up): (Vec<String>, Option<String>) = (Vec::new(), None);
     for a in area_rows(it, choices)? {
+        let full = s_of(at(&a, "name")?)?.to_owned();
+        let own = sub_of(&a, up.as_deref())?;
+        let label = if own.is_some() { format!(r#" aria-label="{}""#, e(&full)) } else { String::new() };
         let (link_id, on, via) = (at(&a, "link_id")?, truthy(at(&a, "on")?), at(&a, "via")?);
         let linked = truthy(link_id);
         let link = if linked { format!(r#" data-link="{}""#, int_of(link_id)?) } else { String::new() };
         let shut = if on && !linked { " disabled" } else { "" };
         let hint = if truthy(via) { format!(r#" title="{} 프로젝트에서 이어받음""#, e(s_of(via)?)) } else { String::new() };
-        rows.push(format!(
-            r#"<button type="button" class="area" data-area="{}"{link} aria-pressed="{on}"{shut}{hint}>{}</button>"#,
+        let chip = format!(
+            r#"<button type="button" class="area" data-area="{}"{link} aria-pressed="{on}"{shut}{hint}{label}>{}</button>"#,
             id_of(&a, "id")?,
-            es(&a, "name")?
-        ));
+            e(own.unwrap_or(&full))
+        );
+        match (own, groups.last_mut()) {
+            (Some(_), Some(g)) => *g += &chip,
+            _ => {
+                groups.push(chip);
+                up = Some(full);
+            }
+        }
     }
-    if rows.is_empty() {
+    if groups.is_empty() {
         return Ok(String::new());
     }
+    let groups: Vec<String> = groups.iter().map(|g| format!(r#"<span class="agrp">{g}</span>"#)).collect();
     Ok(format!(
         r#"<p class="areas" data-id="{}"><span class="m">영역</span> {} <span class="said" role="status"></span></p>"#,
         id_of(it, "id")?,
-        rows.join(" ")
+        groups.join(" ")
     ))
 }
 

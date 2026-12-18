@@ -35,7 +35,12 @@ const ab=q(f,".areas"),ws=b.task.with??[];ab.dataset.id=id;ab.hidden=!b.areas?.l
 // 붙은 사람, 장소(with 연결). 누르면 떼고, 다시 누르면 다시 잇는다
 for(const w of ws)chip(ab,{id:w.id,name:w.name,link_id:w.link_id,on:true,op:"with"});q(f,"input").focus()},
 chip=(box,a)=>{const c=document.createElement("button");c.setAttribute("type","button");c.setAttribute("class","area");c.dataset.area=a.id;
-if(a.link_id)c.dataset.link=a.link_id;if(a.op){c.dataset.op=a.op;c.classList.add("who")}c.setAttribute("aria-pressed",String(a.on));c.disabled=a.on&&!a.link_id;c.textContent=a.name;box.append(" ",c)},
+if(a.link_id)c.dataset.link=a.link_id;if(a.op){c.dataset.op=a.op;c.classList.add("who")}c.setAttribute("aria-pressed",String(a.on));c.disabled=a.on&&!a.link_id;
+// 큰 영역과 그 작은 영역은 붙은 칩 한 묶음(.agrp)이고 작은 영역 칩은 제 이름만 쓴다(pages/item.rs 의 area_box). 사람, 장소 칩은 묶지 않는다
+const g=[...box.querySelectorAll(".agrp")].pop(),up=g?.firstElementChild?.textContent;
+if(a.op)return void(c.textContent=a.name,box.append(" ",c));
+if(a.own&&up&&a.name===up+" > "+a.own){c.textContent=a.own;c.setAttribute("aria-label",a.name);return void g.append(c)}
+c.textContent=a.name;const n=document.createElement("span");n.className="agrp";n.append(c);box.append(" ",n)},
 area=async b=>{const box=b.closest(".areas"),f=b.closest("form")??box,link=b.dataset.link;if(box.busy)return;hold(box,1);
 const[c,r]=await call("/edit",link?{op:"unlink",link:+link}:{op:b.dataset.op||"area",from:+box.dataset.id,to:+b.dataset.area});hold(box,0);
 if(c!==200)return told(f,c,r);b.dataset.link=r.link??"";b.setAttribute("aria-pressed",String(!link));f.areaed=1},

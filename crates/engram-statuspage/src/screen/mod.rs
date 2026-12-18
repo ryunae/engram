@@ -824,11 +824,13 @@ fn project_choices(get: Get<'_>, t: &Value, got: &Value) -> R<Value> {
         }
         for p in items(ps)? {
             if !is(at(p, "name")?, NO_PROJECT) {
-                out.push(Value::dict([
-                    ("id", at(p, "id")?.clone()),
-                    ("name", at(p, "name")?.clone()),
-                    ("subkind", at(p, "subkind")?.clone()),
-                ]));
+                let mut row =
+                    Value::dict([("id", at(p, "id")?.clone()), ("name", at(p, "name")?.clone()), ("subkind", at(p, "subkind")?.clone())]);
+                // 영역 칩이 「큰 > 작은」을 알게 큰 영역을 싣는다(area_rows)
+                if let (Some(up), Value::Dict(d)) = (get_key(p, "parent_id")?, &mut row) {
+                    d.insert("parent_id".to_owned(), up.clone());
+                }
+                out.push(row);
             }
         }
     }

@@ -34,7 +34,7 @@ fn test_lists_what_can_be_opened() {
     assert_in(&body, "<h1>캔버스</h1>");
     assert_in_order(&body, &[r#"href="/canvas/20""#, r#"href="/canvas/10""#, r#"href="/canvas/11""#, r#"href="/canvas/71""#]);
     assert_not_in(&body, r#"href="/canvas/72""#); // 저장소(개발) 프로젝트는 캔버스에 없다
-    assert_in(&body, "할 일 2");
+    assert_in(&body, "남은 일 2");
     assert_not_in(&body, r#"href="/canvas/None""#);
     assert_not_in(&body, r#"id="cvdata""#);
 }
@@ -49,10 +49,10 @@ fn test_clients_and_repos_are_folded_with_busy_ones_first() {
 #[test]
 fn test_areas_and_projects_are_tiles_with_a_share_bar() {
     let body = Site::start(canvas_routes()).get("/canvas").1;
-    // 할 일 2, 완료 1: 완료가 먼저 서고 남은 일이 그 뒤를 잇는다
+    // 남은 일 2, 완료 1: 완료가 먼저 서고 남은 일이 그 뒤를 잇는다
     assert_in(&body, r#"<a class="maptile" href="/canvas/10"><b>시험 스튜디오</b>"#);
     assert_in(&body, r#"<rect class="d" x="0" width="33" height="4"/><rect class="o" x="33" width="66" height="4"/>"#);
-    assert_in(&body, "<small>할 일 2 | 완료 1</small>");
+    assert_in(&body, "<small>남은 일 2 | 완료 1</small>");
     // 셀 것이 없는 곳은 점선 칸이고 단계만 보인다
     assert_in(&body, r#"<a class="maptile none" href="/canvas/11"><b>빈 프로젝트</b><small>계획중</small>"#);
     assert_in(&body, "<small>아직 비어 있음</small>");
@@ -68,8 +68,32 @@ fn test_tile_marks_blocked_and_due() {
     let html = Calls::new().ok("pages.canvas_picker", json!([groups])).as_str().unwrap().to_owned();
     assert_in(&html, r#"<b>막힌 일 <span class="mapbad">막힘 1</span></b><small>진행중 | 마감 11/20</small>"#);
     assert_in(&html, r#"<rect class="x" x="75" width="25" height="4"/>"#);
-    assert_in(&html, "<small>할 일 2 | 완료 2</small>");
+    assert_in(&html, "<small>남은 일 2 | 완료 2</small>");
     assert_in(&html, "없어요"); // 빈 영역 묶음
+}
+
+/// 영역 칸은 영역 탭처럼 큰 영역 밑에 작은 영역을 묶는다. 묶음마다 새 줄(.map)이고, 작은 영역 이름 앞에 「큰 > 」이 흐리게 선다.
+/// 큰 영역이 목록에 없는 작은 영역은 따로 한 묶음이다. 프로젝트 칸은 한 묶음 그대로다.
+#[test]
+fn test_area_tiles_group_under_big_area() {
+    let a = |id: i64, name: &str, todo: i64, up: Option<i64>| json!({"id": id, "name": name, "todo": todo, "blocked": 0, "done": 1, "stage": "계획중", "parent_id": up});
+    let groups = json!({"client": [], "repo": [],
+        "area": [a(1, "큰 가", 5, None), a(2, "큰 나", 9, None), a(3, "작은 가", 1, Some(1)), a(4, "작은 나", 7, Some(2)), a(5, "외톨이", 3, Some(99))],
+        "project": [{"id": 6, "name": "일 하나", "todo": 1, "blocked": 0, "done": 0}, {"id": 7, "name": "일 둘", "todo": 2, "blocked": 0, "done": 0}]});
+    let html = Calls::new().ok("pages.canvas_picker", json!([groups])).as_str().unwrap().to_owned();
+    assert_in_order(
+        &html,
+        &[
+            r#"<div class="map"><a class="maptile" href="/canvas/2"><b>큰 나</b>"#,
+            r#"<a class="maptile" href="/canvas/4"><b><span class="m">큰 나 &gt; </span>작은 나</b>"#,
+            r#"<div class="map"><a class="maptile" href="/canvas/1"><b>큰 가</b>"#,
+            r#"<a class="maptile" href="/canvas/3"><b><span class="m">큰 가 &gt; </span>작은 가</b>"#,
+            r#"<div class="map"><a class="maptile" href="/canvas/5"><b>외톨이</b>"#,
+            r#"<div class="map"><a class="maptile" href="/canvas/7"><b>일 둘</b>"#,
+            r#"</a><a class="maptile" href="/canvas/6"><b>일 하나</b>"#,
+        ],
+    );
+    assert_in(&html, r#"영역 <span class="c">5</span>"#);
 }
 
 /// 로드맵 보기는 흐름 보기로 합쳐졌다. 어느 보기에도 로드맵 재료가 없다.

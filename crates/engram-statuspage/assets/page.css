@@ -626,6 +626,11 @@ button.bad,form.routine button[data-act=remove]{color:var(--danger);border-color
 .day .editor .areas{padding-left:0}
 .day .editor .areas>.m{position:static;flex:0 0 100%;line-height:normal}
 .areas button:disabled{opacity:.7}
+/* 큰 영역과 그 작은 영역은 맞붙은 칩 한 묶음이다(2026-12-18). 묶음이 폭보다 길면 묶음 안에서 줄을 바꾼다 */
+.agrp{display:inline-flex;flex-wrap:wrap;max-width:100%}
+.agrp>.area+.area{margin-left:-1px;padding-left:var(--sp-2)}
+.agrp>.area:not(:first-child){border-top-left-radius:0;border-bottom-left-radius:0}
+.agrp>.area:not(:last-child){border-top-right-radius:0;border-bottom-right-radius:0}
 .areas button[aria-pressed=false]{border-style:dashed;color:var(--text-2)}
 .areas button[aria-pressed]::before{content:"";display:inline-block;vertical-align:middle}
 .areas button[aria-pressed=false]::before{width:9px;height:9px;margin:0 6px 2px 0;background:linear-gradient(currentColor 0 0) center/100% 1.5px no-repeat,linear-gradient(currentColor 0 0) center/1.5px 100% no-repeat}
@@ -789,6 +794,8 @@ a.lane{align-items:center;padding:.5em 0;border-top:1px solid var(--line-2);colo
 .lstep small{font-size:var(--fs-xs)}
 .lgo{flex:none;align-self:center;font-style:normal;color:var(--text-2)}
 .map{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:var(--sp-2);padding:var(--sp-2) 0}
+/* 캔버스 영역은 큰 영역마다 한 묶음(.map)이다. 묶음 사이는 칸 사이만큼만 띄운다 */
+.map+.map{padding-top:0}
 .maptile{display:flex;flex-direction:column;gap:var(--sp-1);min-width:0;padding:var(--sp-3);border:1px solid var(--line-2);border-radius:var(--r-m);color:inherit;text-decoration:none}
 @media (hover:hover){.maptile:hover{border-color:var(--line-1)}}
 .maptile.none{border-style:dashed}
