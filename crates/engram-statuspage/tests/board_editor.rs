@@ -586,6 +586,11 @@ fn editor_test_date_fields_clear_and_phone_form() {
         text(c.ok("pages.pedit_form", json!([head, []]))),
         r#"<label>마감 <button type="button" class="val empty">없음</button><span class="dayf" hidden><input type="date" name="due" value=""><button type="button" class="clear">비우기</button></span></label>"#,
     );
+    // 프로젝트의 「저장소」 칸: 적힌 저장소를 쉼표로 이어 보이고, 없으면 「+ 저장소」 칩이다
+    has(
+        text(c.ok("pages.pedit_form", json!([with(&head, json!({"props": {"저장소": ["o/a", "o/b"]}})), []]))),
+        r#"<label>저장소 <button type="button" class="val">o/a, o/b</button><input type="text" name="repos" maxlength="500" placeholder="owner/name, 쉼표로 여러 개" value="o/a, o/b" hidden></label>"#,
+    );
     let event = with(
         &item(60, "원장님 미팅", json!({"kind": "event", "status": "active", "day": AT})),
         json!({"project_id": null, "body_parts": 1, "body_part": 1}),

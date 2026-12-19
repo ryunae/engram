@@ -2657,3 +2657,32 @@ fn memory_accept_goes_as_owner() {
     }
     assert_eq!(w.get("/memories")["items"].as_array().unwrap().iter().filter(|m| m["confirmed"] == json!(true)).count(), 3);
 }
+
+/// 프로젝트 페이지의 「저장소」 칸(pset repos)은 주인만 바꾼다(`core.project_repo_guard`). 화면은 쓰기에 소유자 토큰을 실으므로
+/// 토큰이 있으면 들어가고, 없으면 API 가 not_owner 로 막는다. 다른 칸(요약)은 그대로 둔다.
+#[test]
+fn project_repos_field_goes_as_owner() {
+    let w = World::new();
+    let made = edit(w.local, json!({"op": "pnew", "request_id": "a".repeat(32), "pname": "저장소 칸 시험"}));
+    assert_eq!(made.0, 200, "{}", made.1);
+    let id = made.1["item"]["id"].clone();
+    let set = |repos: &str| edit(w.local, json!({"op": "pset", "id": id, "version": w.item(&id)["version"], "repos": repos}));
+    let (st, out) = set("o/a");
+    assert_ne!(st, 200, "{out}");
+    assert_eq!(w.item(&id)["props"].get("저장소"), None);
+
+    let raw = format!("egt_{}", "6b".repeat(32));
+    let sha: String = Sha256::digest(raw.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    w.admin(&format!("select auth.token_new('user', array['owner']::text[], 30, '시험', '{sha}', 'user')"));
+    let dir = w.work.join("tokens");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("user"), format!("{raw}\n")).unwrap();
+    let (st, out) = set("O/A, o/b");
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(w.item(&id)["props"]["저장소"], json!(["o/a", "o/b"]));
+    let (st, out) = edit(w.local, json!({"op": "pset", "id": id, "version": w.item(&id)["version"], "summary": "요약"}));
+    assert_eq!(st, 200, "{out}");
+    let (st, out) = set("");
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(w.item(&id)["props"].get("저장소"), None);
+}

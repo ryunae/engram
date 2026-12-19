@@ -56,7 +56,8 @@ begin
     raise exception 'kb_reject:type_in_use';
   end if;
   begin
-    perform core.validate_props(p_name, i.props) from core.items i where i.type = p_name;
+    perform case when i.kind = 'project' then core.validate_project_props(p_name, i.props) else core.validate_props(p_name, i.props) end
+       from core.items i where i.type = p_name;
   exception when raise_exception then
     raise exception 'kb_reject:type_in_use';
   end;

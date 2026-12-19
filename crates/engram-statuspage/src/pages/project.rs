@@ -7,6 +7,8 @@ const REVIEW_DAYS: i64 = 14;
 pub(crate) const ORG: &str = "소속";
 /// 사람, 장소 틀(088)의 메모 칸 이름.
 pub(crate) const MEMO: &str = "메모";
+/// 프로젝트의 내장 칸 「저장소」(owner/name 목록). 저장소 세션의 프로젝트를 정한다(`core.repo_project`). 주인만 바꾼다.
+pub(crate) const REPOS: &str = "저장소";
 /// 프로젝트 화면이 받는 변경 기록 줄 수.
 pub const CHANGES_ASKED: i128 = 20;
 const REVIEW_ACTS: [(&str, &str); 3] = [("keep", "계속"), ("hold", "보류"), ("finish", "완료")];
@@ -501,10 +503,26 @@ pub fn pedit_form_at(p: &Value, statuses: &[String], who: bool, orgs: Option<&[(
         }
         None => String::new(),
     };
+    // 저장소 세션(시작 안내, 작업판)이 이 프로젝트를 고르게 하는 칸. 사람, 장소에는 없다
+    let repos = if who {
+        String::new()
+    } else {
+        let props = get(p, "props")?;
+        let now = match if truthy(props) { cli::get_key(props, REPOS)? } else { None } {
+            Some(Value::List(l)) => l.iter().map(str_of).collect::<Vec<_>>().join(", "),
+            _ => String::new(),
+        };
+        format!(
+            r#"<label>{REPOS} {}<input type="text" name="repos" maxlength="500" placeholder="owner/name, 쉼표로 여러 개" value="{}" hidden></label>"#,
+            val(&now),
+            e(&now)
+        )
+    };
     let rows = field_rows(vec![
         format!(r#"<label>상태 {}<select name="status" hidden>{pick}</select></label>"#, val(&format!("{status}{tail}"))),
         format!("<label>마감 {}{}</label>", val(&day_val(due)?), clearable("due", due)?),
         org,
+        repos,
         summary,
     ]);
     Ok(format!(

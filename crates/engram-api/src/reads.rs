@@ -1074,6 +1074,8 @@ impl App {
     /// `area=` 를 주면 기억은 그 영역과 영역 없는 것만이다.
     /// 칸 「프로젝트 전용」이 켜진 기억은 `project=`(이름·별칭·id)나 `repo=`(owner/name, 작업판이 그 저장소에 쓰는 프로젝트)가
     /// 그 기억의 프로젝트일 때만 싣고, 아니면 수(`elsewhere`)만 센다. 둘 다 주면 `project` 다. `remote` 는 둘을 읽지 않는다.
+    /// 고른 프로젝트는 `project` 칸 `{id, name, by}` 로 알린다. `by` 는 고른 길이다: `asked`(`project=`),
+    /// `field`(주인이 프로젝트의 칸 「저장소」에 적어 둠), `task`(칸에 없어 그 저장소의 최근 일로 추론, `core.repo_project_pick`).
     pub async fn brief(&self, q: &Q, who: Option<&crate::token::Who>, remote: bool) -> R {
         let area = match self.area_param(q, remote).await? {
             Some(a) => i128_of(at(&a, "id")?)?.to_string(),
@@ -1081,18 +1083,31 @@ impl App {
         };
         let given = |k: &str| first(q, k).map(py::strip).filter(|s| !s.is_empty() && !remote);
         // 프로젝트가 없으면 세 인자로 불러 마이그레이션 110 전의 함수와도 맞는다
-        let project = match (given("project"), given("repo")) {
-            (Some(name), _) if name.len() <= 18 && name.bytes().all(|b| b.is_ascii_digit()) => format!(", {name}"),
+        let asked = |id: &str| format!("select jsonb_build_object('id', id, 'name', title, 'by', 'asked') from core.items where id = {id}");
+        let picked = match (given("project"), given("repo")) {
+            (Some(name), _) if name.len() <= 18 && name.bytes().all(|b| b.is_ascii_digit()) => Some(asked(name)),
             (Some(name), _) => {
                 let got = self.sj(&format!("select core.resolve_project({})", lit_str(name))).await?;
                 if let Some(candidates) = dict_of(&got)?.get("candidates") {
                     let body = [("project".to_owned(), Value::str(name)), ("candidates".to_owned(), candidates.clone())];
                     return Err(Fail::Reject("unknown_project".into(), body.into_iter().collect()));
                 }
-                format!(", {}", i128_of(at(&got, "id")?)?)
+                Some(asked(&i128_of(at(&got, "id")?)?.to_string()))
             }
-            (None, Some(repo)) => format!(", core.repo_project({})", lit_str(repo)),
-            (None, None) => String::new(),
+            (None, Some(repo)) => Some(format!("select core.repo_project_pick({})", lit_str(repo))),
+            (None, None) => None,
+        };
+        // 없는 id 나 프로젝트를 못 찾은 저장소는 줄이 없다(빈 답). 그때는 프로젝트 없이 읽는다
+        let picked = match picked {
+            Some(sql) => match self.pg.scalar(&sql).await? {
+                got if got.is_empty() => None,
+                got => Some(json::loads(&got).map_err(crash("JSONDecodeError"))?),
+            },
+            None => None,
+        };
+        let project = match &picked {
+            Some(p) => format!(", {}", i128_of(at(p, "id")?)?),
+            None => String::new(),
         };
         let actor = who.filter(|_| !remote).map_or("null".to_owned(), |w| lit_str(&w.actor));
         let mut data = into_dict(self.sj(&format!("select core.brief({})", hide_or_none(remote))).await?)?;
@@ -1105,6 +1120,9 @@ impl App {
         if let Some(w) = who {
             let scopes = w.scopes.iter().map(Value::str).collect();
             out.insert("who".into(), Value::dict([("actor", Value::str(&w.actor)), ("scopes", Value::List(scopes))]));
+        }
+        if let Some(p) = picked {
+            out.insert("project".into(), p);
         }
         out.extend(data);
         Ok(Value::Dict(out))

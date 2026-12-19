@@ -40,7 +40,9 @@ begin
         case when v = 'null' then v else core.as_repeat(v) end
       when k = 'tz' and p_kind = 'event' then
         case when v = 'null' or s = core.tz() then 'null' else to_jsonb(core.as_tz(s)) end
-      when k = 'props' then case when p_kind = 'task' then core.validate_task_props(p_type, v) else core.validate_props(p_type, v) end
+      when k = 'props' then case p_kind when 'task' then core.validate_task_props(p_type, v)
+                                         when 'project' then core.validate_project_props(p_type, v)
+                                         else core.validate_props(p_type, v) end
       when k = 'type' and p_kind = 'project'
            and (v = 'null' or exists (select 1 from core.types t where t.name = s and t.kind = 'project')) then v
       when k = 'subkind' and p_kind = 'project' and s = any (core.subkinds()) then v
