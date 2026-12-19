@@ -30,6 +30,7 @@ mod models;
 mod ms;
 mod ocr;
 mod purge;
+mod query;
 mod reads;
 mod routes;
 mod routine;
