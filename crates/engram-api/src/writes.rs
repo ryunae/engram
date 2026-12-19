@@ -226,6 +226,7 @@ impl App {
                 _ => None,
             })
             .collect();
+        self.embed_for_like(&made.iter().filter_map(|n| n.parse().ok()).collect::<Vec<i128>>()).await;
         let similar = self
             .sj(&format!(
                 "select core.memory_like({}, {}, array[{}]::bigint[])",
