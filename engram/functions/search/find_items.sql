@@ -23,7 +23,8 @@ begin
     -- $5 는 영역(core.member_ids, 큰 영역은 자식 영역 것까지)이다. 후보를 고르기(picked) 전에 거른다
     mem as materialized (select core.member_ids($5) as id where $5 is not null),
     linked as (
-      select u.document_id, u.score, u.item_id, u.title, u.kind
+      -- 첨부 갈래는 다른 갈래와 같은 항목을 또 낼 수 있어 (항목, 원문)마다 점수 높은 줄 하나만 남긴다
+      select distinct on (u.item_id, u.document_id) u.document_id, u.score, u.item_id, u.title, u.kind
         from (
           -- $4 는 가릴 태그다(remote 범위의 찾기). 세 갈래 모두에서 가린 항목(core.area_hidden: 태그, 프로젝트, 영역)을 뺀다
           -- 할 일과 일정은 원문(처음 글과 고친 글)으로 찾는다
@@ -48,12 +49,21 @@ begin
            where i.kind = 'note' and (i.title &@~ $1 or i.body &@~ $1) and not core.area_hidden(i.id, $4)
              and not core.memory_hidden(i.id)
              and ($5 is null or i.id in (select m.id from mem m))
+          union all
+          -- 첨부(PDF·그림)에서 뽑은 글에 낱말이 있으면 그 첨부를 본문에 건 항목이 나온다(search.attached_hits)
+          select i.document_id, a.score, i.id, i.title, i.kind
+            from search.attached_hits($1) a
+            join core.items i on i.id = a.item_id and i.kind <> 'log'
+           where not core.area_hidden(i.id, $4)
+             and not core.memory_hidden(i.id)
+             and ($5 is null or i.id in (select m.id from mem m))
         ) u
        -- 휴지통(cancelled)에 든 노트와 일정은 찾지 않는다. 취소한 할 일은 남긴다
        where not (u.kind in ('note', 'event')
                   and coalesce((select s.changes_slim ->> 'status' from core.item_events s
                                  where s.item_id = u.item_id and s.changes_slim ? 'status'
                                  order by s.occurred_at desc, s.version desc limit 1), '') = 'cancelled')
+       order by u.item_id, u.document_id, u.score desc
     ),
     picked as (
       select l.document_id

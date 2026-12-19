@@ -28,6 +28,7 @@ mod limits;
 mod models;
 #[cfg(feature = "manuscript")]
 mod ms;
+mod ocr;
 mod purge;
 mod reads;
 mod routes;
@@ -130,6 +131,8 @@ async fn sweep_images(app: Arc<App>) {
         {
             say!("파일 청소 {n}개");
         }
+        // 쓰기가 없는 동안에도 밀린 첨부를 조금씩 뽑는다
+        app.ocr_later();
         tokio::time::sleep(SWEEP_EVERY).await;
     }
 }
