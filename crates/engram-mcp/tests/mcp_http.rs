@@ -153,10 +153,16 @@ fn six_tools_and_a_bare_child() {
     // 원고 도구는 이 문에 없다
     let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ms_context", "arguments": {"id": 1}}}));
     assert_eq!(r.json()["error"]["code"], -32602);
-    // 쓰기 도구 remember 도 이 문에 없다. 목록에도 없고 불러도 자식을 띄우지 않는다
-    let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": "remember", "arguments": {"title": "x", "kind": "선호"}}}));
-    assert_eq!(r.json()["error"]["code"], -32602);
+    // 쓰기 도구도 이 문에 없다. 목록에도 없고 불러도 자식을 띄우지 않는다
+    for (name, arguments) in [
+        ("remember", json!({"title": "x", "kind": "선호"})),
+        ("capture", json!({"kind": "task", "title": "x", "said_by": "user"})),
+        ("work_post", json!({"id": 1, "text": "x"})),
+        ("work_claim", json!({"id": 1})),
+    ] {
+        let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}));
+        assert_eq!(r.json()["error"]["code"], -32602, "{name}");
+    }
     assert!(d.spawned().is_empty());
 
     // 자식은 요청의 토큰과 설정 경로만 받는다. 서비스 환경의 다른 토큰과 다른 값은 가지 않는다
