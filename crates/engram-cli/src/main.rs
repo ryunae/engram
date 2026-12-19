@@ -71,21 +71,30 @@ fn fail_api(status: Status, mut body: Value, cmd: &str, a: &Ns, url: &str) -> Re
         text = "Engram 답이 늦어요. 남았을 수 있으니 다시 보내기 전에 work start 의 마지막 글로 확인하세요";
     }
     let has = |k: &str| contains(&body, &Value::str(k));
+    // 서버가 붙인 「다음에 할 명령」. 후보 줄이 있으면 그 아래에 낸다
+    let next = match render::get_key(&body, "next")? {
+        Some(Value::Str(n)) if !a.on("json") && !status.unanswered() => Some(n.clone()),
+        _ => None,
+    };
+    if let Some(n) = next.as_ref().filter(|_| !has("candidates").unwrap_or(false)) {
+        say(n);
+    }
     if a.on("json") && !status.unanswered() {
         say(&as_json(&body));
     } else if status == Status::Code(409) && has("item")? {
         say(&render_conflict(at(&body, "item")?)?);
     } else if status == Status::Code(409) && has("candidates")? {
         say(&render_unknown(&body)?);
+        if let Some(n) = &next {
+            say(n);
+        }
         // 읽기는 바꿀 것이 없었다. 「충돌이라 아무것도 바꾸지 않았어요」를 붙이지 않는다
         if matches!(cmd, "todos" | "agenda" | "find" | "search" | "resolve") || (cmd == "project" && a.str("leaf") == Some("show")) {
             return Ok(code);
         }
     } else if status == Status::Code(409) && has("entangled")? {
         say(&render_entangled(at(&body, "entangled")?)?);
-    } else if cmd == "work"
-        && status == Status::Code(409)
-        && render::get_key(&body, "error")?.is_some_and(|e| [Value::str("blocked"), Value::str("not_claimed")].contains(e))
+    } else if cmd == "work" && status == Status::Code(409) && render::get_key(&body, "error")?.is_some_and(|e| *e == Value::str("blocked"))
     {
         say("막힌 일은 잡기 전에 풀어요: engram-cli work post <id> --unblock --text \"<풀린 까닭>\"");
     } else if cmd == "status" && status == Status::Code(503) && matches!(body, Value::Dict(_)) {

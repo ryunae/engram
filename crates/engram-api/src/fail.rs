@@ -41,6 +41,16 @@ impl From<PgFail> for Fail {
     }
 }
 
+/// 봇이 자주 틀리는 거절에 붙이는 「다음에 할 명령」 한 줄. 답의 `next` 칸으로 나간다.
+pub fn next_step(reason: &str) -> Option<&'static str> {
+    Some(match reason {
+        "not_claimed" => "먼저 잡아요: engram-cli work claim <id> --actor <이름표>",
+        "claimed" => "다른 봇이나 다른 세션이 잡고 있어요. engram-cli get <id> 로 누가 잡았는지 보고 다른 일을 잡아요",
+        "unknown_project" => "engram-cli projects 로 있는 이름을 확인해요. 프로젝트를 새로 만들지 않아요",
+        _ => return None,
+    })
+}
+
 /// `STATUS.get(reason, 409)`.
 pub fn status(reason: &str) -> u16 {
     match reason {
@@ -144,6 +154,14 @@ mod tests {
         let sql = include_str!("../../../engram/migrations/054_event_end_day.sql");
         assert!(sql.contains("kb_reject:invalid_event_range"));
         assert_eq!(status("invalid_event_range"), 400);
+    }
+
+    #[test]
+    fn frequent_rejections_carry_the_next_command() {
+        for (reason, word) in [("not_claimed", "work claim"), ("claimed", "engram-cli get"), ("unknown_project", "engram-cli projects")] {
+            assert!(super::next_step(reason).is_some_and(|n| n.contains(word)), "{reason}");
+        }
+        assert_eq!(super::next_step("waiting"), None);
     }
 
     #[test]
