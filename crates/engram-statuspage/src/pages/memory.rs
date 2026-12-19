@@ -223,6 +223,10 @@ fn memory_li(m: &Value, kind: &str) -> R<String> {
         let project = text_or(get(m, "project")?, "")?;
         meta.push(if project.is_empty() { "프로젝트 전용".to_owned() } else { format!("프로젝트 전용: {project}") });
     }
+    // 고정된 기억은 시작 안내 맨 앞에 실린다. 제안에 켜져 있으면 수락하기 전에 보이게 한다(켜는 것은 주인만, core.memory_confirm)
+    if get(at(m, "props")?, "고정")? == &Value::Bool(true) {
+        meta.push("고정".to_owned());
+    }
     let links = |key: &str, word: &str| -> R<String> {
         let rows = items(at(m, key)?)?;
         if rows.is_empty() {
@@ -347,7 +351,7 @@ mod tests {
         assert!(order.is_sorted(), "{order:?}");
     }
 
-    /// 프로젝트 전용이면 프로젝트 이름을 적고, 긴 본문은 300자와 「전문 펼치기」 뒤에 전문을 둔다.
+    /// 프로젝트 전용이면 프로젝트 이름을, 고정이 켜져 있으면 「고정」을 적고, 긴 본문은 300자와 「전문 펼치기」 뒤에 전문을 둔다.
     /// 이미 대체 연결이 있는 기억이나 비슷한 제안에는 「대체하며 수락」이 없다.
     #[test]
     fn cards_name_the_project_and_unfold_the_body() {
@@ -356,7 +360,7 @@ mod tests {
         let Value::Dict(d) = &mut m else { unreachable!() };
         d.insert("body".into(), Value::Str(long.clone()));
         d.insert("project".into(), Value::str("시범 <가>"));
-        d.insert("props".into(), json::loads(r#"{"종류": "결정", "프로젝트 전용": true}"#).unwrap());
+        d.insert("props".into(), json::loads(r#"{"종류": "결정", "프로젝트 전용": true, "고정": true}"#).unwrap());
         d.insert("supersedes".into(), json::loads(r#"[{"id": 9, "title": "옛 <선호>"}]"#).unwrap());
         d.insert(
             "like".into(),
@@ -368,7 +372,7 @@ mod tests {
         );
         let list = Value::dict([("total", Value::int(1)), ("items", Value::List(vec![m]))]);
         let html = memory_page(&list, None, None, &MemoryLook::default()).unwrap();
-        assert!(html.contains("mybot | 12/18 | 영역 없음 | 프로젝트 전용: 시범 &lt;가&gt;</p>"), "{html}");
+        assert!(html.contains("mybot | 12/18 | 영역 없음 | 프로젝트 전용: 시범 &lt;가&gt; | 고정</p>"), "{html}");
         assert!(
             html.contains(&format!(
                 r#"<details class="mfull"><summary><span class="mb mex">{}...</span> <span class="mmore">전문 펼치기</span><span class="mless">접기</span></summary><p class="mb">{}&lt;끝&gt;</p></details>"#,

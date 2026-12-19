@@ -582,10 +582,10 @@ fn test_area_labels(c: &Core, ck: &mut Checks) {
     let sm = pj(c, "표 작은", "area", json!({"parent": big["id"]}));
     pj(c, "표 홀로", "area", json!({}));
     let hid = pj(c, "표 가린", "area", json!({}));
-    // 영역에 민감을 붙이는 것은 주인만이다(core.memory_confirm)
+    pj(c, "표 가린 밑", "area", json!({"parent": hid["id"]}));
+    // 영역에 민감을 붙이는 것도, 가린 영역 밑에 영역을 거는 것도 주인만이다(core.memory_confirm). 그래서 밑 영역을 먼저 만든다
     let veil = "do $$ begin perform set_config('engram.owner', 'on', true); update core.items set tags = '{민감}' where id = ID; end $$;";
     c.run(&veil.replace("ID", &id(&hid).to_string())).unwrap();
-    pj(c, "표 가린 밑", "area", json!({"parent": hid["id"]}));
     let small = tk(c, "표 작은 일", json!({"areas": ["표 작은"]}));
     let top = tk(c, "표 큰 일", json!({"areas": ["표 큰"]}));
     let none = tk(c, "표 없는 일", json!({}));
