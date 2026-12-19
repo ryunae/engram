@@ -89,6 +89,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/tags/undo", OWNER_WRITE),
     ("POST", "/prefs", OWNER_WRITE),
     ("POST", "/type/view", WRITE),
+    ("POST", "/type/body", WRITE),
     ("POST", "/image", WRITE),
     ("POST", "/image/sweep", OWNER_WRITE),
     ("POST", "/file", WRITE),

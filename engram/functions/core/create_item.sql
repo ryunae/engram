@@ -45,6 +45,14 @@ begin
             || case when v_type is not null and not v_init ? 'props' then jsonb_build_object('props', core.validate_props(v_type, '{}'))
                     else '{}' end
             || v_init;
+  -- 본문 없이 온 항목은 틀의 본문 틀로 채운다(core.set_type_body). 날은 항목의 날, 없으면 만든 날이다.
+  if v_type is not null and coalesce(v_init ->> 'body', '') = '' then
+    v_init := v_init || coalesce((
+      select jsonb_build_object('body', b)
+        from core.type_body(v_type, v_init ->> 'title',
+               coalesce((v_init ->> 'day')::date, (p_occ at time zone core.tz())::date), p_occ) b
+       where b <> ''), '{}');
+  end if;
   insert into core.items (kind, subkind, type, document_id, title, body, project_id, tags, props, raw_frontmatter, source_path,
                           archived_date, original_folder, recyclable, return_target, created_by, occurred_at)
   select v_kind, v_sub, v_type, p_doc, r.title, r.body, r.project_id, r.tags, coalesce(r.props, '{}'),

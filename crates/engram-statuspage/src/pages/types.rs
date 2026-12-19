@@ -1,5 +1,5 @@
 //! 틀 화면(/types). 틀은 노트에 칸을 정해 둔 양식이다. 새 틀을 만들고, 있는 노트 틀에는 안전한 바꾸기만 한다:
-//! 칸 더하기, 선택지 더하기, 보이는 이름 바꾸기. 폼 하나가 동작 하나이고 `edit.js` 가 `/types/act` 로 보낸다(`edits::types_act`).
+//! 칸 더하기, 선택지 더하기, 보이는 이름 바꾸기, 본문 틀(새 항목 본문에 채울 글) 정하기. 폼 하나가 동작 하나이고 `edit.js` 가 `/types/act` 로 보낸다(`edits::types_act`).
 
 use super::*;
 use crate::edits::{TYPE_FORMATS, type_editable};
@@ -82,7 +82,22 @@ fn type_card(t: &Value) -> R<String> {
         let inner = format!(
             r#"<label><span>칸 이름</span><input name="name" maxlength="40" required></label><label><span>종류</span><select name="format">{formats}</select></label><label><span>선택지 (고르기 종류일 때, 쉼표로 나눠요)</span><input name="options" maxlength="600" placeholder="예: 읽는 중, 다 읽음"></label><label class="tchk"><input type="checkbox" name="required"> 꼭 채우는 칸</label>"#
         );
-        format!(r#"<details class="tmore"><summary>칸 더하기</summary>{}</details>"#, act_form("prop", &attrs, &inner, "칸 더하기"))
+        // 본문 틀: 이 틀로 본문 없이 만든 항목에 채워진다. 옛 API 는 body 를 주지 않으니 없으면 빈 글로 본다
+        let body = get(t, "body").map(str_of).unwrap_or_default();
+        let body_form = act_form(
+            "body",
+            &attrs,
+            &format!(
+                "<label><span>새 항목 본문에 채울 글. {{{{date}}}} 날짜, {{{{weekday}}}} 요일, {{{{time}}}} 시각, {{{{title}}}} 제목으로 바뀌어요. 비우면 채우지 않아요</span><textarea name=\"body\" rows=\"8\" maxlength=\"40000\">\n{}</textarea></label>",
+                e(&body)
+            ),
+            "본문 틀 저장",
+        );
+        format!(
+            r#"<details class="tmore"><summary>칸 더하기</summary>{}</details><details class="tmore"><summary>본문 틀{}</summary>{body_form}</details>"#,
+            act_form("prop", &attrs, &inner, "칸 더하기"),
+            if body.is_empty() { "" } else { " 있음" }
+        )
     } else {
         r#"<p class="m">이 틀은 여기서 고치지 않아요</p>"#.to_owned()
     };
@@ -120,7 +135,7 @@ mod tests {
         let types = json::loads(
             r#"[{"name": "고객", "kind": "project", "subkinds": ["client"], "statuses": [], "version": 2, "props": [{"name": "담당", "format": "text"}]},
                 {"name": "루틴", "kind": "note", "subkinds": [], "statuses": [], "version": 1, "props": [{"name": "r1", "label": "물", "format": "select", "options": ["했음"]}]},
-                {"name": "독<서>", "kind": "note", "subkinds": [], "statuses": [], "version": 3, "props": [
+                {"name": "독<서>", "kind": "note", "subkinds": [], "statuses": [], "version": 3, "body": "{{title}}\n<b>{{date}}</b>", "props": [
                     {"name": "state", "label": "상태", "format": "select", "options": ["읽는 중", "다 읽음"], "required": true},
                     {"name": "쪽", "format": "number"}, {"name": "아무", "format": "multiselect"}, {"name": "끝", "format": "check"}]}]"#,
         )
@@ -140,6 +155,15 @@ mod tests {
         assert_eq!(html.matches(r#"data-op="label""#).count(), 4, "{html}");
         assert_eq!(html.matches("이 틀은 여기서 고치지 않아요").count(), 2, "{html}");
         assert!(html.contains(r#"<option value="check">체크</option>"#) && !html.contains("지우기"), "{html}");
+        // 본문 틀 폼은 고칠 수 있는 틀에만, 지금 글이 글자로만 들어간다
+        assert_eq!(html.matches(r#"data-op="body""#).count(), 1, "{html}");
+        assert!(
+            html.contains(
+                r#"<summary>본문 틀 있음</summary><form class="tact fields" data-op="body" data-type="독&lt;서&gt;" data-version="3">"#
+            ),
+            "{html}"
+        );
+        assert!(html.contains("maxlength=\"40000\">\n{{title}}\n&lt;b&gt;{{date}}&lt;/b&gt;</textarea>"), "{html}");
         // 폰에서 접는 스위치는 칸 목록 바로 앞에, 보이는 칸 수로
         assert!(html.contains(r#"<details class="moresw tfold"><summary>칸 4개</summary></details><ul class="irows tprops">"#), "{html}");
         assert_eq!(html.matches("tfold").count(), 3, "{html}");

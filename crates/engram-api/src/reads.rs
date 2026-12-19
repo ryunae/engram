@@ -1039,7 +1039,7 @@ impl App {
     }
 
     pub async fn types(&self, _q: &Q) -> R {
-        Ok(self.pg.json("select name, kind, subkinds, statuses, props, version, updated_by, updated_at from core.types where name <> core.work_frame() order by name").await?)
+        Ok(self.pg.json("select name, kind, subkinds, statuses, props, body, version, updated_by, updated_at from core.types where name <> core.work_frame() order by name").await?)
     }
 
     /// 틀 `type` 을 쓰는 항목들과 그 틀의 칸 정의(`core.type_items`). 화면의 틀 표 보기가 읽는다. 없는 틀은 404.

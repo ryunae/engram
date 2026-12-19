@@ -1097,7 +1097,7 @@ const to=m[0]+(p?"?part="+p:"")+hash;if(to!==location.pathname+location.search+l
 hop();addEventListener("hashchange",hop)})();
 // 틀 화면(/types): form.tact 하나가 동작 하나다. /types/act 로 보내고(주인 기기만, 서버가 막는다) 되면 화면을 다시 읽는다
 (()=>{try{const SAY={"bad_request":"이름을 확인해 주세요. 비었거나, 너무 길거나, 이미 있는 이름이에요.","version_conflict":"다른 곳에서 먼저 바뀌었어요. 새로 고침한 뒤 다시 해 주세요.","invalid_type":"이 틀은 그렇게 바꿀 수 없어요.","invalid_props":"이 틀을 쓰는 항목과 맞지 않아 바꾸지 않았어요. 꼭 채우는 칸은 쓰는 항목이 없을 때만 더할 수 있어요.","type_in_use":"이 틀을 쓰는 항목과 맞지 않아 바꾸지 않았어요.","view_only":"이 기기에서는 보기만 돼요.","api_timeout":"응답이 늦어요. 새로 고침해서 확인해 주세요."},
-FIELD={"options":"고르기 종류는 선택지를 하나 이상 적고, 다른 종류는 선택지를 비워 주세요.","option":"이미 있는 선택지이거나 더할 수 없는 칸이에요."},
+FIELD={"body":"본문 틀은 4만 자까지예요.","options":"고르기 종류는 선택지를 하나 이상 적고, 다른 종류는 선택지를 비워 주세요.","option":"이미 있는 선택지이거나 더할 수 없는 칸이에요."},
 H={"X-Engram-Edit":"1","Content-Type":"application/json"};
 document.addEventListener("submit",async e=>{const f=e.target;if(!f?.matches?.("form.tact"))return;e.preventDefault();if(f.busy)return;f.busy=1;
  const d=f.dataset,b={op:d.op},s=f.querySelector(".said");if(d.type){b.type=d.type;b.version=+d.version}if(d.prop)b.prop=d.prop;
