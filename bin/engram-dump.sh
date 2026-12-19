@@ -10,6 +10,7 @@
 # 개발 문서: ENGRAM_DOCS_DIR(저장소 docs/ 처럼 git 에 없는 폴더)이 있으면 하루 1번 docs-<날짜>.tar.age 로 묶어 같은 길(Drive 복사·정리)에 태운다.
 #   비었으면 아무것도 안 한다. 폴더가 없거나 묶기에 실패하면 DOCS SKIP·DOCS ERROR 한 줄과 장애 기록 docs-backup fail 을 남기고 덤프는 그대로다. 묶음이 생기면 ok 로 닫는다.
 # 시작 안내: ENGRAM_BRIEF_FILE·ENGRAM_BRIEF_ACTOR(remote 토큰 이름표)가 있으면 하루 1번 engram-cli brief 를 그 파일에 평문으로 덮어쓴다(바깥 AI 가 읽는 한 장). 자세한 것은 c3.
+#   `engram-dump.sh --brief` 는 덤프 없이 그 파일만 본다: 글이 바뀌었을 때만 다시 쓴다(감시가 1분마다 부른다).
 # 로컬 보관 정리는 engram-prune(launchd 따로). Drive 보관 정리는 하루 첫 Drive 복사 성공 뒤 engram-prune --drive --apply 를 한 번 부른다.
 #   engram-prune 은 배포한 Rust 실행 파일 ~/engram/current/engram-prune 이다.
 #   그 정리가 실패해도 DRIVE PRUNE FAIL 만 남기고 덤프 결과(rc·매니페스트)는 그대로다.
@@ -34,13 +35,6 @@ chmod 700 "$OUT" "$STATE"
 
 log() { echo "$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M:%S KST') db=$DB $*" >> "$LOG"; }
 
-LOCK="$OUT/.engram-dump.lock"
-# 90분 넘은 lock 은 죽은 실행(강제 종료·전원 끊김)으로 보고 치움. 매시 실행이라 60분보다 커야 도는 덤프를 안 건드림
-if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +90 2>/dev/null)" ] && rmdir "$LOCK" 2>/dev/null; then log "오래된 lock 치움"; fi
-if ! mkdir "$LOCK" 2>/dev/null; then log "SKIP 이미 실행 중(lock) rc=75"; echo "lock exists: $LOCK" >&2; exit 75; fi
-TMP=""
-# 실패는 로그와 상태 화면에만 남아 열어 봐야 보였다. launchd 작업으로 돌 때는 화면 알림도 띄운다(시험과 손 실행에서는 안 띄움)
-
 # 장애 기록(상태 화면용). DB 와 무관한 파일이라 Postgres 가 죽어도 남는다. 출처의 직전 줄과 같은 종류·글이면 다시 안 쓴다(매분·매시 실행이 로그를 불리지 않게). 실패해도 본 작업은 안 막는다
 incident() { # incident <출처> <fail|ok> <글>
   local f="$STATE/incidents.tsv" last t="${3//[$'\t\n']/ }"
@@ -49,6 +43,81 @@ incident() { # incident <출처> <fail|ok> <글>
   [ "$2" = ok ] && case "$last" in fail*) ;; *) return 0;; esac
   printf '%s\t%s\t%s\t%s\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" "$1" "$2" "$t" >> "$f" 2>/dev/null || true
 }
+fsize() { stat -f %z "$1"; }
+# 시간 제한 감시(macOS 에는 timeout 이 없음): 백그라운드로 돌리고 1초마다 kill -0 로 보다가, 초과하면 TERM 뒤 KILL. 초과는 124.
+# 먹통 마운트에서 KILL 도 안 듣는 프로세스를 wait 하면 같이 멈추므로 초과 뒤에는 wait 하지 않고 버려 둔다.
+watchdog() {
+  _w=$1; shift
+  "$@" & _p=$!
+  _i=0
+  while kill -0 "$_p" 2>/dev/null; do
+    if [ "$_i" -ge "$_w" ]; then
+      pkill -TERM -P "$_p" 2>/dev/null || true; kill -TERM "$_p" 2>/dev/null || true; sleep 1
+      pkill -KILL -P "$_p" 2>/dev/null || true; kill -KILL "$_p" 2>/dev/null || true
+      return 124
+    fi
+    sleep 1; _i=$((_i+1))
+  done
+  wait "$_p"
+}
+# 예산(초)은 환경변수로, 숫자가 아니면 기본값
+budget() { case "$1" in ''|*[!0-9]*) echo "$2";; *) echo "$1";; esac; }
+
+# (c3) 바깥에 주는 시작 안내(brief) 한 장을 덮어쓴다. ENGRAM_BRIEF_FILE(쓸 파일, 보통 Drive 안)이 있을 때만.
+#   ENGRAM_BRIEF_ACTOR 는 remote 범위 토큰의 이름표다(token_dir/<이름표>). remote 로 읽어야 가린 영역·민감 글이 빠진다.
+#   답의 이름표 줄이 「이름표 <그 이름> | 범위 remote」가 아니면(토큰 없음·다른 범위) 쓰지 않는다. 평문이라 백업 폴더(ENGRAM_DRIVE_DIR) 밖에 둔다.
+#   덤프를 실패시키지 않는다. 로그 낱말에 FAIL 을 쓰지 않는 까닭은 c2 참고
+#   daily: 덤프가 하루 1번 꼭 쓴다(머리 줄의 오늘 날짜가 바뀐다). 쓴 날만 표식(last-brief.txt)을 남겨, 못 쓰면 다음 시각에 다시 한다.
+#   changed: `engram-dump.sh --brief`. 감시(pg-watchdog.sh)가 1분마다 부른다. 덤프도 lock 도 없이, 글이 마지막에 쓴 것과 다를 때만 쓴다
+#     (기억·규칙 노트를 확인하거나 고치면 몇 분 안에 파일이 따라온다). 견줄 때 날짜가 든 머리 줄은 뺀다(last-brief.sha).
+#     못 읽은 것(API 가 잠깐 내려간 때)은 남기지 않는다. 그것은 daily 가 알린다. 같은 실패가 이어지면 로그를 다시 쓰지 않는다.
+#     Drive 가 먹통이어도 감시를 오래 붙들지 않게 쓰기는 20초까지.
+# ponytail: daily 와 changed 가 같은 초에 쓰면 .brief.part 가 겹쳐 한쪽이 「파일 쓰기 실패」가 될 수 있다. 다음 1분에 다시 써서 그대로 둔다
+BRIEF_FILE="${ENGRAM_BRIEF_FILE:-}"; BRIEF_ACTOR="${ENGRAM_BRIEF_ACTOR:-}"; BRIEF_MODE=daily; TMP=""
+brief_copy() {
+  trap - EXIT
+  local d; d=$(dirname "$BRIEF_FILE")
+  [ -d "$(dirname "$d")" ] || exit 5
+  mkdir -p "$d" && cp "$TMP" "$d/.brief.part" && mv "$d/.brief.part" "$BRIEF_FILE" || { rm -f "$d/.brief.part"; exit 5; }
+}
+brief_fail() {
+  local t="시작 안내 내보내기: $1(engram-dump.log 참고)" last
+  if [ "$BRIEF_MODE" = changed ]; then
+    last=$(awk -F'\t' '$2=="brief-export"{l=$3"\t"$4} END{print l}' "$STATE/incidents.tsv" 2>/dev/null || true)
+    [ "$last" != "fail"$'\t'"$t" ] || return 0
+  fi
+  log "BRIEF ERROR $1"; incident brief-export fail "$t"
+}
+brief_run() { # brief_run <daily|changed>
+  local h secs=20
+  BRIEF_MODE=$1; TMP="$STATE/.brief-$$.txt"
+  [ "$BRIEF_MODE" = changed ] || secs=$(budget "${ENGRAM_DRIVE_COPY_TIMEOUT:-}" 300)
+  if [ -z "$BRIEF_ACTOR" ]; then brief_fail "ENGRAM_BRIEF_ACTOR 없음"
+  elif ! env -u ENGRAM_TOKEN -u ENGRAM_TOKEN_FILE "$OPS/current/engram-cli" brief --actor "$BRIEF_ACTOR" > "$TMP" 2>/dev/null; then
+    [ "$BRIEF_MODE" = changed ] || brief_fail "읽기 실패"
+  elif ! grep -qxF -- "- 이름표 $BRIEF_ACTOR | 범위 remote" "$TMP"; then brief_fail "remote 범위 토큰이 아니라 안 씀"
+  else
+    h=$(grep -v '^## 시작 안내' "$TMP" | shasum -a 256 | awk '{print $1}')
+    if [ "$BRIEF_MODE" = changed ] && [ "$h" = "$(cat "$STATE/last-brief.sha" 2>/dev/null || true)" ]; then
+      incident brief-export ok "시작 안내 내보냄"
+    elif watchdog "$secs" brief_copy </dev/null >/dev/null 2>&1; then
+      echo "$h" > "$STATE/last-brief.sha"; [ "$BRIEF_MODE" = changed ] || echo "$DAY" > "$STATE/last-brief.txt"
+      log "BRIEF OK bytes=$(fsize "$TMP")"; incident brief-export ok "시작 안내 내보냄"
+    else brief_fail "파일 쓰기 실패"
+    fi
+  fi
+  rm -f "$TMP"; TMP=""
+}
+if [ "${1:-}" = --brief ]; then
+  [ -z "$BRIEF_FILE" ] || brief_run changed
+  exit 0
+fi
+
+LOCK="$OUT/.engram-dump.lock"
+# 90분 넘은 lock 은 죽은 실행(강제 종료·전원 끊김)으로 보고 치움. 매시 실행이라 60분보다 커야 도는 덤프를 안 건드림
+if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +90 2>/dev/null)" ] && rmdir "$LOCK" 2>/dev/null; then log "오래된 lock 치움"; fi
+if ! mkdir "$LOCK" 2>/dev/null; then log "SKIP 이미 실행 중(lock) rc=75"; echo "lock exists: $LOCK" >&2; exit 75; fi
+# 실패는 로그와 상태 화면에만 남아 열어 봐야 보였다. launchd 작업으로 돌 때는 화면 알림도 띄운다(시험과 손 실행에서는 안 띄움)
 notify() { case "${XPC_SERVICE_NAME:-}" in *engram-dump*) /usr/bin/osascript -e "display notification \"$1\" with title \"Engram 백업\"" >/dev/null 2>&1 || true ;; esac; }
 cleanup() {
   rc=$?; [ -n "$TMP" ] && rm -f "$TMP"; rmdir "$LOCK" 2>/dev/null || true
@@ -66,7 +135,6 @@ done
 # ponytail: 잠금 대기와 긴 질의만 끊는다. 서버가 답 없이 멈춘 경우는 못 끊는다. 그런 일이 생기면 Drive 단계의 시간 제한 감시를 덤프에도 건다
 WAIT_MS=60000
 PSQL() { PGOPTIONS="-c lock_timeout=$WAIT_MS -c statement_timeout=300000" "$PGBIN/psql" -X -v ON_ERROR_STOP=1 -At "$@"; }
-fsize() { stat -f %z "$1"; }
 sha() { shasum -a 256 "$1" | awk '{print $1}'; }
 is_age() { [ "$(head -c 22 "$1")" = "age-encryption.org/v1" ]; }
 
@@ -236,24 +304,6 @@ SQL
 [ -n "${ENGRAM_DUMP_NO_EXT:-}" ] || ext_sync || true
 
 # (d) Drive 하루 1번 복사(.age 만)
-# 시간 제한 감시(macOS 에는 timeout 이 없음): 백그라운드로 돌리고 1초마다 kill -0 로 보다가, 초과하면 TERM 뒤 KILL. 초과는 124.
-# 먹통 마운트에서 KILL 도 안 듣는 프로세스를 wait 하면 같이 멈추므로 초과 뒤에는 wait 하지 않고 버려 둔다.
-watchdog() {
-  _w=$1; shift
-  "$@" & _p=$!
-  _i=0
-  while kill -0 "$_p" 2>/dev/null; do
-    if [ "$_i" -ge "$_w" ]; then
-      pkill -TERM -P "$_p" 2>/dev/null || true; kill -TERM "$_p" 2>/dev/null || true; sleep 1
-      pkill -KILL -P "$_p" 2>/dev/null || true; kill -KILL "$_p" 2>/dev/null || true
-      return 124
-    fi
-    sleep 1; _i=$((_i+1))
-  done
-  wait "$_p"
-}
-# 예산(초)은 환경변수로, 숫자가 아니면 기본값
-budget() { case "$1" in ''|*[!0-9]*) echo "$2";; *) echo "$1";; esac; }
 
 # 복사 블록. 백그라운드 서브셸로 돌아서 exit 는 이 블록만 끝냄(rc 는 그대로 위로 전달)
 drive_copy() {
@@ -273,29 +323,8 @@ drive_copy() {
   log "DRIVE OK"
 }
 
-# (c3) 하루 1번 바깥에 주는 시작 안내(brief) 한 장을 덮어쓴다. ENGRAM_BRIEF_FILE(쓸 파일, 보통 Drive 안)이 있을 때만.
-#   ENGRAM_BRIEF_ACTOR 는 remote 범위 토큰의 이름표다(token_dir/<이름표>). remote 로 읽어야 가린 영역·민감 글이 빠진다.
-#   답의 이름표 줄이 「이름표 <그 이름> | 범위 remote」가 아니면(토큰 없음·다른 범위) 쓰지 않는다. 평문이라 백업 폴더(ENGRAM_DRIVE_DIR) 밖에 둔다.
-#   덤프를 실패시키지 않는다. 쓴 날만 표식을 남겨, 못 쓰면 다음 시각에 다시 한다. 로그 낱말에 FAIL 을 쓰지 않는 까닭은 c2 참고
-BRIEF_FILE="${ENGRAM_BRIEF_FILE:-}"; BRIEF_ACTOR="${ENGRAM_BRIEF_ACTOR:-}"
-brief_copy() {
-  trap - EXIT
-  local d; d=$(dirname "$BRIEF_FILE")
-  [ -d "$(dirname "$d")" ] || exit 5
-  mkdir -p "$d" && cp "$TMP" "$d/.brief.part" && mv "$d/.brief.part" "$BRIEF_FILE" || { rm -f "$d/.brief.part"; exit 5; }
-}
-brief_fail() { log "BRIEF ERROR $1"; incident brief-export fail "시작 안내 내보내기: $1(engram-dump.log 참고)"; }
-if [ -n "$BRIEF_FILE" ] && [ "$(cat "$STATE/last-brief.txt" 2>/dev/null || true)" != "$DAY" ]; then
-  TMP="$STATE/.brief-$$.txt"
-  if [ -z "$BRIEF_ACTOR" ]; then brief_fail "ENGRAM_BRIEF_ACTOR 없음"
-  elif ! env -u ENGRAM_TOKEN -u ENGRAM_TOKEN_FILE "$OPS/current/engram-cli" brief --actor "$BRIEF_ACTOR" > "$TMP" 2>/dev/null; then brief_fail "읽기 실패"
-  elif ! grep -qxF -- "- 이름표 $BRIEF_ACTOR | 범위 remote" "$TMP"; then brief_fail "remote 범위 토큰이 아니라 안 씀"
-  elif watchdog "$(budget "${ENGRAM_DRIVE_COPY_TIMEOUT:-}" 300)" brief_copy </dev/null >/dev/null 2>&1; then
-    echo "$DAY" > "$STATE/last-brief.txt"; log "BRIEF OK bytes=$(fsize "$TMP")"; incident brief-export ok "시작 안내 내보냄"
-  else brief_fail "파일 쓰기 실패"
-  fi
-  rm -f "$TMP"; TMP=""
-fi
+# (c3) 하루 1번 시작 안내 한 장(위 brief_run)
+if [ -n "$BRIEF_FILE" ] && [ "$(cat "$STATE/last-brief.txt" 2>/dev/null || true)" != "$DAY" ]; then brief_run daily; fi
 
 if [ -z "$DRIVE_DIR" ]; then
   # 말없이 건너뛰면 Drive 사본이 안 만들어지는 걸 모른다. 하루 한 번만 남긴다(매시 실행이라 매번 남기면 로그가 찬다)

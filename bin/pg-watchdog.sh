@@ -20,6 +20,8 @@
 #          같은 판 차이로는 다시 시도하지 않는다(표식 pg-watchdog.binver 에 「설치 실행」). 백업이 이미 도는 중(rc 75)이면 다음 실행이 다시 본다.
 #          같아지면 표식을 지우고 ok 로 닫는다. $PGBIN 에 postgres·psql 이 없으면 보지 않는다.
 #          시험용: ENGRAM_DUMP_CMD(백업 명령, 없으면 이 파일 옆 engram-dump.sh)
+# 시작 안내: ENGRAM_BRIEF_FILE·ENGRAM_BRIEF_ACTOR(덤프 plist 와 같은 값)가 있으면 정상일 때마다 engram-dump.sh --brief 를 부른다.
+#          바깥 AI 가 읽는 안내 파일이 기억·규칙 변경을 1~2분 안에 따라온다. 없으면 안 부른다(덤프가 하루 1번 쓰는 것만 남는다).
 # 비밀 없음. 정상일 땐 파일·로그를 건드리지 않는다.
 set -u
 umask 077
@@ -214,6 +216,8 @@ if ready; then
   binver
   # DB 함수가 실패 중이면 회복이라고 적지 않는다(회복은 funcs 가 적는다)
   [ "$(cat "$FUNCF" 2>/dev/null)" != 2 ] && [ -s "$STATE_DIR/incidents.tsv" ] && incident pg-watchdog ok "Postgres 응답 회복"
+  # 시작 안내 파일(ENGRAM_BRIEF_FILE 이 있을 때만): 기억·규칙이 바뀌었으면 그 파일만 다시 쓴다. 판단·기록은 engram-dump.sh --brief 가 한다
+  [ -z "${ENGRAM_BRIEF_FILE:-}" ] || /bin/bash "${ENGRAM_DUMP_CMD:-$(dirname "$0")/engram-dump.sh}" --brief >/dev/null 2>&1 || true
   exit 0
 fi
 

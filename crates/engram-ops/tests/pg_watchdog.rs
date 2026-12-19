@@ -56,6 +56,10 @@ impl World {
 
     /// 감시를 한 번 돌린다(launchd 의 1분 한 번).
     fn tick(&self) -> i32 {
+        self.tick_with(&[])
+    }
+
+    fn tick_with(&self, extra: &[(&str, &str)]) -> i32 {
         let fake = self.home.join("fake");
         let mut cmd = Command::new("/bin/bash");
         cmd.arg(format!("{}/bin/pg-watchdog.sh", engram_ops::root()))
@@ -70,7 +74,7 @@ impl World {
         if let Some(u) = self.url {
             cmd.env("HEALTH_URL", u);
         }
-        cmd.output().unwrap().status.code().unwrap_or(-1)
+        cmd.envs(extra.iter().copied()).output().unwrap().status.code().unwrap_or(-1)
     }
 
     fn read(&self, rel: &str) -> String {
@@ -201,6 +205,29 @@ fn pg_watchdog_functions() {
 }
 
 /// 설치된 `postgres` 와 도는 서버(`psql show server_version`)의 판이 다르면 그 실행에서 백업을 뜨고 다시 띄운 뒤 판과 DB 함수를 확인한다.
+/// 시작 안내 파일을 켠 맥(`ENGRAM_BRIEF_FILE`)에서만, Postgres 가 답할 때마다 `engram-dump.sh --brief` 를 부른다.
+#[test]
+fn pg_watchdog_brief() {
+    let mut t = Checks::new("test_pg_watchdog_brief");
+    let w = World::new();
+    let fake = w.home.join("fake");
+    let d = fake.display();
+    put(&fake.join("dump"), &format!("#!/bin/sh\necho \"$* $ENGRAM_BRIEF_FILE $ENGRAM_BRIEF_ACTOR\" >> '{d}/dump.log'\nexit 1\n"));
+    w.api(Some(health(Some(true))));
+    let rc = w.tick();
+    t.check_d("B1 ENGRAM_BRIEF_FILE 이 없으면 부르지 않는다", rc == 0 && w.read("fake/dump.log").is_empty(), format!("rc={rc}"));
+    let on = [("ENGRAM_BRIEF_FILE", "/x/brief.txt"), ("ENGRAM_BRIEF_ACTOR", "bot-x")];
+    let rc = w.tick_with(&on);
+    t.check_d(
+        "B2 있으면 정상일 때 --brief 로 한 번 부르고 값을 넘긴다. 그것이 실패해도 감시는 rc 0, 장애 기록 없음",
+        rc == 0 && w.read("fake/dump.log") == "--brief /x/brief.txt bot-x\n" && w.incidents().is_empty(),
+        format!("rc={rc} log={:?}", w.read("fake/dump.log")),
+    );
+    fs::write(fake.join("pg-down"), "").unwrap();
+    w.tick_with(&on);
+    t.check("B3 Postgres 가 답하지 않으면 부르지 않는다", w.read("fake/dump.log").lines().count() == 1);
+}
+
 /// 큰 판이 다르거나, 백업이 실패하거나, 확인이 안 되면 알림만 내고 같은 판 차이로는 다시 하지 않는다.
 #[test]
 fn pg_watchdog_binary_version() {
