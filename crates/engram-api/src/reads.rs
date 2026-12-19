@@ -276,7 +276,7 @@ impl App {
         let hits = self
             .pg
             // 가릴 것도 영역도 없으면 두 인자로, 영역이 없으면 세 인자까지로 불러 마이그레이션 101·106 전의 함수와도 맞는다.
-            // 검색어 안 거르기가 있을 때만 다섯 인자다(112 뒤의 모양)
+            // 검색어 안 거르기가 있을 때만 다섯 인자다(113 뒤의 모양)
             .json(&format!(
                 "select item_id, document_id, title, document_text, score from search.find_items({}, {fetch}{})",
                 lit_str(term),
@@ -551,7 +551,7 @@ impl App {
             if only.iter().any(|k| !["task", "event", "note"].contains(&k.as_str())) {
                 return Err(bad("only 는 task, event, note"));
             }
-            // 거르기가 있을 때만 다섯 인자다(112 마이그레이션 뒤의 모양)
+            // 거르기가 있을 때만 다섯 인자다(113 마이그레이션 뒤의 모양)
             let paged = if offset > 0 || !only.is_empty() || filter.is_some() {
                 format!(
                     ", {offset}, array(select jsonb_array_elements_text({}::jsonb)){}",

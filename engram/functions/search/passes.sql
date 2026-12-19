@@ -8,7 +8,7 @@ AS $function$
   --   kinds  이 종류 중 하나
   --   tags   항목 자신에 이 태그가 모두 붙음(프로젝트·영역의 태그는 안 본다)
   --   after  그날부터, before 그날 전까지. 날짜는 항목의 날짜(day), 없으면 만든 날(core.tz)
-  --   not    이 낱말이 제목·본문에 없음. 할 일과 일정은 원문(처음 글과 고친 글)에도 없어야 한다
+  --   not    이 낱말이 제목·본문과 본문이 건 첨부의 글(search.attached_text)에 없음. 할 일과 일정은 원문(처음 글과 고친 글)에도 없어야 한다
   -- area 칸은 여기서 안 본다(부르는 쪽이 core.member_ids 로 한 번에 거른다). p_f 가 null 이면 늘 참이다.
   select p_f is null or exists (
     select 1 from core.items i
@@ -27,7 +27,7 @@ AS $function$
        and not exists (
              select 1
                from jsonb_array_elements_text(p_f -> 'not') w(x),
-                    lateral (select i.title || E'\n' || i.body as t
+                    lateral (select i.title || E'\n' || i.body || search.attached_text(i.body) as t
                              union all
                              select d.text from core.documents d
                               where i.kind <> 'note'

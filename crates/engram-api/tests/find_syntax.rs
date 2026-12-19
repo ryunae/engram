@@ -1,4 +1,4 @@
-//! 검색어 안 거르기(마이그레이션 112): `tag:` `area:` `kind:` `before:` `after:` `-낱말`.
+//! 검색어 안 거르기(마이그레이션 113): `tag:` `area:` `kind:` `before:` `after:` `-낱말`.
 //! `/find` 와 화면 검색이 쓰는 `/items?kind=all&q=` 가 같은 문법을 읽고, 바깥 문(remote)의 가리기는 그대로다.
 
 mod common;
@@ -104,6 +104,23 @@ fn query_filters_narrow_find_and_items() {
     both("kind:event", &[party]);
     both("area:집안일", &[t_home]);
     both("tag:업무 -회의", &[secret]);
+    // 첨부(PDF·그림)에서 뽑은 글로 잡힌 항목에도 같은 거르기가 걸린다(search.attached_hits 갈래). 빼기는 첨부 글도 본다
+    let sha = "a".repeat(64);
+    let img = db
+        .scalar(&format!(
+            "insert into core.images (sha256, mime, bytes, created_by) values ('{sha}', 'image/png', '\\x01', 'user') returning id"
+        ))
+        .unwrap();
+    db.scalar(&format!("insert into search.file_texts (sha256, text, pages) values ('{sha}', 'qxattach 견적서', 1) returning 1")).unwrap();
+    let mut pinned = |title: &str, tags: Value| {
+        leave("말", json!({"kind": "note", "title": title, "body": format!("![견적](/img/{img})"), "tags": tags}))
+    };
+    let (a_tag, a_plain) = (pinned("붙임 하나", json!(["첨부표"])), pinned("붙임 둘", json!([])));
+    both("qxattach", &[a_tag, a_plain]);
+    both("qxattach tag:첨부표", &[a_tag]);
+    both("qxattach kind:task", &[]);
+    both("qxattach before:2031-01-01 -둘", &[a_tag]);
+    both("붙임 -qxattach", &[]);
     // 따옴표 구절 안은 거르기가 아니다
     assert_ne!(find(&read, r#""tag:업무""#), [t_work, n_work, secret]);
     let (_, out) = call(&read, "/find?", "area:집안일 qxsyn");
@@ -157,7 +174,7 @@ fn query_filters_narrow_find_and_items() {
     );
     let api = start_api(&mconf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str()), ("ENGRAM_MODELS", "1")], None);
     let filled = || db.scalar("select count(distinct item_id) from search.note_embeddings").unwrap();
-    assert_eq!(common::poll(150, Duration::from_millis(200), filled, |n| n == "3"), "3");
+    assert_eq!(common::poll(150, Duration::from_millis(200), filled, |n| n == "5"), "5");
     let near = |auth: &str, q: &str| {
         let (st, out) = api.call("GET", &format!("/find?limit=50&{}", form(&[("q", q)])), None, &[("Authorization", auth)]);
         assert_eq!(st, 200, "{q} {out}");
@@ -168,6 +185,6 @@ fn query_filters_narrow_find_and_items() {
         assert!(near(&read, "qxnothing").contains(&id), "거르지 않으면 뜻으로 나온다");
     }
     assert_eq!(near(&read, "qxnothing tag:회의"), [n_work]);
-    assert_eq!(sorted(near(&read, "qxnothing kind:note -월간")), sorted(vec![n_plain, secret]));
-    assert_eq!(near(&remote, "qxnothing kind:note -월간"), [n_plain]);
+    assert_eq!(sorted(near(&read, "qxnothing kind:note -월간 -붙임")), sorted(vec![n_plain, secret]));
+    assert_eq!(near(&remote, "qxnothing kind:note -월간 -붙임"), [n_plain]);
 }

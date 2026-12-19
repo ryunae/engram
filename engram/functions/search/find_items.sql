@@ -10,7 +10,7 @@ declare
   n integer := least(greatest(coalesce(p_limit, 200), 1), 200);
 begin
   if raw is null or raw = '' or cleaned is null or cleaned = '' then
-    -- 거르기만 있고 찾을 글이 없으면($7) 거르기에 맞는 것을 나중 원문부터 준다
+    -- 거르기만 있고 찾을 글이 없으면($7) 거르기에 맞는 것을 나중 원문부터 준다(첨부 갈래는 빈 글로는 아무것도 안 낸다)
     -- ponytail: 이때는 원문을 모두 훑는다(항목 8천 개에서 0.5~1초). 느려지면 items 에서 바로 고르는 갈래를 따로 둔다
     if p_filter is null then
       raise exception 'kb_reject:empty_query';
@@ -29,9 +29,10 @@ begin
     -- $5 는 영역(core.member_ids, 큰 영역은 자식 영역 것까지)이다. 후보를 고르기(picked) 전에 거른다
     mem as materialized (select core.member_ids($5) as id where $5 is not null),
     linked as (
-      select u.document_id, u.score, u.item_id, u.title, u.kind
+      -- 첨부 갈래는 다른 갈래와 같은 항목을 또 낼 수 있어 (항목, 원문)마다 점수 높은 줄 하나만 남긴다
+      select distinct on (u.item_id, u.document_id) u.document_id, u.score, u.item_id, u.title, u.kind
         from (
-          -- $6 은 검색어 안 거르기다(search.passes). 영역처럼 후보를 고르기 전에 거른다
+          -- $6 은 검색어 안 거르기다(search.passes). 영역처럼 후보를 고르기 전에, 첨부 갈래까지 모든 갈래에서 거른다
           -- $4 는 가릴 태그다(remote 범위의 찾기). 세 갈래 모두에서 가린 항목(core.area_hidden: 태그, 프로젝트, 영역)을 뺀다
           -- 할 일과 일정은 원문(처음 글과 고친 글)으로 찾는다
           select h.document_id, h.score, i.id as item_id, i.title, i.kind
@@ -58,12 +59,22 @@ begin
              and not core.memory_hidden(i.id)
              and ($5 is null or i.id in (select m.id from mem m))
              and ($6 is null or search.passes(i.id, $6))
+          union all
+          -- 첨부(PDF·그림)에서 뽑은 글에 낱말이 있으면 그 첨부를 본문에 건 항목이 나온다(search.attached_hits)
+          select i.document_id, a.score, i.id, i.title, i.kind
+            from search.attached_hits($1) a
+            join core.items i on i.id = a.item_id and i.kind <> 'log'
+           where not core.area_hidden(i.id, $4)
+             and not core.memory_hidden(i.id)
+             and ($5 is null or i.id in (select m.id from mem m))
+             and ($6 is null or search.passes(i.id, $6))
         ) u
        -- 휴지통(cancelled)에 든 노트와 일정은 찾지 않는다. 취소한 할 일은 남긴다
        where not (u.kind in ('note', 'event')
                   and coalesce((select s.changes_slim ->> 'status' from core.item_events s
                                  where s.item_id = u.item_id and s.changes_slim ? 'status'
                                  order by s.occurred_at desc, s.version desc limit 1), '') = 'cancelled')
+       order by u.item_id, u.document_id, u.score desc
     ),
     picked as (
       select l.document_id
