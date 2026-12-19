@@ -8,6 +8,13 @@
     <string>/bin/bash</string>
     <string>/Users/YOURNAME/engram/bin/pg-watchdog.sh</string>
   </array>
+  <!-- 시작 안내 파일(바깥 AI 가 읽는 한 장)을 쓰는 맥만: 덤프 plist 와 같은 두 값을 넣으면 기억·규칙이 바뀐 때 1분 안에 다시 쓴다
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>ENGRAM_BRIEF_FILE</key><string>/Users/YOURNAME/…/brief.txt</string>
+    <key>ENGRAM_BRIEF_ACTOR</key><string>이름표</string>
+  </dict>
+  -->
   <key>StartInterval</key><integer>60</integer>
   <key>RunAtLoad</key><true/>
   <key>StandardOutPath</key><string>/Users/YOURNAME/engram/logs/pg-watchdog.launchd.out</string>

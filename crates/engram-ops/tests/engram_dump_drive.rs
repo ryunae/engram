@@ -1,4 +1,4 @@
-//! `bin/engram-dump.sh` 의 Drive 복사와 정리(D1~D9b), 문서 묶음(D10), 시작 안내 한 장(D11).
+//! `bin/engram-dump.sh` 의 Drive 복사와 정리(D1~D9b), 문서 묶음(D10), 시작 안내 한 장(D11), 바뀐 때만 다시 쓰기(D12).
 //! 저장소 `bin/engram-dump.sh` 를 가짜 HOME·임시 age 키·시험 DB(`rt_dumpfix_*`)로만 돌린다.
 //! 스크립트가 부르는 가짜 HOME 의 `engram/current/engram-prune` 자리에 이 크레이트의 Rust `engram-prune` 을 링크로 둔다.
 //! 실제 backups·state·logs·키·Drive·knowledge DB 는 안 건드린다.
@@ -55,6 +55,19 @@ impl World {
         let (rc, out, secs) = self.timed_dump(extra);
         let dumpf = Path::new(out.trim()).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
         (rc, self.log()[n..].to_vec(), dumpf, secs)
+    }
+
+    /// `engram-dump.sh --brief` 한 번(감시가 1분마다 부르는 길). (rc, 이번에 늘어난 로그 줄).
+    fn brief_only(&self, extra: &[(&str, &str)]) -> (i32, Vec<String>) {
+        let n = self.log().len();
+        let mut cmd = Command::new("/bin/bash");
+        cmd.arg(&self.tool)
+            .arg("--brief")
+            .env_clear()
+            .envs(self.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+            .envs(extra.iter().copied());
+        let rc = cmd.output().unwrap().status.code().unwrap_or(-1);
+        (rc, self.log()[n..].to_vec())
     }
 
     fn ops(&self, p: &str) -> PathBuf {
@@ -349,7 +362,7 @@ fn engram_dump_drive() {
     fs::write(
         w.ops("current/engram-cli"),
         "#!/bin/sh\n[ \"$*\" = \"brief --actor bot-x\" ] || exit 2\n[ -z \"$ENGRAM_TOKEN\" ] || exit 3\n\
-         printf '자료 한 줄\\n## 시작 안내\\n- 이름표 bot-x | 범위 %s\\n## 영역 없음\\n' \"$FAKE_SCOPE\"\n",
+         printf '자료 한 줄\\n## 시작 안내 (오늘 %s)\\n- 이름표 bot-x | 범위 %s\\n## 영역 없음\\n%s' \"$FAKE_DAY\" \"$FAKE_SCOPE\" \"$FAKE_MEMORY\"\n",
     )
     .unwrap();
     fs::set_permissions(w.ops("current/engram-cli"), fs::Permissions::from_mode(0o755)).unwrap();
@@ -398,4 +411,87 @@ fn engram_dump_drive() {
     );
     let (rc, new, _, _) = w.run(&remote);
     t.check_d("D11d 같은 날 두 번째는 다시 쓰지 않는다", rc == 0 && !new.iter().any(|x| x.contains("BRIEF")), format!("rc={rc}"));
+
+    // D12 `--brief`: 덤프 없이, 글이 마지막에 쓴 것과 다를 때만 그 파일을 다시 쓴다
+    let before = (ages(&backups), w.log().iter().filter(|l| l.ends_with(" START")).count());
+    let no_dump = |w: &World| (ages(&backups), w.log().iter().filter(|l| l.ends_with(" START")).count()) == before && !w.lock().exists();
+    fs::write(&brief, "손댐").unwrap();
+    let (rc, new) = w.brief_only(&remote);
+    let (rc2, new2) = w.brief_only(&[remote[0], remote[1], remote[2], ("FAKE_DAY", "내일")]);
+    t.check_d(
+        "D12 글이 그대로면(머리 줄의 날짜만 달라도) 파일도 로그도 안 건드린다",
+        rc == 0 && rc2 == 0 && new.is_empty() && new2.is_empty() && fs::read_to_string(&brief).unwrap_or_default() == "손댐" && no_dump(&w),
+        format!("rc={rc},{rc2} new={new:?} {new2:?}"),
+    );
+    let changed = [remote[0], remote[1], remote[2], ("FAKE_MEMORY", "- 새 기억\n")];
+    fs::create_dir(w.lock()).unwrap();
+    let (rc, new) = w.brief_only(&changed);
+    fs::remove_dir(w.lock()).unwrap();
+    let got = fs::read_to_string(&brief).unwrap_or_default();
+    t.check_d(
+        "D12b 글이 바뀌면 그 파일만 다시 쓰고 BRIEF OK. 덤프가 도는 중(lock)이어도 쓰고, 덤프는 안 뜬다. 임시 파일·.part 없음",
+        rc == 0
+            && new.len() == 1
+            && new[0].contains("BRIEF OK bytes=")
+            && got.ends_with("- 새 기억\n")
+            && no_dump(&w)
+            && !names(&w.ops("state")).iter().any(|n| n.starts_with(".brief-"))
+            && names(brief.parent().unwrap()) == ["brief.txt"],
+        format!("rc={rc} got={got:?} new={new:?}"),
+    );
+    let (rc, new) = w.brief_only(&changed);
+    t.check_d("D12c 쓴 뒤 다음 1분은 다시 쓰지 않는다", rc == 0 && new.is_empty(), format!("rc={rc} new={new:?}"));
+    let incs =
+        || fs::read_to_string(w.ops("state/incidents.tsv")).unwrap_or_default().lines().filter(|l| l.contains("\tbrief-export\t")).count();
+    let n = incs();
+    let (rc, new) = w.brief_only(&[remote[0], ("ENGRAM_BRIEF_ACTOR", "bot-y"), remote[2], ("FAKE_MEMORY", "- 다른 글\n")]);
+    t.check_d(
+        "D12d 못 읽으면(API 가 잠깐 내려간 때) 아무것도 안 남긴다. 파일은 그대로",
+        rc == 0 && new.is_empty() && incs() == n && fs::read_to_string(&brief).unwrap_or_default() == got,
+        format!("rc={rc} new={new:?}"),
+    );
+    let not_remote = [remote[0], remote[1], ("FAKE_SCOPE", "read, work"), ("FAKE_MEMORY", "- 가린 글\n")];
+    let (rc, new) = w.brief_only(&not_remote);
+    let (rc2, new2) = w.brief_only(&not_remote);
+    t.check_d(
+        "D12e remote 가 아닌 범위면 쓰지 않고 brief-export fail. 같은 실패가 이어지면 로그·장애 기록을 다시 쓰지 않는다",
+        rc == 0
+            && rc2 == 0
+            && new.len() == 1
+            && new[0].ends_with("BRIEF ERROR remote 범위 토큰이 아니라 안 씀")
+            && new2.is_empty()
+            && incs() == n + 1
+            && brief_inc() == "fail"
+            && fs::read_to_string(&brief).unwrap_or_default() == got,
+        format!("rc={rc},{rc2} new={new:?} {new2:?}"),
+    );
+    let (rc, new) = w.brief_only(&changed);
+    t.check_d(
+        "D12f 다시 remote 로 읽히고 글이 그대로면 쓰지 않고 장애만 ok 로 닫는다",
+        rc == 0 && new.is_empty() && brief_inc() == "ok" && incs() == n + 2,
+        format!("rc={rc} new={new:?} inc={}", brief_inc()),
+    );
+    let nowhere = s(&w.home.join("no-mount/bot/brief.txt"));
+    let (rc, new) = w.brief_only(&[("ENGRAM_BRIEF_FILE", nowhere.as_str()), remote[1], remote[2], ("FAKE_MEMORY", "- 또 바뀜\n")]);
+    t.check_d(
+        "D12g 파일을 못 쓰면 BRIEF ERROR 한 줄과 brief-export fail. 쓴 것으로 치지 않아 다음 1분에 다시 한다",
+        rc == 0 && new.len() == 1 && new[0].ends_with("BRIEF ERROR 파일 쓰기 실패") && brief_inc() == "fail",
+        format!("rc={rc} new={new:?}"),
+    );
+    let (rc, new) = w.brief_only(&[remote[0], remote[1], remote[2], ("FAKE_MEMORY", "- 또 바뀜\n")]);
+    t.check_d(
+        "D12h 쓸 수 있게 되면 그 글을 쓰고 ok 로 닫는다",
+        rc == 0
+            && new.len() == 1
+            && new[0].contains("BRIEF OK")
+            && brief_inc() == "ok"
+            && fs::read_to_string(&brief).unwrap_or_default().ends_with("- 또 바뀜\n"),
+        format!("rc={rc} new={new:?}"),
+    );
+    let (rc, new) = w.brief_only(&[]);
+    t.check_d(
+        "D12i ENGRAM_BRIEF_FILE 이 없으면 아무것도 안 한다",
+        rc == 0 && new.is_empty() && no_dump(&w),
+        format!("rc={rc} new={new:?}"),
+    );
 }
