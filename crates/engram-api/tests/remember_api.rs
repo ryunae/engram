@@ -712,15 +712,18 @@ fn bots_cannot_move_confirmed_memories_out_of_sight() {
     sql_refused("연결 떼기", format!("delete from core.links where id = {}", link_of(b, home)));
     assert_eq!(seen(), before);
 
-    // 넓게 막지 않는다: 확인 안 된 제안, 그 밖의 노트, 사람 항목에는 봇도 민감을 붙이고 떼고, 영역도 건다
+    // 넓게 막지 않는다: 확인 안 된 제안, 그 밖의 노트, 사람 항목에는 봇도 민감을 붙이고, 영역도 건다.
+    // 가려진 글에서 민감을 떼거나 가린 영역에서 빼는 것은 주인만이다(작업판 8188, core.hidden_exit, 시험은 remote_api)
+    let not_owner = |(st, out): (u16, Value)| assert_eq!((st, out["error"].as_str()), (403, Some("not_owner")), "{out}");
     let proposal = keep(&bot, "봇의 제안", json!({}));
     let plain = note(&bot, "plain", "그냥 노트");
     ok(put(&bot, proposal, json!({"tags": ["지식", "확인필요", "민감"]})));
     ok(put(&bot, proposal, json!({"project": "다른 것"})));
     ok(put(&bot, plain, json!({"tags": ["민감"]})));
-    ok(put(&bot, plain, json!({"tags": []})));
+    not_owner(put(&bot, plain, json!({"tags": []})));
+    ok(put(&owner, plain, json!({"tags": []})));
     ok(put(&bot, plain, json!({"project": "숨은 곳"})));
-    ok(call(&bot, "/link/remove", json!({"id": link_of(plain, shut)})));
+    not_owner(call(&bot, "/link/remove", json!({"id": link_of(plain, shut)})));
     ok(put(&bot, person, json!({"tags": ["민감"]})));
     // 확인된 기억의 다른 태그는 봇도 바꾼다
     ok(put(&bot, a, json!({"tags": ["지식", "집안"]})));
