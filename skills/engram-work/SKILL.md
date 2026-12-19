@@ -95,11 +95,14 @@ disable-model-invocation: true
 | 이유 | 뜻 | 할 일 |
 |---|---|---|
 | `waiting` | 안 끝난 선행이 있다 | 다른 일을 잡는다 |
-| `claimed` | 다른 세션이 잡고 있다 | 다른 일을 잡는다 |
+| `claimed` | 다른 세션이 잡고 있다 | `engram-cli get <id>`로 누가 잡았는지 보고 다른 일을 잡는다 |
 | `not_claimed` | `post`, `done`, `release`를 했는데 내가 맡은 일이 아니다 | `work claim`으로 먼저 넘겨받는다 |
+| `unknown_project` | `work add --project`에 없는 이름을 줬다 | `engram-cli projects`로 이름을 확인한다. 새로 만들지 않는다 |
 | `reserved` | 다른 봇에게 지정됐다 | 다른 일을 잡는다 |
 | `blocked` | 막혀 있다 | 먼저 `work post <id> --unblock`으로 푼다. 결정 대기인 일은 결정이 난 뒤에만 |
 | `done` | 끝났거나 취소됐다 | 다시 열라는 말이 있어야 한다 |
+
+`not_claimed`, `claimed`, `unknown_project`는 표준 출력에 다음에 할 명령이 한 줄 나온다(답의 `next` 칸). 봇이 가장 자주 틀리는 셋이다: 잡지 않고 글 쓰기, 남이 잡은 일에 쓰기, 확인 안 한 프로젝트 이름.
 
 기한이 지난 일은 넘겨받을 수 있다. 앞 담당이 작업일지에 남는다. 지정된 일은 만료돼도 그 봇 몫이다.
 
@@ -158,6 +161,8 @@ PR을 열면 주소를 적는다. 잡기가 풀리고 단계는 검토가 된다
 ```sh
 ~/engram/current/engram-cli work done 41 --actor mybot --evidence "cargo test work_api 통과"
 ```
+
+PR이 없는 조사 일은 결과 파일을 쓰고 `work post`로 요약을 남긴 뒤 `work done <id> --evidence <결과 파일 경로>`로 바로 닫는다. 열어 두면 기한만 지난 채 남는다.
 
 ## 여럿이 일할 때
 

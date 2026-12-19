@@ -2892,7 +2892,7 @@ mod work_cli {
         assert!(err.contains("waiting"));
     }
 
-    /// 막힌 일과 맡지 않은 일의 거절에는 다음 명령을 표준 출력에 알려 준다. 표준 오류 끝의 이유는 그대로다.
+    /// 막힌 일의 거절과 서버가 `next` 를 붙인 거절에는 다음 명령을 표준 출력에 알려 준다. 표준 오류 끝의 이유는 그대로다.
     #[test]
     fn test_blocked_refusal_tells_the_next_command() {
         const HINT: &str = "막힌 일은 잡기 전에 풀어요: engram-cli work post <id> --unblock --text \"<풀린 까닭>\"\n";
@@ -2901,10 +2901,19 @@ mod work_cli {
         let (rc, out, err) = work(&w, &["claim", "5"]);
         assert_eq!((rc, out.as_str()), (3, HINT));
         assert!(err.ends_with("(blocked)\n") && err.starts_with("engram-cli: "), "{err}");
-        w.route("POST", "/work/post", 409, json!({"error": "not_claimed"}));
+        w.route("POST", "/work/post", 409, json!({"error": "not_claimed", "next": "먼저 잡아요: engram-cli work claim <id>"}));
         let (rc, out, err) = work(&w, &["post", "5", "--text", "글"]);
-        assert_eq!((rc, out.as_str()), (3, HINT));
+        assert_eq!((rc, out.as_str()), (3, "먼저 잡아요: engram-cli work claim <id>\n"));
         assert!(err.ends_with("(not_claimed)\n"), "{err}");
+        // 후보 줄이 있으면 안내는 그 아래다
+        w.route(
+            "POST",
+            "/work/add",
+            409,
+            json!({"error": "unknown_project", "project": "x", "candidates": [], "next": "engram-cli projects 로 확인"}),
+        );
+        let out = work(&w, &["add", "--title", "새 일", "--project", "x"]).1;
+        assert!(out.ends_with("후보 없음\nengram-cli projects 로 확인\n"), "{out}");
         // 다른 이유에는 안내가 없고, --json 은 답만 낸다
         w.route("POST", "/work/claim", 409, json!({"error": "waiting"}));
         assert_eq!(work(&w, &["claim", "5"]).1, "");

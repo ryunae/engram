@@ -16,7 +16,7 @@ use engram_core::pg::{lit_opt, lit_str};
 use engram_core::{local_stamp, local_zone, py};
 
 use crate::App;
-use crate::fail::{D, Fail, Q, R, bad, reject, status};
+use crate::fail::{D, Fail, Q, R, bad, next_step, reject, status};
 use crate::guard::{no_nul, no_nul_query, refuse, refuse_secret};
 use crate::token::Bearer;
 
@@ -127,6 +127,9 @@ impl Line {
                 let mut body = D::new();
                 body.insert("error".into(), Value::str(&reason));
                 body.extend(extra);
+                if let Some(next) = next_step(&reason) {
+                    body.insert("next".into(), Value::str(next));
+                }
                 self.send(status(&reason), &Value::Dict(body), &reason)
             }
             Fail::Secret(rule) => {

@@ -143,6 +143,7 @@ fn test_owner(c: &mut Checks, w: &W) {
     c.check_d("API5d 남은 claimed", st == 409 && b["error"] == "claimed", &b);
     let (st, b) = w.post("/work/post", json!({"id": w.make("A", json!({})), "text": "잡지 않은 일"}));
     c.check_d("API5e 잡지 않은 일은 not_claimed", st == 409 && b["error"] == "not_claimed", &b);
+    c.check_d("API5f 거절 답에 다음에 할 명령이 붙는다", b["next"].as_str().is_some_and(|n| n.contains("work claim")), &b);
 }
 
 fn test_retry(c: &mut Checks, w: &W) {
