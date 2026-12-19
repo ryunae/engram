@@ -814,3 +814,72 @@ fn project_only_memories_ride_only_with_their_project() {
     // 프로젝트 없이 부르면 전용은 예산에 안 든다
     assert_eq!(brief("/brief"), (20, 0, 2, 0));
 }
+
+/// 시작 안내의 기억 순서(작업판 8138). 순서는 글(제목·본문·칸)을 고친 때다. 태그만 바뀐 변경 기록은 안 친다(봇이 태그를
+/// 붙였다 떼어 실릴 기억을 못 고른다). 칸 「고정」(마이그레이션 111)이 켜진 기억은 같은 예산 안에서 먼저 실리고, 확인된
+/// 기억의 칸은 주인만 바꾼다. 넘친 기억은 번호·제목이 `cut_list` 로 20개까지 나온다.
+#[test]
+fn brief_memory_order_follows_text_edits_and_owner_pins() {
+    let db = TestDb::migrated("memory_order");
+    let tmp = Tmp::new("memory_order");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = token(&db, 1, "mybot", &["read", "write"]);
+    let owner = token(&db, 3, "user", &["read", "owner"]);
+    let call = |auth: &str, method: &str, path: &str, body: Value| api.call(method, path, Some(&body), &[("Authorization", auth)]);
+    let version = |id: i64| db.scalar(&format!("select version from core.items where id = {id}")).unwrap().parse::<i64>().unwrap();
+    let put = |auth: &str, id: i64, changes: Value| {
+        call(auth, "PUT", "/item", json!({"id": id, "expected_version": version(id), "changes": changes}))
+    };
+    let ok = |(st, out): (u16, Value)| assert_eq!(st, 200, "{out}");
+    // 기억 하나는 제목 5자 + 본문 495자 = 500자. 공통 예산 10,000자에 20개가 실린다
+    let body = "가".repeat(495);
+    let keep = |i: usize| {
+        let title = format!("기억 {i:02}");
+        let (st, out) = call(&owner, "POST", "/remember", json!({"source_key": title, "kind": "결정", "title": title, "body": body}));
+        assert_eq!(st, 201, "{out}");
+        out["items"][0]["id"].as_i64().unwrap()
+    };
+    let brief = || {
+        let (st, out) = api.call("GET", "/brief", None, &[("Authorization", &bot)]);
+        assert_eq!(st, 200, "{out}");
+        let ids = |v: &Value| v.as_array().unwrap().iter().map(|m| m["id"].as_i64().unwrap()).collect::<Vec<_>>();
+        (ids(&out["memories"]["결정"]), ids(&out["cut_list"]), out["cut"].as_i64().unwrap())
+    };
+    let m: Vec<i64> = (0..22).map(keep).collect();
+    let newest_first = |r: std::ops::Range<usize>| r.rev().map(|i| m[i]).collect::<Vec<_>>();
+    // 가장 오래된 둘이 넘치고, 목록은 실리는 순서(새것 먼저)다
+    let (rode, cut_list, cut) = brief();
+    assert_eq!((rode, cut_list.clone(), cut), (newest_first(2..22), vec![m[1], m[0]], 2));
+    let (_, out) = api.call("GET", "/brief", None, &[("Authorization", &bot)]);
+    assert_eq!(out["cut_list"][0], json!({"id": m[1], "title": "기억 01"}), "{out}");
+
+    // 봇이 태그를 붙였다 떼어도 순서는 그대로다
+    ok(put(&bot, m[0], json!({"tags": ["지식", "아무거나"]})));
+    ok(put(&bot, m[0], json!({"tags": ["지식"]})));
+    assert_eq!(brief(), (newest_first(2..22), vec![m[1], m[0]], 2));
+    // 주인이 본문을 고치면 맨 앞으로 온다
+    ok(put(&owner, m[0], json!({"body": "나".repeat(495)})));
+    let (rode, cut_list, _) = brief();
+    assert_eq!((rode[0], cut_list), (m[0], vec![m[2], m[1]]));
+
+    // 고정: 확인된 기억의 칸은 주인만 바꾼다. 켜면 예산 안에서 가장 먼저 실린다
+    let pin = |on: bool| json!({"props": {"종류": "결정", "고정": on}});
+    let (st, out) = put(&bot, m[1], pin(true));
+    assert_eq!((st, out["error"].as_str()), (403, Some("memory_owner_only")), "{out}");
+    ok(put(&owner, m[1], pin(true)));
+    let (st, out) = put(&bot, m[1], pin(false));
+    assert_eq!((st, out["error"].as_str()), (403, Some("memory_owner_only")), "{out}");
+    // 주인이 그 뒤에 다른 기억을 고쳐도 고정이 먼저다
+    ok(put(&owner, m[5], json!({"body": "다".repeat(495)})));
+    let (rode, cut_list, cut) = brief();
+    assert_eq!((&rode[..3], cut_list, cut), (&[m[1], m[5], m[0]][..], vec![m[3], m[2]], 2));
+
+    // 목록은 20개까지, 수는 다 센다
+    for i in 22..45 {
+        keep(i);
+    }
+    let (rode, cut_list, cut) = brief();
+    assert_eq!((rode[0], rode.len(), cut_list.len(), cut), (m[1], 20, 20, 25));
+}
