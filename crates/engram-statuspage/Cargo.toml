@@ -22,7 +22,7 @@ path = "src/bin/engram-share.rs"
 testing = ["manuscript", "work", "agent", "ledger"]
 # 끌 수 있는 모듈(engram-core `module.rs`). 기본은 모두 넣는다. 뺀 모듈은 화면이 없고 메뉴에서 빠진다.
 default = ["manuscript", "work", "agent", "ledger"]
-manuscript = ["dep:engram-compile"]
+manuscript = []
 work = []
 agent = []
 # 장부 화면(/ledger)
@@ -31,7 +31,7 @@ ledger = []
 [dependencies]
 base64 = "0.22"
 engram-cli = { path = "../engram-cli", default-features = false }
-engram-compile = { path = "../engram-compile", optional = true }
+engram-compile = { path = "../engram-compile" }
 engram-core = { path = "../engram-core", features = ["db"] }
 flate2 = "1"
 http-body-util = "0.1"
