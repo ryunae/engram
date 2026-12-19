@@ -22,6 +22,10 @@ required-features = ["agent"]
 name = "agent_models"
 required-features = ["agent"]
 
+[[test]]
+name = "agent_memories"
+required-features = ["agent"]
+
 [dependencies]
 engram-cli = { path = "../engram-cli", default-features = false }
 engram-core = { path = "../engram-core", features = ["db"] }
