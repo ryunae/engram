@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.example.engram-calendar</string>
+	<!-- 맥 캘린더를 읽어 Engram 일정으로 넣는다(캘린더에는 쓰지 않는다). skills/engram-calendar/SKILL.md
+	     actor 는 설정 engram_actors 에 있는 이름표, 토큰을 강제하면 그 이름표의 토큰이 token_dir 에 있어야 한다.
+	     reader 는 `read 뒤에 days N 과 json` 인자를 받아 일정 JSON 을 내는 도구다. 그 도구가 맥 캘린더 접근 허락을 받아 두어야 한다. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>/Users/YOURNAME/engram/bin/engram-calendar</string>
+		<string>import</string>
+		<string>--actor</string>
+		<string>mybot</string>
+		<string>--reader</string>
+		<string>/Users/YOURNAME/bin/calendar-reader</string>
+		<string>--days</string>
+		<string>30</string>
+	</array>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Minute</key>
+		<integer>23</integer>
+	</dict>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>WorkingDirectory</key>
+	<string>/Users/YOURNAME/engram</string>
+	<key>StandardOutPath</key>
+	<string>/Users/YOURNAME/engram/logs/engram-calendar.launchd.out</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/YOURNAME/engram/logs/engram-calendar.launchd.err</string>
+</dict>
+</plist>
