@@ -85,6 +85,7 @@ fn test_each_format_downloads_with_its_type() {
         ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"PK\x03\x04"),
         ("hwpx", "application/hwp+zip", b"PK\x03\x04"),
         ("pdf", "application/pdf", b"%PDF-"),
+        ("epub", "application/epub+zip", b"PK\x03\x04"),
     ] {
         for local in [true, false] {
             let headers: &[(&str, &str)] = if local { &[] } else { &[("Host", MAGICDNS)] };

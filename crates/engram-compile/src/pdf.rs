@@ -3,6 +3,8 @@
 //! 줄 나눔은 여기서 한다. 한글·한자는 글자 사이 어디서나, 로마자는 낱말 사이에서만 나눈다. 닫는 문장 부호는 줄 머리에 오지 않고
 //! 여는 부호는 줄 끝에 남지 않는다. 기울임은 글꼴에 없어 글자를 기울여 그린다. 글꼴에 없는 글자(그림 글자 등)는 빈 네모로 나온다.
 //! 쪽은 A4 이고 아래 가운데에 쪽 번호가 있다. 제목 줄은 PDF 책갈피로도 들어간다.
+//! 각주는 본문에 작은 윗번호를 두고 글은 장 끝(다음 1단계 제목 앞, 없으면 맨 끝)에 미주로 모은다.
+//! ponytail: 쪽 아래 각주가 아니다. 쪽마다 각주 자리를 떼어 두는 줄 나눔이 필요해지면 `Layout` 에 쪽별 각주 높이를 더한다.
 
 use std::collections::HashMap;
 
@@ -34,6 +36,9 @@ const LEAD: f32 = 1.75;
 const ASCENT: f32 = 0.84;
 /// 기울임의 기울기.
 const SLANT: f32 = 0.2;
+/// 각주 윗번호: 본문에 견준 크기와 밑선에서 올리는 높이.
+const SUP: f32 = 0.6;
+const RISE: f32 = 0.38;
 
 /// 글자 하나의 글리프와 폭(em).
 struct Face {
@@ -77,6 +82,8 @@ struct Glyph {
     w: f32,
     bold: bool,
     italic: bool,
+    /// 각주 윗번호. 작게, 올려 그리고 앞 글자와 떨어지지 않는다.
+    sup: bool,
 }
 
 /// 폭이 없고 글리프도 없는 글자. 그리지 않는다.
@@ -131,6 +138,7 @@ const P: Style = Style { size: BODY, bold: false, align: Align::Justify, indent:
 const TITLE: Style = Style { size: 22.0, bold: true, align: Align::Center, indent: 0.0, before: 0.0, after: 30.0 };
 const HEADS: [Style; 3] = [head(16.0, 0.0, 20.0), head(13.0, 18.0, 9.0), head(BODY + 0.5, 12.0, 6.0)];
 const BREAK: Style = Style { size: BODY, bold: false, align: Align::Center, indent: 0.0, before: BODY, after: BODY };
+const NOTE: Style = Style { size: 9.0, bold: false, align: Align::Justify, indent: 0.0, before: 0.0, after: 0.0 };
 
 /// 자리 잡은 줄 하나.
 struct Line {
@@ -148,6 +156,9 @@ struct Layout {
     y: f32,
     /// (단계, 글, 쪽, 윗선)
     marks: Vec<(u8, String, usize, f32)>,
+    /// 지금까지 나온 각주 수와, 아직 미주로 내지 않은 각주 글.
+    notes: usize,
+    pending: Vec<Vec<Run>>,
 }
 
 impl Layout {
@@ -174,14 +185,22 @@ impl Layout {
     }
 }
 
-/// 묶음을 글리프로. 탭은 공백이고 보이지 않는 글자는 뺀다.
-fn glyphs(runs: &[Run], style: &Style, faces: &mut [Face; 2]) -> Vec<Glyph> {
+/// 묶음을 글리프로. 탭은 공백이고 보이지 않는 글자는 뺀다. 각주 자리는 윗번호가 되고 `notes` 가 하나 는다.
+fn glyphs(runs: &[Run], style: &Style, faces: &mut [Face; 2], notes: &mut usize) -> Vec<Glyph> {
     let mut out = Vec::new();
     for r in runs {
+        if r.note.is_some() {
+            *notes += 1;
+            for c in notes.to_string().chars() {
+                let (id, em) = faces[0].glyph(c);
+                out.push(Glyph { c, id, w: em * style.size * SUP, bold: false, italic: false, sup: true });
+            }
+            continue;
+        }
         let bold = r.bold || style.bold;
         for c in r.text.chars().map(|c| if c == '\t' || c == '\u{a0}' { ' ' } else { c }).filter(|c| !unseen(*c)) {
             let (id, em) = faces[usize::from(bold)].glyph(c);
-            out.push(Glyph { c, id, w: em * style.size, bold, italic: r.italic });
+            out.push(Glyph { c, id, w: em * style.size, bold, italic: r.italic, sup: false });
         }
     }
     out
@@ -201,7 +220,7 @@ fn wrap(all: &[Glyph], width: f32, indent: f32) -> Vec<Vec<Glyph>> {
                 break;
             }
             end += 1;
-            if end < all.len() && breakable(all[end - 1].c, all[end].c) {
+            if end < all.len() && !all[end].sup && breakable(all[end - 1].c, all[end].c) {
                 cut = Some(end);
             }
         }
@@ -238,7 +257,7 @@ fn justify(line: &mut [Glyph], slack: f32, size: f32) {
 fn place(lay: &mut Layout, runs: &[Run], style: &Style, faces: &mut [Face; 2]) {
     let width = PAGE.0 - 2.0 * SIDE;
     let lead = style.size * LEAD;
-    let mut lines = wrap(&glyphs(runs, style, faces), width, style.indent);
+    let mut lines = wrap(&glyphs(runs, style, faces, &mut lay.notes), width, style.indent);
     let last = lines.len().saturating_sub(1);
     lay.skip(style.before);
     for (n, line) in lines.iter_mut().enumerate() {
@@ -258,8 +277,23 @@ fn place(lay: &mut Layout, runs: &[Run], style: &Style, faces: &mut [Face; 2]) {
     lay.y += style.after;
 }
 
+/// 밀린 각주를 미주로 낸다. 한 줄을 비우고 `번호) 글` 한 문단씩.
+fn endnotes(lay: &mut Layout, faces: &mut [Face; 2]) {
+    let pending = std::mem::take(&mut lay.pending);
+    if pending.is_empty() {
+        return;
+    }
+    lay.skip(BODY * LEAD);
+    let first = lay.notes - pending.len() + 1;
+    for (n, note) in pending.into_iter().enumerate() {
+        let mut runs = vec![Run { text: format!("{}) ", first + n), bold: false, italic: false, note: None }];
+        runs.extend(note);
+        place(lay, &runs, &NOTE, faces);
+    }
+}
+
 fn layout(blocks: &[Block], faces: &mut [Face; 2]) -> Layout {
-    let text = |t: &str| vec![Run { text: t.to_owned(), bold: false, italic: false }];
+    let text = |t: &str| vec![Run { text: t.to_owned(), bold: false, italic: false, note: None }];
     let mut lay = Layout::default();
     lay.fresh();
     for b in blocks {
@@ -267,6 +301,9 @@ fn layout(blocks: &[Block], faces: &mut [Face; 2]) -> Layout {
             Block::Title(t) => place(&mut lay, &text(t), &TITLE, faces),
             Block::Heading { level, text: t, fresh } => {
                 let style = &HEADS[usize::from(*level).clamp(1, 3) - 1];
+                if *level == 1 {
+                    endnotes(&mut lay, faces);
+                }
                 if *fresh && !lay.empty() {
                     lay.fresh();
                 }
@@ -276,12 +313,16 @@ fn layout(blocks: &[Block], faces: &mut [Face; 2]) -> Layout {
                 lay.marks.push((*level, t.clone(), lay.pages.len() - 1, top));
                 place(&mut lay, &text(t), style, faces);
             }
-            Block::Para(runs) => place(&mut lay, runs, &P, faces),
+            Block::Para(runs) => {
+                place(&mut lay, runs, &P, faces);
+                lay.pending.extend(runs.iter().filter_map(|r| r.note.clone()));
+            }
             Block::Blank { lines } if *lines >= 2 => lay.skip(BODY * LEAD),
             Block::Blank { .. } => {}
             Block::Break => place(&mut lay, &text("* * *"), &BREAK, faces),
         }
     }
+    endnotes(&mut lay, faces);
     lay
 }
 
@@ -311,6 +352,7 @@ fn outline(marks: &[(u8, String, usize, f32)]) -> Outline {
 
 /// 서식이 같은 글리프 묶음을 밑선 (x, y) 에서부터 그린다. 글자도 같이 실어 PDF 에서 글을 긁어 갈 수 있다.
 fn show(surface: &mut Surface<'_>, faces: &[Face; 2], x: f32, y: f32, size: f32, part: &[Glyph]) {
+    let (size, y) = if part[0].sup { (size * SUP, y - size * RISE) } else { (size, y) };
     let mut said = String::new();
     let glyphs: Vec<KrillaGlyph> = part
         .iter()
@@ -349,7 +391,7 @@ pub fn write(title: &str, blocks: &[Block]) -> Result<Vec<u8>, String> {
             .chars()
             .map(|c| {
                 let (id, em) = faces[0].glyph(c);
-                Glyph { c, id, w: em * 9.0, bold: false, italic: false }
+                Glyph { c, id, w: em * 9.0, bold: false, italic: false, sup: false }
             })
             .collect();
         let settings = PageSettings::from_wh(PAGE.0, PAGE.1).ok_or("PDF 쪽 크기가 잘못됐어요")?;
@@ -357,7 +399,7 @@ pub fn write(title: &str, blocks: &[Block]) -> Result<Vec<u8>, String> {
         let mut surface = page.surface();
         for line in lines {
             let mut x = line.x;
-            for part in line.glyphs.chunk_by(|a, b| a.bold == b.bold && a.italic == b.italic) {
+            for part in line.glyphs.chunk_by(|a, b| a.bold == b.bold && a.italic == b.italic && a.sup == b.sup) {
                 show(&mut surface, &faces, x, line.y, line.size, part);
                 x += part.iter().map(|g| g.w).sum::<f32>();
             }
@@ -385,8 +427,8 @@ mod tests {
     }
 
     fn lines(text: &str, width: f32) -> Vec<String> {
-        let runs = [Run { text: text.to_owned(), bold: false, italic: false }];
-        wrap(&glyphs(&runs, &P, &mut faces()), width, 0.0).iter().map(|l| l.iter().map(|g| g.c).collect()).collect()
+        let runs = [Run { text: text.to_owned(), bold: false, italic: false, note: None }];
+        wrap(&glyphs(&runs, &P, &mut faces(), &mut 0), width, 0.0).iter().map(|l| l.iter().map(|g| g.c).collect()).collect()
     }
 
     #[test]
@@ -422,7 +464,7 @@ mod tests {
 
     #[test]
     fn test_layout_starts_fresh_headings_on_a_new_page() {
-        let text = |t: &str| Block::Para(vec![Run { text: t.to_owned(), bold: false, italic: false }]);
+        let text = |t: &str| Block::Para(vec![Run { text: t.to_owned(), bold: false, italic: false, note: None }]);
         let head = |t: &str, fresh| Block::Heading { level: 1, text: t.to_owned(), fresh };
         let blocks = [Block::Title("책".to_owned()), head("1화", false), text("가."), head("2화", true), text("나.")];
         let lay = layout(&blocks, &mut faces());
@@ -434,5 +476,22 @@ mod tests {
         assert!(lay.pages.len() > 5);
         assert!(lay.pages.iter().flatten().all(|l| l.y < PAGE.1 - BOTTOM && l.x >= SIDE));
         assert!(lay.pages.iter().flatten().all(|l| l.glyphs.iter().map(|g| g.w).sum::<f32>() <= PAGE.0 - 2.0 * SIDE + 0.01));
+    }
+
+    #[test]
+    fn test_notes_get_a_raised_number_and_land_at_the_chapter_end() {
+        let plain = |t: &str| Run { text: t.to_owned(), bold: false, italic: false, note: None };
+        let noted = |t: &str, n: &str| Block::Para(vec![plain(t), Run { note: Some(vec![plain(n)]), ..plain("") }, plain(".")]);
+        let head = |t: &str, fresh| Block::Heading { level: 1, text: t.to_owned(), fresh };
+        let blocks = [head("1화", false), noted("달", "첫 풀이"), noted("해", "둘째 풀이"), head("2화", true), noted("별", "셋째 풀이")];
+        let lay = layout(&blocks, &mut faces());
+        let said = |page: usize| lay.pages[page].iter().map(|l| l.glyphs.iter().map(|g| g.c).collect::<String>()).collect::<Vec<_>>();
+        assert_eq!(said(0), ["1화", "달1.", "해2.", "1) 첫 풀이", "2) 둘째 풀이"]);
+        assert_eq!(said(1), ["2화", "별3.", "3) 셋째 풀이"]);
+        // 윗번호만 작다
+        let line = &lay.pages[0][1].glyphs;
+        assert_eq!(line.iter().map(|g| g.sup).collect::<Vec<_>>(), [false, true, false]);
+        assert!(line[1].w < faces()[0].glyph('1').1 * BODY);
+        assert!(lay.pending.is_empty());
     }
 }

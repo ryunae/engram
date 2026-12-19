@@ -1,4 +1,4 @@
-//! 견본 파일 넷을 폴더에 쓴다: `cargo run -p engram-compile --example sample -- <폴더>`. 워드·한글·PDF 보기에서 눈으로 볼 때 쓴다.
+//! 견본 파일을 형식마다 하나씩 폴더에 쓴다: `cargo run -p engram-compile --example sample -- <폴더>`. 워드·한글·PDF·전자책 보기에서 눈으로 볼 때 쓴다.
 
 use engram_compile::{Book, Format, Part, compile};
 
@@ -14,7 +14,9 @@ fn main() {
             Part {
                 heading: Some("1화 낮은 달".to_owned()),
                 depth: 1,
-                body: format!("{long}\n\n그는 **크게** 웃었다. *속으로는* 울고 있었다.\n\n---\n\n「돌아올게.」\n{long}"),
+                body: format!(
+                    "{long}\n\n그는 **크게** 웃었다[^1]. *속으로는* 울고 있었다[^속].\n\n[^1]: 웃음소리는 옆방까지 들렸다.\n[^속]: 아무도 *몰랐다*.\n\n---\n\n「돌아올게.」\n{long}"
+                ),
             },
             Part { heading: Some("2화 빈 방".to_owned()), depth: 1, body: String::new() },
             scene(&format!("# 아침\n{long}")),

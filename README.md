@@ -95,7 +95,7 @@ The second bot follows the skill text: it reloads the list and asks the person. 
 
 - **Records are rows, not notes.** The original text of what was said is kept in `documents` and never edited. Tasks, events, notes and projects live in one table, `items`. The change log is append-only: database triggers reject update, delete and truncate.
 - **Views are filters over the same rows.** Today, past days, projects and the journal are not stored separately. A past day's task status and dates are computed from the events before the end of that day.
-- **One door for writes.** A single HTTP API accepts them and the CLI is its client. `engram-mcp` is a stdio MCP server that exposes only the read tools (search, get, status, agenda, todos, brief, manuscript context and findings). The API listens on 127.0.0.1 only and blocks requests whose Host is not an accepted name or that carry an Origin header (sent by a browser).
+- **One door for writes.** A single HTTP API accepts them and the CLI is its client. `engram-mcp` is a stdio MCP server that exposes the read tools (search, get, status, agenda, todos, brief, manuscript context and findings) and one write tool, `remember`, which leaves a memory proposal for the owner to confirm. The API listens on 127.0.0.1 only and blocks requests whose Host is not an accepted name or that carry an Origin header (sent by a browser).
 - **Filtering at the door.** A repeat with the same source key creates nothing new and returns the first result. Anything that looks like a secret is refused with 422. For an ambiguous message the bot saves it with a needs-confirmation tag and two candidates, and asks the person later (`engram-cli triage`).
 - **Bots come in through skills.** The `SKILL.md` files under `skills/` are the procedures. There is no per-bot copy.
 - **Phone for bots, Mac for screens.** Everyday work can be finished on the screens with the keyboard alone. The screens open on 127.0.0.1 and, when enabled, inside the tailnet. Editing from the screens works only on this Mac and on the person's devices listed in `[status] edit_devices`.
@@ -150,11 +150,11 @@ Not yet:
 |---|---|
 | `crates/engram-api` | The HTTP API |
 | `crates/engram-cli` | The CLI client that bots call |
-| `crates/engram-mcp` | Read-only MCP server: stdio (`engram-mcp`) and the optional remote door (`engram-mcp-http`) |
+| `crates/engram-mcp` | MCP server: stdio (`engram-mcp`, read tools plus `remember`) and the optional read-only remote door (`engram-mcp-http`) |
 | `crates/engram-statuspage` | The screens (a client of the API, no database access) |
 | `crates/engram-models` | Model server for embedding and reranking (MLX, macOS only) |
 | `crates/engram-ops` | Operations tools: migrations, backup pruning, restore check, `check-boundary`, `check-tests` |
-| `crates/engram-compile` | Bundles a manuscript into txt, docx, hwpx or pdf |
+| `crates/engram-compile` | Bundles a manuscript into txt, docx, hwpx, pdf or epub |
 | `crates/engram-sim` | Simulation of many bots and a person on a test database |
 | `crates/engram-core`, `engram-url`, `engram-testkit`, `engram-work-hook` | Shared code, URL parsing and Host checks (the model server uses only this), test helpers, coding-session hook for the work board |
 | `modules/scriv` | Scrivener package import and export |
@@ -318,7 +318,7 @@ On failure the CLI prints one line to stderr and nothing that looks like success
 Modules are chosen with `[modules] enabled` in the configuration, or left out at build time with cargo features of the same names. A module that is off answers `404 no_route`, and its data stays in the database.
 
 - **Work board (`work`).** Coding agents create, claim, log and finish work with `engram-cli work`. A claim has a deadline, and work whose pull request merged is closed with the merge commit as evidence. `engram-work-hook` connects a coding session to the board. See [작업판 훅](README.ko.md#작업판-훅) and `skills/engram-work/SKILL.md`.
-- **Manuscript (`manuscript`).** Long-form writing kept scene by scene, with a binder, snapshots, and bot proposals that never change the text until the person accepts them. Exports to txt, docx, hwpx and pdf, and imports and exports Scrivener packages. See [원고](README.ko.md#원고).
+- **Manuscript (`manuscript`).** Long-form writing kept scene by scene, with a binder, snapshots, and bot proposals that never change the text until the person accepts them. Exports to txt, docx, hwpx, pdf and epub (markdown footnotes carried over), and imports and exports Scrivener packages. See [원고](README.ko.md#원고).
 - **AI assignment (`agent`).** Each seat (manuscript, report, work, notes, calendar) is assigned an AI engine and model. `engram-agent` runs the locally signed-in CLI first and falls back to an API key only within a monthly cost cap. It also writes a daily report. See [설정](README.ko.md#설정).
 - **Ledger (`ledger`).** Management accounting stored as double entry. Bots can only add statement lines to an inbox, and the owner confirms them. The database itself refuses unbalanced posted entries, edits to posted entries, and writes to a locked month. See [회계](README.ko.md#회계).
 
@@ -338,7 +338,7 @@ Procedures are skills. A bot that attaches a skill uses the same contract as eve
 | `skills/engram-cli` | Viewing today and projects, capturing, changing |
 | `skills/engram-today` | How a bot asks about today, captures, and applies "number 2 is done" |
 | `skills/engram-work` | Creating, claiming, logging and finishing work on the work board |
-| `skills/engram-mcp` | The five read-only MCP tools |
+| `skills/engram-mcp` | The MCP tools (eight read, one memory proposal) |
 | `skills/engram-vector` | Keyword and vector matches in one search |
 
 ## Network exposure

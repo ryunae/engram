@@ -228,6 +228,30 @@ fn pg_watchdog_brief() {
     t.check("B3 Postgres 가 답하지 않으면 부르지 않는다", w.read("fake/dump.log").lines().count() == 1);
 }
 
+/// Postgres 가 답할 때마다 할 일 알림(`engram-remind.sh`)을 부른다. `ENGRAM_REMIND=0` 이면 부르지 않는다.
+#[test]
+fn pg_watchdog_remind() {
+    let mut t = Checks::new("test_pg_watchdog_remind");
+    let w = World::new();
+    let fake = w.home.join("fake");
+    let d = fake.display();
+    put(&fake.join("remind"), &format!("#!/bin/sh\necho called >> '{d}/remind.log'\nexit 1\n"));
+    let cmd = fake.join("remind");
+    let on = [("ENGRAM_REMIND_CMD", cmd.to_str().unwrap())];
+    w.api(Some(health(Some(true))));
+    let rc = w.tick_with(&on);
+    t.check_d(
+        "N1 정상일 때 한 번 부른다. 그것이 실패해도 감시는 rc 0, 장애 기록 없음",
+        rc == 0 && w.read("fake/remind.log") == "called\n" && w.incidents().is_empty(),
+        format!("rc={rc} log={:?}", w.read("fake/remind.log")),
+    );
+    w.tick_with(&[on[0], ("ENGRAM_REMIND", "0")]);
+    t.check("N2 ENGRAM_REMIND=0 이면 부르지 않는다", w.read("fake/remind.log").lines().count() == 1);
+    fs::write(fake.join("pg-down"), "").unwrap();
+    w.tick_with(&on);
+    t.check("N3 Postgres 가 답하지 않으면 부르지 않는다", w.read("fake/remind.log").lines().count() == 1);
+}
+
 /// 큰 판이 다르거나, 백업이 실패하거나, 확인이 안 되면 알림만 내고 같은 판 차이로는 다시 하지 않는다.
 #[test]
 fn pg_watchdog_binary_version() {
