@@ -2220,9 +2220,10 @@ fn delete_asks_for_the_title_first() {
             "/write/100/export?format=txt true txt",
             "/write/100/export?format=docx true 워드",
             "/write/100/export?format=hwpx true 한글",
-            "/write/100/export?format=pdf true PDF"
+            "/write/100/export?format=pdf true PDF",
+            "/write/100/export?format=epub true EPUB"
         ]),
-        "받기 줄은 형식 넷이고 누르면 내려받는다",
+        "받기 줄은 형식 다섯이고 누르면 내려받는다",
     );
     let wipe = ".wbind .wdel .wipe";
     p.wait_shown(&format!("{wipe} button[data-wipe='ms-purge']"));

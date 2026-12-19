@@ -1,6 +1,6 @@
 //! 원고 받기(`/write/<원고 id>/export`). 넣을 글을 API 에서 읽어 `engram-compile` 에 넘기고 파일을 돌려준다. 읽기뿐이다.
 //!
-//! - `format`: `txt`, `docx`, `hwpx`, `pdf`
+//! - `format`: `txt`, `docx`, `hwpx`, `pdf`, `epub`
 //! - `at`: 원고 안의 글 id. 주면 그 글과 그 아래만 묶는다(회차 하나, 장 하나). 없으면 원고 전체다.
 //!
 //! 넣는 글은 글자 수 세기와 같다: 「제외」한 글과 취소한 글, 그 아래는 뺀다(`/ms/tree` 의 `counted`).
@@ -196,7 +196,7 @@ pub fn reading(get_api: Get<'_>, tree: &Value, at_id: Option<&str>, from: Option
 pub fn export(get_api: Get<'_>, root: &str, qs: &indexmap::IndexMap<String, Vec<String>>) -> R<Got> {
     let one = |k: &str| qs.get(k).and_then(|v| v.first()).map(String::as_str);
     let Some(format) = one("format").and_then(Format::named) else {
-        return Ok(Got::No(400, "format 은 txt, docx, hwpx, pdf 가운데 하나예요"));
+        return Ok(Got::No(400, "format 은 txt, docx, hwpx, pdf, epub 가운데 하나예요"));
     };
     let at_id = one("at").filter(|a| *a != root);
     if at_id.is_some_and(|a| a.is_empty() || a.len() > 18 || !a.bytes().all(|b| b.is_ascii_digit())) {

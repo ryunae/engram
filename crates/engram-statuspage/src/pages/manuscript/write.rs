@@ -232,7 +232,7 @@ fn binder(w: &W<'_>, title: &str, all: &Value, goal: &str) -> R<String> {
     } else {
         // 파일로 받기(`/write/<원고>/export`, compile.rs). 원고 전체와, 글을 골랐으면 그 글과 그 아래만. 누르면 바로 내려받는다
         let links = |at: &str| {
-            [("txt", "txt"), ("docx", "워드"), ("hwpx", "한글"), ("pdf", "PDF")]
+            [("txt", "txt"), ("docx", "워드"), ("hwpx", "한글"), ("pdf", "PDF"), ("epub", "EPUB")]
                 .iter()
                 .map(|(f, word)| format!(r#"<a href="/write/{}/export?format={f}{at}" download>{word}</a>"#, e(w.root)))
                 .collect::<String>()

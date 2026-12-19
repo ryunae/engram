@@ -1,4 +1,4 @@
-//! docx 와 hwpx 가 같이 쓰는 것: zip 묶기와 XML 글자.
+//! docx·hwpx·epub 이 같이 쓰는 것: zip 묶기와 XML 글자.
 
 use std::io::{Cursor, Write};
 
