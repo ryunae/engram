@@ -472,6 +472,150 @@ fn area_labels_and_area_filter() {
     assert_eq!(list(&get(&read, &format!("/todos?area={lone}")).1, "tasks"), vec![t_mixed]);
 }
 
+/// 작업판 8188. 가려진 글(가린 영역·프로젝트에 든 할 일·노트·일정, `민감` 글)을 주인 아닌 쓰기가 밖으로 빼지 못한다
+/// (403 `not_owner`, `core.hidden_exit`). 가리는 방향, 가려지지 않은 곳 사이의 옮기기, 다른 것으로 여전히 가려지는 변경은 된다.
+#[test]
+fn bots_cannot_take_hidden_items_out() {
+    let db = TestDb::migrated("hidden_exit");
+    let tmp = Tmp::new("hidden_exit");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = make(&db, 1, &["read", "write"]);
+    let owner = make_for(&db, 2, "user", &["read", "owner"]);
+    let remote = make(&db, 3, &["remote"]);
+    let call = |auth: &str, path: &str, body: Value| api.call("POST", path, Some(&body), &[("Authorization", auth)]);
+    let version = |id: i64| db.scalar(&format!("select version from core.items where id = {id}")).unwrap().parse::<i64>().unwrap();
+    let put = |auth: &str, id: i64, changes: Value| {
+        api.call("PUT", "/item", Some(&json!({"id": id, "expected_version": version(id), "changes": changes})), &[("Authorization", auth)])
+    };
+    let ok = |(st, out): (u16, Value)| {
+        assert!(st == 200 || st == 201, "{out}");
+        out
+    };
+    let refused = |what: &str, (st, out): (u16, Value)| {
+        assert_eq!((st, out["error"].as_str()), (403, Some("not_owner")), "{what} {out}");
+    };
+    let sql_refused = |what: &str, sql: String| {
+        assert_eq!(db.scalar(&sql), Err(engram_core::pg::PgFail::Reject("not_owner".into())), "{what}");
+    };
+    let place = |name: &str, sub: &str| {
+        let out = ok(call(&owner, "/project", json!({"name": name, "source_key": name, "subkind": sub})));
+        out["project"]["id"].as_i64().unwrap_or_else(|| out["id"].as_i64().unwrap())
+    };
+    let tie = |auth: &str, from: i64, to: i64, kind: &str| call(auth, "/link", json!({"from": from, "to": to, "kind": kind}));
+    let link_of = |from: i64, to: i64| {
+        db.scalar(&format!("select id from core.links where from_id = {from} and to_id = {to} and kind = 'area'"))
+            .unwrap()
+            .parse::<i64>()
+            .unwrap()
+    };
+    let untie = |auth: &str, from: i64, to: i64| call(auth, "/link/remove", json!({"id": link_of(from, to)}));
+    let (open, open2, shut, shut2, shut_solo) = (
+        place("열린 곳", "area"),
+        place("다른 열린 곳", "area"),
+        place("숨은 곳", "area"),
+        place("또 숨은 곳", "area"),
+        place("숨은 홀로", "area"),
+    );
+    let (secret_p, in_shut_p) = (place("비밀 프로젝트", "project"), place("숨은 곳 프로젝트", "project"));
+    place("보통 프로젝트", "project");
+    place("다른 프로젝트", "project");
+    ok(tie(&owner, in_shut_p, shut, "area"));
+    for id in [shut, shut2, shut_solo, secret_p] {
+        ok(put(&owner, id, json!({"tags": ["민감"]})));
+    }
+    let mut n = 0;
+    let mut leave = |kind: &str, title: &str, extra: Value| {
+        n += 1;
+        let mut item = json!({"kind": kind, "title": title});
+        item.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        ok(call(&bot, "/capture", json!({"source_key": format!("h{n}"), "said_by": "user", "text": "x", "items": [item]})))["items"][0]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    // 가리는 방향은 봇도 된다: 가린 영역·프로젝트에 넣기, 민감 붙이기
+    let t_area = leave("task", "가린 영역 할 일", json!({"areas": ["숨은 곳"], "day": "2027-03-02"}));
+    let n_area = leave("note", "가린 영역 노트", json!({"areas": ["숨은 곳"], "body": "qxexit"}));
+    let e_area = leave("event", "가린 영역 일정", json!({"areas": ["숨은 곳"], "day": "2027-03-02"}));
+    let t_proj = leave("task", "비밀 프로젝트 할 일", json!({"project": "비밀 프로젝트"}));
+    let t_via = leave("task", "가린 영역 프로젝트 할 일", json!({"project": "숨은 곳 프로젝트"}));
+    let t_tag = leave("task", "민감 할 일", json!({"tags": ["민감"]}));
+    let t_both = leave("task", "두 가린 영역 할 일", json!({"areas": ["숨은 곳", "또 숨은 곳"]}));
+    let t_solo = leave("task", "홀로 영역 할 일", json!({"areas": ["숨은 홀로"]}));
+    let t_open = leave("task", "열린 할 일", json!({"areas": ["열린 곳"], "project": "보통 프로젝트", "day": "2027-03-02"}));
+    let hidden = [t_area, n_area, e_area, t_proj, t_via, t_tag, t_both, t_solo];
+    // 바깥 문의 다섯 읽기(todos·agenda·find·item·brief) 어디에도 가린 글이 없다
+    let outside = || {
+        let get = |path: &str| {
+            let (st, out) = api.call("GET", path, None, &[("Authorization", &remote)]);
+            assert_eq!(st, 200, "{path} {out}");
+            out.to_string()
+        };
+        let lists = [get("/todos"), get("/agenda?from=2027-03-01&to=2027-03-07"), get("/find?q=qxexit&limit=50"), get("/brief")].join("\n");
+        let mut seen: Vec<i64> = hidden
+            .into_iter()
+            .chain([t_open])
+            .filter(|id| api.call("GET", &format!("/item?id={id}"), None, &[("Authorization", &remote)]).0 == 200)
+            .collect();
+        seen.sort_unstable();
+        assert!(!lists.contains("가린") && !lists.contains("숨은") && !lists.contains("비밀") && !lists.contains("민감 할 일"), "{lists}");
+        seen
+    };
+    assert_eq!(outside(), vec![t_open]);
+
+    // 밖으로 빼기: 영역 연결 떼기(할 일·노트·일정), 프로젝트 바꾸기·비우기, 자신의 민감 떼기
+    for (what, id) in [("할 일", t_area), ("노트", n_area), ("일정", e_area)] {
+        refused(what, untie(&bot, id, shut));
+    }
+    refused("가린 프로젝트에서 옮기기", put(&bot, t_proj, json!({"project": "보통 프로젝트"})));
+    refused("가린 프로젝트 비우기", put(&bot, t_proj, json!({"project": null})));
+    refused("가린 영역의 프로젝트에서 옮기기", put(&bot, t_via, json!({"project": "보통 프로젝트"})));
+    refused("민감 떼기", put(&bot, t_tag, json!({"tags": []})));
+    // 가린 영역 항목을 영역 아닌 것으로 바꾸면 거기 붙은 글이 영역에서 빠진다
+    refused("영역을 프로젝트로", put(&bot, shut_solo, json!({"subkind": "project"})));
+    // API 밖 SQL 도 같다
+    sql_refused("SQL 연결", format!("delete from core.links where id = {}", link_of(t_area, shut)));
+    sql_refused("SQL 프로젝트", format!("update core.items set project_id = null where id = {t_via}"));
+    sql_refused("SQL 민감", format!("update core.items set tags = '{{}}' where id = {t_tag}"));
+    assert_eq!(outside(), vec![t_open]);
+
+    // 다른 것으로 여전히 가려지면 된다: 두 가린 영역 중 하나 떼기, 가린 프로젝트 안에서 민감 붙였다 떼기, 가린 곳끼리 옮기기
+    ok(untie(&bot, t_both, shut));
+    refused("마지막 가린 영역 떼기", untie(&bot, t_both, shut2));
+    ok(put(&bot, t_proj, json!({"tags": ["민감"]})));
+    ok(put(&bot, t_proj, json!({"tags": []})));
+    ok(put(&bot, t_proj, json!({"project": "숨은 곳 프로젝트"})));
+    refused("옮긴 뒤에도 빼기는 안 된다", put(&bot, t_proj, json!({"project": "보통 프로젝트"})));
+    assert_eq!(outside(), vec![t_open]);
+
+    // 가려지지 않은 곳 사이의 평소 일은 그대로다: 영역 붙이기·떼기, 프로젝트 옮기기·비우기, 다른 태그
+    let t_free = leave("task", "평소 할 일", json!({"areas": ["열린 곳"], "project": "보통 프로젝트"}));
+    ok(tie(&bot, t_free, open2, "area"));
+    ok(untie(&bot, t_free, open));
+    ok(put(&bot, t_free, json!({"project": "다른 프로젝트"})));
+    ok(put(&bot, t_free, json!({"project": null})));
+    ok(put(&bot, t_free, json!({"tags": ["업무"]})));
+    ok(put(&bot, t_free, json!({"tags": []})));
+    ok(untie(&bot, t_free, open2));
+    // 가린 곳에 넣는 것도 되고, 넣은 뒤에는 열린 쪽 연결을 떼도 된다(가린 것이 그대로라서). 다시 빼는 것만 주인이 한다
+    ok(tie(&bot, t_open, shut, "area"));
+    ok(untie(&bot, t_open, open));
+    refused("넣은 것 다시 빼기", untie(&bot, t_open, shut));
+    assert_eq!(outside(), Vec::<i64>::new());
+
+    // 주인은 뺀다. 그러면 바깥 문에 나온다
+    ok(untie(&owner, t_area, shut));
+    ok(put(&owner, t_via, json!({"project": "보통 프로젝트"})));
+    ok(put(&owner, t_tag, json!({"tags": []})));
+    ok(put(&owner, shut_solo, json!({"subkind": "project", "tags": []})));
+    let (st, out) = api.call("GET", "/todos", None, &[("Authorization", &remote)]);
+    assert_eq!(st, 200, "{out}");
+    let mut seen: Vec<i64> = out["tasks"].as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect();
+    seen.sort_unstable();
+    assert_eq!(seen, vec![t_area, t_via, t_tag, t_solo, t_free]);
+}
+
 /// `/find?area=` 는 후보를 고르기 **전에** 거른다. 영역 밖에 같은 낱말 노트 210개, 안에 1개를 두면 안의 것이 나온다.
 /// 글자 찾기는 같은 점수면 나중 원문이 앞이라 먼저 만든 안의 노트가 잘리고, 벡터 찾기는 가까운 200개에서 먼저 끊는다.
 #[test]

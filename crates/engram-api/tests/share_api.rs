@@ -479,7 +479,10 @@ fn auto_links_follow_the_note() {
     assert_eq!(post("/share", json!({"item": note}), &me), (409, json!({"error": "share_sensitive"})));
     assert_eq!(post("/share/refresh", json!({"id": id1}), &me), (409, json!({"error": "share_sensitive"})));
     assert_eq!(view(&db, &t1)["body"], "일곱째");
-    save(note, json!({"tags": [], "body": "여덟째"}));
+    // 민감 떼기는 주인만 한다(작업판 8188, core.hidden_exit)
+    let changes = json!({"tags": [], "body": "여덟째"});
+    let untag = json!({"id": note, "expected_version": ver(note), "changes": changes});
+    assert_eq!(api.call("PUT", "/item", Some(&untag), &[("Authorization", &me)]).0, 200);
     assert_eq!((view(&db, &t1)["body"].as_str(), row(note, &id1)["auto"].as_bool()), (Some("일곱째"), Some(false)));
     assert_eq!(auto(&id1, true).0, 200);
     assert_eq!(view(&db, &t1)["body"], "여덟째");
