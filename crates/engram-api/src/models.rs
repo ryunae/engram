@@ -37,6 +37,8 @@ static REFILL_EVERY: std::sync::LazyLock<std::time::Duration> = std::sync::LazyL
 });
 // 검색은 봇이 답을 기다린다. 합쳐서 cli.TIMEOUT 보다 짧아야 봇이 끊기기 전에 키워드로 찾은 것을 준다
 const ENCODE_SECONDS: u64 = 10;
+/// `/remember` 가 새 기억의 벡터를 기다리는 상한. 넘으면 비슷한 기억은 글자로만 찾고, 벡터는 `notes_later` 가 뒤에 만든다.
+const LIKE_SECONDS: u64 = 3;
 const RERANK_SECONDS: u64 = 15;
 
 /// 임베딩 실패. `fill` 은 `Answered` 만 그 원문을 건너뛰고, 나머지는 채우기를 멈춘다.
@@ -275,7 +277,7 @@ fn near_sql(vec: &str, only: Option<&str>) -> String {
 }
 
 /// 글마다 2,000자 조각으로 나눠 벡터를 받는다. `(글 id, 조각 번호, 벡터 SQL)`.
-async fn embed_texts(models: &Models, rows: &[(i128, String)]) -> Result<Vec<(i128, usize, String)>, EmbedFail> {
+async fn embed_texts(models: &Models, rows: &[(i128, String)], seconds: u64) -> Result<Vec<(i128, usize, String)>, EmbedFail> {
     let mut pieces = Vec::new();
     for (id, text) in rows {
         for (n, part) in chunks(text).into_iter().enumerate() {
@@ -286,7 +288,7 @@ async fn embed_texts(models: &Models, rows: &[(i128, String)]) -> Result<Vec<(i1
     let mut vectors = Vec::with_capacity(pieces.len());
     for call in bundles(&sizes) {
         let texts = call.iter().map(|&i| pieces[i].2.clone()).collect::<Vec<_>>();
-        let got = reply_list(models.embed("document", texts, ENCODE_DOCUMENT_SECONDS).await?)?;
+        let got = reply_list(models.embed("document", texts, seconds).await?)?;
         if got.len() != call.len() {
             return Err(EmbedFail::Answered);
         }
@@ -367,7 +369,7 @@ impl App {
         let rows = docs.iter().map(|d| Ok((i128_of(at(d, "id")?)?, text(d, "text")?.to_owned()))).collect::<R<Vec<_>>>()?;
         let model = lit_str(MODEL);
         let mut script = vec!["begin;".to_owned(), format!("select kb.assert_writable({}, {});", lit_str(&self.me), self.epoch)];
-        for (doc, n, vec) in embed_texts(models, &rows).await? {
+        for (doc, n, vec) in embed_texts(models, &rows, ENCODE_DOCUMENT_SECONDS).await? {
             script.push(format!(
                 "insert into search.embeddings (document_id, chunk_no, model, embedding) \
                  values ({doc}, {n}, {model}, {vec}) \
@@ -380,7 +382,7 @@ impl App {
     }
 
     /// 노트의 지금 글로 벡터를 다시 만든다. 옛 조각은 지우고 넣는다(글이 짧아지면 남는 조각이 없게).
-    async fn embed_notes(&self, models: &Models, ids: &[i128]) -> Result<usize, EmbedFail> {
+    async fn embed_notes(&self, models: &Models, ids: &[i128], seconds: u64) -> Result<usize, EmbedFail> {
         if ids.is_empty() {
             return Ok(0);
         }
@@ -394,7 +396,7 @@ impl App {
             .await?;
         let notes = list_of(&notes)?;
         let rows = notes.iter().map(|d| Ok((i128_of(at(d, "id")?)?, text(d, "text")?.to_owned()))).collect::<R<Vec<_>>>()?;
-        let vectors = embed_texts(models, &rows).await?;
+        let vectors = embed_texts(models, &rows, seconds).await?;
         let model = lit_str(MODEL);
         let mut script = vec!["begin;".to_owned(), format!("select kb.assert_writable({}, {});", lit_str(&self.me), self.epoch)];
         for d in notes {
@@ -414,8 +416,19 @@ impl App {
         Ok(notes.len())
     }
 
+    /// 방금 남긴 기억의 벡터를 `LIKE_SECONDS` 안에 만들어 본다(`core.memory_like` 의 뜻 찾기가 이 벡터를 쓴다).
+    /// 모델이 없거나 늦거나 실패해도 남기기는 그대로 간다.
+    pub async fn embed_for_like(&self, ids: &[i128]) {
+        let Some(models) = self.models() else { return };
+        match tokio::time::timeout(Duration::from_secs(LIKE_SECONDS), self.embed_notes(models, ids, LIKE_SECONDS)).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => say!("비슷한 기억 벡터 보류 {}", e.name()),
+            Err(_) => say!("비슷한 기억 벡터 보류 늦음"),
+        }
+    }
+
     async fn embed_some(&self, models: &Models, ids: &[i128], notes: bool) -> Result<usize, EmbedFail> {
-        if notes { self.embed_notes(models, ids).await } else { self.embed_documents(models, ids).await }
+        if notes { self.embed_notes(models, ids, ENCODE_DOCUMENT_SECONDS).await } else { self.embed_documents(models, ids).await }
     }
 
     async fn index_document(&self, document_id: i128) {
