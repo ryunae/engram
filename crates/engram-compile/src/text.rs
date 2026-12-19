@@ -1,4 +1,9 @@
 //! 본문(마크다운)을 덩이로. 빈 줄이 아닌 줄 하나가 문단 하나다(스크리브너 내보내기와 같다).
+//!
+//! 각주: 본문의 `[^이름]` 이 자리이고 `[^이름]: 글` 한 줄이 풀이다. 풀이는 같은 글(본문 하나) 안에서만 찾고 한 줄뿐이다.
+//! 풀이가 없는 자리와 부르는 곳이 없는 풀이는 글자 그대로 둔다. 같은 이름을 두 번 부르면 각주도 둘이다.
+
+use std::collections::HashMap;
 
 use crate::{Book, Part};
 
@@ -8,6 +13,8 @@ pub struct Run {
     pub text: String,
     pub bold: bool,
     pub italic: bool,
+    /// 각주 자리면 그 각주의 글이고, 이때 `text` 는 비어 있다. 번호는 파일을 쓰는 쪽이 나온 차례대로 매긴다.
+    pub note: Option<Vec<Run>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,7 +57,7 @@ pub fn runs(line: &str) -> Vec<Run> {
     let mut out: Vec<Run> = Vec::new();
     let mut push = |text: String, n: usize| {
         if !text.is_empty() {
-            out.push(Run { text, bold: n >= 2, italic: n == 1 || n == 3 });
+            out.push(Run { text, bold: n >= 2, italic: n == 1 || n == 3, note: None });
         }
     };
     let (mut plain, mut i) = (String::new(), 0);
@@ -91,14 +98,57 @@ pub fn runs(line: &str) -> Vec<Run> {
     out
 }
 
-/// 본문 하나를 덩이로. 본문 안 제목 줄은 그 글의 제목보다 한 단계 아래부터다.
-fn body(md: &str, under: u8, out: &mut Vec<Block>) {
-    let mut blank = 0;
+/// 각주 풀이 줄 `[^이름]: 글` 이면 (이름, 글).
+fn note_def(line: &str) -> Option<(&str, &str)> {
+    let (name, text) = line.strip_prefix("[^")?.split_once("]:")?;
+    (!name.is_empty() && !name.contains(|c: char| c.is_whitespace() || c == '[' || c == ']')).then(|| (name, text.trim()))
+}
+
+/// 묶음 안의 `[^이름]` 을 각주 자리로 바꾼다. 풀이(`defs`)에 없는 이름은 글자 그대로 둔다.
+fn with_notes(line: Vec<Run>, defs: &HashMap<&str, &str>) -> Vec<Run> {
+    let mut out = Vec::new();
+    for r in line {
+        let (mut rest, mut from) = (r.text.as_str(), 0);
+        while let Some(open) = rest[from..].find("[^").map(|i| i + from) {
+            let name = open + 2;
+            let Some((len, def)) = rest[name..].find(']').and_then(|n| defs.get(&rest[name..name + n]).map(|d| (n, *d))) else {
+                from = name;
+                continue;
+            };
+            if open > 0 {
+                out.push(Run { text: rest[..open].to_owned(), bold: r.bold, italic: r.italic, note: None });
+            }
+            out.push(Run { text: String::new(), bold: false, italic: false, note: Some(runs(def)) });
+            (rest, from) = (&rest[name + len + 1..], 0);
+        }
+        if !rest.is_empty() {
+            out.push(Run { text: rest.to_owned(), bold: r.bold, italic: r.italic, note: None });
+        }
+    }
+    out
+}
+
+/// 본문 하나를 덩이로. 본문 안 제목 줄은 그 글의 제목보다 한 단계 아래부터다. `notes` 가 아니면 각주 표시를 글자 그대로 둔다.
+fn body(md: &str, under: u8, notes: bool, out: &mut Vec<Block>) {
+    let mut defs: HashMap<&str, &str> = HashMap::new();
+    if notes {
+        for (name, text) in md.lines().filter_map(|l| note_def(l.trim())) {
+            defs.entry(name).or_insert(text);
+        }
+        // 부르는 곳이 없는 풀이는 버리지 않고 문단으로 남긴다
+        defs.retain(|name, _| md.lines().any(|l| note_def(l.trim()).is_none() && l.contains(&format!("[^{name}]"))));
+    }
+    let mut blank: usize = 0;
     let mut any = false;
     for line in md.lines() {
         let line = line.trim();
         if line.is_empty() {
             blank += 1;
+            continue;
+        }
+        if note_def(line).is_some_and(|(name, _)| defs.contains_key(name)) {
+            // 풀이 줄은 없던 줄로 친다. 앞뒤 빈 줄이 합쳐져 한 줄이 비지 않게 하나를 던다
+            blank = blank.saturating_sub(1);
             continue;
         }
         if any && blank > 0 {
@@ -110,12 +160,12 @@ fn body(md: &str, under: u8, out: &mut Vec<Block>) {
         } else if let Some((level, text)) = heading(line) {
             out.push(Block::Heading { level: (under + level).min(3), text: text.to_owned(), fresh: false });
         } else {
-            out.push(Block::Para(runs(line)));
+            out.push(Block::Para(with_notes(runs(line), &defs)));
         }
     }
 }
 
-fn part(p: &Part, top: usize, out: &mut Vec<Block>) {
+fn part(p: &Part, top: usize, notes: bool, out: &mut Vec<Block>) {
     let level = (p.depth.saturating_sub(top) + 1).min(3) as u8;
     match p.heading.as_deref().map(str::trim).filter(|h| !h.is_empty()) {
         Some(h) => {
@@ -126,18 +176,19 @@ fn part(p: &Part, top: usize, out: &mut Vec<Block>) {
         None if matches!(out.last(), Some(Block::Para(_))) && !p.body.trim().is_empty() => out.push(Block::Blank { lines: 2 }),
         None => {}
     }
-    body(&p.body, if p.heading.is_some() { level } else { level.saturating_sub(1) }, out);
+    body(&p.body, if p.heading.is_some() { level } else { level.saturating_sub(1) }, notes, out);
 }
 
 /// 원고 전체를 덩이로. 가장 얕은 글의 제목이 1단계이고, 1단계 제목은 앞에 글이 있으면 새 쪽에서 시작한다.
-pub fn blocks(book: &Book) -> Vec<Block> {
+/// `notes` 면 각주를 읽는다(txt 는 읽지 않고 원문 그대로 낸다).
+pub fn blocks(book: &Book, notes: bool) -> Vec<Block> {
     let mut out = Vec::new();
     if !book.title.trim().is_empty() {
         out.push(Block::Title(book.title.trim().to_owned()));
     }
     let top = book.parts.iter().map(|p| p.depth).min().unwrap_or(1);
     for p in &book.parts {
-        part(p, top, &mut out);
+        part(p, top, notes, &mut out);
     }
     out
 }
@@ -152,7 +203,7 @@ mod tests {
     use super::*;
 
     fn run(text: &str, bold: bool, italic: bool) -> Run {
-        Run { text: text.to_owned(), bold, italic }
+        Run { text: text.to_owned(), bold, italic, note: None }
     }
 
     #[test]
@@ -181,7 +232,7 @@ mod tests {
         };
         let p = |t: &str| Block::Para(vec![run(t, false, false)]);
         assert_eq!(
-            blocks(&book),
+            blocks(&book, true),
             [
                 Block::Title("달의 뒷면".to_owned()),
                 Block::Heading { level: 1, text: "1화 시작".to_owned(), fresh: false },
@@ -205,8 +256,36 @@ mod tests {
         };
         let p = |t: &str| Block::Para(vec![run(t, false, false)]);
         assert_eq!(
-            blocks(&book),
+            blocks(&book, true),
             [Block::Heading { level: 1, text: "1장".to_owned(), fresh: false }, p("가."), Block::Blank { lines: 2 }, p("나.")]
         );
+    }
+
+    #[test]
+    fn test_notes_become_runs_and_their_lines_go_away() {
+        let book = |b: &str| Book { title: String::new(), parts: vec![Part { heading: None, depth: 1, body: b.to_owned() }] };
+        let note = |t: &str| Run { text: String::new(), bold: false, italic: false, note: Some(vec![run(t, false, false)]) };
+        let p = |t: &str| Block::Para(vec![run(t, false, false)]);
+        let md = "달[^1]은 **낮게[^달]** 떴다[^없음].\n\n[^1]: 첫 풀이.\n[^달]: 둘째.\n[^안 부름]: 남는다.\n[^x]: 이것도.\n\n끝.";
+        assert_eq!(
+            blocks(&book(md), true),
+            [
+                Block::Para(vec![
+                    run("달", false, false),
+                    note("첫 풀이."),
+                    run("은 ", false, false),
+                    run("낮게", true, false),
+                    note("둘째."),
+                    run(" 떴다[^없음].", false, false),
+                ]),
+                // 부르는 곳이 없는 풀이는 문단으로 남는다
+                p("[^안 부름]: 남는다."),
+                p("[^x]: 이것도."),
+                Block::Blank { lines: 1 },
+                p("끝."),
+            ]
+        );
+        // 각주를 읽지 않으면 모두 글자 그대로다
+        assert_eq!(blocks(&book("가[^1].\n\n[^1]: 풀이."), false), [p("가[^1]."), Block::Blank { lines: 1 }, p("[^1]: 풀이.")]);
     }
 }

@@ -154,7 +154,7 @@ Not yet:
 | `crates/engram-statuspage` | The screens (a client of the API, no database access) |
 | `crates/engram-models` | Model server for embedding and reranking (MLX, macOS only) |
 | `crates/engram-ops` | Operations tools: migrations, backup pruning, restore check, `check-boundary`, `check-tests` |
-| `crates/engram-compile` | Bundles a manuscript into txt, docx, hwpx or pdf |
+| `crates/engram-compile` | Bundles a manuscript into txt, docx, hwpx, pdf or epub |
 | `crates/engram-sim` | Simulation of many bots and a person on a test database |
 | `crates/engram-core`, `engram-url`, `engram-testkit`, `engram-work-hook` | Shared code, URL parsing and Host checks (the model server uses only this), test helpers, coding-session hook for the work board |
 | `modules/scriv` | Scrivener package import and export |
@@ -318,7 +318,7 @@ On failure the CLI prints one line to stderr and nothing that looks like success
 Modules are chosen with `[modules] enabled` in the configuration, or left out at build time with cargo features of the same names. A module that is off answers `404 no_route`, and its data stays in the database.
 
 - **Work board (`work`).** Coding agents create, claim, log and finish work with `engram-cli work`. A claim has a deadline, and work whose pull request merged is closed with the merge commit as evidence. `engram-work-hook` connects a coding session to the board. See [작업판 훅](README.ko.md#작업판-훅) and `skills/engram-work/SKILL.md`.
-- **Manuscript (`manuscript`).** Long-form writing kept scene by scene, with a binder, snapshots, and bot proposals that never change the text until the person accepts them. Exports to txt, docx, hwpx and pdf, and imports and exports Scrivener packages. See [원고](README.ko.md#원고).
+- **Manuscript (`manuscript`).** Long-form writing kept scene by scene, with a binder, snapshots, and bot proposals that never change the text until the person accepts them. Exports to txt, docx, hwpx, pdf and epub (markdown footnotes carried over), and imports and exports Scrivener packages. See [원고](README.ko.md#원고).
 - **AI assignment (`agent`).** Each seat (manuscript, report, work, notes, calendar) is assigned an AI engine and model. `engram-agent` runs the locally signed-in CLI first and falls back to an API key only within a monthly cost cap. It also writes a daily report. See [설정](README.ko.md#설정).
 - **Ledger (`ledger`).** Management accounting stored as double entry. Bots can only add statement lines to an inbox, and the owner confirms them. The database itself refuses unbalanced posted entries, edits to posted entries, and writes to a locked month. See [회계](README.ko.md#회계).
 

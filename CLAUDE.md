@@ -23,7 +23,7 @@ Rust 워크스페이스. Postgres 하나를 본체로 둔 세컨드브레인 DB�
 
 ## 폴더
 
-- `crates/` — `engram-api`(HTTP API), `engram-cli`, `engram-compile`(원고를 txt·docx·hwpx·pdf 로 묶기), `engram-core`, `engram-mcp`, `engram-models`(모델 서버), `engram-ops`(운영 도구, `check-boundary`), `engram-sim`, `engram-statuspage`(화면), `engram-testkit`, `engram-url`(주소 읽기와 Host·Origin 검사. 모델 서버가 engram-core 없이 쓴다), `engram-work-hook`
+- `crates/` — `engram-api`(HTTP API), `engram-cli`, `engram-compile`(원고를 txt·docx·hwpx·pdf·epub 으로 묶기), `engram-core`, `engram-mcp`, `engram-models`(모델 서버), `engram-ops`(운영 도구, `check-boundary`), `engram-sim`, `engram-statuspage`(화면), `engram-testkit`, `engram-url`(주소 읽기와 Host·Origin 검사. 모델 서버가 engram-core 없이 쓴다), `engram-work-hook`
 - `engram/` — `migrations/`(스키마 SQL), `functions/`(DB 함수 원본, `<스키마>/<이름>.sql`), `static/`, `engram.toml.example`
 - 함수를 고치면 `engram/functions`의 그 파일만 고친다. 077부터 마이그레이션에 `create function`을 쓰면 시험(`functions_split`)이 실패한다. 인자·반환형이 바뀌면 마이그레이션에 `drop function`, 새 모양은 함수 파일에. 함수 파일이 바뀐 배포도 `--migrate`가 필요하다. `engram-migrate`는 체크아웃의 `engram/functions`를 읽으니, 함수를 되돌릴 때는 그 폴더를 옛 커밋으로 맞춘 뒤 `engram-migrate --config … --functions-only`.
 - `skills/` — 봇이 읽는 절차(`SKILL.md`). `.cursor/skills/`는 그쪽을 가리키는 링크
