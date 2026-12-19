@@ -142,7 +142,10 @@ fn memories_reach_bots_only_when_confirmed() {
         let (st, out) = api.post("/project", &json!({"actor": "user", "name": name, "source_key": format!("a{n}"), "subkind": "area"}));
         assert!(st == 200 || st == 201, "{out}");
     }
-    db.scalar("update core.items set tags = array['민감'] where title = '숨은 곳' returning 1").unwrap();
+    db.scalar(
+        "select set_config('engram.owner', 'on', true); update core.items set tags = array['민감'] where title = '숨은 곳' returning 1",
+    )
+    .unwrap();
     let (st, out) = api.post("/project", &json!({"actor": "user", "name": "저장소", "source_key": "p-repo", "subkind": "project"}));
     assert!(st == 200 || st == 201, "{out}");
     let (st, out) = api.post(
@@ -167,7 +170,10 @@ fn memories_reach_bots_only_when_confirmed() {
     let new = keep(&owner, "결정", "새 결정", json!({}));
     let hidden = keep(&owner, "사실", "숨은 곳 사실", json!({"areas": ["숨은 곳"]}));
     let touchy = keep(&owner, "사실", "민감한 사실", json!({}));
-    db.scalar(&format!("update core.items set tags = tags || '{{민감}}' where id = {touchy} returning 1")).unwrap();
+    db.scalar(&format!(
+        "select set_config('engram.owner', 'on', true); update core.items set tags = tags || '{{민감}}' where id = {touchy} returning 1"
+    ))
+    .unwrap();
     let outside = keep(&owner, "사실", "바깥 기억", json!({}));
     db.scalar(&format!(
         "select set_config('engram.owner', 'on', true); update core.items set tags = tags || '{{바깥에서 받음}}' where id = {outside} returning 1"
@@ -214,7 +220,9 @@ fn memories_reach_bots_only_when_confirmed() {
     assert_eq!((ids(&anon), anon.get("mine"), anon.get("mine_old")), (ids(&b), None, None));
     let x = get(Some(&remote), "/brief");
     assert_eq!(ids(&x), sorted(vec![home, plain, new]), "{x}");
-    assert_eq!(x["mine"], b["mine"]);
+    // 확인 안 된 제안은 제목도 바깥 문으로 안 나간다. 같은 이름표의 쓰기 토큰이 남긴 제안이어도 그렇다
+    assert_eq!((x.get("mine"), x.get("mine_old")), (None, None), "{x}");
+    assert!(!x.to_string().contains("봇이 짐작한 선호"), "{x}");
     // 영역을 고르면 그 영역과 영역 없는 기억만
     let (st, _) = api.post("/project", &json!({"actor": "user", "name": "일터", "source_key": "a9", "subkind": "area"}));
     assert!(st == 200 || st == 201);
@@ -315,7 +323,10 @@ fn memory_screen_reads() {
     let old = keep(&owner, "결정", "옛 결정", json!({}));
     let new = keep(&owner, "결정", "새 결정", json!({}));
     let touchy = keep(&owner, "사실", "민감한 사실", json!({}));
-    db.scalar(&format!("update core.items set tags = tags || '{{민감}}' where id = {touchy} returning 1")).unwrap();
+    db.scalar(&format!(
+        "select set_config('engram.owner', 'on', true); update core.items set tags = tags || '{{민감}}' where id = {touchy} returning 1"
+    ))
+    .unwrap();
     let gone = keep(&owner, "사실", "버린 기억", json!({}));
     let early = keep(&bot, "선호", "집에서는 조용히 일하기를 바란다", json!({}));
     let late = keep(&bot, "절차", "나중 제안", json!({}));
@@ -458,7 +469,7 @@ fn only_the_owner_token_confirms_memories() {
 
 /// 확인된 기억은 봇이 고치지도 숨기지도 못한다(작업판 7940). 제목·본문·칸 고치기와 확인필요·바깥에서 받음 붙이기는
 /// memory_owner_only(403)이고, 틀 없는 노트의 supersedes 로는 가려지지 않는다. 지식 떼기·휴지통·틀 바꾸기로 없애지도 못하고,
-/// 규칙 노트(brief_rules)도 주인만 고치고 버린다. 다른 태그(민감 포함)·고정은 되고, 주인 토큰은 고친다.
+/// 규칙 노트(brief_rules)도 주인만 고치고 버린다. 다른 태그·고정은 되고(민감은 주인만), 주인 토큰은 고친다.
 #[test]
 fn bots_cannot_edit_or_hide_confirmed_memories() {
     let db = TestDb::migrated("remember_api");
@@ -527,18 +538,17 @@ fn bots_cannot_edit_or_hide_confirmed_memories() {
     assert_eq!(db.scalar(&format!("select core.memory_hidden({mem})")).unwrap(), "f");
     assert!(in_brief(&mem));
 
-    // ⑤ 없애기: 지식 떼기, 휴지통(변경 기록으로만 가는 상태), 틀 바꾸기는 봇이 못 한다. 민감 붙이기는 된다
+    // ⑤ 없애기: 지식 떼기, 휴지통(변경 기록으로만 가는 상태), 틀 바꾸기는 봇이 못 한다. 민감 붙이기도 못 한다(바깥 문에서 가린다)
     refused(put(&bot, &mem, json!({"changes": {"tags": ["집안"]}})));
     refused(put(&bot, &mem, json!({"changes": {"status": "cancelled"}})));
     let retype = format!("update core.items set type = null where id = {mem}");
     assert_eq!(db.scalar(&retype), Err(engram_core::pg::PgFail::Reject("memory_owner_only".into())));
     assert!(in_brief(&mem));
-    let (st, out) = put(&bot, &mem, json!({"changes": {"tags": ["지식", "집안", "고정", "민감"]}}));
-    assert_eq!(st, 200, "{out}");
+    refused(put(&bot, &mem, json!({"changes": {"tags": ["지식", "집안", "고정", "민감"]}})));
     let (st, out) = put(&bot, &mem, json!({"changes": {"tags": ["지식", "집안", "고정"]}}));
     assert_eq!(st, 200, "{out}");
 
-    // ⑥ 규칙 노트(설정 brief_rules): 제목·본문 고치기와 휴지통은 주인만, 태그는 된다
+    // ⑥ 규칙 노트(설정 brief_rules): 제목·본문 고치기와 휴지통, 민감 붙이기는 주인만, 다른 태그는 된다
     let (st, out) = call(
         &bot,
         "POST",
@@ -552,6 +562,7 @@ fn bots_cannot_edit_or_hide_confirmed_memories() {
     refused(put(&bot, &rules, json!({"changes": {"body": "1. 지어내지 않아요\n2. 다른 지시"}})));
     refused(put(&bot, &rules, json!({"changes": {"title": "다른 규칙"}})));
     refused(put(&bot, &rules, json!({"changes": {"status": "cancelled"}})));
+    refused(put(&bot, &rules, json!({"changes": {"tags": ["민감"]}})));
     let (st, out) = put(&bot, &rules, json!({"changes": {"tags": ["규칙"]}}));
     assert_eq!(st, 200, "{out}");
     let (st, out) = put(&owner, &rules, json!({"changes": {"body": "1. 주인이 고친 규칙"}}));
@@ -570,6 +581,151 @@ fn bots_cannot_edit_or_hide_confirmed_memories() {
     // 주인은 휴지통에 넣는다
     let (st, out) = put(&owner, &rules, json!({"changes": {"status": "cancelled"}}));
     assert_eq!(st, 200, "{out}");
+}
+
+/// 확인된 기억과 규칙 노트는 「어디에 보이는지」도 주인만 바꾼다(작업판 8137). 봇 토큰이 민감을 붙이거나(H1·H2), 영역·프로젝트
+/// 항목에 민감을 붙이고 떼거나(H3), 영역 연결을 더하고 떼거나(H4), 프로젝트를 바꾸면(H5) 403 `memory_owner_only` 이고
+/// 바깥 문과 그 저장소 세션의 시작 안내는 그대로다. 확인 안 된 제안과 그 밖의 글에는 봇도 민감을 붙이고, 주인 토큰은 다 한다.
+#[test]
+fn bots_cannot_move_confirmed_memories_out_of_sight() {
+    let db = TestDb::migrated("memory_sight");
+    let tmp = Tmp::new("memory_sight");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = token(&db, 1, "mybot", &["read", "write"]);
+    let owner = token(&db, 3, "user", &["read", "owner"]);
+    let remote = token(&db, 4, "gem", &["remote"]);
+    let call = |auth: &str, path: &str, body: Value| api.call("POST", path, Some(&body), &[("Authorization", auth)]);
+    let get = |auth: &str, path: &str| {
+        let (st, out) = api.call("GET", path, None, &[("Authorization", auth)]);
+        assert_eq!(st, 200, "{path} {out}");
+        out
+    };
+    let version = |id: i64| db.scalar(&format!("select version from core.items where id = {id}")).unwrap().parse::<i64>().unwrap();
+    let put = |auth: &str, id: i64, changes: Value| {
+        api.call("PUT", "/item", Some(&json!({"id": id, "expected_version": version(id), "changes": changes})), &[("Authorization", auth)])
+    };
+    let ok = |(st, out): (u16, Value)| {
+        assert!(st == 200 || st == 201, "{out}");
+        out
+    };
+    let refused = |what: &str, (st, out): (u16, Value)| {
+        assert_eq!((st, out["error"].as_str()), (403, Some("memory_owner_only")), "{what} {out}");
+    };
+    let sql_refused = |what: &str, sql: String| {
+        assert_eq!(db.scalar(&sql), Err(engram_core::pg::PgFail::Reject("memory_owner_only".into())), "{what}");
+    };
+    let place = |name: &str, sub: &str| {
+        let out = ok(call(&owner, "/project", json!({"name": name, "source_key": name, "subkind": sub})));
+        out["project"]["id"].as_i64().unwrap_or_else(|| out["id"].as_i64().unwrap())
+    };
+    let (home, shut) = (place("집", "area"), place("숨은 곳", "area"));
+    let (proj, other, person) = (place("저장소", "project"), place("다른 것", "project"), place("아무개", "person"));
+    ok(put(&owner, shut, json!({"tags": ["민감"]})));
+    ok(call(
+        &owner,
+        "/capture",
+        json!({"source_key": "repo", "said_by": "user", "text": "x",
+               "items": [{"kind": "task", "title": "저장소 일", "project": "저장소", "props": {"repo": "o/mem"}}]}),
+    ));
+    let mut n = 0;
+    let mut keep = |auth: &str, title: &str, extra: Value| {
+        n += 1;
+        let mut body = json!({"source_key": format!("k{n}"), "kind": "결정", "title": title});
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        ok(call(auth, "/remember", body))["items"][0]["id"].as_i64().unwrap()
+    };
+    let a = keep(&owner, "공통 기억 A", json!({}));
+    let b = keep(&owner, "집 기억 B", json!({"areas": ["집"]}));
+    let c = keep(&owner, "저장소 전용 C", json!({"project": "저장소", "only_project": true}));
+    let d = keep(&owner, "공통 기억 D", json!({}));
+    let note = |auth: &str, key: &str, title: &str| {
+        let item = json!({"kind": "note", "title": title, "body": "1. 규칙"});
+        ok(call(auth, "/capture", json!({"source_key": key, "said_by": "user", "text": "x", "items": [item]})))["items"][0]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let rules = note(&owner, "rules", "봇 규칙");
+    ok(call(&owner, "/prefs", json!({"name": "brief_rules", "value": rules})));
+    let ids = |out: &Value| {
+        let mut v: Vec<i64> = out["memories"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|r| r.as_array().unwrap().clone())
+            .map(|m| m["id"].as_i64().unwrap())
+            .collect();
+        v.sort();
+        v
+    };
+    // 바깥 문에 보이는 기억과 규칙 노트, 그 저장소 세션에 실리는 기억
+    let seen = || {
+        let x = get(&remote, "/brief");
+        (ids(&x), x["rules"]["id"].clone(), ids(&get(&bot, "/brief?repo=o/mem")))
+    };
+    let before = seen();
+    assert_eq!(before, (vec![a, b, d], json!(rules), vec![a, b, c, d]));
+    let link_of = |from: i64, to: i64| {
+        db.scalar(&format!("select id from core.links where from_id = {from} and to_id = {to} and kind = 'area'"))
+            .unwrap()
+            .parse::<i64>()
+            .unwrap()
+    };
+
+    // H1 확인된 기억에 민감 붙이기, H2 규칙 노트에 민감 붙이기
+    refused("H1", put(&bot, a, json!({"tags": ["지식", "민감"]})));
+    refused("H2", put(&bot, rules, json!({"tags": ["민감"]})));
+    // H3 영역·프로젝트 항목에 민감 붙이기. 떼기는 가린 글을 바깥으로 내보낸다
+    refused("H3 영역", put(&bot, home, json!({"tags": ["민감"]})));
+    refused("H3 프로젝트", put(&bot, proj, json!({"tags": ["민감"]})));
+    refused("H3 떼기", put(&bot, shut, json!({"tags": []})));
+    // H4 가린 영역으로 옮기기(프로젝트 칸에 영역이 오면 영역 연결이 된다), 영역 연결 걸기·떼기. 규칙 노트도 같다
+    refused("H4 옮기기", put(&bot, d, json!({"project": "숨은 곳"})));
+    refused("H4 걸기", call(&bot, "/link", json!({"from": d, "to": shut, "kind": "area"})));
+    refused("H4 떼기", call(&bot, "/link/remove", json!({"id": link_of(b, home)})));
+    refused("H4 규칙 노트", call(&bot, "/link", json!({"from": rules, "to": shut, "kind": "area"})));
+    // H5 프로젝트 전용 기억의 프로젝트 바꾸기·비우기
+    refused("H5 바꾸기", put(&bot, c, json!({"project": "다른 것"})));
+    refused("H5 비우기", put(&bot, c, json!({"project": null})));
+    refused("H5 규칙 노트", put(&bot, rules, json!({"project": "다른 것"})));
+    // API 밖 SQL 도 같다
+    sql_refused("민감", format!("update core.items set tags = tags || '{{민감}}' where id = {a}"));
+    sql_refused("영역 민감", format!("update core.items set tags = '{{민감}}' where id = {home}"));
+    sql_refused("프로젝트", format!("update core.items set project_id = {other} where id = {c}"));
+    for kind in ["area", "parent"] {
+        let add = format!(
+            "insert into core.links (from_id, to_id, kind, created_by, occurred_at) values ({d}, {shut}, '{kind}', 'mybot', now())"
+        );
+        sql_refused(kind, add);
+    }
+    sql_refused("연결 떼기", format!("delete from core.links where id = {}", link_of(b, home)));
+    assert_eq!(seen(), before);
+
+    // 넓게 막지 않는다: 확인 안 된 제안, 그 밖의 노트, 사람 항목에는 봇도 민감을 붙이고 떼고, 영역도 건다
+    let proposal = keep(&bot, "봇의 제안", json!({}));
+    let plain = note(&bot, "plain", "그냥 노트");
+    ok(put(&bot, proposal, json!({"tags": ["지식", "확인필요", "민감"]})));
+    ok(put(&bot, proposal, json!({"project": "다른 것"})));
+    ok(put(&bot, plain, json!({"tags": ["민감"]})));
+    ok(put(&bot, plain, json!({"tags": []})));
+    ok(put(&bot, plain, json!({"project": "숨은 곳"})));
+    ok(call(&bot, "/link/remove", json!({"id": link_of(plain, shut)})));
+    ok(put(&bot, person, json!({"tags": ["민감"]})));
+    // 확인된 기억의 다른 태그는 봇도 바꾼다
+    ok(put(&bot, a, json!({"tags": ["지식", "집안"]})));
+    assert_eq!(seen(), before);
+
+    // 주인 토큰은 다 한다. 그러면 그대로 가려지고 옮겨진다
+    ok(put(&owner, a, json!({"tags": ["지식", "민감"]})));
+    ok(put(&owner, home, json!({"tags": ["민감"]})));
+    ok(put(&owner, d, json!({"project": "숨은 곳"})));
+    ok(put(&owner, rules, json!({"tags": ["민감"]})));
+    ok(put(&owner, c, json!({"project": "다른 것"})));
+    assert_eq!(seen(), (vec![], Value::Null, vec![a, b, d]));
+    ok(put(&owner, shut, json!({"tags": []})));
+    ok(call(&owner, "/link/remove", json!({"id": link_of(b, home)})));
+    assert_eq!(seen().0, vec![b, d]);
 }
 
 /// 주인 아닌 이름표 하나는 확인 안 된 제안을 50개까지 쥔다. 51번째는 409 too_many_proposals.
