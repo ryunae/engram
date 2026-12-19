@@ -179,6 +179,25 @@ pub(super) fn put_item(e: &Edit, owner: &str) -> R<Api> {
     ))
 }
 
+/// 할 일 고치기(set): 반복 칸의 글을 규칙으로 바꿔 보낸다. 반복 할 일은 끝내면 다음 회차가 생긴다(core.repeat_next).
+/// 회차 수(「10번」)는 남은 횟수이고 끝낼 때마다 하나씩 준다. 끝 날짜의 해는 할 일의 날짜와 오늘 가운데 늦은 쪽을 기준으로 읽는다.
+pub fn task_fits(mut e: Edit, item: &Value, types: &Value) -> E<Edit> {
+    if let Some(text) = e.changes.get("repeat").cloned() {
+        let today = crate::date::now_here().date;
+        let day = match e.changes.get("day").unwrap_or(get(item, "day")?) {
+            Value::Str(d) => Date::parse(d).map_or(today, |d| d.max(today)),
+            _ => today,
+        };
+        let rule = match &text {
+            Value::Str(t) => repeat::parse(t, day).map_err(|()| Refused::bad("repeat"))?,
+            Value::Null => None,
+            _ => return Err(Refused::bad("repeat").into()),
+        };
+        e.changes.insert("repeat".to_owned(), rule.map_or(Value::Null, |r| r.value()));
+    }
+    for_work_kind(e, item, types)
+}
+
 /// 노트·일정 고치기: 시각과 끝 날짜는 일정만, 날짜는 일정에서 지울 수 없고, 끝 날짜는 날짜보다 앞설 수 없다.
 /// 하루 일정이면 끝 시각이 시작보다 늦어야 한다(바꾸지 않은 쪽은 지금 값). 여러 날 일정은 시각끼리 비교하지 않는다.
 /// 반복(일정만)은 글을 규칙으로 바꿔 보낸다. 「이 날만」 뺀 날은 규칙을 고쳐도 남긴다. 반복의 끝 날짜는 날짜보다 앞설 수 없다.

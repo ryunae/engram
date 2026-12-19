@@ -204,6 +204,8 @@ fn deploy_install(
              echo ENGRAM_TEST_CHROME_LOCK ENGRAM_TEST_CHROME_MARK >> target/release/screen-length\n"
         ),
     );
+    // 첨부 글자 도우미는 배포가 swiftc 로 만든다. 마지막 인자(-o 뒤)가 만들 파일이다
+    put(&fake.join("swiftc"), "#!/bin/sh\nfor out; do :; done\nprintf '#!/bin/sh\\n' > \"$out\"; chmod +x \"$out\"\n");
     put(
         &fake.join("launchctl"),
         &format!(
@@ -261,7 +263,7 @@ fn deploy_install(
     let new = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
     let left = Left {
         release: ops.join("releases").join(&new).exists(),
-        new_bin: ops.join("releases").join(&new).join("engram-cli").exists(),
+        new_bin: ops.join("releases").join(&new).join("engram-cli").exists() && ops.join("releases").join(&new).join("engram-ocr").exists(),
         script: fs::read_to_string(ops.join("bin/engram-dump.sh")).unwrap(),
         other: fs::read_to_string(ops.join("bin/mine.sh")).unwrap(),
         added: fs::read_to_string(ops.join("bin/engram-restore-drill")).ok(),
@@ -303,7 +305,10 @@ fn deploy_ok_installs_once() {
     assert!(!left.dev_copied, "체크아웃에서만 도는 스크립트는 운영에 넣지 않는다");
     assert!(err.is_empty(), "{err}");
     assert!(left.release);
-    assert!(left.new_bin, "지금 릴리스(current/)에 없던 실행 파일도 BINS 에 있으면 새 릴리스에 들어간다");
+    assert!(
+        left.new_bin,
+        "지금 릴리스(current/)에 없던 실행 파일도 BINS 에 있으면 새 릴리스에 들어간다. 첨부 글자 도우미(engram-ocr)도 든다"
+    );
     assert!(calls.contains("curl http://mcp/mcp"), "다시 띄운 바깥 읽기 문도 확인한다: {calls}");
 }
 

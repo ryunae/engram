@@ -229,27 +229,56 @@ fn pg_watchdog_brief() {
 }
 
 /// Postgres 가 답할 때마다 할 일 알림(`engram-remind.sh`)을 부른다. `ENGRAM_REMIND=0` 이면 부르지 않는다.
+/// 알림이 실패하면 감시는 그대로 끝나고 장애 기록 `remind` 에 까닭 한 줄만 남긴다.
 #[test]
 fn pg_watchdog_remind() {
     let mut t = Checks::new("test_pg_watchdog_remind");
     let w = World::new();
     let fake = w.home.join("fake");
     let d = fake.display();
-    put(&fake.join("remind"), &format!("#!/bin/sh\necho called >> '{d}/remind.log'\nexit 1\n"));
+    put(&fake.join("remind"), &format!("#!/bin/sh\necho called >> '{d}/remind.log'\necho 앞줄 >&2\necho '못 읽음' >&2\nexit 1\n"));
     let cmd = fake.join("remind");
     let on = [("ENGRAM_REMIND_CMD", cmd.to_str().unwrap())];
     w.api(Some(health(Some(true))));
     let rc = w.tick_with(&on);
+    w.tick_with(&on);
     t.check_d(
-        "N1 정상일 때 한 번 부른다. 그것이 실패해도 감시는 rc 0, 장애 기록 없음",
-        rc == 0 && w.read("fake/remind.log") == "called\n" && w.incidents().is_empty(),
-        format!("rc={rc} log={:?}", w.read("fake/remind.log")),
+        "N1 정상일 때마다 부른다. 실패해도 감시는 rc 0 이고, 까닭(표준 오류 마지막 줄)을 장애 기록에 한 줄만 남긴다",
+        rc == 0 && w.read("fake/remind.log") == "called\ncalled\n" && w.incidents() == ["remind\tfail\t할 일 알림 실패: 못 읽음"],
+        format!("rc={rc} log={:?} {:?}", w.read("fake/remind.log"), w.incidents()),
     );
     w.tick_with(&[on[0], ("ENGRAM_REMIND", "0")]);
-    t.check("N2 ENGRAM_REMIND=0 이면 부르지 않는다", w.read("fake/remind.log").lines().count() == 1);
+    t.check("N2 ENGRAM_REMIND=0 이면 부르지 않는다", w.read("fake/remind.log").lines().count() == 2);
     fs::write(fake.join("pg-down"), "").unwrap();
     w.tick_with(&on);
-    t.check("N3 Postgres 가 답하지 않으면 부르지 않는다", w.read("fake/remind.log").lines().count() == 1);
+    t.check("N3 Postgres 가 답하지 않으면 부르지 않는다", w.read("fake/remind.log").lines().count() == 2);
+    fs::remove_file(fake.join("pg-down")).unwrap();
+    put(&fake.join("remind"), "#!/bin/sh\nexit 0\n");
+    w.tick_with(&on);
+    t.check_d(
+        "N4 알림이 다시 되면 회복 한 줄로 닫는다",
+        w.incidents().last().is_some_and(|l| l == "remind\tok\t할 일 알림 회복"),
+        format!("{:?}", w.incidents()),
+    );
+
+    // 진짜 engram-remind.sh 를 launchd 가 띄운 것처럼(XPC_SERVICE_NAME 이 이 감시의 이름표) 부른다.
+    // macOS /bin/bash 는 자식에게 XPC_SERVICE_NAME=0 을 넘긴다. 감시가 이름표를 따로 넘기지 않으면
+    // 알림 스크립트가 「손으로 돌림」으로 보고 engram-cli 를 읽기도 전에 끝난다(#236 배포 뒤 알림이 한 번도 안 뜬 까닭).
+    let w = World::new();
+    let h = w.home.path().display();
+    put(
+        &w.home.join("engram/current/engram-cli"),
+        &format!("#!/bin/sh\necho \"$*\" >> '{h}/cli.log'\necho '{{\"date\": \"2026-01-02\", \"open\": [], \"events\": []}}'\n"),
+    );
+    w.api(Some(health(Some(true))));
+    w.tick();
+    t.check_d("N5 손으로 돌린 감시에서는 알림 스크립트가 아무것도 읽지 않는다", w.read("cli.log").is_empty(), w.read("cli.log"));
+    let rc = w.tick_with(&[("XPC_SERVICE_NAME", "com.example.pg-watchdog")]);
+    t.check_d(
+        "N6 launchd 가 띄운 감시에서는 알림 스크립트가 오늘 것을 읽는다. 알릴 것이 없으면 장애 기록도 없다",
+        rc == 0 && w.read("cli.log") == "today --json\n" && w.incidents().is_empty(),
+        format!("rc={rc} cli={:?} {:?}", w.read("cli.log"), w.incidents()),
+    );
 }
 
 /// 큰 판이 다르거나, 백업이 실패하거나, 확인이 안 되면 알림만 내고 같은 판 차이로는 다시 하지 않는다.

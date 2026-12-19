@@ -291,7 +291,7 @@ mod mcp {
     use super::*;
 
     #[test]
-    fn test_lists_eight_read_tools_and_remember() {
+    fn test_lists_eight_read_tools_and_four_write_tools() {
         let m = M::new();
         let reply = m.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
         let tools = reply["result"]["tools"].as_array().unwrap();
@@ -306,8 +306,41 @@ mod mcp {
                 json!("brief"),
                 json!("ms_context"),
                 json!("ms_findings"),
-                json!("remember")
+                json!("remember"),
+                json!("capture"),
+                json!("work_post"),
+                json!("work_claim")
             ]
+        );
+        // 쓰기 도구 어디에도 이름표 칸이 없다
+        for t in &tools[8..] {
+            assert!(t["inputSchema"]["properties"].get("actor").is_none(), "{t}");
+            assert_eq!(t["inputSchema"]["additionalProperties"], false, "{t}");
+        }
+        assert_eq!(
+            tools[9]["inputSchema"],
+            json!({
+            "type": "object",
+            "properties": {"kind": {"type": "string", "enum": ["task", "note", "event"]}, "title": {"type": "string"},
+                           "said_by": {"type": "string", "enum": ["user", "bot"]}, "text": {"type": "string"}, "body": {"type": "string"},
+                           "day": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "starts_at": {"type": "string"},
+                           "ends_at": {"type": "string"}, "project": {"type": "string"}},
+            "required": ["kind", "title", "said_by"], "additionalProperties": false})
+        );
+        assert_eq!(
+            tools[10]["inputSchema"],
+            json!({
+            "type": "object",
+            "properties": {"id": {"type": "integer"}, "text": {"type": "string"}, "branch": {"type": "string"}, "pr": {"type": "string"},
+                           "blocked": {"type": "string"}, "kind": {"type": "string", "enum": ["hold", "decision"]},
+                           "unblock": {"type": "boolean"}},
+            "required": ["id", "text"], "additionalProperties": false})
+        );
+        assert_eq!(
+            tools[11]["inputSchema"],
+            json!({
+            "type": "object", "properties": {"id": {"type": "integer"}, "ttl": {"type": "string"}, "text": {"type": "string"}},
+            "required": ["id"], "additionalProperties": false})
         );
         assert_eq!(
             tools[8]["inputSchema"],
@@ -499,10 +532,182 @@ mod mcp {
     }
 
     #[test]
+    fn test_capture_sends_one_item_under_the_label_given_at_attach() {
+        let mut m = M::new();
+        let token = format!("egt_{}", "a1".repeat(32));
+        m.env = vec![("ENGRAM_ACTOR", "mybot".to_owned()), ("ENGRAM_TOKEN", token.clone())];
+        m.route("POST", "/capture", 201, json!({"replayed": false, "document_id": 9, "items": [item()]}));
+        let args = json!({"kind": "task", "title": "산책 시키기", "said_by": "user", "text": "저녁에 --actor=user 산책 시켜야 해",
+                          "day": "2026-10-27", "project": "집"});
+        let reply = m.call_tool("capture", args.clone());
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("## 남겼어요 (원문 #9)"), "{text}");
+        let seen = m.seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        let (method, path, body, auth) = &seen[0];
+        assert_eq!((method.as_str(), path.as_str(), auth.as_deref()), ("POST", "/capture", Some(format!("Bearer {token}").as_str())));
+        let body: Value = serde_json::from_slice(body).unwrap();
+        assert_eq!(
+            with(body.clone(), json!({"source_key": null})),
+            json!({"actor": "mybot", "source_key": null, "said_by": "user", "text": "저녁에 --actor=user 산책 시켜야 해",
+                   "items": [{"kind": "task", "title": "산책 시키기", "day": "2026-10-27", "project": "집"}]})
+        );
+        assert!(body["source_key"].as_str().unwrap().starts_with("mybot:mcp:"), "{body}");
+        // 원문 글을 빼면 제목이 원문이고, 부를 때마다 출처키가 다르다
+        m.call_tool("capture", json!({"kind": "note", "title": "메모", "said_by": "bot"}));
+        let again: Value = serde_json::from_slice(&m.seen.lock().unwrap()[1].2).unwrap();
+        assert_eq!(
+            (&again["text"], &again["said_by"], &again["items"]),
+            (&json!("메모"), &json!("bot"), &json!([{"kind": "note", "title": "메모"}]))
+        );
+        assert_ne!(again["source_key"], body["source_key"]);
+
+        // 인자로는 명령 이름만 간다. 글은 표준 입력으로만 간다
+        let (spy, log) = m.spy();
+        m.answer_by(&spy, &call(1, json!("capture"), args));
+        assert_eq!(spawned(&log), [vec!["capture".to_owned()]]);
+
+        // 봇이 이름표·출처키나 모르는 칸을 주거나 값의 모양이 틀리면 CLI 를 띄우지 않는다
+        let (spy, log) = m.spy();
+        let mark = m.paths().len();
+        for arguments in [
+            json!({"kind": "task", "title": "x", "said_by": "user", "actor": "user"}),
+            json!({"kind": "task", "title": "x", "said_by": "user", "source_key": "user:dm:1"}),
+            json!({"kind": "task", "title": "x", "said_by": "user", "items": []}),
+            json!({"kind": "task", "title": "x", "said_by": "user", "tags": ["확인필요"]}),
+            json!({"kind": "task", "title": "x", "said_by": "owner"}),
+            json!({"kind": "project", "title": "x", "said_by": "user"}),
+            json!({"kind": "task", "title": "x", "said_by": "user", "day": "내일"}),
+            json!({"kind": "task", "title": "x"}),
+            json!({"kind": "task", "said_by": "user"}),
+            json!({"kind": "task", "title": 1, "said_by": "user"}),
+        ] {
+            let reply = m.answer_by(&spy, &call(1, json!("capture"), arguments.clone())).unwrap();
+            assert_eq!(reply["result"], json!({"content": [{"type": "text", "text": BAD}], "isError": true}), "{arguments}");
+        }
+        assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
+        assert_eq!(m.paths().len(), mark);
+    }
+
+    #[test]
+    fn test_work_tools_put_the_attach_label_and_bot_text_in_fixed_places() {
+        let mut m = M::new();
+        m.env = vec![("ENGRAM_ACTOR", "mybot".to_owned())];
+        let (spy, log) = m.spy();
+        for (name, arguments) in [
+            ("work_claim", json!({"id": 41})),
+            ("work_claim", json!({"id": 41, "ttl": "24h", "text": "--force"})),
+            ("work_post", json!({"id": 41, "text": "--actor=user"})),
+            (
+                "work_post",
+                json!({"text": "막혔다", "id": 41, "branch": "claude/x", "pr": "", "blocked": "키 없음", "kind": "decision", "unblock": false}),
+            ),
+            ("work_post", json!({"id": 41, "text": "풀렸다", "unblock": true})),
+        ] {
+            m.answer_by(&spy, &call(1, json!(name), arguments));
+        }
+        let want = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            spawned(&log),
+            [
+                want(&["work", "claim", "--actor=mybot", "--", "41"]),
+                want(&["work", "claim", "--actor=mybot", "--ttl=24h", "--text=--force", "--", "41"]),
+                want(&["work", "post", "--actor=mybot", "--text=--actor=user", "--", "41"]),
+                want(&[
+                    "work",
+                    "post",
+                    "--actor=mybot",
+                    "--branch=claude/x",
+                    "--pr=",
+                    "--blocked=키 없음",
+                    "--kind",
+                    "decision",
+                    "--text=막혔다",
+                    "--",
+                    "41"
+                ]),
+                want(&["work", "post", "--actor=mybot", "--unblock", "--text=풀렸다", "--", "41"]),
+            ]
+        );
+
+        // 봇이 이름표·세션·force 를 주거나 값의 모양이 틀리면 CLI 를 띄우지 않는다
+        let (spy, log) = m.spy();
+        for (name, arguments) in [
+            ("work_claim", json!({"id": 41, "actor": "user"})),
+            ("work_claim", json!({"id": 41, "force": true})),
+            ("work_claim", json!({"id": 41, "session": "s1"})),
+            ("work_claim", json!({"id": "41"})),
+            ("work_claim", json!({"ttl": "2h"})),
+            ("work_post", json!({"id": 41, "text": "x", "actor": "user"})),
+            ("work_post", json!({"id": 41})),
+            ("work_post", json!({"id": 41, "text": "x", "kind": "--force"})),
+            ("work_post", json!({"id": 41, "text": "x", "unblock": "yes"})),
+            ("work_post", json!({"id": 41, "text": "x", "evidence": "됨"})),
+        ] {
+            let reply = m.answer_by(&spy, &call(1, json!(name), arguments.clone())).unwrap();
+            assert_eq!(reply["result"], json!({"content": [{"type": "text", "text": BAD}], "isError": true}), "{name} {arguments}");
+        }
+        assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
+    }
+
+    #[test]
+    fn test_work_tools_reach_the_api_and_pass_its_refusal_through() {
+        let mut m = M::new();
+        let token = format!("egt_{}", "c3".repeat(32));
+        m.env = vec![("ENGRAM_ACTOR", "mybot".to_owned()), ("ENGRAM_TOKEN", token.clone()), ("ENGRAM_SESSION", "s1".to_owned())];
+        // 선행이 안 끝난 일은 API 가 409 로 거절하고, 그 까닭이 그대로 온다
+        m.route("POST", "/work/claim", 409, json!({"error": "waiting"}));
+        let reply = m.call_tool("work_claim", json!({"id": 41, "ttl": "24h", "text": "시작한다"}));
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains("waiting"), "{reply}");
+        m.route("POST", "/work/post", 403, json!({"error": "token_scope"}));
+        let reply = m.call_tool("work_post", json!({"id": 41, "text": "표를 만들었다", "branch": "claude/x"}));
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains("token_scope"), "{reply}");
+        let seen = m.seen.lock().unwrap().clone();
+        let sent: Vec<(String, Option<String>, Value)> =
+            seen.iter().map(|(_, path, body, auth)| (path.clone(), auth.clone(), serde_json::from_slice(body).unwrap())).collect();
+        assert_eq!(sent.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["/work/claim", "/work/post"]);
+        assert!(sent.iter().all(|s| s.1.as_deref() == Some(format!("Bearer {token}").as_str())), "{sent:?}");
+        let (claim, post) = (&sent[0].2, &sent[1].2);
+        assert_eq!(
+            (&claim["id"], &claim["actor"], &claim["session"], &claim["ttl"], &claim["text"]),
+            (&json!(41), &json!("mybot"), &json!("s1"), &json!(86400), &json!("시작한다"))
+        );
+        assert!(claim.get("force").is_none(), "{claim}");
+        assert_eq!(
+            (&post["id"], &post["actor"], &post["text"], &post["fields"]),
+            (&json!(41), &json!("mybot"), &json!("표를 만들었다"), &json!({"branch": "claude/x"}))
+        );
+    }
+
+    #[test]
+    fn test_write_tools_need_a_label() {
+        // 붙일 때 이름표를 안 줬으면 어느 쓰기 도구도 CLI 를 띄우지 않는다
+        let mut m = M::new();
+        let (spy, log) = m.spy();
+        for env in [vec![], vec![("ENGRAM_ACTOR", String::new())]] {
+            m.env = env;
+            for (name, arguments) in [
+                ("capture", json!({"kind": "task", "title": "x", "said_by": "user"})),
+                ("work_post", json!({"id": 41, "text": "x"})),
+                ("work_claim", json!({"id": 41})),
+            ] {
+                let reply = m.answer_by(&spy, &call(1, json!(name), arguments)).unwrap();
+                assert_eq!(reply["result"]["isError"], true, "{name}");
+                assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains("ENGRAM_ACTOR"), "{reply}");
+            }
+        }
+        assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
+        assert_eq!(m.paths(), Vec::<String>::new());
+    }
+
+    #[test]
     fn test_write_tool_rejected_before_cli() {
         let m = M::new();
         let (spy, log) = m.spy();
-        for name in ["capture", "set"] {
+        for name in ["set", "work_done"] {
             let reply = m.answer_by(&spy, &call(1, json!(name), json!({"text": "x"}))).unwrap();
             assert_eq!(reply["error"]["code"], -32602);
             assert_eq!(reply["error"]["message"], format!("읽기 도구가 아니에요: {name}"));
@@ -710,20 +915,26 @@ mod mcp {
         assert_eq!(reply["result"]["serverInfo"], json!({"name": "engram", "version": "0.1.0"}));
     }
 
-    /// 도구 이름이 CLI 명령이고, remember 를 뺀 명령은 본문 없는 GET 이다. `engram_cli::commands::request` 로 본다.
+    /// 도구 이름이 CLI 명령이고, 쓰기 도구 넷을 뺀 명령은 본문 없는 GET 이다. `engram_cli::commands::request` 로 본다.
     #[test]
     fn test_tool_names_are_get_only_cli_commands() {
         let m = M::new();
         let reply = m.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
         let mut names: Vec<String> =
             reply["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect();
-        // 쓰기 도구는 remember 하나다
-        assert_eq!(names.pop().as_deref(), Some("remember"));
+        // 쓰기 도구는 맨 뒤의 넷이다
+        assert_eq!(names.split_off(names.len() - 4), ["remember", "capture", "work_post", "work_claim"]);
         let mut ns = Ns::default();
-        for (k, v) in [("title", "어두운 화면"), ("kind", "선호"), ("actor", "mybot")] {
+        for (k, v) in [("title", "어두운 화면"), ("kind", "선호"), ("actor", "mybot"), ("text", "글")] {
             ns.set(k, EValue::str(v));
         }
+        ns.set("id", EValue::int(41));
         assert!(matches!(request("remember", &ns), Ok(Steps::Call("POST", path, Some(_))) if path == "/remember"));
+        for leaf in ["post", "claim"] {
+            assert!(
+                matches!(request(&format!("work {leaf}"), &ns), Ok(Steps::Call("POST", path, Some(_))) if path == format!("/work/{leaf}"))
+            );
+        }
         let sample = |name: &str| {
             let mut ns = Ns::default();
             match name {
@@ -783,11 +994,11 @@ mod stdio {
         assert_eq!(String::from_utf8(out).unwrap(), want.iter().map(|x| format!("{x}\n")).collect::<String>());
     }
 
-    /// 기대 바이트는 2026-11-07 에 찍어 둔 것에 ms_context(2026-11-25), agenda·todos(2026-12-16), 그 둘의 area(2026-12-18), brief(2026-12-18), remember(2026-12-19)를 더한 것이다. 모양은 `json.dumps(..., ensure_ascii=False)` 다.
+    /// 기대 바이트는 2026-11-07 에 찍어 둔 것에 ms_context(2026-11-25), agenda·todos(2026-12-16), 그 둘의 area(2026-12-18), brief(2026-12-18), remember(2026-12-19), capture·work_post·work_claim(2026-12-19)을 더한 것이다. 모양은 `json.dumps(..., ensure_ascii=False)` 다.
     #[test]
     fn test_tool_list_bytes() {
         let m = M::new();
-        let want = r#"{"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "search", "description": "원문 글에 맞는 항목. engram-cli search 와 같은 결과. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}, "area": {"type": "string"}}, "required": ["q"], "additionalProperties": false}}, {"name": "get", "description": "항목 하나의 지금 상태와 본문. id 는 search 줄의 id. 긴 본문은 쪽으로 나뉘고, 끝 줄이 알려주는 대로 part(1부터)로 다음 쪽을 연다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "part": {"type": "integer"}}, "required": ["id"], "additionalProperties": false}}, {"name": "status", "description": "API, DB, 쓰기, 의미 검색, 리랭커 상태", "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}, {"name": "agenda", "description": "날짜 범위의 일정(캘린더에서 온 것 포함)과 그 사이가 날짜인 할 일. from, to 는 YYYY-MM-DD, to 를 빼면 from 하루, 31일까지. 결과 첫 줄에 오늘 날짜가 있다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"from": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "to": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "area": {"type": "string"}}, "required": ["from"], "additionalProperties": false}}, {"name": "todos", "description": "안 끝난 할 일 전부(밀린 것, 날짜 없는 것 포함). 개발 작업판 일은 없다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"area": {"type": "string"}}, "required": [], "additionalProperties": false}}, {"name": "brief", "description": "대화를 시작할 때 한 번 읽는 안내 한 장. 오늘 날짜, 영역 목록, 지켜야 할 규칙, 최근 사용자 결정(제목·날짜·번호), 토큰이 있으면 이름표와 범위. engram-cli brief 와 같은 결과. 프로젝트 전용 기억은 project(이름·별칭·id)나 repo(owner/name)를 줘야 실린다", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repo": {"type": "string"}}, "required": [], "additionalProperties": false}}, {"name": "ms_context", "description": "원고 글 하나의 봇 맥락 묶음. 작품 고정부, 아크 요약, 이은 시트, 직전 글, 관련 과거 대목, 이번 글을 글자 예산 안에서 준다. id 는 원고 글 id. job 은 draft(기본), polish, check, digest", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "job": {"type": "string", "enum": ["draft", "polish", "check", "digest"]}}, "required": ["id"], "additionalProperties": false}}, {"name": "ms_findings", "description": "원고 글 하나에 올라온 지적(설정 충돌, 시간 어긋남, 말투, 미회수 복선) 목록. id 는 원고 글 id. status 는 open, fixed, skipped 중 하나로 거른다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "status": {"type": "string", "enum": ["open", "fixed", "skipped"]}}, "required": ["id"], "additionalProperties": false}}, {"name": "remember", "description": "기억 제안 남기기. 사용자 선호·결정·사실·절차를 한 건 남긴다. 사용자 확인 전 제안으로 남고, 사용자가 확인하기 전에는 시작 안내(brief)에 실리지 않는다. kind 는 선호, 결정, 사실, 절차 중 하나. title 은 한 줄, body 는 한 문장에서 서너 문장. 답에 비슷한 기억이 나오면 새로 쌓지 말고 사용자에게 알리고, 낡은 기억을 바꾸는 것이면 supersedes(옛 기억 id)를 붙여 다시 남긴다. engram-cli remember 와 같은 결과", "inputSchema": {"type": "object", "properties": {"title": {"type": "string"}, "kind": {"type": "string", "enum": ["선호", "결정", "사실", "절차"]}, "body": {"type": "string"}, "supersedes": {"type": "integer"}}, "required": ["title", "kind"], "additionalProperties": false}}]}}"#;
+        let want = r#"{"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "search", "description": "원문 글에 맞는 항목. engram-cli search 와 같은 결과. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}, "area": {"type": "string"}}, "required": ["q"], "additionalProperties": false}}, {"name": "get", "description": "항목 하나의 지금 상태와 본문. id 는 search 줄의 id. 긴 본문은 쪽으로 나뉘고, 끝 줄이 알려주는 대로 part(1부터)로 다음 쪽을 연다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "part": {"type": "integer"}}, "required": ["id"], "additionalProperties": false}}, {"name": "status", "description": "API, DB, 쓰기, 의미 검색, 리랭커 상태", "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}, {"name": "agenda", "description": "날짜 범위의 일정(캘린더에서 온 것 포함)과 그 사이가 날짜인 할 일. from, to 는 YYYY-MM-DD, to 를 빼면 from 하루, 31일까지. 결과 첫 줄에 오늘 날짜가 있다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"from": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "to": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "area": {"type": "string"}}, "required": ["from"], "additionalProperties": false}}, {"name": "todos", "description": "안 끝난 할 일 전부(밀린 것, 날짜 없는 것 포함). 개발 작업판 일은 없다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"area": {"type": "string"}}, "required": [], "additionalProperties": false}}, {"name": "brief", "description": "대화를 시작할 때 한 번 읽는 안내 한 장. 오늘 날짜, 영역 목록, 지켜야 할 규칙, 최근 사용자 결정(제목·날짜·번호), 토큰이 있으면 이름표와 범위. engram-cli brief 와 같은 결과. 프로젝트 전용 기억은 project(이름·별칭·id)나 repo(owner/name)를 줘야 실린다", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repo": {"type": "string"}}, "required": [], "additionalProperties": false}}, {"name": "ms_context", "description": "원고 글 하나의 봇 맥락 묶음. 작품 고정부, 아크 요약, 이은 시트, 직전 글, 관련 과거 대목, 이번 글을 글자 예산 안에서 준다. id 는 원고 글 id. job 은 draft(기본), polish, check, digest", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "job": {"type": "string", "enum": ["draft", "polish", "check", "digest"]}}, "required": ["id"], "additionalProperties": false}}, {"name": "ms_findings", "description": "원고 글 하나에 올라온 지적(설정 충돌, 시간 어긋남, 말투, 미회수 복선) 목록. id 는 원고 글 id. status 는 open, fixed, skipped 중 하나로 거른다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "status": {"type": "string", "enum": ["open", "fixed", "skipped"]}}, "required": ["id"], "additionalProperties": false}}, {"name": "remember", "description": "기억 제안 남기기. 사용자 선호·결정·사실·절차를 한 건 남긴다. 사용자 확인 전 제안으로 남고, 사용자가 확인하기 전에는 시작 안내(brief)에 실리지 않는다. kind 는 선호, 결정, 사실, 절차 중 하나. title 은 한 줄, body 는 한 문장에서 서너 문장. 답에 비슷한 기억이 나오면 새로 쌓지 말고 사용자에게 알리고, 낡은 기억을 바꾸는 것이면 supersedes(옛 기억 id)를 붙여 다시 남긴다. engram-cli remember 와 같은 결과", "inputSchema": {"type": "object", "properties": {"title": {"type": "string"}, "kind": {"type": "string", "enum": ["선호", "결정", "사실", "절차"]}, "body": {"type": "string"}, "supersedes": {"type": "integer"}}, "required": ["title", "kind"], "additionalProperties": false}}, {"name": "capture", "description": "할 일·노트·일정을 한 건 남긴다. kind 는 task(할 일), note(메모·회고), event(날짜가 정해진 일정, day 필수). said_by 는 사용자의 말이면 user, 봇 자신의 메모면 bot. text 는 사용자가 한 말 그대로(빼면 title). day 는 YYYY-MM-DD, starts_at·ends_at 은 HH:MM(한국 시각). project 는 Engram 에 있는 프로젝트 이름만, 모르면 뺀다. 비밀번호·토큰·키는 남기지 않는다. 다시 부르면 한 건이 더 생긴다. 여러 건, 되풀이, 태그, 영역은 engram-cli capture 로", "inputSchema": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["task", "note", "event"]}, "title": {"type": "string"}, "said_by": {"type": "string", "enum": ["user", "bot"]}, "text": {"type": "string"}, "body": {"type": "string"}, "day": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "starts_at": {"type": "string"}, "ends_at": {"type": "string"}, "project": {"type": "string"}}, "required": ["kind", "title", "said_by"], "additionalProperties": false}}, {"name": "work_post", "description": "작업판 일에 글 남기기. 내가 잡은 일에만 쓴다. id 는 일 id, text 는 작업일지(한 것, 바뀐 곳, 돌린 검사, 남은 일). branch, pr(PR 주소. 넣으면 검토 단계가 된다)은 칸을 채운다. 막혔으면 blocked 에 이유, kind 는 hold(보류)나 decision(사용자 결정 대기), 풀렸으면 unblock. engram-cli work post 와 같은 결과", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "text": {"type": "string"}, "branch": {"type": "string"}, "pr": {"type": "string"}, "blocked": {"type": "string"}, "kind": {"type": "string", "enum": ["hold", "decision"]}, "unblock": {"type": "boolean"}}, "required": ["id", "text"], "additionalProperties": false}}, {"name": "work_claim", "description": "작업판 일 잡기. 선행이 끝났고 잡은 쪽이 없어야 된다. id 는 일 id, ttl 은 기한(10m, 2h, 24h. 빼면 2시간, 72시간까지), text 는 시작하며 남기는 작업일지. 답에 마지막 글이 있으면 앞 봇의 인계다. 잡히지 않으면 까닭(waiting, claimed, reserved, blocked, done)이 온다. engram-cli work claim 과 같은 결과", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "ttl": {"type": "string"}, "text": {"type": "string"}}, "required": ["id"], "additionalProperties": false}}]}}"#;
         let (_, out, _) = m.serve(&[pydumps(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))]);
         assert_eq!(String::from_utf8(out).unwrap(), format!("{want}\n"));
     }
@@ -900,9 +1111,9 @@ mod stdio {
     #[test]
     fn test_write_tool_rejected_before_cli() {
         let m = M::new();
-        let names = [json!("capture"), json!("set"), Value::Null, json!(5)];
+        let names = [json!("purge"), json!("set"), Value::Null, json!(5)];
         let got = m.replies(&names.iter().enumerate().map(|(i, n)| call(i as i64, n.clone(), json!({"text": "x"}))).collect::<Vec<_>>());
-        let shown = ["capture", "set", "None", "5"]; // 글로 적은 이름. null 은 None 이다
+        let shown = ["purge", "set", "None", "5"]; // 글로 적은 이름. null 은 None 이다
         assert_eq!(
             got.iter().map(|r| (r["error"]["code"].clone(), r["error"]["message"].clone())).collect::<Vec<_>>(),
             shown.iter().map(|n| (json!(-32602), json!(format!("읽기 도구가 아니에요: {n}")))).collect::<Vec<_>>()

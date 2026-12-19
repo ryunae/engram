@@ -85,7 +85,7 @@ pub const MS_BOOK: &str = "원고";
 pub const MS_SHELF: &str = "자료집";
 const ID_TOP: i128 = 10i128.pow(18) - 1;
 const VERSION_TOP: i128 = (1 << 31) - 1;
-const CHANGES: &[&str] = &["title", "day", "project_id", "body", "tag_list", "wkind"];
+const CHANGES: &[&str] = &["title", "day", "project_id", "body", "tag_list", "wkind", "repeat"];
 /// 막힌 일의 종류(작업 칸 kind). 빈 글자는 칸을 지워 그냥 막힘으로 돌린다.
 pub const WORK_KINDS: [&str; 3] = ["", "hold", "decision"];
 const SUBKINDS: [&str; 6] = ["project", "area", "client", "repo", "person", "place"];
@@ -201,7 +201,7 @@ const BASE: Op = Op {
 
 /// 화면 동작 목록. 개수를 따로 적는 곳은 없다. statuspage_edit E43 이 이 목록을 읽어 동작마다 200 으로 지나간 시험이 있는지 본다.
 pub static OPS: &[Op] = &[
-    Op { name: "set", needs: &["id", "version"], may: CHANGES, prep: Some(for_work_kind), ..BASE },
+    Op { name: "set", needs: &["id", "version"], may: CHANGES, prep: Some(task_fits), ..BASE },
     Op { name: "done", needs: &["id", "version"], fixed: &[("status", Lit::S("done"))], ..BASE },
     Op {
         name: "drop",

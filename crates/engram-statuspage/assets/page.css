@@ -1260,6 +1260,8 @@ details.dmenu .menu .h{order:4;margin-top:var(--sp-1);padding:var(--sp-2) var(--
 details.dmenu a.olds{order:1}
 details.dmenu button.print{order:2}
 details.dmenu button.shr{order:2}
+details.dmenu .menu .gets{order:2;display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-3);box-sizing:border-box;min-height:var(--ctl-l);margin:0;padding:var(--sp-1) var(--sp-2);color:var(--text-2)}
+details.dmenu .menu .gets span{flex-basis:100%;font-size:var(--fs-xs);color:var(--text-3)}
 details.dmenu .iacts>button{order:3}
 details.dmenu .iacts>button[data-iop=drop]{order:5}
 details.dmenu .wipe>button{order:6}

@@ -188,6 +188,9 @@ mkdir "$REL"
 for n in $BINS; do
   cp -p "target/release/$n" "$REL/" || die "target/release/$n 이 없다"
 done
+# 첨부(PDF·그림) 글자 뽑기 도우미. Swift 라 cargo 가 만들지 않아 여기서 만든다(맥 기본 프레임워크만 쓴다).
+# API 가 자기 옆의 이 파일을 띄운다(crates/engram-api/src/ocr.rs). 없으면 API 는 첨부 글을 뽑지 않을 뿐이다
+swiftc -O crates/engram-api/ocr/engram-ocr.swift -o "$REL/engram-ocr" || die "첨부 글자 도우미(engram-ocr)를 못 만들었다(swiftc)"
 # mlx.metallib 은 지금 릴리스에 있을 때만 담는다
 if [ -e "$OPS/current/mlx.metallib" ]; then
   # 방금 빌드의 mlx-sys 결과 가운데 가장 최근 것. 빌드 폴더에 옛 설정의 사본이 남아 있을 수 있다

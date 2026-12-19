@@ -246,7 +246,10 @@ fn count_word(word: &str, n: usize) -> String {
 /// 글자로 찾은 것이 보인 것보다 더 있으면 `more` 에 지금 편 수(`n`)를 준다. 목록 끝에 「더 보기」가 붙고,
 /// `SEARCH_MAX` 까지 편 뒤에는 링크 대신 낱말을 더해 좁혀 보라는 말을 낸다.
 pub fn search_page(rows: &Value, q: &str, kind: Option<&str>, today: Date, more: Option<usize>) -> R<String> {
-    let head = r#"<div class="head"><h1>검색</h1></div>"#.to_owned() + &search_bar(q, None);
+    // 검색어 안 거르기(API 의 query.rs)를 쓰는 법 한 줄
+    let head = r#"<div class="head"><h1>검색</h1></div>"#.to_owned()
+        + &search_bar(q, None)
+        + r#"<p class="m">거르기: tag:태그 area:영역 kind:task|note|event after:2026-12-01(그날부터) before:2027-01-01(그날 전까지) -뺄말</p>"#;
     let href = |k: Option<&str>, n: Option<&str>| {
         let mut pairs = vec![("q", q)];
         pairs.extend(k.map(|k| ("k", k)));

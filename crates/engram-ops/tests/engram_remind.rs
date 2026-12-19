@@ -38,6 +38,11 @@ impl World {
 
     /// 그 시각(HH:MM)에 한 번 돌린다.
     fn at(&self, now: &str, extra: &[(&str, &str)]) -> i32 {
+        self.run(now, extra).0
+    }
+
+    /// [`World::at`] 과 같되 표준 오류도 준다.
+    fn run(&self, now: &str, extra: &[(&str, &str)]) -> (i32, String) {
         let mut cmd = Command::new("/bin/bash");
         cmd.arg(format!("{}/bin/engram-remind.sh", engram_ops::root()))
             .env_clear()
@@ -45,7 +50,8 @@ impl World {
             .env("PATH", "/usr/bin:/bin")
             .env("REMIND_NOW", now)
             .env("REMIND_NOTIFY_CMD", self.home.join("notify"));
-        cmd.envs(extra.iter().copied()).output().unwrap().status.code().unwrap_or(-1)
+        let out = cmd.envs(extra.iter().copied()).output().unwrap();
+        (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stderr).into_owned())
     }
 
     fn sent(&self) -> Vec<String> {
@@ -119,25 +125,54 @@ fn engram_remind() {
     let w = World::new();
     w.at("11:00", &[("REMIND_LEAD", "30"), ("REMIND_MORNING", "23:00")]);
     t.check_d("R10 REMIND_LEAD 로 몇 분 전인지 바꾼다", w.sent() == ["Engram 곧 시작|11:30 회의"], format!("{:?}", w.sent()));
+    // 못 한 때: API 에 안 닿은 것만 조용히 넘기고, 나머지는 까닭 한 줄과 rc 1(감시가 장애 기록에 남긴다)
     let w = World::new();
     fs::write(w.home.join("today.json"), "db_error").unwrap();
-    let rc = w.at("11:25", &[]);
-    t.check_d("R11 답이 JSON 이 아니면 조용히 끝낸다", rc == 0 && w.sent().is_empty() && w.state().is_empty(), format!("rc={rc}"));
+    let (rc, err) = w.run("11:25", &[]);
+    t.check_d(
+        "R11 답이 JSON 이 아니면 알리지 않고 rc 1, 까닭 한 줄",
+        rc == 1 && w.sent().is_empty() && w.state().is_empty() && err == "today 답에 날짜가 없음\n",
+        format!("rc={rc} {err:?}"),
+    );
+    for code in ["5", "6"] {
+        put(&w.home.join("engram/current/engram-cli"), &format!("#!/bin/sh\nexit {code}\n"));
+        let (rc, err) = w.run("11:25", &[]);
+        t.check_d(format!("R12 API 에 안 닿으면(engram-cli rc {code}) 조용히 rc 0"), rc == 0 && err.is_empty(), format!("rc={rc} {err:?}"));
+    }
+    put(&w.home.join("engram/current/engram-cli"), "#!/bin/sh\nexit 2\n");
+    let (rc, err) = w.run("11:25", &[]);
+    t.check_d(
+        "R13 engram-cli 가 다른 까닭으로 실패하면 rc 1",
+        rc == 1 && err == "today 읽기 실패(engram-cli rc=2)\n",
+        format!("rc={rc} {err:?}"),
+    );
     fs::remove_file(w.home.join("engram/current/engram-cli")).unwrap();
-    let rc = w.at("11:25", &[]);
-    t.check_d("R12 engram-cli 가 없어도 rc 0", rc == 0 && w.sent().is_empty(), format!("rc={rc}"));
-
-    // 손으로 돌리면(launchd 감시 밖, 알림 명령 없음) 보냈다고 적지 않는다
+    let (rc, err) = w.run("11:25", &[]);
+    t.check_d("R14 engram-cli 가 없으면 rc 1", rc == 1 && w.sent().is_empty() && err == "engram-cli 없음\n", format!("rc={rc} {err:?}"));
     let w = World::new();
-    let rc = Command::new("/bin/bash")
-        .arg(format!("{}/bin/engram-remind.sh", engram_ops::root()))
-        .env_clear()
-        .env("HOME", w.home.path())
-        .env("PATH", "/usr/bin:/bin")
-        .env("REMIND_NOW", "11:25")
-        .output()
-        .unwrap()
-        .status
-        .code();
-    t.check_d("R13 감시 밖에서 돌리면 아무것도 하지 않는다", rc == Some(0) && w.state().is_empty(), format!("rc={rc:?}"));
+    put(&w.home.join("notify"), "#!/bin/sh\nexit 1\n");
+    let (rc, err) = w.run("11:25", &[]);
+    t.check_d(
+        "R15 알림을 못 띄우면 rc 1. 같은 알림을 매분 다시 시도하지 않게 보낸 것으로는 적는다",
+        rc == 1 && err == "화면 알림을 띄우지 못함\n" && w.state().contains("2026-01-02 4 11:30:00"),
+        format!("rc={rc} {err:?} {}", w.state()),
+    );
+
+    // 감시가 launchd 이름표(REMIND_LAUNCHD)를 넘길 때만 움직인다. 손으로 돌리면 engram-cli 가 없어도 아무 일도 없다.
+    // XPC_SERVICE_NAME 은 보지 않는다(macOS /bin/bash 가 자식에게 0 을 넘겨 감시 안에서는 늘 안 맞는다)
+    let w = World::new();
+    fs::remove_file(w.home.join("engram/current/engram-cli")).unwrap();
+    let bare = |extra: &[(&str, &str)]| {
+        let mut cmd = Command::new("/bin/bash");
+        cmd.arg(format!("{}/bin/engram-remind.sh", engram_ops::root()))
+            .env_clear()
+            .env("HOME", w.home.path())
+            .env("PATH", "/usr/bin:/bin")
+            .env("REMIND_NOW", "11:25");
+        cmd.envs(extra.iter().copied()).output().unwrap().status.code()
+    };
+    let rc = bare(&[]);
+    t.check_d("R16 감시 밖에서 돌리면 아무것도 하지 않는다", rc == Some(0) && w.state().is_empty(), format!("rc={rc:?}"));
+    let rc = bare(&[("REMIND_LAUNCHD", "com.example.pg-watchdog")]);
+    t.check_d("R17 감시가 launchd 이름표를 넘기면 움직인다(여기서는 engram-cli 가 없어 rc 1)", rc == Some(1), format!("rc={rc:?}"));
 }

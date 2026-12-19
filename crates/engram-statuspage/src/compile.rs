@@ -11,6 +11,8 @@
 use engram_cli::Status;
 use engram_compile::{Book, Format, Part, compile};
 
+pub(crate) use crate::note_export::{File, Got};
+use crate::note_export::{file_name, whole};
 use crate::screen::{Get, fetch_concurrently};
 use crate::v::*;
 
@@ -18,28 +20,6 @@ use crate::v::*;
 const SHEETS: [&str; 5] = ["character", "place", "item", "lore", "collection"];
 /// 본문을 한 번에 읽는 글 수.
 const AT_ONCE: usize = 6;
-
-pub struct File {
-    pub name: String,
-    pub media_type: &'static str,
-    pub data: Vec<u8>,
-}
-
-pub enum Got {
-    File(File),
-    /// (코드, 한 줄)
-    No(u16, &'static str),
-}
-
-/// 파일 이름에 못 쓰는 글자를 뺀다. 비면 `원고`.
-fn file_name(parts: &[&str], ext: &str) -> String {
-    let clean = |s: &str| {
-        let kept: String = s.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect();
-        kept.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect::<String>()
-    };
-    let name = parts.iter().map(|p| clean(p)).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" - ");
-    format!("{}.{ext}", if name.is_empty() { "원고" } else { name.trim_end_matches('.') })
-}
 
 /// 제목 줄. 회차는 「3화 제목」이고, 제목이 이미 그 번호로 시작하면 한 번만 적는다.
 pub(crate) fn heading(row: &Value) -> R<String> {
@@ -52,16 +32,9 @@ pub(crate) fn heading(row: &Value) -> R<String> {
     Ok(if title.starts_with(&word) { title } else { format!("{word} {title}").trim().to_owned() })
 }
 
-/// 본문 전체. `/item` 은 긴 본문을 쪽으로 나눠 준다.
+/// 본문 전체.
 pub(crate) fn body(get_api: Get<'_>, id: &str) -> R<Value> {
-    let it = get_api(&format!("/item?id={id}"))?;
-    let mut text = s_of(get(&it, "body")?).unwrap_or_default().to_owned();
-    let parts = get(&it, "body_parts")?;
-    let parts = if truthy(parts) { int_of(parts)?.parse::<usize>().unwrap_or(1) } else { 1 };
-    for part in 2..=parts {
-        text.push_str(s_of(get(&get_api(&format!("/item?id={id}&part={part}"))?, "body")?).unwrap_or_default());
-    }
-    Ok(Value::str(text))
+    Ok(Value::Str(whole(get_api, id, &get_api(&format!("/item?id={id}"))?)?))
 }
 
 fn depth(r: &Value) -> R<usize> {
@@ -229,24 +202,12 @@ pub fn export(get_api: Get<'_>, root: &str, qs: &indexmap::IndexMap<String, Vec<
     // 글 하나만 받을 때는 그 글의 제목이 맨 위 제목이라 원고 이름을 따로 적지 않는다
     let first = kept[0];
     let (title, name) = match at_id {
-        None => (book.clone(), file_name(&[&book], format.ext())),
+        None => (book.clone(), file_name(&[&book], format.ext(), "원고")),
         Some(_) => {
             let own = heading(first)?;
-            (if parts[0].heading.is_some() { String::new() } else { own.clone() }, file_name(&[&book, &own], format.ext()))
+            (if parts[0].heading.is_some() { String::new() } else { own.clone() }, file_name(&[&book, &own], format.ext(), "원고"))
         }
     };
     let data = compile(&Book { title, parts }, format).map_err(crash)?;
     Ok(Got::File(File { name, media_type: format.media_type(), data }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::file_name;
-
-    #[test]
-    fn test_file_name_drops_path_marks_and_falls_back() {
-        assert_eq!(file_name(&["달의 뒷면", "3화 a/b: \"끝\"?"], "docx"), "달의 뒷면 - 3화 a b 끝.docx");
-        assert_eq!(file_name(&["///", ""], "pdf"), "원고.pdf");
-        assert_eq!(file_name(&["끝."], "txt"), "끝.txt");
-    }
 }

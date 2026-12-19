@@ -133,7 +133,7 @@ fn event_repeat() {
 
     let bad = |rule: Value, key: &str| reject(c.capture(&json!([event("틀린 규칙", json!({"repeat": rule}))]), key, O));
     ck.check_d(
-        "R9 모양이 어긋난 규칙과 일정이 아닌 항목의 규칙은 거절한다",
+        "R9 모양이 어긋난 규칙과 노트의 규칙은 거절한다(할 일의 규칙은 task_repeat 가 본다)",
         [
             json!({"every": "hour"}),
             json!({"every": "week", "days": [8]}),
@@ -149,7 +149,7 @@ fn event_repeat() {
         .into_iter()
         .enumerate()
         .all(|(i, rule)| bad(rule, &format!("r3-{i}")).as_deref() == Some("invalid_change"))
-            && reject(c.capture(&json!([{"kind": "task", "title": "할 일", "repeat": {"every": "day"}}]), "r4", O)).as_deref()
+            && reject(c.capture(&json!([{"kind": "note", "title": "노트", "repeat": {"every": "day"}}]), "r4", O)).as_deref()
                 == Some("invalid_change"),
         "",
     );

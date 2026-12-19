@@ -393,6 +393,32 @@ fn test_review_ops_work_on_projects() {
     assert_eq!((kept["version"].clone(), kept["changes"].clone()), (json!(4), json!({"journal": "검토: 계속 진행"})));
 }
 
+/// 할 일의 반복 칸. 글을 규칙으로 바꿔 보내고 비우면 지운다. 못 읽는 글과 이미 지난 끝 날짜는 거절한다.
+#[test]
+fn test_task_repeat_text_becomes_a_rule() {
+    let mut e = E::new();
+    let item = with(&task(), json!({"version": 3, "day": "2099-03-10", "repeat": null, "props": {}}));
+    let mut set = |item: &Value, kw: Value| -> Result<Value, Fail> {
+        let parsed = e.p(with(&json!({"op": "set", "id": 7, "version": 3}), kw));
+        let fit = e.0.call("edits.task_fits", json!([parsed, item, []]))?;
+        Ok(e.to_api(&fit, "user")[2]["changes"].clone())
+    };
+    assert_eq!(set(&item, json!({"repeat": "매주 월수"})), Ok(json!({"repeat": {"every": "week", "days": [1, 3]}})));
+    assert_eq!(set(&item, json!({"repeat": "3일마다"})), Ok(json!({"repeat": {"every": "day", "interval": 3}})));
+    // 끝 날짜의 해는 할 일의 날짜를 기준으로 읽는다(날짜가 오늘보다 뒤일 때)
+    assert_eq!(set(&item, json!({"repeat": "매달 | 1/15까지"})), Ok(json!({"repeat": {"every": "month", "until": "2100-01-15"}})));
+    assert_eq!(set(&item, json!({"repeat": ""})), Ok(json!({"repeat": null})));
+    assert_eq!(set(&item, json!({"repeat": null})), Ok(json!({"repeat": null})));
+    // 날짜 없는 할 일도 규칙을 둔다. 다른 칸만 고치면 규칙을 건드리지 않는다
+    let undated = with(&item, json!({"day": null}));
+    assert_eq!(set(&undated, json!({"repeat": "격주"})), Ok(json!({"repeat": {"every": "week", "interval": 2}})));
+    assert_eq!(set(&item, json!({"title": "새 제목"})), Ok(json!({"title": "새 제목"})));
+    assert_eq!(set(&item, json!({"repeat": "매주 | 10번"})), Ok(json!({"repeat": {"every": "week", "count": 10}})));
+    for bad in ["가끔", "매주 2000-01-01까지", "매주 | 10번 | 2100-01-01까지"] {
+        assert_eq!(set(&item, json!({"repeat": bad})).unwrap_err().refused(), ("bad_request".to_owned(), json!("repeat")));
+    }
+}
+
 /// 항목 페이지의 「막힘 종류」. wkind 는 작업 칸 kind 가 되고, 다른 칸은 그대로 실어 props 를 통째로 보낸다.
 #[test]
 fn test_work_kind_becomes_the_kind_prop_and_keeps_the_rest() {

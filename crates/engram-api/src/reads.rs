@@ -256,11 +256,18 @@ impl App {
     /// 세 군데에서 뺀다. 하나가 빠져도 나머지가 막는다.
     /// `area=` 를 주면 그 영역 것만 글자·벡터 후보를 고르기 전에 거르고 답에 `area` 를 싣는다(`todos` 와 같은 풀기).
     pub async fn find_items(&self, q: &Q, hide: bool) -> R<(Value, String, (u128, u128))> {
-        let term = need_term(q)?;
+        // 검색어 안 거르기(tag: area: kind: before: after: -낱말)를 떼고 남은 글로 찾는다. 거르기만 있으면 글 없이 거른다
+        let asked = crate::query::parse(need_term(q)?)?;
+        let term = asked.text.as_str();
         let limit = need_limit(q, 20, 50, "limit")?;
-        let area = match self.area_param(q, hide).await? {
+        let area = match self.area_named(asked.area.as_deref().or(first(q, "area")), hide).await? {
             Some(a) => Some((i128_of(at(&a, "id")?)?, a)),
             None => None,
+        };
+        // 찾을 글이 없으면 거르기 칸이 비어도 `{}` 를 준다(영역만 쓴 검색). 글도 거르기도 영역도 없으면 DB 가 empty_query 로 막는다
+        let filter = match asked.filter {
+            None if term.is_empty() && area.is_some() => Some("'{}'::jsonb".to_owned()),
+            f => f.map(|f| format!("{}::jsonb", lit_str(&dumps(&Value::Dict(f), false, false)))),
         };
         // 쓰는 만큼만 받는다: 모델이 없으면 limit 건, 있으면 리랭커 후보 KEYWORD_DOCS 건.
         // document_text 는 원문이 아니라 SQL 이 자른 리랭커 창이다(마이그레이션 061, search.rank_window)
@@ -268,14 +275,17 @@ impl App {
         let t0 = Instant::now();
         let hits = self
             .pg
-            // 가릴 것도 영역도 없으면 두 인자로, 영역이 없으면 세 인자까지로 불러 마이그레이션 101·106 전의 함수와도 맞는다
+            // 가릴 것도 영역도 없으면 두 인자로, 영역이 없으면 세 인자까지로 불러 마이그레이션 101·106 전의 함수와도 맞는다.
+            // 검색어 안 거르기가 있을 때만 다섯 인자다(113 뒤의 모양)
             .json(&format!(
                 "select item_id, document_id, title, document_text, score from search.find_items({}, {fetch}{})",
                 lit_str(term),
-                match &area {
-                    Some((id, _)) => format!(", {}, {id}", hide_or_none(hide)),
-                    None if hide => format!(", {}", hide_sql()),
-                    None => String::new(),
+                match (&area, &filter) {
+                    (area, Some(f)) =>
+                        format!(", {}, {}, {f}", hide_or_none(hide), area.as_ref().map_or("null".to_owned(), |(id, _)| id.to_string())),
+                    (Some((id, _)), None) => format!(", {}, {id}", hide_or_none(hide)),
+                    (None, None) if hide => format!(", {}", hide_sql()),
+                    (None, None) => String::new(),
                 }
             ))
             .await?;
@@ -285,8 +295,13 @@ impl App {
         if let Some((id, _)) = &area {
             only.push(format!("i.id in (select core.member_ids({id}))"));
         }
+        if let Some(f) = &filter {
+            only.push(format!("search.passes(i.id, {f})"));
+        }
         let only = (!only.is_empty()).then(|| only.join(" and "));
-        let (hits, partial) = self.ranked_in(term, list_of(&hits)?.to_vec(), only.as_deref()).await;
+        // 찾을 글이 없으면 뜻으로 찾을 것도 없다. 거른 것을 나중 것부터 그대로 준다
+        let hits = list_of(&hits)?.to_vec();
+        let (hits, partial) = if term.is_empty() { (hits, false) } else { self.ranked_in(term, hits, only.as_deref()).await };
         let rank = t0.elapsed().as_millis();
         let mut rows = cut_documents(hits, limit as usize)?;
         if hide {
@@ -523,14 +538,26 @@ impl App {
             if term.is_empty() {
                 return Err(bad("q 가 없음"));
             }
+            // 검색어 안 거르기(`/find` 와 같은 문법). 영역은 id 로 풀어 거르기의 area 칸에 싣는다
+            let asked = crate::query::parse(term)?;
+            let term = asked.text.as_str();
+            let mut filter = asked.filter;
+            if let Some(a) = self.area_named(asked.area.as_deref(), false).await? {
+                filter.get_or_insert_default().insert("area".into(), at(&a, "id")?.clone());
+            }
             let limit = need_limit(q, 50, 200, "limit")?;
             // only 는 남길 종류(되풀이해 적는다). 처음 쪽을 거르지 않고 찾을 때는 두 인자로 불러, 075 마이그레이션 전의 함수와도 맞는다.
             let (offset, only) = (need_offset(q, 100_000, "offset")?, q.get("only").cloned().unwrap_or_default());
             if only.iter().any(|k| !["task", "event", "note"].contains(&k.as_str())) {
                 return Err(bad("only 는 task, event, note"));
             }
-            let paged = if offset > 0 || !only.is_empty() {
-                format!(", {offset}, array(select jsonb_array_elements_text({}::jsonb))", lit_str(&dumps(&strings(only), false, false)))
+            // 거르기가 있을 때만 다섯 인자다(113 마이그레이션 뒤의 모양)
+            let paged = if offset > 0 || !only.is_empty() || filter.is_some() {
+                format!(
+                    ", {offset}, array(select jsonb_array_elements_text({}::jsonb)){}",
+                    lit_str(&dumps(&strings(only), false, false)),
+                    filter.map_or(String::new(), |f| format!(", {}::jsonb", lit_str(&dumps(&Value::Dict(f), false, false))))
+                )
             } else {
                 String::new()
             };
@@ -591,7 +618,12 @@ impl App {
     /// 읽기의 `area=`(이름이나 id)를 영역 하나 `{id, name}` 로 푼다. 비면 거르지 않는다(None).
     /// 모르는 이름, 영역이 아닌 id, `remote` 에서 가린 영역은 모두 같은 `unknown_area` 와 후보다.
     async fn area_param(&self, q: &Q, remote: bool) -> R<Option<Value>> {
-        let Some(name) = first(q, "area").map(py::strip).filter(|s| !s.is_empty()) else { return Ok(None) };
+        self.area_named(first(q, "area"), remote).await
+    }
+
+    /// `area_param` 의 풀기. 검색어 안의 `area:이름` 도 이 길로 푼다.
+    async fn area_named(&self, name: Option<&str>, remote: bool) -> R<Option<Value>> {
+        let Some(name) = name.map(py::strip).filter(|s| !s.is_empty()) else { return Ok(None) };
         let got = self.sj(&format!("select core.area_pick({}, {})", lit_str(name), hide_or_none(remote))).await?;
         if let Some(candidates) = dict_of(&got)?.get("candidates") {
             let body = [("area".to_owned(), Value::str(name)), ("candidates".to_owned(), candidates.clone())];
