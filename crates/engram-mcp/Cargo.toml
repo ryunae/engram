@@ -14,7 +14,7 @@ name = "engram-mcp-http"
 path = "src/http.rs"
 
 [features]
-# 끌 수 있는 모듈의 도구(engram-core `module.rs`). 기본은 모두 넣는다. manuscript 를 빼면 ms_context·ms_findings 가, work 를 빼면 work_post·work_claim 이 도구 목록에 없다.
+# 끌 수 있는 모듈의 도구(engram-core `module.rs`). 기본은 모두 넣는다. manuscript 를 빼면 ms_context·ms_findings 가, work 를 빼면 work_post·work_claim·work_done 이 도구 목록에 없다.
 default = ["manuscript", "work"]
 manuscript = []
 work = []

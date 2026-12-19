@@ -1,4 +1,4 @@
-//! `engram-mcp`. Engram MCP 의 stdio 전송(읽기 도구와 쓰기 도구 remember·capture·work_post·work_claim). 한 줄이 JSON-RPC 메시지 하나다. 포트를 열지 않는다. 몸통은 `lib.rs` 다.
+//! `engram-mcp`. Engram MCP 의 stdio 전송(읽기 도구와 쓰기 도구 remember·capture·set·work_post·work_claim·work_done). 한 줄이 JSON-RPC 메시지 하나다. 포트를 열지 않는다. 몸통은 `lib.rs` 다.
 
 use std::io::{BufRead, Write};
 

@@ -159,6 +159,8 @@ fn six_tools_and_a_bare_child() {
         ("capture", json!({"kind": "task", "title": "x", "said_by": "user"})),
         ("work_post", json!({"id": 1, "text": "x"})),
         ("work_claim", json!({"id": 1})),
+        ("set", json!({"id": 1, "version": 1, "status": "done"})),
+        ("work_done", json!({"id": 1, "evidence": "x"})),
     ] {
         let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}));
         assert_eq!(r.json()["error"]["code"], -32602, "{name}");

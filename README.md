@@ -95,7 +95,7 @@ The second bot follows the skill text: it reloads the list and asks the person. 
 
 - **Records are rows, not notes.** The original text of what was said is kept in `documents` and never edited. Tasks, events, notes and projects live in one table, `items`. The change log is append-only: database triggers reject update, delete and truncate.
 - **Views are filters over the same rows.** Today, past days, projects and the journal are not stored separately. A past day's task status and dates are computed from the events before the end of that day.
-- **One door for writes.** A single HTTP API accepts them and the CLI is its client. `engram-mcp` is a stdio MCP server that exposes the read tools (search, get, status, agenda, todos, brief, manuscript context and findings) and four write tools: `remember` (a memory proposal for the owner to confirm), `capture` (one task, note or event), `work_post` and `work_claim` (the work board). The actor label comes from `ENGRAM_ACTOR` set when the server is attached, never from the bot. The API listens on 127.0.0.1 only and blocks requests whose Host is not an accepted name or that carry an Origin header (sent by a browser).
+- **One door for writes.** A single HTTP API accepts them and the CLI is its client. `engram-mcp` is a stdio MCP server that exposes the read tools (search, get, status, agenda, todos, brief, manuscript context and findings) and six write tools: `remember` (a memory proposal for the owner to confirm), `capture` (one task, note or event), `set` (change one item, version required), `work_post`, `work_claim` and `work_done` (the work board; done needs evidence). The actor label comes from `ENGRAM_ACTOR` set when the server is attached, never from the bot. The API listens on 127.0.0.1 only and blocks requests whose Host is not an accepted name or that carry an Origin header (sent by a browser).
 - **Filtering at the door.** A repeat with the same source key creates nothing new and returns the first result. Anything that looks like a secret is refused with 422. For an ambiguous message the bot saves it with a needs-confirmation tag and two candidates, and asks the person later (`engram-cli triage`).
 - **Bots come in through skills.** The `SKILL.md` files under `skills/` are the procedures. There is no per-bot copy.
 - **Phone for bots, Mac for screens.** Everyday work can be finished on the screens with the keyboard alone. The screens open on 127.0.0.1 and, when enabled, inside the tailnet. Editing from the screens works only on this Mac and on the person's devices listed in `[status] edit_devices`.
@@ -150,7 +150,7 @@ Not yet:
 |---|---|
 | `crates/engram-api` | The HTTP API |
 | `crates/engram-cli` | The CLI client that bots call |
-| `crates/engram-mcp` | MCP server: stdio (`engram-mcp`, read tools plus `remember`, `capture`, `work_post`, `work_claim`) and the optional read-only remote door (`engram-mcp-http`) |
+| `crates/engram-mcp` | MCP server: stdio (`engram-mcp`, read tools plus `remember`, `capture`, `set`, `work_post`, `work_claim`, `work_done`) and the optional read-only remote door (`engram-mcp-http`) |
 | `crates/engram-statuspage` | The screens (a client of the API, no database access) |
 | `crates/engram-models` | Model server for embedding and reranking (MLX, macOS only) |
 | `crates/engram-ops` | Operations tools: migrations, backup pruning, restore check, `check-boundary`, `check-tests` |
