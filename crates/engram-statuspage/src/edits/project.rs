@@ -198,6 +198,11 @@ pub(super) fn add_fits(c: &Changes) -> Result<(), Refused> {
     if c.contains_key("project") && c.contains_key("project_id") {
         return Err(Refused::bad("project"));
     }
+    if let Some(text) = c.get("repeat")
+        && new_rule(text, c.get("day")).is_err()
+    {
+        return Err(Refused::bad("repeat"));
+    }
     Ok(())
 }
 

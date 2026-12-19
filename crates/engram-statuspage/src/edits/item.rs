@@ -296,8 +296,20 @@ pub(super) fn capture_item(e: &Edit, owner: &str, kind: &str) -> R<Api> {
     capture_body(e, owner, text, merged(vec![("kind", Value::str(kind))], &c))
 }
 
+/// 할 일 더하기 칸. 반복 글(「매주 월」)은 규칙으로 바꿔 보낸다(add_fits 가 먼저 읽어 본다). 첫 날짜는 화면이 골라 `day` 로 보낸다.
 pub(super) fn capture(e: &Edit, owner: &str) -> R<Api> {
-    capture_item(e, owner, "task")
+    capture_item(&ruled(e)?, owner, "task")
+}
+
+/// 새 항목의 반복 글을 규칙으로 바꾼 사본. 글이 없거나 「없음」이면 반복 칸을 뺀다.
+fn ruled(e: &Edit) -> R<Edit> {
+    let mut e = e.clone();
+    if let Some(text) = e.changes.shift_remove("repeat")
+        && let Some(rule) = new_rule(&text, e.changes.get("day")).map_err(|()| crash("ValueError: repeat"))?
+    {
+        e.changes.insert("repeat".to_owned(), rule);
+    }
+    Ok(e)
 }
 
 /// 틀 항목 표의 「+ 새 항목」 줄: 그 틀의 항목 하나(`{kind, type, title, day?, props?}`). 원문은 제목이다.
@@ -401,16 +413,10 @@ pub(super) fn note(e: &Edit, owner: &str) -> R<Api> {
 
 /// 일정 더하기 칸. 시각이 없으면 종일 일정이다. 반복 글(「매주 월」)은 규칙으로 바꿔 보낸다(event_fits 가 먼저 읽어 본다).
 pub(super) fn event(e: &Edit, owner: &str) -> R<Api> {
-    let mut e = e.clone();
-    if let Some(text) = e.changes.shift_remove("repeat")
-        && let Some(rule) = new_rule(&text, e.changes.get("day")).map_err(|()| crash("ValueError: repeat"))?
-    {
-        e.changes.insert("repeat".to_owned(), rule);
-    }
-    capture_item(&e, owner, "event")
+    capture_item(&ruled(e)?, owner, "event")
 }
 
-/// 새 일정의 반복 글을 규칙으로. 글이 없거나 「없음」이면 `Ok(None)`.
+/// 새 일정·할 일의 반복 글을 규칙으로. 날짜가 있어야 한다(끝 날짜의 해를 그 날짜로 읽는다). 글이 없거나 「없음」이면 `Ok(None)`.
 pub(super) fn new_rule(text: &Value, day: Option<&Value>) -> Result<Option<Value>, ()> {
     let (Value::Str(text), Some(Value::Str(day))) = (text, day) else {
         return if matches!(text, Value::Null) { Ok(None) } else { Err(()) };

@@ -68,12 +68,12 @@ if(g.matches("button.tick")){g.textContent="";g.dataset.op="reopen";g.setAttribu
 if(ch.title)t.textContent=ch.title;m.className="badge";m.textContent=DROP[1]}},
 add=async(f,pick)=>{const i=q(f,"input"),v=i.value.trim();if(!v||f.busy)return;const names=known(f);if(pick)names.add(nm(pick));
 const r=pin(f,read(v,f.dataset.today,names,known(f,"areas"),whoSet(f)));if(pick&&nm(r.proj??"")!==nm(pick)){r.proj=pick;r.inbox=false}const as=plain(r,v);
-if(!r.title)return say(f,"no_title");const day=r.day??(f.dataset.day||null);f.rid||=hex();hold(f,1);
+if(!r.title)return say(f,"no_title");const day=dday(r,f.dataset.day||null,f.dataset.today);f.rid||=hex();hold(f,1);
 const own=!r.proj&&!r.inbox&&f.dataset.pid;
-const body={op:"add",request_id:f.rid,title:r.title,...(day&&{day}),...(r.proj&&{project:r.proj}),...(r.inbox&&{project_id:null}),...(own&&{project_id:+own}),...(r.tags.length&&{tags:r.tags}),...(r.areas.length&&{areas:r.areas}),...(r.with.length&&{with:r.with}),...(!as&&{text:v})},[c,b]=await call("/edit",body);
+const body={op:"add",request_id:f.rid,title:r.title,...(day&&{day}),...(r.proj&&{project:r.proj}),...(r.inbox&&{project_id:null}),...(own&&{project_id:+own}),...(r.tags.length&&{tags:r.tags}),...(r.areas.length&&{areas:r.areas}),...(r.with.length&&{with:r.with}),...(r.rep&&{repeat:r.rep}),...(!as&&{text:v})},[c,b]=await call("/edit",body);
 hold(f,0);if(!c&&store()){hints(f);return oqueue(f,body,r.title,{title:v})}if(c===200){f.rid=null;i.value="";q(f,".said").textContent="";hints(f);const p=q(f,".parse");if(p)p.textContent="";await reload();fresh(b.item?.id);
 const n=f.isConnected?f:q(document,`form.add[data-day="${f.dataset.day}"]`);if(!as&&n)q(n,".parse").textContent=`추가했어요. '${r.title}' | ${line({...r,proj:b.item?.project??r.proj},day)}`;return}
-if(b.error==="source_key_reused")f.rid=null;if(b.error!=="unknown_project")return told(f,c,b);
+if(b.error==="source_key_reused")f.rid=null;if(b.field==="repeat")return say(f,"bad_repeat");if(b.error!=="unknown_project")return told(f,c,b);
 const s=q(f,".said");s.classList.toggle("note",!!b.candidates?.length);s.textContent=`'${b.project??r.proj}' ${b.candidates?.length?SAY.pick_project:SAY.no_such_project}`;
 for(const x of b.candidates??[]){const c=document.createElement("button");c.setAttribute("type","button");c.setAttribute("class","cand");
 c.dataset.name=x.name;c.textContent=x.name;s.append(" ",c)}},
@@ -396,13 +396,28 @@ nm=s=>s.normalize("NFC").toLowerCase().replace(/\s+/g," ").trim(),
 listed=(f,k)=>{try{return JSON.parse(f.dataset[k]||"[]")}catch{return[]}},
 known=(f,k="names")=>new Set(listed(f,k).map(nm)),
 named=(ws,i,names)=>{for(let j=ws.length;j>i;j--){const s=ws.slice(i,j).join(" ").slice(1).replace(/[,.]$/,"");if(names.has(nm(s)))return[s,j-i-1]}return[null,0]},
-read=(raw,today,names=new Set(),areas=new Set(),who=new Set())=>{const t=ymd(today),ws=raw.trim().split(/\s+/),title=[],tags=[],spots=[],withs=[];let day=null,proj=null;
+read=(raw,today,names=new Set(),areas=new Set(),who=new Set())=>{const t=ymd(today),ws=raw.trim().split(/\s+/),title=[],tags=[],spots=[],withs=[];let day=null,proj=null,rep=null;
 for(let i=0;i<ws.length;i++){const w=ws[i];if(w.length>1&&w[0]==="+"&&!proj){const[s,k]=named(ws,i,new Set([...names,...areas]));proj=s??w.slice(1).replace(/[,.]$/,"");i+=k;continue}
 if(w.length>1&&w[0]==="@"){const[s,k]=named(ws,i,areas);if(s){spots.includes(s)||spots.push(s);i+=k;continue}
 const[n,m,shown]=whoAt(ws,i,who);if(n){withs.includes(n)||withs.push(n);title.push(shown);i+=m;continue}}
 if(w.length>1&&w[0]==="#"){const g=w.slice(1).replace(/[,.]$/,"");tags.includes(g)||tags.push(g);continue}
+if(!rep&&REP0.test(w)&&(rep=repAt(ws,i))){i+=rep.n;continue}
 const got=day?null:when(w,ws[i+1],ws[i+2],t);if(got&&got[0]){day=iso(got[0]);i+=got[1]-1;continue}title.push(w)}
-const inbox=proj===INBOX;return{title:title.join(" "),day,proj:inbox?null:proj,inbox,tags,areas:spots,with:withs}},
+const inbox=proj===INBOX;return{title:title.join(" "),day,proj:inbox?null:proj,inbox,tags,areas:spots,with:withs,rep:rep?.text??"",dom:rep?.dom??0,first:rep?.first}},
+// 할 일 칸의 반복 말(D-8272): 「매주 월 회의」, 「매달 10일 대금 납부」, 「2주마다 청소」. 낱말은 일정 칸과 같고(REP0·REP1) 뜻은 서버가 읽는다(repeat::parse).
+// 요일은 매주·N주마다 뒤에서만, 「10일」은 매달 뒤에서만 반복 말이다. 「10일」은 규칙이 아니라 첫 날짜에 담긴다(매달 반복은 그 날짜의 날을 따른다).
+// 첫 날짜는 기준 날(글에 쓴 날짜, 없으면 칸의 날짜, 없으면 오늘)부터 처음 맞는 날이다. 서버가 못 읽을 모양(0주마다, 끝이 둘)은 반복으로 보지 않고 제목에 남긴다
+repAt=(ws,i)=>{const w0=ws[i],u=/^(매일|격일)$|일마다$/.test(w0)?"day":/^(매주|격주)$|주마다$/.test(w0)?"week":/^(매년|매해)$|년마다$/.test(w0)?"year":"month";
+if(/^0+\D/.test(w0))return null;const text=[w0],wd=new Set;let n=0,dom=0,ends=0,m;
+for(;;n++){const x=(ws[i+n+1]??"").replace(/[\u00b7,]/g,"");
+if(u==="month"&&!dom&&(m=/^(\d{1,2})일$/.exec(x))&&+m[1]>0&&+m[1]<32&&!/^(후|뒤)$/.test(ws[i+n+2]??"")){dom=+m[1];continue}
+if(!REP1.test(x))break;
+if(/까지$|\d(번|회)$/.test(x)){if(ends++||/^0+(번|회)$/.test(x))return null}
+else{if(u!=="week")break;for(const c of x==="평일"?"월화수목금":x==="주말"?"토일":x.replace("요일",""))wd.add(WD.indexOf(c))}
+text.push(ws[i+n+1])}
+return{text:text.join(" "),n,dom,first:b=>{let t=ymd(b);for(let k=0;k<400&&!(dom?t.getUTCDate()===dom:!wd.size||wd.has(t.getUTCDay()));k++)t=plus(t,1);return iso(t)}}},
+// 할 일의 날짜: 반복이면 기준 날부터 처음 맞는 날, 아니면 글의 날짜나 칸의 날짜(d)
+dday=(r,d,today)=>r.rep?r.first(r.day??d??today):r.day??d,
 // @ 뒤 이름이 사람, 장소면 [이름, 더 읽은 낱말 수, 제목에 남길 글]. 이름 뒤에 조사가 붙어도 안다(「@김원장에게」). 제목에는 @ 만 뗀다
 JOSA=["이랑","에게","한테","에서","께","님","과","와","랑","의","은","는","이","가","을","를","에"],
 whoAt=(ws,i,who)=>{if(!who.size)return[null,0,null];for(let j=ws.length;j>i;j--){const raw=ws.slice(i,j).join(" ").slice(1),s=raw.replace(/[,.]$/,"");if(who.has(nm(s)))return[s,j-i-1,raw];
@@ -413,8 +428,8 @@ whoSet=f=>new Set(whos(f).map(x=>nm(x[0]))),
 WHO_WORD={person:"사람",place:"장소",area:"영역",client:"거래처",project:"프로젝트"},
 whoLoad=async f=>{if(f.dataset.who&&f.dataset.areas||f.whoAsked)return;f.whoAsked=1;try{const r=await fetch("/canvas.json?who=1",{cache:"no-store"});if(!r.ok)return;const b=await r.json(),w=b.who??[];
 f.dataset.who||=JSON.stringify(w.filter(x=>x[2]==="person"||x[2]==="place").map(x=>[x[1],x[2]]));f.dataset.areas||=JSON.stringify(w.filter(x=>x[2]==="area").map(x=>x[1]))}catch{}},
-line=(r,d)=>`${d?mdw(d):"날짜 없음"}${r.proj?" | +"+r.proj:r.inbox?" | "+INBOX:""}${r.areas.map(x=>" | @"+x).join("")}${(r.with??[]).map(x=>" | @"+x).join("")}${r.tags.map(x=>" | #"+x).join("")}`,
-plain=(r,v)=>r.title===v&&!r.day&&!r.proj&&!r.inbox&&!r.tags.length&&!r.areas.length&&!r.with?.length,
+line=(r,d)=>`${d?mdw(d):"날짜 없음"}${r.rep?` | 반복 ${r.rep}${r.dom?` ${r.dom}일`:""}`:""}${r.proj?" | +"+r.proj:r.inbox?" | "+INBOX:""}${r.areas.map(x=>" | @"+x).join("")}${(r.with??[]).map(x=>" | @"+x).join("")}${r.tags.map(x=>" | #"+x).join("")}`,
+plain=(r,v)=>r.title===v&&!r.rep&&!r.day&&!r.proj&&!r.inbox&&!r.tags.length&&!r.areas.length&&!r.with?.length,
 token=i=>{const v=i.value,at=i.selectionStart??v.length,m=/(?:^|\s)([+@])([^+@#]*)$/.exec(v.slice(0,at));return m&&{sign:m[1],word:m[2],start:at-m[2].length-1,end:at}},
 hints=f=>{const h=q(f,".hints");if(!h)return;h.textContent="";const t=token(q(f,"input"));if(!t)return;const w=nm(t.word),cap=6,late=n=>nm(n[0]).startsWith(w)?0:1;
 // @ 는 영역과 사람, 장소를 함께 고른다. 후보마다 종류를 흐린 글씨로 붙인다
@@ -438,7 +453,7 @@ if(c===200){f.dataset.who=JSON.stringify([[name,kind],...whos(f)]);return fit(f,
 if(r?.error==="alias_taken"){const s=q(f,".said");if(s)s.textContent=SAY.who_taken;const i=q(f,"input"),t=token(i);if(t){i.value=i.value.slice(0,t.start)+"@"+name+" "+i.value.slice(t.end);i.focus()}return}told(f,c,r)},
 pin=(f,r)=>{const w=f.dataset.wname;if(r&&w&&!r.with.includes(w))r.with.push(w);return r},
 look=f=>{hints(f);const v=q(f,"input").value.trim(),r=v&&pin(f,read(v,f.dataset.today,known(f),known(f,"areas"),whoSet(f))),p=q(f,".parse");if(!p)return;
-p.textContent=!v||plain(r,v)?"":r.title?`Enter로 추가 '${r.title}' | ${line(r.proj||r.inbox?r:{...r,proj:f.dataset.pname},r.day??(f.dataset.day||null))}`:SAY.no_title},
+p.textContent=!v||plain(r,v)?"":r.title?`Enter로 추가 '${r.title}' | ${line(r.proj||r.inbox?r:{...r,proj:f.dataset.pname},dday(r,f.dataset.day||null,f.dataset.today))}`:SAY.no_title},
 mk=(li,on)=>{li.classList.toggle("sel",on);const t=q(li,"button.tick");t.setAttribute("aria-label","선택");t.setAttribute("aria-pressed",String(on))},
 pick=li=>mk(li,!li.classList.contains("sel")),
 bulk=async b=>{const card=b.closest(".card"),box=b.closest(".bulk");
@@ -532,8 +547,8 @@ mrows=f=>{const box=f.parentElement,src=q(box,"form.add")??f,ev=q(box,"form.evad
 return f.querySelector("textarea").value.split("\n").filter(l=>l.trim()).map(raw=>{const n=(seen.get(raw)??0)+1;seen.set(raw,n);const row={raw,key:raw+"\n"+n};
 let t=raw.trim().replace(/^(?:[-*\u2022]\s+(?:\[[ xX]?\]\s+)?|\d{1,3}[.)]\s+)/,"");const m=/^\[([^\]]{1,10})\](?:\s+|$)/.exec(t);row.k="task";
 if(m){row.k=MKIND[m[1].trim()];t=t.slice(m[0].length);if(!row.k){row.v=t;row.bad=`[${m[1]}]은 여기서 넣지 못하는 종류예요`;return row}}row.v=t;
-if(row.k==="task"){const r=read(t,f.dataset.today,known(src),known(src,"areas"),whoSet(src));if(!r.title){row.bad=SAY.no_title;return row}const d=r.day??day;row.title=r.title;row.line=line(r,d);
-row.body={op:"add",title:r.title,...(d&&{day:d}),...(r.proj&&{project:r.proj}),...(r.inbox&&{project_id:null}),...(r.tags.length&&{tags:r.tags}),...(r.areas.length&&{areas:r.areas}),...(r.with.length&&{with:r.with}),...(!plain(r,t)&&{text:t})};return row}
+if(row.k==="task"){const r=read(t,f.dataset.today,known(src),known(src,"areas"),whoSet(src));if(!r.title){row.bad=SAY.no_title;return row}const d=dday(r,day,f.dataset.today);row.title=r.title;row.line=line(r,d);
+row.body={op:"add",title:r.title,...(d&&{day:d}),...(r.proj&&{project:r.proj}),...(r.inbox&&{project_id:null}),...(r.tags.length&&{tags:r.tags}),...(r.areas.length&&{areas:r.areas}),...(r.with.length&&{with:r.with}),...(r.rep&&{repeat:r.rep}),...(!plain(r,t)&&{text:t})};return row}
 if(row.k==="event"){const r=readEv(t,f.dataset.today,whoSet(src),known(src,"areas"));if(!r.title){row.bad=SAY.no_ev_title;return row}const d=r.day??day,tz=ev?.dataset.tz;row.title=r.title;row.line=evLine(r,d);
 row.body={op:"event",title:r.title,day:d,...(r.s&&{starts_at:r.s}),...(r.e&&{ends_at:r.e}),...(r.end&&r.end!==d&&{end_day:r.end}),...(r.rep&&{repeat:r.rep}),...(tz&&r.s&&{tz}),...(r.areas.length&&{areas:r.areas}),...(r.with.length&&{with:r.with}),...(r.title!==t&&{text:t})};return row}
 const r=readNote(t,known(src,"areas"));if(!r.log){row.bad=SAY.no_note_title;return row}row.title=r.log;row.line=r.areas.map(x=>"@"+x).join(" | ");

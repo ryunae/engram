@@ -511,6 +511,70 @@ fn editor_test_add_box_reads_dates_projects_tags() {
     );
 }
 
+/// 할 일 칸의 반복 말(D-8272). 오늘은 10/29(목)이다. 첫 날짜는 기준 날부터 처음 맞는 날이고, 못 읽을 모양은 제목 그대로 둔다.
+#[test]
+fn editor_test_add_box_reads_repeat() {
+    let words = [
+        "매주 월 회의",
+        "매달 10일 대금 납부",
+        "매일 운동",
+        "2주마다 청소 +병원",
+        "매주 목 분리수거",
+        "매달 29일 정산",
+        "11/20 매달 5일 월세 12/31까지",
+        "매주 화\u{b7}금 10번 스트레칭 #건강",
+        "매달 31일 마감",
+        "매달 월 회의",
+        "매일유업 미팅",
+        "0주마다 점검",
+        "매주 10번 12/31까지 보고",
+        "매달 3일 후 확인",
+    ];
+    let mut out = scene(
+        &at_page(),
+        r#"
+            let reply = [200, {ok: true, item: {id: 95, project: null}}];
+            answer(c => c.url === "/edit" ? reply : c.url === "/here" ? [200, page] : [404, {}]);
+            const f = () => document.querySelector("form.add"), box = () => f().querySelector("input"), out = {seen: []};
+            const sent = () => { const {request_id, ...b} = calls.filter(c => c.url === "/edit").at(-1).body; return b; };
+            for (const text of words) { await type(box(), text); out.seen.push(f().querySelector(".parse").textContent); }
+            await type(box(), words[1]); await submit(f());
+            out.month = sent(); out.done = f().querySelector(".parse").textContent;
+            await type(box(), words[0]); await submit(f()); out.week = sent();
+            await type(box(), words[9]); await submit(f()); out.title = sent();
+            reply = [400, {error: "bad_request", field: "repeat"}];
+            await type(box(), "매주 13/1까지 회의"); await submit(f());
+            out.bad = [sent().repeat, f().querySelector(".said").textContent, box().value];
+            return out;"#,
+        json!({"words": words}),
+    );
+    assert_eq!(
+        out["seen"],
+        json!([
+            "Enter로 추가 '회의' | 11/2(월) | 반복 매주 월",
+            "Enter로 추가 '대금 납부' | 11/10(화) | 반복 매달 10일",
+            "Enter로 추가 '운동' | 10/29(목) | 반복 매일",
+            "Enter로 추가 '청소' | 10/29(목) | 반복 2주마다 | +병원",
+            "Enter로 추가 '분리수거' | 10/29(목) | 반복 매주 목",
+            "Enter로 추가 '정산' | 10/29(목) | 반복 매달 29일",
+            "Enter로 추가 '월세 12/31까지' | 12/5(토) | 반복 매달 5일",
+            "Enter로 추가 '스트레칭' | 10/30(금) | 반복 매주 화\u{b7}금 10번 | #건강",
+            "Enter로 추가 '마감' | 10/31(토) | 반복 매달 31일",
+            "Enter로 추가 '월 회의' | 10/29(목) | 반복 매달",
+            "",
+            "",
+            "",
+            "Enter로 추가 '확인' | 11/1(일) | 반복 매달"
+        ])
+    );
+    assert_eq!(pop(&mut out["month"], "text"), json!("매달 10일 대금 납부"), "원문은 그대로 남긴다");
+    assert_eq!(out["month"], json!({"op": "add", "title": "대금 납부", "day": "2026-11-10", "repeat": "매달"}));
+    assert_eq!(out["done"], "추가했어요. '대금 납부' | 11/10(화) | 반복 매달 10일");
+    assert_eq!(out["week"], json!({"op": "add", "title": "회의", "day": "2026-11-02", "repeat": "매주 월", "text": "매주 월 회의"}));
+    assert_eq!(out["title"], json!({"op": "add", "title": "월 회의", "day": AT, "repeat": "매달", "text": "매달 월 회의"}));
+    assert_eq!(out["bad"], json!(["매주 13/1까지", say("bad_repeat"), "매주 13/1까지 회의"]));
+}
+
 #[test]
 fn editor_test_add_box_sends_what_it_read() {
     let out = scene(
