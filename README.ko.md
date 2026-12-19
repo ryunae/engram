@@ -93,7 +93,7 @@ engram-cli set 42 --version 3 --status blocked --actor claude-code
 
 - 기록은 노트가 아니라 행이다. 받은 말의 원문은 `documents`에 남기고 고치지 않는다. 할 일·일정·메모·프로젝트·작업일지는 `items` 한 표에 둔다. 작업일지(`kind` `log`, 091)는 봇과 작업판이 남기는 기록이라 노트 목록, 찾기, 캔버스, 연결 칸에 나오지 않고 할 일과 프로젝트의 작업일지 칸, 그날 한 일에만 나온다. 태그 `작업일지`, `결정기록`, `개선루프`를 단 노트는 작업일지로 들어간다. 변경 기록은 덧붙이기만 된다. 데이터베이스 트리거가 고치기·지우기·비우기를 거절한다.
 - 보기는 같은 행을 거른 것이다. 「오늘」, 「지난 날」, 프로젝트, 저널은 따로 저장하지 않는다. 지난 날의 할 일 상태·날짜는 그날 끝 전에 일어난 기록으로 계산한다. 일정의 시작·끝·버전은 항목과 같다. 제목·본문·태그·프로젝트 이름은 지금 값이라, 나중에 고친 이름이 지난 날에도 보인다.
-- 쓰는 문은 하나다. HTTP API 하나가 받고, CLI는 그 클라이언트다. MCP는 `engram-mcp`다. stdio로 `engram-cli`의 search, get, status, agenda, todos, brief, ms context, ms findings만 띄운다. API는 127.0.0.1에서만 듣고, Host가 받는 이름이 아니거나 Origin 머리가 달린 요청(브라우저가 보낸 것)은 막는다.
+- 쓰는 문은 하나다. HTTP API 하나가 받고, CLI는 그 클라이언트다. MCP는 `engram-mcp`다. stdio로 `engram-cli`의 search, get, status, agenda, todos, brief, ms context, ms findings와 기억 제안 remember만 띄운다. API는 127.0.0.1에서만 듣고, Host가 받는 이름이 아니거나 Origin 머리가 달린 요청(브라우저가 보낸 것)은 막는다.
 - 들어오는 문에서 거른다. 같은 출처키로 다시 오면 새로 만들지 않고 처음 결과를 돌려준다. 비밀값으로 보이면 422로 받지 않는다. 애매한 말은 봇이 `확인필요` 태그와 후보 2개를 붙여 남기고, 나중에 사람에게 묻는다(`engram-cli triage`).
 - 봇은 스킬을 붙여 들어온다. `skills/`의 `SKILL.md`가 절차다. 봇마다 사본을 만들지 않는다.
 - 휴대폰은 봇, 맥은 화면이다. 휴대폰에서는 봇에게 말하는 쪽이 빠르고, 맥에서는 화면에 바로 치는 쪽이 편하다. 그래서 매일 쓰는 일은 화면에서도 끝나게 하고, 키보드만으로(칸에 치고 Enter·⌘Enter) 되게 한다. 화면은 127.0.0.1에서 열고, 켜면 tailnet에서도 열린다. 화면에서 고치는 것은 할 일(줄과 할 일 페이지), 루틴, 그날 틀 노트 칸, 「검토할 프로젝트」, 프로젝트 만들기·고치기와 프로젝트 페이지의 할 일 추가, 작업일지·노트 남기기, 일간의 노트 한 줄, 노트·일정 고치기, 일정 추가, 일간 맨 위 「여러 줄」 칸의 여러 줄 붙여넣기(줄 앞의 `[할 일]`·`[일정]`·`[메모]`로 종류를 고르고, 없으면 할 일. 줄마다 그 칸과 같은 한 줄 풀이로 미리 보이고 한 번에 넣는다)이고, 이 맥과 `[status] edit_devices`의 사람 기기에서만 된다(「고치기 길」). 원고(`/write`)와 회계(`/ledger`)도 화면에서 쓴다. 별칭, 틀처럼 드문 일은 봇이나 CLI로만 한다.
@@ -111,7 +111,7 @@ engram-cli set 42 --version 3 --status blocked --actor claude-code
 - 암호화 덤프, 복원 점검
 - 거절 장부. 거절된 쓰기를 값 없이 누가·언제·왜만 남긴다(`engram-cli rejects`).
 - 봇의 항목 검색. `find`와 `search`가 키워드 원문과 가까운 벡터 원문을 모으고, 리랭커가 순서를 정한 뒤 원문 개수로 자른다. 노트는 원문이 아니라 지금 제목·본문으로 찾는다.
-- 읽기 MCP. `engram-mcp`가 search, get, status, agenda, todos, brief, ms_context, ms_findings를 stdio로 붙인다. 바깥에서 붙는 문은 `engram-mcp-http`다(기본 꺼짐, 「원격 MCP」).
+- MCP. `engram-mcp`가 search, get, status, agenda, todos, brief, ms_context, ms_findings를 stdio로 붙인다. 쓰기 도구는 기억 제안 남기기 `remember` 하나다(stdio만. 이름표는 붙일 때 준 `ENGRAM_ACTOR`, 봇 토큰이면 늘 확인 전 제안, write 범위가 없으면 403). 바깥에서 붙는 문은 `engram-mcp-http`다(기본 꺼짐, 「원격 MCP」).
 - 잘못 넣은 원문 지우기. 소유자만 하고, 기본은 미리 보기다.
 - 봇별 토큰과 범위. 설정 `engram_require_token = true`면 토큰 없는 쓰기는 401 `token_required`다(아래 「토큰」).
 - 다른 기기의 봇. tailnet 안에서 `tailscale serve`가 `/api` 경로를 이 맥의 127.0.0.1:8765로 넘기면 토큰으로 붙는다. 그 이름은 `engram_allowed_hosts`에 넣고 토큰 강제를 켠다. 인터넷에서 붙는 길은 없다.
@@ -803,7 +803,7 @@ rm ~/Library/LaunchAgents/com.$(id -un).engram-export.plist
 | `skills/engram-cli` | 오늘 할 일과 프로젝트 보기, 남기기, 바꾸기 |
 | `skills/engram-today` | 봇이 오늘 할 일을 묻고, 말을 남기고, "2번 끝"처럼 바꾸는 법 |
 | `skills/engram-work` | 작업판에서 일을 만들고 잡고 기록하고 끝내는 법 |
-| `skills/engram-mcp` | 읽기 전용 MCP 다섯 도구 |
+| `skills/engram-mcp` | MCP 도구(읽기 여덟, 기억 제안 하나) |
 | `skills/engram-vector` | 키워드와 벡터를 한 검색으로 |
 
 `engram-calendar`는 아직 계약만 있다. 구현 상태는 각 `SKILL.md` 제목 아래 `상태:` 줄에 적는다.

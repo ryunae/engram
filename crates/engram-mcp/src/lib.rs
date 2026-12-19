@@ -1,6 +1,8 @@
-//! Engram 읽기 MCP 의 몸통. 도구 search·get·status·agenda·todos·brief·ms_context·ms_findings 는 같은 이름의 engram-cli 명령을 그대로 띄운다(`ms_context` 는 `ms context`).
+//! Engram MCP 의 몸통. 도구 search·get·status·agenda·todos·brief·ms_context·ms_findings·remember 는 같은 이름의 engram-cli 명령을 그대로 띄운다(`ms_context` 는 `ms context`).
 //! JSON-RPC 메시지 하나를 받아 답 하나를 만든다([`handle`]). 전송은 실행 파일이 맡는다: `engram-mcp`(stdio, 한 줄에 하나)와
-//! `engram-mcp-http`(바깥 문, POST 하나에 하나). DB 에도 API 에도 직접 붙지 않는다. 읽기만 하는 것은 이 파일의 모양이 지킨다.
+//! `engram-mcp-http`(바깥 문, POST 하나에 하나). DB 에도 API 에도 직접 붙지 않는다.
+//! 쓰기 도구는 remember(기억 제안 남기기) 하나이고 stdio 에만 있다. 바깥 문은 도구 표의 앞 여섯(읽기)만 연다. 이것은 이 파일의 모양이 지킨다.
+//! remember 의 이름표는 봇이 준 칸이 아니라 MCP 를 붙일 때 준 환경 변수 `ENGRAM_ACTOR` 다. 토큰은 engram-cli 가 찾고, 확인 여부와 범위는 API 가 토큰으로 정한다.
 //! 봇이 준 값은 `--` 뒤의 자리 인자로만 들어간다. 선택 칸은 정수이거나 정해진 낱말 중 하나만 받아 `--part 2` 처럼 `--` 앞에 둔다.
 //! 글자 선택 칸(`area`)만 예외로 `--area=값` 한 덩어리라서 값이 `-` 로 시작해도 옵션이 되지 않는다.
 
@@ -20,6 +22,7 @@ pub const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024
 const LIMIT: Duration = Duration::from_secs(60);
 const INTERNAL: &str = "내부 오류예요";
 const BAD_ARGS: &str = "칸이 맞지 않아요";
+pub const NO_ACTOR: &str = "이름표가 없어요. MCP 를 붙일 때 환경 변수 ENGRAM_ACTOR 에 이 봇의 이름표를 줘야 기억을 남길 수 있어요";
 pub const NO_CLI: &str = "engram-cli 가 없어요. engram-mcp 와 같은 폴더에 있어야 해요";
 /// 바깥 문에서 `area` 를 준 읽기가 409(모르는 영역)로 끝났을 때의 답. 후보는 싣지 않는다.
 const REMOTE_NO_AREA: &str = "모르는 영역이에요";
@@ -41,7 +44,7 @@ pub struct Remote {
     pub config: String,
 }
 
-/// 전송 하나의 몸통. `remote` 가 없으면 stdio(도구 여덟, CLI 출력 그대로), 있으면 바깥 문이다.
+/// 전송 하나의 몸통. `remote` 가 없으면 stdio(도구 아홉, CLI 출력 그대로), 있으면 바깥 문이다.
 pub struct Door<'a> {
     pub cli: &'a Path,
     pub remote: Option<&'a Remote>,
@@ -52,6 +55,9 @@ impl Door<'_> {
         if self.remote.is_some() { &TOOLS[..REMOTE_TOOLS] } else { TOOLS }
     }
 }
+
+/// 기억의 종류. 이 낱말만 `--kind` 뒤에 놓인다.
+const MEMORY_KINDS: [&str; 4] = ["선호", "결정", "사실", "절차"];
 
 /// 원고 맥락의 일. 이 낱말만 `--job` 뒤에 놓인다.
 #[cfg(feature = "manuscript")]
@@ -93,12 +99,18 @@ const TOOLS: &[(&str, &str)] = &[
         "ms_findings",
         "원고 글 하나에 올라온 지적(설정 충돌, 시간 어긋남, 말투, 미회수 복선) 목록. id 는 원고 글 id. status 는 open, fixed, skipped 중 하나로 거른다",
     ),
+    // 쓰기 도구. 바깥 문이 여는 앞 여섯 밖에 둔다
+    (
+        "remember",
+        "기억 제안 남기기. 사용자 선호·결정·사실·절차를 한 건 남긴다. 사용자 확인 전 제안으로 남고, 사용자가 확인하기 전에는 시작 안내(brief)에 실리지 않는다. kind 는 선호, 결정, 사실, 절차 중 하나. title 은 한 줄, body 는 한 문장에서 서너 문장. 답에 비슷한 기억이 나오면 새로 쌓지 말고 사용자에게 알리고, 낡은 기억을 바꾸는 것이면 supersedes(옛 기억 id)를 붙여 다시 남긴다. engram-cli remember 와 같은 결과",
+    ),
 ];
 
-/// 칸은 모두 필수이고, 적힌 순서대로 `--` 뒤의 자리 인자가 된다.
+/// 칸은 모두 필수이고, 적힌 순서대로 `--` 뒤의 자리 인자가 된다. 정해진 낱말만 받는 칸(`kind`)은 `--kind 낱말` 로 `--` 앞에 놓인다.
 fn fields(name: &str) -> &'static [(&'static str, &'static str)] {
     match name {
         "search" => &[("q", "string")],
+        "remember" => &[("title", "string"), ("kind", "memory_kind")],
         "agenda" => &[("from", "date")],
         "get" | "ms_context" | "ms_findings" => &[("id", "integer")],
         _ => &[],
@@ -114,6 +126,7 @@ fn optional(name: &str, remote: bool) -> &'static [(&'static str, &'static str)]
         "todos" | "search" => &[("area", "string")],
         "ms_context" => &[("job", "job")],
         "ms_findings" => &[("status", "finding_status")],
+        "remember" => &[("body", "string"), ("supersedes", "integer")],
         _ => &[],
     }
 }
@@ -121,6 +134,7 @@ fn optional(name: &str, remote: bool) -> &'static [(&'static str, &'static str)]
 /// 정해진 낱말만 받는 칸의 낱말들.
 fn words(kind: &str) -> Option<&'static [&'static str]> {
     match kind {
+        "memory_kind" => Some(&MEMORY_KINDS),
         #[cfg(feature = "manuscript")]
         "job" => Some(&JOBS),
         #[cfg(feature = "manuscript")]
@@ -129,7 +143,7 @@ fn words(kind: &str) -> Option<&'static [&'static str]> {
     }
 }
 
-/// 칸의 JSON Schema. `job`·`finding_status` 는 정해진 낱말만 받는 글자, `date` 는 `YYYY-MM-DD` 모양의 글자다.
+/// 칸의 JSON Schema. `memory_kind`·`job`·`finding_status` 는 정해진 낱말만 받는 글자, `date` 는 `YYYY-MM-DD` 모양의 글자다.
 fn schema(kind: &str) -> Value {
     if kind == "date" {
         return Value::dict([("type", Value::str("string")), ("pattern", Value::str(r"^\d{4}-\d{2}-\d{2}$"))]);
@@ -206,9 +220,13 @@ fn argv(name: &str, args: &Value, remote: bool) -> Option<Vec<String>> {
             }
         }
     }
-    if !need.is_empty() {
+    let (named, placed): (Vec<_>, Vec<_>) = need.iter().partition(|(_, kind)| words(kind).is_some());
+    for (key, _) in named {
+        cmd.extend([format!("--{key}"), str_of(&args[key])]);
+    }
+    if !placed.is_empty() {
         cmd.push("--".to_owned());
-        cmd.extend(need.iter().map(|(k, _)| str_of(&args[*k])));
+        cmd.extend(placed.iter().map(|(k, _)| str_of(&args[*k])));
     }
     Some(cmd)
 }
@@ -222,7 +240,14 @@ fn tool_text(text: String, is_error: bool) -> Value {
 
 /// tools/call 결과. 칸이 틀리면 CLI 를 띄우지 않는다. Err 는 내부 오류다.
 fn run(door: &Door, name: &str, args: &Value, lone: bool) -> Result<Value, ()> {
-    let Some(cmd) = argv(name, args, door.remote.is_some()) else { return Ok(tool_text(BAD_ARGS.to_owned(), true)) };
+    let Some(mut cmd) = argv(name, args, door.remote.is_some()) else { return Ok(tool_text(BAD_ARGS.to_owned(), true)) };
+    if name == "remember" {
+        // 이름표는 봇이 고르지 못한다. 붙일 때 준 값만 쓰고, API 가 토큰의 이름표와 다르면 거절한다(403 actor_mismatch)
+        let Some(actor) = std::env::var("ENGRAM_ACTOR").ok().filter(|a| !a.is_empty()) else {
+            return Ok(tool_text(NO_ACTOR.to_owned(), true));
+        };
+        cmd.insert(1, format!("--actor={actor}"));
+    }
     if lone {
         return Err(()); // 짝 없는 서로게이트는 프로그램 인자가 될 수 없다
     }

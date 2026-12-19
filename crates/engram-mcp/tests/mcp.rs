@@ -23,7 +23,8 @@ const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-
 const BAD: &str = "칸이 맞지 않아요";
 
 type Out = (i32, String, String);
-type Row = (String, String, Vec<u8>);
+/// 가짜 API 가 본 요청: 메서드, 경로, 본문, Authorization 머리.
+type Row = (String, String, Vec<u8>, Option<String>);
 
 fn queries() -> Vec<String> {
     ["강아지 산책", " ", "?", "\"", "-foo", "--json", "a&b=c", "🐶"]
@@ -134,6 +135,8 @@ struct M {
     _fake: Fake,
     tmp: Tmp,
     config: String,
+    /// MCP 를 띄울 때 더 줄 환경 변수(붙일 때 주는 이름표와 토큰).
+    env: Vec<(&'static str, String)>,
 }
 
 impl M {
@@ -142,7 +145,7 @@ impl M {
         let seen: Arc<Mutex<Vec<Row>>> = Arc::default();
         let (r, s) = (routes.clone(), seen.clone());
         let fake = Fake::start(move |q: &Req| {
-            s.lock().unwrap().push((q.method.clone(), q.path.clone(), q.body.clone()));
+            s.lock().unwrap().push((q.method.clone(), q.path.clone(), q.body.clone(), q.header("authorization").map(str::to_owned)));
             let (status, out) = if q.method == "GET" && q.path.split('?').next() == Some("/find") {
                 let found = parse_q(&q.path);
                 let found = found.trim();
@@ -164,7 +167,7 @@ impl M {
         let config = tmp.join("engram.toml");
         fs::write(&config, format!("engram_url = \"http://127.0.0.1:{}\"\n", fake.port)).unwrap();
         cli_bin();
-        M { routes, seen, _fake: fake, config: config.to_string_lossy().into_owned(), tmp }
+        M { routes, seen, _fake: fake, config: config.to_string_lossy().into_owned(), tmp, env: Vec::new() }
     }
 
     fn route(&self, method: &str, path: &str, status: u16, body: Value) {
@@ -185,7 +188,7 @@ impl M {
     /// MCP 를 띄워 표준 입력을 주고 끝까지 받는다.
     fn serve_with(&self, cmd: &Path, data: &[u8]) -> (i32, Vec<u8>, Vec<u8>) {
         let mut c = Command::new(cmd);
-        c.env_clear().env("ENGRAM_CONFIG", &self.config).current_dir(self.tmp.path());
+        c.env_clear().env("ENGRAM_CONFIG", &self.config).envs(self.env.iter().map(|(k, v)| (k, v))).current_dir(self.tmp.path());
         if data.is_empty() {
             c.stdin(Stdio::null());
         } else {
@@ -288,7 +291,7 @@ mod mcp {
     use super::*;
 
     #[test]
-    fn test_lists_exactly_eight_read_tools() {
+    fn test_lists_eight_read_tools_and_remember() {
         let m = M::new();
         let reply = m.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
         let tools = reply["result"]["tools"].as_array().unwrap();
@@ -302,9 +305,19 @@ mod mcp {
                 json!("todos"),
                 json!("brief"),
                 json!("ms_context"),
-                json!("ms_findings")
+                json!("ms_findings"),
+                json!("remember")
             ]
         );
+        assert_eq!(
+            tools[8]["inputSchema"],
+            json!({
+            "type": "object",
+            "properties": {"title": {"type": "string"}, "kind": {"type": "string", "enum": ["선호", "결정", "사실", "절차"]},
+                           "body": {"type": "string"}, "supersedes": {"type": "integer"}},
+            "required": ["title", "kind"], "additionalProperties": false})
+        );
+        assert!(tools[8]["description"].as_str().unwrap().contains("사용자 확인 전 제안"));
         assert_eq!(
             tools[0]["inputSchema"],
             json!({
@@ -391,6 +404,98 @@ mod mcp {
             m.assert_same("ms_findings", json!({"id": 15, "status": "open"}), &["ms", "findings", "--status", "open", "--", "15"]),
             ["/ms/findings?id=15&status=open"; 2]
         );
+    }
+
+    /// 가짜 API 의 `/remember` 답. 봇 토큰이라 확인필요가 붙은 제안이고 비슷한 기억이 하나 있다.
+    fn proposal() -> Value {
+        json!({"replayed": false, "items": [with(item(), json!({"id": 31, "kind": "note", "tags": ["지식", "확인필요"]}))],
+               "similar": [{"id": 7, "title": "다크모드를 좋아한다", "kind": "선호", "confirmed": true}]})
+    }
+
+    #[test]
+    fn test_remember_leaves_a_proposal_under_the_label_given_at_attach() {
+        let mut m = M::new();
+        let token = format!("egt_{}", "a1".repeat(32));
+        m.env = vec![("ENGRAM_ACTOR", "mybot".to_owned()), ("ENGRAM_TOKEN", token.clone())];
+        m.route("POST", "/remember", 201, proposal());
+        let reply = m.call_tool("remember", json!({"title": "어두운 화면을 좋아한다", "kind": "선호", "body": "화면은 어두운 색"}));
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        // 제안이라는 것과 비슷한 기억이 CLI 출력 그대로 온다
+        assert!(text.starts_with("## 기억을 남겼어요: id 31 | 제안(사용자 확인 전)"), "{text}");
+        assert!(text.contains("- id 7 | 다크모드를 좋아한다 | 선호 | 확인됨"), "{text}");
+        // API 로 간 것: 이름표는 붙일 때 준 값, 토큰은 환경의 것
+        let seen = m.seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        let (method, path, body, auth) = &seen[0];
+        assert_eq!((method.as_str(), path.as_str(), auth.as_deref()), ("POST", "/remember", Some(format!("Bearer {token}").as_str())));
+        let body: Value = serde_json::from_slice(body).unwrap();
+        assert_eq!(
+            (&body["actor"], &body["kind"], &body["title"], &body["body"]),
+            (&json!("mybot"), &json!("선호"), &json!("어두운 화면을 좋아한다"), &json!("화면은 어두운 색"))
+        );
+        assert!(body.get("supersedes").is_none() && body.get("source").is_none(), "{body}");
+
+        // 인자는 정해진 자리에만 놓인다. 제목이 옵션처럼 생겨도 `--` 뒤다
+        let (spy, log) = m.spy();
+        m.answer_by(&spy, &call(1, json!("remember"), json!({"title": "--actor=user", "kind": "결정", "body": "-x", "supersedes": 7})));
+        let want: Vec<String> = ["remember", "--actor=mybot", "--body=-x", "--supersedes", "7", "--kind", "결정", "--", "--actor=user"]
+            .map(str::to_owned)
+            .into();
+        assert_eq!(spawned(&log), [want]);
+
+        // 봇이 이름표나 다른 칸을 주거나, 종류가 정해진 낱말이 아니면 CLI 를 띄우지 않는다
+        let (spy, log) = m.spy();
+        for arguments in [
+            json!({"title": "x", "kind": "선호", "actor": "user"}),
+            json!({"title": "x", "kind": "선호", "source": "사용자가 말함"}),
+            json!({"title": "x", "kind": "--actor"}),
+            json!({"title": "x", "kind": "메모"}),
+            json!({"title": "x"}),
+            json!({"kind": "선호"}),
+            json!({"title": 1, "kind": "선호"}),
+            json!({"title": "x", "kind": "선호", "supersedes": "7"}),
+        ] {
+            let reply = m.answer_by(&spy, &call(1, json!("remember"), arguments.clone())).unwrap();
+            assert_eq!(reply["result"], json!({"content": [{"type": "text", "text": BAD}], "isError": true}), "{arguments}");
+        }
+        assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
+    }
+
+    #[test]
+    fn test_remember_needs_a_label_and_passes_the_api_refusal_through() {
+        // 붙일 때 이름표를 안 줬으면 CLI 를 띄우지 않는다
+        let mut m = M::new();
+        let (spy, log) = m.spy();
+        let args = json!({"title": "어두운 화면을 좋아한다", "kind": "선호"});
+        for env in [vec![], vec![("ENGRAM_ACTOR", String::new())]] {
+            m.env = env;
+            let reply = m.answer_by(&spy, &call(1, json!("remember"), args.clone())).unwrap();
+            assert_eq!(reply["result"]["isError"], true);
+            assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains("ENGRAM_ACTOR"), "{reply}");
+        }
+        assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
+        assert_eq!(m.paths(), Vec::<String>::new());
+
+        // write 범위가 없는 토큰은 API 가 403 으로 거절하고, 그 거절이 그대로 온다. MCP 는 범위를 보지도 바꾸지도 않는다
+        m.env = vec![("ENGRAM_ACTOR", "mybot".to_owned()), ("ENGRAM_TOKEN", format!("egt_{}", "b2".repeat(32)))];
+        m.route("POST", "/remember", 403, json!({"error": "token_scope"}));
+        let (rc, out, err) = {
+            let mut cmd = Command::new(cli_bin());
+            cmd.args(["remember", "--actor=mybot", "--kind", "선호", "--", "어두운 화면을 좋아한다"])
+                .env_clear()
+                .env("ENGRAM_CONFIG", &m.config)
+                .envs(m.env.iter().map(|(k, v)| (k, v)))
+                .stdin(Stdio::null());
+            let p = proc::run(&mut cmd, Duration::from_secs(30)).unwrap();
+            (p.status.code().unwrap_or(-1), String::from_utf8(p.stdout).unwrap(), String::from_utf8(p.stderr).unwrap())
+        };
+        assert_ne!(rc, 0);
+        let reply = m.call_tool("remember", args);
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert_eq!(text, (out + &err).trim_end_matches('\n'));
+        assert!(text.contains("token_scope"), "{text}");
     }
 
     #[test]
@@ -605,13 +710,20 @@ mod mcp {
         assert_eq!(reply["result"]["serverInfo"], json!({"name": "engram", "version": "0.1.0"}));
     }
 
-    /// 도구 이름이 CLI 명령이고, 그 명령이 본문 없는 GET 이다. `engram_cli::commands::request` 로 본다.
+    /// 도구 이름이 CLI 명령이고, remember 를 뺀 명령은 본문 없는 GET 이다. `engram_cli::commands::request` 로 본다.
     #[test]
     fn test_tool_names_are_get_only_cli_commands() {
         let m = M::new();
         let reply = m.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
-        let names: Vec<String> =
+        let mut names: Vec<String> =
             reply["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect();
+        // 쓰기 도구는 remember 하나다
+        assert_eq!(names.pop().as_deref(), Some("remember"));
+        let mut ns = Ns::default();
+        for (k, v) in [("title", "어두운 화면"), ("kind", "선호"), ("actor", "mybot")] {
+            ns.set(k, EValue::str(v));
+        }
+        assert!(matches!(request("remember", &ns), Ok(Steps::Call("POST", path, Some(_))) if path == "/remember"));
         let sample = |name: &str| {
             let mut ns = Ns::default();
             match name {
@@ -671,11 +783,11 @@ mod stdio {
         assert_eq!(String::from_utf8(out).unwrap(), want.iter().map(|x| format!("{x}\n")).collect::<String>());
     }
 
-    /// 기대 바이트는 2026-11-07 에 찍어 둔 것에 ms_context(2026-11-25), agenda·todos(2026-12-16), 그 둘의 area(2026-12-18), brief(2026-12-18)를 더한 것이다. 모양은 `json.dumps(..., ensure_ascii=False)` 다.
+    /// 기대 바이트는 2026-11-07 에 찍어 둔 것에 ms_context(2026-11-25), agenda·todos(2026-12-16), 그 둘의 area(2026-12-18), brief(2026-12-18), remember(2026-12-19)를 더한 것이다. 모양은 `json.dumps(..., ensure_ascii=False)` 다.
     #[test]
     fn test_tool_list_bytes() {
         let m = M::new();
-        let want = r#"{"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "search", "description": "원문 글에 맞는 항목. engram-cli search 와 같은 결과. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}, "area": {"type": "string"}}, "required": ["q"], "additionalProperties": false}}, {"name": "get", "description": "항목 하나의 지금 상태와 본문. id 는 search 줄의 id. 긴 본문은 쪽으로 나뉘고, 끝 줄이 알려주는 대로 part(1부터)로 다음 쪽을 연다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "part": {"type": "integer"}}, "required": ["id"], "additionalProperties": false}}, {"name": "status", "description": "API, DB, 쓰기, 의미 검색, 리랭커 상태", "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}, {"name": "agenda", "description": "날짜 범위의 일정(캘린더에서 온 것 포함)과 그 사이가 날짜인 할 일. from, to 는 YYYY-MM-DD, to 를 빼면 from 하루, 31일까지. 결과 첫 줄에 오늘 날짜가 있다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"from": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "to": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "area": {"type": "string"}}, "required": ["from"], "additionalProperties": false}}, {"name": "todos", "description": "안 끝난 할 일 전부(밀린 것, 날짜 없는 것 포함). 개발 작업판 일은 없다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"area": {"type": "string"}}, "required": [], "additionalProperties": false}}, {"name": "brief", "description": "대화를 시작할 때 한 번 읽는 안내 한 장. 오늘 날짜, 영역 목록, 지켜야 할 규칙, 최근 사용자 결정(제목·날짜·번호), 토큰이 있으면 이름표와 범위. engram-cli brief 와 같은 결과. 프로젝트 전용 기억은 project(이름·별칭·id)나 repo(owner/name)를 줘야 실린다", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repo": {"type": "string"}}, "required": [], "additionalProperties": false}}, {"name": "ms_context", "description": "원고 글 하나의 봇 맥락 묶음. 작품 고정부, 아크 요약, 이은 시트, 직전 글, 관련 과거 대목, 이번 글을 글자 예산 안에서 준다. id 는 원고 글 id. job 은 draft(기본), polish, check, digest", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "job": {"type": "string", "enum": ["draft", "polish", "check", "digest"]}}, "required": ["id"], "additionalProperties": false}}, {"name": "ms_findings", "description": "원고 글 하나에 올라온 지적(설정 충돌, 시간 어긋남, 말투, 미회수 복선) 목록. id 는 원고 글 id. status 는 open, fixed, skipped 중 하나로 거른다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "status": {"type": "string", "enum": ["open", "fixed", "skipped"]}}, "required": ["id"], "additionalProperties": false}}]}}"#;
+        let want = r#"{"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "search", "description": "원문 글에 맞는 항목. engram-cli search 와 같은 결과. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}, "area": {"type": "string"}}, "required": ["q"], "additionalProperties": false}}, {"name": "get", "description": "항목 하나의 지금 상태와 본문. id 는 search 줄의 id. 긴 본문은 쪽으로 나뉘고, 끝 줄이 알려주는 대로 part(1부터)로 다음 쪽을 연다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "part": {"type": "integer"}}, "required": ["id"], "additionalProperties": false}}, {"name": "status", "description": "API, DB, 쓰기, 의미 검색, 리랭커 상태", "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}, {"name": "agenda", "description": "날짜 범위의 일정(캘린더에서 온 것 포함)과 그 사이가 날짜인 할 일. from, to 는 YYYY-MM-DD, to 를 빼면 from 하루, 31일까지. 결과 첫 줄에 오늘 날짜가 있다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"from": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "to": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "area": {"type": "string"}}, "required": ["from"], "additionalProperties": false}}, {"name": "todos", "description": "안 끝난 할 일 전부(밀린 것, 날짜 없는 것 포함). 개발 작업판 일은 없다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"area": {"type": "string"}}, "required": [], "additionalProperties": false}}, {"name": "brief", "description": "대화를 시작할 때 한 번 읽는 안내 한 장. 오늘 날짜, 영역 목록, 지켜야 할 규칙, 최근 사용자 결정(제목·날짜·번호), 토큰이 있으면 이름표와 범위. engram-cli brief 와 같은 결과. 프로젝트 전용 기억은 project(이름·별칭·id)나 repo(owner/name)를 줘야 실린다", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repo": {"type": "string"}}, "required": [], "additionalProperties": false}}, {"name": "ms_context", "description": "원고 글 하나의 봇 맥락 묶음. 작품 고정부, 아크 요약, 이은 시트, 직전 글, 관련 과거 대목, 이번 글을 글자 예산 안에서 준다. id 는 원고 글 id. job 은 draft(기본), polish, check, digest", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "job": {"type": "string", "enum": ["draft", "polish", "check", "digest"]}}, "required": ["id"], "additionalProperties": false}}, {"name": "ms_findings", "description": "원고 글 하나에 올라온 지적(설정 충돌, 시간 어긋남, 말투, 미회수 복선) 목록. id 는 원고 글 id. status 는 open, fixed, skipped 중 하나로 거른다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "status": {"type": "string", "enum": ["open", "fixed", "skipped"]}}, "required": ["id"], "additionalProperties": false}}, {"name": "remember", "description": "기억 제안 남기기. 사용자 선호·결정·사실·절차를 한 건 남긴다. 사용자 확인 전 제안으로 남고, 사용자가 확인하기 전에는 시작 안내(brief)에 실리지 않는다. kind 는 선호, 결정, 사실, 절차 중 하나. title 은 한 줄, body 는 한 문장에서 서너 문장. 답에 비슷한 기억이 나오면 새로 쌓지 말고 사용자에게 알리고, 낡은 기억을 바꾸는 것이면 supersedes(옛 기억 id)를 붙여 다시 남긴다. engram-cli remember 와 같은 결과", "inputSchema": {"type": "object", "properties": {"title": {"type": "string"}, "kind": {"type": "string", "enum": ["선호", "결정", "사실", "절차"]}, "body": {"type": "string"}, "supersedes": {"type": "integer"}}, "required": ["title", "kind"], "additionalProperties": false}}]}}"#;
         let (_, out, _) = m.serve(&[pydumps(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))]);
         assert_eq!(String::from_utf8(out).unwrap(), format!("{want}\n"));
     }
