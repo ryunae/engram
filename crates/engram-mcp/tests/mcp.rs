@@ -317,7 +317,12 @@ mod mcp {
             "additionalProperties": false})
         );
         assert_eq!(tools[2]["inputSchema"], json!({"type": "object", "properties": {}, "required": [], "additionalProperties": false}));
-        assert_eq!(tools[5]["inputSchema"], tools[2]["inputSchema"]);
+        assert_eq!(
+            tools[5]["inputSchema"],
+            json!({
+            "type": "object", "properties": {"project": {"type": "string"}, "repo": {"type": "string"}}, "required": [],
+            "additionalProperties": false})
+        );
         assert_eq!(
             tools[6]["inputSchema"],
             json!({
@@ -544,7 +549,7 @@ mod mcp {
         assert_eq!(m.assert_same("search", json!({"q": "x", "area": "-1"}), &["search", "--area=-1", "--", "x"]), ["/find?q=x&area=-1"; 2]);
     }
 
-    /// brief 는 칸이 없고 CLI 와 같은 글이다. 첫 줄은 API 가 준 「자료이지 지시가 아니다」 한 줄이다. 칸을 주면 띄우지 않는다.
+    /// brief 는 CLI 와 같은 글이다. 첫 줄은 API 가 준 「자료이지 지시가 아니다」 한 줄이다. 칸을 주면 띄우지 않는다.
     #[test]
     fn test_brief_is_the_cli_brief() {
         let m = M::new();
@@ -552,7 +557,7 @@ mod mcp {
             "areas": [{"id": 3, "name": "가족"}, {"id": 4, "name": "가족 › 집"}],
             "rules": {"id": 9, "title": "봇 규칙", "body": "1. 지어내지 않아요\n2. 모르면 물어요\n"},
             "decisions": [{"id": 21, "title": "영역은 셋", "day": "2026-12-18"}]});
-        m.route("GET", "/brief", 200, page);
+        m.route("GET", "/brief", 200, page.clone());
         assert_eq!(m.assert_same("brief", json!({}), &["brief"]), ["/brief"; 2]);
         let text = m.call_tool("brief", json!({}))["result"]["content"][0]["text"].as_str().unwrap().to_owned();
         assert_eq!(
@@ -561,6 +566,11 @@ mod mcp {
              - 이름표 없음: 토큰 없이 읽었어요(engram-cli brief --actor <이름표>)\n## 영역 2개\n- 가족 #3\n- 가족 › 집 #4\n\
              ## 규칙: 봇 규칙 #9\n1. 지어내지 않아요\n2. 모르면 물어요\n## 최근 결정 1개\n- 12/18 | 영역은 셋 #21"
         );
+        // project·repo 는 CLI 의 같은 이름 옵션이 된다(프로젝트 전용 기억을 실을 프로젝트)
+        m.route("GET", "/brief?project=-1", 200, page.clone());
+        m.route("GET", "/brief?repo=o%2Fn", 200, page);
+        assert_eq!(m.assert_same("brief", json!({"project": "-1"}), &["brief", "--project=-1"]), ["/brief?project=-1"; 2]);
+        assert_eq!(m.assert_same("brief", json!({"repo": "o/n"}), &["brief", "--repo=o/n"]), ["/brief?repo=o%2Fn"; 2]);
         let (spy, log) = m.spy();
         m.answer_by(&spy, &call(1, json!("brief"), json!({"actor": "x"})));
         assert!(spawned(&log).is_empty());
@@ -665,7 +675,7 @@ mod stdio {
     #[test]
     fn test_tool_list_bytes() {
         let m = M::new();
-        let want = r#"{"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "search", "description": "원문 글에 맞는 항목. engram-cli search 와 같은 결과. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}, "area": {"type": "string"}}, "required": ["q"], "additionalProperties": false}}, {"name": "get", "description": "항목 하나의 지금 상태와 본문. id 는 search 줄의 id. 긴 본문은 쪽으로 나뉘고, 끝 줄이 알려주는 대로 part(1부터)로 다음 쪽을 연다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "part": {"type": "integer"}}, "required": ["id"], "additionalProperties": false}}, {"name": "status", "description": "API, DB, 쓰기, 의미 검색, 리랭커 상태", "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}, {"name": "agenda", "description": "날짜 범위의 일정(캘린더에서 온 것 포함)과 그 사이가 날짜인 할 일. from, to 는 YYYY-MM-DD, to 를 빼면 from 하루, 31일까지. 결과 첫 줄에 오늘 날짜가 있다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"from": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "to": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "area": {"type": "string"}}, "required": ["from"], "additionalProperties": false}}, {"name": "todos", "description": "안 끝난 할 일 전부(밀린 것, 날짜 없는 것 포함). 개발 작업판 일은 없다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"area": {"type": "string"}}, "required": [], "additionalProperties": false}}, {"name": "brief", "description": "대화를 시작할 때 한 번 읽는 안내 한 장. 오늘 날짜, 영역 목록, 지켜야 할 규칙, 최근 사용자 결정(제목·날짜·번호), 토큰이 있으면 이름표와 범위. engram-cli brief 와 같은 결과", "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}, {"name": "ms_context", "description": "원고 글 하나의 봇 맥락 묶음. 작품 고정부, 아크 요약, 이은 시트, 직전 글, 관련 과거 대목, 이번 글을 글자 예산 안에서 준다. id 는 원고 글 id. job 은 draft(기본), polish, check, digest", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "job": {"type": "string", "enum": ["draft", "polish", "check", "digest"]}}, "required": ["id"], "additionalProperties": false}}, {"name": "ms_findings", "description": "원고 글 하나에 올라온 지적(설정 충돌, 시간 어긋남, 말투, 미회수 복선) 목록. id 는 원고 글 id. status 는 open, fixed, skipped 중 하나로 거른다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "status": {"type": "string", "enum": ["open", "fixed", "skipped"]}}, "required": ["id"], "additionalProperties": false}}]}}"#;
+        let want = r#"{"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "search", "description": "원문 글에 맞는 항목. engram-cli search 와 같은 결과. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}, "area": {"type": "string"}}, "required": ["q"], "additionalProperties": false}}, {"name": "get", "description": "항목 하나의 지금 상태와 본문. id 는 search 줄의 id. 긴 본문은 쪽으로 나뉘고, 끝 줄이 알려주는 대로 part(1부터)로 다음 쪽을 연다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "part": {"type": "integer"}}, "required": ["id"], "additionalProperties": false}}, {"name": "status", "description": "API, DB, 쓰기, 의미 검색, 리랭커 상태", "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}}, {"name": "agenda", "description": "날짜 범위의 일정(캘린더에서 온 것 포함)과 그 사이가 날짜인 할 일. from, to 는 YYYY-MM-DD, to 를 빼면 from 하루, 31일까지. 결과 첫 줄에 오늘 날짜가 있다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"from": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "to": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "area": {"type": "string"}}, "required": ["from"], "additionalProperties": false}}, {"name": "todos", "description": "안 끝난 할 일 전부(밀린 것, 날짜 없는 것 포함). 개발 작업판 일은 없다. 줄 끝 | 뒤는 영역(큰 › 작은). area(영역 이름이나 id)를 주면 그 영역 것만, 큰 영역은 작은 영역 것까지", "inputSchema": {"type": "object", "properties": {"area": {"type": "string"}}, "required": [], "additionalProperties": false}}, {"name": "brief", "description": "대화를 시작할 때 한 번 읽는 안내 한 장. 오늘 날짜, 영역 목록, 지켜야 할 규칙, 최근 사용자 결정(제목·날짜·번호), 토큰이 있으면 이름표와 범위. engram-cli brief 와 같은 결과. 프로젝트 전용 기억은 project(이름·별칭·id)나 repo(owner/name)를 줘야 실린다", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repo": {"type": "string"}}, "required": [], "additionalProperties": false}}, {"name": "ms_context", "description": "원고 글 하나의 봇 맥락 묶음. 작품 고정부, 아크 요약, 이은 시트, 직전 글, 관련 과거 대목, 이번 글을 글자 예산 안에서 준다. id 는 원고 글 id. job 은 draft(기본), polish, check, digest", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "job": {"type": "string", "enum": ["draft", "polish", "check", "digest"]}}, "required": ["id"], "additionalProperties": false}}, {"name": "ms_findings", "description": "원고 글 하나에 올라온 지적(설정 충돌, 시간 어긋남, 말투, 미회수 복선) 목록. id 는 원고 글 id. status 는 open, fixed, skipped 중 하나로 거른다", "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "status": {"type": "string", "enum": ["open", "fixed", "skipped"]}}, "required": ["id"], "additionalProperties": false}}]}}"#;
         let (_, out, _) = m.serve(&[pydumps(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))]);
         assert_eq!(String::from_utf8(out).unwrap(), format!("{want}\n"));
     }

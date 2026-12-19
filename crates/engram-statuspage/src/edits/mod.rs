@@ -321,7 +321,7 @@ pub static OPS: &[Op] = &[
     Op {
         name: "pset",
         needs: &["id", "version"],
-        may: &["pname", "status", "due", "summary", "org", "memo"],
+        may: &["pname", "status", "due", "summary", "org", "memo", "repos"],
         call: project_set,
         kinds: &["project"],
         prep: Some(for_org),

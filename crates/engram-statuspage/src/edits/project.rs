@@ -28,10 +28,10 @@ pub(super) fn project_set(e: &Edit, owner: &str) -> R<Api> {
     ))
 }
 
-/// 사람, 장소 페이지의 「소속」(행 번호)과 「메모」: 그 틀 칸만 바꿔 props 를 통째로 보낸다(PUT /item 의 props 는 갈아 끼운다).
+/// 사람, 장소 페이지의 「소속」(행 번호)과 「메모」, 프로젝트 페이지의 「저장소」: 그 칸만 바꿔 props 를 통째로 보낸다(PUT /item 의 props 는 갈아 끼운다).
 /// 빈 값은 칸을 뺀다. 읽은 판과 보낸 판이 다르면 서버가 version_conflict 로 막으므로 그새 바뀐 다른 칸을 덮지 않는다.
 pub fn for_org(mut e: Edit, item: &Value, _types: &Value) -> E<Edit> {
-    let asked: Vec<(&str, Value)> = [("org", crate::pages::ORG), ("memo", crate::pages::MEMO)]
+    let asked: Vec<(&str, Value)> = [("org", crate::pages::ORG), ("memo", crate::pages::MEMO), ("repos", crate::pages::REPOS)]
         .into_iter()
         .filter_map(|(k, name)| e.changes.shift_remove(k).map(|v| (name, v)))
         .collect();

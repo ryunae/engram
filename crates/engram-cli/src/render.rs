@@ -645,6 +645,15 @@ fn brief_memories(d: &Value, out: &mut Vec<String>) -> R<()> {
     if let Some(memories) = get_key(d, "memories")? {
         out.push(if !truthy(memories) { "## 확인된 기억 없음".to_owned() } else { "## 확인된 기억".to_owned() });
         let today = text(d, "today")?;
+        // 프로젝트 전용 기억을 어느 프로젝트 것으로 실었는지와 고른 길. 옛 서버와 프로젝트 없이 읽은 답에는 없다
+        if let Some(p) = get_key(d, "project")? {
+            let how = match text(p, "by")?.as_str() {
+                "field" => "프로젝트의 「저장소」 칸으로 골랐어요",
+                "task" => "이 저장소의 최근 일로 짐작했어요. 아니면 --project 로 고르고, 주인이 프로젝트 「저장소」 칸에 적으면 고정돼요",
+                _ => "--project 로 골랐어요",
+            };
+            out.push(format!("- 프로젝트: {} #{} ({how})", text(p, "name")?, text(p, "id")?));
+        }
         for kind in ["선호", "결정", "사실", "절차"] {
             let Some(rows) = get_key(memories, kind)? else { continue };
             out.push(format!("### {kind}"));

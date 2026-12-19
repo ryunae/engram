@@ -81,7 +81,7 @@ const TOOLS: &[(&str, &str)] = &[
     ),
     (
         "brief",
-        "대화를 시작할 때 한 번 읽는 안내 한 장. 오늘 날짜, 영역 목록, 지켜야 할 규칙, 최근 사용자 결정(제목·날짜·번호), 토큰이 있으면 이름표와 범위. engram-cli brief 와 같은 결과",
+        "대화를 시작할 때 한 번 읽는 안내 한 장. 오늘 날짜, 영역 목록, 지켜야 할 규칙, 최근 사용자 결정(제목·날짜·번호), 토큰이 있으면 이름표와 범위. engram-cli brief 와 같은 결과. 프로젝트 전용 기억은 project(이름·별칭·id)나 repo(owner/name)를 줘야 실린다",
     ),
     #[cfg(feature = "manuscript")]
     (
@@ -105,8 +105,10 @@ fn fields(name: &str) -> &'static [(&'static str, &'static str)] {
     }
 }
 
-fn optional(name: &str) -> &'static [(&'static str, &'static str)] {
+/// 바깥 문의 brief 는 프로젝트를 읽지 않으니(`GET /brief` 의 `remote`) 그 칸을 열지 않는다.
+fn optional(name: &str, remote: bool) -> &'static [(&'static str, &'static str)] {
     match name {
+        "brief" if !remote => &[("project", "string"), ("repo", "string")],
         "get" => &[("part", "integer")],
         "agenda" => &[("to", "date"), ("area", "string")],
         "todos" | "search" => &[("area", "string")],
@@ -144,7 +146,11 @@ fn tool_list(door: &Door) -> Value {
             .iter()
             .map(|(name, desc)| {
                 let desc = if door.remote.is_some() { format!("{desc}. {REMOTE_NOTE}") } else { (*desc).to_owned() };
-                let props: Dict = fields(name).iter().chain(optional(name)).map(|(k, kind)| ((*k).to_owned(), schema(kind))).collect();
+                let props: Dict = fields(name)
+                    .iter()
+                    .chain(optional(name, door.remote.is_some()))
+                    .map(|(k, kind)| ((*k).to_owned(), schema(kind)))
+                    .collect();
                 let required = fields(name).iter().map(|(k, _)| Value::str(*k)).collect();
                 Value::dict([
                     ("name", Value::str(*name)),
@@ -177,9 +183,9 @@ fn right_form(v: &Value, kind: &str) -> bool {
 }
 
 /// 칸이 틀리면 None. 값이 없을 때는 `--` 를 붙이지 않는다. CLI 가 `status --` 를 거절한다.
-fn argv(name: &str, args: &Value) -> Option<Vec<String>> {
+fn argv(name: &str, args: &Value, remote: bool) -> Option<Vec<String>> {
     let Value::Dict(args) = args else { return None };
-    let (need, extra) = (fields(name), optional(name));
+    let (need, extra) = (fields(name), optional(name, remote));
     if !need.iter().all(|(k, _)| args.contains_key(*k)) {
         return None;
     }
@@ -216,7 +222,7 @@ fn tool_text(text: String, is_error: bool) -> Value {
 
 /// tools/call 결과. 칸이 틀리면 CLI 를 띄우지 않는다. Err 는 내부 오류다.
 fn run(door: &Door, name: &str, args: &Value, lone: bool) -> Result<Value, ()> {
-    let Some(cmd) = argv(name, args) else { return Ok(tool_text(BAD_ARGS.to_owned(), true)) };
+    let Some(cmd) = argv(name, args, door.remote.is_some()) else { return Ok(tool_text(BAD_ARGS.to_owned(), true)) };
     if lone {
         return Err(()); // 짝 없는 서로게이트는 프로그램 인자가 될 수 없다
     }
