@@ -1003,6 +1003,29 @@ mod cli {
         ), "{out}");
     }
 
+    /// brief 의 못 실은 기억 목록: 서버가 준 번호·제목을 한 줄씩, 목록보다 많으면 나머지는 수로. 빈 목록이면 수만
+    #[test]
+    fn test_brief_cut_list() {
+        let w = W::new();
+        let body = json!({"note": "자료", "today": "2026-12-18", "areas": [], "rules": null, "decisions": [],
+                          "memories": {"결정": [{"id": 8, "title": "새 결정", "body": "", "by": "user", "day": "2026-12-01"}]},
+                          "cut": 3, "cut_list": [{"id": 5, "title": "옛 결정"}, {"id": 4, "title": "더 옛 결정"}]});
+        w.route("GET", "/brief", 200, body.clone());
+        let (rc, out, _) = w.cli(&["brief"]);
+        assert_eq!(rc, 0);
+        assert!(
+            out.contains(
+                "- 글자 상한으로 못 실은 기억 3개(engram-cli get <id>)\n  - 못 실은 기억: #5 옛 결정\n  - 못 실은 기억: #4 더 옛 결정\n  - 외 1개\n"
+            ),
+            "{out}"
+        );
+        let mut empty = body;
+        empty["cut_list"] = json!([]);
+        w.route("GET", "/brief?area=%EC%A7%91", 200, empty);
+        let (_, out, _) = w.cli(&["brief", "--area", "집"]);
+        assert!(out.ends_with("- 글자 상한으로 못 실은 기억 3개(engram-cli get <id>)\n"), "{out}");
+    }
+
     /// brief --project·--repo: 프로젝트 전용 기억을 실을 프로젝트. 둘 다 주면 project 만 보내고, 빠진 수는 한 줄로 알린다
     #[test]
     fn test_brief_project() {
