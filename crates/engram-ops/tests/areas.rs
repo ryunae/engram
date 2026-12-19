@@ -582,7 +582,9 @@ fn test_area_labels(c: &Core, ck: &mut Checks) {
     let sm = pj(c, "표 작은", "area", json!({"parent": big["id"]}));
     pj(c, "표 홀로", "area", json!({}));
     let hid = pj(c, "표 가린", "area", json!({}));
-    c.update(id(&hid), hid["version"].as_i64().unwrap(), &json!({"tags": ["민감"]}), O).unwrap();
+    // 영역에 민감을 붙이는 것은 주인만이다(core.memory_confirm)
+    let veil = "do $$ begin perform set_config('engram.owner', 'on', true); update core.items set tags = '{민감}' where id = ID; end $$;";
+    c.run(&veil.replace("ID", &id(&hid).to_string())).unwrap();
     pj(c, "표 가린 밑", "area", json!({"parent": hid["id"]}));
     let small = tk(c, "표 작은 일", json!({"areas": ["표 작은"]}));
     let top = tk(c, "표 큰 일", json!({"areas": ["표 큰"]}));

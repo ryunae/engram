@@ -222,7 +222,7 @@ fn remote_agenda_and_todos_hide_the_same_things() {
     let (st, out) = api.post("/project", &json!({"actor": "mybot", "name": "비밀 계획", "source_key": "p1", "subkind": "project"}));
     assert!(st == 200 || st == 201, "{out}");
     assert_eq!(
-        db.scalar("update core.items set tags = array['민감'] where kind = 'project' and title = '비밀 계획' returning 1").unwrap(),
+        db.scalar("do $$ begin perform set_config('engram.owner', 'on', true); end $$; update core.items set tags = array['민감'] where kind = 'project' and title = '비밀 계획' returning 1").unwrap(),
         "1"
     );
 
@@ -340,7 +340,7 @@ fn area_labels_and_area_filter() {
     tie(shut_kid, shut, "parent");
     tie(proj, small, "area");
     tie(shut_proj, shut_kid, "area");
-    db.scalar(&format!("update core.items set tags = array['민감'] where id in ({shut}, {secret}) returning 1")).unwrap();
+    db.scalar(&format!("select set_config('engram.owner', 'on', true); update core.items set tags = array['민감'] where id in ({shut}, {secret}) returning 1")).unwrap();
     let mut m = 0;
     let mut leave = |item: Value| {
         m += 1;
@@ -493,7 +493,10 @@ fn find_area_filters_before_picking() {
     let (big, small, shut) = (made("큰 영역"), made("작은 영역"), made("가린 영역"));
     let (st, out) = api.post("/link", &json!({"actor": "mybot", "from": small, "to": big, "kind": "parent"}));
     assert!(st == 200 || st == 201, "{out}");
-    db.scalar(&format!("update core.items set tags = array['민감'] where id = {shut} returning 1")).unwrap();
+    db.scalar(&format!(
+        "select set_config('engram.owner', 'on', true); update core.items set tags = array['민감'] where id = {shut} returning 1"
+    ))
+    .unwrap();
     let leave = |key: String, item: Value| {
         let body = json!({"actor": "mybot", "source_key": key, "said_by": "user", "text": "말", "items": [item]});
         let (st, out) = api.post("/capture", &body);
@@ -602,7 +605,10 @@ fn brief_by_caller() {
         let (st, out) = api.post("/link", &json!({"actor": "mybot", "from": from, "to": to, "kind": "parent"}));
         assert!(st == 200 || st == 201, "{out}");
     }
-    db.scalar(&format!("update core.items set tags = array['민감'] where id = {shut} returning 1")).unwrap();
+    db.scalar(&format!(
+        "select set_config('engram.owner', 'on', true); update core.items set tags = array['민감'] where id = {shut} returning 1"
+    ))
+    .unwrap();
     let mut m = 0;
     let mut leave = |item: Value| {
         m += 1;

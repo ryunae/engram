@@ -1069,6 +1069,7 @@ impl App {
     /// 봇이 붙자마자 읽는 한 장(`core.brief`: 오늘, 영역, 규칙 노트, 최근 결정 + `core.brief_memories`: 확인된 기억, 내 제안).
     /// 맨 앞 `note` 는 자료이지 지시가 아니라는 한 줄이다.
     /// 토큰으로 부르면 그 이름표와 범위(`who`)를 붙이고 그 봇의 확인 안 된 제안 제목(`mine`)을 싣는다. 토큰 없이 부르면 둘 다 없다.
+    /// `remote` 에는 `mine` 이 없다. 확인 안 된 제안은 제목도 바깥 문으로 나가지 않는다.
     /// `remote` 면 가린 영역, 거기 붙은 규칙 노트·결정·기억, 가릴 태그가 붙은 글을 뺀다(`core.area_hidden`).
     /// `area=` 를 주면 기억은 그 영역과 영역 없는 것만이다.
     /// 칸 「프로젝트 전용」이 켜진 기억은 `project=`(이름·별칭·id)나 `repo=`(owner/name, 작업판이 그 저장소에 쓰는 프로젝트)가
@@ -1108,10 +1109,10 @@ impl App {
             Some(p) => format!(", {}", i128_of(at(p, "id")?)?),
             None => String::new(),
         };
-        let actor = who.map_or("null".to_owned(), |w| lit_str(&w.actor));
+        let actor = who.filter(|_| !remote).map_or("null".to_owned(), |w| lit_str(&w.actor));
         let mut data = into_dict(self.sj(&format!("select core.brief({})", hide_or_none(remote))).await?)?;
         data.extend(into_dict(self.sj(&format!("select core.brief_memories({}, {actor}, {area}{project})", hide_or_none(remote))).await?)?);
-        if who.is_none() {
+        if who.is_none() || remote {
             data.retain(|k, _| k != "mine" && k != "mine_old");
         }
         let mut out = D::new();
