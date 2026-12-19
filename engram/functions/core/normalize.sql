@@ -38,6 +38,9 @@ begin
         case when v = 'null' then v else to_jsonb(core.as_date(s)) end
       when k = 'repeat' and p_kind = 'event' then
         case when v = 'null' then v else core.as_repeat(v) end
+      -- 할 일의 반복은 뺀 날이 없다. 끝내면 다음 회차 하나가 생기고 회차 수(count)는 하나씩 줄어 넘어간다(core.repeat_next)
+      when k = 'repeat' and p_kind = 'task' then
+        case when v = 'null' then v when v ? 'skip' then null else core.as_repeat(v) end
       when k = 'tz' and p_kind = 'event' then
         case when v = 'null' or s = core.tz() then 'null' else to_jsonb(core.as_tz(s)) end
       when k = 'props' then case p_kind when 'task' then core.validate_task_props(p_type, v)

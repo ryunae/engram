@@ -860,7 +860,8 @@ fn set_request(a: &Ns, project: bool) -> Result<Steps, Stop> {
             (true, "name") => ("title", a.get(f).clone()),
             (true, "summary") => ("body", a.get(f).clone()),
             (true, "props") => ("props", loaded(json::loads(text), "--props")?),
-            // 반복 규칙은 JSON 객체다(055). 빈 글이면 반복을 지운다. 뺀 날(skip)도 이 값에 들어 있어 통째로 갈아 끼운다
+            // 반복 규칙은 JSON 객체다(055). 빈 글이면 반복을 지운다. 뺀 날(skip)도 이 값에 들어 있어 통째로 갈아 끼운다.
+            // 할 일에도 쓴다(끝내면 다음 회차가 생긴다). 할 일의 규칙에는 skip 을 못 쓴다
             (false, "repeat") if text.is_empty() => ("repeat", Value::Null),
             (false, "repeat") => ("repeat", loaded(json::loads(text), "--repeat")?),
             (false, "tags") => ("tags", tags_of(text)),

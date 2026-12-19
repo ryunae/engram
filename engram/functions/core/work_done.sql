@@ -11,6 +11,10 @@ begin
   perform core.work_lock(p_actor, p_session);
   perform set_config('TimeZone', core.tz(), true);
   if v_evidence is null then raise exception 'kb_reject:invalid_change'; end if;
+  -- 반복 할 일은 끝낼 때 다음 회차에 연결을 옮겨 적는다(core.repeat_next). 연결 쓰기와 같은 차례로 잠금을 먼저 잡는다(update_item 과 같다).
+  if exists (select 1 from core.state_at('infinity') a where a.id = p_id and a.repeat is not null) then
+    perform pg_advisory_xact_lock(hashtext('core.links'));
+  end if;
   select * into it from core.items where id = p_id and kind = 'task' for update;
   if not found then raise exception 'kb_reject:not_found'; end if;
   v_doc := core.work_replay(p_actor, p_key, v_text);

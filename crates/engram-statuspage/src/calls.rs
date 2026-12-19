@@ -236,6 +236,7 @@ fn run(name: &str, a: &Args<'_>) -> Result<Value, Fail> {
         "edits.for_detach" => edit_value(edits::for_detach(edit_of(a.of(0, "e")?)?, a.of(1, "item")?, a.of(2, "types")?)?),
         "edits.for_project" => edit_value(edits::for_project(edit_of(a.of(0, "e")?)?, a.of(1, "item")?, a.of(2, "types")?)?),
         "edits.for_work_kind" => edit_value(edits::for_work_kind(edit_of(a.of(0, "e")?)?, a.of(1, "item")?, a.of(2, "types")?)?),
+        "edits.task_fits" => edit_value(edits::task_fits(edit_of(a.of(0, "e")?)?, a.of(1, "item")?, a.of(2, "types")?)?),
         "edits.item_fits" => edit_value(edits::item_fits(edit_of(a.of(0, "e")?)?, a.of(1, "item")?, a.of(2, "types")?)?),
         "edits.device" => Value::Str(edits::device(&strs(a.of(0, "allowed")?)?, a.text(1, "tailscale")?, a.text(2, "ip")?)?),
         "edits.origin_ok" => {
