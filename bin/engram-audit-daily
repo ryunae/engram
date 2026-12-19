@@ -13,7 +13,10 @@
 # cargo update 로 안 풀리는 권고(고친 판이 없음, Cargo.toml 판 범위 밖)는 기록에만 남는다. 머지 검사에서는 경고로 보인다.
 #
 # 쓰는 법: engram-audit-daily <저장소 체크아웃>   (launchd/com.example.engram-audit-daily.plist, 운영 사본 ~/engram/bin/ 에서 돈다)
-# 커밋은 체크아웃의 git 작성자(noreply 주소)로, 저장소 훅(.githooks, 경계 검사)을 거쳐 만든다.
+# 체크아웃은 ~/Documents·~/Desktop·~/Downloads 밖에 이 일만 하는 사본을 따로 둔다(견본은 ~/engram/checkout). 맥은 launchd 작업이 그 폴더 안을 건드리면
+# 허락 창을 띄우고, 답이 없으면 그 안에서 git 이 멈췄다가 끊긴다(12/19: 32분 뒤 「Interrupted system call」). 그런 자리면 건드리기 전에 실패로 끝낸다.
+# 사본은 한 번 만든다: git clone <원격 주소> ~/engram/checkout && git -C ~/engram/checkout config user.email <noreply 주소>(user.name 도).
+# 커밋은 체크아웃의 git 작성자(noreply 주소)로, 저장소 훅(.githooks, 경계 검사)을 거쳐 만든다. 작성자가 noreply 가 아니면 권고를 보기 전에 실패로 끝낸다.
 # 종료 코드: 0 권고 없음·PR 만듦·할 일 없음, 1 실패.
 set -eu
 PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -71,6 +74,11 @@ screen_length() {
 mark() { [ -d "$STATE" ] && printf '%s rc=0\n' "$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')" >"$STATE/last-ok-audit" 2>/dev/null || :; }
 record() { if [ "$1" -eq 0 ]; then incident ok "성공"; mark; else incident fail "실패 rc=$1(target/audit-logs 참고)"; fi; }
 [ $# -eq 1 ] || { echo "쓰는 법: engram-audit-daily <저장소 체크아웃>" >&2; exit 2; }
+case "$1/" in "$HOME/Documents/"* | "$HOME/Desktop/"* | "$HOME/Downloads/"*)
+  echo "체크아웃이 맥이 막는 폴더 안입니다: $1. 그 밖의 사본(예: ~/engram/checkout)을 주세요" >&2
+  incident fail "체크아웃이 Documents·Desktop·Downloads 안(밖의 사본으로 바꿀 것)"
+  exit 1 ;;
+esac
 top=$(cd "$1" && git rev-parse --show-toplevel) || { echo "git 체크아웃이 아닙니다: $1" >&2; exit 1; }
 cd "$top"
 
@@ -85,6 +93,8 @@ screen_length
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') 의존성 권고 점검 ==="
 trap 'record $?' EXIT
 
+# 새로 만든 사본은 작성자가 비어 있거나 개인 주소다. 그대로 두면 권고가 나온 날 푸시 검사(경계 검사 --push)에서야 막힌다
+case "$(git config user.email || :)" in *@users.noreply.github.com) ;; *) echo "git 작성자가 noreply 주소가 아닙니다. git -C $top config user.email <noreply 주소>"; exit 1 ;; esac
 command -v cargo-audit >/dev/null || { echo "cargo-audit 없음. 설치: cargo install cargo-audit --locked"; exit 1; }
 command -v gh >/dev/null || { echo "gh 없음"; exit 1; }
 git fetch -q origin main || { echo "origin main 을 받지 못했습니다"; exit 1; }
