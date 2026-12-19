@@ -15,7 +15,7 @@ disable-model-invocation: true
 | 봇이 있는 곳 | 길 | 시작 안내 읽기 | 토큰 넣는 곳 |
 |---|---|---|---|
 | 이 맥 안(터미널, 코딩 도구) | CLI `~/engram/current/engram-cli` | `engram-cli brief --actor <이름표>` | `token_dir/<이름표>` 파일, 또는 환경 변수 `ENGRAM_TOKEN`·`ENGRAM_TOKEN_FILE` |
-| 이 맥 안, MCP 만 되는 앱 | stdio MCP `engram-mcp` | 도구 `brief` | 없음(토큰 없는 읽기. 이름표 칸이 안 나온다) |
+| 이 맥 안, MCP 만 되는 앱 | stdio MCP `engram-mcp` | 도구 `brief` | 없음(토큰 없는 읽기. 이름표 칸이 안 나온다). 기억 제안 `remember`를 쓰려면 `ENGRAM_ACTOR`와 그 이름표의 토큰 |
 | tailnet 안의 다른 기기 | HTTP API | `GET /brief` | 요청 머리 `Authorization: Bearer egt_…` |
 | 중계 창구가 있는 서버의 봇 | 그 창구(창구가 봇마다 토큰을 붙인다) | 창구의 `brief` 읽기 | 창구 쪽 설정 |
 | 인터넷의 커넥터·맞춤 MCP | 원격 MCP `engram-mcp-http`(`remote` 범위 토큰만) | 도구 `brief` | 커넥터의 Bearer 칸 |
