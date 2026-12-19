@@ -310,6 +310,7 @@ fn script(o: Doc) -> String {
         js += NAV_CLOSE;
         js += assets::GO;
         js += assets::PULL;
+        js += assets::MERMAID_DRAW;
         js += OFFLINE;
     }
     js
@@ -348,6 +349,8 @@ pub fn asset(path: &str) -> Option<(&'static str, &'static str, bool)> {
         "css" => SHEETS.iter().find(|s| s.0 == name).map(|s| (s.1, CSS_TYPE, s.2 == hash)),
         "js" if name == "write" => Some((WRITE_JS, JS_TYPE, *WRITE_TAG == hash)),
         "js" if name == "wlist" => Some((WLIST_JS, JS_TYPE, *WLIST_TAG == hash)),
+        "js" if name == "mermaid" => Some((assets::MERMAID_JS, JS_TYPE, *assets::MERMAID_TAG == hash)),
+        "js" if name == "mermaid-frame" => Some((assets::MERMAID_FRAME, JS_TYPE, *assets::MERMAID_FRAME_TAG == hash)),
         "js" if name == "ledger" => Some((LEDGER_JS, JS_TYPE, *LEDGER_TAG == hash)),
         "js" => {
             let bits = name.strip_prefix("js-").filter(|b| b.len() == 2 && b.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')))?;

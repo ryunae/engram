@@ -6,6 +6,7 @@
 use engram_core::{nfc, py};
 use indexmap::IndexMap;
 
+use crate::hilite;
 use crate::mathml;
 use crate::v::e;
 
@@ -224,9 +225,9 @@ fn closes(m: Line<'_>, fence: Fence) -> bool {
     matches!(m, Line::Fence { ch, len, info } if ch == fence.ch && len >= fence.len && py::strip(info).is_empty())
 }
 
-fn fence_in(line: &str) -> Option<(char, usize)> {
+fn fence_in(line: &str) -> Option<(char, usize, &str)> {
     match match_line(py::strip(line)) {
-        Line::Fence { ch, len, .. } => Some((ch, len)),
+        Line::Fence { ch, len, info } => Some((ch, len, info)),
         _ => None,
     }
 }
@@ -288,7 +289,8 @@ fn open_fence(lines: &[String]) -> Option<Fence> {
 
 enum Part {
     Text(String),
-    Code(Vec<String>),
+    /// 언어 이름(`hilite::lang_of`, 없으면 빈 글)과 줄.
+    Code(String, Vec<String>),
 }
 
 struct Item {
@@ -306,7 +308,8 @@ enum Block {
     Para(Vec<String>, Vec<usize>),
     Heading(usize, String),
     Rule,
-    Fence(Vec<String>),
+    /// 언어 이름(`hilite::lang_of`, 없으면 빈 글)과 줄.
+    Fence(String, Vec<String>),
     Quote(Vec<String>),
     List(Vec<Item>),
     Table(Vec<Vec<String>>),
@@ -406,14 +409,15 @@ fn take_list(lines: &[String], mut i: usize, depth: usize) -> (Block, usize) {
         if !matches!(kind, Kind::Blank | Kind::Task)
             && let Some(last) = items.last_mut()
             && let Some(Part::Text(text)) = last.lines.last()
-            && let Some((ch, len)) = fence_in(text)
+            && let Some((ch, len, info)) = fence_in(text)
         {
+            let lang = hilite::lang_of(info);
             // line.find(text[:3]): 첫 세 글자가 곧 울타리 글자다
             let at = line.find(&ch.to_string().repeat(3)).unwrap_or(0);
             let fence = Fence { ch, len, indent: tab_width(&line[..at]) };
             let (body, next) = take_item_fence(lines, i, fence, last.indent);
             last.lines.pop();
-            last.lines.push(Part::Code(body));
+            last.lines.push(Part::Code(lang, body));
             i = next;
         }
     }
@@ -483,16 +487,16 @@ fn group(lines: &[String], depth: usize, fence: Option<Fence>) -> Vec<(Block, bo
     if let Some(fence) = fence {
         let (body, next) = take_fence(lines, 0, fence);
         i = next;
-        out.push((Block::Fence(body), i == lines.len(), 0));
+        out.push((Block::Fence(String::new(), body), i == lines.len(), 0));
     }
     while i < lines.len() {
         let start = i;
         let (kind, indent, m) = classify(&lines[i], depth);
         let (block, next) = match (kind, m) {
             (Kind::Blank, _) => (None, i + 1),
-            (Kind::Fence, Line::Fence { ch, len, .. }) => {
+            (Kind::Fence, Line::Fence { ch, len, info }) => {
                 let (body, next) = take_fence(lines, i + 1, Fence { ch, len, indent });
-                (Some(Block::Fence(body)), next)
+                (Some(Block::Fence(hilite::lang_of(info), body)), next)
             }
             (Kind::Heading, Line::Heading { hashes, text }) => (Some(take_heading(hashes, text)), i + 1),
             (Kind::Rule, _) => (Some(Block::Rule), i + 1),
@@ -1271,8 +1275,14 @@ fn math_html(text: &str) -> String {
     }
 }
 
-fn code_html(lines: &[String]) -> String {
-    format!("<pre><code>{}</code></pre>", e(&lines.join("\n")))
+/// 코드 블록. 아는 언어면 구문 강조(`hilite`), `mermaid` 면 표시만 달아 둔다: 화면 스크립트(`assets/mermaid.js`)가 그림으로 바꾸고,
+/// 스크립트가 없거나 그리지 못하면 이 원문 그대로 보인다.
+fn code_html(lang: &str, lines: &[String]) -> String {
+    let text = lines.join("\n");
+    if lang == "mermaid" {
+        return format!("<pre class=\"mermaid\"><code>{}</code></pre>", e(&text));
+    }
+    format!("<pre><code>{}</code></pre>", hilite::code(lang, &text).unwrap_or_else(|| e(&text)))
 }
 
 fn item_html(lines: &[Part], wiki: Wiki<'_>, end: Option<&str>) -> String {
@@ -1280,9 +1290,9 @@ fn item_html(lines: &[Part], wiki: Wiki<'_>, end: Option<&str>) -> String {
     for line in lines {
         match line {
             Part::Text(s) => text.push(s.clone()),
-            Part::Code(body) => {
+            Part::Code(lang, body) => {
                 out += &lines_html(&text, wiki, None);
-                out += &code_html(body);
+                out += &code_html(lang, body);
                 text.clear();
             }
         }
@@ -1562,7 +1572,7 @@ fn blocks_html(
                 format!("<{tag}{at}>{}</{tag}>", inline(&text, wiki, end))
             }
             Block::Rule => "<hr>".to_owned(),
-            Block::Fence(body) => code_html(&body),
+            Block::Fence(lang, body) => code_html(&lang, &body),
             Block::Quote(body) => quote_html(&body, wiki, depth, end),
             Block::List(items) => {
                 out += &list_html(&items, wiki, end, live);
@@ -1915,7 +1925,7 @@ pub fn mention_spot(body: &str, name: &str) -> Option<String> {
     for line in body.split_inclusive('\n') {
         let start = at;
         at += line.len();
-        let opener = fence_in(line.trim_end_matches(['\n', '\r']));
+        let opener = fence_in(line.trim_end_matches(['\n', '\r'])).map(|(c, n, _)| (c, n));
         if let Some((c, n)) = fence {
             if opener.is_some_and(|(oc, on)| oc == c && on >= n) {
                 fence = None;
@@ -2201,6 +2211,22 @@ mod tests {
         assert_eq!(md("```\n  가\n```"), "<pre><code>  가</code></pre>");
         // 잘린 끝의 주소는 마지막 묶음에서만 글자로 둔다
         assert_eq!(render("  보기 http://a.b/c", None, false, true, "..."), "<p><span class=\"in1\">보기 http://a.b/c...</span></p>");
+    }
+
+    /// 언어를 적은 울타리는 구문 강조(`hilite`), `mermaid` 는 표시만 단 원문, 모르는 언어는 그대로다. 목록 안 코드도 같다.
+    #[test]
+    fn fenced_code_with_a_language() {
+        assert_eq!(
+            md("```rust\nlet x = 1;\n```"),
+            "<pre><code><span class=\"hk\">let</span> x = <span class=\"hn\">1</span>;</code></pre>"
+        );
+        assert_eq!(md("~~~ Python title=\"a\"\nx = None\n~~~"), "<pre><code>x = <span class=\"hk\">None</span></code></pre>");
+        assert_eq!(md("```mermaid\ngraph TD; A-->B\n```"), "<pre class=\"mermaid\"><code>graph TD; A--&gt;B</code></pre>");
+        assert_eq!(md("```없는말\nlet <b>\n```"), "<pre><code>let &lt;b&gt;</code></pre>");
+        assert_eq!(md("```\nlet x = 1;\n```"), "<pre><code>let x = 1;</code></pre>");
+        assert_eq!(md("- 항목\n  ```py\n  x = 1\n  ```"), "<ul><li>항목<pre><code>x = <span class=\"hn\">1</span></code></pre></li></ul>");
+        // 고치는 화면용 그리기는 줄 번호를 표시 앞에 단다(화면 스크립트는 pre.mermaid 로 찾는다)
+        assert_eq!(render_live("```mermaid\nA\n```", None), "<pre data-l=\"0\" class=\"mermaid\"><code>A</code></pre>");
     }
 
     #[test]

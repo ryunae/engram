@@ -38,6 +38,25 @@ pub static WLIST_TAG: LazyLock<String> = LazyLock::new(|| tag(WLIST_JS));
 pub const LEDGER_JS: &str = include_str!("../assets/ledger/ledger.js");
 const LEDGER_CSS: &str = include_str!("../assets/ledger/ledger.css");
 pub static LEDGER_TAG: LazyLock<String> = LazyLock::new(|| tag(LEDGER_JS));
+/// 본문의 mermaid 블록을 틀(`/mermaid`)에 넣는 글. 스크립트가 있는 모든 화면에 싣는다(작다).
+pub const MERMAID_DRAW: &str = include_str!("../assets/mermaid.js");
+/// Mermaid 13.0.0(MIT, `engram/static/LICENSE-mermaid.txt`. 딸린 것들의 알림은 파일 머리에 있다). npm `mermaid` 의 `dist/mermaid.min.js` 그대로다.
+/// 틀(`MERMAID_DOC`)만 받는다: 2.7MB(gzip 0.9MB)라 mermaid 블록이 있는 화면에서만 내려간다.
+pub const MERMAID_JS: &str = include_str!("../../../engram/static/mermaid.min.js");
+pub static MERMAID_TAG: LazyLock<String> = LazyLock::new(|| tag(MERMAID_JS));
+pub const MERMAID_FRAME: &str = include_str!("../assets/mermaid-frame.js");
+pub static MERMAID_FRAME_TAG: LazyLock<String> = LazyLock::new(|| tag(MERMAID_FRAME));
+/// Mermaid 틀의 문서(`/mermaid`). 원문은 주소 # 뒤에 실려 와 서버는 보지 못한다.
+pub static MERMAID_DOC: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\"><title>Mermaid 그림</title><style>html,body{{margin:0;overflow:hidden}}svg{{display:block;margin:0 auto}}</style></head><body><script src=\"/a/mermaid.{}.js\"></script><script src=\"/a/mermaid-frame.{}.js\"></script></body></html>",
+        *MERMAID_TAG, *MERMAID_FRAME_TAG
+    )
+});
+/// 틀의 정책. 그림(SVG)이 `<style>` 과 style 속성을 써서 인라인 스타일을 열되, 화면(`pages::doc`)의 정책은 그대로 둔다.
+/// 스크립트는 같은 출처의 파일만이고 그 밖(연결·그림·글꼴)은 모두 막는다. 같은 출처의 화면만 이 틀을 품는다.
+pub const MERMAID_CSP: &str =
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 pub const EDITOR: &str = include_str!("../assets/editor.html");
 pub const ICON_HEAD: &str = include_str!("../assets/icon-head.html");
 

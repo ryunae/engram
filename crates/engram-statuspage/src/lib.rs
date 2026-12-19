@@ -23,6 +23,7 @@ mod draw_days;
 mod drift;
 mod drill;
 mod edits;
+mod hilite;
 mod http;
 mod ics;
 mod incidents;

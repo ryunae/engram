@@ -6,7 +6,9 @@
 use std::path::{Path, PathBuf};
 
 /// 그대로 두는 곳. `(경로 끝, 그 파일에서 봐주는 글자)`. 빈 글이면 파일 전체를 본다.
-const KEPT: [(&str, &str); 4] = [
+const KEPT: [(&str, &str); 5] = [
+    // 들여온 Mermaid(남이 쓴 글 그대로, 틀 안에서만 돈다)
+    ("static/mermaid.min.js", ""),
     // 수식 기호 표
     ("src/mathml.rs", ""),
     // 불릿 저널 표시(할 일, 완료, 일정, 노트, 루틴 칸)

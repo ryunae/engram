@@ -1459,9 +1459,10 @@ fn notes_test_seam_pages_render_on_their_own() {
     }
     let w = Web::start(r.clone());
     let two = w.main("/item/42?part=2");
-    has(&two, r#"<div class="md"><pre><code>짧음</code></pre><pre><code>x = 1"#);
+    // python 울타리라 숫자에 색이 든다(hilite.rs). 3쪽은 쪽 머리에 붙여 준 여는 울타리 줄로 같은 언어다
+    has(&two, r#"<div class="md"><pre><code>짧음</code></pre><pre><code>x = <span class="hn">1</span>"#);
     let three = w.main("/item/42?part=3");
-    has(&three, r#"<div class="md"><pre><code>x = 2</code></pre></div>"#);
+    has(&three, r#"<div class="md"><pre><code>x = <span class="hn">2</span></code></pre></div>"#);
     // 다음 쪽만 판이 다르면(읽는 사이 고쳐짐) 한 번 다시 읽고, 그래도 다르면 알린다
     let w = Web::start(r.clone().set(
         "/item?id=42&part=3",
@@ -1500,7 +1501,7 @@ fn markdown_test_item_body_markdown() {
     let main = w.main("/item/42?part=2");
     has(
         &main,
-        r#"<div class="md"><pre><code>&lt;script&gt;alert(1)&lt;/script&gt;
+        r#"<div class="md"><pre><code>&lt;script&gt;alert(<span class="hn">1</span>)&lt;/script&gt;
 이어진 코드</code></pre><p><strong>굵게</strong> 와 <a href="https://ok.example" rel="noopener noreferrer">링크</a></p></div>"#,
     );
     has(&main, "2/6쪽");
