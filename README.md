@@ -334,7 +334,7 @@ Procedures are skills. A bot that attaches a skill uses the same contract as eve
 | `skills/engram-capture` | The single capture API, saved immediately |
 | `skills/engram-triage` | The evening questions |
 | `skills/engram-research` | Research notes that keep their sources |
-| `skills/engram-calendar` | Reconciling with a calendar (contract only so far) |
+| `skills/engram-calendar` | Reconciling with a calendar (reading events in works; writing out is contract only) |
 | `skills/engram-cli` | Viewing today and projects, capturing, changing |
 | `skills/engram-today` | How a bot asks about today, captures, and applies "number 2 is done" |
 | `skills/engram-work` | Creating, claiming, logging and finishing work on the work board |
