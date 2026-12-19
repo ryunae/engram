@@ -28,7 +28,7 @@ AS $function$
       (select (e.changes_slim ->> 'end_day')::date from core.item_events e
         where e.item_id = i.id and e.changes_slim ? 'end_day' and e.occurred_at < p_cut
         order by e.occurred_at desc, e.version desc limit 1) end,
-    case when i.kind = 'event' then
+    case when i.kind in ('event', 'task') then
       (select nullif(e.changes_slim -> 'repeat', 'null') from core.item_events e
         where e.item_id = i.id and e.changes_slim ? 'repeat' and e.occurred_at < p_cut
         order by e.occurred_at desc, e.version desc limit 1) end,

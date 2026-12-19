@@ -671,7 +671,7 @@ fn zone_row(it: &Value) -> R<String> {
     Ok(format!(r#"<label>시간대 {}<select name="tz" hidden>{options}</select></label>"#, val(&shown)))
 }
 
-/// 일정의 반복 칸. 「매주 월·수 · 12/31까지」처럼 한 줄로 쓰고 비우면 한 번짜리 일정이다(읽기는 `repeat::parse`).
+/// 일정과 할 일의 반복 칸. 「매주 월·수 · 12/31까지」처럼 한 줄로 쓰고 비우면 한 번짜리 일정이다(읽기는 `repeat::parse`).
 /// 「이 날만」 뺀 날이 있으면 그 아래에 날마다 되살리는 단추를 둔다(edit.js 의 occ, op unskip).
 fn repeat_rows(it: &Value) -> R<String> {
     let rule = cli::repeat_of(it)?;
@@ -756,6 +756,10 @@ fn iedit_bits(it: &Value, choices: &Value, body: &str) -> R<Option<Bits>> {
         let day = at(it, "day")?;
         let input = if task { clearable("day", day)? } else { format!(r#"<input type="date" name="day" value="{}" hidden>"#, es_or(day)?) };
         rows.push(format!("<label>날짜 {}{input}</label>", val(&day_val(day)?)));
+    }
+    // 반복 할 일: 끝내면 다음 회차 할 일이 생긴다. 글은 일정의 반복 칸과 같다
+    if task {
+        rows.push(repeat_rows(it)?);
     }
     if event {
         // 끝 날짜가 없거나 날짜와 같으면 하루 일정이다. 비우면 하루 일정으로 돌아간다

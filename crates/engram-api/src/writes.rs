@@ -369,6 +369,10 @@ impl App {
                 self.index_later(Some(&int_of(&doc)?));
             }
         }
+        // 반복 할 일을 끝내 생긴 다음 회차(core.repeat_next)도 검색에 싣는다
+        if let Some(Value::Dict(next)) = out.get("next") {
+            self.index_later(next.get("document_id"));
+        }
         let mut out = out;
         let item = out.get("item").cloned().ok_or(Fail::Crash("KeyError"))?;
         out.insert("item".into(), paged(item, 1)?);

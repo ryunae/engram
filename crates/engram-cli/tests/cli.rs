@@ -821,6 +821,31 @@ mod cli {
         assert!(rc != 0 && err.contains("--repeat"), "{rc} {err}");
     }
 
+    /// 반복 할 일: 줄과 `get`·`set` 답에 규칙을 적고, 끝내 생긴 다음 회차를 알린다.
+    #[test]
+    fn test_repeat_task() {
+        let w = W::new();
+        let rule = json!({"every": "week", "days": [1]});
+        let weekly = open_task(70, "주간 점검", json!("engram"), json!({"day": "2026-12-07", "repeat": rule, "no": 1}));
+        w.route("GET", "/today", 200, with(today_view(), json!({"tasks": [weekly.clone()], "open": [weekly.clone()]})));
+        let out = w.cli(&["today"]).1;
+        assert!(out.contains("[ ] 주간 점검 | 매주 월 | "), "{out}");
+
+        let done = with(weekly, json!({"status": "done", "version": 2}));
+        w.route(
+            "PUT",
+            "/item",
+            200,
+            json!({"item": done, "replayed": false, "noop": false, "superseded": [],
+                   "next": {"id": 71, "day": "2026-12-14", "document_id": 9}}),
+        );
+        let (rc, out, _) = w.cli(&["set", "70", "--version", "1", "--actor", "mybot", "--status", "done"]);
+        assert_eq!(rc, 0);
+        assert!(out.contains("- 반복: 매주 월\n- 다음 회차: id 71 | 2026-12-14"), "{out}");
+        w.cli(&["set", "70", "--version", "1", "--actor", "mybot", "--repeat", r#"{"every": "day", "interval": 3}"#]);
+        assert_eq!(w.sent()["changes"], json!({"repeat": {"every": "day", "interval": 3}}));
+    }
+
     #[test]
     fn test_change_line_who() {
         let w = W::new();

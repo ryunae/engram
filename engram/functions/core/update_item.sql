@@ -5,13 +5,16 @@ AS $function$
 declare
   it core.items; v_type text; v_sub text; v_req jsonb; v_occ timestamptz; v_sha text; v_old text; v_doc bigint; v_eff jsonb;
   v_new integer; v_replayed boolean := false; v_noop boolean := false; v_item jsonb; v_who text; v_cur text;
-  v_area bigint := core.area_in(p_changes); v_asked jsonb := p_changes; v_head text; v_body text; v_said jsonb := '{}';
+  v_area bigint := core.area_in(p_changes); v_asked jsonb := p_changes; v_head text; v_body text; v_said jsonb := '{}'; v_next jsonb;
 begin
   perform core.gate(p_self_host, p_epoch);
   perform set_config('TimeZone', core.tz(), true);
   -- 연결 쓰기와 같은 차례로 잠근다. 행을 먼저 잡으면 add_link 와 서로 기다린다.
-  -- 종류가 바뀌면 영역 깊이 검사가 연결을 읽으니 같은 잠금을 잡는다.
-  if v_area is not null or p_changes ? 'subkind' then perform pg_advisory_xact_lock(hashtext('core.links')); end if;
+  -- 종류가 바뀌면 영역 깊이 검사가 연결을 읽으니 같은 잠금을 잡는다. 반복 할 일을 끝낼 때도 다음 회차에 연결을 옮겨 적으니 잡는다.
+  if v_area is not null or p_changes ? 'subkind'
+     or (p_changes ->> 'status' = 'done' and exists (select 1 from core.state_at('infinity') a where a.id = p_id and a.repeat is not null)) then
+    perform pg_advisory_xact_lock(hashtext('core.links'));
+  end if;
   select * into it from core.items where id = p_id for update;
   if not found then raise exception 'kb_reject:not_found'; end if;
   -- 영역은 사는 곳이 아니다. 프로젝트 칸에 영역이 오면 프로젝트는 그대로 두고 연결만 더한다.
@@ -139,8 +142,14 @@ begin
                                           ttl_seconds = excluded.ttl_seconds;
     end if;
   end if;
+  -- 반복 할 일을 끝내면 다음 회차 할 일이 생긴다. 다시 열었다 끝내도 한 번만이다. 답의 next 는 생겼을 때만 있다.
+  if it.kind = 'task' and not v_replayed and not v_noop and v_eff ->> 'status' = 'done' and v_item ->> 'status' = 'done'
+     and v_item ->> 'repeat' is not null then
+    v_next := core.repeat_next(p_self_host, p_epoch, p_actor, v_item, v_occ, p_occurred_at);
+  end if;
   return jsonb_build_object('item', v_item, 'replayed', v_replayed, 'noop', v_noop,
            'area_added', v_area is not null and not v_replayed,
            'superseded', coalesce((select jsonb_agg(c.key order by c.key) from jsonb_each(v_req || v_said) c
-                                    where v_item -> c.key is distinct from c.value), '[]'));
+                                    where v_item -> c.key is distinct from c.value), '[]'))
+         || case when v_next is null then '{}' else jsonb_build_object('next', v_next) end;
 end $function$;

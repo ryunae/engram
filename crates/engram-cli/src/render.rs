@@ -280,7 +280,7 @@ pub fn repeat_text(rule: &Value) -> R<String> {
     })
 }
 
-/// 반복 일정의 줄이면 규칙. 한 번짜리 일정과 칸이 생기기 전 응답은 None 이다.
+/// 반복 일정·반복 할 일의 줄이면 규칙. 한 번짜리와 칸이 생기기 전 응답은 None 이다.
 pub fn repeat_of(it: &Value) -> R<Option<&Value>> {
     Ok(get_key(it, "repeat")?.filter(|r| matches!(r, Value::Dict(m) if !m.is_empty())))
 }
@@ -322,6 +322,10 @@ fn task_line(it: &Value, owner: &Value) -> R<String> {
         return Ok(format!("[x] ~~{title}~~ | 완료 {} {by} | {}", hm(at(it, "done_at")?)?, reference(it)?));
     }
     let mut parts = vec![format!("[ ] {title}")];
+    // 반복 할 일: 끝내면 다음 회차가 생긴다
+    if let Some(rule) = repeat_of(it)? {
+        parts.push(repeat_text(rule)?);
+    }
     if yes(it, "blocked")? {
         parts.push("막힘".to_owned());
     }
@@ -453,7 +457,7 @@ fn state(it: &Value) -> R<Vec<String>> {
     {
         out.push(format!("- {}: {tz}", field_word("tz").unwrap_or("tz")));
     }
-    if is(kind, "event")
+    if (is(kind, "event") || is(kind, "task"))
         && let Some(rule) = repeat_of(it)?
     {
         out.push(format!("- {}: {}", field_word("repeat").unwrap_or("repeat"), repeat_text(rule)?));
@@ -904,6 +908,10 @@ pub fn render_set(d: &Value) -> R<String> {
     };
     let mut out = vec![format!("## {head}")];
     out.extend(state(it)?);
+    // 반복 할 일을 끝내 생긴 다음 회차(답에 있을 때만)
+    if let Some(next) = get_key(d, "next")?.filter(|n| truthy(n)) {
+        out.push(format!("- 다음 회차: id {} | {}", text(next, "id")?, text(next, "day")?));
+    }
     let superseded = at(d, "superseded")?;
     if truthy(superseded) {
         out.push(String::new());
