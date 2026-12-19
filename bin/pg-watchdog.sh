@@ -23,6 +23,8 @@
 # 시작 안내: ENGRAM_BRIEF_FILE·ENGRAM_BRIEF_ACTOR(덤프 plist 와 같은 값)가 있으면 정상일 때마다 engram-dump.sh --brief 를 부른다.
 #          바깥 AI 가 읽는 안내 파일이 기억·규칙 변경을 1~2분 안에 따라온다. 없으면 안 부른다(덤프가 하루 1번 쓰는 것만 남는다).
 # 할 일 알림: 정상일 때마다 engram-remind.sh 를 부른다(오늘 마감·곧 시작하는 것을 화면 알림으로, 같은 것은 한 번만). ENGRAM_REMIND=0 이면 안 부른다.
+#          이 감시의 launchd 이름표를 REMIND_LAUNCHD 로 넘긴다(macOS /bin/bash 는 자식에게 XPC_SERVICE_NAME=0 을 넘긴다).
+#          알림이 실패하면(rc 0 아님) 표준 오류 마지막 줄을 장애 기록 remind fail 로 남기고, 다시 되면 ok 로 닫는다.
 #          시험용: ENGRAM_REMIND_CMD(없으면 이 파일 옆 engram-remind.sh)
 # 비밀 없음. 정상일 땐 파일·로그를 건드리지 않는다.
 set -u
@@ -220,8 +222,14 @@ if ready; then
   [ "$(cat "$FUNCF" 2>/dev/null)" != 2 ] && [ -s "$STATE_DIR/incidents.tsv" ] && incident pg-watchdog ok "Postgres 응답 회복"
   # 시작 안내 파일(ENGRAM_BRIEF_FILE 이 있을 때만): 기억·규칙이 바뀌었으면 그 파일만 다시 쓴다. 판단·기록은 engram-dump.sh --brief 가 한다
   [ -z "${ENGRAM_BRIEF_FILE:-}" ] || /bin/bash "${ENGRAM_DUMP_CMD:-$(dirname "$0")/engram-dump.sh}" --brief >/dev/null 2>&1 || true
-  # 할 일 알림. 판단·기록은 engram-remind.sh 가 한다. 실패해도 감시는 그대로다
-  [ "${ENGRAM_REMIND:-1}" = 0 ] || /bin/bash "${ENGRAM_REMIND_CMD:-$(dirname "$0")/engram-remind.sh}" >/dev/null 2>&1 || true
+  # 할 일 알림. 판단·보낸 기록은 engram-remind.sh 가 한다. 실패해도 감시는 그대로고 까닭만 장애 기록에 남긴다
+  if [ "${ENGRAM_REMIND:-1}" != 0 ]; then
+    if err=$(REMIND_LAUNCHD="${XPC_SERVICE_NAME:-}" /bin/bash "${ENGRAM_REMIND_CMD:-$(dirname "$0")/engram-remind.sh}" 2>&1 >/dev/null); then
+      incident remind ok "할 일 알림 회복"
+    else
+      err=${err##*$'\n'}; incident remind fail "할 일 알림 실패: ${err:-까닭 없음}"
+    fi
+  fi
   exit 0
 fi
 
