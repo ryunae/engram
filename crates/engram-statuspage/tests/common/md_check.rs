@@ -69,9 +69,17 @@ const CHARREFS: [&str; 1] = ["x27"];
 const RAW_TEXT: [&str; 7] = ["script", "style", "xmp", "iframe", "noembed", "noframes", "plaintext"];
 const RCDATA: [&str; 2] = ["textarea", "title"];
 /// 변환기가 내는 태그 글 중 고정된 것. `<` 와 `>` 사이다.
-const FIXED: [&str; 68] = [
+const FIXED: [&str; 75] = [
     "div",
     "span",
+    // 코드 구문 강조(hilite.rs)와 mermaid 블록 표시
+    "span class=\"hc\"",
+    "span class=\"hs\"",
+    "span class=\"hn\"",
+    "span class=\"hk\"",
+    "span class=\"hi\"",
+    "span class=\"hd\"",
+    "pre class=\"mermaid\"",
     "div class=\"bx bx-board\"",
     "div class=\"bx bx-gallery\"",
     "div class=\"bx bx-cards bx-gallery\"",
@@ -361,10 +369,11 @@ fn attrs_ok(tag: &str, attrs: &Attrs) -> bool {
         }
         "span" => {
             attrs.is_empty()
-                || ["fig", "cap", "eq", "eqn", "eqn auto", "in1", "in2", "in3", "in4", "in5", "in6"]
+                || ["fig", "cap", "eq", "eqn", "eqn auto", "in1", "in2", "in3", "in4", "in5", "in6", "hc", "hs", "hn", "hk", "hi", "hd"]
                     .iter()
                     .any(|c| same(attrs, &[("class", Some(c))]))
         }
+        "pre" => attrs.is_empty() || same(attrs, &[("class", Some("mermaid"))]),
         "mtable" => attrs.is_empty() || same(attrs, &[("class", Some("eqs"))]),
         "mtd" => {
             attrs.is_empty()

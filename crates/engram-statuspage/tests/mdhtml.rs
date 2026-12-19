@@ -89,7 +89,11 @@ const SUBSET: [(&str, &str); 90] = [
         "- [ ] 할 일\n- [x] 끝\n* [X] 끝 둘\n- [y] 아님",
         "<ul><li class=\"task\"><input type=\"checkbox\" disabled> 할 일</li><li class=\"task\"><input type=\"checkbox\" checked disabled> 끝</li><li class=\"task\"><input type=\"checkbox\" checked disabled> 끝 둘</li><li>[y] 아님</li></ul>",
     ),
-    ("```js\nlet a = '<b>' && 1;\n```", "<pre><code>let a = &#x27;&lt;b&gt;&#x27; &amp;&amp; 1;</code></pre>"),
+    // 언어를 적은 울타리는 구문 강조가 든다(2026-12-19, hilite.rs)
+    (
+        "```js\nlet a = '<b>' && 1;\n```",
+        "<pre><code><span class=\"hk\">let</span> a = <span class=\"hs\">&#x27;&lt;b&gt;&#x27;</span> &amp;&amp; <span class=\"hn\">1</span>;</code></pre>",
+    ),
     ("~~~\n열린 채", "<pre><code>열린 채</code></pre>"),
     ("  ```\n    두 칸 남음\n  ```\n뒤", "<pre><code>  두 칸 남음</code></pre><p>뒤</p>"),
     ("````\n```\n````", "<pre><code>```</code></pre>"),
@@ -516,7 +520,10 @@ fn test_list_code_copies_as_written() {
 fn test_loose_list_code_stays_in_item() {
     let mut c = Calls::new();
     let code = [r"sed 's/\./,/g' a_b.txt", "rm -rf build_*_tmp_*", r"dir C:\Users\*"];
-    let bx = format!("<pre><code>{}</code></pre>", escape(&code.join("\n")));
+    // bash 울타리라 작은따옴표 글에 색이 든다(hilite.rs)
+    let quoted = escape(r"'s/\./,/g'");
+    let bx =
+        format!("<pre><code>{}</code></pre>", escape(&code.join("\n")).replace(&quoted, &format!("<span class=\"hs\">{quoted}</span>")));
     let shapes = [
         ("- 가\n  - 나\n\n", "    ", "\n- 다", format!("<ul><li>가<ul><li>나{bx}</li></ul></li><li>다</li></ul>")),
         ("9. 앞\n10. 설치\n\n", "    ", "\n\n11. 다음", format!("<ol start=\"9\"><li>앞</li><li>설치{bx}</li><li>다음</li></ol>")),

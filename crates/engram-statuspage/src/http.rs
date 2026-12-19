@@ -406,6 +406,14 @@ impl Asked {
         if path.starts_with("/a/") {
             return Ok(self.asset(&path));
         }
+        if path == "/mermaid" {
+            // Mermaid 틀(`assets/mermaid.js` 가 본문의 mermaid 블록마다 연다). 정책은 이 문서만의 것이다(`assets::MERMAID_CSP`)
+            let head = vec![
+                ("Content-Security-Policy", crate::assets::MERMAID_CSP.to_owned()),
+                ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
+            ];
+            return Ok(self.out(200, crate::assets::MERMAID_DOC.clone(), "text/html; charset=utf-8", head, NO_STORE));
+        }
         if path == "/sw.js" {
             // 브라우저가 열 때마다 새 판인지 묻게 한다. 범위는 `/` 이고 같은 출처의 GET 만 다룬다(`assets/sw.js`)
             let head = vec![("Cross-Origin-Resource-Policy", "same-origin".to_owned())];

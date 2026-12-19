@@ -87,6 +87,14 @@ p{margin:.5em 0}
 .md h6{color:var(--text-2)}
 .md pre{overflow-x:auto;background:var(--fill-1);border-radius:var(--r-s);padding:.5em .7em;font-size:var(--fs-s)}
 .md code{font-family:var(--font-mono)}
+/* 코드 구문 강조(hilite.rs): 주석·문자열·숫자·예약어, diff 의 더한 줄(hi)·뺀 줄(hd) */
+.md pre .hc{color:var(--text-3)}
+.md pre :is(.hs,.hi){color:var(--ok)}
+.md pre .hn{color:var(--warn)}
+.md pre .hk{color:var(--c-note)}
+.md pre .hd{color:var(--danger)}
+/* Mermaid 그림 틀(mermaid.js). 그려지기 전에는 높이 0 이라 원문 코드만 보인다 */
+.md iframe.mmd{display:block;width:100%;height:0;border:0}
 .md :not(pre)>code{background:var(--fill-2);border-radius:var(--r-s);padding:0 .25em}
 .md blockquote{margin:.5em 0;padding-left:.8em;border-left:3px solid var(--line-2);color:var(--text-2)}
 .md .co{margin:.6em 0;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-m);background:var(--fill-1);--co:var(--link)}
