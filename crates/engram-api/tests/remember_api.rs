@@ -229,7 +229,7 @@ fn memories_reach_bots_only_when_confirmed() {
     for i in 0..9 {
         keep(&owner, "절차", &format!("긴 절차 {i}"), json!({"body": long}));
     }
-    // 4,000자는 넘고 8,000자 안이면 다 싣는다(넘치는 쪽은 맨 아래에서 본다)
+    // 4,000자는 넘고 10,000자 안이면 다 싣는다(넘치는 쪽은 맨 아래에서 본다)
     let full = get(Some(&bot), "/brief");
     assert_eq!(full["cut"], json!(0), "{full}");
     let longest = full["memories"]["절차"][0]["body"].as_str().unwrap().chars().count();
@@ -273,8 +273,8 @@ fn memories_reach_bots_only_when_confirmed() {
     let many = get(None, "/triage?limit=200");
     assert!(many.as_array().unwrap().len() > 25, "{}", many.as_array().unwrap().len());
 
-    // 8,000자를 넘기면 넘친 수만 센다
-    for i in 9..17 {
+    // 10,000자를 넘기면 넘친 수만 센다
+    for i in 9..21 {
         keep(&owner, "절차", &format!("긴 절차 {i}"), json!({"body": long}));
     }
     let over = get(Some(&bot), "/brief");
@@ -776,4 +776,41 @@ fn project_only_memories_ride_only_with_their_project() {
     assert_eq!(db.scalar("select core.brief_memories(null, null, null) ->> 'elsewhere'").unwrap(), "2");
     // 「알아 둘 것」이 같은 길(core.repo_project)로 프로젝트를 찾는다
     assert_eq!(db.scalar("select core.repo_project('o/mem')").unwrap(), project);
+
+    // 예산은 둘이다(공통 10,000자, 프로젝트 전용 4,000자). 서로 밀어내지 않는다. 기억 하나는 제목 5자 + 본문 495자 = 500자
+    let body = "가".repeat(495);
+    let fill = |name: &str, range: std::ops::Range<usize>, extra: Value| {
+        for i in range {
+            let mut e = json!({"body": body});
+            e.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            id(keep(&owner, &format!("{name} {i:02}"), e));
+        }
+    };
+    let only_here = json!({"project": "저장소", "only_project": true});
+    let brief = |path: &str| {
+        let (st, out) = api.call("GET", path, None, &[("Authorization", &bot)]);
+        assert_eq!(st, 200, "{path} {out}");
+        let titles: Vec<String> = out["memories"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|r| r.as_array().unwrap().clone())
+            .map(|m| m["title"].as_str().unwrap().to_owned())
+            .collect();
+        let n = |name: &str| titles.iter().filter(|t| t.starts_with(name)).count();
+        (n("공통"), n("전용"), out["cut"].as_i64().unwrap(), out["cut_project"].as_i64().unwrap())
+    };
+    // 앞에서 남긴 짧은 기억 둘(어디서나, 저장소에서만)은 가장 오래돼 예산이 차면 먼저 넘친다
+    // 공통 9,000자 + 프로젝트 전용 3,000자: 프로젝트 세션에서 다 실린다
+    fill("공통", 0..18, json!({}));
+    fill("전용", 0..6, only_here.clone());
+    assert_eq!(brief("/brief?repo=o/mem"), (18, 6, 0, 0));
+    // 공통이 10,000자를 넘으면 공통만 잘린다(새 기억 21개 10,500자: 20개 실리고 넘침)
+    fill("공통", 18..21, json!({}));
+    assert_eq!(brief("/brief?repo=o/mem"), (20, 6, 2, 0));
+    // 프로젝트 전용이 4,000자를 넘어도(4,500자) 공통은 그대로 다 실린다
+    fill("전용", 6..9, only_here);
+    assert_eq!(brief("/brief?repo=o/mem"), (20, 8, 4, 2));
+    // 프로젝트 없이 부르면 전용은 예산에 안 든다
+    assert_eq!(brief("/brief"), (20, 0, 2, 0));
 }
