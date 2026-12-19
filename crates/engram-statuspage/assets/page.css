@@ -200,6 +200,10 @@ html.can .unlock{display:inline-block;margin-left:.5em}
 .taglist li{break-inside:avoid;padding:.15em 0;display:flex;flex-wrap:wrap;align-items:center;gap:0 .4em}
 .taglist svg.gauge{margin:0 1.2em 0 auto}
 .taglist label{max-width:100%;overflow-wrap:anywhere}
+.simlist{list-style:none;margin:0;padding:0}
+.simlist form{display:flex;flex-wrap:wrap;align-items:center;gap:0 .6em}
+.simlist label{display:inline-flex;align-items:center;gap:.4em;min-height:var(--ctl);overflow-wrap:anywhere}
+.simlist .said{flex-basis:100%;margin:0}
 [data-order] h2{cursor:grab}
 .dragging{opacity:.5}
 .settled{animation:settle var(--t-normal) var(--ease-pop)}
