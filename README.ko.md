@@ -221,13 +221,15 @@ cargo build --release --locked -j 4
 }}
 ```
 
-세션을 시작하면 `work start` 요약과 시작 안내의 규칙·확인된 기억(`brief --start --actor <이름표>`)이 맥락에 들어가고, `work settle --all`을 뒤에서 띄운다. 둘은 같이 돌고, 어느 한쪽이 안 닿으면 그쪽만 조용히 빠진다. 어느 저장소의 세션이든 머지된 일을 모든 저장소에서 끝낸다. 기다리지 않는다. 일 없는 저장소에서는 요약이 0줄이다. `touch`는 60초에 한 번 기한을 늘린다. Stop은 잡은 뒤 글이 없는 일이 있으면 일마다 한 번 인계를 남기라고 막는다. PR을 만들거나 main에 푸시하고 판에 안 쓰면 턴 끝에 한 번 묻는다. 세션이 끝나면 기한을 10분 안으로 당긴다.
+세션을 시작하면 `work start` 요약과 시작 안내의 규칙·확인된 기억(`brief --start --actor <이름표>`)이 맥락에 들어가고, `work settle --all`을 뒤에서 띄운다. 둘은 같이 돌고, 어느 한쪽이 안 닿으면 그쪽만 빠진다. 시작 안내를 못 받으면(시간 초과, 오류, 빈 답) 출력 첫 줄에 `[Engram 시작 안내를 못 불러왔어요: 이유]`를 넣는다. 어느 저장소의 세션이든 머지된 일을 모든 저장소에서 끝낸다. 기다리지 않는다. 일 없는 저장소에서는 요약이 0줄이다. `touch`는 60초에 한 번 기한을 늘린다. Stop은 잡은 뒤 글이 없는 일이 있으면 일마다 한 번 인계를 남기라고 막는다. PR을 만들거나 main에 푸시하고 판에 안 쓰면 턴 끝에 한 번 묻는다. 세션이 끝나면 기한을 10분 안으로 당긴다.
 
-모든 길이 2초 안에 끝나고, 무슨 일이 나도 말없이 종료 0이다. 값을 적지 않는 한 줄 로그가 `~/engram/logs/work-hook.log`에 남는다. `ENGRAM_CLI`, `ENGRAM_ACTOR`로 명령 경로와 이름표를 바꾼다. 기본은 `~/engram/current/engram-cli`와 `claude-code`다. `GROK_SESSION_ID`가 있으면 이름표는 `grok-build`다.
+모든 길이 2초 안에 끝나고, 무슨 일이 나도 종료 0이다. 위 한 줄 말고는 실패를 찍지 않는다. 값을 적지 않는 한 줄 로그가 `~/engram/logs/work-hook.log`에 남는다. `ENGRAM_CLI`, `ENGRAM_ACTOR`로 명령 경로와 이름표를 바꾼다. 기본은 `~/engram/current/engram-cli`와 `claude-code`다. `GROK_SESSION_ID`가 있으면 이름표는 `grok-build`다.
 
 설정을 Engram 없는 컴퓨터와 나눠 쓰면 파일이 없어 훅 오류가 뜬다. 그때는 `command`를 `[ -x ~/engram/bin/engram-work-hook ] && ~/engram/bin/engram-work-hook touch || true`처럼 감싼다.
 
-세션 값은 도구가 준 `session_id` 전체이고, 글자 규칙에 안 맞으면 세션 없이 진행한다. Bash 명령은 도구가 넣어 주는 `CLAUDE_CODE_SESSION_ID`로 같은 세션이 된다.
+agy(Antigravity CLI)는 SessionStart 훅의 `command`에 `~/engram/bin/engram-work-hook session-start --format agy`를 넣는다. 같은 글을 `{"injectSteps":[{"systemMessage":{"systemMessage":"…"}}]}` 모양으로 내고, 넣을 것이 없으면 `{}`다. 이름표는 `ENGRAM_ACTOR`가 없으면 `agy`다.
+
+세션 값은 도구가 준 `session_id`(agy는 `conversationId`) 전체이고, 글자 규칙에 안 맞으면 세션 없이 진행한다. Bash 명령은 도구가 넣어 주는 `CLAUDE_CODE_SESSION_ID`로 같은 세션이 된다.
 
 ### 데이터베이스
 

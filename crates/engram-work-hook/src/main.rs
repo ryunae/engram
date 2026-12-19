@@ -1,5 +1,7 @@
 //! 코딩 세션을 작업판에 잇는 훅. `engram-work-hook session-start|touch|stop|session-end`, 표준 입력으로 도구의 JSON 을 받는다.
-//! Engram 은 코딩의 전제가 아니다. 무슨 일이 나도 말없이 종료 0 이고, 모든 길이 2초 안에 끝난다.
+//! Engram 은 코딩의 전제가 아니다. 무슨 일이 나도 종료 0 이고, 모든 길이 2초 안에 끝난다.
+//! 말없이 넘어가지 않는 것은 하나다. 시작 안내(brief)를 못 받으면 봇이 기억 없이 일하는 줄 모르니 첫 줄에 알린다.
+//! `session-start --format agy` 는 agy 가 받는 JSON 모양으로 낸다. 넣을 것이 없으면 `{}` 다.
 //! 세션 값은 인자로만 넘긴다. 셸이 읽는 파일에 쓰지 않으므로 세션 값이 명령이 될 길이 없다.
 
 use std::collections::BTreeSet;
@@ -8,6 +10,7 @@ use std::io::{Read, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use engram_core::json::{Value, dumps, loads, loads_bytes};
@@ -35,9 +38,11 @@ impl From<std::io::Error> for Quit {
 }
 
 /// 코딩 세션의 이름표. CLI 와 같은 규칙이다. 도구를 모르면 이 훅을 처음 단 claude-code 다.
-fn hook_actor() -> String {
+/// agy 는 세션 환경 변수를 주지 않으니 `--format agy` 로 안다.
+fn hook_actor(agy: bool) -> String {
     match std::env::var("ENGRAM_ACTOR").ok().filter(|a| !a.is_empty()) {
         Some(name) => fresh_actor(&name),
+        None if agy => "agy".to_owned(),
         None => tool_actor().unwrap_or("claude-code").to_owned(),
     }
 }
@@ -103,6 +108,8 @@ struct Hook {
     cwd: Option<String>,
     stop_active: bool,
     command: Option<String>,
+    agy: bool,
+    actor: String,
     cli: String,
     home: PathBuf,
     state: PathBuf,
@@ -110,7 +117,7 @@ struct Hook {
 
 impl Hook {
     fn who(&self) -> [String; 4] {
-        ["--actor".to_owned(), hook_actor(), "--session".to_owned(), self.session.clone()]
+        ["--actor".to_owned(), self.actor.clone(), "--session".to_owned(), self.session.clone()]
     }
 
     fn work(&self, args: &[&str]) -> Command {
@@ -124,37 +131,43 @@ impl Hook {
 
     /// 표준 출력을 돌려준다. 실패하면 None 이다.
     fn call(&self, args: &[&str]) -> R<Option<String>> {
-        self.output(&mut self.work(args), &self.event)
+        Ok(self.output(&mut self.work(args), &self.event)?.ok())
     }
 
-    fn output(&self, cmd: &mut Command, event: &str) -> R<Option<String>> {
+    /// 표준 출력, 아니면 사람이 읽을 실패 이유.
+    fn output(&self, cmd: &mut Command, event: &str) -> R<Result<String, String>> {
         let p = match proc::run(cmd, WAIT) {
             Ok(p) => p,
             Err(RunError::Timeout) => {
                 note(&self.home, event, "timeout");
-                return Ok(None);
+                return Ok(Err("시간 초과".to_owned()));
             }
             Err(RunError::Os(_)) => {
                 note(&self.home, event, "no_cli");
-                return Ok(None);
+                return Ok(Err("engram-cli 를 못 띄움".to_owned()));
             }
         };
         let out = proc::text(&p.stdout).ok_or(Quit)?;
         proc::text(&p.stderr).ok_or(Quit)?;
         let code = p.status.code().unwrap_or_else(|| -p.status.signal().unwrap_or(0));
         note(&self.home, event, &if code == 0 { "ok".to_owned() } else { format!("rc={code}") });
-        Ok((code == 0).then_some(out))
+        Ok(if code == 0 { Ok(out) } else { Err(format!("종료 코드 {code}")) })
     }
 
     /// 규칙 노트와 확인된 기억(`brief --start`). 이 저장소 프로젝트의 전용 기억도 같이 온다. 봇이 brief 를 스스로 읽는 데 기대지 않고 대화에 넣는다.
-    fn brief(&self) -> R<Option<String>> {
+    /// 못 받으면 이유를 돌려준다. brief 는 「자료예요」 줄을 늘 내니 빈 답도 실패다.
+    fn brief(&self) -> Result<String, String> {
         let mut cmd = Command::new(&self.cli);
-        cmd.args(["brief", "--start", "--actor", &hook_actor()]);
+        cmd.args(["brief", "--start", "--actor", &self.actor]);
         // 세션 폴더에서 띄워야 그 저장소의 프로젝트 전용 기억이 실린다(brief 가 git remote 를 본다)
         if let Some(cwd) = &self.cwd {
             cmd.current_dir(cwd);
         }
-        Ok(self.output(&mut cmd, "brief")?.filter(|out| !out.trim().is_empty()))
+        match self.output(&mut cmd, "brief") {
+            Ok(Ok(out)) if out.trim().is_empty() => Err("빈 답".to_owned()),
+            Ok(got) => got,
+            Err(Quit) => Err("읽을 수 없는 답".to_owned()),
+        }
     }
 
     fn marker(&self, suffix: &str) -> R<PathBuf> {
@@ -173,25 +186,37 @@ impl Hook {
         // 둘을 같이 돌려야 2초 안에 끝난다
         let (start, brief) = std::thread::scope(|s| {
             let brief = s.spawn(|| self.brief());
-            (self.call(&["start"]), brief.join().unwrap_or(Err(Quit)))
+            (self.call(&["start"]), brief.join().unwrap_or_else(|_| Err("훅 오류".to_owned())))
         });
-        let brief = brief.ok().flatten();
-        if let Some(out) = start? {
-            emit(&out);
-            // 영역·최근 결정은 싣지 않는다. Engram 에 쓰거나 찾을 때만 쓴다
-            let what = if brief.is_some() { "영역·최근 결정" } else { "영역·규칙·최근 결정" };
-            emit(&format!(
-                "Engram 에 남기거나 찾기 전에 `{} brief --actor {}` 로 시작 안내({what})를 먼저 읽어요.\n",
-                self.cli,
-                hook_actor()
-            ));
-            self.settle()?;
+        let start = start.ok().flatten();
+        let mut said = String::new();
+        if let Err(why) = &brief {
+            said.push_str(&format!("[Engram 시작 안내를 못 불러왔어요: {why}]\n"));
         }
-        if let Some(out) = brief {
-            emit(&out);
+        if let Some(out) = &start {
+            said.push_str(out);
+            // 영역·최근 결정은 싣지 않는다. Engram 에 쓰거나 찾을 때만 쓴다
+            let what = if brief.is_ok() { "영역·최근 결정" } else { "영역·규칙·최근 결정" };
+            said.push_str(&format!(
+                "Engram 에 남기거나 찾기 전에 `{} brief --actor {}` 로 시작 안내({what})를 먼저 읽어요.\n",
+                self.cli, self.actor
+            ));
+        }
+        if let Ok(out) = &brief {
+            said.push_str(out);
             if !out.ends_with('\n') {
-                emit("\n");
+                said.push('\n');
             }
+        }
+        if self.agy {
+            let text = Value::dict([("systemMessage", Value::Str(said))]);
+            let step = Value::dict([("systemMessage", text)]);
+            emit(&dumps(&Value::dict([("injectSteps", Value::List(vec![step]))]), false, false));
+        } else {
+            emit(&said);
+        }
+        if start.is_some() {
+            self.settle()?;
         }
         fs::create_dir_all(&self.state)?;
         let cut = now() - MARKER_DAYS * 86400.0;
@@ -302,13 +327,16 @@ impl Hook {
     }
 }
 
+/// 뭔가 찍었나. agy 는 빈 출력 대신 `{}` 를 받아야 한다.
+static SAID: AtomicBool = AtomicBool::new(false);
+
 fn emit(text: &str) {
+    SAID.store(true, Ordering::Relaxed);
     let mut out = std::io::stdout().lock();
     let _ = out.write_all(text.as_bytes()).and_then(|_| out.flush());
 }
 
-fn run() -> R<()> {
-    let event = std::env::args().nth(1).unwrap_or_default();
+fn run(event: String, agy: bool) -> R<()> {
     if !["session-start", "touch", "stop", "session-end"].contains(&event.as_str()) {
         return Ok(());
     }
@@ -317,7 +345,8 @@ fn run() -> R<()> {
     let data = if raw.is_empty() { Value::Dict(Default::default()) } else { loads_bytes(&raw).map_err(|_| Quit)? };
     let empty = Default::default();
     let data = if let Value::Dict(m) = &data { m } else { &empty };
-    let session = match data.get("session_id") {
+    // agy 는 conversationId 로 준다
+    let session = match data.get("session_id").or_else(|| data.get("conversationId")) {
         Some(Value::Str(s)) if session_ok(s) => s.clone(),
         _ => String::new(),
     };
@@ -342,6 +371,8 @@ fn run() -> R<()> {
         session,
         cwd,
         command,
+        agy,
+        actor: hook_actor(agy),
         cli,
         state: home.join("engram/state/work-hook"),
         home,
@@ -362,6 +393,12 @@ fn run() -> R<()> {
 fn main() {
     // 릴리스는 패닉에 abort 한다. 훅은 무슨 일이 나도 종료 0 이다
     std::panic::set_hook(Box::new(|_| std::process::exit(0)));
-    let _ = run();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let event = args.first().cloned().unwrap_or_default();
+    let agy = event == "session-start" && args[1..].windows(2).any(|w| w == ["--format", "agy"]);
+    let _ = run(event, agy);
+    if agy && !SAID.load(Ordering::Relaxed) {
+        emit("{}");
+    }
     std::process::exit(0);
 }
