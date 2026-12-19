@@ -229,8 +229,9 @@ fn memories_reach_bots_only_when_confirmed() {
     for i in 0..9 {
         keep(&owner, "절차", &format!("긴 절차 {i}"), json!({"body": long}));
     }
+    // 4,000자는 넘고 8,000자 안이면 다 싣는다(넘치는 쪽은 맨 아래에서 본다)
     let full = get(Some(&bot), "/brief");
-    assert!(full["cut"].as_i64().unwrap() > 0, "{full}");
+    assert_eq!(full["cut"], json!(0), "{full}");
     let longest = full["memories"]["절차"][0]["body"].as_str().unwrap().chars().count();
     assert_eq!(longest, 500);
 
@@ -271,6 +272,13 @@ fn memories_reach_bots_only_when_confirmed() {
     }
     let many = get(None, "/triage?limit=200");
     assert!(many.as_array().unwrap().len() > 25, "{}", many.as_array().unwrap().len());
+
+    // 8,000자를 넘기면 넘친 수만 센다
+    for i in 9..17 {
+        keep(&owner, "절차", &format!("긴 절차 {i}"), json!({"body": long}));
+    }
+    let over = get(Some(&bot), "/brief");
+    assert!(over["cut"].as_i64().unwrap() > 0, "{over}");
 }
 
 /// 기억 화면이 읽는 둘(계획 PR 3). `/memories` 는 휴지통 밖 기억 전부를 제안 먼저 주고, 줄마다 대체 연결 양쪽·다른 봇에게 안 나가는지·

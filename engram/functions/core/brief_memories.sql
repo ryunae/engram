@@ -5,7 +5,7 @@ CREATE OR REPLACE FUNCTION core.brief_memories(p_hide text[], p_actor text, p_ar
 AS $function$
   -- 시작 안내(GET /brief)의 기억 칸. core.brief 와 따로 둔 것은 그 인자를 바꾸지 않으려고다(옛 실행 파일이 그대로 돈다).
   -- memories: 확인된 기억(틀 기억 + 지식, core.memory_hidden 이 아닌 것)을 종류별로. 최근에 고친 순으로 본문 500자까지,
-  --   모두 4,000자 안에서 싣고 넘친 수는 cut. 영역(p_area)을 주면 그 영역(core.member_ids)과 영역 없는 기억만.
+  --   모두 8,000자 안에서 싣고 넘친 수는 cut. 영역(p_area)을 주면 그 영역(core.member_ids)과 영역 없는 기억만.
   --   가릴 태그(p_hide, 바깥 문)가 있으면 core.area_hidden 으로 가린 영역과 가릴 태그의 기억을 뺀다.
   -- mine: 부른 봇(p_actor)이 남긴 확인 안 된 제안의 제목과 번호만(본문은 안 싣는다). 30일 넘은 것은 수(mine_old)만.
   with live as (
@@ -34,8 +34,8 @@ AS $function$
                           jsonb_agg(jsonb_build_object('id', m.id, 'title', m.title, 'body', m.cut_body, 'by', m.created_by,
                                                        'day', (m.touched at time zone core.tz())::date,
                                                        'review', m.props ->> '다시 볼 날') order by m.touched desc, m.id desc) as rows
-                     from mem m where m.run <= 4000 group by 1) k),
-    'cut', (select count(*) from mem where run > 4000),
+                     from mem m where m.run <= 8000 group by 1) k),
+    'cut', (select count(*) from mem where run > 8000),
     'mine', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title) order by id desc), '[]') from mine where fresh),
     'mine_old', (select count(*) from mine where not fresh))
 $function$;
