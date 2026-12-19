@@ -2,6 +2,7 @@
 //! 운영 폴더 모양(`bin/`, `state/`, `current/`)을 임시 폴더에 만들고, `current/engram-cli`·`current/screen-length` 자리에 가짜 명령을 둔다.
 //! 체크아웃 인자는 origin 이 없는 빈 git 저장소라 두 길 뒤의 권고 점검은 `git fetch` 에서 멈춘다(네트워크·cargo·gh 에 닿지 않는다).
 //! 실제 운영 state·API·상태 화면에는 닿지 않는다.
+//! 체크아웃 자리 검사(맥이 막는 폴더 안이면 건드리지 않고 실패)와 작성자 검사도 본다.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -70,15 +71,21 @@ impl World {
     /// 한 번 돌려 이번에 로그에 늘어난 글을 준다.
     fn run(&self) -> String {
         let before = self.log().len();
-        Command::new("/bin/sh")
+        self.run_at("repo");
+        self.log()[before..].to_owned()
+    }
+
+    /// 체크아웃 인자를 `$HOME/<rel>` 로 돌려 (종료 코드, 표준 오류)를 준다.
+    fn run_at(&self, rel: &str) -> (Option<i32>, String) {
+        let out = Command::new("/bin/sh")
             .arg(self.ops.join("bin/engram-audit-daily"))
-            .arg(self.ops.join("repo"))
+            .arg(self.ops.join(rel))
             .env_clear()
             .env("HOME", self.ops.path())
             .env("PATH", "/usr/bin:/bin")
             .output()
             .unwrap();
-        self.log()[before..].to_owned()
+        (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
     }
 
     fn log(&self) -> String {
@@ -244,4 +251,42 @@ fn engram_audit_daily_screen_length() {
     w.run();
     let inc = w.incidents("screen-length");
     t.check_d("S8 실행 파일 없음 → fail 「잴 수 없음」", inc.last().is_some_and(|l| l == "fail\t잴 수 없음 rc=127"), format!("{inc:?}"));
+}
+
+/// launchd 작업이 `~/Documents` 안 체크아웃을 건드리면 맥이 허락 창을 띄우고 git 이 멈춘다(12/19). 그런 자리는 건드리기 전에 실패로 끝난다.
+#[test]
+fn engram_audit_daily_checkout_place() {
+    let mut t = Checks::new("test_engram_audit_daily_checkout_place");
+    let w = World::new();
+    w.fake("engram-cli", &eval_out(0.95, 20, 0), 0);
+    w.fake("screen-length", "{}", 0);
+    for (i, dir) in ["Documents", "Desktop", "Downloads"].into_iter().enumerate() {
+        let rel = format!("{dir}/Dev/repo");
+        fs::create_dir_all(w.ops.join(&rel)).unwrap();
+        assert!(Command::new("git").args(["init", "-q"]).current_dir(w.ops.join(&rel)).status().unwrap().success());
+        let (code, err) = w.run_at(&rel);
+        t.check_d(format!("P{} ~/{dir} 안 → 종료 1, 표준 오류에 까닭", i + 1), code == Some(1) && err.contains("막는 폴더"), &err);
+        t.check(format!("P{} 그 체크아웃에 아무것도 안 만듦", i + 1), !w.ops.join(&rel).join("target").exists());
+    }
+    t.check_d(
+        "P4 장애 기록(audit)은 같은 글 한 줄, 다른 길(찾기 품질·화면 길이)은 안 돎",
+        w.incidents("audit") == ["fail\t체크아웃이 Documents·Desktop·Downloads 안(밖의 사본으로 바꿀 것)"]
+            && w.read("fake/engram-cli.log").is_empty(),
+        format!("{:?}", w.incidents("audit")),
+    );
+
+    let log = w.run();
+    t.check_d(
+        "P5 밖의 체크아웃인데 작성자가 없음 → 권고 점검 앞에서 실패, 로그에 까닭",
+        log.contains("의존성 권고 점검")
+            && log.contains("noreply 주소가 아닙니다")
+            && w.incidents("audit").last().is_some_and(|l| l.starts_with("fail\t실패 rc=1")),
+        &log,
+    );
+    let git = |args: &[&str]| assert!(Command::new("git").args(args).current_dir(w.ops.join("repo")).status().unwrap().success());
+    git(&["config", "user.email", "me@example.com"]);
+    t.check("P6 작성자가 noreply 가 아님 → 같은 실패", w.run().contains("noreply 주소가 아닙니다"));
+    git(&["config", "user.email", "1+me@users.noreply.github.com"]);
+    let log = w.run();
+    t.check_d("P7 noreply 작성자 → 작성자 검사를 지남", log.contains("의존성 권고 점검") && !log.contains("noreply 주소가 아닙니다"), &log);
 }

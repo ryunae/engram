@@ -8,7 +8,7 @@
 	<array>
 		<string>/bin/sh</string>
 		<string>/Users/YOURNAME/engram/bin/engram-audit-daily</string>
-		<string>/Users/YOURNAME/Documents/Dev/engram</string>
+		<string>/Users/YOURNAME/engram/checkout</string>
 	</array>
 	<key>RunAtLoad</key>
 	<false/>
