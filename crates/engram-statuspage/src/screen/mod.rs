@@ -1328,7 +1328,12 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             if !rows.is_empty() {
                 pairs.push(("offset", &offset));
             }
-            let Value::List(part) = get(&format!("/items?{}", urlencode(&pairs)))? else { return Err(crash("TypeError")) };
+            let part = match get(&format!("/items?{}", urlencode(&pairs))) {
+                // 거르기 값을 잘못 썼거나(400) 없는 영역이면(409) 오류 화면 대신 빈 결과다. 쓰는 법은 검색 칸 아래 줄에 있다
+                Err(Stop::Api(Status::Code(400 | 409), _)) => Value::List(Vec::new()),
+                other => other?,
+            };
+            let Value::List(part) = part else { return Err(crash("TypeError")) };
             let n = part.len();
             rows.extend(part);
             if n < ask {
