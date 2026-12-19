@@ -265,8 +265,8 @@ fn engram_audit_daily_checkout_place() {
         fs::create_dir_all(w.ops.join(&rel)).unwrap();
         assert!(Command::new("git").args(["init", "-q"]).current_dir(w.ops.join(&rel)).status().unwrap().success());
         let (code, err) = w.run_at(&rel);
-        t.check_d(&format!("P{} ~/{dir} 안 → 종료 1, 표준 오류에 까닭", i + 1), code == Some(1) && err.contains("막는 폴더"), &err);
-        t.check(&format!("P{} 그 체크아웃에 아무것도 안 만듦", i + 1), !w.ops.join(&rel).join("target").exists());
+        t.check_d(format!("P{} ~/{dir} 안 → 종료 1, 표준 오류에 까닭", i + 1), code == Some(1) && err.contains("막는 폴더"), &err);
+        t.check(format!("P{} 그 체크아웃에 아무것도 안 만듦", i + 1), !w.ops.join(&rel).join("target").exists());
     }
     t.check_d(
         "P4 장애 기록(audit)은 같은 글 한 줄, 다른 길(찾기 품질·화면 길이)은 안 돎",
