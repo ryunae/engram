@@ -226,6 +226,118 @@ fn more_link(shown: usize, total: i128, cap: usize, href: impl Fn(usize) -> Stri
     format!(r#"<p class="more"><a class="chip" href="{}">{PAGE_ROWS}개 더 보기</a> <span class="m">{note}</span></p>"#, e(&href(next)))
 }
 
+/// 비교용 이름 둘: 소문자로 바꾸고 띄어쓰기와 `-_.`를 뺀 것, 그리고 한글을 자모로 푼 것(「카페」와 「까페」가 한 칸 차이가 되게).
+fn tag_keys(tag: &str) -> (Vec<char>, Vec<char>) {
+    let plain: Vec<char> =
+        tag.chars().flat_map(char::to_lowercase).filter(|c| !c.is_whitespace() && !matches!(c, '-' | '_' | '.')).collect();
+    let mut jamo = Vec::new();
+    for &c in &plain {
+        match (c as u32).checked_sub(0xAC00).filter(|s| *s < 11172) {
+            Some(s) => {
+                let tail = (s % 28 > 0).then_some(0x11A7 + s % 28);
+                jamo.extend([Some(0x1100 + s / 588), Some(0x1161 + s % 588 / 28), tail].into_iter().flatten().filter_map(char::from_u32));
+            }
+            None => jamo.push(c),
+        }
+    }
+    (plain, jamo)
+}
+
+fn edit_distance(a: &[char], b: &[char]) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut diag = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let next = (diag + usize::from(x != y)).min(row[j] + 1).min(row[j + 1] + 1);
+            diag = std::mem::replace(&mut row[j + 1], next);
+        }
+    }
+    row[b.len()]
+}
+
+/// 이름이 비슷한가. 대소문자·띄어쓰기만 다르거나, 조사 하나나 앞 글자 하나가 붙었거나, 자모로 한두 칸 차이다.
+/// 숫자가 든 이름은 칸 차이로 묶지 않는다(「2025」와 「2026」은 다른 태그다).
+fn tags_alike(a: &(Vec<char>, Vec<char>), b: &(Vec<char>, Vec<char>)) -> bool {
+    const PARTICLES: &str = "의은는이가을를에도들";
+    let (short, long) = if a.0.len() <= b.0.len() { (a, b) } else { (b, a) };
+    if short.0 == long.0 {
+        return true;
+    }
+    if short.0.len() >= 2 && long.0.len() == short.0.len() + 1 {
+        let last = long.0[long.0.len() - 1];
+        if long.0[1..] == short.0[..] || (long.0[..short.0.len()] == short.0[..] && PARTICLES.contains(last)) {
+            return true;
+        }
+    }
+    let least = a.1.len().min(b.1.len());
+    if least < 4 || a.1.len().abs_diff(b.1.len()) > 2 || a.0.iter().chain(&b.0).any(char::is_ascii_digit) {
+        return false;
+    }
+    let d = edit_distance(&a.1, &b.1);
+    d <= 1 || (d == 2 && least >= 8)
+}
+
+/// 이름이 비슷한 태그 묶음. 묶음 안은 보호 태그, 그다음 많이 쓴 순서(받은 순서)이고 맨 앞이 합칠 이름이 된다.
+/// ponytail: 모든 쌍을 본다(O(n²)). 태그 수백 개까지는 화면 한 번에 몇 ms다. 수천 개가 되면 길이별로 나눠 본다.
+fn similar_tags(all: &[Value]) -> R<Vec<Vec<&Value>>> {
+    let keys = all.iter().map(|t| Ok(tag_keys(s_of(at(t, "tag")?)?))).collect::<R<Vec<_>>>()?;
+    let mut root: Vec<usize> = (0..all.len()).collect();
+    for i in 0..all.len() {
+        for j in 0..i {
+            if tags_alike(&keys[i], &keys[j]) {
+                let (a, b) = (root[i], root[j]);
+                root.iter_mut().filter(|r| **r == a).for_each(|r| *r = b);
+            }
+        }
+    }
+    let mut groups: Vec<(usize, Vec<&Value>)> = Vec::new();
+    for (i, t) in all.iter().enumerate() {
+        match groups.iter_mut().find(|g| g.0 == root[i]) {
+            Some(g) => g.1.push(t),
+            None => groups.push((root[i], vec![t])),
+        }
+    }
+    let mut out = Vec::new();
+    for (_, mut g) in groups {
+        if g.len() > 1 {
+            let guarded = g.iter().map(|t| Ok(truthy(at(t, "protected")?))).collect::<R<Vec<_>>>()?;
+            let mut order: Vec<usize> = (0..g.len()).collect();
+            order.sort_by_key(|&i| !guarded[i]);
+            g = order.into_iter().map(|i| g[i]).collect();
+            out.push(g);
+        }
+    }
+    Ok(out)
+}
+
+/// 「비슷한 이름」 카드. 묶음마다 작은 태그 양식 하나라 미리 보기와 실행은 위 양식과 같은 길(`tagGo`)을 탄다. 저절로 합치지 않는다.
+fn similar_card(all: &[Value]) -> R<String> {
+    let groups = similar_tags(all)?;
+    let mut lines = String::new();
+    for g in &groups {
+        let mut picks = String::new();
+        for t in g {
+            let tag = es(t, "tag")?;
+            picks += &format!(
+                r#"<label><input type="checkbox" name="t" value="{tag}" checked> {tag}</label><span class="m">{}</span>"#,
+                str_of(at(t, "n")?)
+            );
+        }
+        lines += &format!(
+            r#"<li><form class="tagform"><select name="tag_op" hidden><option value="merge">합치기</option></select><input type="hidden" name="target">{picks}<button type="button" data-tag-go="look">합치기</button><span class="ask" hidden></span><p class="picked m" hidden></p>{SAID}</form></li>"#
+        );
+    }
+    let body = if groups.is_empty() {
+        r#"<p class="m">이름이 비슷한 태그가 없어요</p>"#.to_owned()
+    } else {
+        format!(
+            r#"<p class="m">선택한 태그를 그중 맨 앞 이름으로 합쳐요. 다른 태그면 선택을 풀어 주세요. '합치기'를 누르면 바뀔 항목을 먼저 보여 줘요.</p><ul class="simlist">{lines}</ul>"#
+        )
+    };
+    Ok(card_opt("note", "비슷한 이름", groups.len(), &body, Opt { anchor: "similar", ..Opt::default() }))
+}
+
 /// 태그 정리. 고른 태그로 미리 보기를 먼저 보고 실행한다. 작업은 아래에서 되돌린다.
 pub fn tags_page(data: &Value, top: &Value, shown: usize) -> R<String> {
     let (all, aliases, ops) = (items(at(data, "tags")?)?, items(at(data, "aliases")?)?, items(at(data, "ops")?)?);
@@ -235,6 +347,7 @@ pub fn tags_page(data: &Value, top: &Value, shown: usize) -> R<String> {
         let href = if matches!(n, Value::Null) { "/tags".to_owned() } else { format!("/tags?max={}", str_of(&n)) };
         limits += &format!(r#"<a class="chip{}" href="{href}">{label}</a>"#, if same(&n, top) { " on" } else { "" });
     }
+    limits += r##"<a class="chip" href="/tags#similar">비슷한 이름</a>"##;
     let each = |t: &Value| -> R<String> {
         let mut bits = vec![format!(r#"<span class="m">{}</span>"#, str_of(at(t, "n")?))];
         for (k, name) in [("notes", "노트"), ("tasks", "할 일"), ("events", "일정")] {
@@ -288,6 +401,10 @@ pub fn tags_page(data: &Value, top: &Value, shown: usize) -> R<String> {
     let more = more_link(rows.len(), all.len() as i128, usize::MAX, |n| format!("{base}n={n}"));
     let mut out = page_head("태그", all.len())
         + &format!(r#"<div class="sheet"><div class="chips">{limits}</div>{}{more}"#, card("note", "태그", all.len(), &work));
+    // 거른 목록(`?max=`)에는 견줄 상대가 빠져 있으니 전체 보기에서만 묶는다
+    if !truthy(top) {
+        out += &similar_card(all)?;
+    }
     if !ops.is_empty() {
         out += &card("note", "최근 작업", ops.len(), &format!("<ul>{done}</ul>"));
     }
@@ -638,6 +755,44 @@ mod tests {
             assert!(!html.contains("dangle"), "{html}");
             assert!(!html.contains("끊긴"), "{html}");
         }
+    }
+
+    #[test]
+    fn similar_names_are_grouped_and_offered_for_merge() {
+        let row = |tag: &str, n: i64, guarded: bool| {
+            format!(r#"{{"tag": "{tag}", "n": {n}, "notes": {n}, "tasks": 0, "events": 0, "protected": {guarded}}}"#)
+        };
+        let rows = [
+            row("카페", 5, false),
+            row("Rust", 4, false),
+            row("여행", 3, false),
+            row("까페", 1, false),
+            row("rust", 1, false),
+            row("r ust", 1, false),
+            row("여행의", 1, false),
+            row("#여행", 1, false),
+            row("메모들", 2, false),
+            row("메모", 1, true),
+            row("2025", 9, false),
+            row("2026", 9, false),
+            row("일", 2, false),
+            row("일정", 2, false),
+            row("카드", 2, false),
+        ];
+        let data = json::loads(&format!(r#"{{"aliases": [], "ops": [], "tags": [{}]}}"#, rows.join(","))).unwrap();
+        let all = items(at(&data, "tags").unwrap()).unwrap();
+        let names = |g: &Vec<&Value>| g.iter().map(|t| s_of(at(t, "tag").unwrap()).unwrap().to_owned()).collect::<Vec<_>>();
+        let groups: Vec<Vec<String>> = similar_tags(all).unwrap().iter().map(names).collect();
+        // 묶음 안은 많이 쓴 순서, 보호 태그는 맨 앞(합칠 이름). 숫자 이름과 짧은 이름, 두 칸 다른 「카드」는 묶지 않는다
+        assert_eq!(groups, [vec!["카페", "까페"], vec!["Rust", "rust", "r ust"], vec!["여행", "여행의", "#여행"], vec!["메모", "메모들"]]);
+        let html = tags_page(&data, &Value::Null, PAGE_ROWS).unwrap();
+        assert!(html.contains(r#"id="similar"><h2>비슷한 이름 <span class="c">4</span>"#), "{html}");
+        assert!(html.contains(r#"<input type="checkbox" name="t" value="까페" checked> 까페</label>"#), "{html}");
+        assert_eq!(html.matches(r#"data-tag-go="look">합치기</button>"#).count(), 4, "{html}");
+        assert!(html.contains(r##"href="/tags#similar""##), "{html}");
+        // 거른 목록에는 묶음 카드가 없다
+        assert!(!tags_page(&data, &Value::int(1), PAGE_ROWS).unwrap().contains(r#"id="similar""#));
+        assert_eq!(edit_distance(&['a', 'b', 'c'], &['a', 'c']), 1);
     }
 
     #[test]
