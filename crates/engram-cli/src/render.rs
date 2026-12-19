@@ -659,6 +659,11 @@ fn brief_memories(d: &Value, out: &mut Vec<String>) -> R<()> {
         if cut > 0 {
             out.push(format!("- 글자 상한으로 못 실은 기억 {cut}개(engram-cli get <id>)"));
         }
+        // 옛 서버는 elsewhere 를 안 준다
+        let elsewhere = num(get_key(d, "elsewhere")?.unwrap_or(&Value::Int("0".into())))?;
+        if elsewhere > 0 {
+            out.push(format!("- 다른 프로젝트 전용 기억 {elsewhere}개는 뺐어요(engram-cli brief --project <이름>)"));
+        }
     }
     Ok(())
 }

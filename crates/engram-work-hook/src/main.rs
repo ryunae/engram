@@ -146,10 +146,14 @@ impl Hook {
         Ok((code == 0).then_some(out))
     }
 
-    /// 규칙 노트와 확인된 기억(`brief --start`). 봇이 brief 를 스스로 읽는 데 기대지 않고 대화에 넣는다.
+    /// 규칙 노트와 확인된 기억(`brief --start`). 이 저장소 프로젝트의 전용 기억도 같이 온다. 봇이 brief 를 스스로 읽는 데 기대지 않고 대화에 넣는다.
     fn brief(&self) -> R<Option<String>> {
         let mut cmd = Command::new(&self.cli);
         cmd.args(["brief", "--start", "--actor", &hook_actor()]);
+        // 세션 폴더에서 띄워야 그 저장소의 프로젝트 전용 기억이 실린다(brief 가 git remote 를 본다)
+        if let Some(cwd) = &self.cwd {
+            cmd.current_dir(cwd);
+        }
         Ok(self.output(&mut cmd, "brief")?.filter(|out| !out.trim().is_empty()))
     }
 

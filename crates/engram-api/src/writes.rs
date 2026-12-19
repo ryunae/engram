@@ -28,6 +28,8 @@ pub const OWNER_TOKEN: &str = "owner_token";
 /// 기억의 틀과 종류(마이그레이션 108).
 const MEMORY_TYPE: &str = "기억";
 const MEMORY_KINDS: [&str; 4] = ["선호", "결정", "사실", "절차"];
+/// 틀 「기억」의 체크 칸. 켜진 기억은 시작 안내가 그 프로젝트로 부를 때만 싣는다(`core.brief_memories`).
+const ONLY_PROJECT: &str = "프로젝트 전용";
 /// 주인 아닌 이름표 하나가 쥘 수 있는 확인 안 된 기억 제안 수. 넘치면 `/remember` 가 409 `too_many_proposals`.
 const MEMORY_PROPOSALS: i64 = 50;
 
@@ -147,6 +149,13 @@ impl App {
         };
         if let Some(day) = review {
             props.insert("다시 볼 날".into(), Value::Str(day));
+        }
+        // 프로젝트 전용: 시작 안내가 그 프로젝트로 부를 때만 싣는다. 프로젝트 없이 켜면 어디에도 안 실리니 거절한다
+        if matches!(d.get("only_project"), Some(Value::Bool(true))) {
+            if !["project", "project_id"].iter().any(|k| d.get(*k).is_some_and(py::truthy)) {
+                return Err(bad("only_project 는 project 와 함께"));
+            }
+            props.insert(ONLY_PROJECT.into(), Value::Bool(true));
         }
         let mut item = D::new();
         for (k, v) in [("kind", "note"), ("type", MEMORY_TYPE), ("title", title), ("body", body)] {

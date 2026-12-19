@@ -1,4 +1,4 @@
-CREATE OR REPLACE FUNCTION core.brief_memories(p_hide text[], p_actor text, p_area bigint)
+CREATE OR REPLACE FUNCTION core.brief_memories(p_hide text[], p_actor text, p_area bigint, p_project bigint DEFAULT NULL)
  RETURNS jsonb
  LANGUAGE sql
  STABLE
@@ -7,9 +7,11 @@ AS $function$
   -- memories: 확인된 기억(틀 기억 + 지식, core.memory_hidden 이 아닌 것)을 종류별로. 최근에 고친 순으로 본문 500자까지,
   --   모두 8,000자 안에서 싣고 넘친 수는 cut. 영역(p_area)을 주면 그 영역(core.member_ids)과 영역 없는 기억만.
   --   가릴 태그(p_hide, 바깥 문)가 있으면 core.area_hidden 으로 가린 영역과 가릴 태그의 기억을 뺀다.
+  -- 칸 「프로젝트 전용」이 켜진 기억은 그 기억의 프로젝트(p_project)로 부를 때만 싣는다. 그래서 빠진 수는 elsewhere.
+  --   프로젝트가 붙어 있기만 한 기억은 늘 싣는다. 세 인자로 부르는 옛 실행 파일은 p_project 가 null 이다.
   -- mine: 부른 봇(p_actor)이 남긴 확인 안 된 제안의 제목과 번호만(본문은 안 싣는다). 30일 넘은 것은 수(mine_old)만.
   with live as (
-    select i.id, i.title, i.body, i.props, i.tags, i.created_by, i.received_at,
+    select i.id, i.title, i.body, i.props, i.tags, i.created_by, i.received_at, i.project_id,
            (select max(e.occurred_at) from core.item_events e where e.item_id = i.id) as touched
       from core.items i
      where i.kind = 'note' and '지식' = any (i.tags)
@@ -17,13 +19,17 @@ AS $function$
                       where s.item_id = i.id and s.changes_slim ? 'status'
                       order by s.occurred_at desc, s.version desc limit 1), '') <> 'cancelled'
        and not core.area_hidden(i.id, p_hide)),
-  mem as (
-    select l.*, left(l.body, 500) as cut_body,
-           sum(char_length(l.title) + least(char_length(l.body), 500)) over (order by l.touched desc, l.id desc) as run
+  seen as (
+    select l.*, coalesce(l.props -> '프로젝트 전용' = 'true', false) and l.project_id is distinct from p_project as elsewhere
       from live l
       join core.items i on i.id = l.id
      where i.type = '기억' and not core.memory_hidden(l.id)
        and (p_area is null or l.id in (select * from core.member_ids(p_area)) or core.areas_of(l.id) = '[]'::jsonb)),
+  mem as (
+    select l.*, left(l.body, 500) as cut_body,
+           sum(char_length(l.title) + least(char_length(l.body), 500)) over (order by l.touched desc, l.id desc) as run
+      from seen l
+     where not l.elsewhere),
   mine as (
     select l.id, l.title, l.received_at >= now() - interval '30 days' as fresh
       from live l
@@ -36,6 +42,7 @@ AS $function$
                                                        'review', m.props ->> '다시 볼 날') order by m.touched desc, m.id desc) as rows
                      from mem m where m.run <= 8000 group by 1) k),
     'cut', (select count(*) from mem where run > 8000),
+    'elsewhere', (select count(*) from seen where elsewhere),
     'mine', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title) order by id desc), '[]') from mine where fresh),
     'mine_old', (select count(*) from mine where not fresh))
 $function$;

@@ -279,6 +279,7 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
                 Arg::opt("--review-on").help("다시 볼 날 YYYY-MM-DD. 없으면 사실은 90일 뒤, 나머지는 없음"),
                 Arg::opt("--area").append().dest("areas").help("영역 이름. 여러 번 써도 된다"),
                 Arg::opt("--project"),
+                Arg::flag("--only-project").help("--project 와 함께. 시작 안내가 그 프로젝트(저장소) 세션에만 싣는다"),
                 Arg::opt("--source-key").help("같은 키로 다시 보내면 새로 만들지 않는다. 없으면 새 키"),
                 Arg::opt("--occurred-at"),
             ],
@@ -388,6 +389,8 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             "봇이 붙자마자 읽는 한 장: 영역, 규칙, 최근 결정, 확인된 기억, 내 이름표와 범위, 내 제안",
             vec![
                 Arg::opt("--area").help("영역 이름이나 id. 기억은 그 영역(큰 영역은 작은 영역까지)과 영역 없는 것만"),
+                Arg::opt("--project").help("이름, 별칭 또는 id. 이 프로젝트 전용 기억도 싣는다"),
+                Arg::opt("--repo").help("owner/name. 작업판이 그 저장소에 쓰는 프로젝트로 본다. 둘 다 없으면 이 폴더의 git remote"),
                 Arg::flag("--start").help("세션 시작 훅이 대화에 넣는 몫만: 첫 줄, 규칙(2,000자까지), 확인된 기억"),
                 Arg::opt("--actor")
                     .help("이 이름표의 토큰(token_dir/<이름표>)을 실어 읽는다. 환경 변수 토큰이 먼저다. 토큰이 없으면 이름표 칸 없이 온다"),
@@ -992,6 +995,9 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
                 ("source_key", Value::Str(key)),
             ]);
             given(&mut body, a, &["body", "source", "review_on", "areas", "project", "occurred_at"]);
+            if a.on("only_project") {
+                body.insert("only_project".to_owned(), Value::Bool(true));
+            }
             post("/remember", body)
         }
         "day" => get(format!("/day?{}", one("date", "date"))),
@@ -1084,11 +1090,25 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
             get(format!("/item?{}", urlencode(&q)))
         }
         "status" => get("/health"),
-        "brief" => get(if a.on("area") {
-            format!("/brief?{}", urlencode(&[("area".to_owned(), value_of(a, "area"))]))
-        } else {
-            "/brief".to_owned()
-        }),
+        "brief" => {
+            let mut q: Vec<(String, String)> =
+                ["area", "project"].iter().filter(|k| a.on(k)).map(|k| ((*k).to_owned(), value_of(a, k))).collect();
+            if !a.on("project") {
+                // 프로젝트 전용 기억은 그 저장소 세션에만 실린다. 작업판(work start)처럼 이 폴더의 저장소를 본다
+                #[cfg(feature = "work")]
+                let here = || crate::work::current_repo();
+                #[cfg(not(feature = "work"))]
+                let here = || Ok::<_, Stop>(None);
+                let repo = match a.str("repo").filter(|r| !r.is_empty()) {
+                    Some(r) => Some(r.to_owned()),
+                    None => here()?,
+                };
+                if let Some(r) = repo {
+                    q.push(("repo".to_owned(), r));
+                }
+            }
+            get(if q.is_empty() { "/brief".to_owned() } else { format!("/brief?{}", urlencode(&q)) })
+        }
         "doctor" => Steps::Doctor,
         "agenda" => {
             let mut q = vec![("from".to_owned(), value_of(a, "from"))];

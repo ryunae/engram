@@ -1003,6 +1003,36 @@ mod cli {
         ), "{out}");
     }
 
+    /// brief --project·--repo: 프로젝트 전용 기억을 실을 프로젝트. 둘 다 주면 project 만 보내고, 빠진 수는 한 줄로 알린다
+    #[test]
+    fn test_brief_project() {
+        let w = W::new();
+        let body = json!({"note": "자료", "today": "2026-12-18", "areas": [], "rules": null, "decisions": [],
+                          "memories": {"결정": [{"id": 8, "title": "새 결정", "body": "", "by": "user", "day": "2026-12-01"}]},
+                          "cut": 0, "elsewhere": 3});
+        w.route("GET", "/brief?project=%EA%B0%80", 200, body.clone());
+        let (rc, out, _) = w.cli(&["brief", "--project", "가", "--repo", "o/n"]);
+        assert_eq!(rc, 0);
+        assert!(
+            out.contains("- 새 결정 #8 | user 12/1\n- 다른 프로젝트 전용 기억 3개는 뺐어요(engram-cli brief --project <이름>)\n"),
+            "{out}"
+        );
+        w.route("GET", "/brief?area=%EC%A7%91&repo=o%2Fn", 200, with(body, json!({"elsewhere": 0})));
+        let (rc, out, _) = w.cli(&["brief", "--start", "--area", "집", "--repo", "o/n"]);
+        assert_eq!((rc, out.contains("전용")), (0, false), "{out}");
+        // remember --only-project 는 본문에 only_project 를 싣는다
+        w.route(
+            "POST",
+            "/remember",
+            201,
+            json!({"document_id": 1, "replayed": false, "items": [item(5, "제목", json!({"tags": ["지식", "확인필요"]}))], "similar": []}),
+        );
+        let (rc, _, err) = w.cli(&["remember", "제목", "--kind", "결정", "--actor", "mybot", "--project", "가", "--only-project"]);
+        assert_eq!(rc, 0, "{err}");
+        let sent = w.seen().last().unwrap().clone();
+        assert!(String::from_utf8_lossy(&sent.2).contains(r#""only_project": true"#), "{sent:?}");
+    }
+
     /// brief --start: 세션 시작 훅이 넣는 몫. 첫 줄, 규칙(2,000자 상한), 확인된 기억만이고 영역·결정·이름표·내 제안은 없다
     #[test]
     fn test_brief_start() {

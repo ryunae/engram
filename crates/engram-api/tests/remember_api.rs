@@ -700,3 +700,80 @@ fn brief_stale_waits_seven_days_from_counting_start() {
     first_day(8);
     assert_eq!(stale(), r#"["oldbot"]"#, "세기 시작한 지 8일, 한 번도 안 읽음");
 }
+
+/// 프로젝트 전용 기억(마이그레이션 110). 칸 「프로젝트 전용」이 켜진 기억은 시작 안내를 그 프로젝트(`project=` 이름·id,
+/// `repo=` 저장소)로 부를 때만 실리고 아니면 수(`elsewhere`)만 센다. 프로젝트가 붙어 있기만 한 기억은 늘 실린다.
+/// 바깥 문(remote)은 프로젝트를 읽지 않는다. 세 인자로 부르는 옛 실행 파일도 그대로 돈다.
+#[test]
+fn project_only_memories_ride_only_with_their_project() {
+    let db = TestDb::migrated("memory_project");
+    let tmp = Tmp::new("memory_project");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = token(&db, 1, "mybot", &["read", "write"]);
+    let owner = token(&db, 3, "user", &["read", "owner"]);
+    let remote = token(&db, 4, "mybot", &["remote"]);
+    let call = |auth: &str, path: &str, body: Value| api.call("POST", path, Some(&body), &[("Authorization", auth)]);
+    for (n, name) in ["저장소", "다른 것"].iter().enumerate() {
+        let (st, out) = api.post("/project", &json!({"actor": "user", "name": name, "source_key": format!("p{n}"), "subkind": "project"}));
+        assert!(st == 200 || st == 201, "{out}");
+    }
+    let (st, out) = api.post(
+        "/capture",
+        &json!({"actor": "user", "source_key": "repo", "said_by": "user", "text": "x",
+                "items": [{"kind": "task", "title": "저장소 일", "project": "저장소", "props": {"repo": "o/mem"}}]}),
+    );
+    assert_eq!(st, 201, "{out}");
+    let keep = |auth: &str, title: &str, extra: Value| {
+        let mut body = json!({"source_key": title, "kind": "결정", "title": title});
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        call(auth, "/remember", body)
+    };
+    let id = |(st, out): (u16, Value)| {
+        assert_eq!(st, 201, "{out}");
+        out["items"][0]["id"].as_i64().unwrap()
+    };
+    let common = id(keep(&owner, "어디서나", json!({"project": "저장소"})));
+    let only = id(keep(&owner, "저장소에서만", json!({"project": "저장소", "only_project": true})));
+    let away = id(keep(&owner, "다른 것에서만", json!({"project": "다른 것", "only_project": true})));
+    assert_eq!(db.scalar(&format!("select props ->> '프로젝트 전용' from core.items where id = {only}")).unwrap(), "true");
+    // 프로젝트 없이 켜면 어디에도 안 실리니 거절한다. 봇도 제안에는 켤 수 있다(확인은 주인)
+    let (st, out) = keep(&owner, "갈 곳 없음", json!({"only_project": true}));
+    assert_eq!(st, 400, "{out}");
+    let proposal = id(keep(&bot, "봇 제안", json!({"project": "저장소", "only_project": true})));
+    assert!(tags(&db, &json!(proposal)).contains("확인필요"));
+
+    let seen = |auth: &str, path: &str| {
+        let (st, out) = api.call("GET", path, None, &[("Authorization", auth)]);
+        assert_eq!(st, 200, "{path} {out}");
+        let mut v: Vec<i64> = out["memories"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|r| r.as_array().unwrap().clone())
+            .map(|m| m["id"].as_i64().unwrap())
+            .collect();
+        v.sort();
+        (v, out["elsewhere"].as_i64().unwrap())
+    };
+    let project = db.scalar("select id from core.items where kind = 'project' and title = '저장소'").unwrap();
+    assert_eq!(seen(&bot, "/brief"), (vec![common], 2));
+    for path in
+        ["/brief?project=%EC%A0%80%EC%9E%A5%EC%86%8C".to_owned(), format!("/brief?project={project}"), "/brief?repo=o/mem".to_owned()]
+    {
+        assert_eq!(seen(&bot, &path), (vec![common, only], 1), "{path}");
+    }
+    assert_eq!(seen(&bot, "/brief?project=%EB%8B%A4%EB%A5%B8%20%EA%B2%83&repo=o/mem"), (vec![common, away], 1));
+    // 일이 없는 저장소는 프로젝트가 없다. 모르는 프로젝트 이름은 거절한다
+    assert_eq!(seen(&bot, "/brief?repo=o/none"), (vec![common], 2));
+    let (st, out) = api.call("GET", "/brief?project=%EC%97%86%EB%8A%94", None, &[("Authorization", &bot)]);
+    assert_eq!((st, out["error"].as_str()), (409, Some("unknown_project")), "{out}");
+    // 바깥 문은 프로젝트를 읽지 않는다
+    assert_eq!(seen(&remote, "/brief?repo=o/mem"), (vec![common], 2));
+    assert_eq!(seen(&remote, "/brief?project=%EC%97%86%EB%8A%94"), (vec![common], 2));
+    // 옛 실행 파일은 세 인자로 부른다
+    assert_eq!(db.scalar("select core.brief_memories(null, null, null) ->> 'elsewhere'").unwrap(), "2");
+    // 「알아 둘 것」이 같은 길(core.repo_project)로 프로젝트를 찾는다
+    assert_eq!(db.scalar("select core.repo_project('o/mem')").unwrap(), project);
+}

@@ -428,8 +428,8 @@ fn test_engram_work_hook() {
     );
     let briefs = b.briefs();
     c.check_d(
-        "H13a brief --start 를 이름표로 부른다",
-        briefs.len() == 1 && briefs[0].ends_with("| brief --start --actor claude-code"),
+        "H13a brief --start 를 이름표로, 입력의 cwd 에서 부른다(그 저장소의 프로젝트 전용 기억)",
+        briefs.len() == 1 && briefs[0].ends_with("| brief --start --actor claude-code") && briefs[0].starts_with(repo),
         format!("{:?}", b.lines()),
     );
     fs::write(&b.brief, "").unwrap();

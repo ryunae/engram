@@ -1071,14 +1071,31 @@ impl App {
     /// 토큰으로 부르면 그 이름표와 범위(`who`)를 붙이고 그 봇의 확인 안 된 제안 제목(`mine`)을 싣는다. 토큰 없이 부르면 둘 다 없다.
     /// `remote` 면 가린 영역, 거기 붙은 규칙 노트·결정·기억, 가릴 태그가 붙은 글을 뺀다(`core.area_hidden`).
     /// `area=` 를 주면 기억은 그 영역과 영역 없는 것만이다.
+    /// 칸 「프로젝트 전용」이 켜진 기억은 `project=`(이름·별칭·id)나 `repo=`(owner/name, 작업판이 그 저장소에 쓰는 프로젝트)가
+    /// 그 기억의 프로젝트일 때만 싣고, 아니면 수(`elsewhere`)만 센다. 둘 다 주면 `project` 다. `remote` 는 둘을 읽지 않는다.
     pub async fn brief(&self, q: &Q, who: Option<&crate::token::Who>, remote: bool) -> R {
         let area = match self.area_param(q, remote).await? {
             Some(a) => i128_of(at(&a, "id")?)?.to_string(),
             None => "null".to_owned(),
         };
+        let given = |k: &str| first(q, k).map(py::strip).filter(|s| !s.is_empty() && !remote);
+        // 프로젝트가 없으면 세 인자로 불러 마이그레이션 110 전의 함수와도 맞는다
+        let project = match (given("project"), given("repo")) {
+            (Some(name), _) if name.len() <= 18 && name.bytes().all(|b| b.is_ascii_digit()) => format!(", {name}"),
+            (Some(name), _) => {
+                let got = self.sj(&format!("select core.resolve_project({})", lit_str(name))).await?;
+                if let Some(candidates) = dict_of(&got)?.get("candidates") {
+                    let body = [("project".to_owned(), Value::str(name)), ("candidates".to_owned(), candidates.clone())];
+                    return Err(Fail::Reject("unknown_project".into(), body.into_iter().collect()));
+                }
+                format!(", {}", i128_of(at(&got, "id")?)?)
+            }
+            (None, Some(repo)) => format!(", core.repo_project({})", lit_str(repo)),
+            (None, None) => String::new(),
+        };
         let actor = who.map_or("null".to_owned(), |w| lit_str(&w.actor));
         let mut data = into_dict(self.sj(&format!("select core.brief({})", hide_or_none(remote))).await?)?;
-        data.extend(into_dict(self.sj(&format!("select core.brief_memories({}, {actor}, {area})", hide_or_none(remote))).await?)?);
+        data.extend(into_dict(self.sj(&format!("select core.brief_memories({}, {actor}, {area}{project})", hide_or_none(remote))).await?)?);
         if who.is_none() {
             data.retain(|k, _| k != "mine" && k != "mine_old");
         }
