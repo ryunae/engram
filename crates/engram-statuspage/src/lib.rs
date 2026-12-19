@@ -30,6 +30,7 @@ mod incidents;
 mod launchd;
 mod mathml;
 mod mdhtml;
+mod note_export;
 mod opens;
 mod ops;
 mod pages;

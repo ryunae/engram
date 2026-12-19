@@ -867,9 +867,10 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, r
     let memo =
         shareable && bits.is_some() && !is(at(it, "status")?, "cancelled") && items(at(it, "tags")?)?.iter().any(|t| is(t, NOTE_CHIPS[0]));
     let acts = format!(
-        r#"<a class="olds" href="/item/{}?old=0">버전 관리</a><button type="button" class="print">인쇄</button>{}{}"#,
+        r#"<a class="olds" href="/item/{}?old=0">버전 관리</a><button type="button" class="print">인쇄</button>{}{}{}"#,
         int_of(id)?,
         if shareable { r#"<button type="button" class="shr">공유</button>"# } else { "" },
+        if shareable { gets(int_of(id)?) } else { String::new() },
         if memo { r#"<button type="button" class="napp">다른 노트에 붙이기</button>"# } else { "" }
     ) + r#"<span class="h">지우기</span>"#
         + &item_acts_in(it, true)?
@@ -905,6 +906,15 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, r
     Ok(format!(
         r#"<div class="dochead">{heading}{full}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}{append}<div class="sheet doc">{doc}{inbox}</div>"#
     ))
+}
+
+/// ⋯ 메뉴의 「파일로 받기」 한 줄(`/item/<id>/export`, note_export.rs). 누르면 바로 내려받는다. 주인 기기가 아니면 서버가 거절한다.
+fn gets(id: impl Display) -> String {
+    let links: String = [("docx", "워드"), ("pdf", "PDF"), ("epub", "EPUB"), ("txt", "txt"), ("md", "md")]
+        .iter()
+        .map(|(f, word)| format!(r#"<a href="/item/{id}/export?format={f}">{word}</a>"#))
+        .collect();
+    format!(r#"<p class="gets"><span>파일로 받기</span>{links}</p>"#)
 }
 
 /// 곁 칸(공용 `aside.rail`, 넓은 화면 2026-12-15). 1200px 부터 화면 오른쪽 끝에 붙은 칸이고(편집기 옆 칸과 같은 폭, 같은 접기),

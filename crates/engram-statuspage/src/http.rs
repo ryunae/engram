@@ -444,6 +444,9 @@ impl Asked {
         {
             return self.export(&ops, root, &query);
         }
+        if let Some(id) = path.strip_prefix("/item/").and_then(|r| r.strip_suffix("/export")) {
+            return self.note_export(&ops, id, &query);
+        }
         if path == "/status.json" {
             let data = json_bytes(&ops.status()?)?;
             return Ok(self.out(200, data, JSON, Vec::new(), NO_STORE));
@@ -479,20 +482,38 @@ impl Asked {
         if !(1..=18).contains(&root.len()) || !root.bytes().all(|b| b.is_ascii_digit()) {
             return Ok(self.out(404, "그런 원고가 없어요", TEXT, Vec::new(), NO_STORE));
         }
-        match crate::compile::export(&|p| ops.call("GET", p, None), root, &parse_qs(query))? {
-            crate::compile::Got::File(f) => {
-                // 옛 브라우저용 이름은 로마자뿐이고, 한글 이름은 filename* 로 간다
+        let got = crate::compile::export(&|p| ops.call("GET", p, None), root, &parse_qs(query))?;
+        Ok(self.got_file(got, "manuscript"))
+    }
+
+    /// 노트 한 장을 파일로 받기(`/item/<노트 id>/export?format=…`, `note_export.rs`). 읽기뿐이다.
+    /// 주인 화면(맥 안, 고칠 수 있는 기기)에서만 준다. 보기만 하는 기기는 화면의 「인쇄」를 쓴다.
+    fn note_export(&mut self, ops: &Ops, id: &str, query: &str) -> R<Reply> {
+        if !(1..=18).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Ok(self.out(404, "그런 노트가 없어요", TEXT, Vec::new(), NO_STORE));
+        }
+        if self.device().is_err() {
+            return Ok(self.out(403, "주인 기기에서만 받을 수 있어요", TEXT, Vec::new(), NO_STORE));
+        }
+        let got = crate::note_export::export(&|p| ops.call("GET", p, None), id, &parse_qs(query))?;
+        Ok(self.got_file(got, "note"))
+    }
+
+    /// 받기의 답. 옛 브라우저용 이름(`ascii`)은 로마자뿐이고, 한글 이름은 filename* 로 간다.
+    fn got_file(&mut self, got: crate::note_export::Got, ascii: &str) -> Reply {
+        match got {
+            crate::note_export::Got::File(f) => {
                 let head = vec![(
                     "Content-Disposition",
                     format!(
-                        "attachment; filename=\"manuscript.{}\"; filename*=UTF-8''{}",
+                        "attachment; filename=\"{ascii}.{}\"; filename*=UTF-8''{}",
                         f.name.rsplit('.').next().unwrap_or("bin"),
                         crate::v::quote(&f.name, "")
                     ),
                 )];
-                Ok(self.out(200, f.data, f.media_type, head, NO_STORE))
+                self.out(200, f.data, f.media_type, head, NO_STORE)
             }
-            crate::compile::Got::No(code, why) => Ok(self.out(code, why, TEXT, Vec::new(), NO_STORE)),
+            crate::note_export::Got::No(code, why) => self.out(code, why, TEXT, Vec::new(), NO_STORE),
         }
     }
 
