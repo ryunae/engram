@@ -933,6 +933,10 @@ impl Asked {
         }
         let put = |body: &Value| ops.call("PUT", "/type", Some(json::dumps(body, true, false).as_bytes()));
         let read = || ops.call("GET", "/types", None);
+        if op.as_str() == "body" {
+            let post = |body: &Value| ops.call("POST", "/type/body", Some(json::dumps(body, true, false).as_bytes()));
+            return edits::type_body_act(&raw, &owner, &post, &read);
+        }
         edits::types_act(&raw, &owner, &put, &read)
     }
 

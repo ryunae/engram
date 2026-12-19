@@ -2505,6 +2505,43 @@ mod cli {
         assert_eq!((rc, out.as_str(), w.seen().len()), (2, "", 0));
         assert!(err.contains("props"), "{err}");
     }
+
+    #[test]
+    fn test_type_body_request() {
+        let w = W::new();
+        let path = w.tmp.join("body.md");
+        fs::write(&path, "# {{title}}\n\n{{date}}\n").unwrap();
+        let path = path.to_str().unwrap();
+        w.route("POST", "/type/body", 200, json!({"ok": true}));
+        assert_eq!(
+            w.cli(&["type", "body", "회의록", "--actor", "user", "--file", path]),
+            (0, "## 틀 회의록 본문 틀을 정했어요\n".to_owned(), String::new())
+        );
+        assert_eq!(w.sent(), json!({"actor": "user", "name": "회의록", "body": "# {{title}}\n\n{{date}}\n"}));
+        assert_eq!(
+            w.cli(&["type", "body", "회의록", "--actor", "user", "--clear"]),
+            (0, "## 틀 회의록 본문 틀을 뗐어요\n".to_owned(), String::new())
+        );
+        assert_eq!(w.sent(), json!({"actor": "user", "name": "회의록", "body": ""}));
+        // 빈 글은 보내지 않는다(떼기는 --clear 로만)
+        let sent = w.n();
+        let blank = w.tmp.join("blank.md");
+        fs::write(&blank, " \n").unwrap();
+        let (rc, out, err) = w.cli(&["type", "body", "회의록", "--actor", "user", "--file", blank.to_str().unwrap()]);
+        assert_eq!((rc, out.as_str(), w.n()), (2, "", sent));
+        assert!(err.contains("--clear"), "{err}");
+        w.route("POST", "/type/body", 404, json!({"error": "not_found"}));
+        assert_eq!(w.cli(&["type", "body", "없는 틀", "--actor", "user", "--file", path]).0, 2);
+        // 목록은 본문 틀이 있는 틀에만 글자 수를 적는다
+        w.route(
+            "GET",
+            "/types",
+            200,
+            json!([{"name": "회의록", "kind": "note", "subkinds": [], "statuses": [], "props": [], "version": 1, "body": "# {{title}}"},
+                   {"name": "독서", "kind": "note", "subkinds": [], "statuses": [], "props": [], "version": 2, "body": ""}]),
+        );
+        assert_eq!(w.cli(&["types"]).1, "## 틀\n\n- 회의록 | 메모 | v1\n  본문 틀: 11자\n- 독서 | 메모 | v2\n");
+    }
 }
 
 mod work {

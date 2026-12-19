@@ -1622,7 +1622,7 @@ details.rowfix>.rb{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3);padding:v
 form.tact{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-3);align-items:flex-end;margin:var(--sp-2) 0}
 form.tact label{display:grid;gap:var(--sp-1);flex:1 1 12em;min-width:0;font-size:var(--fs-s);color:var(--text-2)}
 form.tact label.tchk{display:flex;align-items:center;gap:var(--sp-2);flex:1 1 100%;min-height:var(--ctl)}
-form.tact :is(input:not([type=checkbox]),select){width:100%;min-width:0}
+form.tact :is(input:not([type=checkbox]),select,textarea){width:100%;min-width:0}
 form.tact .said{flex:1 1 100%;margin:0}
 /* 폰의 틀 화면(D-7771): 틀마다 칸 목록을 「칸 N개」(details.tfold)로 접어 두고 눌러 편다. 넓은 화면은 스위치를 숨기고 다 편다 */
 details.moresw.tfold{display:none}

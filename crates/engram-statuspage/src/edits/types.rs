@@ -1,6 +1,7 @@
 //! 틀 화면(/types)의 동작: `POST /types/act`. 문(머리글·본문 종류·주인 기기)은 `http.rs` 가 `edit` 과 같은 차례로 본다.
 //!
 //! 동작은 넷이고 모두 안전한 바꾸기다. `new`(새 노트 틀), `prop`(칸 더하기), `option`(선택지 더하기), `label`(보이는 이름 바꾸기).
+//! 본문 틀(`body`)은 틀 정의가 아니라 따로 간다(`type_body_act`, `POST /type/body`).
 //! 칸 지우기와 종류 바꾸기는 없다(값까지 바꾸는 변환이 필요해서 API 도 거절한다). 화면은 바꿀 것만 보내고,
 //! 손잡이가 지금 틀을 읽어 새 정의를 만든 뒤 `PUT /type` 에 판 번호와 함께 보낸다. 틀을 쓰는 항목과 어긋나면 API 가 통째로 거절한다.
 
@@ -81,6 +82,23 @@ pub fn type_view_act(raw: &Value, owner: &str, post: &dyn Fn(&Value) -> R<Value>
         ("view", word("view", 10)?),
         ("by", word("by", 200)?),
     ]))?;
+    Ok(Value::dict([("ok", Value::Bool(true))]))
+}
+
+/// 틀 화면의 「본문 틀」(`op: body`). 그 틀로 본문 없이 만든 항목에 채워질 글이다. 빈 글이면 뗀다.
+/// 틀 정의는 건드리지 않고 `POST /type/body` 로 보낸다. 화면에서 고치는 노트 틀만 받는다(판 번호는 화면이 같이 보내지만 쓰지 않는다).
+pub fn type_body_act(raw: &Value, owner: &str, post: &dyn Fn(&Value) -> R<Value>, read: &dyn Fn() -> R<Value>) -> E<Value> {
+    let Value::Dict(d) = raw else { return Err(Refused::bad("body").into()) };
+    only(d, &["type", "version", "body"])?;
+    let Some(Value::Str(type_name)) = d.get("type") else { return Err(Refused::bad("type").into()) };
+    let body = match d.get("body") {
+        Some(Value::Str(s)) if chars(s) <= NOTE_MAX => Value::str(s),
+        _ => return Err(Refused::bad("body").into()),
+    };
+    if !items(&read()?)?.iter().any(|t| get(t, "name").is_ok_and(|n| is(n, type_name)) && type_editable(t)) {
+        return Err(Refused::bad("type").into());
+    }
+    post(&Value::dict([("actor", Value::str(owner)), ("name", Value::str(type_name)), ("body", body)]))?;
     Ok(Value::dict([("ok", Value::Bool(true))]))
 }
 
@@ -231,6 +249,38 @@ mod tests {
             assert!(act(bad).is_err(), "{bad}");
         }
         assert_eq!(sent.borrow().len(), 1);
+    }
+
+    #[test]
+    fn type_body_act_sends_body_for_editable_note_types_only() {
+        let sent = RefCell::new(Vec::new());
+        let post = |b: &Value| {
+            sent.borrow_mut().push(json::dumps(b, false, false));
+            Ok(Value::Null)
+        };
+        let read = || Ok(j(TYPES));
+        let act = |s: &str| type_body_act(&j(s), "user", &post, &read).map(|v| json::dumps(&v, false, false));
+        let ok = Some(r#"{"ok": true}"#.to_owned());
+        assert_eq!(act(r##"{"op": "body", "type": "독서", "version": 3, "body": "# {{title}}\n{{date}}"}"##).ok(), ok);
+        assert_eq!(act(r#"{"op": "body", "type": "독서", "body": ""}"#).ok(), ok, "빈 글은 본문 틀을 뗀다");
+        assert_eq!(
+            *sent.borrow(),
+            [r##"{"actor": "user", "name": "독서", "body": "# {{title}}\n{{date}}"}"##, r#"{"actor": "user", "name": "독서", "body": ""}"#]
+        );
+        let long = format!(r#"{{"op": "body", "type": "독서", "body": "{}"}}"#, "가".repeat(NOTE_MAX + 1));
+        for bad in [
+            r#"{"op": "body", "type": "독서"}"#,
+            r#"{"op": "body", "type": "독서", "body": 1}"#,
+            r#"{"op": "body", "type": "독서", "body": "x", "name": "y"}"#,
+            r#"{"op": "body", "type": "루틴", "body": "x"}"#,
+            r#"{"op": "body", "type": "원고 글", "body": "x"}"#,
+            r#"{"op": "body", "type": "고객", "body": "x"}"#,
+            r#"{"op": "body", "type": "없는 틀", "body": "x"}"#,
+            long.as_str(),
+        ] {
+            assert!(act(bad).is_err(), "{}", &bad[..bad.len().min(80)]);
+        }
+        assert_eq!(sent.borrow().len(), 2);
     }
 
     #[test]

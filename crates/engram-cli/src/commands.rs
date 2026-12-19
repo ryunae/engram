@@ -337,6 +337,15 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
                 Arg::opt("--version").conv(int).help("지금 판(types 줄의 v). 새 틀이면 뺀다"),
             ],
         ),
+        "type body" => (
+            "틀의 본문 틀 정하기(글을 표준 입력이나 --file 로). 그 틀로 본문 없이 만든 항목에 채워진다",
+            vec![
+                Arg::pos("name").help("틀 이름"),
+                actor(),
+                Arg::opt("--file").help("본문 틀 글. {{date}} {{weekday}} {{time}} {{title}} 을 바꿔 채운다"),
+                Arg::flag("--clear").help("본문 틀을 뗀다. 글은 읽지 않는다"),
+            ],
+        ),
         "daily" => (
             "그날 틀 노트 읽기, 칸 채우기",
             vec![
@@ -715,7 +724,7 @@ fn leaves(group: &str) -> Vec<&'static str> {
         "project" => vec!["show", "new", "set"],
         "alias" => vec!["add", "rm"],
         "link" => vec!["add", "rm"],
-        "type" => vec!["put"],
+        "type" => vec!["put", "body"],
         "routine" => vec!["add", "set", "pause", "resume", "remove", "check", "uncheck", "list"],
         #[cfg(feature = "work")]
         "work" => vec!["start", "list", "add", "plan", "claim", "post", "done", "release", "touch", "unsaid", "settle"],
@@ -1048,6 +1057,27 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
         "links" => get(format!("/links?id={}", value_of(a, "id"))),
         "types" => get("/types"),
         "type put" => type_put_request(a)?,
+        "type body" => {
+            let text = if a.on("clear") {
+                String::new()
+            } else {
+                let raw = match a.str("file").filter(|f| !f.is_empty()) {
+                    Some(f) => std::fs::read(f).map_err(|e| Stop::Input(e.to_string()))?,
+                    None => {
+                        let mut buf = Vec::new();
+                        std::io::stdin().read_to_end(&mut buf).map_err(|e| Stop::Input(e.to_string()))?;
+                        buf
+                    }
+                };
+                let text = String::from_utf8(raw).map_err(|e| Stop::Input(e.to_string()))?;
+                // 빈 글은 본문 틀을 떼는 것이라, 실수로 빈 입력을 보낸 것과 가린다
+                if text.trim().is_empty() {
+                    return Err(Stop::Input("본문 틀 글이 비었어요. 떼려면 --clear 를 써요".to_owned()));
+                }
+                text
+            };
+            post("/type/body", dict([("actor", a.get("actor").clone()), ("name", a.get("name").clone()), ("body", Value::Str(text))]))
+        }
         "daily" => daily_request(a)?,
         "routine add" | "routine set" | "routine pause" | "routine resume" | "routine remove" => {
             let op = name.rsplit(' ').next().unwrap_or_default();

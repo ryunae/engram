@@ -429,6 +429,15 @@ impl App {
         Ok(Value::dict([("ok", Value::Bool(true))]))
     }
 
+    /// 틀의 본문 틀(`core.set_type_body`). 그 틀로 본문 없이 만든 항목에 채워진다. 빈 글이면 본문 틀을 뗀다. 틀 정의와 판 번호는 그대로다.
+    pub async fn type_body(&self, d: D) -> R {
+        let w = self.writer(&d)?;
+        let name = need_str(&d, "name")?;
+        let Some(Value::Str(body)) = d.get("body") else { return Err(bad("body 는 글")) };
+        self.pg.scalar(&format!("select core.set_type_body({w}, {}, {})", lit_str(name), lit_str(body))).await?;
+        Ok(Value::dict([("ok", Value::Bool(true))]))
+    }
+
     /// 붙여 넣은 이미지 한 장을 넣고 번호를 돌려준다. 같은 바이트가 이미 있으면 그 번호다.
     /// 바이트는 소문자 16진 글자 `hex` 로 받는다. 그 글자들로는 비밀값 규칙(`guard::secret_rule`)의 어느 모양도 만들어지지 않아,
     /// 그림 바이트가 우연히 규칙에 걸려 거절되는 일이 없다(base64 는 걸릴 수 있다). 그림 안에 찍힌 글자는 보지 못한다.

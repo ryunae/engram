@@ -1282,6 +1282,11 @@ pub fn render_types(rows: &Value) -> R<String> {
                 .collect::<R<_>>()?;
             out.push(format!("  속성: {}", list.join(", ")));
         }
+        if let Value::Str(body) = get_or(t, "body")?
+            && !body.is_empty()
+        {
+            out.push(format!("  본문 틀: {}자", body.chars().count()));
+        }
     }
     let mut all = vec!["## 틀".to_owned(), String::new()];
     if out.is_empty() {
@@ -1633,6 +1638,9 @@ pub fn render(name: &str, d: &Value, a: &Ns, owner: &Value) -> R<String> {
         "links" => render_links(d)?,
         "types" => render_types(d)?,
         "type put" => format!("## 틀 {} v{}", text(d, "name")?, text(d, "version")?),
+        "type body" => {
+            format!("## 틀 {} 본문 틀을 {}", a.str("name").unwrap_or_default(), if a.on("clear") { "뗐어요" } else { "정했어요" })
+        }
         "daily" => render_daily(d)?,
         "routine add" | "routine set" | "routine pause" | "routine resume" | "routine remove" => render_routine(d, a)?,
         "routine check" | "routine uncheck" => render_routine_check(d, a)?,

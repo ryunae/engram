@@ -91,6 +91,7 @@ fn run_tests_api() {
         ("POST", "/tags/undo"),
         ("POST", "/prefs"),
         ("POST", "/type/view"),
+        ("POST", "/type/body"),
         ("POST", "/image/sweep"),
         ("POST", "/file/sweep"),
         ("POST", "/link"),

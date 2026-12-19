@@ -65,6 +65,7 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
         "/tags/undo" => route(|a, d| Box::pin(a.tag_undo(d)), OK),
         "/prefs" => route(|a, d| Box::pin(a.pref_set(d)), OK),
         "/type/view" => route(|a, d| Box::pin(a.type_view(d)), OK),
+        "/type/body" => route(|a, d| Box::pin(a.type_body(d)), OK),
         "/image" => route(|a, d| Box::pin(a.image_add(d)), OK),
         "/image/sweep" => route(|a, d| Box::pin(a.image_sweep(d)), OK),
         "/file" => route(|a, d| Box::pin(a.file_add(d)), OK),
