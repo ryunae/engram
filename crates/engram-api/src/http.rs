@@ -345,6 +345,7 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
         Ok(()) => {
             let sent = engram_core::pg::OWNER_WRITE.scope(owner, line.call(write(&app, d), done)).await;
             app.notes_later();
+            app.ocr_later();
             sent
         }
         Err(f) => line.fail(f),
