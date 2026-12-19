@@ -301,6 +301,17 @@ pub(super) fn org(v: &Value) -> F<Value> {
     }
 }
 
+/// 프로젝트의 「저장소」 칸: 쉼표나 빈칸으로 나눈 owner/name 들. 빈 글은 칸을 뺀다. 소문자 맞추기와 겹친 것 빼기는 서버가 한다.
+pub(super) fn repos(v: &Value) -> F<Value> {
+    let Value::Str(s) = v else { return Err(Bad) };
+    let part = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+    let list: Vec<&str> = s.split(|c: char| c == ',' || c.is_whitespace()).filter(|r| !r.is_empty()).collect();
+    if s.len() > 500 || !list.iter().all(|r| r.split_once('/').is_some_and(|(o, n)| part(o) && part(n))) {
+        return Err(Bad);
+    }
+    Ok(if list.is_empty() { Value::Null } else { Value::List(list.into_iter().map(Value::str).collect()) })
+}
+
 pub(super) fn nullable(v: &Value, check: fn(&Value) -> F<Value>) -> F<Value> {
     if matches!(v, Value::Null) { Ok(Value::Null) } else { check(v) }
 }
@@ -316,6 +327,7 @@ pub(super) fn field(k: &str, v: &Value) -> F<Value> {
         "day" | "due" | "end_day" => day(v),
         "project_id" => nullable(v, item_id),
         "org" => org(v),
+        "repos" => repos(v),
         "key" => key(v),
         "label" | "name" | "new_name" | "status" | "target" => label(v),
         "done" | "contents" | "apply" => flag(v),

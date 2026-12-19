@@ -1017,9 +1017,21 @@ mod cli {
             out.contains("- 새 결정 #8 | user 12/1\n- 다른 프로젝트 전용 기억 3개는 뺐어요(engram-cli brief --project <이름>)\n"),
             "{out}"
         );
-        w.route("GET", "/brief?area=%EC%A7%91&repo=o%2Fn", 200, with(body, json!({"elsewhere": 0})));
+        w.route("GET", "/brief?area=%EC%A7%91&repo=o%2Fn", 200, with(body.clone(), json!({"elsewhere": 0})));
         let (rc, out, _) = w.cli(&["brief", "--start", "--area", "집", "--repo", "o/n"]);
-        assert_eq!((rc, out.contains("전용")), (0, false), "{out}");
+        assert_eq!((rc, out.contains("전용"), out.contains("- 프로젝트:")), (0, false, false), "{out}");
+        // 고른 프로젝트와 고른 길을 기억 칸 첫 줄에 알린다(시작 훅의 --start 도 같다)
+        for (by, how) in [
+            ("field", "프로젝트의 「저장소」 칸으로 골랐어요"),
+            ("task", "이 저장소의 최근 일로 짐작했어요. 아니면 --project 로 고르고, 주인이 프로젝트 「저장소」 칸에 적으면 고정돼요"),
+            ("asked", "--project 로 골랐어요"),
+        ] {
+            w.route("GET", "/brief?repo=o%2Fn", 200, with(body.clone(), json!({"project": {"id": 4, "name": "가", "by": by}})));
+            for args in [&["brief", "--repo", "o/n"][..], &["brief", "--start", "--repo", "o/n"]] {
+                let (rc, out, _) = w.cli(args);
+                assert!(rc == 0 && out.contains(&format!("## 확인된 기억\n- 프로젝트: 가 #4 ({how})\n### 결정\n")), "{out}");
+            }
+        }
         // remember --only-project 는 본문에 only_project 를 싣는다
         w.route(
             "POST",

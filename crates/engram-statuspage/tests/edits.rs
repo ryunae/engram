@@ -559,6 +559,8 @@ fn test_project_new_and_set_ops() {
         (json!({"op": "pset", "id": 9, "version": 3, "pname": " "}), "pname"),
         (json!({"op": "pset", "id": 9, "version": 3, "summary": "가".repeat(2001)}), "summary"),
         (json!({"op": "pset", "id": 9, "version": 3, "due": "12/1"}), "due"),
+        (json!({"op": "pset", "id": 9, "version": 3, "repos": "owner/name, 주소 아님"}), "repos"),
+        (json!({"op": "pset", "id": 9, "version": 3, "repos": ["owner/name"]}), "repos"),
         (json!({"op": "pnew", "request_id": RID, "pname": "x", "subkind": "team"}), "subkind"),
         (json!({"op": "pnew", "request_id": RID, "pname": "x", "type": " "}), "type"),
     ] {

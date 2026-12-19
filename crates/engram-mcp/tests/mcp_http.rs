@@ -147,6 +147,9 @@ fn six_tools_and_a_bare_child() {
         ["search", "get", "status", "agenda", "todos", "brief"]
     );
     assert!(tools.iter().all(|t| t["description"].as_str().unwrap().ends_with(NOTE)), "{tools:?}");
+    // 바깥 문의 brief 는 project·repo 칸이 없다(프로젝트를 읽지 않는다). 주면 CLI 를 띄우지 않는다
+    assert_eq!(tools[5]["inputSchema"]["properties"], json!({}));
+    assert_eq!(d.tool("brief", json!({"repo": "o/n"}))["result"]["isError"], json!(true));
     // 원고 도구는 이 문에 없다
     let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ms_context", "arguments": {"id": 1}}}));
     assert_eq!(r.json()["error"]["code"], -32602);

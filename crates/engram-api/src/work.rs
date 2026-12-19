@@ -49,7 +49,7 @@ impl App {
         self.sj(&format!("select core.work_touch({w}, {}, {})", lit_int(opt_int(&d, "ttl")?), lit_bool(need_flag(&d, "end")?))).await
     }
 
-    /// 프로젝트를 안 주면 이 저장소의 일이 가장 최근에 쓴 프로젝트다. 없으면 묻게 한다.
+    /// 프로젝트를 안 주면 이 저장소의 프로젝트다(`core.repo_project`: 프로젝트의 칸 「저장소」, 없으면 취소 안 된 가장 최근 일). 없으면 묻게 한다.
     async fn work_project(&self, name: Option<&str>, repo: Option<&str>) -> R {
         if let Some(name) = name.filter(|n| !n.is_empty()) {
             let out = self.sj(&format!("select core.resolve_project({})", lit_str(name))).await?;
@@ -60,15 +60,7 @@ impl App {
             return at(&out, "id").cloned();
         }
         let found = match repo {
-            Some(repo) => {
-                self.pg
-                    .scalar(&format!(
-                        "select project_id from core.items where kind = 'task' and props ->> 'repo' = {} \
-                         and project_id is not null order by id desc limit 1",
-                        lit_str(repo)
-                    ))
-                    .await?
-            }
+            Some(repo) => self.pg.scalar(&format!("select core.repo_project({})", lit_str(repo))).await?,
             None => String::new(),
         };
         if found.is_empty() {

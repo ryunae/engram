@@ -64,7 +64,8 @@ begin
     if v_type is not null and not exists (select 1 from core.types t where t.name = v_type and (t.subkinds = '{}' or v_sub = any (t.subkinds))) then
       raise exception 'kb_reject:invalid_change';
     end if;
-    if not v_req ? 'props' then v_req := v_req || jsonb_build_object('props', core.validate_props(v_type, it.props)); end if;
+    if not v_req ? 'props' then v_req := v_req || jsonb_build_object('props',
+      case when it.kind = 'project' then core.validate_project_props(v_type, it.props) else core.validate_props(v_type, it.props) end); end if;
     perform core.status_stage(v_type, case
       when v_req ? 'status' and not exists (select 1 from core.item_events e
                                             where e.item_id = p_id and e.changes ? 'status' and e.occurred_at > v_occ)
