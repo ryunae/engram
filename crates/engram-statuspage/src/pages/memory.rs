@@ -148,6 +148,10 @@ fn memory_li(m: &Value, kind: &str) -> R<String> {
     if !from.is_empty() {
         meta.push(from);
     }
+    // 시작 안내가 그 프로젝트 세션에만 싣는 기억(core.brief_memories). 칸은 「고치기」에서 바꾼다
+    if get(at(m, "props")?, "프로젝트 전용")? == &Value::Bool(true) {
+        meta.push("프로젝트 전용".to_owned());
+    }
     let links = |key: &str, word: &str| -> R<String> {
         let rows = items(at(m, key)?)?;
         if rows.is_empty() {
@@ -234,6 +238,20 @@ mod tests {
         assert!(html.contains("비슷한 기억: <a href=\"/item/9\">옛 &lt;선호&gt;</a>"), "{html}");
         assert!(html.contains("## 시작 안내 &lt;x&gt;</textarea>"), "{html}");
         assert!(html.contains("mybot | 12/18 | 영역 집 | 봇이 짐작함"), "{html}");
+        let mut only = list();
+        let Value::Dict(d) = &mut only else { unreachable!() };
+        d.insert(
+            "items".into(),
+            Value::List(vec![
+                json::loads(
+                    &json::dumps(&row(4, "전용", true, "결정", "user", &[]), false, false)
+                        .replace(r#""출처": "봇이 짐작함""#, r#""프로젝트 전용": true"#),
+                )
+                .unwrap(),
+            ]),
+        );
+        let only_html = memory_page(&only, None, None, &MemoryLook::default()).unwrap();
+        assert!(only_html.contains("user | 12/18 | 영역 없음 | 프로젝트 전용"), "{html}");
         // 거르기, 모두 고르기, 제안 목록이 맨 위다. 봇에게 줄 글은 그 아래다(2026-12-19, 제안이 첫 화면에 안 보였다)
         let spot = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} 없음: {html}"));
         let order = [r#"class="mfil"#, r#"class="mbulk""#, r#"<li class="mem prop""#, r#"<details class="mcopy">"#].map(spot);

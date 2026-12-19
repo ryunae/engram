@@ -20,7 +20,7 @@ use crate::render::{at, blocked_word, get_key, get_or, hm, is, items, one_line, 
 const SETTLE_SECONDS: u64 = 10;
 
 /// `git remote get-url origin`. 글자가 깨지면 입력 오류다.
-fn current_repo() -> Result<Option<String>, Stop> {
+pub(crate) fn current_repo() -> Result<Option<String>, Stop> {
     let got = proc::run(Command::new("git").args(["remote", "get-url", "origin"]), Duration::from_secs(2));
     let Ok(p) = got else { return Ok(None) };
     let out = proc::text(&p.stdout).ok_or_else(|| Stop::Input("git 출력이 UTF-8 이 아니에요".to_owned()))?;

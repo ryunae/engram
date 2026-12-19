@@ -14,9 +14,7 @@ begin
                  union
                  select c.item_id from core.claims c join core.items i on i.id = c.item_id
                   where c.actor = p_actor and (v_repo is null or i.props ->> 'repo' is null));
-  v_project := (select i.project_id from core.items i
-                 where i.kind = 'task' and i.props ->> 'repo' = v_repo and i.project_id is not null
-                 order by i.id desc limit 1);
+  v_project := core.repo_project(v_repo);
   return (
     with t as materialized (select * from core.work_tasks(v_ids))
     select jsonb_build_object(
