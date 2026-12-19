@@ -1670,5 +1670,12 @@ main>.sheet:has(.taglist),main>.sheet.cols{max-width:none}
 .mem input.mpick{width:20px;height:20px;margin:2px auto 0;justify-self:center}
 .mem .mw p{margin:0;overflow-wrap:anywhere}
 .mem .mb{white-space:pre-line;color:var(--text-1)}
+.mem .mfull>summary{list-style:none;font-weight:400;font-size:var(--fs-m)}
+.mem .mfull>summary::-webkit-details-marker{display:none}
+.mem .mfull .mmore,.mem .mfull .mless{color:var(--link);font-size:var(--fs-s);white-space:nowrap}
+.mem .mfull[open]>summary .mex,.mem .mfull[open]>summary .mmore,.mem .mfull:not([open])>summary .mless{display:none}
+.mem .msups{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center}
+.mem .msups>.m{min-width:0;overflow-wrap:anywhere}
+.mem .msups .said{flex:1 1 100%;margin:0}
 .mem .macts a{display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m);font-size:var(--fs-s);color:var(--text-1);text-decoration:none}
 @media (pointer:coarse),(max-width:1199px){.mem input.mpick{width:24px;height:24px}.mem ul.log>li.mem{grid-template-columns:44px minmax(0,1fr)}}

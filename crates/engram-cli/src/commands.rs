@@ -276,7 +276,8 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
                 actor(),
                 Arg::opt("--body").help("한 문장에서 서너 문장. 긴 글은 노트로 두고 그 번호를 적는다"),
                 Arg::opt("--source").choices(&["사용자가 말함", "봇이 짐작함", "문서에서 옴"]).help("참고 칸. 확인 여부는 토큰이 정한다"),
-                Arg::opt("--review-on").help("다시 볼 날 YYYY-MM-DD. 없으면 사실은 90일 뒤, 나머지는 없음"),
+                Arg::opt("--review-on").help("다시 볼 날 YYYY-MM-DD. 없으면 사실은 90일 뒤, 선호·결정은 180일 뒤, 절차는 없음"),
+                Arg::opt("--supersedes").conv(int).help("대체할 옛 기억 번호. 새 기억이 확인되면 옛 기억이 시작 안내에서 빠진다"),
                 Arg::opt("--area").append().dest("areas").help("영역 이름. 여러 번 써도 된다"),
                 Arg::opt("--project"),
                 Arg::flag("--only-project").help("--project 와 함께. 시작 안내가 그 프로젝트(저장소) 세션에만 싣는다"),
@@ -994,7 +995,7 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
                 ("title", a.get("title").clone()),
                 ("source_key", Value::Str(key)),
             ]);
-            given(&mut body, a, &["body", "source", "review_on", "areas", "project", "occurred_at"]);
+            given(&mut body, a, &["body", "source", "review_on", "supersedes", "areas", "project", "occurred_at"]);
             if a.on("only_project") {
                 body.insert("only_project".to_owned(), Value::Bool(true));
             }

@@ -1,11 +1,11 @@
 //! 기억 화면(/memory, 2026-12-19). 봇이 남긴 기억 제안을 보고 수락(확인필요 떼기)·고치기·버리기(휴지통)를 하고,
-//! 여러 제안을 골라 한꺼번에 수락한다. 확인된 기억을 다른 봇에게 줄 글(시작 안내, 바깥 문과 같은 거르기)로 복사한다.
+//! 여러 제안을 골라 한꺼번에 수락한다. 제안과 비슷한 확인된 기억이 있으면 그 기억을 대체하며 수락한다(대체 연결 supersede 다음 수락). 확인된 기억을 다른 봇에게 줄 글(시작 안내, 바깥 문과 같은 거르기)로 복사한다.
 //! 읽기는 API `/memories`(목록), `/brief?outside=1`(줄 글), `/brief/reads`(봇마다 마지막으로 읽은 때) 셋이다. 쓰기는 노트 고치기(iset)와 버리기(drop) 그대로다.
 
 use super::*;
 
 pub const MEMORY_KINDS: [&str; 4] = ["선호", "결정", "사실", "절차"];
-/// 줄에 보이는 본문 글자 수. 더 긴 본문은 잘라 「...」를 붙인다(전체는 항목 화면에서).
+/// 줄에 보이는 본문 글자 수. 더 긴 본문은 잘라 「...」를 붙이고, 누르면 그 자리에서 전문을 편다.
 const MEMORY_EX: usize = 300;
 const PROPOSAL: &str = "제안";
 const CONFIRMED: &str = "확인됨";
@@ -134,8 +134,17 @@ fn memory_li(m: &Value, kind: &str) -> R<String> {
     let confirmed = truthy(at(m, "confirmed")?);
     let body = text_or(at(m, "body")?, "")?;
     let body = body.trim();
-    let ex = if chars(body) > MEMORY_EX { format!("{}...", slice(body, 0, MEMORY_EX)) } else { body.to_owned() };
-    let ex = if ex.is_empty() { String::new() } else { format!(r#"<p class="mb">{}</p>"#, e(&ex)) };
+    let ex = if body.is_empty() {
+        String::new()
+    } else if chars(body) > MEMORY_EX {
+        format!(
+            r#"<details class="mfull"><summary><span class="mb mex">{}...</span> <span class="mmore">전문 펼치기</span><span class="mless">접기</span></summary><p class="mb">{}</p></details>"#,
+            e(&slice(body, 0, MEMORY_EX)),
+            e(body)
+        )
+    } else {
+        format!(r#"<p class="mb">{}</p>"#, e(body))
+    };
     let mut meta = vec![s_of(at(m, "by")?)?.to_owned()];
     if let Value::Str(t) = at(m, "occurred_at")?
         && let Some(d) = Date::of(&slice(t, 0, 10)).ok()
@@ -148,9 +157,10 @@ fn memory_li(m: &Value, kind: &str) -> R<String> {
     if !from.is_empty() {
         meta.push(from);
     }
-    // 시작 안내가 그 프로젝트 세션에만 싣는 기억(core.brief_memories). 칸은 「고치기」에서 바꾼다
+    // 시작 안내가 그 프로젝트 세션에만 싣는 기억(core.brief_memories). 어느 프로젝트인지 같이 적는다. 칸은 「고치기」에서 바꾼다
     if get(at(m, "props")?, "프로젝트 전용")? == &Value::Bool(true) {
-        meta.push("프로젝트 전용".to_owned());
+        let project = text_or(get(m, "project")?, "")?;
+        meta.push(if project.is_empty() { "프로젝트 전용".to_owned() } else { format!("프로젝트 전용: {project}") });
     }
     let links = |key: &str, word: &str| -> R<String> {
         let rows = items(at(m, key)?)?;
@@ -172,6 +182,17 @@ fn memory_li(m: &Value, kind: &str) -> R<String> {
             .collect::<R<Vec<_>>>()?
             .join(", ");
         more += &format!(r#"<p class="m mlike">비슷한 기억: {a}</p>"#);
+        // 비슷한 확인된 기억마다 「이 기억 대체하며 수락」. 이미 대체 연결이 있는 것은 그냥 수락이 대체한다
+        let linked: Vec<String> = items(at(m, "supersedes")?)?.iter().map(|o| Ok(str_of(at(o, "id")?))).collect::<R<_>>()?;
+        for x in like {
+            let to = str_of(at(x, "id")?);
+            if !confirmed && truthy(at(x, "confirmed")?) && !linked.contains(&to) {
+                more += &format!(
+                    r#"<div class="msups"><span class="m">{}</span><button type="button" class="msup" data-to="{to}">이 기억 대체하며 수락</button>{SAID}</div>"#,
+                    item_a(x)?
+                );
+            }
+        }
     }
     let tags = json::dumps(at(m, "tags")?, false, false);
     let (pick, state, accept) = if confirmed {
@@ -236,6 +257,8 @@ mod tests {
         assert!(html.contains(r#"data-tags="[&quot;지식&quot;, &quot;확인필요&quot;]""#), "{html}");
         assert!(html.contains(r#"<a class="btn" href="/item/3/edit">고치기</a>"#), "{html}");
         assert!(html.contains("비슷한 기억: <a href=\"/item/9\">옛 &lt;선호&gt;</a>"), "{html}");
+        // 제안마다 비슷한 확인된 기억을 대체하며 수락하는 단추. 확인된 기억 줄에는 없다
+        assert_eq!(html.matches(r#"<button type="button" class="msup" data-to="9">이 기억 대체하며 수락</button>"#).count(), 2, "{html}");
         assert!(html.contains("## 시작 안내 &lt;x&gt;</textarea>"), "{html}");
         assert!(html.contains("mybot | 12/18 | 영역 집 | 봇이 짐작함"), "{html}");
         let mut only = list();
@@ -251,11 +274,46 @@ mod tests {
             ]),
         );
         let only_html = memory_page(&only, None, None, &MemoryLook::default()).unwrap();
-        assert!(only_html.contains("user | 12/18 | 영역 없음 | 프로젝트 전용"), "{html}");
+        assert!(only_html.contains("user | 12/18 | 영역 없음 | 프로젝트 전용</p>"), "{only_html}");
+        assert!(!only_html.contains("mfull"), "짧은 본문은 그대로: {only_html}");
         // 거르기, 모두 고르기, 제안 목록이 맨 위다. 봇에게 줄 글은 그 아래다(2026-12-19, 제안이 첫 화면에 안 보였다)
         let spot = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} 없음: {html}"));
         let order = [r#"class="mfil"#, r#"class="mbulk""#, r#"<li class="mem prop""#, r#"<details class="mcopy">"#].map(spot);
         assert!(order.is_sorted(), "{order:?}");
+    }
+
+    /// 프로젝트 전용이면 프로젝트 이름을 적고, 긴 본문은 300자와 「전문 펼치기」 뒤에 전문을 둔다.
+    /// 이미 대체 연결이 있는 기억이나 비슷한 제안에는 「대체하며 수락」이 없다.
+    #[test]
+    fn cards_name_the_project_and_unfold_the_body() {
+        let long = "가".repeat(MEMORY_EX) + "<끝>";
+        let mut m = row(1, "긴 제안", false, "결정", "mybot", &[]);
+        let Value::Dict(d) = &mut m else { unreachable!() };
+        d.insert("body".into(), Value::Str(long.clone()));
+        d.insert("project".into(), Value::str("시범 <가>"));
+        d.insert("props".into(), json::loads(r#"{"종류": "결정", "프로젝트 전용": true}"#).unwrap());
+        d.insert("supersedes".into(), json::loads(r#"[{"id": 9, "title": "옛 <선호>"}]"#).unwrap());
+        d.insert(
+            "like".into(),
+            json::loads(
+                r#"[{"id": 9, "title": "옛 <선호>", "kind": "선호", "confirmed": true}, {"id": 8, "title": "내 제안", "kind": "선호", "confirmed": false},
+                    {"id": 7, "title": "다른 것", "kind": "선호", "confirmed": true}]"#,
+            )
+            .unwrap(),
+        );
+        let list = Value::dict([("total", Value::int(1)), ("items", Value::List(vec![m]))]);
+        let html = memory_page(&list, None, None, &MemoryLook::default()).unwrap();
+        assert!(html.contains("mybot | 12/18 | 영역 없음 | 프로젝트 전용: 시범 &lt;가&gt;</p>"), "{html}");
+        assert!(
+            html.contains(&format!(
+                r#"<details class="mfull"><summary><span class="mb mex">{}...</span> <span class="mmore">전문 펼치기</span><span class="mless">접기</span></summary><p class="mb">{}&lt;끝&gt;</p></details>"#,
+                "가".repeat(MEMORY_EX),
+                "가".repeat(MEMORY_EX)
+            )),
+            "{html}"
+        );
+        let to: Vec<&str> = html.split(r#"class="msup" data-to=""#).skip(1).map(|s| s.split('"').next().unwrap()).collect();
+        assert_eq!(to, ["7"], "{html}");
     }
 
     #[test]

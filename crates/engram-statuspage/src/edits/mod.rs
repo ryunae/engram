@@ -360,6 +360,8 @@ pub static OPS: &[Op] = &[
     // 영역 칸. 한 번 누를 때 연결 하나를 잇는다. 떼기는 unlink 다
     Op { name: "area", needs: &["from", "to"], call: area_link, answer: link_answer, ..BASE },
     Op { name: "unlink", needs: &["link"], call: unlink, answer: plain_answer, ..BASE },
+    // 기억 화면의 「이 기억 대체하며 수락」. from 이 새 기억(제안), to 가 옛 기억이다. 수락(iset)은 화면이 이어서 보낸다
+    Op { name: "supersede", needs: &["from", "to"], call: supersede, answer: link_answer, ..BASE },
     // 사람, 장소 칸(088). 할 일, 일정, 노트에서 사람이나 장소로 잇는다. 떼기는 unlink 다
     Op { name: "with", needs: &["from", "to"], call: with_link, answer: link_answer, ..BASE },
     // parent 가 null 이면 떼기만 한다(작은 영역 페이지의 「큰 영역 없음」)

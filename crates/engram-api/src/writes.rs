@@ -127,8 +127,10 @@ impl App {
         }
     }
 
-    /// 기억 남기기(계획 3-다). 속은 접수(capture)다. 틀 「기억」, 태그 지식, 사실의 다시 볼 날(90일 뒤)을 채우고,
+    /// 기억 남기기(계획 3-다). 속은 접수(capture)다. 틀 「기억」, 태그 지식, 다시 볼 날(사실 90일, 선호·결정 180일 뒤)을 채우고,
     /// 확인필요는 접수가 붙인다(owner 토큰이 아니면 출처 칸과 상관없이). 답의 similar 는 비슷한 지식 노트 후보다.
+    /// supersedes(옛 기억 번호)를 주면 새 기억에서 그쪽으로 대체 연결을 같이 남긴다. 옛 기억이 가려지는 것은
+    /// 새 기억이 확인된 뒤다(`core.memory_hidden`).
     pub async fn remember(self: &Arc<Self>, d: D) -> R {
         let actor = self.actor(&d)?.to_owned();
         let kind = need_str(&d, "kind")?;
@@ -142,11 +144,27 @@ impl App {
         if let Some(source) = opt_str(&d, "source")? {
             props.insert("출처".into(), Value::str(source));
         }
-        let review = match opt_str(&d, "review_on")? {
-            Some(day) => Some(day.to_owned()),
-            None if kind == "사실" => Some(self.pg.scalar("select ((now() at time zone core.tz())::date + 90)::text").await?),
-            None => None,
+        let days = match kind {
+            "사실" => Some(90),
+            "선호" | "결정" => Some(180),
+            _ => None,
         };
+        let review = match (opt_str(&d, "review_on")?, days) {
+            (Some(day), _) => Some(day.to_owned()),
+            (None, Some(n)) => Some(self.pg.scalar(&format!("select ((now() at time zone core.tz())::date + {n})::text")).await?),
+            (None, None) => None,
+        };
+        // 대체할 옛 기억은 쓰기 전에 본다. 접수 뒤에 연결만 거절되면 연결 없는 제안이 남는다
+        let old = opt_int(&d, "supersedes")?;
+        if let Some(old) = old
+            && self
+                .pg
+                .scalar(&format!("select count(*) from core.items where id = {old} and kind = 'note' and '지식' = any (tags)"))
+                .await?
+                != "1"
+        {
+            return Err(bad("supersedes 는 지식 노트(기억) 번호"));
+        }
         if let Some(day) = review {
             props.insert("다시 볼 날".into(), Value::Str(day));
         }
@@ -170,14 +188,15 @@ impl App {
         }
         let owner = matches!(d.get(OWNER_TOKEN), Some(Value::Bool(true)));
         if !owner && self.owner_actor() != Some(actor.as_str()) {
-            // 같은 source_key 다시 보내기는 새 제안이 아니라 세지 않는다
+            // 같은 source_key 다시 보내기는 새 제안이 아니라 세지 않는다. 30일 넘은 제안도 세지 않는다
+            // (시작 안내에서도 빠진 것이다. 묵은 제안이 자리를 쥐어 새 제안이 영영 막히지 않게)
             let held: i64 = self
                 .pg
                 .scalar(&format!(
                     "select case when exists (select 1 from core.documents where actor = {a} and source_key = {k}) then 0 else \
                      (select count(*) from core.items i join core.state_at('infinity') s on s.id = i.id \
                        where i.type = '기억' and i.created_by = {a} and '확인필요' = any (s.tags) \
-                         and s.status is distinct from 'cancelled') end",
+                         and s.status is distinct from 'cancelled' and i.received_at >= now() - interval '30 days') end",
                     a = lit_str(&actor),
                     k = lit_str(opt_str(&d, "source_key")?.unwrap_or_default())
                 ))
@@ -216,6 +235,12 @@ impl App {
             ))
             .await?;
         out.insert("similar".into(), similar);
+        if let (Some(old), Some(new)) = (old, made.first()) {
+            // 같은 연결이 있으면 그 번호를 돌려준다(다시 보내기). 확인된 기억에서 나가는 연결은 주인만 건다(core.memory_confirm)
+            let w = self.writer(&d)?;
+            self.pg.scalar(&format!("select core.add_link({w}, {new}, {old}, 'supersedes', '{{}}', null)")).await?;
+            out.insert("supersedes".into(), Value::int(old.into()));
+        }
         Ok(Value::Dict(out))
     }
 

@@ -644,11 +644,17 @@ fn brief_memories(d: &Value, out: &mut Vec<String>) -> R<()> {
     // 옛 서버(기억 칸 이전)는 memories·cut·mine·mine_old 를 안 준다. 없음이 아니라 모름이니 단락을 통째로 뺀다
     if let Some(memories) = get_key(d, "memories")? {
         out.push(if !truthy(memories) { "## 확인된 기억 없음".to_owned() } else { "## 확인된 기억".to_owned() });
+        let today = text(d, "today")?;
         for kind in ["선호", "결정", "사실", "절차"] {
             let Some(rows) = get_key(memories, kind)? else { continue };
             out.push(format!("### {kind}"));
             for m in items(rows)? {
-                out.push(format!("- {} #{} | {} {}", text(m, "title")?, text(m, "id")?, text(m, "by")?, md(at(m, "day")?)?));
+                // 다시 볼 날(YYYY-MM-DD)이 지났으면 낡았을 수 있다고 알린다. 옛 서버는 review 를 안 준다
+                let stale = match get_key(m, "review")? {
+                    Some(Value::Str(day)) if *day < today => format!(" | 다시 볼 날 지남({day})"),
+                    _ => String::new(),
+                };
+                out.push(format!("- {} #{} | {} {}{stale}", text(m, "title")?, text(m, "id")?, text(m, "by")?, md(at(m, "day")?)?));
                 let body = text(m, "body")?;
                 if !body.trim().is_empty() {
                     out.push(indent(body.trim_end(), "  "));
@@ -914,7 +920,7 @@ pub fn render_capture(d: &Value) -> R<String> {
     Ok(out.join("\n"))
 }
 
-/// `remember`. 비슷한 기억이 있으면 고치기(set)나 대체(link --kind supersedes)를 고른다. 저절로 합치지 않는다.
+/// `remember`. 비슷한 기억이 있으면 고치기(set)나 대체(remember --supersedes)를 고른다. 저절로 합치지 않는다.
 pub fn render_remember(d: &Value) -> R<String> {
     let mut out = Vec::new();
     for it in items(at(d, "items")?)? {
@@ -923,9 +929,13 @@ pub fn render_remember(d: &Value) -> R<String> {
         let head = if yes(d, "replayed")? { "이미 남긴 기억이에요" } else { "기억을 남겼어요" };
         out.push(format!("## {head}: id {} | {}", text(it, "id")?, if wait { "제안(사용자 확인 전)" } else { "확인됨" }));
     }
+    // 옛 서버는 supersedes 를 안 준다
+    if let Some(old) = get_key(d, "supersedes")?.filter(|v| truthy(v)) {
+        out.push(format!("대체할 기억: id {}. 새 기억이 확인되면 그 기억이 시작 안내에서 빠져요", str_of(old)));
+    }
     let similar = items(at(d, "similar")?)?;
     if !similar.is_empty() {
-        out.push("비슷한 기억(같은 뜻이면 고치거나, 낡았으면 engram-cli link add <새 id> <옛 id> --kind supersedes):".to_owned());
+        out.push("비슷한 기억(같은 뜻이면 고치거나, 낡았으면 remember 에 --supersedes <옛 id> 를 붙여 다시 남겨요):".to_owned());
         for s in similar {
             let state = if yes(s, "confirmed")? { "확인됨" } else { "제안" };
             out.push(format!("- id {} | {} | {} | {state}", text(s, "id")?, text(s, "title")?, text(s, "kind")?));

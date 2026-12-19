@@ -43,6 +43,10 @@ pub(super) fn area_link(e: &Edit, owner: &str) -> R<Api> {
     link_body(e, owner, "area")
 }
 
+pub(super) fn supersede(e: &Edit, owner: &str) -> R<Api> {
+    link_body(e, owner, "supersedes")
+}
+
 pub(super) fn with_link(e: &Edit, owner: &str) -> R<Api> {
     link_body(e, owner, "with")
 }
