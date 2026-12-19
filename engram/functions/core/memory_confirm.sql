@@ -4,17 +4,22 @@
 -- 항목: 확인된 기억(틀 기억, 확인필요 없음)이 새로 생기거나 그쪽으로 바뀌는 것, 기억 제안에서 확인필요를 떼는 것을 거절한다.
 --   확인된 기억은 주인 아닌 쓰기가 바꾸지도 없애지도 못한다(작업판 7940): 제목·본문·칸(props)·틀 바꾸기, 지식 떼기,
 --   확인필요·바깥에서 받음 붙이기(core.memory_hidden 으로 숨기기). 봇은 고칠 것이 있으면 새 제안을 남기고 supersedes 로 건다.
---   그 밖의 태그(민감 포함)·고정은 된다. 규칙 노트(설정 brief_rules 가 가리키는 노트)도 제목·본문·칸·틀은 주인만 바꾼다.
+--   어디에 보이는지도 주인만 바꾼다(작업판 8137): 민감 붙이기·떼기(바깥 문에서 가린다, core.area_hidden), 프로젝트 바꾸기.
+--   그 밖의 태그·고정은 된다. 규칙 노트(설정 brief_rules 가 가리키는 노트)도 제목·본문·칸·틀·프로젝트·민감은 주인만 바꾼다.
+--   영역과 프로젝트 항목(사람·장소는 뺀다)의 민감 붙이기·떼기도 주인만 한다. 붙이면 그 안의 글이 모두 바깥 문에서 빠지고,
+--   떼면 가린 글이 바깥으로 나간다. 확인 안 된 제안과 그 밖의 항목에는 누구나 민감을 붙이고 뗀다.
 -- 변경 기록: 상태(status)는 core.items 가 아니라 변경 기록에만 간다. 확인된 기억과 규칙 노트의 상태 바꾸기(휴지통 넣기·꺼내기)는
 --   주인만 한다. 기록 비우기(clear_history)가 다시 넣는 줄은 지우기 표시(engram.purge)로 지난다.
 -- 연결: supersedes 는 가리키는 쪽(from)이 확인필요가 붙은 제안일 때만 주인 아닌 쓰기가 걸고 뗀다. 확인된 쪽에서 나간
 --   supersedes 는 옛 기억을 다른 봇에게서 가린다(core.memory_hidden). 지우기(purge)가 함께 지우는 연결은 막지 않는다.
+--   area·parent 는 확인된 기억과 규칙 노트에서 나가는 것을 주인만 걸고 뗀다(가린 영역으로 옮기면 바깥 문에서 빠진다).
 CREATE OR REPLACE FUNCTION core.memory_confirm()
  RETURNS trigger
  LANGUAGE plpgsql
 AS $function$
 declare
   v_rules bigint := (select (p.value #>> '{}')::bigint from core.prefs p where p.name = 'brief_rules' and jsonb_typeof(p.value) = 'number');
+  v_from bigint; v_kind text;
 begin
   if current_setting('engram.owner', true) = 'on' then
     return case when tg_op = 'DELETE' then old else new end;
@@ -24,11 +29,16 @@ begin
         and (tg_op = 'INSERT' or old.type is distinct from '기억' or '확인필요' = any (old.tags)))
        or (tg_op = 'UPDATE' and old.type = '기억' and '확인필요' = any (old.tags) and not '확인필요' = any (new.tags))
        or (tg_op = 'UPDATE' and old.type = '기억' and not '확인필요' = any (old.tags)
-           and ((new.title, new.body, new.props, new.type) is distinct from (old.title, old.body, old.props, old.type)
+           and ((new.title, new.body, new.props, new.type, new.project_id)
+                  is distinct from (old.title, old.body, old.props, old.type, old.project_id)
                 or ('지식' = any (old.tags) and not '지식' = any (new.tags))
                 or (new.tags && '{확인필요,바깥에서 받음}'::text[] and not old.tags && '{확인필요,바깥에서 받음}'::text[])))
        or (tg_op = 'UPDATE' and old.id = v_rules
-           and (new.title, new.body, new.props, new.type) is distinct from (old.title, old.body, old.props, old.type)) then
+           and (new.title, new.body, new.props, new.type, new.project_id)
+                 is distinct from (old.title, old.body, old.props, old.type, old.project_id))
+       or (tg_op = 'UPDATE' and ('민감' = any (new.tags)) <> ('민감' = any (old.tags))
+           and (old.id = v_rules or (old.type = '기억' and not '확인필요' = any (old.tags))
+                or (old.kind = 'project' and old.subkind <> all (core.who_kinds())))) then
       raise exception 'kb_reject:memory_owner_only';
     end if;
     return new;
@@ -43,26 +53,28 @@ begin
   end if;
   if tg_op = 'DELETE' then
     if current_setting('engram.purge', true) = txid_current()::text then return old; end if;
-    if not exists (select 1 from core.items i where i.id = old.from_id and '확인필요' = any (i.tags)) then
-      raise exception 'kb_reject:memory_owner_only';
-    end if;
-    return old;
+    v_from := old.from_id; v_kind := old.kind;
+  else
+    v_from := new.from_id; v_kind := new.kind;
   end if;
-  if not exists (select 1 from core.items i where i.id = new.from_id and '확인필요' = any (i.tags)) then
+  if (v_kind = 'supersedes' and not exists (select 1 from core.items i where i.id = v_from and '확인필요' = any (i.tags)))
+     or (v_kind <> 'supersedes'
+         and exists (select 1 from core.items i
+                      where i.id = v_from and (i.id = v_rules or (i.type = '기억' and not '확인필요' = any (i.tags))))) then
     raise exception 'kb_reject:memory_owner_only';
   end if;
-  return new;
+  return case when tg_op = 'DELETE' then old else new end;
 end $function$;
 
 drop trigger if exists memory_confirm on core.items;
-create trigger memory_confirm before insert or update of type, tags, title, body, props on core.items
+create trigger memory_confirm before insert or update of type, tags, title, body, props, project_id on core.items
   for each row execute function core.memory_confirm ();
 drop trigger if exists memory_confirm_add on core.links;
 create trigger memory_confirm_add before insert on core.links
-  for each row when (new.kind = 'supersedes') execute function core.memory_confirm ();
+  for each row when (new.kind in ('supersedes', 'area', 'parent')) execute function core.memory_confirm ();
 drop trigger if exists memory_confirm_remove on core.links;
 create trigger memory_confirm_remove before delete on core.links
-  for each row when (old.kind = 'supersedes') execute function core.memory_confirm ();
+  for each row when (old.kind in ('supersedes', 'area', 'parent')) execute function core.memory_confirm ();
 drop trigger if exists memory_confirm_status on core.item_events;
 create trigger memory_confirm_status before insert on core.item_events
   for each row when (new.changes ? 'status') execute function core.memory_confirm ();
