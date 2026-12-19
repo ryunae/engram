@@ -13,6 +13,11 @@ const EVENTS: [&str; 4] = ["session-start", "touch", "stop", "session-end"];
 
 type Ran = (i32, String, String, f64);
 
+/// 시작 안내를 못 받았을 때 출력 첫 줄.
+fn warn(why: &str) -> String {
+    format!("[Engram 시작 안내를 못 불러왔어요: {why}]\n")
+}
+
 fn script(p: &Path, text: &str) {
     fs::write(p, text).unwrap();
     let mut perm = fs::metadata(p).unwrap().permissions();
@@ -45,6 +50,8 @@ impl Hb {
         let (home, repo) = (root.join("home"), root.join("repo"));
         fs::create_dir_all(&home).unwrap();
         fs::create_dir_all(&repo).unwrap();
+        // 가짜 CLI 의 시작 안내는 처음에 비어 있다. 훅은 「빈 답」으로 알린다
+        fs::write(root.join("brief.txt"), "").unwrap();
         let cli = root.join("engram-cli");
         script(
             &cli,
@@ -164,9 +171,11 @@ fn test_engram_work_hook() {
     script(&slow, "#!/bin/sh\nexec sleep 5\n");
     for event in EVENTS {
         let (rc, out, _, secs) = b.run(event, &with_id(&format!("slow-{event}")), Some(&slow), None, &[]);
+        // 시작 안내를 못 받은 것만 알린다
+        let want = if event == "session-start" { warn("시간 초과") } else { String::new() };
         c.check_d(
             format!("H1b CLI 가 멈춰도 2초 안에 끝난다 {event}"),
-            (rc, out.as_str()) == (0, "") && secs < 2.5,
+            (rc, out.as_str()) == (0, want.as_str()) && secs < 2.5,
             format!("{:?}", (rc, &out, secs)),
         );
     }
@@ -183,7 +192,9 @@ fn test_engram_work_hook() {
         let mut ok = true;
         for event in [&EVENTS[..], &["모르는 일"][..]].concat() {
             let (rc, out, err, _) = b.run(event, &Value::Null, None, Some(raw), &[]);
-            if (rc, out.as_str(), err.as_str()) != (0, "", "") {
+            // 읽히는 입력이면 세션 없이 돈다. 가짜 CLI 의 시작 안내가 비어 있으니 그 한 줄만 나온다
+            let quiet = out.is_empty() || (event == "session-start" && out == warn("빈 답"));
+            if !(rc == 0 && quiet && err.is_empty()) {
                 c.check_d(format!("H1c 쓰레기 입력 {shown} {event}"), false, format!("{:?}", (rc, &out, &err)));
                 ok = false;
                 break;
@@ -198,7 +209,11 @@ fn test_engram_work_hook() {
     b.clear();
     let (rc, out, _, _) = b.go("session-start", &s);
     let call = b.first();
-    c.check_d("H2 work start 출력을 그대로 낸다", rc == 0 && out.starts_with("## 작업판\n- #1 일\n"), &out);
+    c.check_d(
+        "H2 work start 출력을 그대로 낸다",
+        rc == 0 && out.strip_prefix(&warn("빈 답")).is_some_and(|rest| rest.starts_with("## 작업판\n- #1 일\n")),
+        &out,
+    );
     let brief = format!("Engram 에 남기거나 찾기 전에 `{} brief --actor claude-code` 로", b.cli.display());
     c.check_d("H2h 끝에 brief 를 먼저 읽으라는 한 줄을 붙인다", out.lines().last().is_some_and(|l| l.starts_with(&brief)), &out);
     c.check_d("H2a 이름표와 세션을 넘긴다", call.contains("work start --actor claude-code --session abc12345"), &call);
@@ -399,7 +414,7 @@ fn test_engram_work_hook() {
     std::os::unix::fs::symlink(&missing, state.join("broken.touch")).unwrap();
     fs::write(&b.start, "## 요약\n").unwrap();
     let (rc, out, _, _) = b.go("session-start", &s);
-    c.check_d("H7a 깨진 표시 파일이 있어도 시작 요약이 나온다", rc == 0 && out.starts_with("## 요약\n"), &out);
+    c.check_d("H7a 깨진 표시 파일이 있어도 시작 요약이 나온다", rc == 0 && out.contains("\n## 요약\n"), &out);
 
     b.clear();
     b.go("session-start", &s);
@@ -432,11 +447,13 @@ fn test_engram_work_hook() {
         briefs.len() == 1 && briefs[0].ends_with("| brief --start --actor claude-code") && briefs[0].starts_with(repo),
         format!("{:?}", b.lines()),
     );
-    fs::write(&b.brief, "").unwrap();
+    fs::write(&b.brief, " \n").unwrap();
     let (rc, out, _, _) = b.go("session-start", &s);
     c.check_d(
-        "H13b brief 가 비면 넣지 않고 규칙까지 읽으라고 한다",
-        rc == 0 && out.ends_with("시작 안내(영역·규칙·최근 결정)를 먼저 읽어요.\n"),
+        "H13b brief 가 비면 첫 줄에 알리고 규칙까지 읽으라고 한다",
+        rc == 0
+            && out.starts_with(&format!("{}## 요약\n", warn("빈 답")))
+            && out.ends_with("시작 안내(영역·규칙·최근 결정)를 먼저 읽어요.\n"),
         &out,
     );
     let no_brief = b.root.join("no-brief-cli");
@@ -446,8 +463,11 @@ fn test_engram_work_hook() {
     );
     let (rc, out, _, _) = b.run("session-start", &s, Some(&no_brief), None, &[]);
     c.check_d(
-        "H13c brief 가 실패하면 조용히 빼고 규칙까지 읽으라고 한다",
-        rc == 0 && out.starts_with("## 요약\n") && !out.contains("규칙\n") && out.ends_with("(영역·규칙·최근 결정)를 먼저 읽어요.\n"),
+        "H13c brief 가 실패하면 첫 줄에 알리고, 받은 것은 빼고 규칙까지 읽으라고 한다",
+        rc == 0
+            && out.starts_with(&format!("{}## 요약\n", warn("종료 코드 3")))
+            && !out.contains("규칙\n")
+            && out.ends_with("(영역·규칙·최근 결정)를 먼저 읽어요.\n"),
         &out,
     );
     let slow_brief = b.root.join("slow-brief-cli");
@@ -457,14 +477,61 @@ fn test_engram_work_hook() {
     );
     let (rc, out, _, secs) = b.run("session-start", &s, Some(&slow_brief), None, &[]);
     c.check_d(
-        "H13d brief 가 멈춰도 work start 와 같이 돌아 2초 안에 끝난다",
-        rc == 0 && out.starts_with("## 요약\n") && secs < 2.0,
+        "H13d brief 가 멈춰도 work start 와 같이 돌아 2초 안에 끝나고 첫 줄에 알린다",
+        rc == 0 && out.starts_with(&format!("{}## 요약\n", warn("시간 초과"))) && secs < 2.0,
         format!("{:?}", (rc, &out, secs)),
     );
     let brief_only = b.root.join("brief-only-cli");
     script(&brief_only, "#!/bin/sh\ncase \"$1\" in\n  brief) echo 자료예요. ;;\n  *) exit 5 ;;\nesac\n");
     let (rc, out, _, _) = b.run("session-start", &s, Some(&brief_only), None, &[]);
     c.check_d("H13e 작업판을 못 읽어도 규칙과 기억은 넣는다", (rc, out.as_str()) == (0, "자료예요.\n"), &out);
+
+    let no_run = b.root.join("no-run-cli");
+    fs::write(&no_run, "").unwrap();
+    let (rc, out, _, _) = b.run("session-start", &s, Some(&no_run), None, &[]);
+    c.check_d("H13f CLI 를 못 띄워도 알리고 종료 0 이다", (rc, out.as_str()) == (0, warn("engram-cli 를 못 띄움").as_str()), &out);
+
+    // agy: 입력은 conversationId, 출력은 injectSteps JSON
+    let agy = |payload: &Value, cli: Option<&Path>, raw: Option<&[u8]>| {
+        let mut cmd = Command::new(HOOK);
+        cmd.args(["session-start", "--format", "agy"]).env_clear().current_dir(b.root.path()).env("HOME", &b.home);
+        cmd.env("PATH", "/usr/bin:/bin").env("ENGRAM_CLI", cli.unwrap_or(b.cli.as_path())).env("FAKE_LOG", &b.log);
+        cmd.env("FAKE_START", &b.start).env("FAKE_BRIEF", &b.brief);
+        let f = b.root.join(format!("stdin-{}", unique()));
+        fs::write(&f, raw.map_or_else(|| payload.to_string().into_bytes(), <[u8]>::to_vec)).unwrap();
+        let p = proc::run(cmd.stdin(File::open(&f).unwrap()), Duration::from_secs(10)).expect("훅이 10초 안에 끝나야 한다");
+        (p.status.code().unwrap_or(-1), String::from_utf8(p.stdout).unwrap())
+    };
+    let a = json!({"conversationId": "conv-1", "cwd": repo, "workspacePaths": [repo]});
+    fs::write(&b.start, "## 요약\n").unwrap();
+    fs::write(&b.brief, "자료예요.\n- \"따옴표\" #7\n").unwrap();
+    b.clear();
+    let (rc, out) = agy(&a, None, None);
+    let text = parsed(&out)["injectSteps"][0]["systemMessage"]["systemMessage"].as_str().unwrap_or_default().to_owned();
+    c.check_d(
+        "H14 agy 모양: injectSteps 한 칸의 systemMessage 에 평소 출력이 그대로 들어간다",
+        rc == 0
+            && parsed(&out) == json!({"injectSteps": [{"systemMessage": {"systemMessage": text.as_str()}}]})
+            && text.starts_with("## 요약\nEngram 에 남기거나")
+            && text.contains("brief --actor agy` 로")
+            && text.ends_with("자료예요.\n- \"따옴표\" #7\n"),
+        &out,
+    );
+    c.check_d(
+        "H14a conversationId 를 세션으로, 이름표는 agy 로 넘긴다",
+        b.first().contains("work start --actor agy --session conv-1")
+            && b.briefs().iter().any(|x| x.ends_with("brief --start --actor agy")),
+        format!("{:?}", b.lines()),
+    );
+    let (rc, out) = agy(&a, Some(&no_brief), None);
+    let text = parsed(&out)["injectSteps"][0]["systemMessage"]["systemMessage"].as_str().unwrap_or_default().to_owned();
+    c.check_d("H14b agy 모양에서도 못 받으면 첫 줄에 알린다", rc == 0 && text.starts_with(&warn("종료 코드 3")), &out);
+    for (name, cli, raw) in [("CLI 없음", Some(missing.as_path()), None), ("쓰레기 입력", None, Some(&b"not json"[..]))] {
+        let (rc, out) = agy(&a, cli, raw);
+        c.check_d(format!("H14c agy 모양은 넣을 것이 없으면 {{}} 다: {name}"), (rc, out.as_str()) == (0, "{}"), &out);
+    }
+    let (rc, out, _, _) = b.run("stop", &json!({"conversationId": "conv-1", "cwd": repo}), None, None, &[]);
+    c.check_d("H14d --format 없이는 평소 모양 그대로다", (rc, out.as_str()) == (0, ""), &out);
 
     let lazy = b.root.join("lazy-cli");
     let pids = b.root.join("lazy.pid");
@@ -478,7 +545,7 @@ fn test_engram_work_hook() {
     let (rc, out, _, secs) = b.run("session-start", &s, Some(&lazy), None, &[]);
     c.check_d(
         "H9b settle 이 오래 걸려도 2초 안에 끝나고 요약이 나온다",
-        rc == 0 && out.starts_with("## 요약\n") && secs < 2.0,
+        rc == 0 && out.contains("\n## 요약\n") && secs < 2.0,
         format!("{:?}", (rc, &out, secs)),
     );
     let (rc, out, _, _) = b.run("session-start", &with_id("no-file"), Some(&missing), None, &[]);
