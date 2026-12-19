@@ -43,7 +43,7 @@ Codex 샌드박스는 127.0.0.1을 막아서 이 명령이 종료 코드 5로 �
 - `project new <이름> --kind project|area|client|repo [--type --status --due --summary --alias A --alias B --parent <id> --props JSON --source-key --occurred-at]`: 프로젝트 행을 만든다. 출처키를 주지 않으면 새로 지어서 쓴다.
 - `project set <id> --version <v> [--name --status --due --summary --type --props --occurred-at --source-key --text --said-by]`: 프로젝트 행을 바꾼다.
 - `alias add <id> <별칭>`, `alias rm <id> <별칭>`.
-- `link add <from> <to> --kind parent|related|source|depends_on|result_of|area [--props JSON --occurred-at]`, `link rm <연결 id>`. 이미 남긴 일에 영역을 붙일 때는 `resolve`로 영역 id를 찾아 `link add <일 id> <영역 id> --kind area`로 잇는다. 버전이 필요 없고 다시 보내도 결과가 같다. 떼는 연결 id는 `get`의 영역 줄에 있다. `(프로젝트에서 따라옴)`이 붙은 영역은 프로젝트에 이어진 것이라 일에서 떼지 못한다.
+- `link add <from> <to> --kind parent|related|source|depends_on|result_of|area [--props JSON --occurred-at]`, `link rm <연결 id>`. 이미 남긴 일에 영역을 붙일 때는 `resolve`로 영역 id를 찾아 `link add <일 id> <영역 id> --kind area`로 잇는다. 버전이 필요 없고 다시 보내도 결과가 같다. 떼는 연결 id는 `get`의 영역 줄에 있다. `(프로젝트에서 따라옴)`이 붙은 영역은 프로젝트에 이어진 것이라 일에서 떼지 못한다. 바깥 문에서 가려진 글(`민감` 글, `민감` 영역·프로젝트에 든 글)을 밖으로 빼는 것은 주인만 한다. 봇이 그 영역 연결을 떼거나 프로젝트를 바꾸거나 `민감`을 떼면 403 `not_owner`다. 잘못 들어간 글이면 고치지 말고 사용자에게 말한다.
 - `purge <원문 id> --actor … --reason … [--apply]`: 원문 하나와 거기서 태어난 항목을 지운다. 설정 `owner_actor`의 이름표만 되고, 다른 이름표는 403 `not_owner`다. `--apply`가 없으면 미리 보기만 하고 아무것도 지우지 않는다. 얽힌 항목이 있거나 스위치가 꺼져 있으면 종료 코드 3이고 지우지 않는다. 사용자가 그 원문을 지우라고 할 때만 부르고, 먼저 미리 보기를 보여 준다.
 - `purge-item <항목 id> --actor … --reason … [--with-contents] [--apply]`: 항목 하나를 완전히 지운다. 소유자만 되고 기본은 미리 보기다. 프로젝트 안의 항목은 인박스로 옮기고, `--with-contents`면 함께 지운다.
 - `clear-history [<항목 id>] [--before YYYY-MM-DD] --actor … --reason … [--apply]`: 옛 변경 기록을 지운다. 지금 값은 그대로다. 소유자만 되고 기본은 미리 보기다. 항목 id가 없으면 `--before`가 있어야 한다.

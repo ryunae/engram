@@ -834,7 +834,8 @@ fn bots_cannot_reroute_hiding_or_ride_on_proposals() {
     sql_refused("V3 SQL", format!("delete from core.links where id = {}", link_of(shut_kid, shut, "parent")));
     assert_eq!(ids(&remote), vec![b, d, f]);
 
-    // 넓게 막지 않는다: 가려지지 않은 영역에는 봇도 프로젝트·영역을 걸고 떼고, 할 일·노트는 가린 영역에 넣고 뺀다
+    // 넓게 막지 않는다: 가려지지 않은 영역에는 봇도 프로젝트·영역을 걸고 떼고, 할 일·노트를 가린 영역에 넣는다.
+    // 넣은 것을 다시 빼는 것은 주인만이다(작업판 8188, core.hidden_exit, 시험은 remote_api)
     ok(tie(&bot, plain_p, home, "area"));
     ok(untie(&bot, plain_p, home, "area"));
     ok(tie(&bot, home, open, "parent"));
@@ -845,7 +846,9 @@ fn bots_cannot_reroute_hiding_or_ride_on_proposals() {
     let task = ok(call(&bot, "/capture", json!({"source_key": "t1", "said_by": "user", "text": "x", "items": [item]})))["items"][0]["id"]
         .as_i64()
         .unwrap();
-    ok(untie(&bot, task, shut, "area"));
+    let (st, out) = untie(&bot, task, shut, "area");
+    assert_eq!((st, out["error"].as_str()), (403, Some("not_owner")), "{out}");
+    ok(untie(&owner, task, shut, "area"));
     ok(tie(&bot, task, shut, "area"));
     assert_eq!(ids(&remote), vec![b, d, f]);
 
