@@ -419,6 +419,30 @@ fn test_task_repeat_text_becomes_a_rule() {
     }
 }
 
+/// 할 일 더하기 칸의 반복 글(D-8272). 화면이 읽은 글을 규칙으로 바꿔 보낸다. 첫 날짜(`day`)는 화면이 골라 보낸다.
+#[test]
+fn test_add_repeat_text_becomes_a_rule() {
+    let mut e = E::new();
+    let add = json!({"op": "add", "request_id": RID, "title": "대금 납부", "day": "2026-11-10"});
+    let sent = e.api(with(&add, json!({"repeat": "매달", "text": "매달 10일 대금 납부"})), "user")[2].clone();
+    assert_eq!(sent["items"], json!([{"kind": "task", "title": "대금 납부", "day": "2026-11-10", "repeat": {"every": "month"}}]));
+    assert_eq!(sent["text"], "매달 10일 대금 납부");
+    let mut rule = |text: &str| e.api(with(&add, json!({"repeat": text})), "user")[2]["items"][0]["repeat"].clone();
+    assert_eq!(rule("매주 월"), json!({"every": "week", "days": [1]}));
+    assert_eq!(rule("2주마다 | 1/15까지"), json!({"every": "week", "interval": 2, "until": "2027-01-15"}));
+    assert_eq!(rule("매일 5번"), json!({"every": "day", "count": 5}));
+    // 「없음」은 한 번짜리 할 일이다
+    assert_eq!(
+        e.api(with(&add, json!({"repeat": "없음"})), "user")[2]["items"],
+        json!([{"kind": "task", "title": "대금 납부", "day": "2026-11-10"}])
+    );
+    for bad in [json!("가끔"), json!("매달 월"), json!("매주 2026-11-02까지"), json!({"every": "week"}), json!("가".repeat(61))] {
+        e.refused("edits.parse", with(&add, json!({"repeat": bad})), "bad_request", Some("repeat"));
+    }
+    // 날짜 없이 반복만 보내면 받지 않는다(끝 날짜의 해를 읽을 기준이 없다)
+    e.refused("edits.parse", json!({"op": "add", "request_id": RID, "title": "운동", "repeat": "매일"}), "bad_request", Some("repeat"));
+}
+
 /// 항목 페이지의 「막힘 종류」. wkind 는 작업 칸 kind 가 되고, 다른 칸은 그대로 실어 props 를 통째로 보낸다.
 #[test]
 fn test_work_kind_becomes_the_kind_prop_and_keeps_the_rest() {

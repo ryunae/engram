@@ -219,7 +219,7 @@ pub static OPS: &[Op] = &[
     Op {
         name: "add",
         needs: &["request_id", "title"],
-        may: &["day", "project_id", "project", "tags", "areas", "with", "text"],
+        may: &["day", "project_id", "project", "tags", "areas", "with", "repeat", "text"],
         call: capture,
         answer: capture_answer,
         fits: Some(add_fits),
