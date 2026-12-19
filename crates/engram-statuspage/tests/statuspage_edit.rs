@@ -1105,6 +1105,24 @@ fn canvas_checks(c: &mut Checks, w: &World, t: &HashMap<String, Value>, projects
         (&on, &off, &bad),
     );
 
+    // 기억 화면의 대체 연결. 제안에서 옛 지식 노트로 잇고, 다시 보내면 같은 연결이다(수락까지는 memory_accept_goes_as_owner)
+    let lesson = |key: &str| {
+        w.post("/remember", json!({"actor": "user", "source_key": key, "kind": "선호", "title": format!("대체 {key}")}))["items"][0]["id"]
+            .clone()
+    };
+    let (newer, older) = (lesson("edit:sup-new"), lesson("edit:sup-old"));
+    let sup = edit(local, json!({"op": "supersede", "from": newer, "to": older}));
+    let again = edit(local, json!({"op": "supersede", "from": newer, "to": older}));
+    ck(
+        c,
+        "E72 대체 연결은 제안에서 옛 기억으로 하나만 잇는다",
+        sup.0 == 200
+            && sup.1["link"].is_number()
+            && again.1["link"] == sup.1["link"]
+            && w.get("/memories")["items"].to_string().contains("\"supersedes\":[{"),
+        (&sup, &again),
+    );
+
     let person =
         w.post("/project", json!({"actor": "user", "name": "화면 사람", "subkind": "person", "source_key": "edit:person"}))["project"]["id"]
             .clone();
@@ -2656,6 +2674,17 @@ fn memory_accept_goes_as_owner() {
         assert_eq!(tags(id), json!(["지식"]), "{id}");
     }
     assert_eq!(w.get("/memories")["items"].as_array().unwrap().iter().filter(|m| m["confirmed"] == json!(true)).count(), 3);
+
+    // 「이 기억 대체하며 수락」: 대체 연결(제안 → 확인된 옛 기억)을 남기고 수락하면 옛 기억이 다른 봇에게 안 나간다.
+    // 연결만 있고 수락 전이면 옛 기억은 그대로다
+    let four = keep(4);
+    let row = |id: &Value| w.get("/memories")["items"].as_array().unwrap().iter().find(|m| &m["id"] == id).unwrap().clone();
+    let (st, out) = edit(w.local, json!({"op": "supersede", "from": four, "to": one}));
+    assert_eq!(st, 200, "{out}");
+    assert_eq!((&row(&four)["supersedes"][0]["id"], &row(&one)["hidden"]), (&one, &json!(false)));
+    let (st, out) = accept(&four);
+    assert_eq!(st, 200, "{out}");
+    assert_eq!((tags(&four), &row(&one)["hidden"], &row(&four)["hidden"]), (json!(["지식"]), &json!(true), &json!(false)));
 }
 
 /// 프로젝트 페이지의 「저장소」 칸(pset repos)은 주인만 바꾼다(`core.project_repo_guard`). 화면은 쓰기에 소유자 토큰을 실으므로

@@ -985,21 +985,23 @@ mod cli {
         );
     }
 
-    /// brief 의 기억 칸: 종류별 확인된 기억과 본문, 상한으로 뺀 수, 내 제안은 제목·번호만
+    /// brief 의 기억 칸: 종류별 확인된 기억과 본문, 상한으로 뺀 수, 내 제안은 제목·번호만.
+    /// 다시 볼 날이 오늘보다 앞이면 줄 끝에 알린다(오늘이거나 없으면 안 알린다)
     #[test]
     fn test_brief_memories() {
         let w = W::new();
         let body = json!({"note": "자료", "today": "2026-12-18", "areas": [], "rules": null, "decisions": [],
                           "who": {"actor": "mybot", "scopes": ["read"]},
-                          "memories": {"결정": [{"id": 8, "title": "새 결정", "body": "이렇게 한다", "by": "user", "day": "2026-12-01"}],
-                                       "선호": [{"id": 7, "title": "조용히", "body": "", "by": "user", "day": "2026-12-02"}]},
+                          "memories": {"결정": [{"id": 8, "title": "새 결정", "body": "이렇게 한다", "by": "user", "day": "2026-12-01", "review": "2026-12-17"}],
+                                       "선호": [{"id": 7, "title": "조용히", "body": "", "by": "user", "day": "2026-12-02", "review": "2026-12-18"}],
+                                       "사실": [{"id": 6, "title": "5층", "body": "", "by": "user", "day": "2026-12-03", "review": null}]},
                           "cut": 2, "mine": [{"id": 9, "title": "짐작"}], "mine_old": 1});
         w.route("GET", "/brief?area=%EC%A7%91", 200, body);
         let (rc, out, _) = w.cli(&["brief", "--area", "집"]);
         assert_eq!(rc, 0);
         assert!(out.contains(
-            "## 확인된 기억\n### 선호\n- 조용히 #7 | user 12/2\n### 결정\n- 새 결정 #8 | user 12/1\n  이렇게 한다\n\
-             - 글자 상한으로 못 실은 기억 2개(engram-cli get <id>)\n## 확인 기다리는 내 제안 1개\n- 짐작 #9\n- 30일 넘은 제안 1개는 뺐어요\n"
+            "## 확인된 기억\n### 선호\n- 조용히 #7 | user 12/2\n### 결정\n- 새 결정 #8 | user 12/1 | 다시 볼 날 지남(2026-12-17)\n  이렇게 한다\n\
+             ### 사실\n- 5층 #6 | user 12/3\n- 글자 상한으로 못 실은 기억 2개(engram-cli get <id>)\n## 확인 기다리는 내 제안 1개\n- 짐작 #9\n- 30일 넘은 제안 1개는 뺐어요\n"
         ), "{out}");
     }
 
@@ -1419,7 +1421,12 @@ mod cli {
         let w = W::new();
         let made = item(9, "다크 모드 선호", json!({"tags": ["지식", "확인필요"]}));
         let similar = json!([{"id": 4, "title": "다크모드를 좋아한다", "kind": "선호", "confirmed": true}]);
-        w.route("POST", "/remember", 201, json!({"document_id": 5, "replayed": false, "items": [made], "similar": similar}));
+        w.route(
+            "POST",
+            "/remember",
+            201,
+            json!({"document_id": 5, "replayed": false, "items": [made], "similar": similar, "supersedes": 4}),
+        );
         let (rc, out, _) = w.cli(&[
             "remember",
             "다크 모드 선호",
@@ -1435,17 +1442,20 @@ mod cli {
             "개인",
             "--source-key",
             "k1",
+            "--supersedes",
+            "4",
         ]);
         assert_eq!(rc, 0);
         assert_eq!(
             w.sent(),
             json!({"actor": "mybot", "kind": "선호", "title": "다크 모드 선호", "source_key": "k1", "body": "어두운 화면",
-                   "source": "사용자가 말함", "areas": ["개인"]})
+                   "source": "사용자가 말함", "supersedes": 4, "areas": ["개인"]})
         );
         assert_eq!(
             out,
             "## 기억을 남겼어요: id 9 | 제안(사용자 확인 전)\n\
-             비슷한 기억(같은 뜻이면 고치거나, 낡았으면 engram-cli link add <새 id> <옛 id> --kind supersedes):\n\
+             대체할 기억: id 4. 새 기억이 확인되면 그 기억이 시작 안내에서 빠져요\n\
+             비슷한 기억(같은 뜻이면 고치거나, 낡았으면 remember 에 --supersedes <옛 id> 를 붙여 다시 남겨요):\n\
              - id 4 | 다크모드를 좋아한다 | 선호 | 확인됨\n"
         );
         let mine = item(9, "다크 모드 선호", json!({"tags": ["지식"]}));
@@ -1455,6 +1465,7 @@ mod cli {
         assert_eq!(out, "## 이미 남긴 기억이에요: id 9 | 확인됨\n");
         let sent = w.n();
         assert_eq!(w.cli(&["remember", "t", "--kind", "느낌", "--actor", "user"]).0, 2);
+        assert_eq!(w.cli(&["remember", "t", "--kind", "사실", "--actor", "user", "--supersedes", "옛것"]).0, 2);
         assert_eq!(w.n(), sent);
     }
 

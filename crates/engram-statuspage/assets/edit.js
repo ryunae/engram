@@ -1106,6 +1106,7 @@ document.addEventListener("submit",async e=>{const f=e.target;if(!f?.matches?.("
  f.busy=0;if(c===200&&j.ok){location.reload();return}
  if(s){s.textContent=(j.error==="bad_request"&&FIELD[j.field])||SAY[j.error]||"저장하지 못했어요. 잠시 뒤에 다시 해 주세요.";scrollBy(0,s.getBoundingClientRect().top-innerHeight/2)}})}catch{}})();
 // 기억 화면(/memory, 2026-12-19): 수락은 태그에서 확인필요만 떼는 노트 고치기(iset), 버리기는 휴지통(drop)이다. 판 번호는 줄(data-version)에 있다.
+// 「이 기억 대체하며 수락」은 대체 연결(supersede: 제안 → 옛 기억)을 먼저 남기고 수락한다. 연결만 남고 수락이 실패해도 옛 기억은 그대로 나간다(확인된 기억의 연결만 가린다).
 // 「고른 것 수락」은 고른 제안을 하나씩 같은 길로 보낸다. 다른 곳에서 먼저 바뀐 줄은 건너뛰고 수를 알린다. 끝나면 화면을 다시 읽는다
 (()=>{try{const H={"X-Engram-Edit":"1","Content-Type":"application/json"},TRIAGE="확인필요",
 SAY={view_only:"이 기기에서는 보기만 돼요.",edit_off:"고치기가 꺼져 있어요.",not_found:"그 기억이 지워졌어요. 새로 고침해 주세요.",api_timeout:"서버가 늦어요. 잠시 뒤에 다시 해 주세요.","":"저장하지 못했어요. 잠시 뒤에 다시 해 주세요."},
@@ -1125,6 +1126,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest?.("button")
  if(b.matches(".mcp"))return copy(b);
  if(b.matches(".mall")){const ps=[...document.querySelectorAll(".mem li.prop input.mpick")],on=ps.some(x=>!x.checked);ps.forEach(x=>x.checked=on);return}
  if(b.matches(".maccs"))return many(b.closest(".mbulk"),[...document.querySelectorAll(".mem li.prop input.mpick:checked")].map(x=>x.closest("li")));
- if(!li||b.disabled)return;b.disabled=true;const box=b.closest(".macts");
- const[c,j]=b.matches(".macc")?await accept(li):await post({op:"drop",id:+li.dataset.id,version:+li.dataset.version});
+ if(!li||b.disabled)return;b.disabled=true;const box=b.closest(".macts,.msups");
+ let[c,j]=b.matches(".msup")?await post({op:"supersede",from:+li.dataset.id,to:+b.dataset.to}):[200,{}];
+ if(c===200)[c,j]=b.matches(".macc,.msup")?await accept(li):await post({op:"drop",id:+li.dataset.id,version:+li.dataset.version});
  if(c===200)return again();b.disabled=false;said(box,j.error==="version_conflict"?"다른 곳에서 먼저 바뀌었어요. 새로 고침해서 확인해 주세요.":why(c,j))})}catch{}})();

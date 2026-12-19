@@ -1,4 +1,5 @@
 //! 기억 화면(/memory, 2026-12-19). 제안을 하나씩 수락·버리고, 여러 개를 골라 한꺼번에 수락하고, 다른 봇에게 줄 글을 복사한다.
+//! 비슷한 확인된 기억이 있는 제안은 「이 기억 대체하며 수락」(대체 연결 supersede 다음 수락)이 되고, 긴 본문은 그 자리에서 편다.
 //! 봇마다 시작 안내를 마지막으로 읽은 때를 작은 표로 본다. 수락은 태그에서 확인필요만 뗀 노트 고치기(iset), 버리기는 휴지통(drop)이다. 1440 과 폰(390)에서 가로로 넘치지 않고 단추가 눌린다.
 
 mod common;
@@ -47,7 +48,8 @@ fn routes() -> Routes {
     let list = json!({"total": 4, "items": [
         row(1, "아침에는 짧게 답하기를 바란다", false, "선호", "mybot",
             json!({"areas": [{"id": 5, "name": "집"}], "like": [{"id": 3, "title": "답은 짧게", "kind": "선호", "confirmed": true}]})),
-        row(2, "배포는 맥에서만 한다", false, "절차", "otherbot", json!({})),
+        row(2, "배포는 맥에서만 한다", false, "절차", "otherbot",
+            json!({"body": format!("{}끝까지 보인다", "배포는 맥에서만 한다. ".repeat(30)), "project": "시범", "props": {"종류": "절차", "프로젝트 전용": true}})),
         row(3, "답은 짧게", true, "선호", "user", json!({"areas": [{"id": 5, "name": "집"}]})),
         row(4, "새 결정", true, "결정", "user", json!({"supersedes": [{"id": 6, "title": "옛 결정"}]})),
     ]});
@@ -129,6 +131,27 @@ fn memories_are_accepted_dropped_and_copied() {
                 json!({"op": "iset", "id": 2, "version": 3, "tag_list": ["지식"]}),
             ],
             "고른 것 수락",
+        );
+        sent.borrow_mut().clear();
+
+        // 긴 본문: 접혀 있을 때는 끝이 안 보이고, 누르면 그 자리에서 전문이 보인다. 프로젝트 전용은 이름을 적는다
+        let seen_end = "(() => { const p = document.querySelector(\"main li.mem[data-id='2'] .mfull > p\"); return !!p && p.checkVisibility() && p.textContent.endsWith('끝까지 보인다'); })()";
+        a.eq(p.eval(seen_end), json!(false), format!("{at}: 긴 본문은 접혀 있다"));
+        press(&mut p, "main li.mem[data-id='2'] .mfull summary");
+        a.eq(p.eval(seen_end), json!(true), format!("{at}: 누르면 전문"));
+        a.ok(
+            p.eval("document.querySelector(\"main li.mem[data-id='2']\").innerText").as_str().unwrap_or("").contains("프로젝트 전용: 시범"),
+            format!("{at}: 프로젝트 이름"),
+        );
+        shot(&mut p, &format!("memory-{at}-open"));
+
+        // 이 기억 대체하며 수락: 대체 연결(제안 → 옛 기억)을 먼저 남기고 수락한다
+        press(&mut p, "main li.mem[data-id='1'] .msup");
+        p.until("대체 연결과 수락", |_| sent.borrow().len() >= 2);
+        a.eq(
+            sent.borrow().clone(),
+            vec![json!({"op": "supersede", "from": 1, "to": 3}), json!({"op": "iset", "id": 1, "version": 3, "tag_list": ["지식"]})],
+            "대체하며 수락",
         );
         sent.borrow_mut().clear();
 

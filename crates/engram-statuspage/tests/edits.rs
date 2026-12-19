@@ -804,6 +804,12 @@ fn test_canvas_ops() {
         json!(["POST", "/link", {"actor": "other", "from": 7, "to": 8, "kind": "area"}])
     );
     assert_eq!(e.answer(json!({"op": "area", "from": 7, "to": 8}), json!({"id": 5})), json!({"ok": true, "link": 5}));
+    // 기억 화면의 「이 기억 대체하며 수락」이 먼저 보내는 대체 연결
+    assert_eq!(
+        e.api(json!({"op": "supersede", "from": 7, "to": 8}), "other"),
+        json!(["POST", "/link", {"actor": "other", "from": 7, "to": 8, "kind": "supersedes"}])
+    );
+    assert_eq!(e.answer(json!({"op": "supersede", "from": 7, "to": 8}), json!({"id": 5})), json!({"ok": true, "link": 5}));
     let got = e.api(json!({"op": "add", "request_id": RID, "title": "병원", "areas": ["아버지", "팡팡이"]}), "other");
     assert_eq!(got[2]["items"][0]["areas"], json!(["아버지", "팡팡이"]));
     let long = "긴".repeat(120);

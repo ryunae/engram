@@ -96,6 +96,12 @@ fn memories_are_proposals_unless_the_owner_token_says_so() {
     assert_eq!(day(&fact), want);
     let (_, fact) = call(&owner, "/remember", json!({"source_key": "f2", "kind": "사실", "title": "차 번호", "review_on": "2027-01-02"}));
     assert_eq!(day(&fact), "2027-01-02");
+    // 선호·결정은 180일 뒤, 절차는 없다
+    let want = db.scalar("select ((now() at time zone core.tz())::date + 180)::text").unwrap();
+    for (key, kind, want) in [("d1", "선호", want.as_str()), ("d2", "결정", want.as_str()), ("d3", "절차", "")] {
+        let (_, out) = call(&owner, "/remember", json!({"source_key": key, "kind": kind, "title": format!("다시 볼 날 {kind}")}));
+        assert_eq!(day(&out), want, "{kind}");
+    }
 
     // 거절: 모르는 종류, 비밀값, 바깥 문 토큰
     let (st, _) = call(&bot, "/remember", json!({"source_key": "x1", "kind": "느낌", "title": "t"}));
@@ -310,6 +316,8 @@ fn memory_screen_reads() {
     };
     let (st, out) = api.post("/project", &json!({"actor": "user", "name": "집", "source_key": "a0", "subkind": "area"}));
     assert!(st == 200 || st == 201, "{out}");
+    let (st, out) = api.post("/project", &json!({"actor": "user", "name": "시범", "source_key": "p0", "subkind": "project"}));
+    assert!(st == 200 || st == 201, "{out}");
     let mut n = 0;
     let mut keep = |auth: &str, kind: &str, title: &str, extra: Value| {
         n += 1;
@@ -329,7 +337,7 @@ fn memory_screen_reads() {
     .unwrap();
     let gone = keep(&owner, "사실", "버린 기억", json!({}));
     let early = keep(&bot, "선호", "집에서는 조용히 일하기를 바란다", json!({}));
-    let late = keep(&bot, "절차", "나중 제안", json!({}));
+    let late = keep(&bot, "절차", "나중 제안", json!({"project": "시범", "only_project": true}));
     let (st, out) = call(&owner, "POST", "/link", json!({"from": new, "to": old, "kind": "supersedes"}));
     assert_eq!(st, 200, "{out}");
     let (st, out) = call(&owner, "PUT", "/item", json!({"id": gone, "expected_version": 1, "changes": {"status": "cancelled"}}));
@@ -346,6 +354,8 @@ fn memory_screen_reads() {
     assert_eq!((&e["confirmed"], &e["by"], &e["props"]["종류"]), (&json!(false), &json!("mybot"), &json!("선호")));
     assert!(e["like"].as_array().unwrap().iter().any(|x| x["id"] == json!(quiet)), "{e}");
     assert_eq!(row(quiet)["like"], json!([]));
+    // 프로젝트 이름: 붙은 기억만, 없으면 null
+    assert_eq!((&row(late)["project"], &row(early)["project"]), (&json!("시범"), &Value::Null));
     assert_eq!(row(quiet)["areas"][0]["name"], json!("집"));
     assert_eq!((&row(old)["superseded_by"][0]["id"], &row(old)["hidden"]), (&json!(new), &json!(true)));
     assert_eq!((&row(new)["supersedes"][0]["id"], &row(new)["hidden"]), (&json!(old), &json!(false)));
@@ -766,6 +776,87 @@ fn one_bot_cannot_flood_proposals() {
     assert_eq!(st, 200, "{out}");
     assert_eq!(remember(&bot, "p50").0, 201);
     assert_eq!(remember(&bot, "p51").0, 409);
+
+    // 30일 넘은 제안은 세지 않는다(시작 안내에서도 빠진 것). 둘이 묵으면 두 자리가 난다
+    db.run("update core.items set received_at = now() - interval '31 days' where id in (select id from core.items where type = '기억' and created_by = 'mybot' and '확인필요' = any (tags) order by id limit 2)").unwrap();
+    assert_eq!(remember(&bot, "p51").0, 201);
+    assert_eq!(remember(&bot, "p52").0, 201);
+    let (st, out) = remember(&bot, "p53");
+    assert_eq!((st, &out["held"]), (409, &json!(50)), "{out}");
+}
+
+/// `/remember` 의 supersedes: 새 기억에서 옛 기억으로 대체 연결을 같이 남긴다. 봇의 제안이 건 연결은 옛 기억을 가리지 않고,
+/// 주인이 그 제안을 확인한 뒤에야 옛 기억이 시작 안내에서 빠진다. 주인 토큰으로 남기면 바로 빠진다.
+#[test]
+fn remember_supersedes_hides_the_old_only_once_confirmed() {
+    let db = TestDb::migrated("remember_api");
+    let tmp = Tmp::new("remember_api");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = token(&db, 1, "mybot", &["read", "write"]);
+    let owner = token(&db, 3, "user", &["read", "owner"]);
+    let call = |auth: &str, method: &str, path: &str, body: Value| api.call(method, path, Some(&body), &[("Authorization", auth)]);
+    let shown = || {
+        let (st, b) = api.call("GET", "/brief", None, &[("Authorization", bot.as_str())]);
+        assert_eq!(st, 200, "{b}");
+        let mut v: Vec<i64> =
+            b["memories"].as_object().unwrap().values().flat_map(|r| r.as_array().unwrap()).map(|m| m["id"].as_i64().unwrap()).collect();
+        v.sort();
+        v
+    };
+    let links =
+        |from: &Value| db.scalar(&format!("select count(*) from core.links where from_id = {from} and kind = 'supersedes'")).unwrap();
+    let made = |out: &Value| out["items"][0]["id"].as_i64().unwrap();
+
+    let (_, out) = call(&owner, "POST", "/remember", json!({"source_key": "o1", "kind": "결정", "title": "배포는 금요일에 한다"}));
+    let old = made(&out);
+    let (_, out) = call(&owner, "POST", "/remember", json!({"source_key": "o2", "kind": "결정", "title": "회의는 오전에 한다"}));
+    let other = made(&out);
+    assert_eq!(shown(), vec![old, other]);
+
+    // 봇: 제안과 연결이 같이 남는다. 옛 기억은 그대로 실린다
+    let body = json!({"source_key": "b1", "kind": "결정", "title": "배포는 월요일에 한다", "supersedes": old});
+    let (st, out) = call(&bot, "POST", "/remember", body.clone());
+    assert_eq!((st, &out["supersedes"]), (201, &json!(old)), "{out}");
+    let new = out["items"][0]["id"].clone();
+    assert_eq!((tags(&db, &new).as_str(), links(&new).as_str()), ("지식,확인필요", "1"));
+    assert_eq!(shown(), vec![old, other]);
+    // 다시 보내도 연결은 하나다
+    let (st, out) = call(&bot, "POST", "/remember", body);
+    assert_eq!((st, &out["replayed"], &out["supersedes"], links(&new).as_str()), (200, &json!(true), &json!(old), "1"), "{out}");
+
+    // 주인이 확인하면 옛 기억이 빠지고 새 기억이 실린다
+    let v = db.scalar(&format!("select version from core.items where id = {new}")).unwrap().parse::<i64>().unwrap();
+    let (st, out) = call(&owner, "PUT", "/item", json!({"id": new, "expected_version": v, "changes": {"tags": ["지식"]}}));
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(shown(), vec![other, new.as_i64().unwrap()]);
+
+    // 주인 토큰으로 남기면 바로 대체한다
+    let (st, out) =
+        call(&owner, "POST", "/remember", json!({"source_key": "o3", "kind": "결정", "title": "회의는 오후에 한다", "supersedes": other}));
+    assert_eq!(st, 201, "{out}");
+    assert_eq!(shown(), vec![new.as_i64().unwrap(), made(&out)]);
+
+    // 기억(지식 노트)이 아닌 번호는 거절하고 아무것도 남기지 않는다
+    let (_, t) = call(
+        &bot,
+        "POST",
+        "/capture",
+        json!({"source_key": "t1", "said_by": "bot", "text": "x", "items": [{"kind": "task", "title": "할 일"}]}),
+    );
+    let count = || db.scalar("select count(*) from core.items where type = '기억'").unwrap();
+    let before = count();
+    for bad in [t["items"][0]["id"].clone(), json!(999_999), json!("옛것")] {
+        let (st, out) = call(
+            &bot,
+            "POST",
+            "/remember",
+            json!({"source_key": format!("x{bad}"), "kind": "결정", "title": "거절될 것", "supersedes": bad}),
+        );
+        assert_eq!(st, 400, "{bad}: {out}");
+    }
+    assert_eq!(count(), before);
 }
 
 /// 시작 안내 읽기 기록(마이그레이션 109). 토큰으로 부른 봇만 이름표별 하루 한 줄에 세고, `/brief/reads` 가 봇마다 마지막으로 읽은 때와
