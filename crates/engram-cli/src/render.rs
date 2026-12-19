@@ -664,6 +664,16 @@ fn brief_memories(d: &Value, out: &mut Vec<String>) -> R<()> {
         let cut = num(get_key(d, "cut")?.unwrap_or(&Value::Int("0".into())))?;
         if cut > 0 {
             out.push(format!("- 글자 상한으로 못 실은 기억 {cut}개(engram-cli get <id>)"));
+            // 옛 서버는 cut_list 를 안 준다. 서버가 20개까지만 주니 나머지는 수로 알린다
+            if let Some(list) = get_key(d, "cut_list")? {
+                let rows = items(list)?;
+                for m in rows {
+                    out.push(format!("  - 못 실은 기억: #{} {}", text(m, "id")?, text(m, "title")?));
+                }
+                if !rows.is_empty() && cut > rows.len() as i128 {
+                    out.push(format!("  - 외 {}개", cut - rows.len() as i128));
+                }
+            }
         }
         // 옛 서버는 elsewhere 를 안 준다
         let elsewhere = num(get_key(d, "elsewhere")?.unwrap_or(&Value::Int("0".into())))?;
