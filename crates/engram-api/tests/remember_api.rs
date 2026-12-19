@@ -738,6 +738,154 @@ fn bots_cannot_move_confirmed_memories_out_of_sight() {
     assert_eq!(seen().0, vec![b, d]);
 }
 
+/// 작업판 8182. 기억이 기대는 영역·프로젝트의 연결, 남의 제안, 제안의 고정으로 돌아가는 길을 막는다.
+/// V1~V4: 영역·프로젝트 항목에서 가린 영역(이나 큰 영역이 가려진 영역)으로 가는 area·parent 는 주인만 걸고 뗀다.
+/// V5: 제안에서 나가는 supersedes 는 그 제안을 만든 이름표와 주인만 건다. V6: 제안의 칸 「고정」은 주인만 켠다.
+#[test]
+fn bots_cannot_reroute_hiding_or_ride_on_proposals() {
+    let db = TestDb::migrated("memory_reroute");
+    let tmp = Tmp::new("memory_reroute");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "other", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = token(&db, 1, "mybot", &["read", "write"]);
+    let other = token(&db, 2, "other", &["read", "write"]);
+    let owner = token(&db, 3, "user", &["read", "owner"]);
+    let remote = token(&db, 4, "gem", &["remote"]);
+    let call = |auth: &str, path: &str, body: Value| api.call("POST", path, Some(&body), &[("Authorization", auth)]);
+    let version = |id: i64| db.scalar(&format!("select version from core.items where id = {id}")).unwrap().parse::<i64>().unwrap();
+    let put = |auth: &str, id: i64, changes: Value| {
+        api.call("PUT", "/item", Some(&json!({"id": id, "expected_version": version(id), "changes": changes})), &[("Authorization", auth)])
+    };
+    let ok = |(st, out): (u16, Value)| {
+        assert!(st == 200 || st == 201, "{out}");
+        out
+    };
+    let refused = |what: &str, (st, out): (u16, Value)| {
+        assert_eq!((st, out["error"].as_str()), (403, Some("memory_owner_only")), "{what} {out}");
+    };
+    let sql_refused = |what: &str, sql: String| {
+        assert_eq!(db.scalar(&sql), Err(engram_core::pg::PgFail::Reject("memory_owner_only".into())), "{what}");
+    };
+    let place = |auth: &str, name: &str, sub: &str| {
+        let out = ok(call(auth, "/project", json!({"name": name, "source_key": name, "subkind": sub})));
+        out["project"]["id"].as_i64().unwrap_or_else(|| out["id"].as_i64().unwrap())
+    };
+    let tie = |auth: &str, from: i64, to: i64, kind: &str| call(auth, "/link", json!({"from": from, "to": to, "kind": kind}));
+    let link_of = |from: i64, to: i64, kind: &str| {
+        db.scalar(&format!("select id from core.links where from_id = {from} and to_id = {to} and kind = '{kind}'"))
+            .unwrap()
+            .parse::<i64>()
+            .unwrap()
+    };
+    let untie = |auth: &str, from: i64, to: i64, kind: &str| call(auth, "/link/remove", json!({"id": link_of(from, to, kind)}));
+    let (home, open, shut, shut_kid) = (
+        place(&owner, "집", "area"),
+        place(&owner, "열린 곳", "area"),
+        place(&owner, "숨은 곳", "area"),
+        place(&owner, "숨은 작은", "area"),
+    );
+    let (plain_p, secret_p, kid_p) = (
+        place(&owner, "보통 프로젝트", "project"),
+        place(&owner, "비밀 프로젝트", "project"),
+        place(&owner, "작은 쪽 프로젝트", "project"),
+    );
+    ok(tie(&owner, shut_kid, shut, "parent"));
+    ok(tie(&owner, secret_p, shut, "area"));
+    ok(put(&owner, shut, json!({"tags": ["민감"]})));
+    let mut n = 0;
+    let mut keep = |auth: &str, title: &str, extra: Value| {
+        n += 1;
+        let mut body = json!({"source_key": format!("k{n}"), "kind": "결정", "title": title});
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        ok(call(auth, "/remember", body))["items"][0]["id"].as_i64().unwrap()
+    };
+    let b = keep(&owner, "집 기억 B", json!({"areas": ["집"]}));
+    let d = keep(&owner, "공통 기억 D", json!({}));
+    let f = keep(&owner, "보통 프로젝트 기억 F", json!({"project": "보통 프로젝트"}));
+    let g = keep(&owner, "숨은 작은 영역 기억 G", json!({"areas": ["숨은 작은"]}));
+    let h = keep(&owner, "비밀 프로젝트 기억 H", json!({"project": "비밀 프로젝트"}));
+    let ids = |auth: &str| {
+        let (st, out) = api.call("GET", "/brief", None, &[("Authorization", auth)]);
+        assert_eq!(st, 200, "{out}");
+        let mut v: Vec<i64> =
+            out["memories"].as_object().unwrap().values().flat_map(|r| r.as_array().unwrap()).map(|m| m["id"].as_i64().unwrap()).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(ids(&remote), vec![b, d, f]);
+
+    // V1 기억의 프로젝트를 가린 영역에 걸기, 큰 영역이 가려진 작은 영역에 걸기. V2 영역의 큰 영역을 가린 영역으로
+    refused("V1", tie(&bot, plain_p, shut, "area"));
+    refused("V1 작은 영역", tie(&bot, kid_p, shut_kid, "area"));
+    refused("V2", tie(&bot, home, shut, "parent"));
+    // V3 가린 큰 영역 밑 작은 영역의 parent 떼기, V4 가린 영역에 걸린 프로젝트의 area 떼기
+    refused("V3", untie(&bot, shut_kid, shut, "parent"));
+    refused("V4", untie(&bot, secret_p, shut, "area"));
+    // API 밖 SQL 도 같다
+    for (from, kind) in [(plain_p, "area"), (home, "parent")] {
+        sql_refused(
+            kind,
+            format!(
+                "insert into core.links (from_id, to_id, kind, created_by, occurred_at) values ({from}, {shut}, '{kind}', 'mybot', now())"
+            ),
+        );
+    }
+    sql_refused("V3 SQL", format!("delete from core.links where id = {}", link_of(shut_kid, shut, "parent")));
+    assert_eq!(ids(&remote), vec![b, d, f]);
+
+    // 넓게 막지 않는다: 가려지지 않은 영역에는 봇도 프로젝트·영역을 걸고 떼고, 할 일·노트는 가린 영역에 넣고 뺀다
+    ok(tie(&bot, plain_p, home, "area"));
+    ok(untie(&bot, plain_p, home, "area"));
+    ok(tie(&bot, home, open, "parent"));
+    ok(untie(&bot, home, open, "parent"));
+    let bot_p = place(&bot, "봇 프로젝트", "project");
+    ok(tie(&bot, bot_p, open, "area"));
+    let item = json!({"kind": "task", "title": "가린 곳 할 일", "areas": ["숨은 곳"]});
+    let task = ok(call(&bot, "/capture", json!({"source_key": "t1", "said_by": "user", "text": "x", "items": [item]})))["items"][0]["id"]
+        .as_i64()
+        .unwrap();
+    ok(untie(&bot, task, shut, "area"));
+    ok(tie(&bot, task, shut, "area"));
+    assert_eq!(ids(&remote), vec![b, d, f]);
+
+    // 주인은 걸고 뗀다. 그러면 그대로 가려지고 나온다
+    ok(tie(&owner, plain_p, shut, "area"));
+    ok(tie(&owner, home, shut, "parent"));
+    assert_eq!(ids(&remote), vec![d]);
+    ok(untie(&owner, shut_kid, shut, "parent"));
+    ok(untie(&owner, secret_p, shut, "area"));
+    assert_eq!(ids(&remote), vec![d, g, h]);
+
+    // V5 남의 제안에서 확인된 기억으로 supersedes 를 걸지 못한다. 만든 봇과 주인은 건다
+    let q = keep(&other, "다른 봇의 제안", json!({}));
+    refused("V5", tie(&bot, q, d, "supersedes"));
+    sql_refused(
+        "V5 SQL",
+        format!("insert into core.links (from_id, to_id, kind, created_by, occurred_at) values ({q}, {d}, 'supersedes', 'mybot', now())"),
+    );
+    ok(put(&owner, q, json!({"tags": ["지식"]})));
+    assert!(ids(&bot).contains(&d), "남의 제안이 수락돼도 d 는 그대로 실린다");
+    let mine = keep(&bot, "내 제안", json!({}));
+    ok(tie(&bot, mine, d, "supersedes"));
+    ok(untie(&bot, mine, d, "supersedes"));
+    let q2 = keep(&other, "다른 봇의 제안 2", json!({}));
+    ok(tie(&owner, q2, d, "supersedes"));
+
+    // V6 제안의 고정은 주인만 켠다(PUT, 접수). 끄기와 다른 칸은 봇도 된다
+    let pin = |on: bool| json!({"props": {"종류": "결정", "고정": on}});
+    refused("V6 PUT", put(&bot, mine, pin(true)));
+    let pinned = json!({"kind": "note", "type": "기억", "title": "접수로 고정", "tags": ["지식"], "props": {"종류": "결정", "고정": true}});
+    refused("V6 접수", call(&bot, "/capture", json!({"source_key": "pin", "said_by": "bot", "text": "x", "items": [pinned]})));
+    sql_refused("V6 SQL", format!("update core.items set props = props || '{{\"고정\": true}}' where id = {mine}"));
+    ok(put(&bot, mine, json!({"props": {"종류": "선호"}})));
+    ok(put(&owner, mine, json!({"props": {"종류": "결정", "고정": true}})));
+    ok(put(&bot, mine, json!({"title": "내 제안 고침"})));
+    ok(put(&bot, mine, pin(false)));
+    refused("V6 다시 켜기", put(&bot, mine, pin(true)));
+    assert_eq!(db.scalar("select count(*) from core.items where type = '기억' and props -> '고정' = 'true'").unwrap(), "0");
+}
+
 /// 주인 아닌 이름표 하나는 확인 안 된 제안을 50개까지 쥔다. 51번째는 409 too_many_proposals.
 /// 같은 source_key 다시 보내기, 다른 봇, 주인 토큰은 막히지 않고, 주인이 하나 확인하면 자리가 난다.
 #[test]
