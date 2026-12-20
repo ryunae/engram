@@ -132,7 +132,7 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
     let rare = |t: &&Value| int_get(t, "n", 0).is_ok_and(|n| n < 2);
     let (top, rest) = tags.split_at(tags.len().min(TREE_TAGS));
     // 도구 줄: 태그 정리 화면(합치기·이름 바꾸기)으로 가는 링크. 좁히기 칸과 이름순 단추는 edit.js 가 이 줄에 단다
-    let mut tag_rows = r#"<li class="tgb"><a href="/tags" title="태그 합치기·이름 바꾸기">정리</a></li>"#.to_owned();
+    let mut tag_rows = r#"<li class="tgb"><a href="/tags" title="태그 합치기, 이름 바꾸기">정리</a></li>"#.to_owned();
     tag_rows += &top.iter().map(|t| tag_li(t, "tgr")).collect::<R<String>>()?;
     // 한 번 쓴 태그: 줄은 그려 두되 숨긴다(page.css 의 `li.tg1`). 좁히기 칸에 글자를 치면 이 줄들도 걸린다. 지금 목록의 태그면 보인다
     tag_rows += &rest.iter().filter(rare).map(|t| tag_li(t, "tgr tg1")).collect::<R<String>>()?;
@@ -386,7 +386,7 @@ mod tests {
         let (rare, more) = (html.find(r#"<li class="tgr tg1"><a class="tl" href="/notes?tag=t25">"#), html.find(r#"data-k="tags-more""#));
         assert!(rare.is_some() && rare < more && html.matches("tg1").count() == 5, "{html}");
         // 도구 줄: 태그 정리 화면으로 가는 링크가 가지의 첫 줄이다(좁히기 칸과 이름순 단추는 스크립트가 단다)
-        assert!(html.contains(r#"<ul><li class="tgb"><a href="/tags" title="태그 합치기·이름 바꾸기">정리</a></li><li class="tgr"><a class="tl" href="/notes?tag=t0">"#), "{html}");
+        assert!(html.contains(r#"<ul><li class="tgb"><a href="/tags" title="태그 합치기, 이름 바꾸기">정리</a></li><li class="tgr"><a class="tl" href="/notes?tag=t0">"#), "{html}");
         assert!(!html.contains("<button") && !html.contains("<input"), "{html}");
         // 오늘 노트가 없으면 일간 화면으로 보낸다
         assert!(html.contains(r##"<li><a class="tl" href="/"><svg class="i" aria-hidden="true"><use href="#i-calendar"/></svg><span class="tn">오늘</span></a></li>"##), "{html}");
