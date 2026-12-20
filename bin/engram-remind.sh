@@ -1,7 +1,7 @@
 #!/bin/bash
 # engram-remind.sh - 오늘 마감인 할 일과 곧 시작하는 일정을 맥 알림으로 띄운다.
 # 감시(pg-watchdog.sh)가 Postgres 가 답할 때 1분마다 부른다. 따로 launchd 잡을 두지 않는다. 끄려면 감시 plist 에 ENGRAM_REMIND=0.
-# 읽기: engram-cli today --json 한 번(오늘의 열린 할 일 open, 일정 events). 쓰기는 없다.
+# 읽기: engram-cli today --only open,events --json 한 번(오늘의 열린 할 일 open, 일정 events 만. 변경 기록·저널은 받지 않는다). 쓰기는 없다.
 # 규칙:
 #   곧 시작: 오늘 것이고 시작 시각(starts_at)이 있으면 그 REMIND_LEAD(10)분 전부터 시작 뒤 REMIND_LEAD 분까지 사이에 한 번
 #            (맥이 자다가 조금 늦게 깨도 놓치지 않게 시작 뒤에도 본다).
@@ -38,7 +38,7 @@ notify() {
 }
 
 now="${REMIND_NOW:-$(date +%H:%M)}"
-json=$("$CLI" today --json 2>/dev/null); rc=$?
+json=$("$CLI" today --only open,events --json 2>/dev/null); rc=$?
 case "$rc" in 0) ;; 5|6) exit 0 ;; *) fail "today 읽기 실패(engram-cli rc=$rc)" ;; esac
 day=$(printf '%s' "$json" | /usr/bin/jq -r '.date // empty' 2>/dev/null) && [ -n "$day" ] || fail "today 답에 날짜가 없음"
 

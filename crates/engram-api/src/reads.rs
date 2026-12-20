@@ -56,6 +56,9 @@ fn take_list(view: &mut D, k: &str) -> R<Vec<Value>> {
     }
 }
 
+/// `today`·`day` 의 `only=` 로 고를 수 있는 칸.
+const ONLY_KEYS: [&str; 5] = ["open", "events", "done", "notes", "tasks"];
+
 /// 할 일 번호와 저널 칸은 여기서 한 번만 정한다. 봇의 "2번 끝"이 화면의 2번과 같은 항목이어야 한다.
 fn numbered_with_journal(view: &mut D) -> R<()> {
     let (mut done, open) = (take_list(view, "done")?, take_list(view, "open")?);
@@ -675,20 +678,37 @@ impl App {
         Ok(())
     }
 
-    async fn numbered(&self, sql: &str) -> R {
-        let mut view = into_dict(self.sj(sql).await?)?;
+    /// `only=open,events` 를 주면 답에 `date` 와 고른 칸만 남긴다(1분마다 읽는 알림용). 고른 칸의 줄은 전체 답과 같다.
+    /// 변경 기록과 저널은 고를 수 없고, 이때 변경 기록은 DB 에서도 한 줄만 만든다.
+    async fn numbered(&self, q: &Q, sql: impl FnOnce(i64) -> String) -> R {
+        let limit = need_limit(q, 200, 1000, "changes_limit")?;
+        let only = match first(q, "only") {
+            None => None,
+            Some(s) => {
+                let keys: Vec<&str> = s.split(',').collect();
+                if keys.iter().any(|k| !ONLY_KEYS.contains(k)) {
+                    return Err(bad(format!("only 는 {} 가운데 쉼표로", ONLY_KEYS.join(", "))));
+                }
+                Some(keys)
+            }
+        };
+        // ponytail: 끝낸 일·노트는 only 여도 DB 가 만든다(하루치라 작다). 그것까지 덜려면 core.day_view 가 칸 목록을 받게 한다
+        let mut view = into_dict(self.sj(&sql(if only.is_some() { 1 } else { limit })).await?)?;
         self.area_names(&mut view, ["open", "done"]).await?;
         numbered_with_journal(&mut view)?;
+        if let Some(keys) = only {
+            view.retain(|k, _| k == "date" || keys.contains(&k.as_str()));
+        }
         Ok(trim_view(Value::Dict(view)))
     }
 
     pub async fn today(&self, q: &Q) -> R {
-        self.numbered(&format!("select core.today({})", need_limit(q, 200, 1000, "changes_limit")?)).await
+        self.numbered(q, |n| format!("select core.today({n})")).await
     }
 
     pub async fn day(&self, q: &Q) -> R {
         let day = need_date(q, "date")?;
-        self.numbered(&format!("select core.day_view({}::date, {})", lit_str(day), need_limit(q, 200, 1000, "changes_limit")?)).await
+        self.numbered(q, |n| format!("select core.day_view({}::date, {n})", lit_str(day))).await
     }
 
     pub async fn period(&self, q: &Q) -> R {

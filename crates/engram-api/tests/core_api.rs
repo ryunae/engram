@@ -400,6 +400,19 @@ fn core_api() {
             && s2 == 400,
         format!("{s1} {s2} {} {nos:?}", t["changes_total"]),
     );
+    let (s3, lite) = api.get("/today?only=open,events");
+    let (s4, _) = api.get("/today?only=open,changes");
+    c.check_d(
+        "R8b only=open,events 는 날짜와 그 두 칸만, 줄은 전체 답과 같고 답은 더 작다. 고를 수 없는 칸은 400",
+        s3 == 200
+            && lite
+                .as_object()
+                .is_some_and(|o| o.keys().map(String::as_str).collect::<BTreeSet<_>>() == BTreeSet::from(["date", "events", "open"]))
+            && [&lite["date"], &lite["open"], &lite["events"]] == [&t["date"], &t["open"], &t["events"]]
+            && lite.to_string().len() < t.to_string().len()
+            && s4 == 400,
+        format!("{s3} {s4} {lite}"),
+    );
     let (st, d10) = api.get("/day?date=2026-03-10");
     let (s2, d11) = api.get("/day?date=2026-03-11");
     c.check_d(

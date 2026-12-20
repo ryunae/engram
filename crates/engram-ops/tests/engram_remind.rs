@@ -1,4 +1,4 @@
-//! 저장소 `bin/engram-remind.sh` 를 가짜 HOME·가짜 `engram-cli`(정해 둔 `today --json` 을 낸다)·가짜 알림 명령으로 돌린다.
+//! 저장소 `bin/engram-remind.sh` 를 가짜 HOME·가짜 `engram-cli`(`today --only open,events --json` 에만 정해 둔 답을 낸다)·가짜 알림 명령으로 돌린다.
 //! 곧 시작하는 것과 오늘 마감을 때맞춰 한 번씩만 알리는지, `민감` 글의 제목을 내지 않는지, 알릴 것이 없으면 파일을 안 건드리는지 본다.
 //! 실제 API·DB·화면 알림에는 닿지 않는다.
 
@@ -30,7 +30,10 @@ struct World {
 impl World {
     fn new() -> World {
         let home = Tmp::new("engram-remind-test");
-        put(&home.join("engram/current/engram-cli"), "#!/bin/sh\n[ \"$*\" = 'today --json' ] && cat \"$HOME/today.json\"\n");
+        put(
+            &home.join("engram/current/engram-cli"),
+            "#!/bin/sh\n[ \"$*\" = 'today --only open,events --json' ] && cat \"$HOME/today.json\"\n",
+        );
         put(&home.join("notify"), "#!/bin/sh\nprintf '%s|%s\\n' \"$1\" \"$2\" >> \"$HOME/notify.log\"\n");
         fs::write(home.join("today.json"), TODAY).unwrap();
         World { home }

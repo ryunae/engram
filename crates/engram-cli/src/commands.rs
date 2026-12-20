@@ -265,7 +265,10 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
     let apply = || Arg::flag("--apply").exact().help("없으면 미리 보기만 하고 아무것도 지우지 않는다");
     let id = || Arg::pos("id").conv(int);
     Some(match name {
-        "today" => ("오늘 할 일과 일정", vec![]),
+        "today" => (
+            "오늘 할 일과 일정",
+            vec![Arg::opt("--only").help("JSON 으로 날짜와 고른 칸만 낸다. open,events,done,notes,tasks 가운데 쉼표로(예: open,events)")],
+        ),
         "set" => ("항목 바꾸기", set_args(&SET_FIELDS)),
         "capture" => ("말 남기기(JSON 을 표준 입력이나 --file 로)", vec![Arg::opt("--file")]),
         "remember" => (
@@ -983,7 +986,7 @@ fn label_capture(raw: Vec<u8>) -> Vec<u8> {
 pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
     let one = |key: &str, q: &str| urlencode(&[(key.to_owned(), value_of(a, q))]);
     Ok(match name {
-        "today" => get("/today"),
+        "today" => get(if a.on("only") { format!("/today?{}", one("only", "only")) } else { "/today".to_owned() }),
         "set" => set_request(a, false)?,
         "project set" => set_request(a, true)?,
         "capture" => {

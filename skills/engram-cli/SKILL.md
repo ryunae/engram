@@ -18,7 +18,7 @@ Codex 샌드박스는 127.0.0.1을 막아서 이 명령이 종료 코드 5로 �
 
 읽기 명령은 아래와 같다.
 
-- `today`, `day <YYYY-MM-DD>`, `journal [YYYY-MM-DD]`, `triage [--limit N]`.
+- `today`, `day <YYYY-MM-DD>`, `journal [YYYY-MM-DD]`, `triage [--limit N]`. 스크립트가 자주 읽을 때는 `today --only open,events`(날짜와 그 칸만 JSON).
 - `agenda <from> [--to <to>]`: 날짜 범위(`YYYY-MM-DD`, 31일까지)의 일정과 그 사이가 날짜인 할 일. `--to`가 없으면 하루다. 줄 끝의 `#숫자`가 항목 id다.
 - `todos`: 안 끝난 할 일 전부(밀린 것, 날짜 없는 것 포함). 작업판 일은 없다. 500개를 넘으면 첫 줄이 알린다.
 - `items [--kind note|log] [--tag T]… [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--by <이름표>] [--limit N]`: 노트(기본)나 작업일지 목록(`GET /items`). 기간은 그날 기준이고 양 끝을 넣는다. `--by` 는 그 항목을 남긴 이름표다. 줄 끝에 남긴 이름표와 항목 id 가 있다.
