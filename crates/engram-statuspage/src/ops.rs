@@ -39,6 +39,8 @@ const FIND_MIN_N: i64 = 10;
 const FIND_RISE: i64 = 2;
 
 /// `ops.find_days` 답(최근 날이 앞)으로 본 찾기 느려짐. 앞 날 중 찾기가 FIND_MIN_N 건 넘는 날이 없으면 견줄 것이 없어 안 띄운다.
+/// 답에는 찾기가 있던 날만 있다. 맨 앞 줄이 오늘(`today`)이 아니면 지난 날의 수라 안 띄운다.
+/// `today` 가 없는 답(함수를 아직 다시 쓰지 않은 DB)은 맨 앞 줄을 그대로 본다.
 pub fn find_alarm(d: &Value) -> Option<String> {
     let rows = get(d, "rows").ok()?;
     let Value::List(rows) = rows else { return None };
@@ -48,12 +50,18 @@ pub fn find_alarm(d: &Value) -> Option<String> {
     };
     let busy = |r: &&Value| num(r, "n").is_some_and(|n| n >= FIND_MIN_N);
     let (last, before) = rows.split_first()?;
+    if let Ok(Value::Str(today)) = get(d, "today")
+        && !matches!(get(last, "day"), Ok(Value::Str(day)) if day == today)
+    {
+        return None;
+    }
     if !busy(&last) {
         return None;
     }
     let mut base: Vec<i64> = before.iter().filter(busy).filter_map(|r| num(r, "p95")).collect();
     base.sort_unstable();
-    let mid = *base.get(base.len() / 2)?;
+    // 견줄 날이 짝수면 가운데 둘 중 빠른 쪽이다. 느렸던 날 하나가 다음 날의 「평소」가 되면 같은 느림이 이어져도 띠가 꺼진다(D-8393)
+    let mid = *base.get(base.len().checked_sub(1)? / 2)?;
     let p95 = num(last, "p95")?;
     (mid > 0 && p95 > mid * FIND_RISE).then(|| format!("찾기가 느려짐(p95 {p95}ms, 평소 {mid}ms)"))
 }
@@ -588,8 +596,22 @@ mod tests {
         let d = |rows: Vec<engram_testkit::Value>| json::loads(&json!({"days": 8, "rows": rows}).to_string()).unwrap();
         assert_eq!(
             find_alarm(&d(vec![day(40, 2500), day(30, 1000), day(30, 1200), day(5, 9000)])).as_deref(),
-            Some("찾기가 느려짐(p95 2500ms, 평소 1200ms)")
+            Some("찾기가 느려짐(p95 2500ms, 평소 1000ms)"),
+            "견줄 날이 둘이면 빠른 쪽이 평소다"
         );
+        assert_eq!(
+            find_alarm(&d(vec![day(40, 12000), day(10, 11860), day(145, 2299)])).as_deref(),
+            Some("찾기가 느려짐(p95 12000ms, 평소 2299ms)"),
+            "어제가 느렸어도 평소가 되지 않아, 같은 느림이 이어지면 계속 띄운다"
+        );
+        assert_eq!(
+            find_alarm(&d(vec![day(40, 2500), day(30, 1000), day(30, 1100), day(30, 1200)])).as_deref(),
+            Some("찾기가 느려짐(p95 2500ms, 평소 1100ms)")
+        );
+        let on =
+            |today: &str| json::loads(&json!({"days": 8, "today": today, "rows": [day(40, 9000), day(30, 1200)]}).to_string()).unwrap();
+        assert!(find_alarm(&on("d")).is_some(), "맨 앞 줄이 오늘이면 띄운다");
+        assert_eq!(find_alarm(&on("d+1")), None, "오늘 찾기가 없으면 지난 날의 수로 띄우지 않는다");
         assert_eq!(find_alarm(&d(vec![day(40, 2300), day(30, 1200)])), None, "두 배가 안 되면 안 띄운다");
         assert_eq!(find_alarm(&d(vec![day(3, 9000), day(30, 1200)])), None, "찾기가 적은 날은 안 띄운다");
         assert_eq!(find_alarm(&d(vec![day(40, 9000), day(2, 100)])), None, "견줄 날이 없으면 안 띄운다");
