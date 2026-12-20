@@ -73,7 +73,7 @@ fn board_test_board_tiles_and_pills() {
     let week = w.main(&format!("/?view=week&at={AT}"));
     in_order(&week, &[r#"<span class="sub">할 일</span>"#, r#"<span class="sub">일정</span>"#, r#"<span class="sub">분류</span>"#]); // 프로젝트 칸은 넷을 아우르는 「분류」다(2026-11-09)
     hasnt(&week, r#"href="/status">시스템"#);
-    has(&week, format!(r#"<a class="pill warn" href="/notes?tag={TRIAGE}">확인 필요 1</a>"#));
+    has(&week, format!(r#"<a class="pill warn" href="/notes?tag={TRIAGE}&amp;who=all">확인 필요 1</a>"#));
     has(&week, r#"<a href="/status">상태 <span class="ok">정상</span></a></p>"#);
     has(&main, r#"<p class="f">백업 10/27 21:00 | 복원 점검 10/27 03:00 통과"#);
     has(&main, r#"<a href="/status">상태 <span class="ok">정상</span></a></p>"#);
@@ -652,6 +652,8 @@ fn outside(body: &str) -> String {
     // 아래 탭의 「찾기」(빠른 열기). 읽기만 하는 화면에서도 여는 단추다
     s = cut_all(&s, r#"<button type="button" class="gobtn""#, "</button>");
     s = cut_all(&s, r#"<div class="qseg""#, "</div>");
+    // 노트 목록의 거르기 칸(GET). 읽기만 하는 화면에서도 거른다
+    s = cut_all(&s, r#"<form class="nfilf fields" method="get""#, "</form>");
     s = cut_bulk(&s);
     for cls in ["log", "note", "evadd", "many", "pnew", "pedit"] {
         s = cut_all(&s, &format!(r#"<form class="{cls} fields""#), "</form>");
@@ -1049,6 +1051,92 @@ fn notes_test_notes_page_sorts_and_shows_what_it_sorted_by() {
     }
 }
 
+/// 쓴 사람과 거르기(2026-12-20, 노트 0-2): 기본은 내 글(`by=<소유자>`), 「봇 글」 은 `not_by`, 「전체」 는 거르지 않는다.
+/// 거르기(영역·프로젝트·틀·기간)는 API 에 그대로 넘기고, 태그·정렬·찾기·더 보기 링크가 들고 다닌다. 모양이 틀린 값은 버린다.
+#[test]
+fn notes_test_notes_page_narrows_by_who_area_project_type_and_days() {
+    let one = || with(&notes(), json!({"total": 120, "tags": [{"tag": "메모", "n": 60}], "items": first_note()}));
+    let narrowed = "/items?kind=note&tag=%EB%A9%94%EB%AA%A8&q=%EC%9E%8E&sort=title&not_by=user&area=21&project=1&type=%EC%96%91%EC%8B%9D&from=2026-12-01&to=2026-12-10&limit=100";
+    let api = board()
+        .set("/items?kind=note&by=user&limit=50", one())
+        .set("/items?kind=note&not_by=user&limit=50", one())
+        .set(narrowed, one())
+        .set("/items?kind=note&by=user&project=999&limit=50", no_notes())
+        .set("/projects?subkind=area", json!([sub(20, "큰 영역", "area"), with(&sub(21, "작은 영역", "area"), json!({"parent_id": 20}))]))
+        .set(
+            "/types",
+            json!([{"name": "양식", "kind": "note"}, {"name": "원고 글", "kind": "note"}, {"name": "project", "kind": "project"}]),
+        );
+    let w = Web::with(api.clone(), opts_owner("user"));
+    let mine = w.main("/notes");
+    has(
+        &mine,
+        r#"<details class="nwho"><summary class="chip">쓴 사람: 내 글</summary><div class="nsorts"><a class="chip on" href="/notes">내 글</a><a class="chip" href="/notes?who=bot">봇 글</a><a class="chip" href="/notes?who=all">전체</a></div></details>"#,
+    );
+    has(
+        &mine,
+        r#"<details class="nfil" id="nfil"><summary class="chip">거르기</summary><form class="nfilf fields" method="get" action="/notes"><label>영역 <select name="area"><option value="">전체</option><option value="20">큰 영역</option><option value="21">큰 영역 &gt; 작은 영역</option></select></label>"#,
+    );
+    has(&mine, r#"<label>틀 <select name="type"><option value="">전체</option><option value="양식">양식</option></select></label>"#);
+    hasnt(&mine, "지우기</a>");
+    // 기본 화면만 끊긴 링크를 센다
+    assert!(w.seen().iter().any(|p| p == "/dangling?limit=100"), "{:?}", w.seen());
+    w.clear();
+    let bots = w.main("/notes?who=bot");
+    has(&bots, r#"<summary class="chip">쓴 사람: 봇 글</summary>"#);
+    has(&bots, r#"<a class="chip" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;who=bot">메모 60</a>"#);
+    has(&bots, r#"<a class="chip" data-sort="title" href="/notes?sort=title&amp;who=bot">제목순</a>"#);
+    has(&bots, r#"href="/notes?who=bot&amp;n=51">50개 더 보기"#);
+    has(&bots, r#"aria-label="노트 검색"><input type="hidden" name="who" value="bot"></form>"#);
+    has(w.main("/notes?who=all"), r#"<summary class="chip">쓴 사람: 전체</summary>"#);
+    let seen = w.seen();
+    assert!(
+        seen.iter().any(|p| p == "/items?kind=note&not_by=user&limit=50") && seen.iter().any(|p| p == "/items?kind=note&limit=50"),
+        "{seen:?}"
+    );
+    assert!(!seen.iter().any(|p| p.starts_with("/dangling")), "{seen:?}");
+    // 거르기는 API 에 그대로 가고(뒤집힌 기간은 바꿔서), 링크와 두 양식이 들고 다닌다
+    let page = w.main("/notes?tag=%EB%A9%94%EB%AA%A8&q=%EC%9E%8E&sort=title&who=bot&area=21&project=1&type=%EC%96%91%EC%8B%9D&from=2026-12-10&to=2026-12-01&n=100");
+    assert!(w.seen().iter().any(|p| p == narrowed), "{:?}", w.seen());
+    let look = "who=bot&amp;area=21&amp;project=1&amp;type=%EC%96%91%EC%8B%9D&amp;from=2026-12-01&amp;to=2026-12-10";
+    has(&page, format!(r#"<a class="chip on" href="/notes?q=%EC%9E%8E&amp;sort=title&amp;{look}">메모 60</a>"#));
+    has(&page, format!(r#"href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;q=%EC%9E%8E&amp;sort=title&amp;{look}&amp;n=51">50개 더 보기"#));
+    has(
+        &page,
+        r#"<a class="chip" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;q=%EC%9E%8E&amp;sort=title&amp;area=21&amp;project=1&amp;type=%EC%96%91%EC%8B%9D&amp;from=2026-12-01&amp;to=2026-12-10">내 글</a>"#,
+    );
+    has(
+        &page,
+        r#"<summary class="chip">거르기 5</summary><form class="nfilf fields" method="get" action="/notes"><input type="hidden" name="tag" value="메모"><input type="hidden" name="q" value="잎"><input type="hidden" name="who" value="bot"><label>영역 "#,
+    );
+    for picked in [
+        r#"<option value="21" selected>큰 영역 &gt; 작은 영역</option>"#,
+        r#"<option value="1" selected>engram</option>"#,
+        r#"<option value="양식" selected>양식</option>"#,
+        r#"name="from" value="2026-12-01""#,
+        r#"name="to" value="2026-12-10""#,
+        r#"<a class="chip" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;q=%EC%9E%8E&amp;sort=title&amp;who=bot">지우기</a>"#,
+        r#"<input type="hidden" name="tag" value="메모"><input type="hidden" name="who" value="bot"><input type="hidden" name="area" value="21">"#,
+    ] {
+        has(&page, picked);
+    }
+    // 모양이 틀린 값은 버린다. 고를 것에 없는 값(끝난 프로젝트)은 그대로 한 줄 더해 골라 둔다
+    w.clear();
+    let odd = w.main("/notes?who=zzz&area=abc&project=1x&type=&from=2026-13-01&to=x");
+    has(&odd, r#"<summary class="chip">쓴 사람: 내 글</summary>"#);
+    has(&odd, r#"<summary class="chip">거르기</summary>"#);
+    assert!(w.seen().iter().any(|p| p == "/items?kind=note&by=user&limit=50"), "{:?}", w.seen());
+    let gone = w.main("/notes?project=999");
+    has(&gone, r#"<option value="999" selected>999</option>"#);
+    has(&gone, "일치하는 노트가 없어요");
+    // 소유자 이름표가 없는 설정은 가를 수 없다: 쓴 사람 칩이 없고 거르지 않는다
+    let w = Web::start(api);
+    let any = w.main("/notes?who=bot");
+    hasnt(&any, "쓴 사람");
+    has(&any, r#"<summary class="chip">거르기</summary>"#);
+    assert!(w.seen().iter().any(|p| p == "/items?kind=note&limit=50"), "{:?}", w.seen());
+}
+
 #[test]
 fn notes_test_notes_page_picks_several_tags() {
     let tags = json!([{"tag": "tag0", "n": 9}, {"tag": "tag1", "n": 5}, {"tag": "tag2", "n": 3}]);
@@ -1287,7 +1375,7 @@ fn notes_test_triage_pill() {
     assert_eq!(main.matches("확인 필요").count(), 1);
     has(
         between(&main, r#"<p class="fold attn" aria-label="확인할 것">"#, "</p>").unwrap(),
-        format!(r#"<a class="pill warn" href="/notes?tag={TRIAGE}">확인 필요 2</a>"#),
+        format!(r#"<a class="pill warn" href="/notes?tag={TRIAGE}&amp;who=all">확인 필요 2</a>"#),
     );
     let (w, empty) = board_at(board().set("/triage?limit=20", json!([])), Opts::default());
     hasnt(&empty, "확인 필요");
@@ -2054,7 +2142,8 @@ fn said_by_test_item_and_journal_show_who() {
     has(w.main("/item/43"), r#"<details class="props"><summary><span class="m">10월 27일 화요일 | mybot</span>"#);
     // 노트 목록은 올해가 아닌 날짜에 연도를 붙인다. 해가 바뀌어도 같은 글이 나오게 시계를 그해에 둔다
     w.clock(Some("2026-12-20T09:00:00+09:00"));
-    let notes = w.main("/notes");
+    // 기본 목록은 내 글만이라(2026-12-20) 봇이 넣은 줄은 「전체」 에서 본다
+    let notes = w.main("/notes?who=all");
     in_order(
         &notes,
         &[
@@ -2257,7 +2346,7 @@ fn views_test_dashboard_title_and_nav() {
     has(
         &week,
         format!(
-            r#"<div class="head">{}<h1>10/26 월 ~ 11/1 일</h1>{}<a class="pill warn" href="/notes?tag={TRIAGE}">확인 필요 1</a></div>"#,
+            r#"<div class="head">{}<h1>10/26 월 ~ 11/1 일</h1>{}<a class="pill warn" href="/notes?tag={TRIAGE}&amp;who=all">확인 필요 1</a></div>"#,
             arr("/?view=week&amp;at=2026-10-19", "< 지난 주"),
             arr("/?view=week&amp;at=2026-11-02", "다음 주 >")
         ),
@@ -2572,7 +2661,7 @@ fn views_test_period_arrows() {
         has(
             &body,
             format!(
-                r#"<div class="head">{}<h1>{label}</h1>{}{today}<a class="pill warn" href="/notes?tag={TRIAGE}">확인 필요 1</a></div>"#,
+                r#"<div class="head">{}<h1>{label}</h1>{}{today}<a class="pill warn" href="/notes?tag={TRIAGE}&amp;who=all">확인 필요 1</a></div>"#,
                 arr(back.0, back.1),
                 arr(fwd.0, fwd.1)
             ),

@@ -14,6 +14,9 @@ pub const SEARCH_MAX: usize = 1000;
 pub const SEARCH_KINDS: [(&str, &str); 3] = [("task", "할 일"), ("event", "일정"), ("note", "노트")];
 /// 노트 목록 정렬(쿼리 `sort`)과 화면에 적는 말. 맨 앞이 기본(남긴 때)이고 주소에 싣지 않는다.
 pub const NOTE_SORTS: [(&str, &str); 4] = [("made", "만든 순"), ("edited", "최근 고친 순"), ("title", "제목순"), ("links", "연결 많은 순")];
+/// 쓴 사람 고르기(쿼리 `who`)와 화면에 적는 말. 맨 앞이 기본(내 글: 남긴 이름표가 소유자)이고 주소에 싣지 않는다.
+/// `bot` 은 소유자가 아닌 이름표 전부, `all` 은 거르지 않는다.
+pub const NOTE_WHO: [(&str, &str); 3] = [("", "내 글"), ("bot", "봇 글"), ("all", "전체")];
 const NOTE_TOP_TAGS: usize = 12; // 위에 펼칠 태그 수
 const NOTE_MORE_MIN: i128 = 5; // 접은 쪽에 넣을 최소 사용 횟수
 const TAG_WORK: [(&str, &str); 4] = [("merge", "합치기"), ("rename", "이름 바꾸기"), ("delete", "지우기"), ("add", "선택해서 추가")];
@@ -25,6 +28,11 @@ pub fn notes_href(tags: &[&str], q: Option<&str>) -> String {
     }
     let qs = engram_core::py::urlencode(&pairs);
     if qs.is_empty() { "/notes".to_owned() } else { format!("/notes?{qs}") }
+}
+
+/// 「확인 필요 N」 이 가는 곳. 확인 필요 노트는 봇이 남긴 것이 많아, 기본(내 글)이 아니라 쓴 사람 전체로 연다(센 수와 목록이 맞게).
+pub(super) fn triage_href() -> String {
+    notes_href(&[TRIAGE_TAG], None) + "&who=all"
 }
 
 pub(super) fn found_li(it: &Value, owner: &Value) -> R<String> {
@@ -73,7 +81,7 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     }
     let has = |t: &str| tags.iter().any(|x| x == t);
     let filtered = !tags.is_empty() || q.is_some_and(|q| !q.is_empty());
-    // 정렬(기본이 아닐 때만)과 오늘은 화면이 `data` 에 실어 준다. 고른 정렬은 거르는 링크마다 따라간다
+    // 정렬(기본이 아닐 때만), 오늘, 거르기(`look`)는 화면이 `data` 에 실어 준다. 고른 정렬과 거르기는 링크마다 따라간다
     let sort = match get(data, "sort")? {
         Value::Str(s) => NOTE_SORTS[1..].iter().find(|(k, _)| k == s).map(|(k, _)| *k),
         _ => None,
@@ -82,13 +90,23 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
         Value::Str(d) => d.get(..4),
         _ => None,
     };
-    let href = |tags: &[&str], sort: Option<&str>| {
-        let h = notes_href(tags, q);
-        match sort {
-            Some(s) => format!("{h}{}sort={s}", if h.contains('?') { '&' } else { '?' }),
-            None => h,
-        }
+    // `look`: 주소에 실린 쓴 사람(`who`)과 거르기(`area`·`project`·`type`·`from`·`to`). 화면이 모양을 본 값만 싣는다
+    let look: Vec<(&str, &str)> = match get(data, "look")? {
+        Value::Dict(d) => d.iter().map(|(k, v)| Ok((k.as_str(), s_of(v)?))).collect::<R<_>>()?,
+        _ => Vec::new(),
     };
+    let who = look.iter().find(|(k, _)| *k == "who").map_or("", |(_, v)| *v);
+    let narrow: Vec<(&str, &str)> = look.iter().copied().filter(|(k, _)| *k != "who").collect();
+    let url = |tags: &[&str], sort: Option<&str>, look: &[(&str, &str)], n: Option<&str>| {
+        let mut pairs: Vec<(&str, &str)> = tags.iter().map(|t| ("tag", *t)).collect();
+        pairs.extend(q.filter(|q| !q.is_empty()).map(|q| ("q", q)));
+        pairs.extend(sort.map(|s| ("sort", s)));
+        pairs.extend(look);
+        pairs.extend(n.map(|n| ("n", n)));
+        let qs = engram_core::py::urlencode(&pairs);
+        if qs.is_empty() { "/notes".to_owned() } else { format!("/notes?{qs}") }
+    };
+    let href = |tags: &[&str], sort: Option<&str>| url(tags, sort, &look, None);
     let chip = |t: &str, label: &str| {
         if t.is_empty() {
             return format!(
@@ -134,7 +152,8 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
             more.len()
         )
     };
-    let hidden: String = tags.iter().map(|t| format!(r#"<input type="hidden" name="tag" value="{}">"#, e(t))).collect();
+    let keep = |k: &str, v: &str| format!(r#"<input type="hidden" name="{k}" value="{}">"#, e(v));
+    let hidden: String = tags.iter().map(|t| keep("tag", t)).collect();
     // 정렬 고르기. 고른 것은 기기에 남는다(edit.js 가 data-sort 를 적어 둔다). 새로 찾으면 정렬을 싣지 않아 잘 맞는 순서로 시작한다
     let all_tags: Vec<&str> = tags.iter().map(String::as_str).collect();
     let searching = q.is_some_and(|q| !q.is_empty());
@@ -157,30 +176,106 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
         r#"<details class="nsort"><summary class="chip">정렬: {}</summary><div class="nsorts">{sorts}</div></details>"#,
         label(at_sort)
     );
+    // 쓴 사람 고르기. 소유자 이름표를 모르면(설정에 없음) 가를 수 없어 그리지 않는다
+    let whose = if truthy(owner) {
+        let at_who = NOTE_WHO.iter().position(|(k, _)| *k == who).unwrap_or(0);
+        let chips: String = NOTE_WHO
+            .iter()
+            .enumerate()
+            .map(|(i, (k, word))| {
+                let look: Vec<(&str, &str)> = (i > 0).then_some(("who", *k)).into_iter().chain(narrow.iter().copied()).collect();
+                format!(
+                    r#"<a class="chip{}" href="{}">{word}</a>"#,
+                    if i == at_who { " on" } else { "" },
+                    e(&url(&all_tags, sort, &look, None))
+                )
+            })
+            .collect();
+        format!(
+            r#"<details class="nwho"><summary class="chip">쓴 사람: {}</summary><div class="nsorts">{chips}</div></details>"#,
+            NOTE_WHO[at_who].1
+        )
+    } else {
+        String::new()
+    };
+    // 찾기는 거르기를 들고 가고, 거르기 칸은 찾던 글자를 들고 간다. 둘 다 정렬은 싣지 않는다(기기에 남긴 정렬은 edit.js 가 다시 건다)
+    let kept: String = look.iter().map(|(k, v)| keep(k, v)).collect();
+    let mine: String = [("q", q.unwrap_or("")), ("who", who)].iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| keep(k, v)).collect();
+    let who_only: Vec<(&str, &str)> = look.iter().copied().filter(|(k, _)| *k == "who").collect();
+    let narrowing = filter_fold(data, &narrow, &format!("{hidden}{mine}"), &url(&all_tags, sort, &who_only, None))?;
     let form = format!(
-        r#"<form method="get" action="/notes"><input type="search" name="q" value="{}" maxlength="200" placeholder="노트 검색" aria-label="노트 검색">{hidden}</form>"#,
+        r#"<form method="get" action="/notes"><input type="search" name="q" value="{}" maxlength="200" placeholder="노트 검색" aria-label="노트 검색">{hidden}{kept}</form>"#,
         e(q.unwrap_or(""))
     );
     let rows = items(at(data, "items")?)?;
-    let cap = more_link(rows.len(), num(total)?, NOTES_MAX, |n| {
-        let mut pairs: Vec<(&str, String)> = tags.iter().map(|t| ("tag", t.clone())).collect();
-        pairs.extend(q.filter(|q| !q.is_empty()).map(|q| ("q", q.to_owned())));
-        pairs.extend(sort.map(|s| ("sort", s.to_owned())));
-        pairs.push(("n", n.to_string()));
-        let pairs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        format!("/notes?{}", engram_core::py::urlencode(&pairs))
-    });
-    let empty = if filtered { "일치하는 노트가 없어요" } else { "노트가 아직 없어요" };
+    let cap = more_link(rows.len(), num(total)?, NOTES_MAX, |n| url(&all_tags, sort, &look, Some(&n.to_string())));
+    let empty = if filtered || !look.is_empty() { "일치하는 노트가 없어요" } else { "노트가 아직 없어요" };
     let li = rows.iter().map(|it| note_li(it, owner, year)).collect::<R<Vec<_>>>()?;
     let body = bare("note", &log(&li, empty));
     let dangle = dangling_fold(data)?;
     Ok(page_head("노트", str_of(total))
         + &format!(
-            // 머리는 세 줄: 검색, 한 줄 쓰기, 거르는 줄(태그 한 줄 + 접힌 것은 칩). 「틀 관리」 는 노트의 틀(칸을 정해 둔 양식)을 만들고 고치는 화면
-            r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}{dangle}{view}<a class="chip" href="/memory">기억</a><a class="chip" href="/types">틀 관리</a></div></div>{body}{cap}</div>"#,
+            // 머리는 세 줄: 검색, 한 줄 쓰기, 거르는 줄(태그 한 줄 + 접힌 것은 칩: 정렬, 쓴 사람, 거르기). 「틀 관리」 는 노트의 틀(칸을 정해 둔 양식)을 만들고 고치는 화면
+            r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}{dangle}{view}{whose}{narrowing}<a class="chip" href="/memory">기억</a><a class="chip" href="/types">틀 관리</a></div></div>{body}{cap}</div>"#,
             note_line(tag_of(tags)),
             chips.concat()
         ))
+}
+
+/// 거르기 칸(2026-12-20, 노트 0-2): 영역·프로젝트·틀·기간. 고를 것(`homes`: 사는 곳 목록, `types`: 틀 목록)은 화면이 `data` 에 실어 준다.
+/// 못 읽은 목록은 그 칸만 빠진다. 주소에 실린 값이 목록에 없으면(끝난 프로젝트 등) 그 값 그대로 한 줄을 더해 골라 둔다.
+/// `now` 는 지금 건 거르기, `hidden` 은 같이 들고 갈 값(태그·찾던 글자·쓴 사람), `clear` 는 거르기만 뺀 주소다.
+fn filter_fold(data: &Value, now: &[(&str, &str)], hidden: &str, clear: &str) -> R<String> {
+    let at_now = |k: &str| now.iter().find(|(x, _)| *x == k).map_or("", |(_, v)| *v);
+    let select = |name: &str, label: &str, opts: &[(String, String)]| {
+        let on = at_now(name);
+        if opts.is_empty() && on.is_empty() {
+            return String::new();
+        }
+        let mut o = r#"<option value="">전체</option>"#.to_owned();
+        for (v, text) in opts {
+            o += &format!(r#"<option value="{}"{}>{}</option>"#, e(v), if v == on { " selected" } else { "" }, e(text));
+        }
+        if !on.is_empty() && !opts.iter().any(|(v, _)| v == on) {
+            o += &format!(r#"<option value="{0}" selected>{0}</option>"#, e(on));
+        }
+        format!(r#"<label>{label} <select name="{name}">{o}</select></label>"#)
+    };
+    let (mut areas, mut projects, mut types) = (Vec::new(), Vec::new(), Vec::new());
+    if let Value::List(homes) = get(data, "homes")? {
+        let name_of =
+            |id: &Value| homes.iter().find(|h| get(h, "id").is_ok_and(|x| same(x, id))).and_then(|h| get(h, "name").ok()).map(str_of);
+        for h in homes {
+            let (id, name) = (str_of(at(h, "id")?), str_of(at(h, "name")?));
+            if is(at(h, "subkind")?, "area") {
+                // 작은 영역은 「큰 > 작은」(화면은 키보드 글자만, keyboard_chars.rs)
+                let up = get(h, "parent_id")?;
+                let big = if truthy(up) { name_of(up) } else { None };
+                areas.push((id, big.map_or(name.clone(), |b| format!("{b} > {name}"))));
+            } else {
+                projects.push((id, name));
+            }
+        }
+    }
+    if let Value::List(rows) = get(data, "types")? {
+        for t in rows {
+            let name = s_of(at(t, "name")?)?;
+            // 원고 글은 노트 목록에 나오지 않는다(`core.note_list`)
+            if is(at(t, "kind")?, "note") && name != crate::edits::MS_TYPE {
+                types.push((name.to_owned(), name.to_owned()));
+            }
+        }
+    }
+    let n = if now.is_empty() { String::new() } else { format!(" {}", now.len()) };
+    let wipe = if now.is_empty() { String::new() } else { format!(r#"<a class="chip" href="{}">지우기</a>"#, e(clear)) };
+    Ok(format!(
+        r#"<details class="nfil" id="nfil"><summary class="chip">거르기{n}</summary><form class="nfilf fields" method="get" action="/notes">{hidden}{}{}{}<label>기간 <input type="date" name="from" value="{}" aria-label="기간 시작"></label><label>~ <input type="date" name="to" value="{}" aria-label="기간 끝"></label><button>거르기</button>{wipe}</form></details>"#,
+        select("area", "영역", &areas),
+        select("project", "프로젝트", &projects),
+        select("type", "틀", &types),
+        e(at_now("from")),
+        e(at_now("to"))
+    ))
 }
 
 /// 노트 본문의 `[[이름]]` 중 가리키는 곳이 없는 이름과, 노트는 있는데 절이 없는 `[[노트#절]]`.
