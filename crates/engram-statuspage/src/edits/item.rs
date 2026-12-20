@@ -403,7 +403,8 @@ pub(super) fn note(e: &Edit, owner: &str) -> R<Api> {
         ("tags", e.changes.get("tags").cloned().unwrap_or(Value::List(Vec::new()))),
     ];
     // 편집기(/notes/new)의 옆 칸이 고른 프로젝트와 날짜. 없으면 인박스, 오늘이다. 영역은 빠른 메모 칸의 @영역이다
-    for k in ["project_id", "day", "areas"] {
+    // 틀은 편집기 위 막대에서 고른 것(노트 0-6). 본문이 비었으면 API 가 그 틀의 본문 틀로 채운다
+    for k in ["project_id", "day", "areas", "type"] {
         if let Some(v) = e.changes.get(k) {
             item.push((k, v.clone()));
         }

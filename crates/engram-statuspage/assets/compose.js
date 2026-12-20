@@ -559,9 +559,21 @@ const ndraw=async f=>{const n=++nsn,h=await pvHtml(f.querySelector("textarea").v
 const nsplit=f=>{const on=WIDE.matches&&nsplitOn(),ta=f.querySelector("textarea"),v=f.querySelector(".pv"),b=f.querySelector(".pvb");if(!v)return;
  f.querySelector(".nsp").setAttribute("aria-pressed",String(nsplitOn()));if(on===f.classList.contains("split"))return;f.classList.toggle("split",on);
  ta.hidden=false;v.hidden=!on;if(b){b.textContent="미리보기";b.setAttribute("aria-pressed","false")}if(on)ndraw(f)};
+// 새 노트의 틀 고르기(2026-12-21, 노트 0-6). 위 막대의 select.ntype 에서 틀을 고르면 그 틀이 새 노트의 틀이 되고(edit.js 가 보낸다), 그 틀의 본문 틀(option 의 data-body)이 제목 줄 아래에 채워진다.
+// 제목 줄 아래에 쓴 글이 있으면 글은 건드리지 않는다. 앞서 채운 글 그대로면 쓴 글이 아니라서 새 틀의 글로 바꾸고, 「틀 없음」 이나 본문 틀이 없는 틀이면 걷는다.
+// 자리 표시는 DB(core.type_body)와 같은 순서로 바꾼다: {{date}} 는 정보 칸의 날짜, {{weekday}} 는 그날 요일, {{time}} 은 지금 시각, {{title}} 은 고를 때의 첫 줄이다.
+// 제목 없이 채운 글은 쓴 글이 아니다(ta.seed, 쓰던 글로 남지 않는다). 고른 틀은 이 기기에 적어 두고(ntype) 쓰던 글이 남아 있을 때만 되살린다. 남기면 edit.js 가 지운다
+const NTYPE="ntype",nbody=s=>s.selectedOptions[0]?.dataset.body||"";
+const ntpl=(f,body,title)=>{const d=f.querySelector("[name=day]")?.value||"",n=new Date,t=/^\d{4}-\d\d-\d\d$/.test(d)?new Date(d+"T00:00"):n;
+ return body.replaceAll("{{date}}",`${t.getFullYear()}-${z(t.getMonth()+1)}-${z(t.getDate())}`).replaceAll("{{weekday}}","일월화수목금토"[t.getDay()]).replaceAll("{{time}}",z(n.getHours())+":"+z(n.getMinutes())).replaceAll("{{title}}",()=>title).trim()};
+const ntype=s=>{const f=nedOf(s),ta=f.querySelector("textarea"),v=ta.value,i=v.indexOf("\n"),line=i<0?v:v.slice(0,i),title=line.trim(),rest=(i<0?"":v.slice(i+1)).trim(),was=ntpl(f,f.tb||"",title);
+ f.tb=nbody(s);try{if(s.value)localStorage.setItem(NTYPE,s.value);else localStorage.removeItem(NTYPE)}catch{}
+ const now=ntpl(f,f.tb,title);if(rest?rest!==was:!now)return;const bare=!title||v===ta.seed;
+ ta.value=now?line+"\n\n"+now+"\n":line;if(bare)ta.seed=ta.value;if(ta.hidden)f.querySelector(".pvb")?.click();ta.dispatchEvent(new Event("input",{bubbles:true}));
+ if(!coarse())ta.focus({preventScroll:true});ta.setSelectionRange(line.length,line.length);ta.scrollTop=0};
 document.addEventListener("focusin",e=>{const f=field(e.target)&&nedOf(e.target),t=f&&f.querySelector(".ntools");if(t&&e.target.bar&&e.target.bar.parentNode!==t)t.append(e.target.bar)});
 document.addEventListener("input",e=>{const f=nedOf(e.target);if(f&&e.target.matches("textarea")){nsync(f);nsaved(f);if(f.classList.contains("split")){clearTimeout(nsq);nsq=setTimeout(()=>ndraw(f),500)}}else if(f&&e.target.matches("[name=title]"))nsync(f)});
-document.addEventListener("change",e=>{if(e.target?.matches?.("form.ned .ntag"))ntag(e.target)});
+document.addEventListener("change",e=>{if(e.target?.matches?.("form.ned .ntag"))ntag(e.target);else if(e.target?.matches?.("form.ned select.ntype"))ntype(e.target)});
 document.addEventListener("click",e=>{const f=nedOf(e.target);if(!f)return;if(e.target.closest(".ninfo"))return ninfo(f);if(e.target.closest(".nfoc"))return nfoc(f);if(e.target.closest(".nsp")){try{localStorage.setItem(NSPLIT,nsplitOn()?"0":"1")}catch{}return nsplit(f)}if(e.target.closest(".nshut"))return ninfo(f,false);
  const b=e.target.closest(".ntoc button");if(b)njump(f,+b.dataset.n)});
 document.addEventListener("keydown",e=>{const any=typeof document.querySelector==="function"?document.querySelector("form.ned"):null,f=nedOf(e.target)||(e.target===document.body?any:null);if(!any||e.isComposing)return;
@@ -580,7 +592,8 @@ const clip=()=>{const p=new URLSearchParams(location.hash.slice(1));if(!["title"
 // 화면이 뜰 때와, 노트 화면이 편집기를 가운데 칸에 바꿔 끼웠을 때(engram:reloaded, 노트 4-2) 편집기마다 한 번 한다. 편집기가 빠졌으면 「글만 보기」 표시를 걷는다
 const ninit=()=>{const f=typeof document.querySelector==="function"&&document.querySelector("form.ned");if(!f)return void document.body?.classList?.remove("nfocus");if(f.ready)return;f.ready=1;
  if(document.querySelector("main>details.ntree~form.ned")){const b=document.createElement("button");b.type="button";b.className="nfoc";b.textContent="글만 보기";b.title="메뉴와 목록, 정보 칸 접기 (Cmd+\\)";f.querySelector(".ninfo").before(b)}
- nfocus(f);const ta=f.querySelector("textarea");
+ nfocus(f);const ta=f.querySelector("textarea"),ty=f.querySelector("select.ntype");
+ if(ty){let k="";try{k=localStorage.getItem("engram:draft:note:"+location.pathname)&&localStorage.getItem(NTYPE)||""}catch{}if(k&&[...ty.options].some(o=>o.value===k))ty.value=k;f.tb=nbody(ty)}
  ta.dispatchEvent(new Event("focusin",{bubbles:true}));nsync(f);
  const sp=document.createElement("button");sp.type="button";sp.className="nsp";sp.textContent="나란히";sp.setAttribute("aria-label","글과 미리보기 나란히");f.querySelector(".nfoc,.ninfo").before(sp);
  nsplit(f);f.addEventListener("submit",()=>setTimeout(()=>{f.classList.remove("split");nsplit(f)}));

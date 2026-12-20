@@ -857,6 +857,7 @@ struct Ned<'a> {
     area: String,
     back: String,
     title: String,
+    pick: String,
     said: String,
     send: &'a str,
     top: String,
@@ -870,15 +871,38 @@ struct Ned<'a> {
 /// 편집기(form.ned, 2026-12-15). 위 막대(뒤로, 제목, 저장 상태, 미리보기·그림·파일, 정보, 저장 단추), 화면 높이를 다 쓰는 글 칸,
 /// 옆 칸(태그·날짜·프로젝트·목차)이다. 글 칸 도우미와 옆 칸 움직임은 compose.js 가 붙이고, 저장은 edit.js 가 한다.
 fn ned_form(n: Ned<'_>) -> String {
-    let Ned { open, area, back, title, said, send, top, chips, names, day, options, bottom } = n;
+    let Ned { open, area, back, title, pick, said, send, top, chips, names, day, options, bottom } = n;
     format!(
-        r##"{open}{area}<div class="nbar"><a class="nback" href="{back}"><svg class="i" aria-hidden="true"><use href="#i-chevron-left"/></svg>노트</a><h1 class="nttl">{title}</h1><span class="nstate m" role="status"></span><span class="ntools"></span><button type="button" class="ninfo" aria-controls="nside" aria-expanded="true">정보</button><button class="pri">{send}</button></div>{said}<aside class="nside" id="nside" aria-label="노트 정보">{top}<div class="nsec"><span class="m">태그</span><span class="nts">{chips}</span><input type="text" class="ntag" maxlength="60" list="ntags" autocomplete="off" placeholder="태그 더하기 | Enter" aria-label="태그 더하기"><datalist id="ntags">{names}</datalist></div><label class="nsec"><span class="m">날짜</span><input type="date" name="day" value="{day}"></label><label class="nsec"><span class="m">프로젝트</span><select name="project_id">{options}</select></label><div class="nsec"><span class="m">목차</span><ol class="ntoc"></ol></div>{bottom}<button type="button" class="nshut">닫기</button></aside></form>"##
+        r##"{open}{area}<div class="nbar"><a class="nback" href="{back}"><svg class="i" aria-hidden="true"><use href="#i-chevron-left"/></svg>노트</a><h1 class="nttl">{title}</h1>{pick}<span class="nstate m" role="status"></span><span class="ntools"></span><button type="button" class="ninfo" aria-controls="nside" aria-expanded="true">정보</button><button class="pri">{send}</button></div>{said}<aside class="nside" id="nside" aria-label="노트 정보">{top}<div class="nsec"><span class="m">태그</span><span class="nts">{chips}</span><input type="text" class="ntag" maxlength="60" list="ntags" autocomplete="off" placeholder="태그 더하기 | Enter" aria-label="태그 더하기"><datalist id="ntags">{names}</datalist></div><label class="nsec"><span class="m">날짜</span><input type="date" name="day" value="{day}"></label><label class="nsec"><span class="m">프로젝트</span><select name="project_id">{options}</select></label><div class="nsec"><span class="m">목차</span><ol class="ntoc"></ol></div>{bottom}<button type="button" class="nshut">닫기</button></aside></form>"##
     )
 }
 
+/// 새 노트의 틀 고르기 칸(2026-12-21, 노트 0-6). 위 막대의 제목 옆에 온다. 고른 틀이 새 노트의 틀이 되고(만든 뒤에는 못 바꾼다),
+/// 그 틀에 본문 틀이 있으면 글 칸의 제목 줄 아래가 비어 있을 때 채워진다(`data-body`, 자리 표시는 compose.js 의 ntype 이 `core.type_body` 처럼 바꾼다).
+/// 틀 표의 「+ 새 항목」 처럼 고칠 수 있는 노트 틀만 낸다(`type_editable`). 꼭 채울 칸이 있는 틀은 이 화면에 칸이 없어 만들지 못하니 뺀다.
+/// 고를 틀이 없거나 틀 목록을 못 읽었으면(`Null`) 칸을 내지 않는다.
+fn type_pick(types: &Value) -> R<String> {
+    let Value::List(list) = types else { return Ok(String::new()) };
+    let must =
+        |t: &Value| get(t, "props").is_ok_and(|ps| items(ps).is_ok_and(|ps| ps.iter().any(|p| get(p, "required").is_ok_and(truthy))));
+    let mut opts = String::new();
+    for t in list.iter().filter(|t| crate::edits::type_editable(t) && !must(t)) {
+        // 옛 API 는 body 를 주지 않는다. 줄 바꿈은 속성값에서 글자 참조로 적는다
+        let body = get(t, "body").map(str_or).unwrap_or_default();
+        opts += &format!(r#"<option value="{0}" data-body="{1}">{0}</option>"#, es(t, "name")?, e(&body).replace('\n', "&#10;"));
+    }
+    if opts.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(format!(
+        r#"<select class="ntype" name="type" aria-label="틀" title="새 노트의 틀. 본문 틀이 있으면 빈 글 칸에 채워져요"><option value="">틀 없음</option>{opts}</select>"#
+    ))
+}
+
 /// 새 노트 편집기(/notes/new). 첫 줄이 제목이고, 저장은 목록의 남기기와 같은 길(edit.js 의 note)이다.
-/// `tags` 는 주소의 `?tag=` 들(없으면 메모), `known` 은 `/tags` 가 준 태그 목록, `choices` 는 프로젝트 목록이다.
-pub fn note_new(tags: &[String], known: &Value, choices: &Value, today: Date) -> R<String> {
+/// `tags` 는 주소의 `?tag=` 들(없으면 메모), `known` 은 `/tags` 가 준 태그 목록, `choices` 는 프로젝트 목록, `types` 는 `/types` 가 준 틀 목록이다.
+pub fn note_new(tags: &[String], known: &Value, choices: &Value, types: &Value, today: Date) -> R<String> {
+    let pick = type_pick(types)?;
     let mut types: Vec<&str> = NOTE_CHIPS.to_vec();
     types.extend(tags.iter().map(String::as_str).filter(|t| !NOTE_CHIPS.contains(t)));
     let on: Vec<&str> = if tags.is_empty() { vec![NOTE_CHIPS[0]] } else { tags.iter().map(String::as_str).collect() };
@@ -891,6 +915,7 @@ pub fn note_new(tags: &[String], known: &Value, choices: &Value, today: Date) ->
         ),
         back: "/notes".to_owned(),
         title: "새 노트".to_owned(),
+        pick,
         said: SAID.to_owned(),
         send: "남기기",
         top: String::new(),
@@ -937,6 +962,7 @@ pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value, back
         ),
         back: e(back),
         title: es(it, "title")?,
+        pick: String::new(),
         said: format!(r#"<p class="said note" role="status">{held}</p>"#),
         send: "저장",
         top: format!(
@@ -954,6 +980,30 @@ pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value, back
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 새 노트의 틀 고르기 칸: 고칠 수 있는 노트 틀만, 꼭 채울 칸이 있는 틀은 빼고 낸다. 본문 틀은 글자로만 들어간다.
+    #[test]
+    fn type_pick_lists_note_types_the_editor_can_make() {
+        let types = json::loads(
+            r###"[{"name": "장<소>", "kind": "note", "props": [], "body": "## 한줄평\n\n- \"좋음\" <b> {{date}}"},
+                {"name": "독서", "kind": "note", "props": [{"name": "저자", "format": "text"}]},
+                {"name": "기억", "kind": "note", "props": [{"name": "종류", "format": "select", "options": ["선호"], "required": true}], "body": "x"},
+                {"name": "루틴", "kind": "note", "props": []}, {"name": "원고 글", "kind": "note", "props": []},
+                {"name": "project", "kind": "project", "props": []}]"###,
+        )
+        .unwrap();
+        assert_eq!(
+            type_pick(&types).unwrap(),
+            concat!(
+                r#"<select class="ntype" name="type" aria-label="틀" title="새 노트의 틀. 본문 틀이 있으면 빈 글 칸에 채워져요"><option value="">틀 없음</option>"#,
+                r###"<option value="장&lt;소&gt;" data-body="## 한줄평&#10;&#10;- &quot;좋음&quot; &lt;b&gt; {{date}}">장&lt;소&gt;</option>"###,
+                r#"<option value="독서" data-body="">독서</option></select>"#
+            )
+        );
+        // 고를 틀이 없거나 틀 목록을 못 읽었으면 칸이 없다
+        assert_eq!(type_pick(&json::loads(r#"[{"name": "루틴", "kind": "note", "props": []}]"#).unwrap()).unwrap(), "");
+        assert_eq!(type_pick(&Value::Null).unwrap(), "");
+    }
 
     #[test]
     fn tag_rows_show_use_as_bars_against_the_most_used_tag() {

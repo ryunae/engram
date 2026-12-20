@@ -283,9 +283,11 @@ pub static OPS: &[Op] = &[
     Op {
         name: "note",
         needs: &["request_id", "log"],
-        may: &["tags", "project_id", "day", "areas"],
+        may: &["tags", "project_id", "day", "areas", "type"],
         call: note,
         answer: capture_answer,
+        // 새 노트 화면의 틀 고르기(노트 0-6)가 보낸 틀. 루틴과 원고 글은 제 화면이 만든다
+        fits: Some(type_item_fits),
         ..BASE
     },
     Op {
