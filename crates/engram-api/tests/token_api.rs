@@ -170,6 +170,7 @@ const GET_PATHS: &[&str] = &[
     "/routines",
     "/board",
     "/tags",
+    "/note_tree",
     "/prefs",
     "/image",
     "/file",

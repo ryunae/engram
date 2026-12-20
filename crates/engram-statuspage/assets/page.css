@@ -699,6 +699,49 @@ main .nbar>details>summary{margin:0;font-size:var(--fs-s);font-weight:400}
 body.nd main ul.log>li :is(.ex,.tag){display:none}
 .chip.ndense{border:0;font-weight:400;cursor:pointer}
 .chip.ndense[aria-pressed=true]{background:var(--action);color:var(--on-action);font-weight:500}
+/* 노트 나무(details.ntree, 2026-12-20, 노트 1-1): /notes 의 왼쪽 칸. 1200px 부터 main 을 두 칸(나무 220px | 목록)으로 나누고, 나무는 늘 펴진 채 화면에 붙어 따로 스크롤한다.
+   그보다 좁으면 제목 아래 「나무」 칩으로 접혀 있고 펴면 목록 위에 온다. 가지를 접고 편 것과 스크롤 자리는 edit.js 가 기기에 남긴다(ntree) */
+main>details.ntree{margin:0}
+main>details.ntree>summary{display:inline-flex;gap:var(--sp-1);font-size:var(--fs-s);font-weight:400;cursor:pointer}
+main>details.ntree>summary::-webkit-details-marker{display:none}
+main>details.ntree[open]>summary{margin-bottom:var(--sp-2);color:var(--text-1)}
+main>details.ntree[open]{margin-bottom:var(--sp-3)}
+.ntr{font-size:var(--fs-s)}
+.ntr ul{margin:0;padding:0;list-style:none}
+.ntr>ul+ul{margin-top:var(--sp-2);padding-top:var(--sp-2);border-top:1px solid var(--line-1)}
+.ntr ul ul{margin-left:var(--sp-3)}
+main .ntr details{margin:0}
+main .ntr summary{display:flex;align-items:center;border-radius:var(--r-m);font-size:var(--fs-s);font-weight:400;cursor:pointer}
+.ntr summary::-webkit-details-marker{display:none}
+.ntr summary::before{content:"";flex:none;width:5px;height:5px;margin:0 var(--sp-1) 0 var(--sp-2);border-right:1.5px solid var(--text-3);border-bottom:1.5px solid var(--text-3);transform:rotate(-45deg);transition:transform var(--t-normal) var(--ease)}
+.ntr details[open]>summary::before{transform:rotate(45deg)}
+.ntr .tl{display:flex;align-items:center;gap:var(--sp-2);flex:1 1 auto;min-width:0;min-height:var(--ctl);padding:0 var(--sp-2);border-radius:var(--r-m);color:var(--text-2);text-decoration:none}
+.ntr summary>.tl{padding-left:var(--sp-1)}
+.ntr li>.tl{padding-left:calc(var(--sp-2) + 5px + 2*var(--sp-1))}
+.ntr .tl>.i{flex:none}
+.ntr .tn{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ntr .c{flex:none;font-size:var(--fs-xs);color:var(--text-3)}
+.ntr .tl[aria-current]{background:var(--fill-1);color:var(--text-1);font-weight:600}
+.ntr .th{flex:none;display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-2);border-radius:var(--r-m);color:var(--text-3);font-size:var(--fs-xs);text-decoration:none;white-space:nowrap}
+.ntr .tup{margin-bottom:var(--sp-1)}
+@media (hover:hover){
+.ntr a.tl:hover,.ntr summary:hover,.ntr .th:hover{background:var(--fill-1);color:var(--text-1)}
+.ntr .th{position:absolute;opacity:0;pointer-events:none}
+.ntr summary:hover>.th,.ntr summary:focus-within>.th{position:static;opacity:1;pointer-events:auto}
+}
+/* 손가락으로 누르는 기기: 접는 표시의 자리를 --ctl 폭으로 넓힌다. 좁으면 누름이 옆의 가지 링크로 넘어간다(브라우저가 가까운 링크를 고른다) */
+@media (pointer:coarse),(max-width:1199px){
+.ntr summary::before{margin:0 calc((var(--ctl) - 5px)/2)}
+.ntr summary>.tl{padding-left:0}
+.ntr li>.tl{padding-left:var(--ctl)}
+}
+@media (min-width:1200px){
+main:has(>details.ntree){display:grid;grid-template-columns:220px minmax(0,1fr);column-gap:var(--sp-6);align-content:start;max-width:calc(220px + 880px + 2*var(--sp-6));padding-left:0}
+main:has(>details.ntree)>*{grid-column:2}
+main>details.ntree{grid-column:1;grid-row:1/span 12;position:sticky;top:0;align-self:start;box-sizing:border-box;height:100vh;height:100dvh;overflow-y:auto;margin:calc(-1*var(--sp-5)) 0 -48px;padding:var(--sp-5) var(--sp-2) var(--sp-6);border-right:1px solid var(--line-1)}
+main>details.ntree>summary{display:none}
+main>details.ntree:not(.find)::details-content{height:auto;overflow:visible;opacity:1;content-visibility:visible;transition:none}
+}
 form.evadd{margin:0 0 .6em}
 form.pnew{display:grid;grid-template-columns:1fr auto;gap:var(--sp-2);margin:0 0 .8em}
 form.pnew .said{grid-column:1/-1}
@@ -1660,6 +1703,7 @@ details.moresw.tfold{display:block}
 @media screen and (min-width:1800px){
 .npt{display:inline-flex;margin-left:auto}
 body.np main{flex:0 0 calc(420px + 2*var(--sp-6));box-sizing:border-box;max-width:none;margin-inline:0}
+body.np main:has(>details.ntree){flex-basis:calc(220px + 420px + 2*var(--sp-6))}
 body.np .npane{display:block;flex:1;min-width:0;box-sizing:border-box;height:100vh;height:100dvh;position:sticky;top:0;overflow-y:auto;padding:var(--sp-5) var(--sp-6) 48px;border-left:1px solid var(--line-2);word-break:keep-all;overflow-wrap:anywhere}
 .npane>*{max-width:680px;margin-inline:auto}
 .npane[aria-busy]{opacity:var(--off)}

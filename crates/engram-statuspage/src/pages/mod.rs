@@ -16,6 +16,7 @@ mod lists;
 mod manuscript;
 mod memory;
 mod note_embed;
+mod note_tree;
 mod notes;
 mod project;
 mod review;
@@ -882,18 +883,25 @@ pub fn ev_form(day: Date, today: Date) -> String {
 }
 
 /// 노트의 태그 칩. 누르면 그 태그의 노트 목록(`/notes?tag=`)으로 간다.
-fn tag_spans<'a>(tags: impl IntoIterator<Item = &'a Value>) -> R<String> {
-    tag_links(tags, true)
+fn tag_spans<'a>(tags: impl IntoIterator<Item = &'a Value>, bot: bool) -> R<String> {
+    tag_links(tags, true, bot)
+}
+
+/// 주인이 아닌 이름표가 남긴 것인가. 주인 이름표를 모르면 가르지 않는다(거짓).
+fn by_bot(it: &Value, owner: &Value) -> R<bool> {
+    let by = get(it, "created_by")?;
+    Ok(truthy(owner) && truthy(by) && !same(by, owner))
 }
 
 /// 태그 칩은 그 태그가 붙은 것의 목록으로 가는 링크다. 노트 목록은 노트만 보이므로,
 /// 할 일·일정·작업일지의 태그는 종류를 가리지 않는 찾기(`/search?q=tag:"이름"`)로 보낸다.
-fn tag_links<'a>(tags: impl IntoIterator<Item = &'a Value>, note: bool) -> R<String> {
+/// 노트 목록의 기본은 내 글이라, 봇이 남긴 노트(`bot`)의 태그는 봇 글 목록(`who=bot`)으로 보낸다(그 노트가 목록에 보이게).
+fn tag_links<'a>(tags: impl IntoIterator<Item = &'a Value>, note: bool, bot: bool) -> R<String> {
     let chip = |t: &Value| {
         let t = s_of(t)?;
         // ponytail: 이름에 큰따옴표가 든 태그는 찾기 문법이 못 읽어 빈 결과가 뜬다. 그런 태그가 생기면 찾기에 `tag=` 인자를 낸다
         let href = if note {
-            notes_href(&[t], None)
+            notes_href(&[t], None) + if bot { "&who=bot" } else { "" }
         } else {
             format!("/search?{}", engram_core::py::urlencode(&[("q", format!(r#"tag:"{t}""#))]))
         };

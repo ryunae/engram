@@ -140,6 +140,7 @@ pub fn reads<'a>(a: &'a Arc<App>, path: &str, q: &'a Q) -> Option<Job<'a>> {
         "/drift" => Box::pin(a.drift(q)),
         "/board" => Box::pin(a.board(q)),
         "/tags" => Box::pin(a.tags(q)),
+        "/note_tree" => Box::pin(a.note_tree(q)),
         "/prefs" => Box::pin(a.prefs(q)),
         "/image" => Box::pin(a.image(q)),
         "/file" => Box::pin(a.file(q)),

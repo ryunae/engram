@@ -1118,6 +1118,17 @@ impl App {
         self.sj(&format!("select core.board_view({root}) || jsonb_build_object('spots', coalesce((select spots from core.board_spots where root = {root}), '{{}}'))")).await
     }
 
+    /// 노트 화면 왼쪽 나무의 재료(`core.note_tree`): 가지마다 노트 수. `who` 가 없으면 내 글(남긴 이름표가 `owner_actor`),
+    /// `bot` 은 그 밖 전부, `all` 은 가르지 않는다. `day` 는 「오늘」 가지가 볼 날(없으면 DB 의 오늘).
+    pub async fn note_tree(&self, q: &Q) -> R {
+        let who = first(q, "who");
+        if who.is_some_and(|w| !["bot", "all"].contains(&w)) {
+            return Err(bad("who 는 bot, all"));
+        }
+        let day = if q.contains_key("day") { Some(need_date(q, "day")?) } else { None };
+        self.sj(&format!("select core.note_tree({}, {}, {}::date)", lit_opt(self.owner_actor()), lit_opt(who), lit_opt(day))).await
+    }
+
     pub async fn tags(&self, q: &Q) -> R {
         let mut out = self.sj("select core.tag_list()").await?;
         if q.contains_key("max") {

@@ -66,7 +66,7 @@ fn note_li(it: &Value, owner: &Value, year: Option<&str>) -> R<String> {
         meta += &format!(" | 고침 {}", md_y(d, year)?);
     }
     let excerpt = ex_span(it)?;
-    let others = tag_spans(items(tags)?.iter().filter(|t| !is(t, &kind)))?;
+    let others = tag_spans(items(tags)?.iter().filter(|t| !is(t, &kind)), by_bot(it, owner)?)?;
     bujo_li(None, &format!("{}{others}{excerpt}", item_a(it)?), &mark(&meta), &typ(&kind), "", &Value::Null, "")
 }
 
@@ -97,11 +97,17 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     };
     let who = look.iter().find(|(k, _)| *k == "who").map_or("", |(_, v)| *v);
     let narrow: Vec<(&str, &str)> = look.iter().copied().filter(|(k, _)| *k != "who").collect();
+    // 「이 가지만 보기」(`root`)는 나무만 바꾼다. 목록은 그대로라 거르기로 세지 않고, 링크와 칸마다 들고 간다
+    let root = match get(data, "root")? {
+        Value::Str(r) => Some(r.as_str()),
+        _ => None,
+    };
     let url = |tags: &[&str], sort: Option<&str>, look: &[(&str, &str)], n: Option<&str>| {
         let mut pairs: Vec<(&str, &str)> = tags.iter().map(|t| ("tag", *t)).collect();
         pairs.extend(q.filter(|q| !q.is_empty()).map(|q| ("q", q)));
         pairs.extend(sort.map(|s| ("sort", s)));
         pairs.extend(look);
+        pairs.extend(root.map(|r| ("root", r)));
         pairs.extend(n.map(|n| ("n", n)));
         let qs = engram_core::py::urlencode(&pairs);
         if qs.is_empty() { "/notes".to_owned() } else { format!("/notes?{qs}") }
@@ -153,7 +159,7 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
         )
     };
     let keep = |k: &str, v: &str| format!(r#"<input type="hidden" name="{k}" value="{}">"#, e(v));
-    let hidden: String = tags.iter().map(|t| keep("tag", t)).collect();
+    let hidden: String = tags.iter().map(|t| keep("tag", t)).chain(root.map(|r| keep("root", r))).collect();
     // 정렬 고르기. 고른 것은 기기에 남는다(edit.js 가 data-sort 를 적어 둔다). 새로 찾으면 정렬을 싣지 않아 잘 맞는 순서로 시작한다
     let all_tags: Vec<&str> = tags.iter().map(String::as_str).collect();
     let searching = q.is_some_and(|q| !q.is_empty());
@@ -213,7 +219,9 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     let li = rows.iter().map(|it| note_li(it, owner, year)).collect::<R<Vec<_>>>()?;
     let body = bare("note", &log(&li, empty));
     let dangle = dangling_fold(data)?;
+    let seen = note_tree::Seen { tags, searching, narrow: &narrow, sort, who, root };
     Ok(page_head("노트", str_of(total))
+        + &note_tree::note_tree(get(data, "tree")?, &seen)?
         + &format!(
             // 머리는 세 줄: 검색, 한 줄 쓰기, 거르는 줄(태그 한 줄 + 접힌 것은 칩: 정렬, 쓴 사람, 거르기). 「틀 관리」 는 노트의 틀(칸을 정해 둔 양식)을 만들고 고치는 화면
             r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}{dangle}{view}{whose}{narrowing}<a class="chip" href="/memory">기억</a><a class="chip" href="/types">틀 관리</a></div></div>{body}{cap}</div>"#,
@@ -241,7 +249,8 @@ fn filter_fold(data: &Value, now: &[(&str, &str)], hidden: &str, clear: &str) ->
         }
         format!(r#"<label>{label} <select name="{name}">{o}</select></label>"#)
     };
-    let (mut areas, mut projects, mut types) = (Vec::new(), Vec::new(), Vec::new());
+    // 프로젝트 0 은 사는 곳도 영역도 없는 노트다(나무의 「정리 안 됨」, `core.note_list`)
+    let (mut areas, mut projects, mut types) = (Vec::new(), vec![("0".to_owned(), "정리 안 됨".to_owned())], Vec::new());
     if let Value::List(homes) = get(data, "homes")? {
         let name_of =
             |id: &Value| homes.iter().find(|h| get(h, "id").is_ok_and(|x| same(x, id))).and_then(|h| get(h, "name").ok()).map(str_of);

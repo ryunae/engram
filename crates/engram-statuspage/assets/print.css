@@ -3,7 +3,7 @@
 @page{margin:18mm 16mm}
 html,body{background:#fff!important}
 body{display:block;min-height:0}
-nav,.skip,.tabs,#undo,.dmenu,.said,a.alarm,dialog,main button,main input:not(:where(.md li.task input)),main select,main textarea,main form:not(.iedit){display:none!important}
+nav,.skip,.tabs,#undo,.dmenu,.said,a.alarm,dialog,main>details.ntree,main button,main input:not(:where(.md li.task input)),main select,main textarea,main form:not(.iedit){display:none!important}
 main{max-width:none;padding:0}
 main,main *{color:#000!important;background:transparent!important;box-shadow:none!important;animation:none!important;transition:none!important}
 main .sheet,main .card{border:0;padding:0}

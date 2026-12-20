@@ -254,6 +254,7 @@ mod tests {
         "/routines",
         "/board",
         "/tags",
+        "/note_tree",
         "/prefs",
         "/image",
         "/file",

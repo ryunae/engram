@@ -69,6 +69,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/drift", READ),
     ("GET", "/board", READ),
     ("GET", "/tags", READ),
+    ("GET", "/note_tree", READ),
     ("GET", "/prefs", READ),
     ("GET", "/image", READ),
     ("GET", "/file", READ),

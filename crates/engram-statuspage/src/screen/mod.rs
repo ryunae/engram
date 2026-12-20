@@ -1609,12 +1609,26 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             Value::Null => Ok(Value::Null),
             got => project_choices(get, &Value::dict([("project_id", Value::Null)]), &got),
         };
-        let mut got = fetch_concurrently(jobs!["list" => list, "homes" => homes, "types" => || note_schemas(get)])?;
+        // 왼쪽 나무(2026-12-20, 노트 1-1): 가지별 수는 쓴 사람만 따르고 다른 거르기는 따르지 않는다. 못 읽으면(옛 API) 나무 없이 그린다.
+        // `root` 는 「이 가지만 보기」: 영역 id 나 `tags`·`types`
+        let day = today().iso();
+        let mut tree = format!("/note_tree?day={day}");
+        if let Some(w) = if me.is_none() { Some("all") } else { who } {
+            tree += &format!("&who={w}");
+        }
+        let root = first(qs, "root").filter(|r| matches!(*r, "tags" | "types")).or_else(|| id("root"));
+        let mut got = fetch_concurrently(jobs![
+            "list" => list,
+            "homes" => homes,
+            "types" => || note_schemas(get),
+            "tree" => || or_on_api(get(&tree), Value::Null),
+        ])?;
         let Value::Dict(got) = &mut got else { return Err(crash("TypeError")) };
         let mut data = got.shift_remove("list").unwrap_or(Value::Null);
         // 올해가 아닌 날짜에 연도를 붙이고 고른 정렬·거르기를 표시하도록 화면에 넘긴다
         if let Value::Dict(base) = &mut data {
-            base.insert("today".to_owned(), Value::str(today().iso()));
+            base.insert("today".to_owned(), Value::str(day.as_str()));
+            base.extend(root.map(|r| ("root".to_owned(), Value::str(r))));
             base.extend(sort.map(|s| ("sort".to_owned(), Value::str(s))));
             base.insert("look".to_owned(), Value::Dict(look.iter().map(|(k, v)| ((*k).to_owned(), Value::str(*v))).collect()));
             base.extend(got.drain(..));
