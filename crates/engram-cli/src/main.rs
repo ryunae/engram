@@ -177,7 +177,8 @@ fn run(argv: Vec<String>) -> Result<i32, Stop> {
     if matches!(name.as_str(), "todos" | "agenda" | "find" | "search") && a.on("area") && render::get_key(&out, "area")?.is_none() {
         return Err(Stop::Say("engram-cli: 서버가 영역 거르기를 몰라요. API 를 먼저 올려 주세요".to_owned()));
     }
-    let text = if a.on("json") { as_json(&out) } else { render(&name, &out, &a, &owner)? };
+    // today --only 는 칸이 빠진 답이라 글로 바꾸지 않는다
+    let text = if a.on("json") || (name == "today" && a.on("only")) { as_json(&out) } else { render(&name, &out, &a, &owner)? };
     if !text.is_empty() {
         say(&text);
     }

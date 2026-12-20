@@ -276,7 +276,7 @@ fn pg_watchdog_remind() {
     let rc = w.tick_with(&[("XPC_SERVICE_NAME", "com.example.pg-watchdog")]);
     t.check_d(
         "N6 launchd 가 띄운 감시에서는 알림 스크립트가 오늘 것을 읽는다. 알릴 것이 없으면 장애 기록도 없다",
-        rc == 0 && w.read("cli.log") == "today --json\n" && w.incidents().is_empty(),
+        rc == 0 && w.read("cli.log") == "today --only open,events --json\n" && w.incidents().is_empty(),
         format!("rc={rc} cli={:?} {:?}", w.read("cli.log"), w.incidents()),
     );
 }
