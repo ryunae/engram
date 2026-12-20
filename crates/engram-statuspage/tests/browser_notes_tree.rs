@@ -1,5 +1,5 @@
 //! 노트 화면의 왼쪽 나무(2026-12-20, 노트 1-1). 1440px 와 390px 폰에서 본다. 어느 단계에서도 가로 넘침이 없다.
-//! 넓은 화면: 나무가 목록 왼쪽 칸에 늘 펴져 있다. 폰: 「나무」 칩으로 접혀 있고 펴면 목록 위에 온다.
+//! 넓은 화면: 나무가 목록 왼쪽 칸에 늘 펴져 있다. 폰: 나무가 한 단계다(노트 1-7). 목록 위 「< 목록 이름」 을 누르면 나무만 보이고, 가지를 누르면 그 목록이 열린다.
 //! 가지를 펴면 기기에 남아 다시 열어도 펴져 있고, 가지를 누르면 그 조건의 목록이 열리며 그 줄이 표시된다.
 //! 「이 가지만」 은 그 가지를 뿌리로 세우고 「전체 나무」 로 돌아온다. 넓은 화면의 나무 스크롤 자리는 가지를 눌러 다시 열려도 그대로다.
 
@@ -83,11 +83,11 @@ fn notes_tree_opens_branches_and_remembers() {
         let tap = |p: &mut Page<'_>, sel: &str| if phone { p.tap(sel) } else { p.click(sel) };
         let first = "main ul.log > li a[href^='/item/']";
         let ready = |p: &mut Page<'_>| p.wait_shown("main .ndense");
-        // 폰에서는 화면이 열릴 때마다 나무가 접혀 있다. 펴서 본다
+        // 폰에서는 화면이 열릴 때마다 목록 단계다. 「< 목록 이름」 으로 나무 단계에 가서 본다
         let unfold = |p: &mut Page<'_>| {
             if phone {
-                p.tap("main > details.ntree > summary");
-                p.wait_for("document.querySelector('main > details.ntree').open");
+                p.tap("main > .nup");
+                p.wait_for("document.body.classList.contains('nt1') && document.querySelector('main > details.ntree').open");
                 p.wait_animations();
             }
         };
@@ -97,8 +97,8 @@ fn notes_tree_opens_branches_and_remembers() {
         a.eq(p.text(first), "내가 쓴 노트".to_owned(), "기본은 내 글");
         a.eq(p.eval(OVER), json!(0), "처음 화면 넘침 없음");
         if phone {
-            a.eq(p.eval("document.querySelector('main > details.ntree').open"), json!(false), "폰에서는 나무가 접혀 있다");
-            a.ok(p.visible("main > details.ntree > summary"), "「나무」 칩이 보인다");
+            a.ok(!p.visible("main > details.ntree"), "폰의 목록 단계에는 나무가 없다");
+            a.ok(p.visible("main > .nup") && !p.visible("main > .head"), "제목 자리에 「< 목록 이름」 이 선다");
         } else {
             // 넓은 화면: 나무는 목록 왼쪽 칸에 펴져 있고 칩은 없다
             let (t, l) = (p.rect("main > details.ntree"), p.rect("main .sheet"));
@@ -139,7 +139,7 @@ fn notes_tree_opens_branches_and_remembers() {
         ready(&mut p);
         a.eq(p.text(first), "태그 노트".to_owned(), "태그 가지의 목록");
         if phone {
-            a.eq(p.eval("document.querySelector('main > details.ntree').open"), json!(false), "가지를 누르면 목록이 보이게 나무는 접힌다");
+            a.ok(!p.visible("main > details.ntree") && p.visible(first), "가지를 누르면 그 목록 단계다(나무는 숨는다)");
         } else {
             a.ok(p.eval("document.querySelector('main > details.ntree').scrollTop").as_f64().unwrap() > 100.0, "나무 스크롤 자리가 남는다");
         }

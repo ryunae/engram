@@ -60,6 +60,8 @@ fn notes_import_files_and_print_button() {
         });
         // 요청 번호를 글에서 만드는 crypto.subtle 은 HTTPS 에서만 있다(화면도 HTTPS 로 연다)
         p.goto("https://engram.test/notes");
+        // 폰은 쓰는 칸이 접혀 있어 [+] 로 연다(노트 1-7)
+        common::note_line(&mut p);
         p.wait_shown("form.note button.nimp");
         let mut a = Asserts::default();
         a.eq(p.eval("isSecureContext"), json!(true), format!("{at}: 안전한 주소"));

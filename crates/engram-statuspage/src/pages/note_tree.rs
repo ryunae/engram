@@ -2,6 +2,7 @@
 //! 재료는 `GET /note_tree`(`core.note_tree`)다. 가지를 누르면 그 조건 하나로 `/notes` 를 다시 연다(태그·찾기·거르기는 비운다).
 //! 정렬·쓴 사람·「이 가지만 보기」(`root`)는 가지마다 들고 간다. 접고 편 것과 스크롤 자리는 edit.js 가 기기에 남긴다.
 //! 「최근」 가지 밑은 최근 연 노트다(노트 1-8, 재료의 `recent`). 번호가 서버 설정에 쌓여 어느 기기에서 열었든 같다.
+//! 좁은 화면(1200px 아래)에서는 나무가 한 단계다(노트 1-7): `/notes` 주소 끝에 `#ntree` 가 붙으면 나무만 보이고, 없으면 숨는다(page.css, edit.js).
 
 use super::*;
 
@@ -199,7 +200,7 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
         )
     };
     Ok(format!(
-        r#"<details class="ntree"><summary class="chip">{}나무</summary><div class="ntr" role="navigation" aria-label="노트 나무">{inner}</div></details>"#,
+        r#"<details class="ntree" id="ntree"><summary class="chip">{}나무</summary><div class="ntr" role="navigation" aria-label="노트 나무">{inner}</div></details>"#,
         icon("list")
     ))
 }

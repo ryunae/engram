@@ -978,6 +978,10 @@ fn write_box_buttons_sit_under_the_text() {
         for (url, form) in [("https://engram.test/notes", "form.note.fields"), ("https://engram.test/item/7", "form.log")] {
             p.goto(url);
             let ta = format!("{form} textarea");
+            // 폰의 노트 목록은 쓰는 칸이 접혀 있어 [+] 로 연다(노트 1-7)
+            if form == "form.note.fields" {
+                common::note_line(&mut p);
+            }
             p.wait_shown(&ta);
             p.click(&ta);
             p.wait_shown(&format!("{form} > .cbar .pvb"));

@@ -283,6 +283,8 @@ fn shown(data: &Value) -> R<Shown<'_>> {
 /// 목록 칸(노트 1-4): 머리에 목록 이름과 수(누르면 그 목록의 `/notes`), 정렬·쓴 사람 고르기(이 노트 화면에 머문 채 `in=` 만 바뀐다),
 /// 끝에 「더 보기」(`in=n:<줄 수>`, edit.js 가 다음 줄만 덧붙인다)가 선다. `it` 은 지금 노트다(버전 관리 화면은 없다).
 /// 나무는 이 노트가 사는 가지를 표시하고, 노트가 읽은 줄 밖에 있으면(목록이 더 길 때만) 그 줄을 목록 끝에 따로 붙인다.
+///
+/// 좁은 화면(1200px 아래, 노트 1-7)에서는 나무가 숨고 목록 칸은 머리의 목록 이름 한 줄만 남아 「목록으로 돌아가기」 가 된다(page.css).
 pub fn note_side(data: &Value, tags: &[String], q: Option<&str>, owner: &Value, id: &str, it: Option<&Value>) -> R<String> {
     let Shown { sort, year, look, who, narrow, root } = shown(data)?;
     let searching = q.is_some_and(|q| !q.is_empty());
@@ -322,8 +324,10 @@ pub fn note_side(data: &Value, tags: &[String], q: Option<&str>, owner: &Value, 
     let (view, whose) = picks(sort, searching, who, &narrow, owner, |sort, look| to(&cond(&all_tags, q, sort, look, root), None));
     let more = more_link(n, all, NOTES_MAX, |n| to(&here, Some(n)));
     let qs = engram_core::py::urlencode(&here);
+    // 이 목록이 곧 노트가 사는 곳이면 표시해 둔다. 좁은 화면은 목록 이름 한 줄과 사는 곳 한 줄이 같은 말일 때 하나만 보인다(page.css, 노트 1-7)
+    let at_home = if home.is_some_and(|h| !searching && tags.is_empty() && narrow == [h]) { " athome" } else { "" };
     Ok(format!(
-        r#"{drawn}<aside class="nlist" aria-label="노트 목록"><div class="nlh"><a class="nall" href="/notes{}{}" title="이 목록을 노트 화면에서 열기">{}{}</a>{view}{whose}</div><ul class="log">{rows}</ul>{more}</aside>"#,
+        r#"{drawn}<aside class="nlist{at_home}" aria-label="노트 목록"><div class="nlh"><a class="nall" href="/notes{}{}" title="이 목록을 노트 화면에서 열기">{}{}</a>{view}{whose}</div><ul class="log">{rows}</ul>{more}</aside>"#,
         if qs.is_empty() { "" } else { "?" },
         e(&qs),
         e(&list_name(tree, tags, q, &narrow, who)),
@@ -416,8 +420,22 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     let body = bare("note", &log(&li, empty));
     let dangle = dangling_fold(data)?;
     let seen = note_tree::Seen { tags, searching, narrow: &narrow, sort, who, root, home: None };
+    let tree = get(data, "tree")?;
+    let drawn = note_tree::note_tree(tree, &seen)?;
+    // 폰 세 단계(노트 1-7): 좁은 화면의 목록 위에 「< 목록 이름 수」 가 서고 누르면 나무 단계(`#ntree`)로 간다. 나무가 없으면 갈 곳이 없어 그리지 않는다.
+    // 넓은 화면에서는 숨는다(page.css). 좁은 화면에서 접혀 있는 한 줄 남기기 칸을 여는 [+] 단추는 edit.js 가 단다(읽기만 하는 화면에는 단추를 그리지 않는다)
+    let up = if drawn.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r##"<a class="nup" href="#ntree" title="나무로">{}<span class="c">{}</span></a>"##,
+            e(&list_name(tree, tags, q, &narrow, who)),
+            str_of(total)
+        )
+    };
     Ok(page_head("노트", str_of(total))
-        + &note_tree::note_tree(get(data, "tree")?, &seen)?
+        + &drawn
+        + &up
         + &format!(
             // 머리는 세 줄: 검색, 한 줄 쓰기, 거르는 줄(태그 한 줄 + 접힌 것은 칩: 정렬, 쓴 사람, 거르기). 「틀 관리」 는 노트의 틀(칸을 정해 둔 양식)을 만들고 고치는 화면
             r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}{dangle}{view}{whose}{narrowing}<a class="chip" href="/memory">기억</a><a class="chip" href="/types">틀 관리</a></div></div>{body}{cap}</div>"#,
@@ -960,7 +978,7 @@ mod tests {
         let (tags, owner) = (["메모".to_owned()], Value::str("user"));
         let rows = format!(r#", "total": 2, "items": [{}, {}]"#, row(7, "첫 <b>"), row(8, "둘째"));
         let html = note_side(&data(tree, &rows), &tags, None, &owner, "8", None).unwrap();
-        assert!(html.starts_with(r#"<details class="ntree">"#), "{html}");
+        assert!(html.starts_with(r#"<details class="ntree" id="ntree">"#), "{html}");
         // 나무는 그 목록의 가지를 표시한다
         assert!(
             html.contains(r#"href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;who=bot" aria-current="page"><span class="tn">메모</span>"#),
@@ -1049,6 +1067,31 @@ mod tests {
         let html = note_side(&data(r#"{"project": "7"}"#, 2), &[], None, &owner, "9", Some(&it)).unwrap();
         assert!(html.contains(r#"href="/notes?project=7" aria-current="page">"#) && !html.contains("location"), "{html}");
         assert!(html.contains(r#"title="이 목록을 노트 화면에서 열기">가게 &lt;b&gt;<span class="c">2</span></a>"#), "{html}");
+        // 그 목록이 곧 사는 곳이라는 표시(좁은 화면이 겹치는 빵부스러기를 숨긴다, 노트 1-7). 다른 목록(태그)에는 없다
+        assert!(html.contains(r#"<aside class="nlist athome" "#), "{html}");
+        let html = note_side(&data("{}", 2), &tags, None, &owner, "9", Some(&it)).unwrap();
+        assert!(html.contains(r#"<aside class="nlist" "#), "{html}");
+    }
+
+    /// 폰 세 단계(노트 1-7): 나무가 있으면 목록 위에 「목록 이름 수」 가 서고 나무 단계(#ntree)로 간다. 나무가 없으면 갈 곳이 없어 줄도 없다.
+    #[test]
+    fn notes_page_has_the_way_back_to_the_tree() {
+        let page = |tree: &str, look: &str| {
+            let data = json::loads(&format!(r#"{{"total": 3, "tags": [], "items": [], "look": {look}, "tree": {tree}}}"#)).unwrap();
+            notes_page(&data, &[], None, &Value::Null).unwrap()
+        };
+        let tree = r#"{"total": 9, "bot": 4, "pinned": 1, "loose": 3, "areas": [{"id": 20, "name": "집 <b>", "parent_id": null, "n": 5}],
+                       "projects": [], "types": [], "today": [], "tags": []}"#;
+        let html = page(tree, r#"{"area": "20"}"#);
+        assert!(
+            html.contains(
+                r##"</details><a class="nup" href="#ntree" title="나무로">집 &lt;b&gt;<span class="c">3</span></a><div class="sheet">"##
+            ),
+            "{html}"
+        );
+        assert!(page(tree, "{}").contains(r##"title="나무로">전체<span class="c">3</span></a>"##));
+        let html = page("null", "{}");
+        assert!(!html.contains("nup"), "{html}");
     }
 
     /// 사는 곳: 프로젝트(그 프로젝트의 영역이 앞), 없으면 바로 붙인 영역(작은 영역 먼저), 프로젝트 칸이 영역이면 그 영역, 다 없으면 정리 안 됨.

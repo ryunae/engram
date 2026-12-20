@@ -6,7 +6,7 @@
 //! 목록 칸(노트 1-4): 머리에 목록 이름과 수, 정렬·쓴 사람 고르기(노트 화면에 머문다), 끝에 「더 보기」(다음 줄만 덧붙인다).
 //! `in` 이 없는 주소(찾기·본문 링크로 연 노트)는 그 노트가 사는 곳의 목록이고 본문 위 빵부스러기가 그곳을 적는다. 기본 목록에서 연 노트는 `in=all` 이다.
 //! 목록이 다른 가지면 나무는 노트가 사는 가지를 따로 표시하고, 노트가 읽은 줄 밖에 있으면 목록 끝에 따로 선다.
-//! 폰은 나무도 목록도 보이지 않는다(노트 화면 그대로). 1440px 부터의 목록은 옆 칸에 미리 읽는다. 조건이 실린 링크도 그대로 미리 읽고, 「한 장으로」 가 조건을 들고 간다.
+//! 폰은 나무가 보이지 않고 목록 칸은 머리의 「< 목록 이름」 한 줄만 선다(노트 1-7, 누르면 그 목록). 1440px 부터의 목록은 옆 칸에 미리 읽는다. 조건이 실린 링크도 그대로 미리 읽고, 「한 장으로」 가 조건을 들고 간다.
 
 mod common;
 
@@ -153,12 +153,20 @@ fn opened_note_carries_the_list_condition_in_its_address() {
         // 서버가 틀을 같이 그린다. 목록은 그 조건으로 한 번만 읽고, 브라우저가 따로 받지 않는다(`/notes` 는 위에서 한 번 열었을 뿐이다)
         a.eq(listed(&web.seen()), vec![narrowed.to_owned()], "목록은 그 조건으로 한 번 읽는다");
         if phone {
-            // 폰은 나무도 목록도 보이지 않는다
+            // 폰은 나무가 보이지 않고, 목록 칸은 머리의 목록 이름 한 줄만 선다(누르면 그 목록으로 돌아간다. 노트 1-7)
             a.eq(
-                (got["tree"].clone(), got["list"].clone(), got["over"].clone()),
-                (json!(null), json!(null), json!(0)),
+                (
+                    got["tree"].clone(),
+                    p.visible(".nlist ul.log"),
+                    p.visible(".nlist .nsort"),
+                    got["all"].clone(),
+                    got["name"].clone(),
+                    got["over"].clone(),
+                ),
+                (json!(null), false, false, json!("/notes?tag=%EB%A9%94%EB%AA%A8&who=bot"), json!("메모2"), json!(0)),
                 format!("폰 {got}"),
             );
+            a.ok(p.visible(".nlist .nall") && p.rect(".nlist .nall").y < p.rect(".crumb").y, "폰: 목록 이름 줄이 빵부스러기 위");
             // 빵부스러기는 폰에서도 제목 위에 선다. 길어도 넘치지 않는다
             a.eq((got["crumb"].clone(), p.visible(".crumb")), (json!([["정리 안 됨", "/notes?project=0&who=bot"]]), true), "폰 빵부스러기");
             p.goto("https://engram.test/item/9");
