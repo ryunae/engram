@@ -36,6 +36,47 @@ pub fn kv(rows: &[String]) -> String {
 }
 
 pub fn link_li(x: &Value, arrow: &str) -> R<String> {
+    Ok(format!("<li>{} {arrow} {}</li>", es(x, "label")?, link_row(x)?))
+}
+
+/// 연결이 이보다 많으면 종류별로 묶고, 묶음 하나가 이보다 길면 접어 둔다.
+const LINK_FOLD: usize = 10;
+
+/// 「연결」 카드. `tail` 은 목록 아래에 붙는 칸이다.
+pub fn links_card(linked: &[(&Value, &'static str)], tail: &str) -> R<String> {
+    Ok(card("note", "연결", linked.len(), &(link_rows(linked)? + tail)))
+}
+
+/// 연결 목록. 연결이 `LINK_FOLD` 개를 넘으면 종류와 방향(「관련 ->」, 「언급됨 <-」)별로 묶고 묶음마다 수를 적는다. 긴 묶음은 접어 두고,
+/// 위의 좁히기 칸(edit.js 가 편다)에 글자를 치면 맞는 줄만 남는다. 그보다 적으면 예전처럼 한 줄씩 나열한다.
+pub fn link_rows(linked: &[(&Value, &'static str)]) -> R<String> {
+    if linked.len() <= LINK_FOLD {
+        return listed(linked, |xa| link_li(xa.0, xa.1), "연결이 없어요");
+    }
+    // 묶음의 이름은 그 방향의 연결 이름이다(DB links_of 의 label: 「본문 언급」과 「언급됨」). 순서는 받은 그대로(나가는 것 먼저, 종류순)
+    let mut groups: IndexMap<(&str, &str), (String, Vec<String>)> = IndexMap::new();
+    for (x, arrow) in linked {
+        let group = groups.entry((arrow, s_of(at(x, "kind")?)?)).or_insert_with(|| (String::new(), Vec::new()));
+        group.0 = es(x, "label")?;
+        group.1.push(format!("<li>{}</li>", link_row(x)?));
+    }
+    let mut rows = r#"<input type="search" class="lfind" maxlength="100" autocomplete="off" placeholder="연결 좁히기" aria-label="연결 좁히기"><p class="m lnone" hidden>맞는 연결이 없어요</p>"#.to_owned();
+    for ((arrow, kind), (label, lis)) in &groups {
+        // id 가 있어야 1분 새로 고침이 접고 편 것을 지킨다(refresh.js 의 details[id])
+        rows += &format!(
+            r#"<details class="lgrp" id="lg-{}-{}"{}><summary>{label} {arrow}<span class="m">{}</span></summary><ul>{}</ul></details>"#,
+            if *arrow == "-&gt;" { "out" } else { "in" },
+            e(kind),
+            if lis.len() > LINK_FOLD { "" } else { " open" },
+            lis.len(),
+            lis.concat()
+        );
+    }
+    Ok(rows)
+}
+
+/// 연결 줄 하나의 알맹이: 상대 항목, 종류와 날짜, 부른 블록.
+fn link_row(x: &Value) -> R<String> {
     let it = at(x, "item")?;
     let kind = at(it, "kind")?;
     let target = if is(kind, "project") { project_link(at(it, "id")?, at(it, "title")?)? } else { item_a(it)? };
@@ -62,7 +103,7 @@ pub fn link_li(x: &Value, arrow: &str) -> R<String> {
         d @ Value::Str(_) => format!(" | {}", cli::md(d)?),
         _ => String::new(),
     };
-    Ok(format!(r#"<li>{} {arrow} {target} <span class="m">{}{day}</span>{ctx}</li>"#, es(x, "label")?, cli::kind_word(kind)?))
+    Ok(format!(r#"{target} <span class="m">{}{day}</span>{ctx}"#, cli::kind_word(kind)?))
 }
 
 /// 백링크 블록 하나(`{text, hits}`)를 줄마다 표기를 뗀 글로. 부른 자리(`hits`, 글자 위치)는 표식 글자로 감싸 표기를 뗀 뒤
@@ -335,7 +376,7 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         let read = if inner.is_empty() { String::new() } else { format!(r#"{seamfail}<div class="md">{inner}</div>{turn}"#) };
         // 미연결 언급은 고칠 수 있는 노트 화면에서만(누르면 남의 본문을 고친다). 연결 카드 안 맨 아래에 접어 두고 열 때 읽는다(edit.js)
         let unlinked = if editable && is(kind, "note") { umen_box(int_of(at(it, "id")?)?) } else { String::new() };
-        let links = card("note", "연결", linked.len(), &(listed(&linked, |xa| link_li(xa.0, xa.1), "연결이 없어요")? + &unlinked));
+        let links = links_card(&linked, &unlinked)?;
         // 노트는 제목 위에 사는 곳(빵부스러기)이 선다. 작업일지는 노트 목록에 없는 항목이라 없다
         let crumb = if is(kind, "note") { crumb(it, owner)? } else { String::new() };
         return Ok(crumb + &note_doc(it, choices, &live, &summary, &toc, &read, &links)?);
@@ -362,7 +403,7 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         let list = listed(items(journal)?, |j| journal_li(j, owner), "이 할 일에 연결된 작업일지가 아직 없어요")?;
         blocks.push(card("journal", "작업일지", cli::len(journal)?, &(log_form(at(it, "id")?)? + &list)));
     }
-    blocks.push(card("note", "연결", linked.len(), &listed(&linked, |xa| link_li(xa.0, xa.1), "연결이 없어요")?));
+    blocks.push(links_card(&linked, "")?);
     // 지우는 단추는 맨 아래 한 줄. 할 일의 완료·취소는 주 단추라 제목 밑에 둔다
     let (top, tail) = if !editable {
         (String::new(), String::new())
@@ -1115,6 +1156,34 @@ mod tests {
         assert_eq!(got, "<li>언급됨 &lt;- <a href=\"/item/7\">부른 노트</a> <span class=\"m\">메모 | 12/4</span></li>");
         let none = link_li(&back(r#""day": null,"#), "&lt;-").unwrap();
         assert!(none.contains(r#"<span class="m">메모</span>"#), "{none}");
+    }
+
+    #[test]
+    fn links_stay_a_plain_list_up_to_ten_and_group_by_kind_beyond() {
+        let row = |i: usize| {
+            let (kind, label) = if i < 2 { ("mention", "본문 언급") } else { ("related", "관련") };
+            p(&format!(
+                r#"{{"id": {i}, "kind": "{kind}", "label": "{label}", "item": {{"id": {i}, "kind": "note", "title": "노트 {i}", "status": "active"}}}}"#
+            ))
+        };
+        let rows: Vec<Value> = (0..13).map(row).collect();
+        let linked = |n: usize| rows[..n].iter().enumerate().map(|(i, x)| (x, if i == 12 { "&lt;-" } else { "-&gt;" })).collect::<Vec<_>>();
+        let plain = link_rows(&linked(10)).unwrap();
+        assert!(plain.starts_with("<ul><li>본문 언급 -&gt; <a href=\"/item/0\">노트 0</a>") && !plain.contains("lgrp"), "{plain}");
+        let got = link_rows(&linked(13)).unwrap();
+        // 본문 언급 2(펴짐), 관련 10(펴짐), 들어오는 관련 1(펴짐). 줄에는 묶음 이름을 다시 적지 않는다
+        for want in [
+            r#"<details class="lgrp" id="lg-out-mention" open><summary>본문 언급 -&gt;<span class="m">2</span></summary><ul><li><a href="/item/0">노트 0</a>"#,
+            r#"<details class="lgrp" id="lg-out-related" open><summary>관련 -&gt;<span class="m">10</span></summary>"#,
+            r#"<details class="lgrp" id="lg-in-related" open><summary>관련 &lt;-<span class="m">1</span></summary><ul><li><a href="/item/12">노트 12</a>"#,
+            r#"<input type="search" class="lfind""#,
+        ] {
+            assert!(got.contains(want), "{want}\n{got}");
+        }
+        // 한 묶음이 10줄을 넘으면 접어 둔다
+        let more: Vec<Value> = (2..13).map(row).collect();
+        let folded = link_rows(&more.iter().map(|x| (x, "-&gt;")).collect::<Vec<_>>()).unwrap();
+        assert!(folded.contains(r#"id="lg-out-related"><summary>관련 -&gt;<span class="m">11</span>"#), "{folded}");
     }
 
     #[test]

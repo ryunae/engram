@@ -944,11 +944,7 @@ pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value, back
         names: tag_names(known)?,
         day: es_or(at(it, "day")?)?,
         options: project_options(it, choices)?,
-        bottom: format!(
-            r#"<div class="nsec nlinks"><span class="m">연결 {}</span>{}</div>"#,
-            linked.len(),
-            listed(&linked, |xa| link_li(xa.0, xa.1), "연결이 없어요")?
-        ),
+        bottom: format!(r#"<div class="nsec nlinks"><span class="m">연결 {}</span>{}</div>"#, linked.len(), link_rows(&linked)?),
     }))
 }
 

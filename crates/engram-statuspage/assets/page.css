@@ -1503,6 +1503,16 @@ details.umen .uhead{display:flex;align-items:center;justify-content:space-betwee
 details.umen .uhead>a{overflow-wrap:anywhere}
 details.umen .uhead>button{flex:none}
 details.umen>p.said:empty{display:none}
+/* 연결 묶음(item.rs link_rows, edit.js, 노트 7-1): 연결이 10개를 넘으면 종류와 방향별 묶음(details.lgrp)으로 나누고 긴 묶음은 접어 둔다. 머리 줄에 이름과 수.
+   위의 칸(input.lfind)에 글자를 치면 맞는 줄만 남는다. 칸은 edit.js 가 html 에 lf 를 단 화면에서만 보인다 */
+input.lfind{max-width:none;margin:0 0 var(--sp-2)}
+details.lgrp{margin:0;border-top:1px solid var(--line-3)}
+details.lgrp>summary{display:flex;align-items:center;gap:var(--sp-1);list-style:none;min-height:var(--ctl);font-size:var(--fs-s);color:var(--text-2);cursor:pointer}
+details.lgrp>summary::-webkit-details-marker{display:none}
+details.lgrp>summary::before{content:"";flex:none;width:6px;height:6px;margin:0 var(--sp-1) 0 2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform var(--t-normal) var(--ease)}
+details.lgrp[open]>summary::before{transform:rotate(45deg)}
+details.lgrp>summary>.m{margin-left:auto}
+html:not(.lf) input.lfind{display:none}
 li>.ctx{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin-top:2px;font-size:var(--fs-s);color:var(--text-2);overflow-wrap:anywhere;white-space:pre-line}
 /* 백링크 블록에서 이 노트를 부른 [[ ]] 자리. 부른 곳이 3곳보다 많으면 "외 N곳" */
 li>.ctx mark{background:var(--warn-bg);color:inherit;border-radius:var(--r-xs)}
