@@ -36,7 +36,7 @@ pub(super) fn triage_href() -> String {
 }
 
 pub(super) fn found_li(it: &Value, owner: &Value) -> R<String> {
-    note_li(it, owner, None)
+    note_li(it, owner, None, &[])
 }
 
 /// 「12/14」. `year`(올해)를 주고 그해가 아니면 「2025/12/14」.
@@ -50,7 +50,10 @@ fn md_y(day: &str, year: Option<&str>) -> R<String> {
 
 /// 노트 목록 한 줄. `year`(올해)를 주면 그해가 아닌 날짜에 연도를 붙인다.
 /// 정렬에 쓴 값(연결 수 `links`, 고친 때 `edited_at`)이 줄에 실려 오면 같이 적는다.
-fn note_li(it: &Value, owner: &Value, year: Option<&str>) -> R<String> {
+/// `cond` 는 이 목록의 조건(`/notes` 주소에 실린 값들, 줄 수 `n` 은 뺀다)이다. 노트 링크에 값마다 `in=이름:값` 으로 싣는다(노트 1-2):
+/// `/notes?tag=메모&who=bot` 의 줄은 `/item/7?in=tag:메모&in=who:bot`. 노트 한 장 화면의 왼쪽 목록(edit.js)이 그것으로 같은 목록을 다시 읽는다.
+/// 새로 고치거나 주소를 넘겨도 같은 목록이다. 조건이 없으면 링크는 예전 그대로다.
+fn note_li(it: &Value, owner: &Value, year: Option<&str>, cond: &[(&str, &str)]) -> R<String> {
     let tags = at(it, "tags")?;
     let kind = note_kind(tags)?;
     let day = at(it, "day")?;
@@ -67,11 +70,34 @@ fn note_li(it: &Value, owner: &Value, year: Option<&str>) -> R<String> {
     }
     let excerpt = ex_span(it)?;
     let others = tag_spans(items(tags)?.iter().filter(|t| !is(t, &kind)), by_bot(it, owner)?)?;
-    bujo_li(None, &format!("{}{others}{excerpt}", item_a(it)?), &mark(&meta), &typ(&kind), "", &Value::Null, "")
+    let a = if cond.is_empty() {
+        item_a(it)?
+    } else {
+        let each: Vec<String> = cond.iter().map(|(k, v)| format!("{k}:{v}")).collect();
+        let qs = engram_core::py::urlencode(&each.iter().map(|x| ("in", x.as_str())).collect::<Vec<_>>());
+        format!(r#"<a href="/item/{}?{}">{}</a>"#, str_of(at(it, "id")?), e(&qs), es(it, "title")?)
+    };
+    bujo_li(None, &format!("{a}{others}{excerpt}"), &mark(&meta), &typ(&kind), "", &Value::Null, "")
 }
 
 fn tag_of(tags: &[String]) -> Option<&str> {
     tags.iter().map(String::as_str).find(|t| NOTE_TYPES.contains(t))
+}
+
+/// 목록의 조건: `/notes` 주소에 싣는 값들(태그, 찾는 글, 정렬, 쓴 사람·거르기, 「이 가지만」). 줄 수 `n` 은 조건이 아니다.
+fn cond<'a>(
+    tags: &[&'a str],
+    q: Option<&'a str>,
+    sort: Option<&'a str>,
+    look: &[(&'a str, &'a str)],
+    root: Option<&'a str>,
+) -> Vec<(&'a str, &'a str)> {
+    let mut pairs: Vec<(&str, &str)> = tags.iter().map(|t| ("tag", *t)).collect();
+    pairs.extend(q.filter(|q| !q.is_empty()).map(|q| ("q", q)));
+    pairs.extend(sort.map(|s| ("sort", s)));
+    pairs.extend(look);
+    pairs.extend(root.map(|r| ("root", r)));
+    pairs
 }
 
 pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value) -> R<String> {
@@ -103,11 +129,7 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
         _ => None,
     };
     let url = |tags: &[&str], sort: Option<&str>, look: &[(&str, &str)], n: Option<&str>| {
-        let mut pairs: Vec<(&str, &str)> = tags.iter().map(|t| ("tag", *t)).collect();
-        pairs.extend(q.filter(|q| !q.is_empty()).map(|q| ("q", q)));
-        pairs.extend(sort.map(|s| ("sort", s)));
-        pairs.extend(look);
-        pairs.extend(root.map(|r| ("root", r)));
+        let mut pairs = cond(tags, q, sort, look, root);
         pairs.extend(n.map(|n| ("n", n)));
         let qs = engram_core::py::urlencode(&pairs);
         if qs.is_empty() { "/notes".to_owned() } else { format!("/notes?{qs}") }
@@ -216,7 +238,8 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     let rows = items(at(data, "items")?)?;
     let cap = more_link(rows.len(), num(total)?, NOTES_MAX, |n| url(&all_tags, sort, &look, Some(&n.to_string())));
     let empty = if filtered || !look.is_empty() { "일치하는 노트가 없어요" } else { "노트가 아직 없어요" };
-    let li = rows.iter().map(|it| note_li(it, owner, year)).collect::<R<Vec<_>>>()?;
+    let here = cond(&all_tags, q, sort, &look, root);
+    let li = rows.iter().map(|it| note_li(it, owner, year, &here)).collect::<R<Vec<_>>>()?;
     let body = bare("note", &log(&li, empty));
     let dangle = dangling_fold(data)?;
     let seen = note_tree::Seen { tags, searching, narrow: &narrow, sort, who, root };

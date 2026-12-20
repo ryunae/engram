@@ -832,24 +832,23 @@ document.addEventListener("click",e=>{const t=e.target;
  const a=t?.closest?.(".dn");if(!a?.closest(".cal")||!touchy())return;e.preventDefault();e.stopPropagation();open(a)},true);
 document.addEventListener("keydown",e=>{if(sheet&&e.key==="Escape"&&sheet.contains(e.target)){e.preventDefault();e.stopPropagation();shut()}},true);
 if(typeof visualViewport==="object"&&visualViewport){visualViewport.addEventListener("resize",fit);visualViewport.addEventListener("scroll",fit)}})();
-// 노트 한 건 화면의 왼쪽 목록(2026-11-26). 넓은 화면(1200px~)에서만, 마지막으로 본 /notes 목록을 읽어 main 옆에 둔다.
-// 서버가 그리는 것은 그대로고 스크립트가 없으면 목록이 없을 뿐이다. 「목록」 단추로 접고, 접은 것은 기기에 남는다.
-(()=>{try{if(typeof matchMedia!=="function"||typeof sessionStorage!=="object"||typeof DOMParser!=="function")return;
-const K="notes-from",H="notes-list",W=matchMedia("(min-width:1200px)"),
-get=k=>{try{return sessionStorage.getItem(k)}catch{return null}},put=(k,v)=>{try{sessionStorage.setItem(k,v)}catch{}};
-if(location.pathname==="/notes"){put(K,location.pathname+location.search);put(H,"");return}
-const here=()=>document.querySelector(".sheet.doc");if(!here()||!W.addEventListener)return;
+// 노트 한 건 화면의 왼쪽 목록(2026-11-26). 넓은 화면(1200px~)에서만, /notes 목록을 읽어 main 옆에 둔다.
+// 어느 목록인지는 주소에만 있다(2026-12-20, 노트 1-2): 목록에서 연 노트의 주소에는 그 목록의 조건이 값마다 in=이름:값 으로 실려 온다(/notes?tag=메모&who=bot 에서 열면 ?in=tag:메모&in=who:bot).
+// 새로 고치거나 주소를 넘겨도 같은 목록이 뜬다. ?in= 이 없으면(찾기·본문 링크로 연 노트) 기본 목록이다. 탭에 사본을 두지 않는다.
+// 칸은 목록을 받기 전에 먼저 세워, 받는 동안 본문이 옆으로 밀리지 않는다. 서버가 그리는 것은 그대로고 스크립트가 없으면 목록이 없을 뿐이다. 「목록」 단추로 접고, 접은 것은 기기에 남는다.
+(()=>{try{if(typeof matchMedia!=="function"||typeof DOMParser!=="function"||typeof URLSearchParams!=="function")return;
+const W=matchMedia("(min-width:1200px)"),from=()=>{const c=new URLSearchParams(new URLSearchParams(location.search).getAll("in").map(x=>x.split(/:(.*)/s).slice(0,2)).filter(x=>x.length===2)).toString();return c?"/notes?"+c:"/notes"},
+here=()=>document.querySelector(".sheet.doc");if(!here()||!W.addEventListener)return;
 let side=null,busy=false;
 const shut=()=>{try{return localStorage.getItem("nlist")==="0"}catch{return false}},
 paint=()=>{document.body.classList.toggle("nl",!!side&&!shut());const b=document.querySelector(".nlt");if(b)b.setAttribute("aria-pressed",String(!!side&&!shut()))},
-pick=html=>new DOMParser().parseFromString(html,"text/html").querySelector("ul.log"),
-fill=html=>{const ul=pick(html);if(!ul)return;
- if(!side){side=document.createElement("aside");side.className="nlist";side.setAttribute("aria-label","노트 목록");document.querySelector("main").before(side)}
- const top=document.createElement("a");top.className="nall";top.href=get(K)||"/notes";top.textContent="노트 전체";side.replaceChildren(top,document.importNode(ul,true));
- for(const a of side.querySelectorAll("li a"))if(a.getAttribute("href")===location.pathname)a.setAttribute("aria-current","page");paint()},
-btn=()=>{const h=document.querySelector(".dochead");if(!h||h.querySelector(".nlt"))return;const b=document.createElement("button");b.setAttribute("type","button");b.className="nlt";b.textContent="목록";h.prepend(b);paint()},
-load=async()=>{if(!W.matches||!here())return;btn();const c=get(H);if(c)fill(c);if(busy)return;busy=true;
- try{const r=await fetch(get(K)||"/notes",{headers:{Accept:"text/html"}});if(r.ok){const ul=pick(await r.text());if(ul){put(H,ul.outerHTML);fill(ul.outerHTML)}}}catch{}busy=false};
+stand=()=>{if(side)return;side=document.createElement("aside");side.className="nlist";side.setAttribute("aria-label","노트 목록");
+ const top=document.createElement("a");top.className="nall";top.href=from();top.textContent="노트 전체";side.append(top);document.querySelector("main").before(side)},
+fill=ul=>{side.replaceChildren(side.firstChild,document.importNode(ul,true));
+ for(const a of side.querySelectorAll("li a"))if((a.getAttribute("href")||"").split("?")[0]===location.pathname)a.setAttribute("aria-current","page")},
+btn=()=>{const h=document.querySelector(".dochead");if(!h||h.querySelector(".nlt"))return;const b=document.createElement("button");b.setAttribute("type","button");b.className="nlt";b.textContent="목록";h.prepend(b)},
+load=async()=>{if(!W.matches||!here())return;btn();stand();paint();if(busy)return;busy=true;
+ try{const r=await fetch(from(),{headers:{Accept:"text/html"}});if(r.ok){const ul=new DOMParser().parseFromString(await r.text(),"text/html").querySelector("ul.log");if(ul)fill(ul)}}catch{}busy=false};
 document.addEventListener("click",e=>{if(!e.target?.closest?.(".nlt"))return;try{localStorage.setItem("nlist",shut()?"1":"0")}catch{}paint()});
 document.addEventListener("engram:reloaded",load);W.addEventListener("change",load);load()}catch{}})();
 // 곁 칸(aside.rail, 2026-12-15): 넓은 화면(1200px 이상)에서 본문 옆 정보 칸을 「정보」 단추나 ⌘\ 로 접는다. 접은 것은 노트 편집기 옆 칸과 같은 이름(nside)으로 기기에 남는다. 넓은 화면에서는 목차를 펼쳐 둔다(창을 넓혀도). 더 보기 메뉴가 없는 버전 관리 화면은 버전 목록이 곧 할 일이라 단추를 두지 않고 접지도 않는다.
@@ -867,14 +866,15 @@ document.addEventListener("engram:reloaded",paint);W.addEventListener("change",p
 (()=>{try{if(location.pathname!=="/notes"||typeof matchMedia!=="function"||typeof DOMParser!=="function")return;
 const W=matchMedia("(min-width:1800px)"),off=()=>{try{return localStorage.getItem("npane")==="0"}catch{return false}},on=()=>W.matches&&!off(),
 el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x},
-idOf=a=>(/^\/item\/(\d{1,18})$/.exec(a?.getAttribute("href")||"")||[])[1];
+idOf=a=>(/^\/item\/(\d{1,18})(?:\?|$)/.exec(a?.getAttribute("href")||"")||[])[1];
 let pane=null,cur=null,seq=0;
-const mark=()=>{for(const a of document.querySelectorAll("main ul.log a"))if(cur&&idOf(a)===cur)a.setAttribute("aria-current","true");else a.removeAttribute("aria-current")},
+const hrefOf=id=>[...document.querySelectorAll("main ul.log a")].find(a=>idOf(a)===id)?.getAttribute("href")||"/item/"+id,
+mark=()=>{for(const a of document.querySelectorAll("main ul.log a"))if(cur&&idOf(a)===cur)a.setAttribute("aria-current","true");else a.removeAttribute("aria-current")},
 show=async id=>{cur=id;mark();const n=++seq;pane.setAttribute("aria-busy","true");let doc=null;
  try{const r=await fetch("/item/"+id,{headers:{Accept:"text/html"}});if(r.ok)doc=new DOMParser().parseFromString(await r.text(),"text/html")}catch{}
  if(n!==seq||!pane)return;pane.removeAttribute("aria-busy");
  const h=el("div","nph"),full=el("a","npfull","한 장으로"),md=el("div","md"),src=doc?.querySelector(".sheet.doc .md");
- full.href="/item/"+id;full.title="한 장 화면으로 열기";h.append(el("h2",null,doc?.querySelector(".dochead h1")?.textContent||"열지 못했어요"),full);
+ full.href=hrefOf(id);full.title="한 장 화면으로 열기";h.append(el("h2",null,doc?.querySelector(".dochead h1")?.textContent||"열지 못했어요"),full);
  if(src&&!src.matches(".empty"))md.append(...document.importNode(src,true).childNodes);else md.append(el("p","m",doc?"본문이 없어요":"잠시 뒤 다시 눌러 주세요"));
  for(const i of md.querySelectorAll("input,button,select,textarea"))i.disabled=true;
  pane.replaceChildren(h,md,...(doc?.querySelector("p.turn")?[el("p","m","긴 글이에요. 한 장 화면에서 이어 읽어요")]:[]));pane.scrollTop=0},
@@ -910,7 +910,7 @@ document.addEventListener("click",async e=>{const t=e.target;if(!t?.closest)retu
   const got=new DOMParser().parseFromString(await r.text(),"text/html").querySelector("main ul.log");if(!got)throw 0;
   const have=new Set([...ul.children].map(key)),rows=[...got.children].filter(li=>!have.has(key(li))).map(li=>document.importNode(li,true)),tail=got.closest("section")?.nextElementSibling;
   ul.append(...rows);const p=m.closest("p.more");if(tail?.matches("p"))p.replaceWith(document.importNode(tail,true));else p.remove();
-  history.replaceState(history.state,"",m.href);try{sessionStorage.setItem("notes-from",location.pathname+location.search)}catch{}
+  history.replaceState(history.state,"",m.href);
   rows[0]?.querySelector("a[href^='/item/']")?.focus({preventScroll:true})}catch{location.href=m.href}
  busy=false});
 document.addEventListener("engram:reloaded",paint);paint()}catch{}})();

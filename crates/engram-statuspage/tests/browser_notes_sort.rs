@@ -105,8 +105,8 @@ fn notes_list_sorts_goes_dense_and_appends_more_in_place() {
         a.eq(
             more,
             json!({"stay": true, "path": "/notes?n=100", "uniq": 100, "last": "/item/199", "next": "/notes?n=150", "note": "100/120개 표시",
-                   "from": "/notes?n=100", "over": 0}),
-            "더 보기는 그 자리에서 덧붙는다",
+                   "from": null, "over": 0}),
+            "더 보기는 그 자리에서 덧붙는다(목록 주소를 탭에 따로 남기지 않는다)",
         );
         shot(&mut p, &format!("{width}-more"));
 
