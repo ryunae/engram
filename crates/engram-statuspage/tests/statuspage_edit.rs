@@ -1275,6 +1275,37 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
         (&listed, &linked, &again, &stale, &short, &after["body"], &left),
     );
 
+    w.post("/project", json!({"actor": "user", "name": "빠른 영역", "subkind": "area", "source_key": "edit:goarea"}));
+    w.post(
+        "/capture",
+        json!({"actor": "user", "source_key": "edit:go", "said_by": "user", "text": "빠른 열기",
+               "items": [{"kind": "note", "title": "빠른열기 집 노트", "tags": ["빠른태그"], "project": "engram", "body": "# 빠른열기 집 노트\n\n본문 첫 줄\n둘째 줄"},
+                         {"kind": "note", "title": "빠른열기 영역 노트", "tags": ["빠른태그", "다른태그"], "areas": ["빠른 영역"], "body": "영역 본문"}]}),
+    );
+    // 할 일은 노트보다 나중에 만든다. 그래도 노트 아래에 온다
+    w.post("/capture", json!({"actor": "user", "source_key": "edit:go2", "said_by": "user", "text": "빠른 열기 둘", "items": [task("빠른열기 할 일", None, None)]}));
+    let rows = |term: &str| {
+        let got = send(local, "GET", &format!("/go?q={}", q(term)), None, &[], None).1["items"].clone();
+        got.as_array()
+            .map(|a| a.iter().map(|r| json!([r["title"], r["kind"], r["home"], r["line"]])).collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    let (named, narrowed, both, part) = (rows("빠른열기"), rows("#빠른태그 영역"), rows("#빠른태그 #다른태그"), rows("#빠른"));
+    let area_note = json!(["빠른열기 영역 노트", "note", "빠른 영역", "영역 본문"]);
+    ck(
+        c,
+        "E73 빠른 열기의 줄: 종류, 사는 곳(프로젝트, 없으면 영역), 본문 한 줄(제목 줄 다음). 노트가 할 일보다 위다. \
+         #태그 는 그 태그의 노트만(말을 더하면 그 안에서), 말이 없으면 이름이 맞는 태그 줄이 먼저다",
+        named.len() == 3
+            && named[..2].contains(&json!(["빠른열기 집 노트", "note", "engram", "본문 첫 줄"]))
+            && named[..2].contains(&area_note)
+            && named[2] == json!(["빠른열기 할 일", "task", "", ""])
+            && narrowed == [json!(["빠른열기 영역 노트", "note", "", "영역 본문"])]
+            && both == [json!(["#다른태그", "tag", "노트 1", ""]), json!(["빠른열기 영역 노트", "note", "", "영역 본문"])]
+            && part == [json!(["#빠른태그", "tag", "노트 2", ""])],
+        (&named, &narrowed, &both, &part),
+    );
+
     let saved = edit(local, json!({"op": "order", "name": "nav", "keys": ["/tasks", "/projects"]}));
     let prefs = w.get("/prefs");
     ck(

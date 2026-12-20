@@ -825,20 +825,31 @@ fn test_backlink_block_edges(c: &Core, ck: &mut Checks) {
 }
 
 fn test_name_find(c: &Core, ck: &mut Checks) {
-    let a = id(&o(c, "note", "이름찾기 노트", json!({})));
+    let a = id(&o(c, "note", "이름찾기 노트", json!({"body": "첫 줄\n둘째 줄"})));
     let b = id(&o(c, "note", "앞에 이름찾기 노트 둘", json!({})));
     let gone = id(&o(c, "task", "이름찾기 취소한 일", json!({})));
     c.update(gone, 1, &json!({"status": "cancelled"}), O).unwrap();
     add_alias(c, b, "이름찾기 별명").unwrap();
+    // 노트보다 나중에 만든 할 일 둘: 앞이 같은 것, 제목이 똑같은 것
+    let (later, same) = (id(&o(c, "task", "이름찾기 할 일", json!({}))), id(&o(c, "task", "이름찾기", json!({}))));
     let ids = |v: Value| v.as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect::<Vec<_>>();
-    let fuzzy = ids(c.call("select core.name_find('이름찾기', 10, false)"));
+    let rows = c.call("select core.name_find('이름찾기', 10, false)");
+    let fuzzy = ids(rows.clone());
     let exact = ids(c.call("select core.name_find('폴더/이름찾기 노트', 5, true)"));
     let alias = ids(c.call("select core.name_find('이름찾기 별명', 5, true)"));
     let none = c.call("select core.name_find('이름찾기 없음', 5, true)");
     ck.check_d(
-        "test_name_find: 제목 찾기는 앞이 같은 것부터, 취소한 것은 빼고, 별칭도 찾는다. exact 는 [[이름]] 규칙(경로의 마지막 조각, 별칭)",
-        fuzzy.first() == Some(&a) && fuzzy.contains(&b) && !fuzzy.contains(&gone) && exact == [a] && alias == [b] && none == json!([]),
-        format!("{fuzzy:?} {exact:?} {alias:?} {none}"),
+        "test_name_find: 제목 찾기는 같은 제목이 맨 위, 그 아래는 노트가 할 일보다 먼저(앞이 같은 것부터), 취소한 것은 빼고, 별칭도 찾는다. \
+         줄에 본문과 프로젝트 칸이 있다. exact 는 [[이름]] 규칙(경로의 마지막 조각, 별칭)이고 그 칸이 없다",
+        fuzzy == [same, a, b, later]
+            && rows[1]["body"] == "첫 줄\n둘째 줄"
+            && rows[1]["project"].is_null()
+            && rows[1].as_object().unwrap().contains_key("project")
+            && c.call("select core.name_find('이름찾기 노트', 5, true)") == json!([{"id": a, "kind": "note", "title": "이름찾기 노트"}])
+            && exact == [a]
+            && alias == [b]
+            && none == json!([]),
+        format!("{rows} {exact:?} {alias:?} {none}"),
     );
 }
 
