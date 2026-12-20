@@ -734,7 +734,8 @@ fn editor_test_note_page_is_one_column() {
             r#"<textarea name="body" rows="16" maxlength="40000" placeholder="여기에 쓰기 시작 | [[ 로 연결 | / 로 명령" hidden>"#,
             // 속성, 목차, 연결은 본문 뒤 곁 칸에 모인다(넓은 화면은 오른쪽 칸, 좁으면 CSS 가 속성을 본문 위로 올린다)
             r#"<aside class="rail" id="rail" aria-label="노트 정보"><details class="props"><summary><span class="m">"#,
-            r#"<span class="tag">회고</span>"#,
+            // 태그 칩은 그 태그의 노트 목록으로 가는 링크다
+            r#"<a class="tag" href="/notes?tag=%ED%9A%8C%EA%B3%A0">회고</a>"#,
             r#"</summary><div class="pbox">"#,
             "<label>태그 ",
             r#"<h2>연결 <span class="c">"#,
