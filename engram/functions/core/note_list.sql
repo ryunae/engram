@@ -52,13 +52,21 @@ begin
          and (p_by is null or a.created_by = p_by)
          -- p_not_by 는 그 이름표가 아닌 것 전부(주인 이름표를 주면 봇 글 전체). 프로젝트는 사는 곳(project_id), 영역은 core.member_ids
          and (p_not_by is null or a.created_by <> p_not_by)
-         and (p_project is null or exists (select 1 from core.items i where i.id = a.id and i.project_id = p_project))
+         -- p_project 가 0 이면 정리 안 된 것: 사는 곳도, 바로 붙인 영역도 없다(화면 나무의 「정리 안 됨」, core.note_tree 의 loose)
+         and (p_project is null
+              or case when p_project = 0
+                      then not exists (select 1 from core.items i where i.id = a.id and i.project_id is not null)
+                           and not exists (select 1 from core.links l where l.from_id = a.id and l.kind = 'area')
+                      else exists (select 1 from core.items i where i.id = a.id and i.project_id = p_project) end)
          and (p_type is null or exists (select 1 from core.items i where i.id = a.id and i.type = p_type))
          and (p_area is null or a.id in (select * from core.member_ids(p_area)))),
+    -- 태그 수는 쓴 쪽(p_by, p_not_by)을 따른다. 「내 글」 목록의 칩이 봇 글까지 세지 않게(2026-12-20)
     per_day as (
       select t.tag, a.day, count(*) as c from active a, unnest(a.tags) t(tag)
-       where t.tag = any (array['봇용', '업무', '회고'])
-          or case when cardinality(p_tags) = 0 then not a.hidden else a.tags @> p_tags end
+       where (t.tag = any (array['봇용', '업무', '회고'])
+              or case when cardinality(p_tags) = 0 then not a.hidden else a.tags @> p_tags end)
+         and (p_by is null or a.created_by = p_by)
+         and (p_not_by is null or a.created_by <> p_not_by)
        group by t.tag, a.day),
     per_tag as (
       select tag, sum(c)::integer as n, max(day) as last_day, (array_agg(c order by day desc nulls last))[1] as last_day_n

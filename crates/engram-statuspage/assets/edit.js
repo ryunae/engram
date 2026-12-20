@@ -914,6 +914,20 @@ document.addEventListener("click",async e=>{const t=e.target;if(!t?.closest)retu
   rows[0]?.querySelector("a[href^='/item/']")?.focus({preventScroll:true})}catch{location.href=m.href}
  busy=false});
 document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
+// 노트 나무(2026-12-20, 노트 1-1): /notes 의 왼쪽 나무(details.ntree)는 서버가 그린다. 여기서는 기억만 한다.
+// 가지를 손으로 접고 편 것은 이 기기에 남기고(ntree, 가지 이름 -> 0|1) 다음에 열 때 그대로 둔다. 지금 보는 가지를 품은 가지는 접어 뒀어도 펴서 보여 준다.
+// 넓은 화면(1200px~)에서는 나무가 늘 펴져 있고 따로 스크롤한다. 그 스크롤 자리는 이 탭에 남겨(ntree-y) 가지를 눌러 다시 열려도 그 자리다. 좁은 화면에서는 「나무」 칩으로 접혀 있다(누를 때마다 접힌 채로 열린다).
+(()=>{try{if(location.pathname!=="/notes"||typeof matchMedia!=="function")return;
+const W=matchMedia("(min-width:1200px)"),tree=()=>document.querySelector("main>details.ntree"),
+load=()=>{try{const m=JSON.parse(localStorage.getItem("ntree")||"{}");return m&&typeof m==="object"?m:{}}catch{return{}}};
+let y=0;try{y=+sessionStorage.getItem("ntree-y")||0}catch{}
+const paint=()=>{const t=tree();if(!t)return;if(W.matches)t.open=true;const m=load();
+ for(const d of t.querySelectorAll("details[data-k]")){const v=m[d.dataset.k];if(v===1)d.open=true;else if(v===0&&!d.querySelector("[aria-current]"))d.open=false}
+ if(W.matches)t.scrollTop=y;if(!t.dataset.on){t.dataset.on="1";t.addEventListener("scroll",()=>{y=t.scrollTop},{passive:true})}};
+document.addEventListener("click",e=>{const s=e.target?.closest?.("details.ntree summary");if(!s||e.target.closest("a"))return;
+ const d=s.parentElement,k=d.dataset.k;if(!k)return;const m=load();m[k]=d.open?0:1;try{localStorage.setItem("ntree",JSON.stringify(m))}catch{}});
+addEventListener("pagehide",()=>{try{sessionStorage.setItem("ntree-y",String(y))}catch{}});
+document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);paint()}catch{}})();
 // 대시보드 세 칸(2026-12-15): 아주 넓은 화면(1800px 이상)이면 오른쪽 칸의 「봇이 한 일」 과 왼쪽 아래의 「변경 기록」 을 셋째 칸(.third)으로 옮긴다. 서버가 그리는 것은 두 칸 그대로다.
 // 옮긴 카드는 순서 끌기에서 빠진다(data-order 를 뗀다). 창이 다시 좁아지면 두 카드를 제자리로 돌려놓는다(화면을 새로 받지 않아 쓰던 칸이 그대로다). 봇 카드 자리는 숨은 표시(.bothome)로 기억한다.
 (()=>{try{if(typeof matchMedia!=="function"||typeof document.querySelector!=="function")return;const W=matchMedia("(min-width:1800px)"),

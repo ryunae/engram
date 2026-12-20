@@ -329,7 +329,7 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         let summary = format!(
             r#"<span class="m">{}</span>{}{}{project}"#,
             e(&meta),
-            tag_links(items(at(it, "tags")?)?, is(kind, "note"))?,
+            tag_links(items(at(it, "tags")?)?, is(kind, "note"), by_bot(it, owner)?)?,
             area_names(it, choices)?
         );
         let read = if inner.is_empty() { String::new() } else { format!(r#"{seamfail}<div class="md">{inner}</div>{turn}"#) };
@@ -380,7 +380,7 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         r#"{}<p><span class="m">{}</span>{}{project}</p>{}{top}<div class="sheet">{}</div>{tail}"#,
         heading,
         e(&meta),
-        tag_links(items(at(it, "tags")?)?, false)?,
+        tag_links(items(at(it, "tags")?)?, false, false)?,
         area_box(it, choices)?,
         blocks.concat()
     ))
