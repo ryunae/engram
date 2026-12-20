@@ -72,6 +72,10 @@ budget() { case "$1" in ''|*[!0-9]*) echo "$2";; *) echo "$1";; esac; }
 #     (기억·규칙 노트를 확인하거나 고치면 몇 분 안에 파일이 따라온다). 견줄 때 날짜가 든 머리 줄은 뺀다(last-brief.sha).
 #     못 읽은 것(API 가 잠깐 내려간 때)은 남기지 않는다. 그것은 daily 가 알린다. 같은 실패가 이어지면 로그를 다시 쓰지 않는다.
 #     Drive 가 먹통이어도 감시를 오래 붙들지 않게 쓰기는 20초까지.
+#     brief 를 받기 전에 싼 표식부터 본다(brief_stamp: core 스키마 표들의 쓰기 횟수 + engram-cli 파일 시각, psql 한 번).
+#     마지막으로 끝까지 본 때(last-brief.stamp)와 같으면 brief 를 받지 않는다. brief 재료(영역·규칙·결정·기억)는 모두 core 스키마에 있다.
+#     표식을 못 읽거나(빈 값) 직전이 실패였으면 전처럼 매번 받는다. 표식은 받기 전에 읽어, 그 사이에 바뀐 것은 다음 1분이 다시 본다.
+# ponytail: 표식은 core 어느 표든 쓰이면 바뀐다(brief 와 무관한 쓰기에도 한 번 더 받는다). 그래도 잦으면 재료 표만 세도록 좁힌다
 # ponytail: daily 와 changed 가 같은 초에 쓰면 .brief.part 가 겹쳐 한쪽이 「파일 쓰기 실패」가 될 수 있다. 다음 1분에 다시 써서 그대로 둔다
 BRIEF_FILE="${ENGRAM_BRIEF_FILE:-}"; BRIEF_ACTOR="${ENGRAM_BRIEF_ACTOR:-}"; BRIEF_MODE=daily; TMP=""
 brief_copy() {
@@ -88,9 +92,19 @@ brief_fail() {
   fi
   log "BRIEF ERROR $1"; incident brief-export fail "$t"
 }
+brief_stamp() {
+  local n
+  n=$(PGCONNECT_TIMEOUT=5 PGOPTIONS="-c statement_timeout=5000" "$PGBIN/psql" -X -At -d "$DB" \
+    -c "select coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0) from pg_stat_user_tables where schemaname = 'core'" 2>/dev/null) || return 0
+  [ -z "$n" ] || echo "$n $(stat -f %m "$OPS/current/engram-cli" 2>/dev/null || true)"
+}
 brief_run() { # brief_run <daily|changed>
-  local h secs=20
+  local h secs=20 stamp=""
   BRIEF_MODE=$1; TMP="$STATE/.brief-$$.txt"
+  if [ "$BRIEF_MODE" = changed ]; then
+    stamp=$(brief_stamp)
+    if [ -n "$stamp" ] && [ "$stamp" = "$(cat "$STATE/last-brief.stamp" 2>/dev/null || true)" ]; then TMP=""; return 0; fi
+  fi
   [ "$BRIEF_MODE" = changed ] || secs=$(budget "${ENGRAM_DRIVE_COPY_TIMEOUT:-}" 300)
   if [ -z "$BRIEF_ACTOR" ]; then brief_fail "ENGRAM_BRIEF_ACTOR 없음"
   elif ! env -u ENGRAM_TOKEN -u ENGRAM_TOKEN_FILE "$OPS/current/engram-cli" brief --actor "$BRIEF_ACTOR" > "$TMP" 2>/dev/null; then
@@ -99,9 +113,10 @@ brief_run() { # brief_run <daily|changed>
   else
     h=$(grep -v '^## 시작 안내' "$TMP" | shasum -a 256 | awk '{print $1}')
     if [ "$BRIEF_MODE" = changed ] && [ "$h" = "$(cat "$STATE/last-brief.sha" 2>/dev/null || true)" ]; then
-      incident brief-export ok "시작 안내 내보냄"
+      incident brief-export ok "시작 안내 내보냄"; echo "$stamp" > "$STATE/last-brief.stamp"
     elif watchdog "$secs" brief_copy </dev/null >/dev/null 2>&1; then
       echo "$h" > "$STATE/last-brief.sha"; [ "$BRIEF_MODE" = changed ] || echo "$DAY" > "$STATE/last-brief.txt"
+      [ "$BRIEF_MODE" != changed ] || echo "$stamp" > "$STATE/last-brief.stamp"
       log "BRIEF OK bytes=$(fsize "$TMP")"; incident brief-export ok "시작 안내 내보냄"
     else brief_fail "파일 쓰기 실패"
     fi
