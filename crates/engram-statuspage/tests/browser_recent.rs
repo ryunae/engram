@@ -108,8 +108,9 @@ fn notes_tree_recent_branch_lists_opened_notes() {
         p.wait_shown("main .ndense");
         let mut a = Asserts::default();
         if phone {
-            p.tap("main > details.ntree > summary");
-            p.wait_for("document.querySelector('main > details.ntree').open");
+            // 폰의 나무는 한 단계다(노트 1-7): 목록 위 「< 목록 이름」 으로 간다
+            p.tap("main > .nup");
+            p.wait_for("document.body.classList.contains('nt1') && document.querySelector('main > details.ntree').open");
             p.wait_animations();
         }
         let branch = ".ntr details[data-k='recent']";

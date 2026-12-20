@@ -20,7 +20,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use engram_testkit::browser::{Answer, Browser, Req};
+use engram_testkit::browser::{Answer, Browser, Page, Req};
 use engram_testkit::proc::{Proc, free_port, wait_port};
 use engram_testkit::{Tmp, Value, http, json};
 
@@ -207,6 +207,16 @@ pub fn asset(path: &str) -> Option<Asset> {
             v.as_array().map(|a| (a[0].as_str().unwrap().to_owned(), a[1].as_str().unwrap().to_owned(), a[2].as_bool().unwrap()))
         })
         .clone()
+}
+
+/// 노트 목록(`/notes`)의 한 줄 남기기 칸이 보일 때까지 기다린다. 좁은 화면(1200px 아래, 노트 1-7)에서는 칸이 접혀 있어 [+] 단추로 연다.
+pub fn note_line(p: &mut Page<'_>) {
+    p.wait_for("document.querySelector('form.note[data-line]')");
+    if !p.visible("form.note[data-line]") {
+        p.wait_shown(".nplus");
+        p.click(".nplus");
+    }
+    p.wait_shown("form.note[data-line] textarea");
 }
 
 /// 해시 주소의 CSS·스크립트를 화면처럼 답하는 Chrome. 탭의 처리기는 페이지와 API 만 답하면 된다.

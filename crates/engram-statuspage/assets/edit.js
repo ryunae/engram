@@ -914,7 +914,7 @@ document.addEventListener("click",async e=>{const m=e.target?.closest?.("main p.
  busy=false})}catch{}})();
 // 노트 나무(2026-12-20, 노트 1-1): /notes 와 노트 한 건 화면(노트 1-3)의 왼쪽 나무(details.ntree)는 서버가 그린다. 여기서는 기억만 한다.
 // 가지를 손으로 접고 편 것은 이 기기에 남기고(ntree, 가지 이름 -> 0|1) 다음에 열 때 그대로 둔다. 지금 보는 가지를 품은 가지는 접어 뒀어도 펴서 보여 준다.
-// 넓은 화면(1200px~)에서는 나무가 늘 펴져 있고 따로 스크롤한다. 그 스크롤 자리는 이 탭에 남겨(ntree-y) 가지를 눌러 다시 열려도 그 자리다. 좁은 화면에서는 「나무」 칩으로 접혀 있다(누를 때마다 접힌 채로 열린다).
+// 넓은 화면(1200px~)에서는 나무가 늘 펴져 있고 따로 스크롤한다. 그 스크롤 자리는 이 탭에 남겨(ntree-y) 가지를 눌러 다시 열려도 그 자리다. 좁은 화면에서는 나무가 한 단계다(아래 「폰 세 단계」).
 (()=>{try{if(typeof matchMedia!=="function"||!document.querySelector?.("main>details.ntree"))return;
 const W=matchMedia("(min-width:1200px)"),tree=()=>document.querySelector("main>details.ntree"),
 load=()=>{try{const m=JSON.parse(localStorage.getItem("ntree")||"{}");return m&&typeof m==="object"?m:{}}catch{return{}}};
@@ -926,6 +926,26 @@ document.addEventListener("click",e=>{const s=e.target?.closest?.("details.ntree
  const d=s.parentElement,k=d.dataset.k;if(!k)return;const m=load();m[k]=d.open?0:1;try{localStorage.setItem("ntree",JSON.stringify(m))}catch{}});
 addEventListener("pagehide",()=>{try{sessionStorage.setItem("ntree-y",String(y))}catch{}});
 document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);paint()}catch{}})();
+// 폰 세 단계(2026-12-20, 노트 1-7): 좁은 화면(1200px 아래)에서 노트는 나무 -> 목록 -> 노트로 들어간다. 서버는 셋을 다 그려 보내고 page.css 가 한 단계만 보인다.
+// 나무 단계는 /notes 주소 끝의 #ntree 다. 목록 위 「< 목록 이름」(a.nup)이 그리로 가고, 나무의 가지를 누르면 그 목록이 열린다. 1분 새로 고침이 화면을 갈아 끼워도 남게 body 에 nt1 을 단다.
+// 아래 탭 「노트」: 다른 화면에 있다가 누르면 이 탭에서 마지막에 보던 단계(nstep)로 돌아가고, 노트 안에서 누르면 나무로 간다. 보던 것이 없으면 나무다.
+// [+](button.nplus): 접혀 있는 한 줄 남기기 칸(form.note[data-line])을 위에서 내려오는 칸으로 연다(body.npl). 그 칸에 「편집기」 도 있다. [+] 를 다시 누르거나 칸 밖을 누르거나 Esc 로 닫는다.
+// 단추는 여기서 단다(읽기만 하는 화면에는 단추를 그리지 않는다). 화면을 갈아 끼우면 다시 단다.
+(()=>{try{const B=document.body;if(typeof document.querySelector!=="function"||!B?.classList)return;
+const inside=()=>location.pathname==="/notes"||!!document.querySelector("main>aside.nlist"),
+paint=()=>{const t=location.pathname==="/notes"?document.querySelector("main>details.ntree"):null,on=!!t&&location.hash==="#ntree";B.classList.toggle("nt1",on);if(on)t.open=true;
+ if(inside())try{sessionStorage.setItem("nstep",location.pathname+location.search+location.hash)}catch{}
+ let b=document.querySelector(".nplus");const m=document.querySelector("form.note[data-line]")?.closest("main");
+ if(m&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="nplus";b.setAttribute("aria-label","새 노트");b.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>';m.append(b)}
+ b?.setAttribute("aria-expanded",String(B.classList.contains("npl")))},
+plus=on=>{B.classList.toggle("npl",on);paint();if(on)document.querySelector("form.note[data-line] textarea")?.focus()};
+document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;if(t.closest(".nplus"))return plus(!B.classList.contains("npl"));
+ if(B.classList.contains("npl")&&(t===B||t===document.documentElement||t.closest("main,nav"))&&!t.closest("form.note[data-line]"))plus(false);
+ if(!t.closest('.tabs>a[href="/notes"]')||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+ let to=null;if(!inside())try{to=sessionStorage.getItem("nstep")}catch{}
+ e.preventDefault();location.href=/^\/(notes|item\/\d{1,18})([?#]|$)/.test(to||"")?to:"/notes#ntree"});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&B.classList.contains("npl")&&!e.isComposing&&e.target?.getAttribute?.("aria-expanded")!=="true"){e.preventDefault();plus(false)}});
+addEventListener("hashchange",paint);document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
 // 대시보드 세 칸(2026-12-15): 아주 넓은 화면(1800px 이상)이면 오른쪽 칸의 「봇이 한 일」 과 왼쪽 아래의 「변경 기록」 을 셋째 칸(.third)으로 옮긴다. 서버가 그리는 것은 두 칸 그대로다.
 // 옮긴 카드는 순서 끌기에서 빠진다(data-order 를 뗀다). 창이 다시 좁아지면 두 카드를 제자리로 돌려놓는다(화면을 새로 받지 않아 쓰던 칸이 그대로다). 봇 카드 자리는 숨은 표시(.bothome)로 기억한다.
 (()=>{try{if(typeof matchMedia!=="function"||typeof document.querySelector!=="function")return;const W=matchMedia("(min-width:1800px)"),

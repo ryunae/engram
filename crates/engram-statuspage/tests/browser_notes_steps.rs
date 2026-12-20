@@ -1,0 +1,255 @@
+//! 폰 세 단계(2026-12-20, 노트 1-7). 좁은 화면(1200px 아래)에서 노트는 나무 -> 목록 -> 노트로 들어간다. 390px 폰과 820px 태블릿에서 본다.
+//! 아래 탭 「노트」 는 나무로 간다(`/notes#ntree`). 나무에는 제목, 찾기 칸, 나무만 보이고 가지를 누르면 그 목록이 열린다.
+//! 목록 위 「< 목록 이름 수」 는 쪽을 옮기지 않고 나무로 돌아간다. 노트를 열면 위에 「< 목록 이름 수」 가 서고 누르면 그 목록이다.
+//! 다른 화면에 갔다가 「노트」 탭을 누르면 마지막에 보던 단계로 돌아오고, 노트 안에서 누르면 나무다.
+//! 한 줄 남기기 칸은 접혀 있고 [+] 가 위에서 내려오는 칸으로 연다. 남긴 뒤 화면을 갈아 끼워도 보던 단계 그대로다.
+//! 어느 단계에서도 가로 넘침이 없다. 넓은 화면(1440px)은 주소에 `#ntree` 가 붙어도 예전 그대로다.
+
+mod common;
+
+use std::cell::RefCell;
+
+use common::board::*;
+use common::with;
+use engram_testkit::browser::{Answer, Asserts, Page, Req, View};
+use engram_testkit::{Checks, json};
+
+/// `NOTES_STEPS_SHOTS=<폴더>` 를 주면 화면을 PNG 로 남긴다(눈으로 볼 때만).
+fn shot(p: &mut Page<'_>, name: &str) {
+    let Ok(dir) = std::env::var("NOTES_STEPS_SHOTS") else { return };
+    use base64::Engine;
+    let v = p.call("Page.captureScreenshot", json!({"format": "png", "captureBeyondViewport": false}));
+    let png = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap()).unwrap();
+    std::fs::write(format!("{dir}/{name}.png"), png).unwrap();
+}
+
+/// 지금 보이는 것. `first` 는 첫 노트 줄이 화면 높이의 어디에서 시작하는가(안 보이면 null).
+const SEEN: &str = r#"(() => { const q = x => document.querySelector(x), on = x => !!q(x)?.checkVisibility(), li = q('main ul.log > li');
+  return { tree: on('main > details.ntree .ntr'), head: on('main > .head'), find: on('form[action="/notes"] input[type=search]'), bar: on('.nbar'),
+    list: on('main ul.log > li'), up: on('main > .nup') ? q('main > .nup').textContent : null, line: on('form.note[data-line]'), plus: on('.nplus'),
+    first: li?.checkVisibility() ? Math.round(100 * li.getBoundingClientRect().top / innerHeight) / 100 : null,
+    step: document.body.classList.contains('nt1'), at: location.pathname + location.search + location.hash,
+    over: document.documentElement.scrollWidth - innerWidth }; })()"#;
+
+#[test]
+fn phone_goes_tree_then_list_then_note() {
+    let list = |title: &str| {
+        with(
+            &notes(),
+            json!({"total": 1, "tags": [{"tag": "메모", "n": 60}], "items": [note_row(7, title, json!(["메모"]), "본문 첫 줄")]}),
+        )
+    };
+    let long = "이름이 아주 길어서 한 줄을 넘치게 할 만한 영역 이름이 여기까지 이어지고도 더 이어진다";
+    let tree = json!({
+        "total": 993, "bot": 133, "pinned": 2, "loose": 812,
+        "areas": [{"id": 21, "name": "부엌", "parent_id": 20, "n": 24}, {"id": 20, "name": "집", "parent_id": null, "n": 124},
+                  {"id": 30, "name": long, "parent_id": null, "n": 125}],
+        "projects": [{"id": 11, "name": "요리", "subkind": "project", "n": 111, "areas": [20]}],
+        "types": [{"name": "레시피", "n": 111}],
+        "tags": [{"tag": "메모", "n": 60}, {"tag": "요리", "n": 3}],
+        "today": []
+    });
+    let note = with(
+        &said(),
+        json!({"id": 7, "title": "집 노트", "body": "본문", "body_parts": 1, "body_part": 1, "project_id": null, "tags": ["메모"], "created_by": "user",
+               "areas": [{"id": 20, "name": "집", "link_id": 1, "via": null, "parent": null}]}),
+    );
+    let web = Web::with(
+        board()
+            .set("/items?kind=note&by=user&limit=50", list("내가 쓴 노트"))
+            .set("/items?kind=note&by=user&area=20&limit=50", list("집 노트"))
+            .set("/items?kind=note&by=user&area=30&limit=50", list("긴 영역 노트"))
+            .set(format!("/note_tree?day={}", now_day()), tree)
+            .set("/item?id=7", note)
+            .set("/links?id=7", json!({"out": [], "in": []})),
+        Opts { owner: Some("user"), ..Opts::default() },
+    );
+    let mut c = Checks::new("browser_notes_steps.rs");
+    let mut b = common::browser();
+    for (width, height) in [(390, 844), (820, 1180)] {
+        let (loads, posts) = (RefCell::new(0), RefCell::new(Vec::new()));
+        let mut p = b.page(View::new(width, height).phone(), |r: &Req| match r.pathname() {
+            "/notes" | "/item/7" | "/tabs" if r.method == "GET" => {
+                *loads.borrow_mut() += usize::from(r.navigation);
+                Answer::html(&web.body(r.path()), "")
+            }
+            _ if r.method != "GET" => {
+                posts.borrow_mut().push(r.json());
+                Answer::json(200, &json!({"ok": true, "id": 900}))
+            }
+            _ => Answer::Abort,
+        });
+        let tab = ".tabs > a[href='/notes']";
+        let mut a = Asserts::default();
+
+        // 1 나무: 다른 화면에서 「노트」 탭을 처음 누르면 나무다. 제목, 찾기 칸, 나무, [+] 만 보인다
+        p.goto("https://engram.test/tabs");
+        p.wait_shown(tab);
+        p.tap(tab);
+        p.wait_for("location.pathname === '/notes' && document.body.classList.contains('nt1')");
+        p.wait_shown("main > details.ntree .ntr");
+        a.eq(
+            p.eval(SEEN),
+            json!({"tree": true, "head": true, "find": true, "bar": false, "list": false, "up": null, "line": false, "plus": true, "first": null,
+                   "step": true, "at": "/notes#ntree", "over": 0}),
+            "나무 단계",
+        );
+        let rows = p.eval(
+            "(() => { const xs = [...document.querySelectorAll('.ntr .tl')].filter(x => x.checkVisibility()).map(x => x.getBoundingClientRect()); \
+              return [xs.length, xs.every(r => r.height >= 44 && r.left >= 0 && r.right <= innerWidth)]; })()",
+        );
+        // 전체·고정·오늘·최근, 영역 둘, 태그·틀, 정리 안 됨·봇이 쓴 글
+        a.eq(rows, json!([10, true]), "나무 줄은 손가락 높이이고 화면 안에 있다");
+        a.ok(p.rect("form[action='/notes']").y < p.rect("main > details.ntree").y, "찾기 칸이 나무 위");
+        shot(&mut p, &format!("{width}-1-tree"));
+
+        // 2 목록: 가지를 누르면 그 목록이다. 제목 대신 「< 목록 이름 수」 가 서고 한 줄 남기기 칸은 접혀 있다. 첫 노트가 화면 위쪽에서 시작한다
+        p.tap(".ntr a.tl[href='/notes?area=20']");
+        p.wait_for("location.search === '?area=20'");
+        p.wait_shown("main ul.log > li");
+        let got = p.eval(SEEN);
+        a.eq(
+            with(&got, json!({"first": null})),
+            json!({"tree": false, "head": false, "find": true, "bar": true, "list": true, "up": "집1", "line": false, "plus": true, "first": null,
+                   "step": false, "at": "/notes?area=20", "over": 0}),
+            "목록 단계",
+        );
+        a.ok(got["first"].as_f64().is_some_and(|y| y <= 0.35), format!("첫 노트가 화면 높이의 {} 지점", got["first"]));
+        a.ok(p.rect("main > .nup").h >= 44.0, "돌아가는 줄은 손가락 높이");
+        shot(&mut p, &format!("{width}-2-list"));
+
+        // 「< 목록 이름」: 쪽을 옮기지 않고 나무로 돌아간다. 나무는 보던 가지를 표시한다. 뒤로 가면 다시 목록이다
+        let before = *loads.borrow();
+        p.tap("main > .nup");
+        p.wait_for("document.body.classList.contains('nt1')");
+        let got = p.eval(SEEN);
+        a.eq(
+            (got["tree"].clone(), got["list"].clone(), got["at"].clone(), got["over"].clone(), *loads.borrow() - before),
+            (json!(true), json!(false), json!("/notes?area=20#ntree"), json!(0), 0),
+            format!("목록에서 나무로 {got}"),
+        );
+        a.eq(p.eval("document.querySelector('.ntr [aria-current=page]')?.textContent"), json!("집124"), "보던 가지 표시");
+        p.eval("history.back()");
+        p.wait_for("!document.body.classList.contains('nt1')");
+        a.eq(p.eval(SEEN)["list"].clone(), json!(true), "뒤로 가면 목록");
+
+        // 긴 목록 이름은 줄 안에서 잘린다
+        p.goto("https://engram.test/notes?area=30");
+        p.wait_shown("main > .nup");
+        a.eq((p.eval(SEEN)["over"].clone(), p.rect("main > .nup").h < 60.0), (json!(0), true), "긴 이름도 한 줄");
+        shot(&mut p, &format!("{width}-2-long"));
+
+        // 3 노트: 목록에서 노트를 열면 위에 「< 목록 이름 수」 가 서고 그 아래가 제목이다. 나무와 목록의 줄은 보이지 않는다.
+        // 그 목록이 노트가 사는 곳이고 사는 곳이 한 칸이면(여기서는 「집」) 같은 말이라 빵부스러기는 숨는다
+        p.goto("https://engram.test/notes?area=20");
+        p.wait_shown("main ul.log > li a[href^='/item/']");
+        p.tap("main ul.log > li a[href^='/item/']");
+        p.wait_for("location.pathname === '/item/7'");
+        p.wait_shown(".nlist .nall");
+        let got = p.eval(
+            r#"(() => { const q = x => document.querySelector(x), on = x => !!q(x)?.checkVisibility(), y = x => q(x).getBoundingClientRect().top;
+              return { back: [q('.nlist .nall').textContent, q('.nlist .nall').getAttribute('href'), q('.nlist .nall').getBoundingClientRect().height >= 44],
+                tree: on('main > details.ntree'), rows: on('.nlist ul.log'), picks: on('.nlist .nsort'), crumb: on('.crumb'), order: y('.nlist .nall') < y('.dochead'),
+                at: location.pathname + location.search, over: document.documentElement.scrollWidth - innerWidth }; })()"#,
+        );
+        a.eq(
+            got,
+            json!({"back": ["집1", "/notes?area=20", true], "tree": false, "rows": false, "picks": false, "crumb": false, "order": true,
+                   "at": "/item/7?in=area%3A20", "over": 0}),
+            "노트 단계",
+        );
+        shot(&mut p, &format!("{width}-3-note"));
+
+        // 「노트」 탭: 다른 화면에 갔다가 누르면 마지막에 보던 단계(그 노트)로 돌아오고, 노트 안에서 누르면 나무다
+        p.goto("https://engram.test/tabs");
+        p.wait_shown(tab);
+        p.tap(tab);
+        p.wait_for("location.pathname === '/item/7'");
+        a.eq(p.eval("location.search"), json!("?in=area%3A20"), "보던 노트로 돌아온다");
+        p.wait_shown(tab);
+        p.tap(tab);
+        p.wait_for("location.pathname === '/notes' && document.body.classList.contains('nt1')");
+        a.eq(p.eval(SEEN)["at"].clone(), json!("/notes#ntree"), "노트 안에서 누르면 나무");
+        // 「< 목록 이름」 으로 돌아간 그 목록: 노트 화면의 줄을 누르면 목록 단계다
+        p.goto("https://engram.test/item/7?in=area%3A20");
+        p.wait_shown(".nlist .nall");
+        p.tap(".nlist .nall");
+        p.wait_for("location.pathname === '/notes' && location.search === '?area=20'");
+        p.wait_shown("main ul.log > li");
+        a.eq(p.eval(SEEN)["up"].clone(), json!("집1"), "노트에서 목록으로");
+
+        // [+]: 한 줄 남기기 칸이 위에서 내려온다. 글 칸과 「편집기」 가 한 줄이고 「남기기」 까지 칸 안에 있다(글 칸에 커서가 있는 동안은 도구 줄이 둘째 줄에 선다)
+        p.tap(".nplus");
+        p.wait_shown("form.note[data-line] textarea");
+        p.wait_animations();
+        let sheet = p.eval(
+            r#"(() => { const q = x => document.querySelector(x), f = q('form.note[data-line]').getBoundingClientRect(),
+                row = ['textarea', '.nfull'].map(x => Math.round(q('form.note[data-line] > ' + x).getBoundingClientRect().top)), b = q('form.note[data-line] > button.pri').getBoundingClientRect();
+              return { open: q('.nplus').getAttribute('aria-expanded'), inside: f.left >= 0 && f.right <= innerWidth && f.top >= 0 && f.top < 80,
+                oneRow: new Set(row).size, send: b.width > 0 && b.right <= f.right && b.bottom <= f.bottom, editor: q('form.note[data-line] .nfull').getAttribute('href'),
+                focus: document.activeElement === q('form.note[data-line] textarea'), over: document.documentElement.scrollWidth - innerWidth }; })()"#,
+        );
+        a.eq(
+            sheet,
+            json!({"open": "true", "inside": true, "oneRow": 1, "send": true, "editor": "/notes/new?tag=%EB%A9%94%EB%AA%A8", "focus": true, "over": 0}),
+            "[+] 로 연 칸",
+        );
+        shot(&mut p, &format!("{width}-4-plus"));
+        // 쓰고 Enter 면 남긴다. 남긴 뒤 화면을 갈아 끼워도 칸은 열린 채다(이어서 쓴다)
+        p.type_text("폰에서 남기는 글");
+        p.press("Enter");
+        p.until("남기기 요청", |_| posts.borrow().iter().any(|body| body.to_string().contains("폰에서 남기는 글")));
+        p.wait_for("document.querySelector('form.note[data-line] textarea').value === ''");
+        a.eq(p.eval(SEEN)["line"].clone(), json!(true), "남긴 뒤에도 칸이 열려 있다");
+        // 칸 밖을 누르면 닫힌다. Esc 로도 닫힌다
+        p.eval("document.activeElement.blur()");
+        let (x, y) = (f64::from(width) / 2.0, f64::from(height) * 0.7);
+        p.call("Input.dispatchTouchEvent", json!({"type": "touchStart", "touchPoints": [{"x": x, "y": y}]}));
+        p.call("Input.dispatchTouchEvent", json!({"type": "touchEnd", "touchPoints": []}));
+        p.wait_for("!document.body.classList.contains('npl')");
+        a.eq(
+            (p.eval(SEEN)["line"].clone(), p.attr(".nplus", "aria-expanded")),
+            (json!(false), Some("false".to_owned())),
+            "칸 밖을 누르면 닫힌다",
+        );
+        p.tap("main > .nup");
+        p.wait_for("document.body.classList.contains('nt1')");
+        p.tap(".nplus");
+        p.wait_shown("form.note[data-line] textarea");
+        // 나무 단계에서 남겨도(화면을 갈아 끼운다) 나무 단계 그대로다
+        p.type_text("나무에서 남기는 글");
+        p.press("Enter");
+        p.until("나무에서 남기기 요청", |_| posts.borrow().iter().any(|body| body.to_string().contains("나무에서 남기는 글")));
+        p.wait_for("document.querySelector('form.note[data-line] textarea').value === ''");
+        p.press("Escape");
+        p.wait_for("!document.body.classList.contains('npl')");
+        let got = p.eval(SEEN);
+        a.eq(
+            (got["tree"].clone(), got["list"].clone(), got["line"].clone(), got["step"].clone(), got["over"].clone()),
+            (json!(true), json!(false), json!(false), json!(true), json!(0)),
+            format!("갈아 끼운 뒤에도 나무 단계 {got}"),
+        );
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
+        drop(p);
+        a.check(&mut c, format!("{width}: 폰 세 단계"));
+    }
+
+    // 넓은 화면은 그대로다: 주소에 #ntree 가 붙어도 나무 | 목록 두 칸이고 한 줄 남기기 칸이 머리에 있다. 폰용 줄과 [+] 는 없다
+    let mut p = b.page(View::new(1440, 900), |r: &Req| match r.pathname() {
+        "/notes" => Answer::html(&web.body(r.path()), ""),
+        _ => Answer::Abort,
+    });
+    p.goto("https://engram.test/notes?area=20#ntree");
+    p.wait_shown("main .ndense");
+    let mut a = Asserts::default();
+    let got = p.eval(SEEN);
+    a.eq(
+        with(&got, json!({"first": null})),
+        json!({"tree": true, "head": true, "find": true, "bar": true, "list": true, "up": null, "line": true, "plus": false, "first": null,
+               "step": true, "at": "/notes?area=20#ntree", "over": 0}),
+        "넓은 화면",
+    );
+    a.eq(p.rect("main > details.ntree").w, 220.0, "나무 칸 폭");
+    shot(&mut p, "1440");
+    a.check(&mut c, "1440: 넓은 화면은 그대로");
+}
