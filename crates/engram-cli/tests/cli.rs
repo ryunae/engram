@@ -1441,6 +1441,18 @@ mod cli {
         assert_eq!(w.paths(), ["/projects?subkind=client&all=1", "/projects?subkind=repo"]);
     }
 
+    /// 서랍은 `--kind drawer` 로 읽고 만든다. 목록 줄에는 할 일 개수 대신 종류만 적는다.
+    #[test]
+    fn test_drawers_by_kind() {
+        let w = W::new();
+        let row = json!({"id": 9, "name": "요리", "subkind": "drawer", "todo": 0, "blocked": 0, "done": 0, "cancelled": 0});
+        w.route("GET", "/projects?subkind=drawer", 200, json!([row]));
+        assert_eq!(w.cli(&["projects", "--kind", "drawer"]), (0, "## 프로젝트\n\n- 요리 | 서랍\n".to_owned(), String::new()));
+        w.route("POST", "/project", 201, json!({"document_id": 3, "replayed": false, "project": engram()}));
+        assert_eq!(w.cli(&["project", "new", "요리", "--kind", "drawer", "--actor", "user", "--source-key", "k"]).0, 0);
+        assert_eq!(w.sent(), json!({"actor": "user", "name": "요리", "subkind": "drawer", "source_key": "k"}));
+    }
+
     #[test]
     fn test_remember() {
         let w = W::new();

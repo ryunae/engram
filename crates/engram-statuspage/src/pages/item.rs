@@ -622,12 +622,13 @@ pub fn project_select(it: &Value, choices: &Value) -> R<String> {
 }
 
 /// 프로젝트 고르기의 선택지. 인박스와 종류별 묶음. 지금 든 프로젝트가 목록에 없으면 끝에 더한다.
+/// 서랍 묶음은 목록에 서랍이 있을 때(노트의 고르기 칸)만 선다.
 pub fn project_options(it: &Value, choices: &Value) -> R<String> {
     let now = get(it, "project_id")?;
     let list = items(choices)?;
     let pick = |v: &Value| if same(v, now) { " selected" } else { "" };
     let mut groups = String::new();
-    for k in HOMES {
+    for k in NOTE_HOMES {
         let mut got = Vec::new();
         for c in list {
             if is(at(c, "subkind")?, k) {
@@ -646,7 +647,7 @@ pub fn project_options(it: &Value, choices: &Value) -> R<String> {
     let mut shown = false;
     for c in list {
         let sub = at(c, "subkind")?;
-        shown |= HOMES.iter().any(|k| is(sub, k)) && same(at(c, "id")?, now);
+        shown |= NOTE_HOMES.iter().any(|k| is(sub, k)) && same(at(c, "id")?, now);
     }
     let stray = if matches!(now, Value::Null) || shown {
         String::new()

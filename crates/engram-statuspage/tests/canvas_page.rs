@@ -282,6 +282,11 @@ fn test_picker_hides_dev() {
     // 사람이 다루는 하위가 하나라도 있으면 그대로 보인다
     let mixed = put(canvas_routes(), "/project?id=20", page(json!([child(72, "repo"), child(30, "project")])));
     assert_in(&Site::start(mixed).get("/canvas").1, "큰 영역");
+    // 서랍은 판의 줄이 아니라 세지 않는다: 저장소와 서랍만 둔 영역도 숨고, 서랍만 둔 영역은 하위 없는 영역처럼 보인다
+    let with_drawer = put(canvas_routes(), "/project?id=20", page(json!([child(72, "repo"), child(74, "drawer")])));
+    assert_not_in(&Site::start(with_drawer).get("/canvas").1, "큰 영역");
+    let only_drawer = put(canvas_routes(), "/project?id=20", page(json!([child(74, "drawer")])));
+    assert_in(&Site::start(only_drawer).get("/canvas").1, "큰 영역");
     assert_in(&Site::start(put(canvas_routes(), "/project?id=20", page(json!([])))).get("/canvas").1, "큰 영역");
     assert_in(&Site::start(canvas_routes()).get("/canvas").1, "큰 영역");
 }

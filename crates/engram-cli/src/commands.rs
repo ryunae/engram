@@ -14,7 +14,7 @@ use crate::ids;
 use crate::render::DAYS;
 
 pub const DEFAULT_CONFIG: &str = "~/engram/config/engram.toml";
-const SUBKINDS: [&str; 6] = ["project", "area", "client", "repo", "person", "place"];
+const SUBKINDS: [&str; 7] = ["project", "area", "client", "repo", "person", "place", "drawer"];
 const SET_FIELDS: [&str; 12] =
     ["status", "title", "body", "day", "project", "assignee", "starts_at", "ends_at", "end_day", "repeat", "tz", "tags"];
 const SET_EXTRAS: [&str; 3] = ["occurred_at", "source_key", "text"];
