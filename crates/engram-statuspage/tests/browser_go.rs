@@ -170,7 +170,7 @@ fn rows_show_kind_home_and_line_and_keys_open_the_editor() {
                 ["/item/7", "#i-list-todo", "닭 사기", "", "할 일"],
                 ["/item/8", "#i-calendar", "닭 먹는 날", "", "집"],
                 ["/search?q=%EB%8B%AD", "#i-search", "'닭' 검색", "", ""],
-                ["/notes/new#title=%EB%8B%AD", "#i-plus", "새 노트 '닭'", "", "⇧Enter"]
+                ["/notes/new#title=%EB%8B%AD", "#i-plus", "새 노트 '닭'", "", "Shift+Enter"]
             ]),
             "줄마다 아이콘, 제목, 본문 한 줄, 사는 곳",
         );
@@ -212,7 +212,11 @@ fn rows_show_kind_home_and_line_and_keys_open_the_editor() {
         p.type_text(">");
         let all = p.eval(ROWS)["rows"].as_array().unwrap().len();
         p.type_text("새 노");
-        a.eq(p.eval(ROWS)["rows"].clone(), json!([["/notes/new", "#i-plus", "새 노트", "", "⌥N"]]), "> 뒤의 말로 화면과 동작을 좁힌다");
+        a.eq(
+            p.eval(ROWS)["rows"].clone(),
+            json!([["/notes/new", "#i-plus", "새 노트", "", "Option+N"]]),
+            "> 뒤의 말로 화면과 동작을 좁힌다",
+        );
         a.eq(all > 2, true, "> 만 치면 메뉴의 화면이 모두 보인다");
         p.press("Meta+k");
         p.wait_for("!document.querySelector('dialog.go')");

@@ -30,9 +30,9 @@ const add=(h,t,note,ic,line)=>{if(seen.has(h))return;seen.add(h);rows.push([h,t,
 if(!cmd&&!tag)for(const r of recent())if(r.h!==location.pathname&&(!q||r.t.toLowerCase().includes(low)))add(r.h,r.t,"최근",r.h[1]==="p"?"folder":"file-text");
 if(q&&!cmd)for(const f of found)add(f.href,f.title,f.home||(f.kind==="project"?"프로젝트":f.kind==="task"?"할 일":f.kind==="event"?"일정":""),ICON[f.kind]||"file-text",f.line);
 if(!tag)for(const[h,t,ic]of links())if(t.toLowerCase().includes(low))add(h,t,"화면",ic||"chevron-right");
-if(cmd&&"새 노트".includes(low))add("/notes/new","새 노트","⌥N","plus");
+if(cmd&&"새 노트".includes(low))add("/notes/new","새 노트","Option+N","plus");
 if(q&&!cmd&&!tag)add("/search?q="+encodeURIComponent(q),"'"+q+"' 검색","","search");
-if(q&&!cmd&&!tag&&![...recent(),...found.map(f=>({t:f.title}))].some(r=>r.t.toLowerCase()===low))add(fresh(q),"새 노트 '"+q+"'","⇧Enter","plus");
+if(q&&!cmd&&!tag&&![...recent(),...found.map(f=>({t:f.title}))].some(r=>r.t.toLowerCase()===low))add(fresh(q),"새 노트 '"+q+"'","Shift+Enter","plus");
 rows.forEach(r=>row(ul,...r));const all=[...ul.querySelectorAll("a")],pick=keep&&all.find(a=>a.getAttribute("href")===keep)||all[0];if(pick)pick.className="on"},
 ask=()=>{const q=box.querySelector("input").value.trim(),n=++seq;clearTimeout(timer);if(!q||q[0]===">"){found=[];return draw()}
 draw();timer=setTimeout(()=>fetch("/go?q="+encodeURIComponent(q),{cache:"no-store"}).then(r=>r.ok?r.json():{items:[]}).then(d=>{if(!box||n!==seq)return;const f=Array.isArray(d.items)?d.items:[];if(!f.length&&!found.length)return;
@@ -41,7 +41,7 @@ move=d=>{const all=[...box.querySelectorAll("a")],i=all.findIndex(a=>a.className
 const n=(i+d+all.length)%all.length;all.forEach((a,k)=>{a.className=k===n?"on":""});const li=all[n].parentNode,ul=li.parentNode,t=li.offsetTop-ul.offsetTop;
 if(t<ul.scrollTop)ul.scrollTop=t;else if(t+li.offsetHeight>ul.scrollTop+ul.clientHeight)ul.scrollTop=t+li.offsetHeight-ul.clientHeight},
 open=()=>{const was=box&&box.open;shut();if(was)return;found=[];box=document.createElement("dialog");box.className="go";box.setAttribute("aria-label","빠른 열기");
-const i=document.createElement("input");i.setAttribute("type","search");i.setAttribute("placeholder","노트 제목, #태그, >화면 | ⇧Enter 새 노트");i.setAttribute("aria-label","빠른 열기");i.setAttribute("maxlength","200");
+const i=document.createElement("input");i.setAttribute("type","search");i.setAttribute("placeholder","제목, #태그, >화면 | Shift+Enter 새 노트");i.setAttribute("aria-label","빠른 열기");i.setAttribute("maxlength","200");
 box.append(i,document.createElement("ul"));document.body.append(box);box.showModal();draw();i.addEventListener("input",ask);
 box.addEventListener("keydown",e=>{if(e.isComposing)return;if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();move(e.key==="ArrowDown"?1:-1)}
 else if(e.key==="Enter"){e.preventDefault();const a=box.querySelector("a.on"),v=box.querySelector("input").value.trim();if(e.shiftKey&&v[0]!==">")visit(fresh(v));else if(a)visit(a.getAttribute("href"))}});
