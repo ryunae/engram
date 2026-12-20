@@ -164,6 +164,17 @@ impl W {
         fs::read_to_string(self.alert()).map(|t| t.lines().map(str::to_owned).collect()).unwrap_or_default()
     }
 
+    /// 장애 기록의 (종류, 글).
+    fn incidents(&self) -> Vec<(String, String)> {
+        fs::read_to_string(self.state.join("incidents.tsv"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.split('\t').collect::<Vec<_>>())
+            .filter(|f| f.len() == 4 && f[1] == "restore-check")
+            .map(|f| (f[2].to_owned(), f[3].to_owned()))
+            .collect()
+    }
+
     fn result(&self) -> PathBuf {
         self.state.join("last-restore-check.json")
     }
@@ -288,6 +299,12 @@ fn restore_check() {
         format!("{:?}", w.alert_lines()),
     );
 
+    t.check_d(
+        "R3b 장애 기록: 통과만 있을 때는 없고, 실패는 fail 한 줄(같은 사유는 다시 안 씀)",
+        w.incidents() == [("fail".to_owned(), "복원 점검 실패: pg_restore 단계 실패".to_owned())],
+        format!("{:?}", w.incidents()),
+    );
+
     w.set_restore("mismatch");
     let rc = w.run();
     let r = w.res();
@@ -359,6 +376,14 @@ fn restore_check() {
             && !w.alert().exists()
             && handled.len() == 1
             && fs::read_to_string(&handled[0]).unwrap().lines().count() == n_alert,
+    );
+    let inc = w.incidents();
+    t.check_d(
+        "R8c 장애 기록: 사유가 바뀔 때마다 fail 한 줄(시작 안 함은 안 씀), 회복은 ok 한 줄",
+        inc.iter().map(|x| x.0.as_str()).collect::<Vec<_>>() == ["fail", "fail", "fail", "ok"]
+            && inc[1].1.contains("public.notes")
+            && inc[3].1 == "복원 점검 통과",
+        format!("{inc:?}"),
     );
     let loglines: Vec<String> = fs::read_to_string(w.logs.join("restore-check.log")).unwrap().lines().map(str::to_owned).collect();
     t.check_d(
@@ -440,6 +465,17 @@ fn restore_check() {
             && w.alert_lines().last().is_some_and(|l| l.contains("key=pg_restore")),
         format!("{landed:?}"),
     );
+    let strip = s["incidents_days"].as_array().and_then(|a| a.iter().find(|x| x["source"] == "restore-check")).cloned().unwrap_or_default();
+    let alarms = http::request(w.status_port, "GET", "/dev", None, &[]).text();
+    t.check_d(
+        "R12b 버튼 실패도 장애 기록 fail, 상태 화면 날 띠에 열린 장애로, 맨 위 띠에는 「복원 점검 실패」 한 번만",
+        w.incidents().last().is_some_and(|x| x.0 == "fail")
+            && strip["open"] == true
+            && strip["days"].as_array().and_then(|d| d.last()) == Some(&json!("stop"))
+            && alarms.contains("복원 점검 실패")
+            && !alarms.contains("복원 점검 장애"),
+        format!("{strip}"),
+    );
     w.set_restore("real");
     let old = mtime(&w.result());
     let _ = w.press(&origin);
@@ -450,6 +486,7 @@ fn restore_check() {
             && keys(&s["restore_check"]) == KEYS
             && !w.alert().exists()
             && w.handled().len() == 2
+            && w.incidents().last().is_some_and(|x| x.0 == "ok")
             && !dbs().contains(&w.scr),
         format!("{:?}", w.handled().iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>()),
     );

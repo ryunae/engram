@@ -114,6 +114,7 @@ pub struct RestoreCheck {
     bin: PathBuf,
     db: String,
     scratch: String,
+    state_dir: PathBuf,
     lock_path: PathBuf,
     pub result_path: PathBuf,
     alert_path: PathBuf,
@@ -145,6 +146,7 @@ impl RestoreCheck {
             result_path: sd.join("last-restore-check.json"),
             alert_path: sd.join("RESTORE-ALERT"),
             log_path: logs.join("restore-check.log"),
+            state_dir: sd,
             cfg,
         })
     }
@@ -409,10 +411,12 @@ impl RestoreCheck {
             if self.alert_path.exists() {
                 self.keep_alert()?;
             }
+            crate::incidents::record(&self.state_dir, "restore-check", false, "복원 점검 통과");
         } else {
             let (step, why) = why_failed(&res)?;
             self.alert(&step, &why)?;
             self.log(&format!("FAIL 단계={step} 사유={why}"))?;
+            crate::incidents::record(&self.state_dir, "restore-check", true, &format!("복원 점검 실패: {why}"));
         }
         Ok(Some(res))
     }

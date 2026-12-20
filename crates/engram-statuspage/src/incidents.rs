@@ -2,7 +2,9 @@
 //! 줄: `시각(KST, ISO)<TAB>출처<TAB>fail|ok<TAB>글`. 출처마다 마지막 줄이 fail 이면 열린 장애다.
 //! Postgres 가 죽어도 남아야 해서 파일이다. 화면은 읽기만 한다.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use engram_core::json::Value;
@@ -38,6 +40,21 @@ fn parse(line: &str) -> Option<Entry> {
     Some(Entry { at: at.to_owned(), source: source.to_owned(), fail: kind == "fail", text: text.to_owned() })
 }
 
+/// 한 줄 덧붙인다. 규칙은 스크립트들의 `incident` 와 같다(`bin/engram-dump.sh`): 그 출처의 직전 줄과 종류·글이 같으면 안 쓰고,
+/// ok 는 직전이 fail 일 때만 쓴다. 못 써도 부른 쪽 일은 막지 않는다.
+pub fn record(state_dir: &Path, source: &str, fail: bool, text: &str) {
+    let text = text.replace(['\t', '\n', '\r'], " ");
+    let all = read(state_dir);
+    let last = all.iter().rev().find(|e| e.source == source);
+    if last.is_some_and(|e| e.fail == fail && e.text == text) || (!fail && !last.is_some_and(|e| e.fail)) {
+        return;
+    }
+    let line = format!("{}\t{source}\t{}\t{text}\n", crate::date::now_kst().iso(), if fail { "fail" } else { "ok" });
+    if let Ok(mut f) = OpenOptions::new().append(true).create(true).mode(0o600).open(state_dir.join("incidents.tsv")) {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
 /// 출처마다 마지막 줄이 fail 인 것. 처음 나온 순서대로.
 pub fn open(entries: &[Entry]) -> Vec<&Entry> {
     let mut seen: Vec<&str> = Vec::new();
@@ -61,6 +78,7 @@ pub fn label(source: &str) -> &str {
         "remind" => "할 일 알림",
         "export" => "내보내기",
         "restore-drill" => "복원 연습",
+        "restore-check" => "복원 점검",
         "extensions" => "확장 판",
         "pg-version" => "Postgres 판",
         "agent-report" => "하루 AI 리포트",
@@ -214,6 +232,26 @@ mod tests {
         assert!(crate::v::truthy(crate::v::at(&strips[0], "open").unwrap()));
         assert!(bad(2).is_empty() && bad(3).is_empty());
         assert_eq!(crate::v::items(crate::v::at(&strips[1], "lines").unwrap()).unwrap().len(), 2, "창 안의 줄만, 최신순");
+    }
+
+    /// 2026-12-10·11 복원 점검이 이틀 실패했는데 장애 기록에 없었다. 같은 실패는 한 줄, 회복은 실패 뒤에만 한 줄.
+    #[test]
+    fn record_writes_a_fail_once_and_an_ok_only_after_a_fail() {
+        let dir = std::env::temp_dir().join(format!("engram-incidents-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let _ = fs::remove_file(dir.join("incidents.tsv"));
+        record(&dir, "restore-check", false, "통과");
+        assert!(read(&dir).is_empty(), "실패가 없었으면 ok 를 안 쓴다");
+        record(&dir, "restore-check", true, "확장 판\t불일치\n");
+        record(&dir, "restore-check", true, "확장 판 불일치 ");
+        record(&dir, "backup", true, "다른 출처");
+        record(&dir, "restore-check", false, "통과");
+        record(&dir, "restore-check", false, "통과");
+        let got: Vec<(String, bool, String)> = read(&dir).into_iter().map(|e| (e.source, e.fail, e.text)).collect();
+        fs::remove_dir_all(&dir).unwrap();
+        let rc = |fail, text: &str| ("restore-check".to_owned(), fail, text.to_owned());
+        assert_eq!(got, [rc(true, "확장 판 불일치 "), ("backup".to_owned(), true, "다른 출처".to_owned()), rc(false, "통과")]);
+        assert_eq!(label("restore-check"), "복원 점검");
     }
 
     #[test]

@@ -468,7 +468,8 @@ impl Ops {
         }
         let all = incidents::read(&sd);
         let open = incidents::open(&all);
-        for x in &open {
+        // 복원 점검은 아래에서 결과 파일로 「복원 점검 실패」를 따로 적는다(장애 기록은 날 띠와 지난 기록용)
+        for x in open.iter().filter(|x| x.source != "restore-check") {
             out.push(format!("{} 장애", incidents::label(&x.source)));
         }
         let manifest = fs::read_to_string(sd.join(format!("last-dump-{}.json", self.db))).ok().and_then(|s| json::loads(&s).ok());
