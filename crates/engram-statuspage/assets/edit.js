@@ -889,6 +889,30 @@ document.addEventListener("click",e=>{if(e.target?.closest?.(".npt"))return flip
  const a=e.target?.closest?.("main ul.log a"),id=idOf(a);if(!id)return;e.preventDefault();if(e.detail>1)location.href=a.href;else show(id)});
 document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing){e.preventDefault();flip()}});
 document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);paint()}catch{}})();
+// 노트 목록 정렬·촘촘한 줄·더 보기(2026-12-20): 고른 정렬(nsort)과 촘촘한 줄(ndense)은 이 기기에 남는다. 정렬 없이 /notes 를 열면 남겨 둔 정렬로 다시 연다(찾는 중에는 잘 맞는 순서 그대로 둔다).
+// 「더 보기」 는 쪽을 옮기지 않고, 그 링크의 화면을 받아 아직 없는 줄만 목록 끝에 덧붙이고 주소를 바꾼다(새로 고쳐도 같은 줄 수). 받지 못하면 보통 링크로 간다.
+// ponytail: 덧붙일 때마다 그 링크의 화면 전체(많아야 1,000줄)를 받는다. 느려지면 서버가 다음 줄만 주는 길을 만든다.
+(()=>{try{if(location.pathname!=="/notes"||typeof document.querySelector!=="function")return;
+const get=k=>{try{return localStorage.getItem(k)}catch{return null}},put=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch{}},
+u=new URL(location.href),s=get("nsort");
+if(s&&!u.searchParams.has("sort")&&!u.searchParams.get("q")&&[...document.querySelectorAll(".nsort a[data-sort]")].some(a=>a.dataset.sort===s)){u.searchParams.set("sort",s);return location.replace(u.href)}
+const paint=()=>{const on=get("ndense")==="1",b=document.querySelector(".ndense");document.body.classList.toggle("nd",on);if(b){b.hidden=false;b.setAttribute("aria-pressed",String(on))}},
+key=li=>li.querySelector("a")?.getAttribute("href");
+let busy=false;
+document.addEventListener("click",async e=>{const t=e.target;if(!t?.closest)return;
+ const a=t.closest(".nsort a[data-sort]");if(a)return put("nsort",a.dataset.sort);
+ if(t.closest(".ndense")){put("ndense",get("ndense")==="1"?"":"1");return paint()}
+ const m=t.closest("main p.more a"),ul=document.querySelector("main ul.log");
+ if(!m||!ul||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||typeof DOMParser!=="function")return;
+ e.preventDefault();if(busy)return;busy=true;m.setAttribute("aria-busy","true");
+ try{const r=await fetch(m.href,{headers:{Accept:"text/html"}});if(!r.ok)throw 0;
+  const got=new DOMParser().parseFromString(await r.text(),"text/html").querySelector("main ul.log");if(!got)throw 0;
+  const have=new Set([...ul.children].map(key)),rows=[...got.children].filter(li=>!have.has(key(li))).map(li=>document.importNode(li,true)),tail=got.closest("section")?.nextElementSibling;
+  ul.append(...rows);const p=m.closest("p.more");if(tail?.matches("p"))p.replaceWith(document.importNode(tail,true));else p.remove();
+  history.replaceState(history.state,"",m.href);try{sessionStorage.setItem("notes-from",location.pathname+location.search)}catch{}
+  rows[0]?.querySelector("a")?.focus({preventScroll:true})}catch{location.href=m.href}
+ busy=false});
+document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
 // 대시보드 세 칸(2026-12-15): 아주 넓은 화면(1800px 이상)이면 오른쪽 칸의 「봇이 한 일」 과 왼쪽 아래의 「변경 기록」 을 셋째 칸(.third)으로 옮긴다. 서버가 그리는 것은 두 칸 그대로다.
 // 옮긴 카드는 순서 끌기에서 빠진다(data-order 를 뗀다). 창이 다시 좁아지면 두 카드를 제자리로 돌려놓는다(화면을 새로 받지 않아 쓰던 칸이 그대로다). 봇 카드 자리는 숨은 표시(.bothome)로 기억한다.
 (()=>{try{if(typeof matchMedia!=="function"||typeof document.querySelector!=="function")return;const W=matchMedia("(min-width:1800px)"),

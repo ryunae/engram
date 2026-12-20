@@ -1548,6 +1548,9 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         let mut want = vec![("kind", "note")];
         want.extend(tags.iter().map(|t| ("tag", t.as_str())));
         want.extend(q.map(|q| ("q", q)));
+        // 정렬(`sort`). 기본(맨 앞)과 모르는 값은 싣지 않는다
+        let sort = first(qs, "sort").filter(|s| pages::NOTE_SORTS[1..].iter().any(|(k, _)| k == s));
+        want.extend(sort.map(|s| ("sort", s)));
         // API 는 한 번에 NOTES_CHUNK 개까지만 주므로, 더 보려면 offset 으로 이어 받아 한 목록으로 합친다.
         let asked = rows_asked(qs, pages::NOTES_MAX);
         let mut data = Value::Null;
@@ -1576,6 +1579,11 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             if rows < ask {
                 break;
             }
+        }
+        // 올해가 아닌 날짜에 연도를 붙이고 고른 정렬을 표시하도록 화면에 넘긴다
+        if let Value::Dict(base) = &mut data {
+            base.insert("today".to_owned(), Value::str(today().iso()));
+            base.extend(sort.map(|s| ("sort".to_owned(), Value::str(s))));
         }
         // 끊긴 링크는 전체 목록에서만 센다. 좁힌 목록은 두 읽기를 건너뛴다.
         // 함수가 아직 없거나 읽기가 실패해도 노트 목록은 그대로 그린다.

@@ -533,10 +533,26 @@ impl App {
         if by.is_some_and(|b| b.is_empty() || b.chars().count() > 64) {
             return Err(bad("by 는 1~64자"));
         }
+        // 정렬(sort)과 거르기 넷: 그 이름표가 아닌 것(not_by, 주인 이름표를 주면 봇 글 전체), 프로젝트 id, 틀, 영역.
+        let (sort, not_by, project, typ) =
+            (first(q, "sort"), first(q, "not_by").map(py::strip), first(q, "project"), first(q, "type").map(py::strip));
+        if sort.is_some_and(|s| !["made", "edited", "title", "links"].contains(&s)) {
+            return Err(bad("sort 는 made, edited, title, links"));
+        }
+        if not_by.is_some_and(|b| b.is_empty() || b.chars().count() > 64) {
+            return Err(bad("not_by 는 1~64자"));
+        }
+        if project.is_some_and(|p| p.is_empty() || p.len() > 18 || !p.bytes().all(|b| b.is_ascii_digit())) {
+            return Err(bad("project 는 숫자"));
+        }
+        if typ.is_some_and(|t| t.is_empty() || t.chars().count() > 64) {
+            return Err(bad("type 은 1~64자"));
+        }
+        let more = sort.is_some() || not_by.is_some() || project.is_some() || typ.is_some() || q.contains_key("area");
         let filtered = from.is_some() || to.is_some() || by.is_some();
         if kind == "all" {
-            if filtered {
-                return Err(bad("from, to, by 는 kind note·log 에서만"));
+            if filtered || more {
+                return Err(bad("from, to, by, sort, not_by, project, type, area 는 kind note·log 에서만"));
             }
             if term.is_empty() {
                 return Err(bad("q 가 없음"));
@@ -583,9 +599,25 @@ impl App {
         } else {
             String::new()
         };
+        // 새 인자는 줄 때만 이름으로 싣는다(115 마이그레이션 뒤의 모양). 안 주면 옛 함수와도 맞는다.
+        let extra = if more {
+            let area = match self.area_param(q, false).await? {
+                Some(a) => i128_of(at(&a, "id")?)?.to_string(),
+                None => "null".to_owned(),
+            };
+            format!(
+                ", p_sort => {}, p_not_by => {}, p_project => {}, p_type => {}, p_area => {area}",
+                lit_opt(sort),
+                lit_opt(not_by),
+                project.unwrap_or("null"),
+                lit_opt(typ)
+            )
+        } else {
+            String::new()
+        };
         let mut out = self
             .sj(&format!(
-                "select core.note_list(array(select jsonb_array_elements_text({}::jsonb)), {}, {limit}{skip})",
+                "select core.note_list(array(select jsonb_array_elements_text({}::jsonb)), {}, {limit}{skip}{extra})",
                 lit_str(&dumps(&tags, false, false)),
                 lit_opt(Some(term).filter(|t| !t.is_empty()))
             ))
