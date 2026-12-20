@@ -1580,7 +1580,22 @@ fn markdown_test_open_name_and_quick_titles() {
             .set("/names?q=%EC%9C%84%ED%82%A4+B&exact=1&limit=5", one.clone())
             .set("/names?q=%EA%B0%80%2F%EB%82%98%2F%EC%97%86%EC%9D%8C&exact=1&limit=5", json!([]))
             .set("/names?q=%EA%B2%B9%EC%B9%A8&exact=1&limit=5", two)
-            .set("/names?q=%EC%9C%84%ED%82%A4&limit=10", one),
+            .set(
+                "/names?q=%EC%9C%84%ED%82%A4&limit=10",
+                json!([{"id": 50, "kind": "note", "title": "위키 B", "project": "가계 부", "area_path": "개인 › 집", "excerpt": "본문 한 줄"},
+                       {"id": 2, "kind": "project", "title": "위키 일감", "project": null, "area_path": "개인", "excerpt": ""},
+                       {"id": 7, "kind": "task", "title": "위키 고치기", "project": null, "excerpt": ""}]),
+            )
+            .set(
+                "/tags",
+                json!({"tags": [{"tag": "요리", "n": 9, "notes": 7}, {"tag": "요리/메인", "n": 3, "notes": 3}, {"tag": "요리할 일", "n": 2, "notes": 0},
+                                {"tag": "제주", "n": 1, "notes": 1}]}),
+            )
+            .set("/items?kind=note&tag=%EC%9A%94&limit=10", json!({"total": 0, "tags": [], "items": []}))
+            .set(
+                "/items?kind=note&tag=%EC%9A%94%EB%A6%AC&tag=%EC%A0%9C%EC%A3%BC&q=%EB%8B%AD+%EA%B5%AC%EC%9D%B4&limit=10",
+                json!({"total": 1, "tags": [], "items": [{"id": 60, "title": "닭구이", "tags": ["요리", "제주"], "project": null, "excerpt": "닭 한 마리"}]}),
+            ),
     );
     // 하나면 그 항목, 없으면 그 이름(폴더 경로면 마지막 조각)으로 새 노트 칸, 둘 이상이면 검색
     assert_eq!(w.redirect("/open?name=%EC%9C%84%ED%82%A4+B", true), (302, "/item/50".to_owned()));
@@ -1592,7 +1607,31 @@ fn markdown_test_open_name_and_quick_titles() {
     // 빠른 열기의 제목 찾기
     let (code, body) = w.get("/go?q=%EC%9C%84%ED%82%A4");
     assert_eq!(code, 200);
-    assert_eq!(body, r#"{"items": [{"href": "/item/50", "title": "위키 B", "kind": "note"}]}"#);
+    // 줄마다 종류, 사는 곳(프로젝트, 없으면 영역), 본문 한 줄
+    assert_eq!(
+        body,
+        concat!(
+            r#"{"items": [{"href": "/item/50", "title": "위키 B", "kind": "note", "home": "가계 부", "line": "본문 한 줄"}, "#,
+            r#"{"href": "/project/2", "title": "위키 일감", "kind": "project", "home": "개인", "line": ""}, "#,
+            r#"{"href": "/item/7", "title": "위키 고치기", "kind": "task", "home": "", "line": ""}]}"#
+        )
+    );
+    // #태그 만 치면 이름이 맞고 노트가 있는 태그 줄이 먼저(그 태그의 노트 목록으로), 그 아래 그 태그가 붙은 노트
+    assert_eq!(
+        w.get("/go?q=%23%EC%9A%94").1,
+        concat!(
+            r##"{"items": [{"href": "/notes?tag=%EC%9A%94%EB%A6%AC", "title": "#요리", "kind": "tag", "home": "노트 7", "line": ""}, "##,
+            r##"{"href": "/notes?tag=%EC%9A%94%EB%A6%AC%2F%EB%A9%94%EC%9D%B8", "title": "#요리/메인", "kind": "tag", "home": "노트 3", "line": ""}]}"##
+        )
+    );
+    // 뒤에 말을 더하면 태그 줄 없이 그 태그(여럿이면 모두)의 노트에서 찾는다
+    assert_eq!(
+        w.get("/go?q=%23%EC%9A%94%EB%A6%AC+%EB%8B%AD+%23%EC%A0%9C%EC%A3%BC+%EA%B5%AC%EC%9D%B4").1,
+        r#"{"items": [{"href": "/item/60", "title": "닭구이", "kind": "note", "home": "", "line": "닭 한 마리"}]}"#
+    );
+    // # 만 있거나 API 가 모르는 주소면 빈 목록
+    assert_eq!(w.get("/go?q=%23").1, r#"{"items": []}"#);
+    assert_eq!(w.get("/go?q=%EC%97%86%EB%8A%94%EB%A7%90").1, r#"{"items": []}"#);
 }
 
 #[test]

@@ -962,6 +962,7 @@ impl App {
     }
 
     /// 이름으로 항목 찾기(`core.name_find`). `exact=1` 이면 `[[이름]]` 이 갈 곳, 아니면 빠른 열기의 제목 찾기.
+    /// 빠른 열기의 줄에는 사는 곳(`project`, 영역 이름표 `area_path`)과 본문 한 줄(`excerpt`)이 붙는다.
     pub async fn names(&self, q: &Q) -> R {
         let term = py::strip(first(q, "q").unwrap_or(""));
         if term.is_empty() {
@@ -972,7 +973,14 @@ impl App {
         }
         let limit = need_limit(q, 10, 50, "limit")?;
         let exact = first(q, "exact") == Some("1");
-        self.sj(&format!("select core.name_find({}, {limit}, {})", lit_str(term), lit_bool(exact))).await
+        let mut rows = self.sj(&format!("select core.name_find({}, {limit}, {})", lit_str(term), lit_bool(exact))).await?;
+        if !exact {
+            // 찾는 말은 제목에 있다. 본문 한 줄은 그 말 둘레가 아니라 글의 첫 줄이다
+            excerpt_rows(&mut rows, "")?;
+            let Value::List(list) = &mut rows else { return Err(Fail::Crash("TypeError")) };
+            self.area_paths(list, "id", false).await?;
+        }
+        Ok(rows)
     }
 
     /// 미연결 언급(`core.unlinked_mentions`): 이 항목의 이름을 링크 없이 글로만 적은 다른 항목.

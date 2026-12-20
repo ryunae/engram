@@ -530,22 +530,12 @@ impl Asked {
         Reply { code: 204, head: vec![("Cache-Control", NO_STORE.to_owned())], body: Bytes::new() }
     }
 
-    /// 빠른 이동(go.js)의 제목 찾기. `{"items": [{href, title, kind}]}`. API 가 답하지 않으면 빈 목록이다(검색 줄은 그대로 뜬다).
+    /// 빠른 이동(go.js)의 제목 찾기. `{"items": 줄들}`(`go_rows`). API 가 답하지 않으면 빈 목록이다(검색 줄은 그대로 뜬다).
     fn go(&mut self, query: &str) -> R<Reply> {
         let qs = parse_qs(query);
         let q = qs.get("q").and_then(|v| v.first()).map_or("", |s| py::strip(s));
-        let found = if q.is_empty() || q.chars().count() > 200 {
-            Value::List(Vec::new())
-        } else {
-            let path = format!("/names?{}", py::urlencode(&[("q", q), ("limit", "10")]));
-            self.site.ops.call("GET", &path, None).unwrap_or(Value::List(Vec::new()))
-        };
-        let mut out = Vec::new();
-        for it in items(&found).unwrap_or(&[]) {
-            let (Ok(id), Ok(kind), Some(title)) = (crate::v::id_of(it, "id"), at(it, "kind"), get_title(it)) else { continue };
-            let page = if crate::v::is(kind, "project") { "project" } else { "item" };
-            out.push(Value::dict([("href", Value::Str(format!("/{page}/{id}"))), ("title", Value::Str(title)), ("kind", kind.clone())]));
-        }
+        let ops = self.site.ops.clone();
+        let out = if q.is_empty() || q.chars().count() > 200 { Vec::new() } else { go_rows(&|p| ops.call("GET", p, None), q) };
         Ok(self.out(200, json_bytes(&Value::dict([("items", Value::List(out))]))?, JSON, Vec::new(), NO_STORE))
     }
 
@@ -1198,6 +1188,63 @@ fn get_title(it: &Value) -> Option<String> {
         Value::Str(t) => Some(t.clone()),
         _ => None,
     }
+}
+
+/// 빠른 열기에서 이름이 맞는 태그를 몇 줄까지 보일지.
+const GO_TAGS: usize = 5;
+
+/// 빠른 열기(go.js)의 줄 `[{href, title, kind, home, line}]`. `home` 은 사는 곳(프로젝트, 없으면 영역), `line` 은 본문 한 줄이다.
+/// `#태그` 로 시작하면 `#` 낱말은 태그(여럿이면 모두 붙은 노트만), 나머지는 제목·본문에서 찾을 말이다. 찾을 말이 없으면 이름에
+/// 마지막 태그 글자가 든 태그 줄(`kind` tag, 그 태그의 노트 목록으로 간다)이 먼저 온다. API 가 답하지 않은 몫은 빈다.
+fn go_rows(get: screen::Get<'_>, q: &str) -> Vec<Value> {
+    let text = |it: &Value, k: &str| match at(it, k) {
+        Ok(Value::Str(s)) => s.clone(),
+        _ => String::new(),
+    };
+    let row = |href: String, title: String, kind: &str, home: String, line: String| {
+        Value::dict([
+            ("href", Value::Str(href)),
+            ("title", Value::Str(title)),
+            ("kind", Value::str(kind)),
+            ("home", Value::Str(home)),
+            ("line", Value::Str(line)),
+        ])
+    };
+    let mut out = Vec::new();
+    let found = if q.starts_with('#') {
+        let (tags, words): (Vec<&str>, Vec<&str>) = q.split_whitespace().partition(|w| w.starts_with('#'));
+        let tags: Vec<&str> = tags.iter().map(|t| t.trim_start_matches('#')).filter(|t| !t.is_empty()).collect();
+        let (Some(last), words) = (tags.last(), words.join(" ")) else { return out };
+        if words.is_empty()
+            && let Ok(known) = get("/tags")
+        {
+            let last = last.to_lowercase();
+            let named = |t: &&Value| text(t, "tag").to_lowercase().contains(&last) && at(t, "notes").is_ok_and(|n| str_of(n) != "0");
+            for t in at(&known, "tags").and_then(items).unwrap_or(&[]).iter().filter(named).take(GO_TAGS) {
+                let tag = text(t, "tag");
+                let home = format!("노트 {}", at(t, "notes").map_or(String::new(), str_of));
+                out.push(row(format!("/notes?{}", py::urlencode(&[("tag", tag.as_str())])), format!("#{tag}"), "tag", home, String::new()));
+            }
+        }
+        let mut pairs = vec![("kind", "note")];
+        pairs.extend(tags.iter().map(|t| ("tag", *t)));
+        if !words.is_empty() {
+            pairs.push(("q", words.as_str()));
+        }
+        pairs.push(("limit", "10"));
+        get(&format!("/items?{}", py::urlencode(&pairs))).ok().and_then(|v| at(&v, "items").ok().cloned())
+    } else {
+        get(&format!("/names?{}", py::urlencode(&[("q", q), ("limit", "10")]))).ok()
+    };
+    for it in found.as_ref().and_then(|f| items(f).ok()).unwrap_or(&[]) {
+        let (Ok(id), Some(title)) = (crate::v::id_of(it, "id"), get_title(it)) else { continue };
+        // 노트 목록(`/items`)의 줄에는 종류가 없다. 모두 노트다
+        let kind = Some(text(it, "kind")).filter(|k| !k.is_empty()).unwrap_or_else(|| "note".to_owned());
+        let page = if kind == "project" { "project" } else { "item" };
+        let home = Some(text(it, "project")).filter(|p| !p.is_empty()).unwrap_or_else(|| text(it, "area_path"));
+        out.push(row(format!("/{page}/{id}"), title, &kind, home, text(it, "excerpt")));
+    }
+    out
 }
 
 /// `{"text": 글}` 을 그린 `{"html": …}`. 글이 아니거나 너무 길면 400. `[[#번호]]` 와 하나로 정해지는 `[[이름]]` 은 링크가 된다.
