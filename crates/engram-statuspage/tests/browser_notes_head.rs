@@ -1,4 +1,5 @@
 //! 노트 목록 머리(2026-12-16, UX 방향 「다」 첫 걸음): 검색, 한 줄 쓰기, 거르는 줄 한 줄. 첫 노트가 화면 위쪽에서 시작한다.
+//! 1440px 부터는 목록이 미리 읽기 옆의 420px 칸이라(노트 1-5) 거르는 줄이 한 줄 더 접힌다. 그 폭의 상한은 40% 고, 한 칸으로 보는 1280px 는 35% 그대로다.
 //! 태그는 한 줄이고 「태그 더 보기」 를 누르면 전부 나온다. 「끊긴 링크」 는 칩 하나고 누르면 목록이 나온다. 검색과 쓰기는 그대로다.
 //! 폰(노트 1-7)에서는 한 줄 쓰기가 머리에서 빠져 [+] 단추 뒤로 간다. 머리는 검색과 거르는 줄이고 첫 노트가 더 위에서 시작한다.
 
@@ -44,9 +45,13 @@ fn notes_list_starts_near_the_top_and_keeps_every_tool() {
     let html = web.body("/notes");
     let mut c = Checks::new("browser_notes_head.rs");
     let mut b = common::browser();
-    for (width, phone, scheme, most) in
-        [(1440, false, "light", 0.35), (1440, false, "dark", 0.35), (390, true, "light", 0.4), (390, true, "dark", 0.4)]
-    {
+    for (width, phone, scheme, most) in [
+        (1440, false, "light", 0.4),
+        (1280, false, "light", 0.35),
+        (1280, false, "dark", 0.35),
+        (390, true, "light", 0.4),
+        (390, true, "dark", 0.4),
+    ] {
         let at = format!("{width} {scheme}");
         let mut view = if phone { View::new(width, 844).phone() } else { View::new(width, 900) };
         view.color_scheme = scheme;

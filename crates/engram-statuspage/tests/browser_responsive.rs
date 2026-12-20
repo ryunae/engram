@@ -234,7 +234,7 @@ fn n(v: &Value) -> f64 {
 const METRICS: &str = r#"(() => {
   const daily = document.querySelector('.grid.daily');
   return {
-    main: document.querySelector('main').getBoundingClientRect().width,
+    main: document.querySelector('main').getBoundingClientRect().width + (document.querySelector('.npane')?.getBoundingClientRect().width ?? 0),
     sidebar: document.querySelector('nav').getBoundingClientRect().width,
     scrollWidth: document.documentElement.scrollWidth,
     dailyWidth: daily ? daily.getBoundingClientRect().width : null,

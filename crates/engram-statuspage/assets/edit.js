@@ -843,6 +843,34 @@ paint=()=>{document.body.classList.toggle("lshut",shut());const h=document.query
  const s=document.querySelector("main>aside.nlist"),c=s?.querySelector("a[aria-current]");if(c){const r=c.getBoundingClientRect(),v=s.getBoundingClientRect();if(r.top<v.top||r.bottom>v.bottom)s.scrollTop+=r.top-v.top-v.height/2}};
 document.addEventListener("click",e=>{if(!e.target?.closest?.(".nlt"))return;try{localStorage.setItem("nlist",shut()?"1":"0")}catch{}paint()});
 document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
+// 본문만 바꿔 끼우기(2026-12-20, 노트 1-5): 넓은 화면(1200px~, 목록 칸이 보이는 폭)의 노트 한 건 화면에서 목록 칸의 노트를 누르면 쪽을 옮기지 않는다.
+// 그 주소의 화면을 받아 나무와 목록 칸을 뺀 나머지(사는 곳, 제목 줄, 본문, 정보 칸)만 바꿔 끼우고 주소를 바꾼다(pushState). 나무의 펼침과 두 칸의 스크롤, 「더 보기」 로 받은 줄은 그대로다.
+// 목록 칸은 지금 줄 표시와 이 노트 번호가 든 링크(정렬·쓴 사람, 더 보기)만, 나무는 표시(목록의 가지, 노트가 사는 가지)만 받은 화면대로 옮긴다. 뒤로·앞으로는 그 주소를 다시 받아 같은 방법으로 바꾼다.
+// 받지 못했거나 받은 화면이 같은 목록의 노트 화면이 아니면 보통 링크처럼 간다. 쓰던 글이 있으면(dirty) 끼어들지 않는다. 버전 관리 화면에서는 하지 않는다.
+// 바꾼 뒤 engram:reloaded 를 알려 「목록」·「정보」 단추, 쓰던 글 되살리기, 받은 줄 함이 새 본문에 다시 걸리고, engram:opened 로 연 기록(최근)을 남긴다. 그 밖의 스크립트는 document 에서 듣는다.
+(()=>{try{const SIDE="details.ntree,aside.nlist",DOC="main>.sheet.doc:not(.olds)",q1=(r,s)=>r?.querySelector(s);
+if(typeof DOMParser!=="function"||typeof matchMedia!=="function"||typeof history?.pushState!=="function"||!q1(document,"main>aside.nlist")||!q1(document,DOC))return;
+const W=matchMedia("(min-width:1200px)"),idOf=h=>(/^\/item\/(\d{1,18})(?:\?|$)/.exec(h||"")||[])[1],here=()=>location.pathname+location.search,name=l=>q1(l,".nall")?.getAttribute("href");
+let seq=0,at=here();
+const mark=(list,id)=>{for(const a of list.querySelectorAll("ul.log a[href^='/item/']"))if(idOf(a.getAttribute("href"))===id)a.setAttribute("aria-current","true");else a.removeAttribute("aria-current")},
+go=async(href,push)=>{const n=++seq,id=idOf(href),main=q1(document,"main"),list=q1(main,":scope>aside.nlist");if(list)mark(list,id);let doc=null;
+ try{const r=await fetch(href,{headers:{Accept:"text/html"}});if(r.ok)doc=new DOMParser().parseFromString(await r.text(),"text/html")}catch{}
+ if(n!==seq)return;const got=q1(doc,"main>aside.nlist");
+ if(!list||!got||!q1(doc,DOC)||name(got)!==name(list))return push?location.assign(href):location.reload();
+ for(const x of[...main.children])if(!x.matches(SIDE))x.remove();
+ main.append(...[...q1(doc,"main").children].filter(x=>!x.matches(SIDE)));
+ // 목록 칸: 읽은 줄 밖이라 끝에 따로 섰던 옛 노트는 빼고, 새 노트가 줄에 없으면 받은 화면의 그 줄을 붙인다
+ const out=q1(list,"li.out");if(out&&!q1(out,"a[aria-current]"))out.remove();
+ if(!q1(list,"ul.log a[aria-current]")&&q1(got,"li.out"))q1(list,"ul.log")?.append(q1(got,"li.out"));
+ for(const a of list.querySelectorAll(".nlh a[href^='/item/'],p.more a[href^='/item/']"))a.setAttribute("href",a.getAttribute("href").replace(/^\/item\/\d+/,"/item/"+id));
+ const on=new Map([...doc.querySelectorAll("main>details.ntree a[aria-current]")].map(a=>[a.getAttribute("href"),a.getAttribute("aria-current")])),tree=q1(main,":scope>details.ntree");
+ for(const a of tree?.querySelectorAll("a[href]")??[]){const v=on.get(a.getAttribute("href"));if(!v){a.removeAttribute("aria-current");continue}
+  a.setAttribute("aria-current",v);for(let d=a.closest("details");d&&d!==tree;d=d.parentElement?.closest("details"))d.open=true}
+ if(push){history.pushState(null,"",href);scrollTo(0,0)}at=here();document.title=doc.title;
+ document.dispatchEvent(new Event("engram:reloaded"));document.dispatchEvent(new Event("engram:opened"))};
+document.addEventListener("click",e=>{if(!W.matches||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||(typeof dirty==="function"&&dirty()))return;
+ const h=e.target?.closest?.("main>aside.nlist ul.log a[href^='/item/']")?.getAttribute("href");if(!idOf(h))return;e.preventDefault();if(h!==here())go(h,true)});
+addEventListener("popstate",()=>{if(here()!==at)go(here(),false)})}catch{}})();
 // 곁 칸(aside.rail, 2026-12-15): 넓은 화면(1200px 이상)에서 본문 옆 정보 칸을 「정보」 단추나 ⌘\ 로 접는다. 접은 것은 노트 편집기 옆 칸과 같은 이름(nside)으로 기기에 남는다. 넓은 화면에서는 목차를 펼쳐 둔다(창을 넓혀도). 더 보기 메뉴가 없는 버전 관리 화면은 버전 목록이 곧 할 일이라 단추를 두지 않고 접지도 않는다.
 // 왼쪽 틀(나무와 목록, 노트 1-3)이 선 노트 화면은 1600px 아래에서 본문이 읽는 폭보다 좁아진다. 손으로 접거나 편 적이 없는 기기에서는 그 폭에서 접어 둔다.
 (()=>{try{if(typeof matchMedia!=="function"||!document.querySelector?.("main .rail"))return;
@@ -855,10 +883,10 @@ flip=()=>{try{localStorage.setItem("nside",shut()?"1":"0")}catch{}paint()};
 document.addEventListener("click",e=>{if(e.target?.closest?.(".rlt"))flip()});
 document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing&&document.querySelector("main .rail")&&document.querySelector(".dochead .dmenu")){e.preventDefault();flip()}});
 document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);ROOMY.addEventListener("change",paint);paint()}catch{}})();
-// 노트 목록 미리 읽기(2026-12-15): 아주 넓은 화면(1800px 이상)의 /notes 에서 노트를 누르면 쪽을 옮기지 않고 목록 옆 칸(aside.npane)에 그 노트를 펼쳐 읽는다.
+// 노트 목록 미리 읽기(2026-12-15, 노트 1-5 에서 1800px -> 1440px): 넓은 화면(1440px 이상)의 /notes 에서 노트를 누르면 쪽을 옮기지 않고 목록 옆 칸(aside.npane)에 그 노트를 펼쳐 읽는다.
 // 읽기만 한다(노트 화면을 받아 그린 본문만 옮긴다). 두 번 누르거나 칸의 「한 장으로」 로 한 장 화면에 간다. 「미리 읽기」 단추나 ⌘\ 로 끄면 예전처럼 누를 때 쪽을 옮기고, 끈 것은 기기에 남는다(npane).
 (()=>{try{if(location.pathname!=="/notes"||typeof matchMedia!=="function"||typeof DOMParser!=="function")return;
-const W=matchMedia("(min-width:1800px)"),off=()=>{try{return localStorage.getItem("npane")==="0"}catch{return false}},on=()=>W.matches&&!off(),
+const W=matchMedia("(min-width:1440px)"),off=()=>{try{return localStorage.getItem("npane")==="0"}catch{return false}},on=()=>W.matches&&!off(),
 el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x},
 idOf=a=>(/^\/item\/(\d{1,18})(?:\?|$)/.exec(a?.getAttribute("href")||"")||[])[1];
 let pane=null,cur=null,seq=0;
@@ -1157,10 +1185,10 @@ addEventListener("scroll",()=>{if(box&&on)place(on)},{passive:true})}catch{}})()
 // 이모지가 붙은 옛 주소(#🧼-개인-위생)는 앞 이모지를 떼고 찾는다.
 // ponytail: 뗀 id 가 화면 id(undo 등, mdhtml PAGE_IDS)와 같아 제목 id 가 -2 로 붙은 경우는 모른다(옛 주소가 제목으로 안 감, 지금 데이터 0건).
 // 고치려면 뗀 id 로 찾은 것이 제목(h1~h6)이 아닐 때 id+"-2" 를 찾는다.
-(()=>{const m=location.pathname.match(/^\/item\/([0-9]{1,18})$/);if(!m)return;
+(()=>{if(!/^\/item\/[0-9]{1,18}$/.test(location.pathname))return;
 const want=()=>{try{return decodeURIComponent(location.hash.slice(1))}catch{return""}},
 e="[\\u{1F000}-\\u{1FAFF}\\u{2300}-\\u{23FF}\\u{2600}-\\u{2775}\\u{2794}-\\u{27BF}\\u{2B00}-\\u{2BFF}\\u{FE0E}\\u{FE0F}\\u{200D}\\u{20E3}\\u{E0020}-\\u{E007F}]",lead=new RegExp("^"+e+"(?:"+e+"|-)*","u"),
-hop=()=>{const raw=want();if(!raw||document.getElementById(raw))return;
+hop=()=>{const raw=want(),m=location.pathname.match(/^\/item\/([0-9]{1,18})$/);if(!m||!raw||document.getElementById(raw))return;
 const id=raw.replace(lead,"")||raw,hash=id===raw?location.hash:"#"+encodeURIComponent(id);
 if(id!==raw&&document.getElementById(id))return location.replace(hash);
 if(!document.querySelector("p.turn"))return;
