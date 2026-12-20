@@ -1,5 +1,6 @@
 //! 서랍: 프로젝트 행의 종류 drawer. 할 일 없는 노트 묶음이 사는 곳이다.
 //! 평면(부모는 영역만, 누구의 부모도 아님), 할 일·일정은 못 삶, 이름이 겹치면 그 이름을 쓰는 행을 돌려줌.
+//! 프로젝트를 다루는 곳 가운데 서랍이 빠지는 곳(영역 판의 줄, 서랍의 판, 저장소의 프로젝트)과 드는 곳(노트 나무).
 //! 시험 DB(`rt_drawers_*`) 하나에 함수들을 차례로 돌린다.
 
 mod common;
@@ -129,6 +130,90 @@ fn test_name_taken(c: &Core, ck: &mut Checks) {
     ck.check("비슷한 이름은 후보가 아니다", held(json!(["티블"])) == json!([]));
 }
 
+/// 판: 서랍은 영역 판의 줄이 아니고, 서랍을 뿌리로 한 판은 없다(판에서 만드는 할 일을 서랍이 못 받는다).
+fn test_no_board(c: &Core, ck: &mut Checks) {
+    let area = pj(c, "판 영역", "area");
+    let kw = |sub: &str| json!({"subkind": sub, "parent": id(&area)});
+    let (lane, d) = (p(c, "판 프로젝트", kw("project")), p(c, "판 서랍", kw("drawer")));
+    let note = o(c, "note", "서랍 속 노트", json!({"project": "판 서랍"}));
+    let board = c.call(&format!("select core.board_view({})", id(&area)));
+    ck.check_d("영역 판의 줄에 프로젝트는 있고 서랍은 없다", ids(&board["children"]) == [id(&lane)], &board["children"]);
+    ck.check_d("서랍 속 노트는 영역 판의 카드가 아니다", !ids(&board["cards"]).contains(&id(&note)), &board["cards"]);
+    let (host, root) = (lit_str(&c.host), id(&d));
+    let gone = |sql: String| fails(c, &sql).as_deref() == Some("not_found");
+    ck.check("서랍을 뿌리로 한 판은 없다", gone(format!("select core.board_view({root})")));
+    ck.check(
+        "서랍에는 자리를 못 남긴다",
+        gone(format!("select core.set_board_spots({host}, {}, 'admin', {root}, '{{\"c1\": [0, 0]}}'::jsonb)", c.epoch)),
+    );
+    ck.check(
+        "서랍의 자리는 못 고친다",
+        gone(format!("select core.patch_board_spots({host}, {}, 'admin', {root}, '{{}}'::jsonb, '[]'::jsonb)", c.epoch)),
+    );
+    ck.check("프로젝트를 뿌리로 한 판은 그대로다", fails(c, &format!("select core.board_view({})", id(&lane))).is_none());
+}
+
+/// 저장소의 프로젝트: 칸 「저장소」가 적혀 있어도 서랍은 건너뛴다(그 저장소에서 만드는 일을 서랍이 못 받는다).
+fn test_not_a_repo_project(c: &Core, ck: &mut Checks) {
+    // 칸 「저장소」는 주인만 쓴다(core.project_repo_guard). 같은 문장 안에서 주인 표시를 켠다
+    let made = |name: &str, sub: &str| {
+        let sql = format!(
+            "with on_ as materialized (select set_config('engram.owner', 'on', true)) select core.create_project({}, {}, 'admin', {}, {}, \
+             null, null, null, null, null, null, '{{\"저장소\": [\"o/drawer\"]}}'::jsonb, null, null, null, {}, null) from on_",
+            lit_str(&c.host),
+            c.epoch,
+            lit_str(name),
+            lit_str(sub),
+            lit_str(&key())
+        );
+        c.call(&sql)["project"]["id"].as_i64().unwrap()
+    };
+    let pick = || c.call("select coalesce(core.repo_project_pick('o/drawer'), 'null')");
+    made("저장소 서랍", "drawer");
+    ck.check_d("서랍만 적어 둔 저장소에는 프로젝트가 없다", pick().is_null(), pick());
+    let real = made("저장소 프로젝트", "project");
+    ck.check_d("먼저 만든 서랍을 건너뛰고 프로젝트를 고른다", pick()["id"] == real && pick()["by"] == "field", pick());
+}
+
+/// 노트 나무: 서랍은 비어 있어도 서고, 그 서랍을 둔 영역과 큰 영역도 노트 없이 선다. 보관한 빈 서랍은 빠진다.
+fn test_note_tree(c: &Core, ck: &mut Checks) {
+    let big = pj(c, "나무 큰 영역", "area");
+    let small = p(c, "나무 작은 영역", json!({"subkind": "area", "parent": id(&big)}));
+    let bare = pj(c, "나무 빈 영역", "area");
+    p(c, "나무 빈 프로젝트", json!({"subkind": "project", "parent": id(&small)}));
+    let d = p(c, "나무 서랍", json!({"subkind": "drawer", "parent": id(&small)}));
+    let tree = || c.call("select core.note_tree()");
+    let row = |t: &Value, k: &str, i: &Value| t[k].as_array().unwrap().iter().find(|r| r["id"] == i["id"]).cloned();
+    let t = tree();
+    ck.check_d(
+        "빈 서랍이 나무에 선다",
+        row(&t, "projects", &d) == Some(json!({"id": d["id"], "name": "나무 서랍", "subkind": "drawer", "n": 0, "areas": [small["id"]]})),
+        &t["projects"],
+    );
+    ck.check_d("빈 프로젝트는 나무에 없다", !t["projects"].to_string().contains("나무 빈 프로젝트"), &t["projects"]);
+    ck.check_d(
+        "빈 서랍을 둔 작은 영역과 그 큰 영역이 선다",
+        row(&t, "areas", &small) == Some(json!({"id": small["id"], "name": "나무 작은 영역", "parent_id": big["id"], "n": 0}))
+            && row(&t, "areas", &big).is_some_and(|a| a["n"] == 0),
+        &t["areas"],
+    );
+    ck.check_d("서랍도 노트도 없는 영역은 나무에 없다", row(&t, "areas", &bare).is_none(), &t["areas"]);
+
+    let note = o(c, "note", "나무 노트", json!({"project": "나무 서랍"}));
+    let t = tree();
+    ck.check_d("노트가 든 서랍은 그 수를 센다", row(&t, "projects", &d).is_some_and(|r| r["n"] == 1), &t["projects"]);
+    let listed = c.call(&format!("select core.note_list('{{}}'::text[], null, 50, p_project => {})", id(&d)));
+    ck.check_d("서랍 가지의 목록이 그 노트다", listed["total"] == 1 && ids(&listed["items"]) == [id(&note)], &listed);
+
+    let empty = p(c, "나무 보관 서랍", json!({"subkind": "drawer", "parent": id(&small)}));
+    ck.check("새 빈 서랍도 선다", row(&tree(), "projects", &empty).is_some());
+    c.update(id(&empty), empty["version"].as_i64().unwrap(), &json!({"status": "보관"}), O).unwrap();
+    ck.check_d("보관한 빈 서랍은 빠진다", row(&tree(), "projects", &empty).is_none(), &tree()["projects"]);
+    let v = item(c, id(&d))["version"].as_i64().unwrap();
+    c.update(id(&d), v, &json!({"status": "보관"}), O).unwrap();
+    ck.check("보관해도 노트가 든 서랍은 남는다", row(&tree(), "projects", &d).is_some());
+}
+
 type T = fn(&Core, &mut Checks);
 
 #[test]
@@ -139,6 +224,9 @@ fn drawers() {
         ("test_flat", test_flat),
         ("test_change_kind", test_change_kind),
         ("test_name_taken", test_name_taken),
+        ("test_no_board", test_no_board),
+        ("test_not_a_repo_project", test_not_a_repo_project),
+        ("test_note_tree", test_note_tree),
     ];
     let mut ck = Checks::new("drawers");
     let db = TestDb::migrated("drawers");

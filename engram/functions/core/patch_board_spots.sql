@@ -6,7 +6,9 @@ declare
   v_drop text[];
 begin
   perform core.gate(p_self_host, p_epoch);
-  if not exists (select 1 from core.items where id = p_root and kind = 'project' and subkind <> all (core.who_kinds())) then
+  -- 서랍은 노트 묶음이라 판이 없다(판에서 만드는 할 일을 서랍이 못 받는다)
+  if not exists (select 1 from core.items where id = p_root and kind = 'project'
+                                           and subkind <> all (core.who_kinds() || 'drawer'::text)) then
     raise exception 'kb_reject:not_found';
   end if;
   if jsonb_typeof(p_set) <> 'object' or jsonb_typeof(p_drop) <> 'array' then

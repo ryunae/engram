@@ -26,6 +26,9 @@ fn head_rows(p: &Value, areas: &[Value]) -> R<Vec<String>> {
     for c in items(at(p, "children")?)? {
         if is(at(c, "subkind")?, "area") {
             subs.push(format!(r#"{} <span class="m">남은 일 {}</span>"#, project_a(c)?, int_get(c, "open", 0)?));
+        } else if is(at(c, "subkind")?, "drawer") {
+            // 서랍은 진행하는 일이 아니라 상태 대신 종류를 적는다
+            children.push(format!(r#"{} <span class="m">서랍</span>"#, project_a(c)?));
         } else {
             children.push(format!(r#"{} <span class="m">{}</span>"#, project_a(c)?, es(c, "status")?));
         }
@@ -137,6 +140,8 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
     // 사람, 장소 페이지: 이어진 일은 여러 프로젝트의 일이라 어느 프로젝트인지 보이고, 영역, 캔버스, 작업일지 칸이 없다
     let who = WHO_KINDS.iter().any(|k| is(at(p, "subkind").unwrap_or(&Value::Null), k));
     let place = is(at(p, "subkind")?, "place");
+    // 서랍 페이지: 할 일과 일정이 못 사는 노트 묶음이라 할 일 칸, 진행 줄, 마감, 저장소, 캔버스가 없다(DB 가 거절하는 것을 화면이 권하지 않는다)
+    let drawer = is(at(p, "subkind")?, "drawer");
     let names = get(d, "names")?;
     let board: IndexMap<String, &Value> = work_list(work, "items")?.iter().map(|r| Ok((str_of(at(r, "id")?), r))).collect::<R<_>>()?;
     let mut open_rows = Vec::new();
@@ -165,7 +170,11 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
         None => String::new(),
     };
     let list = if !open_rows.is_empty() || fold.is_empty() { log(&open_rows, "할 일이 없어요") } else { String::new() };
-    let tasks = card("task", "할 일", format!("남음 {}", open_rows.len()), &format!("{add}{list}{fold}{SAID}"));
+    let tasks = if drawer {
+        String::new()
+    } else {
+        card("task", "할 일", format!("남음 {}", open_rows.len()), &format!("{add}{list}{fold}{SAID}"))
+    };
     let dated = |it: &Value| {
         let day = at(it, "day")?;
         note_li(it, owner, if truthy(day) { Some(cli::md(day)?) } else { None })
@@ -201,7 +210,7 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
         area_box(p, names.unwrap_or(&Value::List(Vec::new())))?
     };
     let (n_done, n_todo, n_blocked) = (cli::len(at(d, "done")?)?, cli::len(at(d, "todo")?)?, cli::len(at(d, "blocked")?)?);
-    let canvas = if who {
+    let canvas = if who || drawer {
         String::new()
     } else {
         format!(r#"<p><a class="go" href="/canvas/{}">{}</a></p>"#, str_of(id), go_label("캔버스로 보기 >"))
@@ -209,7 +218,7 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
     let orgs = if is(at(p, "subkind")?, "person") { Some(org_choices(names)?) } else { None };
     let info = format!(
         r#"{}{}{}{area_part}{}{canvas}"#,
-        progress_line(n_done, n_todo, n_blocked, at(p, "due")?, today)?,
+        if drawer { String::new() } else { progress_line(n_done, n_todo, n_blocked, at(p, "due")?, today)? },
         kv(&rows[..split]),
         pedit_form_at(p, &statuses_of(p, types)?, who, orgs.as_deref())?,
         kv(&rows[split..]),
@@ -503,8 +512,10 @@ pub fn pedit_form_at(p: &Value, statuses: &[String], who: bool, orgs: Option<&[(
         }
         None => String::new(),
     };
+    // 서랍은 마감이 없고 저장소의 프로젝트도 못 된다(`core.repo_project_pick`). 상태 칸은 남긴다(보관하는 길이다)
+    let drawer = is(get(p, "subkind")?, "drawer");
     // 저장소 세션(시작 안내, 작업판)이 이 프로젝트를 고르게 하는 칸. 사람, 장소에는 없다
-    let repos = if who {
+    let repos = if who || drawer {
         String::new()
     } else {
         let props = get(p, "props")?;
@@ -520,7 +531,7 @@ pub fn pedit_form_at(p: &Value, statuses: &[String], who: bool, orgs: Option<&[(
     };
     let rows = field_rows(vec![
         format!(r#"<label>상태 {}<select name="status" hidden>{pick}</select></label>"#, val(&format!("{status}{tail}"))),
-        format!("<label>마감 {}{}</label>", val(&day_val(due)?), clearable("due", due)?),
+        if drawer { String::new() } else { format!("<label>마감 {}{}</label>", val(&day_val(due)?), clearable("due", due)?) },
         org,
         repos,
         summary,
