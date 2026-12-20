@@ -265,7 +265,7 @@ Personal notes, passwords, backups, logs, cloud paths and host names are never c
 | `/search?q=` | Text search over tasks, events and notes |
 | `/tags` | Tag list with rename, merge and delete, plus merge suggestions (names differing only in case or spacing, a rarely used tag whose name starts or ends with another tag, and pairs that usually sit on the same items) you can merge after a preview |
 | `/memory` | Bot memories: filter, accept, edit or discard proposals (several at once), copy the brief for another bot, and see when each bot last read its brief (`GET /brief/reads`; the band warns when a bot token has not read it for 7 days) |
-| `/item/<id>` | One item in full, status buttons, and the work log if it is a task. A tag is a link to everything with that tag: `/notes?tag=` for a note, `/search?q=tag:"name"` for a task or event. Tags on note list rows link the same way |
+| `/item/<id>` | One item in full, status buttons, and the work log if it is a task. A tag is a link to everything with that tag: `/notes?tag=` for a note, `/search?q=tag:"name"` for a task or event. Tags on note list rows link the same way. A note opened from a narrowed note list carries that list's condition in its address as `in=name:value` per value (`/item/7?in=tag:memo&in=who:bot`); the note list beside it (1200px and up) is read from that, so a reload or a shared link shows the same list |
 | `/write`, `/write/<id>` | Manuscripts: binder, text, and an AI panel (module `manuscript`) |
 | `/projects`, `/project/<id>` | Project list, projects to review, and one project's tasks, notes, work log and change log |
 | `/canvas`, `/canvas/<id>` | A board for one project or area |

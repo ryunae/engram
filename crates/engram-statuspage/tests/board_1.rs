@@ -1105,6 +1105,14 @@ fn notes_test_notes_page_narrows_by_who_area_project_type_and_days() {
         &page,
         r#"<a class="chip" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;q=%EC%9E%8E&amp;sort=title&amp;area=21&amp;project=1&amp;type=%EC%96%91%EC%8B%9D&amp;from=2026-12-01&amp;to=2026-12-10">내 글</a>"#,
     );
+    // 노트 링크는 그 목록의 조건을 값마다 `in=이름:값` 으로 싣는다(노트 1-2). 줄 수(`n`)는 싣지 않고, 조건 없는 기본 목록의 링크는 그대로다
+    has(&mine, r#"<a href="/item/42">회고</a>"#);
+    hasnt(&mine, "?in=");
+    has(&bots, r#"<a href="/item/42?in=who%3Abot">회고</a>"#);
+    has(
+        &page,
+        r#"<a href="/item/42?in=tag%3A%EB%A9%94%EB%AA%A8&amp;in=q%3A%EC%9E%8E&amp;in=sort%3Atitle&amp;in=who%3Abot&amp;in=area%3A21&amp;in=project%3A1&amp;in=type%3A%EC%96%91%EC%8B%9D&amp;in=from%3A2026-12-01&amp;in=to%3A2026-12-10">회고</a>"#,
+    );
     has(
         &page,
         r#"<summary class="chip">거르기 5</summary><form class="nfilf fields" method="get" action="/notes"><input type="hidden" name="tag" value="메모"><input type="hidden" name="q" value="잎"><input type="hidden" name="who" value="bot"><label>영역 "#,
@@ -2142,13 +2150,13 @@ fn said_by_test_item_and_journal_show_who() {
     has(w.main("/item/43"), r#"<details class="props"><summary><span class="m">10월 27일 화요일 | mybot</span>"#);
     // 노트 목록은 올해가 아닌 날짜에 연도를 붙인다. 해가 바뀌어도 같은 글이 나오게 시계를 그해에 둔다
     w.clock(Some("2026-12-20T09:00:00+09:00"));
-    // 기본 목록은 내 글만이라(2026-12-20) 봇이 넣은 줄은 「전체」 에서 본다
+    // 기본 목록은 내 글만이라(2026-12-20) 봇이 넣은 줄은 「전체」 에서 본다. 줄의 링크는 그 조건을 싣는다(노트 1-2)
     let notes = w.main("/notes?who=all");
     in_order(
         &notes,
         &[
-            r#"<a href="/item/42">회고</a><span class="ex">오늘 엔그램 관련해서</span></span><span class="badge">10/27 | 나 | mybot이 넣음</span>"#,
-            r#"<a href="/item/44">작업일지 한 줄</a></span><span class="badge">10/27 | mybot</span>"#,
+            r#"<a href="/item/42?in=who%3Aall">회고</a><span class="ex">오늘 엔그램 관련해서</span></span><span class="badge">10/27 | 나 | mybot이 넣음</span>"#,
+            r#"<a href="/item/44?in=who%3Aall">작업일지 한 줄</a></span><span class="badge">10/27 | mybot</span>"#,
         ],
     );
 }
