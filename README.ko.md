@@ -375,7 +375,7 @@ launchd는 `engram-prune`을 `/bin/sh ~/engram/bin/engram-prune --apply`로 부�
 
 `engram-prune --apply`는 시작할 때 `~/engram/state/prune-last-start`(KST 시각, pid)를, 끝날 때 `prune-last-end`(KST 시각, rc)를 한 줄씩 바꿔 쓴다. 실행 기록(`prune-*.log`)은 끝에 한꺼번에 쓰여서 도중에 죽거나 launchd가 띄우지 않으면 흔적이 없기 때문이다. 상태 화면은 시작 표식이 3시간 넘게 오래되면 「백업 정리가 3시간 넘게 안 돎」, 시작 뒤 30분이 지나도 끝 표식이 없으면 「백업 정리가 끝나지 않음」을 장애 띠와 시스템 화면에 올린다. 표식이 아직 없으면(첫 실행 전) 아무것도 올리지 않는다.
 
-로그 폴더 정리도 `engram-prune`이 맡는다(`--apply`일 때). `prune-*.log`는 14일이 지나면 지운다. launchd 서비스 로그(`*.launchd.*`)와 감시·내보내기 같은 `.log`는 8MB를 넘으면 `.1` 하나로 넘기고 비운다. 읽는 쪽이 있는 `engram-dump.log`와 `restore-drill.log`는 건드리지 않는다.
+로그 폴더 정리도 `engram-prune`이 맡는다(`--apply`일 때). `prune-*.log`는 14일이 지나면 지운다. launchd 서비스 로그(`*.launchd.*`)와 감시·내보내기 같은 `.log`는 8MB를 넘으면 `.1` 하나로 넘기고 비운다. 읽는 쪽이 있는 `engram-dump.log`와 `restore-drill.log`는 건드리지 않는다. Postgres 데이터 폴더의 `pgroonga.log`도 같은 규칙으로 넘긴다(`pgroonga.log.1` 하나). 자리는 `config/engram.toml`의 `pg_bin`·`port`로 psql에 물어서 찾고, Postgres 설정과 재시작은 건드리지 않는다. pgroonga는 접속마다 이 파일을 붙여 쓰기로 열어 두므로 이름을 바꾸지 않고 복사한 뒤 비운다.
 
 Drive 복사와 정리는 시간 제한 안에서만 돈다. 클라우드 동기화 폴더가 멈추면 둘 다 끝나지 않아 매시 덤프의 lock이 풀리지 않고 이후 백업이 말없이 건너뛰기 때문이다. 예산은 `ENGRAM_DRIVE_COPY_TIMEOUT`(기본 300초)과 `ENGRAM_DRIVE_PRUNE_TIMEOUT`(기본 180초)이다. 넘으면 TERM, 이어서 KILL로 끊고 `DRIVE FAIL 시간 초과` 또는 `DRIVE PRUNE FAIL 시간 초과`를 남긴 뒤 덤프를 마친다. 복사가 끊기면 남은 `.part`를 지우고 복사 실패와 같은 종료 코드 5로 끝나며, 다음 실행이 다시 복사한다. 정리가 끊겨도 덤프는 실패하지 않는다.
 

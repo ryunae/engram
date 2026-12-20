@@ -662,4 +662,90 @@ fn engram_prune() {
         rc == 0 && out.contains("지울 것 없음") && c.sf("prune-last-end").is_some_and(|e| e.trim_end().ends_with(" rc=0")),
         format!("{rc} {out}"),
     );
+
+    // pgroonga 로그: 설정(--config)의 psql 에 데이터 폴더를 물어 8MB 넘으면 .1 로 넘긴다. 가짜 psql 과 임시 데이터 폴더만 쓴다
+    const TOP: u64 = 8 * 1024 * 1024;
+    let c = Case::new(&root, "z-pgroonga", hourly(10), true);
+    let (fake, data) = (c.dir.join("fake"), c.dir.join("data"));
+    fs::create_dir_all(&fake).unwrap();
+    fs::create_dir_all(&data).unwrap();
+    let psql = fake.join("psql");
+    fs::write(
+        &psql,
+        format!(
+            "#!/bin/sh\necho \"port=$PGPORT $*\" >> '{f}/psql.log'\n[ -e '{f}/fail' ] && {{ echo 'psql: error: 가짜 실패' >&2; exit 2; }}\necho '{d}'\ncat '{f}/name'\n",
+            f = fake.display(),
+            d = data.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&psql, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    fs::write(fake.join("name"), "pgroonga.log\n").unwrap();
+    let cfg = c.dir.join("engram.toml");
+    fs::write(&cfg, format!("[db]\npg_bin = \"{}\"\nport = 54321\n", fake.display())).unwrap();
+    let cfg = cfg.to_str().unwrap();
+    let log = data.join("pgroonga.log");
+    let len = |p: &Path| fs::metadata(p).map(|m| m.len()).ok();
+    // pgroonga 처럼 붙여 쓰기로 열어 쥔 채 둔다
+    let mut held = fs::OpenOptions::new().append(true).create(true).open(&log).unwrap();
+    held.set_len(TOP).unwrap();
+    let (rc, _) = c.run(&["--apply", "--config", cfg]);
+    t.check_d("Z1 8MB 를 안 넘으면 그대로 둔다", rc == 0 && len(&log) == Some(TOP) && len(&data.join("pgroonga.log.1")).is_none(), rc);
+    held.set_len(TOP + 1).unwrap();
+    let (rc1, _) = c.run(&["--apply"]);
+    let (rc2, _) = c.run(&["--config", cfg]);
+    t.check_d(
+        "Z2 --config 가 없거나 dry-run 이면 pgroonga 로그를 안 건드린다",
+        rc1 == 0 && rc2 == 0 && len(&log) == Some(TOP + 1) && len(&data.join("pgroonga.log.1")).is_none(),
+        format!("{rc1} {rc2}"),
+    );
+    let (rc, _) = c.run(&["--apply", "--config", cfg]);
+    held.write_all(b"next\n").unwrap();
+    t.check_d(
+        "Z3 8MB 를 넘으면 .1 로 넘기고 비운다. 쥐고 있던 쪽의 다음 줄은 맨 앞부터 이어진다(구멍 없음)",
+        rc == 0 && len(&data.join("pgroonga.log.1")) == Some(TOP + 1) && fs::read(&log).unwrap() == b"next\n",
+        format!("{rc} {:?}", len(&log)),
+    );
+    let asked = fs::read_to_string(fake.join("psql.log")).unwrap();
+    t.check_d(
+        "Z4 psql 은 설정의 port 로 postgres DB 에 데이터 폴더와 pgroonga.log_path 를 묻는다",
+        asked.lines().all(|l| {
+            l.starts_with("port=54321 -X -At -d postgres ") && l.contains("show data_directory") && l.contains("pgroonga.log_path")
+        }),
+        &asked,
+    );
+    // pgroonga.log_path 를 따로 적은 설치: 상대 경로는 데이터 폴더 아래, 절대 경로는 그대로
+    let other = c.dir.join("elsewhere.log");
+    fs::write(fake.join("name"), format!("{}\n", other.display())).unwrap();
+    fs::File::create(&other).unwrap().set_len(TOP + 1).unwrap();
+    let (rc, _) = c.run(&["--apply", "--config", cfg]);
+    t.check_d(
+        "Z5 pgroonga.log_path 가 절대 경로면 그 파일을 넘긴다",
+        rc == 0 && len(&other) == Some(0) && len(&c.dir.join("elsewhere.log.1")) == Some(TOP + 1),
+        rc,
+    );
+    // psql 이 실패해도 정리 결과(rc)는 그대로이고 표준 오류에 한 줄만 남긴다
+    fs::write(fake.join("fail"), "").unwrap();
+    fs::File::create(&other).unwrap().set_len(TOP + 1).unwrap();
+    let o = Command::new(&c.bin)
+        .args(["--backups-dir", c.b.to_str().unwrap(), "--state-dir", c.state.to_str().unwrap()])
+        .args(["--dump-log", c.dump_log.to_str().unwrap(), "--log-dir", c.logs.to_str().unwrap(), "--apply", "--config", cfg])
+        .env("HOME", &c.home)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    t.check_d(
+        "Z6 데이터 폴더를 못 물으면 rc 는 그대로, 표준 오류 한 줄, 파일은 그대로",
+        o.status.code() == Some(0)
+            && err.lines().count() == 1
+            && err.contains("pgroonga 로그 자리를 못 찾음")
+            && len(&other) == Some(TOP + 1),
+        &err,
+    );
+    fs::remove_file(fake.join("fail")).unwrap();
+    // 입구는 자기 옆 config/engram.toml 이 있으면 --config 로 넘긴다(launchd plist 는 그대로)
+    fs::create_dir_all(ops.join("config")).unwrap();
+    fs::copy(cfg, ops.join("config/engram.toml")).unwrap();
+    let (rc, out, _) = wrap(&args);
+    t.check_d("Z7 입구는 옆의 config/engram.toml 을 --config 로 넘긴다", rc == 0 && len(&other) == Some(0), format!("{rc} {out}"));
 }
