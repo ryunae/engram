@@ -832,35 +832,29 @@ document.addEventListener("click",e=>{const t=e.target;
  const a=t?.closest?.(".dn");if(!a?.closest(".cal")||!touchy())return;e.preventDefault();e.stopPropagation();open(a)},true);
 document.addEventListener("keydown",e=>{if(sheet&&e.key==="Escape"&&sheet.contains(e.target)){e.preventDefault();e.stopPropagation();shut()}},true);
 if(typeof visualViewport==="object"&&visualViewport){visualViewport.addEventListener("resize",fit);visualViewport.addEventListener("scroll",fit)}})();
-// 노트 한 건 화면의 왼쪽 목록(2026-11-26). 넓은 화면(1200px~)에서만, /notes 목록을 읽어 main 옆에 둔다.
-// 어느 목록인지는 주소에만 있다(2026-12-20, 노트 1-2): 목록에서 연 노트의 주소에는 그 목록의 조건이 값마다 in=이름:값 으로 실려 온다(/notes?tag=메모&who=bot 에서 열면 ?in=tag:메모&in=who:bot).
-// 새로 고치거나 주소를 넘겨도 같은 목록이 뜬다. ?in= 이 없으면(찾기·본문 링크로 연 노트) 기본 목록이다. 탭에 사본을 두지 않는다.
-// 칸은 목록을 받기 전에 먼저 세워, 받는 동안 본문이 옆으로 밀리지 않는다. 서버가 그리는 것은 그대로고 스크립트가 없으면 목록이 없을 뿐이다. 「목록」 단추로 접고, 접은 것은 기기에 남는다.
-(()=>{try{if(typeof matchMedia!=="function"||typeof DOMParser!=="function"||typeof URLSearchParams!=="function")return;
-const W=matchMedia("(min-width:1200px)"),from=()=>{const c=new URLSearchParams(new URLSearchParams(location.search).getAll("in").map(x=>x.split(/:(.*)/s).slice(0,2)).filter(x=>x.length===2)).toString();return c?"/notes?"+c:"/notes"},
-here=()=>document.querySelector(".sheet.doc");if(!here()||!W.addEventListener)return;
-let side=null,busy=false;
+// 노트 한 건 화면의 왼쪽 틀(2026-12-20, 노트 1-3): /notes 와 같은 나무와 그 옆의 목록(aside.nlist)은 서버가 같이 그린다. 넓은 화면(1200px~)에서만 보인다(page.css).
+// 어느 목록인지는 주소에만 있다(노트 1-2): 목록에서 연 노트의 주소에는 그 목록의 조건이 값마다 in=이름:값 으로 실려 온다. ?in= 이 없으면(찾기·본문 링크로 연 노트) 기본 목록이다.
+// 여기서는 「목록」 단추로 목록 칸을 접고(접은 것은 기기에 남는다, nlist) 지금 노트의 줄이 칸 안에 보이게 한다. 스크립트가 없으면 접지 못할 뿐이다.
+(()=>{try{if(!document.querySelector?.("main>aside.nlist"))return;
 const shut=()=>{try{return localStorage.getItem("nlist")==="0"}catch{return false}},
-paint=()=>{document.body.classList.toggle("nl",!!side&&!shut());const b=document.querySelector(".nlt");if(b)b.setAttribute("aria-pressed",String(!!side&&!shut()))},
-stand=()=>{if(side)return;side=document.createElement("aside");side.className="nlist";side.setAttribute("aria-label","노트 목록");
- const top=document.createElement("a");top.className="nall";top.href=from();top.textContent="노트 전체";side.append(top);document.querySelector("main").before(side)},
-fill=ul=>{side.replaceChildren(side.firstChild,document.importNode(ul,true));
- for(const a of side.querySelectorAll("li a"))if((a.getAttribute("href")||"").split("?")[0]===location.pathname)a.setAttribute("aria-current","page")},
-btn=()=>{const h=document.querySelector(".dochead");if(!h||h.querySelector(".nlt"))return;const b=document.createElement("button");b.setAttribute("type","button");b.className="nlt";b.textContent="목록";h.prepend(b)},
-load=async()=>{if(!W.matches||!here())return;btn();stand();paint();if(busy)return;busy=true;
- try{const r=await fetch(from(),{headers:{Accept:"text/html"}});if(r.ok){const ul=new DOMParser().parseFromString(await r.text(),"text/html").querySelector("ul.log");if(ul)fill(ul)}}catch{}busy=false};
+paint=()=>{document.body.classList.toggle("lshut",shut());const h=document.querySelector(".dochead");let b=document.querySelector(".nlt");
+ if(h&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="nlt";b.textContent="목록";h.prepend(b)}
+ if(b)b.setAttribute("aria-pressed",String(!shut()));
+ const s=document.querySelector("main>aside.nlist"),c=s?.querySelector("a[aria-current]");if(c){const r=c.getBoundingClientRect(),v=s.getBoundingClientRect();if(r.top<v.top||r.bottom>v.bottom)s.scrollTop+=r.top-v.top-v.height/2}};
 document.addEventListener("click",e=>{if(!e.target?.closest?.(".nlt"))return;try{localStorage.setItem("nlist",shut()?"1":"0")}catch{}paint()});
-document.addEventListener("engram:reloaded",load);W.addEventListener("change",load);load()}catch{}})();
+document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
 // 곁 칸(aside.rail, 2026-12-15): 넓은 화면(1200px 이상)에서 본문 옆 정보 칸을 「정보」 단추나 ⌘\ 로 접는다. 접은 것은 노트 편집기 옆 칸과 같은 이름(nside)으로 기기에 남는다. 넓은 화면에서는 목차를 펼쳐 둔다(창을 넓혀도). 더 보기 메뉴가 없는 버전 관리 화면은 버전 목록이 곧 할 일이라 단추를 두지 않고 접지도 않는다.
+// 왼쪽 틀(나무와 목록, 노트 1-3)이 선 노트 화면은 1600px 아래에서 본문이 읽는 폭보다 좁아진다. 손으로 접거나 편 적이 없는 기기에서는 그 폭에서 접어 둔다.
 (()=>{try{if(typeof matchMedia!=="function"||!document.querySelector?.("main .rail"))return;
-const W=matchMedia("(min-width:1200px)"),shut=()=>{try{return localStorage.getItem("nside")==="0"}catch{return false}},
+const W=matchMedia("(min-width:1200px)"),ROOMY=matchMedia("(min-width:1600px)"),
+shut=()=>{let v=null;try{v=localStorage.getItem("nside")}catch{}return v==="0"||(v===null&&!ROOMY.matches&&!!document.querySelector("main>aside.nlist"))},
 paint=()=>{const m=document.querySelector(".dochead .dmenu");document.body.classList.toggle("rshut",shut()&&!!m);let b=document.querySelector(".rlt");
  if(m&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="rlt";b.textContent="정보";b.setAttribute("aria-controls","rail");m.before(b)}
  if(b)b.setAttribute("aria-expanded",String(!shut()));const t=document.querySelector(".rail details.toc");if(t&&W.matches)t.open=true},
 flip=()=>{try{localStorage.setItem("nside",shut()?"1":"0")}catch{}paint()};
 document.addEventListener("click",e=>{if(e.target?.closest?.(".rlt"))flip()});
 document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing&&document.querySelector("main .rail")&&document.querySelector(".dochead .dmenu")){e.preventDefault();flip()}});
-document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);paint()}catch{}})();
+document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);ROOMY.addEventListener("change",paint);paint()}catch{}})();
 // 노트 목록 미리 읽기(2026-12-15): 아주 넓은 화면(1800px 이상)의 /notes 에서 노트를 누르면 쪽을 옮기지 않고 목록 옆 칸(aside.npane)에 그 노트를 펼쳐 읽는다.
 // 읽기만 한다(노트 화면을 받아 그린 본문만 옮긴다). 두 번 누르거나 칸의 「한 장으로」 로 한 장 화면에 간다. 「미리 읽기」 단추나 ⌘\ 로 끄면 예전처럼 누를 때 쪽을 옮기고, 끈 것은 기기에 남는다(npane).
 (()=>{try{if(location.pathname!=="/notes"||typeof matchMedia!=="function"||typeof DOMParser!=="function")return;
@@ -914,10 +908,10 @@ document.addEventListener("click",async e=>{const t=e.target;if(!t?.closest)retu
   rows[0]?.querySelector("a[href^='/item/']")?.focus({preventScroll:true})}catch{location.href=m.href}
  busy=false});
 document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
-// 노트 나무(2026-12-20, 노트 1-1): /notes 의 왼쪽 나무(details.ntree)는 서버가 그린다. 여기서는 기억만 한다.
+// 노트 나무(2026-12-20, 노트 1-1): /notes 와 노트 한 건 화면(노트 1-3)의 왼쪽 나무(details.ntree)는 서버가 그린다. 여기서는 기억만 한다.
 // 가지를 손으로 접고 편 것은 이 기기에 남기고(ntree, 가지 이름 -> 0|1) 다음에 열 때 그대로 둔다. 지금 보는 가지를 품은 가지는 접어 뒀어도 펴서 보여 준다.
 // 넓은 화면(1200px~)에서는 나무가 늘 펴져 있고 따로 스크롤한다. 그 스크롤 자리는 이 탭에 남겨(ntree-y) 가지를 눌러 다시 열려도 그 자리다. 좁은 화면에서는 「나무」 칩으로 접혀 있다(누를 때마다 접힌 채로 열린다).
-(()=>{try{if(location.pathname!=="/notes"||typeof matchMedia!=="function")return;
+(()=>{try{if(typeof matchMedia!=="function"||!document.querySelector?.("main>details.ntree"))return;
 const W=matchMedia("(min-width:1200px)"),tree=()=>document.querySelector("main>details.ntree"),
 load=()=>{try{const m=JSON.parse(localStorage.getItem("ntree")||"{}");return m&&typeof m==="object"?m:{}}catch{return{}}};
 let y=0;try{y=+sessionStorage.getItem("ntree-y")||0}catch{}
