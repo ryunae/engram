@@ -6,6 +6,7 @@ AS $function$
   -- 노트 화면 왼쪽 나무의 재료(2026-12-20, 노트 1-1). 가지의 수는 그 가지를 눌렀을 때 core.note_list 가 주는 수와 같게 센다.
   -- p_who: 비면 내 글(남긴 이름표가 p_owner), 'bot' 은 그 밖 전부, 'all' 은 가르지 않는다. p_owner 가 없으면 가르지 않는다.
   -- 태그와 고정은 숨긴 노트(봇용·업무·회고, 그날 노트)까지 센다(태그로 거르면 그것들도 나온다). 나머지는 기본 목록에 보이는 것만 센다.
+  -- 중첩 태그(노트 3-1): tags 는 윗가지까지 센다(core.tag_paths). `요리/메인` 노트 하나면 `요리` 1, `요리/메인` 1 이고, `요리` 를 단 노트가 없어도 `요리` 줄이 선다.
   -- 영역은 core.member_ids(큰 영역은 자식 영역 것까지), 프로젝트는 사는 곳(project_id)이다. 노트가 없는 영역·프로젝트는 싣지 않는다.
   -- 서랍은 노트가 사는 곳이라 비어 있어도 싣는다(보관한 빈 서랍은 뺀다). 그 서랍을 둔 영역과 그 큰 영역도 노트가 없어도 싣는다.
   -- today 는 p_day(없으면 오늘)의 그날 노트다. 누가 썼든 싣는다. recent 는 최근 연 노트 7개다(core.recent_list, 쓴 사람을 가르지 않는다).
@@ -39,7 +40,7 @@ AS $function$
   select jsonb_build_object(
     'total', (select count(*) from shown),
     'bot', case when p_owner is not null then (select count(*) from active a where not a.hidden and a.created_by <> p_owner) end,
-    'pinned', (select count(*) from mine m where m.tags @> array['고정']),
+    'pinned', (select count(*) from mine m where core.tag_paths(m.tags) @> array['고정']),
     'loose', (select count(*) from shown s where s.project_id is null
                 and not exists (select 1 from core.links l where l.from_id = s.id and l.kind = 'area')),
     'areas', (select coalesce(jsonb_agg(to_jsonb(a) - 'holds' order by a.name, a.id), '[]') from areas a
@@ -48,7 +49,7 @@ AS $function$
     'types', (select coalesce(jsonb_agg(to_jsonb(t) order by t.n desc, t.name), '[]')
                 from (select s.type as name, count(*) as n from shown s where s.type is not null group by s.type) t),
     'tags', (select coalesce(jsonb_agg(to_jsonb(t) order by t.n desc, t.tag), '[]')
-               from (select u.tag, count(*) as n from mine m, unnest(m.tags) u(tag) where u.tag <> '고정' group by u.tag) t),
+               from (select u.tag, count(*) as n from mine m, unnest(core.tag_paths(m.tags)) u(tag) where u.tag <> '고정' group by u.tag) t),
     'today', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'title', a.title) order by a.type, a.id), '[]')
                 from active a
                where starts_with(a.source_key, 'daily:' || to_char(coalesce(p_day, (now() at time zone core.tz())::date), 'YYYY-MM-DD') || ':')),
