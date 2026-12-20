@@ -1,6 +1,6 @@
-//! 노트 목록 미리 읽기(2026-12-15). 1800px 이상의 /notes 는 왼쪽 목록 옆 칸에 고른 노트를 펼쳐 읽는다.
-//! 2560px 에서는 누르면 쪽을 옮기지 않고 옆 칸이 바뀌고, 두 번 누르거나 「한 장으로」 로 한 장 화면에 간다. ⌘\ 로 끄면 예전처럼 쪽을 옮긴다.
-//! 1440px 와 390px 폰은 옆 칸이 없고 예전 한 칸 그대로다. 세 폭 모두 가로 넘침이 없다.
+//! 노트 목록 미리 읽기(2026-12-15, 노트 1-5 에서 1800px -> 1440px). 1440px 이상의 /notes 는 왼쪽 목록 옆 칸에 고른 노트를 펼쳐 읽는다.
+//! 2560px 와 1440px 에서는 누르면 쪽을 옮기지 않고 옆 칸이 바뀌고, 두 번 누르거나 「한 장으로」 로 한 장 화면에 간다. ⌘\ 로 끄면 예전처럼 쪽을 옮긴다.
+//! 1280px 와 390px 폰은 옆 칸이 없고 예전 한 칸 그대로다(누르면 바로 열린다). 네 폭 모두 가로 넘침이 없다.
 
 mod common;
 
@@ -30,7 +30,7 @@ fn notes_list_opens_the_picked_note_beside_it_on_very_wide_screens() {
     );
     let mut c = Checks::new("browser_notes_pane.rs");
     let mut b = common::browser();
-    for (width, phone) in [(2560, false), (1440, false), (390, true)] {
+    for (width, phone) in [(2560, false), (1440, false), (1280, false), (390, true)] {
         let view = if phone { View::new(width, 844).phone() } else { View::new(width, 900) };
         let mut p = b.page(view, |r: &Req| match r.pathname() {
             "/notes" | "/item/42" | "/item/44" => Answer::html(&w.body(r.pathname()), ""),
@@ -39,7 +39,7 @@ fn notes_list_opens_the_picked_note_beside_it_on_very_wide_screens() {
         p.goto("http://engram.test/notes");
         p.wait_shown("main ul.log a[href=\"/item/44?in=all\"]");
         let mut a = Asserts::default();
-        if width < 1800 {
+        if width < 1440 {
             let got = p.eval(SEEN);
             a.eq(
                 (got["over"].clone(), got["pane"].clone(), got["btn"].clone()),

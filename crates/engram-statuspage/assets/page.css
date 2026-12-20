@@ -1310,7 +1310,7 @@ to{opacity:0;transform:translateX(var(--shift))}
 .nlist li a[aria-current]{font-weight:600}
 .nlist .badge{display:block;margin:0;padding:0;background:none;color:var(--text-2);font-size:var(--fs-xs);text-align:left}
 }
-/* 곁 칸(aside.rail, 2026-12-15): 넓은 화면에서 본문 옆에 두는 정보 칸. 폭 단계는 폰 767px 이하 한 칸, 768~1199px 한 칸, 1200~1799px 두 칸, 1800px 이상 세 칸(또는 목록 + 내용).
+/* 곁 칸(aside.rail, 2026-12-15): 넓은 화면에서 본문 옆에 두는 정보 칸. 폭 단계는 폰 767px 이하 한 칸, 768~1199px 한 칸, 1200~1799px 두 칸, 1800px 이상 세 칸(또는 목록 + 내용. 노트 목록은 1440px 부터).
    1200px 부터 화면 오른쪽 끝에 --side-w 로 붙고 본문은 남은 폭 가운데에 읽는 폭(680px)으로 온다. 노트 편집기 옆 칸(compose.css 의 .nside)과 같은 폭, 같은 접기(「정보」 단추, ⌘\, 기기 기억 nside. edit.js).
    그보다 좁으면 칸이 풀려(display:contents) 보이는 순서는 예전 그대로다: 제목 칸, 속성, 알림 줄, 목차, 본문, 받은 줄 함, 연결. 읽는 순서(DOM)는 본문 다음이 곁 칸이다 */
 .rail{display:contents}
@@ -1726,9 +1726,9 @@ details.moresw.tfold{display:none}
 details.moresw.tfold{display:block}
 .tframe:has(>details.tfold:not([open]))>.tprops{display:none}
 }
-/* 노트 목록 미리 읽기(aside.npane, 2026-12-15, edit.js): 1800px 이상의 /notes 는 왼쪽 목록(420px) + 오른쪽에 고른 노트. 칸은 화면 끝까지 쓰고 글은 그 가운데 읽는 폭(680px)이다. 「미리 읽기」 를 끄거나 그보다 좁으면 예전 한 칸 그대로다 */
+/* 노트 목록 미리 읽기(aside.npane, 2026-12-15, edit.js, 노트 1-5 에서 1800px -> 1440px): 1440px 이상의 /notes 는 왼쪽 목록(420px) + 오른쪽에 고른 노트. 칸은 화면 끝까지 쓰고 글은 그 가운데 읽는 폭(680px)이다. 「미리 읽기」 를 끄거나 그보다 좁으면 예전 한 칸 그대로다 */
 .npane,.npt{display:none}
-@media screen and (min-width:1800px){
+@media screen and (min-width:1440px){
 .npt{display:inline-flex;margin-left:auto}
 body.np main{flex:0 0 calc(420px + 2*var(--sp-6));box-sizing:border-box;max-width:none;margin-inline:0}
 body.np main:has(>details.ntree){flex-basis:calc(220px + 420px + 2*var(--sp-6))}

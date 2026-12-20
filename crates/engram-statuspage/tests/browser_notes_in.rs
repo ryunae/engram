@@ -6,7 +6,7 @@
 //! 목록 칸(노트 1-4): 머리에 목록 이름과 수, 정렬·쓴 사람 고르기(노트 화면에 머문다), 끝에 「더 보기」(다음 줄만 덧붙인다).
 //! `in` 이 없는 주소(찾기·본문 링크로 연 노트)는 그 노트가 사는 곳의 목록이고 본문 위 빵부스러기가 그곳을 적는다. 기본 목록에서 연 노트는 `in=all` 이다.
 //! 목록이 다른 가지면 나무는 노트가 사는 가지를 따로 표시하고, 노트가 읽은 줄 밖에 있으면 목록 끝에 따로 선다.
-//! 폰은 나무도 목록도 보이지 않는다(노트 화면 그대로). 2560px 의 목록은 옆 칸에 미리 읽는다. 조건이 실린 링크도 그대로 미리 읽고, 「한 장으로」 가 조건을 들고 간다.
+//! 폰은 나무도 목록도 보이지 않는다(노트 화면 그대로). 1440px 부터의 목록은 옆 칸에 미리 읽는다. 조건이 실린 링크도 그대로 미리 읽고, 「한 장으로」 가 조건을 들고 간다.
 
 mod common;
 
@@ -124,7 +124,7 @@ fn opened_note_carries_the_list_condition_in_its_address() {
         shot(&mut p, &format!("{width}-list"));
 
         // 노트를 열면 주소에 조건이 그대로 있다
-        if width >= 1800 {
+        if width >= 1440 {
             // 미리 읽기: 조건이 실린 링크도 옆 칸에 펼치고, 「한 장으로」 는 그 링크 그대로다
             p.wait_for("document.querySelector('.npane .md')?.textContent.includes('본문')");
             a.eq(
@@ -140,7 +140,7 @@ fn opened_note_carries_the_list_condition_in_its_address() {
         web.clear();
         if phone {
             p.tap(first);
-        } else if width >= 1800 {
+        } else if width >= 1440 {
             p.click(".npfull");
         } else {
             p.click(first);
