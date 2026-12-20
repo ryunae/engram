@@ -197,7 +197,7 @@ html.can .unlock{display:inline-block;margin-left:.5em}
 .tile.empty{border-style:dashed}
 .sub{display:block;color:var(--text-2);font-size:var(--fs-xs)}
 .big{display:block;font-size:var(--fs-xl);font-weight:600;line-height:1.25}
-.chips,.nsorts{display:flex;flex-wrap:wrap;row-gap:.15em;column-gap:.3em;margin:.2em 0 .8em}
+.chips{display:flex;flex-wrap:wrap;row-gap:.15em;column-gap:.3em;margin:.2em 0 .8em}
 .tagbar{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:stretch;margin:0 0 .8em;padding:.4em 0;background:var(--bg-pane)}
 .tagbar input{flex:1 1 12em}
 .tagbar :is(.said,.picked){flex-basis:100%;margin:0}
@@ -689,7 +689,8 @@ form.note a.nclip{align-self:center;padding:.1em .55em;border:1px solid var(--li
 main .nbar>details>summary{margin:0;font-size:var(--fs-s);font-weight:400}
 .nbar>details>summary::-webkit-details-marker{display:none}
 .nbar>details[open]>summary{margin-bottom:var(--sp-1);color:var(--text-1)}
-.nbar>details>:is(.chips,.nsorts){margin:0 0 var(--sp-1)}
+.nbar>details>.chips{margin:0 0 var(--sp-1)}
+.nsorts{display:flex;flex-wrap:wrap;row-gap:.15em;column-gap:.3em;margin:0 0 var(--sp-1)}
 /* 촘촘한 줄(2026-12-20): 노트 목록을 제목만으로 줄인다(본문 한 줄과 태그를 숨긴다). 고른 것은 기기에 남는다(edit.js 의 ndense) */
 body.nd main ul.log>li :is(.ex,.tag){display:none}
 .chip.ndense{border:0;font-weight:400;cursor:pointer}
