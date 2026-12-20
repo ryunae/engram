@@ -326,8 +326,12 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
     let live =
         if note_whole && !inner.is_empty() { mdhtml::render_live_doc(s_of(raw)?, Some(&wiki_targets(links)?)).0 } else { String::new() };
     if doc {
-        let summary =
-            format!(r#"<span class="m">{}</span>{}{}{project}"#, e(&meta), tag_spans(items(at(it, "tags")?)?)?, area_names(it, choices)?);
+        let summary = format!(
+            r#"<span class="m">{}</span>{}{}{project}"#,
+            e(&meta),
+            tag_links(items(at(it, "tags")?)?, is(kind, "note"))?,
+            area_names(it, choices)?
+        );
         let read = if inner.is_empty() { String::new() } else { format!(r#"{seamfail}<div class="md">{inner}</div>{turn}"#) };
         // 미연결 언급은 고칠 수 있는 노트 화면에서만(누르면 남의 본문을 고친다). 연결 카드 안 맨 아래에 접어 두고 열 때 읽는다(edit.js)
         let unlinked = if editable && is(kind, "note") { umen_box(int_of(at(it, "id")?)?) } else { String::new() };
@@ -376,7 +380,7 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         r#"{}<p><span class="m">{}</span>{}{project}</p>{}{top}<div class="sheet">{}</div>{tail}"#,
         heading,
         e(&meta),
-        tag_spans(items(at(it, "tags")?)?)?,
+        tag_links(items(at(it, "tags")?)?, false)?,
         area_box(it, choices)?,
         blocks.concat()
     ))

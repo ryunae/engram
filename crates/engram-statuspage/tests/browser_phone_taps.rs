@@ -17,6 +17,15 @@ fn hit(sel: &str) -> String {
     )
 }
 
+/// 고른 것마다 가운데에서 위아래 20px 떨어진 곳을 눌러도 그것이 받는가(옆으로 나란한 칩은 좌우로 넓히지 않는다).
+fn hit_y(sel: &str) -> String {
+    format!(
+        "(() => {{ const xs = [...document.querySelectorAll(\"{sel}\")]; return xs.length > 0 && xs.every(x => {{ x.scrollIntoView({{block: 'center'}}); \
+         const r = x.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2; \
+         return [-20, 0, 20].every(dy => document.elementFromPoint(cx, cy + dy) === x); }}); }})()"
+    )
+}
+
 #[test]
 fn small_checkboxes_take_a_44px_tap_on_a_phone() {
     let note = with(
@@ -171,6 +180,74 @@ fn project_chips_take_a_44px_tap_on_a_phone() {
         a.check(&mut c, format!("{width}: 프로젝트 칩"));
     }
     assert_eq!(high[0], high[1], "칩의 보이는 높이는 두 폭에서 같다");
+}
+
+/// 태그 칩은 그 태그의 목록으로 가는 링크다(2026-12-20). 노트 목록 줄과 노트 화면의 칩은 노트 목록(`/notes?tag=`)으로,
+/// 할 일 화면의 칩은 종류를 가리지 않는 찾기(`/search?q=tag:"이름"`)로 간다.
+/// 보이는 칩 높이는 두 폭에서 같고(목록 줄의 링크처럼 44px 로 커지지 않는다), 폰에서는 위아래로 20px 빗나가도 칩이 받는다.
+#[test]
+fn tag_chips_are_links_with_a_44px_tap_on_a_phone() {
+    let rows = json!({"total": 2, "tags": [], "items": [
+        note_row(42, "닭도리탕", json!(["지식", "레시피", "제주 여행"]), "볶음탕용 닭 1kg"),
+        note_row(44, "동파육", json!(["지식", "레시피"]), "")]});
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "tags": ["지식", "제주 여행"]}));
+    let web = Web::start(
+        common::board3::task_page_routes(json!({}))
+            .set("/items?kind=note&limit=50", rows)
+            .set("/item?id=42", note)
+            .set("/links?id=42", no_links()),
+    );
+    let want = [
+        ("/notes", json!(["/notes?tag=레시피", "/notes?tag=제주 여행", "/notes?tag=레시피"])),
+        ("/item/42", json!(["/notes?tag=지식", "/notes?tag=제주 여행"])),
+        ("/item/12", json!(["/search?q=tag:\"급함\""])),
+    ];
+    let pages = want.clone().map(|(p, _)| (p, web.body(p)));
+    let mut c = Checks::new("browser_phone_taps.rs");
+    let mut b = common::browser();
+    let mut high = Vec::new();
+    for (width, phone) in [(390, true), (1440, false)] {
+        let view = if phone { View::new(width, 844).phone() } else { View::new(width, 900) };
+        let mut p = b.page(view, |r: &Req| match pages.iter().find(|(path, _)| *path == r.pathname()) {
+            Some((_, html)) => Answer::html(html, ""),
+            None => Answer::Abort,
+        });
+        let mut a = Asserts::default();
+        for (path, hrefs) in &want {
+            p.goto(&format!("https://engram.test{path}"));
+            p.wait_shown("main a.tag");
+            a.eq(
+                p.eval("[...document.querySelectorAll('main a.tag')].map(x => decodeURIComponent(x.getAttribute('href').replace(/\\+/g, ' ')))"),
+                hrefs.clone(),
+                format!("{path}: 칩이 가는 곳"),
+            );
+            high.push(
+                p.eval("[...new Set([...document.querySelectorAll('main a.tag')].map(x => Math.round(x.getBoundingClientRect().height)))]"),
+            );
+            if phone {
+                a.eq(p.eval(&hit_y("main a.tag")), json!(true), format!("{path}: 칩의 눌리는 자리 높이 44px"));
+            }
+            a.eq(p.eval("document.documentElement.scrollWidth <= innerWidth"), json!(true), format!("{path}: 가로로 넘치지 않는다"));
+        }
+        // 목록 줄의 제목 링크는 칩 옆에서도 그대로 눌린다
+        p.goto("https://engram.test/notes");
+        p.wait_shown("main a.tag");
+        a.eq(
+            p.eval("[...document.querySelectorAll('main ul.log a[href^=\"/item/\"]')].every(x => { x.scrollIntoView({block: 'center'}); const r = x.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === x; })"),
+            json!(true),
+            "제목 링크가 가려지지 않는다",
+        );
+        p.click("main a.tag");
+        p.wait_for("location.search !== ''");
+        a.eq(p.eval("decodeURIComponent(location.pathname + location.search)"), json!("/notes?tag=레시피"), "칩을 누르면 그 태그의 목록");
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
+        a.check(&mut c, format!("{width}: 태그 칩"));
+    }
+    assert!(
+        high.iter().all(|h| h.as_array().is_some_and(|h| h.len() == 1 && h[0].as_f64().is_some_and(|px| px < 30.0))),
+        "칩은 글 한 줄 높이다: {high:?}"
+    );
+    assert_eq!(high[..3], high[3..], "칩의 보이는 높이는 두 폭에서 같다");
 }
 
 /// 추가 칸의 안내 글 「무엇 추가 | 예시」(2026-12-17)는 390 폭에서 칸 안에 다 들어간다.

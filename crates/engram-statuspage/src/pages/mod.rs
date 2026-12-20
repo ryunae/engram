@@ -881,8 +881,25 @@ pub fn ev_form(day: Date, today: Date) -> String {
     )
 }
 
+/// 노트의 태그 칩. 누르면 그 태그의 노트 목록(`/notes?tag=`)으로 간다.
 fn tag_spans<'a>(tags: impl IntoIterator<Item = &'a Value>) -> R<String> {
-    tags.into_iter().map(|t| Ok(format!(r#" <span class="tag">{}</span>"#, e(s_of(t)?)))).collect()
+    tag_links(tags, true)
+}
+
+/// 태그 칩은 그 태그가 붙은 것의 목록으로 가는 링크다. 노트 목록은 노트만 보이므로,
+/// 할 일·일정·작업일지의 태그는 종류를 가리지 않는 찾기(`/search?q=tag:"이름"`)로 보낸다.
+fn tag_links<'a>(tags: impl IntoIterator<Item = &'a Value>, note: bool) -> R<String> {
+    let chip = |t: &Value| {
+        let t = s_of(t)?;
+        // ponytail: 이름에 큰따옴표가 든 태그는 찾기 문법이 못 읽어 빈 결과가 뜬다. 그런 태그가 생기면 찾기에 `tag=` 인자를 낸다
+        let href = if note {
+            notes_href(&[t], None)
+        } else {
+            format!("/search?{}", engram_core::py::urlencode(&[("q", format!(r#"tag:"{t}""#))]))
+        };
+        Ok(format!(r#" <a class="tag" href="{}">{}</a>"#, e(&href), e(t)))
+    };
+    tags.into_iter().map(chip).collect()
 }
 
 #[cfg(test)]
