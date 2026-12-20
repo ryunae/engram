@@ -400,7 +400,19 @@ impl App {
         let archive = opt("archive");
         let key = lit_str(need_str(&d, "source_key")?);
         let occurred = lit_opt(opt_str(&d, "occurred_at")?);
-        self.sj(&format!("select core.create_project({w}, {name}, {subkind}, {typ}, {status}, {due}, {summary}, {aliases}, {parent}, {props}, {raw}, {source_path}, {archive}, {key}, {occurred})")).await
+        let made = self.sj(&format!("select core.create_project({w}, {name}, {subkind}, {typ}, {status}, {due}, {summary}, {aliases}, {parent}, {props}, {raw}, {source_path}, {archive}, {key}, {occurred})")).await;
+        // 이름표는 프로젝트·영역·서랍·사람이 하나를 같이 쓴다. 겹쳐서 못 만들었으면 그 이름을 이미 쓰는 행을 후보로 붙인다
+        if !matches!(&made, Err(Fail::Reject(reason, _)) if reason == "alias_taken") {
+            return made;
+        }
+        let mut names = vec![d.get("name").cloned().unwrap_or(Value::Null)];
+        if let Some(Value::List(more)) = d.get("aliases") {
+            names.extend(more.iter().cloned());
+        }
+        names.retain(|n| matches!(n, Value::Str(_)));
+        let held = self.sj(&format!("select core.name_holders({})", jsonb(&Value::List(names)))).await?;
+        let body = [("name".to_owned(), d.get("name").cloned().unwrap_or(Value::Null)), ("candidates".to_owned(), held)];
+        Err(Fail::Reject("alias_taken".to_owned(), body.into_iter().collect()))
     }
 
     pub async fn pref_set(&self, d: D) -> R {

@@ -113,6 +113,7 @@ pub fn subkind_word(v: &Value) -> R<&'static str> {
         "repo" => "저장소",
         "person" => "사람",
         "place" => "장소",
+        "drawer" => "서랍",
         k => return Err(crash(format!("KeyError: {k}"))),
     })
 }
@@ -1236,6 +1237,18 @@ pub fn render_head(p: &Value) -> R<String> {
 }
 
 pub fn render_unknown(body: &Value) -> R<String> {
+    // 이름이 겹쳐 못 만든 것(alias_taken): 후보는 그 이름을 이미 쓰는 행이다. 프로젝트 행이 아니면(노트의 별칭) 항목 종류로 적는다
+    if get_key(body, "error")?.is_some_and(|e| is(e, "alias_taken")) {
+        let mut out = vec![format!("## 이미 있는 이름이에요: {}", plain(s_of(at(body, "name")?)?))];
+        for c in items(at(body, "candidates")?)? {
+            let word = match get_key(c, "subkind")? {
+                Some(s @ Value::Str(_)) => subkind_word(s)?,
+                _ => kind_word(at(c, "kind")?)?,
+            };
+            out.push(format!("- 쓰는 곳: {} | id {} | {word}", text(c, "name")?, text(c, "id")?));
+        }
+        return Ok(out.join("\n"));
+    }
     let mut lines = Vec::new();
     for c in items(at(body, "candidates")?)? {
         lines.push(format!("- 후보: {} | id {} | {}", text(c, "name")?, text(c, "id")?, subkind_word(at(c, "subkind")?)?));

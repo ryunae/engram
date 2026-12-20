@@ -501,7 +501,7 @@ HTTPS 문으로 연 화면은 오프라인으로도 읽힌다(서비스 워커 `
 | `purge-item <항목 id> --actor … --reason … [--with-contents] [--apply]`, `clear-history [<항목 id>] [--before 날짜] --actor … --reason … [--apply]` | 항목 완전 삭제, 옛 변경 기록 지우기. 소유자만, 기본은 미리 보기 |
 | `projects [--kind …] [--all]` | 프로젝트·영역·거래처·저장소·사람·장소 목록. 기본은 계획중·진행중 프로젝트 |
 | `project show <이름\|id>` | 프로젝트 머리, 연결, 상태별 할 일. `show`는 빼도 된다 |
-| `project new <이름> --kind …`, `project set <id>` | 프로젝트 행 만들기, 바꾸기 |
+| `project new <이름> --kind …`, `project set <id>` | 프로젝트 행 만들기, 바꾸기. `project new`의 이름이나 별칭을 다른 행이 이미 쓰고 있으면 종료 코드 3과 `## 이미 있는 이름이에요` 아래 그 행(「쓰는 곳」 줄)을 내고 아무것도 만들지 않는다 |
 | `resolve <이름>` | 이름·별칭으로 프로젝트 찾기 |
 | `alias add\|rm <id> <별칭>` | 별칭 붙이기, 떼기 |
 | `link add <from> <to> --kind …`, `link rm <연결 id>`, `links <id>` | 연결 잇기, 끊기, 보기. 영역을 붙일 때는 `--kind area`다. `links`는 영역에 붙은 일을 영역 쪽에서 나열하지 않는다(`project show <영역>`이 모아 보인다). 사람·장소(`--kind person`, `place`로 만든 행)는 `--kind with`로 잇는다. 사람·장소는 일이 사는 곳이 아니라 `--project`, 부모, 영역 연결이 되지 않고, 남기기 항목의 `with`(이름 목록)로도 붙는다. 모르는 이름이면 409 `unknown_with`와 후보 |

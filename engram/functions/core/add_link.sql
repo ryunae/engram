@@ -23,6 +23,12 @@ begin
      or (p_kind in ('parent', 'area') and exists (select 1 from core.items where id in (p_from, p_to) and subkind = any (core.who_kinds()))) then
     raise exception 'kb_reject:invalid_link';
   end if;
+  -- 서랍은 평면이다: 서랍의 부모는 영역만 되고, 서랍은 누구의 부모도 못 된다. 그래서 서랍과 프로젝트는 서로의 밑에 못 선다.
+  if p_kind = 'parent' and (exists (select 1 from core.items where id = p_to and subkind = 'drawer')
+       or (exists (select 1 from core.items where id = p_from and subkind = 'drawer')
+           and not exists (select 1 from core.items where id = p_to and subkind = 'area'))) then
+    raise exception 'kb_reject:invalid_link';
+  end if;
   select id into v_id from core.links where from_id = p_from and to_id = p_to and kind = p_kind;
   if found then return v_id; end if;
   if lk.one_per_from and exists (select 1 from core.links where from_id = p_from and kind = p_kind) then
