@@ -1,6 +1,7 @@
 //! 노트 화면의 왼쪽 나무(2026-12-20, 노트 1-1): 고정, 오늘, 최근, 영역 > 프로젝트, 태그, 틀, 정리 안 됨, 봇이 쓴 글.
 //! 재료는 `GET /note_tree`(`core.note_tree`)다. 가지를 누르면 그 조건 하나로 `/notes` 를 다시 연다(태그·찾기·거르기는 비운다).
 //! 정렬·쓴 사람·「이 가지만 보기」(`root`)는 가지마다 들고 간다. 접고 편 것과 스크롤 자리는 edit.js 가 기기에 남긴다.
+//! 「최근」 가지 밑은 최근 연 노트다(노트 1-8, 재료의 `recent`). 번호가 서버 설정에 쌓여 어느 기기에서 열었든 같다.
 
 use super::*;
 
@@ -164,7 +165,13 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
         };
         let plain = now.is_empty() && !s.searching;
         let all = format!("<li>{}</li>", line(&to(&[]), &icon("file-text"), "전체", Some(at(tree, "total")?), plain && s.who != "bot"));
-        let recent = format!("<li>{}</li>", line(&go(&[], Some("edited"), s.who, s.root), &icon("activity"), "최근", None, false));
+        // 최근: 줄은 「최근 고친 순」 목록으로 가고, 가지를 펴면 최근 연 노트(서버 설정에 쌓인 것이라 맥과 폰이 같다)가 나온다
+        let head = line(&go(&[], Some("edited"), s.who, s.root), &icon("activity"), "최근", None, false);
+        let mut opened = String::new();
+        for t in get(tree, "recent").ok().and_then(|r| items(r).ok()).unwrap_or(&[]) {
+            opened += &format!("<li>{}</li>", line(&format!("/item/{}", str_of(at(t, "id")?)), "", s_of(at(t, "title")?)?, None, false));
+        }
+        let recent = if opened.is_empty() { format!("<li>{head}</li>") } else { branch("recent", None, &head, &opened) };
         // 봇이 쓴 글: 주인 이름표를 모르면 가를 수 없어 수가 없다(그리지 않는다)
         let bot = match at(tree, "bot")? {
             Value::Null => String::new(),
@@ -272,6 +279,29 @@ mod tests {
         assert_eq!(link(&mine, &owner), r#" <a class="tag" href="/notes?tag=%EC%9A%94%EB%A6%AC">요리</a>"#);
         assert_eq!(link(&bots, &owner), r#" <a class="tag" href="/notes?tag=%EC%9A%94%EB%A6%AC&amp;who=bot">요리</a>"#);
         assert_eq!(link(&bots, &Value::Null), link(&mine, &owner));
+    }
+
+    /// 최근 연 노트가 있으면 「최근」 이 접는 가지가 되고 그 밑에 노트가 선다. 줄 자체는 그대로 「최근 고친 순」 으로 간다.
+    #[test]
+    fn recent_branch_lists_opened_notes() {
+        let mut t = tree();
+        let plain = note_tree(&t, &seen(&[], &[])).unwrap();
+        assert!(plain.contains(r#"<span class="tn">최근</span></a></li>"#) && !plain.contains(r#"data-k="recent""#), "{plain}");
+        if let Value::Dict(d) = &mut t {
+            d.insert(
+                "recent".to_owned(),
+                json::loads(r#"[{"id": 5, "kind": "note", "title": "연 <노트>"}, {"id": 6, "kind": "note", "title": "둘째"}]"#).unwrap(),
+            );
+        }
+        let html = note_tree(&t, &seen(&[], &[])).unwrap();
+        assert!(html.contains(r#"<details data-k="recent"><summary><a class="tl" href="/notes?sort=edited">"#), "{html}");
+        assert!(
+            html.contains(concat!(
+                r#"<span class="tn">최근</span></a></summary><ul><li><a class="tl" href="/item/5"><span class="tn">연 &lt;노트&gt;</span></a></li>"#,
+                r#"<li><a class="tl" href="/item/6"><span class="tn">둘째</span></a></li></ul></details>"#
+            )),
+            "{html}"
+        );
     }
 
     #[test]

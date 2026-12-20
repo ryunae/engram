@@ -525,18 +525,41 @@ impl Asked {
             && screen::seen_page(page)
         {
             let place = if self.site.local { "local" } else { "tailnet" };
-            crate::opens::record(&self.site.ops.opens_path, date::now_kst(), place, &self.peer, how, page.split('?').next().unwrap_or(""));
+            let page = page.split('?').next().unwrap_or("");
+            crate::opens::record(&self.site.ops.opens_path, date::now_kst(), place, &self.peer, how, page);
+            self.opened(page);
         }
         Reply { code: 204, head: vec![("Cache-Control", NO_STORE.to_owned())], body: Bytes::new() }
     }
 
+    /// 최근 연 항목(2026-12-20). 연 화면이 항목(`/item/번호`, `/project/번호`)이면 그 번호를 서버 설정에 올린다(`POST /recent`).
+    /// 빠른 열기와 노트 나무의 「최근」 이 이것을 읽어 맥과 폰이 같은 줄을 본다. 고칠 수 있는 기기에서 연 것만 올리고(주인 토큰으로 쓴다),
+    /// 못 올려도 화면은 그대로다. 같은 항목이 이미 맨 앞이면 DB 가 쓰지 않는다.
+    fn opened(&self, page: &str) {
+        let id = page.strip_prefix("/item/").or_else(|| page.strip_prefix("/project/"));
+        let Some(id) = id.filter(|s| s.len() <= 18 && s.bytes().all(|b| b.is_ascii_digit())).and_then(|s| s.parse::<i64>().ok()) else {
+            return;
+        };
+        let ops = &self.site.ops;
+        if let (Ok(_), Ok(owner)) = (self.device(), edits::owner(&ops.cfg.raw)) {
+            let body = json::dumps(&Value::dict([("actor", Value::Str(owner)), ("id", Value::int(i128::from(id)))]), true, false);
+            let _ = ops.call_owner("POST", "/recent", Some(body.as_bytes()));
+        }
+    }
+
     /// 빠른 이동(go.js)의 제목 찾기. `{"items": 줄들}`(`go_rows`). API 가 답하지 않으면 빈 목록이다(검색 줄은 그대로 뜬다).
+    /// 찾을 말이 없으면 `recent` 에 최근 연 항목을 싣는다(`recent_rows`). 창을 열 때 go.js 가 한 번 읽는다.
     fn go(&mut self, query: &str) -> R<Reply> {
         let qs = parse_qs(query);
         let q = qs.get("q").and_then(|v| v.first()).map_or("", |s| py::strip(s));
         let ops = self.site.ops.clone();
-        let out = if q.is_empty() || q.chars().count() > 200 { Vec::new() } else { go_rows(&|p| ops.call("GET", p, None), q) };
-        Ok(self.out(200, json_bytes(&Value::dict([("items", Value::List(out))]))?, JSON, Vec::new(), NO_STORE))
+        let get = |p: &str| ops.call("GET", p, None);
+        let out = if q.is_empty() || q.chars().count() > 200 { Vec::new() } else { go_rows(&get, q) };
+        let mut found = Value::dict([("items", Value::List(out))]);
+        if let (Value::Dict(d), true) = (&mut found, q.is_empty()) {
+            d.insert("recent".to_owned(), Value::List(recent_rows(&get)));
+        }
+        Ok(self.out(200, json_bytes(&found)?, JSON, Vec::new(), NO_STORE))
     }
 
     /// 링크 미리보기(노트 본문의 링크에 마우스를 올리거나 초점이 가면 edit.js 가 읽는다). `{"html": 칸}`. 칸은 서버가 이스케이프해 만든
@@ -1192,6 +1215,21 @@ fn get_title(it: &Value) -> Option<String> {
 
 /// 빠른 열기에서 이름이 맞는 태그를 몇 줄까지 보일지.
 const GO_TAGS: usize = 5;
+/// 빠른 열기의 「최근」 줄 수(기기에 두던 때와 같다).
+const GO_RECENT: usize = 12;
+
+/// 빠른 열기의 「최근」 줄 `[{href, title, kind}]`. 서버 설정에 쌓인 번호(`GET /recent`)라 어느 기기에서 열었든 같다.
+/// API 가 답하지 않으면 빈 목록이다.
+fn recent_rows(get: screen::Get<'_>) -> Vec<Value> {
+    let found = get("/recent").ok();
+    let rows = found.as_ref().and_then(|f| items(f).ok()).unwrap_or(&[]).iter().filter_map(|it| {
+        let (Ok(id), Some(title)) = (crate::v::id_of(it, "id"), get_title(it)) else { return None };
+        let kind = at(it, "kind").map_or(String::new(), str_of);
+        let page = if kind == "project" { "project" } else { "item" };
+        Some(Value::dict([("href", Value::Str(format!("/{page}/{id}"))), ("title", Value::Str(title)), ("kind", Value::Str(kind))]))
+    });
+    rows.take(GO_RECENT).collect()
+}
 
 /// 빠른 열기(go.js)의 줄 `[{href, title, kind, home, line}]`. `home` 은 사는 곳(프로젝트, 없으면 영역), `line` 은 본문 한 줄이다.
 /// `#태그` 로 시작하면 `#` 낱말은 태그(여럿이면 모두 붙은 노트만), 나머지는 제목·본문에서 찾을 말이다. 찾을 말이 없으면 이름에

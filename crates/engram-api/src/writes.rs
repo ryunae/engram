@@ -424,6 +424,13 @@ impl App {
         Ok(Value::dict([("ok", Value::Bool(true))]))
     }
 
+    /// 최근 연 항목에 하나 올린다(`core.recent_push`). 화면이 항목을 열 때 부른다. 설정(`/prefs`)처럼 주인만 쓴다.
+    pub async fn recent_push(&self, d: D) -> R {
+        let w = self.owner(&d)?;
+        self.pg.scalar(&format!("select core.recent_push({w}, {})", need_int(&d, "id")?)).await?;
+        Ok(Value::dict([("ok", Value::Bool(true))]))
+    }
+
     /// 틀의 기본 보기(`core.set_type_view`). 틀 항목 표가 주소에 `view` 가 없을 때 여는 보기다. 틀 정의와 판 번호는 그대로다.
     pub async fn type_view(&self, d: D) -> R {
         let w = self.writer(&d)?;

@@ -1235,6 +1235,11 @@ impl App {
         self.sj("select core.pref_list()").await
     }
 
+    /// 최근 연 항목 `[{id, kind, title}]`(`core.recent_list`). 화면의 빠른 열기가 읽는다.
+    pub async fn recent(&self, _q: &Q) -> R {
+        self.sj("select core.recent_list()").await
+    }
+
     /// 거절 장부. `days` 기본 7, 1~90.
     pub async fn rejects(&self, q: &Q) -> R {
         self.sj(&format!("select ops.rejection_summary({})", need_limit(q, 7, 90, "days")?)).await
