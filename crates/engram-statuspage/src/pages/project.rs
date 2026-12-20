@@ -254,7 +254,7 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
         let inner = log_form(id)? + &listed(items(journal)?, |it| dated(it), "작업일지가 없어요")?;
         out += &card("journal", "최근 작업일지", cli::len(journal)?, &inner);
     }
-    out += &card("note", "연결", links.len(), &listed(&links, |xa| link_li(xa.0, xa.1), "연결이 없어요")?);
+    out += &links_card(&links, "")?;
     // 되돌릴 수 없는 단추는 매일 보는 머리 칸이 아니라 맨 아래 접힌 칸에 둔다(노트 더보기 메뉴와 같은 원칙)
     Ok(out
         + &format!(

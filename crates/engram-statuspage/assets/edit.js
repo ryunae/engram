@@ -1223,6 +1223,20 @@ link=async(d,b)=>{if(b.disabled)return;b.disabled=true;let code=0,j={};
  b.disabled=false;say(d,Object.hasOwn(SAY,j.error)?SAY[j.error]:SAY[""])};
 document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.matches&&d.matches("details.umen")&&d.open)load(d)},true);
 document.addEventListener("click",e=>{const b=e.target&&e.target.closest&&e.target.closest("button.ulink");const d=b&&b.closest("details.umen");if(d)link(d,b)})}catch{}})();
+// 연결 좁히기(2026-12-21, 노트 7-1): 연결이 많아 종류별로 묶인 목록(item.rs link_rows) 위의 칸(input.lfind)에 글자를 치면 맞는 줄만 남긴다.
+// 좁히는 동안은 맞는 줄이 있는 묶음만 펴서 보이고 묶음의 수를 「맞는 수/전체」로 적는다. 칸을 비우면 접고 편 것이 치기 전으로 돌아간다.
+// 친 글자는 쓰던 글로 치지 않는다(defaultValue 를 같이 맞춰 1분 새로 고침과 j·k 를 막지 않는다). 화면을 갈아 끼워도 같은 주소면 다시 좁힌다.
+// 칸은 이 스크립트가 html 에 lf 를 달아야 보인다(page.css). 스크립트가 꺼졌거나 이 파일을 안 싣는 화면(작업일지 한 건)에는 죽은 칸이 서지 않는다
+(()=>{try{const norm=s=>s.normalize("NFC").toLowerCase(),was=new Map;let at="",v="";document.documentElement.classList.add("lf");
+const run=i=>{const box=i.parentNode,t=norm(i.value.trim());let hit=0;i.defaultValue=i.value;
+ if(t&&!v)for(const d of box.querySelectorAll("details.lgrp"))was.set(d.id,d.open);
+ for(const d of box.querySelectorAll("details.lgrp")){const li=d.querySelectorAll(":scope>ul>li"),c=d.querySelector("summary>.m");let n=0;
+  for(const x of li){const ok=!t||norm(x.textContent).includes(t);x.hidden=!ok;n+=ok}
+  hit+=n;d.hidden=!n;if(c)c.textContent=t?`${n}/${li.length}`:li.length;if(t)d.open=true;else if(was.has(d.id))d.open=was.get(d.id)}
+ if(!t)was.clear();const none=box.querySelector(".lnone");if(none)none.hidden=!!hit;at=location.pathname;v=t&&i.value};
+document.addEventListener("input",e=>{if(e.target?.matches?.("input.lfind"))run(e.target)});
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target?.matches?.("input.lfind"))e.preventDefault()});
+document.addEventListener("engram:reloaded",()=>{const i=document.querySelector("input.lfind");if(i&&!i.value&&v&&at===location.pathname){i.value=v;run(i)}else if(!i?.value){v="";was.clear()}})}catch{}})();
 // 링크 미리보기(2026-12-08): 본문(.docbody, .md)의 /item/<번호> 링크에 마우스를 0.35초 두거나 키보드 초점이 가면 /peek 가 만든 칸을
 // 링크 아래에 띄운다(넣는 HTML 은 서버가 이스케이프해 만든 조각뿐). 칸이나 링크를 떠나거나 Esc 면 닫는다. 터치 화면(hover:none)에서는
 // 띄우지 않는다. 같은 항목은 이 쪽에서 한 번만 묻는다(got). 칸이 뜨기 전에 떠나면 기다리기를 바로 거둔다. 칸은 위아래 자리가 모자라도 화면 안에 묶는다
