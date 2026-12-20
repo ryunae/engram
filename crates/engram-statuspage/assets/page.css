@@ -1308,6 +1308,9 @@ to{opacity:0;transform:translateX(var(--shift))}
 .nlist .g,.nlist .ex,.nlist .typ,.nlist .tg{display:none}
 .nlist li a:not(.tag){display:block;color:var(--text-1);font-size:var(--fs-s);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nlist li a[aria-current]{font-weight:600}
+/* 키보드 훑기(노트 1-6, edit.js): 초점 테두리는 제목 글자가 아니라 줄에 두른다. Enter 로 초점을 받은 읽는 칸(본문, 미리 읽기 칸)은 글 전체에 테두리를 두르지 않는다 */
+.nlist ul.log>li:has(a:not(.tag):focus-visible){outline:2px solid var(--focus);outline-offset:-2px}
+.nlist ul.log a:not(.tag):focus-visible,main>.sheet.doc:focus-visible,.npane:focus-visible{outline:0}
 .nlist .badge{display:block;margin:0;padding:0;background:none;color:var(--text-2);font-size:var(--fs-xs);text-align:left}
 }
 /* 곁 칸(aside.rail, 2026-12-15): 넓은 화면에서 본문 옆에 두는 정보 칸. 폭 단계는 폰 767px 이하 한 칸, 768~1199px 한 칸, 1200~1799px 두 칸, 1800px 이상 세 칸(또는 목록 + 내용. 노트 목록은 1440px 부터).

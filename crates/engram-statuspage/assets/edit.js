@@ -871,6 +871,30 @@ go=async(href,push)=>{const n=++seq,id=idOf(href),main=q1(document,"main"),list=
 document.addEventListener("click",e=>{if(!W.matches||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||(typeof dirty==="function"&&dirty()))return;
  const h=e.target?.closest?.("main>aside.nlist ul.log a[href^='/item/']")?.getAttribute("href");if(!idOf(h))return;e.preventDefault();if(h!==here())go(h,true)});
 addEventListener("popstate",()=>{if(here()!==at)go(here(),false)})}catch{}})();
+// 키보드 훑기(2026-12-20, 노트 1-6): 넓은 화면(1200px~)의 노트 틀(나무 | 목록 | 본문)을 키로 훑는다. 글 칸에 커서가 있거나, 창(빠른 열기 같은 dialog)이 열려 있거나, 꾸밈 키를 같이 누르면 먹지 않는다.
+// j, k 는 어디서나, 위아래 화살표는 목록의 줄에 초점이 있을 때만 줄을 옮긴다(본문을 읽는 중에는 화살표가 평소처럼 스크롤이다). j, k 는 자리(code)로 본다: 한글 자판에서도 먹는다.
+// 옮긴 줄은 그 줄을 누른 것과 같다(click): 노트 화면은 본문만 바꿔 끼우고(노트 1-5), /notes 는 미리 읽기 칸에 띄운다. 미리 읽기가 없는 /notes 에서는 초점만 옮기고 Enter 로 연다.
+// 키를 누르고 있는 동안은 줄만 옮기고 뗄 때 한 번 받는다. Enter 는 읽는 칸(본문, 미리 읽기 칸)으로 초점을 옮긴다. 노트 화면에 쓰던 글이 있으면(dirty) 옮기지 않는다(누른 것처럼 쪽을 옮기면 그 글을 잃는다).
+// 좌우 화살표는 나무 가지를 접고 편다: 나무에 초점이 있으면 그 가지, 아니면 지금 목록의 가지(없으면 노트가 사는 가지). 왼쪽은 펴진 것 가운데 가장 안쪽을 접고 오른쪽은 접힌 것 가운데 가장 바깥쪽을 편다.
+// 가지 머리를 누른 것과 같아서 접고 편 것이 기기에 남는다(ntree).
+(()=>{try{if(typeof matchMedia!=="function"||!document.querySelector?.("main>details.ntree"))return;
+const W=matchMedia("(min-width:1200px)"),note=()=>document.querySelector("main>aside.nlist"),
+rows=()=>[...(note()||document.querySelector("main")).querySelectorAll("ul.log a[href^='/item/']")].filter(a=>a.offsetParent),
+live=()=>!!note()||document.body.classList.contains("np"),
+read=()=>document.querySelector(note()?"main>.sheet.doc":"aside.npane");
+let late=null;
+const step=(d,held)=>{const all=rows(),f=all.indexOf(document.activeElement),a=all[(f<0?all.findIndex(x=>x.hasAttribute("aria-current")):f)+d];if(!a)return;
+ a.focus();if(!live())return;if(held)late=a;else{late=null;a.click()}},
+fold=open=>{const t=document.querySelector("main>details.ntree .ntr"),f=document.activeElement,a=t?.contains(f)?f:t?.querySelector("[aria-current=page]")||t?.querySelector("[aria-current=location]"),chain=[];
+ for(let d=a?.closest("details[data-k]");d;d=d.parentElement.closest("details[data-k]"))chain.push(d);
+ const d=open?chain.reverse().find(x=>!x.open):chain.find(x=>x.open),s=d?.querySelector(":scope>summary");if(!s)return false;
+ if(d.contains(f)&&!s.contains(f))(s.querySelector("a")||s).focus();s.click();return true};
+document.addEventListener("keydown",e=>{if(!W.matches||e.defaultPrevented||e.isComposing||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||e.target?.closest?.("input,textarea,select,[contenteditable],video,audio")||document.querySelector("dialog[open]"))return;
+ const on=rows().includes(document.activeElement),d=e.code==="KeyJ"||on&&e.key==="ArrowDown"?1:e.code==="KeyK"||on&&e.key==="ArrowUp"?-1:0;
+ if(d){if(note()&&typeof dirty==="function"&&dirty())return;e.preventDefault();return step(d,e.repeat)}
+ if(e.key==="Enter"&&on&&live()){const r=read();if(!r)return;e.preventDefault();r.tabIndex=-1;r.focus({preventScroll:true})}
+ else if((e.key==="ArrowLeft"||e.key==="ArrowRight")&&fold(e.key==="ArrowRight"))e.preventDefault()});
+document.addEventListener("keyup",()=>{const a=late;late=null;if(a?.isConnected)a.click()})}catch{}})();
 // 곁 칸(aside.rail, 2026-12-15): 넓은 화면(1200px 이상)에서 본문 옆 정보 칸을 「정보」 단추나 ⌘\ 로 접는다. 접은 것은 노트 편집기 옆 칸과 같은 이름(nside)으로 기기에 남는다. 넓은 화면에서는 목차를 펼쳐 둔다(창을 넓혀도). 더 보기 메뉴가 없는 버전 관리 화면은 버전 목록이 곧 할 일이라 단추를 두지 않고 접지도 않는다.
 // 왼쪽 틀(나무와 목록, 노트 1-3)이 선 노트 화면은 1600px 아래에서 본문이 읽는 폭보다 좁아진다. 손으로 접거나 편 적이 없는 기기에서는 그 폭에서 접어 둔다.
 (()=>{try{if(typeof matchMedia!=="function"||!document.querySelector?.("main .rail"))return;
