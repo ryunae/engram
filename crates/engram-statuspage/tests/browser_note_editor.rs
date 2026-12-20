@@ -482,6 +482,23 @@ fn web_clip_fills_the_editor_from_the_hash() {
         a.eq(p.value("form.ned textarea"), "쓰던 글\n\n둘째".to_owned(), format!("{at}: 쓰던 글 뒤에 잇는다"));
         p.wait_for(&format!("({DRAFT}) === '쓰던 글\\n\\n둘째'"));
 
+        // 제목만 온 것(빠른 열기 Shift+Enter): 글 칸은 차지만 아무것도 안 쓰고 나가면 쓰던 글로 남지 않는다. 이어서 쓰면 남는다
+        p.eval("localStorage.clear()");
+        p.goto("https://engram.test/notes");
+        common::note_line(&mut p);
+        p.goto("https://engram.test/notes/new#title=%EB%8B%AD");
+        p.wait_shown("form.ned .ntools .pvb");
+        a.eq(json!([p.value("form.ned textarea"), p.eval("location.hash")]), json!(["닭", ""]), format!("{at}: 제목만 채운다"));
+        p.goto("https://engram.test/notes");
+        common::note_line(&mut p);
+        a.eq(p.eval(DRAFT), json!(null), format!("{at}: 안 쓰고 나가면 쓰던 글이 없다"));
+        p.goto("https://engram.test/notes/new#title=%EB%8B%AD");
+        p.wait_shown("form.ned .ntools .pvb");
+        p.focus("form.ned textarea");
+        p.type_text(" 사기");
+        p.wait_for(&format!("({DRAFT})?.includes('사기')"));
+        a.ok(p.eval(DRAFT).as_str().is_some_and(|v| v.contains('닭')), format!("{at}: 이어서 쓰면 제목까지 남는다"));
+
         // 담는 것이 아닌 # 은 건드리지 않는다
         p.eval("localStorage.clear()");
         p.goto("https://engram.test/notes");
