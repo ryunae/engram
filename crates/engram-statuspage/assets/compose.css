@@ -91,7 +91,7 @@ form.note[data-line]>.cbar{grid-column:1/-1}
 /* 쓰기 시작하면(단추 줄 .cbar 가 생기면) 「남기기」 는 예전처럼 글 칸 아래로 내려가 긴 글을 가리지 않는다 */
 form.note[data-line]:has(>.cbar)>button.pri{grid-area:2/1/auto/-1;justify-self:end;align-self:auto}
 @media (hover:hover){form.note[data-line]>.nfull:hover{background:var(--fill-1)}}
-/* 새 노트 편집기(/notes/new, form.ned, 2026-12-15). 메뉴 없이 화면을 다 쓴다(메뉴 숨기기는 page.css 의 nav 규칙 옆에 있다). 단추는 모두 위 막대에 있고, 글 칸은 그 아래 화면 높이를 다 쓰며 칸 안에서 스크롤한다(페이지는 스크롤되지 않아 막대가 글 칸을 덮지 않는다). 글 줄은 가운데 44rem 폭. 자판이 올라오면 그만큼 낮아진다. 옆 칸은 넓은 화면에서 오른쪽 280px, 폰(767px 이하)에서는 「정보」 로 여는 아래 시트 */
+/* 노트 편집기(/notes/new 와 /item/<id>/edit, form.ned, 2026-12-15). 넓은 화면(1200px~)에서는 노트 틀의 가운데 칸에 서고(노트 4-1, page.css 의 「편집기를 노트 틀 안에」), 좁은 화면과 「글만 보기」 에서는 메뉴 없이 화면을 다 쓴다. 단추는 모두 위 막대에 있고, 글 칸은 그 아래 화면 높이를 다 쓰며 칸 안에서 스크롤한다(페이지는 스크롤되지 않아 막대가 글 칸을 덮지 않는다). 글 줄은 가운데 44rem 폭. 자판이 올라오면 그만큼 낮아진다. 옆 칸은 넓은 화면에서 오른쪽 280px, 폰(767px 이하)에서는 「정보」 로 여는 아래 시트 */
 form.note.ned{grid-template-columns:minmax(0,1fr) var(--side-w);grid-template-rows:auto auto minmax(0,1fr);gap:0;margin:0;height:100dvh}
 main:has(>form.ned){max-width:none;padding:0}
 body.kb main:has(>form.ned){padding-bottom:0}
