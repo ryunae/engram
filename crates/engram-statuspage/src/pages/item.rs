@@ -970,6 +970,9 @@ pub fn clearable(name: &str, day: &Value) -> R<String> {
     ))
 }
 
+/// 버전 목록에서 한 줄로 묶는 폭(초). 같은 사람이 이 안에 이어 쓴 판은 접는다.
+const VER_FOLD_SECS: i64 = 600;
+
 /// 노트의 옛 판(2026-11-27). 본문이 바뀐 판의 목록과, 고른 판(`shown`)의 그때 글이다. 읽기만 하고 「이 판으로 되돌리기」만 쓴다.
 /// 되돌리면 지금 글 위에 새 판이 하나 더 생기므로 지금 글도 목록에 남는다. `shown` 의 `version` 이 지금 본문의 판이면 단추가 없다.
 /// `cmp` 는 `/item/version/compare` 의 답이다(주소의 `cmp=1`). 있으면 그때 글 대신 지금 글과의 줄 비교를 보인다(2026-11-29).
@@ -982,11 +985,10 @@ pub fn old_page(id: &str, versions: &Value, shown: Option<&Value>, cmp: Option<&
         let actor = at(r, "actor")?;
         Ok(if same(actor, owner) { "나".to_owned() } else { e(&str_of(actor)) })
     };
-    let mut list = String::new();
-    for r in rows {
+    let row = |r: &Value| -> R<String> {
         let v = at(r, "version")?;
         let on = picked.is_some_and(|p| same(p, v));
-        list += &format!(
+        Ok(format!(
             r#"<li{}><a href="/item/{id}?old={n}"{}>버전 {n}</a> <span class="m">{} | {} | {}자</span>{}</li>"#,
             if on { r#" class="on""# } else { "" },
             if on { r#" aria-current="true""# } else { "" },
@@ -995,7 +997,35 @@ pub fn old_page(id: &str, versions: &Value, shown: Option<&Value>, cmp: Option<&
             int_of(at(r, "chars")?)?,
             if newest.is_some_and(|x| same(x, v)) { r#" <span class="tag">지금</span>"# } else { "" },
             n = int_of(v)?
-        );
+        ))
+    };
+    // 묶어 보기(노트 4-2): 같은 사람이 10분 안에 이어 쓴 판은 가장 새 판만 줄로 두고 나머지는 그 아래에 접는다(자동 저장이 판을 자주 만든다).
+    // 화면에서만 묶는다. 기록은 그대로라 펴면 다 보이고, 고른 판이 접힌 쪽에 있으면 펴 둔다
+    let stamp = |r: &Value| at(r, "at").ok().and_then(|t| s_of(t).ok()).and_then(crate::date::parse_stamp).map(|t| t.0.micros);
+    let (mut list, mut i) = (String::new(), 0);
+    while i < rows.len() {
+        let (head, t0) = (&rows[i], stamp(&rows[i]));
+        let mut j = i + 1;
+        while j < rows.len()
+            && same(at(&rows[j], "actor")?, at(head, "actor")?)
+            && t0.zip(stamp(&rows[j])).is_some_and(|(a, b)| (a - b).abs() <= VER_FOLD_SECS * 1_000_000)
+        {
+            j += 1;
+        }
+        list += &row(head)?;
+        if j > i + 1 {
+            let (mut folded, mut open) = (String::new(), false);
+            for r in &rows[i + 1..j] {
+                folded += &row(r)?;
+                open |= picked.is_some_and(|p| same(p, at(r, "version").unwrap_or(&Value::Null)));
+            }
+            list += &format!(
+                r#"<li class="vmore"><details{}><summary>10분 안에 이어 쓴 버전 {}개</summary><ul class="log vers">{folded}</ul></details></li>"#,
+                if open { " open" } else { "" },
+                j - i - 1
+            );
+        }
+        i = j;
     }
     let list = if list.is_empty() {
         r#"<p class="m">남은 버전이 없어요</p>"#.to_owned()
@@ -1137,5 +1167,46 @@ mod tests {
         let got = old_page("7", &rows, Some(&shown), Some(&cmp), &p(r#""user""#)).unwrap();
         assert!(got.contains("<b>그때 글 | 버전 1</b>"), "{got}");
         assert!(!got.contains("판"), "{got}");
+    }
+
+    /// 노트 4-2: 같은 사람이 10분 안에 이어 쓴 버전은 가장 새 것만 줄로 두고 나머지를 접는다. 사람이 바뀌거나 10분을 넘으면 새 줄이다.
+    #[test]
+    fn old_page_folds_versions_written_within_ten_minutes() {
+        let at = |v: u32, hm: &str, who: &str| {
+            format!(r#"{{"version": {v}, "at": "2026-12-21T{hm}:00+09:00", "actor": "{who}", "chars": {v}}}"#)
+        };
+        let rows = p(&format!(
+            "[{}]",
+            [
+                at(7, "10:31", "user"),
+                at(6, "10:30", "user"),
+                at(5, "10:21", "user"),
+                at(4, "10:20", "user"),
+                at(3, "10:19", "mybot"),
+                at(2, "10:18", "user"),
+                at(1, "09:00", "user")
+            ]
+            .join(",")
+        ));
+        let lis = |h: &str| h.matches("<li").count();
+        let list = old_page("7", &rows, None, None, &p(r#""user""#)).unwrap();
+        // 7·6·5 가 한 묶음(10:31 에서 10분 안), 4 는 10분을 넘어 새 줄, 3 은 다른 사람, 2 와 1 은 80분 떨어져 따로다
+        assert_eq!(list.matches(r#"<li class="vmore">"#).count(), 1, "{list}");
+        assert!(list.contains(r#"<li class="vmore"><details><summary>10분 안에 이어 쓴 버전 2개</summary><ul class="log vers"><li><a href="/item/7?old=6">"#), "{list}");
+        assert_eq!(lis(&list), 8, "버전 일곱 줄은 다 있고 접는 줄이 하나 더 있다 {list}");
+        let head = list.find(r#"old=7""#).unwrap();
+        assert!(head < list.find("vmore").unwrap() && list.find("vmore").unwrap() < list.find(r#"old=4""#).unwrap(), "{list}");
+        // 고른 버전이 접힌 쪽에 있으면 펴 둔다
+        let shown = p(r#"{"version": 5, "current": 7, "at": "2026-12-21T10:21:00+09:00", "actor": "user", "body": "글"}"#);
+        let got = old_page("7", &rows, Some(&shown), None, &p(r#""user""#)).unwrap();
+        assert!(
+            got.contains(r#"<li class="vmore"><details open>"#)
+                && got.contains(r#"<li class="on"><a href="/item/7?old=5" aria-current="true">"#),
+            "{got}"
+        );
+        // 시각을 못 읽는 줄은 묶지 않는다
+        let odd =
+            p(r#"[{"version": 2, "at": null, "actor": "user", "chars": 1}, {"version": 1, "at": null, "actor": "user", "chars": 1}]"#);
+        assert!(!old_page("7", &odd, None, None, &p(r#""user""#)).unwrap().contains("vmore"));
     }
 }

@@ -854,6 +854,7 @@ struct Ned<'a> {
     area: String,
     back: String,
     title: String,
+    said: String,
     send: &'a str,
     top: String,
     chips: String,
@@ -866,9 +867,9 @@ struct Ned<'a> {
 /// 편집기(form.ned, 2026-12-15). 위 막대(뒤로, 제목, 저장 상태, 미리보기·그림·파일, 정보, 저장 단추), 화면 높이를 다 쓰는 글 칸,
 /// 옆 칸(태그·날짜·프로젝트·목차)이다. 글 칸 도우미와 옆 칸 움직임은 compose.js 가 붙이고, 저장은 edit.js 가 한다.
 fn ned_form(n: Ned<'_>) -> String {
-    let Ned { open, area, back, title, send, top, chips, names, day, options, bottom } = n;
+    let Ned { open, area, back, title, said, send, top, chips, names, day, options, bottom } = n;
     format!(
-        r##"{open}{area}<div class="nbar"><a class="nback" href="{back}"><svg class="i" aria-hidden="true"><use href="#i-chevron-left"/></svg>노트</a><h1 class="nttl">{title}</h1><span class="nstate m" role="status"></span><span class="ntools"></span><button type="button" class="ninfo" aria-controls="nside" aria-expanded="true">정보</button><button class="pri">{send}</button></div>{SAID}<aside class="nside" id="nside" aria-label="노트 정보">{top}<div class="nsec"><span class="m">태그</span><span class="nts">{chips}</span><input type="text" class="ntag" maxlength="60" list="ntags" autocomplete="off" placeholder="태그 더하기 | Enter" aria-label="태그 더하기"><datalist id="ntags">{names}</datalist></div><label class="nsec"><span class="m">날짜</span><input type="date" name="day" value="{day}"></label><label class="nsec"><span class="m">프로젝트</span><select name="project_id">{options}</select></label><div class="nsec"><span class="m">목차</span><ol class="ntoc"></ol></div>{bottom}<button type="button" class="nshut">닫기</button></aside></form>"##
+        r##"{open}{area}<div class="nbar"><a class="nback" href="{back}"><svg class="i" aria-hidden="true"><use href="#i-chevron-left"/></svg>노트</a><h1 class="nttl">{title}</h1><span class="nstate m" role="status"></span><span class="ntools"></span><button type="button" class="ninfo" aria-controls="nside" aria-expanded="true">정보</button><button class="pri">{send}</button></div>{said}<aside class="nside" id="nside" aria-label="노트 정보">{top}<div class="nsec"><span class="m">태그</span><span class="nts">{chips}</span><input type="text" class="ntag" maxlength="60" list="ntags" autocomplete="off" placeholder="태그 더하기 | Enter" aria-label="태그 더하기"><datalist id="ntags">{names}</datalist></div><label class="nsec"><span class="m">날짜</span><input type="date" name="day" value="{day}"></label><label class="nsec"><span class="m">프로젝트</span><select name="project_id">{options}</select></label><div class="nsec"><span class="m">목차</span><ol class="ntoc"></ol></div>{bottom}<button type="button" class="nshut">닫기</button></aside></form>"##
     )
 }
 
@@ -887,6 +888,7 @@ pub fn note_new(tags: &[String], known: &Value, choices: &Value, today: Date) ->
         ),
         back: "/notes".to_owned(),
         title: "새 노트".to_owned(),
+        said: SAID.to_owned(),
         send: "남기기",
         top: String::new(),
         chips: tag_chips(&types, &on),
@@ -897,18 +899,33 @@ pub fn note_new(tags: &[String], known: &Value, choices: &Value, today: Date) ->
     }))
 }
 
+/// 편집기가 서버로 저절로 저장하기까지 쉬는 시간(초, 노트 4-2). 마지막으로 손댄 뒤 이만큼 지나면 보낸다. 시작 값이고 써 보고 바꾼다.
+const NOTE_IDLE_SECS: u32 = 30;
+
 /// 있는 노트를 같은 편집기로 고친다(/item/<id>/edit, 2026-12-15). 글 칸은 본문이고 제목은 옆 칸 맨 위에 있다.
 /// 바뀐 칸만 본문 고치기(iset)로 보낸다(edit.js 의 nsave). 그사이 다른 곳에서 바뀌었으면 저장하지 않고 알린다.
+/// 저장해도 편집기에 머물고, 손댄 뒤 `data-idle` 초를 쉬거나 화면을 떠날 때 저절로 저장한다(노트 4-2).
+/// `shares` 는 이 노트의 공유 목록(`/shares?item=`)이다. 「자동 반영」 을 켠 살아 있는 링크가 있으면 저장할 때마다 바깥 사본이 바뀌므로
+/// 저절로 저장하지 않고 「저장」 을 누를 때만 보낸다(`data-hold`, 결정 11). 목록을 못 읽었으면(목록이 아니면) 켰는지 알 수 없어 같은 쪽으로 둔다.
 /// 옆 칸 끝에는 이 노트의 연결(`/links`, 날짜 포함)이 온다. `it` 은 본문이 통째로 든 노트여야 한다(`whole_body`).
 /// `back` 은 저장하거나 뒤로 갈 때 돌아갈 노트 화면 주소다(이 편집기를 연 목록의 조건 `in=` 을 싣는다).
-pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value, back: &str) -> R<String> {
+pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value, back: &str, shares: &Value) -> R<String> {
     let id = id_of(it, "id")?;
+    let live = |l: &Value| get(l, "auto").is_ok_and(truthy) && !get(l, "expired").is_ok_and(truthy);
+    let (hold, held) = match shares {
+        Value::List(rows) if !rows.iter().any(live) => ("", ""),
+        Value::List(_) => (r#" data-hold="share""#, "자동 반영 켜짐: 저장을 눌러야 나갑니다"),
+        _ => (r#" data-hold="unknown""#, "공유 상태를 읽지 못해 자동 저장을 껐어요. 저장을 눌러야 저장돼요"),
+    };
     let have: Vec<&str> = items(at(it, "tags")?)?.iter().map(s_of).collect::<R<_>>()?;
     let mut types: Vec<&str> = NOTE_CHIPS.to_vec();
     types.extend(have.iter().copied().filter(|t| !NOTE_CHIPS.contains(t)));
     let linked = shown_links(links, &[])?;
     Ok(ned_form(Ned {
-        open: format!(r#"<form class="note ned fields" data-id="{id}" data-version="{}" aria-label="노트 고치기">"#, id_of(it, "version")?),
+        open: format!(
+            r#"<form class="note ned fields" data-id="{id}" data-version="{}" data-idle="{NOTE_IDLE_SECS}"{hold} aria-label="노트 고치기">"#,
+            id_of(it, "version")?
+        ),
         area: format!(
             r#"<textarea name="body" rows="12" maxlength="{}" placeholder="여기에 쓰기 시작 | [[ 로 연결 | / 로 명령 | Cmd+Enter 저장" aria-label="본문">{}</textarea>"#,
             crate::edits::NOTE_MAX,
@@ -917,6 +934,7 @@ pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value, back
         ),
         back: e(back),
         title: es(it, "title")?,
+        said: format!(r#"<p class="said note" role="status">{held}</p>"#),
         send: "저장",
         top: format!(
             r#"<label class="nsec"><span class="m">제목</span><input type="text" name="title" maxlength="200" required value="{}"></label>"#,

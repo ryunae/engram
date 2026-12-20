@@ -210,7 +210,7 @@ dflush=()=>{for(const{x}of[...dts.values()])dsync(x)},
 dwhen=at=>{const t=new Date(at),p=n=>String(n).padStart(2,"0");return`${t.getMonth()+1}/${t.getDate()} ${p(t.getHours())}:${p(t.getMinutes())}`},
 doffer=()=>{if(!store())return;for(const f of all("form.iedit,form.pedit,form.log,form.note"))for(const x of f.querySelectorAll("textarea,input[type=text]")){
 const k=dkey(x),d=k&&!dts.has(k)?dget(k):null;if(!d)continue;const base=dv(x);if(d.v.trim()===base.trim()){ddrop(k);continue}if(x.value!==base)continue;
-if(!f.matches("form.iedit,form.pedit")){x.value=d.v;if(f.matches(".ned"))q(f,".nstate").textContent="쓰던 글을 불러왔어요"+(f.dataset.id&&typeof d.base==="string"&&d.base.trim()!==base.trim()?" | 그 뒤 다른 곳에서 바뀌었어요":"");else q(f,".said").textContent=DBACK;continue}
+if(!f.matches("form.iedit,form.pedit")){x.value=d.v;if(f.matches(".ned")){const late=f.dataset.id&&typeof d.base==="string"&&d.base.trim()!==base.trim();q(f,".nstate").textContent="쓰던 글을 불러왔어요"+(late?" | 그 뒤 다른 곳에서 바뀌었어요":"");if(late)nclash(f)}else q(f,".said").textContent=DBACK;continue}
 if(d.q&&typeof d.base==="string"&&d.base.trim()===base.trim()){x.value=d.v;const l=x.closest("label.ttl"),v=cellOf(x);if(l)l.hidden=false;if(v){v.hidden=true;v.nextElementSibling.hidden=false;grow(x)}x.held=x.value;stuck(f,x);waitOn(x,f,1);continue}
 if([...f.querySelectorAll(".draft")].some(p=>p.k===k))continue;const p=document.createElement("p"),m=document.createElement("span"),one=t=>t.trim().replace(/\s+/g," "),all1=one(d.v),tail=all1.length>40&&!!one(base)&&all1.startsWith(one(base).slice(0,40)),cut=tail?"..."+all1.slice(-40):all1.slice(0,40)+(all1.length>40?"...":"");
 p.className="draft";p.setAttribute("role","status");p.k=k;p.x=x;
@@ -292,16 +292,40 @@ t.textContent=c===504?SAY.api_timeout:Object.hasOwn(SAY,r.error)?SAY[r.error]:SA
 rowTitle=li=>{const s=li.children[1],x=[...s.children].map(c=>c.textContent).join(""),t=s.textContent;return t.slice(0,t.length-x.length).trim()},pnew=async f=>{const i=q(f,"[name=pname]"),v=i.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
 const ty=f.dataset.type,up=q(f,"select[name=parent]")?.value,[c,b]=await call("/edit",{op:"pnew",request_id:f.rid,pname:v,subkind:f.dataset.kind,...(ty&&{type:ty}),...(up&&{parent:+up})});hold(f,0);
 if(c===200){f.rid=null;location.href=(ty?"/write/":"/project/")+b.item.id;return}if(b.error==="source_key_reused")f.rid=null;told(f,c,b)},
-// 있는 노트 편집기(/item/<id>/edit, form.ned[data-id]). 처음 받은 값(nedWas)과 달라진 칸만 본문 고치기(iset)로 보내고, 저장되면 그 노트 화면으로 간다(위 막대 「노트」 의 주소: 이 편집기를 연 목록의 조건 in= 이 실려 있다).
-// 그사이 다른 곳에서 바뀌었으면(version_conflict) 저장하지 않고 알린다. 쓴 글은 칸에 그대로 두고 판만 새로 맞춰, 확인한 뒤 다시 누르면 저장된다
+// 있는 노트 편집기(/item/<id>/edit, form.ned[data-id]). 마지막으로 저장된 값(f.orig, 처음에는 nedWas)과 달라진 칸만 본문 고치기(iset)로 보낸다.
+// 서버 자동 저장(2026-12-21, 노트 4-2). 저장해도 편집기에 머문다(판과 저장된 값만 새로 맞추고 위 막대에 「저장됨 시:분」). 서버로는 드물게 보낸다:
+// 마지막으로 손댄 지 data-idle 초(30초)가 지났을 때, 화면을 가리거나 떠날 때, 「저장」·⌘Enter 를 누를 때. 바뀐 칸이 없으면 보내지 않는다. 글자는 지금처럼 치는 대로 기기에 남는다(쓰던 글 보관).
+// 화면 안의 링크(「노트」, 목록, 나무, 메뉴)나 Esc 로 떠날 때는 먼저 저장하고 그 링크로 간다. 저장하지 못했으면 한 번 멈춰 알리고, 다시 누르면 간다(글은 기기에 남아 있다).
+// 다른 곳에서 먼저 바뀌었으면(version_conflict) 덮어쓰지 않는다: 자동 저장을 멈추고(f.clash) 알린다. 「저장」 을 직접 누르면 그때 이 글로 저장한다(먼저 바뀐 글은 버전 관리에 남는다).
+// 기기에 남아 있던 쓰던 글을 되살렸는데 그 뒤 다른 곳에서 바뀌었을 때도 같다(doffer). 보낸 요청이 닿았는데 답만 잃었으면 다음 저장이 판 겹침으로 오는데, 서버의 값이 그때 보낸 값(f.sent)과 같으면 내 저장으로 보고 잇는다.
+// data-hold 가 있는 노트(「자동 반영」 공유를 켰거나 공유 상태를 못 읽음)는 자동으로 보내지 않고 「저장」 을 누를 때만 보낸다(결정 11: 쓰다 만 글이 바깥 사본으로 나가지 않게). 그 안내는 서버가 .said 에 적어 둔다(f.rest).
 nedTags=f=>[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag),
 nedWas=f=>{const g=n=>dv(f.querySelector(`[name=${n}]`));return{title:g("title"),body:g("body"),day:g("day")||null,project_id:g("project_id")?+g("project_id"):null,tag_list:nedTags(f)}},
 nedNow=f=>{const g=n=>f.querySelector(`[name=${n}]`).value;return{title:g("title").trim(),body:g("body"),day:g("day")||null,project_id:g("project_id")?+g("project_id"):null,tag_list:nedTags(f)}},
-nsave=async f=>{if(f.busy)return;const id=+f.dataset.id,now=nedNow(f),ch={},t=q(f,"textarea"),s=q(f,".said");for(const k in now)if(!same(now[k],f.orig[k]))ch[k]=now[k];
-if(!now.title){s.classList.remove("note");return s.textContent="제목을 입력해 주세요"}const back=q(f,".nback").getAttribute("href");if(!Object.keys(ch).length){ddrop(dkey(t));return void(location.href=back)}
-hold(f,1);const[c,b]=await call("/edit",{op:"iset",id,version:+f.dataset.version,...ch});hold(f,0);
-if(c===200){t.value=dv(t);ddrop(dkey(t));return void(location.href=back)}
-if(b.error==="version_conflict"&&b.item){f.dataset.version=b.item.version;return say(f,"kept_text")}told(f,c,b)},
+nedCh=f=>{const now=nedNow(f),ch={};for(const k in now)if(!same(now[k],f.orig[k]))ch[k]=now[k];return[now,ch]},
+nedF=()=>document.querySelector("form.ned[data-id]"),
+NCLASH="다른 곳에서 먼저 바뀌었어요. 덮어쓰지 않고 자동 저장을 멈췄어요. 쓴 글은 여기 남아 있어요. '저장'을 누르면 이 글로 저장하고, 먼저 바뀐 글은 버전 관리에 남아요.",
+nclash=f=>{const s=q(f,".said"),a=document.createElement("a");f.clash=1;s.classList.remove("note");s.textContent=NCLASH+" ";a.href="/item/"+f.dataset.id;a.target="_blank";a.rel="noopener";a.textContent="지금 저장된 글 보기";s.append(a)},
+// 저장된 값을 칸의 처음 값으로 삼는다(쓰던 글 보관과 「쓰는 중」 판정이 처음 값과 견준다). 보낸 뒤에 더 친 글은 그대로 쓰던 글이다
+nedKeep=(f,now)=>{f.orig=now;for(const x of f.querySelectorAll("[name]")){const v=x.name==="project_id"?String(now.project_id??""):now[x.name]??"";
+if(x.matches("select"))for(const o of x.options)o.defaultSelected=o.value===v;else x.defaultValue=x.name==="title"&&x.value.trim()===v?x.value:v}
+const t=q(f,"textarea"),st=q(f,".nstate"),d=new Date,p=n=>String(n).padStart(2,"0");dsync(t);st.dataset.saved=`저장됨 ${p(d.getHours())}:${p(d.getMinutes())}`;if(t.value===now.body)st.textContent=st.dataset.saved},
+// by: 0 손으로(「저장」, ⌘Enter), 1 자동(쉼, 화면 안에서 떠남), 2 자동인데 화면이 가려지거나 닫히는 중(keepalive). 저장됐거나 보낼 것이 없으면 true
+nsend=async(f,by)=>{clearTimeout(f.idle);const id=+f.dataset.id,t=q(f,"textarea"),s=q(f,".said"),st=q(f,".nstate");let[now,ch]=nedCh(f);
+if(!Object.keys(ch).length){if(!by){ddrop(dkey(t));st.textContent=st.dataset.saved||"바뀐 것이 없어요"}return true}
+if(by&&(f.dataset.hold||f.clash))return false;if(!now.title){s.classList.remove("note");s.textContent="제목을 입력해 주세요";return false}
+for(let again=1;;again=0){const body={op:"iset",id,version:+f.dataset.version,...ch};
+// keepalive 요청은 브라우저가 64KB 까지만 받는다. 긴 글은 보통 요청으로 보낸다(닫히는 중이면 못 갈 수 있고, 그때 글은 기기에 남아 있다)
+hold(f,1);const[c,b]=await call("/edit",body,by===2&&JSON.stringify(body).length<2e4);hold(f,0);
+if(c===200){f.dataset.version=b.item.version;f.clash=0;f.sent=null;nedKeep(f,now);calm(s,f.rest||"");return true}
+if(b.error==="version_conflict"&&b.item){const i=b.item,got={title:i.title,body:i.body??"",day:i.day??null,project_id:i.project_id??null,tag_list:i.tags??[]};f.dataset.version=i.version;
+if(again&&f.sent&&same(got,f.sent)){f.orig=f.sent;f.sent=null;[now,ch]=nedCh(f);if(!Object.keys(ch).length){nedKeep(f,now);return true}continue}
+f.sent=null;nclash(f);return false}
+if(!c||c===504||c===500)f.sent=now;told(f,c,b);return false}},
+nsave=async(f,by=0)=>{while(f.going)await f.going;f.going=nsend(f,by);try{return await f.going}finally{f.going=null}},
+nedArm=f=>{f.fail=0;clearTimeout(f.idle);if(!f.dataset.hold&&!f.clash)f.idle=setTimeout(()=>{if(f.isConnected)nsave(f,1)},(+f.dataset.idle||30)*1e3)},
+// 바꿔 끼워 연 편집기(노트 틀의 가운데 칸)도 같은 채비를 한다. f.leave 는 화면을 바꿔 끼우는 쪽이 떠나기 전에 부른다
+nedInit=()=>{const f=nedF();if(!f||f.orig)return;f.orig=nedWas(f);f.rest=q(f,".said").textContent;f.leave=()=>nsave(f,1)},
 note=async f=>{if(f.dataset.id&&f.classList.contains("ned"))return nsave(f);const t=q(f,"textarea,input[name=log]"),v=t.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
 const tags=[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag);
 if(!tags.length&&f.dataset.tag)tags.push(f.dataset.tag);const quick=f.classList.contains("quick"),r=quick?readNote(v,known(f,"areas")):{log:v,areas:[]};if(!r.log){hold(f,0);return say(f,"no_note_title")}
@@ -573,7 +597,13 @@ const s=q(n,".said");if(n.why.size||stop){s.classList.remove("note");s.textConte
 on("input",e=>{const f=e.target.closest?.("form.many");if(f){f.why=null;q(f,".said").textContent="";mlook(f)}});
 on("submit",e=>{const f=e.target;if(f.matches?.("form.many")){e.preventDefault();msend(f)}});
 on("keydown",e=>{const f=e.key==="Enter"&&(e.metaKey||e.ctrlKey)&&!e.isComposing&&e.target.closest?.("form.many");if(f){e.preventDefault();msend(f)}});
-on("input",e=>{if(e.target.matches?.(".nappq"))return nfind(e.target);dlater(e.target)});addEventListener("pagehide",dflush);addEventListener("online",retry);addEventListener("pageshow",()=>{if(waits.size||oall().length)retry()});on("visibilitychange",()=>{if(!document.hidden&&(waits.size||oall().length))retry()});on("engram:reloaded",oshow);on("engram:out",e=>{const d=e.detail;if(!store())return;d.took=1;oqueue(d.f,d.b,d.v,d.vals)});if(store()){oshow();if(oall().some(d=>!d.bad))osoon(1)}on("visibilitychange",()=>{if(document.hidden)dflush()});on("engram:reloaded",doffer);{const f=document.querySelector("form.ned[data-id]");if(f)f.orig=nedWas(f)}if(store()){dsweep(DMAX);doffer()}
+on("input",e=>{if(e.target.matches?.(".nappq"))return nfind(e.target);dlater(e.target)});addEventListener("pagehide",dflush);addEventListener("online",retry);addEventListener("pageshow",()=>{if(waits.size||oall().length)retry()});on("visibilitychange",()=>{if(!document.hidden&&(waits.size||oall().length))retry()});on("engram:reloaded",oshow);on("engram:out",e=>{const d=e.detail;if(!store())return;d.took=1;oqueue(d.f,d.b,d.v,d.vals)});if(store()){oshow();if(oall().some(d=>!d.bad))osoon(1)}on("visibilitychange",()=>{if(document.hidden)dflush()});on("engram:reloaded",nedInit);on("engram:reloaded",doffer);nedInit();if(store()){dsweep(DMAX);doffer()}
+// 있는 노트 편집기의 자동 저장 때(위 nsend): 손댄 뒤 쉴 때, 가려지거나 닫힐 때, 화면 안의 링크로 떠날 때(먼저 저장하고 그 링크를 다시 누른다)
+for(const k of["input","change","click","keyup"])on(k,e=>{const f=e.target?.closest?.("form.ned[data-id]");if(f?.orig)nedArm(f)});
+on("visibilitychange",()=>{const f=document.hidden&&nedF();if(f?.orig)nsave(f,2)});addEventListener("pagehide",()=>{const f=nedF();if(f?.orig)nsave(f,2)});
+document.addEventListener("click",e=>{const a=e.target?.closest?.("a[href]"),f=a&&nedF();
+if(!f?.orig||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||a.target==="_blank"||a.hasAttribute("download")||a.getAttribute("href")[0]==="#"||f.dataset.hold||f.clash||f.fail||!Object.keys(nedCh(f)[1]).length)return;
+e.preventDefault();e.stopPropagation();nsave(f,1).then(ok=>{if(ok)return a.click();f.fail=1;const s=q(f,".said");if(!f.clash)s.textContent=s.textContent.replace(/[.\s]*$/,"")+". 다시 누르면 저장하지 않고 나가요. 쓴 글은 이 기기에 남아 있어요."})},true);
 // 웹에서 담기 북마클릿: 보던 페이지의 제목·주소·고른 문장(2,000자까지)을 # 뒤에 실어 편집기를 새 탭으로 연다(팝업이 막히면 그 탭에서). 주소는 이 화면의 것으로 여기서 만든다. 화면을 다시 읽어 링크가 새로 그려져도(engram:reloaded) 다시 넣는다
 const nclip=()=>{const a=document.querySelector("a.nclip");if(a)a.href=`javascript:(()=>{const u=${JSON.stringify(location.origin+"/notes/new#")}+new URLSearchParams({title:document.title,url:location.href,text:String(getSelection()).slice(0,2000)});if(!window.open(u,"_blank"))location.href=u})()`};nclip();on("engram:reloaded",nclip);
 
@@ -851,28 +881,31 @@ document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
 // 목록 칸은 지금 줄 표시와 이 노트 번호가 든 링크(정렬·쓴 사람, 더 보기)만, 나무는 표시(목록의 가지, 노트가 사는 가지)만 받은 화면대로 옮긴다. 뒤로·앞으로는 그 주소를 다시 받아 같은 방법으로 바꾼다.
 // 받지 못했거나 받은 화면이 같은 목록의 노트 화면이 아니면 보통 링크처럼 간다. 쓰던 글이 있으면(dirty) 끼어들지 않는다. 버전 관리 화면에서는 하지 않는다.
 // 바꾼 뒤 engram:reloaded 를 알려 「목록」·「정보」 단추, 쓰던 글 되살리기, 받은 줄 함이 새 본문에 다시 걸리고, engram:opened 로 연 기록(최근)을 남긴다. 그 밖의 스크립트는 document 에서 듣는다.
+// 편집기도 같은 방법으로 열고 닫는다(2026-12-21, 노트 4-2): 제목 옆 「편집기」 를 누르면 가운데 칸만 편집기(form.ned)로 바꿔 끼우고, 편집기의 「노트」·Esc·목록의 다른 노트는 가운데 칸만 그 노트 화면으로 되돌린다.
+// 떠나기 전에 편집기의 쓰던 글을 저장하게 한다(f.leave, 위 nsave). 노트 화면으로 연 쪽에서만 한다: 편집기 주소로 바로 연 쪽은 노트 화면의 스크립트들이 서 있지 않아 예전처럼 쪽을 옮긴다.
 (()=>{try{const SIDE="details.ntree,aside.nlist",DOC="main>.sheet.doc:not(.olds)",q1=(r,s)=>r?.querySelector(s);
 if(typeof DOMParser!=="function"||typeof matchMedia!=="function"||typeof history?.pushState!=="function"||!q1(document,"main>aside.nlist")||!q1(document,DOC))return;
-const W=matchMedia("(min-width:1200px)"),idOf=h=>(/^\/item\/(\d{1,18})(?:\?|$)/.exec(h||"")||[])[1],here=()=>location.pathname+location.search,name=l=>q1(l,".nall")?.getAttribute("href");
+const W=matchMedia("(min-width:1200px)"),idOf=h=>(/^\/item\/(\d{1,18})(?:\/edit)?(?:\?|$)/.exec(h||"")||[])[1],here=()=>location.pathname+location.search,name=l=>q1(l,".nall")?.getAttribute("href");
 let seq=0,at=here();
 const mark=(list,id)=>{for(const a of list.querySelectorAll("ul.log a[href^='/item/']"))if(idOf(a.getAttribute("href"))===id)a.setAttribute("aria-current","true");else a.removeAttribute("aria-current")},
 go=async(href,push)=>{const n=++seq,id=idOf(href),main=q1(document,"main"),list=q1(main,":scope>aside.nlist");if(list)mark(list,id);let doc=null;
+ try{await q1(main,":scope>form.ned")?.leave?.()}catch{}
  try{const r=await fetch(href,{headers:{Accept:"text/html"}});if(r.ok)doc=new DOMParser().parseFromString(await r.text(),"text/html")}catch{}
  if(n!==seq)return;const got=q1(doc,"main>aside.nlist");
- if(!list||!got||!q1(doc,DOC)||name(got)!==name(list))return push?location.assign(href):location.reload();
+ if(!list||!got||!(q1(doc,DOC)||q1(doc,"main>form.ned[data-id]"))||name(got)!==name(list))return push?location.assign(href):location.reload();
  for(const x of[...main.children])if(!x.matches(SIDE))x.remove();
  main.append(...[...q1(doc,"main").children].filter(x=>!x.matches(SIDE)));
  // 목록 칸: 읽은 줄 밖이라 끝에 따로 섰던 옛 노트는 빼고, 새 노트가 줄에 없으면 받은 화면의 그 줄을 붙인다
  const out=q1(list,"li.out");if(out&&!q1(out,"a[aria-current]"))out.remove();
  if(!q1(list,"ul.log a[aria-current]")&&q1(got,"li.out"))q1(list,"ul.log")?.append(q1(got,"li.out"));
- for(const a of list.querySelectorAll(".nlh a[href^='/item/'],p.more a[href^='/item/']"))a.setAttribute("href",a.getAttribute("href").replace(/^\/item\/\d+/,"/item/"+id));
+ for(const a of list.querySelectorAll(".nlh a[href^='/item/'],p.more a[href^='/item/']"))a.setAttribute("href",a.getAttribute("href").replace(/^\/item\/\d+(\/edit)?/,href.split("?")[0]));
  const on=new Map([...doc.querySelectorAll("main>details.ntree a[aria-current]")].map(a=>[a.getAttribute("href"),a.getAttribute("aria-current")])),tree=q1(main,":scope>details.ntree");
  for(const a of tree?.querySelectorAll("a[href]")??[]){const v=on.get(a.getAttribute("href"));if(!v){a.removeAttribute("aria-current");continue}
   a.setAttribute("aria-current",v);for(let d=a.closest("details");d&&d!==tree;d=d.parentElement?.closest("details"))d.open=true}
  if(push){history.pushState(null,"",href);scrollTo(0,0)}at=here();document.title=doc.title;
  document.dispatchEvent(new Event("engram:reloaded"));document.dispatchEvent(new Event("engram:opened"))};
 document.addEventListener("click",e=>{if(!W.matches||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||(typeof dirty==="function"&&dirty()))return;
- const h=e.target?.closest?.("main>aside.nlist ul.log a[href^='/item/']")?.getAttribute("href");if(!idOf(h))return;e.preventDefault();if(h!==here())go(h,true)});
+ const h=e.target?.closest?.("main>aside.nlist ul.log a[href^='/item/'],.dochead>a.nedit,form.ned[data-id] .nback")?.getAttribute("href");if(!idOf(h))return;e.preventDefault();if(h!==here())go(h,true)});
 addEventListener("popstate",()=>{if(here()!==at)go(here(),false)})}catch{}})();
 // 키보드 훑기(2026-12-20, 노트 1-6): 넓은 화면(1200px~)의 노트 틀(나무 | 목록 | 본문)을 키로 훑는다. 글 칸에 커서가 있거나, 창(빠른 열기 같은 dialog)이 열려 있거나, 꾸밈 키를 같이 누르면 먹지 않는다.
 // j, k 는 어디서나, 위아래 화살표는 목록의 줄에 초점이 있을 때만 줄을 옮긴다(본문을 읽는 중에는 화살표가 평소처럼 스크롤이다). j, k 는 자리(code)로 본다: 한글 자판에서도 먹는다.

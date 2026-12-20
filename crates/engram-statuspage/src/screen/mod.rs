@@ -1366,7 +1366,7 @@ fn note_edit_view(c: &Ctx<'_>, id: &str) -> R<Out> {
     if !is(at(it, "kind")?, "note") || is(at(it, "status")?, "cancelled") || !pages::whole_body(it)? {
         return Ok(Out::Moved(format!("/item/{id}")));
     }
-    let links = format!("/links?id={id}");
+    let (links, shares) = (format!("/links?id={id}"), format!("/shares?item={id}"));
     let (side, got) = with_side(
         c,
         id,
@@ -1376,12 +1376,14 @@ fn note_edit_view(c: &Ctx<'_>, id: &str) -> R<Out> {
             "links" => || get(&links),
             "projects" => || projects(get, &NOTE_HOME_KINDS),
             "tags" => || or_on_api(get("/tags"), Value::Null),
+            // 「자동 반영」 을 켠 공유가 있으면 편집기가 저절로 저장하지 않는다(노트 4-2). 못 읽으면 켠 것으로 본다(`pages::note_edit`)
+            "shares" => || or_on_api(get(&shares), Value::Null),
         ],
     )?;
     let choices = project_choices(get, it, at(&got, "projects")?)?;
     let ins: Vec<(&str, &str)> = c.qs.get("in").into_iter().flatten().map(|v| ("in", v.as_str())).collect();
     let back = if ins.is_empty() { format!("/item/{id}") } else { format!("/item/{id}?{}", urlencode(&ins)) };
-    let body = side + &pages::note_edit(it, at(&got, "links")?, at(&got, "tags")?, &choices, &back)?;
+    let body = side + &pages::note_edit(it, at(&got, "links")?, at(&got, "tags")?, &choices, &back, at(&got, "shares")?)?;
     let retro = has_tag(at(it, "tags")?, pages::RETRO)?;
     Ok(Out::Page(Drawn {
         code: 200,

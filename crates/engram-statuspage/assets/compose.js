@@ -262,7 +262,8 @@ document.addEventListener("focusin",e=>{const ta=e.target;if(!field(ta)||ta.bar?
  b.addEventListener("click",async()=>{if(!v.hidden){v.hidden=true;ta.hidden=false;b.textContent="미리보기";b.setAttribute("aria-pressed","false");return ta.focus()}
   b.disabled=true;const html=await pvHtml(ta.value);b.disabled=false;if(html==null)return void(b.textContent="미리볼 수 없어요 | 다시");
   v.innerHTML=html||'<p class="m">쓴 글이 없어요</p>';ta.hidden=true;v.hidden=false;b.textContent="계속 쓰기";b.setAttribute("aria-pressed","true");v.focus()});
- f.addEventListener("submit",()=>{v.hidden=true;ta.hidden=false;b.textContent="미리보기";b.setAttribute("aria-pressed","false")})});
+ // 있는 노트 편집기는 저장해도 그 자리에 머문다(노트 4-2). 보던 미리보기를 닫지 않는다
+ f.addEventListener("submit",()=>{if(f.matches(".ned[data-id]"))return;v.hidden=true;ta.hidden=false;b.textContent="미리보기";b.setAttribute("aria-pressed","false")})});
 // 터치 화면에서는 상자(13px) 둘레 44px 안을 눌러도 상자를 누른 것으로 본다. 링크나 단추가 아닌 자리를 눌렀을 때만이고, 가장 가까운 상자 하나를 누른다
 const TOUCH=matchMedia("(pointer:coarse),(max-width:1199px)");
 document.addEventListener("click",e=>{const va=TOUCH.matches&&e.target?.closest?.(".val.md");if(!va||e.target.closest("a,summary,button,input"))return;
@@ -521,7 +522,8 @@ document.addEventListener("input",e=>{if(field(e.target))soon()});
 if(view()){view().addEventListener("resize",soon);view().addEventListener("scroll",soon)}
 // 노트 편집기(/notes/new 와 /item/<id>/edit 의 form.ned, 2026-12-15). 있는 노트는 제목 칸이 옆 칸 맨 위에 있다. 위 막대에 단추를 모으고, 글 칸은 그 아래 화면을 다 쓰며 칸 안에서 스크롤한다.
 // 옆 칸: 태그(칩 + 입력), 날짜, 프로젝트, 목차(제목 줄을 뽑고 누르면 그 줄로). 넓은 화면은 「정보」 나 ⌘\ 로 접고 접은 상태를 기기에 기억한다. 폰(767px 이하)은 「정보」 가 아래 시트로 연다.
-// 저장과 쓰던 글 기기 보관은 edit.js(note, 쓰던 글 보관)가 한다. 여기서는 그 보관 시각을 위 막대에 보여 주기만 한다. Esc 는 뒤로(글은 기기에 남는다)
+// 저장과 쓰던 글 기기 보관은 edit.js(note, 쓰던 글 보관)가 한다. 여기서는 그 보관 시각을 위 막대에 보여 주기만 한다(저장된 글 그대로면 edit.js 가 남긴 「저장됨 시:분」).
+// Esc 는 「노트」 를 누른 것과 같다: 있는 노트는 edit.js 가 먼저 저장하고 가고(노트 4-2), 새 노트는 그냥 뒤로 간다(글은 기기에 남는다)
 // 노트 틀 안의 편집기(2026-12-20, 노트 4-1): 넓은 화면(1200px~)에서는 편집기가 노트 화면과 같은 틀(나무 | 목록 | 편집기)의 가운데 칸에 선다(서버가 그린다, page.css).
 // 「글만 보기」 단추와 ⌘\ 는 왼쪽(메뉴, 나무, 목록)과 오른쪽(정보 칸)을 같이 접어 글 칸만 남기고, 켠 것은 기기에 남는다(nfocus). 그때도 「정보」 로 정보 칸만 다시 펼 수 있다.
 // 틀 안에서는 노트 화면의 정보 칸처럼 1600px 아래에서 정보 칸을 접어 둔다(손으로 접거나 편 적이 없는 기기만). 틀이 없으면(좁은 화면, 나무를 못 읽은 화면) ⌘\ 는 예전처럼 정보 칸만 접는다
@@ -538,7 +540,7 @@ const nsync=f=>{const v=f.querySelector("textarea").value,hs=nheads(v),toc=f.que
 let nst=0;
 const nsaved=f=>{clearTimeout(nst);const s=f.querySelector(".nstate");s.textContent="쓰는 중";
  nst=setTimeout(()=>{let d=null;try{d=JSON.parse(localStorage.getItem("engram:draft:note:"+location.pathname))}catch{}
-  const t=new Date(d?.at),ta=f.querySelector("textarea");s.textContent=d?`임시 저장 ${z(t.getHours())}:${z(t.getMinutes())}`:ta.value.trim()&&ta.value!==ta.seed?"임시 저장 안 됨":""},700)};
+  const t=new Date(d?.at),ta=f.querySelector("textarea");s.textContent=d?`임시 저장 ${z(t.getHours())}:${z(t.getMinutes())}`:ta.value===ta.defaultValue?s.dataset.saved||"":ta.value.trim()&&ta.value!==ta.seed?"임시 저장 안 됨":""},700)};
 const nopen=f=>narrow()?f.classList.contains("sheet"):!f.classList.contains("shut");
 const ninfo=(f,on=!nopen(f))=>{if(narrow())f.classList.toggle("sheet",on);else{f.classList.toggle("shut",!on);try{localStorage.setItem(NSIDE,on?"1":"0")}catch{}}
  f.querySelector(".ninfo").setAttribute("aria-expanded",String(nopen(f)))};
@@ -566,7 +568,7 @@ document.addEventListener("keydown",e=>{const any=typeof document.querySelector=
  if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"){e.preventDefault();return framed()?nfoc(any):ninfo(any)}
  if(!f)return;
  if(e.key==="Enter"&&e.target.matches?.("input")){e.preventDefault();if(e.target.matches(".ntag"))ntag(e.target);return}
- if(e.key!=="Escape"||e.defaultPrevented)return;if(narrow()&&nopen(f))return ninfo(f,false);if(!e.target.matches?.("input,select"))location.href=f.querySelector(".nback").href});
+ if(e.key!=="Escape"||e.defaultPrevented)return;if(narrow()&&nopen(f))return ninfo(f,false);if(!e.target.matches?.("input,select"))f.querySelector(".nback").click()});
 // 웹에서 담기(북마클릿, 2026-12-15): /notes/new#title=&url=&text= 로 열리면 「제목, 고른 문장 인용, 링크」 글을 만들고 주소에서 # 을 지운다. # 뒤는 서버로 가지 않는다.
 // 주소는 http·https 만 링크로 만들고(붙여넣기의 링크와 같은 이스케이프), 글 칸에는 값으로만 넣는다
 const clip=()=>{const p=new URLSearchParams(location.hash.slice(1));if(!["title","url","text"].some(k=>p.has(k)))return "";history.replaceState(null,"",location.pathname+location.search);
@@ -574,15 +576,19 @@ const clip=()=>{const p=new URLSearchParams(location.hash.slice(1));if(!["title"
   text=(p.get("text")||"").slice(0,2000).trim(),quote=text&&text.split("\n").map(l=>("> "+l).trimEnd()).join("\n"),
   url=/^https?:\/\//i.test(raw)?raw.replace(/\(/g,"%28").replace(/\)/g,"%29").replace(/</g,"%3C").replace(/>/g,"%3E"):"";
  return [title,quote,url&&`[${(title||url).replace(/\[/g,"(").replace(/\]/g,")")}](${url})`].filter(Boolean).join("\n\n")};
-// 처음: 접은 상태를 되살리고, 글 칸 도우미의 단추 줄을 만들게 한 뒤(가짜 focusin) 위 막대로 옮긴다. 마우스 기기에서는 글 끝에 커서를 둔다
-(()=>{const f=typeof document.querySelector==="function"&&document.querySelector("form.ned");if(!f)return;
+// 채비: 접은 상태를 되살리고, 글 칸 도우미의 단추 줄을 만들게 한 뒤(가짜 focusin) 위 막대로 옮긴다. 마우스 기기에서는 글 끝에 커서를 둔다.
+// 화면이 뜰 때와, 노트 화면이 편집기를 가운데 칸에 바꿔 끼웠을 때(engram:reloaded, 노트 4-2) 편집기마다 한 번 한다. 편집기가 빠졌으면 「글만 보기」 표시를 걷는다
+const ninit=()=>{const f=typeof document.querySelector==="function"&&document.querySelector("form.ned");if(!f)return void document.body?.classList?.remove("nfocus");if(f.ready)return;f.ready=1;
  if(document.querySelector("main>details.ntree~form.ned")){const b=document.createElement("button");b.type="button";b.className="nfoc";b.textContent="글만 보기";b.title="메뉴와 목록, 정보 칸 접기 (Cmd+\\)";f.querySelector(".ninfo").before(b)}
- nfocus(f);FRAME.addEventListener?.("change",()=>nfocus(f));const ta=f.querySelector("textarea");
+ nfocus(f);const ta=f.querySelector("textarea");
  ta.dispatchEvent(new Event("focusin",{bubbles:true}));nsync(f);
  const sp=document.createElement("button");sp.type="button";sp.className="nsp";sp.textContent="나란히";sp.setAttribute("aria-label","글과 미리보기 나란히");f.querySelector(".nfoc,.ninfo").before(sp);
- nsplit(f);WIDE.addEventListener?.("change",()=>nsplit(f));f.addEventListener("submit",()=>setTimeout(()=>{f.classList.remove("split");nsplit(f)}));
+ nsplit(f);f.addEventListener("submit",()=>setTimeout(()=>{f.classList.remove("split");nsplit(f)}));
  // 담은 글은 쓰던 글 뒤에 잇고, input 으로 알려 기기 보관(edit.js)과 위 막대 제목이 따라오게 한다(# 을 지운 뒤 새로고침해도 남는다)
  // 제목만 온 것(빠른 열기 Shift+Enter 의 #title=)은 직접 쓴 글이 아니다. 그대로 나가면 쓰던 글로 남지 않게 채운 글을 적어 둔다(ta.seed, edit.js 의 dsync 가 본다)
  const bare=/^#title=[^&]*$/.test(location.hash),c=f.dataset.id?"":clip();if(c){const was=ta.value.replace(/\s+$/,"");ta.value=was?was+"\n\n"+c:c;if(bare&&!was)ta.seed=ta.value;ta.dispatchEvent(new Event("input",{bubbles:true}))}
-if(!coarse()){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}})();
+if(!coarse()){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}};
+{const cur=()=>typeof document.querySelector==="function"&&document.querySelector("form.ned");
+ FRAME.addEventListener?.("change",()=>{const f=cur();if(f)nfocus(f)});WIDE.addEventListener?.("change",()=>{const f=cur();if(f)nsplit(f)});
+ document.addEventListener("engram:reloaded",ninit);ninit()}
 })();
