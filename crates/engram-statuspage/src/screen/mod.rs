@@ -1551,43 +1551,77 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         // 정렬(`sort`). 기본(맨 앞)과 모르는 값은 싣지 않는다
         let sort = first(qs, "sort").filter(|s| pages::NOTE_SORTS[1..].iter().any(|(k, _)| k == s));
         want.extend(sort.map(|s| ("sort", s)));
+        // 쓴 사람(`who`, 2026-12-20 결정: 봇이 쓴 노트는 기본 목록에서 뺀다). 기본은 내 글(남긴 이름표가 소유자),
+        // `bot` 은 그 밖 전부, `all` 은 거르지 않는다. 소유자 이름표를 모르면 가를 수 없어 거르지 않는다
+        let me = Some(owner).filter(|o| truthy(o)).map(s_of).transpose()?;
+        let who = first(qs, "who").filter(|w| me.is_some() && pages::NOTE_WHO[1..].iter().any(|(k, _)| k == w));
+        match (me, who) {
+            (Some(me), None) => want.push(("by", me)),
+            (Some(me), Some("bot")) => want.push(("not_by", me)),
+            _ => {}
+        }
+        // 거르기: 영역·프로젝트(id), 틀(이름), 기간. 모양이 틀린 값은 버리고, 뒤집힌 기간은 바꿔 읽는다
+        let id = |k| first(qs, k).filter(|v| !v.is_empty() && v.len() <= 18 && v.bytes().all(|b| b.is_ascii_digit()));
+        let day = |k| first(qs, k).filter(|v| parse_day(v).is_some());
+        let typ = first(qs, "type").map(strip).filter(|t| !t.is_empty() && chars(t) <= 64);
+        let (from, to) = match (day("from"), day("to")) {
+            (Some(f), Some(t)) if f > t => (Some(t), Some(f)),
+            both => both,
+        };
+        let narrow = [("area", id("area")), ("project", id("project")), ("type", typ), ("from", from), ("to", to)];
+        let narrow: Vec<(&str, &str)> = narrow.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
+        want.extend(narrow.iter().copied());
+        let look: Vec<(&str, &str)> = who.map(|w| ("who", w)).into_iter().chain(narrow).collect();
         // API 는 한 번에 NOTES_CHUNK 개까지만 주므로, 더 보려면 offset 으로 이어 받아 한 목록으로 합친다.
         let asked = rows_asked(qs, pages::NOTES_MAX);
-        let mut data = Value::Null;
-        let mut got = 0;
-        while got < asked {
-            let ask = pages::NOTES_CHUNK.min(asked - got);
-            let (limit, offset) = (ask.to_string(), got.to_string());
-            let mut pairs = want.clone();
-            pairs.push(("limit", &limit));
-            if got > 0 {
-                pairs.push(("offset", &offset));
+        let list = || {
+            let mut data = Value::Null;
+            let mut got = 0;
+            while got < asked {
+                let ask = pages::NOTES_CHUNK.min(asked - got);
+                let (limit, offset) = (ask.to_string(), got.to_string());
+                let mut pairs = want.clone();
+                pairs.push(("limit", &limit));
+                if got > 0 {
+                    pairs.push(("offset", &offset));
+                }
+                let mut part = get(&format!("/items?{}", urlencode(&pairs)))?;
+                let rows = match at(&part, "items")? {
+                    Value::List(l) => l.len(),
+                    _ => return Err(crash("TypeError")),
+                };
+                if got == 0 {
+                    data = part;
+                } else if let (Value::Dict(base), Value::Dict(next)) = (&mut data, &mut part)
+                    && let (Some(Value::List(all)), Some(Value::List(more))) = (base.get_mut("items"), next.shift_remove("items"))
+                {
+                    all.extend(more);
+                }
+                got += rows;
+                if rows < ask {
+                    break;
+                }
             }
-            let mut part = get(&format!("/items?{}", urlencode(&pairs)))?;
-            let rows = match at(&part, "items")? {
-                Value::List(l) => l.len(),
-                _ => return Err(crash("TypeError")),
-            };
-            if got == 0 {
-                data = part;
-            } else if let (Value::Dict(base), Value::Dict(next)) = (&mut data, &mut part)
-                && let (Some(Value::List(all)), Some(Value::List(more))) = (base.get_mut("items"), next.shift_remove("items"))
-            {
-                all.extend(more);
-            }
-            got += rows;
-            if rows < ask {
-                break;
-            }
-        }
-        // 올해가 아닌 날짜에 연도를 붙이고 고른 정렬을 표시하도록 화면에 넘긴다
+            Ok(data)
+        };
+        // 거르기 칸에 고를 것(사는 곳, 틀)은 목록과 같이 읽는다. 못 읽어도 목록은 그린다(그 칸만 빠진다)
+        let homes = || match or_on_api(projects(get, &HOME_KINDS), Value::Null)? {
+            Value::Null => Ok(Value::Null),
+            got => project_choices(get, &Value::dict([("project_id", Value::Null)]), &got),
+        };
+        let mut got = fetch_concurrently(jobs!["list" => list, "homes" => homes, "types" => || note_schemas(get)])?;
+        let Value::Dict(got) = &mut got else { return Err(crash("TypeError")) };
+        let mut data = got.shift_remove("list").unwrap_or(Value::Null);
+        // 올해가 아닌 날짜에 연도를 붙이고 고른 정렬·거르기를 표시하도록 화면에 넘긴다
         if let Value::Dict(base) = &mut data {
             base.insert("today".to_owned(), Value::str(today().iso()));
             base.extend(sort.map(|s| ("sort".to_owned(), Value::str(s))));
+            base.insert("look".to_owned(), Value::Dict(look.iter().map(|(k, v)| ((*k).to_owned(), Value::str(*v))).collect()));
+            base.extend(got.drain(..));
         }
-        // 끊긴 링크는 전체 목록에서만 센다. 좁힌 목록은 두 읽기를 건너뛴다.
+        // 끊긴 링크는 전체 목록(기본 화면)에서만 센다. 좁힌 목록은 두 읽기를 건너뛴다.
         // 함수가 아직 없거나 읽기가 실패해도 노트 목록은 그대로 그린다.
-        if tags.is_empty() && q.is_none() {
+        if tags.is_empty() && q.is_none() && look.is_empty() {
             let quiet = |path: &'static str| (path.to_owned(), Box::new(move || Ok(get(path).unwrap_or(Value::Null))) as _);
             let both = fetch_concurrently(vec![quiet("/dangling?limit=100"), quiet("/section_refs")]);
             let mut read = false;

@@ -164,8 +164,8 @@ summary{cursor:pointer}
 main details:not(:where(.md *)){margin-top:1.8em}
 main details:not(:where(.md *))>summary{font-weight:600;font-size:var(--fs-l);list-style:none}
 main details:not(:where(.md *))>summary::-webkit-details-marker{display:none}
-:is(details.tags,details.dangle,details.nsort,details.bot,details.fold,#blank-days)>summary::before{content:"";display:inline-block;width:6px;height:6px;margin:0 var(--sp-2) 0 2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);vertical-align:.12em;transition:transform var(--t-normal) var(--ease)}
-:is(details.tags,details.dangle,details.nsort,details.bot,details.fold,#blank-days)[open]>summary::before{transform:rotate(45deg)}
+:is(details.tags,details.dangle,details.nsort,details.nwho,details.nfil,details.bot,details.fold,#blank-days)>summary::before{content:"";display:inline-block;width:6px;height:6px;margin:0 var(--sp-2) 0 2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);vertical-align:.12em;transition:transform var(--t-normal) var(--ease)}
+:is(details.tags,details.dangle,details.nsort,details.nwho,details.nfil,details.bot,details.fold,#blank-days)[open]>summary::before{transform:rotate(45deg)}
 .f{margin-top:2.5em;font-size:var(--fs-s);color:var(--text-2)}
 .ok{color:var(--ok)}
 .warn{color:var(--warn)}
@@ -691,6 +691,10 @@ main .nbar>details>summary{margin:0;font-size:var(--fs-s);font-weight:400}
 .nbar>details[open]>summary{margin-bottom:var(--sp-1);color:var(--text-1)}
 .nbar>details>.chips{margin:0 0 var(--sp-1)}
 .nsorts{display:flex;flex-wrap:wrap;row-gap:.15em;column-gap:.3em;margin:0 0 var(--sp-1)}
+/* 거르기 칸(2026-12-20): 영역·프로젝트·틀·기간. 좁은 화면에서는 칸이 줄을 바꾼다 */
+.nfilf{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;margin:0 0 var(--sp-1)}
+.nfilf label{display:inline-flex;gap:6px;align-items:center;min-width:0;font-size:var(--fs-s);color:var(--text-2)}
+.nfilf select{min-width:0;max-width:12rem}
 /* 촘촘한 줄(2026-12-20): 노트 목록을 제목만으로 줄인다(본문 한 줄과 태그를 숨긴다). 고른 것은 기기에 남는다(edit.js 의 ndense) */
 body.nd main ul.log>li :is(.ex,.tag){display:none}
 .chip.ndense{border:0;font-weight:400;cursor:pointer}
