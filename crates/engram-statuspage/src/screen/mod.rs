@@ -1211,14 +1211,23 @@ fn in_qs(qs: &Qs) -> Qs {
     out
 }
 
-/// 노트 한 장 화면의 왼쪽 틀(2026-12-20, 노트 1-3): `/notes` 와 같은 나무와, 이 노트를 연 목록(주소의 `in=` 조건, 없으면 기본 목록)의 앞 `PAGE_ROWS` 줄.
+/// 노트 한 장 화면의 왼쪽 틀(2026-12-20, 노트 1-3): `/notes` 와 같은 나무와, 이 노트를 연 목록(주소의 `in=` 조건)의 앞 `PAGE_ROWS` 줄
+/// (`in=n:<줄 수>` 를 주면 그만큼, 목록 칸의 「더 보기」).
 /// 화면이 원래 읽을 것(`jobs`)과 같이 읽어, 그린 틀과 그 답들을 돌려준다. 틀의 두 읽기는 못 읽어도 화면을 멈추지 않는다(`pages::note_side`).
-fn with_side<'a>(c: &Ctx<'a>, id: &str, jobs: Vec<Job<'a>>) -> R<(String, Value)> {
-    let (get, day, inq) = (c.get, today().iso(), in_qs(c.qs));
+/// `it` 은 지금 노트다(먼저 읽은 화면만 준다). 주소에 `in` 이 아예 없으면(찾기·본문 링크·연결로 연 노트) 그 노트가 사는 곳의 목록을 읽는다(노트 1-4).
+/// 기본 목록에서 연 노트는 `in=all` 이 실려 와 기본 목록 그대로다.
+fn with_side<'a>(c: &Ctx<'a>, id: &str, it: Option<&Value>, jobs: Vec<Job<'a>>) -> R<(String, Value)> {
+    let (get, day, mut inq) = (c.get, today().iso(), in_qs(c.qs));
+    if let Some(it) = it.filter(|_| !c.qs.contains_key("in")) {
+        for (k, v) in pages::note_home(it, c.owner)? {
+            inq.insert(k.to_owned(), vec![v]);
+        }
+    }
     let nc = note_cond(&inq, c.owner, &day)?;
+    let asked = rows_asked(&inq, pages::NOTES_MAX);
     let mut jobs: Vec<Job<'_>> = jobs;
     jobs.extend(jobs![
-        "side list" => || or_on_api(note_rows(get, &nc.want, pages::PAGE_ROWS), empty_dict()),
+        "side list" => || or_on_api(note_rows(get, &nc.want, asked), empty_dict()),
         "side tree" => || or_on_api(get(&nc.tree), Value::Null),
     ]);
     let mut got = fetch_concurrently(jobs)?;
@@ -1228,7 +1237,7 @@ fn with_side<'a>(c: &Ctx<'a>, id: &str, jobs: Vec<Job<'a>>) -> R<(String, Value)
     if let (Value::Dict(base), Some(tree)) = (&mut data, d.shift_remove("side tree")) {
         base.insert("tree".to_owned(), tree);
     }
-    Ok((pages::note_side(&data, &nc.tags, nc.q, c.owner, id)?, got))
+    Ok((pages::note_side(&data, &nc.tags, nc.q, c.owner, id, it)?, got))
 }
 
 /// 노트의 옛 판 화면(`/item/<id>?old=0` 은 목록, `?old=<판>` 은 그때 글, `&cmp=1` 을 더하면 지금 글과 비교). 긴 글은 쪽을 이어 붙인다.
@@ -1236,7 +1245,7 @@ fn with_side<'a>(c: &Ctx<'a>, id: &str, jobs: Vec<Job<'a>>) -> R<(String, Value)
 fn old_view(c: &Ctx<'_>, id: &str, old: &str) -> R<Out> {
     let get = c.get;
     let (item, versions) = (format!("/item?id={id}"), format!("/item/versions?id={id}&limit=200"));
-    let (side, got) = with_side(c, id, jobs!["item" => || get(&item), "versions" => || get(&versions)])?;
+    let (side, got) = with_side(c, id, None, jobs!["item" => || get(&item), "versions" => || get(&versions)])?;
     let it = at(&got, "item")?;
     if !is(at(it, "kind")?, "note") || old.is_empty() || old.len() > 9 || !old.bytes().all(|b| b.is_ascii_digit()) {
         return Err(Stop::Api(Status::Code(404), empty_dict()));
@@ -1315,7 +1324,7 @@ fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {
         choices = project_choices(get, it, at(&more, "projects")?)?;
     } else if is(kind, "note") {
         // 노트 페이지는 영역 칸과 왼쪽 틀(나무와 목록)을 같이 읽는다
-        let (drawn, more) = with_side(c, id, jobs!["areas" => || get("/projects?subkind=area")])?;
+        let (drawn, more) = with_side(c, id, Some(it), jobs!["areas" => || get("/projects?subkind=area")])?;
         (side, choices) = (drawn, at(&more, "areas")?.clone());
     } else if is(kind, "event") {
         // 일정 페이지는 영역 칸만 읽는다

@@ -37,7 +37,7 @@ fn notes_list_opens_the_picked_note_beside_it_on_very_wide_screens() {
             _ => Answer::Abort,
         });
         p.goto("http://engram.test/notes");
-        p.wait_shown("main ul.log a[href=\"/item/44\"]");
+        p.wait_shown("main ul.log a[href=\"/item/44?in=all\"]");
         let mut a = Asserts::default();
         if width < 1800 {
             let got = p.eval(SEEN);
@@ -47,9 +47,9 @@ fn notes_list_opens_the_picked_note_beside_it_on_very_wide_screens() {
                 format!("옆 칸 없이 한 칸 {got}"),
             );
             if phone {
-                p.tap("main ul.log a[href=\"/item/44\"]");
+                p.tap("main ul.log a[href=\"/item/44?in=all\"]");
             } else {
-                p.click("main ul.log a[href=\"/item/44\"]");
+                p.click("main ul.log a[href=\"/item/44?in=all\"]");
             }
             p.wait_for("location.pathname === '/item/44'");
         } else {
@@ -63,23 +63,23 @@ fn notes_list_opens_the_picked_note_beside_it_on_very_wide_screens() {
             );
             a.eq(
                 (got["title"].clone(), got["full"].clone(), got["on"].clone()),
-                (json!("회고"), json!("/item/42"), json!(["/item/42"])),
+                (json!("회고"), json!("/item/42?in=all"), json!(["/item/42?in=all"])),
                 "맨 위 노트가 펼쳐지고 목록에 표시",
             );
             a.ok(got["read"].as_f64().is_some_and(|x| (600.0..=760.0).contains(&x)), format!("글 읽는 폭 {got}"));
             a.ok(got["list"].as_f64().is_some_and(|x| (420.0..=500.0).contains(&x)), format!("목록 칸 폭(목록 420px + 양쪽 여백) {got}"));
             // 다른 노트를 누르면 쪽은 그대로고 옆 칸이 바뀐다. 읽기만 한다(할 일 상자는 못 누른다)
-            p.click("main ul.log a[href=\"/item/44\"]");
+            p.click("main ul.log a[href=\"/item/44?in=all\"]");
             p.wait_for("document.querySelector('.npane .md')?.textContent.includes('둘째 노트 본문')");
             let got = p.eval(SEEN);
             a.eq(
                 (got["path"].clone(), got["title"].clone(), got["on"].clone()),
-                (json!("/notes"), json!("작업일지 한 줄"), json!(["/item/44"])),
+                (json!("/notes"), json!("작업일지 한 줄"), json!(["/item/44?in=all"])),
                 "쪽은 그대로, 옆 칸만 바뀜",
             );
             a.eq(p.eval("[...document.querySelectorAll('.npane input')].every(i => i.disabled)"), json!(true), "읽기만");
             // 목록을 새로 받았는데 펼친 노트가 목록에 없으면 옆 칸을 비운다
-            p.eval("document.querySelector('main ul.log a[href=\"/item/44\"]').closest('li').remove(); document.dispatchEvent(new Event('engram:reloaded'))");
+            p.eval("document.querySelector('main ul.log a[href=\"/item/44?in=all\"]').closest('li').remove(); document.dispatchEvent(new Event('engram:reloaded'))");
             let got = p.eval(SEEN);
             a.eq((got["title"].clone(), got["on"].clone()), (Value::Null, json!([])), format!("사라진 노트는 옆 칸에서도 비움 {got}"));
             p.goto("http://engram.test/notes");
@@ -97,7 +97,7 @@ fn notes_list_opens_the_picked_note_beside_it_on_very_wide_screens() {
             p.goto("http://engram.test/notes");
             p.wait_shown(".npane .md");
             p.press("Meta+\\");
-            p.click("main ul.log a[href=\"/item/44\"]");
+            p.click("main ul.log a[href=\"/item/44?in=all\"]");
             p.wait_for("location.pathname === '/item/44'");
         }
         a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "스크립트 오류 없음");
