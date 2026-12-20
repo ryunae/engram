@@ -737,6 +737,16 @@ main .ntr summary{display:flex;align-items:center;border-radius:var(--r-m);font-
 .ntr summary>.tl{padding-left:0}
 .ntr li>.tl{padding-left:var(--ctl)}
 }
+/* 태그 가지의 도구 줄(li.tgb, 2026-12-21, 노트 3-2): 좁히기 칸, 「이름순」 단추, 태그 정리(/tags) 링크. 칸과 단추는 edit.js 가 단다(스크립트가 없으면 링크만 선다).
+   태그 줄은 li.tgr 이다. 한 번 쓴 태그(li.tg1)는 숨겨 두고 좁히는 동안(ul.tgq)에만 보인다. 지금 목록의 태그면 늘 보인다.
+   이름순이거나 좁히는 동안(ul.tgf)에는 edit.js 가 「그 밖」 의 줄을 꺼내 한 줄로 세우므로 비어 있는 「그 밖」 가지를 숨긴다. 좁히는 동안에는 태그가 아닌 줄(한 번 쓴 태그 수)도 숨긴다 */
+.ntr .tgb{display:flex;align-items:center;gap:var(--sp-1);min-height:var(--ctl);padding-left:var(--sp-2)}
+.ntr .tgb>input{flex:1 1 0;width:auto;min-width:0;max-width:none;min-height:var(--ctl);padding:0 var(--sp-2)}
+.ntr .tgb>:is(a,button){flex:none;display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-2);border:0;border-radius:var(--r-m);background:none;color:var(--text-3);font:inherit;font-size:var(--fs-xs);font-weight:400;text-decoration:none;white-space:nowrap;cursor:pointer}
+.ntr .tgb>a{margin-left:auto}
+.ntr .tgb>button[aria-pressed=true]{background:var(--fill-1);color:var(--text-1);font-weight:600}
+@media (hover:hover){.ntr .tgb>:is(a,button):hover{background:var(--fill-1);color:var(--text-1)}}
+.ntr ul:not(.tgq)>li.tg1:not(:has([aria-current])),.ntr ul.tgf>li:has(>details[data-k=tags-more]),.ntr ul.tgq>li:not(.tgr,.tgb){display:none}
 @media (min-width:1200px){
 main:has(>details.ntree){display:grid;grid-template-columns:220px minmax(0,1fr);column-gap:var(--sp-6);align-content:start;max-width:calc(220px + 880px + 2*var(--sp-6));padding-left:0}
 main:has(>details.ntree)>*{grid-column:2}

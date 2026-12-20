@@ -1016,6 +1016,36 @@ document.addEventListener("click",e=>{const s=e.target?.closest?.("details.ntree
  const d=s.parentElement,k=d.dataset.k;if(!k)return;const m=load();m[k]=d.open?0:1;try{localStorage.setItem("ntree",JSON.stringify(m))}catch{}});
 addEventListener("pagehide",()=>{try{sessionStorage.setItem("ntree-y",String(y))}catch{}});
 document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);paint()}catch{}})();
+// 태그 가지(2026-12-21, 노트 3-2): 나무의 태그 가지 도구 줄(li.tgb, 서버는 「정리」 링크만 그린다)에 좁히기 칸과 「이름순」 단추를 단다. 읽기만 하는 화면에는 서버가 단추를 그리지 않아 여기서 단다.
+// 이름순(ntsort=name)은 이 기기에 남는다. 이름순이거나 좁히는 동안에는 「그 밖」 의 줄을 꺼내 한 줄로 세우고(ul.tgf), 좁히는 동안에는 숨겨 둔 한 번 쓴 태그도 걸린다(ul.tgq).
+// 칸을 비우고 많이 쓴 순으로 돌아가면 서버가 그린 자리로 되돌린다(줄마다 처음 자리를 기억한다: bar.rows 의 순서와 r.sub). 칸에서 Enter 는 걸린 첫 태그를 열고 Esc 는 칸을 비운다.
+// ⌘-클릭(Ctrl-클릭): 나무의 태그 줄을 누르면 그 태그 하나로 바꾸지 않고 지금 목록의 조건에 더한다(이미 든 태그면 뺀다). 노트 화면에서는 목록 칸이 보여 주는 목록(a.nall)의 조건이 바탕이다.
+// 그래서 태그 줄은 ⌘-클릭으로 새 탭에 열리지 않는다(가운데 단추나 ⇧-클릭은 그대로다).
+(()=>{try{if(!document.querySelector?.("main>details.ntree"))return;
+const az=()=>{try{return localStorage.getItem("ntsort")==="name"}catch{return false}},name=li=>li.querySelector(".tn")?.textContent||"",
+lay=bar=>{const ul=bar.parentElement,q=bar.firstChild.value.trim().toLowerCase(),by=az(),flat=by||!!q,more=ul.querySelector(":scope>li>details[data-k=tags-more]>ul"),
+  rows=by?[...bar.rows].sort((a,b)=>name(a).localeCompare(name(b),"ko")):bar.rows,end=ul.querySelector(":scope>li:not(.tgr,.tgb)");
+ for(const r of rows)r.hidden=!!q&&!name(r).toLowerCase().includes(q);
+ ul.classList.toggle("tgf",flat);ul.classList.toggle("tgq",!!q);
+ const main=rows.filter(r=>flat||!r.sub);if(end)end.before(...main);else ul.append(...main);if(!flat)more?.append(...rows.filter(r=>r.sub));
+ bar.children[1].setAttribute("aria-pressed",String(by))},
+paint=()=>{const bar=document.querySelector(".ntr li.tgb");if(!bar)return;
+ if(!bar.rows){const ul=bar.parentElement,i=document.createElement("input"),b=document.createElement("button");
+  i.type="search";i.placeholder="좁히기";i.setAttribute("aria-label","태그 좁히기");i.autocomplete="off";b.setAttribute("type","button");b.textContent="이름순";b.title="태그를 이름순으로 세우기";bar.prepend(i,b);
+  bar.rows=[...ul.querySelectorAll("li.tgr:not(.tg1)"),...ul.querySelectorAll("li.tg1")];for(const r of bar.rows)r.sub=r.parentElement!==ul}
+ lay(bar)};
+document.addEventListener("input",e=>{const bar=e.target?.closest?.(".ntr li.tgb");if(bar?.rows)lay(bar)});
+document.addEventListener("keydown",e=>{const i=e.target,bar=i?.closest?.(".ntr li.tgb");if(!bar?.rows||i.tagName!=="INPUT"||e.isComposing||!i.value)return;
+ if(e.key==="Enter"){e.preventDefault();bar.parentElement.querySelector("li.tgr:not([hidden]) a.tl")?.click()}
+ else if(e.key==="Escape"){e.preventDefault();i.value="";lay(bar)}});
+document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;const b=t.closest(".ntr li.tgb>button");
+ if(b){try{if(az())localStorage.removeItem("ntsort");else localStorage.setItem("ntsort","name")}catch{}return lay(b.parentElement)}
+ if(e.defaultPrevented||e.button||!(e.metaKey||e.ctrlKey)||e.shiftKey||e.altKey)return;
+ const a=t.closest(".ntr a.tl[href^='/notes?tag=']");if(!a)return;
+ const tag=new URL(a.href).searchParams.get("tag"),u=new URL(document.querySelector("main>aside.nlist a.nall")?.href||location.href);if(u.pathname!=="/notes")return;
+ const keep=[...u.searchParams].filter(([k,v])=>k!=="n"&&!(k==="tag"&&v===tag));if(!u.searchParams.getAll("tag").includes(tag))keep.push(["tag",tag]);
+ e.preventDefault();const qs=new URLSearchParams(keep).toString();location.href="/notes"+(qs?"?"+qs:"")});
+document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
 // 폰 세 단계(2026-12-20, 노트 1-7): 좁은 화면(1200px 아래)에서 노트는 나무 -> 목록 -> 노트로 들어간다. 서버는 셋을 다 그려 보내고 page.css 가 한 단계만 보인다.
 // 나무 단계는 /notes 주소 끝의 #ntree 다. 목록 위 「< 목록 이름」(a.nup)이 그리로 가고, 나무의 가지를 누르면 그 목록이 열린다. 1분 새로 고침이 화면을 갈아 끼워도 남게 body 에 nt1 을 단다.
 // 아래 탭 「노트」: 다른 화면에 있다가 누르면 이 탭에서 마지막에 보던 단계(nstep)로 돌아가고, 노트 안에서 누르면 나무로 간다. 보던 것이 없으면 나무다.
