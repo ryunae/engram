@@ -245,7 +245,8 @@ fn note_editor_fills_the_screen_and_the_list_has_one_line() {
 }
 
 /// 있는 노트도 같은 편집기로 고친다(/item/<id>/edit, 2026-12-15). 글 칸은 본문, 제목은 옆 칸 맨 위이고 옆 칸 끝에 연결이 있다.
-/// 바뀐 칸만 본문 고치기로 보내고 저장되면 노트 화면으로 간다. 그사이 다른 곳에서 바뀌었으면 저장하지 않고 알린 뒤, 다시 누르면 새 판으로 저장한다.
+/// 바뀐 칸만 본문 고치기로 보내고 저장해도 편집기에 머문다(노트 4-2). 그사이 다른 곳에서 바뀌었으면 저장하지 않고 알린 뒤, 다시 누르면 새 판으로 저장한다.
+/// 「노트」 와 Esc 로 노트 화면에 돌아간다. 자동 저장은 `browser_note_autosave.rs` 가 본다.
 #[test]
 fn existing_note_opens_in_the_same_editor() {
     let body = "첫 문단\n\n## 첫 절\n내용";
@@ -253,7 +254,7 @@ fn existing_note_opens_in_the_same_editor() {
     let links = json!({"out": [], "in": [{"id": 9, "kind": "mention", "label": "언급됨", "props": {}, "day": "2026-12-04", "item": {"id": 7, "kind": "note", "title": "부른 노트", "status": "active"}}]});
     let known =
         json!({"aliases": [], "ops": [], "tags": [{"tag": "독서", "n": 2, "notes": 2, "tasks": 0, "events": 0, "protected": false}]});
-    let w = Web::start(board().set("/item?id=42", note).set("/links?id=42", links).set("/tags", known));
+    let w = Web::start(board().set("/item?id=42", note).set("/links?id=42", links).set("/tags", known).set("/shares?item=42", json!([])));
     let (view, editor) = (w.body("/item/42"), w.body("/item/42/edit"));
     let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
     let mut c = Checks::new("browser_note_editor.rs");
@@ -363,10 +364,19 @@ fn existing_note_opens_in_the_same_editor() {
         );
         shot(&mut p, &format!("edit-{at}-충돌"));
 
-        // 확인하고 다시 누르면 새 판으로 저장하고 노트 화면으로 간다
+        // 확인하고 다시 누르면 새 판으로 저장한다. 저장해도 편집기에 머문다(노트 4-2)
         p.click("form.ned textarea");
         p.press("Meta+Enter");
-        p.wait_for("location.pathname === '/item/42'");
+        p.wait_for("/^저장됨 \\d\\d:\\d\\d$/.test(document.querySelector('form.ned .nstate').textContent)");
+        a.eq(
+            json!([
+                p.eval("location.pathname"),
+                p.eval("document.querySelector('form.ned').dataset.version"),
+                json!(p.text("form.ned .said"))
+            ]),
+            json!(["/item/42/edit", "5", ""]),
+            format!("{at}: 저장해도 편집기에 머물고 판을 새로 맞추고 안내를 지운다"),
+        );
         a.eq(
             json!([sent.borrow()[1]["version"], sent.borrow()[1]["title"]]),
             json!([4, "고친 제목"]),
@@ -378,10 +388,9 @@ fn existing_note_opens_in_the_same_editor() {
             format!("{at}: 저장하면 쓰던 글 보관을 지운다"),
         );
 
-        // 바꾼 것이 없으면 보내지 않고 돌아간다. Esc 는 뒤로
-        p.goto("https://engram.test/item/42/edit");
-        p.wait_shown("form.ned .ntools .pvb");
+        // 바꾼 것이 없으면 보내지 않는다. 「노트」 로 돌아간다. Esc 도 뒤로
         p.click("form.ned .nbar button.pri");
+        p.click("form.ned .nback");
         p.wait_for("location.pathname === '/item/42'");
         a.eq(json!(sent.borrow().len()), json!(2), format!("{at}: 바꾼 것이 없으면 보내지 않는다"));
         p.goto("https://engram.test/item/42/edit");

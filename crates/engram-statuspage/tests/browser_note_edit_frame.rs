@@ -1,6 +1,6 @@
 //! 가운데 칸에서 편집(2026-12-20, 노트 4-1). 2560px, 1440px, 1200px 와 820px 태블릿, 390px 폰에서 본다. 어느 단계에서도 가로 넘침이 없다.
 //! 넓은 화면(1200px~)의 편집기(/item/<id>/edit, /notes/new)는 딴 화면이 아니라 노트 화면과 같은 틀(메뉴 | 나무 | 목록 | 편집기)의 가운데 칸이다.
-//! 노트 화면의 「편집기」 는 그 화면의 목록 조건(in=)을 들고 가서 같은 목록이 서고, 저장하면 그 조건의 노트 화면으로 돌아온다.
+//! 노트 화면의 「편집기」 는 그 화면의 목록 조건(in=)을 들고 가서 같은 목록이 서고, 「노트」 로 나오면 그 조건의 노트 화면으로 돌아온다(나올 때 저장한다, 노트 4-2).
 //! 「글만 보기」 단추와 ⌘\ 는 왼쪽(메뉴, 나무, 목록)과 오른쪽(정보 칸)을 같이 접어 글 칸만 남기고 기기에 남는다. 그때도 「정보」 로 정보 칸만 편다.
 //! 쓰던 글은 예전 자리(주소의 경로)에 남고, 쓰던 글이 있으면 j 로 줄을 옮기지 않는다. 글 칸 안의 j 는 글자다.
 //! 1200px 아래는 예전처럼 편집기가 화면을 다 쓴다(단추 없음). 아래 탭 「노트」 가 돌아갈 단계(nstep)는 편집기를 기억하지 않는다.
@@ -58,6 +58,7 @@ fn web() -> Web {
             .set(format!("/note_tree?day={day}"), tree())
             .set(format!("/note_tree?day={day}&who=bot"), tree())
             .set("/items?kind=note&tag=%EB%A9%94%EB%AA%A8&not_by=user&limit=50", narrowed)
+            .set("/shares?item=7", json!([]))
             .set("/item?id=7", note(7, "첫 노트"))
             .set("/item?id=8", note(8, "둘째 노트"))
             .set("/links?id=7", json!({"out": [], "in": []}))
@@ -210,8 +211,8 @@ fn editor_opens_in_the_middle_column_of_the_note_frame() {
             "쓰던 글이 있으면 j 로 옮기지 않는다",
         );
 
-        // 저장하면 그 조건의 노트 화면으로 돌아온다(같은 목록이 선다)
-        p.click("form.ned .nbar button.pri");
+        // 「노트」 로 나오면 저장하고 그 조건의 노트 화면으로 돌아온다(같은 목록이 선다)
+        p.click("form.ned .nback");
         p.wait_shown(".dochead a.nedit");
         a.eq(
             (
@@ -219,7 +220,7 @@ fn editor_opens_in_the_middle_column_of_the_note_frame() {
                 json!([sent.borrow()[0]["op"], sent.borrow()[0]["id"], sent.borrow()[0]["version"]]),
             ),
             (json!(view_at), json!(["iset", 7, 3])),
-            format!("저장 뒤 보던 목록의 노트 화면으로 {:?}", sent.borrow()),
+            format!("저장하고 보던 목록의 노트 화면으로 {:?}", sent.borrow()),
         );
         a.eq(p.eval("localStorage.getItem('engram:draft:note:/item/7/edit')"), json!(null), "저장하면 쓰던 글을 지운다");
 

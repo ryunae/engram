@@ -1416,6 +1416,13 @@ details.dmenu .ask:not([hidden]){padding:var(--sp-2)}
 details.dmenu .said{margin:var(--sp-1) var(--sp-2)}
 ul.log.vers>li{grid-template-columns:auto minmax(0,1fr) auto}
 ul.log.vers>li.on{background:var(--fill-1)}
+/* 묶어 보기(노트 4-2): 같은 사람이 10분 안에 이어 쓴 버전은 가장 새 줄 아래에 접힌다. 접는 줄은 표 모양(grid)을 벗어나 안쪽 목록을 통째로 품는다 */
+ul.log.vers>li.vmore{display:block;padding-top:0;padding-bottom:0}
+ul.log.vers>li.vmore>details{margin-top:0}
+ul.log.vers>li.vmore>details>summary{display:flex;align-items:center;min-height:var(--ctl);font-size:var(--fs-s);font-weight:400;color:var(--text-2)}
+ul.log.vers>li.vmore>details>summary::before{content:"";flex:none;width:6px;height:6px;margin:0 var(--sp-2) 0 2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg)}
+ul.log.vers>li.vmore>details[open]>summary::before{transform:rotate(45deg)}
+ul.log.vers>li.vmore ul.log.vers{margin-left:var(--sp-4)}
 .oldhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-2);margin:var(--sp-4) 0 var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--line-1)}
 /* 줄 비교(원고 제안·스냅샷, 노트 옛 판). 같은 글은 양쪽에 같이 흐르고 바뀐 조각은 왼쪽이 앞 글, 오른쪽이 뒤 글이다. 고르지 않은 조각은 앞 글이 남는다 */
 .ccols,.csame,.cpiece{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 var(--sp-4)}

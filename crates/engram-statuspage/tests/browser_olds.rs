@@ -1,5 +1,6 @@
 //! 노트 옛 판(2026-11-27). 판 목록에서 옛 판을 골라 그때 글을 보고 「이 판으로 되돌리기」를 누른다.
 //! 단추는 고른 판(`to`)과 지금 판(`version`)을 함께 보내고, 되돌린 뒤에는 지금 글 화면으로 간다.
+//! 같은 사람이 10분 안에 이어 쓴 판은 가장 새 판 아래에 접혀 있다(노트 4-2).
 
 mod common;
 
@@ -192,5 +193,91 @@ fn old_version_is_compared_with_now() {
             "읽기, 비교, 지금 판 차례로 연다",
         );
         a.check(&mut c, format!("옛 판 비교 {wide}px"));
+    }
+}
+
+/// 묶어 보기(2026-12-21, 노트 4-2). 자동 저장이 판을 자주 만들어, 같은 사람이 10분 안에 이어 쓴 판은 가장 새 판만 줄로 두고 나머지를 접는다.
+/// 펴면 다 보이고(기록은 그대로다), 접힌 판을 고르면 펴진 채로 뜬다. 1280px 와 390px 에서 가로로 넘치지 않는다.
+#[test]
+fn versions_written_in_a_row_are_folded() {
+    let note = with(
+        &said(),
+        json!({"id": 7, "title": "옛 판 노트", "project_id": null, "body_parts": 1, "body_part": 1, "body": "지금 글", "version": 6}),
+    );
+    let row = |v: i64, hm: &str, who: &str| json!({"version": v, "actor": who, "at": format!("2026-10-27T{hm}:00+09:00"), "chars": v});
+    let w = Web::start(
+        board()
+            .set("/item?id=7", note)
+            .set("/links?id=7", no_links())
+            .set(
+                "/item/versions?id=7&limit=200",
+                json!([row(6, "08:31", "user"), row(5, "08:30", "user"), row(4, "08:24", "user"), row(3, "08:20", "user"), row(2, "08:19", "mybot"), row(1, "07:00", "user")]),
+            )
+            .set(
+                "/item/version?id=7&v=4",
+                json!({"id": 7, "kind": "note", "title": "옛 판 노트", "current": 6, "version": 4, "actor": "user", "at": "2026-10-27T08:24:00+09:00", "body": "넷째 글", "body_parts": 1}),
+            ),
+    );
+    let mut c = Checks::new("browser_olds.rs");
+    let mut b = common::browser();
+    for (wide, high) in [(1280, 800), (390, 844)] {
+        let view = if wide > 700 { View::new(wide, high) } else { View::new(wide, high).phone() };
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/item/7" if r.navigation => Answer::html(&w.body(r.path()), ""),
+            "/edit" => Answer::json(200, &json!({"ok": true})),
+            _ => Answer::Abort,
+        });
+        let mut a = Asserts::default();
+        let look = r#"(() => { const top = [...document.querySelectorAll('.olds ul.vers')][0], more = top.querySelector(':scope > li.vmore'), s = more.querySelector('summary'),
+    seen = [...top.querySelectorAll('li:not(.vmore) > a')].filter(x => x.checkVisibility()).map(x => x.textContent);
+  return {seen, folds: top.querySelectorAll('li.vmore').length, say: s.textContent, open: more.querySelector('details').open, tall: Math.round(s.getBoundingClientRect().height),
+    now: top.querySelector(':scope > li .tag')?.textContent ?? null, over: document.documentElement.scrollWidth - innerWidth}; })()"#;
+        p.goto("http://engram.test/item/7?old=0");
+        p.wait_shown("ul.vers li.vmore summary");
+        let got = p.eval(look);
+        a.eq(
+            (got["seen"].clone(), got["folds"].clone(), got["say"].clone(), got["open"].clone()),
+            (json!(["버전 6", "버전 3", "버전 2", "버전 1"]), json!(1), json!("10분 안에 이어 쓴 버전 2개"), json!(false)),
+            format!("6·5·4 는 한 묶음이고 3(10분 넘음), 2(다른 사람), 1 은 따로다 {got}"),
+        );
+        a.eq((got["now"].clone(), got["over"].clone()), (json!("지금"), json!(0)), format!("맨 위가 지금 글이고 넘치지 않는다 {got}"));
+        if wide <= 700 {
+            a.ok(got["tall"].as_i64().unwrap_or(0) >= 44, format!("접는 줄은 44px 이상이다 {got}"));
+        }
+        if wide > 700 {
+            p.click("ul.vers li.vmore summary");
+        } else {
+            p.tap("ul.vers li.vmore summary");
+        }
+        let got = p.eval(look);
+        if let Ok(dir) = std::env::var("OLDS_SHOTS") {
+            use base64::Engine;
+            let v = p.call("Page.captureScreenshot", json!({"format": "png"}));
+            std::fs::write(
+                format!("{dir}/{wide}-버전묶음.png"),
+                base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap()).unwrap(),
+            )
+            .unwrap();
+        }
+        a.eq(
+            (got["seen"].clone(), got["open"].clone(), got["over"].clone()),
+            (json!(["버전 6", "버전 5", "버전 4", "버전 3", "버전 2", "버전 1"]), json!(true), json!(0)),
+            format!("펴면 다 보인다 {got}"),
+        );
+        // 접힌 판을 골라 열면 묶음이 펴진 채로 뜨고 그 줄이 표시된다
+        p.click("ul.vers li.vmore a[href$='old=4']");
+        p.wait_shown(".oldhead button[data-iop=back]");
+        let got = p.eval(
+            r#"(() => { const m = document.querySelector('.olds ul.vers li.vmore details');
+  return {open: m.open, on: document.querySelector('.olds ul.vers li.on a').textContent, text: document.querySelector('.sheet.olds .md').textContent.trim(),
+    over: document.documentElement.scrollWidth - innerWidth}; })()"#,
+        );
+        a.eq(
+            got.clone(),
+            json!({"open": true, "on": "버전 4", "text": "넷째 글", "over": 0}),
+            format!("고른 판이 접힌 쪽이면 펴 둔다 {got}"),
+        );
+        drop(p);
+        a.check(&mut c, format!("버전 묶기 {wide}px"));
     }
 }
