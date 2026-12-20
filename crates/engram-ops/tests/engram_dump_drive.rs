@@ -1,4 +1,4 @@
-//! `bin/engram-dump.sh` 의 Drive 복사와 정리(D1~D9b), 문서 묶음(D10), 시작 안내 한 장(D11), 바뀐 때만 다시 쓰기(D12).
+//! `bin/engram-dump.sh` 의 Drive 복사와 정리(D1~D9b), 문서 묶음(D10), 시작 안내 한 장(D11), 바뀐 때만 다시 쓰기(D12), DB 가 그대로면 안 받기(D12j).
 //! 저장소 `bin/engram-dump.sh` 를 가짜 HOME·임시 age 키·시험 DB(`rt_dumpfix_*`)로만 돌린다.
 //! 스크립트가 부르는 가짜 HOME 의 `engram/current/engram-prune` 자리에 이 크레이트의 Rust `engram-prune` 을 링크로 둔다.
 //! 실제 backups·state·logs·키·Drive·knowledge DB 는 안 건드린다.
@@ -423,6 +423,10 @@ fn engram_dump_drive() {
         rc == 0 && rc2 == 0 && new.is_empty() && new2.is_empty() && fs::read_to_string(&brief).unwrap_or_default() == "손댐" && no_dump(&w),
         format!("rc={rc},{rc2} new={new:?} {new2:?}"),
     );
+    // 감시 길은 core 스키마에 쓰인 적이 있을 때만 brief 를 받는다. 가짜 engram-cli 의 글을 바꾸는 자리마다 시험 DB 에 한 줄 쓴다
+    db.admin("create schema core; create table core.items (n int)");
+    let touch = || drop(db.admin("insert into core.items values (1)"));
+    touch();
     let changed = [remote[0], remote[1], remote[2], ("FAKE_MEMORY", "- 새 기억\n")];
     fs::create_dir(w.lock()).unwrap();
     let (rc, new) = w.brief_only(&changed);
@@ -444,6 +448,7 @@ fn engram_dump_drive() {
     let incs =
         || fs::read_to_string(w.ops("state/incidents.tsv")).unwrap_or_default().lines().filter(|l| l.contains("\tbrief-export\t")).count();
     let n = incs();
+    touch();
     let (rc, new) = w.brief_only(&[remote[0], ("ENGRAM_BRIEF_ACTOR", "bot-y"), remote[2], ("FAKE_MEMORY", "- 다른 글\n")]);
     t.check_d(
         "D12d 못 읽으면(API 가 잠깐 내려간 때) 아무것도 안 남긴다. 파일은 그대로",
@@ -472,6 +477,7 @@ fn engram_dump_drive() {
         format!("rc={rc} new={new:?} inc={}", brief_inc()),
     );
     let nowhere = s(&w.home.join("no-mount/bot/brief.txt"));
+    touch();
     let (rc, new) = w.brief_only(&[("ENGRAM_BRIEF_FILE", nowhere.as_str()), remote[1], remote[2], ("FAKE_MEMORY", "- 또 바뀜\n")]);
     t.check_d(
         "D12g 파일을 못 쓰면 BRIEF ERROR 한 줄과 brief-export fail. 쓴 것으로 치지 않아 다음 1분에 다시 한다",
@@ -487,6 +493,20 @@ fn engram_dump_drive() {
             && brief_inc() == "ok"
             && fs::read_to_string(&brief).unwrap_or_default().ends_with("- 또 바뀜\n"),
         format!("rc={rc} new={new:?}"),
+    );
+    let quiet = [remote[0], remote[1], remote[2], ("FAKE_MEMORY", "- DB 는 그대로\n")];
+    let (rc, new) = w.brief_only(&quiet);
+    touch();
+    let (rc2, new2) = w.brief_only(&quiet);
+    t.check_d(
+        "D12j DB(core)에 쓰인 것이 없으면 brief 를 받지 않는다(가짜의 글이 달라도 그대로). 쓰이면 다음 1분에 받아 쓴다",
+        rc == 0
+            && rc2 == 0
+            && new.is_empty()
+            && new2.len() == 1
+            && new2[0].contains("BRIEF OK")
+            && w.ops("state/last-brief.stamp").exists(),
+        format!("rc={rc},{rc2} new={new:?} {new2:?}"),
     );
     let (rc, new) = w.brief_only(&[]);
     t.check_d(
