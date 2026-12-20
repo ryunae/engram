@@ -124,6 +124,10 @@ form.ned .ntoc button{display:block;width:100%;padding:0 var(--sp-2);border:0;ba
 form.ned .ntoc :is(.d3,.d4,.d5,.d6) button{padding-left:var(--sp-5)}
 @media (hover:hover){form.ned .ntoc button:hover{background:var(--fill-1);color:var(--text-1)}}
 form.ned .nshut{display:none}
+/* 「글만 보기」(노트 4-1, compose.js 의 nfocus): 노트 틀(나무, 목록) 안에 선 넓은 화면(1200px~)에서만 단추가 보인다 */
+form.ned .nfoc{display:none}
+@media (min-width:1200px){main:has(>details.ntree)>form.ned .nfoc{display:inline-block}}
+form.ned .nfoc[aria-pressed=true]{background:var(--fill-2)}
 /* 나란히(2026-12-17, compose.js 의 nsplit): 1440px 이상에서만 단추가 보이고, 켜면 글 칸과 미리보기가 반씩 나눠 쓴다. 바꿔 보기 단추는 숨긴다 */
 form.ned .nsp{display:none}
 @media (min-width:1440px){

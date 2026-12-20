@@ -1214,9 +1214,9 @@ fn in_qs(qs: &Qs) -> Qs {
 /// 노트 한 장 화면의 왼쪽 틀(2026-12-20, 노트 1-3): `/notes` 와 같은 나무와, 이 노트를 연 목록(주소의 `in=` 조건)의 앞 `PAGE_ROWS` 줄
 /// (`in=n:<줄 수>` 를 주면 그만큼, 목록 칸의 「더 보기」).
 /// 화면이 원래 읽을 것(`jobs`)과 같이 읽어, 그린 틀과 그 답들을 돌려준다. 틀의 두 읽기는 못 읽어도 화면을 멈추지 않는다(`pages::note_side`).
-/// `it` 은 지금 노트다(먼저 읽은 화면만 준다). 주소에 `in` 이 아예 없으면(찾기·본문 링크·연결로 연 노트) 그 노트가 사는 곳의 목록을 읽는다(노트 1-4).
+/// `page` 는 이 틀이 선 화면의 주소다(목록 칸의 정렬·쓴 사람·더 보기가 그 화면에 머문다). `it` 은 지금 노트다(먼저 읽은 화면만 준다). 주소에 `in` 이 아예 없으면(찾기·본문 링크·연결로 연 노트) 그 노트가 사는 곳의 목록을 읽는다(노트 1-4).
 /// 기본 목록에서 연 노트는 `in=all` 이 실려 와 기본 목록 그대로다.
-fn with_side<'a>(c: &Ctx<'a>, id: &str, it: Option<&Value>, jobs: Vec<Job<'a>>) -> R<(String, Value)> {
+fn with_side<'a>(c: &Ctx<'a>, id: &str, page: &str, it: Option<&Value>, jobs: Vec<Job<'a>>) -> R<(String, Value)> {
     let (get, day, mut inq) = (c.get, today().iso(), in_qs(c.qs));
     if let Some(it) = it.filter(|_| !c.qs.contains_key("in")) {
         for (k, v) in pages::note_home(it, c.owner)? {
@@ -1237,7 +1237,7 @@ fn with_side<'a>(c: &Ctx<'a>, id: &str, it: Option<&Value>, jobs: Vec<Job<'a>>) 
     if let (Value::Dict(base), Some(tree)) = (&mut data, d.shift_remove("side tree")) {
         base.insert("tree".to_owned(), tree);
     }
-    Ok((pages::note_side(&data, &nc.tags, nc.q, c.owner, id, it)?, got))
+    Ok((pages::note_side(&data, &nc.tags, nc.q, c.owner, id, it, page)?, got))
 }
 
 /// 노트의 옛 판 화면(`/item/<id>?old=0` 은 목록, `?old=<판>` 은 그때 글, `&cmp=1` 을 더하면 지금 글과 비교). 긴 글은 쪽을 이어 붙인다.
@@ -1245,7 +1245,7 @@ fn with_side<'a>(c: &Ctx<'a>, id: &str, it: Option<&Value>, jobs: Vec<Job<'a>>) 
 fn old_view(c: &Ctx<'_>, id: &str, old: &str) -> R<Out> {
     let get = c.get;
     let (item, versions) = (format!("/item?id={id}"), format!("/item/versions?id={id}&limit=200"));
-    let (side, got) = with_side(c, id, None, jobs!["item" => || get(&item), "versions" => || get(&versions)])?;
+    let (side, got) = with_side(c, id, &format!("/item/{id}"), None, jobs!["item" => || get(&item), "versions" => || get(&versions)])?;
     let it = at(&got, "item")?;
     if !is(at(it, "kind")?, "note") || old.is_empty() || old.len() > 9 || !old.bytes().all(|b| b.is_ascii_digit()) {
         return Err(Stop::Api(Status::Code(404), empty_dict()));
@@ -1324,7 +1324,7 @@ fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {
         choices = project_choices(get, it, at(&more, "projects")?)?;
     } else if is(kind, "note") {
         // 노트 페이지는 영역 칸과 왼쪽 틀(나무와 목록)을 같이 읽는다
-        let (drawn, more) = with_side(c, id, Some(it), jobs!["areas" => || get("/projects?subkind=area")])?;
+        let (drawn, more) = with_side(c, id, &format!("/item/{id}"), Some(it), jobs!["areas" => || get("/projects?subkind=area")])?;
         (side, choices) = (drawn, at(&more, "areas")?.clone());
     } else if is(kind, "event") {
         // 일정 페이지는 영역 칸만 읽는다
@@ -1350,31 +1350,42 @@ fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {
     Ok(Out::Page(Drawn { code: 200, title: s_of(title)?.to_owned(), body, refresh: false, edit, here, write: false }))
 }
 
-/// 있는 노트를 한 화면 편집기로 고치는 쪽(/item/<id>/edit). 본문을 통째로 고칠 수 있는 살아 있는 노트만 연다.
+/// 있는 노트를 편집기로 고치는 쪽(/item/<id>/edit). 본문을 통째로 고칠 수 있는 살아 있는 노트만 연다.
 /// 나머지(다른 종류, 쪽으로 나뉜 긴 글, 지운 노트)는 그 항목 화면으로 보낸다.
+/// 노트 화면과 같은 왼쪽 틀(나무와 이 노트를 연 목록)을 같이 그려 편집기가 가운데 칸에 선다(2026-12-20, 노트 4-1).
+/// 주소의 `in=` 은 돌아갈 노트 화면 주소에도 싣는다.
 fn note_edit_view(c: &Ctx<'_>, id: &str) -> R<Out> {
     let get = c.get;
-    let (item, links) = (format!("/item?id={id}"), format!("/links?id={id}"));
-    let got = fetch_concurrently(jobs![
-        "item" => || get(&item),
-        "links" => || get(&links),
-        "projects" => || projects(get, &HOME_KINDS),
-        "tags" => || or_on_api(get("/tags"), Value::Null),
-    ])?;
-    let joined = joined_note(get, id, at(&got, "item")?)?;
-    let it = joined.as_ref().map_or_else(|| at(&got, "item"), Ok)?;
+    let first = get(&format!("/item?id={id}"))?;
+    let joined = joined_note(get, id, &first)?;
+    let it = joined.as_ref().unwrap_or(&first);
     if !is(at(it, "kind")?, "note") || is(at(it, "status")?, "cancelled") || !pages::whole_body(it)? {
         return Ok(Out::Moved(format!("/item/{id}")));
     }
+    let links = format!("/links?id={id}");
+    let (side, got) = with_side(
+        c,
+        id,
+        &format!("/item/{id}/edit"),
+        Some(it),
+        jobs![
+            "links" => || get(&links),
+            "projects" => || projects(get, &HOME_KINDS),
+            "tags" => || or_on_api(get("/tags"), Value::Null),
+        ],
+    )?;
     let choices = project_choices(get, it, at(&got, "projects")?)?;
-    let body = pages::note_edit(it, at(&got, "links")?, at(&got, "tags")?, &choices)?;
+    let ins: Vec<(&str, &str)> = c.qs.get("in").into_iter().flatten().map(|v| ("in", v.as_str())).collect();
+    let back = if ins.is_empty() { format!("/item/{id}") } else { format!("/item/{id}?{}", urlencode(&ins)) };
+    let body = side + &pages::note_edit(it, at(&got, "links")?, at(&got, "tags")?, &choices, &back)?;
+    let retro = has_tag(at(it, "tags")?, pages::RETRO)?;
     Ok(Out::Page(Drawn {
         code: 200,
         title: s_of(at(it, "title")?)?.to_owned(),
         body,
         refresh: false,
         edit: true,
-        here: None,
+        here: Some(if retro { "/retro" } else { "/notes" }),
         write: false,
     }))
 }
@@ -1663,13 +1674,19 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
     }
     if path == "/notes/new" {
         // 새 노트 편집기. 쓰는 화면이라 1분 새로 고침은 돌지 않는다. 태그 목록은 자동 완성에만 쓰니 못 읽어도 화면은 뜬다
+        // 있는 노트의 편집기처럼 노트 틀(나무와 목록) 안에 선다(노트 4-1). 목록은 주소의 `in=` 조건, 없으면 기본 목록이다
         let tags: Vec<String> =
             qs.get("tag").map_or(Vec::new(), |t| t.iter().map(|t| strip(t).to_owned()).filter(|t| !t.is_empty()).collect());
-        let got =
-            fetch_concurrently(jobs!["projects" => || projects(get, &HOME_KINDS), "tags" => || or_on_api(get("/tags"), Value::Null)])?;
+        let (side, got) = with_side(
+            c,
+            "",
+            "/notes/new",
+            None,
+            jobs!["projects" => || projects(get, &HOME_KINDS), "tags" => || or_on_api(get("/tags"), Value::Null)],
+        )?;
         let home = Value::dict([("project_id", Value::Null)]);
         let choices = project_choices(get, &home, at(&got, "projects")?)?;
-        let body = pages::note_new(&tags, at(&got, "tags")?, &choices, today())?;
+        let body = side + &pages::note_new(&tags, at(&got, "tags")?, &choices, today())?;
         return Ok(Out::Page(Drawn {
             code: 200,
             title: "새 노트".to_owned(),

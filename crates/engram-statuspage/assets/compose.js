@@ -522,7 +522,12 @@ if(view()){view().addEventListener("resize",soon);view().addEventListener("scrol
 // 노트 편집기(/notes/new 와 /item/<id>/edit 의 form.ned, 2026-12-15). 있는 노트는 제목 칸이 옆 칸 맨 위에 있다. 위 막대에 단추를 모으고, 글 칸은 그 아래 화면을 다 쓰며 칸 안에서 스크롤한다.
 // 옆 칸: 태그(칩 + 입력), 날짜, 프로젝트, 목차(제목 줄을 뽑고 누르면 그 줄로). 넓은 화면은 「정보」 나 ⌘\ 로 접고 접은 상태를 기기에 기억한다. 폰(767px 이하)은 「정보」 가 아래 시트로 연다.
 // 저장과 쓰던 글 기기 보관은 edit.js(note, 쓰던 글 보관)가 한다. 여기서는 그 보관 시각을 위 막대에 보여 주기만 한다. Esc 는 뒤로(글은 기기에 남는다)
-const NSIDE="nside",nedOf=x=>x?.closest?.("form.ned")||null,narrow=()=>{try{return matchMedia("(max-width:767px)").matches}catch{return false}};
+// 노트 틀 안의 편집기(2026-12-20, 노트 4-1): 넓은 화면(1200px~)에서는 편집기가 노트 화면과 같은 틀(나무 | 목록 | 편집기)의 가운데 칸에 선다(서버가 그린다, page.css).
+// 「글만 보기」 단추와 ⌘\ 는 왼쪽(메뉴, 나무, 목록)과 오른쪽(정보 칸)을 같이 접어 글 칸만 남기고, 켠 것은 기기에 남는다(nfocus). 그때도 「정보」 로 정보 칸만 다시 펼 수 있다.
+// 틀 안에서는 노트 화면의 정보 칸처럼 1600px 아래에서 정보 칸을 접어 둔다(손으로 접거나 편 적이 없는 기기만). 틀이 없으면(좁은 화면, 나무를 못 읽은 화면) ⌘\ 는 예전처럼 정보 칸만 접는다
+const NSIDE="nside",NFOC="nfocus",nedOf=x=>x?.closest?.("form.ned")||null,narrow=()=>{try{return matchMedia("(max-width:767px)").matches}catch{return false}};
+const FRAME=matchMedia("(min-width:1200px)"),ROOMY=matchMedia("(min-width:1600px)"),framed=()=>FRAME.matches&&!!document.querySelector("main>details.ntree~form.ned");
+const nsideOn=()=>{let v=null;try{v=localStorage.getItem(NSIDE)}catch{}return v===null?!framed()||ROOMY.matches:v!=="0"},nfocOn=()=>{try{return localStorage.getItem(NFOC)==="1"}catch{return false}};
 const nheads=v=>{const out=[];let o=0,on=null;for(const l of v.split("\n")){const f=/^[ \t]*(`{3,}|~{3,})(.*)$/.exec(l);
  if(f){if(!on)on=f[1];else if(f[1][0]===on[0]&&f[1].length>=on.length&&!f[2].trim())on=null}
  else if(!on){const m=/^(#{1,6})[ \t]+(.+?)[ \t#]*$/.exec(l);if(m)out.push({o,d:m[1].length,t:m[2]})}
@@ -537,6 +542,9 @@ const nsaved=f=>{clearTimeout(nst);const s=f.querySelector(".nstate");s.textCont
 const nopen=f=>narrow()?f.classList.contains("sheet"):!f.classList.contains("shut");
 const ninfo=(f,on=!nopen(f))=>{if(narrow())f.classList.toggle("sheet",on);else{f.classList.toggle("shut",!on);try{localStorage.setItem(NSIDE,on?"1":"0")}catch{}}
  f.querySelector(".ninfo").setAttribute("aria-expanded",String(nopen(f)))};
+const nfocus=f=>{const on=framed()&&nfocOn();document.body.classList.toggle("nfocus",on);f.classList.toggle("shut",on||!nsideOn());
+ f.querySelector(".ninfo").setAttribute("aria-expanded",String(nopen(f)));f.querySelector(".nfoc")?.setAttribute("aria-pressed",String(on))};
+const nfoc=f=>{try{localStorage.setItem(NFOC,nfocOn()?"0":"1")}catch{}nfocus(f)};
 const ntag=i=>{const box=nedOf(i).querySelector(".nts");for(const t of i.value.split(/[,\s]+/).map(x=>x.replace(/^#/,"")).filter(Boolean)){
   let b=[...box.querySelectorAll("button.nt")].find(x=>x.dataset.tag===t);if(!b){b=document.createElement("button");b.type="button";b.className="nt";b.dataset.tag=t;b.textContent="#"+t;box.append(b)}
   b.setAttribute("aria-pressed","true")}i.value=""};
@@ -552,10 +560,11 @@ const nsplit=f=>{const on=WIDE.matches&&nsplitOn(),ta=f.querySelector("textarea"
 document.addEventListener("focusin",e=>{const f=field(e.target)&&nedOf(e.target),t=f&&f.querySelector(".ntools");if(t&&e.target.bar&&e.target.bar.parentNode!==t)t.append(e.target.bar)});
 document.addEventListener("input",e=>{const f=nedOf(e.target);if(f&&e.target.matches("textarea")){nsync(f);nsaved(f);if(f.classList.contains("split")){clearTimeout(nsq);nsq=setTimeout(()=>ndraw(f),500)}}else if(f&&e.target.matches("[name=title]"))nsync(f)});
 document.addEventListener("change",e=>{if(e.target?.matches?.("form.ned .ntag"))ntag(e.target)});
-document.addEventListener("click",e=>{const f=nedOf(e.target);if(!f)return;if(e.target.closest(".ninfo"))return ninfo(f);if(e.target.closest(".nsp")){try{localStorage.setItem(NSPLIT,nsplitOn()?"0":"1")}catch{}return nsplit(f)}if(e.target.closest(".nshut"))return ninfo(f,false);
+document.addEventListener("click",e=>{const f=nedOf(e.target);if(!f)return;if(e.target.closest(".ninfo"))return ninfo(f);if(e.target.closest(".nfoc"))return nfoc(f);if(e.target.closest(".nsp")){try{localStorage.setItem(NSPLIT,nsplitOn()?"0":"1")}catch{}return nsplit(f)}if(e.target.closest(".nshut"))return ninfo(f,false);
  const b=e.target.closest(".ntoc button");if(b)njump(f,+b.dataset.n)});
-document.addEventListener("keydown",e=>{const f=nedOf(e.target)||(typeof document.querySelector==="function"&&e.target===document.body?document.querySelector("form.ned"):null);if(!f||e.isComposing)return;
- if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"){e.preventDefault();return ninfo(f)}
+document.addEventListener("keydown",e=>{const any=typeof document.querySelector==="function"?document.querySelector("form.ned"):null,f=nedOf(e.target)||(e.target===document.body?any:null);if(!any||e.isComposing)return;
+ if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"){e.preventDefault();return framed()?nfoc(any):ninfo(any)}
+ if(!f)return;
  if(e.key==="Enter"&&e.target.matches?.("input")){e.preventDefault();if(e.target.matches(".ntag"))ntag(e.target);return}
  if(e.key!=="Escape"||e.defaultPrevented)return;if(narrow()&&nopen(f))return ninfo(f,false);if(!e.target.matches?.("input,select"))location.href=f.querySelector(".nback").href});
 // 웹에서 담기(북마클릿, 2026-12-15): /notes/new#title=&url=&text= 로 열리면 「제목, 고른 문장 인용, 링크」 글을 만들고 주소에서 # 을 지운다. # 뒤는 서버로 가지 않는다.
@@ -566,10 +575,11 @@ const clip=()=>{const p=new URLSearchParams(location.hash.slice(1));if(!["title"
   url=/^https?:\/\//i.test(raw)?raw.replace(/\(/g,"%28").replace(/\)/g,"%29").replace(/</g,"%3C").replace(/>/g,"%3E"):"";
  return [title,quote,url&&`[${(title||url).replace(/\[/g,"(").replace(/\]/g,")")}](${url})`].filter(Boolean).join("\n\n")};
 // 처음: 접은 상태를 되살리고, 글 칸 도우미의 단추 줄을 만들게 한 뒤(가짜 focusin) 위 막대로 옮긴다. 마우스 기기에서는 글 끝에 커서를 둔다
-(()=>{const f=typeof document.querySelector==="function"&&document.querySelector("form.ned");if(!f)return;let on=true;try{on=localStorage.getItem(NSIDE)!=="0"}catch{}
- f.classList.toggle("shut",!on);f.querySelector(".ninfo").setAttribute("aria-expanded",String(nopen(f)));const ta=f.querySelector("textarea");
+(()=>{const f=typeof document.querySelector==="function"&&document.querySelector("form.ned");if(!f)return;
+ if(document.querySelector("main>details.ntree~form.ned")){const b=document.createElement("button");b.type="button";b.className="nfoc";b.textContent="글만 보기";b.title="메뉴와 목록, 정보 칸 접기 (Cmd+\\)";f.querySelector(".ninfo").before(b)}
+ nfocus(f);FRAME.addEventListener?.("change",()=>nfocus(f));const ta=f.querySelector("textarea");
  ta.dispatchEvent(new Event("focusin",{bubbles:true}));nsync(f);
- const sp=document.createElement("button");sp.type="button";sp.className="nsp";sp.textContent="나란히";sp.setAttribute("aria-label","글과 미리보기 나란히");f.querySelector(".ninfo").before(sp);
+ const sp=document.createElement("button");sp.type="button";sp.className="nsp";sp.textContent="나란히";sp.setAttribute("aria-label","글과 미리보기 나란히");f.querySelector(".nfoc,.ninfo").before(sp);
  nsplit(f);WIDE.addEventListener?.("change",()=>nsplit(f));f.addEventListener("submit",()=>setTimeout(()=>{f.classList.remove("split");nsplit(f)}));
  // 담은 글은 쓰던 글 뒤에 잇고, input 으로 알려 기기 보관(edit.js)과 위 막대 제목이 따라오게 한다(# 을 지운 뒤 새로고침해도 남는다)
  // 제목만 온 것(빠른 열기 Shift+Enter 의 #title=)은 직접 쓴 글이 아니다. 그대로 나가면 쓰던 글로 남지 않게 채운 글을 적어 둔다(ta.seed, edit.js 의 dsync 가 본다)
