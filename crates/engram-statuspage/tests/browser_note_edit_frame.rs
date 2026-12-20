@@ -269,3 +269,31 @@ fn editor_opens_in_the_middle_column_of_the_note_frame() {
         a.check(&mut c, format!("{width}: 가운데 칸에서 편집"));
     }
 }
+
+/// 장애 띠가 떠 있을 때(운영에서는 자주 그렇다): 띠는 편집기 칸 위에만 서고 나무와 목록은 화면 맨 위부터 그대로다.
+#[test]
+fn alarm_strip_sits_above_the_editor_column() {
+    let web = web();
+    let state = web.opens().parent().unwrap().to_owned();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("incidents.tsv"), "2026-10-27T09:00:00+09:00\tbackup\tfail\t백업 실패 rc=1\n").unwrap();
+    let editor = web.body(&format!("/item/7/edit?{COND}"));
+    let mut c = Checks::new("browser_note_edit_frame.rs");
+    let mut b = common::browser();
+    let mut p = b.page(View::new(1440, 900), |r: &Req| match r.pathname() {
+        "/item/7/edit" => Answer::html(&editor, ""),
+        _ => Answer::Abort,
+    });
+    let mut a = Asserts::default();
+    p.goto(&format!("https://engram.test/item/7/edit?{COND}"));
+    p.wait_shown("form.ned .ntools .pvb");
+    let got = p.eval(
+        r#"(() => { const r = x => document.querySelector(x).getBoundingClientRect(), s = r('a.alarm'), f = r('form.ned');
+  return {in: s.left >= f.left && s.right <= innerWidth, above: s.bottom <= f.top, tree: r('main > details.ntree').top, list: r('main > aside.nlist').top,
+    left: Math.round(f.left), over: document.documentElement.scrollWidth - innerWidth}; })()"#,
+    );
+    a.eq(got.clone(), json!({"in": true, "above": true, "tree": 0, "list": 0, "left": 584, "over": 0}), format!("띠는 편집기 칸 위 {got}"));
+    shot(&mut p, "1440-장애띠");
+    drop(p);
+    a.check(&mut c, "1440: 장애 띠와 편집기");
+}
