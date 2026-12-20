@@ -438,10 +438,13 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
         + &drawn
         + &up
         + &format!(
-            // 머리는 세 줄: 검색, 한 줄 쓰기, 거르는 줄(태그 한 줄 + 접힌 것은 칩: 정렬, 쓴 사람, 거르기). 「틀 관리」 는 노트의 틀(칸을 정해 둔 양식)을 만들고 고치는 화면
-            r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}{dangle}{view}{whose}{narrowing}<a class="chip" href="/memory">기억</a><a class="chip" href="/types">틀 관리</a></div></div>{body}{cap}</div>"#,
+            // 머리는 두 줄: 검색, 거르는 줄(태그 한 줄 + 「태그 더 보기」 + 「정렬/거르기」). 한 줄 쓰기는 접혀 있고 [+] 단추(edit.js)가 검색 아래에 편다.
+            // 「정렬/거르기」 를 펴면 정렬, 쓴 사람, 거르기, 끊긴 링크, 기억, 틀 관리가 나온다. 옆의 수는 지금 건 것(쓴 사람과 거르기)이다. 편 것은 1분 새로 고침에도 남는다(id).
+            // 「틀 관리」 는 노트의 틀(칸을 정해 둔 양식)을 만들고 고치는 화면
+            r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}<details class="nopt" id="nopt"><summary class="chip">정렬/거르기{}</summary><div class="nopts">{view}{whose}{narrowing}{dangle}<a class="chip" href="/memory">기억</a><a class="chip" href="/types">틀 관리</a></div></details></div></div>{body}{cap}</div>"#,
             note_line(tag_of(tags)),
-            chips.concat()
+            chips.concat(),
+            if look.is_empty() { String::new() } else { format!(" {}", look.len()) }
         ))
 }
 

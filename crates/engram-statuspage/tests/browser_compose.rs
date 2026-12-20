@@ -957,7 +957,8 @@ fn write_box_buttons_sit_under_the_text() {
   return {{names: btns.map(b => b.textContent), over: btns.filter(b => hit(r(b), box)).map(b => b.textContent),
           each: btns.some((b, i) => btns.some((o, j) => i < j && hit(r(b), r(o)))), under: btns.every(b => r(b).top >= box.bottom - 1),
           page: document.documentElement.scrollWidth, w: innerWidth,
-          out: [...document.querySelectorAll('main *')].filter(x => {{ const q = r(x); return q.width > 0 && (q.right > innerWidth + 1 || q.left < -1) && !x.closest('.scroll'); }}).length}};
+          // 접힌 칸 안(노트 목록의 「정렬/거르기」 안 거르기 칸의 날짜 칸)은 그려지지 않으니 세지 않는다. 재려고 읽으면 자리가 잡혀 화면 밖으로 나온 것처럼 보인다
+          out: [...document.querySelectorAll('main *')].filter(x => {{ const q = r(x); return q.width > 0 && (q.right > innerWidth + 1 || q.left < -1) && !x.closest('.scroll') && x.checkVisibility(); }}).length}};
 }})()"#
         )
     };

@@ -251,7 +251,8 @@ fn phone_goes_tree_then_list_then_note() {
         a.check(&mut c, format!("{width}: 폰 세 단계"));
     }
 
-    // 넓은 화면은 그대로다: 주소에 #ntree 가 붙어도 나무 | 목록 두 칸이고 한 줄 남기기 칸이 머리에 있다. 폰용 줄과 [+] 는 없다
+    // 넓은 화면은 그대로다: 주소에 #ntree 가 붙어도 나무 | 목록 두 칸이다. 폰용 줄(「< 목록 이름」)은 없다.
+    // 한 줄 남기기 칸은 넓은 화면에서도 접혀 있고(2026-12-21) [+] 는 제목 줄 안 오른쪽에 선다(자리와 여닫기는 browser_notes_head)
     let mut p = b.page(View::new(1440, 900), |r: &Req| match r.pathname() {
         "/notes" => Answer::html(&web.body(r.path()), ""),
         _ => Answer::Abort,
@@ -262,11 +263,16 @@ fn phone_goes_tree_then_list_then_note() {
     let got = p.eval(SEEN);
     a.eq(
         with(&got, json!({"first": null})),
-        json!({"tree": true, "head": true, "find": true, "bar": true, "list": true, "up": null, "line": true, "plus": false, "first": null,
+        json!({"tree": true, "head": true, "find": true, "bar": true, "list": true, "up": null, "line": false, "plus": true, "first": null,
                "step": true, "at": "/notes?area=20#ntree", "over": 0}),
         "넓은 화면",
     );
     a.eq(p.rect("main > details.ntree").w, 220.0, "나무 칸 폭");
+    a.eq(
+        p.eval("document.querySelector('.nplus').parentElement === document.querySelector('main > .head')"),
+        json!(true),
+        "[+] 는 제목 줄 안",
+    );
     shot(&mut p, "1440");
     a.check(&mut c, "1440: 넓은 화면은 그대로");
 }
