@@ -1008,6 +1008,47 @@ fn notes_test_notes_page_stops_fetching_when_a_chunk_comes_back_short() {
     assert_eq!(asked, [format!("{base}&limit=200"), format!("{base}&limit=200&offset=200")], "모자란 쪽을 받으면 더 부르지 않는다");
 }
 
+/// 정렬(2026-12-20): `?sort=` 를 API 에 그대로 넘기고, 거르는 링크와 「더 보기」 가 고른 정렬을 들고 다닌다. 기본과 모르는 값은 싣지 않는다.
+/// 날짜는 올해가 아니면 연도를 붙이고, 정렬에 쓴 값(연결 수, 고친 날)을 줄에 같이 적는다.
+#[test]
+fn notes_test_notes_page_sorts_and_shows_what_it_sorted_by() {
+    let row =
+        |id: i64, title: &str, day: &str, more: Value| with(&with(&note_row(id, title, json!(["메모"]), ""), json!({"day": day})), more);
+    let tags = json!([{"tag": "메모", "n": 60}]);
+    let by_links = json!({"total": 60, "tags": tags, "items": [row(1, "허브", "2025-03-04", json!({"links": 12})), row(2, "잎", "2026-10-27", json!({"links": 0}))]});
+    let by_edit =
+        json!({"total": 1, "tags": tags, "items": [row(3, "고친 글", "2026-10-27", json!({"edited_at": "2025-12-31T23:10:00+09:00"}))]});
+    let w = Web::start(
+        board()
+            .set("/items?kind=note&sort=links&limit=50", by_links)
+            .set("/items?kind=note&tag=%EB%A9%94%EB%AA%A8&sort=edited&limit=50", by_edit)
+            .set("/items?kind=note&q=%EC%9E%8E&limit=50", with(&notes(), json!({"total": 1, "items": first_note()}))),
+    );
+    w.clock(Some("2026-12-20T09:00:00+09:00"));
+    let main = w.main("/notes?sort=links");
+    has(&main, r#"<details class="nsort"><summary class="chip">정렬: 연결 많은 순</summary>"#);
+    has(&main, r#"<a class="chip" data-sort="" href="/notes">만든 순</a>"#);
+    has(&main, r#"<a class="chip on" data-sort="links" href="/notes?sort=links">연결 많은 순</a>"#);
+    has(&main, r#"<a class="chip" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;sort=links">메모 60</a>"#);
+    has(&main, r#"href="/notes?sort=links&amp;n=52">50개 더 보기"#);
+    has(&main, r#"<span class="badge">2025/3/4 | mybot | 연결 12</span>"#);
+    has(&main, r#"<span class="badge">10/27 | mybot | 연결 0</span>"#);
+    let edited = w.main("/notes?tag=%EB%A9%94%EB%AA%A8&sort=edited");
+    has(&edited, r#"<span class="badge">10/27 | mybot | 고침 2025/12/31</span>"#);
+    has(&edited, r#"<a class="chip on" data-sort="edited" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;sort=edited">최근 고친 순</a>"#);
+    // 기본과 모르는 값은 API 에 싣지 않는다. 찾을 때 기본은 잘 맞는 순서고, 새로 찾는 칸은 정렬을 들고 가지 않는다
+    w.clear();
+    let plain = w.main("/notes?sort=made");
+    has(&plain, r#"<summary class="chip">정렬: 만든 순</summary>"#);
+    w.main("/notes?sort=zzz");
+    assert!(w.seen().iter().all(|p| !p.contains("sort=")), "{:?}", w.seen());
+    let found = w.main("/notes?q=%EC%9E%8E");
+    has(&found, r#"<a class="chip on" data-sort="" href="/notes?q=%EC%9E%8E">관련 순</a>"#);
+    for page in [&main, &found] {
+        hasnt(page, r#"name="sort""#);
+    }
+}
+
 #[test]
 fn notes_test_notes_page_picks_several_tags() {
     let tags = json!([{"tag": "tag0", "n": 9}, {"tag": "tag1", "n": 5}, {"tag": "tag2", "n": 3}]);
@@ -2011,6 +2052,8 @@ fn said_by_test_item_and_journal_show_who() {
         ],
     );
     has(w.main("/item/43"), r#"<details class="props"><summary><span class="m">10월 27일 화요일 | mybot</span>"#);
+    // 노트 목록은 올해가 아닌 날짜에 연도를 붙인다. 해가 바뀌어도 같은 글이 나오게 시계를 그해에 둔다
+    w.clock(Some("2026-12-20T09:00:00+09:00"));
     let notes = w.main("/notes");
     in_order(
         &notes,

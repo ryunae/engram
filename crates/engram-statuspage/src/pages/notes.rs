@@ -12,6 +12,8 @@ pub const NOTES_MAX: usize = 1000;
 pub const SEARCH_MAX: usize = 1000;
 /// 검색을 거르는 종류(쿼리 `k`)와 화면에 적는 말.
 pub const SEARCH_KINDS: [(&str, &str); 3] = [("task", "할 일"), ("event", "일정"), ("note", "노트")];
+/// 노트 목록 정렬(쿼리 `sort`)과 화면에 적는 말. 맨 앞이 기본(남긴 때)이고 주소에 싣지 않는다.
+pub const NOTE_SORTS: [(&str, &str); 4] = [("made", "만든 순"), ("edited", "최근 고친 순"), ("title", "제목순"), ("links", "연결 많은 순")];
 const NOTE_TOP_TAGS: usize = 12; // 위에 펼칠 태그 수
 const NOTE_MORE_MIN: i128 = 5; // 접은 쪽에 넣을 최소 사용 횟수
 const TAG_WORK: [(&str, &str); 4] = [("merge", "합치기"), ("rename", "이름 바꾸기"), ("delete", "지우기"), ("add", "선택해서 추가")];
@@ -26,12 +28,35 @@ pub fn notes_href(tags: &[&str], q: Option<&str>) -> String {
 }
 
 pub(super) fn found_li(it: &Value, owner: &Value) -> R<String> {
+    note_li(it, owner, None)
+}
+
+/// 「12/14」. `year`(올해)를 주고 그해가 아니면 「2025/12/14」.
+fn md_y(day: &str, year: Option<&str>) -> R<String> {
+    let md = cli::md(&Value::str(day))?;
+    Ok(match (day.split_once('-'), year) {
+        (Some((y, _)), Some(now)) if y != now => format!("{y}/{md}"),
+        _ => md,
+    })
+}
+
+/// 노트 목록 한 줄. `year`(올해)를 주면 그해가 아닌 날짜에 연도를 붙인다.
+/// 정렬에 쓴 값(연결 수 `links`, 고친 때 `edited_at`)이 줄에 실려 오면 같이 적는다.
+fn note_li(it: &Value, owner: &Value, year: Option<&str>) -> R<String> {
     let tags = at(it, "tags")?;
     let kind = note_kind(tags)?;
     let day = at(it, "day")?;
-    let first = if truthy(day) { cli::md(day)? } else { "날짜 없음".to_owned() };
+    let first = if truthy(day) { md_y(s_of(day)?, year)? } else { "날짜 없음".to_owned() };
     let name = who_of(it, "created_by", "said_by", owner)?;
-    let meta = format!("{first} | {}", s_of(&name)?);
+    let mut meta = format!("{first} | {}", s_of(&name)?);
+    if let n @ Value::Int(_) = get(it, "links")? {
+        meta += &format!(" | 연결 {}", str_of(n));
+    }
+    if let Value::Str(t) = get(it, "edited_at")?
+        && let Some(d) = t.get(..10)
+    {
+        meta += &format!(" | 고침 {}", md_y(d, year)?);
+    }
     let excerpt = ex_span(it)?;
     let others = tag_spans(items(tags)?.iter().filter(|t| !is(t, &kind)))?;
     bujo_li(None, &format!("{}{others}{excerpt}", item_a(it)?), &mark(&meta), &typ(&kind), "", &Value::Null, "")
@@ -48,12 +73,28 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     }
     let has = |t: &str| tags.iter().any(|x| x == t);
     let filtered = !tags.is_empty() || q.is_some_and(|q| !q.is_empty());
+    // 정렬(기본이 아닐 때만)과 오늘은 화면이 `data` 에 실어 준다. 고른 정렬은 거르는 링크마다 따라간다
+    let sort = match get(data, "sort")? {
+        Value::Str(s) => NOTE_SORTS[1..].iter().find(|(k, _)| k == s).map(|(k, _)| *k),
+        _ => None,
+    };
+    let year = match get(data, "today")? {
+        Value::Str(d) => d.get(..4),
+        _ => None,
+    };
+    let href = |tags: &[&str], sort: Option<&str>| {
+        let h = notes_href(tags, q);
+        match sort {
+            Some(s) => format!("{h}{}sort={s}", if h.contains('?') { '&' } else { '?' }),
+            None => h,
+        }
+    };
     let chip = |t: &str, label: &str| {
         if t.is_empty() {
             return format!(
                 r#"<a class="chip{}" href="{}">{}</a>"#,
                 if tags.is_empty() { " on" } else { "" },
-                e(&notes_href(&[], q)),
+                e(&href(&[], sort)),
                 e(label)
             );
         }
@@ -62,7 +103,7 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
         } else {
             tags.iter().map(String::as_str).chain([t]).collect()
         };
-        format!(r#"<a class="chip{}" href="{}">{}</a>"#, if has(t) { " on" } else { "" }, e(&notes_href(&flip, q)), e(label))
+        format!(r#"<a class="chip{}" href="{}">{}</a>"#, if has(t) { " on" } else { "" }, e(&href(&flip, sort)), e(label))
     };
     let rest: Vec<&str> = counts.keys().copied().filter(|t| !NOTE_TYPES.contains(t)).collect();
     let mut top: Vec<&str> = rest.iter().take(NOTE_TOP_TAGS).copied().collect();
@@ -94,6 +135,28 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
         )
     };
     let hidden: String = tags.iter().map(|t| format!(r#"<input type="hidden" name="tag" value="{}">"#, e(t))).collect();
+    // 정렬 고르기. 고른 것은 기기에 남는다(edit.js 가 data-sort 를 적어 둔다). 새로 찾으면 정렬을 싣지 않아 잘 맞는 순서로 시작한다
+    let all_tags: Vec<&str> = tags.iter().map(String::as_str).collect();
+    let searching = q.is_some_and(|q| !q.is_empty());
+    let label = |i: usize| if i == 0 && searching { "관련 순" } else { NOTE_SORTS[i].1 };
+    let at_sort = NOTE_SORTS.iter().position(|(k, _)| Some(*k) == sort).unwrap_or(0);
+    let sorts: String = (0..NOTE_SORTS.len())
+        .map(|i| {
+            let key = (i > 0).then_some(NOTE_SORTS[i].0);
+            format!(
+                r#"<a class="chip{}" data-sort="{}" href="{}">{}</a>"#,
+                if i == at_sort { " on" } else { "" },
+                key.unwrap_or(""),
+                e(&href(&all_tags, key)),
+                label(i)
+            )
+        })
+        .collect();
+    // 줄을 제목만으로 줄이는 「촘촘하게」 단추는 edit.js 가 이 뒤에 붙인다(읽기만 하는 화면에는 단추를 그리지 않는다)
+    let view = format!(
+        r#"<details class="nsort"><summary class="chip">정렬: {}</summary><div class="nsorts">{sorts}</div></details>"#,
+        label(at_sort)
+    );
     let form = format!(
         r#"<form method="get" action="/notes"><input type="search" name="q" value="{}" maxlength="200" placeholder="노트 검색" aria-label="노트 검색">{hidden}</form>"#,
         e(q.unwrap_or(""))
@@ -102,18 +165,19 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     let cap = more_link(rows.len(), num(total)?, NOTES_MAX, |n| {
         let mut pairs: Vec<(&str, String)> = tags.iter().map(|t| ("tag", t.clone())).collect();
         pairs.extend(q.filter(|q| !q.is_empty()).map(|q| ("q", q.to_owned())));
+        pairs.extend(sort.map(|s| ("sort", s.to_owned())));
         pairs.push(("n", n.to_string()));
         let pairs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
         format!("/notes?{}", engram_core::py::urlencode(&pairs))
     });
     let empty = if filtered { "일치하는 노트가 없어요" } else { "노트가 아직 없어요" };
-    let li = rows.iter().map(|it| found_li(it, owner)).collect::<R<Vec<_>>>()?;
+    let li = rows.iter().map(|it| note_li(it, owner, year)).collect::<R<Vec<_>>>()?;
     let body = bare("note", &log(&li, empty));
     let dangle = dangling_fold(data)?;
     Ok(page_head("노트", str_of(total))
         + &format!(
             // 머리는 세 줄: 검색, 한 줄 쓰기, 거르는 줄(태그 한 줄 + 접힌 것은 칩). 「틀 관리」 는 노트의 틀(칸을 정해 둔 양식)을 만들고 고치는 화면
-            r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}{dangle}<a class="chip" href="/memory">기억</a><a class="chip" href="/types">틀 관리</a></div></div>{body}{cap}</div>"#,
+            r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}{dangle}{view}<a class="chip" href="/memory">기억</a><a class="chip" href="/types">틀 관리</a></div></div>{body}{cap}</div>"#,
             note_line(tag_of(tags)),
             chips.concat()
         ))
@@ -214,6 +278,7 @@ fn missing_sections(got: &Value) -> R<Vec<Value>> {
 }
 
 /// 목록 끝의 「더 보기」. 보인 수가 전체보다 적을 때만 나온다. `cap` 에 이른 뒤에는 링크 대신 좁혀 보라는 말을 낸다.
+/// 노트 목록에서는 누르면 쪽을 옮기지 않고 다음 줄만 덧붙인다(edit.js). 스크립트가 없으면 이 링크로 간다.
 fn more_link(shown: usize, total: i128, cap: usize, href: impl Fn(usize) -> String) -> String {
     if total <= shown as i128 {
         return String::new();
