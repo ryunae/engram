@@ -30,7 +30,8 @@ const SKIP: &str = r##"<a class="skip" href="#main">본문으로 건너뛰기</a
 const BRAND: &str = r#"<a class="brand" href="/"><img src="/logo.png" alt="" width="20" height="20">Engram</a>"#;
 const FIND: &str = r#"<form class="nfind" method="get" action="/search" role="search"><input type="search" name="q" maxlength="200" placeholder="검색 /" aria-label="검색"></form>"#;
 /// `/` 는 옆 메뉴의 검색 칸으로 간다. 메뉴가 접혀 있으면(넓은 화면의 좁은 메뉴) 먼저 펼친다. 폰에는 검색 칸이 없어 아무 일도 없다.
-const SLASH: &str = r#"document.addEventListener("keydown",e=>{const i=e.key==="/"&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.target.closest?.("input,textarea,select,[contenteditable]")&&document.querySelector("nav .nfind input");if(!i)return;const d=document.querySelector("nav details.navall");if(!i.offsetParent&&d&&d.offsetParent)d.open=true;if(i.offsetParent){e.preventDefault();i.focus()}});"#;
+/// `/notes` 에서는 그 화면의 「노트 검색」 칸으로 간다(노트 1-6): 지금 목록의 조건 안에서 좁히는 칸이다.
+const SLASH: &str = r#"document.addEventListener("keydown",e=>{const i=e.key==="/"&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.target.closest?.("input,textarea,select,[contenteditable]")&&document.querySelector("nav .nfind input");if(!i)return;const n=document.querySelector('main form[action="/notes"] input[name=q]');if(n?.offsetParent){e.preventDefault();return n.focus()}const d=document.querySelector("nav details.navall");if(!i.offsetParent&&d&&d.offsetParent)d.open=true;if(i.offsetParent){e.preventDefault();i.focus()}});"#;
 /// 펼친 옆 메뉴는 메뉴 바깥을 누르거나 Esc 로 접힌다. Esc 로 접으면 초점은 「더보기」로 돌아간다.
 /// 오프라인 읽기(`assets/sw.js`). 서비스 워커는 HTTPS 에서만 되고, HTTPS 는 tailscale serve 문뿐이다. 127.0.0.1·tailnet IP 쪽(http)은 등록하지 않는다.
 const OFFLINE: &str =
