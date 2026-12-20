@@ -292,15 +292,15 @@ t.textContent=c===504?SAY.api_timeout:Object.hasOwn(SAY,r.error)?SAY[r.error]:SA
 rowTitle=li=>{const s=li.children[1],x=[...s.children].map(c=>c.textContent).join(""),t=s.textContent;return t.slice(0,t.length-x.length).trim()},pnew=async f=>{const i=q(f,"[name=pname]"),v=i.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
 const ty=f.dataset.type,up=q(f,"select[name=parent]")?.value,[c,b]=await call("/edit",{op:"pnew",request_id:f.rid,pname:v,subkind:f.dataset.kind,...(ty&&{type:ty}),...(up&&{parent:+up})});hold(f,0);
 if(c===200){f.rid=null;location.href=(ty?"/write/":"/project/")+b.item.id;return}if(b.error==="source_key_reused")f.rid=null;told(f,c,b)},
-// 있는 노트 편집기(/item/<id>/edit, form.ned[data-id]). 처음 받은 값(nedWas)과 달라진 칸만 본문 고치기(iset)로 보내고, 저장되면 그 노트 화면으로 간다.
+// 있는 노트 편집기(/item/<id>/edit, form.ned[data-id]). 처음 받은 값(nedWas)과 달라진 칸만 본문 고치기(iset)로 보내고, 저장되면 그 노트 화면으로 간다(위 막대 「노트」 의 주소: 이 편집기를 연 목록의 조건 in= 이 실려 있다).
 // 그사이 다른 곳에서 바뀌었으면(version_conflict) 저장하지 않고 알린다. 쓴 글은 칸에 그대로 두고 판만 새로 맞춰, 확인한 뒤 다시 누르면 저장된다
 nedTags=f=>[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag),
 nedWas=f=>{const g=n=>dv(f.querySelector(`[name=${n}]`));return{title:g("title"),body:g("body"),day:g("day")||null,project_id:g("project_id")?+g("project_id"):null,tag_list:nedTags(f)}},
 nedNow=f=>{const g=n=>f.querySelector(`[name=${n}]`).value;return{title:g("title").trim(),body:g("body"),day:g("day")||null,project_id:g("project_id")?+g("project_id"):null,tag_list:nedTags(f)}},
 nsave=async f=>{if(f.busy)return;const id=+f.dataset.id,now=nedNow(f),ch={},t=q(f,"textarea"),s=q(f,".said");for(const k in now)if(!same(now[k],f.orig[k]))ch[k]=now[k];
-if(!now.title){s.classList.remove("note");return s.textContent="제목을 입력해 주세요"}if(!Object.keys(ch).length){ddrop(dkey(t));return void(location.href="/item/"+id)}
+if(!now.title){s.classList.remove("note");return s.textContent="제목을 입력해 주세요"}const back=q(f,".nback").getAttribute("href");if(!Object.keys(ch).length){ddrop(dkey(t));return void(location.href=back)}
 hold(f,1);const[c,b]=await call("/edit",{op:"iset",id,version:+f.dataset.version,...ch});hold(f,0);
-if(c===200){t.value=dv(t);ddrop(dkey(t));return void(location.href="/item/"+id)}
+if(c===200){t.value=dv(t);ddrop(dkey(t));return void(location.href=back)}
 if(b.error==="version_conflict"&&b.item){f.dataset.version=b.item.version;return say(f,"kept_text")}told(f,c,b)},
 note=async f=>{if(f.dataset.id&&f.classList.contains("ned"))return nsave(f);const t=q(f,"textarea,input[name=log]"),v=t.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
 const tags=[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag);
@@ -836,11 +836,13 @@ if(typeof visualViewport==="object"&&visualViewport){visualViewport.addEventList
 // 노트 한 건 화면의 왼쪽 틀(2026-12-20, 노트 1-3): /notes 와 같은 나무와 그 옆의 목록(aside.nlist)은 서버가 같이 그린다. 넓은 화면(1200px~)에서만 보인다(page.css).
 // 어느 목록인지는 주소에만 있다(노트 1-2): 목록에서 연 노트의 주소에는 그 목록의 조건이 값마다 in=이름:값 으로 실려 온다(기본 목록은 in=all). ?in= 이 없으면(찾기·본문 링크로 연 노트) 그 노트가 사는 곳의 목록이다(노트 1-4).
 // 여기서는 「목록」 단추로 목록 칸을 접고(접은 것은 기기에 남는다, nlist) 지금 노트의 줄이 칸 안에 보이게 한다. 스크립트가 없으면 접지 못할 뿐이다.
+// 제목 옆 「편집기」 링크에는 이 화면의 in= 을 실어, 편집기(노트 4-1: 같은 틀의 가운데 칸)에서도 같은 목록이 선다.
 (()=>{try{if(!document.querySelector?.("main>aside.nlist"))return;
 const shut=()=>{try{return localStorage.getItem("nlist")==="0"}catch{return false}},
 paint=()=>{document.body.classList.toggle("lshut",shut());const h=document.querySelector(".dochead");let b=document.querySelector(".nlt");
  if(h&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="nlt";b.textContent="목록";h.prepend(b)}
  if(b)b.setAttribute("aria-pressed",String(!shut()));
+ const ed=h?.querySelector(":scope>a.nedit"),ins=new URLSearchParams(location.search).getAll("in");if(ed&&ins.length)ed.setAttribute("href",ed.getAttribute("href").split("?")[0]+"?"+new URLSearchParams(ins.map(v=>["in",v])));
  const s=document.querySelector("main>aside.nlist"),c=s?.querySelector("a[aria-current]");if(c){const r=c.getBoundingClientRect(),v=s.getBoundingClientRect();if(r.top<v.top||r.bottom>v.bottom)s.scrollTop+=r.top-v.top-v.height/2}};
 document.addEventListener("click",e=>{if(!e.target?.closest?.(".nlt"))return;try{localStorage.setItem("nlist",shut()?"1":"0")}catch{}paint()});
 document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
@@ -988,7 +990,7 @@ document.addEventListener("engram:reloaded",paint);W.addEventListener("change",p
 // 단추는 여기서 단다(읽기만 하는 화면에는 단추를 그리지 않는다). 화면을 갈아 끼우면 다시 단다. 자리는 머리 줄 오른쪽이다(떠 있으면 그 높이 줄의 수·날짜를 가린다).
 // 노트의 「< 목록 이름」(aside.nlist 의 a.nall): 바로 그 목록에서 온 노트면(document.referrer 가 같은 조건의 /notes) 새로 열지 않고 뒤로 간다. 보던 스크롤과 「더 보기」 로 받은 줄이 그대로다.
 (()=>{try{const B=document.body;if(typeof document.querySelector!=="function"||!B?.classList)return;
-const inside=()=>location.pathname==="/notes"||!!document.querySelector("main>aside.nlist"),
+const inside=()=>location.pathname==="/notes"||!!document.querySelector("main>aside.nlist")&&!document.querySelector("main>form.ned"),
 paint=()=>{const t=location.pathname==="/notes"?document.querySelector("main>details.ntree"):null,on=!!t&&location.hash==="#ntree";B.classList.toggle("nt1",on);if(on)t.open=true;
  if(inside())try{sessionStorage.setItem("nstep",location.pathname+location.search+location.hash)}catch{}
  let b=document.querySelector(".nplus");const m=document.querySelector("form.note[data-line]")?.closest("main");

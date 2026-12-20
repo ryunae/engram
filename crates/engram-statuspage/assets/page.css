@@ -57,7 +57,7 @@ main details::details-content,.tabs details::details-content{transition:none!imp
 }
 a{color:var(--link)}
 nav{position:sticky;top:0;align-self:flex-start;width:var(--nav-w);height:100dvh;overflow-y:auto;flex:none;background:var(--bg-canvas);border-right:1px solid var(--line-2);padding:var(--sp-3) var(--sp-2)}
-/* 새 노트 편집기(/notes/new, form.ned)는 메뉴 없이 화면을 다 쓴다. 위 막대의 「노트」 로 돌아간다 */body:has(form.ned)>nav{display:none}
+/* 노트 편집기(form.ned)가 메뉴 없이 화면을 다 쓰는 때(좁은 화면, 「글만 보기」, 노트 틀을 못 그린 화면)의 메뉴 숨기기는 아래 「편집기를 노트 틀 안에」(노트 4-1)에 있다 */
 nav .brand{gap:var(--sp-2);font-weight:600;color:var(--text-1);margin:0 0 var(--sp-2)}
 nav .brand img{width:20px;height:20px}
 nav a{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl);margin:1px 0;padding:0 var(--sp-2);border-radius:var(--r-m);color:var(--text-2);text-decoration:none}
@@ -758,6 +758,22 @@ body:not(.lshut) main:has(>aside.nlist){grid-template-columns:calc(220px - var(-
 body:not(.lshut) main:has(>aside.nlist)>*{grid-column:3}
 body:not(.lshut) main:has(>aside.nlist)>details.ntree{grid-column:1;margin-right:calc(-1*var(--sp-6))}
 body:not(.lshut) main>aside.nlist{display:block;grid-column:2;grid-row:1/span 12;position:sticky;top:0;align-self:start;box-sizing:border-box;height:100vh;height:100dvh;overflow-y:auto;margin:calc(-1*var(--sp-5)) 0 -48px;padding:var(--sp-5) var(--sp-2) var(--sp-6);border-right:1px solid var(--line-1)}
+}
+/* 편집기를 노트 틀 안에(2026-12-20, 노트 4-1): 편집기(form.ned, /item/<id>/edit 와 /notes/new)도 노트 화면과 같은 틀에 선다. 1200px 부터 나무 | 목록 | 편집기(글 칸과 정보 칸)다.
+   편집기는 제 높이(100dvh)를 다 쓰고 위 막대가 칸 끝까지 가므로 main 의 여백과 칸 사이를 없애고, 그 여백만큼 내밀던 나무와 목록을 제자리에 둔다.
+   「글만 보기」(compose.js, body.nfocus, 기기에 남는다)는 메뉴, 나무, 목록을 접는다(정보 칸은 compose.js 가 같이 접는다). 1200px 아래는 예전처럼 편집기만 보인다.
+   메뉴(nav)는 좁은 화면과 「글만 보기」, 노트 틀을 못 그린 화면에서 숨는다(편집기가 화면을 다 쓰고 위 막대의 「노트」 로 돌아간다) */
+@media (max-width:1199px){
+body:has(form.ned)>nav{display:none}
+body main:has(>form.ned)>:is(details.ntree,aside.nlist){display:none}
+}
+@media (min-width:1200px){
+body:is(.nfocus,:not(:has(main>details.ntree))):has(form.ned)>nav{display:none}
+body main:has(>form.ned):has(>details.ntree){column-gap:0;max-width:none;padding:0}
+body:not(.lshut) main:has(>form.ned):has(>aside.nlist){grid-template-columns:220px 300px minmax(0,1fr)}
+body main:has(>form.ned):has(>details.ntree)>:is(details.ntree,aside.nlist){margin:0}
+body.nfocus main:has(>form.ned):has(>details.ntree){display:block}
+body.nfocus main:has(>form.ned):has(>details.ntree)>:is(details.ntree,aside.nlist){display:none}
 }
 /* 폰 세 단계(2026-12-20, 노트 1-7): 1200px 아래에서 노트는 나무 -> 목록 -> 노트로 들어간다. 서버는 폭을 모르니 셋을 다 그려 보내고 여기서 한 단계만 보인다.
    1 나무: /notes 주소 끝이 #ntree 다(edit.js 가 body 에 nt1 을 단다. 1분 새로 고침이 화면을 갈아 끼워도 남는다. 스크립트가 없으면 :target 으로 본다). 제목, 찾기 칸, 나무만 보인다.

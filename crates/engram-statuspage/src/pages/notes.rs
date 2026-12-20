@@ -282,10 +282,11 @@ fn shown(data: &Value) -> R<Shown<'_>> {
 ///
 /// 목록 칸(노트 1-4): 머리에 목록 이름과 수(누르면 그 목록의 `/notes`), 정렬·쓴 사람 고르기(이 노트 화면에 머문 채 `in=` 만 바뀐다),
 /// 끝에 「더 보기」(`in=n:<줄 수>`, edit.js 가 다음 줄만 덧붙인다)가 선다. `it` 은 지금 노트다(버전 관리 화면은 없다).
+/// `page` 는 이 틀이 선 화면의 주소다(`/item/<id>`, 편집기는 `/item/<id>/edit`·`/notes/new`). 정렬·쓴 사람·더 보기가 그 화면에 머문다.
 /// 나무는 이 노트가 사는 가지를 표시하고, 노트가 읽은 줄 밖에 있으면(목록이 더 길 때만) 그 줄을 목록 끝에 따로 붙인다.
 ///
 /// 좁은 화면(1200px 아래, 노트 1-7)에서는 나무가 숨고 목록 칸은 머리의 목록 이름 한 줄만 남아 「목록으로 돌아가기」 가 된다(page.css).
-pub fn note_side(data: &Value, tags: &[String], q: Option<&str>, owner: &Value, id: &str, it: Option<&Value>) -> R<String> {
+pub fn note_side(data: &Value, tags: &[String], q: Option<&str>, owner: &Value, id: &str, it: Option<&Value>, page: &str) -> R<String> {
     let Shown { sort, year, look, who, narrow, root } = shown(data)?;
     let searching = q.is_some_and(|q| !q.is_empty());
     let home = it.map(|it| note_home(it, owner)).transpose()?;
@@ -319,7 +320,7 @@ pub fn note_side(data: &Value, tags: &[String], q: Option<&str>, owner: &Value, 
         let n = n.map(|n| n.to_string());
         let mut pairs = pairs.to_vec();
         pairs.extend(n.as_deref().map(|n| ("n", n)));
-        format!("/item/{id}?{}", in_of(&pairs))
+        format!("{page}?{}", in_of(&pairs))
     };
     let (view, whose) = picks(sort, searching, who, &narrow, owner, |sort, look| to(&cond(&all_tags, q, sort, look, root), None));
     let more = more_link(n, all, NOTES_MAX, |n| to(&here, Some(n)));
@@ -899,7 +900,8 @@ pub fn note_new(tags: &[String], known: &Value, choices: &Value, today: Date) ->
 /// 있는 노트를 같은 편집기로 고친다(/item/<id>/edit, 2026-12-15). 글 칸은 본문이고 제목은 옆 칸 맨 위에 있다.
 /// 바뀐 칸만 본문 고치기(iset)로 보낸다(edit.js 의 nsave). 그사이 다른 곳에서 바뀌었으면 저장하지 않고 알린다.
 /// 옆 칸 끝에는 이 노트의 연결(`/links`, 날짜 포함)이 온다. `it` 은 본문이 통째로 든 노트여야 한다(`whole_body`).
-pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value) -> R<String> {
+/// `back` 은 저장하거나 뒤로 갈 때 돌아갈 노트 화면 주소다(이 편집기를 연 목록의 조건 `in=` 을 싣는다).
+pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value, back: &str) -> R<String> {
     let id = id_of(it, "id")?;
     let have: Vec<&str> = items(at(it, "tags")?)?.iter().map(s_of).collect::<R<_>>()?;
     let mut types: Vec<&str> = NOTE_CHIPS.to_vec();
@@ -913,7 +915,7 @@ pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value) -> R
             // 글 칸의 첫 줄바꿈은 브라우저가 버린다. 하나 더 넣어 본문 맨 앞 빈 줄을 지킨다
             format_args!("\n{}", es_or(at(it, "body")?)?)
         ),
-        back: format!("/item/{id}"),
+        back: e(back),
         title: es(it, "title")?,
         send: "저장",
         top: format!(
@@ -977,7 +979,7 @@ mod tests {
         };
         let (tags, owner) = (["메모".to_owned()], Value::str("user"));
         let rows = format!(r#", "total": 2, "items": [{}, {}]"#, row(7, "첫 <b>"), row(8, "둘째"));
-        let html = note_side(&data(tree, &rows), &tags, None, &owner, "8", None).unwrap();
+        let html = note_side(&data(tree, &rows), &tags, None, &owner, "8", None, "/item/8").unwrap();
         assert!(html.starts_with(r#"<details class="ntree" id="ntree">"#), "{html}");
         // 나무는 그 목록의 가지를 표시한다
         assert!(
@@ -1008,7 +1010,7 @@ mod tests {
         assert!(html.ends_with("</ul></aside>") && !html.contains("더 보기"), "{html}");
         // 목록을 못 읽었으면 칸에 머리만 서고, 조건이 없으면 주소도 맨 모양이다(이름은 「전체」, 줄의 링크는 in=all)
         let bare = json::loads(&format!(r#"{{"tree": {tree}}}"#)).unwrap();
-        let html = note_side(&bare, &[], None, &owner, "8", None).unwrap();
+        let html = note_side(&bare, &[], None, &owner, "8", None, "/item/8").unwrap();
         assert!(
             html.contains(r#"<a class="nall" href="/notes" title="이 목록을 노트 화면에서 열기">전체</a>"#)
                 && html.ends_with(r#"<ul class="log"></ul></aside>"#),
@@ -1016,7 +1018,7 @@ mod tests {
         );
         assert!(html.contains(r#"href="/item/8?in=sort%3Atitle">제목순</a>"#), "{html}");
         // 나무를 못 읽었으면(옛 API) 틀이 없다
-        assert_eq!(note_side(&data("null", &rows), &tags, None, &owner, "8", None).unwrap(), "");
+        assert_eq!(note_side(&data("null", &rows), &tags, None, &owner, "8", None, "/item/8").unwrap(), "");
     }
 
     /// 목록 칸(노트 1-4): 지금 노트가 사는 가지를 나무가 표시하고, 목록이 읽은 줄보다 길면 「더 보기」 가 서며,
@@ -1044,7 +1046,7 @@ mod tests {
         .unwrap();
         let (tags, owner) = (["메모".to_owned()], Value::str("user"));
         // 태그 목록에서 연 노트: 목록의 가지는 page, 노트가 사는 프로젝트는 location 이고 그 가지를 품은 영역이 펴진다
-        let html = note_side(&data("{}", 120), &tags, None, &owner, "9", Some(&it)).unwrap();
+        let html = note_side(&data("{}", 120), &tags, None, &owner, "9", Some(&it), "/item/9").unwrap();
         assert!(html.contains(r#"href="/notes?tag=%EB%A9%94%EB%AA%A8" aria-current="page">"#), "{html}");
         assert!(
             html.contains(r#"<details data-k="a20" open>"#) && html.contains(r#"href="/notes?project=7" aria-current="location">"#),
@@ -1061,15 +1063,15 @@ mod tests {
             "{html}"
         );
         // 다 읽은 목록에 없으면 그 목록의 노트가 아니다
-        let html = note_side(&data("{}", 2), &tags, None, &owner, "9", Some(&it)).unwrap();
+        let html = note_side(&data("{}", 2), &tags, None, &owner, "9", Some(&it), "/item/9").unwrap();
         assert!(!html.contains(r#"class="out""#) && !html.contains(r#"aria-current="true""#), "{html}");
         // 사는 곳의 목록으로 열었으면(주소에 in 이 없을 때 화면이 그 조건으로 읽는다) 표시는 page 하나고, 머리는 그 프로젝트 이름이다
-        let html = note_side(&data(r#"{"project": "7"}"#, 2), &[], None, &owner, "9", Some(&it)).unwrap();
+        let html = note_side(&data(r#"{"project": "7"}"#, 2), &[], None, &owner, "9", Some(&it), "/item/9").unwrap();
         assert!(html.contains(r#"href="/notes?project=7" aria-current="page">"#) && !html.contains("location"), "{html}");
         assert!(html.contains(r#"title="이 목록을 노트 화면에서 열기">가게 &lt;b&gt;<span class="c">2</span></a>"#), "{html}");
         // 그 목록이 곧 사는 곳이라는 표시(좁은 화면이 겹치는 빵부스러기를 숨긴다, 노트 1-7). 다른 목록(태그)에는 없다
         assert!(html.contains(r#"<aside class="nlist athome" "#), "{html}");
-        let html = note_side(&data("{}", 2), &tags, None, &owner, "9", Some(&it)).unwrap();
+        let html = note_side(&data("{}", 2), &tags, None, &owner, "9", Some(&it), "/item/9").unwrap();
         assert!(html.contains(r#"<aside class="nlist" "#), "{html}");
     }
 
