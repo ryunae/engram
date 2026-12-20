@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
 
 use engram_cli::args::{Arg, Ns, Parser};
 use engram_core::json::{self, Value};
@@ -1035,7 +1035,7 @@ fn mark(state: &Path, name: &str, rest: &str) {
 }
 
 /// 로그 폴더를 줄인다. 실패해도 백업 정리 결과는 그대로다.
-/// 매시 실행 기록은 14일 지나면 지우고, launchd 가 받는 서비스 로그와 스크립트가 붙여 쓰는 `.log`(감시·내보내기 등)는 8MB 를 넘으면 `.1` 하나로 넘기고 비운다.
+/// 매시 실행 기록은 14일 지나면 지우고, launchd 가 받는 서비스 로그와 스크립트가 붙여 쓰는 `.log`(감시·내보내기 등)는 8MB 를 넘으면 `.1` 하나로 넘기고 비운다(`roll`).
 /// 읽는 쪽이 있는 로그는 건드리지 않는다: engram-dump.log(정상 확인 a 가 START 를 본다), restore-drill.log(상태 화면이 마지막 통과를 본다).
 fn tidy_logs(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else { return };
@@ -1049,11 +1049,57 @@ fn tidy_logs(dir: &Path) {
         if name.starts_with("prune-") && name.ends_with(".log") && old {
             let _ = fs::remove_file(&path);
         } else if rolls(&name) && meta.len() > LOG_TOP {
-            // launchd 가 붙여 쓰기로 연 파일이라 비워도 다음 줄이 맨 앞부터 이어진다
-            if fs::copy(&path, dir.join(format!("{name}.1"))).is_ok() {
-                let _ = File::options().write(true).open(&path).and_then(|f| f.set_len(0));
+            roll(&path);
+        }
+    }
+}
+
+/// `.1` 하나로 넘기고 비운다. 쓰는 쪽(launchd, 스크립트, pgroonga)이 붙여 쓰기로 연 파일이라 비워도 다음 줄이 맨 앞부터 이어진다.
+fn roll(path: &Path) {
+    let mut to = path.as_os_str().to_owned();
+    to.push(".1");
+    if fs::copy(path, &to).is_ok() {
+        let _ = File::options().write(true).open(path).and_then(|f| f.set_len(0));
+    }
+}
+
+/// Postgres 데이터 폴더의 pgroonga 로그 자리. 설정의 `pg_bin`·`port` 로 psql 에 묻는다(로컬 소켓, engram-dump.sh 와 같은 접속).
+/// 이름은 `pgroonga.log_path` 를 postgresql.conf 에 적었으면 그 값, 아니면 기본값 `pgroonga.log` 다.
+fn pgroonga_log(config: &str) -> Result<PathBuf, String> {
+    let raw = engram_core::pyos::load_config(config).map_err(|e| e.to_string())?;
+    let db = |k: &str| match raw.get("db").and_then(|d| d.get(k)) {
+        Some(toml::Value::String(s)) => Some(s.clone()),
+        Some(toml::Value::Integer(n)) => Some(n.to_string()),
+        _ => None,
+    };
+    let psql = engram_core::expand(&db("pg_bin").ok_or("설정에 db.pg_bin 이 없음")?).join("psql");
+    let mut cmd = Command::new(&psql);
+    cmd.args(["-X", "-At", "-d", "postgres", "-c", "show data_directory"])
+        .args(["-c", "select coalesce(nullif(current_setting('pgroonga.log_path', true), ''), 'pgroonga.log')"])
+        .env("PGCONNECT_TIMEOUT", "3")
+        .stdin(Stdio::null());
+    if let Some(port) = db("port") {
+        cmd.env("PGPORT", port);
+    }
+    let o = cmd.output().map_err(|e| format!("{}: {e}", psql.display()))?;
+    let text = String::from_utf8_lossy(&o.stdout);
+    match (o.status.success(), text.lines().collect::<Vec<_>>().as_slice()) {
+        (true, [data, log]) if !data.is_empty() => Ok(Path::new(data).join(log)),
+        _ => Err(format!("psql 답을 못 읽음: {}", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""))),
+    }
+}
+
+/// pgroonga 로그도 같은 규칙(8MB 넘으면 `.1` 하나)으로 넘긴다. Postgres 설정과 재시작은 건드리지 않는다.
+/// pgroonga 는 접속마다 이 파일을 붙여 쓰기(`fopen "a"`)로 열어 끝까지 쥔다(groonga `lib/logger.c`). 이름을 바꾸면 옛 파일에 계속 쓰므로 복사하고 비운다.
+/// 복사와 비우기 사이에 찍힌 줄은 사라질 수 있다(다른 로그도 같다). 못 찾으면 표준 오류에 한 줄만 남긴다.
+fn tidy_pgroonga(config: &str) {
+    match pgroonga_log(config) {
+        Ok(log) => {
+            if fs::symlink_metadata(&log).is_ok_and(|m| m.is_file() && m.len() > LOG_TOP) {
+                roll(&log);
             }
         }
+        Err(e) => engram_ops::err(&format!("engram-prune: pgroonga 로그 자리를 못 찾음: {e}")),
     }
 }
 
@@ -1095,6 +1141,9 @@ fn local_main(a: &Ns) -> Result<i32, PyErr> {
     let got = run.body(&mut lock);
     if a.on("apply") {
         tidy_logs(&run.log_dir);
+        if let Some(config) = a.str("config").filter(|c| !c.is_empty()) {
+            tidy_pgroonga(config);
+        }
     }
     let handled = match got {
         Ok(rc) => return Ok(rc),
@@ -1126,6 +1175,7 @@ fn parser() -> Parser {
             Arg::opt("--state-dir").default(under("engram/state")),
             Arg::opt("--dump-log").default(under("engram/logs/engram-dump.log")),
             Arg::opt("--log-dir").default(under("engram/logs")),
+            Arg::opt("--config").help("engram.toml. 주면 --apply 때 그 Postgres 데이터 폴더의 pgroonga 로그도 8MB 를 넘으면 .1 로 넘김"),
         ],
         sub: None,
     }
@@ -1141,7 +1191,7 @@ fn main() -> ExitCode {
         return ExitCode::from(drive_main(&a) as u8);
     }
     if a.str("today").is_some_and(|t| !t.is_empty()) {
-        return ExitCode::from(engram_ops::halt(engram_cli::args::Halt::Usage("usage: engram-prune [-h] [--apply] [--drive DRIVE] [--today TODAY] [--backups-dir BACKUPS_DIR] [--state-dir STATE_DIR] [--dump-log DUMP_LOG] [--log-dir LOG_DIR]\nengram-prune: error: --today 는 --drive 와 함께만".to_string())) as u8);
+        return ExitCode::from(engram_ops::halt(engram_cli::args::Halt::Usage("usage: engram-prune [-h] [--apply] [--drive DRIVE] [--today TODAY] [--backups-dir BACKUPS_DIR] [--state-dir STATE_DIR] [--dump-log DUMP_LOG] [--log-dir LOG_DIR] [--config CONFIG]\nengram-prune: error: --today 는 --drive 와 함께만".to_string())) as u8);
     }
     match local_main(&a) {
         Ok(rc) => ExitCode::from(rc as u8),

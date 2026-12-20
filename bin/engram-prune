@@ -9,4 +9,7 @@ if [ ! -x "$TOOL" ]; then
   echo "실행 파일이 없습니다: $TOOL (릴리스를 ~/engram/current 에 먼저 배포하세요)" >&2
   exit 1
 fi
+# 설정이 있으면 넘긴다. 실행 파일이 그 Postgres 에 데이터 폴더를 물어 pgroonga 로그도 다른 로그처럼 넘긴다(8MB 넘으면 .1 하나).
+# 손으로 실행 파일을 바로 부르면 --config 를 줄 때만 그렇게 한다.
+[ -f "$ROOT/config/engram.toml" ] && set -- --config "$ROOT/config/engram.toml" "$@"
 exec "$TOOL" "$@"
