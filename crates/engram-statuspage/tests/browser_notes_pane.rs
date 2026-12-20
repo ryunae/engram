@@ -1,5 +1,6 @@
 //! 노트 목록 미리 읽기(2026-12-15, 노트 1-5 에서 1800px -> 1440px). 1440px 이상의 /notes 는 왼쪽 목록 옆 칸에 고른 노트를 펼쳐 읽는다.
 //! 2560px 와 1440px 에서는 누르면 쪽을 옮기지 않고 옆 칸이 바뀌고, 두 번 누르거나 「한 장으로」 로 한 장 화면에 간다. ⌘\ 로 끄면 예전처럼 쪽을 옮긴다.
+//! 골라서 읽은 노트는 연 기록(`/seen`)을 그 노트의 주소로 남겨 「최근」 에 쌓인다. 화면이 뜰 때 저절로 펼쳐진 첫 노트는 남기지 않는다.
 //! 1280px 와 390px 폰은 옆 칸이 없고 예전 한 칸 그대로다(누르면 바로 열린다). 네 폭 모두 가로 넘침이 없다.
 
 mod common;
@@ -32,8 +33,13 @@ fn notes_list_opens_the_picked_note_beside_it_on_very_wide_screens() {
     let mut b = common::browser();
     for (width, phone) in [(2560, false), (1440, false), (1280, false), (390, true)] {
         let view = if phone { View::new(width, 844).phone() } else { View::new(width, 900) };
+        let seen = std::cell::RefCell::new(Vec::new());
         let mut p = b.page(view, |r: &Req| match r.pathname() {
             "/notes" | "/item/42" | "/item/44" => Answer::html(&w.body(r.pathname()), ""),
+            "/seen" => {
+                seen.borrow_mut().push(r.param("p").unwrap_or("").to_owned());
+                Answer::text(204, "")
+            }
             _ => Answer::Abort,
         });
         p.goto("http://engram.test/notes");
@@ -78,6 +84,9 @@ fn notes_list_opens_the_picked_note_beside_it_on_very_wide_screens() {
                 "쪽은 그대로, 옆 칸만 바뀜",
             );
             a.eq(p.eval("[...document.querySelectorAll('.npane input')].every(i => i.disabled)"), json!(true), "읽기만");
+            // 골라 읽은 노트는 그 주소로 연 기록이 남는다(「최근」). 저절로 펼쳐진 첫 노트(42)는 안 남는다
+            p.until("고른 노트의 연 기록", |_| seen.borrow().iter().any(|x| x == "%2Fitem%2F44"));
+            a.eq(seen.borrow().clone(), vec!["%2Fnotes".to_owned(), "%2Fitem%2F44".to_owned()], "연 기록은 화면과 고른 노트만");
             // 목록을 새로 받았는데 펼친 노트가 목록에 없으면 옆 칸을 비운다
             p.eval("document.querySelector('main ul.log a[href=\"/item/44?in=all\"]').closest('li').remove(); document.dispatchEvent(new Event('engram:reloaded'))");
             let got = p.eval(SEEN);

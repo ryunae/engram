@@ -115,9 +115,19 @@ pub fn excerpt(text: &str, term: &str) -> String {
     // 콜아웃 머리 줄(> [!summary] …)은 글마다 같아 미리보기가 안 된다. 다른 줄이 있으면 건너뛴다
     let head = |l: &String| l.starts_with('>') && l.trim_start_matches(['>', ' ', '\t']).starts_with("[!");
     let lines = if lines.iter().all(head) { lines } else { lines.into_iter().filter(|l| !head(l)).collect() };
-    // 노트 첫 줄 「# 제목」은 제목과 같으므로(core.title_line) 찾는 말이 없으면 다음 줄을 미리보기로 쓴다
-    let titled = lines.len() > 1 && (lines[0].starts_with("# ") || lines[0].starts_with("#\t"));
-    let lines = if titled && (term.is_empty() || first_match(&lines, &term).is_none()) { lines[1..].to_vec() } else { lines };
+    // 찾는 말이 없거나 어느 줄에도 없으면 글의 첫 줄을 보인다. 그때 노트 첫 줄 「# 제목」은 제목과 같아(core.title_line) 건너뛰고,
+    // 그 밖의 제목 줄(「## 내용」, 「## 재료」)도 노트마다 같은 말이라 글 줄이 하나라도 있으면 건너뛴다
+    let lines = if !term.is_empty() && first_match(&lines, &term).is_some() {
+        lines
+    } else {
+        let titled = lines.len() > 1 && (lines[0].starts_with("# ") || lines[0].starts_with("#\t"));
+        let rest = if titled { lines[1..].to_vec() } else { lines };
+        let heading = |l: &String| {
+            let text = l.trim_start_matches('#');
+            (1..=6).contains(&(l.len() - text.len())) && text.starts_with([' ', '\t'])
+        };
+        if rest.iter().all(heading) { rest } else { rest.into_iter().filter(|l| !heading(l)).collect() }
+    };
     let Some(hit) = first_match(&lines, &term) else {
         return lines.first().map_or(String::new(), |l| slice(l, 0, width as usize));
     };
@@ -205,6 +215,11 @@ mod tests {
         assert_eq!(excerpt("# 제목\n둘째 줄", "없는 말"), "둘째 줄");
         assert_eq!(excerpt("# 제목\n둘째 줄", "제목"), "# 제목");
         assert_eq!(excerpt("# 제목만", ""), "# 제목만");
+        assert_eq!(excerpt("# 닭도리탕\n\n## 재료\n\n- 닭 1kg\n## 만드는 법", ""), "- 닭 1kg");
+        assert_eq!(excerpt("## 내용\n### 속 제목\n첫 글 줄", "없는 말"), "첫 글 줄");
+        assert_eq!(excerpt("## 내용\n첫 글 줄", "내용"), "## 내용", "찾는 말이 제목 줄에 있으면 그 줄이다");
+        assert_eq!(excerpt("## 제목뿐\n### 또 제목", ""), "## 제목뿐");
+        assert_eq!(excerpt("#태그 로 시작하는 글\n둘째", ""), "#태그 로 시작하는 글");
         assert_eq!(excerpt("# 제목\n> [!summary] 요약\n> 안쪽 첫 줄\n> 둘째", ""), "> 안쪽 첫 줄");
         assert_eq!(excerpt("> [!note]- 접힘\n> > [!tip]\n> > 속 내용", "없는 말"), "> > 속 내용");
         assert_eq!(excerpt("> [!summary] 요약\n본문에 표적", "표적"), "본문에 표적");

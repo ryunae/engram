@@ -533,7 +533,7 @@ const nsync=f=>{const v=f.querySelector("textarea").value,hs=nheads(v),toc=f.que
 let nst=0;
 const nsaved=f=>{clearTimeout(nst);const s=f.querySelector(".nstate");s.textContent="쓰는 중";
  nst=setTimeout(()=>{let d=null;try{d=JSON.parse(localStorage.getItem("engram:draft:note:"+location.pathname))}catch{}
-  const t=new Date(d?.at);s.textContent=d?`임시 저장 ${z(t.getHours())}:${z(t.getMinutes())}`:f.querySelector("textarea").value.trim()?"임시 저장 안 됨":""},700)};
+  const t=new Date(d?.at),ta=f.querySelector("textarea");s.textContent=d?`임시 저장 ${z(t.getHours())}:${z(t.getMinutes())}`:ta.value.trim()&&ta.value!==ta.seed?"임시 저장 안 됨":""},700)};
 const nopen=f=>narrow()?f.classList.contains("sheet"):!f.classList.contains("shut");
 const ninfo=(f,on=!nopen(f))=>{if(narrow())f.classList.toggle("sheet",on);else{f.classList.toggle("shut",!on);try{localStorage.setItem(NSIDE,on?"1":"0")}catch{}}
  f.querySelector(".ninfo").setAttribute("aria-expanded",String(nopen(f)))};
@@ -572,6 +572,7 @@ const clip=()=>{const p=new URLSearchParams(location.hash.slice(1));if(!["title"
  const sp=document.createElement("button");sp.type="button";sp.className="nsp";sp.textContent="나란히";sp.setAttribute("aria-label","글과 미리보기 나란히");f.querySelector(".ninfo").before(sp);
  nsplit(f);WIDE.addEventListener?.("change",()=>nsplit(f));f.addEventListener("submit",()=>setTimeout(()=>{f.classList.remove("split");nsplit(f)}));
  // 담은 글은 쓰던 글 뒤에 잇고, input 으로 알려 기기 보관(edit.js)과 위 막대 제목이 따라오게 한다(# 을 지운 뒤 새로고침해도 남는다)
- const c=f.dataset.id?"":clip();if(c){const was=ta.value.replace(/\s+$/,"");ta.value=was?was+"\n\n"+c:c;ta.dispatchEvent(new Event("input",{bubbles:true}))}
+ // 제목만 온 것(빠른 열기 Shift+Enter 의 #title=)은 직접 쓴 글이 아니다. 그대로 나가면 쓰던 글로 남지 않게 채운 글을 적어 둔다(ta.seed, edit.js 의 dsync 가 본다)
+ const bare=/^#title=[^&]*$/.test(location.hash),c=f.dataset.id?"":clip();if(c){const was=ta.value.replace(/\s+$/,"");ta.value=was?was+"\n\n"+c:c;if(bare&&!was)ta.seed=ta.value;ta.dispatchEvent(new Event("input",{bubbles:true}))}
 if(!coarse()){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}})();
 })();

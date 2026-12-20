@@ -189,6 +189,7 @@ if(left)osoon();else osoon.n=-1},
 // 쓰던 글 기기 보관(2026-11-24). 아이패드 웹 앱이 화면을 버리거나 연결이 끊겨도 쓰던 글이 남게, 고치는 칸(form.iedit·pedit 의 글 칸)과
 // 새 노트·작업일지 칸에 쓰는 글을 이 기기의 localStorage 에만 둔다(서버로 보내지 않는다). 그림은 올린 주소만 본문에 있어 글만 남는다.
 // 쓰는 동안은 잠깐 쉬었다가 적고, 화면이 가려지거나 떠날 때는 바로 적는다. 저장되거나 취소하면 지운다. 14일 넘은 것과 40개를 넘는 옛것은 치운다.
+// 화면이 미리 채운 글 그대로면(x.seed: 빠른 열기 Shift+Enter 가 채운 제목, compose.js) 쓴 것이 없으니 남기지 않는다.
 // 다시 열었을 때 남은 글이 저장된 글과 다르면 칸에 바로 넣지 않고 「이어 쓰기 / 버리기」를 묻는다(앞이 저장된 글과 같으면 끝 40자를, 아니면 앞 40자를 보여 준다). 쓰기 시작할 때의 글과 지금 저장된 글이 다르면
 // (그사이 다른 곳에서 바뀜) 그렇다고 알린다. 새 노트·작업일지 칸은 저장된 글이 없으니 바로 넣는다. localStorage 가 없으면(가짜 DOM 시험) 아무 일도 안 한다
 DK="engram:draft:",DWAIT=400,DDAYS=14,DMAX=40,DLEN=200000,DNAME={title:"제목",pname:"이름",body:"본문",summary:"요약",memo:"메모",tag_list:"태그"},
@@ -202,7 +203,7 @@ ddrop=k=>{if(!k)return;clearTimeout(dts.get(k)?.t);dts.delete(k);try{store().rem
 dsweep=most=>{const s=store(),rows=[];try{for(let i=0;i<s.length;i++){const k=s.key(i);if(k?.startsWith(DK))rows.push([k,dget(k)?.at??0])}
 rows.sort((a,b)=>b[1]-a[1]).forEach(([k,at],i)=>{if(i>=most||Date.now()-at>DDAYS*864e5)s.removeItem(k)})}catch{}},
 dput=(k,d)=>{const s=store(),t=JSON.stringify(d);if(d.v.length>DLEN)return;try{s.setItem(k,t)}catch{dsweep(DMAX>>1);try{s.setItem(k,t)}catch{}}},
-dsync=x=>{const k=dkey(x);if(!k)return;const base=dv(x);if(!x.value.trim()||x.value.trim()===base.trim())return ddrop(k);
+dsync=x=>{const k=dkey(x);if(!k)return;const base=dv(x);if(!x.value.trim()||x.value.trim()===base.trim()||x.value===x.seed)return ddrop(k);
 clearTimeout(dts.get(k)?.t);dts.delete(k);dput(k,{v:x.value,base,at:Date.now(),...(x.wait&&{q:1})})},
 dlater=x=>{const k=dkey(x);if(!k)return;clearTimeout(dts.get(k)?.t);dts.set(k,{x,t:setTimeout(()=>dsync(x),DWAIT)})},
 dflush=()=>{for(const{x}of[...dts.values()])dsync(x)},
@@ -909,6 +910,7 @@ document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Bac
 document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);ROOMY.addEventListener("change",paint);paint()}catch{}})();
 // 노트 목록 미리 읽기(2026-12-15, 노트 1-5 에서 1800px -> 1440px): 넓은 화면(1440px 이상)의 /notes 에서 노트를 누르면 쪽을 옮기지 않고 목록 옆 칸(aside.npane)에 그 노트를 펼쳐 읽는다.
 // 읽기만 한다(노트 화면을 받아 그린 본문만 옮긴다). 두 번 누르거나 칸의 「한 장으로」 로 한 장 화면에 간다. 「미리 읽기」 단추나 ⌘\ 로 끄면 예전처럼 누를 때 쪽을 옮기고, 끈 것은 기기에 남는다(npane).
+// 골라서(누르거나 j, k 로) 읽은 노트는 연 기록을 남겨 「최근」 에 쌓인다(engram:opened 에 그 노트의 주소를 싣는다). 화면이 뜰 때 저절로 뜨는 첫 노트는 고른 것이 아니라 남기지 않는다.
 (()=>{try{if(location.pathname!=="/notes"||typeof matchMedia!=="function"||typeof DOMParser!=="function")return;
 const W=matchMedia("(min-width:1440px)"),off=()=>{try{return localStorage.getItem("npane")==="0"}catch{return false}},on=()=>W.matches&&!off(),
 el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x},
@@ -916,14 +918,15 @@ idOf=a=>(/^\/item\/(\d{1,18})(?:\?|$)/.exec(a?.getAttribute("href")||"")||[])[1]
 let pane=null,cur=null,seq=0;
 const hrefOf=id=>[...document.querySelectorAll("main ul.log a")].find(a=>idOf(a)===id)?.getAttribute("href")||"/item/"+id,
 mark=()=>{for(const a of document.querySelectorAll("main ul.log a"))if(cur&&idOf(a)===cur)a.setAttribute("aria-current","true");else a.removeAttribute("aria-current")},
-show=async id=>{cur=id;mark();const n=++seq;pane.setAttribute("aria-busy","true");let doc=null;
+show=async(id,picked)=>{cur=id;mark();const n=++seq;pane.setAttribute("aria-busy","true");let doc=null;
  try{const r=await fetch("/item/"+id,{headers:{Accept:"text/html"}});if(r.ok)doc=new DOMParser().parseFromString(await r.text(),"text/html")}catch{}
  if(n!==seq||!pane)return;pane.removeAttribute("aria-busy");
  const h=el("div","nph"),full=el("a","npfull","한 장으로"),md=el("div","md"),src=doc?.querySelector(".sheet.doc .md");
  full.href=hrefOf(id);full.title="한 장 화면으로 열기";h.append(el("h2",null,doc?.querySelector(".dochead h1")?.textContent||"열지 못했어요"),full);
  if(src&&!src.matches(".empty"))md.append(...document.importNode(src,true).childNodes);else md.append(el("p","m",doc?"본문이 없어요":"잠시 뒤 다시 눌러 주세요"));
  for(const i of md.querySelectorAll("input,button,select,textarea"))i.disabled=true;
- pane.replaceChildren(h,md,...(doc?.querySelector("p.turn")?[el("p","m","긴 글이에요. 한 장 화면에서 이어 읽어요")]:[]));pane.scrollTop=0},
+ pane.replaceChildren(h,md,...(doc?.querySelector("p.turn")?[el("p","m","긴 글이에요. 한 장 화면에서 이어 읽어요")]:[]));pane.scrollTop=0;
+ if(picked&&src&&typeof CustomEvent==="function")document.dispatchEvent(new CustomEvent("engram:opened",{detail:"/item/"+id}))},
 paint=()=>{const use=on(),h=document.querySelector("main .head");document.body.classList.toggle("np",use);let b=document.querySelector(".npt");
  if(h&&!b){b=el("button","npt","미리 읽기");b.setAttribute("type","button");h.append(b)}if(b)b.setAttribute("aria-pressed",String(!off()));
  if(!use){pane?.remove();pane=null;cur=null;return mark()}
@@ -932,7 +935,7 @@ paint=()=>{const use=on(),h=document.querySelector("main .head");document.body.c
  if(cur){if(as.some(a=>idOf(a)===cur))return mark();cur=null;seq++;pane.removeAttribute("aria-busy");return blank()}if(as[0])show(idOf(as[0]));else blank()},
 flip=()=>{try{localStorage.setItem("npane",off()?"1":"0")}catch{}paint()};
 document.addEventListener("click",e=>{if(e.target?.closest?.(".npt"))return flip();if(!on()||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
- const a=e.target?.closest?.("main ul.log a"),id=idOf(a);if(!id)return;e.preventDefault();if(e.detail>1)location.href=a.href;else show(id)});
+ const a=e.target?.closest?.("main ul.log a"),id=idOf(a);if(!id)return;e.preventDefault();if(e.detail>1)location.href=a.href;else show(id,true)});
 document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing){e.preventDefault();flip()}});
 document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);paint()}catch{}})();
 // 노트 목록 정렬·촘촘한 줄(2026-12-20): 고른 정렬(nsort)과 촘촘한 줄(ndense)은 이 기기에 남는다. 정렬 없이 /notes 를 열면 남겨 둔 정렬로 다시 연다(찾는 중에는 잘 맞는 순서 그대로 둔다).
@@ -982,16 +985,21 @@ document.addEventListener("engram:reloaded",paint);W.addEventListener("change",p
 // 나무 단계는 /notes 주소 끝의 #ntree 다. 목록 위 「< 목록 이름」(a.nup)이 그리로 가고, 나무의 가지를 누르면 그 목록이 열린다. 1분 새로 고침이 화면을 갈아 끼워도 남게 body 에 nt1 을 단다.
 // 아래 탭 「노트」: 다른 화면에 있다가 누르면 이 탭에서 마지막에 보던 단계(nstep)로 돌아가고, 노트 안에서 누르면 나무로 간다. 보던 것이 없으면 나무다.
 // [+](button.nplus): 접혀 있는 한 줄 남기기 칸(form.note[data-line])을 위에서 내려오는 칸으로 연다(body.npl). 그 칸에 「편집기」 도 있다. [+] 를 다시 누르거나 칸 밖을 누르거나 Esc 로 닫는다.
-// 단추는 여기서 단다(읽기만 하는 화면에는 단추를 그리지 않는다). 화면을 갈아 끼우면 다시 단다.
+// 단추는 여기서 단다(읽기만 하는 화면에는 단추를 그리지 않는다). 화면을 갈아 끼우면 다시 단다. 자리는 머리 줄 오른쪽이다(떠 있으면 그 높이 줄의 수·날짜를 가린다).
+// 노트의 「< 목록 이름」(aside.nlist 의 a.nall): 바로 그 목록에서 온 노트면(document.referrer 가 같은 조건의 /notes) 새로 열지 않고 뒤로 간다. 보던 스크롤과 「더 보기」 로 받은 줄이 그대로다.
 (()=>{try{const B=document.body;if(typeof document.querySelector!=="function"||!B?.classList)return;
 const inside=()=>location.pathname==="/notes"||!!document.querySelector("main>aside.nlist"),
 paint=()=>{const t=location.pathname==="/notes"?document.querySelector("main>details.ntree"):null,on=!!t&&location.hash==="#ntree";B.classList.toggle("nt1",on);if(on)t.open=true;
  if(inside())try{sessionStorage.setItem("nstep",location.pathname+location.search+location.hash)}catch{}
  let b=document.querySelector(".nplus");const m=document.querySelector("form.note[data-line]")?.closest("main");
- if(m&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="nplus";b.setAttribute("aria-label","새 노트");b.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>';m.append(b)}
+ if(m&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="nplus";b.setAttribute("aria-label","새 노트");b.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>';(m.querySelector(":scope>.nup")||m.querySelector(":scope>.head")||m.firstElementChild).before(b)}
  b?.setAttribute("aria-expanded",String(B.classList.contains("npl")))},
 plus=on=>{B.classList.toggle("npl",on);paint();if(on)document.querySelector("form.note[data-line] textarea")?.focus()};
 document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;if(t.closest(".nplus"))return plus(!B.classList.contains("npl"));
+ const up=t.closest("main>aside.nlist a.nall");
+ if(up&&!e.defaultPrevented&&!e.button&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&history.length>1&&typeof matchMedia==="function"&&matchMedia("(max-width:1199px)").matches){
+  const key=u=>u.origin+u.pathname+"?"+[...u.searchParams].filter(p=>p[0]!=="n").map(p=>p.join("=")).sort().join("&");let from="";try{from=key(new URL(document.referrer))}catch{}
+  if(from===key(new URL(up.href))){e.preventDefault();return history.back()}}
  if(B.classList.contains("npl")&&(t===B||t===document.documentElement||t.closest("main,nav"))&&!t.closest("form.note[data-line]"))plus(false);
  if(!t.closest('.tabs>a[href="/notes"]')||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
  let to=null;if(!inside())try{to=sessionStorage.getItem("nstep")}catch{}
