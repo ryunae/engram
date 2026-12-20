@@ -1105,12 +1105,138 @@ fn events_page(c: &Ctx<'_>) -> R<Out> {
     page("일정", pages::calendar_page(at(&got, "grid")?, at(&got, "ahead")?, &cal)?)
 }
 
+/// `/notes` 주소의 조건을 읽은 것. 노트 한 장 화면도 주소의 `in=이름:값` 을 같은 모양으로 풀어(`in_qs`) 이것으로 읽는다(노트 1-3).
+struct NoteCond<'a> {
+    tags: Vec<String>,
+    q: Option<&'a str>,
+    /// 정렬(`sort`). 기본(맨 앞)과 모르는 값은 싣지 않는다
+    sort: Option<&'a str>,
+    /// 쓴 사람(`who`)과 거르기. 화면에 넘겨 링크마다 들고 가게 한다
+    look: Vec<(&'a str, &'a str)>,
+    /// 「이 가지만 보기」: 영역 id 나 `tags`·`types`
+    root: Option<&'a str>,
+    /// `/items` 에 보낼 조건(줄 수 `limit`·`offset` 은 `note_rows` 가 붙인다)
+    want: Vec<(&'a str, &'a str)>,
+    /// 나무 재료의 주소. 가지별 수는 쓴 사람만 따르고 다른 거르기는 따르지 않는다
+    tree: String,
+}
+
+fn note_cond<'a>(qs: &'a Qs, owner: &'a Value, day: &str) -> R<NoteCond<'a>> {
+    let tags: Vec<&str> = qs.get("tag").map_or(Vec::new(), |t| t.iter().map(String::as_str).filter(|t| !t.is_empty()).collect());
+    let q = Some(strip(first(qs, "q").unwrap_or(""))).filter(|q| !q.is_empty());
+    let mut want = vec![("kind", "note")];
+    want.extend(tags.iter().map(|t| ("tag", *t)));
+    want.extend(q.map(|q| ("q", q)));
+    let sort = first(qs, "sort").filter(|s| pages::NOTE_SORTS[1..].iter().any(|(k, _)| k == s));
+    want.extend(sort.map(|s| ("sort", s)));
+    // 쓴 사람(`who`, 2026-12-20 결정: 봇이 쓴 노트는 기본 목록에서 뺀다). 기본은 내 글(남긴 이름표가 소유자),
+    // `bot` 은 그 밖 전부, `all` 은 거르지 않는다. 소유자 이름표를 모르면 가를 수 없어 거르지 않는다
+    let me = Some(owner).filter(|o| truthy(o)).map(s_of).transpose()?;
+    let who = first(qs, "who").filter(|w| me.is_some() && pages::NOTE_WHO[1..].iter().any(|(k, _)| k == w));
+    match (me, who) {
+        (Some(me), None) => want.push(("by", me)),
+        (Some(me), Some("bot")) => want.push(("not_by", me)),
+        _ => {}
+    }
+    // 거르기: 영역·프로젝트(id), 틀(이름), 기간. 모양이 틀린 값은 버리고, 뒤집힌 기간은 바꿔 읽는다
+    let id = |k| first(qs, k).filter(|v| !v.is_empty() && v.len() <= 18 && v.bytes().all(|b| b.is_ascii_digit()));
+    let on = |k| first(qs, k).filter(|v| parse_day(v).is_some());
+    let typ = first(qs, "type").map(strip).filter(|t| !t.is_empty() && chars(t) <= 64);
+    let (from, to) = match (on("from"), on("to")) {
+        (Some(f), Some(t)) if f > t => (Some(t), Some(f)),
+        both => both,
+    };
+    let narrow = [("area", id("area")), ("project", id("project")), ("type", typ), ("from", from), ("to", to)];
+    let narrow: Vec<(&str, &str)> = narrow.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
+    want.extend(narrow.iter().copied());
+    let look = who.map(|w| ("who", w)).into_iter().chain(narrow).collect();
+    let mut tree = format!("/note_tree?day={day}");
+    if let Some(w) = if me.is_none() { Some("all") } else { who } {
+        tree += &format!("&who={w}");
+    }
+    let root = first(qs, "root").filter(|r| matches!(*r, "tags" | "types")).or_else(|| id("root"));
+    Ok(NoteCond { tags: tags.into_iter().map(str::to_owned).collect(), q, sort, look, root, want, tree })
+}
+
+impl NoteCond<'_> {
+    /// 화면이 볼 것을 목록 답에 적는다: 올해가 아닌 날짜에 연도를 붙이게 오늘, 표시할 정렬·거르기·「이 가지만」.
+    fn note(&self, data: &mut Value, day: &str) {
+        if let Value::Dict(base) = data {
+            base.insert("today".to_owned(), Value::str(day));
+            base.extend(self.root.map(|r| ("root".to_owned(), Value::str(r))));
+            base.extend(self.sort.map(|s| ("sort".to_owned(), Value::str(s))));
+            base.insert("look".to_owned(), Value::Dict(self.look.iter().map(|(k, v)| ((*k).to_owned(), Value::str(*v))).collect()));
+        }
+    }
+}
+
+/// 노트 목록을 `asked` 줄까지 읽는다. API 는 한 번에 NOTES_CHUNK 개까지만 주므로, 더 보려면 offset 으로 이어 받아 한 목록으로 합친다.
+fn note_rows(get: Get<'_>, want: &[(&str, &str)], asked: usize) -> R<Value> {
+    let mut data = Value::Null;
+    let mut got = 0;
+    while got < asked {
+        let ask = pages::NOTES_CHUNK.min(asked - got);
+        let (limit, offset) = (ask.to_string(), got.to_string());
+        let mut pairs = want.to_vec();
+        pairs.push(("limit", &limit));
+        if got > 0 {
+            pairs.push(("offset", &offset));
+        }
+        let mut part = get(&format!("/items?{}", urlencode(&pairs)))?;
+        let rows = match at(&part, "items")? {
+            Value::List(l) => l.len(),
+            _ => return Err(crash("TypeError")),
+        };
+        if got == 0 {
+            data = part;
+        } else if let (Value::Dict(base), Value::Dict(next)) = (&mut data, &mut part)
+            && let (Some(Value::List(all)), Some(Value::List(more))) = (base.get_mut("items"), next.shift_remove("items"))
+        {
+            all.extend(more);
+        }
+        got += rows;
+        if rows < ask {
+            break;
+        }
+    }
+    Ok(data)
+}
+
+/// 주소의 `in=이름:값` 들을 `/notes` 주소 모양으로 푼다(`/item/7?in=tag:메모&in=who:bot` 은 `/notes?tag=메모&who=bot`).
+fn in_qs(qs: &Qs) -> Qs {
+    let mut out = Qs::new();
+    for (k, v) in qs.get("in").into_iter().flatten().filter_map(|x| x.split_once(':')) {
+        out.entry(k.to_owned()).or_default().push(v.to_owned());
+    }
+    out
+}
+
+/// 노트 한 장 화면의 왼쪽 틀(2026-12-20, 노트 1-3): `/notes` 와 같은 나무와, 이 노트를 연 목록(주소의 `in=` 조건, 없으면 기본 목록)의 앞 `PAGE_ROWS` 줄.
+/// 화면이 원래 읽을 것(`jobs`)과 같이 읽어, 그린 틀과 그 답들을 돌려준다. 틀의 두 읽기는 못 읽어도 화면을 멈추지 않는다(`pages::note_side`).
+fn with_side<'a>(c: &Ctx<'a>, id: &str, jobs: Vec<Job<'a>>) -> R<(String, Value)> {
+    let (get, day, inq) = (c.get, today().iso(), in_qs(c.qs));
+    let nc = note_cond(&inq, c.owner, &day)?;
+    let mut jobs: Vec<Job<'_>> = jobs;
+    jobs.extend(jobs![
+        "side list" => || or_on_api(note_rows(get, &nc.want, pages::PAGE_ROWS), empty_dict()),
+        "side tree" => || or_on_api(get(&nc.tree), Value::Null),
+    ]);
+    let mut got = fetch_concurrently(jobs)?;
+    let Value::Dict(d) = &mut got else { return Err(crash("TypeError")) };
+    let mut data = d.shift_remove("side list").unwrap_or_else(empty_dict);
+    nc.note(&mut data, &day);
+    if let (Value::Dict(base), Some(tree)) = (&mut data, d.shift_remove("side tree")) {
+        base.insert("tree".to_owned(), tree);
+    }
+    Ok((pages::note_side(&data, &nc.tags, nc.q, c.owner, id)?, got))
+}
+
 /// 노트의 옛 판 화면(`/item/<id>?old=0` 은 목록, `?old=<판>` 은 그때 글, `&cmp=1` 을 더하면 지금 글과 비교). 긴 글은 쪽을 이어 붙인다.
 /// 노트가 아니거나 그 판까지 남은 본문이 없으면 404 다.
 fn old_view(c: &Ctx<'_>, id: &str, old: &str) -> R<Out> {
     let get = c.get;
     let (item, versions) = (format!("/item?id={id}"), format!("/item/versions?id={id}&limit=200"));
-    let got = fetch_concurrently(jobs!["item" => || get(&item), "versions" => || get(&versions)])?;
+    let (side, got) = with_side(c, id, jobs!["item" => || get(&item), "versions" => || get(&versions)])?;
     let it = at(&got, "item")?;
     if !is(at(it, "kind")?, "note") || old.is_empty() || old.len() > 9 || !old.bytes().all(|b| b.is_ascii_digit()) {
         return Err(Stop::Api(Status::Code(404), empty_dict()));
@@ -1137,7 +1263,7 @@ fn old_view(c: &Ctx<'_>, id: &str, old: &str) -> R<Out> {
     };
     let title = s_of(at(it, "title")?)?.to_owned();
     let body = format!(
-        r#"<div class="dochead"><h1>{}</h1></div>{}"#,
+        r#"{side}<div class="dochead"><h1>{}</h1></div>{}"#,
         crate::v::e(&title),
         pages::old_page(id, at(&got, "versions")?, shown.as_ref(), cmp.as_ref(), c.owner)?
     );
@@ -1180,15 +1306,19 @@ fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {
     if is(kind, "project") {
         return Ok(Out::Moved(format!("/project/{id}")));
     }
-    let (mut journal, mut choices) = (Value::Null, Value::List(Vec::new()));
+    let (mut journal, mut choices, mut side) = (Value::Null, Value::List(Vec::new()), String::new());
     if is(kind, "task") {
         // 할 일 페이지는 작업일지와, 「고치기」의 프로젝트 고르기 칸을 함께 읽는다
         let log = format!("/journal?id={id}");
         let more = fetch_concurrently(jobs!["journal" => || get(&log), "projects" => || projects(get, &HOME_KINDS)])?;
         journal = at(&more, "journal")?.clone();
         choices = project_choices(get, it, at(&more, "projects")?)?;
-    } else if is(kind, "note") || is(kind, "event") {
-        // 노트·일정 페이지는 영역 칸만 읽는다
+    } else if is(kind, "note") {
+        // 노트 페이지는 영역 칸과 왼쪽 틀(나무와 목록)을 같이 읽는다
+        let (drawn, more) = with_side(c, id, jobs!["areas" => || get("/projects?subkind=area")])?;
+        (side, choices) = (drawn, at(&more, "areas")?.clone());
+    } else if is(kind, "event") {
+        // 일정 페이지는 영역 칸만 읽는다
         choices = get("/projects?subkind=area")?;
     }
     let title = at(it, "title")?;
@@ -1199,7 +1329,7 @@ fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {
         or_on_api(get(&format!("/type/items?{}", urlencode(&[("type", name), ("limit", &limit)]))), Value::Null)
     })?;
     // 노트 본문의 `![[노트 이름]]` 문단은 여기서 그 노트를 읽어 상자로 바꾼다. 못 읽은 자리는 글자 그대로 둔다
-    let body = if is(kind, "note") { pages::fill_note_embeds(&body, id, |p| or_on_api(get(p), Value::Null))? } else { body };
+    let body = if is(kind, "note") { side + &pages::fill_note_embeds(&body, id, |p| or_on_api(get(p), Value::Null))? } else { body };
     let edit = is(kind, "task") || is(kind, "note") || is(kind, "event");
     let retro = has_tag(at(it, "tags")?, pages::RETRO)?;
     let here = match kind {
@@ -1543,94 +1673,26 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
     }
     if path == "/notes" {
         let t0 = std::time::Instant::now();
-        let tags: Vec<String> = qs.get("tag").map_or(Vec::new(), |t| t.iter().filter(|t| !t.is_empty()).cloned().collect());
-        let q = Some(strip(first(qs, "q").unwrap_or(""))).filter(|q| !q.is_empty());
-        let mut want = vec![("kind", "note")];
-        want.extend(tags.iter().map(|t| ("tag", t.as_str())));
-        want.extend(q.map(|q| ("q", q)));
-        // 정렬(`sort`). 기본(맨 앞)과 모르는 값은 싣지 않는다
-        let sort = first(qs, "sort").filter(|s| pages::NOTE_SORTS[1..].iter().any(|(k, _)| k == s));
-        want.extend(sort.map(|s| ("sort", s)));
-        // 쓴 사람(`who`, 2026-12-20 결정: 봇이 쓴 노트는 기본 목록에서 뺀다). 기본은 내 글(남긴 이름표가 소유자),
-        // `bot` 은 그 밖 전부, `all` 은 거르지 않는다. 소유자 이름표를 모르면 가를 수 없어 거르지 않는다
-        let me = Some(owner).filter(|o| truthy(o)).map(s_of).transpose()?;
-        let who = first(qs, "who").filter(|w| me.is_some() && pages::NOTE_WHO[1..].iter().any(|(k, _)| k == w));
-        match (me, who) {
-            (Some(me), None) => want.push(("by", me)),
-            (Some(me), Some("bot")) => want.push(("not_by", me)),
-            _ => {}
-        }
-        // 거르기: 영역·프로젝트(id), 틀(이름), 기간. 모양이 틀린 값은 버리고, 뒤집힌 기간은 바꿔 읽는다
-        let id = |k| first(qs, k).filter(|v| !v.is_empty() && v.len() <= 18 && v.bytes().all(|b| b.is_ascii_digit()));
-        let day = |k| first(qs, k).filter(|v| parse_day(v).is_some());
-        let typ = first(qs, "type").map(strip).filter(|t| !t.is_empty() && chars(t) <= 64);
-        let (from, to) = match (day("from"), day("to")) {
-            (Some(f), Some(t)) if f > t => (Some(t), Some(f)),
-            both => both,
-        };
-        let narrow = [("area", id("area")), ("project", id("project")), ("type", typ), ("from", from), ("to", to)];
-        let narrow: Vec<(&str, &str)> = narrow.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
-        want.extend(narrow.iter().copied());
-        let look: Vec<(&str, &str)> = who.map(|w| ("who", w)).into_iter().chain(narrow).collect();
-        // API 는 한 번에 NOTES_CHUNK 개까지만 주므로, 더 보려면 offset 으로 이어 받아 한 목록으로 합친다.
+        let day = today().iso();
+        let nc = note_cond(qs, owner, &day)?;
+        let (tags, q, look) = (&nc.tags, nc.q, &nc.look);
         let asked = rows_asked(qs, pages::NOTES_MAX);
-        let list = || {
-            let mut data = Value::Null;
-            let mut got = 0;
-            while got < asked {
-                let ask = pages::NOTES_CHUNK.min(asked - got);
-                let (limit, offset) = (ask.to_string(), got.to_string());
-                let mut pairs = want.clone();
-                pairs.push(("limit", &limit));
-                if got > 0 {
-                    pairs.push(("offset", &offset));
-                }
-                let mut part = get(&format!("/items?{}", urlencode(&pairs)))?;
-                let rows = match at(&part, "items")? {
-                    Value::List(l) => l.len(),
-                    _ => return Err(crash("TypeError")),
-                };
-                if got == 0 {
-                    data = part;
-                } else if let (Value::Dict(base), Value::Dict(next)) = (&mut data, &mut part)
-                    && let (Some(Value::List(all)), Some(Value::List(more))) = (base.get_mut("items"), next.shift_remove("items"))
-                {
-                    all.extend(more);
-                }
-                got += rows;
-                if rows < ask {
-                    break;
-                }
-            }
-            Ok(data)
-        };
         // 거르기 칸에 고를 것(사는 곳, 틀)은 목록과 같이 읽는다. 못 읽어도 목록은 그린다(그 칸만 빠진다)
         let homes = || match or_on_api(projects(get, &HOME_KINDS), Value::Null)? {
             Value::Null => Ok(Value::Null),
             got => project_choices(get, &Value::dict([("project_id", Value::Null)]), &got),
         };
-        // 왼쪽 나무(2026-12-20, 노트 1-1): 가지별 수는 쓴 사람만 따르고 다른 거르기는 따르지 않는다. 못 읽으면(옛 API) 나무 없이 그린다.
-        // `root` 는 「이 가지만 보기」: 영역 id 나 `tags`·`types`
-        let day = today().iso();
-        let mut tree = format!("/note_tree?day={day}");
-        if let Some(w) = if me.is_none() { Some("all") } else { who } {
-            tree += &format!("&who={w}");
-        }
-        let root = first(qs, "root").filter(|r| matches!(*r, "tags" | "types")).or_else(|| id("root"));
+        // 왼쪽 나무(2026-12-20, 노트 1-1): 못 읽으면(옛 API) 나무 없이 그린다
         let mut got = fetch_concurrently(jobs![
-            "list" => list,
+            "list" => || note_rows(get, &nc.want, asked),
             "homes" => homes,
             "types" => || note_schemas(get),
-            "tree" => || or_on_api(get(&tree), Value::Null),
+            "tree" => || or_on_api(get(&nc.tree), Value::Null),
         ])?;
         let Value::Dict(got) = &mut got else { return Err(crash("TypeError")) };
         let mut data = got.shift_remove("list").unwrap_or(Value::Null);
-        // 올해가 아닌 날짜에 연도를 붙이고 고른 정렬·거르기를 표시하도록 화면에 넘긴다
+        nc.note(&mut data, &day);
         if let Value::Dict(base) = &mut data {
-            base.insert("today".to_owned(), Value::str(day.as_str()));
-            base.extend(root.map(|r| ("root".to_owned(), Value::str(r))));
-            base.extend(sort.map(|s| ("sort".to_owned(), Value::str(s))));
-            base.insert("look".to_owned(), Value::Dict(look.iter().map(|(k, v)| ((*k).to_owned(), Value::str(*v))).collect()));
             base.extend(got.drain(..));
         }
         // 끊긴 링크는 전체 목록(기본 화면)에서만 센다. 좁힌 목록은 두 읽기를 건너뛴다.
@@ -1646,7 +1708,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
                 base.insert("dangling".to_owned(), dangling.unwrap_or(Value::List(Vec::new())));
                 base.insert("sections".to_owned(), sections);
             }
-            let html = pages::notes_page(&data, &tags, q, owner)?;
+            let html = pages::notes_page(&data, tags, q, owner)?;
             // 끊긴 링크를 못 읽은 그리기는 0 으로 남기지 않는다(다음 날 「늘어남」이 거짓으로 뜬다)
             if read && let Ok(sd) = c.ops.cfg.state_dir() {
                 let broken = pages::broken_count(&data).unwrap_or(0);
@@ -1660,7 +1722,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             }
             return page("노트", html);
         }
-        return page("노트", pages::notes_page(&data, &tags, q, owner)?);
+        return page("노트", pages::notes_page(&data, tags, q, owner)?);
     }
     if path == "/retro" {
         return page(

@@ -742,6 +742,21 @@ main>details.ntree{grid-column:1;grid-row:1/span 12;position:sticky;top:0;align-
 main>details.ntree>summary{display:none}
 main>details.ntree:not(.find)::details-content{height:auto;overflow:visible;opacity:1;content-visibility:visible;transition:none}
 }
+/* 노트 한 장 화면의 틀(2026-12-20, 노트 1-3): /notes 와 같은 나무 옆에 이 노트를 연 목록(aside.nlist, 280px)이 서고 본문은 남은 폭 가운데에 온다. 둘 다 서버가 그린다.
+   1200px 부터 보이고 그보다 좁으면 둘 다 숨는다(폰의 나무 → 목록 → 노트는 1-7). 「목록」 단추(edit.js, body.lshut)로 목록 칸만 접는다.
+   나무와 목록은 붙어 서야 해서 나무 칸을 칸 사이(--sp-6)만큼 줄이고 나무를 그만큼 내민다. 가운데 정렬(margin auto)한 칸은 격자에서 글 폭으로 줄어드니 폭을 채운다 */
+.nlist,.nlt{display:none}
+@media (max-width:1199px){
+main>details.ntree:has(~aside.nlist){display:none}
+}
+@media (min-width:1200px){
+main:has(>aside.nlist){max-width:none}
+main:has(>aside.nlist)>:is(.dochead,.dochead+.panel,.sheet.doc,p){box-sizing:border-box;width:100%}
+body:not(.lshut) main:has(>aside.nlist){grid-template-columns:calc(220px - var(--sp-6)) 280px minmax(0,1fr)}
+body:not(.lshut) main:has(>aside.nlist)>*{grid-column:3}
+body:not(.lshut) main:has(>aside.nlist)>details.ntree{grid-column:1;margin-right:calc(-1*var(--sp-6))}
+body:not(.lshut) main>aside.nlist{display:block;grid-column:2;grid-row:1/span 12;position:sticky;top:0;align-self:start;box-sizing:border-box;height:100vh;height:100dvh;overflow-y:auto;margin:calc(-1*var(--sp-5)) 0 -48px;padding:var(--sp-5) var(--sp-2) var(--sp-6);border-right:1px solid var(--line-1)}
+}
 form.evadd{margin:0 0 .6em}
 form.pnew{display:grid;grid-template-columns:1fr auto;gap:var(--sp-2);margin:0 0 .8em}
 form.pnew .said{grid-column:1/-1}
@@ -1249,7 +1264,6 @@ main>.sheet{max-width:880px}
 main>.sheet:has(+.devlegend){max-width:none}
 }
 .dochead,.dochead+.panel,.sheet.doc{max-width:680px}
-.nlist,.nlt{display:none}
 .sheet.tasks h3:not(:where(.md *)){font-size:var(--fs-m);font-weight:600;color:var(--text-1)}
 .sheet.tasks h3 .c{margin-left:var(--sp-1);font-size:var(--fs-xs);font-weight:500;color:var(--text-2)}
 @media (min-width:1200px){
@@ -1274,7 +1288,6 @@ to{opacity:0;transform:translateX(var(--shift))}
 .nlt,.rlt,.npt{align-items:center;flex:none;height:var(--ctl);padding:0 var(--sp-2);border:0;border-radius:var(--r-m);background:none;color:var(--text-2);font:inherit;font-size:var(--fs-s);cursor:pointer}
 :is(.nlt,.npt)[aria-pressed=true]{background:var(--fill-1);color:var(--text-1)}
 @media (hover:hover){:is(.nlt,.rlt,.npt):hover{background:var(--fill-1);color:var(--text-1)}}
-body.nl .nlist{display:block;flex:none;box-sizing:border-box;width:280px;height:100vh;height:100dvh;position:sticky;top:0;overflow-y:auto;padding:var(--sp-5) var(--sp-2) var(--sp-6);border-right:1px solid var(--line-1)}
 .nlist .nall{display:flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-3);color:var(--text-2);font-size:var(--fs-s);text-decoration:none}
 @media (hover:hover){.nlist .nall:hover{color:var(--text-1)}}
 .nlist ul.log{margin:var(--sp-1) 0 0;padding:0;list-style:none}
