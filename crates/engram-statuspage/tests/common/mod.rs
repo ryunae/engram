@@ -219,6 +219,15 @@ pub fn note_line(p: &mut Page<'_>) {
     p.wait_shown("form.note[data-line] textarea");
 }
 
+/// 노트 목록(`/notes`)의 「정렬/거르기」 를 편다(2026-12-21, 목록 머리 줄이기). 정렬, 촘촘하게, 쓴 사람, 거르기, 끊긴 링크, 기억, 틀 관리가 그 안에 접혀 있다.
+/// 화면을 새로 열면 다시 접혀 있다. 칩을 눌러 펴고 접는 것은 `browser_notes_head` 가 본다.
+#[allow(dead_code)]
+pub fn note_opts(p: &mut Page<'_>) {
+    p.wait_for("document.querySelector('.nbar details.nopt')");
+    p.eval("document.querySelector('.nbar details.nopt').open = true");
+    p.wait_shown(".nopts .nsort > summary");
+}
+
 /// 해시 주소의 CSS·스크립트를 화면처럼 답하는 Chrome. 탭의 처리기는 페이지와 API 만 답하면 된다.
 pub fn browser() -> Browser {
     let mut b = Browser::launch();

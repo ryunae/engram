@@ -164,8 +164,8 @@ summary{cursor:pointer}
 main details:not(:where(.md *)){margin-top:1.8em}
 main details:not(:where(.md *))>summary{font-weight:600;font-size:var(--fs-l);list-style:none}
 main details:not(:where(.md *))>summary::-webkit-details-marker{display:none}
-:is(details.tags,details.dangle,details.nsort,details.nwho,details.nfil,details.bot,details.fold,#blank-days)>summary::before{content:"";display:inline-block;width:6px;height:6px;margin:0 var(--sp-2) 0 2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);vertical-align:.12em;transition:transform var(--t-normal) var(--ease)}
-:is(details.tags,details.dangle,details.nsort,details.nwho,details.nfil,details.bot,details.fold,#blank-days)[open]>summary::before{transform:rotate(45deg)}
+:is(details.tags,details.dangle,details.nsort,details.nwho,details.nfil,details.nopt,details.bot,details.fold,#blank-days)>summary::before{content:"";display:inline-block;width:6px;height:6px;margin:0 var(--sp-2) 0 2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);vertical-align:.12em;transition:transform var(--t-normal) var(--ease)}
+:is(details.tags,details.dangle,details.nsort,details.nwho,details.nfil,details.nopt,details.bot,details.fold,#blank-days)[open]>summary::before{transform:rotate(45deg)}
 .f{margin-top:2.5em;font-size:var(--fs-s);color:var(--text-2)}
 .ok{color:var(--ok)}
 .warn{color:var(--warn)}
@@ -674,21 +674,24 @@ form.note button.nimp{margin-left:auto;min-height:0;padding:.1em .55em;border-ra
 /* 웹에서 담기(2026-12-15): 파일 가져오기 옆의 북마클릿 링크. 북마크 막대가 없는 폰에서는 숨긴다 */
 form.note a.nclip{align-self:center;padding:.1em .55em;border:1px solid var(--line-1);border-radius:var(--r-s);font-size:var(--fs-xs);color:var(--text-2);text-decoration:none}
 @media(max-width:767px){form.note a.nclip{display:none}}
-/* 노트 목록 머리(2026-12-16): 검색, 한 줄 쓰기, 거르는 줄. 거르는 줄은 태그 한 줄 + 「태그 더 보기」「끊긴 링크」「틀 관리」 칩이고, 칩을 펼치면 그 아래에 전부 나온다.
-   접힌 동안 태그 줄은 옆으로 민다. 「태그 더 보기」 가 없으면(태그가 적으면) 그냥 줄을 바꾼다 */
+/* 노트 목록 머리(2026-12-16, 2026-12-21 에 줄임): 검색, 거르는 줄. 한 줄 쓰기(form.note[data-line])는 접혀 있고 [+](button.nplus, edit.js)가 검색 아래에 편다(body.npl).
+   거르는 줄은 한 줄이다: 태그 + 「태그 더 보기」 + 「정렬/거르기」(details.nopt). 칩을 펼치면 그 아래에 전부 나온다. 「정렬/거르기」 안(.nopts)에 정렬, 쓴 사람, 거르기, 끊긴 링크, 기억, 틀 관리가 있다.
+   접힌 동안 태그 줄은 남는 폭만 쓰고 옆으로 민다. 「태그 더 보기」 가 없으면(태그가 적으면) 그 칸 안에서 줄을 바꾼다 */
+form.note[data-line]{display:none}
+body.npl form.note[data-line]{display:grid}
 .nhead{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-2)}
 .nhead>form{margin:0}
-.nbar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--sp-1) .3em}
-.nbar>.chips{flex:1 1 20em;min-width:0;margin:0}
+.nbar,.nopts{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--sp-1) .3em}
+.nbar>.chips{flex:1 1 0;min-width:8em;margin:0}
 .nbar:has(>details.tags:not([open]))>.chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;mask-image:linear-gradient(to right,#000 calc(100% - 2em),transparent)}
 .nbar:has(>details.tags:not([open]))>.chips>.chip{flex:none;white-space:nowrap}
 .nbar:has(>details.tags[open])>.chips{flex-basis:100%}
-:is(.nbar,.nlh)>details{margin:0}
-:is(.nbar,.nlh)>details[open]{flex-basis:100%}
-.nbar>details.dangle[open]{order:1}
-main :is(.nbar,.nlh)>details>summary{margin:0;font-size:var(--fs-s);font-weight:400}
-:is(.nbar,.nlh)>details>summary::-webkit-details-marker{display:none}
-:is(.nbar,.nlh)>details[open]>summary{margin-bottom:var(--sp-1);color:var(--text-1)}
+:is(.nbar,.nopts,.nlh)>details{margin:0}
+:is(.nbar,.nopts,.nlh)>details[open]{flex-basis:100%}
+.nopts>details.dangle[open]{order:1}
+main :is(.nbar,.nopts,.nlh)>details>summary{margin:0;font-size:var(--fs-s);font-weight:400}
+:is(.nbar,.nopts,.nlh)>details>summary::-webkit-details-marker{display:none}
+:is(.nbar,.nopts,.nlh)>details[open]>summary{margin-bottom:var(--sp-1);color:var(--text-1)}
 .nbar>details>.chips{margin:0 0 var(--sp-1)}
 .nsorts{display:flex;flex-wrap:wrap;row-gap:.15em;column-gap:.3em;margin:0 0 var(--sp-1)}
 /* 거르기 칸(2026-12-20): 영역·프로젝트·틀·기간. 좁은 화면에서는 칸이 줄을 바꾼다 */
@@ -778,11 +781,18 @@ body.nfocus main:has(>form.ned):has(>details.ntree)>:is(details.ntree,aside.nlis
 /* 폰 세 단계(2026-12-20, 노트 1-7): 1200px 아래에서 노트는 나무 -> 목록 -> 노트로 들어간다. 서버는 폭을 모르니 셋을 다 그려 보내고 여기서 한 단계만 보인다.
    1 나무: /notes 주소 끝이 #ntree 다(edit.js 가 body 에 nt1 을 단다. 1분 새로 고침이 화면을 갈아 끼워도 남는다. 스크립트가 없으면 :target 으로 본다). 제목, 찾기 칸, 나무만 보인다.
       「<」 로 돌아올 때도 탭으로 들어올 때처럼 화면 맨 위다(#ntree 의 scroll-margin-top: 브라우저가 나무 머리로 뛰지 않는다).
-   2 목록: 그 밖의 /notes. 제목 대신 「< 목록 이름 수」(a.nup)가 서고 누르면 1 로 간다. 한 줄 남기기 칸은 접혀 있고 [+](button.nplus)가 찾기 칸 아래 제자리에 편다(body.npl).
+   2 목록: 그 밖의 /notes. 제목 대신 「< 목록 이름 수」(a.nup)가 서고 누르면 1 로 간다. 한 줄 남기기 칸은 어느 폭에서나 접혀 있고 [+](button.nplus)가 찾기 칸 아래 제자리에 편다(body.npl).
       [+] 는 머리 줄(1 은 제목, 2 는 「< 목록 이름」)의 오른쪽 끝에 선다. 화면에 띄워 두면 그 높이에 온 줄의 수·날짜를 가린다.
    종이에는 찍지 않는다(screen 에만 건다. 인쇄는 print.css).
    3 노트: 목록 칸(aside.nlist)은 머리의 「< 목록 이름 수」 한 줄만 보이고 누르면 2 로 간다. 그 목록이 노트가 사는 곳이고(.athome) 빵부스러기가 한 칸뿐이면 같은 말이라 빵부스러기를 숨긴다 */
-.nup,.nplus{display:none}
+.nup{display:none}
+.nplus{display:inline-flex;align-items:center;justify-content:center;width:var(--ctl);height:var(--ctl);padding:0;border:0;border-radius:50%;background:var(--action);color:var(--on-action);cursor:pointer}
+.nplus>.i{width:24px;height:24px;transition:transform var(--t-normal) var(--ease)}
+.nplus[aria-expanded=true]>.i{transform:rotate(45deg)}
+@media (hover:hover){button.nplus:hover:not(:disabled){background:var(--action);opacity:.85}}
+/* 넓은 화면(1200px~, 2026-12-21)의 [+] 는 제목 줄 오른쪽 끝(「미리 읽기」 앞)에 선다. edit.js 가 폭에 따라 단추를 제목 줄 안(넓은 화면)과 머리 줄 앞(좁은 화면)으로 옮긴다 */
+.head>.nplus{align-self:center;order:1;margin-left:auto}
+.head:has(>.nplus)>.npt{order:2;margin-left:0}
 @media screen and (max-width:1199px){
 main>details.ntree,main:has(>.nup)>.head{display:none}
 .nup,main>aside.nlist .nall{display:block;margin:0 0 var(--sp-2);color:var(--text-1);font-size:var(--fs-l);font-weight:600;line-height:var(--ctl);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -801,11 +811,7 @@ main:has(>aside.nlist.athome)>.crumb:has(>a:only-child){display:none}
 :is(body.nt1,body:has(#ntree:target)) .ntr{font-size:var(--fs-m)}
 :is(body.nt1,body:has(#ntree:target)) .nplus{order:-3;align-self:flex-end;margin-bottom:calc(-1*var(--ctl))}
 #ntree{scroll-margin-top:100vh}
-form.note[data-line]{display:none}
-body.npl form.note[data-line]{display:grid}
-.nplus{display:inline-flex;align-items:center;justify-content:center;float:right;position:relative;z-index:1;width:var(--ctl);height:var(--ctl);margin-left:var(--sp-2);padding:0;border:0;border-radius:50%;background:var(--action);color:var(--on-action);cursor:pointer}
-.nplus>.i{width:24px;height:24px;transition:transform var(--t-normal) var(--ease)}
-.nplus[aria-expanded=true]>.i{transform:rotate(45deg)}
+.nplus{float:right;position:relative;z-index:1;margin-left:var(--sp-2)}
 }
 form.evadd{margin:0 0 .6em}
 form.pnew{display:grid;grid-template-columns:1fr auto;gap:var(--sp-2);margin:0 0 .8em}

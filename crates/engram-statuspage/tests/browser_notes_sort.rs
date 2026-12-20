@@ -68,6 +68,7 @@ fn notes_list_sorts_goes_dense_and_appends_more_in_place() {
         p.eval("localStorage.clear()");
         p.goto("https://engram.test/notes");
         p.wait_shown("main .ndense");
+        common::note_opts(&mut p);
         let mut a = Asserts::default();
         a.eq(p.eval(OVER), json!(0), "처음 화면 넘침 없음");
         a.eq(p.text("main ul.log > li .badge"), "2025/3/4 | mybot".to_owned(), "올해가 아닌 날짜에는 연도");
@@ -91,6 +92,7 @@ fn notes_list_sorts_goes_dense_and_appends_more_in_place() {
         shot(&mut p, &format!("{width}-dense"));
         p.goto("https://engram.test/notes");
         p.wait_for("document.body.classList.contains('nd')");
+        common::note_opts(&mut p);
         tap(&mut p, "main .ndense");
         a.eq(p.eval("document.body.classList.contains('nd') || localStorage.getItem('ndense')"), json!(null), "다시 누르면 풀린다");
 
@@ -123,7 +125,7 @@ fn notes_list_sorts_goes_dense_and_appends_more_in_place() {
         a.eq(p.text("main ul.log > li a[href^='/item/']"), "가나다".to_owned(), "제목순으로 열린다");
         p.goto("https://engram.test/notes");
         p.wait_for("new URLSearchParams(location.search).get('sort') === 'title'");
-        p.wait_shown("main .nsort");
+        common::note_opts(&mut p);
         a.eq(p.text("main .nsort > summary"), "정렬: 제목순".to_owned(), "다음에 열어도 고른 정렬");
         a.eq(p.eval(OVER), json!(0), "정렬한 화면 넘침 없음");
         p.goto("https://engram.test/notes?q=%EC%9E%8E");
@@ -131,7 +133,7 @@ fn notes_list_sorts_goes_dense_and_appends_more_in_place() {
         a.eq(p.eval("location.search"), json!("?q=%EC%9E%8E"), "찾는 중에는 잘 맞는 순서 그대로");
         // 기본을 고르면 남긴 정렬이 지워진다
         p.goto("https://engram.test/notes?sort=title");
-        p.wait_shown("main .nsort");
+        common::note_opts(&mut p);
         tap(&mut p, "main .nbar details.nsort > summary");
         tap(&mut p, ".nsort a[data-sort='']");
         p.wait_for(&format!("location.search === '' && {ROWS} === 50"));

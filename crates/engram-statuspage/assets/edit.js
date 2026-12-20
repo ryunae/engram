@@ -1019,28 +1019,34 @@ document.addEventListener("engram:reloaded",paint);W.addEventListener("change",p
 // 폰 세 단계(2026-12-20, 노트 1-7): 좁은 화면(1200px 아래)에서 노트는 나무 -> 목록 -> 노트로 들어간다. 서버는 셋을 다 그려 보내고 page.css 가 한 단계만 보인다.
 // 나무 단계는 /notes 주소 끝의 #ntree 다. 목록 위 「< 목록 이름」(a.nup)이 그리로 가고, 나무의 가지를 누르면 그 목록이 열린다. 1분 새로 고침이 화면을 갈아 끼워도 남게 body 에 nt1 을 단다.
 // 아래 탭 「노트」: 다른 화면에 있다가 누르면 이 탭에서 마지막에 보던 단계(nstep)로 돌아가고, 노트 안에서 누르면 나무로 간다. 보던 것이 없으면 나무다.
-// [+](button.nplus): 접혀 있는 한 줄 남기기 칸(form.note[data-line])을 위에서 내려오는 칸으로 연다(body.npl). 그 칸에 「편집기」 도 있다. [+] 를 다시 누르거나 칸 밖을 누르거나 Esc 로 닫는다.
-// 단추는 여기서 단다(읽기만 하는 화면에는 단추를 그리지 않는다). 화면을 갈아 끼우면 다시 단다. 자리는 머리 줄 오른쪽이다(떠 있으면 그 높이 줄의 수·날짜를 가린다).
+// [+](button.nplus): 접혀 있는 한 줄 남기기 칸(form.note[data-line])을 찾기 칸 아래 제자리에 편다(body.npl). 그 칸에 「편집기」 도 있다. [+] 를 다시 누르거나 칸 밖을 누르거나 Esc 로 닫는다.
+// 넓은 화면(1200px~)도 같다(2026-12-21, 목록 머리 줄이기). 칸에 쓰던 글이 있으면 밖을 눌러도 닫지 않고, 쓰던 글이나 채울 제목(/notes?new=)을 들고 열린 화면은 편 채로 시작한다.
+// 단추는 여기서 단다(읽기만 하는 화면에는 단추를 그리지 않는다). 화면을 갈아 끼우면 다시 단다. 자리는 머리 줄 오른쪽이다(떠 있으면 그 높이 줄의 수·날짜를 가린다): 좁은 화면은 머리 줄 앞, 넓은 화면은 제목 줄(.head) 안.
 // 노트의 「< 목록 이름」(aside.nlist 의 a.nall): 바로 그 목록에서 온 노트면(document.referrer 가 같은 조건의 /notes) 새로 열지 않고 뒤로 간다. 보던 스크롤과 「더 보기」 로 받은 줄이 그대로다.
 (()=>{try{const B=document.body;if(typeof document.querySelector!=="function"||!B?.classList)return;
-const inside=()=>location.pathname==="/notes"||!!document.querySelector("main>aside.nlist")&&!document.querySelector("main>form.ned"),
+const W=typeof matchMedia==="function"?matchMedia("(min-width:1200px)"):null,line=()=>document.querySelector("form.note[data-line] textarea"),
+inside=()=>location.pathname==="/notes"||!!document.querySelector("main>aside.nlist")&&!document.querySelector("main>form.ned"),
 paint=()=>{const t=location.pathname==="/notes"?document.querySelector("main>details.ntree"):null,on=!!t&&location.hash==="#ntree";B.classList.toggle("nt1",on);if(on)t.open=true;
  if(inside())try{sessionStorage.setItem("nstep",location.pathname+location.search+location.hash)}catch{}
  let b=document.querySelector(".nplus");const m=document.querySelector("form.note[data-line]")?.closest("main");
- if(m&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="nplus";b.setAttribute("aria-label","새 노트");b.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>';(m.querySelector(":scope>.nup")||m.querySelector(":scope>.head")||m.firstElementChild).before(b)}
+ if(m&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="nplus";b.setAttribute("aria-label","새 노트");b.title="한 줄 남기기 | 편집기는 Option+N";b.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>'}
+ const h=m?.querySelector(":scope>.head"),to=W?.matches&&h||m;
+ if(to&&b.parentElement!==to){if(to===h)h.append(b);else(m.querySelector(":scope>.nup")||h||m.firstElementChild).before(b)}
  b?.setAttribute("aria-expanded",String(B.classList.contains("npl")))},
-plus=on=>{B.classList.toggle("npl",on);paint();if(on)document.querySelector("form.note[data-line] textarea")?.focus()};
+plus=on=>{B.classList.toggle("npl",on);paint();if(on)line()?.focus()},
+ripe=()=>{if(line()?.value.trim()&&!B.classList.contains("npl")){B.classList.add("npl");paint()}};
 document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;if(t.closest(".nplus"))return plus(!B.classList.contains("npl"));
  const up=t.closest("main>aside.nlist a.nall");
  if(up&&!e.defaultPrevented&&!e.button&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&history.length>1&&typeof matchMedia==="function"&&matchMedia("(max-width:1199px)").matches){
   const key=u=>u.origin+u.pathname+"?"+[...u.searchParams].filter(p=>p[0]!=="n").map(p=>p.join("=")).sort().join("&");let from="";try{from=key(new URL(document.referrer))}catch{}
   if(from===key(new URL(up.href))){e.preventDefault();return history.back()}}
- if(B.classList.contains("npl")&&(t===B||t===document.documentElement||t.closest("main,nav"))&&!t.closest("form.note[data-line]"))plus(false);
+ if(B.classList.contains("npl")&&(t===B||t===document.documentElement||t.closest("main,nav"))&&!t.closest("form.note[data-line]")&&!line()?.value.trim())plus(false);
  if(!t.closest('.tabs>a[href="/notes"]')||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
  let to=null;if(!inside())try{to=sessionStorage.getItem("nstep")}catch{}
  e.preventDefault();location.href=/^\/(notes|item\/\d{1,18})([?#]|$)/.test(to||"")?to:"/notes#ntree"});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&B.classList.contains("npl")&&!e.isComposing&&e.target?.getAttribute?.("aria-expanded")!=="true"){e.preventDefault();plus(false)}});
-addEventListener("hashchange",paint);document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
+if(location.pathname==="/notes"&&new URLSearchParams(location.search).get("new")?.trim())B.classList.add("npl");
+addEventListener("hashchange",paint);addEventListener("pageshow",ripe);W?.addEventListener("change",paint);document.addEventListener("engram:reloaded",paint);paint();ripe()}catch{}})();
 // 대시보드 세 칸(2026-12-15): 아주 넓은 화면(1800px 이상)이면 오른쪽 칸의 「봇이 한 일」 과 왼쪽 아래의 「변경 기록」 을 셋째 칸(.third)으로 옮긴다. 서버가 그리는 것은 두 칸 그대로다.
 // 옮긴 카드는 순서 끌기에서 빠진다(data-order 를 뗀다). 창이 다시 좁아지면 두 카드를 제자리로 돌려놓는다(화면을 새로 받지 않아 쓰던 칸이 그대로다). 봇 카드 자리는 숨은 표시(.bothome)로 기억한다.
 (()=>{try{if(typeof matchMedia!=="function"||typeof document.querySelector!=="function")return;const W=matchMedia("(min-width:1800px)"),

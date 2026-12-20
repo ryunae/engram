@@ -162,7 +162,12 @@ fn notes_tree_opens_branches_and_remembers() {
         p.wait_for("location.search === '?area=20'");
         ready(&mut p);
         a.eq(p.text(first), "집 노트".to_owned(), "영역 가지의 목록");
-        a.eq(p.text("main .nfil > summary"), "거르기 1".to_owned(), "거르기 칸도 같은 조건을 안다");
+        // 거르기 칸은 「정렬/거르기」 안에 접혀 있다. 접힌 칩에 건 것의 수가 보인다
+        a.eq(
+            (p.text("main .nopt > summary"), p.eval("document.querySelector('main .nfil > summary').textContent")),
+            ("정렬/거르기 1".to_owned(), json!("거르기 1")),
+            "거르기 칸도 같은 조건을 안다",
+        );
         unfold(&mut p);
         a.eq(p.eval(HERE), json!("집124"), "영역 줄 표시");
 
@@ -194,7 +199,11 @@ fn notes_tree_opens_branches_and_remembers() {
         p.wait_for("location.search === '?who=bot'");
         ready(&mut p);
         a.eq(p.text(first), "봇이 쓴 노트".to_owned(), "봇 글 목록");
-        a.eq(p.text("main .nwho > summary"), "쓴 사람: 봇 글".to_owned(), "쓴 사람 칩도 따라간다");
+        a.eq(
+            (p.text("main .nopt > summary"), p.eval("document.querySelector('main .nwho > summary').textContent")),
+            ("정렬/거르기 1".to_owned(), json!("쓴 사람: 봇 글")),
+            "쓴 사람 칩도 따라간다",
+        );
         unfold(&mut p);
         a.eq(p.eval(HERE), json!("봇이 쓴 글133"), "봇 줄 표시");
         a.eq(p.eval(OVER), json!(0), "봇 글 화면 넘침 없음");
