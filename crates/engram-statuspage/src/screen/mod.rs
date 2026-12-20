@@ -24,6 +24,8 @@ const CANVAS_BODY: usize = 2000;
 /// API 가 본문 한 쪽에 주는 글자 수(`limits::ITEM_PAGE_CHARS`).
 const PART_CHARS: usize = 8000;
 const HOME_KINDS: [&str; 5] = ["client", "repo", "area", "person", "place"];
+/// 노트가 사는 곳을 고르는 화면(새 노트, 편집기, 노트 목록의 거르기)은 서랍도 묻는다. 할 일과 일정은 서랍에 못 살아 `HOME_KINDS` 로만 묻는다.
+const NOTE_HOME_KINDS: [&str; 6] = ["client", "repo", "area", "person", "place", "drawer"];
 const NOT_FOUND: &str = r#"<h1>없는 페이지예요</h1><p class="m"><a href="/">대시보드로 가기</a></p>"#;
 const API_DOWN: &str = r#"<h1>Engram에 연결할 수 없어요</h1><p class="unread" role="status">서버가 응답하지 않아요. <a href="">다시 시도</a></p><p class="m">백업과 DB 상태는 <a href="/status">시스템</a>에서 봐요.</p>"#;
 const MODULE_DEADLINE: Duration = Duration::from_secs(2);
@@ -564,8 +566,10 @@ fn canvas_places(get: Get<'_>) -> R<Value> {
             let all_repo = match or_on_api(get(&format!("/project?id={}", str_of(at(&a, "id")?))), Value::Null)? {
                 Value::Null => false,
                 p => {
-                    let kids = items(at(at(&p, "project")?, "children")?)?;
-                    !kids.is_empty() && kids.iter().all(|k| matches!(get_key(k, "subkind"), Ok(Some(Value::Str(s))) if s == "repo"))
+                    // 서랍은 판의 줄이 아니라 세지 않는다(`core.board_view`). 저장소와 서랍만 둔 영역도 저장소만 둔 영역처럼 빠진다
+                    let sub = |k: &Value, want: &str| matches!(get_key(k, "subkind"), Ok(Some(Value::Str(s))) if s == want);
+                    let kids: Vec<&Value> = items(at(at(&p, "project")?, "children")?)?.iter().filter(|k| !sub(k, "drawer")).collect();
+                    !kids.is_empty() && kids.iter().all(|k| sub(k, "repo"))
                 }
             };
             if !all_repo {
@@ -1358,7 +1362,7 @@ fn note_edit_view(c: &Ctx<'_>, id: &str) -> R<Out> {
     let got = fetch_concurrently(jobs![
         "item" => || get(&item),
         "links" => || get(&links),
-        "projects" => || projects(get, &HOME_KINDS),
+        "projects" => || projects(get, &NOTE_HOME_KINDS),
         "tags" => || or_on_api(get("/tags"), Value::Null),
     ])?;
     let joined = joined_note(get, id, at(&got, "item")?)?;
@@ -1666,7 +1670,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         let tags: Vec<String> =
             qs.get("tag").map_or(Vec::new(), |t| t.iter().map(|t| strip(t).to_owned()).filter(|t| !t.is_empty()).collect());
         let got =
-            fetch_concurrently(jobs!["projects" => || projects(get, &HOME_KINDS), "tags" => || or_on_api(get("/tags"), Value::Null)])?;
+            fetch_concurrently(jobs!["projects" => || projects(get, &NOTE_HOME_KINDS), "tags" => || or_on_api(get("/tags"), Value::Null)])?;
         let home = Value::dict([("project_id", Value::Null)]);
         let choices = project_choices(get, &home, at(&got, "projects")?)?;
         let body = pages::note_new(&tags, at(&got, "tags")?, &choices, today())?;
@@ -1687,7 +1691,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         let (tags, q, look) = (&nc.tags, nc.q, &nc.look);
         let asked = rows_asked(qs, pages::NOTES_MAX);
         // 거르기 칸에 고를 것(사는 곳, 틀)은 목록과 같이 읽는다. 못 읽어도 목록은 그린다(그 칸만 빠진다)
-        let homes = || match or_on_api(projects(get, &HOME_KINDS), Value::Null)? {
+        let homes = || match or_on_api(projects(get, &NOTE_HOME_KINDS), Value::Null)? {
             Value::Null => Ok(Value::Null),
             got => project_choices(get, &Value::dict([("project_id", Value::Null)]), &got),
         };

@@ -74,6 +74,8 @@ pub const RETRO: &str = "회고";
 pub const CANVAS: &str = "캔버스";
 pub const OTHER_KINDS: [&str; 5] = ["client", "repo", "area", "person", "place"]; // /projects 에서 프로젝트 탭 말고 따로 받는 종류
 pub const HOMES: [&str; 3] = ["project", "client", "repo"];
+/// 노트가 사는 곳: 일이 사는 곳에 서랍을 더한다. 할 일의 고르기 칸에는 서랍 줄이 오지 않아(`screen` 의 `HOME_KINDS`) 묶음이 생기지 않는다.
+const NOTE_HOMES: [&str; 4] = ["project", "client", "repo", "drawer"];
 /// 사람과 장소(088). 일이 사는 곳이 아니라 @ 로 붙는 이름 있는 행이다
 pub const WHO_KINDS: [&str; 2] = ["person", "place"];
 const NO_HOME: &str = "프로젝트 없음";

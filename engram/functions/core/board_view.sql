@@ -4,7 +4,9 @@ CREATE OR REPLACE FUNCTION core.board_view(p_root bigint)
  STABLE
 AS $function$
 begin
-  if not exists (select 1 from core.items where id = p_root and kind = 'project' and subkind <> all (core.who_kinds())) then
+  -- 서랍은 노트 묶음이라 판이 없다(판에서 만드는 할 일을 서랍이 못 받는다)
+  if not exists (select 1 from core.items where id = p_root and kind = 'project'
+                                           and subkind <> all (core.who_kinds() || 'drawer'::text)) then
     raise exception 'kb_reject:not_found';
   end if;
   return (
@@ -21,7 +23,7 @@ begin
                where x.to_id = p_root and x.kind in ('parent', 'area') order by x.from_id, x.id) l
         join s c on c.id = l.from_id join core.items i on i.id = c.id
        where c.kind = 'project' and core.stage_of(i.type, c.status) in ('계획중', '진행중')
-         and i.subkind is distinct from 'repo'),
+         and i.subkind is distinct from 'repo' and i.subkind is distinct from 'drawer'),
     grand as materialized (
       -- 손주(하위의 하위)는 줄이 없다. 그 일은 부모 하위 줄의 카드로 들고, lives 가 손주다
       -- 작은 영역에 area 로 이은 프로젝트도 손주다. 작은 영역 둘에 이어도 줄 하나에만 놓는다(연결 id 가 작은 쪽)
@@ -29,7 +31,7 @@ begin
         from core.links l join s g on g.id = l.from_id join core.items gi on gi.id = g.id
        where l.kind in ('parent', 'area') and l.to_id in (select id from kids) and g.kind = 'project'
          and g.id not in (select id from kids)
-         and core.stage_of(gi.type, g.status) in ('계획중', '진행중') and gi.subkind is distinct from 'repo'
+         and core.stage_of(gi.type, g.status) in ('계획중', '진행중') and gi.subkind is distinct from 'repo' and gi.subkind is distinct from 'drawer'
        order by g.id, l.id),
     pool as materialized (
       -- project_id 는 판에서 놓일 구역이다. 영역에 이어져 판에 든 일은 판의 주인 구역에 놓이고, lives 가 실제로 사는 프로젝트다.

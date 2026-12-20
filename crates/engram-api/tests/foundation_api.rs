@@ -153,6 +153,36 @@ fn foundation_api() {
             && count() == n0,
         format!("{st} {b}"),
     );
+    // 서랍은 종류를 적어 물을 때만 나온다. 기본 목록(프로젝트)과 다른 종류의 목록에는 섞이지 않는다
+    let (st, b) = api.post("/project", &new("p-drawer", "레시피 서랍", json!({"subkind": "drawer"})));
+    let drawer = b["project"]["id"].as_i64().unwrap_or(0);
+    let listed = |path: &str| {
+        let (st, got) = api.get(path);
+        (st, got.to_string().contains("레시피 서랍"))
+    };
+    let (_, both) = api.get("/projects?subkinds=project,drawer");
+    c.check_d(
+        "A2c 서랍 목록은 subkind=drawer 로 읽고, 다른 목록에는 없다",
+        (st == 200 || st == 201)
+            && api
+                .get("/projects?subkind=drawer")
+                .1
+                .as_array()
+                .is_some_and(|l| l.len() == 1 && l[0]["id"] == drawer && l[0]["subkind"] == "drawer")
+            && both["drawer"][0]["id"] == drawer
+            && !both["project"].to_string().contains("레시피 서랍")
+            && [
+                "/projects",
+                "/projects?all=1",
+                "/projects?subkind=area&all=1",
+                "/projects?subkinds=project,client,repo,area,person,place&all=1",
+            ]
+            .iter()
+            .all(|p| listed(p) == (200, false)),
+        format!("{st} {b} {both}"),
+    );
+    let (st, b) = api.get(&format!("/board?id={drawer}"));
+    c.check_d("A2d 서랍의 판은 없다", st == 404 && b["error"] == "not_found", format!("{st} {b}"));
     let (st, b) = api.post("/alias/remove", &json!({"actor": "user", "id": engram, "alias": "BRAIN"}));
     let (_, pg) = api.get(&format!("/project?id={engram}"));
     c.check_d("A3 별칭 떼기 200", st == 200 && aliases(&pg) == ["엔그램"], format!("{st} {b}"));

@@ -885,6 +885,11 @@ pub fn render_projects(rows: &Value) -> R<String> {
     for r in items(rows)? {
         let name = at(r, "name")?;
         let shown_name = if is(name, NO_PROJECT) { INBOX.to_owned() } else { str_of(name) };
+        // 서랍은 할 일이 못 사는 노트 묶음이라 개수 대신 종류만 적는다
+        if matches!(get_key(r, "subkind")?, Some(k) if is(k, "drawer")) {
+            lines.push(format!("- {shown_name} | 서랍"));
+            continue;
+        }
         let counts: Vec<String> =
             TASK_STATUSES.iter().map(|s| Ok(format!("{} {}", status_word(s).unwrap_or(s), text(r, s)?))).collect::<R<_>>()?;
         lines.push(format!("- {shown_name} | {}", counts.join(" | ")));
