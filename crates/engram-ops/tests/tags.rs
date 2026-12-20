@@ -202,6 +202,19 @@ fn tags() {
         &body,
     );
 
+    let both: Vec<Value> = (0..4).map(|i| note(&format!("짝 {i}"), &["짝하나", "짝둘", "메모"])).collect();
+    c.capture(&Value::Array(both), "p", O).unwrap();
+    c.capture(&json!([note("혼자", &["짝하나"]), note("가끔 1", &["가끔", "드물게"]), note("가끔 2", &["가끔", "드물게"])]), "q", O)
+        .unwrap();
+    let pairs = api.get("/tags").1["pairs"].clone();
+    let mut pair = [pairs[0]["a"].as_str().unwrap_or(""), pairs[0]["b"].as_str().unwrap_or("")];
+    pair.sort_unstable();
+    ck.check_d(
+        "TG19 자주 같이 붙는 쌍: 3번 이상이고 많이 쓴 쪽의 80% 이상, 보호 태그는 뺀다",
+        pairs.as_array().is_some_and(|p| p.len() == 1) && pair == ["짝둘", "짝하나"] && pairs[0]["n"] == 4,
+        &pairs,
+    );
+
     let review = start_api(
         &conf(&tmp, "review.toml", None, &[owner, ("bot_new_tags", toml::Value::String("review".into()))]),
         Some(&db.name),

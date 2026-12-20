@@ -226,113 +226,96 @@ fn more_link(shown: usize, total: i128, cap: usize, href: impl Fn(usize) -> Stri
     format!(r#"<p class="more"><a class="chip" href="{}">{PAGE_ROWS}개 더 보기</a> <span class="m">{note}</span></p>"#, e(&href(next)))
 }
 
-/// 비교용 이름 둘: 소문자로 바꾸고 띄어쓰기와 `-_.`를 뺀 것, 그리고 한글을 자모로 푼 것(「카페」와 「까페」가 한 칸 차이가 되게).
-fn tag_keys(tag: &str) -> (Vec<char>, Vec<char>) {
-    let plain: Vec<char> =
-        tag.chars().flat_map(char::to_lowercase).filter(|c| !c.is_whitespace() && !matches!(c, '-' | '_' | '.')).collect();
-    let mut jamo = Vec::new();
-    for &c in &plain {
-        match (c as u32).checked_sub(0xAC00).filter(|s| *s < 11172) {
-            Some(s) => {
-                let tail = (s % 28 > 0).then_some(0x11A7 + s % 28);
-                jamo.extend([Some(0x1100 + s / 588), Some(0x1161 + s % 588 / 28), tail].into_iter().flatten().filter_map(char::from_u32));
-            }
-            None => jamo.push(c),
-        }
-    }
-    (plain, jamo)
+/// 비교용 이름: 소문자로 바꾸고 띄어쓰기와 `-_.`를 뺀 것. 이것이 같으면 표기만 다른 태그다.
+fn tag_key(tag: &str) -> String {
+    tag.chars().flat_map(char::to_lowercase).filter(|c| !c.is_whitespace() && !matches!(c, '-' | '_' | '.')).collect()
 }
 
-fn edit_distance(a: &[char], b: &[char]) -> usize {
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, x) in a.iter().enumerate() {
-        let mut diag = row[0];
-        row[0] = i + 1;
-        for (j, y) in b.iter().enumerate() {
-            let next = (diag + usize::from(x != y)).min(row[j] + 1).min(row[j + 1] + 1);
-            diag = std::mem::replace(&mut row[j + 1], next);
-        }
-    }
-    row[b.len()]
+/// `long`이 `short`를 앞이나 뒤에 품는가(「AI노래」는 「노래」를 품는다). 한 글자 이름은 보지 않는다.
+/// 영문·숫자는 낱말이 끊기는 자리에서만 본다(「cat」과 「cats」, 「2026」과 「12026」은 다른 태그다).
+fn holds(long: &[char], short: &[char]) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric();
+    let n = short.len();
+    n >= 2
+        && long.len() > n
+        && ((long.starts_with(short) && !(word(short[n - 1]) && word(long[n])))
+            || (long.ends_with(short) && !(word(short[0]) && word(long[long.len() - n - 1]))))
 }
 
-/// 이름이 비슷한가. 대소문자·띄어쓰기만 다르거나, 조사 하나나 앞 글자 하나가 붙었거나, 자모로 한두 칸 차이다.
-/// 숫자가 든 이름은 칸 차이로 묶지 않는다(「2025」와 「2026」은 다른 태그다).
-fn tags_alike(a: &(Vec<char>, Vec<char>), b: &(Vec<char>, Vec<char>)) -> bool {
-    const PARTICLES: &str = "의은는이가을를에도들";
-    let (short, long) = if a.0.len() <= b.0.len() { (a, b) } else { (b, a) };
-    if short.0 == long.0 {
-        return true;
-    }
-    if short.0.len() >= 2 && long.0.len() == short.0.len() + 1 {
-        let last = long.0[long.0.len() - 1];
-        if long.0[1..] == short.0[..] || (long.0[..short.0.len()] == short.0[..] && PARTICLES.contains(last)) {
-            return true;
-        }
-    }
-    let least = a.1.len().min(b.1.len());
-    if least < 4 || a.1.len().abs_diff(b.1.len()) > 2 || a.0.iter().chain(&b.0).any(char::is_ascii_digit) {
-        return false;
-    }
-    let d = edit_distance(&a.1, &b.1);
-    d <= 1 || (d == 2 && least >= 8)
-}
+/// 묶음 하나: 왜 묶였는지, 처음부터 모두 골라 둘지, 태그들(맨 앞이 합칠 이름).
+type TagGroup<'a> = (&'static str, bool, Vec<&'a Value>);
 
-/// 이름이 비슷한 태그 묶음. 묶음 안은 보호 태그, 그다음 많이 쓴 순서(받은 순서)이고 맨 앞이 합칠 이름이 된다.
+/// 합칠 만한 태그 묶음 세 가지. 글자 한두 개 차이로는 묶지 않는다(「감자」와 「감지」는 다른 낱말이다).
+/// 1. 표기만 다름: 대소문자·띄어쓰기·`-_.`만 다르다. 모두 골라 둔다.
+/// 2. 품는 이름: 드물게 쓴 태그(`RARE`번 이하)가 다른 태그 이름을 앞이나 뒤에 품는다. 품긴 이름이 맨 앞이다.
+/// 3. 자주 같이 붙음: API가 준 쌍(`pairs`).
+///
+/// 2와 3은 뜻이 다를 수 있어 맨 앞만 골라 둔다. 묶음 안은 보호 태그, 그다음 많이 쓴 순서(받은 순서)다.
 /// ponytail: 모든 쌍을 본다(O(n²)). 태그 수백 개까지는 화면 한 번에 몇 ms다. 수천 개가 되면 길이별로 나눠 본다.
-fn similar_tags(all: &[Value]) -> R<Vec<Vec<&Value>>> {
-    let keys = all.iter().map(|t| Ok(tag_keys(s_of(at(t, "tag")?)?))).collect::<R<Vec<_>>>()?;
-    let mut root: Vec<usize> = (0..all.len()).collect();
+fn similar_tags<'a>(all: &'a [Value], pairs: &[Value]) -> R<Vec<TagGroup<'a>>> {
+    const RARE: i128 = 3;
+    let names = all.iter().map(|t| s_of(at(t, "tag")?)).collect::<R<Vec<_>>>()?;
+    let keys: Vec<String> = names.iter().map(|n| tag_key(n)).collect();
+    let low: Vec<Vec<char>> = names.iter().map(|n| n.chars().flat_map(char::to_lowercase).collect()).collect();
+    let guarded = all.iter().map(|t| Ok(truthy(at(t, "protected")?))).collect::<R<Vec<_>>>()?;
+    let mut out: Vec<TagGroup<'a>> = Vec::new();
+    let mut push = |why, all_on, mut g: Vec<usize>| {
+        g.sort_by_key(|&i| !guarded[i]);
+        out.push((why, all_on, g.into_iter().map(|i| &all[i]).collect()));
+    };
     for i in 0..all.len() {
-        for j in 0..i {
-            if tags_alike(&keys[i], &keys[j]) {
-                let (a, b) = (root[i], root[j]);
-                root.iter_mut().filter(|r| **r == a).for_each(|r| *r = b);
+        if !keys[..i].contains(&keys[i]) {
+            let g: Vec<usize> = (i..all.len()).filter(|&j| keys[j] == keys[i]).collect();
+            if g.len() > 1 {
+                push("표기만 다름", true, g);
             }
         }
     }
-    let mut groups: Vec<(usize, Vec<&Value>)> = Vec::new();
-    for (i, t) in all.iter().enumerate() {
-        match groups.iter_mut().find(|g| g.0 == root[i]) {
-            Some(g) => g.1.push(t),
-            None => groups.push((root[i], vec![t])),
+    for i in 0..all.len() {
+        let mut g = vec![i];
+        for j in 0..all.len() {
+            if !guarded[j] && keys[j] != keys[i] && holds(&low[j], &low[i]) && int_get(&all[j], "n", 0)? <= RARE {
+                g.push(j);
+            }
+        }
+        if g.len() > 1 {
+            push("품는 이름", false, g);
         }
     }
-    let mut out = Vec::new();
-    for (_, mut g) in groups {
-        if g.len() > 1 {
-            let guarded = g.iter().map(|t| Ok(truthy(at(t, "protected")?))).collect::<R<Vec<_>>>()?;
-            let mut order: Vec<usize> = (0..g.len()).collect();
-            order.sort_by_key(|&i| !guarded[i]);
-            g = order.into_iter().map(|i| g[i]).collect();
-            out.push(g);
+    for p in pairs {
+        let spot = |k| Ok(names.iter().position(|n| at(p, k).and_then(s_of).is_ok_and(|x| x == *n)));
+        if let (Some(a), Some(b)) = (spot("a")?, spot("b")?)
+            && keys[a] != keys[b]
+        {
+            push("자주 같이 붙음", false, vec![a.min(b), a.max(b)]);
         }
     }
     Ok(out)
 }
 
 /// 「비슷한 이름」 카드. 묶음마다 작은 태그 양식 하나라 미리 보기와 실행은 위 양식과 같은 길(`tagGo`)을 탄다. 저절로 합치지 않는다.
-fn similar_card(all: &[Value]) -> R<String> {
-    let groups = similar_tags(all)?;
+fn similar_card(all: &[Value], pairs: &[Value]) -> R<String> {
+    let groups = similar_tags(all, pairs)?;
     let mut lines = String::new();
-    for g in &groups {
+    for (why, all_on, g) in &groups {
         let mut picks = String::new();
-        for t in g {
+        for (i, t) in g.iter().enumerate() {
             let tag = es(t, "tag")?;
             picks += &format!(
-                r#"<label><input type="checkbox" name="t" value="{tag}" checked> {tag}</label><span class="m">{}</span>"#,
+                r#"<label><input type="checkbox" name="t" value="{tag}"{}> {tag}</label><span class="m">{}</span>"#,
+                if *all_on || i == 0 { " checked" } else { "" },
                 str_of(at(t, "n")?)
             );
         }
         lines += &format!(
-            r#"<li><form class="tagform"><select name="tag_op" hidden><option value="merge">합치기</option></select><input type="hidden" name="target">{picks}<button type="button" data-tag-go="look">합치기</button><span class="ask" hidden></span><p class="picked m" hidden></p>{SAID}</form></li>"#
+            r#"<li><form class="tagform"><select name="tag_op" hidden><option value="merge">합치기</option></select><input type="hidden" name="target"><span class="m">{why}</span>{picks}<button type="button" data-tag-go="look">합치기</button><span class="ask" hidden></span><p class="picked m" hidden></p>{SAID}</form></li>"#
         );
     }
     let body = if groups.is_empty() {
-        r#"<p class="m">이름이 비슷한 태그가 없어요</p>"#.to_owned()
+        r#"<p class="m">합칠 만한 태그가 없어요</p>"#.to_owned()
     } else {
         format!(
-            r#"<p class="m">선택한 태그를 그중 맨 앞 이름으로 합쳐요. 다른 태그면 선택을 풀어 주세요. '합치기'를 누르면 바뀔 항목을 먼저 보여 줘요.</p><ul class="simlist">{lines}</ul>"#
+            r#"<p class="m">선택한 태그를 그중 맨 앞 이름으로 합쳐요. 표기만 다른 묶음은 모두 선택해 두었어요. 나머지 묶음은 합칠 태그를 선택해 주세요. '합치기'를 누르면 바뀔 항목을 먼저 보여 줘요.</p><ul class="simlist">{lines}</ul>"#
         )
     };
     Ok(card_opt("note", "비슷한 이름", groups.len(), &body, Opt { anchor: "similar", ..Opt::default() }))
@@ -403,7 +386,12 @@ pub fn tags_page(data: &Value, top: &Value, shown: usize) -> R<String> {
         + &format!(r#"<div class="sheet"><div class="chips">{limits}</div>{}{more}"#, card("note", "태그", all.len(), &work));
     // 거른 목록(`?max=`)에는 견줄 상대가 빠져 있으니 전체 보기에서만 묶는다
     if !truthy(top) {
-        out += &similar_card(all)?;
+        // `pairs`는 함수 파일이 아직 안 올라간 DB에는 없다
+        let pairs = match cli::get_key(data, "pairs")? {
+            Some(p) => items(p)?,
+            None => &[],
+        };
+        out += &similar_card(all, pairs)?;
     }
     if !ops.is_empty() {
         out += &card("note", "최근 작업", ops.len(), &format!("<ul>{done}</ul>"));
@@ -763,36 +751,62 @@ mod tests {
             format!(r#"{{"tag": "{tag}", "n": {n}, "notes": {n}, "tasks": 0, "events": 0, "protected": {guarded}}}"#)
         };
         let rows = [
-            row("카페", 5, false),
-            row("Rust", 4, false),
-            row("여행", 3, false),
-            row("까페", 1, false),
-            row("rust", 1, false),
-            row("r ust", 1, false),
-            row("여행의", 1, false),
-            row("#여행", 1, false),
-            row("메모들", 2, false),
-            row("메모", 1, true),
+            row("감자", 9, false),
             row("2025", 9, false),
             row("2026", 9, false),
+            row("카페", 5, false),
+            row("Rust", 4, false),
+            row("요리도구", 4, false),
+            row("요리", 3, false),
+            row("cat", 3, false),
+            row("노래", 2, false),
+            row("메모들", 2, false),
             row("일", 2, false),
             row("일정", 2, false),
-            row("카드", 2, false),
+            row("장마", 2, false),
+            row("우산", 2, false),
+            row("감지", 1, false),
+            row("까페", 1, false),
+            row("rust", 1, false),
+            row("r-ust", 1, false),
+            row("AI노래", 1, false),
+            row("집요리", 1, false),
+            row("cats", 1, false),
+            row("cat-food", 1, false),
+            row("메모", 1, true),
         ];
-        let data = json::loads(&format!(r#"{{"aliases": [], "ops": [], "tags": [{}]}}"#, rows.join(","))).unwrap();
+        let pairs = r#"[{"a": "우산", "b": "장마", "n": 2}, {"a": "없는 태그", "b": "장마", "n": 9}]"#;
+        let data = json::loads(&format!(r#"{{"aliases": [], "ops": [], "pairs": {pairs}, "tags": [{}]}}"#, rows.join(","))).unwrap();
         let all = items(at(&data, "tags").unwrap()).unwrap();
-        let names = |g: &Vec<&Value>| g.iter().map(|t| s_of(at(t, "tag").unwrap()).unwrap().to_owned()).collect::<Vec<_>>();
-        let groups: Vec<Vec<String>> = similar_tags(all).unwrap().iter().map(names).collect();
-        // 묶음 안은 많이 쓴 순서, 보호 태그는 맨 앞(합칠 이름). 숫자 이름과 짧은 이름, 두 칸 다른 「카드」는 묶지 않는다
-        assert_eq!(groups, [vec!["카페", "까페"], vec!["Rust", "rust", "r ust"], vec!["여행", "여행의", "#여행"], vec!["메모", "메모들"]]);
+        let pairs = items(at(&data, "pairs").unwrap()).unwrap();
+        let names = |g: &TagGroup| (g.0, g.2.iter().map(|t| s_of(at(t, "tag").unwrap()).unwrap().to_owned()).collect::<Vec<_>>().join(","));
+        let groups: Vec<(&str, String)> = similar_tags(all, pairs).unwrap().iter().map(names).collect();
+        // 글자 하나 다른 「감자·감지」「카페·까페」, 숫자 이름, 한 글자 「일」, 낱말 안쪽 「cat·cats」는 묶지 않는다.
+        // 많이 쓴 「요리도구」는 「요리」 묶음에 안 들어가고, 보호 태그는 품긴 쪽이어도 맨 앞(합칠 이름)이다
+        assert_eq!(
+            groups,
+            [
+                ("표기만 다름", "Rust,rust,r-ust".to_owned()),
+                ("품는 이름", "요리,집요리".to_owned()),
+                ("품는 이름", "cat,cat-food".to_owned()),
+                ("품는 이름", "노래,AI노래".to_owned()),
+                ("품는 이름", "메모,메모들".to_owned()),
+                ("자주 같이 붙음", "장마,우산".to_owned()),
+            ]
+        );
         let html = tags_page(&data, &Value::Null, PAGE_ROWS).unwrap();
-        assert!(html.contains(r#"id="similar"><h2>비슷한 이름 <span class="c">4</span>"#), "{html}");
-        assert!(html.contains(r#"<input type="checkbox" name="t" value="까페" checked> 까페</label>"#), "{html}");
-        assert_eq!(html.matches(r#"data-tag-go="look">합치기</button>"#).count(), 4, "{html}");
+        assert!(html.contains(r#"id="similar"><h2>비슷한 이름 <span class="c">6</span>"#), "{html}");
+        // 표기만 다른 묶음은 모두, 나머지는 맨 앞만 골라 둔다
+        assert!(html.contains(r#"<input type="checkbox" name="t" value="r-ust" checked> r-ust</label>"#), "{html}");
+        assert!(html.contains(r#"<input type="checkbox" name="t" value="노래" checked> 노래</label>"#), "{html}");
+        assert!(html.contains(r#"<input type="checkbox" name="t" value="AI노래"> AI노래</label>"#), "{html}");
+        assert_eq!(html.matches(r#"data-tag-go="look">합치기</button>"#).count(), 6, "{html}");
         assert!(html.contains(r##"href="/tags#similar""##), "{html}");
         // 거른 목록에는 묶음 카드가 없다
         assert!(!tags_page(&data, &Value::int(1), PAGE_ROWS).unwrap().contains(r#"id="similar""#));
-        assert_eq!(edit_distance(&['a', 'b', 'c'], &['a', 'c']), 1);
+        // `pairs`가 없는 옛 답도 그린다
+        let old = json::loads(&format!(r#"{{"aliases": [], "ops": [], "tags": [{}]}}"#, rows.join(","))).unwrap();
+        assert!(tags_page(&old, &Value::Null, PAGE_ROWS).unwrap().contains(r#"비슷한 이름 <span class="c">5</span>"#));
     }
 
     #[test]

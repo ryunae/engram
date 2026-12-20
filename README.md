@@ -263,7 +263,7 @@ Personal notes, passwords, backups, logs, cloud paths and host names are never c
 | `/events` | Month calendar, week view, and that day's events |
 | `/notes`, `/retro` | Notes and retrospectives |
 | `/search?q=` | Text search over tasks, events and notes |
-| `/tags` | Tag list with rename, merge and delete, plus look-alike name groups you can merge after a preview |
+| `/tags` | Tag list with rename, merge and delete, plus merge suggestions (names differing only in case or spacing, a rarely used tag whose name starts or ends with another tag, and pairs that usually sit on the same items) you can merge after a preview |
 | `/memory` | Bot memories: filter, accept, edit or discard proposals (several at once), copy the brief for another bot, and see when each bot last read its brief (`GET /brief/reads`; the band warns when a bot token has not read it for 7 days) |
 | `/item/<id>` | One item in full, status buttons, and the work log if it is a task |
 | `/write`, `/write/<id>` | Manuscripts: binder, text, and an AI panel (module `manuscript`) |
