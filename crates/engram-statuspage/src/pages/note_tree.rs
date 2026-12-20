@@ -3,6 +3,7 @@
 //! 정렬·쓴 사람·「이 가지만 보기」(`root`)는 가지마다 들고 간다. 접고 편 것과 스크롤 자리는 edit.js 가 기기에 남긴다.
 //! 「최근」 가지 밑은 최근 연 노트다(노트 1-8, 재료의 `recent`). 번호가 서버 설정에 쌓여 어느 기기에서 열었든 같다.
 //! 태그 가지(노트 3-2): 도구 줄(`li.tgb`)에 태그 정리(`/tags`) 링크를 그리고, edit.js 가 좁히기 칸과 「이름순」 단추를 단다. 태그 줄을 ⌘-클릭하면 지금 조건에 더한다.
+//! 중첩 태그(노트 3-1): `요리/메인` 은 `요리` 줄 밑에 접는 가지로 선다(`li.tgc`). 윗가지 줄과 그 수는 재료가 준다(`core.tag_paths`).
 //! 좁은 화면(1200px 아래)에서는 나무가 한 단계다(노트 1-7): `/notes` 주소 끝에 `#ntree` 가 붙으면 나무만 보이고, 없으면 숨는다(page.css, edit.js).
 
 use super::*;
@@ -37,6 +38,17 @@ fn line(href: &str, icon: &str, name: &str, n: Option<&Value>, cur: Option<&str>
 /// 링크가 아닌 가지 머리(태그, 틀, 오늘, 그 밖).
 fn label(icon: &str, name: &str, n: usize) -> String {
     format!(r#"<span class="tl">{icon}<span class="tn">{name}</span><span class="c">{n}</span></span>"#)
+}
+
+/// 태그 한 줄(`li.tgr`, 밑의 줄은 `li.tgc`). 아랫가지(`below`)가 있으면 접는 가지이고 이름은 윗가지 뒤의 글자만 적는다(`skip`).
+/// 지금 목록의 태그를 품은 가지는 펴서 그린다. `a` 는 (태그, 적을 이름, 수)로 링크를 그린다.
+fn tag_row(t: &Value, cls: &str, skip: usize, below: &IndexMap<&str, Vec<&Value>>, a: &dyn Fn(&str, &str, &Value) -> String) -> R<String> {
+    let name = s_of(at(t, "tag")?)?;
+    let head = a(name, name.get(skip..).filter(|x| !x.is_empty()).unwrap_or(name), at(t, "n")?);
+    let Some(kids) = below.get(name) else { return Ok(format!(r#"<li class="{cls}">{head}</li>"#)) };
+    let kids = kids.iter().map(|k| tag_row(k, "tgc", name.len() + 1, below, a)).collect::<R<String>>()?;
+    let open = if kids.contains("aria-current") { " open" } else { "" };
+    Ok(format!(r#"<li class="{cls}"><details data-k="t:{}"{open}><summary>{head}</summary><ul>{kids}</ul></details></li>"#, e(name)))
 }
 
 /// `tree` 가 없으면(옛 API, 읽기 실패) 빈 글이다.
@@ -123,14 +135,23 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
     // 줄마다 `li.tgr` 다(노트 3-2). edit.js 가 이 줄들을 이름순으로 다시 세우고 좁히기 칸에 친 글자로 거른다.
     // 조건이 여럿인 목록(⌘-클릭으로 더한 태그, 태그와 거르기)에 든 태그도 표시한다(`aria-current="true"`).
     let tags = rows("tags")?;
-    let tag_li = |t: &Value, cls: &str| -> R<String> {
-        let name = s_of(at(t, "tag")?)?;
+    let tag_a = |name: &str, shown: &str, n: &Value| {
         let cond = [("tag", name)];
-        let on = cur(&cond).or_else(|| s.tags.iter().any(|x| x == name).then_some("true"));
-        Ok(format!(r#"<li class="{cls}">{}</li>"#, line(&to(&cond), "", name, Some(at(t, "n")?), on)))
+        line(&to(&cond), "", shown, Some(n), cur(&cond).or_else(|| s.tags.iter().any(|x| x == name).then_some("true")))
     };
-    let rare = |t: &&Value| int_get(t, "n", 0).is_ok_and(|n| n < 2);
-    let (top, rest) = tags.split_at(tags.len().min(TREE_TAGS));
+    // 중첩 태그(노트 3-1): `요리/메인` 은 `요리` 줄 밑에 접혀 선다. 윗가지 줄은 재료가 같이 준다(core.tag_paths). 없으면(옛 API) 제 이름 그대로 뿌리 줄이다
+    let names = tags.iter().map(|t| s_of(at(t, "tag")?)).collect::<R<Vec<_>>>()?;
+    let mut below: IndexMap<&str, Vec<&Value>> = IndexMap::new();
+    let mut roots = Vec::new();
+    for (t, name) in tags.iter().zip(&names) {
+        match name.rfind('/').map(|i| &name[..i]).filter(|p| names.contains(p)) {
+            Some(p) => below.entry(p).or_default().push(t),
+            None => roots.push(t),
+        }
+    }
+    let tag_li = |t: &Value, cls: &str| tag_row(t, cls, 0, &below, &tag_a);
+    let rare = |t: &&&Value| int_get(t, "n", 0).is_ok_and(|n| n < 2);
+    let (top, rest) = roots.split_at(roots.len().min(TREE_TAGS));
     // 도구 줄: 태그 정리 화면(합치기·이름 바꾸기)으로 가는 링크. 좁히기 칸과 이름순 단추는 edit.js 가 이 줄에 단다
     let mut tag_rows = r#"<li class="tgb"><a href="/tags" title="태그 합치기, 이름 바꾸기">정리</a></li>"#.to_owned();
     tag_rows += &top.iter().map(|t| tag_li(t, "tgr")).collect::<R<String>>()?;
@@ -365,6 +386,53 @@ mod tests {
             )),
             "{html}"
         );
+    }
+
+    /// 중첩 태그(노트 3-1): 아랫가지는 윗가지 줄 밑에 접혀 서고 이름은 끝 글자만이다. 링크와 표시는 태그 전체 이름을 쓴다.
+    #[test]
+    fn nested_tags_fold_under_their_parent() {
+        let mut t = tree();
+        if let Value::Dict(d) = &mut t {
+            let rows = r#"[{"tag": "요리", "n": 3}, {"tag": "요리/메인", "n": 2}, {"tag": "요리/메인/면", "n": 1}, {"tag": "요리/후식", "n": 1},
+                           {"tag": "차/잎", "n": 1}, {"tag": "a/", "n": 1}, {"tag": "a", "n": 1}]"#;
+            d.insert("tags".to_owned(), json::loads(rows).unwrap());
+        }
+        let html = note_tree(&t, &seen(&[], &[])).unwrap();
+        let (y, m) = ("%EC%9A%94%EB%A6%AC", "%EB%A9%94%EC%9D%B8");
+        assert!(
+            html.contains(&format!(
+                concat!(
+                    r#"<li class="tgr"><details data-k="t:요리"><summary><a class="tl" href="/notes?tag={y}"><span class="tn">요리</span><span class="c">3</span></a></summary>"#,
+                    r#"<ul><li class="tgc"><details data-k="t:요리/메인"><summary><a class="tl" href="/notes?tag={y}%2F{m}"><span class="tn">메인</span><span class="c">2</span></a></summary>"#,
+                    r#"<ul><li class="tgc"><a class="tl" href="/notes?tag={y}%2F{m}%2F%EB%A9%B4"><span class="tn">면</span><span class="c">1</span></a></li></ul></details></li>"#,
+                    r#"<li class="tgc"><a class="tl" href="/notes?tag={y}%2F%ED%9B%84%EC%8B%9D"><span class="tn">후식</span>"#
+                ),
+                y = y,
+                m = m
+            )),
+            "{html}"
+        );
+        // 윗가지 줄이 없는 태그(옛 API)는 제 이름 그대로 뿌리 줄이다. 뒤가 빈 이름(`a/`)은 전체 이름으로 적는다
+        assert!(
+            html.contains(r#"<li class="tgr"><a class="tl" href="/notes?tag=%EC%B0%A8%2F%EC%9E%8E"><span class="tn">차/잎</span>"#),
+            "{html}"
+        );
+        assert!(html.contains(r#"<li class="tgc"><a class="tl" href="/notes?tag=a%2F"><span class="tn">a/</span>"#), "{html}");
+        // 아랫가지가 지금 목록이면 그 위의 가지가 모두 펴진다. 윗가지가 지금 목록이면 접힌 채다
+        let deep = ["요리/메인/면".to_owned()];
+        let html = note_tree(&t, &seen(&deep, &[])).unwrap();
+        for k in ["tags", "t:요리", "t:요리/메인"] {
+            assert!(html.contains(&format!(r#"<details data-k="{k}" open>"#)), "{k}: {html}");
+        }
+        assert!(html.contains(&format!(r#"href="/notes?tag={y}%2F{m}%2F%EB%A9%B4" aria-current="page">"#)), "{html}");
+        let top = ["요리".to_owned()];
+        let html = note_tree(&t, &seen(&top, &[])).unwrap();
+        assert!(
+            html.contains(&format!(r#"<details data-k="t:요리"><summary><a class="tl" href="/notes?tag={y}" aria-current="page">"#)),
+            "{html}"
+        );
+        // 뿌리 줄만 「한 번 쓴 태그」 로 숨는다. 가지 머리의 수는 줄 전체다
+        assert!(html.contains(r#"<span class="tn">태그</span><span class="c">7</span>"#) && !html.contains("tg1"), "{html}");
     }
 
     #[test]

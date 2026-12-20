@@ -3,6 +3,7 @@
 //! 칸을 비우고 많이 쓴 순으로 돌아가면 서버가 그린 자리(많이 쓴 20개, 「그 밖」, 숨긴 줄)로 되돌아간다.
 //! 좁히기 칸에 친 글자는 쓰던 글로 치지 않고, 1분 새로 고침이 나무를 갈아 끼워도 좁힌 채로 남는다.
 //! 태그 줄을 ⌘-클릭하면 지금 목록의 조건에 그 태그를 더하고(든 태그면 뺀다), 그냥 누르면 예전처럼 그 태그 하나로 바꾼다. 노트 화면의 나무에서도 같다.
+//! 중첩 태그(노트 3-1): `요리/메인` 은 `요리` 줄 밑에 접혀 선다. 접고 편 것은 기기에 남고, 이름순과 좁히기가 가지 안의 줄에도 먹는다.
 
 mod common;
 
@@ -73,6 +74,20 @@ fn click_tag(p: &mut Page<'_>, name: &str, meta: bool) {
     }
 }
 
+/// 화면이 뜨고 도구 줄이 선 뒤, 폰이면 나무 단계로 간다. 태그 가지가 접혀 있으면 편다.
+fn ready(p: &mut Page<'_>, phone: bool) {
+    p.wait_shown("main .ndense");
+    p.wait_for("!!document.querySelector('.ntr li.tgb > button')");
+    if phone {
+        p.tap("main > .nup");
+        p.wait_for("document.body.classList.contains('nt1') && document.querySelector('main > details.ntree').open");
+        p.wait_animations();
+    }
+    if !p.eval("document.querySelector(\".ntr details[data-k='tags']\").open").as_bool().unwrap() {
+        unfold(p, "tags", phone);
+    }
+}
+
 #[test]
 fn tag_branch_sorts_narrows_and_adds_to_the_condition() {
     // 많이 쓴 20개(이름은 쓴 횟수와 다른 순서), 「그 밖」 셋, 한 번 쓴 태그 셋
@@ -127,19 +142,7 @@ fn tag_branch_sorts_narrows_and_adds_to_the_condition() {
         });
         let first = "main ul.log > li a[href^='/item/']";
         let (find, sort) = (".ntr li.tgb > input", ".ntr li.tgb > button");
-        // 화면이 뜨고 도구 줄이 선 뒤, 폰이면 나무 단계로 간다. 태그 가지가 접혀 있으면 편다
-        let ready = |p: &mut Page<'_>| {
-            p.wait_shown("main .ndense");
-            p.wait_for("!!document.querySelector('.ntr li.tgb > button')");
-            if phone {
-                p.tap("main > .nup");
-                p.wait_for("document.body.classList.contains('nt1') && document.querySelector('main > details.ntree').open");
-                p.wait_animations();
-            }
-            if !p.eval("document.querySelector(\".ntr details[data-k='tags']\").open").as_bool().unwrap() {
-                unfold(p, "tags", phone);
-            }
-        };
+        let ready = |p: &mut Page<'_>| ready(p, phone);
         let tap = |p: &mut Page<'_>, sel: &str| {
             p.eval(&format!("document.querySelector(\"{sel}\").scrollIntoView({{block: 'center'}})"));
             if phone { p.tap(sel) } else { p.click(sel) }
@@ -272,5 +275,158 @@ fn tag_branch_sorts_narrows_and_adds_to_the_condition() {
         shot(&mut p, &format!("{width}-5-root"));
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
         a.check(&mut c, format!("{width}: 태그 가지"));
+    }
+}
+
+/// 보이는 태그 줄(윗가지와 아랫가지)의 이름. 아랫가지는 끝 글자만 적힌다.
+const ROWS: &str = "[...document.querySelectorAll('.ntr li:is(.tgr, .tgc)')].filter(x => x.checkVisibility()).map(x => x.querySelector('.tn').textContent)";
+
+/// 중첩 태그(노트 3-1): 아랫가지는 윗가지 밑에 접혀 있고, 펴면 들여 선다. 편 것은 기기에 남는다.
+/// 이름순은 가지 안도 세우고, 좁히면 걸린 줄과 그 윗가지만 펴져 남는다. 비우면 접힌 것이 돌아온다. ⌘-클릭은 아랫가지도 조건에 더한다.
+#[test]
+fn nested_tags_fold_sort_and_narrow() {
+    let long = "한번/아래쪽 이름이 아주 길어서 나무 칸을 넘칠 만한 태그";
+    // core.note_tree 가 주는 모양: 윗가지 줄이 같이 오고(차 는 그 이름을 단 노트가 없다) 많이 쓴 순이다. 뿌리 20줄 뒤는 「그 밖」(메모, 차), 한 번 쓴 뿌리(봄, 한번)는 숨는다
+    let mut tags = vec![json!({"tag": "요리", "n": 70})];
+    tags.extend((0..19).map(|i| json!({"tag": format!("태그{i:02}"), "n": 60 - i})));
+    tags.extend(
+        [
+            ("메모", 5),
+            ("요리/메인", 4),
+            ("차", 3),
+            ("요리/메인/면", 2),
+            ("요리/후식", 2),
+            ("차/브랜드", 2),
+            ("봄", 1),
+            ("요리/국", 1),
+            ("차/잎", 1),
+            ("한번", 1),
+            (long, 1),
+        ]
+        .map(|(t, n)| json!({"tag": t, "n": n})),
+    );
+    let tree =
+        json!({"total": 993, "bot": 133, "pinned": 2, "loose": 812, "areas": [], "projects": [], "types": [], "tags": tags, "today": []});
+    let list = |title: &str, tags: &[&str]| {
+        let chips: Vec<_> = tags.iter().map(|t| json!({"tag": t, "n": 2})).collect();
+        with(&notes(), json!({"total": 1, "tags": chips, "items": [note_row(7, title, json!(tags), "본문 첫 줄")]}))
+    };
+    let items = |tags: &[&str]| {
+        let mut q = vec![("kind", "note")];
+        q.extend(tags.iter().map(|t| ("tag", *t)));
+        q.extend([("by", "user"), ("limit", "50")]);
+        format!("/items?{}", enc(&q))
+    };
+    let web = Web::with(
+        board()
+            .set(items(&[]), list("내가 쓴 노트", &[]))
+            .set(items(&["요리/메인/면"]), list("면 노트", &["요리/메인/면"]))
+            .set(items(&["요리/메인/면", "요리/후식"]), list("면과 후식 노트", &["요리/메인/면", "요리/후식"]))
+            .set(format!("/note_tree?day={}", now_day()), tree),
+        Opts { owner: Some("user"), ..Opts::default() },
+    );
+    let open =
+        |p: &mut Page<'_>, key: &str| p.eval(&format!("document.querySelector(\".ntr details[data-k='{key}']\").open")).as_bool().unwrap();
+    let mut c = Checks::new("browser_tag_branch.rs");
+    let mut b = common::browser();
+    for (width, phone) in [(1440, false), (390, true)] {
+        let view = if phone { View::new(width, 844).phone() } else { View::new(width, 900) };
+        let mut p = b.page(view, |r: &Req| match r.pathname() {
+            "/notes" => Answer::html(&web.body(r.path()), ""),
+            _ => Answer::Abort,
+        });
+        let (find, sort) = (".ntr li.tgb > input", ".ntr li.tgb > button");
+        let tap = |p: &mut Page<'_>, sel: &str| {
+            p.eval(&format!("document.querySelector(\"{sel}\").scrollIntoView({{block: 'center'}})"));
+            if phone { p.tap(sel) } else { p.click(sel) }
+        };
+        let kids = |p: &mut Page<'_>, key: &str| {
+            p.eval(&format!(
+                "[...document.querySelectorAll(\".ntr details[data-k='{key}'] > ul > li\")].map(x => x.querySelector('.tn').textContent)"
+            ))
+        };
+        p.goto("https://engram.test/notes");
+        ready(&mut p, phone);
+        let mut a = Asserts::default();
+
+        // 처음: 아랫가지는 접혀 있다. 윗가지 줄의 수는 아랫가지까지 센 수다
+        let rows = p.eval(ROWS);
+        a.eq((rows[0].clone(), rows.as_array().map(Vec::len)), (json!("요리"), Some(20)), "뿌리 20줄만 보인다");
+        a.eq(p.text(".ntr details[data-k='t:요리'] > summary .c"), "70".to_owned(), "윗가지의 수");
+        a.ok(!open(&mut p, "t:요리"), "아랫가지는 접혀 있다");
+
+        // 펴면 아랫가지가 많이 쓴 순으로 들여 선다. 이름은 끝 글자만이다. 한 단 더 펴진다
+        unfold(&mut p, "t:요리", phone);
+        a.eq(kids(&mut p, "t:요리"), json!(["메인", "후식", "국"]), "아랫가지는 많이 쓴 순");
+        unfold(&mut p, "t:요리/메인", phone);
+        a.eq(
+            p.eval(ROWS).as_array().map(|r| r[..5].to_vec()),
+            Some(vec![json!("요리"), json!("메인"), json!("면"), json!("후식"), json!("국")]),
+            "두 단을 편 줄",
+        );
+        a.eq(
+            p.eval("(() => { const x = k => document.querySelector(`.ntr details[data-k='${k}'] > summary .tn`).getBoundingClientRect().left, leaf = [...document.querySelectorAll('.ntr li.tgc > a .tn')].find(t => t.textContent === '면').getBoundingClientRect(); return x('t:요리') < x('t:요리/메인') && x('t:요리/메인') < leaf.left && leaf.right <= innerWidth; })()"),
+            json!(true),
+            "아랫가지는 단마다 들여 선다",
+        );
+        a.eq(p.eval(OVER), json!(0), "편 가지 넘침 없음");
+        shot(&mut p, &format!("{width}-6-nested"));
+
+        // 편 것은 기기에 남는다
+        p.goto("https://engram.test/notes");
+        ready(&mut p, phone);
+        a.ok(open(&mut p, "t:요리") && open(&mut p, "t:요리/메인") && !open(&mut p, "t:차"), "다시 열어도 편 가지는 펴져 있다");
+
+        // 이름순: 뿌리도 가지 안도 이름순이다. 끄면 많이 쓴 순으로 돌아온다
+        tap(&mut p, sort);
+        p.wait_for("document.querySelector('.ntr li.tgb > button').getAttribute('aria-pressed') === 'true'");
+        a.eq(kids(&mut p, "t:요리"), json!(["국", "메인", "후식"]), "이름순은 가지 안도 세운다");
+        a.eq(p.eval(ROWS).as_array().map(|r| r[..2].to_vec()), Some(vec![json!("메모"), json!("요리")]), "이름순의 뿌리");
+        tap(&mut p, sort);
+        p.wait_for("document.querySelector('.ntr li.tgb > button').getAttribute('aria-pressed') === 'false'");
+        a.eq(kids(&mut p, "t:요리"), json!(["메인", "후식", "국"]), "끄면 가지 안도 많이 쓴 순");
+
+        // 좁히기: 걸린 줄과 그 윗가지만 남고 가지가 펴진다. 태그 전체 이름(요리/후)으로도 걸린다. 접혀 있던 가지와 숨은 뿌리 밑의 줄도 걸린다
+        p.fill(find, "면");
+        a.eq(p.eval(ROWS), json!(["요리", "메인", "면"]), "아랫가지 이름으로 좁히기");
+        p.fill(find, "요리/후");
+        a.eq(p.eval(ROWS), json!(["요리", "후식"]), "태그 전체 이름으로 좁히기");
+        p.fill(find, "잎");
+        a.eq((p.eval(ROWS), open(&mut p, "t:차")), (json!(["차", "잎"]), true), "접혀 있던 가지가 펴져 걸린다");
+        p.fill(find, "아래쪽");
+        a.eq(p.eval(ROWS), json!(["한번", "아래쪽 이름이 아주 길어서 나무 칸을 넘칠 만한 태그"]), "숨은 뿌리 밑의 줄도 걸린다");
+        a.eq(p.eval(BAR)["over"].clone(), json!(0), "긴 아랫가지 이름이 걸려도 넘치지 않는다");
+        shot(&mut p, &format!("{width}-7-nested-narrowed"));
+        p.fill(find, "요리");
+        a.eq(p.eval(ROWS), json!(["요리", "메인", "면", "후식", "국"]), "윗가지 이름이면 밑의 줄이 다 걸린다");
+        // 비우면 접고 편 것이 치기 전으로 돌아온다
+        p.press("Escape");
+        a.ok(open(&mut p, "t:요리") && !open(&mut p, "t:차") && !open(&mut p, "t:한번"), "비우면 접힌 가지는 다시 접힌다");
+        a.eq(p.eval(ROWS).as_array().map(Vec::len), Some(24), "비우면 처음 줄(뿌리 20 + 편 가지의 넷)");
+
+        // Enter 는 걸린 첫 줄을 연다(그 윗가지가 아니다). 그 목록에서는 윗가지가 모두 펴지고 그 줄이 표시된다
+        p.fill(find, "면");
+        p.focus(find);
+        p.press("Enter");
+        p.wait_for("new URLSearchParams(location.search).get('tag') === '요리/메인/면'");
+        ready(&mut p, phone);
+        a.eq(p.text("main ul.log > li a[href^='/item/']"), "면 노트".to_owned(), "Enter 로 연 아랫가지 목록");
+        a.eq(
+            p.eval("[...document.querySelectorAll('.ntr a.tl[aria-current]')].map(x => x.querySelector('.tn').textContent + ':' + x.getAttribute('aria-current'))"),
+            json!(["면:page"]),
+            "아랫가지 줄이 표시된다",
+        );
+        a.eq(p.eval(OVER), json!(0), "아랫가지 목록 넘침 없음");
+
+        if !phone {
+            // ⌘-클릭: 아랫가지도 지금 조건에 더한다
+            click_tag(&mut p, "후식", true);
+            p.wait_for("new URLSearchParams(location.search).getAll('tag').join() === '요리/메인/면,요리/후식'");
+            ready(&mut p, phone);
+            a.eq(p.text("main ul.log > li a[href^='/item/']"), "면과 후식 노트".to_owned(), "⌘-클릭으로 더한 아랫가지");
+            a.eq(p.eval(OVER), json!(0), "두 아랫가지 목록 넘침 없음");
+        }
+        a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
+        a.check(&mut c, format!("{width}: 중첩 태그"));
     }
 }

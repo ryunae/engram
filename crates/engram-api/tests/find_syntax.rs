@@ -104,6 +104,17 @@ fn query_filters_narrow_find_and_items() {
     both("kind:event", &[party]);
     both("area:집안일", &[t_home]);
     both("tag:업무 -회의", &[secret]);
+    // 중첩 태그(노트 3-1): 윗가지로 거르면 아랫가지도 잡힌다. 글자가 앞에서 같기만 한 태그와 아랫가지 이름만으로는 안 잡힌다
+    // (노트로 넣지 않는다. 아래 벡터 시험이 노트 수를 센다. 노트 목록의 태그 거르기는 engram-ops 의 tags 시험이 본다)
+    let nest = leave("qxnest 파스타", json!({"kind": "task", "title": "qxnest 파스타", "tags": ["qx요리/메인/면"]}));
+    let side = leave("qxnest 장보기", json!({"kind": "event", "title": "qxnest 장보기", "tags": ["qx요리"], "day": "2031-05-01"}));
+    leave("qxnest 요리책", json!({"kind": "task", "title": "qxnest 요리책", "tags": ["qx요리책"]}));
+    both("tag:qx요리", &[nest, side]);
+    both("tag:qx요리/메인", &[nest]);
+    both("tag:qx요리/메인/면 qxnest", &[nest]);
+    both("tag:qx요리 tag:qx요리/메인", &[nest]);
+    both("tag:메인", &[]);
+    both("tag:qx요리/", &[]);
     // 첨부(PDF·그림)에서 뽑은 글로 잡힌 항목에도 같은 거르기가 걸린다(search.attached_hits 갈래). 빼기는 첨부 글도 본다
     let sha = "a".repeat(64);
     let img = db

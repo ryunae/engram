@@ -30,7 +30,7 @@ begin
   end if;
   return (
     with active as materialized (
-      select a.id, a.title, a.tags, a.day, a.occurred_at, a.created_by, a.project,
+      select a.id, a.title, a.tags, a.day, a.occurred_at, a.created_by, a.project, core.tag_paths(a.tags) as paths,
              a.tags && array['봇용', '업무', '회고'] or exists (select 1 from core.items i join core.documents d on d.id = i.document_id
                                                         where i.id = a.id and d.source_key like 'daily:%') as hidden
         from core.state_at('infinity') a
@@ -44,7 +44,8 @@ begin
                                         + (select count(*) from core.links l join core.items f on f.id = l.from_id
                                             where l.to_id = a.id and f.kind <> 'log') end as links
         from active a
-       where (case when cardinality(p_tags) = 0 then not a.hidden else a.tags @> p_tags end)
+       -- 태그는 윗가지까지 펴서 맞춘다(core.tag_paths): `요리` 로 거르면 `요리/메인` 도 잡힌다
+       where (case when cardinality(p_tags) = 0 then not a.hidden else a.paths @> p_tags end)
          and (hits is null or hits ? a.id::text)
          -- 기간은 그날(day, 없으면 남긴 날), 이름표는 남긴 쪽(created_by). 비면 거르지 않는다
          and (p_from is null or coalesce(a.day, a.occurred_at::date) >= p_from)
@@ -60,11 +61,12 @@ begin
                       else exists (select 1 from core.items i where i.id = a.id and i.project_id = p_project) end)
          and (p_type is null or exists (select 1 from core.items i where i.id = a.id and i.type = p_type))
          and (p_area is null or a.id in (select * from core.member_ids(p_area)))),
+    -- 태그 수는 윗가지에도 센다(`요리/메인` 노트는 `요리` 에도 하나). 그 칩을 눌렀을 때의 목록과 같은 기준이다
     -- 태그 수는 쓴 쪽(p_by, p_not_by)을 따른다. 「내 글」 목록의 칩이 봇 글까지 세지 않게(2026-12-20)
     per_day as (
-      select t.tag, a.day, count(*) as c from active a, unnest(a.tags) t(tag)
+      select t.tag, a.day, count(*) as c from active a, unnest(a.paths) t(tag)
        where (t.tag = any (array['봇용', '업무', '회고'])
-              or case when cardinality(p_tags) = 0 then not a.hidden else a.tags @> p_tags end)
+              or case when cardinality(p_tags) = 0 then not a.hidden else a.paths @> p_tags end)
          and (p_by is null or a.created_by = p_by)
          and (p_not_by is null or a.created_by <> p_not_by)
        group by t.tag, a.day),
@@ -75,7 +77,7 @@ begin
       'total', (select count(*) from picked),
       'tags', (select coalesce(jsonb_agg(to_jsonb(t) order by t.n desc, t.tag), '[]') from per_tag t),
       -- 정렬에 쓴 값(연결 수, 고친 때)은 그 정렬일 때만 줄에 싣는다
-      'items', (select coalesce(jsonb_agg(to_jsonb(x) - array['score', 'pinned', 'edited_at', 'links']
+      'items', (select coalesce(jsonb_agg(to_jsonb(x) - array['score', 'pinned', 'edited_at', 'links', 'paths']
                                           || jsonb_build_object('body', i.body, 'said_by', d.said_by)
                                           || case srt when 'links' then jsonb_build_object('links', x.links)
                                                       when 'edited' then jsonb_build_object('edited_at', x.edited_at) else '{}' end

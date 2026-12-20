@@ -215,6 +215,58 @@ fn tags() {
         &pairs,
     );
 
+    // 중첩 태그(노트 3-1): 저장은 글자 그대로, 읽을 때 윗가지까지 편다(core.tag_paths)
+    let paths = |tags: &str| c.call(&format!("select to_jsonb(array(select unnest(core.tag_paths('{tags}'::text[])) order by 1))"));
+    ck.check_d(
+        "TG20 윗가지: `/` 앞까지마다 하나, 맨 앞 `/` 는 안 가르고, 같은 이름은 한 번",
+        paths("{a/b/c,a/d,x,/y,z/}") == json!(["/y", "a", "a/b", "a/b/c", "a/d", "x", "z", "z/"]) && paths("{}") == json!([]),
+        paths("{a/b/c,a/d,x,/y,z/}"),
+    );
+    let nest = c
+        .capture(
+            &json!([
+                note("겹 파스타", &["겹요리/메인", "겹요리/면"]),
+                note("겹 빵", &["겹요리/후식"]),
+                note("겹 책", &["겹요리책"]),
+                note("겹 고정", &["고정/겹"])
+            ]),
+            "nest",
+            O,
+        )
+        .unwrap();
+    let [pasta, bread, _book, pin] = [0, 1, 2, 3].map(|i| id(&nest["items"][i]));
+    let listed_by = |tags: &str| c.call(&format!("select core.note_list('{tags}'::text[], null, 50)"));
+    let n_of = |rows: &Value, name: &str| rows.as_array().unwrap().iter().find(|t| t["tag"] == name).map(|t| t["n"].clone());
+    let (up, down, tree) = (listed_by("{겹요리}"), listed_by("{겹요리/메인}"), c.call("select core.note_tree()"));
+    ck.check_d(
+        "TG21 태그로 거르면 아랫가지도 잡힌다. 앞 글자만 같은 태그는 아니다. 저장된 태그는 그대로다",
+        ids(&up["items"]) == [bread, pasta]
+            && up["total"] == 2
+            && ids(&down["items"]) == [pasta]
+            && ids(&listed_by("{겹요리,겹요리/후식}")["items"]) == [bread]
+            && ids(&listed_by("{메인}")["items"]).is_empty()
+            && down["items"][0]["tags"] == json!(["겹요리/메인", "겹요리/면"])
+            && down["items"][0].get("paths").is_none(),
+        format!("({up}, {down})"),
+    );
+    ck.check_d(
+        "TG22 가지의 수는 윗가지에도 센다. 아랫가지 둘을 단 노트는 윗가지에 한 번이고, 눌렀을 때의 목록 수와 같다",
+        n_of(&tree["tags"], "겹요리") == Some(json!(2))
+            && n_of(&tree["tags"], "겹요리/메인") == Some(json!(1))
+            && n_of(&tree["tags"], "겹요리책") == Some(json!(1))
+            && n_of(&listed_by("{}")["tags"], "겹요리") == Some(json!(2))
+            && n_of(&up["tags"], "겹요리/후식") == Some(json!(1)),
+        format!("({}, {})", tree["tags"], up["tags"]),
+    );
+    ck.check_d(
+        "TG23 고정 밑의 태그: 고정 목록과 고정 수에 들고, 태그 가지에는 제 이름으로만 선다",
+        ids(&listed_by("{고정}")["items"]).contains(&pin)
+            && tree["pinned"] == listed_by("{고정}")["total"]
+            && n_of(&tree["tags"], "고정").is_none()
+            && n_of(&tree["tags"], "고정/겹") == Some(json!(1)),
+        format!("({}, {})", tree["pinned"], tree["tags"]),
+    );
+
     let review = start_api(
         &conf(&tmp, "review.toml", None, &[owner, ("bot_new_tags", toml::Value::String("review".into()))]),
         Some(&db.name),
