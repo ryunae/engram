@@ -93,8 +93,8 @@ fn list_click_swaps_only_the_note_body_on_wide_screens() {
         p.goto(&format!("https://engram.test/item/7?{cond}"));
         p.wait_shown(".sheet.doc");
         if phone {
-            // 폰은 목록 칸이 보이지 않는다. 누를 줄이 없으니 달라지는 것이 없다
-            a.eq((p.visible(".nlist"), p.eval(NOW)["over"].clone()), (false, json!(0)), "폰은 그대로");
+            // 폰은 목록 칸의 줄이 보이지 않는다(머리의 목록 이름 한 줄만 선다, 노트 1-7). 누를 줄이 없으니 달라지는 것이 없다
+            a.eq((p.visible(".nlist ul.log"), p.eval(NOW)["over"].clone()), (false, json!(0)), "폰은 그대로");
             a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
             drop(p);
             a.check(&mut c, format!("{width}: 본문만 바꿔 끼우기"));

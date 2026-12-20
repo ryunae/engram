@@ -700,7 +700,7 @@ body.nd main ul.log>li :is(.ex,.tag){display:none}
 .chip.ndense{border:0;font-weight:400;cursor:pointer}
 .chip.ndense[aria-pressed=true]{background:var(--action);color:var(--on-action);font-weight:500}
 /* 노트 나무(details.ntree, 2026-12-20, 노트 1-1): /notes 의 왼쪽 칸. 1200px 부터 main 을 두 칸(나무 220px | 목록)으로 나누고, 나무는 늘 펴진 채 화면에 붙어 따로 스크롤한다.
-   그보다 좁으면 제목 아래 「나무」 칩으로 접혀 있고 펴면 목록 위에 온다. 가지를 접고 편 것과 스크롤 자리는 edit.js 가 기기에 남긴다(ntree) */
+   그보다 좁으면 나무가 한 단계다(아래 「폰 세 단계」, 노트 1-7). 가지를 접고 편 것과 스크롤 자리는 edit.js 가 기기에 남긴다(ntree) */
 main>details.ntree{margin:0}
 main>details.ntree>summary{display:inline-flex;gap:var(--sp-1);font-size:var(--fs-s);font-weight:400;cursor:pointer}
 main>details.ntree>summary::-webkit-details-marker{display:none}
@@ -745,7 +745,7 @@ main>details.ntree>summary{display:none}
 main>details.ntree:not(.find)::details-content{height:auto;overflow:visible;opacity:1;content-visibility:visible;transition:none}
 }
 /* 노트 한 장 화면의 틀(2026-12-20, 노트 1-3): /notes 와 같은 나무 옆에 이 노트를 연 목록(aside.nlist, 300px)이 서고 본문은 남은 폭 가운데에 온다. 둘 다 서버가 그린다.
-   1200px 부터 보이고 그보다 좁으면 둘 다 숨는다(폰의 나무 → 목록 → 노트는 1-7). 「목록」 단추(edit.js, body.lshut)로 목록 칸만 접는다.
+   1200px 부터 보이고 그보다 좁으면 나무는 숨고 목록 칸은 머리 한 줄만 남는다(아래 「폰 세 단계」). 「목록」 단추(edit.js, body.lshut)로 목록 칸만 접는다.
    나무와 목록은 붙어 서야 해서 나무 칸을 칸 사이(--sp-6)만큼 줄이고 나무를 그만큼 내민다. 가운데 정렬(margin auto)한 칸은 격자에서 글 폭으로 줄어드니 폭을 채운다 */
 .nlist,.nlt{display:none}
 @media (max-width:1199px){
@@ -758,6 +758,36 @@ body:not(.lshut) main:has(>aside.nlist){grid-template-columns:calc(220px - var(-
 body:not(.lshut) main:has(>aside.nlist)>*{grid-column:3}
 body:not(.lshut) main:has(>aside.nlist)>details.ntree{grid-column:1;margin-right:calc(-1*var(--sp-6))}
 body:not(.lshut) main>aside.nlist{display:block;grid-column:2;grid-row:1/span 12;position:sticky;top:0;align-self:start;box-sizing:border-box;height:100vh;height:100dvh;overflow-y:auto;margin:calc(-1*var(--sp-5)) 0 -48px;padding:var(--sp-5) var(--sp-2) var(--sp-6);border-right:1px solid var(--line-1)}
+}
+/* 폰 세 단계(2026-12-20, 노트 1-7): 1200px 아래에서 노트는 나무 -> 목록 -> 노트로 들어간다. 서버는 폭을 모르니 셋을 다 그려 보내고 여기서 한 단계만 보인다.
+   1 나무: /notes 주소 끝이 #ntree 다(edit.js 가 body 에 nt1 을 단다. 1분 새로 고침이 화면을 갈아 끼워도 남는다. 스크립트가 없으면 :target 으로 본다). 제목, 찾기 칸, 나무만 보인다.
+   2 목록: 그 밖의 /notes. 제목 대신 「< 목록 이름 수」(a.nup)가 서고 누르면 1 로 간다. 한 줄 남기기 칸은 접혀 있고 [+](button.nplus)가 위에서 내려오는 칸으로 연다(body.npl).
+   종이에는 찍지 않는다(screen 에만 건다. 인쇄는 print.css).
+   3 노트: 목록 칸(aside.nlist)은 머리의 「< 목록 이름 수」 한 줄만 보이고 누르면 2 로 간다. 그 목록이 노트가 사는 곳이고(.athome) 빵부스러기가 한 칸뿐이면 같은 말이라 빵부스러기를 숨긴다 */
+.nup,.nplus{display:none}
+@media screen and (max-width:1199px){
+main>details.ntree,main:has(>.nup)>.head{display:none}
+.nup,main>aside.nlist .nall{display:block;margin:0 0 var(--sp-2);color:var(--text-1);font-size:var(--fs-l);font-weight:600;line-height:var(--ctl);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is(.nup,main>aside.nlist .nall)::before{content:"";display:inline-block;width:8px;height:8px;margin:0 var(--sp-3) 2px 3px;border-left:2px solid var(--text-2);border-bottom:2px solid var(--text-2);transform:rotate(45deg)}
+:is(.nup,main>aside.nlist .nall)>.c{margin-left:var(--sp-2);font-size:var(--fs-s);font-weight:400;color:var(--text-3)}
+main>aside.nlist{display:block}
+main>aside.nlist>:not(.nlh),main>aside.nlist>.nlh>details{display:none}
+main>aside.nlist>.nlh{padding:0;border:0}
+main:has(>aside.nlist.athome)>.crumb:has(>a:only-child){display:none}
+:is(body.nt1,body:has(#ntree:target)) main{display:flex;flex-direction:column}
+:is(body.nt1,body:has(#ntree:target)) main>.head{display:flex;order:-2}
+:is(body.nt1,body:has(#ntree:target)) main>.sheet{order:-1;margin-bottom:var(--sp-2)}
+:is(body.nt1,body:has(#ntree:target)) main>details.ntree{display:block}
+:is(body.nt1,body:has(#ntree:target)) :is(main>details.ntree>summary,main>.head>.c,main>.nup,main>.sheet>:not(.nhead),.nhead>.nbar){display:none}
+:is(body.nt1,body:has(#ntree:target)) main>details.ntree::details-content{height:auto;overflow:visible;opacity:1;content-visibility:visible;transition:none}
+:is(body.nt1,body:has(#ntree:target)) .ntr{font-size:var(--fs-m)}
+form.note[data-line]{display:none}
+body.npl form.note[data-line]{display:grid;position:fixed;z-index:20;top:calc(env(safe-area-inset-top,0px) + var(--sp-2));left:var(--sp-3);right:var(--sp-3);box-sizing:border-box;max-width:32rem;margin:0 auto;padding:var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-raised);box-shadow:var(--shadow-pop);animation:drop var(--t-normal) var(--ease)}
+.nplus{display:inline-flex;align-items:center;justify-content:center;position:fixed;z-index:14;right:calc(var(--sp-4) + env(safe-area-inset-right,0px));bottom:calc(52px + var(--sp-4) + env(safe-area-inset-bottom,0px));width:52px;height:52px;padding:0;border:0;border-radius:50%;background:var(--action);color:var(--on-action);box-shadow:var(--shadow-pop);cursor:pointer}
+.nplus>.i{width:24px;height:24px;transition:transform var(--t-normal) var(--ease)}
+.nplus[aria-expanded=true]>.i{transform:rotate(45deg)}
+body.typing .nplus{display:none}
+body.board main:has(>.nplus){padding-bottom:calc(52px + 52px + 2*var(--sp-4) + env(safe-area-inset-bottom,0px))}
 }
 form.evadd{margin:0 0 .6em}
 form.pnew{display:grid;grid-template-columns:1fr auto;gap:var(--sp-2);margin:0 0 .8em}

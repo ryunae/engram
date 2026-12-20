@@ -66,7 +66,7 @@ fn note_editor_fills_the_screen_and_the_list_has_one_line() {
 
         // 목록: 한 줄 입력에서 Enter 로 바로 남긴다
         p.goto("https://engram.test/notes");
-        p.wait_shown("form.note[data-line] textarea");
+        common::note_line(&mut p);
         a.ok(p.rect("form.note[data-line] textarea").h <= 60.0, format!("{at}: 목록의 쓰는 칸은 한 줄 높이"));
         p.click("form.note[data-line] textarea");
         p.type_text("한 줄 메모");
@@ -190,7 +190,7 @@ fn note_editor_fills_the_screen_and_the_list_has_one_line() {
         p.eval(LONG);
         p.wait_for("/^임시 저장 \\d\\d:\\d\\d$/.test(document.querySelector('form.ned .nstate').textContent)");
         p.goto("https://engram.test/notes");
-        p.wait_shown("form.note[data-line] textarea");
+        common::note_line(&mut p);
         p.goto("https://engram.test/notes/new?tag=%EC%A7%80%EC%8B%9D");
         p.wait_shown("form.ned .ntools .pvb");
         a.ok(p.value("form.ned textarea").starts_with("긴 노트 제목\n\n## 첫 절\n1번째 줄"), format!("{at}: 쓰던 글이 되살아난다"));
@@ -414,7 +414,7 @@ fn web_clip_fills_the_editor_from_the_hash() {
 
         // 목록: 링크는 넓은 화면에만 보이고, 북마클릿 글은 화면이 뜬 뒤 이 화면의 주소로 만들어진다. 여기서 누르면 쓰는 법만 알린다
         p.goto("https://engram.test/notes");
-        p.wait_shown("form.note[data-line] textarea");
+        common::note_line(&mut p);
         let href = p.attr("a.nclip", "href").unwrap_or_default();
         a.ok(
             href.starts_with("javascript:") && href.contains("\"https://engram.test/notes/new#\""),
@@ -468,7 +468,7 @@ fn web_clip_fills_the_editor_from_the_hash() {
         // 담은 글은 기기에 남아, # 이 지워진 주소로 다시 열어도 그대로다
         p.wait_for(&format!("({DRAFT}) !== null"));
         p.goto("https://engram.test/notes");
-        p.wait_shown("form.note[data-line] textarea");
+        common::note_line(&mut p);
         p.goto("https://engram.test/notes/new");
         p.wait_shown("form.ned .ntools .pvb");
         a.eq(p.value("form.ned textarea"), FILLED.to_owned(), format!("{at}: 다시 열어도 남는다"));
@@ -476,7 +476,7 @@ fn web_clip_fills_the_editor_from_the_hash() {
         // 쓰던 글이 있으면 덮지 않고 그 뒤에 잇는다. http·https 가 아닌 주소는 링크로 만들지 않는다
         p.eval("localStorage.setItem('engram:draft:note:/notes/new', JSON.stringify({v: '쓰던 글\\n', base: '', at: Date.now()}))");
         p.goto("https://engram.test/notes");
-        p.wait_shown("form.note[data-line] textarea");
+        common::note_line(&mut p);
         p.goto("https://engram.test/notes/new#title=%EB%91%98%EC%A7%B8&url=javascript%3Aalert(1)");
         p.wait_shown("form.ned .ntools .pvb");
         a.eq(p.value("form.ned textarea"), "쓰던 글\n\n둘째".to_owned(), format!("{at}: 쓰던 글 뒤에 잇는다"));
@@ -485,7 +485,7 @@ fn web_clip_fills_the_editor_from_the_hash() {
         // 담는 것이 아닌 # 은 건드리지 않는다
         p.eval("localStorage.clear()");
         p.goto("https://engram.test/notes");
-        p.wait_shown("form.note[data-line] textarea");
+        common::note_line(&mut p);
         p.goto("https://engram.test/notes/new#other");
         p.wait_shown("form.ned .ntools .pvb");
         a.eq(json!([p.value("form.ned textarea"), p.eval("location.hash")]), json!(["", "#other"]), format!("{at}: 다른 # 은 그대로"));
