@@ -2,11 +2,12 @@
 //! 재료는 `GET /note_tree`(`core.note_tree`)다. 가지를 누르면 그 조건 하나로 `/notes` 를 다시 연다(태그·찾기·거르기는 비운다).
 //! 정렬·쓴 사람·「이 가지만 보기」(`root`)는 가지마다 들고 간다. 접고 편 것과 스크롤 자리는 edit.js 가 기기에 남긴다.
 //! 「최근」 가지 밑은 최근 연 노트다(노트 1-8, 재료의 `recent`). 번호가 서버 설정에 쌓여 어느 기기에서 열었든 같다.
+//! 태그 가지(노트 3-2): 도구 줄(`li.tgb`)에 태그 정리(`/tags`) 링크를 그리고, edit.js 가 좁히기 칸과 「이름순」 단추를 단다. 태그 줄을 ⌘-클릭하면 지금 조건에 더한다.
 //! 좁은 화면(1200px 아래)에서는 나무가 한 단계다(노트 1-7): `/notes` 주소 끝에 `#ntree` 가 붙으면 나무만 보이고, 없으면 숨는다(page.css, edit.js).
 
 use super::*;
 
-/// 태그 가지에 바로 펼치는 태그 수. 그 뒤의 두 번 넘게 쓴 태그는 「그 밖」 으로 접고, 한 번 쓴 태그는 태그 화면으로 보낸다.
+/// 태그 가지에 바로 펼치는 태그 수. 그 뒤의 두 번 넘게 쓴 태그는 「그 밖」 으로 접고, 한 번 쓴 태그는 숨겨 두고 수만 적어 태그 화면으로 보낸다.
 const TREE_TAGS: usize = 20;
 
 /// 나무가 아는 지금 화면. `narrow` 는 쓴 사람을 뺀 거르기(`area`·`project`·`type`·`from`·`to`)다.
@@ -119,15 +120,24 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
     }
 
     // 태그: 많이 쓴 순. 고정은 맨 위 줄이 따로 있어 재료에서 빠져 온다
+    // 줄마다 `li.tgr` 다(노트 3-2). edit.js 가 이 줄들을 이름순으로 다시 세우고 좁히기 칸에 친 글자로 거른다.
+    // 조건이 여럿인 목록(⌘-클릭으로 더한 태그, 태그와 거르기)에 든 태그도 표시한다(`aria-current="true"`).
     let tags = rows("tags")?;
-    let tag_li = |t: &Value| -> R<String> {
+    let tag_li = |t: &Value, cls: &str| -> R<String> {
         let name = s_of(at(t, "tag")?)?;
-        Ok(leaf(&[("tag", name)], "", name, at(t, "n")?))
+        let cond = [("tag", name)];
+        let on = cur(&cond).or_else(|| s.tags.iter().any(|x| x == name).then_some("true"));
+        Ok(format!(r#"<li class="{cls}">{}</li>"#, line(&to(&cond), "", name, Some(at(t, "n")?), on)))
     };
+    let rare = |t: &&Value| int_get(t, "n", 0).is_ok_and(|n| n < 2);
     let (top, rest) = tags.split_at(tags.len().min(TREE_TAGS));
-    let mut tag_rows = top.iter().map(tag_li).collect::<R<String>>()?;
-    let once = rest.iter().filter(|t| int_get(t, "n", 0).is_ok_and(|n| n < 2)).count();
-    let more = rest.iter().filter(|t| int_get(t, "n", 0).is_ok_and(|n| n >= 2)).map(tag_li).collect::<R<String>>()?;
+    // 도구 줄: 태그 정리 화면(합치기·이름 바꾸기)으로 가는 링크. 좁히기 칸과 이름순 단추는 edit.js 가 이 줄에 단다
+    let mut tag_rows = r#"<li class="tgb"><a href="/tags" title="태그 합치기, 이름 바꾸기">정리</a></li>"#.to_owned();
+    tag_rows += &top.iter().map(|t| tag_li(t, "tgr")).collect::<R<String>>()?;
+    // 한 번 쓴 태그: 줄은 그려 두되 숨긴다(page.css 의 `li.tg1`). 좁히기 칸에 글자를 치면 이 줄들도 걸린다. 지금 목록의 태그면 보인다
+    tag_rows += &rest.iter().filter(rare).map(|t| tag_li(t, "tgr tg1")).collect::<R<String>>()?;
+    let once = rest.iter().filter(rare).count();
+    let more = rest.iter().filter(|t| !rare(t)).map(|t| tag_li(t, "tgr")).collect::<R<String>>()?;
     if !more.is_empty() {
         tag_rows += &if s.root == Some("tags") { more } else { branch("tags-more", None, &label("", "그 밖", rest.len() - once), &more) };
     }
@@ -299,6 +309,30 @@ mod tests {
         assert!(html.contains(r#"href="/notes?project=0" aria-current="location">"#), "{html}");
     }
 
+    /// 조건이 여럿인 목록(⌘-클릭으로 더한 태그, 태그와 거르기, 찾는 중)에 든 태그는 줄마다 표시되고 태그 가지가 펴진다. 조건이 그 태그 하나면 `page` 다.
+    #[test]
+    fn tree_marks_every_tag_of_a_many_tag_list() {
+        let tags = ["요리".to_owned(), "a&b".to_owned()];
+        let html = note_tree(&tree(), &seen(&tags, &[])).unwrap();
+        assert!(html.contains(r#"<details data-k="tags" open>"#) && !html.contains(r#"aria-current="page""#), "{html}");
+        for t in ["%EC%9A%94%EB%A6%AC", "a%26b"] {
+            assert!(html.contains(&format!(r#"<li class="tgr"><a class="tl" href="/notes?tag={t}" aria-current="true">"#)), "{t}: {html}");
+        }
+        let (one, narrow) = (["요리".to_owned()], [("area", "30")]);
+        let html = note_tree(&tree(), &seen(&one, &narrow)).unwrap();
+        assert!(
+            html.contains(r#"href="/notes?tag=%EC%9A%94%EB%A6%AC" aria-current="true">"#) && !html.contains(r#"tag=a%26b" aria-current"#),
+            "{html}"
+        );
+        let html = note_tree(&tree(), &Seen { searching: true, ..seen(&one, &[]) }).unwrap();
+        assert!(html.contains(r#"href="/notes?tag=%EC%9A%94%EB%A6%AC" aria-current="true">"#), "{html}");
+        let html = note_tree(&tree(), &seen(&one, &[])).unwrap();
+        assert!(
+            html.contains(r#"href="/notes?tag=%EC%9A%94%EB%A6%AC" aria-current="page">"#) && !html.contains(r#"aria-current="true""#),
+            "{html}"
+        );
+    }
+
     /// 봇이 남긴 노트의 태그는 봇 글 목록으로 간다(기본 목록은 내 글이라 그 노트가 안 보인다). 주인 이름표를 모르면 가르지 않는다.
     #[test]
     fn tags_of_bot_notes_open_the_bot_list() {
@@ -347,7 +381,13 @@ mod tests {
             html.contains(r#"<a class="tl" href="/tags?max=1"><span class="tn">한 번 쓴 태그</span><span class="c">5</span></a>"#),
             "{html}"
         );
-        assert!(html.contains(">t24<") && !html.contains(">t25<"), "{html}");
+        // 한 번 쓴 태그는 숨긴 줄(`li.tg1`)로 「그 밖」 앞에 선다(좁히기 칸이 찾는다). 두 번 넘게 쓴 것은 「그 밖」 안이다
+        assert!(html.contains(r#"<li class="tgr"><a class="tl" href="/notes?tag=t24"><span class="tn">t24</span>"#), "{html}");
+        let (rare, more) = (html.find(r#"<li class="tgr tg1"><a class="tl" href="/notes?tag=t25">"#), html.find(r#"data-k="tags-more""#));
+        assert!(rare.is_some() && rare < more && html.matches("tg1").count() == 5, "{html}");
+        // 도구 줄: 태그 정리 화면으로 가는 링크가 가지의 첫 줄이다(좁히기 칸과 이름순 단추는 스크립트가 단다)
+        assert!(html.contains(r#"<ul><li class="tgb"><a href="/tags" title="태그 합치기, 이름 바꾸기">정리</a></li><li class="tgr"><a class="tl" href="/notes?tag=t0">"#), "{html}");
+        assert!(!html.contains("<button") && !html.contains("<input"), "{html}");
         // 오늘 노트가 없으면 일간 화면으로 보낸다
         assert!(html.contains(r##"<li><a class="tl" href="/"><svg class="i" aria-hidden="true"><use href="#i-calendar"/></svg><span class="tn">오늘</span></a></li>"##), "{html}");
     }
