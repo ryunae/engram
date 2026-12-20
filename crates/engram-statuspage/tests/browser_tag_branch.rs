@@ -1,6 +1,7 @@
 //! 나무의 태그 가지(2026-12-21, 노트 3-2). 1440px 와 390px 폰에서 본다. 어느 단계에서도 가로 넘침이 없다.
 //! 도구 줄: 좁히기 칸, 「이름순」 단추, 태그 정리(`/tags`) 링크. 이름순은 기기에 남고, 좁히면 숨겨 둔 한 번 쓴 태그도 걸린다.
 //! 칸을 비우고 많이 쓴 순으로 돌아가면 서버가 그린 자리(많이 쓴 20개, 「그 밖」, 숨긴 줄)로 되돌아간다.
+//! 좁히기 칸에 친 글자는 쓰던 글로 치지 않고, 1분 새로 고침이 나무를 갈아 끼워도 좁힌 채로 남는다.
 //! 태그 줄을 ⌘-클릭하면 지금 목록의 조건에 그 태그를 더하고(든 태그면 뺀다), 그냥 누르면 예전처럼 그 태그 하나로 바꾼다. 노트 화면의 나무에서도 같다.
 
 mod common;
@@ -208,6 +209,12 @@ fn tag_branch_sorts_narrows_and_adds_to_the_condition() {
         // 많이 쓴 순에서 좁히면 많이 쓴 것부터다. Enter 는 걸린 첫 태그의 목록을 연다
         p.fill(find, "제주");
         a.eq(p.eval(SHOWN), json!(["제주여행", "제주"]), "좁히면 많이 쓴 것부터");
+        // 친 글자는 쓰던 글이 아니다(1분 새로 고침, j·k 가 멈추지 않는다). 새로 고침이 나무를 갈아 끼워도 좁힌 채다
+        a.eq(p.eval("!!dirty()"), json!(false), "좁히기 칸의 글자는 쓰던 글이 아니다");
+        p.eval("document.querySelector('.ntr li.tgb').dataset.old = '1'; reload().then(() => 0)");
+        p.wait_for("!document.querySelector('.ntr li.tgb').dataset.old && !!document.querySelector('.ntr li.tgb > button')");
+        a.eq((p.value(find), p.eval(SHOWN)), ("제주".to_owned(), json!(["제주여행", "제주"])), "갈아 끼운 뒤에도 좁힌 채");
+        p.focus(find);
         p.press("Enter");
         p.wait_for("new URLSearchParams(location.search).get('tag') === '제주여행'");
         ready(&mut p);
