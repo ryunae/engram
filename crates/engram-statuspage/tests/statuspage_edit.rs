@@ -1306,6 +1306,40 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
         (&named, &narrowed, &both, &part),
     );
 
+    // 최근 연 항목: 화면이 열릴 때 보내는 /seen 이 번호를 서버 설정에 올리고, 빠른 열기(/go)가 어느 기기에서나 같은 줄을 읽는다
+    let found = send(local, "GET", &format!("/go?q={}", q("빠른열기")), None, &[], None).1["items"].clone();
+    let href = |title: &str| {
+        found
+            .as_array()
+            .and_then(|a| a.iter().find(|r| r["title"] == title))
+            .map_or(String::new(), |r| r["href"].as_str().unwrap_or("").to_owned())
+    };
+    let (home_note, area_note, todo) = (href("빠른열기 집 노트"), href("빠른열기 영역 노트"), href("빠른열기 할 일"));
+    let seen = |port: u16, page: &str, how: Option<&str>| {
+        send(port, "GET", &format!("/seen?p={}", q(page)), None, &[("X-Engram-Seen", how)], None).0
+    };
+    let recent = |port: u16| send(port, "GET", "/go", None, &[], None).1["recent"].clone();
+    let before = recent(local);
+    let mut codes = vec![seen(local, &home_note, Some("load")), seen(w.tailnet, &todo, Some("back"))];
+    // 안 올라가는 것: 머리 없는 요청, 항목이 아닌 화면, 없는 번호, 보기만 되는 기기(botbox)
+    codes.extend([seen(local, &area_note, None), seen(local, "/notes", Some("load")), seen(local, "/item/999999999", Some("load"))]);
+    w.who("botbox");
+    codes.push(seen(w.tailnet, &area_note, Some("load")));
+    w.who("phone");
+    let (at_mac, at_phone, kept) = (recent(local), recent(w.tailnet), w.get("/prefs")["recent"].clone());
+    let num = |h: &str| h.rsplit('/').next().and_then(|n| n.parse::<i64>().ok());
+    ck(
+        c,
+        "E74 최근 연 항목은 고칠 수 있는 기기가 연 것만 서버 설정에 번호로 쌓이고, 빠른 열기는 맥과 폰에서 같은 줄을 읽는다",
+        before == json!([])
+            && codes == [204; 6]
+            && at_mac
+                == json!([{"href": todo, "title": "빠른열기 할 일", "kind": "task"}, {"href": home_note, "title": "빠른열기 집 노트", "kind": "note"}])
+            && at_phone == at_mac
+            && kept == json!([num(&todo), num(&home_note)]),
+        (&before, &codes, &at_mac, &at_phone, &kept),
+    );
+
     let saved = edit(local, json!({"op": "order", "name": "nav", "keys": ["/tasks", "/projects"]}));
     let prefs = w.get("/prefs");
     ck(

@@ -256,6 +256,7 @@ mod tests {
         "/tags",
         "/note_tree",
         "/prefs",
+        "/recent",
         "/image",
         "/file",
         "/rejects",

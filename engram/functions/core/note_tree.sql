@@ -7,7 +7,7 @@ AS $function$
   -- p_who: 비면 내 글(남긴 이름표가 p_owner), 'bot' 은 그 밖 전부, 'all' 은 가르지 않는다. p_owner 가 없으면 가르지 않는다.
   -- 태그와 고정은 숨긴 노트(봇용·업무·회고, 그날 노트)까지 센다(태그로 거르면 그것들도 나온다). 나머지는 기본 목록에 보이는 것만 센다.
   -- 영역은 core.member_ids(큰 영역은 자식 영역 것까지), 프로젝트는 사는 곳(project_id)이다. 노트가 없는 영역·프로젝트는 싣지 않는다.
-  -- today 는 p_day(없으면 오늘)의 그날 노트다. 누가 썼든 싣는다.
+  -- today 는 p_day(없으면 오늘)의 그날 노트다. 누가 썼든 싣는다. recent 는 최근 연 노트 7개다(core.recent_list, 쓴 사람을 가르지 않는다).
   with active as materialized (
     select a.id, a.title, a.tags, a.created_by, i.project_id, i.type, d.source_key,
            a.tags && array['봇용', '업무', '회고'] or coalesce(d.source_key like 'daily:%', false) as hidden
@@ -46,5 +46,8 @@ AS $function$
                from (select u.tag, count(*) as n from mine m, unnest(m.tags) u(tag) where u.tag <> '고정' group by u.tag) t),
     'today', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'title', a.title) order by a.type, a.id), '[]')
                 from active a
-               where starts_with(a.source_key, 'daily:' || to_char(coalesce(p_day, (now() at time zone core.tz())::date), 'YYYY-MM-DD') || ':')))
+               where starts_with(a.source_key, 'daily:' || to_char(coalesce(p_day, (now() at time zone core.tz())::date), 'YYYY-MM-DD') || ':')),
+    'recent', (select coalesce(jsonb_agg(r.v order by r.o), '[]')
+                 from (select v, o from jsonb_array_elements(core.recent_list()) with ordinality e(v, o)
+                        where v ->> 'kind' = 'note' order by o limit 7) r))
 $function$;

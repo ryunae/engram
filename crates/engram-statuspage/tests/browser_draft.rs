@@ -115,6 +115,8 @@ fn stale_and_changed_drafts() {
         seed("engram:draft:cell:7:body", "오래된 글", "", 15),
         "localStorage.setItem('engram:draft:cell:8:body', '{깨진 글')".to_owned(),
         "localStorage.setItem('other', '남의 값')".to_owned(),
+        // 빠른 열기가 마지막으로 읽어 둔 최근 줄(go.js). 화면을 여는 것만으로는 생기지 않아 여기서 넣어 둔다
+        r#"localStorage.setItem('engram:recent', '[{"h":"/item/7","t":"연 노트","k":"note"}]')"#.to_owned(),
     ];
     p.eval(&seeds.join(";"));
     p.goto("http://engram.test/item/42");
@@ -125,7 +127,7 @@ fn stale_and_changed_drafts() {
     let said = p.text("form.iedit .draft span");
     a.ok(said.contains("'기기에 남은 글'") && said.contains("그 뒤 다른 곳에서 바뀌었어요"), format!("그사이 바뀌었다고 알린다: {said}"));
     let left = p.eval("Object.keys(localStorage).sort()");
-    // engram:recent 는 빠른 열기의 최근 항목(go.js)이다. 쓰던 글 치우기는 건드리지 않는다
+    // engram:recent 는 빠른 열기의 최근 줄(go.js)이다. 쓰던 글 치우기는 건드리지 않는다
     a.eq(left, json!([KEY, "engram:recent", "other"]), "저장된 글과 같은 것, 오래된 것, 깨진 것은 치우고 남의 값은 그대로 둔다");
     p.click("form.iedit .draft button[data-draft=drop]");
     p.wait_for(&format!("{} === null", stored(KEY)));

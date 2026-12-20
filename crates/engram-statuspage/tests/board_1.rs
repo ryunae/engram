@@ -1761,6 +1761,8 @@ fn markdown_test_open_name_and_quick_titles() {
     // # 만 있거나 API 가 모르는 주소면 빈 목록
     assert_eq!(w.get("/go?q=%23").1, r#"{"items": []}"#);
     assert_eq!(w.get("/go?q=%EC%97%86%EB%8A%94%EB%A7%90").1, r#"{"items": []}"#);
+    // 찾을 말이 없으면 최근 연 항목을 싣는다. API 가 모르는 주소면(옛 API) 빈 목록이다
+    assert_eq!(w.get("/go").1, r#"{"items": [], "recent": []}"#);
 }
 
 #[test]
