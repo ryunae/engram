@@ -917,6 +917,18 @@ fn test_note_takes_a_day() {
     assert!(matches!(e.parse(json!({"op": "note", "request_id": RID, "log": "새 노트", "day": "내일"})), Err(Fail::Refused(_))));
 }
 
+/// 새 노트 화면의 틀 고르기(노트 0-6): 고른 틀을 그대로 보낸다. 없으면 보내지 않고, 제 화면이 따로 있는 틀(루틴, 원고 글)은 거절한다.
+#[test]
+fn test_note_takes_a_type() {
+    let mut e = E::new();
+    let sent = e.api(json!({"op": "note", "request_id": RID, "log": "성수 카페\n\n## 한줄평", "type": "장소"}), "user");
+    assert_eq!(json!([sent[2]["items"][0]["type"], sent[2]["items"][0]["body"]]), json!(["장소", "## 한줄평"]));
+    assert!(e.api(json!({"op": "note", "request_id": RID, "log": "새 노트"}), "user")[2]["items"][0].get("type").is_none());
+    for typ in ["루틴", "원고 글", ""] {
+        assert!(matches!(e.parse(json!({"op": "note", "request_id": RID, "log": "새 노트", "type": typ})), Err(Fail::Refused(_))), "{typ}");
+    }
+}
+
 #[test]
 fn test_canvas_refusals() {
     let mut e = E::new();

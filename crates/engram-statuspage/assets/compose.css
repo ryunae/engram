@@ -102,6 +102,8 @@ form.ned>.nbar{grid-area:1/1/2/-1;display:flex;align-items:center;gap:var(--sp-2
 form.ned .nback{flex:none;display:inline-flex;align-items:center;gap:var(--sp-1);min-height:var(--ctl);color:var(--text-2);text-decoration:none}
 form.ned .nttl{flex:0 1 auto;min-width:0;margin:0;font-size:var(--fs-m);letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 form.ned .nstate{flex:1 1 0;min-width:0;font-size:var(--fs-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 새 노트의 틀 고르기(노트 0-6): 제목 옆의 작은 고르기 칸. 긴 틀 이름은 줄인다 */
+form.ned .ntype{flex:0 1 auto;width:auto;min-width:5.5em;max-width:12em;text-overflow:ellipsis}
 form.ned .ntools{flex:none;display:flex}
 form.ned .ntools>.cbar{margin:0}
 form.ned .nbar>button{flex:none}

@@ -1688,11 +1688,16 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             "",
             "/notes/new",
             None,
-            jobs!["projects" => || projects(get, &NOTE_HOME_KINDS), "tags" => || or_on_api(get("/tags"), Value::Null)],
+            jobs![
+                "projects" => || projects(get, &NOTE_HOME_KINDS),
+                "tags" => || or_on_api(get("/tags"), Value::Null),
+                // 틀 고르기 칸에만 쓴다. 못 읽으면 그 칸 없이 뜬다
+                "types" => || or_on_api(get("/types"), Value::Null)
+            ],
         )?;
         let home = Value::dict([("project_id", Value::Null)]);
         let choices = project_choices(get, &home, at(&got, "projects")?)?;
-        let body = side + &pages::note_new(&tags, at(&got, "tags")?, &choices, today())?;
+        let body = side + &pages::note_new(&tags, at(&got, "tags")?, &choices, at(&got, "types")?, today())?;
         return Ok(Out::Page(Drawn {
             code: 200,
             title: "새 노트".to_owned(),

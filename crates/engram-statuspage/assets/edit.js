@@ -326,13 +326,16 @@ nsave=async(f,by=0)=>{while(f.going)await f.going;f.going=nsend(f,by);try{return
 nedArm=f=>{f.fail=0;clearTimeout(f.idle);if(!f.dataset.hold&&!f.clash)f.idle=setTimeout(()=>{if(f.isConnected)nsave(f,1)},(+f.dataset.idle||30)*1e3)},
 // 바꿔 끼워 연 편집기(노트 틀의 가운데 칸)도 같은 채비를 한다. f.leave 는 화면을 바꿔 끼우는 쪽이 떠나기 전에 부른다
 nedInit=()=>{const f=nedF();if(!f||f.orig)return;f.orig=nedWas(f);f.rest=q(f,".said").textContent;f.leave=()=>nsave(f,1)},
-note=async f=>{if(f.dataset.id&&f.classList.contains("ned"))return nsave(f);const t=q(f,"textarea,input[name=log]"),v=t.value.trim();if(!v||f.busy)return;f.rid||=hex();hold(f,1);
+note=async f=>{if(f.dataset.id&&f.classList.contains("ned"))return nsave(f);const t=q(f,"textarea,input[name=log]"),v=t.value.trim();if(!v||f.busy)return;
+// 틀을 고른 새 노트(노트 0-6)는 첫 줄이 비면 채워진 본문 틀의 첫 줄이 제목이 된다. 제목을 적게 한다
+const ty=f.querySelector("select.ntype")?.value;if(ty&&!t.value.split("\n")[0].trim()){const s=q(f,".said"),m="첫 줄에 제목을 적어 주세요.";s.classList.remove("note");s.textContent=m;return void t.addEventListener("input",()=>{if(s.textContent===m)s.textContent=""},{once:true})}
+f.rid||=hex();hold(f,1);
 const tags=[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag);
 if(!tags.length&&f.dataset.tag)tags.push(f.dataset.tag);const quick=f.classList.contains("quick"),r=quick?readNote(v,known(f,"areas")):{log:v,areas:[]};if(!r.log){hold(f,0);return say(f,"no_note_title")}
 // 편집기(/notes/new, form.ned)는 옆 칸의 날짜와 프로젝트를 같이 보내고, 남긴 뒤 그 노트 화면으로 간다
 const dy=f.querySelector("[name=day]")?.value,pj=f.querySelector("[name=project_id]")?.value;
-const[c,b]=await call("/edit",{op:"note",request_id:f.rid,log:r.log,...(tags.length&&{tags}),...(r.areas.length&&{areas:r.areas}),...(dy&&{day:dy}),...(pj&&{project_id:+pj})});hold(f,0);if(!c)return waitOn(f,f);const auto=f.wait;waits.delete(f);f.wait=0;
-if(c===200){f.rid=null;t.value="";ddrop(dkey(t));if(f.classList.contains("ned")&&b.item?.id)return void(location.href="/item/"+b.item.id);await reload();
+const[c,b]=await call("/edit",{op:"note",request_id:f.rid,log:r.log,...(tags.length&&{tags}),...(r.areas.length&&{areas:r.areas}),...(dy&&{day:dy}),...(pj&&{project_id:+pj}),...(ty&&{type:ty})});hold(f,0);if(!c)return waitOn(f,f);const auto=f.wait;waits.delete(f);f.wait=0;
+if(c===200){f.rid=null;t.value="";ddrop(dkey(t));if(ty)try{localStorage.removeItem("ntype")}catch{}if(f.classList.contains("ned")&&b.item?.id)return void(location.href="/item/"+b.item.id);await reload();
 const n=q(document,quick?"form.note.quick":"form.note");
 if(n){if(quick)q(n,".parse").textContent=`남겼어요. '${r.log.split("\n")[0]}'${r.areas.map(x=>" | @"+x).join("")}`;if(!auto)q(n,"textarea,input[name=log]").focus()}return}
 if(b.error==="source_key_reused")f.rid=null;if(quick)q(f,".parse").textContent="";told(f,c,b)},
