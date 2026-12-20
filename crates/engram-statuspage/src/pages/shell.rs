@@ -19,8 +19,10 @@ touch=()=>{const n=Date.now(),was=act;act=n;if(n-was>=IDLE&&n-last>=60000)soon(5
 for(const t of["keydown","pointerdown","scroll"])addEventListener(t,touch,{capture:true,passive:true});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-last>=60000)soon(1000)});
 setInterval(tick,60000)})();"#;
-const SEEN: &str = r#"(()=>{const seen=how=>fetch("/seen?p="+encodeURIComponent(location.pathname),{headers:{"X-Engram-Seen":how},cache:"no-store"}).catch(()=>{});
-seen("load");document.addEventListener("visibilitychange",()=>{if(!document.hidden)seen("back")});document.addEventListener("engram:opened",()=>seen("load"))})();"#;
+/// 연 기록(`/seen`). 화면이 뜰 때, 탭으로 돌아올 때, 쪽을 옮기지 않고 노트를 바꿔 끼웠을 때(`engram:opened`) 보낸다.
+/// `/notes` 의 미리 읽기 칸은 주소가 그대로라, 고른 노트의 주소를 알림에 실어 보낸다(`detail`). 그래야 미리 읽은 노트도 「최근」 에 쌓인다.
+const SEEN: &str = r#"(()=>{const seen=(how,p)=>fetch("/seen?p="+encodeURIComponent(p||location.pathname),{headers:{"X-Engram-Seen":how},cache:"no-store"}).catch(()=>{});
+seen("load");document.addEventListener("visibilitychange",()=>{if(!document.hidden)seen("back")});document.addEventListener("engram:opened",e=>seen("load",e.detail))})();"#;
 const MORE_CLOSE: &str = r#"document.addEventListener("click",e=>{const m=document.querySelector("details.more[open]");if(m&&!m.contains(e.target))m.open=false});document.addEventListener("keydown",e=>{const m=e.key==="Escape"&&document.querySelector("details.more[open]");if(m)m.open=false});"#;
 const WEEK_SCROLL: &str = r#"matchMedia("(max-width:1199px)").matches&&document.querySelector(".week .day.today")?.scrollIntoView();"#;
 /// 검색 화면은 글자로 찾은 목록을 먼저 보이고, 뜬 뒤 `more=1` 로 뜻으로만 찾은 줄까지 든 목록을 받아 갈아 끼운다.
