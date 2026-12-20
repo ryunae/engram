@@ -20,7 +20,7 @@ for(const t of["keydown","pointerdown","scroll"])addEventListener(t,touch,{captu
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-last>=60000)soon(1000)});
 setInterval(tick,60000)})();"#;
 const SEEN: &str = r#"(()=>{const seen=how=>fetch("/seen?p="+encodeURIComponent(location.pathname),{headers:{"X-Engram-Seen":how},cache:"no-store"}).catch(()=>{});
-seen("load");document.addEventListener("visibilitychange",()=>{if(!document.hidden)seen("back")})})();"#;
+seen("load");document.addEventListener("visibilitychange",()=>{if(!document.hidden)seen("back")});document.addEventListener("engram:opened",()=>seen("load"))})();"#;
 const MORE_CLOSE: &str = r#"document.addEventListener("click",e=>{const m=document.querySelector("details.more[open]");if(m&&!m.contains(e.target))m.open=false});document.addEventListener("keydown",e=>{const m=e.key==="Escape"&&document.querySelector("details.more[open]");if(m)m.open=false});"#;
 const WEEK_SCROLL: &str = r#"matchMedia("(max-width:1199px)").matches&&document.querySelector(".week .day.today")?.scrollIntoView();"#;
 /// 검색 화면은 글자로 찾은 목록을 먼저 보이고, 뜬 뒤 `more=1` 로 뜻으로만 찾은 줄까지 든 목록을 받아 갈아 끼운다.
