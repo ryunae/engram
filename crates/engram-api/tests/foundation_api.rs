@@ -141,6 +141,18 @@ fn foundation_api() {
         st == 409 && b["error"] == "alias_taken" && count() == n0,
         format!("{st} {b}"),
     );
+    let (st, b) = api.post("/project", &new("p-taken", "요리", json!({"subkind": "drawer", "aliases": [" 가계", "ENGRAM"]})));
+    c.check_d(
+        "A2b 이름이 겹쳐 못 만든 프로젝트 행은 409 alias_taken 과 그 이름을 쓰는 행을 후보로 받는다",
+        st == 409
+            && b["error"] == "alias_taken"
+            && b["name"] == "요리"
+            && b["candidates"]
+                == json!([{"id": engram, "name": "Engram", "kind": "project", "subkind": "project"},
+                          {"id": home, "name": "가계", "kind": "project", "subkind": "area"}])
+            && count() == n0,
+        format!("{st} {b}"),
+    );
     let (st, b) = api.post("/alias/remove", &json!({"actor": "user", "id": engram, "alias": "BRAIN"}));
     let (_, pg) = api.get(&format!("/project?id={engram}"));
     c.check_d("A3 별칭 떼기 200", st == 200 && aliases(&pg) == ["엔그램"], format!("{st} {b}"));

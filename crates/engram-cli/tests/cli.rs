@@ -3476,6 +3476,19 @@ mod areas {
     }
 
     #[test]
+    fn test_alias_taken_names_the_holder() {
+        let body = json!({"error": "alias_taken", "name": "티블렌딩",
+                          "candidates": [{"id": 7, "name": "티블렌딩", "kind": "project", "subkind": "area"},
+                                         {"id": 8, "name": "새 제목", "kind": "note", "subkind": null},
+                                         {"id": 9, "name": "요리", "kind": "project", "subkind": "drawer"}]});
+        let out = render_unknown(&ev(&body)).unwrap();
+        assert_eq!(
+            out,
+            "## 이미 있는 이름이에요: 티블렌딩\n- 쓰는 곳: 티블렌딩 | id 7 | 영역\n- 쓰는 곳: 새 제목 | id 8 | 메모\n- 쓰는 곳: 요리 | id 9 | 서랍"
+        );
+    }
+
+    #[test]
     fn test_area_page_shows_everything() {
         let out = render_project(&ev(&page_view())).unwrap();
         assert!(out.contains("- 보험료 내기 | 10/27 | id 5 | v1 | 자동차 보험"), "{out}");

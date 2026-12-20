@@ -193,6 +193,7 @@ fn find_times() {
         "F3 하루 한 줄(수, p50, p95, 순위 p50)",
         st == 200
             && d["days"] == 7
+            && d["today"] == row["day"]
             && d["rows"].as_array().map(Vec::len) == Some(1)
             && row["n"] == 3
             && row["p95"].as_i64() >= row["p50"].as_i64(),
