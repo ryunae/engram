@@ -896,7 +896,8 @@ document.addEventListener("engram:reloaded",paint);W.addEventListener("change",p
 const get=k=>{try{return localStorage.getItem(k)}catch{return null}},put=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch{}},
 u=new URL(location.href),s=get("nsort");
 if(s&&!u.searchParams.has("sort")&&!u.searchParams.get("q")&&[...document.querySelectorAll(".nsort a[data-sort]")].some(a=>a.dataset.sort===s)){u.searchParams.set("sort",s);return location.replace(u.href)}
-const paint=()=>{const on=get("ndense")==="1",b=document.querySelector(".ndense");document.body.classList.toggle("nd",on);if(b){b.hidden=false;b.setAttribute("aria-pressed",String(on))}},
+const paint=()=>{const on=get("ndense")==="1",at=document.querySelector(".nbar .nsort");document.body.classList.toggle("nd",on);let b=document.querySelector(".ndense");
+ if(at&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="chip ndense";b.textContent="촘촘하게";at.after(b)}if(b)b.setAttribute("aria-pressed",String(on))},
 key=li=>li.querySelector("a")?.getAttribute("href");
 let busy=false;
 document.addEventListener("click",async e=>{const t=e.target;if(!t?.closest)return;

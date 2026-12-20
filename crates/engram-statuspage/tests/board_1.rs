@@ -1033,7 +1033,6 @@ fn notes_test_notes_page_sorts_and_shows_what_it_sorted_by() {
     has(&main, r#"href="/notes?sort=links&amp;n=52">50개 더 보기"#);
     has(&main, r#"<span class="badge">2025/3/4 | mybot | 연결 12</span>"#);
     has(&main, r#"<span class="badge">10/27 | mybot | 연결 0</span>"#);
-    has(&main, r#"<button type="button" class="chip ndense" aria-pressed="false" hidden>촘촘하게</button>"#);
     let edited = w.main("/notes?tag=%EB%A9%94%EB%AA%A8&sort=edited");
     has(&edited, r#"<span class="badge">10/27 | mybot | 고침 2025/12/31</span>"#);
     has(&edited, r#"<a class="chip on" data-sort="edited" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;sort=edited">최근 고친 순</a>"#);

@@ -112,7 +112,7 @@ fn notes_list_sorts_goes_dense_and_appends_more_in_place() {
 
         // 정렬: 펼쳐 고르면 그 순서로 열리고 기기에 남는다. 찾는 중에는 남긴 정렬을 따르지 않는다
         tap(&mut p, "main .nbar details.nsort > summary");
-        let open = p.eval("(() => { const xs = [...document.querySelectorAll('.nsort .chips > .chip')], m = document.querySelector('main').getBoundingClientRect(); \
+        let open = p.eval("(() => { const xs = [...document.querySelectorAll('.nsort .nsorts > .chip')], m = document.querySelector('main').getBoundingClientRect(); \
             return { n: xs.length, seen: xs.every(x => { const r = x.getBoundingClientRect(); return r.width > 0 && r.left >= m.left - 1 && r.right <= m.right + 1; }), \
             over: document.documentElement.scrollWidth - innerWidth }; })()");
         a.eq(open, json!({"n": 4, "seen": true, "over": 0}), "정렬을 펼치면 넷이 화면 안에 보인다");

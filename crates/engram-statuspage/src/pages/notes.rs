@@ -152,9 +152,9 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
             )
         })
         .collect();
-    // 「촘촘하게」 는 줄을 제목만으로 줄인다. 스크립트가 켜질 때 보이고 고른 것은 기기에 남는다(edit.js)
+    // 줄을 제목만으로 줄이는 「촘촘하게」 단추는 edit.js 가 이 뒤에 붙인다(읽기만 하는 화면에는 단추를 그리지 않는다)
     let view = format!(
-        r#"<details class="nsort"><summary class="chip">정렬: {}</summary><div class="chips">{sorts}</div></details><button type="button" class="chip ndense" aria-pressed="false" hidden>촘촘하게</button>"#,
+        r#"<details class="nsort"><summary class="chip">정렬: {}</summary><div class="nsorts">{sorts}</div></details>"#,
         label(at_sort)
     );
     let form = format!(
