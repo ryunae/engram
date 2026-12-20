@@ -160,6 +160,8 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         // 의견 받기: 단추가 「의견 닫기」로 바뀌고 본문 아래에 받은 의견이 글자로만 보인다. 닫기는 한 번에 된다
         let buttons = "[...document.querySelectorAll('.panel.share .slist li button')].map(b => b.textContent)";
         a.eq(p.visible(".inbox"), false, format!("{at}: 의견 칸을 켜기 전에는 함이 없다"));
+        // 폰에서는 목록 줄의 단추가 아래 탭 줄에 가려 있을 수 있다(제목 위에 사는 곳 줄이 생겨 한 줄 내려왔다). 보이게 올린 뒤 누른다
+        p.eval("document.querySelector('.panel.share .slist button.scm').scrollIntoView({block: 'center'})");
         p.click(".panel.share .slist button.scm");
         p.wait_for("document.querySelector('.panel.share .said').textContent.startsWith('의견 칸을 켰어요')");
         a.eq(p.eval(buttons), json!(["링크 복사", "다시 내보내기", "자동 반영 켜기", "의견 닫기", "끊기"]), format!("{at}: 켠 뒤의 단추"));

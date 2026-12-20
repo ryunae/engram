@@ -683,12 +683,12 @@ form.note a.nclip{align-self:center;padding:.1em .55em;border:1px solid var(--li
 .nbar:has(>details.tags:not([open]))>.chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;mask-image:linear-gradient(to right,#000 calc(100% - 2em),transparent)}
 .nbar:has(>details.tags:not([open]))>.chips>.chip{flex:none;white-space:nowrap}
 .nbar:has(>details.tags[open])>.chips{flex-basis:100%}
-.nbar>details{margin:0}
-.nbar>details[open]{flex-basis:100%}
+:is(.nbar,.nlh)>details{margin:0}
+:is(.nbar,.nlh)>details[open]{flex-basis:100%}
 .nbar>details.dangle[open]{order:1}
-main .nbar>details>summary{margin:0;font-size:var(--fs-s);font-weight:400}
-.nbar>details>summary::-webkit-details-marker{display:none}
-.nbar>details[open]>summary{margin-bottom:var(--sp-1);color:var(--text-1)}
+main :is(.nbar,.nlh)>details>summary{margin:0;font-size:var(--fs-s);font-weight:400}
+:is(.nbar,.nlh)>details>summary::-webkit-details-marker{display:none}
+:is(.nbar,.nlh)>details[open]>summary{margin-bottom:var(--sp-1);color:var(--text-1)}
 .nbar>details>.chips{margin:0 0 var(--sp-1)}
 .nsorts{display:flex;flex-wrap:wrap;row-gap:.15em;column-gap:.3em;margin:0 0 var(--sp-1)}
 /* 거르기 칸(2026-12-20): 영역·프로젝트·틀·기간. 좁은 화면에서는 칸이 줄을 바꾼다 */
@@ -722,6 +722,8 @@ main .ntr summary{display:flex;align-items:center;border-radius:var(--r-m);font-
 .ntr .tn{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ntr .c{flex:none;font-size:var(--fs-xs);color:var(--text-3)}
 .ntr .tl[aria-current]{background:var(--fill-1);color:var(--text-1);font-weight:600}
+/* 지금 노트가 사는 가지(노트 1-4): 목록은 다른 가지일 때다. 바탕 없이 왼쪽 줄로만 표시해 지금 목록의 가지(바탕)와 가른다 */
+.ntr .tl[aria-current=location]{background:none;box-shadow:inset 2px 0 var(--action)}
 .ntr .th{flex:none;display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-2);border-radius:var(--r-m);color:var(--text-3);font-size:var(--fs-xs);text-decoration:none;white-space:nowrap}
 .ntr .tup{margin-bottom:var(--sp-1)}
 @media (hover:hover){
@@ -742,7 +744,7 @@ main>details.ntree{grid-column:1;grid-row:1/span 12;position:sticky;top:0;align-
 main>details.ntree>summary{display:none}
 main>details.ntree:not(.find)::details-content{height:auto;overflow:visible;opacity:1;content-visibility:visible;transition:none}
 }
-/* 노트 한 장 화면의 틀(2026-12-20, 노트 1-3): /notes 와 같은 나무 옆에 이 노트를 연 목록(aside.nlist, 280px)이 서고 본문은 남은 폭 가운데에 온다. 둘 다 서버가 그린다.
+/* 노트 한 장 화면의 틀(2026-12-20, 노트 1-3): /notes 와 같은 나무 옆에 이 노트를 연 목록(aside.nlist, 300px)이 서고 본문은 남은 폭 가운데에 온다. 둘 다 서버가 그린다.
    1200px 부터 보이고 그보다 좁으면 둘 다 숨는다(폰의 나무 → 목록 → 노트는 1-7). 「목록」 단추(edit.js, body.lshut)로 목록 칸만 접는다.
    나무와 목록은 붙어 서야 해서 나무 칸을 칸 사이(--sp-6)만큼 줄이고 나무를 그만큼 내민다. 가운데 정렬(margin auto)한 칸은 격자에서 글 폭으로 줄어드니 폭을 채운다 */
 .nlist,.nlt{display:none}
@@ -751,8 +753,8 @@ main>details.ntree:has(~aside.nlist){display:none}
 }
 @media (min-width:1200px){
 main:has(>aside.nlist){max-width:none}
-main:has(>aside.nlist)>:is(.dochead,.dochead+.panel,.sheet.doc,p){box-sizing:border-box;width:100%}
-body:not(.lshut) main:has(>aside.nlist){grid-template-columns:calc(220px - var(--sp-6)) 280px minmax(0,1fr)}
+main:has(>aside.nlist)>:is(.crumb,.dochead,.dochead+.panel,.sheet.doc,p){box-sizing:border-box;width:100%}
+body:not(.lshut) main:has(>aside.nlist){grid-template-columns:calc(220px - var(--sp-6)) 300px minmax(0,1fr)}
 body:not(.lshut) main:has(>aside.nlist)>*{grid-column:3}
 body:not(.lshut) main:has(>aside.nlist)>details.ntree{grid-column:1;margin-right:calc(-1*var(--sp-6))}
 body:not(.lshut) main>aside.nlist{display:block;grid-column:2;grid-row:1/span 12;position:sticky;top:0;align-self:start;box-sizing:border-box;height:100vh;height:100dvh;overflow-y:auto;margin:calc(-1*var(--sp-5)) 0 -48px;padding:var(--sp-5) var(--sp-2) var(--sp-6);border-right:1px solid var(--line-1)}
@@ -1288,9 +1290,18 @@ to{opacity:0;transform:translateX(var(--shift))}
 .nlt,.rlt,.npt{align-items:center;flex:none;height:var(--ctl);padding:0 var(--sp-2);border:0;border-radius:var(--r-m);background:none;color:var(--text-2);font:inherit;font-size:var(--fs-s);cursor:pointer}
 :is(.nlt,.npt)[aria-pressed=true]{background:var(--fill-1);color:var(--text-1)}
 @media (hover:hover){:is(.nlt,.rlt,.npt):hover{background:var(--fill-1);color:var(--text-1)}}
-.nlist .nall{display:flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-3);color:var(--text-2);font-size:var(--fs-s);text-decoration:none}
-@media (hover:hover){.nlist .nall:hover{color:var(--text-1)}}
+/* 목록 칸 머리(노트 1-4): 목록 이름과 수(누르면 그 목록의 /notes), 그 아래 접힌 칩 둘(정렬, 쓴 사람). 칩을 펴면 고를 것이 한 줄을 다 쓴다 */
+.nlh{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--sp-1);padding-bottom:var(--sp-1);border-bottom:1px solid var(--line-1)}
+.nlh .nall{flex:1 1 100%;min-width:0;padding:0 var(--sp-3);color:var(--text-1);font-size:var(--fs-s);font-weight:600;line-height:var(--ctl);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nlh .nall .c{margin-left:var(--sp-2);font-size:var(--fs-xs);font-weight:400;color:var(--text-3)}
+@media (hover:hover){.nlh .nall:hover{text-decoration:underline}}
+.nlh>details>summary.chip{background:none;font-size:var(--fs-xs)}
+.nlh .nsorts{padding:0 var(--sp-2)}
+.nlist p.more{margin:var(--sp-2) 0 0;padding:0 var(--sp-3);font-size:var(--fs-xs)}
 .nlist ul.log{margin:var(--sp-1) 0 0;padding:0;list-style:none}
+/* 읽은 줄 밖에 있는 지금 노트(목록이 더 길 때): 목록 끝에 따로 선다 */
+.nlist ul.log>li.out{margin-top:var(--sp-2)}
+.nlist ul.log>li.out::before{content:"지금 보는 노트";display:block;margin-bottom:2px;color:var(--text-3);font-size:var(--fs-xs)}
 .nlist ul.log>li{display:block;margin:0;padding:var(--sp-2) var(--sp-3);border:0;border-radius:var(--r-m)}
 @media (hover:hover){.nlist ul.log>li:hover{background:var(--fill-1)}}
 .nlist ul.log>li:has(a[aria-current]){background:var(--fill-1)}
@@ -1313,12 +1324,16 @@ form.iedit.doc>:is(.said,.fixes,p.m){order:-2}
 .rail{display:flex;flex-direction:column;gap:var(--sp-4);position:fixed;z-index:5;top:0;right:0;bottom:0;box-sizing:border-box;width:var(--side-w);padding:var(--sp-5) var(--sp-4);overflow-y:auto;border-left:1px solid var(--line-2);font-size:var(--fs-s)}
 body.rshut .rail{display:none}
 body:not(.rshut) main:has(.rail){padding-right:calc(var(--side-w) + var(--sp-6))}
-main:has(.rail)>:is(.dochead,.dochead+.panel,.sheet.doc,p){margin-inline:auto}
+main:has(.rail)>:is(.crumb,.dochead,.dochead+.panel,.sheet.doc,p){margin-inline:auto}
 main:has(.rail)>p{max-width:680px}
 .rail>:is(.props,.toc){border-bottom:0}
 .sheet.doc .rail>.card>h2{padding-top:0;border-top:0;font-size:var(--fs-s)}
 .rlt{display:inline-flex;margin-top:var(--sp-1)}
 }
+/* 빵부스러기(.crumb, 노트 1-4): 노트 제목 위에 그 노트가 사는 곳(큰 영역 > 작은 영역 > 프로젝트). 칸마다 그 가지의 목록으로 간다. 길면 줄을 바꾼다 */
+.crumb{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--sp-1);max-width:680px;font-size:var(--fs-s);color:var(--text-3)}
+.crumb a{display:inline-flex;align-items:center;min-height:var(--ctl);color:var(--text-2);text-decoration:none;overflow-wrap:anywhere}
+@media (hover:hover){.crumb a:hover{color:var(--text-1);text-decoration:underline}}
 .dochead{display:flex;align-items:flex-start;gap:var(--sp-2)}
 .dochead>h1{flex:1 1 auto;min-width:0;margin-bottom:0}
 details.dmenu{position:relative;flex:none;margin-top:var(--sp-1)}

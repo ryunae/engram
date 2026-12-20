@@ -36,7 +36,7 @@ pub(super) fn triage_href() -> String {
 }
 
 pub(super) fn found_li(it: &Value, owner: &Value) -> R<String> {
-    note_li(it, owner, None, &[], false)
+    note_li(it, owner, None, "", false, "")
 }
 
 /// 「12/14」. `year`(올해)를 주고 그해가 아니면 「2025/12/14」.
@@ -50,11 +50,9 @@ fn md_y(day: &str, year: Option<&str>) -> R<String> {
 
 /// 노트 목록 한 줄. `year`(올해)를 주면 그해가 아닌 날짜에 연도를 붙인다.
 /// 정렬에 쓴 값(연결 수 `links`, 고친 때 `edited_at`)이 줄에 실려 오면 같이 적는다.
-/// `cond` 는 이 목록의 조건(`/notes` 주소에 실린 값들, 줄 수 `n` 은 뺀다)이다. 노트 링크에 값마다 `in=이름:값` 으로 싣는다(노트 1-2):
-/// `/notes?tag=메모&who=bot` 의 줄은 `/item/7?in=tag:메모&in=who:bot`. 노트 한 장 화면의 왼쪽 목록(edit.js)이 그것으로 같은 목록을 다시 읽는다.
-/// 새로 고치거나 주소를 넘겨도 같은 목록이다. 조건이 없으면 링크는 예전 그대로다.
-/// `cur` 는 지금 열린 노트의 줄이다(노트 한 장 화면의 왼쪽 목록, `note_side`).
-fn note_li(it: &Value, owner: &Value, year: Option<&str>, cond: &[(&str, &str)], cur: bool) -> R<String> {
+/// `from` 은 노트 링크에 붙일 「어느 목록에서 열었나」(`in_of`)다. 비면 링크는 맨 모양이고(찾기·회고), 노트 화면은 그 노트가 사는 곳의 목록을 보인다.
+/// `cur` 는 지금 열린 노트의 줄이다(노트 한 장 화면의 목록 칸, `note_side`). `extra` 는 줄에 붙일 클래스다.
+fn note_li(it: &Value, owner: &Value, year: Option<&str>, from: &str, cur: bool, extra: &str) -> R<String> {
     let tags = at(it, "tags")?;
     let kind = note_kind(tags)?;
     let day = at(it, "day")?;
@@ -71,17 +69,153 @@ fn note_li(it: &Value, owner: &Value, year: Option<&str>, cond: &[(&str, &str)],
     }
     let excerpt = ex_span(it)?;
     let others = tag_spans(items(tags)?.iter().filter(|t| !is(t, &kind)), by_bot(it, owner)?)?;
-    let each: Vec<String> = cond.iter().map(|(k, v)| format!("{k}:{v}")).collect();
-    let qs = engram_core::py::urlencode(&each.iter().map(|x| ("in", x.as_str())).collect::<Vec<_>>());
     let a = format!(
         r#"<a href="/item/{}{}{}"{}>{}</a>"#,
         str_of(at(it, "id")?),
-        if qs.is_empty() { "" } else { "?" },
-        e(&qs),
+        if from.is_empty() { "" } else { "?" },
+        e(from),
         if cur { r#" aria-current="true""# } else { "" },
         es(it, "title")?
     );
-    bujo_li(None, &format!("{a}{others}{excerpt}"), &mark(&meta), &typ(&kind), "", &Value::Null, "")
+    bujo_li(None, &format!("{a}{others}{excerpt}"), &mark(&meta), &typ(&kind), "", &Value::Null, extra)
+}
+
+/// 노트 링크에 싣는 「어느 목록에서 열었나」(노트 1-2). `cond` 는 그 목록의 조건(`/notes` 주소에 실린 값들, 줄 수 `n` 은 뺀다)이고 값마다 `in=이름:값` 이다:
+/// `/notes?tag=메모&who=bot` 의 줄은 `/item/7?in=tag:메모&in=who:bot`. 노트 한 장 화면이 그것으로 같은 목록을 다시 읽는다. 새로 고치거나 주소를 넘겨도 같은 목록이다.
+/// 조건이 없는 기본 목록은 `in=all` 이다(노트 1-4). `in` 이 아예 없는 주소(찾기·본문 링크·연결로 연 노트)와 갈라, 그쪽은 그 노트가 사는 곳의 목록을 보이려는 것이다.
+fn in_of(cond: &[(&str, &str)]) -> String {
+    if cond.is_empty() {
+        return "in=all".to_owned();
+    }
+    let each: Vec<String> = cond.iter().map(|(k, v)| format!("{k}:{v}")).collect();
+    engram_core::py::urlencode(&each.iter().map(|x| ("in", x.as_str())).collect::<Vec<_>>())
+}
+
+/// 노트가 사는 곳(2026-12-20, 노트 1-4)을 바깥에서 안으로 적은 길: 큰 영역, 작은 영역, 프로젝트. 줄은 (나무 가지의 조건 이름, id, 이름)이다.
+/// 프로젝트에 살면 그 프로젝트가 붙은 영역이 앞에 서고, 프로젝트가 없으면 노트에 바로 붙인 영역이다. 프로젝트 칸이 영역을 가리키면 그 영역이 사는 곳이다
+/// (나무가 영역 가지로 센다). 영역이 여럿이면 작은 영역을 먼저 쓴다. 어디에도 없으면 빈 길이다(나무의 「정리 안 됨」).
+fn home_path(it: &Value) -> R<Vec<(&'static str, String, String)>> {
+    let areas: &[Value] = match get(it, "areas")? {
+        Value::List(l) => l,
+        _ => &[],
+    };
+    let pid = get(it, "project_id")?;
+    let lives = truthy(pid) && !areas.iter().any(|a| get(a, "id").is_ok_and(|x| same(x, pid)));
+    // 프로젝트에서 따라온 영역은 `via` 에 그 프로젝트 이름이 있다(`core.areas_of`)
+    let mine: Vec<&Value> = areas.iter().filter(|a| get(a, "via").is_ok_and(truthy) == lives).collect();
+    let mut path = Vec::new();
+    if let Some(a) = mine.iter().find(|a| get(a, "parent").is_ok_and(truthy)).or(mine.first()) {
+        let up = get(a, "parent")?;
+        if truthy(up) {
+            path.push(("area", str_of(at(up, "id")?), str_or(at(up, "name")?)));
+        }
+        path.push(("area", str_of(at(a, "id")?), str_or(at(a, "name")?)));
+    }
+    if lives {
+        path.push(("project", str_of(pid), str_or(get(it, "project")?)));
+    }
+    Ok(path)
+}
+
+/// 노트가 사는 곳의 목록 조건: 나무 가지 하나(`project`·`area`, 정리 안 됐으면 `project` 0)와, 봇이 남긴 노트면 `who=bot`
+/// (기본 목록은 내 글이라 그래야 그 노트가 목록에 보인다). 맨 앞 줄이 나무에서 표시할 가지다.
+pub fn note_home(it: &Value, owner: &Value) -> R<Vec<(&'static str, String)>> {
+    let mut home = vec![home_path(it)?.pop().map_or(("project", "0".to_owned()), |(k, id, _)| (k, id))];
+    if by_bot(it, owner)? {
+        home.push(("who", "bot".to_owned()));
+    }
+    Ok(home)
+}
+
+/// 본문 위 빵부스러기(노트 1-4): 「큰 영역 > 작은 영역 > 프로젝트」. 칸마다 누르면 그 가지의 목록(`/notes`)으로 간다.
+pub(super) fn crumb(it: &Value, owner: &Value) -> R<String> {
+    let who = if by_bot(it, owner)? { "&amp;who=bot" } else { "" };
+    let mut path = home_path(it)?;
+    if path.is_empty() {
+        path.push(("project", "0".to_owned(), "정리 안 됨".to_owned()));
+    }
+    let links: Vec<String> = path.iter().map(|(k, id, name)| format!(r#"<a href="/notes?{k}={id}{who}">{}</a>"#, e(name))).collect();
+    Ok(format!(r#"<div class="crumb" role="navigation" aria-label="사는 곳">{}</div>"#, links.join(r#"<span class="m">&gt;</span>"#)))
+}
+
+/// 목록의 이름(목록 칸 머리, 노트 1-4): 건 조건을 나무의 가지 이름으로 읽는다. 조건이 없으면 「전체」(쓴 사람이 봇이면 「봇이 쓴 글」)다.
+/// 영역·프로젝트 이름은 나무 재료에서 찾는다. 나무에 없는 가지(그 쓴 사람의 노트가 없음)는 종류만 적는다.
+fn list_name(tree: &Value, tags: &[String], q: Option<&str>, narrow: &[(&str, &str)], who: &str) -> String {
+    let named = |rows: &str, id: &str| {
+        let rows = get(tree, rows).ok().and_then(|r| items(r).ok())?;
+        let row = rows.iter().find(|r| get(r, "id").is_ok_and(|x| str_of(x) == id))?;
+        get(row, "name").ok().map(str_or)
+    };
+    let mut parts: Vec<String> = tags.to_vec();
+    for (k, v) in narrow {
+        match *k {
+            "area" => parts.push(named("areas", v).unwrap_or_else(|| "영역".to_owned())),
+            "project" if *v == "0" => parts.push("정리 안 됨".to_owned()),
+            "project" => parts.push(named("projects", v).unwrap_or_else(|| "프로젝트".to_owned())),
+            "type" => parts.push((*v).to_owned()),
+            _ => {}
+        }
+    }
+    if narrow.iter().any(|(k, _)| matches!(*k, "from" | "to")) {
+        parts.push("기간".to_owned());
+    }
+    parts.extend(q.filter(|q| !q.is_empty()).map(|q| format!("찾기 '{q}'")));
+    match (parts.is_empty(), who) {
+        (false, _) => parts.join(", "),
+        (true, "bot") => "봇이 쓴 글".to_owned(),
+        _ => "전체".to_owned(),
+    }
+}
+
+/// 정렬 고르기와 쓴 사람 고르기(접힌 칩 둘). `url(정렬, 쓴 사람과 거르기)` 가 칩마다 갈 주소를 만든다:
+/// `/notes` 는 제 주소, 노트 한 장 화면의 목록 칸은 `in=` 을 바꾼 제 주소다(노트 1-4). `narrow` 는 쓴 사람을 뺀 거르기다.
+/// 고른 정렬은 `/notes` 에서만 기기에 남는다(edit.js 가 data-sort 를 적어 둔다). 쓴 사람은 소유자 이름표를 모르면(설정에 없음) 가를 수 없어 그리지 않는다.
+fn picks(
+    sort: Option<&str>,
+    searching: bool,
+    who: &str,
+    narrow: &[(&str, &str)],
+    owner: &Value,
+    url: impl Fn(Option<&str>, &[(&str, &str)]) -> String,
+) -> (String, String) {
+    let with = |w: &'static str| -> Vec<(&str, &str)> {
+        (!w.is_empty()).then_some(("who", w)).into_iter().chain(narrow.iter().copied()).collect()
+    };
+    let at_who = NOTE_WHO.iter().position(|(k, _)| *k == who).unwrap_or(0);
+    let now = with(NOTE_WHO[at_who].0);
+    let label = |i: usize| if i == 0 && searching { "관련 순" } else { NOTE_SORTS[i].1 };
+    let at_sort = NOTE_SORTS.iter().position(|(k, _)| Some(*k) == sort).unwrap_or(0);
+    let sorts: String = (0..NOTE_SORTS.len())
+        .map(|i| {
+            let key = (i > 0).then_some(NOTE_SORTS[i].0);
+            format!(
+                r#"<a class="chip{}" data-sort="{}" href="{}">{}</a>"#,
+                if i == at_sort { " on" } else { "" },
+                key.unwrap_or(""),
+                e(&url(key, &now)),
+                label(i)
+            )
+        })
+        .collect();
+    let view = format!(
+        r#"<details class="nsort"><summary class="chip">정렬: {}</summary><div class="nsorts">{sorts}</div></details>"#,
+        label(at_sort)
+    );
+    if !truthy(owner) {
+        return (view, String::new());
+    }
+    let chips: String = NOTE_WHO
+        .iter()
+        .enumerate()
+        .map(|(i, (k, word))| {
+            format!(r#"<a class="chip{}" href="{}">{word}</a>"#, if i == at_who { " on" } else { "" }, e(&url(sort, &with(k))))
+        })
+        .collect();
+    let whose = format!(
+        r#"<details class="nwho"><summary class="chip">쓴 사람: {}</summary><div class="nsorts">{chips}</div></details>"#,
+        NOTE_WHO[at_who].1
+    );
+    (view, whose)
 }
 
 fn tag_of(tags: &[String]) -> Option<&str> {
@@ -143,28 +277,57 @@ fn shown(data: &Value) -> R<Shown<'_>> {
 
 /// 노트 한 장 화면이 `/notes` 와 같이 쓰는 왼쪽 틀(2026-12-20, 노트 1-3): `/notes` 의 나무와, 그 옆에 이 노트를 연 목록(`aside.nlist`).
 /// `data` 는 `notes_page` 가 받는 것과 같은 모양이고(화면이 주소의 `in=이름:값` 을 `/notes` 조건으로 풀어 읽는다), `id` 는 지금 노트다.
-/// 나무가 없으면(옛 API, 읽기 실패) 틀 없이 빈 글이다. 목록만 못 읽었으면 그 칸에는 「노트 전체」 만 선다.
+/// 나무가 없으면(옛 API, 읽기 실패) 틀 없이 빈 글이다. 목록만 못 읽었으면 그 칸에는 머리만 선다.
 /// 1200px 부터 보이고 그보다 좁으면 숨는다(page.css). 「목록」 단추로 접는 것은 edit.js 다.
-pub fn note_side(data: &Value, tags: &[String], q: Option<&str>, owner: &Value, id: &str) -> R<String> {
+///
+/// 목록 칸(노트 1-4): 머리에 목록 이름과 수(누르면 그 목록의 `/notes`), 정렬·쓴 사람 고르기(이 노트 화면에 머문 채 `in=` 만 바뀐다),
+/// 끝에 「더 보기」(`in=n:<줄 수>`, edit.js 가 다음 줄만 덧붙인다)가 선다. `it` 은 지금 노트다(버전 관리 화면은 없다).
+/// 나무는 이 노트가 사는 가지를 표시하고, 노트가 읽은 줄 밖에 있으면(목록이 더 길 때만) 그 줄을 목록 끝에 따로 붙인다.
+pub fn note_side(data: &Value, tags: &[String], q: Option<&str>, owner: &Value, id: &str, it: Option<&Value>) -> R<String> {
     let Shown { sort, year, look, who, narrow, root } = shown(data)?;
     let searching = q.is_some_and(|q| !q.is_empty());
-    let tree = note_tree::note_tree(get(data, "tree")?, &note_tree::Seen { tags, searching, narrow: &narrow, sort, who, root })?;
-    if tree.is_empty() {
-        return Ok(tree);
+    let home = it.map(|it| note_home(it, owner)).transpose()?;
+    let home = home.as_ref().and_then(|h| h.first()).map(|(k, v)| (*k, v.as_str()));
+    let tree = get(data, "tree")?;
+    let drawn = note_tree::note_tree(tree, &note_tree::Seen { tags, searching, narrow: &narrow, sort, who, root, home })?;
+    if drawn.is_empty() {
+        return Ok(drawn);
     }
     let all_tags: Vec<&str> = tags.iter().map(String::as_str).collect();
     let here = cond(&all_tags, q, sort, &look, root);
-    let mut rows = String::new();
+    let from = in_of(&here);
+    let (mut rows, mut n, mut seen) = (String::new(), 0, false);
     if let Value::List(list) = get(data, "items")? {
-        for it in list {
-            rows += &note_li(it, owner, year, &here, str_of(at(it, "id")?) == id)?;
+        for row in list {
+            let cur = str_of(at(row, "id")?) == id;
+            rows += &note_li(row, owner, year, &from, cur, "")?;
+            (n, seen) = (n + 1, seen || cur);
         }
     }
+    let total = get(data, "total")?;
+    let all = if truthy(total) { num(total)? } else { 0 };
+    // 읽은 줄 밖의 지금 노트. 목록을 다 읽었는데 없으면 그 목록의 노트가 아니니(숨긴 노트, 그사이 바뀐 조건) 붙이지 않는다
+    if let Some(it) = it.filter(|_| !seen && all > n as i128) {
+        let row = Value::dict(
+            ["id", "title", "tags", "day", "created_by", "said_by", "excerpt"].map(|k| (k, get(it, k).cloned().unwrap_or(Value::Null))),
+        );
+        rows += &note_li(&row, owner, year, &from, true, "out")?;
+    }
+    let to = |pairs: &[(&str, &str)], n: Option<usize>| {
+        let n = n.map(|n| n.to_string());
+        let mut pairs = pairs.to_vec();
+        pairs.extend(n.as_deref().map(|n| ("n", n)));
+        format!("/item/{id}?{}", in_of(&pairs))
+    };
+    let (view, whose) = picks(sort, searching, who, &narrow, owner, |sort, look| to(&cond(&all_tags, q, sort, look, root), None));
+    let more = more_link(n, all, NOTES_MAX, |n| to(&here, Some(n)));
     let qs = engram_core::py::urlencode(&here);
     Ok(format!(
-        r#"{tree}<aside class="nlist" aria-label="노트 목록"><a class="nall" href="/notes{}{}">노트 전체</a><ul class="log">{rows}</ul></aside>"#,
+        r#"{drawn}<aside class="nlist" aria-label="노트 목록"><div class="nlh"><a class="nall" href="/notes{}{}" title="이 목록을 노트 화면에서 열기">{}{}</a>{view}{whose}</div><ul class="log">{rows}</ul>{more}</aside>"#,
         if qs.is_empty() { "" } else { "?" },
-        e(&qs)
+        e(&qs),
+        e(&list_name(tree, tags, q, &narrow, who)),
+        if truthy(total) { format!(r#"<span class="c">{}</span>"#, str_of(total)) } else { String::new() }
     ))
 }
 
@@ -230,50 +393,11 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     };
     let keep = |k: &str, v: &str| format!(r#"<input type="hidden" name="{k}" value="{}">"#, e(v));
     let hidden: String = tags.iter().map(|t| keep("tag", t)).chain(root.map(|r| keep("root", r))).collect();
-    // 정렬 고르기. 고른 것은 기기에 남는다(edit.js 가 data-sort 를 적어 둔다). 새로 찾으면 정렬을 싣지 않아 잘 맞는 순서로 시작한다
+    // 정렬 고르기와 쓴 사람 고르기. 새로 찾으면 정렬을 싣지 않아 잘 맞는 순서로 시작한다
+    // 줄을 제목만으로 줄이는 「촘촘하게」 단추는 edit.js 가 정렬 칩 뒤에 붙인다(읽기만 하는 화면에는 단추를 그리지 않는다)
     let all_tags: Vec<&str> = tags.iter().map(String::as_str).collect();
     let searching = q.is_some_and(|q| !q.is_empty());
-    let label = |i: usize| if i == 0 && searching { "관련 순" } else { NOTE_SORTS[i].1 };
-    let at_sort = NOTE_SORTS.iter().position(|(k, _)| Some(*k) == sort).unwrap_or(0);
-    let sorts: String = (0..NOTE_SORTS.len())
-        .map(|i| {
-            let key = (i > 0).then_some(NOTE_SORTS[i].0);
-            format!(
-                r#"<a class="chip{}" data-sort="{}" href="{}">{}</a>"#,
-                if i == at_sort { " on" } else { "" },
-                key.unwrap_or(""),
-                e(&href(&all_tags, key)),
-                label(i)
-            )
-        })
-        .collect();
-    // 줄을 제목만으로 줄이는 「촘촘하게」 단추는 edit.js 가 이 뒤에 붙인다(읽기만 하는 화면에는 단추를 그리지 않는다)
-    let view = format!(
-        r#"<details class="nsort"><summary class="chip">정렬: {}</summary><div class="nsorts">{sorts}</div></details>"#,
-        label(at_sort)
-    );
-    // 쓴 사람 고르기. 소유자 이름표를 모르면(설정에 없음) 가를 수 없어 그리지 않는다
-    let whose = if truthy(owner) {
-        let at_who = NOTE_WHO.iter().position(|(k, _)| *k == who).unwrap_or(0);
-        let chips: String = NOTE_WHO
-            .iter()
-            .enumerate()
-            .map(|(i, (k, word))| {
-                let look: Vec<(&str, &str)> = (i > 0).then_some(("who", *k)).into_iter().chain(narrow.iter().copied()).collect();
-                format!(
-                    r#"<a class="chip{}" href="{}">{word}</a>"#,
-                    if i == at_who { " on" } else { "" },
-                    e(&url(&all_tags, sort, &look, None))
-                )
-            })
-            .collect();
-        format!(
-            r#"<details class="nwho"><summary class="chip">쓴 사람: {}</summary><div class="nsorts">{chips}</div></details>"#,
-            NOTE_WHO[at_who].1
-        )
-    } else {
-        String::new()
-    };
+    let (view, whose) = picks(sort, searching, who, &narrow, owner, |sort, look| url(&all_tags, sort, look, None));
     // 찾기는 거르기를 들고 가고, 거르기 칸은 찾던 글자를 들고 간다. 둘 다 정렬은 싣지 않는다(기기에 남긴 정렬은 edit.js 가 다시 건다)
     let kept: String = look.iter().map(|(k, v)| keep(k, v)).collect();
     let mine: String = [("q", q.unwrap_or("")), ("who", who)].iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| keep(k, v)).collect();
@@ -287,10 +411,11 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     let cap = more_link(rows.len(), num(total)?, NOTES_MAX, |n| url(&all_tags, sort, &look, Some(&n.to_string())));
     let empty = if filtered || !look.is_empty() { "일치하는 노트가 없어요" } else { "노트가 아직 없어요" };
     let here = cond(&all_tags, q, sort, &look, root);
-    let li = rows.iter().map(|it| note_li(it, owner, year, &here, false)).collect::<R<Vec<_>>>()?;
+    let from = in_of(&here);
+    let li = rows.iter().map(|it| note_li(it, owner, year, &from, false, "")).collect::<R<Vec<_>>>()?;
     let body = bare("note", &log(&li, empty));
     let dangle = dangling_fold(data)?;
-    let seen = note_tree::Seen { tags, searching, narrow: &narrow, sort, who, root };
+    let seen = note_tree::Seen { tags, searching, narrow: &narrow, sort, who, root, home: None };
     Ok(page_head("노트", str_of(total))
         + &note_tree::note_tree(get(data, "tree")?, &seen)?
         + &format!(
@@ -818,7 +943,7 @@ mod tests {
         );
     }
 
-    /// 노트 한 장 화면의 왼쪽 틀: 나무 뒤에 목록 칸이 온다. 줄의 링크와 「노트 전체」 는 그 목록의 조건을 들고, 지금 노트의 줄이 표시된다.
+    /// 노트 한 장 화면의 왼쪽 틀: 나무 뒤에 목록 칸이 온다. 줄의 링크와 머리는 그 목록의 조건을 들고, 지금 노트의 줄이 표시된다.
     #[test]
     fn note_side_draws_the_tree_and_the_list_the_note_was_opened_from() {
         let row = |id: i64, title: &str| {
@@ -826,40 +951,157 @@ mod tests {
                 r#"{{"id": {id}, "title": "{title}", "excerpt": "", "tags": ["메모"], "day": "2026-10-27", "created_by": "mybot", "said_by": "bot"}}"#
             )
         };
-        let tree = r#"{"total": 9, "bot": 4, "pinned": 1, "loose": 3, "areas": [], "projects": [], "types": [], "today": [],
+        let tree = r#"{"total": 9, "bot": 4, "pinned": 1, "loose": 3, "areas": [{"id": 20, "name": "집", "parent_id": null, "n": 5}],
+                       "projects": [{"id": 7, "name": "가게 <b>", "subkind": "project", "n": 2, "areas": [20]}], "types": [], "today": [],
                        "tags": [{"tag": "메모", "n": 2}]}"#;
         let data = |tree: &str, rows: &str| {
             json::loads(&format!(r#"{{"today": "2026-12-20", "look": {{"who": "bot"}}, "tree": {tree}{rows}}}"#)).unwrap()
         };
         let (tags, owner) = (["메모".to_owned()], Value::str("user"));
-        let rows = format!(r#", "items": [{}, {}]"#, row(7, "첫 <b>"), row(8, "둘째"));
-        let html = note_side(&data(tree, &rows), &tags, None, &owner, "8").unwrap();
+        let rows = format!(r#", "total": 2, "items": [{}, {}]"#, row(7, "첫 <b>"), row(8, "둘째"));
+        let html = note_side(&data(tree, &rows), &tags, None, &owner, "8", None).unwrap();
         assert!(html.starts_with(r#"<details class="ntree">"#), "{html}");
         // 나무는 그 목록의 가지를 표시한다
         assert!(
             html.contains(r#"href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;who=bot" aria-current="page"><span class="tn">메모</span>"#),
             "{html}"
         );
+        // 머리: 목록 이름과 수(그 목록의 /notes 로), 정렬과 쓴 사람은 이 노트 화면에 머문 채 in= 만 바꾼다
         assert!(
             html.contains(
-                r#"</details><aside class="nlist" aria-label="노트 목록"><a class="nall" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;who=bot">노트 전체</a><ul class="log"><li>"#
+                r#"</details><aside class="nlist" aria-label="노트 목록"><div class="nlh"><a class="nall" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;who=bot" title="이 목록을 노트 화면에서 열기">메모<span class="c">2</span></a><details class="nsort"><summary class="chip">정렬: 만든 순</summary>"#
             ),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<a class="chip" data-sort="title" href="/item/8?in=tag%3A%EB%A9%94%EB%AA%A8&amp;in=sort%3Atitle&amp;in=who%3Abot">제목순</a>"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(concat!(
+                r#"<summary class="chip">쓴 사람: 봇 글</summary><div class="nsorts"><a class="chip" href="/item/8?in=tag%3A%EB%A9%94%EB%AA%A8">내 글</a>"#,
+                r#"<a class="chip on" href="/item/8?in=tag%3A%EB%A9%94%EB%AA%A8&amp;in=who%3Abot">봇 글</a>"#
+            )),
             "{html}"
         );
         assert!(html.contains(r#"<a href="/item/7?in=tag%3A%EB%A9%94%EB%AA%A8&amp;in=who%3Abot">첫 &lt;b&gt;</a>"#), "{html}");
         assert!(html.contains(r#"<a href="/item/8?in=tag%3A%EB%A9%94%EB%AA%A8&amp;in=who%3Abot" aria-current="true">둘째</a>"#), "{html}");
         assert_eq!(html.matches(r#"aria-current="true""#).count(), 1, "{html}");
-        // 목록을 못 읽었으면 칸에 「노트 전체」 만 서고, 조건이 없으면 주소도 맨 모양이다
+        assert!(html.ends_with("</ul></aside>") && !html.contains("더 보기"), "{html}");
+        // 목록을 못 읽었으면 칸에 머리만 서고, 조건이 없으면 주소도 맨 모양이다(이름은 「전체」, 줄의 링크는 in=all)
         let bare = json::loads(&format!(r#"{{"tree": {tree}}}"#)).unwrap();
-        let html = note_side(&bare, &[], None, &owner, "8").unwrap();
+        let html = note_side(&bare, &[], None, &owner, "8", None).unwrap();
         assert!(
-            html.ends_with(
-                r#"<aside class="nlist" aria-label="노트 목록"><a class="nall" href="/notes">노트 전체</a><ul class="log"></ul></aside>"#
-            ),
+            html.contains(r#"<a class="nall" href="/notes" title="이 목록을 노트 화면에서 열기">전체</a>"#)
+                && html.ends_with(r#"<ul class="log"></ul></aside>"#),
             "{html}"
         );
+        assert!(html.contains(r#"href="/item/8?in=sort%3Atitle">제목순</a>"#), "{html}");
         // 나무를 못 읽었으면(옛 API) 틀이 없다
-        assert_eq!(note_side(&data("null", &rows), &tags, None, &owner, "8").unwrap(), "");
+        assert_eq!(note_side(&data("null", &rows), &tags, None, &owner, "8", None).unwrap(), "");
+    }
+
+    /// 목록 칸(노트 1-4): 지금 노트가 사는 가지를 나무가 표시하고, 목록이 읽은 줄보다 길면 「더 보기」 가 서며,
+    /// 지금 노트가 읽은 줄 밖에 있으면 목록 끝에 따로 붙는다. 다 읽은 목록에 없는 노트는 붙이지 않는다.
+    #[test]
+    fn note_side_marks_the_home_branch_and_keeps_the_open_note_in_sight() {
+        let row = |id: i64| {
+            format!(r#"{{"id": {id}, "title": "줄 {id}", "excerpt": "", "tags": ["메모"], "day": "2026-10-27", "created_by": "user"}}"#)
+        };
+        let tree = r#"{"total": 9, "bot": 4, "pinned": 1, "loose": 3, "areas": [{"id": 20, "name": "집", "parent_id": null, "n": 5}],
+                       "projects": [{"id": 7, "name": "가게 <b>", "subkind": "project", "n": 2, "areas": [20]}], "types": [], "today": [],
+                       "tags": [{"tag": "메모", "n": 2}]}"#;
+        let data = |look: &str, total: i64| {
+            json::loads(&format!(
+                r#"{{"today": "2026-12-20", "look": {look}, "tree": {tree}, "total": {total}, "items": [{}, {}]}}"#,
+                row(1),
+                row(2)
+            ))
+            .unwrap()
+        };
+        let it = json::loads(
+            r#"{"id": 9, "title": "먼 <노트>", "tags": ["메모"], "day": "2025-01-05", "created_by": "user", "project_id": 7, "project": "가게 <b>",
+                "areas": [{"id": 20, "name": "집", "link_id": null, "via": "가게 <b>", "parent": null}]}"#,
+        )
+        .unwrap();
+        let (tags, owner) = (["메모".to_owned()], Value::str("user"));
+        // 태그 목록에서 연 노트: 목록의 가지는 page, 노트가 사는 프로젝트는 location 이고 그 가지를 품은 영역이 펴진다
+        let html = note_side(&data("{}", 120), &tags, None, &owner, "9", Some(&it)).unwrap();
+        assert!(html.contains(r#"href="/notes?tag=%EB%A9%94%EB%AA%A8" aria-current="page">"#), "{html}");
+        assert!(
+            html.contains(r#"<details data-k="a20" open>"#) && html.contains(r#"href="/notes?project=7" aria-current="location">"#),
+            "{html}"
+        );
+        // 120줄 가운데 2줄을 읽었고 지금 노트는 그 밖이다
+        assert_eq!(html.matches(r#"<li class="out">"#).count(), 1, "{html}");
+        assert!(html.contains(r#"<a href="/item/9?in=tag%3A%EB%A9%94%EB%AA%A8" aria-current="true">먼 &lt;노트&gt;</a>"#), "{html}");
+        assert!(
+            html.ends_with(concat!(
+                r#"</ul><p class="more"><a class="chip" href="/item/9?in=tag%3A%EB%A9%94%EB%AA%A8&amp;in=n%3A52">50개 더 보기</a> "#,
+                r#"<span class="m">2/120개 표시</span></p></aside>"#
+            )),
+            "{html}"
+        );
+        // 다 읽은 목록에 없으면 그 목록의 노트가 아니다
+        let html = note_side(&data("{}", 2), &tags, None, &owner, "9", Some(&it)).unwrap();
+        assert!(!html.contains(r#"class="out""#) && !html.contains(r#"aria-current="true""#), "{html}");
+        // 사는 곳의 목록으로 열었으면(주소에 in 이 없을 때 화면이 그 조건으로 읽는다) 표시는 page 하나고, 머리는 그 프로젝트 이름이다
+        let html = note_side(&data(r#"{"project": "7"}"#, 2), &[], None, &owner, "9", Some(&it)).unwrap();
+        assert!(html.contains(r#"href="/notes?project=7" aria-current="page">"#) && !html.contains("location"), "{html}");
+        assert!(html.contains(r#"title="이 목록을 노트 화면에서 열기">가게 &lt;b&gt;<span class="c">2</span></a>"#), "{html}");
+    }
+
+    /// 사는 곳: 프로젝트(그 프로젝트의 영역이 앞), 없으면 바로 붙인 영역(작은 영역 먼저), 프로젝트 칸이 영역이면 그 영역, 다 없으면 정리 안 됨.
+    /// 봇이 남긴 노트는 봇 글 목록으로 간다.
+    #[test]
+    fn note_home_and_crumb_follow_project_then_area() {
+        let note = |rest: &str| json::loads(&format!(r#"{{"id": 9, "created_by": "user"{rest}}}"#)).unwrap();
+        let owner = Value::str("user");
+        let small = r#"{"id": 21, "name": "부엌 <b>", "link_id": 5, "via": null, "parent": {"id": 20, "name": "집"}}"#;
+        let big = r#"{"id": 30, "name": "일터", "link_id": 6, "via": null, "parent": null}"#;
+        let lent = r#"{"id": 20, "name": "집", "link_id": null, "via": "가게", "parent": null}"#;
+        let home = |it: &Value| note_home(it, &owner).unwrap();
+        let pair = |k: &'static str, v: &str| (k, v.to_owned());
+        // 프로젝트에 산다. 바로 붙인 영역이 있어도 길은 프로젝트의 영역을 따른다
+        let it = note(&format!(r#", "project_id": 7, "project": "가게", "areas": [{lent}, {big}]"#));
+        assert_eq!(home(&it), [pair("project", "7")]);
+        assert_eq!(
+            crumb(&it, &owner).unwrap(),
+            r#"<div class="crumb" role="navigation" aria-label="사는 곳"><a href="/notes?area=20">집</a><span class="m">&gt;</span><a href="/notes?project=7">가게</a></div>"#
+        );
+        // 영역만: 작은 영역이 먼저고 큰 영역이 앞에 선다
+        let it = note(&format!(r#", "project_id": null, "areas": [{big}, {small}]"#));
+        assert_eq!(home(&it), [pair("area", "21")]);
+        assert_eq!(
+            crumb(&it, &owner).unwrap(),
+            r#"<div class="crumb" role="navigation" aria-label="사는 곳"><a href="/notes?area=20">집</a><span class="m">&gt;</span><a href="/notes?area=21">부엌 &lt;b&gt;</a></div>"#
+        );
+        // 프로젝트 칸이 영역을 가리키면 그 영역이다
+        let it = note(
+            r#", "project_id": 30, "project": "일터", "areas": [{"id": 30, "name": "일터", "link_id": null, "via": null, "parent": null}]"#,
+        );
+        assert_eq!(home(&it), [pair("area", "30")]);
+        // 어디에도 없으면 정리 안 됨. 봇이 남긴 노트는 봇 글 목록으로
+        let it = json::loads(r#"{"id": 9, "created_by": "mybot", "project_id": null, "areas": []}"#).unwrap();
+        assert_eq!(home(&it), [pair("project", "0"), pair("who", "bot")]);
+        assert_eq!(
+            crumb(&it, &owner).unwrap(),
+            r#"<div class="crumb" role="navigation" aria-label="사는 곳"><a href="/notes?project=0&amp;who=bot">정리 안 됨</a></div>"#
+        );
+        assert_eq!(note_home(&it, &Value::Null).unwrap(), [pair("project", "0")]);
+    }
+
+    /// 목록의 이름은 건 조건을 나무의 이름으로 읽는다.
+    #[test]
+    fn list_name_reads_the_condition() {
+        let tree = json::loads(r#"{"areas": [{"id": 20, "name": "집"}], "projects": [{"id": 7, "name": "가게"}]}"#).unwrap();
+        let tags = ["메모".to_owned()];
+        assert_eq!(list_name(&tree, &[], None, &[], ""), "전체");
+        assert_eq!(list_name(&tree, &[], None, &[], "bot"), "봇이 쓴 글");
+        assert_eq!(list_name(&tree, &tags, None, &[("area", "20"), ("from", "2026-01-01")], "bot"), "메모, 집, 기간");
+        assert_eq!(list_name(&tree, &[], Some("차"), &[("project", "7"), ("type", "레시피")], ""), "가게, 레시피, 찾기 '차'");
+        assert_eq!(list_name(&tree, &[], None, &[("project", "0")], ""), "정리 안 됨");
+        assert_eq!(list_name(&tree, &[], None, &[("project", "99"), ("area", "98")], ""), "프로젝트, 영역");
     }
 
     #[test]

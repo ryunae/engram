@@ -833,7 +833,7 @@ document.addEventListener("click",e=>{const t=e.target;
 document.addEventListener("keydown",e=>{if(sheet&&e.key==="Escape"&&sheet.contains(e.target)){e.preventDefault();e.stopPropagation();shut()}},true);
 if(typeof visualViewport==="object"&&visualViewport){visualViewport.addEventListener("resize",fit);visualViewport.addEventListener("scroll",fit)}})();
 // 노트 한 건 화면의 왼쪽 틀(2026-12-20, 노트 1-3): /notes 와 같은 나무와 그 옆의 목록(aside.nlist)은 서버가 같이 그린다. 넓은 화면(1200px~)에서만 보인다(page.css).
-// 어느 목록인지는 주소에만 있다(노트 1-2): 목록에서 연 노트의 주소에는 그 목록의 조건이 값마다 in=이름:값 으로 실려 온다. ?in= 이 없으면(찾기·본문 링크로 연 노트) 기본 목록이다.
+// 어느 목록인지는 주소에만 있다(노트 1-2): 목록에서 연 노트의 주소에는 그 목록의 조건이 값마다 in=이름:값 으로 실려 온다(기본 목록은 in=all). ?in= 이 없으면(찾기·본문 링크로 연 노트) 그 노트가 사는 곳의 목록이다(노트 1-4).
 // 여기서는 「목록」 단추로 목록 칸을 접고(접은 것은 기기에 남는다, nlist) 지금 노트의 줄이 칸 안에 보이게 한다. 스크립트가 없으면 접지 못할 뿐이다.
 (()=>{try{if(!document.querySelector?.("main>aside.nlist"))return;
 const shut=()=>{try{return localStorage.getItem("nlist")==="0"}catch{return false}},
@@ -883,31 +883,35 @@ document.addEventListener("click",e=>{if(e.target?.closest?.(".npt"))return flip
  const a=e.target?.closest?.("main ul.log a"),id=idOf(a);if(!id)return;e.preventDefault();if(e.detail>1)location.href=a.href;else show(id)});
 document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing){e.preventDefault();flip()}});
 document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);paint()}catch{}})();
-// 노트 목록 정렬·촘촘한 줄·더 보기(2026-12-20): 고른 정렬(nsort)과 촘촘한 줄(ndense)은 이 기기에 남는다. 정렬 없이 /notes 를 열면 남겨 둔 정렬로 다시 연다(찾는 중에는 잘 맞는 순서 그대로 둔다).
-// 「더 보기」 는 쪽을 옮기지 않고, 그 링크의 화면을 받아 아직 없는 줄만 목록 끝에 덧붙이고 주소를 바꾼다(새로 고쳐도 같은 줄 수). 받지 못하면 보통 링크로 간다.
-// ponytail: 덧붙일 때마다 그 링크의 화면 전체(많아야 1,000줄)를 받는다. 느려지면 서버가 다음 줄만 주는 길을 만든다.
+// 노트 목록 정렬·촘촘한 줄(2026-12-20): 고른 정렬(nsort)과 촘촘한 줄(ndense)은 이 기기에 남는다. 정렬 없이 /notes 를 열면 남겨 둔 정렬로 다시 연다(찾는 중에는 잘 맞는 순서 그대로 둔다).
 (()=>{try{if(location.pathname!=="/notes"||typeof document.querySelector!=="function")return;
 const get=k=>{try{return localStorage.getItem(k)}catch{return null}},put=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch{}},
 u=new URL(location.href),s=get("nsort");
 if(s&&!u.searchParams.has("sort")&&!u.searchParams.get("q")&&[...document.querySelectorAll(".nsort a[data-sort]")].some(a=>a.dataset.sort===s)){u.searchParams.set("sort",s);return location.replace(u.href)}
 const paint=()=>{const on=get("ndense")==="1",at=document.querySelector(".nbar .nsort");document.body.classList.toggle("nd",on);let b=document.querySelector(".ndense");
- if(at&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="chip ndense";b.textContent="촘촘하게";at.after(b)}if(b)b.setAttribute("aria-pressed",String(on))},
-key=li=>li.querySelector("a[href^='/item/']")?.getAttribute("href");
-let busy=false;
-document.addEventListener("click",async e=>{const t=e.target;if(!t?.closest)return;
+ if(at&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="chip ndense";b.textContent="촘촘하게";at.after(b)}if(b)b.setAttribute("aria-pressed",String(on))};
+document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;
  const a=t.closest(".nsort a[data-sort]");if(a)return put("nsort",a.dataset.sort);
- if(t.closest(".ndense")){put("ndense",get("ndense")==="1"?"":"1");return paint()}
- const m=t.closest("main p.more a"),ul=document.querySelector("main ul.log");
- if(!m||!ul||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||typeof DOMParser!=="function")return;
+ if(t.closest(".ndense")){put("ndense",get("ndense")==="1"?"":"1");paint()}});
+document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
+// 노트 목록의 「더 보기」(2026-12-20): 쪽을 옮기지 않고, 그 링크의 화면을 받아 아직 없는 줄만 목록 끝에 덧붙이고 주소를 바꾼다(새로 고쳐도 같은 줄 수). 받지 못하면 보통 링크로 간다.
+// /notes 의 목록과 노트 한 건 화면의 목록 칸(aside.nlist, 노트 1-4)이 같이 쓴다. 목록 칸 끝에 따로 선 지금 노트(li.out)는 새로 받은 줄에 제자리가 있을 수 있어 먼저 뺀다.
+// ponytail: 덧붙일 때마다 그 링크의 화면 전체(많아야 1,000줄)를 받는다. 느려지면 서버가 다음 줄만 주는 길을 만든다.
+(()=>{try{if(typeof DOMParser!=="function"||(location.pathname!=="/notes"&&!document.querySelector?.("main>aside.nlist")))return;
+const key=li=>li.querySelector("a[href^='/item/']")?.getAttribute("href");
+let busy=false;
+document.addEventListener("click",async e=>{const m=e.target?.closest?.("main p.more a");if(!m)return;
+ const at=m.closest("aside.nlist")?"main>aside.nlist ul.log":location.pathname==="/notes"?"main ul.log":null,ul=at&&document.querySelector(at);
+ if(!ul||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
  e.preventDefault();if(busy)return;busy=true;m.setAttribute("aria-busy","true");
  try{const r=await fetch(m.href,{headers:{Accept:"text/html"}});if(!r.ok)throw 0;
-  const got=new DOMParser().parseFromString(await r.text(),"text/html").querySelector("main ul.log");if(!got)throw 0;
-  const have=new Set([...ul.children].map(key)),rows=[...got.children].filter(li=>!have.has(key(li))).map(li=>document.importNode(li,true)),tail=got.closest("section")?.nextElementSibling;
+  const got=new DOMParser().parseFromString(await r.text(),"text/html").querySelector(at);if(!got)throw 0;
+  ul.querySelector("li.out")?.remove();
+  const have=new Set([...ul.children].map(key)),rows=[...got.children].filter(li=>!have.has(key(li))).map(li=>document.importNode(li,true)),tail=(got.closest("section")||got).nextElementSibling;
   ul.append(...rows);const p=m.closest("p.more");if(tail?.matches("p"))p.replaceWith(document.importNode(tail,true));else p.remove();
   history.replaceState(history.state,"",m.href);
   rows[0]?.querySelector("a[href^='/item/']")?.focus({preventScroll:true})}catch{location.href=m.href}
- busy=false});
-document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
+ busy=false})}catch{}})();
 // 노트 나무(2026-12-20, 노트 1-1): /notes 와 노트 한 건 화면(노트 1-3)의 왼쪽 나무(details.ntree)는 서버가 그린다. 여기서는 기억만 한다.
 // 가지를 손으로 접고 편 것은 이 기기에 남기고(ntree, 가지 이름 -> 0|1) 다음에 열 때 그대로 둔다. 지금 보는 가지를 품은 가지는 접어 뒀어도 펴서 보여 준다.
 // 넓은 화면(1200px~)에서는 나무가 늘 펴져 있고 따로 스크롤한다. 그 스크롤 자리는 이 탭에 남겨(ntree-y) 가지를 눌러 다시 열려도 그 자리다. 좁은 화면에서는 「나무」 칩으로 접혀 있다(누를 때마다 접힌 채로 열린다).

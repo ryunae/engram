@@ -336,7 +336,9 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         // 미연결 언급은 고칠 수 있는 노트 화면에서만(누르면 남의 본문을 고친다). 연결 카드 안 맨 아래에 접어 두고 열 때 읽는다(edit.js)
         let unlinked = if editable && is(kind, "note") { umen_box(int_of(at(it, "id")?)?) } else { String::new() };
         let links = card("note", "연결", linked.len(), &(listed(&linked, |xa| link_li(xa.0, xa.1), "연결이 없어요")? + &unlinked));
-        return note_doc(it, choices, &live, &summary, &toc, &read, &links);
+        // 노트는 제목 위에 사는 곳(빵부스러기)이 선다. 작업일지는 노트 목록에 없는 항목이라 없다
+        let crumb = if is(kind, "note") { crumb(it, owner)? } else { String::new() };
+        return Ok(crumb + &note_doc(it, choices, &live, &summary, &toc, &read, &links)?);
     }
     // 할 일·일정 본문도 읽기 모양은 그린 글이다(누르면 원문 칸이 열린다)
     let shown_body = if note_whole {

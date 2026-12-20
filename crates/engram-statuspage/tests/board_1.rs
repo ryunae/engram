@@ -811,7 +811,7 @@ fn notes_test_notes_page_chips_and_form() {
     );
     has(&main, r#"<form method="get" action="/notes">"#);
     has(&main, r#"<input type="search" name="q""#);
-    has(&main, r#"href="/item/42""#);
+    has(&main, r#"href="/item/42?in=all""#);
     let w = Web::start(board().set("/items?kind=note&limit=50", no_notes()));
     has(w.main("/notes"), "노트가 아직 없어요");
 }
@@ -834,7 +834,7 @@ fn notes_test_notes_page_shows_dangling_and_still_lists_when_it_fails() {
     let main = main_of(&body);
     has(&main, r#"<details class="dangle">"#);
     has(&main, "없는이름");
-    has(&main, r#"href="/item/42""#);
+    has(&main, r#"href="/item/42?in=all""#);
     // 전체 목록을 그릴 때마다 그날 줄(날짜, 그린 수, 0.8초 넘은 수, 끊긴 링크 수)을 고친다
     ok.get("/notes");
     let line = ok.notes_days();
@@ -847,7 +847,7 @@ fn notes_test_notes_page_shows_dangling_and_still_lists_when_it_fails() {
     let main = main_of(&body);
     hasnt(&main, "dangle");
     hasnt(&main, "끊긴");
-    has(&main, r#"href="/item/42""#);
+    has(&main, r#"href="/item/42?in=all""#);
     assert_eq!(bad.notes_days(), "", "끊긴 링크를 못 읽은 그리기는 남기지 않는다");
 }
 
@@ -868,13 +868,13 @@ fn notes_test_notes_page_shows_dangling_sections_and_still_lists_when_it_fails()
     has(&main, r#"<a href="/item/5">대상#&lt;b&gt;없는 절&lt;/b&gt;</a>"#);
     hasnt(&main, "대상#있는 절");
     hasnt(&main, "<b>없는");
-    has(&main, r#"href="/item/42""#);
+    has(&main, r#"href="/item/42?in=all""#);
     let bad = Web::start(board().fail("/section_refs", 500, json!({"error": "boom"})));
     let (code, body) = bad.get("/notes");
     assert_eq!(code, 200);
     let main = main_of(&body);
     hasnt(&main, "dangle");
-    has(&main, r#"href="/item/42""#);
+    has(&main, r#"href="/item/42?in=all""#);
 }
 
 #[test]
@@ -1105,9 +1105,9 @@ fn notes_test_notes_page_narrows_by_who_area_project_type_and_days() {
         &page,
         r#"<a class="chip" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;q=%EC%9E%8E&amp;sort=title&amp;area=21&amp;project=1&amp;type=%EC%96%91%EC%8B%9D&amp;from=2026-12-01&amp;to=2026-12-10">내 글</a>"#,
     );
-    // 노트 링크는 그 목록의 조건을 값마다 `in=이름:값` 으로 싣는다(노트 1-2). 줄 수(`n`)는 싣지 않고, 조건 없는 기본 목록의 링크는 그대로다
-    has(&mine, r#"<a href="/item/42">회고</a>"#);
-    hasnt(&mine, "?in=");
+    // 노트 링크는 그 목록의 조건을 값마다 `in=이름:값` 으로 싣는다(노트 1-2). 줄 수(`n`)는 싣지 않는다. 조건 없는 기본 목록은 `in=all` 이다(노트 1-4: `in` 이 없으면 그 노트가 사는 곳의 목록이라 갈라 둔다)
+    has(&mine, r#"<a href="/item/42?in=all">회고</a>"#);
+    hasnt(&mine, "in=who");
     has(&bots, r#"<a href="/item/42?in=who%3Abot">회고</a>"#);
     has(
         &page,
@@ -1190,7 +1190,7 @@ fn notes_test_excerpt_plain_and_not_repeating_title() {
     for path in ["/notes".to_owned(), format!("/search?q={WORD}")] {
         let main = w.main(&path);
         let ex = |id: i64| {
-            let s = &main[main.find(&format!(r#"href="/item/{id}""#)).unwrap()..];
+            let s = &main[main.find(&format!(r#"href="/item/{id}{}""#, if path == "/notes" { "?in=all" } else { "" })).unwrap()..];
             s[..s.find("</li>").unwrap()].to_owned()
         };
         has(ex(51), r#"<span class="ex">#3437</span>"#);
@@ -1416,7 +1416,7 @@ fn notes_test_titles_link_to_item() {
     let w = Web::start(board().set("/project?id=2", with(&project(), json!({"notes": [note], "journal": [log]}))));
     let notes = w.main("/notes");
     for id in [42, 44] {
-        has(&notes, format!(r#"<a href="/item/{id}">"#));
+        has(&notes, format!(r#"<a href="/item/{id}?in=all">"#));
     }
     let project = w.main("/project/2");
     for id in [20, 21] {

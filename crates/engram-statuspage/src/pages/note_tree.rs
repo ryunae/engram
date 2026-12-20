@@ -16,15 +16,18 @@ pub(super) struct Seen<'a> {
     pub sort: Option<&'a str>,
     pub who: &'a str,
     pub root: Option<&'a str>,
+    /// 지금 열린 노트가 사는 가지(노트 한 장 화면, 노트 1-4): `("project", id)`·`("area", id)`, 정리 안 됐으면 `("project", "0")`
+    pub home: Option<(&'a str, &'a str)>,
 }
 
 /// 가지 한 줄. `icon` 은 이미 그린 아이콘(없으면 빈 글), `n` 은 옆에 적을 수.
-fn line(href: &str, icon: &str, name: &str, n: Option<&Value>, cur: bool) -> String {
+/// `cur` 는 `aria-current` 값이다: 지금 목록의 가지는 `page`, 목록은 다른 가지인데 지금 노트가 사는 가지는 `location`.
+fn line(href: &str, icon: &str, name: &str, n: Option<&Value>, cur: Option<&str>) -> String {
     let count = n.map_or(String::new(), |n| format!(r#"<span class="c">{}</span>"#, str_of(n)));
     format!(
         r#"<a class="tl" href="{}"{}>{icon}<span class="tn">{}</span>{count}</a>"#,
         e(href),
-        if cur { r#" aria-current="page""# } else { "" },
+        cur.map_or(String::new(), |c| format!(r#" aria-current="{c}""#)),
         e(name)
     )
 }
@@ -54,9 +57,13 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
         let (tags, rest): (Vec<_>, Vec<_>) = cond.iter().copied().partition(|(k, _)| *k == "tag");
         !s.searching && s.tags.iter().map(String::as_str).eq(tags.iter().map(|(_, v)| *v)) && s.narrow == rest.as_slice()
     };
+    // 가지의 표시: 지금 목록의 가지, 아니면 지금 노트가 사는 가지
+    let cur = |cond: &[(&str, &str)]| {
+        if here(cond) { Some("page") } else { s.home.filter(|h| cond == [*h]).map(|_| "location") }
+    };
     let leaf =
-        |cond: &[(&str, &str)], icon: &str, name: &str, n: &Value| format!("<li>{}</li>", line(&to(cond), icon, name, Some(n), here(cond)));
-    // 접는 가지. 지금 화면의 가지를 품으면 펴서 그린다. 「이 가지만 보기」 로 뿌리가 된 가지(`fixed`)는 접지 않는다
+        |cond: &[(&str, &str)], icon: &str, name: &str, n: &Value| format!("<li>{}</li>", line(&to(cond), icon, name, Some(n), cur(cond)));
+    // 접는 가지. 지금 화면의 가지나 지금 노트가 사는 가지를 품으면 펴서 그린다. 「이 가지만 보기」 로 뿌리가 된 가지(`fixed`)는 접지 않는다
     let now: Vec<(&str, &str)> = s.tags.iter().map(|t| ("tag", t.as_str())).chain(s.narrow.iter().copied()).collect();
     let branch = |key: &str, root: Option<&str>, head: &str, kids: &str| {
         if root.is_some() && root == s.root {
@@ -86,7 +93,7 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
             }
         }
         let cond = [("area", id.as_str())];
-        let head = line(&to(&cond), "", s_of(at(a, "name")?)?, Some(at(a, "n")?), here(&cond));
+        let head = line(&to(&cond), "", s_of(at(a, "name")?)?, Some(at(a, "n")?), cur(&cond));
         Ok(if kids.is_empty() { format!("<li>{head}</li>") } else { branch(&format!("a{id}"), Some(&id), &head, &kids) })
     };
     let with_small = |a: &Value| -> R<String> {
@@ -124,7 +131,7 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
         tag_rows += &if s.root == Some("tags") { more } else { branch("tags-more", None, &label("", "그 밖", rest.len() - once), &more) };
     }
     if once > 0 {
-        tag_rows += &format!("<li>{}</li>", line("/tags?max=1", "", "한 번 쓴 태그", Some(&Value::int(once as i128)), false));
+        tag_rows += &format!("<li>{}</li>", line("/tags?max=1", "", "한 번 쓴 태그", Some(&Value::int(once as i128)), None));
     }
     let tag_branch = branch("tags", Some("tags"), &label(&icon("tag"), "태그", tags.len()), &tag_rows);
 
@@ -155,28 +162,34 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
         // 오늘: 그날 노트가 있으면 그 노트들, 없으면 일간 화면(만드는 곳)으로 보낸다
         let today = rows("today")?;
         let day = if today.is_empty() {
-            format!("<li>{}</li>", line("/", &icon("calendar"), "오늘", None, false))
+            format!("<li>{}</li>", line("/", &icon("calendar"), "오늘", None, None))
         } else {
             let mut kids = String::new();
             for t in today {
-                kids += &format!("<li>{}</li>", line(&format!("/item/{}", str_of(at(t, "id")?)), "", s_of(at(t, "title")?)?, None, false));
+                kids += &format!("<li>{}</li>", line(&format!("/item/{}", str_of(at(t, "id")?)), "", s_of(at(t, "title")?)?, None, None));
             }
             branch("today", None, &label(&icon("calendar"), "오늘", today.len()), &kids)
         };
         let plain = now.is_empty() && !s.searching;
-        let all = format!("<li>{}</li>", line(&to(&[]), &icon("file-text"), "전체", Some(at(tree, "total")?), plain && s.who != "bot"));
+        let all = format!(
+            "<li>{}</li>",
+            line(&to(&[]), &icon("file-text"), "전체", Some(at(tree, "total")?), (plain && s.who != "bot").then_some("page"))
+        );
         // 최근: 줄은 「최근 고친 순」 목록으로 가고, 가지를 펴면 최근 연 노트(서버 설정에 쌓인 것이라 맥과 폰이 같다)가 나온다
-        let head = line(&go(&[], Some("edited"), s.who, s.root), &icon("activity"), "최근", None, false);
+        let head = line(&go(&[], Some("edited"), s.who, s.root), &icon("activity"), "최근", None, None);
         let mut opened = String::new();
         for t in get(tree, "recent").ok().and_then(|r| items(r).ok()).unwrap_or(&[]) {
-            opened += &format!("<li>{}</li>", line(&format!("/item/{}", str_of(at(t, "id")?)), "", s_of(at(t, "title")?)?, None, false));
+            opened += &format!("<li>{}</li>", line(&format!("/item/{}", str_of(at(t, "id")?)), "", s_of(at(t, "title")?)?, None, None));
         }
         let recent = if opened.is_empty() { format!("<li>{head}</li>") } else { branch("recent", None, &head, &opened) };
         // 봇이 쓴 글: 주인 이름표를 모르면 가를 수 없어 수가 없다(그리지 않는다)
         let bot = match at(tree, "bot")? {
             Value::Null => String::new(),
             n => {
-                format!("<li>{}</li>", line(&go(&[], s.sort, "bot", s.root), &icon("bot"), "봇이 쓴 글", Some(n), plain && s.who == "bot"))
+                format!(
+                    "<li>{}</li>",
+                    line(&go(&[], s.sort, "bot", s.root), &icon("bot"), "봇이 쓴 글", Some(n), (plain && s.who == "bot").then_some("page"))
+                )
             }
         };
         format!(
@@ -210,7 +223,7 @@ mod tests {
     }
 
     fn seen<'a>(tags: &'a [String], narrow: &'a [(&'a str, &'a str)]) -> Seen<'a> {
-        Seen { tags, searching: false, narrow, sort: None, who: "", root: None }
+        Seen { tags, searching: false, narrow, sort: None, who: "", root: None, home: None }
     }
 
     #[test]
@@ -253,7 +266,7 @@ mod tests {
     #[test]
     fn tree_links_carry_sort_who_and_root() {
         let tags = ["요리".to_owned()];
-        let s = Seen { tags: &tags, searching: false, narrow: &[], sort: Some("title"), who: "bot", root: Some("20") };
+        let s = Seen { tags: &tags, searching: false, narrow: &[], sort: Some("title"), who: "bot", root: Some("20"), home: None };
         let html = note_tree(&tree(), &s).unwrap();
         // 뿌리가 된 가지는 접지 않고, 그 밖의 가지(일터, 태그, 전체)는 없다. 「전체 나무」 는 보던 조건을 들고 root 만 뺀다
         assert!(html.contains(r#"<a class="tl tup" href="/notes?tag=%EC%9A%94%EB%A6%AC&amp;sort=title&amp;who=bot">"#), "{html}");
@@ -268,6 +281,21 @@ mod tests {
         );
         let html = note_tree(&tree(), &Seen { root: Some("777"), ..seen(&[], &[]) }).unwrap();
         assert!(html.contains(r#"<span class="tn">전체</span>"#) && html.contains("root=777"), "{html}");
+    }
+
+    /// 지금 노트가 사는 가지(노트 1-4): 목록이 다른 가지면 `location` 으로 표시하고 그 가지를 품은 가지를 편다. 목록이 그 가지면 `page` 하나다.
+    #[test]
+    fn tree_marks_the_branch_the_open_note_lives_in() {
+        let tags = ["요리".to_owned()];
+        let html = note_tree(&tree(), &Seen { home: Some(("project", "7")), ..seen(&tags, &[]) }).unwrap();
+        assert!(html.contains(r#"href="/notes?tag=%EC%9A%94%EB%A6%AC" aria-current="page">"#), "{html}");
+        assert!(html.contains(r#"<a class="tl" href="/notes?project=7" aria-current="location"><span class="tn">가게</span>"#), "{html}");
+        assert!(html.contains(r#"<details data-k="a20" open>"#) && html.contains(r#"<details data-k="a21" open>"#), "{html}");
+        let narrow = [("area", "21")];
+        let html = note_tree(&tree(), &Seen { home: Some(("area", "21")), ..seen(&[], &narrow) }).unwrap();
+        assert!(html.contains(r#"href="/notes?area=21" aria-current="page">"#) && !html.contains("location"), "{html}");
+        let html = note_tree(&tree(), &Seen { home: Some(("project", "0")), ..seen(&tags, &[]) }).unwrap();
+        assert!(html.contains(r#"href="/notes?project=0" aria-current="location">"#), "{html}");
     }
 
     /// 봇이 남긴 노트의 태그는 봇 글 목록으로 간다(기본 목록은 내 글이라 그 노트가 안 보인다). 주인 이름표를 모르면 가르지 않는다.
