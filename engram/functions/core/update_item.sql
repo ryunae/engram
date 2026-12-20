@@ -63,6 +63,18 @@ begin
      and not core.area_nest_ok(p_id, v_sub, (select l.to_id from core.links l where l.from_id = p_id and l.kind = 'parent')) then
     raise exception 'kb_reject:invalid_change 영역은 두 단계까지예요(작은 영역이 있거나, 영역 밑이거나, 영역 연결이 있어서 종류를 못 바꿔요)';
   end if;
+  -- 서랍은 평면이고 할 일·일정이 살지 않는다. 다른 종류가 서랍으로 바뀔 때도 그 모양을 지킨다(연결 쪽은 core.add_link, 사는 쪽은 core.check_project_id).
+  -- 서랍을 밑에 둔 영역도 다른 종류로 못 바뀐다(서랍이 프로젝트 밑에 서게 된다).
+  if (v_sub = 'drawer' and it.subkind <> 'drawer' and (
+        exists (select 1 from core.links l where l.to_id = p_id and l.kind = 'parent')
+        or exists (select 1 from core.links l join core.items b on b.id = l.to_id
+                    where l.from_id = p_id and l.kind = 'parent' and b.subkind <> 'area')
+        or exists (select 1 from core.items t where t.project_id = p_id and t.kind in ('task', 'event'))))
+     or (it.subkind = 'area' and v_sub <> 'area'
+         and exists (select 1 from core.links l join core.items d on d.id = l.from_id and d.subkind = 'drawer'
+                      where l.to_id = p_id and l.kind = 'parent')) then
+    raise exception 'kb_reject:invalid_change 서랍은 하위가 없고 부모는 영역뿐이며 할 일·일정이 살지 않아요';
+  end if;
   if v_type is distinct from it.type or v_sub is distinct from it.subkind then
     if v_type is not null and not exists (select 1 from core.types t where t.name = v_type and (t.subkinds = '{}' or v_sub = any (t.subkinds))) then
       raise exception 'kb_reject:invalid_change';
