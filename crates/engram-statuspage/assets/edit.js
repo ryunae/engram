@@ -898,7 +898,7 @@ u=new URL(location.href),s=get("nsort");
 if(s&&!u.searchParams.has("sort")&&!u.searchParams.get("q")&&[...document.querySelectorAll(".nsort a[data-sort]")].some(a=>a.dataset.sort===s)){u.searchParams.set("sort",s);return location.replace(u.href)}
 const paint=()=>{const on=get("ndense")==="1",at=document.querySelector(".nbar .nsort");document.body.classList.toggle("nd",on);let b=document.querySelector(".ndense");
  if(at&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="chip ndense";b.textContent="촘촘하게";at.after(b)}if(b)b.setAttribute("aria-pressed",String(on))},
-key=li=>li.querySelector("a")?.getAttribute("href");
+key=li=>li.querySelector("a[href^='/item/']")?.getAttribute("href");
 let busy=false;
 document.addEventListener("click",async e=>{const t=e.target;if(!t?.closest)return;
  const a=t.closest(".nsort a[data-sort]");if(a)return put("nsort",a.dataset.sort);
@@ -911,7 +911,7 @@ document.addEventListener("click",async e=>{const t=e.target;if(!t?.closest)retu
   const have=new Set([...ul.children].map(key)),rows=[...got.children].filter(li=>!have.has(key(li))).map(li=>document.importNode(li,true)),tail=got.closest("section")?.nextElementSibling;
   ul.append(...rows);const p=m.closest("p.more");if(tail?.matches("p"))p.replaceWith(document.importNode(tail,true));else p.remove();
   history.replaceState(history.state,"",m.href);try{sessionStorage.setItem("notes-from",location.pathname+location.search)}catch{}
-  rows[0]?.querySelector("a")?.focus({preventScroll:true})}catch{location.href=m.href}
+  rows[0]?.querySelector("a[href^='/item/']")?.focus({preventScroll:true})}catch{location.href=m.href}
  busy=false});
 document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
 // 대시보드 세 칸(2026-12-15): 아주 넓은 화면(1800px 이상)이면 오른쪽 칸의 「봇이 한 일」 과 왼쪽 아래의 「변경 기록」 을 셋째 칸(.third)으로 옮긴다. 서버가 그리는 것은 두 칸 그대로다.

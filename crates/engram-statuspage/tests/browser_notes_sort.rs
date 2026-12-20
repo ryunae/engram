@@ -98,7 +98,7 @@ fn notes_list_sorts_goes_dense_and_appends_more_in_place() {
         p.eval("window.__stay = 1");
         tap(&mut p, "main p.more a");
         p.wait_for(&format!("{ROWS} === 100"));
-        let more = p.eval("(() => { const hs = [...document.querySelectorAll('main ul.log > li > span > a')].map(x => x.getAttribute('href')); \
+        let more = p.eval("(() => { const hs = [...document.querySelectorAll('main ul.log > li a[href^=\"/item/\"]')].map(x => x.getAttribute('href')); \
             return { stay: window.__stay === 1, path: location.pathname + location.search, uniq: new Set(hs).size, last: hs[99], \
             next: document.querySelector('main p.more a')?.getAttribute('href'), note: document.querySelector('main p.more .m')?.textContent, \
             from: sessionStorage.getItem('notes-from'), over: document.documentElement.scrollWidth - innerWidth }; })()");
@@ -120,7 +120,7 @@ fn notes_list_sorts_goes_dense_and_appends_more_in_place() {
         tap(&mut p, ".nsort a[data-sort='title']");
         p.wait_for("new URLSearchParams(location.search).get('sort') === 'title'");
         p.wait_shown("main ul.log > li");
-        a.eq(p.text("main ul.log > li a"), "가나다".to_owned(), "제목순으로 열린다");
+        a.eq(p.text("main ul.log > li a[href^='/item/']"), "가나다".to_owned(), "제목순으로 열린다");
         p.goto("https://engram.test/notes");
         p.wait_for("new URLSearchParams(location.search).get('sort') === 'title'");
         p.wait_shown("main .nsort");
