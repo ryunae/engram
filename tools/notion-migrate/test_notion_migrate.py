@@ -165,7 +165,7 @@ class Plan(unittest.TestCase):
         self.assertEqual(sorted(note["props"]), ["title"])  # 새 칸 없음
         self.assertIn("출처: 볼트", note["tail"])
         self.assertIn("태그: #a/b #혼자", note["tail"])  # 태그는 모두 본문 끝 줄로
-        self.assertEqual(note["rels"], {"프로젝트": ["projects:2"]})  # 관련 노트는 연결 칸 말고 본문 멘션
+        self.assertEqual(note["rels"], {"프로젝트": ["projects:2"], "영역 · 자원": ["areas:1"]})  # 영역은 프로젝트의 영역. 관련 노트는 본문 멘션
         self.assertIn("관련: [[#4]]", note["tail"])
         self.assertIn("관련: [[#3]]", by["notes:4"]["tail"])
         self.assertEqual(target("다른 노트", note), "notes:4")
@@ -208,7 +208,7 @@ class Plan(unittest.TestCase):
             if sp["db"] != "areas":  # 기존 칸(has)과 새 칸(add) 말고는 쓰지 않는다
                 self.assertLessEqual(set(sp["props"]) | set(sp["rels"]), {"title", *nm.DBS[sp["db"]]["has"], *nm.DBS[sp["db"]]["add"]}, sp["key"])
         box = nm.inbox(specs)
-        self.assertEqual((box["노트 영역 빔"], box["노트 영역 빔, 프로젝트는 있음"]), (2, 1))
+        self.assertEqual((box["노트 영역 빔"], box["노트 영역 빔, 프로젝트는 있음"]), (1, 0))
         self.assertEqual((box["할 일 안 끝남·명료화 빔"], box["할 일 안 끝남·명료화 빔, 날짜 있음"], box["할 일 안 끝남·명료화 빔, 프로젝트 있음"]), (2, 2, 1))
 
     def test_clients_repos_areas_and_status(self):
@@ -234,6 +234,32 @@ class Plan(unittest.TestCase):
         self.assertEqual(by["projects:11"]["rels"], {"영역 · 자원": ["areas:2"]})  # 거래처 아래 프로젝트도
         status = {k: by[k]["props"]["상태"]["status"]["name"] for k in ("projects:6", "projects:9", "projects:10", "projects:11")}
         self.assertEqual(status, {"projects:6": "중단", "projects:9": "진행 중", "projects:10": "시작 안 함", "projects:11": "완료"})
+
+    def test_note_areas_and_skip_tags(self):
+        d = data([
+            item(1, "project", "회사", subkind="area"),
+            item(2, "project", "일", subkind="project", project_id=1),
+            item(3, title="프로젝트 노트", project_id=2, tags=["커피"]),
+            item(4, title="태그 둘", tags=["커피", "카페", "커피콩"]),
+            item(5, title="목록에만", tags=["모름"]),
+            item(6, title="태그와 목록", tags=["카페"]),
+            item(7, title="빈 목록"),
+            item(8, title="아무 데도"),
+            item(9, title="민감 노트", tags=["민감"]),
+            item(10, "task", "민감 일", status="todo", tags=["민감"]),
+        ])
+        d.update(note_areas={"커피": "요리", "카페": ["플레이스", "요리"]}, note_area_ids={"5": ["독서", "코딩"], "6": ["독서"], "7": []},
+                 skip_tags=["민감"])
+        by = {sp["key"]: sp for sp in nm.plan(d, since="2026-06-24")[0]}
+        area = lambda k: by[k]["rels"].get("영역 · 자원")
+        self.assertEqual(area("notes:3"), ["areas:1"])  # 프로젝트의 영역이 먼저
+        self.assertEqual(area("notes:4"), ["areas:name=요리", "areas:name=플레이스"])  # 맞는 태그 모두, 한 번씩
+        self.assertEqual(area("notes:5"), ["areas:name=독서", "areas:name=코딩"])  # 그다음 note-areas.json
+        self.assertEqual(area("notes:6"), ["areas:name=플레이스", "areas:name=요리"])  # 태그가 맞으면 목록은 안 본다
+        self.assertIsNone(area("notes:7"))  # 빈 목록과 어디에도 없는 노트는 비운다(수집함)
+        self.assertIsNone(area("notes:8"))
+        self.assertNotIn("notes:9", by)  # skip_tags
+        self.assertNotIn("tasks:10", by)
 
     def test_new_dbs_when_turned_on(self):
         d = self.sample()
@@ -326,6 +352,21 @@ class Sync(unittest.TestCase):
         self.api.answers = {("POST", "/v1/data_sources/ds-projects/query"): {"results": [row], "has_more": False}}
         self.assertEqual(self.run_once()[("프로젝트", "new")], 1)
         self.assertNotEqual(self.m["pages"]["projects:1"]["id"], "mine")
+
+    def test_note_area_names_link_to_notion_rows(self):
+        self.d = data([item(1, title="노트", tags=["커피"]), item(2, title="다른", tags=["책"])])
+        self.d["note_areas"] = {"커피": "요리/음료", "책": "없는 영역"}
+        row = {"id": "cook", "properties": {"이름": {"type": "title", "title": [{"plain_text": "요리/음료"}]}}}
+        self.api.answers = {("POST", "/v1/data_sources/ds-areas/query"): {"results": [row], "has_more": False}}
+        with self.assertRaises(SystemExit) as e:  # 노션에 없는 영역 이름이면 쓰기 전에 멈춘다
+            self.run_once()
+        self.assertIn("「없는 영역」", str(e.exception))
+        self.assertFalse([c for c in self.api.calls if c[0] != "POST" or c[1] == "/v1/pages"])
+        self.d["note_areas"]["책"] = "요리/음료"
+        self.run_once()
+        made = {words(c[2]["properties"]["title"]["title"]): c[2]["properties"] for c in self.api.calls if c[1] == "/v1/pages"}
+        self.assertEqual(made["노트"]["영역 · 자원"], {"relation": [{"id": "cook"}]})
+        self.assertEqual(self.m["pages"]["areas:name=요리/음료"]["own"], False)
 
     def test_missing_match_stops_before_writing(self):
         self.d = data([item(1, "project", "개인", subkind="area"), item(4, title="노트", project_id=1)])

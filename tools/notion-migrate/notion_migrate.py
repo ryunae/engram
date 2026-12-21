@@ -13,7 +13,7 @@
 엔그램 DB 는 읽기 전용 트랜잭션으로 psql 한 번에 읽는다. 쓰지 않는다.
 --dry-run 은 쓰는 요청을 노션에 보내지 않고 파일(--out)에만 적는다. 짝 기록도 안 바꾼다.
 토큰 파일이 있으면 dry-run 도 노션을 읽기만 한다(GET·조회: DB 칸 확인, 기존 영역·프로젝트와 짝 맞추기).
-설정은 저장소 밖 ~/engram/config/notion.toml (root_page_id, token_file, [dbs], [match.<db>], [owners], new_dbs, day_types, recent_days, db, map) 이나 인자로 준다.
+설정은 저장소 밖 ~/engram/config/notion.toml (root_page_id, token_file, [dbs], [match.<db>], [owners], [note_areas], note_areas_file, skip_tags, new_dbs, day_types, recent_days, db, map) 이나 인자로 준다.
 토큰은 token_file(기본 ~/engram/config/notion-token)에서만 읽고 찍거나 다른 곳에 쓰지 않는다.
 기존 DB 에는 칸을 하나도 더하지 않는다(12/21 결정). 엔그램 번호 ↔ 노션 페이지 id 짝은 ~/engram/state/notion-map.json
 하나뿐이고 페이지마다 바로 적는다(멈춘 데서 이어 간다). 다시 돌리면 바뀐 것만 고친다.
@@ -523,6 +523,10 @@ def first_line(body):
     return next((ln.strip().lstrip("#>-* ").strip() for ln in body.splitlines() if ln.strip()), "")[:TEXT_MAX]
 
 
+AREA = "영역 · 자원"
+NAMED = "areas:name="  # 엔그램 영역이 아니라 노션 영역 이름으로 가리키는 짝 열쇠(migrate 가 노션에서 찾아 짝 기록에 적는다)
+
+
 def link_col(kind, frm, to):
     """엔그램 연결 하나가 들어갈 칸. 1차 소속만 연결 칸으로, 나머지는 본문 끝 줄 멘션으로(None)."""
     if kind in ("area", "parent") and to == "areas":
@@ -540,10 +544,13 @@ def plan(data, since=""):
     used = held | {to for _, to, kind, _ in data["links"] if kind in ("area", "parent")}
     client_area = {frm: to for frm, to, kind, _ in data["links"] if kind in ("parent", "area")
                    and items.get(frm, {}).get("subkind") == "client" and items.get(to, {}).get("subkind") == "area"}
+    skip = set(data.get("skip_tags", []))
     key = {}  # 엔그램 번호 → 짝 열쇠
     for it in items.values():
         db = db_of(it, rules, since, data.get("day_types", []))
         if (db == "areas" and it["id"] not in used) or (it["subkind"] == "repo" and it["id"] not in held):
+            continue
+        if skip & set(it["tags"]):  # 설정 skip_tags(예: 민감) 태그가 붙은 글은 옮기지 않는다(12/21 결정)
             continue
         if db and active(db, data):
             key[it["id"]] = f"days:{it['day']}" if db == "days" else f"{db}:{it['id']}"
@@ -665,6 +672,20 @@ def plan(data, since=""):
         relate(sp, link_col(kind, sp["db"], to_db), key[to], label, to)
         if kind == "related":  # 관련은 양쪽 본문에 보이게
             relate(specs[key[to]], None, sp["key"], label, frm)
+
+    # 영역이 빈 노트(12/21 결정): 프로젝트의 영역 → 설정 [note_areas](태그 → 노션 영역 이름) → note-areas.json(번호 → 이름들).
+    # 앞 것이 비었을 때만 다음으로 간다. 어디에도 없으면 비운다(노션 수집함). 이름은 migrate 가 노션 영역 행에 잇는다
+    by_tag, by_id = data.get("note_areas", {}), data.get("note_area_ids", {})
+    for sp in specs.values():
+        if sp["db"] != "notes" or sp["rels"].get(AREA):
+            continue
+        got = [a for pk in sp["rels"].get("프로젝트", []) if pk in specs for a in specs[pk]["rels"].get(AREA, [])]
+        if not got:
+            it = items[sp["ids"][0]]
+            picked = [n for t in it["tags"] for n in ([by_tag[t]] if isinstance(by_tag.get(t), str) else by_tag.get(t, []))]
+            got = [NAMED + n for n in dict.fromkeys(picked or by_id.get(str(it["id"]), []))]
+        for k in got:
+            relate(sp, AREA, k, "영역")
 
     def target(ref, sp):
         if re.fullmatch(r"#\d{1,18}", ref):
@@ -813,6 +834,9 @@ def adopt(api, m, save, specs, matches):
         if sp["key"] not in m["pages"] and sp["db"] in ("areas", "projects"):
             by_db[sp["db"]].append(sp)
     mine = {e["id"] for e in m["pages"].values() if e.get("own", True)}
+    named = {k for sp in specs for ks in sp["rels"].values() for k in ks if k.startswith(NAMED) and k not in m["pages"]}
+    if named:
+        by_db.setdefault("areas", [])  # 노션 영역 행을 읽게
     for db, todo in by_db.items():
         free = collections.defaultdict(list)
         for page in rows(api, m["dbs"][db]["ds"], "title"):
@@ -828,6 +852,12 @@ def adopt(api, m, save, specs, matches):
                 wrong.append(f"[match.{db}] 「{title}」 = 「{said or title}」: 노션 「{DBS[db]['title']}」에 {len(hit) or '없'}{'개' if hit else '어요'}")
             elif hit:
                 print(f"「{DBS[db]['title']}」에 「{title}」 이 {len(hit)}개라 새로 만들어요. 설정 [match.{db}] 로 고를 수 있어요")
+        for k in sorted(named) if db == "areas" else []:
+            hit = free.get(k[len(NAMED):], [])
+            if len(hit) == 1:
+                m["pages"][k] = {"id": hit[0], "p": "", "b": "", "own": False}
+            else:
+                wrong.append(f"노트 영역 「{k[len(NAMED):]}」([note_areas] 나 note-areas.json): 노션 「영역 · 자원」에 {len(hit) or '없'}{'개' if hit else '어요'}")
     if wrong:
         raise SystemExit("짝 표가 노션과 맞지 않아 아무것도 쓰지 않고 멈췄어요:\n" + "\n".join(wrong))
     save()
@@ -954,6 +984,17 @@ def main(argv=None):
     data = read_db(a.db or conf.get("db") or "knowledge")
     data["day_types"] = conf.get("day_types", [])  # 하루 기록으로 모을 노트 틀(날짜마다 한 행)
     data["owners"] = conf.get("owners", {})  # 엔그램 이름표 → 담당 선택지(ACTOR 에 더함)
+    data["skip_tags"] = conf.get("skip_tags", [])  # 이 태그가 붙은 글은 옮기지 않는다
+    data["note_areas"] = conf.get("note_areas", {})  # 노트 태그 → 노션 영역 이름(들)
+    listed = os.path.expanduser(conf.get("note_areas_file") or f"{HOME}/state/note-areas.json")  # {엔그램 번호: [영역 이름…]}
+    try:
+        with open(listed, encoding="utf-8") as f:
+            data["note_area_ids"] = json.load(f)
+    except FileNotFoundError:
+        data["note_area_ids"] = {}
+        print(f"노트 영역 파일 {listed} 이 없어 건너뛰어요")
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"노트 영역 파일 {listed} 이 깨졌어요({e})")
     data["new_dbs"] = conf.get("new_dbs", [])  # 새로 만들 DB(memories, days). 사용자 결정 전에는 비워 둔다
     if a.kind and not active(a.kind, data):
         raise SystemExit(f"{a.kind} 는 꺼져 있어요(설정 new_dbs)")
