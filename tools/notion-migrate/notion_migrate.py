@@ -3,7 +3,7 @@
 에이전트는 평소 노션 커넥터(MCP)로 노션을 쓴다. 이 도구만 API 토큰 파일로 노션 API 를 부른다.
 
   notion_migrate.py schema  [--dry-run | --check]            기존 DB 를 확인하고 새 칸만 더한다(--check 는 읽기만). 켠 새 DB 는 뿌리 아래 만든다
-  notion_migrate.py migrate [--kind K] [--limit N] [--dry-run]  엔그램 글을 순서대로 넣고 연결·멘션을 채운다
+  notion_migrate.py migrate [--kind K] [--limit N] [--ids I] [--dry-run]  엔그램 글을 순서대로 넣고 연결·멘션을 채운다(--ids 면 그 페이지만)
   notion_migrate.py verify  [--kind K]                       DB 마다 수와 무작위 20개 본문을 견준다
 
 뿌리는 설정 root_page_id 의 페이지. 영역·프로젝트·노트·할 일은 기존 DB(설정 [dbs] 의 id)에 넣고, 칸 이름·수식은 바꾸지 않고 새 칸만 더한다.
@@ -328,6 +328,7 @@ SKIPPED = {"가계부": "엔그램 거래는 백업만, 노션 「일일 가계�
 RECENT_DAYS = 180  # 사람 할 일 중 끝난 것은 이 날수 안에 끝난 것만(설정 recent_days)
 # 엔그램 프로젝트 상태 → 노션 「상태」(12/21 결정). 표에 없는 값과 빈칸은 진행 중
 PROJECT_STATUS = {"진행중": "진행 중", "운영중": "진행 중", "계획중": "시작 안 함", "완료": "완료", "보류": "중단", "보관": "중단"}
+TYPE_AREA = {"원고 글": "글쓰기"}  # 이 틀의 노트는 프로젝트·태그와 상관없이 이 노션 영역에만 잇는다(12/21 결정)
 STOPPED = {"engram"}  # 상태를 「중단」으로 두는 프로젝트(엔그램 저장소는 멈춘다, 12/21 결정)
 # 엔그램 이름표 → 할 일 「담당」 선택지. 표에 없는 이름(사람, 빈칸 포함)은 「나」. grokbot(개발봇) 처럼 괄호 붙은 이름은 앞부분으로 찾는다.
 # 설정 [owners] 가 이 표에 더하거나 덮어쓴다. 경계 검사가 막는 선택지 이름(grokbot 의 것)은 설정에만 둔다
@@ -676,11 +677,17 @@ def plan(data, since=""):
         if col == "연결된 노트":  # 한쪽 연결 칸이라 양쪽 노트에 다 넣어 둘 다 보이게
             relate(specs[key[to]], col, sp["key"])
 
-    # 영역이 빈 노트(12/21 결정): 프로젝트의 영역 → 설정 [note_areas](태그 → 노션 영역 이름) → note-areas.json(번호 → 이름들).
+    # 원고 글은 TYPE_AREA 의 영역 하나만. 영역이 빈 노트(12/21 결정): 프로젝트의 영역 → 설정 [note_areas](태그 → 노션 영역 이름) → note-areas.json(번호 → 이름들).
     # 앞 것이 비었을 때만 다음으로 간다. 어디에도 없으면 비운다(노션 수집함). 이름은 migrate 가 노션 영역 행에 잇는다
     by_tag, by_id = data.get("note_areas", {}), data.get("note_area_ids", {})
     for sp in specs.values():
-        if sp["db"] != "notes" or sp["rels"].get(AREA):
+        if sp["db"] != "notes":
+            continue
+        fixed = TYPE_AREA.get(items[sp["ids"][0]]["type"])
+        if fixed:
+            sp["rels"][AREA] = [NAMED + fixed]
+            continue
+        if sp["rels"].get(AREA):
             continue
         got = [a for pk in sp["rels"].get("프로젝트", []) if pk in specs for a in specs[pk]["rels"].get(AREA, [])]
         if not got:
@@ -1051,7 +1058,7 @@ def migrate(api, m, save, data, kind=None, limit=None, since="", matches=None, o
     done = collections.Counter()
     for sp in chosen:
         done[DBS[sp["db"]]["title"], sync(sp, api, m, save, target, final=False, tpl=tpl)] += 1
-    for sp in specs:  # 연결 단계: 이미 올라간 모든 페이지를 다시 보고, 이제 가리킬 수 있게 된 연결·멘션을 채운다(템플릿 기다림도 여기서)
+    for sp in chosen if only else specs:  # 연결 단계: 이미 올라간 페이지(--ids 면 고른 것만)를 다시 보고, 이제 가리킬 수 있게 된 연결·멘션을 채운다(템플릿 기다림도 여기서)
         if sp["key"] in m["pages"]:
             done["연결", sync(sp, api, m, save, target, final=True, tpl=tpl)] += 1
     return done
