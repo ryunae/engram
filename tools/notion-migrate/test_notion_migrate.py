@@ -263,6 +263,8 @@ class Plan(unittest.TestCase):
             item(8, title="아무 데도"),
             item(9, title="뺄 노트"),
             item(10, title="민감 노트", tags=["민감"]),
+            item(11, title="1화 시작", type="원고 글", project_id=2, tags=["커피"]),
+            item(12, title="프로젝트 없는 원고", type="원고 글"),
         ])
         d.update(note_areas={"커피": "요리", "카페": ["플레이스", "요리"]}, note_area_ids={"5": ["독서", "코딩"], "6": ["독서"], "7": []},
                  skip_ids=[9])
@@ -276,6 +278,10 @@ class Plan(unittest.TestCase):
         self.assertIsNone(area("notes:8"))
         self.assertNotIn("notes:9", by)  # skip_ids
         self.assertIn("notes:10", by)  # 태그로는 빼지 않는다
+        self.assertEqual(area("notes:11"), ["areas:name=글쓰기"])  # 원고 글은 프로젝트의 영역 대신 글쓰기만
+        self.assertEqual(by["notes:11"]["rels"]["프로젝트"], ["projects:2"])  # 프로젝트 연결은 그대로
+        self.assertEqual(title(by["notes:11"]), "1화 시작")
+        self.assertEqual(area("notes:12"), ["areas:name=글쓰기"])
 
     def test_new_dbs_when_turned_on(self):
         d = self.sample()
@@ -332,6 +338,13 @@ class Sync(unittest.TestCase):
     def test_only_ids(self):
         self.assertEqual(self.run_once(only={2})[("노트", "new")], 1)
         self.assertEqual(list(self.m["pages"]), ["notes:2"])
+        self.run_once()
+        for it in self.d["items"]:
+            it["body"] += " 고침"
+        before = len(self.api.calls)
+        self.run_once(only={2})
+        touched = {c[1].split("/")[3] for c in self.api.calls[before:] if c[0] == "PATCH"}
+        self.assertEqual(touched, {self.m["pages"]["notes:2"]["id"]})  # 연결 단계도 고른 페이지만 고친다
         with self.assertRaises(SystemExit):  # 옮기지 않는 번호가 섞이면 아무것도 하지 않는다
             nm.migrate(Fake(), {"dbs": dbs(), "pages": {}}, lambda: None, self.d, only={1, 99})
 
