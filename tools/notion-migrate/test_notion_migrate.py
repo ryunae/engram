@@ -1,3 +1,4 @@
+import contextlib
 import io
 import json
 import os
@@ -116,13 +117,14 @@ class Limits(unittest.TestCase):
 
 
 class Plan(unittest.TestCase):
-    def test_where_each_kind_goes(self):
+    def sample(self):
         d = data([
             item(1, "project", "개인", subkind="area", status="활성"),
             item(2, "project", "엔그램", subkind="repo", status="보관", project_id=1, props={"repo_url": "https://g/e", "dev_path": "x"}),
             item(3, title="노트", body="[[다른 노트]] 와 [[엔그램]]", tags=["a/b", "혼자"], project_id=2, type="볼트 노트"),
             item(4, title="다른 노트", tags=["a/b"]),
-            item(5, "task", "봇 일", status="todo", props={"pr": "https://g/pr/1", "for": "grokbot", "kind": "decision", "branch": "b"}),
+            item(5, "task", "봇 일", status="todo", project_id=2,
+                 props={"pr": "https://g/pr/1", "for": "devbot(개발)", "kind": "decision", "branch": "b"}),
             item(6, "task", "사람 일", status="todo", day="2026-12-24", project_id=2),
             item(7, "task", "오래 끝난 일", status="done", status_at="2026-01-01T00:00:00+09:00"),
             item(8, "task", "최근 끝난 일", status="done", status_at="2026-12-01T00:00:00+09:00"),
@@ -134,12 +136,22 @@ class Plan(unittest.TestCase):
             item(14, type="습관", props={"r1": "했음"}),
             item(15, title="버린 노트", status="cancelled"),
             item(16, "log", "작업일지"),
-        ], links=[[3, 4, "related", None], [6, 1, "area", None], [5, 9, "depends_on", None]], rules=12)
+            item(17, "task", "끝난 봇 일", status="done", status_at="2026-12-20T00:00:00+09:00", props={"repo": "o/r"}),
+            item(18, "task", "기다리는 봇 일", status="blocked", props={"repo": "o/r", "for": "muse", "kind": "hold"}),
+            item(19, "task", "옛 봇 일", status="done", project_id=2, props={"repo": "o/r"}),
+            item(20, "task", "하는 중", status="todo", assignee="claude-code", claim={"at": "x", "until": "y"}, props={"repo": "o/r"}),
+            item(21, "task", "모르는 봇", status="todo", props={"for": "dohwa"}),
+            item(22, "task", "막힌 사람 일", status="blocked"),
+        ], links=[[3, 4, "related", None], [6, 1, "area", None], [5, 18, "depends_on", None]], rules=12)
         d["types"], d["day_types"] = {"습관": {"props": [{"name": "r1", "label": "걷기"}]}}, ["밥", "습관"]
-        specs, target = nm.plan(d, since="2026-06-24", top=1)
+        d["owners"] = {"devbot": "개발봇"}  # 설정 [owners] 가 표에 더한다
+        return d
+
+    def test_where_each_kind_goes(self):
+        specs, target = nm.plan(self.sample(), since="2026-06-24", top=1)
         by = {sp["key"]: sp for sp in specs}
-        self.assertEqual(list(by), ["areas:1", "projects:2", "notes:3", "notes:4", "tasks:6", "tasks:8", "tasks:10", "work:5", "work:9",
-                                    "memories:11", "memories:12", "days:2026-12-01"])
+        self.assertEqual(list(by), ["areas:1", "projects:2", "notes:3", "notes:4", "tasks:5", "tasks:6", "tasks:8", "tasks:10",
+                                    "tasks:18", "tasks:20", "tasks:21", "tasks:22"])  # 기억·하루 기록은 꺼져 있다
         self.assertEqual(by["areas:1"]["props"]["상태"], {"status": {"name": "영역"}})
         proj = by["projects:2"]
         self.assertEqual(proj["rels"], {"영역 · 자원": ["areas:1"]})
@@ -158,19 +170,45 @@ class Plan(unittest.TestCase):
         self.assertEqual(target("노트", note), None)  # 자기 자신
         self.assertEqual(target("#7", note), None)  # 옮기지 않은 글
         person = by["tasks:6"]
+        self.assertEqual(person["props"]["담당"], {"select": {"name": "나"}})
         self.assertEqual(person["props"]["완료"], {"checkbox": False})
         self.assertEqual(person["props"]["날짜"], {"date": {"start": "2026-12-24"}})
+        self.assertNotIn("명료화", person["props"])
         self.assertEqual(person["rels"], {"프로젝트": ["projects:2"]})
         self.assertIn("영역: [[#1]]", person["tail"])  # 할 일에는 영역 칸이 없다
+        self.assertEqual(by["tasks:22"]["props"]["진행 상태"], {"select": {"name": "보류"}})
         self.assertEqual(by["tasks:10"]["props"]["명료화"], {"select": {"name": "일정"}})
-        work = by["work:5"]
-        self.assertEqual(work["props"]["상태"], {"status": {"name": "검토"}})
-        self.assertEqual(work["props"]["담당"], {"select": {"name": "grokbot"}})
-        self.assertEqual(work["props"]["종류"], {"select": {"name": "결정"}})
-        self.assertEqual(work["props"]["PR"], {"url": "https://g/pr/1"})
-        self.assertEqual(work["rels"], {"선행 일": ["work:9"]})
-        self.assertIn("branch: b", work["tail"])
-        self.assertEqual(by["work:9"]["props"]["상태"], {"status": {"name": "취소"}})
+        bot = by["tasks:5"]
+        self.assertEqual({k: v for k, v in bot["props"].items() if k in ("담당", "명료화", "진행 상태", "결과", "완료")}, {
+            "담당": {"select": {"name": "개발봇"}}, "명료화": {"select": {"name": "위임"}}, "진행 상태": {"select": {"name": "확인 필요"}},
+            "결과": {"url": "https://g/pr/1"}, "완료": {"checkbox": False}})
+        self.assertEqual(bot["rels"], {"프로젝트": ["projects:2"]})
+        self.assertIn("선행: [[#18]]", bot["tail"])
+        self.assertIn("branch: b", bot["tail"])
+        wait = by["tasks:18"]
+        self.assertEqual(wait["props"]["진행 상태"], {"select": {"name": "보류"}})
+        self.assertEqual(wait["props"]["담당"], {"select": {"name": "뮤즈"}})
+        self.assertEqual(wait["rels"], {"프로젝트": ["projects:2"]})  # 같은 저장소의 다른 일에서 프로젝트를 찾는다
+        doing = by["tasks:20"]
+        self.assertEqual(doing["props"]["진행 상태"], {"select": {"name": "진행 중"}})
+        self.assertEqual(doing["props"]["담당"], {"select": {"name": "클로드코드"}})
+        self.assertNotIn("날짜", doing["props"])  # 봇 일은 날짜를 비운다
+        self.assertIn("엔그램 날짜: 2026-12-01", doing["tail"])
+        odd = by["tasks:21"]
+        self.assertEqual(odd["props"]["담당"], {"select": {"name": "나"}})
+        self.assertEqual(odd["props"]["진행 상태"], {"select": {"name": "시작 안 함"}})
+        self.assertIn("엔그램 담당: dohwa", odd["tail"])
+        for sp in specs:  # 쓰는 선택지는 노션에 이미 있는 것뿐
+            for (db, col), allowed in [*nm.OPTIONS.items(), (("tasks", "담당"), {*nm.owners(self.sample()).values(), "나"})]:
+                v = sp["props"].get(col) if sp["db"] == db else None
+                if v:
+                    self.assertIn((v.get("select") or v.get("status"))["name"], allowed, (sp["key"], col))
+
+    def test_new_dbs_when_turned_on(self):
+        d = self.sample()
+        d["new_dbs"] = ["memories", "days"]
+        by = {sp["key"]: sp for sp in nm.plan(d, since="2026-06-24", top=1)[0]}
+        self.assertEqual([k for k in by if k.split(":")[0] in ("memories", "days")], ["memories:11", "memories:12", "days:2026-12-01"])
         mem = by["memories:11"]
         self.assertEqual(mem["props"]["종류"], {"select": {"name": "선호"}})
         self.assertEqual(words(mem["props"]["요약"]["rich_text"]), "줄 하나")
@@ -268,7 +306,9 @@ EXISTING = {
     "projects": have(이름="title", **{"영역 · 자원": ("relation", "ds-areas")}, 상태=("status", ["시작 안 함", "진행 중", "완료", "중단"]),
                      시작일="date", 종료일="date"),
     "notes": have(이름="title", **{"영역 · 자원": ("relation", "ds-areas")}, 프로젝트=("relation", "ds-projects"), 태그="multi_select"),
-    "tasks": have(이름="title", 프로젝트=("relation", "ds-projects"), 완료="checkbox", 명료화=("select", ["일정"]), 날짜="date"),
+    "tasks": have(이름="title", 프로젝트=("relation", "ds-projects"), 완료="checkbox", 명료화=("select", ["일정", "다음행동", "위임"]),
+                  날짜="date", 담당=("select", ["나", "클로드코드", "코덱스", "커서", "안티그래비티", "그록빌드", "뮤즈", "AI Agent"]),
+                  **{"진행 상태": ("select", ["시작 안 함", "진행 중", "확인 필요", "보류"])}, 결과="url"),
 }
 
 
@@ -278,25 +318,36 @@ class Schema(unittest.TestCase):
         a.update({("GET", f"/v1/data_sources/ds-{db}"): {"properties": props} for db, props in existing.items()})
         return a
 
-    def test_adds_only_missing_columns_and_new_dbs(self):
+    def test_adds_only_missing_columns_and_no_new_db_by_default(self):
         api, m = Fake(self.answers(EXISTING)), {"dbs": {}, "pages": {}}
-        nm.schema(api, m, lambda: None, {"types": {}}, "root", {db: db for db in EXISTING})
-        made = [c for c in api.calls if c[1] == "/v1/databases"]
-        self.assertEqual([words(c[2]["title"]) for c in made], ["작업판 (봇/개발)", "봇 규칙 · 기억", "하루 기록"])
-        self.assertTrue(all(c[2]["parent"] == {"type": "page_id", "page_id": "root"} for c in made))
+        nm.schema(api, m, lambda: None, {"types": {}}, None, {db: db for db in EXISTING})
+        self.assertFalse([c for c in api.calls if c[1] == "/v1/databases"])  # 뿌리 없이도 된다
         patches = {}
         for c in api.calls:
-            if c[0] == "PATCH" and c[1].startswith("/v1/data_sources/ds-"):
+            if c[0] == "PATCH":
                 patches.setdefault(c[1], {}).update(c[2]["properties"])
-        self.assertEqual(sorted(patches["/v1/data_sources/ds-notes"]), ["engram_id", "출처"])  # 태그는 이미 있다
-        self.assertEqual(sorted(patches["/v1/data_sources/ds-areas"]), ["engram_id", "상위 영역"])
-        for path, props in patches.items():  # 기존 칸 이름은 PATCH 에 나오지 않는다
-            db = path.rsplit("ds-", 1)[1]
-            self.assertFalse(set(props) & set(EXISTING.get(db, {})) - {"태그"}, path)
-        rel = next(c[2]["properties"]["상위 영역"] for c in api.calls if c[0] == "PATCH" and "상위 영역" in c[2]["properties"])
+        self.assertEqual({k: sorted(v) for k, v in patches.items()}, {
+            "/v1/data_sources/ds-areas": ["engram_id", "상위 영역"], "/v1/data_sources/ds-projects": ["engram_id", "유형", "저장소"],
+            "/v1/data_sources/ds-notes": ["engram_id", "출처"], "/v1/data_sources/ds-tasks": ["engram_id"]})  # 노트 태그는 이미 있다
+        rel = patches["/v1/data_sources/ds-areas"]["상위 영역"]
         self.assertEqual(rel, {"relation": {"data_source_id": "ds-areas", "type": "single_property", "single_property": {}}})
-        late = [c for c in api.calls if c[0] == "PATCH" and "ID" in c[2]["properties"]]
-        self.assertEqual(late[0][2]["properties"], {"ID": {"unique_id": {"prefix": "W"}}})
+        self.assertEqual(sorted(m["dbs"]), sorted(EXISTING))
+
+    def test_check_only_reads(self):
+        api = Fake(self.answers(EXISTING))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            nm.schema(api, {"dbs": {}, "pages": {}}, lambda: None, {"types": {}, "new_dbs": ["days"]}, "root",
+                      {db: db for db in EXISTING}, check=True)
+        self.assertEqual({c[0] for c in api.calls}, {"GET"})
+        self.assertIn("「할 일」 맞음. 더할 칸: engram_id", out.getvalue())
+        self.assertIn("만들 DB 「하루 기록」", out.getvalue())
+
+    def test_new_dbs_when_turned_on(self):
+        api, m = Fake(self.answers(EXISTING)), {"dbs": {}, "pages": {}}
+        nm.schema(api, m, lambda: None, {"types": {}, "new_dbs": ["memories", "days"]}, "root", {db: db for db in EXISTING})
+        made = [c for c in api.calls if c[1] == "/v1/databases"]
+        self.assertEqual([words(c[2]["title"]) for c in made], ["봇 규칙 · 기억", "하루 기록"])
+        self.assertTrue(all(c[2]["parent"] == {"type": "page_id", "page_id": "root"} for c in made))
 
     def test_stops_without_touching_when_existing_differs(self):
         broken = {**EXISTING, "tasks": have(이름="title", 프로젝트=("relation", "ds-other"), 완료="rich_text", 명료화=("select", ["다음행동"]),
@@ -305,7 +356,8 @@ class Schema(unittest.TestCase):
         with self.assertRaises(SystemExit) as e:
             nm.schema(api, {"dbs": {}, "pages": {}}, lambda: None, {"types": {}}, "root", {db: db for db in broken})
         msg = str(e.exception)
-        for part in ("「프로젝트」", "「완료」: checkbox 이어야 하는데 rich_text", "선택지 「일정」", "「engram_id」 이 이미 rich_text"):
+        for part in ("「프로젝트」", "「완료」: checkbox 이어야 하는데 rich_text", "선택지 「일정」", "선택지 「위임」", "「담당」: select 이어야 하는데 없음",
+                     "「engram_id」 이 이미 rich_text"):
             self.assertIn(part, msg)
         self.assertFalse([c for c in api.calls if c[0] == "PATCH" and c[1] == "/v1/data_sources/ds-tasks"])
 
