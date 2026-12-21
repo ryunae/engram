@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import notion_migrate as nm
 
@@ -155,11 +156,13 @@ class Plan(unittest.TestCase):
         proj = by["projects:2"]
         self.assertEqual(proj["rels"], {"영역 · 자원": ["areas:1"]})
         self.assertEqual(proj["props"]["상태"], {"status": {"name": "중단"}})
-        self.assertEqual(proj["props"]["저장소"], {"url": "https://g/e"})
+        self.assertEqual(proj["head"], [{"type": "bookmark", "bookmark": {"url": "https://g/e"}}])  # 저장소 주소는 본문 맨 위
+        self.assertEqual(nm.render(proj, {}, target)[1][0]["type"], "bookmark")
+        self.assertNotIn("repo_url: https://g/e", proj["tail"])
         self.assertIn("엔그램 상태: 보관", proj["tail"])
         self.assertIn("dev_path: x", proj["tail"])
         note = by["notes:3"]
-        self.assertEqual(sorted(note["props"]), ["title", "엔그램 번호"])  # 새 칸은 엔그램 번호 하나
+        self.assertEqual(sorted(note["props"]), ["title"])  # 새 칸 없음
         self.assertIn("출처: 볼트", note["tail"])
         self.assertIn("태그: #a/b #혼자", note["tail"])  # 태그는 모두 본문 끝 줄로
         self.assertEqual(note["rels"], {"프로젝트": ["projects:2"]})  # 관련 노트는 연결 칸 말고 본문 멘션
@@ -269,9 +272,9 @@ class Sync(unittest.TestCase):
         self.assertEqual(done[("노트", "new")], 2)
         posts = [c for c in self.api.calls if c[0] == "POST" and c[1] == "/v1/pages"]
         self.assertNotIn("children", posts[0][2])  # 「뒤」가 아직 없어 본문을 미룬다
-        self.assertEqual(posts[0][2]["properties"]["엔그램 번호"], {"number": 1})
-        fill = [c for c in self.api.calls if c[1] == "/v1/blocks/p2/children"]  # p1 은 adopt 의 query 답
-        self.assertEqual(fill[0][2]["children"][0]["paragraph"]["rich_text"][0]["mention"]["page"]["id"], "p3")
+        self.assertEqual(sorted(posts[0][2]["properties"]), ["title"])  # 칸은 제목뿐(새 칸 없음)
+        fill = [c for c in self.api.calls if c[1] == "/v1/blocks/p1/children"]
+        self.assertEqual(fill[0][2]["children"][0]["paragraph"]["rich_text"][0]["mention"]["page"]["id"], "p2")
         before = len(self.api.calls)
         self.assertEqual(self.run_once()[("노트", "same")], 2)
         self.assertEqual(len(self.api.calls), before)  # 다시 돌려도 아무것도 안 보낸다
@@ -280,22 +283,26 @@ class Sync(unittest.TestCase):
         self.run_once()
         self.d["items"][1]["body"] = "고친 글"
         self.assertEqual(self.run_once()[("노트", "fixed")], 1)
-        patch = [c for c in self.api.calls if c[0] == "PATCH" and c[1] == "/v1/pages/p3"]
+        patch = [c for c in self.api.calls if c[0] == "PATCH" and c[1] == "/v1/pages/p2"]
         self.assertEqual(patch[-1][2], {"erase_content": True})
 
     def test_limit_and_kind(self):
         self.assertEqual(self.run_once(kind="notes", limit=1)[("노트", "new")], 1)
         self.assertEqual(list(self.m["pages"]), ["notes:1"])
 
-    def test_lost_map_adopts_by_number(self):
-        page = {"id": "old", "properties": {"엔그램 번호": {"number": 2}, "t": {"type": "title", "title": [{"plain_text": "뒤"}]}}}
-        self.api.answers = {("POST", "/v1/data_sources/ds-notes/query"): {"results": [page], "has_more": False}}
-        self.run_once()
-        self.assertEqual(self.m["pages"]["notes:2"]["id"], "old")
-        made = [c for c in self.api.calls if c[0] == "POST" and c[1] == "/v1/pages"]
-        self.assertEqual(len(made), 1)  # 「뒤」는 다시 만들지 않는다
-        redo = [c for c in self.api.calls if c[1] == "/v1/pages/old"]
-        self.assertEqual(redo[0][2]["erase_content"], True)  # 상태를 모르니 본문을 다시 쓴다
+    def test_missing_or_broken_map_stops(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = os.path.join(d, "c.toml")
+            open(conf, "w").write("")
+            for cmd in ("migrate", "verify"):  # 짝 파일이 없으면 엔그램을 읽기도 전에 멈춘다(새로 넣지 않는다)
+                with self.assertRaises(SystemExit) as e, mock.patch.object(nm, "read_db", side_effect=AssertionError("DB 를 읽었다")):
+                    nm.main([cmd, "--config", conf, "--map", os.path.join(d, "없음.json")])
+                self.assertIn("없음.json 이 없어요", str(e.exception))
+            for bad in ("{", "[]", '{"dbs": {}}'):
+                path = os.path.join(d, "m.json")
+                open(path, "w").write(bad)
+                with self.assertRaises(SystemExit):
+                    nm.load_map(path)
 
     def test_matched_rows_are_only_linked(self):
         self.d = data([item(1, "project", "개인", subkind="area", body="엔그램 본문"),
@@ -308,9 +315,17 @@ class Sync(unittest.TestCase):
         self.assertEqual(self.m["pages"]["areas:1"], {"id": "theirs", "p": "", "b": "", "own": False})
         self.assertEqual(self.m["pages"]["areas:2"]["id"], "theirs")
         self.assertFalse([c for c in self.api.calls if "theirs" in c[1]])  # 이름·상태·본문·엔그램 번호 아무것도 안 쓴다
-        made = {c[2]["properties"]["엔그램 번호"]["number"]: c[2]["properties"] for c in self.api.calls if c[1] == "/v1/pages"}
-        self.assertEqual(made[4]["영역 · 자원"], {"relation": [{"id": "theirs"}]})
-        self.assertEqual(made[5]["영역 · 자원"], {"relation": [{"id": "theirs"}]})
+        made = {words(c[2]["properties"]["title"]["title"]): c[2]["properties"] for c in self.api.calls if c[1] == "/v1/pages"}
+        self.assertEqual(made["노트"]["영역 · 자원"], {"relation": [{"id": "theirs"}]})
+        self.assertEqual(made["회사 노트"]["영역 · 자원"], {"relation": [{"id": "theirs"}]})
+
+    def test_never_links_to_own_rows_by_name(self):
+        self.d = data([item(1, "project", "같은 이름", subkind="project")])
+        self.m["pages"]["projects:9"] = {"id": "mine", "p": "", "b": ""}  # 이 도구가 전에 만든 행
+        row = {"id": "mine", "properties": {"이름": {"type": "title", "title": [{"plain_text": "같은 이름"}]}}}
+        self.api.answers = {("POST", "/v1/data_sources/ds-projects/query"): {"results": [row], "has_more": False}}
+        self.assertEqual(self.run_once()[("프로젝트", "new")], 1)
+        self.assertNotEqual(self.m["pages"]["projects:1"]["id"], "mine")
 
     def test_missing_match_stops_before_writing(self):
         self.d = data([item(1, "project", "개인", subkind="area"), item(4, title="노트", project_id=1)])
@@ -325,9 +340,9 @@ class Sync(unittest.TestCase):
 
     def test_areas_never_made_even_without_reading(self):
         self.api.reads = False  # 토큰 없는 dry-run: 짝을 못 맞춰도 영역 행은 만들지 않는다
-        done = nm.migrate(self.api, self.m, lambda: None, data([item(1, "project", "개인", subkind="area"), item(4, project_id=1)]))
+        done = nm.migrate(self.api, self.m, lambda: None, data([item(1, "project", "개인", subkind="area"), item(4, title="노트", project_id=1)]))
         self.assertEqual(done[("영역 · 자원", "no match")], 1)
-        self.assertEqual([c[2]["properties"]["엔그램 번호"]["number"] for c in self.api.calls if c[1] == "/v1/pages"], [4])
+        self.assertEqual([words(c[2]["properties"]["title"]["title"]) for c in self.api.calls if c[1] == "/v1/pages"], ["노트"])
 
     def test_plain_compares_text_only(self):
         sent = nm.md_blocks("# 가\n\n- [[x]] 나", lambda r: "id")
@@ -366,18 +381,12 @@ class Schema(unittest.TestCase):
         a.update({("GET", f"/v1/data_sources/ds-{db}"): {"properties": props} for db, props in existing.items()})
         return a
 
-    def test_adds_only_missing_columns_and_no_new_db_by_default(self):
+    def test_schema_changes_nothing_in_existing_dbs(self):
         api, m = Fake(self.answers(EXISTING)), {"dbs": {}, "pages": {}}
         nm.schema(api, m, lambda: None, {"types": {}}, None, {db: db for db in EXISTING})
-        self.assertFalse([c for c in api.calls if c[1] == "/v1/databases"])  # 뿌리 없이도 된다
-        patches = {}
-        for c in api.calls:
-            if c[0] == "PATCH":
-                patches.setdefault(c[1], {}).update(c[2]["properties"])
-        self.assertEqual({k: sorted(v) for k, v in patches.items()}, {
-            "/v1/data_sources/ds-projects": ["엔그램 번호", "저장소"], "/v1/data_sources/ds-notes": ["엔그램 번호"],
-            "/v1/data_sources/ds-tasks": ["엔그램 번호"]})  # 영역 · 자원 에는 새 칸이 없다
-        self.assertEqual(patches["/v1/data_sources/ds-tasks"]["엔그램 번호"], {"number": {"format": "number"}})
+        self.assertEqual({c[0] for c in api.calls}, {"GET"})  # 칸도 행도 DB 도 바꾸지 않고 읽기만(뿌리 없이도 된다)
+        self.assertEqual(sorted(m["dbs"]), sorted(EXISTING))  # 짝 파일에 기존 DB 만 적는다
+        self.assertFalse(any(nm.DBS[db]["add"] for db in EXISTING))
         self.assertEqual(sorted(m["dbs"]), sorted(EXISTING))
 
     def test_check_only_reads(self):
@@ -386,7 +395,7 @@ class Schema(unittest.TestCase):
             nm.schema(api, {"dbs": {}, "pages": {}}, lambda: None, {"types": {}, "new_dbs": ["days"]}, "root",
                       {db: db for db in EXISTING}, check=True)
         self.assertEqual({c[0] for c in api.calls}, {"GET"})
-        self.assertIn("「할 일」 맞음. 더할 칸: 엔그램 번호", out.getvalue())
+        self.assertIn("「할 일」 맞음. 더할 칸: 없음", out.getvalue())
         self.assertIn("만들 DB 「하루 기록」", out.getvalue())
 
     def test_new_dbs_when_turned_on(self):
@@ -398,13 +407,12 @@ class Schema(unittest.TestCase):
 
     def test_stops_without_touching_when_existing_differs(self):
         broken = {**EXISTING, "tasks": have(이름="title", 프로젝트=("relation", "ds-other"), 완료="rich_text", 명료화=("select", ["다음행동"]),
-                                            날짜="date", **{"엔그램 번호": "rich_text"})}
+                                            날짜="date")}
         api = Fake(self.answers(broken))
         with self.assertRaises(SystemExit) as e:
             nm.schema(api, {"dbs": {}, "pages": {}}, lambda: None, {"types": {}}, "root", {db: db for db in broken})
         msg = str(e.exception)
-        for part in ("「프로젝트」", "「완료」: checkbox 이어야 하는데 rich_text", "선택지 「일정」", "선택지 「위임」", "「담당」: select 이어야 하는데 없음",
-                     "「엔그램 번호」 이 이미 rich_text"):
+        for part in ("「프로젝트」", "「완료」: checkbox 이어야 하는데 rich_text", "선택지 「일정」", "선택지 「위임」", "「담당」: select 이어야 하는데 없음"):
             self.assertIn(part, msg)
         self.assertFalse([c for c in api.calls if c[0] == "PATCH" and c[1] == "/v1/data_sources/ds-tasks"])
 
