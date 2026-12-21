@@ -419,6 +419,78 @@ class Sync(unittest.TestCase):
         self.assertEqual(nm.plain(sent), "가나")
 
 
+def row(id, name, **dates):
+    props = {"이름": {"type": "title", "title": [{"plain_text": name}]}}
+    props.update({c: {"type": "date", "date": {"start": d}} for c, d in dates.items()})
+    return {"id": id, "properties": props}
+
+
+def para(t):
+    return {"type": "paragraph", "paragraph": {"rich_text": [{"type": "text", "text": {"content": t}, "plain_text": t}]}}
+
+
+class Existing(unittest.TestCase):
+    def test_open_tasks_of_stopped_project_stay(self):
+        d = data([item(1, "project", "engram", subkind="repo"), item(2, "project", "다른", subkind="repo"),
+                  item(10, "task", "엔그램 사람 일", status="todo", project_id=1),
+                  item(11, "task", "엔그램 봇 일", status="todo", assignee="claude-code", props={"repo": "o/engram"}),  # 저장소로 프로젝트를 안다
+                  item(12, "task", "옛 일", status="done", project_id=1, props={"repo": "o/engram"}),
+                  item(13, "task", "엔그램 끝난 사람 일", status="done", project_id=1, status_at="2026-12-20T00:00:00+09:00"),
+                  item(14, "task", "다른 봇 일", status="todo", assignee="claude-code", project_id=2, props={"repo": "o/x"}),
+                  item(15, "task", "막힌 엔그램 일", status="blocked", project_id=1)])
+        got = {i for sp in nm.plan(d, "2026-06-01")[0] for i in sp["ids"]}
+        self.assertEqual(got & {10, 11, 12, 13, 14, 15}, {13, 14})  # 열린 일(10·11·15)만 빠지고 끝난 사람 일·다른 프로젝트 일은 간다
+
+    def setUp(self):
+        self.d = data([item(20, title="같은 노트", body="# 같은 노트\n가나다라마바사아자차카타파하 첫 문단 내용입니다"),
+                       item(21, title="본문 다른", body="완전히 다른 글 하나둘셋넷다섯여섯일곱여덟"),
+                       item(22, title="이미 만든", body="x"),
+                       item(23, title="새 노트", body="y"),
+                       item(24, title="둘", body="똑같은 본문이 두 행에 있다 abcdefghij"),
+                       item(25, title="짧음", body=""),
+                       item(30, "task", "장보기", status="todo", day="2026-12-01"),
+                       item(31, "task", "청소", status="todo", day="2026-12-02")])
+        self.m = {"dbs": dbs(), "pages": {"notes:22": {"id": "made22", "p": "", "b": ""}, "notes:999": {"id": "made-new", "p": "", "b": ""}}}
+        notes = [row("n1", " 같은 노트!"), row("n2", "본문 다른"), row("n3", "이미 만든"), row("made-new", "새 노트"),
+                 row("n5", "둘"), row("n6", "둘"), row("n7", "짧음")]
+        tasks = [row("t1", "장보기", 날짜="2026-02-05"), row("t2", "청소", 날짜="2026-12-02T09:00:00+09:00")]
+        q = lambda rs: {"results": rs, "has_more": False}
+        kids = {"n1": [para("내용"), para("가나다라마바사아자차카타파하 첫 문단 내용입니다. 더 있음")], "n2": [para("엉뚱한 내용 abcdefghijklmnopqrstu")],
+                "n5": [para("똑같은 본문이 두 행에 있다 abcdefghij")], "n6": [para("똑같은 본문이 두 행에 있다 abcdefghij")], "n7": [], "t2": []}
+        self.api = Fake({("POST", "/v1/data_sources/ds-notes/query"): q(notes), ("POST", "/v1/data_sources/ds-tasks/query"): q(tasks),
+                         ("POST", "/v1/data_sources/ds-projects/query"): q([]),
+                         **{("GET", f"/v1/blocks/{k}/children"): q(v) for k, v in kids.items()}})
+
+    def test_same_title_and_start_is_linked_not_made(self):
+        same, unclear, counts, twins = nm.existing(self.api, self.m, self.d, "2026-06-01")
+        self.assertEqual(same, {"notes:20": "n1", "notes:25": "n7", "tasks:31": "t2"})  # 기호·공백 정리, 앞 머리 몇 글자, 둘 다 빈 본문, 시각 붙은 날짜
+        self.assertEqual({u["id"]: u["why"] for u in unclear}, {21: "본문 다름", 24: "노션에 같은 행 여럿", 30: "날짜 다름"})
+        self.assertEqual(counts["notes"], {"같음": 2, "애매": 2, "새로": 1})  # 23 은 노션 행이 이 도구가 만든 것이라 새로
+        self.assertEqual(twins, [("notes:22", "이미 만든")])  # 이미 만든 페이지와 제목이 같은 기존 행은 알려만 준다
+        self.assertFalse([c for c in self.api.calls if c[0] != "GET" and not c[1].split("?")[0].endswith("/query")])  # 읽기만
+        self.assertFalse([c for c in self.api.calls if "n3" in c[1] or "made" in c[1]])  # 짝 기록의 행은 견주지도 않는다
+        for k, page_id in same.items():
+            self.m["pages"][k] = {"id": page_id, "p": "", "b": "", "own": False}
+        self.api.calls.clear()
+        nm.migrate(self.api, self.m, lambda: None, self.d)
+        made = {words(c[2]["properties"]["title"]["title"]) for c in self.api.calls if c[1] == "/v1/pages"}
+        self.assertEqual(made, {"본문 다른", "새 노트", "둘", "장보기"})  # 같은 것은 새로 만들지 않고, 애매는 아직 새로
+        self.assertFalse([c for c in self.api.calls if c[0] != "GET" and any(i in c[1] for i in ("n1", "n7", "t2"))])  # 그 페이지는 안 고친다
+
+    def test_two_engram_items_for_one_row_is_unclear(self):
+        self.d["items"].append(item(26, title="같은 노트!", body="가나다라마바사아자차카타파하 첫 문단 내용입니다"))
+        same, unclear, _, _ = nm.existing(self.api, self.m, self.d, "2026-06-01")
+        self.assertNotIn("notes:20", same)
+        self.assertEqual({u["id"]: u["why"] for u in unclear if u["why"].startswith("엔그램")}, {20: "엔그램 여럿이 노션 한 행에", 26: "엔그램 여럿이 노션 한 행에"})
+
+    def test_same_start(self):
+        self.assertTrue(nm.same_start("", ""))
+        self.assertFalse(nm.same_start("글", ""))
+        self.assertTrue(nm.same_start("짧은 글", "앞머리 짧은글 뒤"))
+        self.assertFalse(nm.same_start("가" * 19 + "나", "가" * 19 + "다"))
+        self.assertEqual(nm.norm_title("  ** 같은  노트!! "), "같은 노트")
+
+
 class TplFake(Fake):
     """기본 템플릿을 뒤늦게 붙이는 노션 흉내. 템플릿을 입힌 뒤 GET 을 late 번 받을 때까지는 빈 페이지로 보인다."""
     TPL = {"notes": ({"type": "emoji", "emoji": "◻️"}, {"아래부터 시스템": "———주의———", "노트 상태": "일반 노트"}, []),

@@ -22,6 +22,7 @@
 """
 import argparse
 import collections
+import difflib
 import hashlib
 import json
 import os
@@ -568,12 +569,20 @@ def plan(data, since=""):
     client_area = {frm: to for frm, to, kind, _ in data["links"] if kind in ("parent", "area")
                    and items.get(frm, {}).get("subkind") == "client" and items.get(to, {}).get("subkind") == "area"}
     skip = set(data.get("skip_ids", []))
+    repo_project = {}  # 저장소 → 그 저장소 일 중 가장 나중 일의 프로젝트(엔그램 work add 와 같은 규칙). 프로젝트 없는 봇 일에 쓴다
+    for it in data["items"]:
+        if it["kind"] == "task" and it["props"].get("repo") and it["project_id"]:
+            repo_project[it["props"]["repo"]] = it["project_id"]
+    project_of = lambda it: it["project_id"] or (repo_project.get(it["props"].get("repo")) if it["kind"] == "task" else None)
     key = {}  # 엔그램 번호 → 짝 열쇠
     for it in items.values():
         db = db_of(it, rules, since, data.get("day_types", []))
         if (db == "areas" and it["id"] not in used) or (it["subkind"] == "repo" and it["id"] not in held):
             continue
         if it["id"] in skip:  # 설정 skip_ids 의 글은 옮기지 않는다(12/21 결정)
+            continue
+        if it["kind"] == "task" and it["status"] not in ("done", "cancelled") \
+                and items.get(project_of(it), {}).get("title") in STOPPED:  # 멈춘 프로젝트(engram)의 열린 일은 옮기지 않는다(12/21 결정)
             continue
         if db and active(db, data):
             key[it["id"]] = f"days:{it['day']}" if db == "days" else f"{db}:{it['id']}"
@@ -584,10 +593,6 @@ def plan(data, since=""):
     for alias, item_id in data["aliases"]:
         names[norm(alias)].add(item_id)
     routine = routines(data)
-    repo_project = {}  # 저장소 → 그 저장소 일 중 가장 나중 일의 프로젝트(엔그램 work add 와 같은 규칙). 프로젝트 없는 봇 일에 쓴다
-    for it in data["items"]:
-        if it["kind"] == "task" and it["props"].get("repo") and it["project_id"]:
-            repo_project[it["props"]["repo"]] = it["project_id"]
     specs = {}
 
     def relate(sp, col, to_key):  # 맞는 칸이 없거나 100개를 넘은 연결은 버린다(엔그램 백업에 남는다)
@@ -652,7 +657,7 @@ def plan(data, since=""):
                     props[routine[name]] = value("check", p.pop(name))
         if it["body"].strip():
             sp["body"].append(drop_title(it["body"], it["title"]))
-        pid = it["project_id"] or (repo_project.get(it["props"].get("repo")) if it["kind"] == "task" else None)
+        pid = project_of(it)
         pid = client_area.get(pid, pid)  # 거래처 글은 거래처의 영역에
         if pid in key:
             to = key[pid]
@@ -945,6 +950,70 @@ def adopt(api, m, save, specs, matches):
     save()
 
 
+def norm_title(s):
+    """제목 견주기: 유니코드·대소문자·띄어쓰기를 고르고 앞뒤 기호를 뗀다."""
+    s = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", s).casefold()).strip()
+    return re.sub(r"^[\W_]+|[\W_]+$", "", s)
+
+
+def same_start(a, b):
+    """본문 앞부분이 같은가: 기호·띄어쓰기를 뺀 앞 200자와 400자에 20자(짧으면 짧은 쪽 전체) 이상 이어 같은 데가 있다.
+    옵시디언 「내용」 머리나 노션 제목 머리처럼 앞에 붙은 몇 글자는 넘긴다. 둘 다 비면 같고, 한쪽만 비면 다르다."""
+    a, b = (re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", x).casefold()) for x in (a, b))
+    a, b = a[:200], b[:400]
+    if not a or not b:
+        return a == b
+    return difflib.SequenceMatcher(None, a, b, autojunk=False).find_longest_match(0, len(a), 0, len(b)).size >= min(20, len(a), len(b))
+
+
+def existing(api, m, data, since):
+    """노션에 이미 있는 행과 견준다(읽기만, 12/21 결정). 짝 기록에 없는 엔그램 노트·할 일·프로젝트를
+    짝 기록에 없는 노션 행(이 도구가 만든 것·이미 이은 것 빼고)과 제목으로 맞춘다.
+    제목이 같고 날짜 칸(할 일 날짜, 프로젝트 시작일·종료일)과 본문 앞부분도 같은 행이 하나뿐이고 그 행을 다른 엔그램 글이 안 가져가면 같음,
+    제목만 같으면 애매. 돌려주는 것: (같음 {짝 열쇠: 노션 페이지 id}, 애매 [..], DB 별 수, 도구가 만든 페이지와 제목이 같은 기존 행)"""
+    specs, _ = plan(data, since)
+    known = {e["id"] for e in m["pages"].values()}
+    same, unclear, counts, twins = {}, [], {}, []
+    for db in ("projects", "notes", "tasks"):
+        cols = [c for c, k in DBS[db]["has"].items() if k == "date"]
+        free = collections.defaultdict(list)
+        for page in rows(api, m["dbs"][db]["ds"], "title", *cols):
+            if page["id"] not in known:
+                free[norm_title(title_of(page))].append(page)
+        mine = [sp for sp in specs if sp["db"] == db]
+        named = lambda sp: "".join(t["text"]["content"] for t in sp["props"]["title"]["title"])
+        twins += [(sp["key"], named(sp)) for sp in mine if m["pages"].get(sp["key"], {}).get("own", True) and sp["key"] in m["pages"]
+                  and norm_title(named(sp)) in free]
+        todo = [sp for sp in mine if sp["key"] not in m["pages"]]
+        heads, taken, odd = {}, collections.defaultdict(list), []
+        for sp in todo:
+            hits = free.get(norm_title(named(sp)), [])
+            if not hits:
+                continue
+            body, why, ok = plain(md_blocks("\n\n".join(sp["body"]))), set(), []
+            for page in hits:
+                day = lambda d: ((d or {}).get("date") or {}).get("start", "")[:10]
+                bad = [c for c in cols if day(sp["props"].get(c)) != day(page["properties"].get(c))]
+                if not bad:
+                    if page["id"] not in heads:
+                        heads[page["id"]] = plain(api.call("GET", f"/v1/blocks/{page['id']}/children?page_size=30")["results"])
+                    bad = [] if same_start(body, heads[page["id"]]) else ["본문"]
+                why.update(bad)
+                ok += [page["id"]] if not bad else []
+            if len(ok) == 1:
+                taken[ok[0]].append(sp)
+            else:
+                odd.append((sp, hits, "노션에 같은 행 여럿" if ok else "·".join(sorted(why)) + " 다름"))
+        for page_id, sps in taken.items():
+            if len(sps) == 1:
+                same[sps[0]["key"]] = page_id
+            else:
+                odd += [(sp, [{"id": page_id}], "엔그램 여럿이 노션 한 행에") for sp in sps]
+        unclear += [{"id": sp["ids"][0], "db": db, "title": named(sp), "notion": [p["id"] for p in hits], "why": why} for sp, hits, why in odd]
+        counts[db] = {"같음": sum(k.startswith(db + ":") for k in same), "애매": len(odd), "새로": len(todo) - len(odd) - sum(k.startswith(db + ":") for k in same)}
+    return same, unclear, counts, twins
+
+
 def inbox(specs):
     """노션 수집함에 뜰 것: 영역 · 자원 이 빈 노트, 끝나지 않았고 명료화가 빈 할 일."""
     c = collections.Counter()
@@ -1060,7 +1129,7 @@ def token(a, conf):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("command", choices=["schema", "migrate", "verify"])
+    ap.add_argument("command", choices=["schema", "migrate", "verify", "existing"])
     ap.add_argument("--config", default=f"{HOME}/config/notion.toml")
     ap.add_argument("--root", help="새 DB 를 만들 뿌리 페이지 id (없으면 설정의 root_page_id)")
     ap.add_argument("--token-file", help="노션 토큰 파일 (없으면 설정의 token_file, 그다음 ~/engram/config/notion-token)")
@@ -1104,8 +1173,8 @@ def main(argv=None):
         raise SystemExit(f"{a.kind} 는 꺼져 있어요(설정 new_dbs)")
     live = [db for db in DBS if active(db, data)]
     if a.dry_run:
-        if a.command == "verify":
-            raise SystemExit("verify 는 노션을 읽어야 해서 --dry-run 이 없어요")
+        if a.command in ("verify", "existing"):
+            raise SystemExit(f"{a.command} 는 노션을 읽어야 해서 --dry-run 이 없어요(노션에 쓰지 않아요)")
         dry = os.fdopen(os.open(a.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8")
         api, save = Notion(token=token(a, conf), dry=dry), lambda: None
         for db in live:  # id 가 아직 없어도 요청 모양을 볼 수 있게. 토큰이 있으면 기존 DB 는 실제 id 로 읽는다
@@ -1136,6 +1205,29 @@ def main(argv=None):
         for db in DBS:
             if not active(db, data):
                 print(f"꺼 둠 「{DBS[db]['title']}」: 사용자 결정 대기(설정 new_dbs 에 {db} 를 넣으면 켠다)")
+    elif a.command == "existing":  # 노션 기존 행과 견주기: 노션은 읽기만, 같은 것은 짝 기록에 「연결만」(own False)으로 잇는다
+        same, unclear, counts, twins = existing(api, m, data, since)
+        state = os.path.dirname(path)
+        found = f"{state}/notion-existing-match.json"
+        try:
+            with open(found, encoding="utf-8") as f:
+                old = json.load(f)
+        except FileNotFoundError:
+            old = {}
+        old.update({k.split(":")[1]: v for k, v in same.items()})
+        for name, value_ in ((found, old), (f"{state}/notion-existing-unclear.json", unclear)):
+            fd = os.open(name + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(value_, f, ensure_ascii=False, indent=1)
+            os.replace(name + ".tmp", name)
+        for k, page_id in same.items():  # 그 페이지는 고치지 않는다. 다른 페이지가 연결만 한다
+            m["pages"][k] = {"id": page_id, "p": "", "b": "", "own": False}
+        save()
+        for db, c in counts.items():
+            print(f"{DBS[db]['title']}: 같음 {c['같음']} · 애매 {c['애매']} · 새로 만들 것 {c['새로']}")
+        for k, name in twins:
+            print(f"이미 만든 페이지 {k} 「{name}」: 노션에 제목이 같은 기존 행이 있어요")
+        print(f"요청 {api.n}번(읽기만). 같음 {found}, 애매 {state}/notion-existing-unclear.json")
     else:
         bad = verify(api, m, data, a.kind, since=since, only=a.ids)
         print("모두 같음" if not bad else f"다른 것 {bad}개")
