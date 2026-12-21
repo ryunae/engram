@@ -11,7 +11,8 @@
 새 DB(봇 규칙 · 기억, 하루 기록)는 설정 new_dbs 로 켤 때만 뿌리 페이지 아래 만든다. 가계부·AI 일꾼·작업일지는 옮기지 않는다(SKIPPED).
 
 엔그램 DB 는 읽기 전용 트랜잭션으로 psql 한 번에 읽는다. 쓰지 않는다.
---dry-run 은 노션에 보내지 않고 보낼 요청을 파일(--out)에만 적는다. 토큰도 읽지 않고 짝 기록도 안 바꾼다.
+--dry-run 은 쓰는 요청을 노션에 보내지 않고 파일(--out)에만 적는다. 짝 기록도 안 바꾼다.
+토큰 파일이 있으면 dry-run 도 노션을 읽기만 한다(GET·조회: DB 칸 확인, 기존 영역·프로젝트와 짝 맞추기).
 설정은 저장소 밖 ~/engram/config/notion.toml (root_page_id, token_file, [dbs], [match.<db>], [owners], new_dbs, day_types, recent_days, top_tags, db, map) 이나 인자로 준다.
 토큰은 token_file(기본 ~/engram/config/notion-token)에서만 읽고 찍거나 다른 곳에 쓰지 않는다.
 엔그램 번호 ↔ 노션 페이지 id 짝은 ~/engram/state/notion-map.json 에 페이지마다 바로 적는다(멈춘 데서 이어 간다).
@@ -312,8 +313,9 @@ RECENT_DAYS = 180  # 사람 할 일 중 끝난 것은 이 날수 안에 끝난 �
 TOP_TAGS = 40  # 노트 태그 칸에 넣는 많이 쓴 태그 수. 나머지는 본문 끝 줄로(설정 top_tags)
 SUBKIND = {"project": "프로젝트", "client": "거래처", "repo": "저장소", "drawer": "서랍"}
 SOURCE = {"볼트 노트": "볼트", "원고 글": "원고"}
-PROJECT_STATUS = {"계획중": "시작 안 함", "진행중": "진행 중", "운영중": "진행 중", "활성": "진행 중", "종료예정": "진행 중",
-                  "완료": "완료", "종료": "완료", "보류": "중단", "일시중지": "중단", "보관": "중단"}
+# 엔그램 프로젝트 상태 → 노션 「상태」(12/21 결정). 표에 없는 값과 빈칸은 진행 중
+PROJECT_STATUS = {"진행중": "진행 중", "운영중": "진행 중", "계획중": "시작 안 함", "완료": "완료", "보류": "중단", "보관": "중단"}
+STOPPED = {"engram"}  # 상태를 「중단」으로 두는 프로젝트(엔그램 저장소는 멈춘다, 12/21 결정)
 # 엔그램 이름표 → 할 일 「담당」 선택지. 표에 없는 이름(사람, 빈칸 포함)은 「나」. grokbot(개발봇) 처럼 괄호 붙은 이름은 앞부분으로 찾는다.
 # 설정 [owners] 가 이 표에 더하거나 덮어쓴다. 경계 검사가 막는 선택지 이름(grokbot 의 것)은 설정에만 둔다
 ACTOR = {"claude-code": "클로드코드", "codex": "코덱스", "cursor": "커서", "agy": "안티그래비티", "grok-build": "그록빌드",
@@ -321,7 +323,7 @@ ACTOR = {"claude-code": "클로드코드", "codex": "코덱스", "cursor": "커�
 ME = "나"
 PROGRESS = ("시작 안 함", "진행 중", "확인 필요", "보류")  # 할 일 「진행 상태」
 # 기존 상태·선택 칸에 쓰는 값. 그 칸의 선택지에 없으면 schema 가 멈춘다(노션이 새 선택지를 만들지 않게)
-OPTIONS = {("areas", "상태"): {"영역"}, ("projects", "상태"): set(PROJECT_STATUS.values()), ("tasks", "명료화"): {"일정", "위임"},
+OPTIONS = {("areas", "상태"): {"영역"}, ("projects", "상태"): {*PROJECT_STATUS.values(), "진행 중"}, ("tasks", "명료화"): {"일정", "위임"},
            ("tasks", "진행 상태"): set(PROGRESS)}  # 담당은 owners(data) 의 값 + 나
 
 
@@ -388,8 +390,8 @@ def schema(api, m, save, data, root, ids, check=False):
     for db, d in cols.items():
         if db not in m["dbs"]:
             continue
-        have[db] = h = {} if api.dry is not None else api.call("GET", f"/v1/data_sources/{m['dbs'][db]['ds']}").get("properties") or {}
-        if api.dry is not None:
+        have[db] = h = api.call("GET", f"/v1/data_sources/{m['dbs'][db]['ds']}").get("properties") or {} if api.reads else {}
+        if not api.reads:
             continue
         wrong += [f"「{d['title']}」 칸 「{n}」: {kind_of(p)} 이어야 하는데 {h[n]['type'] if n in h else '없음'}"
                   for n, p in d.get("has", {}).items() if not (n in h and same(h[n], p))]
@@ -480,8 +482,8 @@ def db_of(it, rules, since, day_types=()):
     kind = it["kind"]
     if it["id"] == rules:
         return "memories"
-    if kind == "project":
-        return "areas" if it["subkind"] == "area" else "projects"
+    if kind == "project":  # 거래처는 프로젝트로 만들지 않는다(그 노트만 옮기고 영역에 잇는다, 12/21 결정)
+        return None if it["subkind"] == "client" else "areas" if it["subkind"] == "area" else "projects"
     if kind == "task" and is_bot(it):
         return "tasks" if it["status"] in ("todo", "blocked") else None
     if it["status"] == "cancelled":
@@ -535,9 +537,16 @@ def plan(data, since="", top=TOP_TAGS):
     돌려주는 것: (페이지 목록, target(이름, 페이지) → 그 [[이름]] 이 가리키는 페이지의 짝 열쇠)"""
     items = {it["id"]: it for it in data["items"]}
     rules = data.get("rules")
+    # 쓰이는 영역·저장소: 영역은 무엇이든 걸려 있는 것, 저장소는 로그 뺀 자료가 있는 것만 옮긴다(12/21 결정)
+    held = {it["project_id"] for it in items.values() if it["project_id"]}
+    used = held | {to for _, to, kind, _ in data["links"] if kind in ("area", "parent")}
+    client_area = {frm: to for frm, to, kind, _ in data["links"] if kind in ("parent", "area")
+                   and items.get(frm, {}).get("subkind") == "client" and items.get(to, {}).get("subkind") == "area"}
     key = {}  # 엔그램 번호 → 짝 열쇠
     for it in items.values():
         db = db_of(it, rules, since, data.get("day_types", []))
+        if (db == "areas" and it["id"] not in used) or (it["subkind"] == "repo" and it["id"] not in held):
+            continue
         if db and active(db, data):
             key[it["id"]] = f"days:{it['day']}" if db == "days" else f"{db}:{it['id']}"
     norm = lambda s: unicodedata.normalize("NFC", s).strip()
@@ -581,8 +590,8 @@ def plan(data, since="", top=TOP_TAGS):
         elif db == "projects":
             props["유형"] = value("select", SUBKIND.get(it["subkind"], "프로젝트"))
             status = p.pop("status", None) or it["status"]
+            props["상태"] = value("status", "중단" if it["title"] in STOPPED else PROJECT_STATUS.get(status, "진행 중"))
             if status:
-                props["상태"] = value("status", PROJECT_STATUS.get(status, "진행 중"))
                 tail.append(f"엔그램 상태: {status}")
             for name, col in (("start_date", "시작일"), ("due_date", "종료일"), ("repo_url", "저장소")):
                 if p.get(name):
@@ -646,6 +655,9 @@ def plan(data, since="", top=TOP_TAGS):
         if it["body"].strip():
             sp["body"].append(it["body"])
         pid = it["project_id"] or (repo_project.get(it["props"].get("repo")) if it["kind"] == "task" else None)
+        if pid in client_area:  # 거래처 글은 거래처의 영역에 잇고 거래처 이름은 끝 줄로
+            tail.append(f"거래처: {items[pid]['title']}")
+            pid = client_area[pid]
         if pid in key:
             to = key[pid]
             relate(sp, link_col("in", db, to.split(":")[0]) if not to.startswith("areas:") else link_col("area", db, "areas"),
@@ -653,6 +665,7 @@ def plan(data, since="", top=TOP_TAGS):
 
     for frm, to, kind, _ in data["links"]:
         sp = specs.get(key.get(frm))
+        to = client_area.get(to, to) if kind in ("parent", "area") else to  # 거래처 아래 프로젝트는 거래처의 영역에
         if not sp or to not in key or kind == "mention":  # 본문 [[링크]] 에서 나온 연결은 본문의 멘션이 된다
             continue
         to_db, label = key[to].split(":")[0], data["labels"].get(kind, kind)
@@ -681,14 +694,16 @@ def plan(data, since="", top=TOP_TAGS):
 # ───────── 노션에 보내기 ─────────
 
 class Notion:
-    """노션 API. dry 가 파일이면 보내지 않고 요청을 그 파일에 한 줄씩 적고 가짜 답을 준다."""
+    """노션 API. dry 가 파일이면 쓰는 요청은 보내지 않고 그 파일에 한 줄씩 적고 가짜 답을 준다.
+    dry 여도 토큰이 있으면 읽는 요청(GET, data source 조회)은 실제로 보낸다(기존 행과 짝 맞추기를 dry-run 에서도 보게)."""
 
     def __init__(self, token=None, dry=None):
         self.token, self.dry, self.last, self.n = token, dry, 0.0, 0
+        self.reads = bool(token)  # 노션을 읽을 수 있나
 
     def call(self, method, path, body=None):
         self.n += 1
-        if self.dry is not None:
+        if self.dry is not None and not (self.reads and (method == "GET" or path.split("?")[0].endswith("/query"))):
             self.dry.write(json.dumps({"method": method, "path": path, "body": body}, ensure_ascii=False) + "\n")
             return {"id": f"dry-{self.n}", "data_sources": [{"id": f"dry-ds-{self.n}"}], "results": [], "has_more": False}
         data = None if body is None else json.dumps(body).encode()
@@ -739,11 +754,11 @@ def render(sp, pages, target):
 def sync(sp, api, m, save, target, final):
     """페이지 하나를 만들거나, 바뀐 데만 고친다. 돌려주는 것: new / fixed / same.
     final 이 아니면(1차) 가리킬 페이지가 아직 없는 글의 본문은 미뤄 두고, 연결 단계(final)에서 멘션과 함께 넣는다.
-    사람이 원래 갖고 있던 행(own 이 False)은 새 칸만 쓰고 본문과 기존 칸은 건드리지 않는다."""
-    props, blocks, waiting = render(sp, m["pages"], target)
+    짝 맞춘 기존 행(own 이 False)은 아무것도 쓰지 않는다(이름·상태·본문 그대로, 다른 페이지가 연결만 한다): linked."""
     e = m["pages"].get(sp["key"])
     if e and e.get("own") is False:
-        props, blocks = {n: v for n, v in props.items() if n in DBS[sp["db"]]["add"]}, []
+        return "linked"
+    props, blocks, waiting = render(sp, m["pages"], target)
     hold = bool(waiting) and not final
     ph, bh = sha(props), sha(blocks) if blocks else ""
     patch, made = {}, e is None
@@ -795,33 +810,40 @@ def title_of(page):
 def adopt(api, m, save, specs, matches):
     """짝 기록에 없는 것을 노션에서 찾아 잇는다(짝 기록을 잃었거나 중간에 멈췄을 때 겹쳐 만들지 않게).
     engram_id 가 있는 행은 그 번호로, 하루 기록은 제목(날짜)으로 잇는다.
-    영역·프로젝트는 이름이 같은 기존 행(설정 [match.<db>] 로 이름을 바꿔 맞출 수 있다)이 하나뿐이면 그 행에 잇는다.
-    기존 DB 에서 번호로 찾은 영역·프로젝트 행과 이름으로 맞춘 행은 사람 것일 수 있어 own False(새 칸만 쓴다)."""
-    by_db = collections.defaultdict(list)
+    영역·프로젝트는 설정 [match.<db>] 의 노션 이름(없으면 같은 이름)인 기존 행이 하나뿐이면 그 행에 잇는다(own False: 연결만).
+    엔그램 여럿이 노션 하나로 가도 된다. [match] 에 적은 이름이 노션에 없거나 여럿이면 아무것도 쓰기 전에 멈춘다.
+    짝 맞춘 행에는 engram_id 를 쓰지 않으니, engram_id 가 있는 행은 이 도구가 만든 것이다."""
+    by_db, wrong = collections.defaultdict(list), []
     for sp in specs:
         if sp["key"] not in m["pages"]:
             by_db[sp["db"]].append(sp)
     for db, todo in by_db.items():
         ds = m["dbs"][db]["ds"]
         found, free = {}, collections.defaultdict(list)
-        for page in rows(api, ds, "title", *(["engram_id"] if db != "days" else [])):
+        # dry-run 은 schema 전에도 돌 수 있어 engram_id 칸이 아직 없을 수 있다(없는 칸을 달라면 노션이 400)
+        num = db != "days" and (api.dry is None or "engram_id" in api.call("GET", f"/v1/data_sources/{ds}").get("properties", {}))
+        for page in rows(api, ds, "title", *(["engram_id"] if num else [])):
             n = (page["properties"].get("engram_id") or {}).get("number")
             k = f"days:{title_of(page)}" if db == "days" else f"{db}:{n}" if n is not None else None
             if k:
                 found[k] = page["id"]
             else:
                 free[title_of(page)].append(page["id"])
-        mine = DBS[db].get("made") or db in ("notes", "tasks")  # 노트·할 일의 기존 행에는 engram_id 를 붙이지 않으니 번호가 있으면 이 도구가 만든 것
         for sp in todo:
             if sp["key"] in found:
-                m["pages"][sp["key"]] = {"id": found[sp["key"]], "p": "", "b": "?", **({} if mine else {"own": False})}
+                m["pages"][sp["key"]] = {"id": found[sp["key"]], "p": "", "b": "?"}
             elif db in ("areas", "projects"):
                 title = "".join(t["text"]["content"] for t in sp["props"]["title"]["title"])
-                hit = free.get((matches.get(db) or {}).get(title, title), [])
+                said = (matches.get(db) or {}).get(title)
+                hit = free.get(said or title, [])
                 if len(hit) == 1:
                     m["pages"][sp["key"]] = {"id": hit[0], "p": "", "b": "", "own": False}
+                elif said:
+                    wrong.append(f"[match.{db}] 「{title}」 = 「{said}」: 노션 「{DBS[db]['title']}」에 {len(hit) or '없'}{'개' if hit else '어요'}")
                 elif hit:
                     print(f"「{DBS[db]['title']}」에 「{title}」 이 {len(hit)}개라 새로 만들어요. 설정 [match.{db}] 로 고를 수 있어요")
+    if wrong:
+        raise SystemExit("짝 표가 노션과 맞지 않아 아무것도 쓰지 않고 멈췄어요:\n" + "\n".join(wrong))
     save()
 
 
@@ -829,7 +851,7 @@ def migrate(api, m, save, data, kind=None, limit=None, since="", top=TOP_TAGS, m
     specs, target = plan(data, since, top)
     dbs = [kind] if kind else [db for db in DBS if active(db, data)]
     chosen = [] if kind == "links" else [sp for db in dbs for sp in [s for s in specs if s["db"] == db][:limit]]
-    if api.dry is None:
+    if api.reads:
         adopt(api, m, save, chosen, matches or {})
     done = collections.Counter()
     for sp in chosen:
@@ -857,7 +879,7 @@ def verify(api, m, data, kind=None, sample=20, since="", top=TOP_TAGS):
     specs, target = plan(data, since, top)
     bad = 0
     for db in [kind] if kind else [db for db in DBS if active(db, data)]:
-        want = sum(sp["db"] == db for sp in specs)
+        want = sum(sp["db"] == db and m["pages"].get(sp["key"], {}).get("own", True) for sp in specs)
         got = len(rows(api, m["dbs"][db]["ds"], filter=None if db == "days" else {"property": "engram_id", "number": {"is_not_empty": True}}))
         bad += want != got
         print(f"{DBS[db]['title']}: 엔그램 {want} / 노션 {got} {'같음' if want == got else '다름'}")
@@ -885,6 +907,15 @@ def save_map(path, m):
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(m, f, ensure_ascii=False)
     os.replace(path + ".tmp", path)
+
+
+def token(a, conf):
+    """토큰 파일의 값. 없으면 None. 찍거나 다른 곳에 쓰지 않는다."""
+    try:
+        with open(os.path.expanduser(a.token_file or conf.get("token_file") or f"{HOME}/config/notion-token"), encoding="utf-8") as f:
+            return f.read().strip() or None
+    except FileNotFoundError:
+        return None
 
 
 def main(argv=None):
@@ -922,18 +953,18 @@ def main(argv=None):
     if a.dry_run:
         if a.command == "verify":
             raise SystemExit("verify 는 노션을 읽어야 해서 --dry-run 이 없어요")
-        for db in live:  # id 가 아직 없어도 요청 모양을 볼 수 있게
+        dry = os.fdopen(os.open(a.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8")
+        api, save = Notion(token=token(a, conf), dry=dry), lambda: None
+        for db in live:  # id 가 아직 없어도 요청 모양을 볼 수 있게. 토큰이 있으면 기존 DB 는 실제 id 로 읽는다
             if not DBS[db].get("made"):
                 ids.setdefault(db, f"dry-{db}")
-            if a.command == "migrate":
-                m["dbs"].setdefault(db, {"id": f"dry-{db}", "ds": f"dry-ds-{db}"})
-        dry = os.fdopen(os.open(a.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8")
-        api, save = Notion(dry=dry), lambda: None
+            if a.command == "migrate" and db not in m["dbs"]:
+                real = api.reads and ids[db] if not DBS[db].get("made") else None
+                m["dbs"][db] = {"id": real, "ds": api.call("GET", f"/v1/databases/{real}")["data_sources"][0]["id"]} if real and not real.startswith("dry-") \
+                    else {"id": f"dry-{db}", "ds": f"dry-ds-{db}"}
     else:
-        try:
-            with open(os.path.expanduser(a.token_file or conf.get("token_file") or f"{HOME}/config/notion-token"), encoding="utf-8") as f:
-                api = Notion(token=f.read().strip())
-        except FileNotFoundError:
+        api = Notion(token=token(a, conf))
+        if not api.reads:
             raise SystemExit("노션 토큰 파일이 없어요. --dry-run 으로만 돌릴 수 있어요")
         save = (lambda: None) if a.check else lambda: save_map(path, m)
         if a.command != "schema" and set(live) - set(m["dbs"]):

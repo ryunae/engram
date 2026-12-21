@@ -20,7 +20,7 @@ class Fake:
     """노션 대신 요청을 모으고 id 를 지어 준다. answers[(method, path)] 가 있으면 그 답을 준다."""
 
     def __init__(self, answers=None):
-        self.calls, self.n, self.dry, self.answers = [], 0, None, answers or {}
+        self.calls, self.n, self.dry, self.reads, self.answers = [], 0, None, True, answers or {}
 
     def call(self, method, path, body=None):
         self.calls.append((method, path, body))
@@ -204,6 +204,30 @@ class Plan(unittest.TestCase):
                 if v:
                     self.assertIn((v.get("select") or v.get("status"))["name"], allowed, (sp["key"], col))
 
+    def test_clients_repos_areas_and_status(self):
+        d = data([
+            item(1, "project", "회사", subkind="area"),
+            item(2, "project", "거래처 운영", subkind="area"),
+            item(3, "project", "쓰지 않는 영역", subkind="area"),
+            item(4, "project", "가게", subkind="client", status="활성"),
+            item(5, title="가게 노트", project_id=4),
+            item(6, "project", "engram", subkind="repo", status="진행중"),
+            item(7, "project", "빈 저장소", subkind="repo", status="진행중"),
+            item(8, "task", "일", status="todo", project_id=6),
+            item(9, "project", "상태 없는 일", subkind="project", status=None, project_id=1),
+            item(10, "project", "계획", subkind="project", status="계획중", project_id=1),
+            item(11, "project", "가게 행사", subkind="project", status="완료"),
+        ], links=[[4, 2, "parent", None], [2, 1, "parent", None], [11, 4, "parent", None]])
+        by = {sp["key"]: sp for sp in nm.plan(d, since="2026-06-24")[0]}
+        self.assertEqual(sorted(k for k in by if not k.startswith("tasks")),
+                         ["areas:1", "areas:2", "notes:5", "projects:10", "projects:11", "projects:6", "projects:9"])
+        note = by["notes:5"]
+        self.assertEqual(note["rels"], {"영역 · 자원": ["areas:2"]})  # 거래처의 영역(짝 표로 노션 영역에 간다)
+        self.assertIn("거래처: 가게", note["tail"])
+        self.assertEqual(by["projects:11"]["rels"], {"영역 · 자원": ["areas:2"]})  # 거래처 아래 프로젝트도
+        status = {k: by[k]["props"]["상태"]["status"]["name"] for k in ("projects:6", "projects:9", "projects:10", "projects:11")}
+        self.assertEqual(status, {"projects:6": "중단", "projects:9": "진행 중", "projects:10": "시작 안 함", "projects:11": "완료"})
+
     def test_new_dbs_when_turned_on(self):
         d = self.sample()
         d["new_dbs"] = ["memories", "days"]
@@ -269,17 +293,30 @@ class Sync(unittest.TestCase):
         redo = [c for c in self.api.calls if c[1] == "/v1/pages/old"]
         self.assertEqual(redo[0][2]["erase_content"], True)  # 상태를 모르니 본문을 다시 쓴다
 
-    def test_existing_row_gets_only_new_columns(self):
+    def test_matched_rows_are_only_linked(self):
         self.d = data([item(1, "project", "개인", subkind="area", body="엔그램 본문"),
-                       item(2, "project", "작은 영역", subkind="area")], links=[[2, 1, "parent", None]])
+                       item(2, "project", "회사 일", subkind="area"),
+                       item(3, "project", "작은 영역", subkind="area"),
+                       item(4, title="노트", project_id=3), item(5, title="회사 노트", project_id=2)],
+                      links=[[3, 1, "parent", None]])
         row = {"id": "theirs", "properties": {"이름": {"type": "title", "title": [{"plain_text": "업무"}]}}}
         self.api.answers = {("POST", "/v1/data_sources/ds-areas/query"): {"results": [row], "has_more": False}}
-        nm.migrate(self.api, self.m, lambda: None, self.d, matches={"areas": {"개인": "업무"}})
-        self.assertEqual(self.m["pages"]["areas:1"], {"id": "theirs", "p": nm.sha({"engram_id": {"number": 1}}), "b": "", "own": False})
-        touched = [c for c in self.api.calls if "theirs" in c[1]]
-        self.assertEqual(touched, [("PATCH", "/v1/pages/theirs", {"properties": {"engram_id": {"number": 1}}})])
-        child = [c for c in self.api.calls if c[0] == "POST" and c[1] == "/v1/pages"][0][2]
-        self.assertEqual(child["properties"]["상위 영역"], {"relation": [{"id": "theirs"}]})
+        done = nm.migrate(self.api, self.m, lambda: None, self.d, matches={"areas": {"개인": "업무", "회사 일": "업무"}})
+        self.assertEqual(done[("영역 · 자원", "linked")], 2)  # 엔그램 둘이 노션 하나로
+        self.assertEqual(self.m["pages"]["areas:1"], {"id": "theirs", "p": "", "b": "", "own": False})
+        self.assertEqual(self.m["pages"]["areas:2"]["id"], "theirs")
+        self.assertFalse([c for c in self.api.calls if "theirs" in c[1]])  # 이름·상태·본문·engram_id 아무것도 안 쓴다
+        made = {c[2]["properties"]["engram_id"]["number"]: c[2]["properties"] for c in self.api.calls if c[1] == "/v1/pages"}
+        self.assertEqual(made[3]["상위 영역"], {"relation": [{"id": "theirs"}]})
+        self.assertEqual(made[5]["영역 · 자원"], {"relation": [{"id": "theirs"}]})
+
+    def test_missing_match_stops_before_writing(self):
+        self.d = data([item(1, "project", "개인", subkind="area"), item(4, title="노트", project_id=1)])
+        with self.assertRaises(SystemExit) as e:
+            nm.migrate(self.api, self.m, lambda: None, self.d, matches={"areas": {"개인": "없는 이름"}})
+        self.assertIn("「개인」 = 「없는 이름」", str(e.exception))
+        self.assertEqual({c[0] for c in self.api.calls}, {"POST"})  # 조회만
+        self.assertFalse([c for c in self.api.calls if c[1] == "/v1/pages"])
 
     def test_plain_compares_text_only(self):
         sent = nm.md_blocks("# 가\n\n- [[x]] 나", lambda r: "id")
