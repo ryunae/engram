@@ -880,13 +880,16 @@ fn ned_form(n: Ned<'_>) -> String {
 /// 새 노트의 틀 고르기 칸(2026-12-21, 노트 0-6). 위 막대의 제목 옆에 온다. 고른 틀이 새 노트의 틀이 되고(만든 뒤에는 못 바꾼다),
 /// 그 틀에 본문 틀이 있으면 글 칸의 제목 줄 아래가 비어 있을 때 채워진다(`data-body`, 자리 표시는 compose.js 의 ntype 이 `core.type_body` 처럼 바꾼다).
 /// 틀 표의 「+ 새 항목」 처럼 고칠 수 있는 노트 틀만 낸다(`type_editable`). 꼭 채울 칸이 있는 틀은 이 화면에 칸이 없어 만들지 못하니 뺀다.
+/// 가져오기용 틀도 뺀다: 가져올 때 옛 값을 적어 둔 칸(`cli::SNAPSHOT_PROPS`, 「가져온 날짜」 들)이 있는 틀이고, 새 노트에 고를 일이 없다.
 /// 고를 틀이 없거나 틀 목록을 못 읽었으면(`Null`) 칸을 내지 않는다.
 fn type_pick(types: &Value) -> R<String> {
     let Value::List(list) = types else { return Ok(String::new()) };
-    let must =
-        |t: &Value| get(t, "props").is_ok_and(|ps| items(ps).is_ok_and(|ps| ps.iter().any(|p| get(p, "required").is_ok_and(truthy))));
+    let brought = |p: &Value| get(p, "name").is_ok_and(|n| cli::SNAPSHOT_PROPS.iter().any(|s| is(n, s)));
+    let skip = |t: &Value| {
+        get(t, "props").is_ok_and(|ps| items(ps).is_ok_and(|ps| ps.iter().any(|p| get(p, "required").is_ok_and(truthy) || brought(p))))
+    };
     let mut opts = String::new();
-    for t in list.iter().filter(|t| crate::edits::type_editable(t) && !must(t)) {
+    for t in list.iter().filter(|t| crate::edits::type_editable(t) && !skip(t)) {
         // 옛 API 는 body 를 주지 않는다. 줄 바꿈은 속성값에서 글자 참조로 적는다
         let body = get(t, "body").map(str_or).unwrap_or_default();
         opts += &format!(r#"<option value="{0}" data-body="{1}">{0}</option>"#, es(t, "name")?, e(&body).replace('\n', "&#10;"));
@@ -981,7 +984,7 @@ pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value, back
 mod tests {
     use super::*;
 
-    /// 새 노트의 틀 고르기 칸: 고칠 수 있는 노트 틀만, 꼭 채울 칸이 있는 틀은 빼고 낸다. 본문 틀은 글자로만 들어간다.
+    /// 새 노트의 틀 고르기 칸: 고칠 수 있는 노트 틀만, 꼭 채울 칸이 있는 틀과 가져오기용 틀은 빼고 낸다. 본문 틀은 글자로만 들어간다.
     #[test]
     fn type_pick_lists_note_types_the_editor_can_make() {
         let types = json::loads(
@@ -989,6 +992,7 @@ mod tests {
                 {"name": "독서", "kind": "note", "props": [{"name": "저자", "format": "text"}]},
                 {"name": "기억", "kind": "note", "props": [{"name": "종류", "format": "select", "options": ["선호"], "required": true}], "body": "x"},
                 {"name": "루틴", "kind": "note", "props": []}, {"name": "원고 글", "kind": "note", "props": []},
+                {"name": "옛 노트", "kind": "note", "props": [{"name": "가져온 칸", "format": "text"}, {"name": "가져온 날짜", "format": "date"}]},
                 {"name": "project", "kind": "project", "props": []}]"###,
         )
         .unwrap();

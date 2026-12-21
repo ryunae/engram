@@ -46,6 +46,8 @@ fn web() -> Web {
         {"name": "독서", "kind": "note", "props": [{"name": "저자", "format": "text"}], "version": 1, "subkinds": [], "body": ""},
         {"name": "기억", "kind": "note", "props": [{"name": "종류", "format": "select", "options": ["선호"], "required": true}], "version": 1, "subkinds": []},
         {"name": "루틴", "kind": "note", "props": [], "version": 1, "subkinds": []},
+        // 가져오기용 틀(옛 값을 적어 둔 칸이 있다)은 고르기 칸에 없다
+        {"name": "볼트 노트", "kind": "note", "props": [{"name": "가져온 제목", "format": "text"}, {"name": "가져온 날짜", "format": "date"}], "version": 1, "subkinds": []},
         {"name": "project", "kind": "project", "props": [], "version": 1, "subkinds": ["project"]}]);
     Web::with(board().set(format!("/note_tree?day={day}"), tree).set("/types", types), Opts { owner: Some("user"), ..Opts::default() })
 }
