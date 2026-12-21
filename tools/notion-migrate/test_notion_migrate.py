@@ -180,11 +180,8 @@ class Plan(unittest.TestCase):
         self.assertEqual(proj["props"]["상태"], {"status": {"name": "중단"}})
         self.assertEqual(proj["head"], [{"type": "bookmark", "bookmark": {"url": "https://g/e"}}])  # 저장소 주소는 본문 맨 위
         self.assertEqual(nm.render(proj, {}, target)[1][0]["type"], "bookmark")
-        self.assertNotIn("repo_url: https://g/e", proj["tail"])
-        self.assertEqual(proj["tail"], ["엔그램에서 옮김 · 2026-12-01"])  # 끝 줄은 옮긴 날짜와 태그뿐(상태·dev_path 등은 버린다)
         note = by["notes:3"]
         self.assertEqual(sorted(note["props"]), ["title"])  # 새 칸 없음
-        self.assertEqual(note["tail"], ["엔그램에서 옮김 · 2026-12-01", "태그: a/b, 혼자"])  # 출처·user·가져온 값은 뺀다
         self.assertEqual(note["rels"], {"프로젝트": ["projects:2"], "연결된 노트": ["notes:4"], "영역 · 자원": ["areas:1"]})  # 영역은 프로젝트의 영역
         self.assertEqual(by["notes:4"]["rels"]["연결된 노트"], ["notes:3"])  # 관련은 양쪽 노트의 연결된 노트 칸에
         self.assertEqual(target("다른 노트", note), "notes:4")
@@ -196,7 +193,6 @@ class Plan(unittest.TestCase):
         self.assertEqual(person["props"]["날짜"], {"date": {"start": "2026-12-24"}})
         self.assertNotIn("명료화", person["props"])
         self.assertEqual(person["rels"], {"프로젝트": ["projects:2"]})
-        self.assertEqual(person["tail"], ["엔그램에서 옮김 · 2026-12-01"])  # 할 일에는 영역 칸이 없어 영역 연결은 버린다
         self.assertEqual(by["tasks:22"]["props"]["진행 상태"], {"select": {"name": "보류"}})
         self.assertEqual(by["tasks:10"]["props"]["명료화"], {"select": {"name": "일정"}})
         bot = by["tasks:5"]
@@ -204,7 +200,6 @@ class Plan(unittest.TestCase):
             "담당": {"select": {"name": "개발봇"}}, "명료화": {"select": {"name": "위임"}}, "진행 상태": {"select": {"name": "확인 필요"}},
             "결과": {"url": "https://g/pr/1"}, "완료": {"checkbox": False}})
         self.assertEqual(bot["rels"], {"프로젝트": ["projects:2"]})
-        self.assertEqual(bot["tail"], ["엔그램에서 옮김 · 2026-12-01"])  # 선행 연결·branch 는 버린다
         wait = by["tasks:18"]
         self.assertEqual(wait["props"]["진행 상태"], {"select": {"name": "보류"}})
         self.assertEqual(wait["props"]["담당"], {"select": {"name": "뮤즈"}})
@@ -223,6 +218,12 @@ class Plan(unittest.TestCase):
                     self.assertIn((v.get("select") or v.get("status"))["name"], allowed, (sp["key"], col))
             if sp["db"] != "areas":  # 기존 칸(has)과 새 칸(add) 말고는 쓰지 않는다
                 self.assertLessEqual(set(sp["props"]) | set(sp["rels"]), {"title", *nm.DBS[sp["db"]]["has"], *nm.DBS[sp["db"]]["add"]}, sp["key"])
+        pages = {k: {"id": f"id-{k}"} for k in by}
+        for sp in specs:  # 본문은 원래 내용만: 엔그램 흔적(번호·날짜·태그·속성·구분선)이 없다
+            sent = nm.render(sp, pages, target)[1]
+            self.assertNotIn("엔그램", nm.plain(sent), sp["key"])
+            self.assertNotIn("divider", [b["type"] for b in sent], sp["key"])
+            self.assertEqual(nm.plain(sent), nm.plain(nm.md_blocks("\n\n".join(sp["body"]), lambda r: target(r, sp) and "id")), sp["key"])  # 보낸 글 = 원래 본문
         box = nm.inbox(specs)
         self.assertEqual((box["노트 영역 빔"], box["노트 영역 빔, 프로젝트는 있음"]), (1, 0))
         self.assertEqual((box["할 일 안 끝남·명료화 빔"], box["할 일 안 끝남·명료화 빔, 날짜 있음"], box["할 일 안 끝남·명료화 빔, 프로젝트 있음"]), (2, 2, 1))
@@ -284,7 +285,6 @@ class Plan(unittest.TestCase):
         mem = by["memories:11"]
         self.assertEqual(mem["props"]["종류"], {"select": {"name": "선호"}})
         self.assertEqual(words(mem["props"]["요약"]["rich_text"]), "줄 하나")
-        self.assertEqual(mem["tail"], ["엔그램에서 옮김 · 2026-12-01"])
         self.assertEqual(by["memories:12"]["props"]["종류"], {"select": {"name": "공통규칙"}})
         day = by["days:2026-12-01"]
         self.assertEqual(title(day), "2026-12-01")

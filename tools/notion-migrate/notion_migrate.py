@@ -598,13 +598,11 @@ def plan(data, since=""):
         if not k:
             continue
         db = k.split(":")[0]
-        sp = specs.setdefault(k, {"key": k, "db": db, "ids": [], "props": {}, "rels": {}, "head": [], "body": [], "tail": []})
+        sp = specs.setdefault(k, {"key": k, "db": db, "ids": [], "props": {}, "rels": {}, "head": [], "body": []})
         sp["ids"].append(it["id"])
-        props, p, tail = sp["props"], dict(it["props"]), sp["tail"]
+        props, p = sp["props"], dict(it["props"])
         props["title"] = {"title": text(it["day"] if db == "days" else it["title"])}
-        # 본문 끝 줄은 둘만(12/21 검토): 「엔그램에서 옮김 · 날짜」, 「태그: …」. 나머지 엔그램 속성은 엔그램 백업에만 남는다
-        if db != "days":
-            tail.append(f"엔그램에서 옮김 · {it['at'][:10]}")
+        # 본문은 원래 내용만(12/21 정정): 엔그램 번호·날짜·태그·속성 같은 흔적은 넣지 않는다. 엔그램 백업에만 남는다
         if db == "projects":
             status = p.pop("status", None) or it["status"]
             props["상태"] = value("status", "중단" if it["title"] in STOPPED else PROJECT_STATUS.get(status, "진행 중"))
@@ -650,8 +648,6 @@ def plan(data, since=""):
             for name in list(p):
                 if name in routine:
                     props[routine[name]] = value("check", p.pop(name))
-        if it["tags"]:  # 태그는 모두 본문 끝 줄로(칸을 더하지 않는다)
-            tail.append("태그: " + ", ".join(it["tags"]))
         if it["body"].strip():
             sp["body"].append(drop_title(it["body"], it["title"]))
         pid = it["project_id"] or (repo_project.get(it["props"].get("repo")) if it["kind"] == "task" else None)
@@ -758,8 +754,6 @@ def render(sp, pages, target):
         return pages[k]["id"] if k in pages else None
 
     blocks = sp.get("head", []) + md_blocks("\n\n".join(sp["body"]), resolve)
-    if sp["tail"]:
-        blocks += [{"type": "divider", "divider": {}}] + md_blocks("\n".join(sp["tail"]), resolve)
     return props, blocks, waiting
 
 
