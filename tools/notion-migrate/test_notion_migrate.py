@@ -314,17 +314,19 @@ class Sync(unittest.TestCase):
         posts = [c for c in self.api.calls if c[0] == "POST" and c[1] == "/v1/pages"]
         self.assertNotIn("children", posts[0][2])  # 「뒤」가 아직 없어 본문을 미룬다
         self.assertEqual(sorted(posts[0][2]["properties"]), ["title"])  # 칸은 제목뿐(새 칸 없음)
-        fill = [c for c in self.api.calls if c[1] == "/v1/blocks/p1/children"]
-        self.assertEqual(fill[0][2]["children"][0]["paragraph"]["rich_text"][0]["mention"]["page"]["id"], "p2")
+        front, back = self.m["pages"]["notes:1"]["id"], self.m["pages"]["notes:2"]["id"]
+        fill = [c for c in self.api.calls if c[1] == f"/v1/blocks/{front}/children"]
+        self.assertEqual(fill[0][2]["children"][0]["paragraph"]["rich_text"][0]["mention"]["page"]["id"], back)
         before = len(self.api.calls)
         self.assertEqual(self.run_once()[("노트", "same")], 2)
-        self.assertEqual(len(self.api.calls), before)  # 다시 돌려도 아무것도 안 보낸다
+        writes = [c for c in self.api.calls[before:] if c[0] != "GET" and not c[1].endswith("/query")]
+        self.assertEqual(writes, [])  # 다시 돌려도 읽기만 하고 쓰지 않는다
 
     def test_changed_body_is_replaced(self):
         self.run_once()
         self.d["items"][1]["body"] = "고친 글"
         self.assertEqual(self.run_once()[("노트", "fixed")], 1)
-        patch = [c for c in self.api.calls if c[0] == "PATCH" and c[1] == "/v1/pages/p2"]
+        patch = [c for c in self.api.calls if c[0] == "PATCH" and c[1] == f"/v1/pages/{self.m['pages']['notes:2']['id']}"]
         self.assertEqual(patch[-1][2], {"erase_content": True})
 
     def test_only_ids(self):
@@ -415,6 +417,132 @@ class Sync(unittest.TestCase):
                     t["plain_text"] = t.pop("text")["content"]
         self.assertEqual(nm.plain(sent), nm.plain(got))
         self.assertEqual(nm.plain(sent), "가나")
+
+
+class TplFake(Fake):
+    """기본 템플릿을 뒤늦게 붙이는 노션 흉내. 템플릿을 입힌 뒤 GET 을 late 번 받을 때까지는 빈 페이지로 보인다."""
+    TPL = {"notes": ({"type": "emoji", "emoji": "◻️"}, {"아래부터 시스템": "———주의———", "노트 상태": "일반 노트"}, []),
+           "projects": ({"type": "icon", "icon": {"name": "folder", "color": "gray"}}, {"아래부터 시스템": "——— 주의 ———", "상태": "시작 안 함"},
+                        [{"type": "heading_3", "heading_3": {"rich_text": [{"type": "text", "text": {"content": "노트"}}]}},
+                         {"type": "unsupported", "unsupported": {}}])}
+
+    def __init__(self, late=2):
+        super().__init__()
+        self.late, self.pages = late, {}
+
+    @staticmethod
+    def prop(name, v):
+        if name == "상태" or name == "노트 상태":
+            return {"type": "status", "status": {"name": v}}
+        return {"type": "rich_text", "rich_text": [{"type": "text", "text": {"content": v}, "plain_text": v}]}
+
+    def call(self, method, path, body=None):
+        self.calls.append((method, path, body))
+        self.n += 1
+        part = path.split("?")[0].split("/")
+        if path.endswith("/templates"):
+            db = part[3][3:]
+            return {"templates": [{"id": f"tpl-{db}", "name": "기본", "is_default": True}] if db in self.TPL else [], "has_more": False}
+        if method == "GET" and part[2] == "pages" and part[3].startswith("tpl-"):
+            icon, props, _ = self.TPL[part[3][4:]]
+            return {"id": part[3], "icon": icon, "properties": {"이름": {"type": "title", "title": []}, **{n: self.prop(n, v) for n, v in props.items()}}}
+        if method == "GET" and part[2] == "blocks" and part[3].startswith("tpl-"):
+            return {"results": self.TPL[part[3][4:]][2], "has_more": False}
+        if part[-1] == "query":
+            ds = part[3]
+            return {"results": [{"id": i, "properties": {}} for i, pg in self.pages.items() if pg["ds"] == ds], "has_more": False}
+        if method == "POST" and path == "/v1/pages":
+            i = f"p{self.n}"
+            self.pages[i] = {"ds": body["parent"]["data_source_id"], "props": dict(body["properties"]), "blocks": [], "icon": None, "wait": None}
+            assert "children" not in body
+            if body.get("template") == {"type": "default"}:
+                self.pages[i]["wait"] = self.late
+            return {"id": i}
+        pg = self.pages.get(part[3]) if len(part) > 3 else None
+        if pg is None:
+            return super().call(method, path, body)
+        db = pg["ds"][3:]
+        if method == "PATCH" and part[2] == "pages":
+            if body.get("template"):
+                assert body.get("erase_content") is True
+                pg.update(blocks=[], icon=None, wait=self.late)
+            pg["props"].update(body.get("properties", {}))
+            return {"id": part[3]}
+        if method == "GET" and part[2] == "pages":
+            if pg["wait"] is not None:
+                if pg["wait"] > 0:
+                    pg["wait"] -= 1
+                    return {"id": part[3], "icon": None, "properties": {}}
+                icon, props, kids = self.TPL[db]  # 템플릿이 붙는다: 아이콘, 칸(우리 칸을 덮어쓴다), 본문 맨 앞
+                pg.update(icon=icon, blocks=[json.loads(json.dumps(b)) for b in kids] + pg["blocks"], wait=None)
+                pg["props"].update({n: self.prop(n, v) for n, v in props.items()})
+            return {"id": part[3], "icon": pg["icon"], "properties": pg["props"]}
+        if method == "GET" and part[2] == "blocks":
+            return {"results": pg["blocks"], "has_more": False}
+        if method == "PATCH" and part[2] == "blocks":
+            assert pg["wait"] is None, "템플릿이 다 붙기 전에 본문을 붙였다"
+            pg["blocks"] += json.loads(json.dumps(body["children"]))
+            return {"results": []}
+        raise AssertionError((method, path))
+
+
+class Template(unittest.TestCase):
+    def setUp(self):
+        nm.TEMPLATE_GAP = 0
+        self.d = data([item(1, "project", "일", subkind="project", status="진행중", props={"repo_url": "https://g/r"}, body="프로젝트 글"),
+                       item(2, title="노트", body="# 노트\n본문 [[일]]", project_id=1)])
+        self.m, self.api = {"dbs": dbs(), "pages": {}}, TplFake()
+
+    def run_once(self):
+        return nm.migrate(self.api, self.m, lambda: None, self.d)
+
+    def test_new_pages_use_default_template_then_body(self):
+        self.run_once()
+        posts = [c[2] for c in self.api.calls if c[1] == "/v1/pages" and c[0] == "POST"]
+        self.assertTrue(all(p["template"] == {"type": "default"} and "children" not in p for p in posts))
+        proj, note = (self.api.pages[self.m["pages"][k]["id"]] for k in ("projects:1", "notes:2"))
+        self.assertEqual(proj["icon"], {"type": "icon", "icon": {"name": "folder", "color": "gray"}})  # 아이콘
+        self.assertEqual(nm.pval(proj["props"]["아래부터 시스템"]), "——— 주의 ———")  # 템플릿 칸
+        self.assertEqual(nm.pval(proj["props"]["상태"]), "진행 중")  # 템플릿이 덮어쓴 우리 칸은 다시 쓴다
+        self.assertEqual([b["type"] for b in proj["blocks"]], ["heading_3", "unsupported", "bookmark", "paragraph"])  # 템플릿 본문 → 저장소 → 옮긴 본문
+        self.assertEqual(note["icon"], {"type": "emoji", "emoji": "◻️"})
+        self.assertEqual(nm.pval(note["props"]["아래부터 시스템"]), "———주의———")
+        self.assertEqual(nm.plain(note["blocks"]), "본문")  # 첫 줄 같은 제목은 빠지고 멘션만 남는다
+        self.assertTrue(all(e["t"] == "ok" for e in self.m["pages"].values()))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(nm.verify(self.api, self.m, self.d), 0)
+        self.assertIn("본문 projects:1: 같음", out.getvalue())
+        note["icon"] = None  # 아이콘이 빠지면 verify 가 잡는다
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(nm.verify(self.api, self.m, self.d), 1)
+
+    def test_old_page_gets_template_without_new_page(self):
+        self.api.pages["old"] = {"ds": "ds-notes", "props": {}, "blocks": [{"type": "divider", "divider": {}}], "icon": None, "wait": None}
+        self.m["pages"]["notes:2"] = {"id": "old", "p": "x", "b": "x"}  # 템플릿 없이 만든 옛 페이지(t 없음)
+        self.run_once()
+        self.assertEqual(len([c for c in self.api.calls if c[1] == "/v1/pages" and c[0] == "POST"]), 1)  # 프로젝트만 새로
+        old = self.api.pages["old"]
+        self.assertEqual(old["icon"], {"type": "emoji", "emoji": "◻️"})
+        self.assertEqual([b["type"] for b in old["blocks"]], ["paragraph"])  # 옛 본문(끝 구분선)은 지워지고 옮긴 본문만
+        self.assertEqual(self.m["pages"]["notes:2"]["t"], "ok")
+
+    def test_slow_template_stops_then_resumes_without_duplicate(self):
+        self.api.late = 10 ** 9
+        nm.TEMPLATE_WAIT, wait = 0, nm.TEMPLATE_WAIT
+        try:
+            with self.assertRaises(SystemExit) as e:
+                self.run_once()
+        finally:
+            nm.TEMPLATE_WAIT = wait
+        self.assertIn("템플릿이 다 붙지 않았어요", str(e.exception))
+        self.assertEqual({e["t"] for e in self.m["pages"].values()}, {"wait"})
+        made = len(self.api.pages)
+        for pg in self.api.pages.values():
+            pg["wait"] = 0  # 이제 붙었다
+        self.run_once()
+        self.assertEqual(len(self.api.pages), made)  # 다시 만들지 않고
+        self.assertFalse([c for c in self.api.calls if c[2] and c[2].get("template") and c[0] == "PATCH"])  # 다시 입히지도 않는다
+        self.assertEqual({e["t"] for e in self.m["pages"].values()}, {"ok"})
 
 
 def have(**cols):

@@ -46,6 +46,8 @@ BATCH_BLOCKS = 1000  # 요청 하나의 블록 수(자식 포함)
 BATCH_BYTES = 400_000  # 요청 하나의 크기(한도 500KB)
 DEPTH_MAX = 2  # 요청 하나에 넣을 수 있는 자식 깊이
 MIN_GAP = 0.35  # 요청 사이 간격(초). 초당 3번 아래
+TEMPLATE_WAIT = 300  # DB 기본 템플릿이 붙기를 기다리는 최대 초. 노션은 템플릿을 뒤에서 따로 붙이고 다 됐다는 신호가 없다
+TEMPLATE_GAP = 3  # 템플릿이 붙었는지 다시 읽는 간격(초)
 
 
 # ───────── 마크다운 → 노션 블록 ─────────
@@ -757,7 +759,7 @@ def render(sp, pages, target):
     return props, blocks, waiting
 
 
-def sync(sp, api, m, save, target, final):
+def sync(sp, api, m, save, target, final, tpl=None):
     """페이지 하나를 만들거나, 바뀐 데만 고친다. 돌려주는 것: new / fixed / same.
     final 이 아니면(1차) 가리킬 페이지가 아직 없는 글의 본문은 미뤄 두고, 연결 단계(final)에서 멘션과 함께 넣는다.
     짝 맞춘 기존 행(own 이 False)은 아무것도 쓰지 않는다(이름·상태·본문 그대로, 다른 페이지가 연결만 한다): linked."""
@@ -767,8 +769,10 @@ def sync(sp, api, m, save, target, final):
     if not e and DBS[sp["db"]].get("link_only"):  # 짝을 못 찾은 영역(dry-run 에서 노션을 못 읽을 때)
         return "no match"
     props, blocks, waiting = render(sp, m["pages"], target)
-    hold = bool(waiting) and not final
     ph, bh = sha(props), sha(blocks) if blocks else ""
+    if tpl and sp["db"] in tpl:
+        return sync_tpl(sp, api, m, save, final, tpl[sp["db"]], e, props, blocks, ph, bh)
+    hold = bool(waiting) and not final
     patch, made = {}, e is None
     if made:
         parts = [] if hold else batches(blocks)
@@ -797,6 +801,93 @@ def sync(sp, api, m, save, target, final):
         e["b"] = bh
     save()
     return "new" if made else "fixed"
+
+
+def sync_tpl(sp, api, m, save, final, t, e, props, blocks, ph, bh):
+    """DB 기본 템플릿을 쓰는 페이지(12/21 결정). 템플릿은 노션이 뒤에서 따로 붙이고 그동안 children 을 보낼 수 없다.
+    1차: 새 페이지는 template=default 로 만들고, 템플릿 없이 만든 옛 페이지는 템플릿을 입히며 본문을 지운다(t=wait). 기다리지 않는다.
+    연결 단계(final): 본문이 바뀐 페이지도 템플릿을 다시 입히고, t=wait 인 페이지는 템플릿이 다 붙기를 기다린 뒤
+    우리 칸 값을 다시 쓰고(템플릿이 상태 같은 칸을 덮어쓴다) 옮긴 본문을 템플릿 본문 아래에 이어 붙인다(t=ok).
+    다시 돌려 기다림에서 멈춘 페이지는 만들지 않고 기다림부터 잇는다. 템플릿을 두 번 붙이지 않게 입힐 때는 늘 본문을 지운다."""
+    made = e is None
+    if made:
+        page = api.call("POST", "/v1/pages", {"parent": {"type": "data_source_id", "data_source_id": m["dbs"][sp["db"]]["ds"]},
+                                              "properties": props, "template": {"type": "default"}})
+        e = m["pages"][sp["key"]] = {"id": page["id"], "p": "", "b": "?", "t": "wait"}
+        save()
+    elif "t" not in e or (final and e["t"] == "ok" and e["b"] != bh):
+        api.call("PATCH", f"/v1/pages/{e['id']}", {"template": {"type": "default"}, "erase_content": True})
+        e.update(b="?", t="wait")
+        save()
+    elif not final or e["t"] == "ok" and e["p"] == ph:
+        return "same"
+    if not final:
+        return "new" if made else "fixed"
+    if e["t"] == "wait":
+        if api.dry is None:
+            wait_template(api, e["id"], t, set(props))
+        api.call("PATCH", f"/v1/pages/{e['id']}", {"properties": props})
+        for part in batches(blocks):
+            api.call("PATCH", f"/v1/blocks/{e['id']}/children", {"children": part})
+        e.update(p=ph, b=bh, t="ok")
+    else:
+        api.call("PATCH", f"/v1/pages/{e['id']}", {"properties": props})
+        e["p"] = ph
+    save()
+    return "new" if made else "fixed"
+
+
+def pval(v):
+    """칸 값 하나를 견줄 수 있는 모양으로. 버튼·수식처럼 견주지 않는 칸은 None."""
+    t = v.get("type") or next((k for k in v if k != "id"), None)  # 보내는 모양에는 type 이 없다
+    x = v.get(t)
+    if t in ("title", "rich_text"):
+        return "".join(r.get("plain_text") or r.get("text", {}).get("content", "") for r in x or [])
+    if t in ("select", "status"):
+        return x and x["name"]
+    if t == "multi_select":
+        return sorted(o["name"] for o in x or [])
+    if t == "date":
+        return x and x["start"]
+    if t == "relation":
+        return sorted(r["id"] for r in x or [])
+    return x if t in ("checkbox", "url", "number", "email", "phone_number") else None
+
+
+def templates(api, m, dbs):
+    """DB 마다 기본 템플릿이 넣는 것: {db: {"icon", "props": {칸: 값}, "blocks": 본문 맨 위 블록 수}}. 기본 템플릿이 없으면 빠진다."""
+    out = {}
+    for db in dbs:
+        listed = api.call("GET", f"/v1/data_sources/{m['dbs'][db]['ds']}/templates").get("templates", [])
+        tid = next((x["id"] for x in listed if x.get("is_default")), None)
+        if not tid:
+            continue
+        page = api.call("GET", f"/v1/pages/{tid}")
+        given = {n: pval(v) for n, v in page["properties"].items() if v.get("type") != "title"}
+        n = len(fetch(api, tid, deep=False))
+        out[db] = {"icon": page.get("icon"), "props": {k: v for k, v in given.items() if v not in (None, "", [], False)}, "blocks": n}
+        if not out[db]["icon"] and not out[db]["props"] and not n:
+            raise SystemExit(f"「{DBS[db]['title']}」 기본 템플릿이 붙었는지 알아볼 것(아이콘·칸·본문)이 없어요")
+    return out
+
+
+def applied(page, kids, t, mine=()):
+    """템플릿이 다 붙었나: 아이콘, 템플릿이 넣는 칸(우리가 쓰는 칸은 빼고), 본문 맨 위 블록 수."""
+    return (page.get("icon") == t["icon"] and len(kids) >= t["blocks"]
+            and all(pval(page["properties"].get(n, {})) == v for n, v in t["props"].items() if n not in mine))
+
+
+def wait_template(api, page_id, t, mine=()):
+    """템플릿이 다 붙을 때까지 다시 읽으며 기다린다. 끝내 안 붙으면 멈춘다(다시 입히면 겹칠 수 있어 다시 입히지 않는다)."""
+    end = time.monotonic() + TEMPLATE_WAIT
+    while True:
+        page = api.call("GET", f"/v1/pages/{page_id}")
+        kids = fetch(api, page_id, deep=False) if t["blocks"] else []
+        if applied(page, kids, t, mine):
+            return
+        if time.monotonic() > end:
+            raise SystemExit(f"노션 페이지 {page_id}: {TEMPLATE_WAIT}초를 기다려도 템플릿이 다 붙지 않았어요. 노션에서 보고 다시 돌려요(기다림부터 이어요)")
+        time.sleep(TEMPLATE_GAP)
 
 
 def rows(api, ds, *props, filter=None):
@@ -884,22 +975,25 @@ def migrate(api, m, save, data, kind=None, limit=None, since="", matches=None, o
     chosen = pick(specs, only) if only else [] if kind == "links" else [sp for db in dbs for sp in [s for s in specs if s["db"] == db][:limit]]
     if api.reads:  # 기존 영역·프로젝트 짝은 고른 것과 상관없이 모두 잇는다(읽기만, 고른 페이지가 연결할 수 있게)
         adopt(api, m, save, [sp for sp in specs if sp["db"] in ("areas", "projects")] + chosen, matches or {})
+    tpl = templates(api, m, [db for db in dbs if db in m["dbs"] and not DBS[db].get("link_only")]) if api.reads else {}
     done = collections.Counter()
     for sp in chosen:
-        done[DBS[sp["db"]]["title"], sync(sp, api, m, save, target, final=False)] += 1
-    for sp in specs:  # 연결 단계: 이미 올라간 모든 페이지를 다시 보고, 이제 가리킬 수 있게 된 연결·멘션을 채운다
+        done[DBS[sp["db"]]["title"], sync(sp, api, m, save, target, final=False, tpl=tpl)] += 1
+    for sp in specs:  # 연결 단계: 이미 올라간 모든 페이지를 다시 보고, 이제 가리킬 수 있게 된 연결·멘션을 채운다(템플릿 기다림도 여기서)
         if sp["key"] in m["pages"]:
-            done["연결", sync(sp, api, m, save, target, final=True)] += 1
+            done["연결", sync(sp, api, m, save, target, final=True, tpl=tpl)] += 1
     return done
 
 
-def fetch(api, block_id):
+def fetch(api, block_id, skip=0, deep=True):
+    """블록의 자식들. skip 은 맨 위에서 건너뛸 수(템플릿 본문), deep 이면 손주까지."""
     out, cursor = [], ""
     while cursor is not None:
         r = api.call("GET", f"/v1/blocks/{block_id}/children?page_size=100{cursor}")
         out += r["results"]
         cursor = f"&start_cursor={r['next_cursor']}" if r.get("has_more") else None
-    for b in out:
+    out = out[skip:]
+    for b in out if deep else []:
         if b.get("has_children"):
             b[b["type"]]["children"] = fetch(api, b["id"])
     return out
@@ -920,8 +1014,13 @@ def verify(api, m, data, kind=None, sample=20, since="", only=None):
         bad += want != got
         print(f"{DBS[db]['title']}: 엔그램 {want} / 노션 {got} {'같음' if want == got else '다름'}")
     up = [sp for sp in specs if m["pages"].get(sp["key"], {}).get("own", True) and sp["key"] in m["pages"] and (not kind or sp["db"] == kind)]
+    tpl = templates(api, m, {sp["db"] for sp in up})
     for sp in random.sample(up, min(sample, len(up))):
-        same = plain(render(sp, m["pages"], target)[1]) == plain(fetch(api, m["pages"][sp["key"]]["id"]))
+        e, t = m["pages"][sp["key"]], tpl.get(sp["db"])
+        props, blocks, _ = render(sp, m["pages"], target)
+        same = plain(blocks) == plain(fetch(api, e["id"], skip=t["blocks"] if t else 0))  # 템플릿 본문 아래의 옮긴 본문
+        if t:  # 템플릿이 넣은 아이콘·칸(아래부터 시스템 등)과 템플릿 본문이 있는가
+            same = same and e.get("t") == "ok" and applied(api.call("GET", f"/v1/pages/{e['id']}"), fetch(api, e["id"], deep=False), t, set(props))
         bad += not same
         print(f"본문 {sp['key']}: {'같음' if same else '다름'}")
     return bad
