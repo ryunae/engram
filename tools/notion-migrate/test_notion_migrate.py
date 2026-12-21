@@ -148,11 +148,10 @@ class Plan(unittest.TestCase):
         return d
 
     def test_where_each_kind_goes(self):
-        specs, target = nm.plan(self.sample(), since="2026-06-24", top=1)
+        specs, target = nm.plan(self.sample(), since="2026-06-24")
         by = {sp["key"]: sp for sp in specs}
         self.assertEqual(list(by), ["areas:1", "projects:2", "notes:3", "notes:4", "tasks:5", "tasks:6", "tasks:8", "tasks:10",
                                     "tasks:18", "tasks:20", "tasks:21", "tasks:22"])  # 기억·하루 기록은 꺼져 있다
-        self.assertEqual(by["areas:1"]["props"]["상태"], {"status": {"name": "영역"}})
         proj = by["projects:2"]
         self.assertEqual(proj["rels"], {"영역 · 자원": ["areas:1"]})
         self.assertEqual(proj["props"]["상태"], {"status": {"name": "중단"}})
@@ -160,9 +159,9 @@ class Plan(unittest.TestCase):
         self.assertIn("엔그램 상태: 보관", proj["tail"])
         self.assertIn("dev_path: x", proj["tail"])
         note = by["notes:3"]
-        self.assertEqual(note["props"]["출처"], {"select": {"name": "볼트"}})
-        self.assertEqual(note["props"]["태그"], {"multi_select": [{"name": "a/b"}]})
-        self.assertIn("태그: #혼자", note["tail"])
+        self.assertEqual(sorted(note["props"]), ["title", "엔그램 번호"])  # 새 칸은 엔그램 번호 하나
+        self.assertIn("출처: 볼트", note["tail"])
+        self.assertIn("태그: #a/b #혼자", note["tail"])  # 태그는 모두 본문 끝 줄로
         self.assertEqual(note["rels"], {"프로젝트": ["projects:2"]})  # 관련 노트는 연결 칸 말고 본문 멘션
         self.assertIn("관련: [[#4]]", note["tail"])
         self.assertIn("관련: [[#3]]", by["notes:4"]["tail"])
@@ -203,6 +202,11 @@ class Plan(unittest.TestCase):
                 v = sp["props"].get(col) if sp["db"] == db else None
                 if v:
                     self.assertIn((v.get("select") or v.get("status"))["name"], allowed, (sp["key"], col))
+            if sp["db"] != "areas":  # 기존 칸(has)과 새 칸(add) 말고는 쓰지 않는다
+                self.assertLessEqual(set(sp["props"]) | set(sp["rels"]), {"title", *nm.DBS[sp["db"]]["has"], *nm.DBS[sp["db"]]["add"]}, sp["key"])
+        box = nm.inbox(specs)
+        self.assertEqual((box["노트 영역 빔"], box["노트 영역 빔, 프로젝트는 있음"]), (2, 1))
+        self.assertEqual((box["할 일 안 끝남·명료화 빔"], box["할 일 안 끝남·명료화 빔, 날짜 있음"], box["할 일 안 끝남·명료화 빔, 프로젝트 있음"]), (2, 2, 1))
 
     def test_clients_repos_areas_and_status(self):
         d = data([
@@ -231,7 +235,7 @@ class Plan(unittest.TestCase):
     def test_new_dbs_when_turned_on(self):
         d = self.sample()
         d["new_dbs"] = ["memories", "days"]
-        by = {sp["key"]: sp for sp in nm.plan(d, since="2026-06-24", top=1)[0]}
+        by = {sp["key"]: sp for sp in nm.plan(d, since="2026-06-24")[0]}
         self.assertEqual([k for k in by if k.split(":")[0] in ("memories", "days")], ["memories:11", "memories:12", "days:2026-12-01"])
         mem = by["memories:11"]
         self.assertEqual(mem["props"]["종류"], {"select": {"name": "선호"}})
@@ -242,7 +246,7 @@ class Plan(unittest.TestCase):
         self.assertEqual(title(day), "2026-12-01")
         self.assertEqual(words(day["props"]["아침"]["rich_text"]), "밥")
         self.assertEqual(day["props"]["걷기"], {"checkbox": True})
-        self.assertNotIn("engram_id", day["props"])
+        self.assertNotIn("엔그램 번호", day["props"])
 
     def test_event_dates(self):
         self.assertEqual(nm.event_date(item(1, day="2026-12-01", end_day="2026-12-03"), "Asia/Seoul"),
@@ -265,7 +269,7 @@ class Sync(unittest.TestCase):
         self.assertEqual(done[("노트", "new")], 2)
         posts = [c for c in self.api.calls if c[0] == "POST" and c[1] == "/v1/pages"]
         self.assertNotIn("children", posts[0][2])  # 「뒤」가 아직 없어 본문을 미룬다
-        self.assertEqual(posts[0][2]["properties"]["engram_id"], {"number": 1})
+        self.assertEqual(posts[0][2]["properties"]["엔그램 번호"], {"number": 1})
         fill = [c for c in self.api.calls if c[1] == "/v1/blocks/p2/children"]  # p1 은 adopt 의 query 답
         self.assertEqual(fill[0][2]["children"][0]["paragraph"]["rich_text"][0]["mention"]["page"]["id"], "p3")
         before = len(self.api.calls)
@@ -283,8 +287,8 @@ class Sync(unittest.TestCase):
         self.assertEqual(self.run_once(kind="notes", limit=1)[("노트", "new")], 1)
         self.assertEqual(list(self.m["pages"]), ["notes:1"])
 
-    def test_lost_map_adopts_by_engram_id(self):
-        page = {"id": "old", "properties": {"engram_id": {"number": 2}, "t": {"type": "title", "title": [{"plain_text": "뒤"}]}}}
+    def test_lost_map_adopts_by_number(self):
+        page = {"id": "old", "properties": {"엔그램 번호": {"number": 2}, "t": {"type": "title", "title": [{"plain_text": "뒤"}]}}}
         self.api.answers = {("POST", "/v1/data_sources/ds-notes/query"): {"results": [page], "has_more": False}}
         self.run_once()
         self.assertEqual(self.m["pages"]["notes:2"]["id"], "old")
@@ -296,18 +300,16 @@ class Sync(unittest.TestCase):
     def test_matched_rows_are_only_linked(self):
         self.d = data([item(1, "project", "개인", subkind="area", body="엔그램 본문"),
                        item(2, "project", "회사 일", subkind="area"),
-                       item(3, "project", "작은 영역", subkind="area"),
-                       item(4, title="노트", project_id=3), item(5, title="회사 노트", project_id=2)],
-                      links=[[3, 1, "parent", None]])
+                       item(4, title="노트", project_id=1), item(5, title="회사 노트", project_id=2)])
         row = {"id": "theirs", "properties": {"이름": {"type": "title", "title": [{"plain_text": "업무"}]}}}
         self.api.answers = {("POST", "/v1/data_sources/ds-areas/query"): {"results": [row], "has_more": False}}
         done = nm.migrate(self.api, self.m, lambda: None, self.d, matches={"areas": {"개인": "업무", "회사 일": "업무"}})
         self.assertEqual(done[("영역 · 자원", "linked")], 2)  # 엔그램 둘이 노션 하나로
         self.assertEqual(self.m["pages"]["areas:1"], {"id": "theirs", "p": "", "b": "", "own": False})
         self.assertEqual(self.m["pages"]["areas:2"]["id"], "theirs")
-        self.assertFalse([c for c in self.api.calls if "theirs" in c[1]])  # 이름·상태·본문·engram_id 아무것도 안 쓴다
-        made = {c[2]["properties"]["engram_id"]["number"]: c[2]["properties"] for c in self.api.calls if c[1] == "/v1/pages"}
-        self.assertEqual(made[3]["상위 영역"], {"relation": [{"id": "theirs"}]})
+        self.assertFalse([c for c in self.api.calls if "theirs" in c[1]])  # 이름·상태·본문·엔그램 번호 아무것도 안 쓴다
+        made = {c[2]["properties"]["엔그램 번호"]["number"]: c[2]["properties"] for c in self.api.calls if c[1] == "/v1/pages"}
+        self.assertEqual(made[4]["영역 · 자원"], {"relation": [{"id": "theirs"}]})
         self.assertEqual(made[5]["영역 · 자원"], {"relation": [{"id": "theirs"}]})
 
     def test_missing_match_stops_before_writing(self):
@@ -317,6 +319,15 @@ class Sync(unittest.TestCase):
         self.assertIn("「개인」 = 「없는 이름」", str(e.exception))
         self.assertEqual({c[0] for c in self.api.calls}, {"POST"})  # 조회만
         self.assertFalse([c for c in self.api.calls if c[1] == "/v1/pages"])
+        with self.assertRaises(SystemExit) as e:  # 영역은 새로 만들지 않으니 짝 표가 없고 같은 이름도 없으면 멈춘다
+            nm.migrate(Fake(), {"dbs": dbs(), "pages": {}}, lambda: None, self.d)
+        self.assertIn("「개인」 = 「개인」", str(e.exception))
+
+    def test_areas_never_made_even_without_reading(self):
+        self.api.reads = False  # 토큰 없는 dry-run: 짝을 못 맞춰도 영역 행은 만들지 않는다
+        done = nm.migrate(self.api, self.m, lambda: None, data([item(1, "project", "개인", subkind="area"), item(4, project_id=1)]))
+        self.assertEqual(done[("영역 · 자원", "no match")], 1)
+        self.assertEqual([c[2]["properties"]["엔그램 번호"]["number"] for c in self.api.calls if c[1] == "/v1/pages"], [4])
 
     def test_plain_compares_text_only(self):
         sent = nm.md_blocks("# 가\n\n- [[x]] 나", lambda r: "id")
@@ -364,10 +375,9 @@ class Schema(unittest.TestCase):
             if c[0] == "PATCH":
                 patches.setdefault(c[1], {}).update(c[2]["properties"])
         self.assertEqual({k: sorted(v) for k, v in patches.items()}, {
-            "/v1/data_sources/ds-areas": ["engram_id", "상위 영역"], "/v1/data_sources/ds-projects": ["engram_id", "유형", "저장소"],
-            "/v1/data_sources/ds-notes": ["engram_id", "출처"], "/v1/data_sources/ds-tasks": ["engram_id"]})  # 노트 태그는 이미 있다
-        rel = patches["/v1/data_sources/ds-areas"]["상위 영역"]
-        self.assertEqual(rel, {"relation": {"data_source_id": "ds-areas", "type": "single_property", "single_property": {}}})
+            "/v1/data_sources/ds-projects": ["엔그램 번호", "저장소"], "/v1/data_sources/ds-notes": ["엔그램 번호"],
+            "/v1/data_sources/ds-tasks": ["엔그램 번호"]})  # 영역 · 자원 에는 새 칸이 없다
+        self.assertEqual(patches["/v1/data_sources/ds-tasks"]["엔그램 번호"], {"number": {"format": "number"}})
         self.assertEqual(sorted(m["dbs"]), sorted(EXISTING))
 
     def test_check_only_reads(self):
@@ -376,7 +386,7 @@ class Schema(unittest.TestCase):
             nm.schema(api, {"dbs": {}, "pages": {}}, lambda: None, {"types": {}, "new_dbs": ["days"]}, "root",
                       {db: db for db in EXISTING}, check=True)
         self.assertEqual({c[0] for c in api.calls}, {"GET"})
-        self.assertIn("「할 일」 맞음. 더할 칸: engram_id", out.getvalue())
+        self.assertIn("「할 일」 맞음. 더할 칸: 엔그램 번호", out.getvalue())
         self.assertIn("만들 DB 「하루 기록」", out.getvalue())
 
     def test_new_dbs_when_turned_on(self):
@@ -388,13 +398,13 @@ class Schema(unittest.TestCase):
 
     def test_stops_without_touching_when_existing_differs(self):
         broken = {**EXISTING, "tasks": have(이름="title", 프로젝트=("relation", "ds-other"), 완료="rich_text", 명료화=("select", ["다음행동"]),
-                                            날짜="date", engram_id="rich_text")}
+                                            날짜="date", **{"엔그램 번호": "rich_text"})}
         api = Fake(self.answers(broken))
         with self.assertRaises(SystemExit) as e:
             nm.schema(api, {"dbs": {}, "pages": {}}, lambda: None, {"types": {}}, "root", {db: db for db in broken})
         msg = str(e.exception)
         for part in ("「프로젝트」", "「완료」: checkbox 이어야 하는데 rich_text", "선택지 「일정」", "선택지 「위임」", "「담당」: select 이어야 하는데 없음",
-                     "「engram_id」 이 이미 rich_text"):
+                     "「엔그램 번호」 이 이미 rich_text"):
             self.assertIn(part, msg)
         self.assertFalse([c for c in api.calls if c[0] == "PATCH" and c[1] == "/v1/data_sources/ds-tasks"])
 
