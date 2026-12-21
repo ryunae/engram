@@ -312,6 +312,12 @@ class Sync(unittest.TestCase):
         patch = [c for c in self.api.calls if c[0] == "PATCH" and c[1] == "/v1/pages/p2"]
         self.assertEqual(patch[-1][2], {"erase_content": True})
 
+    def test_only_ids(self):
+        self.assertEqual(self.run_once(only={2})[("노트", "new")], 1)
+        self.assertEqual(list(self.m["pages"]), ["notes:2"])
+        with self.assertRaises(SystemExit):  # 옮기지 않는 번호가 섞이면 아무것도 하지 않는다
+            nm.migrate(Fake(), {"dbs": dbs(), "pages": {}}, lambda: None, self.d, only={1, 99})
+
     def test_limit_and_kind(self):
         self.assertEqual(self.run_once(kind="notes", limit=1)[("노트", "new")], 1)
         self.assertEqual(list(self.m["pages"]), ["notes:1"])

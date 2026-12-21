@@ -878,12 +878,21 @@ def inbox(specs):
     return c
 
 
-def migrate(api, m, save, data, kind=None, limit=None, since="", matches=None):
+def pick(specs, only):
+    """엔그램 번호 목록(--ids)에 든 페이지만. 옮기지 않는 번호가 있으면 아무것도 하지 않고 멈춘다."""
+    chosen = [sp for sp in specs if only & set(sp["ids"])]
+    missing = set(only) - {i for sp in chosen for i in sp["ids"]}
+    if missing:
+        raise SystemExit(f"옮기지 않는 번호예요(건너뛰는 글이거나 없는 번호): {sorted(missing)}")
+    return chosen
+
+
+def migrate(api, m, save, data, kind=None, limit=None, since="", matches=None, only=None):
     specs, target = plan(data, since)
     dbs = [kind] if kind else [db for db in DBS if active(db, data)]
-    chosen = [] if kind == "links" else [sp for db in dbs for sp in [s for s in specs if s["db"] == db][:limit]]
-    if api.reads:
-        adopt(api, m, save, chosen, matches or {})
+    chosen = pick(specs, only) if only else [] if kind == "links" else [sp for db in dbs for sp in [s for s in specs if s["db"] == db][:limit]]
+    if api.reads:  # 기존 영역·프로젝트 짝은 고른 것과 상관없이 모두 잇는다(읽기만, 고른 페이지가 연결할 수 있게)
+        adopt(api, m, save, [sp for sp in specs if sp["db"] in ("areas", "projects")] + chosen, matches or {})
     done = collections.Counter()
     for sp in chosen:
         done[DBS[sp["db"]]["title"], sync(sp, api, m, save, target, final=False)] += 1
@@ -905,14 +914,18 @@ def fetch(api, block_id):
     return out
 
 
-def verify(api, m, data, kind=None, sample=20, since=""):
-    """DB 마다 옮길 수 = 짝 기록의 페이지 중 노션에 있는 수, 그리고 무작위 sample 개 본문 비교."""
+def verify(api, m, data, kind=None, sample=20, since="", only=None):
+    """DB 마다 옮길 수 = 짝 기록의 페이지 중 노션에 있는 수, 그리고 무작위 sample 개 본문 비교. only 면 그 번호들만, 본문은 모두."""
     specs, target = plan(data, since)
+    if only:
+        specs = pick(specs, only)
+        sample = len(specs)
+    keys = {sp["key"] for sp in specs}
     bad = 0
     for db in [kind] if kind else [db for db in DBS if active(db, data) and not DBS[db].get("link_only")]:
         want = sum(sp["db"] == db and m["pages"].get(sp["key"], {}).get("own", True) for sp in specs)
         there = {p["id"] for p in rows(api, m["dbs"][db]["ds"], "title")}
-        got = sum(e["id"] in there for k, e in m["pages"].items() if k.split(":")[0] == db and e.get("own", True))
+        got = sum(e["id"] in there for k, e in m["pages"].items() if k.split(":")[0] == db and e.get("own", True) and k in keys)
         bad += want != got
         print(f"{DBS[db]['title']}: 엔그램 {want} / 노션 {got} {'같음' if want == got else '다름'}")
     up = [sp for sp in specs if m["pages"].get(sp["key"], {}).get("own", True) and sp["key"] in m["pages"] and (not kind or sp["db"] == kind)]
@@ -965,6 +978,7 @@ def main(argv=None):
     ap.add_argument("--map", help="짝 기록 파일 (기본 ~/engram/state/notion-map.json)")
     ap.add_argument("--kind", choices=[*DBS, "links"], help="이 DB 만. links 는 연결 단계만")
     ap.add_argument("--limit", type=int, help="DB 마다 앞에서 이만큼만")
+    ap.add_argument("--ids", type=lambda v: {int(x) for x in v.split(",")}, help="migrate·verify: 이 엔그램 번호들만(쉼표로)")
     ap.add_argument("--dry-run", action="store_true", help="노션에 보내지 않고 요청을 --out 파일에만 적는다")
     ap.add_argument("--check", action="store_true", help="schema 만: 노션을 읽기만 해서 기존 칸을 확인하고 더할 칸을 알려 준다")
     ap.add_argument("--out", default=f"{HOME}/state/notion-dry-run.jsonl")
@@ -1022,7 +1036,7 @@ def main(argv=None):
         schema(api, m, save, data, a.root or conf.get("root_page_id"), ids, a.check)
         print(f"DB {len(m['dbs'])}개, 요청 {api.n}번" + (" (읽기만)" if a.check else ""))
     elif a.command == "migrate":
-        for (name, what), n in sorted(migrate(api, m, save, data, a.kind, a.limit, since, conf.get("match")).items()):
+        for (name, what), n in sorted(migrate(api, m, save, data, a.kind, a.limit, since, conf.get("match"), a.ids).items()):
             print(f"{name} {what} {n}")
         print(f"요청 {api.n}번")
         for name, n in inbox(plan(data, since)[0]).items():
@@ -1033,7 +1047,7 @@ def main(argv=None):
             if not active(db, data):
                 print(f"꺼 둠 「{DBS[db]['title']}」: 사용자 결정 대기(설정 new_dbs 에 {db} 를 넣으면 켠다)")
     else:
-        bad = verify(api, m, data, a.kind, since=since)
+        bad = verify(api, m, data, a.kind, since=since, only=a.ids)
         print("모두 같음" if not bad else f"다른 것 {bad}개")
         return 1 if bad else 0
     if a.dry_run:
