@@ -13,7 +13,7 @@
 엔그램 DB 는 읽기 전용 트랜잭션으로 psql 한 번에 읽는다. 쓰지 않는다.
 --dry-run 은 쓰는 요청을 노션에 보내지 않고 파일(--out)에만 적는다. 짝 기록도 안 바꾼다.
 토큰 파일이 있으면 dry-run 도 노션을 읽기만 한다(GET·조회: DB 칸 확인, 기존 영역·프로젝트와 짝 맞추기).
-설정은 저장소 밖 ~/engram/config/notion.toml (root_page_id, token_file, [dbs], [match.<db>], [owners], [note_areas], note_areas_file, skip_tags, new_dbs, day_types, recent_days, db, map) 이나 인자로 준다.
+설정은 저장소 밖 ~/engram/config/notion.toml (root_page_id, token_file, [dbs], [match.<db>], [owners], [note_areas], note_areas_file, skip_ids, new_dbs, day_types, recent_days, db, map) 이나 인자로 준다.
 토큰은 token_file(기본 ~/engram/config/notion-token)에서만 읽고 찍거나 다른 곳에 쓰지 않는다.
 기존 DB 에는 칸을 하나도 더하지 않는다(12/21 결정). 엔그램 번호 ↔ 노션 페이지 id 짝은 ~/engram/state/notion-map.json
 하나뿐이고 페이지마다 바로 적는다(멈춘 데서 이어 간다). 다시 돌리면 바뀐 것만 고친다.
@@ -544,13 +544,13 @@ def plan(data, since=""):
     used = held | {to for _, to, kind, _ in data["links"] if kind in ("area", "parent")}
     client_area = {frm: to for frm, to, kind, _ in data["links"] if kind in ("parent", "area")
                    and items.get(frm, {}).get("subkind") == "client" and items.get(to, {}).get("subkind") == "area"}
-    skip = set(data.get("skip_tags", []))
+    skip = set(data.get("skip_ids", []))
     key = {}  # 엔그램 번호 → 짝 열쇠
     for it in items.values():
         db = db_of(it, rules, since, data.get("day_types", []))
         if (db == "areas" and it["id"] not in used) or (it["subkind"] == "repo" and it["id"] not in held):
             continue
-        if skip & set(it["tags"]):  # 설정 skip_tags(예: 민감) 태그가 붙은 글은 옮기지 않는다(12/21 결정)
+        if it["id"] in skip:  # 설정 skip_ids 의 글은 옮기지 않는다(12/21 결정)
             continue
         if db and active(db, data):
             key[it["id"]] = f"days:{it['day']}" if db == "days" else f"{db}:{it['id']}"
@@ -984,7 +984,7 @@ def main(argv=None):
     data = read_db(a.db or conf.get("db") or "knowledge")
     data["day_types"] = conf.get("day_types", [])  # 하루 기록으로 모을 노트 틀(날짜마다 한 행)
     data["owners"] = conf.get("owners", {})  # 엔그램 이름표 → 담당 선택지(ACTOR 에 더함)
-    data["skip_tags"] = conf.get("skip_tags", [])  # 이 태그가 붙은 글은 옮기지 않는다
+    data["skip_ids"] = conf.get("skip_ids", [])  # 이 엔그램 번호의 글은 옮기지 않는다
     data["note_areas"] = conf.get("note_areas", {})  # 노트 태그 → 노션 영역 이름(들)
     listed = os.path.expanduser(conf.get("note_areas_file") or f"{HOME}/state/note-areas.json")  # {엔그램 번호: [영역 이름…]}
     try:

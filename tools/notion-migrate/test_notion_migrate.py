@@ -235,7 +235,7 @@ class Plan(unittest.TestCase):
         status = {k: by[k]["props"]["상태"]["status"]["name"] for k in ("projects:6", "projects:9", "projects:10", "projects:11")}
         self.assertEqual(status, {"projects:6": "중단", "projects:9": "진행 중", "projects:10": "시작 안 함", "projects:11": "완료"})
 
-    def test_note_areas_and_skip_tags(self):
+    def test_note_areas_and_skip_ids(self):
         d = data([
             item(1, "project", "회사", subkind="area"),
             item(2, "project", "일", subkind="project", project_id=1),
@@ -245,11 +245,11 @@ class Plan(unittest.TestCase):
             item(6, title="태그와 목록", tags=["카페"]),
             item(7, title="빈 목록"),
             item(8, title="아무 데도"),
-            item(9, title="민감 노트", tags=["민감"]),
-            item(10, "task", "민감 일", status="todo", tags=["민감"]),
+            item(9, title="뺄 노트"),
+            item(10, title="민감 노트", tags=["민감"]),
         ])
         d.update(note_areas={"커피": "요리", "카페": ["플레이스", "요리"]}, note_area_ids={"5": ["독서", "코딩"], "6": ["독서"], "7": []},
-                 skip_tags=["민감"])
+                 skip_ids=[9])
         by = {sp["key"]: sp for sp in nm.plan(d, since="2026-06-24")[0]}
         area = lambda k: by[k]["rels"].get("영역 · 자원")
         self.assertEqual(area("notes:3"), ["areas:1"])  # 프로젝트의 영역이 먼저
@@ -258,8 +258,8 @@ class Plan(unittest.TestCase):
         self.assertEqual(area("notes:6"), ["areas:name=플레이스", "areas:name=요리"])  # 태그가 맞으면 목록은 안 본다
         self.assertIsNone(area("notes:7"))  # 빈 목록과 어디에도 없는 노트는 비운다(수집함)
         self.assertIsNone(area("notes:8"))
-        self.assertNotIn("notes:9", by)  # skip_tags
-        self.assertNotIn("tasks:10", by)
+        self.assertNotIn("notes:9", by)  # skip_ids
+        self.assertIn("notes:10", by)  # 태그로는 빼지 않는다
 
     def test_new_dbs_when_turned_on(self):
         d = self.sample()
