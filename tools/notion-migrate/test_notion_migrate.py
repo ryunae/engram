@@ -477,6 +477,26 @@ class Existing(unittest.TestCase):
         self.assertEqual(made, {"본문 다른", "새 노트", "둘", "장보기"})  # 같은 것은 새로 만들지 않고, 애매는 아직 새로
         self.assertFalse([c for c in self.api.calls if c[0] != "GET" and any(i in c[1] for i in ("n1", "n7", "t2"))])  # 그 페이지는 안 고친다
 
+    def test_finished_in_engram_is_finished_in_notion(self):
+        d = data([item(1, "project", "끝난 일", status="완료", props={"status": "진행중"}),
+                  item(2, "project", "속성만 완료", status="보관", props={"status": "완료"}),
+                  item(3, "project", "하는 중", status="진행중"),
+                  item(4, "task", "끝난 할 일", status="done", status_at="2026-12-20T00:00:00+09:00"),
+                  item(5, "task", "안 끝난 할 일", status="todo")])
+        got = {title(sp): sp["props"] for sp in nm.plan(d, "2026-06-01")[0]}
+        self.assertEqual({k: v["상태"]["status"]["name"] for k, v in got.items() if "상태" in v},
+                         {"끝난 일": "완료", "속성만 완료": "완료", "하는 중": "진행 중"})
+        self.assertEqual({k: v["완료"]["checkbox"] for k, v in got.items() if "완료" in v}, {"끝난 할 일": True, "안 끝난 할 일": False})
+
+    def test_unclear_tasks_are_skipped_unclear_notes_made(self):
+        _, unclear, _, _ = nm.existing(self.api, self.m, self.d, "2026-06-01")
+        self.d["unclear"] = unclear
+        keys = {sp["key"] for sp in nm.plan(self.d, "2026-06-01")[0]}
+        self.assertNotIn("tasks:30", keys)  # 애매 할 일은 건너뛴다
+        self.assertTrue({"notes:21", "notes:24", "tasks:31"} <= keys)  # 애매 노트는 새로, 같은 할 일은 연결만
+        again = nm.existing(self.api, self.m, self.d, "2026-06-01")[1]
+        self.assertEqual(again, unclear)  # 다시 견줘도 애매 목록이 그대로다
+
     def test_two_engram_items_for_one_row_is_unclear(self):
         self.d["items"].append(item(26, title="같은 노트!", body="가나다라마바사아자차카타파하 첫 문단 내용입니다"))
         same, unclear, _, _ = nm.existing(self.api, self.m, self.d, "2026-06-01")

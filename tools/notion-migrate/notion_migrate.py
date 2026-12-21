@@ -569,6 +569,7 @@ def plan(data, since=""):
     client_area = {frm: to for frm, to, kind, _ in data["links"] if kind in ("parent", "area")
                    and items.get(frm, {}).get("subkind") == "client" and items.get(to, {}).get("subkind") == "area"}
     skip = set(data.get("skip_ids", []))
+    skip |= {u["id"] for u in data.get("unclear", []) if u["db"] == "tasks"}  # 노션 기존 행과 제목만 같은 할 일은 건너뛴다(애매 노트는 새로, 12/21 결정)
     repo_project = {}  # 저장소 → 그 저장소 일 중 가장 나중 일의 프로젝트(엔그램 work add 와 같은 규칙). 프로젝트 없는 봇 일에 쓴다
     for it in data["items"]:
         if it["kind"] == "task" and it["props"].get("repo") and it["project_id"]:
@@ -612,6 +613,8 @@ def plan(data, since=""):
         # 본문은 원래 내용만(12/21 정정): 엔그램 번호·날짜·태그·속성 같은 흔적은 넣지 않는다. 엔그램 백업에만 남는다
         if db == "projects":
             status = p.pop("status", None) or it["status"]
+            if it["status"] == "완료":  # 엔그램에서 끝난 프로젝트는 속성 칸 값(옛 값일 수 있다)과 상관없이 완료
+                status = "완료"
             props["상태"] = value("status", "중단" if it["title"] in STOPPED else PROJECT_STATUS.get(status, "진행 중"))
             for name, col in (("start_date", "시작일"), ("due_date", "종료일")):
                 if p.get(name):
@@ -971,7 +974,7 @@ def existing(api, m, data, since):
     짝 기록에 없는 노션 행(이 도구가 만든 것·이미 이은 것 빼고)과 제목으로 맞춘다.
     제목이 같고 날짜 칸(할 일 날짜, 프로젝트 시작일·종료일)과 본문 앞부분도 같은 행이 하나뿐이고 그 행을 다른 엔그램 글이 안 가져가면 같음,
     제목만 같으면 애매. 돌려주는 것: (같음 {짝 열쇠: 노션 페이지 id}, 애매 [..], DB 별 수, 도구가 만든 페이지와 제목이 같은 기존 행)"""
-    specs, _ = plan(data, since)
+    specs, _ = plan({**data, "unclear": []}, since)  # 다시 돌려도 애매 할 일이 목록에서 빠지지 않게(빠지면 다음 migrate 가 만든다)
     known = {e["id"] for e in m["pages"].values()}
     same, unclear, counts, twins = {}, [], {}, []
     for db in ("projects", "notes", "tasks"):
@@ -1168,6 +1171,11 @@ def main(argv=None):
         print(f"노트 영역 파일 {listed} 이 없어 건너뛰어요")
     except json.JSONDecodeError as e:
         raise SystemExit(f"노트 영역 파일 {listed} 이 깨졌어요({e})")
+    try:  # existing 이 적은 애매 목록
+        with open(os.path.join(os.path.dirname(path), "notion-existing-unclear.json"), encoding="utf-8") as f:
+            data["unclear"] = json.load(f)
+    except FileNotFoundError:
+        data["unclear"] = []
     data["new_dbs"] = conf.get("new_dbs", [])  # 새로 만들 DB(memories, days). 사용자 결정 전에는 비워 둔다
     if a.kind and not active(a.kind, data):
         raise SystemExit(f"{a.kind} 는 꺼져 있어요(설정 new_dbs)")
