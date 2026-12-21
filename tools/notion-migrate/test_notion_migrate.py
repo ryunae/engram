@@ -1,0 +1,327 @@
+import io
+import json
+import os
+import tempfile
+import unittest
+
+import notion_migrate as nm
+
+
+def kinds(blocks):
+    return [b["type"] for b in blocks]
+
+
+def words(rich):
+    return "".join(t["text"]["content"] for t in rich if t["type"] == "text")
+
+
+class Fake:
+    """노션 대신 요청을 모으고 id 를 지어 준다. answers[(method, path)] 가 있으면 그 답을 준다."""
+
+    def __init__(self, answers=None):
+        self.calls, self.n, self.dry, self.answers = [], 0, None, answers or {}
+
+    def call(self, method, path, body=None):
+        self.calls.append((method, path, body))
+        self.n += 1
+        return self.answers.get((method, path.split("?")[0])) or {"id": f"p{self.n}", "data_sources": [{"id": f"ds{self.n}"}],
+                                                                  "results": [], "has_more": False, "properties": {}}
+
+
+def item(id, kind="note", title="", body="", **kw):
+    base = {"id": id, "kind": kind, "type": None, "subkind": None, "title": title, "body": body, "tags": [], "by": "user",
+            "at": "2026-12-01T09:00:00.123+09:00", "status": "active", "day": "2026-12-01", "starts_at": None, "ends_at": None,
+            "end_day": None, "tz": None, "repeat": None, "assignee": None, "project_id": None, "props": {}, "folder": None,
+            "status_at": None, "claim": None}
+    return {**base, **kw}
+
+
+def data(items, links=(), aliases=(), rules=None):
+    return {"tz": "Asia/Seoul", "items": list(items), "links": list(links), "aliases": list(aliases), "labels": {"area": "영역", "related": "관련", "depends_on": "선행", "parent": "부모"},
+            "types": {}, "rules": rules}
+
+
+def dbs():
+    return {db: {"id": db, "ds": f"ds-{db}"} for db in nm.DBS}
+
+
+def title(sp):
+    return words(sp["props"]["title"]["title"])
+
+
+    def test_blocks(self):
+        md = "# 제목\n\n문단 **굵게** `코드`\n이어짐\n\n- 하나\n  - 둘\n- [x] 끝남\n1. 번호\n\n> 인용\n\n---\n\n```py\nx = 1\n```\n\n| a | b |\n|---|---|\n| 1 | 2 \\| 3 |\n"
+        b = nm.md_blocks(md)
+        self.assertEqual(kinds(b), ["heading_1", "paragraph", "bulleted_list_item", "to_do", "numbered_list_item",
+                                    "quote", "divider", "code", "table"])
+        para = b[1]["paragraph"]["rich_text"]
+        self.assertEqual(words(para), "문단 굵게 코드\n이어짐")
+        self.assertTrue(para[1]["annotations"]["bold"] and para[3]["annotations"]["code"])
+        self.assertEqual(kinds(b[2]["bulleted_list_item"]["children"]), ["bulleted_list_item"])
+        self.assertTrue(b[3]["to_do"]["checked"])
+        self.assertEqual(b[7]["code"]["language"], "python")
+        rows = b[8]["table"]["children"]
+        self.assertEqual(b[8]["table"]["table_width"], 2)
+        self.assertEqual([words(c) for c in rows[1]["table_row"]["cells"]], ["1", "2 | 3"])
+
+    def test_deep_list_flattens_to_two_levels(self):
+        b = nm.md_blocks("- a\n  - b\n    - c\n      - d")
+        c = b[0]["bulleted_list_item"]["children"][0]["bulleted_list_item"]["children"]
+        self.assertEqual([words(x["bulleted_list_item"]["rich_text"]) for x in c], ["c", "d"])
+        self.assertNotIn("children", c[0]["bulleted_list_item"])
+
+    def test_mention_and_unresolved_link(self):
+        b = nm.md_blocks("[[있음]] 과 [[없음|별칭]]", lambda ref: "page-1" if ref == "있음" else None)
+        rich = b[0]["paragraph"]["rich_text"]
+        self.assertEqual(rich[0], {"type": "mention", "mention": {"type": "page", "page": {"id": "page-1"}}})
+        self.assertEqual(words(rich), " 과 [[없음|별칭]]")
+
+    def test_link(self):
+        rich = nm.inline("[글](https://a.b/c) 와 https://x.y/z.", lambda r: None)
+        self.assertEqual(rich[0]["text"]["link"]["url"], "https://a.b/c")
+        self.assertEqual(rich[2]["text"], {"content": "https://x.y/z", "link": {"url": "https://x.y/z"}})
+        self.assertEqual(rich[3]["text"]["content"], ".")
+
+    def test_unknown_language_and_unclosed_fence(self):
+        b = nm.md_blocks("```nope\na\nb")
+        self.assertEqual(b[0]["code"]["language"], "plain text")
+        self.assertEqual(words(b[0]["code"]["rich_text"]), "a\nb")
+
+
+class Limits(unittest.TestCase):
+    def test_chunks_count_utf16(self):
+        self.assertEqual(nm.chunks("가" * 4500), ["가" * 2000, "가" * 2000, "가" * 500])
+        parts = nm.chunks("😀" * 1001)  # 이모지는 UTF-16 으로 두 칸
+        self.assertEqual([len(p) for p in parts], [1000, 1])
+
+    def test_long_paragraph_splits_into_blocks(self):
+        b = nm.md_blocks("가" * (2000 * nm.RICH_MAX + 1))
+        self.assertEqual(kinds(b), ["paragraph", "paragraph"])
+        self.assertTrue(all(len(t["text"]["content"]) <= 2000 for x in b for t in x["paragraph"]["rich_text"]))
+
+    def test_big_table_splits_with_header(self):
+        md = "| h |\n|---|\n" + "".join(f"| {i} |\n" for i in range(150))
+        t = nm.md_blocks(md)
+        self.assertEqual(len(t), 2)
+        self.assertEqual([len(x["table"]["children"]) for x in t], [100, 52])
+        self.assertEqual(words(t[1]["table"]["children"][0]["table_row"]["cells"][0]), "h")
+
+    def test_batches(self):
+        para = {"type": "paragraph", "paragraph": {"rich_text": []}}
+        self.assertEqual([len(x) for x in nm.batches([para] * 250)], [100, 100, 50])
+        nested = {"type": "bulleted_list_item", "bulleted_list_item": {"rich_text": [], "children": [para] * 99}}
+        self.assertEqual([len(x) for x in nm.batches([nested] * 15)], [10, 5])  # 1000 블록 한도
+
+
+
+
+class Plan(unittest.TestCase):
+    def test_where_each_kind_goes(self):
+        d = data([
+            item(1, "project", "개인", subkind="area", status="활성"),
+            item(2, "project", "엔그램", subkind="repo", status="보관", project_id=1, props={"repo_url": "https://g/e", "dev_path": "x"}),
+            item(3, title="노트", body="[[다른 노트]] 와 [[엔그램]]", tags=["a/b", "혼자"], project_id=2, type="볼트 노트"),
+            item(4, title="다른 노트", tags=["a/b"]),
+            item(5, "task", "봇 일", status="todo", props={"pr": "https://g/pr/1", "for": "grokbot", "kind": "decision", "branch": "b"}),
+            item(6, "task", "사람 일", status="todo", day="2026-12-24", project_id=2),
+            item(7, "task", "오래 끝난 일", status="done", status_at="2026-01-01T00:00:00+09:00"),
+            item(8, "task", "최근 끝난 일", status="done", status_at="2026-12-01T00:00:00+09:00"),
+            item(9, "task", "취소된 봇 일", status="cancelled", props={"repo": "o/r"}),
+            item(10, "event", "약속", starts_at="09:00:00"),
+            item(11, type="기억", title="선호 하나", body="\n# 줄 하나\n둘", props={"종류": "선호", "출처": "사용자가 말함"}),
+            item(12, title="봇 공통 규칙"),
+            item(13, type="밥", props={"아침": "밥"}),
+            item(14, type="습관", props={"r1": "했음"}),
+            item(15, title="버린 노트", status="cancelled"),
+            item(16, "log", "작업일지"),
+        ], links=[[3, 4, "related", None], [6, 1, "area", None], [5, 9, "depends_on", None]], rules=12)
+        d["types"], d["day_types"] = {"습관": {"props": [{"name": "r1", "label": "걷기"}]}}, ["밥", "습관"]
+        specs, target = nm.plan(d, since="2026-06-24", top=1)
+        by = {sp["key"]: sp for sp in specs}
+        self.assertEqual(list(by), ["areas:1", "projects:2", "notes:3", "notes:4", "tasks:6", "tasks:8", "tasks:10", "work:5", "work:9",
+                                    "memories:11", "memories:12", "days:2026-12-01"])
+        self.assertEqual(by["areas:1"]["props"]["상태"], {"status": {"name": "영역"}})
+        proj = by["projects:2"]
+        self.assertEqual(proj["rels"], {"영역 · 자원": ["areas:1"]})
+        self.assertEqual(proj["props"]["상태"], {"status": {"name": "중단"}})
+        self.assertEqual(proj["props"]["저장소"], {"url": "https://g/e"})
+        self.assertIn("엔그램 상태: 보관", proj["tail"])
+        self.assertIn("dev_path: x", proj["tail"])
+        note = by["notes:3"]
+        self.assertEqual(note["props"]["출처"], {"select": {"name": "볼트"}})
+        self.assertEqual(note["props"]["태그"], {"multi_select": [{"name": "a/b"}]})
+        self.assertIn("태그: #혼자", note["tail"])
+        self.assertEqual(note["rels"], {"프로젝트": ["projects:2"]})  # 관련 노트는 연결 칸 말고 본문 멘션
+        self.assertIn("관련: [[#4]]", note["tail"])
+        self.assertIn("관련: [[#3]]", by["notes:4"]["tail"])
+        self.assertEqual(target("다른 노트", note), "notes:4")
+        self.assertEqual(target("노트", note), None)  # 자기 자신
+        self.assertEqual(target("#7", note), None)  # 옮기지 않은 글
+        person = by["tasks:6"]
+        self.assertEqual(person["props"]["완료"], {"checkbox": False})
+        self.assertEqual(person["props"]["날짜"], {"date": {"start": "2026-12-24"}})
+        self.assertEqual(person["rels"], {"프로젝트": ["projects:2"]})
+        self.assertIn("영역: [[#1]]", person["tail"])  # 할 일에는 영역 칸이 없다
+        self.assertEqual(by["tasks:10"]["props"]["명료화"], {"select": {"name": "일정"}})
+        work = by["work:5"]
+        self.assertEqual(work["props"]["상태"], {"status": {"name": "검토"}})
+        self.assertEqual(work["props"]["담당"], {"select": {"name": "grokbot"}})
+        self.assertEqual(work["props"]["종류"], {"select": {"name": "결정"}})
+        self.assertEqual(work["props"]["PR"], {"url": "https://g/pr/1"})
+        self.assertEqual(work["rels"], {"선행 일": ["work:9"]})
+        self.assertIn("branch: b", work["tail"])
+        self.assertEqual(by["work:9"]["props"]["상태"], {"status": {"name": "취소"}})
+        mem = by["memories:11"]
+        self.assertEqual(mem["props"]["종류"], {"select": {"name": "선호"}})
+        self.assertEqual(words(mem["props"]["요약"]["rich_text"]), "줄 하나")
+        self.assertIn("출처: 사용자가 말함", mem["tail"])
+        self.assertEqual(by["memories:12"]["props"]["종류"], {"select": {"name": "공통규칙"}})
+        day = by["days:2026-12-01"]
+        self.assertEqual(title(day), "2026-12-01")
+        self.assertEqual(words(day["props"]["아침"]["rich_text"]), "밥")
+        self.assertEqual(day["props"]["걷기"], {"checkbox": True})
+        self.assertNotIn("engram_id", day["props"])
+
+    def test_event_dates(self):
+        self.assertEqual(nm.event_date(item(1, day="2026-12-01", end_day="2026-12-03"), "Asia/Seoul"),
+                         {"start": "2026-12-01", "end": "2026-12-03"})
+        self.assertEqual(nm.event_date(item(1, starts_at="09:00:00", ends_at="10:00:00"), "Asia/Seoul"),
+                         {"start": "2026-12-01T09:00:00", "time_zone": "Asia/Seoul", "end": "2026-12-01T10:00:00"})
+
+
+class Sync(unittest.TestCase):
+    def setUp(self):
+        self.d = data([item(1, title="앞", body="[[뒤]] 를 본다"), item(2, title="뒤", body="그냥 글")])
+        self.m = {"dbs": dbs(), "pages": {}}
+        self.api = Fake()
+
+    def run_once(self, **kw):
+        return nm.migrate(self.api, self.m, lambda: None, self.d, **kw)
+
+    def test_mentions_wait_then_fill_and_rerun_is_quiet(self):
+        done = self.run_once()
+        self.assertEqual(done[("노트", "new")], 2)
+        posts = [c for c in self.api.calls if c[0] == "POST" and c[1] == "/v1/pages"]
+        self.assertNotIn("children", posts[0][2])  # 「뒤」가 아직 없어 본문을 미룬다
+        self.assertEqual(posts[0][2]["properties"]["engram_id"], {"number": 1})
+        fill = [c for c in self.api.calls if c[1] == "/v1/blocks/p2/children"]  # p1 은 adopt 의 query 답
+        self.assertEqual(fill[0][2]["children"][0]["paragraph"]["rich_text"][0]["mention"]["page"]["id"], "p3")
+        before = len(self.api.calls)
+        self.assertEqual(self.run_once()[("노트", "same")], 2)
+        self.assertEqual(len(self.api.calls), before)  # 다시 돌려도 아무것도 안 보낸다
+
+    def test_changed_body_is_replaced(self):
+        self.run_once()
+        self.d["items"][1]["body"] = "고친 글"
+        self.assertEqual(self.run_once()[("노트", "fixed")], 1)
+        patch = [c for c in self.api.calls if c[0] == "PATCH" and c[1] == "/v1/pages/p3"]
+        self.assertEqual(patch[-1][2], {"erase_content": True})
+
+    def test_limit_and_kind(self):
+        self.assertEqual(self.run_once(kind="notes", limit=1)[("노트", "new")], 1)
+        self.assertEqual(list(self.m["pages"]), ["notes:1"])
+
+    def test_lost_map_adopts_by_engram_id(self):
+        page = {"id": "old", "properties": {"engram_id": {"number": 2}, "t": {"type": "title", "title": [{"plain_text": "뒤"}]}}}
+        self.api.answers = {("POST", "/v1/data_sources/ds-notes/query"): {"results": [page], "has_more": False}}
+        self.run_once()
+        self.assertEqual(self.m["pages"]["notes:2"]["id"], "old")
+        made = [c for c in self.api.calls if c[0] == "POST" and c[1] == "/v1/pages"]
+        self.assertEqual(len(made), 1)  # 「뒤」는 다시 만들지 않는다
+        redo = [c for c in self.api.calls if c[1] == "/v1/pages/old"]
+        self.assertEqual(redo[0][2]["erase_content"], True)  # 상태를 모르니 본문을 다시 쓴다
+
+    def test_existing_row_gets_only_new_columns(self):
+        self.d = data([item(1, "project", "개인", subkind="area", body="엔그램 본문"),
+                       item(2, "project", "작은 영역", subkind="area")], links=[[2, 1, "parent", None]])
+        row = {"id": "theirs", "properties": {"이름": {"type": "title", "title": [{"plain_text": "업무"}]}}}
+        self.api.answers = {("POST", "/v1/data_sources/ds-areas/query"): {"results": [row], "has_more": False}}
+        nm.migrate(self.api, self.m, lambda: None, self.d, matches={"areas": {"개인": "업무"}})
+        self.assertEqual(self.m["pages"]["areas:1"], {"id": "theirs", "p": nm.sha({"engram_id": {"number": 1}}), "b": "", "own": False})
+        touched = [c for c in self.api.calls if "theirs" in c[1]]
+        self.assertEqual(touched, [("PATCH", "/v1/pages/theirs", {"properties": {"engram_id": {"number": 1}}})])
+        child = [c for c in self.api.calls if c[0] == "POST" and c[1] == "/v1/pages"][0][2]
+        self.assertEqual(child["properties"]["상위 영역"], {"relation": [{"id": "theirs"}]})
+
+    def test_plain_compares_text_only(self):
+        sent = nm.md_blocks("# 가\n\n- [[x]] 나", lambda r: "id")
+        got = json.loads(json.dumps(sent))
+        for b in got:
+            for t in b[b["type"]]["rich_text"]:
+                if t["type"] == "text":
+                    t["plain_text"] = t.pop("text")["content"]
+        self.assertEqual(nm.plain(sent), nm.plain(got))
+        self.assertEqual(nm.plain(sent), "가나")
+
+
+def have(**cols):
+    """노션 data source 답의 칸들. 값은 종류 이름, 또는 (종류, 연결 대상 ds), 또는 (종류, 선택지 목록)."""
+    out = {}
+    for name, v in cols.items():
+        t, extra = (v, None) if isinstance(v, str) else v
+        out[name] = {"type": t, t: {"data_source_id": extra} if t == "relation" else {"options": [{"name": o} for o in extra or []]}}
+    return out
+
+
+EXISTING = {
+    "areas": have(이름="title", 상태=("status", ["영역", "자원"])),
+    "projects": have(이름="title", **{"영역 · 자원": ("relation", "ds-areas")}, 상태=("status", ["시작 안 함", "진행 중", "완료", "중단"]),
+                     시작일="date", 종료일="date"),
+    "notes": have(이름="title", **{"영역 · 자원": ("relation", "ds-areas")}, 프로젝트=("relation", "ds-projects"), 태그="multi_select"),
+    "tasks": have(이름="title", 프로젝트=("relation", "ds-projects"), 완료="checkbox", 명료화=("select", ["일정"]), 날짜="date"),
+}
+
+
+class Schema(unittest.TestCase):
+    def answers(self, existing):
+        a = {("GET", f"/v1/databases/{db}"): {"data_sources": [{"id": f"ds-{db}"}]} for db in existing}
+        a.update({("GET", f"/v1/data_sources/ds-{db}"): {"properties": props} for db, props in existing.items()})
+        return a
+
+    def test_adds_only_missing_columns_and_new_dbs(self):
+        api, m = Fake(self.answers(EXISTING)), {"dbs": {}, "pages": {}}
+        nm.schema(api, m, lambda: None, {"types": {}}, "root", {db: db for db in EXISTING})
+        made = [c for c in api.calls if c[1] == "/v1/databases"]
+        self.assertEqual([words(c[2]["title"]) for c in made], ["작업판 (봇/개발)", "봇 규칙 · 기억", "하루 기록"])
+        self.assertTrue(all(c[2]["parent"] == {"type": "page_id", "page_id": "root"} for c in made))
+        patches = {}
+        for c in api.calls:
+            if c[0] == "PATCH" and c[1].startswith("/v1/data_sources/ds-"):
+                patches.setdefault(c[1], {}).update(c[2]["properties"])
+        self.assertEqual(sorted(patches["/v1/data_sources/ds-notes"]), ["engram_id", "출처"])  # 태그는 이미 있다
+        self.assertEqual(sorted(patches["/v1/data_sources/ds-areas"]), ["engram_id", "상위 영역"])
+        for path, props in patches.items():  # 기존 칸 이름은 PATCH 에 나오지 않는다
+            db = path.rsplit("ds-", 1)[1]
+            self.assertFalse(set(props) & set(EXISTING.get(db, {})) - {"태그"}, path)
+        rel = next(c[2]["properties"]["상위 영역"] for c in api.calls if c[0] == "PATCH" and "상위 영역" in c[2]["properties"])
+        self.assertEqual(rel, {"relation": {"data_source_id": "ds-areas", "type": "single_property", "single_property": {}}})
+        late = [c for c in api.calls if c[0] == "PATCH" and "ID" in c[2]["properties"]]
+        self.assertEqual(late[0][2]["properties"], {"ID": {"unique_id": {"prefix": "W"}}})
+
+    def test_stops_without_touching_when_existing_differs(self):
+        broken = {**EXISTING, "tasks": have(이름="title", 프로젝트=("relation", "ds-other"), 완료="rich_text", 명료화=("select", ["다음행동"]),
+                                            날짜="date", engram_id="rich_text")}
+        api = Fake(self.answers(broken))
+        with self.assertRaises(SystemExit) as e:
+            nm.schema(api, {"dbs": {}, "pages": {}}, lambda: None, {"types": {}}, "root", {db: db for db in broken})
+        msg = str(e.exception)
+        for part in ("「프로젝트」", "「완료」: checkbox 이어야 하는데 rich_text", "선택지 「일정」", "「engram_id」 이 이미 rich_text"):
+            self.assertIn(part, msg)
+        self.assertFalse([c for c in api.calls if c[0] == "PATCH" and c[1] == "/v1/data_sources/ds-tasks"])
+
+    def test_needs_existing_db_ids(self):
+        with self.assertRaises(SystemExit) as e:
+            nm.schema(Fake(), {"dbs": {}, "pages": {}}, lambda: None, {"types": {}}, "root", {})
+        self.assertIn("영역 · 자원", str(e.exception))
+
+    def test_map_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "state", "map.json")
+            self.assertEqual(nm.load_map(path), {"dbs": {}, "pages": {}})
+            nm.save_map(path, {"dbs": {}, "pages": {"notes:1": {"id": "x", "p": "", "b": ""}}})
+            self.assertEqual(nm.load_map(path)["pages"]["notes:1"]["id"], "x")
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+
+if __name__ == "__main__":
+    unittest.main()
