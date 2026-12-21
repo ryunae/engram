@@ -138,6 +138,11 @@ RULE = re.compile(r"^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 ITEM = re.compile(r"^([ \t]*)(?:[-*+]|(\d+)[.)])[ \t]+(.*)$")
 TODO = re.compile(r"^\[([ xX])\][ \t]+(.*)$")
 QUOTE = re.compile(r"^[ \t]*>[ \t]?(.*)$")
+CALLOUT = re.compile(r"^\[!([A-Za-z-]+)\][+-]?[ \t]*(.*)$")  # 옵시디언 콜아웃 첫 줄: > [!info] 제목
+CALLOUT_ICON = {"note": "📝", "info": "ℹ️", "todo": "☑️", "tip": "💡", "hint": "💡", "important": "💡", "success": "✅", "check": "✅",
+                "done": "✅", "question": "❓", "help": "❓", "faq": "❓", "warning": "⚠️", "caution": "⚠️", "attention": "⚠️",
+                "failure": "❌", "fail": "❌", "missing": "❌", "danger": "❗", "error": "❗", "bug": "🐞", "example": "📌",
+                "quote": "💬", "cite": "💬", "abstract": "📋", "summary": "📋", "tldr": "📋"}
 TABLE_SEP = re.compile(r"^[ \t]*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
 
 
@@ -148,8 +153,9 @@ def cells(line):
     return [c.strip() for c in re.split(r"(?<!\\)\|", s)]
 
 
-def md_blocks(md, resolve=lambda ref: None):
-    """마크다운을 노션 블록 목록으로: 제목, 목록(중첩), 할 일, 인용, 코드, 표, 가로줄, 문단."""
+def md_blocks(md, resolve=lambda ref: None, depth=DEPTH_MAX):
+    """마크다운을 노션 블록 목록으로: 제목, 목록(중첩), 할 일, 인용, 콜아웃, 코드, 표, 가로줄, 문단.
+    depth 는 이 블록들 아래 넣을 수 있는 자식 깊이(콜아웃 안은 하나 줄어든다)."""
     lines = md.replace("\r\n", "\n").split("\n")
     out, para, stack = [], [], []  # stack: 열려 있는 목록 항목 (들여쓰기, 블록)
 
@@ -175,7 +181,7 @@ def md_blocks(md, resolve=lambda ref: None):
             indent = len(item[1].expandtabs(4))
             while stack and stack[-1][0] >= indent:
                 stack.pop()
-            del stack[DEPTH_MAX:]  # 더 깊은 목록은 넣을 수 있는 가장 깊은 단계에 편다
+            del stack[depth:]  # 더 깊은 목록은 넣을 수 있는 가장 깊은 단계에 편다
             todo = TODO.match(body)
             if todo:
                 made = rich_block("to_do", inline(todo[2], resolve), checked=todo[1] != " ")
@@ -233,7 +239,15 @@ def md_blocks(md, resolve=lambda ref: None):
             while i < len(lines) and QUOTE.match(lines[i]):
                 quote.append(QUOTE.match(lines[i])[1])
                 i += 1
-            out.extend(rich_block("quote", inline("\n".join(quote), resolve)))
+            call = CALLOUT.match(quote[0]) if depth >= 2 else None  # 콜아웃 안의 콜아웃은 깊이가 모자라 인용으로
+            if call:
+                head = call[2].strip() or call[1].capitalize()
+                kids_ = md_blocks("\n".join(quote[1:]), resolve, depth - 1)
+                block = rich_block("callout", inline(head, resolve), icon={"type": "emoji", "emoji": CALLOUT_ICON.get(call[1].lower(), "💡")})
+                block[-1]["callout"]["children"] = kids_[:ARRAY_MAX]
+                out.extend(block + kids_[ARRAY_MAX:])  # 자식이 100개를 넘으면 나머지는 콜아웃 뒤에
+            else:
+                out.extend(rich_block("quote", inline("\n".join(quote), resolve)))
         else:
             para.append(line.strip())
     flush()
@@ -295,7 +309,7 @@ DBS = {
     "areas": {"title": "영역 · 자원", "link_only": True, "has": {}, "add": {}},
     "projects": {"title": "프로젝트", "has": {"영역 · 자원": rel("areas"), "상태": "status", "시작일": "date", "종료일": "date"},
                  "add": {}},
-    "notes": {"title": "노트", "has": {"영역 · 자원": rel("areas"), "프로젝트": rel("projects")}, "add": {}},
+    "notes": {"title": "노트", "has": {"영역 · 자원": rel("areas"), "프로젝트": rel("projects"), "연결된 노트": rel("notes")}, "add": {}},
     "tasks": {"title": "할 일", "has": {"프로젝트": rel("projects"), "완료": "checkbox", "명료화": "select", "날짜": "date",
                                      "담당": "select", "진행 상태": "select", "결과": "url"},
               "add": {}},
@@ -309,8 +323,6 @@ SKIPPED = {"가계부": "엔그램 거래는 백업만, 노션 「일일 가계�
            "작업일지": "백업만",
            "AI 일꾼": "러너가 노션 작업판을 보게 바꾸는 일은 따로"}
 RECENT_DAYS = 180  # 사람 할 일 중 끝난 것은 이 날수 안에 끝난 것만(설정 recent_days)
-SUBKIND = {"drawer": "서랍"}  # 본문 끝 줄에 남기는 엔그램 유형. 저장소 주소는 본문 맨 위 북마크(노션이 미리보기로 보인다)
-SOURCE = {"볼트 노트": "볼트", "원고 글": "원고"}
 # 엔그램 프로젝트 상태 → 노션 「상태」(12/21 결정). 표에 없는 값과 빈칸은 진행 중
 PROJECT_STATUS = {"진행중": "진행 중", "운영중": "진행 중", "계획중": "시작 안 함", "완료": "완료", "보류": "중단", "보관": "중단"}
 STOPPED = {"engram"}  # 상태를 「중단」으로 두는 프로젝트(엔그램 저장소는 멈춘다, 12/21 결정)
@@ -528,10 +540,19 @@ NAMED = "areas:name="  # 엔그램 영역이 아니라 노션 영역 이름으�
 
 
 def link_col(kind, frm, to):
-    """엔그램 연결 하나가 들어갈 칸. 1차 소속만 연결 칸으로, 나머지는 본문 끝 줄 멘션으로(None)."""
+    """엔그램 연결 하나가 들어갈 칸. 맞는 칸이 없으면 None(옮기지 않는다, 12/21 검토: 본문에 남기지 않는다)."""
     if kind in ("area", "parent") and to == "areas":
         return None if frm == "areas" else "영역 · 자원"
+    if kind == "related" and frm == to == "notes":
+        return "연결된 노트"
     return "프로젝트" if kind == "in" else None
+
+
+def drop_title(body, title):
+    """본문 첫 줄이 페이지 제목과 같은 「# 제목」이면 뺀다."""
+    lines = body.lstrip("\n").split("\n")
+    h = HEAD.match(lines[0])
+    return "\n".join(lines[1:]).lstrip("\n") if h and h[2].strip() == title.strip() else body
 
 
 def plan(data, since=""):
@@ -567,14 +588,10 @@ def plan(data, since=""):
             repo_project[it["props"]["repo"]] = it["project_id"]
     specs = {}
 
-    def relate(sp, col, to_key, label, to_id=None):
-        if to_key == sp["key"]:
-            return
-        if col and col_target(sp["db"], col) == to_key.split(":")[0] and len(sp["rels"].get(col, [])) < ARRAY_MAX:
+    def relate(sp, col, to_key):  # 맞는 칸이 없거나 100개를 넘은 연결은 버린다(엔그램 백업에 남는다)
+        if to_key != sp["key"] and col and col_target(sp["db"], col) == to_key.split(":")[0] and len(sp["rels"].get(col, [])) < ARRAY_MAX:
             if to_key not in sp["rels"].setdefault(col, []):
                 sp["rels"][col].append(to_key)
-        elif to_id is not None:  # 맞는 칸이 없거나 100개를 넘은 연결은 본문 끝 줄에 멘션으로 남긴다
-            sp["tail"].append(f"{label}: [[#{to_id}]]")
 
     for it in data["items"]:
         k = key.get(it["id"])
@@ -585,25 +602,17 @@ def plan(data, since=""):
         sp["ids"].append(it["id"])
         props, p, tail = sp["props"], dict(it["props"]), sp["tail"]
         props["title"] = {"title": text(it["day"] if db == "days" else it["title"])}
+        # 본문 끝 줄은 둘만(12/21 검토): 「엔그램에서 옮김 · 날짜」, 「태그: …」. 나머지 엔그램 속성은 엔그램 백업에만 남는다
         if db != "days":
-            tail.append(f"엔그램 #{it['id']} · {it['by']} · {it['at'][:10]}")
+            tail.append(f"엔그램에서 옮김 · {it['at'][:10]}")
         if db == "projects":
-            if it["subkind"] in SUBKIND:
-                tail.append(f"엔그램 유형: {SUBKIND[it['subkind']]}")
             status = p.pop("status", None) or it["status"]
             props["상태"] = value("status", "중단" if it["title"] in STOPPED else PROJECT_STATUS.get(status, "진행 중"))
-            if status:
-                tail.append(f"엔그램 상태: {status}")
             for name, col in (("start_date", "시작일"), ("due_date", "종료일")):
                 if p.get(name):
                     props[col] = value("date", p.pop(name))
             if p.get("repo_url"):  # 저장소 주소는 칸 대신 본문 맨 위 한 줄
                 sp["head"] = [{"type": "bookmark", "bookmark": {"url": p.pop("repo_url")}}]
-        elif db == "notes":
-            if it["type"] in SOURCE:
-                tail.append(f"출처: {SOURCE[it['type']]}")
-            if it["folder"]:
-                tail.append(f"옛 폴더: {os.path.dirname(it['folder']) if it['folder'].endswith('.md') else it['folder']}")
         elif db == "tasks" and it["kind"] == "event":
             props["담당"] = value("select", ME)
             props["명료화"] = value("select", "일정")
@@ -611,8 +620,6 @@ def plan(data, since=""):
         elif db == "tasks" and is_bot(it):  # 노션 「봇 규칙」: 담당=봇, 명료화=위임, 프로젝트 연결, 날짜 비움. 열린 일만 온다
             name = it["assignee"] or p.pop("for", None)
             props["담당"] = value("select", owner(name, data))
-            if name and owner(name, data) == ME and name != "user":
-                tail.append(f"엔그램 담당: {name}")
             props["명료화"] = value("select", "위임")
             props["완료"] = value("check", False)
             decide = p.pop("kind", None) == "decision"
@@ -621,8 +628,6 @@ def plan(data, since=""):
                                      else "보류" if it["status"] == "blocked" else "시작 안 함")
             if pr:
                 props["결과"] = value("url", pr)
-            if it["day"]:
-                tail.append(f"엔그램 날짜: {it['day']}")
         elif db == "tasks":
             props["담당"] = value("select", ME)
             props["완료"] = value("check", it["status"] == "done")
@@ -645,33 +650,25 @@ def plan(data, since=""):
             for name in list(p):
                 if name in routine:
                     props[routine[name]] = value("check", p.pop(name))
-        if it["repeat"]:
-            tail.append(f"반복: {json.dumps(it['repeat'], ensure_ascii=False)}")
-        for name, v in p.items():
-            if v not in (None, "", [], {}):
-                tail.append(f"{name}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}")
         if it["tags"]:  # 태그는 모두 본문 끝 줄로(칸을 더하지 않는다)
-            tail.append("태그: " + " ".join("#" + t for t in it["tags"]))
+            tail.append("태그: " + ", ".join(it["tags"]))
         if it["body"].strip():
-            sp["body"].append(it["body"])
+            sp["body"].append(drop_title(it["body"], it["title"]))
         pid = it["project_id"] or (repo_project.get(it["props"].get("repo")) if it["kind"] == "task" else None)
-        if pid in client_area:  # 거래처 글은 거래처의 영역에 잇고 거래처 이름은 끝 줄로
-            tail.append(f"거래처: {items[pid]['title']}")
-            pid = client_area[pid]
+        pid = client_area.get(pid, pid)  # 거래처 글은 거래처의 영역에
         if pid in key:
             to = key[pid]
-            relate(sp, link_col("in", db, to.split(":")[0]) if not to.startswith("areas:") else link_col("area", db, "areas"),
-                   to, "프로젝트", pid)
+            relate(sp, link_col("in", db, to.split(":")[0]) if not to.startswith("areas:") else link_col("area", db, "areas"), to)
 
     for frm, to, kind, _ in data["links"]:
         sp = specs.get(key.get(frm))
         to = client_area.get(to, to) if kind in ("parent", "area") else to  # 거래처 아래 프로젝트는 거래처의 영역에
         if not sp or to not in key or kind == "mention":  # 본문 [[링크]] 에서 나온 연결은 본문의 멘션이 된다
             continue
-        to_db, label = key[to].split(":")[0], data["labels"].get(kind, kind)
-        relate(sp, link_col(kind, sp["db"], to_db), key[to], label, to)
-        if kind == "related":  # 관련은 양쪽 본문에 보이게
-            relate(specs[key[to]], None, sp["key"], label, frm)
+        col = link_col(kind, sp["db"], key[to].split(":")[0])
+        relate(sp, col, key[to])
+        if col == "연결된 노트":  # 한쪽 연결 칸이라 양쪽 노트에 다 넣어 둘 다 보이게
+            relate(specs[key[to]], col, sp["key"])
 
     # 영역이 빈 노트(12/21 결정): 프로젝트의 영역 → 설정 [note_areas](태그 → 노션 영역 이름) → note-areas.json(번호 → 이름들).
     # 앞 것이 비었을 때만 다음으로 간다. 어디에도 없으면 비운다(노션 수집함). 이름은 migrate 가 노션 영역 행에 잇는다
@@ -685,7 +682,7 @@ def plan(data, since=""):
             picked = [n for t in it["tags"] for n in ([by_tag[t]] if isinstance(by_tag.get(t), str) else by_tag.get(t, []))]
             got = [NAMED + n for n in dict.fromkeys(picked or by_id.get(str(it["id"]), []))]
         for k in got:
-            relate(sp, AREA, k, "영역")
+            relate(sp, AREA, k)
 
     def target(ref, sp):
         if re.fullmatch(r"#\d{1,18}", ref):

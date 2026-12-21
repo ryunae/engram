@@ -51,6 +51,7 @@ def title(sp):
     return words(sp["props"]["title"]["title"])
 
 
+class Markdown(unittest.TestCase):
     def test_blocks(self):
         md = "# 제목\n\n문단 **굵게** `코드`\n이어짐\n\n- 하나\n  - 둘\n- [x] 끝남\n1. 번호\n\n> 인용\n\n---\n\n```py\nx = 1\n```\n\n| a | b |\n|---|---|\n| 1 | 2 \\| 3 |\n"
         b = nm.md_blocks(md)
@@ -83,6 +84,27 @@ def title(sp):
         self.assertEqual(rich[0]["text"]["link"]["url"], "https://a.b/c")
         self.assertEqual(rich[2]["text"], {"content": "https://x.y/z", "link": {"url": "https://x.y/z"}})
         self.assertEqual(rich[3]["text"]["content"], ".")
+
+    def test_callout(self):
+        md = "> [!warning]- 조심\n> 첫 줄\n> - 가\n>   - 나\n>     - 다\n>\n> > [!info] 안쪽\n\n> 그냥 인용"
+        out = nm.md_blocks(md)
+        call = out[0]
+        self.assertEqual(call["type"], "callout")
+        self.assertEqual(call["callout"]["icon"], {"type": "emoji", "emoji": "⚠️"})
+        self.assertEqual(words(call["callout"]["rich_text"]), "조심")
+        kinds = [b["type"] for b in call["callout"]["children"]]
+        self.assertEqual(kinds, ["paragraph", "bulleted_list_item", "quote"])
+        item = call["callout"]["children"][1]  # 콜아웃 안 목록은 한 단계까지만 들여 쓴다(요청당 깊이 2): 「다」는 「나」 옆으로
+        self.assertEqual([words(b["bulleted_list_item"]["rich_text"]) for b in nm.kids(item)], ["나", "다"])
+        self.assertFalse(any(nm.kids(b) for b in nm.kids(item)))
+        self.assertEqual(out[1]["type"], "quote")  # [!..] 없는 인용은 그대로
+        self.assertEqual(words(nm.md_blocks("> [!note]")[0]["callout"]["rich_text"]), "Note")  # 제목이 없으면 종류 이름
+
+    def test_drop_title(self):
+        self.assertEqual(nm.drop_title("\n# 제목\n\n본문", "제목"), "본문")
+        self.assertEqual(nm.drop_title("## 제목\n본문", "제목"), "본문")
+        self.assertEqual(nm.drop_title("# 다른 제목\n본문", "제목"), "# 다른 제목\n본문")
+        self.assertEqual(nm.drop_title("본문\n# 제목", "제목"), "본문\n# 제목")
 
     def test_unknown_language_and_unclosed_fence(self):
         b = nm.md_blocks("```nope\na\nb")
@@ -159,15 +181,12 @@ class Plan(unittest.TestCase):
         self.assertEqual(proj["head"], [{"type": "bookmark", "bookmark": {"url": "https://g/e"}}])  # 저장소 주소는 본문 맨 위
         self.assertEqual(nm.render(proj, {}, target)[1][0]["type"], "bookmark")
         self.assertNotIn("repo_url: https://g/e", proj["tail"])
-        self.assertIn("엔그램 상태: 보관", proj["tail"])
-        self.assertIn("dev_path: x", proj["tail"])
+        self.assertEqual(proj["tail"], ["엔그램에서 옮김 · 2026-12-01"])  # 끝 줄은 옮긴 날짜와 태그뿐(상태·dev_path 등은 버린다)
         note = by["notes:3"]
         self.assertEqual(sorted(note["props"]), ["title"])  # 새 칸 없음
-        self.assertIn("출처: 볼트", note["tail"])
-        self.assertIn("태그: #a/b #혼자", note["tail"])  # 태그는 모두 본문 끝 줄로
-        self.assertEqual(note["rels"], {"프로젝트": ["projects:2"], "영역 · 자원": ["areas:1"]})  # 영역은 프로젝트의 영역. 관련 노트는 본문 멘션
-        self.assertIn("관련: [[#4]]", note["tail"])
-        self.assertIn("관련: [[#3]]", by["notes:4"]["tail"])
+        self.assertEqual(note["tail"], ["엔그램에서 옮김 · 2026-12-01", "태그: a/b, 혼자"])  # 출처·user·가져온 값은 뺀다
+        self.assertEqual(note["rels"], {"프로젝트": ["projects:2"], "연결된 노트": ["notes:4"], "영역 · 자원": ["areas:1"]})  # 영역은 프로젝트의 영역
+        self.assertEqual(by["notes:4"]["rels"]["연결된 노트"], ["notes:3"])  # 관련은 양쪽 노트의 연결된 노트 칸에
         self.assertEqual(target("다른 노트", note), "notes:4")
         self.assertEqual(target("노트", note), None)  # 자기 자신
         self.assertEqual(target("#7", note), None)  # 옮기지 않은 글
@@ -177,7 +196,7 @@ class Plan(unittest.TestCase):
         self.assertEqual(person["props"]["날짜"], {"date": {"start": "2026-12-24"}})
         self.assertNotIn("명료화", person["props"])
         self.assertEqual(person["rels"], {"프로젝트": ["projects:2"]})
-        self.assertIn("영역: [[#1]]", person["tail"])  # 할 일에는 영역 칸이 없다
+        self.assertEqual(person["tail"], ["엔그램에서 옮김 · 2026-12-01"])  # 할 일에는 영역 칸이 없어 영역 연결은 버린다
         self.assertEqual(by["tasks:22"]["props"]["진행 상태"], {"select": {"name": "보류"}})
         self.assertEqual(by["tasks:10"]["props"]["명료화"], {"select": {"name": "일정"}})
         bot = by["tasks:5"]
@@ -185,8 +204,7 @@ class Plan(unittest.TestCase):
             "담당": {"select": {"name": "개발봇"}}, "명료화": {"select": {"name": "위임"}}, "진행 상태": {"select": {"name": "확인 필요"}},
             "결과": {"url": "https://g/pr/1"}, "완료": {"checkbox": False}})
         self.assertEqual(bot["rels"], {"프로젝트": ["projects:2"]})
-        self.assertIn("선행: [[#18]]", bot["tail"])
-        self.assertIn("branch: b", bot["tail"])
+        self.assertEqual(bot["tail"], ["엔그램에서 옮김 · 2026-12-01"])  # 선행 연결·branch 는 버린다
         wait = by["tasks:18"]
         self.assertEqual(wait["props"]["진행 상태"], {"select": {"name": "보류"}})
         self.assertEqual(wait["props"]["담당"], {"select": {"name": "뮤즈"}})
@@ -195,11 +213,9 @@ class Plan(unittest.TestCase):
         self.assertEqual(doing["props"]["진행 상태"], {"select": {"name": "진행 중"}})
         self.assertEqual(doing["props"]["담당"], {"select": {"name": "클로드코드"}})
         self.assertNotIn("날짜", doing["props"])  # 봇 일은 날짜를 비운다
-        self.assertIn("엔그램 날짜: 2026-12-01", doing["tail"])
         odd = by["tasks:21"]
         self.assertEqual(odd["props"]["담당"], {"select": {"name": "나"}})
         self.assertEqual(odd["props"]["진행 상태"], {"select": {"name": "시작 안 함"}})
-        self.assertIn("엔그램 담당: dohwa", odd["tail"])
         for sp in specs:  # 쓰는 선택지는 노션에 이미 있는 것뿐
             for (db, col), allowed in [*nm.OPTIONS.items(), (("tasks", "담당"), {*nm.owners(self.sample()).values(), "나"})]:
                 v = sp["props"].get(col) if sp["db"] == db else None
@@ -230,7 +246,6 @@ class Plan(unittest.TestCase):
                          ["areas:1", "areas:2", "notes:5", "projects:10", "projects:11", "projects:6", "projects:9"])
         note = by["notes:5"]
         self.assertEqual(note["rels"], {"영역 · 자원": ["areas:2"]})  # 거래처의 영역(짝 표로 노션 영역에 간다)
-        self.assertIn("거래처: 가게", note["tail"])
         self.assertEqual(by["projects:11"]["rels"], {"영역 · 자원": ["areas:2"]})  # 거래처 아래 프로젝트도
         status = {k: by[k]["props"]["상태"]["status"]["name"] for k in ("projects:6", "projects:9", "projects:10", "projects:11")}
         self.assertEqual(status, {"projects:6": "중단", "projects:9": "진행 중", "projects:10": "시작 안 함", "projects:11": "완료"})
@@ -269,7 +284,7 @@ class Plan(unittest.TestCase):
         mem = by["memories:11"]
         self.assertEqual(mem["props"]["종류"], {"select": {"name": "선호"}})
         self.assertEqual(words(mem["props"]["요약"]["rich_text"]), "줄 하나")
-        self.assertIn("출처: 사용자가 말함", mem["tail"])
+        self.assertEqual(mem["tail"], ["엔그램에서 옮김 · 2026-12-01"])
         self.assertEqual(by["memories:12"]["props"]["종류"], {"select": {"name": "공통규칙"}})
         day = by["days:2026-12-01"]
         self.assertEqual(title(day), "2026-12-01")
@@ -415,7 +430,7 @@ EXISTING = {
     "areas": have(이름="title", 상태=("status", ["영역", "자원"])),
     "projects": have(이름="title", **{"영역 · 자원": ("relation", "ds-areas")}, 상태=("status", ["시작 안 함", "진행 중", "완료", "중단"]),
                      시작일="date", 종료일="date"),
-    "notes": have(이름="title", **{"영역 · 자원": ("relation", "ds-areas")}, 프로젝트=("relation", "ds-projects"), 태그="multi_select"),
+    "notes": have(이름="title", **{"영역 · 자원": ("relation", "ds-areas"), "연결된 노트": ("relation", "ds-notes")}, 프로젝트=("relation", "ds-projects")),
     "tasks": have(이름="title", 프로젝트=("relation", "ds-projects"), 완료="checkbox", 명료화=("select", ["일정", "다음행동", "위임"]),
                   날짜="date", 담당=("select", ["나", "클로드코드", "코덱스", "커서", "안티그래비티", "그록빌드", "뮤즈", "AI Agent"]),
                   **{"진행 상태": ("select", ["시작 안 함", "진행 중", "확인 필요", "보류"])}, 결과="url"),
