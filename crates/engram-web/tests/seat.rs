@@ -111,8 +111,9 @@ fn mac_mini_screen_gets_a_seat_from_a_human_device() {
     assert_eq!(r.status, 403);
     let r = send(port, "POST", "/pair", "", &local_form(port, Some(&seat)));
     assert_eq!(r.status, 403);
-    // 고친 쿠키는 보기만
-    let forged = format!("{}0", &seat[..seat.len() - 1]);
+    // 고친 쿠키는 보기만(끝 글자를 다른 글자로. 원래 끝이 0 이면 1)
+    let swap = if seat.ends_with('0') { '1' } else { '0' };
+    let forged = format!("{}{swap}", &seat[..seat.len() - 1]);
     let v = request(port, "GET", "/now.json", None, &[("Cookie", &forged)]).json();
     assert_eq!(v["you"]["as"], "local");
 }
