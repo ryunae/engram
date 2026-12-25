@@ -24,7 +24,20 @@ pub enum Badge {
 pub struct Bot {
     pub name: String,
     pub badge: Badge,
+    /// `role`. 봇 화면에 적는 하는 일 한 줄(60자까지). 없으면 비운다.
+    pub role: Option<String>,
 }
+
+/// 봇 화면 맨 아래에 보이는 모듈 하나. 켜고 끄기는 아직 설정 파일(`[modules] enabled`)에서 한다.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleLine {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub on: bool,
+}
+
+/// 하는 일 한 줄의 끝.
+pub const ROLE_MAX: usize = 60;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -54,6 +67,8 @@ pub struct Config {
     pub seat_key: Option<String>,
     /// `[web] tailscale_bin`, 없으면 `[status] tailscale_bin`, 그것도 없으면 `tailscale`. 기기를 물을 때(`tailscale whois`) 쓴다.
     pub tailscale_bin: String,
+    /// `[modules] enabled` 를 API 와 같은 규칙(`engram_core::module`)으로 읽은 것. 차례는 모듈 목록 차례다.
+    pub modules: Vec<ModuleLine>,
 }
 
 fn text<'a>(t: &'a Table, key: &str) -> Result<Option<&'a str>, String> {
@@ -148,7 +163,11 @@ impl Config {
                         Some(n) => badge_of(n, actor)?,
                         None => default_badge(actor),
                     };
-                    bots.insert(actor.clone(), Bot { name, badge });
+                    let role = text(b, "role")?.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+                    if role.as_ref().is_some_and(|r| r.chars().count() > ROLE_MAX) {
+                        return Err(format!("web.bots.{actor}.role 은 {ROLE_MAX}자까지"));
+                    }
+                    bots.insert(actor.clone(), Bot { name, badge, role });
                 }
             }
             Some(_) => return Err("web.bots 는 표여야 함".into()),
@@ -186,6 +205,9 @@ impl Config {
             // API 가 토큰 폴더의 파일을 토큰으로 읽을 수 있다. 서명 열쇠가 토큰으로 쓰이지 않게 막는다
             return Err("web.seat_key 는 token_dir 밖에 두어야 함".into());
         }
+        let (on, _) = engram_core::module::Modules::from_config(raw);
+        let modules =
+            engram_core::module::ALL.iter().map(|m| ModuleLine { name: m.name(), title: m.title(), on: on.is_on(m.name()) }).collect();
         Ok(Config {
             api_url,
             port,
@@ -200,6 +222,7 @@ impl Config {
             human_devices,
             tailscale_bin,
             seat_key,
+            modules,
         })
     }
 
@@ -209,7 +232,7 @@ impl Config {
     }
 
     pub fn bot(&self, actor: &str) -> Bot {
-        self.bots.get(actor).cloned().unwrap_or_else(|| Bot { name: actor.to_owned(), badge: default_badge(actor) })
+        self.bots.get(actor).cloned().unwrap_or_else(|| Bot { name: actor.to_owned(), badge: default_badge(actor), role: None })
     }
 
     /// 주인 토큰: `token_dir/<owner_actor>` 첫 줄. 옛 화면과 같은 파일이다. 부를 때마다 읽어 토큰을 바꿔도 다시 띄우지 않아도 된다.
@@ -268,7 +291,10 @@ old_url = "https://mac.example:8769"
 [web.bots.helper]
 name = "도우미"
 badge = "tidy"
+role = "메모를 정리하고 태그를 붙여요"
 [web.bots.odd]
+[modules]
+enabled = ["work"]
 "#)
         .unwrap();
         assert_eq!((c.api_url.as_str(), c.port, c.serve_port), ("http://127.0.0.1:9000", 9001, Some(9002)));
@@ -276,6 +302,11 @@ badge = "tidy"
         assert_eq!(c.tz_name, "Asia/Seoul");
         assert_eq!(c.bot("helper").badge, Badge::Tidy);
         assert_eq!(c.bot("helper").name, "도우미");
+        assert_eq!(c.bot("helper").role.as_deref(), Some("메모를 정리하고 태그를 붙여요"));
+        assert_eq!(c.bot("odd").role, None);
+        let on: Vec<(&str, bool)> = c.modules.iter().map(|m| (m.name, m.on)).collect();
+        assert_eq!(on, [("manuscript", false), ("work", true), ("agent", false), ("ledger", false)]);
+        assert!(cfg("").unwrap().modules.iter().all(|m| m.on), "칸이 없으면 모두 켜진다");
         assert_eq!(c.bot("odd").badge, Badge::Letter('O'));
         assert_eq!(c.bot("claude-code").badge, Badge::Code);
         assert!(c.is_owner("me") && !c.is_owner("helper"));
@@ -289,5 +320,6 @@ badge = "tidy"
         assert!(cfg("[web]\ntime_zone = \"Nowhere/City\"").is_err());
         assert!(cfg("[web]\nold_url = \"javascript:alert(1)\"").is_err());
         assert!(cfg("[web.bots.x]\nbadge = \"star\"").is_err());
+        assert!(cfg(&format!("[web.bots.x]\nrole = \"{}\"", "가".repeat(61))).is_err());
     }
 }

@@ -8,8 +8,8 @@ use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
-    Act, Block, Change, Doc, Edit, Fix, ItemView, Kind, Lane, Level, Notice, NowBar, ProposalView, Row, Score, SeatBox, Section, Style,
-    Tab, Toast, Who, You,
+    Act, Block, BotCard, Change, Doc, Edit, Fix, ItemView, Kind, Lane, Level, ModuleLine, Notice, NowBar, ProposalView, Row, Score,
+    SeatBox, Section, SetView, Style, Tab, Toast, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite};
 use crate::role;
@@ -484,6 +484,102 @@ pub fn proposal(p: &ProposalView, you: &You) -> Html {
     }
 }
 
+/// 봇 카드 하나. 머리(배지, 이름, 하는 일, 상태 칩), 오늘 한 일, 최근 묶음 줄, 더 보기, 지키는 규칙 한 줄.
+pub fn bot_card(b: &BotCard, you: &You) -> Html {
+    let head = format!("h-bot-{}", b.actor.bytes().map(|c| format!("{c:02x}")).collect::<String>());
+    html! {
+        article.botc data-role=(role::BOT) data-actor=(b.actor) data-state=(b.state.code()) aria-labelledby=(head) {
+            header.bhd {
+                (who_badge(&b.who, Size::Card))
+                div {
+                    h2 id=(head) {
+                        @if let Some(h) = &b.href { a href=(h) { (b.who.name()) } } @else { (b.who.name()) }
+                    }
+                    @if let Some(r) = &b.role { p.role { (r) } }
+                }
+                span.st data-role=(role::BOT_STATE) data-state=(b.state.code()) { (b.state.word()) }
+            }
+            p.m {
+                span { (words::bot_today(b.today)) }
+                @if let Some(t) = &b.last { span.sep aria-hidden="true" { " | " } span { (words::bot_last(t)) } }
+                @if b.asks > 0 { span.sep aria-hidden="true" { " | " } a href={ "/now#" (role::SEC_WAITING) } { (words::bot_asks(b.asks)) } }
+            }
+            h3 { (words::BOT_SETS) }
+            @if b.sets.is_empty() {
+                p.empty { (words::EMPTY_SETS) }
+            } @else {
+                div.rows { @for r in &b.sets { (row(r, you)) } }
+            }
+            @if let Some(h) = b.href.as_ref().filter(|_| b.more > 0) {
+                p.more data-role=(role::MORE) { a.b href=(h) { (icon(Icon::Open, Size::Row)) span { (words::more(b.more)) } } }
+            }
+            p.rule { (b.rule) }
+        }
+    }
+}
+
+/// 묶음 하나. 누가 언제 왜 어디서, 상태 한 줄, 되돌리기, 바뀐 항목과 연결, 되돌리지 않고 둔 것.
+pub fn set_view(v: &SetView, you: &You) -> Html {
+    let acts: Vec<&Act> = v.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
+    let part = |id: &str, title: &str, note: Option<&str>, rows: &[Row]| {
+        html! {
+            @if !rows.is_empty() {
+                section.sec data-role=(role::SET_PART) data-part=(id) aria-labelledby={ "h-" (id) } {
+                    h2 id={ "h-" (id) } { (title) @if let Some(n) = note { small { (n) } } }
+                    div.rows { @for r in rows { (row(r, you)) } }
+                }
+            }
+        }
+    };
+    html! {
+        article.set data-role=(role::SET) data-id=(v.id) data-actor=(v.actor) data-live=(v.live) data-reverted=(v.reverted) {
+            header.ihd {
+                @if let Some(w) = &v.who { (who_badge(w, Size::Row)) } @else { span.ki { (icon(Icon::Edit, Size::Row)) } }
+                div {
+                    h1 { (v.title) }
+                    p.m {
+                        @if let Some(w) = &v.who { a.nm href=(v.bot_href) { (w.name()) } span.sep aria-hidden="true" { " | " } }
+                        time { (v.when) }
+                    }
+                }
+            }
+            @if v.why.is_some() || v.source.is_some() {
+                dl.flds {
+                    @if let Some(w) = &v.why { div { dt { (words::SET_WHY) } dd { (w) } } }
+                    @if let Some(s) = &v.source { div { dt { (words::SET_FROM) } dd { (s) } } }
+                }
+            }
+            @if let Some(s) = &v.state {
+                p.state { (icon(if v.reverted { Icon::Revert } else { Icon::Later }, Size::Small)) span { (s) } }
+            }
+            @if !acts.is_empty() {
+                div.acts { @for a in acts { (act_button(a)) } }
+            }
+            (part("kept", words::SET_KEPT, Some(words::SET_KEPT_NOTE), &v.kept))
+            (part("items", words::SET_ITEMS, None, &v.items))
+            (part("links", words::SET_LINKS, None, &v.links))
+            @if v.items.is_empty() && v.links.is_empty() { p.empty { (words::EMPTY_SETS) } }
+        }
+    }
+}
+
+/// 모듈이 켜졌는지. 켜고 끄기는 아직 설정 파일이다(동작 `module` 은 다음 판).
+pub fn modules(list: &[ModuleLine]) -> Html {
+    html! {
+        section.sec.mods data-role=(role::MODULES) aria-labelledby="h-mods" {
+            h2 id="h-mods" { (words::MODULES_TITLE) small { (words::MODULES_NOTE) } }
+            ul {
+                @for m in list {
+                    li data-module=(m.name) data-on=(m.on) {
+                        span { (m.title) }
+                        span.st data-state=(if m.on { "on" } else { "off" }) { (if m.on { words::MODULE_ON } else { words::MODULE_OFF }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn block(b: &Block, you: &You) -> Html {
     match b {
         Block::Item(it) => item(it, you),
@@ -493,6 +589,9 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::NowBar(n) => nowbar(n),
         Block::Score(s) => score(s),
         Block::Section(s) => section(s, you),
+        Block::Bot(c) => bot_card(c, you),
+        Block::Set(v) => set_view(v, you),
+        Block::Modules(m) => modules(m),
     }
 }
 
@@ -613,7 +712,7 @@ pub fn tabs(current: Option<Tab>) -> Html {
         nav.tabs data-role=(role::TABS) aria-label=(words::MAIN_NAV) {
             (item(Tab::Now, Some("/now"), Icon::Now, words::TAB_NOW))
             (item(Tab::Stars, None, Icon::Stars, words::TAB_STARS))
-            (item(Tab::Bots, None, Icon::Bots, words::TAB_BOTS))
+            (item(Tab::Bots, Some(crate::views::bots::PATH), Icon::Bots, words::TAB_BOTS))
         }
     }
 }

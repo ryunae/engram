@@ -41,3 +41,12 @@ pub const PROPOSAL_FIX: &str = "proposal-fix";
 /// 「고쳐서」 양식을 여는 링크.
 pub const PROPOSAL_FIX_OPEN: &str = "proposal-fix-open";
 pub const MARGIN: &str = "margin";
+/// 봇 화면(`/bots`, `/bots/{봇}`)의 카드 하나와 그 상태 칩, 모듈 목록.
+pub const BOT: &str = "bot";
+pub const BOT_STATE: &str = "bot-state";
+pub const MODULES: &str = "modules";
+/// 묶음 하나(`/sets/{id}`)와 그 안의 묶음(바뀐 항목, 바뀐 연결, 되돌리지 않고 둔 것).
+pub const SET: &str = "set";
+pub const SET_PART: &str = "set-part";
+/// 지금 선의 「봇이 하는 중」.
+pub const SEC_LIVE: &str = "live";

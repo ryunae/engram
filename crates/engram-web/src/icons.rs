@@ -124,6 +124,8 @@ pub enum Size {
     Small,
     Row,
     Menu,
+    /// 봇 카드 머리의 배지.
+    Card,
 }
 
 impl Size {
@@ -132,6 +134,7 @@ impl Size {
             Size::Small => 16,
             Size::Row => 20,
             Size::Menu => 24,
+            Size::Card => 32,
         }
     }
 
@@ -140,6 +143,7 @@ impl Size {
             Size::Small => "ic s16",
             Size::Row => "ic",
             Size::Menu => "ic s24",
+            Size::Card => "ic s32",
         }
     }
 }

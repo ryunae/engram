@@ -69,10 +69,10 @@ fn formats_agree() {
     for (id, _) in &rows {
         assert!(md.contains(&format!("#{id}")), ".md 에 #{id} 없음");
     }
-    // 구역 차례: 지난 것, (지금 막대), 나를 기다리는 것, 오늘 안에, 앞으로
-    assert_eq!(html_sections(&html), ["past", "waiting", "today", "ahead"]);
+    // 구역 차례: 지난 것, (지금 막대), 나를 기다리는 것, 봇이 하는 중, 오늘 안에, 앞으로
+    assert_eq!(html_sections(&html), ["past", "waiting", "live", "today", "ahead"]);
     let roles: Vec<&str> = v["blocks"].as_array().unwrap().iter().map(|b| b["role"].as_str().unwrap()).collect();
-    assert_eq!(roles, ["section", "nowbar", "score", "section", "section", "section"]);
+    assert_eq!(roles, ["section", "nowbar", "score", "section", "section", "section", "section"]);
     let past = html.find("data-section=\"past\"").unwrap();
     let bar = html.find("data-role=\"nowbar\"").unwrap();
     let wait = html.find("data-section=\"waiting\"").unwrap();
@@ -94,6 +94,8 @@ fn formats_agree() {
     let ids = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<BTreeSet<_>>();
     assert_eq!(section_ids("past"), ids(&["101", "102", "111", "301", "302", "401", "411"]));
     assert_eq!(section_ids("waiting"), ids(&["501", "502", "503", "504", "505"]));
+    // 봇이 하는 중: 10분 안에 쓴 정리 봇 묶음만(개발 봇 묶음은 11:40 에 끝나 한 시간이 지났다)
+    assert_eq!(section_ids("live"), ids(&["32"]));
     assert_eq!(section_ids("today"), ids(&["201", "202", "203"]));
     assert_eq!(section_ids("ahead"), ids(&["402", "403", "421", "422", "221", "231", "232", "233", "234", "235"]));
     let ahead = v["blocks"].as_array().unwrap().iter().find(|b| b["section"] == "ahead").unwrap();
@@ -120,7 +122,7 @@ fn formats_agree() {
     assert_eq!(v["blocks"][1]["waiting"], 5);
     assert_eq!(v["time_zone"], "Asia/Seoul");
     // 지난 날짜·막힘은 표시만이 아니라 내용(flagged, meta)으로도 나간다
-    let today_rows = &v["blocks"][4]["groups"][0]["rows"];
+    let today_rows = &v["blocks"][5]["groups"][0]["rows"];
     let flagged: BTreeSet<&str> =
         today_rows.as_array().unwrap().iter().filter(|r| r["flagged"] == true).map(|r| r["id"].as_str().unwrap()).collect();
     assert_eq!(flagged, ["202", "203"].into());
@@ -223,11 +225,11 @@ fn doors_check_host_origin_proxy_and_token() {
     let bot = format!("Bearer {BOT_TOKEN}");
     assert_eq!(get(s.local, "/now.json", &[("Authorization", &bot)]).status, 200);
     let got: Vec<Option<String>> = seen.lock().unwrap().iter().map(|(_, a)| a.clone()).collect();
-    assert_eq!(got.len(), 20, "화면 하나에 API 다섯 번");
+    assert_eq!(got.len(), 24, "화면 하나에 API 여섯 번");
     let owner = format!("Bearer {OWNER_TOKEN}");
-    assert!(got[..10].iter().all(|a| a.as_deref() == Some(owner.as_str())), "{got:?}");
-    assert!(got[10..15].iter().all(Option::is_none), "{got:?}");
-    assert!(got[15..].iter().all(|a| a.as_deref() == Some(bot.as_str())), "{got:?}");
+    assert!(got[..12].iter().all(|a| a.as_deref() == Some(owner.as_str())), "{got:?}");
+    assert!(got[12..18].iter().all(Option::is_none), "{got:?}");
+    assert!(got[18..].iter().all(|a| a.as_deref() == Some(bot.as_str())), "{got:?}");
 }
 
 #[test]

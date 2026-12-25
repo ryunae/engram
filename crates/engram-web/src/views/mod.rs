@@ -1,9 +1,11 @@
 //! 화면들. 화면 하나는 주소 셋(`/x`, `/x.md`, `/x.json`)에 같은 처리기로 걸리고, `Doc` 하나를 만들어 형식에 맞게 그린다.
 
+pub mod bots;
 pub mod find;
 pub mod item;
 pub mod now;
 pub mod proposal;
+pub mod set;
 
 use std::sync::Arc;
 
@@ -112,6 +114,35 @@ async fn proposal_page(State(web): State<Arc<Web>>, Extension(who): Extension<Ca
     render(&web, &d, fmt)
 }
 
+async fn bots_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let actor = if path.starts_with(bots::PREFIX) {
+        match bots::actor_of(&path) {
+            Some(a) => Some(a),
+            None => return refuse(&web, &path, req.headers(), 404, "not_found"),
+        }
+    } else {
+        None
+    };
+    let (fmt, _, _) = Format::pick(&path, req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = bots::Ask { did: one("did"), say: one("say") };
+    let d = bots::load(&web, &who, actor.as_deref(), &ask).await;
+    render(&web, &d, fmt)
+}
+
+async fn set_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let Some(id) = set::id_of(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
+    let (fmt, _, _) = Format::pick(&path, req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = set::Ask { did: one("did"), say: one("say") };
+    let d = set::load(&web, &who, id, &ask).await;
+    render(&web, &d, fmt)
+}
+
 /// 입력 칸의 한 줄 풀이(htmx 가 칸 아래에 넣는 조각). .json 으로 물으면 풀이를 JSON 으로 준다.
 async fn say_part(req: Request) -> Response {
     let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
@@ -141,6 +172,12 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/items/{id}", get(item_page))
         // 제안 하나. 고르기(POST …/accept 등)는 동작 표가 단다
         .route("/proposals/{id}", get(proposal_page))
+        // 봇과 봇 묶음. 묶음 되돌리기(POST …/revert)는 동작 표가 단다
+        .route("/bots", get(bots_page))
+        .route("/bots.md", get(bots_page))
+        .route("/bots.json", get(bots_page))
+        .route("/bots/{bot}", get(bots_page))
+        .route("/sets/{id}", get(set_page))
         .route("/assets/{*name}", get(crate::assets::serve))
         .fallback(missing)
 }
