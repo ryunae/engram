@@ -237,6 +237,8 @@ mod tests {
         "/triage",
         "/proposals",
         "/proposal",
+        "/sets",
+        "/set",
         "/memories",
         "/brief/reads",
         "/resolve",
