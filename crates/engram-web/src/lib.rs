@@ -17,6 +17,7 @@ pub mod guard;
 pub mod icons;
 pub mod parts;
 pub mod role;
+pub mod seat;
 pub mod views;
 pub mod words;
 pub mod write;
@@ -35,18 +36,20 @@ pub struct Web {
     pub api: api::Api,
     pub clock: Clock,
     pub devices: device::Devices,
+    pub seats: seat::Seats,
 }
 
 impl Web {
     pub fn new(cfg: Config, clock: Clock) -> Arc<Web> {
         let api = api::Api { url: cfg.api_url.clone() };
         let devices = device::Devices::new(cfg.human_devices.clone(), cfg.tailscale_bin.clone());
-        Arc::new(Web { cfg, api, clock, devices })
+        let seats = seat::Seats::new(cfg.seat_key.clone());
+        Arc::new(Web { cfg, api, clock, devices, seats })
     }
 }
 
 /// 문 하나의 앱. 같은 화면이 두 문에 걸리고 문마다 누가 오는지가 다르다.
 pub fn app(web: Arc<Web>, door: Door) -> Router {
     let gate = guard::Gate { names: Arc::new(guard::names(&web, door)), web: web.clone(), door };
-    views::routes().merge(actions::routes()).with_state(web).layer(from_fn_with_state(gate, guard::check))
+    views::routes().merge(actions::routes()).merge(seat::routes()).with_state(web).layer(from_fn_with_state(gate, guard::check))
 }

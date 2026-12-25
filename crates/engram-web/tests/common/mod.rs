@@ -379,10 +379,12 @@ pub fn site_as(api_url: &str, extra: &str, device: &str) -> Site {
     let text = format!(
         "engram_url = \"{api_url}\"\nengram_allowed_hosts = [\"{SERVED_HOST}\"]\nowner_actor = \"user\"\n{token_dir}{extra}\n\
          [web]\ntime_zone = \"Asia/Seoul\"\nold_url = \"https://old.example:8769\"\n\
-         human_devices = [\"{PHONE_ID}\"]\ntailscale_bin = \"{}\"\n\
+         human_devices = [\"{PHONE_ID}\"]\ntailscale_bin = \"{}\"\nseat_key = \"{}/seat.key\"\n\
          [web.bots.helper]\nname = \"정리 봇\"\nbadge = \"tidy\"\n",
-        wrap.display()
+        wrap.display(),
+        tmp.path().join("seat").display()
     );
+    std::fs::create_dir_all(tmp.path().join("seat")).unwrap();
     let cfg = Config::from_table(&text.parse::<toml::Table>().unwrap()).unwrap();
     let web = Web::new(cfg, Clock::Fixed(NOW.parse().unwrap()));
     Site { local: listen(web.clone(), Door::Local), served: listen(web, Door::Served), _tmp: tmp }

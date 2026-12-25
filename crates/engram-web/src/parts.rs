@@ -7,7 +7,7 @@ use crate::Web;
 use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
-use crate::doc::{Act, Block, Doc, Kind, Lane, Level, Notice, NowBar, Row, Score, Section, Style, Tab, Toast, Who, You};
+use crate::doc::{Act, Block, Doc, Kind, Lane, Level, Notice, NowBar, Row, Score, SeatBox, Section, Style, Tab, Toast, Who, You};
 use crate::icons::{Icon, Size, badge, icon, sprite};
 use crate::role;
 use crate::words;
@@ -231,8 +231,50 @@ pub fn notice(n: &Notice) -> Html {
     }
 }
 
+/// 기기 승인 칸. 승인받을 화면에는 숫자와 「승인 확인」, 사람 기기에는 숫자 넣는 칸.
+pub fn seat_box(b: &SeatBox) -> Html {
+    html! {
+        div.seat data-role=(role::SEAT) data-state=(match b {
+            SeatBox::Start => "start",
+            SeatBox::Waiting { approved: true, .. } => "approved",
+            SeatBox::Waiting { .. } => "waiting",
+            SeatBox::Approve { .. } => "approve",
+            SeatBox::Off { .. } => "off",
+        }) {
+            @match b {
+                SeatBox::Start => {
+                    p { (words::SEAT_START) }
+                    form method="post" action=(crate::seat::PATH) {
+                        button.b.p type="submit" { (icon(Icon::Open, Size::Row)) span { (words::SEAT_ASK) } }
+                    }
+                }
+                SeatBox::Waiting { code, approved, again } => {
+                    p { (if *approved { words::SEAT_APPROVED } else { words::SEAT_WAITING }) }
+                    p.code-big aria-label=(words::SEAT_CODE_LABEL) { (words::seat_code(code)) }
+                    @if *again && !*approved { p.hint.warn { (words::SEAT_AGAIN) } }
+                    form method="post" action="/pair/finish" {
+                        button.b.p type="submit" { (icon(Icon::Accept, Size::Row)) span { (words::SEAT_FINISH) } }
+                    }
+                }
+                SeatBox::Approve { .. } => {
+                    p { (words::SEAT_APPROVE_NOTE) }
+                    form.bar method="post" action="/pair/approve" {
+                        label.in {
+                            input type="text" name="code" inputmode="numeric" autocomplete="off" maxlength="7" pattern="[0-9 ]{6,7}" required
+                                aria-label=(words::SEAT_CODE_LABEL) placeholder="000 000";
+                        }
+                        button.b.p type="submit" { (icon(Icon::Accept, Size::Row)) span { (words::SEAT_APPROVE) } }
+                    }
+                }
+                SeatBox::Off { why } => { p { (words::reason(why)) } p.code { (why) } }
+            }
+        }
+    }
+}
+
 pub fn block(b: &Block, you: &You) -> Html {
     match b {
+        Block::Seat(s) => seat_box(s),
         Block::Notice(n) => notice(n),
         Block::NowBar(n) => nowbar(n),
         Block::Score(s) => score(s),
@@ -290,7 +332,7 @@ pub fn say(line: &Line) -> Html {
 }
 
 /// 입력 칸. 쓸 수 없는 사람에게는 같은 자리에 「보기만」 띠를 둔다. 폴링이 다시 그리지 않게 `main` 밖에 둔다.
-pub fn capture_bar(d: &Doc) -> Html {
+pub fn capture_bar(d: &Doc, seats: bool) -> Html {
     let write = find("write");
     html! {
         @if let (Some(key), true) = (&d.capture_key, d.you.can_write() && d.you.can(write)) {
@@ -315,6 +357,10 @@ pub fn capture_bar(d: &Doc) -> Html {
                     span.sep aria-hidden="true" { " | " }
                     span { (if code == "local_read_only" { words::LOCAL_READ_ONLY } else { words::DEVICE_READ_ONLY }) }
                     @if let Some(n) = d.you.note { " " span.code { "(" (n) ")" } }
+                }
+                // 맥미니 같은 보기만 기기는 사람 기기에서 승인받는다(승인이 켜져 있고 승인 화면이 아닐 때)
+                @if seats && d.path != Some(crate::seat::PATH) {
+                    a.b href=(crate::seat::PATH) { (icon(Icon::Accept, Size::Row)) span { (words::SEAT_LINK) } }
                 }
             }
         }
@@ -359,6 +405,11 @@ pub fn tabs(current: Option<Tab>) -> Html {
 }
 
 /// 페이지 껍데기. 머리, 아이콘 묶음, 위 막대, 본문, 탭.
+/// 다시 읽는(폴링) 페이지에서 본문이 아니라 아래 칸(dock)에 두는 것. 치는 중에 다시 그려져 지워지지 않게.
+fn docked(d: &Doc, b: &Block) -> bool {
+    d.poll.is_some() && matches!(b, Block::Seat(SeatBox::Approve { .. }))
+}
+
 pub fn page(web: &Web, d: &Doc) -> Html {
     let poll = d.poll.zip(d.path);
     html! {
@@ -391,16 +442,18 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 }
                 @if let Some((secs, path)) = poll {
                     main id="main" data-role=(role::PAGE) data-path=(path) hx-get=(path) hx-trigger={ "every " (secs) "s" } hx-select="#main" hx-swap="outerMorph" {
-                        @for b in &d.blocks { (block(b, &d.you)) }
+                        @for b in d.blocks.iter().filter(|b| !docked(d, b)) { (block(b, &d.you)) }
                     }
                 } @else {
                     main id="main" data-role=(role::PAGE) data-path=[d.path] {
-                        @for b in &d.blocks { (block(b, &d.you)) }
+                        @for b in d.blocks.iter().filter(|b| !docked(d, b)) { (block(b, &d.you)) }
                     }
                 }
                 div.dock {
+                    // 숫자 넣는 칸은 다시 읽기(폴링)가 지우지 않게 본문 밖에 둔다
+                    @for b in d.blocks.iter().filter(|b| docked(d, b)) { (block(b, &d.you)) }
                     @if let Some(t) = &d.toast { (toast(t, &d.you)) }
-                    (capture_bar(d))
+                    (capture_bar(d, web.seats.on()))
                 }
             }
         }

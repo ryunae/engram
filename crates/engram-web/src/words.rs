@@ -36,6 +36,19 @@ pub const EMPTY_WAITING: &str = "기다리는 것이 없습니다";
 pub const EMPTY_TODAY: &str = "오늘 남은 할 일이 없습니다";
 pub const EMPTY_AHEAD: &str = "다가오는 일정이 없습니다";
 pub const FIND_TITLE: &str = "찾기";
+pub const SEAT_TITLE: &str = "기기 승인";
+pub const SEAT_LINK: &str = "이 기기 승인 받기";
+pub const SEAT_START: &str =
+    "이 기기는 보기만입니다. 사람 기기(폰, 아이패드, 맥북)의 새 화면에서 승인하면 30일 동안 이 기기에서도 고칠 수 있습니다.";
+pub const SEAT_ASK: &str = "승인 요청";
+pub const SEAT_WAITING: &str = "사람 기기의 새 화면에서 이 숫자를 넣어 주세요. 5분 안에 넣어야 합니다.";
+pub const SEAT_APPROVED: &str = "승인됐습니다. 승인 확인을 눌러 주세요.";
+pub const SEAT_AGAIN: &str = "아직 승인되지 않았습니다. 사람 기기에서 숫자를 넣은 뒤 다시 눌러 주세요.";
+pub const SEAT_FINISH: &str = "승인 확인";
+pub const SEAT_APPROVE_NOTE: &str =
+    "다른 기기가 승인을 기다립니다. 그 화면에 보이는 숫자 여섯 자리를 넣어 주세요. 내가 요청한 것이 아니면 넣지 마세요.";
+pub const SEAT_APPROVE: &str = "승인";
+pub const SEAT_CODE_LABEL: &str = "승인 숫자 여섯 자리";
 pub const SEC_FOUND: &str = "찾은 것";
 pub const EMPTY_FOUND: &str = "찾은 것이 없습니다";
 pub const EMPTY_FIND_ASK: &str = "입력 칸에 ?와 함께 찾을 낱말을 적어 주세요";
@@ -129,6 +142,11 @@ pub fn reason(code: &str) -> &'static str {
         "bad_form" => "보낸 칸이 틀렸습니다.",
         "empty_text" => "적을 글이 없습니다.",
         "too_long" => "글이 너무 깁니다. 긴 글은 노트로 적어 주세요.",
+        "seat_off" => "기기 승인이 꺼져 있습니다. 설정 [web] seat_key 를 넣으면 켜집니다.",
+        "bot_no_seat" => "봇은 토큰으로 씁니다. 기기 승인은 사람 화면만 받습니다.",
+        "seat_already" => "이 기기는 이미 고칠 수 있습니다.",
+        "seat_approve_device" => "승인은 등록된 사람 기기에서만 합니다.",
+        "pair_unknown" => "맞는 승인 요청이 없습니다. 숫자를 다시 보거나 그 기기에서 새로 요청해 주세요.",
         "meal_needs_slot" => "식단은 끼니를 함께 적어 주세요. 예: 식단 점심 비빔밥",
         "meal_slot_unknown" => "식단 틀에 없는 끼니입니다. 아침, 점심, 저녁 가운데 하나로 적어 주세요.",
         "meal_same" => "그 끼니에 이미 같은 것이 적혀 있습니다.",
@@ -156,6 +174,8 @@ pub fn reason(code: &str) -> &'static str {
 pub fn did(code: &str, title: &str) -> String {
     let t = if title.is_empty() { String::new() } else { format!("'{}' ", clip(title, 40)) };
     match code {
+        "seated" => "이 기기에서 30일 동안 고칠 수 있습니다.".to_owned(),
+        "paired" => "승인했습니다. 그 기기에서 승인 확인을 눌러 주세요.".to_owned(),
         "added" => format!("할 일 {t}넣었습니다."),
         "added_event" => format!("일정 {t}넣었습니다."),
         "remembered" => format!("기억 {t}남겼습니다."),
@@ -166,6 +186,11 @@ pub fn did(code: &str, title: &str) -> String {
         "reverted" => format!("{t}되돌렸습니다."),
         _ => String::new(),
     }
+}
+
+/// 승인 숫자 `123456` -> `123 456`.
+pub fn seat_code(code: &str) -> String {
+    if code.len() == 6 { format!("{} {}", &code[..3], &code[3..]) } else { code.to_owned() }
 }
 
 pub fn waiting_pill(n: usize) -> String {

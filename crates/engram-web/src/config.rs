@@ -50,6 +50,8 @@ pub struct Config {
     /// `[web] human_devices`. 사람 기기의 Tailscale StableID. serve 문으로 온 기기가 여기 있으면 사람으로 보고 쓰기를 연다.
     /// 봇이 도는 맥(이 맥)은 넣지 않는다. 비면 아무 기기도 쓰지 못한다.
     pub human_devices: Vec<String>,
+    /// `[web] seat_key`. 맥미니 화면 승인(자리 쿠키)의 서명 열쇠 파일. 비면 승인을 끈다. 토큰 폴더에 두지 않는다.
+    pub seat_key: Option<String>,
     /// `[web] tailscale_bin`, 없으면 `[status] tailscale_bin`, 그것도 없으면 `tailscale`. 기기를 물을 때(`tailscale whois`) 쓴다.
     pub tailscale_bin: String,
 }
@@ -177,7 +179,28 @@ impl Config {
                 .unwrap_or("tailscale")
                 .to_owned(),
         };
-        Ok(Config { api_url, port, serve_port, allowed, owner, token_dir, tz, tz_name, old_url, bots, human_devices, tailscale_bin })
+        let seat_key = text(web, "seat_key")?.filter(|s| !s.is_empty()).map(str::to_owned);
+        if let (Some(k), Some(t)) = (&seat_key, &token_dir)
+            && std::path::Path::new(k).parent() == Some(std::path::Path::new(t.trim_end_matches('/')))
+        {
+            // API 가 토큰 폴더의 파일을 토큰으로 읽을 수 있다. 서명 열쇠가 토큰으로 쓰이지 않게 막는다
+            return Err("web.seat_key 는 token_dir 밖에 두어야 함".into());
+        }
+        Ok(Config {
+            api_url,
+            port,
+            serve_port,
+            allowed,
+            owner,
+            token_dir,
+            tz,
+            tz_name,
+            old_url,
+            bots,
+            human_devices,
+            tailscale_bin,
+            seat_key,
+        })
     }
 
     /// 이름표가 사람인가. 주인 이름표가 없으면 아무도 사람이 아니다(모두 봇으로 그린다).
@@ -221,6 +244,10 @@ mod tests {
     fn human_devices_and_tailscale_bin() {
         let c = cfg("[status]\ntailscale_bin = \"/opt/ts\"\n[web]\nhuman_devices = [\"nA\", \"nB\"]").unwrap();
         assert_eq!((c.human_devices.as_slice(), c.tailscale_bin.as_str()), (["nA".to_owned(), "nB".to_owned()].as_slice(), "/opt/ts"));
+        assert_eq!(c.seat_key, None);
+        let c = cfg("[web]\nseat_key = \"/srv/state/web-seat.key\"").unwrap();
+        assert_eq!(c.seat_key.as_deref(), Some("/srv/state/web-seat.key"));
+        assert!(cfg("token_dir = \"/srv/tokens\"\n[web]\nseat_key = \"/srv/tokens/web-seat.key\"").is_err(), "토큰 폴더 안은 안 된다");
         let c = cfg("[status]\ntailscale_bin = \"/opt/ts\"\n[web]\ntailscale_bin = \"/opt/web-ts\"").unwrap();
         assert_eq!(c.tailscale_bin, "/opt/web-ts");
         assert!(cfg("[web]\nhuman_devices = [\"\"]").is_err());

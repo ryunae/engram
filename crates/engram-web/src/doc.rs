@@ -254,12 +254,26 @@ pub struct Notice {
     pub link: Option<(String, String)>,
 }
 
+/// 기기 승인 칸(`seat`). 승인받을 화면과 승인하는 사람 기기 화면이 같은 부품을 쓴다.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SeatBox {
+    /// 승인을 요청할 수 있다(보기만인 사람 화면).
+    Start,
+    /// 요청했다. 사람 기기에 넣을 숫자. `again` 은 확인을 눌렀는데 아직인 것.
+    Waiting { code: String, approved: bool, again: bool },
+    /// 사람 기기 화면: 기다리는 요청이 있다. 숫자를 넣어 승인한다.
+    Approve { waiting: usize },
+    /// 쓸 수 없다(까닭 코드).
+    Off { why: &'static str },
+}
+
 #[derive(Clone, Debug)]
 pub enum Block {
     Notice(Notice),
     NowBar(NowBar),
     Score(Score),
     Section(Section),
+    Seat(SeatBox),
 }
 
 /// 위 막대의 탭.
@@ -404,6 +418,7 @@ fn row_json(r: &Row) -> Value {
 
 fn block_json(b: &Block) -> Value {
     match b {
+        Block::Seat(b) => seat_json(b),
         Block::Notice(n) => Value::dict([
             ("role", Value::str(role::NOTICE)),
             ("level", Value::str(if n.level == Level::Warn { "warn" } else { "info" })),
@@ -453,6 +468,44 @@ fn block_json(b: &Block) -> Value {
             ("more", Value::int(s.more as i128)),
             ("empty", Value::str(s.empty)),
         ]),
+    }
+}
+
+fn seat_json(b: &SeatBox) -> Value {
+    let (state, code, why, form) = match b {
+        SeatBox::Start => ("start", None, None, Some(crate::seat::PATH)),
+        SeatBox::Waiting { code, approved, .. } => {
+            (if *approved { "approved" } else { "waiting" }, Some(code.as_str()), None, Some("/pair/finish"))
+        }
+        SeatBox::Approve { .. } => ("approve", None, None, Some("/pair/approve")),
+        SeatBox::Off { why } => ("off", None, Some(*why), None),
+    };
+    Value::dict([
+        ("role", Value::str(role::SEAT)),
+        ("state", Value::str(state)),
+        ("code", opt(code)),
+        ("error", opt(why)),
+        ("post", opt(form)),
+        ("waiting", Value::int(if let SeatBox::Approve { waiting } = b { *waiting as i128 } else { 0 })),
+    ])
+}
+
+fn seat_md(b: &SeatBox) -> String {
+    match b {
+        SeatBox::Start => {
+            format!("## {}\n\n{}\n\n- {}: `POST {}`\n\n", words::SEAT_TITLE, words::SEAT_START, words::SEAT_ASK, crate::seat::PATH)
+        }
+        SeatBox::Waiting { code, approved, .. } => format!(
+            "## {}\n\n{}\n\n**{}**\n\n- {}: `POST /pair/finish`\n\n",
+            words::SEAT_TITLE,
+            if *approved { words::SEAT_APPROVED } else { words::SEAT_WAITING },
+            words::seat_code(code),
+            words::SEAT_FINISH
+        ),
+        SeatBox::Approve { waiting } => {
+            format!("> {} ({waiting})\n\n- {}: `POST /pair/approve` code=\n\n", words::SEAT_APPROVE_NOTE, words::SEAT_APPROVE)
+        }
+        SeatBox::Off { why } => format!("> {} ({why})\n\n", words::reason(why)),
     }
 }
 
@@ -530,6 +583,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
     for b in &d.blocks {
         match b {
             Block::Notice(n) => out.push_str(&format!("> {} ({})\n\n", md_inline(&n.text), n.code)),
+            Block::Seat(b) => out.push_str(&seat_md(b)),
             Block::NowBar(n) => {
                 out.push_str(&format!("## {} {} | {} | {}\n\n", words::NOW_LABEL, n.time, n.date, tz));
                 out.push_str(&format!("{}\n\n", words::waiting_pill(n.waiting)));

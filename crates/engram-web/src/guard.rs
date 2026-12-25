@@ -221,6 +221,17 @@ pub async fn check(State(gate): State<Gate>, mut req: Request, next: Next) -> Re
                 },
                 other => other,
             };
+            // 사람 기기에서 승인받은 자리(맥미니 화면). 토큰 없는 보기만 부름에만 본다
+            let who = match who {
+                Caller::Local | Caller::Device { .. }
+                    if crate::seat::cookie(req.headers(), crate::seat::SEAT_COOKIE)
+                        .is_some_and(|c| gate.web.seats.verify(c, gate.door, gate.web.clock.now().as_second())) =>
+                {
+                    let at = if gate.door == Door::Local { "local" } else { "served" };
+                    Caller::Human { device: format!("{}{at}", crate::seat::SEAT_DEVICE) }
+                }
+                other => other,
+            };
             req.extensions_mut().insert(who);
             req.extensions_mut().insert(gate.door);
             next.run(req).await

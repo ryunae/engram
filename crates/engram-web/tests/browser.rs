@@ -11,6 +11,8 @@ use engram_testkit::browser::{Answer, Asserts, Browser, Page, Req, View};
 use engram_testkit::fake::Reply;
 use engram_testkit::http::request;
 use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// 브라우저 요청을 화면 서버로 넘긴다. 다른 곳으로 가는 요청은 끊는다. `served` 면 serve 문에 앞문(tailscale serve) 머리글을 붙여
 /// 사람 기기에서 연 것처럼 보낸다(Origin 도 그 문의 것으로).
@@ -21,7 +23,9 @@ fn forward(open: u16, to: u16, served: bool, r: &Req) -> Answer {
     let mut pass: Vec<(&str, &str)> = r
         .headers
         .iter()
-        .filter(|(k, _)| ["accept", "origin", "if-none-match", "hx-request", "content-type"].contains(&k.to_ascii_lowercase().as_str()))
+        .filter(|(k, _)| {
+            ["accept", "origin", "if-none-match", "hx-request", "content-type", "cookie"].contains(&k.to_ascii_lowercase().as_str())
+        })
         .filter(|(k, _)| !(served && k.eq_ignore_ascii_case("origin")))
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
@@ -41,6 +45,31 @@ fn forward(open: u16, to: u16, served: bool, r: &Req) -> Answer {
         .filter(|(k, _)| !["content-length", "connection", "transfer-encoding"].contains(&k.to_ascii_lowercase().as_str()))
         .collect();
     Answer::Reply(Reply { status: got.status, headers, body: got.body })
+}
+
+/// 쿠키를 쓰는 탭의 처리기. 가로챈 요청에는 브라우저 쿠키가 실리지 않고 채운 답의 `Set-Cookie` 도 저장되지 않아서,
+/// 탭마다 쿠키 통을 들고 브라우저 대신 싣고 받는다.
+fn forward_jar(open: u16, to: u16, served: bool, jar: Rc<RefCell<Vec<(String, String)>>>) -> impl FnMut(&Req) -> Answer {
+    move |r: &Req| {
+        let mut r = r.clone();
+        let sent = jar.borrow().iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ");
+        if !sent.is_empty() {
+            r.headers.push(("Cookie".to_owned(), sent));
+        }
+        let got = forward(open, to, served, &r);
+        if let Answer::Reply(reply) = &got {
+            for (_, v) in reply.headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie")) {
+                let pair = v.split(';').next().unwrap_or_default();
+                let (k, val) = pair.split_once('=').unwrap_or((pair, ""));
+                let mut j = jar.borrow_mut();
+                j.retain(|(n, _)| n != k);
+                if !v.contains("Max-Age=0") {
+                    j.push((k.to_owned(), val.to_owned()));
+                }
+            }
+        }
+        got
+    }
 }
 
 const VIEWS: [(u32, u32, &str); 4] = [(360, 780, "phone"), (768, 1024, "pad"), (1180, 820, "pad"), (1440, 900, "desk")];
@@ -257,4 +286,92 @@ fn meal_and_find_on_every_width() {
         }
         a.check(&mut c, &what);
     }
+}
+
+/// 기기 승인: 이 맥 안 문(보기만)에서 승인을 요청하면 숫자가 크게 보이고, 사람 기기의 지금 화면 아래 칸에 숫자 넣는 칸이 뜬다.
+/// 숫자를 넣으면 요청한 화면이 승인 확인으로 사람이 된다. 네 폭에서 넘치지 않는다.
+/// 브라우저는 하나만 띄울 수 있어 맥미니 탭은 요청 쿠키를 들고 닫았다가 같은 쿠키로 다시 연다.
+#[test]
+fn seat_flow_fits_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let local = format!("http://127.0.0.1:{}", s.local);
+
+    let mini_jar = Rc::new(RefCell::new(Vec::new()));
+    let code = {
+        let mut mini = b.page(View::new(1440, 900), forward_jar(open, open, false, mini_jar.clone()));
+        mini.goto(&format!("{local}/now"));
+        mini.wait_for("document.readyState === 'complete'");
+        mini.click("[data-role=capture] a[href='/pair']");
+        mini.wait_for("location.pathname === '/pair' && !!document.querySelector('[data-role=seat][data-state=start]')");
+        if let Some(d) = &shots {
+            std::fs::create_dir_all(d).unwrap();
+            shoot(&mut mini, d, "pair-1440-start", 1440, 900, false);
+        }
+        mini.click("[data-role=seat] button[type=submit]");
+        mini.wait_for("!!document.querySelector('[data-role=seat][data-state=waiting]')");
+        let code: String = mini.text("[data-role=seat] .code-big").chars().filter(char::is_ascii_digit).collect();
+        let mut a = Asserts::default();
+        a.eq(code.len(), 6, "숫자 여섯 자리");
+        let over = mini.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+        a.ok(over <= 0.0, format!("pair 가로로 {over}px 넘침"));
+        let small = mini.eval(SMALL_TARGETS);
+        a.ok(small.as_array().is_some_and(Vec::is_empty), format!("pair 44 보다 작은 누르는 것 {small}"));
+        if let Some(d) = &shots {
+            shoot(&mut mini, d, "pair-1440-waiting", 1440, 900, false);
+        }
+        a.ok(mini.eval("document.cookie").as_str() == Some(""), "요청 쿠키는 스크립트가 못 읽는다");
+        a.check(&mut c, "seat request");
+        code
+    };
+
+    // 승인하면 기다리는 요청이 없어지니 넓은 폭부터 보고 폰(360)에서 승인한다
+    for (w, h, kind) in VIEWS.into_iter().rev() {
+        let mut view = View::new(w, h);
+        if kind == "phone" {
+            view = view.phone();
+        } else if kind == "pad" {
+            view.touch = true;
+        }
+        let mut p = b.page(view, forward_jar(open, to, true, Rc::new(RefCell::new(Vec::new()))));
+        p.goto(&format!("{local}/now"));
+        p.wait_for("document.readyState === 'complete'");
+        let what = format!("approve {w}");
+        let mut a = Asserts::default();
+        a.eq(p.count(".dock [data-role=seat][data-state=approve] input[name=code]"), 1, format!("{what} 아래 칸에 숫자 넣는 칸"));
+        let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+        a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+        let small = p.eval(SMALL_TARGETS);
+        a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+        let seat = p.rect(".dock [data-role=seat] input[name=code]");
+        let cap = p.rect("[data-role=capture] input[name=text]");
+        a.ok((seat.h - cap.h).abs() < 0.5, format!("{what} 숫자 칸과 입력 칸은 같은 높이 {seat:?} {cap:?}"));
+        if let Some(d) = &shots {
+            shoot(&mut p, d, &format!("approve-{w}"), w, h, false);
+        }
+        if w == 360 {
+            p.fill(".dock [data-role=seat] input[name=code]", &code);
+            p.click(".dock [data-role=seat] button[type=submit]");
+            p.wait_for("!!document.querySelector('[data-role=toast][data-code=paired]')");
+        }
+        let errors = p.errors(&[]);
+        a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+        a.check(&mut c, &what);
+    }
+
+    let mut mini = b.page(View::new(1440, 900), forward_jar(open, open, false, mini_jar.clone()));
+    mini.goto(&format!("{local}/pair"));
+    mini.wait_for("!!document.querySelector('[data-role=seat][data-state=approved]')");
+    let mut a = Asserts::default();
+    mini.click("[data-role=seat] button[type=submit]");
+    mini.wait_for("!!document.querySelector('[data-role=toast][data-code=seated]')");
+    a.eq(mini.count("[data-role=capture] input[name=text]"), 1, "승인받은 맥미니 화면에 입력 칸");
+    a.ok(mini.count("[data-action=task_done]") >= 3, "승인받은 맥미니 화면에 끝내기 단추");
+    let names: Vec<String> = mini_jar.borrow().iter().map(|(k, _)| k.clone()).collect();
+    a.eq(names, vec!["engram_seat".to_owned()], "요청 쿠키는 지우고 자리 쿠키만");
+    a.check(&mut c, "seat finished");
 }
