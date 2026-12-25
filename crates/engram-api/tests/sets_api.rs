@@ -171,6 +171,10 @@ fn reverting_a_set_restores_links_and_skips_mentions() {
     assert_eq!(db.scalar("select count(*) from core.change_sets").unwrap(), "1");
     assert_eq!(db.scalar(&format!("select count(*) from core.link_events where set_id = {set}")).unwrap(), "1");
     assert_eq!(db.scalar("select count(*) from core.link_events where kind = 'mention' and set_id is not null").unwrap(), "0");
+    // 묶음 화면은 연결 종류를 사람 말로 보인다
+    let (st, got) = api.call("GET", &format!("/set?id={set}"), None, &[("Authorization", &owner)]);
+    assert_eq!(st, 200);
+    assert_eq!((got["links"][0]["kind"].as_str(), got["links"][0]["label"].as_str()), (Some("related"), Some("관련")), "{got}");
     let (st, out) = call(&owner, "/sets/revert", json!({"id": set.parse::<i64>().unwrap()}));
     assert_eq!((st, out["links"].as_i64(), out["items"].as_i64()), (200, Some(1), Some(1)), "{out}");
     assert_eq!((links("related"), links("mention")), ("0".to_owned(), "0".to_owned()));
