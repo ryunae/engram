@@ -203,6 +203,38 @@ def blocks_md(blocks, name=lambda p: None, page_url=""):
     return out
 
 
+LONG = 8000  # 엔그램 API 의 한 쪽(ITEM_PAGE_CHARS). 이보다 긴 본문이 반 넘게 줄면 노션에서 와도 넣지 않는다
+
+
+def merge_lines(base, mine, theirs):
+    """base → theirs 에서 바뀐 줄을 mine 에 옮긴다. 바뀐 줄이 모두 base 와 mine 에 똑같이 있을 때만. 못 하면 None."""
+    b, m, t = base.split("\n"), mine.split("\n"), theirs.split("\n")
+    at = {}  # base 줄 → 같은 mine 줄
+    for tag, i1, i2, j1, _ in difflib.SequenceMatcher(None, b, m, autojunk=False).get_opcodes():
+        if tag == "equal":
+            at.update(zip(range(i1, i2), range(j1, j1 + i2 - i1)))
+    out, last = [], 0
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, b, t, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        if i2 > i1:  # 고치거나 지운 줄: mine 에서도 이어진 같은 줄이어야 한다
+            got = [at.get(k) for k in range(i1, i2)]
+            if None in got or got != list(range(got[0], got[0] + len(got))):
+                return None
+            s, e = got[0], got[-1] + 1
+        elif i1 < len(b) and i1 in at:  # 더한 줄: 뒤 줄 앞에
+            s = e = at[i1]
+        elif i1 == len(b) or i1 - 1 in at:  # 끝이거나 앞 줄 뒤에
+            s = e = len(m) if i1 == len(b) else at[i1 - 1] + 1
+        else:
+            return None
+        if s < last:
+            return None
+        out += m[last:s] + t[j1:j2]
+        last = e
+    return "\n".join(out + m[last:])
+
+
 # ───────── 견줄 값 ─────────
 
 def bare(blocks):
@@ -647,6 +679,15 @@ class Sync:
                     pages[sp["key"]] = going[num]
                 elif num in going and (found := self.half_made(sp["db"], it["title"], going[num]["at"])):
                     pages[sp["key"]] = going[num] = {"id": found, "p": "", "b": "?", "t": "wait"}
+                elif found := self.half_made(sp["db"], it["title"], self.since):
+                    # 상태 파일을 잃으면 예전에 보낸 글도 새 글로 보인다. 같은 제목의 짝 없는 페이지가 있으면 만들지 않고 짝만 잇는다.
+                    # 노션에서 온 글은 source_key 로 짝이 있으니, since 뒤에 생긴 짝 없는 페이지는 이 도구가 만든 것이다.
+                    # 본문과 칸은 쓰지 않는다. 다음 실행이 처음 견주는 글로 보고 다른 칸은 노션 값을 따른다.
+                    self.item_of[pid(found)], self.page_of[it["id"]] = it["id"], pid(found)
+                    self.state["pages"][pid(found)] = {"id": it["id"], "v": None, "base": {}}
+                    self.note("노션에 이미 있던 글(짝만 이음)", page)
+                    save()
+                    continue
                 else:
                     going[num] = {"at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:00.000Z")}
                     save()
@@ -682,9 +723,7 @@ class Sync:
             to = self.project(v, page) if v else None
             return {"project_id": to} if to or not v else None
         if f == "body":
-            had = bool(re.match(r"#[ \t]", it["body"]))
-            title = n["title"] or it["title"]
-            return {"body": self.body(page, blocks, it["kind"], it["type"], title, had)}
+            return self.merge_body(n, page, it, blocks)
         if f == "when":
             if not v:  # 일정은 날이 꼭 있어야 한다
                 self.note("날짜를 지운 일정(그대로 둠)", page)
@@ -692,6 +731,24 @@ class Sync:
             local = when(raw(page, "날짜"), it["tz"] or self.tz)
             return dict(zip(("day", "starts_at", "end_day", "ends_at"), local))
         return {f: v}
+
+    def merge_body(self, n, page, it, blocks):
+        """노션에서 고친 줄만 엔그램 본문에 옮긴다. 넣을 수 없으면 None.
+        엔그램 본문을 노션 모양으로 바꿨다 되돌린 글(지금 노션이 보여 줄 글)을 바탕으로, 노션 글과 견줘 바뀐 줄을 찾는다.
+        노션이 못 담는 모양([[이름|별칭]], 깊은 목록, 번호, 빈 줄 등)은 바탕과 엔그램이 다른 줄로 남고, 노션에서 고치지 않았으면 그대로 둔다.
+        노션 고침이 그런 줄에 걸리면 본문을 통째로 바꾸지 않고 알린다."""
+        had = bool(re.match(r"#[ \t]", it["body"]))
+        title = n["title"] or it["title"]
+        theirs = self.body(page, blocks, it["kind"], it["type"], title, had)
+        base = blocks_md(nm.md_blocks(nm.drop_title(it["body"], it["title"]), self.resolve), self.name, page["url"])
+        if it["kind"] == "note" and not it["type"] and (had or re.match(r"#[ \t]", base)):
+            base = f"# {it['title']}\n\n{base}".rstrip()
+        out = theirs if base == it["body"] else merge_lines(base, it["body"], theirs)
+        if out is None:
+            return self.note("노션 고침이 엔그램에만 있는 모양에 걸린 본문(못 넣음)", page)
+        if len(it["body"]) >= LONG and len(out) < len(it["body"]) // 2:
+            return self.note("긴 본문이 반 넘게 줄어드는 고침(못 넣음)", page, f"{len(it['body'])}자 → {len(out)}자")
+        return {"body": out}
 
     def add_areas(self, num, page):
         """노션 노트의 영역 가운데 엔그램 노트에 없는 것을 잇는다. 프로젝트를 거쳐 이미 걸린 영역은 뺀다."""

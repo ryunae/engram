@@ -269,6 +269,34 @@ class Update(unittest.TestCase):
         p = self.go({**it, "title": "새 제목"}, pg, p.state["pages"]["n1"]["base"], blocks=blocks, push=True)
         self.assertEqual(p.api.sent, [])
 
+    def test_notion_edit_keeps_what_notion_cannot_hold(self):
+        # 노션이 못 담는 모양: 별칭 링크, 다섯 단계 목록, 각주 번호. 노션에서는 다른 문단 하나만 고쳤다
+        body = "# 글\n\n[[다른 글|별칭]] 을 본다.\n\n- a\n    - b\n        - c\n            - d\n\n2. 둘째\n\n고칠 문단"
+        it = item(1, "note", "글", body)
+        notion = nm.md_blocks(nm.drop_title(body, "글"))[:-1] + [para("노션에서 고친 문단")]
+        p = self.go(it, page("n1", "글"), self.base(body=[ns.body_words(body, "글")] * 2), blocks=notion)
+        self.assertEqual(p.eng.calls[0][2]["changes"], {"body": body.replace("고칠 문단", "노션에서 고친 문단")})
+
+    def test_notion_edit_on_a_line_notion_cannot_hold_is_not_written(self):
+        body = "# 글\n\n- a\n    - b\n        - c\n            - d\n\n다른 문단"
+        it = item(1, "note", "글", body)
+        notion = nm.md_blocks("- a\n    - b\n        - c\n        - d 고침\n\n다른 문단")
+        p = self.go(it, page("n1", "글"), self.base(body=[ns.body_words(body, "글")] * 2), blocks=notion)
+        self.assertEqual((p.eng.calls, p.count["노션 고침이 엔그램에만 있는 모양에 걸린 본문(못 넣음)"]), ([], 1))
+        self.assertEqual(p.state["pages"]["n1"]["base"]["body"], [ns.body_words(body, "글")] * 2)  # 다음에 다시 견준다
+
+    def test_long_body_is_not_cut_in_half_from_notion(self):
+        body = "# 글\n\n" + "\n\n".join(f"문단 {i} " + "가" * 100 for i in range(100))
+        it = item(1, "note", "글", body)
+        p = self.go(it, page("n1", "글"), self.base(body=[ns.body_words(body, "글")] * 2), blocks=[para("문단 0")])
+        self.assertEqual((p.eng.calls, p.count["긴 본문이 반 넘게 줄어드는 고침(못 넣음)"]), ([], 1))
+
+    def test_merge_lines(self):
+        self.assertEqual(ns.merge_lines("a\nb\nc", "a\nB!\nb\nc", "a\nb\nc\nd"), "a\nB!\nb\nc\nd")  # 엔그램에만 있는 줄은 남는다
+        self.assertEqual(ns.merge_lines("a\nb", "a\nb", "x\na\nb"), "x\na\nb")
+        self.assertIsNone(ns.merge_lines("a\nb\nc", "a\nB\nc", "a\nb2\nc"))  # 엔그램만 다른 줄을 노션도 고쳤다
+        self.assertEqual(ns.merge_lines("a\nb\nc", "a\nb\nc\nz", "a\nc"), "a\nc\nz")
+
     def test_deleted_in_engram_is_skipped(self):
         self.assertEqual(self.go(item(1, status="cancelled"), page("n1", "새 제목")).eng.calls, [])
 
@@ -358,6 +386,8 @@ class SendNew(unittest.TestCase):
                 return {"id": "n-1"}
             if path == "/v1/pages/n-1" and method == "GET":
                 return page("n-1", "새 일")
+            if path.split("?")[0].endswith("/query"):
+                return {"results": [], "has_more": False}
             return {"templates": []} if path.endswith("/templates") else real(method, path, body)
         p.api.call = call
         p.send_new(new, self.full([it, old, mine]), lambda: None)
@@ -383,6 +413,41 @@ class SendNew(unittest.TestCase):
         self.assertNotIn(("POST", "/v1/pages"), seen)
         self.assertEqual(p.state["pages"]["n1"]["id"], 1)
 
+
+    def test_lost_state_pairs_the_page_instead_of_making_another(self):
+        it = item(1, title="새 일", by="user", at="2026-12-25T10:00:00+09:00")
+        p = pull([it], push=True)  # 상태 파일을 잃어 짝도, 만들던 기록도 없다
+        p.m["dbs"] = {db: {"id": db, "ds": f"ds-{db}"} for db in nm.DBS}
+        seen, asked = [], []
+
+        def call(method, path, body=None):
+            seen.append((method, path.split("?")[0]))
+            if path.split("?")[0].endswith("/query"):
+                asked.append(body["filter"])
+                return {"results": [page("n-1", "새 일")], "has_more": False}
+            return {"templates": []} if path.endswith("/templates") else {"results": [], "has_more": False}
+        p.api.call = call
+        p.send_new(p.fresh("notion-sync", []), self.full([it]), lambda: None)
+        self.assertEqual([x for x in seen if x[0] != "GET" and not x[1].endswith("/query")], [])  # 노션에 아무것도 쓰지 않는다
+        self.assertEqual(asked[0]["and"][1]["created_time"], {"on_or_after": SINCE})
+        self.assertEqual((p.state["pages"]["n1"], p.count["노션에 이미 있던 글(짝만 이음)"]), ({"id": 1, "v": None, "base": {}}, 1))
+        self.assertEqual(p.fresh("notion-sync", []), [])
+
+    def test_two_pages_with_the_same_title_are_not_guessed(self):
+        it = item(1, title="새 일", by="user", at="2026-12-25T10:00:00+09:00")
+        p = pull([it], push=True)
+        p.m["dbs"] = {db: {"id": db, "ds": f"ds-{db}"} for db in nm.DBS}
+        seen = []
+
+        def call(method, path, body=None):
+            seen.append((method, path.split("?")[0]))
+            if path.split("?")[0].endswith("/query"):
+                return {"results": [page("n-1", "새 일"), page("n-2", "새 일")], "has_more": False}
+            return {"templates": []} if path.endswith("/templates") else {"results": [], "has_more": False}
+        p.api.call = call
+        p.send_new([it], self.full([it]), lambda: None)
+        self.assertNotIn(("POST", "/v1/pages"), seen)
+        self.assertEqual((p.state["pages"], p.count["실패(다음에 다시)"]), ({}, 1))
 
 class Main(unittest.TestCase):
     """설정 읽기부터 상태 적기까지 한 번에. 노션과 엔그램만 가짜다."""
