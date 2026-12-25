@@ -82,3 +82,15 @@ hide_retro_titles = false
 # "claude-opus-5-5" = [4, 20]
 
 # 모듈은 자기 섹션과 키를 이 파일에 더할 수 있다. 코어는 읽지 않는다.
+
+# 새 화면(engram-web, 재설계 5b). 옛 화면과 따로 돌고 다른 주소에 뜬다. API 만 부르고 DB 에는 붙지 않는다.
+# 주인 토큰은 위 token_dir 의 owner_actor 파일, serve 문이 받는 Host 는 engram_allowed_hosts 를 같이 쓴다.
+[web]
+url = "http://127.0.0.1:8772"      # 127.0.0.1 만. 이 맥 안의 문(토큰 없이 오면 주인)
+# serve_port = 8773                 # `tailscale serve`(HTTPS) 뒤의 127.0.0.1 문. 그 문의 기기는 지금은 보기만이다. 비우면(주석) 끈다
+time_zone = ""                     # 화면의 날짜와 시각. 비우면 이 기계의 시간대(예: "Asia/Seoul")
+old_url = ""                       # 아직 옮기지 않은 화면을 여는 옛 화면 주소(예: tailnet 의 https://<맥 이름>:8769). 비우면 잇지 않는다
+# 봇의 이름과 배지(tidy, code, grok, ledger, letter). 없으면 이름표 그대로, 코딩 도구는 code, 그 밖은 첫 글자 배지
+# [web.bots."mybot"]
+# name = "정리 봇"
+# badge = "tidy"

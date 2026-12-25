@@ -1,0 +1,479 @@
+//! 화면 한 장의 내용. 화면(`views`)은 이것만 만들고, HTML(`parts`)·.md·.json 은 같은 내용을 셋으로 그린다.
+//! 그래서 세 형식의 id·종류·동작이 늘 같다(시험 `formats_agree`).
+
+use engram_core::json::{Value, dumps_indent};
+
+use crate::actions::{Action, BotLimit, Who as ActWho};
+use crate::config::Badge;
+use crate::role;
+use crate::words;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Who {
+    Me,
+    Bot { actor: String, name: String, badge: Badge },
+}
+
+impl Who {
+    pub fn name(&self) -> &str {
+        match self {
+            Who::Me => words::ME,
+            Who::Bot { name, .. } => name,
+        }
+    }
+
+    fn json(&self) -> Value {
+        match self {
+            Who::Me => Value::dict([("kind", Value::str("me"))]),
+            Who::Bot { actor, name, .. } => {
+                Value::dict([("kind", Value::str("bot")), ("actor", Value::str(actor)), ("name", Value::str(name))])
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Task,
+    TaskDone,
+    Note,
+    Log,
+    Event,
+    Proposal,
+    Changes,
+}
+
+impl Kind {
+    pub fn code(self) -> &'static str {
+        match self {
+            Kind::Task => "task",
+            Kind::TaskDone => "task_done",
+            Kind::Note => "note",
+            Kind::Log => "log",
+            Kind::Event => "event",
+            Kind::Proposal => "proposal",
+            Kind::Changes => "changes",
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Task => words::KIND_TASK,
+            Kind::TaskDone => words::KIND_TASK_DONE,
+            Kind::Note => words::KIND_NOTE,
+            Kind::Log => words::KIND_LOG,
+            Kind::Event => words::KIND_EVENT,
+            Kind::Proposal => words::KIND_PROPOSAL,
+            Kind::Changes => words::KIND_CHANGES,
+        }
+    }
+}
+
+/// 줄 하나에 붙은 동작. 경로는 동작 표(`actions`)에서 채운 것이다.
+#[derive(Clone, Debug)]
+pub struct Act {
+    pub action: &'static Action,
+    pub path: String,
+    /// 주 단추(검은 채움). 줄마다 하나.
+    pub primary: bool,
+}
+
+impl Act {
+    pub fn new(action: &'static Action, values: &[&str], primary: bool) -> Option<Act> {
+        Some(Act { action, path: action.path_with(values)?, primary })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub id: Option<String>,
+    pub kind: Kind,
+    pub title: String,
+    /// 앞 칸의 시각(`13:20`). 없으면 비운다.
+    pub time: Option<String>,
+    pub who: Option<Who>,
+    /// 둘째 줄에 ` | ` 로 잇는 짧은 글.
+    pub meta: Vec<String>,
+    /// 제안 본문처럼 줄 아래에 보이는 글(이미 자른 것).
+    pub body: Option<String>,
+    pub acts: Vec<Act>,
+    pub done: bool,
+    /// 지난 날짜·막힘처럼 사람이 볼 것. 색이 아니라 글자(meta)와 아이콘으로 알린다.
+    pub flagged: bool,
+}
+
+impl Row {
+    pub fn new(kind: Kind, title: impl Into<String>) -> Row {
+        Row {
+            id: None,
+            kind,
+            title: title.into(),
+            time: None,
+            who: None,
+            meta: Vec::new(),
+            body: None,
+            acts: Vec::new(),
+            done: false,
+            flagged: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Group {
+    pub label: Option<String>,
+    pub rows: Vec<Row>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    /// 줄 목록.
+    List,
+    /// 지난 것: 한 단 어두운 바탕.
+    Past,
+    /// 묻는 카드(왼쪽 강조선).
+    Ask,
+}
+
+#[derive(Clone, Debug)]
+pub struct Section {
+    pub role: &'static str,
+    pub title: &'static str,
+    pub note: Option<&'static str>,
+    pub style: Style,
+    pub groups: Vec<Group>,
+    pub empty: &'static str,
+    /// 보이지 않은 줄 수.
+    pub more: usize,
+}
+
+impl Section {
+    pub fn rows(&self) -> impl Iterator<Item = &Row> {
+        self.groups.iter().flat_map(|g| g.rows.iter())
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct NowBar {
+    /// `13:20`
+    pub time: String,
+    /// `12월 28일 월요일`
+    pub date: String,
+    /// RFC 3339
+    pub at: String,
+    pub waiting: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct Lane {
+    pub who: Who,
+    /// 하루 안의 자리(0..=1000).
+    pub marks: Vec<u16>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Score {
+    pub lanes: Vec<Lane>,
+    /// 지금의 자리(0..=1000).
+    pub now: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    Info,
+    Warn,
+}
+
+#[derive(Clone, Debug)]
+pub struct Notice {
+    pub level: Level,
+    /// 영문 까닭 코드(.json 의 error 와 같은 것).
+    pub code: &'static str,
+    pub text: String,
+    /// (글자, 주소)
+    pub link: Option<(String, String)>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Block {
+    Notice(Notice),
+    NowBar(NowBar),
+    Score(Score),
+    Section(Section),
+}
+
+/// 위 막대의 탭.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Now,
+    Stars,
+    Bots,
+}
+
+#[derive(Clone, Debug)]
+pub struct Doc {
+    /// 끝말 없는 주소(`/now`). `None` 이면 .md·.json 짝이 없는 페이지(거절, 없는 주소)다.
+    pub path: Option<&'static str>,
+    pub title: String,
+    pub tab: Option<Tab>,
+    pub blocks: Vec<Block>,
+    /// 거절·실패 페이지의 까닭 코드.
+    pub error: Option<&'static str>,
+    pub status: u16,
+    /// htmx 가 이 간격(초)마다 다시 읽는다.
+    pub poll: Option<u16>,
+}
+
+impl Doc {
+    pub fn page(path: &'static str, title: impl Into<String>, tab: Tab) -> Doc {
+        Doc { path: Some(path), title: title.into(), tab: Some(tab), blocks: Vec::new(), error: None, status: 200, poll: None }
+    }
+
+    pub fn fail(status: u16, code: &'static str, link: Option<(String, String)>) -> Doc {
+        let notice = Notice { level: Level::Warn, code, text: words::reason(code).to_owned(), link };
+        Doc {
+            path: None,
+            title: words::FAIL_TITLE.to_owned(),
+            tab: None,
+            blocks: vec![Block::Notice(notice)],
+            error: Some(code),
+            status,
+            poll: None,
+        }
+    }
+
+    pub fn sections(&self) -> impl Iterator<Item = &Section> {
+        self.blocks.iter().filter_map(|b| if let Block::Section(s) = b { Some(s) } else { None })
+    }
+
+    /// 이 페이지에 나온 동작 이름(겹치지 않게, 나온 차례).
+    pub fn used_actions(&self) -> Vec<&'static Action> {
+        let mut out: Vec<&'static Action> = Vec::new();
+        for r in self.sections().flat_map(Section::rows) {
+            for a in &r.acts {
+                if !out.iter().any(|x| x.name == a.action.name) {
+                    out.push(a.action);
+                }
+            }
+        }
+        out
+    }
+}
+
+pub fn who_words(w: ActWho) -> &'static str {
+    match w {
+        ActWho::Human => words::WHO_HUMAN,
+        ActWho::Both => words::WHO_BOTH,
+        ActWho::Bot => words::WHO_BOT,
+    }
+}
+
+pub fn limit_words(l: BotLimit) -> Option<&'static str> {
+    match l {
+        BotLimit::None => None,
+        BotLimit::NoNoteBody => Some(words::LIMIT_NO_NOTE_BODY),
+        BotLimit::SuggestOnly => Some(words::LIMIT_SUGGEST_ONLY),
+        BotLimit::OwnOnly => Some(words::LIMIT_OWN_ONLY),
+    }
+}
+
+fn opt(v: Option<&str>) -> Value {
+    v.map_or(Value::Null, Value::str)
+}
+
+pub fn action_json(a: &Action) -> Value {
+    Value::dict([
+        ("name", Value::str(a.name)),
+        ("method", Value::str(a.method.as_str())),
+        ("path", Value::str(a.path)),
+        ("label", Value::str(a.label)),
+        ("who", Value::List(a.who.names().iter().map(|n| Value::str(*n)).collect())),
+        ("bot_limit", opt(a.limit.code())),
+        ("ready", Value::Bool(a.ready)),
+    ])
+}
+
+fn row_json(r: &Row) -> Value {
+    let acts = r
+        .acts
+        .iter()
+        .map(|a| {
+            Value::dict([
+                ("name", Value::str(a.action.name)),
+                ("method", Value::str(a.action.method.as_str())),
+                ("path", Value::str(&a.path)),
+                ("who", Value::List(a.action.who.names().iter().map(|n| Value::str(*n)).collect())),
+                ("ready", Value::Bool(a.action.ready)),
+            ])
+        })
+        .collect();
+    Value::dict([
+        ("role", Value::str(role::ROW)),
+        ("id", opt(r.id.as_deref())),
+        ("kind", Value::str(r.kind.code())),
+        ("title", Value::str(&r.title)),
+        ("time", opt(r.time.as_deref())),
+        ("who", r.who.as_ref().map_or(Value::Null, Who::json)),
+        ("meta", Value::List(r.meta.iter().map(Value::str).collect())),
+        ("body", opt(r.body.as_deref())),
+        ("done", Value::Bool(r.done)),
+        ("flagged", Value::Bool(r.flagged)),
+        ("actions", Value::List(acts)),
+    ])
+}
+
+fn block_json(b: &Block) -> Value {
+    match b {
+        Block::Notice(n) => Value::dict([
+            ("role", Value::str(role::NOTICE)),
+            ("level", Value::str(if n.level == Level::Warn { "warn" } else { "info" })),
+            ("code", Value::str(n.code)),
+            ("text", Value::str(&n.text)),
+        ]),
+        Block::NowBar(n) => Value::dict([
+            ("role", Value::str(role::NOWBAR)),
+            ("at", Value::str(&n.at)),
+            ("time", Value::str(&n.time)),
+            ("date", Value::str(&n.date)),
+            ("waiting", Value::int(n.waiting as i128)),
+        ]),
+        Block::Score(s) => Value::dict([
+            ("role", Value::str(role::SCORE)),
+            ("now", Value::int(i128::from(s.now))),
+            (
+                "lanes",
+                Value::List(
+                    s.lanes
+                        .iter()
+                        .map(|l| {
+                            Value::dict([
+                                ("who", l.who.json()),
+                                ("marks", Value::List(l.marks.iter().map(|m| Value::int(i128::from(*m))).collect())),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+        ]),
+        Block::Section(s) => Value::dict([
+            ("role", Value::str(role::SECTION)),
+            ("section", Value::str(s.role)),
+            ("title", Value::str(s.title)),
+            (
+                "groups",
+                Value::List(
+                    s.groups
+                        .iter()
+                        .map(|g| {
+                            Value::dict([("label", opt(g.label.as_deref())), ("rows", Value::List(g.rows.iter().map(row_json).collect()))])
+                        })
+                        .collect(),
+                ),
+            ),
+            ("more", Value::int(s.more as i128)),
+        ]),
+    }
+}
+
+pub fn to_json(d: &Doc, tz: &str) -> String {
+    let mut pairs = vec![
+        ("role".to_owned(), Value::str(role::PAGE)),
+        ("path".to_owned(), opt(d.path)),
+        ("title".to_owned(), Value::str(&d.title)),
+        ("time_zone".to_owned(), Value::str(tz)),
+    ];
+    if let Some(e) = d.error {
+        pairs.push(("error".to_owned(), Value::str(e)));
+    }
+    pairs.push(("blocks".to_owned(), Value::List(d.blocks.iter().map(block_json).collect())));
+    if d.path.is_some() {
+        pairs.push(("actions".to_owned(), Value::List(crate::actions::ACTIONS.iter().map(action_json).collect())));
+    }
+    let mut out = dumps_indent(&Value::Dict(pairs.into_iter().collect()));
+    out.push('\n');
+    out
+}
+
+/// 마크다운 한 줄 안에 들어갈 글. 줄바꿈과 칸 구분 글자를 풀어 둔다.
+fn md_inline(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ").replace('|', "/")
+}
+
+fn row_md(out: &mut String, r: &Row) {
+    let mut cells: Vec<String> = Vec::new();
+    if let Some(t) = &r.time {
+        cells.push(t.clone());
+    }
+    cells.push(r.kind.word().to_owned());
+    cells.push(md_inline(&r.title));
+    if let Some(w) = &r.who {
+        cells.push(md_inline(w.name()));
+    }
+    cells.extend(r.meta.iter().map(|m| md_inline(m)));
+    if let Some(id) = &r.id {
+        cells.push(format!("#{id}"));
+    }
+    let mark = if r.done { "[x] " } else { "" };
+    out.push_str(&format!("- {mark}{}\n", cells.join(" | ")));
+    if let Some(b) = &r.body {
+        out.push_str(&format!("  > {}\n", md_inline(b)));
+    }
+    for a in &r.acts {
+        out.push_str(&format!("  - {}: `{} {}` ({})\n", a.action.label, a.action.method.as_str(), a.path, who_words(a.action.who)));
+    }
+}
+
+pub fn to_md(d: &Doc, tz: &str) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("# {}\n\n", md_inline(&d.title)));
+    for b in &d.blocks {
+        match b {
+            Block::Notice(n) => out.push_str(&format!("> {} ({})\n\n", md_inline(&n.text), n.code)),
+            Block::NowBar(n) => {
+                out.push_str(&format!("## {} {} | {} | {}\n\n", words::NOW_LABEL, n.time, n.date, tz));
+                out.push_str(&format!("{}\n\n", words::waiting_pill(n.waiting)));
+            }
+            Block::Score(s) => {
+                out.push_str(&format!("## {}\n\n", words::SEC_SCORE));
+                for l in &s.lanes {
+                    out.push_str(&format!("- {} | {}\n", md_inline(l.who.name()), words::changed(l.marks.len())));
+                }
+                out.push('\n');
+            }
+            Block::Section(s) => {
+                out.push_str(&format!("## {}\n\n", s.title));
+                if s.rows().next().is_none() {
+                    out.push_str(&format!("{}\n\n", s.empty));
+                    continue;
+                }
+                for g in &s.groups {
+                    if g.rows.is_empty() {
+                        continue;
+                    }
+                    if let Some(l) = &g.label {
+                        out.push_str(&format!("### {l}\n\n"));
+                    }
+                    for r in &g.rows {
+                        row_md(&mut out, r);
+                    }
+                    out.push('\n');
+                }
+                if s.more > 0 {
+                    out.push_str(&format!("{}\n\n", words::more(s.more)));
+                }
+            }
+        }
+    }
+    if d.path.is_some() {
+        out.push_str(&format!("## {}\n\n{}\n\n", words::MD_ACTIONS, words::MD_ACTIONS_NOTE));
+        out.push_str("| name | method | path | who | ready |\n|---|---|---|---|---|\n");
+        for a in crate::actions::ACTIONS {
+            let who = match limit_words(a.limit) {
+                Some(l) => format!("{} ({l})", who_words(a.who)),
+                None => who_words(a.who).to_owned(),
+            };
+            out.push_str(&format!("| {} | {} | `{}` | {} | {} |\n", a.name, a.method.as_str(), a.path, who, a.ready));
+        }
+    }
+    out
+}

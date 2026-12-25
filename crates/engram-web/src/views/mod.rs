@@ -1,0 +1,86 @@
+//! 화면들. 화면 하나는 주소 셋(`/x`, `/x.md`, `/x.json`)에 같은 처리기로 걸리고, `Doc` 하나를 만들어 형식에 맞게 그린다.
+
+pub mod now;
+
+use std::sync::Arc;
+
+use axum::Extension;
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::header::{CONTENT_TYPE, VARY};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{Redirect, Response};
+use axum::routing::get;
+
+use crate::Web;
+use crate::actions::Action;
+use crate::doc::{Doc, to_json, to_md};
+use crate::format::Format;
+use crate::guard::Caller;
+use crate::parts;
+use crate::words;
+
+pub fn render(web: &Web, d: &Doc, fmt: Format) -> Response {
+    let body = match fmt {
+        Format::Html => parts::page(web, d).into_string(),
+        Format::Md => to_md(d, &web.cfg.tz_name),
+        Format::Json => to_json(d, &web.cfg.tz_name),
+    };
+    Response::builder()
+        .status(StatusCode::from_u16(d.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR))
+        .header(CONTENT_TYPE, fmt.content_type())
+        .header(VARY, "Accept")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+fn old_link(web: &Web) -> Option<(String, String)> {
+    web.cfg.old_url.as_ref().map(|u| (words::USE_OLD.to_owned(), u.clone()))
+}
+
+/// 거절 페이지(문 앞 검사, 동작 검사, API 실패). 형식은 요청을 따른다.
+pub fn refuse(web: &Web, path: &str, headers: &HeaderMap, code: u16, why: &'static str) -> Response {
+    let fmt = Format::pick(path, headers).0;
+    let link = match why {
+        "device_read_only" | "not_built" => old_link(web),
+        _ => None,
+    };
+    render(web, &Doc::fail(code, why, link), fmt)
+}
+
+/// 처리기가 아직 없는 동작. 검사는 모두 지난 뒤다.
+pub fn not_built(web: &Web, action: &'static Action, fmt: Format) -> Response {
+    let mut d = Doc::fail(501, "not_built", old_link(web));
+    d.title = format!("{} | {}", words::NOT_BUILT_TITLE, action.label);
+    render(web, &d, fmt)
+}
+
+async fn root() -> Redirect {
+    Redirect::to("/now")
+}
+
+async fn llms() -> Response {
+    Response::builder().header(CONTENT_TYPE, "text/plain; charset=utf-8").body(Body::from(words::llms_txt())).unwrap()
+}
+
+async fn missing(State(web): State<Arc<Web>>, req: Request) -> Response {
+    refuse(&web, req.uri().path(), req.headers(), 404, "not_found")
+}
+
+async fn now_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let d = now::load(&web, &who).await;
+    render(&web, &d, fmt)
+}
+
+pub fn routes() -> Router<Arc<Web>> {
+    Router::new()
+        .route("/", get(root))
+        .route("/llms.txt", get(llms))
+        .route("/now", get(now_page))
+        .route("/now.md", get(now_page))
+        .route("/now.json", get(now_page))
+        .route("/assets/{*name}", get(crate::assets::serve))
+        .fallback(missing)
+}

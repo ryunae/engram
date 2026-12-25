@@ -1,0 +1,231 @@
+//! 화면 글자를 한 곳에. 화면, .md, .json 의 사람이 읽는 글은 모두 여기서 온다(시험 `words_use_keyboard_chars_only`).
+//! 키보드로 칠 수 있는 글자만 쓴다: 칸 구분은 ` | `, 줄임은 `...`, 화살표는 `->`, 이름을 감쌀 때는 `'이름'`.
+
+use jiff::civil::{Date, Weekday};
+
+pub const APP: &str = "엔그램";
+pub const LANG: &str = "ko";
+
+// 탭과 위 막대
+pub const TAB_NOW: &str = "지금";
+pub const TAB_STARS: &str = "별자리";
+pub const TAB_BOTS: &str = "봇";
+pub const SOON: &str = "준비 중";
+pub const OLD_SCREEN: &str = "옛 화면";
+pub const MAIN_NAV: &str = "화면";
+pub const SKIP: &str = "본문으로";
+
+// 지금 선
+pub const NOW_TITLE: &str = "지금";
+pub const NOW_LABEL: &str = "지금";
+pub const SEC_PAST: &str = "지난 것";
+pub const SEC_PAST_NOTE: &str = "위로 갈수록 오래된 것";
+pub const SEC_SCORE: &str = "오늘 흐름";
+pub const SEC_SCORE_NOTE: &str = "나와 봇이 한 일, 시각 순";
+pub const SEC_WAITING: &str = "나를 기다리는 것";
+pub const SEC_WAITING_NOTE: &str = "봇이 남긴 제안. 받아들일지는 사람만 정한다";
+pub const SEC_TODAY: &str = "오늘 안에";
+pub const SEC_AHEAD: &str = "앞으로";
+pub const YESTERDAY: &str = "어제";
+pub const TODAY: &str = "오늘";
+pub const TOMORROW: &str = "내일";
+pub const LATER_TODAY: &str = "오늘 남은 일정";
+pub const SOMEDAY: &str = "언젠가";
+pub const EMPTY_PAST: &str = "아직 지난 일이 없습니다";
+pub const EMPTY_WAITING: &str = "기다리는 것이 없습니다";
+pub const EMPTY_TODAY: &str = "오늘 남은 할 일이 없습니다";
+pub const EMPTY_AHEAD: &str = "다가오는 일정이 없습니다";
+pub const ME: &str = "나";
+pub const BLOCKED: &str = "막힘";
+pub const ALL_DAY: &str = "종일";
+pub const SCORE_AXIS: [&str; 5] = ["0시", "6시", "12시", "18시", "24시"];
+
+// 항목 종류
+pub const KIND_TASK: &str = "할 일";
+pub const KIND_TASK_DONE: &str = "끝낸 할 일";
+pub const KIND_NOTE: &str = "노트";
+pub const KIND_LOG: &str = "작업일지";
+pub const KIND_EVENT: &str = "일정";
+pub const KIND_PROPOSAL: &str = "제안";
+pub const KIND_CHANGES: &str = "봇이 바꾼 것";
+
+// 동작 단추
+pub const ACT_WRITE: &str = "적기";
+pub const ACT_EDIT: &str = "고치기";
+pub const ACT_STAR_ADD: &str = "별 붙이기";
+pub const ACT_STAR_REMOVE: &str = "별 떼기";
+pub const ACT_STAR_MAKE: &str = "별 만들기";
+pub const ACT_STAR_MERGE: &str = "별 합치기";
+pub const ACT_STAR_RENAME: &str = "이름 바꾸기";
+pub const ACT_STAR_DELETE: &str = "별 지우기";
+pub const ACT_STAR_PIN: &str = "고정";
+pub const ACT_STAR_UNPIN: &str = "고정 풀기";
+pub const ACT_TASK_DONE: &str = "끝내기";
+pub const ACT_TASK_DROP: &str = "그만두기";
+pub const ACT_DELEGATE: &str = "맡기기";
+pub const ACT_PROPOSE: &str = "제안하기";
+pub const ACT_ACCEPT: &str = "받아들이기";
+pub const ACT_REJECT: &str = "그대로 두기";
+pub const ACT_LATER: &str = "나중에";
+pub const ACT_REVERT: &str = "되돌리기";
+pub const ACT_REVERT_SET: &str = "묶음 되돌리기";
+pub const ACT_BOT_TRUST: &str = "권한 바꾸기";
+pub const ACT_MODULE: &str = "모듈 켜고 끄기";
+
+// .md·.json 의 동작 설명
+pub const MD_ACTIONS: &str = "동작";
+pub const MD_ACTIONS_NOTE: &str = "사람만인 동작은 봇 토큰이면 403 human_only 다. ready 가 false 면 아직 501 not_built 다.";
+pub const WHO_HUMAN: &str = "사람만";
+pub const WHO_BOTH: &str = "사람, 봇";
+pub const WHO_BOT: &str = "봇만";
+pub const LIMIT_NO_NOTE_BODY: &str = "봇은 노트 본문을 고치지 못하고 여백 제안으로 남긴다";
+pub const LIMIT_SUGGEST_ONLY: &str = "봇은 제안만 한다";
+pub const LIMIT_OWN_ONLY: &str = "봇은 자기가 한 것만";
+pub const NOT_READY: &str = "아직 없음";
+
+// 알림과 거절
+pub const FAIL_TITLE: &str = "열 수 없습니다";
+pub const NOT_BUILT_TITLE: &str = "아직 없는 동작";
+pub const NOT_BUILT: &str = "새 화면에는 아직 이 동작을 만들지 않았습니다.";
+pub const USE_OLD: &str = "옛 화면에서 하세요";
+pub const BACK_NOW: &str = "지금으로";
+
+/// 거절 까닭(영문 코드)의 사람 말. 코드는 .json 과 같은 것을 그대로 함께 보인다.
+pub fn reason(code: &str) -> &'static str {
+    match code {
+        "bad_host" => "이 주소 이름으로는 열 수 없습니다.",
+        "bad_origin" => "다른 곳에서 보낸 요청이라 받지 않았습니다.",
+        "proxied_local" => "이 문은 이 맥 안에서만 엽니다.",
+        "not_served" => "tailnet 기기에서 HTTPS 로 열어 주세요.",
+        "bad_token" => "토큰이 맞지 않습니다.",
+        "token_scope" => "이 토큰으로는 볼 수 없는 내용입니다.",
+        "human_only" => "사람만 할 수 있는 동작입니다. 봇은 제안으로 남겨 주세요.",
+        "bot_only" => "봇이 하는 동작입니다.",
+        "device_read_only" => "이 기기에서는 아직 보기만 됩니다.",
+        "not_built" => NOT_BUILT,
+        "not_found" => "없는 주소입니다.",
+        "api_down" => "엔그램 API 에 닿지 않습니다. 잠시 뒤 다시 열어 주세요.",
+        "api_timeout" => "엔그램 API 가 늦게 답해 기다리다 멈췄습니다.",
+        "api_refused" => "엔그램 API 가 거절했습니다.",
+        "api_broken" => "엔그램 API 의 답을 읽지 못했습니다.",
+        _ => "요청을 받지 않았습니다.",
+    }
+}
+
+pub fn waiting_pill(n: usize) -> String {
+    format!("기다림 {n}")
+}
+
+pub fn more(n: usize) -> String {
+    format!("{n}개 더")
+}
+
+pub fn changed(n: usize) -> String {
+    format!("{n}건 바꿈")
+}
+
+pub fn overdue(days: i32) -> String {
+    format!("{days}일 지남")
+}
+
+pub fn weekday(w: Weekday) -> &'static str {
+    match w {
+        Weekday::Monday => "월요일",
+        Weekday::Tuesday => "화요일",
+        Weekday::Wednesday => "수요일",
+        Weekday::Thursday => "목요일",
+        Weekday::Friday => "금요일",
+        Weekday::Saturday => "토요일",
+        Weekday::Sunday => "일요일",
+    }
+}
+
+/// `12월 28일 월요일`.
+pub fn date_long(d: Date) -> String {
+    format!("{}월 {}일 {}", d.month(), d.day(), weekday(d.weekday()))
+}
+
+/// 오늘에서 본 날 이름. 어제, 오늘, 내일, 그 밖은 `12월 30일 수요일`.
+pub fn day_label(d: Date, today: Date) -> String {
+    match d.since(today).ok().map(|s| s.get_days()) {
+        Some(-1) => YESTERDAY.to_owned(),
+        Some(0) => TODAY.to_owned(),
+        Some(1) => TOMORROW.to_owned(),
+        _ => date_long(d),
+    }
+}
+
+/// `13:20`.
+pub fn hm(hour: i8, minute: i8) -> String {
+    format!("{hour:02}:{minute:02}")
+}
+
+/// 긴 글을 글자 수로 자른다. 끝은 `...`.
+pub fn clip(s: &str, max: usize) -> String {
+    let one: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() <= max {
+        return one;
+    }
+    let mut out: String = one.chars().take(max).collect();
+    out.push_str("...");
+    out
+}
+
+/// `/llms.txt`. 데이터 종류와 읽는 주소만 적는다(쓰기 방법은 각 .md 의 동작 표에).
+pub fn llms_txt() -> String {
+    let mut s = String::new();
+    s.push_str("# 엔그램 새 화면\n\n");
+    s.push_str("> 할 일, 노트, 일정, 봇이 남긴 제안을 시간 순으로 보는 화면. 모든 화면 주소는 끝에 .md 나 .json 을 붙이면 같은 내용을 그 형식으로 준다.\n\n");
+    s.push_str("## 데이터 종류\n\n");
+    s.push_str("- 할 일(task): 끝냄, 열림, 막힘. 날짜가 없으면 언젠가\n");
+    s.push_str("- 노트(note), 작업일지(log)\n");
+    s.push_str("- 일정(event): 시작, 끝, 되풀이\n");
+    s.push_str("- 제안(proposal): 봇이 남기고 사람이 받아들이거나 그대로 둔다\n\n");
+    s.push_str("## 읽는 주소\n\n");
+    s.push_str("- [/now.md](/now.md): 지난 것, 지금, 나를 기다리는 것, 오늘 안에, 앞으로\n");
+    s.push_str("- [/now.json](/now.json): 같은 내용의 JSON. 줄마다 id 와 kind, 할 수 있는 동작과 누가 하는지(who)\n\n");
+    s.push_str("## 토큰\n\n");
+    s.push_str("- 봇은 `Authorization: Bearer egt_...` 를 붙인다. 읽기 범위는 엔그램 API 가 정한다\n");
+    s.push_str("- 사람만인 동작(받아들이기 등)은 봇 토큰이면 403 human_only 다\n");
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 화면 글자에 키보드 밖 글자(가운뎃점, 낫표, 말줄임표, 화살표, 굽은 따옴표 등)가 없는지. 한글과 ASCII 만 받는다.
+    pub fn keyboard_only(s: &str) -> Result<(), char> {
+        match s.chars().find(|c| !(c.is_ascii() || ('가'..='힣').contains(c))) {
+            Some(c) => Err(c),
+            None => Ok(()),
+        }
+    }
+
+    #[test]
+    fn words_use_keyboard_chars_only() {
+        let src = include_str!("words.rs");
+        // 이 파일의 글자 자리(따옴표 안)만 본다. 주석은 설명이라 규칙 이름에 그 글자를 적어도 된다
+        for line in src.lines().filter(|l| !l.trim_start().starts_with("//")) {
+            for (i, part) in line.split('"').enumerate() {
+                if i % 2 == 1 {
+                    assert_eq!(keyboard_only(part), Ok(()), "{line}");
+                }
+            }
+        }
+        assert_eq!(keyboard_only(&llms_txt()), Ok(()));
+    }
+
+    #[test]
+    fn dates_and_clips() {
+        let d = jiff::civil::date(2026, 12, 28);
+        assert_eq!(date_long(d), "12월 28일 월요일");
+        assert_eq!(day_label(jiff::civil::date(2026, 12, 27), d), "어제");
+        assert_eq!(day_label(jiff::civil::date(2026, 12, 29), d), "내일");
+        assert_eq!(day_label(jiff::civil::date(2026, 12, 30), d), "12월 30일 수요일");
+        assert_eq!(day_label(jiff::civil::date(2027, 1, 1), d), "1월 1일 금요일");
+        assert_eq!(hm(9, 5), "09:05");
+        assert_eq!(clip("가 나\n다", 10), "가 나 다");
+        assert_eq!(clip("가나다라마", 3), "가나다...");
+    }
+}

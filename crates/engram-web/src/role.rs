@@ -1,0 +1,23 @@
+//! 역할 표시(`data-role`). 새 화면 시험은 글자나 CSS 가 아니라 이 표시와 API 결과를 본다.
+//! HTML 의 `data-role`·`data-id`·`data-kind`·`data-section`·`data-action` 은 .json 의 `role`·`id`·`kind`·`name` 과 같은 값이다.
+
+pub const ATTR: &str = "data-role";
+
+pub const PAGE: &str = "page";
+pub const TABS: &str = "tabs";
+pub const TAB: &str = "tab";
+pub const NOTICE: &str = "notice";
+pub const NOWBAR: &str = "nowbar";
+pub const SCORE: &str = "score";
+pub const LANE: &str = "lane";
+pub const SECTION: &str = "section";
+pub const GROUP: &str = "group";
+pub const ROW: &str = "row";
+pub const ACTION: &str = "action";
+pub const MORE: &str = "more";
+
+// 지금 선의 구역(`data-section`)
+pub const SEC_PAST: &str = "past";
+pub const SEC_WAITING: &str = "waiting";
+pub const SEC_TODAY: &str = "today";
+pub const SEC_AHEAD: &str = "ahead";

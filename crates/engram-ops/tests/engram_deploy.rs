@@ -184,7 +184,7 @@ fn deploy_install(
     put(&ops.join("current/engram"), "old");
     put(
         &ops.join("config/engram.toml"),
-        "engram_url = \"http://api\"\nstatus_url = \"http://screen\"\n[mcp]\nurl = \"http://mcp\"\nhost = \"mcp.example.com\"\n",
+        "engram_url = \"http://api\"\nstatus_url = \"http://screen\"\n[mcp]\nurl = \"http://mcp\"\nhost = \"mcp.example.com\"\n[web]\nurl = \"http://web\"\n",
     );
     put(&ops.join("logs/engram-dump.log"), "");
     fs::create_dir_all(ops.join("releases")).unwrap();
@@ -406,7 +406,8 @@ fn deploy_keeps_release_when_writes_were_blocked_before() {
             "http://screen/dev",
             "http://screen/memory",
             "http://screen/notes",
-            "http://mcp/mcp"
+            "http://mcp/mcp",
+            "http://web/assets/web.js"
         ],
         "strict 는 미리 읽기 한 번뿐이다"
     );

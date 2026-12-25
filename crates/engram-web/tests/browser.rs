@@ -1,0 +1,124 @@
+//! 새 화면을 Chrome 으로 네 폭(360 폰, 768 패드 세로, 1180 아이패드 가로, 1440 모니터)에서 연다.
+//! 역할 표시로 찾고 크기와 자리만 잰다: 가로로 넘치지 않는지, 누르는 것은 모두 44 이상인지, 지금 막대가 처음 화면에 보이는지,
+//! 글꼴·htmx 가 CSP 안에서 실리는지, 오류가 없는지. `ENGRAM_WEB_SHOTS=<폴더>` 를 주면 그 폴더에 캡처(2배)를 남긴다.
+
+mod common;
+
+use base64::Engine;
+use common::*;
+use engram_testkit::Checks;
+use engram_testkit::browser::{Answer, Asserts, Browser, Page, Req, View};
+use engram_testkit::fake::Reply;
+use engram_testkit::http::request;
+use serde_json::{Value, json};
+
+/// 브라우저 요청을 화면 서버로 넘긴다. 다른 곳으로 가는 요청은 끊는다.
+fn forward(port: u16, r: &Req) -> Answer {
+    if !r.url.starts_with(&format!("http://127.0.0.1:{port}/")) {
+        return Answer::Abort;
+    }
+    let pass: Vec<(&str, &str)> = r
+        .headers
+        .iter()
+        .filter(|(k, _)| ["accept", "origin", "if-none-match", "hx-request"].contains(&k.to_ascii_lowercase().as_str()))
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let body = (!r.body.is_empty()).then_some(r.body.as_slice());
+    let got = request(port, &r.method, r.path(), body, &pass);
+    let headers = got
+        .headers
+        .into_iter()
+        .filter(|(k, _)| !["content-length", "connection", "transfer-encoding"].contains(&k.to_ascii_lowercase().as_str()))
+        .collect();
+    Answer::Reply(Reply { status: got.status, headers, body: got.body })
+}
+
+const VIEWS: [(u32, u32, &str); 4] = [(360, 780, "phone"), (768, 1024, "pad"), (1180, 820, "pad"), (1440, 900, "desk")];
+
+/// 44 보다 작은 누르는 것(보이는 것만).
+const SMALL_TARGETS: &str = "[...document.querySelectorAll('a[href], button, input, select, textarea, [role=button]')]\
+  .filter(e => !e.classList.contains('skip'))\
+  .map(e => { const r = e.getBoundingClientRect(); return [e.outerHTML.slice(0, 90), Math.round(r.width), Math.round(r.height)]; })\
+  .filter(([_, w, h]) => w > 0 && h > 0 && (w < 44 || h < 44))";
+
+const FONTS: &str =
+    "document.fonts.ready.then(() => [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family.replaceAll('\"', '')))";
+
+fn shoot(p: &mut Page, dir: &std::path::Path, name: &str, w: u32, h: u32, full: bool) {
+    // 전체 캡처는 창을 문서 높이로 늘려 찍는다(붙어 다니는 막대가 제자리에 오게)
+    let height = if full { p.eval("document.documentElement.scrollHeight").as_u64().unwrap() as u32 } else { h };
+    p.call(
+        "Emulation.setDeviceMetricsOverride",
+        json!({"width": w, "height": height, "deviceScaleFactor": 2, "mobile": w < 768, "screenWidth": w, "screenHeight": height}),
+    );
+    if full {
+        p.eval("window.scrollTo(0, 0)");
+    }
+    p.idle(200);
+    let shot = p.call("Page.captureScreenshot", json!({"format": "png"}));
+    let png = base64::engine::general_purpose::STANDARD.decode(shot["data"].as_str().unwrap()).unwrap();
+    std::fs::write(dir.join(format!("{name}.png")), png).unwrap();
+}
+
+#[test]
+fn now_fits_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let url = format!("http://127.0.0.1:{}/now", s.local);
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let port = s.local;
+            let mut p = b.page(view, move |r| forward(port, r));
+            p.goto(&url);
+            p.wait_for("document.readyState === 'complete'");
+            let fonts = p.eval(FONTS);
+            let what = format!("{w} {scheme}");
+            let mut a = Asserts::default();
+            a.eq(p.count("[data-role=section]"), 4, format!("{what} 구역 넷"));
+            a.eq(p.count("[data-role=nowbar]"), 1, format!("{what} 지금 막대"));
+            a.eq(p.count("[data-role=score] [data-role=lane]"), 3, format!("{what} 나와 봇 둘의 흐름 줄"));
+            let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+            a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+            let small = p.eval(SMALL_TARGETS);
+            a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+            let bar = p.rect("[data-role=nowbar]");
+            a.ok(bar.y >= 0.0 && bar.y + bar.h <= f64::from(h), format!("{what} 처음 화면에 지금 막대가 보여야 함 {bar:?}"));
+            let tabs = p.rect("[data-role=tabs]");
+            if w < 768 {
+                a.ok((tabs.y + tabs.h - f64::from(h)).abs() < 1.0, format!("{what} 폰 탭은 아래 {tabs:?}"));
+            } else {
+                a.ok(tabs.y < 60.0, format!("{what} 768 부터 탭은 위 막대 {tabs:?}"));
+            }
+            let families: Vec<&str> = fonts.as_array().unwrap().iter().filter_map(Value::as_str).collect();
+            a.ok(families.contains(&"Pretendard") && families.contains(&"Hahmlet"), format!("{what} 글꼴 {families:?}"));
+            let htmx = p.eval("typeof htmx");
+            a.eq(htmx, json!("object"), format!("{what} htmx"));
+            let bg = p.eval("getComputedStyle(document.body).backgroundColor");
+            a.eq(bg, json!(if scheme == "dark" { "rgb(18, 18, 18)" } else { "rgb(255, 255, 255)" }), format!("{what} 바탕색"));
+            let errors = p.errors(&[]);
+            a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+            if let Some(d) = &shots
+                && (scheme == "light" || w == 360)
+            {
+                shoot(&mut p, d, &format!("now-{w}-{scheme}"), w, h, false);
+                if scheme == "light" {
+                    shoot(&mut p, d, &format!("now-{w}-full"), w, h, true);
+                }
+            }
+            a.check(&mut c, &what);
+        }
+    }
+}
