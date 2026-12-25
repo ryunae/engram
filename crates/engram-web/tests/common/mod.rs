@@ -94,11 +94,39 @@ pub fn todos() -> Value {
     json!({"today": "2026-12-28", "total": tasks.len(), "tasks": tasks})
 }
 
-pub fn triage() -> Value {
-    json!([
-        {"id": 502, "version": 1, "title": "", "body": "새 별 '여행' 을 만들고 지난달 노트 12개를 붙이자는 제안입니다.", "tags": ["확인필요"], "occurred_at": "2026-12-27T22:00:00+09:00", "type": null, "props": {}, "by": "claude-code", "areas": []},
-        {"id": 501, "version": 1, "title": "주간 회의는 화요일 오전", "body": "주간 회의가 화요일 오전으로 바뀌었다고 들었습니다. 기억으로 남길까요?", "tags": ["확인필요"], "occurred_at": "2026-12-28T12:40:00+09:00", "type": null, "props": {}, "by": "helper", "areas": []}
-    ])
+/// 가짜 기억(확인필요가 붙은 봇의 기억, 기억 제안 501 의 대상).
+pub const MEMORY_ID: i64 = 511;
+
+/// 예시 제안: 기억(501), 태그(502), 본문 한 곳(503), 할 일 날짜(504), 식단 칸(505). 모두 열려 있다.
+pub fn proposals() -> Vec<Value> {
+    let p = |id: i64, item: i64, kind: &str, change: Value, why: Option<&str>, actor: &str, at: &str| {
+        json!({"id": id, "item_id": item, "kind": kind, "change": change, "why": why, "base_version": 1, "status": "open",
+               "later_until": null, "actor": actor, "created_at": at, "decided_by": null, "decided_at": null,
+               "decision_note": null, "applied": null})
+    };
+    vec![
+        p(501, MEMORY_ID, "memory", json!({}), None, "helper", "2026-12-28T12:40:00+09:00"),
+        p(
+            502,
+            NOTE_ID,
+            "tags",
+            json!({"add": ["여행"]}),
+            Some("지난달 여행 노트와 같은 이야기입니다."),
+            BOT_ACTOR,
+            "2026-12-27T22:00:00+09:00",
+        ),
+        p(
+            503,
+            NOTE_ID,
+            "text",
+            json!({"find": "**예시** 글", "replace": "**보기** 글"}),
+            Some("낱말을 맞춥니다."),
+            "helper",
+            "2026-12-28T10:05:00+09:00",
+        ),
+        p(504, 201, "change", json!({"day": "2026-12-30"}), Some("마감이 30일로 미뤄졌습니다."), BOT_ACTOR, "2026-12-28T11:30:00+09:00"),
+        p(505, MEAL_NOTE_ID, "change", json!({"props": {"저녁": "국수"}}), None, "helper", "2026-12-28T12:00:00+09:00"),
+    ]
 }
 
 /// 가짜 API 가 받은 요청(경로, Authorization).
@@ -123,6 +151,8 @@ struct Store {
     meals: std::collections::BTreeMap<String, Value>,
     /// 할 일의 날짜와 본문(제목·상태 밖의 칸): id -> 칸
     extra: std::collections::BTreeMap<i64, serde_json::Map<String, Value>>,
+    /// 제안: id -> 머리(`later` 는 나중에로 미룬 것)
+    proposals: std::collections::BTreeMap<i64, Value>,
     next_id: i64,
 }
 
@@ -146,8 +176,15 @@ impl Store {
             others: Default::default(),
             meals: Default::default(),
             extra: Default::default(),
+            proposals: proposals().into_iter().map(|p| (p["id"].as_i64().unwrap(), p)).collect(),
             next_id: 900,
         };
+        st.others.insert(
+            MEMORY_ID,
+            json!({"id": MEMORY_ID, "kind": "note", "type": "기억", "title": "주간 회의는 화요일 오전", "status": "active", "version": 1,
+                   "body": "주간 회의가 화요일 오전으로 바뀌었다고 들었습니다.", "body_parts": 1, "tags": ["지식", "확인필요"],
+                   "props": {"종류": "사실", "출처": "봇이 짐작함"}, "created_by": "helper"}),
+        );
         st.others.insert(
             NOTE_ID,
             json!({"id": NOTE_ID, "kind": "note", "title": "아침 생각", "status": "active", "version": 1, "body": NOTE_BODY,
@@ -194,6 +231,228 @@ impl Store {
     }
 }
 
+impl Store {
+    /// 제안이 지금 고를 수 있는가(열려 있고, 대상이 살아 있고, 기억은 아직 확인필요).
+    fn live(&self, p: &Value) -> bool {
+        let it = self.item(p["item_id"].as_i64().unwrap_or(0));
+        p["status"] == "open"
+            && it["status"] != "cancelled"
+            && (p["kind"] != "memory" || it["tags"].as_array().is_some_and(|t| t.iter().any(|x| x == "확인필요")))
+    }
+
+    fn head(p: &Value) -> Value {
+        let mut h = p.clone();
+        h.as_object_mut().unwrap().remove("later");
+        h
+    }
+
+    /// 항목 칸을 바꾼다(할 일은 제목·상태·날짜·본문, 그 밖은 칸 그대로). 판을 하나 올린다.
+    fn apply(&mut self, id: i64, ch: &serde_json::Map<String, Value>, actor: &str) -> Value {
+        if let Some((title, status, version, repeat)) = self.tasks.get(&id).cloned() {
+            let title = ch.get("title").and_then(Value::as_str).map_or(title, str::to_owned);
+            let status = ch.get("status").and_then(Value::as_str).map_or(status, str::to_owned);
+            for (k, v) in ch.iter().filter(|(k, _)| !["title", "status"].contains(&k.as_str())) {
+                self.extra.entry(id).or_default().insert(k.clone(), v.clone());
+            }
+            self.tasks.insert(id, (title, status, version + 1, repeat));
+            self.events.get_mut(&id).unwrap().push((version + 1, actor.to_owned(), Value::Object(ch.clone())));
+        } else if let Some(it) = self.others.get_mut(&id) {
+            for (k, v) in ch {
+                it[k] = v.clone();
+            }
+            it["version"] = json!(it["version"].as_i64().unwrap_or(0) + 1);
+        }
+        self.item(id)
+    }
+}
+
+fn hits(body: &str, find: &str) -> usize {
+    if find.is_empty() { 0 } else { body.matches(find).count() }
+}
+
+/// 제안 길(`/proposals`, `/proposal`, `/proposals/accept|reject|later`). 고르기는 주인 토큰만.
+fn proposal_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body: &Value) -> Reply {
+    let route = path.split('?').next().unwrap_or("");
+    let q = |k: &str| path.split(['?', '&']).find_map(|p| p.strip_prefix(&format!("{k}="))).map(str::to_owned);
+    match (method, route) {
+        ("GET", "/proposals") => {
+            let item = q("item").and_then(|v| v.parse::<i64>().ok());
+            let limit = q("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(20);
+            let open: Vec<Value> = st
+                .proposals
+                .values()
+                .filter(|p| st.live(p) && p["later"] != true && item.is_none_or(|i| p["item_id"] == i))
+                .map(|p| {
+                    let it = st.item(p["item_id"].as_i64().unwrap());
+                    let mut r = Store::head(p);
+                    r["item"] = json!({"id": it["id"], "title": it["title"], "kind": it["kind"], "type": it.get("type").cloned().unwrap_or(Value::Null),
+                                       "version": it["version"], "status": it["status"]});
+                    r
+                })
+                .collect();
+            let total = open.len();
+            Reply::json(200, &json!({"rows": open.into_iter().take(limit).collect::<Vec<_>>(), "total": total}))
+        }
+        ("GET", "/proposal") => {
+            let Some(p) = st.proposals.get(&query_id(path)).cloned() else { return Reply::json(404, &json!({"error": "not_found"})) };
+            let mut it = st.item(p["item_id"].as_i64().unwrap());
+            let text = it["body"].as_str().unwrap_or("").to_owned();
+            let o = it.as_object_mut().unwrap();
+            o.remove("body");
+            o.insert("body_chars".into(), json!(text.chars().count()));
+            if p["kind"] == "memory" {
+                o.insert("body".into(), json!(text.chars().take(4000).collect::<String>()));
+            }
+            if p["kind"] == "text" {
+                let find = p["change"]["find"].as_str().unwrap_or("");
+                o.insert("found".into(), json!(hits(&text, find)));
+                if let Some(at) = text.find(find).filter(|_| !find.is_empty()) {
+                    let before: Vec<char> = text[..at].chars().collect();
+                    o.insert("before".into(), json!(before[before.len().saturating_sub(300)..].iter().collect::<String>()));
+                    o.insert("after".into(), json!(text[at + find.len()..].chars().take(300).collect::<String>()));
+                }
+            }
+            let mut out = Store::head(&p);
+            out["item"] = it;
+            out["live"] = json!(st.live(&p));
+            out["later"] = json!(p["status"] == "open" && p["later"] == true);
+            Reply::json(200, &out)
+        }
+        ("POST", "/proposals") => {
+            if token_actor(auth) != Some(BOT_ACTOR) {
+                return Reply::json(403, &json!({"error": "token_scope"}));
+            }
+            let item = body["item_id"].as_i64().unwrap_or(0);
+            let it = st.item(item);
+            if it.is_null() {
+                return Reply::json(404, &json!({"error": "not_found"}));
+            }
+            let kind = body["kind"].as_str().unwrap_or("");
+            if !["tags", "text", "change"].contains(&kind) || !body["change"].is_object() {
+                return Reply::json(400, &json!({"error": "invalid_change"}));
+            }
+            if kind == "text" {
+                match hits(it["body"].as_str().unwrap_or(""), body["change"]["find"].as_str().unwrap_or("")) {
+                    0 => return Reply::json(409, &json!({"error": "text_not_found"})),
+                    1 => {}
+                    _ => return Reply::json(409, &json!({"error": "text_ambiguous"})),
+                }
+            }
+            let id = st.next_id;
+            st.next_id += 1;
+            let p = json!({"id": id, "item_id": item, "kind": kind, "change": body["change"], "why": body["why"], "base_version": it["version"],
+                           "status": "open", "later_until": null, "actor": BOT_ACTOR, "created_at": NOW, "decided_by": null,
+                           "decided_at": null, "decision_note": null, "applied": null});
+            st.proposals.insert(id, p.clone());
+            let mut out = p;
+            out["replayed"] = json!(false);
+            Reply::json(201, &out)
+        }
+        ("POST", "/proposals/accept" | "/proposals/reject" | "/proposals/later") => {
+            if token_actor(auth) != Some("user") {
+                return Reply::json(403, &json!({"error": "not_owner"}));
+            }
+            let id = body["id"].as_i64().unwrap_or(0);
+            let Some(p) = st.proposals.get(&id).cloned() else { return Reply::json(404, &json!({"error": "not_found"})) };
+            if p["status"] != "open" {
+                return Reply::json(409, &json!({"error": "proposal_closed"}));
+            }
+            if !st.live(&p) {
+                return Reply::json(409, &json!({"error": "proposal_stale"}));
+            }
+            let item_id = p["item_id"].as_i64().unwrap();
+            let it = st.item(item_id);
+            let mut out = Store::head(&p);
+            match route {
+                "/proposals/later" => {
+                    st.proposals.get_mut(&id).unwrap()["later"] = json!(true);
+                    return Reply::json(200, &out);
+                }
+                "/proposals/reject" => {
+                    if p["kind"] == "memory" {
+                        if body["version"].is_i64() && body["version"] != it["version"] {
+                            return Reply::json(409, &json!({"error": "version_conflict"}));
+                        }
+                        let ch = json!({"status": "cancelled"});
+                        out["item"] = st.apply(item_id, ch.as_object().unwrap(), "user");
+                    }
+                    let q = st.proposals.get_mut(&id).unwrap();
+                    q["status"] = json!("rejected");
+                    q["decided_by"] = json!("user");
+                    out["status"] = json!("rejected");
+                    return Reply::json(200, &out);
+                }
+                _ => {}
+            }
+            if !body["version"].is_i64() {
+                return Reply::json(400, &json!({"error": "invalid_change"}));
+            }
+            if body["version"] != it["version"] {
+                return Reply::json(409, &json!({"error": "version_conflict"}));
+            }
+            let fix = body["change"].as_object().cloned().unwrap_or_default();
+            let mut change = p["change"].as_object().cloned().unwrap_or_default();
+            change.extend(fix.clone());
+            let mut ch = serde_json::Map::new();
+            match p["kind"].as_str().unwrap_or("") {
+                "memory" => {
+                    let tags: Vec<Value> =
+                        it["tags"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t != "확인필요").collect();
+                    ch.insert("tags".into(), json!(tags));
+                    ch.extend(fix);
+                }
+                "tags" => {
+                    let remove = change.get("remove").and_then(Value::as_array).cloned().unwrap_or_default();
+                    let mut tags: Vec<Value> =
+                        it["tags"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| !remove.contains(t)).collect();
+                    for t in change.get("add").and_then(Value::as_array).cloned().unwrap_or_default() {
+                        if !tags.contains(&t) {
+                            tags.push(t);
+                        }
+                    }
+                    ch.insert("tags".into(), json!(tags));
+                }
+                "text" => {
+                    let text = it["body"].as_str().unwrap_or("");
+                    let find = p["change"]["find"].as_str().unwrap_or("");
+                    if hits(text, find) != 1 {
+                        return Reply::json(409, &json!({"error": "text_moved"}));
+                    }
+                    ch.insert("body".into(), json!(text.replacen(find, change["replace"].as_str().unwrap_or(""), 1)));
+                }
+                _ => {
+                    for (k, v) in change {
+                        if k == "props" {
+                            let mut props = it["props"].as_object().cloned().unwrap_or_default();
+                            for (pk, pv) in v.as_object().cloned().unwrap_or_default() {
+                                if pv.is_null() {
+                                    props.remove(&pk);
+                                } else {
+                                    props.insert(pk, pv);
+                                }
+                            }
+                            if it["type"] == "식단" && props.keys().any(|k| !MEAL_FIELDS.contains(&k.as_str())) {
+                                return Reply::json(422, &json!({"error": "invalid_props"}));
+                            }
+                            ch.insert("props".into(), Value::Object(props));
+                        } else {
+                            ch.insert(k, v);
+                        }
+                    }
+                }
+            }
+            out["item"] = st.apply(item_id, &ch, "user");
+            let q = st.proposals.get_mut(&id).unwrap();
+            q["status"] = json!("accepted");
+            q["decided_by"] = json!("user");
+            q["applied"] = Value::Object(ch);
+            out["status"] = json!("accepted");
+            Reply::json(200, &out)
+        }
+        _ => Reply::json(404, &json!({"error": "no_route"})),
+    }
+}
+
 fn token_actor(auth: Option<&str>) -> Option<&'static str> {
     match auth?.strip_prefix("Bearer ")? {
         t if t == BOT_TOKEN => Some(BOT_ACTOR),
@@ -212,6 +471,9 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
         && t != a
     {
         return Reply::json(403, &json!({"error": "actor_mismatch"}));
+    }
+    if path.starts_with("/proposal") {
+        return proposal_reply(st, method, path, auth, body);
     }
     match (method, path.split('?').next().unwrap_or("")) {
         ("GET", "/item") => match st.item(query_id(path)) {
@@ -376,7 +638,7 @@ pub fn fake_api_calls(status: u16) -> (Fake, Seen, Calls) {
             return Some(Reply::json(status, &json!({"error": if status == 401 { "bad_token" } else { "token_scope" }})));
         }
         let path = r.path.split('?').next().unwrap_or("");
-        if r.method != "GET" || matches!(path, "/item" | "/changes" | "/daily" | "/find") {
+        if r.method != "GET" || matches!(path, "/item" | "/changes" | "/daily" | "/find" | "/proposals" | "/proposal") {
             let body = r.json();
             record.lock().unwrap().push((r.method.clone(), r.path.clone(), auth.clone(), body.clone()));
             return Some(write_reply(&mut store.lock().unwrap(), &r.method, &r.path, auth.as_deref(), &body));
@@ -386,7 +648,6 @@ pub fn fake_api_calls(status: u16) -> (Fake, Seen, Calls) {
             "/day" if r.path.contains("date=2026-12-27") => yesterday(),
             "/agenda" if r.path.contains("from=2026-12-29&to=2027-01-04") => agenda(),
             "/todos" => todos(),
-            "/triage" => triage(),
             _ => return Some(Reply::json(404, &json!({"error": "no_route"}))),
         };
         Some(Reply::json(200, &v))

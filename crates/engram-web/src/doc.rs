@@ -270,6 +270,7 @@ pub enum SeatBox {
 #[derive(Clone, Debug)]
 pub enum Block {
     Item(Box<ItemView>),
+    Proposal(Box<ProposalView>),
     Notice(Notice),
     NowBar(NowBar),
     Score(Score),
@@ -302,6 +303,88 @@ pub struct ItemView {
     pub old_href: Option<String>,
     /// 고치기. 쓸 수 없는 사람에게는 없다.
     pub edit: Option<Edit>,
+    /// 이 항목에 열린 봇 제안(여백). 데스크톱은 본문 오른쪽, 그 밖은 본문 아래.
+    pub margin: Vec<Row>,
+}
+
+/// 제안 하나(`/proposals/{id}`, 화면 11). 묻는 것, 누가 언제, 까닭, 바뀔 값, 고르기.
+#[derive(Clone, Debug)]
+pub struct ProposalView {
+    pub id: String,
+    /// `memory`, `tags`, `text`, `change`.
+    pub kind: String,
+    pub ask: &'static str,
+    pub who: Option<Who>,
+    pub time: Option<String>,
+    pub why: Option<String>,
+    /// `open`, `accepted`, `rejected`.
+    pub status: String,
+    /// 지금 고를 수 있다(열려 있고 대상이 살아 있다).
+    pub live: bool,
+    /// 나중에로 미뤄 두었다(내일 아침까지 지금 선에 안 보인다).
+    pub later: bool,
+    /// 받아들일 수 없는 까닭(본문 바꾸기의 찾는 글이 사라짐 `text_moved`).
+    pub warn: Option<&'static str>,
+    pub item: Target,
+    pub change: Change,
+    /// 받아들이기(읽은 판 `v`), 나중에, 그대로 두기. 고를 수 없으면 비었다.
+    pub acts: Vec<Act>,
+    /// 「고쳐서」 양식. 쓸 수 없는 사람과 끝난 제안에는 없다.
+    pub fix: Option<Fix>,
+}
+
+/// 제안의 대상 항목.
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub id: String,
+    pub title: String,
+    pub kind: Kind,
+    pub version: String,
+    pub href: String,
+}
+
+/// 바뀔 값. 종류마다 보이는 모양이 다르다.
+#[derive(Clone, Debug)]
+pub enum Change {
+    /// 기억은 그 노트가 곧 제안이다. 받아들이면 확인필요를 뗀다.
+    Memory {
+        title: String,
+        body: String,
+    },
+    Tags {
+        add: Vec<String>,
+        remove: Vec<String>,
+    },
+    /// 본문 한 곳. 앞뒤 글은 찾는 글 둘레의 몇 줄이다.
+    Text {
+        before: String,
+        find: String,
+        replace: String,
+        after: String,
+    },
+    /// 칸(이름, 지금, 바뀐 뒤).
+    Fields(Vec<(String, String, String)>),
+}
+
+/// 「고쳐서」 양식. 받아들이기와 같은 길에 `c.<이름>` 칸을 더해 보낸다.
+#[derive(Clone, Debug)]
+pub struct Fix {
+    pub act: Act,
+    pub open: bool,
+    pub fields: Vec<FixField>,
+}
+
+#[derive(Clone, Debug)]
+pub struct FixField {
+    /// 보낼 이름(`c.title`, `c.add`, `c.replace`, `c.props.<칸>`).
+    pub name: String,
+    pub label: String,
+    pub value: String,
+    /// 여러 줄 글자 칸.
+    pub area: bool,
+    /// 글자 수 한도.
+    pub max: usize,
+    pub hint: Option<&'static str>,
 }
 
 /// 고치는 양식. `open` 이면 글자 칸이 열려 있고, 아니면 「고치기」 단추만 보인다.
@@ -346,6 +429,8 @@ pub struct Doc {
     /// 입력 칸의 한 번 쓰는 열쇠(같은 글을 두 번 보내도 한 번만 들어간다). 입력 칸이 없는 페이지는 없다.
     pub capture_key: Option<String>,
     pub toast: Option<Toast>,
+    /// 데스크톱에서 본문 옆에 여백 칸이 있는 페이지(항목과 봇 제안).
+    pub wide: bool,
 }
 
 impl Doc {
@@ -361,6 +446,7 @@ impl Doc {
             you,
             capture_key: None,
             toast: None,
+            wide: false,
         }
     }
 
@@ -377,6 +463,7 @@ impl Doc {
             you: You::nobody(),
             capture_key: None,
             toast: None,
+            wide: false,
         }
     }
 
@@ -387,19 +474,25 @@ impl Doc {
     /// 이 페이지에 나온 동작 이름(겹치지 않게, 나온 차례).
     pub fn used_actions(&self) -> Vec<&'static Action> {
         let mut out: Vec<&'static Action> = Vec::new();
+        let mut add = |a: &'static Action| {
+            if !out.iter().any(|x| x.name == a.name) {
+                out.push(a);
+            }
+        };
         for b in &self.blocks {
-            if let Block::Item(it) = b
-                && let Some(e) = &it.edit
-            {
-                out.push(e.act.action);
+            match b {
+                Block::Item(it) => {
+                    if let Some(e) = &it.edit {
+                        add(e.act.action);
+                    }
+                    it.margin.iter().flat_map(|r| &r.acts).for_each(|a| add(a.action));
+                }
+                Block::Proposal(p) => p.acts.iter().for_each(|a| add(a.action)),
+                _ => {}
             }
         }
         for r in self.sections().flat_map(Section::rows) {
-            for a in &r.acts {
-                if !out.iter().any(|x| x.name == a.action.name) {
-                    out.push(a.action);
-                }
-            }
+            r.acts.iter().for_each(|a| add(a.action));
         }
         out
     }
@@ -507,7 +600,137 @@ fn item_json(it: &ItemView) -> Value {
         ("long", Value::Bool(it.long)),
         ("old_href", opt(it.old_href.as_deref())),
         ("edit", edit),
+        ("proposals", Value::List(it.margin.iter().map(row_json).collect())),
     ])
+}
+
+fn change_json(c: &Change) -> Value {
+    let strs = |l: &[String]| Value::List(l.iter().map(Value::str).collect());
+    match c {
+        Change::Memory { title, body } => Value::dict([("title", Value::str(title)), ("body", Value::str(body))]),
+        Change::Tags { add, remove } => Value::dict([("add", strs(add)), ("remove", strs(remove))]),
+        Change::Text { before, find, replace, after } => Value::dict([
+            ("before", Value::str(before)),
+            ("find", Value::str(find)),
+            ("replace", Value::str(replace)),
+            ("after", Value::str(after)),
+        ]),
+        Change::Fields(f) => Value::dict([(
+            "fields",
+            Value::List(
+                f.iter()
+                    .map(|(k, now, next)| Value::dict([("name", Value::str(k)), ("now", Value::str(now)), ("next", Value::str(next))]))
+                    .collect(),
+            ),
+        )]),
+    }
+}
+
+fn proposal_json(p: &ProposalView) -> Value {
+    let fix = p.fix.as_ref().map_or(Value::Null, |f| {
+        let mut a = act_json(&f.act);
+        if let Value::Dict(m) = &mut a {
+            m.insert("send".into(), Value::List(f.fields.iter().map(|x| Value::str(&x.name)).collect()));
+        }
+        a
+    });
+    Value::dict([
+        ("role", Value::str(role::PROPOSAL)),
+        ("id", Value::str(&p.id)),
+        ("kind", Value::str(&p.kind)),
+        ("ask", Value::str(p.ask)),
+        ("who", p.who.as_ref().map_or(Value::Null, Who::json)),
+        ("time", opt(p.time.as_deref())),
+        ("why", opt(p.why.as_deref())),
+        ("status", Value::str(&p.status)),
+        ("live", Value::Bool(p.live)),
+        ("later", Value::Bool(p.later)),
+        ("warn", opt(p.warn)),
+        (
+            "item",
+            Value::dict([
+                ("id", Value::str(&p.item.id)),
+                ("title", Value::str(&p.item.title)),
+                ("kind", Value::str(p.item.kind.code())),
+                ("version", Value::str(&p.item.version)),
+                ("href", Value::str(&p.item.href)),
+            ]),
+        ),
+        ("change", change_json(&p.change)),
+        ("actions", Value::List(p.acts.iter().map(act_json).collect())),
+        ("fix", fix),
+    ])
+}
+
+fn act_md(a: &Act) -> String {
+    let fields: String = a.fields.iter().map(|(k, v)| format!(" {k}={v}")).collect();
+    format!("- {}: `{} {}`{fields} ({})\n", a.action.label, a.action.method.as_str(), a.path, who_words(a.action.who))
+}
+
+fn proposal_md(p: &ProposalView) -> String {
+    let mut out = format!("## {} | #{}\n\n", md_inline(p.ask), p.id);
+    let mut line: Vec<String> = Vec::new();
+    if let Some(w) = &p.who {
+        line.push(md_inline(w.name()));
+    }
+    if let Some(t) = &p.time {
+        line.push(t.clone());
+    }
+    line.push(format!("{}: [{}]({}) v{}", words::PROPOSAL_ITEM, md_inline(&p.item.title), p.item.href, p.item.version));
+    out.push_str(&format!("{}\n\n", line.join(" | ")));
+    if let Some(w) = &p.why {
+        out.push_str(&format!("{}: {}\n\n", words::PROPOSAL_WHY, md_inline(w)));
+    }
+    out.push_str(&format!("### {}\n\n", words::PROPOSAL_CHANGE));
+    match &p.change {
+        Change::Memory { title, body } => {
+            out.push_str(&format!("**{}**\n\n", md_inline(title)));
+            if !body.trim().is_empty() {
+                out.push_str(body.trim_end());
+                out.push_str("\n\n");
+            }
+        }
+        Change::Tags { add, remove } => {
+            for t in add {
+                out.push_str(&format!("- {}\n", words::tag_add(t)));
+            }
+            for t in remove {
+                out.push_str(&format!("- {}\n", words::tag_remove(t)));
+            }
+            out.push('\n');
+        }
+        Change::Text { before, find, replace, after } => {
+            // 앞뒤 글은 줄을 풀어 한 줄로, 바뀌는 곳은 ~~지울 글~~ 과 **넣을 글** 로
+            out.push_str(&format!("{} ~~{}~~ **{}** {}\n\n", md_inline(before), md_inline(find), md_inline(replace), md_inline(after)));
+        }
+        Change::Fields(f) => {
+            out.push_str(&format!("| {} | {} | {} |\n|---|---|---|\n", words::PROPOSAL_FIELD, words::PROPOSAL_NOW, words::PROPOSAL_NEXT));
+            for (k, now, next) in f {
+                out.push_str(&format!("| {} | {} | {} |\n", md_inline(k), md_inline(now), md_inline(next)));
+            }
+            out.push('\n');
+        }
+    }
+    if p.status != "open" || !p.live {
+        out.push_str(&format!("> {} ({})\n\n", words::proposal_state(&p.status), p.status));
+    } else if p.later {
+        out.push_str(&format!("> {}\n\n", words::PROPOSAL_LATER_UNTIL));
+    }
+    if let Some(w) = p.warn {
+        out.push_str(&format!("> {} ({w})\n\n", md_inline(words::reason(w))));
+    }
+    for a in &p.acts {
+        out.push_str(&act_md(a));
+    }
+    if let Some(f) = &p.fix {
+        let send: Vec<&str> = f.fields.iter().map(|x| x.name.as_str()).collect();
+        out.push_str(act_md(&f.act).trim_end());
+        out.push_str(&format!(" | {}: {}\n", words::PROPOSAL_FIX, send.join(", ")));
+    }
+    if !p.acts.is_empty() || p.fix.is_some() {
+        out.push('\n');
+    }
+    out
 }
 
 fn item_md(it: &ItemView) -> String {
@@ -563,12 +786,20 @@ fn item_md(it: &ItemView) -> String {
         }
         out.push('\n');
     }
+    if !it.margin.is_empty() {
+        out.push_str(&format!("### {}\n\n", words::MARGIN_TITLE));
+        for r in &it.margin {
+            row_md(&mut out, r);
+        }
+        out.push('\n');
+    }
     out
 }
 
 fn block_json(b: &Block) -> Value {
     match b {
         Block::Item(it) => item_json(it),
+        Block::Proposal(p) => proposal_json(p),
         Block::Seat(b) => seat_json(b),
         Block::Notice(n) => Value::dict([
             ("role", Value::str(role::NOTICE)),
@@ -736,6 +967,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Notice(n) => out.push_str(&format!("> {} ({})\n\n", md_inline(&n.text), n.code)),
             Block::Seat(b) => out.push_str(&seat_md(b)),
             Block::Item(it) => out.push_str(&item_md(it)),
+            Block::Proposal(p) => out.push_str(&proposal_md(p)),
             Block::NowBar(n) => {
                 out.push_str(&format!("## {} {} | {} | {}\n\n", words::NOW_LABEL, n.time, n.date, tz));
                 out.push_str(&format!("{}\n\n", words::waiting_pill(n.waiting)));

@@ -50,6 +50,62 @@ pub const ITEM_START_HINT: &str = "14:30처럼. 비우면 하루 종일";
 pub const ITEM_EMPTY_BODY: &str = "본문이 없습니다.";
 pub const ITEM_DROPPED: &str = "그만둠";
 pub const ITEM_PICTURE: &str = "그림 열기";
+
+// 제안 하나(화면 11)와 항목 여백
+pub const PROPOSAL_TITLE: &str = "제안";
+pub const PROPOSAL_WHY: &str = "까닭";
+pub const PROPOSAL_CHANGE: &str = "바뀔 값";
+pub const PROPOSAL_ITEM: &str = "대상";
+pub const PROPOSAL_FIELD: &str = "칸";
+pub const PROPOSAL_DEL: &str = "지울 글";
+pub const PROPOSAL_INS: &str = "넣을 글";
+pub const YES: &str = "예";
+pub const NO: &str = "아니오";
+pub const PROPOSAL_NOW: &str = "지금";
+pub const PROPOSAL_NEXT: &str = "바뀐 뒤";
+pub const PROPOSAL_FIX: &str = "고쳐서";
+pub const PROPOSAL_FIX_SAVE: &str = "고쳐서 받아들이기";
+pub const PROPOSAL_FIX_CANCEL: &str = "그만 고치기";
+pub const PROPOSAL_ADD_LABEL: &str = "더할 태그";
+pub const PROPOSAL_REMOVE_LABEL: &str = "뺄 태그";
+pub const PROPOSAL_TAGS_HINT: &str = "띄어 써서 여럿. 예: 여행 2026";
+pub const PROPOSAL_REPLACE_LABEL: &str = "바꿀 글";
+pub const PROPOSAL_LATER_UNTIL: &str = "내일 아침 8시에 다시 보입니다.";
+pub const PROPOSAL_MEMORY: &str = "기억 제안";
+pub const MARGIN_TITLE: &str = "봇 제안";
+pub const MARGIN_OPEN: &str = "자세히";
+
+/// 제안의 묻는 글(종류마다).
+pub fn proposal_ask(kind: &str) -> &'static str {
+    match kind {
+        "memory" => "이 기억을 받아들일까요?",
+        "tags" => "태그를 바꿀까요?",
+        "text" => "본문 한 곳을 바꿀까요?",
+        "change" => "칸을 바꿀까요?",
+        _ => "이 제안을 받아들일까요?",
+    }
+}
+
+/// 끝난 제안의 한 줄.
+pub fn proposal_state(status: &str) -> &'static str {
+    match status {
+        "accepted" => "받아들인 제안입니다.",
+        "rejected" => "그대로 둔 제안입니다.",
+        _ => "이제 고를 수 없는 제안입니다. 대상이 그사이 바뀌었거나 그만뒀습니다.",
+    }
+}
+
+pub fn tag_add(t: &str) -> String {
+    format!("#{t} 더하기")
+}
+
+pub fn tag_remove(t: &str) -> String {
+    format!("#{t} 빼기")
+}
+
+pub fn text_change(replace: &str) -> String {
+    format!("본문 고치기: {}", clip(replace, 80))
+}
 pub const SEAT_LINK: &str = "이 기기 승인 받기";
 pub const SEAT_START: &str =
     "이 기기는 보기만입니다. 사람 기기(폰, 아이패드, 맥북)의 새 화면에서 승인하면 30일 동안 이 기기에서도 고칠 수 있습니다.";
@@ -181,6 +237,14 @@ pub fn reason(code: &str) -> &'static str {
         "cannot_revert" => "이 변경은 여기서 되돌리지 못합니다.",
         "repeat_no_undo" => "반복 할 일은 끝내면 다음 회차가 생겨 여기서 되돌리지 않습니다.",
         "own_only" => "봇은 자기가 한 것만 되돌립니다.",
+        "proposal_closed" => "이미 고른 제안입니다.",
+        "proposal_stale" => "대상이 그사이 그만뒀거나 이미 확인돼 고를 수 없는 제안입니다.",
+        "text_moved" => "바꿀 글이 본문에서 사라졌거나 여러 곳이 되어 받아들이지 못했습니다. 노트를 열어 직접 고쳐 주세요.",
+        "text_not_found" => "바꿀 글이 본문에 없습니다.",
+        "text_ambiguous" => "바꿀 글이 본문에 여러 번 있습니다. 앞뒤 글을 더 넣어 한 곳만 가리켜 주세요.",
+        "item_closed" => "그만둔 항목에는 제안하지 않습니다.",
+        "not_owner" => "주인만 고를 수 있습니다.",
+        "source_key_reused" => "같은 열쇠로 다른 제안을 보냈습니다.",
         "not_built" => NOT_BUILT,
         "not_found" => "없는 주소입니다.",
         "api_down" => "엔그램 API 에 닿지 않습니다. 잠시 뒤 다시 열어 주세요.",
@@ -207,6 +271,10 @@ pub fn did(code: &str, title: &str) -> String {
         "reverted" => format!("{t}되돌렸습니다."),
         "saved" => format!("{t}저장했습니다."),
         "unchanged" => "바뀐 것이 없어 그대로 두었습니다.".to_owned(),
+        "accepted" => format!("{t}제안을 받아들였습니다."),
+        "rejected" => format!("{t}제안을 그대로 두었습니다."),
+        "later" => format!("{t}제안을 내일 아침에 다시 보입니다."),
+        "proposed" => "제안을 남겼습니다.".to_owned(),
         _ => String::new(),
     }
 }

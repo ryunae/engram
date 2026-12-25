@@ -93,7 +93,7 @@ fn formats_agree() {
     };
     let ids = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<BTreeSet<_>>();
     assert_eq!(section_ids("past"), ids(&["101", "102", "111", "301", "302", "401", "411"]));
-    assert_eq!(section_ids("waiting"), ids(&["501", "502"]));
+    assert_eq!(section_ids("waiting"), ids(&["501", "502", "503", "504", "505"]));
     assert_eq!(section_ids("today"), ids(&["201", "202", "203"]));
     assert_eq!(section_ids("ahead"), ids(&["402", "403", "421", "422", "221", "231", "232", "233", "234", "235"]));
     let ahead = v["blocks"].as_array().unwrap().iter().find(|b| b["section"] == "ahead").unwrap();
@@ -117,7 +117,7 @@ fn formats_agree() {
     // 지금 막대와 기다림 수
     assert_eq!(v["blocks"][1]["time"], "13:20");
     assert_eq!(v["blocks"][1]["date"], "12월 28일 월요일");
-    assert_eq!(v["blocks"][1]["waiting"], 2);
+    assert_eq!(v["blocks"][1]["waiting"], 5);
     assert_eq!(v["time_zone"], "Asia/Seoul");
     // 지난 날짜·막힘은 표시만이 아니라 내용(flagged, meta)으로도 나간다
     let today_rows = &v["blocks"][4]["groups"][0]["rows"];
@@ -135,8 +135,8 @@ fn actions_are_listed_with_who_and_humans_only_on_server() {
     let accept = v["actions"].as_array().unwrap().iter().find(|a| a["name"] == "accept").unwrap();
     assert_eq!(accept["who"], serde_json::json!(["human"]));
     assert_eq!(accept["path"], "/proposals/{id}/accept");
-    assert_eq!(accept["ready"], false);
-    assert!(get(s.local, "/now.md", &[]).text().contains("| accept | POST | `/proposals/{id}/accept` | 사람만 | false |"));
+    assert_eq!(accept["ready"], true);
+    assert!(get(s.local, "/now.md", &[]).text().contains("| accept | POST | `/proposals/{id}/accept` | 사람만 | true |"));
     // 줄의 동작은 채운 경로와 누가 하는지를 싣는다
     let waiting = v["blocks"].as_array().unwrap().iter().find(|b| b["section"] == "waiting").unwrap();
     let first = &waiting["groups"][0]["rows"][0];
@@ -156,7 +156,7 @@ fn actions_are_listed_with_who_and_humans_only_on_server() {
     h.push(("Authorization", &bot));
     h.push(j[0]);
     assert_eq!(request(s.served, "POST", "/proposals/501/accept", None, &h).status, 403);
-    // 사람 기기(serve 문, human_devices)는 이 화면이 낸 양식으로만(Origin 이 이 문과 같아야). 받아들이기는 아직 501
+    // 사람 기기(serve 문, human_devices)는 이 화면이 낸 양식으로만(Origin 이 이 문과 같아야). 받아들이기는 읽은 판(v)이 있어야 한다
     let served_origin = |origin: Option<&'static str>| {
         let mut h = served_headers();
         h.extend(origin.map(|o| ("Origin", o)));
@@ -164,6 +164,8 @@ fn actions_are_listed_with_who_and_humans_only_on_server() {
         h
     };
     let r = request(s.served, "POST", "/proposals/501/accept", None, &served_origin(Some("https://mac.example:8769")));
+    assert_eq!((r.status, r.json()["error"].as_str()), (400, Some("bad_form")));
+    let r = request(s.served, "POST", "/bots/x/trust", None, &served_origin(Some("https://mac.example:8769")));
     assert_eq!((r.status, r.json()["error"].as_str()), (501, Some("not_built")));
     let r = request(s.served, "POST", "/proposals/501/accept", None, &served_origin(None));
     assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("bad_origin")));
@@ -186,7 +188,7 @@ fn actions_are_listed_with_who_and_humans_only_on_server() {
     let mut h = served_origin(Some("https://mac.example:8769"));
     h.pop();
     h.push(("Accept", "text/html"));
-    let r = request(s.served, "POST", "/proposals/501/accept", None, &h);
+    let r = request(s.served, "POST", "/bots/x/trust", None, &h);
     assert_eq!(r.status, 501);
     assert!(r.text().contains("href=\"https://old.example:8769\""));
     // 없는 방법은 405

@@ -8,7 +8,8 @@ use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
-    Act, Block, Doc, Edit, ItemView, Kind, Lane, Level, Notice, NowBar, Row, Score, SeatBox, Section, Style, Tab, Toast, Who, You,
+    Act, Block, Change, Doc, Edit, Fix, ItemView, Kind, Lane, Level, Notice, NowBar, ProposalView, Row, Score, SeatBox, Section, Style,
+    Tab, Toast, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite};
 use crate::role;
@@ -143,8 +144,9 @@ pub fn ask(r: &Row, you: &You) -> Html {
                     p.who {
                         @if let Some(w) = &r.who { b { (w.name()) } }
                         @if let Some(t) = &r.time { span.sep aria-hidden="true" { " | " } time { (t) } }
+                        @for m in &r.meta { span.sep aria-hidden="true" { " | " } span { (m) } }
                     }
-                    p.q { (r.title) }
+                    @if let Some(h) = &r.href { a.q href=(h) { (r.title) } } @else { p.q { (r.title) } }
                 }
             }
             @if let Some(b) = &r.body { p.w { (b) } }
@@ -310,7 +312,27 @@ fn edit_form(it: &ItemView, e: &Edit) -> Html {
 }
 
 /// 항목 하나. 제목, 둘째 줄, 틀 칸, 본문(그린 것), 동작. 고치는 중이면 본문 자리에 양식.
-pub fn item(it: &ItemView) -> Html {
+/// 항목 화면의 봇 제안 여백. 묻는 카드와 같은 부품이다.
+fn margin(it: &ItemView, you: &You) -> Html {
+    html! {
+        aside.margin data-role=(role::MARGIN) aria-labelledby="h-margin" {
+            h2 id="h-margin" { (words::MARGIN_TITLE) small { (it.margin.len()) } }
+            @for r in &it.margin { (ask(r, you)) }
+        }
+    }
+}
+
+pub fn item(it: &ItemView, you: &You) -> Html {
+    html! {
+        @if it.margin.is_empty() {
+            (item_body(it))
+        } @else {
+            div.iwrap { (item_body(it)) (margin(it, you)) }
+        }
+    }
+}
+
+fn item_body(it: &ItemView) -> Html {
     let editing = it.edit.as_ref().filter(|e| e.open);
     html! {
         article.item data-role=(role::ITEM) data-id=(it.id) data-kind=(it.kind.code()) data-version=(it.version) {
@@ -355,9 +377,117 @@ pub fn item(it: &ItemView) -> Html {
     }
 }
 
+fn fix_form(p: &ProposalView, f: &Fix) -> Html {
+    html! {
+        form.edit method="post" action=(f.act.path) data-role=(role::PROPOSAL_FIX) {
+            (hidden(&f.act))
+            @for x in &f.fields {
+                @if x.area {
+                    label.fld {
+                        span.lb { (x.label) }
+                        textarea.area name=(x.name) rows="8" maxlength=(x.max) { (x.value) }
+                    }
+                } @else {
+                    (field(&x.label, &x.name, &x.value, x.max, x.hint, false))
+                }
+            }
+            div.acts {
+                button.b.p type="submit" data-role=(role::ACTION) data-action=(f.act.action.name) {
+                    (icon(Icon::Accept, Size::Row)) span { (words::PROPOSAL_FIX_SAVE) }
+                }
+                a.b href={ (crate::views::proposal::PREFIX) (p.id) } { (icon(Icon::Reject, Size::Row)) span { (words::PROPOSAL_FIX_CANCEL) } }
+            }
+        }
+    }
+}
+
+fn change_part(c: &Change) -> Html {
+    html! {
+        @match c {
+            Change::Memory { title, body } => {
+                p.q { (title) }
+                @if !body.trim().is_empty() { p.pre { (body) } }
+            }
+            Change::Tags { add, remove } => {
+                div.chips {
+                    @for t in add { span.c data-role=(role::CHIP) data-change="add" { (icon(Icon::Add, Size::Small)) span { (words::tag_add(t)) } } }
+                    @for t in remove { span.c.del data-role=(role::CHIP) data-change="remove" { (icon(Icon::Reject, Size::Small)) span { (words::tag_remove(t)) } } }
+                }
+            }
+            Change::Text { before, find, replace, after } => {
+                p.diff {
+                    @if !before.is_empty() { span.cx { (before) } }
+                    del { span.vh { (words::PROPOSAL_DEL) } (find) }
+                    ins { span.vh { (words::PROPOSAL_INS) } (replace) }
+                    @if !after.is_empty() { span.cx { (after) } }
+                }
+            }
+            Change::Fields(f) => {
+                div.scroll {
+                    table.tbl {
+                        thead { tr { th scope="col" { (words::PROPOSAL_FIELD) } th scope="col" { (words::PROPOSAL_NOW) } th scope="col" { (words::PROPOSAL_NEXT) } } }
+                        tbody { @for (k, now, next) in f { tr { th scope="row" { (k) } td { (now) } td { b { (next) } } } } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 제안 하나. 묻는 것, 누가 언제, 대상과 까닭, 바뀔 값, 고르기(또는 끝난 상태 한 줄).
+pub fn proposal(p: &ProposalView, you: &You) -> Html {
+    let fixing = p.fix.as_ref().filter(|f| f.open);
+    let acts: Vec<&Act> = p.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
+    let closed = p.status != "open" || !p.live;
+    html! {
+        article.prop data-role=(role::PROPOSAL) data-id=(p.id) data-kind=(p.kind) data-status=(p.status) data-live=(p.live) {
+            header.ihd {
+                @if let Some(w) = &p.who { (who_badge(w, Size::Row)) } @else { span.ki { (icon(Icon::Memory, Size::Row)) } }
+                div {
+                    h1 { (p.ask) }
+                    @if p.who.is_some() || p.time.is_some() {
+                        p.m {
+                            @if let Some(w) = &p.who { span.nm { (w.name()) } }
+                            @if let Some(t) = &p.time { @if p.who.is_some() { span.sep aria-hidden="true" { " | " } } time { (t) } }
+                        }
+                    }
+                }
+            }
+            dl.flds {
+                div { dt { (words::PROPOSAL_ITEM) } dd { a.tl href=(p.item.href) { (p.item.title) } } }
+                @if let Some(w) = &p.why { div { dt { (words::PROPOSAL_WHY) } dd { (w) } } }
+            }
+            section.chg data-role=(role::PROPOSAL_CHANGE) aria-labelledby="h-chg" {
+                h2 id="h-chg" { (words::PROPOSAL_CHANGE) }
+                (change_part(&p.change))
+            }
+            @if let Some(w) = p.warn { p.hint.warn { (icon(Icon::Warn, Size::Small)) span { (words::reason(w)) } } }
+            @if closed {
+                p.state { (icon(Icon::Accept, Size::Small)) span { (words::proposal_state(&p.status)) } }
+            } @else if p.later {
+                p.hint { (icon(Icon::Later, Size::Small)) span { (words::PROPOSAL_LATER_UNTIL) } }
+            }
+            @if let Some(f) = fixing {
+                (fix_form(p, f))
+            } @else if !acts.is_empty() {
+                div.acts {
+                    @for a in acts.iter().filter(|a| a.primary) { (act_button(a)) }
+                    @if p.fix.is_some() {
+                        a.b href={ (crate::views::proposal::PREFIX) (p.id) "?edit=1" } data-role=(role::PROPOSAL_FIX_OPEN) {
+                            (icon(Icon::Edit, Size::Row)) span { (words::PROPOSAL_FIX) }
+                        }
+                    }
+                    @for a in acts.iter().filter(|a| !a.primary) { (act_button(a)) }
+                }
+            }
+        }
+    }
+}
+
 pub fn block(b: &Block, you: &You) -> Html {
     match b {
-        Block::Item(it) => item(it),
+        Block::Item(it) => item(it, you),
+        Block::Proposal(p) => proposal(p, you),
         Block::Seat(s) => seat_box(s),
         Block::Notice(n) => notice(n),
         Block::NowBar(n) => nowbar(n),
@@ -514,7 +644,7 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 script src=(assets::url("htmx.min.js")) defer {}
                 script src=(assets::url("web.js")) defer {}
             }
-            body {
+            body.wide[d.wide] {
                 (sprite())
                 a.skip href="#main" { (words::SKIP) }
                 header.top {

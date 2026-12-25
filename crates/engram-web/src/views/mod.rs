@@ -3,6 +3,7 @@
 pub mod find;
 pub mod item;
 pub mod now;
+pub mod proposal;
 
 use std::sync::Arc;
 
@@ -100,6 +101,17 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     render(&web, &d, fmt)
 }
 
+async fn proposal_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let Some(id) = proposal::id_of(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
+    let (fmt, _, _) = Format::pick(&path, req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = proposal::Ask { edit: one("edit") == Some("1"), say: one("say") };
+    let d = proposal::load(&web, &who, id, &ask, None).await;
+    render(&web, &d, fmt)
+}
+
 /// 입력 칸의 한 줄 풀이(htmx 가 칸 아래에 넣는 조각). .json 으로 물으면 풀이를 JSON 으로 준다.
 async fn say_part(req: Request) -> Response {
     let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
@@ -127,6 +139,8 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/say.json", get(say_part))
         // 항목 하나. `/items/7.md` 도 같은 자리에 걸린다(끝말은 처리기가 가른다). 저장(POST)은 동작 표가 단다
         .route("/items/{id}", get(item_page))
+        // 제안 하나. 고르기(POST …/accept 등)는 동작 표가 단다
+        .route("/proposals/{id}", get(proposal_page))
         .route("/assets/{*name}", get(crate::assets::serve))
         .fallback(missing)
 }

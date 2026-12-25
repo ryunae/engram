@@ -34,3 +34,10 @@ pub const SEAT: &str = "seat";
 pub const ITEM: &str = "item";
 pub const ITEM_BODY: &str = "item-body";
 pub const ITEM_EDIT: &str = "item-edit";
+/// 제안 하나(`/proposals/{id}`)와 그 바뀔 값, 「고쳐서」 양식. 항목 화면의 봇 제안 여백.
+pub const PROPOSAL: &str = "proposal";
+pub const PROPOSAL_CHANGE: &str = "proposal-change";
+pub const PROPOSAL_FIX: &str = "proposal-fix";
+/// 「고쳐서」 양식을 여는 링크.
+pub const PROPOSAL_FIX_OPEN: &str = "proposal-fix-open";
+pub const MARGIN: &str = "margin";
