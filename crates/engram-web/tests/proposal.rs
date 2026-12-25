@@ -160,7 +160,9 @@ fn human_accepts_fixes_rejects_and_defers() {
     let r = post(s.served, "/proposals/504/accept", &format!("v=3&back=%2Fproposals%2F504&c.day={}", enc("2026-12-31")), &form);
     assert_eq!(location(&r), "/now?did=accepted&item=201");
     assert_eq!(decides(&calls).pop().unwrap().2["change"], json!({"day": "2026-12-31"}));
-    assert_eq!(page(s.served, "/items/201.json")["blocks"][0]["meta"], json!(["2026-12-31"]));
+    // 할 일의 날짜는 자세히 칸에 보인다
+    let plan = &page(s.served, "/items/201.json")["blocks"][0]["plan"];
+    assert_eq!(plan.as_array().unwrap().iter().find(|p| p["key"] == "day").unwrap()["value"], "12월 31일 목요일");
 
     // 기억 고쳐서 받아들이기: 제목을 바꾸고 확인필요를 뗀다
     let r = post(

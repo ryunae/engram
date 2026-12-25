@@ -12,8 +12,10 @@ path = "src/main.rs"
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
+engram-base = { path = "../engram-base" }
 engram-cli = { path = "../engram-cli", default-features = false }
 engram-core = { path = "../engram-core" }
+engram-ics = { path = "../engram-ics" }
 engram-mdhtml = { path = "../engram-mdhtml" }
 jiff = "1"
 maud = { version = "0.28", features = ["axum"] }

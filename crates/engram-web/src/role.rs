@@ -34,6 +34,8 @@ pub const SEAT: &str = "seat";
 pub const ITEM: &str = "item";
 pub const ITEM_BODY: &str = "item-body";
 pub const ITEM_EDIT: &str = "item-edit";
+/// 할 일·일정 자세히(화면 14). 줄마다 `data-key`.
+pub const PLAN: &str = "plan";
 /// 제안 하나(`/proposals/{id}`)와 그 바뀔 값, 「고쳐서」 양식. 항목 화면의 봇 제안 여백.
 pub const PROPOSAL: &str = "proposal";
 pub const PROPOSAL_CHANGE: &str = "proposal-change";

@@ -954,8 +954,10 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "engram-base",
  "engram-cli",
  "engram-core",
+ "engram-ics",
  "engram-mdhtml",
  "engram-testkit",
  "jiff",

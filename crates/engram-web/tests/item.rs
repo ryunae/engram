@@ -1,5 +1,5 @@
 //! 항목 화면(`/items/{id}`) 시험: 세 형식, 본문 그리기, 고치기(제목, 본문, 날짜, 틀 칸), 거절 뒤 친 글 지키기,
-//! 봇과 노트 본문, 긴 본문. 사람은 serve 문의 사람 기기(phone), 봇은 토큰으로 보낸다.
+//! 봇과 노트 본문, 긴 본문, 할 일·일정 자세히(앞일·뒷일, 끝 시각, 끝 날, 반복, 프로젝트). 사람은 serve 문의 사람 기기(phone), 봇은 토큰으로 보낸다.
 
 mod common;
 
@@ -215,4 +215,134 @@ fn bots_edit_fields_but_not_note_bodies() {
     let r = post(s.served, "/items/302", "v=4&body=x", &served_form());
     assert_eq!(r.status, 422);
     assert!(r.text().contains("data-code=\"body_long\""));
+}
+
+fn plan_of(v: &Value) -> Vec<(String, String)> {
+    v["blocks"][0]["plan"]
+        .as_array()
+        .expect("자세히 칸")
+        .iter()
+        .map(|p| (p["key"].as_str().unwrap().to_owned(), p["value"].as_str().unwrap().to_owned()))
+        .collect()
+}
+
+#[test]
+fn task_and_event_details_in_three_formats() {
+    let (api, _, _) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let page = |p: &str| request(s.served, "GET", p, None, &served_headers());
+
+    // 할 일: 상태, 프로젝트, 앞일(이 일이 기다리는 일), 뒷일(이 일을 기다리는 일). 관련 연결은 앞일이 아니다
+    let v = page("/items/201.json").json();
+    let task = &v["blocks"][0];
+    assert_eq!(
+        plan_of(&v),
+        [("status", "할 일"), ("project", "예시 프로젝트"), ("before", ""), ("after", "")].map(|(k, v)| (k.to_owned(), v.to_owned()))
+    );
+    assert_eq!(task["plan"][2]["links"], json!([{"title": "서류 챙기기", "href": "/items/202", "done": false}]));
+    assert_eq!(task["plan"][3]["links"], json!([{"title": "견적 답 기다리기", "href": "/items/203", "done": false}]));
+    assert_eq!(task["meta"], json!([]), "할 일의 날짜와 프로젝트는 둘째 줄에 다시 적지 않는다");
+    assert_eq!(task["edit"]["send"], json!(["v", "title", "body", "day", "repeat", "project"]));
+    let html = page("/items/201").text();
+    let plan = html.split("data-role=\"plan\"").nth(1).expect("자세히 칸").split("</dl>").next().unwrap();
+    assert!(plan.contains("data-key=\"before\"") && plan.contains("<a href=\"/items/202\">서류 챙기기</a>"), "{plan}");
+    assert!(!plan.contains("/items/301"), "관련 연결은 자세히 칸에 없다: {plan}");
+    let md = page("/items/201.md").text();
+    assert!(md.contains("- 앞일: [서류 챙기기](/items/202.md)\n") && md.contains("- 뒷일: [견적 답 기다리기](/items/203.md)\n"), "{md}");
+    assert!(md.contains("| v, title, body, day, repeat, project"), "{md}");
+
+    // 일정: 날짜, 시각(시작과 끝), 반복, 프로젝트, 함께하는 사람과 장소
+    let v = page("/items/401.json").json();
+    assert_eq!(
+        plan_of(&v),
+        [
+            ("day", "내일"),
+            ("time", "10:00 - 11:00"),
+            ("repeat", "매주 화"),
+            ("project", "예시 프로젝트"),
+            ("with", "예시 사람, 예시 회의실")
+        ]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    );
+    assert_eq!(v["blocks"][0]["edit"]["send"], json!(["v", "title", "body", "day", "start", "end", "end_day", "repeat", "project"]));
+    let md = page("/items/401.md").text();
+    assert!(md.contains("- 시각: 10:00 - 11:00\n- 반복: 매주 화\n"), "{md}");
+
+    // 노트에는 자세히 칸이 없다
+    let v = page("/items/301.json").json();
+    assert_eq!(v["blocks"][0]["plan"], json!([]));
+    assert!(!page("/items/301").text().contains("data-role=\"plan\""));
+}
+
+#[test]
+fn event_end_repeat_and_project_edits() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let form = served_form();
+    let html = request(s.served, "GET", "/items/401?edit=1", None, &served_headers()).text();
+    for (k, v) in [("start", "10:00"), ("end", "11:00"), ("end_day", ""), ("repeat", "매주 화"), ("project", "예시 프로젝트")] {
+        assert!(html.contains(&format!("name=\"{k}\" value=\"{v}\"")), "{k}: {html}");
+    }
+
+    // 끝 시각, 반복(뺀 날은 옮긴다), 프로젝트 비우기(null)
+    let r = post(s.served, "/items/401", &format!("v=2&end=11:30&repeat={}&project=", enc("매주 화 목")), &form);
+    assert_eq!(location(&r), "/items/401?did=saved");
+    assert_eq!(
+        puts(&calls).pop().unwrap().1["changes"],
+        json!({"ends_at": "11:30", "repeat": {"every": "week", "days": [2, 4], "skip": ["2027-01-05"]}, "project": null})
+    );
+    // 지금 규칙을 글로 쓴 것과 같으면 보내지 않는다
+    let r = post(s.served, "/items/401", &format!("v=3&repeat={}&end=11:30", enc("매주 화목")), &form);
+    assert_eq!(location(&r), "/items/401?did=unchanged");
+
+    // 못 읽는 반복, 끝이 시작보다 앞섬: 보내지 않고 친 글을 둔 채 다시 그린다
+    let n = puts(&calls).len();
+    let r = post(s.served, "/items/401", &format!("v=3&repeat={}", enc("가끔")), &form);
+    assert_eq!(r.status, 422);
+    let html = r.text();
+    assert!(html.contains("data-code=\"bad_repeat\"") && html.contains("name=\"repeat\" value=\"가끔\""), "{html}");
+    let r = post(s.served, "/items/401", "v=3&end=09:00", &form);
+    assert!(r.status == 422 && r.text().contains("data-code=\"bad_range\""));
+    let r = post(s.served, "/items/401", "v=3&end_day=2026-12-28", &form);
+    assert!(r.status == 422 && r.text().contains("data-code=\"bad_range\""));
+    assert_eq!(puts(&calls).len(), n, "거절한 양식은 API 에 보내지 않는다");
+
+    // 여러 날 일정은 끝 시각이 시작 시각보다 앞서도 된다
+    let r = post(s.served, "/items/401", "v=3&end_day=2026-12-30&end=09:00", &form);
+    assert_eq!(location(&r), "/items/401?did=saved");
+    assert_eq!(puts(&calls).pop().unwrap().1["changes"], json!({"ends_at": "09:00", "end_day": "2026-12-30"}));
+    let v = request(s.served, "GET", "/items/401.json", None, &served_headers()).json();
+    assert_eq!(
+        plan_of(&v)[..2],
+        [("day".to_owned(), "내일 - 12월 30일 수요일".to_owned()), ("time".to_owned(), "10:00 - 09:00".to_owned())]
+    );
+
+    // 모르는 프로젝트는 API 가 거절한다. 반복을 비우면 반복 없음
+    let r = post(s.served, "/items/401", &format!("v=4&project={}", enc("없는 프로젝트")), &form);
+    assert!(r.status == 422 && r.text().contains("data-code=\"unknown_project\""));
+    let r = post(s.served, "/items/401", &format!("v=4&repeat=&project={}", enc("다른 프로젝트")), &form);
+    assert_eq!(location(&r), "/items/401?did=saved");
+    assert_eq!(puts(&calls).pop().unwrap().1["changes"], json!({"repeat": null, "project": "다른 프로젝트"}));
+}
+
+#[test]
+fn task_repeat_has_no_skipped_days() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let form = served_form();
+    // 반복 할 일의 규칙이 칸에 글로 보인다
+    let v = request(s.served, "GET", "/items/231.json", None, &served_headers()).json();
+    assert!(plan_of(&v).contains(&("repeat".to_owned(), "매일".to_owned())), "{v}");
+    // 날짜 없는 할 일도 반복을 단다(끝낸 날이 기준). 회차 수와 끝 날짜는 함께 못 쓴다
+    let r = post(s.served, "/items/202", &format!("v=2&repeat={}", enc("매달 | 10번")), &form);
+    assert_eq!(location(&r), "/items/202?did=saved");
+    assert_eq!(puts(&calls).pop().unwrap().1["changes"], json!({"repeat": {"every": "month", "count": 10}}));
+    let v = request(s.served, "GET", "/items/202.json", None, &served_headers()).json();
+    assert!(plan_of(&v).contains(&("repeat".to_owned(), "매달 | 10번".to_owned())), "{v}");
+    let r = post(s.served, "/items/202", &format!("v=3&repeat={}", enc("매달 | 10번 | 2027-12-31까지")), &form);
+    assert!(r.status == 422 && r.text().contains("data-code=\"bad_repeat\""));
+    // 봇도 같은 길로 고친다(사람과 같은 검사)
+    let r = bot_post(s.local, "/items/202", &json!({"v": "3", "repeat": "격주 금"}));
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(puts(&calls).pop().unwrap().1["changes"], json!({"repeat": {"every": "week", "interval": 2, "days": [5]}}));
 }
