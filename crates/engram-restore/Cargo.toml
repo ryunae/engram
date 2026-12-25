@@ -1,0 +1,23 @@
+[package]
+name = "engram-restore"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 복원 점검. 라이브러리는 화면의 「복원 점검」 단추도 쓴다. 실행 파일은 launchd(engram-restore-check, 매일 04:30)가 부른다.
+[[bin]]
+name = "engram-restore-check"
+path = "src/main.rs"
+
+[dependencies]
+engram-base = { path = "../engram-base" }
+engram-cli = { path = "../engram-cli", default-features = false }
+engram-core = { path = "../engram-core", features = ["db"] }
+indexmap = "2"
+libc = "0.2"
+sha2 = "0.10"
+
+[dev-dependencies]
+engram-testkit = { path = "../engram-testkit" }
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = "1"

@@ -1,5 +1,6 @@
 //! 화면에 나오는 글자는 키보드로 바로 칠 수 있는 것만 쓴다(2026-12-02 주인 결정).
-//! 화면 코드(src, assets, engram/static)의 주석 밖 글에서 한글과 ASCII 가 아닌 글자를 찾는다.
+//! 화면 코드(src, assets, engram/static)와 화면 밖으로 옮긴 크레이트(본문 변환기, 공유 서버, 복원 점검, 일정 구독, 공용 조각)의
+//! 주석 밖 글에서 한글과 ASCII 가 아닌 글자를 찾는다.
 //! 걸리면: 칸을 나누는 가운뎃점은 세로줄( | ), 낱말을 잇는 가운뎃점은 쉼표나 /, 낫표는 ', 말줄임표는 ..., 화살표는 -> 나 >, 줄표는 - 나 ~ 로 쓴다.
 //! 그런 글자를 입력으로 받아 읽어야 하는 코드는 `'\u{b7}'` 처럼 적는다. 주석은 보지 않는다.
 
@@ -112,7 +113,17 @@ fn code_only(text: &str, ext: &str) -> String {
 fn screen_text_uses_only_keyboard_characters() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut list = Vec::new();
-    for dir in ["src", "assets", "../../engram/static"] {
+    for dir in [
+        "src",
+        "assets",
+        "../../engram/static",
+        "../engram-base/src",
+        "../engram-ics/src",
+        "../engram-mdhtml/src",
+        "../engram-restore/src",
+        "../engram-share/src",
+        "../engram-share/assets",
+    ] {
         files(&root.join(dir), &mut list);
     }
     list.sort();

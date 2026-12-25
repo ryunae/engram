@@ -1,4 +1,7 @@
 //! 일정 구독(`/calendar.ics`). 폰 캘린더가 읽어 가는 읽기 전용 iCalendar(RFC 5545) 글이다.
+//! 화면 크레이트 밖에 있어, 그 주소를 맡은 화면(옛 화면, 뒤에는 새 화면)이 [`calendar`] 하나만 같은 길에 달면 된다.
+//! 다는 쪽이 지킬 것: 다른 GET 과 같은 문(Host·Origin, tailnet 대역)을 지난 뒤에만 부르고, 답 머리는 [`CONTENT_TYPE`]·[`DISPOSITION`],
+//! 저장하지 않게(no-store) 한다. API 를 못 읽으면(`Stop::Api`) 502 다. 토큰은 받지 않는다(같은 문으로 열리는 /events 가 이미 보여 주는 것뿐).
 //!
 //! 담는 것은 일정의 제목·날짜·시각뿐이다. 본문·태그·프로젝트·할 일·노트는 넣지 않는다.
 //! 일정은 화면 달력과 같은 `/period` 로 읽는다. 여러 날 일정은 걸친 날마다 줄이 오므로 하나로 묶는다.
@@ -10,11 +13,23 @@
 //! 「이 날만 따로 고친」 회차는 저장부터 한 번짜리 일정이라(그 날은 뺀 날) 따로 한 일정으로 나간다.
 //! 규칙을 못 읽으면 예전처럼 구간 안의 회차를 하나씩 싣는다.
 
-use std::collections::{HashMap, HashSet};
+pub mod repeat;
 
-use crate::date::{Date, Stamp};
+use std::collections::{HashMap, HashSet};
+use std::thread;
+
+use engram_base::date::{Date, Stamp};
+use engram_base::v::{R, Value, at, crash, get, int_of, items, s_of, truthy};
+
 use crate::repeat::{Rule, skipped};
-use crate::v::{R, Value, at, get, int_of, items, s_of, truthy};
+
+/// 답의 Content-Type.
+pub const CONTENT_TYPE: &str = "text/calendar; charset=utf-8";
+/// 답의 Content-Disposition. 폰이 받는 파일 이름이다.
+pub const DISPOSITION: &str = "inline; filename=\"engram.ics\"";
+
+/// API 읽기(`GET` 경로 -> 답). 화면이 자기 API 연결로 넘긴다.
+pub type Get<'a> = &'a (dyn Fn(&str) -> R<Value> + Sync);
 
 /// `/period` 가 한 번에 주는 날 수.
 const WINDOW_DAYS: i64 = 42;
@@ -24,7 +39,7 @@ const WINDOWS: i64 = 9;
 /// 시각 일정은 30분 전, 종일 일정은 그날 09:00 에 알린다. 폰의 구독 설정에서 「알림 제거」로 끌 수 있다.
 const ALARM_TIMED: &str = "-PT30M";
 const ALARM_ALL_DAY: &str = "PT9H";
-const TZID: &str = crate::zone::HOME;
+const TZID: &str = engram_base::zone::HOME;
 const LINE_OCTETS: usize = 75;
 
 /// 읽을 구간들. 서로 겹치지 않고 이어진다.
@@ -190,7 +205,7 @@ fn rrule(r: &Rule, start: Date, all_day: bool, until_utc: Option<&str>) -> Strin
 /// 일정의 시간대 이름. 없거나 모양이 어긋나면 집 시간대다.
 fn tz_of(ev: &Value) -> R<&str> {
     Ok(match get(ev, "tz")? {
-        Value::Str(z) if crate::zone::shaped(z) => z.as_str(),
+        Value::Str(z) if engram_base::zone::shaped(z) => z.as_str(),
         _ => TZID,
     })
 }
@@ -221,6 +236,31 @@ struct Entry<'a> {
     /// 걸친 날 수 - 1.
     span: i64,
     rule: Option<(Rule, Vec<Date>)>,
+}
+
+/// 구독 글 전체. `today` 부터 [`windows`] 의 구간을 `/period` 로 읽는다. 구간을 셋씩 나눠 함께 읽어 API 에 한꺼번에 몰리지 않게 한다.
+/// 셋 중 하나라도 못 읽으면 넣은 순서로 첫 실패를 올린다.
+pub fn calendar(get: Get<'_>, today: Date, now: Stamp) -> R<String> {
+    let mut got = Vec::new();
+    for part in windows(today).chunks(3) {
+        let done: Vec<R<Value>> = thread::scope(|s| {
+            let running: Vec<_> = part
+                .iter()
+                .map(|(lo, hi)| thread::Builder::new().spawn_scoped(s, move || get(&format!("/period?from={lo}&to={hi}"))))
+                .collect();
+            running
+                .into_iter()
+                .map(|h| {
+                    let h = h.map_err(|ex| crash(format!("RuntimeError: {ex}")))?;
+                    h.join().map_err(|_| crash("RuntimeError: thread"))?
+                })
+                .collect()
+        });
+        for one in done {
+            got.push(one?);
+        }
+    }
+    feed(&got.iter().collect::<Vec<_>>(), now)
 }
 
 /// `/period` 답들의 일정을 iCalendar 글로. 같은 일정의 줄(여러 날, 구간 경계)은 `(id, 시작 날)` 로 하나만 남긴다.

@@ -1,0 +1,10 @@
+[package]
+name = "engram-mdhtml"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 본문 마크다운 변환기. 화면과 공유 서버(engram-share)가 함께 쓴다. 공유 서버는 밖으로 열린 서버라 의존을 작게 둔다.
+[dependencies]
+engram-core = { path = "../engram-core" }
+indexmap = "2"

@@ -120,3 +120,19 @@ pub const ICONS: [(&str, &[u8], &str); 12] = [
     ("/logo.png", include_bytes!("../../../engram/static/logo.png"), "image/png"),
     ("/manifest.webmanifest", include_bytes!("../../../engram/static/manifest.webmanifest"), "application/manifest+json"),
 ];
+
+#[cfg(test)]
+mod tests {
+    /// 입력 도우미(`compose.js`)가 권하는 명령은 모두 수식 변환기(`engram-mdhtml` 의 `mathml`)가 그릴 수 있어야 한다.
+    #[test]
+    fn helper_commands_render() {
+        let list = super::COMPOSE.split("const TEX=\"").nth(1).and_then(|s| s.split('"').next()).expect("compose.js 의 TEX 목록");
+        let names: Vec<&str> = list.split(' ').map(|x| x.split(':').next().unwrap_or("")).collect();
+        assert!(names.len() >= 30, "{names:?}");
+        for name in names {
+            let tail = list.split(' ').find(|x| x.split(':').next() == Some(name)).and_then(|x| x.split(':').nth(2)).unwrap_or("");
+            let out = engram_mdhtml::mathml::render(&format!("\\{name}{tail}"), false).unwrap_or_default();
+            assert!(!out.is_empty() && !out.contains("merror"), "{name}: {out}");
+        }
+    }
+}

@@ -35,8 +35,8 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 
-use crate::mdhtml;
-use crate::v::e;
+use engram_mdhtml as mdhtml;
+use engram_mdhtml::e;
 
 const USAGE: &str = "usage: engram-share [-h] --config CONFIG [--port PORT] [--db NAME]";
 /// 링크 토큰은 32바이트를 URL 글자 base64 로 적은 43자다(`engram-api` `share.rs`).
@@ -650,8 +650,7 @@ fn share_db(raw: &toml::Table) -> Result<(toml::Table, u16), String> {
     Ok((db, port))
 }
 
-/// 실행 파일 `engram-share` 의 몸통.
-pub fn main() -> ExitCode {
+fn main() -> ExitCode {
     let a = match args(std::env::args().skip(1)) {
         Ok(Some(a)) => a,
         Ok(None) => {

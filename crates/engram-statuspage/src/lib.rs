@@ -1,5 +1,5 @@
-//! 화면 크레이트의 몸통. 실행 파일 셋(`engram-statuspage`·`engram-restore-check`·`engram-share`)은 `src/bin` 에서
-//! 이 라이브러리의 `server::main`·`restore_check::main`·`share_server::main` 을 부르기만 한다.
+//! 화면 크레이트의 몸통. 실행 파일 `engram-statuspage` 는 `src/bin` 에서 이 라이브러리의 `server::main` 을 부르기만 한다.
+//! 공유 서버(`engram-share`)와 복원 점검(`engram-restore-check`)은 화면을 꺼도 돌아야 해서 자기 크레이트로 옮겼다(12/25).
 
 /// stderr 한 줄. `eprintln!` 은 쓰기가 실패하면 패닉하고, 릴리스는 패닉이 프로세스를 끝낸다.
 macro_rules! say {
@@ -13,35 +13,31 @@ macro_rules! say {
 mod assets;
 #[cfg(feature = "testing")]
 mod calls;
-mod cfg;
 #[cfg(feature = "manuscript")]
 mod compile;
-mod date;
 #[cfg(feature = "work")]
 mod devscan;
 mod draw_days;
 mod drift;
 mod drill;
 mod edits;
-mod hilite;
 mod http;
-mod ics;
-mod incidents;
 mod launchd;
-mod mathml;
-mod mdhtml;
 mod note_export;
 mod opens;
 mod ops;
 mod pages;
-mod repeat;
-mod restore;
-pub mod restore_check;
 mod save_fails;
 mod screen;
 pub mod server;
-pub mod share_server;
 mod tailnet;
 mod tokens;
 mod v;
-mod zone;
+
+// 화면 밖으로 옮긴 조각. 화면 코드는 예전처럼 `crate::이름` 으로 부른다.
+// 날짜·시간대·설정·장애 기록은 `engram-base`, 본문 마크다운 변환기는 `engram-mdhtml`, 복원 점검은 `engram-restore`,
+// 일정 구독과 반복 규칙은 `engram-ics` 다.
+use engram_base::{cfg, date, incidents, zone};
+use engram_ics::repeat;
+use engram_mdhtml as mdhtml;
+use engram_restore as restore;

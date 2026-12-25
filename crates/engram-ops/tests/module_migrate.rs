@@ -119,7 +119,7 @@ fn test_core_ledger_untouched(t: &mut Checks, db: &TestDb, core_before: &str, co
 
 /// `engram-restore-check --config <cfg>` 를 돌리고 결과 JSON 을 읽는다.
 fn restore_check(cfg: &Path, work: &Path) -> Value {
-    let o = Command::new(cargo_bin("engram-statuspage", "engram-restore-check"))
+    let o = Command::new(cargo_bin("engram-restore", "engram-restore-check"))
         .arg("--config")
         .arg(cfg)
         .env("HOME", work.join("home"))
