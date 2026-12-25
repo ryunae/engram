@@ -7,6 +7,10 @@
 //! - 고치기(`POST /items/{id}`): 항목 화면의 양식. 제목, 본문, 날짜(`day`), 시작 시각(`start`), 틀 칸(`f.<이름>`) 가운데
 //!   지금 값과 다른 것만 `PUT /item` 으로 보낸다. 읽은 판(`v`)이 지금 판과 다르면 고치지 않는다. 봇은 노트·작업일지 본문을 못 고친다.
 //!   화면 양식이 거절되면 친 글을 그대로 둔 양식을 다시 그린다(본문을 잃지 않게).
+//! - 제안 고르기(`POST /proposals/{id}/accept|reject|later`): 사람만. `GET /proposal` 로 종류와 대상을 읽고 API 의
+//!   `/proposals/accept|reject|later` 를 주인 토큰으로 부른다. 받아들이기는 읽은 항목 판(`v`)이 꼭 있고, 「고쳐서」는
+//!   `c.<이름>` 칸 가운데 제안과 다른 것만 `change` 로 보낸다. `back`(그 항목이나 그 제안 화면)이 있으면 거절 때 그리로 돌아간다.
+//! - 제안 남기기(`POST /proposals`): 봇만. `item_id`, `kind`(tags, text, change), `change`(JSON), `why`, `key` 를 API 로 넘긴다.
 //! - 되돌리기(`POST /changes/{항목}-{판}/revert`): 그 판이 마지막이고 상태만 바꾼 변경이면 앞 상태로 `PUT /item`.
 //!   봇은 그 변경을 한 이름표를 `actor` 로 함께 보낸다. 토큰의 이름표와 다르면 API 가 actor_mismatch 로 막는다(봇은 자기 것만).
 //!
@@ -63,6 +67,8 @@ async fn read_form(req: Request, max: usize) -> Result<Form, Fail> {
                 Value::Str(s) => s,
                 Value::Int(n) => n,
                 Value::Null => continue,
+                // 제안의 바꿀 것(`change`)처럼 묶음 값은 JSON 글로 받아 처리기가 다시 읽는다
+                v @ (Value::Dict(_) | Value::List(_)) => json::dumps(&v, true, false),
                 _ => return Err((400, "bad_form")),
             };
             out.push((k, v));
@@ -87,8 +93,10 @@ struct Done {
     undo: Option<String>,
     /// 반복 할 일을 끝내 생긴 다음 회차.
     next: Option<String>,
-    /// 해낸 것 대신 갈 곳(찾기).
+    /// 해낸 것 대신 갈 곳(찾기, 항목 화면).
     goto: Option<String>,
+    /// 봇이 남긴 제안의 번호.
+    proposal: Option<String>,
 }
 
 impl Done {
@@ -101,6 +109,7 @@ impl Done {
             version: String::new(),
             undo: None,
             next: None,
+            proposal: None,
             goto: Some(to),
         }
     }
@@ -224,6 +233,7 @@ async fn add_item(web: &Web, who: &Caller, p: &capture::Parsed, raw: &str, key: 
         version: int(&made, "version").unwrap_or_else(|| "1".to_owned()),
         undo: None,
         next: None,
+        proposal: None,
         goto: None,
     })
 }
@@ -257,6 +267,7 @@ async fn remember(web: &Web, who: &Caller, p: &capture::Parsed, key: &str) -> Re
         version: int(&made, "version").unwrap_or_else(|| "1".to_owned()),
         undo: None,
         next: None,
+        proposal: None,
         goto: None,
     })
 }
@@ -309,6 +320,7 @@ async fn meal(web: &Web, who: &Caller, p: &capture::Parsed, raw: &str, key: &str
         version: int(&made, "version").unwrap_or_else(|| "1".to_owned()),
         undo: None,
         next: None,
+        proposal: None,
         goto: None,
     })
 }
@@ -356,6 +368,7 @@ fn done_of(did: &'static str, id: &str, out: &Value, undo: bool) -> Done {
         undo: (undo && next.is_none() && !version.is_empty()).then(|| format!("{id}-{version}")),
         version,
         next,
+        proposal: None,
         goto: None,
     }
 }
@@ -525,6 +538,7 @@ async fn edit(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Done, Fa
             version,
             undo: None,
             next: None,
+            proposal: None,
             goto: Some(format!("{page}?did=unchanged")),
         });
     }
@@ -553,6 +567,7 @@ async fn edit(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Done, Fa
         version: int(&saved, "version").unwrap_or_default(),
         undo: None,
         next: None,
+        proposal: None,
         goto: Some(format!("{page}?did=saved")),
     })
 }
@@ -569,6 +584,271 @@ async fn edit_again(web: &Web, who: &Caller, id: &str, form: &Form, status: u16,
     };
     let ask = item::Ask { edit: true, did: None, say: None };
     let mut d = item::load(web, who, id, &ask, Some(&draft)).await;
+    if d.error.is_none() {
+        d.status = status;
+        d.toast = Some(crate::doc::Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
+    }
+    crate::views::render(web, &d, Format::Html)
+}
+
+/// 거절 뒤와 받아들인 뒤 돌아갈 곳: 그 항목 화면이나 그 제안 화면만 받는다.
+fn back_of(form: &Form) -> Option<&str> {
+    let b = form.get("back")?;
+    [crate::views::item::PREFIX, crate::views::proposal::PREFIX].iter().any(|p| b.strip_prefix(p).is_some_and(digits)).then_some(b)
+}
+
+/// 고르기의 API 거절 가운데 화면이 따로 알리는 것.
+const DECIDE_CODES: &[&str] =
+    &["proposal_closed", "proposal_stale", "text_moved", "text_not_found", "text_ambiguous", "item_closed", "too_many_proposals"];
+
+fn decide_fail(e: ApiFail) -> Fail {
+    match &e {
+        ApiFail::Refused(st, w) if DECIDE_CODES.contains(&w.as_str()) => {
+            (*st, DECIDE_CODES.iter().find(|c| **c == w).copied().unwrap_or("api_refused"))
+        }
+        ApiFail::Refused(_, w) if w.starts_with("invalid_change") || w == "invalid_props" || w == "invalid_type" => (422, "bad_change"),
+        ApiFail::Refused(403, w) if w == "not_owner" => (403, "not_owner"),
+        _ => api_fail(e),
+    }
+}
+
+/// 태그 칸(띄어 쓴 여럿, 앞의 # 은 뗀다). 겹치는 것은 하나로.
+fn tag_words(v: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for t in v.split_whitespace().map(|t| t.trim_start_matches('#')).filter(|t| !t.is_empty()) {
+        if !out.iter().any(|x| x == t) {
+            out.push(t.to_owned());
+        }
+    }
+    out
+}
+
+fn list_of(v: &Value, k: &str) -> Vec<String> {
+    match get(v, k) {
+        Some(Value::List(l)) => l.iter().filter_map(|t| if let Value::Str(x) = t { Some(x.clone()) } else { None }).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// 「고쳐서」의 `c.<이름>` 칸을 API 의 `change` 로. 제안의 값과 같은 칸은 보내지 않는다. 고친 칸이 없으면 없다.
+fn fix_change(web: &Web, p: &Value, form: &Form) -> Result<Option<Value>, Fail> {
+    use crate::views::item::{FIELD_MAX, TITLE_MAX};
+    use crate::views::proposal::{MEMORY_BODY_MAX, REPLACE_MAX, value_text};
+    let empty = Value::Null;
+    let kind = text(p, "kind").unwrap_or("");
+    let change = get(p, "change").unwrap_or(&empty);
+    let it = get(p, "item").unwrap_or(&empty);
+    let mut out: Vec<(&str, Value)> = Vec::new();
+    let title = |t: &str| -> Result<String, Fail> {
+        let t = t.trim();
+        if t.is_empty() {
+            return Err((422, "empty_title"));
+        }
+        if t.chars().count() > TITLE_MAX {
+            return Err((422, "too_long"));
+        }
+        Ok(t.to_owned())
+    };
+    match kind {
+        "memory" => {
+            if let Some(t) = form.get("c.title") {
+                let t = title(t)?;
+                if Some(t.as_str()) != text(it, "title") {
+                    out.push(("title", Value::Str(t)));
+                }
+            }
+            if let Some(b) = form.get("c.body") {
+                let b = b.replace("\r\n", "\n");
+                let whole = int(it, "body_chars").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0) <= MEMORY_BODY_MAX;
+                if !whole {
+                    return Err((422, "body_long"));
+                }
+                if b.chars().count() > MEMORY_BODY_MAX {
+                    return Err((422, "too_long"));
+                }
+                if b != text(it, "body").unwrap_or("") {
+                    out.push(("body", Value::Str(b)));
+                }
+            }
+        }
+        "tags" => {
+            let add = form.get("c.add").map(tag_words);
+            let remove = form.get("c.remove").map(tag_words);
+            let (a, r) =
+                (add.clone().unwrap_or_else(|| list_of(change, "add")), remove.clone().unwrap_or_else(|| list_of(change, "remove")));
+            if a.is_empty() && r.is_empty() {
+                return Err((422, "bad_change"));
+            }
+            if a.iter().chain(&r).any(|t| t.chars().count() > 50) {
+                return Err((422, "too_long"));
+            }
+            if add.is_some() && a != list_of(change, "add") {
+                out.push(("add", Value::List(a.iter().map(Value::str).collect())));
+            }
+            if remove.is_some() && r != list_of(change, "remove") {
+                out.push(("remove", Value::List(r.iter().map(Value::str).collect())));
+            }
+        }
+        "text" => {
+            if let Some(r) = form.get("c.replace") {
+                let r = r.replace("\r\n", "\n");
+                if r.chars().count() > REPLACE_MAX {
+                    return Err((422, "too_long"));
+                }
+                if Some(r.as_str()) != text(change, "replace") {
+                    out.push(("replace", Value::Str(r)));
+                }
+            }
+        }
+        _ => {
+            let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
+            let asked = |k: &str| get(change, k).is_some();
+            let mut props: Vec<(String, Value)> = Vec::new();
+            for (k, v) in form.0.iter().filter_map(|(k, v)| k.strip_prefix("c.").map(|k| (k, v))) {
+                match k {
+                    "title" if asked("title") => {
+                        let t = title(v)?;
+                        if Some(t.as_str()) != text(change, "title") {
+                            out.push(("title", Value::Str(t)));
+                        }
+                    }
+                    "day" if asked("day") => {
+                        let day = capture::day_field(v, today).map_err(|why| (422, why))?.map(|d| d.to_string());
+                        if day.as_deref() != text(change, "day") {
+                            out.push(("day", day.map_or(Value::Null, Value::Str)));
+                        }
+                    }
+                    "starts_at" if asked("starts_at") => {
+                        let at = capture::time_field(v).map_err(|why| (422, why))?.map(|(h, m)| format!("{h:02}:{m:02}"));
+                        if at.as_deref() != text(change, "starts_at").map(crate::views::item::hm) {
+                            out.push(("starts_at", at.map_or(Value::Null, Value::Str)));
+                        }
+                    }
+                    _ => {
+                        let Some(pk) = k.strip_prefix("props.") else { return Err((422, "bad_field")) };
+                        let Some(was) = get(change, "props").and_then(|ps| get(ps, pk)) else { return Err((422, "bad_field")) };
+                        let v = v.trim();
+                        if v.chars().count() > FIELD_MAX {
+                            return Err((422, "too_long"));
+                        }
+                        if v != value_text(Some(was)) {
+                            props.push((pk.to_owned(), if v.is_empty() { Value::Null } else { Value::str(v) }));
+                        }
+                    }
+                }
+            }
+            if !props.is_empty() {
+                // 바꾸지 않은 틀 칸은 제안의 값 그대로 함께 보낸다(API 가 제안의 change 에 고친 칸을 덮는다)
+                let mut all = match get(change, "props") {
+                    Some(Value::Dict(m)) => m.clone(),
+                    _ => Default::default(),
+                };
+                all.extend(props);
+                out.push(("props", Value::Dict(all)));
+            }
+        }
+    }
+    Ok((!out.is_empty()).then(|| dict(out)))
+}
+
+/// 제안 고르기(사람만). `what` 은 accept, reject, later.
+async fn decide(web: &Web, who: &Caller, id: &str, what: &'static str, form: &Form) -> Result<Done, Fail> {
+    if !digits(id) {
+        return Err((404, "not_found"));
+    }
+    let b = bearer(who, || web.cfg.owner_token());
+    let p = web.api.get(b.clone(), format!("/proposal?id={id}")).await.map_err(api_fail)?;
+    let it = get(&p, "item").cloned().unwrap_or(Value::Null);
+    let item_id = int(&it, "id").ok_or((502, "api_broken"))?;
+    let (_, owner) = said(web, who);
+    let mut body = vec![("id", num(id))];
+    if let Some(a) = owner {
+        body.push(("actor", a));
+    }
+    let v = form.get("v").filter(|v| digits(v));
+    match what {
+        "accept" => {
+            // 사람이 본 판이 없으면 받아들이지 않는다(그사이 바뀐 것을 덮지 않게)
+            body.push(("version", num(v.ok_or((400, "bad_form"))?)));
+            if let Some(c) = fix_change(web, &p, form)? {
+                body.push(("change", c));
+            }
+        }
+        // 기억을 그대로 두면 그 기억을 휴지통에 넣는다. 본 판이 있으면 그 판으로만
+        "reject" => {
+            if let Some(v) = v {
+                body.push(("version", num(v)));
+            }
+        }
+        _ => {}
+    }
+    let out = web.api.send(b, "POST", &format!("/proposals/{what}"), &dict(body)).await.map_err(decide_fail)?;
+    let did = match what {
+        "accept" => "accepted",
+        "reject" => "rejected",
+        _ => "later",
+    };
+    let saved = get(&out, "item").unwrap_or(&it);
+    // 항목 여백에서 골랐으면 그 항목 화면으로 돌아간다. 제안 화면에서 골랐으면 지금 선(다음 제안)으로 간다
+    let goto = back_of(form).filter(|b| b.starts_with(crate::views::item::PREFIX)).map(|b| format!("{b}?did={did}"));
+    Ok(Done {
+        did,
+        item: item_id,
+        title: text(saved, "title").unwrap_or("").to_owned(),
+        status: text(saved, "status").unwrap_or("").to_owned(),
+        version: int(saved, "version").unwrap_or_default(),
+        undo: None,
+        next: None,
+        proposal: Some(id.to_owned()),
+        goto,
+    })
+}
+
+/// 봇이 항목 하나에 제안을 남긴다. 기억 제안은 적기(`기억 …`)가 만든다.
+async fn propose(web: &Web, who: &Caller, form: &Form) -> Result<Done, Fail> {
+    let item = form.get("item_id").filter(|v| digits(v)).ok_or((400, "bad_form"))?;
+    let kind = form.get("kind").filter(|k| ["tags", "text", "change"].contains(k)).ok_or((400, "bad_form"))?;
+    let change = match form.get("change").map(json::loads) {
+        Some(Ok(v @ Value::Dict(_))) => v,
+        _ => return Err((400, "bad_form")),
+    };
+    let key = match form.get("key") {
+        Some(k) if (8..=64).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_alphanumeric()) => k.to_owned(),
+        Some(k) if !k.is_empty() => return Err((400, "bad_form")),
+        _ => engram_cli::ids::uuid4().replace('-', ""),
+    };
+    let mut body =
+        vec![("item_id", num(item)), ("kind", Value::str(kind)), ("change", change), ("source_key", Value::str(format!("web:{key}")))];
+    if let Some(w) = form.get("why").map(str::trim).filter(|w| !w.is_empty()) {
+        if w.chars().count() > 500 {
+            return Err((422, "too_long"));
+        }
+        body.push(("why", Value::str(w)));
+    }
+    let out = web.api.send(bearer(who, || web.cfg.owner_token()), "POST", "/proposals", &dict(body)).await.map_err(|e| match &e {
+        ApiFail::Refused(409, w) if w == "source_key_reused" => (409, "key_reused"),
+        ApiFail::Refused(404, _) => (404, "not_found"),
+        _ => decide_fail(e),
+    })?;
+    let pid = int(&out, "id").ok_or((502, "api_broken"))?;
+    Ok(Done {
+        did: "proposed",
+        item: item.to_owned(),
+        title: String::new(),
+        status: text(&out, "status").unwrap_or("open").to_owned(),
+        version: String::new(),
+        undo: None,
+        next: None,
+        proposal: Some(pid),
+        goto: None,
+    })
+}
+
+/// 「고쳐서」가 거절되면 친 글을 그대로 둔 양식을 다시 그린다.
+async fn fix_again(web: &Web, who: &Caller, id: &str, draft: &[(String, String)], status: u16, code: &'static str) -> Response {
+    use crate::views::proposal;
+    let ask = proposal::Ask { edit: true, say: None };
+    let mut d = proposal::load(web, who, id, &ask, Some(draft)).await;
     if d.error.is_none() {
         d.status = status;
         d.toast = Some(crate::doc::Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
@@ -644,6 +924,12 @@ fn answer(fmt: Format, got: Result<Done, Fail>) -> Response {
                             }),
                         ),
                         ("next", d.next.as_ref().map_or(Value::Null, |n| Value::dict([("id", Value::str(n))]))),
+                        (
+                            "proposal",
+                            d.proposal.as_ref().map_or(Value::Null, |p| {
+                                Value::dict([("id", Value::str(p)), ("href", Value::str(format!("{}{p}", crate::views::proposal::PREFIX)))])
+                            }),
+                        ),
                     ])),
                 ),
                 _ => {
@@ -653,6 +939,9 @@ fn answer(fmt: Format, got: Result<Done, Fail>) -> Response {
                     }
                     if let Some(n) = &d.next {
                         md.push_str(&format!("- next #{n}\n"));
+                    }
+                    if let Some(p) = &d.proposal {
+                        md.push_str(&format!("- {}: {}{p}\n", words::PROPOSAL_TITLE, crate::views::proposal::PREFIX));
                     }
                     reply(200, fmt, md)
                 }
@@ -684,6 +973,17 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         "task_done" => set_task(web, who, first, "done", &form).await,
         "task_drop" => set_task(web, who, first, "cancelled", &form).await,
         "revert_change" => revert(web, who, first).await,
+        "accept" | "reject" | "later" => match decide(web, who, first, action.name, &form).await {
+            Err((status, code)) if fmt == Format::Html => {
+                let draft: Vec<(String, String)> = form.0.iter().filter(|(k, _)| k.starts_with("c.")).cloned().collect();
+                if !draft.is_empty() {
+                    return fix_again(web, who, first, &draft, status, code).await;
+                }
+                return see(format!("{}?say={code}", back_of(&form).unwrap_or(now::PATH)));
+            }
+            got => got,
+        },
+        "propose" => propose(web, who, &form).await,
         _ => Err((501, "not_built")),
     };
     answer(fmt, got)

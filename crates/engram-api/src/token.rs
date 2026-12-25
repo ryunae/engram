@@ -235,6 +235,8 @@ mod tests {
         "/project",
         "/days",
         "/triage",
+        "/proposals",
+        "/proposal",
         "/memories",
         "/brief/reads",
         "/resolve",

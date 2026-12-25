@@ -248,6 +248,7 @@ pub fn view(web: &Web, you: &You, item: &Value, ask: &Ask, draft: Option<&Draft>
         long: !whole,
         old_href: old.map(|o| format!("{o}/item/{id}")),
         edit,
+        margin: Vec::new(),
     }
 }
 
@@ -256,15 +257,19 @@ fn toast(ask: &Ask, title: &str) -> Option<Toast> {
     if let Some(code) = ask.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)) {
         return Some(Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }
-    let code = ["saved", "unchanged"].into_iter().find(|c| Some(*c) == ask.did)?;
+    let code = ["saved", "unchanged", "accepted", "rejected"].into_iter().find(|c| Some(*c) == ask.did)?;
     Some(Toast { code, text: words::did(code, title), warn: false, undo: None })
 }
 
 /// 주소로 받는 까닭 코드(정해 둔 것만 보인다).
-pub const SAY_CODES: &[&str] = &["version_conflict", "not_found"];
+pub const SAY_CODES: &[&str] = &["version_conflict", "not_found", "proposal_closed", "proposal_stale", "text_moved"];
+/// 여백에 싣는 제안 수.
+pub const MARGIN_TOP: usize = 20;
 
 pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Option<&Draft>) -> Doc {
-    let got = web.api.get(bearer(who, || web.cfg.owner_token()), format!("/item?id={id}")).await;
+    let b = bearer(who, || web.cfg.owner_token());
+    let (got, open) =
+        tokio::join!(web.api.get(b.clone(), format!("/item?id={id}")), web.api.get(b, format!("/proposals?item={id}&limit={MARGIN_TOP}")));
     let item = match got {
         Ok(v) => v,
         Err(crate::api::ApiFail::Refused(404, _)) => return Doc::fail(404, "not_found", None),
@@ -274,8 +279,17 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
         }
     };
     let you = You::of(who);
-    let it = view(web, &you, &item, ask, draft);
+    let mut it = view(web, &you, &item, ask, draft);
+    // 여백은 곁가지라 제안 목록을 못 읽어도 항목은 보인다(고칠 때 여백은 접는다)
+    if let Ok(list) = &open
+        && it.edit.as_ref().is_none_or(|e| !e.open)
+    {
+        let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
+        it.margin = crate::views::proposal::rows(web, list, today, Some(&format!("{PREFIX}{id}"))).0;
+    }
+    let wide = !it.margin.is_empty();
     let mut d = Doc::page(format!("{PREFIX}{id}"), format!("{} | {}", it.title, words::ITEM_TITLE), Tab::Now, you);
+    d.wide = wide;
     d.capture_key = Some(engram_cli::ids::uuid4().replace('-', ""));
     d.toast = toast(ask, &it.title);
     d.blocks.push(Block::Item(Box::new(it)));

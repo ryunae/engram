@@ -91,7 +91,8 @@ fn note_page_in_three_formats() {
         .collect();
     let task = rows.iter().find(|r| r["id"] == "201").expect("할 일 201");
     assert_eq!(task["href"], "/items/201");
-    assert!(rows.iter().filter(|r| r["kind"] == "proposal").all(|r| r["href"].is_null()), "제안 줄은 항목이 아니다");
+    let props: Vec<&&Value> = rows.iter().filter(|r| r["kind"] == "proposal").collect();
+    assert!(!props.is_empty() && props.iter().all(|r| r["href"].as_str().unwrap().starts_with("/proposals/")), "제안 줄은 제안 화면으로");
 }
 
 #[test]

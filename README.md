@@ -114,6 +114,7 @@ engram-token --config config/engram.toml --new mybot --scope read,work --out <fi
 - With `engram_require_token = true`, a write without a token is 401 `token_required`.
 - A module can define its own scope for its routes. A bot that only files statement lines for the ledger gets `ledger_inbox` alone: it can add inbox rows and can neither read the ledger nor create drafts. A bot the owner trusts with bookkeeping gets `ledger_owner`: it accepts inbox rows, posts, sets opening balances and locks months under its own name; voids, unlocks and migrations stay with the owner.
 - A bot on another device connects inside the tailnet: `tailscale serve` forwards the `/api` path to this Mac's 127.0.0.1:8765 and the bot uses its token. There is no path from the public internet.
+- Bots do not edit note bodies directly. They leave a proposal on an item (`POST /proposals`: add or remove tags, replace one passage of the body, or change a field), and only the owner accepts, rejects or postpones it (`/proposals/accept`, `/reject`, `/later`). Accepting applies the change at the item version the person saw. Memory proposals are created by the capture itself.
 - `--list` and `--revoke <id>` show and cut tokens. Rejected writes are kept in a rejection ledger without their values: who, when and why only (`engram-cli rejects`).
 
 Details: [토큰](README.ko.md#토큰).

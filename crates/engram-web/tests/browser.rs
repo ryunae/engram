@@ -363,6 +363,89 @@ fn item_page_and_edit_on_every_width() {
     a.check(&mut c, "item edit on a phone");
 }
 
+/// 제안 하나(본문 바꾸기, 칸 표, 고쳐서 양식)와 항목 화면의 여백이 네 폭에서 넘치지 않고, 여백은 데스크톱에서만 본문 옆이다.
+/// 폰에서 지금 선의 기다림 카드를 눌러 제안을 열고 받아들이면 지금 선으로 돌아와 알린다.
+#[test]
+fn proposal_page_and_margin_on_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in VIEWS {
+        let mut view = View::new(w, h);
+        if kind == "phone" {
+            view = view.phone();
+        } else if kind == "pad" {
+            view.touch = true;
+        }
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        for (path, name) in
+            [("/proposals/503", "text"), ("/proposals/504", "change"), ("/proposals/502?edit=1", "fix"), ("/items/301", "margin")]
+        {
+            p.goto(&format!("http://127.0.0.1:{open}{path}"));
+            p.wait_for("document.readyState === 'complete'");
+            let what = format!("proposal {name} {w}");
+            let mut a = Asserts::default();
+            match name {
+                "margin" => {
+                    let art = p.rect("[data-role=item]");
+                    let side = p.rect("[data-role=margin]");
+                    a.eq(p.count("[data-role=margin] .ask"), 2, format!("{what} 열린 제안 둘"));
+                    if w >= 1200 {
+                        a.ok(
+                            side.x >= art.x + art.w - 0.5 && (side.y - art.y).abs() < 20.0,
+                            format!("{what} 여백은 본문 오른쪽 {art:?} {side:?}"),
+                        );
+                    } else {
+                        a.ok(side.y >= art.y + art.h - 0.5, format!("{what} 여백은 본문 아래 {art:?} {side:?}"));
+                    }
+                }
+                "fix" => {
+                    let cap = p.rect("[data-role=capture] input[name=text]");
+                    let add = p.rect("[data-role=proposal-fix] input[name='c.add']");
+                    a.ok((cap.h - add.h).abs() < 0.5, format!("{what} 양식 칸 높이 {} = 입력 칸 {}", add.h, cap.h));
+                }
+                _ => {
+                    a.eq(p.count("[data-role=proposal] [data-action=accept]"), 1, format!("{what} 받아들이기 하나"));
+                    a.eq(p.count("[data-role=proposal-change]"), 1, format!("{what} 바뀔 값"));
+                }
+            }
+            let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+            a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+            let small = p.eval(SMALL_TARGETS);
+            a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+            let errors = p.errors(&[]);
+            a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+            if let Some(d) = &shots {
+                shoot(&mut p, d, &format!("proposal-{name}-{w}"), w, h, true);
+            }
+            a.check(&mut c, &what);
+        }
+    }
+
+    // 폰: 기다림 카드 -> 제안 -> 받아들이기 -> 지금 선 알림
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}/now"));
+    p.wait_for("document.readyState === 'complete'");
+    let mut a = Asserts::default();
+    p.click("[data-section=waiting] a.q[href='/proposals/502']");
+    p.wait_for("!!document.querySelector('[data-role=proposal][data-id=\"502\"]')");
+    p.click("[data-role=proposal] [data-action=accept]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=accepted]')");
+    a.eq(p.count("[data-section=waiting] a.q[href='/proposals/502']"), 0, "받아들인 제안은 기다림에서 빠진다");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "proposal-accepted-360", 360, 780, false);
+    }
+    a.check(&mut c, "accept a proposal on a phone");
+}
+
 /// 기기 승인: 이 맥 안 문(보기만)에서 승인을 요청하면 숫자가 크게 보이고, 사람 기기의 지금 화면 아래 칸에 숫자 넣는 칸이 뜬다.
 /// 숫자를 넣으면 요청한 화면이 승인 확인으로 사람이 된다. 네 폭에서 넘치지 않는다.
 /// 브라우저는 하나만 띄울 수 있어 맥미니 탭은 요청 쿠키를 들고 닫았다가 같은 쿠키로 다시 연다.

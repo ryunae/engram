@@ -29,6 +29,7 @@ mod models;
 #[cfg(feature = "manuscript")]
 mod ms;
 mod ocr;
+mod proposals;
 mod purge;
 mod query;
 mod reads;

@@ -1,5 +1,5 @@
 //! 첫 화면 「지금 선」(읽기 전용). 위로 지난 것, 가운데 지금 막대, 아래로 나를 기다리는 것, 오늘 안에, 앞으로.
-//! API 넷을 함께 부른다: `/day`(오늘, 어제), `/agenda`(내일부터 7일), `/todos`(날짜 없는 할 일), `/triage`(봇이 남긴 제안).
+//! API 넷을 함께 부른다: `/day`(오늘, 어제), `/agenda`(내일부터 7일), `/todos`(날짜 없는 할 일), `/proposals`(봇이 남긴 열린 제안).
 //! 날짜는 설정의 시간대로 정한다. DB 의 하루 경계(`core.tz()`)와 시간대가 다르면 어긋난다(남은 일, PR 글에 적음).
 
 use std::collections::{BTreeMap, HashSet};
@@ -241,35 +241,10 @@ fn score(c: &Ctx, today: &Value) -> Score {
     Score { lanes: out, now: c.spot(now).unwrap_or(0) }
 }
 
-fn waiting(c: &Ctx, triage: &Value) -> (Section, usize) {
-    let all = match triage {
-        Value::List(l) => l.as_slice(),
-        _ => &[],
-    };
-    let mut rows = Vec::new();
-    for p in all.iter().take(WAITING_TOP) {
-        let Some(pid) = id(p) else { continue };
-        let body = s(p, "body").unwrap_or("");
-        // 제목이 없으면 본문 앞부분이 제목이고 본문은 다시 보이지 않는다
-        let (title, body) = match s(p, "title").filter(|t| !t.is_empty()) {
-            Some(t) => (t.to_owned(), Some(words::clip(body, 160)).filter(|b| !b.is_empty())),
-            None => (words::clip(body, 160), None),
-        };
-        let mut r = Row::new(Kind::Proposal, title);
-        r.body = body;
-        r.who = c.who(s(p, "by"));
-        r.time = stamp(p, "occurred_at").map(|t| {
-            let z = c.zoned(t);
-            if z.date() == c.today { words::hm(z.hour(), z.minute()) } else { words::day_label(z.date(), c.today) }
-        });
-        r.acts = [("accept", true), ("later", false), ("reject", false)]
-            .into_iter()
-            .filter_map(|(n, p)| Act::new(find(n), &[&pid], p))
-            .collect();
-        r.id = Some(pid);
-        rows.push(r);
-    }
-    let n = all.len();
+/// 기다림: 봇이 남긴 열린 제안(`GET /proposals`). 오래된 것부터, 고르면 빠진다.
+fn waiting(c: &Ctx, list: &Value) -> (Section, usize) {
+    let (rows, n) = crate::views::proposal::rows(c.web, list, c.today, None);
+    let shown = rows.len();
     let sec = Section {
         role: role::SEC_WAITING,
         title: words::SEC_WAITING,
@@ -277,7 +252,7 @@ fn waiting(c: &Ctx, triage: &Value) -> (Section, usize) {
         style: Style::Ask,
         groups: vec![Group { label: None, rows }],
         empty: words::EMPTY_WAITING,
-        more: n.saturating_sub(WAITING_TOP),
+        more: n.saturating_sub(shown),
     };
     (sec, n)
 }
@@ -415,6 +390,10 @@ pub const SAY_CODES: &[&str] = &[
     "cannot_revert",
     "repeat_no_undo",
     "own_only",
+    "proposal_closed",
+    "proposal_stale",
+    "text_moved",
+    "bad_change",
     "bad_token",
     "token_scope",
     "api_down",
@@ -437,9 +416,23 @@ fn toast(d: &Doc, f: &Flash) -> Option<Toast> {
     if let Some(code) = f.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)) {
         return Some(Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }
-    let code = ["added", "added_event", "remembered", "ate", "done", "done_next", "dropped", "reverted", "seated", "paired"]
-        .into_iter()
-        .find(|c| Some(*c) == f.did)?;
+    let code = [
+        "added",
+        "added_event",
+        "remembered",
+        "ate",
+        "done",
+        "done_next",
+        "dropped",
+        "reverted",
+        "seated",
+        "paired",
+        "accepted",
+        "rejected",
+        "later",
+    ]
+    .into_iter()
+    .find(|c| Some(*c) == f.did)?;
     let item = f.item.filter(|i| digits(i));
     // 식단 노트의 제목은 날짜뿐이라 알림에 넣지 않는다
     let title = item
@@ -465,22 +458,22 @@ pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
         return Doc::fail(500, "api_broken", None);
     };
     let api = &web.api;
-    let (t, y, ag, todos, triage) = tokio::join!(
+    let (t, y, ag, todos, open) = tokio::join!(
         api.get(b.clone(), format!("/day?date={today}&changes_limit=300")),
         api.get(b.clone(), format!("/day?date={yesterday}&changes_limit=300")),
         api.get(b.clone(), format!("/agenda?from={tomorrow}&to={end}")),
         api.get(b.clone(), "/todos".to_owned()),
-        api.get(b, format!("/triage?limit={WAITING_TOP}")),
+        api.get(b, format!("/proposals?limit={WAITING_TOP}")),
     );
-    let (t, y, ag, todos, triage) = match (t, y, ag, todos, triage) {
-        (Ok(t), Ok(y), Ok(ag), Ok(todos), Ok(triage)) => (t, y, ag, todos, triage),
-        (t, y, ag, todos, triage) => {
-            let first = [t.err(), y.err(), ag.err(), todos.err(), triage.err()].into_iter().flatten().next();
+    let (t, y, ag, todos, open) = match (t, y, ag, todos, open) {
+        (Ok(t), Ok(y), Ok(ag), Ok(todos), Ok(open)) => (t, y, ag, todos, open),
+        (t, y, ag, todos, open) => {
+            let first = [t.err(), y.err(), ag.err(), todos.err(), open.err()].into_iter().flatten().next();
             return first.as_ref().map_or_else(|| Doc::fail(502, "api_broken", None), fail);
         }
     };
     let c = Ctx { web, now: now.clone(), today };
-    let (wait, n_wait) = waiting(&c, &triage);
+    let (wait, n_wait) = waiting(&c, &open);
     let bar = NowBar {
         time: words::hm(now.hour(), now.minute()),
         date: words::date_long(today),
