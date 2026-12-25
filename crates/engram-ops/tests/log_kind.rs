@@ -93,9 +93,14 @@ fn upgrade_091() {
     let mut was = before.0.clone();
     was["kind"] = json!("log");
     ck.check_d("M4 같은 번호, 같은 제목, 본문, 태그, 판이고 종류만 log", after == was, &after);
+    // 091 뒤 마이그레이션이 더한 칸(117 의 묶음 번호 set_id)은 옛 줄에서 비어 있는지만 보고 뺀 채 견준다
+    let mut events = c.rows(&format!("select * from core.item_events where item_id = {log} order by version"));
+    let later_empty =
+        events.as_array_mut().unwrap().iter_mut().all(|r| r.as_object_mut().unwrap().remove("set_id").is_none_or(|v| v.is_null()));
     ck.check(
         "M5 바뀐 기록과 연결이 그대로다",
-        c.rows(&format!("select * from core.item_events where item_id = {log} order by version")) == before.1
+        later_empty
+            && events == before.1
             && c.rows(&format!("select id, from_id, to_id, kind from core.links where {log} in (from_id, to_id) order by id"))
                 == links_before,
     );

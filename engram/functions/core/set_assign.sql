@@ -37,7 +37,14 @@ begin
   return new;
 end $function$;
 
+-- 트리거는 묶음 표(117)가 있을 때만 단다. 117 앞의 DB 에 함수 파일만 깔면(engram-migrate --functions-only, 옛 판에서 시작하는 시험)
+-- 없는 표와 칸을 불러 모든 쓰기가 막힌다. 끝까지 올리면 마이그레이션 뒤에 함수 파일을 깔아 그때 달린다.
 drop trigger if exists set_assign on core.item_events;
-create trigger set_assign before insert on core.item_events for each row execute function core.set_assign ();
 drop trigger if exists set_assign on core.link_events;
-create trigger set_assign before insert on core.link_events for each row execute function core.set_assign ();
+do $$
+begin
+  if to_regclass('core.change_sets') is not null then
+    create trigger set_assign before insert on core.item_events for each row execute function core.set_assign ();
+    create trigger set_assign before insert on core.link_events for each row execute function core.set_assign ();
+  end if;
+end $$;

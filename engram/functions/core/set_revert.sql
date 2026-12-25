@@ -86,5 +86,5 @@ begin
   end loop;
 
   update core.change_sets set reverted_at = now(), reverted_by = p_actor, kept = v_kept where id = p_set returning * into s;
-  return jsonb_build_object('set', core.set_head(s), 'items', v_items, 'links', v_links, 'kept', v_kept);
+  return jsonb_build_object('set', core.set_head(to_jsonb(s)), 'items', v_items, 'links', v_links, 'kept', v_kept);
 end $function$;

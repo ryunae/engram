@@ -10,7 +10,7 @@ begin
   perform set_config('TimeZone', core.tz(), true);
   select * into s from core.change_sets where id = p_id;
   if not found then raise exception 'kb_reject:not_found'; end if;
-  return core.set_head(s) || jsonb_build_object(
+  return core.set_head(to_jsonb(s)) || jsonb_build_object(
     'items', coalesce((
       select jsonb_agg(jsonb_build_object('item_id', g.item_id, 'title', a.title, 'kind', a.kind, 'status', a.status,
                                           'version', a.version, 'made', g.made, 'fields', g.fields, 'at', g.at)

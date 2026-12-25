@@ -10,7 +10,7 @@ begin
   perform set_config('TimeZone', core.tz(), true);
   select count(*)::integer into v_total from core.change_sets s
    where (p_actor is null or s.actor = p_actor) and (p_since is null or s.last_at >= p_since);
-  select coalesce(jsonb_agg(core.set_head(s) || c.counts order by s.last_at desc, s.id desc), '[]') into v_rows
+  select coalesce(jsonb_agg(core.set_head(to_jsonb(s)) || c.counts order by s.last_at desc, s.id desc), '[]') into v_rows
     from (select * from core.change_sets s
            where (p_actor is null or s.actor = p_actor) and (p_since is null or s.last_at >= p_since)
            order by s.last_at desc, s.id desc limit p_limit) s

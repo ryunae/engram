@@ -23,5 +23,5 @@ begin
   if s.reverted_at is not null then raise exception 'kb_reject:set_reverted'; end if;
   update core.change_sets set why = coalesce(btrim(p_why), why), source = coalesce(btrim(p_source), source)
    where id = s.id returning * into s;
-  return core.set_head(s);
+  return core.set_head(to_jsonb(s));
 end $function$;
