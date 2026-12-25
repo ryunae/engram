@@ -27,9 +27,9 @@ pub fn today() -> Value {
             {"id": 102, "kind": "task", "title": "빌드 깨진 것 고치기", "status": "done", "day": "2026-12-28", "done_at": "2026-12-28T11:02:00+09:00", "done_by": "claude-code"}
         ],
         "open": [
-            {"id": 201, "kind": "task", "title": "보고서 초안 보내기", "status": "todo", "day": "2026-12-28", "overdue": false, "blocked": false, "project": "예시 프로젝트"},
-            {"id": 202, "kind": "task", "title": "서류 챙기기", "status": "todo", "day": "2026-12-24", "overdue": true, "blocked": false, "project": null},
-            {"id": 203, "kind": "task", "title": "견적 답 기다리기", "status": "blocked", "day": "2026-12-28", "overdue": false, "blocked": true, "project": null}
+            {"id": 201, "kind": "task", "title": "보고서 초안 보내기", "status": "todo", "day": "2026-12-28", "overdue": false, "blocked": false, "project": "예시 프로젝트", "version": 3},
+            {"id": 202, "kind": "task", "title": "서류 챙기기", "status": "todo", "day": "2026-12-24", "overdue": true, "blocked": false, "project": null, "version": 2},
+            {"id": 203, "kind": "task", "title": "견적 답 기다리기", "status": "blocked", "day": "2026-12-28", "overdue": false, "blocked": true, "project": null, "version": 2}
         ],
         "notes": [
             {"id": 301, "kind": "note", "title": "아침 생각", "occurred_at": "2026-12-28T08:30:00+09:00", "created_by": "user"},
@@ -103,16 +103,155 @@ pub fn triage() -> Value {
 
 /// 가짜 API 가 받은 요청(경로, Authorization).
 pub type Seen = Arc<Mutex<Vec<(String, Option<String>)>>>;
+/// 가짜 API 가 받은 쓰기와 할 일 읽기(방법, 경로, Authorization, 본문).
+pub type Calls = Arc<Mutex<Vec<(String, String, Option<String>, Value)>>>;
+
+/// 봇 토큰의 이름표.
+pub const BOT_ACTOR: &str = "claude-code";
+
+/// 할 일 상태를 들고 있는 가짜 API 의 쓰기 쪽. 고친 것은 `/item`, `/changes` 에만 보이고 하루 보기(`/day`)는 예시 그대로다.
+struct Store {
+    /// id -> (제목, 상태, 판, 반복)
+    tasks: std::collections::BTreeMap<i64, (String, String, i64, bool)>,
+    /// id -> [(판, 누가, 바꾼 것)]
+    events: std::collections::BTreeMap<i64, Vec<(i64, String, Value)>>,
+    /// 열쇠 -> (본문, id)
+    keys: std::collections::HashMap<String, (String, i64)>,
+    next_id: i64,
+}
+
+impl Store {
+    fn new() -> Store {
+        let mut st = Store { tasks: Default::default(), events: Default::default(), keys: Default::default(), next_id: 900 };
+        let mut add = |id: i64, title: &str, status: &str, version: i64, repeat: bool| {
+            st.tasks.insert(id, (title.to_owned(), status.to_owned(), version, repeat));
+            let mut ev = vec![(1, "user".to_owned(), json!({"title": title, "status": status, "kind": "task"}))];
+            for v in 2..=version {
+                ev.push((v, "user".to_owned(), json!({"title": title})));
+            }
+            st.events.insert(id, ev);
+        };
+        add(201, "보고서 초안 보내기", "todo", 3, false);
+        add(202, "서류 챙기기", "todo", 2, false);
+        add(203, "견적 답 기다리기", "blocked", 2, false);
+        add(221, "자료 보내기", "todo", 1, false);
+        add(231, "책장 정리", "todo", 1, true);
+        st
+    }
+
+    fn item(&self, id: i64) -> Value {
+        match self.tasks.get(&id) {
+            Some((t, s, v, r)) => json!({"id": id, "kind": "task", "title": t, "status": s, "version": v,
+                                         "repeat": if *r { json!({"freq": "daily"}) } else { Value::Null }}),
+            None if id == 301 => json!({"id": 301, "kind": "note", "title": "아침 생각", "status": "active", "version": 1}),
+            None => Value::Null,
+        }
+    }
+}
+
+fn token_actor(auth: Option<&str>) -> Option<&'static str> {
+    match auth?.strip_prefix("Bearer ")? {
+        t if t == BOT_TOKEN => Some(BOT_ACTOR),
+        t if t == OWNER_TOKEN => Some("user"),
+        _ => None,
+    }
+}
+
+fn query_id(path: &str) -> i64 {
+    path.split(['?', '&']).find_map(|p| p.strip_prefix("id=")).and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body: &Value) -> Reply {
+    let actor = token_actor(auth).map(str::to_owned).or_else(|| body["actor"].as_str().map(str::to_owned)).unwrap_or_default();
+    if let (Some(t), Some(a)) = (token_actor(auth), body["actor"].as_str())
+        && t != a
+    {
+        return Reply::json(403, &json!({"error": "actor_mismatch"}));
+    }
+    match (method, path.split('?').next().unwrap_or("")) {
+        ("GET", "/item") => match st.item(query_id(path)) {
+            Value::Null => Reply::json(404, &json!({"error": "not_found"})),
+            v => Reply::json(200, &v),
+        },
+        ("GET", "/changes") => {
+            let id = query_id(path);
+            let rows: Vec<Value> = st
+                .events
+                .get(&id)
+                .map(|ev| {
+                    ev.iter()
+                        .rev()
+                        .map(|(v, a, c)| json!({"type": "event", "item_id": id, "version": v, "actor": a, "kind": "task", "changes": c}))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Reply::json(200, &Value::Array(rows))
+        }
+        ("POST", "/capture") => {
+            let key = body["source_key"].as_str().unwrap_or("").to_owned();
+            let payload = body["items"].to_string();
+            let id = match st.keys.get(&key) {
+                Some((p, id)) if *p == payload => *id,
+                Some(_) => return Reply::json(409, &json!({"error": "source_key_reused"})),
+                None => {
+                    let id = st.next_id;
+                    st.next_id += 1;
+                    let title = body["items"][0]["title"].as_str().unwrap_or("").to_owned();
+                    st.tasks.insert(id, (title.clone(), "todo".into(), 1, false));
+                    st.events.insert(id, vec![(1, actor, json!({"title": title, "status": "todo"}))]);
+                    st.keys.insert(key, (payload, id));
+                    id
+                }
+            };
+            Reply::json(201, &json!({"items": [st.item(id)], "document_id": 1, "replayed": false}))
+        }
+        ("PUT", "/item") => {
+            let id = body["id"].as_i64().unwrap_or(0);
+            let Some((title, status, version, repeat)) = st.tasks.get(&id).cloned() else {
+                return Reply::json(404, &json!({"error": "not_found"}));
+            };
+            if body["expected_version"].as_i64() != Some(version) {
+                return Reply::json(409, &json!({"error": "version_conflict", "item": st.item(id)}));
+            }
+            let to = body["changes"]["status"].as_str().unwrap_or(&status).to_owned();
+            st.tasks.insert(id, (title.clone(), to.clone(), version + 1, repeat));
+            st.events.get_mut(&id).unwrap().push((version + 1, actor, json!({"status": to})));
+            let mut out = json!({"item": st.item(id), "replayed": false, "noop": false});
+            if repeat && to == "done" {
+                let next = st.next_id;
+                st.next_id += 1;
+                st.tasks.insert(next, (title, "todo".into(), 1, true));
+                out["next"] = json!({"id": next, "document_id": 2});
+            }
+            Reply::json(200, &out)
+        }
+        _ => Reply::json(404, &json!({"error": "no_route"})),
+    }
+}
 
 pub fn fake_api(status: u16) -> (Fake, Seen) {
+    let (fake, seen, _) = fake_api_calls(status);
+    (fake, seen)
+}
+
+/// 가짜 API. 읽기는 예시 자료로, 쓰기(`/capture`, `PUT /item`)와 할 일 읽기(`/item`, `/changes`)는 `Store` 로 답한다.
+pub fn fake_api_calls(status: u16) -> (Fake, Seen, Calls) {
     let seen: Seen = Arc::new(Mutex::new(Vec::new()));
-    let log = seen.clone();
+    let calls: Calls = Arc::new(Mutex::new(Vec::new()));
+    let store = Arc::new(Mutex::new(Store::new()));
+    let (log, record) = (seen.clone(), calls.clone());
     let fake = Fake::start(move |r| {
-        log.lock().unwrap().push((r.path.clone(), r.header("Authorization").map(str::to_owned)));
+        let auth = r.header("Authorization").map(str::to_owned);
+        log.lock().unwrap().push((r.path.clone(), auth.clone()));
         if status != 200 {
             return Some(Reply::json(status, &json!({"error": if status == 401 { "bad_token" } else { "token_scope" }})));
         }
         let path = r.path.split('?').next().unwrap_or("");
+        if r.method != "GET" || matches!(path, "/item" | "/changes") {
+            let body = r.json();
+            record.lock().unwrap().push((r.method.clone(), r.path.clone(), auth.clone(), body.clone()));
+            return Some(write_reply(&mut store.lock().unwrap(), &r.method, &r.path, auth.as_deref(), &body));
+        }
         let v = match path {
             "/day" if r.path.contains("date=2026-12-28") => today(),
             "/day" if r.path.contains("date=2026-12-27") => yesterday(),
@@ -123,14 +262,18 @@ pub fn fake_api(status: u16) -> (Fake, Seen) {
         };
         Some(Reply::json(200, &v))
     });
-    (fake, seen)
+    (fake, seen, calls)
 }
 
-/// 새 화면 하나. 이 맥 안 문과 serve 문 둘을 연다.
+/// 새 화면 하나. 이 맥 안 문과 serve 문 둘을 연다. serve 문 뒤의 기기는 가짜 tailscale 이 답한다.
 pub struct Site {
     pub local: u16,
     pub served: u16,
+    _tmp: engram_testkit::Tmp,
 }
+
+/// 사람 기기 목록에 든 가짜 기기(`engram_testkit::fake::tailscale` 의 phone).
+pub const PHONE_ID: &str = "nFAKEPHONE0CNTRL";
 
 fn listen(web: Arc<Web>, door: Door) -> u16 {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -147,19 +290,44 @@ fn listen(web: Arc<Web>, door: Door) -> u16 {
     port
 }
 
-/// `extra` 는 설정 끝에 덧붙인다(`token_dir` 등).
+/// `extra` 는 설정 끝에 덧붙인다(`token_dir` 등). serve 문 뒤의 기기는 사람 기기(phone)다. 주인 토큰은 언제나 있다.
 pub fn site(api_url: &str, extra: &str) -> Site {
+    site_as(api_url, extra, "phone")
+}
+
+/// serve 문 뒤의 기기를 고른다: `phone`(사람 기기 목록에 있음), `botbox`(없음), 그 밖은 tailscale 이 실패한다.
+pub fn site_as(api_url: &str, extra: &str, device: &str) -> Site {
+    let tmp = engram_testkit::Tmp::new("web-site");
+    std::fs::write(tmp.join("user"), format!("{OWNER_TOKEN}\n")).unwrap();
+    let fake = engram_testkit::fake::tailscale(tmp.path());
+    std::fs::write(tmp.join("who"), device).unwrap();
+    let wrap = tmp.join("tailscale");
+    std::fs::write(&wrap, format!("#!/bin/sh\nENGRAM_FAKE_WHOIS='{}' exec '{}' \"$@\"\n", tmp.join("who").display(), fake.display()))
+        .unwrap();
+    std::fs::set_permissions(&wrap, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755)).unwrap();
+    let token_dir = if extra.contains("token_dir") { String::new() } else { format!("token_dir = \"{}\"\n", tmp.path().display()) };
     let text = format!(
-        "engram_url = \"{api_url}\"\nengram_allowed_hosts = [\"{SERVED_HOST}\"]\nowner_actor = \"user\"\n{extra}\n\
+        "engram_url = \"{api_url}\"\nengram_allowed_hosts = [\"{SERVED_HOST}\"]\nowner_actor = \"user\"\n{token_dir}{extra}\n\
          [web]\ntime_zone = \"Asia/Seoul\"\nold_url = \"https://old.example:8769\"\n\
-         [web.bots.helper]\nname = \"정리 봇\"\nbadge = \"tidy\"\n"
+         human_devices = [\"{PHONE_ID}\"]\ntailscale_bin = \"{}\"\n\
+         [web.bots.helper]\nname = \"정리 봇\"\nbadge = \"tidy\"\n",
+        wrap.display()
     );
     let cfg = Config::from_table(&text.parse::<toml::Table>().unwrap()).unwrap();
     let web = Web::new(cfg, Clock::Fixed(NOW.parse().unwrap()));
-    Site { local: listen(web.clone(), Door::Local), served: listen(web, Door::Served) }
+    Site { local: listen(web.clone(), Door::Local), served: listen(web, Door::Served), _tmp: tmp }
 }
 
 /// serve 문 앞문(tailscale serve)이 붙이는 머리글.
 pub fn served_headers() -> Vec<(&'static str, &'static str)> {
     vec![("Host", "mac.example:8769"), ("X-Forwarded-Proto", "https"), ("X-Forwarded-For", PEER.as_str())]
+}
+
+/// serve 문의 화면 양식이 보내는 머리글(같은 출처, 양식 본문).
+pub fn served_form() -> Vec<(&'static str, &'static str)> {
+    let mut h = served_headers();
+    h.push(("Origin", "https://mac.example:8769"));
+    h.push(("Content-Type", "application/x-www-form-urlencoded"));
+    h.push(("Accept", "text/html"));
+    h
 }

@@ -90,6 +90,22 @@ pub const NOT_BUILT: &str = "새 화면에는 아직 이 동작을 만들지 않
 pub const USE_OLD: &str = "옛 화면에서 하세요";
 pub const BACK_NOW: &str = "지금으로";
 
+// 입력 칸
+pub const CAP_LABEL: &str = "할 일 적기";
+pub const CAP_PLACEHOLDER: &str = "할 일 적기, 내일 #태그";
+pub const CAP_HINT: &str = "Enter로 넣기";
+pub const CAP_NO_DAY: &str = "날짜 없음";
+pub const CAP_NOT_YET: &str = "다음 판에 엽니다";
+pub const CAP_FIND: &str = "찾기";
+pub const CAP_DELEGATE: &str = "맡기기";
+pub const KIND_MEMORY: &str = "기억";
+pub const KIND_MEAL: &str = "식단";
+pub const DAY_AFTER: &str = "모레";
+pub const READ_ONLY: &str = "보기만";
+pub const LOCAL_READ_ONLY: &str = "이 맥 안에서는 고치지 않습니다. 사람 기기에서 고쳐 주세요.";
+pub const DEVICE_READ_ONLY: &str = "사람 기기로 확인하지 못한 기기입니다.";
+pub const CK_DONE: &str = "끝내기";
+
 /// 거절 까닭(영문 코드)의 사람 말. 코드는 .json 과 같은 것을 그대로 함께 보인다.
 pub fn reason(code: &str) -> &'static str {
     match code {
@@ -101,7 +117,24 @@ pub fn reason(code: &str) -> &'static str {
         "token_scope" => "이 토큰으로는 볼 수 없는 내용입니다.",
         "human_only" => "사람만 할 수 있는 동작입니다. 봇은 제안으로 남겨 주세요.",
         "bot_only" => "봇이 하는 동작입니다.",
-        "device_read_only" => "이 기기에서는 아직 보기만 됩니다.",
+        "device_read_only" => "이 기기에서는 보기만 됩니다. 사람 기기 목록(human_devices)에 있는 기기에서 고쳐 주세요.",
+        "local_read_only" => {
+            "이 맥 안에서는 보기만 됩니다. 이 맥에서는 봇도 같은 계정으로 돌아 사람과 가를 수 없습니다. 사람 기기에서 고치거나, 봇이면 토큰을 붙여 주세요."
+        }
+        "bad_form" => "보낸 칸이 틀렸습니다.",
+        "empty_text" => "적을 글이 없습니다.",
+        "too_long" => "글이 너무 깁니다. 긴 글은 노트로 적어 주세요.",
+        "kind_not_built" => "이 판에서는 할 일만 적습니다. 일정, 기억, 식단은 다음 판에 엽니다.",
+        "find_not_built" => "찾기는 다음 판에 엽니다.",
+        "delegate_not_built" => "맡기기는 다음 판에 엽니다.",
+        "key_reused" => "이 칸에서 이미 다른 글을 넣었습니다. 화면을 새로 열고 다시 적어 주세요.",
+        "not_task" => "할 일이 아닙니다.",
+        "not_open" => "이미 끝냈거나 그만둔 할 일입니다.",
+        "version_conflict" => "다른 곳에서 먼저 바뀌었습니다. 새로 읽은 화면을 보고 다시 해 주세요.",
+        "not_latest" => "그 뒤에 다른 변경이 있어 되돌리지 않았습니다.",
+        "cannot_revert" => "이 변경은 여기서 되돌리지 못합니다.",
+        "repeat_no_undo" => "반복 할 일은 끝내면 다음 회차가 생겨 여기서 되돌리지 않습니다.",
+        "own_only" => "봇은 자기가 한 것만 되돌립니다.",
         "not_built" => NOT_BUILT,
         "not_found" => "없는 주소입니다.",
         "api_down" => "엔그램 API 에 닿지 않습니다. 잠시 뒤 다시 열어 주세요.",
@@ -109,6 +142,19 @@ pub fn reason(code: &str) -> &'static str {
         "api_refused" => "엔그램 API 가 거절했습니다.",
         "api_broken" => "엔그램 API 의 답을 읽지 못했습니다.",
         _ => "요청을 받지 않았습니다.",
+    }
+}
+
+/// 쓰고 난 뒤의 알림 글. `title` 은 그 할 일의 제목(모르면 빈 글).
+pub fn did(code: &str, title: &str) -> String {
+    let t = if title.is_empty() { String::new() } else { format!("'{}' ", clip(title, 40)) };
+    match code {
+        "added" => format!("할 일 {t}넣었습니다."),
+        "done" => format!("{t}끝냈습니다. 지난 것으로 갔습니다."),
+        "done_next" => format!("{t}끝냈습니다. 다음 회차를 만들었습니다."),
+        "dropped" => format!("{t}그만뒀습니다."),
+        "reverted" => format!("{t}되돌렸습니다."),
+        _ => String::new(),
     }
 }
 

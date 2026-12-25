@@ -15,6 +15,13 @@ pub const GROUP: &str = "group";
 pub const ROW: &str = "row";
 pub const ACTION: &str = "action";
 pub const MORE: &str = "more";
+/// 입력 칸(쓸 수 없으면 「보기만」 띠).
+pub const CAPTURE: &str = "capture";
+/// 입력 칸 아래의 한 줄 풀이.
+pub const SAY: &str = "say";
+pub const CHIP: &str = "chip";
+/// 쓰고 난 뒤 잠깐 뜨는 알림(되돌리기).
+pub const TOAST: &str = "toast";
 
 // 지금 선의 구역(`data-section`)
 pub const SEC_PAST: &str = "past";

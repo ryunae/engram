@@ -8,12 +8,14 @@ body {
   background: var(--bg);
   color: var(--ink);
   font: var(--fs)/var(--lh) var(--sans);
-  padding-bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(var(--tabs-h) + var(--dock-h) + env(safe-area-inset-bottom, 0px));
 }
 a { color: inherit; }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2.5px solid var(--ink); outline-offset: 2px; }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+/* 화면에는 안 보이고 읽어 주기에만 */
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .skip {
   position: absolute; left: var(--sp-2); top: var(--sp-2); z-index: 10;
@@ -56,7 +58,7 @@ button { font: inherit; color: inherit; }
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 .tab {
-  position: relative; min-height: var(--tabs-h);
+  position: relative; min-height: calc(var(--tabs-h) - 1px);
   display: grid; justify-items: center; align-content: center; gap: 2px;
   font-size: var(--fs-sub); font-weight: 700; color: var(--sub); text-decoration: none;
 }
@@ -94,6 +96,17 @@ main { max-width: var(--page-w); margin: 0 auto; }
 .row .m { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
 .row.done .t { text-decoration: line-through; color: var(--sub); }
 .row.flag .ki { color: var(--warn); }
+.row.flag .ck .on { color: var(--warn); }
+
+/* 할 일 줄 앞의 끝내기 단추. 종류 아이콘 자리(22)에 앉고 누르는 칸은 44 다 */
+.ck {
+  width: var(--touch); height: var(--touch); margin: 0 -11px; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: inherit; display: grid; place-items: center; cursor: pointer;
+}
+.ck > span { display: inline-flex; }
+.ck .on { display: none; color: var(--ink); }
+.ck:hover .on, .ck:focus-visible .on { display: inline-flex; }
+.ck:hover .off, .ck:focus-visible .off { display: none; }
 
 /* 단추. 주 단추는 글자색 채움(강조색 아님) */
 .acts { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -105,6 +118,9 @@ form.act { display: contents; }
   cursor: pointer; text-decoration: none; white-space: nowrap;
 }
 .b.p { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+/* 줄 안의 둘째 단추(그만두기 등)는 테두리 없이 조용하게. 누르는 칸은 그대로 44 다 */
+.row .acts .b:not(.p) { border-color: transparent; background: none; color: var(--sub); padding: 0 var(--sp-2); }
+.row .acts .b:not(.p):hover { color: var(--ink); background: var(--sur); }
 
 /* 묻는 카드 */
 .ask {
@@ -120,7 +136,7 @@ form.act { display: contents; }
 
 /* 지금 막대: 위아래로 붙어 다닌다 */
 .nowbar {
-  position: sticky; top: 0; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom, 0px)); z-index: 3;
+  position: sticky; top: 0; bottom: calc(var(--tabs-h) + var(--dock-h) + env(safe-area-inset-bottom, 0px)); z-index: 3;
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3);
   min-height: 56px; padding: var(--sp-2) var(--sp-4);
   background: var(--bg); border-top: 2px solid var(--acc); border-bottom: 1px solid var(--line);
@@ -145,6 +161,51 @@ form.act { display: contents; }
 .track .nl { stroke: var(--acc); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .ax { display: flex; justify-content: space-between; margin-left: 24px; font-size: var(--fs-sub); color: var(--sub); }
 
+/* 아래에 붙은 자리: 알림(toast)과 입력 칸. 폰은 탭 막대 위, 768 부터는 맨 아래 */
+.dock {
+  position: fixed; left: 0; right: 0; z-index: 4;
+  bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+}
+.dock > * { pointer-events: auto; }
+.cap {
+  max-width: var(--page-w); margin: 0 auto; padding: var(--sp-2) var(--sp-4);
+  background: var(--bg); border-top: 1px solid var(--line);
+}
+.cap .bar { display: flex; gap: var(--sp-2); align-items: center; }
+.cap .in {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2);
+  padding: 0 var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-m); background: var(--inp); color: var(--sub);
+}
+.cap .in:focus-within { outline: 2.5px solid var(--ink); outline-offset: 1px; }
+.cap input {
+  flex: 1; min-width: 0; min-height: var(--touch); border: 0; padding: 0; background: none;
+  font: inherit; color: var(--ink); outline: none;
+}
+.cap input::placeholder { color: var(--sub); }
+.say { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) 6px; font-size: var(--fs-sub); color: var(--sub); }
+.say:not(:empty) { padding-top: var(--sp-2); }
+.say .c {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
+  border: 1px solid var(--line); border-radius: var(--r-pill); color: var(--ink); background: var(--sur); --knock: var(--sur);
+}
+.say .hint { color: var(--sub); }
+.cap.ro { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--dock-h); color: var(--sub); font-size: var(--fs-sub); }
+.cap.ro p { margin: 0; }
+.cap.ro b { color: var(--ink); }
+.cap.ro .code { font-family: var(--mono); }
+.toast {
+  margin: 0 max(var(--sp-3), calc((100% - var(--page-w)) / 2 + var(--sp-4))) var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3);
+  display: flex; align-items: center; gap: var(--sp-2); min-height: var(--touch);
+  background: var(--ink); color: var(--bg); border-radius: var(--r-m); --knock: var(--ink);
+}
+.toast p { margin: 0; flex: 1; min-width: 0; font-size: var(--fs-btn); font-weight: 600; overflow-wrap: anywhere; }
+.toast .lk, .toast .lk .ic { color: var(--bg); }
+.toast.warn { background: var(--bg); color: var(--ink); border: 1px solid var(--warn); }
+.toast.warn > .ic { color: var(--warn); }
+.toast.warn .lk, .toast.warn .lk .ic { color: var(--ink); }
+.toast[hidden] { display: none; }
+
 /* 알림. 경고는 색, 아이콘, 글자 셋으로 알린다 */
 .notice {
   display: flex; gap: var(--sp-2); align-items: flex-start;
@@ -157,7 +218,9 @@ form.act { display: contents; }
 .notice.warn > .ic { color: var(--warn); }
 
 @media (min-width: 768px) {
-  body { padding-bottom: 0; }
+  body { padding-bottom: var(--dock-h); }
+  .dock { bottom: 0; }
+  .cap { border-left: 1px solid var(--line); border-right: 1px solid var(--line); border-radius: var(--r-m) var(--r-m) 0 0; }
   .tabs {
     position: static; display: flex; gap: 4px; margin-left: var(--sp-3);
     background: none; border: 0; padding: 0;
@@ -168,7 +231,7 @@ form.act { display: contents; }
   }
   .tab[aria-current="page"] { background: var(--sur); }
   .tab[aria-current="page"]::before { display: none; }
-  .nowbar { bottom: 0; }
+  .nowbar { bottom: var(--dock-h); }
 }
 
 @media (min-width: 1200px) {

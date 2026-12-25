@@ -113,12 +113,18 @@ const fn act(name: &'static str, method: Method, path: &'static str, who: Who, l
     Action { name, method, path, who, limit, label, ready: false }
 }
 
+/// 처리기가 있는 동작(`write` 모듈).
+const fn built(mut a: Action) -> Action {
+    a.ready = true;
+    a
+}
+
 use BotLimit as L;
 use Method::{Delete, Post};
 
 /// 화면 설계 정리의 동작 표 그대로. 바꾸면 시험(`actions_table_matches_design`)도 바꾼다.
 pub const ACTIONS: &[Action] = &[
-    act("write", Post, "/items", Who::Both, L::None, words::ACT_WRITE),
+    built(act("write", Post, "/items", Who::Both, L::None, words::ACT_WRITE)),
     act("edit", Post, "/items/{id}", Who::Both, L::NoNoteBody, words::ACT_EDIT),
     act("star_add", Post, "/items/{id}/stars", Who::Both, L::None, words::ACT_STAR_ADD),
     act("star_remove", Delete, "/items/{id}/stars/{star}", Who::Both, L::None, words::ACT_STAR_REMOVE),
@@ -128,14 +134,14 @@ pub const ACTIONS: &[Action] = &[
     act("star_delete", Delete, "/about/{star}", Who::Human, L::SuggestOnly, words::ACT_STAR_DELETE),
     act("star_pin", Post, "/about/{star}/pin", Who::Human, L::None, words::ACT_STAR_PIN),
     act("star_unpin", Delete, "/about/{star}/pin", Who::Human, L::None, words::ACT_STAR_UNPIN),
-    act("task_done", Post, "/tasks/{id}/done", Who::Both, L::None, words::ACT_TASK_DONE),
-    act("task_drop", Post, "/tasks/{id}/drop", Who::Both, L::None, words::ACT_TASK_DROP),
+    built(act("task_done", Post, "/tasks/{id}/done", Who::Both, L::None, words::ACT_TASK_DONE)),
+    built(act("task_drop", Post, "/tasks/{id}/drop", Who::Both, L::None, words::ACT_TASK_DROP)),
     act("delegate", Post, "/delegations", Who::Human, L::None, words::ACT_DELEGATE),
     act("propose", Post, "/proposals", Who::Bot, L::None, words::ACT_PROPOSE),
     act("accept", Post, "/proposals/{id}/accept", Who::Human, L::None, words::ACT_ACCEPT),
     act("reject", Post, "/proposals/{id}/reject", Who::Human, L::None, words::ACT_REJECT),
     act("later", Post, "/proposals/{id}/later", Who::Human, L::None, words::ACT_LATER),
-    act("revert_change", Post, "/changes/{id}/revert", Who::Both, L::OwnOnly, words::ACT_REVERT),
+    built(act("revert_change", Post, "/changes/{id}/revert", Who::Both, L::OwnOnly, words::ACT_REVERT)),
     act("revert_set", Post, "/sets/{id}/revert", Who::Both, L::OwnOnly, words::ACT_REVERT_SET),
     act("bot_trust", Post, "/bots/{bot}/trust", Who::Human, L::None, words::ACT_BOT_TRUST),
     act("module", Post, "/modules/{name}", Who::Human, L::None, words::ACT_MODULE),
@@ -146,22 +152,20 @@ pub fn find(name: &str) -> &'static Action {
 }
 
 /// 할 수 있는가. 거절이면 (코드, 까닭)이다. 처리기가 있는지 보기 전에 본다.
+/// 사람 쪽 쓰기는 사람 기기(`Caller::Human`)만이고 그 화면이 낸 양식이어야 한다(Origin). 이 맥 안에서 토큰 없이 온 것과
+/// 확인하지 못한 기기는 보기만이다. 봇은 토큰으로 오고, 토큰의 범위는 API 가 다시 본다.
 pub fn gate(action: &Action, who: &Caller, door: Door, headers: &axum::http::HeaderMap) -> Result<(), (u16, &'static str)> {
     match (action.who, who) {
         (Who::Human, Caller::Bot { .. }) => return Err((403, "human_only")),
-        (Who::Bot, c) if c.human() => return Err((403, "bot_only")),
+        (Who::Bot, c) if !c.is_bot() => return Err((403, "bot_only")),
         _ => {}
     }
-    if who.human() {
-        // 고치기 기기 확인(옛 화면의 edit_devices)을 옮기기 전에는 serve 문은 보기만이다
-        if matches!(who, Caller::Device { .. }) {
-            return Err((403, "device_read_only"));
-        }
-        if !same_origin_write(headers, door) {
-            return Err((403, "bad_origin"));
-        }
+    match who {
+        Caller::Bot { .. } => Ok(()),
+        Caller::Human { .. } if same_origin_write(headers, door) => Ok(()),
+        Caller::Human { .. } => Err((403, "bad_origin")),
+        other => Err((403, other.read_only().unwrap_or("local_read_only"))),
     }
-    Ok(())
 }
 
 async fn run(
@@ -175,9 +179,28 @@ async fn run(
     if let Err((code, why)) = gate(action, &who, door, req.headers()) {
         return refuse(&web, &path, req.headers(), code, why);
     }
-    // 처리기는 5c 부터 붙는다. 그 전까지는 검사만 하고 만들지 않았다고 답한다
     let fmt = Format::pick(&path, req.headers()).0;
-    crate::views::not_built(&web, action, fmt)
+    if !action.ready {
+        return crate::views::not_built(&web, action, fmt);
+    }
+    crate::write::run(&web, &who, action, &path, req, fmt).await
+}
+
+/// 경로에서 `{이름}` 자리의 값들. 표의 모양과 맞지 않으면 없다.
+pub fn params(pattern: &str, path: &str) -> Option<Vec<String>> {
+    let (p, q): (Vec<&str>, Vec<&str>) = (pattern.split('/').collect(), path.split('/').collect());
+    if p.len() != q.len() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (a, b) in p.iter().zip(&q) {
+        if a.starts_with('{') && a.ends_with('}') {
+            out.push((*b).to_owned());
+        } else if a != b {
+            return None;
+        }
+    }
+    Some(out)
 }
 
 /// 표의 모든 동작을 한 처리기에 잇는다.
@@ -242,18 +265,31 @@ mod tests {
     #[test]
     fn gate_blocks_bots_from_human_actions_before_anything_else() {
         let bot = Caller::Bot { token: "t".into() };
+        let human = Caller::Human { device: "phone.example".into() };
+        let device = Caller::Device { ip: std::net::Ipv4Addr::new(100, 64, 0, 2).to_string(), why: "not_listed" };
         let mut h = axum::http::HeaderMap::new();
         assert_eq!(gate(find("accept"), &bot, Door::Local, &h), Err((403, "human_only")));
         assert_eq!(gate(find("module"), &bot, Door::Served, &h), Err((403, "human_only")));
-        assert_eq!(gate(find("propose"), &Caller::Owner, Door::Local, &h), Err((403, "bot_only")));
+        assert_eq!(gate(find("propose"), &Caller::Local, Door::Local, &h), Err((403, "bot_only")));
+        assert_eq!(gate(find("propose"), &human, Door::Served, &h), Err((403, "bot_only")));
         assert_eq!(gate(find("task_done"), &bot, Door::Local, &h), Ok(()));
-        assert_eq!(gate(find("accept"), &Caller::Owner, Door::Local, &h), Err((403, "bad_origin")));
-        h.insert("host", "127.0.0.1:8772".parse().unwrap());
-        h.insert("origin", "http://127.0.0.1:8772".parse().unwrap());
-        assert_eq!(gate(find("accept"), &Caller::Owner, Door::Local, &h), Ok(()));
-        assert_eq!(
-            gate(find("accept"), &Caller::Device { ip: std::net::Ipv4Addr::new(100, 64, 0, 2).to_string() }, Door::Served, &h),
-            Err((403, "device_read_only"))
-        );
+        assert_eq!(gate(find("accept"), &human, Door::Served, &h), Err((403, "bad_origin")));
+        h.insert("host", "mac.example:8769".parse().unwrap());
+        h.insert("origin", "https://mac.example:8769".parse().unwrap());
+        assert_eq!(gate(find("accept"), &human, Door::Served, &h), Ok(()));
+        assert_eq!(gate(find("accept"), &device, Door::Served, &h), Err((403, "device_read_only")));
+        // 이 맥 안에서 토큰 없이 온 것은 같은 출처여도 보기만이다(봇과 가를 수 없다)
+        let mut local = axum::http::HeaderMap::new();
+        local.insert("host", "127.0.0.1:8772".parse().unwrap());
+        local.insert("origin", "http://127.0.0.1:8772".parse().unwrap());
+        assert_eq!(gate(find("task_done"), &Caller::Local, Door::Local, &local), Err((403, "local_read_only")));
+        assert_eq!(gate(find("accept"), &Caller::Local, Door::Local, &local), Err((403, "local_read_only")));
+    }
+
+    #[test]
+    fn params_follow_the_pattern() {
+        assert_eq!(params("/tasks/{id}/done", "/tasks/201/done"), Some(vec!["201".to_owned()]));
+        assert_eq!(params("/tasks/{id}/done", "/tasks/201/drop"), None);
+        assert_eq!(params("/items", "/items"), Some(vec![]));
     }
 }

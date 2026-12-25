@@ -11,7 +11,7 @@ use jiff::{Timestamp, ToSpan, ZonedDateTime};
 use crate::Web;
 use crate::actions::find;
 use crate::api::{ApiFail, bearer};
-use crate::doc::{Act, Block, Doc, Group, Kind, Lane, NowBar, Row, Score, Section, Style, Tab, Who};
+use crate::doc::{Act, Block, Doc, Group, Kind, Lane, NowBar, Row, Score, Section, Style, Tab, Toast, Who, You};
 use crate::guard::Caller;
 use crate::role;
 use crate::words;
@@ -282,9 +282,24 @@ fn waiting(c: &Ctx, triage: &Value) -> (Section, usize) {
     (sec, n)
 }
 
+/// 열린 할 일의 동작: 끝내기(줄 앞 둥근 단추)와 그만두기. 읽은 판(`v`)을 알면 함께 보내 그사이 바뀐 것을 가린다.
+fn task_acts(t: &Value, tid: &str) -> Vec<Act> {
+    let v = match get(t, "version") {
+        Some(Value::Int(n)) => Some(n.clone()),
+        _ => None,
+    };
+    [("task_done", true), ("task_drop", false)]
+        .into_iter()
+        .filter_map(|(n, p)| Act::new(find(n), &[tid], p).map(|a| a.with("v", v.clone())))
+        .collect()
+}
+
 fn task_row(c: &Ctx, t: &Value) -> Row {
     let mut r = Row::new(Kind::Task, s(t, "title").unwrap_or(""));
     r.id = id(t);
+    if let Some(tid) = &r.id {
+        r.acts = task_acts(t, tid);
+    }
     if let Some(d) = day(t, "day")
         && d < c.today
     {
@@ -371,7 +386,71 @@ fn fail(e: &ApiFail) -> Doc {
     Doc::fail(code, why, None)
 }
 
-pub async fn load(web: &Web, who: &Caller) -> Doc {
+/// 쓰고 돌아온 화면의 알림(주소의 물음 칸). 글은 코드에서만 만들고 주소의 글을 그대로 보이지 않는다.
+#[derive(Default)]
+pub struct Flash<'a> {
+    pub did: Option<&'a str>,
+    pub item: Option<&'a str>,
+    pub change: Option<&'a str>,
+    pub say: Option<&'a str>,
+}
+
+/// 알림으로 받는 거절 코드. 그 밖의 값은 보이지 않는다.
+pub const SAY_CODES: &[&str] = &[
+    "bad_form",
+    "empty_text",
+    "too_long",
+    "kind_not_built",
+    "find_not_built",
+    "delegate_not_built",
+    "key_reused",
+    "not_task",
+    "not_open",
+    "not_found",
+    "version_conflict",
+    "not_latest",
+    "cannot_revert",
+    "repeat_no_undo",
+    "own_only",
+    "bad_token",
+    "token_scope",
+    "api_down",
+    "api_timeout",
+    "api_refused",
+    "api_broken",
+];
+
+fn digits(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 18 && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `<항목>-<판>`.
+pub fn change_id(s: &str) -> Option<(&str, &str)> {
+    let (i, v) = s.split_once('-')?;
+    (digits(i) && digits(v)).then_some((i, v))
+}
+
+fn toast(d: &Doc, f: &Flash) -> Option<Toast> {
+    if let Some(code) = f.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)) {
+        return Some(Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
+    }
+    let code = ["added", "done", "done_next", "dropped", "reverted"].into_iter().find(|c| Some(*c) == f.did)?;
+    let item = f.item.filter(|i| digits(i));
+    let title = item
+        .and_then(|i| d.sections().flat_map(Section::rows).find(|r| r.id.as_deref() == Some(i)))
+        .map_or(String::new(), |r| r.title.clone());
+    let undo = match code {
+        "done" | "dropped" => f
+            .change
+            .and_then(change_id)
+            .filter(|(i, _)| Some(*i) == item)
+            .and_then(|(i, v)| Act::new(find("revert_change"), &[&format!("{i}-{v}")], false)),
+        _ => None,
+    };
+    Some(Toast { code, text: words::did(code, &title), warn: false, undo })
+}
+
+pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
     let b = bearer(who, || web.cfg.owner_token());
     let now = web.clock.now().to_zoned_datetime(web.cfg.tz.clone());
     let today = now.date();
@@ -401,8 +480,9 @@ pub async fn load(web: &Web, who: &Caller) -> Doc {
         at: now.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string(),
         waiting: n_wait,
     };
-    let mut d = Doc::page(PATH, words::NOW_TITLE, Tab::Now);
+    let mut d = Doc::page(PATH, words::NOW_TITLE, Tab::Now, You::of(who));
     d.poll = Some(POLL_SECS);
+    d.capture_key = Some(engram_cli::ids::uuid4().replace('-', ""));
     d.blocks = vec![
         Block::Section(past(&c, &y, &t)),
         Block::NowBar(bar),
@@ -411,5 +491,6 @@ pub async fn load(web: &Web, who: &Caller) -> Doc {
         Block::Section(within_today(&c, &t)),
         Block::Section(ahead(&c, &t, &ag, &todos)),
     ];
+    d.toast = toast(&d, flash);
     d
 }

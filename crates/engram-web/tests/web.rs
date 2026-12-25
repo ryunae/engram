@@ -141,7 +141,7 @@ fn actions_are_listed_with_who_and_humans_only_on_server() {
     let waiting = v["blocks"].as_array().unwrap().iter().find(|b| b["section"] == "waiting").unwrap();
     let first = &waiting["groups"][0]["rows"][0];
     assert_eq!(first["actions"][0]["path"], format!("/proposals/{}/accept", first["id"].as_str().unwrap()));
-    let html = get(s.local, "/now", &[]).text();
+    let html = get(s.served, "/now", &served_headers()).text();
     assert!(html.contains("data-action=\"accept\""));
 
     let bot = format!("Bearer {BOT_TOKEN}");
@@ -156,25 +156,37 @@ fn actions_are_listed_with_who_and_humans_only_on_server() {
     h.push(("Authorization", &bot));
     h.push(j[0]);
     assert_eq!(request(s.served, "POST", "/proposals/501/accept", None, &h).status, 403);
-    // 사람은 이 화면이 낸 양식으로만(Origin 이 이 문과 같아야). 처리기는 아직이라 501
-    let origin = format!("http://127.0.0.1:{}", s.local);
-    let r = request(s.local, "POST", "/proposals/501/accept", None, &[("Origin", &origin), j[0]]);
+    // 사람 기기(serve 문, human_devices)는 이 화면이 낸 양식으로만(Origin 이 이 문과 같아야). 받아들이기는 아직 501
+    let served_origin = |origin: Option<&'static str>| {
+        let mut h = served_headers();
+        h.extend(origin.map(|o| ("Origin", o)));
+        h.push(j[0]);
+        h
+    };
+    let r = request(s.served, "POST", "/proposals/501/accept", None, &served_origin(Some("https://mac.example:8769")));
     assert_eq!((r.status, r.json()["error"].as_str()), (501, Some("not_built")));
-    let r = request(s.local, "POST", "/proposals/501/accept", None, &[j[0]]);
+    let r = request(s.served, "POST", "/proposals/501/accept", None, &served_origin(None));
     assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("bad_origin")));
-    let r = request(s.local, "POST", "/proposals/501/accept", None, &[("Origin", "http://127.0.0.1:1"), j[0]]);
+    let r = request(s.served, "POST", "/proposals/501/accept", None, &served_origin(Some("https://mac.example:1")));
     assert_eq!(r.status, 403, "다른 포트에서 꾸민 양식");
     // 사람 쪽은 제안하기(봇만)를 못 한다
-    let r = request(s.local, "POST", "/proposals", None, &[("Origin", &origin), j[0]]);
+    let r = request(s.served, "POST", "/proposals", None, &served_origin(Some("https://mac.example:8769")));
     assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("bot_only")));
-    // serve 문 기기는 아직 보기만
-    let mut h = served_headers();
-    h.push(("Origin", "https://mac.example:8769"));
-    h.push(j[0]);
-    let r = request(s.served, "POST", "/tasks/201/done", None, &h);
+    // 이 맥 안에서 토큰 없이 온 것은 같은 출처여도 보기만이다(이 맥의 봇과 가를 수 없다)
+    let origin = format!("http://127.0.0.1:{}", s.local);
+    for path in ["/tasks/201/done", "/items", "/proposals/501/accept"] {
+        let r = request(s.local, "POST", path, None, &[("Origin", &origin), j[0]]);
+        assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("local_read_only")), "{path}");
+    }
+    // 사람 기기 목록에 없는 기기는 보기만
+    let other = site_as(&api.url(), "", "botbox");
+    let r = request(other.served, "POST", "/tasks/201/done", None, &served_origin(Some("https://mac.example:8769")));
     assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("device_read_only")));
-    // 화면 양식의 답(HTML)은 옛 화면으로 잇는다
-    let r = request(s.local, "POST", "/tasks/201/done", None, &[("Origin", &origin), ("Accept", "text/html")]);
+    // 아직 없는 동작의 화면 답(HTML)은 옛 화면으로 잇는다
+    let mut h = served_origin(Some("https://mac.example:8769"));
+    h.pop();
+    h.push(("Accept", "text/html"));
+    let r = request(s.served, "POST", "/proposals/501/accept", None, &h);
     assert_eq!(r.status, 501);
     assert!(r.text().contains("href=\"https://old.example:8769\""));
     // 없는 방법은 405
@@ -200,18 +212,52 @@ fn doors_check_host_origin_proxy_and_token() {
     h.push(j);
     assert_eq!(get(s.served, "/now", &h).status, 200);
 
-    // 누가 부르는지에 따라 API 토큰: 주인은 주인 토큰, 기기는 없이, 봇은 받은 것 그대로
+    // 누가 부르는지에 따라 API 토큰: 이 맥 안과 사람 기기는 주인 토큰, 확인 못 한 기기는 없이, 봇은 받은 것 그대로
+    let other = site_as(&api.url(), &format!("token_dir = \"{}\"", tmp.path().display()), "botbox");
     seen.lock().unwrap().clear();
     assert_eq!(get(s.local, "/now.json", &[]).status, 200);
     assert_eq!(get(s.served, "/now.json", &served_headers()).status, 200);
+    assert_eq!(get(other.served, "/now.json", &served_headers()).status, 200);
     let bot = format!("Bearer {BOT_TOKEN}");
     assert_eq!(get(s.local, "/now.json", &[("Authorization", &bot)]).status, 200);
     let got: Vec<Option<String>> = seen.lock().unwrap().iter().map(|(_, a)| a.clone()).collect();
-    assert_eq!(got.len(), 15, "화면 하나에 API 다섯 번");
+    assert_eq!(got.len(), 20, "화면 하나에 API 다섯 번");
     let owner = format!("Bearer {OWNER_TOKEN}");
-    assert!(got[..5].iter().all(|a| a.as_deref() == Some(owner.as_str())), "{got:?}");
-    assert!(got[5..10].iter().all(Option::is_none), "{got:?}");
-    assert!(got[10..].iter().all(|a| a.as_deref() == Some(bot.as_str())), "{got:?}");
+    assert!(got[..10].iter().all(|a| a.as_deref() == Some(owner.as_str())), "{got:?}");
+    assert!(got[10..15].iter().all(Option::is_none), "{got:?}");
+    assert!(got[15..].iter().all(|a| a.as_deref() == Some(bot.as_str())), "{got:?}");
+}
+
+#[test]
+fn page_says_who_you_are_and_hides_writes_for_read_only() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    // 사람 기기: 입력 칸과 끝내기 단추가 있다
+    let v = get(s.served, "/now.json", &served_headers()).json();
+    assert_eq!(v["you"], serde_json::json!({"as": "human", "can_write": true, "read_only": null, "note": null}));
+    let html = get(s.served, "/now", &served_headers()).text();
+    assert!(html.contains("data-role=\"capture\"") && html.contains("name=\"text\"") && html.contains("name=\"key\""));
+    assert!(html.contains("data-action=\"task_done\"") && html.contains("data-action=\"task_drop\""));
+    // 끝내기는 읽은 판을 함께 보낸다(.json 의 fields 와 같은 값)
+    let today = v["blocks"].as_array().unwrap().iter().find(|b| b["section"] == "today").unwrap();
+    let row = today["groups"][0]["rows"].as_array().unwrap().iter().find(|r| r["id"] == "201").unwrap();
+    assert_eq!(row["actions"][0]["name"], "task_done");
+    assert_eq!(row["actions"][0]["fields"], serde_json::json!({"v": "3"}));
+    assert!(html.contains("action=\"/tasks/201/done\"><input type=\"hidden\" name=\"v\" value=\"3\">"));
+    // 이 맥 안(토큰 없이): 보기만 띠, 쓰는 단추 없음. .json 은 동작을 그대로 싣는다(봇이 사람에게 부탁할 수 있게)
+    let html = get(s.local, "/now", &[]).text();
+    assert!(html.contains("data-read-only=\"local_read_only\""));
+    assert!(!html.contains("name=\"text\"") && !html.contains("data-action=\"task_done\"") && !html.contains("data-action=\"accept\""));
+    let v = get(s.local, "/now.json", &[]).json();
+    assert_eq!((v["you"]["as"].as_str(), v["you"]["can_write"].as_bool()), (Some("local"), Some(false)));
+    assert!(get(s.local, "/now.md", &[]).text().contains("(local_read_only)"));
+    // 목록에 없는 기기: 까닭(not_listed)까지
+    let other = site_as(&api.url(), "", "botbox");
+    let html = get(other.served, "/now", &served_headers()).text();
+    assert!(html.contains("data-read-only=\"device_read_only\"") && html.contains("(not_listed)"));
+    // tailscale 이 답하지 않으면 그 까닭
+    let broken = site_as(&api.url(), "", "nobody");
+    assert_eq!(get(broken.served, "/now.json", &served_headers()).json()["you"]["note"], "whois_exit");
 }
 
 #[test]
