@@ -27,8 +27,10 @@ fn forward(open: u16, to: u16, served: bool, r: &Req) -> Answer {
         .collect();
     if served {
         pass.extend(served_headers());
-        if r.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("origin")) {
-            pass.push(("Origin", "https://mac.example:8769"));
+        // 브라우저가 붙인 Origin 을 serve 문 주소로 옮긴다. 이 탭의 주소가 아닌 값(`null` 등)은 그대로 넘겨 거절되게 둔다
+        let here = format!("http://127.0.0.1:{open}");
+        if let Some((_, v)) = r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("origin")) {
+            pass.push(("Origin", if *v == here { "https://mac.example:8769" } else { v.as_str() }));
         }
     }
     let body = (!r.body.is_empty()).then_some(r.body.as_slice());

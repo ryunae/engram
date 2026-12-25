@@ -192,7 +192,9 @@ pub fn secure_headers(headers: &mut HeaderMap) {
     };
     set(headers, CONTENT_SECURITY_POLICY, CSP);
     set(headers, X_CONTENT_TYPE_OPTIONS, "nosniff");
-    set(headers, REFERRER_POLICY, "no-referrer");
+    // no-referrer 면 브라우저가 같은 곳에서 낸 양식·htmx POST 에도 `Origin: null` 을 붙여 쓰기가 모두 거절된다.
+    // same-origin 은 같은 곳에만 Referer·Origin 을 그대로 보내고 다른 곳으로는 아무것도 보내지 않는다
+    set(headers, REFERRER_POLICY, "same-origin");
     set(headers, X_FRAME_OPTIONS, "DENY");
     set(headers, HeaderName::from_static("cross-origin-resource-policy"), "same-origin");
     set(headers, HeaderName::from_static("cross-origin-opener-policy"), "same-origin");

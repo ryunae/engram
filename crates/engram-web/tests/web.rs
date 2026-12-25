@@ -293,6 +293,8 @@ fn pages_keep_the_security_rules() {
     assert!(!csp.contains("unsafe"));
     assert_eq!(r.header("X-Content-Type-Options"), Some("nosniff"));
     assert_eq!(r.header("Cache-Control"), Some("no-store"));
+    // no-referrer 면 브라우저가 같은 곳의 양식·htmx POST 에 Origin: null 을 붙여 쓰기가 모두 막힌다
+    assert_eq!(r.header("Referrer-Policy"), Some("same-origin"));
     let html = r.text();
     assert!(!html.contains(" style="), "인라인 style 속성 금지");
     for tag in html.split("<script").skip(1) {
