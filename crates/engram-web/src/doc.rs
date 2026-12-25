@@ -157,6 +157,8 @@ pub struct Row {
     pub done: bool,
     /// 지난 날짜·막힘처럼 사람이 볼 것. 색이 아니라 글자(meta)와 아이콘으로 알린다.
     pub flagged: bool,
+    /// 제목을 누르면 갈 곳(아직 새 화면이 없는 항목은 옛 화면).
+    pub href: Option<String>,
 }
 
 impl Row {
@@ -172,6 +174,7 @@ impl Row {
             acts: Vec::new(),
             done: false,
             flagged: false,
+            href: None,
         }
     }
 }
@@ -394,6 +397,7 @@ fn row_json(r: &Row) -> Value {
         ("body", opt(r.body.as_deref())),
         ("done", Value::Bool(r.done)),
         ("flagged", Value::Bool(r.flagged)),
+        ("href", opt(r.href.as_deref())),
         ("actions", Value::List(acts)),
     ])
 }
@@ -447,6 +451,7 @@ fn block_json(b: &Block) -> Value {
                 ),
             ),
             ("more", Value::int(s.more as i128)),
+            ("empty", Value::str(s.empty)),
         ]),
     }
 }
@@ -492,7 +497,10 @@ fn row_md(out: &mut String, r: &Row) {
         cells.push(t.clone());
     }
     cells.push(r.kind.word().to_owned());
-    cells.push(md_inline(&r.title));
+    cells.push(match &r.href {
+        Some(h) => format!("[{}]({h})", md_inline(&r.title)),
+        None => md_inline(&r.title),
+    });
     if let Some(w) = &r.who {
         cells.push(md_inline(w.name()));
     }

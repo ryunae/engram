@@ -1,6 +1,8 @@
 //! 쓰기 처리기. 동작 표(`actions`)의 검사를 지난 요청만 온다. 모두 엔그램 API 하나나 둘을 부른다.
 //!
-//! - 적기(`POST /items`): 입력 칸 한 줄을 풀어(`capture`) `POST /capture` 로 할 일 하나를 넣는다. 열쇠(`key`)가 같으면 한 번만 들어간다.
+//! - 적기(`POST /items`): 입력 칸 한 줄을 풀어(`capture`) 할 일과 일정은 `POST /capture`, 기억은 `POST /remember`,
+//!   식단은 `POST /daily`(그날 식단 노트의 끼니 칸, 있던 것 뒤에 잇는다)로 넣는다. 열쇠(`key`)가 같으면 한 번만 들어간다.
+//!   `?낱말` 은 쓰지 않고 찾기 화면으로 보낸다. `@이름표` 맡기기는 사람만 하는 따로 된 동작이라 여기서 막는다(다음 판).
 //! - 끝내기·그만두기(`POST /tasks/{id}/done|drop`): `GET /item` 으로 할 일인지, 열려 있는지, 읽은 판(`v`)과 같은지 보고 `PUT /item`.
 //! - 되돌리기(`POST /changes/{항목}-{판}/revert`): 그 판이 마지막이고 상태만 바꾼 변경이면 앞 상태로 `PUT /item`.
 //!   봇은 그 변경을 한 이름표를 `actor` 로 함께 보낸다. 토큰의 이름표와 다르면 API 가 actor_mismatch 로 막는다(봇은 자기 것만).
@@ -18,7 +20,7 @@ use engram_core::py::quote_plus;
 use crate::Web;
 use crate::actions::{Action, find, params};
 use crate::api::{ApiFail, bearer};
-use crate::capture::{self, Line, TITLE_MAX};
+use crate::capture::{self, Line};
 use crate::format::Format;
 use crate::guard::Caller;
 use crate::views::now;
@@ -27,6 +29,8 @@ use crate::words;
 /// 양식 본문 한도. 입력 칸 한 줄과 숨은 칸 몇 개뿐이다.
 const BODY_MAX: usize = 16 * 1024;
 const OPEN: [&str; 2] = ["todo", "blocked"];
+/// 식단 틀 이름(하루 기록 틀, `POST /daily`).
+const MEAL_TYPE: &str = "식단";
 
 /// 거절: (상태 코드, 까닭 코드).
 type Fail = (u16, &'static str);
@@ -66,7 +70,7 @@ async fn read_form(req: Request) -> Result<Form, Fail> {
 
 /// 해낸 것.
 struct Done {
-    /// `added`, `done`, `done_next`, `dropped`, `reverted`.
+    /// `added`, `added_event`, `remembered`, `ate`, `done`, `done_next`, `dropped`, `reverted`, `find`.
     did: &'static str,
     item: String,
     title: String,
@@ -76,6 +80,23 @@ struct Done {
     undo: Option<String>,
     /// 반복 할 일을 끝내 생긴 다음 회차.
     next: Option<String>,
+    /// 해낸 것 대신 갈 곳(찾기).
+    goto: Option<String>,
+}
+
+impl Done {
+    fn goto(to: String) -> Done {
+        Done {
+            did: "find",
+            item: String::new(),
+            title: String::new(),
+            status: String::new(),
+            version: String::new(),
+            undo: None,
+            next: None,
+            goto: Some(to),
+        }
+    }
 }
 
 fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
@@ -129,18 +150,17 @@ async fn write_line(web: &Web, who: &Caller, form: &Form) -> Result<Done, Fail> 
     let raw = form.get("text").unwrap_or("");
     let p = match capture::parse(raw) {
         Line::Empty => return Err((422, "empty_text")),
-        Line::Find(_) => return Err((501, "find_not_built")),
-        Line::Delegate(_) => return Err((501, "delegate_not_built")),
+        // 찾기는 쓰기가 아니다. 찾기 화면으로 보낸다
+        Line::Find(q) if q.is_empty() => return Err((422, "empty_text")),
+        Line::Find(q) => return Ok(Done::goto(format!("{}?q={}", crate::views::find::PATH, quote_plus(&q)))),
         Line::Write(p) => p,
     };
-    if !p.kind.ready() {
-        return Err((501, "kind_not_built"));
+    // 맡기기는 사람만 하는 따로 된 동작(delegate)이다. 적기 길로 돌아가지 않게 여기서 막는다
+    if p.to.is_some() {
+        return Err((501, "delegate_not_built"));
     }
-    if p.title.is_empty() {
-        return Err((422, "empty_text"));
-    }
-    if p.title.chars().count() > TITLE_MAX {
-        return Err((422, "too_long"));
+    if let Some(why) = p.problem() {
+        return Err((422, why));
     }
     // 열쇠는 화면이 페이지마다 새로 준다. 없으면(봇) 여기서 만든다. 같은 열쇠로 같은 글을 다시 보내면 API 가 한 번만 넣는다
     let key = match form.get("key") {
@@ -149,9 +169,26 @@ async fn write_line(web: &Web, who: &Caller, form: &Form) -> Result<Done, Fail> 
         None => engram_cli::ids::uuid4().replace('-', ""),
     };
     let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
-    let mut item = vec![("kind", Value::str("task")), ("title", Value::str(&p.title))];
+    match p.kind {
+        capture::Kind::Task | capture::Kind::Event => add_item(web, who, &p, raw.trim(), &key, today).await,
+        capture::Kind::Memory => remember(web, who, &p, &key).await,
+        capture::Kind::Meal => meal(web, who, &p, raw.trim(), &key, today).await,
+    }
+}
+
+fn dict(pairs: Vec<(&str, Value)>) -> Value {
+    Value::Dict(pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+}
+
+/// 할 일과 일정은 `POST /capture` 하나로 넣는다. 일정은 날짜가 꼭 있고 시각은 시작 칸이다.
+async fn add_item(web: &Web, who: &Caller, p: &capture::Parsed, raw: &str, key: &str, today: jiff::civil::Date) -> Result<Done, Fail> {
+    let event = p.kind == capture::Kind::Event;
+    let mut item = vec![("kind", Value::str(if event { "event" } else { "task" })), ("title", Value::str(&p.title))];
     if let Some(d) = p.date(today) {
         item.push(("day", Value::str(d.to_string())));
+    }
+    if event && let Some((h, m)) = p.at {
+        item.push(("starts_at", Value::str(format!("{h:02}:{m:02}"))));
     }
     if !p.tags.is_empty() {
         item.push(("tags", Value::List(p.tags.iter().map(Value::str).collect())));
@@ -160,27 +197,112 @@ async fn write_line(web: &Web, who: &Caller, form: &Form) -> Result<Done, Fail> 
     let mut body = vec![
         ("source_key", Value::str(format!("web:{key}"))),
         ("said_by", Value::str(said_by)),
-        ("text", Value::str(raw.trim())),
-        ("items", Value::List(vec![Value::Dict(item.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())])),
+        ("text", Value::str(raw)),
+        ("items", Value::List(vec![dict(item)])),
     ];
     if let Some(a) = actor {
         body.push(("actor", a));
     }
-    let body = Value::Dict(body.into_iter().map(|(k, v)| (k.to_owned(), v)).collect());
-    let out = web.api.send(bearer(who, || web.cfg.owner_token()), "POST", "/capture", &body).await.map_err(api_fail)?;
+    let out = web.api.send(bearer(who, || web.cfg.owner_token()), "POST", "/capture", &dict(body)).await.map_err(api_fail)?;
     let made = match get(&out, "items") {
         Some(Value::List(l)) => l.first().cloned().unwrap_or(Value::Null),
         _ => Value::Null,
     };
     let id = int(&made, "id").ok_or((502, "api_broken"))?;
     Ok(Done {
-        did: "added",
+        did: if event { "added_event" } else { "added" },
         item: id,
         title: text(&made, "title").unwrap_or(&p.title).to_owned(),
-        status: text(&made, "status").unwrap_or("todo").to_owned(),
+        status: text(&made, "status").unwrap_or(if event { "active" } else { "todo" }).to_owned(),
         version: int(&made, "version").unwrap_or_else(|| "1".to_owned()),
         undo: None,
         next: None,
+        goto: None,
+    })
+}
+
+/// 기억은 `POST /remember`(틀 기억, 태그 지식, 다시 볼 날을 API 가 채운다). 사람은 주인 토큰이라 확인된 기억으로 바로 들어간다.
+async fn remember(web: &Web, who: &Caller, p: &capture::Parsed, key: &str) -> Result<Done, Fail> {
+    let (said_by, actor) = said(web, who);
+    let mut body = vec![
+        ("source_key", Value::str(format!("web:{key}"))),
+        ("kind", Value::str(p.sub.unwrap_or(capture::MEMORY_DEFAULT))),
+        ("title", Value::str(&p.title)),
+        ("source", Value::str(if said_by == "user" { "사용자가 말함" } else { "봇이 짐작함" })),
+    ];
+    if let Some(a) = actor {
+        body.push(("actor", a));
+    }
+    let out = web.api.send(bearer(who, || web.cfg.owner_token()), "POST", "/remember", &dict(body)).await.map_err(|e| match &e {
+        ApiFail::Refused(_, w) if w == "too_many_proposals" => (409, "too_many_proposals"),
+        _ => api_fail(e),
+    })?;
+    let made = match get(&out, "items") {
+        Some(Value::List(l)) => l.first().cloned().unwrap_or(Value::Null),
+        _ => Value::Null,
+    };
+    let id = int(&made, "id").ok_or((502, "api_broken"))?;
+    Ok(Done {
+        did: "remembered",
+        item: id,
+        title: text(&made, "title").unwrap_or(&p.title).to_owned(),
+        status: text(&made, "status").unwrap_or("active").to_owned(),
+        version: int(&made, "version").unwrap_or_else(|| "1".to_owned()),
+        undo: None,
+        next: None,
+        goto: None,
+    })
+}
+
+/// 식단은 날마다 노트 하나(`POST /daily`, 틀 식단)의 끼니 칸이다. 그 끼니에 이미 적힌 것이 있으면 뒤에 이어 적는다(덮어쓰지 않는다).
+async fn meal(web: &Web, who: &Caller, p: &capture::Parsed, raw: &str, key: &str, today: jiff::civil::Date) -> Result<Done, Fail> {
+    let slot = p.sub.ok_or((422, "meal_needs_slot"))?;
+    let day = p.date(today).unwrap_or(today).to_string();
+    let b = bearer(who, || web.cfg.owner_token());
+    let had = web.api.get(b.clone(), format!("/daily?type={}&day={day}", quote_plus(MEAL_TYPE))).await.map_err(api_fail)?;
+    let old = match &had {
+        Value::List(l) => l.first().and_then(|n| get(n, "props")).and_then(|ps| text(ps, slot)).unwrap_or("").trim().to_owned(),
+        _ => String::new(),
+    };
+    let value = if old.is_empty() {
+        p.title.clone()
+    } else if old.split(", ").any(|x| x == p.title) {
+        old.clone()
+    } else {
+        format!("{old}, {}", p.title)
+    };
+    if value == old {
+        return Err((409, "meal_same"));
+    }
+    if value.chars().count() > capture::MEAL_MAX {
+        return Err((422, "too_long"));
+    }
+    let (_, actor) = said(web, who);
+    let mut body = vec![
+        ("type", Value::str(MEAL_TYPE)),
+        ("day", Value::str(&day)),
+        ("set", dict(vec![(slot, Value::str(&value))])),
+        ("source_key", Value::str(format!("web:{key}"))),
+        ("text", Value::str(raw)),
+    ];
+    if let Some(a) = actor {
+        body.push(("actor", a));
+    }
+    let out = web.api.send(b, "POST", "/daily", &dict(body)).await.map_err(|e| match &e {
+        ApiFail::Refused(_, w) if w == "invalid_props" || w == "invalid_type" => (422, "meal_slot_unknown"),
+        _ => api_fail(e),
+    })?;
+    let made = get(&out, "item").cloned().unwrap_or(Value::Null);
+    let id = int(&made, "id").ok_or((502, "api_broken"))?;
+    Ok(Done {
+        did: "ate",
+        item: id,
+        title: format!("{slot} {value}"),
+        status: text(&made, "status").unwrap_or("active").to_owned(),
+        version: int(&made, "version").unwrap_or_else(|| "1".to_owned()),
+        undo: None,
+        next: None,
+        goto: None,
     })
 }
 
@@ -227,6 +349,7 @@ fn done_of(did: &'static str, id: &str, out: &Value, undo: bool) -> Done {
         undo: (undo && next.is_none() && !version.is_empty()).then(|| format!("{id}-{version}")),
         version,
         next,
+        goto: None,
     }
 }
 
@@ -311,6 +434,15 @@ fn see(location: String) -> Response {
 
 fn answer(fmt: Format, got: Result<Done, Fail>) -> Response {
     match (fmt, got) {
+        (Format::Html, Ok(Done { goto: Some(to), .. })) => see(to),
+        (fmt, Ok(Done { goto: Some(to), .. })) => match fmt {
+            Format::Json => reply(
+                200,
+                fmt,
+                json_body(&Value::dict([("ok", Value::Bool(true)), ("did", Value::str("find")), ("goto", Value::str(&to))])),
+            ),
+            _ => reply(200, fmt, format!("- find: `GET {to}`\n")),
+        },
         (Format::Html, Ok(d)) => {
             let mut to = format!("{}?did={}&item={}", now::PATH, d.did, d.item);
             if let Some(u) = &d.undo {

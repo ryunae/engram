@@ -119,7 +119,7 @@ pub fn row(r: &Row, you: &You) -> Html {
                 @else if r.flagged { (icon(Icon::Warn, Size::Row)) } @else { (icon(kind_icon(r.kind), Size::Row)) }
             }
             span.tx {
-                span.t { (r.title) }
+                @if let Some(h) = &r.href { a.t href=(h) { (r.title) } } @else { span.t { (r.title) } }
                 (meta_line(r))
                 @if let Some(b) = &r.body { span.w { (b) } }
             }
@@ -248,8 +248,10 @@ pub fn say(line: &Line) -> Html {
     html! {
         @match line {
             Line::Empty => {}
-            Line::Find(_) => { (chip(Some(Icon::Search), words::CAP_FIND.to_owned())) span.hint { (words::CAP_NOT_YET) } }
-            Line::Delegate(_) => { (chip(Some(Icon::Delegate), words::CAP_DELEGATE.to_owned())) span.hint { (words::CAP_NOT_YET) } }
+            Line::Find(q) => {
+                (chip(Some(Icon::Search), words::CAP_FIND.to_owned()))
+                @if !q.is_empty() { span.hint { (words::CAP_HINT_FIND) } }
+            }
             Line::Write(p) => {
                 @let (ic, kind) = match p.kind {
                     capture::Kind::Task => (Icon::Task, words::KIND_TASK),
@@ -257,19 +259,30 @@ pub fn say(line: &Line) -> Html {
                     capture::Kind::Memory => (Icon::Memory, words::KIND_MEMORY),
                     capture::Kind::Meal => (Icon::Note, words::KIND_MEAL),
                 };
-                (chip(Some(ic), kind.to_owned()))
-                @if p.kind.ready() {
-                    @let day = match p.day {
-                        None => words::CAP_NO_DAY.to_owned(),
-                        Some(0) => words::TODAY.to_owned(),
-                        Some(1) => words::TOMORROW.to_owned(),
-                        Some(_) => words::DAY_AFTER.to_owned(),
-                    };
-                    (chip(Some(Icon::Event), day))
-                    @for t in &p.tags { (chip(None, format!("#{t}"))) }
-                    @if !p.title.is_empty() { span.hint { (words::CAP_HINT) } }
-                } @else {
+                @if let Some(to) = &p.to {
+                    (chip(Some(Icon::Delegate), format!("{} @{to}", words::CAP_DELEGATE)))
                     span.hint { (words::CAP_NOT_YET) }
+                } @else {
+                    (chip(Some(ic), kind.to_owned()))
+                    @if let Some(sub) = p.sub { (chip(None, sub.to_owned())) }
+                    @if p.kind != capture::Kind::Memory {
+                        @let day = match p.day {
+                            None => words::CAP_NO_DAY,
+                            Some(-1) => words::YESTERDAY,
+                            Some(0) => words::TODAY,
+                            Some(1) => words::TOMORROW,
+                            Some(_) => words::DAY_AFTER,
+                        };
+                        // 식단은 날짜가 없으면 오늘이다
+                        (chip(Some(Icon::Event), if p.kind == capture::Kind::Meal && p.day.is_none() { words::TODAY } else { day }.to_owned()))
+                    }
+                    @if let (capture::Kind::Event, Some((h, m))) = (p.kind, p.at) { (chip(None, format!("{h:02}:{m:02}"))) }
+                    @for t in &p.tags { (chip(None, format!("#{t}"))) }
+                    @match p.problem() {
+                        None => span.hint { (words::CAP_HINT) },
+                        Some("empty_text") => {},
+                        Some(why) => span.hint.warn { (words::reason(why)) },
+                    }
                 }
             }
         }

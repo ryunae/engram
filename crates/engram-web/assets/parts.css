@@ -92,6 +92,9 @@ main { max-width: var(--page-w); margin: 0 auto; }
 .row .ki { color: var(--sub); display: grid; place-items: center; }
 .row .tx { display: flex; flex-direction: column; justify-content: center; padding: 4px 0; }
 .row .t { font-weight: 600; overflow-wrap: anywhere; }
+/* 제목 링크: 줄 높이는 그대로 두고 누르는 칸만 44 로 넓힌다 */
+a.t { color: inherit; text-decoration: none; display: block; padding: 11px 0; margin: -11px 0; position: relative; }
+a.t:hover, a.t:focus-visible { text-decoration: underline; }
 .row .m, .row .w { font-size: var(--fs-sub); color: var(--sub); }
 .row .m { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
 .row.done .t { text-decoration: line-through; color: var(--sub); }
@@ -190,6 +193,7 @@ form.act { display: contents; }
   border: 1px solid var(--line); border-radius: var(--r-pill); color: var(--ink); background: var(--sur); --knock: var(--sur);
 }
 .say .hint { color: var(--sub); }
+.say .hint.warn { color: var(--warn); }
 .cap.ro { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--dock-h); color: var(--sub); font-size: var(--fs-sub); }
 .cap.ro p { margin: 0; }
 .cap.ro b { color: var(--ink); }

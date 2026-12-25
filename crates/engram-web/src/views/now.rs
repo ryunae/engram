@@ -400,8 +400,10 @@ pub const SAY_CODES: &[&str] = &[
     "bad_form",
     "empty_text",
     "too_long",
-    "kind_not_built",
-    "find_not_built",
+    "meal_needs_slot",
+    "meal_slot_unknown",
+    "meal_same",
+    "too_many_proposals",
     "delegate_not_built",
     "key_reused",
     "not_task",
@@ -434,9 +436,13 @@ fn toast(d: &Doc, f: &Flash) -> Option<Toast> {
     if let Some(code) = f.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)) {
         return Some(Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }
-    let code = ["added", "done", "done_next", "dropped", "reverted"].into_iter().find(|c| Some(*c) == f.did)?;
+    let code = ["added", "added_event", "remembered", "ate", "done", "done_next", "dropped", "reverted"]
+        .into_iter()
+        .find(|c| Some(*c) == f.did)?;
     let item = f.item.filter(|i| digits(i));
+    // 식단 노트의 제목은 날짜뿐이라 알림에 넣지 않는다
     let title = item
+        .filter(|_| code != "ate")
         .and_then(|i| d.sections().flat_map(Section::rows).find(|r| r.id.as_deref() == Some(i)))
         .map_or(String::new(), |r| r.title.clone());
     let undo = match code {

@@ -200,3 +200,61 @@ fn write_done_and_undo_on_a_phone() {
     }
     a.check(&mut c, "local read only");
 }
+
+/// 식단 한 줄과 찾기. 폰에서 끼니 칩이 보이고 넣으면 알림이 뜬다. `?낱말` 은 찾기 화면으로 가고, 찾기 화면은 네 폭에서 넘치지 않는다.
+#[test]
+fn meal_and_find_on_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let url = format!("http://127.0.0.1:{}/now", s.local);
+    let (open, to) = (s.local, s.served);
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&url);
+    p.wait_for("document.readyState === 'complete'");
+    let mut a = Asserts::default();
+    p.fill("#cap", "식단 점심 비빔밥");
+    p.wait_for("document.querySelectorAll('[data-role=say] [data-role=chip]').length === 3");
+    let say = p.text("[data-role=say]");
+    a.ok(say.contains("식단") && say.contains("점심") && say.contains("오늘"), format!("식단 칩 {say}"));
+    p.press("Enter");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=ate]')");
+    p.fill("#cap", "?여행");
+    p.wait_for("document.querySelectorAll('[data-role=say] [data-role=chip]').length === 1");
+    p.press("Enter");
+    p.wait_for("location.pathname === '/find'");
+    p.wait_for("document.readyState === 'complete'");
+    a.eq(p.count("[data-role=section][data-section=found] [data-role=row]"), 2, "찾은 줄 둘");
+    a.check(&mut c, "meal and find on a phone");
+    drop(p);
+
+    let find = format!("http://127.0.0.1:{}/find?q=%EC%97%AC%ED%96%89", s.local);
+    for (w, h, kind) in VIEWS {
+        let mut view = View::new(w, h);
+        if kind == "phone" {
+            view = view.phone();
+        } else if kind == "pad" {
+            view.touch = true;
+        }
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        p.goto(&find);
+        p.wait_for("document.readyState === 'complete'");
+        let what = format!("find {w}");
+        let mut a = Asserts::default();
+        a.eq(p.count("[data-role=row] a.t"), 2, format!("{what} 제목은 옛 화면으로 잇는 링크"));
+        a.eq(p.count("[data-role=capture] input[name=text]"), 1, format!("{what} 입력 칸"));
+        let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+        a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+        let small = p.eval(SMALL_TARGETS);
+        a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+        let errors = p.errors(&[]);
+        a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+        if let Some(d) = &shots {
+            std::fs::create_dir_all(d).unwrap();
+            shoot(&mut p, d, &format!("find-{w}"), w, h, false);
+        }
+        a.check(&mut c, &what);
+    }
+}
