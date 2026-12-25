@@ -23,6 +23,6 @@ begin
       'before', case when v_at > 0 then right(left(v_body, v_at - 1), 300) end,
       'after', case when v_at > 0 then left(substr(v_body, v_at + char_length(v_find)), 300) end);
   end if;
-  return core.proposal_head(p) || jsonb_build_object('item', it, 'live', v_live,
+  return core.proposal_head(to_jsonb(p)) || jsonb_build_object('item', it, 'live', v_live,
     'later', p.status = 'open' and p.later_until is not null and p.later_until > now());
 end $function$;

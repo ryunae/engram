@@ -16,7 +16,7 @@ begin
          or p.why is distinct from nullif(btrim(p_why), '') then
         raise exception 'kb_reject:source_key_reused';
       end if;
-      return core.proposal_head(p) || jsonb_build_object('replayed', true);
+      return core.proposal_head(to_jsonb(p)) || jsonb_build_object('replayed', true);
     end if;
   end if;
   select s.id, s.kind, s.status, s.version, s.body, s.tags into it from core.state_at('infinity') s where s.id = p_item;
@@ -71,5 +71,5 @@ begin
   insert into core.proposals (item_id, kind, change, why, base_version, actor, source_key)
   values (p_item, p_kind, v_change, nullif(btrim(p_why), ''), it.version, p_actor, p_source_key)
   returning * into p;
-  return core.proposal_head(p) || jsonb_build_object('replayed', false);
+  return core.proposal_head(to_jsonb(p)) || jsonb_build_object('replayed', false);
 end $function$;

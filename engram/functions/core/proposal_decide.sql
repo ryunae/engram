@@ -24,7 +24,7 @@ begin
     -- 다음 날 아침 8시까지 목록에서 뺀다(하루 경계는 core.tz())
     v_today := (now() at time zone core.tz())::date;
     update core.proposals set later_until = ((v_today + 1) + time '08:00') at time zone core.tz() where id = p.id returning * into p;
-    return core.proposal_head(p);
+    return core.proposal_head(to_jsonb(p));
   end if;
 
   if p_decision = 'reject' then
@@ -35,7 +35,7 @@ begin
     end if;
     update core.proposals set status = 'rejected', decided_by = p_actor, decided_at = now(), decision_note = nullif(btrim(p_note), '')
      where id = p.id returning * into p;
-    return core.proposal_head(p) || case when v_out is null then '{}'::jsonb else jsonb_build_object('item', v_out -> 'item') end;
+    return core.proposal_head(to_jsonb(p)) || case when v_out is null then '{}'::jsonb else jsonb_build_object('item', v_out -> 'item') end;
   end if;
 
   -- 받아들이기: 사람이 본 판(p_version)에 바꿀 것을 얹는다. 「고쳐서」는 p_change 가 제안의 값을 바꾼다
@@ -82,5 +82,5 @@ begin
   update core.proposals set status = 'accepted', decided_by = p_actor, decided_at = now(), applied = v_changes,
          decision_note = nullif(btrim(p_note), '')
    where id = p.id returning * into p;
-  return core.proposal_head(p) || jsonb_build_object('item', v_out -> 'item');
+  return core.proposal_head(to_jsonb(p)) || jsonb_build_object('item', v_out -> 'item');
 end $function$;

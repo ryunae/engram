@@ -11,7 +11,7 @@ begin
   select count(*)::integer, coalesce(jsonb_agg(t.r order by t.id) filter (where t.n <= p_limit), '[]')
     into v_total, v_rows
     from (select p.id, row_number() over (order by p.id) as n,
-                 core.proposal_head(p) || jsonb_build_object('item', jsonb_build_object(
+                 core.proposal_head(to_jsonb(p)) || jsonb_build_object('item', jsonb_build_object(
                    'id', s.id, 'title', s.title, 'kind', s.kind, 'type', i.type, 'version', s.version, 'status', s.status)) as r
             from core.proposals p
             join core.items i on i.id = p.item_id
