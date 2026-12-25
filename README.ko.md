@@ -465,6 +465,16 @@ HTTPS 문으로 연 화면은 오프라인으로도 읽힌다(서비스 워커 `
 
 화면별 세부 동작(딱지 글자, 줄 차례, 칸 모양)은 여기 적지 않는다. 시험(`crates/engram-statuspage/tests/`)이 기준이다.
 
+### 새 화면(만드는 중)
+
+`engram-web`은 재설계한 화면이다. 옛 화면(`engram-statuspage`)과 따로 돌고 `[web] url`(기본 `http://127.0.0.1:8772`)에서 듣는다. 옛 화면처럼 API의 클라이언트이고 DB에는 붙지 않는다. 지금은 첫 화면 「지금」(`/now`)만 있고 읽기만 한다. 아직 옮기지 않은 화면과 고치기는 `[web] old_url`의 옛 화면으로 잇는다.
+
+- 같은 주소가 세 모양으로 나온다: HTML, `.md`(`/now.md`), `.json`(`/now.json`). `Accept: text/markdown`이나 `application/json`으로도 고른다. 봇은 `.md`나 `.json`을 읽고, `/llms.txt`가 읽는 법을 적는다.
+- 쓰는 길(적기, 끝내기, 제안 받아들이기 같은 것)은 이름, 방법, 주소, 누가 쓰는지와 함께 `.json`의 `actions`에 실려 있다. 아직 만들지 않은 길은 501이다. 사람만 쓰는 길(받아들이기, 맡기기, 권한 바꾸기 같은 것)은 화면이 아니라 서버가 봇 토큰을 403으로 막는다. 봇은 노트 본문을 고치지 못하고 제안만 남기도록 길마다 정해 두었다(`bot_limit`).
+- 문은 둘이다. `url`은 이 맥 안의 문이고 토큰 없이 오면 주인이다. `serve_port`를 적으면 `tailscale serve`(HTTPS) 뒤의 문이 하나 더 열리고, 그 문의 기기는 지금은 보기만 한다. 두 문 다 Host를 `engram_allowed_hosts`로 보고, 쓰는 길은 같은 출처(Origin)만 받는다. 봇은 `Authorization: Bearer`로 자기 토큰을 보내고 화면은 그 토큰 그대로 API를 부른다.
+- 글꼴(Pretendard, Hahmlet), 아이콘, 스크립트(htmx와 작은 `web.js`)는 실행 파일 안에 들어 있다. 밖의 주소를 부르지 않는다.
+- 시험은 `crates/engram-web/tests/`이고 화면을 `data-role` 표시로 읽는다. 브라우저 시험은 360, 768, 1180, 1440 폭과 밝은·어두운 색에서 넘침, 44px 터치 칸, 글꼴을 본다. `ENGRAM_WEB_SHOTS=<폴더>`를 주면 캡처를 남긴다.
+
 ## CLI
 
 `engram-cli`는 봇이 이 맥에서 부르는 API 클라이언트다. 설정의 `engram_url`에만 붙고 데이터베이스에는 붙지 않는다. 설정은 `--config`, 없으면 `ENGRAM_CONFIG`, 그다음 `~/engram/config/engram.toml`에서 찾는다.

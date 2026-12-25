@@ -1,0 +1,26 @@
+[package]
+name = "engram-web"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 새 화면(재설계 5b). 옛 화면(engram-statuspage)과 따로 돌고 다른 주소에 뜬다. API 만 부르고 DB 에는 붙지 않는다.
+
+[[bin]]
+name = "engram-web"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
+engram-cli = { path = "../engram-cli", default-features = false }
+engram-core = { path = "../engram-core" }
+jiff = "1"
+maud = { version = "0.28", features = ["axum"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+toml = "1"
+
+[dev-dependencies]
+base64 = "0.22"
+engram-testkit = { path = "../engram-testkit" }
+serde_json = { version = "1", features = ["preserve_order"] }
