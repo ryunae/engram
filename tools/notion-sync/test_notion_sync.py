@@ -106,6 +106,17 @@ class Markdown(unittest.TestCase):
         api = Api({"p": [{"type": "child_page", "id": "q", "has_children": True, "child_page": {"title": "아래"}}], "q": [para("속")]})
         self.assertNotIn("children", ns.fetch(api, "p")[0]["child_page"])
 
+    def test_meeting_notes(self):
+        ids = {"summary_block_id": "s", "notes_block_id": "m", "transcript_block_id": "t"}
+        meet = {"type": "meeting_notes", "id": "k", "has_children": True, "meeting_notes": {"is_full_page": True, "status": "notes_ready", "children": ids}}
+        api = Api({"p": [meet], "s": [para("요점")], "m": [], "t": [para("긴 말")]})
+        blocks = ns.fetch(api, "p")
+        md = ns.blocks_md(blocks, page_url="u")
+        self.assertEqual(md, "## 요약\n\n요점\n\n[녹취록은 노션에서 보기](u#k)")
+        self.assertTrue(ns.lossy(blocks[0]))
+        self.assertEqual(ns.unread(blocks), set())
+        self.assertEqual(ns.unread([{"type": "새 종류", "id": "x", "새 종류": {}}]), {"새 종류"})
+
     def test_wiki_links_compare_equal(self):
         self.assertEqual(ns.body_words("보기 [[연결 글]] 끝", "글"), ns.words([para("보기 ", mention("aa"), " 끝")]))
 
@@ -244,6 +255,20 @@ class Update(unittest.TestCase):
         p = self.go({**it, **got}, pg, p.state["pages"]["n1"]["base"], blocks=blocks)
         self.assertEqual((p.eng.calls, dict(p.count)), ([], {"그대로": 1}))
 
+    def test_new_title_does_not_make_the_body_look_edited(self):
+        it, blocks = item(1, "note", "옛 제목", "# 옛 제목\n\n엔그램 본문"), [para("노션 본문")]
+        pg = page("n1", "새 제목")
+        p = self.go(it, pg, own=False, blocks=blocks)
+        self.assertEqual(p.eng.calls[0][2]["changes"], {"title": "새 제목"})
+        p = self.go({**it, "title": "새 제목"}, pg, p.state["pages"]["n1"]["base"], own=False, blocks=blocks, push=True)
+        self.assertEqual((p.api.sent, p.eng.calls, dict(p.count)), ([], [], {"그대로": 1}))
+        # 엔그램에서 제목만 바꿔도 본문은 보내지 않는다
+        base = {"title": ["옛 제목"] * 2, "project": [None, None], "body": [ns.words(blocks), ns.body_words(it["body"], "옛 제목")]}
+        p = self.go({**it, "title": "새 제목"}, page("n1", "옛 제목"), base, blocks=blocks, push=True)
+        self.assertEqual([c[2] for c in p.api.sent], [{"properties": {"이름": {"title": nm.text("새 제목")}}}])
+        p = self.go({**it, "title": "새 제목"}, pg, p.state["pages"]["n1"]["base"], blocks=blocks, push=True)
+        self.assertEqual(p.api.sent, [])
+
     def test_deleted_in_engram_is_skipped(self):
         self.assertEqual(self.go(item(1, status="cancelled"), page("n1", "새 제목")).eng.calls, [])
 
@@ -362,14 +387,16 @@ class SendNew(unittest.TestCase):
 class Main(unittest.TestCase):
     """설정 읽기부터 상태 적기까지 한 번에. 노션과 엔그램만 가짜다."""
 
-    def go(self, d, command, pages, items, made=None):
+    def go(self, d, command, pages, items, made=None, again=()):
         api, eng = Api({"n1": [para("내용")]}), Eng()
         data = {"tz": "Asia/Seoul", "items": items, "areas": [], "made": made or {}}
         out = io.StringIO()
         with mock.patch.object(ns, "Notion", lambda tok, write=False: api), mock.patch.object(ns, "Engram", lambda *a: eng), \
                 mock.patch.object(ns, "changed", lambda *a: pages), mock.patch.object(ns, "read_engram", lambda *a: data), \
                 contextlib.redirect_stdout(out):
-            code = ns.main([command, "--config", f"{d}/notion.toml"])
+            real = api.call
+            api.call = lambda m, path, body=None: page("n1", "새 글") if path == "/v1/pages/n1" else real(m, path, body)
+            code = ns.main([command, "--config", f"{d}/notion.toml", *(["--again", *map(str, again)] if again else [])])
         with open(f"{d}/state.json", encoding="utf-8") as f:
             return code, json.load(f), eng, out.getvalue()
 
@@ -390,6 +417,9 @@ class Main(unittest.TestCase):
             code, state, eng, out = self.go(d, "pull", [("tasks", page("n1", "새 글"))], [old, new], {"n1": 101})
             self.assertEqual((code, eng.calls), (0, []), out)
             self.assertIn("그대로 1", out)
+            os.remove(f"{d}/state.json.lock")  # 맞춘 것으로 적힌 글을 다시 넣는 길
+            code, state, eng, out = self.go(d, "pull", [], [old, {**new, "body": "빠진 본문"}], {"n1": 101}, again=[101])
+            self.assertEqual((code, [c[2]["changes"] for c in eng.calls], list(state["pages"])), (0, [{"body": "내용"}], ["n1"]), out)
 
 
 class ReadOnly(unittest.TestCase):

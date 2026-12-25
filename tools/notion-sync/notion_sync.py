@@ -67,8 +67,26 @@ def fetch(api, block_id):
     """블록의 자식들을 끝까지 읽는다. 하위 페이지·DB 안으로는 들어가지 않는다."""
     out = nm.fetch(api, block_id, deep=False)
     for b in out:
-        if b.get("has_children") and b["type"] not in CLOSED:
+        if b["type"] == "meeting_notes":  # children 가 블록이 아니라 요약·메모·녹취록 블록의 id 다
+            d = b["meeting_notes"]
+            at = d.get("children") or {}
+            d["transcript"], d["children"] = bool(at.get("transcript_block_id")), []
+            for key, head in (("summary_block_id", "요약"), ("notes_block_id", "메모")):
+                if at.get(key) and (kids := fetch(api, at[key])):
+                    d["children"] += [{"type": "heading_2", "id": at[key], "heading_2": {"rich_text": nm.text(head)}}, *kids]
+        elif b.get("has_children") and b["type"] not in CLOSED:
             b[b["type"]]["children"] = fetch(api, b["id"])
+    return out
+
+
+def unread(blocks):
+    """글을 못 옮기고 노션 링크만 남기는 블록의 종류들."""
+    out = set()
+    for b in blocks:
+        d = b.get(b["type"]) or {}
+        if b["type"] == "unsupported" or "rich_text" not in d and b["type"] not in KEPT | FLAT | SILENT | {"divider", "table", "table_row", "meeting_notes"}:
+            out.add(b["type"])
+        out |= unread(d.get("children") or [])
     return out
 
 
@@ -160,6 +178,8 @@ def block_md(b, name, page_url):
     if t in ("image", "video", "file", "pdf", "audio"):  # 노션에 올린 파일 주소는 한 시간이면 죽어서 블록 주소를 적는다
         label = rich_md(d.get("caption"), name).strip() or d.get("name") or {"image": "그림", "video": "영상", "audio": "소리"}.get(t, "파일")
         return f"[{label}]({(d.get('external') or {}).get('url') or here})"
+    if t == "meeting_notes":
+        return "\n\n".join(x for x in (under, f"[녹취록은 노션에서 보기]({here})" if d.get("transcript") or not under else "") if x)
     if t in ("child_page", "child_database"):
         return f"[{d.get('title') or '하위 페이지'}](https://app.notion.com/p/{pid(b['id'])})"
     if "rich_text" in d:  # paragraph, 새로 생긴 글 블록
@@ -419,6 +439,8 @@ class Sync:
     def body(self, page, blocks, kind, typed, title, had=True):
         """엔그램에 넣을 본문. 틀 없는 노트는 첫 줄 「# 제목」이 제목이라 그 줄을 붙인다."""
         md = blocks_md(blocks, self.name, page["url"])
+        if left := unread(blocks):
+            self.note("글을 못 옮겨 링크만 남긴 블록이 있음", page, ", ".join(sorted(left)))
         if kind == "note" and not typed and (had or re.match(r"#[ \t]", md)):
             return f"# {title}\n\n{md}".rstrip()
         return md
@@ -469,6 +491,10 @@ class Sync:
         n, e = from_notion(page, it["kind"], blocks, self.tz), from_engram(it, self.page_of, self.tz)
         base, holds, changes, send, first = dict(st["base"]), {}, {}, [], not st["base"]
         seed = self.state["seeds"].get(p, {}).get("e", {}) if first else {}
+        # 본문의 견줄 값은 첫 줄의 제목을 빼고 센다. 제목만 바뀌었는데 본문도 바뀐 것으로 보이지 않게 옛 제목으로도 세어 본다
+        old = {f: base[f][1] for f in ("title", "body") if f in base} or seed
+        if old.get("title") and e["body"] != old.get("body") == body_words(it["body"], old["title"]):
+            e["body"] = old["body"]
         for f in n:
             was = base.get(f)
             if first and f in seed and (quiet or e[f] != seed[f]):  # 처음 견주지만 엔그램의 옛 값은 안다
@@ -511,6 +537,8 @@ class Sync:
                 if got is not None:
                     base[f] = [got[0], e[f]]
                     del left[f]
+        if "body" not in changes and base.get("body", [0, 0])[1] == e["body"]:
+            base["body"] = [base["body"][0], body_words(it["body"], changes.get("title", it["title"]))]
         for f in left:  # 아직 못 보낸 칸: 지난번 두 값을 남겨 다음에 다시 견준다
             base.setdefault(f, [n[f] if quiet else seed.get(f), seed.get(f)])
         # 못 보낸 칸이 있으면 v 를 비워 둔다. 그러면 노션이 그대로여도 다음에 다시 본다
@@ -753,6 +781,7 @@ def main(argv=None):
     ap.add_argument("--config", default=f"{nm.HOME}/config/notion.toml")
     ap.add_argument("--dry-run", action="store_true", help="읽기만 하고 개수를 보여 준다")
     ap.add_argument("--only-new", action="store_true", help="sync 만: 엔그램에서 새로 쓴 글만 노션에 보내고, 고친 칸은 보내지 않는다")
+    ap.add_argument("--again", type=int, nargs="+", default=[], metavar="번호", help="이 엔그램 글들은 맞춘 기록을 지우고 처음부터 다시 견준다")
     a = ap.parse_args(argv)
     if a.only_new and a.command != "sync":
         raise SystemExit("--only-new 는 sync 에만 써요")
@@ -802,6 +831,14 @@ def main(argv=None):
     run = Sync(api, eng, m, state, data, conf.get("owners", {}), iso(first), projects, push=push and not a.only_new)
     save = (lambda: nm.save_map(path, state)) if eng else lambda: None
     again = []
+    for num in a.again:
+        p, it = run.page_of.get(num), run.items.get(num)
+        if not p or not it:
+            raise SystemExit(f"#{num} 은 노션에 짝이 없어요")
+        state["pages"].pop(p, None)
+        state["seeds"].pop(p, None)
+        if p not in {pid(page["id"]) for _, page in pages}:
+            pages.append(("notes" if it["kind"] == "note" else "tasks", api.call("GET", f"/v1/pages/{p}")))
     for one in pages:  # 하나 넣을 때마다 적어, 멈춰도 넣은 것까지는 남는다
         again += run.run([one])
         save()
