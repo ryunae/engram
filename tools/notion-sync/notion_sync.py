@@ -14,6 +14,7 @@ source_key 가 엔그램에 남으니 상태 파일을 잃어도 같은 페이�
   처음 견주는 글은 노션 값을 따른다. 노션이 비었으면 엔그램 값을 지우지 않는다.
   옮길 때 이미 노션에 있던 글(own 이 false)은 처음에 본문이 달라도 덮지 않고 알리기만 한다.
 지운 것은 옮기지 않는다. 엔그램 휴지통에 있는 글은 건너뛴다. 노트의 영역은 더하기만 한다.
+글이 걸린 노션 프로젝트가 엔그램에 없으면(짝도 같은 이름도 없으면) 프로젝트를 새로 만든다. 영역은 만들지 않는다.
 할 일의 시각은 명료화가 「일정」인 글만 옮긴다(엔그램 할 일에는 시각 칸이 없다).
 
 설정은 옮기기 도구와 같은 ~/engram/config/notion.toml 이고 [sync] 칸이 더 있다:
@@ -42,6 +43,7 @@ OVERLAP = dt.timedelta(minutes=5)  # 노션의 고친 시각은 분 단위라 �
 PROPS = {"tasks": ("이름", "담당", "완료", "명료화", "날짜", "진행 상태", "결과", "프로젝트"),
          "notes": ("이름", "프로젝트", nm.AREA)}
 NO_TITLE = "제목 없음"
+STATUS = {"시작 안 함": "계획중", "진행 중": "진행중", "완료": "완료", "중단": "보류"}  # 노션 프로젝트 「상태」 → 엔그램
 
 
 def pid(s):
@@ -320,7 +322,7 @@ class Pull:
             self.item_of[p], self.page_of[num] = num, p
         self.actor_of = {v: k for k, v in reversed({**nm.ACTOR, **owners}.items())}
         self.titles = collections.Counter(self.norm(it["title"]) for it in data["items"])
-        self.projects = projects or (lambda: {})  # 노션 프로젝트 페이지 id → 제목(짝이 없는 것이 나올 때만 읽는다)
+        self.projects = projects or (lambda: {})  # 노션 프로젝트 페이지 id → 페이지(짝이 없는 것이 나올 때만 읽는다)
         self.areas = collections.defaultdict(set)
         for frm, to in data["areas"]:
             if self.items.get(to, {}).get("subkind") == "area":
@@ -343,15 +345,36 @@ class Pull:
         return t if t and self.titles[self.norm(t)] == 1 and not re.search(r"[\[\]|#/\n]", t) else f"#{it['id']}"
 
     def project(self, page_id, page):
-        """노션 프로젝트 페이지 → 엔그램 번호. 짝 기록에 없으면 이름이 똑같은 프로젝트 하나를 찾는다. 없으면 None."""
+        """노션 프로젝트 페이지 → 엔그램 번호. 짝이 없으면 이름이 똑같은 프로젝트 하나를 찾고, 그것도 없으면 만든다. 못 만들면 None."""
         if page_id not in self.item_of:
-            title = self.norm(self.projects().get(page_id, ""))
-            found = [it["id"] for it in self.data["items"] if it["kind"] == "project" and title and self.norm(it["title"]) == title]
-            if len(found) != 1:
-                self.note("엔그램에 없는 프로젝트", page, title)
-                return None
-            self.item_of[page_id] = found[0]
+            self.item_of[page_id] = self.find_project(page_id, page)
+        if self.item_of[page_id] is None:
+            self.count["프로젝트를 못 이은 글" if self.eng else "새 프로젝트에 이을 글"] += 1
         return self.item_of[page_id]
+
+    def find_project(self, page_id, page):
+        there = self.projects().get(page_id)
+        title = " ".join(nm.title_of(there).split()) if there else ""
+        if not title:
+            return self.note("읽을 수 없는 프로젝트", page, page_id)
+        found = [it["id"] for it in self.data["items"] if it["kind"] == "project" and self.norm(it["title"]) == self.norm(title)]
+        if len(found) > 1:
+            return self.note("이름이 같은 프로젝트가 여럿", there, title)
+        if found:
+            self.page_of.setdefault(found[0], page_id)
+            return found[0]
+        self.note("새 프로젝트", there)
+        if not self.eng:
+            return None
+        parent = next((n for r in raw(there, nm.AREA) or [] if (n := self.item_of.get(pid(r["id"])))
+                       and self.items.get(n, {}).get("subkind") == "area"), None)
+        body = {"source_key": f"notion:{page_id}", "name": title, "subkind": "project", "status": STATUS.get(picked(there, "상태"), "진행중")}
+        try:
+            num = self.eng.call("POST", "/project", {**body, **({"parent": parent} if parent else {})})["project"]["id"]
+        except Rejected as x:
+            return self.note("엔그램이 받지 않은 프로젝트", there, str(x))
+        self.page_of[num] = page_id
+        return num
 
     def one(self, db, page):
         p = pid(page["id"])
@@ -476,7 +499,7 @@ class Pull:
         for r in raw(page, nm.AREA) or []:
             to = self.item_of.get(pid(r["id"]))
             if self.items.get(to, {}).get("subkind") != "area":
-                self.count["엔그램에 없는 영역"] += 1
+                self.note("엔그램에 없는 영역", page, pid(r["id"]))
             elif pid(r["id"]) not in have:
                 self.count["이을 영역"] += 1
                 if self.eng:
@@ -593,7 +616,7 @@ def main(argv=None):
 
     def projects():
         if not cache:
-            cache.update({pid(r["id"]): nm.title_of(r) for r in nm.rows(api, m["dbs"]["projects"]["ds"])})
+            cache.update({pid(r["id"]): r for r in nm.rows(api, m["dbs"]["projects"]["ds"], "이름", "상태", nm.AREA)})
         return cache
 
     pull = Pull(api, eng, m, state, data, conf.get("owners", {}), iso(first), projects)

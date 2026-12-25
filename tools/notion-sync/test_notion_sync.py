@@ -52,7 +52,7 @@ class Eng:
         if self.fail:
             raise self.fail
         self.n += 1
-        return {"items": [{"id": self.n}]}
+        return {"items": [{"id": self.n}], "project": {"id": self.n}}
 
 
 def pull(items=(), pages=None, blocks=None, eng="new", state=None, areas=(), made=None, projects=None, fail=None):
@@ -144,15 +144,29 @@ class Create(unittest.TestCase):
         p.run([("tasks", page("n1", "새 글"))])
         self.assertEqual(p.eng.calls, [])
 
-    def test_unknown_project_is_left_out_and_not_recorded(self):
-        p = pull(projects=lambda: {"pr9": "없는 것"})
-        p.run([("tasks", page("n1", "글", 프로젝트=("relation", [{"id": "pr9"}])))])
+    def there(self, title, status="진행 중"):
+        return lambda: {"pr9": page("pr9", title, 상태=("status", {"name": status}), **{nm.AREA: ("relation", [{"id": "ar5"}])})}
+
+    def with_project(self, page_id):
+        return page(page_id, "글 " + page_id, 프로젝트=("relation", [{"id": "pr9"}]))
+
+    def test_missing_project_is_made_once(self):
+        p = pull([item(5, "project", "건강", subkind="area")], {"areas:5": {"id": "ar5"}}, projects=self.there("새 가게", "중단"))
+        p.run([("tasks", self.with_project("n1")), ("tasks", self.with_project("n2"))])
+        self.assertEqual([c[1] for c in p.eng.calls], ["/project", "/capture", "/capture"])
+        self.assertEqual(p.eng.calls[0][2], {"source_key": "notion:pr9", "name": "새 가게", "subkind": "project", "status": "보류", "parent": 5})
+        self.assertEqual([c[2]["items"][0]["project_id"] for c in p.eng.calls[1:]], [101, 101])
+
+    def test_project_that_cannot_be_read_is_left_out_and_not_recorded(self):
+        p = pull()
+        p.run([("tasks", self.with_project("n1"))])
         self.assertNotIn("project_id", p.eng.calls[0][2]["items"][0])
         self.assertNotIn("project", p.state["pages"]["n1"]["base"])
 
     def test_project_found_by_name(self):
-        p = pull([item(7, "project", "새 가게")], projects=lambda: {"pr9": "새 가게"})
-        p.run([("tasks", page("n1", "글", 프로젝트=("relation", [{"id": "pr9"}])))])
+        p = pull([item(7, "project", "새 가게")], projects=self.there("새 가게"))
+        p.run([("tasks", self.with_project("n1"))])
+        self.assertEqual([c[1] for c in p.eng.calls], ["/capture"])
         self.assertEqual(p.eng.calls[0][2]["items"][0]["project_id"], 7)
 
     def test_dry_run_writes_nothing(self):
