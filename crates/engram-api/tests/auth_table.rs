@@ -51,6 +51,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/triage", READ),
     ("GET", "/proposals", READ),
     ("GET", "/proposal", READ),
+    ("GET", "/sets", READ),
+    ("GET", "/set", READ),
     ("GET", "/memories", READ),
     ("GET", "/resolve", READ),
     ("GET", "/links", READ),
@@ -121,6 +123,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/proposals/accept", OWNER_WRITE),
     ("POST", "/proposals/reject", OWNER_WRITE),
     ("POST", "/proposals/later", OWNER_WRITE),
+    ("POST", "/sets/revert", WRITE),
+    ("POST", "/sets/note", WRITE),
     ("PUT", "/item", WRITE),
     ("PUT", "/type", WRITE),
     // 작업판

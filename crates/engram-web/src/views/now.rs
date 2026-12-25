@@ -21,6 +21,8 @@ pub const PATH: &str = "/now";
 const PAST_TOP: usize = 40;
 const SOMEDAY_TOP: usize = 5;
 const WAITING_TOP: usize = 20;
+/// 「봇이 하는 중」이 읽는 오늘 묶음 수.
+const LIVE_TOP: usize = 50;
 const AHEAD_DAYS: i64 = 7;
 const POLL_SECS: u16 = 60;
 
@@ -242,6 +244,60 @@ fn score(c: &Ctx, today: &Value) -> Score {
 }
 
 /// 기다림: 봇이 남긴 열린 제안(`GET /proposals`). 오래된 것부터, 고르면 빠진다.
+/// 「봇이 하는 중」 묶음 줄을 보이는 시간. 끝난 묶음은 이만큼 지나면 내린다.
+const LIVE_KEEP_MIN: i64 = 60;
+
+/// 봇이 하는 중. 10분 안에 쓴 묶음은 「HH:MM 시작」, 한 시간 안에 끝난 묶음은 「HH:MM 끝남」. 줄은 묶음 화면으로.
+/// 무엇을 하는 중인지(단계, 남은 양)는 맡긴 일(다음 판)이 생기면 더한다.
+fn live(c: &Ctx, sets: &Value) -> Section {
+    let rows = match get(sets, "rows") {
+        Some(Value::List(l)) => l.as_slice(),
+        _ => &[],
+    };
+    let hm_of = |v: &Value, k: &str| -> Option<(Timestamp, String)> {
+        let t: Timestamp = s(v, k)?.parse().ok()?;
+        let z = t.to_zoned_datetime(c.web.cfg.tz.clone());
+        Some((t, words::hm(z.hour(), z.minute())))
+    };
+    let edge = c.now.timestamp() - LIVE_KEEP_MIN.minutes();
+    let mut on = Vec::new();
+    let mut ended = Vec::new();
+    for x in rows {
+        if s(x, "actor").is_none_or(|a| c.web.cfg.is_owner(a)) || s(x, "reverted_at").is_some() {
+            continue;
+        }
+        let mut r = crate::views::bots::set_row(c.web, x, c.today, PATH);
+        r.acts.clear();
+        r.meta.retain(|m| m != words::BOT_LIVE);
+        if truthy(x, "live") {
+            let Some((_, t)) = hm_of(x, "started_at") else { continue };
+            r.time = Some(t.clone());
+            r.meta.insert(0, words::live_since(&t));
+            on.push(r);
+        } else if let Some((_, t)) = hm_of(x, "last_at").filter(|(at, _)| *at >= edge) {
+            r.time = Some(t.clone());
+            r.meta.insert(0, words::ended_at(&t));
+            ended.push(r);
+        }
+    }
+    let mut groups = Vec::new();
+    if !on.is_empty() {
+        groups.push(Group { label: None, rows: on });
+    }
+    if !ended.is_empty() {
+        groups.push(Group { label: Some(words::LIVE_ENDED.to_owned()), rows: ended });
+    }
+    Section {
+        role: role::SEC_LIVE,
+        title: words::SEC_LIVE,
+        note: Some(words::SEC_LIVE_NOTE),
+        style: Style::List,
+        groups,
+        empty: words::EMPTY_LIVE,
+        more: 0,
+    }
+}
+
 fn waiting(c: &Ctx, list: &Value) -> (Section, usize) {
     let (rows, n) = crate::views::proposal::rows(c.web, list, c.today, None);
     let shown = rows.len();
@@ -390,6 +446,8 @@ pub const SAY_CODES: &[&str] = &[
     "cannot_revert",
     "repeat_no_undo",
     "own_only",
+    "set_reverted",
+    "set_too_old",
     "proposal_closed",
     "proposal_stale",
     "text_moved",
@@ -430,6 +488,7 @@ fn toast(d: &Doc, f: &Flash) -> Option<Toast> {
         "accepted",
         "rejected",
         "later",
+        "set_reverted",
     ]
     .into_iter()
     .find(|c| Some(*c) == f.did)?;
@@ -458,17 +517,18 @@ pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
         return Doc::fail(500, "api_broken", None);
     };
     let api = &web.api;
-    let (t, y, ag, todos, open) = tokio::join!(
+    let (t, y, ag, todos, open, sets) = tokio::join!(
         api.get(b.clone(), format!("/day?date={today}&changes_limit=300")),
         api.get(b.clone(), format!("/day?date={yesterday}&changes_limit=300")),
         api.get(b.clone(), format!("/agenda?from={tomorrow}&to={end}")),
         api.get(b.clone(), "/todos".to_owned()),
-        api.get(b, format!("/proposals?limit={WAITING_TOP}")),
+        api.get(b.clone(), format!("/proposals?limit={WAITING_TOP}")),
+        api.get(b, format!("/sets?days=1&limit={LIVE_TOP}")),
     );
-    let (t, y, ag, todos, open) = match (t, y, ag, todos, open) {
-        (Ok(t), Ok(y), Ok(ag), Ok(todos), Ok(open)) => (t, y, ag, todos, open),
-        (t, y, ag, todos, open) => {
-            let first = [t.err(), y.err(), ag.err(), todos.err(), open.err()].into_iter().flatten().next();
+    let (t, y, ag, todos, open, sets) = match (t, y, ag, todos, open, sets) {
+        (Ok(t), Ok(y), Ok(ag), Ok(todos), Ok(open), Ok(sets)) => (t, y, ag, todos, open, sets),
+        (t, y, ag, todos, open, sets) => {
+            let first = [t.err(), y.err(), ag.err(), todos.err(), open.err(), sets.err()].into_iter().flatten().next();
             return first.as_ref().map_or_else(|| Doc::fail(502, "api_broken", None), fail);
         }
     };
@@ -488,6 +548,7 @@ pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
         Block::NowBar(bar),
         Block::Score(score(&c, &t)),
         Block::Section(wait),
+        Block::Section(live(&c, &sets)),
         Block::Section(within_today(&c, &t)),
         Block::Section(ahead(&c, &t, &ag, &todos)),
     ];

@@ -93,6 +93,8 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
         "/proposals/accept" => route(|a, d| Box::pin(a.proposal_accept(d)), OK),
         "/proposals/reject" => route(|a, d| Box::pin(a.proposal_reject(d)), OK),
         "/proposals/later" => route(|a, d| Box::pin(a.proposal_later(d)), OK),
+        "/sets/revert" => route(|a, d| Box::pin(a.set_revert(d)), OK),
+        "/sets/note" => route(|a, d| Box::pin(a.set_note(d)), OK),
         _ => None,
     }
 }
@@ -157,6 +159,8 @@ pub fn reads<'a>(a: &'a Arc<App>, path: &str, q: &'a Q) -> Option<Job<'a>> {
         "/shares/rows" => Box::pin(a.share_rows(q)),
         "/proposals" => Box::pin(a.proposals(q)),
         "/proposal" => Box::pin(a.proposal(q)),
+        "/sets" => Box::pin(a.sets(q)),
+        "/set" => Box::pin(a.set(q)),
         _ => return None,
     })
 }

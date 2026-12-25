@@ -127,7 +127,7 @@ fn now_fits_every_width() {
             let fonts = p.eval(FONTS);
             let what = format!("{w} {scheme}");
             let mut a = Asserts::default();
-            a.eq(p.count("[data-role=section]"), 4, format!("{what} 구역 넷"));
+            a.eq(p.count("[data-role=section]"), 5, format!("{what} 구역 다섯(봇이 하는 중 포함)"));
             a.eq(p.count("[data-role=nowbar]"), 1, format!("{what} 지금 막대"));
             a.eq(p.count("[data-role=score] [data-role=lane]"), 3, format!("{what} 나와 봇 둘의 흐름 줄"));
             a.eq(p.count("[data-role=capture] input[name=text]"), 1, format!("{what} 입력 칸"));
@@ -444,6 +444,84 @@ fn proposal_page_and_margin_on_every_width() {
         shoot(&mut p, d, "proposal-accepted-360", 360, 780, false);
     }
     a.check(&mut c, "accept a proposal on a phone");
+}
+
+/// 봇 화면과 묶음 화면: 네 폭에서 카드·상태 칩·묶음 줄이 넘치지 않고, 누르는 것은 44 이상. 폰에서 묶음 되돌리기를 누르면
+/// 봇 화면으로 돌아와 알림이 뜨고 그 묶음 줄은 되돌림이 된다.
+#[test]
+fn bots_and_set_pages_fit_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in VIEWS {
+        let mut view = View::new(w, h);
+        if kind == "phone" {
+            view = view.phone();
+        } else if kind == "pad" {
+            view.touch = true;
+        }
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        for (path, name) in [("/bots", "bots"), ("/bots/claude-code", "bot"), ("/sets/32", "set-live"), ("/sets/33", "set-reverted")] {
+            p.goto(&format!("http://127.0.0.1:{open}{path}"));
+            p.wait_for("document.readyState === 'complete'");
+            let what = format!("{name} {w}");
+            let mut a = Asserts::default();
+            match name {
+                "bots" => {
+                    a.eq(p.count("[data-role=bot]"), 2, format!("{what} 봇 카드 둘"));
+                    a.eq(p.count("[data-role=bot-state][data-state=live]"), 1, format!("{what} 하는 중 하나"));
+                    a.eq(p.count("[data-role=modules] li"), 4, format!("{what} 모듈 넷"));
+                    // 상태 칩은 이름 줄 오른쪽(카드 안)
+                    let card = p.rect("[data-role=bot]");
+                    let chip = p.rect("[data-role=bot] [data-role=bot-state]");
+                    a.ok(chip.x + chip.w <= card.x + card.w + 0.5, format!("{what} 상태 칩이 카드 안 {card:?} {chip:?}"));
+                }
+                "bot" => a.eq(p.count("[data-role=bot]"), 1, format!("{what} 봇 카드 하나")),
+                "set-live" => {
+                    a.eq(p.count("[data-role=set] [data-action=revert_set]"), 1, format!("{what} 되돌리기 하나"));
+                    a.eq(p.count("[data-role=set-part]"), 2, format!("{what} 바뀐 항목과 연결"));
+                }
+                _ => a.eq(p.count("[data-role=set] [data-action=revert_set]"), 0, format!("{what} 되돌린 묶음엔 단추 없음")),
+            }
+            let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+            a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+            let small = p.eval(SMALL_TARGETS);
+            a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+            let errors = p.errors(&[]);
+            a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+            if let Some(d) = &shots {
+                shoot(&mut p, d, &format!("{name}-{w}"), w, h, true);
+            }
+            a.check(&mut c, &what);
+        }
+    }
+
+    // 폰: 봇 탭 -> 개발 봇 묶음 되돌리기 -> 봇 화면 알림, 줄은 되돌림
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}/now"));
+    p.wait_for("document.readyState === 'complete'");
+    let mut a = Asserts::default();
+    p.click("[data-role=tab][href='/bots']");
+    p.wait_for("!!document.querySelector('[data-role=bot]')");
+    // 아래 칸(입력 칸과 탭)에 가리지 않게 가운데로 올린 뒤 누른다
+    let sel = "[data-role=bot][data-actor=claude-code] [data-role=row][data-id='31'] [data-action=revert_set]";
+    p.eval(&format!("document.querySelector(\"{sel}\").scrollIntoView({{block: 'center'}})"));
+    p.click(sel);
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=set_reverted]')");
+    a.eq(p.count("[data-role=bot][data-actor=claude-code] [data-role=row][data-id='31'].done"), 1, "되돌린 묶음 줄은 끝난 줄");
+    a.eq(p.count("[data-role=row][data-id='31'] [data-action=revert_set]"), 0, "되돌린 묶음엔 단추 없음");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "bots-reverted-360", 360, 780, false);
+    }
+    a.check(&mut c, "revert a set on a phone");
 }
 
 /// 기기 승인: 이 맥 안 문(보기만)에서 승인을 요청하면 숫자가 크게 보이고, 사람 기기의 지금 화면 아래 칸에 숫자 넣는 칸이 뜬다.

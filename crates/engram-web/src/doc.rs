@@ -271,6 +271,9 @@ pub enum SeatBox {
 pub enum Block {
     Item(Box<ItemView>),
     Proposal(Box<ProposalView>),
+    Bot(Box<BotCard>),
+    Set(Box<SetView>),
+    Modules(Vec<ModuleLine>),
     Notice(Notice),
     NowBar(NowBar),
     Score(Score),
@@ -405,6 +408,81 @@ pub struct Edit {
     pub body_off: Option<&'static str>,
 }
 
+/// 봇 하나의 지금 상태. v1 은 묶음과 제안으로만 안다(막힘, 응답 없음은 맡긴 일이 생기면 더한다).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BotState {
+    /// 10분 안에 쓴 묶음이 있다.
+    Live,
+    /// 이 봇이 남긴 열린 제안이 있다.
+    Waiting,
+    Resting,
+}
+
+impl BotState {
+    pub fn code(self) -> &'static str {
+        match self {
+            BotState::Live => "live",
+            BotState::Waiting => "waiting",
+            BotState::Resting => "resting",
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            BotState::Live => words::BOT_LIVE,
+            BotState::Waiting => words::BOT_WAITING,
+            BotState::Resting => words::BOT_RESTING,
+        }
+    }
+}
+
+/// 봇 화면의 카드 하나. 배지, 이름, 하는 일, 상태, 오늘 한 일, 최근 묶음(되돌리기), 지키는 규칙 한 줄.
+#[derive(Clone, Debug)]
+pub struct BotCard {
+    pub actor: String,
+    pub who: Who,
+    pub role: Option<String>,
+    pub state: BotState,
+    /// 오늘 바꾼 수.
+    pub today: usize,
+    /// 마지막으로 쓴 때(`12:40`, `어제`).
+    pub last: Option<String>,
+    /// 묶음 줄(`Kind::Changes`). 줄마다 묶음 화면 주소와 되돌리기.
+    pub sets: Vec<Row>,
+    /// 보이지 않은 묶음 수.
+    pub more: usize,
+    /// 그 봇 하나만 보는 주소. 그 화면 안에서는 없다.
+    pub href: Option<String>,
+    /// 기다리는 제안 수.
+    pub asks: usize,
+    pub rule: &'static str,
+}
+
+/// 묶음 하나(`/sets/{id}`). 바뀐 항목과 연결, 되돌리지 않고 둔 칸.
+#[derive(Clone, Debug)]
+pub struct SetView {
+    pub id: String,
+    pub actor: String,
+    pub who: Option<Who>,
+    pub title: String,
+    pub why: Option<String>,
+    pub source: Option<String>,
+    /// `오늘 03:12 - 03:40`
+    pub when: String,
+    /// 되돌림, 하는 중, 7일 지남 같은 한 줄. 되돌릴 수 있으면 없다.
+    pub state: Option<String>,
+    pub live: bool,
+    pub reverted: bool,
+    pub items: Vec<Row>,
+    pub links: Vec<Row>,
+    pub kept: Vec<Row>,
+    pub acts: Vec<Act>,
+    /// 그 봇 화면 주소.
+    pub bot_href: String,
+}
+
+pub use crate::config::ModuleLine;
+
 /// 위 막대의 탭.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -488,6 +566,8 @@ impl Doc {
                     it.margin.iter().flat_map(|r| &r.acts).for_each(|a| add(a.action));
                 }
                 Block::Proposal(p) => p.acts.iter().for_each(|a| add(a.action)),
+                Block::Bot(b) => b.sets.iter().flat_map(|r| &r.acts).for_each(|a| add(a.action)),
+                Block::Set(v) => v.acts.iter().for_each(|a| add(a.action)),
                 _ => {}
             }
         }
@@ -796,10 +876,149 @@ fn item_md(it: &ItemView) -> String {
     out
 }
 
+fn bot_json(b: &BotCard) -> Value {
+    Value::dict([
+        ("role", Value::str(role::BOT)),
+        ("actor", Value::str(&b.actor)),
+        ("who", b.who.json()),
+        ("job", opt(b.role.as_deref())),
+        ("state", Value::str(b.state.code())),
+        ("state_label", Value::str(b.state.word())),
+        ("today", Value::int(b.today as i128)),
+        ("last", opt(b.last.as_deref())),
+        ("asks", Value::int(b.asks as i128)),
+        ("href", opt(b.href.as_deref())),
+        ("rule", Value::str(b.rule)),
+        ("sets", Value::List(b.sets.iter().map(row_json).collect())),
+        ("more", Value::int(b.more as i128)),
+    ])
+}
+
+fn set_json(v: &SetView) -> Value {
+    let rows = |l: &[Row]| Value::List(l.iter().map(row_json).collect());
+    Value::dict([
+        ("role", Value::str(role::SET)),
+        ("id", Value::str(&v.id)),
+        ("actor", Value::str(&v.actor)),
+        ("who", v.who.as_ref().map_or(Value::Null, Who::json)),
+        ("title", Value::str(&v.title)),
+        ("why", opt(v.why.as_deref())),
+        ("source", opt(v.source.as_deref())),
+        ("when", Value::str(&v.when)),
+        ("state", opt(v.state.as_deref())),
+        ("live", Value::Bool(v.live)),
+        ("reverted", Value::Bool(v.reverted)),
+        ("items", rows(&v.items)),
+        ("links", rows(&v.links)),
+        ("kept", rows(&v.kept)),
+        ("actions", Value::List(v.acts.iter().map(act_json).collect())),
+        ("bot_href", Value::str(&v.bot_href)),
+    ])
+}
+
+fn modules_json(m: &[ModuleLine]) -> Value {
+    Value::dict([
+        ("role", Value::str(role::MODULES)),
+        (
+            "modules",
+            Value::List(
+                m.iter()
+                    .map(|x| Value::dict([("name", Value::str(x.name)), ("title", Value::str(x.title)), ("on", Value::Bool(x.on))]))
+                    .collect(),
+            ),
+        ),
+        ("note", Value::str(words::MODULES_NOTE)),
+    ])
+}
+
+fn bot_md(b: &BotCard) -> String {
+    let mut out = format!("## {} | {}\n\n", md_inline(b.who.name()), b.state.word());
+    let mut line: Vec<String> = Vec::new();
+    if let Some(r) = &b.role {
+        line.push(md_inline(r));
+    }
+    line.push(words::bot_today(b.today));
+    if let Some(l) = &b.last {
+        line.push(words::bot_last(l));
+    }
+    if b.asks > 0 {
+        line.push(words::bot_asks(b.asks));
+    }
+    out.push_str(&format!("{}\n\n", line.join(" | ")));
+    if let Some(h) = &b.href {
+        out.push_str(&format!("[{}]({h}.md)\n\n", words::BOT_MORE));
+    }
+    out.push_str(&format!("### {}\n\n", words::BOT_SETS));
+    if b.sets.is_empty() {
+        out.push_str(&format!("{}\n\n", words::EMPTY_SETS));
+    } else {
+        for r in &b.sets {
+            row_md(&mut out, r);
+        }
+        if b.more > 0 {
+            out.push_str(&format!("{}\n", words::more(b.more)));
+        }
+        out.push('\n');
+    }
+    out.push_str(&format!("> {}\n\n", b.rule));
+    out
+}
+
+fn set_md(v: &SetView) -> String {
+    let mut out = format!("## {} | #{}\n\n", md_inline(&v.title), v.id);
+    let mut line: Vec<String> = Vec::new();
+    if let Some(w) = &v.who {
+        line.push(format!("[{}]({}.md)", md_inline(w.name()), v.bot_href));
+    }
+    line.push(v.when.clone());
+    out.push_str(&format!("{}\n\n", line.join(" | ")));
+    if let Some(w) = &v.why {
+        out.push_str(&format!("- {}: {}\n", words::SET_WHY, md_inline(w)));
+    }
+    if let Some(s) = &v.source {
+        out.push_str(&format!("- {}: {}\n", words::SET_FROM, md_inline(s)));
+    }
+    if v.why.is_some() || v.source.is_some() {
+        out.push('\n');
+    }
+    if let Some(st) = &v.state {
+        out.push_str(&format!("> {}\n\n", md_inline(st)));
+    }
+    for (title, rows) in [(words::SET_KEPT, &v.kept), (words::SET_ITEMS, &v.items), (words::SET_LINKS, &v.links)] {
+        if rows.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("### {title}\n\n"));
+        for r in rows {
+            row_md(&mut out, r);
+        }
+        out.push('\n');
+    }
+    for a in &v.acts {
+        out.push_str(&act_md(a));
+    }
+    if !v.acts.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
+fn modules_md(m: &[ModuleLine]) -> String {
+    let mut out = format!("## {}\n\n", words::MODULES_TITLE);
+    for x in m {
+        out.push_str(&format!("- {} ({}) | {}\n", x.title, x.name, if x.on { words::MODULE_ON } else { words::MODULE_OFF }));
+    }
+    out.push_str(&format!("\n> {}\n\n", words::MODULES_NOTE));
+    out
+}
+
 fn block_json(b: &Block) -> Value {
     match b {
         Block::Item(it) => item_json(it),
         Block::Proposal(p) => proposal_json(p),
+        Block::Bot(c) => bot_json(c),
+        Block::Set(v) => set_json(v),
+        Block::Modules(m) => modules_json(m),
         Block::Seat(b) => seat_json(b),
         Block::Notice(n) => Value::dict([
             ("role", Value::str(role::NOTICE)),
@@ -968,6 +1187,9 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Seat(b) => out.push_str(&seat_md(b)),
             Block::Item(it) => out.push_str(&item_md(it)),
             Block::Proposal(p) => out.push_str(&proposal_md(p)),
+            Block::Bot(c) => out.push_str(&bot_md(c)),
+            Block::Set(v) => out.push_str(&set_md(v)),
+            Block::Modules(m) => out.push_str(&modules_md(m)),
             Block::NowBar(n) => {
                 out.push_str(&format!("## {} {} | {} | {}\n\n", words::NOW_LABEL, n.time, n.date, tz));
                 out.push_str(&format!("{}\n\n", words::waiting_pill(n.waiting)));

@@ -35,6 +35,43 @@ pub const EMPTY_PAST: &str = "아직 지난 일이 없습니다";
 pub const EMPTY_WAITING: &str = "기다리는 것이 없습니다";
 pub const EMPTY_TODAY: &str = "오늘 남은 할 일이 없습니다";
 pub const EMPTY_AHEAD: &str = "다가오는 일정이 없습니다";
+pub const SEC_LIVE: &str = "봇이 하는 중";
+pub const SEC_LIVE_NOTE: &str = "10분 안에 쓴 봇. 시작과 끝만 보인다";
+pub const EMPTY_LIVE: &str = "지금 하는 봇이 없습니다";
+pub const LIVE_ENDED: &str = "한 시간 안에 끝남";
+
+// 봇 화면
+pub const BOTS_TITLE: &str = "봇";
+pub const BOT_LIVE: &str = "하는 중";
+pub const BOT_WAITING: &str = "나를 기다림";
+pub const BOT_RESTING: &str = "쉬는 중";
+pub const BOT_SETS: &str = "최근 묶음";
+pub const BOT_MORE: &str = "이 봇 7일 보기";
+pub const BOTS_BACK: &str = "봇 모두";
+pub const EMPTY_BOTS: &str = "최근 7일 동안 쓴 봇이 없습니다";
+pub const EMPTY_SETS: &str = "최근 7일 동안 남긴 묶음이 없습니다";
+pub const BOT_RULE: &str = "노트 본문은 고치지 않고 여백 제안으로 남깁니다. 쓴 것은 묶음으로 남고 사람은 7일 안에 묶음째 되돌릴 수 있습니다. 종류별 권한 표(바로, 물어봄, 안 됨)는 다음 판에 엽니다.";
+pub const MODULES_TITLE: &str = "모듈";
+pub const MODULES_NOTE: &str = "켜고 끄기는 아직 설정 파일의 [modules] enabled 에서 합니다";
+pub const MODULE_ON: &str = "켜짐";
+pub const MODULE_OFF: &str = "꺼짐";
+
+// 묶음 화면
+pub const SET_TITLE: &str = "묶음";
+pub const SET_WHY: &str = "왜";
+pub const SET_FROM: &str = "어디서";
+pub const SET_ITEMS: &str = "바뀐 항목";
+pub const SET_LINKS: &str = "바뀐 연결";
+pub const SET_KEPT: &str = "되돌리지 않고 둔 것";
+pub const SET_KEPT_NOTE: &str = "그 뒤 다른 쓰기가 같은 칸을 고쳐 두었습니다. 두 값을 보고 직접 고쳐 주세요";
+pub const SET_MADE: &str = "새로 만듦";
+pub const REVERTED: &str = "되돌림";
+pub const SET_NOW: &str = "지금";
+pub const SET_BEFORE: &str = "묶음 앞";
+pub const SET_LIVE: &str = "봇이 아직 쓰는 중입니다. 되돌리면 그 뒤에 쓰는 것은 새 묶음이 됩니다.";
+pub const SET_OLD: &str = "7일이 지나 되돌릴 수 없습니다.";
+pub const LINK_ADD: &str = "연결 더함";
+pub const LINK_REMOVE: &str = "연결 뗌";
 pub const FIND_TITLE: &str = "찾기";
 pub const SEAT_TITLE: &str = "기기 승인";
 pub const ITEM_TITLE: &str = "항목";
@@ -245,6 +282,8 @@ pub fn reason(code: &str) -> &'static str {
         "item_closed" => "그만둔 항목에는 제안하지 않습니다.",
         "not_owner" => "주인만 고를 수 있습니다.",
         "source_key_reused" => "같은 열쇠로 다른 제안을 보냈습니다.",
+        "set_reverted" => "이미 되돌린 묶음입니다.",
+        "set_too_old" => "7일이 지나 되돌릴 수 없는 묶음입니다.",
         "not_built" => NOT_BUILT,
         "not_found" => "없는 주소입니다.",
         "api_down" => "엔그램 API 에 닿지 않습니다. 잠시 뒤 다시 열어 주세요.",
@@ -275,7 +314,74 @@ pub fn did(code: &str, title: &str) -> String {
         "rejected" => format!("{t}제안을 그대로 두었습니다."),
         "later" => format!("{t}제안을 내일 아침에 다시 보입니다."),
         "proposed" => "제안을 남겼습니다.".to_owned(),
+        "set_reverted" => "묶음을 되돌렸습니다.".to_owned(),
+        "set_partly" => "묶음을 되돌렸습니다. 그 뒤 다른 쓰기가 고친 칸은 두었습니다.".to_owned(),
         _ => String::new(),
+    }
+}
+
+pub fn bot_today(n: usize) -> String {
+    format!("오늘 {n}건")
+}
+
+pub fn bot_last(t: &str) -> String {
+    format!("마지막 {t}")
+}
+
+pub fn bot_asks(n: usize) -> String {
+    format!("제안 {n}개 기다림")
+}
+
+pub fn set_title(id: &str) -> String {
+    format!("묶음 {id}")
+}
+
+/// 묶음 줄의 둘째 줄: 바뀐 항목 수와 그중 새로 만든 수, 연결 수.
+pub fn set_counts(items: usize, made: usize, links: usize) -> String {
+    let mut out = format!("항목 {items}개");
+    if made > 0 {
+        out.push_str(&format!(", 새로 {made}개"));
+    }
+    if links > 0 {
+        out.push_str(&format!(", 연결 {links}개"));
+    }
+    out
+}
+
+pub fn live_since(t: &str) -> String {
+    format!("{t} 시작")
+}
+
+pub fn ended_at(t: &str) -> String {
+    format!("{t} 끝남")
+}
+
+pub fn reverted_by(who: &str, when: &str) -> String {
+    match (who.is_empty(), when.is_empty()) {
+        (false, false) => format!("{REVERTED} | {when} | {who}"),
+        (true, false) => format!("{REVERTED} | {when}"),
+        _ => REVERTED.to_owned(),
+    }
+}
+
+/// 바뀐 칸 이름(API 칸 이름 -> 사람 말).
+pub fn field_word(f: &str) -> &'static str {
+    match f {
+        "title" => "제목",
+        "body" => "본문",
+        "day" => "날짜",
+        "end_day" => "끝 날짜",
+        "starts_at" => "시작 시각",
+        "ends_at" => "끝 시각",
+        "status" => "상태",
+        "tags" => "태그",
+        "project_id" => "프로젝트",
+        "props" => "틀 칸",
+        "assignee" => "맡은 이",
+        "repeat" => "되풀이",
+        "tz" => "시간대",
+        "made" => SET_MADE,
+        _ => "칸",
     }
 }
 
@@ -327,6 +433,11 @@ pub fn day_label(d: Date, today: Date) -> String {
     }
 }
 
+/// 7일 안의 줄 시각 칸에 쓰는 짧은 날(`22일`). 7일 안이라 달은 없어도 헷갈리지 않고, 좁은 시각 칸에 한 줄로 든다.
+pub fn day_of_month(d: Date) -> String {
+    format!("{}일", d.day())
+}
+
 /// `13:20`.
 pub fn hm(hour: i8, minute: i8) -> String {
     format!("{hour:02}:{minute:02}")
@@ -352,10 +463,13 @@ pub fn llms_txt() -> String {
     s.push_str("- 할 일(task): 끝냄, 열림, 막힘. 날짜가 없으면 언젠가\n");
     s.push_str("- 노트(note), 작업일지(log)\n");
     s.push_str("- 일정(event): 시작, 끝, 되풀이\n");
-    s.push_str("- 제안(proposal): 봇이 남기고 사람이 받아들이거나 그대로 둔다\n\n");
+    s.push_str("- 제안(proposal): 봇이 남기고 사람이 받아들이거나 그대로 둔다\n");
+    s.push_str("- 묶음(set): 봇이 10분 간격 안에 쓴 것을 하나로 묶은 것. 7일 안에 묶음째 되돌린다\n\n");
     s.push_str("## 읽는 주소\n\n");
     s.push_str("- [/now.md](/now.md): 지난 것, 지금, 나를 기다리는 것, 오늘 안에, 앞으로\n");
-    s.push_str("- [/now.json](/now.json): 같은 내용의 JSON. 줄마다 id 와 kind, 할 수 있는 동작과 누가 하는지(who)\n\n");
+    s.push_str("- [/now.json](/now.json): 같은 내용의 JSON. 줄마다 id 와 kind, 할 수 있는 동작과 누가 하는지(who)\n");
+    s.push_str("- [/bots.md](/bots.md): 봇마다 상태, 오늘 쓴 수, 최근 7일 묶음. 봇 하나는 /bots/<이름표>.md\n");
+    s.push_str("- /sets/<번호>.md: 봇 묶음 하나(바뀐 항목과 연결). 봇은 제 묶음만 되돌린다(POST /sets/<번호>/revert)\n\n");
     s.push_str("## 토큰\n\n");
     s.push_str("- 봇은 `Authorization: Bearer egt_...` 를 붙인다. 읽기 범위는 엔그램 API 가 정한다\n");
     s.push_str("- 사람만인 동작(받아들이기 등)은 봇 토큰이면 403 human_only 다\n");

@@ -142,7 +142,7 @@ pub const ACTIONS: &[Action] = &[
     built(act("reject", Post, "/proposals/{id}/reject", Who::Human, L::None, words::ACT_REJECT)),
     built(act("later", Post, "/proposals/{id}/later", Who::Human, L::None, words::ACT_LATER)),
     built(act("revert_change", Post, "/changes/{id}/revert", Who::Both, L::OwnOnly, words::ACT_REVERT)),
-    act("revert_set", Post, "/sets/{id}/revert", Who::Both, L::OwnOnly, words::ACT_REVERT_SET),
+    built(act("revert_set", Post, "/sets/{id}/revert", Who::Both, L::OwnOnly, words::ACT_REVERT_SET)),
     act("bot_trust", Post, "/bots/{bot}/trust", Who::Human, L::None, words::ACT_BOT_TRUST),
     act("module", Post, "/modules/{name}", Who::Human, L::None, words::ACT_MODULE),
 ];

@@ -51,9 +51,9 @@ begin
         if p_apply then
           perform set_config('engram.purge', txid_current()::text, true);
           delete from core.item_events where item_id = e.item_id and version = e.version;
-          -- 다시 넣는 줄도 지우기 표시 안에서 넣는다(core.memory_confirm 이 주인 아닌 상태 바꾸기로 보지 않게)
-          insert into core.item_events (item_id, version, actor, document_id, received_at, occurred_at, changes)
-          values (e.item_id, e.version, e.actor, e.document_id, e.received_at, e.occurred_at, v_slim);
+          -- 다시 넣는 줄도 지우기 표시 안에서 넣는다(core.memory_confirm 이 주인 아닌 상태 바꾸기로 보지 않게). 묶음 번호도 그대로다
+          insert into core.item_events (item_id, version, actor, document_id, received_at, occurred_at, changes, set_id)
+          values (e.item_id, e.version, e.actor, e.document_id, e.received_at, e.occurred_at, v_slim, e.set_id);
           perform set_config('engram.purge', '', true);
         end if;
       end if;

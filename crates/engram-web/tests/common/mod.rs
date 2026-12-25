@@ -129,6 +129,176 @@ pub fn proposals() -> Vec<Value> {
     ]
 }
 
+/// 예시 봇 묶음. 31: 개발 봇이 오늘 오전에 쓴 것(끝남, 새로 만든 할 일 하나), 32: 정리 봇이 지금 쓰는 중(연결 하나, 되돌리면
+/// 한 칸은 그 뒤 다른 쓰기가 고쳐 두어 남는다), 33: 어제 되돌린 것, 34: 7일 가까이 지난 것(되돌리면 API 가 거절한다).
+pub fn sets() -> Vec<Value> {
+    let item = |id: i64, title: &str, kind: &str, made: bool, fields: &[&str], at: &str| {
+        json!({"item_id": id, "title": title, "kind": kind, "status": if kind == "task" { "todo" } else { "active" }, "version": 2,
+               "made": made, "fields": fields, "at": at})
+    };
+    let set = |id: i64,
+               actor: &str,
+               why: Option<&str>,
+               source: Option<&str>,
+               started: &str,
+               last: &str,
+               live: bool,
+               can: bool,
+               items: Vec<Value>,
+               links: Vec<Value>| {
+        let made = items.iter().filter(|i| i["made"] == true).count();
+        let titles: Vec<Value> = items.iter().take(3).map(|i| i["title"].clone()).collect();
+        json!({"id": id, "actor": actor, "why": why, "source": source, "started_at": started, "last_at": last,
+               "changes": items.len() + links.len(), "reverted_at": null, "reverted_by": null, "kept": [], "live": live,
+               "can_revert": can, "revert_until": null, "items_list": items, "links_list": links, "made": made, "titles": titles})
+    };
+    let mut old = set(
+        33,
+        BOT_ACTOR,
+        Some("어제 붙인 태그 정리"),
+        None,
+        "2026-12-27T21:00:00+09:00",
+        "2026-12-27T21:30:00+09:00",
+        false,
+        false,
+        vec![item(NOTE_ID, "아침 생각", "note", false, &["tags"], "2026-12-27T21:30:00+09:00")],
+        vec![],
+    );
+    old["reverted_at"] = json!("2026-12-27T22:30:00+09:00");
+    old["reverted_by"] = json!("user");
+    vec![
+        set(
+            31,
+            BOT_ACTOR,
+            Some("빌드 고치고 시험 다시 돌리기"),
+            Some("예시 저장소"),
+            "2026-12-28T11:00:00+09:00",
+            "2026-12-28T11:40:00+09:00",
+            false,
+            true,
+            vec![
+                item(102, "빌드 깨진 것 고치기", "task", false, &["status"], "2026-12-28T11:40:00+09:00"),
+                item(205, "시험 다시 돌리기", "task", true, &[], "2026-12-28T11:15:00+09:00"),
+            ],
+            vec![],
+        ),
+        set(
+            32,
+            "helper",
+            None,
+            None,
+            "2026-12-28T13:12:00+09:00",
+            "2026-12-28T13:15:00+09:00",
+            true,
+            true,
+            vec![item(LONG_NOTE_ID, "긴 글", "note", false, &["tags", "props"], "2026-12-28T13:15:00+09:00")],
+            vec![json!({"link_id": 71, "op": "add", "kind": "related", "label": "관련", "at": "2026-12-28T13:14:00+09:00",
+                        "from": {"id": LONG_NOTE_ID, "title": "긴 글", "kind": "note"}, "to": {"id": NOTE_ID, "title": "아침 생각", "kind": "note"}})],
+        ),
+        old,
+        set(
+            34,
+            "helper",
+            Some("지난주 기록 정리"),
+            None,
+            "2026-12-22T09:00:00+09:00",
+            "2026-12-22T09:20:00+09:00",
+            false,
+            true,
+            vec![item(302, "정리 작업일지", "log", false, &["body"], "2026-12-22T09:20:00+09:00")],
+            vec![],
+        ),
+    ]
+}
+
+/// 묶음 머리(`/sets` 의 줄).
+fn set_head(x: &Value) -> Value {
+    let mut h = x.clone();
+    let o = h.as_object_mut().unwrap();
+    let items = o.remove("items_list").and_then(|v| v.as_array().map(Vec::len)).unwrap_or(0);
+    let links = o.remove("links_list").and_then(|v| v.as_array().map(Vec::len)).unwrap_or(0);
+    o.insert("items".into(), json!(items));
+    o.insert("links".into(), json!(links));
+    h
+}
+
+/// 묶음 길(`/sets`, `/set`, `/sets/revert`). 되돌리기는 주인이면 아무 묶음, 봇이면 제 묶음만.
+fn set_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body: &Value) -> Reply {
+    let route = path.split('?').next().unwrap_or("");
+    let q = |k: &str| path.split(['?', '&']).find_map(|p| p.strip_prefix(&format!("{k}="))).map(str::to_owned);
+    match (method, route) {
+        ("GET", "/sets") => {
+            let actor = q("actor").map(|a| engram_core::url::unquote(&a.replace('+', " ")));
+            let since = match q("days").as_deref() {
+                Some("1") => "2026-12-28",
+                Some(_) => "2026-12-22",
+                None => "",
+            };
+            let limit = q("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(50);
+            let mut rows: Vec<Value> = st
+                .sets
+                .values()
+                .filter(|x| actor.as_deref().is_none_or(|a| x["actor"] == a))
+                .filter(|x| x["last_at"].as_str().unwrap_or("") >= since)
+                .map(set_head)
+                .collect();
+            rows.sort_by(|a, b| b["last_at"].as_str().cmp(&a["last_at"].as_str()));
+            let total = rows.len();
+            Reply::json(200, &json!({"rows": rows.into_iter().take(limit).collect::<Vec<_>>(), "total": total}))
+        }
+        ("GET", "/set") => match st.sets.get(&query_id(path)) {
+            Some(x) => {
+                let mut h = x.clone();
+                let o = h.as_object_mut().unwrap();
+                let items = o.remove("items_list").unwrap_or(json!([]));
+                let links = o.remove("links_list").unwrap_or(json!([]));
+                o.insert("items".into(), items);
+                o.insert("links".into(), links);
+                Reply::json(200, &h)
+            }
+            None => Reply::json(404, &json!({"error": "not_found"})),
+        },
+        ("POST", "/sets/revert") => {
+            let id = body["id"].as_i64().unwrap_or(0);
+            let Some(x) = st.sets.get(&id).cloned() else { return Reply::json(404, &json!({"error": "not_found"})) };
+            let me = token_actor(auth).unwrap_or("");
+            if me != "user" && x["actor"] != me {
+                return Reply::json(403, &json!({"error": "not_owner"}));
+            }
+            if !x["reverted_at"].is_null() {
+                return Reply::json(409, &json!({"error": "set_reverted"}));
+            }
+            if x["can_revert"] != true || id == 34 {
+                return Reply::json(409, &json!({"error": "set_too_old"}));
+            }
+            let kept = if id == 32 {
+                json!([{"item_id": LONG_NOTE_ID, "title": "긴 글", "kind": "note", "field": "tags", "now": ["정리", "글"],
+                        "before": ["글"], "why": "changed_after"}])
+            } else {
+                json!([])
+            };
+            let s = st.sets.get_mut(&id).unwrap();
+            s["reverted_at"] = json!("2026-12-28T13:20:00+09:00");
+            s["reverted_by"] = json!(me);
+            s["live"] = json!(false);
+            s["can_revert"] = json!(false);
+            s["kept"] = kept.clone();
+            let head = set_head(s);
+            Reply::json(200, &json!({"set": head, "items": 1, "links": head["links"], "kept": kept}))
+        }
+        _ => Reply::json(404, &json!({"error": "no_route"})),
+    }
+}
+
+/// 최근 7일 이름표마다 건수(`/activity`). 주인 줄도 섞여 온다(화면이 뺀다).
+pub fn activity() -> Value {
+    json!([
+        {"actor": "helper", "total": 9, "today": 4, "last_at": "2026-12-28T13:15:00+09:00", "asked": 0, "asked_today": 0, "rows": []},
+        {"actor": BOT_ACTOR, "total": 12, "today": 5, "last_at": "2026-12-28T11:40:00+09:00", "asked": 1, "asked_today": 0, "rows": []},
+        {"actor": "user", "total": 30, "today": 2, "last_at": "2026-12-28T09:10:00+09:00", "asked": 0, "asked_today": 0, "rows": []}
+    ])
+}
+
 /// 가짜 API 가 받은 요청(경로, Authorization).
 pub type Seen = Arc<Mutex<Vec<(String, Option<String>)>>>;
 /// 가짜 API 가 받은 쓰기와 할 일 읽기(방법, 경로, Authorization, 본문).
@@ -153,6 +323,8 @@ struct Store {
     extra: std::collections::BTreeMap<i64, serde_json::Map<String, Value>>,
     /// 제안: id -> 머리(`later` 는 나중에로 미룬 것)
     proposals: std::collections::BTreeMap<i64, Value>,
+    /// 봇 묶음: id -> 묶음(`items`, `links` 는 자세히 보기의 줄)
+    sets: std::collections::BTreeMap<i64, Value>,
     next_id: i64,
 }
 
@@ -177,6 +349,7 @@ impl Store {
             meals: Default::default(),
             extra: Default::default(),
             proposals: proposals().into_iter().map(|p| (p["id"].as_i64().unwrap(), p)).collect(),
+            sets: sets().into_iter().map(|x| (x["id"].as_i64().unwrap(), x)).collect(),
             next_id: 900,
         };
         st.others.insert(
@@ -475,6 +648,9 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
     if path.starts_with("/proposal") {
         return proposal_reply(st, method, path, auth, body);
     }
+    if path.starts_with("/sets") || path.starts_with("/set?") {
+        return set_reply(st, method, path, auth, body);
+    }
     match (method, path.split('?').next().unwrap_or("")) {
         ("GET", "/item") => match st.item(query_id(path)) {
             Value::Null => Reply::json(404, &json!({"error": "not_found"})),
@@ -638,7 +814,7 @@ pub fn fake_api_calls(status: u16) -> (Fake, Seen, Calls) {
             return Some(Reply::json(status, &json!({"error": if status == 401 { "bad_token" } else { "token_scope" }})));
         }
         let path = r.path.split('?').next().unwrap_or("");
-        if r.method != "GET" || matches!(path, "/item" | "/changes" | "/daily" | "/find" | "/proposals" | "/proposal") {
+        if r.method != "GET" || matches!(path, "/item" | "/changes" | "/daily" | "/find" | "/proposals" | "/proposal" | "/sets" | "/set") {
             let body = r.json();
             record.lock().unwrap().push((r.method.clone(), r.path.clone(), auth.clone(), body.clone()));
             return Some(write_reply(&mut store.lock().unwrap(), &r.method, &r.path, auth.as_deref(), &body));
@@ -648,6 +824,7 @@ pub fn fake_api_calls(status: u16) -> (Fake, Seen, Calls) {
             "/day" if r.path.contains("date=2026-12-27") => yesterday(),
             "/agenda" if r.path.contains("from=2026-12-29&to=2027-01-04") => agenda(),
             "/todos" => todos(),
+            "/activity" => activity(),
             _ => return Some(Reply::json(404, &json!({"error": "no_route"}))),
         };
         Some(Reply::json(200, &v))

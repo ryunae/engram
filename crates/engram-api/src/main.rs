@@ -35,6 +35,7 @@ mod query;
 mod reads;
 mod routes;
 mod routine;
+mod sets;
 mod share;
 mod token;
 mod value;

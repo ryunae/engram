@@ -74,7 +74,7 @@ pub fn id_of(path: &str) -> Option<&str> {
     item::digits(id).then_some(id)
 }
 
-fn who_of(web: &Web, actor: Option<&str>) -> Option<Who> {
+pub fn who_of(web: &Web, actor: Option<&str>) -> Option<Who> {
     let a = actor.filter(|a| !a.is_empty())?;
     Some(if web.cfg.is_owner(a) {
         Who::Me
@@ -85,7 +85,7 @@ fn who_of(web: &Web, actor: Option<&str>) -> Option<Who> {
 }
 
 /// 남긴 때: 오늘이면 시각, 아니면 날 이름.
-fn when(web: &Web, at: Option<&str>, today: Date) -> Option<String> {
+pub fn when(web: &Web, at: Option<&str>, today: Date) -> Option<String> {
     let t: Timestamp = at?.parse().ok()?;
     let z = t.to_zoned_datetime(web.cfg.tz.clone());
     Some(if z.date() == today { words::hm(z.hour(), z.minute()) } else { words::day_label(z.date(), today) })

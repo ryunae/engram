@@ -433,6 +433,87 @@ async fn revert(web: &Web, who: &Caller, change: &str) -> Result<Done, Fail> {
     Ok(done_of("reverted", id, &out, false))
 }
 
+/// 묶음째 되돌리기(`POST /sets/revert`). 사람은 주인 이름표로 아무 묶음이나, 봇은 그 묶음의 이름표로 보낸다
+/// (토큰의 이름표와 다르면 API 가 막는다). 답은 API 의 `{set, items, links, kept}` 그대로다.
+async fn revert_set(web: &Web, who: &Caller, id: &str) -> Result<Value, Fail> {
+    if !digits(id) {
+        return Err((404, "not_found"));
+    }
+    let b = bearer(who, || web.cfg.owner_token());
+    let actor = match who {
+        Caller::Bot { .. } => {
+            let set = web.api.get(b.clone(), format!("/set?id={id}")).await.map_err(|e| match &e {
+                ApiFail::Refused(404, _) => (404, "not_found"),
+                _ => api_fail(e),
+            })?;
+            Value::str(text(&set, "actor").unwrap_or(""))
+        }
+        _ => match web.cfg.owner.as_deref() {
+            Some(o) => Value::str(o),
+            None => return Err((403, "own_only")),
+        },
+    };
+    let body = Value::dict([("id", num(id)), ("actor", actor)]);
+    web.api.send(b, "POST", "/sets/revert", &body).await.map_err(|e| match &e {
+        ApiFail::Refused(403, w) if w == "actor_mismatch" || w == "not_owner" => (403, "own_only"),
+        ApiFail::Refused(404, _) => (404, "not_found"),
+        ApiFail::Refused(st, w) if w == "set_reverted" => (*st, "set_reverted"),
+        ApiFail::Refused(st, w) if w == "set_too_old" => (*st, "set_too_old"),
+        _ => api_fail(e),
+    })
+}
+
+/// 되돌린 뒤 돌아갈 곳: 봇 화면(`/bots`, `/bots/<이름표>`), 묶음 화면, 지금.
+fn set_back(form: &Form) -> Option<&str> {
+    let b = form.get("back")?;
+    let ok = b == crate::views::bots::PATH
+        || b == now::PATH
+        || b.strip_prefix(crate::views::set::PREFIX).is_some_and(digits)
+        || crate::views::bots::actor_of(b).is_some_and(|a| crate::views::bots::href_of(&a) == b);
+    ok.then_some(b)
+}
+
+/// 묶음 되돌리기의 답. 화면은 돌아갈 곳으로, 다 못 돌렸으면 묶음 화면에서 둔 것을 보인다.
+fn set_answer(fmt: Format, id: &str, out: &Value, form: &Form) -> Response {
+    let kept = match get(out, "kept") {
+        Some(Value::List(l)) => l.as_slice(),
+        _ => &[],
+    };
+    let did = if kept.is_empty() { "set_reverted" } else { "set_partly" };
+    let n = |k: &str| int(out, k).unwrap_or_else(|| "0".to_owned());
+    match fmt {
+        Format::Html if kept.is_empty() => see(format!("{}?did={did}", set_back(form).unwrap_or(now::PATH))),
+        Format::Html => see(format!("{}{id}?did={did}", crate::views::set::PREFIX)),
+        Format::Json => reply(
+            200,
+            fmt,
+            json_body(&Value::dict([
+                ("ok", Value::Bool(true)),
+                ("did", Value::str(did)),
+                ("text", Value::str(words::did(did, ""))),
+                ("set", get(out, "set").cloned().unwrap_or(Value::Null)),
+                ("items", get(out, "items").cloned().unwrap_or(Value::Null)),
+                ("links", get(out, "links").cloned().unwrap_or(Value::Null)),
+                ("kept", Value::List(kept.to_vec())),
+            ])),
+        ),
+        _ => {
+            let mut md =
+                format!("# {}\n\n- {} #{id} | items {} | links {}\n", words::did(did, ""), words::SET_TITLE, n("items"), n("links"));
+            for k in kept {
+                md.push_str(&format!(
+                    "- {}: #{} {} | {}\n",
+                    words::SET_KEPT,
+                    int(k, "item_id").unwrap_or_default(),
+                    text(k, "title").unwrap_or(""),
+                    words::field_word(text(k, "field").unwrap_or(""))
+                ));
+            }
+            reply(200, fmt, md)
+        }
+    }
+}
+
 /// 고치기 양식의 칸을 바꿀 것으로. 지금 값과 같은 칸은 보내지 않는다.
 fn edit_changes(web: &Web, who: &Caller, item: &Value, form: &Form) -> Result<Vec<(&'static str, Value)>, Fail> {
     use crate::views::item::{BODY_EDIT_MAX, FIELD_MAX, TITLE_MAX, body_whole, hm, note_like, text_fields};
@@ -984,6 +1065,14 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
             got => got,
         },
         "propose" => propose(web, who, &form).await,
+        "revert_set" => match revert_set(web, who, first).await {
+            Ok(out) => return set_answer(fmt, first, &out, &form),
+            Err((_, code)) if fmt == Format::Html => {
+                let back = set_back(&form).map_or_else(|| format!("{}{first}", crate::views::set::PREFIX), str::to_owned);
+                return see(format!("{back}?say={code}"));
+            }
+            Err(e) => Err(e),
+        },
         _ => Err((501, "not_built")),
     };
     answer(fmt, got)
