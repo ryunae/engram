@@ -265,7 +265,11 @@ fn find_line_goes_to_the_find_page() {
     let v = r.json();
     let rows: Vec<&Value> = v["blocks"][0]["groups"][0]["rows"].as_array().unwrap().iter().collect();
     assert_eq!(rows.len(), 2);
-    assert_eq!((rows[0]["title"].as_str(), rows[0]["href"].as_str()), (Some("여행 준비물"), Some("https://old.example:8769/item/701")));
+    assert_eq!(
+        (rows[0]["title"].as_str(), rows[0]["href"].as_str()),
+        (Some("여행 준비물"), Some("/items/701")),
+        "제목은 새 화면의 항목으로"
+    );
     assert_eq!(rows[0]["meta"], json!(["생활 > 여행"]), "키보드에 없는 꺾쇠는 > 로");
     assert_eq!((rows[1]["kind"].as_str(), rows[1]["who"]["actor"].as_str()), (Some("task"), Some(BOT_ACTOR)));
     // 찾은 것이 없을 때, 찾을 글이 없을 때

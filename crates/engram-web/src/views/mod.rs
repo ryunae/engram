@@ -1,6 +1,7 @@
 //! 화면들. 화면 하나는 주소 셋(`/x`, `/x.md`, `/x.json`)에 같은 처리기로 걸리고, `Doc` 하나를 만들어 형식에 맞게 그린다.
 
 pub mod find;
+pub mod item;
 pub mod now;
 
 use std::sync::Arc;
@@ -74,7 +75,8 @@ async fn now_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
     let flash = now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") };
-    let d = now::load(&web, &who, &flash).await;
+    let mut d = now::load(&web, &who, &flash).await;
+    item::link_rows(&mut d);
     render(&web, &d, fmt)
 }
 
@@ -82,7 +84,19 @@ async fn find_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
     let q = query.get("q").and_then(|v| v.first()).map_or("", String::as_str);
-    let d = find::load(&web, &who, q).await;
+    let mut d = find::load(&web, &who, q).await;
+    item::link_rows(&mut d);
+    render(&web, &d, fmt)
+}
+
+async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let Some(id) = item::id_of(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
+    let (fmt, _, _) = Format::pick(&path, req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = item::Ask { edit: one("edit") == Some("1"), did: one("did"), say: one("say") };
+    let d = item::load(&web, &who, id, &ask, None).await;
     render(&web, &d, fmt)
 }
 
@@ -111,6 +125,8 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/find.md", get(find_page))
         .route("/find.json", get(find_page))
         .route("/say.json", get(say_part))
+        // 항목 하나. `/items/7.md` 도 같은 자리에 걸린다(끝말은 처리기가 가른다). 저장(POST)은 동작 표가 단다
+        .route("/items/{id}", get(item_page))
         .route("/assets/{*name}", get(crate::assets::serve))
         .fallback(missing)
 }

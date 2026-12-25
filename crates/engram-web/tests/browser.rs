@@ -74,9 +74,9 @@ fn forward_jar(open: u16, to: u16, served: bool, jar: Rc<RefCell<Vec<(String, St
 
 const VIEWS: [(u32, u32, &str); 4] = [(360, 780, "phone"), (768, 1024, "pad"), (1180, 820, "pad"), (1440, 900, "desk")];
 
-/// 44 보다 작은 누르는 것(보이는 것만).
+/// 44 보다 작은 누르는 것(보이는 것만). 노트 본문 글 사이의 링크는 뺀다(WCAG 2.5.8 의 글줄 안 예외: 줄 높이에 묶인다).
 const SMALL_TARGETS: &str = "[...document.querySelectorAll('a[href], button, input, select, textarea, [role=button]')]\
-  .filter(e => !e.classList.contains('skip'))\
+  .filter(e => !e.classList.contains('skip') && !(e.tagName === 'A' && e.closest('[data-role=item-body]')))\
   .map(e => { const r = e.getBoundingClientRect(); return [e.outerHTML.slice(0, 90), Math.round(r.width), Math.round(r.height)]; })\
   .filter(([_, w, h]) => w > 0 && h > 0 && (w < 44 || h < 44))";
 
@@ -272,7 +272,7 @@ fn meal_and_find_on_every_width() {
         p.wait_for("document.readyState === 'complete'");
         let what = format!("find {w}");
         let mut a = Asserts::default();
-        a.eq(p.count("[data-role=row] a.t"), 2, format!("{what} 제목은 옛 화면으로 잇는 링크"));
+        a.eq(p.count("[data-role=row] a.t[href^='/items/']"), 2, format!("{what} 제목은 항목 화면으로 잇는 링크"));
         a.eq(p.count("[data-role=capture] input[name=text]"), 1, format!("{what} 입력 칸"));
         let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
         a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
@@ -286,6 +286,81 @@ fn meal_and_find_on_every_width() {
         }
         a.check(&mut c, &what);
     }
+}
+
+/// 항목 화면: 노트를 읽고 고친다. 네 폭에서 본문 보기와 고치기 양식이 넘치지 않고, 양식 칸은 입력 칸과 높이가 같다.
+/// 폰에서 제목과 본문을 고쳐 저장하면 알림이 뜨고 고친 글이 보인다. 식단 노트는 틀 칸이 양식 칸으로 나온다.
+#[test]
+fn item_page_and_edit_on_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in VIEWS {
+        let mut view = View::new(w, h);
+        if kind == "phone" {
+            view = view.phone();
+        } else if kind == "pad" {
+            view.touch = true;
+        }
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        for (path, name) in [("/items/301", "read"), ("/items/301?edit=1", "edit"), ("/items/311?edit=1", "meal")] {
+            p.goto(&format!("http://127.0.0.1:{open}{path}"));
+            p.wait_for("document.readyState === 'complete'");
+            let what = format!("item {name} {w}");
+            let mut a = Asserts::default();
+            a.eq(p.count("[data-role=item]"), 1, format!("{what} 항목 하나"));
+            if name == "read" {
+                a.eq(p.count("[data-role=item-body] strong"), 1, format!("{what} 본문을 그린다"));
+                a.eq(p.count("[data-role=item] [data-action=edit]"), 1, format!("{what} 고치기 단추"));
+            } else {
+                let cap = p.rect("[data-role=capture] input[name=text]");
+                let title = p.rect("[data-role=item-edit] input[name=title]");
+                a.ok((cap.h - title.h).abs() < 0.5, format!("{what} 양식 칸 높이 {} = 입력 칸 {}", title.h, cap.h));
+                if name == "edit" {
+                    let area = p.rect("[data-role=item-edit] textarea[name=body]");
+                    a.ok(area.h >= 200.0 && area.w >= title.w - 0.5, format!("{what} 본문 칸 {area:?}"));
+                } else {
+                    a.eq(p.count("[data-role=item-edit] input[name^='f.']"), 2, format!("{what} 끼니 칸 둘"));
+                }
+            }
+            let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+            a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+            let small = p.eval(SMALL_TARGETS);
+            a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+            let errors = p.errors(&[]);
+            a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+            if let Some(d) = &shots {
+                shoot(&mut p, d, &format!("item-{name}-{w}"), w, h, name != "meal");
+            }
+            a.check(&mut c, &what);
+        }
+    }
+
+    // 폰에서 고쳐 저장한다
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}/items/301"));
+    p.wait_for("document.readyState === 'complete'");
+    p.click("[data-role=item] [data-action=edit]");
+    p.wait_for("!!document.querySelector('[data-role=item-edit] textarea')");
+    let mut a = Asserts::default();
+    p.fill("[data-role=item-edit] input[name=title]", "저녁 생각");
+    p.fill("[data-role=item-edit] textarea[name=body]", "# 저녁 생각\n\n고친 **글**");
+    p.click("[data-role=item-edit] [data-action=edit]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=saved]')");
+    a.eq(p.text("[data-role=item] h1"), "저녁 생각".to_owned(), "고친 제목");
+    a.eq(p.text("[data-role=item-body] strong"), "글".to_owned(), "고친 본문");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "item-saved-360", 360, 780, false);
+    }
+    a.check(&mut c, "item edit on a phone");
 }
 
 /// 기기 승인: 이 맥 안 문(보기만)에서 승인을 요청하면 숫자가 크게 보이고, 사람 기기의 지금 화면 아래 칸에 숫자 넣는 칸이 뜬다.

@@ -125,7 +125,7 @@ use Method::{Delete, Post};
 /// 화면 설계 정리의 동작 표 그대로. 바꾸면 시험(`actions_table_matches_design`)도 바꾼다.
 pub const ACTIONS: &[Action] = &[
     built(act("write", Post, "/items", Who::Both, L::None, words::ACT_WRITE)),
-    act("edit", Post, "/items/{id}", Who::Both, L::NoNoteBody, words::ACT_EDIT),
+    built(act("edit", Post, "/items/{id}", Who::Both, L::NoNoteBody, words::ACT_EDIT)),
     act("star_add", Post, "/items/{id}/stars", Who::Both, L::None, words::ACT_STAR_ADD),
     act("star_remove", Delete, "/items/{id}/stars/{star}", Who::Both, L::None, words::ACT_STAR_REMOVE),
     act("star_make", Post, "/about", Who::Human, L::SuggestOnly, words::ACT_STAR_MAKE),

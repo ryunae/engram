@@ -121,8 +121,18 @@ struct Store {
     others: std::collections::BTreeMap<i64, Value>,
     /// 식단: 날 -> 노트(식단 틀의 칸은 아침, 점심, 저녁뿐이다)
     meals: std::collections::BTreeMap<String, Value>,
+    /// 할 일의 날짜와 본문(제목·상태 밖의 칸): id -> 칸
+    extra: std::collections::BTreeMap<i64, serde_json::Map<String, Value>>,
     next_id: i64,
 }
+
+/// 가짜 노트(항목 화면 시험). 본문은 마크다운이다.
+pub const NOTE_ID: i64 = 301;
+pub const NOTE_BODY: &str = "# 아침 생각\n\n오늘은 **예시** 글입니다.\n\n- 하나\n- [둘](/file/3)\n";
+/// 한 쪽을 넘는 노트(API 가 앞쪽만 준다).
+pub const LONG_NOTE_ID: i64 = 302;
+/// 식단 노트(틀 칸이 있는 노트).
+pub const MEAL_NOTE_ID: i64 = 311;
 
 /// 가짜 식단 틀의 칸.
 pub const MEAL_FIELDS: [&str; 3] = ["아침", "점심", "저녁"];
@@ -135,8 +145,24 @@ impl Store {
             keys: Default::default(),
             others: Default::default(),
             meals: Default::default(),
+            extra: Default::default(),
             next_id: 900,
         };
+        st.others.insert(
+            NOTE_ID,
+            json!({"id": NOTE_ID, "kind": "note", "title": "아침 생각", "status": "active", "version": 1, "body": NOTE_BODY,
+                   "body_parts": 1, "tags": ["생각"], "props": {}, "created_by": "user"}),
+        );
+        st.others.insert(
+            LONG_NOTE_ID,
+            json!({"id": LONG_NOTE_ID, "kind": "note", "title": "긴 글", "status": "active", "version": 4, "body": "앞쪽 글",
+                   "body_parts": 3, "props": {}, "created_by": BOT_ACTOR}),
+        );
+        st.others.insert(
+            MEAL_NOTE_ID,
+            json!({"id": MEAL_NOTE_ID, "kind": "note", "type": "식단", "title": "식단 2026-12-28", "day": "2026-12-28", "status": "active",
+                   "version": 2, "body": "", "body_parts": 1, "props": {"아침": "토스트", "점심": "비빔밥"}}),
+        );
         let mut add = |id: i64, title: &str, status: &str, version: i64, repeat: bool| {
             st.tasks.insert(id, (title.to_owned(), status.to_owned(), version, repeat));
             let mut ev = vec![(1, "user".to_owned(), json!({"title": title, "status": status, "kind": "task"}))];
@@ -155,9 +181,14 @@ impl Store {
 
     fn item(&self, id: i64) -> Value {
         match self.tasks.get(&id) {
-            Some((t, s, v, r)) => json!({"id": id, "kind": "task", "title": t, "status": s, "version": v,
-                                         "repeat": if *r { json!({"freq": "daily"}) } else { Value::Null }}),
-            None if id == 301 => json!({"id": 301, "kind": "note", "title": "아침 생각", "status": "active", "version": 1}),
+            Some((t, s, v, r)) => {
+                let mut it = json!({"id": id, "kind": "task", "title": t, "status": s, "version": v, "body": "", "body_parts": 1,
+                                    "day": null, "repeat": if *r { json!({"freq": "daily"}) } else { Value::Null }});
+                for (k, x) in self.extra.get(&id).into_iter().flatten() {
+                    it[k] = x.clone();
+                }
+                it
+            }
             None => self.others.get(&id).cloned().unwrap_or(Value::Null),
         }
     }
@@ -275,6 +306,28 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
             };
             Reply::json(200, &json!({"rows": rows, "partial": false}))
         }
+        ("PUT", "/item") if !st.tasks.contains_key(&body["id"].as_i64().unwrap_or(0)) => {
+            // 할 일이 아닌 것: 판을 보고 칸을 덮는다. 식단 틀은 아는 칸만 받는다
+            let id = body["id"].as_i64().unwrap_or(0);
+            let Some(it) = st.others.get_mut(&id) else { return Reply::json(404, &json!({"error": "not_found"})) };
+            if body["expected_version"] != it["version"] {
+                return Reply::json(409, &json!({"error": "version_conflict", "item": it.clone()}));
+            }
+            let ch = body["changes"].as_object().cloned().unwrap_or_default();
+            if it["type"] == "식단"
+                && ch.get("props").and_then(Value::as_object).is_some_and(|p| p.keys().any(|k| !MEAL_FIELDS.contains(&k.as_str())))
+            {
+                return Reply::json(422, &json!({"error": "invalid_props"}));
+            }
+            if ch.contains_key("body") && it["body_parts"].as_i64().unwrap_or(1) > 1 && body["whole_body"] != true {
+                return Reply::json(422, &json!({"error": "long_body_cut"}));
+            }
+            for (k, v) in ch {
+                it[k] = v;
+            }
+            it["version"] = json!(it["version"].as_i64().unwrap_or(0) + 1);
+            Reply::json(200, &json!({"item": it.clone(), "replayed": false, "noop": false}))
+        }
         ("PUT", "/item") => {
             let id = body["id"].as_i64().unwrap_or(0);
             let Some((title, status, version, repeat)) = st.tasks.get(&id).cloned() else {
@@ -284,8 +337,14 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
                 return Reply::json(409, &json!({"error": "version_conflict", "item": st.item(id)}));
             }
             let to = body["changes"]["status"].as_str().unwrap_or(&status).to_owned();
+            let title = body["changes"]["title"].as_str().map_or(title, str::to_owned);
+            for k in ["day", "body"] {
+                if let Some(v) = body["changes"].get(k) {
+                    st.extra.entry(id).or_default().insert(k.to_owned(), v.clone());
+                }
+            }
             st.tasks.insert(id, (title.clone(), to.clone(), version + 1, repeat));
-            st.events.get_mut(&id).unwrap().push((version + 1, actor, json!({"status": to})));
+            st.events.get_mut(&id).unwrap().push((version + 1, actor, body["changes"].clone()));
             let mut out = json!({"item": st.item(id), "replayed": false, "noop": false});
             if repeat && to == "done" {
                 let next = st.next_id;

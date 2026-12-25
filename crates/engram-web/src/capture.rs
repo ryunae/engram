@@ -101,6 +101,35 @@ fn day_word(w: &str, kind: Kind) -> Option<i8> {
     })
 }
 
+/// 고치는 양식의 날짜 칸. 비면 날짜 없음, `오늘`·`내일`·`모레`·`어제`, 또는 `2026-12-28`. 못 읽으면 Err.
+pub fn day_field(text: &str, today: Date) -> Result<Option<Date>, &'static str> {
+    let t = text.trim();
+    let shift: i64 = match t {
+        "" => return Ok(None),
+        "어제" => -1,
+        "오늘" => 0,
+        "내일" => 1,
+        "모레" => 2,
+        _ => return t.parse::<Date>().map(Some).map_err(|_| "bad_day"),
+    };
+    today.checked_add(shift.days()).map(Some).map_err(|_| "bad_day")
+}
+
+/// 고치는 양식의 시각 칸. 비면 시각 없음, 아니면 `14:30`(`9:05` 도). 못 읽으면 Err.
+pub fn time_field(text: &str) -> Result<Option<(u8, u8)>, &'static str> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    let (h, m) = t.split_once(':').ok_or("bad_time")?;
+    let ok = |x: &str, n: usize| (1..=n).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_digit());
+    if !ok(h, 2) || m.len() != 2 || !ok(m, 2) {
+        return Err("bad_time");
+    }
+    let (h, m): (u8, u8) = (h.parse().map_err(|_| "bad_time")?, m.parse().map_err(|_| "bad_time")?);
+    (h < 24 && m < 60).then_some(Some((h, m))).ok_or("bad_time")
+}
+
 /// `3시`, `12시` -> 시(1..=12).
 fn hour_word(w: &str) -> Option<i8> {
     let n: i8 = w.strip_suffix('시')?.parse().ok()?;
@@ -249,6 +278,23 @@ mod tests {
         match parse(s) {
             Line::Write(p) => p,
             other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn edit_fields_read_dates_and_times() {
+        let today: Date = "2026-12-28".parse().unwrap();
+        assert_eq!(day_field("", today), Ok(None));
+        assert_eq!(day_field(" 내일 ", today), Ok(Some("2026-12-29".parse().unwrap())));
+        assert_eq!(day_field("어제", today), Ok(Some("2026-12-27".parse().unwrap())));
+        assert_eq!(day_field("2027-01-05", today), Ok(Some("2027-01-05".parse().unwrap())));
+        assert_eq!(day_field("2027-02-30", today), Err("bad_day"));
+        assert_eq!(day_field("다음 주", today), Err("bad_day"));
+        assert_eq!(time_field(""), Ok(None));
+        assert_eq!(time_field("9:05"), Ok(Some((9, 5))));
+        assert_eq!(time_field("14:30"), Ok(Some((14, 30))));
+        for bad in ["24:00", "12:60", "1230", "12:3", "a:00", "12:00:00"] {
+            assert_eq!(time_field(bad), Err("bad_time"), "{bad}");
         }
     }
 

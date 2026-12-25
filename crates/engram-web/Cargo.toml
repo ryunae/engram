@@ -14,6 +14,7 @@ path = "src/main.rs"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
 engram-cli = { path = "../engram-cli", default-features = false }
 engram-core = { path = "../engram-core" }
+engram-mdhtml = { path = "../engram-mdhtml" }
 jiff = "1"
 maud = { version = "0.28", features = ["axum"] }
 sha2 = "0.10"

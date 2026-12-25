@@ -7,7 +7,9 @@ use crate::Web;
 use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
-use crate::doc::{Act, Block, Doc, Kind, Lane, Level, Notice, NowBar, Row, Score, SeatBox, Section, Style, Tab, Toast, Who, You};
+use crate::doc::{
+    Act, Block, Doc, Edit, ItemView, Kind, Lane, Level, Notice, NowBar, Row, Score, SeatBox, Section, Style, Tab, Toast, Who, You,
+};
 use crate::icons::{Icon, Size, badge, icon, sprite};
 use crate::role;
 use crate::words;
@@ -272,8 +274,90 @@ pub fn seat_box(b: &SeatBox) -> Html {
     }
 }
 
+/// 입력 칸 하나(이름표, 칸, 도움말). 고치는 양식의 모든 칸이 같은 폭과 높이를 쓴다(입력 칸과 같은 `.in`).
+fn field(label: &str, name: &str, value: &str, max: usize, hint: Option<&str>, required: bool) -> Html {
+    html! {
+        label.fld {
+            span.lb { (label) }
+            span.in { input type="text" name=(name) value=(value) maxlength=(max) autocomplete="off" required[required]; }
+            @if let Some(h) = hint { span.hint { (h) } }
+        }
+    }
+}
+
+fn edit_form(it: &ItemView, e: &Edit) -> Html {
+    use crate::views::item::{FIELD_MAX, TITLE_MAX};
+    html! {
+        form.edit method="post" action=(e.act.path) data-role=(role::ITEM_EDIT) {
+            (hidden(&e.act))
+            (field(words::ITEM_TITLE_LABEL, "title", &e.title, TITLE_MAX, None, true))
+            @if let Some(d) = &e.day { (field(words::ITEM_DAY_LABEL, "day", d, 20, Some(words::ITEM_DAY_HINT), false)) }
+            @if let Some(t) = &e.start { (field(words::ITEM_START_LABEL, "start", t, 5, Some(words::ITEM_START_HINT), false)) }
+            @for (k, v) in &e.fields { (field(k, &format!("f.{k}"), v, FIELD_MAX, None, false)) }
+            @if let Some(b) = &e.body {
+                label.fld {
+                    span.lb { (words::ITEM_BODY_LABEL) }
+                    textarea.area name="body" rows="14" maxlength=(crate::views::item::BODY_EDIT_MAX) { (b) }
+                }
+            }
+            @if let Some(why) = e.body_off { p.hint.warn { (icon(Icon::Warn, Size::Small)) span { (words::reason(why)) } } }
+            div.acts {
+                button.b.p type="submit" data-role=(role::ACTION) data-action=(e.act.action.name) { (icon(Icon::Accept, Size::Row)) span { (words::ITEM_SAVE) } }
+                a.b href={ (crate::views::item::PREFIX) (it.id) } { (icon(Icon::Reject, Size::Row)) span { (words::ITEM_CANCEL) } }
+            }
+        }
+    }
+}
+
+/// 항목 하나. 제목, 둘째 줄, 틀 칸, 본문(그린 것), 동작. 고치는 중이면 본문 자리에 양식.
+pub fn item(it: &ItemView) -> Html {
+    let editing = it.edit.as_ref().filter(|e| e.open);
+    html! {
+        article.item data-role=(role::ITEM) data-id=(it.id) data-kind=(it.kind.code()) data-version=(it.version) {
+            header.ihd {
+                span.ki title=(it.kind.word()) { (icon(kind_icon(it.kind), Size::Row)) }
+                div {
+                    h1 { (it.title) }
+                    @if it.who.is_some() || !it.meta.is_empty() || it.type_name.is_some() {
+                        p.m {
+                            @if let Some(w) = &it.who { (who_badge(w, Size::Small)) span.nm { (w.name()) } }
+                            @if let Some(t) = &it.type_name { @if it.who.is_some() { span.sep aria-hidden="true" { " | " } } span { (t) } }
+                            @for (i, m) in it.meta.iter().enumerate() {
+                                @if i > 0 || it.who.is_some() || it.type_name.is_some() { span.sep aria-hidden="true" { " | " } }
+                                span { (m) }
+                            }
+                        }
+                    }
+                }
+            }
+            @if let Some(e) = editing {
+                (edit_form(it, e))
+            } @else {
+                @if !it.fields.is_empty() {
+                    dl.flds { @for (k, v) in &it.fields { div { dt { (k) } dd { (v) } } } }
+                }
+                @if !it.body_html.is_empty() {
+                    div.md data-role=(role::ITEM_BODY) { (Html::from_already_escaped(it.body_html.clone())) }
+                } @else if it.fields.is_empty() {
+                    p.empty { (words::ITEM_EMPTY_BODY) }
+                }
+                @if it.long { p.hint.warn { (icon(Icon::Warn, Size::Small)) span { (words::reason("body_long")) } } }
+                div.acts {
+                    @if let Some(e) = &it.edit {
+                        a.b.p href={ (crate::views::item::PREFIX) (it.id) "?edit=1" } data-role=(role::ACTION) data-action=(e.act.action.name) {
+                            (icon(Icon::Edit, Size::Row)) span { (e.act.action.label) }
+                        }
+                    }
+                    @if let Some(o) = &it.old_href { a.b href=(o) { (icon(Icon::Open, Size::Row)) span { (words::ITEM_OPEN_OLD) } } }
+                }
+            }
+        }
+    }
+}
+
 pub fn block(b: &Block, you: &You) -> Html {
     match b {
+        Block::Item(it) => item(it),
         Block::Seat(s) => seat_box(s),
         Block::Notice(n) => notice(n),
         Block::NowBar(n) => nowbar(n),
@@ -359,7 +443,7 @@ pub fn capture_bar(d: &Doc, seats: bool) -> Html {
                     @if let Some(n) = d.you.note { " " span.code { "(" (n) ")" } }
                 }
                 // 맥미니 같은 보기만 기기는 사람 기기에서 승인받는다(승인이 켜져 있고 승인 화면이 아닐 때)
-                @if seats && d.path != Some(crate::seat::PATH) {
+                @if seats && d.path.as_deref() != Some(crate::seat::PATH) {
                     a.b href=(crate::seat::PATH) { (icon(Icon::Accept, Size::Row)) span { (words::SEAT_LINK) } }
                 }
             }
@@ -411,7 +495,7 @@ fn docked(d: &Doc, b: &Block) -> bool {
 }
 
 pub fn page(web: &Web, d: &Doc) -> Html {
-    let poll = d.poll.zip(d.path);
+    let poll = d.poll.zip(d.path.as_deref());
     html! {
         (DOCTYPE)
         html lang=(words::LANG) {
@@ -423,7 +507,7 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 title { (d.title) " | " (words::APP) }
                 link rel="stylesheet" href=(assets::url("tokens.css"));
                 link rel="stylesheet" href=(assets::url("parts.css"));
-                @if let Some(p) = d.path {
+                @if let Some(p) = &d.path {
                     link rel="alternate" type="text/markdown" href={ (p) ".md" };
                     link rel="alternate" type="application/json" href={ (p) ".json" };
                 }
@@ -445,7 +529,7 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                         @for b in d.blocks.iter().filter(|b| !docked(d, b)) { (block(b, &d.you)) }
                     }
                 } @else {
-                    main id="main" data-role=(role::PAGE) data-path=[d.path] {
+                    main id="main" data-role=(role::PAGE) data-path=[d.path.as_deref()] {
                         @for b in d.blocks.iter().filter(|b| !docked(d, b)) { (block(b, &d.you)) }
                     }
                 }

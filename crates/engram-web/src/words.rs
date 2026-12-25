@@ -37,6 +37,19 @@ pub const EMPTY_TODAY: &str = "오늘 남은 할 일이 없습니다";
 pub const EMPTY_AHEAD: &str = "다가오는 일정이 없습니다";
 pub const FIND_TITLE: &str = "찾기";
 pub const SEAT_TITLE: &str = "기기 승인";
+pub const ITEM_TITLE: &str = "항목";
+pub const ITEM_SAVE: &str = "저장";
+pub const ITEM_CANCEL: &str = "그만 고치기";
+pub const ITEM_OPEN_OLD: &str = "옛 화면에서 열기";
+pub const ITEM_TITLE_LABEL: &str = "제목";
+pub const ITEM_BODY_LABEL: &str = "본문";
+pub const ITEM_DAY_LABEL: &str = "날짜";
+pub const ITEM_DAY_HINT: &str = "2026-12-28, 오늘, 내일처럼. 비우면 날짜 없음";
+pub const ITEM_START_LABEL: &str = "시작 시각";
+pub const ITEM_START_HINT: &str = "14:30처럼. 비우면 하루 종일";
+pub const ITEM_EMPTY_BODY: &str = "본문이 없습니다.";
+pub const ITEM_DROPPED: &str = "그만둠";
+pub const ITEM_PICTURE: &str = "그림 열기";
 pub const SEAT_LINK: &str = "이 기기 승인 받기";
 pub const SEAT_START: &str =
     "이 기기는 보기만입니다. 사람 기기(폰, 아이패드, 맥북)의 새 화면에서 승인하면 30일 동안 이 기기에서도 고칠 수 있습니다.";
@@ -154,6 +167,14 @@ pub fn reason(code: &str) -> &'static str {
         "delegate_not_built" => "맡기기는 다음 판에 엽니다.",
         "key_reused" => "이 칸에서 이미 다른 글을 넣었습니다. 화면을 새로 열고 다시 적어 주세요.",
         "not_task" => "할 일이 아닙니다.",
+        "empty_title" => "제목이 비었습니다.",
+        "body_long" => "본문이 길어 앞부분만 보입니다. 이 화면에서는 본문을 고치지 않습니다. 옛 화면에서 고쳐 주세요.",
+        "bot_note_body" => "봇은 노트 본문을 고치지 않습니다. 여백 제안으로 남겨 주세요.",
+        "bad_day" => "날짜를 읽지 못했습니다. 2026-12-28 이나 오늘, 내일처럼 적어 주세요.",
+        "bad_time" => "시각을 읽지 못했습니다. 14:30 처럼 적어 주세요.",
+        "event_needs_day" => "일정은 날짜가 있어야 합니다.",
+        "bad_field" => "틀에 맞지 않는 칸 값입니다.",
+        "bad_change" => "이 항목은 그렇게 바꿀 수 없습니다.",
         "not_open" => "이미 끝냈거나 그만둔 할 일입니다.",
         "version_conflict" => "다른 곳에서 먼저 바뀌었습니다. 새로 읽은 화면을 보고 다시 해 주세요.",
         "not_latest" => "그 뒤에 다른 변경이 있어 되돌리지 않았습니다.",
@@ -184,6 +205,8 @@ pub fn did(code: &str, title: &str) -> String {
         "done_next" => format!("{t}끝냈습니다. 다음 회차를 만들었습니다."),
         "dropped" => format!("{t}그만뒀습니다."),
         "reverted" => format!("{t}되돌렸습니다."),
+        "saved" => format!("{t}저장했습니다."),
+        "unchanged" => "바뀐 것이 없어 그대로 두었습니다.".to_owned(),
         _ => String::new(),
     }
 }
