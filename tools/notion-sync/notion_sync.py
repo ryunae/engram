@@ -459,7 +459,7 @@ class Sync:
                                                  "items": [it], "occurred_at": page["created_time"]})
         num = out["items"][0]["id"]
         self.item_of[p], self.page_of[num] = num, p
-        self.items[num] = {"id": num, "title": title, "project_id": it.get("project_id"), "status": "active"}
+        self.items[num] = {"id": num, "kind": kind, "title": title, "project_id": it.get("project_id"), "status": "active"}
         self.titles[self.norm(title)] += 1
         self.state["pages"][p] = {"id": num, "v": out["items"][0].get("version"), "base": {f: [n[f], e[f]] for f in n}}
         return num

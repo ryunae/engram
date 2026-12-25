@@ -1,4 +1,10 @@
+import contextlib
+import io
+import json
+import os
+import tempfile
 import unittest
+from unittest import mock
 
 import notion_sync as ns
 
@@ -351,6 +357,39 @@ class SendNew(unittest.TestCase):
         p.send_new([it], self.full([it]), lambda: None)
         self.assertNotIn(("POST", "/v1/pages"), seen)
         self.assertEqual(p.state["pages"]["n1"]["id"], 1)
+
+
+class Main(unittest.TestCase):
+    """설정 읽기부터 상태 적기까지 한 번에. 노션과 엔그램만 가짜다."""
+
+    def go(self, d, command, pages, items, made=None):
+        api, eng = Api({"n1": [para("내용")]}), Eng()
+        data = {"tz": "Asia/Seoul", "items": items, "areas": [], "made": made or {}}
+        out = io.StringIO()
+        with mock.patch.object(ns, "Notion", lambda tok, write=False: api), mock.patch.object(ns, "Engram", lambda *a: eng), \
+                mock.patch.object(ns, "changed", lambda *a: pages), mock.patch.object(ns, "read_engram", lambda *a: data), \
+                contextlib.redirect_stdout(out):
+            code = ns.main([command, "--config", f"{d}/notion.toml"])
+        with open(f"{d}/state.json", encoding="utf-8") as f:
+            return code, json.load(f), eng, out.getvalue()
+
+    def test_new_page_then_nothing_left(self):
+        with tempfile.TemporaryDirectory() as d:
+            files = {"notion.toml": f'map = "{d}/map.json"\ntoken_file = "{d}/tok"\n[sync]\nsince = "2026-12-21T22:28:00+09:00"\n'
+                                    f'state = "{d}/state.json"\ntoken_file = "{d}/tok"\n',
+                     "tok": "x", "map.json": json.dumps({"dbs": {k: {"ds": k} for k in (*ns.PROPS, "projects")}, "pages": {"tasks:9": {"id": "n9"}}})}
+            for name, text in files.items():
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(text)
+            old = item(9, title="옛 글")
+            code, state, eng, out = self.go(d, "pull", [("tasks", page("n1", "새 글"))], [old])
+            self.assertEqual((code, len(eng.calls), list(state["pages"]), list(state["seeds"])), (0, 1, ["n1"], ["n9"]), out)
+            self.assertTrue(state["cursor"])
+            os.remove(f"{d}/state.json.lock")  # 잠금은 프로세스가 끝나야 풀린다
+            new = item(101, title="새 글", body="내용")
+            code, state, eng, out = self.go(d, "pull", [("tasks", page("n1", "새 글"))], [old, new], {"n1": 101})
+            self.assertEqual((code, eng.calls), (0, []), out)
+            self.assertIn("그대로 1", out)
 
 
 class ReadOnly(unittest.TestCase):
