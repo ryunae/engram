@@ -30,3 +30,7 @@ pub const SEC_TODAY: &str = "today";
 pub const SEC_AHEAD: &str = "ahead";
 pub const SEC_FOUND: &str = "found";
 pub const SEAT: &str = "seat";
+/// 항목 하나(`/items/{id}`)와 그 본문, 고치는 양식.
+pub const ITEM: &str = "item";
+pub const ITEM_BODY: &str = "item-body";
+pub const ITEM_EDIT: &str = "item-edit";

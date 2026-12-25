@@ -4,6 +4,9 @@
 //!   식단은 `POST /daily`(그날 식단 노트의 끼니 칸, 있던 것 뒤에 잇는다)로 넣는다. 열쇠(`key`)가 같으면 한 번만 들어간다.
 //!   `?낱말` 은 쓰지 않고 찾기 화면으로 보낸다. `@이름표` 맡기기는 사람만 하는 따로 된 동작이라 여기서 막는다(다음 판).
 //! - 끝내기·그만두기(`POST /tasks/{id}/done|drop`): `GET /item` 으로 할 일인지, 열려 있는지, 읽은 판(`v`)과 같은지 보고 `PUT /item`.
+//! - 고치기(`POST /items/{id}`): 항목 화면의 양식. 제목, 본문, 날짜(`day`), 시작 시각(`start`), 틀 칸(`f.<이름>`) 가운데
+//!   지금 값과 다른 것만 `PUT /item` 으로 보낸다. 읽은 판(`v`)이 지금 판과 다르면 고치지 않는다. 봇은 노트·작업일지 본문을 못 고친다.
+//!   화면 양식이 거절되면 친 글을 그대로 둔 양식을 다시 그린다(본문을 잃지 않게).
 //! - 되돌리기(`POST /changes/{항목}-{판}/revert`): 그 판이 마지막이고 상태만 바꾼 변경이면 앞 상태로 `PUT /item`.
 //!   봇은 그 변경을 한 이름표를 `actor` 로 함께 보낸다. 토큰의 이름표와 다르면 API 가 actor_mismatch 로 막는다(봇은 자기 것만).
 //!
@@ -28,6 +31,8 @@ use crate::words;
 
 /// 양식 본문 한도. 입력 칸 한 줄과 숨은 칸 몇 개뿐이다.
 const BODY_MAX: usize = 16 * 1024;
+/// 고치기 양식 한도. 본문 8000자가 한 글자에 퍼센트 인코딩 12바이트까지 늘어도 들어간다.
+const EDIT_BODY_MAX: usize = 128 * 1024;
 const OPEN: [&str; 2] = ["todo", "blocked"];
 /// 식단 틀 이름(하루 기록 틀, `POST /daily`).
 const MEAL_TYPE: &str = "식단";
@@ -36,7 +41,7 @@ const MEAL_TYPE: &str = "식단";
 type Fail = (u16, &'static str);
 
 /// 받은 칸. 양식(`application/x-www-form-urlencoded`)과 JSON 둘 다 받는다(봇은 JSON 이 쉽다).
-struct Form(Vec<(String, String)>);
+pub struct Form(Vec<(String, String)>);
 
 impl Form {
     fn get(&self, k: &str) -> Option<&str> {
@@ -44,9 +49,9 @@ impl Form {
     }
 }
 
-async fn read_form(req: Request) -> Result<Form, Fail> {
+async fn read_form(req: Request, max: usize) -> Result<Form, Fail> {
     let json = req.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|t| t.starts_with("application/json"));
-    let raw = to_bytes(req.into_body(), BODY_MAX).await.map_err(|_| (413, "bad_form"))?;
+    let raw = to_bytes(req.into_body(), max).await.map_err(|_| (413, "bad_form"))?;
     if raw.is_empty() {
         return Ok(Form(Vec::new()));
     }
@@ -65,7 +70,9 @@ async fn read_form(req: Request) -> Result<Form, Fail> {
         return Ok(Form(out));
     }
     let text = std::str::from_utf8(&raw).map_err(|_| (400, "bad_form"))?;
-    Ok(Form(engram_core::url::parse_qs(text).into_iter().filter_map(|(k, v)| v.into_iter().next().map(|v| (k, v))).collect()))
+    // 빈 값도 남긴다: 고치기에서 빈 칸은 「지운다」는 뜻이다(parse_qs 는 빈 값을 버린다)
+    let plus = |s: &str| engram_core::url::unquote(&s.replace('+', " "));
+    Ok(Form(text.split('&').filter_map(|f| f.split_once('=')).filter(|(k, _)| !k.is_empty()).map(|(k, v)| (plus(k), plus(v))).collect()))
 }
 
 /// 해낸 것.
@@ -165,8 +172,8 @@ async fn write_line(web: &Web, who: &Caller, form: &Form) -> Result<Done, Fail> 
     // 열쇠는 화면이 페이지마다 새로 준다. 없으면(봇) 여기서 만든다. 같은 열쇠로 같은 글을 다시 보내면 API 가 한 번만 넣는다
     let key = match form.get("key") {
         Some(k) if (8..=64).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_alphanumeric()) => k.to_owned(),
-        Some(_) => return Err((400, "bad_form")),
-        None => engram_cli::ids::uuid4().replace('-', ""),
+        Some(k) if !k.is_empty() => return Err((400, "bad_form")),
+        _ => engram_cli::ids::uuid4().replace('-', ""),
     };
     let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
     match p.kind {
@@ -413,6 +420,162 @@ async fn revert(web: &Web, who: &Caller, change: &str) -> Result<Done, Fail> {
     Ok(done_of("reverted", id, &out, false))
 }
 
+/// 고치기 양식의 칸을 바꿀 것으로. 지금 값과 같은 칸은 보내지 않는다.
+fn edit_changes(web: &Web, who: &Caller, item: &Value, form: &Form) -> Result<Vec<(&'static str, Value)>, Fail> {
+    use crate::views::item::{BODY_EDIT_MAX, FIELD_MAX, TITLE_MAX, body_whole, hm, note_like, text_fields};
+    let mut out: Vec<(&'static str, Value)> = Vec::new();
+    let kind = text(item, "kind").unwrap_or("");
+    if let Some(t) = form.get("title") {
+        let t = t.trim();
+        if t.is_empty() {
+            return Err((422, "empty_title"));
+        }
+        if t.chars().count() > TITLE_MAX {
+            return Err((422, "too_long"));
+        }
+        if Some(t) != text(item, "title") {
+            out.push(("title", Value::str(t)));
+        }
+    }
+    if let Some(b) = form.get("body") {
+        let b = b.replace("\r\n", "\n");
+        if matches!(who, Caller::Bot { .. }) && note_like(item) {
+            return Err((403, "bot_note_body"));
+        }
+        if !body_whole(item) {
+            return Err((422, "body_long"));
+        }
+        if b.chars().count() > BODY_EDIT_MAX {
+            return Err((422, "too_long"));
+        }
+        if b != text(item, "body").unwrap_or("") {
+            out.push(("body", Value::Str(b)));
+        }
+    }
+    if matches!(kind, "task" | "event")
+        && let Some(d) = form.get("day")
+    {
+        let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
+        let day = capture::day_field(d, today).map_err(|why| (422, why))?.map(|d| d.to_string());
+        if kind == "event" && day.is_none() {
+            return Err((422, "event_needs_day"));
+        }
+        if day.as_deref() != text(item, "day") {
+            out.push(("day", day.map_or(Value::Null, Value::Str)));
+        }
+    }
+    if kind == "event"
+        && let Some(t) = form.get("start")
+    {
+        let at = capture::time_field(t).map_err(|why| (422, why))?.map(|(h, m)| format!("{h:02}:{m:02}"));
+        if at.as_deref() != text(item, "starts_at").map(hm) {
+            out.push(("starts_at", at.map_or(Value::Null, Value::Str)));
+        }
+    }
+    // 틀 칸은 지금 있는 글자 칸만 고친다. 비우면 그 칸을 뺀다. 바뀐 것이 있으면 칸 전체를 보낸다(API 가 틀로 다시 본다)
+    let known = text_fields(item);
+    let mut props = match get(item, "props") {
+        Some(Value::Dict(m)) => m.clone(),
+        _ => Default::default(),
+    };
+    let mut touched = false;
+    for (k, v) in form.0.iter().filter_map(|(k, v)| k.strip_prefix("f.").map(|k| (k, v))) {
+        let Some((_, was)) = known.iter().find(|(n, _)| n == k) else { return Err((422, "bad_field")) };
+        let v = v.trim();
+        if v.chars().count() > FIELD_MAX {
+            return Err((422, "too_long"));
+        }
+        if v == was {
+            continue;
+        }
+        touched = true;
+        if v.is_empty() {
+            props.shift_remove(k);
+        } else {
+            props.insert(k.to_owned(), Value::str(v));
+        }
+    }
+    if touched {
+        out.push(("props", Value::Dict(props)));
+    }
+    Ok(out)
+}
+
+async fn edit(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Done, Fail> {
+    if !digits(id) {
+        return Err((404, "not_found"));
+    }
+    let b = bearer(who, || web.cfg.owner_token());
+    let item = web.api.get(b.clone(), format!("/item?id={id}")).await.map_err(api_fail)?;
+    let version = int(&item, "version").ok_or((502, "api_broken"))?;
+    // 읽은 판이 없거나 다르면 고치지 않는다. 그사이 바뀐 것을 덮지 않게
+    match form.get("v") {
+        Some(v) if v == version => {}
+        Some(_) => return Err((409, "version_conflict")),
+        None => return Err((400, "bad_form")),
+    }
+    let changes = edit_changes(web, who, &item, form)?;
+    let page = format!("{}{id}", crate::views::item::PREFIX);
+    if changes.is_empty() {
+        return Ok(Done {
+            did: "unchanged",
+            item: id.to_owned(),
+            title: text(&item, "title").unwrap_or("").to_owned(),
+            status: text(&item, "status").unwrap_or("").to_owned(),
+            version,
+            undo: None,
+            next: None,
+            goto: Some(format!("{page}?did=unchanged")),
+        });
+    }
+    let whole = changes.iter().any(|(k, _)| *k == "body");
+    let (said_by, owner) = said(web, who);
+    let mut body = vec![("id", num(id)), ("expected_version", num(&version)), ("changes", dict(changes)), ("said_by", Value::str(said_by))];
+    // 화면은 늘 본문 전체를 고친다(한 쪽 안의 본문만 연다)
+    if whole {
+        body.push(("whole_body", Value::Bool(true)));
+    }
+    if let Some(a) = owner {
+        body.push(("actor", a));
+    }
+    let out = web.api.send(b, "PUT", "/item", &dict(body)).await.map_err(|e| match &e {
+        ApiFail::Refused(_, w) if w == "invalid_props" || w == "invalid_type" => (422, "bad_field"),
+        ApiFail::Refused(_, w) if w == "long_body_cut" => (422, "body_long"),
+        ApiFail::Refused(_, w) if w.starts_with("invalid_change") => (422, "bad_change"),
+        _ => api_fail(e),
+    })?;
+    let saved = get(&out, "item").cloned().unwrap_or(Value::Null);
+    Ok(Done {
+        did: "saved",
+        item: id.to_owned(),
+        title: text(&saved, "title").unwrap_or("").to_owned(),
+        status: text(&saved, "status").unwrap_or("").to_owned(),
+        version: int(&saved, "version").unwrap_or_default(),
+        undo: None,
+        next: None,
+        goto: Some(format!("{page}?did=saved")),
+    })
+}
+
+/// 고치기 양식이 거절되면 친 글을 그대로 둔 양식을 다시 그린다. 항목을 못 읽으면 보통 거절 페이지다.
+async fn edit_again(web: &Web, who: &Caller, id: &str, form: &Form, status: u16, code: &'static str) -> Response {
+    use crate::views::item;
+    let draft = item::Draft {
+        title: form.get("title").map(str::to_owned),
+        body: form.get("body").map(|b| b.replace("\r\n", "\n")),
+        day: form.get("day").map(str::to_owned),
+        start: form.get("start").map(str::to_owned),
+        fields: form.0.iter().filter_map(|(k, v)| k.strip_prefix("f.").map(|k| (k.to_owned(), v.clone()))).collect(),
+    };
+    let ask = item::Ask { edit: true, did: None, say: None };
+    let mut d = item::load(web, who, id, &ask, Some(&draft)).await;
+    if d.error.is_none() {
+        d.status = status;
+        d.toast = Some(crate::doc::Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
+    }
+    crate::views::render(web, &d, Format::Html)
+}
+
 fn json_body(v: &Value) -> String {
     let mut out = dumps_indent(v);
     out.push('\n');
@@ -435,7 +598,7 @@ fn see(location: String) -> Response {
 fn answer(fmt: Format, got: Result<Done, Fail>) -> Response {
     match (fmt, got) {
         (Format::Html, Ok(Done { goto: Some(to), .. })) => see(to),
-        (fmt, Ok(Done { goto: Some(to), .. })) => match fmt {
+        (fmt, Ok(Done { goto: Some(to), did: "find", .. })) => match fmt {
             Format::Json => reply(
                 200,
                 fmt,
@@ -505,12 +668,18 @@ fn answer(fmt: Format, got: Result<Done, Fail>) -> Response {
 /// 검사를 지난 쓰기 하나.
 pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, req: Request, fmt: Format) -> Response {
     let Some(vals) = params(action.path, path) else { return answer(fmt, Err((404, "not_found"))) };
-    let form = match read_form(req).await {
+    let max = if action.name == "edit" { EDIT_BODY_MAX } else { BODY_MAX };
+    let form = match read_form(req, max).await {
         Ok(f) => f,
         Err(e) => return answer(fmt, Err(e)),
     };
     let first = vals.first().map_or("", String::as_str);
     let got = match action.name {
+        "edit" => match edit(web, who, first, &form).await {
+            // 화면 양식은 친 글을 잃지 않게 양식을 다시 그린다
+            Err((status, code)) if fmt == Format::Html => return edit_again(web, who, first, &form, status, code).await,
+            got => got,
+        },
         "write" => write_line(web, who, &form).await,
         "task_done" => set_task(web, who, first, "done", &form).await,
         "task_drop" => set_task(web, who, first, "cancelled", &form).await,

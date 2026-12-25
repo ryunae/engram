@@ -1,0 +1,346 @@
+//! 항목 하나(`/items/{id}`). 지금 선과 찾기의 제목을 누르면 온다. API `GET /item` 하나를 부른다.
+//!
+//! - 노트는 본문을 `engram-mdhtml` 로 그린다. 위키 링크(`[[이름]]`)는 이 화면에 이름 찾기가 없어 글자로만 보이고,
+//!   그 밖의 안쪽 주소(`/file/…`)는 옛 화면으로, 그림은 옛 화면의 그림을 여는 링크로 바꾼다(이 화면은 다른 곳의 그림을 싣지 않는다).
+//! - 고치기는 `?edit=1` 로 글자 칸을 연다(스크립트 없이 된다). 저장은 동작 표의 `edit`(`POST /items/{id}`).
+//! - 본문이 한 쪽(8000자)을 넘으면 API 가 앞쪽만 준다. 그런 본문은 앞부분만 보이고 이 화면에서 고치지 않는다(옛 화면).
+//! - 봇은 노트와 작업일지의 본문을 고치지 않는다(동작 표 `bot_limit`). 제목, 날짜, 틀 칸은 고친다.
+
+use engram_core::json::Value;
+
+use crate::Web;
+use crate::actions::find;
+use crate::api::bearer;
+use crate::doc::{Act, Block, Doc, Edit, ItemView, Kind, Tab, Toast, Who, You};
+use crate::guard::Caller;
+use crate::words;
+
+pub const PREFIX: &str = "/items/";
+/// 이 화면에서 고칠 수 있는 본문 길이. API 가 한 번에 주는 한 쪽과 같다(넘으면 앞쪽만 온다).
+pub const BODY_EDIT_MAX: usize = 8000;
+/// 제목 길이 한도.
+pub const TITLE_MAX: usize = 300;
+/// 틀 칸 값 길이 한도(하루 기록 `POST /daily` 와 같다).
+pub const FIELD_MAX: usize = 200;
+
+fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
+    match v {
+        Value::Dict(m) => m.get(k),
+        _ => None,
+    }
+}
+
+fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
+    match get(v, k) {
+        Some(Value::Str(x)) => Some(x),
+        _ => None,
+    }
+}
+
+fn int(v: &Value, k: &str) -> Option<String> {
+    match get(v, k) {
+        Some(Value::Int(n)) => Some(n.clone()),
+        _ => None,
+    }
+}
+
+pub fn digits(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 18 && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// 주소의 항목 번호(`/items/7`, `/items/7.md`). 숫자가 아니면 없다.
+pub fn id_of(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix(PREFIX)?;
+    let id = rest.strip_suffix(".md").or_else(|| rest.strip_suffix(".json")).unwrap_or(rest);
+    digits(id).then_some(id)
+}
+
+pub fn kind_of(item: &Value) -> Kind {
+    match (s(item, "kind"), s(item, "status")) {
+        (Some("task"), Some("done" | "cancelled")) => Kind::TaskDone,
+        (Some("task"), _) => Kind::Task,
+        (Some("event"), _) => Kind::Event,
+        (Some("log"), _) => Kind::Log,
+        _ => Kind::Note,
+    }
+}
+
+/// 노트와 작업일지. 봇이 본문을 고치지 못하는 종류다.
+pub fn note_like(item: &Value) -> bool {
+    matches!(s(item, "kind"), Some("note" | "log"))
+}
+
+/// 본문을 이 화면에서 고칠 수 있는가(한 쪽 안).
+pub fn body_whole(item: &Value) -> bool {
+    let parts = int(item, "body_parts").and_then(|n| n.parse::<u32>().ok()).unwrap_or(1);
+    parts <= 1 && s(item, "body").unwrap_or("").chars().count() <= BODY_EDIT_MAX
+}
+
+/// 틀의 칸 가운데 글자(또는 숫자) 값만. 목록·묶음 값은 이 화면에서 다루지 않는다.
+pub fn text_fields(item: &Value) -> Vec<(String, String)> {
+    match get(item, "props") {
+        Some(Value::Dict(m)) => m
+            .iter()
+            .filter_map(|(k, v)| match v {
+                Value::Str(x) => Some((k.clone(), x.clone())),
+                Value::Int(n) => Some((k.clone(), n.clone())),
+                Value::Null => Some((k.clone(), String::new())),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `HH:MM:SS` -> `HH:MM`.
+pub fn hm(t: &str) -> &str {
+    t.get(..5).unwrap_or(t)
+}
+
+/// 그린 본문의 안쪽 주소를 고친다. 이 화면에는 옛 화면의 `/file/…`, `/img/…`, `/item/…` 이 없다.
+/// 링크는 옛 화면 주소를 앞에 붙이고, 그림은 그 그림을 여는 링크로 바꾼다(그림은 이 화면의 출처에서만 싣는다).
+/// 본문 첫 줄이 제목과 같은 `# 제목` 이면 그린 본문에서 뺀다(머리에 제목이 이미 있다). 고치기 칸에는 그대로 둔다.
+pub fn without_title_line<'a>(body: &'a str, title: &str) -> &'a str {
+    let (first, rest) = body.split_once('\n').unwrap_or((body, ""));
+    match first.trim_end().strip_prefix("# ") {
+        Some(t) if t.trim() == title.trim() => rest.trim_start_matches('\n'),
+        _ => body,
+    }
+}
+
+/// 옛 화면 주소가 없으면 링크를 글자로 둔다.
+pub fn fix_links(html: &str, old: Option<&str>) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        let end = tail.find('>').map_or(tail.len(), |e| e + 1);
+        let tag = &tail[..end];
+        if let Some(src) = tag.strip_prefix("<img src=\"/").and_then(|t| t.split('"').next()) {
+            match old {
+                Some(o) => out.push_str(&format!("<a href=\"{o}/{src}\">{}</a>", words::ITEM_PICTURE)),
+                None => out.push_str(words::ITEM_PICTURE),
+            }
+        } else if let Some(href) = tag.strip_prefix("<a href=\"/").and_then(|t| t.split('"').next()) {
+            match old {
+                Some(o) => out.push_str(&tag.replacen(&format!("href=\"/{href}\""), &format!("href=\"{o}/{href}\""), 1)),
+                None => out.push_str("<a>"),
+            }
+        } else {
+            out.push_str(tag);
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// 고치던 글(저장이 거절되어 다시 그릴 때). 친 글을 잃지 않게 그대로 다시 넣는다.
+#[derive(Clone, Debug, Default)]
+pub struct Draft {
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub day: Option<String>,
+    pub start: Option<String>,
+    pub fields: Vec<(String, String)>,
+}
+
+pub struct Ask<'a> {
+    pub edit: bool,
+    pub did: Option<&'a str>,
+    pub say: Option<&'a str>,
+}
+
+fn old_base(web: &Web) -> Option<String> {
+    web.cfg.old_url.as_ref().map(|u| u.trim_end_matches('/').to_owned())
+}
+
+/// 항목 화면. `draft` 가 있으면 고치는 양식을 그 글로 연다.
+pub fn view(web: &Web, you: &You, item: &Value, ask: &Ask, draft: Option<&Draft>) -> ItemView {
+    let id = int(item, "id").unwrap_or_default();
+    let version = int(item, "version").unwrap_or_default();
+    let kind = kind_of(item);
+    let mut meta = Vec::new();
+    match s(item, "status") {
+        Some("blocked") => meta.push(words::BLOCKED.to_owned()),
+        Some("cancelled") => meta.push(words::ITEM_DROPPED.to_owned()),
+        _ => {}
+    }
+    if let Some(d) = s(item, "day") {
+        let mut when = d.to_owned();
+        if let Some(t) = s(item, "starts_at") {
+            when.push(' ');
+            when.push_str(hm(t));
+        }
+        meta.push(when);
+    }
+    if let Some(p) = s(item, "project").filter(|p| !p.is_empty()) {
+        meta.push(p.to_owned());
+    }
+    if let Some(Value::List(tags)) = get(item, "tags") {
+        let t: Vec<String> = tags.iter().filter_map(|t| if let Value::Str(x) = t { Some(format!("#{x}")) } else { None }).collect();
+        if !t.is_empty() {
+            meta.push(t.join(" "));
+        }
+    }
+    // 지금 선과 같다: 주인 이름표면 나, 아니면 그 봇
+    let who = s(item, "created_by").filter(|a| !a.is_empty()).map(|a| {
+        if web.cfg.is_owner(a) {
+            Who::Me
+        } else {
+            let b = web.cfg.bot(a);
+            Who::Bot { actor: a.to_owned(), name: b.name, badge: b.badge }
+        }
+    });
+    let body = s(item, "body").unwrap_or("").to_owned();
+    let whole = body_whole(item);
+    let old = old_base(web);
+    let shown = without_title_line(&body, s(item, "title").unwrap_or(""));
+    let body_html = if shown.trim().is_empty() {
+        String::new()
+    } else {
+        fix_links(&engram_mdhtml::render(shown, None, false, false, ""), old.as_deref())
+    };
+    let fields = text_fields(item);
+    let bot = you.code == "bot";
+    let edit = you.can_write().then(|| {
+        let event = kind == Kind::Event;
+        let dated = matches!(kind, Kind::Task | Kind::TaskDone | Kind::Event);
+        let body_off = if !whole {
+            Some("body_long")
+        } else if bot && note_like(item) {
+            Some("bot_note_body")
+        } else {
+            None
+        };
+        let d = draft.cloned().unwrap_or_default();
+        let field_vals = fields
+            .iter()
+            .map(|(k, v)| {
+                let typed = d.fields.iter().find(|(n, _)| n == k).map(|(_, x)| x.clone());
+                (k.clone(), typed.unwrap_or_else(|| v.clone()))
+            })
+            .collect();
+        Edit {
+            act: Act::new(find("edit"), &[&id], true).expect("항목 번호는 숫자").with("v", Some(version.clone())),
+            open: ask.edit || draft.is_some(),
+            title: d.title.unwrap_or_else(|| s(item, "title").unwrap_or("").to_owned()),
+            body: body_off.is_none().then(|| d.body.unwrap_or_else(|| body.clone())),
+            day: dated.then(|| d.day.unwrap_or_else(|| s(item, "day").unwrap_or("").to_owned())),
+            start: event.then(|| d.start.unwrap_or_else(|| s(item, "starts_at").map(hm).unwrap_or("").to_owned())),
+            fields: field_vals,
+            body_off,
+        }
+    });
+    ItemView {
+        id: id.clone(),
+        kind,
+        type_name: s(item, "type").filter(|t| !t.is_empty()).map(str::to_owned),
+        title: s(item, "title").unwrap_or("").to_owned(),
+        status: s(item, "status").unwrap_or("").to_owned(),
+        version,
+        who,
+        meta,
+        body,
+        body_html,
+        fields,
+        long: !whole,
+        old_href: old.map(|o| format!("{o}/item/{id}")),
+        edit,
+    }
+}
+
+/// 저장 뒤와 거절 뒤의 알림.
+fn toast(ask: &Ask, title: &str) -> Option<Toast> {
+    if let Some(code) = ask.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)) {
+        return Some(Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
+    }
+    let code = ["saved", "unchanged"].into_iter().find(|c| Some(*c) == ask.did)?;
+    Some(Toast { code, text: words::did(code, title), warn: false, undo: None })
+}
+
+/// 주소로 받는 까닭 코드(정해 둔 것만 보인다).
+pub const SAY_CODES: &[&str] = &["version_conflict", "not_found"];
+
+pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Option<&Draft>) -> Doc {
+    let got = web.api.get(bearer(who, || web.cfg.owner_token()), format!("/item?id={id}")).await;
+    let item = match got {
+        Ok(v) => v,
+        Err(crate::api::ApiFail::Refused(404, _)) => return Doc::fail(404, "not_found", None),
+        Err(e) => {
+            let (code, why) = e.status();
+            return Doc::fail(code, why, None);
+        }
+    };
+    let you = You::of(who);
+    let it = view(web, &you, &item, ask, draft);
+    let mut d = Doc::page(format!("{PREFIX}{id}"), format!("{} | {}", it.title, words::ITEM_TITLE), Tab::Now, you);
+    d.capture_key = Some(engram_cli::ids::uuid4().replace('-', ""));
+    d.toast = toast(ask, &it.title);
+    d.blocks.push(Block::Item(Box::new(it)));
+    d
+}
+
+/// 지금 선과 찾기의 줄 제목을 이 화면으로 잇는다(항목인 줄만: 할 일, 노트, 작업일지, 일정).
+pub fn link_rows(d: &mut Doc) {
+    for b in &mut d.blocks {
+        let Block::Section(sec) = b else { continue };
+        for g in &mut sec.groups {
+            for r in &mut g.rows {
+                if r.href.is_none()
+                    && matches!(r.kind, Kind::Task | Kind::TaskDone | Kind::Note | Kind::Log | Kind::Event)
+                    && let Some(i) = r.id.as_deref().filter(|i| digits(i))
+                {
+                    r.href = Some(format!("{PREFIX}{i}"));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_come_only_from_digits() {
+        assert_eq!(id_of("/items/7"), Some("7"));
+        assert_eq!(id_of("/items/7.md"), Some("7"));
+        assert_eq!(id_of("/items/7.json"), Some("7"));
+        assert_eq!(id_of("/items/7x"), None);
+        assert_eq!(id_of("/items/"), None);
+        assert_eq!(id_of("/items/../now"), None);
+    }
+
+    #[test]
+    fn inner_links_go_to_the_old_screen() {
+        let html = "<p><a href=\"/file/3\">보고서</a> <a href=\"https://a.example\" rel=\"noopener noreferrer\">밖</a></p>\
+                    <p class=\"cover\"><img src=\"/img/4\"></p><p><a href=\"#절\">절</a></p>";
+        let got = fix_links(html, Some("https://old.example:8769"));
+        assert!(got.contains("<a href=\"https://old.example:8769/file/3\">보고서</a>"), "{got}");
+        assert!(got.contains("<a href=\"https://a.example\" rel=\"noopener noreferrer\">밖</a>"), "{got}");
+        assert!(got.contains(&format!("<a href=\"https://old.example:8769/img/4\">{}</a>", words::ITEM_PICTURE)), "{got}");
+        assert!(got.contains("<a href=\"#절\">절</a>"), "{got}");
+        assert!(!got.contains("<img"), "{got}");
+        let bare = fix_links(html, None);
+        assert!(!bare.contains("href=\"/") && !bare.contains("<img"), "{bare}");
+    }
+
+    #[test]
+    fn title_line_is_not_drawn_twice() {
+        assert_eq!(without_title_line("# 아침\n\n글", "아침"), "글");
+        assert_eq!(without_title_line("# 아침", "아침"), "");
+        assert_eq!(without_title_line("# 저녁\n글", "아침"), "# 저녁\n글", "제목과 다르면 그대로");
+        assert_eq!(without_title_line("## 아침\n글", "아침"), "## 아침\n글");
+        assert_eq!(without_title_line("글", "글"), "글");
+    }
+
+    #[test]
+    fn long_bodies_are_not_edited_here() {
+        let short = engram_core::json::loads(r#"{"body": "짧다", "body_parts": 1}"#).unwrap();
+        let paged = engram_core::json::loads(r#"{"body": "앞쪽", "body_parts": 2}"#).unwrap();
+        assert!(body_whole(&short));
+        assert!(!body_whole(&paged));
+    }
+}

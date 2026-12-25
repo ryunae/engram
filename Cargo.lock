@@ -956,6 +956,7 @@ dependencies = [
  "base64 0.22.1",
  "engram-cli",
  "engram-core",
+ "engram-mdhtml",
  "engram-testkit",
  "jiff",
  "maud",

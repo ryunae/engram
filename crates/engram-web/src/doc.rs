@@ -269,11 +269,57 @@ pub enum SeatBox {
 
 #[derive(Clone, Debug)]
 pub enum Block {
+    Item(Box<ItemView>),
     Notice(Notice),
     NowBar(NowBar),
     Score(Score),
     Section(Section),
     Seat(SeatBox),
+}
+
+/// 항목 하나(`/items/{id}`). 노트는 본문을 마크다운에서 그린 것으로 보이고, 고칠 수 있으면 「고치기」로 글자 칸을 연다.
+#[derive(Clone, Debug)]
+pub struct ItemView {
+    pub id: String,
+    pub kind: Kind,
+    /// 틀 이름(식단, 기억). 없으면 비운다.
+    pub type_name: Option<String>,
+    pub title: String,
+    pub status: String,
+    pub version: String,
+    pub who: Option<Who>,
+    /// 둘째 줄(날짜, 시각, 태그, 영역). ` | ` 로 잇는다.
+    pub meta: Vec<String>,
+    /// 본문 원문(첫 쪽).
+    pub body: String,
+    /// 본문을 그린 HTML(`engram-mdhtml`). 이미 이스케이프한 것이다.
+    pub body_html: String,
+    /// 틀의 칸(이름, 값). 글자 값만.
+    pub fields: Vec<(String, String)>,
+    /// 본문이 길어 앞부분만 보이거나 화면에서 고칠 수 없다.
+    pub long: bool,
+    /// 옛 화면에서 이 항목.
+    pub old_href: Option<String>,
+    /// 고치기. 쓸 수 없는 사람에게는 없다.
+    pub edit: Option<Edit>,
+}
+
+/// 고치는 양식. `open` 이면 글자 칸이 열려 있고, 아니면 「고치기」 단추만 보인다.
+#[derive(Clone, Debug)]
+pub struct Edit {
+    pub act: Act,
+    pub open: bool,
+    pub title: String,
+    /// 본문 칸. 고칠 수 없는 본문(긴 글, 봇과 노트)은 없다.
+    pub body: Option<String>,
+    /// 날짜 칸(할 일, 일정).
+    pub day: Option<String>,
+    /// 시작 시각 칸(일정).
+    pub start: Option<String>,
+    /// 틀의 칸(이름, 값).
+    pub fields: Vec<(String, String)>,
+    /// 본문을 고칠 수 없는 까닭 코드(긴 글 `body_long`, 봇 `bot_note_body`).
+    pub body_off: Option<&'static str>,
 }
 
 /// 위 막대의 탭.
@@ -286,8 +332,8 @@ pub enum Tab {
 
 #[derive(Clone, Debug)]
 pub struct Doc {
-    /// 끝말 없는 주소(`/now`). `None` 이면 .md·.json 짝이 없는 페이지(거절, 없는 주소)다.
-    pub path: Option<&'static str>,
+    /// 끝말 없는 주소(`/now`, `/items/7`). `None` 이면 .md·.json 짝이 없는 페이지(거절, 없는 주소)다.
+    pub path: Option<String>,
     pub title: String,
     pub tab: Option<Tab>,
     pub blocks: Vec<Block>,
@@ -303,9 +349,9 @@ pub struct Doc {
 }
 
 impl Doc {
-    pub fn page(path: &'static str, title: impl Into<String>, tab: Tab, you: You) -> Doc {
+    pub fn page(path: impl Into<String>, title: impl Into<String>, tab: Tab, you: You) -> Doc {
         Doc {
-            path: Some(path),
+            path: Some(path.into()),
             title: title.into(),
             tab: Some(tab),
             blocks: Vec::new(),
@@ -341,6 +387,13 @@ impl Doc {
     /// 이 페이지에 나온 동작 이름(겹치지 않게, 나온 차례).
     pub fn used_actions(&self) -> Vec<&'static Action> {
         let mut out: Vec<&'static Action> = Vec::new();
+        for b in &self.blocks {
+            if let Block::Item(it) = b
+                && let Some(e) = &it.edit
+            {
+                out.push(e.act.action);
+            }
+        }
         for r in self.sections().flat_map(Section::rows) {
             for a in &r.acts {
                 if !out.iter().any(|x| x.name == a.action.name) {
@@ -386,20 +439,7 @@ pub fn action_json(a: &Action) -> Value {
 }
 
 fn row_json(r: &Row) -> Value {
-    let acts = r
-        .acts
-        .iter()
-        .map(|a| {
-            Value::dict([
-                ("name", Value::str(a.action.name)),
-                ("method", Value::str(a.action.method.as_str())),
-                ("path", Value::str(&a.path)),
-                ("who", Value::List(a.action.who.names().iter().map(|n| Value::str(*n)).collect())),
-                ("ready", Value::Bool(a.action.ready)),
-                ("fields", Value::Dict(a.fields.iter().map(|(k, v)| ((*k).to_owned(), Value::str(v))).collect())),
-            ])
-        })
-        .collect();
+    let acts = r.acts.iter().map(act_json).collect();
     Value::dict([
         ("role", Value::str(role::ROW)),
         ("id", opt(r.id.as_deref())),
@@ -416,8 +456,119 @@ fn row_json(r: &Row) -> Value {
     ])
 }
 
+fn act_json(a: &Act) -> Value {
+    Value::dict([
+        ("name", Value::str(a.action.name)),
+        ("method", Value::str(a.action.method.as_str())),
+        ("path", Value::str(&a.path)),
+        ("who", Value::List(a.action.who.names().iter().map(|n| Value::str(*n)).collect())),
+        ("ready", Value::Bool(a.action.ready)),
+        ("fields", Value::Dict(a.fields.iter().map(|(k, v)| ((*k).to_owned(), Value::str(v))).collect())),
+    ])
+}
+
+fn pairs_json(p: &[(String, String)]) -> Value {
+    Value::Dict(p.iter().map(|(k, v)| (k.clone(), Value::str(v))).collect())
+}
+
+fn item_json(it: &ItemView) -> Value {
+    // 봇이 보낼 칸: 판(v)은 늘, 제목, 고칠 수 있으면 본문, 날짜·시각, 틀 칸은 `f.<이름>`
+    let edit = it.edit.as_ref().map_or(Value::Null, |e| {
+        let mut send = vec![Value::str("v"), Value::str("title")];
+        if e.body.is_some() {
+            send.push(Value::str("body"));
+        }
+        if e.day.is_some() {
+            send.push(Value::str("day"));
+        }
+        if e.start.is_some() {
+            send.push(Value::str("start"));
+        }
+        send.extend(e.fields.iter().map(|(k, _)| Value::str(format!("f.{k}"))));
+        let mut a = act_json(&e.act);
+        if let Value::Dict(m) = &mut a {
+            m.insert("send".into(), Value::List(send));
+            m.insert("body_off".into(), opt(e.body_off));
+        }
+        a
+    });
+    Value::dict([
+        ("role", Value::str(role::ITEM)),
+        ("id", Value::str(&it.id)),
+        ("kind", Value::str(it.kind.code())),
+        ("type", opt(it.type_name.as_deref())),
+        ("title", Value::str(&it.title)),
+        ("status", Value::str(&it.status)),
+        ("version", Value::str(&it.version)),
+        ("who", it.who.as_ref().map_or(Value::Null, Who::json)),
+        ("meta", Value::List(it.meta.iter().map(Value::str).collect())),
+        ("fields", pairs_json(&it.fields)),
+        ("body", Value::str(&it.body)),
+        ("long", Value::Bool(it.long)),
+        ("old_href", opt(it.old_href.as_deref())),
+        ("edit", edit),
+    ])
+}
+
+fn item_md(it: &ItemView) -> String {
+    let mut out = format!("## {} | {} | #{} | v{}\n\n", it.kind.word(), md_inline(&it.title), it.id, it.version);
+    let mut line: Vec<String> = Vec::new();
+    if let Some(t) = &it.type_name {
+        line.push(md_inline(t));
+    }
+    if let Some(w) = &it.who {
+        line.push(md_inline(w.name()));
+    }
+    line.extend(it.meta.iter().map(|m| md_inline(m)));
+    if !line.is_empty() {
+        out.push_str(&format!("{}\n\n", line.join(" | ")));
+    }
+    for (k, v) in &it.fields {
+        out.push_str(&format!("- {}: {}\n", md_inline(k), md_inline(v)));
+    }
+    if !it.fields.is_empty() {
+        out.push('\n');
+    }
+    if !it.body.trim().is_empty() {
+        // 본문은 원문 그대로 둔다(봇이 읽는다). 첫 쪽만이면 알린다
+        out.push_str(it.body.trim_end());
+        out.push_str("\n\n");
+    }
+    if it.long {
+        out.push_str(&format!("> {} (body_long)\n\n", words::reason("body_long")));
+    }
+    if let Some(e) = &it.edit {
+        let mut send = vec!["v".to_owned(), "title".to_owned()];
+        if e.body.is_some() {
+            send.push("body".to_owned());
+        }
+        if e.day.is_some() {
+            send.push("day".to_owned());
+        }
+        if e.start.is_some() {
+            send.push("start".to_owned());
+        }
+        send.extend(e.fields.iter().map(|(k, _)| format!("f.{k}")));
+        let fields: String = e.act.fields.iter().map(|(k, v)| format!(" {k}={v}")).collect();
+        out.push_str(&format!(
+            "- {}: `{} {}`{fields} ({}) | {}\n",
+            e.act.action.label,
+            e.act.action.method.as_str(),
+            e.act.path,
+            who_words(e.act.action.who),
+            send.join(", ")
+        ));
+        if let Some(why) = e.body_off {
+            out.push_str(&format!("  > {} ({why})\n", md_inline(words::reason(why))));
+        }
+        out.push('\n');
+    }
+    out
+}
+
 fn block_json(b: &Block) -> Value {
     match b {
+        Block::Item(it) => item_json(it),
         Block::Seat(b) => seat_json(b),
         Block::Notice(n) => Value::dict([
             ("role", Value::str(role::NOTICE)),
@@ -512,7 +663,7 @@ fn seat_md(b: &SeatBox) -> String {
 pub fn to_json(d: &Doc, tz: &str) -> String {
     let mut pairs = vec![
         ("role".to_owned(), Value::str(role::PAGE)),
-        ("path".to_owned(), opt(d.path)),
+        ("path".to_owned(), opt(d.path.as_deref())),
         ("title".to_owned(), Value::str(&d.title)),
         ("time_zone".to_owned(), Value::str(tz)),
     ];
@@ -584,6 +735,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
         match b {
             Block::Notice(n) => out.push_str(&format!("> {} ({})\n\n", md_inline(&n.text), n.code)),
             Block::Seat(b) => out.push_str(&seat_md(b)),
+            Block::Item(it) => out.push_str(&item_md(it)),
             Block::NowBar(n) => {
                 out.push_str(&format!("## {} {} | {} | {}\n\n", words::NOW_LABEL, n.time, n.date, tz));
                 out.push_str(&format!("{}\n\n", words::waiting_pill(n.waiting)));

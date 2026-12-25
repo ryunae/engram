@@ -1,5 +1,5 @@
 //! 찾기(`/find?q=`). 입력 칸에 `?낱말` 을 적으면 여기로 온다. API `GET /find` 의 줄을 그대로 보인다.
-//! 항목 화면은 아직 새 화면에 없어서 제목은 옛 화면의 항목으로 잇는다(`[web] old_url` 이 있을 때).
+//! 제목은 새 화면의 항목(`/items/{id}`)으로 잇는다(`item::link_rows`).
 
 use engram_core::json::Value;
 use engram_core::py::quote_plus;
@@ -61,7 +61,6 @@ fn row(web: &Web, r: &Value) -> Option<Row> {
     if let Some(p) = s(r, "area_path").filter(|p| !p.is_empty()) {
         row.meta.push(p.replace('\u{203a}', ">"));
     }
-    row.href = web.cfg.old_url.as_ref().map(|u| format!("{}/item/{item}", u.trim_end_matches('/')));
     row.id = Some(item);
     Some(row)
 }
