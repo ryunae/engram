@@ -1,0 +1,233 @@
+import unittest
+
+import notion_sync as ns
+
+nm = ns.nm
+SINCE = "2026-12-21T13:28:00.000Z"
+
+
+def rich(s, **ann):
+    return {"type": "text", "plain_text": s, "text": {"content": s}, "annotations": ann, "href": None}
+
+
+def mention(page_id, s="글"):
+    return {"type": "mention", "plain_text": s, "mention": {"type": "page", "page": {"id": page_id}}, "annotations": {},
+            "href": f"https://app.notion.com/p/{page_id}"}
+
+
+def para(*parts):
+    return {"type": "paragraph", "id": "b-1", "paragraph": {"rich_text": [rich(p) if isinstance(p, str) else p for p in parts]}}
+
+
+def page(page_id, title, created="2026-12-23T01:00:00.000Z", **props):
+    """props 의 값은 노션이 돌려주는 모양의 (종류, 값)."""
+    cols = {"이름": ("title", [rich(title)]), "완료": ("checkbox", False), "명료화": ("select", None), "날짜": ("date", None),
+            "담당": ("select", None), "진행 상태": ("select", None), "결과": ("url", None), "프로젝트": ("relation", []), **props}
+    return {"id": page_id, "url": f"https://app.notion.com/p/{page_id}", "created_time": created, "last_edited_time": created,
+            "properties": {k: {"type": t, t: v} for k, (t, v) in cols.items()}}
+
+
+def item(id, kind="task", title="글", body="", **kw):
+    return {"id": id, "kind": kind, "type": None, "subkind": None, "title": title, "body": body, "status": "todo" if kind == "task" else "active",
+            "day": None, "starts_at": None, "ends_at": None, "end_day": None, "tz": None, "project_id": None, "version": 3, **kw}
+
+
+class Api:
+    """노션 대신: 페이지 id → 블록들."""
+
+    def __init__(self, blocks=None):
+        self.blocks = blocks or {}
+
+    def call(self, method, path, body=None):
+        assert method == "GET", path
+        return {"results": self.blocks.get(path.split("/")[3], []), "has_more": False}
+
+
+class Eng:
+    def __init__(self, fail=None):
+        self.calls, self.n, self.fail = [], 100, fail
+
+    def call(self, method, path, body):
+        self.calls.append((method, path, body))
+        if self.fail:
+            raise self.fail
+        self.n += 1
+        return {"items": [{"id": self.n}]}
+
+
+def pull(items=(), pages=None, blocks=None, eng="new", state=None, areas=(), made=None, projects=None, fail=None):
+    state = state if state is not None else {"cursor": None, "pages": {}, "retry": []}
+    return ns.Pull(Api(blocks), Eng(fail) if eng == "new" else eng, {"dbs": {}, "pages": pages or {}}, state,
+                   {"tz": "Asia/Seoul", "items": list(items), "areas": list(areas), "made": made or {}}, {}, SINCE, projects)
+
+
+class Markdown(unittest.TestCase):
+    def test_round_trip(self):
+        md = ("# 제목\n\n문단 **굵게** `코드` [이름](https://a.b/c)\n이어짐\n\n- 하나\n    - 둘\n- [x] 끝남\n1. 번호\n\n> 인용\n> 둘째\n\n"
+              "> [!warning] 조심\n> 안쪽\n\n---\n\n```python\nx = '```'\n```\n\n| a | b |\n|---|---|\n| 1 | 2 \\| 3 |")
+        blocks = nm.md_blocks(md)
+        got = ns.blocks_md(blocks)
+        self.assertEqual(nm.plain(nm.md_blocks(got)), nm.plain(blocks))
+        self.assertEqual([b["type"] for b in nm.md_blocks(got)], [b["type"] for b in blocks])
+        for line in ("    - 둘", "- [x] 끝남", "> [!warning] 조심", "| 1 | 2 \\| 3 |", "문단 **굵게** `코드` [이름](https://a.b/c)"):
+            self.assertIn(line, got)
+
+    def test_marks_hug_the_word(self):
+        self.assertEqual(ns.rich_md([rich("앞"), rich(" 굵게 ", bold=True), rich("뒤")], None), "앞 **굵게** 뒤")
+
+    def test_mentions_files_and_child_pages(self):
+        name = {"aa": "연결 글"}.get
+        blocks = [para("보기 ", mention("a-a")), para(mention("bb", "모르는 글")),
+                  {"type": "image", "id": "c-c", "image": {"type": "file", "file": {"url": "https://s3/x?sig"}, "caption": []}},
+                  {"type": "child_page", "id": "dd", "child_page": {"title": "아래"}}, {"type": "새것", "id": "ee", "새것": {}}]
+        self.assertEqual(ns.blocks_md(blocks, name, "https://n/p"),
+                         "보기 [[연결 글]]\n\n[모르는 글](https://app.notion.com/p/bb)\n\n[그림](https://n/p#cc)\n\n"
+                         "[아래](https://app.notion.com/p/dd)\n\n[노션에서 보기](https://n/p#ee)")
+
+    def test_child_page_is_not_opened(self):
+        api = Api({"p": [{"type": "child_page", "id": "q", "has_children": True, "child_page": {"title": "아래"}}], "q": [para("속")]})
+        self.assertNotIn("children", ns.fetch(api, "p")[0]["child_page"])
+
+    def test_wiki_links_compare_equal(self):
+        self.assertEqual(ns.body_words("보기 [[연결 글]] 끝", "글"), ns.words([para("보기 ", mention("aa"), " 끝")]))
+
+
+class Values(unittest.TestCase):
+    def test_when(self):
+        tz = "Asia/Seoul"
+        self.assertEqual(ns.when({"start": "2026-12-24"}, tz), ["2026-12-24", None, None, None])
+        self.assertEqual(ns.when({"start": "2026-12-24T23:30:00.000Z", "end": "2026-12-25T01:00:00.000Z"}, tz), ["2026-12-25", "08:30", None, "10:00"])
+        ev = item(1, "event", day="2026-12-25", starts_at="08:30:00", ends_at="10:00:00")
+        self.assertEqual(ns.from_engram(ev, {}, tz)["when"], ["2026-12-25", "08:30", None, "10:00"])
+
+    def test_decide(self):
+        self.assertEqual(ns.decide(["a", "a"], "b", "a"), "notion")
+        self.assertEqual(ns.decide(["a", "a"], "a", "b"), "engram")
+        self.assertEqual(ns.decide(["a", "a"], "b", "c"), "both")
+        self.assertEqual(ns.decide(["a", "a"], "b", "b"), "same")
+        self.assertEqual(ns.decide(["a", "x"], "a", "x"), "same")  # 옮길 때부터 달랐고 그 뒤 아무도 안 고쳤다
+        self.assertEqual(ns.decide(["a", "a"], None, "a"), "notion")  # 노션에서 지운 칸
+        self.assertEqual(ns.decide(None, None, "a"), "engram")
+        self.assertEqual(ns.decide(None, "b", "a"), "notion")
+
+
+class Create(unittest.TestCase):
+    def test_bot_task(self):
+        pages = {"projects:7": {"id": "pr-7"}}
+        p = pull([item(7, "project", "가게")], pages, {"n1": [para("내용")]})
+        pg = page("n1", "봇 일", 담당=("select", {"name": "클로드코드"}), 완료=("checkbox", True), 날짜=("date", {"start": "2026-12-24"}),
+                  프로젝트=("relation", [{"id": "pr7"}]), 결과=("url", "https://github.com/a/b/pull/3"))
+        self.assertEqual(p.run([("tasks", pg)]), [])
+        (method, path, body), = p.eng.calls
+        self.assertEqual((method, path, body["source_key"], body["said_by"]), ("POST", "/capture", "notion:n1", "bot"))
+        self.assertEqual(body["items"], [{"kind": "task", "title": "봇 일", "body": "내용", "project_id": 7, "status": "done", "day": "2026-12-24",
+                                          "props": {"for": "claude-code", "pr": "https://github.com/a/b/pull/3"}}])
+        self.assertEqual(p.state["pages"]["n1"]["id"], 101)
+
+    def test_event_and_note_with_area(self):
+        area = item(5, "project", "건강", subkind="area")
+        p = pull([area], {"areas:5": {"id": "ar5"}}, {"n2": [{"type": "heading_1", "id": "h", "heading_1": {"rich_text": [rich("다른 머리")]}}]})
+        ev = page("n1", "모임", 명료화=("select", {"name": "일정"}), 날짜=("date", {"start": "2026-12-26T10:00:00+09:00"}))
+        note = page("n2", "메모", **{nm.AREA: ("relation", [{"id": "ar5"}])})
+        p.run([("tasks", ev), ("notes", note)])
+        self.assertEqual(p.eng.calls[0][2]["items"][0], {"kind": "event", "title": "모임", "body": "", "day": "2026-12-26", "starts_at": "10:00"})
+        self.assertEqual(p.eng.calls[1][2]["items"][0]["body"], "# 메모\n\n# 다른 머리")  # 제목이 본문 첫 줄에 밀리지 않는다
+        self.assertEqual(p.eng.calls[2][1:], ("/link", {"from": 102, "to": 5, "kind": "area", "props": {}}))
+
+    def test_old_page_without_a_pair_is_only_counted(self):
+        p = pull()
+        p.run([("tasks", page("n1", "옛글", created="2026-11-01T00:00:00.000Z"))])
+        self.assertEqual((p.eng.calls, dict(p.count)), ([], {"짝 없는 옛 노션 글(안 넣음)": 1}))
+
+    def test_lost_state_does_not_create_twice(self):
+        p = pull([item(9, title="새 글")], made={"n1": 9})
+        p.run([("tasks", page("n1", "새 글"))])
+        self.assertEqual(p.eng.calls, [])
+
+    def test_unknown_project_is_left_out_and_not_recorded(self):
+        p = pull(projects=lambda: {"pr9": "없는 것"})
+        p.run([("tasks", page("n1", "글", 프로젝트=("relation", [{"id": "pr9"}])))])
+        self.assertNotIn("project_id", p.eng.calls[0][2]["items"][0])
+        self.assertNotIn("project", p.state["pages"]["n1"]["base"])
+
+    def test_project_found_by_name(self):
+        p = pull([item(7, "project", "새 가게")], projects=lambda: {"pr9": "새 가게"})
+        p.run([("tasks", page("n1", "글", 프로젝트=("relation", [{"id": "pr9"}])))])
+        self.assertEqual(p.eng.calls[0][2]["items"][0]["project_id"], 7)
+
+    def test_dry_run_writes_nothing(self):
+        p = pull([item(1, title="옛 제목")], {"tasks:1": {"id": "n2"}}, eng=None)
+        p.run([("tasks", page("n1", "글")), ("tasks", page("n2", "새 제목"))])
+        self.assertEqual(p.state["pages"], {})
+        self.assertEqual((p.count["새 할 일(나)"], p.count["고칠 글"]), (1, 1))
+
+
+class Update(unittest.TestCase):
+    def go(self, it, pg, base=None, own=True, blocks=None, **kw):
+        state = {"cursor": None, "retry": [], "pages": {"n1": {"id": it["id"], "base": base}} if base else {}}
+        db = "notes" if it["kind"] == "note" else "tasks"
+        p = pull([it], {f"{db}:{it['id']}": {"id": "n1", **({} if own else {"own": False})}}, {"n1": blocks or []}, state=state, **kw)
+        self.again = p.run([(db, pg)])
+        return p
+
+    def base(self, **kw):
+        same = {"title": "글", "body": "", "project": None, "status": "todo", "day": None, **kw}
+        return {k: v if isinstance(v, list) else [v, v] for k, v in same.items()}
+
+    def test_done_in_notion(self):
+        p = self.go(item(1), page("n1", "글", 완료=("checkbox", True)))
+        self.assertEqual(p.eng.calls, [("PUT", "/item", {"id": 1, "expected_version": 3, "changes": {"status": "done"}, "said_by": "bot", "whole_body": True})])
+        self.assertEqual(p.state["pages"]["n1"]["base"]["status"], ["done", "done"])
+
+    def test_first_time_keeps_engram_value_when_notion_is_empty(self):
+        p = self.go(item(1, day="2026-12-01", body="긴 글"), page("n1", "글"))
+        self.assertEqual(p.eng.calls, [])
+        self.assertEqual(p.state["pages"]["n1"]["base"]["day"], [None, "2026-12-01"])
+
+    def test_different_fields_both_survive(self):
+        p = self.go(item(1, title="엔그램 제목"), page("n1", "글", 완료=("checkbox", True)), self.base())
+        self.assertEqual(p.eng.calls[0][2]["changes"], {"status": "done"})
+        self.assertEqual(p.state["pages"]["n1"]["base"]["title"], ["글", "글"])  # 다음 단계에서 노션으로 보낼 수 있게 남긴다
+        self.assertEqual(p.count["노션에 보낼 것(다음 단계)"], 1)
+
+    def test_same_field_is_held_until_equal(self):
+        p = self.go(item(1, title="엔그램 제목"), page("n1", "노션 제목"), self.base())
+        self.assertEqual(p.eng.calls, [])
+        st = p.state["pages"]["n1"]
+        self.assertEqual((st["holds"], st["base"]["title"]), ({"title": {"notion": "노션 제목", "engram": "엔그램 제목"}}, ["글", "글"]))
+        p = self.go(item(1, title="노션 제목"), page("n1", "노션 제목"), st["base"])
+        self.assertNotIn("holds", p.state["pages"]["n1"])
+
+    def test_body_of_a_page_that_was_already_in_notion_is_kept(self):
+        it = item(1, "note", "글", "# 글\n\n엔그램 본문")
+        self.assertEqual(self.go(it, page("n1", "글"), own=False, blocks=[para("노션 본문")]).eng.calls, [])
+        p = self.go(it, page("n1", "글"), blocks=[para("노션 본문")])
+        self.assertEqual(p.eng.calls[0][2]["changes"], {"body": "# 글\n\n노션 본문"})
+
+    def test_second_run_changes_nothing(self):
+        it = item(1, "note", "글", "# 글\n\n옛 본문")
+        pg, blocks = page("n1", "새 제목"), [para("새 본문")]
+        p = self.go(it, pg, blocks=blocks)
+        got = p.eng.calls[0][2]["changes"]
+        p = self.go({**it, **got}, pg, p.state["pages"]["n1"]["base"], blocks=blocks)
+        self.assertEqual((p.eng.calls, dict(p.count)), ([], {"그대로": 1}))
+
+    def test_deleted_in_engram_is_skipped(self):
+        self.assertEqual(self.go(item(1, status="cancelled"), page("n1", "새 제목")).eng.calls, [])
+
+    def test_failure_is_retried_and_rejection_is_not(self):
+        p = self.go(item(1), page("n1", "새 제목"), fail=OSError("409: version_conflict"))
+        self.assertEqual((self.again, p.state["pages"]), ([["tasks", "n1"]], {}))
+        self.go(item(1), page("n1", "새 제목"), fail=ns.Rejected("422: secret"))
+        self.assertEqual(self.again, [])
+
+
+class ReadOnly(unittest.TestCase):
+    def test_notion_writes_are_refused(self):
+        for method, path in (("POST", "/v1/pages"), ("PATCH", "/v1/pages/x"), ("DELETE", "/v1/blocks/x")):
+            with self.assertRaises(RuntimeError):
+                ns.Notion(token="t").call(method, path)
+
+
+if __name__ == "__main__":
+    unittest.main()
