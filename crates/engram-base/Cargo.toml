@@ -1,0 +1,14 @@
+[package]
+name = "engram-base"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+# 시험 전용: 시계 파일(`date::now` 가 ENGRAM_TEST_CLOCK 을 읽는다). 화면의 `testing` 이 켠다. 릴리스에는 넣지 않는다.
+testing = []
+
+[dependencies]
+engram-cli = { path = "../engram-cli", default-features = false }
+engram-core = { path = "../engram-core" }
+toml = "1"

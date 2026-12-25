@@ -1,4 +1,5 @@
 //! `engram-restore-check` 와 상태 화면 버튼(`engram-statuspage`)을 시험한다.
+//! R1~R10 은 화면 없이 실행 파일만 돌린다. R11~R14·R16 은 옛 화면의 단추다. 옛 화면 크레이트를 지울 때 그 줄만 뺀다.
 //! 원본 DB `rt_rcsrc_*`, 시험 DB `rt_rcscr_*`, 임시 backups·state·tmp·logs·pg_bin 만 쓴다.
 //! 실제 DB(knowledge)·운영 시험 DB(engram_restore_check)·실제 ~/engram 은 건드리지 않는다.
 
@@ -12,7 +13,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use engram_testkit::db::{TestDb, admin, base};
-use engram_testkit::proc::{Proc, free_port, wait_port};
+use engram_testkit::proc::{Proc, cargo_bin, free_port, wait_port};
 use engram_testkit::{Checks, Tmp, Value, http, json, unique};
 use sha2::{Digest, Sha256};
 
@@ -419,8 +420,8 @@ fn restore_check() {
     }
     t.check("R10b 거부 뒤에도 원본 DB 그대로", dbs().contains(&w.src) && psql(&w.src, "select count(*) from notes") == "5");
 
-    // 상태 화면 버튼도 같은 코드
-    let srcdir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    // 상태 화면 버튼도 같은 코드(이 크레이트의 라이브러리)
+    let srcdir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engram-statuspage/src");
     let mut dup = Vec::new();
     let mut stack = vec![srcdir.clone()];
     while let Some(d) = stack.pop() {
@@ -428,7 +429,7 @@ fn restore_check() {
             let p = e.path();
             if p.is_dir() {
                 stack.push(p);
-            } else if p.file_name().unwrap() != "restore.rs" {
+            } else {
                 let text = fs::read_to_string(&p).unwrap();
                 if ["pg_restore", "COUNTS_SQL", "AGE_HEADER"].iter().any(|w| text.contains(w)) {
                     dup.push(p.file_name().unwrap().to_string_lossy().into_owned());
@@ -437,14 +438,14 @@ fn restore_check() {
         }
     }
     let ops = fs::read_to_string(srcdir.join("ops.rs")).unwrap();
-    let cli = fs::read_to_string(srcdir.join("restore_check.rs")).unwrap();
+    let cli = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs")).unwrap();
     t.check_d(
-        "R11 화면 서버에 복원 점검 구현 중복 없음(restore 만 부름)",
-        ops.contains("use crate::restore::{self, RestoreCheck};") && cli.contains("use crate::restore::RestoreCheck;") && dup.is_empty(),
+        "R11 화면 서버에 복원 점검 구현 중복 없음(engram-restore 만 부름)",
+        ops.contains("use crate::restore::{self, RestoreCheck};") && cli.contains("use engram_restore::RestoreCheck;") && dup.is_empty(),
         format!("{dup:?}"),
     );
     let mut status_proc = Proc::spawn(
-        Command::new(env!("CARGO_BIN_EXE_engram-statuspage"))
+        Command::new(cargo_bin("engram-statuspage", "engram-statuspage"))
             .arg("--config")
             .arg(w.main_cfg())
             .env("HOME", w.root.join("home"))

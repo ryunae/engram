@@ -110,15 +110,9 @@ pub fn fetch_concurrently(jobs: Vec<Job<'_>>) -> R<Value> {
     Ok(Value::Dict(out))
 }
 
-/// 일정 구독 글(`/calendar.ics`). 구간을 셋씩 나눠 읽어 API 에 한꺼번에 몰리지 않게 한다.
+/// 일정 구독 글(`/calendar.ics`). 글은 `engram-ics` 가 만든다. 「오늘」은 보는 기기의 오늘이다(폰 캘린더는 쿠키가 없어 KST).
 pub fn calendar_ics(get: Get<'_>) -> R<String> {
-    let mut got = Vec::new();
-    for part in crate::ics::windows(today()).chunks(3) {
-        let jobs = part.iter().map(|(lo, hi)| (lo.iso(), Box::new(move || get(&format!("/period?from={lo}&to={hi}"))) as _)).collect();
-        let Value::Dict(done) = fetch_concurrently(jobs)? else { return Err(crash("TypeError: dict")) };
-        got.extend(done.into_values());
-    }
-    crate::ics::feed(&got.iter().collect::<Vec<_>>(), date::now())
+    engram_ics::calendar(get, today(), date::now())
 }
 
 /// 목록 쪽수(`n`). 한 번에 `PAGE_ROWS` 개씩 보이고 `n` 이 그만큼 늘어난다. 모르는 값은 처음 쪽으로 본다.

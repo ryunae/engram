@@ -8,18 +8,9 @@ publish = false
 name = "engram-statuspage"
 path = "src/bin/engram-statuspage.rs"
 
-[[bin]]
-name = "engram-restore-check"
-path = "src/bin/engram-restore-check.rs"
-
-# 노트 공유 링크의 공개 쪽. 화면 서버와 따로 돈다(share_server.rs 머리 설명)
-[[bin]]
-name = "engram-share"
-path = "src/bin/engram-share.rs"
-
 [features]
 # 시험 전용: 시계·상태 파일, 루프백 tailnet 포트, --calls. 릴리스에는 넣지 않는다.
-testing = ["manuscript", "work", "agent", "ledger"]
+testing = ["manuscript", "work", "agent", "ledger", "engram-base/testing"]
 # 끌 수 있는 모듈(engram-core `module.rs`). 기본은 모두 넣는다. 뺀 모듈은 화면이 없고 메뉴에서 빠진다.
 default = ["manuscript", "work", "agent", "ledger"]
 manuscript = []
@@ -30,9 +21,13 @@ ledger = []
 
 [dependencies]
 base64 = "0.22"
+engram-base = { path = "../engram-base" }
 engram-cli = { path = "../engram-cli", default-features = false }
 engram-compile = { path = "../engram-compile" }
 engram-core = { path = "../engram-core", features = ["db"] }
+engram-ics = { path = "../engram-ics" }
+engram-mdhtml = { path = "../engram-mdhtml" }
+engram-restore = { path = "../engram-restore" }
 flate2 = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }

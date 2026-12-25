@@ -1,10 +1,9 @@
 //! 반복 일정(055)의 규칙을 한 줄 글로 읽는다. 「매주 월·수 · 12/31까지」, 「격주 화」, 「매달 · 10번」.
 //! 내보내는 글은 `cli::repeat_text` 가 만들고, 그 글은 여기서 그대로 다시 읽힌다. 뺀 날(skip)은 글에 없고 `with_skip` 이 옮긴다.
 
+use engram_base::date::Date;
 use engram_core::json::Value;
 use indexmap::IndexMap;
-
-use crate::date::Date;
 
 const WEEK: [char; 7] = ['월', '화', '수', '목', '금', '토', '일'];
 /// 반복 칸에 쓸 수 있는 글자 수.
@@ -76,6 +75,7 @@ fn until_of(w: &str, start: Date) -> Option<Date> {
 
 /// 글을 규칙으로. 빈 글·「없음」·「안 함」은 `Ok(None)`(반복 없음), 못 읽으면 `Err`.
 /// 끝 날짜는 시작 날짜와 같거나 뒤여야 한다(앞서면 회차가 하나도 없다).
+#[allow(clippy::result_unit_err)] // 못 읽은 까닭은 하나뿐이고, 부르는 쪽(화면의 고치기 검사)이 자기 거절로 바꾼다
 pub fn parse(text: &str, start: Date) -> Result<Option<Rule>, ()> {
     let flat: String = text.chars().map(|c| if matches!(c, '|' | '\u{b7}' | ',' | '\u{ff0c}' | '\u{3001}') { ' ' } else { c }).collect();
     let words: Vec<&str> = flat.split_whitespace().collect();

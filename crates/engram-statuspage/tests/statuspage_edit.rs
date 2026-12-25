@@ -2580,7 +2580,7 @@ fn share_server(w: &World) -> (Proc, u16) {
     raw.insert("share".into(), toml::Value::Table(share));
     let conf = w.work.join("share.toml");
     std::fs::write(&conf, raw.to_string()).unwrap();
-    let mut cmd = Command::new(cargo_bin("engram-statuspage", "engram-share"));
+    let mut cmd = Command::new(cargo_bin("engram-share", "engram-share"));
     cmd.args(["--config", &conf.to_string_lossy(), "--db", &w.db.name]).stdout(Stdio::null()).stderr(Stdio::null());
     let mut p = Proc::spawn(&mut cmd);
     wait_port(&mut p, port, Duration::from_secs(10));
