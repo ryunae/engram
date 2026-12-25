@@ -117,12 +117,26 @@ struct Store {
     events: std::collections::BTreeMap<i64, Vec<(i64, String, Value)>>,
     /// 열쇠 -> (본문, id)
     keys: std::collections::HashMap<String, (String, i64)>,
+    /// 할 일이 아닌 것(일정, 기억): id -> 항목
+    others: std::collections::BTreeMap<i64, Value>,
+    /// 식단: 날 -> 노트(식단 틀의 칸은 아침, 점심, 저녁뿐이다)
+    meals: std::collections::BTreeMap<String, Value>,
     next_id: i64,
 }
 
+/// 가짜 식단 틀의 칸.
+pub const MEAL_FIELDS: [&str; 3] = ["아침", "점심", "저녁"];
+
 impl Store {
     fn new() -> Store {
-        let mut st = Store { tasks: Default::default(), events: Default::default(), keys: Default::default(), next_id: 900 };
+        let mut st = Store {
+            tasks: Default::default(),
+            events: Default::default(),
+            keys: Default::default(),
+            others: Default::default(),
+            meals: Default::default(),
+            next_id: 900,
+        };
         let mut add = |id: i64, title: &str, status: &str, version: i64, repeat: bool| {
             st.tasks.insert(id, (title.to_owned(), status.to_owned(), version, repeat));
             let mut ev = vec![(1, "user".to_owned(), json!({"title": title, "status": status, "kind": "task"}))];
@@ -144,7 +158,7 @@ impl Store {
             Some((t, s, v, r)) => json!({"id": id, "kind": "task", "title": t, "status": s, "version": v,
                                          "repeat": if *r { json!({"freq": "daily"}) } else { Value::Null }}),
             None if id == 301 => json!({"id": 301, "kind": "note", "title": "아침 생각", "status": "active", "version": 1}),
-            None => Value::Null,
+            None => self.others.get(&id).cloned().unwrap_or(Value::Null),
         }
     }
 }
@@ -187,23 +201,79 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
                 .unwrap_or_default();
             Reply::json(200, &Value::Array(rows))
         }
-        ("POST", "/capture") => {
+        ("POST", "/capture") | ("POST", "/remember") => {
             let key = body["source_key"].as_str().unwrap_or("").to_owned();
-            let payload = body["items"].to_string();
+            let memory = path == "/remember";
+            if memory && !["선호", "결정", "사실", "절차"].contains(&body["kind"].as_str().unwrap_or("")) {
+                return Reply::json(400, &json!({"error": "bad_request"}));
+            }
+            let payload = if memory { body.to_string() } else { body["items"].to_string() };
             let id = match st.keys.get(&key) {
                 Some((p, id)) if *p == payload => *id,
                 Some(_) => return Reply::json(409, &json!({"error": "source_key_reused"})),
                 None => {
                     let id = st.next_id;
                     st.next_id += 1;
-                    let title = body["items"][0]["title"].as_str().unwrap_or("").to_owned();
-                    st.tasks.insert(id, (title.clone(), "todo".into(), 1, false));
-                    st.events.insert(id, vec![(1, actor, json!({"title": title, "status": "todo"}))]);
+                    let it = &body["items"][0];
+                    let title = if memory { body["title"].as_str() } else { it["title"].as_str() }.unwrap_or("").to_owned();
+                    if memory {
+                        st.others.insert(
+                            id,
+                            json!({"id": id, "kind": "note", "type": "기억", "title": title, "status": "active", "version": 1,
+                                                     "tags": ["지식"], "props": {"종류": body["kind"], "출처": body["source"]}}),
+                        );
+                    } else if it["kind"] == "event" {
+                        st.others.insert(
+                            id,
+                            json!({"id": id, "kind": "event", "title": title, "status": "active", "version": 1,
+                                                     "day": it["day"], "starts_at": it["starts_at"], "tags": it["tags"]}),
+                        );
+                    } else {
+                        st.tasks.insert(id, (title.clone(), "todo".into(), 1, false));
+                        st.events.insert(id, vec![(1, actor, json!({"title": title, "status": "todo"}))]);
+                    }
                     st.keys.insert(key, (payload, id));
                     id
                 }
             };
             Reply::json(201, &json!({"items": [st.item(id)], "document_id": 1, "replayed": false}))
+        }
+        ("GET", "/daily") => {
+            let day = path.split(['?', '&']).find_map(|p| p.strip_prefix("day=")).unwrap_or("").to_owned();
+            Reply::json(200, &Value::Array(st.meals.get(&day).cloned().into_iter().collect()))
+        }
+        ("POST", "/daily") => {
+            if body["type"] != "식단" {
+                return Reply::json(422, &json!({"error": "invalid_type"}));
+            }
+            let set = body["set"].as_object().cloned().unwrap_or_default();
+            if set.keys().any(|k| !MEAL_FIELDS.contains(&k.as_str())) {
+                return Reply::json(422, &json!({"error": "invalid_props"}));
+            }
+            let day = body["day"].as_str().unwrap_or("").to_owned();
+            let next = st.next_id;
+            let note = st.meals.entry(day.clone()).or_insert_with(|| {
+                json!({"id": next, "kind": "note", "type": "식단", "title": format!("식단 {day}"), "day": day, "status": "active", "version": 0, "props": {}})
+            });
+            if note["id"] == next {
+                st.next_id += 1;
+            }
+            for (k, v) in set {
+                note["props"][k] = v;
+            }
+            note["version"] = json!(note["version"].as_i64().unwrap_or(0) + 1);
+            Reply::json(201, &json!({"item": note.clone(), "created": note["version"] == 1}))
+        }
+        ("GET", "/find") => {
+            let rows = if path.contains("q=%EC%97%AC%ED%96%89") {
+                json!([
+                    {"item_id": 701, "document_id": 71, "title": "여행 준비물", "score": 1.0, "excerpt": "여권, 충전기, 예시 우산", "said_by": "user", "actor": "user", "status": "active", "area_path": "생활 \u{203a} 여행"},
+                    {"item_id": 702, "document_id": 72, "title": "여행 숙소 알아보기", "score": 0.8, "excerpt": "여행 숙소 알아보기", "said_by": "bot", "actor": BOT_ACTOR, "status": "todo"}
+                ])
+            } else {
+                json!([])
+            };
+            Reply::json(200, &json!({"rows": rows, "partial": false}))
         }
         ("PUT", "/item") => {
             let id = body["id"].as_i64().unwrap_or(0);
@@ -247,7 +317,7 @@ pub fn fake_api_calls(status: u16) -> (Fake, Seen, Calls) {
             return Some(Reply::json(status, &json!({"error": if status == 401 { "bad_token" } else { "token_scope" }})));
         }
         let path = r.path.split('?').next().unwrap_or("");
-        if r.method != "GET" || matches!(path, "/item" | "/changes") {
+        if r.method != "GET" || matches!(path, "/item" | "/changes" | "/daily" | "/find") {
             let body = r.json();
             record.lock().unwrap().push((r.method.clone(), r.path.clone(), auth.clone(), body.clone()));
             return Some(write_reply(&mut store.lock().unwrap(), &r.method, &r.path, auth.as_deref(), &body));
@@ -309,10 +379,12 @@ pub fn site_as(api_url: &str, extra: &str, device: &str) -> Site {
     let text = format!(
         "engram_url = \"{api_url}\"\nengram_allowed_hosts = [\"{SERVED_HOST}\"]\nowner_actor = \"user\"\n{token_dir}{extra}\n\
          [web]\ntime_zone = \"Asia/Seoul\"\nold_url = \"https://old.example:8769\"\n\
-         human_devices = [\"{PHONE_ID}\"]\ntailscale_bin = \"{}\"\n\
+         human_devices = [\"{PHONE_ID}\"]\ntailscale_bin = \"{}\"\nseat_key = \"{}/seat.key\"\n\
          [web.bots.helper]\nname = \"정리 봇\"\nbadge = \"tidy\"\n",
-        wrap.display()
+        wrap.display(),
+        tmp.path().join("seat").display()
     );
+    std::fs::create_dir_all(tmp.path().join("seat")).unwrap();
     let cfg = Config::from_table(&text.parse::<toml::Table>().unwrap()).unwrap();
     let web = Web::new(cfg, Clock::Fixed(NOW.parse().unwrap()));
     Site { local: listen(web.clone(), Door::Local), served: listen(web, Door::Served), _tmp: tmp }

@@ -11,7 +11,7 @@ use jiff::{Timestamp, ToSpan, ZonedDateTime};
 use crate::Web;
 use crate::actions::find;
 use crate::api::{ApiFail, bearer};
-use crate::doc::{Act, Block, Doc, Group, Kind, Lane, NowBar, Row, Score, Section, Style, Tab, Toast, Who, You};
+use crate::doc::{Act, Block, Doc, Group, Kind, Lane, NowBar, Row, Score, SeatBox, Section, Style, Tab, Toast, Who, You};
 use crate::guard::Caller;
 use crate::role;
 use crate::words;
@@ -400,8 +400,11 @@ pub const SAY_CODES: &[&str] = &[
     "bad_form",
     "empty_text",
     "too_long",
-    "kind_not_built",
-    "find_not_built",
+    "pair_unknown",
+    "meal_needs_slot",
+    "meal_slot_unknown",
+    "meal_same",
+    "too_many_proposals",
     "delegate_not_built",
     "key_reused",
     "not_task",
@@ -434,9 +437,13 @@ fn toast(d: &Doc, f: &Flash) -> Option<Toast> {
     if let Some(code) = f.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)) {
         return Some(Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }
-    let code = ["added", "done", "done_next", "dropped", "reverted"].into_iter().find(|c| Some(*c) == f.did)?;
+    let code = ["added", "added_event", "remembered", "ate", "done", "done_next", "dropped", "reverted", "seated", "paired"]
+        .into_iter()
+        .find(|c| Some(*c) == f.did)?;
     let item = f.item.filter(|i| digits(i));
+    // 식단 노트의 제목은 날짜뿐이라 알림에 넣지 않는다
     let title = item
+        .filter(|_| code != "ate")
         .and_then(|i| d.sections().flat_map(Section::rows).find(|r| r.id.as_deref() == Some(i)))
         .map_or(String::new(), |r| r.title.clone());
     let undo = match code {
@@ -491,6 +498,11 @@ pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
         Block::Section(within_today(&c, &t)),
         Block::Section(ahead(&c, &t, &ag, &todos)),
     ];
+    // 다른 기기(맥미니)가 승인을 기다리면 사람 기기 화면에 숫자 넣는 칸
+    let waiting = web.seats.waiting(web.clock.now().as_second());
+    if waiting > 0 && crate::seat::can_approve(who) {
+        d.blocks.insert(0, Block::Seat(SeatBox::Approve { waiting }));
+    }
     d.toast = toast(&d, flash);
     d
 }

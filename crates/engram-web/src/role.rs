@@ -28,3 +28,5 @@ pub const SEC_PAST: &str = "past";
 pub const SEC_WAITING: &str = "waiting";
 pub const SEC_TODAY: &str = "today";
 pub const SEC_AHEAD: &str = "ahead";
+pub const SEC_FOUND: &str = "found";
+pub const SEAT: &str = "seat";

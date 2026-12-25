@@ -1,5 +1,6 @@
 //! 화면들. 화면 하나는 주소 셋(`/x`, `/x.md`, `/x.json`)에 같은 처리기로 걸리고, `Doc` 하나를 만들어 형식에 맞게 그린다.
 
+pub mod find;
 pub mod now;
 
 use std::sync::Arc;
@@ -77,6 +78,14 @@ async fn now_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>
     render(&web, &d, fmt)
 }
 
+async fn find_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let q = query.get("q").and_then(|v| v.first()).map_or("", String::as_str);
+    let d = find::load(&web, &who, q).await;
+    render(&web, &d, fmt)
+}
+
 /// 입력 칸의 한 줄 풀이(htmx 가 칸 아래에 넣는 조각). .json 으로 물으면 풀이를 JSON 으로 준다.
 async fn say_part(req: Request) -> Response {
     let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
@@ -98,6 +107,9 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/now.md", get(now_page))
         .route("/now.json", get(now_page))
         .route("/say", get(say_part))
+        .route("/find", get(find_page))
+        .route("/find.md", get(find_page))
+        .route("/find.json", get(find_page))
         .route("/say.json", get(say_part))
         .route("/assets/{*name}", get(crate::assets::serve))
         .fallback(missing)

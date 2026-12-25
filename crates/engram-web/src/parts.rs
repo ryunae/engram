@@ -7,7 +7,7 @@ use crate::Web;
 use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
-use crate::doc::{Act, Block, Doc, Kind, Lane, Level, Notice, NowBar, Row, Score, Section, Style, Tab, Toast, Who, You};
+use crate::doc::{Act, Block, Doc, Kind, Lane, Level, Notice, NowBar, Row, Score, SeatBox, Section, Style, Tab, Toast, Who, You};
 use crate::icons::{Icon, Size, badge, icon, sprite};
 use crate::role;
 use crate::words;
@@ -119,7 +119,7 @@ pub fn row(r: &Row, you: &You) -> Html {
                 @else if r.flagged { (icon(Icon::Warn, Size::Row)) } @else { (icon(kind_icon(r.kind), Size::Row)) }
             }
             span.tx {
-                span.t { (r.title) }
+                @if let Some(h) = &r.href { a.t href=(h) { (r.title) } } @else { span.t { (r.title) } }
                 (meta_line(r))
                 @if let Some(b) = &r.body { span.w { (b) } }
             }
@@ -231,8 +231,50 @@ pub fn notice(n: &Notice) -> Html {
     }
 }
 
+/// 기기 승인 칸. 승인받을 화면에는 숫자와 「승인 확인」, 사람 기기에는 숫자 넣는 칸.
+pub fn seat_box(b: &SeatBox) -> Html {
+    html! {
+        div.seat data-role=(role::SEAT) data-state=(match b {
+            SeatBox::Start => "start",
+            SeatBox::Waiting { approved: true, .. } => "approved",
+            SeatBox::Waiting { .. } => "waiting",
+            SeatBox::Approve { .. } => "approve",
+            SeatBox::Off { .. } => "off",
+        }) {
+            @match b {
+                SeatBox::Start => {
+                    p { (words::SEAT_START) }
+                    form method="post" action=(crate::seat::PATH) {
+                        button.b.p type="submit" { (icon(Icon::Open, Size::Row)) span { (words::SEAT_ASK) } }
+                    }
+                }
+                SeatBox::Waiting { code, approved, again } => {
+                    p { (if *approved { words::SEAT_APPROVED } else { words::SEAT_WAITING }) }
+                    p.code-big aria-label=(words::SEAT_CODE_LABEL) { (words::seat_code(code)) }
+                    @if *again && !*approved { p.hint.warn { (words::SEAT_AGAIN) } }
+                    form method="post" action="/pair/finish" {
+                        button.b.p type="submit" { (icon(Icon::Accept, Size::Row)) span { (words::SEAT_FINISH) } }
+                    }
+                }
+                SeatBox::Approve { .. } => {
+                    p { (words::SEAT_APPROVE_NOTE) }
+                    form.bar method="post" action="/pair/approve" {
+                        label.in {
+                            input type="text" name="code" inputmode="numeric" autocomplete="off" maxlength="7" pattern="[0-9 ]{6,7}" required
+                                aria-label=(words::SEAT_CODE_LABEL) placeholder="000 000";
+                        }
+                        button.b.p type="submit" { (icon(Icon::Accept, Size::Row)) span { (words::SEAT_APPROVE) } }
+                    }
+                }
+                SeatBox::Off { why } => { p { (words::reason(why)) } p.code { (why) } }
+            }
+        }
+    }
+}
+
 pub fn block(b: &Block, you: &You) -> Html {
     match b {
+        Block::Seat(s) => seat_box(s),
         Block::Notice(n) => notice(n),
         Block::NowBar(n) => nowbar(n),
         Block::Score(s) => score(s),
@@ -248,8 +290,10 @@ pub fn say(line: &Line) -> Html {
     html! {
         @match line {
             Line::Empty => {}
-            Line::Find(_) => { (chip(Some(Icon::Search), words::CAP_FIND.to_owned())) span.hint { (words::CAP_NOT_YET) } }
-            Line::Delegate(_) => { (chip(Some(Icon::Delegate), words::CAP_DELEGATE.to_owned())) span.hint { (words::CAP_NOT_YET) } }
+            Line::Find(q) => {
+                (chip(Some(Icon::Search), words::CAP_FIND.to_owned()))
+                @if !q.is_empty() { span.hint { (words::CAP_HINT_FIND) } }
+            }
             Line::Write(p) => {
                 @let (ic, kind) = match p.kind {
                     capture::Kind::Task => (Icon::Task, words::KIND_TASK),
@@ -257,19 +301,30 @@ pub fn say(line: &Line) -> Html {
                     capture::Kind::Memory => (Icon::Memory, words::KIND_MEMORY),
                     capture::Kind::Meal => (Icon::Note, words::KIND_MEAL),
                 };
-                (chip(Some(ic), kind.to_owned()))
-                @if p.kind.ready() {
-                    @let day = match p.day {
-                        None => words::CAP_NO_DAY.to_owned(),
-                        Some(0) => words::TODAY.to_owned(),
-                        Some(1) => words::TOMORROW.to_owned(),
-                        Some(_) => words::DAY_AFTER.to_owned(),
-                    };
-                    (chip(Some(Icon::Event), day))
-                    @for t in &p.tags { (chip(None, format!("#{t}"))) }
-                    @if !p.title.is_empty() { span.hint { (words::CAP_HINT) } }
-                } @else {
+                @if let Some(to) = &p.to {
+                    (chip(Some(Icon::Delegate), format!("{} @{to}", words::CAP_DELEGATE)))
                     span.hint { (words::CAP_NOT_YET) }
+                } @else {
+                    (chip(Some(ic), kind.to_owned()))
+                    @if let Some(sub) = p.sub { (chip(None, sub.to_owned())) }
+                    @if p.kind != capture::Kind::Memory {
+                        @let day = match p.day {
+                            None => words::CAP_NO_DAY,
+                            Some(-1) => words::YESTERDAY,
+                            Some(0) => words::TODAY,
+                            Some(1) => words::TOMORROW,
+                            Some(_) => words::DAY_AFTER,
+                        };
+                        // 식단은 날짜가 없으면 오늘이다
+                        (chip(Some(Icon::Event), if p.kind == capture::Kind::Meal && p.day.is_none() { words::TODAY } else { day }.to_owned()))
+                    }
+                    @if let (capture::Kind::Event, Some((h, m))) = (p.kind, p.at) { (chip(None, format!("{h:02}:{m:02}"))) }
+                    @for t in &p.tags { (chip(None, format!("#{t}"))) }
+                    @match p.problem() {
+                        None => span.hint { (words::CAP_HINT) },
+                        Some("empty_text") => {},
+                        Some(why) => span.hint.warn { (words::reason(why)) },
+                    }
                 }
             }
         }
@@ -277,7 +332,7 @@ pub fn say(line: &Line) -> Html {
 }
 
 /// 입력 칸. 쓸 수 없는 사람에게는 같은 자리에 「보기만」 띠를 둔다. 폴링이 다시 그리지 않게 `main` 밖에 둔다.
-pub fn capture_bar(d: &Doc) -> Html {
+pub fn capture_bar(d: &Doc, seats: bool) -> Html {
     let write = find("write");
     html! {
         @if let (Some(key), true) = (&d.capture_key, d.you.can_write() && d.you.can(write)) {
@@ -302,6 +357,10 @@ pub fn capture_bar(d: &Doc) -> Html {
                     span.sep aria-hidden="true" { " | " }
                     span { (if code == "local_read_only" { words::LOCAL_READ_ONLY } else { words::DEVICE_READ_ONLY }) }
                     @if let Some(n) = d.you.note { " " span.code { "(" (n) ")" } }
+                }
+                // 맥미니 같은 보기만 기기는 사람 기기에서 승인받는다(승인이 켜져 있고 승인 화면이 아닐 때)
+                @if seats && d.path != Some(crate::seat::PATH) {
+                    a.b href=(crate::seat::PATH) { (icon(Icon::Accept, Size::Row)) span { (words::SEAT_LINK) } }
                 }
             }
         }
@@ -346,6 +405,11 @@ pub fn tabs(current: Option<Tab>) -> Html {
 }
 
 /// 페이지 껍데기. 머리, 아이콘 묶음, 위 막대, 본문, 탭.
+/// 다시 읽는(폴링) 페이지에서 본문이 아니라 아래 칸(dock)에 두는 것. 치는 중에 다시 그려져 지워지지 않게.
+fn docked(d: &Doc, b: &Block) -> bool {
+    d.poll.is_some() && matches!(b, Block::Seat(SeatBox::Approve { .. }))
+}
+
 pub fn page(web: &Web, d: &Doc) -> Html {
     let poll = d.poll.zip(d.path);
     html! {
@@ -378,16 +442,18 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 }
                 @if let Some((secs, path)) = poll {
                     main id="main" data-role=(role::PAGE) data-path=(path) hx-get=(path) hx-trigger={ "every " (secs) "s" } hx-select="#main" hx-swap="outerMorph" {
-                        @for b in &d.blocks { (block(b, &d.you)) }
+                        @for b in d.blocks.iter().filter(|b| !docked(d, b)) { (block(b, &d.you)) }
                     }
                 } @else {
                     main id="main" data-role=(role::PAGE) data-path=[d.path] {
-                        @for b in &d.blocks { (block(b, &d.you)) }
+                        @for b in d.blocks.iter().filter(|b| !docked(d, b)) { (block(b, &d.you)) }
                     }
                 }
                 div.dock {
+                    // 숫자 넣는 칸은 다시 읽기(폴링)가 지우지 않게 본문 밖에 둔다
+                    @for b in d.blocks.iter().filter(|b| docked(d, b)) { (block(b, &d.you)) }
                     @if let Some(t) = &d.toast { (toast(t, &d.you)) }
-                    (capture_bar(d))
+                    (capture_bar(d, web.seats.on()))
                 }
             }
         }

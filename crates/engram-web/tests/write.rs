@@ -1,4 +1,4 @@
-//! 새 화면의 쓰기 시험: 적기, 끝내기, 그만두기, 되돌리기. 가짜 API 가 받은 부름(방법, 경로, 토큰, 본문)과 화면의 답을 본다.
+//! 새 화면의 쓰기 시험: 적기(할 일, 일정, 기억, 식단), 찾기로 보내기, 끝내기, 그만두기, 되돌리기. 가짜 API 가 받은 부름(방법, 경로, 토큰, 본문)과 화면의 답을 본다.
 //! 사람 쪽은 serve 문의 사람 기기(가짜 tailscale 의 phone)로, 봇은 토큰으로 보낸다.
 
 mod common;
@@ -20,6 +20,10 @@ fn sent(calls: &Calls, method: &str, path: &str) -> Vec<(Option<String>, Value)>
         .filter(|(m, p, _, _)| m == method && p.split('?').next() == Some(path))
         .map(|(_, _, a, b)| (a.clone(), b.clone()))
         .collect()
+}
+
+fn enc(s: &str) -> String {
+    engram_core::py::quote_plus(s)
 }
 
 fn location(r: &Resp) -> &str {
@@ -55,23 +59,22 @@ fn capture_line_becomes_one_task() {
     let html = request(s.served, "GET", "/now?did=added&item=900", None, &served_headers()).text();
     assert!(html.contains("data-role=\"toast\" data-code=\"added\""), "{html}");
 
-    // 이 판에서 적지 않는 것은 넣지 않고 까닭을 알린다
+    // 적지 않는 것은 넣지 않고 까닭을 알린다
     for (text, why) in [
-        ("%EC%9D%BC%EC%A0%95+%EB%82%B4%EC%9D%BC+%ED%9A%8C%EC%9D%98", "kind_not_built"),
-        ("%3F%EC%97%AC%ED%96%89", "find_not_built"),
-        ("%40%EC%A0%95%EB%A6%AC+%ED%95%B4+%EC%A4%98", "delegate_not_built"),
-        ("+++", "empty_text"),
-        ("%EB%82%B4%EC%9D%BC+%23%EC%A7%91", "empty_text"),
+        ("@claude-code 빌드 고치기", "delegate_not_built"),
+        ("식단 김밥", "meal_needs_slot"),
+        ("   ", "empty_text"),
+        ("내일 #집", "empty_text"),
     ] {
-        let r = post(s.served, "/items", &format!("text={text}&key=zzzzzzzz"), &form);
+        let r = post(s.served, "/items", &format!("text={}&key=zzzzzzzz", enc(text)), &form);
         assert_eq!(location(&r), format!("/now?say={why}"), "{text}");
     }
     let r = post(s.served, "/items", &format!("text={}&key=zzzzzzzz", "a".repeat(301)), &form);
     assert_eq!(location(&r), "/now?say=too_long");
     let r = post(s.served, "/items", "text=x&key=no", &form);
     assert_eq!(location(&r), "/now?say=bad_form");
-    let html = request(s.served, "GET", "/now?say=kind_not_built", None, &served_headers()).text();
-    assert!(html.contains("data-role=\"toast\" data-code=\"kind_not_built\" role=\"alert\""));
+    let html = request(s.served, "GET", "/now?say=meal_needs_slot", None, &served_headers()).text();
+    assert!(html.contains("data-role=\"toast\" data-code=\"meal_needs_slot\" role=\"alert\""));
     // 모르는 코드는 보이지 않는다(주소의 글을 그대로 보이지 않는다)
     let html = request(s.served, "GET", "/now?say=%3Cb%3E&did=x", None, &served_headers()).text();
     assert!(!html.contains("data-role=\"toast\""));
@@ -88,8 +91,9 @@ fn capture_line_becomes_one_task() {
     assert_eq!(body["said_by"], "bot");
     assert!(body.get("actor").is_none());
     assert!(body["source_key"].as_str().unwrap().starts_with("web:") && body["source_key"].as_str().unwrap().len() == 36);
-    let r = post(s.local, "/items", r#"{"text": "일정 내일 회의"}"#, &[("Authorization", &bot), ("Accept", "application/json")]);
-    assert_eq!((r.status, r.json()["error"].as_str()), (501, Some("kind_not_built")));
+    // 맡기기는 적기 길로 하지 않는다(사람만 하는 따로 된 동작)
+    let r = post(s.local, "/items", r#"{"text": "@helper 정리"}"#, &[("Authorization", &bot), ("Accept", "application/json")]);
+    assert_eq!((r.status, r.json()["error"].as_str()), (501, Some("delegate_not_built")));
     let r = post(s.local, "/items", "[1]", &[("Authorization", &bot), ("Accept", "application/json")]);
     assert_eq!((r.status, r.json()["error"].as_str()), (400, Some("bad_form")));
 }
@@ -180,6 +184,97 @@ fn say_shows_the_parsed_line() {
     assert_eq!(html.matches("data-role=\"chip\"").count(), 3, "{html}");
     assert!(html.contains("내일") && html.contains("#집"));
     let v = request(s.local, "GET", "/say.json?text=%EC%9D%BC%EC%A0%95+%EB%82%B4%EC%9D%BC+%ED%9A%8C%EC%9D%98", None, &[]).json();
-    assert_eq!((v["kind"].as_str(), v["ready"].as_bool(), v["day_offset"].as_i64()), (Some("event"), Some(false), Some(1)));
+    assert_eq!((v["kind"].as_str(), v["ready"].as_bool(), v["day_offset"].as_i64()), (Some("event"), Some(true), Some(1)));
+    // 끼니 없는 식단은 적을 수 없다고 미리 알린다
+    let v = request(s.local, "GET", &format!("/say.json?text={}", enc("식단 김밥")), None, &[]).json();
+    assert_eq!((v["kind"].as_str(), v["ready"].as_bool(), v["problem"].as_str()), (Some("meal"), Some(false), Some("meal_needs_slot")));
+    let html = request(s.local, "GET", &format!("/say?text={}", enc("기억 선호 짧게")), None, &[]).text();
+    assert!(html.contains("기억") && html.contains("선호") && html.contains("Enter로 넣기"), "{html}");
     assert_eq!(request(s.local, "GET", "/say", None, &[]).text(), "");
+}
+
+#[test]
+fn event_memory_and_meal_lines() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let form = served_form();
+    let owner = format!("Bearer {OWNER_TOKEN}");
+
+    // 일정: 날짜와 시작 시각 칸, 시각 낱말은 제목에서 뺀다
+    let r = post(s.served, "/items", &format!("text={}&key=event001", enc("일정 내일 오후 2시 30분 치과 #몸")), &form);
+    assert_eq!(location(&r), "/now?did=added_event&item=900");
+    let (auth, body) = sent(&calls, "POST", "/capture").pop().unwrap();
+    assert_eq!(auth.as_deref(), Some(owner.as_str()));
+    assert_eq!(body["items"], json!([{"kind": "event", "title": "치과", "day": "2026-12-29", "starts_at": "14:30", "tags": ["몸"]}]));
+    // 날짜 없는 일정은 오늘
+    post(s.served, "/items", &format!("text={}&key=event002", enc("일정 독서 모임")), &form);
+    assert_eq!(sent(&calls, "POST", "/capture").pop().unwrap().1["items"][0]["day"], "2026-12-28");
+
+    // 기억: POST /remember, 종류 낱말이 없으면 사실, 사람은 출처 사용자가 말함
+    let r = post(s.served, "/items", &format!("text={}&key=memory01", enc("기억 선호 보고는 짧게 #팀")), &form);
+    assert_eq!(location(&r), "/now?did=remembered&item=902");
+    let (auth, body) = sent(&calls, "POST", "/remember").pop().unwrap();
+    assert_eq!(auth.as_deref(), Some(owner.as_str()));
+    assert_eq!(
+        body,
+        json!({"source_key": "web:memory01", "kind": "선호", "title": "보고는 짧게 #팀", "source": "사용자가 말함", "actor": "user"})
+    );
+    post(s.served, "/items", &format!("text={}&key=memory02", enc("기억 회의는 화요일")), &form);
+    assert_eq!(sent(&calls, "POST", "/remember").pop().unwrap().1["kind"], "사실");
+    assert!(sent(&calls, "POST", "/capture").len() == 2, "기억은 접수가 아니라 기억 길로");
+
+    // 식단: 날마다 노트 하나의 끼니 칸. 이미 있으면 뒤에 잇고, 같은 것이면 넣지 않는다
+    let r = post(s.served, "/items", &format!("text={}&key=meal0001", enc("식단 점심 비빔밥")), &form);
+    assert_eq!(location(&r), "/now?did=ate&item=904");
+    let (_, body) = sent(&calls, "POST", "/daily").pop().unwrap();
+    assert_eq!((body["type"].as_str(), body["day"].as_str()), (Some("식단"), Some("2026-12-28")));
+    assert_eq!(body["set"], json!({"점심": "비빔밥"}));
+    post(s.served, "/items", &format!("text={}&key=meal0002", enc("식단 점심 된장국")), &form);
+    assert_eq!(sent(&calls, "POST", "/daily").pop().unwrap().1["set"], json!({"점심": "비빔밥, 된장국"}));
+    let r = post(s.served, "/items", &format!("text={}&key=meal0003", enc("식단 점심 된장국")), &form);
+    assert_eq!(location(&r), "/now?say=meal_same");
+    // 어제 저녁은 어제 노트에
+    post(s.served, "/items", &format!("text={}&key=meal0004", enc("식단 어제 저녁 라면")), &form);
+    assert_eq!(sent(&calls, "POST", "/daily").pop().unwrap().1["day"], "2026-12-27");
+    // 틀에 없는 끼니는 API 가 거절하고 까닭을 알린다
+    let r = post(s.served, "/items", &format!("text={}&key=meal0005", enc("식단 간식 귤")), &form);
+    assert_eq!(location(&r), "/now?say=meal_slot_unknown");
+    assert_eq!(sent(&calls, "POST", "/daily").len(), 4, "같은 것은 API 를 부르지 않는다");
+    // 알림 글: 식단은 제목(날짜)을 넣지 않는다
+    let html = request(s.served, "GET", "/now?did=ate&item=904", None, &served_headers()).text();
+    assert!(html.contains("식단 적었습니다."), "{html}");
+
+    // 봇의 기억은 봇 토큰 그대로, 출처 봇이 짐작함, 이름표는 토큰이 정한다
+    let bot = format!("Bearer {BOT_TOKEN}");
+    let r = post(s.local, "/items", r#"{"text": "기억 절차 배포 전 검사"}"#, &[("Authorization", &bot), ("Accept", "application/json")]);
+    assert_eq!((r.status, r.json()["did"].as_str()), (200, Some("remembered")), "{}", r.text());
+    let (auth, body) = sent(&calls, "POST", "/remember").pop().unwrap();
+    assert_eq!(auth.as_deref(), Some(bot.as_str()));
+    assert_eq!((body["kind"].as_str(), body["source"].as_str(), body.get("actor")), (Some("절차"), Some("봇이 짐작함"), None));
+}
+
+#[test]
+fn find_line_goes_to_the_find_page() {
+    let (api, _, _) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let form = served_form();
+    let r = post(s.served, "/items", &format!("text={}&key=find0001", enc("?여행")), &form);
+    assert_eq!(location(&r), "/find?q=%EC%97%AC%ED%96%89");
+    let r = request(s.served, "GET", "/find.json?q=%EC%97%AC%ED%96%89", None, &served_headers());
+    assert_eq!(r.status, 200, "{}", r.text());
+    let v = r.json();
+    let rows: Vec<&Value> = v["blocks"][0]["groups"][0]["rows"].as_array().unwrap().iter().collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0]["title"].as_str(), rows[0]["href"].as_str()), (Some("여행 준비물"), Some("https://old.example:8769/item/701")));
+    assert_eq!(rows[0]["meta"], json!(["생활 > 여행"]), "키보드에 없는 꺾쇠는 > 로");
+    assert_eq!((rows[1]["kind"].as_str(), rows[1]["who"]["actor"].as_str()), (Some("task"), Some(BOT_ACTOR)));
+    // 찾은 것이 없을 때, 찾을 글이 없을 때
+    let v = request(s.served, "GET", "/find.json?q=zz", None, &served_headers()).json();
+    assert_eq!((v["blocks"][0]["section"].as_str(), v["blocks"][0]["empty"].as_str()), (Some("found"), Some("찾은 것이 없습니다")));
+    let html = request(s.served, "GET", "/find", None, &served_headers()).text();
+    assert!(html.contains("data-role=\"capture\""), "찾기 화면에도 입력 칸");
+    // 봇도 JSON 으로 받는다
+    let bot = format!("Bearer {BOT_TOKEN}");
+    let r = post(s.local, "/items", r#"{"text": "?여행"}"#, &[("Authorization", &bot), ("Accept", "application/json")]);
+    assert_eq!((r.status, r.json()["goto"].as_str()), (200, Some("/find?q=%EC%97%AC%ED%96%89")));
 }
