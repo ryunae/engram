@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""노션 ↔ 엔그램 동기화. 지금은 1단계(노션 → 엔그램)만 한다. 파이썬 표준 라이브러리만 쓴다.
+"""노션 ↔ 엔그램 동기화. 파이썬 표준 라이브러리만 쓴다.
 
-  notion_sync.py pull --dry-run   노션과 엔그램을 읽기만 하고, 넣고 고칠 개수를 보여 준다
-  notion_sync.py pull             노션에서 새로 쓰거나 고친 할 일·노트를 엔그램에 넣는다
+  notion_sync.py pull [--dry-run]              노션에서 새로 쓰거나 고친 할 일·노트를 엔그램에 넣는다. 노션에는 쓰지 않는다
+  notion_sync.py sync [--only-new] [--dry-run] pull 을 하고, 엔그램에서 고친 칸과 새 글을 노션에 보낸다(--only-new 면 새 글만)
+  --dry-run 은 양쪽을 읽기만 하고 개수를 보여 준다.
 
-노션에는 아무것도 쓰지 않는다. 엔그램에는 API 로만 쓰고, DB 는 읽기 전용으로 읽는다.
+엔그램에는 API 로만 쓰고, DB 는 읽기 전용으로 읽는다.
 같은 글인지는 옮길 때의 짝 기록(notion-map.json), 이 도구의 상태 파일, 엔그램 원문의 source_key(notion:<페이지 id>)로 안다.
-source_key 가 엔그램에 남으니 상태 파일을 잃어도 같은 페이지를 두 번 넣지 않는다.
+노션에서 온 글은 source_key 가 엔그램에 남으니 상태 파일을 잃어도 두 번 넣지 않는다. 엔그램에서 보낸 글의 짝은 상태 파일에만 있다.
 
 칸마다 지난번에 맞춘 두 값(노션, 엔그램)을 상태 파일에 적어 두고, 그 뒤 어느 쪽이 바뀌었는지 견준다.
-  노션만 바뀜 → 엔그램에 쓴다. 엔그램만 바뀜 → 그대로 두고 「보낼 것」으로 센다(노션에 보내는 것은 다음 단계).
+  노션만 바뀜 → 엔그램에 쓴다. 엔그램만 바뀜 → sync 는 노션에 쓰고, pull 은 「보낼 것」으로 센다.
   둘 다 다르게 바뀜 → 아무것도 쓰지 않고 보류로 적는다. 두 값이 같아지면 풀린다.
   처음 견주는 글은 노션 값을 따른다. 노션이 비었으면 엔그램 값을 지우지 않는다.
+  본문은 바뀐 블록만 갈아 끼운다. 그림·파일·하위 페이지처럼 엔그램이 담지 못하는 블록을 지워야 하면 쓰지 않고 알린다.
   옮길 때 이미 노션에 있던 글(own 이 false)은 처음에 본문이 달라도 덮지 않고 알리기만 한다.
 지운 것은 옮기지 않는다. 엔그램 휴지통에 있는 글은 건너뛴다. 노트의 영역은 더하기만 한다.
 글이 걸린 노션 프로젝트가 엔그램에 없으면(짝도 같은 이름도 없으면) 프로젝트를 새로 만든다. 영역은 만들지 않는다.
@@ -24,6 +26,7 @@ source_key 가 엔그램에 남으니 상태 파일을 잃어도 같은 페이�
 import argparse
 import collections
 import datetime as dt
+import difflib
 import fcntl
 import json
 import os
@@ -52,6 +55,7 @@ def pid(s):
 
 # ───────── 노션 블록 → 마크다운(notion_migrate.md_blocks 의 반대) ─────────
 
+KEPT = {"image", "video", "file", "pdf", "audio", "bookmark", "embed", "link_preview", "equation", *("child_page", "child_database", "unsupported")}
 CLOSED = {"child_page", "child_database", "unsupported"}  # 안을 읽지 않는 블록
 FLAT = {"column_list", "column", "synced_block", "tab"}  # 자식만 펼쳐 적는 블록
 SILENT = {"table_of_contents", "breadcrumb"}
@@ -66,6 +70,13 @@ def fetch(api, block_id):
         if b.get("has_children") and b["type"] not in CLOSED:
             b[b["type"]]["children"] = fetch(api, b["id"])
     return out
+
+
+def lossy(b):
+    """엔그램 본문이 그대로 담지 못하는 블록인가(안에 든 것까지)."""
+    d = b.get(b["type"]) or {}
+    return (b["type"] in KEPT | FLAT | {"toggle"} or "rich_text" not in d and b["type"] not in ("divider", "table", "table_row", *SILENT)
+            or any(map(lossy, d.get("children") or [])))
 
 
 def wrap(s, mark):
@@ -174,9 +185,20 @@ def blocks_md(blocks, name=lambda p: None, page_url=""):
 
 # ───────── 견줄 값 ─────────
 
+def bare(blocks):
+    """견줄 글. [[이름]] 은 노션에서 멘션이 되기도, 글자로 남기도 해서 양쪽에서 뺀다. 끝낸 체크 상자는 표시한다."""
+    out = []
+    for b in blocks:
+        d = b.get(b["type"]) or {}
+        out.append("☑" if b["type"] == "to_do" and d.get("checked") else "")
+        out.append(nm.plain([{"type": b["type"], b["type"]: {k: v for k, v in d.items() if k != "children"}}]))
+        out.append(bare(d.get("children") or []))
+    return unicodedata.normalize("NFC", re.sub(r"\[\[[^\]]*\]\]", "", "".join(out)))
+
+
 def words(blocks):
-    """본문을 견줄 값. [[이름]] 은 노션에서 멘션이 되기도, 글자로 남기도 해서 양쪽에서 뺀다. 빈 본문은 빈 글."""
-    s = unicodedata.normalize("NFC", re.sub(r"\[\[[^\]]*\]\]", "", nm.plain(blocks)))
+    """본문을 견줄 값. 빈 본문은 빈 글."""
+    s = bare(blocks)
     return nm.sha(s) if s else ""
 
 
@@ -258,7 +280,7 @@ SQL = {
     "items": """select coalesce(jsonb_agg(jsonb_build_object(
         'id', s.id, 'kind', s.kind, 'type', i.type, 'subkind', i.subkind, 'title', s.title, 'body', s.body, 'status', s.status,
         'day', s.day, 'starts_at', s.starts_at, 'ends_at', s.ends_at, 'end_day', s.end_day, 'tz', s.tz,
-        'project_id', s.project_id, 'version', i.version) order by s.id), '[]')
+        'project_id', s.project_id, 'version', i.version, 'by', s.created_by, 'at', s.received_at) order by s.id), '[]')
       from core.state_at('infinity') s join core.items i using (id) where s.kind <> 'log'""",
     "areas": "select coalesce(jsonb_agg(jsonb_build_array(from_id, to_id)), '[]') from core.links where kind in ('area', 'parent')",
     "made": """select coalesce(jsonb_object_agg(substr(d.source_key, 8), i.id), '{}')
@@ -304,11 +326,12 @@ class Engram:
 
 # ───────── 노션 → 엔그램 ─────────
 
-class Pull:
-    """한 번 돌리기. eng 가 None 이면 세기만 하고 상태도 바꾸지 않는다."""
+class Sync:
+    """한 번 돌리기. eng 가 None 이면 세기만 하고 상태도 바꾸지 않는다. push 면 엔그램에서 고친 칸을 노션에 쓴다."""
 
-    def __init__(self, api, eng, m, state, data, owners, since, projects=None):
-        self.api, self.eng, self.state, self.data, self.since = api, eng, state, data, since
+    def __init__(self, api, eng, m, state, data, owners, since, projects=None, push=False):
+        self.api, self.eng, self.state, self.data, self.since, self.push, self.m = api, eng, state, data, since, push, m
+        state.setdefault("seeds", {})
         self.tz = data["tz"]
         self.items = {it["id"]: it for it in data["items"]}
         self.item_of, self.page_of, self.own = {}, {}, {}  # 페이지 id → 엔그램 번호, 거꾸로, 옮기기가 만든 페이지인가
@@ -376,7 +399,8 @@ class Pull:
         self.page_of[num] = page_id
         return num
 
-    def one(self, db, page):
+    def one(self, db, page, quiet=False):
+        """quiet 는 노션은 그대로이고 엔그램만 바뀐 글이다."""
         p = pid(page["id"])
         num = self.item_of.get(p)
         if num is None and page["created_time"] < self.since:
@@ -388,7 +412,7 @@ class Pull:
         if it is None:
             num = self.create(db, page, blocks)
         else:
-            self.update(it, p, page, blocks)
+            self.update(it, p, page, blocks, quiet)
         if db == "notes":
             self.add_areas(num, page)
 
@@ -437,20 +461,24 @@ class Pull:
         self.item_of[p], self.page_of[num] = num, p
         self.items[num] = {"id": num, "title": title, "project_id": it.get("project_id"), "status": "active"}
         self.titles[self.norm(title)] += 1
-        self.state["pages"][p] = {"id": num, "base": {f: [n[f], e[f]] for f in n}}
+        self.state["pages"][p] = {"id": num, "v": out["items"][0].get("version"), "base": {f: [n[f], e[f]] for f in n}}
         return num
 
-    def update(self, it, p, page, blocks):
-        st = self.state["pages"].get(p) or {"id": it["id"], "base": {}}
+    def update(self, it, p, page, blocks, quiet=False):
+        st = self.state["pages"].get(p) or {"base": {}}
         n, e = from_notion(page, it["kind"], blocks, self.tz), from_engram(it, self.page_of, self.tz)
-        base, holds, changes, first = dict(st["base"]), {}, {}, not st["base"]
+        base, holds, changes, send, first = dict(st["base"]), {}, {}, [], not st["base"]
+        seed = self.state["seeds"].get(p, {}).get("e", {}) if first else {}
         for f in n:
-            what = decide(base.get(f), n[f], e[f])
+            was = base.get(f)
+            if first and f in seed and (quiet or e[f] != seed[f]):  # 처음 견주지만 엔그램의 옛 값은 안다
+                was = [n[f] if quiet else seed[f], seed[f]]
+            what = decide(was, n[f], e[f])
             if what == "both":
                 holds[f] = {"notion": n[f], "engram": e[f]}
                 self.note("보류(같은 칸을 양쪽에서 고침)", page, f)
-            elif what == "engram" and f in base:
-                self.note("노션에 보낼 것(다음 단계)", page, f)
+            elif what == "engram" and was:
+                send.append(f)
             elif what == "notion" and f == "title" and not n[f]:
                 pass
             elif what == "notion" and f == "body" and first and not self.own.get(p, True):
@@ -465,14 +493,159 @@ class Pull:
                 base[f] = [n[f], e[f]]
         if changes:
             self.note("고칠 글", page, ", ".join(sorted(changes)))
-        else:
+        if send:
+            self.note("노션에 보낼 고친 글", page, ", ".join(send))
+        if not changes and not send:
             self.count["그대로"] += 1
         if not self.eng:
             return
+        version = it["version"]
         if changes:
-            self.eng.call("PUT", "/item", {"id": it["id"], "expected_version": it["version"], "changes": changes,
-                                           "said_by": "bot", "whole_body": True})
-        self.state["pages"][p] = {"id": it["id"], "base": base, **({"holds": holds} if holds else {})}
+            out = self.eng.call("PUT", "/item", {"id": it["id"], "expected_version": version, "changes": changes,
+                                                 "said_by": "bot", "whole_body": True})
+            version = (out.get("item") or {}).get("version")
+        left = dict.fromkeys(send)
+        if self.push:
+            for f in send:
+                got = self.send(f, it, page, blocks)
+                if got is not None:
+                    base[f] = [got[0], e[f]]
+                    del left[f]
+        for f in left:  # 아직 못 보낸 칸: 지난번 두 값을 남겨 다음에 다시 견준다
+            base.setdefault(f, [n[f] if quiet else seed.get(f), seed.get(f)])
+        # 못 보낸 칸이 있으면 v 를 비워 둔다. 그러면 노션이 그대로여도 다음에 다시 본다
+        self.state["pages"][p] = {"id": it["id"], "v": None if left else version, "base": base, **({"holds": holds} if holds else {})}
+        self.state["seeds"].pop(p, None)
+
+    # ── 엔그램 → 노션
+
+    def resolve(self, ref):
+        """본문의 [[이름]] 이 가리키는 노션 페이지 id."""
+        if re.fullmatch(r"#\d{1,18}", ref):
+            return self.page_of.get(int(ref[1:]))
+        found = [i for i, it in self.items.items() if self.norm(it["title"]) == self.norm(ref.split("#")[0])]
+        return self.page_of.get(found[0]) if len(found) == 1 else None
+
+    def send(self, f, it, page, blocks):
+        """엔그램에서 고친 칸 하나를 노션에 쓴다. 돌려주는 것: [그 뒤 노션 값]. 쓰지 못하면 None."""
+        if f == "body":
+            return self.send_body(it, page, blocks)
+        e = from_engram(it, self.page_of, self.tz)[f]
+        if f == "project" and e is None and it["project_id"]:
+            return self.note("노션에 짝이 없는 프로젝트(못 보냄)", page)
+        if f == "title":
+            props = {"이름": {"title": nm.text(e)}}
+        elif f == "status":
+            props = {"완료": {"checkbox": e == "done"}}
+            if e == "blocked" or picked(page, "진행 상태") == "보류" or e == "done":
+                props["진행 상태"] = {"select": {"name": "보류"} if e == "blocked" else None}
+        elif f == "day":
+            props = {"날짜": {"date": {"start": e} if e else None}}
+        elif f == "when":
+            props = {"날짜": {"date": nm.event_date(it, self.tz)}}
+        else:
+            props = {"프로젝트": {"relation": [{"id": e}] if e else []}}
+        self.api.call("PATCH", f"/v1/pages/{page['id']}", {"properties": props})
+        return [e]
+
+    def send_body(self, it, page, blocks):
+        """본문에서 달라진 블록만 갈아 끼운다. 새 블록을 먼저 넣고 옛 블록을 지워, 중간에 멈춰도 글이 사라지지 않는다."""
+        new = nm.md_blocks(nm.drop_title(it["body"], it["title"]), self.resolve)
+        same = lambda b: f"{b['type']} {bare([b])}"
+        was, owner = [], []  # 지금 노션 본문을 가져올 때와 같은 모양으로 바꾼 줄들과, 그 줄이 나온 노션 블록
+        for b in blocks:
+            for c in nm.md_blocks(block_md(b, self.name, page["url"]), self.resolve):
+                was.append(same(c))
+                owner.append(b)
+        steps = [x for x in difflib.SequenceMatcher(None, was, [same(b) for b in new], autojunk=False).get_opcodes() if x[0] != "equal"]
+        cut = {k for _, i, j, _, _ in steps for k in range(i, j)}
+        gone = {owner[k]["id"]: owner[k] for k in sorted(cut)}
+        # 한 블록에서 나온 줄들 사이에 넣거나 그 일부만 지울 수는 없다
+        split = any(0 < i < len(owner) and i == j and owner[i - 1] is owner[i] for _, i, j, _, _ in steps)
+        if split or any(map(lossy, gone.values())) or any(b["id"] in gone and k not in cut for k, b in enumerate(owner)):
+            return self.note("노션에만 있는 모양이 걸린 본문(못 보냄)", page)
+        for _, i, _, k, to in steps:
+            at = {"type": "after_block", "after_block": {"id": owner[i - 1]["id"]}} if i else {"type": "start"}
+            for part in nm.batches(new[k:to]):
+                made = self.api.call("PATCH", f"/v1/blocks/{page['id']}/children", {"children": part, "position": at})["results"]
+                at = {"type": "after_block", "after_block": {"id": made[-1]["id"]}}
+        for block_id in gone:
+            self.api.call("DELETE", f"/v1/blocks/{block_id}")
+        return [words(fetch(self.api, page["id"]))]
+
+    def edited(self, skip):
+        """지난번 뒤로 엔그램에서 바뀐 글의 노션 페이지 id. 방금 노션에서 온 것(skip)은 이미 봤다."""
+        known = {**self.state["seeds"], **self.state["pages"]}
+        return [(("notes" if it["kind"] == "note" else "tasks"), p) for p, st in known.items()
+                if p not in skip and (it := self.items.get(st["id"])) and it.get("version") != st.get("v") and it["status"] != "cancelled"]
+
+    def seed(self):
+        """아직 견준 적 없는 짝의 엔그램 값을 적어 둔다. 나중에 엔그램에서 고치면 어느 칸이 바뀌었는지 이것으로 안다."""
+        for p, num in self.item_of.items():
+            it = self.items.get(num)
+            if it and it["kind"] in ("task", "event", "note") and "version" in it and p not in self.state["pages"] and p not in self.state["seeds"]:
+                self.state["seeds"][p] = {"id": num, "v": it["version"], "e": from_engram(it, self.page_of, self.tz)}
+
+    def fresh(self, actor, day_types):
+        """엔그램에서 새로 쓴, 노션에 짝이 없는 글."""
+        since = dt.datetime.fromisoformat(self.since)
+        return [it for it in self.data["items"] if it["kind"] in ("task", "event", "note") and it["id"] not in self.page_of
+                and it["status"] != "cancelled" and it["by"] != actor and it["type"] not in ("기억", *day_types)
+                and dt.datetime.fromisoformat(it["at"]) >= since]
+
+    def send_new(self, items, full, save):
+        """새 글을 옮기기 도구와 같은 모양으로 노션에 만든다. full 은 옮기기 도구가 읽는 자료(nm.read_db)."""
+        nm.STOPPED = set()  # 옮길 때 멈춰 두었던 프로젝트의 글도 이제는 보낸다
+        specs, target = nm.plan(full, self.since[:10])
+        specs = {sp["ids"][0]: sp for sp in specs}
+        where = {"note": "notes", "task": "tasks", "event": "tasks"}
+        pages = dict(self.m["pages"])
+        for num, p in self.page_of.items():
+            it = self.items.get(num) or {}
+            pages[f"{where.get(it.get('kind')) or ('areas' if it.get('subkind') == 'area' else 'projects')}:{num}"] = {"id": p}
+        m, going = {"dbs": self.m["dbs"], "pages": pages}, self.state.setdefault("sending", {})
+        tpl = nm.templates(self.api, m, {sp["db"] for sp in specs.values() if sp["ids"][0] in {it["id"] for it in items}} & set(PROPS)) if self.eng else {}
+        for it in items:
+            sp, num = specs.get(it["id"]), str(it["id"])
+            page = {"url": f"engram:{num}", "properties": {"이름": {"type": "title", "title": [{"plain_text": it["title"]}]}}}
+            if not sp or sp["db"] not in PROPS:
+                self.note("노션에 보내지 않는 글", page)
+                continue
+            self.note("노션에 보낼 새 글", page)
+            if not self.eng:
+                continue
+            try:
+                if "id" in going.get(num, {}):  # 지난번에 만들다 멈춘 페이지를 잇는다
+                    pages[sp["key"]] = going[num]
+                elif num in going and (found := self.half_made(sp["db"], it["title"], going[num]["at"])):
+                    pages[sp["key"]] = going[num] = {"id": found, "p": "", "b": "?", "t": "wait"}
+                else:
+                    going[num] = {"at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:00.000Z")}
+                    save()
+
+                def keep(num=num, key=sp["key"]):
+                    going[num] = pages[key]
+                    save()
+
+                for final in (False, True):
+                    nm.sync(sp, self.api, m, keep, target, final, tpl)
+                got = self.api.call("GET", f"/v1/pages/{pages[sp['key']]['id']}")
+                n, e, p = from_notion(got, it["kind"], fetch(self.api, got["id"]), self.tz), from_engram(it, self.page_of, self.tz), pid(got["id"])
+            except (OSError, Failed, SystemExit) as x:
+                self.note("실패(다음에 다시)", page, str(x))
+                continue
+            self.item_of[p], self.page_of[it["id"]] = it["id"], p
+            self.state["pages"][p] = {"id": it["id"], "v": it["version"], "base": {f: [n[f], e[f]] for f in n}}
+            del going[num]
+            save()
+
+    def half_made(self, db, title, at):
+        """만들라고 보냈는데 답을 못 받은 페이지가 노션에 생겼는지 제목과 만든 시각으로 찾는다."""
+        flt = {"and": [{"property": "이름", "title": {"equals": title}}, {"timestamp": "created_time", "created_time": {"on_or_after": at}}]}
+        found = [r["id"] for r in nm.rows(self.api, self.m["dbs"][db]["ds"], "이름", filter=flt) if pid(r["id"]) not in self.item_of]
+        if len(found) > 1:
+            raise Failed(f"노션에 같은 제목이 {len(found)}개라 어느 것이 이 글인지 몰라요")
+        return found[0] if found else None
 
     def change(self, f, n, page, it, blocks):
         """노션에서 바뀐 칸 하나를 엔그램의 바꿀 값으로. 넣을 수 없으면 None."""
@@ -505,12 +678,12 @@ class Pull:
                 if self.eng:
                     self.eng.call("POST", "/link", {"from": num, "to": to, "kind": "area", "props": {}})
 
-    def run(self, pages):
+    def run(self, pages, quiet=False):
         """[(db, 페이지)] 를 하나씩. 돌려주는 것: 다음에 다시 할 페이지 id 들."""
         again = []
         for db, page in pages:
             try:
-                self.one(db, page)
+                self.one(db, page, quiet)
             except Rejected as x:
                 self.note("엔그램이 받지 않음", page, str(x))
             except (OSError, Failed) as x:
@@ -524,10 +697,14 @@ class Failed(Exception):
 
 
 class Notion(nm.Notion):
-    """읽기만 하는 노션. 쓰는 요청은 보내지 않고 멈춘다."""
+    """write 가 아니면 읽기만 한다. 쓰는 요청은 보내지 않고 멈춘다."""
+
+    def __init__(self, token, write=False):
+        super().__init__(token=token)
+        self.write = write
 
     def call(self, method, path, body=None):
-        if not (method == "GET" or method == "POST" and path.split("?")[0].endswith("/query")):
+        if not (self.write or method == "GET" or method == "POST" and path.split("?")[0].endswith("/query")):
             raise RuntimeError(f"읽기만 해요: {method} {path}")
         try:
             return super().call(method, path, body)
@@ -572,10 +749,13 @@ def read_file(path):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("command", choices=["pull"])
+    ap.add_argument("command", choices=["pull", "sync"])
     ap.add_argument("--config", default=f"{nm.HOME}/config/notion.toml")
     ap.add_argument("--dry-run", action="store_true", help="읽기만 하고 개수를 보여 준다")
+    ap.add_argument("--only-new", action="store_true", help="sync 만: 엔그램에서 새로 쓴 글만 노션에 보내고, 고친 칸은 보내지 않는다")
     a = ap.parse_args(argv)
+    if a.only_new and a.command != "sync":
+        raise SystemExit("--only-new 는 sync 에만 써요")
     with open(a.config, "rb") as f:
         conf = tomllib.load(f)
     sync = conf.get("sync") or {}
@@ -600,16 +780,16 @@ def main(argv=None):
     tok = read_file(conf.get("token_file") or f"{nm.HOME}/config/notion-token")
     if not tok:
         raise SystemExit("노션 토큰 파일이 없어요")
-    api, state = Notion(token=tok), load_state(path)
+    push = a.command == "sync"
+    api, state = Notion(tok, write=push and not a.dry_run), load_state(path)
     started = dt.datetime.now(dt.timezone.utc)
     try:
         pages = changed(api, m, state["cursor"] or iso(first), state["retry"])
     except Failed as x:
         raise SystemExit(str(x))
-    if not pages:
-        print("바뀐 것이 없어요")
     actor = sync.get("actor") or "notion-sync"
-    data = read_engram(conf.get("db") or "knowledge", actor) if pages else {"tz": "UTC", "items": [], "areas": [], "made": {}}
+    db_name = conf.get("db") or "knowledge"
+    data = read_engram(db_name, actor)
     eng = None if a.dry_run else Engram(sync.get("url") or "http://127.0.0.1:8765", actor,
                                         read_file(sync.get("token_file") or f"{nm.HOME}/state/tokens/{actor}"))
     cache = {}
@@ -619,21 +799,38 @@ def main(argv=None):
             cache.update({pid(r["id"]): r for r in nm.rows(api, m["dbs"]["projects"]["ds"], "이름", "상태", nm.AREA)})
         return cache
 
-    pull = Pull(api, eng, m, state, data, conf.get("owners", {}), iso(first), projects)
+    run = Sync(api, eng, m, state, data, conf.get("owners", {}), iso(first), projects, push=push and not a.only_new)
+    save = (lambda: nm.save_map(path, state)) if eng else lambda: None
     again = []
     for one in pages:  # 하나 넣을 때마다 적어, 멈춰도 넣은 것까지는 남는다
-        again += pull.run([one])
-        if eng:
-            nm.save_map(path, state)
+        again += run.run([one])
+        save()
+    try:
+        for db, p in run.edited({pid(page["id"]) for _, page in pages}):
+            page = api.call("GET", f"/v1/pages/{p}")
+            if page.get("in_trash"):
+                run.count["노션에서 지운 글(건너뜀)"] += 1
+                continue
+            again += run.run([(db, page)], quiet=True)
+            save()
+        run.seed()
+        if push:
+            new = run.fresh(actor, conf.get("day_types", []))
+            if new:
+                full = {**nm.read_db(db_name), **{k: conf.get(k, d) for k, d in (("day_types", []), ("owners", {}), ("note_areas", {}), ("new_dbs", []))}}
+                run.send_new(new, full, save)
+    except Failed as x:  # 노션이 답하지 않는다. 여기까지는 적고 다음에 잇는다
+        run.count["멈춤(다음에 이어서)"] += 1
+        print(str(x), file=sys.stderr)
     if eng:
         state.update(cursor=iso(started - OVERLAP), retry=again)
-        nm.save_map(path, state)
-    if pages:
-        nm.save_map(os.path.join(os.path.dirname(path), "notion-sync-report.json"), {"at": iso(started), "dry_run": a.dry_run, "rows": pull.report})
+        save()
+    if run.report:
+        nm.save_map(os.path.join(os.path.dirname(path), "notion-sync-report.json"), {"at": iso(started), "dry_run": a.dry_run, "rows": run.report})
     print(f"노션에서 읽은 글 {len(pages)}" + (" (세기만 했어요. 아무것도 쓰지 않았어요)" if a.dry_run else ""))
-    for what, n in sorted(pull.count.items()):
+    for what, n in sorted(run.count.items()):
         print(f"{what} {n}")
-    return 1 if again else 0
+    return 1 if again or any(k.startswith(("멈춤", "실패")) for k in run.count) else 0
 
 
 if __name__ == "__main__":

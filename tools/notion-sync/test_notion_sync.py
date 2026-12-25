@@ -36,10 +36,22 @@ class Api:
     """노션 대신: 페이지 id → 블록들."""
 
     def __init__(self, blocks=None):
-        self.blocks = blocks or {}
+        self.blocks, self.sent, self.dry, self.reads = blocks or {}, [], None, True
 
     def call(self, method, path, body=None):
-        assert method == "GET", path
+        if method != "GET":
+            self.sent.append((method, path, body))
+            kids = (body or {}).get("children")
+            if kids:  # 넣은 블록을 자리에 맞게 둔다
+                have, at = self.blocks.setdefault(path.split("/")[3], []), body["position"] if "position" in body else {"type": "end"}
+                new = [{**b, "id": f"new{len(self.sent)}-{i}"} for i, b in enumerate(kids)]
+                where = 0 if at["type"] == "start" else len(have) if at["type"] == "end" else 1 + [b["id"] for b in have].index(at["after_block"]["id"])
+                have[where:where] = new
+                return {"results": new}
+            if method == "DELETE":
+                for have in self.blocks.values():
+                    have[:] = [b for b in have if b["id"] != path.split("/")[3]]
+            return {}
         return {"results": self.blocks.get(path.split("/")[3], []), "has_more": False}
 
 
@@ -55,10 +67,10 @@ class Eng:
         return {"items": [{"id": self.n}], "project": {"id": self.n}}
 
 
-def pull(items=(), pages=None, blocks=None, eng="new", state=None, areas=(), made=None, projects=None, fail=None):
+def pull(items=(), pages=None, blocks=None, eng="new", state=None, areas=(), made=None, projects=None, fail=None, push=False):
     state = state if state is not None else {"cursor": None, "pages": {}, "retry": []}
-    return ns.Pull(Api(blocks), Eng(fail) if eng == "new" else eng, {"dbs": {}, "pages": pages or {}}, state,
-                   {"tz": "Asia/Seoul", "items": list(items), "areas": list(areas), "made": made or {}}, {}, SINCE, projects)
+    return ns.Sync(Api(blocks), Eng(fail) if eng == "new" else eng, {"dbs": {}, "pages": pages or {}}, state,
+                   {"tz": "Asia/Seoul", "items": list(items), "areas": list(areas), "made": made or {}}, {}, SINCE, projects, push)
 
 
 class Markdown(unittest.TestCase):
@@ -202,7 +214,7 @@ class Update(unittest.TestCase):
         p = self.go(item(1, title="엔그램 제목"), page("n1", "글", 완료=("checkbox", True)), self.base())
         self.assertEqual(p.eng.calls[0][2]["changes"], {"status": "done"})
         self.assertEqual(p.state["pages"]["n1"]["base"]["title"], ["글", "글"])  # 다음 단계에서 노션으로 보낼 수 있게 남긴다
-        self.assertEqual(p.count["노션에 보낼 것(다음 단계)"], 1)
+        self.assertEqual(p.count["노션에 보낼 고친 글"], 1)
 
     def test_same_field_is_held_until_equal(self):
         p = self.go(item(1, title="엔그램 제목"), page("n1", "노션 제목"), self.base())
@@ -236,11 +248,116 @@ class Update(unittest.TestCase):
         self.assertEqual(self.again, [])
 
 
+class Push(unittest.TestCase):
+    """엔그램에서 고친 칸을 노션에 쓰기."""
+
+    go, base = Update.go, Update.base
+
+    def blk(self, id, s, kind="paragraph"):
+        return {"type": kind, "id": id, kind: {"rich_text": [rich(s)]}}
+
+    def test_done_and_title_go_out_and_notion_day_comes_in(self):
+        p = self.go(item(1, title="엔그램 제목", status="done"), page("n1", "글", 날짜=("date", {"start": "2026-12-30"}), **{"진행 상태": ("select", {"name": "보류"})}),
+                    self.base(status=["blocked", "blocked"]), push=True)
+        self.assertEqual(p.api.sent, [("PATCH", "/v1/pages/n1", {"properties": {"이름": {"title": nm.text("엔그램 제목")}}}),
+                                      ("PATCH", "/v1/pages/n1", {"properties": {"완료": {"checkbox": True}, "진행 상태": {"select": None}}})])
+        self.assertEqual(p.eng.calls[0][2]["changes"], {"day": "2026-12-30"})
+        self.assertEqual(p.state["pages"]["n1"]["base"]["status"], ["done", "done"])
+
+    def body(self, old, md):
+        blocks = {"n1": old}
+        first = ns.words(old)
+        it = item(1, "note", "글", "# 글\n\n" + md)
+        p = pull([it], {"notes:1": {"id": "n1"}}, blocks, push=True,
+                 state={"cursor": None, "retry": [], "pages": {"n1": {"id": 1, "base": {"title": ["글", "글"], "project": [None, None], "body": [first, first]}}}})
+        p.run([("notes", page("n1", "글"))])
+        return p, blocks["n1"]
+
+    def test_only_changed_blocks_are_replaced(self):
+        old = [self.blk("a", "하나"), self.blk("b", "둘"), {"type": "image", "id": "c", "image": {"type": "file", "file": {"url": "x"}, "caption": []}}, self.blk("d", "셋")]
+        p, now = self.body(old, "하나\n\n둘 고침\n\n[그림](https://app.notion.com/p/n1#c)\n\n셋\n\n넷")
+        self.assertEqual([b["id"] for b in now if not b["id"].startswith("new")], ["a", "c", "d"])
+        self.assertEqual(nm.plain(now), "하나둘고침셋넷")
+        self.assertEqual(p.state["pages"]["n1"]["base"]["body"][0], ns.words(now))
+
+    def test_image_is_never_deleted(self):
+        old = [self.blk("a", "하나"), {"type": "image", "id": "c", "image": {"type": "file", "file": {"url": "x"}, "caption": []}}]
+        p, now = self.body(old, "하나 고침")
+        self.assertEqual(p.api.sent, [])
+        self.assertEqual(p.count["노션에만 있는 모양이 걸린 본문(못 보냄)"], 1)
+        self.assertIsNone(p.state["pages"]["n1"]["v"])
+
+    def test_checked_box_is_a_change(self):
+        box = {"type": "to_do", "id": "a", "to_do": {"rich_text": [rich("하기")], "checked": False}}
+        _, now = self.body([box], "- [x] 하기")
+        self.assertEqual([b["to_do"]["checked"] for b in now], [True])
+
+    def test_edit_of_a_page_never_compared_uses_the_seed(self):
+        it = item(1, day="2026-12-01")
+        p = pull([it], {"tasks:1": {"id": "n1"}})
+        p.seed()
+        self.assertEqual(p.edited(set()), [])
+        p = pull([{**it, "status": "done", "version": 4}], {"tasks:1": {"id": "n1"}}, state=p.state, push=True)
+        self.assertEqual(p.edited(set()), [("tasks", "n1")])
+        p.run([("tasks", page("n1", "글"))], quiet=True)
+        self.assertEqual([c[2]["properties"] for c in p.api.sent], [{"완료": {"checkbox": True}, "진행 상태": {"select": None}}])  # 노션에 비운 날짜는 그대로
+        self.assertEqual(p.eng.calls, [])
+        self.assertEqual(p.edited(set()), [])
+
+
+class SendNew(unittest.TestCase):
+    def full(self, items):
+        base = {"tags": [], "by": "user", "at": "2026-12-25T10:00:00+09:00", "repeat": None, "assignee": None, "props": {}, "folder": None,
+                "status_at": None, "claim": None}
+        return {"tz": "Asia/Seoul", "items": [{**base, **it} for it in items], "links": [], "aliases": [], "labels": {}, "types": {}, "rules": None}
+
+    def test_new_task_is_made_once_and_remembered(self):
+        it = item(1, title="새 일", by="user", at="2026-12-25T10:00:00+09:00")
+        old = item(2, title="옛 일", by="user", at="2026-12-01T10:00:00+09:00")
+        mine = item(3, title="노션에서 온 일", by="notion-sync", at="2026-12-25T10:00:00+09:00")
+        p = pull([it, old, mine], push=True)
+        p.m["dbs"] = {db: {"id": db, "ds": f"ds-{db}"} for db in nm.DBS}
+        new = p.fresh("notion-sync", [])
+        self.assertEqual([x["id"] for x in new], [1])
+        real, made = p.api.call, []
+
+        def call(method, path, body=None):
+            if path == "/v1/pages":
+                made.append(body)
+                return {"id": "n-1"}
+            if path == "/v1/pages/n-1" and method == "GET":
+                return page("n-1", "새 일")
+            return {"templates": []} if path.endswith("/templates") else real(method, path, body)
+        p.api.call = call
+        p.send_new(new, self.full([it, old, mine]), lambda: None)
+        self.assertEqual((len(made), made[0]["properties"]["담당"]), (1, {"select": {"name": "나"}}))
+        self.assertEqual((p.state["pages"]["n1"]["id"], p.state["sending"], p.count["노션에 보낼 새 글"]), (1, {}, 1))
+        self.assertEqual(p.fresh("notion-sync", []), [])
+
+    def test_lost_answer_finds_the_page_instead_of_making_another(self):
+        it = item(1, title="새 일", by="user", at="2026-12-25T10:00:00+09:00")
+        p = pull([it], push=True, state={"cursor": None, "retry": [], "pages": {}, "sending": {"1": {"at": SINCE}}})
+        p.m["dbs"] = {db: {"id": db, "ds": f"ds-{db}"} for db in nm.DBS}
+        seen = []
+
+        def call(method, path, body=None):
+            seen.append((method, path.split("?")[0]))
+            if path.split("?")[0].endswith("/query"):
+                return {"results": [page("n-1", "새 일")], "has_more": False}
+            if path == "/v1/pages/n-1" and method == "GET":
+                return page("n-1", "새 일")
+            return {"templates": []} if path.endswith("/templates") else {"results": [], "has_more": False}
+        p.api.call = call
+        p.send_new([it], self.full([it]), lambda: None)
+        self.assertNotIn(("POST", "/v1/pages"), seen)
+        self.assertEqual(p.state["pages"]["n1"]["id"], 1)
+
+
 class ReadOnly(unittest.TestCase):
     def test_notion_writes_are_refused(self):
         for method, path in (("POST", "/v1/pages"), ("PATCH", "/v1/pages/x"), ("DELETE", "/v1/blocks/x")):
             with self.assertRaises(RuntimeError):
-                ns.Notion(token="t").call(method, path)
+                ns.Notion("t").call(method, path)
 
 
 if __name__ == "__main__":
