@@ -578,6 +578,16 @@ HTTPS 문으로 연 화면은 오프라인으로도 읽힌다(서비스 워커 `
 - 「봇마다 마지막으로 읽은 때」는 `GET /brief/reads`(`ops.brief_seen`, read 범위, 바깥 문에는 없음)다. 토큰으로 `GET /brief`를 부르면 이름표마다 하루 한 줄(`ops.brief_reads`: 횟수, 마지막 시각, 90일 보관)에 센다. 토큰 없는 부름과 바깥 문이 아닌 `outside=1`(이 화면의 복사 글)은 세지 않는다. 표는 이름표마다 마지막 시각, 오늘·7일 횟수, 토큰 없음, 7일 넘게 안 읽음을 보인다.
 - 띠(10분에 한 번 묻는다): 살아 있는 봇 토큰(owner 범위가 없는 것)의 이름표가 7일 넘게 안 읽음(토큰을 만든 지 7일 안이면 빼고), 7일 넘게 확인 안 된 기억 제안, 규칙 노트(`brief_rules`) 없음, 시작 안내 파일(`ENGRAM_BRIEF_FILE`)이 이틀 넘게 안 바뀜. 마지막은 내보내기가 쓸 때마다 고치는 `state/last-brief.txt`의 고친 시각으로 보고, 그 파일이 없으면(내보내기를 안 켠 맥) 띄우지 않는다.
 
+#### 일반 제안 proposals
+
+봇이 항목 하나에 「이렇게 바꿀까요」를 남기고 주인이 고르는 길이다(표 `core.proposals`, 마이그레이션 116). 봇은 노트 본문을 직접 고치지 않고 여기에 남긴다. 새 화면의 「기다림」과 제안 화면(`/proposals/<번호>`), 항목 화면의 여백이 이것을 읽는다.
+
+- `POST /proposals {"actor", "item_id", "kind", "change", ["why", "source_key"]}`(write 범위). 종류는 셋이다. `tags`는 `{"add": [...], "remove": [...]}`(합친 옛 태그 이름은 새 이름으로, `확인필요`는 못 넣는다, 이미 그런 태그면 400), `text`는 본문 한 곳 `{"find", "replace"}`(찾는 글이 지금 본문에 꼭 한 번 있어야 한다. 없으면 409 `text_not_found`, 여럿이면 `text_ambiguous`), `change`는 칸 `{"title"|"day"|"starts_at"|"props": ...}`(PUT /item 의 changes 와 같은 이름, 본문은 `text`로. `props`는 바꿀 틀 칸만 적고, 받아들일 때 나머지 칸은 그대로 두며 값이 `null`인 칸은 뺀다). `why`는 500자까지. 같은 `source_key`로 다시 보내면 처음 것을 200으로 돌려주고, 내용이 다르면 409 `source_key_reused`다. 한 이름표의 열린 제안은 200개까지(넘으면 409 `too_many_proposals`).
+- 기억 제안(`memory`)은 따로 만들지 않는다. 접수(`/capture`, `/remember`)가 확인필요가 붙은 틀 「기억」을 넣을 때 같은 문장에서 하나씩 생긴다(`core.capture_proposals`). 마이그레이션 116이 그때 남아 있던 기억 제안을 옮겨 둔다.
+- `GET /proposals?limit=&item=`: 지금 볼 열린 제안(오래된 것부터, 기본 20, 많아야 200)과 그 수(`total`). 「나중에」로 미룬 것, 그만둔 항목의 것, 옛 화면에서 이미 확인한 기억의 것은 빠진다. 줄마다 항목의 지금 제목·종류·틀·판·상태가 붙는다.
+- `GET /proposal?id=`: 하나(끝난 것도). 항목의 지금 값이 붙는다. 본문은 싣지 않고, 기억은 본문 앞 4,000자, 본문 바꾸기는 찾는 글 앞뒤 300자(`before`, `after`)와 지금 몇 번 나오는지(`found`)를 싣는다. `live`는 아직 고를 수 있는지, `later`는 미뤄 둔 것인지다.
+- `POST /proposals/accept {"actor", "id", "version", ["change", "note"]}`, `/reject {"actor", "id", ["note"]}`, `/later {"actor", "id"}`: 주인 이름표만(아니면 403 `not_owner`). 받아들이기는 사람이 본 항목 판(`version`)으로 `core.update_item`을 부른다. 그사이 바뀌었으면 409 `version_conflict`다. `change`는 「고쳐서」: 기억은 `title`·`body`, 태그는 `add`·`remove`, 본문은 `replace`, 칸은 그 칸을 사람이 고친 값으로 바꾼다. 기억을 받아들이면 `확인필요`를 떼고(주인 쓰기), 그대로 두면 그 기억을 휴지통에 넣는다. 다른 제안을 그대로 두면 항목은 그대로다. 나중에는 다음 날 아침 8시(`core.tz()`)까지 목록에서 뺀다. 이미 고른 제안은 409 `proposal_closed`, 그사이 항목을 그만뒀거나 기억을 옛 화면에서 먼저 확인했으면 409 `proposal_stale`이다. 받아들인 값은 `applied`에 남는다.
+
 
 `project`에 숫자만 주면 id로 찾는다. 이름이 `new`, `set`, `show`인 프로젝트는 `project show <이름>`으로 연다. 없는 프로젝트 이름이면 종료 코드 3과 후보 줄을 낸다.
 

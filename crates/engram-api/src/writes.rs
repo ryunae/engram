@@ -46,6 +46,7 @@ fn paged_items(mut out: D) -> R<D> {
 }
 
 impl App {
+    /// 접수. 확인필요가 붙은 기억은 같은 문장에서 기억 제안(`core.proposals`)도 남긴다(`core.capture_proposals`).
     pub async fn capture(self: &Arc<Self>, d: D) -> R {
         let actor = self.actor(&d)?.to_owned();
         let via = self.via_prefix(&actor, &d)?;
@@ -82,8 +83,9 @@ impl App {
         let sql = format!(
             "{}select jsonb_set(c, '{{items}}', (select coalesce(jsonb_agg(core.item((x ->> 'id')::bigint) order by n), '[]') \
              from jsonb_array_elements(c -> 'items') with ordinality x(x, n))) \
-             from core.capture({}, {}, {}, {}, {}, {}, {}, {}) c",
+             from core.capture_proposals({}, core.capture({}, {}, {}, {}, {}, {}, {}, {})) c",
             via,
+            lit_str(&actor),
             lit_str(&self.me),
             self.epoch,
             lit_str(&actor),
@@ -534,7 +536,7 @@ impl App {
         Ok(out)
     }
 
-    async fn renamed_tags(&self) -> R<Arc<HashMap<String, String>>> {
+    pub(crate) async fn renamed_tags(&self) -> R<Arc<HashMap<String, String>>> {
         let now = Instant::now();
         {
             let held = self.tag_renames.lock().expect("잠근 채 끝나지 않는다");
