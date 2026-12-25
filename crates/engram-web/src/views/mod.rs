@@ -70,8 +70,24 @@ async fn missing(State(web): State<Arc<Web>>, req: Request) -> Response {
 
 async fn now_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
-    let d = now::load(&web, &who).await;
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let flash = now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") };
+    let d = now::load(&web, &who, &flash).await;
     render(&web, &d, fmt)
+}
+
+/// 입력 칸의 한 줄 풀이(htmx 가 칸 아래에 넣는 조각). .json 으로 물으면 풀이를 JSON 으로 준다.
+async fn say_part(req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let text = query.get("text").and_then(|v| v.first()).map_or("", String::as_str);
+    let line = crate::capture::parse(text);
+    let (ctype, body) = match fmt {
+        Format::Json => (Format::Json.content_type(), crate::capture::to_json(&line)),
+        _ => ("text/html; charset=utf-8", parts::say(&line).into_string()),
+    };
+    Response::builder().header(CONTENT_TYPE, ctype).header(VARY, "Accept").body(Body::from(body)).unwrap()
 }
 
 pub fn routes() -> Router<Arc<Web>> {
@@ -81,6 +97,8 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/now", get(now_page))
         .route("/now.md", get(now_page))
         .route("/now.json", get(now_page))
+        .route("/say", get(say_part))
+        .route("/say.json", get(say_part))
         .route("/assets/{*name}", get(crate::assets::serve))
         .fallback(missing)
 }

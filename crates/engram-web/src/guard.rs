@@ -33,20 +33,47 @@ pub enum Door {
     Served,
 }
 
-/// 요청한 쪽. 사람 둘(주인, 기기)과 봇 하나.
+/// 요청한 쪽. 쓰기는 사람 기기와 봇만 한다. 이 맥 안에서 토큰 없이 온 것과 확인하지 못한 기기는 보기만이다.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Caller {
-    /// 이 맥 안 문에서 토큰 없이 온 요청. 주인 토큰으로 API 를 부른다.
-    Owner,
-    /// serve 문으로 온 사람 기기(tailnet 주소). 지금은 보기만 한다(고치기 기기 확인은 5c 에서 옮긴다).
-    Device { ip: String },
+    /// 이 맥 안 문에서 토큰 없이 온 요청. 보기만이다. 이 맥에서는 봇도 같은 계정으로 돌아 사람과 가를 수 없어서다.
+    /// 읽기는 주인 토큰으로 한다(이 맥의 봇은 어차피 그 토큰 파일을 읽을 수 있다).
+    Local,
+    /// serve 문의 tailnet 기기 가운데 사람 기기로 확인하지 못한 것. 보기만, 읽기는 토큰 없이. `why` 는 까닭 코드
+    /// (`unchecked` 는 아직 묻기 전, 그 밖은 `device::whois` 의 코드).
+    Device { ip: String, why: &'static str },
+    /// 사람 기기(serve 문, `[web] human_devices` 에 있는 StableID). 주인 토큰으로 읽고 쓴다. `device` 는 MagicDNS 이름.
+    Human { device: String },
     /// `Authorization: Bearer egt_…`. 토큰을 그대로 API 에 넘기고, 범위는 API 가 본다.
     Bot { token: String },
 }
 
 impl Caller {
-    pub fn human(&self) -> bool {
-        !matches!(self, Caller::Bot { .. })
+    pub fn is_bot(&self) -> bool {
+        matches!(self, Caller::Bot { .. })
+    }
+
+    pub fn can_write(&self) -> bool {
+        matches!(self, Caller::Human { .. } | Caller::Bot { .. })
+    }
+
+    /// .json 의 `you.as`.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Caller::Local => "local",
+            Caller::Device { .. } => "device",
+            Caller::Human { .. } => "human",
+            Caller::Bot { .. } => "bot",
+        }
+    }
+
+    /// 보기만인 까닭(쓰기 거절 코드). 쓸 수 있으면 없다.
+    pub fn read_only(&self) -> Option<&'static str> {
+        match self {
+            Caller::Local => Some("local_read_only"),
+            Caller::Device { .. } => Some("device_read_only"),
+            _ => None,
+        }
     }
 }
 
@@ -138,8 +165,8 @@ pub fn caller(headers: &HeaderMap, door: Door, names: &HashSet<String>) -> Resul
         Bearer::Bad => Err((401, "bad_token")),
         Bearer::Token(token) => Ok(Caller::Bot { token }),
         Bearer::None => Ok(match device {
-            None => Caller::Owner,
-            Some(ip) => Caller::Device { ip },
+            None => Caller::Local,
+            Some(ip) => Caller::Device { ip, why: "unchecked" },
         }),
     }
 }
@@ -165,7 +192,9 @@ pub fn secure_headers(headers: &mut HeaderMap) {
     };
     set(headers, CONTENT_SECURITY_POLICY, CSP);
     set(headers, X_CONTENT_TYPE_OPTIONS, "nosniff");
-    set(headers, REFERRER_POLICY, "no-referrer");
+    // no-referrer 면 브라우저가 같은 곳에서 낸 양식·htmx POST 에도 `Origin: null` 을 붙여 쓰기가 모두 거절된다.
+    // same-origin 은 같은 곳에만 Referer·Origin 을 그대로 보내고 다른 곳으로는 아무것도 보내지 않는다
+    set(headers, REFERRER_POLICY, "same-origin");
     set(headers, X_FRAME_OPTIONS, "DENY");
     set(headers, HeaderName::from_static("cross-origin-resource-policy"), "same-origin");
     set(headers, HeaderName::from_static("cross-origin-opener-policy"), "same-origin");
@@ -181,10 +210,17 @@ pub struct Gate {
     pub names: Arc<HashSet<String>>,
 }
 
-/// 모든 요청의 첫 자리. 통과하면 `Caller` 를 요청에 넣는다.
+/// 모든 요청의 첫 자리. 통과하면 `Caller` 를 요청에 넣는다. serve 문의 기기는 여기서 사람 기기인지 묻는다.
 pub async fn check(State(gate): State<Gate>, mut req: Request, next: Next) -> Response {
     let mut resp = match caller(req.headers(), gate.door, &gate.names) {
         Ok(who) => {
+            let who = match who {
+                Caller::Device { ip, .. } => match gate.web.devices.human(&ip).await {
+                    Ok(device) => Caller::Human { device },
+                    Err(why) => Caller::Device { ip, why },
+                },
+                other => other,
+            };
             req.extensions_mut().insert(who);
             req.extensions_mut().insert(gate.door);
             next.run(req).await
@@ -221,7 +257,7 @@ mod tests {
     #[test]
     fn local_door_owner_bot_and_refusals() {
         let n = local();
-        assert_eq!(caller(&h(&[("host", "127.0.0.1:8772")]), Door::Local, &n), Ok(Caller::Owner));
+        assert_eq!(caller(&h(&[("host", "127.0.0.1:8772")]), Door::Local, &n), Ok(Caller::Local));
         let bot = format!("Bearer {TOKEN}");
         assert_eq!(
             caller(&h(&[("host", "localhost:8772"), ("authorization", &bot)]), Door::Local, &n),
@@ -244,7 +280,7 @@ mod tests {
         let n: HashSet<String> = ["mac.example".to_owned()].into();
         let peer = tailnet(3);
         let ok = [("host", "mac.example:8769"), ("x-forwarded-proto", "https"), ("x-forwarded-for", peer.as_str())];
-        assert_eq!(caller(&h(&ok), Door::Served, &n), Ok(Caller::Device { ip: peer.clone() }));
+        assert_eq!(caller(&h(&ok), Door::Served, &n), Ok(Caller::Device { ip: peer.clone(), why: "unchecked" }));
         assert_eq!(caller(&h(&[("host", "127.0.0.1"), ok[1], ok[2]]), Door::Served, &n), Err((403, "bad_host")));
         assert_eq!(caller(&h(&[ok[0], ok[2]]), Door::Served, &n), Err((403, "not_served")));
         assert_eq!(caller(&h(&[ok[0], ok[1], ("x-forwarded-for", "192.168.0.2")]), Door::Served, &n), Err((403, "not_served")));

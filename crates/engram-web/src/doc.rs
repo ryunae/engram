@@ -76,12 +76,69 @@ pub struct Act {
     pub path: String,
     /// 주 단추(검은 채움). 줄마다 하나.
     pub primary: bool,
+    /// 함께 보낼 칸(양식의 숨은 칸, .json 의 `fields`). 예: 읽은 판 `v`.
+    pub fields: Vec<(&'static str, String)>,
 }
 
 impl Act {
     pub fn new(action: &'static Action, values: &[&str], primary: bool) -> Option<Act> {
-        Some(Act { action, path: action.path_with(values)?, primary })
+        Some(Act { action, path: action.path_with(values)?, primary, fields: Vec::new() })
     }
+
+    pub fn with(mut self, name: &'static str, value: Option<String>) -> Act {
+        if let Some(v) = value {
+            self.fields.push((name, v));
+        }
+        self
+    }
+}
+
+/// 보는 사람. 화면은 쓸 수 있는 사람에게만 입력 칸과 동작 단추를 그린다(막는 것은 서버다).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct You {
+    /// `local`, `device`, `human`, `bot`.
+    pub code: &'static str,
+    /// 보기만인 까닭 코드(`local_read_only`, `device_read_only`). 쓸 수 있으면 없다.
+    pub read_only: Option<&'static str>,
+    /// 기기를 확인하지 못한 까닭(`not_listed`, `whois_timeout` 등).
+    pub note: Option<&'static str>,
+}
+
+impl You {
+    pub fn of(c: &crate::guard::Caller) -> You {
+        let note = match c {
+            crate::guard::Caller::Device { why, .. } => Some(*why),
+            _ => None,
+        };
+        You { code: c.code(), read_only: c.read_only(), note }
+    }
+
+    /// 거절 페이지처럼 누가 보는지 모르는 곳. 아무것도 쓰지 못한다.
+    pub fn nobody() -> You {
+        You { code: "unknown", read_only: Some("local_read_only"), note: None }
+    }
+
+    /// 이 동작을 그릴까. 사람은 사람만·둘 다, 봇은 둘 다·봇만.
+    pub fn can(&self, a: &Action) -> bool {
+        match self.code {
+            "human" => a.who != ActWho::Bot,
+            "bot" => a.who != ActWho::Human,
+            _ => false,
+        }
+    }
+
+    pub fn can_write(&self) -> bool {
+        self.read_only.is_none() && matches!(self.code, "human" | "bot")
+    }
+}
+
+/// 쓰고 난 뒤 잠깐 뜨는 알림. HTML 에만 있다(봇은 쓰기의 답을 바로 받는다).
+#[derive(Clone, Debug)]
+pub struct Toast {
+    pub code: &'static str,
+    pub text: String,
+    pub warn: bool,
+    pub undo: Option<Act>,
 }
 
 #[derive(Clone, Debug)]
@@ -222,11 +279,26 @@ pub struct Doc {
     pub status: u16,
     /// htmx 가 이 간격(초)마다 다시 읽는다.
     pub poll: Option<u16>,
+    pub you: You,
+    /// 입력 칸의 한 번 쓰는 열쇠(같은 글을 두 번 보내도 한 번만 들어간다). 입력 칸이 없는 페이지는 없다.
+    pub capture_key: Option<String>,
+    pub toast: Option<Toast>,
 }
 
 impl Doc {
-    pub fn page(path: &'static str, title: impl Into<String>, tab: Tab) -> Doc {
-        Doc { path: Some(path), title: title.into(), tab: Some(tab), blocks: Vec::new(), error: None, status: 200, poll: None }
+    pub fn page(path: &'static str, title: impl Into<String>, tab: Tab, you: You) -> Doc {
+        Doc {
+            path: Some(path),
+            title: title.into(),
+            tab: Some(tab),
+            blocks: Vec::new(),
+            error: None,
+            status: 200,
+            poll: None,
+            you,
+            capture_key: None,
+            toast: None,
+        }
     }
 
     pub fn fail(status: u16, code: &'static str, link: Option<(String, String)>) -> Doc {
@@ -239,6 +311,9 @@ impl Doc {
             error: Some(code),
             status,
             poll: None,
+            you: You::nobody(),
+            capture_key: None,
+            toast: None,
         }
     }
 
@@ -304,6 +379,7 @@ fn row_json(r: &Row) -> Value {
                 ("path", Value::str(&a.path)),
                 ("who", Value::List(a.action.who.names().iter().map(|n| Value::str(*n)).collect())),
                 ("ready", Value::Bool(a.action.ready)),
+                ("fields", Value::Dict(a.fields.iter().map(|(k, v)| ((*k).to_owned(), Value::str(v))).collect())),
             ])
         })
         .collect();
@@ -385,6 +461,17 @@ pub fn to_json(d: &Doc, tz: &str) -> String {
     if let Some(e) = d.error {
         pairs.push(("error".to_owned(), Value::str(e)));
     }
+    if d.path.is_some() {
+        pairs.push((
+            "you".to_owned(),
+            Value::dict([
+                ("as", Value::str(d.you.code)),
+                ("can_write", Value::Bool(d.you.can_write())),
+                ("read_only", opt(d.you.read_only)),
+                ("note", opt(d.you.note)),
+            ]),
+        ));
+    }
     pairs.push(("blocks".to_owned(), Value::List(d.blocks.iter().map(block_json).collect())));
     if d.path.is_some() {
         pairs.push(("actions".to_owned(), Value::List(crate::actions::ACTIONS.iter().map(action_json).collect())));
@@ -419,13 +506,19 @@ fn row_md(out: &mut String, r: &Row) {
         out.push_str(&format!("  > {}\n", md_inline(b)));
     }
     for a in &r.acts {
-        out.push_str(&format!("  - {}: `{} {}` ({})\n", a.action.label, a.action.method.as_str(), a.path, who_words(a.action.who)));
+        let fields: String = a.fields.iter().map(|(k, v)| format!(" {k}={v}")).collect();
+        out.push_str(&format!("  - {}: `{} {}`{fields} ({})\n", a.action.label, a.action.method.as_str(), a.path, who_words(a.action.who)));
     }
 }
 
 pub fn to_md(d: &Doc, tz: &str) -> String {
     let mut out = String::new();
     out.push_str(&format!("# {}\n\n", md_inline(&d.title)));
+    if d.path.is_some()
+        && let Some(code) = d.you.read_only
+    {
+        out.push_str(&format!("> {}: {} ({code})\n\n", words::READ_ONLY, md_inline(words::reason(code))));
+    }
     for b in &d.blocks {
         match b {
             Block::Notice(n) => out.push_str(&format!("> {} ({})\n\n", md_inline(&n.text), n.code)),

@@ -47,6 +47,11 @@ pub struct Config {
     pub old_url: Option<String>,
     /// `[web.bots."이름표"]`. 이름과 배지.
     pub bots: BTreeMap<String, Bot>,
+    /// `[web] human_devices`. 사람 기기의 Tailscale StableID. serve 문으로 온 기기가 여기 있으면 사람으로 보고 쓰기를 연다.
+    /// 봇이 도는 맥(이 맥)은 넣지 않는다. 비면 아무 기기도 쓰지 못한다.
+    pub human_devices: Vec<String>,
+    /// `[web] tailscale_bin`, 없으면 `[status] tailscale_bin`, 그것도 없으면 `tailscale`. 기기를 물을 때(`tailscale whois`) 쓴다.
+    pub tailscale_bin: String,
 }
 
 fn text<'a>(t: &'a Table, key: &str) -> Result<Option<&'a str>, String> {
@@ -146,7 +151,33 @@ impl Config {
             }
             Some(_) => return Err("web.bots 는 표여야 함".into()),
         }
-        Ok(Config { api_url, port, serve_port, allowed, owner, token_dir, tz, tz_name, old_url, bots })
+        let human_devices = match web.get("human_devices") {
+            None => Vec::new(),
+            Some(Value::Array(a)) => a
+                .iter()
+                .map(|d| {
+                    d.as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .ok_or_else(|| "web.human_devices 는 StableID 글자 목록이어야 함".to_owned())
+                })
+                .collect::<Result<_, _>>()?,
+            Some(_) => return Err("web.human_devices 는 목록이어야 함".into()),
+        };
+        let status = match raw.get("status") {
+            Some(Value::Table(t)) => Some(t),
+            _ => None,
+        };
+        let tailscale_bin = match text(web, "tailscale_bin")?.filter(|s| !s.is_empty()) {
+            Some(b) => b.to_owned(),
+            None => status
+                .and_then(|t| t.get("tailscale_bin"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("tailscale")
+                .to_owned(),
+        };
+        Ok(Config { api_url, port, serve_port, allowed, owner, token_dir, tz, tz_name, old_url, bots, human_devices, tailscale_bin })
     }
 
     /// 이름표가 사람인가. 주인 이름표가 없으면 아무도 사람이 아니다(모두 봇으로 그린다).
@@ -182,7 +213,18 @@ mod tests {
     fn defaults_hold_no_personal_values() {
         let c = cfg("").unwrap();
         assert_eq!((c.port, c.serve_port, c.owner.as_deref(), c.old_url.as_deref()), (8772, None, None, None));
-        assert!(c.allowed.is_empty() && c.bots.is_empty());
+        assert!(c.allowed.is_empty() && c.bots.is_empty() && c.human_devices.is_empty());
+        assert_eq!(c.tailscale_bin, "tailscale");
+    }
+
+    #[test]
+    fn human_devices_and_tailscale_bin() {
+        let c = cfg("[status]\ntailscale_bin = \"/opt/ts\"\n[web]\nhuman_devices = [\"nA\", \"nB\"]").unwrap();
+        assert_eq!((c.human_devices.as_slice(), c.tailscale_bin.as_str()), (["nA".to_owned(), "nB".to_owned()].as_slice(), "/opt/ts"));
+        let c = cfg("[status]\ntailscale_bin = \"/opt/ts\"\n[web]\ntailscale_bin = \"/opt/web-ts\"").unwrap();
+        assert_eq!(c.tailscale_bin, "/opt/web-ts");
+        assert!(cfg("[web]\nhuman_devices = [\"\"]").is_err());
+        assert!(cfg("[web]\nhuman_devices = \"nA\"").is_err());
     }
 
     #[test]

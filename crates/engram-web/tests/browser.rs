@@ -12,19 +12,29 @@ use engram_testkit::fake::Reply;
 use engram_testkit::http::request;
 use serde_json::{Value, json};
 
-/// 브라우저 요청을 화면 서버로 넘긴다. 다른 곳으로 가는 요청은 끊는다.
-fn forward(port: u16, r: &Req) -> Answer {
-    if !r.url.starts_with(&format!("http://127.0.0.1:{port}/")) {
+/// 브라우저 요청을 화면 서버로 넘긴다. 다른 곳으로 가는 요청은 끊는다. `served` 면 serve 문에 앞문(tailscale serve) 머리글을 붙여
+/// 사람 기기에서 연 것처럼 보낸다(Origin 도 그 문의 것으로).
+fn forward(open: u16, to: u16, served: bool, r: &Req) -> Answer {
+    if !r.url.starts_with(&format!("http://127.0.0.1:{open}/")) {
         return Answer::Abort;
     }
-    let pass: Vec<(&str, &str)> = r
+    let mut pass: Vec<(&str, &str)> = r
         .headers
         .iter()
-        .filter(|(k, _)| ["accept", "origin", "if-none-match", "hx-request"].contains(&k.to_ascii_lowercase().as_str()))
+        .filter(|(k, _)| ["accept", "origin", "if-none-match", "hx-request", "content-type"].contains(&k.to_ascii_lowercase().as_str()))
+        .filter(|(k, _)| !(served && k.eq_ignore_ascii_case("origin")))
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
+    if served {
+        pass.extend(served_headers());
+        // 브라우저가 붙인 Origin 을 serve 문 주소로 옮긴다. 이 탭의 주소가 아닌 값(`null` 등)은 그대로 넘겨 거절되게 둔다
+        let here = format!("http://127.0.0.1:{open}");
+        if let Some((_, v)) = r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("origin")) {
+            pass.push(("Origin", if *v == here { "https://mac.example:8769" } else { v.as_str() }));
+        }
+    }
     let body = (!r.body.is_empty()).then_some(r.body.as_slice());
-    let got = request(port, &r.method, r.path(), body, &pass);
+    let got = request(to, &r.method, r.path(), body, &pass);
     let headers = got
         .headers
         .into_iter()
@@ -70,6 +80,7 @@ fn now_fits_every_width() {
     }
     let mut c = Checks::new(file!());
     let mut b = Browser::launch();
+    // 사람 기기(serve 문)에서 연 화면. 입력 칸과 끝내기 단추가 있다
     let url = format!("http://127.0.0.1:{}/now", s.local);
     for (w, h, kind) in VIEWS {
         for scheme in ["light", "dark"] {
@@ -80,8 +91,8 @@ fn now_fits_every_width() {
             } else if kind == "pad" {
                 view.touch = true;
             }
-            let port = s.local;
-            let mut p = b.page(view, move |r| forward(port, r));
+            let (open, to) = (s.local, s.served);
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
             p.goto(&url);
             p.wait_for("document.readyState === 'complete'");
             let fonts = p.eval(FONTS);
@@ -90,6 +101,13 @@ fn now_fits_every_width() {
             a.eq(p.count("[data-role=section]"), 4, format!("{what} 구역 넷"));
             a.eq(p.count("[data-role=nowbar]"), 1, format!("{what} 지금 막대"));
             a.eq(p.count("[data-role=score] [data-role=lane]"), 3, format!("{what} 나와 봇 둘의 흐름 줄"));
+            a.eq(p.count("[data-role=capture] input[name=text]"), 1, format!("{what} 입력 칸"));
+            a.ok(p.count("[data-action=task_done]") >= 3, format!("{what} 끝내기 단추"));
+            let cap = p.rect("[data-role=capture]");
+            a.ok(cap.y + cap.h <= f64::from(h) + 0.5 && cap.y > f64::from(h) / 2.0, format!("{what} 입력 칸은 아래에 붙음 {cap:?}"));
+            if w < 768 {
+                a.ok(cap.y + cap.h <= tabs_top(&mut p) + 0.5, format!("{what} 폰 입력 칸은 탭 막대 위 {cap:?}"));
+            }
             let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
             a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
             let small = p.eval(SMALL_TARGETS);
@@ -121,4 +139,64 @@ fn now_fits_every_width() {
             a.check(&mut c, &what);
         }
     }
+}
+
+fn tabs_top(p: &mut Page) -> f64 {
+    p.rect("[data-role=tabs]").y
+}
+
+/// 폰 폭에서 적고, 끝내고, 되돌린다. 칸 아래 풀이 칩, 돌아온 알림, 되돌리기 단추가 보이는지 본다. 이 맥 안 문은 보기만 띠다.
+#[test]
+fn write_done_and_undo_on_a_phone() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let url = format!("http://127.0.0.1:{}/now", s.local);
+    let (open, to) = (s.local, s.served);
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&url);
+    p.wait_for("document.readyState === 'complete'");
+    let mut a = Asserts::default();
+    p.fill("#cap", "내일 우체국 가기 #집");
+    p.wait_for("document.querySelectorAll('[data-role=say] [data-role=chip]').length === 3");
+    let say = p.text("[data-role=say]");
+    a.ok(say.contains("내일") && say.contains("#집"), format!("풀이 칩 {say}"));
+    let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+    a.ok(over <= 0.0, format!("칩이 나와도 가로로 {over}px 넘침"));
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+        shoot(&mut p, d, "now-360-typing", 360, 780, false);
+    }
+    p.press("Enter");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=added]')");
+    a.eq(p.eval("location.search"), json!(""), "알림을 띄운 뒤 주소의 물음 칸을 지움");
+    p.click("[data-role=row][data-id='201'] [data-action=task_done]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=done]')");
+    a.eq(p.count("[data-role=toast] [data-action=revert_change]"), 1, "끝낸 뒤 되돌리기 단추");
+    let small = p.eval(SMALL_TARGETS);
+    a.ok(small.as_array().is_some_and(Vec::is_empty), format!("알림이 뜬 화면 44 보다 작은 것 {small}"));
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "now-360-done", 360, 780, false);
+    }
+    p.click("[data-role=toast] [data-action=revert_change]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=reverted]')");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    a.check(&mut c, "phone flow");
+    drop(p);
+
+    // 이 맥 안 문: 입력 칸 자리에 보기만 띠
+    let port = s.local;
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(port, port, false, r));
+    p.goto(&url);
+    p.wait_for("document.readyState === 'complete'");
+    let mut a = Asserts::default();
+    a.eq(p.count("[data-role=capture][data-read-only=local_read_only]"), 1, "보기만 띠");
+    a.eq(p.count("[data-action]"), 0, "보기만이면 쓰는 단추 없음");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "now-360-local", 360, 780, false);
+    }
+    a.check(&mut c, "local read only");
 }

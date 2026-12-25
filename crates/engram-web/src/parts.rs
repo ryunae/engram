@@ -4,9 +4,10 @@
 use maud::{DOCTYPE, Html, html};
 
 use crate::Web;
-use crate::actions::Method;
+use crate::actions::{Method, find};
 use crate::assets;
-use crate::doc::{Act, Block, Doc, Kind, Lane, Level, Notice, NowBar, Row, Score, Section, Style, Tab, Who};
+use crate::capture::{self, Line};
+use crate::doc::{Act, Block, Doc, Kind, Lane, Level, Notice, NowBar, Row, Score, Section, Style, Tab, Toast, Who, You};
 use crate::icons::{Icon, Size, badge, icon, sprite};
 use crate::role;
 use crate::words;
@@ -35,6 +36,7 @@ fn action_icon(name: &str) -> Option<Icon> {
         "edit" => Icon::Edit,
         "write" => Icon::Add,
         "task_done" => Icon::TaskDone,
+        "task_drop" => Icon::Reject,
         _ => return None,
     })
 }
@@ -44,6 +46,10 @@ pub fn who_badge(w: &Who, size: Size) -> Html {
         Who::Me => badge(None, size, words::ME),
         Who::Bot { name, badge: b, .. } => badge(Some(*b), size, name),
     }
+}
+
+fn hidden(a: &Act) -> Html {
+    html! { @for (k, v) in &a.fields { input type="hidden" name=(k) value=(v); } }
 }
 
 /// 동작 단추. 글자와 아이콘을 함께 쓴다. POST 는 양식이라 스크립트 없이도 된다.
@@ -57,6 +63,7 @@ pub fn act_button(a: &Act) -> Html {
         @match a.action.method {
             Method::Post => {
                 form.act method="post" action=(a.path) {
+                    (hidden(a))
                     button.b.p[a.primary] type="submit" data-role=(role::ACTION) data-action=(a.action.name) { (inner) }
                 }
             }
@@ -85,28 +92,47 @@ fn meta_line(r: &Row) -> Html {
     }
 }
 
-/// 줄 하나. 시각 | 종류 아이콘 | 제목과 둘째 줄 | 동작.
-pub fn row(r: &Row) -> Html {
+/// 할 일 줄 앞의 끝내기 단추. 종류 아이콘 자리에 둥근 칸으로 앉고, 누르는 칸은 44 이다.
+fn check(r: &Row, a: &Act) -> Html {
+    html! {
+        form.act method="post" action=(a.path) {
+            (hidden(a))
+            button.ck type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
+                // 지난 날짜·막힘이어도 같은 둥근 칸이다(누르는 것임을 알게). 표시는 색과 둘째 줄 글자(4일 지남, 막힘)로 한다
+                span.off { (icon(Icon::Task, Size::Row)) }
+                span.on { (icon(Icon::TaskDone, Size::Row)) }
+                span.vh { (words::CK_DONE) ": " (r.title) }
+            }
+        }
+    }
+}
+
+/// 줄 하나. 시각 | 종류 아이콘(할 일이면 끝내기 단추) | 제목과 둘째 줄 | 동작. 동작은 보는 사람이 할 수 있는 것만 그린다.
+pub fn row(r: &Row, you: &You) -> Html {
+    let acts: Vec<&Act> = r.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
+    let ck = acts.iter().find(|a| a.action.name == "task_done").copied();
     html! {
         div.row.done[r.done].flag[r.flagged] data-role=(role::ROW) data-id=[r.id.as_deref()] data-kind=(r.kind.code()) {
             span.tm { @if let Some(t) = &r.time { time { (t) } } }
             span.ki title=(r.kind.word()) {
-                @if r.flagged { (icon(Icon::Warn, Size::Row)) } @else { (icon(kind_icon(r.kind), Size::Row)) }
+                @if let Some(a) = ck { (check(r, a)) }
+                @else if r.flagged { (icon(Icon::Warn, Size::Row)) } @else { (icon(kind_icon(r.kind), Size::Row)) }
             }
             span.tx {
                 span.t { (r.title) }
                 (meta_line(r))
                 @if let Some(b) = &r.body { span.w { (b) } }
             }
-            @if !r.acts.is_empty() {
-                span.acts { @for a in &r.acts { (act_button(a)) } }
+            @if acts.iter().any(|a| a.action.name != "task_done") {
+                span.acts { @for a in acts.iter().filter(|a| a.action.name != "task_done") { (act_button(a)) } }
             }
         }
     }
 }
 
 /// 묻는 카드. 왼쪽 강조선, 누가 남겼는지, 본문, 동작 단추.
-pub fn ask(r: &Row) -> Html {
+pub fn ask(r: &Row, you: &You) -> Html {
+    let acts: Vec<&Act> = r.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
     html! {
         article.ask data-role=(role::ROW) data-id=[r.id.as_deref()] data-kind=(r.kind.code()) {
             div.hd {
@@ -120,14 +146,14 @@ pub fn ask(r: &Row) -> Html {
                 }
             }
             @if let Some(b) = &r.body { p.w { (b) } }
-            @if !r.acts.is_empty() {
-                div.acts { @for a in &r.acts { (act_button(a)) } }
+            @if !acts.is_empty() {
+                div.acts { @for a in acts { (act_button(a)) } }
             }
         }
     }
 }
 
-pub fn section(s: &Section) -> Html {
+pub fn section(s: &Section, you: &You) -> Html {
     let head_id = format!("h-{}", s.role);
     let empty = s.rows().next().is_none();
     html! {
@@ -141,7 +167,7 @@ pub fn section(s: &Section) -> Html {
                     @if let Some(l) = &g.label { h3 data-role=(role::GROUP) { (l) } }
                     div.rows {
                         @for r in &g.rows {
-                            @if s.style == Style::Ask { (ask(r)) } @else { (row(r)) }
+                            @if s.style == Style::Ask { (ask(r, you)) } @else { (row(r, you)) }
                         }
                     }
                 }
@@ -205,12 +231,96 @@ pub fn notice(n: &Notice) -> Html {
     }
 }
 
-pub fn block(b: &Block) -> Html {
+pub fn block(b: &Block, you: &You) -> Html {
     match b {
         Block::Notice(n) => notice(n),
         Block::NowBar(n) => nowbar(n),
         Block::Score(s) => score(s),
-        Block::Section(s) => section(s),
+        Block::Section(s) => section(s, you),
+    }
+}
+
+/// 한 줄 풀이 조각(`/say`). 입력 칸 아래에 종류, 날짜, 태그를 작은 칩으로 보인다.
+pub fn say(line: &Line) -> Html {
+    let chip = |ic: Option<Icon>, text: String| {
+        html! { span.c data-role=(role::CHIP) { @if let Some(i) = ic { (icon(i, Size::Small)) } span { (text) } } }
+    };
+    html! {
+        @match line {
+            Line::Empty => {}
+            Line::Find(_) => { (chip(Some(Icon::Search), words::CAP_FIND.to_owned())) span.hint { (words::CAP_NOT_YET) } }
+            Line::Delegate(_) => { (chip(Some(Icon::Delegate), words::CAP_DELEGATE.to_owned())) span.hint { (words::CAP_NOT_YET) } }
+            Line::Write(p) => {
+                @let (ic, kind) = match p.kind {
+                    capture::Kind::Task => (Icon::Task, words::KIND_TASK),
+                    capture::Kind::Event => (Icon::Event, words::KIND_EVENT),
+                    capture::Kind::Memory => (Icon::Memory, words::KIND_MEMORY),
+                    capture::Kind::Meal => (Icon::Note, words::KIND_MEAL),
+                };
+                (chip(Some(ic), kind.to_owned()))
+                @if p.kind.ready() {
+                    @let day = match p.day {
+                        None => words::CAP_NO_DAY.to_owned(),
+                        Some(0) => words::TODAY.to_owned(),
+                        Some(1) => words::TOMORROW.to_owned(),
+                        Some(_) => words::DAY_AFTER.to_owned(),
+                    };
+                    (chip(Some(Icon::Event), day))
+                    @for t in &p.tags { (chip(None, format!("#{t}"))) }
+                    @if !p.title.is_empty() { span.hint { (words::CAP_HINT) } }
+                } @else {
+                    span.hint { (words::CAP_NOT_YET) }
+                }
+            }
+        }
+    }
+}
+
+/// 입력 칸. 쓸 수 없는 사람에게는 같은 자리에 「보기만」 띠를 둔다. 폴링이 다시 그리지 않게 `main` 밖에 둔다.
+pub fn capture_bar(d: &Doc) -> Html {
+    let write = find("write");
+    html! {
+        @if let (Some(key), true) = (&d.capture_key, d.you.can_write() && d.you.can(write)) {
+            form.cap method="post" action=(write.path) data-role=(role::CAPTURE) {
+                input type="hidden" name="key" value=(key);
+                div.bar {
+                    label.in {
+                        (icon(Icon::Add, Size::Row))
+                        input #cap type="text" name="text" autocomplete="off" enterkeyhint="done" maxlength=(capture::TITLE_MAX * 2)
+                            placeholder=(words::CAP_PLACEHOLDER) aria-label=(words::CAP_LABEL) aria-describedby="say" required
+                            hx-get="/say" hx-trigger="input delay:150ms" hx-target="#say" hx-swap="innerHTML";
+                    }
+                    button.b.p type="submit" data-role=(role::ACTION) data-action=(write.name) { (icon(Icon::Add, Size::Row)) span { (write.label) } }
+                }
+                div.say #say data-role=(role::SAY) aria-live="polite" {}
+            }
+        } @else if let Some(code) = d.you.read_only.filter(|_| d.path.is_some()) {
+            div.cap.ro data-role=(role::CAPTURE) data-read-only=(code) {
+                (icon(Icon::Open, Size::Row))
+                p {
+                    b { (words::READ_ONLY) }
+                    span.sep aria-hidden="true" { " | " }
+                    span { (if code == "local_read_only" { words::LOCAL_READ_ONLY } else { words::DEVICE_READ_ONLY }) }
+                    @if let Some(n) = d.you.note { " " span.code { "(" (n) ")" } }
+                }
+            }
+        }
+    }
+}
+
+/// 쓰고 난 뒤의 알림. 입력 칸 위에 잠깐 뜬다. 되돌릴 수 있으면 되돌리기 단추를 함께 둔다.
+pub fn toast(t: &Toast, you: &You) -> Html {
+    html! {
+        div.toast.warn[t.warn] data-role=(role::TOAST) data-code=(t.code) role=(if t.warn { "alert" } else { "status" }) {
+            @if t.warn { (icon(Icon::Warn, Size::Row)) }
+            p { (t.text) }
+            @if let Some(u) = t.undo.as_ref().filter(|u| you.can_write() && you.can(u.action)) {
+                form.act method="post" action=(u.path) {
+                    (hidden(u))
+                    button.lk type="submit" data-role=(role::ACTION) data-action=(u.action.name) { (icon(Icon::Revert, Size::Row)) span { (u.action.label) } }
+                }
+            }
+        }
     }
 }
 
@@ -268,12 +378,16 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 }
                 @if let Some((secs, path)) = poll {
                     main id="main" data-role=(role::PAGE) data-path=(path) hx-get=(path) hx-trigger={ "every " (secs) "s" } hx-select="#main" hx-swap="outerMorph" {
-                        @for b in &d.blocks { (block(b)) }
+                        @for b in &d.blocks { (block(b, &d.you)) }
                     }
                 } @else {
                     main id="main" data-role=(role::PAGE) data-path=[d.path] {
-                        @for b in &d.blocks { (block(b)) }
+                        @for b in &d.blocks { (block(b, &d.you)) }
                     }
+                }
+                div.dock {
+                    @if let Some(t) = &d.toast { (toast(t, &d.you)) }
+                    (capture_bar(d))
                 }
             }
         }

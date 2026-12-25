@@ -1,5 +1,5 @@
 //! 엔그램 API 를 부른다. 새 화면은 DB 에 붙지 않고 API 만 쓴다. 누가 부르는지에 따라 토큰이 다르다:
-//! 주인(이 맥 안 문)은 주인 토큰, 봇은 받은 토큰 그대로, 기기는 토큰 없이(핵심 읽기는 토큰 없이 된다).
+//! 사람 기기와 이 맥 안 문은 주인 토큰, 봇은 받은 토큰 그대로, 확인하지 못한 기기는 토큰 없이(핵심 읽기는 토큰 없이 된다).
 
 use std::time::Duration;
 
@@ -40,10 +40,21 @@ pub struct Api {
 }
 
 impl Api {
-    /// GET 하나. 막히는 부름이라 따로 돌린다.
+    /// GET 하나.
     pub async fn get(&self, bearer: Option<String>, path: String) -> Result<Value, ApiFail> {
+        self.call(bearer, "GET", path, None).await
+    }
+
+    /// 본문(JSON)이 있는 쓰기 하나(POST, PUT).
+    pub async fn send(&self, bearer: Option<String>, method: &'static str, path: &str, body: &Value) -> Result<Value, ApiFail> {
+        let raw = engram_core::json::dumps(body, false, false).into_bytes();
+        self.call(bearer, method, path.to_owned(), Some(raw)).await
+    }
+
+    /// 막히는 부름이라 따로 돌린다.
+    async fn call(&self, bearer: Option<String>, method: &'static str, path: String, body: Option<Vec<u8>>) -> Result<Value, ApiFail> {
         let url = self.url.clone();
-        tokio::task::spawn_blocking(move || engram_cli::http::call_with(&url, "GET", &path, None, TIMEOUT, bearer))
+        tokio::task::spawn_blocking(move || engram_cli::http::call_with(&url, method, &path, body.as_deref(), TIMEOUT, bearer))
             .await
             .map_err(|_| ApiFail::Broken)?
             .map_err(|stop| match stop {
@@ -67,7 +78,7 @@ impl Api {
 /// 부르는 쪽의 토큰.
 pub fn bearer(caller: &Caller, owner_token: impl FnOnce() -> Option<String>) -> Option<String> {
     match caller {
-        Caller::Owner => owner_token(),
+        Caller::Local | Caller::Human { .. } => owner_token(),
         Caller::Device { .. } => None,
         Caller::Bot { token } => Some(token.clone()),
     }
