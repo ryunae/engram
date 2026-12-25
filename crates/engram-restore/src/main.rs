@@ -1,18 +1,16 @@
 //! `engram-restore-check`. 0 통과, 1 점검 실패, 2 시작 안 함.
-//! 점검 코드는 화면 버튼과 같은 `restore.rs` 다.
+//! 점검 코드는 화면 버튼과 같은 이 크레이트의 라이브러리(`engram_restore`)다.
 
 use std::io::Write as _;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use engram_cli::Stop;
+use engram_base::cfg::Cfg;
+use engram_base::v::{Stop, at, str_of};
 use engram_core::json::Value;
 use engram_core::py;
 use engram_core::pyos::PyErr;
-
-use crate::cfg::Cfg;
-use crate::restore::RestoreCheck;
-use crate::v::{at, str_of};
+use engram_restore::RestoreCheck;
 
 const USAGE: &str = "usage: engram-restore-check [-h] [--config CONFIG]";
 
@@ -97,8 +95,7 @@ fn run(path: &str) -> Result<u8, String> {
     Ok(if ok { 0 } else { 1 })
 }
 
-/// 실행 파일 `engram-restore-check` 의 몸통.
-pub fn main() -> ExitCode {
+fn main() -> ExitCode {
     let default = std::env::var("ENGRAM_CONFIG").unwrap_or_else(|_| "~/engram/config/engram.toml".to_owned());
     let path = match config_flag(std::env::args().skip(1), default) {
         Ok(Some(path)) => path,

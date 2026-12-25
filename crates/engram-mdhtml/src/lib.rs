@@ -1,3 +1,5 @@
+//! 본문 마크다운을 HTML 로 바꾼다(mdhtml). 화면(`engram-statuspage`)과 공유 서버(`engram-share`)가 함께 쓴다. DB 없이 돈다.
+//!
 //! 입력 글자는 모두 `e` 를 한 번 지나고, 태그와 속성은 이 파일의 고정 글자에서만 나온다.
 //!
 //! 정규식 대신 손으로 쓴 판별기다. 함수마다 옮긴 정규식을 적어 둔다. 모든 규칙이 한 시작점에서 후보가 하나뿐이라
@@ -6,11 +8,26 @@
 use engram_core::{nfc, py};
 use indexmap::IndexMap;
 
-use crate::hilite;
-use crate::mathml;
-use crate::v::e;
+pub mod hilite;
+pub mod mathml;
 
 pub type Wiki<'a> = Option<&'a IndexMap<String, String>>;
+
+/// `html.escape`. 화면 크레이트의 `v::e` 도 이것이다.
+pub fn e(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
 
 const MAX_QUOTE: usize = 4;
 const MAX_LIST: usize = 8;
@@ -1753,7 +1770,7 @@ fn render_in(text: &str, wiki: Wiki<'_>, cont: bool, cut: bool, mark: &str, head
 
 /// 고칠 수 있는 노트 본문 전체. `render` 와 같되 맨 바깥 할 일 상자를 누를 수 있다(`data-line` 은 원문 줄).
 /// 쪽으로 나뉘거나 잘린 본문에는 쓰지 않는다. 줄 번호가 원문과 어긋난다.
-#[cfg(any(feature = "manuscript", test))] // 원고 장면만 쓴다. 노트 화면은 제목 id 를 다는 `render_live_doc`
+// 노트 화면은 제목 id 를 다는 `render_live_doc` 을 쓴다
 pub fn render_live(text: &str, wiki: Wiki<'_>) -> String {
     let lines: Vec<String> = text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect();
     with_notes(lines, None, wiki, |lines| blocks_html(lines, wiki, 0, None, None, true, None))

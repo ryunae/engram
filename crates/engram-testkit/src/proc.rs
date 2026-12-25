@@ -22,8 +22,9 @@ pub const SHARED_BINS: &[(&str, &str, &[&str])] = &[
     ("engram-cli", "engram-cli", &[]),
     ("engram-mcp", "engram-mcp", &[]),
     ("engram-ops", "engram-migrate", &[]),
-    ("engram-statuspage", "engram-restore-check", &[]),
-    ("engram-statuspage", "engram-share", &[]),
+    ("engram-restore", "engram-restore-check", &[]),
+    ("engram-share", "engram-share", &[]),
+    ("engram-statuspage", "engram-statuspage", &[]),
     ("engram-statuspage", "engram-statuspage", &["testing"]),
 ];
 

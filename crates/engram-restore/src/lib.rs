@@ -1,4 +1,5 @@
-//! 화면 버튼과 실행 파일 `engram-restore-check` 가 함께 쓴다. 결과 파일, 알림, 잠금 자리가 같다.
+//! 복원 점검. 실행 파일 `engram-restore-check`(launchd 가 매일 04:30 에 부른다)와 화면의 「복원 점검」 단추가 함께 쓴다.
+//! 결과 파일, 알림, 잠금 자리가 같다. 화면 크레이트 밖에 있어 화면을 꺼도 점검은 돈다.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -14,9 +15,10 @@ use engram_core::{proc, py};
 use indexmap::IndexMap;
 use sha2::{Digest, Sha256};
 
-use crate::date::{self, Wall};
-use crate::ops::Cfg;
-use crate::v::{R, at, crash, get, is, items, num, s_of, same, str_of, truthy};
+use engram_base::cfg::Cfg;
+use engram_base::date::{self, Wall};
+use engram_base::incidents;
+use engram_base::v::{R, Stop, at, crash, get, is, items, num, s_of, same, str_of, truthy};
 
 const SCRATCH: &str = "engram_restore_check";
 const PROTECTED: [&str; 4] = ["postgres", "template0", "template1", "knowledge"];
@@ -62,7 +64,7 @@ const MODULE_MIG_SQL: &str = "select case when to_regclass('public.module_migrat
   (xpath('/row/j/text()', query_to_xml('select coalesce(jsonb_object_agg(module, v), ''{}'')::text as j from '
     '(select module, max(version) as v from public.module_migrations group by module) m', false, true, '')))[1]::text end";
 
-pub fn oserr(ex: io::Error) -> crate::v::Stop {
+pub fn oserr(ex: io::Error) -> Stop {
     crash(format!("OSError: {ex}"))
 }
 
@@ -411,12 +413,12 @@ impl RestoreCheck {
             if self.alert_path.exists() {
                 self.keep_alert()?;
             }
-            crate::incidents::record(&self.state_dir, "restore-check", false, "복원 점검 통과");
+            incidents::record(&self.state_dir, "restore-check", false, "복원 점검 통과");
         } else {
             let (step, why) = why_failed(&res)?;
             self.alert(&step, &why)?;
             self.log(&format!("FAIL 단계={step} 사유={why}"))?;
-            crate::incidents::record(&self.state_dir, "restore-check", true, &format!("복원 점검 실패: {why}"));
+            incidents::record(&self.state_dir, "restore-check", true, &format!("복원 점검 실패: {why}"));
         }
         Ok(Some(res))
     }

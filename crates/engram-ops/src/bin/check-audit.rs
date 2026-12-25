@@ -4,8 +4,8 @@
 //!
 //! 머지 검사(기본): 권고가 붙은 크레이트 중 다음만 멈춘다(종료 1). 나머지는 경고만 찍고 통과한다(12/7).
 //! - 이 PR 이 새로 들이거나 판을 바꾼 크레이트: 지금 폴더의 `Cargo.lock` 에 있고 바탕(`REV:Cargo.lock`)에는 없는 (이름, 판).
-//! - 공유 서버(`engram-share`, 밖으로 열린 서버)가 쓰는 크레이트: `cargo tree -p engram-statuspage -e normal` 에 있는 (이름, 판).
-//!   `engram-share` 는 `engram-statuspage` 패키지의 실행 파일이라 cargo tree 로는 실행 파일만 따로 못 본다. 패키지 전체를 본다(더 넓게 막는 쪽).
+//! - 공유 서버(`engram-share`, 밖으로 열린 서버)가 쓰는 크레이트: `cargo tree -p engram-share -e normal` 에 있는 (이름, 판).
+//!   공유 서버는 자기 패키지(`crates/engram-share`)라 화면 크레이트의 의존은 들지 않는다(12/25 전에는 화면 패키지 전체를 봤다).
 //!
 //! main 에 이미 있던 크레이트의 새 권고로 관계없는 PR 이 모두 멈추던 것(PR 19, serde_json)을 푼다. 그 권고는 매일 아침
 //! `bin/engram-audit-daily` 가 main 전체를 보고 `cargo update` 고침 PR 을 만든다.
@@ -28,7 +28,7 @@ use serde_json::Value;
 
 const USAGE: &str = "usage: cargo audit -q --json | check-audit [--base REV] [--all] [--crates]";
 /// 공유 서버 실행 파일(`engram-share`)이 든 패키지.
-const SHARE_PACKAGE: &str = "engram-statuspage";
+const SHARE_PACKAGE: &str = "engram-share";
 
 type Pkg = (String, String);
 
@@ -283,8 +283,8 @@ mod tests {
     fn lock_and_tree() {
         let lock = "version = 4\n\n[[package]]\nname = \"a\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"a\"\nversion = \"2.0.0\"\nsource = \"x\"\n";
         assert_eq!(lock_packages(lock).unwrap(), set(&[("a", "1.0.0"), ("a", "2.0.0")]));
-        let tree = "engram-statuspage v0.1.0 (/x/crates/engram-statuspage)\nserde_json v1.0.100\nitoa v1.0.1 (*)\n\n";
-        assert_eq!(tree_packages(tree), set(&[("engram-statuspage", "0.1.0"), ("itoa", "1.0.1"), ("serde_json", "1.0.100")]));
+        let tree = "engram-share v0.1.0 (/x/crates/engram-share)\nserde_json v1.0.100\nitoa v1.0.1 (*)\n\n";
+        assert_eq!(tree_packages(tree), set(&[("engram-share", "0.1.0"), ("itoa", "1.0.1"), ("serde_json", "1.0.100")]));
     }
 
     #[test]

@@ -725,6 +725,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "engram-base"
+version = "0.1.0"
+dependencies = [
+ "engram-cli",
+ "engram-core",
+ "toml",
+]
+
+[[package]]
 name = "engram-cli"
 version = "0.1.0"
 dependencies = [
@@ -764,6 +773,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "engram-ics"
+version = "0.1.0"
+dependencies = [
+ "engram-base",
+ "engram-cli",
+ "engram-core",
+ "indexmap",
+]
+
+[[package]]
 name = "engram-mcp"
 version = "0.1.0"
 dependencies = [
@@ -778,6 +797,14 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "toml",
+]
+
+[[package]]
+name = "engram-mdhtml"
+version = "0.1.0"
+dependencies = [
+ "engram-core",
+ "indexmap",
 ]
 
 [[package]]
@@ -816,6 +843,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "engram-restore"
+version = "0.1.0"
+dependencies = [
+ "engram-base",
+ "engram-cli",
+ "engram-core",
+ "engram-testkit",
+ "indexmap",
+ "libc",
+ "serde_json",
+ "sha2 0.10.9",
+ "toml",
+]
+
+[[package]]
 name = "engram-scriv"
 version = "0.1.0"
 dependencies = [
@@ -825,6 +867,24 @@ dependencies = [
  "engram-testkit",
  "roxmltree",
  "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "engram-share"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "engram-core",
+ "engram-mdhtml",
+ "engram-testkit",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "indexmap",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
  "toml",
 ]
 
@@ -846,9 +906,13 @@ name = "engram-statuspage"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "engram-base",
  "engram-cli",
  "engram-compile",
  "engram-core",
+ "engram-ics",
+ "engram-mdhtml",
+ "engram-restore",
  "engram-testkit",
  "flate2",
  "http-body-util",

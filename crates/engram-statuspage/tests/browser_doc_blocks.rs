@@ -90,7 +90,7 @@ const BOX_LOOK: &str = r#"(root => {
 fn layout_boxes_draw_the_same_on_note_and_share() {
     let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": BOXES}));
     let html = Web::start(board().set("/item?id=42", note).set("/links?id=42", no_links())).body("/item/42");
-    let share_css = format!("{}{}", include_str!("../../../engram/static/tokens.css"), include_str!("../assets/share.css"));
+    let share_css = format!("{}{}", include_str!("../../../engram/static/tokens.css"), include_str!("../../engram-share/assets/share.css"));
     let mut c = Checks::new("browser_doc_blocks.rs");
     let mut b = common::browser();
     for (view, at, phone) in [(View::new(1280, 800), "1280", false), (View::new(390, 760).phone(), "390", true)] {

@@ -4,7 +4,7 @@
 //! `mdhtml` 과 같은 약속을 지킨다: 입력 글자는 모두 `e` 를 한 번 지나고, 태그와 속성은 이 파일의 고정 글자에서만 나온다.
 //! 왼쪽부터 한 번만 읽고, 겹친 깊이가 `MAX_DEPTH` 를 넘으면 그리지 않는다(`None`, 부른 쪽이 원문을 그대로 보여 준다).
 
-use crate::v::e;
+use crate::e;
 
 const MAX_DEPTH: usize = 40;
 const MAX_INDEX: usize = 40;
@@ -954,20 +954,6 @@ mod tests {
             "\\sqrt[".repeat(20_000),
         ] {
             let _ = render(&s, false);
-        }
-    }
-
-    /// 입력 도우미(`compose.js`)가 권하는 명령은 모두 그릴 수 있어야 한다.
-    #[test]
-    fn helper_commands_render() {
-        let js = crate::assets::COMPOSE;
-        let list = js.split("const TEX=\"").nth(1).and_then(|s| s.split('"').next()).expect("compose.js 의 TEX 목록");
-        let names: Vec<&str> = list.split(' ').map(|x| x.split(':').next().unwrap_or("")).collect();
-        assert!(names.len() >= 30, "{names:?}");
-        for name in names {
-            let tail = list.split(' ').find(|x| x.split(':').next() == Some(name)).and_then(|x| x.split(':').nth(2)).unwrap_or("");
-            let out = m(&format!("\\{name}{tail}"));
-            assert!(!out.is_empty() && !out.contains("merror"), "{name}: {out}");
         }
     }
 }

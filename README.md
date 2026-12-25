@@ -152,8 +152,12 @@ Not yet:
 | `crates/engram-cli` | The CLI client that bots call |
 | `crates/engram-mcp` | MCP server: stdio (`engram-mcp`, read tools plus `remember`, `capture`, `set`, `work_post`, `work_claim`, `work_done`) and the optional read-only remote door (`engram-mcp-http`) |
 | `crates/engram-statuspage` | The screens (a client of the API, no database access) |
+| `crates/engram-share` | The public side of shared note links (`engram-share`), kept apart from the screens with a small dependency tree |
+| `crates/engram-restore` | The daily restore check (`engram-restore-check`); the screens' restore button calls the same library |
+| `crates/engram-ics` | The calendar subscription feed (`/calendar.ics`) and repeat rules; the screen server mounts it |
+| `crates/engram-mdhtml`, `engram-base` | Markdown-to-HTML for note bodies (screens and share server); dates, zones, config and the incident log shared by the screens and the services above |
 | `crates/engram-models` | Model server for embedding and reranking (MLX, macOS only) |
-| `crates/engram-ops` | Operations tools: migrations, backup pruning, restore check, `check-boundary`, `check-tests` |
+| `crates/engram-ops` | Operations tools: migrations, backup pruning, `check-boundary`, `check-tests` |
 | `crates/engram-compile` | Bundles a manuscript into txt, docx, hwpx, pdf or epub |
 | `crates/engram-sim` | Simulation of many bots and a person on a test database |
 | `crates/engram-core`, `engram-url`, `engram-testkit`, `engram-work-hook` | Shared code, URL parsing and Host checks (the model server uses only this), test helpers, coding-session hook for the work board |

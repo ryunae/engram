@@ -6,8 +6,6 @@
 //!    확장이 public 에 둔 함수와 앱 계정이 share 에 새로 만든 함수도 못 부른다.
 //!    역할은 클러스터 전체라 이름을 `rt_share_<번호>` 로 짓고 끝나면 지운다. 로그인은 하지 않는다(접속 규칙이 기계마다 달라서).
 
-mod common;
-
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -54,7 +52,7 @@ fn start(tmp: &Tmp, db: &TestDb) -> (Proc, u16) {
             ("share.password_file", toml::Value::String(pw)),
         ],
     );
-    let mut cmd = Command::new(cargo_bin("engram-statuspage", "engram-share"));
+    let mut cmd = Command::new(cargo_bin("engram-share", "engram-share"));
     cmd.args(["--config", &cfg.to_string_lossy(), "--db", &db.name]).stdout(Stdio::null()).stderr(Stdio::null());
     let mut p = Proc::spawn(&mut cmd);
     wait_port(&mut p, port, Duration::from_secs(10));
@@ -311,7 +309,7 @@ fn share_page_shows_cover_lead_table_views_and_print() {
     let (_p, port) = start(&tmp, &db);
 
     let mut c = engram_testkit::Checks::new("share_server.rs");
-    let mut b = common::browser();
+    let mut b = engram_testkit::browser::Browser::launch();
     for (view, at, phone) in [(View::new(1280, 800), "1280", false), (View::new(390, 760).phone(), "390", true)] {
         // 브라우저의 요청을 그대로 진짜 서버에 넘긴다(글, 모양, 그림)
         let mut p = b.page(view, |r: &Req| {
@@ -657,7 +655,7 @@ fn read_link_takes_comments_at_the_end() {
     assert!(html.contains("<textarea name=\"f0\" rows=\"4\" maxlength=\"2000\" required>") && !html.contains("<script"), "{html}");
     assert!(r.header("Content-Security-Policy").unwrap().contains("form-action 'self'"));
     let mut c = engram_testkit::Checks::new("share_server.rs");
-    let mut b = common::browser();
+    let mut b = engram_testkit::browser::Browser::launch();
     for (view, at) in [(View::new(1280, 800), "1280"), (View::new(390, 760).phone(), "390")] {
         let mut p = b.page(view, |r: &Req| {
             let got = get(port, r.pathname());

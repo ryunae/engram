@@ -72,7 +72,7 @@ const METHODS: [&str; 9] = ["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS", "
 const TEXT: &str = "text/plain; charset=utf-8";
 const HTML: &str = "text/html; charset=utf-8";
 const JSON: &str = "application/json; charset=utf-8";
-const CALENDAR: &str = "text/calendar; charset=utf-8";
+const CALENDAR: &str = engram_ics::CONTENT_TYPE;
 const NO_STORE: &str = "no-store";
 
 /// 듣는 곳 하나. `make_handler(ops, local)` 자리다.
@@ -468,7 +468,7 @@ impl Asked {
     fn calendar(&mut self, ops: &Ops) -> R<Reply> {
         match screen::calendar_ics(&|p| ops.call("GET", p, None)) {
             Ok(text) => {
-                let head = vec![("Content-Disposition", "inline; filename=\"engram.ics\"".to_owned())];
+                let head = vec![("Content-Disposition", engram_ics::DISPOSITION.to_owned())];
                 Ok(self.out(200, text, CALENDAR, head, NO_STORE))
             }
             Err(Stop::Api(..)) => Ok(self.out(502, &b"api"[..], "text/plain", Vec::new(), NO_STORE)),

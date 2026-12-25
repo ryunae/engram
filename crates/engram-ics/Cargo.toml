@@ -1,0 +1,14 @@
+[package]
+name = "engram-ics"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 일정 구독 글(/calendar.ics)과 반복 규칙. 화면이 같은 길에 달아 쓴다. 화면 크레이트를 지워도 남는다.
+[dependencies]
+engram-base = { path = "../engram-base" }
+engram-core = { path = "../engram-core" }
+indexmap = "2"
+
+[dev-dependencies]
+engram-cli = { path = "../engram-cli", default-features = false }

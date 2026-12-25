@@ -1,0 +1,23 @@
+[package]
+name = "engram-share"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 노트 공유 링크의 공개 쪽(실행 파일 engram-share). 인터넷 손님이 여는 서버라 화면 크레이트와 따로 두고 의존을 작게 둔다.
+# `check-audit` 가 이 패키지의 의존 트리에 걸린 권고는 머지를 막는다.
+[dependencies]
+engram-core = { path = "../engram-core", features = ["db"] }
+engram-mdhtml = { path = "../engram-mdhtml" }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+indexmap = "2"
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+toml = "1"
+
+[dev-dependencies]
+base64 = "0.22"
+engram-testkit = { path = "../engram-testkit" }
+serde_json = { version = "1", features = ["preserve_order"] }
