@@ -230,6 +230,25 @@ pub const NOT_READY: &str = "아직 없음";
 
 // 알림과 거절
 pub const FAIL_TITLE: &str = "열 수 없습니다";
+// 잠금·오류·오프라인(화면 31)
+pub const FAIL_LOCK: &str = "이 기기에서는 보기만 됩니다";
+pub const FAIL_MISSING: &str = "찾는 것이 없습니다";
+pub const FAIL_DOWN: &str = "엔그램에 닿지 않습니다";
+pub const FAIL_OTHER: &str = "하지 못했습니다";
+pub const GO_RETRY: &str = "다시 열기";
+pub const GO_NEW_ITEM: &str = "새 화면에서 열기";
+pub const GO_NOW: &str = "지금으로";
+pub const GO_FIND: &str = "찾기";
+pub const OFFLINE_NET: &str = "서버에 닿지 않습니다";
+pub const OFFLINE_API: &str = "엔그램이 답하지 않습니다";
+pub const OFFLINE_LAST: &str = "마지막으로 읽은 때";
+pub const OFFLINE_HINT: &str = "다시 닿으면 저절로 고쳐집니다.";
+pub const OFFLINE_HELD: &str = "보내지 않았습니다. 친 글은 그대로 있습니다.";
+
+/// API 에 닿지 않은 화면이 다시 열어 보는 때.
+pub fn fail_retry(secs: u32) -> String {
+    format!("{secs}초마다 다시 열어 봅니다.")
+}
 pub const NOT_BUILT_TITLE: &str = "아직 없는 동작";
 pub const NOT_BUILT: &str = "새 화면에는 아직 이 동작을 만들지 않았습니다.";
 pub const USE_OLD: &str = "옛 화면에서 하세요";

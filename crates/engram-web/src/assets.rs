@@ -112,6 +112,7 @@ mod tests {
     fn script_is_plain_and_small() {
         let js = String::from_utf8(ASSETS["web.js"].bytes.clone()).unwrap();
         assert!(!js.contains("eval(") && !js.contains("new Function") && !js.contains("innerHTML"));
-        assert!(js.len() < 4000);
+        // 바이트로 센다(한글 주석은 글자마다 3바이트). 화면 31 의 서버에 닿지 않을 때 알림 줄과 친 글 지키기까지
+        assert!(js.len() < 6000, "{}", js.len());
     }
 }

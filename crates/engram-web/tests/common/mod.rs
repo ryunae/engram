@@ -859,6 +859,14 @@ pub fn fake_api(status: u16) -> (Fake, Seen) {
 
 /// 가짜 API. 읽기는 예시 자료로, 쓰기(`/capture`, `PUT /item`)와 할 일 읽기(`/item`, `/changes`)는 `Store` 로 답한다.
 pub fn fake_api_calls(status: u16) -> (Fake, Seen, Calls) {
+    let (fake, seen, calls, _) = fake_api_live(status);
+    (fake, seen, calls)
+}
+
+/// 도는 중에 답 상태를 바꿀 수 있는 가짜 API(화면 31 시험). 200 이 아니면 모든 요청에 그 상태로 거절한다.
+pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::AtomicU16>) {
+    let switch = Arc::new(std::sync::atomic::AtomicU16::new(status));
+    let now = switch.clone();
     let seen: Seen = Arc::new(Mutex::new(Vec::new()));
     let calls: Calls = Arc::new(Mutex::new(Vec::new()));
     let store = Arc::new(Mutex::new(Store::new()));
@@ -866,8 +874,14 @@ pub fn fake_api_calls(status: u16) -> (Fake, Seen, Calls) {
     let fake = Fake::start(move |r| {
         let auth = r.header("Authorization").map(str::to_owned);
         log.lock().unwrap().push((r.path.clone(), auth.clone()));
+        let status = now.load(std::sync::atomic::Ordering::SeqCst);
         if status != 200 {
-            return Some(Reply::json(status, &json!({"error": if status == 401 { "bad_token" } else { "token_scope" }})));
+            let error = match status {
+                401 => "bad_token",
+                403 => "token_scope",
+                _ => "unavailable",
+            };
+            return Some(Reply::json(status, &json!({ "error": error })));
         }
         let path = r.path.split('?').next().unwrap_or("");
         if r.method != "GET"
@@ -887,7 +901,7 @@ pub fn fake_api_calls(status: u16) -> (Fake, Seen, Calls) {
         };
         Some(Reply::json(200, &v))
     });
-    (fake, seen, calls)
+    (fake, seen, calls, switch)
 }
 
 /// 새 화면 하나. 이 맥 안 문과 serve 문 둘을 연다. serve 문 뒤의 기기는 가짜 tailscale 이 답한다.

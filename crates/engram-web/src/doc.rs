@@ -279,6 +279,124 @@ pub enum Block {
     Score(Score),
     Section(Section),
     Seat(SeatBox),
+    Fail(FailView),
+}
+
+/// 잠금·오류·오프라인(화면 31)의 갈래. 큰 표지와 제목, 갈 곳이 갈래마다 다르다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailKind {
+    /// 이 기기에서는 보기만(사람 기기 목록 밖, 맥 안 문).
+    Lock,
+    /// 문 앞 검사(주소, 출처, 토큰, 사람만·봇만).
+    Gate,
+    /// 없는 화면이나 항목.
+    Missing,
+    /// API 에 닿지 않거나 늦거나 답을 못 읽음. 다시 열어 보면 나을 수 있다.
+    Down,
+    Other,
+}
+
+impl FailKind {
+    pub fn of(code: &str) -> FailKind {
+        match code {
+            "device_read_only" | "local_read_only" => FailKind::Lock,
+            "bad_host"
+            | "bad_origin"
+            | "proxied_local"
+            | "not_served"
+            | "bad_token"
+            | "token_scope"
+            | "human_only"
+            | "bot_only"
+            | "bot_no_seat"
+            | "seat_approve_device" => FailKind::Gate,
+            "not_found" => FailKind::Missing,
+            "api_down" | "api_timeout" | "api_broken" => FailKind::Down,
+            _ => FailKind::Other,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            FailKind::Lock => "lock",
+            FailKind::Gate => "gate",
+            FailKind::Missing => "missing",
+            FailKind::Down => "down",
+            FailKind::Other => "other",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            FailKind::Lock => words::FAIL_LOCK,
+            FailKind::Gate => words::FAIL_TITLE,
+            FailKind::Missing => words::FAIL_MISSING,
+            FailKind::Down => words::FAIL_DOWN,
+            FailKind::Other => words::FAIL_OTHER,
+        }
+    }
+}
+
+/// 거절 페이지에서 갈 곳.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Go {
+    Retry,
+    Seat,
+    NewItem,
+    Now,
+    Find,
+    Old,
+}
+
+impl Go {
+    pub fn code(self) -> &'static str {
+        match self {
+            Go::Retry => "retry",
+            Go::Seat => "seat",
+            Go::NewItem => "new_item",
+            Go::Now => "now",
+            Go::Find => "find",
+            Go::Old => "old",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Go::Retry => words::GO_RETRY,
+            Go::Seat => words::SEAT_LINK,
+            Go::NewItem => words::GO_NEW_ITEM,
+            Go::Now => words::GO_NOW,
+            Go::Find => words::GO_FIND,
+            Go::Old => words::ITEM_OPEN_OLD,
+        }
+    }
+}
+
+/// 잠금·오류·오프라인(화면 31). 거절 페이지 하나에 하나만 놓인다.
+#[derive(Clone, Debug)]
+pub struct FailView {
+    pub kind: FailKind,
+    /// 영문 까닭 코드(.json 의 error 와 같은 것).
+    pub code: &'static str,
+    pub text: String,
+    /// 갈 곳(첫째가 주 단추).
+    pub go: Vec<(Go, String)>,
+    /// 몇 초 뒤 다시 열어 보는가(API 에 닿지 않은 화면 읽기만).
+    pub retry: Option<u32>,
+}
+
+impl FailView {
+    /// 갈 곳을 하나 더한다. 같은 갈 곳은 한 번만.
+    pub fn add(&mut self, go: Go, href: String, first: bool) {
+        if self.go.iter().any(|(g, _)| *g == go) {
+            return;
+        }
+        if first {
+            self.go.insert(0, (go, href));
+        } else {
+            self.go.push((go, href));
+        }
+    }
 }
 
 /// 항목 하나(`/items/{id}`). 노트는 본문을 마크다운에서 그린 것으로 보이고, 고칠 수 있으면 「고치기」로 글자 칸을 연다.
@@ -550,13 +668,25 @@ impl Doc {
         }
     }
 
-    pub fn fail(status: u16, code: &'static str, link: Option<(String, String)>) -> Doc {
-        let notice = Notice { level: Level::Warn, code, text: words::reason(code).to_owned(), link };
+    /// 거절 페이지(화면 31). `old` 는 옛 화면 주소(그곳에서 하라고 할 때). 갈래마다 기본으로 갈 곳을 둔다.
+    pub fn fail(status: u16, code: &'static str, old: Option<(String, String)>) -> Doc {
+        let kind = FailKind::of(code);
+        let mut f = FailView { kind, code, text: words::reason(code).to_owned(), go: Vec::new(), retry: None };
+        if let Some((_, href)) = old {
+            f.add(Go::Old, href, false);
+        }
+        // 문 앞 검사에 걸린 것은 이 화면 안 어디로 가도 같다
+        if kind != FailKind::Gate {
+            f.add(Go::Now, crate::views::now::PATH.to_owned(), false);
+        }
+        if kind == FailKind::Missing {
+            f.add(Go::Find, crate::views::find::PATH.to_owned(), false);
+        }
         Doc {
             path: None,
-            title: words::FAIL_TITLE.to_owned(),
+            title: kind.title().to_owned(),
             tab: None,
-            blocks: vec![Block::Notice(notice)],
+            blocks: vec![Block::Fail(f)],
             error: Some(code),
             status,
             poll: None,
@@ -565,6 +695,16 @@ impl Doc {
             toast: None,
             wide: false,
         }
+    }
+
+    /// 거절 페이지의 칸(화면 31). 거절 페이지가 아니면 없다.
+    pub fn fail_mut(&mut self) -> Option<&mut FailView> {
+        self.blocks.iter_mut().find_map(|b| if let Block::Fail(f) = b { Some(f) } else { None })
+    }
+
+    /// 다시 열어 볼 초(API 에 닿지 않은 화면).
+    pub fn retry(&self) -> Option<u32> {
+        self.blocks.iter().find_map(|b| if let Block::Fail(f) = b { f.retry } else { None })
     }
 
     pub fn sections(&self) -> impl Iterator<Item = &Section> {
@@ -1067,6 +1207,29 @@ fn block_json(b: &Block) -> Value {
         Block::Set(v) => set_json(v),
         Block::Modules(m) => modules_json(m),
         Block::Seat(b) => seat_json(b),
+        Block::Fail(f) => {
+            let mut m: Vec<(&str, Value)> = vec![
+                ("role", Value::str(role::FAIL)),
+                ("kind", Value::str(f.kind.code())),
+                ("code", Value::str(f.code)),
+                ("title", Value::str(f.kind.title())),
+                ("text", Value::str(&f.text)),
+                (
+                    "go",
+                    Value::List(
+                        f.go.iter()
+                            .map(|(g, h)| {
+                                Value::dict([("go", Value::str(g.code())), ("text", Value::str(g.label())), ("href", Value::str(h))])
+                            })
+                            .collect(),
+                    ),
+                ),
+            ];
+            if let Some(s) = f.retry {
+                m.push(("retry_after", Value::int(i128::from(s))));
+            }
+            Value::Dict(m.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+        }
         Block::Notice(n) => Value::dict([
             ("role", Value::str(role::NOTICE)),
             ("level", Value::str(if n.level == Level::Warn { "warn" } else { "info" })),
@@ -1232,6 +1395,15 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
         match b {
             Block::Notice(n) => out.push_str(&format!("> {} ({})\n\n", md_inline(&n.text), n.code)),
             Block::Seat(b) => out.push_str(&seat_md(b)),
+            Block::Fail(f) => {
+                out.push_str(&format!("> {} ({})\n\n", md_inline(&f.text), f.code));
+                for (g, h) in &f.go {
+                    out.push_str(&format!("- [{}]({h})\n", g.label()));
+                }
+                if !f.go.is_empty() {
+                    out.push('\n');
+                }
+            }
             Block::Item(it) => out.push_str(&item_md(it)),
             Block::Proposal(p) => out.push_str(&proposal_md(p)),
             Block::Bot(c) => out.push_str(&bot_md(c)),

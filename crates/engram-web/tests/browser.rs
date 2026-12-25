@@ -654,3 +654,118 @@ fn seat_flow_fits_every_width() {
     a.eq(names, vec!["engram_seat".to_owned()], "요청 쿠키는 지우고 자리 쿠키만");
     a.check(&mut c, "seat finished");
 }
+
+/// 잠금·오류·오프라인(화면 31). 없는 화면과 API 에 닿지 않는 첫 화면이 네 폭에서 넘치지 않고, 갈 곳 단추는 44 이상이다.
+/// 폰에서: 다시 읽기가 닿지 않으면(기기 문제) 내용은 그대로 두고 알림 줄을 켜고, 그동안 친 글은 보내지 않고 칸에 둔다.
+/// API 만 거절하면 다른 말로 알리고, 다시 닿으면 줄이 꺼진다. 거절 페이지 뒤 입력 칸으로 돌아오면 친 글을 되돌린다.
+#[test]
+fn fail_pages_and_offline_on_every_width() {
+    let (api, _, _, switch) = fake_api_live(200);
+    let s = site(&api.url(), "");
+    let dead = site(&format!("http://127.0.0.1:{}", engram_testkit::proc::free_port()), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    for (w, h, kind) in VIEWS {
+        for (name, site_ports, path, fail_kind) in
+            [("missing", (s.local, s.served), "/tasks?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
+        {
+            let mut view = View::new(w, h);
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let (open, to) = site_ports;
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
+            p.goto(&format!("http://127.0.0.1:{open}{path}"));
+            p.wait_for("document.readyState === 'complete'");
+            let what = format!("fail {name} {w}");
+            let mut a = Asserts::default();
+            a.eq(p.attr("[data-role=fail]", "data-kind"), Some(fail_kind.to_owned()), format!("{what} 갈래"));
+            a.eq(p.count("[data-role=fail] .acts a.b.p"), 1, format!("{what} 주 단추 하나"));
+            let first = p.rect("[data-role=fail] .acts a.b.p");
+            a.ok(first.y + first.h <= f64::from(h), format!("{what} 주 단추가 처음 화면에 {first:?}"));
+            let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+            a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+            let small = p.eval(SMALL_TARGETS);
+            a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+            // 거절 페이지의 상태 코드(404, 503)는 브라우저가 요청 실패로 적는다
+            let errors = p.errors(&["status of 404", "status of 503"]);
+            a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+            if let Some(d) = &shots {
+                shoot(&mut p, d, &format!("fail-{name}-{w}"), w, h, false);
+            }
+            a.check(&mut c, &what);
+        }
+    }
+
+    // 폰에서 다시 읽기가 닿지 않을 때
+    let net_down = Rc::new(std::cell::Cell::new(false));
+    let cut = net_down.clone();
+    let (open, to) = (s.local, s.served);
+    let mut p = b.page(View::new(360, 780).phone(), move |r| if cut.get() { Answer::Abort } else { forward(open, to, true, r) });
+    p.goto(&format!("http://127.0.0.1:{open}/now"));
+    p.wait_for("document.readyState === 'complete'");
+    let poll = "document.getElementById('main').dispatchEvent(new Event('every'))";
+    let shown = "!document.querySelector('[data-role=offline]').hidden";
+    let mut a = Asserts::default();
+    a.ok(!p.visible("[data-role=offline]"), "처음엔 알림 줄이 없다");
+    let rows = p.count("[data-role=row]");
+    net_down.set(true);
+    p.eval(poll);
+    p.wait_for(shown);
+    a.eq(p.attr("[data-role=offline]", "data-kind"), Some("net".to_owned()), "기기 문제는 net");
+    a.eq(p.count("[data-role=row]"), rows, "내용은 그대로");
+    a.ok(p.text("[data-role=offline-when]").len() == 5, "마지막으로 읽은 시각");
+    // 그동안 보내면: 한 번 물어보고 닿지 않으니 보내지 않고 친 글을 둔다
+    p.fill("[data-role=capture] input[name=text]", "오프라인 예시 할 일");
+    p.click("[data-role=capture] [data-action=write]");
+    p.wait_for("document.querySelector('[data-role=offline]').hasAttribute('data-held')");
+    a.eq(p.value("[data-role=capture] input[name=text]"), "오프라인 예시 할 일".to_owned(), "친 글은 칸에");
+    a.eq(p.eval("location.pathname"), json!("/now"), "페이지를 떠나지 않는다");
+    let bar = p.rect("[data-role=offline]");
+    let cap = p.rect("[data-role=capture]");
+    a.ok(bar.y + bar.h <= cap.y + 0.5, format!("알림 줄은 입력 칸 위 {bar:?} {cap:?}"));
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "offline-held-360", 360, 780, false);
+    }
+    // 다시 닿으면 줄이 꺼진다
+    net_down.set(false);
+    p.eval(poll);
+    p.wait_for(&format!("!({shown})"));
+    a.ok(!p.visible("[data-role=offline] .held"), "보내지 않았다는 말도 함께 꺼진다");
+    // API 만 거절하면 다른 말
+    switch.store(503, std::sync::atomic::Ordering::SeqCst);
+    p.eval(poll);
+    p.wait_for(shown);
+    a.eq(p.attr("[data-role=offline]", "data-kind"), Some("api".to_owned()), "API 거절은 api");
+    a.eq(p.count("[data-role=row]"), rows, "거절 페이지로 덮지 않는다");
+    a.ok(p.visible("[data-role=offline] .api") && !p.visible("[data-role=offline] .net"), "api 말만 보인다");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "offline-api-360", 360, 780, false);
+    }
+    switch.store(200, std::sync::atomic::Ordering::SeqCst);
+    p.eval(poll);
+    p.wait_for(&format!("!({shown})"));
+    // 닿으면 보낸다
+    p.click("[data-role=capture] [data-action=write]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=added]')");
+    a.eq(p.value("[data-role=capture] input[name=text]"), String::new(), "보내고 나면 칸이 빈다");
+
+    // 줄이 꺼진 채 API 가 거절하면: 지금 선으로 돌아와 거절 페이지가 뜨고, 다시 닿아 입력 칸이 보이면 친 글을 되돌린다
+    switch.store(503, std::sync::atomic::Ordering::SeqCst);
+    p.fill("[data-role=capture] input[name=text]", "다시 보낼 예시");
+    p.click("[data-role=capture] [data-action=write]");
+    p.wait_for("!!document.querySelector('[data-role=fail]')");
+    switch.store(200, std::sync::atomic::Ordering::SeqCst);
+    p.goto(&format!("http://127.0.0.1:{open}/now"));
+    p.wait_for("document.readyState === 'complete'");
+    a.eq(p.value("[data-role=capture] input[name=text]"), "다시 보낼 예시".to_owned(), "친 글을 되돌린다");
+    let errors = p.errors(&["net::ERR_FAILED", "Failed to fetch", "status of 502", "status of 503", "TypeError"]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    a.check(&mut c, "offline on a phone");
+}

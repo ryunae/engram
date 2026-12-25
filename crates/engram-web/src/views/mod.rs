@@ -13,14 +13,14 @@ use axum::Extension;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::header::{CONTENT_TYPE, VARY};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::header::{CONTENT_TYPE, RETRY_AFTER, VARY};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{Redirect, Response};
 use axum::routing::get;
 
 use crate::Web;
 use crate::actions::Action;
-use crate::doc::{Doc, to_json, to_md};
+use crate::doc::{Doc, FailKind, Go, to_json, to_md};
 use crate::format::Format;
 use crate::guard::Caller;
 use crate::parts;
@@ -32,12 +32,54 @@ pub fn render(web: &Web, d: &Doc, fmt: Format) -> Response {
         Format::Md => to_md(d, &web.cfg.tz_name),
         Format::Json => to_json(d, &web.cfg.tz_name),
     };
-    Response::builder()
+    let mut r = Response::builder()
         .status(StatusCode::from_u16(d.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR))
         .header(CONTENT_TYPE, fmt.content_type())
-        .header(VARY, "Accept")
-        .body(Body::from(body))
-        .unwrap()
+        .header(VARY, "Accept");
+    // API 에 닿지 않을 때 봇에게도 언제 다시 물을지 알린다
+    if let Some(secs) = d.retry() {
+        r = r.header(RETRY_AFTER, secs);
+    }
+    r.body(Body::from(body)).unwrap()
+}
+
+/// API 에 닿지 않은 화면이 다시 열어 보는 간격(초).
+pub const RETRY_SECS: u32 = 15;
+
+/// 새 화면의 주소. 이 밖의 없는 주소는 옛 화면에 있을 수 있다.
+const NEW_PATHS: &[&str] = &["/now", "/find", "/items/", "/proposals/", "/bots", "/sets/", "/pair", "/say", "/assets/", "/llms.txt"];
+
+/// 거절 페이지(화면 31)에 이 주소에서 갈 곳을 더한다. `get` 은 화면 읽기라 다시 열어 볼 수 있다.
+fn fail_go(web: &Web, d: &mut Doc, path: &str, query: Option<&str>, get: bool) {
+    let seats = web.seats.on();
+    let old = web.cfg.old_url.as_deref().map(|o| o.trim_end_matches('/').to_owned());
+    let Some(f) = d.fail_mut() else { return };
+    let at = match query {
+        Some(q) if !q.is_empty() => format!("{path}?{q}"),
+        _ => path.to_owned(),
+    };
+    match f.kind {
+        FailKind::Down if get => {
+            f.retry = Some(RETRY_SECS);
+            f.add(Go::Retry, at, true);
+        }
+        FailKind::Lock if f.code == "device_read_only" && seats => f.add(Go::Seat, crate::seat::PATH.to_owned(), true),
+        FailKind::Missing => {
+            // 옛 화면의 항목 주소(/item/7)는 새 화면의 항목 화면으로, 새 화면에 없는 그 밖의 주소는 옛 화면에 있을 수 있다
+            if let Some(id) = path.strip_prefix("/item/").filter(|id| item::digits(id)) {
+                f.add(Go::NewItem, format!("{}{id}", item::PREFIX), true);
+            } else if let Some(o) = old.filter(|_| !NEW_PATHS.iter().any(|p| path.starts_with(p.trim_end_matches('/')))) {
+                f.add(Go::Old, format!("{o}{at}"), false);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 화면 읽기의 답. 거절 페이지면 갈 곳과 다시 열기를 더한다.
+fn show(web: &Web, mut d: Doc, uri: &Uri, fmt: Format) -> Response {
+    fail_go(web, &mut d, uri.path(), uri.query(), true);
+    render(web, &d, fmt)
 }
 
 fn old_link(web: &Web) -> Option<(String, String)> {
@@ -51,7 +93,9 @@ pub fn refuse(web: &Web, path: &str, headers: &HeaderMap, code: u16, why: &'stat
         "device_read_only" | "not_built" => old_link(web),
         _ => None,
     };
-    render(web, &Doc::fail(code, why, link), fmt)
+    let mut d = Doc::fail(code, why, link);
+    fail_go(web, &mut d, path, None, false);
+    render(web, &d, fmt)
 }
 
 /// 처리기가 아직 없는 동작. 검사는 모두 지난 뒤다.
@@ -70,7 +114,11 @@ async fn llms() -> Response {
 }
 
 async fn missing(State(web): State<Arc<Web>>, req: Request) -> Response {
-    refuse(&web, req.uri().path(), req.headers(), 404, "not_found")
+    let fmt = Format::pick(req.uri().path(), req.headers()).0;
+    let get = req.method() == axum::http::Method::GET;
+    let mut d = Doc::fail(404, "not_found", None);
+    fail_go(&web, &mut d, req.uri().path(), req.uri().query().filter(|_| get), get);
+    render(&web, &d, fmt)
 }
 
 async fn now_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
@@ -80,7 +128,7 @@ async fn now_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>
     let flash = now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") };
     let mut d = now::load(&web, &who, &flash).await;
     item::link_rows(&mut d);
-    render(&web, &d, fmt)
+    show(&web, d, req.uri(), fmt)
 }
 
 async fn find_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
@@ -89,7 +137,7 @@ async fn find_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     let q = query.get("q").and_then(|v| v.first()).map_or("", String::as_str);
     let mut d = find::load(&web, &who, q).await;
     item::link_rows(&mut d);
-    render(&web, &d, fmt)
+    show(&web, d, req.uri(), fmt)
 }
 
 async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
@@ -100,7 +148,7 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
     let ask = item::Ask { edit: one("edit") == Some("1"), did: one("did"), say: one("say") };
     let d = item::load(&web, &who, id, &ask, None).await;
-    render(&web, &d, fmt)
+    show(&web, d, req.uri(), fmt)
 }
 
 async fn proposal_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
@@ -111,7 +159,7 @@ async fn proposal_page(State(web): State<Arc<Web>>, Extension(who): Extension<Ca
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
     let ask = proposal::Ask { edit: one("edit") == Some("1"), say: one("say") };
     let d = proposal::load(&web, &who, id, &ask, None).await;
-    render(&web, &d, fmt)
+    show(&web, d, req.uri(), fmt)
 }
 
 async fn bots_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
@@ -129,7 +177,7 @@ async fn bots_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
     let ask = bots::Ask { did: one("did"), say: one("say") };
     let d = bots::load(&web, &who, actor.as_deref(), &ask).await;
-    render(&web, &d, fmt)
+    show(&web, d, req.uri(), fmt)
 }
 
 async fn set_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
@@ -140,7 +188,7 @@ async fn set_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
     let ask = set::Ask { did: one("did"), say: one("say") };
     let d = set::load(&web, &who, id, &ask).await;
-    render(&web, &d, fmt)
+    show(&web, d, req.uri(), fmt)
 }
 
 /// 입력 칸의 한 줄 풀이(htmx 가 칸 아래에 넣는 조각). .json 으로 물으면 풀이를 JSON 으로 준다.

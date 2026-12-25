@@ -271,7 +271,7 @@ fn api_failures_show_a_warning_in_every_format() {
     let r = get(s.local, "/now", &[]);
     assert_eq!(r.status, 503);
     let html = r.text();
-    assert!(html.contains("data-role=\"notice\"") && html.contains("data-code=\"api_down\"") && html.contains("role=\"alert\""));
+    assert!(html.contains("data-role=\"fail\"") && html.contains("data-code=\"api_down\"") && html.contains("role=\"alert\""));
     assert!(html.contains("href=\"#i-warn\""), "경고는 색만이 아니라 경고 아이콘도");
     assert_eq!(get(s.local, "/now.json", &[]).json()["error"], "api_down");
     assert!(get(s.local, "/now.md", &[]).text().contains("(api_down)"));

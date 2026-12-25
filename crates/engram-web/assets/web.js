@@ -1,7 +1,9 @@
 // 엔그램 새 화면. 빌드 없는 스크립트 하나. 처음 열 때 지금 막대가 화면 위쪽 셋째 자리에 오게 내린다(그 위로 지난 것이 조금 보인다).
 // 쓰고 돌아온 알림(toast)은 주소의 물음 칸을 지우고(새로 고쳐도 다시 뜨지 않게) 잠시 뒤 숨긴다. 그 밖의 갱신은 htmx 가 맡는다.
+// 서버에 닿지 않으면(화면 31) 내용은 그대로 두고 아래에 알림 줄을 켠다. 그동안 양식은 한 번 물어보고 닿을 때만 보낸다.
 (function () {
   "use strict";
+  var off, when, KEY = "engram-cap";
   function toNow() {
     if (location.hash) return;
     var bar = document.getElementById("now");
@@ -14,6 +16,7 @@
     if (location.search && window.history && history.replaceState) {
       history.replaceState(null, "", location.pathname + location.hash);
     }
+    keep(t);
     if (!t) return;
     var hold = false;
     t.addEventListener("focusin", function () { hold = true; });
@@ -26,7 +29,59 @@
     }
     setTimeout(hide, 8000);
   }
+  // 입력 칸에 친 글: 보낼 때 이 탭에만 적어 두고, 거절(경고 알림)이나 거절 페이지 뒤 입력 칸으로 돌아오면 칸에 되돌린다.
+  // 잘 적혔으면(알림) 지운다. 찾기(?)는 찾기 화면으로 가니 적어 두지 않는다
+  function store(v) {
+    try { if (v) sessionStorage.setItem(KEY, v); else sessionStorage.removeItem(KEY); } catch (e) { /* 못 적으면 그냥 둔다 */ }
+  }
+  function keep(t) {
+    var cap = document.getElementById("cap"), v = null;
+    try { v = sessionStorage.getItem(KEY); } catch (e) { return; }
+    if (!v || document.querySelector("[data-role=fail]")) return;
+    if (cap && !cap.value && (!t || t.getAttribute("role") === "alert")) cap.value = v;
+    store("");
+  }
+  function two(n) { return (n < 10 ? "0" : "") + n; }
+  function seen() {
+    var d = new Date();
+    if (when) when.textContent = two(d.getHours()) + ":" + two(d.getMinutes());
+  }
+  function mark(kind) {
+    if (!off) return;
+    if (kind) off.setAttribute("data-kind", kind); else off.removeAttribute("data-held");
+    off.hidden = !kind;
+  }
+  function watch() {
+    off = document.querySelector("[data-role=offline]");
+    when = off && off.querySelector("[data-role=offline-when]");
+    seen();
+    // 다시 읽기(본문 #main)의 답만 본다. 실패한 답은 htmx 가 덮지 않는다(hx-status)
+    document.addEventListener("htmx:after:request", function (e) {
+      var c = e.detail && e.detail.ctx;
+      if (!c || !c.response || !c.sourceElement || c.sourceElement.id !== "main") return;
+      if (c.response.status >= 400) { mark("api"); return; }
+      mark("");
+      seen();
+    });
+    document.addEventListener("htmx:error", function (e) { if (e.detail && e.detail.ctx) mark("net"); });
+    window.addEventListener("offline", function () { mark("net"); });
+    document.addEventListener("submit", function (e) {
+      var f = e.target, by = e.submitter;
+      if (!off || off.hidden) {
+        var v = f.getAttribute("data-role") === "capture" && f.elements.text ? f.elements.text.value : "";
+        if (v.trim().charAt(0) !== "?") store(v);
+        return;
+      }
+      e.preventDefault();
+      fetch(location.pathname, { cache: "no-store", headers: { Accept: "application/json" } }).then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        mark("");
+        if (by) f.requestSubmit(by); else f.requestSubmit();
+      }).catch(function () { off.setAttribute("data-held", ""); });
+    }, true);
+  }
   function start() {
+    watch();
     toNow();
     toast();
   }

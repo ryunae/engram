@@ -7,6 +7,10 @@ pub const PAGE: &str = "page";
 pub const TABS: &str = "tabs";
 pub const TAB: &str = "tab";
 pub const NOTICE: &str = "notice";
+/// 잠금·오류·오프라인(화면 31)의 거절 칸. `data-kind` 는 lock, gate, missing, down, other.
+pub const FAIL: &str = "fail";
+/// 서버에 닿지 않을 때 화면 아래에 뜨는 줄(스크립트가 켜고 끈다). `data-kind` 는 net, api.
+pub const OFFLINE: &str = "offline";
 pub const NOWBAR: &str = "nowbar";
 pub const SCORE: &str = "score";
 pub const LANE: &str = "lane";
