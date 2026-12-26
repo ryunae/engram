@@ -8,9 +8,9 @@ use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
-    Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, Go, ItemView, Kind, Lane, Level, MapView, ModuleRow, Notice,
-    NowBar, Pick, PlanLine, ProposalView, Row, Score, SeatBox, Section, SetView, SplitCard, SplitForm, StarHead, Style, Tab, Toast, Tri,
-    Who, You,
+    Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, FixForm, Go, ItemView, Kind, Lane, Level, MapView, ModuleRow,
+    Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox, Section, SetView, SplitCard, SplitForm, StarGroup,
+    StarHead, Style, Tab, Toast, Tri, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite};
 use crate::role;
@@ -45,6 +45,7 @@ fn action_icon(name: &str) -> Option<Icon> {
         "task_drop" => Icon::Reject,
         "star_split" => Icon::Layers,
         "star_skip" => Icon::Reject,
+        "star_fix" | "star_move" | "star_rename" => Icon::Edit,
         _ => return None,
     })
 }
@@ -441,7 +442,7 @@ fn item_body(it: &ItemView) -> Html {
                         }
                     }
                     // 붙은 별은 읽을 때만(고칠 때는 저장 단추가 첫 화면에 남게)
-                    @if !it.stars.is_empty() && editing.is_none() {
+                    @if !it.stars.is_empty() && editing.is_none() && it.stars_form.is_none() {
                         @let chips: Vec<Chip> = it.stars.iter().map(|(n, h)| Chip { code: "star", label: n.clone(), count: None, href: h.clone(), here: false }).collect();
                         (chip_links(&chips, role::ITEM_STARS))
                     }
@@ -449,6 +450,8 @@ fn item_body(it: &ItemView) -> Html {
             }
             @if let Some(e) = editing {
                 (edit_form(it, e))
+            } @else if let Some(f) = &it.stars_form {
+                (star_fix_form(f))
             } @else {
                 @if !it.plan.is_empty() { (plan(&it.plan)) }
                 @if !it.fields.is_empty() {
@@ -465,6 +468,9 @@ fn item_body(it: &ItemView) -> Html {
                         a.b.p href={ (crate::views::item::PREFIX) (it.id) "?edit=1" } data-role=(role::ACTION) data-action=(e.act.action.name) {
                             (icon(Icon::Edit, Size::Row)) span { (e.act.action.label) }
                         }
+                    }
+                    @if let Some(f) = &it.stars_fix {
+                        a.b href=(f) data-role=(role::FIX_OPEN) { (icon(Icon::Stars, Size::Row)) span { (words::FIX_ITEM_OPEN) } }
                     }
                     @if let Some(o) = &it.old_href { a.b href=(o) { (icon(Icon::Open, Size::Row)) span { (words::ITEM_OPEN_OLD) } } }
                 }
@@ -741,6 +747,8 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Map(m) => star_map(m),
         Block::Star(h) => star_head(h, you),
         Block::Split(f) => split_form(f),
+        Block::Fix(f) => star_fix_form(f),
+        Block::Rename(f) => rename_form(f),
     }
 }
 
@@ -919,6 +927,77 @@ pub fn split_form(f: &SplitForm) -> Html {
     }
 }
 
+/// 옮길 별 고르기(공용 부품). 입력 칸과 같은 `.fld .in` 안의 고르기 칸(높이 44)이고 큰 별마다 묶는다.
+/// 기기의 고르기 화면(폰은 아래에서 올라오는 목록)을 쓴다. 별이 수십 개라 고르기 목록(`.picks`)보다 짧다.
+fn star_choice(label: &str, name: &str, groups: &[StarGroup], on: Option<&str>, hint: Option<&str>) -> Html {
+    html! {
+        label.fld data-role=(role::STAR_TO) {
+            span.lb { (label) }
+            span.in.sel {
+                select name=(name) {
+                    option value="" selected[on.is_none()] { (words::FIX_TO_NONE) }
+                    @for g in groups {
+                        optgroup label=(g.label.as_deref().unwrap_or(words::FIX_TO_TOP)) {
+                            @for (id, n) in &g.stars { option value=(id) selected[on == Some(id.as_str())] { (n) } }
+                        }
+                    }
+                }
+                (icon(Icon::Chev, Size::Small))
+            }
+            @if let Some(h) = hint { span.hint { (h) } }
+        }
+    }
+}
+
+/// 별 고치기 양식(공용 부품). 별 판은 노트를, 항목 화면은 붙은 별을 고르고(`.picks`), 옮길 별을 고른다.
+/// 옮기기(주 단추)와 떼기가 같은 양식의 두 단추다(`do`). 항목 화면에서는 본문 자리에 앉는다.
+pub fn star_fix_form(f: &FixForm) -> Html {
+    let title = if f.code == "item" { words::FIX_ITEM_TITLE } else { words::FIX_TITLE };
+    html! {
+        section.fixf aria-labelledby="h-fix" data-code=(f.code) {
+            h2 id="h-fix" { (icon(Icon::Edit, Size::Row)) span { (title) } }
+            form.edit method="post" action=(f.act.path) data-role=(role::STAR_FIX) {
+                (hidden(&f.act))
+                (pick_list(f.picks_title, f.picks_note, &f.picks, f.picks_empty))
+                @if let Some(n) = &f.next {
+                    p.more data-role=(role::MORE) { a.b href=(n) rel="next" { (icon(Icon::Chev, Size::Row)) span { (words::NEXT_PAGE) } } }
+                }
+                @if let Some(h) = &f.hint { p.hint { (icon(Icon::Warn, Size::Small)) span { (h) } } }
+                (star_choice(words::FIX_TO_LABEL, "to", &f.to, f.to_on.as_deref(), Some(words::FIX_TO_HINT)))
+                p.hint { (icon(Icon::Revert, Size::Small)) span { (words::FIX_KEEP) } }
+                div.acts {
+                    button.b.p type="submit" name="do" value="move" data-role=(role::ACTION) data-action=(f.act.action.name) data-do="move" {
+                        (icon(Icon::Delegate, Size::Row)) span { (words::FIX_MOVE) }
+                    }
+                    button.b type="submit" name="do" value="remove" data-role=(role::ACTION) data-action=(f.act.action.name) data-do="remove" {
+                        (icon(Icon::Reject, Size::Row)) span { (words::FIX_REMOVE) }
+                    }
+                    a.b href=(f.cancel) { span { (words::FIX_CANCEL) } }
+                }
+            }
+        }
+    }
+}
+
+/// 별 이름 바꾸기 양식. 칸은 고치는 양식과 같은 `.fld .in` 이다.
+pub fn rename_form(f: &RenameForm) -> Html {
+    html! {
+        section.fixf aria-labelledby="h-rename" {
+            h2 id="h-rename" { (icon(Icon::Edit, Size::Row)) span { (words::RENAME_TITLE) } }
+            form.edit method="post" action=(f.act.path) data-role=(role::STAR_RENAME) {
+                (hidden(&f.act))
+                (field(words::RENAME_LABEL, "name", &f.name, 100, Some(words::RENAME_HINT), true))
+                div.acts {
+                    button.b.p type="submit" data-role=(role::ACTION) data-action=(f.act.action.name) {
+                        (icon(Icon::Edit, Size::Row)) span { (f.act.action.label) }
+                    }
+                    a.b href=(f.cancel) { span { (words::FIX_CANCEL) } }
+                }
+            }
+        }
+    }
+}
+
 /// 별 하나의 머리. 위 길(별자리, 큰 별), 이름(명조), 수 한 줄, 알림, 나누기 권하기, 나누기 여는 길, 아래 별 칩.
 pub fn star_head(h: &StarHead, you: &You) -> Html {
     html! {
@@ -943,8 +1022,14 @@ pub fn star_head(h: &StarHead, you: &You) -> Html {
             @if let Some(n) = &h.note { p.note { (n) } }
             @if let Some(c) = &h.split { (split_card(c, you)) }
             (chip_links(&h.chips, role::CHIPS))
-            @if let Some(o) = h.split_open.as_deref().filter(|_| you.can_write() && you.can(find("star_split"))) {
-                div.acts { a.b href=(o) data-role=(role::SPLIT_OPEN) { (icon(Icon::Layers, Size::Row)) span { (words::SPLIT_OPEN) } } }
+            @let open = |o: &Option<String>, name: &str| o.clone().filter(|_| you.can_write() && you.can(find(name)));
+            @let (fix, split, rename) = (open(&h.fix_open, "star_fix"), open(&h.split_open, "star_split"), open(&h.rename_open, "star_rename"));
+            @if fix.is_some() || split.is_some() || rename.is_some() {
+                div.acts {
+                    @if let Some(o) = fix { a.b href=(o) data-role=(role::FIX_OPEN) { (icon(Icon::Edit, Size::Row)) span { (words::FIX_OPEN) } } }
+                    @if let Some(o) = split { a.b href=(o) data-role=(role::SPLIT_OPEN) { (icon(Icon::Layers, Size::Row)) span { (words::SPLIT_OPEN) } } }
+                    @if let Some(o) = rename { a.b href=(o) data-role=(role::RENAME_OPEN) { (icon(Icon::Edit, Size::Row)) span { (words::RENAME_OPEN) } } }
+                }
             }
         }
     }

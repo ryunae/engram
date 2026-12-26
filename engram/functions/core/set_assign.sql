@@ -4,6 +4,8 @@
 -- 되돌린 묶음에는 더 잇지 않는다. 쓰기 길을 가리지 않게 트리거로 돈다(API 밖 SQL 도 같다).
 -- 주인 쓰기는 묶지 않는다. 다만 주인 길이 묶음을 열어 engram.owner_set 에 적었으면(별 나누기 core.star_split, 2026-12-26)
 -- 그 묶음에 넣는다. 그래야 사람이 한 나누기도 묶음 화면과 core.set_revert 로 통째로 되돌린다.
+-- 되돌리기가 뗀 연결을 다시 붙일 때는 그 연결을 처음 붙인 묶음을 engram.set_back 에 적는다(별 고치기, 2026-12-26). 그 줄은
+-- 그 묶음 것으로 남아, 사람이 고친 것을 되돌린 뒤 봇 묶음을 되돌려도 봇이 붙인 연결이 떨어진다.
 CREATE OR REPLACE FUNCTION core.set_assign()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -11,9 +13,16 @@ AS $function$
 declare
   v_gap constant interval := interval '10 minutes';
   v_cur text := current_setting('engram.set', true);
-  v_set bigint;
+  v_set bigint; v_back text;
 begin
-  if new.set_id is not null or v_cur = 'off' or current_setting('engram.purge', true) = txid_current()::text then
+  if new.set_id is not null or current_setting('engram.purge', true) = txid_current()::text then
+    return new;
+  end if;
+  if v_cur = 'off' then
+    if tg_table_name = 'link_events' then
+      v_back := current_setting('engram.set_back', true);
+      if v_back ~ '^[0-9]{1,18}$' then new.set_id := v_back::bigint; end if;
+    end if;
     return new;
   end if;
   -- new.kind 는 연결 변경에만 있다. 한 식에 두면 항목 변경에서도 그 칸을 찾다 실패한다

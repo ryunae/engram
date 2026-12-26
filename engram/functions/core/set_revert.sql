@@ -2,7 +2,12 @@
 -- 항목: 묶음이 만든 항목은 그만둠으로 둔다(그 뒤 다른 쓰기가 손댔으면 둔다). 프로젝트·영역·사람·장소에는 그만둠이 없어
 --       그 틀의 보관 단계 상태로 둔다(보관 단계가 없는 틀이면 두고 kept 에 남긴다). 고친 항목은 묶음이 바꾼 칸마다 묶음 앞의 값으로 돌린다.
 --       그 뒤 다른 쓰기가 같은 칸을 고쳤으면 그 칸은 두고 지금 값과 묶음 앞의 값을 kept 에 남긴다(사람이 두 값을 견준다).
+--       「손댔다」는 지금 값으로 본다(2026-12-26 별 고치기): 다른 쓰기가 고쳤다가 되돌려 지금 값이 묶음이 남긴 값과 같으면
+--       손대지 않은 것이다. 그래야 사람이 바꾼 이름을 되돌린 뒤 봇 묶음을 되돌려도 봇이 바꾼 이름이 남지 않는다.
+--       만든 영역은 다른 쓰기가 붙인 영역 연결이 남아 있어도 둔다(linked_after: 사람이 그 별로 옮긴 노트가 보관된 별에 남지 않게).
 -- 연결: 늦은 것부터 거꾸로 푼다. 더한 연결은 아직 있으면 떼고, 뗀 연결은 같은 연결이 없으면 다시 붙인다.
+--       다시 붙인 줄은 그 연결을 처음 붙인 묶음 것으로 적는다(engram.set_back, core.set_assign). 그 묶음이 이미 되돌렸으면
+--       다시 붙이지 않고 kept 에 set_reverted 로 남기고, 이 묶음이 붙였다 뗀 것이면 그냥 둔다.
 -- 별칭: 제목을 되돌린 프로젝트에서, 묶음 동안 그 이름표가 더한 별칭(이름을 바꾸면 새 이름이 별칭으로 붙는다)을 뗀다.
 --       별칭 기록에는 묶음 번호가 없어 이름표와 묶음의 처음·끝 시각으로 고른다. 지금 제목과 같은 별칭은 두고, 만든 항목의 별칭도 둔다.
 -- 되돌리는 쓰기는 묶음에 들지 않는다(engram.set = off). 쓰기 하나가 거절되면 그것만 kept 에 남기고 나머지는 한다.
@@ -15,7 +20,7 @@ declare
   s core.change_sets; it core.items; r record; e record; f text;
   v_kept jsonb := '[]'; v_restore jsonb; v_now jsonb; v_before jsonb; v_status text;
   v_items integer := 0; v_links integer := 0; v_aliases integer := 0; v_err text; v_last integer; v_first integer;
-  v_stop text; v_renamed bigint[] := '{}';
+  v_stop text; v_renamed bigint[] := '{}'; v_end jsonb; v_origin bigint; v_gone boolean; v_why text;
 begin
   perform core.gate(p_self_host, p_epoch);
   perform set_config('TimeZone', core.tz(), true);
@@ -32,11 +37,24 @@ begin
         perform core.remove_link(p_self_host, p_epoch, p_actor, e.link_id, null);
         v_links := v_links + 1;
       elsif e.op = 'remove' and not exists (select 1 from core.links l where l.from_id = e.from_id and l.to_id = e.to_id and l.kind = e.kind) then
-        perform core.add_link(p_self_host, p_epoch, p_actor, e.from_id, e.to_id, e.kind, e.props, null);
-        v_links := v_links + 1;
+        select a.set_id, c.reverted_at is not null into v_origin, v_gone
+          from core.link_events a left join core.change_sets c on c.id = a.set_id
+         where a.link_id = e.link_id and a.op = 'add';
+        if v_origin = p_set then
+          null;
+        elsif v_gone then
+          v_kept := v_kept || jsonb_build_array(jsonb_build_object('link_id', e.link_id, 'from_id', e.from_id, 'to_id', e.to_id,
+                      'kind', e.kind, 'op', e.op, 'set', v_origin, 'why', 'set_reverted'));
+        else
+          perform set_config('engram.set_back', coalesce(v_origin::text, ''), true);
+          perform core.add_link(p_self_host, p_epoch, p_actor, e.from_id, e.to_id, e.kind, e.props, null);
+          perform set_config('engram.set_back', '', true);
+          v_links := v_links + 1;
+        end if;
       end if;
     exception when raise_exception then
       get stacked diagnostics v_err = message_text;
+      perform set_config('engram.set_back', '', true);
       v_kept := v_kept || jsonb_build_array(jsonb_build_object('link_id', e.link_id, 'from_id', e.from_id, 'to_id', e.to_id,
                   'kind', e.kind, 'op', e.op, 'why', coalesce(substring(v_err from 'kb_reject:([a-z_]+)'), 'refused')));
     end;
@@ -48,10 +66,25 @@ begin
     select a.status into v_status from core.state_at('infinity') a where a.id = r.item_id;
     v_restore := '{}';
     if r.first_v = 1 then
-      -- 묶음이 만든 항목. 다른 쓰기가 손댔으면 사람이 받아들인 것으로 보고 둔다
-      if exists (select 1 from core.item_events x where x.item_id = r.item_id and x.set_id is distinct from p_set) then
+      -- 묶음이 만든 항목. 다른 쓰기가 남긴 칸이 있거나(지금 값이 이 묶음이 마지막으로 적은 값과 다르다), 다른 쓰기가 붙인
+      -- 영역 연결이 남아 있으면 사람이 받아들인 것으로 보고 둔다
+      v_why := case
+        when exists (
+          select 1 from (select distinct k from core.item_events x, jsonb_object_keys(x.changes) k
+                          where x.item_id = r.item_id and x.set_id is distinct from p_set) o
+           where (select x.changes -> o.k from core.item_events x where x.item_id = r.item_id and x.changes ? o.k
+                   order by x.version desc limit 1)
+                 is distinct from coalesce((select x.changes -> o.k from core.item_events x
+                                             where x.item_id = r.item_id and x.set_id = p_set and x.changes ? o.k
+                                             order by x.version desc limit 1),
+                                           case o.k when 'props' then '{}'::jsonb when 'tags' then '[]'::jsonb else 'null'::jsonb end))
+          then 'changed_after'
+        when exists (select 1 from core.links l join core.link_events a on a.link_id = l.id and a.op = 'add'
+                      where l.to_id = r.item_id and l.kind = 'area' and a.set_id is distinct from p_set)
+          then 'linked_after' end;
+      if v_why is not null then
         v_kept := v_kept || jsonb_build_array(jsonb_build_object('item_id', it.id, 'title', it.title, 'kind', it.kind,
-                    'field', 'made', 'why', 'changed_after'));
+                    'field', 'made', 'why', v_why));
       else
         v_stop := case when it.kind = 'project'
                     then (select t.value from core.type_statuses(it.type) t where t.stage = '보관' order by t.n limit 1)
@@ -74,8 +107,8 @@ begin
         v_before := coalesce(v_before, 'null');
         select x.changes -> f into v_now from core.item_events x
          where x.item_id = r.item_id and x.changes ? f order by x.version desc limit 1;
-        if exists (select 1 from core.item_events x where x.item_id = r.item_id and x.version > v_last and x.changes ? f
-                     and x.set_id is distinct from p_set) then
+        select x.changes -> f into v_end from core.item_events x where x.item_id = r.item_id and x.version = v_last;
+        if v_now is distinct from v_end then
           -- 본문은 길어서 두 값을 싣지 않는다(항목 화면에서 본다)
           v_kept := v_kept || jsonb_build_array(jsonb_build_object('item_id', it.id, 'title', it.title, 'kind', it.kind,
                       'field', f, 'now', case when f = 'body' then null else v_now end,

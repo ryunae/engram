@@ -93,11 +93,11 @@ ME = "owner"  # 시험용 사람 이름표
 
 
 def pull(items=(), pages=None, blocks=None, eng="new", state=None, areas=(), made=None, projects=None, fail=None, push=False,
-         humans=None, history=None):
+         humans=None, history=None, detached=()):
     state = state if state is not None else {"cursor": None, "pages": {}, "retry": []}
-    return ns.Sync(Api(blocks), Eng(fail) if eng == "new" else eng, {"dbs": {}, "pages": pages or {}}, state,
-                   {"tz": "Asia/Seoul", "items": list(items), "areas": list(areas), "made": made or {}}, {}, SINCE, projects, push,
-                   humans=humans, history=history)
+    data = {"tz": "Asia/Seoul", "items": list(items), "areas": list(areas), "made": made or {}, "detached": list(detached)}
+    return ns.Sync(Api(blocks), Eng(fail) if eng == "new" else eng, {"dbs": {}, "pages": pages or {}}, state, data, {}, SINCE, projects,
+                   push, humans=humans, history=history)
 
 
 class Markdown(unittest.TestCase):
@@ -224,6 +224,29 @@ class Create(unittest.TestCase):
         p.run([("tasks", page("n1", "글")), ("tasks", page("n2", "새 제목"))])
         self.assertEqual(p.state["pages"], {})
         self.assertEqual((p.count["새 할 일(나)"], p.count["고칠 글"]), (1, 1))
+
+
+class Areas(unittest.TestCase):
+    """노션 노트의 영역 칸을 엔그램 영역 연결로 잇는다. 엔그램에서 뗀 영역(별 고치기)은 노션 칸에 남아도 다시 잇지 않는다."""
+
+    def go(self, detached=(), areas=()):
+        note = item(1, "note", "메모")
+        stars = [item(5, "project", "건강", subkind="area"), item(6, "project", "운동", subkind="area")]
+        pages = {"notes:1": {"id": "n1"}, "areas:5": {"id": "ar5"}, "areas:6": {"id": "ar6"}}
+        p = pull([note, *stars], pages, {"n1": []}, detached=detached, areas=areas)
+        p.run([("notes", page("n1", "메모", **{nm.AREA: ("relation", [{"id": "ar5"}, {"id": "ar6"}])}))])
+        return [c[2]["to"] for c in p.eng.calls if c[1] == "/link"], p
+
+    def test_areas_missing_in_engram_are_linked(self):
+        self.assertEqual(self.go()[0], [5, 6])
+
+    def test_area_detached_in_engram_is_not_linked_again(self):
+        linked, p = self.go(detached=[[1, 5]])
+        self.assertEqual(linked, [6])
+        self.assertEqual(p.count["엔그램에서 뗀 영역(다시 안 붙임)"], 1)
+
+    def test_linked_area_is_left_alone(self):
+        self.assertEqual(self.go(areas=[[1, 5], [1, 6]])[0], [])
 
 
 class Update(unittest.TestCase):

@@ -9,7 +9,11 @@
 //! - 나누기(사람만, 맨 위 별): 별 머리의 「나누기」가 `?split=1` 양식(새 아래 별 이름, 묶음과 노트 고르기)을 연다. 아래 별에 없는
 //!   노트가 기준(설정 star_split_at, 기본 100)을 넘으면 머리 아래에 권하기 카드를 두고(묶음 하나로 바로 나누기, 골라서, 넘기기),
 //!   봇이 남긴 나누기 제안이 있으면 그 제안을 묻는다. 나눈 뒤에는 이 별 판에 그 묶음을 되돌리는 단추가 뜬다.
-//! - 붙이기·떼기·합치기·이름 바꾸기·고정 바꾸기는 동작 표에 있고 처리기는 다음 판이다. 봇 묶음 되돌리기는 묶음 화면에서 한다
+//! - 고치기(사람만): 별 머리의 「고치기」가 `?fix=1` 양식을 연다. 이 판의 노트(쪽마다 50개)를 골라 떼거나 다른 별로 옮긴다.
+//!   큰 별 판이면 아래 별에 붙은 것도 함께 뗀다. 한 번이 묶음 하나라 알림의 되돌리기로 되돌린다. 항목 화면의 별 고치기도
+//!   옮길 별 목록(`targets`)을 여기서 가져간다.
+//! - 이름 바꾸기(사람만): `?rename=1` 양식. 옛 이름은 별칭으로 남는다. 바꾼 뒤에는 새 이름의 판으로 가서 되돌리기를 띄운다.
+//! - 합치기·고정 바꾸기·붙이기는 동작 표에 있고 처리기는 다음 판이다. 봇 묶음 되돌리기는 묶음 화면에서 한다
 //!   (별 판에서 누르면 그 묶음이 다른 별에 붙인 것까지 한꺼번에 되돌아가서다).
 
 use engram_core::json::Value;
@@ -20,8 +24,8 @@ use crate::Web;
 use crate::actions::find;
 use crate::api::{ApiFail, bearer};
 use crate::doc::{
-    Act, Block, Chip, Doc, Group, Kind, MapStar, MapView, Pick, Row, Section, SplitCard, SplitForm, StarHead, StarsPage, Style, Tab, Toast,
-    You,
+    Act, Block, Chip, Doc, FixForm, Group, Kind, MapStar, MapView, Pick, RenameForm, Row, Section, SplitCard, SplitForm, StarGroup,
+    StarHead, StarsPage, Style, Tab, Toast, You,
 };
 use crate::guard::Caller;
 use crate::views::proposal::who_of;
@@ -334,6 +338,16 @@ pub struct Ask<'a> {
     pub set: Option<&'a str>,
     pub sub: Option<&'a str>,
     pub moved: Option<&'a str>,
+    /// 고치기 양식을 연다(`?fix=1`). 고른 노트는 `notes`(`n`), 옮길 별은 `to` 다(거절된 뒤 다시 열 때).
+    pub fix: bool,
+    pub to: Option<&'a str>,
+    /// 고친 뒤 그대로 둔 수(`skip`).
+    pub skip: Option<&'a str>,
+    /// 이름 바꾸기 양식을 연다(`?rename=1`). 친 이름은 `name` 이다. 바꾼 뒤면 옛 이름(`old`)으로 되돌아갈 곳을 만든다.
+    pub rename: bool,
+    pub old: Option<&'a str>,
+    /// 고치기 양식의 옮길 별(지도, `/stars`). 양식을 열 때만 읽는다.
+    pub map: Option<&'a Value>,
 }
 
 /// 별 판이 주소로 받는 거절 까닭(정해 둔 것만 알린다).
@@ -353,10 +367,18 @@ pub const SAY_CODES: &[&str] = &[
     "set_reverted",
     "set_too_old",
     "own_only",
+    "nothing_chosen",
+    "no_target",
+    "nothing_to_fix",
+    "same_star",
+    "star_not_live",
+    "same_name",
+    "reserved_name",
 ];
 
 /// 별 판이 주소로 받는 해낸 것.
-pub const DID_CODES: &[&str] = &["split", "split_skip", "rejected", "later", "set_reverted", "set_partly"];
+pub const DID_CODES: &[&str] =
+    &["split", "split_skip", "rejected", "later", "set_reverted", "set_partly", "star_moved", "star_removed", "star_renamed"];
 
 /// 쪽 표지(`마이크로초_id`)인지. API 가 다시 보지만 주소에 그대로 싣기 전에 거른다.
 fn cursor_ok(c: &str) -> bool {
@@ -401,17 +423,22 @@ pub async fn load(web: &Web, who: &Caller, t: &Target, ask: &Ask<'_>) -> Doc {
                 "/star?name={}&day={}{}{}",
                 engram_core::py::quote_plus(name),
                 today_of(web),
-                if ask.split { String::new() } else { cursor_q(ask.cursor) },
-                if ask.own || ask.split { "&own=1" } else { "" }
+                if ask.split || ask.rename { String::new() } else { cursor_q(ask.cursor) },
+                if (ask.own || ask.split) && !ask.fix { "&own=1" } else { "" }
             );
-            match web.api.get(b, q).await {
+            // 고치기 양식은 옮길 별(지도)도 읽는다. 못 읽으면 떼기만 남는다
+            let map = async { if ask.fix { read_map(web, b.clone()).await.ok() } else { None } };
+            let (got, map) = tokio::join!(web.api.get(b.clone(), q), map);
+            match got {
                 Ok(v) => {
                     // 아래 별 주소는 그 큰 별 아래에서만(이름이 같은 다른 별로 가지 않게)
                     let parent = get(&v, "parent").and_then(|p| s(p, "name"));
                     if second.is_some() && parent != Some(first.as_str()) {
                         return Doc::fail(404, "not_found", None);
                     }
-                    star_doc(web, &v, ask, you)
+                    let mut ask = ask.clone();
+                    ask.map = map.as_ref();
+                    star_doc(web, &v, &ask, you)
                 }
                 Err(e) => return fail(&e),
             }
@@ -468,6 +495,8 @@ fn small_doc(map: &Value, you: You) -> Doc {
         note: Some(words::STARS_SMALL_NOTE.to_owned()),
         split: None,
         split_open: None,
+        fix_open: None,
+        rename_open: None,
         chips: map_chips(map, small.len(), Some(&Target::Small)),
     })));
     d.blocks.push(Block::Section(Section {
@@ -606,7 +635,8 @@ fn star_doc(web: &Web, v: &Value, ask: &Ask<'_>, you: You) -> Doc {
     let sp = get(v, "split").cloned().unwrap_or(Value::Null);
     let top = truthy(&sp, "top");
     let forming = ask.split && top;
-    let card = if forming { None } else { split_card(web, &sp, &id, &base, !children.is_empty()) };
+    // 양식(나누기, 고치기, 이름 바꾸기)을 연 동안은 권하기 카드를 두지 않는다
+    let card = if forming || ask.fix || ask.rename { None } else { split_card(web, &sp, &id, &base, !children.is_empty()) };
     let head = StarHead {
         id: Some(id.clone()),
         name: name.clone(),
@@ -616,15 +646,30 @@ fn star_doc(web: &Web, v: &Value, ask: &Ask<'_>, you: You) -> Doc {
             if c.is_empty() { vec![words::star_count(words::KIND_NOTE, 0)] } else { c }
         },
         note: (!truthy(&star, "live")).then(|| words::STARS_SHELVED.to_owned()),
-        split_open: (top && !forming && card.is_none()).then(|| format!("{base}?split=1")),
+        split_open: (top && !forming && !ask.fix && !ask.rename && card.is_none()).then(|| format!("{base}?split=1")),
         split: card,
+        fix_open: (!forming && !ask.fix && !ask.rename).then(|| format!("{base}?fix=1")),
+        rename_open: (!forming && !ask.fix && !ask.rename).then(|| format!("{base}?rename=1")),
         chips,
     };
     let mut d = Doc::page(base.clone(), format!("{name} | {}", words::STARS_TITLE), Tab::Stars, you);
-    d.toast = toast(ask, &children, &base);
+    d.toast = toast(ask, &children, &base, &name, parent_name);
     d.blocks.push(Block::Star(Box::new(head)));
     if forming && let Some(f) = split_form(web, v, &sp, &id, &base, ask, today) {
         d.blocks.push(Block::Split(Box::new(f)));
+        return d;
+    }
+    if ask.rename
+        && let Some(act) = Act::new(find("star_rename"), &[&id], true)
+    {
+        let name = ask.name.map_or_else(|| name.clone(), str::to_owned);
+        d.blocks.push(Block::Rename(Box::new(RenameForm { act: act.with("back", Some(base.clone())), name, cancel: base.clone() })));
+        return d;
+    }
+    if ask.fix
+        && let Some(f) = fix_form(web, v, &id, &base, ask, today)
+    {
+        d.blocks.push(Block::Fix(Box::new(f)));
         return d;
     }
     // 다음 쪽은 노트만 잇는다
@@ -773,12 +818,91 @@ fn split_form(web: &Web, v: &Value, sp: &Value, id: &str, base: &str, ask: &Ask<
     Some(SplitForm { act, name, more: own.saturating_sub(notes.len()), groups, notes, own, cancel: base.to_owned() })
 }
 
+/// 옮길 별 목록(공용 고르기 칸의 묶음). 큰 별마다 그 별과 아래 별을 묶고(지도 차례: 고정 먼저, 그다음 수가 많은 차례),
+/// 아래 별이 없는 맨 위 별은 「다른 별」 한 묶음이다. `skip` 은 뺄 별(지금 별 판)이다. 지도에는 산 별만 온다.
+pub fn targets(map: &Value, skip: Option<&str>) -> Vec<StarGroup> {
+    let stars = stars_of(map);
+    let (on, small) = ring(&stars, &pins_of(map));
+    let pair = |x: &Star| (x.id.clone(), x.name.clone());
+    let keep = |x: &&Star| skip != Some(x.id.as_str());
+    let mut out = Vec::new();
+    let mut lone = Vec::new();
+    for top in on.iter().chain(small.iter()) {
+        let k = kids(&stars, &top.id);
+        if k.is_empty() {
+            if keep(&top) {
+                lone.push(pair(top));
+            }
+            continue;
+        }
+        let group: Vec<(String, String)> = std::iter::once(top).chain(k).filter(keep).map(pair).collect();
+        if !group.is_empty() {
+            out.push(StarGroup { label: Some(top.name.clone()), stars: group });
+        }
+    }
+    if !lone.is_empty() {
+        out.push(StarGroup { label: None, stars: lone });
+    }
+    out
+}
+
+/// 별 판 고치기 양식. 고르기는 이 판 노트 한 쪽(큰 별은 아래 별 노트도), 옮길 별은 지도의 산 별에서 이 별을 뺀 것이다.
+fn fix_form(web: &Web, v: &Value, id: &str, base: &str, ask: &Ask<'_>, today: Date) -> Option<FixForm> {
+    let act = Act::new(find("star_fix"), &[id], true)?.with("back", Some(base.to_owned()));
+    let picks = list(v, "notes")
+        .iter()
+        .filter_map(|x| {
+            let nid = int(x, "id")?;
+            let r = note_row(web, x, today, Kind::Note);
+            Some(Pick { name: "n", on: ask.notes.contains(&nid.as_str()), label: r.title, meta: r.meta, value: nid })
+        })
+        .collect();
+    let next = s(v, "next").filter(|c| cursor_ok(c)).map(|c| format!("{base}?fix=1&cursor={c}"));
+    Some(FixForm {
+        code: "board",
+        act,
+        picks_title: words::FIX_NOTES,
+        picks_note: Some(words::FIX_NOTES_NOTE),
+        picks_empty: words::EMPTY_STAR_NOTES,
+        picks,
+        next,
+        to: ask.map.map(|m| targets(m, Some(id))).unwrap_or_default(),
+        to_on: ask.to.filter(|t| digits(t)).map(str::to_owned),
+        hint: None,
+        cancel: base.to_owned(),
+    })
+}
+
+fn digits(x: &str) -> bool {
+    !x.is_empty() && x.len() <= 18 && x.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// 고친 뒤 알림의 수(`n`, `skip`). 숫자가 아니면 0.
+fn n_of(v: Option<&str>) -> usize {
+    v.filter(|x| digits(x)).and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+/// 묶음 하나를 되돌리는 알림 단추. 돌아올 곳은 `back` 이다.
+pub fn undo_set(set: Option<&str>, back: &str) -> Option<Act> {
+    set.filter(|x| digits(x)).and_then(|set| Act::new(find("revert_set"), &[set], false)).map(|a| a.with("back", Some(back.to_owned())))
+}
+
 /// 별 판의 알림. 나눴으면 새 아래 별 이름과 옮긴 수, 그 묶음을 되돌리는 단추(돌아올 곳은 이 별 판)를 둔다.
-fn toast(ask: &Ask<'_>, children: &[&Value], base: &str) -> Option<Toast> {
-    let digits = |x: &&str| !x.is_empty() && x.len() <= 18 && x.bytes().all(|b| b.is_ascii_digit());
+/// 고쳤으면 고친 수와 되돌리기, 이름을 바꿨으면 새 이름과 되돌리기(돌아올 곳은 옛 이름의 판)다.
+fn toast(ask: &Ask<'_>, children: &[&Value], base: &str, name: &str, parent: Option<&str>) -> Option<Toast> {
+    let digits = |x: &&str| digits(x);
     if let Some(code) = ask.did.and_then(|c| DID_CODES.iter().find(|x| **x == c)) {
-        if *code != "split" {
-            return Some(Toast { code, text: words::did(code, ""), warn: false, undo: None });
+        match *code {
+            "star_moved" | "star_removed" => {
+                let text = words::fix_done(*code == "star_moved", n_of(ask.moved), n_of(ask.skip));
+                return Some(Toast { code, text, warn: false, undo: undo_set(ask.set, base) });
+            }
+            "star_renamed" => {
+                let back = ask.old.and_then(name_of).map_or_else(|| PATH.to_owned(), |o| href(&o, parent));
+                return Some(Toast { code, text: words::rename_done(name), warn: false, undo: undo_set(ask.set, &back) });
+            }
+            "split" => {}
+            _ => return Some(Toast { code, text: words::did(code, ""), warn: false, undo: None }),
         }
         let sub = ask.sub.filter(digits).and_then(|i| children.iter().find(|c| int(c, "id").as_deref() == Some(i)));
         let n = ask.moved.filter(digits).and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -824,6 +948,8 @@ fn rest_doc(web: &Web, v: &Value, t: &Target, ask: &Ask<'_>, you: You) -> Doc {
         note: Some(note.to_owned()),
         split: None,
         split_open: None,
+        fix_open: None,
+        rename_open: None,
         chips: Vec::new(),
     })));
     if float && ask.cursor.is_none() {

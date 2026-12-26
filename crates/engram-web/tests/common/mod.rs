@@ -398,13 +398,98 @@ impl Store {
     }
 }
 
-/// 별 쓰기(`POST /stars/split`, `POST /stars/skip`). API 처럼 주인 토큰과 주인 이름표만 받는다.
+/// 가짜 별 이름(지도의 별). 없으면 없다.
+fn star_name_of(id: i64) -> Option<String> {
+    stars()["stars"].as_array().unwrap().iter().find(|x| x["id"] == id).and_then(|x| x["name"].as_str().map(str::to_owned))
+}
+
+impl Store {
+    /// 고친 묶음 하나(주인)를 남기고 그 머리를 준다.
+    fn owner_set(&mut self, why: String, source: &str, changes: i64) -> Value {
+        let set = 90 + self.sets.keys().filter(|k| **k >= 90).count() as i64;
+        self.sets.insert(
+            set,
+            json!({"id": set, "actor": "user", "why": why, "source": source, "started_at": NOW, "last_at": NOW, "changes": changes,
+                   "reverted_at": null, "reverted_by": null, "kept": [], "live": false, "can_revert": true, "revert_until": null,
+                   "items_list": [], "links_list": [], "made": 0, "titles": []}),
+        );
+        set_head(&self.sets[&set])
+    }
+
+    /// 별 고치기(`POST /stars/fix`). 뗄 별과 옮길 별은 지도의 별이어야 한다. 노트 803 은 이미 떼어져 그대로 두고(not_linked),
+    /// 999 만 고르면 뗄 것이 없다(nothing_to_fix). 옮길 별 709(사진)는 보관한 별이라 받지 않는다.
+    fn fix(&mut self, body: &Value) -> Result<Value, Reply> {
+        let refuse = |status: u16, e: &str| Err(Reply::json(status, &json!({"error": e})));
+        let ids = |k: &str| body[k].as_array().map(|l| l.iter().map(Value::as_i64).collect::<Option<Vec<i64>>>());
+        let (Some(Some(items)), Some(Some(from))) = (ids("items"), ids("from")) else { return refuse(400, "invalid_change") };
+        if items.is_empty() || from.is_empty() || !body["deep"].is_boolean() {
+            return refuse(400, "invalid_change");
+        }
+        let Some(names) = from.iter().map(|f| star_name_of(*f)).collect::<Option<Vec<String>>>() else { return refuse(404, "not_found") };
+        let to = match &body["to"] {
+            Value::Null => None,
+            t => {
+                let t = t.as_i64().unwrap_or(0);
+                if from.contains(&t) {
+                    return refuse(409, "same_star");
+                }
+                if t == 709 {
+                    return refuse(409, "star_not_live");
+                }
+                let Some(n) = star_name_of(t) else { return refuse(404, "not_found") };
+                Some((t, n))
+            }
+        };
+        let skipped: Vec<Value> = items
+            .iter()
+            .filter(|i| [803, 999].contains(*i))
+            .map(|i| json!({"id": i, "title": if *i == 803 { "지난달 장보기 메모" } else { "없는 노트" }, "why": "not_linked"}))
+            .collect();
+        let fixed = items.len() as i64 - skipped.len() as i64;
+        if fixed == 0 {
+            return refuse(409, "nothing_to_fix");
+        }
+        let why = match &to {
+            Some((_, n)) => format!("'{}' 떼고 '{n}' 붙이기: 노트 {fixed}개", names[0]),
+            None => format!("'{}' 떼기: 노트 {fixed}개", names[0]),
+        };
+        let set = self.owner_set(why, "별 고치기", fixed);
+        Ok(json!({"set": set, "items": fixed, "removed": fixed, "added": if to.is_some() { fixed } else { 0 }, "skipped": skipped,
+                  "from": from.iter().zip(&names).map(|(i, n)| json!({"id": i, "name": n})).collect::<Vec<_>>(),
+                  "to": to.map(|(i, n)| json!({"id": i, "name": n}))}))
+    }
+
+    /// 별 이름 바꾸기(`POST /stars/rename`). 「여행 계획」은 다른 별 이름이라 받지 않는다.
+    fn rename(&mut self, body: &Value) -> Result<Value, Reply> {
+        let refuse = |status: u16, e: &str| Err(Reply::json(status, &json!({"error": e})));
+        let id = body["id"].as_i64().unwrap_or(0);
+        let Some(old) = star_name_of(id) else { return refuse(404, "not_found") };
+        let n = body["name"].as_str().unwrap_or("").trim();
+        let keyboard = n.chars().all(|c| (c.is_ascii() && !c.is_ascii_control()) || ('가'..='힣').contains(&c));
+        if n.is_empty() || n.chars().count() > 100 || n.contains('/') || n.starts_with('_') || !keyboard {
+            return refuse(400, "bad_star_name");
+        }
+        if n == old {
+            return refuse(409, "same_name");
+        }
+        if n == "여행 계획" {
+            return refuse(409, "alias_taken");
+        }
+        let set = self.owner_set(format!("'{old}' 이름 바꾸기: '{n}'"), "별 이름 바꾸기", 1);
+        let parent = if [STAR_SUB, 712].contains(&id) { json!({"id": STAR_BIG, "name": "요리 연습"}) } else { Value::Null };
+        Ok(json!({"set": set, "star": {"id": id, "name": n, "old": old, "parent": parent}}))
+    }
+}
+
+/// 별 쓰기(`POST /stars/split`, `/stars/skip`, `/stars/fix`, `/stars/rename`). API 처럼 주인 토큰과 주인 이름표만 받는다.
 fn stars_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body: &Value) -> Reply {
     if token_actor(auth) != Some("user") || body["actor"] != "user" {
         return Reply::json(403, &json!({"error": "not_owner"}));
     }
     let star = body["id"].as_i64().unwrap_or(0);
     match (method, path) {
+        ("POST", "/stars/fix") => st.fix(body).map_or_else(|r| r, |v| Reply::json(200, &v)),
+        ("POST", "/stars/rename") => st.rename(body).map_or_else(|r| r, |v| Reply::json(200, &v)),
         ("POST", "/stars/split") => match st.split(star, body["name"].as_str().unwrap_or(""), &body["pick"]) {
             Ok(v) => Reply::json(200, &v),
             Err(r) => r,

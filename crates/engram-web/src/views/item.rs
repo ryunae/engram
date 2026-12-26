@@ -15,7 +15,7 @@ use jiff::civil::Date;
 use crate::Web;
 use crate::actions::find;
 use crate::api::bearer;
-use crate::doc::{Act, Block, Doc, Edit, ItemView, Kind, PlanLine, Tab, Toast, Who, You};
+use crate::doc::{Act, Block, Doc, Edit, FixForm, ItemView, Kind, Pick, PlanLine, Tab, Toast, Who, You};
 use crate::guard::Caller;
 use crate::words;
 
@@ -243,10 +243,18 @@ pub fn plan(item: &Value, links: Option<&Value>, today: Date) -> Vec<PlanLine> {
     out
 }
 
+#[derive(Clone, Debug, Default)]
 pub struct Ask<'a> {
     pub edit: bool,
     pub did: Option<&'a str>,
     pub say: Option<&'a str>,
+    /// 별 고치기 양식을 연다(`?stars=1`). 고른 별(`s`)과 옮길 별(`to`)은 거절된 뒤 다시 열 때 받는다.
+    pub stars: bool,
+    pub picked: Vec<&'a str>,
+    pub to: Option<&'a str>,
+    /// 별을 고친 뒤 그 묶음(`set`)과 뗀 수(`moved`).
+    pub set: Option<&'a str>,
+    pub moved: Option<&'a str>,
 }
 
 fn old_base(web: &Web) -> Option<String> {
@@ -345,10 +353,64 @@ pub fn view(web: &Web, you: &You, item: &Value, ask: &Ask, draft: Option<&Draft>
         plan,
         long: !whole,
         old_href: old.map(|o| format!("{o}/item/{id}")),
+        stars_fix: (you.can_write()
+            && you.can(find("star_move"))
+            && !ask.stars
+            && !edit.as_ref().is_some_and(|e| e.open)
+            && !direct_stars(item).is_empty())
+        .then(|| format!("{PREFIX}{id}?stars=1")),
+        stars_form: None,
         edit,
         margin: Vec::new(),
         stars: stars_of(item),
     }
+}
+
+/// 영역 연결로 바로 붙은 별(번호, 이름, 큰 별 이름). 떼고 옮길 수 있는 것이다.
+fn direct_stars(item: &Value) -> Vec<(String, String, Option<String>)> {
+    let Some(Value::List(areas)) = get(item, "areas") else { return Vec::new() };
+    areas
+        .iter()
+        .filter(|a| int(a, "link_id").is_some())
+        .filter_map(|a| {
+            let parent = get(a, "parent").and_then(|p| s(p, "name")).map(str::to_owned);
+            Some((int(a, "id")?, s(a, "name")?.to_owned(), parent))
+        })
+        .collect()
+}
+
+/// 항목 화면의 별 고치기 양식. 고르기는 영역 연결로 붙은 별이고, 프로젝트로 붙은 별은 풀이에만 적는다.
+fn stars_form(item: &Value, ask: &Ask, map: Option<&Value>) -> Option<FixForm> {
+    let id = int(item, "id")?;
+    let back = format!("{PREFIX}{id}");
+    let act = Act::new(find("star_move"), &[&id], true)?.with("back", Some(back.clone()));
+    let picks = direct_stars(item)
+        .into_iter()
+        .map(|(sid, name, parent)| Pick {
+            name: "s",
+            on: ask.picked.contains(&sid.as_str()),
+            label: name,
+            meta: parent.into_iter().collect(),
+            value: sid,
+        })
+        .collect();
+    let via: Vec<String> = match get(item, "areas") {
+        Some(Value::List(l)) => l.iter().filter(|a| int(a, "link_id").is_none()).filter_map(|a| s(a, "name").map(str::to_owned)).collect(),
+        _ => Vec::new(),
+    };
+    Some(FixForm {
+        code: "item",
+        act,
+        picks_title: words::FIX_STARS,
+        picks_note: Some(words::FIX_STARS_NOTE),
+        picks_empty: words::FIX_STARS_EMPTY,
+        picks,
+        next: None,
+        to: map.map(|m| crate::views::stars::targets(m, None)).unwrap_or_default(),
+        to_on: ask.to.filter(|t| digits(t)).map(str::to_owned),
+        hint: (!via.is_empty()).then(|| words::fix_via(&via)),
+        cancel: back,
+    })
 }
 
 /// 붙은 별(`/item` 의 areas). 큰 별 아래 별이면 그 큰 별 아래 주소다.
@@ -364,26 +426,60 @@ fn stars_of(item: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// 저장 뒤와 거절 뒤의 알림.
-fn toast(ask: &Ask, title: &str) -> Option<Toast> {
+/// 저장 뒤와 거절 뒤의 알림. 별을 고쳤으면 뗀 수와 그 묶음을 되돌리는 단추(돌아올 곳은 이 화면)를 둔다.
+fn toast(ask: &Ask, id: &str, title: &str) -> Option<Toast> {
     if let Some(code) = ask.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)) {
         return Some(Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }
-    let code = ["saved", "unchanged", "accepted", "rejected"].into_iter().find(|c| Some(*c) == ask.did)?;
+    let code = ["saved", "unchanged", "accepted", "rejected", "star_moved", "star_removed", "set_reverted", "set_partly"]
+        .into_iter()
+        .find(|c| Some(*c) == ask.did)?;
+    if code == "star_moved" || code == "star_removed" {
+        let n = ask.moved.filter(|n| digits(n)).and_then(|n| n.parse().ok()).unwrap_or(0);
+        let undo = crate::views::stars::undo_set(ask.set, &format!("{PREFIX}{id}"));
+        return Some(Toast { code, text: words::fix_item_done(code == "star_moved", n), warn: false, undo });
+    }
     Some(Toast { code, text: words::did(code, title), warn: false, undo: None })
 }
 
 /// 주소로 받는 까닭 코드(정해 둔 것만 보인다).
-pub const SAY_CODES: &[&str] = &["version_conflict", "not_found", "proposal_closed", "proposal_stale", "text_moved"];
+pub const SAY_CODES: &[&str] = &[
+    "version_conflict",
+    "not_found",
+    "proposal_closed",
+    "proposal_stale",
+    "text_moved",
+    "nothing_chosen",
+    "no_target",
+    "nothing_to_fix",
+    "same_star",
+    "star_not_live",
+    "bad_pick",
+    "not_owner",
+    "set_reverted",
+    "set_too_old",
+    "own_only",
+];
 /// 여백에 싣는 제안 수.
 pub const MARGIN_TOP: usize = 20;
 
 pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Option<&Draft>) -> Doc {
     let b = bearer(who, || web.cfg.owner_token());
-    let (got, open, links) = tokio::join!(
+    let you = You::of(who);
+    // 별 고치기 양식은 옮길 별(지도)도 읽는다. 못 읽으면 떼기만 남는다
+    let fixing = ask.stars && you.can_write() && you.can(find("star_move"));
+    let map = async {
+        if fixing {
+            web.api.get(b.clone(), format!("/stars?day={}", web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date())).await.ok()
+        } else {
+            None
+        }
+    };
+    let (got, open, links, map) = tokio::join!(
         web.api.get(b.clone(), format!("/item?id={id}")),
         web.api.get(b.clone(), format!("/proposals?item={id}&limit={MARGIN_TOP}")),
-        web.api.get(b, format!("/links?id={id}")),
+        web.api.get(b.clone(), format!("/links?id={id}")),
+        map,
     );
     let item = match got {
         Ok(v) => v,
@@ -393,12 +489,15 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
             return Doc::fail(code, why, None);
         }
     };
-    let you = You::of(who);
     // 앞일·뒷일도 곁가지라 못 읽으면 그 줄만 빠진다
     let mut it = view(web, &you, &item, ask, draft, links.as_ref().ok());
+    if fixing && it.edit.as_ref().is_none_or(|e| !e.open) {
+        it.stars_form = stars_form(&item, ask, map.as_ref()).map(Box::new);
+    }
     // 여백은 곁가지라 제안 목록을 못 읽어도 항목은 보인다(고칠 때 여백은 접는다)
     if let Ok(list) = &open
         && it.edit.as_ref().is_none_or(|e| !e.open)
+        && it.stars_form.is_none()
     {
         let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
         it.margin = crate::views::proposal::rows(web, list, today, Some(&format!("{PREFIX}{id}"))).0;
@@ -407,7 +506,7 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
     let mut d = Doc::page(format!("{PREFIX}{id}"), format!("{} | {}", it.title, words::ITEM_TITLE), Tab::Now, you);
     d.wide = wide;
     d.capture_key = Some(engram_cli::ids::uuid4().replace('-', ""));
-    d.toast = toast(ask, &it.title);
+    d.toast = toast(ask, id, &it.title);
     d.blocks.push(Block::Item(Box::new(it)));
     d
 }

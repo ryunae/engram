@@ -19,6 +19,11 @@
 //!   `n`(노트 번호, 여럿)을 주인 토큰과 주인 이름표로 API `POST /stars/split` 에 넘긴다. 나눈 것은 한 묶음이라 큰 별 판의 알림에서
 //!   묶음째 되돌린다. 거절되면 친 이름과 고른 것을 그대로 둔 양식으로 돌아간다.
 //! - 나누기 권하기 넘기기(`POST /about/{별}/split/skip`): 사람만. API `POST /stars/skip`. 열린 나누기 제안도 그대로 두기로 닫힌다.
+//! - 별 고치기(`POST /about/{별}/fix`, `POST /items/{id}/stars/fix`): 사람만. 칸 `n`(노트) 또는 `s`(별), `do`(remove, move),
+//!   `to`(옮길 별)를 API `POST /stars/fix` 에 넘긴다. 별 판은 그 별과 아래 별에서 떼고(deep), 항목 화면은 고른 별에서만 뗀다.
+//!   한 번이 묶음 하나라 돌아간 화면의 알림에서 되돌린다. 거절되면 고른 것을 그대로 둔 양식으로 돌아간다.
+//! - 별 이름 바꾸기(`POST /about/{별}/rename`): 사람만. API `POST /stars/rename`. 주소 조각과 겹치는 낱말(split, fix, rename,
+//!   merge, pin)은 받지 않는다. 바꾸면 새 이름의 별 판으로 가고, 알림의 되돌리기는 옛 이름의 판으로 돌아온다.
 //! - 나누기 제안 받아들이기는 제안 고르기와 같은 길이다(본 판 `v` 는 없어도 된다). 받아들이면 큰 별 판으로 가서 되돌리기를 띄운다.
 //!
 //! - 연결 열고 닫기(`POST /modules/{이름}`): 사람만. 켜진 바깥 연결(론도)만 된다. 칸 `on`(1, 0)을 주인 토큰과 주인
@@ -528,15 +533,22 @@ fn door_answer(fmt: Format, name: &str, got: Result<(&'static str, Value), Fail>
     }
 }
 
-/// 되돌린 뒤 돌아갈 곳: 봇 화면(`/bots`, `/bots/<이름표>`), 묶음 화면, 지금, 별 판(나눈 것을 되돌릴 때).
+/// 되돌린 뒤 돌아갈 곳: 봇 화면(`/bots`, `/bots/<이름표>`), 묶음 화면, 지금, 별 판(나누기·고치기·이름 바꾸기를 되돌릴 때),
+/// 항목 화면(그 화면에서 별을 고친 것을 되돌릴 때).
 fn set_back(form: &Form) -> Option<&str> {
     let b = form.get("back")?;
     let ok = b == crate::views::bots::PATH
         || b == now::PATH
         || b.strip_prefix(crate::views::set::PREFIX).is_some_and(digits)
         || crate::views::bots::actor_of(b).is_some_and(|a| crate::views::bots::href_of(&a) == b)
-        || stars::is_board(b);
+        || stars::is_board(b)
+        || item_back(b).is_some();
     ok.then_some(b)
+}
+
+/// 항목 화면 주소(`/items/<번호>`)면 그 번호.
+fn item_back(b: &str) -> Option<&str> {
+    b.strip_prefix(crate::views::item::PREFIX).filter(|i| digits(i))
 }
 
 /// 별 판 주소(나누기·넘기기 뒤에 돌아갈 곳). 이 화면이 만드는 별 판 꼴만 받는다.
@@ -631,6 +643,225 @@ async fn star_skip(web: &Web, who: &Caller, star: &str) -> Result<Value, Fail> {
     }
     let (actor, b) = owner_of(web, who)?;
     web.api.send(b, "POST", "/stars/skip", &dict(vec![("actor", actor), ("id", num(star))])).await.map_err(split_fail)
+}
+
+/// 고치기·이름 바꾸기의 API 거절 가운데 화면이 따로 알리는 것.
+const FIX_CODES: &[&str] = &["nothing_to_fix", "same_star", "star_not_live", "same_name", "bad_star_name", "alias_taken", "too_long"];
+
+fn fix_fail(e: ApiFail) -> Fail {
+    match &e {
+        ApiFail::Refused(st, w) if FIX_CODES.contains(&w.as_str()) => {
+            (*st, FIX_CODES.iter().find(|c| **c == w).copied().unwrap_or("api_refused"))
+        }
+        ApiFail::Refused(400, w) if w.starts_with("invalid_change") => (400, "bad_pick"),
+        ApiFail::Refused(403, w) if w == "not_owner" || w == "actor_mismatch" => (403, "not_owner"),
+        ApiFail::Refused(404, _) => (404, "not_found"),
+        _ => api_fail(e),
+    }
+}
+
+/// 고치기 양식의 번호 칸(`n` 노트, `s` 별). 겹치면 하나로, 숫자가 아니면 bad_pick, 없으면 nothing_chosen.
+fn fix_ids(form: &Form, key: &str, top: usize) -> Result<Vec<String>, Fail> {
+    let mut out: Vec<String> = Vec::new();
+    for (_, v) in form.0.iter().filter(|(k, _)| k == key) {
+        if !digits(v) {
+            return Err((400, "bad_pick"));
+        }
+        if !out.contains(v) {
+            out.push(v.clone());
+        }
+    }
+    if out.is_empty() {
+        return Err((400, "nothing_chosen"));
+    }
+    if out.len() > top {
+        return Err((400, "bad_pick"));
+    }
+    Ok(out)
+}
+
+/// 떼기인지 옮기기인지(`do`)와 옮길 별(`to`). `do` 가 없으면 `to` 가 있을 때 옮기기다. 옮기기에 `to` 가 없으면 no_target.
+fn fix_to(form: &Form) -> Result<Option<String>, Fail> {
+    let to = form.get("to").filter(|t| !t.is_empty());
+    match (form.get("do"), to) {
+        (Some("remove"), _) | (None, None) => Ok(None),
+        (Some("move") | None, Some(t)) if digits(t) => Ok(Some(t.to_owned())),
+        (Some("move") | None, Some(_)) => Err((400, "bad_pick")),
+        (Some("move"), None) => Err((400, "no_target")),
+        _ => Err((400, "bad_pick")),
+    }
+}
+
+/// 별 고치기(사람만). 별 판(`star_fix`)은 그 별과 아래 별에서 노트를, 항목 화면(`star_move`)은 그 항목을 고른 별에서 뗀다.
+/// 답은 API 의 `{set, items, removed, added, skipped, from, to}` 그대로다.
+async fn star_fix(web: &Web, who: &Caller, first: &str, form: &Form, board: bool) -> Result<Value, Fail> {
+    if !digits(first) {
+        return Err((404, "not_found"));
+    }
+    let (items, from) =
+        if board { (fix_ids(form, "n", 200)?, vec![first.to_owned()]) } else { (vec![first.to_owned()], fix_ids(form, "s", 20)?) };
+    let to = fix_to(form)?;
+    let (actor, b) = owner_of(web, who)?;
+    let list = |l: &[String]| Value::List(l.iter().map(|i| num(i)).collect());
+    let mut body = vec![("actor", actor), ("items", list(&items)), ("from", list(&from)), ("deep", Value::Bool(board))];
+    if let Some(t) = &to {
+        body.push(("to", num(t)));
+    }
+    web.api.send(b, "POST", "/stars/fix", &dict(body)).await.map_err(fix_fail)
+}
+
+/// 고친 수: 별 판은 고친 항목 수, 항목 화면은 뗀 별 수.
+fn fix_count(out: &Value, board: bool) -> usize {
+    int(out, if board { "items" } else { "removed" }).and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+fn skipped_of(out: &Value) -> &[Value] {
+    match get(out, "skipped") {
+        Some(Value::List(l)) => l,
+        _ => &[],
+    }
+}
+
+/// 고치기의 답. 화면은 돌아갈 곳(별 판, 항목 화면)으로 가서 알림과 되돌리기를 띄운다. .json·.md 는 결과와 되돌리는 길을 준다.
+fn fix_answer(fmt: Format, form: &Form, first: &str, out: &Value, board: bool) -> Response {
+    let moved = !matches!(get(out, "to"), None | Some(Value::Null));
+    let did = if moved { "star_moved" } else { "star_removed" };
+    let set = get(out, "set").and_then(|x| int(x, "id")).unwrap_or_default();
+    let n = fix_count(out, board);
+    let skipped = skipped_of(out);
+    let said = if board { words::fix_done(moved, n, skipped.len()) } else { words::fix_item_done(moved, n) };
+    let undo = find("revert_set").path_with(&[&set]);
+    match fmt {
+        Format::Html => {
+            let back =
+                if board { board_back(form).unwrap_or(stars::PATH).to_owned() } else { format!("{}{first}", crate::views::item::PREFIX) };
+            see(format!("{back}?did={did}&set={set}&moved={n}&skip={}", skipped.len()))
+        }
+        Format::Json => reply(
+            200,
+            fmt,
+            json_body(&Value::dict([
+                ("ok", Value::Bool(true)),
+                ("did", Value::str(did)),
+                ("text", Value::str(&said)),
+                ("set", get(out, "set").cloned().unwrap_or(Value::Null)),
+                ("items", get(out, "items").cloned().unwrap_or(Value::Null)),
+                ("removed", get(out, "removed").cloned().unwrap_or(Value::Null)),
+                ("added", get(out, "added").cloned().unwrap_or(Value::Null)),
+                ("skipped", Value::List(skipped.to_vec())),
+                ("from", get(out, "from").cloned().unwrap_or(Value::Null)),
+                ("to", get(out, "to").cloned().unwrap_or(Value::Null)),
+                (
+                    "undo",
+                    undo.as_ref().map_or(Value::Null, |p| {
+                        Value::dict([("name", Value::str("revert_set")), ("method", Value::str("POST")), ("path", Value::str(p))])
+                    }),
+                ),
+            ])),
+        ),
+        _ => {
+            let mut md = format!("# {said}\n\n- {} #{set}\n", words::SET_TITLE);
+            if let Some(p) = undo {
+                md.push_str(&format!("- {}: `POST {p}`\n", words::ACT_REVERT_SET));
+            }
+            for k in skipped {
+                md.push_str(&format!(
+                    "- {}: #{} {} ({})\n",
+                    words::FIX_SKIPPED,
+                    int(k, "id").unwrap_or_default(),
+                    text(k, "title").unwrap_or(""),
+                    text(k, "why").unwrap_or("")
+                ));
+            }
+            reply(200, fmt, md)
+        }
+    }
+}
+
+/// 고치기가 거절되면 고른 것과 옮길 별을 그대로 둔 양식으로 돌아간다.
+fn star_fix_again(form: &Form, first: &str, code: &str, board: bool) -> String {
+    let (mut to, key) = if board {
+        let Some(back) = board_back(form) else { return format!("{}?say={code}", stars::PATH) };
+        (format!("{back}?fix=1&say={code}"), "n")
+    } else {
+        if !digits(first) {
+            return format!("{}?say={code}", now::PATH);
+        }
+        (format!("{}{first}?stars=1&say={code}", crate::views::item::PREFIX), "s")
+    };
+    for (k, v) in form.0.iter().filter(|(k, _)| k == key).take(200) {
+        to.push_str(&format!("&{k}={}", quote_plus(v)));
+    }
+    if let Some(t) = form.get("to").filter(|t| digits(t)) {
+        to.push_str(&format!("&to={t}"));
+    }
+    to
+}
+
+/// 주소 조각과 겹치는 낱말(별 판 아래 길). 별 이름으로 받지 않는다.
+const STAR_RESERVED: &[&str] = &["split", "fix", "rename", "merge", "pin"];
+
+/// 별 이름 바꾸기(사람만). 답은 API 의 `{set, star: {id, name, old, parent}}` 그대로다.
+async fn star_rename(web: &Web, who: &Caller, star: &str, form: &Form) -> Result<Value, Fail> {
+    if !digits(star) {
+        return Err((404, "not_found"));
+    }
+    let name = star_name(form.get("name"))?;
+    if STAR_RESERVED.iter().any(|r| r.eq_ignore_ascii_case(&name)) {
+        return Err((400, "reserved_name"));
+    }
+    let (actor, b) = owner_of(web, who)?;
+    let body = dict(vec![("actor", actor), ("id", num(star)), ("name", Value::Str(name))]);
+    web.api.send(b, "POST", "/stars/rename", &body).await.map_err(fix_fail)
+}
+
+/// 이름을 바꾼 뒤의 답. 화면은 새 이름의 별 판으로 가서 되돌리기를 띄운다(되돌리면 옛 이름의 판으로).
+fn rename_answer(fmt: Format, out: &Value) -> Response {
+    let star = get(out, "star").cloned().unwrap_or(Value::Null);
+    let name = text(&star, "name").unwrap_or("");
+    let old = text(&star, "old").unwrap_or("");
+    let parent = get(&star, "parent").and_then(|p| text(p, "name"));
+    let set = get(out, "set").and_then(|x| int(x, "id")).unwrap_or_default();
+    let said = words::rename_done(name);
+    let undo = find("revert_set").path_with(&[&set]);
+    match fmt {
+        Format::Html => see(format!("{}?did=star_renamed&set={set}&old={}", stars::href(name, parent), quote_plus(old))),
+        Format::Json => reply(
+            200,
+            fmt,
+            json_body(&Value::dict([
+                ("ok", Value::Bool(true)),
+                ("did", Value::str("star_renamed")),
+                ("text", Value::str(&said)),
+                ("set", get(out, "set").cloned().unwrap_or(Value::Null)),
+                ("star", star.clone()),
+                ("href", Value::str(stars::href(name, parent))),
+                (
+                    "undo",
+                    undo.as_ref().map_or(Value::Null, |p| {
+                        Value::dict([("name", Value::str("revert_set")), ("method", Value::str("POST")), ("path", Value::str(p))])
+                    }),
+                ),
+            ])),
+        ),
+        _ => {
+            let mut md = format!("# {said}\n\n- {} #{set} | {old}\n", words::SET_TITLE);
+            if let Some(p) = undo {
+                md.push_str(&format!("- {}: `POST {p}`\n", words::ACT_REVERT_SET));
+            }
+            reply(200, fmt, md)
+        }
+    }
+}
+
+/// 이름 바꾸기가 거절되면 친 이름을 그대로 둔 양식으로 돌아간다.
+fn rename_again(form: &Form, code: &str) -> String {
+    let Some(back) = board_back(form) else { return format!("{}?say={code}", stars::PATH) };
+    let mut to = format!("{back}?rename=1&say={code}");
+    if let Some(n) = form.get("name").filter(|n| !n.trim().is_empty() && n.chars().count() <= 200) {
+        to.push_str(&format!("&name={}", quote_plus(n)));
+    }
+    to
 }
 
 /// 나눈 뒤 갈 곳: 큰 별 판에 알림(묶음, 새 아래 별, 옮긴 수). 알림의 되돌리기 단추가 그 묶음을 되돌린다.
@@ -993,7 +1224,7 @@ async fn edit_again(web: &Web, who: &Caller, id: &str, form: &Form, status: u16,
         project: form.get("project").map(str::to_owned),
         fields: form.0.iter().filter_map(|(k, v)| k.strip_prefix("f.").map(|k| (k.to_owned(), v.clone()))).collect(),
     };
-    let ask = item::Ask { edit: true, did: None, say: None };
+    let ask = item::Ask { edit: true, ..Default::default() };
     let mut d = item::load(web, who, id, &ask, Some(&draft)).await;
     if d.error.is_none() {
         crate::views::tri::item_page(web, who, &mut d, id).await;
@@ -1440,6 +1671,19 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         "star_skip" => match star_skip(web, who, first).await {
             Ok(out) => return skip_answer(fmt, &form, &out),
             Err((_, code)) if fmt == Format::Html => return see(format!("{}?say={code}", board_back(&form).unwrap_or(stars::PATH))),
+            Err(e) => Err(e),
+        },
+        "star_fix" | "star_move" => {
+            let board = action.name == "star_fix";
+            match star_fix(web, who, first, &form, board).await {
+                Ok(out) => return fix_answer(fmt, &form, first, &out, board),
+                Err((_, code)) if fmt == Format::Html => return see(star_fix_again(&form, first, code, board)),
+                Err(e) => Err(e),
+            }
+        }
+        "star_rename" => match star_rename(web, who, first, &form).await {
+            Ok(out) => return rename_answer(fmt, &out),
+            Err((_, code)) if fmt == Format::Html => return see(rename_again(&form, code)),
             Err(e) => Err(e),
         },
         "revert_set" => match revert_set(web, who, first).await {
