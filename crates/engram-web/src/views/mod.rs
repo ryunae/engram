@@ -109,6 +109,16 @@ async fn root() -> Redirect {
     Redirect::to("/now")
 }
 
+/// 제안 목록 화면은 따로 없다. 열린 제안은 「지금」의 「나를 기다리는 것」에 있으니 주소창에서 `/proposals` 를 열면
+/// 그리로 보낸다(같은 주소의 POST 는 봇이 제안을 남기는 길이라 동작 표가 단다). `.md`·`.json` 은 「지금」의 같은 형식으로.
+async fn proposals_list(req: Request) -> Redirect {
+    match Format::pick(req.uri().path(), req.headers()).0 {
+        Format::Html => Redirect::to(&format!("/now#{}", crate::role::SEC_WAITING)),
+        Format::Md => Redirect::to("/now.md"),
+        Format::Json => Redirect::to("/now.json"),
+    }
+}
+
 async fn llms() -> Response {
     Response::builder().header(CONTENT_TYPE, "text/plain; charset=utf-8").body(Body::from(words::llms_txt())).unwrap()
 }
@@ -218,6 +228,10 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/say.json", get(say_part))
         // 항목 하나. `/items/7.md` 도 같은 자리에 걸린다(끝말은 처리기가 가른다). 저장(POST)은 동작 표가 단다
         .route("/items/{id}", get(item_page))
+        // 제안 목록은 「지금」으로 보낸다. 제안 남기기(POST /proposals)는 동작 표가 단다
+        .route("/proposals", get(proposals_list))
+        .route("/proposals.md", get(proposals_list))
+        .route("/proposals.json", get(proposals_list))
         // 제안 하나. 고르기(POST …/accept 등)는 동작 표가 단다
         .route("/proposals/{id}", get(proposal_page))
         // 봇과 봇 묶음. 묶음 되돌리기(POST …/revert)는 동작 표가 단다

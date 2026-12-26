@@ -315,6 +315,12 @@ fn pages_keep_the_security_rules() {
     // 뿌리는 지금으로, 없는 주소는 404 페이지
     let r = get(s.local, "/", &[]);
     assert_eq!((r.status, r.header("Location")), (303, Some("/now")));
+    // 제안 목록 주소는 따로 없어 「지금」의 기다리는 것으로(예전에는 POST 만 있어 405 였다)
+    let r = get(s.local, "/proposals", &[]);
+    assert_eq!((r.status, r.header("Location")), (303, Some("/now#waiting")));
+    let r = get(s.local, "/proposals", &[("Accept", "application/json")]);
+    assert_eq!((r.status, r.header("Location")), (303, Some("/now.json")));
+    assert_eq!(get(s.local, "/proposals.md", &[]).header("Location"), Some("/now.md"));
     let r = get(s.local, "/nope", &[("Accept", "application/json")]);
     assert_eq!((r.status, r.json()["error"].as_str()), (404, Some("not_found")));
     assert!(get(s.local, "/llms.txt", &[]).text().contains("/now.md"));
