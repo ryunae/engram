@@ -374,6 +374,7 @@ pub fn reason(code: &str) -> &'static str {
         "source_key_reused" => "같은 열쇠로 다른 제안을 보냈습니다.",
         "set_reverted" => "이미 되돌린 묶음입니다.",
         "set_too_old" => "7일이 지나 되돌릴 수 없는 묶음입니다.",
+        "no_shelf" => "보관 상태가 없는 틀이라 그대로 뒀습니다.",
         "not_built" => NOT_BUILT,
         "not_found" => "없는 주소입니다.",
         "api_down" => "엔그램 API 에 닿지 않습니다. 잠시 뒤 다시 열어 주세요.",
