@@ -51,6 +51,10 @@ pub const MARGIN: &str = "margin";
 pub const BOT: &str = "bot";
 pub const BOT_STATE: &str = "bot-state";
 pub const MODULES: &str = "modules";
+/// 켜고 끄는 스위치(공용 부품 `parts::switch`). 바깥 연결의 여닫기에 쓴다.
+pub const SWITCH: &str = "switch";
+/// 바깥 연결 하나의 스위치와 상태 줄(모듈 목록 안).
+pub const DOOR: &str = "door";
 /// 묶음 하나(`/sets/{id}`)와 그 안의 묶음(바뀐 항목, 바뀐 연결, 되돌리지 않고 둔 것).
 pub const SET: &str = "set";
 pub const SET_PART: &str = "set-part";

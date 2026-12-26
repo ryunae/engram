@@ -10,11 +10,13 @@ path = "src/main.rs"
 
 [features]
 # 끌 수 있는 모듈(engram-core `module.rs`). 기본은 모두 넣는다. 뺀 모듈은 설정에 있어도 꺼진 것으로 본다.
-default = ["manuscript", "work", "agent", "ledger"]
+default = ["manuscript", "work", "agent", "ledger", "rondo"]
 manuscript = []
 work = []
 agent = []
 ledger = []
+# 론도 연결의 스위치 경로(/rondo). 빼면 론도 토큰은 늘 404 connection_off 다.
+rondo = []
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

@@ -14,6 +14,9 @@
 //! - 되돌리기(`POST /changes/{항목}-{판}/revert`): 그 판이 마지막이고 상태만 바꾼 변경이면 앞 상태로 `PUT /item`.
 //!   봇은 그 변경을 한 이름표를 `actor` 로 함께 보낸다. 토큰의 이름표와 다르면 API 가 actor_mismatch 로 막는다(봇은 자기 것만).
 //!
+//! - 연결 열고 닫기(`POST /modules/{이름}`): 사람만. 켜진 바깥 연결(론도)만 된다. 칸 `on`(1, 0)을 주인 토큰과 주인
+//!   이름표로 API `POST <머리>/switch` 에 넘긴다. 화면 양식은 봇 화면으로 돌아간다. 모듈 자체는 설정 파일에서 켠다.
+//!
 //! 답: 화면 양식(HTML)은 303 으로 「지금」에 돌아가 알림을 띄운다. `.json`·`.md`(Accept)로 물으면 결과를 바로 준다.
 
 use axum::body::{Body, to_bytes};
@@ -66,6 +69,7 @@ async fn read_form(req: Request, max: usize) -> Result<Form, Fail> {
             let v = match v {
                 Value::Str(s) => s,
                 Value::Int(n) => n,
+                Value::Bool(b) => b.to_string(),
                 Value::Null => continue,
                 // 제안의 바꿀 것(`change`)처럼 묶음 값은 JSON 글로 받아 처리기가 다시 읽는다
                 v @ (Value::Dict(_) | Value::List(_)) => json::dumps(&v, true, false),
@@ -461,6 +465,60 @@ async fn revert_set(web: &Web, who: &Caller, id: &str) -> Result<Value, Fail> {
         ApiFail::Refused(st, w) if w == "set_too_old" => (*st, "set_too_old"),
         _ => api_fail(e),
     })
+}
+
+/// 바깥 연결을 열거나 닫는다. 켜진 바깥 연결이 아니면 404, `on` 이 1·0(true·false)이 아니면 400 이다.
+/// 사람 쪽은 주인 토큰과 주인 이름표로만 부른다(API 도 주인만 받는다). 같은 상태면 그대로 두고 door_same 이다.
+async fn door_set(web: &Web, who: &Caller, name: &str, form: &Form) -> Result<(&'static str, Value), Fail> {
+    let Some(head) = web.cfg.modules.iter().find(|m| m.name == name && m.on).and_then(|m| m.door) else {
+        return Err((404, "not_door"));
+    };
+    let on = match form.get("on") {
+        Some("1" | "true") => true,
+        Some("0" | "false") => false,
+        _ => return Err((400, "bad_form")),
+    };
+    let (Some(owner), Some(b)) = (web.cfg.owner.as_deref(), bearer(who, || web.cfg.owner_token())) else {
+        return Err((403, "door_owner"));
+    };
+    let body = Value::dict([("on", Value::Bool(on)), ("actor", Value::str(owner))]);
+    let out = web.api.send(Some(b), "POST", &format!("{head}/switch"), &body).await.map_err(|e| match &e {
+        ApiFail::Refused(401 | 403, _) => (403, "door_owner"),
+        ApiFail::Refused(404, _) => (404, "not_door"),
+        _ => api_fail(e),
+    })?;
+    let changed = matches!(get(&out, "changed"), Some(Value::Bool(true)));
+    Ok((
+        match (changed, on) {
+            (false, _) => "door_same",
+            (true, true) => "door_open",
+            (true, false) => "door_shut",
+        },
+        out,
+    ))
+}
+
+/// 연결 여닫기의 답. 화면은 봇 화면으로 돌아가 알림을 띄운다.
+fn door_answer(fmt: Format, name: &str, got: Result<(&'static str, Value), Fail>) -> Response {
+    let bots = crate::views::bots::PATH;
+    match (fmt, got) {
+        (Format::Html, Ok((did, _))) => see(format!("{bots}?did={did}")),
+        (Format::Html, Err((_, code))) => see(format!("{bots}?say={code}")),
+        (Format::Json, Ok((did, out))) => reply(
+            200,
+            fmt,
+            json_body(&Value::dict([
+                ("ok", Value::Bool(true)),
+                ("did", Value::str(did)),
+                ("text", Value::str(words::did(did, ""))),
+                ("module", Value::str(name)),
+                ("open", Value::Bool(matches!(get(&out, "on"), Some(Value::Bool(true))))),
+                ("at", get(&out, "at").cloned().unwrap_or(Value::Null)),
+            ])),
+        ),
+        (fmt, Ok((did, _))) => reply(200, fmt, format!("# {}\n", words::did(did, ""))),
+        (fmt, Err(e)) => answer(fmt, Err(e)),
+    }
 }
 
 /// 되돌린 뒤 돌아갈 곳: 봇 화면(`/bots`, `/bots/<이름표>`), 묶음 화면, 지금.
@@ -1136,6 +1194,7 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
             got => got,
         },
         "propose" => propose(web, who, &form).await,
+        "module" => return door_answer(fmt, first, door_set(web, who, first, &form).await),
         "revert_set" => match revert_set(web, who, first).await {
             Ok(out) => return set_answer(fmt, first, &out, &form),
             Err((_, code)) if fmt == Format::Html => {

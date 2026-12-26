@@ -3,7 +3,7 @@
 //! 표의 길이 사라지면 실패한다. 새 길을 만들면 여기 한 줄을 더하고 범위마다 기대를 정한다.
 //!
 //! 표는 지금 동작을 적는다. 권한을 바꾸면 이 표도 같이 바꿔야 시험이 지난다(바꾼 것이 PR 에 드러나게).
-#![cfg(all(feature = "manuscript", feature = "work", feature = "agent", feature = "ledger"))]
+#![cfg(all(feature = "manuscript", feature = "work", feature = "agent", feature = "ledger", feature = "rondo"))]
 
 mod common;
 
@@ -15,25 +15,29 @@ use engram_testkit::db::{TestDb, base};
 use engram_testkit::{Tmp, json};
 use sha2::{Digest, Sha256};
 
-/// 열: 토큰 없음, read, write(read+write), owner(주인 이름표), remote. 글자: `P` 통과(401·403 이 아님), `1` 401, `3` 403.
-const COLS: [&str; 5] = ["없음", "read", "write", "owner", "remote"];
+/// 열: 토큰 없음, read, write(read+write), owner(주인 이름표), remote, rondo. 글자: `P` 통과(401·403 이 아님), `1` 401, `3` 403.
+/// rondo 열의 두 길(`/brief`, `/memories`)은 연결이 닫혀 있으면 404 connection_off 라 `P` 다. 열고 닫은 답은 `rondo_api` 시험이 본다.
+const COLS: [&str; 6] = ["없음", "read", "write", "owner", "remote", "rondo"];
 
 /// 바깥 문(remote)에도 열린 읽기.
-const OPEN: &str = "PPPPP";
+const OPEN: &str = "PPPPP3";
 /// 보통 읽기. 토큰이 없어도 된다(운영은 쓰기만 토큰 강제).
-const READ: &str = "PPPP3";
-/// 주인 범위가 있어야 하는 읽기(공유 목록, 장부).
-const OWNER_READ: &str = "133P3";
+const READ: &str = "PPPP33";
+/// 론도 토큰도 지나가는 읽기(시작 안내, 기억 목록). 시작 안내는 바깥 문에도 열려 있다.
+const RONDO_OPEN: &str = "PPPPPP";
+const RONDO_READ: &str = "PPPP3P";
+/// 주인 범위가 있어야 하는 읽기(공유 목록, 장부, 연결 상태).
+const OWNER_READ: &str = "133P33";
 /// 보통 쓰기(write, 또는 write 가 품는 work).
-const WRITE: &str = "13PP3";
+const WRITE: &str = "13PP33";
 /// 주인만 쓰기. 길의 범위(owner·장부)로 막든 처리기의 이름표 비교(`App::owner`)로 막든 답은 같다.
-const OWNER_WRITE: &str = "133P3";
+const OWNER_WRITE: &str = "133P33";
 
 const TABLE: &[(&str, &str, &str)] = &[
     // http.rs 가 바로 받는 읽기
     ("GET", "/health", OPEN),
     ("GET", "/find", OPEN),
-    ("GET", "/brief", OPEN),
+    ("GET", "/brief", RONDO_OPEN),
     // 코어 읽기
     ("GET", "/item", OPEN),
     ("GET", "/item/versions", READ),
@@ -53,7 +57,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/proposal", READ),
     ("GET", "/sets", READ),
     ("GET", "/set", READ),
-    ("GET", "/memories", READ),
+    ("GET", "/memories", RONDO_READ),
     ("GET", "/resolve", READ),
     ("GET", "/links", READ),
     ("GET", "/names", READ),
@@ -229,6 +233,9 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/ledger/inbox/auto", OWNER_WRITE),
     ("POST", "/ledger/inbox/undo", OWNER_WRITE),
     ("POST", "/ledger/category-map", OWNER_WRITE),
+    // 론도 연결. 상태와 여닫기는 주인만
+    ("GET", "/rondo", OWNER_READ),
+    ("POST", "/rondo/switch", OWNER_WRITE),
 ];
 
 /// 경로표 소스에서 (메서드, 길)을 뽑는다. `pub fn posts|puts|reads` 안의 `"/길" =>` 줄과 `http.rs` 의 `line.path == "/길"`(모두 GET).
@@ -311,6 +318,7 @@ fn every_route_answers_as_the_table_says() {
         Some(make(&db, 2, "mybot", &["read", "write"])),
         Some(make(&db, 3, "user", &["read", "owner"])),
         Some(make(&db, 4, "mybot", &["remote"])),
+        Some(make(&db, 5, "mybot", &["rondo"])),
     ];
     let mut wrong = Vec::new();
     for (method, path, want) in TABLE {

@@ -19,6 +19,7 @@ macro_rules! say {
 mod agent;
 mod args;
 mod diff;
+mod door;
 mod fail;
 mod guard;
 mod http;

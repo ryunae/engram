@@ -109,7 +109,7 @@ A token is made per bot label with a set of scopes, and the bot passes it throug
 engram-token --config config/engram.toml --new mybot --scope read,work --out <file>
 ```
 
-- Scopes are `read`, `work`, `write`, `owner`, `ledger`, `ledger_inbox`, `ledger_owner` and `remote`. The owner scope is issued only to the configured `owner_actor`.
+- Scopes are `read`, `work`, `write`, `owner`, `ledger`, `ledger_inbox`, `ledger_owner`, `remote` and `rondo`. The owner scope is issued only to the configured `owner_actor`.
 - When a token is present, the API takes the actor and scopes from the token, not from the request body.
 - With `engram_require_token = true`, a write without a token is 401 `token_required`.
 - A module can define its own scope for its routes. A bot that only files statement lines for the ledger gets `ledger_inbox` alone: it can add inbox rows and can neither read the ledger nor create drafts. A bot the owner trusts with bookkeeping gets `ledger_owner`: it accepts inbox rows, posts, sets opening balances and locks months under its own name; voids, unlocks and migrations stay with the owner.
@@ -325,6 +325,7 @@ Modules are chosen with `[modules] enabled` in the configuration, or left out at
 
 - **Work board (`work`).** Coding agents create, claim, log and finish work with `engram-cli work`. A claim has a deadline, and work whose pull request merged is closed with the merge commit as evidence. `engram-work-hook` connects a coding session to the board. See [작업판 훅](README.ko.md#작업판-훅) and `skills/engram-work/SKILL.md`.
 - **Manuscript (`manuscript`).** Long-form writing kept scene by scene, with a binder, snapshots, and bot proposals that never change the text until the person accepts them. Exports to txt, docx, hwpx, pdf and epub (markdown footnotes carried over), and imports and exports Scrivener packages. See [원고](README.ko.md#원고).
+- **Rondo connection (`rondo`).** Lets the Rondo harness read confirmed memories tagged `론도` when it starts a job. It starts closed; the owner opens and closes it with a switch at the bottom of the bots page of the new screen, and a closed connection answers `404 connection_off` on the next call. The `rondo` token scope can only `GET /brief` and `/memories`, never sees items tagged `민감`, and cannot be mixed with other scopes. See [론도 연결](README.ko.md#론도-연결).
 - **AI assignment (`agent`).** Each seat (manuscript, report, work, notes, calendar) is assigned an AI engine and model. `engram-agent` runs the locally signed-in CLI first and falls back to an API key only within a monthly cost cap. It also writes a daily report. See [설정](README.ko.md#설정).
 - **Ledger (`ledger`).** Management accounting stored as double entry. Bots can only add statement lines to an inbox, and the owner confirms them. The database itself refuses unbalanced posted entries, edits to posted entries, and writes to a locked month. See [회계](README.ko.md#회계).
 

@@ -519,7 +519,8 @@ fn bots_and_set_pages_fit_every_width() {
                 "bots" => {
                     a.eq(p.count("[data-role=bot]"), 2, format!("{what} 봇 카드 둘"));
                     a.eq(p.count("[data-role=bot-state][data-state=live]"), 1, format!("{what} 하는 중 하나"));
-                    a.eq(p.count("[data-role=modules] li"), 4, format!("{what} 모듈 넷"));
+                    a.eq(p.count("[data-role=modules] li"), 5, format!("{what} 모듈 다섯"));
+                    a.eq(p.count("[data-role=modules] [data-role=switch]"), 1, format!("{what} 론도 연결 스위치 하나"));
                     // 상태 칩은 이름 줄 오른쪽(카드 안)
                     let card = p.rect("[data-role=bot]");
                     let chip = p.rect("[data-role=bot] [data-role=bot-state]");
@@ -565,6 +566,23 @@ fn bots_and_set_pages_fit_every_width() {
         shoot(&mut p, d, "bots-reverted-360", 360, 780, false);
     }
     a.check(&mut c, "revert a set on a phone");
+
+    // 폰: 맨 아래 론도 연결 스위치를 누르면 봇 화면으로 돌아와 알림이 뜨고 스위치가 열림이 된다
+    let mut a = Asserts::default();
+    let sw = "[data-role=modules] [data-module=rondo] [data-role=switch]";
+    a.eq(p.count(&format!("{sw}[aria-checked=false]")), 1, "처음엔 닫힘");
+    p.eval(&format!("document.querySelector(\"{sw}\").scrollIntoView({{block: 'center'}})"));
+    p.click(sw);
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=door_open]')");
+    a.eq(p.count(&format!("{sw}[aria-checked=true]")), 1, "누르면 열림");
+    a.eq(p.count("[data-role=door][data-state=open]"), 1, "상태 줄도 열림");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    if let Some(d) = &shots {
+        p.eval(&format!("document.querySelector(\"{sw}\").scrollIntoView({{block: 'center'}})"));
+        shoot(&mut p, d, "bots-door-open-360", 360, 780, false);
+    }
+    a.check(&mut c, "open the rondo door on a phone");
 }
 
 /// 기기 승인: 이 맥 안 문(보기만)에서 승인을 요청하면 숫자가 크게 보이고, 사람 기기의 지금 화면 아래 칸에 숫자 넣는 칸이 뜬다.

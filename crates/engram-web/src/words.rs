@@ -52,9 +52,45 @@ pub const EMPTY_BOTS: &str = "최근 7일 동안 쓴 봇이 없습니다";
 pub const EMPTY_SETS: &str = "최근 7일 동안 남긴 묶음이 없습니다";
 pub const BOT_RULE: &str = "노트 본문은 고치지 않고 여백 제안으로 남깁니다. 쓴 것은 묶음으로 남고 사람은 7일 안에 묶음째 되돌릴 수 있습니다. 종류별 권한 표(바로, 물어봄, 안 됨)는 다음 판에 엽니다.";
 pub const MODULES_TITLE: &str = "모듈";
-pub const MODULES_NOTE: &str = "켜고 끄기는 아직 설정 파일의 [modules] enabled 에서 합니다";
+pub const MODULES_NOTE: &str = "모듈이 있는지는 설정 파일의 [modules] enabled 가 정합니다. 바깥 연결은 여기서 주인이 열고 닫습니다";
 pub const MODULE_ON: &str = "켜짐";
 pub const MODULE_OFF: &str = "꺼짐";
+pub const DOOR_OPEN: &str = "열림";
+pub const DOOR_SHUT: &str = "닫힘";
+
+/// 바깥 연결 스위치의 이름.
+pub fn door_label(module: &str) -> &'static str {
+    match module {
+        "rondo" => "론도에 맥락 보내기",
+        _ => "바깥으로 글 보내기",
+    }
+}
+
+/// 바깥 연결 스위치 아래 한 줄: 무엇이 가고, 닫으면 어떻게 되는지.
+pub fn door_note(module: &str) -> &'static str {
+    match module {
+        "rondo" => {
+            "론도 태그를 단 확정 기억만 갑니다(프로젝트 전용 기억은 그 저장소일 때만). 민감 태그와 숨긴 영역은 빠집니다. 닫으면 다음 부름부터 막고, 이미 넘어간 글은 돌아오지 않습니다."
+        }
+        _ => "닫으면 다음 부름부터 막고, 이미 넘어간 글은 돌아오지 않습니다.",
+    }
+}
+
+/// 바깥 연결의 상태 조각(열림, 갈 기억 수, 토큰 수, 마지막으로 읽은 때, 바꾼 때).
+pub fn door_meta(open: bool, marked: Option<usize>, tokens: usize, last_read: Option<&str>, at: Option<&str>) -> Vec<String> {
+    let mut out = vec![if open { DOOR_OPEN } else { DOOR_SHUT }.to_owned()];
+    if let Some(n) = marked {
+        out.push(format!("갈 기억 {n}개"));
+    }
+    out.push(if tokens == 0 { "토큰 없음".to_owned() } else { format!("토큰 {tokens}개") });
+    if let Some(t) = last_read {
+        out.push(format!("마지막으로 읽음 {t}"));
+    }
+    if let Some(t) = at {
+        out.push(format!("바꾼 때 {t}"));
+    }
+    out
+}
 
 // 묶음 화면
 pub const SET_TITLE: &str = "묶음";
@@ -215,7 +251,7 @@ pub const ACT_LATER: &str = "나중에";
 pub const ACT_REVERT: &str = "되돌리기";
 pub const ACT_REVERT_SET: &str = "묶음 되돌리기";
 pub const ACT_BOT_TRUST: &str = "권한 바꾸기";
-pub const ACT_MODULE: &str = "모듈 켜고 끄기";
+pub const ACT_MODULE: &str = "연결 열고 닫기";
 
 // .md·.json 의 동작 설명
 pub const MD_ACTIONS: &str = "동작";
@@ -325,6 +361,9 @@ pub fn reason(code: &str) -> &'static str {
         "text_ambiguous" => "바꿀 글이 본문에 여러 번 있습니다. 앞뒤 글을 더 넣어 한 곳만 가리켜 주세요.",
         "item_closed" => "그만둔 항목에는 제안하지 않습니다.",
         "not_owner" => "주인만 고를 수 있습니다.",
+        "door_hidden" => "연결 상태는 주인 기기에서 보입니다.",
+        "door_owner" => "주인 토큰으로만 바꿉니다. 이 화면 설정의 token_dir 에 주인 토큰이 있는지 봐 주세요.",
+        "not_door" => "여기서 열고 닫는 연결이 아닙니다. 모듈은 설정 파일에서 켭니다.",
         "source_key_reused" => "같은 열쇠로 다른 제안을 보냈습니다.",
         "set_reverted" => "이미 되돌린 묶음입니다.",
         "set_too_old" => "7일이 지나 되돌릴 수 없는 묶음입니다.",
@@ -360,6 +399,9 @@ pub fn did(code: &str, title: &str) -> String {
         "proposed" => "제안을 남겼습니다.".to_owned(),
         "set_reverted" => "묶음을 되돌렸습니다.".to_owned(),
         "set_partly" => "묶음을 되돌렸습니다. 그 뒤 다른 쓰기가 고친 칸은 두었습니다.".to_owned(),
+        "door_open" => "연결을 열었습니다. 다음 부름부터 글이 갑니다.".to_owned(),
+        "door_shut" => "연결을 닫았습니다. 다음 부름부터 막습니다.".to_owned(),
+        "door_same" => "이미 그 상태라 그대로 두었습니다.".to_owned(),
         _ => String::new(),
     }
 }

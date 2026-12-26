@@ -1,5 +1,6 @@
 //! 봇(`/bots`, `/bots/{봇}`, 화면 8)과 봇 묶음(`/sets/{id}`) 시험: 세 형식, 상태(하는 중, 나를 기다림), 묶음 줄과 묶음 화면,
-//! 묶음째 되돌리기(사람은 아무 묶음, 봇은 제 묶음만), 그 뒤 고친 칸이 남는 되돌리기, 7일 지남·이미 되돌림 거절.
+//! 묶음째 되돌리기(사람은 아무 묶음, 봇은 제 묶음만), 그 뒤 고친 칸이 남는 되돌리기, 7일 지남·이미 되돌림 거절,
+//! 바깥 연결(론도) 스위치(주인 기기만 열고 닫음, 봇과 맥 안 문은 못 함, 꺼진 모듈은 스위치 없음).
 //! 예시 자료는 지어낸 것이다.
 
 mod common;
@@ -70,8 +71,12 @@ fn bots_page_in_three_formats() {
     let mods = v["blocks"].as_array().unwrap().iter().find(|b| b["role"] == "modules").unwrap();
     let names: Vec<(&str, bool)> =
         mods["modules"].as_array().unwrap().iter().map(|m| (m["name"].as_str().unwrap(), m["on"] == true)).collect();
-    assert_eq!(names.len(), 4);
+    assert_eq!(names.len(), 5);
     assert!(names.iter().all(|(_, on)| *on), "{names:?}");
+    // 바깥 연결(론도)만 스위치가 있다. 처음엔 닫힘
+    let doors: Vec<&str> =
+        mods["modules"].as_array().unwrap().iter().filter(|m| !m["door"].is_null()).map(|m| m["name"].as_str().unwrap()).collect();
+    assert_eq!(doors, ["rondo"]);
 
     // HTML: 카드, 상태 칩, 묶음 줄, 규칙 한 줄, 봇 탭이 열림
     let html = request(s.served, "GET", "/bots", None, &served_headers()).text();
@@ -195,4 +200,118 @@ fn bots_revert_only_their_own_sets() {
     // 이 맥 안 문(토큰 없음)은 보기만
     let r = post(s.local, "/sets/33/revert", "", &[("Content-Type", "application/x-www-form-urlencoded")]);
     assert_eq!(r.status, 403, "{}", r.text());
+}
+
+fn rondo(v: &Value) -> Value {
+    let mods = v["blocks"].as_array().unwrap().iter().find(|b| b["role"] == "modules").unwrap();
+    mods["modules"].as_array().unwrap().iter().find(|m| m["name"] == "rondo").unwrap().clone()
+}
+
+/// API 의 연결 여닫기 부름(Authorization, 본문).
+fn switches(calls: &Calls) -> Vec<(Option<String>, Value)> {
+    calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(m, p, _, _)| m == "POST" && p == "/rondo/switch")
+        .map(|(_, _, a, b)| (a.clone(), b.clone()))
+        .collect()
+}
+
+#[test]
+fn owner_opens_and_shuts_the_rondo_door_from_a_person_device() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    // 사람 기기: 닫힌 스위치와 상태 줄, 여는 동작(on=1)
+    let door = rondo(&page(s.served, "/bots.json"))["door"].clone();
+    assert_eq!((door["open"].as_bool(), door["tokens"].as_i64(), door["marked"].as_i64()), (Some(false), Some(1), Some(3)));
+    assert_eq!(door["last_read"], "12:10", "읽은 때는 서울 시각으로");
+    assert!(door["at"].is_null());
+    assert_eq!(door["action"]["name"], "module");
+    assert_eq!(door["action"]["path"], "/modules/rondo");
+    assert_eq!(door["action"]["fields"], json!({"on": "1"}));
+    assert!(door["note"].as_str().unwrap().contains("이미 넘어간 글은 돌아오지 않습니다"));
+    let html = request(s.served, "GET", "/bots", None, &served_headers()).text();
+    assert!(html.contains("<form class=\"act\" method=\"post\" action=\"/modules/rondo\">"), "{html}");
+    assert!(html.contains("role=\"switch\" aria-checked=\"false\""), "{html}");
+    assert!(html.contains("data-role=\"door\" data-state=\"shut\""), "{html}");
+    let md = request(s.served, "GET", "/bots.md", None, &served_headers()).text();
+    assert!(md.contains("- 론도 연결 (rondo) | 켜짐 | 닫힘 | 갈 기억 3개 | 토큰 1개 | 마지막으로 읽음 12:10"), "{md}");
+    assert!(md.contains("`POST /modules/rondo` on=1"), "{md}");
+
+    // 열기: 주인 토큰, 주인 이름표로 API 를 부르고 봇 화면으로 돌아와 알린다
+    let r = post(s.served, "/modules/rondo", "on=1", &served_form());
+    assert_eq!(location(&r), "/bots?did=door_open");
+    assert_eq!(switches(&calls), [(Some(format!("Bearer {OWNER_TOKEN}")), json!({"on": true, "actor": "user"}))]);
+    let html = request(s.served, "GET", "/bots?did=door_open", None, &served_headers()).text();
+    assert!(html.contains("연결을 열었습니다."), "{html}");
+    assert!(html.contains("role=\"switch\" aria-checked=\"true\""), "{html}");
+    let door = rondo(&page(s.served, "/bots.json"))["door"].clone();
+    assert_eq!((door["open"].as_bool(), door["at"].as_str()), (Some(true), Some("13:15")));
+    assert_eq!(door["action"]["fields"], json!({"on": "0"}), "열려 있으면 닫는 동작");
+    // 같은 값을 또 보내면 그대로 둔다
+    let r = post(s.served, "/modules/rondo", "on=1", &served_form());
+    assert_eq!(location(&r), "/bots?did=door_same");
+    // JSON 으로 닫기(참·거짓도 받는다)
+    let mut h = served_headers();
+    h.extend([("Origin", "https://mac.example:8769"), ("Content-Type", "application/json"), ("Accept", "application/json")]);
+    let r = post(s.served, "/modules/rondo", r#"{"on": false}"#, &h);
+    assert_eq!(r.status, 200, "{}", r.text());
+    let v = r.json();
+    assert_eq!((v["did"].as_str(), v["module"].as_str(), v["open"].as_bool()), (Some("door_shut"), Some("rondo"), Some(false)));
+    assert_eq!(rondo(&page(s.served, "/bots.json"))["door"]["open"], false);
+    // 틀린 값, 연결이 아닌 모듈
+    let mut f = served_headers();
+    f.extend([
+        ("Origin", "https://mac.example:8769"),
+        ("Content-Type", "application/x-www-form-urlencoded"),
+        ("Accept", "application/json"),
+    ]);
+    let r = post(s.served, "/modules/rondo", "on=maybe", &f);
+    assert_eq!((r.status, r.json()["error"].as_str()), (400, Some("bad_form")));
+    let r = post(s.served, "/modules/ledger", "on=1", &served_form());
+    assert_eq!(location(&r), "/bots?say=not_door");
+    let html = request(s.served, "GET", "/bots?say=not_door", None, &served_headers()).text();
+    assert!(html.contains("여기서 열고 닫는 연결이 아닙니다."), "{html}");
+    assert_eq!(switches(&calls).len(), 3, "틀린 요청은 API 까지 가지 않는다");
+}
+
+#[test]
+fn bots_and_the_local_door_cannot_switch_the_rondo_door() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    // 봇: 상태도 보이지 않고(주인만인 읽기) 바꾸지도 못한다
+    let bot = format!("Bearer {BOT_TOKEN}");
+    let r = request(s.local, "GET", "/bots.json", None, &[("Authorization", bot.as_str())]);
+    assert_eq!(rondo(&r.json())["door"]["error"], "door_hidden");
+    let r = post(s.local, "/modules/rondo", "on=1", &[("Authorization", bot.as_str()), ("Accept", "application/json")]);
+    assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("human_only")));
+    // 이 맥 안 문(토큰 없음)은 상태만 보이고 누르는 동작이 없다
+    let v = request(s.local, "GET", "/bots.json", None, &[]).json();
+    let door = rondo(&v)["door"].clone();
+    assert_eq!((door["open"].as_bool(), door["action"].is_null()), (Some(false), true));
+    let html = request(s.local, "GET", "/bots", None, &[]).text();
+    assert!(html.contains("role=\"switch\" aria-checked=\"false\" aria-disabled=\"true\""), "{html}");
+    assert!(!html.contains("action=\"/modules/rondo\""), "{html}");
+    let origin = format!("http://127.0.0.1:{}", s.local);
+    let r = post(s.local, "/modules/rondo", "on=1", &[("Origin", origin.as_str()), ("Accept", "application/json")]);
+    assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("local_read_only")));
+    // 사람 기기 목록 밖 기기도 보기만
+    let other = site_as(&api.url(), "", "botbox");
+    let r = post(other.served, "/modules/rondo", "on=1", &served_form());
+    assert_eq!(r.status, 403);
+    assert!(switches(&calls).is_empty());
+}
+
+#[test]
+fn a_rondo_module_left_out_of_the_config_has_no_switch() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "[modules]\nenabled = [\"work\"]\n");
+    let m = rondo(&page(s.served, "/bots.json"));
+    assert_eq!((m["on"].as_bool(), m["door"].is_null()), (Some(false), true));
+    let html = request(s.served, "GET", "/bots", None, &served_headers()).text();
+    assert!(!html.contains("data-role=\"switch\""), "{html}");
+    let r = post(s.served, "/modules/rondo", "on=1", &served_form());
+    assert_eq!(location(&r), "/bots?say=not_door");
+    assert!(switches(&calls).is_empty());
 }

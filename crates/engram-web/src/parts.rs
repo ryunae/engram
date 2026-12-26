@@ -8,7 +8,7 @@ use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
-    Act, Block, BotCard, Change, Doc, Edit, FailKind, FailView, Fix, Go, ItemView, Kind, Lane, Level, ModuleLine, Notice, NowBar, PlanLine,
+    Act, Block, BotCard, Change, Doc, Edit, FailKind, FailView, Fix, Go, ItemView, Kind, Lane, Level, ModuleRow, Notice, NowBar, PlanLine,
     ProposalView, Row, Score, SeatBox, Section, SetView, Style, Tab, Toast, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite};
@@ -644,16 +644,60 @@ pub fn set_view(v: &SetView, you: &You) -> Html {
     }
 }
 
-/// 모듈이 켜졌는지. 켜고 끄기는 아직 설정 파일이다(동작 `module` 은 다음 판).
-pub fn modules(list: &[ModuleLine]) -> Html {
+/// 켜고 끄는 스위치(공용 부품). 누르면 양식이 반대 값을 보낸다(스크립트 없이 된다). `aria-checked` 가 지금 상태다.
+/// 동작이 없으면(보기만) 누를 수 없는 같은 모양을 그린다. 상태는 손잡이 자리만이 아니라 글자로도 보인다.
+pub fn switch(label: &str, on: bool, state: &str, act: Option<&Act>, describe: Option<&str>) -> Html {
+    let inner = html! {
+        span.tr aria-hidden="true" {}
+        span.sl { (label) }
+        span.sv { (state) }
+    };
+    html! {
+        @match act {
+            Some(a) => {
+                form.act method="post" action=(a.path) {
+                    (hidden(a))
+                    button.sw type="submit" role="switch" aria-checked=(on) aria-describedby=[describe]
+                        data-role=(role::SWITCH) data-action=(a.action.name) { (inner) }
+                }
+            }
+            None => {
+                span.sw.ro role="switch" aria-checked=(on) aria-disabled="true" aria-describedby=[describe] data-role=(role::SWITCH) { (inner) }
+            }
+        }
+    }
+}
+
+/// 모듈 줄. 모듈이 있는지는 설정 파일이 정하고, 켜진 바깥 연결(론도)은 그 줄 아래 스위치로 주인이 열고 닫는다.
+pub fn modules(list: &[ModuleRow]) -> Html {
     html! {
         section.sec.mods data-role=(role::MODULES) aria-labelledby="h-mods" {
             h2 id="h-mods" { (words::MODULES_TITLE) small { (words::MODULES_NOTE) } }
             ul {
                 @for m in list {
-                    li data-module=(m.name) data-on=(m.on) {
-                        span { (m.title) }
-                        span.st data-state=(if m.on { "on" } else { "off" }) { (if m.on { words::MODULE_ON } else { words::MODULE_OFF }) }
+                    @let l = &m.line;
+                    li.door[m.door.is_some()] data-module=(l.name) data-on=(l.on) {
+                        span.mt {
+                            span { (l.title) }
+                            span.st data-state=(if l.on { "on" } else { "off" }) { (if l.on { words::MODULE_ON } else { words::MODULE_OFF }) }
+                        }
+                        @match &m.door {
+                            None => {}
+                            Some(Err(code)) => p.dm data-role=(role::DOOR) data-state="unknown" { (words::reason(code)) },
+                            Some(Ok(d)) => {
+                                @let note = format!("door-{}", l.name);
+                                div.dr data-role=(role::DOOR) data-state=(if d.open { "open" } else { "shut" }) {
+                                    (switch(words::door_label(l.name), d.open, if d.open { words::DOOR_OPEN } else { words::DOOR_SHUT }, d.act.as_ref(), Some(&note)))
+                                    p.dm {
+                                        @for (i, part) in words::door_meta(d.open, d.marked, d.tokens, d.last_read.as_deref(), d.at.as_deref()).iter().enumerate().skip(1) {
+                                            @if i > 1 { span.sep aria-hidden="true" { " | " } }
+                                            span { (part) }
+                                        }
+                                    }
+                                    p.dn id=(note) { (words::door_note(l.name)) }
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -325,6 +325,8 @@ struct Store {
     proposals: std::collections::BTreeMap<i64, Value>,
     /// 봇 묶음: id -> 묶음(`items`, `links` 는 자세히 보기의 줄)
     sets: std::collections::BTreeMap<i64, Value>,
+    /// 론도 연결 스위치(마지막으로 바꾼 때). 처음엔 닫힘이다.
+    door: (bool, Option<String>),
     next_id: i64,
 }
 
@@ -354,6 +356,7 @@ impl Store {
             extra: Default::default(),
             proposals: proposals().into_iter().map(|p| (p["id"].as_i64().unwrap(), p)).collect(),
             sets: sets().into_iter().map(|x| (x["id"].as_i64().unwrap(), x)).collect(),
+            door: (false, None),
             next_id: 900,
         };
         st.others.insert(
@@ -653,6 +656,36 @@ fn proposal_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, 
     }
 }
 
+/// 론도 연결(`GET /rondo`, `POST /rondo/switch`). API 처럼 주인 토큰만 받는다.
+fn door_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body: &Value) -> Reply {
+    match token_actor(auth) {
+        Some("user") => {}
+        Some(_) => return Reply::json(403, &json!({"error": "token_scope"})),
+        None => return Reply::json(401, &json!({"error": "token_required"})),
+    }
+    let state = |st: &Store| {
+        json!({"module": "rondo", "on": st.door.0, "at": st.door.1, "actor": st.door.1.as_ref().map(|_| "user"),
+               "marked": 3, "tokens": [{"id": 41, "actor": "rondo"}], "last_read": "2026-12-28T03:10:00Z"})
+    };
+    match (method, path) {
+        ("GET", "/rondo") => Reply::json(200, &state(st)),
+        ("POST", "/rondo/switch") => {
+            let Some(on) = body["on"].as_bool() else { return Reply::json(400, &json!({"error": "bad_request"})) };
+            if body["actor"] != "user" {
+                return Reply::json(403, &json!({"error": "not_owner"}));
+            }
+            let changed = st.door.0 != on;
+            if changed {
+                st.door = (on, Some("2026-12-28T04:15:00Z".to_owned()));
+            }
+            let mut out = state(st);
+            out["changed"] = json!(changed);
+            Reply::json(200, &out)
+        }
+        _ => Reply::json(404, &json!({"error": "no_route"})),
+    }
+}
+
 fn token_actor(auth: Option<&str>) -> Option<&'static str> {
     match auth?.strip_prefix("Bearer ")? {
         t if t == BOT_TOKEN => Some(BOT_ACTOR),
@@ -677,6 +710,9 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
     }
     if path.starts_with("/sets") || path.starts_with("/set?") {
         return set_reply(st, method, path, auth, body);
+    }
+    if path.starts_with("/rondo") {
+        return door_reply(st, method, path, auth, body);
     }
     match (method, path.split('?').next().unwrap_or("")) {
         ("GET", "/item") => match st.item(query_id(path)) {
@@ -885,7 +921,10 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
         }
         let path = r.path.split('?').next().unwrap_or("");
         if r.method != "GET"
-            || matches!(path, "/item" | "/links" | "/changes" | "/daily" | "/find" | "/proposals" | "/proposal" | "/sets" | "/set")
+            || matches!(
+                path,
+                "/item" | "/links" | "/changes" | "/daily" | "/find" | "/proposals" | "/proposal" | "/sets" | "/set" | "/rondo"
+            )
         {
             let body = r.json();
             record.lock().unwrap().push((r.method.clone(), r.path.clone(), auth.clone(), body.clone()));
