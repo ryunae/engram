@@ -61,8 +61,21 @@ begin
     end loop;
     if v_change ? 'props' and jsonb_typeof(v_change -> 'props') <> 'object' then raise exception 'kb_reject:invalid_change'; end if;
     if v_change ? 'title' and (jsonb_typeof(v_change -> 'title') <> 'string' or btrim(v_change ->> 'title') = '') then raise exception 'kb_reject:invalid_change'; end if;
+  elsif p_kind = 'split' then
+    -- 별 나누기 제안(119, 2026-12-26 사용자 결정: 봇은 제안만 한다). 맨 위 별의 아래 별 밖 노트가 기준을 넘었을 때만, 별마다 하나
+    if not core.star_pick_ok(v_change) or jsonb_typeof(v_change -> 'name') is distinct from 'string' then
+      raise exception 'kb_reject:invalid_change';
+    end if;
+    perform pg_advisory_xact_lock(hashtextextended('core.star_split:' || p_item, 0));
+    if not core.star_top(p_item) then raise exception 'kb_reject:not_top_star'; end if;
+    if not core.star_name_ok(v_change ->> 'name') then raise exception 'kb_reject:bad_star_name'; end if;
+    if not exists (select 1 from core.star_pick(p_item, v_change)) then raise exception 'kb_reject:nothing_to_split'; end if;
+    if not (core.star_split_state(p_item) ->> 'due')::boolean then raise exception 'kb_reject:split_not_due'; end if;
+    if exists (select 1 from core.proposals where item_id = p_item and kind = 'split' and status = 'open') then
+      raise exception 'kb_reject:split_open';
+    end if;
   else
-    raise exception 'kb_reject:invalid_change kind 는 tags, text, change';
+    raise exception 'kb_reject:invalid_change kind 는 tags, text, change, split';
   end if;
   -- 한 이름표가 쥘 수 있는 열린 제안 수
   if (select count(*) from core.proposals where actor = p_actor and status = 'open') >= 200 then

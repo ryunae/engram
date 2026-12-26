@@ -1,11 +1,15 @@
 //! 별자리 읽기(새 화면 `/about`, 함수 `core.star_*`). 별은 영역이다. 지도(`/stars`), 별 하나의 판(`/star?id=` 또는 `?name=`),
-//! 별 밖의 판(`/star?what=floating|memory`). 붙이기·떼기·나누기 같은 쓰기는 다음 판이다.
+//! 별 밖의 판(`/star?what=floating|memory`). 쓰기는 나누기(`/stars/split`)와 넘기기(`/stars/skip`)뿐이고 주인만 한다
+//! (`App::owner`, DB 는 `engram.owner` 를 다시 본다). 붙이기·떼기·합치기·이름 바꾸기는 다음 판이다.
 
+use std::sync::Arc;
+
+use engram_core::json::{Value, dumps};
 use engram_core::pg::{lit_bool, lit_str};
 
 use crate::App;
-use crate::args::{first, need_date, need_id, need_limit};
-use crate::fail::{Q, R, bad};
+use crate::args::{first, need_date, need_id, need_int, need_limit, need_str};
+use crate::fail::{D, Q, R, bad};
 
 /// 노트 한 쪽의 기본과 끝.
 const PAGE: i64 = 50;
@@ -59,5 +63,22 @@ impl App {
         };
         let own = lit_bool(first(q, "own") == Some("1"));
         self.sj(&format!("select core.star_page({id}, {own}, {before_at}, {before_id}, {limit}, {day})")).await
+    }
+
+    /// `POST /stars/split` `{actor, id, name, pick: {ids?, types?, tags?}}`: 맨 위 별 id 의 아래 별 밖 노트 가운데 고른 것을
+    /// 아래 별 name 에 붙인다(없으면 만든다). 나누기 하나가 묶음 하나라 `/sets/revert` 로 통째로 되돌린다(`core.star_split`).
+    pub async fn star_split(self: &Arc<Self>, d: D) -> R {
+        let w = self.owner(&d)?;
+        let id = need_int(&d, "id")?;
+        let name = need_str(&d, "name")?;
+        let Some(pick @ Value::Dict(_)) = d.get("pick") else { return Err(bad("pick 은 객체")) };
+        self.sj(&format!("select core.star_split({w}, {id}, {}, {}::jsonb, null)", lit_str(name), lit_str(&dumps(pick, true, false)))).await
+    }
+
+    /// `POST /stars/skip` `{actor, id}`: 나누기를 권하지 않게 넘긴다. 아래 별 밖 노트가 기준만큼 더 늘면 다시 권한다(`core.star_skip`).
+    pub async fn star_skip(self: &Arc<Self>, d: D) -> R {
+        let w = self.owner(&d)?;
+        let id = need_int(&d, "id")?;
+        self.sj(&format!("select core.star_skip({w}, {id})")).await
     }
 }

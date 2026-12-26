@@ -131,6 +131,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/proposals/later", OWNER_WRITE),
     ("POST", "/sets/revert", WRITE),
     ("POST", "/sets/note", WRITE),
+    ("POST", "/stars/split", OWNER_WRITE),
+    ("POST", "/stars/skip", OWNER_WRITE),
     ("PUT", "/item", WRITE),
     ("PUT", "/type", WRITE),
     // 작업판

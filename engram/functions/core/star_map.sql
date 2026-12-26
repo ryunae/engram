@@ -2,6 +2,7 @@
 -- 수는 core.star_direct 로 세고, 큰 별은 아래 별(parent 연결) 것까지 센다(core.member_ids 와 같은 몫).
 -- 세는 것: 노트(살아 있는 것, 원고 글 빼고), 남은 할 일(todo, blocked), 살아 있는 일정, 일지. today 는 날이 오늘까지 온 남은 할 일과 오늘 걸린 일정이다.
 -- notes_own 은 아래 별 어디에도 없는 노트 수다(나누기 제안 기준, 사용자 결정 12/26: split_at 개를 넘으면 제안).
+-- split_at 은 설정 star_split_at(core.star_split_at)이고, split_due 는 맨 위 별이고 넘긴 뒤로 기준만큼 더 늘었을 때다(core.star_split_state).
 -- floating 은 어느 별에도 없는 것: 노트(기억·원고 글·그날 노트 빼고), 남은 할 일, 오늘부터의 일정. 끝난 할 일과 지난 일정은 세지 않는다.
 -- memories 는 기억 노트 수(별과 상관없이). pins 는 지도에 늘 놓는 큰 별(설정 star_pins)에서 살아 있는 맨 위 별만 남긴 것이다.
 -- 117 앞의 DB 에 함수 파일만 깔아도 되게 plpgsql 로 둔다(본문은 부를 때 읽는다).
@@ -10,7 +11,8 @@ CREATE OR REPLACE FUNCTION core.star_map(p_today date DEFAULT NULL::date)
  LANGUAGE plpgsql
  STABLE
 AS $function$
-declare v_today date := coalesce(p_today, (now() at time zone core.tz())::date); v jsonb;
+declare v_today date := coalesce(p_today, (now() at time zone core.tz())::date); v jsonb; v_at integer := core.star_split_at();
+  v_skip jsonb := coalesce((select f.value from core.prefs f where f.name = 'star_split_skip' and jsonb_typeof(f.value) = 'object'), '{}');
 begin
   with s as materialized (
     select t.id, t.kind, t.status, t.day, coalesce(t.end_day, t.day) as last_day, t.occurred_at, i.type, i.subkind, t.title,
@@ -52,7 +54,7 @@ begin
   starred as materialized (select distinct item from direct)
   select jsonb_build_object(
     'today', v_today,
-    'split_at', 100,
+    'split_at', v_at,
     'stars', (select coalesce(jsonb_agg(jsonb_build_object(
                 'id', a.id, 'name', a.name, 'status', a.status, 'stage', a.stage,
                 'parent_id', (select p.id from live p where p.id = a.parent_id),
@@ -60,7 +62,10 @@ begin
                 'events', coalesce(c.events, 0), 'logs', coalesce(c.logs, 0), 'today', coalesce(c.today, 0),
                 'memories', coalesce(c.memories, 0),
                 'total', coalesce(c.notes, 0) + coalesce(c.tasks, 0) + coalesce(c.events, 0) + coalesce(c.logs, 0),
-                'last_at', c.last_at) order by a.name collate "C", a.id), '[]')
+                'last_at', c.last_at,
+                'split_due', a.parent_id is null and coalesce(c.notes_own, 0)
+                               - coalesce(case when (v_skip ->> a.id::text) ~ '^[0-9]{1,9}$' then (v_skip ->> a.id::text)::integer end, 0) > v_at)
+                order by a.name collate "C", a.id), '[]')
                 from live a left join counted c on c.star = a.id),
     'floating', (select jsonb_build_object(
                    'notes', count(*) filter (where m.kind = 'note' and m.status = 'active' and m.type is distinct from '원고 글'

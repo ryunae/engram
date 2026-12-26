@@ -62,6 +62,7 @@ pub fn status(reason: &str) -> u16 {
         "empty_query"
         | "unknown_actor"
         | "invalid_change"
+        | "bad_star_name"
         | "invalid_occurred_at"
         | "future_occurred_at"
         | "before_creation"
@@ -104,6 +105,7 @@ mod tests {
         ("empty_query", 400),
         ("unknown_actor", 400),
         ("invalid_change", 400),
+        ("bad_star_name", 400),
         ("invalid_occurred_at", 400),
         ("future_occurred_at", 400),
         ("before_creation", 400),

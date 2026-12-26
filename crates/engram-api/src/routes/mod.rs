@@ -99,6 +99,8 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
         "/proposals/later" => route(|a, d| Box::pin(a.proposal_later(d)), OK),
         "/sets/revert" => route(|a, d| Box::pin(a.set_revert(d)), OK),
         "/sets/note" => route(|a, d| Box::pin(a.set_note(d)), OK),
+        "/stars/split" => route(|a, d| Box::pin(a.star_split(d)), OK),
+        "/stars/skip" => route(|a, d| Box::pin(a.star_skip(d)), OK),
         _ => None,
     }
 }
