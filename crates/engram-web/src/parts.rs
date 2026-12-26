@@ -8,8 +8,8 @@ use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
-    Act, Block, BotCard, Change, Doc, Edit, Fix, ItemView, Kind, Lane, Level, ModuleLine, Notice, NowBar, ProposalView, Row, Score,
-    SeatBox, Section, SetView, Style, Tab, Toast, Who, You,
+    Act, Block, BotCard, Change, Doc, Edit, Fix, ItemView, Kind, Lane, Level, ModuleLine, Notice, NowBar, PlanLine, ProposalView, Row,
+    Score, SeatBox, Section, SetView, Style, Tab, Toast, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite};
 use crate::role;
@@ -294,7 +294,13 @@ fn edit_form(it: &ItemView, e: &Edit) -> Html {
             (hidden(&e.act))
             (field(words::ITEM_TITLE_LABEL, "title", &e.title, TITLE_MAX, None, true))
             @if let Some(d) = &e.day { (field(words::ITEM_DAY_LABEL, "day", d, 20, Some(words::ITEM_DAY_HINT), false)) }
+            @if let Some(d) = &e.end_day { (field(words::ITEM_END_DAY_LABEL, "end_day", d, 20, Some(words::ITEM_END_DAY_HINT), false)) }
             @if let Some(t) = &e.start { (field(words::ITEM_START_LABEL, "start", t, 5, Some(words::ITEM_START_HINT), false)) }
+            @if let Some(t) = &e.end { (field(words::ITEM_END_LABEL, "end", t, 5, Some(words::ITEM_END_HINT), false)) }
+            @if let Some(r) = &e.repeat {
+                (field(words::ITEM_REPEAT_LABEL, "repeat", r, engram_ics::repeat::TEXT_MAX, Some(words::ITEM_REPEAT_HINT), false))
+            }
+            @if let Some(p) = &e.project { (field(words::ITEM_PROJECT_LABEL, "project", p, TITLE_MAX, Some(words::ITEM_PROJECT_HINT), false)) }
             @for (k, v) in &e.fields { (field(k, &format!("f.{k}"), v, FIELD_MAX, None, false)) }
             @if let Some(b) = &e.body {
                 label.fld {
@@ -311,7 +317,32 @@ fn edit_form(it: &ItemView, e: &Edit) -> Html {
     }
 }
 
-/// 항목 하나. 제목, 둘째 줄, 틀 칸, 본문(그린 것), 동작. 고치는 중이면 본문 자리에 양식.
+/// 할 일·일정 자세히(화면 14). 틀 칸과 같은 이름·값 목록이고, 앞일·뒷일은 그 항목으로 가는 링크다.
+fn plan(lines: &[PlanLine]) -> Html {
+    html! {
+        dl.flds.plan data-role=(role::PLAN) {
+            @for p in lines {
+                div data-key=(p.key) {
+                    dt { (p.label) }
+                    dd {
+                        @if !p.value.is_empty() { span { (p.value) } }
+                        @if !p.links.is_empty() {
+                            ul.links {
+                                @for (t, h, done) in &p.links {
+                                    li.done[*done] {
+                                        a href=(h) { (t) }
+                                        @if *done { span.m { (words::PLAN_DONE) } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// 항목 화면의 봇 제안 여백. 묻는 카드와 같은 부품이다.
 fn margin(it: &ItemView, you: &You) -> Html {
     html! {
@@ -355,12 +386,13 @@ fn item_body(it: &ItemView) -> Html {
             @if let Some(e) = editing {
                 (edit_form(it, e))
             } @else {
+                @if !it.plan.is_empty() { (plan(&it.plan)) }
                 @if !it.fields.is_empty() {
                     dl.flds { @for (k, v) in &it.fields { div { dt { (k) } dd { (v) } } } }
                 }
                 @if !it.body_html.is_empty() {
                     div.md data-role=(role::ITEM_BODY) { (Html::from_already_escaped(it.body_html.clone())) }
-                } @else if it.fields.is_empty() {
+                } @else if it.fields.is_empty() && it.plan.is_empty() {
                     p.empty { (words::ITEM_EMPTY_BODY) }
                 }
                 @if it.long { p.hint.warn { (icon(Icon::Warn, Size::Small)) span { (words::reason("body_long")) } } }

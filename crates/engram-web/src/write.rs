@@ -558,12 +558,77 @@ fn edit_changes(web: &Web, who: &Caller, item: &Value, form: &Form) -> Result<Ve
             out.push(("day", day.map_or(Value::Null, Value::Str)));
         }
     }
-    if kind == "event"
-        && let Some(t) = form.get("start")
+    if kind == "event" {
+        for (k, key) in [("start", "starts_at"), ("end", "ends_at")] {
+            let Some(t) = form.get(k) else { continue };
+            let at = capture::time_field(t).map_err(|why| (422, why))?.map(|(h, m)| format!("{h:02}:{m:02}"));
+            if at.as_deref() != text(item, key).map(hm) {
+                out.push((key, at.map_or(Value::Null, Value::Str)));
+            }
+        }
+        if let Some(d) = form.get("end_day") {
+            let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
+            let end = capture::day_field(d, today).map_err(|why| (422, why))?.map(|d| d.to_string());
+            if end.as_deref() != text(item, "end_day") {
+                out.push(("end_day", end.map_or(Value::Null, Value::Str)));
+            }
+        }
+        // 끝이 시작보다 앞서면 API 도 거절하지만(invalid_event_range), 고친 뒤의 값으로 먼저 본다
+        let after = |k: &str| -> Option<String> {
+            match out.iter().find(|(x, _)| *x == k) {
+                Some((_, Value::Str(v))) => Some(v.clone()),
+                Some(_) => None,
+                None => text(item, k).map(|v| if k.ends_with("_at") { hm(v).to_owned() } else { v.to_owned() }),
+            }
+        };
+        let (day, end_day) = (after("day"), after("end_day"));
+        let one_day = end_day.is_none() || end_day == day;
+        if end_day.zip(day).is_some_and(|(e, d)| e < d)
+            || (one_day && after("starts_at").zip(after("ends_at")).is_some_and(|(a, b)| b <= a))
+        {
+            return Err((422, "bad_range"));
+        }
+    }
+    if matches!(kind, "task" | "event")
+        && let Some(r) = form.get("repeat")
     {
-        let at = capture::time_field(t).map_err(|why| (422, why))?.map(|(h, m)| format!("{h:02}:{m:02}"));
-        if at.as_deref() != text(item, "starts_at").map(hm) {
-            out.push(("starts_at", at.map_or(Value::Null, Value::Str)));
+        let r = r.trim();
+        if r.chars().count() > engram_ics::repeat::TEXT_MAX {
+            return Err((422, "too_long"));
+        }
+        // 글이 지금 규칙을 글로 쓴 것과 같으면 손대지 않는다(뺀 날과 규칙 안의 다른 칸을 지킨다)
+        if r != crate::views::item::repeat_text(item) {
+            let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
+            let start = out
+                .iter()
+                .find(|(k, _)| *k == "day")
+                .map(|(_, v)| if let Value::Str(x) = v { Some(x.clone()) } else { None })
+                .unwrap_or_else(|| text(item, "day").map(str::to_owned))
+                .unwrap_or_else(|| today.to_string());
+            let start = engram_base::date::Date::parse(&start).ok_or((422, "bad_day"))?;
+            let rule = engram_ics::repeat::parse(r, start).map_err(|()| (422, "bad_repeat"))?;
+            let v = match rule {
+                None => Value::Null,
+                // 일정의 뺀 날은 옮겨 둔다. 할 일의 반복은 뺀 날이 없다
+                Some(rule) if kind == "event" => {
+                    let old = get(item, "repeat").map(engram_ics::repeat::skipped).unwrap_or_default();
+                    engram_ics::repeat::with_skip(&rule.value(), old).ok_or((422, "bad_repeat"))?
+                }
+                Some(rule) => rule.value(),
+            };
+            out.push(("repeat", v));
+        }
+    }
+    if matches!(kind, "task" | "event")
+        && let Some(p) = form.get("project")
+    {
+        let p = p.trim();
+        if p.chars().count() > TITLE_MAX {
+            return Err((422, "too_long"));
+        }
+        if p != text(item, "project").unwrap_or("") {
+            // 비우면 프로젝트에서 뺀다(빈 글이 아니라 null 이라야 받는다)
+            out.push(("project", if p.is_empty() { Value::Null } else { Value::str(p) }));
         }
     }
     // 틀 칸은 지금 있는 글자 칸만 고친다. 비우면 그 칸을 뺀다. 바뀐 것이 있으면 칸 전체를 보낸다(API 가 틀로 다시 본다)
@@ -636,6 +701,8 @@ async fn edit(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Done, Fa
     let out = web.api.send(b, "PUT", "/item", &dict(body)).await.map_err(|e| match &e {
         ApiFail::Refused(_, w) if w == "invalid_props" || w == "invalid_type" => (422, "bad_field"),
         ApiFail::Refused(_, w) if w == "long_body_cut" => (422, "body_long"),
+        ApiFail::Refused(_, w) if w == "unknown_project" => (422, "unknown_project"),
+        ApiFail::Refused(_, w) if w == "invalid_event_range" => (422, "bad_range"),
         ApiFail::Refused(_, w) if w.starts_with("invalid_change") => (422, "bad_change"),
         _ => api_fail(e),
     })?;
@@ -661,6 +728,10 @@ async fn edit_again(web: &Web, who: &Caller, id: &str, form: &Form, status: u16,
         body: form.get("body").map(|b| b.replace("\r\n", "\n")),
         day: form.get("day").map(str::to_owned),
         start: form.get("start").map(str::to_owned),
+        end: form.get("end").map(str::to_owned),
+        end_day: form.get("end_day").map(str::to_owned),
+        repeat: form.get("repeat").map(str::to_owned),
+        project: form.get("project").map(str::to_owned),
         fields: form.0.iter().filter_map(|(k, v)| k.strip_prefix("f.").map(|k| (k.to_owned(), v.clone()))).collect(),
     };
     let ask = item::Ask { edit: true, did: None, say: None };

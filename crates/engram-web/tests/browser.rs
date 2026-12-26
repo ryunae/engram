@@ -309,7 +309,14 @@ fn item_page_and_edit_on_every_width() {
             view.touch = true;
         }
         let mut p = b.page(view, move |r| forward(open, to, true, r));
-        for (path, name) in [("/items/301", "read"), ("/items/301?edit=1", "edit"), ("/items/311?edit=1", "meal")] {
+        for (path, name) in [
+            ("/items/301", "read"),
+            ("/items/301?edit=1", "edit"),
+            ("/items/311?edit=1", "meal"),
+            ("/items/201", "task"),
+            ("/items/401", "event"),
+            ("/items/401?edit=1", "event-edit"),
+        ] {
             p.goto(&format!("http://127.0.0.1:{open}{path}"));
             p.wait_for("document.readyState === 'complete'");
             let what = format!("item {name} {w}");
@@ -318,6 +325,16 @@ fn item_page_and_edit_on_every_width() {
             if name == "read" {
                 a.eq(p.count("[data-role=item-body] strong"), 1, format!("{what} 본문을 그린다"));
                 a.eq(p.count("[data-role=item] [data-action=edit]"), 1, format!("{what} 고치기 단추"));
+            } else if name == "task" || name == "event" {
+                // 자세히 칸: 이름 칸은 한 줄, 값은 이름 옆(폰도 같은 줄)
+                let keys = if name == "task" { 4 } else { 5 };
+                a.eq(p.count("[data-role=plan] > div"), keys, format!("{what} 자세히 줄"));
+                let dt = p.rect("[data-role=plan] > div dt");
+                let dd = p.rect("[data-role=plan] > div dd");
+                a.ok(dd.x > dt.x + dt.w - 0.5 && (dd.y - dt.y).abs() < 4.0, format!("{what} 값은 이름 옆 {dt:?} {dd:?}"));
+                if name == "task" {
+                    a.eq(p.count("[data-role=plan] [data-key=before] a[href='/items/202']"), 1, format!("{what} 앞일 링크"));
+                }
             } else {
                 let cap = p.rect("[data-role=capture] input[name=text]");
                 let title = p.rect("[data-role=item-edit] input[name=title]");
@@ -325,6 +342,14 @@ fn item_page_and_edit_on_every_width() {
                 if name == "edit" {
                     let area = p.rect("[data-role=item-edit] textarea[name=body]");
                     a.ok(area.h >= 200.0 && area.w >= title.w - 0.5, format!("{what} 본문 칸 {area:?}"));
+                } else if name == "event-edit" {
+                    for k in ["end", "end_day", "repeat", "project"] {
+                        let r = p.rect(&format!("[data-role=item-edit] input[name={k}]"));
+                        a.ok(
+                            (r.h - title.h).abs() < 0.5 && (r.w - title.w).abs() < 0.5,
+                            format!("{what} {k} 칸은 제목 칸과 같은 크기 {r:?}"),
+                        );
+                    }
                 } else {
                     a.eq(p.count("[data-role=item-edit] input[name^='f.']"), 2, format!("{what} 끼니 칸 둘"));
                 }
@@ -336,7 +361,7 @@ fn item_page_and_edit_on_every_width() {
             let errors = p.errors(&[]);
             a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
             if let Some(d) = &shots {
-                shoot(&mut p, d, &format!("item-{name}-{w}"), w, h, name != "meal");
+                shoot(&mut p, d, &format!("item-{name}-{w}"), w, h, !matches!(name, "meal" | "task" | "event"));
             }
             a.check(&mut c, &what);
         }
@@ -361,6 +386,24 @@ fn item_page_and_edit_on_every_width() {
         shoot(&mut p, d, "item-saved-360", 360, 780, false);
     }
     a.check(&mut c, "item edit on a phone");
+
+    // 폰에서 일정의 반복과 끝 시각을 고친다
+    p.goto(&format!("http://127.0.0.1:{open}/items/401?edit=1"));
+    p.wait_for("!!document.querySelector('[data-role=item-edit] input[name=repeat]')");
+    let mut a = Asserts::default();
+    p.fill("[data-role=item-edit] input[name=repeat]", "평일");
+    p.fill("[data-role=item-edit] input[name=end]", "11:30");
+    p.eval("document.querySelector('[data-role=item-edit] [data-action=edit]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=item-edit] [data-action=edit]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=saved]')");
+    a.eq(p.text("[data-role=plan] [data-key=repeat] dd"), "매주 월화수목금".to_owned(), "고친 반복");
+    a.eq(p.text("[data-role=plan] [data-key=time] dd"), "10:00 - 11:30".to_owned(), "고친 끝 시각");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "item-event-saved-360", 360, 780, false);
+    }
+    a.check(&mut c, "event edit on a phone");
 }
 
 /// 제안 하나(본문 바꾸기, 칸 표, 고쳐서 양식)와 항목 화면의 여백이 네 폭에서 넘치지 않고, 여백은 데스크톱에서만 본문 옆이다.

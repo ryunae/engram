@@ -300,6 +300,8 @@ pub struct ItemView {
     pub body_html: String,
     /// 틀의 칸(이름, 값). 글자 값만.
     pub fields: Vec<(String, String)>,
+    /// 할 일·일정 자세히(날짜, 시각, 반복, 프로젝트, 담당, 사람·장소, 앞일·뒷일). 노트에는 없다.
+    pub plan: Vec<PlanLine>,
     /// 본문이 길어 앞부분만 보이거나 화면에서 고칠 수 없다.
     pub long: bool,
     /// 옛 화면에서 이 항목.
@@ -406,6 +408,26 @@ pub struct Edit {
     pub fields: Vec<(String, String)>,
     /// 본문을 고칠 수 없는 까닭 코드(긴 글 `body_long`, 봇 `bot_note_body`).
     pub body_off: Option<&'static str>,
+    /// 끝 시각 칸(일정).
+    pub end: Option<String>,
+    /// 끝 날 칸(여러 날 일정).
+    pub end_day: Option<String>,
+    /// 반복 칸(할 일, 일정). `매주 월 수 | 10번` 같은 글.
+    pub repeat: Option<String>,
+    /// 프로젝트 칸(할 일, 일정). 이름으로 고른다.
+    pub project: Option<String>,
+}
+
+/// 할 일·일정 자세히(화면 14)의 한 줄. 날짜, 시각, 반복, 프로젝트, 담당, 사람·장소, 앞일, 뒷일.
+#[derive(Clone, Debug)]
+pub struct PlanLine {
+    /// `day`, `time`, `repeat`, `project`, `assignee`, `with`, `before`, `after`, `status`.
+    pub key: &'static str,
+    pub label: &'static str,
+    /// 글로 보이는 값. 이어진 항목(앞일, 뒷일)만 있으면 비운다.
+    pub value: String,
+    /// 이어진 항목(제목, 주소, 끝났는지).
+    pub links: Vec<(String, String, bool)>,
 }
 
 /// 봇 하나의 지금 상태. v1 은 묶음과 제안으로만 안다(막힘, 응답 없음은 맡긴 일이 생기면 더한다).
@@ -647,20 +669,10 @@ fn pairs_json(p: &[(String, String)]) -> Value {
 fn item_json(it: &ItemView) -> Value {
     // 봇이 보낼 칸: 판(v)은 늘, 제목, 고칠 수 있으면 본문, 날짜·시각, 틀 칸은 `f.<이름>`
     let edit = it.edit.as_ref().map_or(Value::Null, |e| {
-        let mut send = vec![Value::str("v"), Value::str("title")];
-        if e.body.is_some() {
-            send.push(Value::str("body"));
-        }
-        if e.day.is_some() {
-            send.push(Value::str("day"));
-        }
-        if e.start.is_some() {
-            send.push(Value::str("start"));
-        }
-        send.extend(e.fields.iter().map(|(k, _)| Value::str(format!("f.{k}"))));
+        let send = Value::List(edit_send(e).iter().map(Value::str).collect());
         let mut a = act_json(&e.act);
         if let Value::Dict(m) = &mut a {
-            m.insert("send".into(), Value::List(send));
+            m.insert("send".into(), send);
             m.insert("body_off".into(), opt(e.body_off));
         }
         a
@@ -676,11 +688,49 @@ fn item_json(it: &ItemView) -> Value {
         ("who", it.who.as_ref().map_or(Value::Null, Who::json)),
         ("meta", Value::List(it.meta.iter().map(Value::str).collect())),
         ("fields", pairs_json(&it.fields)),
+        ("plan", Value::List(it.plan.iter().map(plan_json).collect())),
         ("body", Value::str(&it.body)),
         ("long", Value::Bool(it.long)),
         ("old_href", opt(it.old_href.as_deref())),
         ("edit", edit),
         ("proposals", Value::List(it.margin.iter().map(row_json).collect())),
+    ])
+}
+
+/// 봇이 고치기에 보낼 칸: 판(v)은 늘, 제목, 고칠 수 있으면 본문, 날짜·시각·반복·프로젝트, 틀 칸은 `f.<이름>`.
+fn edit_send(e: &Edit) -> Vec<String> {
+    let mut send = vec!["v".to_owned(), "title".to_owned()];
+    for (on, k) in [
+        (e.body.is_some(), "body"),
+        (e.day.is_some(), "day"),
+        (e.start.is_some(), "start"),
+        (e.end.is_some(), "end"),
+        (e.end_day.is_some(), "end_day"),
+        (e.repeat.is_some(), "repeat"),
+        (e.project.is_some(), "project"),
+    ] {
+        if on {
+            send.push(k.to_owned());
+        }
+    }
+    send.extend(e.fields.iter().map(|(k, _)| format!("f.{k}")));
+    send
+}
+
+fn plan_json(p: &PlanLine) -> Value {
+    Value::dict([
+        ("key", Value::str(p.key)),
+        ("label", Value::str(p.label)),
+        ("value", Value::str(&p.value)),
+        (
+            "links",
+            Value::List(
+                p.links
+                    .iter()
+                    .map(|(t, h, done)| Value::dict([("title", Value::str(t)), ("href", Value::str(h)), ("done", Value::Bool(*done))]))
+                    .collect(),
+            ),
+        ),
     ])
 }
 
@@ -826,10 +876,17 @@ fn item_md(it: &ItemView) -> String {
     if !line.is_empty() {
         out.push_str(&format!("{}\n\n", line.join(" | ")));
     }
+    for p in &it.plan {
+        let mut v = if p.value.is_empty() { Vec::new() } else { vec![md_inline(&p.value)] };
+        v.extend(p.links.iter().map(|(t, h, done)| {
+            format!("[{}]({h}.md){}", md_inline(t), if *done { format!(" ({})", words::PLAN_DONE) } else { String::new() })
+        }));
+        out.push_str(&format!("- {}: {}\n", p.label, v.join(", ")));
+    }
     for (k, v) in &it.fields {
         out.push_str(&format!("- {}: {}\n", md_inline(k), md_inline(v)));
     }
-    if !it.fields.is_empty() {
+    if !it.fields.is_empty() || !it.plan.is_empty() {
         out.push('\n');
     }
     if !it.body.trim().is_empty() {
@@ -841,17 +898,7 @@ fn item_md(it: &ItemView) -> String {
         out.push_str(&format!("> {} (body_long)\n\n", words::reason("body_long")));
     }
     if let Some(e) = &it.edit {
-        let mut send = vec!["v".to_owned(), "title".to_owned()];
-        if e.body.is_some() {
-            send.push("body".to_owned());
-        }
-        if e.day.is_some() {
-            send.push("day".to_owned());
-        }
-        if e.start.is_some() {
-            send.push("start".to_owned());
-        }
-        send.extend(e.fields.iter().map(|(k, _)| format!("f.{k}")));
+        let send = edit_send(e);
         let fields: String = e.act.fields.iter().map(|(k, v)| format!(" {k}={v}")).collect();
         out.push_str(&format!(
             "- {}: `{} {}`{fields} ({}) | {}\n",

@@ -335,6 +335,10 @@ pub const NOTE_BODY: &str = "# 아침 생각\n\n오늘은 **예시** 글입니�
 pub const LONG_NOTE_ID: i64 = 302;
 /// 식단 노트(틀 칸이 있는 노트).
 pub const MEAL_NOTE_ID: i64 = 311;
+/// 반복 일정(끝 시각, 뺀 날, 함께하는 사람이 있다).
+pub const EVENT_ID: i64 = 401;
+/// 가짜 프로젝트 이름. 이 밖의 이름은 `unknown_project` 로 거절한다.
+pub const PROJECTS: [&str; 2] = ["예시 프로젝트", "다른 프로젝트"];
 
 /// 가짜 식단 틀의 칸.
 pub const MEAL_FIELDS: [&str; 3] = ["아침", "점심", "저녁"];
@@ -373,6 +377,13 @@ impl Store {
             json!({"id": MEAL_NOTE_ID, "kind": "note", "type": "식단", "title": "식단 2026-12-28", "day": "2026-12-28", "status": "active",
                    "version": 2, "body": "", "body_parts": 1, "props": {"아침": "토스트", "점심": "비빔밥"}}),
         );
+        st.others.insert(
+            EVENT_ID,
+            json!({"id": EVENT_ID, "kind": "event", "title": "주간 회의", "status": "active", "version": 2, "body": "", "body_parts": 1,
+                   "day": "2026-12-29", "starts_at": "10:00", "ends_at": "11:00", "project": "예시 프로젝트",
+                   "repeat": {"every": "week", "days": [2], "skip": ["2027-01-05"]},
+                   "with": [{"id": 601, "name": "예시 사람", "subkind": "person"}, {"id": 602, "name": "예시 회의실", "subkind": "place"}]}),
+        );
         let mut add = |id: i64, title: &str, status: &str, version: i64, repeat: bool| {
             st.tasks.insert(id, (title.to_owned(), status.to_owned(), version, repeat));
             let mut ev = vec![(1, "user".to_owned(), json!({"title": title, "status": status, "kind": "task"}))];
@@ -386,14 +397,30 @@ impl Store {
         add(203, "견적 답 기다리기", "blocked", 2, false);
         add(221, "자료 보내기", "todo", 1, false);
         add(231, "책장 정리", "todo", 1, true);
+        st.extra.entry(201).or_default().insert("project".into(), json!("예시 프로젝트"));
         st
+    }
+
+    /// `GET /links`(core.links_of 모양). 201 은 202 를 기다리고(앞일), 203 이 201 을 기다린다(뒷일). 관련 연결은 앞일이 아니다.
+    fn links(&self, id: i64) -> Value {
+        let one = |kind: &str, label: &str, other: i64| {
+            let it = self.item(other);
+            json!({"id": other * 10, "kind": kind, "label": label, "props": {},
+                   "item": {"id": other, "kind": it["kind"], "title": it["title"], "status": it["status"], "aliases": []}})
+        };
+        match id {
+            201 => {
+                json!({"out": [one("depends_on", "선행", 202), one("related", "관련", NOTE_ID)], "in": [one("depends_on", "후행", 203)]})
+            }
+            _ => json!({"out": [], "in": []}),
+        }
     }
 
     fn item(&self, id: i64) -> Value {
         match self.tasks.get(&id) {
             Some((t, s, v, r)) => {
                 let mut it = json!({"id": id, "kind": "task", "title": t, "status": s, "version": v, "body": "", "body_parts": 1,
-                                    "day": null, "repeat": if *r { json!({"freq": "daily"}) } else { Value::Null }});
+                                    "day": null, "repeat": if *r { json!({"every": "day"}) } else { Value::Null }});
                 for (k, x) in self.extra.get(&id).into_iter().flatten() {
                     it[k] = x.clone();
                 }
@@ -656,6 +683,7 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
             Value::Null => Reply::json(404, &json!({"error": "not_found"})),
             v => Reply::json(200, &v),
         },
+        ("GET", "/links") => Reply::json(200, &st.links(query_id(path))),
         ("GET", "/changes") => {
             let id = query_id(path);
             let rows: Vec<Value> = st
@@ -760,9 +788,22 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
             if ch.contains_key("body") && it["body_parts"].as_i64().unwrap_or(1) > 1 && body["whole_body"] != true {
                 return Reply::json(422, &json!({"error": "long_body_cut"}));
             }
-            for (k, v) in ch {
-                it[k] = v;
+            if let Some(bad) = project_refusal(&ch) {
+                return bad;
             }
+            let mut next = it.clone();
+            for (k, v) in ch {
+                next[k] = v;
+            }
+            // core.check_event_range: 끝 날이 앞서거나, 하루 일정에서 끝 시각이 시작 시각과 같거나 앞서면 거절
+            if next["kind"] == "event" {
+                let (d, e) = (next["day"].as_str(), next["end_day"].as_str());
+                let (a, b) = (next["starts_at"].as_str(), next["ends_at"].as_str());
+                if e.zip(d).is_some_and(|(e, d)| e < d) || ((e.is_none() || e == d) && a.zip(b).is_some_and(|(a, b)| b <= a)) {
+                    return Reply::json(400, &json!({"error": "invalid_event_range"}));
+                }
+            }
+            *it = next;
             it["version"] = json!(it["version"].as_i64().unwrap_or(0) + 1);
             Reply::json(200, &json!({"item": it.clone(), "replayed": false, "noop": false}))
         }
@@ -776,10 +817,16 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
             }
             let to = body["changes"]["status"].as_str().unwrap_or(&status).to_owned();
             let title = body["changes"]["title"].as_str().map_or(title, str::to_owned);
-            for k in ["day", "body"] {
-                if let Some(v) = body["changes"].get(k) {
-                    st.extra.entry(id).or_default().insert(k.to_owned(), v.clone());
-                }
+            let ch = body["changes"].as_object().cloned().unwrap_or_default();
+            if let Some(bad) = project_refusal(&ch) {
+                return bad;
+            }
+            // 할 일의 반복은 뺀 날이 없다(core.normalize)
+            if ch.get("repeat").is_some_and(|r| r.get("skip").is_some()) {
+                return Reply::json(400, &json!({"error": "invalid_change"}));
+            }
+            for (k, v) in ch.iter().filter(|(k, _)| !["title", "status"].contains(&k.as_str())) {
+                st.extra.entry(id).or_default().insert(k.clone(), v.clone());
             }
             st.tasks.insert(id, (title.clone(), to.clone(), version + 1, repeat));
             st.events.get_mut(&id).unwrap().push((version + 1, actor, body["changes"].clone()));
@@ -793,6 +840,15 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
             Reply::json(200, &out)
         }
         _ => Reply::json(404, &json!({"error": "no_route"})),
+    }
+}
+
+/// 프로젝트는 이름으로 받는다(core.normalize). 모르는 이름은 409 `unknown_project`, 빈 글은 400(지울 때는 null).
+fn project_refusal(ch: &serde_json::Map<String, Value>) -> Option<Reply> {
+    match ch.get("project") {
+        Some(Value::String(p)) if p.is_empty() => Some(Reply::json(400, &json!({"error": "invalid_change"}))),
+        Some(Value::String(p)) if !PROJECTS.contains(&p.as_str()) => Some(Reply::json(409, &json!({"error": "unknown_project"}))),
+        _ => None,
     }
 }
 
@@ -814,7 +870,9 @@ pub fn fake_api_calls(status: u16) -> (Fake, Seen, Calls) {
             return Some(Reply::json(status, &json!({"error": if status == 401 { "bad_token" } else { "token_scope" }})));
         }
         let path = r.path.split('?').next().unwrap_or("");
-        if r.method != "GET" || matches!(path, "/item" | "/changes" | "/daily" | "/find" | "/proposals" | "/proposal" | "/sets" | "/set") {
+        if r.method != "GET"
+            || matches!(path, "/item" | "/links" | "/changes" | "/daily" | "/find" | "/proposals" | "/proposal" | "/sets" | "/set")
+        {
             let body = r.json();
             record.lock().unwrap().push((r.method.clone(), r.path.clone(), auth.clone(), body.clone()));
             return Some(write_reply(&mut store.lock().unwrap(), &r.method, &r.path, auth.as_deref(), &body));

@@ -263,6 +263,14 @@ main .seat { padding-top: var(--sp-4); }
 .flds div { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: var(--sp-2); }
 .flds dt { color: var(--sub); font-size: var(--fs-sub); padding-top: 2px; }
 .flds dd { margin: 0; overflow-wrap: anywhere; }
+/* 할 일·일정 자세히: 앞일·뒷일은 그 항목으로 가는 줄. 끝난 일은 흐리게 */
+.plan dd { display: grid; gap: 2px; }
+.plan .links { list-style: none; margin: 0; padding: 0; display: grid; }
+.plan .links li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.plan .links a { color: var(--ink); min-height: var(--touch); display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+.plan .links .done a { color: var(--sub); text-decoration: line-through; }
+.plan .links .m { color: var(--sub); font-size: var(--fs-sub); flex: none; }
+.plan div[data-key=before] dt, .plan div[data-key=after] dt { padding-top: 12px; }
 
 /* 그린 본문(engram-mdhtml). 글은 본문 크기, 제목은 한 단씩 작게 */
 .md { margin-top: var(--sp-3); overflow-wrap: anywhere; }
