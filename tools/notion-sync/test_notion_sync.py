@@ -43,6 +43,7 @@ class Api:
 
     def __init__(self, blocks=None):
         self.blocks, self.sent, self.dry, self.reads = blocks or {}, [], None, True
+        self.rows = {}  # data source id → 페이지들(조회)
 
     def call(self, method, path, body=None):
         if method != "GET":
@@ -57,6 +58,8 @@ class Api:
             if method == "DELETE":
                 for have in self.blocks.values():
                     have[:] = [b for b in have if b["id"] != path.split("/")[3]]
+            if path.split("?")[0].endswith("/query"):
+                return {"results": self.rows.get(path.split("/")[3], []), "has_more": False}
             return {}
         return {"results": self.blocks.get(path.split("/")[3], []), "has_more": False}
 
@@ -73,10 +76,28 @@ class Eng:
         return {"items": [{"id": self.n}], "project": {"id": self.n}}
 
 
-def pull(items=(), pages=None, blocks=None, eng="new", state=None, areas=(), made=None, projects=None, fail=None, push=False):
+class Hist:
+    """엔그램 변경 기록 대신: 번호 → [(판, 이름표, 열쇠들)], (번호, 판) → 그 판의 값들."""
+
+    def __init__(self, events=None, states=None):
+        self.ev, self.st = events or {}, states or {}
+
+    def events(self, item_id):
+        return self.ev.get(item_id, [])
+
+    def state(self, item_id, version):
+        return self.st[(item_id, version)]
+
+
+ME = "owner"  # 시험용 사람 이름표
+
+
+def pull(items=(), pages=None, blocks=None, eng="new", state=None, areas=(), made=None, projects=None, fail=None, push=False,
+         humans=None, history=None):
     state = state if state is not None else {"cursor": None, "pages": {}, "retry": []}
     return ns.Sync(Api(blocks), Eng(fail) if eng == "new" else eng, {"dbs": {}, "pages": pages or {}}, state,
-                   {"tz": "Asia/Seoul", "items": list(items), "areas": list(areas), "made": made or {}}, {}, SINCE, projects, push)
+                   {"tz": "Asia/Seoul", "items": list(items), "areas": list(areas), "made": made or {}}, {}, SINCE, projects, push,
+                   humans=humans, history=history)
 
 
 class Markdown(unittest.TestCase):
@@ -485,6 +506,407 @@ class Main(unittest.TestCase):
             os.remove(f"{d}/state.json.lock")  # 맞춘 것으로 적힌 글을 다시 넣는 길
             code, state, eng, out = self.go(d, "pull", [], [old, {**new, "body": "빠진 본문"}], {"n1": 101}, again=[101])
             self.assertEqual((code, [c[2]["changes"] for c in eng.calls], list(state["pages"])), (0, [{"body": "내용"}], ["n1"]), out)
+
+
+class Authorship(unittest.TestCase):
+    """엔그램 → 노션은 사람이 바꾼 칸만. 누가 바꿨는지는 엔그램 변경 기록의 이름표로 본다."""
+
+    base = Update.base
+
+    def go(self, it, pg, base, events=(), states=None, blocks=None, push=True, seen=3, mirror=None):
+        st = {"id": it["id"], "v": seen, "seen": seen, "base": base, **({"mirror": mirror} if mirror is not None else {})}
+        db = "notes" if it["kind"] == "note" else "tasks"
+        p = pull([it], {f"{db}:{it['id']}": {"id": "n1"}}, {"n1": list(blocks or [])}, state={"cursor": None, "retry": [], "pages": {"n1": st}},
+                 push=push, humans=[ME], history=Hist({it["id"]: list(events)}, states))
+        self.again = p.run([(db, pg)])
+        return p
+
+    def test_bot_edit_is_not_sent_and_does_not_pile_up(self):
+        it = item(1, title="봇 제목", version=4)
+        p = self.go(it, page("n1", "글"), self.base(), [(4, "claude-code", ["title"])])
+        self.assertEqual((p.api.sent, p.eng.calls), ([], []))
+        st = p.state["pages"]["n1"]
+        self.assertEqual((st["base"]["title"], st["v"], st["seen"], "holds" in st), (["글", "봇 제목"], 4, 4, False))
+        self.assertEqual(p.count["봇이 엔그램에서 고친 칸(노션에 안 보냄)"], 1)
+        self.assertEqual(p.edited(set()), [])  # 다음 실행에서 다시 보지 않는다
+        # 그 뒤 노션에서 다른 칸을 고쳐도 봇이 바꾼 엔그램 값은 그대로다
+        p = self.go(it, page("n1", "글", 완료=("checkbox", True)), st["base"], [(4, "claude-code", ["title"])], seen=4)
+        self.assertEqual(([c[2]["changes"] for c in p.eng.calls], p.api.sent), ([{"status": "done"}], []))
+        self.assertEqual(p.state["pages"]["n1"]["base"]["title"], ["글", "봇 제목"])
+
+    def test_pull_also_records_bot_edits_so_they_do_not_wait(self):
+        it = item(1, title="봇 제목", version=4)
+        p = self.go(it, page("n1", "글"), self.base(), [(4, "claude-code", ["title"])], push=False)
+        self.assertEqual((p.state["pages"]["n1"]["v"], p.count["노션에 보낼 고친 글"]), (4, 0))
+
+    def test_person_edit_is_sent(self):
+        p = self.go(item(1, title="내 제목", version=4), page("n1", "글"), self.base(), [(4, ME, ["title"])])
+        self.assertEqual([c[2] for c in p.api.sent], [{"properties": {"이름": {"title": nm.text("내 제목")}}}])
+
+    def test_bot_task_finished_by_a_person_goes_to_notion(self):
+        it = item(1, title="봇 일", status="done", version=4, by="claude-code")
+        p = self.go(it, page("n1", "봇 일", 담당=("select", {"name": "클로드코드"})), self.base(title="봇 일"),
+                    [(1, "claude-code", ["title", "status"]), (4, ME, ["status"])])
+        self.assertEqual([c[2]["properties"] for c in p.api.sent], [{"완료": {"checkbox": True}, "진행 상태": {"select": None}}])
+
+    def test_own_writes_do_not_echo(self):
+        it = item(1, title="노션에서 온 제목", version=4)  # 이 도구가 쓴 판인데 맞춘 기록은 옛것이다
+        p = self.go(it, page("n1", "글"), self.base(), [(4, "notion-sync", ["title"])])
+        self.assertEqual((p.api.sent, p.eng.calls, p.count["엔그램 기록에 없는 차이(노션에 안 보냄)"]), ([], [], 1))
+        p = self.go(it, page("n1", "노션 둘째"), self.base(), [(4, "notion-sync", ["title"])])
+        self.assertEqual(([c[2]["changes"] for c in p.eng.calls], p.api.sent), ([{"title": "노션 둘째"}], []))
+        self.assertNotIn("holds", p.state["pages"]["n1"])
+
+    def test_bot_and_notion_on_the_same_field_takes_notion(self):
+        p = self.go(item(1, title="봇 제목", version=4), page("n1", "노션 제목"), self.base(), [(4, "claude-code", ["title"])])
+        self.assertEqual(([c[2]["changes"] for c in p.eng.calls], p.api.sent), ([{"title": "노션 제목"}], []))
+        self.assertEqual(p.state["pages"]["n1"]["base"]["title"], ["노션 제목", "노션 제목"])
+        self.assertNotIn("holds", p.state["pages"]["n1"])
+
+    def test_person_and_notion_on_the_same_field_is_held_even_after_a_bot_edit(self):
+        it = item(1, title="내 제목", version=4)
+        p = self.go(it, page("n1", "노션 제목"), self.base(), [(4, ME, ["title"])])
+        st = p.state["pages"]["n1"]
+        self.assertEqual((p.eng.calls, p.api.sent, list(st["holds"]), st["seen"]), ([], [], ["title"], 3))  # seen 을 올리지 않는다
+        # 그 뒤 봇이 같은 칸을 또 고쳐도 사람이 고친 칸이라 노션 값으로 풀지 않는다
+        p = self.go({**it, "title": "봇 제목", "version": 5}, page("n1", "노션 제목"), st["base"], [(4, ME, ["title"]), (5, "claude-code", ["title"])])
+        self.assertEqual((p.eng.calls, p.api.sent, list(p.state["pages"]["n1"]["holds"])), ([], [], ["title"]))
+
+    def test_person_then_bot_sends_what_the_person_saved(self):
+        mine, then = "# 글\n\n사람 글", "# 글\n\n사람 글\n\n봇 줄"
+        it = item(1, "note", "글", then, version=5)
+        p = self.go(it, page("n1", "글"), self.base(body=["", ""]), [(4, ME, ["body"]), (5, "claude-code", ["body"])],
+                    {(1, 4): {"title": "글", "body": mine}})
+        self.assertEqual(nm.plain(p.api.blocks["n1"]), "사람글")
+        st = p.state["pages"]["n1"]
+        self.assertEqual((st["v"], st["seen"], st["mirror"], "holds" in st), (5, 5, "사람 글", False))
+        self.assertEqual(st["base"]["body"], [ns.words(p.api.blocks["n1"]), ns.body_words(then, "글")])
+        # 사람 제목 뒤 봇 제목: 사람 제목을 보낸다
+        p = self.go(item(2, title="봇 제목", version=5), page("n1", "글"), self.base(), [(4, ME, ["title"]), (5, "claude-code", ["title"])],
+                    {(2, 4): {"title": "내 제목"}})
+        self.assertEqual([c[2] for c in p.api.sent], [{"properties": {"이름": {"title": nm.text("내 제목")}}}])
+        self.assertEqual(p.state["pages"]["n1"]["base"]["title"], ["내 제목", "봇 제목"])
+
+    def test_bot_line_survives_a_later_notion_edit(self):
+        blocks = [para("하나"), para("둘")]
+        body = "# 글\n\n하나\n\n봇이 더한 줄\n\n둘"
+        it, agreed = item(1, "note", "글", body, version=4), ns.words(blocks)
+        p = self.go(it, page("n1", "글"), self.base(body=[agreed, agreed]), [(4, "claude-code", ["body"])], blocks=blocks)
+        st = p.state["pages"]["n1"]
+        self.assertEqual((p.api.sent, p.eng.calls, st["mirror"]), ([], [], "하나\n\n둘"))
+        # 노션에서 「하나」를 고친다. 봇 줄은 남고 고친 줄만 들어온다
+        p = self.go(it, page("n1", "글"), st["base"], [(4, "claude-code", ["body"])], blocks=[para("하나 고침"), para("둘")], seen=4,
+                    mirror=st["mirror"])
+        self.assertEqual(p.eng.calls[0][2]["changes"], {"body": "# 글\n\n하나 고침\n\n봇이 더한 줄\n\n둘"})
+        self.assertEqual((p.state["pages"]["n1"]["mirror"], "holds" in p.state["pages"]["n1"]), ("하나 고침\n\n둘", False))
+
+    def test_bot_body_and_notion_body_both_changed(self):
+        notion, body = [para("하나 고침"), para("둘")], "# 글\n\n하나\n\n둘\n\n봇 줄"
+        agreed = ns.words([para("하나"), para("둘")])
+        it = item(1, "note", "글", body, version=4)
+        p = self.go(it, page("n1", "글"), self.base(body=[agreed, agreed]), [(4, "claude-code", ["body"])], {(1, 3): {"title": "글", "body": "# 글\n\n하나\n\n둘"}},
+                    blocks=notion)
+        self.assertEqual(p.eng.calls[0][2]["changes"], {"body": "# 글\n\n하나 고침\n\n둘\n\n봇 줄"})
+        # 노션의 옛 본문을 모르면(맞출 때 두 본문이 달랐고 mirror 도 없다) 보류
+        p = self.go(it, page("n1", "글"), self.base(body=[agreed, "x"]), [(4, "claude-code", ["body"])], blocks=notion)
+        self.assertEqual((p.eng.calls, list(p.state["pages"]["n1"]["holds"])), ([], ["body"]))
+
+    def test_bot_written_items_are_not_sent(self):
+        at = "2026-12-25T10:00:00+09:00"
+        p = pull([item(1, title="내 글", by=ME, at=at), item(2, title="봇 글", by="claude-code", at=at)], push=True, humans=[ME], history=Hist())
+        self.assertEqual(([x["id"] for x in p.fresh("notion-sync", [])], p.count["봇이 엔그램에 새로 쓴 글(노션에 안 보냄)"]), ([1], 1))
+
+    def test_note_author_column(self):
+        p = pull()
+        p.run([("notes", page("n1", "봇 노트", 작성=("select", {"name": "봇"}))), ("notes", page("n2", "내 노트", 작성=("select", {"name": "나"}))),
+               ("notes", page("n3", "빈 칸"))])
+        self.assertEqual([c[2]["said_by"] for c in p.eng.calls], ["bot", "user", "user"])
+        self.assertEqual(p.count["새 노트(봇)"], 1)
+
+    def test_new_note_from_a_person_is_marked_me(self):
+        it = item(1, "note", "새 노트", "# 새 노트\n\n내용", by=ME, at="2026-12-25T10:00:00+09:00")
+        p = pull([it], push=True, humans=[ME], history=Hist())
+        p.m["dbs"] = {db: {"id": db, "ds": f"ds-{db}"} for db in nm.DBS}
+        made, real = [], p.api.call
+
+        def call(method, path, body=None):
+            if path == "/v1/pages":
+                made.append(body)
+                return {"id": "n-1"}
+            if path == "/v1/pages/n-1" and method == "GET":
+                return page("n-1", "새 노트")
+            if path.split("?")[0].endswith("/query"):
+                return {"results": [], "has_more": False}
+            return {"templates": []} if path.endswith("/templates") else real(method, path, body)
+        p.api.call = call
+        p.send_new(p.fresh("notion-sync", []), SendNew.full(None, [it]), lambda: None)
+        self.assertEqual(made[0]["properties"][ns.AUTHOR], {"select": {"name": "나"}})
+
+
+class Trash(unittest.TestCase):
+    """노션 휴지통에 간 글은 엔그램에서 숨기고, 되살리면 되살린다."""
+
+    def make(self, items, keys, answers=None):
+        p = pull(items, {k: {"id": v} for k, v in keys.items()})
+        self.asked, real = [], p.api.call
+
+        def call(method, path, body=None):
+            if method == "GET" and path.startswith("/v1/pages/"):
+                self.asked.append(path.split("/")[3])
+                a = (answers or {})[path.split("/")[3]]
+                if isinstance(a, Exception):
+                    raise a
+                return a
+            return real(method, path, body)
+        p.api.call = call
+        return p
+
+    def test_only_pages_in_the_trash_are_hidden(self):
+        items = [item(1), item(2, "note"), item(3), item(4, status="done"), item(5, "event", status="cancelled"), item(9, "note", type="기억")]
+        keys = {"tasks:1": "n1", "notes:2": "n2", "tasks:3": "n3", "tasks:4": "n4", "tasks:5": "n5", "memories:9": "n9"}
+        p = self.make(items, keys, {"n1": {**page("n1", "글"), "in_trash": True}, "n2": ns.Failed("노션 GET → 404"),
+                                    "n3": page("n3", "글"), "n4": {**page("n4", "글"), "in_trash": True}})
+        self.assertEqual(p.sweep({}, 20), 0)
+        self.assertEqual(self.asked, ["n1", "n2", "n3"])  # 끝낸 일·이미 숨긴 글·기억 DB 페이지는 묻지도 않는다
+        self.assertEqual(p.eng.calls, [("PUT", "/item", {"id": 1, "expected_version": 3, "changes": {"status": "cancelled"}, "said_by": "bot"})])
+        self.assertEqual((p.count["노션에서 못 읽은 짝 글(그대로 둠)"], p.count["노션 DB 밖에 있는 짝 글(그대로 둠)"],
+                          p.count["노션에서 지운 끝낸 할 일(그대로 둠)"]), (1, 1, 1))
+
+    def test_too_many_at_once_hides_nothing(self):
+        p = self.make([item(1), item(2), item(3)], {"tasks:1": "n1", "tasks:2": "n2", "tasks:3": "n3"})
+        self.assertEqual(p.sweep({}, 2), 3)
+        self.assertEqual((self.asked, p.eng.calls), ([], []))
+        self.assertTrue(any(k.startswith("멈춤") for k in p.count))
+
+    def test_restored_in_notion_is_restored_here(self):
+        items = [item(6, status="cancelled", hid=["notion-sync", "todo"]), item(7, "note", status="cancelled", hid=["notion-sync", None]),
+                 item(8, status="cancelled", hid=[ME, "todo"])]
+        p = self.make(items, {"tasks:6": "n6", "notes:7": "n7", "tasks:8": "n8"})
+        live = {k: ("tasks", page(k, "글")) for k in ("n6", "n7", "n8")}
+        self.assertEqual(p.sweep(live, 20), 0)
+        self.assertEqual([(c[2]["id"], c[2]["changes"]) for c in p.eng.calls], [(6, {"status": "todo"}), (7, {"status": "active"})])
+
+    def test_guard_is_recorded_once_and_cleared(self):
+        with tempfile.TemporaryDirectory() as d:
+            ns.incident(d, "notion-sync", False, "정상")  # fail 앞의 ok 는 쓰지 않는다
+            for _ in range(2):
+                ns.incident(d, "notion-sync", True, "많음")
+            ns.incident(d, "notion-check", True, "다른 출처")
+            ns.incident(d, "notion-sync", False, "정상")
+            ns.incident(d, "notion-sync", False, "정상")
+            with open(f"{d}/incidents.tsv", encoding="utf-8") as f:
+                rows = [ln.split("\t")[1:] for ln in f.read().splitlines()]
+        self.assertEqual(rows, [["notion-sync", "fail", "많음"], ["notion-check", "fail", "다른 출처"], ["notion-sync", "ok", "정상"]])
+
+
+class Mirror(unittest.TestCase):
+    def test_mirror_is_filled_only_when_notion_is_unchanged(self):
+        same, other = [para("노션 본문")], [para("그 뒤 고친 본문")]
+        state = {"cursor": None, "retry": [], "pages": {
+            "n1": {"id": 1, "v": 3, "base": {"body": [ns.words(same), "엔그램 본문"]}},
+            "n2": {"id": 2, "v": 3, "base": {"body": [ns.words(same), "엔그램 본문"]}},
+            "n3": {"id": 3, "v": 3, "base": {"body": ["같음", "같음"]}}}}
+        p = pull([item(1, "note"), item(2, "note"), item(3, "note")], {}, {"n1": same, "n2": other, "n3": same}, state=state)
+        p.fill_mirrors(10)
+        pages = p.state["pages"]
+        self.assertEqual((pages["n1"]["mirror"], "mirror" in pages["n2"], "mirror" in pages["n3"], p.state["mirror_tried"]),
+                         ("노션 본문", False, False, ["n2"]))
+        p.fill_mirrors(10)  # 한 번 본 것은 다시 읽지 않는다
+        self.assertEqual(p.state["mirror_tried"], ["n2"])
+
+
+class MainRuns(unittest.TestCase):
+    """설정부터 상태 파일까지. 노션·엔그램·변경 기록만 가짜."""
+
+    def go(self, d, args, items, rows=(), events=None, states=None, pages=()):
+        api, eng = Api({f"p{i}": [] for i in range(1, 8)}), Eng()
+        api.rows = {"tasks": list(rows), "notes": []}
+        real = api.call
+        api.call = lambda m, path, body=None: page(path.split("/")[3], "글") if m == "GET" and path.startswith("/v1/pages/") else real(m, path, body)
+        data = {"tz": "Asia/Seoul", "items": items, "areas": [], "made": {}}
+        out = io.StringIO()
+        with mock.patch.object(ns, "Notion", lambda tok, write=False: api), mock.patch.object(ns, "Engram", lambda *a: eng), \
+                mock.patch.object(ns, "changed", lambda *a: list(pages)), mock.patch.object(ns, "read_engram", lambda *a: data), \
+                mock.patch.object(ns, "History", lambda db: Hist(events, states)), contextlib.redirect_stdout(out):
+            code = ns.main([*args, "--config", f"{d}/notion.toml"])
+        if os.path.exists(f"{d}/state.json.lock"):
+            os.remove(f"{d}/state.json.lock")  # 잠금은 프로세스가 끝나야 풀린다
+        with open(f"{d}/state.json", encoding="utf-8") as f:
+            return code, json.load(f), api, eng, out.getvalue()
+
+    def incidents(self, d):
+        with open(f"{d}/incidents.tsv", encoding="utf-8") as f:
+            return [ln.split("\t")[1:] for ln in f.read().splitlines()]
+
+    def test_trash_guard_then_override_then_wait(self):
+        items = [item(i) for i in range(1, 7)]
+        with tempfile.TemporaryDirectory() as d:
+            files(d, "trash_max = 2\n")
+            code, state, api, eng, out = self.go(d, ["pull"], items)
+            self.assertEqual((code, eng.calls), (1, []), out)  # 짝 6개가 노션 DB 에 없다: 한도 2 를 넘어 하나도 숨기지 않는다
+            self.assertEqual([x[1] for x in api.sent if not x[1].split("?")[0].endswith("/query")], [])
+            self.assertEqual(self.incidents(d)[0][:2], ["notion-sync", "fail"])
+            code, state, api, eng, out = self.go(d, ["pull", "--trash-max", "10"], items)
+            self.assertEqual((code, eng.calls), (0, []), out)  # 하나씩 물어보니 휴지통에 간 것은 없다
+            self.assertIn("노션 DB 밖에 있는 짝 글(그대로 둠) 6", out)
+            self.assertEqual(self.incidents(d)[-1][:2], ["notion-sync", "ok"])
+            code, state, api, eng, out = self.go(d, ["pull"], items)  # 한 시간 안에는 다시 살피지 않는다
+            self.assertEqual([x for x in api.sent if x[1].split("?")[0].endswith("/query")], [])
+            self.assertEqual(state["mode"], "pull")
+
+    def test_sync_sends_a_person_edit_and_keeps_a_bot_edit(self):
+        with tempfile.TemporaryDirectory() as d:
+            files(d, f'humans = ["{ME}"]\n')
+            base = {"title": ["글", "글"], "project": [None, None], "status": ["todo", "todo"], "day": [None, None], "body": ["", ""]}
+            with open(f"{d}/state.json", "w", encoding="utf-8") as f:
+                json.dump({"cursor": None, "retry": [], "trash_at": "2999-01-01T00:00:00+00:00",
+                           "pages": {"p1": {"id": 1, "v": 3, "base": base}, "p2": {"id": 2, "v": 3, "base": base}}}, f)
+            items = [item(1, title="내 제목", version=4), item(2, title="봇 제목", version=4)]
+            code, state, api, eng, out = self.go(d, ["sync"], items, events={1: [(4, ME, ["title"])], 2: [(4, "claude-code", ["title"])]})
+            self.assertEqual(code, 0, out)
+            self.assertEqual([(x[1], x[2]) for x in api.sent], [("/v1/pages/p1", {"properties": {"이름": {"title": nm.text("내 제목")}}})])
+            self.assertEqual((state["pages"]["p2"]["base"]["title"], state["pages"]["p2"]["v"], state["mode"]), (["글", "봇 제목"], 4, "sync"))
+
+
+def files(d, extra=""):
+    """시험용 설정·짝 기록·토큰. 짝: 할 일 1~6 → p1~p6, 노트 3 → p3."""
+    pages = {f"tasks:{i}": {"id": f"p{i}"} for i in (1, 2, 4, 5, 6)} | {"notes:3": {"id": "p3"}}
+    out = {"notion.toml": f'map = "{d}/map.json"\ntoken_file = "{d}/tok"\n[sync]\nsince = "2026-12-21T22:28:00+09:00"\n'
+                          f'state = "{d}/state.json"\ntoken_file = "{d}/tok"\n{extra}',
+           "tok": "x", "map.json": json.dumps({"dbs": {k: {"ds": k} for k in (*ns.PROPS, "projects")}, "pages": pages})}
+    for name, text in out.items():
+        with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+class SyncNeedsPeople(unittest.TestCase):
+    def test_sync_is_refused_without_people(self):
+        with tempfile.TemporaryDirectory() as d:
+            files(d)
+            with self.assertRaises(SystemExit) as x:
+                ns.main(["sync", "--config", f"{d}/notion.toml"])
+            self.assertIn("humans", str(x.exception))
+            files(d, 'humans = ["notion-sync"]\n')
+            with self.assertRaises(SystemExit) as x:
+                ns.main(["sync", "--config", f"{d}/notion.toml"])
+            self.assertIn("이름표", str(x.exception))
+            self.assertFalse(os.path.exists(f"{d}/state.json.lock"))
+
+
+class Check(unittest.TestCase):
+    """읽기만 하는 점검."""
+
+    def scene(self):
+        tasks = [page("p1", "같은 글"), page("p2", "노션 제목"), page("p5", "엔그램에서 지운 글"), page("p7", "보류 글"),
+                 page("p8", "새 노션 글", created="2026-12-24T00:00:00.000Z"), page("p9", "옛 노션 글", created="2026-11-01T00:00:00.000Z"),
+                 page("p10", "방금 쓴 글", created="2026-12-26T01:00:00.000Z")]
+        notes = [page("p3", "노트", 작성=("select", {"name": "나"}))]  # 엔그램에서는 봇이 쓴 노트
+        items = [item(1, title="같은 글"), item(2, title="다른 제목"), item(3, "note", "노트", "# 노트\n\n엔그램에만", by="claude-code"),
+                 item(4, title="노션에서 지운 글"), item(5, title="엔그램에서 지운 글", status="cancelled"), item(6, title="끝낸 일", status="done"),
+                 item(7, title="보류 글")]
+        state = {"cursor": "2026-12-26T00:00:00.000Z", "retry": [], "mode": "pull", "pages": {
+            "p3": {"id": 3, "v": 3, "base": {"title": ["노트", "노트"], "project": [None, None], "body": ["", ns.body_words("# 노트\n\n엔그램에만", "노트")]}},
+            "p7": {"id": 7, "v": 3, "base": {"title": ["글", "글"]}, "holds": {"title": {"notion": "보류 글", "engram": "보류 글?"}}}}}
+        data = {"tz": "Asia/Seoul", "items": items, "areas": [], "made": {}, "sources": {"p1": [1, 11]}}
+        return tasks, notes, state, data
+
+    def run_check(self, d, tasks, notes, data, *args):
+        api = Api()
+        api.rows = {"tasks": tasks, "notes": notes}
+        out = io.StringIO()
+
+        def no_engram(*a, **k):
+            raise AssertionError("점검은 엔그램 API 를 부르지 않는다")
+        with mock.patch.object(ns, "Notion", lambda tok, write=False: api), mock.patch.object(ns, "Engram", no_engram), \
+                mock.patch.object(ns, "History", no_engram), mock.patch.object(ns, "read_engram", lambda db, actor, extra=None: dict(data)), \
+                contextlib.redirect_stdout(out):
+            code = ns.main(["check", "--config", f"{d}/notion.toml", *args])
+        self.assertEqual([x for x in api.sent if not x[1].split("?")[0].endswith("/query")], [])  # 노션에 쓰지 않는다
+        with open(f"{d}/notion-check.json", encoding="utf-8") as f:
+            return code, json.load(f), out.getvalue()
+
+    def snap(self, d):
+        out = {}
+        for name in ("state.json", "map.json", "state.json.lock"):
+            path = f"{d}/{name}"
+            if os.path.exists(path):
+                with open(path, "rb") as f:
+                    out[name] = (f.read(), os.stat(path).st_mtime_ns)
+        return out
+
+    def incidents(self, d):
+        try:
+            with open(f"{d}/incidents.tsv", encoding="utf-8") as f:
+                return [ln.split("\t")[1:3] for ln in f.read().splitlines()]
+        except FileNotFoundError:
+            return []
+
+    def test_counts_baseline_new_and_cleared(self):
+        tasks, notes, state, data = self.scene()
+        with tempfile.TemporaryDirectory() as d:
+            files(d, f'humans = ["{ME}"]\n[check]\nwait = 0\n')
+            with open(f"{d}/state.json", "w", encoding="utf-8") as f:
+                json.dump(state, f)
+            before = self.snap(d)
+            code, got, out = self.run_check(d, tasks, notes, data)
+            self.assertEqual(self.snap(d), before)  # 상태 파일·짝 기록은 그대로, 잠금 파일도 만들지 않는다
+            self.assertEqual(code, 0, out)
+            self.assertEqual(set(got["last"]), {"dup:source:p1", "diff:p2:title", "gone_notion:p4", "gone_engram:p5", "hold:p7:title",
+                                                "missing_engram:p8"})
+            self.assertEqual(got["new"], [])
+            c = got["counts"]
+            self.assertEqual((c["짝"], c["값이 다른 짝(동기화가 알고 둔 것)"], c["노션에서 지운 끝낸 할 일(그대로 둠)"], c["짝 없는 옛 노션 글(안 넣음)"],
+                              c["동기화가 아직 안 본 새 노션 글"], c["「작성」과 엔그램 작성자가 다른 노트"]), (7, 1, 1, 1, 1, 1))
+            self.assertEqual(self.incidents(d), [])  # 처음은 기준만 잡고 알리지 않는다
+            # 새 문제: 엔그램에서 1 을 지웠다
+            data["items"] = [{**it, "status": "cancelled"} if it["id"] == 1 else it for it in data["items"]]
+            code, got, out = self.run_check(d, tasks, notes, data)
+            self.assertEqual((code, got["new"]), (1, ["gone_engram:p1"]), out)
+            self.assertEqual(self.incidents(d), [["notion-check", "fail"]])
+            code, got, out = self.run_check(d, tasks, notes, data)  # 그대로면 장애 기록은 한 줄
+            self.assertEqual((code, self.incidents(d)), (1, [["notion-check", "fail"]]))
+            # 풀렸다. 기준에 있던 2 의 제목 차이도 풀리면 기준에서 빠져, 다시 생기면 새 문제다
+            data["items"] = [{**it, "status": "todo"} if it["id"] == 1 else {**it, "title": "노션 제목"} if it["id"] == 2 else it for it in data["items"]]
+            code, got, out = self.run_check(d, tasks, notes, data)
+            self.assertEqual((code, got["new"], self.incidents(d)[-1]), (0, [], ["notion-check", "ok"]), out)
+            self.assertNotIn("diff:p2:title", got["baseline"])
+            data["items"] = [{**it, "title": "또 다른 제목"} if it["id"] == 2 else it for it in data["items"]]
+            code, got, out = self.run_check(d, tasks, notes, data)
+            self.assertEqual((code, got["new"]), (1, ["diff:p2:title"]))
+            code, got, out = self.run_check(d, tasks, notes, data, "--baseline")  # 받아들이면 기준을 다시 잡는다
+            self.assertEqual((code, got["new"]), (0, []))
+            self.assertEqual(self.snap(d), before)
+
+    def test_waits_for_a_running_sync_and_never_creates_the_lock(self):
+        tasks, notes, state, data = self.scene()
+        with tempfile.TemporaryDirectory() as d:
+            files(d, '[check]\nwait = 0\n')
+            with open(f"{d}/state.json", "w", encoding="utf-8") as f:
+                json.dump(state, f)
+            fd = os.open(f"{d}/state.json.lock", os.O_WRONLY | os.O_CREAT, 0o600)
+            ns.fcntl.flock(fd, ns.fcntl.LOCK_EX)
+            before = self.snap(d)
+            try:
+                out = io.StringIO()
+                with mock.patch.object(ns, "read_engram", mock.Mock(side_effect=AssertionError)), contextlib.redirect_stdout(out):
+                    self.assertEqual(ns.main(["check", "--config", f"{d}/notion.toml"]), 0)
+                self.assertFalse(os.path.exists(f"{d}/notion-check.json"))
+            finally:
+                os.close(fd)
+            code, got, out = self.run_check(d, tasks, notes, data)  # 잠금이 풀리면 돈다. 잠금 파일은 건드리지 않는다
+            self.assertEqual(self.snap(d), before)
+
+    def test_body_is_compared_once_per_edit(self):
+        tasks, notes, state, data = self.scene()
+        with tempfile.TemporaryDirectory() as d:
+            files(d, '[check]\nwait = 0\nbody_max = 2\n')
+            with open(f"{d}/state.json", "w", encoding="utf-8") as f:
+                json.dump(state, f)
+            code, got, out = self.run_check(d, tasks, notes, data)
+            self.assertEqual((got["counts"]["본문을 아직 안 견준 짝"], got["filling"]), (2, True))
+            code, got, out = self.run_check(d, tasks, notes, data)
+            self.assertEqual((got["counts"]["본문을 아직 안 견준 짝"], got["filling"], len(got["body"])), (0, False, 4))
+            self.assertEqual(self.incidents(d), [])  # 본문을 다 견줄 때까지 나온 문제는 기준이다
 
 
 class ReadOnly(unittest.TestCase):
