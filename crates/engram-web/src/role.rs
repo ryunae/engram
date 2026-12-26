@@ -60,3 +60,6 @@ pub const SET: &str = "set";
 pub const SET_PART: &str = "set-part";
 /// 지금 선의 「봇이 하는 중」.
 pub const SEC_LIVE: &str = "live";
+/// 넓은 화면(1200 이상) 세 칸. 칸 자체는 `data-col`(line, detail, side)로, 가운데 칸 머리의 닫기와 빈 안내는 아래 표시로 찾는다.
+pub const DETAIL_CLOSE: &str = "detail-close";
+pub const DETAIL_EMPTY: &str = "detail-empty";

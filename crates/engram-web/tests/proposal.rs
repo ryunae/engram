@@ -214,7 +214,8 @@ fn item_page_shows_open_proposals_in_the_margin() {
     assert_eq!(rows[0]["actions"][0]["fields"], json!({"v": "1", "back": "/items/301"}));
     assert!(rows[0]["meta"].as_array().unwrap().is_empty(), "여백은 대상 이름을 다시 쓰지 않는다");
     let html = request(s.served, "GET", "/items/301", None, &served_headers()).text();
-    assert!(html.contains("<body class=\"wide\""), "{html}");
+    // 넓은 화면은 세 칸이 맡는다(여백은 가운데 칸 안에서 본문 아래로)
+    assert!(html.contains("<body class=\"tri\""), "{html}");
     assert!(html.contains("data-role=\"margin\""), "{html}");
     assert!(html.contains("href=\"/proposals/502\""), "{html}");
     let md = request(s.served, "GET", "/items/301.md", None, &served_headers()).text();

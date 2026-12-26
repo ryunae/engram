@@ -795,6 +795,7 @@ async fn edit_again(web: &Web, who: &Caller, id: &str, form: &Form, status: u16,
     let ask = item::Ask { edit: true, did: None, say: None };
     let mut d = item::load(web, who, id, &ask, Some(&draft)).await;
     if d.error.is_none() {
+        crate::views::tri::item_page(web, who, &mut d, id).await;
         d.status = status;
         d.toast = Some(crate::doc::Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }
@@ -1060,6 +1061,7 @@ async fn fix_again(web: &Web, who: &Caller, id: &str, draft: &[(String, String)]
     let ask = proposal::Ask { edit: true, say: None };
     let mut d = proposal::load(web, who, id, &ask, Some(draft)).await;
     if d.error.is_none() {
+        crate::views::tri::proposal_page(web, who, &mut d, id).await;
         d.status = status;
         d.toast = Some(crate::doc::Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }

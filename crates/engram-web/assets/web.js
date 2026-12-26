@@ -1,15 +1,72 @@
 // 엔그램 새 화면. 빌드 없는 스크립트 하나. 처음 열 때 지금 막대가 화면 위쪽 셋째 자리에 오게 내린다(그 위로 지난 것이 조금 보인다).
 // 쓰고 돌아온 알림(toast)은 주소의 물음 칸을 지우고(새로 고쳐도 다시 뜨지 않게) 잠시 뒤 숨긴다. 그 밖의 갱신은 htmx 가 맡는다.
 // 서버에 닿지 않으면(화면 31) 내용은 그대로 두고 아래에 알림 줄을 켠다. 그동안 양식은 한 번 물어보고 닿을 때만 보낸다.
+// 넓은 화면(1200 이상) 세 칸: 줄을 눌러 옮겨도 칸이 보던 자리에 남고, 항목 화면의 곁은 1분마다 새로 받는다.
 (function () {
   "use strict";
-  var off, when, KEY = "engram-cap";
+  var off, when, KEY = "engram-cap", POS = "engram-pos";
+  var WIDE = window.matchMedia ? window.matchMedia("(min-width: 1200px)") : null;
+  function wide() { return !!(WIDE && WIDE.matches); }
+  function tri() {
+    var m = document.getElementById("main");
+    return m ? m.getAttribute("data-tri") : null;
+  }
+  function toY(el) {
+    var top = el.getBoundingClientRect().top + window.scrollY;
+    window.scrollTo(0, Math.max(0, Math.round(top - window.innerHeight * 0.3)));
+  }
+  function remember(e) {
+    var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a || !wide() || !tri() || a.origin !== location.origin) return;
+    if (!/^\/(items|proposals)\/\d+$|^\/now$/.test(a.pathname)) return;
+    var side = document.querySelector("main [data-col=side]");
+    try {
+      sessionStorage.setItem(POS, JSON.stringify({ y: window.scrollY, s: side ? side.scrollTop : 0 }));
+    } catch (x) { /* 처음 자리로 */ }
+  }
+  // 처음 자리: 줄을 눌러 왔으면 보던 자리, 항목 화면이면 그 줄, 아니면 지금 막대
+  function place() {
+    var p = null, kind = tri(), side, sel;
+    try {
+      p = JSON.parse(sessionStorage.getItem(POS) || "null");
+      sessionStorage.removeItem(POS);
+    } catch (x) { p = null; }
+    if (location.hash) return;
+    if (kind === "item" && !wide()) return;
+    if (p && kind && wide()) {
+      window.scrollTo(0, p.y || 0);
+      side = document.querySelector("main [data-col=side]");
+      if (side) side.scrollTop = p.s || 0;
+      return;
+    }
+    sel = kind === "item" && document.querySelector("main [data-col=line] [aria-current=true]");
+    if (sel) { toY(sel); return; }
+    toNow();
+  }
+  // 항목 화면은 폴링이 없어 곁만 다시 받는다. 가운데와 손이 간 칸은 그대로
+  function refresh() {
+    if (tri() !== "item" || !window.fetch || !window.DOMParser) return;
+    setInterval(function () {
+      if (!wide() || document.hidden) return;
+      fetch(location.pathname, { cache: "no-store", headers: { Accept: "text/html" } }).then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        return r.text();
+      }).then(function (t) {
+        var got = new DOMParser().parseFromString(t, "text/html");
+        ["line", "side"].forEach(function (c) {
+          var q = "main [data-col=" + c + "]", here = document.querySelector(q), there = got.querySelector(q), el;
+          if (!here || !there || here.contains(document.activeElement)) return;
+          el = document.importNode(there, true);
+          here.replaceWith(el);
+          if (window.htmx && window.htmx.process) window.htmx.process(el);
+        });
+      }).catch(function () { /* 다음 차례에 */ });
+    }, 60000);
+  }
   function toNow() {
     if (location.hash) return;
     var bar = document.getElementById("now");
-    if (!bar) return;
-    var top = bar.getBoundingClientRect().top + window.scrollY;
-    window.scrollTo(0, Math.max(0, Math.round(top - window.innerHeight * 0.3)));
+    if (bar) toY(bar);
   }
   function toast() {
     var t = document.querySelector("[data-role=toast]");
@@ -82,8 +139,10 @@
   }
   function start() {
     watch();
-    toNow();
+    place();
     toast();
+    refresh();
+    document.addEventListener("click", remember, true);
   }
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start);

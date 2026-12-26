@@ -509,12 +509,14 @@ fn toast(d: &Doc, f: &Flash) -> Option<Toast> {
     Some(Toast { code, text: words::did(code, &title), warn: false, undo })
 }
 
-pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
+/// 지금 선 한 장: 지난 것, 지금 막대, 하루 흐름, 나를 기다리는 것, 봇이 하는 중, 오늘 안에, 앞으로.
+/// 지금 화면의 본문이고, 넓은 화면에서는 항목·제안 화면이 곁에 싣는다. API 를 못 읽으면 그 거절 페이지를 준다.
+pub async fn line(web: &Web, who: &Caller) -> Result<Vec<Block>, Box<Doc>> {
     let b = bearer(who, || web.cfg.owner_token());
     let now = web.clock.now().to_zoned_datetime(web.cfg.tz.clone());
     let today = now.date();
     let (Ok(yesterday), Ok(tomorrow), Ok(end)) = (today.yesterday(), today.tomorrow(), today.checked_add(AHEAD_DAYS.days())) else {
-        return Doc::fail(500, "api_broken", None);
+        return Err(Box::new(Doc::fail(500, "api_broken", None)));
     };
     let api = &web.api;
     let (t, y, ag, todos, open, sets) = tokio::join!(
@@ -529,7 +531,7 @@ pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
         (Ok(t), Ok(y), Ok(ag), Ok(todos), Ok(open), Ok(sets)) => (t, y, ag, todos, open, sets),
         (t, y, ag, todos, open, sets) => {
             let first = [t.err(), y.err(), ag.err(), todos.err(), open.err(), sets.err()].into_iter().flatten().next();
-            return first.as_ref().map_or_else(|| Doc::fail(502, "api_broken", None), fail);
+            return Err(Box::new(first.as_ref().map_or_else(|| Doc::fail(502, "api_broken", None), fail)));
         }
     };
     let c = Ctx { web, now: now.clone(), today };
@@ -540,10 +542,7 @@ pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
         at: now.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string(),
         waiting: n_wait,
     };
-    let mut d = Doc::page(PATH, words::NOW_TITLE, Tab::Now, You::of(who));
-    d.poll = Some(POLL_SECS);
-    d.capture_key = Some(engram_cli::ids::uuid4().replace('-', ""));
-    d.blocks = vec![
+    Ok(vec![
         Block::Section(past(&c, &y, &t)),
         Block::NowBar(bar),
         Block::Score(score(&c, &t)),
@@ -551,7 +550,31 @@ pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
         Block::Section(live(&c, &sets)),
         Block::Section(within_today(&c, &t)),
         Block::Section(ahead(&c, &t, &ag, &todos)),
-    ];
+    ])
+}
+
+/// 넓은 화면에서 오른쪽 칸(기다림과 봇)으로 가는 구역.
+pub fn side(b: &Block) -> bool {
+    matches!(b, Block::Section(s) if s.role == role::SEC_WAITING || s.role == role::SEC_LIVE)
+}
+
+/// 맨 위 기다림 제안의 번호(넓은 화면에서 가운데에 먼저 연다).
+pub fn top_waiting(blocks: &[Block]) -> Option<String> {
+    blocks.iter().find_map(|b| match b {
+        Block::Section(s) if s.role == role::SEC_WAITING => s.rows().find_map(|r| r.id.clone()),
+        _ => None,
+    })
+}
+
+pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
+    let blocks = match line(web, who).await {
+        Ok(b) => b,
+        Err(d) => return *d,
+    };
+    let mut d = Doc::page(PATH, words::NOW_TITLE, Tab::Now, You::of(who));
+    d.poll = Some(POLL_SECS);
+    d.capture_key = Some(engram_cli::ids::uuid4().replace('-', ""));
+    d.blocks = blocks;
     // 다른 기기(맥미니)가 승인을 기다리면 사람 기기 화면에 숫자 넣는 칸
     let waiting = web.seats.waiting(web.clock.now().as_second());
     if waiting > 0 && crate::seat::can_approve(who) {

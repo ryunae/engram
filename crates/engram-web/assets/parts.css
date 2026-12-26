@@ -394,6 +394,10 @@ main .seat { padding-top: var(--sp-4); }
 .set .state { font-size: var(--fs-sub); display: flex; gap: 6px; align-items: flex-start; margin: 0; font-weight: 700; }
 .set .sec { padding-left: 0; padding-right: 0; }
 
+/* 넓은 화면 세 칸(1200 이상)의 칸. 그 아래는 폰 순서 그대로 한 줄이라 지금 화면은 가운데 칸을, 항목·제안 화면은 곁 둘을 감춘다 */
+main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="item"] > .side, .dhd { display: none; }
+.dempty { margin: 0; padding: calc(var(--sp-4) * 3) var(--sp-4); color: var(--sub); }
+
 @media (min-width: 768px) {
   body { padding-bottom: var(--dock-h); }
   .dock { bottom: 0; }
@@ -419,6 +423,54 @@ main .seat { padding-top: var(--sp-4); }
   .wide .top { padding-left: max(var(--sp-3), calc((100% - var(--page-w) - var(--margin-w) - var(--sp-4)) / 2 + var(--sp-3))); padding-right: max(var(--sp-3), calc((100% - var(--page-w) - var(--margin-w) - var(--sp-4)) / 2 + var(--sp-3))); }
   .iwrap { display: grid; grid-template-columns: minmax(0, 1fr) var(--margin-w); gap: var(--sp-4); align-items: start; }
   .iwrap .margin { padding: var(--sp-3) 0 var(--sp-4); position: sticky; top: var(--sp-3); }
+
+  /* 세 칸: 왼쪽 지금 선은 쪽과 함께 내려가고, 가운데 고른 것과 오른쪽 기다림과 봇은 위 막대와 입력 칸 사이에 붙어 따로 내려간다.
+     비율 1 : 1.1 : 1 은 1200 에서도 칸마다 380px 넘게 남아 기다림 단추가 한 줄에 든다. 왼쪽 블록이 몇 개든 곁 둘은 줄 전체에 걸치고
+     남는 높이는 마지막 1fr 줄이 받는다(왼쪽 블록 사이가 벌어지지 않게) */
+  .tri .top, .cards .top {
+    padding-left: max(var(--sp-3), calc((100% - var(--wide-w)) / 2 + var(--sp-3)));
+    padding-right: max(var(--sp-3), calc((100% - var(--wide-w)) / 2 + var(--sp-3)));
+  }
+  .tri .top { position: sticky; top: 0; z-index: 6; background: var(--bg); }
+  main[data-tri] {
+    max-width: var(--wide-w);
+    display: grid; align-items: start;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-rows: repeat(12, auto) 1fr;
+    border-inline: 1px solid var(--line);
+  }
+  main[data-tri] > * { grid-column: 1; }
+  main[data-tri] > .detail, main[data-tri] > .side {
+    display: block; grid-row: 1 / -1;
+    position: sticky; top: var(--top-h);
+    /* 칸 높이를 화면에 맞춰 내용이 짧아도 칸 선이 끝까지 간다 */
+    height: calc(100dvh - var(--top-h) - var(--dock-h)); overflow-y: auto; overscroll-behavior: contain;
+    border-left: 1px solid var(--line);
+  }
+  main[data-tri] > .detail { grid-column: 2; }
+  main[data-tri] > .side { grid-column: 3; }
+  main[data-tri="item"] > .line { display: block; }
+  main[data-tri] .nowbar { top: var(--top-h); }
+  .tri .iwrap { display: block; }
+  .tri .iwrap .margin { position: static; padding: 0 var(--sp-3) var(--sp-4); }
+  .dhd {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+    min-height: var(--touch); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3);
+    position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  .dhd .dl { margin: 0; font-size: var(--fs-sub); font-weight: 700; color: var(--sub); }
+  /* 가운데에 열린 줄: 바탕을 한 단 올리고 칸 왼쪽 끝에 글자색 선(강조색은 지금 선 몫이라 쓰지 않는다).
+     바탕과 선은 구역 안쪽 여백(12px)까지 그려 시각 글자를 덮지 않는다 */
+  .row.sel { background: var(--sur); --knock: var(--sur); box-shadow: -9px 0 0 var(--sur), -12px 0 0 var(--ink), 9px 0 0 var(--sur); }
+  .ask.sel { background: var(--sur); --knock: var(--sur); outline: 2px solid var(--ink); outline-offset: -1px; }
+
+  /* 카드 화면(봇 모두): 카드를 여러 줄로. 카드가 아닌 블록(알림, 모듈)은 한 줄을 다 쓴다 */
+  .cards main {
+    max-width: var(--wide-w);
+    display: grid; align-items: start;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+  }
+  .cards main > :not(.botc) { grid-column: 1 / -1; max-width: var(--page-w); }
 }
 
 @media (prefers-reduced-motion: reduce) {

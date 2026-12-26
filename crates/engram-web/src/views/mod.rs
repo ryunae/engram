@@ -6,6 +6,7 @@ pub mod item;
 pub mod now;
 pub mod proposal;
 pub mod set;
+pub mod tri;
 
 use std::sync::Arc;
 
@@ -138,6 +139,9 @@ async fn now_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>
     let flash = now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") };
     let mut d = now::load(&web, &who, &flash).await;
     item::link_rows(&mut d);
+    if fmt == Format::Html {
+        tri::now_page(&web, &who, &mut d).await;
+    }
     show(&web, d, req.uri(), fmt)
 }
 
@@ -157,7 +161,10 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
     let ask = item::Ask { edit: one("edit") == Some("1"), did: one("did"), say: one("say") };
-    let d = item::load(&web, &who, id, &ask, None).await;
+    let mut d = item::load(&web, &who, id, &ask, None).await;
+    if fmt == Format::Html {
+        tri::item_page(&web, &who, &mut d, id).await;
+    }
     show(&web, d, req.uri(), fmt)
 }
 
@@ -168,7 +175,10 @@ async fn proposal_page(State(web): State<Arc<Web>>, Extension(who): Extension<Ca
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
     let ask = proposal::Ask { edit: one("edit") == Some("1"), say: one("say") };
-    let d = proposal::load(&web, &who, id, &ask, None).await;
+    let mut d = proposal::load(&web, &who, id, &ask, None).await;
+    if fmt == Format::Html {
+        tri::proposal_page(&web, &who, &mut d, id).await;
+    }
     show(&web, d, req.uri(), fmt)
 }
 

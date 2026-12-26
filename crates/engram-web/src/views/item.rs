@@ -400,7 +400,12 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
 
 /// 지금 선과 찾기의 줄 제목을 이 화면으로 잇는다(항목인 줄만: 할 일, 노트, 작업일지, 일정).
 pub fn link_rows(d: &mut Doc) {
-    for b in &mut d.blocks {
+    link_blocks(&mut d.blocks);
+}
+
+/// 줄에 항목 화면 주소를 단다. 지금 화면과 찾기, 넓은 화면 곁의 지금 선이 쓴다.
+pub fn link_blocks(blocks: &mut [Block]) {
+    for b in blocks {
         let Block::Section(sec) = b else { continue };
         for g in &mut sec.groups {
             for r in &mut g.rows {

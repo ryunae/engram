@@ -9,10 +9,11 @@ use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
     Act, Block, BotCard, Change, Doc, Edit, FailKind, FailView, Fix, Go, ItemView, Kind, Lane, Level, ModuleRow, Notice, NowBar, PlanLine,
-    ProposalView, Row, Score, SeatBox, Section, SetView, Style, Tab, Toast, Who, You,
+    ProposalView, Row, Score, SeatBox, Section, SetView, Style, Tab, Toast, Tri, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite};
 use crate::role;
+use crate::views::now;
 use crate::words;
 
 /// 폴링 htmx 설정. 표시 CSS 를 스스로 넣지 않게 한다(CSP).
@@ -115,7 +116,8 @@ pub fn row(r: &Row, you: &You) -> Html {
     let acts: Vec<&Act> = r.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
     let ck = acts.iter().find(|a| a.action.name == "task_done").copied();
     html! {
-        div.row.done[r.done].flag[r.flagged] data-role=(role::ROW) data-id=[r.id.as_deref()] data-kind=(r.kind.code()) {
+        div.row.done[r.done].flag[r.flagged].sel[r.sel] data-role=(role::ROW) data-id=[r.id.as_deref()] data-kind=(r.kind.code())
+            aria-current=[r.sel.then_some("true")] {
             span.tm { @if let Some(t) = &r.time { time { (t) } } }
             span.ki title=(r.kind.word()) {
                 @if let Some(a) = ck { (check(r, a)) }
@@ -137,7 +139,8 @@ pub fn row(r: &Row, you: &You) -> Html {
 pub fn ask(r: &Row, you: &You) -> Html {
     let acts: Vec<&Act> = r.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
     html! {
-        article.ask data-role=(role::ROW) data-id=[r.id.as_deref()] data-kind=(r.kind.code()) {
+        article.ask.sel[r.sel] data-role=(role::ROW) data-id=[r.id.as_deref()] data-kind=(r.kind.code())
+            aria-current=[r.sel.then_some("true")] {
             div.hd {
                 @if let Some(w) = &r.who { (who_badge(w, Size::Row)) } @else { (icon(kind_icon(r.kind), Size::Row)) }
                 div {
@@ -849,6 +852,63 @@ fn docked(d: &Doc, b: &Block) -> bool {
     d.poll.is_some() && matches!(b, Block::Seat(SeatBox::Approve { .. }))
 }
 
+/// 쪽 모양: wide(항목 여백 칸), tri(넓은 화면 세 칸), cards(카드 여러 줄). 넓은 화면에서만 뜻이 있다
+fn body_class(d: &Doc) -> Option<String> {
+    let on: Vec<&str> =
+        [(d.wide, "wide"), (d.tri.is_some(), "tri"), (d.cards, "cards")].into_iter().filter(|(on, _)| *on).map(|(_, c)| c).collect();
+    (!on.is_empty()).then(|| on.join(" "))
+}
+
+fn tri_kind(d: &Doc) -> Option<&'static str> {
+    d.tri.as_ref().map(|t| if t.hosts() { "item" } else { "now" })
+}
+
+/// 가운데 칸 머리. 1200 이상에서만 보인다. 항목 화면이면 지금으로 돌아가는 닫기를 둔다.
+fn detail_head(t: &Tri) -> Html {
+    html! {
+        div.dhd {
+            p.dl { (t.label) }
+            @if t.close {
+                a.b href=(crate::views::now::PATH) data-role=(role::DETAIL_CLOSE) { (icon(Icon::Now, Size::Row)) span { (words::DETAIL_CLOSE) } }
+            }
+        }
+    }
+}
+
+/// 본문 블록들. 넓은 화면 세 칸이면 칸마다 묶는다. 폰에서 읽는 순서는 그대로 두고, 칸 자리는 parts.css 가 1200 이상에서 정한다.
+/// 지금 화면: 지난 것, 지금, 오늘 흐름, [기다림과 봇], 오늘 안에, 앞으로, [가운데]. 1199 이하는 가운데를 감춘다.
+/// 항목·제안 화면: [가운데 = 이 화면 본문], [지금 선], [기다림과 봇]. 1199 이하는 곁 둘을 감춘다.
+fn content(d: &Doc) -> Html {
+    let shown: Vec<&Block> = d.blocks.iter().filter(|b| !docked(d, b)).collect();
+    let Some(t) = &d.tri else {
+        return html! { @for b in &shown { (block(b, &d.you)) } };
+    };
+    if t.hosts() {
+        return html! {
+            div.detail data-col="detail" {
+                (detail_head(t))
+                @for b in &shown { (block(b, &d.you)) }
+            }
+            div.line data-col="line" { @for b in t.line.iter().filter(|b| !now::side(b)) { (block(b, &d.you)) } }
+            div.side data-col="side" { @for b in t.line.iter().filter(|b| now::side(b)) { (block(b, &d.you)) } }
+        };
+    }
+    let first = shown.iter().position(|b| now::side(b));
+    html! {
+        @for (i, b) in shown.iter().enumerate() {
+            @if Some(i) == first {
+                div.side data-col="side" { @for s in shown.iter().filter(|b| now::side(b)) { (block(s, &d.you)) } }
+            }
+            @if !now::side(b) { (block(b, &d.you)) }
+        }
+        div.detail data-col="detail" {
+            (detail_head(t))
+            @if t.detail.is_empty() { p.dempty data-role=(role::DETAIL_EMPTY) { (words::DETAIL_EMPTY) } }
+            @for b in &t.detail { (block(b, &d.you)) }
+        }
+    }
+}
+
 pub fn page(web: &Web, d: &Doc) -> Html {
     let poll = d.poll.zip(d.path.as_deref());
     html! {
@@ -871,7 +931,7 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 script src=(assets::url("htmx.min.js")) defer {}
                 script src=(assets::url("web.js")) defer {}
             }
-            body.wide[d.wide] {
+            body class=[body_class(d)] {
                 (sprite())
                 a.skip href="#main" { (words::SKIP) }
                 header.top {
@@ -883,13 +943,13 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 }
                 @if let Some((secs, path)) = poll {
                     // 다시 읽기가 실패하면(API 가 꺼짐, 기기 문제) 받은 거절 페이지로 덮지 않고 지금 내용을 둔다. 알림 줄은 web.js
-                    main id="main" data-role=(role::PAGE) data-path=(path) hx-get=(path) hx-trigger={ "every " (secs) "s" } hx-select="#main" hx-swap="outerMorph"
-                        hx-status:4xx="swap:none" hx-status:5xx="swap:none" {
-                        @for b in d.blocks.iter().filter(|b| !docked(d, b)) { (block(b, &d.you)) }
+                    main id="main" data-role=(role::PAGE) data-path=(path) data-tri=[tri_kind(d)] hx-get=(path) hx-trigger={ "every " (secs) "s" }
+                        hx-select="#main" hx-swap="outerMorph" hx-status:4xx="swap:none" hx-status:5xx="swap:none" {
+                        (content(d))
                     }
                 } @else {
-                    main id="main" data-role=(role::PAGE) data-path=[d.path.as_deref()] {
-                        @for b in d.blocks.iter().filter(|b| !docked(d, b)) { (block(b, &d.you)) }
+                    main id="main" data-role=(role::PAGE) data-path=[d.path.as_deref()] data-tri=[tri_kind(d)] {
+                        (content(d))
                     }
                 }
                 div.dock {
