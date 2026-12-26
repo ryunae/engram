@@ -184,6 +184,7 @@ pub fn proposal_ask(kind: &str) -> &'static str {
         "tags" => "태그를 바꿀까요?",
         "text" => "본문 한 곳을 바꿀까요?",
         "change" => "칸을 바꿀까요?",
+        "split" => "이 별을 나눌까요?",
         _ => "이 제안을 받아들일까요?",
     }
 }
@@ -249,6 +250,8 @@ pub const ACT_STAR_RENAME: &str = "이름 바꾸기";
 pub const ACT_STAR_DELETE: &str = "별 지우기";
 pub const ACT_STAR_PIN: &str = "고정";
 pub const ACT_STAR_UNPIN: &str = "고정 풀기";
+pub const ACT_STAR_SPLIT: &str = "나누기";
+pub const ACT_STAR_SKIP: &str = "넘기기";
 pub const ACT_TASK_DONE: &str = "끝내기";
 pub const ACT_TASK_DROP: &str = "그만두기";
 pub const ACT_DELEGATE: &str = "맡기기";
@@ -369,6 +372,16 @@ pub fn reason(code: &str) -> &'static str {
         "text_ambiguous" => "바꿀 글이 본문에 여러 번 있습니다. 앞뒤 글을 더 넣어 한 곳만 가리켜 주세요.",
         "item_closed" => "그만둔 항목에는 제안하지 않습니다.",
         "not_owner" => "주인만 고를 수 있습니다.",
+        "bad_star_name" => {
+            "별 이름으로 쓸 수 없습니다. 한글, 영문, 숫자, 띄어쓰기와 키보드 기호로 100자까지 적고 / 는 쓰지 않으며 _ 로 시작하지 않습니다."
+        }
+        "bad_pick" => "고른 것을 읽지 못했습니다. 화면을 새로 열고 다시 골라 주세요.",
+        "nothing_picked" => "나눌 노트나 묶음을 하나 이상 골라 주세요.",
+        "nothing_to_split" => "고른 것 가운데 아래 별에 없는 노트가 없습니다. 그사이 다른 별로 갔을 수 있습니다.",
+        "not_top_star" => "아래 별은 더 나누지 않습니다. 큰 별에서 나눠 주세요.",
+        "alias_taken" => "다른 별이나 항목이 이미 쓰는 이름입니다. 다른 이름을 적어 주세요.",
+        "split_not_due" => "아직 나누기를 권할 만큼 노트가 많지 않습니다.",
+        "split_open" => "이 별에 열린 나누기 제안이 이미 있습니다.",
         "door_hidden" => "연결 상태는 주인 기기에서 보입니다.",
         "door_owner" => "주인 토큰으로만 바꿉니다. 이 화면 설정의 token_dir 에 주인 토큰이 있는지 봐 주세요.",
         "not_door" => "여기서 열고 닫는 연결이 아닙니다. 모듈은 설정 파일에서 켭니다.",
@@ -411,6 +424,7 @@ pub fn did(code: &str, title: &str) -> String {
         "door_open" => "연결을 열었습니다. 다음 부름부터 글이 갑니다.".to_owned(),
         "door_shut" => "연결을 닫았습니다. 다음 부름부터 막습니다.".to_owned(),
         "door_same" => "이미 그 상태라 그대로 두었습니다.".to_owned(),
+        "split_skip" => "나누기 권하기를 넘겼습니다. 아래 별에 없는 노트가 기준만큼 더 늘면 다시 권합니다.".to_owned(),
         _ => String::new(),
     }
 }
@@ -585,8 +599,8 @@ pub const SEC_STAR_NOTES: &str = "노트";
 pub const SEC_STAR_NOTES_NOTE: &str = "새것부터";
 pub const SEC_STAR_LOGS: &str = "작업일지";
 pub const SEC_STAR_LOGS_NOTE: &str = "새것 10개";
-pub const SEC_STAR_SETS: &str = "봇이 붙인 묶음";
-pub const SEC_STAR_SETS_NOTE: &str = "이 별에 노트를 붙인 봇 묶음. 7일 안에는 묶음 화면에서 묶음째 되돌립니다";
+pub const SEC_STAR_SETS: &str = "붙인 묶음";
+pub const SEC_STAR_SETS_NOTE: &str = "이 별에 노트를 붙인 묶음(봇이 붙인 것, 나누기). 7일 안에는 묶음 화면에서 묶음째 되돌립니다";
 pub const EMPTY_STAR_TASKS: &str = "남은 할 일이 없습니다";
 pub const EMPTY_STAR_NOTES: &str = "이 별의 노트가 없습니다";
 pub const NEXT_PAGE: &str = "다음 쪽";
@@ -610,14 +624,72 @@ pub fn star_today(n: usize) -> String {
     format!("오늘 {n}")
 }
 
-/// 나누기 제안(사용자 결정 12/26: 아래 별 없는 노트가 기준을 넘으면 제안). 나누는 길은 다음 판이다.
-/// 나누기 권하기. 아래 별이 있으면 그 밖의 노트 수, 아래 별 자신(더 내려가지 않는다)이면 그 별의 노트 수다.
+/// 나누기 권하기(사용자 결정 12/26: 사람은 언제든 나누고, 아래 별에 없는 노트가 기준을 넘으면 권한다).
+/// 아래 별이 있으면 그 밖의 노트 수라고 적는다. 아래 별은 더 나누지 않아(두 단계까지) 권하지 않는다.
 pub fn star_split(own: usize, at: usize, has_children: bool) -> String {
     if has_children {
-        format!("아래 별에 없는 노트가 {own}개라 나누기를 권합니다(기준 {at}개). 나누기는 다음 판에서 엽니다")
+        format!("아래 별에 없는 노트가 {own}개라 나누기를 권합니다(기준 {at}개).")
     } else {
-        format!("노트가 {own}개라 나누기를 권합니다(기준 {at}개). 나누기는 다음 판에서 엽니다")
+        format!("노트가 {own}개라 나누기를 권합니다(기준 {at}개).")
     }
+}
+
+pub const SPLIT_OPEN: &str = "나누기";
+pub const SPLIT_FIX: &str = "골라서 나누기";
+pub const SPLIT_TITLE: &str = "별 나누기";
+pub const SPLIT_NAME_LABEL: &str = "새 아래 별 이름";
+pub const SPLIT_NAME_HINT: &str = "같은 이름의 아래 별이 있으면 그 별에 붙입니다. 100자까지, / 는 쓰지 않습니다";
+pub const SPLIT_GROUPS: &str = "묶음으로 고르기";
+pub const SPLIT_GROUPS_NOTE: &str = "틀이나 태그가 같은 노트를 한꺼번에. 아래 별에 없는 것만 갑니다";
+pub const SPLIT_NOTES: &str = "하나씩 고르기";
+pub const SPLIT_NOTES_NOTE: &str = "아래 별에 없는 노트, 새것부터";
+pub const SPLIT_NOTES_EMPTY: &str = "아래 별에 없는 노트가 없습니다";
+pub const SPLIT_KEEP: &str = "고른 노트는 큰 별에도 그대로 있고 새 아래 별에 함께 붙습니다. 7일 안에는 묶음째 되돌릴 수 있습니다.";
+pub const SPLIT_CANCEL: &str = "그만 나누기";
+pub const SPLIT_DUE: &str = "나누기 권함";
+
+/// 묶음 칸의 이름(틀은 `틀 식단`, 태그는 `#연습`).
+pub fn split_group(by: &str, value: &str) -> String {
+    if by == "type" { format!("틀 {value}") } else { format!("#{value}") }
+}
+
+/// 묶음 칸의 수.
+pub fn split_count(n: usize) -> String {
+    format!("노트 {n}개")
+}
+
+/// 양식에 못 실은 노트.
+pub fn split_more(n: usize) -> String {
+    format!("더 오래된 노트 {n}개는 여기 없습니다. 묶음으로 고르면 함께 갑니다")
+}
+
+/// 권하는 묶음 하나로 나눌까. 새 아래 별 이름은 그 틀이나 태그 이름이다.
+pub fn split_best(by: &str, value: &str, n: usize) -> String {
+    let v = clip(value, 40);
+    if by == "type" {
+        format!("틀이 {v}인 노트 {n}개를 아래 별 '{v}'(으)로 나눌까요?")
+    } else {
+        format!("태그 #{v} 노트 {n}개를 아래 별 '{v}'(으)로 나눌까요?")
+    }
+}
+
+/// 봇이 제안한 나누기.
+pub fn split_into(name: &str, n: usize) -> String {
+    format!("노트 {n}개를 아래 별 '{}'(으)로 나눌까요?", clip(name, 40))
+}
+
+/// 나눈 뒤의 알림.
+pub fn split_done(name: &str, n: usize) -> String {
+    if name.is_empty() {
+        format!("노트 {n}개를 아래 별로 나눴습니다.")
+    } else {
+        format!("노트 {n}개를 아래 별 '{}'(으)로 나눴습니다.", clip(name, 40))
+    }
+}
+
+/// 제안 줄의 제목(`'식단' 아래 별로 나누기`).
+pub fn split_line(name: &str) -> String {
+    format!("'{}' 아래 별로 나누기", clip(name, 40))
 }
 
 /// 노트 줄에 붙이는 「누가 붙였는지」(봇이 붙인 것만).
@@ -652,8 +724,9 @@ pub fn llms_txt() -> String {
     s.push_str("- [/bots.md](/bots.md): 봇마다 상태, 오늘 쓴 수, 최근 7일 묶음. 봇 하나는 /bots/<이름표>.md\n");
     s.push_str("- /sets/<번호>.md: 봇 묶음 하나(바뀐 항목과 연결). 봇은 제 묶음만 되돌린다(POST /sets/<번호>/revert)\n");
     s.push_str("- [/about.md](/about.md): 별자리. 별은 노트 주제(영역)이고 큰 별은 아래 별 것까지 센다\n");
-    s.push_str("- /about/<별>.md, /about/<큰 별>/<아래 별>.md: 별 하나의 할 일, 일정, 노트(새것부터 50개, 다음 쪽은 ?cursor=), 작업일지, 봇이 붙인 묶음\n");
-    s.push_str("- [/about/_floating.md](/about/_floating.md): 어느 별에도 없는 것. [/about/_small.md](/about/_small.md): 지도 밖의 별. [/about/_memory.md](/about/_memory.md): 기억\n\n");
+    s.push_str("- /about/<별>.md, /about/<큰 별>/<아래 별>.md: 별 하나의 할 일, 일정, 노트(새것부터 50개, 다음 쪽은 ?cursor=), 작업일지, 붙인 묶음\n");
+    s.push_str("- [/about/_floating.md](/about/_floating.md): 어느 별에도 없는 것. [/about/_small.md](/about/_small.md): 지도 밖의 별. [/about/_memory.md](/about/_memory.md): 기억\n");
+    s.push_str("- 별 나누기는 사람만 한다(POST /about/<별 번호>/split). 봇은 나누기 제안을 남긴다(POST /proposals, kind split, change 에 name 과 ids, types, tags)\n\n");
     s.push_str("## 토큰\n\n");
     s.push_str("- 봇은 `Authorization: Bearer egt_...` 를 붙인다. 읽기 범위는 엔그램 API 가 정한다\n");
     s.push_str("- 사람만인 동작(받아들이기 등)은 봇 토큰이면 403 human_only 다\n");

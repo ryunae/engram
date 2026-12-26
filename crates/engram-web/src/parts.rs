@@ -9,7 +9,8 @@ use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
     Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, Go, ItemView, Kind, Lane, Level, MapView, ModuleRow, Notice,
-    NowBar, PlanLine, ProposalView, Row, Score, SeatBox, Section, SetView, StarHead, Style, Tab, Toast, Tri, Who, You,
+    NowBar, Pick, PlanLine, ProposalView, Row, Score, SeatBox, Section, SetView, SplitCard, SplitForm, StarHead, Style, Tab, Toast, Tri,
+    Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite};
 use crate::role;
@@ -42,6 +43,8 @@ fn action_icon(name: &str) -> Option<Icon> {
         "write" => Icon::Add,
         "task_done" => Icon::TaskDone,
         "task_drop" => Icon::Reject,
+        "star_split" => Icon::Layers,
+        "star_skip" => Icon::Reject,
         _ => return None,
     })
 }
@@ -515,6 +518,11 @@ fn change_part(c: &Change) -> Html {
                     @if !after.is_empty() { span.cx { (after) } }
                 }
             }
+            Change::Split { name, count, titles } => {
+                p.q { (words::SPLIT_NAME_LABEL) " " b { (name) } }
+                p.m { (words::split_count(*count)) }
+                (titles_list(titles))
+            }
             Change::Fields(f) => {
                 div.scroll {
                     table.tbl {
@@ -731,7 +739,8 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Set(v) => set_view(v, you),
         Block::Modules(m) => modules(m),
         Block::Map(m) => star_map(m),
-        Block::Star(h) => star_head(h),
+        Block::Star(h) => star_head(h, you),
+        Block::Split(f) => split_form(f),
     }
 }
 
@@ -820,8 +829,98 @@ pub fn side_map(m: &Result<MapView, &'static str>) -> Html {
     }
 }
 
-/// 별 하나의 머리. 위 길(별자리, 큰 별), 이름(명조), 수 한 줄, 알림, 나누기 제안, 아래 별 칩.
-pub fn star_head(h: &StarHead) -> Html {
+/// 옮길 노트 제목 몇 개(나누기 카드, 나누기 제안).
+fn titles_list(titles: &[String]) -> Html {
+    html! {
+        @if !titles.is_empty() {
+            ul.ttl { @for t in titles { li { (t) } } }
+        }
+    }
+}
+
+/// 나누기 권하기 카드(묻는 카드 `.ask` 와 같은 부품). 봇 제안이면 그 봇, 아니면 깃발. 쓸 수 있는 사람에게만 단추를 그린다.
+fn split_card(c: &SplitCard, you: &You) -> Html {
+    let acts: Vec<&Act> = c.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
+    let fix = c.fix.as_deref().filter(|_| you.can_write() && you.can(find("star_split")));
+    let fix_label = if c.code == "proposal" { words::PROPOSAL_FIX } else { words::SPLIT_FIX };
+    html! {
+        section.ask.split data-role=(role::SPLIT_CARD) data-code=(c.code) {
+            div.hd {
+                @if let Some(w) = &c.who { (who_badge(w, Size::Row)) } @else { (icon(Icon::Flag, Size::Row)) }
+                div {
+                    @if let Some(w) = &c.who { p.who { b { (w.name()) } } }
+                    @if let Some(h) = &c.href { a.q href=(h) { (c.ask) } } @else { p.q { (c.ask) } }
+                }
+            }
+            @if let Some(n) = &c.note { p.w { (n) } }
+            (titles_list(&c.titles))
+            @if !acts.is_empty() || fix.is_some() {
+                div.acts {
+                    @for a in acts.iter().filter(|a| a.primary) { (act_button(a)) }
+                    @if let Some(f) = fix { a.b href=(f) data-role=(role::SPLIT_OPEN) { (icon(Icon::Edit, Size::Row)) span { (fix_label) } } }
+                    @for a in acts.iter().filter(|a| !a.primary) { (act_button(a)) }
+                }
+            }
+        }
+    }
+}
+
+/// 고르기 목록(공용 부품). 한 줄 전체가 누르는 칸(44 이상)이다: 진짜 네모 칸은 줄을 덮고 보이지 않으며, 보이는 네모는
+/// 그 옆의 `.box` 가 그린다. 고른 것은 `name=value` 로 함께 간다.
+pub fn pick_list(title: &str, note: Option<&str>, picks: &[Pick], empty: &str) -> Html {
+    html! {
+        fieldset.picks data-role=(role::PICKS) {
+            legend { (title) }
+            @if let Some(n) = note { p.hint { (n) } }
+            @if picks.is_empty() { p.hint { (empty) } }
+            @for p in picks {
+                label.pk data-role=(role::PICK) {
+                    input type="checkbox" name=(p.name) value=(p.value) checked[p.on];
+                    span.box aria-hidden="true" { (icon(Icon::Accept, Size::Small)) }
+                    span {
+                        span.t { (p.label) }
+                        @if !p.meta.is_empty() {
+                            span.m {
+                                @for (i, m) in p.meta.iter().enumerate() {
+                                    @if i > 0 { span.sep aria-hidden="true" { " | " } }
+                                    span { (m) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 별 나누기 양식. 새 아래 별 이름(입력 칸과 같은 `.in`), 묶음과 노트 고르기, 나누기와 그만 나누기.
+pub fn split_form(f: &SplitForm) -> Html {
+    html! {
+        section.splitf aria-labelledby="h-split" {
+            h2 id="h-split" { (icon(Icon::Layers, Size::Row)) span { (words::SPLIT_TITLE) } }
+            form.edit method="post" action=(f.act.path) data-role=(role::STAR_SPLIT) {
+                (hidden(&f.act))
+                (field(words::SPLIT_NAME_LABEL, "name", &f.name, 100, Some(words::SPLIT_NAME_HINT), true))
+                @if !f.groups.is_empty() {
+                    (pick_list(words::SPLIT_GROUPS, Some(words::SPLIT_GROUPS_NOTE), &f.groups, ""))
+                }
+                (pick_list(words::SPLIT_NOTES, Some(words::SPLIT_NOTES_NOTE), &f.notes, words::SPLIT_NOTES_EMPTY))
+                @if f.more > 0 { p.hint { (words::split_more(f.more)) } }
+                p.hint { (icon(Icon::Revert, Size::Small)) span { (words::SPLIT_KEEP) } }
+                div.acts {
+                    button.b.p type="submit" data-role=(role::ACTION) data-action=(f.act.action.name) {
+                        (icon(Icon::Layers, Size::Row)) span { (f.act.action.label) }
+                    }
+                    a.b href=(f.cancel) { (icon(Icon::Reject, Size::Row)) span { (words::SPLIT_CANCEL) } }
+                }
+            }
+        }
+    }
+}
+
+/// 별 하나의 머리. 위 길(별자리, 큰 별), 이름(명조), 수 한 줄, 알림, 나누기 권하기, 나누기 여는 길, 아래 별 칩.
+pub fn star_head(h: &StarHead, you: &You) -> Html {
     html! {
         header.shd data-role=(role::STAR) data-id=[h.id.as_deref()] {
             @if !h.crumbs.is_empty() {
@@ -842,8 +941,11 @@ pub fn star_head(h: &StarHead) -> Html {
                 }
             }
             @if let Some(n) = &h.note { p.note { (n) } }
-            @if let Some(sp) = &h.split { p.note.split { (icon(Icon::Flag, Size::Small)) span { (sp) } } }
+            @if let Some(c) = &h.split { (split_card(c, you)) }
             (chip_links(&h.chips, role::CHIPS))
+            @if let Some(o) = h.split_open.as_deref().filter(|_| you.can_write() && you.can(find("star_split"))) {
+                div.acts { a.b href=(o) data-role=(role::SPLIT_OPEN) { (icon(Icon::Layers, Size::Row)) span { (words::SPLIT_OPEN) } } }
+            }
         }
     }
 }

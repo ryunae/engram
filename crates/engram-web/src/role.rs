@@ -70,3 +70,10 @@ pub const STAR: &str = "star";
 pub const CHIPS: &str = "chips";
 /// 항목 화면의 「붙은 별」 칩 줄.
 pub const ITEM_STARS: &str = "item-stars";
+/// 별 머리 아래의 나누기 권하기 카드, 별 나누기 양식, 고르기 목록(공용 부품)과 그 칸 하나.
+pub const SPLIT_CARD: &str = "split-card";
+pub const STAR_SPLIT: &str = "star-split";
+pub const PICKS: &str = "picks";
+pub const PICK: &str = "pick";
+/// 별 머리의 「나누기」 여는 길(링크).
+pub const SPLIT_OPEN: &str = "split-open";

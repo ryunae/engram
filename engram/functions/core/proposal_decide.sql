@@ -16,7 +16,9 @@ begin
   select * into it from core.items where id = p.item_id;
   select s.status into v_status from core.state_at('infinity') s where s.id = p.item_id;
   -- 항목을 그만뒀거나 기억을 옛 화면에서 이미 받아들였으면 이 제안은 끝난 것이다
-  if v_status = 'cancelled' or (p.kind = 'memory' and not ('확인필요' = any(it.tags))) then
+  -- 나누기 제안은 그 별이 맨 위 별이 아니게 됐으면(보관, 다른 별 밑으로 감) 끝난 것이다
+  if v_status = 'cancelled' or (p.kind = 'memory' and not ('확인필요' = any(it.tags)))
+     or (p.kind = 'split' and not core.star_top(p.item_id)) then
     raise exception 'kb_reject:proposal_stale';
   end if;
 
@@ -28,10 +30,13 @@ begin
   end if;
 
   if p_decision = 'reject' then
-    -- 기억 제안을 그대로 두면 그 기억은 그만둠(휴지통)이다. 다른 제안은 항목을 건드리지 않는다
+    -- 기억 제안을 그대로 두면 그 기억은 그만둠(휴지통)이다. 나누기 제안을 그대로 두면 넘기기로 남긴다(core.star_skip_mark:
+    -- 아래 별 밖 노트가 기준만큼 더 늘어야 다시 권한다). 다른 제안은 항목을 건드리지 않는다
     if p.kind = 'memory' then
       v_out := core.update_item(p_self_host, p_epoch, p_actor, p.item_id, coalesce(p_version, it.version),
                                 '{"status": "cancelled"}'::jsonb, null, null, null, 'user');
+    elsif p.kind = 'split' then
+      perform core.star_skip_mark(p.item_id);
     end if;
     update core.proposals set status = 'rejected', decided_by = p_actor, decided_at = now(), decision_note = nullif(btrim(p_note), '')
      where id = p.id returning * into p;
@@ -39,15 +44,27 @@ begin
   end if;
 
   -- 받아들이기: 사람이 본 판(p_version)에 바꿀 것을 얹는다. 「고쳐서」는 p_change 가 제안의 값을 바꾼다
-  if p_version is null then raise exception 'kb_reject:invalid_change 판(version)이 없어요'; end if;
+  -- 나누기는 별 행을 고치지 않고 받아들일 때 다시 고른다(core.star_split). 그래서 판을 보지 않는다
+  if p_version is null and p.kind <> 'split' then raise exception 'kb_reject:invalid_change 판(version)이 없어요'; end if;
   if p_change is not null and jsonb_typeof(p_change) <> 'object' then raise exception 'kb_reject:invalid_change'; end if;
   -- 고칠 수 있는 칸은 종류마다 정해져 있다
   if exists (select 1 from jsonb_object_keys(coalesce(p_change, '{}')) k
               where k <> all (case p.kind when 'memory' then array['title', 'body'] when 'tags' then array['add', 'remove']
-                                          when 'text' then array['replace'] else array['title', 'day', 'starts_at', 'props'] end)) then
+                                          when 'text' then array['replace'] when 'split' then array['name']
+                                          else array['title', 'day', 'starts_at', 'props'] end)) then
     raise exception 'kb_reject:invalid_change';
   end if;
   v_change := p.change || coalesce(p_change, '{}');
+  if p.kind = 'split' then
+    -- 「고쳐서」는 새 별 이름만 바꾼다. 나누기 묶음의 어디서는 이 제안이다
+    if jsonb_typeof(v_change -> 'name') is distinct from 'string' then raise exception 'kb_reject:invalid_change'; end if;
+    v_out := core.star_split(p_self_host, p_epoch, p_actor, p.item_id, btrim(v_change ->> 'name'), v_change - 'name', '제안 ' || p.id);
+    update core.proposals set status = 'accepted', decided_by = p_actor, decided_at = now(),
+           applied = jsonb_build_object('name', v_out #>> '{star,name}', 'moved', v_out -> 'moved', 'set_id', v_out #> '{set,id}'),
+           decision_note = nullif(btrim(p_note), '')
+     where id = p.id returning * into p;
+    return core.proposal_head(to_jsonb(p)) || jsonb_build_object('split', v_out);
+  end if;
   if p.kind = 'memory' then
     v_changes := jsonb_build_object('tags', to_jsonb(array_remove(it.tags, '확인필요'))) || coalesce(p_change, '{}');
   elsif p.kind = 'tags' then

@@ -969,7 +969,10 @@ fn star_pages_fit_every_width() {
                 log.borrow_mut().push(r.path().to_owned());
                 forward(open, to, true, r)
             });
-            for (path, name) in [("/about", "map"), (big, "star"), (sub.as_str(), "sub"), ("/about/_memory", "memory")] {
+            let split = format!("{big}?split=1");
+            for (path, name) in
+                [("/about", "map"), (big, "star"), (sub.as_str(), "sub"), ("/about/_memory", "memory"), (split.as_str(), "split")]
+            {
                 seen.borrow_mut().clear();
                 p.goto(&format!("http://127.0.0.1:{open}{path}"));
                 p.wait_for("document.readyState === 'complete'");
@@ -989,6 +992,26 @@ fn star_pages_fit_every_width() {
                     }
                     _ => {
                         a.ok(p.visible("main > [data-role=star]"), format!("{what} 별 머리"));
+                        if name == "star" {
+                            // 권하기 카드: 머리 안, 폭 안, 단추 셋(나누기, 골라서, 넘기기)
+                            let card = p.rect("main [data-role=split-card]");
+                            a.ok(
+                                card.w > 0.0 && card.x >= 0.0 && card.x + card.w <= f64::from(w) + 0.5,
+                                format!("{what} 권하기 카드 {card:?}"),
+                            );
+                            a.eq(p.count("main [data-role=split-card] .acts .b"), 3, format!("{what} 카드 단추"));
+                        }
+                        if name == "split" {
+                            // 나누기 양식: 이름 칸은 고치는 양식과 같은 .fld .in, 고르기 줄은 하나가 44 이상
+                            let f = p.rect("main [data-role=star-split]");
+                            a.ok(f.w > 0.0 && f.x >= 0.0 && f.x + f.w <= f64::from(w) + 0.5, format!("{what} 양식이 폭 안 {f:?}"));
+                            a.eq(p.count("main [data-role=star-split] [data-role=pick]"), 3, format!("{what} 고르기 줄"));
+                            let low = p.eval("[...document.querySelectorAll('[data-role=pick]')].map(e => e.getBoundingClientRect().height).filter(h => h < 44).length");
+                            a.eq(low, json!(0), format!("{what} 고르기 줄 높이"));
+                            let input = p.rect("main [data-role=star-split] .fld .in");
+                            a.ok(input.h >= 44.0, format!("{what} 이름 칸 높이 {input:?}"));
+                            a.eq(p.count("main [data-section]"), 0, format!("{what} 양식만"));
+                        }
                         if wide {
                             let col = p.rect("main > [data-col=map]");
                             let head = p.rect("main > [data-role=star]");
@@ -1010,7 +1033,7 @@ fn star_pages_fit_every_width() {
                 let errors = p.errors(&[]);
                 a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
                 if let Some(d) = &shots
-                    && (scheme == "light" || name == "map" || name == "star")
+                    && (scheme == "light" || name == "map" || name == "star" || name == "split")
                 {
                     shoot(&mut p, d, &format!("stars-{name}-{w}-{scheme}"), w, h, scheme == "light");
                 }
@@ -1039,4 +1062,32 @@ fn star_pages_fit_every_width() {
     let errors = p.errors(&[]);
     a.ok(errors.is_empty(), format!("폰 별 길 오류 {errors:?}"));
     a.check(&mut c, "폰 별 길");
+    drop(p);
+
+    // 폰: 큰 별 -> 권하기 카드의 골라서 나누기 -> 노트 하나 더 골라 나누기 -> 알림의 되돌리기
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}{big}"));
+    p.wait_for("!!document.querySelector('[data-role=split-card]')");
+    let mut a = Asserts::default();
+    p.click("[data-role=split-card] [data-role=split-open]");
+    p.wait_for("!!document.querySelector('[data-role=star-split]')");
+    a.eq(p.eval("document.querySelector('[data-role=star-split] input[name=name]').value"), json!("식단"), "권한 이름을 채워 연다");
+    a.eq(p.eval("document.querySelector('input[value=\"type:식단\"]').checked"), json!(true), "권한 묶음을 골라 연다");
+    // 줄이 아래 칸(입력 칸) 뒤에 있으면 그쪽이 눌린다. 다른 시험처럼 가운데로 굴린 뒤 누른다
+    p.eval("document.querySelector('[data-role=pick] input[value=\"801\"]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=pick] input[value='801']");
+    a.eq(p.eval("document.querySelector('input[value=\"801\"]').checked"), json!(true), "노트 줄을 눌러 고름");
+    p.eval("document.querySelector('[data-role=star-split] button[data-action=star_split]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=star-split] button[data-action=star_split]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=split]')");
+    a.ok(p.text("[data-role=toast]").contains("노트 41개"), format!("나눈 알림 {}", p.text("[data-role=toast]")));
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "stars-split-done-360-light", 360, 780, false);
+    }
+    p.click("[data-role=toast] button[data-action=revert_set]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=set_reverted]')");
+    a.ok(p.visible("[data-role=split-card]"), "되돌리면 다시 권한다");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("폰 나누기 길 오류 {errors:?}"));
+    a.check(&mut c, "폰 나누기 길");
 }

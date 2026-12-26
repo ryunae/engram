@@ -2,6 +2,7 @@
 -- 노트는 새것부터 p_limit 개씩, 다음 쪽은 next(마이크로초_id)로 이어 읽는다. p_own 이면 아래 별에 없는 노트만(나누기 제안을 볼 때).
 -- 노트 줄의 linked 는 그 노트를 이 별(이나 아래 별)에 이은 영역 연결을 누가 어느 묶음에서 붙였는지다(봇이 붙인 것을 사람이 보고 고르려고).
 -- 할 일은 남은 것(todo, blocked), 일정은 오늘부터, 일지는 새것 10개, sets 는 이 별(과 아래 별)에 영역 연결을 붙인 묶음 새것 10개다.
+-- split 은 나누기 형편(core.star_split_state)과, 맨 위 별이면 나눌 거리(groups, best: core.star_suggest)와 열린 나누기 제안(proposal)이다.
 -- 117 앞의 DB 에 함수 파일만 깔아도 되게 plpgsql 로 둔다(본문은 부를 때 읽는다).
 CREATE OR REPLACE FUNCTION core.star_page(p_id bigint, p_own boolean DEFAULT false, p_before_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_before_id bigint DEFAULT NULL::bigint, p_limit integer DEFAULT 50, p_today date DEFAULT NULL::date)
  RETURNS jsonb
@@ -36,7 +37,14 @@ begin
   page as (select * from notes order by occurred_at desc, id desc limit p_limit)
   select jsonb_build_object(
     'today', v_today,
-    'split_at', 100,
+    'split_at', core.star_split_at(),
+    'split', (select st || case when (st ->> 'top')::boolean then core.star_suggest(p_id) || jsonb_build_object('proposal',
+                (select core.proposal_head(to_jsonb(q)) || jsonb_build_object(
+                          'count', (select count(*) from core.star_pick(p_id, q.change)),
+                          'later', q.later_until is not null and q.later_until > now())
+                   from core.proposals q where q.item_id = p_id and q.kind = 'split' and q.status = 'open' order by q.id limit 1))
+                else '{}'::jsonb end
+                from (select core.star_split_state(p_id) as st) z),
     'star', (select jsonb_build_object('id', a.id, 'name', a.title, 'status', t.status, 'stage', core.stage_of(a.type, t.status),
                                        'live', core.stage_of(a.type, t.status) in ('계획중', '진행중'))
                from core.items a join s t on t.id = a.id where a.id = p_id),

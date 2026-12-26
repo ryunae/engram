@@ -15,9 +15,11 @@ use crate::reads::paged;
 use crate::value::{at, dict_of, int_of, into_dict, items_of, list_of};
 
 const TAG_OPS: [&str; 4] = ["rename", "merge", "delete", "add"];
-const PREFS: [&str; 5] = ["nav", "day_cards", "tabs", "brief_rules", "star_pins"];
+const PREFS: [&str; 6] = ["nav", "day_cards", "tabs", "brief_rules", "star_pins", "star_split_at"];
 /// 별자리 지도에 늘 놓는 큰 별 수의 끝(지도 둘레 자리 수).
 const STAR_PINS_TOP: usize = 8;
+/// 별 나누기를 권하는 기준(아래 별 밖 노트 수)의 끝. DB `core.star_split_at` 과 같다.
+const STAR_SPLIT_TOP: i64 = 10_000;
 const TAG_NAMES_SECONDS: u64 = 60;
 /// 붙여 넣는 이미지의 종류와 한 장의 바이트 수. 마이그레이션 052 의 표 규칙과 같다.
 const IMAGE_MIMES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -424,7 +426,7 @@ impl App {
         let (name, value) = (d.get("name"), d.get("value"));
         let wrong = || {
             bad(
-                "name 은 nav, day_cards, tabs 가운데 하나에 value 는 글자 목록, brief_rules 에 value 는 노트 번호, star_pins 에 value 는 영역 번호 목록(8개까지)",
+                "name 은 nav, day_cards, tabs 가운데 하나에 value 는 글자 목록, brief_rules 에 value 는 노트 번호, star_pins 에 value 는 영역 번호 목록(8개까지), star_split_at 에 value 는 1~10000",
             )
         };
         let Some(Value::Str(name)) = name.filter(|n| matches!(n, Value::Str(s) if PREFS.contains(&s.as_str()))) else {
@@ -439,6 +441,9 @@ impl App {
                 items.len() <= STAR_PINS_TOP && items.iter().all(|x| matches!(x, Value::Int(n) if n.parse::<i64>().is_ok_and(|n| n > 0)))
             }
             ("star_pins", _) => false,
+            // star_split_at: 별 나누기를 권하는 기준(사용자 결정 12/26, 기본 100). 이 수를 넘으면 별 판이 나누기를 권한다
+            ("star_split_at", Value::Int(n)) => n.parse::<i64>().is_ok_and(|n| (1..=STAR_SPLIT_TOP).contains(&n)),
+            ("star_split_at", _) => false,
             (_, Value::List(items)) => items.iter().all(|x| matches!(x, Value::Str(_))),
             _ => false,
         };

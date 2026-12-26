@@ -293,6 +293,8 @@ pub enum Block {
     Map(Box<MapView>),
     /// 별 하나의 머리(`/about/<별>`, 떠 있는 것, 작은 별, 기억).
     Star(Box<StarHead>),
+    /// 별 나누기 양식.
+    Split(Box<SplitForm>),
 }
 
 /// 지도 위의 별 하나.
@@ -342,9 +344,59 @@ pub struct StarHead {
     pub counts: Vec<String>,
     /// 보관한 별, 별 밖 판의 풀이 같은 한 줄.
     pub note: Option<String>,
-    /// 나누기 제안(아래 별 없는 노트가 기준을 넘음). 나누는 길은 다음 판이다.
-    pub split: Option<String>,
+    /// 나누기 권하기 카드(아래 별에 없는 노트가 기준을 넘음, 봇이 나누기를 제안함). 맨 위 별에만 있다.
+    pub split: Option<SplitCard>,
+    /// 나누기 양식을 여는 주소(`?split=1`). 쓸 수 있는 사람이 보는 맨 위 별에만 있다. 사람은 언제든 나눈다.
+    pub split_open: Option<String>,
     pub chips: Vec<Chip>,
+}
+
+/// 나누기 권하기 카드. 기준을 넘으면 화면이 권하고(`due`), 봇이 남긴 나누기 제안이 있으면 그 제안을 묻는다(`proposal`).
+#[derive(Clone, Debug)]
+pub struct SplitCard {
+    /// `due`, `proposal`.
+    pub code: &'static str,
+    /// 제안한 봇. 화면이 권할 때는 없다.
+    pub who: Option<Who>,
+    /// 묻는 글.
+    pub ask: String,
+    /// 까닭(봇의 글, 기준 풀이).
+    pub note: Option<String>,
+    /// 옮길 노트의 새것 제목 몇 개.
+    pub titles: Vec<String>,
+    /// 바로 나누기·넘기기, 또는 받아들이기·나중에·그대로 두기.
+    pub acts: Vec<Act>,
+    /// 고쳐서 나누는 곳(나누기 양식, 제안의 「고쳐서」).
+    pub fix: Option<String>,
+    /// 제안 화면 주소.
+    pub href: Option<String>,
+}
+
+/// 고르기 목록의 칸 하나(공용 부품 `.picks`). 양식에 `name=value` 로 간다.
+#[derive(Clone, Debug)]
+pub struct Pick {
+    pub name: &'static str,
+    pub value: String,
+    pub label: String,
+    pub meta: Vec<String>,
+    pub on: bool,
+}
+
+/// 별 나누기 양식(`/about/<별>?split=1`). 새 아래 별 이름, 묶음(틀, 태그)과 노트 하나씩 고르기.
+#[derive(Clone, Debug)]
+pub struct SplitForm {
+    pub act: Act,
+    pub name: String,
+    /// 묶음(`g=type:<틀>`, `g=tag:<태그>`).
+    pub groups: Vec<Pick>,
+    /// 노트 하나씩(`n=<번호>`). 아래 별에 없는 노트 새것부터 한 쪽.
+    pub notes: Vec<Pick>,
+    /// 양식에 싣지 못한 더 오래된 노트 수.
+    pub more: usize,
+    /// 아래 별에 없는 노트 수.
+    pub own: usize,
+    /// 그만두면 돌아갈 별 판.
+    pub cancel: String,
 }
 
 /// 별자리 화면의 배치. 넓은 화면(1200 이상)에서 왼쪽은 지도, 오른쪽은 판이다. 별 판은 지도를 곁에서 늦게 읽는다(그 폭 밖에서는 읽지 않는다).
@@ -561,6 +613,12 @@ pub enum Change {
     },
     /// 칸(이름, 지금, 바뀐 뒤).
     Fields(Vec<(String, String, String)>),
+    /// 별 나누기: 새 아래 별 이름, 옮길 노트 수와 새것 제목 몇 개.
+    Split {
+        name: String,
+        count: usize,
+        titles: Vec<String>,
+    },
 }
 
 /// 「고쳐서」 양식. 받아들이기와 같은 길에 `c.<이름>` 칸을 더해 보낸다.
@@ -861,6 +919,8 @@ impl Doc {
                 Block::Proposal(p) => p.acts.iter().for_each(|a| add(a.action)),
                 Block::Bot(b) => b.sets.iter().flat_map(|r| &r.acts).for_each(|a| add(a.action)),
                 Block::Set(v) => v.acts.iter().for_each(|a| add(a.action)),
+                Block::Star(h) => h.split.iter().flat_map(|c| &c.acts).for_each(|a| add(a.action)),
+                Block::Split(f) => add(f.act.action),
                 _ => {}
             }
         }
@@ -1017,6 +1077,9 @@ fn change_json(c: &Change) -> Value {
             ("replace", Value::str(replace)),
             ("after", Value::str(after)),
         ]),
+        Change::Split { name, count, titles } => {
+            Value::dict([("name", Value::str(name)), ("count", Value::int(*count as i128)), ("titles", strs(titles))])
+        }
         Change::Fields(f) => Value::dict([(
             "fields",
             Value::List(
@@ -1104,6 +1167,13 @@ fn proposal_md(p: &ProposalView) -> String {
         Change::Text { before, find, replace, after } => {
             // 앞뒤 글은 줄을 풀어 한 줄로, 바뀌는 곳은 ~~지울 글~~ 과 **넣을 글** 로
             out.push_str(&format!("{} ~~{}~~ **{}** {}\n\n", md_inline(before), md_inline(find), md_inline(replace), md_inline(after)));
+        }
+        Change::Split { name, count, titles } => {
+            out.push_str(&format!("- {}: **{}** | {}\n", words::SPLIT_NAME_LABEL, md_inline(name), words::split_count(*count)));
+            for t in titles {
+                out.push_str(&format!("- {}\n", md_inline(t)));
+            }
+            out.push('\n');
         }
         Change::Fields(f) => {
             out.push_str(&format!("| {} | {} | {} |\n|---|---|---|\n", words::PROPOSAL_FIELD, words::PROPOSAL_NOW, words::PROPOSAL_NEXT));
@@ -1461,6 +1531,7 @@ fn block_json(b: &Block) -> Value {
         ]),
         Block::Map(m) => map_json(m),
         Block::Star(h) => star_json(h),
+        Block::Split(f) => split_json(f),
     }
 }
 
@@ -1514,8 +1585,45 @@ fn star_json(h: &StarHead) -> Value {
         ),
         ("counts", Value::List(h.counts.iter().map(Value::str).collect())),
         ("note", opt(h.note.as_deref())),
-        ("split", opt(h.split.as_deref())),
+        ("split", h.split.as_ref().map_or(Value::Null, split_card_json)),
+        ("split_open", opt(h.split_open.as_deref())),
         ("chips", Value::List(h.chips.iter().map(chip_json).collect())),
+    ])
+}
+
+fn split_card_json(c: &SplitCard) -> Value {
+    Value::dict([
+        ("code", Value::str(c.code)),
+        ("who", c.who.as_ref().map_or(Value::Null, Who::json)),
+        ("ask", Value::str(&c.ask)),
+        ("note", opt(c.note.as_deref())),
+        ("titles", Value::List(c.titles.iter().map(Value::str).collect())),
+        ("actions", Value::List(c.acts.iter().map(act_json).collect())),
+        ("fix", opt(c.fix.as_deref())),
+        ("href", opt(c.href.as_deref())),
+    ])
+}
+
+fn pick_json(p: &Pick) -> Value {
+    Value::dict([
+        ("name", Value::str(p.name)),
+        ("value", Value::str(&p.value)),
+        ("label", Value::str(&p.label)),
+        ("meta", Value::List(p.meta.iter().map(Value::str).collect())),
+        ("on", Value::Bool(p.on)),
+    ])
+}
+
+fn split_json(f: &SplitForm) -> Value {
+    Value::dict([
+        ("role", Value::str(role::STAR_SPLIT)),
+        ("action", act_json(&f.act)),
+        ("name", Value::str(&f.name)),
+        ("groups", Value::List(f.groups.iter().map(pick_json).collect())),
+        ("notes", Value::List(f.notes.iter().map(pick_json).collect())),
+        ("more", Value::int(f.more as i128)),
+        ("own", Value::int(f.own as i128)),
+        ("cancel", Value::str(&f.cancel)),
     ])
 }
 
@@ -1567,10 +1675,67 @@ fn star_md(h: &StarHead) -> String {
     if let Some(n) = &h.note {
         out.push_str(&format!("> {}\n\n", md_inline(n)));
     }
-    if let Some(n) = &h.split {
-        out.push_str(&format!("> {}\n\n", md_inline(n)));
+    if let Some(c) = &h.split {
+        out.push_str(&split_card_md(c));
+    }
+    if let Some(o) = &h.split_open {
+        out.push_str(&format!("[{}]({o})\n\n", words::SPLIT_OPEN));
     }
     out.push_str(&chips_md(&h.chips));
+    out
+}
+
+fn split_card_md(c: &SplitCard) -> String {
+    let mut out = format!("### {} ({})\n\n", md_inline(&c.ask), c.code);
+    if let Some(w) = &c.who {
+        out.push_str(&format!("{}\n\n", md_inline(w.name())));
+    }
+    if let Some(n) = &c.note {
+        out.push_str(&format!("> {}\n\n", md_inline(n)));
+    }
+    for t in &c.titles {
+        out.push_str(&format!("- {}\n", md_inline(t)));
+    }
+    if !c.titles.is_empty() {
+        out.push('\n');
+    }
+    for a in &c.acts {
+        out.push_str(&act_md(a));
+    }
+    if let Some(f) = &c.fix {
+        out.push_str(&format!("- [{}]({f})\n", words::SPLIT_FIX));
+    }
+    if let Some(h) = &c.href {
+        out.push_str(&format!("- [{}]({h})\n", words::PROPOSAL_TITLE));
+    }
+    out.push('\n');
+    out
+}
+
+fn split_md(f: &SplitForm) -> String {
+    let mut out = format!("## {}\n\n", words::SPLIT_TITLE);
+    out.push_str(&act_md(&f.act));
+    out.push_str(&format!("- name: {} ({})\n", md_inline(&f.name), words::SPLIT_NAME_LABEL));
+    out.push('\n');
+    let picks = |title: &str, list: &[Pick]| {
+        let mut o = format!("### {title}\n\n");
+        for p in list {
+            let mark = if p.on { "[x]" } else { "[ ]" };
+            let mut cells = vec![md_inline(&p.label)];
+            cells.extend(p.meta.iter().map(|m| md_inline(m)));
+            o.push_str(&format!("- {mark} {}={} | {}\n", p.name, p.value, cells.join(" | ")));
+        }
+        o.push('\n');
+        o
+    };
+    if !f.groups.is_empty() {
+        out.push_str(&picks(words::SPLIT_GROUPS, &f.groups));
+    }
+    out.push_str(&picks(words::SPLIT_NOTES, &f.notes));
+    if f.more > 0 {
+        out.push_str(&format!("{}\n\n", words::split_more(f.more)));
+    }
+    out.push_str(&format!("> {}\n\n[{}]({})\n\n", words::SPLIT_KEEP, words::SPLIT_CANCEL, f.cancel));
     out
 }
 
@@ -1739,6 +1904,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             }
             Block::Map(m) => out.push_str(&map_md(m)),
             Block::Star(h) => out.push_str(&star_md(h)),
+            Block::Split(f) => out.push_str(&split_md(f)),
         }
     }
     if d.path.is_some() {
