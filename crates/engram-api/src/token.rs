@@ -270,6 +270,8 @@ mod tests {
         "/proposal",
         "/sets",
         "/set",
+        "/stars",
+        "/star",
         "/memories",
         "/brief/reads",
         "/resolve",

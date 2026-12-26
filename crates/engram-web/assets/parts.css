@@ -394,6 +394,42 @@ main .seat { padding-top: var(--sp-4); }
 .set .state { font-size: var(--fs-sub); display: flex; gap: 6px; align-items: flex-start; margin: 0; font-weight: 700; }
 .set .sec { padding-left: 0; padding-right: 0; }
 
+/* 별자리: 지도(가운데 나, 둘레 큰 별), 칩 줄, 별 머리. 지도 글은 viewBox 단위로 15·14 라 폰(지도 폭 344)에서도 13 아래로 줄지 않는다 */
+.map { padding: var(--sp-2) var(--sp-2) var(--sp-3); }
+.map svg { display: block; width: 100%; max-width: 440px; height: auto; margin: 0 auto; overflow: visible; }
+.map .ln { stroke: var(--line); stroke-width: 1; }
+.map .hit { fill: transparent; }
+.map .disc { fill: var(--sur); stroke: var(--ink); stroke-width: 1.5; }
+.map .lit { fill: none; stroke: var(--acc); stroke-width: 2.5; }
+.map .ch { font: 800 16px var(--serif); fill: var(--ink); }
+.map .nm { font: 700 15px var(--serif); fill: var(--ink); }
+.map .ct { font: 500 14px var(--sans); fill: var(--sub); font-variant-numeric: tabular-nums; }
+.map .me .disc, .map .here .disc { fill: var(--ink); }
+.map .me .ch, .map .here .ch { fill: var(--bg); }
+.map a { cursor: pointer; outline: none; }
+.map a:hover .disc, .map a:focus-visible .disc { stroke-width: 3.5; }
+.map a:focus-visible .hit { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 3 3; }
+.map .empty { text-align: center; }
+.map .chips { justify-content: center; padding-top: var(--sp-2); }
+/* 링크 칩: 보이는 알약은 칩 모양 그대로, 누르는 칸은 44 */
+.chips.links { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.chips.links a.c {
+  min-height: var(--touch); padding: 0 14px; text-decoration: none; font-weight: 700; font-size: var(--fs-btn); gap: 6px;
+}
+.chips.links a.c b { font-weight: 800; color: var(--sub); font-variant-numeric: tabular-nums; }
+.chips.links a.c:hover { border-color: var(--ink); }
+.chips.links a.c[aria-current] { background: var(--ink); color: var(--bg); border-color: var(--ink); --knock: var(--ink); }
+.chips.links a.c[aria-current] b { color: var(--bg); }
+.shd { padding: var(--sp-3) var(--sp-4) var(--sp-2); display: grid; gap: var(--sp-2); }
+.shd h1 { font: 800 26px/1.2 var(--serif); margin: 0; overflow-wrap: anywhere; }
+.shd .crumbs { display: flex; flex-wrap: wrap; align-items: center; margin: 0 0 calc(var(--sp-2) * -1) -6px; color: var(--sub); }
+.shd .m { margin: 0; font-size: var(--fs-sub); color: var(--sub); display: flex; flex-wrap: wrap; gap: 0 4px; }
+.shd .note { margin: 0; font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; }
+.shd .note.split { color: var(--ink); font-weight: 700; }
+.ihd .chips.links { margin-top: var(--sp-1); }
+/* 별 판의 곁 지도 칸은 넓은 화면에서만 보이고 그때만 읽는다 */
+.mapcol { display: none; }
+
 /* 넓은 화면 세 칸(1200 이상)의 칸. 그 아래는 폰 순서 그대로 한 줄이라 지금 화면은 가운데 칸을, 항목·제안 화면은 곁 둘을 감춘다 */
 main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="item"] > .side, .dhd { display: none; }
 .dempty { margin: 0; padding: calc(var(--sp-4) * 3) var(--sp-4); color: var(--sub); }
@@ -471,6 +507,25 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
   }
   .cards main > :not(.botc) { grid-column: 1 / -1; max-width: var(--page-w); }
+
+  /* 별자리: 왼쪽 지도(쪽과 따로 붙어 있음), 오른쪽 판. 판은 본문 폭(760)까지라 둘을 합친 폭을 가운데에 둔다 */
+  .stars { --stars-w: calc(460px + var(--sp-4) + var(--page-w)); }
+  .stars .top {
+    padding-left: max(var(--sp-3), calc((100% - var(--stars-w)) / 2 + var(--sp-3)));
+    padding-right: max(var(--sp-3), calc((100% - var(--stars-w)) / 2 + var(--sp-3)));
+  }
+  main[data-stars] {
+    max-width: var(--stars-w);
+    display: grid; align-items: start; column-gap: var(--sp-4);
+    grid-template-columns: minmax(0, 460px) minmax(0, 1fr);
+    grid-template-rows: repeat(12, auto) 1fr;
+  }
+  main[data-stars] > * { grid-column: 2; }
+  main[data-stars] > .map, main[data-stars] > .mapcol {
+    display: block; grid-column: 1; grid-row: 1 / -1;
+    position: sticky; top: 0; max-height: calc(100dvh - var(--dock-h)); overflow-y: auto; overscroll-behavior: contain;
+    border-right: 1px solid var(--line); padding: var(--sp-4) var(--sp-3);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

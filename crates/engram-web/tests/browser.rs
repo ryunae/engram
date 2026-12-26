@@ -937,3 +937,106 @@ fn wide_three_columns() {
         a.check(&mut c, &what);
     }
 }
+
+/// 별자리: 지도, 큰 별 판, 아래 별 판, 기억 판. 1200 부터 별 판 왼쪽에 지도 칸이 붙고(보일 때 읽음), 그 밑은 지도 조각을 읽지 않는다.
+/// 폰에서 별을 누르고 아래 별로 내려가 노트를 연 뒤 그 노트의 별 칩으로 돌아온다.
+#[test]
+fn star_pages_fit_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let big = "/about/%EC%9A%94%EB%A6%AC%20%EC%97%B0%EC%8A%B5";
+    let sub = format!("{big}/%EC%8B%9D%EB%8B%A8%20%EA%B8%B0%EB%A1%9D");
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let wide = w >= 1200;
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let seen = Rc::new(RefCell::new(Vec::<String>::new()));
+            let log = seen.clone();
+            let mut p = b.page(view, move |r| {
+                log.borrow_mut().push(r.path().to_owned());
+                forward(open, to, true, r)
+            });
+            for (path, name) in [("/about", "map"), (big, "star"), (sub.as_str(), "sub"), ("/about/_memory", "memory")] {
+                seen.borrow_mut().clear();
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                let what = format!("stars {name} {w} {scheme}");
+                let mut a = Asserts::default();
+                if wide && name != "map" {
+                    p.wait_for("!!document.querySelector('[data-col=map] svg')");
+                } else {
+                    p.idle(300);
+                }
+                match name {
+                    "map" => {
+                        a.eq(p.count("main [data-role=star-map] [data-role=map-star]"), 8, format!("{what} 둘레 별 여덟"));
+                        let m = p.rect("main [data-role=star-map] svg");
+                        a.ok(m.x >= 0.0 && m.x + m.w <= f64::from(w) + 0.5, format!("{what} 지도가 폭 안 {m:?}"));
+                        a.ok(m.w >= 300.0, format!("{what} 지도 폭 {m:?}"));
+                    }
+                    _ => {
+                        a.ok(p.visible("main > [data-role=star]"), format!("{what} 별 머리"));
+                        if wide {
+                            let col = p.rect("main > [data-col=map]");
+                            let head = p.rect("main > [data-role=star]");
+                            a.ok(col.x + col.w <= head.x + 0.5, format!("{what} 지도 칸은 왼쪽 {col:?} {head:?}"));
+                            a.ok(p.count("main > [data-col=map] [data-role=map-star]") >= 1, format!("{what} 곁 지도에 별"));
+                            let here = p.count("main > [data-col=map] [aria-current=page]");
+                            a.eq(here, usize::from(name != "memory"), format!("{what} 곁 지도의 지금 별"));
+                        } else {
+                            a.ok(!p.visible("main > [data-col=map]"), format!("{what} 지도 칸은 감춤"));
+                            let side = seen.borrow().iter().filter(|x| x.contains("part=map")).count();
+                            a.eq(side, 0, format!("{what} 지도 조각을 읽지 않음"));
+                        }
+                    }
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots
+                    && (scheme == "light" || name == "map" || name == "star")
+                {
+                    shoot(&mut p, d, &format!("stars-{name}-{w}-{scheme}"), w, h, scheme == "light");
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+
+    // 폰: 별자리 탭 -> 큰 별 -> 아래 별 칩 -> 노트 -> 그 노트의 별 칩으로 돌아옴
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}/now"));
+    p.wait_for("document.readyState === 'complete'");
+    let mut a = Asserts::default();
+    p.click("[data-role=tab][href='/about']");
+    p.wait_for("!!document.querySelector('[data-role=star-map]')");
+    p.click("[data-role=map-star][data-id='701']");
+    p.wait_for("!!document.querySelector('[data-role=star][data-id=\"701\"]')");
+    p.click("[data-role=star] [data-role=chip][data-code=sub]");
+    p.wait_for("!!document.querySelector('[data-role=star][data-id=\"711\"]')");
+    p.click(&format!("[data-role=row][data-id='{NOTE_ID}'] a.t"));
+    p.wait_for("!!document.querySelector('[data-role=item]')");
+    a.eq(p.eval("location.pathname"), json!(format!("/items/{NOTE_ID}")), "노트를 연다");
+    p.click("[data-role=item-stars] [data-role=chip]");
+    p.wait_for("!!document.querySelector('[data-role=star][data-id=\"711\"]')");
+    a.eq(p.eval("decodeURIComponent(location.pathname)"), json!("/about/요리 연습/식단 기록"), "노트의 별로 돌아옴");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("폰 별 길 오류 {errors:?}"));
+    a.check(&mut c, "폰 별 길");
+}

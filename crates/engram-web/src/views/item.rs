@@ -347,7 +347,21 @@ pub fn view(web: &Web, you: &You, item: &Value, ask: &Ask, draft: Option<&Draft>
         old_href: old.map(|o| format!("{o}/item/{id}")),
         edit,
         margin: Vec::new(),
+        stars: stars_of(item),
     }
+}
+
+/// 붙은 별(`/item` 의 areas). 큰 별 아래 별이면 그 큰 별 아래 주소다.
+fn stars_of(item: &Value) -> Vec<(String, String)> {
+    let Some(Value::List(areas)) = get(item, "areas") else { return Vec::new() };
+    areas
+        .iter()
+        .filter_map(|a| {
+            let name = s(a, "name").filter(|n| !n.is_empty())?;
+            let parent = get(a, "parent").and_then(|p| s(p, "name"));
+            Some((name.to_owned(), crate::views::stars::href(name, parent)))
+        })
+        .collect()
 }
 
 /// 저장 뒤와 거절 뒤의 알림.

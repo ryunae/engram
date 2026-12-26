@@ -236,6 +236,7 @@ pub const KIND_LOG: &str = "작업일지";
 pub const KIND_EVENT: &str = "일정";
 pub const KIND_PROPOSAL: &str = "제안";
 pub const KIND_CHANGES: &str = "봇이 바꾼 것";
+pub const KIND_STAR: &str = "별";
 
 // 동작 단추
 pub const ACT_WRITE: &str = "적기";
@@ -527,6 +528,15 @@ pub fn day_label(d: Date, today: Date) -> String {
     }
 }
 
+/// 줄의 날(`12월 3일`). 올해가 아니면 해까지(`2025년 3월 2일`).
+pub fn date_short(d: Date, this_year: i16) -> String {
+    if d.year() == this_year {
+        format!("{}월 {}일", d.month(), d.day())
+    } else {
+        format!("{}년 {}월 {}일", d.year(), d.month(), d.day())
+    }
+}
+
 /// 7일 안의 줄 시각 칸에 쓰는 짧은 날(`22일`). 7일 안이라 달은 없어도 헷갈리지 않고, 좁은 시각 칸에 한 줄로 든다.
 pub fn day_of_month(d: Date) -> String {
     format!("{}일", d.day())
@@ -548,6 +558,83 @@ pub fn clip(s: &str, max: usize) -> String {
     out
 }
 
+// 별자리(`/about`). 별 이름은 사용자가 지은 것이라 여기 없다
+pub const STARS_TITLE: &str = "별자리";
+pub const STARS_MAP: &str = "별자리 지도";
+pub const STARS_BIG: &str = "큰 별";
+pub const STARS_BIG_NOTE: &str = "지도에 놓인 별. 누르면 그 별의 노트와 할 일";
+pub const STARS_SUB: &str = "아래 별";
+pub const STARS_EMPTY: &str = "아직 별이 없습니다. 노트를 주제로 나누면 여기 별로 놓입니다";
+pub const STARS_SMALL: &str = "작은 별";
+pub const STARS_SMALL_NOTE: &str = "지도 밖의 맨 위 별. 수가 많은 것부터";
+pub const STARS_SMALL_EMPTY: &str = "지도 밖의 별이 없습니다";
+pub const STARS_FLOATING: &str = "떠 있는 것";
+pub const STARS_FLOATING_NOTE: &str = "어느 별에도 붙지 않은 노트, 남은 할 일, 다가오는 일정입니다. 별에 붙이기는 다음 판에서 엽니다";
+pub const STARS_MEMORY: &str = "기억";
+pub const STARS_MEMORY_NOTE: &str = "기억은 별에 붙이지 않고 여기 모읍니다";
+pub const STARS_OWN: &str = "아래 별 밖";
+pub const STARS_ALL: &str = "모두";
+pub const STARS_BACK: &str = "별자리 모두";
+pub const STARS_SHELVED: &str = "보관한 별입니다. 지도에는 놓이지 않습니다";
+pub const STARS_CONFIRM: &str = "확인필요";
+pub const STARS_CONFIRMED: &str = "확인함";
+pub const SEC_STAR_TASKS: &str = "할 일";
+pub const SEC_STAR_EVENTS: &str = "일정";
+pub const SEC_STAR_EVENTS_NOTE: &str = "오늘부터";
+pub const SEC_STAR_NOTES: &str = "노트";
+pub const SEC_STAR_NOTES_NOTE: &str = "새것부터";
+pub const SEC_STAR_LOGS: &str = "작업일지";
+pub const SEC_STAR_LOGS_NOTE: &str = "새것 10개";
+pub const SEC_STAR_SETS: &str = "봇이 붙인 묶음";
+pub const SEC_STAR_SETS_NOTE: &str = "이 별에 노트를 붙인 봇 묶음. 7일 안에는 묶음 화면에서 묶음째 되돌립니다";
+pub const EMPTY_STAR_TASKS: &str = "남은 할 일이 없습니다";
+pub const EMPTY_STAR_NOTES: &str = "이 별의 노트가 없습니다";
+pub const NEXT_PAGE: &str = "다음 쪽";
+pub const MAP_ME: &str = "나";
+pub const STAR_OF: &str = "별";
+pub const STARS_HERE: &str = "보는 중";
+pub const STARS_CRUMBS: &str = "별 길";
+
+/// 별 머리의 수 한 칸(`노트 12`).
+pub fn star_count(label: &str, n: usize) -> String {
+    format!("{label} {n}")
+}
+
+/// 지도 원 아래의 수(`12개`).
+pub fn star_total(n: usize) -> String {
+    format!("{n}개")
+}
+
+/// 오늘 걸린 것(지도 고리의 글).
+pub fn star_today(n: usize) -> String {
+    format!("오늘 {n}")
+}
+
+/// 나누기 제안(사용자 결정 12/26: 아래 별 없는 노트가 기준을 넘으면 제안). 나누는 길은 다음 판이다.
+/// 나누기 권하기. 아래 별이 있으면 그 밖의 노트 수, 아래 별 자신(더 내려가지 않는다)이면 그 별의 노트 수다.
+pub fn star_split(own: usize, at: usize, has_children: bool) -> String {
+    if has_children {
+        format!("아래 별에 없는 노트가 {own}개라 나누기를 권합니다(기준 {at}개). 나누기는 다음 판에서 엽니다")
+    } else {
+        format!("노트가 {own}개라 나누기를 권합니다(기준 {at}개). 나누기는 다음 판에서 엽니다")
+    }
+}
+
+/// 노트 줄에 붙이는 「누가 붙였는지」(봇이 붙인 것만).
+pub fn star_linked_by(name: &str) -> String {
+    format!("붙임: {name}")
+}
+
+/// 이 묶음이 이 별에 붙인 수.
+pub fn star_added(n: usize) -> String {
+    format!("이 별에 {n}개")
+}
+
+/// 별 수(`별 3개`).
+pub fn stars_n(n: usize) -> String {
+    format!("별 {n}개")
+}
+
 /// `/llms.txt`. 데이터 종류와 읽는 주소만 적는다(쓰기 방법은 각 .md 의 동작 표에).
 pub fn llms_txt() -> String {
     let mut s = String::new();
@@ -563,7 +650,10 @@ pub fn llms_txt() -> String {
     s.push_str("- [/now.md](/now.md): 지난 것, 지금, 나를 기다리는 것, 오늘 안에, 앞으로\n");
     s.push_str("- [/now.json](/now.json): 같은 내용의 JSON. 줄마다 id 와 kind, 할 수 있는 동작과 누가 하는지(who)\n");
     s.push_str("- [/bots.md](/bots.md): 봇마다 상태, 오늘 쓴 수, 최근 7일 묶음. 봇 하나는 /bots/<이름표>.md\n");
-    s.push_str("- /sets/<번호>.md: 봇 묶음 하나(바뀐 항목과 연결). 봇은 제 묶음만 되돌린다(POST /sets/<번호>/revert)\n\n");
+    s.push_str("- /sets/<번호>.md: 봇 묶음 하나(바뀐 항목과 연결). 봇은 제 묶음만 되돌린다(POST /sets/<번호>/revert)\n");
+    s.push_str("- [/about.md](/about.md): 별자리. 별은 노트 주제(영역)이고 큰 별은 아래 별 것까지 센다\n");
+    s.push_str("- /about/<별>.md, /about/<큰 별>/<아래 별>.md: 별 하나의 할 일, 일정, 노트(새것부터 50개, 다음 쪽은 ?cursor=), 작업일지, 봇이 붙인 묶음\n");
+    s.push_str("- [/about/_floating.md](/about/_floating.md): 어느 별에도 없는 것. [/about/_small.md](/about/_small.md): 지도 밖의 별. [/about/_memory.md](/about/_memory.md): 기억\n\n");
     s.push_str("## 토큰\n\n");
     s.push_str("- 봇은 `Authorization: Bearer egt_...` 를 붙인다. 읽기 범위는 엔그램 API 가 정한다\n");
     s.push_str("- 사람만인 동작(받아들이기 등)은 봇 토큰이면 403 human_only 다\n");

@@ -6,6 +6,7 @@ pub mod item;
 pub mod now;
 pub mod proposal;
 pub mod set;
+pub mod stars;
 pub mod tri;
 
 use std::sync::Arc;
@@ -48,7 +49,8 @@ pub fn render(web: &Web, d: &Doc, fmt: Format) -> Response {
 pub const RETRY_SECS: u32 = 15;
 
 /// 새 화면의 주소. 이 밖의 없는 주소는 옛 화면에 있을 수 있다.
-const NEW_PATHS: &[&str] = &["/now", "/find", "/items/", "/proposals/", "/bots", "/sets/", "/pair", "/say", "/assets/", "/llms.txt"];
+const NEW_PATHS: &[&str] =
+    &["/now", "/find", "/items/", "/proposals/", "/bots", "/sets/", "/about", "/pair", "/say", "/assets/", "/llms.txt"];
 
 /// 거절 페이지(화면 31)에 이 주소에서 갈 곳을 더한다. `get` 은 화면 읽기라 다시 열어 볼 수 있다.
 fn fail_go(web: &Web, d: &mut Doc, path: &str, query: Option<&str>, get: bool) {
@@ -211,6 +213,22 @@ async fn set_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>
     show(&web, d, req.uri(), fmt)
 }
 
+/// 별자리(`/about`, `/about/<별>`, `/about/<큰 별>/<아래 별>`, 별 밖 판). `?part=map` 은 넓은 화면 별 판의 곁 지도 조각(HTML)이다.
+async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    if path == stars::PATH && one("part") == Some(stars::PART) {
+        let body = parts::side_map(&stars::side_map(&web, &who, one("at")).await).into_string();
+        return Response::builder().header(CONTENT_TYPE, "text/html; charset=utf-8").header(VARY, "Accept").body(Body::from(body)).unwrap();
+    }
+    let Some(t) = stars::target(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
+    let (fmt, _, _) = Format::pick(&path, req.headers());
+    let ask = stars::Ask { cursor: one("cursor"), own: one("own") == Some("1") };
+    let d = stars::load(&web, &who, &t, &ask).await;
+    show(&web, d, req.uri(), fmt)
+}
+
 /// 입력 칸의 한 줄 풀이(htmx 가 칸 아래에 넣는 조각). .json 으로 물으면 풀이를 JSON 으로 준다.
 async fn say_part(req: Request) -> Response {
     let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
@@ -250,6 +268,12 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/bots.json", get(bots_page))
         .route("/bots/{bot}", get(bots_page))
         .route("/sets/{id}", get(set_page))
+        // 별자리. 별 만들기·합치기·고정(POST …)은 동작 표가 단다(처리기는 다음 판)
+        .route("/about", get(stars_page))
+        .route("/about.md", get(stars_page))
+        .route("/about.json", get(stars_page))
+        .route("/about/{star}", get(stars_page))
+        .route("/about/{star}/{sub}", get(stars_page))
         .route("/assets/{*name}", get(crate::assets::serve))
         .fallback(missing)
 }
