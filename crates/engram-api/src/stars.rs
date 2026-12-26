@@ -1,6 +1,7 @@
 //! 별자리 읽기(새 화면 `/about`, 함수 `core.star_*`). 별은 영역이다. 지도(`/stars`), 별 하나의 판(`/star?id=` 또는 `?name=`),
-//! 별 밖의 판(`/star?what=floating|memory`). 쓰기는 나누기(`/stars/split`)와 넘기기(`/stars/skip`)뿐이고 주인만 한다
-//! (`App::owner`, DB 는 `engram.owner` 를 다시 본다). 붙이기·떼기·합치기·이름 바꾸기는 다음 판이다.
+//! 별 밖의 판(`/star?what=floating|memory`). 쓰기는 나누기(`/stars/split`), 넘기기(`/stars/skip`), 고치기(`/stars/fix`: 떼기와
+//! 옮기기), 이름 바꾸기(`/stars/rename`)이고 모두 주인만 한다(`App::owner`, DB 는 `engram.owner` 를 다시 본다).
+//! 쓰기 하나가 묶음 하나라 `/sets/revert` 로 되돌린다. 붙이기·합치기·고정 바꾸기는 다음 판이다.
 
 use std::sync::Arc;
 
@@ -8,8 +9,28 @@ use engram_core::json::{Value, dumps};
 use engram_core::pg::{lit_bool, lit_str};
 
 use crate::App;
-use crate::args::{first, need_date, need_id, need_int, need_limit, need_str};
+use crate::args::{first, need_date, need_id, need_int, need_limit, need_str, opt_int};
 use crate::fail::{D, Q, R, bad};
+
+/// 고치기 한 번에 받는 항목과 별의 끝(DB 도 다시 본다).
+const FIX_ITEMS: usize = 200;
+const FIX_FROM: usize = 20;
+
+/// 번호 목록 칸(`[1, 2]`). 비었거나 `top` 을 넘거나 번호가 아니면 400 이다.
+fn ids(d: &D, k: &str, top: usize) -> R<String> {
+    let Some(Value::List(l)) = d.get(k) else { return Err(bad(format!("{k} 는 번호 목록"))) };
+    if l.is_empty() || l.len() > top {
+        return Err(bad(format!("{k} 는 1~{top}개")));
+    }
+    let mut out = Vec::new();
+    for v in l {
+        match v {
+            Value::Int(n) if !n.starts_with('-') && n != "0" && n.len() <= 18 => out.push(n.clone()),
+            _ => return Err(bad(format!("{k} 는 번호 목록"))),
+        }
+    }
+    Ok(format!("array[{}]::bigint[]", out.join(",")))
+}
 
 /// 노트 한 쪽의 기본과 끝.
 const PAGE: i64 = 50;
@@ -80,5 +101,28 @@ impl App {
         let w = self.owner(&d)?;
         let id = need_int(&d, "id")?;
         self.sj(&format!("select core.star_skip({w}, {id})")).await
+    }
+
+    /// `POST /stars/fix` `{actor, items, from, to?, deep?}`: 항목 items 를 별 from 에서 떼고, to 가 있으면 그 별에 붙인다(옮기기).
+    /// deep 이면 from 의 아래 별에서도 뗀다(별 판). 떼지 못한 항목은 skipped 에 남는다(`core.star_fix`).
+    pub async fn star_fix(self: &Arc<Self>, d: D) -> R {
+        let w = self.owner(&d)?;
+        let items = ids(&d, "items", FIX_ITEMS)?;
+        let from = ids(&d, "from", FIX_FROM)?;
+        let to = opt_int(&d, "to")?.map_or_else(|| "null".to_owned(), |n| n.to_string());
+        let deep = match d.get("deep") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            _ => return Err(bad("deep 은 참·거짓")),
+        };
+        self.sj(&format!("select core.star_fix({w}, {items}, {from}, {to}, {}, null)", lit_bool(deep))).await
+    }
+
+    /// `POST /stars/rename` `{actor, id, name}`: 별 이름을 바꾼다. 옛 이름은 별칭으로 남는다(`core.star_rename`).
+    pub async fn star_rename(self: &Arc<Self>, d: D) -> R {
+        let w = self.owner(&d)?;
+        let id = need_int(&d, "id")?;
+        let name = need_str(&d, "name")?;
+        self.sj(&format!("select core.star_rename({w}, {id}, {})", lit_str(name))).await
     }
 }

@@ -101,6 +101,8 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
         "/sets/note" => route(|a, d| Box::pin(a.set_note(d)), OK),
         "/stars/split" => route(|a, d| Box::pin(a.star_split(d)), OK),
         "/stars/skip" => route(|a, d| Box::pin(a.star_skip(d)), OK),
+        "/stars/fix" => route(|a, d| Box::pin(a.star_fix(d)), OK),
+        "/stars/rename" => route(|a, d| Box::pin(a.star_rename(d)), OK),
         _ => None,
     }
 }
