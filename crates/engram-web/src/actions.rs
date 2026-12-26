@@ -134,6 +134,9 @@ pub const ACTIONS: &[Action] = &[
     act("star_delete", Delete, "/about/{star}", Who::Human, L::SuggestOnly, words::ACT_STAR_DELETE),
     act("star_pin", Post, "/about/{star}/pin", Who::Human, L::None, words::ACT_STAR_PIN),
     act("star_unpin", Delete, "/about/{star}/pin", Who::Human, L::None, words::ACT_STAR_UNPIN),
+    // 별 나누기와 권하기 넘기기. `{star}` 는 별 번호다(이름은 주소 값으로 받지 않는다). 봇은 나누기 제안만 남긴다
+    built(act("star_split", Post, "/about/{star}/split", Who::Human, L::SuggestOnly, words::ACT_STAR_SPLIT)),
+    built(act("star_skip", Post, "/about/{star}/split/skip", Who::Human, L::None, words::ACT_STAR_SKIP)),
     built(act("task_done", Post, "/tasks/{id}/done", Who::Both, L::None, words::ACT_TASK_DONE)),
     built(act("task_drop", Post, "/tasks/{id}/drop", Who::Both, L::None, words::ACT_TASK_DROP)),
     act("delegate", Post, "/delegations", Who::Human, L::None, words::ACT_DELEGATE),
@@ -235,6 +238,8 @@ mod tests {
                 "star_delete",
                 "star_pin",
                 "star_unpin",
+                "star_split",
+                "star_skip",
                 "delegate",
                 "accept",
                 "reject",
@@ -260,6 +265,8 @@ mod tests {
         assert_eq!(find("accept").path_with(&[]), None);
         assert_eq!(find("accept").path_with(&["1", "2"]), None);
         assert_eq!(find("write").path_with(&[]).as_deref(), Some("/items"));
+        assert_eq!(find("star_split").path_with(&["701"]).as_deref(), Some("/about/701/split"));
+        assert_eq!(find("star_skip").path_with(&["701"]).as_deref(), Some("/about/701/split/skip"));
     }
 
     #[test]

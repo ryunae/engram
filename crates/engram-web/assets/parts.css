@@ -425,7 +425,33 @@ main .seat { padding-top: var(--sp-4); }
 .shd .crumbs { display: flex; flex-wrap: wrap; align-items: center; margin: 0 0 calc(var(--sp-2) * -1) -6px; color: var(--sub); }
 .shd .m { margin: 0; font-size: var(--fs-sub); color: var(--sub); display: flex; flex-wrap: wrap; gap: 0 4px; }
 .shd .note { margin: 0; font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; }
-.shd .note.split { color: var(--ink); font-weight: 700; }
+/* 나누기 권하기 카드는 묻는 카드(.ask) 그대로, 별 머리 안에 앉는다. 옮길 노트 제목 몇 개는 작은 글자 목록 */
+.shd .ask { margin: 0; }
+.ttl { margin: 0; padding-left: 1.2em; font-size: var(--fs-btn); color: var(--sub); display: grid; gap: 2px; }
+.ttl li { overflow-wrap: anywhere; }
+/* 별 나누기 양식: 칸은 고치는 양식(.edit)과 같은 .fld .in, 고르기는 공용 .picks */
+.splitf { max-width: var(--page-w); padding: 0 var(--sp-4) var(--sp-4); }
+.splitf h2 { font: 700 var(--fs-h2)/1.35 var(--sans); margin: 0; display: flex; gap: var(--sp-2); align-items: center; }
+.splitf .hint { font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; margin: 0; }
+/* 고르기 목록(공용 부품). 한 줄이 누르는 칸 하나(44 이상): 진짜 네모 칸은 줄을 덮고 투명, 보이는 네모는 .box */
+.picks { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; }
+.picks legend { padding: 0; font-size: var(--fs-sub); font-weight: 700; color: var(--sub); }
+.picks .hint { margin: 2px 0 var(--sp-1); }
+.pk {
+  position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: var(--sp-2); align-items: center;
+  min-height: var(--touch); padding: var(--sp-1) 0; border-bottom: 1px solid var(--line); cursor: pointer;
+}
+.pk input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pk .box {
+  width: 22px; height: 22px; border: 1.5px solid var(--sub); border-radius: var(--r-xs);
+  display: grid; place-items: center; color: var(--bg);
+}
+.pk .box .ic { visibility: hidden; }
+.pk input:checked + .box { background: var(--ink); border-color: var(--ink); }
+.pk input:checked + .box .ic { visibility: visible; }
+.pk input:focus-visible + .box { outline: 2.5px solid var(--ink); outline-offset: 2px; }
+.pk .t { display: block; overflow-wrap: anywhere; }
+.pk .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
 .ihd .chips.links { margin-top: var(--sp-1); }
 /* 별 판의 곁 지도 칸은 넓은 화면에서만 보이고 그때만 읽는다 */
 .mapcol { display: none; }
@@ -452,7 +478,7 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
 }
 
 @media (min-width: 1200px) {
-  .sec, .score, .nowbar, .item, .prop, .set, .fail { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+  .sec, .score, .nowbar, .item, .prop, .set, .fail, .splitf { padding-left: var(--sp-3); padding-right: var(--sp-3); }
   .botc { margin-left: var(--sp-3); margin-right: var(--sp-3); }
   /* 여백이 있는 페이지는 본문 줄과 위 막대를 함께 넓힌다(아래 입력 칸은 어느 화면이나 같은 폭) */
   .wide main { max-width: calc(var(--page-w) + var(--margin-w) + var(--sp-4)); }

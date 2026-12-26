@@ -10,9 +10,16 @@
 //! - 제안 고르기(`POST /proposals/{id}/accept|reject|later`): 사람만. `GET /proposal` 로 종류와 대상을 읽고 API 의
 //!   `/proposals/accept|reject|later` 를 주인 토큰으로 부른다. 받아들이기는 읽은 항목 판(`v`)이 꼭 있고, 「고쳐서」는
 //!   `c.<이름>` 칸 가운데 제안과 다른 것만 `change` 로 보낸다. `back`(그 항목이나 그 제안 화면)이 있으면 거절 때 그리로 돌아간다.
-//! - 제안 남기기(`POST /proposals`): 봇만. `item_id`, `kind`(tags, text, change), `change`(JSON), `why`, `key` 를 API 로 넘긴다.
+//! - 제안 남기기(`POST /proposals`): 봇만. `item_id`, `kind`(tags, text, change, split), `change`(JSON), `why`, `key` 를 API 로 넘긴다.
+//!   나누기 제안(split)은 `item_id` 가 큰 별이고 `change` 가 `{name, ids, types, tags}` 다. 사람이 받아들여야 나눈다.
 //! - 되돌리기(`POST /changes/{항목}-{판}/revert`): 그 판이 마지막이고 상태만 바꾼 변경이면 앞 상태로 `PUT /item`.
 //!   봇은 그 변경을 한 이름표를 `actor` 로 함께 보낸다. 토큰의 이름표와 다르면 API 가 actor_mismatch 로 막는다(봇은 자기 것만).
+//!
+//! - 별 나누기(`POST /about/{별}/split`): 사람만. 양식의 `name`(새 아래 별 이름), `g`(`type:<틀>`, `tag:<태그>`, 여럿),
+//!   `n`(노트 번호, 여럿)을 주인 토큰과 주인 이름표로 API `POST /stars/split` 에 넘긴다. 나눈 것은 한 묶음이라 큰 별 판의 알림에서
+//!   묶음째 되돌린다. 거절되면 친 이름과 고른 것을 그대로 둔 양식으로 돌아간다.
+//! - 나누기 권하기 넘기기(`POST /about/{별}/split/skip`): 사람만. API `POST /stars/skip`. 열린 나누기 제안도 그대로 두기로 닫힌다.
+//! - 나누기 제안 받아들이기는 제안 고르기와 같은 길이다(본 판 `v` 는 없어도 된다). 받아들이면 큰 별 판으로 가서 되돌리기를 띄운다.
 //!
 //! - 연결 열고 닫기(`POST /modules/{이름}`): 사람만. 켜진 바깥 연결(론도)만 된다. 칸 `on`(1, 0)을 주인 토큰과 주인
 //!   이름표로 API `POST <머리>/switch` 에 넘긴다. 화면 양식은 봇 화면으로 돌아간다. 모듈 자체는 설정 파일에서 켠다.
@@ -33,7 +40,7 @@ use crate::api::{ApiFail, bearer};
 use crate::capture::{self, Line};
 use crate::format::Format;
 use crate::guard::Caller;
-use crate::views::now;
+use crate::views::{now, stars};
 use crate::words;
 
 /// 양식 본문 한도. 입력 칸 한 줄과 숨은 칸 몇 개뿐이다.
@@ -521,14 +528,208 @@ fn door_answer(fmt: Format, name: &str, got: Result<(&'static str, Value), Fail>
     }
 }
 
-/// 되돌린 뒤 돌아갈 곳: 봇 화면(`/bots`, `/bots/<이름표>`), 묶음 화면, 지금.
+/// 되돌린 뒤 돌아갈 곳: 봇 화면(`/bots`, `/bots/<이름표>`), 묶음 화면, 지금, 별 판(나눈 것을 되돌릴 때).
 fn set_back(form: &Form) -> Option<&str> {
     let b = form.get("back")?;
     let ok = b == crate::views::bots::PATH
         || b == now::PATH
         || b.strip_prefix(crate::views::set::PREFIX).is_some_and(digits)
-        || crate::views::bots::actor_of(b).is_some_and(|a| crate::views::bots::href_of(&a) == b);
+        || crate::views::bots::actor_of(b).is_some_and(|a| crate::views::bots::href_of(&a) == b)
+        || stars::is_board(b);
     ok.then_some(b)
+}
+
+/// 별 판 주소(나누기·넘기기 뒤에 돌아갈 곳). 이 화면이 만드는 별 판 꼴만 받는다.
+fn board_back(form: &Form) -> Option<&str> {
+    form.get("back").filter(|b| stars::is_board(b))
+}
+
+/// 나누기의 API 거절 가운데 화면이 따로 알리는 것.
+const SPLIT_CODES: &[&str] = &["bad_star_name", "nothing_to_split", "not_top_star", "alias_taken", "too_long"];
+
+fn split_fail(e: ApiFail) -> Fail {
+    match &e {
+        ApiFail::Refused(st, w) if SPLIT_CODES.contains(&w.as_str()) => {
+            (*st, SPLIT_CODES.iter().find(|c| **c == w).copied().unwrap_or("api_refused"))
+        }
+        ApiFail::Refused(400, w) if w.starts_with("invalid_change") => (400, "bad_pick"),
+        ApiFail::Refused(403, w) if w == "not_owner" || w == "actor_mismatch" => (403, "not_owner"),
+        ApiFail::Refused(404, _) => (404, "not_found"),
+        _ => api_fail(e),
+    }
+}
+
+/// 별 판 쓰기의 주인 이름표와 토큰. 주인 이름표가 설정에 없으면 쓰지 않는다(API 도 주인만 받는다).
+fn owner_of(web: &Web, who: &Caller) -> Result<(Value, Option<String>), Fail> {
+    match web.cfg.owner.as_deref() {
+        Some(o) => Ok((Value::str(o), bearer(who, || web.cfg.owner_token()))),
+        None => Err((403, "not_owner")),
+    }
+}
+
+/// 별 이름 칸(앞뒤 빈칸은 뗀다). 비었거나 100자를 넘으면 bad_star_name 이다. 글자 규칙은 API 가 다시 본다.
+fn star_name(v: Option<&str>) -> Result<String, Fail> {
+    let n = v.map(str::trim).unwrap_or("");
+    if n.is_empty() || n.chars().count() > 100 {
+        return Err((400, "bad_star_name"));
+    }
+    Ok(n.to_owned())
+}
+
+/// 나누기 양식의 고른 것을 API 의 `pick` 으로. `g` 는 `type:<틀>`·`tag:<태그>`, `n` 은 노트 번호다. 겹치는 것은 하나로.
+fn split_pick(form: &Form) -> Result<Value, Fail> {
+    let (mut ids, mut types, mut tags): (Vec<String>, Vec<String>, Vec<String>) = (Vec::new(), Vec::new(), Vec::new());
+    let add = |l: &mut Vec<String>, v: &str| {
+        if !l.iter().any(|x| x == v) {
+            l.push(v.to_owned());
+        }
+    };
+    for (k, v) in &form.0 {
+        match (k.as_str(), v.split_once(':')) {
+            ("n", _) if digits(v) => add(&mut ids, v),
+            ("g", Some(("type", t))) if !t.trim().is_empty() && t.chars().count() <= 100 => add(&mut types, t),
+            ("g", Some(("tag", t))) if !t.trim().is_empty() && t.chars().count() <= 100 => add(&mut tags, t),
+            ("n" | "g", _) => return Err((400, "bad_pick")),
+            _ => {}
+        }
+    }
+    if ids.len() > 2000 || types.len() > 20 || tags.len() > 20 {
+        return Err((400, "bad_pick"));
+    }
+    if ids.is_empty() && types.is_empty() && tags.is_empty() {
+        return Err((400, "nothing_picked"));
+    }
+    let mut out: Vec<(&str, Value)> = Vec::new();
+    if !ids.is_empty() {
+        out.push(("ids", Value::List(ids.iter().map(|i| num(i)).collect())));
+    }
+    if !types.is_empty() {
+        out.push(("types", Value::List(types.iter().map(Value::str).collect())));
+    }
+    if !tags.is_empty() {
+        out.push(("tags", Value::List(tags.iter().map(Value::str).collect())));
+    }
+    Ok(dict(out))
+}
+
+/// 별 나누기(사람만). 답은 API 의 `{set, moved, made, star, parent}` 그대로다.
+async fn star_split(web: &Web, who: &Caller, star: &str, form: &Form) -> Result<Value, Fail> {
+    if !digits(star) {
+        return Err((404, "not_found"));
+    }
+    let name = star_name(form.get("name"))?;
+    let pick = split_pick(form)?;
+    let (actor, b) = owner_of(web, who)?;
+    let body = dict(vec![("actor", actor), ("id", num(star)), ("name", Value::Str(name)), ("pick", pick)]);
+    web.api.send(b, "POST", "/stars/split", &body).await.map_err(split_fail)
+}
+
+/// 나누기 권하기 넘기기(사람만). 답은 API 의 `{star, skip, again, closed, split}` 그대로다.
+async fn star_skip(web: &Web, who: &Caller, star: &str) -> Result<Value, Fail> {
+    if !digits(star) {
+        return Err((404, "not_found"));
+    }
+    let (actor, b) = owner_of(web, who)?;
+    web.api.send(b, "POST", "/stars/skip", &dict(vec![("actor", actor), ("id", num(star))])).await.map_err(split_fail)
+}
+
+/// 나눈 뒤 갈 곳: 큰 별 판에 알림(묶음, 새 아래 별, 옮긴 수). 알림의 되돌리기 단추가 그 묶음을 되돌린다.
+fn split_goto(out: &Value) -> Option<String> {
+    let big = get(out, "parent").and_then(|p| text(p, "name"))?;
+    let set = get(out, "set").and_then(|x| int(x, "id"))?;
+    let sub = get(out, "star").and_then(|x| int(x, "id")).unwrap_or_default();
+    let moved = int(out, "moved").unwrap_or_default();
+    Some(format!("{}?did=split&set={set}&sub={sub}&moved={moved}", stars::href(big, None)))
+}
+
+/// 나누기의 답. 화면은 큰 별 판으로, .json·.md 는 결과와 되돌리는 길을 바로 준다.
+fn split_answer(fmt: Format, out: &Value) -> Response {
+    let set = get(out, "set").and_then(|x| int(x, "id")).unwrap_or_default();
+    let sub = get(out, "star").and_then(|x| text(x, "name")).unwrap_or("");
+    let moved = int(out, "moved").unwrap_or_default();
+    let said = words::split_done(sub, moved.parse().unwrap_or(0));
+    let undo = find("revert_set").path_with(&[&set]);
+    match fmt {
+        Format::Html => see(split_goto(out).unwrap_or_else(|| stars::PATH.to_owned())),
+        Format::Json => reply(
+            200,
+            fmt,
+            json_body(&Value::dict([
+                ("ok", Value::Bool(true)),
+                ("did", Value::str("split")),
+                ("text", Value::str(&said)),
+                ("set", get(out, "set").cloned().unwrap_or(Value::Null)),
+                ("moved", get(out, "moved").cloned().unwrap_or(Value::Null)),
+                ("made", get(out, "made").cloned().unwrap_or(Value::Null)),
+                ("star", get(out, "star").cloned().unwrap_or(Value::Null)),
+                ("parent", get(out, "parent").cloned().unwrap_or(Value::Null)),
+                (
+                    "undo",
+                    undo.as_ref().map_or(Value::Null, |p| {
+                        Value::dict([("name", Value::str("revert_set")), ("method", Value::str("POST")), ("path", Value::str(p))])
+                    }),
+                ),
+            ])),
+        ),
+        _ => {
+            let mut md = format!(
+                "# {said}
+
+- {} #{set} | {}
+",
+                words::SET_TITLE,
+                words::split_count(moved.parse().unwrap_or(0))
+            );
+            if let Some(p) = undo {
+                md.push_str(&format!(
+                    "- {}: `POST {p}`
+",
+                    words::ACT_REVERT_SET
+                ));
+            }
+            reply(200, fmt, md)
+        }
+    }
+}
+
+/// 나누기가 거절되면 친 이름과 고른 것을 그대로 둔 양식으로 돌아간다(돌아갈 별 판을 모르면 별자리).
+fn split_again(form: &Form, code: &str) -> String {
+    let Some(back) = board_back(form) else { return format!("{}?say={code}", stars::PATH) };
+    let mut to = format!("{back}?split=1&say={code}");
+    if let Some(n) = form.get("name").filter(|n| !n.trim().is_empty()) {
+        to.push_str(&format!("&name={}", quote_plus(n)));
+    }
+    for (k, v) in form.0.iter().filter(|(k, _)| k == "g" || k == "n").take(200) {
+        to.push_str(&format!("&{k}={}", quote_plus(v)));
+    }
+    to
+}
+
+/// 넘기기의 답. 화면은 그 별 판으로 돌아가 알림을 띄운다.
+fn skip_answer(fmt: Format, form: &Form, out: &Value) -> Response {
+    let said = words::did("split_skip", "");
+    match fmt {
+        Format::Html => see(format!("{}?did=split_skip", board_back(form).unwrap_or(stars::PATH))),
+        Format::Json => reply(
+            200,
+            fmt,
+            json_body(&Value::dict([
+                ("ok", Value::Bool(true)),
+                ("did", Value::str("split_skip")),
+                ("text", Value::str(&said)),
+                ("again", get(out, "again").cloned().unwrap_or(Value::Null)),
+                ("closed", get(out, "closed").cloned().unwrap_or(Value::Null)),
+            ])),
+        ),
+        _ => reply(
+            200,
+            fmt,
+            format!(
+                "# {said}
+"
+            ),
+        ),
+    }
 }
 
 /// 묶음 되돌리기의 답. 화면은 돌아갈 곳으로, 다 못 돌렸으면 묶음 화면에서 둔 것을 보인다.
@@ -802,15 +1003,30 @@ async fn edit_again(web: &Web, who: &Caller, id: &str, form: &Form, status: u16,
     crate::views::render(web, &d, Format::Html)
 }
 
-/// 거절 뒤와 받아들인 뒤 돌아갈 곳: 그 항목 화면이나 그 제안 화면만 받는다.
+/// 거절 뒤와 받아들인 뒤 돌아갈 곳: 그 항목 화면, 그 제안 화면, 별 판(나누기 제안)만 받는다.
 fn back_of(form: &Form) -> Option<&str> {
     let b = form.get("back")?;
-    [crate::views::item::PREFIX, crate::views::proposal::PREFIX].iter().any(|p| b.strip_prefix(p).is_some_and(digits)).then_some(b)
+    let ok = [crate::views::item::PREFIX, crate::views::proposal::PREFIX].iter().any(|p| b.strip_prefix(p).is_some_and(digits))
+        || stars::is_board(b);
+    ok.then_some(b)
 }
 
 /// 고르기의 API 거절 가운데 화면이 따로 알리는 것.
-const DECIDE_CODES: &[&str] =
-    &["proposal_closed", "proposal_stale", "text_moved", "text_not_found", "text_ambiguous", "item_closed", "too_many_proposals"];
+const DECIDE_CODES: &[&str] = &[
+    "proposal_closed",
+    "proposal_stale",
+    "text_moved",
+    "text_not_found",
+    "text_ambiguous",
+    "item_closed",
+    "too_many_proposals",
+    "bad_star_name",
+    "nothing_to_split",
+    "not_top_star",
+    "alias_taken",
+    "split_not_due",
+    "split_open",
+];
 
 fn decide_fail(e: ApiFail) -> Fail {
     match &e {
@@ -900,6 +1116,14 @@ fn fix_change(web: &Web, p: &Value, form: &Form) -> Result<Option<Value>, Fail> 
                 out.push(("remove", Value::List(r.iter().map(Value::str).collect())));
             }
         }
+        "split" => {
+            if let Some(n) = form.get("c.name") {
+                let n = star_name(Some(n))?;
+                if Some(n.as_str()) != text(change, "name") {
+                    out.push(("name", Value::Str(n)));
+                }
+            }
+        }
         "text" => {
             if let Some(r) = form.get("c.replace") {
                 let r = r.replace("\r\n", "\n");
@@ -977,7 +1201,14 @@ async fn decide(web: &Web, who: &Caller, id: &str, what: &'static str, form: &Fo
         body.push(("actor", a));
     }
     let v = form.get("v").filter(|v| digits(v));
+    let split = text(&p, "kind") == Some("split");
     match what {
+        // 나누기 제안은 별의 판을 보지 않는다(그사이 늘어난 노트는 고른 묶음에 맞으면 함께 간다)
+        "accept" if split => {
+            if let Some(c) = fix_change(web, &p, form)? {
+                body.push(("change", c));
+            }
+        }
         "accept" => {
             // 사람이 본 판이 없으면 받아들이지 않는다(그사이 바뀐 것을 덮지 않게)
             body.push(("version", num(v.ok_or((400, "bad_form"))?)));
@@ -1000,8 +1231,12 @@ async fn decide(web: &Web, who: &Caller, id: &str, what: &'static str, form: &Fo
         _ => "later",
     };
     let saved = get(&out, "item").unwrap_or(&it);
-    // 항목 여백에서 골랐으면 그 항목 화면으로 돌아간다. 제안 화면에서 골랐으면 지금 선(다음 제안)으로 간다
-    let goto = back_of(form).filter(|b| b.starts_with(crate::views::item::PREFIX)).map(|b| format!("{b}?did={did}"));
+    // 항목 여백·별 판에서 골랐으면 그리로 돌아간다. 제안 화면에서 골랐으면 지금 선(다음 제안)으로 간다.
+    // 나누기를 받아들였으면 어디서 골랐든 큰 별 판으로 가서 되돌리기를 띄운다
+    let goto = match get(&out, "split").and_then(split_goto) {
+        Some(to) if split && what == "accept" => Some(to),
+        _ => back_of(form).filter(|b| b.starts_with(crate::views::item::PREFIX) || stars::is_board(b)).map(|b| format!("{b}?did={did}")),
+    };
     Ok(Done {
         did,
         item: item_id,
@@ -1018,7 +1253,7 @@ async fn decide(web: &Web, who: &Caller, id: &str, what: &'static str, form: &Fo
 /// 봇이 항목 하나에 제안을 남긴다. 기억 제안은 적기(`기억 …`)가 만든다.
 async fn propose(web: &Web, who: &Caller, form: &Form) -> Result<Done, Fail> {
     let item = form.get("item_id").filter(|v| digits(v)).ok_or((400, "bad_form"))?;
-    let kind = form.get("kind").filter(|k| ["tags", "text", "change"].contains(k)).ok_or((400, "bad_form"))?;
+    let kind = form.get("kind").filter(|k| ["tags", "text", "change", "split"].contains(k)).ok_or((400, "bad_form"))?;
     let change = match form.get("change").map(json::loads) {
         Some(Ok(v @ Value::Dict(_))) => v,
         _ => return Err((400, "bad_form")),
@@ -1197,6 +1432,16 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         },
         "propose" => propose(web, who, &form).await,
         "module" => return door_answer(fmt, first, door_set(web, who, first, &form).await),
+        "star_split" => match star_split(web, who, first, &form).await {
+            Ok(out) => return split_answer(fmt, &out),
+            Err((_, code)) if fmt == Format::Html => return see(split_again(&form, code)),
+            Err(e) => Err(e),
+        },
+        "star_skip" => match star_skip(web, who, first).await {
+            Ok(out) => return skip_answer(fmt, &form, &out),
+            Err((_, code)) if fmt == Format::Html => return see(format!("{}?say={code}", board_back(&form).unwrap_or(stars::PATH))),
+            Err(e) => Err(e),
+        },
         "revert_set" => match revert_set(web, who, first).await {
             Ok(out) => return set_answer(fmt, first, &out, &form),
             Err((_, code)) if fmt == Format::Html => {

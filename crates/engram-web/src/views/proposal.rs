@@ -4,6 +4,7 @@
 //! - 묻는 것, 누가 언제, 까닭, 바뀔 값(종류마다: 기억 글, 태그 칩, 본문 앞뒤와 지울 글·넣을 글, 칸 표), 대상 항목.
 //! - 고르기는 사람만: 받아들이기(읽은 항목 판 `v`), 고쳐서(`?edit=1` 양식, 같은 받아들이기 길에 `c.<이름>` 칸), 나중에, 그대로 두기.
 //! - 끝난 제안과 대상이 그사이 끝난 제안은 한 줄 상태만 보이고 고를 수 없다. 봇은 같은 화면을 보기만 한다.
+//! - 나누기 제안(split)은 대상이 큰 별이고 바뀔 값이 새 아래 별 이름, 옮길 노트 수와 새것 제목이다. 「고쳐서」는 이름만 고친다.
 
 use engram_core::json::{Value, dumps};
 use jiff::Timestamp;
@@ -134,6 +135,7 @@ pub fn line(kind: &str, change: &Value, item_title: &str) -> String {
             parts.join(" ")
         }
         "text" => words::text_change(s(change, "replace").unwrap_or("")),
+        "split" => words::split_line(s(change, "name").unwrap_or("")),
         "change" => {
             let Value::Dict(m) = change else { return item_title.to_owned() };
             let mut parts = Vec::new();
@@ -198,6 +200,7 @@ fn fix_fields(kind: &str, change: &Value, it: &Value, draft: &[(String, String)]
             "c.body" => MEMORY_BODY_MAX,
             "c.replace" => REPLACE_MAX,
             "c.title" => item::TITLE_MAX,
+            "c.name" => 100,
             "c.day" => 20,
             "c.starts_at" => 5,
             _ => item::FIELD_MAX,
@@ -218,6 +221,13 @@ fn fix_fields(kind: &str, change: &Value, it: &Value, draft: &[(String, String)]
             f("c.remove".into(), words::PROPOSAL_REMOVE_LABEL, strs(change, "remove").join(" "), false, None),
         ],
         "text" => vec![f("c.replace".into(), words::PROPOSAL_REPLACE_LABEL, s(change, "replace").unwrap_or("").to_owned(), true, None)],
+        "split" => vec![f(
+            "c.name".into(),
+            words::SPLIT_NAME_LABEL,
+            s(change, "name").unwrap_or("").to_owned(),
+            false,
+            Some(words::SPLIT_NAME_HINT),
+        )],
         _ => {
             let Value::Dict(m) = change else { return Vec::new() };
             let mut out = Vec::new();
@@ -260,12 +270,15 @@ pub fn view(web: &Web, you: &You, p: &Value, edit: bool, draft: Option<&[(String
     let version = int(it, "version").unwrap_or_default();
     let status = s(p, "status").unwrap_or("").to_owned();
     let live = truthy(p, "live");
+    let split = kind == "split";
+    let title = s(it, "title").unwrap_or("").to_owned();
     let target = Target {
         id: item_id.clone(),
-        title: s(it, "title").unwrap_or("").to_owned(),
-        kind: item::kind_of(it),
+        kind: if split { Kind::Star } else { item::kind_of(it) },
         version: version.clone(),
-        href: format!("{}{item_id}", item::PREFIX),
+        // 나누기 제안의 대상은 큰 별이라 별 판으로 간다
+        href: if split { crate::views::stars::href(&title, None) } else { format!("{}{item_id}", item::PREFIX) },
+        title,
     };
     let ch = match kind.as_str() {
         "memory" => Change::Memory { title: target.title.clone(), body: s(it, "body").unwrap_or("").to_owned() },
@@ -276,6 +289,14 @@ pub fn view(web: &Web, you: &You, p: &Value, edit: bool, draft: Option<&[(String
             replace: s(&change, "replace").unwrap_or("").to_owned(),
             after: s(it, "after").unwrap_or("").to_owned(),
         },
+        "split" => {
+            let sp = get(it, "split").unwrap_or(&empty);
+            Change::Split {
+                name: s(&change, "name").unwrap_or("").to_owned(),
+                count: int(sp, "count").and_then(|n| n.parse().ok()).unwrap_or(0),
+                titles: strs(sp, "titles"),
+            }
+        }
         _ => Change::Fields(change_fields(&change, it)),
     };
     // 본문 바꾸기는 찾는 글이 지금 본문에 꼭 한 번 있어야 받아들일 수 있다
@@ -319,6 +340,10 @@ pub fn view(web: &Web, you: &You, p: &Value, edit: bool, draft: Option<&[(String
 pub const SAY_CODES: &[&str] = &[
     "proposal_closed",
     "proposal_stale",
+    "bad_star_name",
+    "nothing_to_split",
+    "not_top_star",
+    "alias_taken",
     "text_moved",
     "version_conflict",
     "bad_change",

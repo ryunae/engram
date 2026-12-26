@@ -224,7 +224,20 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
     }
     let Some(t) = stars::target(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
     let (fmt, _, _) = Format::pick(&path, req.headers());
-    let ask = stars::Ask { cursor: one("cursor"), own: one("own") == Some("1") };
+    let all = |k: &str| query.get(k).map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default();
+    let ask = stars::Ask {
+        cursor: one("cursor"),
+        own: one("own") == Some("1"),
+        split: one("split") == Some("1"),
+        name: one("name"),
+        groups: all("g"),
+        notes: all("n"),
+        did: one("did"),
+        say: one("say"),
+        set: one("set"),
+        sub: one("sub"),
+        moved: one("moved"),
+    };
     let d = stars::load(&web, &who, &t, &ask).await;
     show(&web, d, req.uri(), fmt)
 }

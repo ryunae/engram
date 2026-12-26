@@ -218,7 +218,7 @@ pub fn stars() -> Value {
     let star = |id: i64, name: &str, parent: Option<i64>, notes: i64, tasks: i64, events: i64, today: i64| {
         json!({"id": id, "name": name, "status": "진행중", "stage": "진행중", "parent_id": parent, "notes": notes, "notes_own": notes,
                "tasks": tasks, "events": events, "logs": 0, "today": today, "memories": 0, "total": notes + tasks + events,
-               "last_at": "2026-12-27T21:00:00+09:00"})
+               "last_at": "2026-12-27T21:00:00+09:00", "split_due": id == STAR_BIG})
     };
     json!({"today": "2026-12-28", "split_at": 100, "memories": 2, "pins": [704],
            "floating": {"notes": 5, "tasks": 2, "events": 1},
@@ -238,7 +238,13 @@ pub fn stars() -> Value {
 }
 
 /// 가짜 별 판(`/star`). 「요리 연습」(큰 별, 쪽 둘), 「식단 기록」(아래 별), 떠 있는 것, 기억. 그 밖의 이름은 없다.
-fn star_reply(path: &str) -> Reply {
+/// 가짜 나누기 거리(`star_suggest`): 틀 「식단」 40개, 태그 「연습」 12개. 첫 묶음이 아래 별에 없는 노트(111)의 다섯에 하나를 넘는다.
+fn star_groups() -> Value {
+    json!([{"by": "type", "value": "식단", "count": 40, "name": "식단", "titles": ["점심 식단", "아침 식단", "저녁 식단"]},
+           {"by": "tag", "value": "연습", "count": 12, "name": "연습", "titles": ["칼질 연습"]}])
+}
+
+fn star_reply(st: &Store, path: &str) -> Reply {
     let q = engram_core::url::parse_qs(path.split_once('?').map_or("", |(_, q)| q));
     let one = |k: &str| q.get(k).and_then(|v| v.first()).cloned();
     let note = |id: i64, title: &str, at: &str, sub: Option<&str>, by: Option<(&str, Option<i64>)>| {
@@ -287,6 +293,22 @@ fn star_reply(path: &str) -> Reply {
     }
     let name = one("name").unwrap_or_default();
     let star = |id: i64, name: &str| json!({"id": id, "name": name, "status": "진행중", "stage": "진행중", "live": true});
+    // 큰 별의 아래 별(나눠 생긴 별도)과 나누기 형편(권하기, 넘겼는지, 열린 나누기 제안)
+    let mut big_children = vec![
+        json!({"id": STAR_SUB, "name": "식단 기록", "live": true, "notes": 110, "total": 110}),
+        json!({"id": 712, "name": "빵 굽기", "live": true, "notes": 9, "total": 10}),
+    ];
+    big_children.extend(st.made.iter().map(|(_, id, n, moved)| json!({"id": id, "name": n, "live": true, "notes": moved, "total": moved})));
+    let open = st.proposals.values().find(|p| p["kind"] == "split" && p["item_id"] == STAR_BIG && p["status"] == "open");
+    let proposal = open.map(|p| {
+        let mut h = Store::head(p);
+        h["count"] = json!(40);
+        h["later"] = json!(p["later"] == true);
+        h
+    });
+    let big_split = json!({"top": true, "own": 111, "at": 100, "skip": if st.skipped { json!(111) } else { Value::Null },
+                           "due": !st.skipped && st.made.is_empty(), "groups": star_groups(), "best": star_groups()[0],
+                           "proposal": proposal});
     let v = match name.as_str() {
         "요리 연습" if one("cursor").is_some() => json!({
             "today": "2026-12-28", "split_at": 100, "star": star(STAR_BIG, "요리 연습"), "parent": null, "children": [],
@@ -295,8 +317,8 @@ fn star_reply(path: &str) -> Reply {
             "notes": [note(803, "지난달 장보기 메모", "2025-11-02T09:00:00+09:00", None, None)], "next": null}),
         "요리 연습" => json!({
             "today": "2026-12-28", "split_at": 100, "star": star(STAR_BIG, "요리 연습"), "parent": null,
-            "children": [{"id": STAR_SUB, "name": "식단 기록", "live": true, "notes": 110, "total": 110},
-                         {"id": 712, "name": "빵 굽기", "live": true, "notes": 9, "total": 10}],
+            "children": big_children,
+            "split": big_split,
             "counts": {"notes": 230, "notes_own": 111, "tasks": 2, "events": 1, "logs": 0, "today": 1},
             "tasks": [{"id": 821, "title": "양념 사 두기", "status": "todo", "day": "2026-12-27", "tags": [], "created_by": "user", "sub": null},
                       {"id": 822, "title": "반죽 비율 적기", "status": "blocked", "day": null, "tags": [], "created_by": "user", "sub": "빵 굽기"}],
@@ -313,6 +335,7 @@ fn star_reply(path: &str) -> Reply {
         "식단 기록" => json!({
             "today": "2026-12-28", "split_at": 100, "star": star(STAR_SUB, "식단 기록"),
             "parent": {"id": STAR_BIG, "name": "요리 연습", "live": true}, "children": [],
+            "split": {"top": false, "own": 110, "at": 100, "skip": null, "due": false},
             "counts": {"notes": 110, "notes_own": 110, "tasks": 0, "events": 0, "logs": 0, "today": 0},
             "tasks": [], "events": [], "logs": [], "sets": [],
             "notes": [note(NOTE_ID, "아침 생각", "2026-12-27T21:30:00+09:00", None, Some(("helper", Some(32))))], "next": null}),
@@ -322,6 +345,93 @@ fn star_reply(path: &str) -> Reply {
 }
 
 /// 묶음 머리(`/sets` 의 줄).
+impl Store {
+    /// 별 나누기(`POST /stars/split`, 나누기 제안 받아들이기). 맨 위 별 「요리 연습」만 나눈다. 아래 별에 없는 노트는 801 하나와
+    /// 틀 「식단」 40개, 태그 「연습」 12개다. 같은 이름의 아래 별이 있으면 그 별에 붙인다. 묶음 하나(주인)를 남긴다.
+    fn split(&mut self, star: i64, name: &str, pick: &Value) -> Result<Value, Reply> {
+        let refuse = |status: u16, e: &str| Err(Reply::json(status, &json!({"error": e})));
+        if star == STAR_SUB || star == 712 {
+            return refuse(409, "not_top_star");
+        }
+        if star != STAR_BIG {
+            return refuse(404, "not_found");
+        }
+        let n = name.trim();
+        let keyboard = n.chars().all(|c| (c.is_ascii() && !c.is_ascii_control()) || ('가'..='힣').contains(&c));
+        if n.is_empty() || n.chars().count() > 100 || n.contains('/') || n.starts_with('_') || !keyboard {
+            return refuse(400, "bad_star_name");
+        }
+        let Some(p) = pick.as_object().filter(|p| !p.is_empty() && p.keys().all(|k| ["ids", "types", "tags"].contains(&k.as_str()))) else {
+            return refuse(400, "invalid_change");
+        };
+        let list = |k: &str| p.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+        if list("ids").iter().any(|i| !i.is_i64()) {
+            return refuse(400, "invalid_change");
+        }
+        let moved = list("ids").iter().filter(|i| **i == 801).count() as i64
+            + if list("types").contains(&json!("식단")) { 40 } else { 0 }
+            + if list("tags").contains(&json!("연습")) { 12 } else { 0 };
+        if moved == 0 {
+            return refuse(409, "nothing_to_split");
+        }
+        if n == "여행 계획" {
+            return refuse(409, "alias_taken");
+        }
+        let set = 90 + self.sets.keys().filter(|k| **k >= 90).count() as i64;
+        let (sub, made) = match n {
+            "식단 기록" => (STAR_SUB, false),
+            "빵 굽기" => (712, false),
+            _ => (721 + self.made.len() as i64, true),
+        };
+        if made {
+            self.made.push((set, sub, n.to_owned(), moved));
+        }
+        let why = format!("'요리 연습' 나누기: '{n}' 노트 {moved}개");
+        self.sets.insert(
+            set,
+            json!({"id": set, "actor": "user", "why": why, "source": "별 나누기", "started_at": NOW, "last_at": NOW, "changes": moved,
+                   "reverted_at": null, "reverted_by": null, "kept": [], "live": false, "can_revert": true, "revert_until": null,
+                   "items_list": [], "links_list": [], "made": i64::from(made), "titles": []}),
+        );
+        Ok(json!({"set": set_head(&self.sets[&set]), "moved": moved, "made": made, "star": {"id": sub, "name": n},
+                  "parent": {"id": STAR_BIG, "name": "요리 연습"}}))
+    }
+}
+
+/// 별 쓰기(`POST /stars/split`, `POST /stars/skip`). API 처럼 주인 토큰과 주인 이름표만 받는다.
+fn stars_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body: &Value) -> Reply {
+    if token_actor(auth) != Some("user") || body["actor"] != "user" {
+        return Reply::json(403, &json!({"error": "not_owner"}));
+    }
+    let star = body["id"].as_i64().unwrap_or(0);
+    match (method, path) {
+        ("POST", "/stars/split") => match st.split(star, body["name"].as_str().unwrap_or(""), &body["pick"]) {
+            Ok(v) => Reply::json(200, &v),
+            Err(r) => r,
+        },
+        ("POST", "/stars/skip") => {
+            if star == STAR_SUB {
+                return Reply::json(409, &json!({"error": "not_top_star"}));
+            }
+            if star != STAR_BIG {
+                return Reply::json(404, &json!({"error": "not_found"}));
+            }
+            st.skipped = true;
+            let mut closed = 0;
+            for p in st.proposals.values_mut().filter(|p| p["kind"] == "split" && p["status"] == "open") {
+                p["status"] = json!("rejected");
+                closed += 1;
+            }
+            Reply::json(
+                200,
+                &json!({"star": star, "skip": 111, "again": 212, "closed": closed,
+                                     "split": {"top": true, "own": 111, "at": 100, "skip": 111, "due": false}}),
+            )
+        }
+        _ => Reply::json(404, &json!({"error": "no_route"})),
+    }
+}
+
 fn set_head(x: &Value) -> Value {
     let mut h = x.clone();
     let o = h.as_object_mut().unwrap();
@@ -387,6 +497,7 @@ fn set_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body:
             } else {
                 json!([])
             };
+            st.made.retain(|m| m.0 != id);
             let s = st.sets.get_mut(&id).unwrap();
             s["reverted_at"] = json!("2026-12-28T13:20:00+09:00");
             s["reverted_by"] = json!(me);
@@ -437,6 +548,10 @@ struct Store {
     sets: std::collections::BTreeMap<i64, Value>,
     /// 론도 연결 스위치(마지막으로 바꾼 때). 처음엔 닫힘이다.
     door: (bool, Option<String>),
+    /// 별 나누기로 「요리 연습」 아래에 생긴 별: (묶음, 별 번호, 이름, 옮긴 수). 묶음을 되돌리면 빠진다.
+    pub made: Vec<(i64, i64, String, i64)>,
+    /// 「요리 연습」 나누기 권하기를 넘겼다.
+    skipped: bool,
     next_id: i64,
 }
 
@@ -467,8 +582,18 @@ impl Store {
             proposals: proposals().into_iter().map(|p| (p["id"].as_i64().unwrap(), p)).collect(),
             sets: sets().into_iter().map(|x| (x["id"].as_i64().unwrap(), x)).collect(),
             door: (false, None),
+            made: Vec::new(),
+            skipped: false,
             next_id: 900,
         };
+        // 별(영역). 나누기 제안의 대상이다
+        for (id, title) in [(STAR_BIG, "요리 연습"), (STAR_SUB, "식단 기록")] {
+            st.others.insert(
+                id,
+                json!({"id": id, "kind": "project", "subkind": "area", "type": "영역", "title": title, "status": "진행중", "version": 3,
+                       "body": "", "body_parts": 1, "props": {}, "created_by": "user"}),
+            );
+        }
         st.others.insert(
             MEMORY_ID,
             json!({"id": MEMORY_ID, "kind": "note", "type": "기억", "title": "주간 회의는 화요일 오전", "status": "active", "version": 1,
@@ -617,6 +742,13 @@ fn proposal_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, 
             if p["kind"] == "memory" {
                 o.insert("body".into(), json!(text.chars().take(4000).collect::<String>()));
             }
+            if p["kind"] == "split" {
+                o.insert(
+                    "split".into(),
+                    json!({"top": true, "own": 111, "at": 100, "skip": null, "due": true, "count": 40,
+                                                "titles": ["점심 식단", "아침 식단"]}),
+                );
+            }
             if p["kind"] == "text" {
                 let find = p["change"]["find"].as_str().unwrap_or("");
                 o.insert("found".into(), json!(hits(&text, find)));
@@ -642,8 +774,16 @@ fn proposal_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, 
                 return Reply::json(404, &json!({"error": "not_found"}));
             }
             let kind = body["kind"].as_str().unwrap_or("");
-            if !["tags", "text", "change"].contains(&kind) || !body["change"].is_object() {
+            if !["tags", "text", "change", "split"].contains(&kind) || !body["change"].is_object() {
                 return Reply::json(400, &json!({"error": "invalid_change"}));
+            }
+            if kind == "split" {
+                if item != STAR_BIG {
+                    return Reply::json(409, &json!({"error": "not_top_star"}));
+                }
+                if st.proposals.values().any(|p| p["kind"] == "split" && p["item_id"] == STAR_BIG && p["status"] == "open") {
+                    return Reply::json(409, &json!({"error": "split_open"}));
+                }
             }
             if kind == "text" {
                 match hits(it["body"].as_str().unwrap_or(""), body["change"]["find"].as_str().unwrap_or("")) {
@@ -680,6 +820,28 @@ fn proposal_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, 
             match route {
                 "/proposals/later" => {
                     st.proposals.get_mut(&id).unwrap()["later"] = json!(true);
+                    return Reply::json(200, &out);
+                }
+                "/proposals/reject" if p["kind"] == "split" => {
+                    st.skipped = true;
+                    let q = st.proposals.get_mut(&id).unwrap();
+                    q["status"] = json!("rejected");
+                    out["status"] = json!("rejected");
+                    return Reply::json(200, &out);
+                }
+                "/proposals/accept" if p["kind"] == "split" => {
+                    let mut change = p["change"].as_object().cloned().unwrap_or_default();
+                    change.extend(body["change"].as_object().cloned().unwrap_or_default());
+                    let name = change.remove("name").and_then(|n| n.as_str().map(str::to_owned)).unwrap_or_default();
+                    let done = match st.split(item_id, &name, &Value::Object(change)) {
+                        Ok(v) => v,
+                        Err(r) => return r,
+                    };
+                    let q = st.proposals.get_mut(&id).unwrap();
+                    q["status"] = json!("accepted");
+                    q["applied"] = json!({"name": name, "moved": done["moved"], "set_id": done["set"]["id"]});
+                    out["status"] = json!("accepted");
+                    out["split"] = done;
                     return Reply::json(200, &out);
                 }
                 "/proposals/reject" => {
@@ -824,6 +986,9 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
     }
     if path.starts_with("/rondo") {
         return door_reply(st, method, path, auth, body);
+    }
+    if path.starts_with("/stars/") {
+        return stars_reply(st, method, path, auth, body);
     }
     match (method, path.split('?').next().unwrap_or("")) {
         ("GET", "/item") => match st.item(query_id(path)) {
@@ -1048,7 +1213,7 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
             "/todos" => todos(),
             "/activity" => activity(),
             "/stars" => stars(),
-            "/star" => return Some(star_reply(&r.path)),
+            "/star" => return Some(star_reply(&store.lock().unwrap(), &r.path)),
             _ => return Some(Reply::json(404, &json!({"error": "no_route"}))),
         };
         Some(Reply::json(200, &v))

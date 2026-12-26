@@ -2,11 +2,14 @@
 //!
 //! - `/about`: 지도(가운데 나, 둘레에 큰 별 8개까지)와 큰 별 목록. 큰 별은 고정(설정 star_pins) 먼저, 그다음 수가 많은 차례다.
 //!   남은 맨 위 별은 작은 별이다.
-//! - `/about/<별>`, `/about/<큰 별>/<아래 별>`: 별 판. 할 일, 일정, 노트(50개씩, 다음 쪽은 `?cursor=`), 작업일지, 봇이 붙인 묶음.
+//! - `/about/<별>`, `/about/<큰 별>/<아래 별>`: 별 판. 할 일, 일정, 노트(50개씩, 다음 쪽은 `?cursor=`), 작업일지, 붙인 묶음(봇, 나누기).
 //!   큰 별은 아래 별 것까지 싣고 줄마다 어느 아래 별 것인지 적는다. `?own=1` 은 아래 별 밖의 노트만이다.
 //! - `/about/_small`, `/about/_floating`, `/about/_memory`: 지도 밖의 별, 어느 별에도 없는 것, 기억.
 //! - 넓은 화면(1200 이상)에서 별 판은 왼쪽에 지도를 둔다. 지도는 `/about?part=map` 조각을 그 칸이 보일 때만 읽는다(그 폭 밖에서는 읽지 않는다).
-//! - 이번 판은 읽기만이다. 붙이기·떼기·나누기·고정 바꾸기는 동작 표에 있고 처리기는 다음 판이다. 묶음 되돌리기는 묶음 화면에서 한다
+//! - 나누기(사람만, 맨 위 별): 별 머리의 「나누기」가 `?split=1` 양식(새 아래 별 이름, 묶음과 노트 고르기)을 연다. 아래 별에 없는
+//!   노트가 기준(설정 star_split_at, 기본 100)을 넘으면 머리 아래에 권하기 카드를 두고(묶음 하나로 바로 나누기, 골라서, 넘기기),
+//!   봇이 남긴 나누기 제안이 있으면 그 제안을 묻는다. 나눈 뒤에는 이 별 판에 그 묶음을 되돌리는 단추가 뜬다.
+//! - 붙이기·떼기·합치기·이름 바꾸기·고정 바꾸기는 동작 표에 있고 처리기는 다음 판이다. 봇 묶음 되돌리기는 묶음 화면에서 한다
 //!   (별 판에서 누르면 그 묶음이 다른 별에 붙인 것까지 한꺼번에 되돌아가서다).
 
 use engram_core::json::Value;
@@ -14,8 +17,12 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 
 use crate::Web;
+use crate::actions::find;
 use crate::api::{ApiFail, bearer};
-use crate::doc::{Block, Chip, Doc, Group, Kind, MapStar, MapView, Row, Section, StarHead, StarsPage, Style, Tab, You};
+use crate::doc::{
+    Act, Block, Chip, Doc, Group, Kind, MapStar, MapView, Pick, Row, Section, SplitCard, SplitForm, StarHead, StarsPage, Style, Tab, Toast,
+    You,
+};
 use crate::guard::Caller;
 use crate::views::proposal::who_of;
 use crate::words;
@@ -101,6 +108,17 @@ fn name_of(raw: &str) -> Option<String> {
     ok.then_some(n)
 }
 
+/// 별 판 주소인지(되돌아갈 곳으로 받을 때). 이 모듈이 만드는 꼴 그대로여야 한다.
+pub fn is_board(path: &str) -> bool {
+    match target(path) {
+        Some(Target::Star(a, b)) => match b {
+            Some(b) => href(&b, Some(&a)) == path,
+            None => href(&a, None) == path,
+        },
+        _ => false,
+    }
+}
+
 /// 주소(끝말 `.md`·`.json` 은 떼고 본다)의 화면.
 pub fn target(path: &str) -> Option<Target> {
     let raw = path.strip_suffix(".md").or_else(|| path.strip_suffix(".json")).unwrap_or(path);
@@ -131,6 +149,8 @@ struct Star {
     logs: usize,
     today: usize,
     total: usize,
+    /// 나누기를 권할 때(맨 위 별이고 아래 별에 없는 노트가 기준을 넘음).
+    split_due: bool,
 }
 
 fn stars_of(map: &Value) -> Vec<Star> {
@@ -147,6 +167,7 @@ fn stars_of(map: &Value) -> Vec<Star> {
                 logs: count(x, "logs"),
                 today: count(x, "today"),
                 total: count(x, "total"),
+                split_due: truthy(x, "split_due"),
             })
         })
         .collect()
@@ -206,6 +227,9 @@ fn star_row(stars: &[Star], x: &Star) -> Row {
     }
     if x.today > 0 {
         r.meta.push(words::star_today(x.today));
+    }
+    if x.split_due {
+        r.meta.push(words::SPLIT_DUE.to_owned());
     }
     if r.meta.is_empty() {
         r.meta.push(words::star_total(0));
@@ -294,11 +318,45 @@ fn fail(e: &ApiFail) -> Doc {
 }
 
 /// 화면이 받는 물음.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Ask<'a> {
     pub cursor: Option<&'a str>,
     pub own: bool,
+    /// 나누기 양식을 연다(`?split=1`). 채워 둘 이름(`name`)과 고른 것(`g`, `n`)을 함께 받는다(거절된 뒤 다시 열 때).
+    pub split: bool,
+    pub name: Option<&'a str>,
+    /// 고른 묶음(`g`)과 노트(`n`).
+    pub groups: Vec<&'a str>,
+    pub notes: Vec<&'a str>,
+    /// 쓰고 난 뒤의 알림(`did`, `say`). 나눈 뒤면 그 묶음(`set`), 새 아래 별(`sub`), 옮긴 수(`n`)도 받는다.
+    pub did: Option<&'a str>,
+    pub say: Option<&'a str>,
+    pub set: Option<&'a str>,
+    pub sub: Option<&'a str>,
+    pub moved: Option<&'a str>,
 }
+
+/// 별 판이 주소로 받는 거절 까닭(정해 둔 것만 알린다).
+pub const SAY_CODES: &[&str] = &[
+    "bad_star_name",
+    "bad_pick",
+    "nothing_picked",
+    "nothing_to_split",
+    "not_top_star",
+    "alias_taken",
+    "too_long",
+    "not_owner",
+    "not_found",
+    "proposal_closed",
+    "proposal_stale",
+    "bad_change",
+    "set_reverted",
+    "set_too_old",
+    "own_only",
+];
+
+/// 별 판이 주소로 받는 해낸 것.
+pub const DID_CODES: &[&str] = &["split", "split_skip", "rejected", "later", "set_reverted", "set_partly"];
 
 /// 쪽 표지(`마이크로초_id`)인지. API 가 다시 보지만 주소에 그대로 싣기 전에 거른다.
 fn cursor_ok(c: &str) -> bool {
@@ -343,8 +401,8 @@ pub async fn load(web: &Web, who: &Caller, t: &Target, ask: &Ask<'_>) -> Doc {
                 "/star?name={}&day={}{}{}",
                 engram_core::py::quote_plus(name),
                 today_of(web),
-                cursor_q(ask.cursor),
-                if ask.own { "&own=1" } else { "" }
+                if ask.split { String::new() } else { cursor_q(ask.cursor) },
+                if ask.own || ask.split { "&own=1" } else { "" }
             );
             match web.api.get(b, q).await {
                 Ok(v) => {
@@ -409,6 +467,7 @@ fn small_doc(map: &Value, you: You) -> Doc {
         counts: vec![words::stars_n(small.len())],
         note: Some(words::STARS_SMALL_NOTE.to_owned()),
         split: None,
+        split_open: None,
         chips: map_chips(map, small.len(), Some(&Target::Small)),
     })));
     d.blocks.push(Block::Section(Section {
@@ -544,9 +603,12 @@ fn star_doc(web: &Web, v: &Value, ask: &Ask<'_>, you: You) -> Doc {
             chips.push(Chip { code: "sub", label: n.to_owned(), count: Some(count(c, "notes")), href: href(n, Some(&name)), here: false });
         }
     }
-    let split_at = count(v, "split_at");
+    let sp = get(v, "split").cloned().unwrap_or(Value::Null);
+    let top = truthy(&sp, "top");
+    let forming = ask.split && top;
+    let card = if forming { None } else { split_card(web, &sp, &id, &base, !children.is_empty()) };
     let head = StarHead {
-        id: Some(id),
+        id: Some(id.clone()),
         name: name.clone(),
         crumbs,
         counts: {
@@ -554,11 +616,17 @@ fn star_doc(web: &Web, v: &Value, ask: &Ask<'_>, you: You) -> Doc {
             if c.is_empty() { vec![words::star_count(words::KIND_NOTE, 0)] } else { c }
         },
         note: (!truthy(&star, "live")).then(|| words::STARS_SHELVED.to_owned()),
-        split: (split_at > 0 && own > split_at).then(|| words::star_split(own, split_at, !children.is_empty())),
+        split_open: (top && !forming && card.is_none()).then(|| format!("{base}?split=1")),
+        split: card,
         chips,
     };
     let mut d = Doc::page(base.clone(), format!("{name} | {}", words::STARS_TITLE), Tab::Stars, you);
+    d.toast = toast(ask, &children, &base);
     d.blocks.push(Block::Star(Box::new(head)));
+    if forming && let Some(f) = split_form(web, v, &sp, &id, &base, ask, today) {
+        d.blocks.push(Block::Split(Box::new(f)));
+        return d;
+    }
     // 다음 쪽은 노트만 잇는다
     if ask.cursor.is_none() {
         let tasks: Vec<Row> = list(v, "tasks").iter().map(|x| task_row(web, x, today)).collect();
@@ -607,6 +675,128 @@ fn star_doc(web: &Web, v: &Value, ask: &Ask<'_>, you: You) -> Doc {
     d
 }
 
+/// 권하는 묶음의 고르기 값(`type:<틀>`, `tag:<태그>`).
+fn group_value(g: &Value) -> Option<String> {
+    let by = s(g, "by").filter(|b| ["type", "tag"].contains(b))?;
+    Some(format!("{by}:{}", s(g, "value")?))
+}
+
+/// 나누기 권하기 카드. 봇의 열린 나누기 제안이 먼저다(나중에로 미룬 것이면 카드를 두지 않는다). 제안이 없고 기준을 넘었으면
+/// 화면이 권한다: 첫 묶음이 아래 별에 없는 노트의 다섯에 하나 이상이면(best) 그 묶음 하나로 바로 나누는 단추를 둔다.
+fn split_card(web: &Web, sp: &Value, id: &str, base: &str, has_children: bool) -> Option<SplitCard> {
+    if !truthy(sp, "top") {
+        return None;
+    }
+    let back = || Some(base.to_owned());
+    if let Some(p) = get(sp, "proposal").filter(|p| matches!(p, Value::Dict(_))) {
+        if truthy(p, "later") {
+            return None;
+        }
+        let pid = int(p, "id")?;
+        let change = get(p, "change").cloned().unwrap_or(Value::Null);
+        let acts = [("accept", true), ("later", false), ("reject", false)]
+            .iter()
+            .filter_map(|(n, primary)| Act::new(find(n), &[&pid], *primary).map(|a| a.with("back", back())))
+            .collect();
+        let href = format!("{}{pid}", crate::views::proposal::PREFIX);
+        return Some(SplitCard {
+            code: "proposal",
+            who: who_of(web, s(p, "actor")),
+            ask: words::split_into(s(&change, "name").unwrap_or(""), count(p, "count")),
+            note: s(p, "why").filter(|w| !w.is_empty()).map(str::to_owned),
+            titles: Vec::new(),
+            acts,
+            fix: Some(format!("{href}?edit=1")),
+            href: Some(href),
+        });
+    }
+    if !truthy(sp, "due") {
+        return None;
+    }
+    let (own, at) = (count(sp, "own"), count(sp, "at"));
+    let best = get(sp, "best").filter(|b| matches!(b, Value::Dict(_)));
+    let mut acts = Vec::new();
+    let mut fix = format!("{base}?split=1");
+    if let Some(b) = best
+        && let (Some(g), Some(n)) = (group_value(b), s(b, "name"))
+    {
+        acts.extend(
+            Act::new(find("star_split"), &[id], true)
+                .map(|a| a.with("name", Some(n.to_owned())).with("g", Some(g.clone())).with("back", back())),
+        );
+        fix.push_str(&format!("&name={}&g={}", engram_core::py::quote_plus(n), engram_core::py::quote_plus(&g)));
+    }
+    acts.extend(Act::new(find("star_skip"), &[id], false).map(|a| a.with("back", back())));
+    let titles =
+        best.map(|b| list(b, "titles").iter().filter_map(|t| if let Value::Str(t) = t { Some(t.clone()) } else { None }).collect());
+    Some(SplitCard {
+        code: "due",
+        who: None,
+        ask: match best {
+            Some(b) => words::split_best(s(b, "by").unwrap_or(""), s(b, "value").unwrap_or(""), count(b, "count")),
+            None => words::star_split(own, at, has_children),
+        },
+        note: best.map(|_| words::star_split(own, at, has_children)),
+        titles: titles.unwrap_or_default(),
+        acts,
+        fix: Some(fix),
+        href: None,
+    })
+}
+
+/// 나누기 양식. 이름은 주소(`name`)나 권하는 묶음의 이름, 묶음 칸은 나눌 거리(groups), 노트 칸은 아래 별에 없는 노트 한 쪽이다.
+fn split_form(web: &Web, v: &Value, sp: &Value, id: &str, base: &str, ask: &Ask<'_>, today: Date) -> Option<SplitForm> {
+    let act = Act::new(find("star_split"), &[id], true)?.with("back", Some(base.to_owned()));
+    let name = ask.name.map(str::to_owned).unwrap_or_default();
+    let groups: Vec<Pick> = list(sp, "groups")
+        .iter()
+        .filter_map(|g| {
+            let value = group_value(g)?;
+            Some(Pick {
+                name: "g",
+                on: ask.groups.contains(&value.as_str()),
+                label: words::split_group(s(g, "by").unwrap_or(""), s(g, "value").unwrap_or("")),
+                meta: vec![words::split_count(count(g, "count"))],
+                value,
+            })
+        })
+        .collect();
+    let notes: Vec<Pick> = list(v, "notes")
+        .iter()
+        .filter_map(|x| {
+            let nid = int(x, "id")?;
+            let r = note_row(web, x, today, Kind::Note);
+            Some(Pick { name: "n", on: ask.notes.contains(&nid.as_str()), label: r.title, meta: r.meta, value: nid })
+        })
+        .collect();
+    let own = count(sp, "own");
+    Some(SplitForm { act, name, more: own.saturating_sub(notes.len()), groups, notes, own, cancel: base.to_owned() })
+}
+
+/// 별 판의 알림. 나눴으면 새 아래 별 이름과 옮긴 수, 그 묶음을 되돌리는 단추(돌아올 곳은 이 별 판)를 둔다.
+fn toast(ask: &Ask<'_>, children: &[&Value], base: &str) -> Option<Toast> {
+    let digits = |x: &&str| !x.is_empty() && x.len() <= 18 && x.bytes().all(|b| b.is_ascii_digit());
+    if let Some(code) = ask.did.and_then(|c| DID_CODES.iter().find(|x| **x == c)) {
+        if *code != "split" {
+            return Some(Toast { code, text: words::did(code, ""), warn: false, undo: None });
+        }
+        let sub = ask.sub.filter(digits).and_then(|i| children.iter().find(|c| int(c, "id").as_deref() == Some(i)));
+        let n = ask.moved.filter(digits).and_then(|n| n.parse().ok()).unwrap_or(0);
+        let undo = ask
+            .set
+            .filter(digits)
+            .and_then(|set| Act::new(find("revert_set"), &[set], false))
+            .map(|a| a.with("back", Some(base.to_owned())));
+        return Some(Toast { code, text: words::split_done(sub.and_then(|c| s(c, "name")).unwrap_or(""), n), warn: false, undo });
+    }
+    ask.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)).map(|code| Toast {
+        code,
+        text: words::reason(code).to_owned(),
+        warn: true,
+        undo: None,
+    })
+}
+
 fn rest_doc(web: &Web, v: &Value, t: &Target, ask: &Ask<'_>, you: You) -> Doc {
     let today = today_of(web);
     let counts = get(v, "counts").cloned().unwrap_or(Value::Null);
@@ -633,6 +823,7 @@ fn rest_doc(web: &Web, v: &Value, t: &Target, ask: &Ask<'_>, you: You) -> Doc {
         counts: counts_line,
         note: Some(note.to_owned()),
         split: None,
+        split_open: None,
         chips: Vec::new(),
     })));
     if float && ask.cursor.is_none() {
@@ -703,6 +894,7 @@ mod tests {
             logs: 0,
             today: 0,
             total,
+            split_due: false,
         }
     }
 
