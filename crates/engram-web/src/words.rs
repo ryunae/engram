@@ -40,6 +40,13 @@ pub const SEC_LIVE_NOTE: &str = "10분 안에 쓴 봇. 시작과 끝만 보인�
 pub const EMPTY_LIVE: &str = "지금 하는 봇이 없습니다";
 pub const LIVE_ENDED: &str = "한 시간 안에 끝남";
 
+// 넓은 화면(1200 이상)의 가운데 칸
+pub const DETAIL_TOP: &str = "맨 위 기다림";
+pub const DETAIL_ITEM: &str = "고른 항목";
+pub const DETAIL_PROPOSAL: &str = "고른 제안";
+pub const DETAIL_EMPTY: &str = "왼쪽에서 줄을 누르면 여기서 보고 고칩니다";
+pub const DETAIL_CLOSE: &str = "지금으로";
+
 // 봇 화면
 pub const BOTS_TITLE: &str = "봇";
 pub const BOT_LIVE: &str = "하는 중";

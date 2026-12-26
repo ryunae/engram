@@ -159,6 +159,8 @@ pub struct Row {
     pub flagged: bool,
     /// 제목을 누르면 갈 곳(아직 새 화면이 없는 항목은 옛 화면).
     pub href: Option<String>,
+    /// 넓은 화면에서 가운데 칸에 열린 줄. HTML 에만 그린다.
+    pub sel: bool,
 }
 
 impl Row {
@@ -175,6 +177,7 @@ impl Row {
             done: false,
             flagged: false,
             href: None,
+            sel: false,
         }
     }
 }
@@ -647,6 +650,27 @@ pub struct DoorView {
     pub act: Option<Act>,
 }
 
+/// 넓은 화면(1200 이상)의 세 칸: 왼쪽 지금 선, 가운데 고른 것, 오른쪽 기다림과 봇. HTML 에만 그린다(.md·.json 은 이 페이지의 본문 그대로).
+/// 지금 화면은 본문이 곧 지금 선이고 가운데에 맨 위 기다림을 연다. 항목·제안 화면은 본문이 가운데로 가고 지금 선을 곁에 싣는다.
+#[derive(Clone, Debug, Default)]
+pub struct Tri {
+    /// 곁에 싣는 지금 선(항목·제안 화면). 지금 화면은 비운다.
+    pub line: Vec<Block>,
+    /// 가운데 칸(지금 화면). 항목·제안 화면은 비운다(본문이 가운데다).
+    pub detail: Vec<Block>,
+    /// 가운데 칸 머리의 이름.
+    pub label: &'static str,
+    /// 가운데 칸에 지금 화면으로 돌아가는 닫기를 둘까.
+    pub close: bool,
+}
+
+impl Tri {
+    /// 곁에 싣는 지금 선이 있는 쪽(항목·제안 화면).
+    pub fn hosts(&self) -> bool {
+        !self.line.is_empty()
+    }
+}
+
 /// 위 막대의 탭.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -673,6 +697,10 @@ pub struct Doc {
     pub toast: Option<Toast>,
     /// 데스크톱에서 본문 옆에 여백 칸이 있는 페이지(항목과 봇 제안).
     pub wide: bool,
+    /// 넓은 화면의 세 칸(지금, 항목, 제안). 있으면 `wide` 대신 이것으로 그린다.
+    pub tri: Option<Tri>,
+    /// 넓은 화면에서 카드를 여러 줄로 늘어놓는 페이지(봇 목록).
+    pub cards: bool,
 }
 
 impl Doc {
@@ -689,6 +717,8 @@ impl Doc {
             capture_key: None,
             toast: None,
             wide: false,
+            tri: None,
+            cards: false,
         }
     }
 
@@ -718,6 +748,8 @@ impl Doc {
             capture_key: None,
             toast: None,
             wide: false,
+            tri: None,
+            cards: false,
         }
     }
 

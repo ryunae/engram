@@ -45,7 +45,8 @@ fn note_page_in_three_formats() {
     let html = request(s.served, "GET", "/items/301", None, &served_headers()).text();
     assert!(html.contains("data-role=\"item\" data-id=\"301\" data-kind=\"note\" data-version=\"1\""), "{html}");
     assert!(html.contains("<h1>아침 생각</h1>"), "{html}");
-    let body = html.split("data-role=\"item-body\"").nth(1).expect("본문");
+    // 본문 뒤에는 넓은 화면 곁(지금 선)이 붙으니 그 앞까지만 본다
+    let body = html.split("data-role=\"item-body\"").nth(1).expect("본문").split("data-col=\"line\"").next().unwrap();
     assert!(body.contains("<strong>예시</strong>"), "마크다운을 그린다: {body}");
     assert!(!body.contains("아침 생각"), "제목과 같은 첫 줄은 본문에서 다시 그리지 않는다: {body}");
     assert!(body.contains("href=\"https://old.example:8769/file/3\""), "안쪽 주소는 옛 화면으로: {body}");

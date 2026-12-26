@@ -439,13 +439,10 @@ fn proposal_page_and_margin_on_every_width() {
                     let art = p.rect("[data-role=item]");
                     let side = p.rect("[data-role=margin]");
                     a.eq(p.count("[data-role=margin] .ask"), 2, format!("{what} 열린 제안 둘"));
+                    // 어느 폭이나 본문 아래. 1200 이상에서는 세 칸의 가운데 칸 안에서 쌓인다
+                    a.ok(side.y >= art.y + art.h - 0.5, format!("{what} 여백은 본문 아래 {art:?} {side:?}"));
                     if w >= 1200 {
-                        a.ok(
-                            side.x >= art.x + art.w - 0.5 && (side.y - art.y).abs() < 20.0,
-                            format!("{what} 여백은 본문 오른쪽 {art:?} {side:?}"),
-                        );
-                    } else {
-                        a.ok(side.y >= art.y + art.h - 0.5, format!("{what} 여백은 본문 아래 {art:?} {side:?}"));
+                        a.eq(p.count("[data-col=detail] [data-role=margin]"), 1, format!("{what} 여백은 가운데 칸 안"));
                     }
                 }
                 "fix" => {
@@ -786,4 +783,157 @@ fn fail_pages_and_offline_on_every_width() {
     let errors = p.errors(&["net::ERR_FAILED", "Failed to fetch", "status of 502", "status of 503", "TypeError"]);
     a.ok(errors.is_empty(), format!("오류 {errors:?}"));
     a.check(&mut c, "offline on a phone");
+}
+
+/// 넓은 화면(1200 이상) 세 칸: 왼쪽 지금 선, 가운데 고른 것, 오른쪽 기다림과 봇. 1200(좁은 맥 창), 1440, 1920(27인치 2배)에서
+/// 칸이 차례로 서고, 가운데와 오른쪽은 위 막대와 입력 칸 사이에 붙어 쪽을 내려도 그 자리다. 가운데에 열린 것은 곁에서 표시된다.
+/// 항목 화면에서 왼쪽 줄을 눌러 옮겨도 왼쪽은 보던 자리, 곁은 1분마다 새로 받는다. 1199 아래(360, 768, 1180)는 예전 한 줄 그대로다.
+#[test]
+fn wide_three_columns() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let views =
+        [(360, 780, "phone"), (768, 1024, "pad"), (1180, 820, "pad"), (1200, 800, "desk"), (1440, 900, "desk"), (1920, 1080, "desk")];
+    for (w, h, kind) in views {
+        let wide = w >= 1200;
+        let mut view = View::new(w, h);
+        if kind == "phone" {
+            view = view.phone();
+        } else if kind == "pad" {
+            view.touch = true;
+        }
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        // 곁 새로 받기(1분마다)를 시험이 바로 부를 수 있게 잡아 둔다
+        p.init_script(
+            "{ const si = window.setInterval; window.setInterval = (f, ms, ...r) => { if (ms === 60000) { window.__refresh = f; return 0; } return si(f, ms, ...r); }; }",
+        );
+        for (path, name) in [("/now", "now"), ("/items/201", "item"), ("/proposals/503", "proposal"), ("/bots", "bots")] {
+            p.goto(&format!("http://127.0.0.1:{open}{path}"));
+            p.wait_for("document.readyState === 'complete'");
+            let what = format!("tri {name} {w}");
+            let mut a = Asserts::default();
+            match (name, wide) {
+                ("bots", _) => {
+                    let one = p.rect("[data-role=bot]");
+                    let two = p.rect("[data-role=bot] ~ [data-role=bot]");
+                    if wide {
+                        a.ok((two.y - one.y).abs() < 1.0 && two.x > one.x + one.w - 0.5, format!("{what} 카드 여러 줄 {one:?} {two:?}"));
+                    } else {
+                        a.ok(two.y >= one.y + one.h - 0.5, format!("{what} 카드 한 줄 {one:?} {two:?}"));
+                    }
+                }
+                (_, true) => {
+                    let left = if name == "now" { p.rect("[data-section=today]") } else { p.rect("main > [data-col=line]") };
+                    let mid = p.rect("main > [data-col=detail]");
+                    let side = p.rect("main > [data-col=side]");
+                    a.ok(
+                        left.x + left.w <= mid.x + 0.5 && mid.x + mid.w <= side.x + 0.5,
+                        format!("{what} 세 칸 차례 {left:?} {mid:?} {side:?}"),
+                    );
+                    a.ok(mid.w >= 380.0 && side.w >= 380.0, format!("{what} 칸 폭 {} {}", mid.w, side.w));
+                    let top = p.rect("header.top");
+                    let cap = p.rect("[data-role=capture]");
+                    for (col, r) in [("가운데", mid), ("오른쪽", side)] {
+                        a.ok((r.y - top.y - top.h).abs() < 1.5, format!("{what} {col}은 위 막대 바로 아래 {top:?} {r:?}"));
+                        a.ok(r.y + r.h <= cap.y + 1.0, format!("{what} {col}은 입력 칸 위까지 {r:?} {cap:?}"));
+                    }
+                    a.ok(p.visible("[data-col=detail] .dhd"), format!("{what} 가운데 머리"));
+                    a.eq(p.count("[data-col=side] [data-section=waiting]"), 1, format!("{what} 오른쪽에 기다림"));
+                    a.eq(p.count("[data-col=side] [data-section=live]"), 1, format!("{what} 오른쪽에 봇이 하는 중"));
+                    // 가운데에 열린 것과 곁의 표시가 같다
+                    let (open_sel, mark_sel) = match name {
+                        "now" => ("[data-col=detail] [data-role=proposal]", "[data-col=side] [aria-current=true]"),
+                        "item" => ("[data-col=detail] [data-role=item]", "[data-col=line] [aria-current=true]"),
+                        _ => ("[data-col=detail] [data-role=proposal]", "[data-col=side] [aria-current=true]"),
+                    };
+                    a.eq(p.count(mark_sel), 1, format!("{what} 표시 하나"));
+                    let shown = p.attr(open_sel, "data-id");
+                    let marked = p.attr(mark_sel, "data-id");
+                    a.ok(shown.is_some() && shown == marked, format!("{what} 가운데 {shown:?} = 표시 {marked:?}"));
+                    if name == "now" {
+                        a.eq(shown.as_deref(), Some("501"), format!("{what} 맨 위 기다림을 연다"));
+                    } else {
+                        a.eq(p.attr("[data-role=detail-close]", "href").as_deref(), Some("/now"), format!("{what} 닫기는 지금으로"));
+                        let m = p.rect(mark_sel);
+                        a.ok(m.y >= 0.0 && m.y + m.h <= f64::from(h), format!("{what} 왼쪽은 그 줄이 보이게 연다 {m:?}"));
+                    }
+                    // 쪽을 내려도 가운데와 오른쪽은 그 자리
+                    if p.eval("document.documentElement.scrollHeight > innerHeight + 200") == json!(true) {
+                        p.eval("window.scrollBy(0, 200)");
+                        p.idle(100);
+                        let (m2, s2) = (p.rect("main > [data-col=detail]"), p.rect("main > [data-col=side]"));
+                        a.ok((m2.y - mid.y).abs() < 1.0 && (s2.y - side.y).abs() < 1.0, format!("{what} 붙어 있음 {m2:?} {s2:?}"));
+                        p.eval("window.scrollBy(0, -200)");
+                    }
+                }
+                ("now", false) => {
+                    a.ok(!p.visible("main > [data-col=detail]"), format!("{what} 가운데 칸은 감춤"));
+                    a.ok(p.visible("[data-section=waiting]"), format!("{what} 기다림은 그 자리"));
+                    a.eq(p.eval("getComputedStyle(document.getElementById('main')).display"), json!("block"), format!("{what} 한 줄"));
+                }
+                (_, false) => {
+                    a.ok(p.visible("[data-role=item], [data-role=proposal]"), format!("{what} 본문"));
+                    for col in ["line", "side"] {
+                        a.ok(!p.visible(&format!("main > [data-col={col}]")), format!("{what} {col} 감춤"));
+                    }
+                    a.ok(!p.visible(".dhd"), format!("{what} 가운데 머리 감춤"));
+                }
+            }
+            let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+            a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+            let small = p.eval(SMALL_TARGETS);
+            a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+            let errors = p.errors(&[]);
+            a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+            if let Some(d) = &shots
+                && (wide || name != "bots")
+            {
+                shoot(&mut p, d, &format!("tri-{name}-{w}"), w, h, false);
+            }
+            a.check(&mut c, &what);
+        }
+        if !wide {
+            continue;
+        }
+        // 항목 화면에서 왼쪽 줄을 눌러 옮기면 왼쪽은 보던 자리, 고른 줄 표시는 새 항목으로
+        let mut a = Asserts::default();
+        let what = format!("tri move {w}");
+        p.goto(&format!("http://127.0.0.1:{open}/items/201"));
+        p.wait_for("document.readyState === 'complete'");
+        let y = p.eval("scrollY").as_f64().unwrap();
+        p.click("[data-col=line] a[href='/items/202']");
+        p.wait_for("location.pathname === '/items/202' && document.readyState === 'complete'");
+        let y2 = p.eval("scrollY").as_f64().unwrap();
+        a.ok((y2 - y).abs() < 2.0, format!("{what} 왼쪽은 보던 자리 {y} -> {y2}"));
+        a.eq(p.attr("[data-col=line] [aria-current=true]", "data-id").as_deref(), Some("202"), format!("{what} 표시가 옮겨감"));
+        a.eq(p.attr("[data-col=detail] [data-role=item]", "data-id").as_deref(), Some("202"), format!("{what} 가운데가 새 항목"));
+        // 곁 새로 받기: 왼쪽과 오른쪽 칸만 새 것으로 바뀌고 가운데는 그대로
+        p.eval("document.querySelector('[data-col=line]').dataset.old = '1'; document.querySelector('[data-col=detail]').dataset.old = '1'; window.__refresh()");
+        p.wait_for("!document.querySelector('[data-col=line]').dataset.old");
+        a.eq(p.count("[data-col=detail][data-old]"), 1, format!("{what} 가운데는 그대로"));
+        a.eq(p.count("[data-col=line] [aria-current=true][data-id='202']"), 1, format!("{what} 새로 받은 왼쪽도 표시"));
+        // 닫기: 지금으로 가도 왼쪽은 보던 자리
+        let y3 = p.eval("scrollY").as_f64().unwrap();
+        p.click("[data-role=detail-close]");
+        p.wait_for("location.pathname === '/now' && document.readyState === 'complete'");
+        let y4 = p.eval("scrollY").as_f64().unwrap();
+        a.ok((y4 - y3).abs() < 2.0, format!("{what} 닫아도 보던 자리 {y3} -> {y4}"));
+        let errors = p.errors(&[]);
+        a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+        if let Some(d) = &shots
+            && w == 1920
+        {
+            p.goto(&format!("http://127.0.0.1:{open}/items/301"));
+            p.wait_for("document.readyState === 'complete'");
+            shoot(&mut p, d, "tri-note-1920", w, h, false);
+        }
+        a.check(&mut c, &what);
+    }
 }

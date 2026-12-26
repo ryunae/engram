@@ -329,6 +329,7 @@ pub async fn load(web: &Web, who: &Caller, actor: Option<&str>, ask: &Ask<'_>) -
             let mut list: Vec<(&String, &Seen)> = seen.iter().collect();
             list.sort_by_key(|(a, x)| (!x.live, x.asks == 0, std::cmp::Reverse(x.last), (*a).clone()));
             let mut d = Doc::page(PATH, words::BOTS_TITLE, Tab::Bots, you);
+            d.cards = true;
             for (a, x) in list {
                 d.blocks.push(Block::Bot(Box::new(card(web, a, x, today, CARD_SETS, Some(href_of(a)), PATH))));
             }
