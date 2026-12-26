@@ -116,6 +116,7 @@ engram-token --config config/engram.toml --new mybot --scope read,work --out <fi
 - A bot on another device connects inside the tailnet: `tailscale serve` forwards the `/api` path to this Mac's 127.0.0.1:8765 and the bot uses its token. There is no path from the public internet.
 - Bots do not edit note bodies directly. They leave a proposal on an item (`POST /proposals`: add or remove tags, replace one passage of the body, or change a field), and only the owner accepts, rejects or postpones it (`/proposals/accept`, `/reject`, `/later`). Accepting applies the change at the item version the person saw. Memory proposals are created by the capture itself.
 - Every non-owner write is grouped into a change set per bot name (a gap of 10 minutes starts a new one). Bots can label their set with why and where (`POST /sets/note`), and the owner reverts a whole set within 7 days (`POST /sets/revert`); fields someone changed afterwards are kept and reported side by side.
+- The star map of the new screen (`/about`) reads `GET /stars` (live areas with note, task and event counts, parents rolled up) and `GET /star` (one area's tasks, events, paged notes with who linked them, and the change sets that linked them). The owner pins up to 8 big stars with the `star_pins` pref. Nothing on the star map writes yet.
 - `--list` and `--revoke <id>` show and cut tokens. Rejected writes are kept in a rejection ledger without their values: who, when and why only (`engram-cli rejects`).
 
 Details: [토큰](README.ko.md#토큰).

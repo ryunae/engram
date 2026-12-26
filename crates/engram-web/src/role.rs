@@ -63,3 +63,10 @@ pub const SEC_LIVE: &str = "live";
 /// 넓은 화면(1200 이상) 세 칸. 칸 자체는 `data-col`(line, detail, side)로, 가운데 칸 머리의 닫기와 빈 안내는 아래 표시로 찾는다.
 pub const DETAIL_CLOSE: &str = "detail-close";
 pub const DETAIL_EMPTY: &str = "detail-empty";
+/// 별자리 지도와 그 위의 별 하나, 별 하나의 머리(`/about/<별>`), 칩 줄(지도 아래, 아래 별).
+pub const STAR_MAP: &str = "star-map";
+pub const MAP_STAR: &str = "map-star";
+pub const STAR: &str = "star";
+pub const CHIPS: &str = "chips";
+/// 항목 화면의 「붙은 별」 칩 줄.
+pub const ITEM_STARS: &str = "item-stars";

@@ -8,8 +8,8 @@ use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
-    Act, Block, BotCard, Change, Doc, Edit, FailKind, FailView, Fix, Go, ItemView, Kind, Lane, Level, ModuleRow, Notice, NowBar, PlanLine,
-    ProposalView, Row, Score, SeatBox, Section, SetView, Style, Tab, Toast, Tri, Who, You,
+    Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, Go, ItemView, Kind, Lane, Level, MapView, ModuleRow, Notice,
+    NowBar, PlanLine, ProposalView, Row, Score, SeatBox, Section, SetView, StarHead, Style, Tab, Toast, Tri, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite};
 use crate::role;
@@ -27,6 +27,7 @@ pub fn kind_icon(k: Kind) -> Icon {
         Kind::Event => Icon::Event,
         Kind::Proposal => Icon::Memory,
         Kind::Changes => Icon::Edit,
+        Kind::Star => Icon::Stars,
     }
 }
 
@@ -180,6 +181,9 @@ pub fn section(s: &Section, you: &You) -> Html {
                 }
             }
             @if s.more > 0 { p.more data-role=(role::MORE) { (words::more(s.more)) } }
+            @if let Some(n) = &s.next {
+                p.more data-role=(role::MORE) { a.b href=(n) rel="next" { (icon(Icon::Chev, Size::Row)) span { (words::NEXT_PAGE) } } }
+            }
         }
     }
 }
@@ -432,6 +436,11 @@ fn item_body(it: &ItemView) -> Html {
                                 span { (m) }
                             }
                         }
+                    }
+                    // 붙은 별은 읽을 때만(고칠 때는 저장 단추가 첫 화면에 남게)
+                    @if !it.stars.is_empty() && editing.is_none() {
+                        @let chips: Vec<Chip> = it.stars.iter().map(|(n, h)| Chip { code: "star", label: n.clone(), count: None, href: h.clone(), here: false }).collect();
+                        (chip_links(&chips, role::ITEM_STARS))
                     }
                 }
             }
@@ -721,6 +730,121 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Bot(c) => bot_card(c, you),
         Block::Set(v) => set_view(v, you),
         Block::Modules(m) => modules(m),
+        Block::Map(m) => star_map(m),
+        Block::Star(h) => star_head(h),
+    }
+}
+
+/// 칩 줄(공용 부품). 지도 아래(떠 있는 것, 작은 별, 기억), 별 머리의 아래 별, 항목의 붙은 별이 같은 부품이다.
+/// 칩은 링크이고 누르는 칸은 44 다. 지금 화면인 칩은 채워 그리고 `aria-current` 를 단다.
+pub fn chip_links(chips: &[Chip], what: &'static str) -> Html {
+    html! {
+        @if !chips.is_empty() {
+            div.chips.links data-role=(what) {
+                @for c in chips {
+                    a.c href=(c.href) data-role=(role::CHIP) data-code=(c.code) aria-current=[c.here.then_some("page")] {
+                        span { (c.label) }
+                        @if let Some(n) = c.count { b { (n) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 지도 둘레의 자리(가운데 180,176, 반지름 128, 맨 위 조금 왼쪽부터 시계 방향)와 원 반지름(수의 로그 눈금, 14~28).
+fn map_spot(k: usize, n: usize, total: usize) -> (f64, f64, f64) {
+    let a = (-112.0 + 360.0 * k as f64 / n.max(1) as f64).to_radians();
+    let t = (total.clamp(1, 1300) as f64).log10() / 1300f64.log10();
+    (180.0 + 128.0 * a.cos(), 176.0 + 128.0 * a.sin(), 14.0 + 14.0 * t)
+}
+
+fn first_char(name: &str) -> String {
+    name.trim().chars().next().map(String::from).unwrap_or_default()
+}
+
+/// 별자리 지도. 가운데 나(큰 별 안이면 그 별), 둘레에 별. 원 크기는 수, 고리(강조색)는 오늘 걸린 것이 있는 별이고 글로도 적는다.
+/// 별마다 링크이고 누르는 칸(투명 원)은 반지름 26 이상이다. 글은 13 아래로 줄지 않게 지도 폭을 정했다(parts.css).
+pub fn star_map(m: &MapView) -> Html {
+    let n = m.stars.len();
+    let (cx, cy) = (180.0, 176.0);
+    let label = |x: &crate::doc::MapStar| {
+        let mut l = format!("{} | {}", x.name, words::star_total(x.total));
+        if x.today > 0 {
+            l.push_str(&format!(" | {}", words::star_today(x.today)));
+        }
+        l
+    };
+    let me = m.center.1 == crate::views::now::PATH;
+    html! {
+        div.map data-role=(role::STAR_MAP) {
+            svg viewBox="0 0 360 372" aria-label=(words::STARS_MAP) {
+                @for (k, _) in m.stars.iter().enumerate() {
+                    @let (x, y, _) = map_spot(k, n, 1);
+                    line.ln x1=(cx) y1=(cy) x2=(format!("{x:.1}")) y2=(format!("{y:.1}")) {}
+                }
+                a.ctr.me[me].here[m.center_here] href=(m.center.1) aria-label=(m.center.0) aria-current=[m.center_here.then_some("page")] {
+                    circle.hit cx=(cx) cy=(cy) r="34" {}
+                    circle.disc cx=(cx) cy=(cy) r="28" {}
+                    text.ch x=(cx) y=(cy + 6.0) text-anchor="middle" { (if me { m.center.0.clone() } else { first_char(&m.center.0) }) }
+                    @if !me { text.nm x=(cx) y=(cy + 28.0 + 19.0) text-anchor="middle" { (words::clip(&m.center.0, 8)) } }
+                }
+                @for (k, x) in m.stars.iter().enumerate() {
+                    @let (px, py, r) = map_spot(k, n, x.total);
+                    @let (fx, fy) = (format!("{px:.1}"), format!("{py:.1}"));
+                    a.st.here[x.here] href=(x.href) aria-label=(label(x)) aria-current=[x.here.then_some("page")]
+                        data-role=(role::MAP_STAR) data-id=(x.id) {
+                        circle.hit cx=(fx) cy=(fy) r=(format!("{:.1}", r.max(26.0))) {}
+                        @if x.today > 0 { circle.lit cx=(fx) cy=(fy) r=(format!("{:.1}", r + 4.0)) {} }
+                        circle.disc cx=(fx) cy=(fy) r=(format!("{r:.1}")) {}
+                        text.ch x=(fx) y=(format!("{:.1}", py + 5.5)) text-anchor="middle" { (first_char(&x.name)) }
+                        text.nm x=(fx) y=(format!("{:.1}", py + r + 17.0)) text-anchor="middle" { (words::clip(&x.name, 6)) }
+                        text.ct x=(fx) y=(format!("{:.1}", py + r + 32.0)) text-anchor="middle" {
+                            (words::star_total(x.total))
+                            @if x.today > 0 { " | " (words::star_today(x.today)) }
+                        }
+                    }
+                }
+            }
+            @if m.stars.is_empty() { p.empty { (words::STARS_EMPTY) } }
+            (chip_links(&m.chips, role::CHIPS))
+        }
+    }
+}
+
+/// 넓은 화면 별 판의 곁 지도 조각(`/about?part=map`). 읽지 못하면 까닭 한 줄.
+pub fn side_map(m: &Result<MapView, &'static str>) -> Html {
+    match m {
+        Ok(m) => star_map(m),
+        Err(why) => html! { p.empty { (words::reason(why)) } },
+    }
+}
+
+/// 별 하나의 머리. 위 길(별자리, 큰 별), 이름(명조), 수 한 줄, 알림, 나누기 제안, 아래 별 칩.
+pub fn star_head(h: &StarHead) -> Html {
+    html! {
+        header.shd data-role=(role::STAR) data-id=[h.id.as_deref()] {
+            @if !h.crumbs.is_empty() {
+                nav.crumbs aria-label=(words::STARS_CRUMBS) {
+                    @for (i, (n, href)) in h.crumbs.iter().enumerate() {
+                        @if i > 0 { span.sep aria-hidden="true" { " | " } }
+                        a.lk href=(href) { @if i == 0 { (icon(Icon::Stars, Size::Small)) } span { (n) } }
+                    }
+                }
+            }
+            h1 { (h.name) }
+            @if !h.counts.is_empty() {
+                p.m {
+                    @for (i, c) in h.counts.iter().enumerate() {
+                        @if i > 0 { span.sep aria-hidden="true" { " | " } }
+                        span { (c) }
+                    }
+                }
+            }
+            @if let Some(n) = &h.note { p.note { (n) } }
+            @if let Some(sp) = &h.split { p.note.split { (icon(Icon::Flag, Size::Small)) span { (sp) } } }
+            (chip_links(&h.chips, role::CHIPS))
+        }
     }
 }
 
@@ -840,7 +964,7 @@ pub fn tabs(current: Option<Tab>) -> Html {
     html! {
         nav.tabs data-role=(role::TABS) aria-label=(words::MAIN_NAV) {
             (item(Tab::Now, Some("/now"), Icon::Now, words::TAB_NOW))
-            (item(Tab::Stars, None, Icon::Stars, words::TAB_STARS))
+            (item(Tab::Stars, Some(crate::views::stars::PATH), Icon::Stars, words::TAB_STARS))
             (item(Tab::Bots, Some(crate::views::bots::PATH), Icon::Bots, words::TAB_BOTS))
         }
     }
@@ -854,13 +978,21 @@ fn docked(d: &Doc, b: &Block) -> bool {
 
 /// 쪽 모양: wide(항목 여백 칸), tri(넓은 화면 세 칸), cards(카드 여러 줄). 넓은 화면에서만 뜻이 있다
 fn body_class(d: &Doc) -> Option<String> {
-    let on: Vec<&str> =
-        [(d.wide, "wide"), (d.tri.is_some(), "tri"), (d.cards, "cards")].into_iter().filter(|(on, _)| *on).map(|(_, c)| c).collect();
+    let on: Vec<&str> = [(d.wide, "wide"), (d.tri.is_some(), "tri"), (d.cards, "cards"), (d.stars.is_some(), "stars")]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, c)| c)
+        .collect();
     (!on.is_empty()).then(|| on.join(" "))
 }
 
 fn tri_kind(d: &Doc) -> Option<&'static str> {
     d.tri.as_ref().map(|t| if t.hosts() { "item" } else { "now" })
+}
+
+/// 별자리 화면의 배치: 지도(`map`)는 본문에 지도가, 별 판(`board`)은 곁 지도 칸이 있다.
+fn stars_kind(d: &Doc) -> Option<&'static str> {
+    d.stars.as_ref().map(|s| if s.side.is_some() { "board" } else { "map" })
 }
 
 /// 가운데 칸 머리. 1200 이상에서만 보인다. 항목 화면이면 지금으로 돌아가는 닫기를 둔다.
@@ -880,6 +1012,13 @@ fn detail_head(t: &Tri) -> Html {
 /// 항목·제안 화면: [가운데 = 이 화면 본문], [지금 선], [기다림과 봇]. 1199 이하는 곁 둘을 감춘다.
 fn content(d: &Doc) -> Html {
     let shown: Vec<&Block> = d.blocks.iter().filter(|b| !docked(d, b)).collect();
+    // 별 판: 넓은 화면의 왼쪽 지도는 그 칸이 보일 때 읽는다(그 폭 밖에서는 감춰져 읽지 않는다)
+    if let Some(side) = d.stars.as_ref().and_then(|s| s.side.as_deref()) {
+        return html! {
+            div.mapcol data-col="map" hx-get=(side) hx-trigger="revealed" hx-swap="innerHTML" {}
+            @for b in &shown { (block(b, &d.you)) }
+        };
+    }
     let Some(t) = &d.tri else {
         return html! { @for b in &shown { (block(b, &d.you)) } };
     };
@@ -944,11 +1083,11 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 @if let Some((secs, path)) = poll {
                     // 다시 읽기가 실패하면(API 가 꺼짐, 기기 문제) 받은 거절 페이지로 덮지 않고 지금 내용을 둔다. 알림 줄은 web.js
                     main id="main" data-role=(role::PAGE) data-path=(path) data-tri=[tri_kind(d)] hx-get=(path) hx-trigger={ "every " (secs) "s" }
-                        hx-select="#main" hx-swap="outerMorph" hx-status:4xx="swap:none" hx-status:5xx="swap:none" {
+                        hx-select="#main" hx-swap="outerMorph" hx-status:4xx="swap:none" hx-status:5xx="swap:none" data-stars=[stars_kind(d)] {
                         (content(d))
                     }
                 } @else {
-                    main id="main" data-role=(role::PAGE) data-path=[d.path.as_deref()] data-tri=[tri_kind(d)] {
+                    main id="main" data-role=(role::PAGE) data-path=[d.path.as_deref()] data-tri=[tri_kind(d)] data-stars=[stars_kind(d)] {
                         (content(d))
                     }
                 }

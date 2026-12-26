@@ -41,6 +41,8 @@ pub enum Kind {
     Event,
     Proposal,
     Changes,
+    /// 별자리의 별(영역).
+    Star,
 }
 
 impl Kind {
@@ -53,6 +55,7 @@ impl Kind {
             Kind::Event => "event",
             Kind::Proposal => "proposal",
             Kind::Changes => "changes",
+            Kind::Star => "star",
         }
     }
 
@@ -65,6 +68,7 @@ impl Kind {
             Kind::Event => words::KIND_EVENT,
             Kind::Proposal => words::KIND_PROPOSAL,
             Kind::Changes => words::KIND_CHANGES,
+            Kind::Star => words::KIND_STAR,
         }
     }
 }
@@ -208,6 +212,8 @@ pub struct Section {
     pub empty: &'static str,
     /// 보이지 않은 줄 수.
     pub more: usize,
+    /// 다음 쪽 주소(별 판의 노트처럼 쪽으로 읽는 구역).
+    pub next: Option<String>,
 }
 
 impl Section {
@@ -283,6 +289,69 @@ pub enum Block {
     Section(Section),
     Seat(SeatBox),
     Fail(FailView),
+    /// 별자리 지도(`/about`, 넓은 화면 별 판의 곁).
+    Map(Box<MapView>),
+    /// 별 하나의 머리(`/about/<별>`, 떠 있는 것, 작은 별, 기억).
+    Star(Box<StarHead>),
+}
+
+/// 지도 위의 별 하나.
+#[derive(Clone, Debug)]
+pub struct MapStar {
+    pub id: String,
+    pub name: String,
+    pub href: String,
+    /// 노트, 남은 할 일, 일정, 일지를 더한 수. 원 크기가 이것을 따른다.
+    pub total: usize,
+    /// 오늘 걸린 것(날이 온 남은 할 일, 오늘 일정). 있으면 원에 고리를 두르고 글로도 적는다.
+    pub today: usize,
+    /// 지금 보고 있는 별(넓은 화면 별 판의 곁 지도).
+    pub here: bool,
+}
+
+/// 칩 하나(링크). 지도 아래 줄과 별 머리의 아래 별 줄이 같은 부품이다.
+#[derive(Clone, Debug)]
+pub struct Chip {
+    pub code: &'static str,
+    pub label: String,
+    pub count: Option<usize>,
+    pub href: String,
+    /// 지금 화면이 이 칩이다.
+    pub here: bool,
+}
+
+/// 별자리 지도. 가운데에 나(큰 별 하나 안이면 그 별), 둘레에 큰 별(아래 별) 8개까지.
+#[derive(Clone, Debug)]
+pub struct MapView {
+    /// 가운데(이름, 주소). 큰 별 안 지도면 그 큰 별이다.
+    pub center: (String, String),
+    /// 가운데가 지금 보는 별인지(큰 별 판의 곁 지도).
+    pub center_here: bool,
+    pub stars: Vec<MapStar>,
+    pub chips: Vec<Chip>,
+}
+
+/// 별 하나의 머리: 위 길(지도, 큰 별), 이름, 수 한 줄, 알림, 나누기 제안, 아래 별 칩.
+#[derive(Clone, Debug)]
+pub struct StarHead {
+    /// 별 번호. 떠 있는 것, 작은 별, 기억 판은 없다.
+    pub id: Option<String>,
+    pub name: String,
+    /// 위 길(이름, 주소). 별자리부터.
+    pub crumbs: Vec<(String, String)>,
+    pub counts: Vec<String>,
+    /// 보관한 별, 별 밖 판의 풀이 같은 한 줄.
+    pub note: Option<String>,
+    /// 나누기 제안(아래 별 없는 노트가 기준을 넘음). 나누는 길은 다음 판이다.
+    pub split: Option<String>,
+    pub chips: Vec<Chip>,
+}
+
+/// 별자리 화면의 배치. 넓은 화면(1200 이상)에서 왼쪽은 지도, 오른쪽은 판이다. 별 판은 지도를 곁에서 늦게 읽는다(그 폭 밖에서는 읽지 않는다).
+#[derive(Clone, Debug)]
+pub struct StarsPage {
+    /// 곁 지도 조각 주소. 지도 화면은 본문에 지도가 있어 없다.
+    pub side: Option<String>,
 }
 
 /// 잠금·오류·오프라인(화면 31)의 갈래. 큰 표지와 제목, 갈 곳이 갈래마다 다르다.
@@ -431,6 +500,8 @@ pub struct ItemView {
     pub edit: Option<Edit>,
     /// 이 항목에 열린 봇 제안(여백). 데스크톱은 본문 오른쪽, 그 밖은 본문 아래.
     pub margin: Vec<Row>,
+    /// 이 항목이 붙은 별(이름, 별 판 주소).
+    pub stars: Vec<(String, String)>,
 }
 
 /// 제안 하나(`/proposals/{id}`, 화면 11). 묻는 것, 누가 언제, 까닭, 바뀔 값, 고르기.
@@ -701,6 +772,8 @@ pub struct Doc {
     pub tri: Option<Tri>,
     /// 넓은 화면에서 카드를 여러 줄로 늘어놓는 페이지(봇 목록).
     pub cards: bool,
+    /// 별자리 화면(지도, 별 판).
+    pub stars: Option<StarsPage>,
 }
 
 impl Doc {
@@ -719,6 +792,7 @@ impl Doc {
             wide: false,
             tri: None,
             cards: false,
+            stars: None,
         }
     }
 
@@ -750,6 +824,7 @@ impl Doc {
             wide: false,
             tri: None,
             cards: false,
+            stars: None,
         }
     }
 
@@ -890,6 +965,7 @@ fn item_json(it: &ItemView) -> Value {
         ("old_href", opt(it.old_href.as_deref())),
         ("edit", edit),
         ("proposals", Value::List(it.margin.iter().map(row_json).collect())),
+        ("stars", Value::List(it.stars.iter().map(|(n, h)| Value::dict([("name", Value::str(n)), ("href", Value::str(h))])).collect())),
     ])
 }
 
@@ -1071,6 +1147,10 @@ fn item_md(it: &ItemView) -> String {
     line.extend(it.meta.iter().map(|m| md_inline(m)));
     if !line.is_empty() {
         out.push_str(&format!("{}\n\n", line.join(" | ")));
+    }
+    if !it.stars.is_empty() {
+        let s: Vec<String> = it.stars.iter().map(|(n, h)| format!("[{}]({h}.md)", md_inline(n))).collect();
+        out.push_str(&format!("{}: {}\n\n", words::STAR_OF, s.join(", ")));
     }
     for p in &it.plan {
         let mut v = if p.value.is_empty() { Vec::new() } else { vec![md_inline(&p.value)] };
@@ -1376,9 +1456,122 @@ fn block_json(b: &Block) -> Value {
                 ),
             ),
             ("more", Value::int(s.more as i128)),
+            ("next", opt(s.next.as_deref())),
             ("empty", Value::str(s.empty)),
         ]),
+        Block::Map(m) => map_json(m),
+        Block::Star(h) => star_json(h),
     }
+}
+
+fn chip_json(c: &Chip) -> Value {
+    Value::dict([
+        ("code", Value::str(c.code)),
+        ("label", Value::str(&c.label)),
+        ("count", c.count.map_or(Value::Null, |n| Value::int(n as i128))),
+        ("href", Value::str(&c.href)),
+        ("here", Value::Bool(c.here)),
+    ])
+}
+
+fn map_json(m: &MapView) -> Value {
+    Value::dict([
+        ("role", Value::str(role::STAR_MAP)),
+        (
+            "center",
+            Value::dict([("name", Value::str(&m.center.0)), ("href", Value::str(&m.center.1)), ("here", Value::Bool(m.center_here))]),
+        ),
+        (
+            "stars",
+            Value::List(
+                m.stars
+                    .iter()
+                    .map(|x| {
+                        Value::dict([
+                            ("id", Value::str(&x.id)),
+                            ("name", Value::str(&x.name)),
+                            ("href", Value::str(&x.href)),
+                            ("total", Value::int(x.total as i128)),
+                            ("today", Value::int(x.today as i128)),
+                            ("here", Value::Bool(x.here)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        ("chips", Value::List(m.chips.iter().map(chip_json).collect())),
+    ])
+}
+
+fn star_json(h: &StarHead) -> Value {
+    Value::dict([
+        ("role", Value::str(role::STAR)),
+        ("id", opt(h.id.as_deref())),
+        ("name", Value::str(&h.name)),
+        (
+            "crumbs",
+            Value::List(h.crumbs.iter().map(|(n, href)| Value::dict([("name", Value::str(n)), ("href", Value::str(href))])).collect()),
+        ),
+        ("counts", Value::List(h.counts.iter().map(Value::str).collect())),
+        ("note", opt(h.note.as_deref())),
+        ("split", opt(h.split.as_deref())),
+        ("chips", Value::List(h.chips.iter().map(chip_json).collect())),
+    ])
+}
+
+fn chips_md(chips: &[Chip]) -> String {
+    let parts: Vec<String> = chips
+        .iter()
+        .map(|c| {
+            let label = match c.count {
+                Some(n) => format!("{} {n}", md_inline(&c.label)),
+                None => md_inline(&c.label),
+            };
+            if c.here { format!("**{label}**") } else { format!("[{label}]({})", c.href) }
+        })
+        .collect();
+    if parts.is_empty() { String::new() } else { format!("{}\n\n", parts.join(" | ")) }
+}
+
+fn map_md(m: &MapView) -> String {
+    let here = if m.center_here { format!(" | {}", words::STARS_HERE) } else { String::new() };
+    let mut out = format!("## {} | [{}]({}){here}\n\n", words::STARS_MAP, md_inline(&m.center.0), m.center.1);
+    for x in &m.stars {
+        let mut cells = vec![format!("[{}]({})", md_inline(&x.name), x.href), words::star_total(x.total)];
+        if x.today > 0 {
+            cells.push(words::star_today(x.today));
+        }
+        if x.here {
+            cells.push(words::STARS_HERE.to_owned());
+        }
+        out.push_str(&format!("- {} | #{}\n", cells.join(" | "), x.id));
+    }
+    if m.stars.is_empty() {
+        out.push_str(words::STARS_EMPTY);
+        out.push('\n');
+    }
+    out.push('\n');
+    out.push_str(&chips_md(&m.chips));
+    out
+}
+
+fn star_md(h: &StarHead) -> String {
+    let mut out = String::new();
+    if !h.crumbs.is_empty() {
+        let c: Vec<String> = h.crumbs.iter().map(|(n, href)| format!("[{}]({href})", md_inline(n))).collect();
+        out.push_str(&format!("{} | {}\n\n", c.join(" | "), md_inline(&h.name)));
+    }
+    if !h.counts.is_empty() {
+        out.push_str(&format!("{}\n\n", h.counts.join(" | ")));
+    }
+    if let Some(n) = &h.note {
+        out.push_str(&format!("> {}\n\n", md_inline(n)));
+    }
+    if let Some(n) = &h.split {
+        out.push_str(&format!("> {}\n\n", md_inline(n)));
+    }
+    out.push_str(&chips_md(&h.chips));
+    out
 }
 
 fn seat_json(b: &SeatBox) -> Value {
@@ -1540,7 +1733,12 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
                 if s.more > 0 {
                     out.push_str(&format!("{}\n\n", words::more(s.more)));
                 }
+                if let Some(n) = &s.next {
+                    out.push_str(&format!("[{}]({n})\n\n", words::NEXT_PAGE));
+                }
             }
+            Block::Map(m) => out.push_str(&map_md(m)),
+            Block::Star(h) => out.push_str(&star_md(h)),
         }
     }
     if d.path.is_some() {

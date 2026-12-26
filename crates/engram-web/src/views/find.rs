@@ -101,6 +101,7 @@ pub async fn load(web: &Web, who: &Caller, q: &str) -> Doc {
         groups: vec![Group { label: None, rows }],
         empty,
         more: 0,
+        next: None,
     }));
     d
 }

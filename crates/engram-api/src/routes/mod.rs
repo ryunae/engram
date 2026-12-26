@@ -165,6 +165,8 @@ pub fn reads<'a>(a: &'a Arc<App>, path: &str, q: &'a Q) -> Option<Job<'a>> {
         "/proposal" => Box::pin(a.proposal(q)),
         "/sets" => Box::pin(a.sets(q)),
         "/set" => Box::pin(a.set(q)),
+        "/stars" => Box::pin(a.stars(q)),
+        "/star" => Box::pin(a.star(q)),
         _ => return None,
     })
 }

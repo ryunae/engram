@@ -211,6 +211,116 @@ pub fn sets() -> Vec<Value> {
     ]
 }
 
+/// 가짜 별자리(`/stars`). 맨 위 별 10개(고정 하나), 「요리 연습」 아래 별 둘. 이름은 지어낸 것이다.
+pub const STAR_BIG: i64 = 701;
+pub const STAR_SUB: i64 = 711;
+pub fn stars() -> Value {
+    let star = |id: i64, name: &str, parent: Option<i64>, notes: i64, tasks: i64, events: i64, today: i64| {
+        json!({"id": id, "name": name, "status": "진행중", "stage": "진행중", "parent_id": parent, "notes": notes, "notes_own": notes,
+               "tasks": tasks, "events": events, "logs": 0, "today": today, "memories": 0, "total": notes + tasks + events,
+               "last_at": "2026-12-27T21:00:00+09:00"})
+    };
+    json!({"today": "2026-12-28", "split_at": 100, "memories": 2, "pins": [704],
+           "floating": {"notes": 5, "tasks": 2, "events": 1},
+           "stars": [
+               star(STAR_BIG, "요리 연습", None, 230, 2, 1, 1),
+               star(STAR_SUB, "식단 기록", Some(STAR_BIG), 110, 0, 0, 0),
+               star(712, "빵 굽기", Some(STAR_BIG), 9, 1, 0, 0),
+               star(702, "여행 계획", None, 40, 0, 2, 0),
+               star(703, "집안일", None, 12, 4, 0, 2),
+               star(704, "글쓰기", None, 3, 0, 0, 0),
+               star(705, "운동", None, 30, 1, 0, 0),
+               star(706, "책 읽기", None, 25, 0, 0, 0),
+               star(707, "음악", None, 8, 0, 0, 0),
+               star(708, "정원", None, 6, 0, 0, 0),
+               star(709, "사진", None, 2, 0, 0, 0),
+               star(710, "일 공부", None, 1, 0, 0, 0)]})
+}
+
+/// 가짜 별 판(`/star`). 「요리 연습」(큰 별, 쪽 둘), 「식단 기록」(아래 별), 떠 있는 것, 기억. 그 밖의 이름은 없다.
+fn star_reply(path: &str) -> Reply {
+    let q = engram_core::url::parse_qs(path.split_once('?').map_or("", |(_, q)| q));
+    let one = |k: &str| q.get(k).and_then(|v| v.first()).cloned();
+    let note = |id: i64, title: &str, at: &str, sub: Option<&str>, by: Option<(&str, Option<i64>)>| {
+        json!({"id": id, "title": title, "type": null, "tags": [], "occurred_at": at, "created_by": "user", "sub": sub,
+               "linked": by.map(|(a, set)| json!({"actor": a, "set_id": set}))})
+    };
+    let set = || {
+        let mut x = sets().into_iter().find(|x| x["id"] == 32).unwrap();
+        let o = x.as_object_mut().unwrap();
+        o.remove("items_list");
+        o.remove("links_list");
+        o.insert("items".into(), json!(1));
+        o.insert("links".into(), json!(1));
+        o.insert("added".into(), json!(40));
+        x
+    };
+    match one("what").as_deref() {
+        Some("floating") => {
+            return Reply::json(
+                200,
+                &json!({"what": "floating", "today": "2026-12-28",
+                "counts": {"notes": 1, "confirmed": 1, "tasks": 1, "events": 0},
+                "tasks": [{"id": 851, "title": "떠 있는 할 일", "status": "todo", "day": null, "tags": [], "created_by": "user"}],
+                "events": [],
+                "notes": [note(852, "떠 있는 노트", "2026-12-20T10:00:00+09:00", None, None)], "next": null}),
+            );
+        }
+        Some("memory") => {
+            let mut a = note(861, "예시 기억 하나", "2026-12-27T10:00:00+09:00", None, None);
+            a["type"] = json!("기억");
+            a["confirmed"] = json!(true);
+            a["stars"] = json!(["요리 연습"]);
+            let mut b = note(862, "확인 안 한 기억", "2026-12-26T10:00:00+09:00", None, None);
+            b["type"] = json!("기억");
+            b["confirmed"] = json!(false);
+            b["stars"] = json!([]);
+            b["created_by"] = json!("helper");
+            return Reply::json(
+                200,
+                &json!({"what": "memory", "today": "2026-12-28",
+                "counts": {"notes": 2, "confirmed": 1, "tasks": 0, "events": 0}, "tasks": [], "events": [], "notes": [a, b], "next": null}),
+            );
+        }
+        Some(_) => return Reply::json(400, &json!({"error": "bad_request"})),
+        None => {}
+    }
+    let name = one("name").unwrap_or_default();
+    let star = |id: i64, name: &str| json!({"id": id, "name": name, "status": "진행중", "stage": "진행중", "live": true});
+    let v = match name.as_str() {
+        "요리 연습" if one("cursor").is_some() => json!({
+            "today": "2026-12-28", "split_at": 100, "star": star(STAR_BIG, "요리 연습"), "parent": null, "children": [],
+            "counts": {"notes": 230, "notes_own": 111, "tasks": 2, "events": 1, "logs": 0, "today": 1},
+            "tasks": [], "events": [], "logs": [], "sets": [],
+            "notes": [note(803, "지난달 장보기 메모", "2025-11-02T09:00:00+09:00", None, None)], "next": null}),
+        "요리 연습" => json!({
+            "today": "2026-12-28", "split_at": 100, "star": star(STAR_BIG, "요리 연습"), "parent": null,
+            "children": [{"id": STAR_SUB, "name": "식단 기록", "live": true, "notes": 110, "total": 110},
+                         {"id": 712, "name": "빵 굽기", "live": true, "notes": 9, "total": 10}],
+            "counts": {"notes": 230, "notes_own": 111, "tasks": 2, "events": 1, "logs": 0, "today": 1},
+            "tasks": [{"id": 821, "title": "양념 사 두기", "status": "todo", "day": "2026-12-27", "tags": [], "created_by": "user", "sub": null},
+                      {"id": 822, "title": "반죽 비율 적기", "status": "blocked", "day": null, "tags": [], "created_by": "user", "sub": "빵 굽기"}],
+            "events": [{"id": 831, "title": "요리 수업", "day": "2026-12-30", "end_day": null, "starts_at": "19:00:00", "created_by": "user", "sub": null}],
+            "logs": [],
+            "sets": [set()],
+            "notes": if one("own").is_some() {
+                json!([note(801, "국물 내는 법", "2026-12-28T08:00:00+09:00", None, Some(("user", None)))])
+            } else {
+                json!([note(801, "국물 내는 법", "2026-12-28T08:00:00+09:00", None, Some(("user", None))),
+                       note(802, "아침 식단", "2026-12-27T08:00:00+09:00", Some("식단 기록"), Some(("helper", Some(32))))])
+            },
+            "next": "1766790000000000_802"}),
+        "식단 기록" => json!({
+            "today": "2026-12-28", "split_at": 100, "star": star(STAR_SUB, "식단 기록"),
+            "parent": {"id": STAR_BIG, "name": "요리 연습", "live": true}, "children": [],
+            "counts": {"notes": 110, "notes_own": 110, "tasks": 0, "events": 0, "logs": 0, "today": 0},
+            "tasks": [], "events": [], "logs": [], "sets": [],
+            "notes": [note(NOTE_ID, "아침 생각", "2026-12-27T21:30:00+09:00", None, Some(("helper", Some(32))))], "next": null}),
+        _ => return Reply::json(404, &json!({"error": "not_found"})),
+    };
+    Reply::json(200, &v)
+}
+
 /// 묶음 머리(`/sets` 의 줄).
 fn set_head(x: &Value) -> Value {
     let mut h = x.clone();
@@ -368,7 +478,8 @@ impl Store {
         st.others.insert(
             NOTE_ID,
             json!({"id": NOTE_ID, "kind": "note", "title": "아침 생각", "status": "active", "version": 1, "body": NOTE_BODY,
-                   "body_parts": 1, "tags": ["생각"], "props": {}, "created_by": "user"}),
+                   "body_parts": 1, "tags": ["생각"], "props": {}, "created_by": "user",
+                   "areas": [{"id": STAR_SUB, "name": "식단 기록", "link_id": 9001, "via": null, "parent": {"id": STAR_BIG, "name": "요리 연습"}}]}),
         );
         st.others.insert(
             LONG_NOTE_ID,
@@ -936,6 +1047,8 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
             "/agenda" if r.path.contains("from=2026-12-29&to=2027-01-04") => agenda(),
             "/todos" => todos(),
             "/activity" => activity(),
+            "/stars" => stars(),
+            "/star" => return Some(star_reply(&r.path)),
             _ => return Some(Reply::json(404, &json!({"error": "no_route"}))),
         };
         Some(Reply::json(200, &v))

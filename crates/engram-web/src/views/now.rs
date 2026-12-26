@@ -210,6 +210,7 @@ fn past(c: &Ctx, yesterday: &Value, today: &Value) -> Section {
         groups: vec![Group { label: Some(words::YESTERDAY.to_owned()), rows: y }, Group { label: Some(words::TODAY.to_owned()), rows: t }],
         empty: words::EMPTY_PAST,
         more,
+        next: None,
     }
 }
 
@@ -295,6 +296,7 @@ fn live(c: &Ctx, sets: &Value) -> Section {
         groups,
         empty: words::EMPTY_LIVE,
         more: 0,
+        next: None,
     }
 }
 
@@ -309,6 +311,7 @@ fn waiting(c: &Ctx, list: &Value) -> (Section, usize) {
         groups: vec![Group { label: None, rows }],
         empty: words::EMPTY_WAITING,
         more: n.saturating_sub(shown),
+        next: None,
     };
     (sec, n)
 }
@@ -359,6 +362,7 @@ fn within_today(c: &Ctx, today: &Value) -> Section {
         groups: vec![Group { label: None, rows }],
         empty: words::EMPTY_TODAY,
         more: 0,
+        next: None,
     }
 }
 
@@ -409,6 +413,7 @@ fn ahead(c: &Ctx, today: &Value, agenda: &Value, todos: &Value) -> Section {
         groups,
         empty: words::EMPTY_AHEAD,
         more: total_undated.saturating_sub(SOMEDAY_TOP.min(undated.len())),
+        next: None,
     }
 }
 

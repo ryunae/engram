@@ -38,6 +38,7 @@ mod routes;
 mod routine;
 mod sets;
 mod share;
+mod stars;
 mod token;
 mod value;
 #[cfg(feature = "work")]

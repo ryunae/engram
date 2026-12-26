@@ -57,6 +57,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/proposal", READ),
     ("GET", "/sets", READ),
     ("GET", "/set", READ),
+    ("GET", "/stars", READ),
+    ("GET", "/star", READ),
     ("GET", "/memories", RONDO_READ),
     ("GET", "/resolve", READ),
     ("GET", "/links", READ),

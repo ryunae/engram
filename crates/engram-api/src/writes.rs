@@ -15,7 +15,9 @@ use crate::reads::paged;
 use crate::value::{at, dict_of, int_of, into_dict, items_of, list_of};
 
 const TAG_OPS: [&str; 4] = ["rename", "merge", "delete", "add"];
-const PREFS: [&str; 4] = ["nav", "day_cards", "tabs", "brief_rules"];
+const PREFS: [&str; 5] = ["nav", "day_cards", "tabs", "brief_rules", "star_pins"];
+/// 별자리 지도에 늘 놓는 큰 별 수의 끝(지도 둘레 자리 수).
+const STAR_PINS_TOP: usize = 8;
 const TAG_NAMES_SECONDS: u64 = 60;
 /// 붙여 넣는 이미지의 종류와 한 장의 바이트 수. 마이그레이션 052 의 표 규칙과 같다.
 const IMAGE_MIMES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -420,7 +422,11 @@ impl App {
     pub async fn pref_set(&self, d: D) -> R {
         let w = self.owner(&d)?;
         let (name, value) = (d.get("name"), d.get("value"));
-        let wrong = || bad("name 은 nav, day_cards, tabs 가운데 하나에 value 는 글자 목록, 또는 brief_rules 에 value 는 노트 번호");
+        let wrong = || {
+            bad(
+                "name 은 nav, day_cards, tabs 가운데 하나에 value 는 글자 목록, brief_rules 에 value 는 노트 번호, star_pins 에 value 는 영역 번호 목록(8개까지)",
+            )
+        };
         let Some(Value::Str(name)) = name.filter(|n| matches!(n, Value::Str(s) if PREFS.contains(&s.as_str()))) else {
             return Err(wrong());
         };
@@ -428,6 +434,11 @@ impl App {
         let fits = |v: &&Value| match (name.as_str(), v) {
             ("brief_rules", Value::Int(n)) => n.parse::<i64>().is_ok_and(|n| n > 0),
             ("brief_rules", _) => false,
+            // star_pins: 별자리 지도에 늘 놓는 큰 별(영역 번호, 차례대로). 살아 있는 맨 위 영역인지는 읽을 때 본다(core.star_map)
+            ("star_pins", Value::List(items)) => {
+                items.len() <= STAR_PINS_TOP && items.iter().all(|x| matches!(x, Value::Int(n) if n.parse::<i64>().is_ok_and(|n| n > 0)))
+            }
+            ("star_pins", _) => false,
             (_, Value::List(items)) => items.iter().all(|x| matches!(x, Value::Str(_))),
             _ => false,
         };
