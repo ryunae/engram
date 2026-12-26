@@ -56,6 +56,18 @@ impl Who {
     pub fn remote(&self) -> bool {
         self.scopes.iter().any(|s| s == "remote")
     }
+
+    /// 론도 토큰. rondo 가 들어 있으면 다른 범위가 같이 있어도 rondo 로만 다룬다(remote 와 같은 까닭).
+    /// remote 도 같이 있으면 remote 가 먼저다(둘 다 좁은 길이라 어느 쪽이든 넓게 열리지 않는다).
+    pub fn rondo(&self) -> bool {
+        !self.remote() && self.scopes.iter().any(|s| s == "rondo")
+    }
+}
+
+/// 론도 토큰에 열리는 요청. GET 이고 경로가 글자 그대로 [`RONDO_GETS`](engram_core::module::RONDO_GETS) 중 하나다.
+/// 그 밖은 모두 403 token_scope 다. 연결이 닫혀 있는지는 `http::serve` 가 그다음에 본다(404 connection_off).
+pub fn rondo_route(method: &str, path: &str) -> bool {
+    method == "GET" && engram_core::module::RONDO_GETS.contains(&path)
 }
 
 /// remote 토큰에 열리는 요청. GET 이고 경로가 글자 그대로 [`REMOTE_GETS`] 중 하나다. 그 밖은 모두 403 token_scope 다.
@@ -204,6 +216,25 @@ mod tests {
             assert!(!allows(&who(&["remote"]).scopes, need), "{need}");
         }
         assert!(engram_core::module::needs_token("remote"));
+    }
+
+    /// rondo 는 두 GET 경로만 열리고, 아무 범위도 품지 않고, 섞여 있어도 rondo 다. remote 가 같이 있으면 remote 다.
+    #[test]
+    fn rondo_is_narrow() {
+        let who = |v: &[&str]| Who { actor: "rondo".into(), scopes: v.iter().map(|x| (*x).to_owned()).collect() };
+        for p in GET_PATHS {
+            assert_eq!(rondo_route("GET", p), ["/brief", "/memories"].contains(p), "{p}");
+        }
+        for p in ["/brief", "/memories", "/rondo", "/rondo/switch"] {
+            assert!(!rondo_route("POST", p) && !rondo_route("PUT", p), "{p}");
+        }
+        assert!(!rondo_route("GET", "/rondo") && !rondo_route("GET", "/brief/reads") && !rondo_route("GET", "/memories/"));
+        assert!(who(&["rondo"]).rondo() && who(&["read", "rondo", "write"]).rondo() && !who(&["read"]).rondo());
+        assert!(!who(&["remote", "rondo"]).rondo() && who(&["remote", "rondo"]).remote());
+        for need in ["read", "work", "write", "owner", "ledger"] {
+            assert!(!allows(&who(&["rondo"]).scopes, need), "{need}");
+        }
+        assert!(engram_core::module::needs_token("rondo"));
     }
 
     /// read·work 토큰 봇이 하던 읽기는 그대로 된다. 지금 있는 GET 경로 전부.

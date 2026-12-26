@@ -144,7 +144,7 @@ pub const ACTIONS: &[Action] = &[
     built(act("revert_change", Post, "/changes/{id}/revert", Who::Both, L::OwnOnly, words::ACT_REVERT)),
     built(act("revert_set", Post, "/sets/{id}/revert", Who::Both, L::OwnOnly, words::ACT_REVERT_SET)),
     act("bot_trust", Post, "/bots/{bot}/trust", Who::Human, L::None, words::ACT_BOT_TRUST),
-    act("module", Post, "/modules/{name}", Who::Human, L::None, words::ACT_MODULE),
+    built(act("module", Post, "/modules/{name}", Who::Human, L::None, words::ACT_MODULE)),
 ];
 
 pub fn find(name: &str) -> &'static Action {

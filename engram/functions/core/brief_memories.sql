@@ -1,4 +1,4 @@
-CREATE OR REPLACE FUNCTION core.brief_memories(p_hide text[], p_actor text, p_area bigint, p_project bigint DEFAULT NULL)
+CREATE OR REPLACE FUNCTION core.brief_memories(p_hide text[], p_actor text, p_area bigint, p_project bigint DEFAULT NULL, p_tag text DEFAULT NULL)
  RETURNS jsonb
  LANGUAGE sql
  STABLE
@@ -12,6 +12,7 @@ AS $function$
   --   가릴 태그(p_hide, 바깥 문)가 있으면 core.area_hidden 으로 가린 영역과 가릴 태그의 기억을 뺀다.
   -- 칸 「프로젝트 전용」이 켜진 기억은 그 기억의 프로젝트(p_project)로 부를 때만 싣는다. 그래서 빠진 수는 elsewhere.
   --   프로젝트가 붙어 있기만 한 기억은 늘 싣는다. 세 인자로 부르는 옛 실행 파일은 p_project 가 null 이다.
+  -- 태그(p_tag, 론도 연결)를 주면 그 태그가 붙은 기억만 싣고 센다(예산·cut·elsewhere 모두 그 기억 안에서). 옛 실행 파일은 null 이다.
   -- mine: 부른 봇(p_actor)이 남긴 확인 안 된 제안의 제목과 번호만(본문은 안 싣는다). 30일 넘은 것은 수(mine_old)만.
   with live as (
     select i.id, i.title, i.body, i.props, i.tags, i.created_by, i.received_at, i.project_id,
@@ -27,7 +28,7 @@ AS $function$
     select l.*, coalesce(l.props -> '프로젝트 전용' = 'true', false) and l.project_id is distinct from p_project as elsewhere
       from live l
       join core.items i on i.id = l.id
-     where i.type = '기억' and not core.memory_hidden(l.id)
+     where i.type = '기억' and not core.memory_hidden(l.id) and (p_tag is null or p_tag = any (l.tags))
        and (p_area is null or l.id in (select * from core.member_ids(p_area)) or core.areas_of(l.id) = '[]'::jsonb)),
   mem as (
     select l.*, left(l.body, 500) as cut_body, case when l.own then 4000 else 10000 end as cap,

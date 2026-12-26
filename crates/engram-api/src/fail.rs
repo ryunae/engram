@@ -58,7 +58,7 @@ pub fn status(reason: &str) -> u16 {
         "bad_token" | "token_required" => 401,
         "meta_missing" => 503,
         "read_only" => 423,
-        "not_found" => 404,
+        "not_found" | "connection_off" => 404,
         "empty_query"
         | "unknown_actor"
         | "invalid_change"
@@ -100,6 +100,7 @@ mod tests {
         ("version_conflict", 409),
         ("already_exists", 409),
         ("not_found", 404),
+        ("connection_off", 404),
         ("empty_query", 400),
         ("unknown_actor", 400),
         ("invalid_change", 400),

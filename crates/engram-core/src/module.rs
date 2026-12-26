@@ -29,6 +29,12 @@ pub trait Module: Sync {
     fn write_scope(&self, path: &str) -> &'static str {
         if self.work_write(path) { "work" } else { "write" }
     }
+    /// 바깥 시스템이 엔그램 글을 가져가는 연결인지. 연결은 설정(`[modules] enabled`)에 있어도 주인이 스위치로 열어야
+    /// 쓰인다(처음엔 닫힘, DB `core.module_switches`). 설정은 이 엔그램에 그 연결이 있는지, 스위치는 지금 열지를 정한다.
+    /// 스위치는 [`Module::api`] 첫 머리로 읽고(`GET`) `<머리>/switch` 로 바꾼다(`POST`, 주인만).
+    fn door(&self) -> bool {
+        false
+    }
 }
 
 struct Manuscript;
@@ -128,6 +134,45 @@ impl Module for Ledger {
     }
 }
 
+/// 론도 연결. 론도(개발 일을 다른 AI 에게 맡기는 도구)가 일을 맡기기 전에 사용자가 태그 [`RONDO_TAG`] 로 표시한 확인된
+/// 기억을 읽어 지시서 앞에 붙인다. 그 글은 다른 회사 AI 에게 넘어가니 [`Module::door`] 연결이다. 론도 토큰(범위 `rondo`)은
+/// [`RONDO_GETS`] 두 길만 쓰고, 스위치가 닫혀 있으면 두 길 모두 404 `connection_off` 다. 론도는 401·403 이면 일을 멈추고
+/// 사용자에게 묻고, 그 밖의 답이면 기억 없이 그대로 돈다. 스위치 읽기(`GET /rondo`, 론도 토큰 목록이 든다)와 바꾸기
+/// (`POST /rondo/switch`)는 주인만이다.
+struct Rondo;
+
+impl Module for Rondo {
+    fn name(&self) -> &'static str {
+        "rondo"
+    }
+    fn title(&self) -> &'static str {
+        "론도 연결"
+    }
+    fn api(&self) -> &'static [&'static str] {
+        &["/rondo"]
+    }
+    /// 옛 화면에는 없다. 스위치는 새 화면 봇 화면 맨 아래 모듈 칸에 있다.
+    fn screens(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn read_scope(&self, _path: &str) -> &'static str {
+        "owner"
+    }
+    fn write_scope(&self, _path: &str) -> &'static str {
+        "owner"
+    }
+    fn door(&self) -> bool {
+        true
+    }
+}
+
+/// rondo 범위(론도 토큰)에 열리는 GET 경로. 글자 그대로 같아야 한다. 그 밖은 모두 403 token_scope 다.
+/// 두 길 모두 [`RONDO_TAG`] 가 붙은 확인된 기억만 내고, 가릴 태그([`REMOTE_HIDE`])와 가린 영역은 뺀다.
+pub const RONDO_GETS: [&str; 2] = ["/brief", "/memories"];
+
+/// 사용자가 론도에 실어도 된다고 표시한 기억의 태그. 론도 쪽 `ENGRAM_MARK` 와 같은 글자다.
+pub const RONDO_TAG: &str = "론도";
+
 /// 받은 내역 넣기. ledger_inbox 범위 봇은 이것 하나만 쓴다(장부 읽기·초안은 안 된다).
 const LEDGER_INBOX: &str = "/ledger/inbox";
 
@@ -153,7 +198,7 @@ const LEDGER_OWNER_WRITES: [&str; 13] = [
 ];
 
 /// 이 저장소가 아는 모듈 전부.
-pub static ALL: [&dyn Module; 4] = [&Manuscript, &Work, &Agent, &Ledger];
+pub static ALL: [&dyn Module; 5] = [&Manuscript, &Work, &Agent, &Ledger, &Rondo];
 
 /// API 경로를 가진 모듈(켜졌는지는 보지 않는다). 코어 경로면 없다.
 pub fn api_owner(path: &str) -> Option<&'static dyn Module> {
@@ -198,7 +243,9 @@ fn read_scope_in(all: &[&'static dyn Module], path: &str) -> &'static str {
 /// ledger_owner 는 ledger 를 품고 owner 만 이것을 품는다. 장부 확정·정리를 맡은 봇의 범위다.
 /// remote 는 바깥에서 붙는 읽기 문(`engram-mcp-http`)의 범위다. 혼자만 쓰고, [`REMOTE_GETS`] 여섯 경로만 열리고,
 /// 가릴 태그([`REMOTE_HIDE`])가 붙은 글은 안 보인다. 아무것도 품지 않고 아무도 이 범위의 거르기를 타지 않는다.
-pub const SCOPES: [&str; 8] = ["read", "work", "write", "owner", "ledger", "ledger_inbox", "ledger_owner", "remote"];
+/// rondo 는 론도 연결([`Rondo`])의 범위다. remote 처럼 혼자만 쓰고 [`RONDO_GETS`] 두 경로만 열리며, 연결 스위치가
+/// 닫혀 있으면 그 둘도 404 다. 아무것도 품지 않는다(owner 는 품지만 owner 토큰이 이 범위의 거르기를 타지는 않는다).
+pub const SCOPES: [&str; 9] = ["read", "work", "write", "owner", "ledger", "ledger_inbox", "ledger_owner", "remote", "rondo"];
 
 /// remote 범위에 열리는 GET 경로. 글자 그대로 같아야 한다(`/item/versions` 는 아니다).
 pub const REMOTE_GETS: [&str; 6] = ["/find", "/item", "/health", "/agenda", "/todos", "/brief"];
@@ -295,7 +342,7 @@ mod tests {
     fn missing_means_all_on() {
         for text in ["", "[modules]\n", "x = 1\n"] {
             let (m, warn) = of(text);
-            assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger"], "{text:?}");
+            assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo"], "{text:?}");
             assert!(warn.is_empty());
             assert!(!m.api_off("/ms/tree") && !m.screen_off("/write"));
         }
@@ -305,7 +352,7 @@ mod tests {
     fn only_built_modules_stay_on() {
         let (m, gone) = Modules::all_on().only(&["work"]);
         assert_eq!(m.names(), ["work"]);
-        assert_eq!(gone, ["manuscript", "agent", "ledger"]);
+        assert_eq!(gone, ["manuscript", "agent", "ledger", "rondo"]);
         assert!(m.api_off("/ms/tree") && m.screen_off("/ai") && !m.api_off("/work/now"));
         let (m, gone) = of("[modules]\nenabled = [\"agent\"]\n").0.only(&["manuscript", "work", "agent"]);
         assert_eq!((m.names(), gone), (vec!["agent"], vec![]), "설정이 끈 모듈은 빌드에 있어도 꺼진 채");
@@ -335,10 +382,10 @@ mod tests {
         assert_eq!(m.names(), ["work"]);
         assert_eq!(warn.len(), 2);
         let (m, warn) = of("[modules]\nenabled = \"work\"\n");
-        assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger"]);
+        assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo"]);
         assert_eq!(warn.len(), 1);
         let (m, warn) = of("modules = 1\n");
-        assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger"]);
+        assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo"]);
         assert_eq!(warn.len(), 1);
     }
 
@@ -390,8 +437,8 @@ mod tests {
         for p in ["/privatex", "/items", "/file", "/find", "/health", "/ms/tree", "/work/overview", "/agent/runs"] {
             assert_eq!(read_scope_in(&all, p), "read", "{p}");
         }
-        // 장부 말고는 모두 read 다(봇의 read 토큰이 하던 읽기가 그대로 된다)
-        for m in ALL.iter().filter(|m| m.name() != "ledger") {
+        // 장부와 론도 연결(스위치와 토큰 목록) 말고는 모두 read 다(봇의 read 토큰이 하던 읽기가 그대로 된다)
+        for m in ALL.iter().filter(|m| m.name() != "ledger" && m.name() != "rondo") {
             for h in m.api() {
                 assert_eq!(read_scope(h), "read", "{}", m.name());
                 assert_eq!(read_scope(&format!("{h}/x")), "read", "{}", m.name());
@@ -441,6 +488,22 @@ mod tests {
         for p in ["/sharex", "/s", "/item", "/image"] {
             assert_eq!((write_scope(p), read_scope(p)), ("write", "read"), "{p}");
         }
+    }
+
+    #[test]
+    fn rondo_is_a_door_only_the_owner_switches() {
+        assert_eq!(api_owner("/rondo").map(|m| m.name()), Some("rondo"));
+        assert_eq!(api_owner("/rondo/switch").map(|m| m.name()), Some("rondo"));
+        assert!(api_owner("/rondox").is_none());
+        assert_eq!((read_scope("/rondo"), write_scope("/rondo/switch")), ("owner", "owner"));
+        assert!(needs_token(read_scope("/rondo")) && needs_token(write_scope("/rondo/switch")));
+        let doors: Vec<&str> = ALL.iter().filter(|m| m.door()).map(|m| m.name()).collect();
+        assert_eq!(doors, ["rondo"]);
+        // 론도 토큰이 읽는 두 길은 코어 경로다(모듈이 꺼져도 다른 봇은 그대로 읽는다)
+        assert!(RONDO_GETS.iter().all(|p| api_owner(p).is_none()));
+        assert!(SCOPES.contains(&"rondo"));
+        let (m, _) = of("[modules]\nenabled = [\"work\"]\n");
+        assert!(m.api_off("/rondo") && m.api_off("/rondo/switch") && !m.api_off("/brief"));
     }
 
     #[test]

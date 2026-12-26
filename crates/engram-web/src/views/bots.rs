@@ -2,7 +2,9 @@
 //! `GET /proposals`(열린 제안)를 함께 부른다.
 //!
 //! - 봇마다 카드 하나: 배지, 이름, 하는 일(`[web.bots."이름표"] role`), 상태(하는 중, 나를 기다림, 쉬는 중), 오늘 한 일,
-//!   최근 묶음(묶음 화면으로, 되돌리기), 지키는 규칙 한 줄. 맨 아래 모듈이 켜졌는지(켜고 끄기는 아직 설정 파일).
+//!   최근 묶음(묶음 화면으로, 되돌리기), 지키는 규칙 한 줄. 맨 아래 모듈이 켜졌는지(모듈은 설정 파일이 정한다).
+//! - 켜진 바깥 연결(론도)은 그 줄 아래 스위치. 상태는 API `GET /rondo`(주인만)로 읽고, 사람 기기에서만 누를 수 있다
+//!   (동작 `module`). 봇과 주인 토큰 없이 읽는 문에는 상태를 보이지 않는다.
 //! - 차례: 하는 중, 나를 기다림, 마지막에 쓴 때가 늦은 봇. 설정에만 있고 7일 동안 안 쓴 봇은 맨 뒤.
 //! - 「막힘」, 「응답 없음」은 맡긴 일(다음 판)이 생기면 더한다. 종류별 권한 표도 다음 판이다.
 
@@ -15,7 +17,7 @@ use jiff::civil::Date;
 use crate::Web;
 use crate::actions::find;
 use crate::api::{ApiFail, bearer};
-use crate::doc::{Act, Block, BotCard, BotState, Doc, Kind, Row, Tab, Toast, Who, You};
+use crate::doc::{Act, Block, BotCard, BotState, Doc, DoorView, Kind, ModuleRow, Row, Tab, Toast, Who, You};
 use crate::guard::Caller;
 use crate::views::proposal::{when, who_of};
 use crate::words;
@@ -184,10 +186,58 @@ fn fail(e: &ApiFail) -> Doc {
     Doc::fail(code, why, None)
 }
 
-/// 주소로 받는 알림 코드. 되돌리기가 끝나거나 거절되면 이 화면으로 돌아온다.
-pub const DID_CODES: &[&str] = &["set_reverted", "set_partly"];
-pub const SAY_CODES: &[&str] =
-    &["set_reverted", "set_too_old", "own_only", "not_found", "api_down", "api_timeout", "api_refused", "api_broken"];
+/// 주소로 받는 알림 코드. 되돌리기나 연결 여닫기가 끝나거나 거절되면 이 화면으로 돌아온다.
+pub const DID_CODES: &[&str] = &["set_reverted", "set_partly", "door_open", "door_shut", "door_same"];
+pub const SAY_CODES: &[&str] = &[
+    "set_reverted",
+    "set_too_old",
+    "own_only",
+    "not_found",
+    "not_door",
+    "door_owner",
+    "bad_form",
+    "api_down",
+    "api_timeout",
+    "api_refused",
+    "api_broken",
+];
+
+/// 바깥 연결 하나의 스위치. 쓸 수 있는 사람이면 반대로 바꾸는 동작을 단다.
+fn door_view(web: &Web, name: &str, v: &Value, today: Date, can: bool) -> DoorView {
+    let open = truthy(v, "on");
+    let act = if can {
+        Act::new(find("module"), &[name], false).map(|a| a.with("on", Some(if open { "0" } else { "1" }.to_owned())))
+    } else {
+        None
+    };
+    DoorView {
+        open,
+        at: when(web, s(v, "at"), today),
+        marked: int(v, "marked").and_then(|n| n.parse().ok()),
+        tokens: list(v, "tokens").len(),
+        last_read: when(web, s(v, "last_read"), today),
+        act,
+    }
+}
+
+/// 모듈 줄. 켜진 바깥 연결은 상태를 읽는다(주인만인 읽기라 봇과 주인 토큰 없는 문은 읽지 않는다).
+/// 상태를 못 읽어도 화면은 그대로 열고 그 줄에만 까닭을 적는다.
+async fn module_rows(web: &Web, who: &Caller, b: Option<String>, today: Date) -> Vec<ModuleRow> {
+    let can = You::of(who).can_write();
+    let mut out = Vec::with_capacity(web.cfg.modules.len());
+    for l in &web.cfg.modules {
+        let door = match l.door.filter(|_| l.on) {
+            None => None,
+            Some(_) if who.is_bot() || b.is_none() => Some(Err("door_hidden")),
+            Some(head) => Some(match web.api.get(b.clone(), head.to_owned()).await {
+                Ok(v) => Ok(door_view(web, l.name, &v, today, can)),
+                Err(e) => Err(e.status().1),
+            }),
+        };
+        out.push(ModuleRow { line: l.clone(), door });
+    }
+    out
+}
 
 pub struct Ask<'a> {
     pub did: Option<&'a str>,
@@ -219,8 +269,14 @@ pub async fn load(web: &Web, who: &Caller, actor: Option<&str>, ask: &Ask<'_>) -
         None => format!("/activity?days={DAYS}&per_actor=1"),
     };
     let api = &web.api;
-    let (sets, act, open) =
-        tokio::join!(api.get(b.clone(), sets_q), api.get(b.clone(), act_q), api.get(b, "/proposals?limit=200".to_owned()));
+    let mods = async {
+        match actor {
+            None => module_rows(web, who, b.clone(), today).await,
+            Some(_) => Vec::new(),
+        }
+    };
+    let (sets, act, open, mods) =
+        tokio::join!(api.get(b.clone(), sets_q), api.get(b.clone(), act_q), api.get(b.clone(), "/proposals?limit=200".to_owned()), mods);
     let (sets, act, open) = match (sets, act, open) {
         (Ok(a), Ok(b), Ok(c)) => (a, b, c),
         (a, b, c) => {
@@ -284,7 +340,7 @@ pub async fn load(web: &Web, who: &Caller, actor: Option<&str>, ask: &Ask<'_>) -
                     link: None,
                 }));
             }
-            d.blocks.push(Block::Modules(web.cfg.modules.clone()));
+            d.blocks.push(Block::Modules(mods));
             d
         }
     };

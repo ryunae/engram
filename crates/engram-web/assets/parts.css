@@ -361,7 +361,31 @@ main .seat { padding-top: var(--sp-4); }
 .st[data-state="waiting"] { color: var(--ink); border-color: var(--acc); font-weight: 700; }
 .st[data-state="on"] { color: var(--ink); }
 .mods ul { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; gap: var(--sp-1); }
-.mods li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--touch); border-bottom: 1px solid var(--line); }
+.mods li { border-bottom: 1px solid var(--line); }
+.mods .mt { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--touch); }
+.mods .dr { display: grid; justify-items: start; gap: var(--sp-1); padding: 0 0 var(--sp-3); }
+.mods .dm { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
+.mods .dn { margin: 0; font-size: var(--fs-sub); color: var(--sub); overflow-wrap: anywhere; }
+.mods li > .dm { padding: 0 0 var(--sp-2); }
+
+/* 켜고 끄는 스위치(공용). 누르면 반대 값을 보낸다. 상태는 손잡이 자리와 글자 둘 다로 보인다. 누르는 칸은 44 이상 */
+.sw {
+  display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 100%; min-height: var(--touch);
+  margin: 0; padding: 0 var(--sp-2) 0 0; border: 0; border-radius: var(--r-s); background: none; color: var(--ink);
+  font: 700 var(--fs-btn)/1.3 var(--sans); text-align: left; cursor: pointer;
+}
+.sw .tr { flex: none; position: relative; width: 44px; height: 26px; border: 1px solid var(--sub); border-radius: var(--r-pill); background: var(--sur); }
+.sw .tr::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--sub); transition: transform .15s ease;
+}
+.sw[aria-checked="true"] .tr { background: var(--ink); border-color: var(--ink); }
+.sw[aria-checked="true"] .tr::after { transform: translateX(18px); background: var(--bg); }
+.sw .sl { min-width: 0; overflow-wrap: anywhere; }
+.sw .sv { flex: none; font-weight: 400; font-size: var(--fs-sub); color: var(--sub); }
+.sw[aria-checked="true"] .sv { font-weight: 700; color: var(--ink); }
+.sw.ro { cursor: default; }
+.sw.ro .tr { border-style: dashed; }
 
 /* 봇 묶음 하나 */
 .set { max-width: var(--page-w); padding: var(--sp-3) var(--sp-4) var(--sp-4); display: grid; gap: var(--sp-3); }

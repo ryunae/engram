@@ -227,8 +227,14 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
     };
     // 바깥 읽기 문의 토큰(remote)은 여섯 GET 경로만 지나가고, 그 여섯은 아래에서 걸러진 길로만 간다
     let remote = who.as_ref().is_some_and(crate::token::Who::remote);
+    // 론도 토큰(rondo)은 두 GET 경로만 지나가고, 연결 스위치가 열려 있을 때만 아래에서 걸러진 길로 간다
+    let rondo = who.as_ref().is_some_and(crate::token::Who::rondo);
     if remote {
         if !crate::token::remote_route(&line.method, &line.path) {
+            return line.fail(reject("token_scope"));
+        }
+    } else if rondo {
+        if !crate::token::rondo_route(&line.method, &line.path) {
             return line.fail(reject("token_scope"));
         }
     } else if line.path != "/health"
@@ -253,6 +259,19 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
     let route = match parts.method.as_str() {
         "GET" => {
             let q = parse_qs(&query);
+            if let Some(w) = who.as_ref().filter(|_| rondo) {
+                // 닫힌 연결은 404 connection_off 다. 론도는 401·403 이면 일을 멈추고 묻고, 그 밖이면 기억 없이 그대로 돈다.
+                // 스위치는 부를 때마다 DB 에서 읽는다(닫은 바로 다음 부름부터 막힌다)
+                return match (app.door_open("rondo").await, no_nul_query(&q)) {
+                    (Err(f), _) | (_, Err(f)) => line.fail(f),
+                    (Ok(false), _) => line.fail(reject("connection_off")),
+                    (Ok(true), Ok(())) if line.path == "/memories" => line.call(Box::pin(app.memories_marked()), Done::Code(200)).await,
+                    (Ok(true), Ok(())) => {
+                        note_brief_read(&app, &w.actor);
+                        line.call(Box::pin(app.brief(&q, Some(w), crate::reads::BriefFor::Rondo)), Done::Code(200)).await
+                    }
+                };
+            }
             if line.path == "/health" {
                 // strict=1 은 쓰기까지 돼야 200 이다. 읽기 전용 정비와 정본이 아닌 호스트는 정상 상태라 기본은 200 이다
                 let strict = crate::args::first(&q, "strict") == Some("1");
@@ -291,8 +310,9 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
                 {
                     note_brief_read(&app, &w.actor);
                 }
+                let to = if outside { crate::reads::BriefFor::Outside } else { crate::reads::BriefFor::Inside };
                 return match no_nul_query(&q) {
-                    Ok(()) => line.call(Box::pin(app.brief(&q, who.as_ref(), outside)), Done::Code(200)).await,
+                    Ok(()) => line.call(Box::pin(app.brief(&q, who.as_ref(), to)), Done::Code(200)).await,
                     Err(f) => line.fail(f),
                 };
             }

@@ -68,7 +68,13 @@ const MODULES: &[(&str, Screens)] = &[
     ("agent", agent::route),
     #[cfg(feature = "ledger")]
     ("ledger", ledger::route),
+    // 론도 연결은 옛 화면이 없다. 스위치는 새 화면(engram-web) 봇 화면에 있다
+    ("rondo", no_screens),
 ];
+
+fn no_screens(_: &Ctx<'_>, _: &str) -> Option<R<Out>> {
+    None
+}
 
 /// 화면 경로를 가진 모듈의 표 줄. 켜졌는지는 `draw` 가 먼저 본다.
 /// 이 실행 파일에 빌드된 모듈 이름.

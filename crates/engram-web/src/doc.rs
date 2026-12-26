@@ -273,7 +273,7 @@ pub enum Block {
     Proposal(Box<ProposalView>),
     Bot(Box<BotCard>),
     Set(Box<SetView>),
-    Modules(Vec<ModuleLine>),
+    Modules(Vec<ModuleRow>),
     Notice(Notice),
     NowBar(NowBar),
     Score(Score),
@@ -622,6 +622,30 @@ pub struct SetView {
 }
 
 pub use crate::config::ModuleLine;
+
+/// 모듈 줄 하나. 바깥 연결(론도)이 켜져 있으면 그 스위치를 함께 싣는다.
+#[derive(Clone, Debug)]
+pub struct ModuleRow {
+    pub line: ModuleLine,
+    /// 켜진 바깥 연결의 스위치. 상태를 못 읽었으면 까닭 코드(`door_hidden`, `api_down` 등). 연결이 아니거나 꺼졌으면 없다.
+    pub door: Option<Result<DoorView, &'static str>>,
+}
+
+/// 바깥 연결의 스위치(마이그레이션 118). 열려 있을 때만 그 연결의 토큰이 글을 읽어 간다.
+#[derive(Clone, Debug)]
+pub struct DoorView {
+    pub open: bool,
+    /// 마지막으로 바꾼 때(보이는 글). 한 번도 안 바꿨으면 없다.
+    pub at: Option<String>,
+    /// 지금 열면 갈 기억 수(론도 태그를 단 확정 기억).
+    pub marked: Option<usize>,
+    /// 살아 있는 연결 토큰 수. 0 이면 열어도 읽어 갈 쪽이 없다.
+    pub tokens: usize,
+    /// 마지막으로 읽어 간 때(보이는 글).
+    pub last_read: Option<String>,
+    /// 반대로 바꾸는 동작(`module`, 칸 `on`). 쓸 수 있는 사람에게만 그린다(막는 것은 서버다).
+    pub act: Option<Act>,
+}
 
 /// 위 막대의 탭.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1103,14 +1127,42 @@ fn set_json(v: &SetView) -> Value {
     ])
 }
 
-fn modules_json(m: &[ModuleLine]) -> Value {
+fn opt_str(v: Option<&String>) -> Value {
+    v.map_or(Value::Null, Value::str)
+}
+
+/// 바깥 연결의 스위치. 못 읽었으면 `{error, text}`, 연결이 아니면 null.
+fn door_json(name: &str, d: Option<&Result<DoorView, &'static str>>) -> Value {
+    match d {
+        None => Value::Null,
+        Some(Err(code)) => Value::dict([("error", Value::str(*code)), ("text", Value::str(words::reason(code)))]),
+        Some(Ok(d)) => Value::dict([
+            ("open", Value::Bool(d.open)),
+            ("at", opt_str(d.at.as_ref())),
+            ("marked", d.marked.map_or(Value::Null, |n| Value::int(n as i128))),
+            ("tokens", Value::int(d.tokens as i128)),
+            ("last_read", opt_str(d.last_read.as_ref())),
+            ("note", Value::str(words::door_note(name))),
+            ("action", d.act.as_ref().map_or(Value::Null, act_json)),
+        ]),
+    }
+}
+
+fn modules_json(m: &[ModuleRow]) -> Value {
     Value::dict([
         ("role", Value::str(role::MODULES)),
         (
             "modules",
             Value::List(
                 m.iter()
-                    .map(|x| Value::dict([("name", Value::str(x.name)), ("title", Value::str(x.title)), ("on", Value::Bool(x.on))]))
+                    .map(|x| {
+                        Value::dict([
+                            ("name", Value::str(x.line.name)),
+                            ("title", Value::str(x.line.title)),
+                            ("on", Value::Bool(x.line.on)),
+                            ("door", door_json(x.line.name, x.door.as_ref())),
+                        ])
+                    })
                     .collect(),
             ),
         ),
@@ -1190,10 +1242,25 @@ fn set_md(v: &SetView) -> String {
     out
 }
 
-fn modules_md(m: &[ModuleLine]) -> String {
+fn modules_md(m: &[ModuleRow]) -> String {
     let mut out = format!("## {}\n\n", words::MODULES_TITLE);
     for x in m {
-        out.push_str(&format!("- {} ({}) | {}\n", x.title, x.name, if x.on { words::MODULE_ON } else { words::MODULE_OFF }));
+        let l = &x.line;
+        out.push_str(&format!("- {} ({}) | {}", l.title, l.name, if l.on { words::MODULE_ON } else { words::MODULE_OFF }));
+        match &x.door {
+            None => out.push('\n'),
+            Some(Err(code)) => out.push_str(&format!(" | {}\n", words::reason(code))),
+            Some(Ok(d)) => {
+                for part in words::door_meta(d.open, d.marked, d.tokens, d.last_read.as_deref(), d.at.as_deref()) {
+                    out.push_str(&format!(" | {part}"));
+                }
+                out.push('\n');
+                out.push_str(&format!("  - {}\n", words::door_note(l.name)));
+                if let Some(a) = &d.act {
+                    out.push_str(&format!("  {}", act_md(a)));
+                }
+            }
+        }
     }
     out.push_str(&format!("\n> {}\n\n", words::MODULES_NOTE));
     out

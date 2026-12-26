@@ -44,9 +44,11 @@ fn scopes(arg: &str) -> Result<Vec<String>, String> {
     if got.is_empty() || got.iter().any(|s| !SCOPES.contains(&s.as_str())) {
         return Err(format!("--scope 는 {} 중 쉼표로", SCOPES.join(",")));
     }
-    // remote 는 걸러진 읽기만 하는 범위다. 다른 범위와 섞으면 거르지 않은 길이 같이 열린다
-    if got.len() > 1 && got.iter().any(|s| s == "remote") {
-        return Err("--scope remote 는 혼자만".to_owned());
+    // remote 와 rondo 는 걸러진 읽기만 하는 범위다. 다른 범위와 섞으면 거르지 않은 길이 같이 열린다
+    for alone in ["remote", "rondo"] {
+        if got.len() > 1 && got.iter().any(|s| s == alone) {
+            return Err(format!("--scope {alone} 는 혼자만"));
+        }
     }
     Ok(got)
 }
@@ -67,7 +69,7 @@ fn run() -> Result<u8, String> {
             Arg::opt("--config").req(),
             Arg::opt("--db").help("설정의 db.name 대신 쓸 DB(시험용)"),
             Arg::opt("--new").help("이 actor 의 토큰을 만든다"),
-            Arg::opt("--scope").help("read,work,write,owner 등에서 쉼표로(--new 와). remote 는 혼자만"),
+            Arg::opt("--scope").help("read,work,write,owner 등에서 쉼표로(--new 와). remote, rondo 는 혼자만"),
             Arg::opt("--days").help("살아 있는 날 수, 1~366(기본 30)"),
             Arg::opt("--note").help("어디에 쓰는 토큰인지 한 줄"),
             Arg::opt("--out").help("원문을 이 새 파일에 쓴다(권한 600). 없으면 화면에 낸다"),
@@ -176,6 +178,8 @@ mod tests {
         assert!(scopes("read,admin").is_err());
         assert_eq!(scopes("remote").unwrap(), ["remote"]);
         assert!(scopes("remote,read").is_err());
+        assert_eq!(scopes("rondo").unwrap(), ["rondo"]);
+        assert!(scopes("read,rondo").is_err() && scopes("rondo,remote").is_err());
     }
 
     #[test]

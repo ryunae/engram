@@ -28,12 +28,15 @@ pub struct Bot {
     pub role: Option<String>,
 }
 
-/// 봇 화면 맨 아래에 보이는 모듈 하나. 켜고 끄기는 아직 설정 파일(`[modules] enabled`)에서 한다.
+/// 봇 화면 맨 아래에 보이는 모듈 하나. 모듈이 있는지는 설정 파일(`[modules] enabled`)이 정한다.
+/// 바깥 연결(`engram_core::module::Module::door`, 론도)은 켜져 있으면 그 화면에서 주인이 열고 닫는다.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModuleLine {
     pub name: &'static str,
     pub title: &'static str,
     pub on: bool,
+    /// 바깥 연결이면 그 API 머리(`/rondo`). 상태는 `GET <머리>`, 바꾸기는 `POST <머리>/switch` 다.
+    pub door: Option<&'static str>,
 }
 
 /// 하는 일 한 줄의 끝.
@@ -206,8 +209,15 @@ impl Config {
             return Err("web.seat_key 는 token_dir 밖에 두어야 함".into());
         }
         let (on, _) = engram_core::module::Modules::from_config(raw);
-        let modules =
-            engram_core::module::ALL.iter().map(|m| ModuleLine { name: m.name(), title: m.title(), on: on.is_on(m.name()) }).collect();
+        let modules = engram_core::module::ALL
+            .iter()
+            .map(|m| ModuleLine {
+                name: m.name(),
+                title: m.title(),
+                on: on.is_on(m.name()),
+                door: m.door().then(|| m.api().first().copied()).flatten(),
+            })
+            .collect();
         Ok(Config {
             api_url,
             port,
@@ -305,7 +315,9 @@ enabled = ["work"]
         assert_eq!(c.bot("helper").role.as_deref(), Some("메모를 정리하고 태그를 붙여요"));
         assert_eq!(c.bot("odd").role, None);
         let on: Vec<(&str, bool)> = c.modules.iter().map(|m| (m.name, m.on)).collect();
-        assert_eq!(on, [("manuscript", false), ("work", true), ("agent", false), ("ledger", false)]);
+        assert_eq!(on, [("manuscript", false), ("work", true), ("agent", false), ("ledger", false), ("rondo", false)]);
+        let doors: Vec<(&str, &str)> = c.modules.iter().filter_map(|m| Some((m.name, m.door?))).collect();
+        assert_eq!(doors, [("rondo", "/rondo")], "바깥 연결은 론도 하나, 상태는 그 API 머리로 읽는다");
         assert!(cfg("").unwrap().modules.iter().all(|m| m.on), "칸이 없으면 모두 켜진다");
         assert_eq!(c.bot("odd").badge, Badge::Letter('O'));
         assert_eq!(c.bot("claude-code").badge, Badge::Code);
