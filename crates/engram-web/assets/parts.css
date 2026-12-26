@@ -220,6 +220,20 @@ main .seat { padding-top: var(--sp-4); }
 .toast.warn > .ic { color: var(--warn); }
 .toast.warn .lk, .toast.warn .lk .ic { color: var(--ink); }
 .toast[hidden] { display: none; }
+/* 서버에 닿지 않을 때의 줄. 알림(toast)의 경고 모양을 그대로 쓰고, 스크립트가 data-kind(net, api)를 붙인다.
+   보내지 않은 양식이 있으면 data-held 로 그 말을 더 보인다 */
+.offline {
+  margin: 0 max(var(--sp-3), calc((100% - var(--page-w)) / 2 + var(--sp-4))) var(--sp-2); padding: var(--sp-2) var(--sp-3);
+  display: flex; align-items: flex-start; gap: var(--sp-2); min-height: var(--touch);
+  background: var(--bg); color: var(--ink); border: 1px solid var(--warn); border-radius: var(--r-m);
+}
+.offline[hidden] { display: none; }
+.offline > .ic { color: var(--warn); margin-top: 2px; }
+.offline p { margin: 0; flex: 1; min-width: 0; font-size: var(--fs-sub); overflow-wrap: anywhere; }
+.offline b { font-size: var(--fs-btn); }
+.offline .hint, .offline .held { display: block; color: var(--sub); }
+.offline .held { color: var(--warn); font-weight: 600; }
+.offline:not([data-held]) .held, .offline[data-kind=net] .api, .offline[data-kind=api] .net { display: none; }
 
 /* 항목 하나(/items/{id}). 제목, 둘째 줄, 틀 칸, 그린 본문, 동작 */
 .item { max-width: var(--page-w); padding: var(--sp-3) var(--sp-4) var(--sp-4); }
@@ -315,6 +329,16 @@ main .seat { padding-top: var(--sp-4); }
 .notice.warn { border-color: var(--warn); }
 .notice.warn > .ic { color: var(--warn); }
 
+/* 잠금·오류·오프라인(화면 31). 큰 표지 하나, 제목, 까닭, 코드, 갈 곳. 경고는 색, 아이콘, 글자 셋으로 알린다 */
+.fail { max-width: var(--page-w); padding: calc(var(--sp-4) * 2) var(--sp-4) var(--sp-4); }
+.fail .mk { display: inline-flex; color: var(--sub); }
+.fail[role=alert] .mk { color: var(--warn); }
+.fail h1 { font: 700 var(--fs-h2)/1.3 var(--sans); margin: var(--sp-2) 0 var(--sp-1); }
+.fail p { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
+.fail .code { font: var(--fs-sub)/1.3 var(--mono); color: var(--sub); }
+.fail .hint { font-size: var(--fs-sub); color: var(--sub); }
+.fail .acts { margin-top: var(--sp-3); }
+
 /* 봇: 카드 하나에 배지, 이름, 하는 일, 상태, 오늘 한 일, 최근 묶음, 지키는 규칙. 봇은 색이 아니라 배지 모양으로 가른다 */
 .botc {
   margin: var(--sp-3) var(--sp-4); padding: var(--sp-3);
@@ -364,7 +388,7 @@ main .seat { padding-top: var(--sp-4); }
 }
 
 @media (min-width: 1200px) {
-  .sec, .score, .nowbar, .item, .prop, .set { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+  .sec, .score, .nowbar, .item, .prop, .set, .fail { padding-left: var(--sp-3); padding-right: var(--sp-3); }
   .botc { margin-left: var(--sp-3); margin-right: var(--sp-3); }
   /* 여백이 있는 페이지는 본문 줄과 위 막대를 함께 넓힌다(아래 입력 칸은 어느 화면이나 같은 폭) */
   .wide main { max-width: calc(var(--page-w) + var(--margin-w) + var(--sp-4)); }

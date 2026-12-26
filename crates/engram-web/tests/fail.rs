@@ -1,0 +1,118 @@
+//! 잠금·오류·오프라인(화면 31) 시험: 거절 페이지의 갈래(lock, gate, missing, down, other)와 갈 곳, 다시 열기,
+//! 세 형식. 브라우저에서 보이는 모양과 서버에 닿지 않을 때의 알림 줄은 browser.rs 가 본다.
+
+mod common;
+
+use common::*;
+use engram_testkit::http::{Resp, request};
+use engram_testkit::proc::free_port;
+use serde_json::{Value, json};
+
+fn get(port: u16, path: &str, headers: &[(&str, &str)]) -> Resp {
+    request(port, "GET", path, None, headers)
+}
+
+fn json_of(port: u16, path: &str) -> Value {
+    get(port, path, &[("Accept", "application/json")]).json()
+}
+
+/// 거절 칸의 (갈래, 갈 곳 [(go, href)]).
+fn fail_of(v: &Value) -> (String, Vec<(String, String)>) {
+    let f = &v["blocks"][0];
+    assert_eq!(f["role"], "fail", "{v}");
+    let go = f["go"].as_array().unwrap().iter().map(|g| (g["go"].as_str().unwrap().to_owned(), g["href"].as_str().unwrap().to_owned()));
+    (f["kind"].as_str().unwrap().to_owned(), go.collect())
+}
+
+fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
+    v.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect()
+}
+
+#[test]
+fn missing_pages_point_to_now_find_and_the_old_screen() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    // 새 화면에 없는 주소는 옛 화면에 있을 수 있다(물음 칸까지 넘긴다)
+    let r = get(s.local, "/tasks?view=week", &[]);
+    assert_eq!(r.status, 404);
+    let html = r.text();
+    assert!(html.contains("data-role=\"fail\" data-kind=\"missing\" data-code=\"not_found\" role=\"status\""), "{html}");
+    assert!(html.contains("<h1>찾는 것이 없습니다</h1>"), "{html}");
+    assert!(html.contains("class=\"b p\" href=\"/now\" data-go=\"now\""), "첫째 갈 곳이 주 단추: {html}");
+    assert!(!html.contains("http-equiv=\"refresh\""), "없는 화면은 다시 열지 않는다");
+    let v = json_of(s.local, "/tasks.json?view=week");
+    assert_eq!(v["error"], "not_found");
+    assert_eq!(
+        fail_of(&v),
+        ("missing".into(), pairs(&[("now", "/now"), ("find", "/find"), ("old", "https://old.example:8769/tasks.json?view=week")]))
+    );
+    let md = get(s.local, "/tasks.md", &[]).text();
+    assert!(md.contains("- [지금으로](/now)\n- [찾기](/find)\n- [옛 화면에서 열기](https://old.example:8769/tasks.md)\n"), "{md}");
+
+    // 옛 화면의 항목 주소는 새 화면의 항목 화면으로
+    assert_eq!(fail_of(&json_of(s.local, "/item/301")).1[0], ("new_item".into(), "/items/301".into()));
+    // 새 화면의 주소인데 없는 것(지운 항목, 틀린 번호)은 옛 화면으로 보내지 않는다
+    for path in ["/items/999", "/items/abc", "/proposals/999", "/sets/999"] {
+        let r = get(s.local, path, &[("Accept", "application/json")]);
+        assert_eq!(r.status, 404, "{path}");
+        assert_eq!(fail_of(&r.json()), ("missing".into(), pairs(&[("now", "/now"), ("find", "/find")])), "{path}");
+    }
+}
+
+#[test]
+fn api_down_pages_retry_by_themselves() {
+    let s = site(&format!("http://127.0.0.1:{}", free_port()), "");
+    for path in ["/now", "/items/301?edit=1", "/bots"] {
+        let r = get(s.local, path, &[]);
+        assert_eq!(r.status, 503, "{path}");
+        assert_eq!(r.header("Retry-After"), Some("15"), "{path}");
+        let html = r.text();
+        assert!(html.contains("data-role=\"fail\" data-kind=\"down\" data-code=\"api_down\" role=\"alert\""), "{html}");
+        assert!(html.contains("<meta http-equiv=\"refresh\" content=\"15\">"), "스크립트 없이도 다시 연다: {html}");
+        assert!(html.contains(&format!("class=\"b p\" href=\"{}\" data-go=\"retry\"", path.replace('&', "&amp;"))), "{html}");
+        assert!(html.contains("15초마다 다시 열어 봅니다."));
+    }
+    let v = json_of(s.local, "/now.json");
+    assert_eq!((v["error"].as_str(), v["blocks"][0]["retry_after"].as_i64()), (Some("api_down"), Some(15)));
+    assert_eq!(fail_of(&v), ("down".into(), pairs(&[("retry", "/now.json"), ("now", "/now")])));
+    // 쓰기가 닿지 않으면 다시 보내지 않는다(같은 주소를 다시 열면 POST 가 아니다)
+    let r = request(s.served, "POST", "/items", Some(b"text=x&key=abcdef12"), &served_form());
+    assert_eq!(r.status, 303, "사람의 쓰기는 지금 선으로 돌려보내 알린다");
+    assert_eq!(r.header("Location"), Some("/now?say=api_down"));
+}
+
+#[test]
+fn locked_and_refused_doors_say_where_to_go() {
+    let (api, _) = fake_api(200);
+    // 사람 기기 목록 밖의 기기: 승인받기가 첫째(승인이 켜져 있다), 옛 화면, 지금으로
+    let other = site_as(&api.url(), "", "botbox");
+    let r = request(other.served, "POST", "/items", Some(b"text=x&key=abcdef12"), &served_form());
+    assert_eq!(r.status, 403);
+    let html = r.text();
+    assert!(html.contains("data-role=\"fail\" data-kind=\"lock\" data-code=\"device_read_only\" role=\"status\""), "{html}");
+    assert!(html.contains("<h1>이 기기에서는 보기만 됩니다</h1>"));
+    let go: Vec<&str> = html.split("data-go=\"").skip(1).map(|x| &x[..x.find('"').unwrap()]).collect();
+    assert_eq!(go, ["seat", "old", "now"], "{html}");
+    assert!(html.contains("class=\"b p\" href=\"/pair\" data-go=\"seat\""));
+    // 같은 거절을 봇 형식으로
+    let mut h: Vec<(&str, &str)> = served_form().into_iter().filter(|(k, _)| *k != "Accept").collect();
+    h.push(("Accept", "application/json"));
+    let v = request(other.served, "POST", "/items", Some(b"text=x&key=abcdef12"), &h).json();
+    assert_eq!(fail_of(&v).0, "lock");
+
+    // 문 앞 검사(다른 주소 이름): 이 화면 안 어디로 가도 같아 갈 곳이 없다
+    let s = site(&api.url(), "");
+    let r = get(s.local, "/now", &[("Host", "evil.example"), ("Accept", "application/json")]);
+    assert_eq!(r.status, 403);
+    assert_eq!(fail_of(&r.json()), ("gate".into(), vec![]));
+    // 봇이 사람만 동작을 부르면 gate
+    let bot = format!("Bearer {BOT_TOKEN}");
+    let r = request(
+        s.local,
+        "POST",
+        "/proposals/503/accept",
+        Some(b"{}"),
+        &[("Authorization", bot.as_str()), ("Content-Type", "application/json"), ("Accept", "application/json")],
+    );
+    assert_eq!((r.status, r.json()["blocks"][0]["kind"].clone()), (403, json!("gate")));
+}

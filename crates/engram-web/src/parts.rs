@@ -8,8 +8,8 @@ use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
-    Act, Block, BotCard, Change, Doc, Edit, Fix, ItemView, Kind, Lane, Level, ModuleLine, Notice, NowBar, PlanLine, ProposalView, Row,
-    Score, SeatBox, Section, SetView, Style, Tab, Toast, Who, You,
+    Act, Block, BotCard, Change, Doc, Edit, FailKind, FailView, Fix, Go, ItemView, Kind, Lane, Level, ModuleLine, Notice, NowBar, PlanLine,
+    ProposalView, Row, Score, SeatBox, Section, SetView, Style, Tab, Toast, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite};
 use crate::role;
@@ -230,6 +230,55 @@ pub fn notice(n: &Notice) -> Html {
                 p { (n.text) }
                 p.code { (n.code) }
                 @if let Some((text, href)) = &n.link { a.b href=(href) { (icon(Icon::Open, Size::Row)) span { (text) } } }
+            }
+        }
+    }
+}
+
+/// 잠금·오류·오프라인(화면 31). 큰 표지, 제목, 까닭, 코드, 갈 곳. 첫째 갈 곳이 주 단추다.
+pub fn fail(f: &FailView) -> Html {
+    let (mark, alert) = match f.kind {
+        FailKind::Lock => (Icon::Open, false),
+        FailKind::Missing => (Icon::Search, false),
+        _ => (Icon::Warn, true),
+    };
+    let go_icon = |g: Go| match g {
+        Go::Retry => Icon::Revert,
+        Go::Seat => Icon::Accept,
+        Go::NewItem | Go::Old => Icon::Open,
+        Go::Now => Icon::Now,
+        Go::Find => Icon::Search,
+    };
+    html! {
+        section.fail data-role=(role::FAIL) data-kind=(f.kind.code()) data-code=(f.code) role=(if alert { "alert" } else { "status" }) {
+            span.mk { (icon(mark, Size::Card)) }
+            h1 { (f.kind.title()) }
+            p.why { (f.text) }
+            p.code { (f.code) }
+            @if let Some(secs) = f.retry { p.hint { (words::fail_retry(secs)) } }
+            @if !f.go.is_empty() {
+                div.acts {
+                    @for (i, (g, href)) in f.go.iter().enumerate() {
+                        a.b.p[i == 0] href=(href) data-go=(g.code()) { (icon(go_icon(*g), Size::Row)) span { (g.label()) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 서버에 닿지 않을 때의 줄. 처음엔 숨겨 두고 스크립트(web.js)가 켜고 끈다. 그동안 화면의 내용은 그대로 둔다.
+fn offline() -> Html {
+    html! {
+        div.offline data-role=(role::OFFLINE) role="status" aria-live="polite" hidden {
+            (icon(Icon::Warn, Size::Row))
+            p {
+                b.net { (words::OFFLINE_NET) }
+                b.api { (words::OFFLINE_API) }
+                span.sep aria-hidden="true" { " | " }
+                span { (words::OFFLINE_LAST) " " span data-role="offline-when" {} }
+                span.hint { (words::OFFLINE_HINT) }
+                span.held { (words::OFFLINE_HELD) }
             }
         }
     }
@@ -617,6 +666,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Item(it) => item(it, you),
         Block::Proposal(p) => proposal(p, you),
         Block::Seat(s) => seat_box(s),
+        Block::Fail(f) => fail(f),
         Block::Notice(n) => notice(n),
         Block::NowBar(n) => nowbar(n),
         Block::Score(s) => score(s),
@@ -766,6 +816,8 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 meta name="color-scheme" content="light dark";
                 meta name="htmx-config" content=(HTMX_CONFIG);
                 title { (d.title) " | " (words::APP) }
+                // API 에 닿지 않은 화면은 스크립트 없이도 조금 뒤 다시 열어 본다
+                @if let Some(secs) = d.retry() { meta http-equiv="refresh" content=(secs); }
                 link rel="stylesheet" href=(assets::url("tokens.css"));
                 link rel="stylesheet" href=(assets::url("parts.css"));
                 @if let Some(p) = &d.path {
@@ -786,7 +838,9 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                     }
                 }
                 @if let Some((secs, path)) = poll {
-                    main id="main" data-role=(role::PAGE) data-path=(path) hx-get=(path) hx-trigger={ "every " (secs) "s" } hx-select="#main" hx-swap="outerMorph" {
+                    // 다시 읽기가 실패하면(API 가 꺼짐, 기기 문제) 받은 거절 페이지로 덮지 않고 지금 내용을 둔다. 알림 줄은 web.js
+                    main id="main" data-role=(role::PAGE) data-path=(path) hx-get=(path) hx-trigger={ "every " (secs) "s" } hx-select="#main" hx-swap="outerMorph"
+                        hx-status:4xx="swap:none" hx-status:5xx="swap:none" {
                         @for b in d.blocks.iter().filter(|b| !docked(d, b)) { (block(b, &d.you)) }
                     }
                 } @else {
@@ -797,6 +851,7 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 div.dock {
                     // 숫자 넣는 칸은 다시 읽기(폴링)가 지우지 않게 본문 밖에 둔다
                     @for b in d.blocks.iter().filter(|b| docked(d, b)) { (block(b, &d.you)) }
+                    @if d.path.is_some() { (offline()) }
                     @if let Some(t) = &d.toast { (toast(t, &d.you)) }
                     (capture_bar(d, web.seats.on()))
                 }
