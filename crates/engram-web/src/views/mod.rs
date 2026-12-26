@@ -162,7 +162,17 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     let (fmt, _, _) = Format::pick(&path, req.headers());
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
-    let ask = item::Ask { edit: one("edit") == Some("1"), did: one("did"), say: one("say") };
+    let all = |k: &str| query.get(k).map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default();
+    let ask = item::Ask {
+        edit: one("edit") == Some("1"),
+        did: one("did"),
+        say: one("say"),
+        stars: one("stars") == Some("1"),
+        picked: all("s"),
+        to: one("to"),
+        set: one("set"),
+        moved: one("moved"),
+    };
     let mut d = item::load(&web, &who, id, &ask, None).await;
     if fmt == Format::Html {
         tri::item_page(&web, &who, &mut d, id).await;
@@ -237,6 +247,12 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
         set: one("set"),
         sub: one("sub"),
         moved: one("moved"),
+        fix: one("fix") == Some("1"),
+        to: one("to"),
+        skip: one("skip"),
+        rename: one("rename") == Some("1"),
+        old: one("old"),
+        map: None,
     };
     let d = stars::load(&web, &who, &t, &ask).await;
     show(&web, d, req.uri(), fmt)

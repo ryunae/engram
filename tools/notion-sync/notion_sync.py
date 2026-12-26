@@ -365,6 +365,10 @@ SQL = {
         ) order by s.id), '[]')
       from core.state_at('infinity') s join core.items i using (id) where s.kind <> 'log'""",
     "areas": "select coalesce(jsonb_agg(jsonb_build_array(from_id, to_id)), '[]') from core.links where kind in ('area', 'parent')",
+    # 엔그램에서 뗀 영역 연결(별 고치기 등): 뗀 기록이 있고 지금 연결이 없는 (글, 영역). 노션 영역 칸에 남아 있어도 다시 잇지 않는다
+    "detached": """select coalesce(jsonb_agg(jsonb_build_array(e.from_id, e.to_id)), '[]')
+      from (select distinct from_id, to_id from core.link_events where kind = 'area' and op = 'remove') e
+     where not exists (select 1 from core.links l where l.from_id = e.from_id and l.to_id = e.to_id and l.kind = 'area')""",
     "made": """select coalesce(jsonb_object_agg(substr(d.source_key, 8), i.id), '{}')
       from core.documents d join core.items i on i.document_id = d.id where d.actor = :'actor' and d.source_key like 'notion:%'""",
 }
@@ -475,6 +479,7 @@ class Sync:
         for frm, to in data["areas"]:
             if self.items.get(to, {}).get("subkind") == "area":
                 self.areas[frm].add(to)
+        self.detached = {(frm, to) for frm, to in data.get("detached", [])}
         self.count, self.report = collections.Counter(), []
 
     @staticmethod
@@ -895,13 +900,17 @@ class Sync:
         return {"body": out}
 
     def add_areas(self, num, page):
-        """노션 노트의 영역 가운데 엔그램 노트에 없는 것을 잇는다. 프로젝트를 거쳐 이미 걸린 영역은 뺀다."""
+        """노션 노트의 영역 가운데 엔그램 노트에 없는 것을 잇는다. 프로젝트를 거쳐 이미 걸린 영역은 뺀다.
+        엔그램에서 뗀 영역(뗀 기록이 있고 지금 연결이 없음)은 다시 잇지 않는다: 새 화면에서 사람이 잘못 붙은 별을 뗀 것이
+        노션 영역 칸에 남아 있다고 되살아나지 않게. 노션 영역 칸은 고치지 않는다(엔그램 영역은 노션으로 보내지 않는다)."""
         it = self.items.get(num) or {}
         have = {self.page_of.get(a) for a in self.areas[num] | self.areas[it.get("project_id")]}
         for r in raw(page, nm.AREA) or []:
             to = self.item_of.get(pid(r["id"]))
             if self.items.get(to, {}).get("subkind") != "area":
                 self.note("엔그램에 없는 영역", page, pid(r["id"]))
+            elif pid(r["id"]) not in have and (num, to) in self.detached:
+                self.count["엔그램에서 뗀 영역(다시 안 붙임)"] += 1
             elif pid(r["id"]) not in have:
                 self.count["이을 영역"] += 1
                 if self.eng:

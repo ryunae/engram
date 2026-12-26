@@ -295,6 +295,10 @@ pub enum Block {
     Star(Box<StarHead>),
     /// 별 나누기 양식.
     Split(Box<SplitForm>),
+    /// 별 고치기 양식(떼기, 옮기기). 별 판과 항목 화면이 같은 부품이다.
+    Fix(Box<FixForm>),
+    /// 별 이름 바꾸기 양식.
+    Rename(Box<RenameForm>),
 }
 
 /// 지도 위의 별 하나.
@@ -348,6 +352,9 @@ pub struct StarHead {
     pub split: Option<SplitCard>,
     /// 나누기 양식을 여는 주소(`?split=1`). 쓸 수 있는 사람이 보는 맨 위 별에만 있다. 사람은 언제든 나눈다.
     pub split_open: Option<String>,
+    /// 고치기 양식(`?fix=1`, 노트 떼기·옮기기)과 이름 바꾸기 양식(`?rename=1`)을 여는 주소. 별 판에만 있다.
+    pub fix_open: Option<String>,
+    pub rename_open: Option<String>,
     pub chips: Vec<Chip>,
 }
 
@@ -396,6 +403,43 @@ pub struct SplitForm {
     /// 아래 별에 없는 노트 수.
     pub own: usize,
     /// 그만두면 돌아갈 별 판.
+    pub cancel: String,
+}
+
+/// 옮길 별 고르기의 한 묶음(큰 별과 그 아래 별). 아래 별이 없는 맨 위 별은 이름 없는 묶음에 모은다.
+#[derive(Clone, Debug)]
+pub struct StarGroup {
+    pub label: Option<String>,
+    /// (별 번호, 이름)
+    pub stars: Vec<(String, String)>,
+}
+
+/// 별 고치기 양식. 별 판(`?fix=1`)은 노트를 고르고(`n`), 항목 화면(`?stars=1`)은 붙은 별을 고른다(`s`).
+/// 고른 것을 떼거나(`do=remove`), 옮길 별(`to`)로 옮긴다(`do=move`). 한 번이 묶음 하나라 알림에서 되돌린다.
+#[derive(Clone, Debug)]
+pub struct FixForm {
+    /// `board`, `item`.
+    pub code: &'static str,
+    pub act: Act,
+    pub picks_title: &'static str,
+    pub picks_note: Option<&'static str>,
+    pub picks_empty: &'static str,
+    pub picks: Vec<Pick>,
+    /// 다음 쪽 주소(별 판 노트가 한 쪽을 넘을 때).
+    pub next: Option<String>,
+    pub to: Vec<StarGroup>,
+    /// 고른 옮길 별(거절된 뒤 다시 열 때).
+    pub to_on: Option<String>,
+    /// 여기서 떼지 못하는 것의 풀이(프로젝트로 붙은 별).
+    pub hint: Option<String>,
+    pub cancel: String,
+}
+
+/// 별 이름 바꾸기 양식(`/about/<별>?rename=1`).
+#[derive(Clone, Debug)]
+pub struct RenameForm {
+    pub act: Act,
+    pub name: String,
     pub cancel: String,
 }
 
@@ -554,6 +598,10 @@ pub struct ItemView {
     pub margin: Vec<Row>,
     /// 이 항목이 붙은 별(이름, 별 판 주소).
     pub stars: Vec<(String, String)>,
+    /// 별 고치기 양식을 여는 주소(`?stars=1`). 쓸 수 있는 사람에게, 영역 연결로 붙은 별이 있을 때만.
+    pub stars_fix: Option<String>,
+    /// 연 별 고치기 양식. 열려 있으면 본문 자리에 그린다(폰에서 본문 아래로 내려가지 않게).
+    pub stars_form: Option<Box<FixForm>>,
 }
 
 /// 제안 하나(`/proposals/{id}`, 화면 11). 묻는 것, 누가 언제, 까닭, 바뀔 값, 고르기.
@@ -915,12 +963,17 @@ impl Doc {
                         add(e.act.action);
                     }
                     it.margin.iter().flat_map(|r| &r.acts).for_each(|a| add(a.action));
+                    if let Some(f) = &it.stars_form {
+                        add(f.act.action);
+                    }
                 }
                 Block::Proposal(p) => p.acts.iter().for_each(|a| add(a.action)),
                 Block::Bot(b) => b.sets.iter().flat_map(|r| &r.acts).for_each(|a| add(a.action)),
                 Block::Set(v) => v.acts.iter().for_each(|a| add(a.action)),
                 Block::Star(h) => h.split.iter().flat_map(|c| &c.acts).for_each(|a| add(a.action)),
                 Block::Split(f) => add(f.act.action),
+                Block::Fix(f) => add(f.act.action),
+                Block::Rename(f) => add(f.act.action),
                 _ => {}
             }
         }
@@ -1026,6 +1079,8 @@ fn item_json(it: &ItemView) -> Value {
         ("edit", edit),
         ("proposals", Value::List(it.margin.iter().map(row_json).collect())),
         ("stars", Value::List(it.stars.iter().map(|(n, h)| Value::dict([("name", Value::str(n)), ("href", Value::str(h))])).collect())),
+        ("stars_fix", opt(it.stars_fix.as_deref())),
+        ("stars_form", it.stars_form.as_deref().map_or(Value::Null, fix_json)),
     ])
 }
 
@@ -1222,6 +1277,9 @@ fn item_md(it: &ItemView) -> String {
         let s: Vec<String> = it.stars.iter().map(|(n, h)| format!("[{}]({h}.md)", md_inline(n))).collect();
         out.push_str(&format!("{}: {}\n\n", words::STAR_OF, s.join(", ")));
     }
+    if let Some(f) = &it.stars_fix {
+        out.push_str(&format!("[{}]({f})\n\n", words::FIX_ITEM_OPEN));
+    }
     for p in &it.plan {
         let mut v = if p.value.is_empty() { Vec::new() } else { vec![md_inline(&p.value)] };
         v.extend(p.links.iter().map(|(t, h, done)| {
@@ -1258,6 +1316,9 @@ fn item_md(it: &ItemView) -> String {
             out.push_str(&format!("  > {} ({why})\n", md_inline(words::reason(why))));
         }
         out.push('\n');
+    }
+    if let Some(f) = &it.stars_form {
+        out.push_str(&fix_md(f));
     }
     if !it.margin.is_empty() {
         out.push_str(&format!("### {}\n\n", words::MARGIN_TITLE));
@@ -1532,6 +1593,13 @@ fn block_json(b: &Block) -> Value {
         Block::Map(m) => map_json(m),
         Block::Star(h) => star_json(h),
         Block::Split(f) => split_json(f),
+        Block::Fix(f) => fix_json(f),
+        Block::Rename(f) => Value::dict([
+            ("role", Value::str(role::STAR_RENAME)),
+            ("action", act_json(&f.act)),
+            ("name", Value::str(&f.name)),
+            ("cancel", Value::str(&f.cancel)),
+        ]),
     }
 }
 
@@ -1587,6 +1655,8 @@ fn star_json(h: &StarHead) -> Value {
         ("note", opt(h.note.as_deref())),
         ("split", h.split.as_ref().map_or(Value::Null, split_card_json)),
         ("split_open", opt(h.split_open.as_deref())),
+        ("fix_open", opt(h.fix_open.as_deref())),
+        ("rename_open", opt(h.rename_open.as_deref())),
         ("chips", Value::List(h.chips.iter().map(chip_json).collect())),
     ])
 }
@@ -1611,6 +1681,33 @@ fn pick_json(p: &Pick) -> Value {
         ("label", Value::str(&p.label)),
         ("meta", Value::List(p.meta.iter().map(Value::str).collect())),
         ("on", Value::Bool(p.on)),
+    ])
+}
+
+fn fix_json(f: &FixForm) -> Value {
+    let groups =
+        f.to.iter()
+            .map(|g| {
+                Value::dict([
+                    ("label", opt(g.label.as_deref())),
+                    (
+                        "stars",
+                        Value::List(g.stars.iter().map(|(id, n)| Value::dict([("id", Value::str(id)), ("name", Value::str(n))])).collect()),
+                    ),
+                ])
+            })
+            .collect();
+    Value::dict([
+        ("role", Value::str(role::STAR_FIX)),
+        ("code", Value::str(f.code)),
+        ("action", act_json(&f.act)),
+        ("picks", Value::List(f.picks.iter().map(pick_json).collect())),
+        ("next", opt(f.next.as_deref())),
+        ("to", Value::List(groups)),
+        ("to_on", opt(f.to_on.as_deref())),
+        ("do", Value::List(["remove", "move"].iter().map(|d| Value::str(*d)).collect())),
+        ("hint", opt(f.hint.as_deref())),
+        ("cancel", Value::str(&f.cancel)),
     ])
 }
 
@@ -1681,6 +1778,12 @@ fn star_md(h: &StarHead) -> String {
     if let Some(o) = &h.split_open {
         out.push_str(&format!("[{}]({o})\n\n", words::SPLIT_OPEN));
     }
+    if let Some(o) = &h.fix_open {
+        out.push_str(&format!("[{}]({o})\n\n", words::FIX_OPEN));
+    }
+    if let Some(o) = &h.rename_open {
+        out.push_str(&format!("[{}]({o})\n\n", words::RENAME_OPEN));
+    }
     out.push_str(&chips_md(&h.chips));
     out
 }
@@ -1712,26 +1815,54 @@ fn split_card_md(c: &SplitCard) -> String {
     out
 }
 
+fn picks_md(title: &str, list: &[Pick]) -> String {
+    let mut o = format!("### {title}\n\n");
+    for p in list {
+        let mark = if p.on { "[x]" } else { "[ ]" };
+        let mut cells = vec![md_inline(&p.label)];
+        cells.extend(p.meta.iter().map(|m| md_inline(m)));
+        o.push_str(&format!("- {mark} {}={} | {}\n", p.name, p.value, cells.join(" | ")));
+    }
+    o.push('\n');
+    o
+}
+
+fn fix_md(f: &FixForm) -> String {
+    let mut out = format!("## {}\n\n", if f.code == "item" { words::FIX_ITEM_TITLE } else { words::FIX_TITLE });
+    out.push_str(&act_md(&f.act));
+    out.push_str(&format!("- do=remove ({}) | do=move ({}, to)\n\n", words::FIX_REMOVE, words::FIX_MOVE));
+    out.push_str(&picks_md(f.picks_title, &f.picks));
+    if f.picks.is_empty() {
+        out.push_str(&format!("{}\n\n", f.picks_empty));
+    }
+    if let Some(n) = &f.next {
+        out.push_str(&format!("[{}]({n})\n\n", words::NEXT_PAGE));
+    }
+    out.push_str(&format!("### {} (to)\n\n", words::FIX_TO_LABEL));
+    for g in &f.to {
+        let head = g.label.as_deref().map(|l| format!("{} | ", md_inline(l))).unwrap_or_default();
+        for (id, n) in &g.stars {
+            let mark = if f.to_on.as_deref() == Some(id.as_str()) { " (*)" } else { "" };
+            out.push_str(&format!("- to={id} | {head}{}{mark}\n", md_inline(n)));
+        }
+    }
+    out.push('\n');
+    if let Some(h) = &f.hint {
+        out.push_str(&format!("> {}\n\n", md_inline(h)));
+    }
+    out.push_str(&format!("> {}\n\n[{}]({})\n\n", words::FIX_KEEP, words::FIX_CANCEL, f.cancel));
+    out
+}
+
 fn split_md(f: &SplitForm) -> String {
     let mut out = format!("## {}\n\n", words::SPLIT_TITLE);
     out.push_str(&act_md(&f.act));
     out.push_str(&format!("- name: {} ({})\n", md_inline(&f.name), words::SPLIT_NAME_LABEL));
     out.push('\n');
-    let picks = |title: &str, list: &[Pick]| {
-        let mut o = format!("### {title}\n\n");
-        for p in list {
-            let mark = if p.on { "[x]" } else { "[ ]" };
-            let mut cells = vec![md_inline(&p.label)];
-            cells.extend(p.meta.iter().map(|m| md_inline(m)));
-            o.push_str(&format!("- {mark} {}={} | {}\n", p.name, p.value, cells.join(" | ")));
-        }
-        o.push('\n');
-        o
-    };
     if !f.groups.is_empty() {
-        out.push_str(&picks(words::SPLIT_GROUPS, &f.groups));
+        out.push_str(&picks_md(words::SPLIT_GROUPS, &f.groups));
     }
-    out.push_str(&picks(words::SPLIT_NOTES, &f.notes));
+    out.push_str(&picks_md(words::SPLIT_NOTES, &f.notes));
     if f.more > 0 {
         out.push_str(&format!("{}\n\n", words::split_more(f.more)));
     }
@@ -1905,6 +2036,13 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Map(m) => out.push_str(&map_md(m)),
             Block::Star(h) => out.push_str(&star_md(h)),
             Block::Split(f) => out.push_str(&split_md(f)),
+            Block::Fix(f) => out.push_str(&fix_md(f)),
+            Block::Rename(f) => {
+                out.push_str(&format!("## {}\n\n", words::RENAME_TITLE));
+                out.push_str(&act_md(&f.act));
+                out.push_str(&format!("- name: {} ({})\n\n> {}\n\n", md_inline(&f.name), words::RENAME_LABEL, words::RENAME_HINT));
+                out.push_str(&format!("[{}]({})\n\n", words::FIX_CANCEL, f.cancel));
+            }
         }
     }
     if d.path.is_some() {

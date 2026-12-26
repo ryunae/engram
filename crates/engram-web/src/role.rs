@@ -77,3 +77,9 @@ pub const PICKS: &str = "picks";
 pub const PICK: &str = "pick";
 /// 별 머리의 「나누기」 여는 길(링크).
 pub const SPLIT_OPEN: &str = "split-open";
+/// 별 고치기 양식(떼기, 옮기기)과 이름 바꾸기 양식, 그 둘을 여는 길(별 머리, 항목 화면의 붙은 별 옆), 옮길 별 고르기.
+pub const STAR_FIX: &str = "star-fix";
+pub const STAR_RENAME: &str = "star-rename";
+pub const FIX_OPEN: &str = "fix-open";
+pub const RENAME_OPEN: &str = "rename-open";
+pub const STAR_TO: &str = "star-to";

@@ -126,11 +126,14 @@ use Method::{Delete, Post};
 pub const ACTIONS: &[Action] = &[
     built(act("write", Post, "/items", Who::Both, L::None, words::ACT_WRITE)),
     built(act("edit", Post, "/items/{id}", Who::Both, L::NoNoteBody, words::ACT_EDIT)),
-    act("star_add", Post, "/items/{id}/stars", Who::Both, L::None, words::ACT_STAR_ADD),
-    act("star_remove", Delete, "/items/{id}/stars/{star}", Who::Both, L::None, words::ACT_STAR_REMOVE),
+    // 별에 붙이기·떼기·옮기기는 사람만 한다(봇은 제안만, 2026-12-26). 항목 화면에서는 붙은 별을 골라 떼거나 옮긴다
+    act("star_add", Post, "/items/{id}/stars", Who::Human, L::SuggestOnly, words::ACT_STAR_ADD),
+    built(act("star_move", Post, "/items/{id}/stars/fix", Who::Human, L::SuggestOnly, words::ACT_STAR_MOVE)),
     act("star_make", Post, "/about", Who::Human, L::SuggestOnly, words::ACT_STAR_MAKE),
     act("star_merge", Post, "/about/{star}/merge", Who::Human, L::SuggestOnly, words::ACT_STAR_MERGE),
-    act("star_rename", Post, "/about/{star}/rename", Who::Human, L::SuggestOnly, words::ACT_STAR_RENAME),
+    // 별 판에서 노트 떼기·옮기기와 이름 바꾸기. `{star}` 는 별 번호다
+    built(act("star_fix", Post, "/about/{star}/fix", Who::Human, L::SuggestOnly, words::ACT_STAR_FIX)),
+    built(act("star_rename", Post, "/about/{star}/rename", Who::Human, L::SuggestOnly, words::ACT_STAR_RENAME)),
     act("star_delete", Delete, "/about/{star}", Who::Human, L::SuggestOnly, words::ACT_STAR_DELETE),
     act("star_pin", Post, "/about/{star}/pin", Who::Human, L::None, words::ACT_STAR_PIN),
     act("star_unpin", Delete, "/about/{star}/pin", Who::Human, L::None, words::ACT_STAR_UNPIN),
@@ -232,8 +235,11 @@ mod tests {
         assert_eq!(
             human_only,
             [
+                "star_add",
+                "star_move",
                 "star_make",
                 "star_merge",
+                "star_fix",
                 "star_rename",
                 "star_delete",
                 "star_pin",
@@ -260,7 +266,9 @@ mod tests {
     #[test]
     fn paths_fill_only_plain_values() {
         assert_eq!(find("accept").path_with(&["31"]).as_deref(), Some("/proposals/31/accept"));
-        assert_eq!(find("star_remove").path_with(&["7", "travel"]).as_deref(), Some("/items/7/stars/travel"));
+        assert_eq!(find("star_move").path_with(&["7"]).as_deref(), Some("/items/7/stars/fix"));
+        assert_eq!(find("star_fix").path_with(&["701"]).as_deref(), Some("/about/701/fix"));
+        assert_eq!(find("star_rename").path_with(&["701"]).as_deref(), Some("/about/701/rename"));
         assert_eq!(find("accept").path_with(&["../x"]), None);
         assert_eq!(find("accept").path_with(&[]), None);
         assert_eq!(find("accept").path_with(&["1", "2"]), None);
@@ -277,6 +285,9 @@ mod tests {
         let mut h = axum::http::HeaderMap::new();
         assert_eq!(gate(find("accept"), &bot, Door::Local, &h), Err((403, "human_only")));
         assert_eq!(gate(find("module"), &bot, Door::Served, &h), Err((403, "human_only")));
+        for name in ["star_fix", "star_move", "star_rename", "star_add"] {
+            assert_eq!(gate(find(name), &bot, Door::Local, &h), Err((403, "human_only")), "{name}");
+        }
         assert_eq!(gate(find("propose"), &Caller::Local, Door::Local, &h), Err((403, "bot_only")));
         assert_eq!(gate(find("propose"), &human, Door::Served, &h), Err((403, "bot_only")));
         assert_eq!(gate(find("task_done"), &bot, Door::Local, &h), Ok(()));

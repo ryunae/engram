@@ -429,10 +429,19 @@ main .seat { padding-top: var(--sp-4); }
 .shd .ask { margin: 0; }
 .ttl { margin: 0; padding-left: 1.2em; font-size: var(--fs-btn); color: var(--sub); display: grid; gap: 2px; }
 .ttl li { overflow-wrap: anywhere; }
-/* 별 나누기 양식: 칸은 고치는 양식(.edit)과 같은 .fld .in, 고르기는 공용 .picks */
-.splitf { max-width: var(--page-w); padding: 0 var(--sp-4) var(--sp-4); }
-.splitf h2 { font: 700 var(--fs-h2)/1.35 var(--sans); margin: 0; display: flex; gap: var(--sp-2); align-items: center; }
-.splitf .hint { font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; margin: 0; }
+/* 별 나누기, 별 고치기(떼기, 옮기기), 이름 바꾸기 양식: 칸은 고치는 양식(.edit)과 같은 .fld .in, 고르기는 공용 .picks.
+   항목 화면의 별 고치기는 본문 자리에 앉아 항목의 여백을 그대로 쓴다 */
+.splitf, .fixf { max-width: var(--page-w); padding: 0 var(--sp-4) var(--sp-4); }
+.item .fixf { padding: 0; margin-top: var(--sp-3); }
+.splitf h2, .fixf h2 { font: 700 var(--fs-h2)/1.35 var(--sans); margin: 0; display: flex; gap: var(--sp-2); align-items: center; }
+.splitf .hint, .fixf .hint { font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; margin: 0; }
+/* 고르기 칸(공용 부품, 옮길 별): 입력 칸과 같은 테두리와 높이. 기기 화살표 대신 선 아이콘을 둔다 */
+.fld .sel { position: relative; padding-right: 0; }
+.fld .sel select {
+  flex: 1; min-width: 0; min-height: var(--touch); border: 0; padding: 0 calc(var(--sp-3) + 20px) 0 0; margin: 0;
+  background: none; font: inherit; color: var(--ink); outline: none; appearance: none; -webkit-appearance: none; cursor: pointer;
+}
+.fld .sel .ic { position: absolute; right: var(--sp-3); top: 50%; transform: translateY(-50%) rotate(90deg); pointer-events: none; }
 /* 고르기 목록(공용 부품). 한 줄이 누르는 칸 하나(44 이상): 진짜 네모 칸은 줄을 덮고 투명, 보이는 네모는 .box */
 .picks { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; }
 .picks legend { padding: 0; font-size: var(--fs-sub); font-weight: 700; color: var(--sub); }
@@ -478,7 +487,8 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
 }
 
 @media (min-width: 1200px) {
-  .sec, .score, .nowbar, .item, .prop, .set, .fail, .splitf { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+  .sec, .score, .nowbar, .item, .prop, .set, .fail, .splitf, .fixf { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+  .item .fixf { padding-left: 0; padding-right: 0; }
   .botc { margin-left: var(--sp-3); margin-right: var(--sp-3); }
   /* 여백이 있는 페이지는 본문 줄과 위 막대를 함께 넓힌다(아래 입력 칸은 어느 화면이나 같은 폭) */
   .wide main { max-width: calc(var(--page-w) + var(--margin-w) + var(--sp-4)); }

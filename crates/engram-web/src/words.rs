@@ -243,7 +243,8 @@ pub const KIND_STAR: &str = "별";
 pub const ACT_WRITE: &str = "적기";
 pub const ACT_EDIT: &str = "고치기";
 pub const ACT_STAR_ADD: &str = "별 붙이기";
-pub const ACT_STAR_REMOVE: &str = "별 떼기";
+pub const ACT_STAR_MOVE: &str = "별 고치기";
+pub const ACT_STAR_FIX: &str = "고치기";
 pub const ACT_STAR_MAKE: &str = "별 만들기";
 pub const ACT_STAR_MERGE: &str = "별 합치기";
 pub const ACT_STAR_RENAME: &str = "이름 바꾸기";
@@ -382,6 +383,13 @@ pub fn reason(code: &str) -> &'static str {
         "alias_taken" => "다른 별이나 항목이 이미 쓰는 이름입니다. 다른 이름을 적어 주세요.",
         "split_not_due" => "아직 나누기를 권할 만큼 노트가 많지 않습니다.",
         "split_open" => "이 별에 열린 나누기 제안이 이미 있습니다.",
+        "nothing_chosen" => "고칠 것을 하나 이상 골라 주세요.",
+        "no_target" => "옮길 별을 골라 주세요.",
+        "nothing_to_fix" => "고른 것 가운데 뗄 연결이 없습니다. 프로젝트로 붙었거나 이미 옮길 별에만 있습니다.",
+        "same_star" => "뗄 별과 옮길 별이 같습니다.",
+        "star_not_live" => "보관한 별로는 옮기지 않습니다.",
+        "same_name" => "지금 이름과 같습니다.",
+        "reserved_name" => "별 이름으로 쓰지 않는 낱말입니다(split, fix, rename, merge, pin). 다른 이름을 적어 주세요.",
         "door_hidden" => "연결 상태는 주인 기기에서 보입니다.",
         "door_owner" => "주인 토큰으로만 바꿉니다. 이 화면 설정의 token_dir 에 주인 토큰이 있는지 봐 주세요.",
         "not_door" => "여기서 열고 닫는 연결이 아닙니다. 모듈은 설정 파일에서 켭니다.",
@@ -648,6 +656,55 @@ pub const SPLIT_KEEP: &str = "고른 노트는 큰 별에도 그대로 있고 �
 pub const SPLIT_CANCEL: &str = "그만 나누기";
 pub const SPLIT_DUE: &str = "나누기 권함";
 
+// 별 고치기(떼기, 옮기기)와 이름 바꾸기
+pub const FIX_OPEN: &str = "고치기";
+pub const RENAME_OPEN: &str = "이름 바꾸기";
+pub const FIX_TITLE: &str = "노트 떼기와 옮기기";
+pub const FIX_ITEM_TITLE: &str = "별 떼기와 옮기기";
+pub const FIX_ITEM_OPEN: &str = "별 고치기";
+pub const FIX_NOTES: &str = "고칠 노트";
+pub const FIX_NOTES_NOTE: &str = "이 별 판의 노트, 새것부터. 큰 별이면 아래 별 노트도 함께 뗍니다";
+pub const FIX_STARS: &str = "뗄 별";
+pub const FIX_STARS_NOTE: &str = "이 항목이 붙은 별";
+pub const FIX_STARS_EMPTY: &str = "여기서 뗄 별이 없습니다";
+pub const FIX_TO_LABEL: &str = "옮길 별";
+pub const FIX_TO_NONE: &str = "옮길 별 고르기";
+pub const FIX_TO_HINT: &str = "옮기기에만 씁니다. 떼기는 고른 것을 떼기만 합니다";
+pub const FIX_TO_TOP: &str = "다른 별";
+pub const FIX_REMOVE: &str = "떼기";
+pub const FIX_MOVE: &str = "옮기기";
+pub const FIX_KEEP: &str = "한 번 고친 것은 묶음 하나로 남아 알림이나 묶음 화면에서 7일 안에 되돌립니다.";
+pub const FIX_CANCEL: &str = "그만 고치기";
+pub const FIX_SKIPPED: &str = "그대로 둠";
+pub const RENAME_TITLE: &str = "별 이름 바꾸기";
+pub const RENAME_LABEL: &str = "새 이름";
+pub const RENAME_HINT: &str =
+    "옛 이름은 별칭으로 남아 옛 이름으로도 찾습니다. 노션 영역 페이지 이름은 바뀌지 않습니다. 100자까지, / 는 쓰지 않습니다";
+
+/// 항목 화면에서 떼지 못하는 별(프로젝트로 붙은 것).
+pub fn fix_via(names: &[String]) -> String {
+    format!("프로젝트로 붙은 별은 여기서 떼지 않습니다: {}", names.join(", "))
+}
+
+/// 별 판에서 고친 뒤의 알림. 뗄 연결이 없어 그대로 둔 것(프로젝트로 붙었거나 이미 옮길 별에만 있음)이 있으면 그 수도.
+pub fn fix_done(moved: bool, n: usize, skipped: usize) -> String {
+    let mut t = if moved { format!("노트 {n}개를 옮겼습니다.") } else { format!("노트 {n}개를 뗐습니다.") };
+    if skipped > 0 {
+        t.push_str(&format!(" {skipped}개는 뗄 연결이 없어 그대로 두었습니다."));
+    }
+    t
+}
+
+/// 항목 화면에서 별을 고친 뒤의 알림.
+pub fn fix_item_done(moved: bool, n: usize) -> String {
+    if moved { format!("별 {n}개를 떼고 옮겼습니다.") } else { format!("별 {n}개를 뗐습니다.") }
+}
+
+/// 이름을 바꾼 뒤의 알림.
+pub fn rename_done(name: &str) -> String {
+    format!("이름을 '{}'(으)로 바꿨습니다.", clip(name, 40))
+}
+
 /// 묶음 칸의 이름(틀은 `틀 식단`, 태그는 `#연습`).
 pub fn split_group(by: &str, value: &str) -> String {
     if by == "type" { format!("틀 {value}") } else { format!("#{value}") }
@@ -726,7 +783,8 @@ pub fn llms_txt() -> String {
     s.push_str("- [/about.md](/about.md): 별자리. 별은 노트 주제(영역)이고 큰 별은 아래 별 것까지 센다\n");
     s.push_str("- /about/<별>.md, /about/<큰 별>/<아래 별>.md: 별 하나의 할 일, 일정, 노트(새것부터 50개, 다음 쪽은 ?cursor=), 작업일지, 붙인 묶음\n");
     s.push_str("- [/about/_floating.md](/about/_floating.md): 어느 별에도 없는 것. [/about/_small.md](/about/_small.md): 지도 밖의 별. [/about/_memory.md](/about/_memory.md): 기억\n");
-    s.push_str("- 별 나누기는 사람만 한다(POST /about/<별 번호>/split). 봇은 나누기 제안을 남긴다(POST /proposals, kind split, change 에 name 과 ids, types, tags)\n\n");
+    s.push_str("- 별 나누기는 사람만 한다(POST /about/<별 번호>/split). 봇은 나누기 제안을 남긴다(POST /proposals, kind split, change 에 name 과 ids, types, tags)\n");
+    s.push_str("- 별 고치기(노트 떼기와 옮기기, POST /about/<별 번호>/fix, POST /items/<번호>/stars/fix)와 이름 바꾸기(POST /about/<별 번호>/rename)도 사람만 한다. 봇은 제안으로 남긴다\n\n");
     s.push_str("## 토큰\n\n");
     s.push_str("- 봇은 `Authorization: Bearer egt_...` 를 붙인다. 읽기 범위는 엔그램 API 가 정한다\n");
     s.push_str("- 사람만인 동작(받아들이기 등)은 봇 토큰이면 403 human_only 다\n");

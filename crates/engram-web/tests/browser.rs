@@ -1091,3 +1091,126 @@ fn star_pages_fit_every_width() {
     a.ok(errors.is_empty(), format!("폰 나누기 길 오류 {errors:?}"));
     a.check(&mut c, "폰 나누기 길");
 }
+
+/// 별 고치기: 큰 별 판의 노트 떼기·옮기기 양식, 이름 바꾸기 양식, 항목 화면의 별 고치기(본문 자리). 네 폭과 두 색에서 양식이
+/// 폭 안이고 고르기 칸(옮길 별)과 고르기 줄이 44 이상이다. 폰에서 노트를 골라 옮기고 알림에서 되돌린다.
+#[test]
+fn star_fix_pages_fit_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let big = "/about/%EC%9A%94%EB%A6%AC%20%EC%97%B0%EC%8A%B5";
+    let fix = format!("{big}?fix=1");
+    let rename = format!("{big}?rename=1");
+    let item = format!("/items/{NOTE_ID}?stars=1");
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
+            for (path, name, form) in
+                [(fix.as_str(), "fix", "star-fix"), (rename.as_str(), "rename", "star-rename"), (item.as_str(), "item", "star-fix")]
+            {
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                p.idle(300);
+                let what = format!("star-fix {name} {w} {scheme}");
+                let mut a = Asserts::default();
+                let f = p.rect(&format!("main [data-role={form}]"));
+                a.ok(f.w > 0.0 && f.x >= 0.0 && f.x + f.w <= f64::from(w) + 0.5, format!("{what} 양식이 폭 안 {f:?}"));
+                if name != "item" {
+                    a.eq(p.count("main [data-section]"), 0, format!("{what} 양식만"));
+                }
+                if name == "rename" {
+                    let input = p.rect("main [data-role=star-rename] .fld .in");
+                    a.ok(input.h >= 44.0, format!("{what} 이름 칸 높이 {input:?}"));
+                } else {
+                    let sel = p.rect("main [data-role=star-to] select");
+                    let input = p.rect("main [data-role=star-to] .in");
+                    a.ok(sel.h >= 44.0 && input.w > 0.0, format!("{what} 옮길 별 칸 {sel:?} {input:?}"));
+                    a.ok(input.x + input.w <= f64::from(w) + 0.5, format!("{what} 옮길 별 칸이 폭 안 {input:?}"));
+                    let n = if name == "item" { 1 } else { 2 };
+                    a.eq(p.count("main [data-role=star-fix] [data-role=pick]"), n, format!("{what} 고르기 줄"));
+                    let low = p.eval("[...document.querySelectorAll('[data-role=pick]')].map(e => e.getBoundingClientRect().height).filter(h => h < 44).length");
+                    a.eq(low, json!(0), format!("{what} 고르기 줄 높이"));
+                    a.eq(p.count("main [data-role=star-fix] button[name=do]"), 2, format!("{what} 옮기기와 떼기"));
+                }
+                if name == "item" {
+                    a.ok(!p.visible("[data-role=item-body]"), format!("{what} 본문은 접음"));
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots
+                    && (scheme == "light" || name != "rename")
+                {
+                    shoot(&mut p, d, &format!("star-fix-{name}-{w}-{scheme}"), w, h, scheme == "light");
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+
+    // 폰: 큰 별 판 -> 고치기 -> 노트 하나 고르고 옮길 별 고르기 -> 옮기기 -> 알림의 되돌리기
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}{big}"));
+    p.wait_for("!!document.querySelector('[data-role=fix-open]')");
+    let mut a = Asserts::default();
+    p.click("[data-role=star] [data-role=fix-open]");
+    p.wait_for("!!document.querySelector('[data-role=star-fix]')");
+    p.eval("document.querySelector('[data-role=pick] input[value=\"802\"]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=pick] input[value='802']");
+    a.eq(p.eval("document.querySelector('input[value=\"802\"]').checked"), json!(true), "노트 줄을 눌러 고름");
+    p.eval("const s = document.querySelector('select[name=to]'); s.value = '702'; s.dispatchEvent(new Event('change', {bubbles: true}))");
+    if let Some(d) = &shots {
+        p.eval("document.querySelector('[data-role=star-to]').scrollIntoView({block: 'center'})");
+        shoot(&mut p, d, "star-fix-picked-360-light", 360, 780, false);
+    }
+    p.eval("document.querySelector('[data-role=star-fix] button[value=move]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=star-fix] button[value=move]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=star_moved]')");
+    a.ok(p.text("[data-role=toast]").contains("노트 1개를 옮겼습니다"), format!("옮긴 알림 {}", p.text("[data-role=toast]")));
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "star-fix-moved-360-light", 360, 780, false);
+    }
+    p.click("[data-role=toast] button[data-action=revert_set]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=set_reverted]')");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("폰 고치기 길 오류 {errors:?}"));
+    a.check(&mut c, "폰 고치기 길");
+    drop(p);
+
+    // 폰: 노트 화면 -> 별 고치기 -> 붙은 별 떼기 -> 알림의 되돌리기(노트 화면으로 돌아옴)
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}/items/{NOTE_ID}"));
+    p.wait_for("!!document.querySelector('[data-role=item] [data-role=fix-open]')");
+    let mut a = Asserts::default();
+    p.eval("document.querySelector('[data-role=item] [data-role=fix-open]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=item] [data-role=fix-open]");
+    p.wait_for("!!document.querySelector('[data-role=star-fix]')");
+    p.click("[data-role=pick] input[value='711']");
+    p.eval("document.querySelector('[data-role=star-fix] button[value=remove]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=star-fix] button[value=remove]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=star_removed]')");
+    a.eq(p.eval("location.pathname"), json!(format!("/items/{NOTE_ID}")), "노트 화면으로 돌아옴");
+    p.click("[data-role=toast] button[data-action=revert_set]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=set_reverted]')");
+    a.eq(p.eval("location.pathname"), json!(format!("/items/{NOTE_ID}")), "되돌린 뒤도 노트 화면");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("폰 노트 별 고치기 오류 {errors:?}"));
+    a.check(&mut c, "폰 노트 별 고치기");
+}
