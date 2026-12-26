@@ -1,7 +1,10 @@
 -- 봇 묶음 되돌리기(마이그레이션 117). 주인은 아무 묶음이나, 봇은 제 묶음만 한다(p_owner). 끝난 뒤 7일이 지난 묶음은 못 한다.
--- 항목: 묶음이 만든 항목은 그만둠으로 둔다(그 뒤 다른 쓰기가 손댔으면 둔다). 고친 항목은 묶음이 바꾼 칸마다 묶음 앞의 값으로 돌린다.
+-- 항목: 묶음이 만든 항목은 그만둠으로 둔다(그 뒤 다른 쓰기가 손댔으면 둔다). 프로젝트·영역·사람·장소에는 그만둠이 없어
+--       그 틀의 보관 단계 상태로 둔다(보관 단계가 없는 틀이면 두고 kept 에 남긴다). 고친 항목은 묶음이 바꾼 칸마다 묶음 앞의 값으로 돌린다.
 --       그 뒤 다른 쓰기가 같은 칸을 고쳤으면 그 칸은 두고 지금 값과 묶음 앞의 값을 kept 에 남긴다(사람이 두 값을 견준다).
 -- 연결: 늦은 것부터 거꾸로 푼다. 더한 연결은 아직 있으면 떼고, 뗀 연결은 같은 연결이 없으면 다시 붙인다.
+-- 별칭: 제목을 되돌린 프로젝트에서, 묶음 동안 그 이름표가 더한 별칭(이름을 바꾸면 새 이름이 별칭으로 붙는다)을 뗀다.
+--       별칭 기록에는 묶음 번호가 없어 이름표와 묶음의 처음·끝 시각으로 고른다. 지금 제목과 같은 별칭은 두고, 만든 항목의 별칭도 둔다.
 -- 되돌리는 쓰기는 묶음에 들지 않는다(engram.set = off). 쓰기 하나가 거절되면 그것만 kept 에 남기고 나머지는 한다.
 CREATE OR REPLACE FUNCTION core.set_revert(p_self_host text, p_epoch integer, p_actor text, p_set bigint, p_owner boolean)
  RETURNS jsonb
@@ -11,7 +14,8 @@ declare
   v_keep_days constant interval := interval '7 days';
   s core.change_sets; it core.items; r record; e record; f text;
   v_kept jsonb := '[]'; v_restore jsonb; v_now jsonb; v_before jsonb; v_status text;
-  v_items integer := 0; v_links integer := 0; v_err text; v_last integer; v_first integer;
+  v_items integer := 0; v_links integer := 0; v_aliases integer := 0; v_err text; v_last integer; v_first integer;
+  v_stop text; v_renamed bigint[] := '{}';
 begin
   perform core.gate(p_self_host, p_epoch);
   perform set_config('TimeZone', core.tz(), true);
@@ -48,8 +52,16 @@ begin
       if exists (select 1 from core.item_events x where x.item_id = r.item_id and x.set_id is distinct from p_set) then
         v_kept := v_kept || jsonb_build_array(jsonb_build_object('item_id', it.id, 'title', it.title, 'kind', it.kind,
                     'field', 'made', 'why', 'changed_after'));
-      elsif v_status is distinct from 'cancelled' then
-        v_restore := jsonb_build_object('status', 'cancelled');
+      else
+        v_stop := case when it.kind = 'project'
+                    then (select t.value from core.type_statuses(it.type) t where t.stage = '보관' order by t.n limit 1)
+                    else 'cancelled' end;
+        if v_stop is null then
+          v_kept := v_kept || jsonb_build_array(jsonb_build_object('item_id', it.id, 'title', it.title, 'kind', it.kind,
+                      'field', 'made', 'why', 'no_shelf'));
+        elsif v_status is distinct from v_stop then
+          v_restore := jsonb_build_object('status', v_stop);
+        end if;
       end if;
     else
       for f in select distinct k from core.item_events x, jsonb_object_keys(x.changes) k
@@ -77,6 +89,7 @@ begin
       begin
         perform core.update_item(p_self_host, p_epoch, p_actor, it.id, it.version, v_restore, null, null, null);
         v_items := v_items + 1;
+        if it.kind = 'project' and v_restore ? 'title' then v_renamed := v_renamed || it.id; end if;
       exception when raise_exception then
         get stacked diagnostics v_err = message_text;
         v_kept := v_kept || jsonb_build_array(jsonb_build_object('item_id', it.id, 'title', it.title, 'kind', it.kind,
@@ -85,6 +98,22 @@ begin
     end if;
   end loop;
 
+  for r in select distinct a.item_id, l.alias, i.title from core.alias_events a
+             join core.aliases l on l.item_id = a.item_id and core.norm_name(l.alias) = core.norm_name(a.alias)
+             join core.items i on i.id = a.item_id
+            where a.op = 'add' and a.actor = s.actor and a.item_id = any (v_renamed)
+              and a.received_at between s.started_at and s.last_at
+              and core.norm_name(l.alias) <> core.norm_name(i.title) loop
+    begin
+      perform core.remove_alias(p_self_host, p_epoch, p_actor, r.item_id, r.alias);
+      v_aliases := v_aliases + 1;
+    exception when raise_exception then
+      get stacked diagnostics v_err = message_text;
+      v_kept := v_kept || jsonb_build_array(jsonb_build_object('item_id', r.item_id, 'title', r.title, 'kind', 'project',
+                  'field', '*', 'alias', r.alias, 'why', coalesce(substring(v_err from 'kb_reject:([a-z_]+)'), 'refused')));
+    end;
+  end loop;
+
   update core.change_sets set reverted_at = now(), reverted_by = p_actor, kept = v_kept where id = p_set returning * into s;
-  return jsonb_build_object('set', core.set_head(to_jsonb(s)), 'items', v_items, 'links', v_links, 'kept', v_kept);
+  return jsonb_build_object('set', core.set_head(to_jsonb(s)), 'items', v_items, 'links', v_links, 'aliases', v_aliases, 'kept', v_kept);
 end $function$;

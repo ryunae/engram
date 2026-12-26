@@ -180,3 +180,44 @@ fn reverting_a_set_restores_links_and_skips_mentions() {
     assert_eq!((links("related"), links("mention")), ("0".to_owned(), "0".to_owned()));
     assert_eq!(db.scalar(&format!("select body from core.items where id = {a}")).unwrap(), "가 노트");
 }
+
+#[test]
+fn reverting_a_set_shelves_made_areas_and_drops_rename_aliases() {
+    let db = TestDb::migrated("sets_areas");
+    let tmp = Tmp::new("sets_areas");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let bot = token(&db, 1, "mybot", &["read", "write"]);
+    let owner = token(&db, 3, "user", &["read", "owner"]);
+    let call = |auth: &str, method: &str, path: &str, body: Value| api.call(method, path, Some(&body), &[("Authorization", auth)]);
+    let area = |auth: &str, name: &str, key: &str| -> Value {
+        let (st, out) = call(auth, "POST", "/project", json!({"name": name, "source_key": key, "subkind": "area"}));
+        assert!(st == 200 || st == 201, "{out}");
+        out["project"]["id"].clone()
+    };
+    let one = |sql: String| db.scalar(&sql).unwrap();
+    let status = |id: &Value| one(format!("select status from core.state_at('infinity') where id = {id}"));
+    let alias_of = |name: &str| one(format!("select coalesce(max(item_id)::text, '-') from core.aliases where alias = '{name}'"));
+
+    // 주인이 만든 영역 하나(묶음 밖). 봇이 새 영역을 만들고, 주인 영역의 이름을 바꾼다
+    let old = area(&owner, "옛 영역", "o1");
+    let made = area(&bot, "새 영역", "b1");
+    let v: i64 = one(format!("select version from core.items where id = {old}")).parse().unwrap();
+    let up = json!({"id": old, "expected_version": v, "changes": {"title": "고친 영역"}});
+    assert_eq!(call(&bot, "PUT", "/item", up).0, 200);
+    assert_eq!(alias_of("고친 영역"), old.to_string(), "이름을 바꾸면 새 이름이 별칭으로 붙는다");
+    let set = one("select max(id) from core.change_sets".to_owned());
+    assert_eq!(one("select count(*) from core.change_sets".to_owned()), "1");
+
+    // 되돌리면 만든 영역은 그만둠이 없어 보관으로, 바꾼 이름은 돌아오고 그때 붙은 별칭은 떨어진다
+    let (st, out) = call(&owner, "POST", "/sets/revert", json!({"id": set.parse::<i64>().unwrap()}));
+    assert_eq!(st, 200, "{out}");
+    assert_eq!((out["items"].as_i64(), out["aliases"].as_i64(), out["kept"].clone()), (Some(2), Some(1), json!([])), "{out}");
+    assert_eq!(status(&made), "보관");
+    assert_eq!(one(format!("select title from core.items where id = {old}")), "옛 영역");
+    assert_eq!((alias_of("고친 영역"), alias_of("옛 영역")), ("-".to_owned(), old.to_string()));
+    assert_eq!(alias_of("새 영역"), made.to_string(), "만든 항목의 제목 별칭은 둔다");
+    // 보관한 영역은 이름으로 풀리지 않는다
+    assert_eq!(one("select core.resolve_area('새 영역')::text".to_owned()), r#"{"candidates": []}"#);
+}
