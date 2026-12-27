@@ -94,7 +94,7 @@ fn meta_line(r: &Row) -> Html {
                 }
                 @for (i, m) in r.meta.iter().enumerate() {
                     @if i > 0 || bot.is_some() { span.sep aria-hidden="true" { " | " } }
-                    span { (m) }
+                    span.due[r.kind == Kind::Star && words::is_star_today(m)] { (m) }
                 }
             }
         }
@@ -809,16 +809,16 @@ pub fn star_map(m: &MapView) -> Html {
                 @for (k, x) in m.stars.iter().enumerate() {
                     @let (px, py, r) = map_spot(k, n, x.total);
                     @let (fx, fy) = (format!("{px:.1}"), format!("{py:.1}"));
-                    a.st.here[x.here] href=(x.href) aria-label=(label(x)) aria-current=[x.here.then_some("page")]
+                    a.st.here[x.here].due[x.today > 0] href=(x.href) aria-label=(label(x)) aria-current=[x.here.then_some("page")]
                         data-role=(role::MAP_STAR) data-id=(x.id) {
                         circle.hit cx=(fx) cy=(fy) r=(format!("{:.1}", r.max(26.0))) {}
                         @if x.today > 0 { circle.lit cx=(fx) cy=(fy) r=(format!("{:.1}", r + 4.0)) {} }
                         circle.disc cx=(fx) cy=(fy) r=(format!("{r:.1}")) {}
                         text.ch x=(fx) y=(format!("{:.1}", py + 5.5)) text-anchor="middle" { (first_char(&x.name)) }
                         text.nm x=(fx) y=(format!("{:.1}", py + r + 17.0)) text-anchor="middle" { (words::clip(&x.name, 6)) }
-                        text.ct x=(fx) y=(format!("{:.1}", py + r + 32.0)) text-anchor="middle" {
-                            (words::star_total(x.total))
-                            @if x.today > 0 { " | " (words::star_today(x.today)) }
+                        text.ct.td[x.today > 0] x=(fx) y=(format!("{:.1}", py + r + 32.0)) text-anchor="middle" {
+                            // 오늘 걸린 것이 있으면 총수 대신 그것을 적는다(총수는 원 크기와 목록에 있고, 둘을 이으면 옆 별에 가린다)
+                            @if x.today > 0 { (words::star_today(x.today)) } @else { (words::star_total(x.total)) }
                         }
                     }
                 }

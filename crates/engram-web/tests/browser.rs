@@ -150,7 +150,7 @@ fn now_fits_every_width() {
                 a.ok(tabs.y < 60.0, format!("{what} 768 부터 탭은 위 막대 {tabs:?}"));
             }
             let families: Vec<&str> = fonts.as_array().unwrap().iter().filter_map(Value::as_str).collect();
-            a.ok(families.contains(&"Pretendard") && families.contains(&"Hahmlet"), format!("{what} 글꼴 {families:?}"));
+            a.ok(families.contains(&"Pretendard"), format!("{what} 글꼴 {families:?}"));
             let htmx = p.eval("typeof htmx");
             a.eq(htmx, json!("object"), format!("{what} htmx"));
             let bg = p.eval("getComputedStyle(document.body).backgroundColor");

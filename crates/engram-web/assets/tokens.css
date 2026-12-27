@@ -5,7 +5,6 @@
 @font-face { font-family: "Pretendard"; src: url("/assets/fonts/Pretendard-Regular.subset.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Pretendard"; src: url("/assets/fonts/Pretendard-SemiBold.subset.woff2") format("woff2"); font-weight: 500 600; font-display: swap; }
 @font-face { font-family: "Pretendard"; src: url("/assets/fonts/Pretendard-Bold.subset.woff2") format("woff2"); font-weight: 700 900; font-display: swap; }
-@font-face { font-family: "Hahmlet"; src: url("/assets/fonts/Hahmlet-ks.woff2") format("woff2"); font-weight: 500 800; font-display: swap; }
 
 :root {
   color-scheme: light dark;
@@ -21,8 +20,6 @@
   /* 배지의 빼낸 그림 색. 바탕이 바뀌는 곳에서 다시 준다 */
   --knock: var(--bg);
 
-  /* 시각·날짜·별 이름은 명조(Hahmlet), 본문은 Pretendard */
-  --serif: "Hahmlet", "Nanum Myeongjo", "NanumMyeongjo", serif;
   --sans: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
 
@@ -33,6 +30,12 @@
   --fs-h2: 18px;
   --fs-now: 30px;
   --lh: 1.55;
+
+  /* 굵기는 셋만 쓴다(글꼴 파일이 400·600·700 이다. 500 을 적으면 600 으로 그려진다).
+     굵게: 화면·구역 제목, 지금 시각, 묻는 질문, 주 단추, 오늘 걸린 것. 중간: 줄 제목, 단추, 지금 탭. 보통: 나머지 전부 */
+  --w-strong: 700;
+  --w-mid: 600;
+  --w-reg: 400;
 
   /* 크기. 누르는 것은 모두 44 이상 */
   --touch: 44px;
