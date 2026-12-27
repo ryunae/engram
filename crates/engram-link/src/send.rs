@@ -2,8 +2,9 @@
 
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
+use crate::kinds::is_https;
 use crate::{Body, Refusal, receive};
 
 pub struct Message {
@@ -35,7 +36,7 @@ impl Message {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {
-    /// 받았다(보관과 되풀이도). 목록에서 뺀다.
+    /// 받았다(보관, 되풀이, 곁에 둔 것도). 목록에서 뺀다.
     Done,
     /// [`WAITS`] 만큼 기다렸다가 같은 `id` 로 다시 보낸다.
     Retry,
@@ -53,6 +54,55 @@ pub fn next(status: u16, error: &str) -> Next {
         (404, "connection_off") => Next::Off,
         (0 | 408 | 423 | 425 | 429 | 500..=599, _) => Next::Retry,
         _ => Next::Stop,
+    }
+}
+
+/// 2xx 답의 `state`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Accepted,
+    Same,
+    Old,
+    Held,
+    Parked,
+}
+
+impl State {
+    pub const ALL: [State; 5] = [State::Accepted, State::Same, State::Old, State::Held, State::Parked];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            State::Accepted => "accepted",
+            State::Same => "same",
+            State::Old => "old",
+            State::Held => "held",
+            State::Parked => "parked",
+        }
+    }
+}
+
+/// 2xx 답에서 화면에 쓸 것. 다시 보낼지는 [`next`] 가 상태 숫자로 정하니, 읽지 못한 칸은 실패가 아니라 비운 칸이다.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answer {
+    /// 모르는 값이면 비었다. 받는 쪽이 먼저 새 판이 된 것이다.
+    pub state: Option<State>,
+    /// 사람이 이어서 할 화면의 주소
+    pub url: Option<String>,
+}
+
+impl Answer {
+    /// `site` 는 등록해 둔 그 연결의 주소(`https://example.com`, 끝에 `/` 없이)다. 바깥에서 온 주소를 링크로 그리므로
+    /// `site` 안의 것만 남긴다. `/` 까지 견주어 `https://example.com@evil` 이나 `https://example.com.evil` 이 지나지 못한다.
+    pub fn read(body: &[u8], site: &str) -> Answer {
+        let body: Value = serde_json::from_slice(body).unwrap_or_default();
+        let state = body["state"].as_str().and_then(|name| State::ALL.into_iter().find(|s| s.name() == name));
+        let inside = |u: &&str| {
+            is_https(site)
+                && u.strip_prefix(site).is_some_and(|rest| rest.starts_with('/'))
+                && u.len() <= 500
+                && u.bytes().all(|b| b.is_ascii_graphic())
+        };
+        Answer { state, url: body["url"].as_str().filter(inside).map(str::to_owned) }
     }
 }
 

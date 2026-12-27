@@ -1,0 +1,110 @@
+[
+  {
+    "why": "받음",
+    "site": "https://example.com",
+    "body": {
+      "state": "accepted",
+      "url": "https://example.com/admin/posts/engram-12/"
+    },
+    "state": "accepted",
+    "url": "https://example.com/admin/posts/engram-12/"
+  },
+  {
+    "why": "다시 보낸 답에도 주소가 든다",
+    "site": "https://example.com",
+    "body": {
+      "state": "same",
+      "url": "https://example.com/admin/posts/engram-12/"
+    },
+    "state": "same",
+    "url": "https://example.com/admin/posts/engram-12/"
+  },
+  {
+    "why": "늦게 온 옛 글",
+    "site": "https://example.com",
+    "body": {
+      "state": "old"
+    },
+    "state": "old",
+    "url": null
+  },
+  {
+    "why": "사람이 고친 글이 있어 곁에 둠",
+    "site": "https://example.com",
+    "body": {
+      "state": "held",
+      "url": "https://example.com/admin/posts/engram-12/"
+    },
+    "state": "held",
+    "url": "https://example.com/admin/posts/engram-12/"
+  },
+  {
+    "why": "모르는 종류를 보관",
+    "site": "https://example.com",
+    "body": {
+      "state": "parked"
+    },
+    "state": "parked",
+    "url": null
+  },
+  {
+    "why": "모르는 상태도 2xx 면 받은 것이다",
+    "site": "https://example.com",
+    "body": {
+      "state": "queued",
+      "url": "https://example.com/admin/posts/engram-12/"
+    },
+    "state": null,
+    "url": "https://example.com/admin/posts/engram-12/"
+  },
+  {
+    "why": "다른 사이트: 링크로 쓰지 않는다",
+    "site": "https://example.com",
+    "body": {
+      "state": "accepted",
+      "url": "https://evil.example/admin/"
+    },
+    "state": "accepted",
+    "url": null
+  },
+  {
+    "why": "앞만 같은 이름: 링크로 쓰지 않는다",
+    "site": "https://example.com",
+    "body": {
+      "state": "accepted",
+      "url": "https://example.com.evil.example/"
+    },
+    "state": "accepted",
+    "url": null
+  },
+  {
+    "why": "https 가 아님: 링크로 쓰지 않는다",
+    "site": "https://example.com",
+    "body": {
+      "state": "accepted",
+      "url": "http://example.com/admin/"
+    },
+    "state": "accepted",
+    "url": null
+  },
+  {
+    "why": "스크립트: 링크로 쓰지 않는다",
+    "site": "https://example.com",
+    "body": {
+      "state": "accepted",
+      "url": "javascript:alert(1)"
+    },
+    "state": "accepted",
+    "url": null
+  },
+  {
+    "why": "줄바꿈이 섞임: 링크로 쓰지 않는다",
+    "site": "https://example.com",
+    "body": {
+      "state": "accepted",
+      "url": "https://example.com/a\nb"
+    },
+    "state": "accepted",
+    "url": null
+  }
+]

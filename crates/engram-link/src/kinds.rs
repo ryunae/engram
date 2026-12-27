@@ -65,6 +65,8 @@ pub struct WorkResult {
 }
 
 /// 글 하나의 지금 모습 전체를 초안으로 둔다. 받는 쪽은 초안까지만 만들고 공개는 사람이 누른다.
+/// 마지막으로 받은 뒤 받는 쪽에서 사람이 글을 고쳤으면 덮지 않고 새 판을 곁에 두고 `held` 로 답한다. 어느 쪽을 쓸지는 거기서 사람이 고른다.
+/// 곁에 둔 것도 받은 것이라, 그 뒤의 `rev` 는 그보다 커야 하고 더 큰 것이 오면 곁의 것을 바꾼다.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DraftPut {
     /// 글의 변하지 않는 이름(`engram-12`). 영문 소문자, 숫자, `-` 로 60자까지. 같은 이름이면 같은 초안을 고친다.
@@ -72,7 +74,10 @@ pub struct DraftPut {
     /// 보낼 때마다 커지는 번호, 1부터. 늦게 온 옛 글이 새 글을 덮지 않게 한다.
     pub rev: u64,
     pub title: String,
-    /// 마크다운, 4만 자까지(리베레토 본문의 상한과 같다)
+    /// 보통 마크다운, 4만 자까지(리베레토 본문의 상한과 같다). 엔그램에서만 통하는 것은 보내는 쪽이 풀어서 싣는다:
+    /// `[[링크]]` 와 사람 멘션은 이름 글자로, HTML 은 마크다운으로. 그림은 v1 에 싣지 않고 그 자리에 `[주인 확인] 그림: 이름` 을
+    /// 남긴다(리베레토의 검사가 이 표시를 찾는다). 엔그램 안쪽 주소는 싣지 않는다. 이 크레이트는 본문의 마크다운을 읽지 않아
+    /// 여기 적은 것을 검사하지 않는다.
     pub body: String,
 }
 
@@ -139,7 +144,7 @@ fn is_repo(s: &str) -> bool {
     s.split_once('/').is_some_and(|(owner, name)| ok(owner) && ok(name))
 }
 
-fn is_https(s: &str) -> bool {
+pub(crate) fn is_https(s: &str) -> bool {
     s.strip_prefix("https://").is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/')) && !s.contains(char::is_whitespace)
 }
 

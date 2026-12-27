@@ -25,9 +25,13 @@
 //! | 200 `{"state":"accepted"}` | 처리함 |
 //! | 200 `{"state":"same"}` | 같은 `source` 와 `id`, 같은 내용이 또 옴. 다시 처리하지 않음 |
 //! | 200 `{"state":"old"}` | `draft.put` 의 `rev` 가 이미 받은 것보다 크지 않음. 덮어쓰지 않음 |
+//! | 200 `{"state":"held"}` | `draft.put` 을 받았지만 그쪽에서 사람이 고친 글이 있어, 덮지 않고 곁에 둠 |
 //! | 202 `{"state":"parked"}` | 모르는 종류. 원문만 보관 |
 //! | 404 `connection_off` | 연결이 꺼짐. 메시지를 읽기 전에 답한다 |
 //! | 그 밖 | [`Code`] 마다의 상태와 `{"error","field","detail"}` |
+//!
+//! `draft.put` 의 200 답에는 `url` 을 더할 수 있다. 사람이 초안을 마무리할 화면의 https 주소다. 앞의 답을 놓치고 다시 보냈을 때도
+//! 알 수 있게 `same`, `old`, `held` 에도 싣는다. 보낸 쪽은 [`Answer`] 로 읽는다. 등록해 둔 주소 밖의 `url` 은 버린다.
 //!
 //! 읽기에 401·403 을 답하면 론도는 일을 멈추고 사용자에게 묻는다. 꺼진 연결은 꼭 404 로 답한다.
 //!
@@ -43,4 +47,4 @@ mod send;
 
 pub use kinds::{Body, ContextRead, DraftPut, Kind, Memory, Way, WorkResult};
 pub use receive::{Code, KEEP_MAX, MAX, Received, Refusal, What, receive, repeat};
-pub use send::{Message, Next, WAITS, next};
+pub use send::{Answer, Message, Next, State, WAITS, next};
