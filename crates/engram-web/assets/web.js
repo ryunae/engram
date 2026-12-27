@@ -3,11 +3,54 @@
 // 서버에 닿지 않으면(화면 31) 내용은 그대로 두고 아래에 알림 줄을 켠다. 그동안 양식은 한 번 물어보고 닿을 때만 보낸다.
 // 넓은 화면(1200 이상) 세 칸: 줄을 눌러 옮겨도 칸이 보던 자리에 남고, 항목 화면의 곁은 1분마다 새로 받는다.
 // 쪽을 열 때와 탭으로 돌아올 때 서버에 알린다(연 기록, 옛 화면과 같은 방식).
+// 움직임(움직임 줄이기를 켠 기기는 없음, 값은 tokens.css): 쪽 사이 전환에서 눌러 연 줄의 제목이 항목 제목 자리로 이어지고(돌아올 때도),
+// 같은 쪽으로 돌아오는 전환(쓰고 돌아옴)은 건너뛴다. 할 일을 끝내면 체크하고 잠깐 머문 뒤 줄을 접고 보내며, 다시 열린 쪽은 그 아래 줄을 같은 높이에 둔다.
+// 다시 읽기 때 자리가 바뀐 줄은 옛 자리에서 미끄러지고 새 줄은 내려앉는다. pagereveal 을 놓치지 않게 이 글은 head 에서 바로 읽힌다(defer 아님).
 (function () {
   "use strict";
-  var off, when, KEY = "engram-cap", POS = "engram-pos";
+  var off, when, last, going, before, KEY = "engram-cap", POS = "engram-pos", FROM = "engram-from", MARK = "engram-mark";
+  var ITEM = /^\/items\/(\d+)$/, MOVE = "[data-role=row][data-id], h2[id], [data-role=group], #now";
   var WIDE = window.matchMedia ? window.matchMedia("(min-width: 1200px)") : null;
+  var CALM = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   function wide() { return !!(WIDE && WIDE.matches); }
+  function moving() { return !!(CALM && !CALM.matches && document.documentElement.animate); }
+  function tok(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  function ms(n) { return parseFloat(tok(n)) || 0; }
+  function save(k, v) { try { sessionStorage.setItem(k, v); } catch (x) { /* 못 적으면 그냥 둔다 */ } }
+  function take(k) {
+    var v = null;
+    try { v = sessionStorage.getItem(k); sessionStorage.removeItem(k); } catch (x) { v = null; }
+    return v;
+  }
+  function inView(el) { var r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; }
+  // 떠나는 쪽: 어디서 떠났는지 적고, 항목으로 가는 줄을 눌렀으면 그 줄의 제목과 아이콘에 이름표(.vt)를 붙인다
+  window.addEventListener("pageswap", function (e) {
+    var r;
+    save(FROM, location.pathname);
+    if (!e.viewTransition || wide() || !last || !ITEM.test(last.pathname)) return;
+    r = last.closest("[data-role=row]");
+    if (r) r.classList.add("vt");
+  });
+  // 열리는 쪽: 같은 쪽이면 전환을 건너뛰고, 항목에서 돌아왔으면 그 항목의 줄(화면 안에 있을 때만)에 이름표를 붙인다
+  window.addEventListener("pagereveal", function (e) {
+    var t = e.viewTransition, from = take(FROM), m, r;
+    if (!t) return;
+    if (from === location.pathname) { t.skipTransition(); return; }
+    m = from && ITEM.exec(from);
+    r = m && !wide() && document.querySelector("#main [data-role=row][data-id='" + m[1] + "']");
+    if (!r || !inView(r)) return;
+    r.classList.add("vt");
+    t.finished.then(function () { r.classList.remove("vt"); }, function () { r.classList.remove("vt"); });
+  });
+  // 뒤로 가기로 되살아난 쪽은 움직이던 줄을 처음 모양으로
+  window.addEventListener("pageshow", function (e) {
+    if (!e.persisted) return;
+    going = false;
+    [].forEach.call(document.querySelectorAll(".vt, .ticking, .leaving"), function (r) {
+      r.classList.remove("vt", "ticking", "leaving");
+      r.getAnimations().forEach(function (a) { a.cancel(); });
+    });
+  });
   function tri() {
     var m = document.getElementById("main");
     return m ? m.getAttribute("data-tri") : null;
@@ -25,14 +68,11 @@
       sessionStorage.setItem(POS, JSON.stringify({ y: window.scrollY, s: side ? side.scrollTop : 0 }));
     } catch (x) { /* 처음 자리로 */ }
   }
-  // 처음 자리: 줄을 눌러 왔으면 보던 자리, 항목 화면이면 그 줄, 아니면 지금 막대
+  // 처음 자리: 할 일을 끝내고 돌아왔으면 그 아래 줄이 보던 높이에, 줄을 눌러 왔으면 보던 자리, 항목 화면이면 그 줄, 아니면 지금 막대
   function place() {
     var p = null, kind = tri(), side, sel;
-    try {
-      p = JSON.parse(sessionStorage.getItem(POS) || "null");
-      sessionStorage.removeItem(POS);
-    } catch (x) { p = null; }
-    if (location.hash) return;
+    try { p = JSON.parse(take(POS) || "null"); } catch (x) { p = null; }
+    if (location.hash || pinned()) return;
     if (kind === "item" && !wide()) return;
     if (p && kind && wide()) {
       window.scrollTo(0, p.y || 0);
@@ -64,6 +104,76 @@
       }).catch(function () { /* 다음 차례에 */ });
     }, 60000);
   }
+  // 끝낸 할 일의 다음 줄(없으면 앞 줄)과 그 높이를 적어 둔다. 다시 열린 같은 쪽에서 그 줄을 같은 높이에 둔다(지난 것이 위에 한 줄 늘어도)
+  function pin(row) {
+    var n = row.nextElementSibling || row.previousElementSibling;
+    if (!n || !n.getAttribute("data-id")) return;
+    save(MARK, JSON.stringify({ p: location.pathname, k: n.getAttribute("data-kind"), id: n.getAttribute("data-id"), top: n.getBoundingClientRect().top, at: Date.now() }));
+  }
+  function pinned() {
+    var m = null, n;
+    try { m = JSON.parse(take(MARK) || "null"); } catch (x) { m = null; }
+    if (!m || m.p !== location.pathname || Date.now() - m.at > 20000 || !window.CSS) return false;
+    n = document.querySelector("#main [data-role=row][data-kind='" + CSS.escape(m.k) + "'][data-id='" + CSS.escape(m.id) + "']");
+    if (!n) return false;
+    window.scrollTo(0, Math.max(0, Math.round(n.getBoundingClientRect().top + window.scrollY - m.top)));
+    return true;
+  }
+  // 할 일 끝내기: 체크하고 제목에 줄을 그은 채 잠깐 머문 뒤 줄을 접고 나서 보낸다. 보내는 것은 그대로 양식이다
+  function tick(e, f, by) {
+    var row = f.closest && f.closest("[data-role=row]");
+    if (going || !by || by.getAttribute("data-action") !== "task_done" || !row || !moving()) return false;
+    e.preventDefault();
+    if (row.classList.contains("ticking")) return true;
+    row.classList.add("ticking");
+    setTimeout(function () {
+      var h = row.getBoundingClientRect().height, sent = false, a;
+      function send() {
+        if (sent) return;
+        sent = true;
+        pin(row);
+        going = true;
+        try { f.requestSubmit(by); } finally { going = false; }
+      }
+      row.classList.add("leaving");
+      a = row.animate([{ height: h + "px", opacity: 1 }, { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px", borderBottomWidth: "0px" }],
+        { duration: ms("--t-move"), easing: tok("--ease-exit"), fill: "forwards" });
+      a.finished.then(send, send);
+      setTimeout(send, ms("--t-move") + 200);
+    }, ms("--t-linger"));
+    return true;
+  }
+  // 다시 읽기 앞뒤의 자리. 같은 줄은 종류와 번호로(같은 줄이 둘이면 차례로) 맞춘다
+  function spots(m) {
+    var out = {}, n = {};
+    [].forEach.call(m.querySelectorAll(MOVE), function (el) {
+      var k = el.id || [el.getAttribute("data-role"), el.getAttribute("data-kind"), el.getAttribute("data-id") || el.textContent.trim()].join(":");
+      n[k] = (n[k] || 0) + 1;
+      out[k + "|" + n[k]] = { el: el, r: el.getBoundingClientRect() };
+    });
+    return out;
+  }
+  function slide(m, old) {
+    var now = spots(m), n = 0, k, o, c, dx, dy, ease = tok("--ease");
+    for (k in now) {
+      c = now[k];
+      o = old[k];
+      if (!inView(c.el) || ++n > 60) continue;
+      if (o) {
+        dx = o.r.left - c.r.left;
+        dy = o.r.top - c.r.top;
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+        c.el.animate([{ transform: "translate(" + dx + "px, " + dy + "px)" }, { transform: "none" }], { duration: ms("--t-move"), easing: ease });
+      } else if (c.el.getAttribute("data-id")) {
+        c.el.animate([{ opacity: 0, transform: "translateY(" + (-ms("--shift") / 2) + "px)" }, { opacity: 1, transform: "none" }],
+          { duration: ms("--t-large"), easing: ease, delay: 60, fill: "backwards" });
+      }
+    }
+  }
+  function main(e) {
+    var c = e.detail && e.detail.ctx;
+    return c && c.sourceElement && c.sourceElement.id === "main" ? c.sourceElement : null;
+  }
   function toNow() {
     if (location.hash) return;
     var bar = document.getElementById("now");
@@ -83,7 +193,9 @@
     if (t.getAttribute("role") === "alert") return;
     function hide() {
       if (hold) { setTimeout(hide, 2000); return; }
-      t.hidden = true;
+      if (!moving()) { t.hidden = true; return; }
+      t.classList.add("bye");
+      setTimeout(function () { t.hidden = true; t.classList.remove("bye"); }, ms("--t-fast"));
     }
     setTimeout(hide, 8000);
   }
@@ -122,10 +234,21 @@
       seen();
     });
     document.addEventListener("htmx:error", function (e) { if (e.detail && e.detail.ctx) mark("net"); });
+    // 손이 본문에 가 있거나 탭이 가려져 있으면 움직이지 않는다
+    document.addEventListener("htmx:before:swap", function (e) {
+      var m = main(e);
+      before = m && moving() && !document.hidden && !m.contains(document.activeElement) ? spots(m) : null;
+    });
+    document.addEventListener("htmx:after:swap", function (e) {
+      var m = main(e), old = before;
+      before = null;
+      if (m && old) slide(m, old);
+    });
     window.addEventListener("offline", function () { mark("net"); });
     document.addEventListener("submit", function (e) {
       var f = e.target, by = e.submitter;
       if (!off || off.hidden) {
+        if (tick(e, f, by)) return;
         var v = f.getAttribute("data-role") === "capture" && f.elements.text ? f.elements.text.value : "";
         if (v.trim().charAt(0) !== "?") store(v);
         return;
@@ -150,6 +273,10 @@
     toast();
     refresh();
     document.addEventListener("click", remember, true);
+    document.addEventListener("click", function (e) {
+      var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+      last = e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) ? a : null;
+    }, true);
   }
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start);

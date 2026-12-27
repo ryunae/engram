@@ -1516,7 +1516,8 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                     link rel="alternate" type="application/json" href={ (p) ".json" };
                 }
                 script src=(assets::url("htmx.min.js")) defer {}
-                script src=(assets::url("web.js")) defer {}
+                // defer 가 아니다: 문서 사이 전환의 pagereveal 은 첫 그림 전에 오니 그 앞에 듣고 있어야 한다. 나머지는 DOMContentLoaded 에 시작한다
+                script src=(assets::url("web.js")) {}
             }
             body class=[body_class(d)] {
                 (sprite())

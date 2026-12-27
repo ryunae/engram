@@ -241,6 +241,157 @@ fn write_done_and_undo_on_a_phone() {
     a.check(&mut c, "local read only");
 }
 
+/// 움직임 시험이 문서마다 먼저 심는 글: 페이지가 부른 Web Animations(누구에게)와 문서 사이 전환이 돌았는지(`ran`) 건너뛰었는지(`skipped`).
+const MOTION_SPY: &str = "(() => { window.__moves = []; const f = Element.prototype.animate; \
+  Element.prototype.animate = function (k, o) { window.__moves.push(this.getAttribute('data-id') || this.id || this.tagName); return f.call(this, k, o); }; \
+  addEventListener('pagereveal', e => { const t = e.viewTransition; window.__vt = t ? 'wait' : 'off'; \
+    if (t) t.ready.then(() => { window.__vt = 'ran'; }, () => { window.__vt = 'skipped'; }); }); })()";
+
+const POLL: &str = "document.getElementById('main').dispatchEvent(new Event('every'))";
+
+/// 문서 사이 전환이 돌았거나 건너뛰었거나 없었다. pagereveal 은 load 뒤 첫 그림 때 오기도 해서 아직 없을(undefined) 때는 기다린다.
+const VT_SETTLED: &str = "['ran', 'skipped', 'off'].includes(window.__vt)";
+
+/// 움직임을 켠 기기. 다시 읽기 때 자리가 바뀐 줄은 미끄러지고 새 줄은 내려앉는다. 줄 제목을 눌러 항목으로 가고 돌아오는 것은
+/// 문서 사이 전환이고 제목에 같은 이름표가 붙는다. 할 일을 끝내면 체크한 채 머문 뒤 접고 보내고, 다시 열린 같은 쪽은 전환 없이 그 아래 줄을 같은 높이에 둔다.
+/// 1200 이상은 가운데 칸만 바뀐다. 네 폭 모두 넘치지 않고, 폰의 아래 탭은 본문 위에 그려진다(이름표가 만드는 쌓임 맥락).
+/// 움직임을 줄인 기기(다른 시험 모두)는 이 가운데 아무것도 돌지 않는다.
+#[test]
+fn motion_on_a_phone_and_wide() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let url = format!("http://127.0.0.1:{}/now", s.local);
+    let (open, to) = (s.local, s.served);
+    let row = "#main [data-role=row][data-id='201']";
+    let center = format!("document.querySelector(\"{row}\").scrollIntoView({{block: 'center'}})");
+
+    for (w, h, kind) in VIEWS {
+        let mut view = View::new(w, h).motion();
+        if kind == "phone" {
+            view = view.phone();
+        } else if kind == "pad" {
+            view.touch = true;
+        }
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        p.goto(&url);
+        p.wait_for("document.readyState === 'complete'");
+        p.wait_animations();
+        let mut a = Asserts::default();
+        let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+        a.ok(over <= 0.0, format!("움직임 {w} 가로로 {over}px 넘침"));
+        if kind == "phone" {
+            let top = p.eval(
+                "(() => { const t = document.querySelector('[data-role=tabs]').getBoundingClientRect(); \
+                 return !!document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2).closest('[data-role=tabs]'); })()",
+            );
+            a.eq(top, json!(true), "폰 아래 탭이 본문 위에");
+        }
+        if let Some(d) = &shots {
+            shoot(&mut p, d, &format!("motion-now-{w}"), w, h, false);
+        }
+        a.check(&mut c, format!("motion widths {w}"));
+    }
+
+    let mut p = b.page(View::new(360, 780).phone().motion(), move |r| forward(open, to, true, r));
+    p.init_script(MOTION_SPY);
+    p.goto(&url);
+    p.wait_for("document.readyState === 'complete'");
+    p.wait_animations();
+    let mut a = Asserts::default();
+    // 다: 묶음의 첫 줄을 끝으로 옮겨 두고 다시 읽으면 서버 차례로 돌아오며 미끄러진다. 한 줄을 빼 두면 다시 들어오며 내려앉는다
+    let moved = p.eval(
+        "(() => { const g = [...document.querySelectorAll('#main .rows')].find(g => g.querySelectorAll(':scope > [data-role=row][data-id]').length >= 2); \
+         g.scrollIntoView({block: 'center'}); const r = g.firstElementChild; g.append(r); window.__moves = []; return r.getAttribute('data-id'); })()",
+    );
+    p.eval(POLL);
+    p.wait_for("window.__moves.length > 0");
+    let got = p.eval("window.__moves");
+    a.ok(got.as_array().is_some_and(|m| m.contains(&moved)), format!("옮긴 줄 {moved} 이 미끄러짐 {got}"));
+    p.wait_animations();
+    let fresh = p.eval(&format!(
+        "(() => {{ const r = document.querySelector(\"#main [data-role=row][data-id='{}']\"); r.parentElement.scrollIntoView({{block: 'center'}}); \
+         r.remove(); window.__moves = []; return r.getAttribute('data-id'); }})()",
+        moved.as_str().unwrap_or_default()
+    ));
+    p.eval(POLL);
+    p.wait_for("window.__moves.length > 0");
+    let got = p.eval("window.__moves");
+    a.ok(got.as_array().is_some_and(|m| m.contains(&fresh)), format!("새로 들어온 줄 {fresh} 이 내려앉음 {got}"));
+    p.wait_animations();
+
+    // 가: 줄 제목을 누르면 문서 사이 전환으로 항목 화면에. 항목 제목에 줄 제목과 같은 이름표. 돌아올 때도 전환, 끝나면 이름표를 뗀다
+    p.eval(&center);
+    p.click(&format!("{row} a.t"));
+    p.wait_for(&format!("location.pathname === '/items/201' && document.readyState === 'complete' && {VT_SETTLED}"));
+    a.eq(p.eval("window.__vt"), json!("ran"), "항목으로 갈 때 전환");
+    a.eq(p.eval("getComputedStyle(document.querySelector('.item .ihd h1')).viewTransitionName"), json!("vt-title"), "항목 제목 이름표");
+    p.wait_animations();
+    p.click("header.top a.mark");
+    p.wait_for(&format!("location.pathname === '/now' && document.readyState === 'complete' && {VT_SETTLED}"));
+    a.eq(p.eval("window.__vt"), json!("ran"), "지금으로 돌아올 때 전환");
+    p.wait_animations();
+    a.eq(p.count("#main .vt"), 0, "전환이 끝나면 줄 이름표를 뗀다");
+
+    // 나: 끝내기. 체크한 채 머물고(.ticking) 접힌 뒤 보낸다. 같은 쪽으로 돌아오니 전환은 건너뛰고, 아래 줄이 보던 높이에
+    p.eval(&center);
+    let before = p.eval(&format!(
+        "(() => {{ const r = document.querySelector(\"{row}\"), n = r.nextElementSibling; const o = n || r.previousElementSibling; \
+         return [o.getAttribute('data-id'), o.getBoundingClientRect().top - (n ? r.getBoundingClientRect().height : 0)]; }})()"
+    ));
+    p.click(&format!("{row} [data-action=task_done]"));
+    p.wait_for("!!document.querySelector('#main .row.ticking')");
+    p.wait_for(&format!("!!document.querySelector('[data-role=toast][data-code=done]') && {VT_SETTLED}"));
+    a.eq(p.eval("window.__vt"), json!("skipped"), "같은 쪽으로 돌아오는 전환은 건너뜀");
+    let (id, want) = (before[0].as_str().unwrap_or_default().to_owned(), before[1].as_f64().unwrap_or_default());
+    let now = p.eval(&format!(
+        "(() => {{ const n = document.querySelector(\"#main [data-role=row][data-id='{id}']\"); \
+         return [n.getBoundingClientRect().top, window.scrollY, document.documentElement.scrollHeight - window.innerHeight]; }})()"
+    ));
+    let (top, y, max) = (now[0].as_f64().unwrap(), now[1].as_f64().unwrap(), now[2].as_f64().unwrap());
+    a.ok(
+        (top - want).abs() <= 3.0 || y <= 0.0 || y >= max - 1.0,
+        format!("끝낸 줄 아래 줄 {id} 높이 {top}, 보던 높이 {want} (scrollY {y} / {max})"),
+    );
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "motion-done-360", 360, 780, false);
+    }
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    a.check(&mut c, "motion phone");
+    drop(p);
+
+    // 1200 이상: 가운데 칸만 바뀌고 제목 이름표는 없다
+    let mut p = b.page(View::new(1440, 900).motion(), move |r| forward(open, to, true, r));
+    p.init_script(MOTION_SPY);
+    p.goto(&url);
+    p.wait_for("document.readyState === 'complete'");
+    p.wait_animations();
+    let mut a = Asserts::default();
+    p.click(&format!("{row} a.t"));
+    p.wait_for(&format!("location.pathname === '/items/201' && document.readyState === 'complete' && {VT_SETTLED}"));
+    a.eq(p.eval("window.__vt"), json!("ran"), "넓은 화면 전환");
+    a.eq(
+        p.eval("getComputedStyle(document.querySelector('.item .ihd h1')).viewTransitionName"),
+        json!("none"),
+        "넓은 화면 제목 이름표 없음",
+    );
+    a.eq(
+        p.eval("getComputedStyle(document.querySelector('main[data-tri] > .detail')).viewTransitionName"),
+        json!("vt-detail"),
+        "가운데 칸 이름표",
+    );
+    p.wait_animations();
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    a.check(&mut c, "motion wide");
+}
+
 /// 식단 한 줄과 찾기. 폰에서 끼니 칩이 보이고 넣으면 알림이 뜬다. `?낱말` 은 찾기 화면으로 가고, 찾기 화면은 네 폭에서 넘치지 않는다.
 #[test]
 fn meal_and_find_on_every_width() {

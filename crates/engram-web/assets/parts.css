@@ -657,6 +657,51 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
   }
 }
 
+/* 움직임(12/27, 참고 영상: 자리가 먼저 움직이고 내용이 뒤따른다, 0.2~0.3초). 값은 tokens.css 의 --t-*, --ease* 만 쓴다.
+   가. 쪽 사이(문서 사이 View Transition): 위 막대와 아래 칸은 그 자리에 두고 본문만 바뀐다. 폰과 패드는 눌러 연 줄의 제목과 아이콘이
+       항목 화면 제목 자리로 이어진다(web.js 가 그 줄에만 .vt 를 붙인다). 1200 이상 세 칸은 가운데 칸만 바뀐다.
+   나. 할 일 끝내기: 체크가 톡 찍히고 제목에 줄이 그어진 채 잠깐 머문 뒤 줄이 접힌다(.ticking, .leaving 은 web.js 가 붙인다).
+   다. 다시 읽기: 자리가 바뀐 줄은 미끄러지고 새 줄은 내려앉는다(web.js 가 Web Animations 로, 이 파일에는 없다).
+   움직임 줄이기를 켠 기기에는 아무것도 붙지 않는다(이름표도 이 안에만 둔다). */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  /* 이름표가 붙은 요소는 쌓임 맥락이 생긴다. 위 막대 안의 탭(폰은 아래에 붙음)이 본문 밑으로 깔리지 않게 높인다 */
+  .top { view-transition-name: vt-top; position: relative; z-index: 6; }
+  .tabs { view-transition-name: vt-tabs; }
+  .dock { view-transition-name: vt-dock; }
+  .item .ihd h1, .row.vt .t { view-transition-name: vt-title; }
+  .item .ihd .ki, .row.vt .ki { view-transition-name: vt-ki; }
+}
+::view-transition-group(*) { animation-duration: var(--t-large); animation-timing-function: var(--ease); }
+::view-transition-old(root) { animation: vt-out var(--t-fast) var(--ease-exit) both; }
+::view-transition-new(root) { animation: vt-in var(--t-large) var(--ease) both; }
+/* 제목은 늘이지 않고 왼쪽 위에 붙인 채 옮긴다. 글 두 장이 겹쳐 보이는 때를 줄이려고 바꿔 그리기는 짧게 */
+::view-transition-old(vt-title), ::view-transition-new(vt-title) {
+  inline-size: auto; block-size: auto; object-fit: none; object-position: 0 0; animation-duration: var(--t-fast);
+}
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; transform: translateY(var(--shift)); } }
+@media (min-width: 1200px) {
+  .item .ihd h1, .item .ihd .ki, .row.vt .t, .row.vt .ki { view-transition-name: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    main[data-tri] > .detail { view-transition-name: vt-detail; }
+  }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+  ::view-transition-old(vt-detail) { animation: vt-out var(--t-fast) var(--ease-exit) both; }
+  ::view-transition-new(vt-detail) { animation: vt-in var(--t-large) var(--ease) both; }
+}
+
+.row.ticking .ck .off { display: none; }
+.row.ticking .ck .on { display: inline-flex; animation: vt-pop var(--t-move) var(--ease-pop) both; }
+.row.ticking .t { color: var(--sub); text-decoration: line-through var(--sub); animation: vt-strike var(--t-move) var(--ease) both; }
+.row.leaving { overflow: hidden; min-height: 0; }
+@keyframes vt-pop { from { transform: scale(.4); opacity: 0; } }
+@keyframes vt-strike { from { text-decoration-color: transparent; color: var(--ink); } }
+.toast { animation: vt-rise var(--t-move) var(--ease) both; }
+.toast.bye { animation: vt-out var(--t-fast) var(--ease-exit) both; }
+@keyframes vt-rise { from { opacity: 0; transform: translateY(8px); } }
+
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
