@@ -646,23 +646,64 @@ struct Store {
 
 /// 가짜 리베레토 연결. 스위치는 처음엔 닫힘, 보낼 준비(받는 주소와 토큰 파일)는 됨이다(시험만 `POST /libretto/_ready` 로 바꾼다).
 /// 보내기의 결과는 `POST /libretto/_next {state, error}` 로 정한다(처음은 받음).
+/// 읽어 온 글 목록은 `POST /libretto/_posts {answer, read_at, error, reading}` 으로 정한다(처음은 한 번도 묻지 않음).
 struct Lib {
     on: (bool, Option<String>),
     ready: bool,
     next: (String, Option<String>),
     sends: Vec<Value>,
+    posts: Option<Value>,
 }
 
 impl Default for Lib {
     fn default() -> Lib {
-        Lib { on: (false, None), ready: true, next: ("done".to_owned(), None), sends: Vec::new() }
+        Lib { on: (false, None), ready: true, next: ("done".to_owned(), None), sends: Vec::new(), posts: None }
     }
+}
+
+/// API `core.link_read_get` 의 모양: 머리와 답. `item` 이 있으면 그 노트에서 보낸 doc 의 글만.
+fn lib_posts(lib: &Lib, item: Option<i64>, with_answer: bool) -> Value {
+    let p = lib.posts.clone().unwrap_or_else(|| json!({}));
+    let list = p["answer"]["posts"].as_array().cloned().unwrap_or_default();
+    let mut answer = p["answer"].clone();
+    if let Some(i) = item.filter(|_| !answer.is_null()) {
+        let docs: Vec<Value> = lib.sends.iter().filter(|r| r["item_id"] == i).map(|r| r["doc"].clone()).collect();
+        answer["posts"] = json!(list.iter().filter(|x| docs.contains(&x["doc"])).cloned().collect::<Vec<_>>());
+    }
+    let mut out = json!({"read_at": p["read_at"], "tried_at": p["read_at"], "done_at": p["read_at"],
+                         "reading": p["reading"].as_bool().unwrap_or(false), "status": null, "error": p["error"], "detail": null,
+                         "count": list.len(), "held": list.iter().filter(|x| x["held"] == true).count()});
+    if with_answer {
+        out["answer"] = answer;
+    }
+    out
 }
 
 /// 가짜 리베레토가 준 글 주소(등록한 https 사이트 안).
 pub const LIB_SITE: &str = "https://write.example";
 /// 확인 화면이 보이는 나갈 글의 지문(지어낸 값).
 pub const LIB_PRINT: &str = "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12";
+
+/// 리베레토에서 읽어 온 목록의 예시(지어낸 것). `POST /libretto/_posts {answer}` 로 넣는다. 모양은 API `GET /libretto/posts` 의 answer.
+pub fn lib_posts_example() -> Value {
+    json!({"from": "2026-12-22", "to": "2026-12-28", "posts": [
+        {"doc": "engram-301", "rev": 1, "state": "draft", "title": "아침 생각", "page": null,
+         "admin": format!("{LIB_SITE}/admin/drafts/7/"), "published": null, "edited": "2026-12-28T04:18:00Z", "held": false,
+         "blanks": ["책등 제목", "주소"], "opens": null},
+        {"doc": "engram-5", "rev": 2, "state": "editing", "title": "겨울 산책 전에 볼 것", "page": format!("{LIB_SITE}/walk/"),
+         "admin": format!("{LIB_SITE}/admin/posts/walk/"), "published": "2026-12-20T01:00:00Z", "edited": "2026-12-27T09:05:00Z",
+         "held": true, "blanks": [], "opens": 12},
+        {"doc": null, "rev": null, "state": "published", "title": "", "page": format!("{LIB_SITE}/home/"),
+         "admin": format!("{LIB_SITE}/admin/posts/home/"), "published": "2026-12-26T01:00:00Z", "edited": null, "held": false,
+         "blanks": [], "opens": 31},
+        {"doc": null, "rev": null, "state": "published", "title": "아주 긴 제목은 리베레토가 줄입니다\u{2026}", "page": "javascript:alert(1)",
+         "admin": null, "published": "2026-12-25T01:00:00Z", "edited": null, "held": false, "blanks": [], "opens": 0},
+        {"doc": null, "rev": null, "state": "going", "title": "막 올린 글", "page": null, "admin": format!("{LIB_SITE}/admin/posts/new/"),
+         "published": null, "edited": "2026-12-28T04:00:00Z", "held": false, "blanks": [], "opens": null},
+        {"doc": "engram-9", "rev": 1, "state": "dropped", "title": "", "page": null, "admin": null, "published": null,
+         "edited": "2026-12-26T02:00:00Z", "held": false, "blanks": [], "opens": null}
+    ]})
+}
 
 /// 가짜 노트(항목 화면 시험). 본문은 마크다운이다.
 pub const NOTE_ID: i64 = 301;
@@ -1101,6 +1142,7 @@ fn lib_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body:
                "counts": {"sending": n("sending"), "retry": n("retry"), "off": n("off"), "stopped": n("stopped"),
                           "done": n("done"), "cancelled": n("cancelled")},
                "last_done": last, "last_error": null,
+               "reads": if st.lib.posts.is_some() { json!({"posts.read.v1": lib_posts(&st.lib, None, false)}) } else { json!({}) },
                "site": st.lib.ready.then_some(LIB_SITE), "token": st.lib.ready, "ready": st.lib.ready})
     };
     let open_of = |st: &Store, item: i64| {
@@ -1183,6 +1225,14 @@ fn lib_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body:
                 .map(lean)
                 .collect();
             Reply::json(200, &json!(rows))
+        }
+        ("GET", "/libretto/posts") => {
+            let item = q("item").and_then(|v| v.parse::<i64>().ok());
+            Reply::json(200, &lib_posts(&st.lib, item, true))
+        }
+        ("POST", "/libretto/_posts") => {
+            st.lib.posts = Some(body.clone());
+            Reply::json(200, &json!({}))
         }
         ("GET", "/libretto/send") => match st.lib.sends.iter().find(|r| r["id"] == query_id(path)) {
             Some(r) => Reply::json(200, r),
@@ -1538,6 +1588,7 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
                     | "/libretto/preview"
                     | "/libretto/sends"
                     | "/libretto/send"
+                    | "/libretto/posts"
             )
         {
             let body = r.json();

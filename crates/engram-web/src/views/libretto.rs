@@ -5,8 +5,10 @@
 //! - 보내기 전 확인(`/modules/libretto/send/<노트>`): API `GET /libretto/preview` 가 바꾼 그대로의 나갈 글, 바꾼 것(빠진 그림,
 //!   푼 링크, 가린 노트, 안쪽 주소, 사람 이름), 막는 까닭. 막는 까닭이 없을 때만 보내기 단추(동작 `libretto_send`, 본 판과 지문).
 //! - 보낸 줄 하나(`/modules/libretto/sends/<줄>`): 그 줄이 보낼 글 그대로, 상태와 까닭, 「다시 보내기」와 「보내기 취소」.
-//! - 리베레토 화면(`/modules/libretto`, [`module_blocks`]): 손볼 글(다시 보낼 차례, 꺼져서 멈춤, 멈춤, 보내는 중)과 보낸 글.
-//!   리베레토의 글 목록은 그쪽이 목록을 내주면(posts.read) 더한다.
+//! - 리베레토 화면(`/modules/libretto`, [`module_blocks`]): 손볼 글(다시 보낼 차례, 꺼져서 멈춤, 멈춤, 보내는 중, 그리고
+//!   리베레토 목록의 곁에 둔 새 글, 초안, 고치는 중), 나온 글(공개한 글과 읽음), 버린 글, 목록에 아직 없는 보낸 글.
+//!   글 목록은 API 가 리베레토에서 읽어 둔 것(`GET /libretto/posts`, posts.read.v1)이고, 사람이 화면을 열면 먼저 물어 본다.
+//!   가는 동작(마무리, 고르기, 열기)은 모두 리베레토 주소의 새 창 링크다. 받은 글자는 글자로만 그린다.
 //!
 //! 읽기는 모두 주인만인 API 라 봇 토큰은 API 가 막고(403), 쓰기 셋은 동작 표에서 사람만이다. 토큰 값은 화면에 오지 않는다.
 
@@ -70,8 +72,12 @@ const BLOCKS: &[&str] = &[
 ];
 /// 끝나지 않은 보내기 가운데 사람이 손볼 수 있는 것(다시 보내기, 취소).
 const FIXABLE: [&str; 3] = ["retry", "off", "stopped"];
-/// 리베레토 화면의 손볼 글과 보낸 글 한 쪽.
+/// 리베레토 화면의 구역 하나에 보이는 줄 수. 나머지는 수만 적는다.
 const LIST: usize = 50;
+/// 읽어 온 글 목록의 종류(API `GET /libretto` 의 `reads` 칸 이름).
+pub const POSTS_KIND: &str = "posts.read.v1";
+/// 글 목록을 읽는 동안 리베레토 화면을 다시 읽는 간격(초).
+pub const POSTS_POLL: u16 = 5;
 
 pub struct Ask<'a> {
     pub did: Option<&'a str>,
@@ -356,7 +362,8 @@ pub async fn sent(web: &Web, who: &Caller, sid: &str, ask: &Ask<'_>) -> Doc {
 }
 
 /// 노트 화면의 리베레토 칸. 노트(원고 글 빼고)이고, 리베레토가 설정에 있고 켜졌으며, 주인 쪽(사람 기기, 이 맥 안)이 볼 때만.
-/// 연결 상태(`GET /libretto`)와 그 노트의 보낸 줄(`GET /libretto/sends?item=`)을 함께 읽는다. 못 읽으면 칸이 없다.
+/// 연결 상태(`GET /libretto`), 그 노트의 보낸 줄(`GET /libretto/sends?item=`), 리베레토 목록의 그 글(`GET /libretto/posts?item=`)을
+/// 함께 읽는다. 앞의 둘을 못 읽으면 칸이 없고, 목록을 못 읽으면 보낸 줄만으로 그린다.
 pub async fn side(web: &Web, who: &Caller, item: &Value) -> Option<SendSide> {
     if !built(web) || who.is_bot() || s(item, "kind") != Some("note") || s(item, "type") == Some(MANUSCRIPT_TYPE) {
         return None;
@@ -366,14 +373,16 @@ pub async fn side(web: &Web, who: &Caller, item: &Value) -> Option<SendSide> {
     let b = bearer(who, || web.cfg.owner_token());
     b.as_ref()?;
     let today = today(web);
-    let (st, list) = tokio::join!(
+    let (st, list, posts) = tokio::join!(
         outer::read_one(web, who, o, today, outer::PATH),
-        web.api.get(b.clone(), format!("/libretto/sends?item={id}&limit=5"))
+        web.api.get(b.clone(), format!("/libretto/sends?item={id}&limit=5")),
+        web.api.get(b.clone(), format!("/libretto/posts?item={id}"))
     );
     if !st.link.in_menu() {
         return None;
     }
     let list = list.ok()?;
+    let post = posts.ok().and_then(|v| posts_of(&v).first().cloned());
     let open = rows(&list).iter().find(|r| matches!(s(r, "state"), Some("sending" | "retry" | "off" | "stopped")));
     let done = rows(&list).iter().find(|r| s(r, "state") == Some("done"));
     Some(match (open, done) {
@@ -384,19 +393,42 @@ pub async fn side(web: &Web, who: &Caller, item: &Value) -> Option<SendSide> {
                 line: Some(words::lib_open_line(state)),
                 warn: state != "sending",
                 go: int(r, "id").map(|sid| (words::LIB_CHECK, format!("{SENT_PREFIX}{sid}"))),
-                open: None,
+                open: post.as_ref().and_then(post_link),
             }
         }
         (None, Some(r)) => {
-            let mut line = words::lib_sent_line(&when(web, s(r, "done_at"), today).unwrap_or_default());
-            if edited(r) {
-                line.push_str(&format!(" | {}", words::LIB_EDITED_SHORT));
+            let line = match &post {
+                Some(p) => {
+                    let mut extra = post_extra(web, p, today);
+                    if edited(r) {
+                        extra.push(words::LIB_EDITED_SHORT.to_owned());
+                    }
+                    words::lib_post_line(s(p, "state").unwrap_or(""), &extra)
+                }
+                None => {
+                    let mut line = words::lib_sent_line(&when(web, s(r, "done_at"), today).unwrap_or_default());
+                    if edited(r) {
+                        line.push_str(&format!(" | {}", words::LIB_EDITED_SHORT));
+                    }
+                    line
+                }
+            };
+            let warn = post.as_ref().is_some_and(held);
+            SendSide {
+                code: "sent",
+                line: Some(line),
+                warn,
+                go: None,
+                open: post.as_ref().and_then(post_link).or_else(|| away(s(r, "url"))),
             }
-            SendSide { code: "sent", line: Some(line), warn: false, go: None, open: away(s(r, "url")) }
         }
-        (None, None) => {
-            SendSide { code: "new", line: None, warn: false, go: Some((words::LIB_SEND, format!("{SEND_PREFIX}{id}"))), open: None }
-        }
+        (None, None) => SendSide {
+            code: "new",
+            line: post.as_ref().map(|p| words::lib_post_line(s(p, "state").unwrap_or(""), &post_extra(web, p, today))),
+            warn: false,
+            go: Some((words::LIB_SEND, format!("{SEND_PREFIX}{id}"))),
+            open: post.as_ref().and_then(post_link),
+        },
     })
 }
 
@@ -405,19 +437,192 @@ fn list_fail(e: ApiFail) -> Block {
     Block::Notice(notice(Level::Warn, code, words::reason(code).to_owned(), None))
 }
 
-/// 리베레토 화면의 손볼 글과 보낸 글(켜졌을 때만 부른다). 글 목록 자리는 알림으로 남긴다.
-pub async fn module_blocks(web: &Web, who: &Caller) -> Vec<Block> {
+/// `GET /libretto/posts` 의 글 목록.
+fn posts_of(v: &Value) -> &[Value] {
+    get(v, "answer").and_then(|a| get(a, "posts")).map_or(&[], |p| rows(p))
+}
+
+fn held(p: &Value) -> bool {
+    matches!(get(p, "held"), Some(Value::Bool(true)))
+}
+
+/// 리베레토 글의 제목. 빈 제목은 「제목 없음」으로, 리베레토가 줄인 끝의 말줄임표는 키보드 글자 `...` 로.
+fn post_title(p: &Value) -> String {
+    let t = s(p, "title").unwrap_or("").trim();
+    if t.is_empty() { words::LIB_NO_TITLE.to_owned() } else { t.replace('\u{2026}', "...") }
+}
+
+/// 글을 여는 주소(새 창). 공개한 글은 공개 주소, 그 밖은 어드민 주소가 먼저다. doc 으로 주소를 만들지 않는다.
+fn post_link(p: &Value) -> Option<String> {
+    let (page, admin) = (away(s(p, "page")), away(s(p, "admin")));
+    match s(p, "state") {
+        Some("published" | "going") => page.or(admin),
+        _ => admin.or(page),
+    }
+}
+
+fn stamp(p: &Value, k: &str) -> Option<jiff::Timestamp> {
+    s(p, k)?.parse().ok()
+}
+
+/// 받는 쪽 날짜(`2026-12-26`)를 줄의 날로.
+fn day_text(day: Option<&str>, today: jiff::civil::Date) -> Option<String> {
+    let d: jiff::civil::Date = day?.parse().ok()?;
+    Some(words::date_short(d, today.year()))
+}
+
+/// 공개한 날(이 맥의 시간대).
+fn published_day(web: &Web, p: &Value, today: jiff::civil::Date) -> Option<String> {
+    let d = stamp(p, "published")?.to_zoned_datetime(web.cfg.tz.clone()).date();
+    Some(words::date_short(d, today.year()))
+}
+
+/// 글 상태 뒤에 붙는 짧은 글(노트 칸과 손볼 글): 곁에 둔 새 글, 남은 칸, 공개한 날, 읽음.
+fn post_extra(web: &Web, p: &Value, today: jiff::civil::Date) -> Vec<String> {
+    let mut out = Vec::new();
+    if held(p) {
+        out.push(words::LIB_HELD.to_owned());
+    }
+    let blanks = strs(p, "blanks");
+    if !blanks.is_empty() && matches!(s(p, "state"), Some("draft" | "editing")) {
+        out.push(words::lib_blanks(&blanks));
+    }
+    if let Some(d) = published_day(web, p, today).filter(|_| matches!(s(p, "state"), Some("published" | "editing"))) {
+        out.push(words::lib_published(&d));
+    }
+    if let Some(n) = int(p, "opens").and_then(|n| n.parse::<u64>().ok()) {
+        out.push(words::lib_opens(n));
+    }
+    out
+}
+
+/// 리베레토 글 한 줄. 나온 글(`out`)은 공개 주소가 먼저, 그 밖은 [`post_link`].
+fn post_row(p: &Value, out: bool) -> Row {
+    let mut row = Row::new(Kind::Note, post_title(p));
+    let link = if out { away(s(p, "page")).or_else(|| post_link(p)) } else { post_link(p) };
+    if let Some(u) = link {
+        row.href = Some(u);
+        row.away = true;
+    }
+    row
+}
+
+/// 손볼 글 가운데 리베레토에서 할 것: 곁에 둔 새 글(고르기), 초안과 고치는 중(마무리).
+fn post_fix_row(web: &Web, p: &Value, today: jiff::civil::Date) -> Row {
+    let mut row = post_row(p, false);
+    row.meta.push(words::lib_post_state(s(p, "state").unwrap_or("")).to_owned());
+    let blanks = strs(p, "blanks");
+    if held(p) {
+        row.meta.push(words::LIB_HELD.to_owned());
+        row.meta.push(words::LIB_PICK.to_owned());
+        row.flagged = true;
+    } else {
+        if !blanks.is_empty() {
+            row.meta.push(words::lib_blanks(&blanks));
+        }
+        row.meta.push(words::LIB_FINISH.to_owned());
+    }
+    if let Some(t) = when(web, s(p, "edited"), today) {
+        row.meta.push(words::lib_edited_at(&t));
+    }
+    row
+}
+
+/// 나온 글 한 줄: 공개한 날(올라가는 중), 읽음, 어디서 썼는지, 고치는 중.
+fn post_out_row(web: &Web, p: &Value, today: jiff::civil::Date) -> Row {
+    let mut row = post_row(p, true);
+    let state = s(p, "state").unwrap_or("");
+    match (state, published_day(web, p, today)) {
+        ("going", _) | (_, None) => row.meta.push(words::lib_post_state(state).to_owned()),
+        (_, Some(d)) => row.meta.push(words::lib_published(&d)),
+    }
+    if let Some(n) = int(p, "opens").and_then(|n| n.parse::<u64>().ok()) {
+        row.meta.push(words::lib_opens(n));
+    }
+    row.meta.push(if s(p, "doc").is_some() { words::LIB_FROM_NOTE } else { words::LIB_FROM_SITE }.to_owned());
+    if state == "editing" {
+        row.meta.push(words::lib_post_state(state).to_owned());
+    }
+    row
+}
+
+fn dropped_row(web: &Web, p: &Value, today: jiff::civil::Date) -> Row {
+    let mut row = post_row(p, false);
+    row.meta.push(match when(web, s(p, "edited"), today) {
+        Some(t) => words::lib_dropped_at(&t),
+        None => words::lib_post_state("dropped").to_owned(),
+    });
+    row.meta.push(if s(p, "doc").is_some() { words::LIB_FROM_NOTE } else { words::LIB_FROM_SITE }.to_owned());
+    row
+}
+
+fn section(
+    role: &'static str,
+    title: &'static str,
+    note: &'static str,
+    label: Option<String>,
+    rows: Vec<Row>,
+    empty: &'static str,
+) -> Block {
+    let more = rows.len().saturating_sub(LIST);
+    let rows: Vec<Row> = rows.into_iter().take(LIST).collect();
+    Block::Section(Section {
+        role,
+        title,
+        note: Some(note),
+        style: Style::List,
+        groups: vec![Group { label, rows }],
+        empty,
+        more,
+        next: None,
+    })
+}
+
+/// 글 목록을 읽은 상태 알림(읽는 중, 아직 못 받음, 못 읽음). 다 읽었으면 없다.
+fn posts_note(web: &Web, v: &Value, today: jiff::civil::Date) -> Option<Block> {
+    let read_at = when(web, s(v, "read_at"), today);
+    let reading = matches!(get(v, "reading"), Some(Value::Bool(true)));
+    if let Some(e) = s(v, "error").filter(|e| !e.is_empty() && !reading) {
+        return Some(Block::Notice(notice(Level::Warn, "libretto_posts_failed", words::lib_posts_failed(e, read_at.as_deref()), None)));
+    }
+    match (read_at, reading) {
+        (Some(_), _) => None,
+        (None, true) => Some(Block::Notice(notice(Level::Info, "libretto_posts_reading", words::LIB_POSTS_READING.to_owned(), None))),
+        (None, false) => Some(Block::Notice(notice(Level::Info, "libretto_posts_none", words::LIB_POSTS_NONE.to_owned(), None))),
+    }
+}
+
+/// 리베레토 화면의 구역(켜졌을 때만 부른다): 글 목록 알림, 손볼 글(멈춘 보내기와 리베레토에서 할 글), 나온 글(공개한 글과
+/// 읽음), 버린 글(있을 때만), 리베레토 목록에 아직 없는 보낸 글. `fresh` 면(사람이 이 화면을 열었을 때) API 가 먼저 리베레토에
+/// 물어 본다. 둘째 값은 글 목록을 읽는 중인가(화면이 잠시 뒤 다시 읽는다).
+pub async fn module_blocks(web: &Web, who: &Caller, fresh: bool) -> (Vec<Block>, bool) {
     let b = bearer(who, || web.cfg.owner_token());
     let today = today(web);
-    let (open, all) = tokio::join!(
+    let (open, all, posts) = tokio::join!(
         web.api.get(b.clone(), format!("/libretto/sends?open=1&limit={LIST}")),
-        web.api.get(b.clone(), format!("/libretto/sends?limit={LIST}"))
+        web.api.get(b.clone(), format!("/libretto/sends?limit={LIST}")),
+        web.api.get(b.clone(), format!("/libretto/posts{}", if fresh { "?fresh=1" } else { "" }))
     );
-    let mut out = vec![Block::Notice(notice(Level::Info, "libretto_list_later", words::LIB_LIST_LATER.to_owned(), None))];
+    let mut out = Vec::new();
     let back = outer::href(MODULE);
+    let (list, reading) = match &posts {
+        Ok(v) => {
+            out.extend(posts_note(web, v, today));
+            (get(v, "answer").filter(|a| !matches!(a, Value::Null)), matches!(get(v, "reading"), Some(Value::Bool(true))))
+        }
+        Err(e) => {
+            out.push(list_fail(e.clone()));
+            (None, false)
+        }
+    };
+    let posts: &[Value] = list.map_or(&[], |a| get(a, "posts").map_or(&[], rows));
+    let by_state = |want: &[&str]| -> Vec<&Value> { posts.iter().filter(|p| want.contains(&s(p, "state").unwrap_or(""))).collect() };
+    let newest =
+        |k: &'static str| move |a: &&Value, b: &&Value| stamp(b, k).cmp(&stamp(a, k)).then_with(|| post_title(a).cmp(&post_title(b)));
+
     match open {
         Ok(v) => {
-            let fix: Vec<Row> = rows(&v)
+            let mut fix: Vec<Row> = rows(&v)
                 .iter()
                 .filter_map(|r| {
                     let sid = int(r, "id")?;
@@ -438,24 +643,42 @@ pub async fn module_blocks(web: &Web, who: &Caller) -> Vec<Block> {
                     Some(row)
                 })
                 .collect();
-            out.push(Block::Section(Section {
-                role: "libretto-fix",
-                title: words::LIB_FIX,
-                note: Some(words::LIB_FIX_NOTE),
-                style: Style::List,
-                groups: vec![Group { label: None, rows: fix }],
-                empty: words::LIB_FIX_EMPTY,
-                more: 0,
-                next: None,
-            }));
+            // 리베레토에서 할 것: 곁에 둔 새 글이 먼저, 그다음 초안과 고치는 중(고친 때가 새것부터)
+            let mut todo: Vec<&Value> = posts.iter().filter(|p| held(p) || matches!(s(p, "state"), Some("draft" | "editing"))).collect();
+            todo.sort_by(|a, b| held(b).cmp(&held(a)).then_with(|| newest("edited")(a, b)));
+            fix.extend(todo.into_iter().map(|p| post_fix_row(web, p, today)));
+            out.push(section("libretto-fix", words::LIB_FIX, words::LIB_FIX_NOTE, None, fix, words::LIB_FIX_EMPTY));
         }
         Err(e) => out.push(list_fail(e)),
     }
+
+    if let Some(a) = list {
+        // 나온 글: 올라가는 중이 먼저, 그다음 공개한 때가 새것부터
+        let mut shown = by_state(&["going", "published", "editing"]);
+        shown.sort_by(|a, b| {
+            (s(b, "state") == Some("going")).cmp(&(s(a, "state") == Some("going"))).then_with(|| newest("published")(a, b))
+        });
+        let label = match (day_text(s(a, "from"), today), day_text(s(a, "to"), today)) {
+            (Some(f), Some(t)) => Some(words::lib_opens_days(&f, &t)),
+            _ => None,
+        };
+        let rows: Vec<Row> = shown.into_iter().map(|p| post_out_row(web, p, today)).collect();
+        out.push(section("libretto-posts", words::LIB_POSTS, words::LIB_POSTS_NOTE, label, rows, words::LIB_POSTS_EMPTY));
+        let mut dropped = by_state(&["dropped"]);
+        dropped.sort_by(newest("edited"));
+        if !dropped.is_empty() {
+            let rows = dropped.into_iter().map(|p| dropped_row(web, p, today)).collect();
+            out.push(section("libretto-dropped", words::LIB_DROPPED, words::LIB_DROPPED_NOTE, None, rows, words::LIB_DROPPED_EMPTY));
+        }
+    }
+
     match all {
         Ok(v) => {
+            // 목록을 받았으면 목록에 아직 없는 보낸 글만(목록에 있는 글은 위 구역에 있다)
+            let known: Vec<&str> = posts.iter().filter_map(|p| s(p, "doc")).collect();
             let sent: Vec<Row> = rows(&v)
                 .iter()
-                .filter(|r| s(r, "state") == Some("done"))
+                .filter(|r| s(r, "state") == Some("done") && !s(r, "doc").is_some_and(|d| known.contains(&d)))
                 .filter_map(|r| {
                     let sid = int(r, "id")?;
                     let mut row = Row::new(Kind::Note, s(r, "title").unwrap_or(""));
@@ -478,20 +701,15 @@ pub async fn module_blocks(web: &Web, who: &Caller) -> Vec<Block> {
                     Some(row)
                 })
                 .collect();
-            out.push(Block::Section(Section {
-                role: "libretto-sent",
-                title: words::LIB_SENT,
-                note: Some(words::LIB_SENT_NOTE),
-                style: Style::List,
-                groups: vec![Group { label: None, rows: sent }],
-                empty: words::LIB_SENT_EMPTY,
-                more: 0,
-                next: None,
-            }));
+            if list.is_none() {
+                out.push(section("libretto-sent", words::LIB_SENT, words::LIB_SENT_NOTE, None, sent, words::LIB_SENT_EMPTY));
+            } else if !sent.is_empty() {
+                out.push(section("libretto-sent", words::LIB_SENT, words::LIB_SENT_WAIT_NOTE, None, sent, words::LIB_SENT_EMPTY));
+            }
         }
         Err(e) => out.push(list_fail(e)),
     }
-    out
+    (out, reading)
 }
 
 #[cfg(test)]

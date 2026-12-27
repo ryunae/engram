@@ -237,7 +237,8 @@ async fn modules_page(State(web): State<Arc<Web>>, Extension(who): Extension<Cal
     let (fmt, _, _) = Format::pick(&path, req.headers());
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
-    let ask = modules::Ask { did: one("did"), say: one("say"), module: one("module") };
+    let fresh = fmt == Format::Html && !partial(req.headers());
+    let ask = modules::Ask { did: one("did"), say: one("say"), module: one("module"), fresh };
     let d = if path.starts_with(crate::outer::PREFIX) {
         match modules::outer_of(&path) {
             Some(o) => modules::one(&web, &who, o, &ask).await,

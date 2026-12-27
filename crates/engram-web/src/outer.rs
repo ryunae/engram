@@ -19,7 +19,7 @@ use jiff::civil::Date;
 use crate::Web;
 use crate::actions::find;
 use crate::api::bearer;
-use crate::doc::{Act, DoorView, LinkView, SendState};
+use crate::doc::{Act, DoorView, LinkView, PostsHead, SendState};
 use crate::guard::Caller;
 use crate::icons::Icon;
 use crate::views::proposal::when;
@@ -184,6 +184,7 @@ pub fn door_view(web: &Web, name: &str, v: &Value, today: Date, can: bool, back:
             fix: count("retry") + count("off") + count("stopped"),
             sending: count("sending"),
             last_done: when(web, s(v, "last_done"), today),
+            posts: get(v, "reads").and_then(|r| get(r, crate::views::libretto::POSTS_KIND)).map(|p| posts_head(web, p, today)),
         }
     });
     DoorView {
@@ -198,6 +199,21 @@ pub fn door_view(web: &Web, name: &str, v: &Value, today: Date, can: bool, back:
         last_read: when(web, s(v, "last_read"), today),
         act,
         send,
+    }
+}
+
+/// 읽어 온 글 목록의 머리(`reads` 의 한 칸).
+fn posts_head(web: &Web, p: &Value, today: Date) -> PostsHead {
+    let n = |k: &str| match get(p, k) {
+        Some(Value::Int(n)) => n.parse().unwrap_or(0),
+        _ => 0,
+    };
+    PostsHead {
+        count: n("count"),
+        held: n("held"),
+        read_at: when(web, s(p, "read_at"), today),
+        error: s(p, "error").filter(|e| !e.is_empty()).map(str::to_owned),
+        reading: matches!(get(p, "reading"), Some(Value::Bool(true))),
     }
 }
 
@@ -246,13 +262,18 @@ pub struct ModTab {
     pub title: &'static str,
     pub icon: Icon,
     pub href: String,
-    /// 연결 전이거나 손볼 글(멈춘 보내기)이 있다: 칸에 경고 그림.
+    /// 연결 전이거나 손볼 글(멈춘 보내기, 곁에 둔 새 글)이 있거나 글 목록을 못 읽었다: 칸에 경고 그림.
     pub warn: bool,
 }
 
-/// 손볼 글 수(보내는 연결만).
+/// 손볼 글 수(보내는 연결만): 멈춘 보내기와, 리베레토에서 골라야 하는 글(곁에 둔 새 글).
 fn fix_count(st: &Status) -> usize {
-    st.door.as_ref().and_then(|d| d.send.as_ref()).map_or(0, |s| s.fix)
+    st.door.as_ref().and_then(|d| d.send.as_ref()).map_or(0, |s| s.fix + s.posts.as_ref().map_or(0, |p| p.held))
+}
+
+/// 리베레토에서 글 목록을 마지막으로 묻다가 못 읽었다.
+fn posts_failed(st: &Status) -> bool {
+    st.door.as_ref().and_then(|d| d.send.as_ref()).and_then(|s| s.posts.as_ref()).is_some_and(|p| p.error.is_some())
 }
 
 pub fn tab_of(st: &Status) -> Option<ModTab> {
@@ -261,7 +282,7 @@ pub fn tab_of(st: &Status) -> Option<ModTab> {
         title: st.outer.title,
         icon: st.outer.icon,
         href: href(st.outer.name),
-        warn: st.link == Link::Waiting || fix_count(st) > 0,
+        warn: st.link == Link::Waiting || fix_count(st) > 0 || posts_failed(st),
     })
 }
 
@@ -289,8 +310,13 @@ pub fn view(st: &Status, head: bool) -> LinkView {
             fields.push((words::F_TOKEN, if sv.token { words::HAVE } else { words::NONE }.to_owned()));
             fields.push((words::F_SENT_COUNT, words::lib_count(sv.done)));
             fields.push((words::F_LAST_SENT, sv.last_done.clone().unwrap_or_else(|| words::NONE_YET.to_owned())));
-            if sv.fix > 0 {
-                fields.push((words::F_FIX, words::lib_count(sv.fix)));
+            let fix = fix_count(st);
+            if fix > 0 {
+                fields.push((words::F_FIX, words::lib_count(fix)));
+            }
+            if *open {
+                let p = sv.posts.clone().unwrap_or_default();
+                fields.push((words::F_POSTS, words::lib_posts_count(p.count, p.read_at.as_deref())));
             }
             if let Some(at) = at {
                 fields.push((words::F_AT, at.clone()));
