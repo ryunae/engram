@@ -91,6 +91,14 @@ pub const STAR_RENAME: &str = "star-rename";
 pub const FIX_OPEN: &str = "fix-open";
 pub const RENAME_OPEN: &str = "rename-open";
 pub const STAR_TO: &str = "star-to";
+/// 별 합치기 양식(고르기와 미리 보기), 그 여는 길(별 머리), 합칠 별 고르기 단추, 미리 보기 안의 따라갈 아래 별 칩 줄,
+/// 보관한 별 판에서 합친 별로 가는 길.
+pub const STAR_MERGE: &str = "star-merge";
+pub const MERGE_OPEN: &str = "merge-open";
+pub const MERGE_LOOK: &str = "merge-look";
+pub const MERGE_SUBS: &str = "merge-subs";
+pub const MERGE_NOTES: &str = "merge-notes";
+pub const STAR_MERGED: &str = "star-merged";
 /// 리베레토로 보낼 글(보내기 전 확인, 보낸 줄 하나)과 그 나갈 본문. `data-code` 는 check, sent, `data-state` 는 보낸 줄의 상태.
 pub const SEND: &str = "send";
 pub const SEND_BODY: &str = "send-body";

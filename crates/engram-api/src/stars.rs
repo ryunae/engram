@@ -1,7 +1,7 @@
 //! 별자리 읽기(새 화면 `/about`, 함수 `core.star_*`). 별은 영역이다. 지도(`/stars`), 별 하나의 판(`/star?id=` 또는 `?name=`),
 //! 별 밖의 판(`/star?what=floating|memory`). 쓰기는 나누기(`/stars/split`), 넘기기(`/stars/skip`), 고치기(`/stars/fix`: 떼기와
-//! 옮기기), 이름 바꾸기(`/stars/rename`)이고 모두 주인만 한다(`App::owner`, DB 는 `engram.owner` 를 다시 본다).
-//! 쓰기 하나가 묶음 하나라 `/sets/revert` 로 되돌린다. 붙이기·합치기·고정 바꾸기는 다음 판이다.
+//! 옮기기), 이름 바꾸기(`/stars/rename`), 합치기(`/stars/merge`)이고 모두 주인만 한다(`App::owner`, DB 는 `engram.owner` 를 다시 본다).
+//! 쓰기 하나가 묶음 하나라 `/sets/revert` 로 되돌린다. 합치기 미리 보기는 읽기(`GET /stars/merge`)다. 붙이기·고정 바꾸기는 다음 판이다.
 
 use std::sync::Arc;
 
@@ -30,6 +30,15 @@ fn ids(d: &D, k: &str, top: usize) -> R<String> {
         }
     }
     Ok(format!("array[{}]::bigint[]", out.join(",")))
+}
+
+/// 물음의 번호 칸(`from`, `into`). 없거나 숫자가 아니면 400 이다.
+fn need_id_of(q: &Q, k: &str) -> R<i64> {
+    let s = first(q, k).unwrap_or("");
+    if s.is_empty() || s.len() > 18 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(bad(format!("{k} 는 숫자")));
+    }
+    s.parse().map_err(|_| bad(format!("{k} 는 숫자")))
 }
 
 /// 노트 한 쪽의 기본과 끝.
@@ -116,6 +125,24 @@ impl App {
             _ => return Err(bad("deep 은 참·거짓")),
         };
         self.sj(&format!("select core.star_fix({w}, {items}, {from}, {to}, {}, null)", lit_bool(deep))).await
+    }
+
+    /// `GET /stars/merge?from=&into=&limit=&day=`: 별 from 을 into 에 합치면 옮겨 갈 것(노트, 할 일, 아래 별 수, 옮길 노트 새것부터
+    /// limit 개)과 거절 까닭(refuse), 반대로 합칠 수 있는지(reverse), 고정 자리(pin). 쓰지 않는다(`core.star_merge_plan`).
+    pub async fn star_merge_plan(&self, q: &Q) -> R {
+        let from = need_id_of(q, "from")?;
+        let into = need_id_of(q, "into")?;
+        let limit = need_limit(q, PAGE, PAGE_TOP, "limit")?;
+        self.sj(&format!("select core.star_merge_plan({from}, {into}, {limit}, {})", day_of(q)?)).await
+    }
+
+    /// `POST /stars/merge` `{actor, from, into}`: 별 from 을 into 에 합친다. from 의 연결과 아래 별은 into 로 가고 from 은 보관한다.
+    /// 합치기 하나가 묶음 하나라 `/sets/revert` 로 통째로 되돌린다(`core.star_merge`).
+    pub async fn star_merge(self: &Arc<Self>, d: D) -> R {
+        let w = self.owner(&d)?;
+        let from = need_int(&d, "from")?;
+        let into = need_int(&d, "into")?;
+        self.sj(&format!("select core.star_merge({w}, {from}, {into}, null)")).await
     }
 
     /// `POST /stars/rename` `{actor, id, name}`: 별 이름을 바꾼다. 옛 이름은 별칭으로 남는다(`core.star_rename`).

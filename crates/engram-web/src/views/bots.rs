@@ -187,8 +187,18 @@ fn fail(e: &ApiFail) -> Doc {
 
 /// 주소로 받는 알림 코드. 되돌리기가 끝나거나 거절되면 이 화면으로 돌아온다.
 pub const DID_CODES: &[&str] = &["set_reverted", "set_partly"];
-pub const SAY_CODES: &[&str] =
-    &["set_reverted", "set_too_old", "own_only", "not_found", "bad_form", "api_down", "api_timeout", "api_refused", "api_broken"];
+pub const SAY_CODES: &[&str] = &[
+    "set_reverted",
+    "set_too_old",
+    "merge_later",
+    "own_only",
+    "not_found",
+    "bad_form",
+    "api_down",
+    "api_timeout",
+    "api_refused",
+    "api_broken",
+];
 
 pub struct Ask<'a> {
     pub did: Option<&'a str>,

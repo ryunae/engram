@@ -130,7 +130,7 @@ pub const ACTIONS: &[Action] = &[
     act("star_add", Post, "/items/{id}/stars", Who::Human, L::SuggestOnly, words::ACT_STAR_ADD),
     built(act("star_move", Post, "/items/{id}/stars/fix", Who::Human, L::SuggestOnly, words::ACT_STAR_MOVE)),
     act("star_make", Post, "/about", Who::Human, L::SuggestOnly, words::ACT_STAR_MAKE),
-    act("star_merge", Post, "/about/{star}/merge", Who::Human, L::SuggestOnly, words::ACT_STAR_MERGE),
+    built(act("star_merge", Post, "/about/{star}/merge", Who::Human, L::SuggestOnly, words::ACT_STAR_MERGE)),
     // 별 판에서 노트 떼기·옮기기와 이름 바꾸기. `{star}` 는 별 번호다
     built(act("star_fix", Post, "/about/{star}/fix", Who::Human, L::SuggestOnly, words::ACT_STAR_FIX)),
     built(act("star_rename", Post, "/about/{star}/rename", Who::Human, L::SuggestOnly, words::ACT_STAR_RENAME)),
@@ -276,6 +276,7 @@ mod tests {
         assert_eq!(find("star_move").path_with(&["7"]).as_deref(), Some("/items/7/stars/fix"));
         assert_eq!(find("star_fix").path_with(&["701"]).as_deref(), Some("/about/701/fix"));
         assert_eq!(find("star_rename").path_with(&["701"]).as_deref(), Some("/about/701/rename"));
+        assert_eq!(find("star_merge").path_with(&["701"]).as_deref(), Some("/about/701/merge"));
         assert_eq!(find("accept").path_with(&["../x"]), None);
         assert_eq!(find("accept").path_with(&[]), None);
         assert_eq!(find("accept").path_with(&["1", "2"]), None);
@@ -298,7 +299,7 @@ mod tests {
         for name in ["libretto_send", "libretto_again", "libretto_cancel"] {
             assert_eq!(gate(find(name), &bot, Door::Served, &h), Err((403, "human_only")), "봇은 밖으로 보내지 못한다: {name}");
         }
-        for name in ["star_fix", "star_move", "star_rename", "star_add"] {
+        for name in ["star_fix", "star_move", "star_rename", "star_merge", "star_add"] {
             assert_eq!(gate(find(name), &bot, Door::Local, &h), Err((403, "human_only")), "{name}");
         }
         assert_eq!(gate(find("propose"), &Caller::Local, Door::Local, &h), Err((403, "bot_only")));

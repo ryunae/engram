@@ -13,7 +13,10 @@
 //!   큰 별 판이면 아래 별에 붙은 것도 함께 뗀다. 한 번이 묶음 하나라 알림의 되돌리기로 되돌린다. 항목 화면의 별 고치기도
 //!   옮길 별 목록(`targets`)을 여기서 가져간다.
 //! - 이름 바꾸기(사람만): `?rename=1` 양식. 옛 이름은 별칭으로 남는다. 바꾼 뒤에는 새 이름의 판으로 가서 되돌리기를 띄운다.
-//! - 합치기·고정 바꾸기·붙이기는 동작 표에 있고 처리기는 다음 판이다. 봇 묶음 되돌리기는 묶음 화면에서 한다
+//! - 합치기(사람만, 산 별): `?merge=1` 양식에서 합칠 별을 고르면(`into=`, 쓰지 않는 GET) 같은 화면에 미리 보기(API `GET /stars/merge`):
+//!   옮겨 갈 노트 새것 20개와 그 밖의 수, 따라갈 아래 별, 두 별에 다 있는 노트, 고정, 거절 까닭, 반대로 합치기. 합치면 합친 별 판으로 가서
+//!   알림의 되돌리기를 띄운다. 합쳐 보관한 별 판은 합친 별로 가는 길을 둔다. 봇은 합치기를 제안만 한다(다음 판).
+//! - 고정 바꾸기·붙이기는 동작 표에 있고 처리기는 다음 판이다. 봇 묶음 되돌리기는 묶음 화면에서 한다
 //!   (별 판에서 누르면 그 묶음이 다른 별에 붙인 것까지 한꺼번에 되돌아가서다).
 
 use engram_core::json::Value;
@@ -24,8 +27,8 @@ use crate::Web;
 use crate::actions::find;
 use crate::api::{ApiFail, bearer};
 use crate::doc::{
-    Act, Block, Chip, Doc, FixForm, Group, Kind, MapStar, MapView, Pick, RenameForm, Row, Section, SplitCard, SplitForm, StarGroup,
-    StarHead, StarsPage, Style, Tab, Toast, You,
+    Act, Block, Chip, Doc, FixForm, Group, Kind, MapStar, MapView, MergeForm, MergePlan, Pick, RenameForm, Row, Section, SplitCard,
+    SplitForm, StarGroup, StarHead, StarsPage, Style, Tab, Toast, You,
 };
 use crate::guard::Caller;
 use crate::views::proposal::who_of;
@@ -348,6 +351,11 @@ pub struct Ask<'a> {
     pub old: Option<&'a str>,
     /// 고치기 양식의 옮길 별(지도, `/stars`). 양식을 열 때만 읽는다.
     pub map: Option<&'a Value>,
+    /// 합치기 양식을 연다(`?merge=1`). 고른 합칠 별은 `into` 다. 합친 뒤면 합쳐 보관한 별 이름은 `old` 다.
+    pub merge: bool,
+    pub into: Option<&'a str>,
+    /// 합치기 미리 보기(`GET /stars/merge`). 못 읽었으면 그 까닭 코드.
+    pub plan: Option<Result<&'a Value, &'static str>>,
 }
 
 /// 별 판이 주소로 받는 거절 까닭(정해 둔 것만 알린다).
@@ -374,11 +382,27 @@ pub const SAY_CODES: &[&str] = &[
     "star_not_live",
     "same_name",
     "reserved_name",
+    "merge_same",
+    "merge_not_live",
+    "into_sub_star",
+    "merge_no_shelf",
+    "merge_no_target",
+    "merge_later",
 ];
 
 /// 별 판이 주소로 받는 해낸 것.
-pub const DID_CODES: &[&str] =
-    &["split", "split_skip", "rejected", "later", "set_reverted", "set_partly", "star_moved", "star_removed", "star_renamed"];
+pub const DID_CODES: &[&str] = &[
+    "split",
+    "split_skip",
+    "rejected",
+    "later",
+    "set_reverted",
+    "set_partly",
+    "star_moved",
+    "star_removed",
+    "star_renamed",
+    "star_merged",
+];
 
 /// 쪽 표지(`마이크로초_id`)인지. API 가 다시 보지만 주소에 그대로 싣기 전에 거른다.
 fn cursor_ok(c: &str) -> bool {
@@ -423,11 +447,11 @@ pub async fn load(web: &Web, who: &Caller, t: &Target, ask: &Ask<'_>) -> Doc {
                 "/star?name={}&day={}{}{}",
                 engram_core::py::quote_plus(name),
                 today_of(web),
-                if ask.split || ask.rename { String::new() } else { cursor_q(ask.cursor) },
+                if ask.split || ask.rename || ask.merge { String::new() } else { cursor_q(ask.cursor) },
                 if (ask.own || ask.split) && !ask.fix { "&own=1" } else { "" }
             );
-            // 고치기 양식은 옮길 별(지도)도 읽는다. 못 읽으면 떼기만 남는다
-            let map = async { if ask.fix { read_map(web, b.clone()).await.ok() } else { None } };
+            // 고치기·합치기 양식은 옮길 별(지도)도 읽는다. 못 읽으면 고치기는 떼기만 남는다
+            let map = async { if ask.fix || ask.merge { read_map(web, b.clone()).await.ok() } else { None } };
             let (got, map) = tokio::join!(web.api.get(b.clone(), q), map);
             match got {
                 Ok(v) => {
@@ -436,8 +460,23 @@ pub async fn load(web: &Web, who: &Caller, t: &Target, ask: &Ask<'_>) -> Doc {
                     if second.is_some() && parent != Some(first.as_str()) {
                         return Doc::fail(404, "not_found", None);
                     }
+                    // 합칠 별을 골랐으면 미리 보기(별 번호는 판에서 안다)
+                    let star = get(&v, "star").cloned().unwrap_or(Value::Null);
+                    let plan = match (int(&star, "id"), ask.into.filter(|t| digits(t))) {
+                        (Some(id), Some(into)) if ask.merge && truthy(&star, "live") => Some(
+                            web.api
+                                .get(b.clone(), format!("/stars/merge?from={id}&into={into}&limit={MERGE_ROWS}&day={}", today_of(web)))
+                                .await
+                                .map_err(|e| match e {
+                                    ApiFail::Refused(404, _) => "not_found",
+                                    e => e.status().1,
+                                }),
+                        ),
+                        _ => None,
+                    };
                     let mut ask = ask.clone();
                     ask.map = map.as_ref();
+                    ask.plan = plan.as_ref().map(|p| p.as_ref().map_err(|e| *e));
                     star_doc(web, &v, &ask, you)
                 }
                 Err(e) => return fail(&e),
@@ -497,6 +536,8 @@ fn small_doc(map: &Value, you: You) -> Doc {
         split_open: None,
         fix_open: None,
         rename_open: None,
+        merge_open: None,
+        merged: None,
         chips: map_chips(map, small.len(), Some(&Target::Small)),
     })));
     d.blocks.push(Block::Section(Section {
@@ -635,8 +676,16 @@ fn star_doc(web: &Web, v: &Value, ask: &Ask<'_>, you: You) -> Doc {
     let sp = get(v, "split").cloned().unwrap_or(Value::Null);
     let top = truthy(&sp, "top");
     let forming = ask.split && top;
-    // 양식(나누기, 고치기, 이름 바꾸기)을 연 동안은 권하기 카드를 두지 않는다
-    let card = if forming || ask.fix || ask.rename { None } else { split_card(web, &sp, &id, &base, !children.is_empty()) };
+    let live = truthy(&star, "live");
+    let merging = ask.merge && live;
+    // 양식(나누기, 고치기, 이름 바꾸기, 합치기)을 연 동안은 권하기 카드와 여는 길을 두지 않는다
+    // 다른 별에 합쳐 보관한 별이면 그 별로 가는 길만 두고, 고치는 길(나누기, 고치기, 이름 바꾸기)은 감춘다
+    let merged = get(v, "merged").filter(|m| matches!(m, Value::Dict(_))).and_then(|m| {
+        let n = s(m, "name")?;
+        Some((words::merged_note(n), href(n, s(m, "parent"))))
+    });
+    let busy = forming || ask.fix || ask.rename || merging || merged.is_some();
+    let card = if busy { None } else { split_card(web, &sp, &id, &base, !children.is_empty()) };
     let head = StarHead {
         id: Some(id.clone()),
         name: name.clone(),
@@ -645,11 +694,13 @@ fn star_doc(web: &Web, v: &Value, ask: &Ask<'_>, you: You) -> Doc {
             let c = counts_line(notes, count(&counts, "tasks"), count(&counts, "events"), count(&counts, "logs"));
             if c.is_empty() { vec![words::star_count(words::KIND_NOTE, 0)] } else { c }
         },
-        note: (!truthy(&star, "live")).then(|| words::STARS_SHELVED.to_owned()),
-        split_open: (top && !forming && !ask.fix && !ask.rename && card.is_none()).then(|| format!("{base}?split=1")),
+        note: (!live && merged.is_none()).then(|| words::STARS_SHELVED.to_owned()),
+        split_open: (top && !busy && card.is_none()).then(|| format!("{base}?split=1")),
         split: card,
-        fix_open: (!forming && !ask.fix && !ask.rename).then(|| format!("{base}?fix=1")),
-        rename_open: (!forming && !ask.fix && !ask.rename).then(|| format!("{base}?rename=1")),
+        fix_open: (!busy).then(|| format!("{base}?fix=1")),
+        rename_open: (!busy).then(|| format!("{base}?rename=1")),
+        merge_open: (live && !busy).then(|| format!("{base}?merge=1")),
+        merged,
         chips,
     };
     let mut d = Doc::page(base.clone(), format!("{name} | {}", words::STARS_TITLE), Tab::Stars, you);
@@ -670,6 +721,10 @@ fn star_doc(web: &Web, v: &Value, ask: &Ask<'_>, you: You) -> Doc {
         && let Some(f) = fix_form(web, v, &id, &base, ask, today)
     {
         d.blocks.push(Block::Fix(Box::new(f)));
+        return d;
+    }
+    if merging {
+        d.blocks.push(Block::Merge(Box::new(merge_form(web, v, &id, &name, &base, ask, today))));
         return d;
     }
     // 다음 쪽은 노트만 잇는다
@@ -877,6 +932,158 @@ fn digits(x: &str) -> bool {
     !x.is_empty() && x.len() <= 18 && x.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// 합치기 미리 보기에 싣는 옮겨 갈 노트 수(새것부터).
+pub const MERGE_ROWS: usize = 20;
+
+/// 합칠 별 목록. 옮길 별 목록과 같고(이 별은 뺀다), 이 별에 산 아래 별이 있으면 맨 위 별만이다(별은 두 단계까지).
+fn merge_targets(map: &Value, id: &str, top_only: bool) -> Vec<StarGroup> {
+    let all = targets(map, Some(id));
+    if !top_only {
+        return all;
+    }
+    let stars = stars_of(map);
+    let top: Vec<(String, String)> =
+        all.into_iter().flat_map(|g| g.stars).filter(|(i, _)| stars.iter().any(|x| &x.id == i && x.parent.is_none())).collect();
+    if top.is_empty() { Vec::new() } else { vec![StarGroup { label: None, stars: top }] }
+}
+
+/// 미리 보기의 거절 까닭(정해 둔 것만, 그 밖은 읽지 못함).
+const MERGE_REFUSE: &[&str] = &["same_star", "star_not_live", "into_sub_star", "no_shelf", "not_found"];
+
+fn refuse_of(code: &str) -> (&'static str, String) {
+    let c = MERGE_REFUSE.iter().find(|x| **x == code).copied().unwrap_or("api_refused");
+    (c, words::merge_refuse(c).to_owned())
+}
+
+/// 별 합치기 양식. 합칠 별은 지도의 산 별에서 이 별을 뺀 것이다. 고른 별이 있으면 미리 보기를 단다.
+fn merge_form(web: &Web, v: &Value, id: &str, name: &str, base: &str, ask: &Ask<'_>, today: Date) -> MergeForm {
+    let kids = list(v, "children").iter().any(|c| truthy(c, "live"));
+    let to = ask.map.map(|m| merge_targets(m, id, kids)).unwrap_or_default();
+    let to_on = ask.into.filter(|t| digits(t)).map(str::to_owned);
+    let plan = match (&to_on, ask.plan) {
+        (Some(into), Some(got)) => Some(merge_plan(web, got, id, into, name, base, today, ask.map)),
+        _ => None,
+    };
+    let hint = if kids { Some(words::MERGE_TO_HINT_TOP) } else { plan.is_none().then_some(words::MERGE_TO_HINT) };
+    MergeForm { base: base.to_owned(), to, to_on, hint, plan, cancel: base.to_owned() }
+}
+
+/// 미리 보기(API 의 `star_merge_plan`). 못 읽었으면 까닭만 단다(합치기 단추 없음).
+#[allow(clippy::too_many_arguments)]
+fn merge_plan(
+    web: &Web,
+    got: Result<&Value, &'static str>,
+    id: &str,
+    into: &str,
+    name: &str,
+    base: &str,
+    today: Date,
+    map: Option<&Value>,
+) -> MergePlan {
+    let plan = match got {
+        Ok(p) => p,
+        Err(code) => {
+            // 지도에 그 별이 있으면 이름과 판을 단다
+            let stars = map.map(stars_of).unwrap_or_default();
+            let star = stars.iter().find(|x| x.id == into);
+            return MergePlan {
+                into: star.map_or_else(|| (format!("#{into}"), PATH.to_owned()), |x| (x.name.clone(), star_href(&stars, x))),
+                ask: String::new(),
+                counts: Vec::new(),
+                notes: Vec::new(),
+                refuse: Some(refuse_of(code)),
+                reverse: None,
+                subs: Vec::new(),
+                rows: Vec::new(),
+                more: 0,
+                act: None,
+            };
+        }
+    };
+    let b = get(plan, "into").cloned().unwrap_or(Value::Null);
+    let into_name = s(&b, "name").unwrap_or("").to_owned();
+    let into_parent = get(&b, "parent").filter(|p| truthy(p, "live")).and_then(|p| s(p, "name"));
+    let into_href = href(&into_name, into_parent);
+    let c = get(plan, "counts").cloned().unwrap_or(Value::Null);
+    let notes = count(&c, "notes");
+    let mut counts = vec![words::star_count(words::KIND_NOTE, notes)];
+    for (label, k) in [
+        (words::KIND_TASK, "tasks"),
+        (words::KIND_EVENT, "events"),
+        (words::KIND_LOG, "logs"),
+        (words::MERGE_PROJECTS, "projects"),
+        (words::STARS_SUB, "subs"),
+    ] {
+        if count(&c, k) > 0 {
+            counts.push(words::star_count(label, count(&c, k)));
+        }
+    }
+    let mut hints = Vec::new();
+    if count(&c, "both") > 0 {
+        hints.push(words::merge_both(count(&c, "both"), &into_name));
+    }
+    if count(&c, "subs") > 0 {
+        hints.push(words::merge_subs(count(&c, "subs"), &into_name));
+    }
+    if count(&c, "rest") > 0 {
+        hints.push(words::merge_rest(count(&c, "rest")));
+    }
+    if let Some(p) = s(plan, "pin").and_then(|p| words::merge_pin(p, &into_name)) {
+        hints.push(p);
+    }
+    hints.push(words::MERGE_NOTION.to_owned());
+    let refuse = s(plan, "refuse").map(refuse_of);
+    let reverse = truthy(plan, "reverse").then(|| format!("{into_href}?merge=1&into={id}"));
+    // 합칠 수 없으면 무엇이 옮겨 갈지는 보이지 않는다(합친다는 글과 거절이 함께 서지 않게). 까닭과 반대로 합치기만
+    if refuse.is_some() {
+        return MergePlan {
+            into: (into_name, into_href),
+            ask: String::new(),
+            counts: Vec::new(),
+            notes: Vec::new(),
+            refuse,
+            reverse,
+            subs: Vec::new(),
+            rows: Vec::new(),
+            more: 0,
+            act: None,
+        };
+    }
+    let subs = list(plan, "subs")
+        .iter()
+        .filter_map(|x| {
+            let n = s(x, "name")?;
+            Some(Chip { code: "sub", label: n.to_owned(), count: Some(count(x, "notes")), href: href(n, Some(name)), here: false })
+        })
+        .collect();
+    let rows = list(plan, "notes")
+        .iter()
+        .map(|x| {
+            let mut r = note_row(web, x, today, Kind::Note);
+            if truthy(x, "both") {
+                r.meta.push(words::MERGE_BOTH.to_owned());
+            }
+            if let Some(i) = r.id.as_deref().filter(|i| digits(i)) {
+                r.href = Some(format!("{}{i}", crate::views::item::PREFIX));
+            }
+            r
+        })
+        .collect();
+    let act = Act::new(find("star_merge"), &[id], true).map(|a| a.with("into", Some(into.to_owned())).with("back", Some(base.to_owned())));
+    MergePlan {
+        ask: words::merge_ask(name, &into_name, notes),
+        into: (into_name, into_href),
+        counts,
+        notes: hints,
+        refuse,
+        reverse,
+        subs,
+        rows,
+        more: count(plan, "more"),
+        act,
+    }
+}
+
 /// 고친 뒤 알림의 수(`n`, `skip`). 숫자가 아니면 0.
 fn n_of(v: Option<&str>) -> usize {
     v.filter(|x| digits(x)).and_then(|n| n.parse().ok()).unwrap_or(0)
@@ -900,6 +1107,10 @@ fn toast(ask: &Ask<'_>, children: &[&Value], base: &str, name: &str, parent: Opt
             "star_renamed" => {
                 let back = ask.old.and_then(name_of).map_or_else(|| PATH.to_owned(), |o| href(&o, parent));
                 return Some(Toast { code, text: words::rename_done(name), warn: false, undo: undo_set(ask.set, &back) });
+            }
+            "star_merged" => {
+                let old = ask.old.and_then(name_of).unwrap_or_default();
+                return Some(Toast { code, text: words::merge_done(&old, n_of(ask.moved)), warn: false, undo: undo_set(ask.set, base) });
             }
             "split" => {}
             _ => return Some(Toast { code, text: words::did(code, ""), warn: false, undo: None }),
@@ -950,6 +1161,8 @@ fn rest_doc(web: &Web, v: &Value, t: &Target, ask: &Ask<'_>, you: You) -> Doc {
         split_open: None,
         fix_open: None,
         rename_open: None,
+        merge_open: None,
+        merged: None,
         chips: Vec::new(),
     })));
     if float && ask.cursor.is_none() {

@@ -11,6 +11,9 @@
 -- 별칭: 제목을 되돌린 프로젝트에서, 묶음 동안 그 이름표가 더한 별칭(이름을 바꾸면 새 이름이 별칭으로 붙는다)을 뗀다.
 --       별칭 기록에는 묶음 번호가 없어 이름표와 묶음의 처음·끝 시각으로 고른다. 지금 제목과 같은 별칭은 두고, 만든 항목의 별칭도 둔다.
 -- 되돌리는 쓰기는 묶음에 들지 않는다(engram.set = off). 쓰기 하나가 거절되면 그것만 kept 에 남기고 나머지는 한다.
+-- 만든 묶음을 이미 되돌린 항목(그때 이 묶음이 고친 칸 때문에 남겼다)은 이 묶음을 되돌려도 상태를 살리지 않고 그만둠, 보관으로 둔다
+-- (2026-12-27 별 합치기: 봇이 만든 별을 합치고 그 봇 묶음을 먼저 되돌린 뒤 합치기를 되돌려도 빈 별이 살아나지 않게. 연결의 set_reverted 와 같다).
+-- 별 합치기(core.star_merges)는 그 뒤에 합쳐 넣은 별을 또 합친 것이 남아 있으면 그것을 먼저 되돌려야 한다(merge_later).
 CREATE OR REPLACE FUNCTION core.set_revert(p_self_host text, p_epoch integer, p_actor text, p_set bigint, p_owner boolean)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -20,7 +23,7 @@ declare
   s core.change_sets; it core.items; r record; e record; f text;
   v_kept jsonb := '[]'; v_restore jsonb; v_now jsonb; v_before jsonb; v_status text;
   v_items integer := 0; v_links integer := 0; v_aliases integer := 0; v_err text; v_last integer; v_first integer;
-  v_stop text; v_renamed bigint[] := '{}'; v_end jsonb; v_origin bigint; v_gone boolean; v_why text;
+  v_stop text; v_renamed bigint[] := '{}'; v_end jsonb; v_origin bigint; v_gone boolean; v_why text; v_maker_gone boolean;
 begin
   perform core.gate(p_self_host, p_epoch);
   perform set_config('TimeZone', core.tz(), true);
@@ -29,6 +32,14 @@ begin
   if not p_owner and s.actor <> p_actor then raise exception 'kb_reject:not_owner'; end if;
   if s.reverted_at is not null then raise exception 'kb_reject:set_reverted'; end if;
   if s.last_at < now() - v_keep_days then raise exception 'kb_reject:set_too_old'; end if;
+  -- 121 앞의 DB 에 함수 파일만 깔아도 되게 표가 있을 때만 본다(plpgsql 은 그 문장을 돌릴 때 표를 찾는다)
+  if to_regclass('core.star_merges') is not null then
+    if exists (select 1 from core.star_merges m join core.star_merges l on l.from_id = m.to_id and l.set_id > m.set_id
+                 join core.change_sets c on c.id = l.set_id and c.reverted_at is null
+                where m.set_id = p_set) then
+      raise exception 'kb_reject:merge_later';
+    end if;
+  end if;
   perform set_config('engram.set', 'off', true);
 
   for e in select * from core.link_events where set_id = p_set order by received_at desc, link_id desc, op desc loop
@@ -97,6 +108,13 @@ begin
         end if;
       end if;
     else
+      -- 이 항목을 만든 묶음을 이미 되돌렸나(그때 이 묶음이 고친 칸 때문에 남겼다). 다른 쓰기가 붙인 영역 연결이 (연결을 먼저 푼 뒤에도)
+      -- 남아 있으면 사람이 받아들인 별이라 살린다(만든 항목의 linked_after 와 같다)
+      select x.set_id, c.reverted_at is not null into v_origin, v_maker_gone
+        from core.item_events x join core.change_sets c on c.id = x.set_id where x.item_id = r.item_id and x.version = 1;
+      v_maker_gone := coalesce(v_maker_gone, false)
+        and not exists (select 1 from core.links l join core.link_events a on a.link_id = l.id and a.op = 'add'
+                         where l.to_id = r.item_id and l.kind = 'area' and a.set_id is distinct from v_origin);
       for f in select distinct k from core.item_events x, jsonb_object_keys(x.changes) k
                 where x.item_id = r.item_id and x.set_id = p_set order by k loop
         select min(x.version), max(x.version) into v_first, v_last from core.item_events x
@@ -105,6 +123,13 @@ begin
          where x.item_id = r.item_id and x.version < v_first and x.changes ? f order by x.version desc limit 1;
         if f = 'props' then v_before := coalesce(v_before, '{}'); elsif f = 'tags' then v_before := coalesce(v_before, '[]'); end if;
         v_before := coalesce(v_before, 'null');
+        -- 만든 묶음을 되돌린 항목은 살리지 않는다: 상태는 그 묶음의 되돌리기가 두려던 그만둠, 보관으로
+        if f = 'status' and v_maker_gone then
+          v_stop := case when it.kind = 'project'
+                      then (select t.value from core.type_statuses(it.type) t where t.stage = '보관' order by t.n limit 1)
+                      else 'cancelled' end;
+          if v_stop is not null then v_before := to_jsonb(v_stop); end if;
+        end if;
         select x.changes -> f into v_now from core.item_events x
          where x.item_id = r.item_id and x.changes ? f order by x.version desc limit 1;
         select x.changes -> f into v_end from core.item_events x where x.item_id = r.item_id and x.version = v_last;

@@ -3,6 +3,7 @@
 -- 노트 줄의 linked 는 그 노트를 이 별(이나 아래 별)에 이은 영역 연결을 누가 어느 묶음에서 붙였는지다(봇이 붙인 것을 사람이 보고 고르려고).
 -- 할 일은 남은 것(todo, blocked), 일정은 오늘부터, 일지는 새것 10개, sets 는 이 별(과 아래 별)에 영역 연결을 붙인 묶음 새것 10개다.
 -- split 은 나누기 형편(core.star_split_state)과, 맨 위 별이면 나눌 거리(groups, best: core.star_suggest)와 열린 나누기 제안(proposal)이다.
+-- merged 는 보관한 이 별을 합쳐 넣은 살아 있는 별(core.star_merged_into)이다.
 -- 117 앞의 DB 에 함수 파일만 깔아도 되게 plpgsql 로 둔다(본문은 부를 때 읽는다).
 CREATE OR REPLACE FUNCTION core.star_page(p_id bigint, p_own boolean DEFAULT false, p_before_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_before_id bigint DEFAULT NULL::bigint, p_limit integer DEFAULT 50, p_today date DEFAULT NULL::date)
  RETURNS jsonb
@@ -48,6 +49,16 @@ begin
     'star', (select jsonb_build_object('id', a.id, 'name', a.title, 'status', t.status, 'stage', core.stage_of(a.type, t.status),
                                        'live', core.stage_of(a.type, t.status) in ('계획중', '진행중'))
                from core.items a join s t on t.id = a.id where a.id = p_id),
+    -- 보관한 별을 다른 별에 합쳤으면 합친 별(그 큰 별이 살아 있으면 그 이름도). 판이 그리로 안내한다
+    'merged', (select jsonb_build_object('id', c.id, 'name', c.title,
+                        'parent', (select b.title from core.links l join core.items b on b.id = l.to_id and b.subkind = 'area'
+                                     join s t on t.id = b.id
+                                    where l.from_id = c.id and l.kind = 'parent' and core.stage_of(b.type, t.status) in ('계획중', '진행중')
+                                    order by l.id limit 1))
+                 from core.items c join s t on t.id = c.id
+                where c.id = core.star_merged_into(p_id) and core.stage_of(c.type, t.status) in ('계획중', '진행중')
+                  and not exists (select 1 from core.items a join s u on u.id = a.id
+                                   where a.id = p_id and core.stage_of(a.type, u.status) in ('계획중', '진행중'))),
     'parent', (select jsonb_build_object('id', b.id, 'name', b.title, 'live', core.stage_of(b.type, t.status) in ('계획중', '진행중'))
                  from core.links l join core.items b on b.id = l.to_id and b.subkind = 'area' join s t on t.id = b.id
                 where l.from_id = p_id and l.kind = 'parent' order by l.id limit 1),

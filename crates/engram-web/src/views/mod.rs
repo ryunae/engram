@@ -308,6 +308,9 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
         rename: one("rename") == Some("1"),
         old: one("old"),
         map: None,
+        merge: one("merge") == Some("1"),
+        into: one("into"),
+        plan: None,
     };
     let d = stars::load(&web, &who, &t, &ask).await;
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
