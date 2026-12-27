@@ -1,0 +1,37 @@
+{
+  "why": "연결 주소가 https 가 아니면(이 맥 안의 시험) 주소를 링크로 쓰지 않는다",
+  "site": "http://127.0.0.1:9",
+  "answer": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "state": "published",
+        "title": "글",
+        "page": "http://127.0.0.1:9/a/",
+        "admin": "http://127.0.0.1:9/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "opens": 3
+      }
+    ]
+  },
+  "expect": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "doc": null,
+        "rev": null,
+        "state": "published",
+        "title": "글",
+        "page": null,
+        "admin": null,
+        "published": "2026-12-26T09:00:00+09:00",
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": 3
+      }
+    ]
+  }
+}

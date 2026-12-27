@@ -245,8 +245,9 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/rondo", OWNER_READ),
     ("GET", "/rondo/memories", OWNER_READ),
     ("POST", "/rondo/switch", OWNER_WRITE),
-    // 리베레토로 보내기. 상태, 확인 글, 보낸 목록까지 주인만(나갈 글을 봇이 미리 보지 못하게)
+    // 리베레토로 보내기. 상태, 확인 글, 보낸 목록, 읽어 온 글 목록까지 주인만(나갈 글을 봇이 미리 보지 못하게)
     ("GET", "/libretto", OWNER_READ),
+    ("GET", "/libretto/posts", OWNER_READ),
     ("GET", "/libretto/preview", OWNER_READ),
     ("GET", "/libretto/send", OWNER_READ),
     ("GET", "/libretto/sends", OWNER_READ),

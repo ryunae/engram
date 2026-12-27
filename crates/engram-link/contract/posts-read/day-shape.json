@@ -1,0 +1,13 @@
+{
+  "why": "from 과 to 는 날(YYYY-MM-DD)",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-26T00:00:00+09:00",
+    "to": "2026-12-28",
+    "posts": []
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "from"
+  }
+}

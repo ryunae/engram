@@ -1,0 +1,12 @@
+{
+  "why": "posts 가 없음",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-26",
+    "to": "2026-12-28"
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "posts"
+  }
+}

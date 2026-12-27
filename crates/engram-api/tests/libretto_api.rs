@@ -43,16 +43,20 @@ fn make(db: &TestDb, n: u8, actor: &str, scopes: &[&str]) -> String {
 /// 받은 요청 하나.
 #[derive(Clone, Debug)]
 struct Got {
+    method: String,
     path: String,
     auth: String,
     kind: String,
     body: Value,
 }
 
-/// 가짜 리베레토. 답할 것을 차례로 꺼내고, 비면 200 accepted 다.
+type Answers = Arc<Mutex<VecDeque<(u16, String)>>>;
+
+/// 가짜 리베레토. 답할 것을 차례로 꺼낸다. 보내기(POST)는 비면 200 accepted, 목록 읽기(GET)는 비면 404 connection_off 다.
 struct Fake {
     port: u16,
-    answers: Arc<Mutex<VecDeque<(u16, String)>>>,
+    answers: Answers,
+    lists: Answers,
     got: Arc<Mutex<Vec<Got>>>,
 }
 
@@ -60,9 +64,10 @@ impl Fake {
     fn start() -> Fake {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let answers: Arc<Mutex<VecDeque<(u16, String)>>> = Arc::default();
+        let answers: Answers = Arc::default();
+        let lists: Answers = Arc::default();
         let got: Arc<Mutex<Vec<Got>>> = Arc::default();
-        let (a, g) = (answers.clone(), got.clone());
+        let (a, l, g) = (answers.clone(), lists.clone(), got.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
@@ -71,6 +76,7 @@ impl Fake {
                 if reader.read_line(&mut first).is_err() {
                     continue;
                 }
+                let method = first.split_whitespace().next().unwrap_or("").to_owned();
                 let path = first.split_whitespace().nth(1).unwrap_or("").to_owned();
                 let (mut len, mut auth, mut kind) = (0usize, String::new(), String::new());
                 loop {
@@ -89,9 +95,13 @@ impl Fake {
                 let mut body = vec![0; len];
                 let _ = reader.read_exact(&mut body);
                 let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-                g.lock().unwrap().push(Got { path, auth, kind, body });
-                let (status, text) =
-                    a.lock().unwrap().pop_front().unwrap_or((200, r#"{"state":"accepted","url":"https://example.com/admin/x"}"#.into()));
+                let read = method == "GET";
+                g.lock().unwrap().push(Got { method, path, auth, kind, body });
+                let (status, text) = if read {
+                    l.lock().unwrap().pop_front().unwrap_or((404, r#"{"error":"connection_off","field":"","detail":""}"#.into()))
+                } else {
+                    a.lock().unwrap().pop_front().unwrap_or((200, r#"{"state":"accepted","url":"https://example.com/admin/x"}"#.into()))
+                };
                 let _ = write!(
                     stream,
                     "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
@@ -99,15 +109,25 @@ impl Fake {
                 );
             }
         });
-        Fake { port, answers, got }
+        Fake { port, answers, lists, got }
     }
 
     fn answer(&self, status: u16, body: &str) {
         self.answers.lock().unwrap().push_back((status, body.to_owned()));
     }
 
+    fn list(&self, status: u16, body: &str) {
+        self.lists.lock().unwrap().push_back((status, body.to_owned()));
+    }
+
+    /// 보내기(POST)만.
     fn got(&self) -> Vec<Got> {
-        self.got.lock().unwrap().clone()
+        self.got.lock().unwrap().iter().filter(|g| g.method != "GET").cloned().collect()
+    }
+
+    /// 목록 읽기(GET)만.
+    fn reads(&self) -> Vec<Got> {
+        self.got.lock().unwrap().iter().filter(|g| g.method == "GET").cloned().collect()
     }
 
     fn for_doc(&self, doc: &str) -> Vec<Got> {
@@ -426,4 +446,144 @@ fn without_settings_nothing_is_sent_and_the_module_can_be_left_out() {
     let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
     let (st, out) = api.call("GET", "/libretto", None, &[("Authorization", &owner)]);
     assert_eq!((st, out["error"].as_str()), (404, Some("no_route")), "{out}");
+}
+
+/// 리베레토의 글 목록 읽기(posts.read.v1, 마이그레이션 121). 연결이 열렸을 때만 묻고, 못 읽으면 마지막 목록을 둔다.
+#[test]
+fn posts_are_read_only_while_on_and_a_failed_read_keeps_the_last_list() {
+    let db = TestDb::migrated("libretto_posts");
+    let tmp = Tmp::new("libretto_posts");
+    let fake = Fake::start();
+    let token_file = tmp.join("libretto-token");
+    std::fs::write(&token_file, format!("{TOKEN}\n")).unwrap();
+    let mut lib = toml::Table::new();
+    lib.insert("url".into(), s(&format!("http://127.0.0.1:{}/api/link/", fake.port)));
+    lib.insert("token_file".into(), s(&token_file.to_string_lossy()));
+    let conf = common::conf(
+        &tmp,
+        "engram.toml",
+        &[
+            ("engram_actors", strs(&["mybot", "user"])),
+            ("owner_actor", s("user")),
+            ("engram_require_token", toml::Value::Boolean(true)),
+            ("libretto", toml::Value::Table(lib)),
+        ],
+    );
+    let host = base().primary_host().to_owned();
+    let log_path = tmp.join("api.log");
+    let log = std::fs::File::create(&log_path).unwrap();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str()), ("ENGRAM_LINK_EVERY", "1")], Some(&log));
+    let owner = make(&db, 1, "user", &["read", "owner"]);
+    let bot = make(&db, 2, "mybot", &["read", "write"]);
+    let mut seen: Vec<Value> = Vec::new();
+    let mut call = |method: &str, path: &str, body: Option<Value>, auth: &str| {
+        let (st, out) = api.call(method, path, body.as_ref(), &[("Authorization", auth)]);
+        seen.push(out.clone());
+        (st, out)
+    };
+    let core = Core::new(&db);
+    let tea =
+        core.capture(&json!([{"kind": "note", "title": "보이차 노트", "body": "차 이야기"}]), "p1")["items"][0]["id"].as_i64().unwrap();
+
+    // 주인만 읽는다. 닫혀 있으면 묻지 않는다(fresh=1 이어도)
+    let (st, out) = call("GET", "/libretto/posts", None, &bot);
+    assert_eq!((st, out["error"].as_str()), (403, Some("token_scope")), "{out}");
+    let (st, out) = call("GET", "/libretto/posts?fresh=1", None, &owner);
+    assert_eq!((st, out["read_at"].is_null(), out["answer"].is_null(), out["count"].as_i64()), (200, true, true, Some(0)), "{out}");
+    let (st, out) = call("GET", "/libretto/posts?item=x", None, &owner);
+    assert_eq!(st, 400, "{out}");
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(fake.reads().is_empty(), "닫힌 동안은 묻지 않는다");
+
+    // 켜면 뒤에서 도는 고리가 묻는다. 한 노트를 보내 두어 목록에 그 doc 이 있다
+    let doc = format!("engram-{tea}");
+    let site = format!("http://127.0.0.1:{}", fake.port);
+    let list = json!({"from": "2026-12-21", "to": "2026-12-27", "posts": [
+        {"doc": doc, "rev": 1, "state": "draft", "title": "보이차 노트", "page": null, "admin": format!("{site}/admin/drafts/7/"),
+         "published": null, "edited": "2026-12-27T13:18:00+09:00", "held": false, "blanks": ["한 줄 설명"], "opens": null},
+        {"doc": "engram-999", "rev": 2, "state": "editing", "title": "다른 노트", "page": format!("{site}/b/"), "admin": null,
+         "published": "2026-12-20T10:00:00+09:00", "edited": "2026-12-26T10:00:00+09:00", "held": true, "blanks": [], "opens": 7},
+        {"doc": null, "state": "published", "title": "", "page": format!("{site}/a/"), "published": "2026-12-25T09:00:00+09:00",
+         "edited": null, "opens": 43, "extra": "모르는 칸은 읽지 않는다"}
+    ]});
+    fake.list(200, &list.to_string());
+    let (st, _) = call("POST", "/libretto/switch", Some(json!({"on": true, "actor": "user"})), &owner);
+    assert_eq!(st, 200);
+    let got = poll(40, Duration::from_millis(250), || call("GET", "/libretto/posts", None, &owner).1, |v| !v["read_at"].is_null());
+    let reads = fake.reads();
+    assert_eq!(reads.len(), 1, "한 시간에 한 번만 묻는다");
+    assert_eq!((reads[0].path.as_str(), reads[0].auth.as_str()), ("/api/link/", &*format!("Bearer {TOKEN}")));
+    assert!(reads[0].body.is_null(), "묻는 쪽은 몸이 없다");
+    assert_eq!((got["count"].as_i64(), got["held"].as_i64(), got["error"].is_null()), (Some(3), Some(1), true), "{got}");
+    let posts = got["answer"]["posts"].as_array().unwrap();
+    assert_eq!(got["answer"]["from"], "2026-12-21");
+    // 고른 모양: 모든 칸이 있고, 이 맥 안(http) 받는 쪽의 주소는 링크로 두지 않는다
+    assert_eq!(
+        posts[2],
+        json!({"doc": null, "rev": null, "state": "published", "title": "", "page": null, "admin": null,
+        "published": "2026-12-25T09:00:00+09:00", "edited": null, "held": false, "blanks": [], "opens": 43})
+    );
+    assert!(posts.iter().all(|p| p["page"].is_null() && p["admin"].is_null()), "{got}");
+    let (st, x) = call("GET", "/libretto", None, &owner);
+    let head = &x["reads"]["posts.read.v1"];
+    assert_eq!((st, head["count"].as_i64(), head["answer"].is_null(), head["error"].is_null()), (200, Some(3), true, true), "{x}");
+
+    // 노트 하나에서 보낸 글만(노트 칸)
+    let (_, p) = call("GET", &format!("/libretto/preview?id={tea}"), None, &owner);
+    let press = json!({"item": tea, "version": p["item"]["version"], "print": p["print"], "actor": "user"});
+    let (st, row) = call("POST", "/libretto/send", Some(press), &owner);
+    assert_eq!((st, row["state"].as_str()), (200, Some("done")), "{row}");
+    let (st, one) = call("GET", &format!("/libretto/posts?item={tea}"), None, &owner);
+    let mine = one["answer"]["posts"].as_array().unwrap();
+    assert_eq!((st, mine.len(), mine[0]["doc"].as_str()), (200, 1, Some(doc.as_str())), "{one}");
+    assert_eq!(one["count"].as_i64(), Some(3), "머리의 수는 목록 전체");
+
+    // 화면을 열 때(fresh=1)는 1분 안에 다시 묻지 않는다
+    let (st, _) = call("GET", "/libretto/posts?fresh=1", None, &owner);
+    assert_eq!((st, fake.reads().len()), (200, 1));
+
+    // 못 읽으면 실패만 적고 마지막 목록을 둔다: 배포 전(503 HTML), 틀린 답(모르는 상태), 리베레토 쪽 꺼짐, 너무 큰 답
+    let wrong = json!({"from": "2026-12-21", "to": "2026-12-27", "posts": [{"doc": null, "state": "gone", "title": "x"}]}).to_string();
+    let huge = format!(r#"{{"from":"2026-12-21","to":"2026-12-27","posts":[],"pad":"{}"}}"#, "x".repeat(1024 * 1024));
+    let fails: [(u16, &str, &str); 4] = [
+        (503, "<html><body>준비 중</body></html>", "status_503"),
+        (200, &wrong, "bad_data"),
+        (404, r#"{"error":"connection_off","field":"","detail":"토큰 없음"}"#, "connection_off"),
+        (200, &huge, "too_large"),
+    ];
+    for (i, (status, body, code)) in fails.iter().enumerate() {
+        db.scalar("update core.link_reads set tried_at = now() - interval '2 minutes' returning 1").unwrap();
+        fake.list(*status, body);
+        let (st, _) = call("GET", "/libretto/posts?fresh=1", None, &owner);
+        assert_eq!(st, 200);
+        let out = poll(20, Duration::from_millis(250), || call("GET", "/libretto/posts", None, &owner).1, |v| v["reading"] == false);
+        assert_eq!(fake.reads().len(), i + 2, "{code}");
+        assert_eq!((out["error"].as_str(), out["count"].as_i64()), (Some(*code), Some(3)), "{code} {out}");
+        assert_eq!(out["read_at"], got["read_at"], "마지막으로 다 읽은 때는 그대로 {out}");
+        assert_eq!(out["answer"], got["answer"], "마지막 목록을 둔다");
+    }
+
+    // 다시 다 읽으면 바뀌고 실패가 지워진다
+    db.scalar("update core.link_reads set tried_at = now() - interval '2 minutes' returning 1").unwrap();
+    fake.list(200, r#"{"from":"2026-12-27","to":"2026-12-27","posts":[]}"#);
+    let (st, _) = call("GET", "/libretto/posts?fresh=1", None, &owner);
+    let out = poll(20, Duration::from_millis(250), || call("GET", "/libretto/posts", None, &owner).1, |v| v["count"] == 0);
+    assert_eq!((st, out["error"].is_null(), out["answer"]["posts"].as_array().map(Vec::len)), (200, true, Some(0)), "{out}");
+
+    // 끄면 묻지 않는다(화면을 열어도, 한 시간이 지나도). 읽어 둔 것은 남는다
+    let (st, _) = call("POST", "/libretto/switch", Some(json!({"on": false, "actor": "user"})), &owner);
+    assert_eq!(st, 200);
+    db.scalar("update core.link_reads set tried_at = now() - interval '2 hours' returning 1").unwrap();
+    let n = fake.reads().len();
+    let (st, out) = call("GET", "/libretto/posts?fresh=1", None, &owner);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!((st, fake.reads().len(), out["answer"]["to"].as_str()), (200, n, Some("2026-12-27")), "{out}");
+
+    // 토큰은 답과 로그 어디에도 없다. 실패는 까닭 코드만 남는다
+    for out in &seen {
+        assert!(!out.to_string().contains(TOKEN), "{out}");
+    }
+    let log = std::fs::read_to_string(&log_path).unwrap();
+    assert!(!log.contains(TOKEN));
+    assert!(log.contains("리베레토 글 목록 못 읽음 503 status_503"), "{log}");
 }

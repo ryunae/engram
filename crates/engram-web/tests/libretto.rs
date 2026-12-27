@@ -1,5 +1,6 @@
 //! 리베레토로 보내기 시험: 노트 화면의 칸, 보내기 전 확인(나갈 글 그대로, 바꾼 것, 막는 까닭), 보내기(주인 기기만, 본 판과 지문),
-//! 손볼 글(다시 보낼 차례, 꺼져서 멈춤, 멈춤)과 다시 보내기, 보내기 취소, 보낸 글, 봇과 설정 밖. 가짜 API 와 가짜 리베레토 답이다.
+//! 손볼 글(다시 보낼 차례, 꺼져서 멈춤, 멈춤)과 다시 보내기, 보내기 취소, 보낸 글, 봇과 설정 밖. 리베레토에서 읽어 온 글 목록
+//! (손볼 글, 나온 글과 읽음, 버린 글, 못 읽음, 읽는 중). 가짜 API 와 가짜 리베레토 답이다.
 //! 실제 리베레토 주소로는 보내지 않는다. 예시 자료는 지어낸 것이다.
 
 mod common;
@@ -187,9 +188,10 @@ fn the_owner_checks_the_outgoing_text_then_sends_one_note() {
     assert_eq!(codes(&b["notices"]), ["libretto_after", "already_sent"]);
     assert!(b["actions"].as_array().unwrap().is_empty());
     assert_eq!(b["open"], format!("{LIB_SITE}/admin/drafts/engram-301"));
-    // 리베레토 화면: 글 목록 자리 알림, 손볼 글 없음, 보낸 글 하나(리베레토 주소로 새 창)
+    // 리베레토 화면: 아직 글 목록을 받지 못함, 손볼 글 없음, 보낸 글 하나(리베레토 주소로 새 창)
     let v = page(s.served, "/modules/libretto.json");
-    assert!(blocks(&v).iter().any(|b| b["code"] == "libretto_list_later"), "{v}");
+    assert!(blocks(&v).iter().any(|b| b["code"] == "libretto_posts_none"), "{v}");
+    assert!(blocks(&v).iter().all(|b| b["section"] != "libretto-posts"), "목록을 받기 전에는 나온 글 구역이 없다");
     assert!(blocks(&v).iter().all(|b| b["code"] != "module_slot"));
     assert!(rows(section(&v, "libretto-fix")).is_empty());
     let done = rows(section(&v, "libretto-sent"));
@@ -344,4 +346,108 @@ fn left_out_of_the_config_there_is_nothing_to_send() {
     assert_eq!(location(&r), format!("{CHECK}?say=not_found"));
     assert!(lib_calls(&calls).is_empty());
     assert!(seen.lock().unwrap().iter().all(|(p, _)| !p.starts_with("/libretto")), "설정에 없으면 리베레토를 묻지 않는다");
+}
+
+fn metas(r: &Value) -> Vec<String> {
+    r["meta"].as_array().unwrap().iter().map(|m| m.as_str().unwrap().to_owned()).collect()
+}
+
+fn titles(rows: &[Value]) -> Vec<String> {
+    rows.iter().map(|r| r["title"].as_str().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn the_list_shows_states_and_reads_and_opens_only_libretto_addresses() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    turn_on(s.served);
+    let r = post(s.served, CHECK, &send_form(), &served_form());
+    assert_eq!(location(&r), "/items/301?did=lib_sent");
+    let list = lib_posts_example();
+    hook(api.port, "/libretto/_posts", &json!({"read_at": "2026-12-28T03:05:00Z", "error": null, "answer": list}).to_string());
+
+    let v = page(s.served, "/modules/libretto.json");
+    assert!(blocks(&v).iter().all(|b| !b["code"].as_str().unwrap_or("").starts_with("libretto_posts")), "다 읽었으면 알림이 없다 {v}");
+    assert_eq!(field(&blocks(&v)[0], "글 목록").as_deref(), Some("6편 | 12:05에 받음"));
+    assert_eq!(field(&blocks(&v)[0], "손볼 글").as_deref(), Some("1개"), "곁에 둔 새 글은 손볼 글");
+
+    // 손볼 글: 곁에 둔 새 글(고르기)이 먼저, 그다음 초안(마무리). 제목은 어드민 주소를 새 창으로
+    let fix = rows(section(&v, "libretto-fix"));
+    assert_eq!(titles(&fix), ["겨울 산책 전에 볼 것", "아침 생각"]);
+    assert_eq!(metas(&fix[0]), ["고치는 중", "곁에 둔 새 글이 있음", "리베레토에서 고르기", "어제 고침"]);
+    assert_eq!(
+        (fix[0]["href"].as_str(), fix[0]["away"].as_bool(), fix[0]["flagged"].as_bool()),
+        (Some(&*format!("{LIB_SITE}/admin/posts/walk/")), Some(true), Some(true))
+    );
+    assert_eq!(metas(&fix[1]), ["초안", "책등 제목, 주소 남음", "리베레토에서 마무리", "13:18 고침"]);
+    assert_eq!(fix[1]["href"], format!("{LIB_SITE}/admin/drafts/7/"));
+
+    // 나온 글: 올라가는 중이 먼저, 그다음 공개한 때가 새것부터. 읽음은 센 날과 함께
+    let out = section(&v, "libretto-posts");
+    assert_eq!(out["groups"][0]["label"], "읽음은 12월 22일부터 12월 28일까지");
+    let out = rows(out);
+    assert_eq!(titles(&out), ["막 올린 글", "제목 없음", "아주 긴 제목은 리베레토가 줄입니다...", "겨울 산책 전에 볼 것"]);
+    assert_eq!(metas(&out[0]), ["올라가는 중", "리베레토에서 씀"]);
+    assert_eq!(metas(&out[1]), ["12월 26일 공개", "31번 읽음", "리베레토에서 씀"]);
+    assert_eq!(out[1]["href"], format!("{LIB_SITE}/home/"), "공개한 글은 공개 주소");
+    assert!(out[2]["href"].is_null(), "https 가 아닌 주소는 링크로 두지 않는다");
+    assert_eq!(metas(&out[3]), ["12월 20일 공개", "12번 읽음", "노트에서 보냄", "고치는 중"]);
+    assert_eq!(out[3]["href"], format!("{LIB_SITE}/walk/"));
+
+    // 버린 글. 보낸 노트는 목록에 있으니 「보낸 글」 구역이 없다
+    let dropped = rows(section(&v, "libretto-dropped"));
+    assert_eq!((titles(&dropped), dropped[0]["href"].is_null()), (vec!["제목 없음".to_owned()], true));
+    assert_eq!(metas(&dropped[0]), ["12월 26일 토요일 버림", "노트에서 보냄"]);
+    assert!(blocks(&v).iter().all(|b| b["section"] != "libretto-sent"), "{v}");
+
+    // HTML: 리베레토 주소만 새 창 링크, 말줄임표 없음, 메뉴 칸은 경고 그림(곁에 둔 새 글)
+    let h = html(s.served, "/modules/libretto");
+    assert!(h.contains(&format!("href=\"{LIB_SITE}/home/\" target=\"_blank\" rel=\"noopener noreferrer\">제목 없음</a>")), "{h}");
+    assert!(!h.contains("javascript:") && !h.contains('\u{2026}'), "{h}");
+    assert!(!h.contains("hx-trigger=\"every"), "읽는 중이 아니면 다시 읽지 않는다");
+    assert!(html(s.served, "/now").contains(&format!("<a class=\"tab wn\" {LIB_TAB}>")));
+
+    // 사람이 HTML 을 열 때만 먼저 묻는다(fresh=1). .json, 다시 읽기(htmx)는 묻지 않는다
+    let fresh = |calls: &Calls| calls.lock().unwrap().iter().filter(|(_, p, _, _)| p == "/libretto/posts?fresh=1").count();
+    let n = fresh(&calls);
+    assert!(n >= 1);
+    page(s.served, "/modules/libretto.json");
+    let mut hx = served_headers();
+    hx.push(("HX-Request", "true"));
+    assert_eq!(request(s.served, "GET", "/modules/libretto", None, &hx).status, 200);
+    assert_eq!(fresh(&calls), n);
+
+    // 노트 화면의 칸: 목록의 그 글 상태와 남은 칸, 여는 곳은 목록의 어드민 주소
+    let it = page(s.served, &format!("{NOTE}.json"))["blocks"][0]["libretto"].clone();
+    assert_eq!(it["text"], "리베레토 초안 | 책등 제목, 주소 남음 | 글의 원본은 리베레토");
+    assert_eq!((it["state"].as_str(), it["open"].as_str()), (Some("sent"), Some(&*format!("{LIB_SITE}/admin/drafts/7/"))));
+
+    // 못 읽으면 경고하고 마지막 목록을 그대로 보인다. 메뉴 칸도 경고 그림
+    hook(api.port, "/libretto/_posts", &json!({"read_at": "2026-12-28T03:05:00Z", "error": "connection_off", "answer": list}).to_string());
+    let v = page(s.served, "/modules/libretto.json");
+    let warn = blocks(&v).iter().find(|b| b["code"] == "libretto_posts_failed").unwrap_or_else(|| panic!("{v}"));
+    assert_eq!(
+        warn["text"],
+        "리베레토 쪽 연결이 꺼져 있습니다. 아래는 마지막으로 받은 목록입니다(받은 때 12:05). 이 화면을 열 때와 한 시간마다 다시 묻습니다."
+    );
+    assert_eq!(rows(section(&v, "libretto-posts")).len(), 4);
+
+    // 처음 읽는 중: 알림과 잠시 뒤 다시 읽기. 받기 전 보낸 글은 「보낸 글」에
+    hook(api.port, "/libretto/_posts", r#"{"read_at": null, "error": null, "reading": true, "answer": null}"#);
+    let v = page(s.served, "/modules/libretto.json");
+    assert!(blocks(&v).iter().any(|b| b["code"] == "libretto_posts_reading"), "{v}");
+    assert_eq!(rows(section(&v, "libretto-sent")).len(), 1);
+    let h = html(s.served, "/modules/libretto");
+    assert!(h.contains("hx-trigger=\"every 5s\""), "{h}");
+    let h = html(s.served, "/now");
+    assert!(h.contains(&format!("<a class=\"tab\" {LIB_TAB}>")), "읽는 중은 경고가 아니다 {h}");
+
+    // 끄면 목록을 묻지도 보이지도 않는다
+    let r = post(s.served, "/modules/libretto", "on=0", &served_form());
+    assert_eq!(location(&r), "/modules?did=door_shut&module=libretto");
+    let n = calls.lock().unwrap().iter().filter(|(_, p, _, _)| p.starts_with("/libretto/posts")).count();
+    let v = page(s.served, "/modules/libretto.json");
+    html(s.served, "/modules/libretto");
+    assert!(blocks(&v).iter().all(|b| b["section"] != "libretto-posts" && b["section"] != "libretto-fix"));
+    assert_eq!(calls.lock().unwrap().iter().filter(|(_, p, _, _)| p.starts_with("/libretto/posts")).count(), n);
 }

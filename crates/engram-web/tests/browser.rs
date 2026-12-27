@@ -800,6 +800,19 @@ fn libretto_pages_fit_every_width() {
             ("/modules/libretto", "lib-sent", "[data-section=libretto-sent] [data-role=row]"),
         ],
     );
+    // 리베레토에서 읽어 온 글 목록: 손볼 글(고르기, 마무리), 나온 글과 읽음, 버린 글, 노트 칸의 글 상태. 못 읽었을 때의 경고
+    let list = lib_posts_example();
+    hook("/libretto/_posts", &json!({"read_at": "2026-12-28T03:05:00Z", "error": null, "answer": list}).to_string());
+    visit(
+        &mut b,
+        &mut c,
+        &[
+            ("/modules/libretto", "lib-posts", "[data-section=libretto-posts] [data-role=row] a[target=_blank]"),
+            ("/items/301", "lib-note-post", "[data-role=libretto-side][data-state=sent]"),
+        ],
+    );
+    hook("/libretto/_posts", &json!({"read_at": "2026-12-28T03:05:00Z", "error": "status_503", "answer": list}).to_string());
+    visit(&mut b, &mut c, &[("/modules/libretto", "lib-posts-down", "[data-section=libretto-fix] [data-role=row]")]);
 }
 
 /// 기기 승인: 이 맥 안 문(보기만)에서 승인을 요청하면 숫자가 크게 보이고, 사람 기기의 지금 화면 아래 칸에 숫자 넣는 칸이 뜬다.

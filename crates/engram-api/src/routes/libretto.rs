@@ -24,6 +24,8 @@ pub fn reads<'a>(a: &'a Arc<App>, path: &str, q: &'a Q) -> Option<Job<'a>> {
         "/libretto/preview" => Box::pin(a.libretto_preview(q)),
         "/libretto/sends" => Box::pin(a.libretto_sends(q)),
         "/libretto/send" => Box::pin(a.libretto_send_one(q)),
+        // 리베레토에서 읽어 온 글 목록. fresh=1 이면 먼저 물어 본다(화면을 열 때, 1분에 한 번까지)
+        "/libretto/posts" => Box::pin(a.libretto_posts(q)),
         _ => return None,
     })
 }

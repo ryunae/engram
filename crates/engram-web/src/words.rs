@@ -93,8 +93,8 @@ pub const RONDO_OUT: &str = "론도 태그를 단 확정 기억";
 pub const RONDO_IN: &str = "론도 설계 뒤 정함";
 pub const RONDO_RULE: &str = "론도 태그를 단 확정 기억만 갑니다(프로젝트 전용 기억은 그 저장소일 때만). 민감 태그와 숨긴 영역은 빠집니다. 끄면 다음 부름부터 막고, 이미 넘어간 글은 돌아오지 않습니다.";
 pub const LIBRETTO_OUT: &str = "노트에서 직접 보낸 글만";
-pub const LIBRETTO_IN: &str = "받았다는 답과 글 주소";
-pub const LIBRETTO_RULE: &str = "켜도 저절로 나가는 글은 없습니다. 노트에서 보낼 글을 확인하고 누른 글만 초안으로 가고, 보낸 뒤 글의 원본은 리베레토입니다. 민감 태그, 숨긴 영역의 노트, 엔그램 안쪽 주소는 나가지 않습니다. 끄면 기다리던 보내기도 멈추고, 다시 켜도 저절로 나가지 않습니다.";
+pub const LIBRETTO_IN: &str = "받았다는 답, 글 목록(상태, 읽음)";
+pub const LIBRETTO_RULE: &str = "켜도 저절로 나가는 글은 없습니다. 노트에서 보낼 글을 확인하고 누른 글만 초안으로 가고, 보낸 뒤 글의 원본은 리베레토입니다. 민감 태그, 숨긴 영역의 노트, 엔그램 안쪽 주소는 나가지 않습니다. 끄면 기다리던 보내기도 멈추고, 다시 켜도 저절로 나가지 않습니다. 글 목록은 켜져 있을 때만 이 화면을 열 때와 한 시간마다 읽어 옵니다.";
 pub const NOT_ENABLED: &str = "설정 파일의 [modules] enabled 에 없어 켤 수 없습니다";
 pub const RONDO_MEMS: &str = "론도가 읽는 기억";
 pub const RONDO_MEMS_NOTE: &str = "론도 태그를 단 확정 기억. 켜져 있으면 론도가 이것만 읽어 갑니다";
@@ -173,13 +173,11 @@ pub const LIB_NOTE_OPEN: &str = "노트 열기";
 pub const LIB_BACK_MODULE: &str = "리베레토 화면으로";
 pub const LIB_BODY: &str = "나갈 본문";
 pub const LIB_FIX: &str = "손볼 글";
-pub const LIB_FIX_NOTE: &str = "다시 보낼 차례이거나 멈춘 글. 제목을 누르면 보낼 글을 확인합니다";
+pub const LIB_FIX_NOTE: &str = "다시 보낼 차례이거나 멈춘 글, 리베레토에서 마무리할 글. 제목을 누르면 보낼 글이나 리베레토를 엽니다";
 pub const LIB_FIX_EMPTY: &str = "손볼 글이 없습니다.";
 pub const LIB_SENT: &str = "보낸 글";
 pub const LIB_SENT_NOTE: &str = "엔그램에서 보낸 글. 보낸 뒤 글의 원본은 리베레토입니다";
 pub const LIB_SENT_EMPTY: &str = "아직 보낸 글이 없습니다. 노트 화면의 리베레토로 보내기에서 보냅니다.";
-pub const LIB_LIST_LATER: &str =
-    "리베레토의 글 목록(공개 상태, 고친 때)은 리베레토가 목록을 내주면 여기에 보입니다. 지금은 엔그램에서 보낸 글만 보입니다.";
 pub const LIB_AFTER: &str =
     "보내면 리베레토에 초안으로 들어가고, 그 뒤 글의 원본은 리베레토입니다. 엔그램 노트를 고쳐도 리베레토 글은 바뀌지 않습니다.";
 pub const LIB_CANCEL_NOTE: &str = "취소해도 앞서 보낸 것이 이미 도착했을 수 있습니다.";
@@ -1140,6 +1138,117 @@ pub fn llms_txt() -> String {
     s.push_str("- 봇은 `Authorization: Bearer egt_...` 를 붙인다. 읽기 범위는 엔그램 API 가 정한다\n");
     s.push_str("- 사람만인 동작(받아들이기 등)은 봇 토큰이면 403 human_only 다\n");
     s
+}
+
+// 리베레토 글 목록(posts.read.v1): 리베레토 화면의 손볼 글, 나온 글, 버린 글, 머리 칸, 노트 칸
+pub const LIB_POSTS: &str = "나온 글";
+pub const LIB_POSTS_NOTE: &str = "리베레토에 공개한 글. 제목을 누르면 새 창으로 엽니다";
+pub const LIB_POSTS_EMPTY: &str = "아직 공개한 글이 없습니다.";
+pub const LIB_DROPPED: &str = "버린 글";
+pub const LIB_DROPPED_NOTE: &str = "리베레토에서 버린 글. 노트에서 다시 보내면 초안으로 돌아옵니다";
+pub const LIB_DROPPED_EMPTY: &str = "버린 글이 없습니다.";
+pub const LIB_SENT_WAIT_NOTE: &str = "보냈지만 리베레토 글 목록에는 아직 없는 글";
+pub const LIB_NO_TITLE: &str = "제목 없음";
+pub const LIB_HELD: &str = "곁에 둔 새 글이 있음";
+pub const LIB_PICK: &str = "리베레토에서 고르기";
+pub const LIB_FINISH: &str = "리베레토에서 마무리";
+pub const LIB_FROM_NOTE: &str = "노트에서 보냄";
+pub const LIB_FROM_SITE: &str = "리베레토에서 씀";
+pub const LIB_POSTS_READING: &str = "리베레토에서 글 목록을 읽는 중입니다. 잠시 뒤 저절로 바뀝니다.";
+pub const LIB_POSTS_NONE: &str = "아직 리베레토에서 글 목록을 받지 못했습니다. 이 화면을 열 때와 한 시간마다 묻습니다.";
+pub const F_POSTS: &str = "글 목록";
+
+/// 리베레토 글의 상태 글(posts.read.v1 의 state).
+pub fn lib_post_state(state: &str) -> &'static str {
+    match state {
+        "draft" => "초안",
+        "going" => "올라가는 중",
+        "published" => "공개",
+        "editing" => "고치는 중",
+        "dropped" => "버림",
+        _ => "모름",
+    }
+}
+
+/// 공개 전에 채울 칸. 다섯 개까지 적고 나머지는 수만.
+pub fn lib_blanks(names: &[String]) -> String {
+    let shown: Vec<&str> = names.iter().map(String::as_str).take(5).collect();
+    match names.len().saturating_sub(shown.len()) {
+        0 => format!("{} 남음", shown.join(", ")),
+        more => format!("{} 외 {more}칸 남음", shown.join(", ")),
+    }
+}
+
+pub fn lib_opens(n: u64) -> String {
+    format!("{n}번 읽음")
+}
+
+pub fn lib_published(day: &str) -> String {
+    format!("{day} 공개")
+}
+
+pub fn lib_edited_at(when: &str) -> String {
+    format!("{when} 고침")
+}
+
+pub fn lib_dropped_at(when: &str) -> String {
+    format!("{when} 버림")
+}
+
+/// 나온 글의 읽음을 센 날(받는 쪽의 날짜, 둘 다 셈에 든다).
+pub fn lib_opens_days(from: &str, to: &str) -> String {
+    if from == to { format!("읽음은 {to} 하루") } else { format!("읽음은 {from}부터 {to}까지") }
+}
+
+/// 머리 칸의 글 목록: 글 수와 받은 때.
+pub fn lib_posts_count(n: usize, read_at: Option<&str>) -> String {
+    match read_at {
+        Some(at) => format!("{n}편 | {at}에 받음"),
+        None => "아직 받지 못함".to_owned(),
+    }
+}
+
+/// 글 목록을 못 읽은 까닭(짧게). 모르는 코드는 영문 소문자, 숫자, 밑줄만 남겨 함께 적는다.
+pub fn lib_posts_error(code: &str) -> String {
+    match code {
+        "connection_off" => "리베레토 쪽 연결이 꺼져 있습니다".to_owned(),
+        "bad_token" => "리베레토가 토큰을 받지 않았습니다".to_owned(),
+        "store_down" => "리베레토의 저장소가 잠깐 멈췄습니다".to_owned(),
+        "dns" | "unreachable" | "transport" | "crash" => "리베레토에 닿지 않았습니다".to_owned(),
+        "timeout" => "리베레토가 늦게 답했습니다".to_owned(),
+        "redirect" => "리베레토가 다른 주소로 보내려 해 따라가지 않았습니다".to_owned(),
+        "bad_json" | "bad_data" | "too_large" => "리베레토의 답이 약속한 모양과 다릅니다".to_owned(),
+        c if c.starts_with("status_5") => "리베레토가 잠시 답하지 못했습니다".to_owned(),
+        other => {
+            let code: String = other.chars().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_').take(64).collect();
+            if code.is_empty() {
+                "리베레토가 글 목록을 주지 않았습니다".to_owned()
+            } else {
+                format!("리베레토가 글 목록을 주지 않았습니다 ({code})")
+            }
+        }
+    }
+}
+
+/// 글 목록을 못 읽었을 때 리베레토 화면의 알림. 앞서 받은 목록이 있으면 그 받은 때.
+pub fn lib_posts_failed(code: &str, read_at: Option<&str>) -> String {
+    let why = lib_posts_error(code);
+    match read_at {
+        Some(at) => format!("{why}. 아래는 마지막으로 받은 목록입니다(받은 때 {at}). 이 화면을 열 때와 한 시간마다 다시 묻습니다."),
+        None => format!("{why}. 아직 글 목록을 받지 못했습니다. 이 화면을 열 때와 한 시간마다 다시 묻습니다."),
+    }
+}
+
+/// 노트 화면의 리베레토 칸 한 줄(목록에 그 글이 있을 때).
+pub fn lib_post_line(state: &str, extra: &[String]) -> String {
+    let mut line = format!("리베레토 {}", lib_post_state(state));
+    for x in extra {
+        line.push_str(" | ");
+        line.push_str(x);
+    }
+    line.push_str(" | ");
+    line.push_str(LIB_ORIGIN);
+    line
 }
 
 #[cfg(test)]
