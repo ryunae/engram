@@ -200,7 +200,7 @@ form.act { display: contents; }
 }
 .say .hint { color: var(--sub); }
 .say .hint.warn { color: var(--warn); }
-.cap.ro { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--dock-h); color: var(--sub); font-size: var(--fs-sub); }
+.cap.ro { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--cap-h); color: var(--sub); font-size: var(--fs-sub); }
 .cap.ro p { margin: 0; }
 .cap.ro b { color: var(--ink); }
 .cap.ro .code { font-family: var(--mono); }
@@ -238,6 +238,23 @@ main .seat { padding-top: var(--sp-4); }
 .offline .hint, .offline .held { display: block; color: var(--sub); }
 .offline .held { color: var(--warn); font-weight: var(--w-mid); }
 .offline:not([data-held]) .held, .offline[data-kind=net] .api, .offline[data-kind=api] .net { display: none; }
+
+/* 장애 띠(「시스템 확인 필요」). 아래 붙은 칸에서 입력 칸 바로 위, 알림 줄과 같은 폭이다. 옛 화면 띠와 같은 줄이다.
+   지금 화면은 열 때 지금 줄로 내려가서 위에 두면 안 보인다. 그래서 늘 보이는 아래 칸에 둔다.
+   한 줄 높이로 고정하고(넘치면 줄임표, 모든 줄은 마우스 올림과 화면 읽기 글에), 띠가 있는 쪽은 아래 칸 높이(--dock-h)를 그만큼 늘린다.
+   경고는 색, 아이콘, 글자 셋으로 알린다 */
+body.banded { --dock-h: calc(var(--cap-h) + var(--band-h)); }
+.bandw { margin: 0 max(var(--sp-4), calc((100% - var(--page-w)) / 2 + var(--sp-4))) var(--sp-2); }
+.band {
+  display: flex; align-items: center; gap: var(--sp-2); height: var(--touch); padding: 0 var(--sp-3);
+  background: var(--bg); color: var(--ink); border: 1px solid var(--warn); border-radius: var(--r-m); text-decoration: none;
+}
+.band > .ic { color: var(--warn); }
+.band > .ic:last-child { color: var(--sub); }
+.band .bt { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-sub); }
+.band .bt b { font-size: var(--fs-btn); margin-right: var(--sp-2); }
+a.band:hover { background: var(--sur); }
+a.band:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 
 /* 항목 하나(/items/{id}). 제목, 둘째 줄, 틀 칸, 그린 본문, 동작 */
 .item { max-width: var(--page-w); padding: var(--sp-3) var(--sp-4) var(--sp-4); }

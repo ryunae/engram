@@ -21,6 +21,7 @@ ledger = []
 
 [dependencies]
 base64 = "0.22"
+engram-band = { path = "../engram-band" }
 engram-base = { path = "../engram-base" }
 engram-cli = { path = "../engram-cli", default-features = false }
 engram-compile = { path = "../engram-compile" }

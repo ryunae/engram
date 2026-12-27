@@ -1719,6 +1719,12 @@ fn project_refusal(ch: &serde_json::Map<String, Value>) -> Option<Reply> {
     }
 }
 
+/// 어느 쪽이든 HTML 한 쪽 전체를 열 때 화면 내용과 따로 묻는 길: 메뉴의 바깥 모듈 칸(`/rondo`, `/libretto`)과
+/// 장애 띠 재료(`/band` 와 띠가 보는 API 답, 정한 시간 동안 한 번만). 화면이 읽는 길을 셀 때 뺀다.
+pub fn beside_page(path: &str) -> bool {
+    matches!(path, "/rondo" | "/libretto" | "/band" | "/timings?days=8" | "/brief/reads" | "/drift?days=8")
+}
+
 pub fn fake_api(status: u16) -> (Fake, Seen) {
     let (fake, seen, _) = fake_api_calls(status);
     (fake, seen)

@@ -22,6 +22,11 @@ const JOURNAL_TAG: &str = "작업일지";
 const SUBKINDS: [&str; 7] = ["project", "area", "client", "repo", "person", "place", "drawer"];
 const STATUSES: [&str; 4] = ["todo", "blocked", "done", "cancelled"];
 const COUNT_SECONDS: u64 = 60;
+/// `GET /band`. 스위치를 연 시각은 `kb.meta.updated_at` 이다(옛 화면 `engram_band::PURGE_SQL` 과 같은 식).
+const BAND_SQL: &str = "select jsonb_build_object(\
+ 'tokens', (select coalesce(jsonb_agg(jsonb_build_object('actor', t->'actor', 'expires_at', t->'expires_at', 'revoked_at', t->'revoked_at')), '[]'::jsonb) \
+ from jsonb_array_elements(auth.token_list()) t), \
+ 'purge_open_secs', (select case when purge_open then extract(epoch from now() - updated_at)::bigint end from kb.meta))";
 /// `/health` 가 모델 서버의 답을 기다리는 한도. 모델 서버가 답 없이 물고 있어도 `/health` 는 이 안에 온다.
 const MODELS_LIVE: Duration = Duration::from_secs(1);
 pub(crate) const ACTOR_RULE: &str = "actor 는 영문, 숫자, ._- 64자까지이거나 설정 engram_actors 에 있는 이름표";
@@ -1297,6 +1302,12 @@ impl App {
     /// 찾기 걸린 시간을 하루씩(p50·p95). `days` 기본 7, 1~30.
     pub async fn find_times(&self, q: &Q) -> R {
         self.sj(&format!("select ops.find_days({})", need_limit(q, 7, 30, "days")?)).await
+    }
+
+    /// 장애 띠 재료(주인만). 새 화면은 DB 에 붙지 않아 옛 화면이 psql 로 읽던 두 값을 이것으로 읽고 같은 줄을 만든다(`engram-band`).
+    /// `tokens` 는 `auth.token_list()` 에서 띠가 보는 칸(이름표, 만료, 끊은 때)만, `purge_open_secs` 는 완전 삭제 스위치를 연 지 몇 초(닫혔으면 null).
+    pub async fn band(&self, _q: &Q) -> R {
+        self.sj(BAND_SQL).await
     }
 
     /// 봇마다 시작 안내를 마지막으로 읽은 때와 기억 띠 재료(`ops.brief_seen`). 기억 화면과 띠가 읽는다.

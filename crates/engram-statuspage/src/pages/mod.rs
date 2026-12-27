@@ -245,25 +245,20 @@ pub fn short_time(iso: &Value) -> R<String> {
     })
 }
 
-/// 늘 켜 두는 줄. 다른 줄을 가리지 않게 맨 뒤로 보낸다(D-7700).
-const STEADY: &[&str] = &["완전 삭제 스위치 열림"];
-
 /// 장애 띠. 대시보드에만 있던 장애 알약(열린 장애만)을 대신한다. 문제가 없으면 빈 글이다. 첫 문제를 적고 나머지는 수로 줄인다. 누르면 시스템 화면으로 간다.
-/// 줄이 둘 이상이면 모든 줄을 마우스 올림(`title`)과 화면 읽기 글(`aria-label`)에 싣는다.
+/// 줄이 둘 이상이면 모든 줄을 마우스 올림(`title`)과 화면 읽기 글(`aria-label`)에 싣는다. 차례와 가는 자리는 새 화면과 같다(`engram-band`).
 pub fn alarm_strip(alarms: &[String]) -> String {
-    let mut lines: Vec<&String> = alarms.iter().collect();
-    lines.sort_by_key(|a| STEADY.iter().any(|s| a.starts_with(s)));
+    let lines = engram_band::order(alarms);
     let Some(first) = lines.first() else { return String::new() };
-    // 보이는 줄이 낡은 지식 노트면 그 목록으로 바로 간다(D-7960)
-    let href = if first.starts_with(crate::drift::STALE_LINE) { "/status#stale" } else { "/status" };
+    let href = format!("/status{}", engram_band::anchor(first));
+    let title = engram_band::TITLE;
     if lines.len() == 1 {
-        return format!(r#"<a class="alarm" href="{href}" role="status"><b>시스템 확인 필요</b><span>{}</span></a>"#, e(first));
+        return format!(r#"<a class="alarm" href="{href}" role="status"><b>{title}</b><span>{}</span></a>"#, e(first));
     }
-    let all: Vec<&str> = lines.iter().map(|s| s.as_str()).collect();
     format!(
-        r#"<a class="alarm" href="{href}" role="status" title="{}" aria-label="시스템 확인 필요: {}"><b>시스템 확인 필요</b><span>{} 외 {}건</span></a>"#,
-        e(&all.join("\n")),
-        e(&all.join(", ")),
+        r#"<a class="alarm" href="{href}" role="status" title="{}" aria-label="{title}: {}"><b>{title}</b><span>{} 외 {}건</span></a>"#,
+        e(&lines.join("\n")),
+        e(&lines.join(", ")),
         e(first),
         lines.len() - 1
     )

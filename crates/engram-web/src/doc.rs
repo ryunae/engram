@@ -1063,6 +1063,8 @@ pub struct Doc {
     pub stars: Option<StarsPage>,
     /// 메뉴의 바깥 모듈 칸(HTML 에만 그린다). `None` 이면 아직 읽지 않은 것이고 화면을 그리기 전에 읽는다.
     pub mods: Option<Vec<ModTab>>,
+    /// 장애 띠 줄(`band`, HTML 에만 그린다). 차례는 띠에 보일 차례다. 비면 띠가 없다.
+    pub band: Vec<String>,
 }
 
 impl Doc {
@@ -1083,6 +1085,7 @@ impl Doc {
             cards: false,
             stars: None,
             mods: None,
+            band: Vec::new(),
         }
     }
 
@@ -1116,6 +1119,7 @@ impl Doc {
             cards: false,
             stars: None,
             mods: None,
+            band: Vec::new(),
         }
     }
 

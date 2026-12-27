@@ -105,12 +105,13 @@ fn fail_go(web: &Web, d: &mut Doc, path: &str, query: Option<&str>, get: bool) {
     }
 }
 
-/// 화면 읽기의 답. 거절 페이지면 갈 곳과 다시 열기를 더한다. HTML 한 쪽 전체면 메뉴의 바깥 모듈 칸을 읽는다
-/// (htmx 다시 읽기는 본문만 바꾸니 묻지 않는다).
+/// 화면 읽기의 답. 거절 페이지면 갈 곳과 다시 열기를 더한다. HTML 한 쪽 전체면 메뉴의 바깥 모듈 칸과 장애 띠를 읽는다
+/// (htmx 다시 읽기는 본문만 바꾸니 묻지 않는다). 장애 띠는 거절 페이지에도 그린다(API 가 꺼졌을 때 무엇이 멈췄는지 보인다).
 async fn show(web: &Web, who: &Caller, headers: &HeaderMap, mut d: Doc, uri: &Uri, fmt: Format) -> Response {
     fail_go(web, &mut d, uri.path(), uri.query(), true);
     if fmt == Format::Html && !partial(headers) {
         fill_menu(web, who, &mut d).await;
+        d.band = crate::band::lines(web, who).await;
     }
     render(web, &d, fmt)
 }

@@ -186,3 +186,88 @@ fn old_screen_paths_still_point_back_when_missing() {
         assert_ne!(get(s.local, p, &[]).status, 404, "{p} 는 새 화면 주소");
     }
 }
+
+/// 띠 재료만 답하는 가짜 API. `/band` 는 주인 토큰에만 답한다(API 와 같이). 받은 주소와 토큰을 적는다.
+fn band_api(band: Value, drift: Value) -> (Fake, Seen) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let fake = Fake::start(move |r| {
+        let auth = r.header("Authorization").map(str::to_owned);
+        log.lock().unwrap().push((r.path.clone(), auth.clone()));
+        Some(match r.path.as_str() {
+            "/band" if auth.as_deref() == Some(&format!("Bearer {OWNER_TOKEN}")[..]) => Reply::json(200, &band),
+            "/band" => Reply::json(403, &json!({"error": "token_scope"})),
+            "/drift?days=8" => Reply::json(200, &drift),
+            _ => Reply::json(404, &json!({"error": "no_route"})),
+        })
+    });
+    (fake, seen)
+}
+
+/// 지금부터 `hours` 시간 뒤(UTC, `+00:00`).
+fn after(hours: i64) -> String {
+    let t = jiff::Timestamp::now().checked_add(jiff::SignedDuration::from_hours(hours)).unwrap();
+    t.strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string()
+}
+
+/// `data-role="band"` 인 요소의 여는 꼬리표.
+fn band_tag(html: &str) -> Option<&str> {
+    let at = html.find("data-role=\"band\"")?;
+    let start = html[..at].rfind('<')?;
+    Some(&html[start..start + html[start..].find('>')?])
+}
+
+#[test]
+fn band_shows_what_the_old_screen_shows_in_the_same_order() {
+    let tokens = json!([
+        {"actor": "helper", "expires_at": after(80), "revoked_at": null},
+        {"actor": "user", "expires_at": after(24 * 300), "revoked_at": null}
+    ]);
+    let (api, seen) = band_api(json!({"tokens": tokens, "purge_open_secs": 7_300}), json!({"old_knowledge": 4, "rows": []}));
+    let s = site(&api.url(), "");
+    let sd = s.state_dir();
+    std::fs::write(sd.join("ALERT"), "").unwrap();
+    std::fs::write(sd.join("incidents.tsv"), "2026-12-27T10:00:00+09:00\tbackup\tfail\t백업 실패\n").unwrap();
+
+    let page = get(s.served, "/old", &served_headers());
+    let html = page.text();
+    let tag = band_tag(&html).unwrap_or_else(|| panic!("{html}"));
+    // 옛 화면 띠와 같은 줄, 같은 차례(늘 켜 두는 완전 삭제 스위치 줄은 맨 뒤). 띠 글은 첫 줄과 나머지 수다
+    let lines = ["감시 ALERT", "백업 장애", "토큰 만료 임박 1개", "30일 넘게 안 고친 지식 노트 4개", "완전 삭제 스위치 열림 2시간째"];
+    assert!(tag.starts_with("<a class=\"band\" href=\"https://old.example:8769/status\""), "{tag}");
+    assert!(tag.contains(&format!("data-count=\"{}\"", lines.len())), "{tag}");
+    assert!(tag.contains(&format!("title=\"{}\"", lines.join("\n"))), "{tag}");
+    assert!(tag.contains(&format!("aria-label=\"시스템 확인 필요: {}\"", lines.join(", "))), "{tag}");
+    assert!(html.contains("<b>시스템 확인 필요</b><span>감시 ALERT 외 4건</span>"), "{html}");
+    assert!(html.contains("class=\"bandw\" role=\"status\""));
+    // 띠 재료는 주인 토큰으로 읽는다
+    let owner = format!("Bearer {OWNER_TOKEN}");
+    let got = seen.lock().unwrap().clone();
+    assert!(got.iter().any(|(p, t)| p == "/band" && t.as_deref() == Some(owner.as_str())), "{got:?}");
+    assert!(got.iter().all(|(_, t)| t.as_deref() == Some(owner.as_str())), "{got:?}");
+
+    // 봇과 .md·.json 에는 띠가 없다
+    let bot = format!("Bearer {BOT_TOKEN}");
+    assert!(band_tag(&get(s.local, "/old", &[("Authorization", &bot)]).text()).is_none());
+    assert!(!get(s.local, "/old.md", &[]).text().contains("시스템 확인 필요"));
+    assert!(!get(s.local, "/old.json", &[]).text().contains("시스템 확인 필요"));
+}
+
+#[test]
+fn band_goes_to_the_stale_list_and_stays_plain_without_the_old_screen() {
+    let (api, _) = band_api(json!({"tokens": [], "purge_open_secs": null}), json!({"old_knowledge": 2, "rows": []}));
+    let s = site(&api.url(), "");
+    let tag = band_tag(&get(s.local, "/old", &[]).text()).unwrap().to_owned();
+    assert!(tag.contains("href=\"https://old.example:8769/status#stale\""), "보이는 줄이 낡은 지식 노트면 그 목록으로: {tag}");
+    assert!(tag.contains("data-count=\"1\"") && !tag.contains("title="), "한 줄이면 마우스 올림 글이 없다: {tag}");
+
+    // 옛 화면 주소가 없으면 누를 데 없는 글이다
+    let s = site_with(&api.url(), "", "phone", None);
+    let tag = band_tag(&get(s.local, "/find", &[]).text()).unwrap().to_owned();
+    assert!(tag.starts_with("<div class=\"band\"") && !tag.contains("href"), "{tag}");
+
+    // 문제가 없으면 띠가 없다
+    let (api, _) = band_api(json!({"tokens": [], "purge_open_secs": null}), json!({"rows": []}));
+    let s = site(&api.url(), "");
+    assert!(band_tag(&get(s.local, "/old", &[]).text()).is_none());
+}

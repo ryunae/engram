@@ -257,6 +257,32 @@ pub fn notice(n: &Notice) -> Html {
     }
 }
 
+/// 장애 띠(「시스템 확인 필요」, 공용 부품). 옛 화면 띠와 같은 줄을 같은 차례로 보인다(`band`). 첫 줄을 적고 나머지는 수로 줄인다.
+/// 줄이 둘 이상이면 모든 줄을 마우스 올림(`title`)과 화면 읽기 글(`aria-label`)에 싣는다. `href` 가 있으면 누르면 옛 화면의 시스템 화면으로 간다.
+pub fn band(lines: &[String], href: Option<&str>) -> Html {
+    let Some(first) = lines.first() else { return html! {} };
+    let more = lines.len() - 1;
+    let all = (more > 0).then(|| lines.join("\n"));
+    let label = (more > 0).then(|| format!("{}: {}", engram_band::TITLE, lines.join(", ")));
+    let inner = html! {
+        (icon(Icon::Warn, Size::Row))
+        span.bt {
+            b { (engram_band::TITLE) }
+            span { (first) @if more > 0 { " " (words::BAND_MORE_A) (more) (words::BAND_MORE_B) } }
+        }
+        @if href.is_some() { (icon(Icon::Open, Size::Row)) }
+    };
+    html! {
+        div.bandw role="status" {
+            @if let Some(h) = href {
+                a.band href=(h) data-role=(role::BAND) data-count=(lines.len()) title=[all] aria-label=[label] { (inner) }
+            } @else {
+                div.band data-role=(role::BAND) data-count=(lines.len()) title=[all] aria-label=[label] { (inner) }
+            }
+        }
+    }
+}
+
 /// 잠금·오류·오프라인(화면 31). 큰 표지, 제목, 까닭, 코드, 갈 곳. 첫째 갈 곳이 주 단추다.
 pub fn fail(f: &FailView) -> Html {
     let (mark, alert) = match f.kind {
@@ -1389,11 +1415,12 @@ fn docked(d: &Doc, b: &Block) -> bool {
 
 /// 쪽 모양: wide(항목 여백 칸), tri(넓은 화면 세 칸), cards(카드 여러 줄). 넓은 화면에서만 뜻이 있다
 fn body_class(d: &Doc) -> Option<String> {
-    let on: Vec<&str> = [(d.wide, "wide"), (d.tri.is_some(), "tri"), (d.cards, "cards"), (d.stars.is_some(), "stars")]
-        .into_iter()
-        .filter(|(on, _)| *on)
-        .map(|(_, c)| c)
-        .collect();
+    let on: Vec<&str> =
+        [(d.wide, "wide"), (d.tri.is_some(), "tri"), (d.cards, "cards"), (d.stars.is_some(), "stars"), (!d.band.is_empty(), "banded")]
+            .into_iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, c)| c)
+            .collect();
     (!on.is_empty()).then(|| on.join(" "))
 }
 
@@ -1522,6 +1549,10 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                     @for b in d.blocks.iter().filter(|b| docked(d, b)) { (block(b, &d.you)) }
                     @if d.path.is_some() { (offline()) }
                     @if let Some(t) = &d.toast { (toast(t, &d.you)) }
+                    // 장애 띠는 늘 보이는 아래 칸에, 다시 읽기(htmx)가 바꾸는 본문 밖에 둔다. 띠 줄은 쪽을 새로 열 때 읽는다
+                    @if let Some(first) = d.band.first() {
+                        (band(&d.band, crate::band::href(web.cfg.old_url.as_deref(), first).as_deref()))
+                    }
                     (capture_bar(d, web.seats.on()))
                 }
             }

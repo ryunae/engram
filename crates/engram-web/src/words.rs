@@ -15,6 +15,9 @@ pub const TAB_STARS: &str = "별자리";
 pub const TAB_BOTS: &str = "봇";
 pub const SOON: &str = "준비 중";
 pub const OLD_SCREEN: &str = "옛 화면";
+/// 장애 띠의 「외 N건」 앞뒤. 머리 글(「시스템 확인 필요」)과 줄은 옛 화면과 같은 크레이트(`engram-band`)가 정한다.
+pub const BAND_MORE_A: &str = "외 ";
+pub const BAND_MORE_B: &str = "건";
 /// 옛 화면에서 여는 것(`/old`).
 pub const OLD_TITLE: &str = "아직 옛 화면에 있는 것";
 pub const OLD_NOTE: &str = "새 화면으로 옮기면 목록에서 빠집니다";

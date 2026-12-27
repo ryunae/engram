@@ -89,6 +89,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/timings", READ),
     ("GET", "/brief/reads", READ),
     ("GET", "/shares", OWNER_READ),
+    ("GET", "/band", OWNER_READ),
     ("GET", "/shares/rows", OWNER_READ),
     // 코어 쓰기
     ("POST", "/capture", WRITE),

@@ -250,7 +250,8 @@ pub fn write_scope(path: &str) -> &'static str {
 }
 
 /// 코어 경로 가운데 소유자만 쓰는 것. 노트 공유 링크(만들기·다시 내보내기·끊기·목록)는 바깥에 글을 내보내니 봇이 못 한다.
-const OWNER_ONLY: [&str; 2] = ["/share", "/shares"];
+/// 장애 띠 재료(`/band`)는 봇 이름표마다 토큰 만료일을 내니 소유자만 읽는다(새 화면이 주인 토큰으로 읽는다).
+const OWNER_ONLY: [&str; 3] = ["/share", "/shares", "/band"];
 
 fn owner_only(path: &str) -> bool {
     OWNER_ONLY.iter().any(|h| under(path, h))
@@ -512,11 +513,11 @@ mod tests {
 
     #[test]
     fn share_paths_are_owner_only() {
-        for p in ["/share", "/share/refresh", "/share/auto", "/share/revoke", "/shares"] {
+        for p in ["/share", "/share/refresh", "/share/auto", "/share/revoke", "/shares", "/band"] {
             assert_eq!((write_scope(p), read_scope(p)), ("owner", "owner"), "{p}");
         }
         assert!(needs_token(write_scope("/share")));
-        for p in ["/sharex", "/s", "/item", "/image"] {
+        for p in ["/sharex", "/s", "/item", "/image", "/bands"] {
             assert_eq!((write_scope(p), read_scope(p)), ("write", "read"), "{p}");
         }
     }

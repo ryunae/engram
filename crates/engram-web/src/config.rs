@@ -74,6 +74,8 @@ pub struct Config {
     pub modules: Vec<ModuleLine>,
     /// `[paths] state_dir`(옛 화면과 같은 폴더). 새 화면을 연 기록(`opens::FILE`)을 여기 적는다. 없으면 적지 않는다.
     pub state_dir: Option<std::path::PathBuf>,
+    /// `[db] name`. 장애 띠가 백업 기록(`last-dump-<이름>.json`)을 찾는 이름이다. DB 에 붙는 데는 쓰지 않는다.
+    pub db_name: Option<String>,
 }
 
 fn text<'a>(t: &'a Table, key: &str) -> Result<Option<&'a str>, String> {
@@ -215,6 +217,11 @@ impl Config {
             Some(Value::Table(p)) => text(p, "state_dir")?.filter(|s| !s.is_empty()).map(engram_core::expand),
             Some(_) => return Err("[paths] 는 표여야 함".into()),
         };
+        let db_name = match raw.get("db") {
+            None => None,
+            Some(Value::Table(d)) => text(d, "name")?.filter(|s| !s.is_empty()).map(str::to_owned),
+            Some(_) => return Err("[db] 는 표여야 함".into()),
+        };
         let (on, _) = engram_core::module::Modules::from_config(raw);
         let modules = engram_core::module::ALL
             .iter()
@@ -241,6 +248,7 @@ impl Config {
             seat_key,
             modules,
             state_dir,
+            db_name,
         })
     }
 
@@ -280,8 +288,9 @@ mod tests {
         assert!(c.allowed.is_empty() && c.bots.is_empty() && c.human_devices.is_empty());
         assert_eq!(c.tailscale_bin, "tailscale");
         assert_eq!(c.state_dir, None);
-        let c = cfg("[paths]\nstate_dir = \"/srv/state\"").unwrap();
+        let c = cfg("[paths]\nstate_dir = \"/srv/state\"\n[db]\nname = \"kb\"").unwrap();
         assert_eq!(c.state_dir.as_deref(), Some(std::path::Path::new("/srv/state")));
+        assert_eq!(c.db_name.as_deref(), Some("kb"));
     }
 
     #[test]

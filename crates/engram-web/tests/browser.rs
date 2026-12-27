@@ -759,6 +759,78 @@ fn old_list_fits_every_width() {
     }
 }
 
+/// 장애 띠. 감시가 멈추고 장애 둘(하나는 긴 이름)이 열린 state 폴더로, 네 폭에서 세 칸(지금), 카드(봇), 별자리, 옛 화면 목록을 연다.
+/// 띠는 아래 붙은 칸의 입력 칸 바로 위(화면 안)에 있고 왼쪽 끝이 입력 칸과 맞고, 누르는 칸이 44 넘고, 넘치지 않는다.
+#[test]
+fn band_fits_every_width_and_every_layout() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let sd = s.state_dir();
+    std::fs::write(sd.join("ALERT"), "").unwrap();
+    std::fs::write(
+        sd.join("incidents.tsv"),
+        "2026-12-27T10:00:00+09:00\tbackup\tfail\t백업 실패\n2026-12-27T11:00:00+09:00\tnotion-sync-two-way-check\tfail\t아주 긴 출처\n",
+    )
+    .unwrap();
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in VIEWS {
+        let mut view = View::new(w, h);
+        if kind == "phone" {
+            view = view.phone();
+        } else if kind == "pad" {
+            view.touch = true;
+        }
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        for path in ["/now", "/bots", "/about", "/old"] {
+            p.goto(&format!("http://127.0.0.1:{open}{path}"));
+            p.wait_for("document.readyState === 'complete'");
+            let what = format!("band {path} {w}");
+            let mut a = Asserts::default();
+            a.eq(p.count(".dock > .bandw [data-role=band][href='https://old.example:8769/status']"), 1, format!("{what} 아래 칸의 띠"));
+            // 입력 칸이 없는 쪽(옛 화면 목록)은 띠가 아래 칸의 맨 아래다
+            let cap = path != "/old";
+            a.eq(p.count(".dock > .bandw + .cap"), usize::from(cap), format!("{what} 띠 바로 아래가 입력 칸"));
+            a.eq(p.count("body.banded"), 1, format!("{what} 띠만큼 아래 칸이 높다"));
+            let place = p.eval(
+                "(() => { const b = document.querySelector('[data-role=band]').getBoundingClientRect(); \
+                 const c = document.querySelector('.dock .cap'); const below = c ? c.getBoundingClientRect().top + 1 : innerHeight; \
+                 return b.top >= 0 && b.bottom <= below && b.height >= 44; })()",
+            );
+            a.eq(place, json!(true), format!("{what} 띠가 화면 안, 입력 칸 위"));
+            a.eq(
+                p.eval("document.querySelector('[data-role=band] .bt').textContent"),
+                json!("시스템 확인 필요감시 ALERT 외 2건"),
+                format!("{what} 띠 글"),
+            );
+            if cap {
+                let gap = p
+                    .eval("Math.abs(document.querySelector('[data-role=band]').getBoundingClientRect().left - document.querySelector('.dock .cap .bar').getBoundingClientRect().left)")
+                    .as_f64()
+                    .unwrap();
+                a.ok(gap <= 1.0, format!("{what} 띠 왼쪽 끝이 입력 칸과 {gap}px 어긋남"));
+            }
+            let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+            a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+            let bars = p.eval(BARS_FIT);
+            a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+            let small = p.eval(SMALL_TARGETS);
+            a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+            let errors = p.errors(&[]);
+            a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+            if let Some(d) = &shots {
+                shoot(&mut p, d, &format!("band{}-{w}", path.replace('/', "-")), w, h, false);
+            }
+            a.check(&mut c, &what);
+        }
+    }
+}
+
 /// 리베레토로 보내기. 론도와 리베레토를 함께 켜고(폰 아래 막대에 모듈 칸 둘), 네 폭에서 노트 화면의 칸, 보내기 전 확인,
 /// 손볼 글(멈춘 보내기와 그 줄 화면), 보낸 글을 연다. 실제 리베레토가 아니라 가짜 API 의 답이다.
 #[test]
