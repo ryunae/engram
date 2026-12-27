@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use engram_base::media::{self, IMAGE_MIMES, disposition, unhex};
 use engram_core::json::{self, LONE, Value};
 use engram_core::py;
 use engram_core::url::{parse_qs, refuse_reason, urlparse};
@@ -38,31 +39,10 @@ const ACCEPT_WAIT: Duration = Duration::from_secs(1);
 const READ_MAX: u64 = 1 << 18;
 /// 붙여 넣는 이미지 한 장의 바이트 수와 종류. API(`writes::image_add`)와 마이그레이션 052 와 같다.
 const IMAGE_BYTES: usize = 2 * 1024 * 1024;
-const IMAGE_MIMES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 /// 이미지 올리기의 본문 최대. 바이트를 16진 글자로 받아 두 배이고, 나머지는 JSON 껍데기다. 고치기 문을 모두 지난 요청만 이만큼 읽는다.
 const IMAGE_READ_MAX: u64 = 2 * IMAGE_BYTES as u64 + 1024;
 /// 붙이는 일반 파일 한 개의 바이트 수. API(`writes::file_add`)와 마이그레이션 080 과 같다. 화면에는 바이트 그대로 올린다.
 const FILE_BYTES: u64 = 10 * 1024 * 1024;
-/// 내려받을 때 브라우저에 그 종류로 알리는 것. 나머지는 `application/octet-stream` 이다.
-/// 모두 내려받기(attachment)로만 주지만, 페이지·스크립트가 될 수 있는 종류(html·svg·xml·js)는 이름표도 붙이지 않는다.
-const FILE_SHOWN: [&str; 16] = [
-    "application/pdf",
-    "application/zip",
-    "application/msword",
-    "application/vnd.ms-excel",
-    "application/vnd.ms-powerpoint",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "application/x-hwp",
-    "application/haansofthwpx",
-    "text/plain",
-    "text/csv",
-    "image/png",
-    "image/jpeg",
-    "audio/mpeg",
-    "video/mp4",
-];
 const LINE_MAX: usize = 65537;
 const HEAD_MAX: usize = 1 << 19; // hyper 가 받는 머리(약 400KB)보다 크다
 const LINE_WAIT: Duration = Duration::from_millis(5);
@@ -1054,12 +1034,12 @@ impl Asked {
             return Ok(self.out(502, &b"api"[..], "text/plain", Vec::new(), NO_STORE));
         };
         let head =
-            vec![("Content-Security-Policy", "default-src 'none'".to_owned()), ("Cross-Origin-Resource-Policy", "same-origin".to_owned())];
+            vec![("Content-Security-Policy", media::IMAGE_CSP.to_owned()), ("Cross-Origin-Resource-Policy", "same-origin".to_owned())];
         Ok(self.out(200, bytes, &mime, head, IMMUTABLE))
     }
 
     /// 본문의 `[이름](/file/번호)` 가 가리키는 파일. 늘 내려받기(attachment)로 주고, 페이지로 열리지 않게 한다:
-    /// 종류는 `FILE_SHOWN` 에 있는 것만 알리고(나머지는 octet-stream), 스크립트·하위 요청을 모두 막는 CSP 에 sandbox 를 건다.
+    /// 종류는 `media::FILE_SHOWN` 에 있는 것만 알리고(나머지는 octet-stream), 스크립트·하위 요청을 모두 막는 CSP 에 sandbox 를 건다.
     /// 번호의 바이트와 이름은 바뀌지 않아 브라우저가 오래 들고 있어도 된다.
     fn download(&mut self, path: &str) -> R<Reply> {
         let id = &path["/file/".len()..];
@@ -1085,10 +1065,10 @@ impl Asked {
         let Some(bytes) = unhex(s_of(at(&found, "hex")?)?) else {
             return Ok(self.out(502, &b"api"[..], "text/plain", Vec::new(), NO_STORE));
         };
-        let shown = if FILE_SHOWN.contains(&mime.as_str()) { mime.as_str() } else { "application/octet-stream" };
+        let shown = media::file_type(&mime);
         let head = vec![
             ("Content-Disposition", disposition(&name)),
-            ("Content-Security-Policy", "default-src 'none'; sandbox".to_owned()),
+            ("Content-Security-Policy", media::FILE_CSP.to_owned()),
             ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
         ];
         Ok(self.out(200, bytes, shown, head, IMMUTABLE))
@@ -1158,35 +1138,6 @@ impl Asked {
         say!("{} restore-check {r}", date::now_kst().iso());
         Ok(self.out(303, Bytes::new(), "text/plain", vec![("Location", format!("/status?{r}"))], NO_STORE))
     }
-}
-
-/// `attachment; filename="…"; filename*=UTF-8''…`. 앞쪽은 ASCII 만 남긴 대체 이름이고(따옴표·역빗금·제어 글자는 `_`),
-/// 뒤쪽이 진짜 이름(RFC 6266·5987)이다. 머리글에 줄바꿈이 들어갈 수 없게 둘 다 글자를 고른다.
-fn disposition(name: &str) -> String {
-    let plain: String = name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' { c } else { '_' }).collect();
-    let mut enc = String::new();
-    for b in name.bytes() {
-        if b.is_ascii_alphanumeric() || b"!#$&+-.^_`|~".contains(&b) {
-            enc.push(char::from(b));
-        } else {
-            enc.push_str(&format!("%{b:02X}"));
-        }
-    }
-    format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{enc}")
-}
-
-/// 소문자 16진 글자 → 바이트. 다른 글자가 있거나 홀수 길이면 `None`.
-fn unhex(hex: &str) -> Option<Vec<u8>> {
-    let digit = |b: u8| match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        _ => None,
-    };
-    let b = hex.as_bytes();
-    if b.len() % 2 == 1 {
-        return None;
-    }
-    b.chunks(2).map(|p| Some(digit(p[0])? << 4 | digit(p[1])?)).collect()
 }
 
 /// 미리보기가 받는 글자 수. 본문 칸의 `maxlength` 와 같다.

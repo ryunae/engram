@@ -970,6 +970,7 @@ dependencies = [
  "engram-ics",
  "engram-mdhtml",
  "engram-testkit",
+ "indexmap",
  "jiff",
  "maud",
  "serde_json",
