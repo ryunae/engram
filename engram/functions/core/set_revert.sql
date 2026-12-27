@@ -32,7 +32,7 @@ begin
   if not p_owner and s.actor <> p_actor then raise exception 'kb_reject:not_owner'; end if;
   if s.reverted_at is not null then raise exception 'kb_reject:set_reverted'; end if;
   if s.last_at < now() - v_keep_days then raise exception 'kb_reject:set_too_old'; end if;
-  -- 121 앞의 DB 에 함수 파일만 깔아도 되게 표가 있을 때만 본다(plpgsql 은 그 문장을 돌릴 때 표를 찾는다)
+  -- 122 앞의 DB 에 함수 파일만 깔아도 되게 표가 있을 때만 본다(plpgsql 은 그 문장을 돌릴 때 표를 찾는다)
   if to_regclass('core.star_merges') is not null then
     if exists (select 1 from core.star_merges m join core.star_merges l on l.from_id = m.to_id and l.set_id > m.set_id
                  join core.change_sets c on c.id = l.set_id and c.reverted_at is null
