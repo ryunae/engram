@@ -332,6 +332,14 @@ fn star_reply(st: &Store, path: &str) -> Reply {
                        note(802, "아침 식단", "2026-12-27T08:00:00+09:00", Some("식단 기록"), Some(("helper", Some(32))))])
             },
             "next": "1766790000000000_802"}),
+        // 「요리 연습」에 합쳐 보관한 별
+        "옛 요리" => json!({
+            "today": "2026-12-28", "split_at": 100,
+            "star": {"id": 719, "name": "옛 요리", "status": "보관", "stage": "보관", "live": false},
+            "merged": {"id": STAR_BIG, "name": "요리 연습", "parent": null}, "parent": null, "children": [],
+            "split": {"top": true, "own": 0, "at": 100, "skip": null, "due": false},
+            "counts": {"notes": 0, "notes_own": 0, "tasks": 0, "events": 0, "logs": 0, "today": 0},
+            "tasks": [], "events": [], "logs": [], "sets": [], "notes": [], "next": null}),
         "식단 기록" => json!({
             "today": "2026-12-28", "split_at": 100, "star": star(STAR_SUB, "식단 기록"),
             "parent": {"id": STAR_BIG, "name": "요리 연습", "live": true}, "children": [],
@@ -479,10 +487,82 @@ impl Store {
         let parent = if [STAR_SUB, 712].contains(&id) { json!({"id": STAR_BIG, "name": "요리 연습"}) } else { Value::Null };
         Ok(json!({"set": set, "star": {"id": id, "name": n, "old": old, "parent": parent}}))
     }
+
+    /// 별 합치기(`POST /stars/merge`). 거절은 미리 보기(`merge_plan`)와 같다. 묶음 하나(주인)를 남긴다.
+    fn merge(&mut self, body: &Value) -> Result<Value, Reply> {
+        let (from, into) = (body["from"].as_i64().unwrap_or(0), body["into"].as_i64().unwrap_or(0));
+        let plan = merge_plan(from, into);
+        if let Some(e) = plan["error"].as_str() {
+            return Err(Reply::json(404, &json!({"error": e})));
+        }
+        if let Some(e) = plan["refuse"].as_str() {
+            return Err(Reply::json(409, &json!({"error": e})));
+        }
+        let (a, b) = (plan["from"]["name"].as_str().unwrap().to_owned(), plan["into"]["name"].as_str().unwrap().to_owned());
+        let n = plan["counts"]["notes"].as_i64().unwrap_or(0);
+        let set = self.owner_set(format!("'{a}' 합치기: '{b}'에 노트 {n}개"), "별 합치기", n);
+        let parent = if plan["into"]["parent"].is_object() { json!({"id": STAR_BIG, "name": "요리 연습"}) } else { Value::Null };
+        Ok(json!({"set": set, "from": {"id": from, "name": a}, "into": {"id": into, "name": b, "parent": parent},
+                  "counts": plan["counts"], "pin": plan["pin"], "moved": n, "dropped": plan["counts"]["both"], "added": 0,
+                  "parents": plan["counts"]["subs"], "skipped": []}))
+    }
+}
+
+/// 가짜 합치기 미리 보기(`GET /stars/merge`). 「요리 연습」(아래 별 둘)을 다른 큰 별에 합치면 노트 25개(보이는 것 셋, 하나는 두 별에 다 있음),
+/// 할 일 하나, 아래 별 둘이 간다. 아래 별에 합치면 into_sub_star, 709 는 보관한 별, 704 는 고정한 별이다. 지도에 없는 별은 not_found.
+fn merge_plan(from: i64, into: i64) -> Value {
+    let (Some(a), Some(b)) = (star_name_of(from), star_name_of(into)) else { return json!({"error": "not_found"}) };
+    let sub = |id: i64| [STAR_SUB, 712].contains(&id);
+    let side = |id: i64, name: &str| {
+        let parent = if sub(id) { json!({"id": STAR_BIG, "name": "요리 연습", "live": true}) } else { Value::Null };
+        json!({"id": id, "name": name, "live": id != 709, "parent": parent, "pinned": id == 704, "top": !sub(id)})
+    };
+    let refuse = if from == into {
+        json!("same_star")
+    } else if into == 709 || from == 709 {
+        json!("star_not_live")
+    } else if from == STAR_BIG && sub(into) {
+        json!("into_sub_star")
+    } else {
+        Value::Null
+    };
+    let note = |id: i64, title: &str, at: &str, by: &str, both: bool| json!({"id": id, "title": title, "type": null, "occurred_at": at, "created_by": by, "both": both});
+    let (counts, notes, subs) = if from == STAR_BIG {
+        (
+            json!({"items": 26, "notes": 25, "both": 1, "tasks": 1, "events": 0, "logs": 0, "projects": 0, "subs": 2, "rest": 0}),
+            json!([
+                note(801, "국물 내는 법", "2026-12-28T08:00:00+09:00", "user", false),
+                note(802, "아침 식단", "2026-12-27T08:00:00+09:00", "helper", true),
+                note(803, "지난달 장보기 메모", "2025-11-02T09:00:00+09:00", "user", false)
+            ]),
+            json!([{"id": STAR_SUB, "name": "식단 기록", "notes": 110}, {"id": 712, "name": "빵 굽기", "notes": 9}]),
+        )
+    } else {
+        (
+            json!({"items": 2, "notes": 2, "both": 0, "tasks": 0, "events": 0, "logs": 0, "projects": 0, "subs": 0, "rest": 0}),
+            json!([
+                note(NOTE_ID, "아침 생각", "2026-12-27T21:30:00+09:00", "user", false),
+                note(804, "점심 식단", "2026-12-26T12:00:00+09:00", "user", false)
+            ]),
+            json!([]),
+        )
+    };
+    let more = counts["notes"].as_i64().unwrap() - notes.as_array().unwrap().len() as i64;
+    json!({"from": side(from, &a), "into": side(into, &b), "refuse": refuse,
+           "reverse": from != into && into != 709 && from != 709 && !(into == STAR_BIG && sub(from)),
+           "pin": if from == 704 { json!(if sub(into) { "drop" } else { "move" }) } else { Value::Null },
+           "counts": counts, "notes": notes, "more": more, "subs": subs})
 }
 
 /// 별 쓰기(`POST /stars/split`, `/stars/skip`, `/stars/fix`, `/stars/rename`). API 처럼 주인 토큰과 주인 이름표만 받는다.
 fn stars_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body: &Value) -> Reply {
+    if method == "GET" && path.split('?').next() == Some("/stars/merge") {
+        let q = engram_core::url::parse_qs(path.split_once('?').map_or("", |(_, q)| q));
+        let id = |k: &str| q.get(k).and_then(|v| v.first()).and_then(|v| v.parse::<i64>().ok());
+        let (Some(from), Some(into)) = (id("from"), id("into")) else { return Reply::json(400, &json!({"error": "bad_request"})) };
+        let v = merge_plan(from, into);
+        return if v["error"].is_string() { Reply::json(404, &v) } else { Reply::json(200, &v) };
+    }
     if token_actor(auth) != Some("user") || body["actor"] != "user" {
         return Reply::json(403, &json!({"error": "not_owner"}));
     }
@@ -490,6 +570,7 @@ fn stars_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
     match (method, path) {
         ("POST", "/stars/fix") => st.fix(body).map_or_else(|r| r, |v| Reply::json(200, &v)),
         ("POST", "/stars/rename") => st.rename(body).map_or_else(|r| r, |v| Reply::json(200, &v)),
+        ("POST", "/stars/merge") => st.merge(body).map_or_else(|r| r, |v| Reply::json(200, &v)),
         ("POST", "/stars/split") => match st.split(star, body["name"].as_str().unwrap_or(""), &body["pick"]) {
             Ok(v) => Reply::json(200, &v),
             Err(r) => r,
@@ -575,6 +656,12 @@ fn set_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body:
             }
             if x["can_revert"] != true || id == 34 {
                 return Reply::json(409, &json!({"error": "set_too_old"}));
+            }
+            // 합치기 뒤에 또 합친 묶음이 남아 있으면 늦은 것부터(API 의 merge_later)
+            if x["source"] == "별 합치기"
+                && st.sets.iter().any(|(k, y)| *k > id && y["source"] == "별 합치기" && y["reverted_at"].is_null())
+            {
+                return Reply::json(409, &json!({"error": "merge_later"}));
             }
             let kept = if id == 32 {
                 json!([{"item_id": LONG_NOTE_ID, "title": "긴 글", "kind": "note", "field": "tags", "now": ["정리", "글"],
@@ -1686,6 +1773,7 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
                     | "/libretto/sends"
                     | "/libretto/send"
                     | "/libretto/posts"
+                    | "/stars/merge"
             )
         {
             let body = r.json();

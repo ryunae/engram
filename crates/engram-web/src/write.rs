@@ -481,6 +481,7 @@ async fn revert_set(web: &Web, who: &Caller, id: &str) -> Result<Value, Fail> {
         ApiFail::Refused(404, _) => (404, "not_found"),
         ApiFail::Refused(st, w) if w == "set_reverted" => (*st, "set_reverted"),
         ApiFail::Refused(st, w) if w == "set_too_old" => (*st, "set_too_old"),
+        ApiFail::Refused(st, w) if w == "merge_later" => (*st, "merge_later"),
         _ => api_fail(e),
     })
 }
@@ -977,6 +978,101 @@ async fn star_rename(web: &Web, who: &Caller, star: &str, form: &Form) -> Result
     let (actor, b) = owner_of(web, who)?;
     let body = dict(vec![("actor", actor), ("id", num(star)), ("name", Value::Str(name))]);
     web.api.send(b, "POST", "/stars/rename", &body).await.map_err(fix_fail)
+}
+
+/// 합치기의 API 거절을 화면 코드로(고치기와 글이 달라 따로 둔다).
+fn merge_fail(e: ApiFail) -> Fail {
+    match &e {
+        ApiFail::Refused(st, w) => match w.as_str() {
+            "same_star" => (*st, "merge_same"),
+            "star_not_live" => (*st, "merge_not_live"),
+            "into_sub_star" => (*st, "into_sub_star"),
+            "no_shelf" => (*st, "merge_no_shelf"),
+            "not_owner" | "actor_mismatch" => (403, "not_owner"),
+            _ if *st == 404 => (404, "not_found"),
+            _ => api_fail(e),
+        },
+        _ => api_fail(e),
+    }
+}
+
+/// 별 합치기(사람만). 이 별(`star`)을 고른 별(`into`)에 합친다. 답은 API 의 `{set, from, into, counts, ...}` 그대로다.
+async fn star_merge(web: &Web, who: &Caller, star: &str, form: &Form) -> Result<Value, Fail> {
+    if !digits(star) {
+        return Err((404, "not_found"));
+    }
+    let into = match form.get("into").filter(|t| !t.is_empty()) {
+        None => return Err((400, "merge_no_target")),
+        Some(t) if digits(t) => t,
+        Some(_) => return Err((400, "bad_pick")),
+    };
+    let (actor, b) = owner_of(web, who)?;
+    let body = dict(vec![("actor", actor), ("from", num(star)), ("into", num(into))]);
+    web.api.send(b, "POST", "/stars/merge", &body).await.map_err(merge_fail)
+}
+
+/// 합친 뒤의 답. 화면은 합친 별의 판으로 가서 알림과 되돌리기를 띄운다(되돌려도 그 판으로). .json·.md 는 결과와 되돌리는 길.
+fn merge_answer(fmt: Format, out: &Value) -> Response {
+    let into = get(out, "into").cloned().unwrap_or(Value::Null);
+    let name = text(&into, "name").unwrap_or("");
+    let parent = get(&into, "parent").and_then(|p| text(p, "name"));
+    let old = get(out, "from").and_then(|f| text(f, "name")).unwrap_or("");
+    let n = get(out, "counts").and_then(|c| int(c, "notes")).and_then(|n| n.parse().ok()).unwrap_or(0);
+    let set = get(out, "set").and_then(|x| int(x, "id")).unwrap_or_default();
+    let said = words::merge_done(old, n);
+    let undo = find("revert_set").path_with(&[&set]);
+    let to = stars::href(name, parent);
+    match fmt {
+        Format::Html => see(format!("{to}?did=star_merged&set={set}&moved={n}&old={}", quote_plus(old))),
+        Format::Json => reply(
+            200,
+            fmt,
+            json_body(&Value::dict([
+                ("ok", Value::Bool(true)),
+                ("did", Value::str("star_merged")),
+                ("text", Value::str(&said)),
+                ("set", get(out, "set").cloned().unwrap_or(Value::Null)),
+                ("from", get(out, "from").cloned().unwrap_or(Value::Null)),
+                ("into", into.clone()),
+                ("counts", get(out, "counts").cloned().unwrap_or(Value::Null)),
+                ("pin", get(out, "pin").cloned().unwrap_or(Value::Null)),
+                ("skipped", Value::List(skipped_of(out).to_vec())),
+                ("href", Value::str(&to)),
+                (
+                    "undo",
+                    undo.as_ref().map_or(Value::Null, |p| {
+                        Value::dict([("name", Value::str("revert_set")), ("method", Value::str("POST")), ("path", Value::str(p))])
+                    }),
+                ),
+            ])),
+        ),
+        _ => {
+            let mut md = format!("# {said}\n\n- {} #{set}\n- [{}]({to})\n", words::SET_TITLE, name.replace(['[', ']'], ""));
+            if let Some(p) = undo {
+                md.push_str(&format!("- {}: `POST {p}`\n", words::ACT_REVERT_SET));
+            }
+            for k in skipped_of(out) {
+                md.push_str(&format!(
+                    "- {}: #{} {} ({})\n",
+                    words::FIX_SKIPPED,
+                    int(k, "id").unwrap_or_default(),
+                    text(k, "title").unwrap_or(""),
+                    text(k, "why").unwrap_or("")
+                ));
+            }
+            reply(200, fmt, md)
+        }
+    }
+}
+
+/// 합치기가 거절되면 고른 별을 그대로 둔 양식(미리 보기)으로 돌아간다.
+fn merge_again(form: &Form, code: &str) -> String {
+    let Some(back) = board_back(form) else { return format!("{}?say={code}", stars::PATH) };
+    let mut to = format!("{back}?merge=1&say={code}");
+    if let Some(i) = form.get("into").filter(|i| digits(i)) {
+        to.push_str(&format!("&into={i}"));
+    }
+    to
 }
 
 /// 이름을 바꾼 뒤의 답. 화면은 새 이름의 별 판으로 가서 되돌리기를 띄운다(되돌리면 옛 이름의 판으로).
@@ -1853,6 +1949,11 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         "star_rename" => match star_rename(web, who, first, &form).await {
             Ok(out) => return rename_answer(fmt, &out),
             Err((_, code)) if fmt == Format::Html => return see(rename_again(&form, code)),
+            Err(e) => Err(e),
+        },
+        "star_merge" => match star_merge(web, who, first, &form).await {
+            Ok(out) => return merge_answer(fmt, &out),
+            Err((_, code)) if fmt == Format::Html => return see(merge_again(&form, code)),
             Err(e) => Err(e),
         },
         "revert_set" => match revert_set(web, who, first).await {

@@ -495,6 +495,17 @@ main .seat { padding-top: var(--sp-4); }
 .item .fixf { padding: 0; margin-top: var(--sp-3); }
 .splitf h2, .fixf h2 { font: var(--w-strong) var(--fs-h2)/1.35 var(--sans); margin: 0; display: flex; gap: var(--sp-2); align-items: center; }
 .splitf .hint, .fixf .hint { font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; margin: 0; }
+/* 별 합치기 양식(.fixf 그대로): 고르기 칸 아래에 미리 보기 한 덩어리. 옮겨 갈 노트는 공용 줄(.row), 아래 별은 공용 칩 */
+.mergef .plan { display: grid; gap: var(--sp-3); margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--line); min-width: 0; }
+.mergef .plan h3 { font: var(--w-strong) var(--fs-btn)/1.35 var(--sans); margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+.mergef .plan h3 .sep { color: var(--sub); font-weight: var(--w-reg); }
+.mergef .plan h3 .lk { font: inherit; min-width: var(--touch); white-space: normal; overflow-wrap: anywhere; }
+.mergef .plan .q { margin: 0; overflow-wrap: anywhere; }
+.mergef .plan .m { margin: 0; font-size: var(--fs-sub); color: var(--sub); display: flex; flex-wrap: wrap; gap: 0 4px; }
+.mergef .plan .lb { margin: 0 0 var(--sp-1); font-size: var(--fs-sub); font-weight: var(--w-mid); color: var(--sub); }
+.mergef .plan .lb small { font-size: inherit; font-weight: var(--w-reg); }
+.mergef .plan .notice, .mergef .plan .empty, .mergef .plan .more { margin: 0; }
+.mergef .rows { min-width: 0; }
 /* 고르기 칸(공용 부품, 옮길 별): 입력 칸과 같은 테두리와 높이. 기기 화살표 대신 선 아이콘을 둔다 */
 .fld .sel { position: relative; padding-right: 0; }
 .fld .sel select {

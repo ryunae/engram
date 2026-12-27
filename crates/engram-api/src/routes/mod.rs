@@ -107,6 +107,7 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
         "/stars/skip" => route(|a, d| Box::pin(a.star_skip(d)), OK),
         "/stars/fix" => route(|a, d| Box::pin(a.star_fix(d)), OK),
         "/stars/rename" => route(|a, d| Box::pin(a.star_rename(d)), OK),
+        "/stars/merge" => route(|a, d| Box::pin(a.star_merge(d)), OK),
         _ => None,
     }
 }
@@ -175,6 +176,7 @@ pub fn reads<'a>(a: &'a Arc<App>, path: &str, q: &'a Q) -> Option<Job<'a>> {
         "/set" => Box::pin(a.set(q)),
         "/stars" => Box::pin(a.stars(q)),
         "/star" => Box::pin(a.star(q)),
+        "/stars/merge" => Box::pin(a.star_merge_plan(q)),
         _ => return None,
     })
 }

@@ -619,6 +619,12 @@ pub fn reason(code: &str) -> &'static str {
         "star_not_live" => "보관한 별로는 옮기지 않습니다.",
         "same_name" => "지금 이름과 같습니다.",
         "reserved_name" => "별 이름으로 쓰지 않는 낱말입니다(split, fix, rename, merge, pin). 다른 이름을 적어 주세요.",
+        "merge_same" => "같은 별입니다. 다른 별을 골라 주세요.",
+        "merge_not_live" => "보관한 별과는 합치지 않습니다.",
+        "into_sub_star" => "아래 별이 있는 별은 아래 별에 합치지 않습니다. 반대로 합치거나 큰 별을 골라 주세요.",
+        "merge_no_shelf" => "이 별의 틀에 보관 상태가 없어 합치지 않습니다.",
+        "merge_no_target" => "합칠 별을 골라 주세요.",
+        "merge_later" => "그 뒤에 이 별을 다시 다른 별에 합친 묶음이 있습니다. 늦은 묶음부터 되돌려 주세요.",
         "door_hidden" => "연결 상태는 주인 기기에서 보입니다.",
         "door_owner" => "주인 토큰으로만 바꿉니다. 이 화면 설정의 token_dir 에 주인 토큰이 있는지 봐 주세요.",
         "not_door" => "여기서 켜고 끄는 연결이 아닙니다. 받는 문이 있는 모듈만, 설정 파일의 [modules] enabled 에 있을 때 켭니다.",
@@ -966,6 +972,91 @@ pub fn rename_done(name: &str) -> String {
     format!("이름을 '{}'(으)로 바꿨습니다.", clip(name, 40))
 }
 
+// 별 합치기(2026-12-27). 별 이름 뒤에는 「별」을 붙여 조사가 이름 끝 글자에 따라 바뀌지 않게 한다
+pub const MERGE_OPEN: &str = "합치기";
+pub const MERGE_TITLE: &str = "별 합치기";
+pub const MERGE_TO_LABEL: &str = "합칠 별";
+pub const MERGE_TO_NONE: &str = "합칠 별 고르기";
+pub const MERGE_TO_HINT: &str = "이 별의 노트와 아래 별이 고른 별로 갑니다. 이 별은 지우지 않고 보관합니다";
+pub const MERGE_TO_HINT_TOP: &str = "아래 별이 있는 별이라 큰 별에만 합칩니다. 아래 별과 합치려면 그 별 판에서 이 별로 합쳐 주세요";
+pub const MERGE_LOOK: &str = "미리 보기";
+pub const MERGE_PLAN: &str = "합치면";
+pub const MERGE_REVERSE: &str = "반대로 합치기";
+pub const MERGE_CANCEL: &str = "그만 합치기";
+pub const MERGE_SUBS: &str = "따라가는 아래 별";
+pub const MERGE_NOTES: &str = "옮겨 갈 노트";
+pub const MERGE_NOTES_NOTE: &str = "새것부터";
+pub const MERGE_NOTES_EMPTY: &str = "옮겨 갈 노트가 없습니다";
+pub const MERGE_BOTH: &str = "두 별에 다 있음";
+pub const MERGE_KEEP: &str =
+    "합치기 하나는 묶음 하나라 알림이나 묶음 화면에서 7일 안에 통째로 되돌립니다. 되돌리면 이 별이 다시 살아납니다.";
+pub const MERGE_NOTION: &str = "노션 영역 페이지는 그대로 둡니다. 노션 동기화는 여기서 뗀 연결을 다시 잇지 않습니다.";
+pub const MERGED_GO: &str = "합친 별로 가기";
+pub const MERGE_PROJECTS: &str = "프로젝트";
+
+/// 합치기 미리 보기의 한 줄 요약.
+pub fn merge_ask(from: &str, into: &str, notes: usize) -> String {
+    let (a, b) = (clip(from, 40), clip(into, 40));
+    format!("'{a}' 별을 '{b}' 별에 합칩니다. 노트 {notes}개가 옮겨 가고 '{a}' 별은 보관합니다.")
+}
+
+/// 이미 두 별에 다 붙은 노트.
+pub fn merge_both(n: usize, into: &str) -> String {
+    format!("노트 {n}개는 이미 '{}' 별에도 있어 이 별 연결만 뗍니다.", clip(into, 40))
+}
+
+/// 따라가는 아래 별.
+pub fn merge_subs(n: usize, into: &str) -> String {
+    format!("아래 별 {n}개가 '{}' 별 밑으로 갑니다. 아래 별의 노트는 그 아래 별에 그대로 있습니다.", clip(into, 40))
+}
+
+/// 수에 없는 그 밖의 항목(끝난 할 일, 지난 일정 등)도 함께 간다.
+pub fn merge_rest(n: usize) -> String {
+    format!("끝난 할 일, 지난 일정 같은 그 밖의 항목 {n}개도 함께 갑니다.")
+}
+
+/// 고정한 큰 별을 합칠 때(지도의 고정은 고치지 않고 합친 별이 잇는다).
+pub fn merge_pin(code: &str, into: &str) -> Option<String> {
+    let b = clip(into, 40);
+    match code {
+        "move" => Some(format!("지도에 고정한 큰 별입니다. 그 자리는 '{b}' 별이 잇습니다.")),
+        "same" => Some(format!("두 별 다 지도에 고정한 별이라 '{b}' 별 하나만 남습니다.")),
+        "drop" => Some(format!("지도에 고정한 큰 별이지만 '{b}' 별이 아래 별이라 고정이 풀립니다.")),
+        _ => None,
+    }
+}
+
+/// 미리 보기가 합치지 못하는 까닭.
+pub fn merge_refuse(code: &str) -> &'static str {
+    match code {
+        "same_star" => "같은 별입니다. 다른 별을 골라 주세요.",
+        "star_not_live" => "보관한 별과는 합치지 않습니다.",
+        "into_sub_star" => "아래 별이 있는 별은 아래 별에 합치지 않습니다(별은 두 단계까지입니다). 반대로 합치거나 큰 별을 골라 주세요.",
+        "no_shelf" => "이 별의 틀에 보관 상태가 없어 합치지 않습니다.",
+        "not_found" => "합칠 별을 찾지 못했습니다. 다시 골라 주세요.",
+        _ => "지금은 미리 보기를 읽지 못했습니다. 잠시 뒤 다시 열어 주세요.",
+    }
+}
+
+/// 미리 보기에 싣지 않은 노트.
+pub fn merge_more(n: usize) -> String {
+    format!("더 오래된 노트 {n}개도 함께 갑니다.")
+}
+
+/// 합친 뒤 합친 별 판의 알림.
+pub fn merge_done(old: &str, n: usize) -> String {
+    let a = clip(old, 40);
+    if a.is_empty() {
+        return format!("별을 합쳤습니다. 노트 {n}개가 이 별로 왔습니다.");
+    }
+    format!("'{a}' 별을 합쳤습니다. 노트 {n}개가 이 별로 왔고 '{a}' 별은 보관했습니다.")
+}
+
+/// 다른 별에 합쳐 보관한 별의 판.
+pub fn merged_note(into: &str) -> String {
+    format!("'{}' 별에 합쳐 보관한 별입니다. 노트와 아래 별은 그 별에 있습니다", clip(into, 40))
+}
+
 /// 묶음 칸의 이름(틀은 `틀 식단`, 태그는 `#연습`).
 pub fn split_group(by: &str, value: &str) -> String {
     if by == "type" { format!("틀 {value}") } else { format!("#{value}") }
@@ -1047,8 +1138,9 @@ pub fn llms_txt() -> String {
     s.push_str("- [/about/_floating.md](/about/_floating.md): 어느 별에도 없는 것. [/about/_small.md](/about/_small.md): 지도 밖의 별. [/about/_memory.md](/about/_memory.md): 기억\n");
     s.push_str("- 별 나누기는 사람만 한다(POST /about/<별 번호>/split). 봇은 나누기 제안을 남긴다(POST /proposals, kind split, change 에 name 과 ids, types, tags)\n");
     s.push_str("- 별 고치기(노트 떼기와 옮기기, POST /about/<별 번호>/fix, POST /items/<번호>/stars/fix)와 이름 바꾸기(POST /about/<별 번호>/rename)도 사람만 한다. 봇은 제안으로 남긴다\n");
+    s.push_str("- 별 합치기(POST /about/<별 번호>/merge, 칸 into)도 사람만 한다. 미리 보기는 /about/<별>.md?merge=1&into=<합칠 별 번호>\n");
     s.push_str("- [/old.md](/old.md): 아직 옛 화면에만 있는 것과 그 옛 화면 주소(옛 화면 주소가 설정에 있을 때만)\n");
-    s.push_str("- /calendar.ics: 일정과 할 일 달력 구독(iCalendar). 옛 화면과 같은 주소, 같은 내용\n\n");
+    s.push_str("- /calendar.ics: 일정 달력 구독(읽기 전용 iCalendar). 옛 화면과 같은 주소, 같은 내용\n\n");
     s.push_str("## 토큰\n\n");
     s.push_str("- 봇은 `Authorization: Bearer egt_...` 를 붙인다. 읽기 범위는 엔그램 API 가 정한다\n");
     s.push_str("- 사람만인 동작(받아들이기 등)은 봇 토큰이면 403 human_only 다\n");
