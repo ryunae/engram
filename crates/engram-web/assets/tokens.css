@@ -60,6 +60,17 @@
   --r-s: 10px;
   --r-m: 12px;
   --r-pill: 999px;
+
+  /* 움직임. 나감은 짧게(--t-fast, --ease-exit), 자리 옮김은 --t-move, 쪽 사이 전환은 --t-large, 끝낸 할 일이 머무는 때는 --t-linger.
+     들어옴은 --ease, 체크 표시는 조금 튀는 --ease-pop. 움직이는 거리는 --shift 하나다. 스크립트(web.js)도 이 값을 읽는다 */
+  --t-fast: 120ms;
+  --t-move: 240ms;
+  --t-large: 300ms;
+  --t-linger: 400ms;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-exit: cubic-bezier(.4, 0, 1, 1);
+  --ease-pop: cubic-bezier(.3, 1.5, .5, 1);
+  --shift: 12px;
 }
 
 @media (min-width: 768px) {
