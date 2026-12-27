@@ -5,10 +5,14 @@
 //! - 나가는 글에 엔그램 안쪽 주소가 없고, 그림과 멘션은 표시와 이름으로 바뀐다. 토큰은 답과 로그에 남지 않는다.
 //! - 잠시 끊기면(503) 켜진 동안 같은 id 로 다시 보낸다. 끄면 멈추고 다시 켜도 저절로 나가지 않는다(주인이 다시 누름).
 //! - 거절(401)이나 리베레토 쪽 꺼짐(404 connection_off)은 멈추고, 기다림을 다 쓰면 gave_up 으로 멈춘다. 멈춘 것은 취소할 수 있다.
+//!
 //! 예시 자료는 지어낸 것이다.
 #![cfg(feature = "libretto")]
 
 mod common;
+
+/// 가짜 API 부르기: (방법, 길, 몸, 토큰) -> (상태, 답)
+type Call<'a> = dyn FnMut(&str, &str, Option<Value>, &str) -> (u16, Value) + 'a;
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -206,7 +210,7 @@ fn only_the_owner_sends_chosen_notes_and_short_drops_are_retried_while_on() {
     }
 
     // 미리보기: 나갈 글 그대로. 안쪽 주소 없음, 그림과 멘션은 표시와 이름, HTML 은 글자
-    let preview = |call: &mut dyn FnMut(&str, &str, Option<Value>, &str) -> (u16, Value), id: i64| {
+    let preview = |call: &mut Call<'_>, id: i64| {
         let (st, p) = call("GET", &format!("/libretto/preview?id={id}"), None, &owner);
         assert_eq!(st, 200, "{p}");
         p
@@ -225,7 +229,7 @@ fn only_the_owner_sends_chosen_notes_and_short_drops_are_retried_while_on() {
     assert_eq!(p["blocks"], json!(["link_off"]), "{p}");
 
     // 닫혀 있으면 못 보낸다
-    let send = |call: &mut dyn FnMut(&str, &str, Option<Value>, &str) -> (u16, Value), p: &Value, auth: &str| {
+    let send = |call: &mut Call<'_>, p: &Value, auth: &str| {
         call(
             "POST",
             "/libretto/send",
@@ -294,7 +298,7 @@ fn only_the_owner_sends_chosen_notes_and_short_drops_are_retried_while_on() {
         (200, Some("retry"), Some("store_down"), Some(1)),
         "{row}"
     );
-    let sends = |call: &mut dyn FnMut(&str, &str, Option<Value>, &str) -> (u16, Value), id: i64| {
+    let sends = |call: &mut Call<'_>, id: i64| {
         let (st, out) = call("GET", &format!("/libretto/sends?item={id}"), None, &owner);
         assert_eq!(st, 200, "{out}");
         out[0].clone()

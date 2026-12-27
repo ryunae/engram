@@ -3,7 +3,7 @@
 //! 표의 길이 사라지면 실패한다. 새 길을 만들면 여기 한 줄을 더하고 범위마다 기대를 정한다.
 //!
 //! 표는 지금 동작을 적는다. 권한을 바꾸면 이 표도 같이 바꿔야 시험이 지난다(바꾼 것이 PR 에 드러나게).
-#![cfg(all(feature = "manuscript", feature = "work", feature = "agent", feature = "ledger", feature = "rondo"))]
+#![cfg(all(feature = "manuscript", feature = "work", feature = "agent", feature = "ledger", feature = "rondo", feature = "libretto"))]
 
 mod common;
 
@@ -243,6 +243,15 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/rondo", OWNER_READ),
     ("GET", "/rondo/memories", OWNER_READ),
     ("POST", "/rondo/switch", OWNER_WRITE),
+    // 리베레토로 보내기. 상태, 확인 글, 보낸 목록까지 주인만(나갈 글을 봇이 미리 보지 못하게)
+    ("GET", "/libretto", OWNER_READ),
+    ("GET", "/libretto/preview", OWNER_READ),
+    ("GET", "/libretto/send", OWNER_READ),
+    ("GET", "/libretto/sends", OWNER_READ),
+    ("POST", "/libretto/again", OWNER_WRITE),
+    ("POST", "/libretto/cancel", OWNER_WRITE),
+    ("POST", "/libretto/send", OWNER_WRITE),
+    ("POST", "/libretto/switch", OWNER_WRITE),
 ];
 
 /// 경로표 소스에서 (메서드, 길)을 뽑는다. `pub fn posts|puts|reads` 안의 `"/길" =>` 줄과 `http.rs` 의 `line.path == "/길"`(모두 GET).

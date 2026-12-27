@@ -640,7 +640,29 @@ struct Store {
     /// 「요리 연습」 나누기 권하기를 넘겼다.
     skipped: bool,
     next_id: i64,
+    /// 리베레토 연결(보내는 쪽).
+    lib: Lib,
 }
+
+/// 가짜 리베레토 연결. 스위치는 처음엔 닫힘, 보낼 준비(받는 주소와 토큰 파일)는 됨이다(시험만 `POST /libretto/_ready` 로 바꾼다).
+/// 보내기의 결과는 `POST /libretto/_next {state, error}` 로 정한다(처음은 받음).
+struct Lib {
+    on: (bool, Option<String>),
+    ready: bool,
+    next: (String, Option<String>),
+    sends: Vec<Value>,
+}
+
+impl Default for Lib {
+    fn default() -> Lib {
+        Lib { on: (false, None), ready: true, next: ("done".to_owned(), None), sends: Vec::new() }
+    }
+}
+
+/// 가짜 리베레토가 준 글 주소(등록한 https 사이트 안).
+pub const LIB_SITE: &str = "https://write.example";
+/// 확인 화면이 보이는 나갈 글의 지문(지어낸 값).
+pub const LIB_PRINT: &str = "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12";
 
 /// 가짜 노트(항목 화면 시험). 본문은 마크다운이다.
 pub const NOTE_ID: i64 = 301;
@@ -673,6 +695,7 @@ impl Store {
             made: Vec::new(),
             skipped: false,
             next_id: 900,
+            lib: Lib::default(),
         };
         // 별(영역). 나누기 제안의 대상이다
         for (id, title) in [(STAR_BIG, "요리 연습"), (STAR_SUB, "식단 기록")] {
@@ -1063,6 +1086,200 @@ fn door_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body
     }
 }
 
+/// 리베레토 연결(`/libretto`, `/libretto/preview`, `/libretto/sends`, `/libretto/send`, 스위치와 보내기, 다시 보내기, 취소).
+/// API 처럼 주인 토큰만 받는다. 노트 301(아침 생각)만 보낼 수 있고, 그 밖의 항목은 노트가 아니라고 막는다.
+fn lib_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body: &Value) -> Reply {
+    match token_actor(auth) {
+        Some("user") => {}
+        Some(_) => return Reply::json(403, &json!({"error": "token_scope"})),
+        None => return Reply::json(401, &json!({"error": "token_required"})),
+    }
+    let state = |st: &Store| {
+        let n = |k: &str| st.lib.sends.iter().filter(|r| r["state"] == k).count();
+        let last = st.lib.sends.iter().filter(|r| r["state"] == "done").filter_map(|r| r["done_at"].as_str()).max().map(str::to_owned);
+        json!({"module": "libretto", "on": st.lib.on.0, "at": st.lib.on.1, "actor": st.lib.on.1.as_ref().map(|_| "user"),
+               "counts": {"sending": n("sending"), "retry": n("retry"), "off": n("off"), "stopped": n("stopped"),
+                          "done": n("done"), "cancelled": n("cancelled")},
+               "last_done": last, "last_error": null,
+               "site": st.lib.ready.then_some(LIB_SITE), "token": st.lib.ready, "ready": st.lib.ready})
+    };
+    let open_of = |st: &Store, item: i64| {
+        st.lib
+            .sends
+            .iter()
+            .find(|r| r["item_id"] == item && ["sending", "retry", "off", "stopped"].contains(&r["state"].as_str().unwrap_or("")))
+            .cloned()
+    };
+    let done_of = |st: &Store, item: i64| st.lib.sends.iter().find(|r| r["item_id"] == item && r["state"] == "done").cloned();
+    let lean = |r: &Value| {
+        let mut x = r.clone();
+        let chars = x["body"].as_str().map_or(0, |b| b.chars().count());
+        x.as_object_mut().unwrap().remove("body");
+        x["chars"] = json!(chars);
+        x
+    };
+    let q = |k: &str| path.split(['?', '&']).find_map(|p| p.strip_prefix(&format!("{k}="))).map(str::to_owned);
+    let finish = |row: &mut Value, next: &(String, Option<String>)| {
+        row["state"] = json!(next.0);
+        row["tries"] = json!(row["tries"].as_i64().unwrap_or(0) + 1);
+        row["tried_at"] = json!("2026-12-28T04:18:00Z");
+        if next.0 == "done" {
+            row["answer"] = json!("accepted");
+            row["url"] = json!(format!("{LIB_SITE}/admin/drafts/{}", row["doc"].as_str().unwrap_or("")));
+            row["done_at"] = json!("2026-12-28T04:18:00Z");
+            row["error"] = Value::Null;
+        } else {
+            row["error"] = next.1.as_ref().map_or(Value::Null, |e| json!(e));
+            row["status"] = json!(if next.0 == "retry" { 503 } else { 401 });
+            if next.0 == "retry" {
+                row["next_at"] = json!("2026-12-28T04:19:00Z");
+            }
+        }
+    };
+    match (method, path.split('?').next().unwrap_or("")) {
+        ("GET", "/libretto") => Reply::json(200, &state(st)),
+        ("GET", "/libretto/preview") => {
+            let id = query_id(path);
+            let it = st.item(id);
+            if it.is_null() {
+                return Reply::json(404, &json!({"error": "not_found"}));
+            }
+            let mut blocks: Vec<&str> = Vec::new();
+            if it["kind"] != "note" || it["type"].as_str().is_some() {
+                blocks.push("link_not_note");
+            }
+            if !st.lib.on.0 {
+                blocks.push("link_off");
+            }
+            if !st.lib.ready {
+                blocks.push("link_not_ready");
+            }
+            let (open, last) = (open_of(st, id), done_of(st, id));
+            if open.is_some() {
+                blocks.push("send_open");
+            }
+            if last.is_some() {
+                blocks.push("already_sent");
+            }
+            Reply::json(
+                200,
+                &json!({"module": "libretto", "item": {"id": id, "version": it["version"], "title": it["title"], "kind": it["kind"]},
+                        "title": it["title"], "body": "오늘은 **예시** 글입니다.\n\n- 하나\n- 둘\n\n[주인 확인] 그림: 찻잔",
+                        "chars": 33, "print": LIB_PRINT, "images": ["찻잔"], "links": ["둘"], "people": [], "hidden": 0, "inner": 1,
+                        "marks": 1, "secret": null, "blocks": blocks, "on": st.lib.on.0, "ready": st.lib.ready,
+                        "site": st.lib.ready.then_some(LIB_SITE), "open": open.as_ref().map(lean), "last": last.as_ref().map(lean)}),
+            )
+        }
+        ("GET", "/libretto/sends") => {
+            let item = q("item").and_then(|v| v.parse::<i64>().ok());
+            let open = q("open").as_deref() == Some("1");
+            let rows: Vec<Value> = st
+                .lib
+                .sends
+                .iter()
+                .rev()
+                .filter(|r| item.is_none_or(|i| r["item_id"] == i))
+                .filter(|r| !open || ["sending", "retry", "off", "stopped"].contains(&r["state"].as_str().unwrap_or("")))
+                .map(lean)
+                .collect();
+            Reply::json(200, &json!(rows))
+        }
+        ("GET", "/libretto/send") => match st.lib.sends.iter().find(|r| r["id"] == query_id(path)) {
+            Some(r) => Reply::json(200, r),
+            None => Reply::json(404, &json!({"error": "not_found"})),
+        },
+        ("POST", "/libretto/_ready") => {
+            st.lib.ready = body["ready"].as_bool().unwrap_or(false);
+            Reply::json(200, &json!({"ready": st.lib.ready}))
+        }
+        ("POST", "/libretto/_next") => {
+            st.lib.next = (body["state"].as_str().unwrap_or("done").to_owned(), body["error"].as_str().map(str::to_owned));
+            Reply::json(200, &json!({}))
+        }
+        (_, _) if body["actor"] != "user" => Reply::json(403, &json!({"error": "not_owner"})),
+        ("POST", "/libretto/switch") => {
+            let Some(on) = body["on"].as_bool() else { return Reply::json(400, &json!({"error": "bad_request"})) };
+            let changed = st.lib.on.0 != on;
+            if changed {
+                st.lib.on = (on, Some("2026-12-28T04:16:00Z".to_owned()));
+                // 끄거나 다시 켜면 기다리던 보내기는 꺼져서 멈춘다(다시 켜도 저절로 나가지 않는다)
+                for r in st.lib.sends.iter_mut().filter(|r| r["state"] == "retry") {
+                    r["state"] = json!("off");
+                }
+            }
+            let mut out = state(st);
+            out["changed"] = json!(changed);
+            Reply::json(200, &out)
+        }
+        ("POST", "/libretto/send") => {
+            let id = body["item"].as_i64().unwrap_or(0);
+            let it = st.item(id);
+            if it.is_null() {
+                return Reply::json(404, &json!({"error": "not_found"}));
+            }
+            if !st.lib.ready {
+                return Reply::json(409, &json!({"error": "link_not_ready"}));
+            }
+            if it["version"] != body["version"] {
+                return Reply::json(409, &json!({"error": "version_conflict"}));
+            }
+            if body["print"] != LIB_PRINT {
+                return Reply::json(409, &json!({"error": "send_changed"}));
+            }
+            let refusal = if it["kind"] != "note" || it["type"].as_str().is_some() {
+                Some("link_not_note")
+            } else if !st.lib.on.0 {
+                Some("link_off")
+            } else if open_of(st, id).is_some() {
+                Some("send_open")
+            } else if done_of(st, id).is_some() {
+                Some("already_sent")
+            } else {
+                None
+            };
+            if let Some(e) = refusal {
+                return Reply::json(409, &json!({"error": e}));
+            }
+            let sid = st.lib.sends.len() as i64 + 1;
+            let rev = st.lib.sends.iter().filter(|r| r["item_id"] == id).count() + 1;
+            let mut row = json!({"id": sid, "item_id": id, "item_version": it["version"], "doc": format!("engram-{id}"), "rev": rev,
+                                 "msg_id": format!("engram-{id}-{rev}"), "title": it["title"],
+                                 "body": "오늘은 **예시** 글입니다.\n\n- 하나\n- 둘\n\n[주인 확인] 그림: 찻잔",
+                                 "state": "sending", "tries": 0, "next_at": null, "answer": null, "url": null, "status": null,
+                                 "error": null, "detail": null, "created_by": "user", "tried_at": null, "done_at": null,
+                                 "item_now": {"version": it["version"], "title": it["title"]}});
+            let next = st.lib.next.clone();
+            finish(&mut row, &next);
+            st.lib.sends.push(row.clone());
+            Reply::json(200, &row)
+        }
+        ("POST", "/libretto/again" | "/libretto/cancel") => {
+            let next = st.lib.next.clone();
+            let on = st.lib.on.0;
+            let Some(row) = st.lib.sends.iter_mut().find(|r| r["id"] == body["id"]) else {
+                return Reply::json(404, &json!({"error": "not_found"}));
+            };
+            if row["state"] == "sending" {
+                return Reply::json(409, &json!({"error": "send_busy"}));
+            }
+            if !["retry", "off", "stopped"].contains(&row["state"].as_str().unwrap_or("")) {
+                return Reply::json(409, &json!({"error": "send_closed"}));
+            }
+            if path.ends_with("/cancel") {
+                row["state"] = json!("cancelled");
+            } else {
+                if !on {
+                    return Reply::json(409, &json!({"error": "link_off"}));
+                }
+                row["tries"] = json!(0);
+                finish(row, &next);
+            }
+            Reply::json(200, row)
+        }
+        _ => Reply::json(404, &json!({"error": "no_route"})),
+    }
+}
+
 fn token_actor(auth: Option<&str>) -> Option<&'static str> {
     match auth?.strip_prefix("Bearer ")? {
         t if t == BOT_TOKEN => Some(BOT_ACTOR),
@@ -1090,6 +1307,9 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
     }
     if path.starts_with("/rondo") {
         return door_reply(st, method, path, auth, body);
+    }
+    if path.starts_with("/libretto") {
+        return lib_reply(st, method, path, auth, body);
     }
     if path.starts_with("/stars/") {
         return stars_reply(st, method, path, auth, body);
@@ -1314,6 +1534,10 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
                     | "/set"
                     | "/rondo"
                     | "/rondo/memories"
+                    | "/libretto"
+                    | "/libretto/preview"
+                    | "/libretto/sends"
+                    | "/libretto/send"
             )
         {
             let body = r.json();

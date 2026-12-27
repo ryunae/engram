@@ -92,10 +92,22 @@ fn links_page_in_three_formats() {
         [pair("켜면 나갈 것", "론도 태그를 단 확정 기억 3개"), pair("토큰", "1개, 2027년 12월 28일까지"), pair("마지막 읽음", "12:10")]
     );
     assert!(r["rule"].as_str().unwrap().contains("이미 넘어간 글은 돌아오지 않습니다"), "{r}");
-    // 리베레토: 받는 문이 없어 스위치 없이 준비 중
+    // 리베레토: 보내는 연결. 꺼짐, 스위치, 받는 곳과 토큰(값이 아니라 있는지만), 보낸 글 수
     let l = card(&v, "libretto");
-    assert_eq!((l["state"].as_str(), l["state_text"].as_str(), l["door"].is_null()), (Some("soon"), Some("준비 중"), true));
-    assert_eq!(fields(&l)[1], pair("받는 문", "아직 없음. 리베레토 프로젝트에서 정하는 중"));
+    assert_eq!((l["state"].as_str(), l["state_text"].as_str(), l["in_menu"].as_bool()), (Some("off"), Some("꺼짐"), Some(false)));
+    assert_eq!(l["door"]["action"]["fields"], json!({"on": "1", "back": "/modules"}));
+    assert_eq!(l["door"]["send"]["ready"], true);
+    assert_eq!(
+        fields(&l),
+        [
+            pair("켜면 나갈 것", "노트에서 직접 보낸 글만"),
+            pair("보내는 곳", LIB_SITE),
+            pair("토큰", "있음"),
+            pair("보낸 글", "0개"),
+            pair("마지막 보냄", "아직 없음")
+        ]
+    );
+    assert!(l["rule"].as_str().unwrap().contains("다시 켜도 저절로 나가지 않습니다"), "{l}");
     // 안쪽 모듈(설정에 [modules] 가 없으면 모두 켜짐). 론도는 위 카드에 있다
     let inner = blocks(&v).iter().find(|b| b["role"] == "modules").unwrap();
     let names: Vec<(&str, bool)> =
@@ -107,8 +119,9 @@ fn links_page_in_three_formats() {
     let h = html(s.served, "/modules");
     assert!(h.contains("<a class=\"lk cn\" href=\"/modules\" data-role=\"links\" aria-current=\"page\">"), "{h}");
     assert!(h.contains("data-role=\"module\" data-module=\"rondo\" data-state=\"off\""), "{h}");
-    assert!(h.contains("data-role=\"module\" data-module=\"libretto\" data-state=\"soon\""), "{h}");
-    assert_eq!(h.matches("data-role=\"switch\"").count(), 1, "{h}");
+    assert!(h.contains("data-role=\"module\" data-module=\"libretto\" data-state=\"off\""), "{h}");
+    assert_eq!(h.matches("data-role=\"switch\"").count(), 2, "{h}");
+    assert!(h.contains("<span class=\"sl\">리베레토 연결</span>"), "{h}");
     assert!(h.contains("<form class=\"act\" method=\"post\" action=\"/modules/rondo\">"), "{h}");
     assert!(h.contains("<span class=\"sl\">론도 연결</span>"), "{h}");
     assert!(h.contains("data-role=\"door\" data-state=\"shut\""), "{h}");
@@ -119,7 +132,7 @@ fn links_page_in_three_formats() {
     assert!(md.contains("## 론도 | 꺼짐"), "{md}");
     assert!(md.contains("- 켜면 나갈 것: 론도 태그를 단 확정 기억 3개"), "{md}");
     assert!(md.contains("`POST /modules/rondo` on=1 back=/modules"), "{md}");
-    assert!(md.contains("## 리베레토 | 준비 중"), "{md}");
+    assert!(md.contains("## 리베레토 | 꺼짐"), "{md}");
     assert!(md.contains("## 안쪽 모듈"), "{md}");
     // 다른 화면의 위 막대에도 「연결」이 있다(열린 화면이 아니면 aria-current 없음)
     let h = html(s.served, "/now");
@@ -212,8 +225,6 @@ fn turning_rondo_on_adds_its_menu_tab_and_off_takes_it_away() {
     assert_eq!((r.status, r.json()["error"].as_str()), (400, Some("bad_form")));
     let r = post(s.served, "/modules/ledger", "on=1", &served_form());
     assert_eq!(location(&r), "/modules?say=not_door");
-    let r = post(s.served, "/modules/libretto", "on=1", &served_form());
-    assert_eq!(location(&r), "/modules?say=not_door&module=libretto");
     let h = html(s.served, "/modules?say=not_door");
     assert!(h.contains("여기서 켜고 끄는 연결이 아닙니다."), "{h}");
     assert_eq!(switches(&calls).len(), 6, "틀린 요청은 API 까지 가지 않는다");
@@ -296,19 +307,6 @@ fn rondo_left_out_of_the_config_has_no_switch_and_no_menu_reads() {
     let r = post(s.served, "/modules/rondo", "on=1", &served_form());
     assert_eq!(location(&r), "/modules?say=not_door&module=rondo");
     assert!(switches(&calls).is_empty());
-}
-
-#[test]
-fn libretto_is_coming_soon_without_a_switch() {
-    let (api, _) = fake_api(200);
-    let s = site(&api.url(), "");
-    let v = page(s.served, "/modules/libretto.json");
-    assert_eq!((blocks(&v)[0]["state"].as_str(), blocks(&v)[0]["door"].is_null()), (Some("soon"), true));
-    assert_eq!(codes(&v), ["module_soon"]);
-    let h = html(s.served, "/modules/libretto");
-    assert!(h.contains("<h1>리베레토</h1>"), "{h}");
-    assert!(!h.contains("role=\"switch\""), "{h}");
-    assert!(!h.contains("data-module=\"libretto\" aria-current"), "준비 중인 모듈은 메뉴 칸이 없다");
 }
 
 #[test]

@@ -599,7 +599,7 @@ fn links_and_module_pages_fit_every_width() {
         if on {
             vec![("/modules", "links-on"), ("/modules/rondo", "rondo-on"), ("/now", "now-rondo-tab")]
         } else {
-            vec![("/modules", "links-off"), ("/modules/rondo", "rondo-off"), ("/modules/libretto", "libretto-soon")]
+            vec![("/modules", "links-off"), ("/modules/rondo", "rondo-off"), ("/modules/libretto", "libretto-off")]
         }
     };
     let visit = |b: &mut Browser, c: &mut Checks, on: bool| {
@@ -620,7 +620,7 @@ fn links_and_module_pages_fit_every_width() {
                 match name {
                     "links-off" | "links-on" => {
                         a.eq(p.count("[data-role=module]"), 2, format!("{what} 모듈 카드 둘"));
-                        a.eq(p.count("[data-role=switch]"), 1, format!("{what} 스위치는 론도만"));
+                        a.eq(p.count("[data-role=switch]"), 2, format!("{what} 스위치는 론도와 리베레토"));
                         a.eq(p.count("[data-role=modules] li"), 4, format!("{what} 안쪽 모듈 넷"));
                         a.eq(p.count("[data-role=links][aria-current=page]"), 1, format!("{what} 위 막대 연결이 열림"));
                     }
@@ -630,7 +630,7 @@ fn links_and_module_pages_fit_every_width() {
                         a.eq(p.count("[data-role=tab][data-module=rondo][aria-current=page]"), 1, format!("{what} 론도 칸이 열림"));
                     }
                     "rondo-off" => a.eq(p.count("[data-role=notice][data-code=link_off]"), 1, format!("{what} 꺼졌다는 알림")),
-                    "libretto-soon" => a.eq(p.count("[data-role=notice][data-code=module_soon]"), 1, format!("{what} 준비 중 알림")),
+                    "libretto-off" => a.eq(p.count("[data-role=notice][data-code=link_off]"), 1, format!("{what} 꺼졌다는 알림")),
                     _ => {}
                 }
                 let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
@@ -674,6 +674,103 @@ fn links_and_module_pages_fit_every_width() {
     drop(p);
 
     visit(&mut b, &mut c, true);
+}
+
+/// 리베레토로 보내기. 론도와 리베레토를 함께 켜고(폰 아래 막대에 모듈 칸 둘), 네 폭에서 노트 화면의 칸, 보내기 전 확인,
+/// 손볼 글(멈춘 보내기와 그 줄 화면), 보낸 글을 연다. 실제 리베레토가 아니라 가짜 API 의 답이다.
+#[test]
+fn libretto_pages_fit_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let owner = format!("Bearer {OWNER_TOKEN}");
+    let hook = |path: &str, body: &str| {
+        let r = request(
+            api.port,
+            "POST",
+            path,
+            Some(body.as_bytes()),
+            &[("Authorization", owner.as_str()), ("Content-Type", "application/json")],
+        );
+        assert_eq!(r.status, 200, "{}", r.text());
+    };
+    let press = |path: &str, body: &str| {
+        let r = request(s.served, "POST", path, Some(body.as_bytes()), &served_form());
+        assert_eq!(r.status, 303, "{path}: {}", r.text());
+        r.header("Location").unwrap().to_owned()
+    };
+    press("/modules/rondo", "on=1");
+    press("/modules/libretto", "on=1");
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let visit = |b: &mut Browser, c: &mut Checks, pages: &[(&str, &str, &str)]| {
+        for (w, h, kind) in VIEWS {
+            let mut view = View::new(w, h);
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
+            for (path, name, need) in pages {
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                let what = format!("{name} {w}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][data-module=libretto]"), 1, format!("{what} 리베레토 메뉴 칸"));
+                a.eq(p.count("[data-role=tab][data-module=rondo]"), 1, format!("{what} 론도 메뉴 칸"));
+                a.ok(p.count(need) >= 1, format!("{what} {need}"));
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("{name}-{w}"), w, h, true);
+                }
+                a.check(c, &what);
+            }
+        }
+    };
+    // 보내기 전: 노트 화면의 「리베레토로 보내기」, 확인 화면(나갈 글 그대로와 보내기 단추)
+    visit(
+        &mut b,
+        &mut c,
+        &[
+            ("/items/301", "lib-note-new", "[data-role=libretto-go][data-state=new]"),
+            ("/modules/libretto/send/301", "lib-check", "[data-role=send][data-code=check] form[action='/modules/libretto/send/301']"),
+        ],
+    );
+    // 닿지 않아 멈춘 보내기: 그 줄 화면(다시 보내기, 취소), 리베레토 화면의 손볼 글, 노트 화면의 상태
+    hook("/libretto/_next", r#"{"state": "stopped", "error": "bad_token"}"#);
+    assert_eq!(press("/modules/libretto/send/301", &format!("v=1&print={LIB_PRINT}")), "/modules/libretto/sends/1?did=lib_stopped");
+    visit(
+        &mut b,
+        &mut c,
+        &[
+            ("/modules/libretto/sends/1", "lib-stuck", "[data-role=send][data-state=stopped] [data-action=libretto_again]"),
+            ("/modules/libretto", "lib-fix", "[data-section=libretto-fix] [data-role=row] [data-action=libretto_cancel]"),
+            ("/items/301", "lib-note-open", "[data-role=libretto-side][data-state=open]"),
+        ],
+    );
+    // 다시 보내 받음: 노트 화면의 보낸 때와 리베레토에서 열기, 리베레토 화면의 보낸 글
+    hook("/libretto/_next", r#"{"state": "done"}"#);
+    assert_eq!(press("/modules/libretto/sends/1/again", ""), "/modules/libretto/sends/1?did=lib_sent");
+    visit(
+        &mut b,
+        &mut c,
+        &[
+            ("/items/301", "lib-note-sent", "[data-role=libretto-open][target=_blank]"),
+            ("/modules/libretto", "lib-sent", "[data-section=libretto-sent] [data-role=row]"),
+        ],
+    );
 }
 
 /// 기기 승인: 이 맥 안 문(보기만)에서 승인을 요청하면 숫자가 크게 보이고, 사람 기기의 지금 화면 아래 칸에 숫자 넣는 칸이 뜬다.

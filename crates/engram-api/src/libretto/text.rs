@@ -376,50 +376,53 @@ fn inline(line: &str, cx: &mut Cx<'_>, md: bool) -> String {
             i += 2;
             continue;
         }
-        if c == '!' && t.get(i + 1) == Some(&'[') {
-            if let Some((alt, end)) = image(&t, i) {
-                let alt = engram_mdhtml::wiki_plain(alt.trim());
-                let alt = one_line(&alt);
-                o.push_str(MARK);
-                o.push_str(" 그림");
-                if !alt.is_empty() {
-                    o.push_str(": ");
-                    o.push_str(&escape(&alt));
-                }
-                cx.out.images.push(alt);
-                i = end;
-                continue;
+        if c == '!'
+            && t.get(i + 1) == Some(&'[')
+            && let Some((alt, end)) = image(&t, i)
+        {
+            let alt = engram_mdhtml::wiki_plain(alt.trim());
+            let alt = one_line(&alt);
+            o.push_str(MARK);
+            o.push_str(" 그림");
+            if !alt.is_empty() {
+                o.push_str(": ");
+                o.push_str(&escape(&alt));
             }
+            cx.out.images.push(alt);
+            i = end;
+            continue;
         }
-        if c == '[' && t.get(i + 1) == Some(&'[') {
-            if let Some((inner, end)) = wiki(&t, i) {
-                let shown = wiki_out(&inner, cx);
-                o.push_str(&if md { escape(&shown) } else { shown });
-                i = end;
-                continue;
-            }
+        if c == '['
+            && t.get(i + 1) == Some(&'[')
+            && let Some((inner, end)) = wiki(&t, i)
+        {
+            let shown = wiki_out(&inner, cx);
+            o.push_str(&if md { escape(&shown) } else { shown });
+            i = end;
+            continue;
         }
-        if md && c == '[' {
-            if let Some((text, dest, end)) = link(&t, i) {
-                let text_out = inline(&text, cx, true);
-                let url = dest.trim().trim_start_matches('<');
-                let url = url.split(['>', ' ', '\t']).next().unwrap_or("");
-                if keep(url, cx.hosts) {
-                    o.push('[');
-                    o.push_str(&text_out);
-                    o.push_str("](");
-                    o.push_str(&dest);
-                    o.push(')');
-                } else {
-                    cx.out.links.push(one_line(&engram_mdhtml::wiki_plain(&text)));
-                    if inner_url(url, cx.hosts) && url.contains("://") {
-                        cx.out.inner += 1;
-                    }
-                    o.push_str(&text_out);
+        if md
+            && c == '['
+            && let Some((text, dest, end)) = link(&t, i)
+        {
+            let text_out = inline(&text, cx, true);
+            let url = dest.trim().trim_start_matches('<');
+            let url = url.split(['>', ' ', '\t']).next().unwrap_or("");
+            if keep(url, cx.hosts) {
+                o.push('[');
+                o.push_str(&text_out);
+                o.push_str("](");
+                o.push_str(&dest);
+                o.push(')');
+            } else {
+                cx.out.links.push(one_line(&engram_mdhtml::wiki_plain(&text)));
+                if inner_url(url, cx.hosts) && url.contains("://") {
+                    cx.out.inner += 1;
                 }
-                i = end;
-                continue;
+                o.push_str(&text_out);
             }
+            i = end;
+            continue;
         }
         if md && c == '<' {
             // 자동 링크 `<https://…>`. 바깥 http(s) 만 두고, 안쪽이면 표시, 나머지는 글자로

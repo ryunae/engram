@@ -165,6 +165,8 @@ pub struct Row {
     pub href: Option<String>,
     /// 넓은 화면에서 가운데 칸에 열린 줄. HTML 에만 그린다.
     pub sel: bool,
+    /// 제목 주소가 엔그램 밖이다(리베레토 글). 새 창으로 열고 이 화면의 주소를 넘기지 않는다.
+    pub away: bool,
 }
 
 impl Row {
@@ -182,6 +184,7 @@ impl Row {
             flagged: false,
             href: None,
             sel: false,
+            away: false,
         }
     }
 }
@@ -302,6 +305,48 @@ pub enum Block {
     Fix(Box<FixForm>),
     /// 별 이름 바꾸기 양식.
     Rename(Box<RenameForm>),
+    /// 리베레토로 보낼 글(보내기 전 확인, 보낸 줄 하나).
+    Send(Box<SendView>),
+}
+
+/// 리베레토로 보낼 글. 보내기 전 확인(`check`)과 보낸 줄 하나(`sent`)가 같은 부품이다. 나갈 제목과 본문은 받는 쪽에 가는
+/// 그대로(API 가 바꾼 뒤)이고, 바꾼 것(그림, 푼 링크, 가린 노트, 안쪽 주소)과 막는 까닭을 함께 단다.
+#[derive(Clone, Debug)]
+pub struct SendView {
+    /// `check`, `sent`.
+    pub code: &'static str,
+    /// 보낸 줄 번호(`sent`).
+    pub id: Option<String>,
+    /// 보낸 줄의 상태(`sending`, `retry`, `off`, `stopped`, `done`, `cancelled`). 확인 화면은 없다.
+    pub state: Option<String>,
+    pub title: String,
+    pub body: String,
+    /// 노트(번호, 제목). 지운 노트면 없다.
+    pub note: Option<(String, String)>,
+    /// 칸 줄(이름, 값).
+    pub fields: Vec<(&'static str, String)>,
+    /// 막는 까닭과 상태 풀이.
+    pub notes: Vec<Notice>,
+    /// 보내기, 다시 보내기, 보내기 취소. 쓸 수 있는 사람에게만 그린다(막는 것은 서버다).
+    pub acts: Vec<Act>,
+    /// 리베레토에서 열기(받은 쪽이 준 글 주소, 등록한 https 사이트 안의 것만). 새 창으로 연다.
+    pub open: Option<String>,
+    /// 돌아갈 곳(글자, 주소).
+    pub back: (&'static str, String),
+}
+
+/// 노트 화면의 리베레토 칸. 리베레토 연결이 켜졌고 주인 쪽이 볼 때만 있다.
+#[derive(Clone, Debug)]
+pub struct SendSide {
+    /// `new`(보낸 적 없음), `sent`(보냄), `open`(보내는 중이거나 멈춤).
+    pub code: &'static str,
+    /// 한 줄 상태(보낸 때, 원본은 리베레토, 보낸 뒤 고침, 멈춘 까닭).
+    pub line: Option<String>,
+    pub warn: bool,
+    /// 가는 길(글자, 주소): 보내기 전 확인 또는 보낼 글 확인.
+    pub go: Option<(&'static str, String)>,
+    /// 리베레토에서 열기(새 창).
+    pub open: Option<String>,
 }
 
 /// 지도 위의 별 하나.
@@ -605,6 +650,8 @@ pub struct ItemView {
     pub stars_fix: Option<String>,
     /// 연 별 고치기 양식. 열려 있으면 본문 자리에 그린다(폰에서 본문 아래로 내려가지 않게).
     pub stars_form: Option<Box<FixForm>>,
+    /// 리베레토 칸(노트만, 연결이 켜졌을 때).
+    pub send: Option<SendSide>,
 }
 
 /// 제안 하나(`/proposals/{id}`, 화면 11). 묻는 것, 누가 언제, 까닭, 바뀔 값, 고르기.
@@ -823,6 +870,26 @@ pub struct DoorView {
     pub last_read: Option<String>,
     /// 반대로 바꾸는 동작(`module`, 칸 `on`). 쓸 수 있는 사람에게만 그린다(막는 것은 서버다).
     pub act: Option<Act>,
+    /// 보내는 연결(리베레토)의 상태. 론도처럼 바깥이 가지러 오는 연결은 없다.
+    pub send: Option<SendState>,
+}
+
+/// 보내는 연결(엔그램이 밖으로 보냄, 리베레토)의 상태(API `GET /libretto`). 토큰 값은 오지 않는다(있는지만).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SendState {
+    /// 받는 쪽 주소와 토큰 파일이 다 있어 보낼 수 있다.
+    pub ready: bool,
+    /// 받는 쪽 사이트(`https://example.com`). 설정에 없거나 틀리면 없다.
+    pub site: Option<String>,
+    pub token: bool,
+    /// 받은 글 수.
+    pub done: usize,
+    /// 손볼 글 수(다시 보낼 차례, 꺼져 멈춤, 멈춤).
+    pub fix: usize,
+    /// 보내는 중인 수.
+    pub sending: usize,
+    /// 마지막으로 받은 때(보이는 글).
+    pub last_done: Option<String>,
 }
 
 /// 바깥 모듈 하나(`outer`). 「연결」 화면에서는 카드(스위치, 칸 줄, 그 화면 열기), 모듈 화면에서는 머리(연결 설정으로)다.
@@ -999,6 +1066,7 @@ impl Doc {
                 Block::Split(f) => add(f.act.action),
                 Block::Fix(f) => add(f.act.action),
                 Block::Rename(f) => add(f.act.action),
+                Block::Send(v) => v.acts.iter().for_each(|a| add(a.action)),
                 _ => {}
             }
         }
@@ -1056,6 +1124,7 @@ fn row_json(r: &Row) -> Value {
         ("done", Value::Bool(r.done)),
         ("flagged", Value::Bool(r.flagged)),
         ("href", opt(r.href.as_deref())),
+        ("away", Value::Bool(r.away)),
         ("actions", Value::List(acts)),
     ])
 }
@@ -1106,7 +1175,89 @@ fn item_json(it: &ItemView) -> Value {
         ("stars", Value::List(it.stars.iter().map(|(n, h)| Value::dict([("name", Value::str(n)), ("href", Value::str(h))])).collect())),
         ("stars_fix", opt(it.stars_fix.as_deref())),
         ("stars_form", it.stars_form.as_deref().map_or(Value::Null, fix_json)),
+        ("libretto", it.send.as_ref().map_or(Value::Null, side_json)),
     ])
+}
+
+/// 노트 화면의 리베레토 칸.
+fn side_json(s: &SendSide) -> Value {
+    Value::dict([
+        ("state", Value::str(s.code)),
+        ("text", opt(s.line.as_deref())),
+        ("warn", Value::Bool(s.warn)),
+        ("go", s.go.as_ref().map_or(Value::Null, |(t, h)| Value::dict([("text", Value::str(*t)), ("href", Value::str(h))]))),
+        ("open", opt(s.open.as_deref())),
+    ])
+}
+
+fn fields_json(f: &[(&'static str, String)]) -> Value {
+    Value::List(f.iter().map(|(k, v)| Value::dict([("name", Value::str(*k)), ("value", Value::str(v))])).collect())
+}
+
+fn notice_json(n: &Notice) -> Value {
+    Value::dict([
+        ("role", Value::str(role::NOTICE)),
+        ("level", Value::str(if n.level == Level::Warn { "warn" } else { "info" })),
+        ("code", Value::str(n.code)),
+        ("text", Value::str(&n.text)),
+    ])
+}
+
+/// 리베레토로 보낼 글. 본문은 받는 쪽에 가는 그대로다.
+fn send_json(v: &SendView) -> Value {
+    Value::dict([
+        ("role", Value::str(role::SEND)),
+        ("code", Value::str(v.code)),
+        ("id", opt(v.id.as_deref())),
+        ("state", opt(v.state.as_deref())),
+        (
+            "note",
+            v.note.as_ref().map_or(Value::Null, |(id, t)| {
+                Value::dict([
+                    ("id", Value::str(id)),
+                    ("title", Value::str(t)),
+                    ("href", Value::str(format!("{}{id}", crate::views::item::PREFIX))),
+                ])
+            }),
+        ),
+        ("title", Value::str(&v.title)),
+        ("body", Value::str(&v.body)),
+        ("fields", fields_json(&v.fields)),
+        ("notices", Value::List(v.notes.iter().map(notice_json).collect())),
+        ("actions", Value::List(v.acts.iter().map(act_json).collect())),
+        ("open", opt(v.open.as_deref())),
+        ("back", Value::dict([("text", Value::str(v.back.0)), ("href", Value::str(&v.back.1))])),
+    ])
+}
+
+fn send_md(v: &SendView) -> String {
+    let mut out = format!("## {} | {}\n\n", if v.code == "check" { words::LIB_CHECK } else { words::LIB_SENT_ONE }, md_inline(&v.title));
+    if let Some((id, t)) = &v.note {
+        out.push_str(&format!("{}: [{}]({}{id}.md) #{id}\n\n", words::F_NOTE, md_inline(t), crate::views::item::PREFIX));
+    }
+    for n in &v.notes {
+        out.push_str(&format!("> {} ({})\n\n", md_inline(&n.text), n.code));
+    }
+    for (k, val) in &v.fields {
+        out.push_str(&format!("- {k}: {}\n", md_inline(val)));
+    }
+    if !v.fields.is_empty() {
+        out.push('\n');
+    }
+    // 나갈 본문은 그대로 싣는다(받는 쪽에 가는 글). 울타리는 본문에 없는 길이로
+    let fence = "`".repeat(v.body.split('\n').map(|l| l.chars().take_while(|c| *c == '`').count()).max().unwrap_or(0).max(2) + 1);
+    out.push_str(&format!("### {}\n\n{fence}text\n{}\n{fence}\n\n", words::LIB_BODY, v.body.trim_end()));
+    for a in &v.acts {
+        out.push_str(&act_md(a));
+    }
+    if !v.acts.is_empty() {
+        out.push('\n');
+    }
+    if let Some(u) = &v.open {
+        out.push_str(&format!("[{}]({u})\n\n", words::LIB_OPEN));
+    }
+    out.push_str(&format!("[{}]({})\n\n", v.back.0, v.back.1));
+    out
 }
 
 /// 봇이 고치기에 보낼 칸: 판(v)은 늘, 제목, 고칠 수 있으면 본문, 날짜·시각·반복·프로젝트, 틀 칸은 `f.<이름>`.
@@ -1345,6 +1496,18 @@ fn item_md(it: &ItemView) -> String {
     if let Some(f) = &it.stars_form {
         out.push_str(&fix_md(f));
     }
+    if let Some(s) = &it.send {
+        out.push_str(&format!("### {}\n\n", words::LIBRETTO));
+        if let Some(l) = &s.line {
+            out.push_str(&format!("{}\n\n", md_inline(l)));
+        }
+        if let Some((t, h)) = &s.go {
+            out.push_str(&format!("[{t}]({h}.md)\n\n"));
+        }
+        if let Some(u) = &s.open {
+            out.push_str(&format!("[{}]({u})\n\n", words::LIB_OPEN));
+        }
+    }
     if !it.margin.is_empty() {
         out.push_str(&format!("### {}\n\n", words::MARGIN_TITLE));
         for r in &it.margin {
@@ -1411,6 +1574,20 @@ fn door_json(d: Option<&DoorView>) -> Value {
             ("until", opt_str(d.until.as_ref())),
             ("last_read", opt_str(d.last_read.as_ref())),
             ("action", d.act.as_ref().map_or(Value::Null, act_json)),
+            (
+                "send",
+                d.send.as_ref().map_or(Value::Null, |s| {
+                    Value::dict([
+                        ("ready", Value::Bool(s.ready)),
+                        ("site", opt(s.site.as_deref())),
+                        ("token", Value::Bool(s.token)),
+                        ("done", Value::int(s.done as i128)),
+                        ("fix", Value::int(s.fix as i128)),
+                        ("sending", Value::int(s.sending as i128)),
+                        ("last_done", opt(s.last_done.as_deref())),
+                    ])
+                }),
+            ),
         ]),
     }
 }
@@ -1587,12 +1764,8 @@ fn block_json(b: &Block) -> Value {
             }
             Value::Dict(m.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
         }
-        Block::Notice(n) => Value::dict([
-            ("role", Value::str(role::NOTICE)),
-            ("level", Value::str(if n.level == Level::Warn { "warn" } else { "info" })),
-            ("code", Value::str(n.code)),
-            ("text", Value::str(&n.text)),
-        ]),
+        Block::Notice(n) => notice_json(n),
+        Block::Send(v) => send_json(v),
         Block::NowBar(n) => Value::dict([
             ("role", Value::str(role::NOWBAR)),
             ("at", Value::str(&n.at)),
@@ -2081,6 +2254,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
                     out.push_str(&format!("[{}]({n})\n\n", words::NEXT_PAGE));
                 }
             }
+            Block::Send(v) => out.push_str(&send_md(v)),
             Block::Map(m) => out.push_str(&map_md(m)),
             Block::Star(h) => out.push_str(&star_md(h)),
             Block::Split(f) => out.push_str(&split_md(f)),

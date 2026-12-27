@@ -253,6 +253,8 @@ main .seat { padding-top: var(--sp-4); }
 /* 제안 하나: 묻는 것, 대상과 까닭, 바뀔 값, 고르기 */
 .prop { max-width: var(--page-w); padding: var(--sp-3) var(--sp-4) var(--sp-4); display: grid; gap: var(--sp-3); }
 .prop .flds { margin: 0; }
+/* 리베레토로 보낼 글(제안 카드와 같은 틀): 알림은 카드 칸 사이 간격만 쓴다 */
+.send > .notice { margin: 0; }
 .prop .edit { margin-top: 0; }
 .chg { display: grid; gap: var(--sp-2); }
 .chg h2 { font: 700 var(--fs-sub)/1.2 var(--sans); color: var(--sub); margin: 0; }

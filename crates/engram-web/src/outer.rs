@@ -4,8 +4,10 @@
 //! 모듈 하나는 [`ALL`] 의 한 줄이다. 엔그램에 받는 문(코어 모듈의 연결, `engram_core::module::Module::door`)이 있으면
 //! 주인이 스위치로 켜고 끄고, 없으면 「준비 중」으로 보이기만 한다. 상태는 문의 API 머리(`GET /rondo`, 주인만)로 매번 읽는다.
 //! - 꺼짐: 설정 `[modules] enabled` 에 없거나 스위치가 닫힘. 메뉴 칸이 없다.
-//! - 연결 전: 스위치는 열렸는데 바깥 쪽이 아직 없다(그 연결의 토큰이 없음). 메뉴 칸은 경고 그림으로 남는다.
-//! - 켜짐: 스위치가 열렸고 읽어 갈 토큰이 있다. 론도는 서버가 없어 끊김을 알 수 없으니 마지막으로 읽은 때만 보인다.
+//! - 연결 전: 스위치는 열렸는데 바깥 쪽이 아직 없다(론도는 그 연결의 토큰이 없음, 리베레토는 받는 주소나 토큰 파일이 없음).
+//!   메뉴 칸은 경고 그림으로 남는다.
+//! - 켜짐: 스위치가 열렸고 바깥과 이을 수 있다. 론도는 서버가 없어 끊김을 알 수 없으니 마지막으로 읽은 때만 보인다.
+//!   리베레토는 엔그램이 보내는 쪽이라 보낸 글 수, 손볼 글 수, 마지막으로 보낸 때를 보인다(손볼 글이 있으면 메뉴 칸에 경고 그림).
 //!
 //! 모듈 화면에 무엇을 보일지는 각 모듈 프로젝트가 정한다. 엔그램은 들어올 자리와 지금 엔그램에 있는 정보만 그린다.
 //! 새 모듈을 붙일 때: [`ALL`] 에 한 줄, `words` 에 이름과 하는 일, 받는 문이 생기면 코어 모듈(door)을 더하고 `door` 에 그 이름.
@@ -17,7 +19,7 @@ use jiff::civil::Date;
 use crate::Web;
 use crate::actions::find;
 use crate::api::bearer;
-use crate::doc::{Act, DoorView, LinkView};
+use crate::doc::{Act, DoorView, LinkView, SendState};
 use crate::guard::Caller;
 use crate::icons::Icon;
 use crate::views::proposal::when;
@@ -62,7 +64,7 @@ pub const ALL: [Outer; 2] = [
         title: words::LIBRETTO,
         role: words::LIBRETTO_ROLE,
         icon: Icon::Book,
-        door: None,
+        door: Some("libretto"),
         out: words::LIBRETTO_OUT,
         incoming: words::LIBRETTO_IN,
         rule: words::LIBRETTO_RULE,
@@ -81,7 +83,7 @@ pub fn href(name: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link {
     On,
-    /// 켰지만 연결 전(토큰 없음).
+    /// 켰지만 연결 전(론도는 토큰 없음, 리베레토는 받는 주소나 토큰 파일 없음).
     Waiting,
     Off,
     /// 받는 문이 아직 없다.
@@ -168,6 +170,22 @@ pub fn door_view(web: &Web, name: &str, v: &Value, today: Date, can: bool, back:
         None
     };
     let tokens = list(v, "tokens");
+    // 보내는 연결(리베레토)은 토큰 목록 대신 보낼 준비(ready)와 보낸 줄의 수를 준다
+    let send = matches!(get(v, "ready"), Some(Value::Bool(_))).then(|| {
+        let count = |k: &str| match get(v, "counts").and_then(|c| get(c, k)) {
+            Some(Value::Int(n)) => n.parse().unwrap_or(0),
+            _ => 0,
+        };
+        SendState {
+            ready: matches!(get(v, "ready"), Some(Value::Bool(true))),
+            site: s(v, "site").map(str::to_owned),
+            token: matches!(get(v, "token"), Some(Value::Bool(true))),
+            done: count("done"),
+            fix: count("retry") + count("off") + count("stopped"),
+            sending: count("sending"),
+            last_done: when(web, s(v, "last_done"), today),
+        }
+    });
     DoorView {
         open,
         at: when(web, s(v, "at"), today),
@@ -179,14 +197,16 @@ pub fn door_view(web: &Web, name: &str, v: &Value, today: Date, can: bool, back:
         until: until(web, tokens, today),
         last_read: when(web, s(v, "last_read"), today),
         act,
+        send,
     }
 }
 
 fn link_of(d: &DoorView) -> Link {
-    match (d.open, d.tokens) {
-        (false, _) => Link::Off,
-        (true, 0) => Link::Waiting,
-        (true, _) => Link::On,
+    match (d.open, &d.send, d.tokens) {
+        (false, _, _) => Link::Off,
+        (true, Some(s), _) if s.ready => Link::On,
+        (true, Some(_), _) | (true, None, 0) => Link::Waiting,
+        (true, None, _) => Link::On,
     }
 }
 
@@ -226,8 +246,13 @@ pub struct ModTab {
     pub title: &'static str,
     pub icon: Icon,
     pub href: String,
-    /// 연결 전: 칸에 경고 그림.
+    /// 연결 전이거나 손볼 글(멈춘 보내기)이 있다: 칸에 경고 그림.
     pub warn: bool,
+}
+
+/// 손볼 글 수(보내는 연결만).
+fn fix_count(st: &Status) -> usize {
+    st.door.as_ref().and_then(|d| d.send.as_ref()).map_or(0, |s| s.fix)
 }
 
 pub fn tab_of(st: &Status) -> Option<ModTab> {
@@ -236,7 +261,7 @@ pub fn tab_of(st: &Status) -> Option<ModTab> {
         title: st.outer.title,
         icon: st.outer.icon,
         href: href(st.outer.name),
-        warn: st.link == Link::Waiting,
+        warn: st.link == Link::Waiting || fix_count(st) > 0,
     })
 }
 
@@ -255,6 +280,22 @@ pub fn view(st: &Status, head: bool) -> LinkView {
     let o = st.outer;
     let mut fields: Vec<(&'static str, String)> = Vec::new();
     match (&st.door, st.link) {
+        (Some(DoorView { send: Some(sv), open, at, .. }), _) => {
+            fields.push((if *open { words::F_OUT } else { words::F_OUT_IF }, o.out.to_owned()));
+            if *open {
+                fields.push((words::F_IN, o.incoming.to_owned()));
+            }
+            fields.push((words::F_SITE, sv.site.clone().unwrap_or_else(|| words::NOT_SET.to_owned())));
+            fields.push((words::F_TOKEN, if sv.token { words::HAVE } else { words::NONE }.to_owned()));
+            fields.push((words::F_SENT_COUNT, words::lib_count(sv.done)));
+            fields.push((words::F_LAST_SENT, sv.last_done.clone().unwrap_or_else(|| words::NONE_YET.to_owned())));
+            if sv.fix > 0 {
+                fields.push((words::F_FIX, words::lib_count(sv.fix)));
+            }
+            if let Some(at) = at {
+                fields.push((words::F_AT, at.clone()));
+            }
+        }
         (Some(d), _) => {
             let out = d.marked.map_or_else(|| o.out.to_owned(), |n| format!("{} {n}개", o.out));
             fields.push((if d.open { words::F_OUT } else { words::F_OUT_IF }, out));
@@ -293,7 +334,12 @@ mod tests {
     use super::*;
 
     fn door(open: bool, tokens: usize) -> DoorView {
-        DoorView { open, at: None, marked: Some(2), tokens, until: None, last_read: None, act: None }
+        DoorView { open, at: None, marked: Some(2), tokens, until: None, last_read: None, act: None, send: None }
+    }
+
+    fn sender(open: bool, ready: bool, fix: usize) -> DoorView {
+        let send = SendState { ready, site: Some("https://example.com".into()), token: ready, fix, ..SendState::default() };
+        DoorView { marked: None, send: Some(send), ..door(open, 0) }
     }
 
     #[test]
@@ -301,6 +347,10 @@ mod tests {
         assert_eq!(link_of(&door(false, 1)), Link::Off);
         assert_eq!(link_of(&door(true, 0)), Link::Waiting);
         assert_eq!(link_of(&door(true, 1)), Link::On);
+        // 보내는 연결은 토큰 목록이 아니라 보낼 준비(받는 주소와 토큰 파일)로 가른다
+        assert_eq!(link_of(&sender(false, true, 0)), Link::Off);
+        assert_eq!(link_of(&sender(true, false, 0)), Link::Waiting);
+        assert_eq!(link_of(&sender(true, true, 0)), Link::On);
         assert!(Link::On.in_menu() && Link::Waiting.in_menu());
         assert!(!Link::Off.in_menu() && !Link::Soon.in_menu() && !Link::Hidden("door_hidden").in_menu());
     }
@@ -322,9 +372,14 @@ mod tests {
         let v = view(&st, false);
         assert_eq!(v.fields[0], (words::F_OUT, format!("{} 2개", words::RONDO_OUT)));
         assert!(v.fields.contains(&(words::F_TOKEN, words::NONE.to_owned())));
-        let lib = Status { outer: &ALL[1], built: false, link: Link::Soon, door: None };
+        let lib = Status { outer: &ALL[1], built: true, link: Link::On, door: Some(sender(true, true, 2)) };
         let v = view(&lib, false);
-        assert!(v.door.is_none());
-        assert_eq!(v.fields.len(), 2);
+        assert!(v.door.is_some());
+        assert!(v.fields.contains(&(words::F_SITE, "https://example.com".to_owned())), "{:?}", v.fields);
+        assert!(v.fields.contains(&(words::F_TOKEN, words::HAVE.to_owned())), "토큰은 있는지만 보인다");
+        assert!(v.fields.contains(&(words::F_FIX, "2개".to_owned())));
+        assert!(tab_of(&lib).is_some_and(|t| t.warn), "손볼 글이 있으면 메뉴 칸에 경고 그림");
+        let calm = Status { door: Some(sender(true, true, 0)), ..lib };
+        assert!(tab_of(&calm).is_some_and(|t| !t.warn));
     }
 }

@@ -3,6 +3,7 @@
 pub mod bots;
 pub mod find;
 pub mod item;
+pub mod libretto;
 pub mod modules;
 pub mod now;
 pub mod proposal;
@@ -248,6 +249,24 @@ async fn modules_page(State(web): State<Arc<Web>>, Extension(who): Extension<Cal
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
+/// 리베레토로 보내기 전 확인(`/modules/libretto/send/<노트>`)과 보낸 줄 하나(`/modules/libretto/sends/<줄>`).
+/// 보내기, 다시 보내기, 취소(POST)는 동작 표가 단다.
+async fn libretto_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let (fmt, _, _) = Format::pick(&path, req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = libretto::Ask { did: one("did"), say: one("say") };
+    let d = if let Some(id) = libretto::id_of(&path, libretto::SEND_PREFIX) {
+        libretto::check(&web, &who, id, &ask).await
+    } else if let Some(sid) = libretto::id_of(&path, libretto::SENT_PREFIX) {
+        libretto::sent(&web, &who, sid, &ask).await
+    } else {
+        return refuse(&web, &path, req.headers(), 404, "not_found");
+    };
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
 async fn set_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let path = req.uri().path().to_owned();
     let Some(id) = set::id_of(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
@@ -338,6 +357,9 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/modules.md", get(modules_page))
         .route("/modules.json", get(modules_page))
         .route("/modules/{name}", get(modules_page))
+        // 리베레토로 보내기 전 확인과 보낸 줄 하나. 보내기, 다시 보내기, 취소(POST)는 동작 표가 단다
+        .route("/modules/libretto/send/{id}", get(libretto_page))
+        .route("/modules/libretto/sends/{id}", get(libretto_page))
         // 별자리. 별 만들기·합치기·고정(POST …)은 동작 표가 단다(처리기는 다음 판)
         .route("/about", get(stars_page))
         .route("/about.md", get(stars_page))
