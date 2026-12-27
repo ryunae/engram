@@ -1,0 +1,92 @@
+[
+  {
+    "status": 200,
+    "error": "",
+    "next": "done",
+    "why": "처리함, 되풀이, 옛 초안, 곁에 둔 초안"
+  },
+  {
+    "status": 202,
+    "error": "",
+    "next": "done",
+    "why": "보관함"
+  },
+  {
+    "status": 404,
+    "error": "connection_off",
+    "next": "off",
+    "why": "연결이 꺼짐"
+  },
+  {
+    "status": 404,
+    "error": "no_route",
+    "next": "stop",
+    "why": "주소가 틀림"
+  },
+  {
+    "status": 400,
+    "error": "bad_data",
+    "next": "stop",
+    "why": "내용을 고쳐야 함"
+  },
+  {
+    "status": 401,
+    "error": "bad_token",
+    "next": "stop",
+    "why": "토큰을 고쳐야 함"
+  },
+  {
+    "status": 403,
+    "error": "kind_not_allowed",
+    "next": "stop",
+    "why": "허락을 고쳐야 함"
+  },
+  {
+    "status": 409,
+    "error": "id_reused",
+    "next": "stop",
+    "why": "번호를 고쳐야 함"
+  },
+  {
+    "status": 413,
+    "error": "too_large",
+    "next": "stop",
+    "why": "너무 큼"
+  },
+  {
+    "status": 301,
+    "error": "",
+    "next": "stop",
+    "why": "옮겨 간 주소로 따라가지 않음"
+  },
+  {
+    "status": 0,
+    "error": "",
+    "next": "retry",
+    "why": "연결 실패나 시간 넘김"
+  },
+  {
+    "status": 423,
+    "error": "read_only",
+    "next": "retry",
+    "why": "엔그램 정비 중"
+  },
+  {
+    "status": 429,
+    "error": "",
+    "next": "retry",
+    "why": "너무 잦음"
+  },
+  {
+    "status": 500,
+    "error": "",
+    "next": "retry",
+    "why": "받는 쪽 고장"
+  },
+  {
+    "status": 503,
+    "error": "",
+    "next": "retry",
+    "why": "받는 쪽이 쉬는 중"
+  }
+]

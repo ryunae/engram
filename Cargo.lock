@@ -711,6 +711,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "engram-core",
+ "engram-link",
  "engram-testkit",
  "hyper",
  "hyper-util",
@@ -780,6 +781,14 @@ dependencies = [
  "engram-cli",
  "engram-core",
  "indexmap",
+]
+
+[[package]]
+name = "engram-link"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

@@ -1,0 +1,28 @@
+{
+  "why": "보관한 것도 한 번만 둔다",
+  "first": {
+    "specversion": "1.0",
+    "source": "/rondo",
+    "id": "engram-pr-301-done",
+    "type": "photo.add.v1",
+    "time": "2026-12-27T14:00:00+09:00",
+    "data": {
+      "title": "글씨를 고딕으로",
+      "result": "머지됨"
+    }
+  },
+  "second": {
+    "specversion": "1.0",
+    "source": "/rondo",
+    "id": "engram-pr-301-done",
+    "type": "photo.add.v1",
+    "time": "2026-12-27T14:00:00+09:00",
+    "data": {
+      "title": "글씨를 고딕으로",
+      "result": "머지됨"
+    }
+  },
+  "expect": {
+    "state": "same"
+  }
+}

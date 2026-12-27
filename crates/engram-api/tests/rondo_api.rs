@@ -152,6 +152,12 @@ fn rondo_reads_only_marked_memories_while_the_owner_keeps_it_open() {
     let (st, b) = call("GET", &format!("/brief?project={}", common::q("론도 저장소")), None, &rondo);
     assert_eq!(st, 200, "{b}");
     assert_eq!(memory_ids(&b), [marked, own], "{b}");
+    // 이 답이 모듈 연결의 약속 context.read.v1 이다. 칸을 빼거나 바꾸면 론도가 읽지 못한다
+    let context = engram_link::ContextRead::read(&b).unwrap();
+    assert_eq!(context.project.as_deref(), Some("론도 저장소"));
+    let mut ids: Vec<u64> = context.memories.iter().map(|m| m.id).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, [marked, own].map(i64::unsigned_abs), "{b}");
     // 기억 목록은 번호·제목·태그만
     let (st, m) = call("GET", "/memories", None, &rondo);
     assert_eq!(st, 200, "{m}");

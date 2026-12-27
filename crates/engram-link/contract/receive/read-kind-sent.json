@@ -1,0 +1,20 @@
+{
+  "why": "읽는 종류는 허락했어도 봉투로 보낼 수 없다",
+  "source": "/rondo",
+  "allow": [
+    "context.read.v1",
+    "work.result.v1"
+  ],
+  "message": {
+    "specversion": "1.0",
+    "source": "/rondo",
+    "id": "engram-pr-301-done",
+    "type": "context.read.v1",
+    "time": "2026-12-27T14:00:00+09:00",
+    "data": {}
+  },
+  "expect": {
+    "error": "kind_not_allowed",
+    "field": "type"
+  }
+}

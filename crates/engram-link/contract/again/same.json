@@ -1,0 +1,28 @@
+{
+  "why": "다시 보내며 시각과 칸의 순서가 바뀌어도 같은 것이다",
+  "first": {
+    "specversion": "1.0",
+    "source": "/rondo",
+    "id": "engram-pr-301-done",
+    "type": "work.result.v1",
+    "time": "2026-12-27T14:00:00+09:00",
+    "data": {
+      "title": "글씨를 고딕으로",
+      "result": "머지됨"
+    }
+  },
+  "second": {
+    "specversion": "1.0",
+    "source": "/rondo",
+    "id": "engram-pr-301-done",
+    "type": "work.result.v1",
+    "time": "2026-12-27T15:30:00+09:00",
+    "data": {
+      "result": "머지됨",
+      "title": "글씨를 고딕으로"
+    }
+  },
+  "expect": {
+    "state": "same"
+  }
+}

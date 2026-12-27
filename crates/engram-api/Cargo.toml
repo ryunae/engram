@@ -32,5 +32,6 @@ tower = { version = "0.5", features = ["util"] }
 ureq = { version = "2", default-features = false }
 
 [dev-dependencies]
+engram-link = { path = "../engram-link" }
 engram-testkit = { path = "../engram-testkit" }
 serde_json = { version = "1", features = ["preserve_order"] }

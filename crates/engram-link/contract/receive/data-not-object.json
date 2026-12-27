@@ -1,0 +1,20 @@
+{
+  "why": "내용이 객체가 아니다",
+  "source": "/rondo",
+  "allow": [
+    "context.read.v1",
+    "work.result.v1"
+  ],
+  "message": {
+    "specversion": "1.0",
+    "source": "/rondo",
+    "id": "engram-pr-301-done",
+    "type": "work.result.v1",
+    "time": "2026-12-27T14:00:00+09:00",
+    "data": "머지됨"
+  },
+  "expect": {
+    "error": "bad_envelope",
+    "field": "data"
+  }
+}

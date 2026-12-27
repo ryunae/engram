@@ -1,0 +1,26 @@
+{
+  "why": "모든 칸이 있는 일 결과",
+  "source": "/rondo",
+  "allow": [
+    "context.read.v1",
+    "work.result.v1"
+  ],
+  "message": {
+    "specversion": "1.0",
+    "source": "/rondo",
+    "id": "engram-pr-301-done",
+    "type": "work.result.v1",
+    "time": "2026-12-27T14:00:00+09:00",
+    "data": {
+      "title": "글씨를 고딕으로",
+      "result": "머지됨",
+      "repo": "example/engram",
+      "url": "https://github.com/example/engram/pull/301",
+      "job": "engram/web-type"
+    }
+  },
+  "expect": {
+    "state": "accepted",
+    "extra": []
+  }
+}
