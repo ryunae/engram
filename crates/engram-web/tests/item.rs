@@ -1,5 +1,5 @@
 //! 항목 화면(`/items/{id}`) 시험: 세 형식, 본문 그리기, 고치기(제목, 본문, 날짜, 틀 칸), 거절 뒤 친 글 지키기,
-//! 봇과 노트 본문, 긴 본문, 할 일·일정 자세히(앞일·뒷일, 끝 시각, 끝 날, 반복, 프로젝트). 사람은 serve 문의 사람 기기(phone), 봇은 토큰으로 보낸다.
+//! 봇과 노트 본문, 긴 본문(이어 붙이기, 쪽 넘기기), 본문 링크와 그림·붙인 파일, 할 일·일정 자세히(앞일·뒷일, 끝 시각, 끝 날, 반복, 프로젝트). 사람은 serve 문의 사람 기기(phone), 봇은 토큰으로 보낸다.
 
 mod common;
 
@@ -49,7 +49,7 @@ fn note_page_in_three_formats() {
     let body = html.split("data-role=\"item-body\"").nth(1).expect("본문").split("data-col=\"line\"").next().unwrap();
     assert!(body.contains("<strong>예시</strong>"), "마크다운을 그린다: {body}");
     assert!(!body.contains("아침 생각"), "제목과 같은 첫 줄은 본문에서 다시 그리지 않는다: {body}");
-    assert!(body.contains("href=\"https://old.example:8769/file/3\""), "안쪽 주소는 옛 화면으로: {body}");
+    assert!(body.contains("<a href=\"/file/3\">둘</a>"), "붙인 파일은 이 화면이 낸다: {body}");
     assert!(html.contains("href=\"/items/301?edit=1\" data-role=\"action\" data-action=\"edit\""), "고치기 단추");
     assert!(html.contains("href=\"https://old.example:8769/item/301\""), "옛 화면에서 열기");
     assert!(html.contains("rel=\"alternate\" type=\"text/markdown\" href=\"/items/301.md\""), "{html}");
@@ -208,7 +208,7 @@ fn bots_edit_fields_but_not_note_bodies() {
     let r = bot_post(s.local, "/items/202", &json!({"v": "2", "body": "챙길 것: 예시 서류"}));
     assert_eq!(r.status, 200, "{}", r.text());
 
-    // 긴 본문: 앞부분만 보이고 본문은 고치지 않는다
+    // 긴 본문: 본문은 고치지 않는다
     let html = request(s.served, "GET", "/items/302?edit=1", None, &served_headers()).text();
     assert!(!html.contains("<textarea") && html.contains("name=\"title\""), "{html}");
     let v = request(s.served, "GET", "/items/302.json", None, &served_headers()).json();
@@ -216,6 +216,136 @@ fn bots_edit_fields_but_not_note_bodies() {
     let r = post(s.served, "/items/302", "v=4&body=x", &served_form());
     assert_eq!(r.status, 422);
     assert!(r.text().contains("data-code=\"body_long\""));
+}
+
+/// 그린 본문(넓은 화면 곁 앞까지).
+fn drawn(html: &str) -> &str {
+    html.split("data-role=\"item-body\"").nth(1).expect("본문").split("data-col=\"line\"").next().unwrap()
+}
+
+#[test]
+fn note_links_pictures_and_files_stay_on_this_screen() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let html = request(s.served, "GET", "/items/304", None, &served_headers()).text();
+    let body = drawn(&html).split("<div class=\"acts\">").next().unwrap();
+    // 이 항목의 연결에서 찾은 이름(제목, 별칭, 다른 글자, 폴더 경로)은 이 화면의 항목으로. 한 줄에 링크 하나면 카드
+    assert!(body.contains("<div class=\"wcard\"><a href=\"/items/301\">아침 생각</a></div>"), "{body}");
+    assert!(body.contains("<a href=\"/items/301\">아침에 쓴 글</a>"), "{body}");
+    assert!(body.contains("<a href=\"/items/301\">새벽</a>"), "{body}");
+    assert!(body.contains("<a href=\"/items/301\">아침 생각</a>을"), "폴더 경로는 마지막 조각으로 찾고 보인다: {body}");
+    // 프로젝트는 아직 옛 화면에만 있다
+    assert!(body.contains("<a href=\"https://old.example:8769/project/501\">예시 프로젝트</a>"), "{body}");
+    // 연결에 없는 이름은 누르면 찾는다
+    assert!(body.contains("<a class=\"wnew\" href=\"/open?name=") && body.contains("\">없는 노트</a>"), "{body}");
+    // 그림과 붙인 파일은 이 화면 주소. 첫 그림은 커버, 그림 둘은 두 칸
+    assert!(body.contains("<p class=\"cover\"><img src=\"/img/5\""), "{body}");
+    assert!(body.contains("<p class=\"pics n2\"><span class=\"fig\"><img src=\"/img/7\""), "{body}");
+    assert!(body.contains("<a href=\"/file/6\">보고서.pdf</a>"), "{body}");
+    assert!(
+        !body.contains("old.example:8769/img") && !body.contains("old.example:8769/file") && !body.contains("old.example:8769/item"),
+        "{body}"
+    );
+    let ask: Vec<String> = calls.lock().unwrap().iter().map(|c| c.1.clone()).collect();
+    assert!(ask.iter().any(|p| p == "/links?id=304"), "{ask:?}");
+
+    // 그림: 넷 가운데 하나로만, 아무것도 싣지 않는 CSP, 다른 사이트가 끌어다 쓰지 못하게, 오래 둔다
+    let r = request(s.served, "GET", "/img/5", None, &served_headers());
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(r.body.starts_with(b"\x89PNG"));
+    assert_eq!(r.header("Content-Type"), Some("image/png"));
+    assert_eq!(r.header("Content-Security-Policy"), Some("default-src 'none'"));
+    assert_eq!(r.header("X-Content-Type-Options"), Some("nosniff"));
+    assert_eq!(r.header("Cross-Origin-Resource-Policy"), Some("same-origin"));
+    assert_eq!(r.header("Cache-Control"), Some("private, max-age=31536000, immutable"));
+    // 붙인 파일: 늘 내려받기, sandbox CSP, 페이지가 될 수 있는 종류는 이름표를 붙이지 않는다
+    let r = request(s.served, "GET", "/file/6", None, &served_headers());
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.header("Content-Type"), Some("application/pdf"));
+    assert_eq!(r.header("Content-Security-Policy"), Some("default-src 'none'; sandbox"));
+    assert!(
+        r.header("Content-Disposition").unwrap().starts_with("attachment; filename=\"___ (__).pdf\"; filename*=UTF-8''"),
+        "{:?}",
+        r.headers
+    );
+    let r = request(s.served, "GET", "/file/9", None, &served_headers());
+    assert_eq!(r.header("Content-Type"), Some("application/octet-stream"));
+    assert!(r.header("Content-Disposition").unwrap().starts_with("attachment;"));
+    assert_eq!(r.header("Content-Security-Policy"), Some("default-src 'none'; sandbox"));
+    // 장부가 꽂은 파일처럼 API 가 범위로 거절하면 403, 없는 번호와 숫자가 아닌 주소는 404
+    assert_eq!(request(s.served, "GET", "/file/10", None, &served_headers()).status, 403);
+    for path in ["/img/999", "/file/999", "/img/x5", "/file/1234567890123456789", "/img/"] {
+        assert_eq!(request(s.served, "GET", path, None, &served_headers()).status, 404, "{path}");
+    }
+
+    // 누가 묻는지는 화면 읽기와 같다: 사람 기기는 주인 토큰, 봇은 제 토큰
+    let auth_of = |path: &str| calls.lock().unwrap().iter().rev().find(|c| c.1 == path).and_then(|c| c.2.clone());
+    assert_eq!(auth_of("/image?id=5").as_deref(), Some(format!("Bearer {OWNER_TOKEN}").as_str()));
+    let bot = format!("Bearer {BOT_TOKEN}");
+    let r = request(s.local, "GET", "/file/6", None, &[("Authorization", bot.as_str())]);
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(auth_of("/file?id=6").as_deref(), Some(bot.as_str()));
+    // 사람 기기 목록에 없는 기기는 토큰 없이 묻는다(API 가 거절하면 403)
+    let other = site_as(&api.url(), "", "botbox");
+    let _ = request(other.served, "GET", "/img/7", None, &served_headers());
+    assert_eq!(auth_of("/image?id=7"), None);
+
+    // 없는 링크를 누르면: 하나면 그 항목(프로젝트는 옛 화면), 없거나 여럿이면 찾기(폴더 경로는 마지막 조각)
+    let open = |name: &str| request(s.served, "GET", &format!("/open?name={}", enc(name)), None, &served_headers());
+    assert_eq!(location(&open("아침 생각")), "/items/301");
+    assert_eq!(location(&open("예시 프로젝트")), "https://old.example:8769/project/501");
+    assert_eq!(location(&open("없는 노트")), format!("/find?q={}", enc("없는 노트")));
+    assert_eq!(location(&open("폴더/없는 노트")), format!("/find?q={}", enc("없는 노트")));
+    assert_eq!(location(&open("둘")), format!("/find?q={}", enc("둘")));
+    assert_eq!(open("").status, 404);
+    assert_eq!(open(&"가".repeat(201)).status, 404);
+}
+
+#[test]
+fn long_notes_join_parts_or_turn_pages() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    // 다섯 쪽까지는 이어 붙여 한 화면에(쪽 넘기기 없음)
+    let v = request(s.served, "GET", "/items/302.json", None, &served_headers()).json();
+    let it = &v["blocks"][0];
+    assert_eq!(it["body"], LONG_PARTS.concat());
+    assert_eq!((&it["page"], it["seam_fail"].as_bool(), it["long"].as_bool()), (&Value::Null, Some(false), Some(true)));
+    let html = request(s.served, "GET", "/items/302", None, &served_headers()).text();
+    assert!(drawn(&html).contains("앞쪽 글. 가운데 글. 뒤쪽 글."), "{html}");
+    assert!(!html.contains("data-role=\"turn\""), "{html}");
+
+    // 더 길면 쪽으로 넘긴다. n 쪽은 1~n+1 쪽만 읽는다
+    let html = request(s.served, "GET", "/items/305", None, &served_headers()).text();
+    let body = drawn(&html);
+    assert!(body.contains("1쪽 글입니다") && !body.contains("2쪽 글입니다"), "{body}");
+    assert!(html.contains("data-role=\"turn\" data-page=\"1\" data-pages=\"7\""), "{html}");
+    assert!(html.contains("href=\"/items/305?part=2\" rel=\"next\"") && !html.contains("rel=\"prev\""), "{html}");
+    calls.lock().unwrap().clear();
+    let html = request(s.served, "GET", "/items/305?part=3", None, &served_headers()).text();
+    let body = drawn(&html);
+    assert!(body.contains(">3쪽</h") && body.contains("3쪽 글입니다") && !body.contains("4쪽 글입니다"), "{body}");
+    assert!(html.contains("href=\"/items/305?part=2\" rel=\"prev\"") && html.contains("href=\"/items/305?part=4\" rel=\"next\""), "{html}");
+    let parts: Vec<String> =
+        calls.lock().unwrap().iter().filter_map(|c| c.1.strip_prefix("/item?id=305&part=").map(str::to_owned)).collect();
+    assert_eq!(parts.iter().max().map(String::as_str), Some("4"), "{parts:?}");
+    let html = request(s.served, "GET", "/items/305?part=7", None, &served_headers()).text();
+    assert!(html.contains("7쪽 글입니다") && html.contains("href=\"/items/305?part=6\" rel=\"prev\"") && !html.contains("rel=\"next\""));
+    // 봇에게도 같은 쪽: 마크다운은 앞뒤 쪽 주소, JSON 은 쪽 칸
+    let md = request(s.served, "GET", "/items/305.md?part=2", None, &served_headers()).text();
+    assert!(md.contains("## 2쪽") && md.contains("2/7쪽 | [앞 쪽](/items/305.md) | [다음 쪽](/items/305.md?part=3)"), "{md}");
+    let v = request(s.served, "GET", "/items/305.json?part=2", None, &served_headers()).json();
+    assert_eq!(v["blocks"][0]["page"], json!({"role": "turn", "page": 2, "pages": 7, "prev": "/items/305", "next": "/items/305?part=3"}));
+    // 없는 쪽은 404, 숫자가 아니면 첫 쪽
+    assert_eq!(request(s.served, "GET", "/items/305?part=8", None, &served_headers()).status, 404);
+    assert_eq!(request(s.served, "GET", "/items/305?part=0", None, &served_headers()).status, 404);
+    assert!(request(s.served, "GET", "/items/305?part=x", None, &served_headers()).text().contains("data-page=\"1\""));
+
+    // 읽는 사이 판이 바뀌면 첫 쪽만 보이고 다시 열라고 알린다
+    let html = request(s.served, "GET", "/items/306", None, &served_headers()).text();
+    assert!(drawn(&html).contains("첫 쪽 글.") && !html.contains("둘째 쪽 글."), "{html}");
+    assert!(html.contains("data-role=\"seam-fail\""), "{html}");
+    let v = request(s.served, "GET", "/items/306.json", None, &served_headers()).json();
+    assert_eq!(v["blocks"][0]["seam_fail"], true);
 }
 
 fn plan_of(v: &Value) -> Vec<(String, String)> {

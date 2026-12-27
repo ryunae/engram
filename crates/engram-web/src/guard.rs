@@ -190,7 +190,10 @@ pub fn secure_headers(headers: &mut HeaderMap) {
     let set = |h: &mut HeaderMap, k: HeaderName, v: &'static str| {
         h.insert(k, HeaderValue::from_static(v));
     };
-    set(headers, CONTENT_SECURITY_POLICY, CSP);
+    // 그림·파일처럼 처리기가 더 좁은 CSP 를 단 답은 그대로 둔다
+    if !headers.contains_key(CONTENT_SECURITY_POLICY) {
+        set(headers, CONTENT_SECURITY_POLICY, CSP);
+    }
     set(headers, X_CONTENT_TYPE_OPTIONS, "nosniff");
     // no-referrer 면 브라우저가 같은 곳에서 낸 양식·htmx POST 에도 `Origin: null` 을 붙여 쓰기가 모두 거절된다.
     // same-origin 은 같은 곳에만 Referer·Origin 을 그대로 보내고 다른 곳으로는 아무것도 보내지 않는다

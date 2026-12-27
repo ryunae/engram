@@ -327,6 +327,8 @@ fn item_page_and_edit_on_every_width() {
             ("/items/201", "task"),
             ("/items/401", "event"),
             ("/items/401?edit=1", "event-edit"),
+            ("/items/304", "pics"),
+            ("/items/305?part=3", "paged"),
         ] {
             p.goto(&format!("http://127.0.0.1:{open}{path}"));
             p.wait_for("document.readyState === 'complete'");
@@ -336,6 +338,33 @@ fn item_page_and_edit_on_every_width() {
             if name == "read" {
                 a.eq(p.count("[data-role=item-body] strong"), 1, format!("{what} 본문을 그린다"));
                 a.eq(p.count("[data-role=item] [data-action=edit]"), 1, format!("{what} 고치기 단추"));
+            } else if name == "pics" {
+                // 그림은 이 화면에서 실린다(셋 모두). 커버는 본문 폭, 두 장은 한 줄 두 칸
+                p.wait_for("[...document.querySelectorAll('[data-role=item-body] img')].every(i => i.complete)");
+                let loaded = p.eval("[...document.querySelectorAll('[data-role=item-body] img')].filter(i => i.naturalWidth > 0).length");
+                a.eq(loaded.as_u64(), Some(3), format!("{what} 그림 셋이 실린다"));
+                let body = p.rect("[data-role=item-body]");
+                let cover = p.rect("[data-role=item-body] p.cover img");
+                a.ok((cover.w - body.w).abs() < 1.0 && cover.h >= 119.0, format!("{what} 커버 {cover:?} 본문 {body:?}"));
+                let two = p.eval(
+                    "[...document.querySelectorAll('[data-role=item-body] p.pics img')].map(i => { const r = i.getBoundingClientRect(); return [r.x, r.y, r.width]; })",
+                );
+                let two = two.as_array().cloned().unwrap_or_default();
+                a.ok(
+                    two.len() == 2 && (two[0][1].as_f64() == two[1][1].as_f64()) && two[1][0].as_f64() > two[0][0].as_f64(),
+                    format!("{what} 두 장은 한 줄 {two:?}"),
+                );
+                a.eq(p.count("[data-role=item-body] .wcard a[href='/items/301']"), 1, format!("{what} 링크 카드"));
+                let card = p.rect("[data-role=item-body] .wcard a");
+                a.ok(card.h >= 44.0, format!("{what} 링크 카드 높이 {card:?}"));
+                a.eq(p.count("[data-role=item-body] a[href^='/file/']"), 3, format!("{what} 붙인 파일 칩"));
+                a.eq(p.count("[data-role=item-body] a.wnew[href^='/open?name=']"), 1, format!("{what} 없는 링크"));
+            } else if name == "paged" {
+                a.eq(p.count("[data-role=turn] a[rel=prev][href='/items/305?part=2']"), 1, format!("{what} 앞 쪽"));
+                a.eq(p.count("[data-role=turn] a[rel=next][href='/items/305?part=4']"), 1, format!("{what} 다음 쪽"));
+                let prev = p.rect("[data-role=turn] a[rel=prev]");
+                let next = p.rect("[data-role=turn] a[rel=next]");
+                a.ok((prev.y - next.y).abs() < 1.0 && next.x > prev.x, format!("{what} 앞 쪽과 다음 쪽은 한 줄 {prev:?} {next:?}"));
             } else if name == "task" || name == "event" {
                 // 자세히 칸: 이름 칸은 한 줄, 값은 이름 옆(폰도 같은 줄)
                 let keys = if name == "task" { 4 } else { 5 };

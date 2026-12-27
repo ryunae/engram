@@ -38,6 +38,9 @@ pub const SEAT: &str = "seat";
 pub const ITEM: &str = "item";
 pub const ITEM_BODY: &str = "item-body";
 pub const ITEM_EDIT: &str = "item-edit";
+/// 긴 본문의 쪽 넘기기(앞 쪽, 다음 쪽)와 쪽을 맞추지 못했다는 알림.
+pub const TURN: &str = "turn";
+pub const SEAM_FAIL: &str = "seam-fail";
 /// 할 일·일정 자세히(화면 14). 줄마다 `data-key`.
 pub const PLAN: &str = "plan";
 /// 제안 하나(`/proposals/{id}`)와 그 바뀔 값, 「고쳐서」 양식. 항목 화면의 봇 제안 여백.

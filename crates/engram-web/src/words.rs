@@ -376,7 +376,6 @@ pub const STATUS_TODO: &str = "할 일";
 pub const STATUS_DONE: &str = "끝냄";
 pub const ITEM_EMPTY_BODY: &str = "본문이 없습니다.";
 pub const ITEM_DROPPED: &str = "그만둠";
-pub const ITEM_PICTURE: &str = "그림 열기";
 
 // 제안 하나(화면 11)와 항목 여백
 pub const PROPOSAL_TITLE: &str = "제안";
@@ -575,7 +574,7 @@ pub fn reason(code: &str) -> &'static str {
         "key_reused" => "이 칸에서 이미 다른 글을 넣었습니다. 화면을 새로 열고 다시 적어 주세요.",
         "not_task" => "할 일이 아닙니다.",
         "empty_title" => "제목이 비었습니다.",
-        "body_long" => "본문이 길어 앞부분만 보입니다. 이 화면에서는 본문을 고치지 않습니다. 옛 화면에서 고쳐 주세요.",
+        "body_long" => "본문이 길어 이 화면에서는 고치지 않습니다. 옛 화면에서 고쳐 주세요.",
         "bot_note_body" => "봇은 노트 본문을 고치지 않습니다. 여백 제안으로 남겨 주세요.",
         "bad_day" => "날짜를 읽지 못했습니다. 2026-12-28 이나 오늘, 내일처럼 적어 주세요.",
         "bad_time" => "시각을 읽지 못했습니다. 14:30 처럼 적어 주세요.",
@@ -855,6 +854,15 @@ pub const SEC_STAR_SETS_NOTE: &str = "이 별에 노트를 붙인 묶음(봇이 
 pub const EMPTY_STAR_TASKS: &str = "남은 할 일이 없습니다";
 pub const EMPTY_STAR_NOTES: &str = "이 별의 노트가 없습니다";
 pub const NEXT_PAGE: &str = "다음 쪽";
+pub const PREV_PAGE: &str = "앞 쪽";
+/// 뒤 쪽을 못 읽었거나 읽는 사이 본문이 바뀌었다(첫 쪽만 보이거나 쪽 경계가 어긋날 수 있다).
+pub const SEAM_FAIL: &str = "본문 일부를 읽지 못했습니다. 다시 열어 주세요.";
+
+/// 긴 본문의 쪽 표시(`2/7쪽`).
+pub fn page_of(page: u32, pages: u32) -> String {
+    format!("{page}/{pages}쪽")
+}
+
 pub const MAP_ME: &str = "나";
 pub const STAR_OF: &str = "별";
 pub const STARS_HERE: &str = "보는 중";

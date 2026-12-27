@@ -1,21 +1,25 @@
 //! 항목 하나(`/items/{id}`). 지금 선과 찾기의 제목을 누르면 온다. API `GET /item` 과 곁가지로 열린 제안(`GET /proposals`),
-//! 연결(`GET /links`, 할 일의 앞일·뒷일)을 함께 부른다. 곁가지는 못 읽으면 그 칸만 빠진다.
+//! 연결(`GET /links`, 할 일의 앞일·뒷일과 본문 링크가 갈 곳)을 함께 부른다. 곁가지는 못 읽으면 그 칸만 빠진다.
 //!
 //! - 할 일·일정은 「자세히」(화면 14) 칸에 날짜, 시각, 반복, 프로젝트, 담당, 사람과 장소, 앞일·뒷일을 보인다. 고치기는
 //!   끝 시각, 끝 날, 반복(글), 프로젝트(이름)까지 받는다. 담당은 보기만 한다(API 는 자기 자신에게만 맡기거나 뗀다).
-//! - 노트는 본문을 `engram-mdhtml` 로 그린다. 위키 링크(`[[이름]]`)는 이 화면에 이름 찾기가 없어 글자로만 보이고,
-//!   그 밖의 안쪽 주소(`/file/…`)는 옛 화면으로, 그림은 옛 화면의 그림을 여는 링크로 바꾼다(이 화면은 다른 곳의 그림을 싣지 않는다).
+//! - 노트는 본문을 `engram-mdhtml` 로 그린다(옛 화면과 같은 규칙). 위키 링크(`[[이름]]`, 별칭, 폴더 경로, `[[노트#절]]`)는
+//!   이 항목의 연결에서 찾아 이 화면의 항목으로 잇고(`wiki_targets`), 못 찾은 이름은 누르면 찾는다(`/open`).
+//!   그림(`/img/…`)과 붙인 파일(`/file/…`)은 이 화면이 낸다(`views::media`). 그 밖의 안쪽 주소는 옛 화면으로 보낸다(`fix_links`).
 //! - 고치기는 `?edit=1` 로 글자 칸을 연다(스크립트 없이 된다). 저장은 동작 표의 `edit`(`POST /items/{id}`).
-//! - 본문이 한 쪽(8000자)을 넘으면 API 가 앞쪽만 준다. 그런 본문은 앞부분만 보이고 이 화면에서 고치지 않는다(옛 화면).
+//! - 본문이 한 쪽(8000자)을 넘으면 API 는 쪽으로 나눠 준다. 다섯 쪽(옛 화면 노트 한도 40000자)까지는 이어 붙여 한 화면에 보이고,
+//!   그보다 길면 옛 화면처럼 줄·블록 경계로 다시 나눈 쪽(`?part=`)으로 넘겨 읽는다. 그런 본문은 이 화면에서 고치지 않는다(옛 화면).
 //! - 봇은 노트와 작업일지의 본문을 고치지 않는다(동작 표 `bot_limit`). 제목, 날짜, 틀 칸은 고친다.
 
 use engram_core::json::Value;
+use engram_core::py::quote_plus;
+use indexmap::IndexMap;
 use jiff::civil::Date;
 
 use crate::Web;
 use crate::actions::find;
-use crate::api::bearer;
-use crate::doc::{Act, Block, Doc, Edit, FixForm, ItemView, Kind, Pick, PlanLine, Tab, Toast, Who, You};
+use crate::api::{ApiFail, bearer};
+use crate::doc::{Act, Block, Doc, Edit, FixForm, ItemView, Kind, Pick, PlanLine, Tab, Toast, Turn, Who, You};
 use crate::guard::Caller;
 use crate::words;
 
@@ -26,6 +30,10 @@ pub const BODY_EDIT_MAX: usize = 8000;
 pub const TITLE_MAX: usize = 300;
 /// 틀 칸 값 길이 한도(하루 기록 `POST /daily` 와 같다).
 pub const FIELD_MAX: usize = 200;
+/// 이어 붙여 한 화면에 보이는 쪽 수. 옛 화면(`screen::JOIN_PARTS`, 노트 한도 40000자를 한 쪽 8000자로 나눈 것)과 같다.
+pub const JOIN_PARTS: u32 = 5;
+/// `[[이름]]` 을 눌렀을 때 받는 이름 길이(API `/names` 의 한도).
+pub const NAME_MAX: usize = 200;
 
 fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
     match v {
@@ -101,8 +109,6 @@ pub fn hm(t: &str) -> &str {
     t.get(..5).unwrap_or(t)
 }
 
-/// 그린 본문의 안쪽 주소를 고친다. 이 화면에는 옛 화면의 `/file/…`, `/img/…`, `/item/…` 이 없다.
-/// 링크는 옛 화면 주소를 앞에 붙이고, 그림은 그 그림을 여는 링크로 바꾼다(그림은 이 화면의 출처에서만 싣는다).
 /// 본문 첫 줄이 제목과 같은 `# 제목` 이면 그린 본문에서 뺀다(머리에 제목이 이미 있다). 고치기 칸에는 그대로 둔다.
 pub fn without_title_line<'a>(body: &'a str, title: &str) -> &'a str {
     let (first, rest) = body.split_once('\n').unwrap_or((body, ""));
@@ -112,7 +118,22 @@ pub fn without_title_line<'a>(body: &'a str, title: &str) -> &'a str {
     }
 }
 
-/// 옛 화면 주소가 없으면 링크를 글자로 둔다.
+/// 안쪽 주소 하나(`href="/` 뒤, 이스케이프된 글)를 이 화면 주소로. 이 화면이 받는 것이면 `Some`, 옛 화면으로 보낼 것이면 `None`.
+fn here_href(href: &str) -> Option<String> {
+    // 옛 화면의 항목 주소(`[[#7]]`, `[[노트]]`, `[[노트#절]]` 이 만든다)는 이 화면의 항목 화면으로
+    if let Some(rest) = href.strip_prefix("item/") {
+        let id_end = rest.find('#').unwrap_or(rest.len());
+        let (id, frag) = rest.split_at(id_end);
+        return digits(id).then(|| format!("{PREFIX}{id}{frag}"));
+    }
+    let numbered = |p: &str| href.strip_prefix(p).is_some_and(engram_base::media::id_ok);
+    let item = href.strip_prefix("items/").and_then(|r| r.split(['#', '?']).next()).is_some_and(digits);
+    (numbered("img/") || numbered("file/") || href.starts_with("open?") || item).then(|| format!("/{href}"))
+}
+
+/// 그린 본문의 안쪽 주소를 이 화면에 맞춘다. 항목은 이 화면의 항목 화면(`/items/7`), 그림·파일·없는 링크(`/open?name=`)는
+/// 이 화면이 그대로 받는다(`here_href`). 그 밖의 안쪽 주소(`/project/…` 등)는 옛 화면 주소를 앞에 붙이고, 옛 화면 주소가 없으면
+/// 링크를 글자로 둔다. 바깥 주소(`https://…`)와 같은 글 안 주소(`#절`)는 그대로다. 그림은 이 화면의 출처에서만 싣는다(CSP).
 pub fn fix_links(html: &str, old: Option<&str>) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
@@ -121,15 +142,14 @@ pub fn fix_links(html: &str, old: Option<&str>) -> String {
         let tail = &rest[i..];
         let end = tail.find('>').map_or(tail.len(), |e| e + 1);
         let tag = &tail[..end];
-        if let Some(src) = tag.strip_prefix("<img src=\"/").and_then(|t| t.split('"').next()) {
-            match old {
-                Some(o) => out.push_str(&format!("<a href=\"{o}/{src}\">{}</a>", words::ITEM_PICTURE)),
-                None => out.push_str(words::ITEM_PICTURE),
-            }
-        } else if let Some(href) = tag.strip_prefix("<a href=\"/").and_then(|t| t.split('"').next()) {
-            match old {
-                Some(o) => out.push_str(&tag.replacen(&format!("href=\"/{href}\""), &format!("href=\"{o}/{href}\""), 1)),
-                None => out.push_str("<a>"),
+        // `<a href="/…">`, `<a class="wnew" href="/open?…">`. 주소 글에는 `"` 가 없다(이스케이프됨)
+        let inner = tag.starts_with("<a ").then(|| tag.split_once(" href=\"/")).flatten().filter(|(_, h)| !h.starts_with('/'));
+        if let Some((_, after)) = inner {
+            let href = after.split('"').next().unwrap_or("");
+            match (here_href(href), old) {
+                (Some(h), _) => out.push_str(&tag.replacen(&format!(" href=\"/{href}\""), &format!(" href=\"{h}\""), 1)),
+                (None, Some(o)) => out.push_str(&tag.replacen(&format!(" href=\"/{href}\""), &format!(" href=\"{o}/{href}\""), 1)),
+                (None, None) => out.push_str("<a>"),
             }
         } else {
             out.push_str(tag);
@@ -138,6 +158,135 @@ pub fn fix_links(html: &str, old: Option<&str>) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// 본문 `[[이름]]` 이 갈 곳(제목과 별칭 -> 옛 화면 꼴 주소 `/item/7`, `/project/7`. `fix_links` 가 이 화면 주소로 바꾼다).
+/// 옛 화면(`pages::item::wiki_targets`)과 같은 규칙이다: 이 항목의 연결(`GET /links` 의 나가는 쪽과 들어오는 쪽, 취소한 것 빼고)에서
+/// 찾는다. 같은 이름이 여럿이면 노트 하나와 프로젝트는 노트로, 노트 없이 프로젝트 하나면 프로젝트로 가고(DB `core.ref_pick`),
+/// 그 밖은 잇지 않는다. 잇지 못한 이름은 누르면 찾는다(`/open`).
+pub fn wiki_targets(links: Option<&Value>) -> IndexMap<String, String> {
+    let mut found: IndexMap<String, Vec<(String, bool)>> = IndexMap::new();
+    for side in ["out", "in"] {
+        for x in links.map_or(&[][..], |l| list(l, side)) {
+            let Some(it) = get(x, "item").filter(|it| s(it, "status") != Some("cancelled")) else { continue };
+            let (Some(id), Some(kind), Some(title)) = (int(it, "id"), s(it, "kind"), s(it, "title")) else { continue };
+            let href = (format!("/{}/{id}", if kind == "project" { "project" } else { "item" }), kind == "note");
+            // 별칭과 옛 제목(이름을 바꾸면 DB 가 별칭으로 남긴다)도 같은 곳으로 간다
+            let aliases = list(it, "aliases").iter().filter_map(|a| if let Value::Str(n) = a { Some(n.as_str()) } else { None });
+            for name in std::iter::once(title).chain(aliases) {
+                let hrefs = found.entry(engram_core::nfc(name)).or_default();
+                if !hrefs.contains(&href) {
+                    hrefs.push(href.clone());
+                }
+            }
+        }
+    }
+    found
+        .into_iter()
+        .filter_map(|(name, hrefs)| {
+            let project = |h: &&(String, bool)| h.0.starts_with("/project/");
+            let pick = match (hrefs.len(), hrefs.iter().filter(|h| h.1).count(), hrefs.iter().filter(project).count()) {
+                (1, _, _) => hrefs.first(),
+                (_, 1, 1..) => hrefs.iter().find(|h| h.1),
+                (_, 0, 1) => hrefs.iter().find(project),
+                _ => None,
+            };
+            pick.map(|(h, _)| (name, h.clone()))
+        })
+        .collect()
+}
+
+/// 화면에 보일 본문. 쪽으로 나뉜 본문은 이어 붙이거나(`JOIN_PARTS` 쪽까지) 고른 쪽 하나다.
+#[derive(Clone, Debug, Default)]
+pub struct Reading {
+    pub body: String,
+    /// 지금 쪽과 쪽 수. 이어 붙였거나 한 쪽이면 없다.
+    pub page: Option<(u32, u32)>,
+    /// 읽는 사이 판이 바뀌었거나 뒤 쪽을 못 읽었다. 이어 붙이지 못했으면 첫 쪽만이고, 쪽이면 API 의 쪽 그대로라
+    /// 이웃 쪽과 글이 빠지거나 겹칠 수 있다.
+    pub seam_fail: bool,
+}
+
+fn parts_of(item: &Value) -> u32 {
+    int(item, "body_parts").and_then(|n| n.parse::<u32>().ok()).unwrap_or(1).max(1)
+}
+
+/// 고른 쪽(`?part=`). 숫자가 아니면 첫 쪽이다.
+pub fn part_of(asked: Option<&str>) -> u32 {
+    asked.filter(|p| digits(p)).and_then(|p| p.parse().ok()).unwrap_or(1)
+}
+
+/// 쪽 2..=`upto` 의 본문. 한 쪽이라도 못 읽으면 `Err`, 판이 첫 쪽과 다르면 `Ok(None)` 이다.
+async fn more_parts(web: &Web, b: Option<String>, id: &str, version: &str, upto: u32) -> Result<Option<Vec<String>>, ApiFail> {
+    let mut set = tokio::task::JoinSet::new();
+    for n in 2..=upto {
+        let (api, b, path) = (web.api.clone(), b.clone(), format!("/item?id={id}&part={n}"));
+        set.spawn(async move { (n, api.get(b, path).await) });
+    }
+    let mut got = set.join_all().await;
+    got.sort_by_key(|(n, _)| *n);
+    let mut out = Vec::new();
+    for (_, page) in got {
+        let page = page?;
+        if int(&page, "version").as_deref() != Some(version) {
+            return Ok(None);
+        }
+        out.push(s(&page, "body").unwrap_or("").to_owned());
+    }
+    Ok(Some(out))
+}
+
+/// 보일 본문을 읽는다. 다섯 쪽까지는 이어 붙이고, 더 길면 고른 쪽을 줄·블록 경계로 다시 나눈 쪽으로 준다(옛 화면 `seamed`:
+/// n 쪽은 1~n+1 쪽만 보면 된다). 판이 바뀌거나 뒤 쪽을 못 읽으면 API 의 쪽 그대로 보인다. 나눈 본문에 없는 쪽이면 `Err(404)`.
+pub async fn reading(web: &Web, b: Option<String>, id: &str, first: &Value, part: u32) -> Result<Reading, ApiFail> {
+    let parts = parts_of(first);
+    let body = s(first, "body").unwrap_or("").to_owned();
+    // 한 쪽이거나 이어 붙인 본문은 한 화면뿐이다. 쪽 주소로 와도 같은 화면이다
+    if parts < 2 {
+        return Ok(Reading { body, ..Reading::default() });
+    }
+    let version = int(first, "version").unwrap_or_default();
+    if parts <= JOIN_PARTS {
+        return Ok(match more_parts(web, b, id, &version, parts).await {
+            Ok(Some(rest)) => Reading { body: std::iter::once(body).chain(rest).collect(), ..Reading::default() },
+            // 이어 붙이지 못하면 첫 쪽만 보이고 다시 열라고 알린다
+            _ => Reading { body, page: None, seam_fail: true },
+        });
+    }
+    if !(1..=parts).contains(&part) {
+        return Err(ApiFail::Refused(404, String::new()));
+    }
+    let upto = (part + 1).min(parts);
+    match more_parts(web, b.clone(), id, &version, upto).await {
+        Ok(Some(rest)) => {
+            let pages: Vec<String> = std::iter::once(body).chain(rest).collect();
+            let page = engram_mdhtml::seam_pages(&pages).into_iter().nth(part as usize - 1).unwrap_or_default();
+            Ok(Reading { body: page, page: Some((part, parts)), seam_fail: false })
+        }
+        _ => {
+            // 고른 쪽만이라도 API 의 쪽 그대로 보인다
+            let raw = if part == 1 {
+                body
+            } else {
+                let p = web.api.get(b, format!("/item?id={id}&part={part}")).await?;
+                s(&p, "body").unwrap_or("").to_owned()
+            };
+            Ok(Reading { body: raw, page: Some((part, parts)), seam_fail: true })
+        }
+    }
+}
+
+/// 본문을 그린다. 첫 쪽의 제목 줄은 빼고, 맨 바깥 제목에 id 를 단다(`[[노트#절]]`, `[[#절]]` 이 간다).
+/// 쪽 하나는 홀로 그린다(줄·블록 경계로 나눈 쪽이다). API 의 쪽 그대로면 앞 쪽에서 열린 울타리를 짐작한다.
+pub fn body_html(read: &Reading, title: &str, links: Option<&Value>, old: Option<&str>) -> String {
+    let (n, parts) = read.page.unwrap_or((1, 1));
+    let shown = if n == 1 { without_title_line(&read.body, title) } else { &read.body };
+    if shown.trim().is_empty() {
+        return String::new();
+    }
+    let wiki = wiki_targets(links);
+    let (html, _) = engram_mdhtml::render_doc(shown, Some(&wiki), read.seam_fail && n > 1, n < parts);
+    fix_links(&html, old)
 }
 
 /// 고치던 글(저장이 거절되어 다시 그릴 때). 친 글을 잃지 않게 그대로 다시 넣는다.
@@ -255,14 +404,25 @@ pub struct Ask<'a> {
     /// 별을 고친 뒤 그 묶음(`set`)과 뗀 수(`moved`).
     pub set: Option<&'a str>,
     pub moved: Option<&'a str>,
+    /// 긴 본문의 쪽(`?part=`).
+    pub part: Option<&'a str>,
 }
 
 fn old_base(web: &Web) -> Option<String> {
     web.cfg.old_url.as_ref().map(|u| u.trim_end_matches('/').to_owned())
 }
 
-/// 항목 화면. `draft` 가 있으면 고치는 양식을 그 글로 연다. `links` 는 할 일·일정의 앞일·뒷일을 읽은 것이다.
-pub fn view(web: &Web, you: &You, item: &Value, ask: &Ask, draft: Option<&Draft>, links: Option<&Value>) -> ItemView {
+/// 항목 화면. `draft` 가 있으면 고치는 양식을 그 글로 연다. `links` 는 이 항목의 연결(할 일·일정의 앞일·뒷일, 본문 링크가 갈 곳)이다.
+/// `read` 는 보일 본문(`reading`)이고, 없으면 `item` 의 첫 쪽 그대로다.
+pub fn view(
+    web: &Web,
+    you: &You,
+    item: &Value,
+    ask: &Ask,
+    draft: Option<&Draft>,
+    links: Option<&Value>,
+    read: Option<Reading>,
+) -> ItemView {
     let id = int(item, "id").unwrap_or_default();
     let version = int(item, "version").unwrap_or_default();
     let kind = kind_of(item);
@@ -296,12 +456,9 @@ pub fn view(web: &Web, you: &You, item: &Value, ask: &Ask, draft: Option<&Draft>
     let body = s(item, "body").unwrap_or("").to_owned();
     let whole = body_whole(item);
     let old = old_base(web);
-    let shown = without_title_line(&body, s(item, "title").unwrap_or(""));
-    let body_html = if shown.trim().is_empty() {
-        String::new()
-    } else {
-        fix_links(&engram_mdhtml::render(shown, None, false, false, ""), old.as_deref())
-    };
+    let read = read.unwrap_or_else(|| Reading { body: body.clone(), ..Reading::default() });
+    let body_html = body_html(&read, s(item, "title").unwrap_or(""), links, old.as_deref());
+    let turn = read.page.map(|(page, pages)| Turn { page, pages, base: format!("{PREFIX}{id}") });
     let fields = text_fields(item);
     let bot = you.code == "bot";
     let edit = you.can_write().then(|| {
@@ -347,11 +504,13 @@ pub fn view(web: &Web, you: &You, item: &Value, ask: &Ask, draft: Option<&Draft>
         version,
         who,
         meta,
-        body,
+        body: read.body,
         body_html,
         fields,
         plan,
         long: !whole,
+        turn,
+        seam_fail: read.seam_fail,
         old_href: old.map(|o| format!("{o}/item/{id}")),
         stars_fix: (you.can_write()
             && you.can(find("star_move"))
@@ -484,14 +643,27 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
     );
     let item = match got {
         Ok(v) => v,
-        Err(crate::api::ApiFail::Refused(404, _)) => return Doc::fail(404, "not_found", None),
+        Err(ApiFail::Refused(404, _)) => return Doc::fail(404, "not_found", None),
         Err(e) => {
             let (code, why) = e.status();
             return Doc::fail(code, why, None);
         }
     };
-    // 앞일·뒷일도 곁가지라 못 읽으면 그 줄만 빠진다
-    let mut it = view(web, &you, &item, ask, draft, links.as_ref().ok());
+    // 긴 본문은 뒤 쪽을 더 읽는다(고치는 양식을 다시 그릴 때는 첫 쪽이면 된다: 긴 본문은 고치지 않는다)
+    let read = if draft.is_some() {
+        None
+    } else {
+        match reading(web, b.clone(), id, &item, part_of(ask.part)).await {
+            Ok(r) => Some(r),
+            Err(ApiFail::Refused(404, _)) => return Doc::fail(404, "not_found", None),
+            Err(e) => {
+                let (code, why) = e.status();
+                return Doc::fail(code, why, None);
+            }
+        }
+    };
+    // 앞일·뒷일과 본문 링크가 갈 곳도 곁가지라 못 읽으면 그 줄만 빠진다(링크는 누르면 찾는다)
+    let mut it = view(web, &you, &item, ask, draft, links.as_ref().ok(), read);
     if fixing && it.edit.as_ref().is_none_or(|e| !e.open) {
         it.stars_form = stars_form(&item, ask, map.as_ref()).map(Box::new);
     }
@@ -514,6 +686,32 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
     d.toast = toast(ask, id, &it.title);
     d.blocks.push(Block::Item(Box::new(it)));
     d
+}
+
+/// 본문의 없는 링크(`a.wnew`)를 누른 곳(`/open?name=`). 옛 화면(`screen::open_name`)과 같은 규칙(DB `core.name_find` exact)으로
+/// 찾아 하나면 그 항목(프로젝트는 옛 화면, 옛 화면 주소가 없으면 찾기), 여럿이면 찾기로 보낸다. 없으면 옛 화면은 새 노트 칸을 열지만
+/// 이 화면은 새 노트를 만들지 않아 그 이름(폴더 경로면 마지막 조각)으로 찾는다. 갈 곳 주소를 준다. 이름이 비었거나 길면 `Err(404)`.
+pub async fn open(web: &Web, who: &Caller, name: &str) -> Result<String, ApiFail> {
+    let name = engram_core::py::strip(name);
+    if name.is_empty() || name.chars().count() > NAME_MAX {
+        return Err(ApiFail::Refused(404, String::new()));
+    }
+    let found = web.api.get(bearer(who, || web.cfg.owner_token()), format!("/names?q={}&exact=1&limit=5", quote_plus(name))).await?;
+    let rows = match &found {
+        Value::List(l) => l.as_slice(),
+        _ => return Err(ApiFail::Broken),
+    };
+    let key = engram_mdhtml::wiki_key(name);
+    let look = |q: &str| format!("{}?q={}", crate::views::find::PATH, quote_plus(q));
+    Ok(match rows {
+        [one] => match (int(one, "id"), s(one, "kind")) {
+            (Some(id), Some("project")) => old_base(web).map_or_else(|| look(&key), |o| format!("{o}/project/{id}")),
+            (Some(id), _) => format!("{PREFIX}{id}"),
+            _ => return Err(ApiFail::Broken),
+        },
+        [] => look(&engram_mdhtml::wiki_leaf(&key).unwrap_or(key)),
+        _ => look(&key),
+    })
 }
 
 /// 지금 선과 찾기의 줄 제목을 이 화면으로 잇는다(항목인 줄만: 할 일, 노트, 작업일지, 일정).
@@ -553,17 +751,86 @@ mod tests {
     }
 
     #[test]
-    fn inner_links_go_to_the_old_screen() {
+    fn inner_links_stay_here_or_go_to_the_old_screen() {
         let html = "<p><a href=\"/file/3\">보고서</a> <a href=\"https://a.example\" rel=\"noopener noreferrer\">밖</a></p>\
-                    <p class=\"cover\"><img src=\"/img/4\"></p><p><a href=\"#절\">절</a></p>";
+                    <p class=\"cover\"><img src=\"/img/4\" alt=\"\" loading=\"lazy\"></p><p><a href=\"#절\">절</a> \
+                    <a href=\"/item/7\">일곱</a> <a href=\"/item/7#절 하나\">절</a> <a href=\"/project/9\">일</a> \
+                    <a class=\"wnew\" href=\"/open?name=%EC%97%86%EC%9D%8C\">없음</a> <a href=\"/notes\">노트</a></p>";
         let got = fix_links(html, Some("https://old.example:8769"));
-        assert!(got.contains("<a href=\"https://old.example:8769/file/3\">보고서</a>"), "{got}");
+        // 그림과 파일, 없는 링크는 이 화면이 받는다
+        assert!(got.contains("<a href=\"/file/3\">보고서</a>"), "{got}");
+        assert!(got.contains("<img src=\"/img/4\" alt=\"\" loading=\"lazy\">"), "{got}");
+        assert!(got.contains("<a class=\"wnew\" href=\"/open?name=%EC%97%86%EC%9D%8C\">없음</a>"), "{got}");
+        // 항목은 이 화면의 항목 화면으로(절 주소는 그대로)
+        assert!(got.contains("<a href=\"/items/7\">일곱</a>") && got.contains("<a href=\"/items/7#절 하나\">절</a>"), "{got}");
+        // 이 화면에 없는 곳은 옛 화면으로, 바깥 주소와 같은 글 안 주소는 그대로
+        assert!(got.contains("<a href=\"https://old.example:8769/project/9\">일</a>"), "{got}");
+        assert!(got.contains("<a href=\"https://old.example:8769/notes\">노트</a>"), "{got}");
         assert!(got.contains("<a href=\"https://a.example\" rel=\"noopener noreferrer\">밖</a>"), "{got}");
-        assert!(got.contains(&format!("<a href=\"https://old.example:8769/img/4\">{}</a>", words::ITEM_PICTURE)), "{got}");
         assert!(got.contains("<a href=\"#절\">절</a>"), "{got}");
-        assert!(!got.contains("<img"), "{got}");
+        // 옛 화면 주소가 없으면 그곳으로 가던 링크만 글자가 된다
         let bare = fix_links(html, None);
-        assert!(!bare.contains("href=\"/") && !bare.contains("<img"), "{bare}");
+        assert!(bare.contains("<a>일</a>") && bare.contains("<a>노트</a>"), "{bare}");
+        assert!(bare.contains("href=\"/items/7\"") && bare.contains("href=\"/file/3\"") && bare.contains("<img src=\"/img/4\""), "{bare}");
+        // 숫자가 아닌 번호와 두 겹 빗금(다른 사이트)은 이 화면 주소가 아니다
+        assert_eq!(here_href("item/7x"), None);
+        assert_eq!(here_href("img/x"), None);
+        assert_eq!(here_href("file/"), None);
+        assert!(fix_links("<a href=\"//evil.example/x\">x</a>", None).contains("href=\"//evil.example/x\""));
+    }
+
+    fn links(json: &str) -> Value {
+        engram_core::json::loads(json).unwrap()
+    }
+
+    #[test]
+    fn wiki_names_follow_the_old_screen_rules() {
+        let l = links(
+            r#"{"out": [
+                {"kind": "references", "item": {"id": 7, "kind": "note", "title": "아침", "aliases": ["새벽", "폴더/아침"], "status": "open"}},
+                {"kind": "references", "item": {"id": 8, "kind": "note", "title": "취소", "status": "cancelled"}},
+                {"kind": "references", "item": {"id": 9, "kind": "project", "title": "아침"}},
+                {"kind": "references", "item": {"id": 10, "kind": "project", "title": "일"}},
+                {"kind": "references", "item": {"id": 11, "kind": "note", "title": "둘"}}
+            ], "in": [
+                {"kind": "references", "item": {"id": 12, "kind": "note", "title": "둘"}},
+                {"kind": "references", "item": {"id": 7, "kind": "note", "title": "아침"}}
+            ]}"#,
+        );
+        let w = wiki_targets(Some(&l));
+        // 노트 하나와 프로젝트가 같은 이름이면 노트로, 별칭도 같은 곳으로
+        assert_eq!(w.get("아침").map(String::as_str), Some("/item/7"));
+        assert_eq!(w.get("새벽").map(String::as_str), Some("/item/7"));
+        assert_eq!(w.get("폴더/아침").map(String::as_str), Some("/item/7"));
+        assert_eq!(w.get("일").map(String::as_str), Some("/project/10"));
+        // 취소한 것과 같은 이름의 노트 둘은 잇지 않는다(누르면 찾는다)
+        assert!(!w.contains_key("취소") && !w.contains_key("둘"), "{w:?}");
+        assert!(wiki_targets(None).is_empty());
+    }
+
+    #[test]
+    fn body_links_and_pictures_are_drawn_for_this_screen() {
+        let l = links(
+            r#"{"out": [{"kind": "references", "item": {"id": 7, "kind": "note", "title": "아침", "aliases": ["새벽"]}}], "in": []}"#,
+        );
+        let read = Reading {
+            body: "# 제목\n\n[[아침]] [[새벽|그때]] [[폴더/아침]] [[없음]]\n\n![](/img/3)\n\n[보고서](/file/4)\n".to_owned(),
+            ..Reading::default()
+        };
+        let html = body_html(&read, "제목", Some(&l), None);
+        assert!(!html.contains(">제목</h"), "제목 줄은 한 번만: {html}");
+        assert!(html.contains("<a href=\"/items/7\">아침</a>"), "{html}");
+        assert!(html.contains("<a href=\"/items/7\">그때</a>"), "{html}");
+        assert!(html.contains("<a href=\"/items/7\">아침</a>"), "폴더 경로도 이름으로: {html}");
+        assert!(html.contains("class=\"wnew\" href=\"/open?name="), "{html}");
+        assert!(html.contains("<img src=\"/img/3\""), "{html}");
+        assert!(html.contains("<a href=\"/file/4\">보고서</a>"), "{html}");
+        // 쪽 2 는 제목 줄을 빼지 않는다
+        let p2 = Reading { body: "# 제목\n글".to_owned(), page: Some((2, 7)), seam_fail: false };
+        assert!(body_html(&p2, "제목", None, None).contains(">제목</h"));
+        assert_eq!(part_of(Some("3")), 3);
+        assert_eq!(part_of(Some("x")), 1);
+        assert_eq!(part_of(None), 1);
     }
 
     #[test]
