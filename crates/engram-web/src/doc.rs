@@ -919,6 +919,21 @@ pub struct SendState {
     pub sending: usize,
     /// 마지막으로 받은 때(보이는 글).
     pub last_done: Option<String>,
+    /// 리베레토에서 읽어 온 글 목록의 머리(posts.read.v1). 한 번도 묻지 않았으면 없다.
+    pub posts: Option<PostsHead>,
+}
+
+/// 읽어 온 글 목록의 머리(API `GET /libretto` 의 `reads`). 목록 자체는 리베레토 화면만 읽는다.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PostsHead {
+    pub count: usize,
+    /// 곁에 둔 새 글이 있는 글 수(리베레토에서 골라야 한다).
+    pub held: usize,
+    /// 마지막으로 다 읽은 때(보이는 글).
+    pub read_at: Option<String>,
+    /// 마지막으로 물었다가 못 읽은 까닭 코드. 다 읽었으면 없다.
+    pub error: Option<String>,
+    pub reading: bool,
 }
 
 /// 바깥 모듈 하나(`outer`). 「연결」 화면에서는 카드(스위치, 칸 줄, 그 화면 열기), 모듈 화면에서는 머리(연결 설정으로)다.

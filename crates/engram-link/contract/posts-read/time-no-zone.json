@@ -1,0 +1,27 @@
+{
+  "why": "때는 시간대까지 적은 RFC 3339",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "doc": "engram-12",
+        "rev": 3,
+        "state": "draft",
+        "title": "글",
+        "page": null,
+        "admin": "https://example.com/admin/drafts/7/",
+        "published": null,
+        "edited": "2026-12-28T08:00:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      }
+    ]
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "posts.0.edited"
+  }
+}

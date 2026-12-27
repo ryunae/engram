@@ -1,0 +1,27 @@
+{
+  "why": "rev 는 1부터",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "doc": "engram-12",
+        "rev": 0,
+        "state": "draft",
+        "title": "글",
+        "page": null,
+        "admin": "https://example.com/admin/drafts/7/",
+        "published": null,
+        "edited": "2026-12-28T08:00:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      }
+    ]
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "posts.0.rev"
+  }
+}

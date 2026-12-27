@@ -1,0 +1,27 @@
+{
+  "why": "읽음 수는 0부터의 정수",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "doc": "engram-12",
+        "rev": 3,
+        "state": "published",
+        "title": "글",
+        "page": "https://example.com/a/",
+        "admin": "https://example.com/admin/drafts/7/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "edited": "2026-12-28T08:00:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": "12"
+      }
+    ]
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "posts.0.opens"
+  }
+}

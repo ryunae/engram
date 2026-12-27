@@ -11,7 +11,9 @@
 //!   연결을 끄면 기다리던 것은 off 가 되고, 다시 켜도 저절로 나가지 않는다. 주인이 「보낼 글 확인」에서 다시 누르거나 취소한다.
 //! - 받는 쪽 주소와 토큰 파일은 설정 `[libretto]` 의 `url`, `token_file` 이다. 토큰은 보낼 때마다 파일에서 읽고 답, 로그,
 //!   DB 어디에도 남기지 않는다(상태에는 있는지만 `token: true`).
+//! - 리베레토의 글 목록(상태, 읽음)은 같은 주소에서 읽어 온다(`posts`, 마이그레이션 121). 보내기와 같이 연결이 열렸을 때만 묻는다.
 
+mod posts;
 pub mod text;
 
 use std::io::Read;
@@ -167,7 +169,7 @@ impl App {
         format!("array[{}]::text[]", lit_str(REMOTE_HIDE))
     }
 
-    /// `GET /libretto`: 스위치, 보낸 줄 수, 마지막 실패, 받는 쪽(site)과 토큰이 있는지(ready).
+    /// `GET /libretto`: 스위치, 보낸 줄 수, 마지막 실패, 읽어 온 글 목록의 머리(reads), 받는 쪽(site)과 토큰이 있는지(ready).
     pub async fn libretto_state(&self) -> R {
         let mut out = self.sj(&format!("select core.link_state({})", lit_str(MODULE))).await?;
         let site = site_of(&self.raw);
@@ -521,21 +523,26 @@ fn post(url: &str, token: &str, raw: &str) -> (u16, Vec<u8>, &'static str) {
     (status, body, "")
 }
 
-/// 뒤에서 도는 고리. 정본 기기가 아니면 쉰다. 시험에서만 `ENGRAM_LINK_EVERY`(초)로 줄인다.
+fn code_of(f: &Fail) -> &str {
+    match f {
+        Fail::Reject(code, _) => code.as_str(),
+        Fail::Db => "db_error",
+        _ => "error",
+    }
+}
+
+/// 뒤에서 도는 고리(보내기와 글 목록 읽기). 정본 기기가 아니면 쉰다. 시험에서만 `ENGRAM_LINK_EVERY`(초)로 줄인다.
 pub async fn send_later(app: Arc<App>) {
     let every = std::env::var("ENGRAM_LINK_EVERY").ok().and_then(|s| s.parse().ok()).map_or(EVERY, Duration::from_secs);
     tokio::time::sleep(FIRST.min(every)).await;
     loop {
-        if app.gate().is_ok()
-            && app.modules.is_on(MODULE)
-            && let Err(f) = app.send_due().await
-        {
-            let code = match &f {
-                Fail::Reject(code, _) => code.as_str(),
-                Fail::Db => "db_error",
-                _ => "error",
-            };
-            say!("리베레토 보내기 고리 실패 {code}");
+        if app.gate().is_ok() && app.modules.is_on(MODULE) {
+            if let Err(f) = app.send_due().await {
+                say!("리베레토 보내기 고리 실패 {}", code_of(&f));
+            }
+            if let Err(f) = app.posts_due().await {
+                say!("리베레토 글 목록 고리 실패 {}", code_of(&f));
+            }
         }
         tokio::time::sleep(every).await;
     }

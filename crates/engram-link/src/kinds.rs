@@ -10,6 +10,7 @@ pub enum Kind {
     ContextRead,
     WorkResult,
     DraftPut,
+    PostsRead,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,7 +22,7 @@ pub enum Way {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::ContextRead, Kind::WorkResult, Kind::DraftPut];
+    pub const ALL: [Kind; 4] = [Kind::ContextRead, Kind::WorkResult, Kind::DraftPut, Kind::PostsRead];
 
     /// 봉투의 `type` 이고 연결 등록부에 적는 이름.
     pub fn name(self) -> &'static str {
@@ -29,6 +30,7 @@ impl Kind {
             Kind::ContextRead => "context.read.v1",
             Kind::WorkResult => "work.result.v1",
             Kind::DraftPut => "draft.put.v1",
+            Kind::PostsRead => "posts.read.v1",
         }
     }
 
@@ -38,7 +40,7 @@ impl Kind {
 
     pub fn way(self) -> Way {
         match self {
-            Kind::ContextRead => Way::Read,
+            Kind::ContextRead | Kind::PostsRead => Way::Read,
             Kind::WorkResult | Kind::DraftPut => Way::Message,
         }
     }
@@ -87,7 +89,12 @@ pub struct DraftPut {
 }
 
 /// 자바스크립트 숫자로도 틀어지지 않는 가장 큰 정수.
-const INT_MAX: u64 = (1 << 53) - 1;
+pub(crate) const INT_MAX: u64 = (1 << 53) - 1;
+
+/// 글의 변하지 않는 이름(`engram-12`): 영문 소문자, 숫자, `-` 로 60자까지. 초안 보내기와 글 목록이 같은 규칙이다.
+pub(crate) fn is_doc(s: &str) -> bool {
+    (1..=60).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
 
 impl Body {
     pub fn kind(&self) -> Kind {
@@ -116,7 +123,7 @@ impl Body {
     pub(crate) fn read(kind: Kind, data: Map<String, Value>) -> Result<Option<(Body, Vec<String>)>, Refusal> {
         let mut c = Cells::data(data);
         let body = match kind {
-            Kind::ContextRead => return Ok(None),
+            Kind::ContextRead | Kind::PostsRead => return Ok(None),
             Kind::WorkResult => {
                 let (title, result) = (c.line("title", 200)?, c.line("result", 500)?);
                 let repo = c.maybe_line("repo", 140)?;
@@ -135,7 +142,7 @@ impl Body {
             }
             Kind::DraftPut => {
                 let doc = c.line("doc", 60)?;
-                if !doc.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+                if !is_doc(&doc) {
                     return Err(c.bad("doc", "영문 소문자, 숫자, - 만 됨"));
                 }
                 let rev = c.take("rev").ok_or_else(|| c.bad("rev", "없음"))?;
