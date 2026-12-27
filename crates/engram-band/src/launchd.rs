@@ -84,7 +84,8 @@ mod tests {
         let a = Agents { domain: "gui/0".into(), prefix: "com.example".into(), dir: tmp.path().to_path_buf() };
         std::fs::write(a.plist(&a.label("on")), "").unwrap();
         std::fs::write(a.plist(&a.label("off")), "").unwrap();
-        let text = "disabled services = {\n\t\"com.example.off\" => disabled\n\t\"com.example.on\" => enabled\n\t\"com.example.old\" => true\n}";
+        let text =
+            "disabled services = {\n\t\"com.example.off\" => disabled\n\t\"com.example.on\" => enabled\n\t\"com.example.old\" => true\n}";
         assert!(!is_off(&a.plist(&a.label("on")), text, &a.label("on")));
         assert!(is_off(&a.plist(&a.label("off")), text, &a.label("off")));
         assert!(is_off(&a.plist(&a.label("gone")), text, &a.label("gone")), "안 깔린 것");
