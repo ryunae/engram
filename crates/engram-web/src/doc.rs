@@ -305,6 +305,8 @@ pub enum Block {
     Fix(Box<FixForm>),
     /// 별 이름 바꾸기 양식.
     Rename(Box<RenameForm>),
+    /// 별 합치기 양식(합칠 별 고르기, 미리 보기, 합치기).
+    Merge(Box<MergeForm>),
     /// 리베레토로 보낼 글(보내기 전 확인, 보낸 줄 하나).
     Send(Box<SendView>),
 }
@@ -403,6 +405,10 @@ pub struct StarHead {
     /// 고치기 양식(`?fix=1`, 노트 떼기·옮기기)과 이름 바꾸기 양식(`?rename=1`)을 여는 주소. 별 판에만 있다.
     pub fix_open: Option<String>,
     pub rename_open: Option<String>,
+    /// 합치기 양식을 여는 주소(`?merge=1`). 산 별 판에만 있다.
+    pub merge_open: Option<String>,
+    /// 다른 별에 합친 보관한 별이면 그 별로 가는 길(글자, 주소).
+    pub merged: Option<(String, String)>,
     pub chips: Vec<Chip>,
 }
 
@@ -489,6 +495,44 @@ pub struct RenameForm {
     pub act: Act,
     pub name: String,
     pub cancel: String,
+}
+
+/// 별 합치기 양식(`/about/<별>?merge=1`). 합칠 별을 고르면(GET `into=`) 같은 화면에 미리 보기가 붙는다.
+#[derive(Clone, Debug)]
+pub struct MergeForm {
+    /// 고르기가 가는 곳(이 별 판). 고르기는 쓰지 않는 GET 양식이다.
+    pub base: String,
+    pub to: Vec<StarGroup>,
+    pub to_on: Option<String>,
+    /// 고르기 칸 아래 풀이.
+    pub hint: Option<&'static str>,
+    pub plan: Option<MergePlan>,
+    pub cancel: String,
+}
+
+/// 합치기 미리 보기(API `GET /stars/merge`). 옮겨 갈 노트와 따라갈 아래 별, 거절 까닭.
+#[derive(Clone, Debug)]
+pub struct MergePlan {
+    /// 합칠 별(이름, 판 주소).
+    pub into: (String, String),
+    /// 한 줄 요약.
+    pub ask: String,
+    /// 옮길 것의 수.
+    pub counts: Vec<String>,
+    /// 풀이(아래 별, 두 별에 다 있는 노트, 고정, 되돌리기, 노션).
+    pub notes: Vec<String>,
+    /// 합치지 못하는 까닭(코드, 글). 있으면 합치기 단추가 없다.
+    pub refuse: Option<(&'static str, String)>,
+    /// 반대로 합치기(합칠 별의 판에서 이 별을 고른 미리 보기).
+    pub reverse: Option<String>,
+    /// 따라갈 아래 별(그 별의 노트 수).
+    pub subs: Vec<Chip>,
+    /// 옮길 노트(새것부터 한 쪽).
+    pub rows: Vec<Row>,
+    /// 한 쪽에 싣지 않은 노트 수.
+    pub more: usize,
+    /// 합치기(거절이면 없다).
+    pub act: Option<Act>,
 }
 
 /// 별자리 화면의 배치. 넓은 화면(1200 이상)에서 왼쪽은 지도, 오른쪽은 판이다. 별 판은 지도를 곁에서 늦게 읽는다(그 폭 밖에서는 읽지 않는다).
@@ -1110,6 +1154,7 @@ impl Doc {
                 Block::Split(f) => add(f.act.action),
                 Block::Fix(f) => add(f.act.action),
                 Block::Rename(f) => add(f.act.action),
+                Block::Merge(f) => f.plan.iter().flat_map(|p| &p.act).for_each(|a| add(a.action)),
                 Block::Send(v) => v.acts.iter().for_each(|a| add(a.action)),
                 _ => {}
             }
@@ -1887,6 +1932,7 @@ fn block_json(b: &Block) -> Value {
             ("name", Value::str(&f.name)),
             ("cancel", Value::str(&f.cancel)),
         ]),
+        Block::Merge(f) => merge_json(f),
     }
 }
 
@@ -1944,6 +1990,8 @@ fn star_json(h: &StarHead) -> Value {
         ("split_open", opt(h.split_open.as_deref())),
         ("fix_open", opt(h.fix_open.as_deref())),
         ("rename_open", opt(h.rename_open.as_deref())),
+        ("merge_open", opt(h.merge_open.as_deref())),
+        ("merged", h.merged.as_ref().map_or(Value::Null, |(t, href)| Value::dict([("text", Value::str(t)), ("href", Value::str(href))]))),
         ("chips", Value::List(h.chips.iter().map(chip_json).collect())),
     ])
 }
@@ -1969,6 +2017,107 @@ fn pick_json(p: &Pick) -> Value {
         ("meta", Value::List(p.meta.iter().map(Value::str).collect())),
         ("on", Value::Bool(p.on)),
     ])
+}
+
+fn star_groups_json(to: &[StarGroup]) -> Value {
+    Value::List(
+        to.iter()
+            .map(|g| {
+                Value::dict([
+                    ("label", opt(g.label.as_deref())),
+                    (
+                        "stars",
+                        Value::List(g.stars.iter().map(|(id, n)| Value::dict([("id", Value::str(id)), ("name", Value::str(n))])).collect()),
+                    ),
+                ])
+            })
+            .collect(),
+    )
+}
+
+fn merge_json(f: &MergeForm) -> Value {
+    let plan = f.plan.as_ref().map_or(Value::Null, |p| {
+        Value::dict([
+            ("into", Value::dict([("name", Value::str(&p.into.0)), ("href", Value::str(&p.into.1))])),
+            ("ask", Value::str(&p.ask)),
+            ("counts", Value::List(p.counts.iter().map(Value::str).collect())),
+            ("notes", Value::List(p.notes.iter().map(Value::str).collect())),
+            ("refuse", p.refuse.as_ref().map_or(Value::Null, |(c, t)| Value::dict([("code", Value::str(*c)), ("text", Value::str(t))]))),
+            ("reverse", opt(p.reverse.as_deref())),
+            ("subs", Value::List(p.subs.iter().map(chip_json).collect())),
+            ("rows", Value::List(p.rows.iter().map(row_json).collect())),
+            ("more", Value::int(p.more as i128)),
+            ("action", p.act.as_ref().map_or(Value::Null, act_json)),
+        ])
+    });
+    Value::dict([
+        ("role", Value::str(role::STAR_MERGE)),
+        (
+            "choose",
+            Value::dict([
+                ("method", Value::str("GET")),
+                ("path", Value::str(&f.base)),
+                ("fields", Value::dict([("merge", Value::str("1"))])),
+            ]),
+        ),
+        ("to", star_groups_json(&f.to)),
+        ("to_on", opt(f.to_on.as_deref())),
+        ("plan", plan),
+        ("cancel", Value::str(&f.cancel)),
+    ])
+}
+
+fn merge_md(f: &MergeForm) -> String {
+    let mut out = format!("## {}\n\n", words::MERGE_TITLE);
+    out.push_str(&format!("- {}: `GET {}?merge=1&into=<{}>`\n\n", words::MERGE_LOOK, f.base, words::MERGE_TO_LABEL));
+    out.push_str(&format!("### {} (into)\n\n", words::MERGE_TO_LABEL));
+    for g in &f.to {
+        let head = g.label.as_deref().map(|l| format!("{} | ", md_inline(l))).unwrap_or_default();
+        for (id, n) in &g.stars {
+            let mark = if f.to_on.as_deref() == Some(id.as_str()) { " (*)" } else { "" };
+            out.push_str(&format!("- into={id} | {head}{}{mark}\n", md_inline(n)));
+        }
+    }
+    out.push('\n');
+    if let Some(p) = &f.plan {
+        out.push_str(&format!("### {} | [{}]({})\n\n{}\n\n", words::MERGE_PLAN, md_inline(&p.into.0), p.into.1, md_inline(&p.ask)));
+        if !p.counts.is_empty() {
+            out.push_str(&format!("{}\n\n", p.counts.join(" | ")));
+        }
+        for n in &p.notes {
+            out.push_str(&format!("> {}\n", md_inline(n)));
+        }
+        if !p.notes.is_empty() {
+            out.push('\n');
+        }
+        if let Some((code, t)) = &p.refuse {
+            out.push_str(&format!("> {} ({code})\n\n", md_inline(t)));
+        }
+        if let Some(r) = &p.reverse {
+            out.push_str(&format!("[{}]({r})\n\n", words::MERGE_REVERSE));
+        }
+        if !p.subs.is_empty() {
+            out.push_str(&format!("### {}\n\n{}", words::MERGE_SUBS, chips_md(&p.subs)));
+        }
+        out.push_str(&format!("### {}\n\n", words::MERGE_NOTES));
+        for r in &p.rows {
+            row_md(&mut out, r);
+        }
+        if p.rows.is_empty() {
+            out.push_str(words::MERGE_NOTES_EMPTY);
+            out.push('\n');
+        }
+        if p.more > 0 {
+            out.push_str(&format!("\n{}\n", words::merge_more(p.more)));
+        }
+        out.push('\n');
+        if let Some(a) = &p.act {
+            out.push_str(&act_md(a));
+            out.push('\n');
+        }
+    }
+    out.push_str(&format!("[{}]({})\n\n", words::MERGE_CANCEL, f.cancel));
+    out
 }
 
 fn fix_json(f: &FixForm) -> Value {
@@ -2070,6 +2219,12 @@ fn star_md(h: &StarHead) -> String {
     }
     if let Some(o) = &h.rename_open {
         out.push_str(&format!("[{}]({o})\n\n", words::RENAME_OPEN));
+    }
+    if let Some(o) = &h.merge_open {
+        out.push_str(&format!("[{}]({o})\n\n", words::MERGE_OPEN));
+    }
+    if let Some((t, href)) = &h.merged {
+        out.push_str(&format!("[{}]({href})\n\n", md_inline(t)));
     }
     out.push_str(&chips_md(&h.chips));
     out
@@ -2332,6 +2487,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
                 out.push_str(&format!("- name: {} ({})\n\n> {}\n\n", md_inline(&f.name), words::RENAME_LABEL, words::RENAME_HINT));
                 out.push_str(&format!("[{}]({})\n\n", words::FIX_CANCEL, f.cancel));
             }
+            Block::Merge(f) => out.push_str(&merge_md(f)),
         }
     }
     if d.path.is_some() {

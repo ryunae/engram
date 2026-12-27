@@ -1449,3 +1449,108 @@ fn star_fix_pages_fit_every_width() {
     a.ok(errors.is_empty(), format!("폰 노트 별 고치기 오류 {errors:?}"));
     a.check(&mut c, "폰 노트 별 고치기");
 }
+
+#[test]
+fn star_merge_pages_fit_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let big = "/about/%EC%9A%94%EB%A6%AC%20%EC%97%B0%EC%8A%B5";
+    let choose = format!("{big}?merge=1");
+    let plan = format!("{big}?merge=1&into=702");
+    let refuse = format!("{big}?merge=1&into=711");
+    let merged = "/about/%EC%98%9B%20%EC%9A%94%EB%A6%AC";
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
+            for (path, name) in [(choose.as_str(), "choose"), (plan.as_str(), "plan"), (refuse.as_str(), "refuse"), (merged, "merged")] {
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                p.idle(300);
+                let what = format!("star-merge {name} {w} {scheme}");
+                let mut a = Asserts::default();
+                if name == "merged" {
+                    let go = p.rect("main [data-role=star] [data-role=star-merged]");
+                    a.ok(go.h >= 44.0 && go.x + go.w <= f64::from(w) + 0.5, format!("{what} 합친 별로 가기 {go:?}"));
+                    a.eq(p.count("main [data-role=merge-open]"), 0, format!("{what} 보관한 별은 합치지 않음"));
+                } else {
+                    let f = p.rect("main [data-role=star-merge]");
+                    a.ok(f.w > 0.0 && f.x >= 0.0 && f.x + f.w <= f64::from(w) + 0.5, format!("{what} 양식이 폭 안 {f:?}"));
+                    a.eq(p.count("main [data-section]"), 0, format!("{what} 양식만"));
+                    let sel = p.rect("main [data-role=star-merge] [data-role=star-to] select");
+                    a.ok(sel.h >= 44.0 && sel.x + sel.w <= f64::from(w) + 0.5, format!("{what} 합칠 별 칸 {sel:?}"));
+                    let posts = p.count("main [data-role=star-merge] form[method=post] button[data-action=star_merge]");
+                    a.eq(posts, usize::from(name == "plan"), format!("{what} 합치기 단추"));
+                }
+                if name == "plan" {
+                    a.eq(p.count("main [data-role=merge-notes] .row"), 3, format!("{what} 옮겨 갈 노트 줄"));
+                    a.eq(p.count("main [data-role=merge-subs] a"), 2, format!("{what} 따라가는 아래 별"));
+                    let rows = p.eval("[...document.querySelectorAll('[data-role=merge-notes] .row')].map(e => e.getBoundingClientRect()).filter(r => r.height < 44 || r.right > window.innerWidth + 0.5).length");
+                    a.eq(rows, json!(0), format!("{what} 노트 줄 높이와 폭"));
+                }
+                if name == "refuse" {
+                    a.eq(p.count("main [data-role=star-merge] .plan[data-code=into_sub_star] .notice"), 1, format!("{what} 거절 까닭"));
+                    a.eq(p.count("main [data-role=star-merge] .plan [data-role=merge-open]"), 1, format!("{what} 반대로 합치기"));
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots
+                    && (scheme == "light" || name == "plan")
+                {
+                    shoot(&mut p, d, &format!("star-merge-{name}-{w}-{scheme}"), w, h, scheme == "light");
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+
+    // 폰: 아래 별 판 -> 합치기 -> 합칠 별(큰 별) 고르기 -> 미리 보기 -> 합치기 -> 합친 별 판의 알림 -> 되돌리기
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}{big}/%EC%8B%9D%EB%8B%A8%20%EA%B8%B0%EB%A1%9D"));
+    p.wait_for("!!document.querySelector('[data-role=merge-open]')");
+    let mut a = Asserts::default();
+    p.eval("document.querySelector('[data-role=star] [data-role=merge-open]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=star] [data-role=merge-open]");
+    p.wait_for("!!document.querySelector('[data-role=star-merge] select[name=into]')");
+    p.eval("const s = document.querySelector('select[name=into]'); s.value = '701'; s.dispatchEvent(new Event('change', {bubbles: true}))");
+    p.click("[data-role=star-merge] button[data-role=merge-look]");
+    p.wait_for("!!document.querySelector('[data-role=star-merge] .plan')");
+    a.ok(
+        p.text("[data-role=star-merge] .plan .q").contains("노트 2개가 옮겨 가고"),
+        format!("미리 보기 {}", p.text("[data-role=star-merge] .plan .q")),
+    );
+    if let Some(d) = &shots {
+        p.eval("document.querySelector('[data-role=star-merge] button[data-action=star_merge]').scrollIntoView({block: 'center'})");
+        shoot(&mut p, d, "star-merge-look-360-light", 360, 780, false);
+    }
+    p.eval("document.querySelector('[data-role=star-merge] button[data-action=star_merge]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=star-merge] button[data-action=star_merge]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=star_merged]')");
+    a.eq(p.eval("decodeURIComponent(location.pathname)"), json!("/about/요리 연습"), "합친 별 판으로 감");
+    a.ok(p.text("[data-role=toast]").contains("별을 합쳤습니다"), format!("합친 알림 {}", p.text("[data-role=toast]")));
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "star-merge-done-360-light", 360, 780, false);
+    }
+    p.click("[data-role=toast] button[data-action=revert_set]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=set_reverted]')");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("폰 합치기 길 오류 {errors:?}"));
+    a.check(&mut c, "폰 합치기 길");
+}

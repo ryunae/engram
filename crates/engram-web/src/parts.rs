@@ -9,8 +9,8 @@ use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
     Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, FixForm, Go, ItemView, Kind, Lane, Level, Link, LinkView,
-    MapView, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox, Section, SendView, SetView,
-    SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who, You,
+    MapView, MergeForm, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox, Section,
+    SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite, star_icon};
 use crate::role;
@@ -858,6 +858,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Split(f) => split_form(f),
         Block::Fix(f) => star_fix_form(f),
         Block::Rename(f) => rename_form(f),
+        Block::Merge(f) => merge_form(f, you),
         Block::Send(v) => send_view(v, you),
     }
 }
@@ -1063,13 +1064,13 @@ pub fn split_form(f: &SplitForm) -> Html {
 
 /// 옮길 별 고르기(공용 부품). 입력 칸과 같은 `.fld .in` 안의 고르기 칸(높이 44)이고 큰 별마다 묶는다.
 /// 기기의 고르기 화면(폰은 아래에서 올라오는 목록)을 쓴다. 별이 수십 개라 고르기 목록(`.picks`)보다 짧다.
-fn star_choice(label: &str, name: &str, groups: &[StarGroup], on: Option<&str>, hint: Option<&str>) -> Html {
+fn star_choice(label: &str, name: &str, none: &str, groups: &[StarGroup], on: Option<&str>, hint: Option<&str>) -> Html {
     html! {
         label.fld data-role=(role::STAR_TO) {
             span.lb { (label) }
             span.in.sel {
                 select name=(name) {
-                    option value="" selected[on.is_none()] { (words::FIX_TO_NONE) }
+                    option value="" selected[on.is_none()] { (none) }
                     @for g in groups {
                         optgroup label=(g.label.as_deref().unwrap_or(words::FIX_TO_TOP)) {
                             @for (id, n) in &g.stars { option value=(id) selected[on == Some(id.as_str())] { (n) } }
@@ -1097,7 +1098,7 @@ pub fn star_fix_form(f: &FixForm) -> Html {
                     p.more data-role=(role::MORE) { a.b href=(n) rel="next" { (icon(Icon::Chev, Size::Row)) span { (words::NEXT_PAGE) } } }
                 }
                 @if let Some(h) = &f.hint { p.hint { (icon(Icon::Warn, Size::Small)) span { (h) } } }
-                (star_choice(words::FIX_TO_LABEL, "to", &f.to, f.to_on.as_deref(), Some(words::FIX_TO_HINT)))
+                (star_choice(words::FIX_TO_LABEL, "to", words::FIX_TO_NONE, &f.to, f.to_on.as_deref(), Some(words::FIX_TO_HINT)))
                 p.hint { (icon(Icon::Revert, Size::Small)) span { (words::FIX_KEEP) } }
                 div.acts {
                     button.b.p type="submit" name="do" value="move" data-role=(role::ACTION) data-action=(f.act.action.name) data-do="move" {
@@ -1132,6 +1133,71 @@ pub fn rename_form(f: &RenameForm) -> Html {
     }
 }
 
+/// 별 합치기 양식(공용 부품). 위는 합칠 별 고르기(옮길 별 고르기와 같은 칸, 쓰지 않는 GET 양식이라 미리 보기만 연다),
+/// 고르면 아래에 미리 보기: 한 줄 요약, 수, 풀이, 따라갈 아래 별(칩 줄), 옮겨 갈 노트(줄 부품), 거절 까닭, 합치기 단추.
+pub fn merge_form(f: &MergeForm, you: &You) -> Html {
+    html! {
+        section.fixf.mergef aria-labelledby="h-merge" data-role=(role::STAR_MERGE) {
+            h2 id="h-merge" { (icon(Icon::Layers, Size::Row)) span { (words::MERGE_TITLE) } }
+            form.edit method="get" action=(f.base) {
+                input type="hidden" name="merge" value="1";
+                (star_choice(words::MERGE_TO_LABEL, "into", words::MERGE_TO_NONE, &f.to, f.to_on.as_deref(), f.hint))
+                div.acts {
+                    button.b.p[f.plan.is_none()] type="submit" data-role=(role::MERGE_LOOK) {
+                        (icon(Icon::Search, Size::Row)) span { (words::MERGE_LOOK) }
+                    }
+                    @if f.plan.is_none() { a.b href=(f.cancel) { span { (words::MERGE_CANCEL) } } }
+                }
+            }
+            @if let Some(p) = &f.plan {
+                div.plan data-code=[p.refuse.as_ref().map(|r| r.0)] {
+                    h3 { span { (words::MERGE_PLAN) } span.sep aria-hidden="true" { "|" } a.lk href=(p.into.1) { (icon(Icon::Stars, Size::Small)) span { (p.into.0) } } }
+                    @if !p.ask.is_empty() { p.q { (p.ask) } }
+                    @if !p.counts.is_empty() {
+                        p.m {
+                            @for (i, c) in p.counts.iter().enumerate() {
+                                @if i > 0 { span.sep aria-hidden="true" { " | " } }
+                                span { (c) }
+                            }
+                        }
+                    }
+                    @for n in &p.notes { p.hint { (icon(Icon::Stars, Size::Small)) span { (n) } } }
+                    @if !p.subs.is_empty() {
+                        div.subs { p.lb { (words::MERGE_SUBS) } (chip_links(&p.subs, role::MERGE_SUBS)) }
+                    }
+                    @if let Some((code, text)) = &p.refuse {
+                        (notice(&Notice { code, level: Level::Warn, text: text.clone(), link: None }))
+                    }
+                    @if p.refuse.is_none() {
+                        div.rows data-role=(role::MERGE_NOTES) {
+                            p.lb { (words::MERGE_NOTES) " " small { (words::MERGE_NOTES_NOTE) } }
+                            @if p.rows.is_empty() { p.empty { (words::MERGE_NOTES_EMPTY) } }
+                            @for r in &p.rows { (row(r, you)) }
+                            @if p.more > 0 { p.more data-role=(role::MORE) { (words::merge_more(p.more)) } }
+                        }
+                    }
+                    @if p.act.is_some() { p.hint { (icon(Icon::Revert, Size::Small)) span { (words::MERGE_KEEP) } } }
+                    @let act = p.act.as_ref().filter(|a| you.can_write() && you.can(a.action));
+                    div.acts {
+                        @if let Some(a) = act {
+                            form.act method="post" action=(a.path) {
+                                (hidden(a))
+                                button.b.p type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
+                                    (icon(Icon::Layers, Size::Row)) span { (a.action.label) }
+                                }
+                            }
+                        }
+                        @if let Some(r) = &p.reverse {
+                            a.b href=(r) data-role=(role::MERGE_OPEN) { (icon(Icon::Revert, Size::Row)) span { (words::MERGE_REVERSE) } }
+                        }
+                        a.b href=(f.cancel) { span { (words::MERGE_CANCEL) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// 별 하나의 머리. 위 길(별자리, 큰 별), 이름(명조), 수 한 줄, 알림, 나누기 권하기, 나누기 여는 길, 아래 별 칩.
 pub fn star_head(h: &StarHead, you: &You) -> Html {
     html! {
@@ -1154,14 +1220,20 @@ pub fn star_head(h: &StarHead, you: &You) -> Html {
                 }
             }
             @if let Some(n) = &h.note { p.note { (n) } }
+            @if let Some((t, href)) = &h.merged {
+                p.note { span { (t) } }
+                div.acts { a.b href=(href) data-role=(role::STAR_MERGED) { (icon(Icon::Open, Size::Row)) span { (words::MERGED_GO) } } }
+            }
             @if let Some(c) = &h.split { (split_card(c, you)) }
             (chip_links(&h.chips, role::CHIPS))
             @let open = |o: &Option<String>, name: &str| o.clone().filter(|_| you.can_write() && you.can(find(name)));
             @let (fix, split, rename) = (open(&h.fix_open, "star_fix"), open(&h.split_open, "star_split"), open(&h.rename_open, "star_rename"));
-            @if fix.is_some() || split.is_some() || rename.is_some() {
+            @let merge = open(&h.merge_open, "star_merge");
+            @if fix.is_some() || split.is_some() || rename.is_some() || merge.is_some() {
                 div.acts {
                     @if let Some(o) = fix { a.b href=(o) data-role=(role::FIX_OPEN) { (icon(Icon::Edit, Size::Row)) span { (words::FIX_OPEN) } } }
                     @if let Some(o) = split { a.b href=(o) data-role=(role::SPLIT_OPEN) { (icon(Icon::Layers, Size::Row)) span { (words::SPLIT_OPEN) } } }
+                    @if let Some(o) = merge { a.b href=(o) data-role=(role::MERGE_OPEN) { (icon(Icon::Layers, Size::Row)) span { (words::MERGE_OPEN) } } }
                     @if let Some(o) = rename { a.b href=(o) data-role=(role::RENAME_OPEN) { (icon(Icon::Edit, Size::Row)) span { (words::RENAME_OPEN) } } }
                 }
             }
