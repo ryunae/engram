@@ -510,25 +510,38 @@ async fn door_set(web: &Web, who: &Caller, name: &str, form: &Form) -> Result<(&
     ))
 }
 
-/// 연결 여닫기의 답. 화면은 봇 화면으로 돌아가 알림을 띄운다.
-fn door_answer(fmt: Format, name: &str, got: Result<(&'static str, Value), Fail>) -> Response {
-    let bots = crate::views::bots::PATH;
+/// 켜고 끈 뒤 돌아갈 곳: 연결 화면(`/modules`, 기본)이나 아는 모듈 화면(`/modules/<이름>`). 다른 주소는 받지 않는다.
+fn door_back(form: &Form) -> String {
+    use crate::outer;
+    match form.get("back") {
+        Some(b) if b != outer::PATH => {
+            b.strip_prefix(outer::PREFIX).and_then(outer::find_outer).map_or(outer::PATH.to_owned(), |o| outer::href(o.name))
+        }
+        _ => outer::PATH.to_owned(),
+    }
+}
+
+/// 켜고 끄기의 답. 화면은 연결 화면이나 그 모듈 화면으로 돌아가 알림을 띄운다(`module` 은 알림 글의 이름).
+fn door_answer(fmt: Format, name: &str, back: String, got: Result<(&'static str, Value), Fail>) -> Response {
+    let known = crate::outer::find_outer(name);
+    let title = known.map_or("", |o| o.title);
+    let tag = known.map_or(String::new(), |o| format!("&module={}", o.name));
     match (fmt, got) {
-        (Format::Html, Ok((did, _))) => see(format!("{bots}?did={did}")),
-        (Format::Html, Err((_, code))) => see(format!("{bots}?say={code}")),
+        (Format::Html, Ok((did, _))) => see(format!("{back}?did={did}{tag}")),
+        (Format::Html, Err((_, code))) => see(format!("{back}?say={code}{tag}")),
         (Format::Json, Ok((did, out))) => reply(
             200,
             fmt,
             json_body(&Value::dict([
                 ("ok", Value::Bool(true)),
                 ("did", Value::str(did)),
-                ("text", Value::str(words::did(did, ""))),
+                ("text", Value::str(words::did(did, title))),
                 ("module", Value::str(name)),
                 ("open", Value::Bool(matches!(get(&out, "on"), Some(Value::Bool(true))))),
                 ("at", get(&out, "at").cloned().unwrap_or(Value::Null)),
             ])),
         ),
-        (fmt, Ok((did, _))) => reply(200, fmt, format!("# {}\n", words::did(did, ""))),
+        (fmt, Ok((did, _))) => reply(200, fmt, format!("# {}\n", words::did(did, title))),
         (fmt, Err(e)) => answer(fmt, Err(e)),
     }
 }
@@ -1231,6 +1244,7 @@ async fn edit_again(web: &Web, who: &Caller, id: &str, form: &Form, status: u16,
         d.status = status;
         d.toast = Some(crate::doc::Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }
+    crate::views::fill_menu(web, who, &mut d).await;
     crate::views::render(web, &d, Format::Html)
 }
 
@@ -1531,6 +1545,7 @@ async fn fix_again(web: &Web, who: &Caller, id: &str, draft: &[(String, String)]
         d.status = status;
         d.toast = Some(crate::doc::Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }
+    crate::views::fill_menu(web, who, &mut d).await;
     crate::views::render(web, &d, Format::Html)
 }
 
@@ -1662,7 +1677,7 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
             got => got,
         },
         "propose" => propose(web, who, &form).await,
-        "module" => return door_answer(fmt, first, door_set(web, who, first, &form).await),
+        "module" => return door_answer(fmt, first, door_back(&form), door_set(web, who, first, &form).await),
         "star_split" => match star_split(web, who, first, &form).await {
             Ok(out) => return split_answer(fmt, &out),
             Err((_, code)) if fmt == Format::Html => return see(split_again(&form, code)),

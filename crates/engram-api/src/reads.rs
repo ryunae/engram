@@ -1265,7 +1265,8 @@ impl App {
     }
 
     /// 론도 토큰의 기억 목록(`core.memory_marked`). 태그 「론도」가 붙은 확인된 기억의 번호·제목·태그만, 가릴 태그와 가린 영역은 뺀다.
-    /// 론도는 이 목록의 태그로 시작 안내의 기억을 한 번 더 거른다.
+    /// 론도는 이 목록의 태그로 시작 안내의 기억을 한 번 더 거른다. 주인 화면(새 화면 론도 칸)은 `GET /rondo/memories` 로
+    /// 같은 목록을 읽는다(연결이 닫혀 있어도, 무엇이 갈지 보이게).
     pub async fn memories_marked(&self) -> R {
         self.sj(&format!("select core.memory_marked({}, {})", lit_str(engram_core::module::RONDO_TAG), hide_sql())).await
     }

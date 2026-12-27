@@ -8,9 +8,9 @@ use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
-    Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, FixForm, Go, ItemView, Kind, Lane, Level, MapView, ModuleRow,
-    Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox, Section, SetView, SplitCard, SplitForm, StarGroup,
-    StarHead, Style, Tab, Toast, Tri, Who, You,
+    Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, FixForm, Go, ItemView, Kind, Lane, Level, Link, LinkView,
+    MapView, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox, Section, SetView,
+    SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite, star_icon};
 use crate::role;
@@ -702,39 +702,61 @@ pub fn switch(label: &str, on: bool, state: &str, act: Option<&Act>, describe: O
     }
 }
 
-/// 모듈 줄. 모듈이 있는지는 설정 파일이 정하고, 켜진 바깥 연결(론도)은 그 줄 아래 스위치로 주인이 열고 닫는다.
-pub fn modules(list: &[ModuleRow]) -> Html {
+/// 안쪽 모듈 줄(「연결」 화면 아래). 있는지는 설정 파일이 정한다. 바깥 모듈은 위의 카드(`module_card`)다.
+pub fn modules(list: &[ModuleLine]) -> Html {
     html! {
         section.sec.mods data-role=(role::MODULES) aria-labelledby="h-mods" {
             h2 id="h-mods" { (words::MODULES_TITLE) small { (words::MODULES_NOTE) } }
             ul {
-                @for m in list {
-                    @let l = &m.line;
-                    li.door[m.door.is_some()] data-module=(l.name) data-on=(l.on) {
+                @for l in list {
+                    li data-module=(l.name) data-on=(l.on) {
                         span.mt {
                             span { (l.title) }
                             span.st data-state=(if l.on { "on" } else { "off" }) { (if l.on { words::MODULE_ON } else { words::MODULE_OFF }) }
                         }
-                        @match &m.door {
-                            None => {}
-                            Some(Err(code)) => p.dm data-role=(role::DOOR) data-state="unknown" { (words::reason(code)) },
-                            Some(Ok(d)) => {
-                                @let note = format!("door-{}", l.name);
-                                div.dr data-role=(role::DOOR) data-state=(if d.open { "open" } else { "shut" }) {
-                                    (switch(words::door_label(l.name), d.open, if d.open { words::DOOR_OPEN } else { words::DOOR_SHUT }, d.act.as_ref(), Some(&note)))
-                                    p.dm {
-                                        @for (i, part) in words::door_meta(d.open, d.marked, d.tokens, d.last_read.as_deref(), d.at.as_deref()).iter().enumerate().skip(1) {
-                                            @if i > 1 { span.sep aria-hidden="true" { " | " } }
-                                            span { (part) }
-                                        }
-                                    }
-                                    p.dn id=(note) { (words::door_note(l.name)) }
-                                }
-                            }
-                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/// 바깥 모듈 하나(공용 부품). 「연결」 화면에서는 카드(이름, 상태, 스위치, 칸 줄, 그 화면 열기, 규칙),
+/// 모듈 화면에서는 머리(스위치 대신 「연결 설정」)다. 스위치는 받는 문이 있고 상태를 읽었을 때만 그린다.
+pub fn module_card(m: &LinkView) -> Html {
+    let rule_id = format!("rule-{}", m.name);
+    html! {
+        article.botc.modc.head[m.head] data-role=(role::MODULE) data-module=(m.name) data-state=(m.link.code()) {
+            div.bhd {
+                (icon(m.icon, Size::Card))
+                div {
+                    // 그 화면으로 가는 길은 아래 「화면 열기」 하나다(이름 줄 높이가 카드마다 같게)
+                    @if m.head { h1 { (m.title) } } @else { h2 { (m.title) } }
+                    p.role { (m.role) }
+                }
+                span.st data-state=(m.link.code()) { (m.link.word()) }
+            }
+            @if let Some(d) = m.door.as_ref().filter(|_| !m.head) {
+                div.dr data-role=(role::DOOR) data-state=(if d.open { "open" } else { "shut" }) {
+                    (switch(&words::link_switch(m.title), d.open, if d.open { words::LINK_ON } else { words::LINK_OFF }, d.act.as_ref(), Some(&rule_id)))
+                }
+            }
+            @if let Link::Hidden(code) = m.link {
+                p.dm data-code=(code) { (words::reason(code)) }
+            }
+            @if !m.fields.is_empty() {
+                dl.flds { @for (k, v) in &m.fields { div { dt { (k) } dd { (v) } } } }
+            }
+            @if m.head {
+                div.acts {
+                    a.b href=(crate::outer::PATH) data-role=(role::LINK_SETTINGS) { (icon(Icon::Link, Size::Row)) span { (words::LINK_SETTINGS) } }
+                }
+            } @else if m.link.in_menu() {
+                div.acts {
+                    a.b href=(m.href) data-role=(role::MODULE_OPEN) { (icon(m.icon, Size::Row)) span { (words::module_open(m.title)) } }
+                }
+            }
+            p.rule id=(rule_id) { (m.rule) }
         }
     }
 }
@@ -752,6 +774,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Bot(c) => bot_card(c, you),
         Block::Set(v) => set_view(v, you),
         Block::Modules(m) => modules(m),
+        Block::Module(m) => module_card(m),
         Block::Map(m) => star_map(m),
         Block::Star(h) => star_head(h, you),
         Block::Split(f) => split_form(f),
@@ -1168,8 +1191,12 @@ pub fn toast(t: &Toast, you: &You) -> Html {
     }
 }
 
+/// 폰 아래 막대에 그대로 두는 바깥 모듈 칸 수. 넘으면 첫 칸 뒤는 접고 「모듈」 칸(연결 화면)으로 간다.
+const PHONE_MODS: usize = 2;
+
 /// 탭. 폰은 아래 막대, 768 부터는 위 막대 안. 아직 없는 화면은 누르지 못하게 「준비 중」으로 둔다.
-pub fn tabs(current: Option<Tab>) -> Html {
+/// 켜진 바깥 모듈은 기본 탭 뒤에 그 이름으로 칸이 생긴다(끄면 사라진다). 연결 전이면 그림이 경고로 바뀐다.
+pub fn tabs(current: Option<Tab>, mods: &[ModTab]) -> Html {
     let item = |tab: Tab, href: Option<&str>, ic: Icon, label: &str| {
         let here = current == Some(tab);
         html! {
@@ -1180,11 +1207,24 @@ pub fn tabs(current: Option<Tab>) -> Html {
             }
         }
     };
+    let fold = mods.len() > PHONE_MODS;
     html! {
         nav.tabs data-role=(role::TABS) aria-label=(words::MAIN_NAV) {
             (item(Tab::Now, Some("/now"), Icon::Now, words::TAB_NOW))
             (item(Tab::Stars, Some(crate::views::stars::PATH), Icon::Stars, words::TAB_STARS))
             (item(Tab::Bots, Some(crate::views::bots::PATH), Icon::Bots, words::TAB_BOTS))
+            @for (i, m) in mods.iter().enumerate() {
+                @let here = current == Some(Tab::Module(m.name));
+                a.tab.wn[m.warn].fold[fold && i > 0] href=(m.href) data-role=(role::TAB) data-module=(m.name) aria-current=[here.then_some("page")] {
+                    (icon(if m.warn { Icon::Warn } else { m.icon }, Size::Menu))
+                    span { (m.title) @if m.warn { span.vh { ", " (words::LINK_WAITING) } } }
+                }
+            }
+            @if fold {
+                a.tab.more href=(crate::outer::PATH) data-role=(role::TAB) aria-current=[(current == Some(Tab::Links)).then_some("page")] {
+                    (icon(Icon::Layers, Size::Menu)) span { (words::MENU_MORE) }
+                }
+            }
         }
     }
 }
@@ -1294,7 +1334,10 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 a.skip href="#main" { (words::SKIP) }
                 header.top {
                     a.mark href="/now" { (words::APP) }
-                    (tabs(d.tab))
+                    (tabs(d.tab, d.mods.as_deref().unwrap_or_default()))
+                    a.lk.cn href=(crate::outer::PATH) data-role=(role::LINKS) aria-current=[(d.tab == Some(Tab::Links)).then_some("page")] {
+                        (icon(Icon::Link, Size::Row)) span { (words::LINKS_TITLE) }
+                    }
                     @if let Some(old) = &web.cfg.old_url {
                         a.lk.old href=(old) { (icon(Icon::Open, Size::Row)) span { (words::OLD_SCREEN) } }
                     }

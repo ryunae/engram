@@ -58,10 +58,14 @@ pub enum Icon {
     Person,
     Book,
     Paw,
+    /// 연결(바깥 모듈을 잇는 꽂개). 「연결」 화면.
+    Link,
+    /// 론도(일을 돌려 맡김).
+    Loop,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 35] = [
+    pub const ALL: [Icon; 37] = [
         Icon::Task,
         Icon::TaskDone,
         Icon::Note,
@@ -97,6 +101,8 @@ impl Icon {
         Icon::Person,
         Icon::Book,
         Icon::Paw,
+        Icon::Link,
+        Icon::Loop,
     ];
 
     pub fn id(self) -> &'static str {
@@ -136,6 +142,8 @@ impl Icon {
             Icon::Person => "i-person",
             Icon::Book => "i-book",
             Icon::Paw => "i-paw",
+            Icon::Link => "i-link",
+            Icon::Loop => "i-loop",
         }
     }
 }
@@ -263,7 +271,7 @@ mod tests {
     #[test]
     fn every_icon_and_badge_is_in_the_approved_set() {
         let ids: Vec<&str> = SPRITE_FILE.split("<symbol id=\"").skip(1).filter_map(|s| s.split('"').next()).collect();
-        assert_eq!(ids.len(), 40, "승인한 한 벌 33개와 별 그림 7개");
+        assert_eq!(ids.len(), 42, "승인한 한 벌 33개, 별 그림 7개, 연결 그림 2개(12/27 시안)");
         for i in Icon::ALL {
             assert!(ids.contains(&i.id()), "{}", i.id());
         }

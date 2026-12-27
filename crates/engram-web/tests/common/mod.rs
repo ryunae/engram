@@ -633,6 +633,8 @@ struct Store {
     sets: std::collections::BTreeMap<i64, Value>,
     /// 론도 연결 스위치(마지막으로 바꾼 때). 처음엔 닫힘이다.
     door: (bool, Option<String>),
+    /// 살아 있는 론도 토큰 수. 0 이면 켜도 「연결 전」이다(시험만 `POST /rondo/_tokens` 로 바꾼다).
+    door_tokens: usize,
     /// 별 나누기로 「요리 연습」 아래에 생긴 별: (묶음, 별 번호, 이름, 옮긴 수). 묶음을 되돌리면 빠진다.
     pub made: Vec<(i64, i64, String, i64)>,
     /// 「요리 연습」 나누기 권하기를 넘겼다.
@@ -667,6 +669,7 @@ impl Store {
             proposals: proposals().into_iter().map(|p| (p["id"].as_i64().unwrap(), p)).collect(),
             sets: sets().into_iter().map(|x| (x["id"].as_i64().unwrap(), x)).collect(),
             door: (false, None),
+            door_tokens: 1,
             made: Vec::new(),
             skipped: false,
             next_id: 900,
@@ -1014,7 +1017,9 @@ fn proposal_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, 
     }
 }
 
-/// 론도 연결(`GET /rondo`, `POST /rondo/switch`). API 처럼 주인 토큰만 받는다.
+/// 론도 연결 상태(`GET /rondo`), 갈 기억 목록(`GET /rondo/memories`), 스위치(`POST /rondo/switch`). API 처럼 주인 토큰만 받는다.
+/// 기억 번호 501, 502 는 론도 태그를 단 확정 기억(지어낸 것)이다.
+pub const RONDO_MEMORIES: [i64; 2] = [502, 501];
 fn door_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body: &Value) -> Reply {
     match token_actor(auth) {
         Some("user") => {}
@@ -1022,11 +1027,25 @@ fn door_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body
         None => return Reply::json(401, &json!({"error": "token_required"})),
     }
     let state = |st: &Store| {
+        let tokens: Vec<Value> = (0..st.door_tokens)
+            .map(|i| json!({"id": 41 + i, "actor": "rondo", "expires_at": "2027-12-28T03:00:00Z", "last_used_at": null}))
+            .collect();
         json!({"module": "rondo", "on": st.door.0, "at": st.door.1, "actor": st.door.1.as_ref().map(|_| "user"),
-               "marked": 3, "tokens": [{"id": 41, "actor": "rondo"}], "last_read": "2026-12-28T03:10:00Z"})
+               "marked": 3, "tokens": tokens, "last_read": "2026-12-28T03:10:00Z"})
     };
     match (method, path) {
         ("GET", "/rondo") => Reply::json(200, &state(st)),
+        ("GET", "/rondo/memories") => Reply::json(
+            200,
+            &json!({"total": 2, "items": [
+                {"id": RONDO_MEMORIES[0], "title": "머지는 맥에서만", "tags": ["지식", "론도"]},
+                {"id": RONDO_MEMORIES[1], "title": "새 서버는 러스트로", "tags": ["지식", "론도", "결정"]}
+            ]}),
+        ),
+        ("POST", "/rondo/_tokens") => {
+            st.door_tokens = body["n"].as_u64().unwrap_or(0) as usize;
+            Reply::json(200, &json!({"tokens": st.door_tokens}))
+        }
         ("POST", "/rondo/switch") => {
             let Some(on) = body["on"].as_bool() else { return Reply::json(400, &json!({"error": "bad_request"})) };
             if body["actor"] != "user" {
@@ -1284,7 +1303,17 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
         if r.method != "GET"
             || matches!(
                 path,
-                "/item" | "/links" | "/changes" | "/daily" | "/find" | "/proposals" | "/proposal" | "/sets" | "/set" | "/rondo"
+                "/item"
+                    | "/links"
+                    | "/changes"
+                    | "/daily"
+                    | "/find"
+                    | "/proposals"
+                    | "/proposal"
+                    | "/sets"
+                    | "/set"
+                    | "/rondo"
+                    | "/rondo/memories"
             )
         {
             let body = r.json();

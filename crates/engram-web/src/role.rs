@@ -47,14 +47,22 @@ pub const PROPOSAL_FIX: &str = "proposal-fix";
 /// 「고쳐서」 양식을 여는 링크.
 pub const PROPOSAL_FIX_OPEN: &str = "proposal-fix-open";
 pub const MARGIN: &str = "margin";
-/// 봇 화면(`/bots`, `/bots/{봇}`)의 카드 하나와 그 상태 칩, 모듈 목록.
+/// 봇 화면(`/bots`, `/bots/{봇}`)의 카드 하나와 그 상태 칩. 안쪽 모듈 목록(「연결」 화면).
 pub const BOT: &str = "bot";
 pub const BOT_STATE: &str = "bot-state";
 pub const MODULES: &str = "modules";
 /// 켜고 끄는 스위치(공용 부품 `parts::switch`). 바깥 연결의 여닫기에 쓴다.
 pub const SWITCH: &str = "switch";
-/// 바깥 연결 하나의 스위치와 상태 줄(모듈 목록 안).
+/// 바깥 연결 하나의 스위치 칸(모듈 카드 안). `data-state` 는 open, shut.
 pub const DOOR: &str = "door";
+/// 위 막대의 「연결」 링크(`/modules`).
+pub const LINKS: &str = "links";
+/// 바깥 모듈 하나(「연결」 화면의 카드, 모듈 화면의 머리). `data-module` 은 이름, `data-state` 는 on, waiting, off, soon, unknown.
+/// 메뉴의 모듈 칸은 `tab` 에 `data-module` 이 붙는다.
+pub const MODULE: &str = "module";
+/// 모듈 카드에서 그 모듈 화면으로 가는 길, 모듈 화면 머리의 「연결 설정」.
+pub const MODULE_OPEN: &str = "module-open";
+pub const LINK_SETTINGS: &str = "link-settings";
 /// 묶음 하나(`/sets/{id}`)와 그 안의 묶음(바뀐 항목, 바뀐 연결, 되돌리지 않고 둔 것).
 pub const SET: &str = "set";
 pub const SET_PART: &str = "set-part";
