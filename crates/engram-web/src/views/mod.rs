@@ -4,6 +4,7 @@ pub mod bots;
 pub mod find;
 pub mod item;
 pub mod libretto;
+pub mod media;
 pub mod modules;
 pub mod now;
 pub mod proposal;
@@ -19,7 +20,7 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::header::{CONTENT_TYPE, RETRY_AFTER, VARY};
 use axum::http::{HeaderMap, StatusCode, Uri};
-use axum::response::{Redirect, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 
 use crate::Web;
@@ -51,8 +52,23 @@ pub fn render(web: &Web, d: &Doc, fmt: Format) -> Response {
 pub const RETRY_SECS: u32 = 15;
 
 /// 새 화면의 주소. 이 밖의 없는 주소는 옛 화면에 있을 수 있다.
-const NEW_PATHS: &[&str] =
-    &["/now", "/find", "/items/", "/proposals/", "/bots", "/sets/", "/about", "/modules", "/pair", "/say", "/assets/", "/llms.txt"];
+const NEW_PATHS: &[&str] = &[
+    "/now",
+    "/find",
+    "/items/",
+    "/proposals/",
+    "/bots",
+    "/sets/",
+    "/about",
+    "/modules",
+    "/pair",
+    "/say",
+    "/assets/",
+    "/llms.txt",
+    "/img/",
+    "/file/",
+    "/open",
+];
 
 /// 거절 페이지(화면 31)에 이 주소에서 갈 곳을 더한다. `get` 은 화면 읽기라 다시 열어 볼 수 있다.
 fn fail_go(web: &Web, d: &mut Doc, path: &str, query: Option<&str>, get: bool) {
@@ -191,12 +207,27 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
         to: one("to"),
         set: one("set"),
         moved: one("moved"),
+        part: one("part"),
     };
     let mut d = item::load(&web, &who, id, &ask, None).await;
     if fmt == Format::Html {
         tri::item_page(&web, &who, &mut d, id).await;
     }
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 본문의 없는 링크를 누른 곳(`/open?name=`). 찾은 곳으로 보낸다(`item::open`).
+async fn open_name(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let name = query.get("name").and_then(|v| v.first()).map_or("", String::as_str);
+    match item::open(&web, &who, name).await {
+        Ok(to) => Redirect::to(&to).into_response(),
+        Err(crate::api::ApiFail::Refused(404, _)) => refuse(&web, req.uri().path(), req.headers(), 404, "not_found"),
+        Err(e) => {
+            let (code, why) = e.status();
+            refuse(&web, req.uri().path(), req.headers(), code, why)
+        }
+    }
 }
 
 async fn proposal_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
@@ -343,6 +374,10 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/say.json", get(say_part))
         // 항목 하나. `/items/7.md` 도 같은 자리에 걸린다(끝말은 처리기가 가른다). 저장(POST)은 동작 표가 단다
         .route("/items/{id}", get(item_page))
+        // 노트 본문의 그림과 붙인 파일, 없는 링크
+        .route("/img/{id}", get(media::image))
+        .route("/file/{id}", get(media::file))
+        .route("/open", get(open_name))
         // 제안 목록은 「지금」으로 보낸다. 제안 남기기(POST /proposals)는 동작 표가 단다
         .route("/proposals", get(proposals_list))
         .route("/proposals.md", get(proposals_list))

@@ -10,7 +10,7 @@ use crate::capture::{self, Line};
 use crate::doc::{
     Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, FixForm, Go, ItemView, Kind, Lane, Level, Link, LinkView,
     MapView, MergeForm, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox, Section,
-    SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Who, You,
+    SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite, star_icon};
 use crate::role;
@@ -472,7 +472,9 @@ fn item_body(it: &ItemView) -> Html {
                 } @else if it.fields.is_empty() && it.plan.is_empty() {
                     p.empty { (words::ITEM_EMPTY_BODY) }
                 }
-                @if it.long { p.hint.warn { (icon(Icon::Warn, Size::Small)) span { (words::reason("body_long")) } } }
+                @if it.seam_fail { p.hint.warn data-role=(role::SEAM_FAIL) { (icon(Icon::Warn, Size::Small)) span { (words::SEAM_FAIL) } } }
+                // 긴 본문을 고치지 않는다는 알림은 고치는 양식이 한다(읽을 때는 본문 전부가 보인다)
+                @if let Some(t) = &it.turn { (turn(t)) }
                 @if let Some(sd) = &it.send {
                     @if let Some(l) = &sd.line {
                         p.hint.warn[sd.warn] data-role=(role::LIBRETTO_SIDE) data-state=(sd.code) {
@@ -497,6 +499,21 @@ fn item_body(it: &ItemView) -> Html {
                     }
                     @if let Some(o) = &it.old_href { a.b href=(o) { (icon(Icon::Open, Size::Row)) span { (words::ITEM_OPEN_OLD) } } }
                 }
+            }
+        }
+    }
+}
+
+/// 쪽 넘기기(공용 부품 `nav.turn`). 앞 쪽, 지금 쪽, 다음 쪽. 긴 본문(`?part=`)이 쓴다.
+pub fn turn(t: &Turn) -> Html {
+    html! {
+        nav.turn aria-label=(words::page_of(t.page, t.pages)) data-role=(role::TURN) data-page=(t.page) data-pages=(t.pages) {
+            @if let Some(n) = t.prev() {
+                a.b.prev href=(t.href(n, "")) rel="prev" { (icon(Icon::Chev, Size::Row)) span { (words::PREV_PAGE) } }
+            }
+            span.at { (words::page_of(t.page, t.pages)) }
+            @if let Some(n) = t.next() {
+                a.b.next href=(t.href(n, "")) rel="next" { span { (words::NEXT_PAGE) } (icon(Icon::Chev, Size::Row)) }
             }
         }
     }

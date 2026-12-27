@@ -312,6 +312,47 @@ main .seat { padding-top: var(--sp-4); }
 .md .co, .md .bx { border: 1px solid var(--line); border-radius: var(--r-s); padding: var(--sp-2) var(--sp-3); margin: 0 0 var(--sp-3); }
 .md .co-t { font-weight: var(--w-mid); margin: 0 0 var(--sp-1); }
 .md .fns { font-size: var(--fs-sub); color: var(--sub); border-top: 1px solid var(--line); margin-top: var(--sp-4); }
+/* 본문 그림(옛 화면과 같은 꼴). 한 장은 폭에 맞춰 줄이고, 둘·셋은 칸으로 묶고 설명은 그림 아래. 글 첫 그림 한 장은 커버 */
+.md img { max-width: 100%; max-height: 80vh; height: auto; object-fit: contain; vertical-align: middle; border-radius: var(--r-m); }
+.md p.pics { display: grid; gap: var(--sp-2); align-items: start; }
+.md p.pics.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.md p.pics.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.md .fig { display: block; min-width: 0; }
+.md p.pics:not(.n1) img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+/* 그림 설명. 입력 칸(.cap)과 이름이 같아 그 테두리·여백을 지운다 */
+.md .cap { display: block; max-width: none; margin: var(--sp-1) 0 0; padding: 0; border: 0; background: none; font-size: var(--fs-sub); color: var(--sub); }
+.md p.cover { margin: 0 0 var(--sp-4); }
+.md p.cover img { display: block; width: 100%; height: clamp(120px, 28vw, 280px); object-fit: cover; }
+/* 붙인 파일: 글줄 안의 작은 칩. 누르면 내려받는다(아래 꺾쇠) */
+.md a[href^="/file/"] {
+  display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 100%; padding: 1px var(--sp-2);
+  border: 1px solid var(--line); border-radius: var(--r-s); background: var(--sur); color: var(--ink);
+  text-decoration: none; overflow-wrap: anywhere; vertical-align: baseline;
+}
+.md a[href^="/file/"]::after {
+  content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px 3px;
+  border-right: 1.5px solid var(--sub); border-bottom: 1.5px solid var(--sub); transform: rotate(45deg);
+}
+.md a[href^="/file/"]:hover { border-color: var(--sub); }
+/* 이 항목의 연결에 없는 링크. 누르면 그 이름으로 찾는다 */
+.md a.wnew { color: var(--sub); text-decoration-style: dashed; }
+/* 한 줄에 링크 하나뿐인 문단은 누르기 쉬운 카드(오른쪽 꺾쇠) */
+.md .wcard { margin: 0 0 var(--sp-3); }
+.md .wcard a {
+  display: flex; align-items: center; gap: var(--sp-2); min-height: var(--touch); padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line); border-radius: var(--r-m); color: var(--ink); font-weight: var(--w-mid); text-decoration: none;
+}
+.md .wcard a::after {
+  content: ""; flex: none; width: 7px; height: 7px; margin-left: auto;
+  border-right: 1.5px solid var(--sub); border-bottom: 1.5px solid var(--sub); transform: rotate(-45deg);
+}
+.md .wcard a:hover { background: var(--sur); }
+
+/* 쪽 넘기기(공용): 앞 쪽, 지금 쪽, 다음 쪽. 앞 쪽 꺾쇠는 다음 쪽 것을 뒤집어 쓴다 */
+.turn { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-3) 0 0; }
+.turn .at { color: var(--sub); font-size: var(--fs-sub); }
+.turn .b.prev .ic { transform: scaleX(-1); }
+.turn .b.next { margin-left: auto; }
 
 /* 고치는 양식. 칸은 모두 입력 칸과 같은 .in 이고 본문은 같은 테두리의 글자 칸 */
 .edit { display: grid; gap: var(--sp-3); margin-top: var(--sp-3); }

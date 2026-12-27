@@ -754,8 +754,28 @@ pub const LIB_PRINT: &str = "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab1
 /// 가짜 노트(항목 화면 시험). 본문은 마크다운이다.
 pub const NOTE_ID: i64 = 301;
 pub const NOTE_BODY: &str = "# 아침 생각\n\n오늘은 **예시** 글입니다.\n\n- 하나\n- [둘](/file/3)\n";
-/// 한 쪽을 넘는 노트(API 가 앞쪽만 준다).
+/// 한 쪽을 넘는 노트(API 는 쪽마다 따로 준다). 세 쪽이라 화면은 이어 붙인다.
 pub const LONG_NOTE_ID: i64 = 302;
+pub const LONG_PARTS: [&str; 3] = ["앞쪽 글. ", "가운데 글. ", "뒤쪽 글."];
+/// 그림, 붙인 파일, 위키 링크가 든 노트. 연결은 아침 생각(별칭 새벽)과 예시 프로젝트다.
+pub const PICS_NOTE_ID: i64 = 304;
+pub const PICS_NOTE_BODY: &str = "# 그림 노트\n\n![입구](/img/5)\n\n[[아침 생각]]\n\n\
+     [[아침 생각|아침에 쓴 글]]과 [[새벽]], [[폴더/아침 생각]]을 잇고 [[예시 프로젝트]]에 둡니다. [[없는 노트]]는 아직 없습니다.\n\n\
+     ![가](/img/7)![나](/img/8)\n\n첨부: [보고서.pdf](/file/6), [쪽.html](/file/9), [장부 영수증](/file/10)\n";
+/// 다섯 쪽(이어 붙이는 한도)을 넘는 노트. 쪽마다 `## n쪽` 제목으로 시작한다.
+pub const PAGED_NOTE_ID: i64 = 305;
+pub const PAGED_PARTS: i64 = 7;
+/// 가짜 API 가 주는 그림 바이트(16x9 PNG). 그림 번호 5, 7, 8 만 있다.
+pub const PNG_HEX: &str = "89504e470d0a1a0a0000000d4948445200000010000000090802000000b4483b65000001014944415478da0dcb218e05211040c13df63b05b205a20d09084282008168318211246010ff3a3be5eb6f0bdbb3951dd8899dd995ddd8836dec87fdb217fbb02ffbc7df14a6672a33301333332bb33107d3980ff3652ee6615ee6174c308f2916b08465ac620d1b98610ff6620b3bd8c5bed085eee94a0ff444cff44a6ff44137fa437fe98b7ee897fe8522144f514aa0244aa6544aa30c8a511eca4b599443b9942f44217aa21203311133b1121b71108df8105fe2221ee2257e4105f5a8a2014d68462bdad0811afaa02fbad0835ef40b22884714094842325291860cc490077991851ce4225f7082f338c5055cc2655cc535dcc019eec1bdb8853bb88bfbf10fb9000bb622f18cfe0000000049454e44ae426082";
+/// 두 쪽인데 뒤 쪽을 읽는 사이 판이 바뀐 노트(쪽을 맞추지 못한다).
+pub const CHANGED_NOTE_ID: i64 = 306;
+/// 가짜 프로젝트 번호(예시 프로젝트).
+pub const PROJECT_ID: i64 = 501;
+
+/// 아주 긴 글의 쪽 n(API 가 글자 수로 자른 꼴을 흉내 내 쪽 끝은 빈 줄이다).
+pub fn paged_part(n: i64) -> String {
+    format!("## {n}쪽\n\n{n}쪽 글입니다. 쪽마다 제목이 있습니다.\n\n")
+}
 /// 식단 노트(틀 칸이 있는 노트).
 pub const MEAL_NOTE_ID: i64 = 311;
 /// 반복 일정(끝 시각, 뺀 날, 함께하는 사람이 있다).
@@ -806,8 +826,23 @@ impl Store {
         );
         st.others.insert(
             LONG_NOTE_ID,
-            json!({"id": LONG_NOTE_ID, "kind": "note", "title": "긴 글", "status": "active", "version": 4, "body": "앞쪽 글",
-                   "body_parts": 3, "props": {}, "created_by": BOT_ACTOR}),
+            json!({"id": LONG_NOTE_ID, "kind": "note", "title": "긴 글", "status": "active", "version": 4, "body": LONG_PARTS[0],
+                   "body_parts": 3, "body_part": 1, "props": {}, "created_by": BOT_ACTOR}),
+        );
+        st.others.insert(
+            PICS_NOTE_ID,
+            json!({"id": PICS_NOTE_ID, "kind": "note", "title": "그림 노트", "status": "active", "version": 3, "body": PICS_NOTE_BODY,
+                   "body_parts": 1, "props": {}, "created_by": "user"}),
+        );
+        st.others.insert(
+            CHANGED_NOTE_ID,
+            json!({"id": CHANGED_NOTE_ID, "kind": "note", "title": "바뀐 글", "status": "active", "version": 8, "body": "첫 쪽 글. ",
+                   "body_parts": 2, "body_part": 1, "props": {}, "created_by": "user"}),
+        );
+        st.others.insert(
+            PAGED_NOTE_ID,
+            json!({"id": PAGED_NOTE_ID, "kind": "note", "title": "아주 긴 글", "status": "active", "version": 6, "body": paged_part(1),
+                   "body_parts": PAGED_PARTS, "body_part": 1, "props": {}, "created_by": "user"}),
         );
         st.others.insert(
             MEAL_NOTE_ID,
@@ -849,6 +884,13 @@ impl Store {
             201 => {
                 json!({"out": [one("depends_on", "선행", 202), one("related", "관련", NOTE_ID)], "in": [one("depends_on", "후행", 203)]})
             }
+            // 본문 링크가 만든 연결(references). 아침 생각은 별칭 새벽이 있고, 프로젝트는 들어오는 쪽이다
+            PICS_NOTE_ID => json!({
+                "out": [{"id": 3041, "kind": "references", "label": "", "props": {},
+                         "item": {"id": NOTE_ID, "kind": "note", "title": "아침 생각", "status": "active", "aliases": ["새벽"]}}],
+                "in": [{"id": 3042, "kind": "contains", "label": "", "props": {},
+                        "item": {"id": PROJECT_ID, "kind": "project", "title": "예시 프로젝트", "status": "active", "aliases": []}}]
+            }),
             _ => json!({"out": [], "in": []}),
         }
     }
@@ -1379,6 +1421,14 @@ fn query_id(path: &str) -> i64 {
     path.split(['?', '&']).find_map(|p| p.strip_prefix("id=")).and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
+fn query_num(path: &str, key: &str) -> Option<i64> {
+    path.split(['?', '&']).find_map(|p| p.strip_prefix(key)?.strip_prefix('=')).and_then(|v| v.parse().ok())
+}
+
+fn hex_of(s: &str) -> String {
+    s.bytes().map(|b| format!("{b:02x}")).collect()
+}
+
 fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body: &Value) -> Reply {
     let actor = token_actor(auth).map(str::to_owned).or_else(|| body["actor"].as_str().map(str::to_owned)).unwrap_or_default();
     if let (Some(t), Some(a)) = (token_actor(auth), body["actor"].as_str())
@@ -1402,9 +1452,53 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
         return stars_reply(st, method, path, auth, body);
     }
     match (method, path.split('?').next().unwrap_or("")) {
-        ("GET", "/item") => match st.item(query_id(path)) {
-            Value::Null => Reply::json(404, &json!({"error": "not_found"})),
-            v => Reply::json(200, &v),
+        ("GET", "/item") => match (st.item(query_id(path)), query_num(path, "part")) {
+            (Value::Null, _) => Reply::json(404, &json!({"error": "not_found"})),
+            // 쪽으로 나뉜 본문의 쪽 하나(같은 판). 없는 쪽은 거절한다
+            (mut v, Some(n)) if n > 1 => {
+                let id = v["id"].as_i64().unwrap_or(0);
+                let body = match id {
+                    LONG_NOTE_ID => LONG_PARTS.get(n as usize - 1).map(|b| (*b).to_owned()),
+                    PAGED_NOTE_ID => (n <= PAGED_PARTS).then(|| paged_part(n)),
+                    CHANGED_NOTE_ID if n == 2 => {
+                        v["version"] = json!(9);
+                        Some("둘째 쪽 글.".to_owned())
+                    }
+                    _ => None,
+                };
+                match body {
+                    Some(b) => {
+                        v["body"] = json!(b);
+                        v["body_part"] = json!(n);
+                        Reply::json(200, &v)
+                    }
+                    None => Reply::json(400, &json!({"error": "part 가 쪽 수보다 큼"})),
+                }
+            }
+            (v, _) => Reply::json(200, &v),
+        },
+        ("GET", "/names") => {
+            // core.name_find(exact) 모양: 이름이 같은 살아 있는 항목
+            let q = path.split(['?', '&']).find_map(|p| p.strip_prefix("q=")).map(|v| engram_core::url::unquote(&v.replace('+', " ")));
+            let rows = match q.as_deref() {
+                Some("아침 생각" | "새벽") => json!([{"id": NOTE_ID, "kind": "note", "title": "아침 생각"}]),
+                Some("예시 프로젝트") => json!([{"id": PROJECT_ID, "kind": "project", "title": "예시 프로젝트"}]),
+                Some("둘") => json!([{"id": 221, "kind": "task", "title": "둘"}, {"id": 231, "kind": "note", "title": "둘"}]),
+                Some(_) => json!([]),
+                None => return Reply::json(400, &json!({"error": "q 가 없음"})),
+            };
+            Reply::json(200, &rows)
+        }
+        // 그림과 붙인 파일(바이트는 16진 글자). 10 번은 장부가 꽂은 파일이라 그 범위가 없는 토큰은 거절한다
+        ("GET", "/image") => match query_id(path) {
+            5 | 7 | 8 => Reply::json(200, &json!({"mime": "image/png", "hex": PNG_HEX})),
+            _ => Reply::json(404, &json!({"error": "not_found"})),
+        },
+        ("GET", "/file") => match query_id(path) {
+            6 => Reply::json(200, &json!({"name": "보고서 (최종).pdf", "mime": "application/pdf", "hex": "255044462d"})),
+            9 => Reply::json(200, &json!({"name": "쪽.html", "mime": "text/html", "hex": hex_of("<script>alert(1)</script>")})),
+            10 => Reply::json(403, &json!({"error": "token_scope"})),
+            _ => Reply::json(404, &json!({"error": "not_found"})),
         },
         ("GET", "/links") => Reply::json(200, &st.links(query_id(path))),
         ("GET", "/changes") => {
@@ -1611,6 +1705,9 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
             || matches!(
                 path,
                 "/item"
+                    | "/names"
+                    | "/image"
+                    | "/file"
                     | "/links"
                     | "/changes"
                     | "/daily"

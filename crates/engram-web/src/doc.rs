@@ -672,7 +672,7 @@ pub struct ItemView {
     pub who: Option<Who>,
     /// 둘째 줄(날짜, 시각, 태그, 영역). ` | ` 로 잇는다.
     pub meta: Vec<String>,
-    /// 본문 원문(첫 쪽).
+    /// 본문 원문. 다섯 쪽까지는 이어 붙인 전부, 더 길면 보는 쪽(`turn`)이다.
     pub body: String,
     /// 본문을 그린 HTML(`engram-mdhtml`). 이미 이스케이프한 것이다.
     pub body_html: String,
@@ -680,8 +680,12 @@ pub struct ItemView {
     pub fields: Vec<(String, String)>,
     /// 할 일·일정 자세히(날짜, 시각, 반복, 프로젝트, 담당, 사람·장소, 앞일·뒷일). 노트에는 없다.
     pub plan: Vec<PlanLine>,
-    /// 본문이 길어 앞부분만 보이거나 화면에서 고칠 수 없다.
+    /// 본문이 길어 이 화면에서 고칠 수 없다(옛 화면에서 고친다).
     pub long: bool,
+    /// 긴 본문의 쪽 넘기기. 이어 붙여 한 화면에 보이면 없다.
+    pub turn: Option<Turn>,
+    /// 읽는 사이 본문이 바뀌어 쪽을 맞추지 못했다(다시 열면 맞는다).
+    pub seam_fail: bool,
     /// 옛 화면에서 이 항목.
     pub old_href: Option<String>,
     /// 고치기. 쓸 수 없는 사람에게는 없다.
@@ -696,6 +700,31 @@ pub struct ItemView {
     pub stars_form: Option<Box<FixForm>>,
     /// 리베레토 칸(노트만, 연결이 켜졌을 때).
     pub send: Option<SendSide>,
+}
+
+/// 긴 본문(다섯 쪽 넘게)의 쪽 넘기기. 쪽 주소는 `?part=N` 이다.
+#[derive(Clone, Debug)]
+pub struct Turn {
+    /// 지금 쪽과 쪽 수.
+    pub page: u32,
+    pub pages: u32,
+    /// 이 항목 화면 주소(`/items/7`). 쪽은 뒤에 붙인다.
+    pub base: String,
+}
+
+impl Turn {
+    /// 쪽 n 의 주소. `ext` 는 `.md`·`.json` 이나 빈 글이다. 첫 쪽은 쪽 표시 없이 항목 주소다.
+    pub fn href(&self, n: u32, ext: &str) -> String {
+        if n <= 1 { format!("{}{ext}", self.base) } else { format!("{}{ext}?part={n}", self.base) }
+    }
+
+    pub fn prev(&self) -> Option<u32> {
+        (self.page > 1).then(|| self.page - 1)
+    }
+
+    pub fn next(&self) -> Option<u32> {
+        (self.page < self.pages).then(|| self.page + 1)
+    }
 }
 
 /// 제안 하나(`/proposals/{id}`, 화면 11). 묻는 것, 누가 언제, 까닭, 바뀔 값, 고르기.
@@ -1214,6 +1243,8 @@ fn item_json(it: &ItemView) -> Value {
         ("plan", Value::List(it.plan.iter().map(plan_json).collect())),
         ("body", Value::str(&it.body)),
         ("long", Value::Bool(it.long)),
+        ("page", it.turn.as_ref().map_or(Value::Null, turn_json)),
+        ("seam_fail", Value::Bool(it.seam_fail)),
         ("old_href", opt(it.old_href.as_deref())),
         ("edit", edit),
         ("proposals", Value::List(it.margin.iter().map(row_json).collect())),
@@ -1221,6 +1252,18 @@ fn item_json(it: &ItemView) -> Value {
         ("stars_fix", opt(it.stars_fix.as_deref())),
         ("stars_form", it.stars_form.as_deref().map_or(Value::Null, fix_json)),
         ("libretto", it.send.as_ref().map_or(Value::Null, side_json)),
+    ])
+}
+
+/// 긴 본문의 쪽(지금 쪽, 쪽 수, 앞·뒤 쪽 주소).
+fn turn_json(t: &Turn) -> Value {
+    let at = |n: Option<u32>| n.map_or(Value::Null, |n| Value::str(t.href(n, "")));
+    Value::dict([
+        ("role", Value::str(role::TURN)),
+        ("page", Value::int(t.page.into())),
+        ("pages", Value::int(t.pages.into())),
+        ("prev", at(t.prev())),
+        ("next", at(t.next())),
     ])
 }
 
@@ -1515,9 +1558,18 @@ fn item_md(it: &ItemView) -> String {
         out.push('\n');
     }
     if !it.body.trim().is_empty() {
-        // 본문은 원문 그대로 둔다(봇이 읽는다). 첫 쪽만이면 알린다
+        // 본문은 원문 그대로 둔다(봇이 읽는다). 쪽이면 앞뒤 쪽 주소를 단다
         out.push_str(it.body.trim_end());
         out.push_str("\n\n");
+    }
+    if let Some(t) = &it.turn {
+        let mut line = vec![words::page_of(t.page, t.pages)];
+        line.extend(t.prev().map(|n| format!("[{}]({})", words::PREV_PAGE, t.href(n, ".md"))));
+        line.extend(t.next().map(|n| format!("[{}]({})", words::NEXT_PAGE, t.href(n, ".md"))));
+        out.push_str(&format!("{}\n\n", line.join(" | ")));
+    }
+    if it.seam_fail {
+        out.push_str(&format!("> {} (seam_fail)\n\n", words::SEAM_FAIL));
     }
     if it.long {
         out.push_str(&format!("> {} (body_long)\n\n", words::reason("body_long")));
