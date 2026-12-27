@@ -2,6 +2,7 @@
 // 쓰고 돌아온 알림(toast)은 주소의 물음 칸을 지우고(새로 고쳐도 다시 뜨지 않게) 잠시 뒤 숨긴다. 그 밖의 갱신은 htmx 가 맡는다.
 // 서버에 닿지 않으면(화면 31) 내용은 그대로 두고 아래에 알림 줄을 켠다. 그동안 양식은 한 번 물어보고 닿을 때만 보낸다.
 // 넓은 화면(1200 이상) 세 칸: 줄을 눌러 옮겨도 칸이 보던 자리에 남고, 항목 화면의 곁은 1분마다 새로 받는다.
+// 쪽을 열 때와 탭으로 돌아올 때 서버에 알린다(연 기록, 옛 화면과 같은 방식).
 (function () {
   "use strict";
   var off, when, KEY = "engram-cap", POS = "engram-pos";
@@ -137,7 +138,13 @@
       }).catch(function () { off.setAttribute("data-held", ""); });
     }, true);
   }
+  function opened(how) {
+    if (!window.fetch) return;
+    fetch("/seen?p=" + encodeURIComponent(location.pathname), { headers: { "X-Engram-Seen": how }, cache: "no-store" }).catch(function () { /* 세지 못해도 그대로 */ });
+  }
   function start() {
+    opened("load");
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) opened("back"); });
     watch();
     place();
     toast();

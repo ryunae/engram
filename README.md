@@ -158,6 +158,7 @@ Not yet:
 | `crates/engram-share` | The public side of shared note links (`engram-share`), kept apart from the screens with a small dependency tree |
 | `crates/engram-restore` | The daily restore check (`engram-restore-check`); the screens' restore button calls the same library |
 | `crates/engram-ics` | The calendar subscription feed (`/calendar.ics`) and repeat rules; the screen server mounts it |
+| `crates/engram-band` | The system alert band ("시스템 확인 필요"): both screens build its lines with this crate from state files and API answers |
 | `crates/engram-link` | The message format shared with outside modules: envelope, message kinds and checks; `contract/` holds the reference JSON examples |
 | `crates/engram-mdhtml`, `engram-base` | Markdown-to-HTML for note bodies (screens and share server); dates, zones, config and the incident log shared by the screens and the services above |
 | `crates/engram-models` | Model server for embedding and reranking (MLX, macOS only) |
@@ -286,6 +287,8 @@ Personal notes, passwords, backups, logs, cloud paths and host names are never c
 | `/calendar.ics` | Read-only iCalendar feed of events |
 
 Layout breakpoints are 768px and 1200px, and nothing overflows horizontally at 360px. The tests under `crates/engram-statuspage/tests/` are the reference for per-screen behavior. Details: [화면](README.ko.md#화면).
+
+A redesigned screen, `engram-web`, is being built next to it (default `http://127.0.0.1:8772`, also an API client with no database access). Both run on the same database until the owner picks one, and the main address stays on the old screen until then. The new screen has its own home-screen app name and icon, serves the same `/calendar.ics`, records page opens in the same format as the old screen (`web-opens.tsv` next to `opens.tsv` in `state_dir`) so the two can be compared, shows the same alert band lines as the old screen (`crates/engram-band`; the two database values come from the owner-only `GET /band`), and lists what is still only on the old screen at `/old`. Details: [새 화면](README.ko.md#새-화면만드는-중).
 
 ## CLI
 

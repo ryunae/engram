@@ -72,6 +72,10 @@ pub struct Config {
     pub tailscale_bin: String,
     /// `[modules] enabled` 를 API 와 같은 규칙(`engram_core::module`)으로 읽은 것. 차례는 모듈 목록 차례다.
     pub modules: Vec<ModuleLine>,
+    /// `[paths] state_dir`(옛 화면과 같은 폴더). 새 화면을 연 기록(`opens::FILE`)을 여기 적는다. 없으면 적지 않는다.
+    pub state_dir: Option<std::path::PathBuf>,
+    /// `[db] name`. 장애 띠가 백업 기록(`last-dump-<이름>.json`)을 찾는 이름이다. DB 에 붙는 데는 쓰지 않는다.
+    pub db_name: Option<String>,
 }
 
 fn text<'a>(t: &'a Table, key: &str) -> Result<Option<&'a str>, String> {
@@ -208,6 +212,16 @@ impl Config {
             // API 가 토큰 폴더의 파일을 토큰으로 읽을 수 있다. 서명 열쇠가 토큰으로 쓰이지 않게 막는다
             return Err("web.seat_key 는 token_dir 밖에 두어야 함".into());
         }
+        let state_dir = match raw.get("paths") {
+            None => None,
+            Some(Value::Table(p)) => text(p, "state_dir")?.filter(|s| !s.is_empty()).map(engram_core::expand),
+            Some(_) => return Err("[paths] 는 표여야 함".into()),
+        };
+        let db_name = match raw.get("db") {
+            None => None,
+            Some(Value::Table(d)) => text(d, "name")?.filter(|s| !s.is_empty()).map(str::to_owned),
+            Some(_) => return Err("[db] 는 표여야 함".into()),
+        };
         let (on, _) = engram_core::module::Modules::from_config(raw);
         let modules = engram_core::module::ALL
             .iter()
@@ -233,6 +247,8 @@ impl Config {
             tailscale_bin,
             seat_key,
             modules,
+            state_dir,
+            db_name,
         })
     }
 
@@ -271,6 +287,10 @@ mod tests {
         assert_eq!((c.port, c.serve_port, c.owner.as_deref(), c.old_url.as_deref()), (8772, None, None, None));
         assert!(c.allowed.is_empty() && c.bots.is_empty() && c.human_devices.is_empty());
         assert_eq!(c.tailscale_bin, "tailscale");
+        assert_eq!(c.state_dir, None);
+        let c = cfg("[paths]\nstate_dir = \"/srv/state\"\n[db]\nname = \"kb\"").unwrap();
+        assert_eq!(c.state_dir.as_deref(), Some(std::path::Path::new("/srv/state")));
+        assert_eq!(c.db_name.as_deref(), Some("kb"));
     }
 
     #[test]

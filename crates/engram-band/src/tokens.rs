@@ -1,13 +1,13 @@
 //! 봇 토큰 만료 경고. 토큰은 만들 때 정한 날(기본 30일, 최대 366일)에 끊기고, 끊긴 날 봇 쓰기와 화면의 회계 읽기가 401 로 멈춘다.
-//! 시스템 화면과 장애 띠가 그 전에 알려 준다. `auth.token_list()` 를 psql 로 읽기만 한다(해시는 그 함수가 내지 않는다).
+//! 시스템 화면과 장애 띠가 그 전에 알려 준다. `auth.token_list()` 의 답(옛 화면은 psql, 새 화면은 API `GET /band`)을 읽기만 한다(해시는 그 함수가 내지 않는다).
 //! 이름표마다 끊지 않은 토큰 가운데 가장 늦은 만료일을 본다. 새 토큰으로 바꿔 두었으면 옛 토큰은 경고하지 않는다.
 
 use std::collections::BTreeMap;
 
 use engram_core::json::Value;
 
-use crate::date::parse_stamp;
-use crate::v::{get, truthy};
+use engram_base::date::parse_stamp;
+use engram_base::v::{get, truthy};
 
 /// 만료가 이 날 수 안이면 경고한다.
 pub const WARN_DAYS: i64 = 14;

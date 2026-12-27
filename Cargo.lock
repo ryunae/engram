@@ -727,6 +727,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "engram-band"
+version = "0.1.0"
+dependencies = [
+ "engram-base",
+ "engram-core",
+ "engram-testkit",
+ "libc",
+]
+
+[[package]]
 name = "engram-base"
 version = "0.1.0"
 dependencies = [
@@ -856,6 +866,7 @@ dependencies = [
 name = "engram-restore"
 version = "0.1.0"
 dependencies = [
+ "engram-band",
  "engram-base",
  "engram-cli",
  "engram-core",
@@ -916,6 +927,7 @@ name = "engram-statuspage"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "engram-band",
  "engram-base",
  "engram-cli",
  "engram-compile",
@@ -964,6 +976,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "engram-band",
  "engram-base",
  "engram-cli",
  "engram-core",

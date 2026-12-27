@@ -7,6 +7,7 @@ pub mod libretto;
 pub mod media;
 pub mod modules;
 pub mod now;
+pub mod old;
 pub mod proposal;
 pub mod set;
 pub mod stars;
@@ -68,6 +69,13 @@ const NEW_PATHS: &[&str] = &[
     "/img/",
     "/file/",
     "/open",
+    "/old",
+    "/seen",
+    "/calendar.ics",
+    "/manifest.webmanifest",
+    "/apple-touch-icon",
+    "/favicon.ico",
+    "/sw.js",
 ];
 
 /// 거절 페이지(화면 31)에 이 주소에서 갈 곳을 더한다. `get` 은 화면 읽기라 다시 열어 볼 수 있다.
@@ -97,12 +105,13 @@ fn fail_go(web: &Web, d: &mut Doc, path: &str, query: Option<&str>, get: bool) {
     }
 }
 
-/// 화면 읽기의 답. 거절 페이지면 갈 곳과 다시 열기를 더한다. HTML 한 쪽 전체면 메뉴의 바깥 모듈 칸을 읽는다
-/// (htmx 다시 읽기는 본문만 바꾸니 묻지 않는다).
+/// 화면 읽기의 답. 거절 페이지면 갈 곳과 다시 열기를 더한다. HTML 한 쪽 전체면 메뉴의 바깥 모듈 칸과 장애 띠를 읽는다
+/// (htmx 다시 읽기는 본문만 바꾸니 묻지 않는다). 장애 띠는 거절 페이지에도 그린다(API 가 꺼졌을 때 무엇이 멈췄는지 보인다).
 async fn show(web: &Web, who: &Caller, headers: &HeaderMap, mut d: Doc, uri: &Uri, fmt: Format) -> Response {
     fail_go(web, &mut d, uri.path(), uri.query(), true);
     if fmt == Format::Html && !partial(headers) {
         fill_menu(web, who, &mut d).await;
+        d.band = crate::band::lines(web, who).await;
     }
     render(web, &d, fmt)
 }
@@ -299,6 +308,13 @@ async fn libretto_page(State(web): State<Arc<Web>>, Extension(who): Extension<Ca
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
+/// 옛 화면에서 여는 것(`/old`). 옛 화면 주소가 설정에 없으면 없는 주소다.
+async fn old_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let d = old::load(&web, &who);
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
 async fn set_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let path = req.uri().path().to_owned();
     let Some(id) = set::id_of(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
@@ -405,6 +421,18 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/about.json", get(stars_page))
         .route("/about/{star}", get(stars_page))
         .route("/about/{star}/{sub}", get(stars_page))
+        // 옛 화면에서 여는 것
+        .route("/old", get(old_page))
+        .route("/old.md", get(old_page))
+        .route("/old.json", get(old_page))
+        // 홈 화면 앱(manifest, 아이콘), 옛 화면이 남긴 오프라인 저장 지우기, 일정 구독, 연 기록
+        .route(crate::app::MANIFEST, get(crate::app::manifest_file))
+        .route("/apple-touch-icon.png", get(crate::app::touch_icon))
+        .route("/apple-touch-icon-precomposed.png", get(crate::app::touch_icon))
+        .route("/favicon.ico", get(crate::app::favicon))
+        .route("/sw.js", get(crate::app::sw_clear))
+        .route(crate::calendar::PATH, get(crate::calendar::feed))
+        .route(crate::opens::PATH, get(crate::opens::seen))
         .route("/assets/{*name}", get(crate::assets::serve))
         .fallback(missing)
 }

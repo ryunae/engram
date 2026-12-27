@@ -29,6 +29,7 @@ pub fn kind_icon(k: Kind) -> Icon {
         Kind::Proposal => Icon::Memory,
         Kind::Changes => Icon::Edit,
         Kind::Star => Icon::Stars,
+        Kind::Screen => Icon::Open,
     }
 }
 
@@ -251,6 +252,32 @@ pub fn notice(n: &Notice) -> Html {
                 p { (n.text) }
                 p.code { (n.code) }
                 @if let Some((text, href)) = &n.link { a.b href=(href) { (icon(Icon::Open, Size::Row)) span { (text) } } }
+            }
+        }
+    }
+}
+
+/// 장애 띠(「시스템 확인 필요」, 공용 부품). 옛 화면 띠와 같은 줄을 같은 차례로 보인다(`band`). 첫 줄을 적고 나머지는 수로 줄인다.
+/// 줄이 둘 이상이면 모든 줄을 마우스 올림(`title`)과 화면 읽기 글(`aria-label`)에 싣는다. `href` 가 있으면 누르면 옛 화면의 시스템 화면으로 간다.
+pub fn band(lines: &[String], href: Option<&str>) -> Html {
+    let Some(first) = lines.first() else { return html! {} };
+    let more = lines.len() - 1;
+    let all = (more > 0).then(|| lines.join("\n"));
+    let label = (more > 0).then(|| format!("{}: {}", engram_band::TITLE, lines.join(", ")));
+    let inner = html! {
+        (icon(Icon::Warn, Size::Row))
+        span.bt {
+            b { (engram_band::TITLE) }
+            span { (first) @if more > 0 { " " (words::BAND_MORE_A) (more) (words::BAND_MORE_B) } }
+        }
+        @if href.is_some() { (icon(Icon::Open, Size::Row)) }
+    };
+    html! {
+        div.bandw role="status" {
+            @if let Some(h) = href {
+                a.band href=(h) data-role=(role::BAND) data-count=(lines.len()) title=[all] aria-label=[label] { (inner) }
+            } @else {
+                div.band data-role=(role::BAND) data-count=(lines.len()) title=[all] aria-label=[label] { (inner) }
             }
         }
     }
@@ -1388,11 +1415,12 @@ fn docked(d: &Doc, b: &Block) -> bool {
 
 /// 쪽 모양: wide(항목 여백 칸), tri(넓은 화면 세 칸), cards(카드 여러 줄). 넓은 화면에서만 뜻이 있다
 fn body_class(d: &Doc) -> Option<String> {
-    let on: Vec<&str> = [(d.wide, "wide"), (d.tri.is_some(), "tri"), (d.cards, "cards"), (d.stars.is_some(), "stars")]
-        .into_iter()
-        .filter(|(on, _)| *on)
-        .map(|(_, c)| c)
-        .collect();
+    let on: Vec<&str> =
+        [(d.wide, "wide"), (d.tri.is_some(), "tri"), (d.cards, "cards"), (d.stars.is_some(), "stars"), (!d.band.is_empty(), "banded")]
+            .into_iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, c)| c)
+            .collect();
     (!on.is_empty()).then(|| on.join(" "))
 }
 
@@ -1469,6 +1497,16 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 meta name="color-scheme" content="light dark";
                 meta name="htmx-config" content=(HTMX_CONFIG);
                 title { (d.title) " | " (words::APP) }
+                // 홈 화면 앱. 이름과 아이콘이 옛 화면 앱과 다르다(`app`)
+                link rel="manifest" href=(crate::app::MANIFEST);
+                link rel="icon" type="image/png" href=(assets::url("icons/icon-32.png"));
+                link rel="apple-touch-icon" href=(assets::url("icons/apple-touch-icon.png"));
+                meta name="application-name" content=(words::APP_HOME);
+                meta name="apple-mobile-web-app-title" content=(words::APP_HOME);
+                meta name="mobile-web-app-capable" content="yes";
+                meta name="apple-mobile-web-app-capable" content="yes";
+                meta name="theme-color" media="(prefers-color-scheme: light)" content=(crate::app::THEME_LIGHT);
+                meta name="theme-color" media="(prefers-color-scheme: dark)" content=(crate::app::THEME_DARK);
                 // API 에 닿지 않은 화면은 스크립트 없이도 조금 뒤 다시 열어 본다
                 @if let Some(secs) = d.retry() { meta http-equiv="refresh" content=(secs); }
                 link rel="stylesheet" href=(assets::url("tokens.css"));
@@ -1489,8 +1527,10 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                     a.lk.cn href=(crate::outer::PATH) data-role=(role::LINKS) aria-current=[(d.tab == Some(Tab::Links)).then_some("page")] {
                         (icon(Icon::Link, Size::Row)) span { (words::LINKS_TITLE) }
                     }
-                    @if let Some(old) = &web.cfg.old_url {
-                        a.lk.old href=(old) { (icon(Icon::Open, Size::Row)) span { (words::OLD_SCREEN) } }
+                    @if web.cfg.old_url.is_some() {
+                        a.lk.old href=(crate::views::old::PATH) data-role=(role::OLD) aria-current=[(d.tab == Some(Tab::Old)).then_some("page")] {
+                            (icon(Icon::Open, Size::Row)) span { (words::OLD_SCREEN) }
+                        }
                     }
                 }
                 @if let Some((secs, path)) = poll {
@@ -1509,6 +1549,10 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                     @for b in d.blocks.iter().filter(|b| docked(d, b)) { (block(b, &d.you)) }
                     @if d.path.is_some() { (offline()) }
                     @if let Some(t) = &d.toast { (toast(t, &d.you)) }
+                    // 장애 띠는 늘 보이는 아래 칸에, 다시 읽기(htmx)가 바꾸는 본문 밖에 둔다. 띠 줄은 쪽을 새로 열 때 읽는다
+                    @if let Some(first) = d.band.first() {
+                        (band(&d.band, crate::band::href(web.cfg.old_url.as_deref(), first).as_deref()))
+                    }
                     (capture_bar(d, web.seats.on()))
                 }
             }

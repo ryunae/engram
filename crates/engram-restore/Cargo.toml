@@ -10,6 +10,7 @@ name = "engram-restore-check"
 path = "src/main.rs"
 
 [dependencies]
+engram-band = { path = "../engram-band" }
 engram-base = { path = "../engram-base" }
 engram-cli = { path = "../engram-cli", default-features = false }
 engram-core = { path = "../engram-core", features = ["db"] }

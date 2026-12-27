@@ -168,6 +168,7 @@ pub fn reads<'a>(a: &'a Arc<App>, path: &str, q: &'a Q) -> Option<Job<'a>> {
         "/rejects" => Box::pin(a.rejects(q)),
         "/timings" => Box::pin(a.find_times(q)),
         "/brief/reads" => Box::pin(a.brief_reads(q)),
+        "/band" => Box::pin(a.band(q)),
         "/shares" => Box::pin(a.shares(q)),
         "/shares/rows" => Box::pin(a.share_rows(q)),
         "/proposals" => Box::pin(a.proposals(q)),

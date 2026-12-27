@@ -1777,6 +1777,13 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
     if let Some(id) = id_in(path, "/item/") {
         return item_view(c, id);
     }
+    // 새 화면(engram-web)의 주소로 들어온 것. 기본 주소를 새 화면에 두었다가 이 화면으로 되돌려도 남은 링크가 같은 곳을 연다
+    if let Some(id) = id_in(path, "/items/") {
+        return Ok(Out::Moved(format!("/item/{id}")));
+    }
+    if path == "/now" {
+        return Ok(Out::Moved("/".to_owned()));
+    }
     if let Some(day) = path
         .strip_prefix("/day/")
         .filter(|d| d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() }))

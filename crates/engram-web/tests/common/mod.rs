@@ -1719,6 +1719,12 @@ fn project_refusal(ch: &serde_json::Map<String, Value>) -> Option<Reply> {
     }
 }
 
+/// 어느 쪽이든 HTML 한 쪽 전체를 열 때 화면 내용과 따로 묻는 길: 메뉴의 바깥 모듈 칸(`/rondo`, `/libretto`)과
+/// 장애 띠 재료(`/band` 와 띠가 보는 API 답, 정한 시간 동안 한 번만). 화면이 읽는 길을 셀 때 뺀다.
+pub fn beside_page(path: &str) -> bool {
+    matches!(path, "/rondo" | "/libretto" | "/band" | "/timings?days=8" | "/brief/reads" | "/drift?days=8")
+}
+
 pub fn fake_api(status: u16) -> (Fake, Seen) {
     let (fake, seen, _) = fake_api_calls(status);
     (fake, seen)
@@ -1802,6 +1808,13 @@ pub struct Site {
     _tmp: engram_testkit::Tmp,
 }
 
+impl Site {
+    /// 설정의 `[paths] state_dir`(연 기록이 쌓이는 곳).
+    pub fn state_dir(&self) -> std::path::PathBuf {
+        self._tmp.path().join("state")
+    }
+}
+
 /// 사람 기기 목록에 든 가짜 기기(`engram_testkit::fake::tailscale` 의 phone).
 pub const PHONE_ID: &str = "nFAKEPHONE0CNTRL";
 
@@ -1827,6 +1840,11 @@ pub fn site(api_url: &str, extra: &str) -> Site {
 
 /// serve 문 뒤의 기기를 고른다: `phone`(사람 기기 목록에 있음), `botbox`(없음), 그 밖은 tailscale 이 실패한다.
 pub fn site_as(api_url: &str, extra: &str, device: &str) -> Site {
+    site_with(api_url, extra, device, Some("https://old.example:8769"))
+}
+
+/// `old_url` 을 고른다(없으면 옛 화면에 잇지 않는다).
+pub fn site_with(api_url: &str, extra: &str, device: &str, old_url: Option<&str>) -> Site {
     let tmp = engram_testkit::Tmp::new("web-site");
     std::fs::write(tmp.join("user"), format!("{OWNER_TOKEN}\n")).unwrap();
     let fake = engram_testkit::fake::tailscale(tmp.path());
@@ -1838,13 +1856,16 @@ pub fn site_as(api_url: &str, extra: &str, device: &str) -> Site {
     let token_dir = if extra.contains("token_dir") { String::new() } else { format!("token_dir = \"{}\"\n", tmp.path().display()) };
     let text = format!(
         "engram_url = \"{api_url}\"\nengram_allowed_hosts = [\"{SERVED_HOST}\"]\nowner_actor = \"user\"\n{token_dir}{extra}\n\
-         [web]\ntime_zone = \"Asia/Seoul\"\nold_url = \"https://old.example:8769\"\n\
+         [web]\ntime_zone = \"Asia/Seoul\"\n{}\
          human_devices = [\"{PHONE_ID}\"]\ntailscale_bin = \"{}\"\nseat_key = \"{}/seat.key\"\n\
-         [web.bots.helper]\nname = \"정리 봇\"\nbadge = \"tidy\"\n",
+         [web.bots.helper]\nname = \"정리 봇\"\nbadge = \"tidy\"\n[paths]\nstate_dir = \"{}\"\n",
+        old_url.map(|u| format!("old_url = \"{u}\"\n")).unwrap_or_default(),
         wrap.display(),
-        tmp.path().join("seat").display()
+        tmp.path().join("seat").display(),
+        tmp.path().join("state").display()
     );
     std::fs::create_dir_all(tmp.path().join("seat")).unwrap();
+    std::fs::create_dir_all(tmp.path().join("state")).unwrap();
     let cfg = Config::from_table(&text.parse::<toml::Table>().unwrap()).unwrap();
     let web = Web::new(cfg, Clock::Fixed(NOW.parse().unwrap()));
     Site { local: listen(web.clone(), Door::Local), served: listen(web, Door::Served), _tmp: tmp }

@@ -6,7 +6,10 @@
 
 pub mod actions;
 pub mod api;
+pub mod app;
 pub mod assets;
+pub mod band;
+pub mod calendar;
 pub mod capture;
 pub mod clock;
 pub mod config;
@@ -15,6 +18,7 @@ pub mod doc;
 pub mod format;
 pub mod guard;
 pub mod icons;
+pub mod opens;
 pub mod outer;
 pub mod parts;
 pub mod role;
@@ -38,6 +42,8 @@ pub struct Web {
     pub clock: Clock,
     pub devices: device::Devices,
     pub seats: seat::Seats,
+    /// 장애 띠(옛 화면과 같은 줄). `[paths] state_dir` 가 없으면 None 이고 띠가 없다.
+    pub band: Option<Arc<engram_band::Band>>,
 }
 
 impl Web {
@@ -45,7 +51,8 @@ impl Web {
         let api = api::Api { url: cfg.api_url.clone() };
         let devices = device::Devices::new(cfg.human_devices.clone(), cfg.tailscale_bin.clone());
         let seats = seat::Seats::new(cfg.seat_key.clone());
-        Arc::new(Web { cfg, api, clock, devices, seats })
+        let band = cfg.state_dir.as_deref().map(|sd| Arc::new(engram_band::Band::new(sd, cfg.db_name.as_deref().unwrap_or(""))));
+        Arc::new(Web { cfg, api, clock, devices, seats, band })
     }
 }
 

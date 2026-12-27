@@ -15,6 +15,8 @@ use engram_core::{proc, py};
 use indexmap::IndexMap;
 use sha2::{Digest, Sha256};
 
+/// 띠 줄은 두 화면이 같이 쓰는 `engram-band` 에 있다. 이 크레이트 이름으로도 부른다.
+pub use engram_band::restore::{RESULT, ledger_ok, notes_alarm, share_alarm};
 use engram_base::cfg::Cfg;
 use engram_base::date::{self, Wall};
 use engram_base::incidents;
@@ -145,7 +147,7 @@ impl RestoreCheck {
             db,
             scratch,
             lock_path: sd.join("restore-check.lock"),
-            result_path: sd.join("last-restore-check.json"),
+            result_path: sd.join(RESULT),
             alert_path: sd.join("RESTORE-ALERT"),
             log_path: logs.join("restore-check.log"),
             state_dir: sd,
@@ -439,39 +441,8 @@ impl RestoreCheck {
     }
 }
 
-/// 결과 파일의 `notes` 로 본 장애 띠 글. 없거나(null) 어긋남이 0 이면 None.
-pub fn notes_alarm(n: &Value) -> Option<&'static str> {
-    if get(n, "why").is_ok_and(truthy) {
-        return Some("노트 정합성 확인 실패");
-    }
-    ["version_drift", "vector_drift"].iter().any(|k| get(n, k).is_ok_and(truthy)).then_some("노트 정합성 어긋남")
-}
-
-/// 결과 파일의 `share` 로 본 장애 띠 글. 없거나(null) 열린 것이 0 이면 None.
-pub fn share_alarm(n: &Value) -> Option<&'static str> {
-    if get(n, "why").is_ok_and(truthy) {
-        return Some("공유 역할 권한 확인 실패");
-    }
-    ["usage", "execute"].iter().any(|k| get(n, k).is_ok_and(truthy)).then_some("공유 역할 권한 어긋남")
-}
-
 fn failed_ledger(why: &str) -> Value {
     Value::dict([("ok", Value::Bool(false)), ("why", Value::str(why))])
-}
-
-/// 장부 검사 결과가 통과인가. 장부가 없으면(null) 통과, 운영·복원 중 하나라도 ok 가 아니면 실패.
-/// 복원이 앞 단계에서 실패해 복원 쪽이 null 이면 그쪽은 이미 다른 사유로 실패다.
-pub fn ledger_ok(l: &Value) -> R<bool> {
-    if *l == Value::Null {
-        return Ok(true);
-    }
-    for side in ["live", "restored"] {
-        let v = get(l, side)?;
-        if *v != Value::Null && !truthy(get(v, "ok")?) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
 
 /// 장부 검사 실패 사유. `운영 locked_drift,total` 처럼 어디서 무엇이 어긋났는지.

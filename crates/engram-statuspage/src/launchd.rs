@@ -7,11 +7,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, UNIX_EPOCH};
 
 use engram_core::json::{self, Value};
+
+use engram_band::launchd::{disabled_in, run, user_name};
 
 use crate::date::{self, Stamp};
 
@@ -60,7 +61,6 @@ pub const JOBS: &[Job] = &[
     Job { name: "engram-pg-tests", title: "판 바뀐 뒤 DB 시험", toggle: true, change: Change::Every },
 ];
 
-const RUN_TIMEOUT: Duration = Duration::from_secs(5);
 const TAIL_LINES: usize = 3;
 const TAIL_CHARS: usize = 300;
 const TAIL_READ: u64 = 16 * 1024;
@@ -112,28 +112,9 @@ pub struct Launchd {
     lock: Mutex<()>,
 }
 
-fn run(prog: &str, args: &[&str]) -> Option<(bool, String)> {
-    let out = engram_core::proc::run(Command::new(prog).args(args), RUN_TIMEOUT).ok()?;
-    Some((out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)))
-}
-
-fn user_name() -> Option<String> {
-    let name = std::env::var("USER").ok().filter(|u| !u.is_empty()).or_else(|| {
-        let (ok, out) = run("id", &["-un"])?;
-        ok.then(|| out.trim().to_owned())
-    })?;
-    name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)).then_some(name).filter(|n| !n.is_empty())
-}
-
 /// `launchctl print` 의 맨 위 칸(`키 = 값`). 같은 키가 안쪽 묶음에 또 나오면 처음 것이다.
 fn print_field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     text.lines().find_map(|l| l.trim().strip_prefix(key)?.strip_prefix(" = ")).map(str::trim)
-}
-
-/// `launchctl print-disabled` 에서 이 이름표가 꺼졌는지. 새 맥은 `=> disabled`, 옛 맥은 `=> true` 다.
-fn disabled_in(text: &str, label: &str) -> bool {
-    let key = format!("\"{label}\" =>");
-    text.lines().filter_map(|l| l.trim().strip_prefix(&key)).any(|v| matches!(v.trim(), "disabled" | "true"))
 }
 
 fn int_of(v: &Value) -> Option<u64> {
@@ -478,6 +459,16 @@ mod tests {
                 assert!(!j.toggle && j.change == Change::No, "{} 는 보기만", j.name);
             }
         }
+    }
+
+    /// 장애 띠(`engram-band`)가 보는 배치는 이 표에 있고 이름이 같다. pg-tests 간격은 고를 수 있는 간격의 위 끝이다.
+    #[test]
+    fn band_watches_jobs_by_the_same_titles() {
+        for (name, _, _, title) in engram_band::WATCHED {
+            let job = JOBS.iter().find(|j| j.name == *name).unwrap_or_else(|| panic!("{name} 가 JOBS 에 없다"));
+            assert_eq!(job.title, *title, "{name}");
+        }
+        assert_eq!(engram_band::PG_TESTS_EVERY_MIN, i64::from(EVERY_MAX_MIN));
     }
 
     #[test]

@@ -21,9 +21,9 @@ pub const PROXY_HEADERS: [&str; 4] = ["X-Forwarded-For", "Forwarded", "Tailscale
 /// 화면이 받는 이 맥 안 이름.
 pub const LOOPBACK_NAMES: [&str; 2] = ["127.0.0.1", "localhost"];
 
-/// 스크립트·글꼴·그림은 이 서버 것만. 인라인 스크립트와 인라인 style 속성도 막는다(그래서 화면에 style="…" 이 없다).
+/// 스크립트·글꼴·그림·홈 화면 앱 manifest 는 이 서버 것만. 인라인 스크립트와 인라인 style 속성도 막는다(그래서 화면에 style="…" 이 없다).
 pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; \
-                       connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+                       connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Door {

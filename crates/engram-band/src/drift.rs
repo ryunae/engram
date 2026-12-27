@@ -2,7 +2,7 @@
 
 use engram_core::json::Value;
 
-use crate::v::get;
+use engram_base::v::get;
 
 /// 칸 채우기 띠: 오늘 본문을 바꾼 횟수가 이만큼 넘고, 앞 날들 가운데 값의 이 배수보다 많으면 띄운다.
 const FILL_MIN: i64 = 3;
