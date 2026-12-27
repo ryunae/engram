@@ -220,6 +220,10 @@ pub async fn check(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>) -> Doc {
             fields.push((k, words::lib_count(n)));
         }
     }
+    let lowered = num(&v, "lowered");
+    if lowered > 0 {
+        fields.push((words::F_LOWERED, words::lib_lowered(lowered)));
+    }
     let marks = num(&v, "marks");
     if marks > 0 {
         fields.push((words::F_MARKS, words::lib_marks(marks)));

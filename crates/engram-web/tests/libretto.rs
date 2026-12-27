@@ -131,6 +131,7 @@ fn the_owner_checks_the_outgoing_text_then_sends_one_note() {
     assert_eq!(field(b, "푼 링크").as_deref(), Some("1개 | 둘"));
     assert_eq!(field(b, "안쪽 주소").as_deref(), Some("1개"));
     assert!(field(b, "확인 표시").unwrap().starts_with("1곳."), "{b}");
+    assert!(field(b, "내린 소제목").unwrap().starts_with("1개. 리베레토는 소제목을 ## 부터"), "{b}");
     assert_eq!(names(&b["actions"]), ["libretto_send"]);
     assert_eq!(b["actions"][0]["fields"], json!({"v": "1", "print": LIB_PRINT}));
     assert_eq!(b["actions"][0]["who"], json!(["human"]));

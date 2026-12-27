@@ -173,7 +173,7 @@ fn only_the_owner_sends_chosen_notes_and_short_drops_are_retried_while_on() {
         "보이차 노트",
         &format!(
             "# 보이차 노트\n\n[[#{who}|가람 님]] 과 마신 차. ![찻잔](/img/3)\n자세한 것은 [메모](/item/1) 와 http://127.0.0.1:8772/now 에.\n\
-             바깥 [자료](https://example.com/tea) 는 남는다. <b>굵게</b>\n"
+             바깥 [자료](https://example.com/tea) 는 남는다. <b>굵게</b>\n\n# 다음에\n\n## 살 것\n\n```\n# 코드 안\n```\n"
         ),
         json!({}),
     );
@@ -209,7 +209,7 @@ fn only_the_owner_sends_chosen_notes_and_short_drops_are_retried_while_on() {
         assert_eq!((st, out["error"].as_str()), (403, Some("token_scope")), "{path} {out}");
     }
 
-    // 미리보기: 나갈 글 그대로. 안쪽 주소 없음, 그림과 멘션은 표시와 이름, HTML 은 글자
+    // 미리보기: 나갈 글 그대로. 안쪽 주소 없음, 그림과 멘션은 표시와 이름, HTML 은 글자, 소제목은 ## 부터
     let preview = |call: &mut Call<'_>, id: i64| {
         let (st, p) = call("GET", &format!("/libretto/preview?id={id}"), None, &owner);
         assert_eq!(st, 200, "{p}");
@@ -224,6 +224,9 @@ fn only_the_owner_sends_chosen_notes_and_short_drops_are_retried_while_on() {
         "{body}"
     );
     assert!(body.contains("\\<b>굵게"), "{body}");
+    // 리베레토는 소제목을 ## 부터 받는다: 남은 # 소제목이 있으면 모두 한 단계씩, 코드 안은 그대로
+    assert!(body.contains("\n## 다음에\n") && body.contains("\n### 살 것\n") && body.contains("\n# 코드 안\n"), "{body}");
+    assert_eq!(p["lowered"], 2, "{p}");
     assert_eq!((p["people"].clone(), p["images"].clone(), p["links"].clone()), (json!(["가람 님"]), json!(["찻잔"]), json!(["메모"])));
     assert_eq!(p["inner"], 1, "{p}");
     assert_eq!(p["blocks"], json!(["link_off"]), "{p}");

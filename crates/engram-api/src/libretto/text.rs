@@ -1,15 +1,17 @@
 //! 노트를 리베레토로 갈 글로 바꾼다. 화면의 「보낼 글 확인」에 보이는 글과 실제로 나가는 글은 이 함수 하나로 만든다.
 //!
-//! 리베레토는 본문을 마크다운으로 읽고 HTML 을 그대로 통과시킨다(comrak `render.unsafe`). 그래서 여기서:
+//! 리베레토는 본문을 마크다운으로 읽고, HTML 이 든 글은 받지 않는다(거절). 그래서 여기서:
 //! - 엔그램에서만 통하는 표기를 푼다. `[[이름]]`, `[[이름|별칭]]`, `[[이름#절]]` 은 보이는 글자로, `[[#번호|이름]]` 멘션은
 //!   그 이름으로(사람과 장소는 따로 모아 확인 화면에 보인다), `[[#번호]]` 는 그 항목 제목으로(가린 항목이면 표시만).
 //! - 그림은 싣지 않는다(`![설명](주소)`, `![[첨부]]`). 그 자리에 [`MARK`] `그림: 설명` 을 남긴다. 리베레토의 검사가 이 표시를
 //!   찾아 주인이 손보기 전에는 공개하지 못하게 한다.
 //! - 엔그램 안쪽 주소는 싣지 않는다. 상대 주소(`/item/5`)와 안쪽 호스트(127.0.0.1, localhost, *.ts.net, *.local, 사설 IP,
 //!   점 없는 이름, 설정에 적은 이 맥의 이름)의 링크는 글자만 남기고, 맨 주소는 [`MARK`] `안쪽 주소` 로 바꾼다. 코드 안도 같다.
-//! - 코드 밖의 `<` 는 `\<` 로 적어 HTML 이 되지 않게 한다(바깥 https 자동 링크 `<https://…>` 만 둔다).
+//! - 코드 밖의 `<` 는 `\<` 로 적어 HTML 로 읽히지 않게 한다(거절되지 않게. 바깥 https 자동 링크 `<https://…>` 만 둔다).
 //!   링크는 바깥 http(s) 와 mailto 만 남긴다(`javascript:` 같은 것은 글자만).
 //! - 첫 줄 `# 제목` 이 노트 제목과 같으면 뺀다(리베레토는 제목을 따로 받는다).
+//! - 리베레토는 `#` 을 글 제목으로 쓰고 본문 소제목은 `##` 부터 받는다. 남은 본문(코드 밖)에 `#` 소제목이 있으면 모든 소제목을
+//!   한 단계씩 내린다(`######` 는 그대로, 밑줄 `===` 소제목은 `---` 로). 코드 안의 `#` 은 건드리지 않는다.
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 
@@ -44,6 +46,8 @@ pub struct Out {
     pub hidden: usize,
     /// 표시로 바꾼 안쪽 주소 수.
     pub inner: usize,
+    /// 한 단계 내린 소제목 수(본문에 `#` 소제목이 있을 때만 내린다).
+    pub lowered: usize,
 }
 
 struct Cx<'a> {
@@ -95,6 +99,8 @@ fn body_of(body: &str, title: &str, cx: &mut Cx<'_>) -> String {
     let text: String = text.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
     let text = engram_mdhtml::without_title_line(&text, title).into_owned();
     let mut out: Vec<String> = Vec::new();
+    // 줄마다 코드 밖의 글인지(소제목을 내릴 수 있는 줄)
+    let mut prose: Vec<bool> = Vec::new();
     // 열린 코드 울타리: (글자, 길이)
     let mut fence: Option<(char, usize)> = None;
     let mut prev_blank = true;
@@ -104,6 +110,7 @@ fn body_of(body: &str, title: &str, cx: &mut Cx<'_>) -> String {
     for line in text.split('\n') {
         if let Some((ch, n)) = fence {
             out.push(scrub(line, cx));
+            prose.push(false);
             if closes(line, ch, n) {
                 fence = None;
             }
@@ -113,6 +120,7 @@ fn body_of(body: &str, title: &str, cx: &mut Cx<'_>) -> String {
         if let Some(open) = opens(line) {
             fence = Some(open);
             out.push(scrub(line, cx));
+            prose.push(false);
             prev_blank = false;
             in_code_block = false;
             continue;
@@ -123,6 +131,7 @@ fn body_of(body: &str, title: &str, cx: &mut Cx<'_>) -> String {
         if !blank && indented && !list && (prev_blank || in_code_block) {
             in_code_block = true;
             out.push(scrub(line, cx));
+            prose.push(false);
             prev_blank = false;
             continue;
         }
@@ -138,6 +147,7 @@ fn body_of(body: &str, title: &str, cx: &mut Cx<'_>) -> String {
             let dest = line.split_whitespace().next().unwrap_or("");
             if risky(dest) && !keep(dest.trim_start_matches('<').trim_end_matches('>'), cx.hosts) {
                 out.push(format!("{MARK} 링크"));
+                prose.push(false);
                 prev_blank = false;
                 continue;
             }
@@ -148,6 +158,7 @@ fn body_of(body: &str, title: &str, cx: &mut Cx<'_>) -> String {
                 Some(d) if risky(d) && !keep(d.trim_start_matches('<').trim_end_matches('>'), cx.hosts) => {
                     cx.out.links.push(label.to_owned());
                     out.push(format!("{MARK} 링크: {}", escape(label)));
+                    prose.push(false);
                     prev_blank = false;
                     continue;
                 }
@@ -155,13 +166,96 @@ fn body_of(body: &str, title: &str, cx: &mut Cx<'_>) -> String {
             }
         }
         out.push(inline(line, cx, true));
+        prose.push(true);
         prev_blank = blank;
     }
+    cx.out.lowered = lower_headings(&mut out, &prose);
     while out.last().is_some_and(|l| l.trim().is_empty()) {
         out.pop();
     }
     let first = out.iter().position(|l| !l.trim().is_empty()).unwrap_or(out.len());
     out[first..].iter().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n")
+}
+
+/// 리베레토는 `#` 을 글 제목으로 쓰고 본문 소제목은 `##` 부터 받는다. 코드 밖에 `#` 소제목(밑줄 `===` 포함)이 하나라도 있으면
+/// 코드 밖의 모든 소제목을 한 단계씩 내리고 내린 수를 돌려준다. `######` 는 더 내릴 수 없어 그대로 둔다.
+fn lower_headings(out: &mut [String], prose: &[bool]) -> usize {
+    let top = (0..out.len()).any(|i| prose[i] && (atx(&out[i]).is_some_and(|(_, level)| level == 1) || setext_top(out, prose, i)));
+    if !top {
+        return 0;
+    }
+    let mut n = 0;
+    for i in 0..out.len() {
+        if !prose[i] {
+            continue;
+        }
+        if let Some((at, level)) = atx(&out[i]) {
+            if level < 6 {
+                out[i].insert(at, '#');
+                n += 1;
+            }
+        } else if setext_top(out, prose, i) {
+            out[i] = out[i].replace('=', "-");
+            n += 1;
+        }
+    }
+    n
+}
+
+/// 인용(`>`)과 목록 머리, 세 칸까지의 들여쓰기를 지난 자리(바이트). 소제목의 `#` 이 올 수 있는 곳이다.
+fn atx_at(line: &str) -> usize {
+    let b = line.as_bytes();
+    let mut i = 0;
+    loop {
+        let mut j = i;
+        while j < b.len() && j - i < 3 && b[j] == b' ' {
+            j += 1;
+        }
+        if j < b.len() && b[j] == b'>' {
+            i = j + 1;
+            if i < b.len() && b[i] == b' ' {
+                i += 1;
+            }
+            continue;
+        }
+        let rest = &line[j..];
+        let marker = if rest.starts_with(['-', '*', '+']) {
+            1
+        } else {
+            let d = rest.bytes().take_while(u8::is_ascii_digit).count();
+            if (1..=9).contains(&d) && rest[d..].starts_with(['.', ')']) { d + 1 } else { 0 }
+        };
+        if marker > 0 && rest[marker..].starts_with([' ', '\t']) {
+            i = j + marker;
+            while i < b.len() && matches!(b[i], b' ' | b'\t') {
+                i += 1;
+            }
+            continue;
+        }
+        return j;
+    }
+}
+
+/// `#` 소제목이면 (`#` 이 시작하는 자리, 단계).
+fn atx(line: &str) -> Option<(usize, usize)> {
+    let at = atx_at(line);
+    let rest = &line[at..];
+    let level = rest.bytes().take_while(|c| *c == b'#').count();
+    let after = &rest[level..];
+    ((1..=6).contains(&level) && (after.is_empty() || after.starts_with([' ', '\t']))).then_some((at, level))
+}
+
+/// 밑줄 `===` 소제목의 밑줄 줄인지. 바로 앞 줄이 코드 밖의 보통 글(빈 줄, 소제목, 목록, 인용이 아님)이어야 한다.
+fn setext_top(out: &[String], prose: &[bool], i: usize) -> bool {
+    let t = out[i].trim_start_matches(' ');
+    if out[i].len() - t.len() > 3 || t.trim_end().is_empty() || !t.trim_end().bytes().all(|c| c == b'=') || i == 0 || !prose[i - 1] {
+        return false;
+    }
+    let prev = out[i - 1].trim_start_matches(' ');
+    !(prev.trim().is_empty()
+        || out[i - 1].len() - prev.len() > 3
+        || atx(&out[i - 1]).is_some()
+        || atx_at(&out[i - 1]) > out[i - 1].len() - prev.len())
 }
 
 /// 코드 울타리를 여는 줄이면 (글자, 길이). 세 칸까지 들여 쓸 수 있다.
@@ -603,8 +697,33 @@ mod tests {
         let o = outgoing("  보이차\n노트 ", "# 보이차 노트\n\n첫 문단", &[], &[]);
         assert_eq!(o.title, "보이차 노트");
         assert_eq!(o.body, "첫 문단");
+        // 제목과 다른 # 줄은 남되, 리베레토가 소제목을 ## 부터 받으니 한 단계 내린다
         let o = outgoing("보이차 노트", "# 다른 제목\n본문", &[], &[]);
-        assert_eq!(o.body, "# 다른 제목\n본문");
+        assert_eq!((o.body.as_str(), o.lowered), ("## 다른 제목\n본문", 1));
+    }
+
+    #[test]
+    fn top_headings_go_down_one_step_outside_code() {
+        let body = "# 큰 제목\n본문\n## 작은\n### 더 작은\n###### 끝\n```\n# 코드 주석\n```\n\n    # 들여 쓴 코드\n\n\
+                    > # 인용 제목\n- # 목록 제목\n1. ## 번호 목록\n#태그 와 \\# 글자\n#\n";
+        let o = out(body);
+        assert_eq!(
+            o.body,
+            "## 큰 제목\n본문\n### 작은\n#### 더 작은\n###### 끝\n```\n# 코드 주석\n```\n\n    # 들여 쓴 코드\n\n\
+             > ## 인용 제목\n- ## 목록 제목\n1. ### 번호 목록\n#태그 와 \\# 글자\n##"
+        );
+        assert_eq!(o.lowered, 7);
+        // # 소제목이 없으면 그대로(이미 ## 부터)
+        let o = out("## 작은\n본문\n### 더 작은");
+        assert_eq!((o.body.as_str(), o.lowered), ("## 작은\n본문\n### 더 작은", 0));
+        // 코드 안의 # 만 있으면 그대로
+        let o = out("~~~\n# 주석\n~~~\n## 소제목");
+        assert_eq!((o.body.as_str(), o.lowered), ("~~~\n# 주석\n~~~\n## 소제목", 0));
+        // 밑줄 소제목: === 는 --- 로. 목록 뒤의 === 는 소제목이 아니다
+        let o = out("큰 제목\n===\n본문\n\n- 항목\n===");
+        assert_eq!((o.body.as_str(), o.lowered), ("큰 제목\n---\n본문\n\n- 항목\n===", 1));
+        let o = out("본문만\n\n===");
+        assert_eq!(o.lowered, 0);
     }
 
     #[test]

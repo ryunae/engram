@@ -296,6 +296,7 @@ impl App {
             ("people", strs(&b.out.people)),
             ("hidden", Value::int(b.out.hidden as i128)),
             ("inner", Value::int(b.out.inner as i128)),
+            ("lowered", Value::int(b.out.lowered as i128)),
             ("marks", Value::int(b.out.body.matches(text::MARK).count() as i128)),
             ("secret", b.secret.map_or(Value::Null, Value::str)),
             ("blocks", Value::List(blocks.into_iter().map(Value::str).collect())),

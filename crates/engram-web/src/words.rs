@@ -199,6 +199,7 @@ pub const F_LINKS: &str = "푼 링크";
 pub const F_HIDDEN: &str = "가린 링크";
 pub const F_INNER: &str = "안쪽 주소";
 pub const F_MARKS: &str = "확인 표시";
+pub const F_LOWERED: &str = "내린 소제목";
 pub const F_STATE: &str = "상태";
 pub const F_TRIES: &str = "시도";
 pub const F_TRIED: &str = "마지막 시도";
@@ -296,6 +297,11 @@ pub fn lib_tries(n: usize) -> String {
 
 pub fn lib_chars(n: usize) -> String {
     format!("{n}자")
+}
+
+/// 리베레토는 `#` 을 글 제목으로 써서 본문 소제목을 `##` 부터 받는다. 나갈 글에서 한 단계씩 내린 수.
+pub fn lib_lowered(n: usize) -> String {
+    format!("{n}개. 리베레토는 소제목을 ## 부터 받아 한 단계씩 내렸습니다")
 }
 
 pub fn lib_marks(n: usize) -> String {

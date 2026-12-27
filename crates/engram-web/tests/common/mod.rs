@@ -1164,9 +1164,9 @@ fn lib_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body:
             Reply::json(
                 200,
                 &json!({"module": "libretto", "item": {"id": id, "version": it["version"], "title": it["title"], "kind": it["kind"]},
-                        "title": it["title"], "body": "오늘은 **예시** 글입니다.\n\n- 하나\n- 둘\n\n[주인 확인] 그림: 찻잔",
-                        "chars": 33, "print": LIB_PRINT, "images": ["찻잔"], "links": ["둘"], "people": [], "hidden": 0, "inner": 1,
-                        "marks": 1, "secret": null, "blocks": blocks, "on": st.lib.on.0, "ready": st.lib.ready,
+                        "title": it["title"], "body": "오늘은 **예시** 글입니다.\n\n- 하나\n- 둘\n\n## 다음에\n\n[주인 확인] 그림: 찻잔",
+                        "chars": 50, "print": LIB_PRINT, "images": ["찻잔"], "links": ["둘"], "people": [], "hidden": 0, "inner": 1,
+                        "lowered": 1, "marks": 1, "secret": null, "blocks": blocks, "on": st.lib.on.0, "ready": st.lib.ready,
                         "site": st.lib.ready.then_some(LIB_SITE), "open": open.as_ref().map(lean), "last": last.as_ref().map(lean)}),
             )
         }
@@ -1244,7 +1244,7 @@ fn lib_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body:
             let rev = st.lib.sends.iter().filter(|r| r["item_id"] == id).count() + 1;
             let mut row = json!({"id": sid, "item_id": id, "item_version": it["version"], "doc": format!("engram-{id}"), "rev": rev,
                                  "msg_id": format!("engram-{id}-{rev}"), "title": it["title"],
-                                 "body": "오늘은 **예시** 글입니다.\n\n- 하나\n- 둘\n\n[주인 확인] 그림: 찻잔",
+                                 "body": "오늘은 **예시** 글입니다.\n\n- 하나\n- 둘\n\n## 다음에\n\n[주인 확인] 그림: 찻잔",
                                  "state": "sending", "tries": 0, "next_at": null, "answer": null, "url": null, "status": null,
                                  "error": null, "detail": null, "created_by": "user", "tried_at": null, "done_at": null,
                                  "item_now": {"version": it["version"], "title": it["title"]}});
