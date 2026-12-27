@@ -10,17 +10,21 @@ path = "src/main.rs"
 
 [features]
 # 끌 수 있는 모듈(engram-core `module.rs`). 기본은 모두 넣는다. 뺀 모듈은 설정에 있어도 꺼진 것으로 본다.
-default = ["manuscript", "work", "agent", "ledger", "rondo"]
+default = ["manuscript", "work", "agent", "ledger", "rondo", "libretto"]
 manuscript = []
 work = []
 agent = []
 ledger = []
 # 론도 연결의 스위치 경로(/rondo). 빼면 론도 토큰은 늘 404 connection_off 다.
 rondo = []
+# 리베레토 연결(/libretto). 노트를 초안으로 바깥(https)에 보내니 TLS 와 연결 형식(engram-link), 본문 변환(engram-mdhtml)을 넣는다.
+libretto = ["dep:engram-link", "dep:engram-mdhtml", "ureq/tls"]
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 engram-core = { path = "../engram-core", features = ["db"] }
+engram-link = { path = "../engram-link", optional = true }
+engram-mdhtml = { path = "../engram-mdhtml", optional = true }
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 indexmap = "2"

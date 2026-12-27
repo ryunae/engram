@@ -712,6 +712,7 @@ dependencies = [
  "axum",
  "engram-core",
  "engram-link",
+ "engram-mdhtml",
  "engram-testkit",
  "hyper",
  "hyper-util",

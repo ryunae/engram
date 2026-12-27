@@ -25,6 +25,8 @@ mod guard;
 mod http;
 #[cfg(feature = "ledger")]
 mod ledger;
+#[cfg(feature = "libretto")]
+mod libretto;
 mod limits;
 mod models;
 #[cfg(feature = "manuscript")]
@@ -281,6 +283,9 @@ async fn start(flags: Flags) -> Result<u8, String> {
         say!("모델 없음 embed=False rerank=False");
     }
     tokio::spawn(sweep_images(app.clone()));
+    // 리베레토로 잠시 끊긴 보내기를 다시 보낸다(연결이 켜진 동안만)
+    #[cfg(feature = "libretto")]
+    tokio::spawn(libretto::send_later(app.clone()));
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.map_err(|e| e.to_string())?;
     say!("engram 시작 127.0.0.1:{port} self_host={} primary_host={} epoch={}", app.me, app.primary_host, app.epoch);
     let router = Router::new().fallback(http::entry).with_state(app);

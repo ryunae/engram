@@ -1,0 +1,422 @@
+//! 리베레토 연결(마이그레이션 120). 주인이 고른 노트만 초안으로 보내고, 봇은 보내지도 보지도 못한다.
+//! 받는 쪽은 이 시험이 127.0.0.1 에 띄우는 가짜 서버다(진짜 리베레토 주소로는 보내지 않는다).
+//! - 연결이 닫혀 있으면 보내지 않는다. 확인 화면이 받은 지문과 다르면 보내지 않는다(send_changed).
+//! - 민감 태그, 민감 프로젝트(가린 영역), 비밀값, 노트가 아닌 것은 막는다. 이미 받은 노트는 다시 보내지 않는다.
+//! - 나가는 글에 엔그램 안쪽 주소가 없고, 그림과 멘션은 표시와 이름으로 바뀐다. 토큰은 답과 로그에 남지 않는다.
+//! - 잠시 끊기면(503) 켜진 동안 같은 id 로 다시 보낸다. 끄면 멈추고 다시 켜도 저절로 나가지 않는다(주인이 다시 누름).
+//! - 거절(401)이나 리베레토 쪽 꺼짐(404 connection_off)은 멈추고, 기다림을 다 쓰면 gave_up 으로 멈춘다. 멈춘 것은 취소할 수 있다.
+//! 예시 자료는 지어낸 것이다.
+#![cfg(feature = "libretto")]
+
+mod common;
+
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::{Core, poll, s, start_api, strs};
+use engram_core::pg::lit_str;
+use engram_testkit::db::{TestDb, base};
+use engram_testkit::{Tmp, Value, json};
+use sha2::{Digest, Sha256};
+
+const TOKEN: &str = "fake-libretto-token-0123456789";
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn make(db: &TestDb, n: u8, actor: &str, scopes: &[&str]) -> String {
+    let raw = format!("egt_{}", hex(&[n; 32]));
+    let sha = hex(&Sha256::digest(raw.as_bytes()));
+    let arr = scopes.iter().map(|x| format!("'{x}'")).collect::<Vec<_>>().join(",");
+    db.scalar(&format!("select auth.token_new('{actor}', array[{arr}]::text[], 30, '시험', '{sha}', 'user')")).unwrap();
+    format!("Bearer {raw}")
+}
+
+/// 받은 요청 하나.
+#[derive(Clone, Debug)]
+struct Got {
+    path: String,
+    auth: String,
+    kind: String,
+    body: Value,
+}
+
+/// 가짜 리베레토. 답할 것을 차례로 꺼내고, 비면 200 accepted 다.
+struct Fake {
+    port: u16,
+    answers: Arc<Mutex<VecDeque<(u16, String)>>>,
+    got: Arc<Mutex<Vec<Got>>>,
+}
+
+impl Fake {
+    fn start() -> Fake {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let answers: Arc<Mutex<VecDeque<(u16, String)>>> = Arc::default();
+        let got: Arc<Mutex<Vec<Got>>> = Arc::default();
+        let (a, g) = (answers.clone(), got.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                if reader.read_line(&mut first).is_err() {
+                    continue;
+                }
+                let path = first.split_whitespace().nth(1).unwrap_or("").to_owned();
+                let (mut len, mut auth, mut kind) = (0usize, String::new(), String::new());
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    let (k, v) = line.split_once(':').unwrap_or(("", ""));
+                    match k.to_ascii_lowercase().as_str() {
+                        "content-length" => len = v.trim().parse().unwrap_or(0),
+                        "authorization" => auth = v.trim().to_owned(),
+                        "content-type" => kind = v.trim().to_owned(),
+                        _ => {}
+                    }
+                }
+                let mut body = vec![0; len];
+                let _ = reader.read_exact(&mut body);
+                let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                g.lock().unwrap().push(Got { path, auth, kind, body });
+                let (status, text) =
+                    a.lock().unwrap().pop_front().unwrap_or((200, r#"{"state":"accepted","url":"https://example.com/admin/x"}"#.into()));
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                    text.len()
+                );
+            }
+        });
+        Fake { port, answers, got }
+    }
+
+    fn answer(&self, status: u16, body: &str) {
+        self.answers.lock().unwrap().push_back((status, body.to_owned()));
+    }
+
+    fn got(&self) -> Vec<Got> {
+        self.got.lock().unwrap().clone()
+    }
+
+    fn for_doc(&self, doc: &str) -> Vec<Got> {
+        self.got().into_iter().filter(|g| g.body["data"]["doc"] == doc).collect()
+    }
+}
+
+#[test]
+fn only_the_owner_sends_chosen_notes_and_short_drops_are_retried_while_on() {
+    let db = TestDb::migrated("libretto_api");
+    let tmp = Tmp::new("libretto_api");
+    let fake = Fake::start();
+    let token_file = tmp.join("libretto-token");
+    std::fs::write(&token_file, format!("{TOKEN}\n")).unwrap();
+    let mut lib = toml::Table::new();
+    lib.insert("url".into(), s(&format!("http://127.0.0.1:{}/api/link/", fake.port)));
+    lib.insert("token_file".into(), s(&token_file.to_string_lossy()));
+    let conf = common::conf(
+        &tmp,
+        "engram.toml",
+        &[
+            ("engram_actors", strs(&["mybot", "user"])),
+            ("owner_actor", s("user")),
+            ("engram_require_token", toml::Value::Boolean(true)),
+            ("engram_allowed_hosts", strs(&["mac-mini.example.org"])),
+            ("libretto", toml::Value::Table(lib)),
+        ],
+    );
+    let host = base().primary_host().to_owned();
+    let log_path = tmp.join("api.log");
+    let log = std::fs::File::create(&log_path).unwrap();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str()), ("ENGRAM_LINK_EVERY", "1")], Some(&log));
+    let owner = make(&db, 1, "user", &["read", "owner"]);
+    let bot = make(&db, 2, "mybot", &["read", "write"]);
+    let mut seen: Vec<Value> = Vec::new();
+    let mut call = |method: &str, path: &str, body: Option<Value>, auth: &str| {
+        let (st, out) = api.call(method, path, body.as_ref(), &[("Authorization", auth)]);
+        seen.push(out.clone());
+        (st, out)
+    };
+
+    // 노트들. 사람 한 명, 민감 프로젝트 하나
+    let core = Core::new(&db);
+    core.call(&format!(
+        "select core.create_project({}, {}, 'admin', '김가람', 'person', null, null, null, null, null, null, null, null, null, null, 'p-who', null)",
+        lit_str(&core.host),
+        core.epoch
+    ));
+    core.seed_projects(&["숨긴 고객사"]);
+    let id_of = |name: &str| -> i64 {
+        db.scalar(&format!("select id from core.items where title = {} order by id limit 1", lit_str(name))).unwrap().parse().unwrap()
+    };
+    let who = id_of("김가람");
+    let mut n = 0;
+    let mut note = |title: &str, body: &str, extra: Value| -> i64 {
+        n += 1;
+        let mut row = json!({"kind": "note", "title": title, "body": body});
+        row.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let out = core.capture(&json!([row]), &format!("n{n}"));
+        out["items"][0]["id"].as_i64().unwrap()
+    };
+    let tea = note(
+        "보이차 노트",
+        &format!(
+            "# 보이차 노트\n\n[[#{who}|가람 님]] 과 마신 차. ![찻잔](/img/3)\n자세한 것은 [메모](/item/1) 와 http://127.0.0.1:8772/now 에.\n\
+             바깥 [자료](https://example.com/tea) 는 남는다. <b>굵게</b>\n"
+        ),
+        json!({}),
+    );
+    let secret_tag = note("민감 노트", "보내면 안 되는 글", json!({}));
+    let secret_area = note("고객사 노트", "고객사 글", json!({"project": "숨긴 고객사"}));
+    let password = note("비밀번호 노트", &format!("{}=hunter2-example", "password"), json!({}));
+    let retry = note("다시 보낼 노트", "잠시 끊겨도 간다", json!({}));
+    let paused = note("멈출 노트", "끄면 멈춘다", json!({}));
+    let refused = note("거절될 노트", "토큰이 틀리면 멈춘다", json!({}));
+    let gave_up = note("포기할 노트", "끝까지 안 되면 멈춘다", json!({}));
+    let lib_off = note("리베레토 꺼짐 노트", "리베레토에 토큰이 없으면 멈춘다", json!({}));
+    let task = core.capture(&json!([{"kind": "task", "title": "할 일은 안 간다"}]), "t1")["items"][0]["id"].as_i64().unwrap();
+    db.scalar(&format!(
+        "select set_config('engram.owner', 'on', true); \
+         update core.items set tags = tags || array['민감'] where id in ({secret_tag}, {}) returning 1",
+        id_of("숨긴 고객사")
+    ))
+    .unwrap();
+
+    // 상태: 주인만. 처음엔 닫힘, 받는 쪽과 토큰은 있음
+    let (st, out) = call("GET", "/libretto", None, &bot);
+    assert_eq!((st, out["error"].as_str()), (403, Some("token_scope")), "{out}");
+    let (st, x) = call("GET", "/libretto", None, &owner);
+    assert_eq!(st, 200, "{x}");
+    assert_eq!(
+        (x["module"].as_str(), x["on"].as_bool(), x["ready"].as_bool(), x["token"].as_bool()),
+        (Some("libretto"), Some(false), Some(true), Some(true)),
+        "{x}"
+    );
+    assert_eq!(x["site"].as_str(), Some(format!("http://127.0.0.1:{}", fake.port).as_str()));
+    for path in [&*format!("/libretto/preview?id={tea}"), "/libretto/sends", "/libretto/send?id=1"] {
+        let (st, out) = call("GET", path, None, &bot);
+        assert_eq!((st, out["error"].as_str()), (403, Some("token_scope")), "{path} {out}");
+    }
+
+    // 미리보기: 나갈 글 그대로. 안쪽 주소 없음, 그림과 멘션은 표시와 이름, HTML 은 글자
+    let preview = |call: &mut dyn FnMut(&str, &str, Option<Value>, &str) -> (u16, Value), id: i64| {
+        let (st, p) = call("GET", &format!("/libretto/preview?id={id}"), None, &owner);
+        assert_eq!(st, 200, "{p}");
+        p
+    };
+    let p = preview(&mut call, tea);
+    let body = p["body"].as_str().unwrap();
+    assert_eq!(p["title"], "보이차 노트");
+    assert!(!body.contains("127.0.0.1") && !body.contains("/item/1") && !body.contains("/img/3") && !body.starts_with('#'), "{body}");
+    assert!(
+        body.contains("가람 님") && body.contains("[주인 확인] 그림: 찻잔") && body.contains("[자료](https://example.com/tea)"),
+        "{body}"
+    );
+    assert!(body.contains("\\<b>굵게"), "{body}");
+    assert_eq!((p["people"].clone(), p["images"].clone(), p["links"].clone()), (json!(["가람 님"]), json!(["찻잔"]), json!(["메모"])));
+    assert_eq!(p["inner"], 1, "{p}");
+    assert_eq!(p["blocks"], json!(["link_off"]), "{p}");
+
+    // 닫혀 있으면 못 보낸다
+    let send = |call: &mut dyn FnMut(&str, &str, Option<Value>, &str) -> (u16, Value), p: &Value, auth: &str| {
+        call(
+            "POST",
+            "/libretto/send",
+            Some(json!({"item": p["item"]["id"], "version": p["item"]["version"], "print": p["print"], "actor": "user"})),
+            auth,
+        )
+    };
+    let (st, out) = send(&mut call, &p, &owner);
+    assert_eq!((st, out["error"].as_str()), (409, Some("link_off")), "{out}");
+
+    // 켜기도 주인만
+    let (st, out) = call("POST", "/libretto/switch", Some(json!({"on": true, "actor": "mybot"})), &bot);
+    assert_eq!((st, out["error"].as_str()), (403, Some("token_scope")), "{out}");
+    let (st, out) = call("POST", "/libretto/switch", Some(json!({"on": true, "actor": "user"})), &owner);
+    assert_eq!((st, out["on"].as_bool(), out["changed"].as_bool()), (200, Some(true), Some(true)), "{out}");
+
+    // 봇은 못 보낸다. 지문이 다르면(그 사이 바뀜) 못 보낸다
+    let (st, out) = send(&mut call, &p, &bot);
+    assert_eq!((st, out["error"].as_str()), (403, Some("token_scope")), "{out}");
+    let (st, out) = call(
+        "POST",
+        "/libretto/send",
+        Some(json!({"item": tea, "version": p["item"]["version"], "print": "0".repeat(64), "actor": "user"})),
+        &owner,
+    );
+    assert_eq!((st, out["error"].as_str()), (409, Some("send_changed")), "{out}");
+    assert!(fake.got().is_empty());
+
+    // 보낸다: 가짜 서버가 받은 것이 미리보기와 같다
+    let (st, row) = send(&mut call, &p, &owner);
+    assert_eq!((st, row["state"].as_str(), row["answer"].as_str()), (200, Some("done"), Some("accepted")), "{row}");
+    assert!(row["url"].is_null(), "http 받는 쪽의 주소는 링크로 두지 않는다 {row}");
+    let got = fake.got();
+    assert_eq!(got.len(), 1);
+    let g = &got[0];
+    assert_eq!((g.path.as_str(), g.auth.as_str()), ("/api/link/", &*format!("Bearer {TOKEN}")));
+    assert!(g.kind.starts_with("application/cloudevents+json"), "{}", g.kind);
+    assert_eq!((g.body["source"].as_str(), g.body["type"].as_str()), (Some("/engram"), Some("draft.put.v1")), "{:?}", g.body);
+    assert_eq!(g.body["id"], format!("engram-{tea}-1"));
+    assert_eq!(g.body["data"], json!({"doc": format!("engram-{tea}"), "rev": 1, "title": "보이차 노트", "body": body}));
+
+    // 이미 받은 노트는 다시 못 보낸다(고친 글 다시 보내기는 아직 없다)
+    let p = preview(&mut call, tea);
+    assert!(p["blocks"].as_array().unwrap().contains(&json!("already_sent")), "{p}");
+    assert_eq!(p["last"]["answer"], "accepted", "{p}");
+    let (st, out) = send(&mut call, &p, &owner);
+    assert_eq!((st, out["error"].as_str()), (409, Some("already_sent")), "{out}");
+
+    // 막는 것: 민감 태그, 민감 프로젝트(가린 영역), 비밀값, 노트가 아님
+    for (id, code) in [(secret_tag, "link_sensitive"), (secret_area, "link_sensitive"), (password, "link_secret"), (task, "link_not_note")]
+    {
+        let p = preview(&mut call, id);
+        assert!(p["blocks"].as_array().unwrap().contains(&json!(code)), "{id} {p}");
+        let (st, out) = send(&mut call, &p, &owner);
+        assert_eq!((st, out["error"].as_str()), (409, Some(code)), "{id} {out}");
+    }
+    assert_eq!(fake.got().len(), 1, "막은 글은 나가지 않는다");
+
+    // 잠시 끊김(503): 켜진 동안 같은 id 로 다시 보낸다
+    fake.answer(503, r#"{"error":"store_down","field":"","detail":"잠시"}"#);
+    fake.answer(200, r#"{"state":"held"}"#);
+    let p = preview(&mut call, retry);
+    let (st, row) = send(&mut call, &p, &owner);
+    assert_eq!(
+        (st, row["state"].as_str(), row["error"].as_str(), row["tries"].as_i64()),
+        (200, Some("retry"), Some("store_down"), Some(1)),
+        "{row}"
+    );
+    let sends = |call: &mut dyn FnMut(&str, &str, Option<Value>, &str) -> (u16, Value), id: i64| {
+        let (st, out) = call("GET", &format!("/libretto/sends?item={id}"), None, &owner);
+        assert_eq!(st, 200, "{out}");
+        out[0].clone()
+    };
+    let row = poll(40, Duration::from_millis(500), || sends(&mut call, retry), |r| r["state"] == "done");
+    assert_eq!((row["answer"].as_str(), row["tries"].as_i64()), (Some("held"), Some(2)), "{row}");
+    let tries = fake.for_doc(&format!("engram-{retry}"));
+    assert_eq!(tries.len(), 2);
+    assert_eq!(tries[0].body["id"], tries[1].body["id"], "다시 보낼 때도 같은 id");
+
+    // 끄면 멈추고, 다시 켜도 저절로 나가지 않는다. 주인이 다시 누르면 같은 글이 간다
+    fake.answer(503, r#"{"error":"store_down"}"#);
+    let p = preview(&mut call, paused);
+    let (st, row) = send(&mut call, &p, &owner);
+    assert_eq!((st, row["state"].as_str()), (200, Some("retry")), "{row}");
+    let sid = row["id"].as_i64().unwrap();
+    let (st, _) = call("POST", "/libretto/switch", Some(json!({"on": false, "actor": "user"})), &owner);
+    assert_eq!(st, 200);
+    assert_eq!(sends(&mut call, paused)["state"], "off");
+    let (st, _) = call("POST", "/libretto/switch", Some(json!({"on": true, "actor": "user"})), &owner);
+    assert_eq!(st, 200);
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(sends(&mut call, paused)["state"], "off", "다시 켜도 저절로 나가지 않는다");
+    assert_eq!(fake.for_doc(&format!("engram-{paused}")).len(), 1);
+    let (st, one) = call("GET", &format!("/libretto/send?id={sid}"), None, &owner);
+    assert_eq!((st, one["body"].as_str()), (200, Some("끄면 멈춘다")), "{one}");
+    fake.answer(200, r#"{"state":"same"}"#);
+    let (st, row) = call("POST", "/libretto/again", Some(json!({"id": sid, "actor": "mybot"})), &bot);
+    assert_eq!((st, row["error"].as_str()), (403, Some("token_scope")), "{row}");
+    let (st, row) = call("POST", "/libretto/again", Some(json!({"id": sid, "actor": "user"})), &owner);
+    assert_eq!((st, row["state"].as_str(), row["answer"].as_str()), (200, Some("done"), Some("same")), "{row}");
+
+    // 거절(401)은 멈춘다. 상태에 보이고, 취소하면 다시 보낼 수 있다(rev 가 하나 커진다)
+    fake.answer(401, r#"{"error":"bad_token","field":"","detail":"토큰이 다름"}"#);
+    let p = preview(&mut call, refused);
+    let (st, row) = send(&mut call, &p, &owner);
+    assert_eq!(
+        (st, row["state"].as_str(), row["error"].as_str(), row["status"].as_i64()),
+        (200, Some("stopped"), Some("bad_token"), Some(401)),
+        "{row}"
+    );
+    let sid = row["id"].as_i64().unwrap();
+    let (st, x) = call("GET", "/libretto", None, &owner);
+    assert_eq!((st, x["counts"]["stopped"].as_i64(), x["last_error"]["error"].as_str()), (200, Some(1), Some("bad_token")), "{x}");
+    let p = preview(&mut call, refused);
+    assert!(p["blocks"].as_array().unwrap().contains(&json!("send_open")), "{p}");
+    let (st, open) = call("GET", "/libretto/sends?open=1", None, &owner);
+    assert_eq!((st, open.as_array().map(Vec::len)), (200, Some(1)), "끝나지 않은 것은 멈춘 하나뿐 {open}");
+    assert_eq!(open[0]["id"].as_i64(), Some(sid), "{open}");
+    let (st, row) = call("POST", "/libretto/cancel", Some(json!({"id": sid, "actor": "user"})), &owner);
+    assert_eq!((st, row["state"].as_str()), (200, Some("cancelled")), "{row}");
+    let p = preview(&mut call, refused);
+    let (st, row) = send(&mut call, &p, &owner);
+    assert_eq!((st, row["state"].as_str(), row["rev"].as_i64()), (200, Some("done"), Some(2)), "{row}");
+    assert_eq!(fake.for_doc(&format!("engram-{refused}")).last().unwrap().body["id"], format!("engram-{refused}-2"));
+
+    // 리베레토 쪽이 꺼짐(404 connection_off)도 멈춘다
+    fake.answer(404, r#"{"error":"connection_off","field":"","detail":""}"#);
+    let p = preview(&mut call, lib_off);
+    let (st, row) = send(&mut call, &p, &owner);
+    assert_eq!((st, row["state"].as_str(), row["error"].as_str()), (200, Some("stopped"), Some("connection_off")), "{row}");
+
+    // 기다림을 다 쓰면 gave_up 으로 멈춘다(열 번째 실패)
+    fake.answer(503, r#"{"error":"store_down"}"#);
+    let p = preview(&mut call, gave_up);
+    let (st, row) = send(&mut call, &p, &owner);
+    assert_eq!((st, row["state"].as_str()), (200, Some("retry")), "{row}");
+    db.scalar(&format!("update core.link_sends set tries = 9, next_at = now() where id = {} returning 1", row["id"])).unwrap();
+    fake.answer(503, r#"{"error":"store_down"}"#);
+    let row = poll(40, Duration::from_millis(500), || sends(&mut call, gave_up), |r| r["state"] == "stopped");
+    assert_eq!((row["error"].as_str(), row["tries"].as_i64()), (Some("gave_up"), Some(10)), "{row}");
+
+    // 토큰은 답과 로그 어디에도 없다
+    for out in &seen {
+        assert!(!out.to_string().contains(TOKEN), "{out}");
+    }
+    let log = std::fs::read_to_string(&log_path).unwrap();
+    assert!(!log.contains(TOKEN));
+    assert!(log.contains("리베레토 보내기"), "실패한 보내기는 까닭 코드만 남긴다 {log}");
+}
+
+#[test]
+fn without_settings_nothing_is_sent_and_the_module_can_be_left_out() {
+    let db = TestDb::migrated("libretto_off");
+    let tmp = Tmp::new("libretto_off");
+    let host = base().primary_host().to_owned();
+    let base_over =
+        vec![("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user")), ("engram_require_token", toml::Value::Boolean(true))];
+    let conf = common::conf(&tmp, "engram.toml", &base_over);
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let owner = make(&db, 1, "user", &["read", "owner"]);
+    let (st, x) = api.call("GET", "/libretto", None, &[("Authorization", &owner)]);
+    assert_eq!((st, x["ready"].as_bool(), x["token"].as_bool(), x["site"].is_null()), (200, Some(false), Some(false), true), "{x}");
+    let (st, out) = api.call(
+        "POST",
+        "/libretto/send",
+        Some(&json!({"item": 1, "version": 1, "print": "x", "actor": "user"})),
+        &[("Authorization", &owner)],
+    );
+    assert_eq!((st, out["error"].as_str()), (409, Some("link_not_ready")), "{out}");
+
+    // http 는 이 맥 안만, 사용자 정보가 든 주소는 받지 않는다
+    for url in
+        ["http://example.com/api/link/", "https://user@example.com/api/link/", "https://example.com/api/link", "https://example.com/a/?x=1"]
+    {
+        let mut lib = toml::Table::new();
+        lib.insert("url".into(), s(url));
+        let mut over = base_over.clone();
+        over.push(("libretto", toml::Value::Table(lib)));
+        let conf = common::conf(&tmp, "bad.toml", &over);
+        let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+        let (st, x) = api.call("GET", "/libretto", None, &[("Authorization", &owner)]);
+        assert_eq!((st, x["site"].is_null()), (200, true), "{url} {x}");
+    }
+
+    // 설정에서 모듈을 빼면 길이 없다
+    let mut t = toml::Table::new();
+    t.insert("enabled".into(), strs(&["rondo"]));
+    let mut over = base_over.clone();
+    over.push(("modules", toml::Value::Table(t)));
+    let conf = common::conf(&tmp, "nolib.toml", &over);
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let (st, out) = api.call("GET", "/libretto", None, &[("Authorization", &owner)]);
+    assert_eq!((st, out["error"].as_str()), (404, Some("no_route")), "{out}");
+}

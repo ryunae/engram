@@ -29,7 +29,7 @@ pub trait Module: Sync {
     fn write_scope(&self, path: &str) -> &'static str {
         if self.work_write(path) { "work" } else { "write" }
     }
-    /// 바깥 시스템이 엔그램 글을 가져가는 연결인지. 연결은 설정(`[modules] enabled`)에 있어도 주인이 스위치로 열어야
+    /// 엔그램 글이 바깥 시스템으로 가는 연결인지(론도는 가져가고, 리베레토에는 엔그램이 보낸다). 연결은 설정(`[modules] enabled`)에 있어도 주인이 스위치로 열어야
     /// 쓰인다(처음엔 닫힘, DB `core.module_switches`). 설정은 이 엔그램에 그 연결이 있는지, 스위치는 지금 열지를 정한다.
     /// 스위치는 [`Module::api`] 첫 머리로 읽고(`GET`) `<머리>/switch` 로 바꾼다(`POST`, 주인만).
     fn door(&self) -> bool {
@@ -166,6 +166,37 @@ impl Module for Rondo {
     }
 }
 
+/// 리베레토 연결. 엔그램이 바깥(리베레토)으로 보내는 첫 길이다. 주인이 노트 하나를 골라 누를 때만 그 노트를 초안 한 편으로
+/// 보낸다(engram-link `draft.put.v1`). 보낸 뒤에는 리베레토의 글이 원본이다. 스위치가 닫혀 있으면 보내지 않고, 잠시 끊긴
+/// 보내기만 켜진 동안 다시 보낸다. 읽기(상태, 미리보기, 보낸 목록)와 쓰기(스위치, 보내기, 다시 보내기, 취소) 모두 주인만이다.
+/// 리베레토는 엔그램을 부르지 않으니 리베레토 토큰 범위는 없다. 받는 쪽 주소와 토큰 파일은 설정 `[libretto]` 에 둔다.
+struct Libretto;
+
+impl Module for Libretto {
+    fn name(&self) -> &'static str {
+        "libretto"
+    }
+    fn title(&self) -> &'static str {
+        "리베레토 연결"
+    }
+    fn api(&self) -> &'static [&'static str] {
+        &["/libretto"]
+    }
+    /// 옛 화면에는 없다. 새 화면 「연결」과 메뉴 칸(`/modules/libretto`)에 있다.
+    fn screens(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn read_scope(&self, _path: &str) -> &'static str {
+        "owner"
+    }
+    fn write_scope(&self, _path: &str) -> &'static str {
+        "owner"
+    }
+    fn door(&self) -> bool {
+        true
+    }
+}
+
 /// rondo 범위(론도 토큰)에 열리는 GET 경로. 글자 그대로 같아야 한다. 그 밖은 모두 403 token_scope 다.
 /// 두 길 모두 [`RONDO_TAG`] 가 붙은 확인된 기억만 내고, 가릴 태그([`REMOTE_HIDE`])와 가린 영역은 뺀다.
 pub const RONDO_GETS: [&str; 2] = ["/brief", "/memories"];
@@ -198,7 +229,7 @@ const LEDGER_OWNER_WRITES: [&str; 13] = [
 ];
 
 /// 이 저장소가 아는 모듈 전부.
-pub static ALL: [&dyn Module; 5] = [&Manuscript, &Work, &Agent, &Ledger, &Rondo];
+pub static ALL: [&dyn Module; 6] = [&Manuscript, &Work, &Agent, &Ledger, &Rondo, &Libretto];
 
 /// API 경로를 가진 모듈(켜졌는지는 보지 않는다). 코어 경로면 없다.
 pub fn api_owner(path: &str) -> Option<&'static dyn Module> {
@@ -342,7 +373,7 @@ mod tests {
     fn missing_means_all_on() {
         for text in ["", "[modules]\n", "x = 1\n"] {
             let (m, warn) = of(text);
-            assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo"], "{text:?}");
+            assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo", "libretto"], "{text:?}");
             assert!(warn.is_empty());
             assert!(!m.api_off("/ms/tree") && !m.screen_off("/write"));
         }
@@ -352,7 +383,7 @@ mod tests {
     fn only_built_modules_stay_on() {
         let (m, gone) = Modules::all_on().only(&["work"]);
         assert_eq!(m.names(), ["work"]);
-        assert_eq!(gone, ["manuscript", "agent", "ledger", "rondo"]);
+        assert_eq!(gone, ["manuscript", "agent", "ledger", "rondo", "libretto"]);
         assert!(m.api_off("/ms/tree") && m.screen_off("/ai") && !m.api_off("/work/now"));
         let (m, gone) = of("[modules]\nenabled = [\"agent\"]\n").0.only(&["manuscript", "work", "agent"]);
         assert_eq!((m.names(), gone), (vec!["agent"], vec![]), "설정이 끈 모듈은 빌드에 있어도 꺼진 채");
@@ -382,10 +413,10 @@ mod tests {
         assert_eq!(m.names(), ["work"]);
         assert_eq!(warn.len(), 2);
         let (m, warn) = of("[modules]\nenabled = \"work\"\n");
-        assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo"]);
+        assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo", "libretto"]);
         assert_eq!(warn.len(), 1);
         let (m, warn) = of("modules = 1\n");
-        assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo"]);
+        assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo", "libretto"]);
         assert_eq!(warn.len(), 1);
     }
 
@@ -437,8 +468,8 @@ mod tests {
         for p in ["/privatex", "/items", "/file", "/find", "/health", "/ms/tree", "/work/overview", "/agent/runs"] {
             assert_eq!(read_scope_in(&all, p), "read", "{p}");
         }
-        // 장부와 론도 연결(스위치와 토큰 목록) 말고는 모두 read 다(봇의 read 토큰이 하던 읽기가 그대로 된다)
-        for m in ALL.iter().filter(|m| m.name() != "ledger" && m.name() != "rondo") {
+        // 장부와 바깥 연결(론도, 리베레토) 말고는 모두 read 다(봇의 read 토큰이 하던 읽기가 그대로 된다)
+        for m in ALL.iter().filter(|m| !matches!(m.name(), "ledger" | "rondo" | "libretto")) {
             for h in m.api() {
                 assert_eq!(read_scope(h), "read", "{}", m.name());
                 assert_eq!(read_scope(&format!("{h}/x")), "read", "{}", m.name());
@@ -498,12 +529,29 @@ mod tests {
         assert_eq!((read_scope("/rondo"), write_scope("/rondo/switch")), ("owner", "owner"));
         assert!(needs_token(read_scope("/rondo")) && needs_token(write_scope("/rondo/switch")));
         let doors: Vec<&str> = ALL.iter().filter(|m| m.door()).map(|m| m.name()).collect();
-        assert_eq!(doors, ["rondo"]);
+        assert_eq!(doors, ["rondo", "libretto"]);
         // 론도 토큰이 읽는 두 길은 코어 경로다(모듈이 꺼져도 다른 봇은 그대로 읽는다)
         assert!(RONDO_GETS.iter().all(|p| api_owner(p).is_none()));
         assert!(SCOPES.contains(&"rondo"));
         let (m, _) = of("[modules]\nenabled = [\"work\"]\n");
         assert!(m.api_off("/rondo") && m.api_off("/rondo/switch") && !m.api_off("/brief"));
+    }
+
+    #[test]
+    fn libretto_is_owner_only() {
+        for p in ["/libretto", "/libretto/preview", "/libretto/sends", "/libretto/send"] {
+            assert_eq!(api_owner(p).map(|m| m.name()), Some("libretto"), "{p}");
+            assert_eq!(read_scope(p), "owner", "{p}");
+        }
+        for p in ["/libretto/switch", "/libretto/send", "/libretto/again", "/libretto/cancel"] {
+            assert_eq!(write_scope(p), "owner", "{p}");
+            assert!(needs_token(write_scope(p)), "{p}");
+        }
+        assert!(api_owner("/librettox").is_none());
+        // 리베레토가 엔그램을 부르는 토큰 범위는 없다
+        assert!(!SCOPES.contains(&"libretto"));
+        let (m, _) = of("[modules]\nenabled = [\"rondo\"]\n");
+        assert!(m.api_off("/libretto/send") && !m.api_off("/rondo"));
     }
 
     #[test]

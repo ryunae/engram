@@ -68,8 +68,9 @@ const MODULES: &[(&str, Screens)] = &[
     ("agent", agent::route),
     #[cfg(feature = "ledger")]
     ("ledger", ledger::route),
-    // 론도 연결은 옛 화면이 없다. 스위치는 새 화면(engram-web) 봇 화면에 있다
+    // 론도 연결과 리베레토 연결은 옛 화면이 없다. 스위치는 새 화면(engram-web) 「연결」에 있다
     ("rondo", no_screens),
+    ("libretto", no_screens),
 ];
 
 fn no_screens(_: &Ctx<'_>, _: &str) -> Option<R<Out>> {
