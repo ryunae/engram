@@ -51,10 +51,17 @@ pub enum Icon {
     Bots,
     Warn,
     Chev,
+    Cup,
+    Horn,
+    Chip,
+    Pot,
+    Person,
+    Book,
+    Paw,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 28] = [
+    pub const ALL: [Icon; 35] = [
         Icon::Task,
         Icon::TaskDone,
         Icon::Note,
@@ -83,6 +90,13 @@ impl Icon {
         Icon::Bots,
         Icon::Warn,
         Icon::Chev,
+        Icon::Cup,
+        Icon::Horn,
+        Icon::Chip,
+        Icon::Pot,
+        Icon::Person,
+        Icon::Book,
+        Icon::Paw,
     ];
 
     pub fn id(self) -> &'static str {
@@ -115,8 +129,44 @@ impl Icon {
             Icon::Bots => "i-bots",
             Icon::Warn => "i-warn",
             Icon::Chev => "i-chev",
+            Icon::Cup => "i-cup",
+            Icon::Horn => "i-horn",
+            Icon::Chip => "i-chip",
+            Icon::Pot => "i-pot",
+            Icon::Person => "i-person",
+            Icon::Book => "i-book",
+            Icon::Paw => "i-paw",
         }
     }
+}
+
+/// 별 이름의 뜻에 맞는 그림. 별에 그림을 담는 칸이 없어 이름의 낱말로 고른다(이름을 바꾸면 그림도 따라 바뀐다).
+/// 이름을 띄어쓰기와 `&`, `/`, `,` 로 나누고 끝의 「와」「과」를 뗀 낱말을 앞에서부터 본다. 맞는 것이 없으면 첫 글자를 쓴다.
+/// 한 글자 낱말(「차」「나」「집」「책」「돈」「티」)은 낱말 전체가 같을 때만, 나머지는 낱말이 그 말로 시작하면 맞는다.
+pub fn star_icon(name: &str) -> Option<Icon> {
+    const WORDS: &[(Icon, &[&str])] = &[
+        (Icon::Cup, &["차", "티", "커피", "카페", "음료", "티블렌딩"]),
+        (Icon::Horn, &["마케팅", "홍보", "광고"]),
+        (Icon::Chip, &["개발", "코딩", "AI"]),
+        (Icon::Travel, &["장소", "여행"]),
+        (Icon::Pot, &["요리", "식단", "음식"]),
+        (Icon::Person, &["나"]),
+        (Icon::Home, &["집", "가족", "살림"]),
+        (Icon::Book, &["배움", "공부", "독서", "책"]),
+        (Icon::Paw, &["반려", "강아지", "고양이"]),
+        (Icon::Wallet, &["돈", "회계", "재무"]),
+        (Icon::Heart, &["건강", "운동"]),
+        (Icon::Camera, &["사진"]),
+        (Icon::Edit, &["글쓰기", "원고"]),
+        (Icon::Car, &["자동차"]),
+    ];
+    name.split(|c: char| c.is_whitespace() || matches!(c, '&' | '/' | ',')).filter(|t| !t.is_empty()).find_map(|t| {
+        let bare = t.strip_suffix('와').or_else(|| t.strip_suffix('과')).filter(|b| !b.is_empty()).unwrap_or(t);
+        WORDS
+            .iter()
+            .find(|(_, words)| words.iter().any(|w| bare == *w || (w.chars().count() > 1 && *w != "AI" && bare.starts_with(w))))
+            .map(|(i, _)| *i)
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,9 +241,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn star_names_pick_a_drawing_and_the_rest_keep_the_letter() {
+        for (name, icon) in [
+            ("차와 F&B", Some(Icon::Cup)),
+            ("마케팅 일", Some(Icon::Horn)),
+            ("개발과 AI", Some(Icon::Chip)),
+            ("장소와 여행", Some(Icon::Travel)),
+            ("요리와 식단", Some(Icon::Pot)),
+            ("나", Some(Icon::Person)),
+            ("집과 가족", Some(Icon::Home)),
+            ("배움", Some(Icon::Book)),
+            ("일 공부", Some(Icon::Book)),
+            ("차량 정비", None),
+            ("나눔", None),
+            ("정원", None),
+        ] {
+            assert_eq!(star_icon(name), icon, "{name}");
+        }
+    }
+
+    #[test]
     fn every_icon_and_badge_is_in_the_approved_set() {
         let ids: Vec<&str> = SPRITE_FILE.split("<symbol id=\"").skip(1).filter_map(|s| s.split('"').next()).collect();
-        assert_eq!(ids.len(), 33, "승인한 한 벌은 33개");
+        assert_eq!(ids.len(), 40, "승인한 한 벌 33개와 별 그림 7개");
         for i in Icon::ALL {
             assert!(ids.contains(&i.id()), "{}", i.id());
         }

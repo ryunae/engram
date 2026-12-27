@@ -408,6 +408,10 @@ main .seat { padding-top: var(--sp-4); }
 /* 오늘 걸린 것이 있는 별만 이름과 「오늘」을 굵게 */
 .map .due .nm, .map .td { font-weight: var(--w-strong); }
 .map .td { fill: var(--ink); }
+.map .pic { color: var(--ink); }
+.map .me .pic, .map .here .pic { color: var(--bg); }
+/* 가운데에서 오는 선이 글 뒤를 스치지 않게 글 둘레를 바탕색으로 비운다 */
+.map .nm, .map .ct { paint-order: stroke; stroke: var(--bg); stroke-width: 7px; stroke-linejoin: round; }
 .row .m .due { font-weight: var(--w-strong); color: var(--ink); }
 .map .me .disc, .map .here .disc { fill: var(--ink); }
 .map .me .ch, .map .here .ch { fill: var(--bg); }

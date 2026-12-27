@@ -12,7 +12,7 @@ use crate::doc::{
     Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox, Section, SetView, SplitCard, SplitForm, StarGroup,
     StarHead, Style, Tab, Toast, Tri, Who, You,
 };
-use crate::icons::{Icon, Size, badge, icon, sprite};
+use crate::icons::{Icon, Size, badge, icon, sprite, star_icon};
 use crate::role;
 use crate::views::now;
 use crate::words;
@@ -29,6 +29,14 @@ pub fn kind_icon(k: Kind) -> Icon {
         Kind::Proposal => Icon::Memory,
         Kind::Changes => Icon::Edit,
         Kind::Star => Icon::Stars,
+    }
+}
+
+/// 줄 앞 아이콘. 별 줄은 지도와 같은 별 그림을 쓴다.
+fn row_icon(r: &Row) -> Icon {
+    match r.kind {
+        Kind::Star => star_icon(&r.title).unwrap_or(Icon::Stars),
+        k => kind_icon(k),
     }
 }
 
@@ -126,7 +134,7 @@ pub fn row(r: &Row, you: &You) -> Html {
             span.tm { @if let Some(t) = &r.time { time { (t) } } }
             span.ki title=(r.kind.word()) {
                 @if let Some(a) = ck { (check(r, a)) }
-                @else if r.flagged { (icon(Icon::Warn, Size::Row)) } @else { (icon(kind_icon(r.kind), Size::Row)) }
+                @else if r.flagged { (icon(Icon::Warn, Size::Row)) } @else { (icon(row_icon(r), Size::Row)) }
             }
             span.tx {
                 @if let Some(h) = &r.href { a.t href=(h) { (r.title) } } @else { span.t { (r.title) } }
@@ -769,22 +777,42 @@ pub fn chip_links(chips: &[Chip], what: &'static str) -> Html {
     }
 }
 
-/// 지도 둘레의 자리(가운데 180,176, 반지름 128, 맨 위 조금 왼쪽부터 시계 방향)와 원 반지름(수의 로그 눈금, 14~28).
+/// 지도의 가운데(viewBox 360 x 412).
+const MAP_CENTER: (f64, f64) = (180.0, 185.0);
+/// 원(오늘 고리가 있으면 고리)의 바깥 끝에서 이름 글줄까지, 이름 글줄에서 둘째 줄까지. 고리가 있어도 없어도 보이는 틈이 같다.
+const NAME_DROP: f64 = 21.0;
+const COUNT_DROP: f64 = 17.0;
+
+/// 지도 둘레의 자리(가운데에서 가로 134, 세로 162 의 타원, 맨 위 조금 왼쪽부터 시계 방향)와 원 반지름(수의 로그 눈금, 14~28).
+/// 세로를 더 길게 둬서 둘째 줄이 아래 별에 닿지 않는다.
 fn map_spot(k: usize, n: usize, total: usize) -> (f64, f64, f64) {
     let a = (-112.0 + 360.0 * k as f64 / n.max(1) as f64).to_radians();
     let t = (total.clamp(1, 1300) as f64).log10() / 1300f64.log10();
-    (180.0 + 128.0 * a.cos(), 176.0 + 128.0 * a.sin(), 14.0 + 14.0 * t)
+    (MAP_CENTER.0 + 134.0 * a.cos(), MAP_CENTER.1 + 162.0 * a.sin(), 14.0 + 14.0 * t)
 }
 
 fn first_char(name: &str) -> String {
     name.trim().chars().next().map(String::from).unwrap_or_default()
 }
 
+/// 지도 원 안: 별 그림, 없으면 이름 첫 글자. 그림 크기는 원 반지름을 따른다.
+fn disc_mark(name: &str, x: f64, y: f64, r: f64) -> Html {
+    let size = (r * 1.1).clamp(18.0, 26.0);
+    html! {
+        @if let Some(i) = star_icon(name) {
+            use.pic href={ "#" (i.id()) } x=(format!("{:.1}", x - size / 2.0)) y=(format!("{:.1}", y - size / 2.0))
+                width=(format!("{size:.1}")) height=(format!("{size:.1}")) aria-hidden="true" {}
+        } @else {
+            text.ch x=(format!("{x:.1}")) y=(format!("{:.1}", y + 5.5)) text-anchor="middle" { (first_char(name)) }
+        }
+    }
+}
+
 /// 별자리 지도. 가운데 나(큰 별 안이면 그 별), 둘레에 별. 원 크기는 수, 고리(강조색)는 오늘 걸린 것이 있는 별이고 글로도 적는다.
 /// 별마다 링크이고 누르는 칸(투명 원)은 반지름 26 이상이다. 글은 13 아래로 줄지 않게 지도 폭을 정했다(parts.css).
 pub fn star_map(m: &MapView) -> Html {
     let n = m.stars.len();
-    let (cx, cy) = (180.0, 176.0);
+    let (cx, cy) = MAP_CENTER;
     let label = |x: &crate::doc::MapStar| {
         let mut l = format!("{} | {}", x.name, words::star_total(x.total));
         if x.today > 0 {
@@ -795,7 +823,7 @@ pub fn star_map(m: &MapView) -> Html {
     let me = m.center.1 == crate::views::now::PATH;
     html! {
         div.map data-role=(role::STAR_MAP) {
-            svg viewBox="0 0 360 372" aria-label=(words::STARS_MAP) {
+            svg viewBox="0 0 360 412" aria-label=(words::STARS_MAP) {
                 @for (k, _) in m.stars.iter().enumerate() {
                     @let (x, y, _) = map_spot(k, n, 1);
                     line.ln x1=(cx) y1=(cy) x2=(format!("{x:.1}")) y2=(format!("{y:.1}")) {}
@@ -803,20 +831,24 @@ pub fn star_map(m: &MapView) -> Html {
                 a.ctr.me[me].here[m.center_here] href=(m.center.1) aria-label=(m.center.0) aria-current=[m.center_here.then_some("page")] {
                     circle.hit cx=(cx) cy=(cy) r="34" {}
                     circle.disc cx=(cx) cy=(cy) r="28" {}
-                    text.ch x=(cx) y=(cy + 6.0) text-anchor="middle" { (if me { m.center.0.clone() } else { first_char(&m.center.0) }) }
-                    @if !me { text.nm x=(cx) y=(cy + 28.0 + 19.0) text-anchor="middle" { (words::clip(&m.center.0, 8)) } }
+                    // 가운데 「나」는 글자 그대로 둬 같은 이름의 별과 구별한다
+                    @if me { text.ch x=(cx) y=(cy + 6.0) text-anchor="middle" { (m.center.0) } }
+                    @else { (disc_mark(&m.center.0, cx, cy, 28.0)) }
+                    @if !me { text.nm x=(cx) y=(cy + 28.0 + NAME_DROP) text-anchor="middle" { (words::clip(&m.center.0, 8)) } }
                 }
                 @for (k, x) in m.stars.iter().enumerate() {
                     @let (px, py, r) = map_spot(k, n, x.total);
                     @let (fx, fy) = (format!("{px:.1}"), format!("{py:.1}"));
+                    // 눈에 보이는 바깥 끝: 고리는 원에서 4 밖에 2.5 굵기, 고리가 없으면 원 테두리의 반
+                    @let name_y = py + r + if x.today > 0 { 5.25 } else { 0.75 } + NAME_DROP;
                     a.st.here[x.here].due[x.today > 0] href=(x.href) aria-label=(label(x)) aria-current=[x.here.then_some("page")]
                         data-role=(role::MAP_STAR) data-id=(x.id) {
                         circle.hit cx=(fx) cy=(fy) r=(format!("{:.1}", r.max(26.0))) {}
                         @if x.today > 0 { circle.lit cx=(fx) cy=(fy) r=(format!("{:.1}", r + 4.0)) {} }
                         circle.disc cx=(fx) cy=(fy) r=(format!("{r:.1}")) {}
-                        text.ch x=(fx) y=(format!("{:.1}", py + 5.5)) text-anchor="middle" { (first_char(&x.name)) }
-                        text.nm x=(fx) y=(format!("{:.1}", py + r + 17.0)) text-anchor="middle" { (words::clip(&x.name, 6)) }
-                        text.ct.td[x.today > 0] x=(fx) y=(format!("{:.1}", py + r + 32.0)) text-anchor="middle" {
+                        (disc_mark(&x.name, px, py, r))
+                        text.nm x=(fx) y=(format!("{name_y:.1}")) text-anchor="middle" { (words::clip(&x.name, 6)) }
+                        text.ct.td[x.today > 0] x=(fx) y=(format!("{:.1}", name_y + COUNT_DROP)) text-anchor="middle" {
                             // 오늘 걸린 것이 있으면 총수 대신 그것을 적는다(총수는 원 크기와 목록에 있고, 둘을 이으면 옆 별에 가린다)
                             @if x.today > 0 { (words::star_today(x.today)) } @else { (words::star_total(x.total)) }
                         }

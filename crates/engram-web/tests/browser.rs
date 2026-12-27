@@ -72,6 +72,17 @@ fn forward_jar(open: u16, to: u16, served: bool, jar: Rc<RefCell<Vec<(String, St
     }
 }
 
+/// 별 지도에서 이름·둘째 줄이 원(고리)이나 다른 별의 글에 4px 안으로 다가온 것. 글은 줄 상자로 잰다.
+const MAP_TIGHT: &str = "(() => { const R = e => e.getBoundingClientRect();\
+  const all = [...document.querySelectorAll('main [data-role=star-map] svg a')];\
+  const out = [];\
+  all.forEach((s, i) => s.querySelectorAll('text.nm, text.ct').forEach(t => { const x = R(t);\
+    all.forEach((o, j) => { o.querySelectorAll('circle.disc, circle.lit').forEach(c => { const r = R(c), cx = r.x + r.width / 2, cy = r.y + r.height / 2;\
+        if (Math.hypot(Math.max(x.left - cx, 0, cx - x.right), Math.max(x.top - cy, 0, cy - x.bottom)) < r.width / 2 + (i === j ? 1 : 4)) out.push([t.textContent, o.getAttribute('aria-label')]); });\
+      if (i < j) o.querySelectorAll('text.nm, text.ct').forEach(u => { const y = R(u);\
+        if (x.left < y.right + 4 && y.left < x.right + 4 && x.top < y.bottom + 4 && y.top < x.bottom + 4) out.push([t.textContent, u.textContent]); }); }); }));\
+  return out; })()";
+
 const VIEWS: [(u32, u32, &str); 4] = [(360, 780, "phone"), (768, 1024, "pad"), (1180, 820, "pad"), (1440, 900, "desk")];
 
 /// 44 보다 작은 누르는 것(보이는 것만). 노트 본문 글 사이의 링크는 뺀다(WCAG 2.5.8 의 글줄 안 예외: 줄 높이에 묶인다).
@@ -989,6 +1000,8 @@ fn star_pages_fit_every_width() {
                         let m = p.rect("main [data-role=star-map] svg");
                         a.ok(m.x >= 0.0 && m.x + m.w <= f64::from(w) + 0.5, format!("{what} 지도가 폭 안 {m:?}"));
                         a.ok(m.w >= 300.0, format!("{what} 지도 폭 {m:?}"));
+                        let tight = p.eval(MAP_TIGHT);
+                        a.ok(tight.as_array().is_some_and(Vec::is_empty), format!("{what} 지도 글이 원이나 글에 붙음 {tight}"));
                     }
                     _ => {
                         a.ok(p.visible("main > [data-role=star]"), format!("{what} 별 머리"));
