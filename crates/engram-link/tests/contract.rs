@@ -110,7 +110,7 @@ fn answer_cases() {
         assert!(rows.iter().any(|r| r["state"] == s.name()), "예시가 없음: {}", s.name());
     }
     // 주소 앞에 이름을 붙인 것. 경계 검사가 이메일로 보는 모양이라 예시 파일에 두지 않고 여기서 잇는다
-    let named = json!({"state": "accepted", "url": ["https://example.com", "evil.example/"].join("@")});
+    let named = json!({"state": "accepted", "url": (["https://example.com", "evil.example/"].join("@"))});
     assert_eq!(Answer::read(named.to_string().as_bytes(), "https://example.com").url, None);
     // 답이 JSON 이 아니거나 연결의 주소가 비었어도 넘어지지 않고 링크만 없다
     assert_eq!(Answer::read(b"ok", "https://example.com"), Answer { state: None, url: None });
