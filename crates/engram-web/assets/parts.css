@@ -48,12 +48,14 @@ button { font: inherit; color: inherit; }
   color: var(--ink); white-space: nowrap; text-decoration: none;
 }
 .lk .ic { color: var(--sub); }
-.top .old { margin-left: auto; }
+/* 「연결」은 위 막대 오른쪽(옛 화면 앞). 연결 화면에 있으면 탭처럼 바탕을 한 단 올린다 */
+.top .cn { margin-left: auto; }
+.top .cn[aria-current="page"] { background: var(--sur); border-radius: var(--r-s); font-weight: var(--w-mid); }
 
-/* 탭: 폰은 아래 막대 */
+/* 탭: 폰은 아래 막대. 켜진 바깥 모듈 칸이 늘면 칸이 같은 폭으로 나뉘고, 2개를 넘으면 첫 칸 뒤는 접고 「모듈」 칸을 둔다 */
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
-  display: grid; grid-template-columns: repeat(3, 1fr);
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
   background: var(--bg); border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -70,6 +72,8 @@ button { font: inherit; color: inherit; }
   background: var(--ink); border-radius: 2px;
 }
 .tab.soon { opacity: 0.6; cursor: default; }
+.tab.wn .ic { color: var(--warn); }
+.tabs .fold { display: none; }
 
 /* 본문 */
 main { max-width: var(--page-w); margin: 0 auto; }
@@ -363,10 +367,14 @@ main .seat { padding-top: var(--sp-4); }
 .mods ul { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; gap: var(--sp-1); }
 .mods li { border-bottom: 1px solid var(--line); }
 .mods .mt { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--touch); }
-.mods .dr { display: grid; justify-items: start; gap: var(--sp-1); padding: 0 0 var(--sp-3); }
-.mods .dm { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
-.mods .dn { margin: 0; font-size: var(--fs-sub); color: var(--sub); overflow-wrap: anywhere; }
-.mods li > .dm { padding: 0 0 var(--sp-2); }
+
+/* 바깥 모듈(공용 부품 module_card): 봇 카드 모양에 스위치, 칸 줄, 그 화면 열기. 모듈 화면에서는 머리(h1)다 */
+.modc .dr { margin: var(--sp-3) 0 0; }
+.modc .dm { margin: var(--sp-2) 0 0; font-size: var(--fs-sub); color: var(--sub); overflow-wrap: anywhere; }
+.modc .acts { margin-top: var(--sp-3); }
+.modc .bhd h1 { font: 700 var(--fs-h2)/1.3 var(--sans); margin: 0; overflow-wrap: anywhere; }
+.modc .st[data-state="waiting"] { border-color: var(--warn); }
+.modc .st[data-state="soon"], .modc .st[data-state="unknown"] { border-style: dashed; }
 
 /* 켜고 끄는 스위치(공용). 누르면 반대 값을 보낸다. 상태는 손잡이 자리와 글자 둘 다로 보인다. 누르는 칸은 44 이상 */
 .sw {
@@ -495,6 +503,8 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
   }
   .tab[aria-current="page"] { background: var(--sur); }
   .tab[aria-current="page"]::before { display: none; }
+  .tabs .fold { display: inline-flex; }
+  .tabs .more { display: none; }
   .nowbar { bottom: var(--dock-h); }
 }
 

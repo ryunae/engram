@@ -167,7 +167,8 @@ fn the_side_map_is_a_fragment_inside_the_big_star() {
     // 별 판 자체는 지도 조각을 읽지 않는다(폰이 쓰지 않는 자료를 받지 않게)
     seen.lock().unwrap().clear();
     get(s.local, &format!("/about/{}", seg("요리 연습")));
-    let paths: Vec<String> = seen.lock().unwrap().iter().map(|(p, _)| p.clone()).collect();
+    // 메뉴의 바깥 모듈 칸 읽기(`/rondo`)는 어느 화면이나 한 번 더 있다
+    let paths: Vec<String> = seen.lock().unwrap().iter().map(|(p, _)| p.clone()).filter(|p| p != "/rondo").collect();
     assert!(paths.iter().all(|p| !p.starts_with("/stars")), "{paths:?}");
     assert_eq!(paths.len(), 1, "{paths:?}");
 }

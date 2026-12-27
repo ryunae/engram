@@ -58,45 +58,107 @@ pub const BOTS_BACK: &str = "봇 모두";
 pub const EMPTY_BOTS: &str = "최근 7일 동안 쓴 봇이 없습니다";
 pub const EMPTY_SETS: &str = "최근 7일 동안 남긴 묶음이 없습니다";
 pub const BOT_RULE: &str = "노트 본문은 고치지 않고 여백 제안으로 남깁니다. 쓴 것은 묶음으로 남고 사람은 7일 안에 묶음째 되돌릴 수 있습니다. 종류별 권한 표(바로, 물어봄, 안 됨)는 다음 판에 엽니다.";
-pub const MODULES_TITLE: &str = "모듈";
-pub const MODULES_NOTE: &str = "모듈이 있는지는 설정 파일의 [modules] enabled 가 정합니다. 바깥 연결은 여기서 주인이 열고 닫습니다";
+pub const MODULES_TITLE: &str = "안쪽 모듈";
+pub const MODULES_NOTE: &str = "엔그램 안에서 도는 모듈. 설정 파일의 [modules] enabled 가 정합니다";
 pub const MODULE_ON: &str = "켜짐";
 pub const MODULE_OFF: &str = "꺼짐";
-pub const DOOR_OPEN: &str = "열림";
-pub const DOOR_SHUT: &str = "닫힘";
+/// 봇 화면 아래의 안내(모듈 목록과 론도 스위치가 있던 자리).
+pub const MODULES_MOVED: &str = "모듈 목록과 론도 스위치는 연결 화면으로 옮겼습니다.";
+pub const MODULES_MOVED_GO: &str = "연결 열기";
 
-/// 바깥 연결 스위치의 이름.
-pub fn door_label(module: &str) -> &'static str {
-    match module {
-        "rondo" => "론도에 맥락 보내기",
-        _ => "바깥으로 글 보내기",
+// 연결(바깥 모듈)과 모듈 화면
+pub const LINKS_TITLE: &str = "연결";
+pub const LINKS_NOTE: &str = "바깥 모듈과 무엇이 오가는지 정합니다. 켜면 메뉴에 그 모듈의 화면이 생기고 끄면 사라집니다.";
+/// 폰 아래 막대에 모듈 칸이 다 들지 않을 때 연결 화면으로 가는 칸.
+pub const MENU_MORE: &str = "모듈";
+pub const RONDO: &str = "론도";
+pub const RONDO_ROLE: &str = "개발 일을 맡아 진행";
+pub const LIBRETTO: &str = "리베레토";
+pub const LIBRETTO_ROLE: &str = "글을 밖으로 공개";
+pub const LINK_ON: &str = "켜짐";
+pub const LINK_WAITING: &str = "연결 전";
+pub const LINK_OFF: &str = "꺼짐";
+pub const LINK_UNKNOWN: &str = "모름";
+pub const LINK_SETTINGS: &str = "연결 설정";
+pub const F_OUT: &str = "나가는 것";
+pub const F_OUT_IF: &str = "켜면 나갈 것";
+pub const F_IN: &str = "들어오는 것";
+pub const F_TOKEN: &str = "토큰";
+pub const F_LAST: &str = "마지막 읽음";
+pub const F_AT: &str = "바꾼 때";
+pub const F_DOOR: &str = "받는 문";
+pub const NONE_YET: &str = "아직 없음";
+pub const NONE: &str = "없음";
+pub const RONDO_OUT: &str = "론도 태그를 단 확정 기억";
+pub const RONDO_IN: &str = "론도 설계 뒤 정함";
+pub const RONDO_RULE: &str = "론도 태그를 단 확정 기억만 갑니다(프로젝트 전용 기억은 그 저장소일 때만). 민감 태그와 숨긴 영역은 빠집니다. 끄면 다음 부름부터 막고, 이미 넘어간 글은 돌아오지 않습니다.";
+pub const LIBRETTO_OUT: &str = "노트에서 직접 보낸 글만";
+pub const LIBRETTO_IN: &str = "리베레토 설계 뒤 정함";
+pub const LIBRETTO_RULE: &str = "켜도 저절로 나가는 글은 없습니다. 노트에서 보낸 글만 초안으로 갑니다. 받는 문이 생기면 여기서 켭니다.";
+pub const NOT_ENABLED: &str = "설정 파일의 [modules] enabled 에 없어 켤 수 없습니다";
+pub const RONDO_MEMS: &str = "론도가 읽는 기억";
+pub const RONDO_MEMS_NOTE: &str = "론도 태그를 단 확정 기억. 켜져 있으면 론도가 이것만 읽어 갑니다";
+pub const RONDO_MEMS_EMPTY: &str = "론도 태그를 단 확정 기억이 없습니다. 기억에 론도 태그를 달면 여기에 보입니다.";
+pub const LINK_OFF_GO: &str = "연결에서 켜기";
+pub const LINK_WAITING_GO: &str = "연결 화면";
+
+/// 켜고 끄는 스위치 이름(`론도 연결`).
+pub fn link_switch(title: &str) -> String {
+    format!("{title} 연결")
+}
+
+/// 「연결」 화면 카드에서 그 모듈 화면으로 가는 길.
+pub fn module_open(title: &str) -> String {
+    format!("{title} 화면 열기")
+}
+
+/// 받는 문이 아직 없는 모듈의 받는 문 칸.
+pub fn door_soon(title: &str) -> String {
+    format!("아직 없음. {title} 프로젝트에서 정하는 중")
+}
+
+/// 토큰 칸(`1개, 2027년 12월 26일까지`). 없으면 `없음`.
+pub fn tokens_text(n: usize, until: Option<&str>) -> String {
+    match (n, until) {
+        (0, _) => NONE.to_owned(),
+        (n, Some(u)) => format!("{n}개, {u}까지"),
+        (n, None) => format!("{n}개"),
     }
 }
 
-/// 바깥 연결 스위치 아래 한 줄: 무엇이 가고, 닫으면 어떻게 되는지.
-pub fn door_note(module: &str) -> &'static str {
-    match module {
-        "rondo" => {
-            "론도 태그를 단 확정 기억만 갑니다(프로젝트 전용 기억은 그 저장소일 때만). 민감 태그와 숨긴 영역은 빠집니다. 닫으면 다음 부름부터 막고, 이미 넘어간 글은 돌아오지 않습니다."
-        }
-        _ => "닫으면 다음 부름부터 막고, 이미 넘어간 글은 돌아오지 않습니다.",
-    }
+/// 꺼진 모듈 화면의 알림.
+pub fn link_off_note(title: &str) -> String {
+    format!(
+        "{title} 연결이 꺼져 있습니다. 메뉴에서는 사라졌고 지금은 아무것도 오가지 않습니다. 쌓인 정보는 남아 있고 다시 켜면 이어서 보입니다."
+    )
 }
 
-/// 바깥 연결의 상태 조각(열림, 갈 기억 수, 토큰 수, 마지막으로 읽은 때, 바꾼 때).
-pub fn door_meta(open: bool, marked: Option<usize>, tokens: usize, last_read: Option<&str>, at: Option<&str>) -> Vec<String> {
-    let mut out = vec![if open { DOOR_OPEN } else { DOOR_SHUT }.to_owned()];
-    if let Some(n) = marked {
-        out.push(format!("갈 기억 {n}개"));
-    }
-    out.push(if tokens == 0 { "토큰 없음".to_owned() } else { format!("토큰 {tokens}개") });
-    if let Some(t) = last_read {
-        out.push(format!("마지막으로 읽음 {t}"));
-    }
-    if let Some(t) = at {
-        out.push(format!("바꾼 때 {t}"));
-    }
-    out
+/// 켰지만 바깥 쪽이 아직 없는 모듈 화면의 알림. 무엇이 빠졌고 어떻게 만드는지.
+pub fn link_waiting_note(name: &str, title: &str) -> String {
+    format!(
+        "켰지만 아직 연결되지 않았습니다. {title} 토큰이 없습니다. 맥미니에서 engram-token --config <설정 파일> --new {name} --scope {name} --days 366 --out <토큰 파일> 로 만들면 {title}가 다음에 부를 때 이어집니다."
+    )
+}
+
+/// 설정에 없어 켤 수 없는 모듈 화면의 알림.
+pub fn link_not_enabled(name: &str, title: &str) -> String {
+    format!(
+        "{title} 연결은 설정 파일의 [modules] enabled 에 {name} 가 있어야 켤 수 있습니다. 설정을 고친 뒤 화면 서버와 API 를 다시 켭니다."
+    )
+}
+
+/// 받는 문이 아직 없는 모듈 화면의 알림.
+pub fn link_soon_note(title: &str) -> String {
+    format!(
+        "{title} 연결은 준비 중입니다. 엔그램에 {title}와 주고받는 문이 아직 없습니다. {title} 프로젝트에서 화면과 주고받는 약속을 정하고 있습니다."
+    )
+}
+
+/// 모듈 화면에서 그 모듈 프로젝트가 채울 자리.
+pub fn module_slot(title: &str) -> String {
+    format!(
+        "{title} 쪽에서 정할 자리입니다. {title} 프로젝트에서 설계 중인 화면이 여기에 들어옵니다. 엔그램은 자리, 상태, 주고받는 약속만 먼저 만듭니다."
+    )
 }
 
 // 묶음 화면
@@ -263,7 +325,7 @@ pub const ACT_LATER: &str = "나중에";
 pub const ACT_REVERT: &str = "되돌리기";
 pub const ACT_REVERT_SET: &str = "묶음 되돌리기";
 pub const ACT_BOT_TRUST: &str = "권한 바꾸기";
-pub const ACT_MODULE: &str = "연결 열고 닫기";
+pub const ACT_MODULE: &str = "연결 켜고 끄기";
 
 // .md·.json 의 동작 설명
 pub const MD_ACTIONS: &str = "동작";
@@ -392,7 +454,7 @@ pub fn reason(code: &str) -> &'static str {
         "reserved_name" => "별 이름으로 쓰지 않는 낱말입니다(split, fix, rename, merge, pin). 다른 이름을 적어 주세요.",
         "door_hidden" => "연결 상태는 주인 기기에서 보입니다.",
         "door_owner" => "주인 토큰으로만 바꿉니다. 이 화면 설정의 token_dir 에 주인 토큰이 있는지 봐 주세요.",
-        "not_door" => "여기서 열고 닫는 연결이 아닙니다. 모듈은 설정 파일에서 켭니다.",
+        "not_door" => "여기서 켜고 끄는 연결이 아닙니다. 받는 문이 있는 모듈만, 설정 파일의 [modules] enabled 에 있을 때 켭니다.",
         "source_key_reused" => "같은 열쇠로 다른 제안을 보냈습니다.",
         "set_reverted" => "이미 되돌린 묶음입니다.",
         "set_too_old" => "7일이 지나 되돌릴 수 없는 묶음입니다.",
@@ -429,8 +491,8 @@ pub fn did(code: &str, title: &str) -> String {
         "proposed" => "제안을 남겼습니다.".to_owned(),
         "set_reverted" => "묶음을 되돌렸습니다.".to_owned(),
         "set_partly" => "묶음을 되돌렸습니다. 그 뒤 다른 쓰기가 고친 칸은 두었습니다.".to_owned(),
-        "door_open" => "연결을 열었습니다. 다음 부름부터 글이 갑니다.".to_owned(),
-        "door_shut" => "연결을 닫았습니다. 다음 부름부터 막습니다.".to_owned(),
+        "door_open" => format!("{t}연결을 켰습니다. 메뉴에 그 화면이 생겼습니다."),
+        "door_shut" => format!("{t}연결을 껐습니다. 다음 부름부터 막고 메뉴에서 사라집니다. 쌓인 정보는 남습니다."),
         "door_same" => "이미 그 상태라 그대로 두었습니다.".to_owned(),
         "split_skip" => "나누기 권하기를 넘겼습니다. 아래 별에 없는 노트가 기준만큼 더 늘면 다시 권합니다.".to_owned(),
         _ => String::new(),
@@ -784,6 +846,7 @@ pub fn llms_txt() -> String {
     s.push_str("- [/now.md](/now.md): 지난 것, 지금, 나를 기다리는 것, 오늘 안에, 앞으로\n");
     s.push_str("- [/now.json](/now.json): 같은 내용의 JSON. 줄마다 id 와 kind, 할 수 있는 동작과 누가 하는지(who)\n");
     s.push_str("- [/bots.md](/bots.md): 봇마다 상태, 오늘 쓴 수, 최근 7일 묶음. 봇 하나는 /bots/<이름표>.md\n");
+    s.push_str("- [/modules.md](/modules.md): 연결. 바깥 모듈(론도, 리베레토)이 켜졌는지와 무엇이 오가는지. 모듈 하나는 /modules/<이름>.md. 켜고 끄기는 주인만(POST /modules/<이름>, 칸 on)\n");
     s.push_str("- /sets/<번호>.md: 봇 묶음 하나(바뀐 항목과 연결). 봇은 제 묶음만 되돌린다(POST /sets/<번호>/revert)\n");
     s.push_str("- [/about.md](/about.md): 별자리. 별은 노트 주제(영역)이고 큰 별은 아래 별 것까지 센다\n");
     s.push_str("- /about/<별>.md, /about/<큰 별>/<아래 별>.md: 별 하나의 할 일, 일정, 노트(새것부터 50개, 다음 쪽은 ?cursor=), 작업일지, 붙인 묶음\n");

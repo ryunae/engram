@@ -282,7 +282,10 @@ pub enum Block {
     Proposal(Box<ProposalView>),
     Bot(Box<BotCard>),
     Set(Box<SetView>),
-    Modules(Vec<ModuleRow>),
+    /// 안쪽 모듈(설정 파일이 켜는 것) 목록.
+    Modules(Vec<ModuleLine>),
+    /// 바깥 모듈 하나(「연결」 화면의 카드, 모듈 화면의 머리).
+    Module(Box<LinkView>),
     Notice(Notice),
     NowBar(NowBar),
     Score(Score),
@@ -802,14 +805,7 @@ pub struct SetView {
 }
 
 pub use crate::config::ModuleLine;
-
-/// 모듈 줄 하나. 바깥 연결(론도)이 켜져 있으면 그 스위치를 함께 싣는다.
-#[derive(Clone, Debug)]
-pub struct ModuleRow {
-    pub line: ModuleLine,
-    /// 켜진 바깥 연결의 스위치. 상태를 못 읽었으면 까닭 코드(`door_hidden`, `api_down` 등). 연결이 아니거나 꺼졌으면 없다.
-    pub door: Option<Result<DoorView, &'static str>>,
-}
+pub use crate::outer::{Link, ModTab};
 
 /// 바깥 연결의 스위치(마이그레이션 118). 열려 있을 때만 그 연결의 토큰이 글을 읽어 간다.
 #[derive(Clone, Debug)]
@@ -819,12 +815,34 @@ pub struct DoorView {
     pub at: Option<String>,
     /// 지금 열면 갈 기억 수(론도 태그를 단 확정 기억).
     pub marked: Option<usize>,
-    /// 살아 있는 연결 토큰 수. 0 이면 열어도 읽어 갈 쪽이 없다.
+    /// 살아 있는 연결 토큰 수. 0 이면 열어도 읽어 갈 쪽이 없다(연결 전).
     pub tokens: usize,
+    /// 토큰이 끝나는 날(가장 늦은 것, 보이는 글).
+    pub until: Option<String>,
     /// 마지막으로 읽어 간 때(보이는 글).
     pub last_read: Option<String>,
     /// 반대로 바꾸는 동작(`module`, 칸 `on`). 쓸 수 있는 사람에게만 그린다(막는 것은 서버다).
     pub act: Option<Act>,
+}
+
+/// 바깥 모듈 하나(`outer`). 「연결」 화면에서는 카드(스위치, 칸 줄, 그 화면 열기), 모듈 화면에서는 머리(연결 설정으로)다.
+#[derive(Clone, Debug)]
+pub struct LinkView {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub role: &'static str,
+    pub icon: crate::icons::Icon,
+    pub link: Link,
+    /// 그 모듈 화면 주소.
+    pub href: String,
+    /// 스위치. 받는 문이 있고 설정에 있으며 상태를 읽었을 때만 있다.
+    pub door: Option<DoorView>,
+    /// 칸 줄(이름, 값). 무엇이 오가는지, 토큰, 마지막으로 읽은 때.
+    pub fields: Vec<(&'static str, String)>,
+    /// 지키는 규칙 한 줄.
+    pub rule: &'static str,
+    /// 모듈 화면의 머리면 참. 스위치 대신 「연결 설정」 링크를 단다.
+    pub head: bool,
 }
 
 /// 넓은 화면(1200 이상)의 세 칸: 왼쪽 지금 선, 가운데 고른 것, 오른쪽 기다림과 봇. HTML 에만 그린다(.md·.json 은 이 페이지의 본문 그대로).
@@ -848,12 +866,14 @@ impl Tri {
     }
 }
 
-/// 위 막대의 탭.
+/// 위 막대의 탭. 「연결」은 위 막대 오른쪽 링크이고, 켜진 바깥 모듈은 그 이름으로 칸이 생긴다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Now,
     Stars,
     Bots,
+    Links,
+    Module(&'static str),
 }
 
 #[derive(Clone, Debug)]
@@ -880,6 +900,8 @@ pub struct Doc {
     pub cards: bool,
     /// 별자리 화면(지도, 별 판).
     pub stars: Option<StarsPage>,
+    /// 메뉴의 바깥 모듈 칸(HTML 에만 그린다). `None` 이면 아직 읽지 않은 것이고 화면을 그리기 전에 읽는다.
+    pub mods: Option<Vec<ModTab>>,
 }
 
 impl Doc {
@@ -899,6 +921,7 @@ impl Doc {
             tri: None,
             cards: false,
             stars: None,
+            mods: None,
         }
     }
 
@@ -931,6 +954,7 @@ impl Doc {
             tri: None,
             cards: false,
             stars: None,
+            mods: None,
         }
     }
 
@@ -970,6 +994,7 @@ impl Doc {
                 Block::Proposal(p) => p.acts.iter().for_each(|a| add(a.action)),
                 Block::Bot(b) => b.sets.iter().flat_map(|r| &r.acts).for_each(|a| add(a.action)),
                 Block::Set(v) => v.acts.iter().for_each(|a| add(a.action)),
+                Block::Module(m) => m.door.iter().flat_map(|d| &d.act).for_each(|a| add(a.action)),
                 Block::Star(h) => h.split.iter().flat_map(|c| &c.acts).for_each(|a| add(a.action)),
                 Block::Split(f) => add(f.act.action),
                 Block::Fix(f) => add(f.act.action),
@@ -1374,38 +1399,51 @@ fn opt_str(v: Option<&String>) -> Value {
     v.map_or(Value::Null, Value::str)
 }
 
-/// 바깥 연결의 스위치. 못 읽었으면 `{error, text}`, 연결이 아니면 null.
-fn door_json(name: &str, d: Option<&Result<DoorView, &'static str>>) -> Value {
+/// 바깥 연결의 스위치. 없으면 null.
+fn door_json(d: Option<&DoorView>) -> Value {
     match d {
         None => Value::Null,
-        Some(Err(code)) => Value::dict([("error", Value::str(*code)), ("text", Value::str(words::reason(code)))]),
-        Some(Ok(d)) => Value::dict([
+        Some(d) => Value::dict([
             ("open", Value::Bool(d.open)),
             ("at", opt_str(d.at.as_ref())),
             ("marked", d.marked.map_or(Value::Null, |n| Value::int(n as i128))),
             ("tokens", Value::int(d.tokens as i128)),
+            ("until", opt_str(d.until.as_ref())),
             ("last_read", opt_str(d.last_read.as_ref())),
-            ("note", Value::str(words::door_note(name))),
             ("action", d.act.as_ref().map_or(Value::Null, act_json)),
         ]),
     }
 }
 
-fn modules_json(m: &[ModuleRow]) -> Value {
+fn module_json(m: &LinkView) -> Value {
+    let error = match m.link {
+        Link::Hidden(code) => Value::dict([("error", Value::str(code)), ("text", Value::str(words::reason(code)))]),
+        _ => Value::Null,
+    };
+    Value::dict([
+        ("role", Value::str(role::MODULE)),
+        ("name", Value::str(m.name)),
+        ("title", Value::str(m.title)),
+        ("text", Value::str(m.role)),
+        ("state", Value::str(m.link.code())),
+        ("state_text", Value::str(m.link.word())),
+        ("in_menu", Value::Bool(m.link.in_menu())),
+        ("href", Value::str(&m.href)),
+        ("door", door_json(m.door.as_ref())),
+        ("unknown", error),
+        ("fields", Value::List(m.fields.iter().map(|(k, v)| Value::dict([("name", Value::str(*k)), ("value", Value::str(v))])).collect())),
+        ("rule", Value::str(m.rule)),
+    ])
+}
+
+fn modules_json(m: &[ModuleLine]) -> Value {
     Value::dict([
         ("role", Value::str(role::MODULES)),
         (
             "modules",
             Value::List(
                 m.iter()
-                    .map(|x| {
-                        Value::dict([
-                            ("name", Value::str(x.line.name)),
-                            ("title", Value::str(x.line.title)),
-                            ("on", Value::Bool(x.line.on)),
-                            ("door", door_json(x.line.name, x.door.as_ref())),
-                        ])
-                    })
+                    .map(|x| Value::dict([("name", Value::str(x.name)), ("title", Value::str(x.title)), ("on", Value::Bool(x.on))]))
                     .collect(),
             ),
         ),
@@ -1485,27 +1523,35 @@ fn set_md(v: &SetView) -> String {
     out
 }
 
-fn modules_md(m: &[ModuleRow]) -> String {
+fn modules_md(m: &[ModuleLine]) -> String {
     let mut out = format!("## {}\n\n", words::MODULES_TITLE);
-    for x in m {
-        let l = &x.line;
-        out.push_str(&format!("- {} ({}) | {}", l.title, l.name, if l.on { words::MODULE_ON } else { words::MODULE_OFF }));
-        match &x.door {
-            None => out.push('\n'),
-            Some(Err(code)) => out.push_str(&format!(" | {}\n", words::reason(code))),
-            Some(Ok(d)) => {
-                for part in words::door_meta(d.open, d.marked, d.tokens, d.last_read.as_deref(), d.at.as_deref()) {
-                    out.push_str(&format!(" | {part}"));
-                }
-                out.push('\n');
-                out.push_str(&format!("  - {}\n", words::door_note(l.name)));
-                if let Some(a) = &d.act {
-                    out.push_str(&format!("  {}", act_md(a)));
-                }
-            }
-        }
+    for l in m {
+        out.push_str(&format!("- {} ({}) | {}\n", l.title, l.name, if l.on { words::MODULE_ON } else { words::MODULE_OFF }));
     }
     out.push_str(&format!("\n> {}\n\n", words::MODULES_NOTE));
+    out
+}
+
+fn module_md(m: &LinkView) -> String {
+    let mut out = format!("## {} | {}\n\n", m.title, m.link.word());
+    out.push_str(&format!("{}\n\n", m.role));
+    if let Link::Hidden(code) = m.link {
+        out.push_str(&format!("> {} ({code})\n\n", words::reason(code)));
+    }
+    for (k, v) in &m.fields {
+        out.push_str(&format!("- {k}: {}\n", md_inline(v)));
+    }
+    if !m.fields.is_empty() {
+        out.push('\n');
+    }
+    if !m.head {
+        out.push_str(&format!("[{}]({}.md)\n\n", words::module_open(m.title), m.href));
+    }
+    if let Some(a) = m.door.as_ref().and_then(|d| d.act.as_ref()) {
+        out.push_str(&act_md(a));
+        out.push('\n');
+    }
+    out.push_str(&format!("> {}\n\n", m.rule));
     out
 }
 
@@ -1516,6 +1562,7 @@ fn block_json(b: &Block) -> Value {
         Block::Bot(c) => bot_json(c),
         Block::Set(v) => set_json(v),
         Block::Modules(m) => modules_json(m),
+        Block::Module(m) => module_json(m),
         Block::Seat(b) => seat_json(b),
         Block::Fail(f) => {
             let mut m: Vec<(&str, Value)> = vec![
@@ -1997,6 +2044,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Bot(c) => out.push_str(&bot_md(c)),
             Block::Set(v) => out.push_str(&set_md(v)),
             Block::Modules(m) => out.push_str(&modules_md(m)),
+            Block::Module(m) => out.push_str(&module_md(m)),
             Block::NowBar(n) => {
                 out.push_str(&format!("## {} {} | {} | {}\n\n", words::NOW_LABEL, n.time, n.date, tz));
                 out.push_str(&format!("{}\n\n", words::waiting_pill(n.waiting)));

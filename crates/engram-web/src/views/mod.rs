@@ -3,6 +3,7 @@
 pub mod bots;
 pub mod find;
 pub mod item;
+pub mod modules;
 pub mod now;
 pub mod proposal;
 pub mod set;
@@ -50,7 +51,7 @@ pub const RETRY_SECS: u32 = 15;
 
 /// 새 화면의 주소. 이 밖의 없는 주소는 옛 화면에 있을 수 있다.
 const NEW_PATHS: &[&str] =
-    &["/now", "/find", "/items/", "/proposals/", "/bots", "/sets/", "/about", "/pair", "/say", "/assets/", "/llms.txt"];
+    &["/now", "/find", "/items/", "/proposals/", "/bots", "/sets/", "/about", "/modules", "/pair", "/say", "/assets/", "/llms.txt"];
 
 /// 거절 페이지(화면 31)에 이 주소에서 갈 곳을 더한다. `get` 은 화면 읽기라 다시 열어 볼 수 있다.
 fn fail_go(web: &Web, d: &mut Doc, path: &str, query: Option<&str>, get: bool) {
@@ -79,10 +80,27 @@ fn fail_go(web: &Web, d: &mut Doc, path: &str, query: Option<&str>, get: bool) {
     }
 }
 
-/// 화면 읽기의 답. 거절 페이지면 갈 곳과 다시 열기를 더한다.
-fn show(web: &Web, mut d: Doc, uri: &Uri, fmt: Format) -> Response {
+/// 화면 읽기의 답. 거절 페이지면 갈 곳과 다시 열기를 더한다. HTML 한 쪽 전체면 메뉴의 바깥 모듈 칸을 읽는다
+/// (htmx 다시 읽기는 본문만 바꾸니 묻지 않는다).
+async fn show(web: &Web, who: &Caller, headers: &HeaderMap, mut d: Doc, uri: &Uri, fmt: Format) -> Response {
     fail_go(web, &mut d, uri.path(), uri.query(), true);
+    if fmt == Format::Html && !partial(headers) {
+        fill_menu(web, who, &mut d).await;
+    }
     render(web, &d, fmt)
+}
+
+/// htmx 가 보낸 다시 읽기(`HX-Request: true`).
+fn partial(h: &HeaderMap) -> bool {
+    h.get("hx-request").is_some_and(|v| v == "true")
+}
+
+/// 메뉴의 바깥 모듈 칸(켜진 모듈만). 이미 읽은 화면(연결, 모듈 화면)과 거절 페이지는 다시 묻지 않는다.
+/// 받는 문이 있는 모듈이 설정에 없거나 봇이면 API 를 부르지 않는다(`outer::menu`).
+pub async fn fill_menu(web: &Web, who: &Caller, d: &mut Doc) {
+    if d.mods.is_none() && d.error.is_none() && d.path.is_some() {
+        d.mods = Some(crate::outer::menu(web, who).await);
+    }
 }
 
 fn old_link(web: &Web) -> Option<(String, String)> {
@@ -144,7 +162,7 @@ async fn now_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>
     if fmt == Format::Html {
         tri::now_page(&web, &who, &mut d).await;
     }
-    show(&web, d, req.uri(), fmt)
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
 async fn find_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
@@ -153,7 +171,7 @@ async fn find_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     let q = query.get("q").and_then(|v| v.first()).map_or("", String::as_str);
     let mut d = find::load(&web, &who, q).await;
     item::link_rows(&mut d);
-    show(&web, d, req.uri(), fmt)
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
 async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
@@ -177,7 +195,7 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     if fmt == Format::Html {
         tri::item_page(&web, &who, &mut d, id).await;
     }
-    show(&web, d, req.uri(), fmt)
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
 async fn proposal_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
@@ -191,7 +209,7 @@ async fn proposal_page(State(web): State<Arc<Web>>, Extension(who): Extension<Ca
     if fmt == Format::Html {
         tri::proposal_page(&web, &who, &mut d, id).await;
     }
-    show(&web, d, req.uri(), fmt)
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
 async fn bots_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
@@ -209,7 +227,25 @@ async fn bots_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
     let ask = bots::Ask { did: one("did"), say: one("say") };
     let d = bots::load(&web, &who, actor.as_deref(), &ask).await;
-    show(&web, d, req.uri(), fmt)
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 연결(`/modules`)과 바깥 모듈 하나(`/modules/<이름>`). 켜고 끄기(POST /modules/<이름>)는 동작 표가 단다.
+async fn modules_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let (fmt, _, _) = Format::pick(&path, req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = modules::Ask { did: one("did"), say: one("say"), module: one("module") };
+    let d = if path.starts_with(crate::outer::PREFIX) {
+        match modules::outer_of(&path) {
+            Some(o) => modules::one(&web, &who, o, &ask).await,
+            None => return refuse(&web, &path, req.headers(), 404, "not_found"),
+        }
+    } else {
+        modules::list(&web, &who, &ask).await
+    };
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
 async fn set_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
@@ -220,7 +256,7 @@ async fn set_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
     let ask = set::Ask { did: one("did"), say: one("say") };
     let d = set::load(&web, &who, id, &ask).await;
-    show(&web, d, req.uri(), fmt)
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
 /// 별자리(`/about`, `/about/<별>`, `/about/<큰 별>/<아래 별>`, 별 밖 판). `?part=map` 은 넓은 화면 별 판의 곁 지도 조각(HTML)이다.
@@ -255,7 +291,7 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
         map: None,
     };
     let d = stars::load(&web, &who, &t, &ask).await;
-    show(&web, d, req.uri(), fmt)
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
 /// 입력 칸의 한 줄 풀이(htmx 가 칸 아래에 넣는 조각). .json 으로 물으면 풀이를 JSON 으로 준다.
@@ -297,6 +333,11 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/bots.json", get(bots_page))
         .route("/bots/{bot}", get(bots_page))
         .route("/sets/{id}", get(set_page))
+        // 연결과 바깥 모듈 화면. 켜고 끄기(POST /modules/<이름>)는 동작 표가 단다
+        .route("/modules", get(modules_page))
+        .route("/modules.md", get(modules_page))
+        .route("/modules.json", get(modules_page))
+        .route("/modules/{name}", get(modules_page))
         // 별자리. 별 만들기·합치기·고정(POST …)은 동작 표가 단다(처리기는 다음 판)
         .route("/about", get(stars_page))
         .route("/about.md", get(stars_page))

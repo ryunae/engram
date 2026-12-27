@@ -95,7 +95,13 @@ fn rondo_reads_only_marked_memories_while_the_owner_keeps_it_open() {
         let (st, out) = call("GET", path, None, &rondo);
         assert_eq!((st, out["error"].as_str()), (404, Some("connection_off")), "{path} {out}");
     }
-    for (method, path) in [("GET", "/health"), ("GET", "/find?q=qxrondo"), ("GET", &*format!("/item?id={marked}")), ("GET", "/rondo")] {
+    for (method, path) in [
+        ("GET", "/health"),
+        ("GET", "/find?q=qxrondo"),
+        ("GET", &*format!("/item?id={marked}")),
+        ("GET", "/rondo"),
+        ("GET", "/rondo/memories"),
+    ] {
         let (st, out) = call(method, path, None, &rondo);
         assert_eq!((st, out["error"].as_str()), (403, Some("token_scope")), "{path} {out}");
     }
@@ -116,6 +122,11 @@ fn rondo_reads_only_marked_memories_while_the_owner_keeps_it_open() {
     assert_eq!(x["tokens"].as_array().unwrap().iter().map(|t| t["actor"].as_str().unwrap()).collect::<Vec<_>>(), ["rondo"]);
     assert!(x["last_read"].is_null(), "{x}");
     let (st, _) = call("GET", "/rondo", None, &read);
+    assert_eq!(st, 403);
+    // 갈 기억 목록도 주인만. 닫혀 있어도 무엇이 갈지 보인다(론도 토큰의 /memories 와 같은 목록)
+    let (st, own_list) = call("GET", "/rondo/memories", None, &owner);
+    assert_eq!((st, own_list["total"].as_i64()), (200, Some(2)), "{own_list}");
+    let (st, _) = call("GET", "/rondo/memories", None, &read);
     assert_eq!(st, 403);
     let (st, out) = api.call("GET", "/rondo", None, &[]);
     assert_eq!((st, out["error"].as_str()), (401, Some("token_required")), "{out}");
@@ -166,6 +177,7 @@ fn rondo_reads_only_marked_memories_while_the_owner_keeps_it_open() {
     assert_eq!(items.iter().map(|r| r["id"].as_i64().unwrap()).collect::<Vec<_>>(), [own, marked]);
     assert!(items.iter().all(|r| r.as_object().unwrap().keys().map(String::as_str).collect::<Vec<_>>() == ["id", "tags", "title"]), "{m}");
     assert!(!m.to_string().contains("qxrondo"), "본문은 없다 {m}");
+    assert_eq!(own_list, m, "주인이 보는 목록과 론도가 읽는 목록이 같다");
     // 다른 봇의 읽기는 그대로다(read 토큰의 기억 목록은 주인 화면 목록)
     let (st, all) = call("GET", "/memories", None, &read);
     assert_eq!(st, 200);

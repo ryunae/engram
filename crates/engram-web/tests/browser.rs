@@ -527,8 +527,8 @@ fn bots_and_set_pages_fit_every_width() {
                 "bots" => {
                     a.eq(p.count("[data-role=bot]"), 2, format!("{what} 봇 카드 둘"));
                     a.eq(p.count("[data-role=bot-state][data-state=live]"), 1, format!("{what} 하는 중 하나"));
-                    a.eq(p.count("[data-role=modules] li"), 5, format!("{what} 모듈 다섯"));
-                    a.eq(p.count("[data-role=modules] [data-role=switch]"), 1, format!("{what} 론도 연결 스위치 하나"));
+                    a.eq(p.count("[data-role=notice][data-code=modules_moved]"), 1, format!("{what} 연결 화면으로 가는 안내"));
+                    a.eq(p.count("[data-role=switch]"), 0, format!("{what} 스위치는 연결 화면에"));
                     // 상태 칩은 이름 줄 오른쪽(카드 안)
                     let card = p.rect("[data-role=bot]");
                     let chip = p.rect("[data-role=bot] [data-role=bot-state]");
@@ -574,23 +574,106 @@ fn bots_and_set_pages_fit_every_width() {
         shoot(&mut p, d, "bots-reverted-360", 360, 780, false);
     }
     a.check(&mut c, "revert a set on a phone");
+}
 
-    // 폰: 맨 아래 론도 연결 스위치를 누르면 봇 화면으로 돌아와 알림이 뜨고 스위치가 열림이 된다
+/// 메뉴(탭)와 위 막대가 그 폭 안에 드는지: 탭마다 화면 안, 위 막대는 넘치지 않음.
+const BARS_FIT: &str = "(() => { const out = []; const W = window.innerWidth;\
+  document.querySelectorAll('[data-role=tab]').forEach(t => { const r = t.getBoundingClientRect();\
+    if (r.width > 0 && (r.left < -0.5 || r.right > W + 0.5)) out.push(t.outerHTML.slice(0, 80)); });\
+  const top = document.querySelector('header.top'); if (top.scrollWidth > top.clientWidth + 0.5) out.push('top ' + top.scrollWidth);\
+  return out; })()";
+
+/// 연결 화면과 모듈 화면. 네 폭에서 꺼진 때와 켠 때를 연다. 폰에서 스위치를 누르면 메뉴에 론도 칸이 생기고 그 칸이 론도 화면을 연다.
+#[test]
+fn links_and_module_pages_fit_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let pages = |on: bool| -> Vec<(&'static str, &'static str)> {
+        if on {
+            vec![("/modules", "links-on"), ("/modules/rondo", "rondo-on"), ("/now", "now-rondo-tab")]
+        } else {
+            vec![("/modules", "links-off"), ("/modules/rondo", "rondo-off"), ("/modules/libretto", "libretto-soon")]
+        }
+    };
+    let visit = |b: &mut Browser, c: &mut Checks, on: bool| {
+        for (w, h, kind) in VIEWS {
+            let mut view = View::new(w, h);
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
+            for (path, name) in pages(on) {
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                let what = format!("{name} {w}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][data-module=rondo]"), usize::from(on), format!("{what} 론도 메뉴 칸"));
+                match name {
+                    "links-off" | "links-on" => {
+                        a.eq(p.count("[data-role=module]"), 2, format!("{what} 모듈 카드 둘"));
+                        a.eq(p.count("[data-role=switch]"), 1, format!("{what} 스위치는 론도만"));
+                        a.eq(p.count("[data-role=modules] li"), 4, format!("{what} 안쪽 모듈 넷"));
+                        a.eq(p.count("[data-role=links][aria-current=page]"), 1, format!("{what} 위 막대 연결이 열림"));
+                    }
+                    "rondo-on" => {
+                        a.eq(p.count("[data-role=module][data-state=on] [data-role=link-settings]"), 1, format!("{what} 연결 설정"));
+                        a.eq(p.count("[data-section=rondo-memories] [data-role=row]"), 2, format!("{what} 론도가 읽는 기억 둘"));
+                        a.eq(p.count("[data-role=tab][data-module=rondo][aria-current=page]"), 1, format!("{what} 론도 칸이 열림"));
+                    }
+                    "rondo-off" => a.eq(p.count("[data-role=notice][data-code=link_off]"), 1, format!("{what} 꺼졌다는 알림")),
+                    "libretto-soon" => a.eq(p.count("[data-role=notice][data-code=module_soon]"), 1, format!("{what} 준비 중 알림")),
+                    _ => {}
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("{name}-{w}"), w, h, name != "now-rondo-tab");
+                }
+                a.check(c, &what);
+            }
+        }
+    };
+    visit(&mut b, &mut c, false);
+
+    // 폰: 연결 화면에서 론도 스위치를 누르면 알림이 뜨고 아래 막대에 론도 칸이 생긴다. 그 칸이 론도 화면을 연다
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}/modules"));
+    p.wait_for("document.readyState === 'complete'");
     let mut a = Asserts::default();
-    let sw = "[data-role=modules] [data-module=rondo] [data-role=switch]";
-    a.eq(p.count(&format!("{sw}[aria-checked=false]")), 1, "처음엔 닫힘");
+    let sw = "[data-role=module][data-module=rondo] [data-role=switch]";
+    a.eq(p.count(&format!("{sw}[aria-checked=false]")), 1, "처음엔 꺼짐");
     p.eval(&format!("document.querySelector(\"{sw}\").scrollIntoView({{block: 'center'}})"));
     p.click(sw);
     p.wait_for("!!document.querySelector('[data-role=toast][data-code=door_open]')");
-    a.eq(p.count(&format!("{sw}[aria-checked=true]")), 1, "누르면 열림");
-    a.eq(p.count("[data-role=door][data-state=open]"), 1, "상태 줄도 열림");
+    a.eq(p.count(&format!("{sw}[aria-checked=true]")), 1, "누르면 켜짐");
+    a.eq(p.count("[data-role=tab][data-module=rondo]"), 1, "아래 막대에 론도 칸");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "links-switched-on-360", 360, 780, false);
+    }
+    p.click("[data-role=tab][data-module=rondo]");
+    p.wait_for("!!document.querySelector('[data-role=module][data-state=on] [data-role=link-settings]')");
+    a.eq(p.count("[data-section=rondo-memories] [data-role=row]"), 2, "론도 화면의 기억 목록");
     let errors = p.errors(&[]);
     a.ok(errors.is_empty(), format!("오류 {errors:?}"));
-    if let Some(d) = &shots {
-        p.eval(&format!("document.querySelector(\"{sw}\").scrollIntoView({{block: 'center'}})"));
-        shoot(&mut p, d, "bots-door-open-360", 360, 780, false);
-    }
-    a.check(&mut c, "open the rondo door on a phone");
+    a.check(&mut c, "turn rondo on from a phone");
+    drop(p);
+
+    visit(&mut b, &mut c, true);
 }
 
 /// 기기 승인: 이 맥 안 문(보기만)에서 승인을 요청하면 숫자가 크게 보이고, 사람 기기의 지금 화면 아래 칸에 숫자 넣는 칸이 뜬다.

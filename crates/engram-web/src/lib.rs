@@ -15,6 +15,7 @@ pub mod doc;
 pub mod format;
 pub mod guard;
 pub mod icons;
+pub mod outer;
 pub mod parts;
 pub mod role;
 pub mod seat;

@@ -241,6 +241,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/ledger/category-map", OWNER_WRITE),
     // 론도 연결. 상태와 여닫기는 주인만
     ("GET", "/rondo", OWNER_READ),
+    ("GET", "/rondo/memories", OWNER_READ),
     ("POST", "/rondo/switch", OWNER_WRITE),
 ];
 
