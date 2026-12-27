@@ -29,6 +29,7 @@ pub fn kind_icon(k: Kind) -> Icon {
         Kind::Proposal => Icon::Memory,
         Kind::Changes => Icon::Edit,
         Kind::Star => Icon::Stars,
+        Kind::Screen => Icon::Open,
     }
 }
 
@@ -1397,6 +1398,16 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 meta name="color-scheme" content="light dark";
                 meta name="htmx-config" content=(HTMX_CONFIG);
                 title { (d.title) " | " (words::APP) }
+                // 홈 화면 앱. 이름과 아이콘이 옛 화면 앱과 다르다(`app`)
+                link rel="manifest" href=(crate::app::MANIFEST);
+                link rel="icon" type="image/png" href=(assets::url("icons/icon-32.png"));
+                link rel="apple-touch-icon" href=(assets::url("icons/apple-touch-icon.png"));
+                meta name="application-name" content=(words::APP_HOME);
+                meta name="apple-mobile-web-app-title" content=(words::APP_HOME);
+                meta name="mobile-web-app-capable" content="yes";
+                meta name="apple-mobile-web-app-capable" content="yes";
+                meta name="theme-color" media="(prefers-color-scheme: light)" content=(crate::app::THEME_LIGHT);
+                meta name="theme-color" media="(prefers-color-scheme: dark)" content=(crate::app::THEME_DARK);
                 // API 에 닿지 않은 화면은 스크립트 없이도 조금 뒤 다시 열어 본다
                 @if let Some(secs) = d.retry() { meta http-equiv="refresh" content=(secs); }
                 link rel="stylesheet" href=(assets::url("tokens.css"));
@@ -1417,8 +1428,10 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                     a.lk.cn href=(crate::outer::PATH) data-role=(role::LINKS) aria-current=[(d.tab == Some(Tab::Links)).then_some("page")] {
                         (icon(Icon::Link, Size::Row)) span { (words::LINKS_TITLE) }
                     }
-                    @if let Some(old) = &web.cfg.old_url {
-                        a.lk.old href=(old) { (icon(Icon::Open, Size::Row)) span { (words::OLD_SCREEN) } }
+                    @if web.cfg.old_url.is_some() {
+                        a.lk.old href=(crate::views::old::PATH) data-role=(role::OLD) aria-current=[(d.tab == Some(Tab::Old)).then_some("page")] {
+                            (icon(Icon::Open, Size::Row)) span { (words::OLD_SCREEN) }
+                        }
                     }
                 }
                 @if let Some((secs, path)) = poll {

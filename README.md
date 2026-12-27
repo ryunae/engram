@@ -287,6 +287,8 @@ Personal notes, passwords, backups, logs, cloud paths and host names are never c
 
 Layout breakpoints are 768px and 1200px, and nothing overflows horizontally at 360px. The tests under `crates/engram-statuspage/tests/` are the reference for per-screen behavior. Details: [화면](README.ko.md#화면).
 
+A redesigned screen, `engram-web`, is being built next to it (default `http://127.0.0.1:8772`, also an API client with no database access). Both run on the same database until the owner picks one, and the main address stays on the old screen until then. The new screen has its own home-screen app name and icon, serves the same `/calendar.ics`, records page opens in the same format as the old screen (`web-opens.tsv` next to `opens.tsv` in `state_dir`) so the two can be compared, and lists what is still only on the old screen at `/old`. Details: [새 화면](README.ko.md#새-화면만드는-중).
+
 ## CLI
 
 `engram-cli` is the API client bots call on the Mac. It connects only to `engram_url` in the configuration, never to the database. The default output is Markdown a bot can relay as is, and `--json` prints the API response.

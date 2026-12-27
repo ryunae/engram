@@ -60,6 +60,8 @@ pub const SWITCH: &str = "switch";
 pub const DOOR: &str = "door";
 /// 위 막대의 「연결」 링크(`/modules`).
 pub const LINKS: &str = "links";
+/// 위 막대의 「옛 화면」 링크(`/old`, 옛 화면 주소가 설정에 있을 때만)와 그 화면의 목록 구역(`data-section`).
+pub const OLD: &str = "old";
 /// 바깥 모듈 하나(「연결」 화면의 카드, 모듈 화면의 머리). `data-module` 은 이름, `data-state` 는 on, waiting, off, soon, unknown.
 /// 메뉴의 모듈 칸은 `tab` 에 `data-module` 이 붙는다.
 pub const MODULE: &str = "module";

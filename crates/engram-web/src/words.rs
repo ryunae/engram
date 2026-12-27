@@ -4,6 +4,9 @@
 use jiff::civil::{Date, Weekday};
 
 pub const APP: &str = "엔그램";
+/// 홈 화면 앱 이름(아이콘 아래)과 긴 이름. 옛 화면 앱(Engram)과 나란히 두어도 헷갈리지 않게 「새」를 붙인다.
+pub const APP_HOME: &str = "새 엔그램";
+pub const APP_HOME_NAME: &str = "엔그램 새 화면";
 pub const LANG: &str = "ko";
 
 // 탭과 위 막대
@@ -12,6 +15,9 @@ pub const TAB_STARS: &str = "별자리";
 pub const TAB_BOTS: &str = "봇";
 pub const SOON: &str = "준비 중";
 pub const OLD_SCREEN: &str = "옛 화면";
+/// 옛 화면에서 여는 것(`/old`).
+pub const OLD_TITLE: &str = "아직 옛 화면에 있는 것";
+pub const OLD_NOTE: &str = "새 화면으로 옮기면 목록에서 빠집니다";
 pub const MAIN_NAV: &str = "화면";
 pub const SKIP: &str = "본문으로";
 
@@ -460,6 +466,7 @@ pub const KIND_EVENT: &str = "일정";
 pub const KIND_PROPOSAL: &str = "제안";
 pub const KIND_CHANGES: &str = "봇이 바꾼 것";
 pub const KIND_STAR: &str = "별";
+pub const KIND_SCREEN: &str = "옛 화면";
 
 // 동작 단추
 pub const ACT_WRITE: &str = "적기";
@@ -1039,7 +1046,9 @@ pub fn llms_txt() -> String {
     s.push_str("- /about/<별>.md, /about/<큰 별>/<아래 별>.md: 별 하나의 할 일, 일정, 노트(새것부터 50개, 다음 쪽은 ?cursor=), 작업일지, 붙인 묶음\n");
     s.push_str("- [/about/_floating.md](/about/_floating.md): 어느 별에도 없는 것. [/about/_small.md](/about/_small.md): 지도 밖의 별. [/about/_memory.md](/about/_memory.md): 기억\n");
     s.push_str("- 별 나누기는 사람만 한다(POST /about/<별 번호>/split). 봇은 나누기 제안을 남긴다(POST /proposals, kind split, change 에 name 과 ids, types, tags)\n");
-    s.push_str("- 별 고치기(노트 떼기와 옮기기, POST /about/<별 번호>/fix, POST /items/<번호>/stars/fix)와 이름 바꾸기(POST /about/<별 번호>/rename)도 사람만 한다. 봇은 제안으로 남긴다\n\n");
+    s.push_str("- 별 고치기(노트 떼기와 옮기기, POST /about/<별 번호>/fix, POST /items/<번호>/stars/fix)와 이름 바꾸기(POST /about/<별 번호>/rename)도 사람만 한다. 봇은 제안으로 남긴다\n");
+    s.push_str("- [/old.md](/old.md): 아직 옛 화면에만 있는 것과 그 옛 화면 주소(옛 화면 주소가 설정에 있을 때만)\n");
+    s.push_str("- /calendar.ics: 일정과 할 일 달력 구독(iCalendar). 옛 화면과 같은 주소, 같은 내용\n\n");
     s.push_str("## 토큰\n\n");
     s.push_str("- 봇은 `Authorization: Bearer egt_...` 를 붙인다. 읽기 범위는 엔그램 API 가 정한다\n");
     s.push_str("- 사람만인 동작(받아들이기 등)은 봇 토큰이면 403 human_only 다\n");

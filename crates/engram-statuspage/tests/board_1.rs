@@ -603,6 +603,10 @@ fn board_test_old_urls_still_work() {
         assert_eq!(w.redirect("/day/2026-10-26", local), (302, "/?view=day&at=2026-10-26".to_owned()), "{local}");
         assert_eq!(w.redirect("/project/%EA%B0%80%EA%B3%84%20%EB%B6%80", local), (302, "/project/2".to_owned()), "{local}");
         assert_eq!(w.redirect(&format!("/project/{NO_PROJECT}"), local), (302, "/inbox".to_owned()), "{local}");
+        // 새 화면 주소(기본 주소를 새 화면에 두었다가 되돌린 뒤 남은 링크)
+        assert_eq!(w.redirect("/items/7", local), (302, "/item/7".to_owned()), "{local}");
+        assert_eq!(w.redirect("/now", local), (302, "/".to_owned()), "{local}");
+        assert_eq!(w.get_on("/items/x", local).0, 404, "{local}");
         let (code, body) = w.get_on("/nope", local);
         assert_eq!(code, 404);
         has(&body, "없는 페이지예요");

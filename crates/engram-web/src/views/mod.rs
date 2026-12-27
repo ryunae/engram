@@ -7,6 +7,7 @@ pub mod libretto;
 pub mod media;
 pub mod modules;
 pub mod now;
+pub mod old;
 pub mod proposal;
 pub mod set;
 pub mod stars;
@@ -68,6 +69,13 @@ const NEW_PATHS: &[&str] = &[
     "/img/",
     "/file/",
     "/open",
+    "/old",
+    "/seen",
+    "/calendar.ics",
+    "/manifest.webmanifest",
+    "/apple-touch-icon",
+    "/favicon.ico",
+    "/sw.js",
 ];
 
 /// 거절 페이지(화면 31)에 이 주소에서 갈 곳을 더한다. `get` 은 화면 읽기라 다시 열어 볼 수 있다.
@@ -299,6 +307,13 @@ async fn libretto_page(State(web): State<Arc<Web>>, Extension(who): Extension<Ca
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
+/// 옛 화면에서 여는 것(`/old`). 옛 화면 주소가 설정에 없으면 없는 주소다.
+async fn old_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let d = old::load(&web, &who);
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
 async fn set_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let path = req.uri().path().to_owned();
     let Some(id) = set::id_of(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
@@ -402,6 +417,18 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/about.json", get(stars_page))
         .route("/about/{star}", get(stars_page))
         .route("/about/{star}/{sub}", get(stars_page))
+        // 옛 화면에서 여는 것
+        .route("/old", get(old_page))
+        .route("/old.md", get(old_page))
+        .route("/old.json", get(old_page))
+        // 홈 화면 앱(manifest, 아이콘), 옛 화면이 남긴 오프라인 저장 지우기, 일정 구독, 연 기록
+        .route(crate::app::MANIFEST, get(crate::app::manifest_file))
+        .route("/apple-touch-icon.png", get(crate::app::touch_icon))
+        .route("/apple-touch-icon-precomposed.png", get(crate::app::touch_icon))
+        .route("/favicon.ico", get(crate::app::favicon))
+        .route("/sw.js", get(crate::app::sw_clear))
+        .route(crate::calendar::PATH, get(crate::calendar::feed))
+        .route(crate::opens::PATH, get(crate::opens::seen))
         .route("/assets/{*name}", get(crate::assets::serve))
         .fallback(missing)
 }

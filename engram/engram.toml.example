@@ -101,7 +101,8 @@ human_devices = []                 # serve 문에서 쓰는 사람 기기의 Tai
 seat_key = ""                      # 맥미니 화면 승인(30일 쿠키)의 서명 열쇠 파일, 절대 경로(예: <state_dir>/web-seat.key). 없으면 0600 으로 만든다.
                                    # token_dir 안에는 못 둔다. 지우면 받은 승인이 모두 풀린다. 비우면 승인을 끈다
 time_zone = ""                     # 화면의 날짜와 시각. 비우면 이 기계의 시간대(예: "Asia/Seoul")
-old_url = ""                       # 아직 옮기지 않은 화면을 여는 옛 화면 주소(예: tailnet 의 https://<맥 이름>:8769). 비우면 잇지 않는다
+old_url = ""                       # 아직 옮기지 않은 화면을 여는 옛 화면 주소(예: tailnet 의 https://<맥 이름>:8769). 비우면 잇지 않는다(위 막대 「옛 화면」과 /old 도 없다)
+                                   # 기본 주소를 새 화면으로 돌리거나 되돌릴 때는 이 값만 바꾼다. 연 기록은 [paths] state_dir 의 web-opens.tsv
 # 봇의 이름과 배지(tidy, code, grok, ledger, letter). 없으면 이름표 그대로, 코딩 도구는 code, 그 밖은 첫 글자 배지
 # [web.bots."mybot"]
 # name = "정리 봇"

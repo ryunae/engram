@@ -6,7 +6,9 @@
 
 pub mod actions;
 pub mod api;
+pub mod app;
 pub mod assets;
+pub mod calendar;
 pub mod capture;
 pub mod clock;
 pub mod config;
@@ -15,6 +17,7 @@ pub mod doc;
 pub mod format;
 pub mod guard;
 pub mod icons;
+pub mod opens;
 pub mod outer;
 pub mod parts;
 pub mod role;

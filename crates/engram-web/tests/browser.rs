@@ -705,6 +705,60 @@ fn links_and_module_pages_fit_every_width() {
     visit(&mut b, &mut c, true);
 }
 
+/// 옛 화면에서 여는 것(`/old`)과 위 막대의 「옛 화면」. 네 폭에서 목록 줄이 모두 옛 화면 주소로 가고, 막대와 줄이 넘치지 않는다.
+/// 머리에 홈 화면 앱 이름과 아이콘이 실리고(manifest 가 CSP 안에서 읽힘) 오류가 없다.
+#[test]
+fn old_list_fits_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in VIEWS {
+        let mut view = View::new(w, h);
+        if kind == "phone" {
+            view = view.phone();
+        } else if kind == "pad" {
+            view.touch = true;
+        }
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        p.goto(&format!("http://127.0.0.1:{open}/old"));
+        p.wait_for("document.readyState === 'complete'");
+        let what = format!("old {w}");
+        let mut a = Asserts::default();
+        a.eq(p.count("[data-section=old] [data-role=row]"), engram_web::views::old::SCREENS.len(), format!("{what} 옛 화면 줄"));
+        let bad = p.eval(
+            "[...document.querySelectorAll('[data-section=old] [data-role=row] a[href]')]\
+             .map(a => a.getAttribute('href')).filter(h => !h.startsWith('https://old.example:8769/'))",
+        );
+        a.ok(bad.as_array().is_some_and(Vec::is_empty), format!("{what} 옛 화면 밖으로 가는 줄 {bad}"));
+        a.eq(p.count("[data-section=old] [data-role=row] a[href]"), engram_web::views::old::SCREENS.len(), format!("{what} 줄마다 링크"));
+        a.eq(p.count("header a[data-role=old][aria-current=page]"), 1, format!("{what} 위 막대 옛 화면이 열림"));
+        a.eq(p.count("link[rel=manifest][href='/manifest.webmanifest']"), 1, format!("{what} manifest"));
+        a.eq(
+            p.eval("document.querySelector('meta[name=apple-mobile-web-app-title]').content"),
+            json!("새 엔그램"),
+            format!("{what} 홈 화면 이름"),
+        );
+        let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+        a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+        let bars = p.eval(BARS_FIT);
+        a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+        let small = p.eval(SMALL_TARGETS);
+        a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+        let errors = p.errors(&[]);
+        a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+        if let Some(d) = &shots {
+            shoot(&mut p, d, &format!("old-{w}"), w, h, true);
+        }
+        a.check(&mut c, &what);
+    }
+}
+
 /// 리베레토로 보내기. 론도와 리베레토를 함께 켜고(폰 아래 막대에 모듈 칸 둘), 네 폭에서 노트 화면의 칸, 보내기 전 확인,
 /// 손볼 글(멈춘 보내기와 그 줄 화면), 보낸 글을 연다. 실제 리베레토가 아니라 가짜 API 의 답이다.
 #[test]

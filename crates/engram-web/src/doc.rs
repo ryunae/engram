@@ -43,6 +43,8 @@ pub enum Kind {
     Changes,
     /// 별자리의 별(영역).
     Star,
+    /// 아직 새 화면에 없어 옛 화면에서 여는 화면(`/old`).
+    Screen,
 }
 
 impl Kind {
@@ -56,6 +58,7 @@ impl Kind {
             Kind::Proposal => "proposal",
             Kind::Changes => "changes",
             Kind::Star => "star",
+            Kind::Screen => "screen",
         }
     }
 
@@ -69,6 +72,7 @@ impl Kind {
             Kind::Proposal => words::KIND_PROPOSAL,
             Kind::Changes => words::KIND_CHANGES,
             Kind::Star => words::KIND_STAR,
+            Kind::Screen => words::KIND_SCREEN,
         }
     }
 }
@@ -984,6 +988,8 @@ pub enum Tab {
     Stars,
     Bots,
     Links,
+    /// 옛 화면에서 여는 것(`/old`). 위 막대의 「옛 화면」.
+    Old,
     Module(&'static str),
 }
 

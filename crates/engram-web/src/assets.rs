@@ -21,6 +21,7 @@ const CSS: &str = "text/css; charset=utf-8";
 const JS: &str = "text/javascript; charset=utf-8";
 const WOFF2: &str = "font/woff2";
 const SVG: &str = "image/svg+xml";
+pub const PNG: &str = "image/png";
 
 /// (이름, 바이트, 종류). 글꼴은 CSS 보다 먼저 둔다(CSS 안의 글꼴 주소에 해시를 붙인다).
 const FILES: &[(&str, &[u8], &str)] = &[
@@ -28,6 +29,12 @@ const FILES: &[(&str, &[u8], &str)] = &[
     ("fonts/Pretendard-SemiBold.subset.woff2", include_bytes!("../assets/fonts/Pretendard-SemiBold.subset.woff2"), WOFF2),
     ("fonts/Pretendard-Bold.subset.woff2", include_bytes!("../assets/fonts/Pretendard-Bold.subset.woff2"), WOFF2),
     ("icons.svg", include_bytes!("../assets/icons.svg"), SVG),
+    // 홈 화면 앱 아이콘(`app`). 옛 화면 앱(어두운 바탕)과 헷갈리지 않게 호박색 바탕이다
+    ("icons/icon-32.png", include_bytes!("../assets/icons/icon-32.png"), PNG),
+    ("icons/icon-192.png", include_bytes!("../assets/icons/icon-192.png"), PNG),
+    ("icons/icon-512.png", include_bytes!("../assets/icons/icon-512.png"), PNG),
+    ("icons/icon-maskable-512.png", include_bytes!("../assets/icons/icon-maskable-512.png"), PNG),
+    ("icons/apple-touch-icon.png", include_bytes!("../assets/icons/apple-touch-icon.png"), PNG),
     ("htmx.min.js", include_bytes!("../assets/vendor/htmx.min.js"), JS),
     ("web.js", include_bytes!("../assets/web.js"), JS),
     ("tokens.css", include_bytes!("../assets/tokens.css"), CSS),
