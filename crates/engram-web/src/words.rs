@@ -632,6 +632,11 @@ pub fn star_today(n: usize) -> String {
     format!("오늘 {n}")
 }
 
+/// [`star_today`] 가 만든 글인지. 별 줄에서 그 글만 굵게 그린다.
+pub fn is_star_today(s: &str) -> bool {
+    s.strip_prefix("오늘 ").is_some_and(|n| n.parse::<usize>().is_ok())
+}
+
 /// 나누기 권하기(사용자 결정 12/26: 사람은 언제든 나누고, 아래 별에 없는 노트가 기준을 넘으면 권한다).
 /// 아래 별이 있으면 그 밖의 노트 수라고 적는다. 아래 별은 더 나누지 않아(두 단계까지) 권하지 않는다.
 pub fn star_split(own: usize, at: usize, has_children: bool) -> String {
