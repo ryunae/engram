@@ -93,8 +93,8 @@ pub const RONDO_OUT: &str = "론도 태그를 단 확정 기억";
 pub const RONDO_IN: &str = "론도 설계 뒤 정함";
 pub const RONDO_RULE: &str = "론도 태그를 단 확정 기억만 갑니다(프로젝트 전용 기억은 그 저장소일 때만). 민감 태그와 숨긴 영역은 빠집니다. 끄면 다음 부름부터 막고, 이미 넘어간 글은 돌아오지 않습니다.";
 pub const LIBRETTO_OUT: &str = "노트에서 직접 보낸 글만";
-pub const LIBRETTO_IN: &str = "리베레토 설계 뒤 정함";
-pub const LIBRETTO_RULE: &str = "켜도 저절로 나가는 글은 없습니다. 노트에서 보낸 글만 초안으로 갑니다. 받는 문이 생기면 여기서 켭니다.";
+pub const LIBRETTO_IN: &str = "받았다는 답과 글 주소";
+pub const LIBRETTO_RULE: &str = "켜도 저절로 나가는 글은 없습니다. 노트에서 보낼 글을 확인하고 누른 글만 초안으로 가고, 보낸 뒤 글의 원본은 리베레토입니다. 민감 태그, 숨긴 영역의 노트, 엔그램 안쪽 주소는 나가지 않습니다. 끄면 기다리던 보내기도 멈추고, 다시 켜도 저절로 나가지 않습니다.";
 pub const NOT_ENABLED: &str = "설정 파일의 [modules] enabled 에 없어 켤 수 없습니다";
 pub const RONDO_MEMS: &str = "론도가 읽는 기억";
 pub const RONDO_MEMS_NOTE: &str = "론도 태그를 단 확정 기억. 켜져 있으면 론도가 이것만 읽어 갑니다";
@@ -158,6 +158,169 @@ pub fn link_soon_note(title: &str) -> String {
 pub fn module_slot(title: &str) -> String {
     format!(
         "{title} 쪽에서 정할 자리입니다. {title} 프로젝트에서 설계 중인 화면이 여기에 들어옵니다. 엔그램은 자리, 상태, 주고받는 약속만 먼저 만듭니다."
+    )
+}
+
+// 리베레토로 보내기(노트 화면의 칸, 보내기 전 확인, 보낸 줄 하나, 리베레토 화면의 손볼 글과 보낸 글)
+pub const LIB_SEND: &str = "리베레토로 보내기";
+pub const LIB_CHECK: &str = "보낼 글 확인";
+pub const LIB_SENT_ONE: &str = "보낸 글 하나";
+pub const LIB_AGAIN: &str = "다시 보내기";
+pub const LIB_CANCEL: &str = "보내기 취소";
+pub const LIB_OPEN: &str = "리베레토에서 열기";
+pub const LIB_BACK_NOTE: &str = "노트로";
+pub const LIB_NOTE_OPEN: &str = "노트 열기";
+pub const LIB_BACK_MODULE: &str = "리베레토 화면으로";
+pub const LIB_BODY: &str = "나갈 본문";
+pub const LIB_FIX: &str = "손볼 글";
+pub const LIB_FIX_NOTE: &str = "다시 보낼 차례이거나 멈춘 글. 제목을 누르면 보낼 글을 확인합니다";
+pub const LIB_FIX_EMPTY: &str = "손볼 글이 없습니다.";
+pub const LIB_SENT: &str = "보낸 글";
+pub const LIB_SENT_NOTE: &str = "엔그램에서 보낸 글. 보낸 뒤 글의 원본은 리베레토입니다";
+pub const LIB_SENT_EMPTY: &str = "아직 보낸 글이 없습니다. 노트 화면의 리베레토로 보내기에서 보냅니다.";
+pub const LIB_LIST_LATER: &str =
+    "리베레토의 글 목록(공개 상태, 고친 때)은 리베레토가 목록을 내주면 여기에 보입니다. 지금은 엔그램에서 보낸 글만 보입니다.";
+pub const LIB_AFTER: &str =
+    "보내면 리베레토에 초안으로 들어가고, 그 뒤 글의 원본은 리베레토입니다. 엔그램 노트를 고쳐도 리베레토 글은 바뀌지 않습니다.";
+pub const LIB_CANCEL_NOTE: &str = "취소해도 앞서 보낸 것이 이미 도착했을 수 있습니다.";
+pub const LIB_ORIGIN: &str = "글의 원본은 리베레토";
+pub const LIB_EDITED: &str = "보낸 뒤 노트를 고쳤습니다. 리베레토 글은 그대로이고, 고친 글 다시 보내기는 다음 판에 엽니다.";
+pub const LIB_EDITED_SHORT: &str = "보낸 뒤 고침";
+pub const LIB_NO_NAME: &str = "이름 없는 그림";
+pub const F_SITE: &str = "보내는 곳";
+pub const F_LAST_SENT: &str = "마지막 보냄";
+pub const F_SENT_COUNT: &str = "보낸 글";
+pub const F_FIX: &str = "손볼 글";
+pub const F_NOTE: &str = "노트";
+pub const F_CHARS: &str = "글자 수";
+pub const F_PEOPLE: &str = "사람";
+pub const F_IMAGES: &str = "빠진 그림";
+pub const F_LINKS: &str = "푼 링크";
+pub const F_HIDDEN: &str = "가린 링크";
+pub const F_INNER: &str = "안쪽 주소";
+pub const F_MARKS: &str = "확인 표시";
+pub const F_LOWERED: &str = "내린 소제목";
+pub const F_STATE: &str = "상태";
+pub const F_TRIES: &str = "시도";
+pub const F_TRIED: &str = "마지막 시도";
+pub const F_NEXT: &str = "다음 시도";
+pub const F_WHY: &str = "까닭";
+pub const F_ANSWER: &str = "받은 답";
+pub const F_SENT_AT: &str = "받은 때";
+pub const F_REV: &str = "보낸 판";
+pub const HAVE: &str = "있음";
+pub const NOT_SET: &str = "설정에 없음";
+
+/// 보낸 줄의 상태 글.
+pub fn lib_state(state: &str) -> &'static str {
+    match state {
+        "sending" => "보내는 중",
+        "retry" => "다시 보낼 차례",
+        "off" => "꺼져서 멈춤",
+        "stopped" => "멈춤",
+        "done" => "보냄",
+        "cancelled" => "취소함",
+        _ => "모름",
+    }
+}
+
+/// 리베레토가 준 답(200)의 글.
+pub fn lib_answer(answer: &str) -> &'static str {
+    match answer {
+        "accepted" => "초안으로 받음",
+        "held" => "리베레토에서 고친 글이 있어 곁에 둠",
+        "same" => "같은 글이 이미 있음",
+        "old" => "더 새 글이 있어 받지 않음",
+        _ => "받음",
+    }
+}
+
+/// 보낸 줄이 멈춘 까닭(받는 쪽의 거절 코드와 닿지 못한 까닭). 모르는 코드는 코드를 함께 적는다.
+pub fn lib_error(code: &str) -> String {
+    match code {
+        "bad_token" => "리베레토가 토큰을 받지 않았습니다. 양쪽에 같은 토큰을 넣었는지 봐 주세요.".to_owned(),
+        "connection_off" => "리베레토 쪽 연결이 꺼져 있습니다(토큰을 아직 넣지 않았거나 리베레토에서 껐습니다).".to_owned(),
+        "gave_up" => "75시간 동안 닿지 않아 멈췄습니다.".to_owned(),
+        "dns" | "unreachable" | "transport" => "리베레토에 닿지 않았습니다.".to_owned(),
+        "timeout" => "리베레토가 늦게 답해 기다리다 멈췄습니다.".to_owned(),
+        "redirect" => "리베레토가 다른 주소로 보내려 해 따라가지 않았습니다. 설정의 url 끝에 / 가 있는지 봐 주세요.".to_owned(),
+        "store_down" => "리베레토의 저장소가 잠깐 멈췄습니다.".to_owned(),
+        "id_reused" => "같은 번호로 다른 글이 이미 갔습니다. 취소한 뒤 노트에서 다시 보내 주세요.".to_owned(),
+        "too_large" | "body_too_large" => "글이 너무 커서 받지 않았습니다.".to_owned(),
+        "" => String::new(),
+        other => format!("리베레토가 받지 않았습니다 ({other})."),
+    }
+}
+
+/// 보낸 줄 하나의 상태 풀이.
+pub fn lib_state_note(state: &str) -> &'static str {
+    match state {
+        "sending" => "보내는 중입니다. 잠시 뒤 새로 열어 보세요.",
+        "retry" => {
+            "리베레토에 잠깐 닿지 않아 다시 보낼 차례입니다. 연결이 켜져 있는 동안 75시간까지 저절로 다시 보냅니다. 지금 다시 보내도 같은 글이 갑니다."
+        }
+        "off" => "연결을 끄거나 다시 켜서 멈췄습니다. 다시 켜도 저절로 나가지 않으니 보낼 글을 확인하고 다시 보내기를 누릅니다.",
+        "stopped" => "리베레토가 받지 않아 멈췄습니다. 까닭을 고친 뒤 다시 보내거나 취소합니다.",
+        "done" => "리베레토가 받았습니다. 글의 원본은 이제 리베레토입니다.",
+        "cancelled" => "취소한 보내기입니다. 노트에서 다시 보낼 수 있습니다.",
+        _ => "",
+    }
+}
+
+/// 손볼 글 줄의 짧은 까닭.
+pub fn lib_error_short(code: &str) -> &'static str {
+    match code {
+        "bad_token" => "토큰 거절",
+        "connection_off" => "리베레토 쪽 꺼짐",
+        "gave_up" => "75시간 지남",
+        "dns" | "unreachable" | "transport" => "닿지 않음",
+        "timeout" => "늦은 답",
+        "redirect" => "주소 바뀜",
+        "store_down" => "저장소 멈춤",
+        "id_reused" => "번호 겹침",
+        _ => "받지 않음",
+    }
+}
+
+/// 노트 화면의 리베레토 칸 한 줄.
+pub fn lib_sent_line(when: &str) -> String {
+    format!("리베레토로 보냄 | {when} | {LIB_ORIGIN}")
+}
+
+pub fn lib_open_line(state: &str) -> String {
+    format!("리베레토 보내기: {}", lib_state(state))
+}
+
+pub fn lib_tries(n: usize) -> String {
+    format!("{n}번")
+}
+
+pub fn lib_chars(n: usize) -> String {
+    format!("{n}자")
+}
+
+/// 리베레토는 `#` 을 글 제목으로 써서 본문 소제목을 `##` 부터 받는다. 나갈 글에서 한 단계씩 내린 수.
+pub fn lib_lowered(n: usize) -> String {
+    format!("{n}개. 리베레토는 소제목을 ## 부터 받아 한 단계씩 내렸습니다")
+}
+
+pub fn lib_marks(n: usize) -> String {
+    format!("{n}곳. 리베레토에서 고치기 전에는 공개되지 않습니다")
+}
+
+pub fn lib_count(n: usize) -> String {
+    format!("{n}개")
+}
+
+/// 켰지만 보낼 수 없는 리베레토 화면의 알림. 무엇이 빠졌는지.
+pub fn libretto_waiting_note(site: bool, token: bool) -> String {
+    let miss = match (site, token) {
+        (false, false) => "받는 주소와 토큰 파일이 없습니다",
+        (false, true) => "받는 주소가 없거나 맞지 않습니다",
+        _ => "토큰 파일이 없거나 읽지 못했습니다",
+    };
+    format!(
+        "켰지만 아직 보낼 수 없습니다. {miss}. 설정 파일의 [libretto] 에 url 과 token_file 을 적고, 같은 토큰을 리베레토에도 넣은 뒤 API 를 다시 켭니다. 순서는 README 의 리베레토 연결에 있습니다."
     )
 }
 
@@ -456,6 +619,19 @@ pub fn reason(code: &str) -> &'static str {
         "door_owner" => "주인 토큰으로만 바꿉니다. 이 화면 설정의 token_dir 에 주인 토큰이 있는지 봐 주세요.",
         "not_door" => "여기서 켜고 끄는 연결이 아닙니다. 받는 문이 있는 모듈만, 설정 파일의 [modules] enabled 에 있을 때 켭니다.",
         "source_key_reused" => "같은 열쇠로 다른 제안을 보냈습니다.",
+        "link_off" => "리베레토 연결이 꺼져 있습니다. 연결 화면에서 켠 뒤 보냅니다.",
+        "link_not_ready" => "리베레토로 보낼 준비가 안 됐습니다. 설정 파일의 [libretto] url 과 token_file 이 있어야 합니다.",
+        "send_changed" => "확인한 뒤 나갈 글이 바뀌었습니다. 새로 읽은 글을 다시 확인해 주세요.",
+        "link_sensitive" => "민감 태그가 있거나 숨긴 영역에 든 노트라 보내지 않습니다.",
+        "link_secret" => "비밀번호나 토큰처럼 보이는 글이 있어 보내지 않습니다. 노트에서 지운 뒤 다시 확인해 주세요.",
+        "link_not_note" => "노트만 보냅니다(원고 글과 할 일, 일정은 보내지 않습니다).",
+        "link_no_title" => "제목이 없어 보내지 않습니다. 노트에 제목을 적어 주세요.",
+        "link_empty" => "본문이 없어 보내지 않습니다.",
+        "link_too_long" => "글이 너무 길어 보내지 않습니다(제목 200자, 본문 4만 자까지).",
+        "send_open" => "이 노트의 보내기가 아직 끝나지 않았습니다. 손볼 글에서 다시 보내거나 취소해 주세요.",
+        "already_sent" => "이미 보낸 노트입니다. 보낸 뒤 원본은 리베레토라 리베레토에서 고칩니다.",
+        "send_busy" => "지금 보내는 중이라 바꾸지 않았습니다. 잠시 뒤 새로 열어 보세요.",
+        "send_closed" => "이미 끝났거나 취소한 보내기입니다.",
         "set_reverted" => "이미 되돌린 묶음입니다.",
         "set_too_old" => "7일이 지나 되돌릴 수 없는 묶음입니다.",
         "no_shelf" => "보관 상태가 없는 틀이라 그대로 뒀습니다.",
@@ -495,6 +671,11 @@ pub fn did(code: &str, title: &str) -> String {
         "door_shut" => format!("{t}연결을 껐습니다. 다음 부름부터 막고 메뉴에서 사라집니다. 쌓인 정보는 남습니다."),
         "door_same" => "이미 그 상태라 그대로 두었습니다.".to_owned(),
         "split_skip" => "나누기 권하기를 넘겼습니다. 아래 별에 없는 노트가 기준만큼 더 늘면 다시 권합니다.".to_owned(),
+        "lib_sent" => format!("{t}리베레토로 보냈습니다. 초안으로 들어갔고 글의 원본은 이제 리베레토입니다."),
+        "lib_sending" => "보내는 중입니다. 리베레토의 답이 늦어 뒤에서 마저 보냅니다.".to_owned(),
+        "lib_retry" => "리베레토에 닿지 않아 다시 보낼 차례에 두었습니다. 켜져 있는 동안 자동으로 다시 보냅니다.".to_owned(),
+        "lib_stopped" => "리베레토가 받지 않아 멈췄습니다. 까닭을 보고 다시 보내거나 취소해 주세요.".to_owned(),
+        "lib_cancelled" => format!("보내기를 취소했습니다. {LIB_CANCEL_NOTE}"),
         _ => String::new(),
     }
 }

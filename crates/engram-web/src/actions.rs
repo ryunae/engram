@@ -151,6 +151,10 @@ pub const ACTIONS: &[Action] = &[
     built(act("revert_set", Post, "/sets/{id}/revert", Who::Both, L::OwnOnly, words::ACT_REVERT_SET)),
     act("bot_trust", Post, "/bots/{bot}/trust", Who::Human, L::None, words::ACT_BOT_TRUST),
     built(act("module", Post, "/modules/{name}", Who::Human, L::None, words::ACT_MODULE)),
+    // 리베레토로 보내기(주인만, 2026-12-27). `{id}` 는 보내기에서 노트 번호, 다시 보내기와 취소에서 보낸 줄 번호다
+    built(act("libretto_send", Post, "/modules/libretto/send/{id}", Who::Human, L::None, words::LIB_SEND)),
+    built(act("libretto_again", Post, "/modules/libretto/sends/{id}/again", Who::Human, L::None, words::LIB_AGAIN)),
+    built(act("libretto_cancel", Post, "/modules/libretto/sends/{id}/cancel", Who::Human, L::None, words::LIB_CANCEL)),
 ];
 
 pub fn find(name: &str) -> &'static Action {
@@ -251,7 +255,10 @@ mod tests {
                 "reject",
                 "later",
                 "bot_trust",
-                "module"
+                "module",
+                "libretto_send",
+                "libretto_again",
+                "libretto_cancel"
             ]
         );
         assert_eq!(find("propose").who, Who::Bot);
@@ -275,6 +282,9 @@ mod tests {
         assert_eq!(find("write").path_with(&[]).as_deref(), Some("/items"));
         assert_eq!(find("star_split").path_with(&["701"]).as_deref(), Some("/about/701/split"));
         assert_eq!(find("star_skip").path_with(&["701"]).as_deref(), Some("/about/701/split/skip"));
+        assert_eq!(find("libretto_send").path_with(&["301"]).as_deref(), Some("/modules/libretto/send/301"));
+        assert_eq!(find("libretto_again").path_with(&["7"]).as_deref(), Some("/modules/libretto/sends/7/again"));
+        assert_eq!(find("libretto_cancel").path_with(&["7"]).as_deref(), Some("/modules/libretto/sends/7/cancel"));
     }
 
     #[test]
@@ -285,6 +295,9 @@ mod tests {
         let mut h = axum::http::HeaderMap::new();
         assert_eq!(gate(find("accept"), &bot, Door::Local, &h), Err((403, "human_only")));
         assert_eq!(gate(find("module"), &bot, Door::Served, &h), Err((403, "human_only")));
+        for name in ["libretto_send", "libretto_again", "libretto_cancel"] {
+            assert_eq!(gate(find(name), &bot, Door::Served, &h), Err((403, "human_only")), "봇은 밖으로 보내지 못한다: {name}");
+        }
         for name in ["star_fix", "star_move", "star_rename", "star_add"] {
             assert_eq!(gate(find(name), &bot, Door::Local, &h), Err((403, "human_only")), "{name}");
         }

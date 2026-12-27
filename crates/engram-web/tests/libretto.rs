@@ -1,0 +1,347 @@
+//! 리베레토로 보내기 시험: 노트 화면의 칸, 보내기 전 확인(나갈 글 그대로, 바꾼 것, 막는 까닭), 보내기(주인 기기만, 본 판과 지문),
+//! 손볼 글(다시 보낼 차례, 꺼져서 멈춤, 멈춤)과 다시 보내기, 보내기 취소, 보낸 글, 봇과 설정 밖. 가짜 API 와 가짜 리베레토 답이다.
+//! 실제 리베레토 주소로는 보내지 않는다. 예시 자료는 지어낸 것이다.
+
+mod common;
+
+use common::*;
+use engram_testkit::http::{Resp, request};
+use serde_json::{Value, json};
+
+fn post(port: u16, path: &str, body: &str, headers: &[(&str, &str)]) -> Resp {
+    request(port, "POST", path, Some(body.as_bytes()), headers)
+}
+
+fn location(r: &Resp) -> &str {
+    assert_eq!(r.status, 303, "{}", r.text());
+    r.header("Location").unwrap()
+}
+
+fn page(port: u16, path: &str) -> Value {
+    let r = request(port, "GET", path, None, &served_headers());
+    assert_eq!(r.status, 200, "{path}: {}", r.text());
+    r.json()
+}
+
+fn html(port: u16, path: &str) -> String {
+    request(port, "GET", path, None, &served_headers()).text()
+}
+
+fn blocks(v: &Value) -> &Vec<Value> {
+    v["blocks"].as_array().unwrap()
+}
+
+fn block<'a>(v: &'a Value, role: &str) -> &'a Value {
+    blocks(v).iter().find(|b| b["role"] == role).unwrap_or_else(|| panic!("{role} 없음: {v}"))
+}
+
+fn section<'a>(v: &'a Value, name: &str) -> &'a Value {
+    blocks(v).iter().find(|b| b["section"] == name).unwrap_or_else(|| panic!("{name} 없음: {v}"))
+}
+
+fn rows(sec: &Value) -> Vec<Value> {
+    sec["groups"].as_array().unwrap().iter().flat_map(|g| g["rows"].as_array().unwrap().clone()).collect()
+}
+
+fn fields(b: &Value) -> Vec<(String, String)> {
+    b["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["name"].as_str().unwrap().to_owned(), f["value"].as_str().unwrap().to_owned()))
+        .collect()
+}
+
+fn field(b: &Value, name: &str) -> Option<String> {
+    fields(b).into_iter().find(|(k, _)| k == name).map(|(_, v)| v)
+}
+
+fn codes(list: &Value) -> Vec<String> {
+    list.as_array().unwrap().iter().map(|n| n["code"].as_str().unwrap().to_owned()).collect()
+}
+
+fn names(list: &Value) -> Vec<String> {
+    list.as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap().to_owned()).collect()
+}
+
+/// 가짜 API 의 시험 길(주인 토큰).
+fn hook(api: u16, path: &str, body: &str) {
+    let owner = format!("Bearer {OWNER_TOKEN}");
+    let r = request(api, "POST", path, Some(body.as_bytes()), &[("Authorization", owner.as_str()), ("Content-Type", "application/json")]);
+    assert_eq!(r.status, 200, "{}", r.text());
+}
+
+/// API 의 리베레토 쓰기 부름(경로, Authorization, 본문).
+fn lib_calls(calls: &Calls) -> Vec<(String, Option<String>, Value)> {
+    calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(m, p, _, _)| m == "POST" && p.starts_with("/libretto/") && !p.contains("/_"))
+        .map(|(_, p, a, b)| (p.clone(), a.clone(), b.clone()))
+        .collect()
+}
+
+fn turn_on(port: u16) {
+    let r = post(port, "/modules/libretto", "on=1", &served_form());
+    assert_eq!(location(&r), "/modules?did=door_open&module=libretto");
+}
+
+fn send_form() -> String {
+    format!("v=1&print={LIB_PRINT}")
+}
+
+const NOTE: &str = "/items/301";
+const CHECK: &str = "/modules/libretto/send/301";
+const LIB_TAB: &str = "href=\"/modules/libretto\" data-role=\"tab\" data-module=\"libretto\"";
+
+#[test]
+fn the_owner_checks_the_outgoing_text_then_sends_one_note() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    // 꺼져 있으면 노트 화면에 칸이 없다
+    assert!(page(s.served, &format!("{NOTE}.json"))["blocks"][0]["libretto"].is_null());
+    assert!(!html(s.served, NOTE).contains("data-role=\"libretto-go\""));
+
+    turn_on(s.served);
+    let h = html(s.served, "/now");
+    assert!(h.contains(&format!("<a class=\"tab\" {LIB_TAB}>")), "켜면 메뉴 칸이 생긴다: {h}");
+    // 노트 화면: 보낸 적 없으니 보내기 전 확인으로 가는 길만
+    let it = page(s.served, &format!("{NOTE}.json"))["blocks"][0].clone();
+    assert_eq!(
+        it["libretto"],
+        json!({"state": "new", "text": null, "warn": false, "open": null,
+                                       "go": {"text": "리베레토로 보내기", "href": CHECK}})
+    );
+    let h = html(s.served, NOTE);
+    assert!(h.contains(&format!("<a class=\"b\" href=\"{CHECK}\" data-role=\"libretto-go\" data-state=\"new\">")), "{h}");
+    // 노트가 아닌 것(할 일)에는 칸이 없다
+    assert!(page(s.served, "/items/201.json")["blocks"][0]["libretto"].is_null());
+
+    // 보내기 전 확인: 나갈 글 그대로, 바꾼 것, 막는 까닭 없음, 보내기(본 판과 지문)
+    let v = page(s.served, &format!("{CHECK}.json"));
+    assert_eq!(v["title"], "보낼 글 확인 | 리베레토");
+    let b = block(&v, "send");
+    assert_eq!((b["code"].as_str(), b["title"].as_str()), (Some("check"), Some("아침 생각")));
+    assert!(b["body"].as_str().unwrap().contains("[주인 확인] 그림: 찻잔"), "{b}");
+    assert_eq!(b["note"]["href"], NOTE);
+    assert_eq!(codes(&b["notices"]), ["libretto_after"]);
+    assert_eq!(field(b, "보내는 곳").as_deref(), Some(LIB_SITE));
+    assert_eq!(field(b, "빠진 그림").as_deref(), Some("1개 | 찻잔"));
+    assert_eq!(field(b, "푼 링크").as_deref(), Some("1개 | 둘"));
+    assert_eq!(field(b, "안쪽 주소").as_deref(), Some("1개"));
+    assert!(field(b, "확인 표시").unwrap().starts_with("1곳."), "{b}");
+    assert!(field(b, "내린 소제목").unwrap().starts_with("1개. 리베레토는 소제목을 ## 부터"), "{b}");
+    assert_eq!(names(&b["actions"]), ["libretto_send"]);
+    assert_eq!(b["actions"][0]["fields"], json!({"v": "1", "print": LIB_PRINT}));
+    assert_eq!(b["actions"][0]["who"], json!(["human"]));
+    let h = html(s.served, CHECK);
+    assert!(h.contains("<pre class=\"diff\" data-role=\"send-body\">오늘은 **예시** 글입니다."), "그리지 않고 글자 그대로: {h}");
+    assert!(h.contains(&format!("<form class=\"act\" method=\"post\" action=\"{CHECK}\">")), "{h}");
+    assert!(h.contains(&format!("<a class=\"tab\" {LIB_TAB} aria-current=\"page\">")), "{h}");
+    let md = request(s.served, "GET", &format!("{CHECK}.md"), None, &served_headers()).text();
+    assert!(md.contains("## 보낼 글 확인 | 아침 생각"), "{md}");
+    assert!(md.contains("```text\n오늘은 **예시** 글입니다."), "{md}");
+    assert!(md.contains(&format!("`POST {CHECK}` v=1 print={LIB_PRINT}")), "{md}");
+
+    // 확인한 뒤 나갈 글이 바뀌었으면 보내지 않고 확인 화면으로 돌아간다. 칸이 빠지면 API 까지 가지 않는다
+    let r = post(s.served, CHECK, "v=1&print=cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34", &served_form());
+    assert_eq!(location(&r), format!("{CHECK}?say=send_changed"));
+    assert!(html(s.served, &format!("{CHECK}?say=send_changed")).contains("확인한 뒤 나갈 글이 바뀌었습니다."));
+    let mut j = served_form();
+    j.retain(|(k, _)| *k != "Accept");
+    j.push(("Accept", "application/json"));
+    let r = post(s.served, CHECK, "v=1", &j);
+    assert_eq!((r.status, r.json()["error"].as_str()), (400, Some("bad_form")));
+    assert_eq!(lib_calls(&calls).iter().filter(|(p, _, _)| p == "/libretto/send").count(), 1, "칸이 빠진 것은 API 까지 가지 않는다");
+
+    // 보내기: 주인 토큰, 주인 이름표, 본 판과 지문. 받으면 노트 화면으로 돌아와 알린다
+    let r = post(s.served, CHECK, &send_form(), &served_form());
+    assert_eq!(location(&r), format!("{NOTE}?did=lib_sent"));
+    let sent = lib_calls(&calls).pop().unwrap();
+    assert_eq!(
+        sent,
+        (
+            "/libretto/send".to_owned(),
+            Some(format!("Bearer {OWNER_TOKEN}")),
+            json!({"item": 301, "version": 1, "print": LIB_PRINT, "actor": "user"})
+        )
+    );
+    let h = html(s.served, &format!("{NOTE}?did=lib_sent"));
+    assert!(h.contains("리베레토로 보냈습니다. 초안으로 들어갔고 글의 원본은 이제 리베레토입니다."), "{h}");
+    // 보낸 노트: 보낸 때, 원본은 리베레토, 리베레토에서 열기(새 창). 다시 보내는 길은 없다
+    let it = page(s.served, &format!("{NOTE}.json"))["blocks"][0]["libretto"].clone();
+    assert_eq!(it["state"], "sent");
+    assert_eq!(it["text"], "리베레토로 보냄 | 13:18 | 글의 원본은 리베레토");
+    assert_eq!(it["open"], format!("{LIB_SITE}/admin/drafts/engram-301"));
+    assert!(it["go"].is_null());
+    let h = html(s.served, NOTE);
+    assert!(
+        h.contains(&format!(
+            "<a class=\"b\" href=\"{LIB_SITE}/admin/drafts/engram-301\" target=\"_blank\" rel=\"noopener noreferrer\" data-role=\"libretto-open\">"
+        )),
+        "{h}"
+    );
+    // 다시 확인하면 이미 보냈다고 막고 보내기 단추가 없다
+    let b = block(&page(s.served, &format!("{CHECK}.json")), "send").clone();
+    assert_eq!(codes(&b["notices"]), ["libretto_after", "already_sent"]);
+    assert!(b["actions"].as_array().unwrap().is_empty());
+    assert_eq!(b["open"], format!("{LIB_SITE}/admin/drafts/engram-301"));
+    // 리베레토 화면: 글 목록 자리 알림, 손볼 글 없음, 보낸 글 하나(리베레토 주소로 새 창)
+    let v = page(s.served, "/modules/libretto.json");
+    assert!(blocks(&v).iter().any(|b| b["code"] == "libretto_list_later"), "{v}");
+    assert!(blocks(&v).iter().all(|b| b["code"] != "module_slot"));
+    assert!(rows(section(&v, "libretto-fix")).is_empty());
+    let done = rows(section(&v, "libretto-sent"));
+    assert_eq!(done.len(), 1);
+    assert_eq!((done[0]["title"].as_str(), done[0]["away"].as_bool()), (Some("아침 생각"), Some(true)));
+    assert_eq!(done[0]["meta"], json!(["13:18", "초안으로 받음"]));
+    let h = html(s.served, "/modules/libretto");
+    assert!(h.contains("target=\"_blank\" rel=\"noopener noreferrer\">아침 생각</a>"), "{h}");
+    // 토큰 값은 어디에도 없다
+    for p in [NOTE, CHECK, "/modules/libretto", "/modules"] {
+        assert!(!html(s.served, p).contains(OWNER_TOKEN), "{p}");
+    }
+}
+
+#[test]
+fn stuck_sends_wait_for_the_owner_and_can_be_cancelled() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    turn_on(s.served);
+    // 리베레토에 닿지 않음: 다시 보낼 차례에 두고 그 줄 화면으로
+    hook(api.port, "/libretto/_next", r#"{"state": "retry", "error": "unreachable"}"#);
+    let r = post(s.served, CHECK, &send_form(), &served_form());
+    assert_eq!(location(&r), "/modules/libretto/sends/1?did=lib_retry");
+    let v = page(s.served, "/modules/libretto/sends/1.json");
+    let b = block(&v, "send");
+    assert_eq!((b["code"].as_str(), b["state"].as_str(), b["id"].as_str()), (Some("sent"), Some("retry"), Some("1")));
+    assert_eq!(names(&b["actions"]), ["libretto_again", "libretto_cancel"]);
+    assert_eq!(b["actions"][1]["fields"], json!({"back": "/modules/libretto/sends/1"}));
+    assert_eq!(codes(&b["notices"]), ["lib_state_retry", "lib_cancel_note"]);
+    assert_eq!(field(b, "상태").as_deref(), Some("다시 보낼 차례"));
+    assert_eq!(field(b, "까닭").as_deref(), Some("리베레토에 닿지 않았습니다. | HTTP 503"));
+    assert_eq!(field(b, "다음 시도").as_deref(), Some("13:19"));
+    assert!(b["body"].as_str().unwrap().starts_with("오늘은"), "그 줄이 보낼 글 그대로");
+    // 노트 화면은 그 상태와 보낼 글 확인, 메뉴 칸은 경고 그림
+    let it = page(s.served, &format!("{NOTE}.json"))["blocks"][0]["libretto"].clone();
+    assert_eq!((it["state"].as_str(), it["warn"].as_bool()), (Some("open"), Some(true)));
+    assert_eq!(it["go"], json!({"text": "보낼 글 확인", "href": "/modules/libretto/sends/1"}));
+    let h = html(s.served, "/now");
+    assert!(h.contains(&format!("<a class=\"tab wn\" {LIB_TAB}>")), "{h}");
+    // 리베레토 화면의 손볼 글: 제목은 보낼 글 확인으로, 보내기 취소는 이 화면으로 돌아온다
+    let v = page(s.served, "/modules/libretto.json");
+    let fix = rows(section(&v, "libretto-fix"));
+    assert_eq!(fix.len(), 1);
+    assert_eq!((fix[0]["href"].as_str(), fix[0]["flagged"].as_bool()), (Some("/modules/libretto/sends/1"), Some(true)));
+    assert_eq!(fix[0]["meta"].as_array().unwrap()[..2], [json!("다시 보낼 차례"), json!("닿지 않음")]);
+    assert_eq!(fix[0]["actions"][0]["name"], "libretto_cancel");
+    assert_eq!(fix[0]["actions"][0]["fields"], json!({"back": "/modules/libretto"}));
+
+    // 끄고 다시 켜면 꺼져서 멈추고, 저절로 나가지 않는다
+    let r = post(s.served, "/modules/libretto", "on=0", &served_form());
+    assert_eq!(location(&r), "/modules?did=door_shut&module=libretto");
+    let v = page(s.served, "/modules/libretto.json");
+    assert!(blocks(&v).iter().all(|b| b["section"] != "libretto-fix"), "꺼지면 목록을 보이지 않는다");
+    turn_on(s.served);
+    let b = block(&page(s.served, "/modules/libretto/sends/1.json"), "send").clone();
+    assert_eq!(b["state"], "off");
+    assert_eq!(codes(&b["notices"]), ["lib_state_off", "lib_cancel_note"]);
+
+    // 손볼 글에서 취소: 리베레토 화면으로 돌아와 알린다(이미 도착했을 수 있다고)
+    let n = lib_calls(&calls).len();
+    let r = post(s.served, "/modules/libretto/sends/1/cancel", "back=%2Fmodules%2Flibretto", &served_form());
+    assert_eq!(location(&r), "/modules/libretto?did=lib_cancelled");
+    assert_eq!(
+        lib_calls(&calls)[n],
+        ("/libretto/cancel".to_owned(), Some(format!("Bearer {OWNER_TOKEN}")), json!({"id": 1, "actor": "user"}))
+    );
+    assert!(html(s.served, "/modules/libretto?did=lib_cancelled").contains("앞서 보낸 것이 이미 도착했을 수 있습니다."));
+    let b = block(&page(s.served, "/modules/libretto/sends/1.json"), "send").clone();
+    assert_eq!((b["state"].as_str(), b["actions"].as_array().unwrap().len()), (Some("cancelled"), 0));
+    assert_eq!(page(s.served, "/modules/libretto/sends/1.json")["title"], "보낸 글 하나 | 리베레토");
+    // 끝난 줄은 다시 취소하지 못한다. 아는 화면 밖의 back 은 받지 않는다
+    let r = post(s.served, "/modules/libretto/sends/1/cancel", "back=https%3A%2F%2Fevil.example%2F", &served_form());
+    assert_eq!(location(&r), "/modules/libretto/sends/1?say=send_closed");
+
+    // 다시 보내면(새 줄) 리베레토가 토큰을 받지 않아 멈춤. 까닭을 글로
+    hook(api.port, "/libretto/_next", r#"{"state": "stopped", "error": "bad_token"}"#);
+    let r = post(s.served, CHECK, &send_form(), &served_form());
+    assert_eq!(location(&r), "/modules/libretto/sends/2?did=lib_stopped");
+    let b = block(&page(s.served, "/modules/libretto/sends/2.json"), "send").clone();
+    assert!(field(&b, "까닭").unwrap().starts_with("리베레토가 토큰을 받지 않았습니다."), "{b}");
+    assert_eq!(codes(&b["notices"])[0], "lib_state_stopped");
+    // 토큰을 고친 뒤 다시 보내기: 같은 줄, 받음
+    hook(api.port, "/libretto/_next", r#"{"state": "done"}"#);
+    let r = post(s.served, "/modules/libretto/sends/2/again", "", &served_form());
+    assert_eq!(location(&r), "/modules/libretto/sends/2?did=lib_sent");
+    let b = block(&page(s.served, "/modules/libretto/sends/2.json"), "send").clone();
+    assert_eq!((b["state"].as_str(), b["open"].as_str()), (Some("done"), Some(&*format!("{LIB_SITE}/admin/drafts/engram-301"))));
+    assert_eq!(codes(&b["notices"]), ["lib_state_done"]);
+    assert_eq!(field(&b, "받은 답").as_deref(), Some("초안으로 받음"));
+    let r = post(s.served, "/modules/libretto/sends/2/again", "", &served_form());
+    assert_eq!(location(&r), "/modules/libretto/sends/2?say=send_closed");
+    let h = html(s.served, "/now");
+    assert!(h.contains(&format!("<a class=\"tab\" {LIB_TAB}>")), "손볼 글이 없으면 경고 그림도 없다: {h}");
+}
+
+#[test]
+fn bots_cannot_send_and_waiting_says_what_is_missing() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    turn_on(s.served);
+    // 봇: 보내기 셋 모두 사람만(403), 확인 화면과 보낸 줄은 주인만인 읽기라 API 가 막는다, 노트 화면에 칸이 없다
+    let bot = format!("Bearer {BOT_TOKEN}");
+    let a = [("Authorization", bot.as_str()), ("Accept", "application/json")];
+    for p in [CHECK.to_owned(), "/modules/libretto/sends/1/again".to_owned(), "/modules/libretto/sends/1/cancel".to_owned()] {
+        let r = post(s.local, &p, &send_form(), &a);
+        assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("human_only")), "{p}");
+    }
+    let r = request(s.local, "GET", &format!("{CHECK}.json"), None, &[("Authorization", bot.as_str())]);
+    assert_eq!(r.status, 403, "{}", r.text());
+    let r = request(s.local, "GET", "/items/301.json", None, &[("Authorization", bot.as_str())]);
+    assert!(r.json()["blocks"][0]["libretto"].is_null());
+    // 이 맥 안 문(토큰 없이)은 나갈 글은 보이지만 보내는 단추가 없다
+    let h = request(s.local, "GET", CHECK, None, &[]).text();
+    assert!(h.contains("data-role=\"send-body\""), "{h}");
+    assert!(!h.contains(&format!("action=\"{CHECK}\"")), "{h}");
+    let origin = format!("http://127.0.0.1:{}", s.local);
+    let r = post(s.local, CHECK, &send_form(), &[("Origin", origin.as_str()), ("Accept", "application/json")]);
+    assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("local_read_only")));
+    // 사람 기기 목록 밖 기기도 보기만
+    let other = site_as(&api.url(), "", "botbox");
+    assert_eq!(post(other.served, CHECK, &send_form(), &served_form()).status, 403);
+    assert!(lib_calls(&calls).iter().all(|(p, _, _)| p != "/libretto/send"), "API 까지 가지 않는다");
+
+    // 받는 주소와 토큰 파일이 없으면: 켜져도 연결 전, 무엇이 빠졌는지, 확인 화면은 막는다
+    hook(api.port, "/libretto/_ready", r#"{"ready": false}"#);
+    let v = page(s.served, "/modules.json");
+    let c = blocks(&v).iter().find(|b| b["name"] == "libretto").unwrap();
+    assert_eq!((c["state"].as_str(), c["in_menu"].as_bool()), (Some("waiting"), Some(true)));
+    assert_eq!(field(c, "보내는 곳").as_deref(), Some("설정에 없음"));
+    assert_eq!(field(c, "토큰").as_deref(), Some("없음"));
+    let v = page(s.served, "/modules/libretto.json");
+    let note = blocks(&v).iter().find(|b| b["code"] == "link_waiting").unwrap();
+    assert!(note["text"].as_str().unwrap().contains("받는 주소와 토큰 파일이 없습니다"), "{note}");
+    assert!(note["text"].as_str().unwrap().contains("[libretto] 에 url 과 token_file"), "{note}");
+    assert!(html(s.served, "/now").contains(&format!("<a class=\"tab wn\" {LIB_TAB}>")));
+    let b = block(&page(s.served, &format!("{CHECK}.json")), "send").clone();
+    assert_eq!(codes(&b["notices"]), ["libretto_after", "link_not_ready"]);
+    assert!(b["actions"].as_array().unwrap().is_empty());
+    // 노트가 아닌 것은 확인 화면에서도 막는다
+    let b = block(&page(s.served, "/modules/libretto/send/201.json"), "send").clone();
+    assert!(codes(&b["notices"]).contains(&"link_not_note".to_owned()), "{b}");
+}
+
+#[test]
+fn left_out_of_the_config_there_is_nothing_to_send() {
+    let (api, seen, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "[modules]\nenabled = [\"work\"]\n");
+    assert!(page(s.served, &format!("{NOTE}.json"))["blocks"][0]["libretto"].is_null());
+    assert_eq!(request(s.served, "GET", CHECK, None, &served_headers()).status, 404);
+    assert_eq!(request(s.served, "GET", "/modules/libretto/sends/1", None, &served_headers()).status, 404);
+    let r = post(s.served, CHECK, &send_form(), &served_form());
+    assert_eq!(location(&r), format!("{CHECK}?say=not_found"));
+    assert!(lib_calls(&calls).is_empty());
+    assert!(seen.lock().unwrap().iter().all(|(p, _)| !p.starts_with("/libretto")), "설정에 없으면 리베레토를 묻지 않는다");
+}

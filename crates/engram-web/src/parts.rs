@@ -9,7 +9,7 @@ use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
     Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, FixForm, Go, ItemView, Kind, Lane, Level, Link, LinkView,
-    MapView, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox, Section, SetView,
+    MapView, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox, Section, SendView, SetView,
     SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite, star_icon};
@@ -137,7 +137,9 @@ pub fn row(r: &Row, you: &You) -> Html {
                 @else if r.flagged { (icon(Icon::Warn, Size::Row)) } @else { (icon(row_icon(r), Size::Row)) }
             }
             span.tx {
-                @if let Some(h) = &r.href { a.t href=(h) { (r.title) } } @else { span.t { (r.title) } }
+                @if let Some(h) = &r.href {
+                    a.t href=(h) target=[r.away.then_some("_blank")] rel=[r.away.then_some("noopener noreferrer")] { (r.title) }
+                } @else { span.t { (r.title) } }
                 (meta_line(r))
                 @if let Some(b) = &r.body { span.w { (b) } }
             }
@@ -471,6 +473,13 @@ fn item_body(it: &ItemView) -> Html {
                     p.empty { (words::ITEM_EMPTY_BODY) }
                 }
                 @if it.long { p.hint.warn { (icon(Icon::Warn, Size::Small)) span { (words::reason("body_long")) } } }
+                @if let Some(sd) = &it.send {
+                    @if let Some(l) = &sd.line {
+                        p.hint.warn[sd.warn] data-role=(role::LIBRETTO_SIDE) data-state=(sd.code) {
+                            (icon(if sd.warn { Icon::Warn } else { Icon::Book }, Size::Small)) span { (l) }
+                        }
+                    }
+                }
                 div.acts {
                     @if let Some(e) = &it.edit {
                         a.b.p href={ (crate::views::item::PREFIX) (it.id) "?edit=1" } data-role=(role::ACTION) data-action=(e.act.action.name) {
@@ -479,6 +488,12 @@ fn item_body(it: &ItemView) -> Html {
                     }
                     @if let Some(f) = &it.stars_fix {
                         a.b href=(f) data-role=(role::FIX_OPEN) { (icon(Icon::Stars, Size::Row)) span { (words::FIX_ITEM_OPEN) } }
+                    }
+                    @if let Some(sd) = &it.send {
+                        @if let Some((label, href)) = &sd.go {
+                            a.b href=(href) data-role=(role::LIBRETTO_GO) data-state=(sd.code) { (icon(Icon::Book, Size::Row)) span { (label) } }
+                        }
+                        @if let Some(u) = &sd.open { (away_link(u)) }
                     }
                     @if let Some(o) = &it.old_href { a.b href=(o) { (icon(Icon::Open, Size::Row)) span { (words::ITEM_OPEN_OLD) } } }
                 }
@@ -761,6 +776,52 @@ pub fn module_card(m: &LinkView) -> Html {
     }
 }
 
+/// 「리베레토에서 열기」. 엔그램 밖 주소라 새 창으로 열고 이 화면의 주소를 넘기지 않는다.
+fn away_link(url: &str) -> Html {
+    html! {
+        a.b href=(url) target="_blank" rel="noopener noreferrer" data-role=(role::LIBRETTO_OPEN) {
+            (icon(Icon::Open, Size::Row)) span { (words::LIB_OPEN) }
+        }
+    }
+}
+
+/// 리베레토로 보낼 글(공용 부품). 보내기 전 확인과 보낸 줄 하나가 같다: 나갈 제목, 노트, 알림(막는 까닭, 상태), 칸 줄,
+/// 나갈 본문 그대로(글자 그대로, 그리지 않는다), 동작, 리베레토에서 열기, 돌아가기.
+pub fn send_view(v: &SendView, you: &You) -> Html {
+    let acts: Vec<&Act> = v.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
+    html! {
+        article.prop.send data-role=(role::SEND) data-code=(v.code) data-id=[v.id.as_deref()] data-state=[v.state.as_deref()] {
+            header.ihd {
+                span.ki { (icon(Icon::Book, Size::Row)) }
+                div {
+                    h1 { (v.title) }
+                    @if let Some((_, t)) = &v.note {
+                        p.m { span { (words::F_NOTE) } span.sep aria-hidden="true" { " | " } span { (t) } }
+                    }
+                }
+            }
+            @for n in &v.notes { (notice(n)) }
+            @if !v.fields.is_empty() {
+                dl.flds { @for (k, val) in &v.fields { div { dt { (k) } dd { (val) } } } }
+            }
+            section.chg aria-labelledby="h-send-body" {
+                h2 id="h-send-body" { (words::LIB_BODY) }
+                pre.diff data-role=(role::SEND_BODY) { (v.body) }
+            }
+            div.acts {
+                @for a in &acts { (act_button(a)) }
+                @if let Some(u) = &v.open { (away_link(u)) }
+                // 노트로 가는 길은 단추 하나(누르는 칸 44). 확인 화면은 돌아가기가 곧 노트다
+                @if let Some((id, _)) = &v.note {
+                    @let note = format!("{}{id}", crate::views::item::PREFIX);
+                    @if note != v.back.1 { a.b href=(note) { (icon(Icon::Note, Size::Row)) span { (words::LIB_NOTE_OPEN) } } }
+                }
+                a.b href=(v.back.1) { (icon(Icon::Chev, Size::Row)) span { (v.back.0) } }
+            }
+        }
+    }
+}
+
 pub fn block(b: &Block, you: &You) -> Html {
     match b {
         Block::Item(it) => item(it, you),
@@ -780,6 +841,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Split(f) => split_form(f),
         Block::Fix(f) => star_fix_form(f),
         Block::Rename(f) => rename_form(f),
+        Block::Send(v) => send_view(v, you),
     }
 }
 

@@ -6,6 +6,8 @@
 mod agent;
 #[cfg(feature = "ledger")]
 mod ledger;
+#[cfg(feature = "libretto")]
+mod libretto;
 #[cfg(feature = "manuscript")]
 mod manuscript;
 #[cfg(feature = "rondo")]
@@ -41,6 +43,8 @@ pub const MODULES: &[(&str, Posts, Reads)] = &[
     ("ledger", ledger::posts, ledger::reads),
     #[cfg(feature = "rondo")]
     ("rondo", rondo::posts, rondo::reads),
+    #[cfg(feature = "libretto")]
+    ("libretto", libretto::posts, libretto::reads),
 ];
 
 /// 이 실행 파일에 빌드된 모듈 이름.
@@ -179,7 +183,7 @@ pub fn reads<'a>(a: &'a Arc<App>, path: &str, q: &'a Q) -> Option<Job<'a>> {
 mod tests {
     use super::*;
 
-    #[cfg(all(feature = "manuscript", feature = "work", feature = "agent", feature = "ledger", feature = "rondo"))]
+    #[cfg(all(feature = "manuscript", feature = "work", feature = "agent", feature = "ledger", feature = "rondo", feature = "libretto"))]
     #[test]
     fn module_table_matches_core() {
         let mut ours: Vec<&str> = MODULES.iter().map(|m| m.0).collect();
@@ -189,11 +193,11 @@ mod tests {
         assert_eq!(ours, core, "routes::MODULES 와 module::ALL 이 같아야 한다");
     }
 
-    #[cfg(all(feature = "manuscript", feature = "work", feature = "agent", feature = "ledger", feature = "rondo"))]
+    #[cfg(all(feature = "manuscript", feature = "work", feature = "agent", feature = "ledger", feature = "rondo", feature = "libretto"))]
     #[test]
     fn module_posts_stay_out_of_core() {
         // 모듈 경로가 코어 표에도 있으면 어느 쪽이 받는지 헷갈린다
-        for p in ["/ms/proposal", "/ms/findings", "/work/post", "/agent/assign", "/ledger/post", "/rondo/switch"] {
+        for p in ["/ms/proposal", "/ms/findings", "/work/post", "/agent/assign", "/ledger/post", "/rondo/switch", "/libretto/send"] {
             assert!(module_of(p).is_some(), "{p}");
         }
         assert!(module_of("/capture").is_none());

@@ -363,6 +363,7 @@ pub fn view(web: &Web, you: &You, item: &Value, ask: &Ask, draft: Option<&Draft>
         edit,
         margin: Vec::new(),
         stars: stars_of(item),
+        send: None,
     }
 }
 
@@ -431,7 +432,7 @@ fn toast(ask: &Ask, id: &str, title: &str) -> Option<Toast> {
     if let Some(code) = ask.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)) {
         return Some(Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }
-    let code = ["saved", "unchanged", "accepted", "rejected", "star_moved", "star_removed", "set_reverted", "set_partly"]
+    let code = ["saved", "unchanged", "accepted", "rejected", "star_moved", "star_removed", "set_reverted", "set_partly", "lib_sent"]
         .into_iter()
         .find(|c| Some(*c) == ask.did)?;
     if code == "star_moved" || code == "star_removed" {
@@ -501,6 +502,10 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
     {
         let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
         it.margin = crate::views::proposal::rows(web, list, today, Some(&format!("{PREFIX}{id}"))).0;
+    }
+    // 리베레토 칸도 곁가지라 못 읽으면 빠진다(고칠 때는 접는다)
+    if it.edit.as_ref().is_none_or(|e| !e.open) && it.stars_form.is_none() {
+        it.send = crate::views::libretto::side(web, who, &item).await;
     }
     let wide = !it.margin.is_empty();
     let mut d = Doc::page(format!("{PREFIX}{id}"), format!("{} | {}", it.title, words::ITEM_TITLE), Tab::Now, you);

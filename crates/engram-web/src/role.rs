@@ -91,3 +91,10 @@ pub const STAR_RENAME: &str = "star-rename";
 pub const FIX_OPEN: &str = "fix-open";
 pub const RENAME_OPEN: &str = "rename-open";
 pub const STAR_TO: &str = "star-to";
+/// 리베레토로 보낼 글(보내기 전 확인, 보낸 줄 하나)과 그 나갈 본문. `data-code` 는 check, sent, `data-state` 는 보낸 줄의 상태.
+pub const SEND: &str = "send";
+pub const SEND_BODY: &str = "send-body";
+/// 노트 화면의 리베레토 칸(`data-state` 는 new, sent, open), 그 가는 길(보내기 전 확인, 보낼 글 확인), 리베레토에서 열기.
+pub const LIBRETTO_SIDE: &str = "libretto-side";
+pub const LIBRETTO_GO: &str = "libretto-go";
+pub const LIBRETTO_OPEN: &str = "libretto-open";

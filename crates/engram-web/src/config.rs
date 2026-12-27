@@ -315,9 +315,9 @@ enabled = ["work"]
         assert_eq!(c.bot("helper").role.as_deref(), Some("메모를 정리하고 태그를 붙여요"));
         assert_eq!(c.bot("odd").role, None);
         let on: Vec<(&str, bool)> = c.modules.iter().map(|m| (m.name, m.on)).collect();
-        assert_eq!(on, [("manuscript", false), ("work", true), ("agent", false), ("ledger", false), ("rondo", false)]);
+        assert_eq!(on, [("manuscript", false), ("work", true), ("agent", false), ("ledger", false), ("rondo", false), ("libretto", false)]);
         let doors: Vec<(&str, &str)> = c.modules.iter().filter_map(|m| Some((m.name, m.door?))).collect();
-        assert_eq!(doors, [("rondo", "/rondo")], "바깥 연결은 론도 하나, 상태는 그 API 머리로 읽는다");
+        assert_eq!(doors, [("rondo", "/rondo"), ("libretto", "/libretto")], "바깥 연결은 론도와 리베레토, 상태는 그 API 머리로 읽는다");
         assert!(cfg("").unwrap().modules.iter().all(|m| m.on), "칸이 없으면 모두 켜진다");
         assert_eq!(c.bot("odd").badge, Badge::Letter('O'));
         assert_eq!(c.bot("claude-code").badge, Badge::Code);

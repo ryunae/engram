@@ -29,6 +29,12 @@
 //! - 연결 열고 닫기(`POST /modules/{이름}`): 사람만. 켜진 바깥 연결(론도)만 된다. 칸 `on`(1, 0)을 주인 토큰과 주인
 //!   이름표로 API `POST <머리>/switch` 에 넘긴다. 화면 양식은 봇 화면으로 돌아간다. 모듈 자체는 설정 파일에서 켠다.
 //!
+//! - 리베레토로 보내기(`POST /modules/libretto/send/{노트}`): 사람만. 보내기 전 확인 화면이 본 노트 판(`v`)과 나갈 글의
+//!   지문(`print`)을 주인 토큰, 주인 이름표로 API `POST /libretto/send` 에 넘긴다. 그사이 노트나 나갈 글이 바뀌면 API 가
+//!   거절한다(version_conflict, send_changed). 받으면 노트 화면으로, 늦거나 끊기거나 거절되면 그 보낸 줄 화면으로 간다.
+//! - 다시 보내기·보내기 취소(`POST /modules/libretto/sends/{줄}/again|cancel`): 사람만. 멈춘 보내기(다시 보낼 차례, 꺼져서 멈춤,
+//!   멈춤)만 된다. 다시 보내기는 같은 글, 같은 메시지 id 다. 취소해도 앞서 보낸 것이 이미 도착했을 수 있다.
+//!
 //! 답: 화면 양식(HTML)은 303 으로 「지금」에 돌아가 알림을 띄운다. `.json`·`.md`(Accept)로 물으면 결과를 바로 준다.
 
 use axum::body::{Body, to_bytes};
@@ -542,6 +548,151 @@ fn door_answer(fmt: Format, name: &str, back: String, got: Result<(&'static str,
             ])),
         ),
         (fmt, Ok((did, _))) => reply(200, fmt, format!("# {}\n", words::did(did, title))),
+        (fmt, Err(e)) => answer(fmt, Err(e)),
+    }
+}
+
+/// 리베레토 쓰기의 API 거절 가운데 화면이 따로 알리는 것.
+const LIB_CODES: &[&str] = &[
+    "link_off",
+    "link_not_ready",
+    "version_conflict",
+    "send_changed",
+    "link_sensitive",
+    "link_secret",
+    "link_not_note",
+    "link_no_title",
+    "link_empty",
+    "link_too_long",
+    "send_open",
+    "already_sent",
+    "send_busy",
+    "send_closed",
+    "not_owner",
+    "not_found",
+];
+
+fn lib_fail(e: ApiFail) -> Fail {
+    match &e {
+        ApiFail::Refused(st, w) if LIB_CODES.contains(&w.as_str()) => {
+            (*st, LIB_CODES.iter().find(|c| **c == w).copied().unwrap_or("api_refused"))
+        }
+        ApiFail::Refused(403, w) if w == "actor_mismatch" => (403, "not_owner"),
+        ApiFail::Refused(404, _) => (404, "not_found"),
+        _ => api_fail(e),
+    }
+}
+
+/// 리베레토 쓰기의 주인 이름표와 토큰. 설정에 리베레토가 없으면 404 다(API 도 그 길이 없다).
+fn lib_owner(web: &Web, who: &Caller) -> Result<(Value, Option<String>), Fail> {
+    if !crate::views::libretto::built(web) {
+        return Err((404, "not_found"));
+    }
+    owner_of(web, who)
+}
+
+/// 고른 노트 하나를 리베레토로 보낸다. 답은 그 보낸 줄이다(받음, 보내는 중, 다시 보낼 차례, 멈춤).
+async fn libretto_send(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Value, Fail> {
+    if !digits(id) {
+        return Err((404, "not_found"));
+    }
+    let v = form.get("v").filter(|v| digits(v)).ok_or((400, "bad_form"))?;
+    let print = form.get("print").filter(|p| p.len() == 64 && p.bytes().all(|b| b.is_ascii_hexdigit())).ok_or((400, "bad_form"))?;
+    let (owner, b) = lib_owner(web, who)?;
+    let body = Value::dict([("item", num(id)), ("version", num(v)), ("print", Value::str(print)), ("actor", owner)]);
+    web.api.send(b, "POST", "/libretto/send", &body).await.map_err(lib_fail)
+}
+
+/// 멈춘 보내기를 같은 글로 다시 보내거나(`again`) 취소한다(`cancel`).
+async fn libretto_row(web: &Web, who: &Caller, sid: &str, what: &str) -> Result<Value, Fail> {
+    if !digits(sid) {
+        return Err((404, "not_found"));
+    }
+    let (owner, b) = lib_owner(web, who)?;
+    let body = Value::dict([("id", num(sid)), ("actor", owner)]);
+    web.api.send(b, "POST", &format!("/libretto/{what}"), &body).await.map_err(lib_fail)
+}
+
+/// 보낸 줄의 상태를 알림 코드로.
+fn lib_did(row: &Value) -> &'static str {
+    match text(row, "state") {
+        Some("done") => "lib_sent",
+        Some("retry") => "lib_retry",
+        Some("stopped" | "off") => "lib_stopped",
+        Some("cancelled") => "lib_cancelled",
+        _ => "lib_sending",
+    }
+}
+
+/// 취소한 뒤 돌아갈 곳: 리베레토 화면(손볼 글)이나 그 보낸 줄 화면(기본). 다른 주소는 받지 않는다.
+fn lib_back(form: &Form, sid: &str) -> String {
+    use crate::views::libretto::{MODULE, SENT_PREFIX};
+    let module = crate::outer::href(MODULE);
+    match form.get("back") {
+        Some(b) if b == module => module,
+        _ => format!("{SENT_PREFIX}{sid}"),
+    }
+}
+
+/// 리베레토 쓰기의 답. `first` 는 보내기면 노트 번호, 다시 보내기와 취소면 보낸 줄 번호다.
+fn lib_answer(fmt: Format, name: &str, first: &str, form: &Form, got: Result<Value, Fail>) -> Response {
+    use crate::views::libretto::{SEND_PREFIX, SENT_PREFIX};
+    let back = match name {
+        "libretto_send" => format!("{SEND_PREFIX}{first}"),
+        "libretto_cancel" => lib_back(form, first),
+        _ => format!("{SENT_PREFIX}{first}"),
+    };
+    match (fmt, got) {
+        (Format::Html, Ok(row)) => {
+            let did = lib_did(&row);
+            let sid = int(&row, "id").unwrap_or_else(|| first.to_owned());
+            see(match (name, did) {
+                ("libretto_send", "lib_sent") => format!("{}{first}?did=lib_sent", crate::views::item::PREFIX),
+                ("libretto_cancel", _) => format!("{back}?did={did}"),
+                _ => format!("{SENT_PREFIX}{sid}?did={did}"),
+            })
+        }
+        (Format::Html, Err((_, code))) => see(format!("{back}?say={code}")),
+        (fmt, Ok(row)) => {
+            let did = lib_did(&row);
+            let sid = int(&row, "id").unwrap_or_default();
+            let title = text(&row, "title").unwrap_or("");
+            let href = format!("{SENT_PREFIX}{sid}");
+            match fmt {
+                Format::Json => reply(
+                    200,
+                    fmt,
+                    json_body(&Value::dict([
+                        ("ok", Value::Bool(true)),
+                        ("did", Value::str(did)),
+                        ("text", Value::str(words::did(did, title))),
+                        (
+                            "send",
+                            Value::dict([
+                                ("id", Value::str(&sid)),
+                                ("state", text(&row, "state").map_or(Value::Null, Value::str)),
+                                ("tries", get(&row, "tries").cloned().unwrap_or(Value::Null)),
+                                ("answer", text(&row, "answer").map_or(Value::Null, Value::str)),
+                                ("url", text(&row, "url").map_or(Value::Null, Value::str)),
+                                ("error", text(&row, "error").map_or(Value::Null, Value::str)),
+                                ("item_id", get(&row, "item_id").cloned().unwrap_or(Value::Null)),
+                                ("href", Value::str(&href)),
+                            ]),
+                        ),
+                    ])),
+                ),
+                _ => reply(
+                    200,
+                    fmt,
+                    format!(
+                        "# {}\n\n- {} | {}: {href}.md\n",
+                        words::did(did, title),
+                        words::lib_state(text(&row, "state").unwrap_or("")),
+                        words::LIBRETTO
+                    ),
+                ),
+            }
+        }
         (fmt, Err(e)) => answer(fmt, Err(e)),
     }
 }
@@ -1678,6 +1829,9 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         },
         "propose" => propose(web, who, &form).await,
         "module" => return door_answer(fmt, first, door_back(&form), door_set(web, who, first, &form).await),
+        "libretto_send" => return lib_answer(fmt, action.name, first, &form, libretto_send(web, who, first, &form).await),
+        "libretto_again" => return lib_answer(fmt, action.name, first, &form, libretto_row(web, who, first, "again").await),
+        "libretto_cancel" => return lib_answer(fmt, action.name, first, &form, libretto_row(web, who, first, "cancel").await),
         "star_split" => match star_split(web, who, first, &form).await {
             Ok(out) => return split_answer(fmt, &out),
             Err((_, code)) if fmt == Format::Html => return see(split_again(&form, code)),
