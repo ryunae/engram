@@ -173,7 +173,7 @@ fn is_kind_name(name: &str) -> bool {
 }
 
 /// RFC 3339 의 때. 없는 날과 시간대 빠진 것을 거른다(DB 가 받을 때 처음 실패하지 않게).
-fn is_time(s: &str) -> bool {
+pub(crate) fn is_time(s: &str) -> bool {
     let b = s.as_bytes();
     let num = |at: usize, len: usize| -> Option<u32> {
         let part = b.get(at..at + len)?;

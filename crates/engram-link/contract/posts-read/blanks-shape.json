@@ -1,0 +1,30 @@
+{
+  "why": "blanks 는 한 줄 글자의 목록",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "doc": "engram-12",
+        "rev": 3,
+        "state": "draft",
+        "title": "글",
+        "page": null,
+        "admin": "https://example.com/admin/drafts/7/",
+        "published": null,
+        "edited": "2026-12-28T08:00:00+09:00",
+        "held": false,
+        "blanks": [
+          "주소",
+          ""
+        ],
+        "opens": null
+      }
+    ]
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "posts.0.blanks"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "why": "글 한 줄이 객체가 아님",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      "engram-12"
+    ]
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "posts.0"
+  }
+}

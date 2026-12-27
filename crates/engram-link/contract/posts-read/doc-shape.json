@@ -1,0 +1,27 @@
+{
+  "why": "doc 은 draft.put 과 같은 꼴",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "doc": "Engram_12",
+        "rev": 3,
+        "state": "draft",
+        "title": "글",
+        "page": null,
+        "admin": "https://example.com/admin/drafts/7/",
+        "published": null,
+        "edited": "2026-12-28T08:00:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      }
+    ]
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "posts.0.doc"
+  }
+}

@@ -1,0 +1,192 @@
+{
+  "why": "리베레토 저장소의 예시(crates/server/contract/posts-read/posts.json, 주소만 example.com 으로)를 그대로 읽는다",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-22",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "doc": "engram-12",
+        "rev": 3,
+        "state": "editing",
+        "title": "보이차를 다시 우릴 때",
+        "page": "https://example.com/first-puer/",
+        "admin": "https://example.com/admin/posts/first-puer/",
+        "published": "2026-12-27T14:00:00+09:00",
+        "edited": "2026-12-28T09:10:00+09:00",
+        "held": true,
+        "blanks": [
+          "쓴 방법"
+        ],
+        "opens": 0
+      },
+      {
+        "doc": "engram-13",
+        "rev": 1,
+        "state": "draft",
+        "title": "",
+        "page": null,
+        "admin": "https://example.com/admin/posts/261227150000/",
+        "published": null,
+        "edited": "2026-12-28T09:10:00+09:00",
+        "held": false,
+        "blanks": [
+          "제목",
+          "본문",
+          "책등 제목",
+          "한 줄 설명",
+          "종류",
+          "주제",
+          "쓴 방법"
+        ],
+        "opens": null
+      },
+      {
+        "doc": "engram-14",
+        "rev": 2,
+        "state": "going",
+        "title": "백차",
+        "page": null,
+        "admin": "https://example.com/admin/posts/white-tea/",
+        "published": null,
+        "edited": "2026-12-28T09:29:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      },
+      {
+        "doc": "engram-15",
+        "rev": 1,
+        "state": "dropped",
+        "title": "버린 글",
+        "page": null,
+        "admin": "https://example.com/admin/posts/261227160000/",
+        "published": null,
+        "edited": "2026-12-28T09:10:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      },
+      {
+        "doc": "engram-16",
+        "rev": 5,
+        "state": "dropped",
+        "title": "",
+        "page": null,
+        "admin": null,
+        "published": null,
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": null
+      },
+      {
+        "doc": null,
+        "rev": null,
+        "state": "published",
+        "title": "론도를 만든 까닭",
+        "page": "https://example.com/rondo/",
+        "admin": "https://example.com/admin/posts/rondo/",
+        "published": "2026-12-27T14:00:00+09:00",
+        "edited": "2026-12-28T08:00:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": 7
+      }
+    ]
+  },
+  "expect": {
+    "from": "2026-12-22",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "doc": "engram-12",
+        "rev": 3,
+        "state": "editing",
+        "title": "보이차를 다시 우릴 때",
+        "page": "https://example.com/first-puer/",
+        "admin": "https://example.com/admin/posts/first-puer/",
+        "published": "2026-12-27T14:00:00+09:00",
+        "edited": "2026-12-28T09:10:00+09:00",
+        "held": true,
+        "blanks": [
+          "쓴 방법"
+        ],
+        "opens": 0
+      },
+      {
+        "doc": "engram-13",
+        "rev": 1,
+        "state": "draft",
+        "title": "",
+        "page": null,
+        "admin": "https://example.com/admin/posts/261227150000/",
+        "published": null,
+        "edited": "2026-12-28T09:10:00+09:00",
+        "held": false,
+        "blanks": [
+          "제목",
+          "본문",
+          "책등 제목",
+          "한 줄 설명",
+          "종류",
+          "주제",
+          "쓴 방법"
+        ],
+        "opens": null
+      },
+      {
+        "doc": "engram-14",
+        "rev": 2,
+        "state": "going",
+        "title": "백차",
+        "page": null,
+        "admin": "https://example.com/admin/posts/white-tea/",
+        "published": null,
+        "edited": "2026-12-28T09:29:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      },
+      {
+        "doc": "engram-15",
+        "rev": 1,
+        "state": "dropped",
+        "title": "버린 글",
+        "page": null,
+        "admin": "https://example.com/admin/posts/261227160000/",
+        "published": null,
+        "edited": "2026-12-28T09:10:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      },
+      {
+        "doc": "engram-16",
+        "rev": 5,
+        "state": "dropped",
+        "title": "",
+        "page": null,
+        "admin": null,
+        "published": null,
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": null
+      },
+      {
+        "doc": null,
+        "rev": null,
+        "state": "published",
+        "title": "론도를 만든 까닭",
+        "page": "https://example.com/rondo/",
+        "admin": "https://example.com/admin/posts/rondo/",
+        "published": "2026-12-27T14:00:00+09:00",
+        "edited": "2026-12-28T08:00:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": 7
+      }
+    ]
+  }
+}

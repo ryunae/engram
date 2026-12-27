@@ -92,18 +92,21 @@ pub struct Answer {
 
 impl Answer {
     /// `site` 는 등록해 둔 그 연결의 주소(`https://example.com`, 끝에 `/` 없이)다. 바깥에서 온 주소를 링크로 그리므로
-    /// `site` 안의 것만 남긴다. `/` 까지 견주어 `https://example.com@evil` 이나 `https://example.com.evil` 이 지나지 못한다.
+    /// `site` 안의 것만 남긴다([`inside`]).
     pub fn read(body: &[u8], site: &str) -> Answer {
         let body: Value = serde_json::from_slice(body).unwrap_or_default();
         let state = body["state"].as_str().and_then(|name| State::ALL.into_iter().find(|s| s.name() == name));
-        let inside = |u: &&str| {
-            is_https(site)
-                && u.strip_prefix(site).is_some_and(|rest| rest.starts_with('/'))
-                && u.len() <= 500
-                && u.bytes().all(|b| b.is_ascii_graphic())
-        };
-        Answer { state, url: body["url"].as_str().filter(inside).map(str::to_owned) }
+        Answer { state, url: body["url"].as_str().filter(|u| inside(site, u)).map(str::to_owned) }
     }
+}
+
+/// 바깥에서 온 주소가 등록해 둔 연결의 주소(`site`, 끝에 `/` 없이) 안의 https 주소인가. 링크로 그려도 되는 것만 참이다.
+/// `/` 까지 견주어 `https://example.com@evil` 이나 `https://example.com.evil` 이 지나지 못한다.
+pub(crate) fn inside(site: &str, url: &str) -> bool {
+    is_https(site)
+        && url.strip_prefix(site).is_some_and(|rest| rest.starts_with('/'))
+        && url.len() <= 500
+        && url.bytes().all(|b| b.is_ascii_graphic())
 }
 
 /// 실패한 뒤 다음 보내기까지. 모두 열 번, 75시간 남짓이고 그래도 안 되면 멈춘다.

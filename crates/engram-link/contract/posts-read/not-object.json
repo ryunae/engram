@@ -1,0 +1,9 @@
+{
+  "why": "답이 객체가 아님",
+  "site": "https://example.com",
+  "answer": [],
+  "expect": {
+    "error": "bad_data",
+    "field": ""
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "why": "from 이 to 보다 늦음",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-29",
+    "to": "2026-12-28",
+    "posts": []
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "from"
+  }
+}

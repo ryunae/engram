@@ -11,9 +11,11 @@
 //! | `context.read.v1` | 론도가 엔그램에서 읽음 | [`ContextRead`] |
 //! | `work.result.v1` | 론도가 엔그램으로 보냄 | [`WorkResult`] |
 //! | `draft.put.v1` | 엔그램이 리베레토로 보냄 | [`DraftPut`] |
+//! | `posts.read.v1` | 엔그램이 리베레토에서 읽음 | [`PostsRead`] |
 //!
-//! 읽기는 봉투를 쓰지 않는다. 지금 운영 중인 `GET /brief`(물음 `repo=주인/이름`, 없어도 됨)의 답이 그대로 v1 이다. 그래서 론도는
-//! 고치지 않아도 된다. 읽기의 이름은 연결마다 무엇을 허락했는지 적는 데 쓴다.
+//! 읽기는 봉투를 쓰지 않는다. `context.read.v1` 은 지금 운영 중인 `GET /brief`(물음 `repo=주인/이름`, 없어도 됨)의 답이 그대로
+//! v1 이다. 그래서 론도는 고치지 않아도 된다. `posts.read.v1` 은 보내기와 같은 연결 주소의 `GET` 이고 묻는 법과 답의 칸은
+//! `src/posts.rs` 머리말에 있다([`PostsRead`]). 읽기의 이름은 연결마다 무엇을 허락했는지 적는 데 쓴다.
 //!
 //! # 판
 //! 꼭 있지 않아도 되는 칸을 더하거나 검사를 느슨하게 하는 것은 같은 판이다. 칸을 빼거나, 뜻을 바꾸거나, 꼭 있어야 하는 칸을
@@ -42,9 +44,11 @@
 
 mod cells;
 mod kinds;
+mod posts;
 mod receive;
 mod send;
 
 pub use kinds::{Body, ContextRead, DraftPut, Kind, Memory, Way, WorkResult};
+pub use posts::{POSTS_MAX, POSTS_MOST, Post, PostState, PostsRead};
 pub use receive::{Code, KEEP_MAX, MAX, Received, Refusal, What, receive, repeat};
 pub use send::{Answer, Message, Next, State, WAITS, next};

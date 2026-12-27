@@ -1,0 +1,33 @@
+{
+  "why": "없어도 되는 칸이 아예 없으면 null 과 같고 held 는 거짓, blanks 는 빈 목록",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "state": "draft",
+        "title": "짧은 초안"
+      }
+    ]
+  },
+  "expect": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "doc": null,
+        "rev": null,
+        "state": "draft",
+        "title": "짧은 초안",
+        "page": null,
+        "admin": null,
+        "published": null,
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": null
+      }
+    ]
+  }
+}

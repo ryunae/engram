@@ -1,0 +1,163 @@
+{
+  "why": "등록한 주소 밖, https 가 아님, 빈칸이 든 주소, 사이트 뿌리 그대로는 링크로 쓰지 않는다. 글은 남는다",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "state": "published",
+        "title": "글 0",
+        "page": "https://example.com/ok/",
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "opens": 1
+      },
+      {
+        "state": "published",
+        "title": "글 1",
+        "page": "https://evil.example/",
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "opens": 1
+      },
+      {
+        "state": "published",
+        "title": "글 2",
+        "page": "https://example.com.evil.example/",
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "opens": 1
+      },
+      {
+        "state": "published",
+        "title": "글 3",
+        "page": "http://example.com/x/",
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "opens": 1
+      },
+      {
+        "state": "published",
+        "title": "글 4",
+        "page": "javascript:alert(1)",
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "opens": 1
+      },
+      {
+        "state": "published",
+        "title": "글 5",
+        "page": "https://example.com/a b/",
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "opens": 1
+      },
+      {
+        "state": "published",
+        "title": "글 6",
+        "page": "https://example.com",
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "opens": 1
+      }
+    ]
+  },
+  "expect": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "doc": null,
+        "rev": null,
+        "state": "published",
+        "title": "글 0",
+        "page": "https://example.com/ok/",
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": 1
+      },
+      {
+        "doc": null,
+        "rev": null,
+        "state": "published",
+        "title": "글 1",
+        "page": null,
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": 1
+      },
+      {
+        "doc": null,
+        "rev": null,
+        "state": "published",
+        "title": "글 2",
+        "page": null,
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": 1
+      },
+      {
+        "doc": null,
+        "rev": null,
+        "state": "published",
+        "title": "글 3",
+        "page": null,
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": 1
+      },
+      {
+        "doc": null,
+        "rev": null,
+        "state": "published",
+        "title": "글 4",
+        "page": null,
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": 1
+      },
+      {
+        "doc": null,
+        "rev": null,
+        "state": "published",
+        "title": "글 5",
+        "page": null,
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": 1
+      },
+      {
+        "doc": null,
+        "rev": null,
+        "state": "published",
+        "title": "글 6",
+        "page": null,
+        "admin": "https://example.com/admin/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": 1
+      }
+    ]
+  }
+}

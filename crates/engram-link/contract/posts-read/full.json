@@ -1,0 +1,242 @@
+{
+  "why": "다섯 상태, 빈 제목, 리베레토에서 쓴 글, 같은 page 두 줄, 약속 밖의 칸",
+  "site": "https://example.com",
+  "answer": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "doc": "engram-12",
+        "rev": 3,
+        "state": "editing",
+        "title": "보이차를 처음 우릴 때",
+        "page": "https://example.com/first-puer/",
+        "admin": "https://example.com/admin/posts/first-puer/",
+        "published": "2026-12-27T14:00:00+09:00",
+        "edited": "2026-12-28T09:10:00+09:00",
+        "held": true,
+        "blanks": [
+          "쓴 방법"
+        ],
+        "opens": 12,
+        "mood": "여기 적지 않은 칸은 읽지 않는다"
+      },
+      {
+        "doc": "engram-15",
+        "rev": 1,
+        "state": "draft",
+        "title": "찻잎 보관법",
+        "page": null,
+        "admin": "https://example.com/admin/drafts/7/",
+        "published": null,
+        "edited": "2026-12-28T08:00:00+09:00",
+        "held": false,
+        "blanks": [
+          "책등 제목",
+          "주소",
+          "주제"
+        ],
+        "opens": null
+      },
+      {
+        "doc": "engram-16",
+        "rev": 2,
+        "state": "draft",
+        "title": "",
+        "page": null,
+        "admin": "https://example.com/admin/drafts/8/",
+        "published": null,
+        "edited": "2026-12-28T08:30:00+09:00",
+        "held": false,
+        "blanks": [
+          "제목"
+        ],
+        "opens": null
+      },
+      {
+        "doc": null,
+        "rev": null,
+        "state": "going",
+        "title": "주전자에 끓이던 차",
+        "page": null,
+        "admin": "https://example.com/admin/posts/kettle-tea/",
+        "published": null,
+        "edited": "2026-12-28T10:00:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      },
+      {
+        "doc": null,
+        "rev": null,
+        "state": "published",
+        "title": "홈페이지를 새로 지은 기록",
+        "page": "https://example.com/new-home/",
+        "admin": "https://example.com/admin/posts/new-home/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": 31
+      },
+      {
+        "doc": "engram-9",
+        "rev": 1,
+        "state": "dropped",
+        "title": "",
+        "page": null,
+        "admin": null,
+        "published": null,
+        "edited": "2026-12-27T20:00:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      },
+      {
+        "doc": "engram-10",
+        "rev": 2,
+        "state": "published",
+        "title": "팔각과 아니스",
+        "page": "https://example.com/star-anise/",
+        "admin": "https://example.com/admin/posts/star-anise/",
+        "published": "2026-12-27T10:00:00Z",
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": 0
+      },
+      {
+        "doc": "engram-11",
+        "rev": 1,
+        "state": "dropped",
+        "title": "팔각과 아니스 첫 판",
+        "page": "https://example.com/star-anise/",
+        "admin": "https://example.com/admin/posts/star-anise-old/",
+        "published": null,
+        "edited": "2026-12-27T09:59:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      }
+    ],
+    "made": "2026-12-28T10:05:00+09:00"
+  },
+  "expect": {
+    "from": "2026-12-26",
+    "to": "2026-12-28",
+    "posts": [
+      {
+        "doc": "engram-12",
+        "rev": 3,
+        "state": "editing",
+        "title": "보이차를 처음 우릴 때",
+        "page": "https://example.com/first-puer/",
+        "admin": "https://example.com/admin/posts/first-puer/",
+        "published": "2026-12-27T14:00:00+09:00",
+        "edited": "2026-12-28T09:10:00+09:00",
+        "held": true,
+        "blanks": [
+          "쓴 방법"
+        ],
+        "opens": 12
+      },
+      {
+        "doc": "engram-15",
+        "rev": 1,
+        "state": "draft",
+        "title": "찻잎 보관법",
+        "page": null,
+        "admin": "https://example.com/admin/drafts/7/",
+        "published": null,
+        "edited": "2026-12-28T08:00:00+09:00",
+        "held": false,
+        "blanks": [
+          "책등 제목",
+          "주소",
+          "주제"
+        ],
+        "opens": null
+      },
+      {
+        "doc": "engram-16",
+        "rev": 2,
+        "state": "draft",
+        "title": "",
+        "page": null,
+        "admin": "https://example.com/admin/drafts/8/",
+        "published": null,
+        "edited": "2026-12-28T08:30:00+09:00",
+        "held": false,
+        "blanks": [
+          "제목"
+        ],
+        "opens": null
+      },
+      {
+        "doc": null,
+        "rev": null,
+        "state": "going",
+        "title": "주전자에 끓이던 차",
+        "page": null,
+        "admin": "https://example.com/admin/posts/kettle-tea/",
+        "published": null,
+        "edited": "2026-12-28T10:00:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      },
+      {
+        "doc": null,
+        "rev": null,
+        "state": "published",
+        "title": "홈페이지를 새로 지은 기록",
+        "page": "https://example.com/new-home/",
+        "admin": "https://example.com/admin/posts/new-home/",
+        "published": "2026-12-26T09:00:00+09:00",
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": 31
+      },
+      {
+        "doc": "engram-9",
+        "rev": 1,
+        "state": "dropped",
+        "title": "",
+        "page": null,
+        "admin": null,
+        "published": null,
+        "edited": "2026-12-27T20:00:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      },
+      {
+        "doc": "engram-10",
+        "rev": 2,
+        "state": "published",
+        "title": "팔각과 아니스",
+        "page": "https://example.com/star-anise/",
+        "admin": "https://example.com/admin/posts/star-anise/",
+        "published": "2026-12-27T10:00:00Z",
+        "edited": null,
+        "held": false,
+        "blanks": [],
+        "opens": 0
+      },
+      {
+        "doc": "engram-11",
+        "rev": 1,
+        "state": "dropped",
+        "title": "팔각과 아니스 첫 판",
+        "page": "https://example.com/star-anise/",
+        "admin": "https://example.com/admin/posts/star-anise-old/",
+        "published": null,
+        "edited": "2026-12-27T09:59:00+09:00",
+        "held": false,
+        "blanks": [],
+        "opens": null
+      }
+    ]
+  }
+}

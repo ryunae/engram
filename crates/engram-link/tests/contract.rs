@@ -182,3 +182,61 @@ fn extra_names_are_cut() {
     assert_eq!(extra.len(), 20);
     assert!(extra.iter().all(|n| n.len() == "data.".len() + 60));
 }
+
+#[test]
+fn posts_read_cases() {
+    let mut states = Vec::new();
+    for (name, case) in cases("posts-read") {
+        let raw = case["answer"].to_string();
+        let told = match PostsRead::read(raw.as_bytes(), case["site"].as_str().unwrap()) {
+            Ok(p) => {
+                states.extend(p.posts.iter().map(|x| x.state));
+                // 다시 적은 것을 또 읽어도 같다(저장한 것을 화면이 다시 읽는다)
+                let again = PostsRead::read(p.data().to_string().as_bytes(), case["site"].as_str().unwrap()).unwrap();
+                assert_eq!(again, p, "{name}");
+                p.data()
+            }
+            Err(r) => {
+                assert!(!r.detail.is_empty(), "{name}");
+                refused(&r)
+            }
+        };
+        assert_eq!(told, case["expect"], "{name}");
+    }
+    for s in PostState::ALL {
+        assert!(states.contains(&s), "예시가 없음: {}", s.name());
+        assert_eq!(PostState::of(s.name()), Some(s));
+    }
+    assert_eq!(Kind::of("posts.read.v1").map(Kind::way), Some(Way::Read));
+}
+
+#[test]
+fn posts_read_sizes() {
+    let site = "https://example.com";
+    let code = |raw: &[u8]| PostsRead::read(raw, site).map(|p| p.posts.len()).map_err(|r| (r.code, r.field));
+    assert_eq!(code(&vec![b' '; POSTS_MAX + 1]), Err((Code::TooLarge, String::new())));
+    for raw in [&b""[..], b"{", b"<html>503</html>", "[".repeat(100_000).as_bytes()] {
+        assert_eq!(code(raw).unwrap_err().0, Code::BadJson);
+    }
+    let many = |n: usize| {
+        let posts: Vec<Value> = (0..n).map(|i| json!({"doc": format!("engram-{i}"), "rev": 1, "state": "draft", "title": ""})).collect();
+        json!({"from": "2026-12-26", "to": "2026-12-28", "posts": posts}).to_string()
+    };
+    let most = many(POSTS_MOST);
+    assert!(most.len() < POSTS_MAX);
+    assert_eq!(code(most.as_bytes()), Ok(POSTS_MOST));
+    assert_eq!(code(many(POSTS_MOST + 1).as_bytes()), Err((Code::BadData, "posts".into())));
+    // 주소 앞에 이름을 붙인 것. 경계 검사가 이메일로 보는 모양이라 예시 파일에 두지 않고 여기서 잇는다
+    let named = ["https://example.com", "evil.example/"].join("@");
+    let one = json!({"from": "2026-12-26", "to": "2026-12-28", "posts": [{"state": "published", "title": "글", "page": named}]});
+    assert_eq!(PostsRead::read(one.to_string().as_bytes(), site).unwrap().posts[0].page, None);
+    // 칸 이름은 20개, 이름마다 40자까지
+    let blanks = |n: usize, len: usize| {
+        let one = json!({"from": "2026-12-26", "to": "2026-12-28",
+                         "posts": [{"state": "draft", "title": "글", "blanks": vec!["가".repeat(len); n]}]});
+        code(one.to_string().as_bytes())
+    };
+    assert_eq!(blanks(20, 40), Ok(1));
+    assert_eq!(blanks(21, 1), Err((Code::BadData, "posts.0.blanks".into())));
+    assert_eq!(blanks(1, 41), Err((Code::BadData, "posts.0.blanks".into())));
+}
