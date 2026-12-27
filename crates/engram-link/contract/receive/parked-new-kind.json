@@ -1,0 +1,24 @@
+{
+  "why": "등록된 곳의 모르는 종류는 원문만 보관한다",
+  "source": "/rondo",
+  "allow": [
+    "context.read.v1",
+    "work.result.v1"
+  ],
+  "message": {
+    "specversion": "1.0",
+    "source": "/rondo",
+    "id": "engram-pr-301-done",
+    "type": "photo.add.v1",
+    "time": "2026-12-27T14:00:00+09:00",
+    "data": {
+      "any": [
+        1,
+        2
+      ]
+    }
+  },
+  "expect": {
+    "state": "parked"
+  }
+}

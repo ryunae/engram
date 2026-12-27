@@ -1,0 +1,165 @@
+//! `contract/` 의 예시를 그대로 돌린다. 다른 저장소도 같은 파일로 시험한다. 파일의 `message` 가 보내는 글 그대로다.
+
+use std::path::{Path, PathBuf};
+
+use engram_link::*;
+use serde_json::{Value, json};
+
+fn read(path: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+fn contract(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("contract").join(name)
+}
+
+fn cases(folder: &str) -> Vec<(String, Value)> {
+    let files = std::fs::read_dir(contract(folder)).unwrap().map(|f| f.unwrap().path());
+    let out: Vec<_> = files.map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), read(&p))).collect();
+    assert!(!out.is_empty());
+    out
+}
+
+fn refused(r: &Refusal) -> Value {
+    json!({"error": r.code.name(), "field": r.field})
+}
+
+fn work() -> Value {
+    read(&contract("receive/work-result.json"))["message"].take()
+}
+
+fn got(message: &Value) -> Result<Received, Refusal> {
+    receive(message.to_string().as_bytes(), "/rondo", &[Kind::WorkResult])
+}
+
+#[test]
+fn receive_cases() {
+    let mut seen = Vec::new();
+    for (name, case) in cases("receive") {
+        let source = case["source"].as_str().unwrap();
+        let allow: Vec<Kind> = case["allow"].as_array().unwrap().iter().map(|k| Kind::of(k.as_str().unwrap()).unwrap()).collect();
+        let message = &case["message"];
+        let out = receive(message.to_string().as_bytes(), source, &allow);
+        let told = match &out {
+            Ok(Received { what: What::Known { extra, .. }, .. }) => json!({"state": "accepted", "extra": extra}),
+            Ok(_) => json!({"state": "parked"}),
+            Err(r) => refused(r),
+        };
+        assert_eq!(told, case["expect"], "{name} {out:?}");
+        match out {
+            // 받은 것을 다시 지으면 모르는 칸 말고는 같은 글이다
+            Ok(Received { source, id, kind, time, what: What::Known { body, extra }, .. }) => {
+                assert_eq!(kind, body.kind().name());
+                let again: Value = serde_json::from_str(&Message { source, id, time, body }.write().unwrap()).unwrap();
+                assert_eq!(again == *message, extra.is_empty(), "{name}");
+                seen.push(kind);
+            }
+            Ok(r) => assert_eq!((r.kind.as_str(), r.id.as_str()), (message["type"].as_str().unwrap(), message["id"].as_str().unwrap())),
+            Err(r) => {
+                assert_eq!(next(r.code.status(), r.code.name()), Next::Stop, "거절은 다시 보내도 거절이다 {name}");
+                assert_eq!(r.answer(), json!({"error": r.code.name(), "field": r.field, "detail": r.detail}));
+                assert!(!r.detail.is_empty());
+                seen.push(r.code.name().to_owned());
+            }
+        }
+    }
+    // 종류나 거절을 더하고 예시를 빠뜨리면 여기서 걸린다. 아래 셋은 예시 파일로 적을 수 없어 따로 시험한다
+    let kinds = Kind::ALL.iter().filter(|k| k.way() == Way::Message).map(|k| k.name());
+    let codes = Code::ALL.iter().filter(|c| !matches!(c, Code::TooLarge | Code::BadJson | Code::IdReused)).map(|c| c.name());
+    for want in kinds.chain(codes) {
+        assert!(seen.iter().any(|s| s == want), "예시가 없음: {want}");
+    }
+}
+
+#[test]
+fn again_cases() {
+    for (name, case) in cases("again") {
+        let (first, second) = (got(&case["first"]).unwrap(), got(&case["second"]).unwrap());
+        assert_eq!((&first.source, &first.id), (&second.source, &second.id), "{name}");
+        let told = repeat(&first.print, &second).map_or_else(|r| refused(&r), |()| json!({"state": "same"}));
+        assert_eq!(told, case["expect"], "{name}");
+    }
+}
+
+#[test]
+fn next_cases() {
+    for row in read(&contract("next.json")).as_array().unwrap() {
+        let want = match row["next"].as_str().unwrap() {
+            "done" => Next::Done,
+            "retry" => Next::Retry,
+            "off" => Next::Off,
+            "stop" => Next::Stop,
+            other => panic!("{other}"),
+        };
+        let status = u16::try_from(row["status"].as_u64().unwrap()).unwrap();
+        assert_eq!(next(status, row["error"].as_str().unwrap()), want, "{row}");
+    }
+    let hours = WAITS.iter().map(|d| d.as_secs()).sum::<u64>() / 3600;
+    assert_eq!(hours, 75);
+}
+
+#[test]
+fn context_answer() {
+    let mut answer = read(&contract("context-read.json"));
+    let c = ContextRead::read(&answer).unwrap();
+    assert_eq!((c.today.as_str(), c.project.as_deref()), ("2026-12-26", Some("엔그램")));
+    let rows: Vec<_> = c.memories.iter().map(|m| (m.kind.as_str(), m.id, m.title.as_str(), m.body.as_str())).collect();
+    assert_eq!(rows, [("결정", 4, "러스트로", "파이썬을\n되살리지 않는다"), ("선호", 5, "쉬운 말", "보고는 짧게")]);
+    // 저장소를 못 찾으면 project 칸이 없다
+    answer.as_object_mut().unwrap().remove("project");
+    assert_eq!(ContextRead::read(&answer).unwrap().project, None);
+    answer["memories"]["결정"][0]["body"].take();
+    assert_eq!(ContextRead::read(&answer), Err("memories.body"));
+    assert!(ContextRead::read(&json!({"error": "connection_off"})).is_err());
+}
+
+#[test]
+fn sizes() {
+    let code = |raw: &[u8]| receive(raw, "/rondo", &[Kind::WorkResult]).map_err(|r| r.code);
+    assert_eq!(code(&vec![b' '; MAX + 1]), Err(Code::TooLarge));
+    for raw in [&b""[..], b"{", b"\xff", b"{} {}", "[".repeat(100_000).as_bytes()] {
+        assert_eq!(code(raw), Err(Code::BadJson));
+    }
+    assert_eq!(code(b"[]"), Err(Code::BadEnvelope));
+
+    let mut parked = work();
+    parked["type"] = json!("photo.add.v1");
+    parked["data"] = json!("");
+    let room = KEEP_MAX - parked.to_string().len();
+    parked["data"] = json!("a".repeat(room));
+    assert_eq!(got(&parked).unwrap().what, What::Parked);
+    parked["data"] = json!("a".repeat(room + 1));
+    assert_eq!(got(&parked).unwrap_err().code, Code::TooLarge);
+
+    // 가장 긴 한글 초안은 \uXXXX 로 풀어 보내도 든다
+    let draft = |n| Message {
+        source: "/engram".into(),
+        id: "1".into(),
+        time: "2026-12-27T14:00:00Z".into(),
+        body: Body::DraftPut(DraftPut { doc: "engram-1".into(), rev: 1, title: "가".into(), body: "가".repeat(n) }),
+    };
+    let raw = draft(40_000).write().unwrap().replace('가', "\\uac00");
+    assert!(raw.len() > 240_000);
+    receive(raw.as_bytes(), "/engram", &[Kind::DraftPut]).unwrap();
+    assert_eq!(draft(40_001).write().unwrap_err().field, "data.body");
+}
+
+#[test]
+fn hidden_line_breaks_and_nul() {
+    for bad in ["가\u{0}", "가\u{2028}나", "가\r나", " 가", "가\t나", ""] {
+        let mut m = work();
+        m["data"]["title"] = json!(bad);
+        assert_eq!(got(&m).unwrap_err().field, "data.title", "{bad:?}");
+    }
+}
+
+#[test]
+fn extra_names_are_cut() {
+    let mut m = work();
+    for i in 0..50 {
+        m["data"][format!("{i:02}{}", "x".repeat(500))] = json!(1);
+    }
+    let What::Known { extra, .. } = got(&m).unwrap().what else { panic!() };
+    assert_eq!(extra.len(), 20);
+    assert!(extra.iter().all(|n| n.len() == "data.".len() + 60));
+}

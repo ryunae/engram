@@ -1,0 +1,25 @@
+{
+  "why": "아는 종류라도 이 연결에 적지 않았으면 안 된다",
+  "source": "/rondo",
+  "allow": [
+    "context.read.v1",
+    "work.result.v1"
+  ],
+  "message": {
+    "specversion": "1.0",
+    "source": "/rondo",
+    "id": "engram-12-7",
+    "type": "draft.put.v1",
+    "time": "2026-12-27T14:00:00+09:00",
+    "data": {
+      "doc": "engram-12",
+      "rev": 7,
+      "title": "보이차를 처음 우릴 때",
+      "body": "첫 문장.\n\n## 물 온도\n\n끓는 물을 쓴다.\n"
+    }
+  },
+  "expect": {
+    "error": "kind_not_allowed",
+    "field": "type"
+  }
+}

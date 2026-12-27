@@ -1,0 +1,16 @@
+[package]
+name = "engram-link"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 바깥 모듈(론도, 리베레토)과 주고받는 형식. 다른 저장소도 그대로 가져다 쓸 수 있게 엔그램 크레이트에 기대지 않는다.
+# DB, HTTP, 화면은 모른다. 정본은 contract/ 의 예시 JSON 이고 이 크레이트의 시험이 그것을 읽는다.
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+# 워크스페이스 빌드처럼 칸이 온 순서를 남긴다. 지문이 순서를 타지 않는지 여기서 드러난다.
+serde_json = { version = "1", features = ["preserve_order"] }

@@ -1,0 +1,28 @@
+{
+  "why": "아는 종류에 모르는 칸이 섞이면 처리하고 이름을 남긴다",
+  "source": "/rondo",
+  "allow": [
+    "context.read.v1",
+    "work.result.v1"
+  ],
+  "message": {
+    "specversion": "1.0",
+    "source": "/rondo",
+    "id": "engram-pr-301-done",
+    "type": "work.result.v1",
+    "time": "2026-12-27T14:00:00+09:00",
+    "data": {
+      "title": "글씨를 고딕으로",
+      "result": "머지됨",
+      "took": 12
+    },
+    "traceparent": "00-abc"
+  },
+  "expect": {
+    "state": "accepted",
+    "extra": [
+      "traceparent",
+      "data.took"
+    ]
+  }
+}

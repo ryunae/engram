@@ -158,6 +158,7 @@ Not yet:
 | `crates/engram-share` | The public side of shared note links (`engram-share`), kept apart from the screens with a small dependency tree |
 | `crates/engram-restore` | The daily restore check (`engram-restore-check`); the screens' restore button calls the same library |
 | `crates/engram-ics` | The calendar subscription feed (`/calendar.ics`) and repeat rules; the screen server mounts it |
+| `crates/engram-link` | The message format shared with outside modules: envelope, message kinds and checks; `contract/` holds the reference JSON examples |
 | `crates/engram-mdhtml`, `engram-base` | Markdown-to-HTML for note bodies (screens and share server); dates, zones, config and the incident log shared by the screens and the services above |
 | `crates/engram-models` | Model server for embedding and reranking (MLX, macOS only) |
 | `crates/engram-ops` | Operations tools: migrations, backup pruning, `check-boundary`, `check-tests` |

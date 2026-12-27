@@ -1,0 +1,18 @@
+{
+  "why": "모르는 종류는 내용이 없어도 보관한다",
+  "source": "/rondo",
+  "allow": [
+    "context.read.v1",
+    "work.result.v1"
+  ],
+  "message": {
+    "specversion": "1.0",
+    "source": "/rondo",
+    "id": "engram-pr-301-done",
+    "type": "work.ping.v1",
+    "time": "2026-12-27T14:00:00+09:00"
+  },
+  "expect": {
+    "state": "parked"
+  }
+}
