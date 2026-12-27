@@ -5,7 +5,6 @@
 @font-face { font-family: "Pretendard"; src: url("/assets/fonts/Pretendard-Regular.subset.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Pretendard"; src: url("/assets/fonts/Pretendard-SemiBold.subset.woff2") format("woff2"); font-weight: 500 600; font-display: swap; }
 @font-face { font-family: "Pretendard"; src: url("/assets/fonts/Pretendard-Bold.subset.woff2") format("woff2"); font-weight: 700 900; font-display: swap; }
-@font-face { font-family: "Hahmlet"; src: url("/assets/fonts/Hahmlet-ks.woff2") format("woff2"); font-weight: 500 800; font-display: swap; }
 
 :root {
   color-scheme: light dark;
@@ -22,8 +21,6 @@
   --knock: var(--bg);
 
   --sans: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
-  /* 로고, 화면·구역 제목, 지금 시각의 글씨체. 본문과 같은 고딕이다 */
-  --title: var(--sans);
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
 
   /* 글자 크기. 13 아래로는 쓰지 않는다 */

@@ -39,7 +39,7 @@ button { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--line);
 }
 .mark {
-  font: var(--w-strong) 19px/1 var(--title); letter-spacing: -0.02em; text-decoration: none;
+  font: var(--w-strong) 19px/1 var(--sans); letter-spacing: -0.02em; text-decoration: none;
   min-height: var(--touch); display: inline-flex; align-items: center;
 }
 .lk {
@@ -75,7 +75,7 @@ button { font: inherit; color: inherit; }
 main { max-width: var(--page-w); margin: 0 auto; }
 .sec { padding: var(--sp-1) var(--sp-4) var(--sp-3); }
 .sec h2, .score h2 {
-  font: var(--w-strong) var(--fs-h2)/1.25 var(--title); margin: var(--sp-4) 0 var(--sp-1);
+  font: var(--w-strong) var(--fs-h2)/1.25 var(--sans); margin: var(--sp-4) 0 var(--sp-1);
   display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2);
 }
 .sec h2 small, .score h2 small { font: var(--w-reg) var(--fs-sub)/1.3 var(--sans); color: var(--sub); }
@@ -147,7 +147,7 @@ form.act { display: contents; }
 }
 .nowbar .when { display: flex; flex-direction: column; gap: 2px; line-height: 1.25; }
 .nowbar .l { font-weight: var(--w-mid); font-size: var(--fs-sub); color: var(--acc); display: inline-flex; gap: 4px; align-items: center; }
-.nowbar .big { font: var(--w-strong) var(--fs-now)/1 var(--title); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.nowbar .big { font: var(--w-strong) var(--fs-now)/1 var(--sans); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .nowbar .d { font-size: var(--fs-sub); color: var(--sub); }
 .pill {
   margin-left: auto; min-height: var(--touch); padding: 0 14px; border-radius: var(--r-pill);
@@ -426,7 +426,7 @@ main .seat { padding-top: var(--sp-4); }
 .chips.links a.c[aria-current] { background: var(--ink); color: var(--bg); border-color: var(--ink); --knock: var(--ink); }
 .chips.links a.c[aria-current] b { color: var(--bg); }
 .shd { padding: var(--sp-3) var(--sp-4) var(--sp-2); display: grid; gap: var(--sp-2); }
-.shd h1 { font: var(--w-strong) 24px/1.3 var(--title); margin: 0; overflow-wrap: anywhere; }
+.shd h1 { font: var(--w-strong) 24px/1.3 var(--sans); margin: 0; overflow-wrap: anywhere; }
 .shd .crumbs { display: flex; flex-wrap: wrap; align-items: center; margin: 0 0 calc(var(--sp-2) * -1) -6px; color: var(--sub); }
 .shd .m { margin: 0; font-size: var(--fs-sub); color: var(--sub); display: flex; flex-wrap: wrap; gap: 0 4px; }
 .shd .note { margin: 0; font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; }

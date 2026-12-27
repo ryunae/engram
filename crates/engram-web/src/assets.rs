@@ -27,7 +27,6 @@ const FILES: &[(&str, &[u8], &str)] = &[
     ("fonts/Pretendard-Regular.subset.woff2", include_bytes!("../assets/fonts/Pretendard-Regular.subset.woff2"), WOFF2),
     ("fonts/Pretendard-SemiBold.subset.woff2", include_bytes!("../assets/fonts/Pretendard-SemiBold.subset.woff2"), WOFF2),
     ("fonts/Pretendard-Bold.subset.woff2", include_bytes!("../assets/fonts/Pretendard-Bold.subset.woff2"), WOFF2),
-    ("fonts/Hahmlet-ks.woff2", include_bytes!("../assets/fonts/Hahmlet-ks.woff2"), WOFF2),
     ("icons.svg", include_bytes!("../assets/icons.svg"), SVG),
     ("htmx.min.js", include_bytes!("../assets/vendor/htmx.min.js"), JS),
     ("web.js", include_bytes!("../assets/web.js"), JS),
@@ -102,7 +101,7 @@ mod tests {
             assert!(!css.contains("max-width: 767") && !css.contains("max-width:767"), "{name}: max-width 구간 대신 모바일 우선");
         }
         let tokens = String::from_utf8(ASSETS["tokens.css"].bytes.clone()).unwrap();
-        for f in ["Pretendard-Regular.subset.woff2", "Hahmlet-ks.woff2"] {
+        for f in ["Pretendard-Regular.subset.woff2", "Pretendard-Bold.subset.woff2"] {
             let want = format!("/assets/fonts/{f}?v={}", ASSETS[format!("fonts/{f}").as_str()].hash);
             assert!(tokens.contains(&want), "{want}");
         }
