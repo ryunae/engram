@@ -62,6 +62,10 @@ pub struct WorkResult {
     pub repo: Option<String>,
     /// PR 처럼 결과를 볼 수 있는 https 주소
     pub url: Option<String>,
+    /// 일의 변하지 않는 이름(`engram/site-design`). 같은 일의 결과들을 잇는다. 영문, 숫자, `.` `_` `-` `/` 로 120자까지이고
+    /// 보내는 쪽(`source`) 안에서 하나뿐이어야 한다. 저장소마다 같은 이름이 있을 수 있으면 저장소 이름을 앞에 붙인다.
+    /// 되풀이는 이 칸이 아니라 `id` 로 가린다. 끝난 일을 다시 열면 `job` 은 그대로 두고 `id` 를 새로 붙여 보낸다.
+    pub job: Option<String>,
 }
 
 /// 사람이 고른 글 하나의 지금 모습 전체를, 사람이 누를 때만 초안으로 보낸다. 보낸 뒤에는 받는 쪽의 글이 원본이다.
@@ -97,7 +101,7 @@ impl Body {
         match self {
             Body::WorkResult(r) => {
                 let mut out = json!({"title": r.title, "result": r.result});
-                for (key, value) in [("repo", &r.repo), ("url", &r.url)] {
+                for (key, value) in [("repo", &r.repo), ("url", &r.url), ("job", &r.job)] {
                     if let Some(value) = value {
                         out[key] = json!(value);
                     }
@@ -123,7 +127,11 @@ impl Body {
                 if url.as_deref().is_some_and(|u| !is_https(u)) {
                     return Err(c.bad("url", "https:// 주소가 아님"));
                 }
-                Body::WorkResult(WorkResult { title, result, repo, url })
+                let job = c.maybe_line("job", 120)?;
+                if job.as_deref().is_some_and(|j| !j.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))) {
+                    return Err(c.bad("job", "영문, 숫자, . _ - / 만 됨"));
+                }
+                Body::WorkResult(WorkResult { title, result, repo, url, job })
             }
             Kind::DraftPut => {
                 let doc = c.line("doc", 60)?;

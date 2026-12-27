@@ -15,7 +15,8 @@
       "title": "글씨를 고딕으로",
       "result": "머지됨",
       "repo": "example/engram",
-      "url": "https://github.com/example/engram/pull/301"
+      "url": "https://github.com/example/engram/pull/301",
+      "job": "engram/web-type"
     }
   },
   "expect": {
