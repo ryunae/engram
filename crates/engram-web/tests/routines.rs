@@ -196,3 +196,11 @@ fn a_double_press_adds_one_routine() {
     }
     assert_eq!(sent(&calls, "/routine").len(), 1);
 }
+
+#[test]
+fn api_refusals_are_told() {
+    // API 가 받고 거절한 쓰기도 알린다(전에는 알림 없이 루틴 화면만 다시 열려 된 줄 알았다)
+    let (api, _, _) = routines_api();
+    let s = site(&api.url(), "");
+    assert!(get(s.served, &format!("{PAGE}?say=api_refused")).text().contains("엔그램 API 가 거절했습니다."));
+}

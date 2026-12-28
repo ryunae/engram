@@ -203,3 +203,11 @@ fn a_double_press_makes_one_type() {
     }
     assert_eq!(sent(&calls, "PUT", "/type").len(), 1);
 }
+
+#[test]
+fn api_refusals_are_told() {
+    // API 가 받고 거절한 쓰기도 알린다(전에는 알림 없이 틀 화면만 다시 열려 된 줄 알았다)
+    let (api, _, _) = types_api();
+    let s = site(&api.url(), "");
+    assert!(get(s.served, "/types?say=api_refused").text().contains("엔그램 API 가 거절했습니다."));
+}

@@ -194,7 +194,7 @@ pub fn view_of(data: &Value, can: bool) -> RoutinesView {
 pub const DID_CODES: [&str; 6] =
     ["routine_checked", "routine_unchecked", "routine_added", "routine_saved", "routine_paused", "routine_resumed"];
 /// 주소로 받는 알림 코드(거절).
-pub const SAY_CODES: [&str; 9] = [
+pub const SAY_CODES: &[&str] = &[
     "routine_exists",
     "routine_gone",
     "routine_no_days",
@@ -204,6 +204,11 @@ pub const SAY_CODES: [&str; 9] = [
     "version_conflict",
     "not_found",
     "form_busy",
+    // API 가 받고 거절한 것(그 밖의 까닭)도 알린다. 빠지면 아무 말 없이 화면만 다시 열려 된 줄 안다
+    "api_refused",
+    "api_down",
+    "api_timeout",
+    "api_broken",
 ];
 
 fn toast(did: Option<&str>, say: Option<&str>) -> Option<Toast> {

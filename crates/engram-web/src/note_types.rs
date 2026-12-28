@@ -292,7 +292,7 @@ pub fn one_of(t: &Value, can: bool) -> TypeOne {
 /// 주소로 받는 알림 코드(해낸 것).
 pub const DID_CODES: [&str; 5] = ["type_made", "type_prop_added", "type_option_added", "type_label_saved", "type_body_saved"];
 /// 주소로 받는 알림 코드(거절).
-pub const SAY_CODES: [&str; 14] = [
+pub const SAY_CODES: &[&str] = &[
     "type_taken",
     "type_bad_name",
     "type_bad_format",
@@ -307,6 +307,11 @@ pub const SAY_CODES: [&str; 14] = [
     "not_found",
     "too_long",
     "form_busy",
+    // API 가 받고 거절한 것(그 밖의 까닭)도 알린다. 빠지면 아무 말 없이 화면만 다시 열려 된 줄 안다
+    "api_refused",
+    "api_down",
+    "api_timeout",
+    "api_broken",
 ];
 
 fn toast(did: Option<&str>, say: Option<&str>) -> Option<Toast> {
