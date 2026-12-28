@@ -1,13 +1,19 @@
 //! MLX 배열을 소유하는 작업 스레드. 글 한 건마다 질의, 리랭커, 문서 순으로 다음 일을 고른다.
 use crate::{kure::Kure, reranker::Reranker, tokens::Tokens};
 use anyhow::{Result, anyhow};
-use std::{collections::VecDeque, path::Path, sync::mpsc, thread, time::Duration};
+use std::{
+    collections::VecDeque,
+    path::Path,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
 use tokio::sync::oneshot;
 
-/// 이만큼 일이 없으면 작은 질의와 리랭크를 한 번 돌린다. 16GB 맥에서 쉬는 모델은 스왑으로 밀려나
-/// 다음 검색이 8초쯤 걸렸다(이어서 쓰면 2초). 가중치를 주기적으로 읽어 메모리에 붙들어 둔다.
-pub const KEEP_WARM: Duration = Duration::from_secs(180);
-const WARM_TEXT: &str = "깨움";
+/// 이만큼 일이 없으면 모델(약 2.9GB)을 내려놓고, 다음 요청 때 다시 읽는다. 16GB 맥에서 쉬는 가중치는 압축·스왑으로
+/// 밀려나 메모리만 쥐고 다음 요청도 몇 초 늦었다(12/28 3시간에 글 벡터 12번, 리랭크 0번, p95 3.9초). 노션 동기화가
+/// 10분마다 쓰기를 넣으므로 그보다 짧게 둔다.
+pub const SLEEP_AFTER: Duration = Duration::from_secs(180);
 /// 리랭크는 한 걸음에 글을 이만큼 묶어 계산한다. 한 걸음이 길어지면 뒤에 온 질의가 그만큼 기다린다.
 pub const RERANK_STEP: usize = 8;
 /// 한 묶음의 (글 수 × 가장 긴 짝의 토큰 수) 상한. 이보다 긴 짝은 혼자 돈다. 한 건 상한(8,192)보다 작게 둬
@@ -144,6 +150,17 @@ impl Queues {
         self.queries.is_empty() && self.reranks.is_empty() && self.documents.is_empty()
     }
 
+    /// 모델을 다시 읽지 못하면 기다리던 요청에 모두 실패로 답한다. 다음 요청 때 다시 읽어 본다.
+    fn fail_all(&mut self, why: &str) {
+        for j in self.queries.iter_mut().chain(self.documents.iter_mut()) {
+            j.answer(Err(anyhow!("모델을 읽지 못했습니다: {why}")));
+        }
+        for j in &mut self.reranks {
+            j.answer(Err(anyhow!("모델을 읽지 못했습니다: {why}")));
+        }
+        *self = Self::default();
+    }
+
     fn push(&mut self, r: Request) {
         match r {
             Request::Query(j) => self.queries.push_back(j),
@@ -169,20 +186,22 @@ impl Queues {
     }
 }
 
-fn run<E: Engine>(mut engine: E, rx: mpsc::Receiver<Request>, idle: Option<Duration>) {
+fn run<E: Engine>(mut make: impl FnMut() -> Result<E>, engine: E, rx: mpsc::Receiver<Request>, sleep: Option<Duration>) {
+    let mut engine = Some(engine);
     let mut queues = Queues::default();
     loop {
         if queues.is_empty() {
-            let got = match idle {
+            let got = match sleep.filter(|_| engine.is_some()) {
                 Some(d) => rx.recv_timeout(d),
                 None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
             };
             match got {
                 Ok(r) => queues.push(r),
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    // 깨우기가 실패해도 다음 요청은 받는다
-                    let _ = engine.query(WARM_TEXT);
-                    let _ = engine.rerank(WARM_TEXT, &[WARM_TEXT.to_owned()]);
+                    drop(engine.take());
+                    // 버린 가중치도 MLX 캐시 상한(`ops::CACHE_LIMIT`)까지는 쥐고 있으니 그것까지 돌려준다
+                    let _ = mlx_rs::memory::clear_cache();
+                    println!("모델 내려놓음");
                     continue;
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
@@ -191,7 +210,23 @@ fn run<E: Engine>(mut engine: E, rx: mpsc::Receiver<Request>, idle: Option<Durat
         while let Ok(r) = rx.try_recv() {
             queues.push(r);
         }
-        queues.step(&mut engine);
+        if engine.is_none() {
+            let t0 = Instant::now();
+            match make() {
+                Ok(e) => {
+                    println!("모델 다시 읽음 {}ms", t0.elapsed().as_millis());
+                    engine = Some(e);
+                }
+                Err(e) => {
+                    eprintln!("모델 다시 읽기 실패: {e:#}");
+                    queues.fail_all(&format!("{e:#}"));
+                    continue;
+                }
+            }
+        }
+        if let Some(e) = engine.as_mut() {
+            queues.step(e);
+        }
     }
 }
 
@@ -201,19 +236,23 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// MLX 배열은 스레드를 넘지 못하므로 모델을 작업 스레드 안에서 만든다. 다 읽을 때까지 기다린다.
+    /// MLX 배열은 스레드를 넘지 못하므로 모델을 작업 스레드 안에서 만든다. 다 읽을 때까지 기다린다. 내려놓지 않는다.
     pub fn spawn<E: Engine + 'static>(make: impl FnOnce() -> Result<E> + Send + 'static) -> Result<Self> {
-        Self::spawn_warm(make, None)
+        let mut once = Some(make);
+        Self::spawn_sleepy(move || once.take().ok_or_else(|| anyhow!("모델을 두 번 만들 수 없습니다"))?(), None)
     }
 
-    /// `idle` 이 있으면 그만큼 일이 없을 때마다 모델을 깨운다.
-    pub fn spawn_warm<E: Engine + 'static>(make: impl FnOnce() -> Result<E> + Send + 'static, idle: Option<Duration>) -> Result<Self> {
+    /// `sleep` 이 있으면 그만큼 일이 없을 때 모델을 버리고, 다음 요청 때 `make` 로 다시 만든다.
+    pub fn spawn_sleepy<E: Engine + 'static>(
+        mut make: impl FnMut() -> Result<E> + Send + 'static,
+        sleep: Option<Duration>,
+    ) -> Result<Self> {
         let (tx, rx) = mpsc::channel();
         let (ready, started) = mpsc::channel();
         thread::spawn(move || match make() {
             Ok(engine) => {
                 let _ = ready.send(Ok(()));
-                run(engine, rx, idle);
+                run(make, engine, rx, sleep);
             }
             Err(e) => {
                 let _ = ready.send(Err(e));
@@ -395,23 +434,64 @@ mod tests {
         assert_eq!(block(w.query(vec!["질의".into()])).unwrap(), vec![vec![2.0]]);
     }
 
-    /// 쉬는 동안 모델이 메모리에서 밀려나면 다음 검색이 몇 초 늦다. 일이 없으면 작은 질의와 리랭크를 돌려 붙들어 둔다.
-    #[test]
-    fn idle_worker_keeps_models_warm() {
+    /// 시험 대역이 버려지면 남긴다. 내려놓기를 본다.
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            self.log.push("drop");
+        }
+    }
+
+    /// 만들 때마다 "load" 를 남기고, `fail` 이 참이면 만들기에 실패한다.
+    fn sleepy(sleep: Duration, fail: Arc<Mutex<bool>>) -> (Worker, Log) {
         let log = Log::default();
         let l = log.clone();
-        let _w = Worker::spawn_warm(move || Ok(Fake { log: l, each: Duration::ZERO }), Some(Duration::from_millis(20))).unwrap();
-        thread::sleep(Duration::from_millis(200));
-        let seen = log.items();
-        assert!(seen.len() >= 4 && seen[..2] == ["query", "rerank"], "{seen:?}");
-        assert!(!seen.contains(&"document".to_owned()), "문서 계산은 깨우는 데 쓰지 않는다: {seen:?}");
+        let make = move || {
+            if *fail.lock().unwrap() {
+                bail!("가중치 없음");
+            }
+            l.push("load");
+            Ok(Fake { log: l.clone(), each: Duration::ZERO })
+        };
+        (Worker::spawn_sleepy(make, Some(sleep)).unwrap(), log)
+    }
+
+    fn wait_for(log: &Log, s: &str) {
+        let t = Instant::now();
+        while !log.items().iter().any(|x| x == s) {
+            assert!(t.elapsed() < Duration::from_secs(5), "{s} 를 못 봤다: {:?}", log.items());
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// 일이 없으면 모델을 버리고(쉬는 동안 다시 깨우지 않는다), 다음 요청에 다시 만들어 답한다.
+    #[test]
+    fn idle_worker_drops_model_and_reloads_on_request() {
+        let (w, log) = sleepy(Duration::from_millis(20), Arc::default());
+        wait_for(&log, "drop");
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(log.items(), ["load", "drop"], "쉬는 동안에는 아무것도 하지 않는다");
+        assert_eq!(block(w.query(vec!["질의".into()])).unwrap(), vec![vec![2.0]]);
+        assert_eq!(log.items()[..4], ["load", "drop", "load", "query"]);
+    }
+
+    /// 다시 읽기에 실패하면 기다리던 요청만 실패하고, 다음 요청 때 다시 읽어 본다.
+    #[test]
+    fn failed_reload_fails_waiting_requests_then_retries() {
+        let fail = Arc::new(Mutex::new(false));
+        let (w, log) = sleepy(Duration::from_millis(20), fail.clone());
+        wait_for(&log, "drop");
+        *fail.lock().unwrap() = true;
+        assert!(block(w.query(vec!["질의".into()])).is_err());
+        assert!(block(w.rerank("q".into(), vec!["글".into()])).is_err());
+        *fail.lock().unwrap() = false;
+        assert_eq!(block(w.documents(vec!["글".into()])).unwrap(), vec![vec![1.0]]);
     }
 
     #[test]
     fn plain_spawn_does_nothing_while_idle() {
         let (_w, log) = worker(Duration::ZERO);
         thread::sleep(Duration::from_millis(100));
-        assert!(log.items().is_empty(), "{:?}", log.items());
+        assert!(log.items().is_empty(), "내려놓지도 않는다: {:?}", log.items());
     }
 
     #[test]
