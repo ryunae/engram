@@ -33,6 +33,7 @@ use crate::words;
 /// 거절: (상태 코드, 알림 코드).
 type Fail = (u16, &'static str);
 
+#[derive(Clone)]
 struct Did {
     code: &'static str,
     /// 돌아갈 화면.
@@ -300,7 +301,11 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
     let got = match action.name {
         "ms_add" => add(web, who, book, form).await,
         "ms_move" => moving(web, who, book, at, form).await,
-        "ms_save" => match save(web, who, book, at, form).await {
+        "ms_save" => match match crate::once::same_form(who, action.name, &ms::piece_path(book, at), form) {
+            // 같은 판의 같은 양식(두 번 누름)은 첫 저장의 답을 준다
+            Some(k) => web.once.again(&k, (409, "form_busy"), || save(web, who, book, at, form)).await,
+            None => save(web, who, book, at, form).await,
+        } {
             // 화면 양식은 친 글을 잃지 않게 양식을 다시 그린다
             Err((status, code)) if fmt == Format::Html && digits(book) && digits(at) => {
                 return save_again(web, who, book, at, form, status, code).await;

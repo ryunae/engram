@@ -121,6 +121,7 @@ async fn read_form(req: Request, max: usize) -> Result<Form, Fail> {
 }
 
 /// 해낸 것.
+#[derive(Clone)]
 struct Done {
     /// `added`, `added_event`, `remembered`, `ate`, `done`, `done_next`, `dropped`, `reverted`, `find`.
     did: &'static str,
@@ -2353,6 +2354,19 @@ fn answer_to(fmt: Format, got: Result<Done, Fail>, back: &str) -> Response {
 }
 
 /// 검사를 지난 쓰기 하나.
+/// 판(`v`)을 들고 온 양식은 같은 양식이 다시 오면(두 번 누름) 다시 하지 않고 첫째의 답을 준다. 둘째를 그대로 하면
+/// 판이 어긋나 「다른 곳에서 먼저 바뀌었다」나 「이미 끝냈다」가 떠서, 제 첫 저장이 된 것을 거절로 보이게 했다.
+async fn twice<F, W>(web: &Web, who: &Caller, action: &Action, path: &str, form: &Form, work: W) -> Result<Done, Fail>
+where
+    W: Fn() -> F,
+    F: std::future::Future<Output = Result<Done, Fail>>,
+{
+    match crate::once::same_form(who, action.name, path, &form.0) {
+        Some(k) => web.once.again(&k, (409, "form_busy"), work).await,
+        None => work().await,
+    }
+}
+
 pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, req: Request, fmt: Format) -> Response {
     let Some(vals) = params(action.path, path) else { return answer(fmt, Err((404, "not_found"))) };
     // 영수증은 파일이라 본문을 따로 읽는다(multipart, 한도가 크다)
@@ -2373,21 +2387,31 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
     };
     let first = vals.first().map_or("", String::as_str);
     let got = match action.name {
-        "edit" => match edit(web, who, first, &form).await {
-            // 화면 양식은 친 글을 잃지 않게 양식을 다시 그린다
-            Err((status, code)) if fmt == Format::Html => return edit_again(web, who, first, &form, status, code).await,
-            got => got,
-        },
+        "edit" => {
+            match twice(web, who, action, path, &form, || edit(web, who, first, &form)).await {
+                // 화면 양식은 친 글을 잃지 않게 양식을 다시 그린다
+                Err((status, code)) if fmt == Format::Html => return edit_again(web, who, first, &form, status, code).await,
+                got => got,
+            }
+        }
         // 식단 표의 적기 칸(칸 kind=meal)은 식단 표로 돌아간다
         "write" if form.get("kind") == Some("meal") => return answer_to(fmt, write_meal(web, who, &form).await, crate::views::meals::PATH),
         // 일정 화면의 고른 날에 넣기(칸 day)는 그 화면으로 돌아간다
         "write" if form.get("day").is_some() => return answer_to(fmt, write_on_day(web, who, &form).await, &task_back(&form)),
         "write" => write_line(web, who, &form).await,
-        "task_done" => return answer_to(fmt, set_task(web, who, first, "done", &form).await, &task_back(&form)),
-        "task_drop" => return answer_to(fmt, set_task(web, who, first, "cancelled", &form).await, &task_back(&form)),
-        "task_reopen" => return answer_to(fmt, reopen(web, who, first, &form).await, &task_back(&form)),
-        "item_trash" => return answer_to(fmt, trash(web, who, first, "cancelled", &form).await, &task_back(&form)),
-        "item_restore" => return answer_to(fmt, trash(web, who, first, "active", &form).await, &task_back(&form)),
+        "task_done" | "task_drop" | "task_reopen" | "item_trash" | "item_restore" => {
+            let got = twice(web, who, action, path, &form, || async {
+                match action.name {
+                    "task_done" => set_task(web, who, first, "done", &form).await,
+                    "task_drop" => set_task(web, who, first, "cancelled", &form).await,
+                    "task_reopen" => reopen(web, who, first, &form).await,
+                    "item_trash" => trash(web, who, first, "cancelled", &form).await,
+                    _ => trash(web, who, first, "active", &form).await,
+                }
+            })
+            .await;
+            return answer_to(fmt, got, &task_back(&form));
+        }
         "link_add" => return answer_to(fmt, link_add(web, who, first, &form).await, &task_back(&form)),
         "link_remove" => {
             let link = vals.get(1).map_or("", String::as_str);

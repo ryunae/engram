@@ -116,7 +116,11 @@ fn done_drop_and_revert_a_task() {
     // 다른 할 일의 변경을 붙이면 되돌리기를 그리지 않는다
     let html = request(s.served, "GET", "/now?did=done&item=202&change=201-4", None, &served_headers()).text();
     assert!(!html.contains("/changes/201-4/revert"));
-    // 이미 끝낸 것을 다시 끝내면 거절(두 번 누름)
+    // 같은 양식을 두 번 누르면 둘째도 첫째의 답을 받는다(되돌리기 단추가 남는다). 다시 고치지 않는다
+    let n = sent(&calls, "PUT", "/item").len();
+    assert_eq!(location(&post(s.served, "/tasks/201/done", "v=3", &form)), "/now?did=done&item=201&change=201-4");
+    assert_eq!(sent(&calls, "PUT", "/item").len(), n);
+    // 판 없이 이미 끝낸 것을 다시 끝내면 거절
     assert_eq!(location(&post(s.served, "/tasks/201/done", "", &form)), "/now?say=not_open");
     // 되돌리기: 끝내기 앞의 상태(todo)로, 그 판(4)을 기대 판으로
     let r = post(s.served, "/changes/201-4/revert", "", &form);

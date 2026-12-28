@@ -36,6 +36,7 @@ use crate::words;
 type Fail = (u16, &'static str);
 
 /// 해낸 것. `goto` 는 화면 양식이 돌아갈 곳, `out` 은 `.json` 의 답이다.
+#[derive(Clone)]
 struct Did {
     code: &'static str,
     text: String,
@@ -478,7 +479,13 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
             } else {
                 crate::views::now::PATH.to_owned()
             };
-            answer(fmt, restore(web, who, first, v, form).await, &back)
+            // 같은 판의 같은 되돌리기(두 번 누름)는 첫 되돌리기의 답을 준다
+            let work = || restore(web, who, first, v, form);
+            let got = match crate::once::same_form(who, action.name, &format!("{first}/{v}"), form) {
+                Some(k) => web.once.again(&k, (409, "form_busy"), work).await,
+                None => work().await,
+            };
+            answer(fmt, got, &back)
         }
         "tag_change" => answer(fmt, tag_change(web, who, form).await, &tags_href(max_of(field(form, "max")))),
         "tag_undo" => answer(fmt, tag_undo(web, who, first, form).await, &tags_href(max_of(field(form, "max")))),

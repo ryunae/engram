@@ -222,8 +222,13 @@ fn versions_list_read_compare_and_restore() {
     );
     let page = request(s.served, "GET", "/items/307?did=version_restored", None, &served_headers()).text();
     assert!(page.contains("옛 버전의 본문으로 되돌렸습니다"), "{page}");
-    // 그사이 바뀌었으면 거절하고 그 버전으로 돌아간다
+    // 같은 양식을 두 번 누르면 둘째도 첫째의 답(다시 되돌리지 않는다)
+    let n = sent(&calls, "PUT", "/item").len();
     let r = post(s.served, "/items/307/versions/2/restore", "cur=5", &served_form());
+    assert_eq!(location(&r), "/items/307?did=version_restored");
+    assert_eq!(sent(&calls, "PUT", "/item").len(), n);
+    // 그사이 바뀌었으면(읽은 판이 낡음) 거절하고 그 버전으로 돌아간다
+    let r = post(s.served, "/items/307/versions/2/restore", "cur=4", &served_form());
     assert_eq!(location(&r), "/items/307/versions?v=2&say=version_conflict");
     let html = request(s.served, "GET", "/items/307/versions?v=2&say=version_conflict", None, &served_headers()).text();
     assert!(html.contains("data-code=\"version_conflict\""), "{html}");

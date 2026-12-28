@@ -539,3 +539,22 @@ fn note_title_field_wins_over_the_old_heading_line() {
     let (_, sent) = puts(&calls).pop().unwrap();
     assert_eq!(sent["changes"]["body"], typed);
 }
+
+#[test]
+fn same_save_pressed_twice_saves_once() {
+    // 저장을 두 번 누르면 둘째는 판이 어긋나 「다른 곳에서 먼저 바뀌었다」가 떴다(진짜 API 에서 확인, 실은 제 첫 저장).
+    // 같은 판의 같은 양식은 첫 저장의 답을 준다
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let form = served_form();
+    let f = format!("v=1&title={}&body={}", enc("아침 생각"), enc(&format!("{NOTE_BODY}두 번 누름\n")));
+    let a = post(s.served, "/items/301", &f, &form);
+    let b = post(s.served, "/items/301", &f, &form);
+    assert_eq!((location(&a), location(&b)), ("/items/301?did=saved", "/items/301?did=saved"));
+    assert_eq!(puts(&calls).len(), 1, "한 번만 저장");
+    // 글이 다르면 다른 저장이다(가짜 API 도 저장하면 판이 2가 된다)
+    let g = f.replace("%EB%91%90+%EB%B2%88", "%EC%84%B8+%EB%B2%88").replacen("v=1", "v=2", 1);
+    assert_ne!(g.replacen("v=2", "v=1", 1), f);
+    assert_eq!(location(&post(s.served, "/items/301", &g, &form)), "/items/301?did=saved");
+    assert_eq!(puts(&calls).len(), 2);
+}

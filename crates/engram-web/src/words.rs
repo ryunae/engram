@@ -871,6 +871,7 @@ pub fn reason(code: &str) -> &'static str {
         "not_skipped" => "제외한 날이 아닙니다.",
         "too_many_skips" => "제외한 날이 너무 많습니다. 반복을 고치거나 일정을 나눠 주세요.",
         "version_conflict" => "다른 곳에서 먼저 바뀌었습니다. 새로 읽은 화면을 보고 다시 해 주세요.",
+        "form_busy" => "같은 양식을 저장하는 중입니다. 잠시 뒤 새로 열어 보세요.",
         "not_latest" => "그 뒤에 다른 변경이 있어 되돌리지 않았습니다.",
         "cannot_revert" => "이 변경은 여기서 되돌리지 못합니다.",
         "repeat_no_undo" => "반복 할 일은 끝내면 다음 회차가 생겨 여기서 되돌리지 않습니다.",
