@@ -41,6 +41,25 @@ pub const ITEM_EDIT: &str = "item-edit";
 /// 긴 본문의 쪽 넘기기(앞 쪽, 다음 쪽)와 쪽을 맞추지 못했다는 알림.
 pub const TURN: &str = "turn";
 pub const SEAM_FAIL: &str = "seam-fail";
+/// 노트 손보기(2026-12-28): 본문 칸의 올리기 줄, 항목 화면의 파일 올리기 양식과 버전 관리·파일 올리기 링크,
+/// 새 노트 양식, 버전 관리 화면(목록 줄, 고른 버전, 비교 조각), 태그 화면(고르기 양식, 미리 보기, 최근 작업, 합친 이름).
+/// 별자리의 노트 손보기 길(새 노트, 태그).
+pub const NOTE_TOOLS: &str = "note-tools";
+pub const BODY_UP: &str = "body-up";
+pub const ITEM_UPLOAD: &str = "item-upload";
+pub const VERSIONS_OPEN: &str = "versions-open";
+pub const UPLOAD_OPEN: &str = "upload-open";
+pub const NOTE_NEW: &str = "note-new";
+pub const VERSIONS: &str = "versions";
+pub const VERSION_ROW: &str = "version-row";
+pub const VERSION: &str = "version";
+pub const VERSION_PIECE: &str = "version-piece";
+pub const TAGS: &str = "tags";
+pub const TAG_FORM: &str = "tag-form";
+pub const TAG_PREVIEW: &str = "tag-preview";
+pub const TAG_OPS: &str = "tag-ops";
+pub const TAG_OP: &str = "tag-op";
+pub const TAG_ALIASES: &str = "tag-aliases";
 /// 할 일·일정 자세히(화면 14). 줄마다 `data-key`.
 pub const PLAN: &str = "plan";
 /// 제안 하나(`/proposals/{id}`)와 그 바뀔 값, 「고쳐서」 양식. 항목 화면의 봇 제안 여백.
@@ -184,6 +203,23 @@ pub const LEDGER_LINE: &str = "ledger-line";
 pub const LEDGER_EDIT_LINE: &str = "ledger-edit-line";
 pub const LEDGER_RECEIPT: &str = "ledger-receipt";
 pub const LEDGER_BALANCE: &str = "ledger-balance";
+/// 회계 셋째 묶음(내역, 통계, 찾기): 거래 한 줄(줄 전체가 거래 링크, `data-id`, `data-transfer`, `data-void`), 내역 추가 양식,
+/// 통계의 개인/사업 칩 줄, 찾기 양식. 구역(`data-section`)은 아래 SEC_LEDGER_* 다.
+pub const LEDGER_ROW: &str = "ledger-row";
+pub const LEDGER_ADD: &str = "ledger-add";
+pub const LEDGER_ENTITIES: &str = "ledger-entities";
+pub const LEDGER_FIND: &str = "ledger-find";
+pub const SEC_LEDGER_ADD: &str = "ledger-add";
+pub const SEC_LEDGER_DAYS: &str = "ledger-days";
+pub const SEC_LEDGER_MONTHLY: &str = "ledger-monthly";
+pub const SEC_LEDGER_CATS: &str = "ledger-categories";
+pub const SEC_LEDGER_PROJECTS: &str = "ledger-projects";
+pub const SEC_LEDGER_VAT: &str = "ledger-vat";
+pub const SEC_LEDGER_FOUND: &str = "ledger-found";
+/// 앞뒤로 넘기는 줄(공용 부품, 달이나 해), 막대 그림(공용 부품, 두 값 묶음 막대), 비중 막대(공용 부품).
+pub const STEP: &str = "step";
+pub const BARS: &str = "bars";
+pub const GAUGE: &str = "gauge";
 /// 이름과 값 줄(공용 부품, 거래 내용 같은 것).
 pub const FACTS: &str = "facts";
 /// 기억 화면(`/about/_memory`)과 그 안: 기억 하나(`data-id`, `data-state` 는 proposal, confirmed), 한꺼번에 받아들이는 양식,
@@ -207,3 +243,26 @@ pub const CAL_SLOT: &str = "cal-slot";
 pub const CAL_VIEWS: &str = "cal-views";
 pub const CAL_DAY: &str = "cal-day";
 pub const CAL_ADD: &str = "cal-add";
+/// 찾기 칸(공용 부품 `parts::find_bar`)과 그 칩 줄. 찾기 화면은 종류 칩(`data-code` 는 all, task, event, note)이다.
+pub const FIND_BAR: &str = "find-bar";
+pub const FIND_KINDS: &str = "find-kinds";
+/// 찾기 화면의 뜻으로 찾은 것(`data-section`)과, 쪽이 뜬 뒤 그것을 읽어 오는 칸.
+pub const SEC_NEAR: &str = "near";
+pub const FIND_NEAR_LATER: &str = "find-near-later";
+/// 식단 표(`/about/_meals`)와 그 안: 머리 줄, 날 하나(`data-day`, `data-id`, 줄 전체가 그날 식단 노트로 가는 링크), 끼니 칸
+/// (`data-slot`), 끼니 적기 칸. 표 모양은 공용 부품 `parts::link_table` 이다.
+pub const MEALS: &str = "meals";
+pub const LINK_TABLE: &str = "link-table";
+pub const TABLE_ROW: &str = "table-row";
+pub const TABLE_CELL: &str = "table-cell";
+pub const MEAL_ADD: &str = "meal-add";
+/// 원고 화면(`/write`, `data-page` 는 books, toc, piece)과 그 안: 원고 하나(목록 줄, `data-id`), 차례 줄(`data-id`, `data-depth`,
+/// `data-role-name` 은 scene, chapter, episode), 새 글 양식, 글 고치기 양식, 옮기기 양식, 파일로 받기 링크 줄(`data-format`).
+pub const MS: &str = "ms";
+pub const MS_BOOK: &str = "ms-book";
+pub const MS_LINE: &str = "ms-line";
+pub const MS_ADD: &str = "ms-add";
+pub const MS_EDIT: &str = "ms-edit";
+pub const MS_MOVE: &str = "ms-move";
+pub const MS_FILES: &str = "ms-files";
+pub const MS_TURN: &str = "ms-turn";

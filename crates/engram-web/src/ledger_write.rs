@@ -31,6 +31,13 @@
 //!   name, mime, hex 로 한 번에. 빼기(`POST /ledger/txn/{id}/receipts/{file}/drop`): `POST /ledger/receipt/drop`.
 //! - 잔액 맞추기(`POST /ledger/balances/fix`): 칸 `account`, `as_of`, `balance` 를 `POST /ledger/opening` 으로.
 //!
+//! 셋째 묶음(내역 손으로 넣기, 옛 화면 거래 입력과 같다).
+//! - 내역 추가(`POST /ledger/txns/add`): 칸 `amount`(원, 부호 없이), `date`, `account`(통장/카드), `category`, `entity`, `counterparty`,
+//!   `memo`, `vat`(세액) 또는 `vat10`(금액의 11분의 1, 반올림), `draft`. 분류 계정의 종류로 방향을 정한다: 수입이면 통장/카드에
+//!   들어온 돈(+), 지출이면 나간 돈(-), 통장·카드·자본이면 이체(보내는 통장/카드에서 나간 돈, 세액은 넣지 않는다). 가계부식
+//!   본문으로 `POST /ledger/draft` 를 부르고 `draft` 가 아니면 바로 `POST /ledger/post` 로 확정한다. 확정이 거절되면 임시 저장은
+//!   남는다(검토에서 확정). 받지 않으면 친 값 그대로 내역 화면을 다시 그린다.
+//!
 //! 답: 화면 양식(HTML)은 303 으로 받은 내역(`/ledger/inbox`), 검토, 그 거래, 잔액, 그 달 마감 화면에 돌아가 알림을 띄운다.
 //! `.json`·`.md`(Accept)로 물으면 결과를 바로 준다. 설정에서 회계 모듈이 꺼져 있으면 없는 주소(404 페이지)다.
 
@@ -49,7 +56,8 @@ use crate::api::{ApiFail, bearer};
 use crate::format::Format;
 use crate::guard::Caller;
 use crate::ledger::{HOLD_SUFFIX, is_month, month_label, row_key};
-use crate::views::ledger::{BALANCES, CLOSE, EDIT_LINES, INBOX, POST_TOP, REVIEW, on, txn_href};
+use crate::upload::{FILE_MAX, MIME_MAX, UPLOAD_MAX};
+use crate::views::ledger::{BALANCES, CLOSE, EDIT_LINES, INBOX, POST_TOP, REVIEW, TXNS, on, txn_href};
 use crate::words;
 
 /// 거절: (상태 코드, 알림 코드).
@@ -69,13 +77,6 @@ const SKIP_REASON: &str = "화면에서 제외";
 const DISCARD_REASON: &str = "화면에서 버림";
 /// 거래를 고칠 때 까닭 칸을 비우면 남기는 까닭(옛 화면과 같은 글).
 const REDO_REASON: &str = "검토에서 고침";
-/// 영수증 파일 한도(API 와 같은 10MB)와 양식 본문 한도(파일과 머리글, 숨은 칸).
-/// 파일 형식 글자 길이(브라우저가 붙인 값).
-const MIME_MAX: usize = 100;
-pub const FILE_MAX: usize = 10 * 1024 * 1024;
-const UPLOAD_MAX: usize = FILE_MAX + 64 * 1024;
-/// 파일 이름 한도(API 와 같다).
-const FILE_NAME_MAX: usize = 200;
 /// 거래처, 메모 한도(DB `txn_fields` 와 같다).
 const COUNTERPARTY_MAX: usize = 200;
 const MEMO_MAX: usize = 500;
@@ -348,22 +349,6 @@ fn redo_body(form: &[(String, String)], was: &Value) -> Result<Vec<(&'static str
     Ok(p)
 }
 
-fn hex(bytes: &[u8]) -> String {
-    const D: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push(D[usize::from(b >> 4)] as char);
-        out.push(D[usize::from(b & 15)] as char);
-    }
-    out
-}
-
-/// 올린 파일 이름: 경로가 붙어 오면 끝만, 제어 글자는 빼고 200자까지.
-fn file_name(raw: &str) -> String {
-    let last = raw.rsplit(['/', '\\']).next().unwrap_or("").trim();
-    last.chars().filter(|c| !c.is_control()).take(FILE_NAME_MAX).collect()
-}
-
 /// 영수증 붙이기(multipart 본문). 본문은 여기서 읽는다(다른 쓰기의 칸 읽기보다 한도가 크다).
 async fn receipt_add(web: &Web, who: &Caller, txn: &str, req: Request) -> Result<Did, Fail> {
     let owner = web.cfg.owner.as_deref().map(Value::str).ok_or((403, "not_owner"))?;
@@ -380,7 +365,7 @@ async fn receipt_add(web: &Web, who: &Caller, txn: &str, req: Request) -> Result
     if mime.len() > MIME_MAX || !(mime.starts_with("image/") || mime == "application/pdf") {
         return Err((400, "ledger_bad_file"));
     }
-    let name = file_name(&up.name);
+    let name = crate::upload::file_name(&up.name);
     if name.is_empty() {
         return Err((400, "ledger_need_file"));
     }
@@ -388,12 +373,80 @@ async fn receipt_add(web: &Web, who: &Caller, txn: &str, req: Request) -> Result
         ("txn_id", num(txn)),
         ("name", Value::str(&name)),
         ("mime", Value::str(&mime)),
-        ("hex", Value::str(hex(&up.bytes))),
+        ("hex", Value::str(crate::upload::hex(&up.bytes))),
         ("actor", owner),
     ];
     let b = bearer(who, || web.cfg.owner_token());
     let out = web.api.send_file(b, "/ledger/receipt", &body(p)).await.map_err(fail_of)?;
     Ok(Did { code: "ledger_receipt", n: 0, run: None, out, goto: None })
+}
+
+/// 켜는 칸(체크 상자, 숨은 칸) 값.
+fn on_flag(form: &[(String, String)], k: &str) -> bool {
+    matches!(field(form, k), Some("1" | "on" | "true"))
+}
+
+/// 계정 목록(`GET /ledger/accounts`)에서 코드 하나의 종류.
+fn kind_in<'a>(accounts: &'a Value, code: &str) -> Option<&'a str> {
+    match accounts {
+        Value::List(l) => l.iter().find(|a| str_in(a, "code") == code).map(|a| str_in(a, "type")),
+        _ => None,
+    }
+}
+
+/// 내역 추가 양식을 가계부식 `ledger.draft` 본문으로. `accounts` 는 지금 계정 목록이다(분류 종류로 방향을 정한다).
+fn add_body(form: &[(String, String)], accounts: &Value) -> Result<Vec<(&'static str, Value)>, Fail> {
+    let amount = won_of(field(form, "amount").unwrap_or("")).filter(|x| *x > 0).ok_or((400, "ledger_bad_amount"))?;
+    let date = day_of(field(form, "date").unwrap_or(""))?;
+    let account = code(form, "account", "ledger_need_account")?;
+    let category = code(form, "category", "ledger_need_category")?;
+    if account == category {
+        return Err((400, "ledger_same_account"));
+    }
+    if !matches!(kind_in(accounts, account), Some("asset" | "liability")) {
+        return Err((400, if kind_in(accounts, account).is_none() { "ledger_unknown_account" } else { "ledger_bad_kind" }));
+    }
+    let (signed, transfer) = match kind_in(accounts, category) {
+        Some("income") => (amount, false),
+        Some("expense") => (-amount, false),
+        Some("asset" | "liability" | "equity") => (-amount, true),
+        _ => return Err((400, "ledger_unknown_account")),
+    };
+    let entity = field(form, "entity").unwrap_or("");
+    let cp = field(form, "counterparty").unwrap_or("");
+    let memo = field(form, "memo").unwrap_or("");
+    if !fits(entity, CODE_MAX) || !fits(cp, COUNTERPARTY_MAX) || !fits(memo, MEMO_MAX) {
+        return Err((400, "ledger_invalid"));
+    }
+    // 세액: 「11분의 1로 계산」이 켜져 있으면 금액에서 셈(반올림), 아니면 친 값. 이체에는 넣지 않는다
+    let vat = if transfer {
+        None
+    } else if on_flag(form, "vat10") {
+        Some((amount + 5) / 11).filter(|v| *v > 0)
+    } else {
+        match field(form, "vat").unwrap_or("") {
+            "" => None,
+            v => Some(won_of(v).ok_or((400, "ledger_bad_vat"))?).filter(|v| *v > 0),
+        }
+    };
+    if vat.is_some_and(|v| v >= amount) {
+        return Err((400, "ledger_bad_vat"));
+    }
+    let mut p = vec![
+        ("date", Value::str(date)),
+        ("account", Value::str(account)),
+        ("category", Value::str(category)),
+        ("amount", Value::int(signed)),
+    ];
+    for (k, v) in [("entity", entity), ("counterparty", cp), ("memo", memo)] {
+        if !v.is_empty() {
+            p.push((k, Value::str(v)));
+        }
+    }
+    if let Some(v) = vat {
+        p.push(("vat", Value::int(v)));
+    }
+    Ok(p)
 }
 
 /// 동작 하나를 API 로. `vals` 는 경로의 값(줄, 묶음, 달, 거래, 파일)이다.
@@ -579,6 +632,21 @@ async fn act(web: &Web, who: &Caller, name: &str, vals: &[String], form: &[(Stri
             let same = matches!(&out, Value::Dict(m) if matches!(m.get("diff"), Some(Value::Int(d)) if d == "0"));
             Ok(did(if same { "ledger_balance_same" } else { "ledger_opened" }, out))
         }
+        "ledger_add" => {
+            let accounts = web.api.get(b.clone(), "/ledger/accounts".to_owned()).await.map_err(fail_of)?;
+            let mut p = add_body(form, &accounts)?;
+            p.push(("actor", owner.clone()));
+            let made = call(web, b.clone(), "/ledger/draft", body(p)).await?;
+            let tid = int_of(&made, "id").ok_or((502, "api_broken"))?;
+            let draft = on_flag(form, "draft");
+            let out = if draft {
+                made
+            } else {
+                call(web, b, "/ledger/post", body(vec![("ids", Value::List(vec![num(&tid)])), ("actor", owner)])).await?
+            };
+            // 화면 양식은 넣은 날의 달 내역으로 돌아간다(`back`). .json·.md 는 새 거래 주소를 준다
+            Ok(Did { code: if draft { "ledger_drafted" } else { "ledger_added" }, n: 0, run: None, out, goto: Some(txn_href(&tid)) })
+        }
         _ => Err((501, "not_built")),
     }
 }
@@ -619,6 +687,17 @@ fn back(name: &str, vals: &[String], form: &[(String, String)]) -> (String, char
         | "ledger_rule_drop" => (REVIEW.to_owned(), '?'),
         "ledger_redo" | "ledger_void" | "ledger_receipt" | "ledger_receipt_drop" if digits(first) => (txn_href(first), '?'),
         "ledger_opening" => (BALANCES.to_owned(), '?'),
+        // 넣은 날의 달 내역으로 돌아가고, 다음 내역에 같은 통장/카드와 개인/사업을 미리 고른다
+        "ledger_add" => {
+            let month = field(form, "date").and_then(|d| d.get(..7)).filter(|m| is_month(m)).unwrap_or("");
+            let mut q: Vec<(&str, &str)> = Vec::new();
+            if !month.is_empty() {
+                q.push(("month", month));
+            }
+            q.push(("acc", field(form, "account").unwrap_or("")));
+            q.push(("ent", field(form, "entity").unwrap_or("")));
+            (format!("{TXNS}?{}", engram_core::py::urlencode(&q)), '&')
+        }
         _ => (INBOX.to_owned(), '?'),
     }
 }
@@ -638,12 +717,17 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
         return crate::views::render(web, &crate::doc::Doc::fail(404, "not_found", None), fmt);
     }
     let got = act(web, who, action.name, vals, form).await;
-    // 거래 고치기를 받지 않으면 친 값 그대로 거래 화면을 다시 그린다(친 줄을 잃지 않게)
-    if let (Format::Html, "ledger_redo", Err((status, code))) = (fmt, action.name, &got) {
+    // 거래 고치기, 내역 추가를 받지 않으면 친 값 그대로 그 화면을 다시 그린다(친 칸을 잃지 않게)
+    if let (Format::Html, "ledger_redo" | "ledger_add", Err((status, code))) = (fmt, action.name, &got) {
         let first = vals.first().map_or("", String::as_str);
         let code = say_of(action.name, code);
-        let ask = crate::views::ledger::Ask { did: None, say: Some(code), n: None, run: None, month: None };
-        let mut d = crate::views::ledger::txn(web, who, first, &ask, Some(form)).await;
+        let month = field(form, "date").and_then(|d| d.get(..7)).filter(|m| is_month(m));
+        let ask = crate::views::ledger::Ask { did: None, say: Some(code), n: None, run: None, month, look: Default::default() };
+        let mut d = if action.name == "ledger_add" {
+            crate::views::ledger::txns(web, who, &ask, Some(form)).await
+        } else {
+            crate::views::ledger::txn(web, who, first, &ask, Some(form)).await
+        };
         if d.error.is_none() {
             d.status = *status;
         }
@@ -669,8 +753,8 @@ fn finish(action: &'static Action, vals: &[String], form: &[(String, String)], f
     match (fmt, got) {
         (Format::Html, Ok(d)) => {
             let (to, sep) = match &d.goto {
-                Some(g) => (g.clone(), '?'),
-                None => back(action.name, vals, form),
+                Some(g) if action.name != "ledger_add" => (g.clone(), '?'),
+                _ => back(action.name, vals, form),
             };
             let mut to = format!("{to}{sep}did={}", d.code);
             if matches!(d.code, "ledger_auto" | "ledger_posted" | "ledger_reclassed" | "ledger_reclass_rule" | "ledger_confirmed") {

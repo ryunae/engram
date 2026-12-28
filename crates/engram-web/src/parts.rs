@@ -8,14 +8,17 @@ use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
-    Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, FixForm, Go, ItemView, Kind, Lane, Level, Link, LinkForm,
-    LinkView, MapView, Mark, MergeForm, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox,
-    Section, SendDiff, SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who, You,
+    Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, FindBar, Fix, FixForm, Go, ItemView, Kind, Lane, Later, Level, Link,
+    LinkForm, LinkView, MapView, Mark, MergeForm, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score,
+    SeatBox, Section, SendDiff, SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite, star_icon};
 use crate::role;
 use crate::views::now;
 use crate::words;
+
+/// 원고 화면(`/write`). 이 파일의 공용 부품을 쓴다.
+mod ms;
 
 /// 폴링 htmx 설정. 표시 CSS 를 스스로 넣지 않게 한다(CSP).
 const HTMX_CONFIG: &str = r#"{"includeIndicatorCSS":false}"#;
@@ -65,6 +68,10 @@ fn action_icon(name: &str) -> Option<Icon> {
         "star_split" => Icon::Layers,
         "star_skip" => Icon::Reject,
         "star_fix" | "star_move" | "star_rename" => Icon::Edit,
+        // 노트 손보기
+        "note_new" | "item_file" | "file_add" => Icon::Add,
+        "version_restore" | "tag_undo" => Icon::Revert,
+        "tag_change" => Icon::Edit,
         _ => return None,
     })
 }
@@ -76,7 +83,7 @@ pub fn who_badge(w: &Who, size: Size) -> Html {
     }
 }
 
-fn hidden(a: &Act) -> Html {
+pub(crate) fn hidden(a: &Act) -> Html {
     html! { @for (k, v) in &a.fields { input type="hidden" name=(k) value=(v); } }
 }
 
@@ -393,7 +400,7 @@ pub fn seat_box(b: &SeatBox) -> Html {
 }
 
 /// 입력 칸 하나(이름표, 칸, 도움말). 고치는 양식의 모든 칸이 같은 폭과 높이를 쓴다(입력 칸과 같은 `.in`).
-fn field(label: &str, name: &str, value: &str, max: usize, hint: Option<&str>, required: bool) -> Html {
+pub(crate) fn field(label: &str, name: &str, value: &str, max: usize, hint: Option<&str>, required: bool) -> Html {
     field_in(label, name, value, max, hint, required, None)
 }
 
@@ -408,13 +415,31 @@ fn field_in(label: &str, name: &str, value: &str, max: usize, hint: Option<&str>
     }
 }
 
-/// 파일 고르기 칸(공용 부품, 입력 칸과 같은 `.fld .in`). 하나만 고른다.
-fn file_field(label: &str, name: &str, accept: &str, hint: Option<&str>) -> Html {
+/// 파일 고르기 칸(공용 부품, 입력 칸과 같은 `.fld .in`). 하나만 고른다. `accept` 가 비면 아무 파일이나 받는다.
+pub(crate) fn file_field(label: &str, name: &str, accept: &str, hint: Option<&str>) -> Html {
     html! {
         label.fld.file {
             span.lb { (label) }
-            span.in { input type="file" name=(name) accept=(accept) required; }
+            span.in { input type="file" name=(name) accept=[(!accept.is_empty()).then_some(accept)] required; }
             @if let Some(h) = hint { span.hint { (h) } }
+        }
+    }
+}
+
+/// 본문 칸(공용 부품). 항목 고치기와 새 노트가 같은 칸이다. `up` 이 있으면 그림과 파일을 붙여넣거나 끌어다 놓거나 「파일 넣기」로
+/// 골라 올리고 커서 자리에 그 링크 글을 넣는다(스크립트가 맡는다. 스크립트가 없으면 단추 줄이 숨은 채로 남는다).
+pub fn body_area(value: &str, up: Option<&Act>) -> Html {
+    html! {
+        label.fld {
+            span.lb { (words::ITEM_BODY_LABEL) }
+            textarea.area name="body" rows="14" maxlength=(crate::views::item::NOTE_EDIT_MAX) data-up=[up.map(|a| a.path.as_str())] { (value) }
+        }
+        @if let Some(a) = up {
+            div.upbar data-role=(role::BODY_UP) data-busy=(words::UPLOAD_BUSY) data-fail=(words::UPLOAD_FAIL) data-big=(words::reason("file_big")) {
+                input type="file" multiple hidden;
+                button.b type="button" data-action=(a.action.name) { (icon(Icon::Add, Size::Row)) span { (a.label()) } }
+                span.said role="status" aria-live="polite" {}
+            }
         }
     }
 }
@@ -434,12 +459,7 @@ fn edit_form(it: &ItemView, e: &Edit) -> Html {
             }
             @if let Some(p) = &e.project { (field(words::ITEM_PROJECT_LABEL, "project", p, TITLE_MAX, None, false)) }
             @for (k, v) in &e.fields { (field(k, &format!("f.{k}"), v, FIELD_MAX, None, false)) }
-            @if let Some(b) = &e.body {
-                label.fld {
-                    span.lb { (words::ITEM_BODY_LABEL) }
-                    textarea.area name="body" rows="14" maxlength=(crate::views::item::BODY_EDIT_MAX) { (b) }
-                }
-            }
+            @if let Some(b) = &e.body { (body_area(b, e.up.as_ref())) }
             @if let Some(why) = e.body_off { p.hint.warn { (icon(Icon::Warn, Size::Small)) span { (words::reason(why)) } } }
             @if let Some(t) = &e.tags { (field(words::ITEM_TAGS_LABEL, "tags", t, crate::views::item::TAGS_TEXT_MAX, Some(words::ITEM_TAGS_HINT), false)) }
             div.acts {
@@ -495,13 +515,7 @@ pub fn link_form(f: &LinkForm, you: &You) -> Html {
             @if let Some(n) = f.note { p.hint { span { (n) } } }
             form.edit method="get" action=(f.find) role="search" {
                 input type="hidden" name="link" value=(f.code);
-                div.fld {
-                    label.lb for="link-q" { (words::LINK_FIND_LABEL) }
-                    div.bar {
-                        span.in { input id="link-q" type="search" name="q" value=(f.q) maxlength="100" autocomplete="off"; }
-                        button.b.p type="submit" { (icon(Icon::Search, Size::Row)) span { (words::LINK_FIND) } }
-                    }
-                }
+                (search_field("link-q", words::LINK_FIND_LABEL, true, &f.q, None, 100, words::LINK_FIND))
             }
             @if f.rows.is_empty() {
                 p.empty { (f.empty) }
@@ -510,6 +524,97 @@ pub fn link_form(f: &LinkForm, you: &You) -> Html {
             }
             @if f.more > 0 { p.more data-role=(role::MORE) { (words::more(f.more)) } }
             div.acts { a.b href=(f.cancel) { (icon(Icon::Reject, Size::Row)) span { (words::LINK_CLOSE) } } }
+        }
+    }
+}
+
+/// 찾는 말 칸 한 줄(공용 부품): 칸 이름, 찾는 말 칸, 찾기 단추. 잇기 양식(`link_form`), 찾기 칸(`find_bar`), 회계 찾기가 같은 부품이다.
+/// 칸 이름을 숨기면(`show_label` 거짓) 읽는 사람에게만 들리고 보이는 이름은 칸 안의 흐린 글이다.
+fn search_field(id: &str, label: &str, show_label: bool, q: &str, placeholder: Option<&str>, max: usize, button: &str) -> Html {
+    html! {
+        div.fld {
+            label.lb.vh[!show_label] for=(id) { (label) }
+            div.bar {
+                span.in { input id=(id) type="search" name="q" value=(q) maxlength=(max) autocomplete="off" placeholder=[placeholder]; }
+                button.b.p type="submit" { (icon(Icon::Search, Size::Row)) span { (button) } }
+            }
+        }
+    }
+}
+
+/// 찾기 칸(공용 부품): 찾는 말 칸 하나와 찾기 단추(GET 양식), 그 아래 거르기 칩 줄. 찾기 화면과 식단 표가 쓴다.
+/// 주소의 찾는 말(`q`), 보인 수(`n`), 고른 칩 값은 알림 뒤에도 주소에 남긴다(web.js 의 `data-keep-query`): 새로 열어도 같은 결과다.
+pub fn find_bar(b: &FindBar) -> Html {
+    let id = format!("q-{}", b.action.trim_start_matches('/').replace('/', "-"));
+    let keep = std::iter::once("q n").chain(b.keep.iter().map(|(k, _)| *k)).collect::<Vec<_>>().join(" ");
+    html! {
+        div.findb data-role=(role::FIND_BAR) data-keep-query=(keep) {
+            form method="get" action=(b.action) role="search" {
+                @for (k, v) in &b.keep { input type="hidden" name=(k) value=(v); }
+                (search_field(&id, b.label, false, &b.q, Some(b.placeholder), crate::views::find::QUERY_MAX, words::FIND_BUTTON))
+            }
+            (chip_links(&b.chips, role::FIND_KINDS))
+        }
+    }
+}
+
+/// 쪽이 뜬 뒤 읽어 그 자리를 바꾸는 칸(공용 부품). 쪽 맨 아래에만 두어 읽은 뒤에도 위 내용이 밀리지 않는다.
+/// 받은 조각이 비면 칸이 없어진다(htmx `swapEmpty`). 스크립트가 없으면 그냥 빈 칸이다.
+pub fn later(l: &Later) -> Html {
+    html! { div data-role=(l.role) hx-get=(l.href) hx-trigger="load" hx-swap="outerHTML swapEmpty:true" {} }
+}
+
+/// 줄 전체가 링크인 표의 한 줄(`link_table`).
+pub struct TableLine<'a> {
+    pub href: &'a str,
+    /// 첫 칸(날짜 같은 줄 이름)과 그 옆 흐린 글(오늘, 어제).
+    pub lead: &'a str,
+    pub sub: Option<&'a str>,
+    /// 나머지 칸(`head` 와 같은 차례). 빈 글은 빈 칸이다.
+    pub cells: &'a [String],
+}
+
+/// 줄 전체가 링크인 표(공용 부품, 식단 표가 처음 씀). 768 부터 머리 줄과 칸이 줄을 맞추고, 폰은 칸 이름을 앞에 단 쌓은 줄이며
+/// 빈 칸은 감춘다. 줄 끝에 화살표만 있고, 올리면 줄 전체가 밝아진다(UI 규칙 8). 칸 이름은 넓은 화면에서도 읽는 사람에게 들린다.
+pub fn link_table(what: &'static str, lead_head: &str, head: &[String], lines: &[TableLine<'_>]) -> Html {
+    html! {
+        div.ltab data-role=(what) {
+            div.thd aria-hidden="true" {
+                span { (lead_head) }
+                @for h in head { span { (h) } }
+            }
+            @for l in lines {
+                a.tr href=(l.href) data-role=(role::TABLE_ROW) {
+                    span.tl0 { b { (l.lead) } @if let Some(s) = l.sub { small { (s) } } }
+                    @for (h, c) in head.iter().zip(l.cells) {
+                        span.tc.nil[c.is_empty()] data-role=(role::TABLE_CELL) { span.tk { (h) } span.tv { (c) } }
+                    }
+                    (icon(Icon::Chev, Size::Small))
+                }
+            }
+        }
+    }
+}
+
+/// 식단 표(`/about/_meals`): 식단 적기 칸, 식단에서 찾기, 날마다 끼니 칸 표, 더보기.
+pub fn meals(v: &crate::meals::MealsView, you: &You) -> Html {
+    let add = v.add.as_ref().filter(|a| you.can_write() && you.can(a.action));
+    let lines: Vec<TableLine<'_>> =
+        v.days.iter().map(|d| TableLine { href: &d.href, lead: &d.label, sub: d.near, cells: &d.cells }).collect();
+    html! {
+        section.meals data-role=(role::MEALS) aria-label=(words::STARS_MEALS) {
+            @if let Some(a) = add { (add_line(a, v.key.as_deref(), role::MEAL_ADD, words::MEAL_ADD_LABEL, words::MEAL_ADD_PLACEHOLDER)) }
+            (find_bar(&v.find))
+            @if v.days.is_empty() {
+                p.empty { (v.empty) }
+            } @else {
+                (link_table(role::LINK_TABLE, words::MEALS_DAY, &v.slots, &lines))
+            }
+            @if let Some(h) = &v.more_href {
+                p.more data-role=(role::MORE) { a.b href=(h) { (icon(Icon::Chev, Size::Row)) span { (words::more_link(v.more)) } } }
+            } @else if v.more > 0 {
+                p.more data-role=(role::MORE) { (words::more(v.more)) }
+            }
         }
     }
 }
@@ -581,6 +686,10 @@ fn item_body(it: &ItemView, you: &You) -> Html {
                 @if it.seam_fail { p.hint.warn data-role=(role::SEAM_FAIL) { (icon(Icon::Warn, Size::Small)) span { (words::SEAM_FAIL) } } }
                 // 긴 본문을 고치지 않는다는 알림은 고치는 양식이 한다(읽을 때는 본문 전부가 보인다)
                 @if let Some(t) = &it.turn { (turn(t)) }
+                // 파일 올리기 양식은 본문 아래에 펼친다(단추 줄 대신)
+                @if let Some((u, f)) = it.upload.as_ref().and_then(|u| u.form.as_ref().map(|f| (u, f))) {
+                    (upload_form(f, &u.back))
+                } @else {
                 @if let Some(sd) = &it.send {
                     @if let Some(l) = &sd.line {
                         p.hint.warn[sd.warn] data-role=(role::LIBRETTO_SIDE) data-state=(sd.code) {
@@ -594,6 +703,9 @@ fn item_body(it: &ItemView, you: &You) -> Html {
                             (icon(Icon::Edit, Size::Row)) span { (e.act.action.label) }
                         }
                     }
+                    @if let Some(u) = &it.upload {
+                        a.b href=(u.href) data-role=(role::UPLOAD_OPEN) { (icon(Icon::Add, Size::Row)) span { (words::UPLOAD_OPEN) } }
+                    }
                     // 차례는 보통 앱을 따른다: 고치기, 끝내기 같은 일, 옮겨 가는 길, 맨 끝에 그만두기와 휴지통
                     @for a in acts.iter().filter(|a| !retires(a)) { (act_button(a)) }
                     @if let Some(f) = &it.stars_fix {
@@ -605,8 +717,29 @@ fn item_body(it: &ItemView, you: &You) -> Html {
                         }
                         @if let Some(u) = &sd.open { (away_link(u)) }
                     }
+                    @if let Some(v) = &it.versions {
+                        a.b href=(v) data-role=(role::VERSIONS_OPEN) { (icon(Icon::Later, Size::Row)) span { (words::VERSIONS) } }
+                    }
                     @if let Some(o) = &it.old_href { a.b href=(o) { (icon(Icon::Open, Size::Row)) span { (words::ITEM_OPEN_OLD) } } }
                     @for a in acts.iter().filter(|a| retires(a)) { (act_button(a)) }
+                }
+                }
+            }
+        }
+    }
+}
+
+/// 항목 화면의 파일 올리기(본문 끝에 넣는다). 스크립트 없이 되는 양식이다.
+fn upload_form(f: &Act, back: &str) -> Html {
+    html! {
+        section.fixf aria-labelledby="h-up" data-role=(role::ITEM_UPLOAD) {
+            h2 id="h-up" { (icon(Icon::Add, Size::Row)) span { (words::UPLOAD_OPEN) } }
+            form.edit method="post" action=(f.path) enctype="multipart/form-data" data-shrink="" {
+                (hidden(f))
+                (file_field(words::UPLOAD_LABEL, "file", "", Some(words::UPLOAD_HINT)))
+                div.acts {
+                    button.b.p type="submit" data-role=(role::ACTION) data-action=(f.action.name) { (icon(Icon::Add, Size::Row)) span { (f.label()) } }
+                    a.b href=(back) { (icon(Icon::Reject, Size::Row)) span { (words::UPLOAD_CANCEL) } }
                 }
             }
         }
@@ -851,17 +984,28 @@ pub fn switch(label: &str, on: bool, state: &str, act: Option<&Act>, describe: O
 }
 
 /// 안쪽 모듈 줄(「연결」 화면 아래). 있는지는 설정 파일이 정한다. 바깥 모듈은 위의 카드(`module_card`)다.
-pub fn modules(list: &[ModuleLine]) -> Html {
+pub fn modules(list: &[ModuleLine], you: &You) -> Html {
+    // 새 화면이 있는 켜진 안쪽 모듈은 그 화면으로 간다(폰에서 메뉴 칸이 접혀도 여기서 연다). 회계는 주인 쪽만 본다
+    let href = |l: &ModuleLine| match l.name {
+        _ if !l.on => None,
+        crate::views::ledger::MODULE if crate::views::ledger::owner_side(you.code) => Some(crate::views::ledger::INBOX),
+        crate::views::ms::MODULE => Some(crate::views::ms::PATH),
+        _ => None,
+    };
     html! {
         section.sec.mods data-role=(role::MODULES) aria-labelledby="h-mods" {
             h2 id="h-mods" { (words::MODULES_TITLE) }
             ul {
                 @for l in list {
                     li data-module=(l.name) data-on=(l.on) {
-                        span.mt {
-                            span { (l.title) }
-                            // 켜짐은 당연한 상태라 배지를 달지 않는다
-                            @if !l.on { span.st data-state="off" { (words::MODULE_OFF) } }
+                        @if let Some(h) = href(l) {
+                            (link_row(h, html! { span { (l.title) } }))
+                        } @else {
+                            span.mt {
+                                span { (l.title) }
+                                // 켜짐은 당연한 상태라 배지를 달지 않는다
+                                @if !l.on { span.st data-state="off" { (words::MODULE_OFF) } }
+                            }
                         }
                     }
                 }
@@ -1010,7 +1154,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Section(s) => section(s, you),
         Block::Bot(c) => bot_card(c, you),
         Block::Set(v) => set_view(v, you),
-        Block::Modules(m) => modules(m),
+        Block::Modules(m) => modules(m, you),
         Block::Module(m) => module_card(m),
         Block::Map(m) => star_map(m),
         Block::Star(h) => star_head(h, you),
@@ -1019,9 +1163,14 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Rename(f) => rename_form(f),
         Block::Merge(f) => merge_form(f, you),
         Block::Send(v) => send_view(v, you),
+        Block::Notes(v) => crate::notes::html(v, you),
         Block::Ledger(v) => ledger(v, you),
         Block::Memory(v) => memory(v, you),
         Block::Cal(v) => cal(v, you),
+        Block::FindBar(b) => find_bar(b),
+        Block::Later(l) => later(l),
+        Block::Meals(v) => meals(v, you),
+        Block::Ms(v) => ms::view(v, you),
     }
 }
 
@@ -1505,6 +1654,9 @@ pub fn toast(t: &Toast, you: &You) -> Html {
 
 /// 폰 아래 막대에 그대로 두는 바깥 모듈 칸 수. 넘으면 첫 칸 뒤는 접고 「모듈」 칸(연결 화면)으로 간다.
 const PHONE_MODS: usize = 2;
+/// 768 부터 위 막대에 두는 모듈 칸 수. 위 막대는 어느 폭이나 쪽 폭(760)이라 기본 칸 넷과 함께 한 줄에 드는 수다(칸이 폰보다
+/// 많으면 칸 안 여백을 줄인다). 넘는 칸은 접고 위 막대의 「연결」로 간다.
+const TOP_MODS: usize = 3;
 
 /// 탭. 폰은 아래 막대, 768 부터는 위 막대 안. 아직 없는 화면은 누르지 못하게 「준비 중」으로 둔다.
 /// 켜진 바깥 모듈은 기본 탭 뒤에 그 이름으로 칸이 생긴다(끄면 사라진다). 연결 전이면 그림이 경고로 바뀐다.
@@ -1520,21 +1672,23 @@ pub fn tabs(current: Option<Tab>, mods: &[ModTab]) -> Html {
         }
     };
     let fold = mods.len() > PHONE_MODS;
+    // 지금 연 모듈이 폰에서 접혔으면 「모듈」 칸이 열린 칸이다
+    let folded_here = fold && mods.iter().skip(1).any(|m| current == Some(Tab::Module(m.name)));
     html! {
-        nav.tabs data-role=(role::TABS) aria-label=(words::MAIN_NAV) {
+        nav.tabs.many[fold] data-role=(role::TABS) aria-label=(words::MAIN_NAV) {
             (item(Tab::Now, Some("/now"), Icon::Now, words::TAB_NOW))
             (item(Tab::Events, Some(crate::events::PATH), Icon::Event, words::TAB_EVENTS))
             (item(Tab::Stars, Some(crate::views::stars::PATH), Icon::Stars, words::TAB_STARS))
             (item(Tab::Bots, Some(crate::views::bots::PATH), Icon::Bots, words::TAB_BOTS))
             @for (i, m) in mods.iter().enumerate() {
                 @let here = current == Some(Tab::Module(m.name));
-                a.tab.wn[m.warn].fold[fold && i > 0] href=(m.href) data-role=(role::TAB) data-module=(m.name) aria-current=[here.then_some("page")] {
+                a.tab.wn[m.warn].fold[fold && i > 0].tfold[i >= TOP_MODS] href=(m.href) data-role=(role::TAB) data-module=(m.name) aria-current=[here.then_some("page")] {
                     (icon(if m.warn { Icon::Warn } else { m.icon }, Size::Menu))
                     span { (m.title) @if m.warn { span.vh { ", " (words::LINK_WAITING) } } }
                 }
             }
             @if fold {
-                a.tab.more href=(crate::outer::PATH) data-role=(role::TAB) aria-current=[(current == Some(Tab::Links)).then_some("page")] {
+                a.tab.more href=(crate::outer::PATH) data-role=(role::TAB) aria-current=[(current == Some(Tab::Links) || folded_here).then_some("page")] {
                     (icon(Icon::Layers, Size::Menu)) span { (words::MENU_MORE) }
                 }
             }
@@ -1659,6 +1813,9 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 script src=(assets::url("htmx.min.js")) defer {}
                 // defer 가 아니다: 문서 사이 전환의 pagereveal 은 첫 그림 전에 오니 그 앞에 듣고 있어야 한다. 나머지는 DOMContentLoaded 에 시작한다
                 script src=(assets::url("web.js")) {}
+                @if d.used_actions().iter().any(|a| matches!(a.name, "file_add" | "item_file")) {
+                    script src=(assets::url("up.js")) defer {}
+                }
             }
             body class=[body_class(d)] {
                 (sprite())
@@ -1773,13 +1930,14 @@ fn fold(id: &str, code: &str, date: Option<&str>, title: &str, meta: &[String], 
 }
 
 /// 고르기 칸(공용 부품). 입력 칸과 같은 `.fld .in` 테두리와 높이에 선 아이콘 화살표. 묶음 이름이 비면 묶지 않는다.
+/// 빈 값 이름(`none`)이 비면 빈 값을 고를 수 없다(늘 값이 있는 칸, 원고가 처음 씀).
 pub fn choice(label: &str, name: &str, none: &str, groups: &[crate::ledger::Choice], on: &str, required: bool) -> Html {
     html! {
         label.fld {
             span.lb { (label) }
             span.in.sel {
                 select name=(name) required[required] {
-                    option value="" selected[on.is_empty()] { (none) }
+                    @if !none.is_empty() { option value="" selected[on.is_empty()] { (none) } }
                     @for g in groups {
                         @if g.label.is_empty() {
                             @for (v, t) in &g.opts { option value=(v) selected[on == v.as_str()] { (t) } }
@@ -1844,6 +2002,108 @@ pub fn facts(rows: &[(&str, String, Option<String>)]) -> Html {
 /// 누르면 다른 화면으로 가는 줄(공용 부품). 줄 전체가 링크이고 오른쪽 끝에 화살표만 있다. 마우스를 올리면 줄 전체가 밝아진다.
 pub fn link_row(href: &str, body: Html) -> Html {
     html! { a.lrow href=(href) { span.lt { (body) } (icon(Icon::Chev, Size::Small)) } }
+}
+
+// --- 공용 부품: 앞뒤로 넘기는 줄, 돈이 오간 줄, 두 값 막대 그림, 비중 막대, 표 (회계 셋째 묶음이 처음 씀, 2026-12-28) ---
+
+/// 앞뒤로 넘기는 줄(공용 부품, 달이나 해). 가운데가 지금 보는 것(구역 제목)이고 양쪽은 화살표 단추(44)다. 칸은 (이름, 주소).
+pub fn stepper(title: &str, prev: &(String, String), next: &(String, String)) -> Html {
+    html! {
+        div.step data-role=(role::STEP) {
+            a.b.ico.prev href=(prev.1) rel="prev" aria-label=(prev.0) { (icon(Icon::Chev, Size::Row)) }
+            h2 { (title) }
+            a.b.ico href=(next.1) rel="next" aria-label=(next.0) { (icon(Icon::Chev, Size::Row)) }
+        }
+    }
+}
+
+/// 손이 덜 가는 예외 상태 배지(공용 부품, 임시 저장이나 취소처럼). 손이 가야 하는 것은 [`warn_badge`] 다.
+pub fn note_badge(text: &str) -> Html {
+    html! { span.st data-state="note" { (text) } }
+}
+
+/// 돈이 오간 한 줄(공용 부품). 줄 전체가 그 거래 링크이고 앞 칸(날짜, 있으면), 이름과 둘째 줄(분류와 통장, 예외 배지), 금액,
+/// 화살표 차례다. 금액은 부호를 함께 쓰고 이체(부호 없는 금액)는 흐리게, 취소한 거래는 금액에 줄을 긋는다.
+pub fn money_row(r: &crate::ledger::ListRow) -> Html {
+    html! {
+        a.lrow.mrow href=(r.href) data-role=(role::LEDGER_ROW) data-id=(r.id) data-transfer=[r.transfer.then_some("1")] data-void=[r.void.then_some("1")] {
+            @if let Some(d) = &r.date { span.tm { (d) } }
+            span.tx {
+                span.t { (r.title) }
+                @if !r.meta.is_empty() || !r.flags.is_empty() {
+                    span.m {
+                        @for (i, m) in r.meta.iter().enumerate() {
+                            @if i > 0 { span.sep aria-hidden="true" { " | " } }
+                            span { (m) }
+                        }
+                        @for (t, warn) in &r.flags { @if *warn { (warn_badge(t)) } @else { (note_badge(t)) } }
+                    }
+                }
+            }
+            @if r.transfer { span.amt.zero { (crate::ledger::won(r.amount)) } } @else { (amount(r.amount)) }
+            (icon(Icon::Chev, Size::Small))
+        }
+    }
+}
+
+/// 막대 그림 위끝: 가장 큰 값을 1, 2, 4, 5, 10 x 10^k 로 올린다.
+fn nice_top(top: i128) -> i128 {
+    let mut p = 10;
+    while p * 10 <= top {
+        p *= 10;
+    }
+    [1, 2, 4, 5, 10].into_iter().map(|k| k * p).find(|v| *v >= top).unwrap_or(top)
+}
+
+/// 눈금 글자. 만 단위로 떨어지면 `250만` 처럼 줄인다.
+fn tick(v: i128) -> String {
+    let man = v >= 10_000 && v % 10_000 == 0;
+    words::lg_tick(&crate::ledger::won(if man { v / 10_000 } else { v }), man)
+}
+
+/// 두 값 묶음 막대 그림(공용 부품). 칸마다 (아래 이름, 풀이 이름, 앞 값, 뒤 값)이고 앞은 진하게, 뒤는 흐리게 그린다. 그림은 견주는
+/// 데만 쓰고 값은 그림 아래 표에 그대로 둔다. 화면 정책이 인라인 style 을 막아 길이는 SVG 속성으로 넣는다. 값이 없으면 그리지 않는다.
+pub fn pair_bars(label: &str, names: (&str, &str), slots: &[(String, String, i128, i128)]) -> Html {
+    let top = slots.iter().map(|x| x.2.max(x.3)).max().unwrap_or(0);
+    if top <= 0 {
+        return html! {};
+    }
+    let top = nice_top(top);
+    let width = slots.len() * 20;
+    html! {
+        figure.bars data-role=(role::BARS) {
+            figcaption { span.k.ka {} span { (names.0) } span.k.kb {} span { (names.1) } }
+            div.plot {
+                div.ly aria-hidden="true" { span { (tick(top)) } span { (tick(top / 2)) } span { "0" } }
+                svg viewBox=(format!("0 0 {width} 100")) preserveAspectRatio="none" role="img" aria-label=(label) {
+                    path.grid d=(format!("M0 0H{width}M0 50H{width}")) {}
+                    @for (i, (_, name, a, b)) in slots.iter().enumerate() {
+                        @for (cls, what, v, dx) in [("ba", names.0, *a, 2.5), ("bb", names.1, *b, 10.5)] {
+                            @if v > 0 {
+                                @let h = (v * 100 / top).clamp(1, 100);
+                                rect class=(cls) x=(format!("{}", i as f64 * 20.0 + dx)) y=(100 - h) width="7" height=(h) {
+                                    title { (name) " " (what) " " (crate::ledger::won(v)) }
+                                }
+                            }
+                        }
+                    }
+                    path.base d=(format!("M0 100H{width}")) {}
+                }
+                ol.lx aria-hidden="true" { @for (x, ..) in slots { li { (x) } } }
+            }
+        }
+    }
+}
+
+/// 비중 막대(공용 부품). `v` 를 `top` 에 견준 길이이고 칸 폭을 다 쓴다. 값 글은 옆 칸에 따로 둔다.
+pub fn gauge(v: i128, top: i128) -> Html {
+    let w = if top > 0 { (v.max(0) * 100 / top).clamp(0, 100) } else { 0 };
+    html! {
+        svg.gauge data-role=(role::GAUGE) viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false" {
+            rect.track width="100" height="4" {}
+            @if w > 0 { rect.fill width=(w) height="4" {} }
+        }
+    }
 }
 
 // --- 회계 화면(받은 내역, 마감) ---
@@ -2406,10 +2666,233 @@ fn balances_page(b: &crate::ledger::Balances, you: &You) -> Html {
     }
 }
 
-/// 회계 화면 하나. 위에 화면 칩(받은 내역, 검토, 잔액, 마감), 그 아래 그 화면, 맨 아래 옛 화면 링크 줄.
+// --- 회계 셋째 묶음(내역, 손으로 넣기, 통계, 찾기) ---
+
+fn add_form(a: &crate::ledger::Add) -> Html {
+    let ents = [crate::ledger::Choice { label: "", opts: a.ents.clone() }];
+    html! {
+        form.edit method="post" action=(a.act.path) data-role=(role::LEDGER_ADD) {
+            (hidden(&a.act))
+            div.two {
+                (field_in(words::LG_F_AMOUNT, "amount", &a.amount, 20, None, true, Some("numeric")))
+                (field_in(words::LG_F_DATE, "date", &a.date, 10, None, true, None))
+            }
+            div.two {
+                (choice(words::LG_F_MONEY, "account", words::LG_PICK, &a.money, &a.account, true))
+                (choice(words::LG_F_CATEGORY, "category", words::LG_PICK, &a.cats, &a.category, true))
+            }
+            div.two {
+                (choice(words::LG_F_ENTITY, "entity", words::LG_PICK_NONE, &ents, &a.entity, false))
+                (field(words::LG_T_COUNTERPARTY, "counterparty", &a.counterparty, 200, None, false))
+            }
+            (field(words::LG_T_MEMO, "memo", &a.memo, 500, None, false))
+            @if a.vat_on {
+                (field_in(words::LG_F_VAT_AMOUNT, "vat", &a.vat, 20, None, false, Some("numeric")))
+                (check_box("vat10", words::LG_VAT10, a.vat10))
+            }
+            div.acts {
+                button.b.p type="submit" data-role=(role::ACTION) data-action=(a.act.action.name) {
+                    (icon(Icon::Accept, Size::Row)) span { (words::LG_ACT_ADD) }
+                }
+                button.b type="submit" name="draft" value="1" data-role=(role::ACTION) data-action=(a.act.action.name) {
+                    (icon(Icon::Later, Size::Row)) span { (words::LG_ACT_ADD_DRAFT) }
+                }
+            }
+        }
+    }
+}
+
+fn month_page(m: &crate::ledger::Month, you: &You) -> Html {
+    let add = m.add.as_ref().filter(|a| usable(Some(&a.act), you).is_some());
+    html! {
+        section.sec.lsum aria-label=(words::LG_TXNS) {
+            (stepper(&m.label, &m.prev, &m.next))
+            @if !m.sum.is_empty() { (sum_line(&m.sum, None)) }
+            @if let Some(v) = &m.versus { p.hint { (v) } }
+        }
+        @if let Some(a) = add {
+            section.sec data-role=(role::SECTION) data-section=(role::SEC_LEDGER_ADD) aria-label=(words::LG_ADD) {
+                (bunch("add", words::LG_ADD, "", None, a.open, add_form(a)))
+            }
+        }
+        section.sec data-role=(role::SECTION) data-section=(role::SEC_LEDGER_DAYS) aria-label=(m.label) {
+            @if m.days.is_empty() { p.empty { (words::LG_TXNS_EMPTY) } }
+            @for d in &m.days {
+                // 그날 합계(확정한 돈만)가 0 이면(임시 저장이나 취소뿐) 금액 칸을 비운다
+                (bunch(&d.date, &d.label, &words::lg_count(d.rows.len()), (d.total != 0).then_some(d.total), true, html! {
+                    div.mrows { @for r in &d.rows { (money_row(r)) } }
+                }))
+            }
+        }
+    }
+}
+
+/// 분류별 표 하나(지출이나 수입). 이름 옆 막대는 가장 큰 분류에 견준 길이다.
+fn cat_table(title: &str, rows: &[crate::ledger::CatLine]) -> Html {
+    let sum: i128 = rows.iter().map(|r| r.amount).sum();
+    let top = rows.iter().map(|r| r.amount).max().unwrap_or(0);
+    html! {
+        @if !rows.is_empty() {
+            div.scroll {
+                table.tbl.cat {
+                    caption { (words::lg_cat_caption(title, &crate::ledger::won(sum))) }
+                    thead { tr { th scope="col" { (words::LG_COL_CATEGORY) } th.num scope="col" { (words::LG_COL_AMOUNT) } th.num scope="col" { (words::LG_COL_SHARE) } } }
+                    tbody {
+                        @for r in rows {
+                            tr { th scope="row" { span.n { (r.name) } (gauge(r.amount, top)) } td.num { (crate::ledger::won(r.amount)) } td.num { (r.share) } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn report_page(r: &crate::ledger::Report) -> Html {
+    use crate::ledger::won;
+    let slots: Vec<(String, String, i128, i128)> = (1..=12u8)
+        .map(|k| {
+            let m = r.months.iter().find(|m| m.n == k);
+            (k.to_string(), words::lg_month_name(k), m.map_or(0, |m| m.income), m.map_or(0, |m| m.expense))
+        })
+        .collect();
+    let best =
+        |f: fn(&(String, String, i128, i128)) -> i128| slots.iter().max_by_key(|x| f(x)).map(|x| (x.0.clone(), f(x))).unwrap_or_default();
+    let ((im, iv), (xm, xv)) = (best(|x| x.2), best(|x| x.3));
+    let label = words::lg_chart_label(r.year, &im, &won(iv), &xm, &won(xv));
+    html! {
+        section.sec.lsum aria-label=(words::LG_REPORT) {
+            (stepper(&r.label, &r.prev, &r.next))
+            (chip_links(&r.ents, role::LEDGER_ENTITIES))
+            @if !r.sum.is_empty() { (sum_line(&r.sum, None)) }
+            @if r.drafts > 0 { p.hint { (icon(Icon::Warn, Size::Small)) span { (words::lg_drafts_out(r.drafts)) } } }
+        }
+        (ledger_sec(role::SEC_LEDGER_MONTHLY, words::LG_REPORT_MONTHS, None, html! {
+            @if r.months.is_empty() {
+                p.empty { (words::LG_REPORT_EMPTY) }
+            } @else {
+                (pair_bars(&label, (words::LG_SUM_INCOME, words::LG_SUM_EXPENSE), &slots))
+                div.scroll {
+                    table.tbl {
+                        thead { tr {
+                            th scope="col" { (words::LG_COL_MONTH) }
+                            th.num scope="col" { (words::LG_SUM_INCOME) } th.num scope="col" { (words::LG_SUM_EXPENSE) } th.num scope="col" { (words::LG_SUM_NET) }
+                        } }
+                        tbody {
+                            @for m in &r.months {
+                                tr {
+                                    th scope="row" { a.tl href=(m.href) { (m.label) } }
+                                    td.num { (won(m.income)) } td.num { (won(m.expense)) } td.num { (won(m.income - m.expense)) }
+                                }
+                            }
+                        }
+                        tfoot { tr {
+                            th scope="row" { (words::LG_COL_TOTAL) }
+                            td.num { (won(r.total[0])) } td.num { (won(r.total[1])) } td.num { (won(r.total[2])) }
+                        } }
+                    }
+                }
+            }
+        }))
+        @if !r.spent.is_empty() || !r.earned.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_CATS, words::LG_REPORT_CATS, None, html! {
+                (cat_table(words::LG_SUM_EXPENSE, &r.spent))
+                (cat_table(words::LG_SUM_INCOME, &r.earned))
+            }))
+        }
+        @if !r.projects.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_PROJECTS, words::LG_REPORT_PROJECTS, None, html! {
+                div.scroll {
+                    table.tbl {
+                        thead { tr {
+                            th scope="col" { (words::LG_COL_PROJECT) }
+                            th.num scope="col" { (words::LG_SUM_INCOME) } th.num scope="col" { (words::LG_SUM_EXPENSE) } th.num scope="col" { (words::LG_SUM_NET) }
+                        } }
+                        tbody {
+                            @for p in &r.projects {
+                                tr { th scope="row" { (p.name) } td.num { (won(p.income)) } td.num { (won(p.expense)) } td.num { (won(p.net)) } }
+                            }
+                        }
+                    }
+                }
+            }))
+        }
+        (ledger_sec(role::SEC_LEDGER_VAT, words::LG_REPORT_VAT, None, html! {
+            p.hint { (words::LG_REPORT_VAT_NOTE) }
+            @if r.vat_missing { p.hint { (icon(Icon::Warn, Size::Small)) span { (words::LG_REPORT_VAT_MISSING) } } }
+            div.scroll {
+                table.tbl {
+                    thead { tr {
+                        th scope="col" { (words::LG_COL_PERIOD) }
+                        th.num scope="col" { (words::LG_COL_SALES) } th.num scope="col" { (words::LG_COL_OUTPUT) }
+                        th.num scope="col" { (words::LG_COL_INPUT) } th.num scope="col" { (words::LG_COL_VAT_NET) }
+                    } }
+                    tbody {
+                        @for v in &r.vat {
+                            tr.half[v.half] {
+                                th scope="row" { (v.label) }
+                                td.num { (won(v.sales)) } td.num { (won(v.output)) } td.num { (won(v.input)) } td.num { (won(v.net)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }))
+    }
+}
+
+fn find_page(f: &crate::ledger::Find) -> Html {
+    use crate::ledger::Found;
+    html! {
+        section.sec.lsum aria-label=(words::LG_FIND) {
+            form.edit method="get" action=(crate::views::ledger::FIND) role="search" data-role=(role::LEDGER_FIND) {
+                (search_field("ledger-q", words::LG_FIND_Q, true, &f.q, None, 100, words::LG_FIND))
+                (bunch("more", words::LG_FIND_MORE, "", None, f.more, html! {
+                    div.edit {
+                        div.two {
+                            (field_in(words::LG_F_FROM, "from", &f.from, 10, None, false, None))
+                            (field_in(words::LG_F_TO, "to", &f.to, 10, None, false, None))
+                        }
+                        div.two {
+                            (field_in(words::LG_F_MIN, "min", &f.min, 20, None, false, Some("numeric")))
+                            (field_in(words::LG_F_MAX, "max", &f.max, 20, None, false, Some("numeric")))
+                        }
+                        div.two {
+                            (choice(words::LG_F_ACCOUNT, "account", words::LG_ALL_ACCOUNTS, &f.accounts, &f.account, false))
+                            (choice(words::LG_F_STATE, "state", words::LG_ALL_STATES, &f.states, &f.state, false))
+                        }
+                        div.acts {
+                            button.b.p type="submit" { (icon(Icon::Search, Size::Row)) span { (words::LG_FIND) } }
+                            @if f.any() { a.b href=(crate::views::ledger::FIND) { (icon(Icon::Reject, Size::Row)) span { (words::LG_FIND_CLEAR) } } }
+                        }
+                    }
+                }))
+            }
+        }
+        section.sec data-role=(role::SECTION) data-section=(role::SEC_LEDGER_FOUND) aria-label=(words::LG_FIND) {
+            @match &f.found {
+                Found::Intro => p.hint { (words::LG_FIND_INTRO) },
+                Found::Bad => p.hint { (icon(Icon::Warn, Size::Small)) span { (words::LG_FIND_BAD) } },
+                Found::Got(g) if g.count == 0 => p.empty { (words::LG_FIND_NONE) },
+                Found::Got(g) => {
+                    (sum_line(&g.sum, None))
+                    @if g.cut { p.hint { (icon(Icon::Warn, Size::Small)) span { (words::lg_find_cut(g.count)) } } }
+                    @for (i, (m, rows)) in g.months.iter().enumerate() {
+                        (bunch(&format!("m{}", i + 1), m, &words::lg_count(rows.len()), None, true, html! {
+                            div.mrows { @for r in rows { (money_row(r)) } }
+                        }))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 회계 화면 하나. 위에 화면 칩(받은 내역, 검토, 잔액, 마감, 내역, 통계, 찾기), 그 아래 그 화면, 맨 아래 옛 화면 링크 줄.
+/// 주소의 보기 칸(달, 해, 개인/사업, 찾기 칸)은 알림 칸을 지운 뒤에도 남긴다(새로 고침해도 같은 화면).
 pub fn ledger(v: &crate::ledger::LedgerView, you: &You) -> Html {
     html! {
-        div.ledger data-role=(role::LEDGER) data-code=(v.page.code()) {
+        div.ledger data-role=(role::LEDGER) data-code=(v.page.code()) data-keep-query="month year entity q from to account min max state" {
             header.lhd { (chip_links(&v.nav, role::LEDGER_NAV)) }
             @match &v.page {
                 crate::ledger::Page::Inbox(i) => (inbox_view(i, you)),
@@ -2417,6 +2900,9 @@ pub fn ledger(v: &crate::ledger::LedgerView, you: &You) -> Html {
                 crate::ledger::Page::Review(r) => (review_page(r, you)),
                 crate::ledger::Page::Txn(t) => (txn_page(t, you)),
                 crate::ledger::Page::Balances(b) => (balances_page(b, you)),
+                crate::ledger::Page::Month(m) => (month_page(m, you)),
+                crate::ledger::Page::Report(r) => (report_page(r)),
+                crate::ledger::Page::Find(f) => (find_page(f)),
             }
             // 새 화면에 아직 없는 회계 화면은 맨 아래(마감을 막는 것의 푸는 곳은 그 줄에 따로 있다)
             @if !v.old.is_empty() { footer.lhd { (old_links(words::LG_OLD, &v.old)) } }

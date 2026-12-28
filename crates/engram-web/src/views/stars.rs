@@ -4,7 +4,7 @@
 //!   남은 맨 위 별은 작은 별이다.
 //! - `/about/<별>`, `/about/<큰 별>/<아래 별>`: 별 판. 할 일, 일정, 노트(50개씩, 다음 쪽은 `?cursor=`), 작업일지, 붙인 묶음(봇, 나누기).
 //!   큰 별은 아래 별 것까지 싣고 줄마다 어느 아래 별 것인지 적는다. `?own=1` 은 아래 별 밖의 노트만이다.
-//! - `/about/_small`, `/about/_floating`, `/about/_memory`: 지도 밖의 별, 어느 별에도 없는 것, 기억.
+//! - `/about/_small`, `/about/_floating`, `/about/_memory`, `/about/_meals`: 지도 밖의 별, 어느 별에도 없는 것, 기억, 식단.
 //! - 넓은 화면(1200 이상)에서 별 판은 왼쪽에 지도를 둔다. 지도는 `/about?part=map` 조각을 그 칸이 보일 때만 읽는다(그 폭 밖에서는 읽지 않는다).
 //! - 나누기(사람만, 맨 위 별): 별 머리의 「나누기」가 `?split=1` 양식(새 아래 별 이름, 묶음과 노트 고르기)을 연다. 아래 별에 없는
 //!   노트가 기준(설정 star_split_at, 기본 100)을 넘으면 머리 아래에 권하기 카드를 두고(묶음 하나로 바로 나누기, 골라서, 넘기기),
@@ -84,6 +84,7 @@ pub enum Target {
     Small,
     Floating,
     Memory,
+    Meals,
     /// (맨 앞 이름, 그 아래 이름).
     Star(String, Option<String>),
 }
@@ -138,6 +139,7 @@ pub fn target(path: &str) -> Option<Target> {
         ["_small"] => Some(Target::Small),
         ["_floating"] => Some(Target::Floating),
         ["_memory"] => Some(Target::Memory),
+        ["_meals"] => Some(Target::Meals),
         [a] => Some(Target::Star(name_of(a)?, None)),
         [a, b] => Some(Target::Star(name_of(a)?, Some(name_of(b)?))),
         _ => None,
@@ -280,6 +282,13 @@ fn map_chips(map: &Value, small: usize, here: Option<&Target>) -> Vec<Chip> {
             count: Some(count(map, "memories")),
             href: format!("{PREFIX}_memory"),
             here: here == Some(&Target::Memory),
+        },
+        Chip {
+            code: "meals",
+            label: words::STARS_MEALS.to_owned(),
+            count: None,
+            href: format!("{PREFIX}_meals"),
+            here: here == Some(&Target::Meals),
         },
     ]
 }
@@ -439,7 +448,7 @@ pub async fn load(web: &Web, who: &Caller, t: &Target, ask: &Ask<'_>) -> Doc {
             Err(e) => return fail(&e),
         },
         // 기억은 거르기와 받아들이기가 있는 따로 된 화면이다(`views::memory`, 길에서 먼저 가른다)
-        Target::Memory => return Doc::fail(404, "not_found", None),
+        Target::Memory | Target::Meals => return Doc::fail(404, "not_found", None),
         Target::Star(first, second) => {
             let name = second.as_deref().unwrap_or(first);
             let q = format!(
@@ -515,6 +524,26 @@ fn map_doc(map: &Value, you: You) -> Doc {
         style: Style::List,
         groups: vec![Group { label: None, rows: on.iter().map(|x| star_row(&stars, x)).collect() }],
         empty: words::STARS_EMPTY,
+        more: 0,
+        next: None,
+        more_href: None,
+    }));
+    // 노트 손보기로 가는 길(새 노트, 태그). 별자리가 노트를 모아 보는 자리라 여기에 둔다
+    let tools = [(words::NOTE_NEW, crate::notes::NEW_PATH), (words::TAGS, crate::notes::TAGS_PATH)]
+        .into_iter()
+        .map(|(t, h)| {
+            let mut r = Row::new(Kind::Screen, t);
+            r.href = Some(h.to_owned());
+            r
+        })
+        .collect();
+    d.blocks.push(Block::Section(Section {
+        role: crate::role::NOTE_TOOLS,
+        title: words::NOTE_TOOLS,
+        note: None,
+        style: Style::List,
+        groups: vec![Group { label: None, rows: tools }],
+        empty: "",
         more: 0,
         next: None,
         more_href: None,

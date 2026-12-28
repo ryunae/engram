@@ -7,8 +7,10 @@
 //!   이 항목의 연결에서 찾아 이 화면의 항목으로 잇고(`wiki_targets`), 못 찾은 이름은 누르면 찾는다(`/open`).
 //!   그림(`/img/…`)과 붙인 파일(`/file/…`)은 이 화면이 낸다(`views::media`). 그 밖의 안쪽 주소는 옛 화면으로 보낸다(`fix_links`).
 //! - 고치기는 `?edit=1` 로 글자 칸을 연다(스크립트 없이 된다). 저장은 동작 표의 `edit`(`POST /items/{id}`).
-//! - 본문이 한 쪽(8000자)을 넘으면 API 는 쪽으로 나눠 준다. 다섯 쪽(옛 화면 노트 한도 40000자)까지는 이어 붙여 한 화면에 보이고,
-//!   그보다 길면 옛 화면처럼 줄·블록 경계로 다시 나눈 쪽(`?part=`)으로 넘겨 읽는다. 그런 본문은 이 화면에서 고치지 않는다(옛 화면).
+//! - 본문이 한 쪽(8000자)을 넘으면 API 는 쪽으로 나눠 준다. 다섯 쪽(옛 화면 노트 한도 40000자)까지는 이어 붙여 한 화면에 보이고
+//!   이어 붙인 전부를 고친다(저장은 `whole_body`). 그보다 길면 옛 화면처럼 줄·블록 경계로 다시 나눈 쪽(`?part=`)으로 넘겨 읽고,
+//!   고치지 않는다(옛 화면도 40000자까지만 고친다).
+//! - 노트와 작업일지는 버전 관리(`/items/N/versions`, `views::notes`)로 가고, 파일 올리기(`?up=1`)로 그림과 파일을 본문 끝에 넣는다.
 //! - 봇은 노트와 작업일지의 본문을 고치지 않는다(동작 표 `bot_limit`). 제목, 날짜, 틀 칸은 고친다.
 
 use engram_core::json::Value;
@@ -26,7 +28,7 @@ use crate::guard::Caller;
 use crate::words;
 
 pub const PREFIX: &str = "/items/";
-/// 이 화면에서 고칠 수 있는 본문 길이. API 가 한 번에 주는 한 쪽과 같다(넘으면 앞쪽만 온다).
+/// API 가 한 번에 주는 본문 한 쪽의 길이(넘으면 앞쪽만 온다).
 pub const BODY_EDIT_MAX: usize = 8000;
 /// 제목 길이 한도.
 pub const TITLE_MAX: usize = 300;
@@ -34,6 +36,8 @@ pub const TITLE_MAX: usize = 300;
 pub const FIELD_MAX: usize = 200;
 /// 이어 붙여 한 화면에 보이는 쪽 수. 옛 화면(`screen::JOIN_PARTS`, 노트 한도 40000자를 한 쪽 8000자로 나눈 것)과 같다.
 pub const JOIN_PARTS: u32 = 5;
+/// 이 화면에서 고칠 수 있는 본문 길이. 이어 붙여 한 화면에 보이는 다섯 쪽(옛 화면 노트 한도 `NOTE_MAX` 40000자)과 같다.
+pub const NOTE_EDIT_MAX: usize = JOIN_PARTS as usize * BODY_EDIT_MAX;
 /// `[[이름]]` 을 눌렀을 때 받는 이름 길이(API `/names` 의 한도).
 pub const NAME_MAX: usize = 200;
 /// 태그 칸 글 한도, 태그 수와 한 태그 글자 수(옛 화면은 10개였다. 새 화면은 조금 넉넉히 둔다).
@@ -90,10 +94,33 @@ pub fn note_like(item: &Value) -> bool {
     matches!(s(item, "kind"), Some("note" | "log"))
 }
 
-/// 본문을 이 화면에서 고칠 수 있는가(한 쪽 안).
+/// 본문이 한 쪽 안인가.
 pub fn body_whole(item: &Value) -> bool {
     let parts = int(item, "body_parts").and_then(|n| n.parse::<u32>().ok()).unwrap_or(1);
     parts <= 1 && s(item, "body").unwrap_or("").chars().count() <= BODY_EDIT_MAX
+}
+
+/// 본문을 이 화면에서 고칠 수 있는가(이어 붙여 한 화면에 보이는 `JOIN_PARTS` 쪽 안).
+pub fn body_editable(item: &Value) -> bool {
+    parts_of(item) <= JOIN_PARTS
+}
+
+/// 고칠 본문 전부. 한 쪽이면 그대로, `JOIN_PARTS` 쪽까지는 이어 붙인다. 더 길면 `None` 이다.
+/// 읽는 사이 판이 바뀌면 `Refused(409, version_conflict)` 다(그사이 바뀐 것을 덮지 않게).
+pub async fn full_body(web: &Web, b: Option<String>, id: &str, item: &Value) -> Result<Option<String>, ApiFail> {
+    let parts = parts_of(item);
+    let first = s(item, "body").unwrap_or("").to_owned();
+    if parts < 2 {
+        return Ok(Some(first));
+    }
+    if parts > JOIN_PARTS {
+        return Ok(None);
+    }
+    let version = int(item, "version").unwrap_or_default();
+    match more_parts(web, b, id, &version, parts).await? {
+        Some(rest) => Ok(Some(std::iter::once(first).chain(rest).collect())),
+        None => Err(ApiFail::Refused(409, "version_conflict".to_owned())),
+    }
 }
 
 /// 틀의 칸 가운데 글자(또는 숫자) 값만. 목록·묶음 값은 이 화면에서 다루지 않는다.
@@ -215,7 +242,7 @@ pub struct Reading {
     pub seam_fail: bool,
 }
 
-fn parts_of(item: &Value) -> u32 {
+pub(crate) fn parts_of(item: &Value) -> u32 {
     int(item, "body_parts").and_then(|n| n.parse::<u32>().ok()).unwrap_or(1).max(1)
 }
 
@@ -225,7 +252,7 @@ pub fn part_of(asked: Option<&str>) -> u32 {
 }
 
 /// 쪽 2..=`upto` 의 본문. 한 쪽이라도 못 읽으면 `Err`, 판이 첫 쪽과 다르면 `Ok(None)` 이다.
-async fn more_parts(web: &Web, b: Option<String>, id: &str, version: &str, upto: u32) -> Result<Option<Vec<String>>, ApiFail> {
+pub(crate) async fn more_parts(web: &Web, b: Option<String>, id: &str, version: &str, upto: u32) -> Result<Option<Vec<String>>, ApiFail> {
     let mut set = tokio::task::JoinSet::new();
     for n in 2..=upto {
         let (api, b, path) = (web.api.clone(), b.clone(), format!("/item?id={id}&part={n}"));
@@ -569,6 +596,8 @@ pub struct Ask<'a> {
     pub on: Option<&'a str>,
     /// 회차를 바꾼 뒤 알림의 날(`?day=`, 제외한 뒤 복원 단추가 쓴다).
     pub day: Option<&'a str>,
+    /// 파일 올리기 양식을 연다(`?up=1`).
+    pub up: bool,
 }
 
 fn old_base(web: &Web) -> Option<String> {
@@ -620,9 +649,8 @@ pub fn view(
             Who::Bot { actor: a.to_owned(), name: b.name, badge: b.badge }
         }
     });
-    let body = s(item, "body").unwrap_or("").to_owned();
-    let whole = body_whole(item);
-    let read = read.unwrap_or_else(|| Reading { body: body.clone(), ..Reading::default() });
+    let editable = body_editable(item);
+    let read = read.unwrap_or_else(|| Reading { body: s(item, "body").unwrap_or("").to_owned(), ..Reading::default() });
     let body_html = body_html(&read, s(item, "title").unwrap_or(""), links, old.as_deref());
     let turn = read.page.map(|(page, pages)| Turn { page, pages, base: format!("{PREFIX}{id}") });
     let fields = text_fields(item);
@@ -630,8 +658,10 @@ pub fn view(
     let edit = you.can_write().then(|| {
         let event = kind == Kind::Event;
         let dated = matches!(kind, Kind::Task | Kind::TaskDone | Kind::Event);
-        let body_off = if !whole {
+        let body_off = if !editable {
             Some("body_long")
+        } else if read.seam_fail {
+            Some("body_seam")
         } else if bot && note_like(item) {
             Some("bot_note_body")
         } else {
@@ -650,7 +680,7 @@ pub fn view(
             act: Act::new(find("edit"), &[&id], true).expect("항목 번호는 숫자").with("v", Some(version.clone())),
             open: ask.edit || draft.is_some(),
             title: d.title.unwrap_or_else(|| now("title")),
-            body: body_off.is_none().then(|| d.body.unwrap_or_else(|| body.clone())),
+            body: body_off.is_none().then(|| d.body.unwrap_or_else(|| read.body.clone())),
             day: dated.then(|| d.day.unwrap_or_else(|| now("day"))),
             start: event.then(|| d.start.unwrap_or_else(|| s(item, "starts_at").map(hm).unwrap_or("").to_owned())),
             end: event.then(|| d.end.unwrap_or_else(|| s(item, "ends_at").map(hm).unwrap_or("").to_owned())),
@@ -659,9 +689,18 @@ pub fn view(
             project: dated.then(|| d.project.unwrap_or_else(|| now("project"))),
             tags: Some(d.tags.unwrap_or_else(|| tags_of(item).join(" "))),
             fields: field_vals,
+            up: body_off.is_none().then(|| Act::new(find("file_add"), &[], false)).flatten().filter(|a| you.can(a.action)),
             body_off,
         }
     });
+    // 파일 올리기는 본문을 고칠 수 있는 노트와 작업일지에만(올린 파일은 본문 끝에 넣는다). 봇은 노트 본문을 고치지 않는다
+    let upload =
+        (note_like(item) && editable && !bot && you.can_write() && you.can(find("item_file")) && edit.as_ref().is_some_and(|e| !e.open))
+            .then(|| crate::doc::Upload {
+                href: format!("{PREFIX}{id}?up=1"),
+                form: ask.up.then(|| Act::new(find("item_file"), &[&id], true)).flatten().map(|a| a.with("v", Some(version.clone()))),
+                back: format!("{PREFIX}{id}"),
+            });
     ItemView {
         id: id.clone(),
         kind,
@@ -675,13 +714,14 @@ pub fn view(
         body_html,
         fields,
         plan,
-        long: !whole,
+        long: !editable,
         turn,
         seam_fail: read.seam_fail,
         old_href: old.map(|o| format!("{o}/item/{id}")),
         stars_fix: (you.can_write()
             && you.can(find("star_move"))
             && !ask.stars
+            && !ask.up
             && !edit.as_ref().is_some_and(|e| e.open)
             && !direct_stars(item).is_empty())
         .then(|| format!("{PREFIX}{id}?stars=1")),
@@ -693,6 +733,8 @@ pub fn view(
         acts: status_acts(item),
         link_form: None,
         occ: occ.map(|d| d.to_string()),
+        versions: note_like(item).then(|| crate::notes::versions_path(&id)),
+        upload,
     }
 }
 
@@ -881,6 +923,9 @@ fn toast(ask: &Ask, id: &str, title: &str, version: &str) -> Option<Toast> {
         "skipped",
         "unskipped",
         "detached",
+        "uploaded",
+        "version_restored",
+        "note_made",
     ]
     .into_iter()
     .find(|c| Some(*c) == ask.did)?;
@@ -964,6 +1009,10 @@ pub const SAY_CODES: &[&str] = &[
     "set_reverted",
     "set_too_old",
     "own_only",
+    "body_seam",
+    "file_none",
+    "file_big",
+    "file_name",
 ];
 /// 여백에 싣는 제안 수.
 pub const MARGIN_TOP: usize = 20;
@@ -994,17 +1043,13 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
             return Doc::fail(code, why, None);
         }
     };
-    // 긴 본문은 뒤 쪽을 더 읽는다(고치는 양식을 다시 그릴 때는 첫 쪽이면 된다: 긴 본문은 고치지 않는다)
-    let read = if draft.is_some() {
-        None
-    } else {
-        match reading(web, b.clone(), id, &item, part_of(ask.part)).await {
-            Ok(r) => Some(r),
-            Err(ApiFail::Refused(404, _)) => return Doc::fail(404, "not_found", None),
-            Err(e) => {
-                let (code, why) = e.status();
-                return Doc::fail(code, why, None);
-            }
+    // 긴 본문은 뒤 쪽을 더 읽는다(다섯 쪽까지는 이어 붙인 전부를 보이고 고친다)
+    let read = match reading(web, b.clone(), id, &item, part_of(ask.part)).await {
+        Ok(r) => Some(r),
+        Err(ApiFail::Refused(404, _)) => return Doc::fail(404, "not_found", None),
+        Err(e) => {
+            let (code, why) = e.status();
+            return Doc::fail(code, why, None);
         }
     };
     // 앞일·뒷일과 본문 링크가 갈 곳도 곁가지라 못 읽으면 그 줄만 빠진다(링크는 누르면 찾는다)
@@ -1016,10 +1061,12 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
     if fixing && it.edit.as_ref().is_none_or(|e| !e.open) {
         it.stars_form = stars_form(&item, ask, map.as_ref()).map(Box::new);
     }
+    let uploading = it.upload.as_ref().is_some_and(|u| u.form.is_some());
     // 잇기 양식(?link=before|with). 고를 것을 못 읽으면 양식 없이 항목만 보인다
     if let Some(code) = ask.link.filter(|_| you.can_write() && you.can(find("link_add")))
         && it.edit.as_ref().is_none_or(|e| !e.open)
         && it.stars_form.is_none()
+        && !uploading
     {
         it.link_form = link_form(web, b.clone(), &item, links.as_ref().ok(), code, ask.q.unwrap_or("")).await.map(Box::new);
     }
@@ -1028,12 +1075,13 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
         && it.edit.as_ref().is_none_or(|e| !e.open)
         && it.stars_form.is_none()
         && it.link_form.is_none()
+        && !uploading
     {
         let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
         it.margin = crate::views::proposal::rows(web, list, today, Some(&format!("{PREFIX}{id}"))).0;
     }
     // 리베레토 칸도 곁가지라 못 읽으면 빠진다(고칠 때는 접는다)
-    if it.edit.as_ref().is_none_or(|e| !e.open) && it.stars_form.is_none() && it.link_form.is_none() {
+    if it.edit.as_ref().is_none_or(|e| !e.open) && it.stars_form.is_none() && it.link_form.is_none() && !uploading {
         it.send = crate::views::libretto::side(web, who, &item, ask.fresh).await;
     }
     let wide = !it.margin.is_empty();
@@ -1053,8 +1101,9 @@ pub async fn occurs(web: &Web, b: Option<String>, id: &str, d: Date) -> bool {
 }
 
 /// 본문의 없는 링크(`a.wnew`)를 누른 곳(`/open?name=`). 옛 화면(`screen::open_name`)과 같은 규칙(DB `core.name_find` exact)으로
-/// 찾아 하나면 그 항목(프로젝트는 옛 화면, 옛 화면 주소가 없으면 찾기), 여럿이면 찾기로 보낸다. 없으면 옛 화면은 새 노트 칸을 열지만
-/// 이 화면은 새 노트를 만들지 않아 그 이름(폴더 경로면 마지막 조각)으로 찾는다. 갈 곳 주소를 준다. 이름이 비었거나 길면 `Err(404)`.
+/// 찾아 하나면 그 항목(프로젝트는 옛 화면, 옛 화면 주소가 없으면 찾기), 여럿이면 찾기로 보낸다. 없으면 옛 화면처럼 그 이름(폴더
+/// 경로면 마지막 조각)을 제목으로 둔 새 노트 양식을 연다(노트를 만들 수 없는 사람과 봇은 그 이름으로 찾는다).
+/// 갈 곳 주소를 준다. 이름이 비었거나 길면 `Err(404)`.
 pub async fn open(web: &Web, who: &Caller, name: &str) -> Result<String, ApiFail> {
     let name = engram_core::py::strip(name);
     if name.is_empty() || name.chars().count() > NAME_MAX {
@@ -1073,7 +1122,11 @@ pub async fn open(web: &Web, who: &Caller, name: &str) -> Result<String, ApiFail
             (Some(id), _) => format!("{PREFIX}{id}"),
             _ => return Err(ApiFail::Broken),
         },
-        [] => look(&engram_mdhtml::wiki_leaf(&key).unwrap_or(key)),
+        [] => {
+            let leaf = engram_mdhtml::wiki_leaf(&key).unwrap_or(key);
+            let you = You::of(who);
+            if you.can_write() && you.can(find("note_new")) { crate::views::notes::new_href(&leaf) } else { look(&leaf) }
+        }
         _ => look(&key),
     })
 }

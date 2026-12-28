@@ -37,6 +37,8 @@ const FILES: &[(&str, &[u8], &str)] = &[
     ("icons/apple-touch-icon.png", include_bytes!("../assets/icons/apple-touch-icon.png"), PNG),
     ("htmx.min.js", include_bytes!("../assets/vendor/htmx.min.js"), JS),
     ("web.js", include_bytes!("../assets/web.js"), JS),
+    // 본문 칸의 그림과 파일 넣기. 올리는 칸이 있는 쪽만 읽는다
+    ("up.js", include_bytes!("../assets/up.js"), JS),
     ("tokens.css", include_bytes!("../assets/tokens.css"), CSS),
     ("parts.css", include_bytes!("../assets/parts.css"), CSS),
 ];
@@ -128,5 +130,8 @@ mod tests {
         // 넓은 화면 세 칸의 자리 지키기와 곁 새로 받기, 움직임(쪽 사이 전환 이름표, 할 일 끝내기, 다시 읽기 때 줄 옮김),
         // 알림 뒤 주소에 보기 칸 남기기(일정 화면)까지
         assert!(js.len() < 16500, "{}", js.len());
+        let up = String::from_utf8(ASSETS["up.js"].bytes.clone()).unwrap();
+        assert!(!up.contains("eval(") && !up.contains("new Function") && !up.contains("innerHTML"));
+        assert!(up.len() < 8000, "{}", up.len());
     }
 }

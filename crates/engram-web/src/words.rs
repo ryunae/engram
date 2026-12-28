@@ -516,6 +516,48 @@ pub const LINK_PERSON: &str = "사람";
 pub const LINK_PLACE: &str = "장소";
 pub const STATUS_DONE: &str = "끝냄";
 pub const ITEM_EMPTY_BODY: &str = "본문이 없습니다.";
+// 노트 손보기(2026-12-28 옛 화면 /notes/new, /item/N?old=, /tags 에서 옮김)
+/// 별자리의 노트 손보기 구역 이름.
+pub const NOTE_TOOLS: &str = "노트";
+pub const NOTE_NEW: &str = "새 노트";
+pub const VERSIONS: &str = "버전 관리";
+pub const VERSIONS_EMPTY: &str = "본문을 바꾼 기록이 없습니다.";
+pub const VERSION_NOW: &str = "지금";
+pub const VERSION_READ: &str = "읽기";
+pub const VERSION_COMPARE: &str = "지금 글과 비교";
+pub const VERSION_SAME: &str = "지금 본문과 같습니다.";
+pub const VERSION_THEN: &str = "그때 글";
+pub const VERSION_BACK: &str = "버전 목록";
+pub const VERSION_EMPTY_BODY: &str = "빈 본문입니다.";
+pub const UPLOAD_LABEL: &str = "파일";
+pub const UPLOAD_HINT: &str = "한 개 10MB까지. 본문 끝에 넣습니다";
+/// 파일을 올리지 못했을 때(서버 답이 없을 때) 본문 칸 아래 알림.
+pub const UPLOAD_FAIL: &str = "올리지 못했습니다. 잠시 뒤 다시 해 보세요.";
+pub const UPLOAD_OPEN: &str = "파일 올리기";
+pub const UPLOAD_CANCEL: &str = "그만 올리기";
+/// 올린 그림의 설명 글(본문 마크다운 `![그림](/img/N)`, 옛 화면과 같다).
+pub const UPLOAD_PIC: &str = "그림";
+pub const UPLOAD_BUSY: &str = "올리는 중";
+pub const TAGS: &str = "태그";
+pub const TAGS_ALL: &str = "모두";
+pub const TAGS_ONCE: &str = "한 번 쓴 태그";
+pub const TAGS_FEW: &str = "4번 이하";
+pub const TAGS_EMPTY: &str = "붙은 태그가 없습니다.";
+pub const TAG_OP: &str = "작업";
+pub const TAG_MERGE: &str = "합치기";
+pub const TAG_RENAME: &str = "이름 바꾸기";
+pub const TAG_DELETE: &str = "지우기";
+pub const TAG_TARGET: &str = "새 이름";
+pub const TAG_PREVIEW: &str = "미리 보기";
+pub const TAG_PICKED: &str = "고른 태그";
+pub const TAG_PICK: &str = "바꿀 태그";
+pub const TAG_PROTECTED: &str = "보호";
+pub const TAG_OPS: &str = "최근 작업";
+pub const TAG_ALIASES: &str = "합친 이름";
+pub const TAG_UNDONE: &str = "되돌림";
+pub const TAG_NOTES: &str = "노트";
+pub const TAG_TASKS: &str = "할 일";
+pub const TAG_EVENTS: &str = "일정";
 pub const ITEM_DROPPED: &str = "그만둠";
 
 // 제안 하나(화면 11)와 항목 여백
@@ -588,7 +630,29 @@ pub const SEAT_APPROVE: &str = "승인";
 pub const SEAT_CODE_LABEL: &str = "승인 숫자 여섯 자리";
 pub const SEC_FOUND: &str = "찾은 것";
 pub const EMPTY_FOUND: &str = "찾은 것이 없습니다";
-pub const EMPTY_FIND_ASK: &str = "입력 칸에 ?와 함께 찾을 낱말을 적어 주세요";
+/// 빈 찾기와 잘못 쓴 거르기에는 거르기 꼴(옛 화면 찾기와 같다)을 함께 보인다.
+pub const EMPTY_FIND_ASK: &str =
+    "찾을 낱말을 적어 주세요. 거르기: tag:태그 area:별이름 kind:task after:2026-12-01 before:2027-01-01 -뺄낱말";
+pub const EMPTY_FIND_BAD: &str =
+    "거르기를 읽지 못했습니다. 쓰는 꼴: tag:태그 area:별이름 kind:task after:2026-12-01 before:2027-01-01 -뺄낱말";
+pub const EMPTY_FIND_AREA: &str = "그 이름의 별이 없습니다";
+pub const FIND_LABEL: &str = "찾는 말";
+pub const FIND_PLACEHOLDER: &str = "할 일, 노트, 일정 찾기";
+pub const FIND_BUTTON: &str = "찾기";
+pub const FIND_NOW: &str = "지금 찾는 말";
+pub const FIND_ALL: &str = "전체";
+pub const SEC_NEAR: &str = "뜻이 비슷한 것";
+pub const EMPTY_NEAR: &str = "뜻이 비슷한 것이 없습니다";
+/// 한 번에 다 보이는 찾은 것의 끝. 더 좁히라고 말한다.
+pub const FIND_CAP: &str = "1000개까지 보입니다. 낱말이나 거르기로 좁혀 주세요";
+/// 찾은 것 맨 아래 묶음 이름(끝내거나 그만둔 할 일).
+pub fn find_closed(done: usize, dropped: usize) -> String {
+    match (done, dropped) {
+        (d, 0) => format!("끝낸 일 {d}"),
+        (0, x) => format!("그만둔 일 {x}"),
+        (d, x) => format!("끝낸 일 {d} | 그만둔 일 {x}"),
+    }
+}
 pub const ME: &str = "나";
 pub const BLOCKED: &str = "막힘";
 pub const ALL_DAY: &str = "종일";
@@ -630,6 +694,12 @@ pub const ACT_EVENT_SKIP: &str = "이 날만 제외";
 pub const ACT_EVENT_UNSKIP: &str = "복원";
 pub const ACT_EVENT_DETACH: &str = "이 날만 수정";
 pub const ACT_TASK_ATTACH: &str = "할 일 추가";
+pub const ACT_NOTE_NEW: &str = "노트 만들기";
+pub const ACT_VERSION_RESTORE: &str = "이 버전으로 되돌리기";
+pub const ACT_FILE_ADD: &str = "파일 넣기";
+pub const ACT_ITEM_FILE: &str = "파일 올리기";
+pub const ACT_TAG_CHANGE: &str = "태그 바꾸기";
+pub const ACT_TAG_UNDO: &str = "되돌리기";
 pub const ACT_DELEGATE: &str = "맡기기";
 pub const ACT_PROPOSE: &str = "제안하기";
 pub const ACT_ACCEPT: &str = "받아들이기";
@@ -805,6 +875,19 @@ pub fn reason(code: &str) -> &'static str {
         "not_sent" => "아직 리베레토가 받은 적 없는 노트라 안 보내기로 할 것이 없습니다.",
         "send_busy" => "지금 보내는 중이라 바꾸지 않았습니다. 잠시 뒤 새로 열어 보세요.",
         "send_closed" => "이미 끝났거나 취소한 보내기입니다.",
+        "body_seam" => "본문을 다 읽지 못해 지금은 본문을 고치지 않습니다. 다시 열어 주세요.",
+        "version_gone" => "그 버전을 찾지 못했습니다.",
+        "version_same" => "지금 본문과 같아 되돌릴 것이 없습니다.",
+        "tag_none" => "태그를 골라 주세요.",
+        "tag_one" => "이름 바꾸기는 태그를 하나만 고릅니다.",
+        "tag_target" => "새 이름을 적어 주세요.",
+        "tag_same" => "새 이름이 고른 태그와 같습니다.",
+        "tag_protected" => "보호하는 태그라 바꾸지 않습니다.",
+        "tag_bad" => "태그 이름에 쓸 수 없는 글자가 있습니다.",
+        "tag_op_gone" => "없거나 이미 되돌린 태그 작업입니다.",
+        "file_none" => "올릴 파일을 골라 주세요. 빈 파일은 넣지 않습니다.",
+        "file_big" => "파일이 너무 큽니다. 한 개 10MB까지입니다.",
+        "file_name" => "파일 이름을 읽을 수 없습니다.",
         "set_reverted" => "이미 되돌린 묶음입니다.",
         "set_too_old" => "7일이 지나 되돌릴 수 없는 묶음입니다.",
         "no_shelf" => "보관 상태가 없는 틀이라 그대로 뒀습니다.",
@@ -845,6 +928,9 @@ pub fn did(code: &str, title: &str) -> String {
         "unskipped" => format!("{t}제외한 날을 복원했습니다."),
         "detached" => format!("{t}이 날만 따로 나눴습니다. 나눈 일정을 고쳐 주세요."),
         "saved" => format!("{t}저장했습니다."),
+        "note_made" => format!("노트 {t}만들었습니다."),
+        "version_restored" => format!("{t}옛 버전의 본문으로 되돌렸습니다. 되돌리기 전 본문도 버전 관리에 남아 있습니다."),
+        "uploaded" => format!("{t}본문 끝에 올린 파일을 넣었습니다."),
         "unchanged" => "바뀐 것이 없어 그대로 두었습니다.".to_owned(),
         "accepted" => format!("{t}제안을 받아들였습니다."),
         "rejected" => format!("{t}제안을 그대로 두었습니다."),
@@ -870,6 +956,63 @@ pub fn did(code: &str, title: &str) -> String {
         "lib_skipped" => format!("{t}이번 고침은 리베레토로 보내지 않습니다. 노트를 또 고치면 다시 묻습니다."),
         _ => String::new(),
     }
+}
+
+/// 버전 한 줄의 글자 수.
+pub fn chars_n(n: usize) -> String {
+    format!("{}자", thousands(n))
+}
+
+/// 버전 하나(`버전 7`).
+pub fn version_n(v: &str) -> String {
+    format!("버전 {v}")
+}
+
+/// 같은 사람이 10분 안에 이어 쓴 버전을 접은 줄.
+pub fn version_fold(n: usize) -> String {
+    format!("10분 안에 이어 쓴 버전 {n}개")
+}
+
+/// 태그 작업 미리 보기(바뀔 항목 수).
+pub fn tag_count(n: usize) -> String {
+    format!("항목 {}개의 태그가 바뀝니다.", thousands(n))
+}
+
+/// 태그 작업 한 줄(`합치기 가, 나 -> 다`).
+pub fn tag_op_line(op: &str, tags: &[String], target: Option<&str>) -> String {
+    let word = match op {
+        "merge" => TAG_MERGE,
+        "rename" => TAG_RENAME,
+        "delete" => TAG_DELETE,
+        _ => "추가",
+    };
+    match target {
+        Some(t) => format!("{word} {} -> {t}", tags.join(", ")),
+        None => format!("{word} {}", tags.join(", ")),
+    }
+}
+
+/// 태그 작업 뒤의 알림.
+pub fn tag_did(code: &str, n: usize) -> String {
+    match code {
+        "tag_undone" => format!("태그 작업을 되돌렸습니다. 항목 {}개", thousands(n)),
+        _ => format!("태그를 바꿨습니다. 항목 {}개", thousands(n)),
+    }
+}
+
+/// 항목 수(`12`, `1,234`).
+pub fn tag_n(n: usize) -> String {
+    thousands(n)
+}
+
+/// 태그가 붙은 항목 수(태그 줄과 최근 작업 줄).
+pub fn tag_items(n: usize) -> String {
+    format!("항목 {}개", thousands(n))
+}
+
+/// 세 자리마다 쉼표.
+fn thousands(n: usize) -> String {
+    crate::ledger::won(n as i128)
 }
 
 pub fn bot_today(n: usize) -> String {
@@ -1106,6 +1249,15 @@ pub const STARS_SMALL: &str = "작은 별";
 pub const STARS_SMALL_EMPTY: &str = "지도 밖의 별이 없습니다";
 pub const STARS_FLOATING: &str = "떠 있는 것";
 pub const STARS_MEMORY: &str = "기억";
+pub const STARS_MEALS: &str = "식단";
+pub const MEALS_DAY: &str = "날짜";
+pub const MEALS_EMPTY: &str = "아직 적은 식단이 없습니다";
+pub const MEALS_EMPTY_FIND: &str = "그 낱말이 든 식단이 없습니다";
+pub const MEALS_FIND_LABEL: &str = "식단에서 찾기";
+pub const MEALS_FIND_PLACEHOLDER: &str = "식단에서 찾기";
+pub const MEAL_ADD_LABEL: &str = "식단 적기";
+pub const MEAL_ADD_PLACEHOLDER: &str = "점심 비빔밥";
+pub const MEAL_ADD: &str = "적기";
 pub const STARS_OWN: &str = "아래 별 밖";
 pub const STARS_ALL: &str = "모두";
 pub const STARS_BACK: &str = "별자리 모두";
@@ -1398,6 +1550,9 @@ pub fn llms_txt() -> String {
     s.push_str("- 별 고치기(노트 떼기와 옮기기, POST /about/<별 번호>/fix, POST /items/<번호>/stars/fix)와 이름 바꾸기(POST /about/<별 번호>/rename)도 사람만 한다. 봇은 제안으로 남긴다\n");
     s.push_str("- 별 합치기(POST /about/<별 번호>/merge, 칸 into)도 사람만 한다. 미리 보기는 /about/<별>.md?merge=1&into=<합칠 별 번호>\n");
     s.push_str("- [/events.md](/events.md): 일정. 달(?m=2026-12), 주(?w=그 주의 아무 날), 사흘(?t=첫날), 고른 날(&d=). 고른 날부터 42일의 일정과 할 일. 고른 날에 일정 넣기는 POST /items(칸 text 는 '15:00 회의' 나 '15:00~16:30 회의', day=2026-12-28)\n");
+    s.push_str("- /find.md?q=<찾는 말>: 찾기. 낱말이 든 것(점수 순, 50개씩 더보기는 &n=100, 종류는 &k=task|event|note)과 끝내거나 그만둔 할 일, 뜻이 비슷한 것. 거르기는 tag: area: kind: after: before: -낱말\n");
+    s.push_str("- [/about/_meals.md](/about/_meals.md): 식단(날마다 끼니 칸, 새 날부터 50일, 찾기는 ?q=). 적기는 POST /items(칸 kind=meal, text 는 '점심 비빔밥' 이나 '어제 저녁 김치찌개')\n");
+    s.push_str("- [/write.md](/write.md): 원고 목록(모듈 manuscript 가 켜졌을 때). /write/<원고>.md 는 차례, /write/<원고>/<글>.md 는 글 하나(본문, 옮길 곳). 파일로 받기는 /write/<원고>/export?format=txt|docx|hwpx|pdf|epub(&at=<글>). 새 글, 옮기기, 고치기는 사람만 한다(봇은 원고 제안으로)\n");
     s.push_str("- [/old.md](/old.md): 아직 옛 화면에만 있는 것과 그 옛 화면 주소(옛 화면 주소가 설정에 있을 때만)\n");
     s.push_str("- /calendar.ics: 일정 달력 구독(읽기 전용 iCalendar). 옛 화면과 같은 주소, 같은 내용\n\n");
     s.push_str("## 토큰\n\n");
@@ -1528,9 +1683,6 @@ pub const LG_BOT: &str = "회계는 주인만 봅니다. 봇 토큰으로는 열
 pub const LG_NO_TOKEN: &str =
     "회계를 읽고 쓰려면 주인 토큰이 필요합니다. 설정의 token_dir 에 주인 이름표의 토큰 파일이 있는지 확인해 주세요.";
 pub const LG_OLD: &str = "옛 화면에서";
-pub const LG_OLD_ENTRY: &str = "거래 입력";
-pub const LG_OLD_FIND: &str = "찾기";
-pub const LG_OLD_REPORT: &str = "통계";
 pub const LG_OLD_ACCOUNTS: &str = "계정";
 pub const LG_TYPE_ASSET: &str = "자산";
 pub const LG_TYPE_LIABILITY: &str = "부채";
@@ -1596,7 +1748,7 @@ pub const LG_CK_RECEIPTS: &str = "영수증 없는 사업 비용";
 pub const LG_CK_BALANCE: &str = "잔액 대조";
 pub const LG_FIX_REVIEW: &str = "검토에서 정리";
 pub const LG_FIX_BALANCES: &str = "잔액에서 맞추기";
-pub const LG_FIX_FIND: &str = "옛 화면 찾기에서 보기";
+pub const LG_FIX_FIND: &str = "찾기에서 보기";
 pub const LG_FIX_INBOX: &str = "받은 내역에서 정리";
 pub const LG_NOTES: &str = "알아 둘 것";
 pub const LG_NOTE_AUTO: &str = "받은 내역 한 번에 확정";
@@ -1691,6 +1843,151 @@ pub const LG_BAL_NOW: &str = "장부 잔액";
 pub const LG_BAL_OWED: &str = "갚을 금액";
 pub const LG_F_BALANCE: &str = "그날 잔액";
 pub const LG_F_OWED: &str = "그날 갚을 금액";
+// 회계 셋째 묶음(2026-12-28): 내역(달마다), 손으로 넣기, 통계, 찾기
+pub const LG_TXNS: &str = "내역";
+pub const LG_REPORT: &str = "통계";
+pub const LG_FIND: &str = "찾기";
+pub const LG_TXNS_TITLE: &str = "회계 내역";
+pub const LG_REPORT_TITLE: &str = "회계 통계";
+pub const LG_FIND_TITLE: &str = "회계 찾기";
+pub const LG_SUM_INCOME: &str = "수입";
+pub const LG_SUM_EXPENSE: &str = "지출";
+pub const LG_SUM_NET: &str = "차액";
+pub const LG_TXNS_EMPTY: &str = "이 달 내역이 없습니다.";
+pub const LG_ADD: &str = "내역 추가";
+pub const LG_ACT_ADD: &str = "저장";
+pub const LG_ACT_ADD_DRAFT: &str = "임시 저장";
+/// 내역 추가의 분류 칸에서 이체(받는 통장, 카드)를 묶은 이름.
+pub const LG_GROUP_MOVE: &str = "이체(받는 통장/카드)";
+/// 거래처도 메모도 없는 이체 줄의 이름.
+pub const LG_MOVE: &str = "이체";
+pub const LG_F_VAT: &str = "부가세";
+pub const LG_F_VAT_AMOUNT: &str = "세액";
+pub const LG_VAT10: &str = "세액을 금액의 11분의 1로 계산";
+pub const LG_PREV_MONTH: &str = "앞 달";
+pub const LG_NEXT_MONTH: &str = "다음 달";
+pub const LG_PREV_YEAR: &str = "앞 해";
+pub const LG_NEXT_YEAR: &str = "다음 해";
+pub const LG_REPORT_ALL: &str = "전체";
+pub const LG_REPORT_MONTHS: &str = "월별 수입 지출";
+pub const LG_REPORT_CATS: &str = "분류별";
+pub const LG_REPORT_PROJECTS: &str = "프로젝트별";
+pub const LG_REPORT_VAT: &str = "부가세 요약";
+pub const LG_REPORT_VAT_NOTE: &str = "참고용입니다. 신고는 세무사와 홈택스에서 합니다.";
+pub const LG_REPORT_VAT_MISSING: &str = "부가세 계정이 없어 세액을 계산하지 못합니다.";
+pub const LG_REPORT_EMPTY: &str = "확정한 내역이 없습니다.";
+pub const LG_COL_MONTH: &str = "달";
+pub const LG_COL_TOTAL: &str = "합계";
+pub const LG_COL_CATEGORY: &str = "분류";
+pub const LG_COL_AMOUNT: &str = "금액";
+pub const LG_COL_SHARE: &str = "비중";
+pub const LG_COL_PROJECT: &str = "프로젝트";
+pub const LG_COL_PERIOD: &str = "기간";
+pub const LG_COL_SALES: &str = "매출 공급가액";
+pub const LG_COL_OUTPUT: &str = "매출세액";
+pub const LG_COL_INPUT: &str = "매입세액";
+pub const LG_COL_VAT_NET: &str = "납부세액";
+pub const LG_NO_PROJECT: &str = "프로젝트 없음";
+pub const LG_GONE_PROJECT: &str = "지운 프로젝트";
+pub const LG_SHARE_SMALL: &str = "1% 미만";
+pub const LG_FIND_Q: &str = "찾을 말";
+pub const LG_FIND_MORE: &str = "기간, 금액, 계정, 상태";
+pub const LG_F_FROM: &str = "시작일";
+pub const LG_F_TO: &str = "종료일";
+pub const LG_F_MIN: &str = "최소 금액";
+pub const LG_F_MAX: &str = "최대 금액";
+pub const LG_F_STATE: &str = "상태";
+pub const LG_ALL_ACCOUNTS: &str = "모든 계정";
+pub const LG_ALL_STATES: &str = "모든 상태";
+pub const LG_FIND_CLEAR: &str = "모두 지우기";
+pub const LG_FIND_INTRO: &str = "거래처, 메모, 분류 이름, 금액으로 찾습니다. 숫자만 넣으면 그 금액인 거래도 찾습니다.";
+pub const LG_FIND_BAD: &str =
+    "칸을 확인해 주세요. 날짜는 2026-12-28 꼴, 금액은 숫자로 넣고, 시작일은 종료일보다 앞, 최소 금액은 최대 금액보다 작아야 합니다.";
+pub const LG_FIND_NONE: &str = "찾은 내역이 없습니다.";
+pub const LG_SUM_FOUND: &str = "찾은 거래";
+pub const LG_SUM_IN: &str = "들어온 돈";
+pub const LG_SUM_OUT: &str = "나간 돈";
+
+/// 해(`2026년`).
+pub fn lg_year(y: i32) -> String {
+    format!("{y}년")
+}
+
+/// 내역의 하루 머리(`12월 28일 월`).
+pub fn lg_day(m: i8, d: i8, w: Weekday) -> String {
+    format!("{m}월 {d}일 {}", weekday_short(w))
+}
+
+/// 이체 한 줄(`생활 통장에서 예시 카드로`).
+pub fn lg_move(from: &str, to: &str) -> String {
+    format!("{from}에서 {to}로")
+}
+
+/// 지난달과 견준 줄의 머리. 이번 달이면 지난달의 같은 날까지와 견준다(`11월 이맘때`).
+pub fn lg_vs_base(month: i8, same_day: bool) -> String {
+    if same_day { format!("{month}월 이맘때") } else { format!("{month}월") }
+}
+
+/// 지난달과 견준 한 칸(`지출 12,000 적음`). `diff` 는 쉼표 붙인 차이(부호 없음)이고 `more` 는 많은지, 같으면 None.
+pub fn lg_vs(name: &str, diff: &str, more: Option<bool>) -> String {
+    match more {
+        Some(true) => format!("{name} {diff} 많음"),
+        Some(false) => format!("{name} {diff} 적음"),
+        None => format!("{name} 같음"),
+    }
+}
+
+/// 지난달과 견준 한 줄(`11월 이맘때보다 수입 5,000 많음 | 지출 12,000 적음`).
+pub fn lg_versus(base: &str, parts: &[String]) -> String {
+    format!("{base}보다 {}", parts.join(" | "))
+}
+
+pub fn lg_drafts_out(n: usize) -> String {
+    format!("임시 저장 {n}건은 빠져 있습니다.")
+}
+
+pub fn lg_share(p: i128) -> String {
+    format!("{p}%")
+}
+
+/// 그림 눈금(만 원 단위로 떨어지면 `250만`).
+pub fn lg_tick(v: &str, man: bool) -> String {
+    if man { format!("{v}만") } else { v.to_owned() }
+}
+
+/// 부가세 기간 이름(`1분기`, `1기(1~6월)`).
+pub fn lg_vat_period(p: &str) -> String {
+    match p {
+        "H1" => "1기(1~6월)".to_owned(),
+        "H2" => "2기(7~12월)".to_owned(),
+        q => format!("{}분기", q.trim_start_matches('Q')),
+    }
+}
+
+/// 달 이름(`3월`).
+pub fn lg_month_name(k: u8) -> String {
+    format!("{k}월")
+}
+
+/// 월별 막대 그림의 풀이(화면 읽기). `im`, `xm` 은 달 수(`3`)다.
+pub fn lg_chart_label(year: i32, im: &str, iv: &str, xm: &str, xv: &str) -> String {
+    format!(
+        "{year}년 월별 수입과 지출 막대 그림. 수입이 가장 큰 달은 {im}월 {iv}, 지출이 가장 큰 달은 {xm}월 {xv}. 달마다 값은 아래 표에 있습니다."
+    )
+}
+
+pub fn lg_cat_caption(title: &str, sum: &str) -> String {
+    format!("{title} {sum}")
+}
+
+pub fn lg_find_cut(n: usize) -> String {
+    format!("앞의 {n}건만 보입니다. 거름을 더 좁혀 주세요.")
+}
+
+/// 찾기의 계정 고르기에서 보관한 계정 이름.
+pub fn lg_archived(name: &str) -> String {
+    format!("{name} (보관)")
+}
 
 pub fn lg_months(n: usize) -> String {
     format!("{n}달")
@@ -1803,6 +2100,8 @@ pub fn lg_did(code: &str, n: usize, month: &str) -> String {
         "ledger_receipt_dropped" => "영수증을 뺐습니다.".to_owned(),
         "ledger_opened" => "잔액을 맞췄습니다. 차이는 기초 잔액 거래로 넣었습니다.".to_owned(),
         "ledger_balance_same" => "장부 잔액과 같습니다. 대조한 잔액만 적어 두었습니다.".to_owned(),
+        "ledger_added" => "저장했습니다.".to_owned(),
+        "ledger_drafted" => "임시 저장했습니다. 검토에서 확정합니다.".to_owned(),
         _ => String::new(),
     }
 }
@@ -1849,6 +2148,9 @@ pub fn lg_say(code: &str) -> &'static str {
         "ledger_not_migrated" => "확인 못 함은 시트에서 가져온 거래에만 씁니다.",
         "ledger_no_vat_account" => "부가세 계정이 없습니다. 옛 화면 계정에서 먼저 만들어 주세요.",
         "ledger_not_a_project" => "없는 프로젝트입니다.",
+        "ledger_same_account" => "통장/카드와 받는 통장/카드가 같습니다.",
+        "ledger_bad_vat" => "세액은 금액보다 작은 원 단위 숫자로 넣어 주세요.",
+        "ledger_bad_kind" => "통장/카드에는 통장이나 카드를 골라 주세요.",
         "ledger_no_token" => LG_NO_TOKEN,
         other => reason(other),
     }
@@ -1947,6 +2249,116 @@ pub fn mem_say(code: &str) -> &'static str {
         "memory_none" => "받아들일 제안을 골라 주세요.",
         "memory_too_many" => "한 번에 200개까지 받아들입니다.",
         "memory_self" => "같은 기억으로는 대체하지 못합니다.",
+        c => reason(c),
+    }
+}
+
+// --- 원고(모듈 manuscript, 2026-12-28 옛 화면 /write 에서 첫 묶음을 옮김) ---
+pub const MS: &str = "원고";
+pub const MS_EMPTY: &str = "원고가 아직 없습니다";
+pub const MS_KEPT: &str = "보관한 원고";
+pub const MS_TOC: &str = "차례";
+pub const MS_TOC_EMPTY: &str = "글이 아직 없습니다";
+pub const MS_OUT: &str = "제외";
+pub const MS_ADD: &str = "새 글";
+pub const MS_F_TITLE: &str = "제목";
+pub const MS_F_KIND: &str = "종류";
+pub const MS_F_WHERE: &str = "넣을 곳";
+pub const MS_ACT_ADD: &str = "추가";
+pub const MS_FILES: &str = "파일로 받기";
+pub const MS_FILES_ONE: &str = "이 글만 파일로 받기";
+pub const MS_PREV: &str = "앞 글";
+pub const MS_NEXT: &str = "다음 글";
+pub const MS_EDIT: &str = "고치기";
+pub const MS_F_SYNOPSIS: &str = "줄거리";
+pub const MS_F_STATUS: &str = "진행";
+pub const MS_F_INCLUDE: &str = "원고에 넣기";
+pub const MS_F_BODY: &str = "본문";
+pub const MS_NO_STATUS: &str = "없음";
+pub const MS_ACT_SAVE: &str = "저장";
+pub const MS_MOVE: &str = "옮기기";
+pub const MS_F_TO: &str = "옮길 곳";
+pub const MS_ACT_MOVE: &str = "옮기기";
+pub const MS_ACT_UP: &str = "한 칸 앞으로";
+pub const MS_ACT_DOWN: &str = "한 칸 뒤로";
+pub const MS_OLD: &str = "옛 화면";
+pub const MS_OLD_READ: &str = "이어 보기";
+pub const MS_OLD_BOOK: &str = "원고 화면";
+
+/// 새 글의 종류 이름.
+pub fn ms_role(role: &str) -> &'static str {
+    match role {
+        "chapter" | "folder" => "장",
+        "episode" => "회차",
+        "character" => "인물",
+        "place" => "장소",
+        "item" => "아이템",
+        "lore" => "설정",
+        _ => "장면",
+    }
+}
+
+pub fn ms_episode(no: i128) -> String {
+    format!("{no}화")
+}
+
+pub fn ms_chars(n: &str) -> String {
+    format!("{n}자")
+}
+
+/// 글자 수와 목표.
+pub fn ms_chars_of(n: &str, target: &str) -> String {
+    format!("{n} / {target}자")
+}
+
+pub fn ms_episodes(n: i128) -> String {
+    format!("회차 {n}")
+}
+
+pub fn ms_count(pieces: usize, chars: &str) -> String {
+    format!("글 {pieces} | {chars}자")
+}
+
+pub fn ms_edited(day: &str) -> String {
+    format!("{day} 수정")
+}
+
+/// 옮길 곳 이름: 그 글 앞, 그 장 맨 뒤.
+pub fn ms_before(title: &str) -> String {
+    format!("'{}' 앞", clip(title, 30))
+}
+
+pub fn ms_end(title: &str) -> String {
+    format!("'{}' 맨 뒤", clip(title, 30))
+}
+
+/// 원고 쓰기가 끝난 뒤의 알림.
+pub fn ms_did(code: &str, title: &str) -> String {
+    let t = if title.is_empty() { String::new() } else { format!("'{}' ", clip(title, 40)) };
+    match code {
+        "ms_added" => format!("{t}넣었습니다."),
+        "ms_saved" => "저장했습니다.".to_owned(),
+        "ms_unchanged" => "바뀐 것이 없습니다.".to_owned(),
+        "ms_moved" => "옮겼습니다.".to_owned(),
+        _ => did(code, title),
+    }
+}
+
+/// 원고 쓰기와 읽기의 거절 글. 원고만의 까닭이 아니면 공용 글이다.
+pub fn ms_say(code: &str) -> &'static str {
+    match code {
+        "ms_need_title" => "제목을 적어 주세요.",
+        "ms_bad_kind" => "종류는 장면, 장, 회차 가운데 하나입니다.",
+        "ms_bad_place" => "넣을 곳이나 옮길 곳이 맞지 않습니다. 다시 읽은 화면에서 골라 주세요.",
+        "ms_not_in_book" => "이 원고의 글이 아닙니다.",
+        "ms_not_piece" => "원고 글이 아니라 여기서 고치지 못합니다.",
+        "ms_not_book" => "원고가 아닙니다. 자료집은 옛 화면에서 열어 주세요.",
+        "ms_body_long" => "본문이 길어 여기서는 고치지 못합니다. 옛 화면에서 고쳐 주세요.",
+        "ms_body_paged" => "본문이 길어 첫 쪽만 보입니다. 본문은 옛 화면에서 고쳐 주세요.",
+        "ms_body_seam" => "본문을 다 읽지 못해 고치지 않습니다. 다시 열어 주세요.",
+        "ms_too_long" => "본문은 40000자까지 받습니다.",
+        "ms_no_files" => "묶을 글이 없습니다. 제외한 글과 인물, 장소 같은 자료는 넣지 않습니다.",
+        "ms_bad_format" => "파일 형식은 TXT, DOCX, HWPX, PDF, EPUB 가운데 하나입니다.",
         c => reason(c),
     }
 }

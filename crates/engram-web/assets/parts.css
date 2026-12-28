@@ -64,7 +64,7 @@ button { font: inherit; color: inherit; }
   display: grid; justify-items: center; align-content: center; gap: 2px;
   font-size: var(--fs-sub); font-weight: var(--w-reg); color: var(--sub); text-decoration: none;
 }
-.tab > span { display: inline-flex; gap: 4px; align-items: baseline; }
+.tab > span { display: inline-flex; gap: 4px; align-items: baseline; white-space: nowrap; }
 .tab small { font-size: var(--fs-sub); font-weight: var(--w-reg); }
 .tab[aria-current="page"] { color: var(--ink); font-weight: var(--w-mid); }
 .tab[aria-current="page"]::before {
@@ -613,6 +613,9 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
   .tab[aria-current="page"] { background: var(--sur); }
   .tab[aria-current="page"]::before { display: none; }
   .tabs .fold { display: inline-flex; }
+  /* 모듈 칸이 셋부터는 칸 안 여백을 줄이고, 셋을 넘으면 넷째부터 접는다(위 막대 「연결」로 간다). 위 막대 한 줄에 드는 수다 */
+  .tabs.many .tab { padding: 0 var(--sp-2); }
+  .tabs .tfold { display: none; }
   .tabs .more { display: none; }
   .nowbar { bottom: var(--dock-h); }
 }
@@ -859,6 +862,58 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .llock p { margin: 0 0 var(--sp-2); }
 .llock .edit { margin-top: 0; }
 
+/* 공용 부품(12/28, 회계 셋째 묶음이 처음 씀): 앞뒤로 넘기는 줄(.step), 돈이 오간 줄(.mrow, 줄 전체가 링크), 손이 덜 가는 예외 배지
+   (.st note), 두 값 막대 그림(.bars, 앞 값 .ka .ba 뒤 값 .kb .bb: 단추 .b 와 겹치지 않게), 비중 막대(.gauge), 표의 수 칸과 합계 줄(.tbl .num, tfoot), 옆으로 미는 칸(.scroll).
+   막대 길이는 SVG 속성이다(인라인 style 금지). 그림 색은 글자색(앞 값)과 흐린 글자색(뒤 값) 둘이고 값은 표에 그대로 있다 */
+.scroll { overflow-x: auto; min-width: 0; }
+.scroll + .scroll { margin-top: var(--sp-4); }
+.step { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0 0 var(--sp-2); }
+.step h2 { margin: 0; font: var(--w-strong) var(--fs-h2)/1.25 var(--sans); white-space: nowrap; }
+.step .ico { width: var(--touch); padding: 0; justify-content: center; flex: none; }
+.step .prev .ic { transform: scaleX(-1); }
+.st[data-state="note"] { min-height: 22px; padding: 0 8px; }
+.mrows { display: grid; min-width: 0; }
+.lrow.mrow { min-height: var(--row-h); border-radius: 0; border-bottom: 1px solid var(--line); }
+.mrows > .mrow:last-child { border-bottom: 0; }
+.mrow .tm { flex: none; width: 3.4em; font-size: var(--fs-sub); color: var(--sub); font-variant-numeric: tabular-nums; }
+.mrow .tx { flex: 1; display: grid; min-width: 0; }
+.mrow .tx .t { overflow-wrap: anywhere; }
+.mrow .tx .m { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; font-size: var(--fs-sub); color: var(--sub); }
+.mrow .amt { flex: none; }
+.mrow[data-void] .amt { text-decoration: line-through; color: var(--sub); font-weight: var(--w-reg); }
+.bars { margin: var(--sp-2) 0 var(--sp-3); min-width: 0; }
+.bars figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); font-size: var(--fs-sub); color: var(--sub); margin: 0 0 var(--sp-2); }
+.bars .k { display: inline-block; width: 10px; height: 10px; }
+.bars .k.ka { background: var(--ink); }
+.bars .k.kb { background: var(--sub); }
+.bars .plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px var(--sp-2); min-width: 0; }
+.bars .ly {
+  display: flex; flex-direction: column; justify-content: space-between; height: 140px; margin: -0.5em 0;
+  font-size: var(--fs-sub); line-height: 1; color: var(--sub); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.bars svg { display: block; width: 100%; height: 140px; overflow: visible; }
+.bars rect.ba { fill: var(--ink); }
+.bars rect.bb { fill: var(--sub); }
+.bars .grid { fill: none; stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.bars .base { fill: none; stroke: var(--sub); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.bars .lx { grid-column: 2; display: flex; list-style: none; margin: 0; padding: 0; font-size: var(--fs-sub); color: var(--sub); }
+.bars .lx li { flex: 1 1 0; text-align: center; font-variant-numeric: tabular-nums; }
+.gauge { display: block; width: 100%; max-width: 12em; height: 4px; margin: 4px 0 2px; }
+.gauge .track { fill: var(--line); }
+.gauge .fill { fill: var(--sub); }
+.tbl .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tbl a.tl { min-width: var(--touch); white-space: nowrap; }
+/* 줄 머리(이름 칸)는 띄어쓰기에서만 줄을 바꾸고(글자마다 끊지 않는다) 바깥 칸은 안쪽 여백을 두지 않는다(좁은 폭에 표가 들게) */
+.tbl tbody th, .tbl tfoot th { min-width: 3em; word-break: keep-all; overflow-wrap: normal; }
+.tbl tr > :first-child { padding-left: 0; }
+.tbl tr > :last-child { padding-right: 0; }
+.lsum > .chips { margin: 0 0 var(--sp-3); }
+.tbl caption { text-align: left; font-weight: var(--w-mid); padding: 0 0 var(--sp-1); }
+.tbl tfoot th, .tbl tfoot td { font-weight: var(--w-strong); border-top: 1px solid var(--sub); border-bottom: 0; }
+.tbl tr.half th, .tbl tr.half td { font-weight: var(--w-mid); border-bottom-color: var(--sub); }
+.tbl.cat th { min-width: 8em; }
+.tbl.cat th .n { display: block; }
+
 /* 바깥 양식에 딸린 고르기 칸(공용 부품 pick_box): 카드 머리의 아이콘 자리(22)에 앉고 누르는 칸은 44 다. 보이는 네모는 .pk 와 같다 */
 .pbx { position: relative; width: var(--touch); height: var(--touch); margin: -11px; display: grid; place-items: center; cursor: pointer; }
 .pbx input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -895,8 +950,8 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .mbot .area { min-height: 12em; font-size: var(--fs-sub); }
 .mbot .mcopy { margin: calc(-1 * var(--sp-1)) 0 var(--sp-3); }
 .mreads { display: grid; min-width: 0; padding: var(--sp-1) 0; }
-.mreads .rt { display: grid; min-width: 0; flex: 1; }
-.mreads .rt .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
+.mreads .rt, .vrows .rt { display: grid; min-width: 0; flex: 1; }
+.mreads .rt .m, .vrows .rt .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
 
 @media (min-width: 768px) {
   .sum .acts { flex: none; margin-left: auto; }
@@ -1042,3 +1097,115 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
     border-left: 1px solid var(--line); padding: 0 var(--sp-3) var(--sp-4);
   }
 }
+
+/* 찾기 칸(공용 부품 find_bar, 12/28): 찾는 말 칸과 찾기 단추(잇기 양식과 같은 .fld .bar), 그 아래 거르기 칩. 찾기 화면과 식단 표가 쓴다 */
+.findb { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-1); min-width: 0; }
+.findb form { min-width: 0; }
+/* 줄 전체가 링크인 표(공용 부품 link_table, 12/28, 식단 표가 처음 씀). 폰은 칸 이름을 앞에 단 쌓은 줄이고 빈 칸은 감춘다.
+   768 부터 머리 줄과 칸이 줄을 맞춘다. 줄 끝에 화살표만, 올리면 줄 전체가 밝아진다(.lrow 와 같다) */
+.ltab { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.ltab .thd { display: none; }
+.ltab .tr {
+  position: relative; display: grid; gap: 2px; min-height: var(--touch); min-width: 0; align-content: center;
+  padding: var(--sp-2) calc(var(--sp-2) + 22px) var(--sp-2) var(--sp-2); margin: 0 calc(-1 * var(--sp-2));
+  border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none;
+}
+.ltab .tr:hover, .ltab .tr:focus-visible { background: var(--sur); }
+.ltab .tr:focus-visible { outline: 2.5px solid var(--ink); outline-offset: -2px; }
+.ltab .tr > .ic { position: absolute; right: var(--sp-2); top: 50%; transform: translateY(-50%); color: var(--sub); }
+.ltab .tl0 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.ltab .tl0 b { font-weight: var(--w-mid); }
+.ltab .tl0 small, .ltab .tk { font-size: var(--fs-sub); color: var(--sub); }
+.ltab .tc { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.ltab .tk { flex: none; min-width: 2.5em; }
+.ltab .tc.nil { display: none; }
+/* 식단 표(별자리 안 /about/_meals): 적기 칸, 찾기 칸, 표 */
+.meals { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-1) var(--sp-4) var(--sp-4); min-width: 0; }
+.meals .addl { margin: 0; }
+.meals .findb { padding: 0; }
+/* 적기와 찾기 두 칸이 위아래로 붙어 있어 단추 폭을 맞춘다(칸 끝이 한 줄) */
+.meals .bar > .b { min-width: 80px; justify-content: center; }
+.meals .empty, .meals .more { margin: 0; }
+@media (min-width: 768px) {
+  .ltab .thd, .ltab .tr { display: grid; grid-template-columns: 9rem; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-3); align-items: center; }
+  .ltab .thd { padding: var(--sp-1) 22px var(--sp-1) 0; font-size: var(--fs-sub); color: var(--sub); border-bottom: 1px solid var(--line); }
+  .ltab .tc, .ltab .tc.nil { display: block; }
+  .ltab .tk { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* 원고 화면(12/28, 옛 화면 /write 에서 옮김): 위 머리(.mshd, 올라가는 길과 제목), 원고 목록과 차례 줄(공용 link_row), 차례 들여쓰기
+   (.mtoc .d1 부터 .d4, 깊어도 넷째에서 멈춘다), 글 하나(.mpc, 고치기 양식과 본문 칸 .mstext, 읽기 본문 .msbody). 줄은 모두 줄 전체가
+   링크이고 오른쪽 끝에 화살표다. 제외는 예외 상태라 배지(공용 warn_badge) */
+.mshd { display: grid; gap: 2px; padding: var(--sp-2) var(--sp-4) 0; min-width: 0; }
+.mshd .up { justify-self: start; margin-left: -6px; color: var(--sub); max-width: 100%; }
+.mshd .up span { overflow: hidden; text-overflow: ellipsis; }
+.mshd .up .ic { transform: scaleX(-1); }
+.mshd .up:hover, .mshd .up:focus-visible { color: var(--ink); }
+.mshd h1 { font: var(--w-strong) var(--fs-h2)/1.35 var(--sans); margin: 0; overflow-wrap: anywhere; }
+.mshd .m { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin: 2px 0 0; font-size: var(--fs-sub); color: var(--sub); }
+.mshd .m > .m { margin: 0; }
+.mlist, .mtoc { display: grid; min-width: 0; }
+.mtoc { list-style: none; margin: var(--sp-1) 0 0; padding: 0; }
+.mlist > div, .mtoc > li { border-bottom: 1px solid var(--line); min-width: 0; }
+.ms .lrow .mt { flex: 1; display: grid; min-width: 0; padding: 4px 0; }
+.ms .mt .t { overflow-wrap: anywhere; }
+.ms .mt .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
+.ms .mt.head .t { font-weight: var(--w-mid); }
+.mtoc .d1 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-3)); }
+.mtoc .d2 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-3) * 2); }
+.mtoc .d3 > .lrow, .mtoc .d4 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-3) * 3); }
+.mpc { padding: 0 var(--sp-4); min-width: 0; }
+.mpc .edit { margin-top: var(--sp-3); }
+.fld .area.syn { min-height: 5.5em; }
+.fld .area.mstext { line-height: 1.8; }
+.mpc .hint { font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; margin: var(--sp-3) 0 0; }
+.mpc .hint.warn { color: var(--warn); }
+.mpc .hint > .ic { flex: none; margin-top: 2px; }
+.msyn { color: var(--sub); margin: var(--sp-3) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msbody { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; margin: var(--sp-3) 0 0; }
+.mpc .fld > .hint, .mpc .fld > .msbody { margin: 0; }
+.ms [data-role="ms-move"] > .acts { margin: var(--sp-3) 0 0; }
+.ms [data-role="ms-move"] .edit { margin-top: var(--sp-3); }
+@media (min-width: 768px) {
+  .mtoc .d1 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-4)); }
+  .mtoc .d2 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-4) * 2); }
+  .mtoc .d3 > .lrow, .mtoc .d4 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-4) * 3); }
+}
+@media (min-width: 1200px) {
+  .mshd, .mpc { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+}
+/* 노트 손보기(12/28 옛 화면에서 옮김): 버전 관리, 태그, 새 노트. 줄은 공용 link_row(.lrow), 고르기는 공용 .picks, 칸은 .edit .fld,
+   달라진 곳은 공용 .diff.flow. 여기는 자리와 간격만 */
+.notes { max-width: var(--page-w); }
+.notes > .ihd { padding: var(--sp-3) var(--sp-4) var(--sp-2); }
+.notes > .ihd .m a.nm { display: inline-flex; align-items: center; min-height: var(--touch); color: var(--ink); }
+.notes .hint { font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; margin: var(--sp-2) 0; }
+.notes .hint.warn { color: var(--warn); }
+.notes .hint > .ic { flex: none; margin-top: 2px; }
+.notes .sec > .chips { margin: 0 0 var(--sp-3); }
+.vrows .now { color: var(--ink); font-weight: var(--w-mid); }
+.vrow.on .lrow { background: var(--sur); }
+.vfold > summary {
+  list-style: none; display: flex; gap: 6px; align-items: center; min-height: var(--touch); cursor: pointer;
+  font-size: var(--fs-sub); color: var(--sub);
+}
+.vfold > summary::-webkit-details-marker { display: none; }
+.vfold > summary .ic { transition: transform var(--t-fast) var(--ease); }
+.vfold[open] > summary .ic { transform: rotate(90deg); }
+.vfold > .vrow { padding-left: var(--sp-4); }
+.vdiff .vpiece + .vpiece { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.vdiff .vk { display: inline-block; min-width: 4.5em; font-size: var(--fs-sub); color: var(--sub); }
+.tagbar { position: sticky; top: 0; z-index: 2; background: var(--bg); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--line); }
+.tagbar .acts { margin-top: var(--sp-2); }
+.tagl { margin: 0; display: grid; min-height: var(--touch); align-content: center; padding: var(--sp-1) 0; border-bottom: 1px solid var(--line); }
+.tagl b { font-weight: var(--w-mid); overflow-wrap: anywhere; }
+.tagl .m, .tagop .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
+.tagop { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.tagop .tl { margin: 0; display: grid; min-width: 0; overflow-wrap: anywhere; }
+.tagop[data-undone] .tl > span:first-child { color: var(--sub); }
+.samples, .aliases { margin: 0 0 var(--sp-2); padding-left: 1.2em; display: grid; gap: 2px; overflow-wrap: anywhere; }
+/* 본문 칸의 파일 넣기 줄(공용 부품 body_area) */
+.upbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.upbar .said { font-size: var(--fs-sub); color: var(--sub); }
+.upbar .said.warn { color: var(--warn); }
+textarea.area.drop { outline: 2px dashed var(--ink); outline-offset: 2px; }

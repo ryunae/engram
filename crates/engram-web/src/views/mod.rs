@@ -6,9 +6,12 @@ pub mod find;
 pub mod item;
 pub mod ledger;
 pub mod libretto;
+pub mod meals;
 pub mod media;
 pub mod memory;
 pub mod modules;
+pub mod ms;
+pub mod notes;
 pub mod now;
 pub mod old;
 pub mod proposal;
@@ -31,7 +34,7 @@ use axum::routing::get;
 
 use crate::Web;
 use crate::actions::Action;
-use crate::doc::{Doc, FailKind, Go, to_json, to_md};
+use crate::doc::{Block, Doc, FailKind, Go, Tab, to_json, to_md};
 use crate::format::Format;
 use crate::guard::Caller;
 use crate::parts;
@@ -69,7 +72,10 @@ const NEW_PATHS: &[&str] = &[
     "/sets/",
     "/about",
     "/memory",
+    "/notes/new",
+    "/tags",
     "/modules",
+    "/write",
     "/pair",
     "/say",
     "/assets/",
@@ -190,9 +196,46 @@ async fn llms() -> Response {
     Response::builder().header(CONTENT_TYPE, "text/plain; charset=utf-8").body(Body::from(words::llms_txt())).unwrap()
 }
 
+/// 옛 화면 주소의 모양으로 들어온 것(기본 주소를 새 화면으로 돌린 뒤 남은 북마크, 봇이 답에 붙인 링크)을 같은 것을 보이는
+/// 새 화면 주소로 보낸다. 항목(`/item/N`, `/item/N/edit`), 하루(`/day/날짜`), 찾기(`/search?q=`), 노트 찾기와 새 노트
+/// (`/notes?q=`, `/notes?new=`)다. 새 화면에 같은 것이 없는 주소(`/project/N`, 노트 목록 같은 것)는 넘기지 않고 거절 페이지가
+/// 옛 화면으로 잇는다. 옛 화면은 거꾸로 새 화면 주소(`/items/N`, `/now`)를 제 주소로 넘긴다(되돌렸을 때 남은 링크).
+pub fn old_address(path: &str, query: Option<&str>) -> Option<String> {
+    use engram_core::py::urlencode;
+    let qs = engram_core::url::parse_qs(query.unwrap_or(""));
+    let one = |k: &str| qs.get(k).and_then(|v| v.first()).map(String::as_str).filter(|v| !v.is_empty());
+    if let Some(rest) = path.strip_prefix("/item/") {
+        let (id, edit) = rest.strip_suffix("/edit").map_or((rest, false), |id| (id, true));
+        let (id, end) = match id.rsplit_once('.') {
+            Some((id, e @ ("md" | "json"))) if !edit => (id, format!(".{e}")),
+            _ => (id, String::new()),
+        };
+        return item::digits(id).then(|| format!("{}{id}{end}{}", item::PREFIX, if edit { "?edit=1" } else { "" }));
+    }
+    if let Some(day) = path.strip_prefix("/day/") {
+        return crate::events::day(day).map(|_| format!("{}?{}", crate::events::PATH, urlencode(&[("m", &day[..7]), ("d", day)])));
+    }
+    match path {
+        "/search" => {
+            let mut q: Vec<(&str, &str)> = one("q").map(|q| ("q", q)).into_iter().collect();
+            q.extend(one("k").filter(|k| find::KINDS.iter().any(|(c, _)| c == k)).map(|k| ("k", k)));
+            Some(if q.is_empty() { find::PATH.to_owned() } else { format!("{}?{}", find::PATH, urlencode(&q)) })
+        }
+        "/notes" => match (one("q"), one("new")) {
+            (Some(q), _) => Some(format!("{}?{}", find::PATH, urlencode(&[("q", q), ("k", "note")]))),
+            (None, Some(t)) => Some(format!("{}?{}", crate::notes::NEW_PATH, urlencode(&[("title", t)]))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 async fn missing(State(web): State<Arc<Web>>, req: Request) -> Response {
     let fmt = Format::pick(req.uri().path(), req.headers()).0;
     let get = req.method() == axum::http::Method::GET;
+    if get && let Some(to) = old_address(req.uri().path(), req.uri().query()) {
+        return Redirect::to(&to).into_response();
+    }
     let mut d = Doc::fail(404, "not_found", None);
     fail_go(&web, &mut d, req.uri().path(), req.uri().query().filter(|_| get), get);
     render(&web, &d, fmt)
@@ -242,8 +285,19 @@ async fn events_page(State(web): State<Arc<Web>>, Extension(who): Extension<Call
 async fn find_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
-    let q = query.get("q").and_then(|v| v.first()).map_or("", String::as_str);
-    let mut d = find::load(&web, &who, q).await;
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = find::Ask { q: one("q").unwrap_or(""), k: one("k"), n: one("n") };
+    // 뜻이 비슷한 것(쪽이 뜬 뒤 붙이는 HTML 조각). 줄이 없으면 빈 몸이다
+    if fmt == Format::Html && one("part") == Some(find::PART) {
+        let mut d = Doc::page(find::PATH, String::new(), Tab::Now, crate::doc::You::of(&who));
+        if let Some(sec) = find::near(&web, &who, &ask).await {
+            d.blocks.push(Block::Section(sec));
+            item::link_rows(&mut d);
+        }
+        let body = d.blocks.iter().map(|b| parts::block(b, &d.you).into_string()).collect::<String>();
+        return Response::builder().header(CONTENT_TYPE, "text/html; charset=utf-8").header(VARY, "Accept").body(Body::from(body)).unwrap();
+    }
+    let mut d = find::load(&web, &who, &ask, fmt == Format::Html).await;
     item::link_rows(&mut d);
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
@@ -271,11 +325,55 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
         fresh: fmt == Format::Html && !partial(req.headers()),
         on: one("on"),
         day: one("day"),
+        up: one("up") == Some("1"),
     };
     let mut d = item::load(&web, &who, id, &ask, None).await;
     if fmt == Format::Html {
         tri::item_page(&web, &who, &mut d, id).await;
     }
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 새 노트(`/notes/new`, 없는 링크에서 오면 `?title=`). 만들기(POST /notes/new)는 동작 표가 단다.
+async fn note_new_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let draft = notes::Draft { title: one("title").unwrap_or("").to_owned(), ..Default::default() };
+    let d = notes::new_note(&web, &who, draft, one("say"));
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 노트와 작업일지의 버전 관리(`/items/N/versions`, `?v=` 그 버전, `&cmp=1` 지금 글과 비교). 되돌리기(POST)는 동작 표가 단다.
+async fn versions_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let Some(id) = notes::versions_id(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
+    let (fmt, _, _) = Format::pick(&path, req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = notes::VerAsk { v: one("v"), cmp: one("cmp") == Some("1"), did: one("did"), say: one("say") };
+    let d = notes::versions(&web, &who, id, &ask).await;
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 태그(`/tags`, `?max=1|4` 쓴 수로 거르기, `?look=1` 바꾸기 미리 보기). 바꾸기와 되돌리기(POST)는 동작 표가 단다.
+async fn tags_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let picked = query.get("t").map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default();
+    let ask = notes::TagAsk {
+        max: one("max"),
+        look: one("look") == Some("1"),
+        op: one("op"),
+        to: one("to"),
+        picked,
+        did: one("did"),
+        say: one("say"),
+        n: one("n"),
+        op_id: one("undo"),
+    };
+    let d = notes::tags(&web, &who, &ask).await;
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
@@ -409,6 +507,16 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
         let d = memory::load(&web, &who, &ask).await;
         return show(&web, &who, req.headers(), d, req.uri(), fmt).await;
     }
+    // 식단 표(옛 화면 틀 표와 첫 화면 식단 칸에서 옮김)
+    if t == stars::Target::Meals {
+        let ask = meals::Ask {
+            q: one("q"),
+            n: one("n"),
+            flash: now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") },
+        };
+        let d = meals::load(&web, &who, &ask).await;
+        return show(&web, &who, req.headers(), d, req.uri(), fmt).await;
+    }
     let all = |k: &str| query.get(k).map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default();
     let ask = stars::Ask {
         cursor: one("cursor"),
@@ -437,7 +545,8 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
 }
 
 /// 회계(모듈 ledger): 받은 내역(`/ledger/inbox`), 검토(`/ledger/review`), 거래 하나(`/ledger/txn/<번호>`), 잔액(`/ledger/balances`),
-/// 월 마감(`/ledger/close?month=`). `/ledger` 는 받은 내역이다(화면은 그리로 보낸다). 쓰기(POST)는 동작 표가 단다.
+/// 월 마감(`/ledger/close?month=`), 내역(`/ledger/txns?month=`), 통계(`/ledger/report?year=&entity=`), 찾기(`/ledger/find?q=…`).
+/// `/ledger` 는 받은 내역이다(화면은 그리로 보낸다). 쓰기(POST)는 동작 표가 단다.
 async fn ledger_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let path = req.uri().path().to_owned();
     let (fmt, base, _) = Format::pick(&path, req.headers());
@@ -447,9 +556,25 @@ async fn ledger_page(State(web): State<Arc<Web>>, Extension(who): Extension<Call
     }
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
-    let ask = ledger::Ask { did: one("did"), say: one("say"), n: one("n"), run: one("run"), month: one("month") };
+    let look = ledger::Look {
+        year: one("year"),
+        entity: one("entity"),
+        q: one("q"),
+        from: one("from"),
+        to: one("to"),
+        account: one("account"),
+        min: one("min"),
+        max: one("max"),
+        state: one("state"),
+        acc: one("acc"),
+        ent: one("ent"),
+    };
+    let ask = ledger::Ask { did: one("did"), say: one("say"), n: one("n"), run: one("run"), month: one("month"), look };
     let d = match base {
         ledger::CLOSE => ledger::close(&web, &who, &ask).await,
+        ledger::TXNS => ledger::txns(&web, &who, &ask, None).await,
+        ledger::REPORT => ledger::report(&web, &who, &ask).await,
+        ledger::FIND => ledger::find_page(&web, &who, &ask).await,
         ledger::REVIEW => ledger::review(&web, &who, &ask).await,
         ledger::BALANCES => ledger::balances(&web, &who, &ask).await,
         b if b.starts_with(ledger::TXN_PREFIX) => match ledger::txn_id(b) {
@@ -457,6 +582,31 @@ async fn ledger_page(State(web): State<Arc<Web>>, Extension(who): Extension<Call
             None => return refuse(&web, &path, req.headers(), 404, "not_found"),
         },
         _ => ledger::inbox(&web, &who, &ask).await,
+    };
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 원고(모듈 manuscript): 원고 목록(`/write`), 차례(`/write/<원고>`, `?at=<글>` 은 그 글로), 글 하나(`/write/<원고>/<글>`),
+/// 파일로 받기(`/write/<원고>/export?format=&at=`). 주소는 옛 화면과 같다. 쓰기(POST)는 동작 표가 단다.
+async fn ms_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let (fmt, base, ext) = Format::pick(&path, req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = ms::Ask { did: one("did"), say: one("say") };
+    let rest: Vec<&str> = base.strip_prefix(ms::PATH).unwrap_or("").split('/').filter(|x| !x.is_empty()).collect();
+    let d = match rest.as_slice() {
+        [] => ms::list_page(&web, &who, &ask).await,
+        [book] if ms::digits(book) => match one("at").filter(|a| ms::digits(a)) {
+            Some(a) if !ext => return Redirect::to(&crate::ms::piece_path(book, a)).into_response(),
+            _ => ms::toc_page(&web, &who, book, &ask).await,
+        },
+        [book, "export"] if ms::digits(book) && !ext => match crate::ms_file::export(&web, &who, book, one("format"), one("at")).await {
+            Ok(r) => return r,
+            Err(d) => *d,
+        },
+        [book, at] if ms::digits(book) && ms::digits(at) => ms::piece_page(&web, &who, book, at, &ask, None).await,
+        _ => return refuse(&web, &path, req.headers(), 404, "not_found"),
     };
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
@@ -494,6 +644,16 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/say.json", get(say_part))
         // 항목 하나. `/items/7.md` 도 같은 자리에 걸린다(끝말은 처리기가 가른다). 저장(POST)은 동작 표가 단다
         .route("/items/{id}", get(item_page))
+        // 노트 손보기: 버전 관리, 새 노트, 태그. 쓰기(POST)는 동작 표가 단다
+        .route("/items/{id}/versions", get(versions_page))
+        .route("/items/{id}/versions.md", get(versions_page))
+        .route("/items/{id}/versions.json", get(versions_page))
+        .route(crate::notes::NEW_PATH, get(note_new_page))
+        .route("/notes/new.md", get(note_new_page))
+        .route("/notes/new.json", get(note_new_page))
+        .route(crate::notes::TAGS_PATH, get(tags_page))
+        .route("/tags.md", get(tags_page))
+        .route("/tags.json", get(tags_page))
         // 노트 본문의 그림과 붙인 파일, 없는 링크
         .route("/img/{id}", get(media::image))
         .route("/file/{id}", get(media::file))
@@ -544,8 +704,24 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/ledger/balances", get(ledger_page))
         .route("/ledger/balances.md", get(ledger_page))
         .route("/ledger/balances.json", get(ledger_page))
+        .route("/ledger/txns", get(ledger_page))
+        .route("/ledger/txns.md", get(ledger_page))
+        .route("/ledger/txns.json", get(ledger_page))
+        .route("/ledger/report", get(ledger_page))
+        .route("/ledger/report.md", get(ledger_page))
+        .route("/ledger/report.json", get(ledger_page))
+        .route("/ledger/find", get(ledger_page))
+        .route("/ledger/find.md", get(ledger_page))
+        .route("/ledger/find.json", get(ledger_page))
         // 거래 하나. `/ledger/txn/7.md` 도 같은 자리에 걸린다(끝말은 처리기가 가른다)
         .route("/ledger/txn/{id}", get(ledger_page))
+        // 원고(모듈 manuscript). 파일로 받기(`/write/<원고>/export`)도 글 하나 자리에 걸린다(처리기가 가른다).
+        // 새 글, 옮기기, 고치기(POST)는 동작 표가 단다
+        .route(ms::PATH, get(ms_page))
+        .route("/write.md", get(ms_page))
+        .route("/write.json", get(ms_page))
+        .route("/write/{book}", get(ms_page))
+        .route("/write/{book}/{id}", get(ms_page))
         .route("/old", get(old_page))
         .route("/old.md", get(old_page))
         .route("/old.json", get(old_page))

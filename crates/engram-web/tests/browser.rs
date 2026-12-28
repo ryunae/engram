@@ -392,12 +392,17 @@ fn motion_on_a_phone_and_wide() {
     a.check(&mut c, "motion wide");
 }
 
-/// 식단 한 줄과 찾기. 폰에서 끼니 칩이 보이고 넣으면 알림이 뜬다. `?낱말` 은 찾기 화면으로 가고, 찾기 화면은 네 폭에서 넘치지 않는다.
+/// 식단 한 줄과 찾기, 식단 표. 폰에서 끼니 칩이 보이고 넣으면 알림이 뜬다. `?낱말` 은 찾기 화면으로 가고, 찾기 칸으로 다시 찾고
+/// 종류 칩과 더보기가 된다. 뜻이 비슷한 것은 쪽이 뜬 뒤 맨 아래에 붙는다. 식단 표의 적기 칸으로 넣으면 표로 돌아와 오늘 줄이 맨 위다.
+/// 찾기 화면과 식단 표는 네 폭과 밝음·어둠에서 넘치지 않고 누르는 것은 44 이상이다. 768 부터 표 머리 줄이 보인다.
 #[test]
 fn meal_and_find_on_every_width() {
     let (api, _) = fake_api(200);
     let s = site(&api.url(), "");
     let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
     let mut c = Checks::new(file!());
     let mut b = Browser::launch();
     let url = format!("http://127.0.0.1:{}/now", s.local);
@@ -417,36 +422,81 @@ fn meal_and_find_on_every_width() {
     p.press("Enter");
     p.wait_for("location.pathname === '/find'");
     p.wait_for("document.readyState === 'complete'");
-    a.eq(p.count("[data-role=section][data-section=found] [data-role=row]"), 2, "찾은 줄 둘");
+    a.eq(p.count("[data-role=section][data-section=found] [data-role=row]"), 5, "찾은 줄 다섯(끝낸 일, 그만둔 일 포함)");
+    a.eq(p.value("#q-find"), "여행".to_owned(), "찾기 칸에 지금 찾는 말");
+    p.wait_for("!!document.querySelector('[data-section=near] [data-role=row]')");
+    a.eq(p.count("[data-role=find-near-later]"), 0, "나중 칸은 받은 조각으로 바뀐다");
+    a.eq(p.count("[data-section=near] [data-role=row]"), 1, "뜻이 비슷한 것 하나");
+    // 종류 칩: 할 일만
+    p.click("[data-role=find-kinds] a[data-code=task]");
+    p.wait_for("location.search.includes('k=task') && document.readyState === 'complete'");
+    a.eq(p.count("[data-section=found] [data-role=row]"), 3, "할 일만(끝낸 일, 그만둔 일 포함)");
+    // 찾기 칸으로 다시 찾고 더보기
+    p.fill("#q-find", "메모");
+    p.press("Enter");
+    p.wait_for("decodeURIComponent(location.search).includes('메모') && document.readyState === 'complete'");
+    a.ok(p.eval("location.search").as_str().is_some_and(|q| q.contains("k=task")), "고른 종류는 남는다");
+    p.click("[data-role=find-kinds] a[data-code=all]");
+    p.wait_for("!location.search.includes('k=') && document.readyState === 'complete'");
+    a.eq(p.count("[data-section=found] [data-role=row]"), 50, "처음 50개");
+    p.click("[data-section=found] [data-role=more] a");
+    p.wait_for("location.search.includes('n=100') && document.readyState === 'complete'");
+    a.eq(p.count("[data-section=found] [data-role=row]"), 100, "더보기로 100개");
+    // 식단 표: 적기 칸으로 넣으면 표로 돌아온다
+    p.goto(&format!("http://127.0.0.1:{open}/about/_meals"));
+    p.wait_for("document.readyState === 'complete'");
+    a.eq(p.count("[data-role=table-row]"), 50, "식단 50일");
+    p.fill("[data-role=meal-add] input[name=text]", "저녁 카레");
+    p.press("Enter");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=ate]')");
+    a.eq(p.eval("location.pathname").as_str().map(str::to_owned), Some("/about/_meals".to_owned()), "표로 돌아온다");
+    let first = p.text("[data-role=table-row]");
+    a.ok(first.contains("오늘") && first.contains("비빔밥") && first.contains("카레"), format!("오늘 줄이 맨 위 {first}"));
     a.check(&mut c, "meal and find on a phone");
     drop(p);
 
-    let find = format!("http://127.0.0.1:{}/find?q=%EC%97%AC%ED%96%89", s.local);
-    for (w, h, kind) in VIEWS {
+    let find = format!("http://127.0.0.1:{open}/find?q=%EC%97%AC%ED%96%89");
+    let meals = format!("http://127.0.0.1:{open}/about/_meals");
+    for (w, h, kind, scheme) in VIEWS.into_iter().flat_map(|(w, h, k)| [(w, h, k, "light"), (w, h, k, "dark")]) {
         let mut view = View::new(w, h);
+        view.color_scheme = scheme;
         if kind == "phone" {
             view = view.phone();
         } else if kind == "pad" {
             view.touch = true;
         }
         let mut p = b.page(view, move |r| forward(open, to, true, r));
-        p.goto(&find);
-        p.wait_for("document.readyState === 'complete'");
-        let what = format!("find {w}");
-        let mut a = Asserts::default();
-        a.eq(p.count("[data-role=row] a.t[href^='/items/']"), 2, format!("{what} 제목은 항목 화면으로 잇는 링크"));
-        a.eq(p.count("[data-role=capture] input[name=text]"), 1, format!("{what} 입력 칸"));
-        let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
-        a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
-        let small = p.eval(SMALL_TARGETS);
-        a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
-        let errors = p.errors(&[]);
-        a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
-        if let Some(d) = &shots {
-            std::fs::create_dir_all(d).unwrap();
-            shoot(&mut p, d, &format!("find-{w}"), w, h, false);
+        for (url, name) in [(&find, "find"), (&meals, "meals")] {
+            p.goto(url);
+            p.wait_for("document.readyState === 'complete'");
+            let what = format!("{name} {w} {scheme}");
+            let mut a = Asserts::default();
+            if name == "find" {
+                p.wait_for("!!document.querySelector('[data-section=near] [data-role=row]')");
+                a.eq(p.count("[data-role=row] a.t[href^='/items/']"), 6, format!("{what} 제목은 항목 화면으로 잇는 링크"));
+            } else {
+                a.eq(p.count("a[data-role=table-row][href^='/items/']"), 50, format!("{what} 줄 전체가 항목 링크"));
+                let head = p.eval("getComputedStyle(document.querySelector('.ltab .thd')).display").as_str().map(str::to_owned);
+                a.eq(head.as_deref() != Some("none"), w >= 768, format!("{what} 표 머리 줄은 768 부터"));
+                // 같은 칸은 줄마다 같은 자리(768 부터)
+                if w >= 768 {
+                    let lefts = p.eval("[...document.querySelectorAll('.ltab .tr')].slice(0, 5).map(r => Math.round(r.querySelectorAll('.tc')[1].getBoundingClientRect().left))");
+                    let lefts: Vec<i64> = lefts.as_array().unwrap().iter().map(|x| x.as_i64().unwrap()).collect();
+                    a.ok(lefts.windows(2).all(|x| x[0] == x[1]), format!("{what} 점심 칸 자리 {lefts:?}"));
+                }
+            }
+            a.eq(p.count("[data-role=capture] input[name=text]"), 1, format!("{what} 입력 칸"));
+            let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+            a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+            let small = p.eval(SMALL_TARGETS);
+            a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+            let errors = p.errors(&[]);
+            a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+            if let Some(d) = &shots {
+                shoot(&mut p, d, &format!("{name}-{w}-{scheme}"), w, h, false);
+            }
+            a.check(&mut c, &what);
         }
-        a.check(&mut c, &what);
     }
 }
 
@@ -875,9 +925,12 @@ fn links_and_module_pages_fit_every_width() {
     };
     visit(&mut b, &mut c, false);
 
-    // 폰: 연결 화면에서 론도 스위치를 누르면 알림이 뜨고 아래 막대에 론도 칸이 생긴다. 그 칸이 론도 화면을 연다
-    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
-    p.goto(&format!("http://127.0.0.1:{open}/modules"));
+    // 폰: 연결 화면에서 론도 스위치를 누르면 알림이 뜨고 아래 막대에 론도 칸이 생긴다. 그 칸이 론도 화면을 연다.
+    // 모듈 칸이 둘(회계, 론도)일 때다. 원고까지 셋이면 폰은 첫 칸 뒤를 「모듈」로 접으니 이 장면은 원고를 끈 설정으로 연다
+    let s2 = site(&api.url(), "[modules]\nenabled = [\"work\", \"agent\", \"ledger\", \"rondo\", \"libretto\"]\n");
+    let (open2, to2) = (s2.local, s2.served);
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open2, to2, true, r));
+    p.goto(&format!("http://127.0.0.1:{open2}/modules"));
     p.wait_for("document.readyState === 'complete'");
     let mut a = Asserts::default();
     let sw = "[data-role=module][data-module=rondo] [data-role=switch]";
@@ -2283,6 +2336,9 @@ fn ledger_pages_fit_every_width() {
                     ("/ledger/txn/7001", "ledger-txn"),
                     ("/ledger/txn/7003", "ledger-txn-receipt"),
                     ("/ledger/balances", "ledger-balances"),
+                    ("/ledger/txns", "ledger-txns"),
+                    ("/ledger/report", "ledger-report"),
+                    ("/ledger/find?q=%EC%9B%90%EB%91%90&min=50000", "ledger-find"),
                 ]
             } else {
                 &[
@@ -2291,6 +2347,9 @@ fn ledger_pages_fit_every_width() {
                     ("/ledger/review", "ledger-review"),
                     ("/ledger/txn/7001", "ledger-txn"),
                     ("/ledger/balances", "ledger-balances"),
+                    ("/ledger/txns", "ledger-txns"),
+                    ("/ledger/report", "ledger-report"),
+                    ("/ledger/find?q=%EC%9B%90%EB%91%90&min=50000", "ledger-find"),
                 ]
             };
             for (path, name) in pages {
@@ -2299,9 +2358,9 @@ fn ledger_pages_fit_every_width() {
                 let what = format!("{name} {w} {scheme}");
                 let mut a = Asserts::default();
                 a.eq(p.count("[data-role=tab][data-module=ledger][aria-current=page]"), 1, format!("{what} 회계 칸이 열림"));
-                let here = if name.starts_with("ledger-txn") { 0 } else { 1 };
+                let here = if matches!(*name, "ledger-txn" | "ledger-txn-receipt") { 0 } else { 1 };
                 a.eq(p.count("[data-role=ledger-nav] a[aria-current=page]"), here, format!("{what} 화면 칩"));
-                a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/ledger']"), 4, format!("{what} 옛 화면 링크"));
+                a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/ledger']"), 1, format!("{what} 옛 화면 링크(계정)"));
                 if *name == "ledger-inbox" {
                     a.eq(p.count("[data-role=bunch][data-code=same][open]"), 1, format!("{what} 확인 필요는 펼쳐 둔다"));
                     a.eq(p.count("[data-section=ledger-sorted] [data-role=bunch][open]"), 0, format!("{what} 자동 분류는 접어 둔다"));
@@ -2373,6 +2432,42 @@ fn ledger_pages_fit_every_width() {
                     same_height(&mut p, &mut a, "[data-section=ledger-edit]", &what);
                     let file = p.rect("[data-section=ledger-receipts] input[type=file]");
                     a.ok(file.h >= 44.0 && file.x + file.w <= w as f64 + 0.5, format!("{what} 파일 고르기 칸 {file:?}"));
+                }
+                if *name == "ledger-txns" {
+                    a.eq(p.count("[data-role=ledger-row]"), 8, format!("{what} 거래 줄"));
+                    // 줄은 화면 안에 들고 누르는 높이(44)를 넘는다. 이름이 길어도 금액이 밀려나지 않는다
+                    let rows = p.eval(
+                        "[...document.querySelectorAll('[data-role=ledger-row]')].map(e => { const r = e.getBoundingClientRect(); const a = e.querySelector('.amt').getBoundingClientRect(); return [r.height, r.right, a.right]; })",
+                    );
+                    for x in rows.as_array().unwrap() {
+                        let (h, right, amt) = (x[0].as_f64().unwrap(), x[1].as_f64().unwrap(), x[2].as_f64().unwrap());
+                        a.ok(h >= 44.0 && right <= w as f64 + 0.5 && amt <= right, format!("{what} 줄 {x}"));
+                    }
+                    for step in ["prev", "next"] {
+                        let r = p.rect(&format!("[data-role=step] a[rel={step}]"));
+                        a.ok(r.h >= 44.0 && r.w >= 44.0, format!("{what} 달 넘기기 {step} {r:?}"));
+                    }
+                    // 추가 칸을 펼치면 같은 줄 칸의 높이가 같다
+                    p.eval("document.querySelector('[data-role=bunch][data-code=add]').open = true");
+                    p.idle(100);
+                    same_height(&mut p, &mut a, "[data-role=ledger-add]", &what);
+                    let save = p.rect("[data-role=ledger-add] [data-action=ledger_add]");
+                    a.ok(save.h >= 44.0, format!("{what} 저장 단추 {save:?}"));
+                }
+                if *name == "ledger-report" {
+                    let fig = p.rect("[data-role=bars] svg");
+                    a.ok(fig.w > 100.0 && fig.x + fig.w <= w as f64 + 0.5, format!("{what} 막대 그림 {fig:?}"));
+                    // 표는 넓으면 제 칸 안에서 가로로 민다(화면 전체는 밀리지 않는다)
+                    let tables = p.eval("[...document.querySelectorAll('.scroll')].map(e => e.getBoundingClientRect().right)");
+                    a.ok(
+                        tables.as_array().unwrap().iter().all(|r| r.as_f64().unwrap() <= w as f64 + 0.5),
+                        format!("{what} 표 칸이 화면 안 {tables}"),
+                    );
+                }
+                if *name == "ledger-find" {
+                    a.eq(p.count("[data-role=bunch][data-code=more][open]"), 1, format!("{what} 거름이 있으면 더보기 펼침"));
+                    same_height(&mut p, &mut a, "[data-role=ledger-find]", &what);
+                    a.eq(p.count("[data-section=ledger-found] [data-role=ledger-row]"), 2, format!("{what} 찾은 줄"));
                 }
                 if *name == "ledger-balances" {
                     a.eq(
@@ -2618,4 +2713,317 @@ fn events_pages_fit_every_width() {
     let errors = p.errors(&[]);
     a.ok(errors.is_empty(), format!("오류 {errors:?}"));
     a.check(&mut c, "폰 되풀이 일정 한 회차");
+}
+
+/// 원고 화면(목록, 차례, 글 하나, 긴 글, 회차). 네 폭, 밝음과 어둠. 고치기 양식의 칸 높이와 폭, 옮기기 칸, 본문 글자 칸이 화면 안에
+/// 드는지 본다. 원고 자료는 지어낸 것이다.
+#[test]
+fn ms_pages_fit_every_width() {
+    use common::ms::{BOOK, LONG, SCENE, SERIAL};
+    let (api, _, calls) = common::ms::ms_api();
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let pages = [
+        ("/write".to_owned(), "ms-books"),
+        (format!("/write/{BOOK}"), "ms-toc"),
+        (format!("/write/{BOOK}/{SCENE}"), "ms-piece"),
+        (format!("/write/{BOOK}/{LONG}"), "ms-piece-long"),
+        (format!("/write/{SERIAL}"), "ms-toc-serial"),
+    ];
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            for (path, name) in &pages {
+                // 쪽마다 새 탭(앞 쪽의 전체 캡처 높이가 남지 않게)
+                let mut p = b.page(view.clone(), move |r| forward(open, to, true, r));
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                let what = format!("{name} {w} {scheme}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][data-module=manuscript][aria-current=page]"), 1, format!("{what} 원고 칸이 열림"));
+                let lines = p.count("[data-role=ms-line]");
+                match *name {
+                    "ms-books" => a.eq(p.count("[data-role=ms-book]"), 3, format!("{what} 원고 셋(보관 하나)")),
+                    "ms-toc" => {
+                        a.eq(lines, 6, format!("{what} 차례 여섯 줄"));
+                        a.eq(p.count("[data-role=ms-add] [data-action=ms_add]"), 1, format!("{what} 새 글 단추"));
+                        // 줄은 줄 전체를 누른다(규칙 8): 들여 쓴 줄도 오른쪽 끝까지
+                        let rows = p.eval(
+                            "[...document.querySelectorAll('[data-role=ms-line] a')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.height]; })",
+                        );
+                        let rows: Vec<(f64, f64, f64)> = rows
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|x| (x[0].as_f64().unwrap(), x[1].as_f64().unwrap(), x[2].as_f64().unwrap()))
+                            .collect();
+                        let right = rows.first().map_or(0.0, |x| x.1);
+                        a.ok(rows.iter().all(|x| (x.1 - right).abs() < 0.5 && x.2 >= 44.0), format!("{what} 줄 오른쪽 끝과 높이 {rows:?}"));
+                        let text =
+                            p.eval("[...document.querySelectorAll('[data-role=ms-line] .mt')].map(e => e.getBoundingClientRect().left)");
+                        let text: Vec<f64> = text.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+                        a.ok(
+                            text[1] > text[0] + 8.0 && (text[0] - text[3]).abs() < 0.5,
+                            format!("{what} 장 아래 장면은 들여 쓴다 {text:?}"),
+                        );
+                    }
+                    "ms-toc-serial" => a.eq(lines, 2, format!("{what} 회차 둘")),
+                    _ => {}
+                }
+                if name.starts_with("ms-piece") {
+                    p.eval("document.querySelector('[data-role=bunch][data-code=move]').open = true");
+                    p.idle(100);
+                    // 같은 줄의 칸(진행, 원고에 넣기)과 다른 칸은 높이가 같고 화면 안에 든다
+                    let v = p.eval(
+                        "[...document.querySelectorAll('[data-role=ms-edit] .fld .in, [data-role=ms-move] .fld .in')].filter(e => e.offsetParent).map(e => { const r = e.getBoundingClientRect(); return [r.height, r.right]; })",
+                    );
+                    let hs: Vec<(f64, f64)> =
+                        v.as_array().unwrap().iter().map(|x| (x[0].as_f64().unwrap(), x[1].as_f64().unwrap())).collect();
+                    a.eq(hs.len(), 4, format!("{what} 제목, 진행, 넣기, 옮길 곳 칸"));
+                    let first = hs.first().map_or(0.0, |x| x.0);
+                    a.ok(hs.iter().all(|(h, r)| (h - first).abs() < 0.5 && *r <= w as f64 + 0.5), format!("{what} 칸 높이와 폭 {hs:?}"));
+                    let syn = p.rect("[data-role=ms-edit] textarea[name=synopsis]");
+                    a.ok(syn.x + syn.w <= w as f64 + 0.5, format!("{what} 줄거리 칸 {syn:?}"));
+                    if *name == "ms-piece" {
+                        let body = p.rect("[data-role=ms-edit] textarea[name=body]");
+                        a.ok(body.x + body.w <= w as f64 + 0.5 && body.h >= 300.0, format!("{what} 본문 칸 {body:?}"));
+                        a.eq(p.count("[data-role=ms-turn] a[rel=next]"), 1, format!("{what} 다음 글"));
+                    } else {
+                        a.eq(p.count("[data-role=ms-edit] textarea[name=body]"), 0, format!("{what} 긴 본문은 읽기만"));
+                    }
+                    let save = p.rect("[data-role=ms-edit] [data-action=ms_save]");
+                    a.ok(save.h >= 44.0, format!("{what} 저장 단추 {save:?}"));
+                }
+                if *name != "ms-books" {
+                    a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/write']"), 2, format!("{what} 옛 화면 링크"));
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+    assert!(calls.lock().unwrap().is_empty(), "보기만 했다");
+}
+
+/// 노트 손보기 화면: 새 노트, 버전 목록과 읽기와 비교, 태그와 미리 보기, 항목 화면의 파일 올리기 양식을 네 폭과 밝음·어둠에서 연다.
+/// 가로로 넘치지 않고, 누르는 것은 44 이상, 입력 칸은 위 입력 칸과 같은 높이(공용 칸)다. 폰에서 본문 칸에 파일을 고르고 붙여 넣으면
+/// 커서 자리에 마크다운이 들어가고, 새 노트를 만들고, 항목에 파일을 올리고, 태그를 합쳤다가 되돌리고, 옛 버전으로 되돌린다.
+#[test]
+fn note_tools_fit_every_width() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let preview = "/tags?look=1&op=merge&to=%EC%9A%94%EB%A6%AC&t=%EC%9A%94%EB%A6%AC%EB%B2%95&t=%EC%83%9D%EA%B0%81";
+    let pages: [(&str, &str); 8] = [
+        ("/notes/new?title=%EC%9E%A5%EB%B3%B4%EA%B8%B0", "new"),
+        ("/items/307/versions", "versions"),
+        ("/items/307/versions?v=2", "version-read"),
+        ("/items/307/versions?v=2&cmp=1", "version-compare"),
+        ("/tags", "tags"),
+        (preview, "tag-preview"),
+        ("/items/301?up=1", "item-upload"),
+        ("/items/301?edit=1", "item-edit"),
+    ];
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
+            for (path, name) in pages {
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                let what = format!("notes {name} {w} {scheme}");
+                let mut a = Asserts::default();
+                match name {
+                    "new" | "item-edit" => {
+                        a.eq(p.count("[data-role=body-up] button[data-action=file_add]"), 1, format!("{what} 파일 넣기 단추"));
+                        let cap = p.rect("[data-role=capture] input[name=text]");
+                        let title = p.rect("[data-role=item-edit] input[name=title]");
+                        let area = p.rect("[data-role=item-edit] textarea[name=body]");
+                        a.ok((cap.h - title.h).abs() < 0.5, format!("{what} 제목 칸 높이 {} = 입력 칸 {}", title.h, cap.h));
+                        a.ok(area.h >= 200.0 && area.w >= title.w - 0.5, format!("{what} 본문 칸 {area:?} {title:?}"));
+                    }
+                    "versions" => {
+                        a.eq(p.count("[data-role=version-row]"), 4, format!("{what} 버전 넷(접힌 것 하나)"));
+                        a.eq(p.count("details.vfold:not([open])"), 1, format!("{what} 10분 안에 이어 쓴 버전은 접힘"));
+                    }
+                    "version-read" | "version-compare" => {
+                        a.eq(p.count("[data-role=version] [data-action=version_restore]"), 1, format!("{what} 되돌리기 단추"));
+                        a.eq(p.count("[data-role=version-row][aria-current=true]"), 1, format!("{what} 고른 버전 줄"));
+                    }
+                    "tags" => {
+                        a.eq(p.count("[data-role=tag-form] [data-role=pick]"), 4, format!("{what} 고를 태그 넷"));
+                        let pos = p.eval("getComputedStyle(document.querySelector('.tagbar')).position");
+                        a.eq(pos, json!("sticky"), format!("{what} 작업 칸은 붙어 다닌다"));
+                        a.eq(p.count("[data-role=tag-op] [data-action=tag_undo]"), 1, format!("{what} 되돌리기 하나"));
+                    }
+                    "tag-preview" => {
+                        a.eq(p.count("[data-role=tag-preview] [data-action=tag_change]"), 1, format!("{what} 바꾸기 단추"));
+                        a.eq(p.count("[data-role=tag-form] [data-role=pick] input:checked"), 2, format!("{what} 고른 태그 그대로"));
+                    }
+                    _ => {
+                        a.eq(p.count("[data-role=item-upload] input[type=file][name=file]"), 1, format!("{what} 파일 칸"));
+                        a.eq(p.count("[data-role=item-acts]"), 0, format!("{what} 올리는 동안 아래 단추 줄은 숨김"));
+                    }
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("notes-{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    let mut a = Asserts::default();
+    // 새 노트: 파일 넣기 단추로 고른 그림, 붙여 넣은 파일이 커서 자리에 들어간다. 글이 함께 든 붙여넣기는 글로 둔다
+    p.goto(&format!("http://127.0.0.1:{open}/notes/new?title=%EC%9E%A5%EB%B3%B4%EA%B8%B0"));
+    p.wait_for("document.readyState === 'complete'");
+    p.fill("[data-role=item-edit] textarea[name=body]", "앞 글 ");
+    p.eval(
+        "(() => { const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'a.png', {type: 'image/png'}));\
+         const i = document.querySelector('[data-role=body-up] input[type=file]'); i.files = dt.files; i.dispatchEvent(new Event('change')); })()",
+    );
+    p.wait_for("document.querySelector('textarea[name=body]').value === '앞 글 ![그림](/img/21)'");
+    p.eval(
+        "(() => { const ta = document.querySelector('textarea[name=body]'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);\
+         const dt = new DataTransfer(); dt.items.add(new File(['a,b'], '표.csv', {type: 'text/csv'}));\
+         ta.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true})); })()",
+    );
+    p.wait_for("document.querySelector('textarea[name=body]').value === '앞 글 ![그림](/img/21)[표.csv](/file/22)'");
+    let ate = p.eval(
+        "(() => { const ta = document.querySelector('textarea[name=body]'); const dt = new DataTransfer(); dt.setData('text/plain', 'x');\
+         dt.items.add(new File(['x'], 'b.png', {type: 'image/png'}));\
+         return !ta.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true})); })()",
+    );
+    a.eq(ate, json!(false), "글이 든 붙여넣기는 글로 둔다");
+    a.eq(p.count("[data-role=body-up] .said.warn"), 0, "올리기 오류 없음");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "notes-new-filled-360", 360, 780, true);
+    }
+    p.eval("document.querySelector('[data-role=note-new] [data-action=note_new]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=note-new] [data-action=note_new]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=note_made]') && document.readyState === 'complete'");
+    let made: Vec<Value> =
+        calls.lock().unwrap().iter().filter(|(m, p, _, _)| m == "POST" && p == "/capture").map(|(_, _, _, b)| b.clone()).collect();
+    a.eq(
+        made.last().map(|b| b["items"][0]["body"].clone()),
+        Some(json!("# 장보기\n\n앞 글 ![그림](/img/21)[표.csv](/file/22)")),
+        "새 노트 본문",
+    );
+    a.check(&mut c, "폰 새 노트에 그림과 파일 넣기");
+
+    // 항목 화면의 파일 올리기: 양식으로 보내면 본문 끝에 넣고 항목 화면으로 돌아온다
+    let mut a = Asserts::default();
+    p.goto(&format!("http://127.0.0.1:{open}/items/301"));
+    p.wait_for("document.readyState === 'complete'");
+    p.eval("document.querySelector('[data-role=upload-open]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=upload-open]");
+    p.wait_for("!!document.querySelector('[data-role=item-upload] input[type=file]') && document.readyState === 'complete'");
+    p.eval(
+        "(() => { const dt = new DataTransfer(); dt.items.add(new File(['%PDF-1'], '보고서.pdf', {type: 'application/pdf'}));\
+         document.querySelector('[data-role=item-upload] input[type=file]').files = dt.files; })()",
+    );
+    p.eval("document.querySelector('[data-role=item-upload] button[type=submit]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=item-upload] button[type=submit]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=uploaded]') && document.readyState === 'complete'");
+    let put: Vec<Value> =
+        calls.lock().unwrap().iter().filter(|(m, p, _, _)| m == "PUT" && p == "/item").map(|(_, _, _, b)| b.clone()).collect();
+    a.ok(
+        put.last().and_then(|b| b["changes"]["body"].as_str()).is_some_and(|t| t.ends_with("\n\n[보고서.pdf](/file/22)")),
+        format!("올린 파일이 본문 끝에 {:?}", put.last()),
+    );
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "notes-uploaded-360", 360, 780, false);
+    }
+    a.check(&mut c, "폰 항목에 파일 올리기");
+
+    // 태그: 둘을 골라 합치기 미리 보기, 바꾸기, 알림의 되돌리기
+    let mut a = Asserts::default();
+    p.goto(&format!("http://127.0.0.1:{open}/tags"));
+    p.wait_for("document.readyState === 'complete'");
+    for t in ["요리법", "생각"] {
+        let sel = format!("[data-role=tag-form] input[name=t][value='{t}']");
+        p.eval(&format!("document.querySelector(\"{sel}\").closest('label').scrollIntoView({{block: 'center'}})"));
+        p.click(&format!("[data-role=tag-form] label:has(input[value='{t}'])"));
+    }
+    p.eval("document.querySelector('[data-role=tag-form] select[name=op]').value = 'merge'");
+    p.eval("document.querySelector('.tagbar').scrollIntoView({block: 'start'})");
+    p.fill("[data-role=tag-form] input[name=to]", "요리");
+    // 아래로 내려도 작업 칸은 위에 붙어 있다
+    p.eval("window.scrollTo(0, document.documentElement.scrollHeight)");
+    p.idle(100);
+    let bar = p.rect(".tagbar");
+    a.ok(bar.y >= -0.5 && bar.y < 200.0, format!("내려도 작업 칸이 보인다 {bar:?}"));
+    p.click("[data-role=tag-form] [data-action=tag_preview]");
+    p.wait_for("!!document.querySelector('[data-role=tag-preview]') && document.readyState === 'complete'");
+    a.eq(p.count("[data-role=tag-preview] [data-action=tag_change]"), 1, "미리 보기 뒤 바꾸기 단추");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "notes-tag-preview-360", 360, 780, false);
+    }
+    p.click("[data-role=tag-preview] [data-action=tag_change]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=tag_changed]') && document.readyState === 'complete'");
+    a.eq(p.count("[data-role=toast] [data-action=tag_undo]"), 1, "알림에 되돌리기");
+    p.click("[data-role=toast] [data-action=tag_undo]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=tag_undone]') && document.readyState === 'complete'");
+    let undo: Vec<Value> =
+        calls.lock().unwrap().iter().filter(|(m, p, _, _)| m == "POST" && p == "/tags/undo").map(|(_, _, _, b)| b.clone()).collect();
+    a.eq(undo.last().map(|b| b["op_id"].clone()), Some(json!(72)), "방금 작업을 되돌린다");
+    a.check(&mut c, "폰 태그 합치고 되돌리기");
+
+    // 버전: 줄을 눌러 옛 버전을 읽고 되돌린다
+    let mut a = Asserts::default();
+    p.goto(&format!("http://127.0.0.1:{open}/items/307/versions"));
+    p.wait_for("document.readyState === 'complete'");
+    p.click("[data-role=version-row][data-v='2'] a");
+    p.wait_for("location.search === '?v=2' && document.readyState === 'complete'");
+    a.eq(p.count("[data-role=version][data-v='2']"), 1, "고른 버전");
+    p.eval("document.querySelector('[data-role=version] [data-action=version_restore]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=version] [data-action=version_restore]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=version_restored]') && document.readyState === 'complete'");
+    a.eq(p.eval("location.pathname"), json!("/items/307"), "항목 화면으로");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    a.check(&mut c, "폰 옛 버전으로 되돌리기");
 }

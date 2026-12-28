@@ -208,12 +208,17 @@ fn bots_edit_fields_but_not_note_bodies() {
     let r = bot_post(s.local, "/items/202", &json!({"v": "2", "body": "챙길 것: 예시 서류"}));
     assert_eq!(r.status, 200, "{}", r.text());
 
-    // 긴 본문: 본문은 고치지 않는다
+    // 긴 본문: 다섯 쪽(40000자)까지는 이어 붙인 본문 전부를 고친다
     let html = request(s.served, "GET", "/items/302?edit=1", None, &served_headers()).text();
-    assert!(!html.contains("<textarea") && html.contains("name=\"title\""), "{html}");
+    assert!(html.contains(&format!("data-up=\"/files\">{}</textarea>", LONG_PARTS.concat())), "{html}");
     let v = request(s.served, "GET", "/items/302.json", None, &served_headers()).json();
+    assert_eq!((v["blocks"][0]["long"].as_bool(), v["blocks"][0]["edit"]["body_off"].as_str()), (Some(false), None));
+    // 더 길면 본문은 고치지 않는다(옛 화면도 40000자까지)
+    let html = request(s.served, "GET", "/items/305?edit=1", None, &served_headers()).text();
+    assert!(!html.contains("<textarea") && html.contains("name=\"title\""), "{html}");
+    let v = request(s.served, "GET", "/items/305.json", None, &served_headers()).json();
     assert_eq!((v["blocks"][0]["long"].as_bool(), v["blocks"][0]["edit"]["body_off"].as_str()), (Some(true), Some("body_long")));
-    let r = post(s.served, "/items/302", "v=4&body=x", &served_form());
+    let r = post(s.served, "/items/305", "v=6&body=x", &served_form());
     assert_eq!(r.status, 422);
     assert!(r.text().contains("data-code=\"body_long\""));
 }
@@ -290,12 +295,15 @@ fn note_links_pictures_and_files_stay_on_this_screen() {
     let _ = request(other.served, "GET", "/img/7", None, &served_headers());
     assert_eq!(auth_of("/image?id=7"), None);
 
-    // 없는 링크를 누르면: 하나면 그 항목(프로젝트는 옛 화면), 없거나 여럿이면 찾기(폴더 경로는 마지막 조각)
+    // 없는 링크를 누르면: 하나면 그 항목(프로젝트는 옛 화면), 여럿이면 찾기, 없으면 그 이름으로 새 노트(폴더 경로는 마지막 조각)
     let open = |name: &str| request(s.served, "GET", &format!("/open?name={}", enc(name)), None, &served_headers());
     assert_eq!(location(&open("아침 생각")), "/items/301");
     assert_eq!(location(&open("예시 프로젝트")), "https://old.example:8769/project/501");
-    assert_eq!(location(&open("없는 노트")), format!("/find?q={}", enc("없는 노트")));
-    assert_eq!(location(&open("폴더/없는 노트")), format!("/find?q={}", enc("없는 노트")));
+    assert_eq!(location(&open("없는 노트")), format!("/notes/new?title={}", enc("없는 노트")));
+    assert_eq!(location(&open("폴더/없는 노트")), format!("/notes/new?title={}", enc("없는 노트")));
+    // 노트를 만들 수 없는 봇은 찾기로
+    let r = request(s.local, "GET", &format!("/open?name={}", enc("없는 노트")), None, &[("Authorization", bot.as_str())]);
+    assert_eq!(location(&r), format!("/find?q={}", enc("없는 노트")));
     assert_eq!(location(&open("둘")), format!("/find?q={}", enc("둘")));
     assert_eq!(open("").status, 404);
     assert_eq!(open(&"가".repeat(201)).status, 404);
@@ -309,7 +317,7 @@ fn long_notes_join_parts_or_turn_pages() {
     let v = request(s.served, "GET", "/items/302.json", None, &served_headers()).json();
     let it = &v["blocks"][0];
     assert_eq!(it["body"], LONG_PARTS.concat());
-    assert_eq!((&it["page"], it["seam_fail"].as_bool(), it["long"].as_bool()), (&Value::Null, Some(false), Some(true)));
+    assert_eq!((&it["page"], it["seam_fail"].as_bool(), it["long"].as_bool()), (&Value::Null, Some(false), Some(false)));
     let html = request(s.served, "GET", "/items/302", None, &served_headers()).text();
     assert!(drawn(&html).contains("앞쪽 글. 가운데 글. 뒤쪽 글."), "{html}");
     assert!(!html.contains("data-role=\"turn\""), "{html}");

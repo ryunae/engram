@@ -11,6 +11,12 @@
 //! 사업 비용이 있으면 그 달 확정 거래(`limit=1000`)와 `/ledger/entities` 로 어느 거래인지 다시 센다(DB 함수와 같은 조건).
 //! 검토는 `GET /ledger/txns?waiting=1&limit=1000`(초안과 검토 필요), `/ledger/review-groups`, `/ledger/rules`, 계정, 개인/사업을,
 //! 거래 하나는 `GET /ledger/txn?id=`, 계정, 개인/사업을, 잔액은 `GET /ledger/balances` 를 부른다.
+//!
+//! 셋째 묶음(같은 날): 내역(`/ledger/txns?month=`)은 `GET /ledger/txns?month=&limit=1000`, `/ledger/pnl?from=&to=`(이 달),
+//! 지난달 합계(이번 달이면 `/ledger/pnl/by?by=project` 로 지난달 같은 날까지, 아니면 `/ledger/pnl`), 계정, 개인/사업을 부른다.
+//! 통계(`/ledger/report?year=&entity=`)는 `GET /ledger/pnl`, `/ledger/pnl/by?by=project`, `/ledger/vat?year=`, 개인/사업을,
+//! 찾기(`/ledger/find?…`)는 거름이 있을 때 `GET /ledger/find?limit=200&…` 와 보관한 것까지의 계정(`?archived=1`)을 부른다.
+//! 셋 다 옛 화면과 같은 API 이고 API, DB 함수, 마이그레이션은 바꾸지 않았다.
 
 use std::collections::HashMap;
 
@@ -23,9 +29,9 @@ use crate::doc::{Act, Block, Chip, Doc, ModTab, Tab, Toast, You};
 use crate::guard::Caller;
 use crate::icons::Icon;
 use crate::ledger::{
-    self, BalanceCard, Balances, Bunch, Check, Choice, Close, Edit, EditLine, Group, HOLD_SUFFIX, InRow, Inbox, LedgerView, LineView,
-    LinkLine, MONTHS_SHOWN, MapLine, Page, Receipt, Review, RuleLine, Run, TYPES, Txn, TxnRow, get, id, items, list, month_label, n, s,
-    short_day, signed, truthy,
+    self, Add, BalanceCard, Balances, Bunch, CatLine, Check, Choice, Close, Day, Edit, EditLine, Find, Found, FoundList, Group,
+    HOLD_SUFFIX, InRow, Inbox, LedgerView, LineView, LinkLine, ListRow, MONTHS_SHOWN, MapLine, Month, MonthLine, Page, ProjLine, Receipt,
+    Report, Review, RuleLine, Run, TYPES, Txn, TxnRow, VatLine, get, id, items, list, month_label, n, s, short_day, signed, truthy,
 };
 use crate::words;
 
@@ -35,6 +41,12 @@ pub const INBOX: &str = "/ledger/inbox";
 pub const CLOSE: &str = "/ledger/close";
 pub const REVIEW: &str = "/ledger/review";
 pub const BALANCES: &str = "/ledger/balances";
+/// 셋째 묶음: 내역(`?month=`), 통계(`?year=&entity=`), 찾기(`?q=&from=&to=&account=&min=&max=&state=`).
+pub const TXNS: &str = "/ledger/txns";
+pub const REPORT: &str = "/ledger/report";
+pub const FIND: &str = "/ledger/find";
+/// 찾기 한도(옛 화면과 같다). 넘으면 앞의 것만 보인다.
+const FIND_TOP: usize = 200;
 /// 거래 하나(`/ledger/txn/<번호>`).
 pub const TXN_PREFIX: &str = "/ledger/txn/";
 /// 임시 저장 모두 확정과 묶음 고치기가 한 번에 보내는 수(API 한도).
@@ -56,13 +68,9 @@ const WAITS: [(&str, &str, &str); 5] = [
     ("locked", words::LG_WAIT_LOCKED, words::LG_WAIT_LOCKED_HINT),
 ];
 
-/// 새 화면에 아직 없는 회계 화면(옛 화면 주소). 검토와 잔액은 둘째 묶음에서 옮겼다.
-const OLD_SCREENS: [(&str, &str); 4] = [
-    (words::LG_OLD_ENTRY, "/ledger"),
-    (words::LG_OLD_FIND, "/ledger/find"),
-    (words::LG_OLD_REPORT, "/ledger/report"),
-    (words::LG_OLD_ACCOUNTS, "/ledger/accounts"),
-];
+/// 새 화면에 아직 없는 회계 화면(옛 화면 주소). 검토와 잔액은 둘째 묶음, 내역과 손 입력, 통계, 찾기는 셋째 묶음에서 옮겼다.
+/// 계정(개인/사업, 시작 세트도 그 화면에 있다)은 넷째 묶음이 옮긴다.
+const OLD_SCREENS: [(&str, &str); 1] = [(words::LG_OLD_ACCOUNTS, "/ledger/accounts")];
 
 /// 주소로 받는 알림 코드(동작이 끝나거나 거절되면 이 화면들로 돌아온다).
 pub const DID_CODES: &[&str] = &[
@@ -91,6 +99,8 @@ pub const DID_CODES: &[&str] = &[
     "ledger_receipt_dropped",
     "ledger_opened",
     "ledger_balance_same",
+    "ledger_added",
+    "ledger_drafted",
 ];
 pub const SAY_CODES: &[&str] = &[
     "ledger_need_category",
@@ -133,6 +143,9 @@ pub const SAY_CODES: &[&str] = &[
     "ledger_not_migrated",
     "ledger_no_vat_account",
     "ledger_not_a_project",
+    "ledger_same_account",
+    "ledger_bad_vat",
+    "ledger_bad_kind",
     "not_owner",
     "bad_form",
     "api_down",
@@ -162,9 +175,9 @@ pub fn menu_tab(web: &Web, you: &You) -> Option<ModTab> {
     })
 }
 
-/// 메뉴 칸: 회계 칸이 있으면 바깥 모듈 칸 앞에 둔다(폰에서 접히지 않게).
+/// 메뉴 칸: 안쪽 모듈(회계, 원고) 칸이 있으면 바깥 모듈 칸 앞에 둔다(엔그램 제 화면이 먼저, 칸이 많아 접힐 때 바깥 칸이 먼저 접힌다).
 pub fn menu(web: &Web, you: &You, mods: &[ModTab]) -> Vec<ModTab> {
-    menu_tab(web, you).into_iter().chain(mods.iter().cloned()).collect()
+    menu_tab(web, you).into_iter().chain(crate::views::ms::menu_tab(web, you)).chain(mods.iter().cloned()).collect()
 }
 
 /// 회계를 열 수 없으면 그 거절 페이지.
@@ -203,8 +216,27 @@ pub struct Ask<'a> {
     pub n: Option<&'a str>,
     /// 한 번에 확정한 묶음(알림의 취소).
     pub run: Option<&'a str>,
-    /// 마감 화면의 달(`YYYY-MM`).
+    /// 마감 화면, 내역 화면의 달(`YYYY-MM`).
     pub month: Option<&'a str>,
+    /// 셋째 묶음 화면의 주소 칸(통계의 해와 개인/사업, 찾기 칸, 방금 넣은 내역의 통장/카드와 개인/사업).
+    pub look: Look<'a>,
+}
+
+/// 주소로 받는 보기 칸. 값은 그대로이고 읽는 쪽이 꼴을 본다.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Look<'a> {
+    pub year: Option<&'a str>,
+    pub entity: Option<&'a str>,
+    pub q: Option<&'a str>,
+    pub from: Option<&'a str>,
+    pub to: Option<&'a str>,
+    pub account: Option<&'a str>,
+    pub min: Option<&'a str>,
+    pub max: Option<&'a str>,
+    pub state: Option<&'a str>,
+    /// 내역 추가 뒤 돌아왔을 때 고른 통장/카드(`acc`)와 개인/사업(`ent`, 빈 값은 선택 안 함).
+    pub acc: Option<&'a str>,
+    pub ent: Option<&'a str>,
 }
 
 fn digits(v: &str) -> bool {
@@ -230,17 +262,17 @@ fn old_links(web: &Web) -> Vec<(&'static str, String)> {
     OLD_SCREENS.iter().map(|(t, p)| (*t, crate::views::old::href(old, p))).collect()
 }
 
-fn old_href(web: &Web, path: &str) -> Option<String> {
-    web.cfg.old_url.as_deref().map(|o| crate::views::old::href(o, path))
-}
-
-/// 회계 안의 화면 칩. 차례는 일하는 차례(받은 내역, 검토, 잔액, 마감)이고 수는 지금 화면 칩에만 붙인다.
+/// 회계 안의 화면 칩. 차례는 일하는 차례(받은 내역, 검토, 잔액, 마감) 다음 보는 화면(내역, 통계, 찾기)이고 수는 지금 화면
+/// 칩에만 붙인다.
 fn nav(here: &str, count: Option<usize>) -> Vec<Chip> {
     [
         ("inbox", words::LG_INBOX, INBOX),
         ("review", words::LG_REVIEW, REVIEW),
         ("balances", words::LG_BALANCES, BALANCES),
         ("close", words::LG_CLOSE, CLOSE),
+        ("txns", words::LG_TXNS, TXNS),
+        ("report", words::LG_REPORT, REPORT),
+        ("find", words::LG_FIND, FIND),
     ]
     .into_iter()
     .map(|(code, label, href)| Chip {
@@ -551,7 +583,7 @@ pub struct CloseData<'a> {
     pub receipts: Option<Vec<&'a Value>>,
 }
 
-pub fn close_view(web: &Web, c: &CloseData<'_>) -> Close {
+pub fn close_view(c: &CloseData<'_>) -> Close {
     let month = c.month.clone();
     let label = month_label(&month);
     let ck = c.check;
@@ -615,7 +647,11 @@ pub fn close_view(web: &Web, c: &CloseData<'_>) -> Close {
                     .collect();
                 rc.more = receipts.saturating_sub(rc.lines.len());
             }
-            None => rc.fix = old_href(web, &format!("/ledger/find?from={month}-01")).map(|h| (words::LG_FIX_FIND, h)),
+            // 그 달 거래를 못 읽었으면 찾기에서 그 달을 본다
+            None => {
+                let last = format!("{month}-01").parse::<jiff::civil::Date>().map(|d| d.days_in_month()).unwrap_or(28);
+                rc.fix = Some((words::LG_FIX_FIND, format!("{FIND}?from={month}-01&to={month}-{last:02}")));
+            }
         }
     }
     checks.push(rc);
@@ -734,10 +770,10 @@ pub async fn close(web: &Web, who: &Caller, ask: &Ask<'_>) -> Doc {
     };
     let receipts = wide.as_ref().map(|(t, e)| missing_receipts(t, e));
     let data = CloseData { month, periods: &periods, check: &check, integrity: integrity.as_ref().ok(), posted, receipts };
-    let c = close_view(web, &data);
+    let c = close_view(&data);
     // 알림의 달 이름은 고른 달이다(주소에 달이 없어도)
     let shown = c.month.clone();
-    let ask = Ask { did: ask.did, say: ask.say, n: ask.n, run: ask.run, month: Some(ask.month.unwrap_or(&shown)) };
+    let ask = Ask { did: ask.did, say: ask.say, n: ask.n, run: ask.run, month: Some(ask.month.unwrap_or(&shown)), look: ask.look };
     let view = LedgerView { nav: nav(CLOSE, None), old: old_links(web), page: Page::Close(Box::new(c)) };
     page(who, CLOSE.to_owned(), words::LG_CLOSE_TITLE, view, &ask)
 }
@@ -1215,4 +1251,583 @@ pub async fn balances(web: &Web, who: &Caller, ask: &Ask<'_>) -> Doc {
     let v = balances_view(&got, &today);
     let view = LedgerView { nav: nav(BALANCES, None), old: old_links(web), page: Page::Balances(Box::new(v)) };
     page(who, BALANCES.to_owned(), words::LG_BALANCES_TITLE, view, ask)
+}
+
+// --- 셋째 묶음: 내역, 손으로 넣기, 통계, 찾기 ---
+
+/// `YYYY-MM` 에서 달을 더한다.
+pub fn month_add(m: &str, k: i32) -> String {
+    let y: i32 = m.get(..4).and_then(|y| y.parse().ok()).unwrap_or(2026);
+    let mo: i32 = m.get(5..7).and_then(|x| x.parse().ok()).unwrap_or(1);
+    let t = y * 12 + (mo - 1) + k;
+    format!("{:04}-{:02}", t.div_euclid(12), t.rem_euclid(12) + 1)
+}
+
+fn line_name(l: &Value) -> String {
+    if s(l, "account_name").is_empty() { s(l, "account").to_owned() } else { s(l, "account_name").to_owned() }
+}
+
+/// 거래를 가계부 한 줄로 본다(옛 화면과 같다). 부가세 줄은 빼고, 통장·카드 줄(자산, 부채)의 합이 오간 돈이고 나머지 줄이
+/// 분류다. 분류 줄이 없고 통장·카드 줄이 둘 이상이면 이체다(옮긴 금액, 부호 없이). 통장·카드 줄이 없는 거래(이관 보류, 조정)는
+/// 분류 쪽 합의 반대로 본다. `with_date` 면 앞 칸에 날짜를 둔다(찾기).
+pub fn list_row(t: &Value, with_date: bool) -> ListRow {
+    let lines = list(t, "lines");
+    let plain: Vec<&Value> = lines.iter().filter(|l| s(l, "vat").is_empty()).collect();
+    let (money, cats): (Vec<&Value>, Vec<&Value>) = plain.iter().partition(|l| matches!(s(l, "type"), "asset" | "liability"));
+    let transfer = cats.is_empty() && money.len() >= 2;
+    let mut what: Vec<String> = Vec::new();
+    for l in &cats {
+        let x = line_name(l);
+        if !what.contains(&x) {
+            what.push(x);
+        }
+    }
+    let (amount, meta) = if transfer {
+        let from = money.iter().find(|l| n(l, "amount") < 0).map(|l| line_name(l)).unwrap_or_default();
+        let to = money.iter().find(|l| n(l, "amount") > 0).map(|l| line_name(l)).unwrap_or_default();
+        (money.iter().map(|l| n(l, "amount")).filter(|a| *a > 0).sum(), vec![words::lg_move(&from, &to)])
+    } else {
+        let amount =
+            if money.is_empty() { -cats.iter().map(|l| n(l, "amount")).sum::<i128>() } else { money.iter().map(|l| n(l, "amount")).sum() };
+        let mut meta = what.clone();
+        for l in &money {
+            let x = line_name(l);
+            if !meta.contains(&x) {
+                meta.push(x);
+            }
+        }
+        (amount, meta)
+    };
+    let tid = id(t, "id");
+    let cp = s(t, "counterparty").trim();
+    let memo = s(t, "memo").trim();
+    let mut meta = meta;
+    let title = if !cp.is_empty() {
+        cp.to_owned()
+    } else if !memo.is_empty() {
+        memo.to_owned()
+    } else if transfer {
+        words::LG_MOVE.to_owned()
+    } else if !what.is_empty() {
+        // 분류 이름이 제목이 되면 둘째 줄에는 통장/카드만 남긴다(같은 말을 두 번 쓰지 않는다)
+        meta.retain(|m| !what.contains(m));
+        what.join(" | ")
+    } else {
+        words::lg_txn_name(&tid)
+    };
+    let (state, review) = (s(t, "state"), s(t, "review"));
+    let void = state == "void";
+    let mut flags: Vec<(&'static str, bool)> = Vec::new();
+    if state == "draft" {
+        flags.push((words::LG_ST_DRAFT, false));
+    }
+    if void {
+        flags.push((words::LG_ST_VOID, false));
+    }
+    if held(t) {
+        flags.push((words::LG_HELD, true));
+    } else if review == "needs_review" && !void {
+        flags.push((words::LG_RV_NEEDS, true));
+    } else if review == "unverified" && !void {
+        flags.push((words::LG_RV_UNVERIFIED, false));
+    }
+    ListRow { date: with_date.then(|| short_day(s(t, "date"))), title, meta, amount, transfer, void, flags, href: txn_href(&tid), id: tid }
+}
+
+/// 하루 머리(`12월 28일 월`). 날짜를 읽지 못하면 받은 글 그대로.
+fn day_label(day: &str) -> String {
+    match day.parse::<jiff::civil::Date>() {
+        Ok(d) => words::lg_day(d.month(), d.day(), d.weekday()),
+        Err(_) => day.to_owned(),
+    }
+}
+
+/// 합계에 넣는 금액: 확정한 거래만(달 합계와 같이 임시 저장과 취소는 빼고), 이체도 뺀다.
+fn counted(t: &Value, r: &ListRow) -> i128 {
+    if r.transfer || s(t, "state") != "posted" { 0 } else { r.amount }
+}
+
+/// 이 달 내역을 하루씩 묶는다(받은 차례 그대로, 같은 날이 이어지면 한 묶음). 합계는 그날 오간 돈이다([`counted`]).
+pub fn days_of(txns: &Value) -> Vec<Day> {
+    let mut out: Vec<Day> = Vec::new();
+    for t in items(txns) {
+        let day = s(t, "date");
+        let r = list_row(t, false);
+        let add = counted(t, &r);
+        match out.last_mut() {
+            Some(d) if d.date == day => {
+                d.total += add;
+                d.rows.push(r);
+            }
+            _ => out.push(Day { date: day.to_owned(), label: day_label(day), total: add, rows: vec![r] }),
+        }
+    }
+    out
+}
+
+/// 내역 추가의 분류 고르기: 지출, 수입, 이체(받는 통장·카드, 자본도). 이관 보류, 부가세, 보관 계정은 뺀다.
+fn add_categories(accounts: &[Value]) -> Vec<Choice> {
+    let pick = |types: &[&str]| -> Vec<(String, String)> {
+        accounts
+            .iter()
+            .filter(|a| types.contains(&s(a, "type")) && !s(a, "code").ends_with(HOLD_SUFFIX) && s(a, "vat").is_empty() && live(a))
+            .map(|a| (s(a, "code").to_owned(), s(a, "name").to_owned()))
+            .collect()
+    };
+    [
+        (words::LG_TYPE_EXPENSE, pick(&["expense"])),
+        (words::LG_TYPE_INCOME, pick(&["income"])),
+        (words::LG_GROUP_MOVE, pick(&["asset", "liability", "equity"])),
+    ]
+    .into_iter()
+    .filter(|(_, o)| !o.is_empty())
+    .map(|(label, opts)| Choice { label, opts })
+    .collect()
+}
+
+/// 내역 화면에 쓰는 API 답.
+pub struct MonthData<'a> {
+    pub month: String,
+    /// 오늘(`YYYY-MM-DD`, 이 화면의 시간대).
+    pub today: String,
+    pub txns: &'a Value,
+    pub pnl: &'a Value,
+    /// 견줄 지난달 합계(`total` 이 든 답). 못 읽었으면 없다.
+    pub prev: Option<&'a Value>,
+    pub accounts: &'a Value,
+    pub entities: &'a Value,
+}
+
+/// 내역 추가 양식에 미리 넣을 값: 받지 않은 양식의 칸(친 값 그대로), 방금 넣고 돌아온 통장/카드와 개인/사업.
+#[derive(Clone, Copy, Default)]
+pub struct AddFrom<'a> {
+    pub again: Option<&'a [(String, String)]>,
+    pub acc: Option<&'a str>,
+    pub ent: Option<&'a str>,
+}
+
+pub fn month_view(d: &MonthData<'_>, from: AddFrom<'_>) -> Month {
+    let month = d.month.clone();
+    let accounts = items(d.accounts);
+    let this_month = d.today.get(..7) == Some(month.as_str());
+    let days = days_of(d.txns);
+    let total = get(d.pnl, "total").unwrap_or(&Value::Null);
+    let (income, expense) = (n(total, "income"), n(total, "expense"));
+    let shown = income != 0 || expense != 0 || !days.is_empty();
+    let sum = if shown {
+        vec![
+            (words::LG_SUM_INCOME, ledger::won(income)),
+            (words::LG_SUM_EXPENSE, ledger::won(expense)),
+            (words::LG_SUM_NET, signed(income - expense)),
+        ]
+    } else {
+        Vec::new()
+    };
+    let before = month_add(&month, -1);
+    let versus = d.prev.and_then(|p| get(p, "total")).map(|t| (n(t, "income"), n(t, "expense"))).filter(|b| *b != (0, 0) && shown).map(
+        |(pi, px)| {
+            let base = words::lg_vs_base(before.get(5..7).and_then(|m| m.parse().ok()).unwrap_or(1), this_month);
+            let parts: Vec<String> =
+                [(words::LG_SUM_INCOME, income, pi), (words::LG_SUM_EXPENSE, expense, px), (words::LG_SUM_NET, income - expense, pi - px)]
+                    .iter()
+                    .map(|(name, now, was)| {
+                        let diff = now - was;
+                        words::lg_vs(name, &ledger::won(diff.abs()), (diff != 0).then_some(diff > 0))
+                    })
+                    .collect();
+            words::lg_versus(&base, &parts)
+        },
+    );
+    let money_list = money(accounts);
+    let cats = add_categories(accounts);
+    let ents: Vec<(String, String)> =
+        items(d.entities).iter().filter(|x| live(x)).map(|x| (s(x, "code").to_owned(), s(x, "name").to_owned())).collect();
+    let vat_on = accounts.iter().any(|a| matches!(s(a, "vat"), "input" | "output") && live(a));
+    let add = (!money_list.is_empty() && !cats.is_empty()).then(|| Act::new(find("ledger_add"), &[], true)).flatten().map(|act| {
+        let typed = |k: &str| from.again.and_then(|f| f.iter().find(|(n, _)| n == k)).map(|(_, v)| v.trim().to_owned());
+        let first_ent = ents.first().map(|e| e.0.clone()).unwrap_or_default();
+        Add {
+            act,
+            amount: typed("amount").unwrap_or_default(),
+            date: typed("date").unwrap_or_else(|| d.today.clone()),
+            account: typed("account").or(from.acc.map(str::to_owned)).unwrap_or_default(),
+            category: typed("category").unwrap_or_default(),
+            entity: typed("entity").or(from.ent.map(str::to_owned)).unwrap_or(first_ent),
+            counterparty: typed("counterparty").unwrap_or_default(),
+            memo: typed("memo").unwrap_or_default(),
+            vat: typed("vat").unwrap_or_default(),
+            vat10: typed("vat10").is_some_and(|v| matches!(v.as_str(), "1" | "on" | "true")),
+            open: from.again.is_some() || from.acc.is_some(),
+            money: money_list.clone(),
+            cats,
+            ents,
+            vat_on,
+        }
+    });
+    Month {
+        label: month_label(&month),
+        prev: (words::LG_PREV_MONTH.to_owned(), format!("{TXNS}?month={before}")),
+        next: (words::LG_NEXT_MONTH.to_owned(), format!("{TXNS}?month={}", month_add(&month, 1))),
+        month,
+        sum,
+        versus,
+        days,
+        add,
+    }
+}
+
+/// 내역 화면. `again` 은 받지 않은 내역 추가 양식의 칸(친 값으로 양식을 다시 그린다).
+pub async fn txns(web: &Web, who: &Caller, ask: &Ask<'_>, again: Option<&[(String, String)]>) -> Doc {
+    if let Some(d) = refused(web, who) {
+        return d;
+    }
+    let now = web.clock.now().to_zoned_datetime(web.cfg.tz.clone());
+    let today = now.strftime("%Y-%m-%d").to_string();
+    let this_month = today[..7].to_owned();
+    let month = ask.month.filter(|m| ledger::is_month(m)).unwrap_or(&this_month).to_owned();
+    let before = month_add(&month, -1);
+    // 지난달 합계. 이번 달은 아직 다 안 지났으니 지난달도 같은 날까지만 센다(날짜로 묻는 pnl/by 의 total)
+    let prev = if month == this_month {
+        let last = format!("{before}-01").parse::<jiff::civil::Date>().map(|d| d.days_in_month()).unwrap_or(28);
+        format!("/ledger/pnl/by?by=project&from={before}-01&to={before}-{:02}", now.day().min(last))
+    } else {
+        format!("/ledger/pnl?from={before}&to={before}")
+    };
+    let b = bearer(who, || web.cfg.owner_token());
+    let (list_, pnl, prev, accounts, entities) = tokio::join!(
+        web.api.get(b.clone(), format!("/ledger/txns?month={month}&limit=1000")),
+        web.api.get(b.clone(), format!("/ledger/pnl?from={month}&to={month}")),
+        web.api.get(b.clone(), prev),
+        web.api.get(b.clone(), "/ledger/accounts".to_owned()),
+        web.api.get(b, "/ledger/entities".to_owned()),
+    );
+    let (list_, pnl, accounts, entities) = match (list_, pnl, accounts, entities) {
+        (Ok(t), Ok(p), Ok(a), Ok(e)) => (t, p, a, e),
+        (Err(e), ..) | (_, Err(e), ..) | (_, _, Err(e), _) | (.., Err(e)) => return api_failed(&e),
+    };
+    let data = MonthData { month, today, txns: &list_, pnl: &pnl, prev: prev.as_ref().ok(), accounts: &accounts, entities: &entities };
+    let from = AddFrom { again, acc: ask.look.acc, ent: ask.look.ent };
+    let m = month_view(&data, from);
+    let view = LedgerView { nav: nav(TXNS, None), old: old_links(web), page: Page::Month(Box::new(m)) };
+    page(who, TXNS.to_owned(), words::LG_TXNS_TITLE, view, ask)
+}
+
+/// 통계 화면에 쓰는 API 답.
+pub struct ReportData<'a> {
+    pub year: i32,
+    /// 거른 개인/사업 코드(빈 값은 전체).
+    pub entity: &'a str,
+    pub pnl: &'a Value,
+    pub by: &'a Value,
+    pub vat: &'a Value,
+    pub entities: &'a Value,
+}
+
+/// 분류별 한 쪽(지출이나 수입): 큰 것부터, 비중은 그 쪽 합에 견준 값이다(1% 아래는 「1% 미만」).
+fn cat_lines(rows: &[(String, i128)]) -> Vec<CatLine> {
+    let sum: i128 = rows.iter().map(|r| r.1).sum();
+    rows.iter()
+        .map(|(name, v)| CatLine {
+            name: name.clone(),
+            amount: *v,
+            share: match (*v > 0 && sum > 0).then(|| v * 100 / sum) {
+                Some(0) => words::LG_SHARE_SMALL.to_owned(),
+                Some(p) => words::lg_share(p),
+                None => String::new(),
+            },
+        })
+        .collect()
+}
+
+pub fn report_view(d: &ReportData<'_>) -> Report {
+    let year = d.year;
+    let q = |y: i32| if d.entity.is_empty() { format!("{REPORT}?year={y}") } else { format!("{REPORT}?year={y}&entity={}", d.entity) };
+    let mut ents = vec![Chip {
+        code: "all",
+        label: words::LG_REPORT_ALL.to_owned(),
+        count: None,
+        href: format!("{REPORT}?year={year}"),
+        here: d.entity.is_empty(),
+    }];
+    ents.extend(items(d.entities).iter().filter(|x| !s(x, "code").is_empty()).map(|x| Chip {
+        code: "entity",
+        label: s(x, "name").to_owned(),
+        count: None,
+        href: format!("{REPORT}?year={year}&entity={}", s(x, "code")),
+        here: s(x, "code") == d.entity,
+    }));
+    let total = get(d.pnl, "total").unwrap_or(&Value::Null);
+    let t = [n(total, "income"), n(total, "expense"), n(total, "net")];
+    let sum = if t[0] != 0 || t[1] != 0 {
+        vec![(words::LG_SUM_INCOME, ledger::won(t[0])), (words::LG_SUM_EXPENSE, ledger::won(t[1])), (words::LG_SUM_NET, signed(t[2]))]
+    } else {
+        Vec::new()
+    };
+    let months: Vec<MonthLine> = list(d.pnl, "months")
+        .iter()
+        .filter_map(|m| {
+            let month = s(m, "month");
+            let k: u8 = month.get(5..7)?.parse().ok().filter(|k| (1..=12).contains(k))?;
+            let (i, x) = (n(m, "income"), n(m, "expense"));
+            // 해는 위 넘기기 줄에 있으니 달 이름만(좁은 폭의 표 첫 칸)
+            (ledger::is_month(month) && (i != 0 || x != 0)).then(|| MonthLine {
+                n: k,
+                month: month.to_owned(),
+                label: words::lg_month_name(k),
+                href: format!("{TXNS}?month={month}"),
+                income: i,
+                expense: x,
+            })
+        })
+        .collect();
+    let mut cats: Vec<(&str, String, i128)> = list(d.pnl, "accounts")
+        .iter()
+        .map(|a| (s(a, "type"), if s(a, "name").is_empty() { s(a, "account").to_owned() } else { s(a, "name").to_owned() }, n(a, "total")))
+        .filter(|x| x.2 != 0)
+        .collect();
+    cats.sort_by_key(|x| std::cmp::Reverse(x.2));
+    let spent: Vec<(String, i128)> = cats.iter().filter(|x| x.0 == "expense").map(|x| (x.1.clone(), x.2)).collect();
+    let earned: Vec<(String, i128)> = cats.iter().filter(|x| x.0 != "expense").map(|x| (x.1.clone(), x.2)).collect();
+    // 프로젝트를 단 거래가 하나도 없으면(프로젝트 없음 한 줄뿐) 구역을 그리지 않는다
+    let rows = list(d.by, "rows");
+    let tagged = rows.iter().any(|r| !matches!(get(r, "key"), None | Some(Value::Null)));
+    let projects = rows
+        .iter()
+        .filter(|_| tagged)
+        .map(|r| ProjLine {
+            name: match get(r, "name") {
+                Some(Value::Str(x)) if !x.is_empty() => x.clone(),
+                _ if matches!(get(r, "key"), None | Some(Value::Null)) => words::LG_NO_PROJECT.to_owned(),
+                _ => words::LG_GONE_PROJECT.to_owned(),
+            },
+            income: n(r, "income"),
+            expense: n(r, "expense"),
+            net: n(r, "net"),
+        })
+        .collect();
+    let vat = list(d.vat, "periods")
+        .iter()
+        .filter(|p| !s(p, "period").is_empty())
+        .map(|p| VatLine {
+            period: s(p, "period").to_owned(),
+            label: words::lg_vat_period(s(p, "period")),
+            half: s(p, "period").starts_with('H'),
+            sales: n(p, "sales_supply"),
+            output: n(p, "output_tax"),
+            input: n(p, "input_tax"),
+            net: n(p, "net"),
+        })
+        .collect();
+    let vat_missing = matches!(get(d.vat, "vat_accounts").and_then(|v| get(v, "input")), None | Some(Value::Null));
+    Report {
+        year,
+        label: words::lg_year(year),
+        prev: (words::LG_PREV_YEAR.to_owned(), q(year - 1)),
+        next: (words::LG_NEXT_YEAR.to_owned(), q(year + 1)),
+        entity: d.entity.to_owned(),
+        ents,
+        sum,
+        drafts: usize::try_from(n(d.pnl, "drafts")).unwrap_or(0),
+        months,
+        total: t,
+        spent: cat_lines(&spent),
+        earned: cat_lines(&earned),
+        projects,
+        vat,
+        vat_missing,
+    }
+}
+
+/// 개인/사업 코드 꼴(DB 와 같다: 영문 소문자, 숫자, 밑줄 1~32자).
+fn entity_code(e: &str) -> bool {
+    (1..=32).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+pub async fn report(web: &Web, who: &Caller, ask: &Ask<'_>) -> Doc {
+    if let Some(d) = refused(web, who) {
+        return d;
+    }
+    let now = web.clock.now().to_zoned_datetime(web.cfg.tz.clone());
+    let year = ask
+        .look
+        .year
+        .filter(|y| y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|y| y.parse::<i32>().ok())
+        .filter(|y| (2000..=2099).contains(y))
+        .unwrap_or(i32::from(now.year()));
+    let entity = ask.look.entity.filter(|e| entity_code(e)).unwrap_or("");
+    let q = if entity.is_empty() { String::new() } else { format!("&entity={entity}") };
+    let b = bearer(who, || web.cfg.owner_token());
+    let (pnl, by, vat, entities) = tokio::join!(
+        web.api.get(b.clone(), format!("/ledger/pnl?from={year}-01&to={year}-12{q}")),
+        web.api.get(b.clone(), format!("/ledger/pnl/by?by=project&from={year}-01-01&to={year}-12-31{q}")),
+        web.api.get(b.clone(), format!("/ledger/vat?year={year}{q}")),
+        web.api.get(b, "/ledger/entities".to_owned()),
+    );
+    let (pnl, by, vat, entities) = match (pnl, by, vat, entities) {
+        (Ok(p), Ok(y), Ok(v), Ok(e)) => (p, y, v, e),
+        (Err(e), ..) | (_, Err(e), ..) | (_, _, Err(e), _) | (.., Err(e)) => return api_failed(&e),
+    };
+    let r = report_view(&ReportData { year, entity, pnl: &pnl, by: &by, vat: &vat, entities: &entities });
+    let view = LedgerView { nav: nav(REPORT, None), old: old_links(web), page: Page::Report(Box::new(r)) };
+    page(who, REPORT.to_owned(), words::LG_REPORT_TITLE, view, ask)
+}
+
+/// 찾기 칸(주소 값, 앞뒤 빈칸을 빼고 너무 긴 글은 자른다. 꼴은 API 가 다시 본다).
+pub fn find_of(look: &Look<'_>) -> Find {
+    let one = |v: Option<&str>, top: usize| v.map(|x| x.trim().chars().take(top).collect::<String>()).unwrap_or_default();
+    let mut f = Find {
+        q: one(look.q, 100),
+        from: one(look.from, 10),
+        to: one(look.to, 10),
+        account: one(look.account, 80),
+        min: one(look.min, 20),
+        max: one(look.max, 20),
+        state: one(look.state, 10),
+        ..Find::default()
+    };
+    f.more = [&f.from, &f.to, &f.account, &f.min, &f.max, &f.state].iter().any(|v| !v.is_empty());
+    f
+}
+
+/// 찾기 칸으로 만든 API 주소. 빈 칸은 넣지 않는다.
+pub fn find_api(f: &Find) -> String {
+    let all =
+        [("q", &f.q), ("from", &f.from), ("to", &f.to), ("account", &f.account), ("min", &f.min), ("max", &f.max), ("state", &f.state)];
+    let pairs: Vec<(&str, &str)> = all.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (*k, v.as_str())).collect();
+    format!("/ledger/find?limit={FIND_TOP}&{}", engram_core::py::urlencode(&pairs))
+}
+
+/// 찾기의 계정 고르기: 종류별, 보관한 계정도(이름 뒤에 보관), 이관 보류 계정은 뺀다.
+fn find_accounts(accounts: &[Value]) -> Vec<Choice> {
+    TYPES
+        .iter()
+        .map(|(t, label)| Choice {
+            label,
+            opts: accounts
+                .iter()
+                .filter(|a| s(a, "type") == *t && !s(a, "code").ends_with(HOLD_SUFFIX))
+                .map(|a| (s(a, "code").to_owned(), if live(a) { s(a, "name").to_owned() } else { words::lg_archived(s(a, "name")) }))
+                .collect(),
+        })
+        .filter(|c| !c.opts.is_empty())
+        .collect()
+}
+
+/// 찾은 결과(`/ledger/find` 의 답 `{rows, more}`): 달마다 묶고 들어온 돈, 나간 돈을 센다([`counted`]).
+pub fn found_of(got: &Value) -> FoundList {
+    let rows = list(got, "rows");
+    let (mut inflow, mut outflow) = (0i128, 0i128);
+    let mut months: Vec<(String, Vec<ListRow>)> = Vec::new();
+    let mut last = "";
+    for t in rows {
+        let r = list_row(t, true);
+        let v = counted(t, &r);
+        if v > 0 {
+            inflow += v;
+        } else {
+            outflow += v;
+        }
+        let m = s(t, "date").get(..7).unwrap_or("");
+        match months.last_mut() {
+            Some((_, l)) if m == last => l.push(r),
+            _ => months.push((month_label(m), vec![r])),
+        }
+        last = m;
+    }
+    let mut sum = vec![(words::LG_SUM_FOUND, words::lg_count(rows.len()))];
+    if inflow != 0 {
+        sum.push((words::LG_SUM_IN, signed(inflow)));
+    }
+    if outflow != 0 {
+        sum.push((words::LG_SUM_OUT, signed(outflow)));
+    }
+    FoundList { count: rows.len(), cut: truthy(got, "more"), sum, months }
+}
+
+pub async fn find_page(web: &Web, who: &Caller, ask: &Ask<'_>) -> Doc {
+    if let Some(d) = refused(web, who) {
+        return d;
+    }
+    let mut f = find_of(&ask.look);
+    let b = bearer(who, || web.cfg.owner_token());
+    let accounts = match web.api.get(b.clone(), "/ledger/accounts?archived=1".to_owned()).await {
+        Ok(a) => a,
+        Err(e) => return api_failed(&e),
+    };
+    f.accounts = find_accounts(items(&accounts));
+    f.states = vec![Choice {
+        label: "",
+        opts: [("posted", words::LG_ST_POSTED), ("draft", words::LG_ST_DRAFT), ("void", words::LG_ST_VOID)]
+            .iter()
+            .map(|(v, t)| ((*v).to_owned(), (*t).to_owned()))
+            .collect(),
+    }];
+    if f.any() {
+        f.found = match web.api.get(b, find_api(&f)).await {
+            Ok(v) => Found::Got(found_of(&v)),
+            Err(ApiFail::Refused(400, _)) => Found::Bad,
+            Err(e) => return api_failed(&e),
+        };
+    }
+    let view = LedgerView { nav: nav(FIND, None), old: old_links(web), page: Page::Find(Box::new(f)) };
+    page(who, FIND.to_owned(), words::LG_FIND_TITLE, view, ask)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(j: &str) -> Value {
+        engram_core::json::loads(j).unwrap()
+    }
+
+    #[test]
+    fn months_step_over_the_year() {
+        assert_eq!(month_add("2026-12", 1), "2027-01");
+        assert_eq!(month_add("2026-01", -1), "2025-12");
+        assert_eq!(month_add("2026-03", -14), "2025-01");
+    }
+
+    #[test]
+    fn report_hides_projects_when_none_is_tagged() {
+        let empty = v("{}");
+        let only_none = v(r#"{"rows": [{"key": null, "name": null, "income": 10, "expense": 5, "net": 5}]}"#);
+        let d = ReportData { year: 2026, entity: "", pnl: &empty, by: &only_none, vat: &empty, entities: &v("[]") };
+        assert!(report_view(&d).projects.is_empty());
+        let tagged = v(r#"{"rows": [{"key": 3, "name": "새 단장", "income": 0, "expense": 5, "net": -5},
+                                     {"key": null, "name": null, "income": 10, "expense": 0, "net": 10}]}"#);
+        let d = ReportData { by: &tagged, ..d };
+        let names: Vec<String> = report_view(&d).projects.into_iter().map(|p| p.name).collect();
+        assert_eq!(names, ["새 단장", words::LG_NO_PROJECT]);
+    }
+
+    #[test]
+    fn found_counts_posted_money_only() {
+        let card = |a: i64| format!(r#"{{"account": "LIA.CARD.A", "account_name": "카드", "type": "liability", "amount": {a}}}"#);
+        let food = |a: i64| format!(r#"{{"account": "EXP.FOOD", "account_name": "식비", "type": "expense", "amount": {a}}}"#);
+        let t = |id: i64, date: &str, state: &str, a: i64| {
+            format!(r#"{{"id": {id}, "date": "{date}", "state": state_, "lines": [{}, {}]}}"#, card(-a), food(a))
+                .replace("state_", &format!("\"{state}\""))
+        };
+        let got = v(&format!(
+            r#"{{"rows": [{}, {}, {}, {}], "more": true}}"#,
+            t(1, "2026-12-03", "posted", 1000),
+            t(2, "2026-12-02", "draft", 500),
+            t(3, "2026-11-30", "void", 700),
+            t(4, "2026-11-02", "posted", 300)
+        ));
+        let f = found_of(&got);
+        assert!(f.cut);
+        assert_eq!(f.count, 4);
+        let months: Vec<(&str, usize)> = f.months.iter().map(|(m, r)| (m.as_str(), r.len())).collect();
+        assert_eq!(months, [("2026년 12월", 2), ("2026년 11월", 2)]);
+        assert_eq!(f.sum.last().map(|x| x.1.as_str()), Some("-1,300"), "임시 저장과 취소는 세지 않는다");
+    }
+
+    #[test]
+    fn find_address_skips_empty_fields_and_encodes() {
+        let f = Find { q: "원두 상회".into(), from: "2026-12-01".into(), min: "1,000".into(), ..Find::default() };
+        assert_eq!(find_api(&f), "/ledger/find?limit=200&q=%EC%9B%90%EB%91%90+%EC%83%81%ED%9A%8C&from=2026-12-01&min=1%2C000");
+    }
 }

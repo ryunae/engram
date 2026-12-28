@@ -147,6 +147,15 @@ pub const ACTIONS: &[Action] = &[
     // 노트, 기록, 일정을 휴지통으로 보내고(cancelled) 되살린다. 사람만 한다
     built(act("item_trash", Post, "/items/{id}/trash", Who::Human, L::None, words::ACT_ITEM_TRASH)),
     built(act("item_restore", Post, "/items/{id}/restore", Who::Human, L::None, words::ACT_ITEM_RESTORE)),
+    // 노트 손보기(2026-12-28 옛 화면에서 옮김). 새 노트, 본문을 옛 판으로 되돌리기(`{v}` 는 판), 그림과 파일 올리기, 태그 정리.
+    // 모두 사람만 한다(봇은 노트 본문을 고치지 않고, 태그 정리는 API 도 주인만 받는다). `file_add` 는 올리기만 하고 본문에 넣을
+    // 글(`![그림](/img/N)`)을 돌려준다(고치는 칸의 붙여넣기, 끌어다 놓기). `item_file` 은 올린 뒤 본문 끝에 넣는다(스크립트 없이 된다)
+    built(act("note_new", Post, "/notes/new", Who::Human, L::None, words::ACT_NOTE_NEW)),
+    built(act("version_restore", Post, "/items/{id}/versions/{v}/restore", Who::Human, L::None, words::ACT_VERSION_RESTORE)),
+    built(act("file_add", Post, "/files", Who::Human, L::None, words::ACT_FILE_ADD)),
+    built(act("item_file", Post, "/items/{id}/files", Who::Human, L::None, words::ACT_ITEM_FILE)),
+    built(act("tag_change", Post, "/tags/change", Who::Human, L::None, words::ACT_TAG_CHANGE)),
+    built(act("tag_undo", Post, "/tags/ops/{op}/undo", Who::Human, L::None, words::ACT_TAG_UNDO)),
     // 기억 제안 받아들이기(확인필요 떼기, 칸 m = `<번호>-<판>` 여럿)와 비슷한 확인한 기억을 대체하며 받아들이기(칸 v, to).
     // 주인만 한다(DB core.memory_confirm 도 막는다). 봇은 기억을 제안으로만 남긴다
     built(act("memory_confirm", Post, "/memory/confirm", Who::Human, L::None, words::ACT_ACCEPT)),
@@ -185,6 +194,13 @@ pub const ACTIONS: &[Action] = &[
     built(act("ledger_receipt", Post, "/ledger/txn/{id}/receipts", Who::Human, L::None, words::LG_ACT_RECEIPT)),
     built(act("ledger_receipt_drop", Post, "/ledger/txn/{id}/receipts/{file}/drop", Who::Human, L::None, words::LG_ACT_RECEIPT_DROP)),
     built(act("ledger_opening", Post, "/ledger/balances/fix", Who::Human, L::None, words::LG_ACT_OPENING)),
+    // 원고(모듈 manuscript, 사람만, 2026-12-28 옛 화면 /write 에서 옮김). `{book}` 은 원고, `{id}` 는 그 안의 글이다.
+    // 새 글(장면, 장, 회차), 옮기기(칸 to = `<부모>-<이 글 앞|end>`), 고치기(제목, 줄거리, 진행, 원고에 넣기, 본문). 지우기는 없다
+    built(act("ms_add", Post, "/write/{book}/add", Who::Human, L::None, words::MS_ACT_ADD)),
+    built(act("ms_move", Post, "/write/{book}/{id}/move", Who::Human, L::None, words::MS_ACT_MOVE)),
+    built(act("ms_save", Post, "/write/{book}/{id}", Who::Human, L::None, words::MS_ACT_SAVE)),
+    // 회계 셋째 묶음(2026-12-28): 내역 손으로 넣기. 칸 draft=1 이면 임시 저장만, 아니면 넣고 바로 확정한다
+    built(act("ledger_add", Post, "/ledger/txns/add", Who::Human, L::None, words::LG_ACT_ADD)),
     act("delegate", Post, "/delegations", Who::Human, L::None, words::ACT_DELEGATE),
     built(act("propose", Post, "/proposals", Who::Bot, L::None, words::ACT_PROPOSE)),
     built(act("accept", Post, "/proposals/{id}/accept", Who::Human, L::None, words::ACT_ACCEPT)),
@@ -296,6 +312,12 @@ mod tests {
                 "star_skip",
                 "item_trash",
                 "item_restore",
+                "note_new",
+                "version_restore",
+                "file_add",
+                "item_file",
+                "tag_change",
+                "tag_undo",
                 "memory_confirm",
                 "memory_replace",
                 "ledger_auto",
@@ -319,6 +341,10 @@ mod tests {
                 "ledger_receipt",
                 "ledger_receipt_drop",
                 "ledger_opening",
+                "ms_add",
+                "ms_move",
+                "ms_save",
+                "ledger_add",
                 "delegate",
                 "accept",
                 "reject",
@@ -376,6 +402,13 @@ mod tests {
         assert_eq!(find("event_detach").path_with(&["401", "2027-01-12"]).as_deref(), Some("/items/401/days/2027-01-12/detach"));
         assert_eq!(find("event_skip").path_with(&["401", "2027/01/12"]), None);
         assert_eq!(find("task_attach").path_with(&["401"]).as_deref(), Some("/items/401/tasks"));
+        assert_eq!(find("ms_add").path_with(&["5208"]).as_deref(), Some("/write/5208/add"));
+        assert_eq!(find("ms_move").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210/move"));
+        assert_eq!(find("ms_save").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210"));
+        assert_eq!(find("note_new").path_with(&[]).as_deref(), Some("/notes/new"));
+        assert_eq!(find("version_restore").path_with(&["301", "4"]).as_deref(), Some("/items/301/versions/4/restore"));
+        assert_eq!(find("item_file").path_with(&["301"]).as_deref(), Some("/items/301/files"));
+        assert_eq!(find("tag_undo").path_with(&["12"]).as_deref(), Some("/tags/ops/12/undo"));
     }
 
     #[test]
@@ -399,11 +432,17 @@ mod tests {
             "item_restore",
             "memory_confirm",
             "memory_replace",
+            "note_new",
+            "version_restore",
+            "file_add",
+            "item_file",
+            "tag_change",
+            "tag_undo",
         ] {
             assert_eq!(gate(find(name), &bot, Door::Local, &h), Err((403, "human_only")), "{name}");
         }
-        // 회계 쓰기는 봇이 못 한다(장부는 주인만)
-        for a in ACTIONS.iter().filter(|a| a.name.starts_with("ledger_")) {
+        // 회계 쓰기와 원고 쓰기는 봇이 못 한다(장부는 주인만, 원고는 봇이 제안만)
+        for a in ACTIONS.iter().filter(|a| a.name.starts_with("ledger_") || a.name.starts_with("ms_")) {
             assert_eq!(gate(a, &bot, Door::Served, &h), Err((403, "human_only")), "{}", a.name);
         }
         assert_eq!(gate(find("propose"), &Caller::Local, Door::Local, &h), Err((403, "bot_only")));
