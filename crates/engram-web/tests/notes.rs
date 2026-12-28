@@ -292,6 +292,10 @@ fn tags_preview_apply_and_undo() {
     assert_eq!((&b["apply"], &b["actor"], &b["target"]), (&json!(true), &json!("user"), &json!("요리")));
     let html = request(s.served, "GET", "/tags?did=tag_changed&n=4&undo=72", None, &served_headers()).text();
     assert!(html.contains("태그를 바꿨습니다. 항목 4개") && html.contains("action=\"/tags/ops/72/undo\""), "{html}");
+    // 같은 양식을 두 번 누르면 둘째도 첫째의 답(바꾼 수와 되돌리기)을 받는다. 다시 보내지 않는다(빈 작업을 남기지 않게)
+    let n = sent(&calls, "POST", "/tags").len();
+    assert_eq!(location(&post(s.served, "/tags/change", &form, &served_form())), "/tags?did=tag_changed&n=4&undo=72");
+    assert_eq!(sent(&calls, "POST", "/tags").len(), n);
     // 거르기를 지킨다
     let form = format!("op=delete&t={}&max=1", enc("요리법"));
     assert_eq!(location(&post(s.served, "/tags/change", &form, &served_form())), "/tags?max=1&did=tag_changed&n=2&undo=72");

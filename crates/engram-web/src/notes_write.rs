@@ -487,7 +487,12 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
             };
             answer(fmt, got, &back)
         }
-        "tag_change" => answer(fmt, tag_change(web, who, form).await, &tags_href(max_of(field(form, "max")))),
+        // 같은 태그 바꾸기를 두 번 누르면 둘째는 다시 하지 않고 첫째의 답(바꾼 수와 되돌리기)을 준다
+        "tag_change" => {
+            let k = crate::once::same_exact(who, action.name, action.path, form);
+            let got = web.once.again(&k, (409, "form_busy"), || tag_change(web, who, form)).await;
+            answer(fmt, got, &tags_href(max_of(field(form, "max"))))
+        }
         "tag_undo" => answer(fmt, tag_undo(web, who, first, form).await, &tags_href(max_of(field(form, "max")))),
         _ => answer(fmt, Err((501, "not_built")), crate::views::now::PATH),
     }

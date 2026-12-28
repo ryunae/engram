@@ -10,7 +10,7 @@
 //! 판(`v`, `cur`)을 들고 오는 고치기(노트·항목 고치기, 원고 저장, 버전 되돌리기)는 숨은 열쇠 대신 양식 그대로를 열쇠로 삼는다
 //! ([`same_form`]). 같은 판에 같은 글이 두 번 오면 둘째는 어차피 판이 어긋나 「다른 곳에서 먼저 바뀌었다」로 거절되는데,
 //! 실은 제 첫 저장이 먼저 된 것이라 첫째의 답을 준다. 두 번 누름만 알아보면 되니 [`AGAIN`] 동안만 둔다.
-//! 주소에 판이 든 변경 되돌리기도 같다([`same_path`]).
+//! 주소에 판이 든 변경 되돌리기([`same_path`])와 둘째가 늘 빈 일이 되는 태그 바꾸기([`same_exact`])도 같다.
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -73,6 +73,12 @@ pub fn same_form(who: &crate::guard::Caller, action: &str, path: &str, form: &[(
 /// 같은 변경을 두 번 되돌리면 둘째는 「그 뒤에 다른 변경이 있다」로 거절되는데, 실은 제 첫째가 먼저 된 것이다.
 pub fn same_path(who: &crate::guard::Caller, action: &str, path: &str) -> String {
     key_of(who, action, path, &[])
+}
+
+/// 판이 없어도 둘째가 늘 빈 일이 되는 양식의 열쇠(태그 바꾸기: 첫째가 고른 태그를 이미 합치거나 바꾸거나 지웠다).
+/// 둘째를 그대로 하면 「항목 0개」 빈 작업이 남고, 알림의 되돌리기가 첫째가 아니라 그 빈 작업을 가리킨다.
+pub fn same_exact(who: &crate::guard::Caller, action: &str, path: &str, form: &[(String, String)]) -> String {
+    key_of(who, action, path, form)
 }
 
 fn key_of(who: &crate::guard::Caller, action: &str, path: &str, form: &[(String, String)]) -> String {
@@ -232,6 +238,10 @@ mod tests {
         assert_eq!(same_path(&phone, "revert_change", "/changes/1-4/revert"), r, "같은 변경은 같은 열쇠");
         assert_ne!(same_path(&mac, "revert_change", "/changes/1-4/revert"), r, "다른 기기");
         assert_ne!(same_path(&phone, "revert_change", "/changes/1-5/revert"), r, "다른 판");
+        let t = f(&[("op", "rename"), ("t", "가"), ("to", "나")]);
+        let k = same_exact(&phone, "tag_change", "/tags/change", &t);
+        assert_eq!(same_exact(&phone, "tag_change", "/tags/change", &t), k);
+        assert_ne!(same_exact(&phone, "tag_change", "/tags/change", &f(&[("op", "rename"), ("t", "가"), ("to", "다")])), k);
     }
 
     #[test]
