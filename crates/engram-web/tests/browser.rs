@@ -2158,7 +2158,7 @@ fn memory_page_fits_every_width() {
     let put = calls.lock().unwrap().iter().filter(|(m, path, _, _)| m == "PUT" && path == "/item").count();
     a.eq(put, 1, "받아들이기 하나");
     // 복사 단추를 누르면 클립보드에 넣거나 글을 골라 둔다(오류 없음)
-    p.eval("document.querySelector('[data-role=bunch][data-code=brief]').open = true");
+    // 접힌 채로 누른다(복사 단추는 칸 밖)
     p.eval("document.querySelector('[data-role=copy]').scrollIntoView({block: 'center'})");
     p.click("[data-role=copy]");
     p.idle(200);

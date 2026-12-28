@@ -2643,13 +2643,16 @@ pub fn memory(v: &crate::memory::MemoryView, you: &You) -> Html {
             }
             section.sec.mbot data-role=(role::SECTION) data-section=(role::SEC_MEM_READS) aria-label=(words::MEM_BRIEF) {
                 @match &v.brief {
-                    Some(t) => (bunch("brief", words::MEM_BRIEF, "", None, false, html! {
-                        div.fld data-role=(role::MEM_BRIEF) {
-                            p.hint { (words::MEM_BRIEF_NOTE) }
-                            textarea.area id=(MEM_BRIEF_TEXT) readonly rows="12" aria-label=(words::MEM_BRIEF) { (t) }
-                        }
-                        div.acts { (copy_button(MEM_BRIEF_TEXT)) }
-                    })),
+                    // 복사 단추는 접힌 칸 밖에 있어 펼치지 않고 복사한다(옛 화면과 같다)
+                    Some(t) => {
+                        (bunch("brief", words::MEM_BRIEF, "", None, false, html! {
+                            div.fld data-role=(role::MEM_BRIEF) {
+                                p.hint { (words::MEM_BRIEF_NOTE) }
+                                textarea.area id=(MEM_BRIEF_TEXT) readonly rows="12" aria-label=(words::MEM_BRIEF) { (t) }
+                            }
+                        }))
+                        div.acts.mcopy { (copy_button(MEM_BRIEF_TEXT)) }
+                    },
                     None => p.empty data-role=(role::MEM_BRIEF) { (words::MEM_BRIEF_FAIL) },
                 }
                 @if let Some(rows) = &v.reads { (mem_reads(rows)) }

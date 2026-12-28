@@ -272,7 +272,7 @@
     var s = b.querySelector("span"), was = b.getAttribute("data-was") || s.textContent;
     b.setAttribute("data-was", was);
     function done() { s.textContent = b.getAttribute("data-done"); setTimeout(function () { s.textContent = was; }, 1600); }
-    function pick() { t.focus(); t.select(); try { if (document.execCommand("copy")) done(); } catch (x) { /* 골라 둔 채로 */ } }
+    function pick() { var d = t.closest("details"); if (d) d.open = true; t.focus(); t.select(); try { if (document.execCommand("copy")) done(); } catch (x) { /* 골라 둔 채로 */ } }
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t.value).then(done, pick); else pick();
   }
   function start() {

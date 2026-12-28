@@ -889,7 +889,7 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .mbot > .empty { margin-top: 0; }
 .mbot .fld { margin: var(--sp-2) 0; }
 .mbot .area { min-height: 12em; font-size: var(--fs-sub); }
-.mbot .gb > .acts { margin-bottom: var(--sp-3); }
+.mbot .mcopy { margin: calc(-1 * var(--sp-1)) 0 var(--sp-3); }
 .mreads { display: grid; min-width: 0; padding: var(--sp-1) 0; }
 .mreads .rt { display: grid; min-width: 0; flex: 1; }
 .mreads .rt .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
