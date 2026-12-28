@@ -2548,6 +2548,22 @@ pub const MS_SHELVES_NONE: &str = "이은 자료집이 없습니다";
 pub const MS_LOCAL: &str = "이 원고 안의 시트";
 pub const MS_SHELF_EMPTY: &str = "시트가 아직 없습니다";
 pub const MS_SHEET_ADD: &str = "시트 추가";
+// 원고 스냅샷(2026-12-29 옛 화면 스냅샷 칸에서 옮김)
+pub const MS_SNAPS: &str = "스냅샷";
+pub const MS_SNAP_LIST: &str = "저장한 스냅샷";
+pub const MS_SNAP_EMPTY: &str = "저장한 스냅샷이 없습니다";
+pub const MS_SNAP_NEW: &str = "새 스냅샷";
+pub const MS_SNAP_UNNAMED: &str = "이름 없음";
+pub const MS_F_SNAP_NAME: &str = "이름";
+pub const MS_SNAP_COMPARE: &str = "지금 글과 비교";
+pub const MS_SNAP_READ: &str = "스냅샷 글";
+pub const MS_SNAP_SAME: &str = "지금 글과 같습니다.";
+pub const MS_SNAP_BLANK: &str = "본문이 비어 있습니다.";
+pub const MS_SNAP_CUT: &str = "글이 길어 앞만 보입니다.";
+pub const MS_ACT_SNAP: &str = "지금 글 저장";
+pub const MS_ACT_SNAP_NAME: &str = "이름 바꾸기";
+pub const MS_ACT_RESTORE: &str = "이 스냅샷으로 되돌리기";
+pub const MS_PIECE_MORE: &str = "이 글";
 
 /// 새 글의 종류 이름.
 pub fn ms_role(role: &str) -> &'static str {
@@ -2622,6 +2638,9 @@ pub fn ms_did(code: &str, title: &str) -> String {
         "ms_moved" => "옮겼습니다.".to_owned(),
         "ms_sheets_saved" => "자료 연결을 저장했습니다.".to_owned(),
         "ms_shelves_saved" => "자료집 연결을 저장했습니다.".to_owned(),
+        "ms_snapped" => "지금 글을 스냅샷으로 저장했습니다.".to_owned(),
+        "ms_snap_named" => "이름을 바꿨습니다.".to_owned(),
+        "ms_restored" => "되돌렸습니다. 앞 글은 스냅샷으로 남았습니다.".to_owned(),
         _ => did(code, title),
     }
 }
@@ -2637,6 +2656,8 @@ pub fn ms_say(code: &str) -> &'static str {
         "ms_not_book" => "원고가 아닙니다.",
         "ms_bad_sheet" => "고른 자료가 이 원고에 없습니다. 다시 읽은 화면에서 골라 주세요.",
         "ms_bad_role" => "자료 종류는 인물, 아이템, 장소, 설정 가운데 하나입니다.",
+        "ms_snap_gone" => "이 글의 스냅샷이 아닙니다.",
+        "ms_name_long" => "이름은 200자까지 받습니다.",
         "ms_body_long" => "본문이 길어 여기서는 고치지 못합니다. 옛 화면에서 고쳐 주세요.",
         "ms_body_paged" => "본문이 길어 첫 쪽만 보입니다. 본문은 옛 화면에서 고쳐 주세요.",
         "ms_body_seam" => "본문을 다 읽지 못해 고치지 않습니다. 다시 열어 주세요.",

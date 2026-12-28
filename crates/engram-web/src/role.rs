@@ -290,6 +290,13 @@ pub const MS_SHEETS: &str = "ms-sheets";
 pub const MS_SHELF: &str = "ms-shelf";
 pub const MS_SHELVES: &str = "ms-shelves";
 pub const MS_SHEET_ADD: &str = "ms-sheet-add";
+pub const MS_SNAPS: &str = "ms-snaps";
+pub const MS_SNAP: &str = "ms-snap";
+pub const MS_SNAP_ROW: &str = "ms-snap-row";
+pub const MS_SNAP_SAVE: &str = "ms-snap-save";
+pub const MS_SNAP_NAME: &str = "ms-snap-name";
+pub const MS_SNAP_LINK: &str = "ms-snap-link";
+pub const MS_SNAP_TABS: &str = "ms-snap-tabs";
 // 노트 틀(/types)
 pub const TYPES: &str = "types";
 pub const TYPE_ROW: &str = "type";

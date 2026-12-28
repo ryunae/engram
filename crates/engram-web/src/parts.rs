@@ -21,6 +21,7 @@ use crate::words;
 mod ledger_accounts;
 mod ms;
 mod ms_more;
+mod ms_snap;
 mod note_import;
 mod note_types;
 

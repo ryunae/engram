@@ -204,6 +204,11 @@ pub const ACTIONS: &[Action] = &[
     built(act("ms_sheets", Post, "/write/{book}/{id}/sheets", Who::Human, L::None, words::MS_ACT_SAVE)),
     built(act("ms_shelves", Post, "/write/{book}/shelves", Who::Human, L::None, words::MS_ACT_SAVE)),
     built(act("ms_sheet_add", Post, "/write/{book}/sheets/add", Who::Human, L::None, words::MS_ACT_ADD)),
+    // 원고 스냅샷(2026-12-29 옛 화면 스냅샷 칸에서 옮김). `{snap}` 은 그 글의 스냅샷이다. 지금 글 저장(칸 label), 이름 바꾸기(칸 label),
+    // 되돌리기(칸 v = 읽은 판, API 가 지금 글을 스냅샷으로 먼저 남긴다). 스냅샷 지우기는 없다
+    built(act("ms_snap", Post, "/write/{book}/{id}/snapshots", Who::Human, L::None, words::MS_ACT_SNAP)),
+    built(act("ms_snap_name", Post, "/write/{book}/{id}/snapshots/{snap}/name", Who::Human, L::None, words::MS_ACT_SNAP_NAME)),
+    built(act("ms_restore", Post, "/write/{book}/{id}/snapshots/{snap}/restore", Who::Human, L::None, words::MS_ACT_RESTORE)),
     // 회계 셋째 묶음(2026-12-28): 내역 손으로 넣기. 칸 draft=1 이면 임시 저장만, 아니면 넣고 바로 확정한다
     built(act("ledger_add", Post, "/ledger/txns/add", Who::Human, L::None, words::LG_ACT_ADD)),
     // 회계 넷째 묶음(2026-12-29): 계정 추가, 고치기(칸 code), 보관과 보관 해제(칸 code, keep), 개인/사업 추가, 시작 세트.
@@ -367,6 +372,9 @@ mod tests {
                 "ms_sheets",
                 "ms_shelves",
                 "ms_sheet_add",
+                "ms_snap",
+                "ms_snap_name",
+                "ms_restore",
                 "ledger_add",
                 "ledger_account_add",
                 "ledger_account_save",
@@ -443,6 +451,9 @@ mod tests {
         assert_eq!(find("ms_sheets").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210/sheets"));
         assert_eq!(find("ms_shelves").path_with(&["5208"]).as_deref(), Some("/write/5208/shelves"));
         assert_eq!(find("ms_sheet_add").path_with(&["5208"]).as_deref(), Some("/write/5208/sheets/add"));
+        assert_eq!(find("ms_snap").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210/snapshots"));
+        assert_eq!(find("ms_snap_name").path_with(&["5208", "5210", "77"]).as_deref(), Some("/write/5208/5210/snapshots/77/name"));
+        assert_eq!(find("ms_restore").path_with(&["5208", "5210", "77"]).as_deref(), Some("/write/5208/5210/snapshots/77/restore"));
         assert_eq!(find("note_new").path_with(&[]).as_deref(), Some("/notes/new"));
         assert_eq!(find("version_restore").path_with(&["301", "4"]).as_deref(), Some("/items/301/versions/4/restore"));
         assert_eq!(find("item_file").path_with(&["301"]).as_deref(), Some("/items/301/files"));

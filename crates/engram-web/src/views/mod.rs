@@ -647,6 +647,9 @@ async fn ms_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>,
             Err(d) => *d,
         },
         [book, at] if ms::digits(book) && ms::digits(at) => ms::piece_page(&web, &who, book, at, &ask, None).await,
+        [book, at, "snapshots"] if ms::digits(book) && ms::digits(at) => {
+            crate::ms_snap::snaps_page(&web, &who, book, at, one("snap"), one("read") == Some("1"), &ask).await
+        }
         _ => return refuse(&web, &path, req.headers(), 404, "not_found"),
     };
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
@@ -777,6 +780,10 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/write.json", get(ms_page))
         .route("/write/{book}", get(ms_page))
         .route("/write/{book}/{id}", get(ms_page))
+        // 스냅샷(지금 글 저장, 이름 바꾸기, 되돌리기는 동작 표가 단다)
+        .route("/write/{book}/{id}/snapshots", get(ms_page))
+        .route("/write/{book}/{id}/snapshots.md", get(ms_page))
+        .route("/write/{book}/{id}/snapshots.json", get(ms_page))
         .route("/old", get(old_page))
         .route("/old.md", get(old_page))
         .route("/old.json", get(old_page))

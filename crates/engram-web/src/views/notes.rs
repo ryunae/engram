@@ -254,12 +254,7 @@ async fn shown(
     if cmp {
         let c = web.api.get(b, format!("/item/version/compare?id={id}&v={real}")).await?;
         same = matches!(get(&c, "same"), Some(Value::Bool(true)));
-        let marks = list(&c, "marks");
-        pieces = list(&c, "pieces")
-            .iter()
-            .enumerate()
-            .map(|(i, p)| notes::piece_of(p, marks.get(i).filter(|m| !matches!(m, Value::Null))))
-            .collect();
+        pieces = notes::pieces_of(&c);
     }
     let body_html = if cmp || body.trim().is_empty() {
         String::new()

@@ -6,6 +6,7 @@
 //!   자료집 칸(`ms_lib`), 파일로 받기가 있다. `?at=<글>` 은 그 글 화면으로, `?view=read` 는 이어 보기로 보낸다(옛 화면 주소).
 //!   연 것이 자료집이면 자료집 화면(시트 목록과 시트 추가)이다.
 //! - 이어 보기(`/write/<원고>/read`): `ms_read`.
+//! - 스냅샷(`/write/<원고>/<글>/snapshots`): `ms_snap`. 글 화면 아래 칩으로 간다.
 //! - 글 하나(`/write/<원고>/<글>`): `GET /ms/tree`, `GET /item`, `GET /ms/library` 를 함께 읽는다. 자료 칸(이 글에 연결한 시트와
 //!   자료 연결)과 여기부터 이어 보기가 있다. 시트는 제목과 본문만 고친다. 고치기(제목, 줄거리, 진행, 원고에 넣기, 본문),
 //!   옮기기(앞으로, 뒤로, 옮길 곳), 이 글만 파일로 받기가 있다. 본문은 다섯 쪽(4만 자)까지 이어 붙여 고치고, 더 길거나 다 읽지
@@ -37,7 +38,17 @@ const KEPT_STAGE: &str = "보관";
 pub const PIECE_TYPE: &str = "원고 글";
 
 /// 주소로 받는 알림 코드(쓰기가 끝나거나 거절되면 이 화면들로 돌아온다).
-pub const DID_CODES: &[&str] = &["ms_added", "ms_saved", "ms_unchanged", "ms_moved", "ms_sheets_saved", "ms_shelves_saved"];
+pub const DID_CODES: &[&str] = &[
+    "ms_added",
+    "ms_saved",
+    "ms_unchanged",
+    "ms_moved",
+    "ms_sheets_saved",
+    "ms_shelves_saved",
+    "ms_snapped",
+    "ms_snap_named",
+    "ms_restored",
+];
 pub const SAY_CODES: &[&str] = &[
     "ms_need_title",
     "ms_bad_kind",
@@ -49,6 +60,8 @@ pub const SAY_CODES: &[&str] = &[
     "ms_too_long",
     "ms_bad_sheet",
     "ms_bad_role",
+    "ms_snap_gone",
+    "ms_name_long",
     "version_conflict",
     "not_found",
     "bad_form",
@@ -355,6 +368,9 @@ pub async fn piece_page(web: &Web, who: &Caller, book: &str, at: &str, ask: &Ask
             }
         });
     let (prev, next) = turn(rows, book, at);
+    // 스냅샷은 본문을 남긴다. 본문이 없는 장과 폴더에는 없다
+    let snaps = (s(&item, "type") == PIECE_TYPE && !(ms::HOLDERS.contains(&role.as_str()) && body.trim().is_empty()))
+        .then(|| crate::ms_snap::snaps_path(book, at));
     let piece = Piece {
         id: at.to_owned(),
         title: ms::heading(row),
@@ -373,6 +389,7 @@ pub async fn piece_page(web: &Web, who: &Caller, book: &str, at: &str, ask: &Ask
         files: if sheet { Vec::new() } else { ms::files(book, Some(at)) },
         sheet,
         read: (!sheet && matches!(get(row, "counted"), Some(Value::Bool(true)))).then(|| crate::ms_read::read_href(book, None, Some(at))),
+        snaps,
         lib: if sheet {
             None
         } else {

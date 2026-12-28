@@ -2740,11 +2740,12 @@ fn events_pages_fit_every_width() {
     a.check(&mut c, "폰 되풀이 일정 한 회차");
 }
 
-/// 원고 화면(목록, 차례, 글 하나, 긴 글, 회차, 이어 보기, 자료집, 시트). 네 폭, 밝음과 어둠. 고치기 양식의 칸 높이와 폭, 옮기기 칸,
-/// 본문 글자 칸, 자료 연결과 자료집 연결 고르기, 시트 추가 칸이 화면 안에 드는지 본다. 원고 자료는 지어낸 것이다.
+/// 원고 화면(목록, 차례, 글 하나, 긴 글, 회차, 이어 보기, 자료집, 시트, 스냅샷 목록과 비교와 스냅샷 글). 네 폭, 밝음과 어둠.
+/// 고치기 양식의 칸 높이와 폭, 옮기기 칸, 본문 글자 칸, 자료 연결과 자료집 연결 고르기, 시트 추가 칸, 스냅샷 이름 칸이 화면 안에
+/// 드는지 본다. 원고 자료는 지어낸 것이다.
 #[test]
 fn ms_pages_fit_every_width() {
-    use common::ms::{BOOK, LONG, MATE, SCENE, SERIAL, SHELF};
+    use common::ms::{BOOK, LONG, MATE, SCENE, SERIAL, SHELF, SNAP_OLD};
     let (api, _, calls) = common::ms::ms_api();
     let s = site(&api.url(), "");
     let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
@@ -2763,6 +2764,9 @@ fn ms_pages_fit_every_width() {
         (format!("/write/{BOOK}/read"), "ms-read"),
         (format!("/write/{SHELF}"), "ms-shelf"),
         (format!("/write/{SHELF}/{MATE}"), "ms-sheet"),
+        (format!("/write/{BOOK}/{SCENE}/snapshots"), "ms-snaps"),
+        (format!("/write/{BOOK}/{SCENE}/snapshots?snap={SNAP_OLD}"), "ms-snap-compare"),
+        (format!("/write/{BOOK}/{SCENE}/snapshots?snap={SNAP_OLD}&read=1"), "ms-snap-read"),
     ];
     for (w, h, kind) in VIEWS {
         for scheme in ["light", "dark"] {
@@ -2842,6 +2846,40 @@ fn ms_pages_fit_every_width() {
                         );
                     }
                     "ms-toc-serial" => a.eq(lines, 2, format!("{what} 회차 둘")),
+                    "ms-snaps" | "ms-snap-compare" | "ms-snap-read" => {
+                        a.eq(p.count("[data-role=ms-snap-row] a.lrow"), 2, format!("{what} 스냅샷 줄 둘"));
+                        let rows = p.eval(
+                            "[...document.querySelectorAll('[data-role=ms-snap-row] a.lrow')].map(e => { const r = e.getBoundingClientRect(); return [r.right, r.height]; })",
+                        );
+                        let rows: Vec<(f64, f64)> =
+                            rows.as_array().unwrap().iter().map(|x| (x[0].as_f64().unwrap(), x[1].as_f64().unwrap())).collect();
+                        a.ok(rows.iter().all(|x| x.0 <= w as f64 + 0.5 && x.1 >= 44.0), format!("{what} 줄 폭과 높이 {rows:?}"));
+                        if *name == "ms-snap-compare" {
+                            a.eq(p.count("[data-role=ms-snap] [data-role=version-piece]"), 1, format!("{what} 다른 줄"));
+                            let back = p.rect("[data-role=ms-snap] [data-action=ms_restore]");
+                            a.ok(back.h >= 44.0 && back.x + back.w <= w as f64 + 0.5, format!("{what} 되돌리기 단추 {back:?}"));
+                        }
+                        if *name != "ms-snaps" {
+                            p.eval("document.querySelector('[data-role=bunch][data-code=snap-name]').open = true");
+                            p.idle(100);
+                        }
+                        if *name == "ms-snap-read" {
+                            let body = p.rect("[data-role=ms-snap] .msbody");
+                            a.ok(body.x + body.w <= w as f64 + 0.5, format!("{what} 스냅샷 글 {body:?}"));
+                        }
+                        // 이름 칸은 저장과 이름 바꾸기가 같은 칸(공용 .fld .in)이다
+                        let v = p.eval(
+                            "[...document.querySelectorAll('[data-role=ms-snap-save] .fld .in, [data-role=ms-snap-name] .fld .in')].filter(e => e.offsetParent).map(e => { const r = e.getBoundingClientRect(); return [r.height, r.right]; })",
+                        );
+                        let hs: Vec<(f64, f64)> =
+                            v.as_array().unwrap().iter().map(|x| (x[0].as_f64().unwrap(), x[1].as_f64().unwrap())).collect();
+                        a.eq(hs.len(), if *name == "ms-snaps" { 1 } else { 2 }, format!("{what} 이름 칸"));
+                        let first = hs.first().map_or(0.0, |x| x.0);
+                        a.ok(
+                            hs.iter().all(|(h, r)| (h - first).abs() < 0.5 && *h >= 44.0 && *r <= w as f64 + 0.5),
+                            format!("{what} 이름 칸 높이와 폭 {hs:?}"),
+                        );
+                    }
                     _ => {}
                 }
                 if name.starts_with("ms-piece") {
@@ -2875,6 +2913,7 @@ fn ms_pages_fit_every_width() {
                     }
                     let save = p.rect("[data-role=ms-edit] [data-action=ms_save]");
                     a.ok(save.h >= 44.0, format!("{what} 저장 단추 {save:?}"));
+                    a.eq(p.count("[data-role=ms-snap-link]"), 1, format!("{what} 스냅샷 칩"));
                 }
                 if *name != "ms-books" {
                     a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/write']"), 1, format!("{what} 옛 화면 링크"));

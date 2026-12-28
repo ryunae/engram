@@ -325,6 +325,8 @@ pub struct Piece {
     pub read: Option<String>,
     /// 자료 칸(이 글에 연결한 시트와 자료 연결).
     pub lib: Option<crate::ms_lib::PieceLib>,
+    /// 이 글의 스냅샷 화면(원고 글이고 장이 아니거나 본문이 있을 때).
+    pub snaps: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -334,6 +336,7 @@ pub enum Page {
     Piece(Box<Piece>),
     Read(Box<crate::ms_read::Reading>),
     Shelf(Box<crate::ms_lib::ShelfView>),
+    Snaps(Box<crate::ms_snap::SnapView>),
 }
 
 #[derive(Clone, Debug)]
@@ -360,6 +363,7 @@ impl MsView {
                 out
             }
             Page::Shelf(v) => v.add.iter().map(|a| &a.act).collect(),
+            Page::Snaps(v) => v.acts(),
         }
     }
 }
@@ -441,6 +445,7 @@ pub fn to_json(v: &MsView) -> Value {
         ]),
         Page::Read(r) => crate::ms_read::to_json(r),
         Page::Shelf(x) => crate::ms_lib::shelf_json(x),
+        Page::Snaps(x) => crate::ms_snap::to_json(x),
         Page::Toc(t) => Value::dict([
             ("kind", Value::str("toc")),
             ("pieces", Value::int(t.pieces as i128)),
@@ -504,6 +509,7 @@ pub fn to_json(v: &MsView) -> Value {
             ("files", files_json(&p.files)),
             ("sheet", Value::Bool(p.sheet)),
             ("read", opt_value(p.read.as_deref())),
+            ("snapshots", opt_value(p.snaps.as_deref())),
             ("library", p.lib.as_ref().map_or(Value::Null, crate::ms_lib::piece_json)),
         ]),
     };
@@ -550,6 +556,7 @@ pub fn to_md(v: &MsView) -> String {
         }
         Page::Read(r) => out.push_str(&crate::ms_read::to_md(r)),
         Page::Shelf(x) => crate::ms_lib::shelf_md(&mut out, x),
+        Page::Snaps(x) => crate::ms_snap::to_md(&mut out, x),
         Page::Toc(t) => {
             out.push_str(&format!("## {} ({})\n\n", words::MS_TOC, words::ms_count(t.pieces, &won(t.chars))));
             if t.lines.is_empty() {
@@ -613,6 +620,9 @@ pub fn to_md(v: &MsView) -> String {
             }
             if let Some(h) = &p.read {
                 out.push_str(&format!("[{}]({h})\n\n", words::MS_READ_HERE));
+            }
+            if let Some(h) = &p.snaps {
+                out.push_str(&format!("[{}]({h}.md)\n\n", words::MS_SNAPS));
             }
             if let Some(l) = &p.lib {
                 crate::ms_lib::piece_md(&mut out, l);

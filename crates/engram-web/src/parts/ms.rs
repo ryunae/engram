@@ -14,6 +14,7 @@ pub fn view(v: &MsView, you: &You) -> Html {
         Page::Piece(_) => "piece",
         Page::Read(_) => "read",
         Page::Shelf(_) => "shelf",
+        Page::Snaps(_) => "snapshots",
     };
     html! {
         article.ms data-role=(role::MS) data-page=(kind) data-book=[v.book.as_ref().map(|b| b.0.as_str())] {
@@ -23,6 +24,7 @@ pub fn view(v: &MsView, you: &You) -> Html {
                 Page::Piece(p) => (piece(v, p, you)),
                 Page::Read(r) => (super::ms_more::reading(v, r)),
                 Page::Shelf(x) => (super::ms_more::shelf(v, x, you)),
+                Page::Snaps(x) => (super::ms_snap::snaps(x, you)),
             }
             @if !v.old.is_empty() { footer.lhd { (old_links(words::MS_OLD, &v.old)) } }
         }
@@ -264,7 +266,7 @@ fn piece(v: &MsView, p: &Piece, you: &You) -> Html {
                 }
             }
         }
-        @if let Some(h) = &p.read { div.mpc { (super::ms_more::read_link(h, words::MS_READ_HERE)) } }
+        @if p.read.is_some() || p.snaps.is_some() { div.mpc { (super::ms_snap::piece_links(p.read.as_deref(), p.snaps.as_deref())) } }
         @if let Some(l) = &p.lib { (super::ms_more::piece_lib(l, you)) }
         @if let Some(mv) = moving {
             section.sec aria-label=(words::MS_MOVE) {

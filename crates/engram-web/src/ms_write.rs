@@ -12,6 +12,8 @@
 //!   `PUT /item` 으로 보낸다. 틀 칸(props)은 읽은 props 에 바뀐 칸만 얹어 통째로 보낸다(옛 화면 `for_ms` 와 같다). 본문은 4만 자까지,
 //!   다섯 쪽까지 이어 읽은 본문과 견준다(`whole_body`). 화면 양식이 거절되면 친 글을 그대로 둔 양식을 다시 그린다.
 //!
+//! - 스냅샷 저장, 이름 바꾸기, 되돌리기: `ms_snap` 이 맡는다(경로의 셋째 값이 스냅샷).
+//!
 //! 답: 화면 양식(HTML)은 303 으로 그 화면에 돌아가 알림을 띄운다. `.json`·`.md`(Accept)는 결과를 바로 준다.
 
 use axum::body::Body;
@@ -264,6 +266,12 @@ fn see(location: String) -> Response {
     Response::builder().status(StatusCode::SEE_OTHER).header(LOCATION, location).body(Body::empty()).unwrap()
 }
 
+/// 돌아갈 주소에 알림 칸 하나를 붙인다(주소에 이미 물음이 있으면 `&`).
+fn with_code(to: &str, k: &str, code: &str) -> String {
+    let sep = if to.contains('?') { '&' } else { '?' };
+    format!("{to}{sep}{k}={code}")
+}
+
 fn json(v: &Value) -> String {
     let mut out = dumps_indent(v);
     out.push('\n');
@@ -297,9 +305,12 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
     }
     let book = vals.first().map_or("", String::as_str);
     let at = vals.get(1).map_or("", String::as_str);
+    let snap = vals.get(2).map_or("", String::as_str);
+    let snaps = crate::ms_snap::WRITES.contains(&action.name);
     let got = match action.name {
         "ms_add" => add(web, who, book, form).await,
         name if crate::ms_lib::WRITES.contains(&name) => crate::ms_lib::act(web, who, name, book, at, form).await,
+        name if snaps => crate::ms_snap::act(web, who, name, book, at, snap, form).await,
         "ms_move" => moving(web, who, book, at, form).await,
         "ms_save" => match save(web, who, book, at, form).await {
             // 화면 양식은 친 글을 잃지 않게 양식을 다시 그린다
@@ -310,15 +321,16 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
         },
         _ => Err((501, "not_built")),
     };
-    // 거절되면 그 화면(글이 있으면 글, 없으면 차례)으로 돌아간다. 주소에는 읽은 값만 넣는다
+    // 거절되면 그 화면(스냅샷 쓰기는 스냅샷 화면, 글이 있으면 글, 없으면 차례)으로 돌아간다. 주소에는 읽은 값만 넣는다
     let back = match (digits(book), digits(at)) {
+        (true, true) if snaps => crate::ms_snap::back(book, at, snap),
         (true, true) => ms::piece_path(book, at),
         (true, false) => ms::book_path(book),
         _ => crate::views::ms::PATH.to_owned(),
     };
     match (fmt, got) {
-        (Format::Html, Ok(d)) => see(format!("{}?did={}", d.to, d.code)),
-        (Format::Html, Err((_, code))) => see(format!("{back}?say={code}")),
+        (Format::Html, Ok(d)) => see(with_code(&d.to, "did", d.code)),
+        (Format::Html, Err((_, code))) => see(with_code(&back, "say", code)),
         (Format::Json, Ok(d)) => reply(
             200,
             Format::Json,
@@ -330,7 +342,7 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
                 ("href", Value::str(&d.to)),
             ])),
         ),
-        (fmt, Ok(d)) => reply(200, fmt, format!("# {}\n\n[{}]({}.md)\n", words::ms_did(d.code, ""), d.to, d.to)),
+        (fmt, Ok(d)) => reply(200, fmt, format!("# {}\n\n[{}]({})\n", words::ms_did(d.code, ""), d.to, crate::ledger::md_href(&d.to))),
         (Format::Json, Err((status, code))) => {
             reply(status, Format::Json, json(&Value::dict([("error", Value::str(code)), ("text", Value::str(words::ms_say(code)))])))
         }

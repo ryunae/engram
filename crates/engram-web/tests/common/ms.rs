@@ -1,6 +1,7 @@
 //! 원고 화면 시험의 가짜 API: 프로젝트 목록(`GET /projects?all=1`), 원고 요약(`GET /ms/books`), 차례(`GET /ms/tree`),
 //! 글 하나와 그 쪽(`GET /item`), 자료(`GET /ms/library`), 새 글(`POST /ms/add`), 옮기기(`POST /ms/move`), 고치기(`PUT /item`),
-//! 잇기와 끊기(`POST /link`, `POST /link/remove`). 자료는 지어낸 것이다.
+//! 잇기와 끊기(`POST /link`, `POST /link/remove`), 스냅샷(`GET /ms/snapshots`, `/ms/snapshot`, `/ms/snapshot/compare`, `POST /ms/snapshot`,
+//! `/ms/snapshot/rename`, `/ms/snapshot/restore`). 자료는 지어낸 것이다.
 //! 읽기는 주인과 봇 토큰 모두 받고, 쓰기는 주인 토큰만 받는다. 받은 쓰기 본문은 `Calls` 에 적는다.
 
 use std::collections::BTreeMap;
@@ -52,6 +53,126 @@ pub const STORM_BODY: &str = "바람이 먼저 왔다.";
 pub const OUT_BODY: &str = "빼 둔 장면의 글.";
 pub const EP1_BODY: &str = "첫 회 글.";
 pub const EP2_BODY: &str = "둘째 회 글.";
+
+/// 스냅샷: 장면 911 의 둘(이름 있고 지금 글과 다른 것, 이름 없고 지금 글과 같은 것)과 다른 글(폭풍 전야)의 하나.
+pub const SNAP_OLD: i64 = 501;
+pub const SNAP_SAME: i64 = 502;
+pub const SNAP_OTHER: i64 = 503;
+pub const SNAP_LABEL: &str = "첫 초고";
+pub const SNAP_OLD_BODY: &str = "새벽 안개가 부두를 덮었다.\n\n배는 이미 떠났다.";
+
+type Snaps = Vec<Value>;
+
+fn snap_row(id: i64, item: i64, label: &str, title: &str, body: &str, v: i64, at: &str) -> Value {
+    json!({"id": id, "item_id": item, "taken_at": at, "actor": "user", "label": label, "title": title, "body": body,
+           "memo": null, "item_version": v})
+}
+
+fn start_snaps() -> Snaps {
+    vec![
+        snap_row(SNAP_OLD, SCENE, SNAP_LABEL, "항구의 아침", SNAP_OLD_BODY, 2, "2026-12-27T21:05:00+09:00"),
+        snap_row(SNAP_SAME, SCENE, "", "항구의 아침", SCENE_BODY, 3, "2026-12-28T13:20:00+09:00"),
+        snap_row(SNAP_OTHER, STORM, "", "폭풍 전야", STORM_BODY, 3, "2026-12-28T13:25:00+09:00"),
+    ]
+}
+
+/// 스냅샷 머리(본문 없이 글자 수와 낱말 수를 단다).
+fn snap_head(x: &Value) -> Value {
+    let body = x["body"].as_str().unwrap_or("").to_owned();
+    let mut h = x.clone();
+    h.as_object_mut().unwrap().remove("body");
+    h["chars"] = json!(body.chars().filter(|c| !c.is_whitespace()).count());
+    h["words"] = json!(body.split_whitespace().count());
+    h
+}
+
+fn take(snaps: &mut Snaps, it: &Value, label: &str) -> Value {
+    let id = snaps.iter().filter_map(|x| x["id"].as_i64()).max().unwrap_or(500) + 1;
+    let row = snap_row(
+        id,
+        it["id"].as_i64().unwrap(),
+        label,
+        it["title"].as_str().unwrap(),
+        it["body"].as_str().unwrap(),
+        it["version"].as_i64().unwrap(),
+        "2026-12-29T03:30:00+09:00",
+    );
+    snaps.push(row.clone());
+    row
+}
+
+fn snap_read(st: &BTreeMap<i64, Value>, snaps: &Snaps, path: &str, id: i64, with_body: bool) -> Reply {
+    match path {
+        "/ms/snapshots" => {
+            if !st.contains_key(&id) {
+                return refuse(404, "not_found");
+            }
+            let mut all: Vec<Value> = snaps.iter().filter(|x| x["item_id"] == id).map(snap_head).collect();
+            all.reverse();
+            Reply::json(200, &json!(all))
+        }
+        "/ms/snapshot" => match snaps.iter().find(|x| x["id"] == id) {
+            Some(x) if with_body => {
+                let mut h = snap_head(x);
+                h["body"] = x["body"].clone();
+                h["body_parts"] = json!(1);
+                Reply::json(200, &h)
+            }
+            _ => refuse(404, "not_found"),
+        },
+        _ => {
+            let Some(x) = snaps.iter().find(|x| x["id"] == id) else { return refuse(404, "not_found") };
+            let it = &st[&x["item_id"].as_i64().unwrap()];
+            let same = x["body"] == it["body"];
+            let mut from = x.clone();
+            from.as_object_mut().unwrap().remove("body");
+            let pieces = if same { json!([]) } else { json!([{"line": 1, "before": x["body"], "after": it["body"]}]) };
+            let marks = if same { json!([]) } else { json!([null]) };
+            Reply::json(
+                200,
+                &json!({"from": from, "to": {"item_id": it["id"], "title": it["title"], "item_version": it["version"]},
+                        "same": same, "pieces": pieces, "marks": marks}),
+            )
+        }
+    }
+}
+
+fn snap_write(st: &mut BTreeMap<i64, Value>, snaps: &mut Snaps, path: &str, body: &Value) -> Reply {
+    if body["actor"] != "user" {
+        return refuse(403, "actor_mismatch");
+    }
+    let id = body["id"].as_i64().unwrap_or(0);
+    match path {
+        "/ms/snapshot" => {
+            let Some(it) = st.get(&id) else { return refuse(404, "not_found") };
+            let row = take(snaps, it, body["label"].as_str().unwrap_or(""));
+            Reply::json(200, &snap_head(&row))
+        }
+        "/ms/snapshot/rename" => {
+            let label = body["label"].as_str().unwrap_or("");
+            if label.chars().count() > 200 {
+                return refuse(422, "invalid_change");
+            }
+            let Some(x) = snaps.iter_mut().find(|x| x["id"] == id) else { return refuse(404, "not_found") };
+            x["label"] = json!(label);
+            Reply::json(200, &snap_head(x))
+        }
+        _ => {
+            let Some(old) = snaps.iter().find(|x| x["id"] == id).cloned() else { return refuse(404, "not_found") };
+            let it = st.get_mut(&old["item_id"].as_i64().unwrap()).unwrap();
+            if body["expected_version"] != it["version"] {
+                return refuse(409, "version_conflict");
+            }
+            if it["body"] == old["body"] {
+                return Reply::json(200, &json!({"item": it, "noop": true, "snapshot": null}));
+            }
+            let before = take(snaps, it, &format!("스냅샷 #{id} 되돌리기 전"));
+            it["body"] = old["body"].clone();
+            it["version"] = json!(it["version"].as_i64().unwrap() + 1);
+            Reply::json(200, &json!({"item": it, "snapshot": snap_head(&before)}))
+        }
+    }
+}
 
 pub fn long_part(n: i64) -> String {
     format!("긴 장면 {n}쪽 글.\n")
@@ -243,8 +364,9 @@ fn library(st: &BTreeMap<i64, Value>, links: &Links, at: i64) -> Reply {
     )
 }
 
-fn write(st: &mut BTreeMap<i64, Value>, links: &mut Links, method: &str, path: &str, body: &Value) -> Reply {
+fn write(st: &mut BTreeMap<i64, Value>, links: &mut Links, snaps: &mut Snaps, method: &str, path: &str, body: &Value) -> Reply {
     match (method, path) {
+        ("POST", "/ms/snapshot" | "/ms/snapshot/rename" | "/ms/snapshot/restore") => snap_write(st, snaps, path, body),
         ("POST", "/link") => {
             let (from, to) = (body["from"].as_i64().unwrap_or(0), body["to"].as_i64().unwrap_or(0));
             if body["actor"] != "user" || from == 0 || to == 0 {
@@ -302,6 +424,7 @@ pub fn ms_api() -> (Fake, Seen, Calls) {
     let calls: Calls = Arc::new(Mutex::new(Vec::new()));
     let store = Arc::new(Mutex::new(start()));
     let links = Arc::new(Mutex::new(start_links()));
+    let snaps = Arc::new(Mutex::new(start_snaps()));
     let (log, record) = (seen.clone(), calls.clone());
     let fake = Fake::start(move |r| {
         let auth = r.header("Authorization").map(str::to_owned);
@@ -314,13 +437,14 @@ pub fn ms_api() -> (Fake, Seen, Calls) {
         let path = r.path.split('?').next().unwrap_or("");
         let mut st = store.lock().unwrap();
         let mut ln = links.lock().unwrap();
+        let mut sn = snaps.lock().unwrap();
         if r.method != "GET" {
             if !owner {
                 return Some(refuse(403, "token_scope"));
             }
             let body = r.json();
             record.lock().unwrap().push((r.method.clone(), r.path.clone(), auth.clone(), body.clone()));
-            return Some(write(&mut st, &mut ln, &r.method, path, &body));
+            return Some(write(&mut st, &mut ln, &mut sn, &r.method, path, &body));
         }
         let id = |k: &str| query(&r.path, k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
         let v = match path {
@@ -328,6 +452,8 @@ pub fn ms_api() -> (Fake, Seen, Calls) {
             "/ms/books" => books(),
             "/ms/tree" => return Some(tree(id("id"))),
             "/ms/library" => return Some(library(&st, &ln, id("id"))),
+            "/ms/snapshots" | "/ms/snapshot/compare" => return Some(snap_read(&st, &sn, path, id("id"), false)),
+            "/ms/snapshot" => return Some(snap_read(&st, &sn, path, id("id"), id("part") == 1)),
             "/item" => {
                 let Some(it) = st.get(&id("id")) else { return Some(refuse(404, "not_found")) };
                 match id("part") {
