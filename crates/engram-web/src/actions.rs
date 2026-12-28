@@ -201,6 +201,13 @@ pub const ACTIONS: &[Action] = &[
     built(act("ms_save", Post, "/write/{book}/{id}", Who::Human, L::None, words::MS_ACT_SAVE)),
     // 회계 셋째 묶음(2026-12-28): 내역 손으로 넣기. 칸 draft=1 이면 임시 저장만, 아니면 넣고 바로 확정한다
     built(act("ledger_add", Post, "/ledger/txns/add", Who::Human, L::None, words::LG_ACT_ADD)),
+    // 회계 넷째 묶음(2026-12-29): 계정 추가, 고치기(칸 code), 보관과 보관 해제(칸 code, keep), 개인/사업 추가, 시작 세트.
+    // 계정과 개인/사업은 지우지 않는다(옛 화면과 같다)
+    built(act("ledger_account_add", Post, "/ledger/accounts/add", Who::Human, L::None, words::LG_ACT_ACCOUNT_ADD)),
+    built(act("ledger_account_save", Post, "/ledger/accounts/save", Who::Human, L::None, words::LG_ACT_SAVE)),
+    built(act("ledger_account_keep", Post, "/ledger/accounts/keep", Who::Human, L::None, words::LG_ACT_KEEP)),
+    built(act("ledger_entity_add", Post, "/ledger/entities/add", Who::Human, L::None, words::LG_ACT_ACCOUNT_ADD)),
+    built(act("ledger_starter", Post, "/ledger/accounts/starter", Who::Human, L::None, words::LG_ACT_STARTER)),
     act("delegate", Post, "/delegations", Who::Human, L::None, words::ACT_DELEGATE),
     built(act("propose", Post, "/proposals", Who::Bot, L::None, words::ACT_PROPOSE)),
     built(act("accept", Post, "/proposals/{id}/accept", Who::Human, L::None, words::ACT_ACCEPT)),
@@ -345,6 +352,11 @@ mod tests {
                 "ms_move",
                 "ms_save",
                 "ledger_add",
+                "ledger_account_add",
+                "ledger_account_save",
+                "ledger_account_keep",
+                "ledger_entity_add",
+                "ledger_starter",
                 "delegate",
                 "accept",
                 "reject",
@@ -393,6 +405,8 @@ mod tests {
         assert_eq!(find("ledger_redo").path_with(&["7001"]).as_deref(), Some("/ledger/txn/7001/redo"));
         assert_eq!(find("ledger_receipt_drop").path_with(&["7001", "900"]).as_deref(), Some("/ledger/txn/7001/receipts/900/drop"));
         assert_eq!(find("ledger_post").path_with(&[]).as_deref(), Some("/ledger/review/post"));
+        assert_eq!(find("ledger_account_save").path_with(&[]).as_deref(), Some("/ledger/accounts/save"));
+        assert_eq!(find("ledger_starter").path_with(&[]).as_deref(), Some("/ledger/accounts/starter"));
         assert_eq!(find("link_add").path_with(&["201"]).as_deref(), Some("/items/201/links"));
         assert_eq!(find("link_remove").path_with(&["201", "2020"]).as_deref(), Some("/items/201/links/2020/remove"));
         assert_eq!(find("memory_confirm").path_with(&[]).as_deref(), Some("/memory/confirm"));

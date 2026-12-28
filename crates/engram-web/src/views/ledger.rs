@@ -68,9 +68,9 @@ const WAITS: [(&str, &str, &str); 5] = [
     ("locked", words::LG_WAIT_LOCKED, words::LG_WAIT_LOCKED_HINT),
 ];
 
-/// 새 화면에 아직 없는 회계 화면(옛 화면 주소). 검토와 잔액은 둘째 묶음, 내역과 손 입력, 통계, 찾기는 셋째 묶음에서 옮겼다.
-/// 계정(개인/사업, 시작 세트도 그 화면에 있다)은 넷째 묶음이 옮긴다.
-const OLD_SCREENS: [(&str, &str); 1] = [(words::LG_OLD_ACCOUNTS, "/ledger/accounts")];
+/// 새 화면에 아직 없는 회계 화면(옛 화면 주소). 검토와 잔액은 둘째 묶음, 내역과 손 입력, 통계, 찾기는 셋째 묶음, 계정(개인/사업,
+/// 시작 세트)은 넷째 묶음(`crate::ledger_accounts`)에서 옮겨 지금은 없다. 다시 생기면 여기에 넣는다(맨 아래 링크 줄).
+const OLD_SCREENS: [(&str, &str); 0] = [];
 
 /// 주소로 받는 알림 코드(동작이 끝나거나 거절되면 이 화면들로 돌아온다).
 pub const DID_CODES: &[&str] = &[
@@ -101,6 +101,12 @@ pub const DID_CODES: &[&str] = &[
     "ledger_balance_same",
     "ledger_added",
     "ledger_drafted",
+    "ledger_account_added",
+    "ledger_account_saved",
+    "ledger_account_kept",
+    "ledger_account_back",
+    "ledger_entity_added",
+    "ledger_started_set",
 ];
 pub const SAY_CODES: &[&str] = &[
     "ledger_need_category",
@@ -146,6 +152,13 @@ pub const SAY_CODES: &[&str] = &[
     "ledger_same_account",
     "ledger_bad_vat",
     "ledger_bad_kind",
+    "ledger_need_name",
+    "ledger_bad_type",
+    "ledger_account_taken",
+    "ledger_account_in_use",
+    "ledger_vat_taken",
+    "ledger_entity_taken",
+    "ledger_started",
     "not_owner",
     "bad_form",
     "api_down",
@@ -181,7 +194,7 @@ pub fn menu(web: &Web, you: &You, mods: &[ModTab]) -> Vec<ModTab> {
 }
 
 /// 회계를 열 수 없으면 그 거절 페이지.
-fn refused(web: &Web, who: &Caller) -> Option<Doc> {
+pub(crate) fn refused(web: &Web, who: &Caller) -> Option<Doc> {
     if !on(web) {
         return Some(Doc::fail(404, "not_found", None));
     }
@@ -198,7 +211,7 @@ fn refused(web: &Web, who: &Caller) -> Option<Doc> {
 }
 
 /// API 가 장부 읽기를 거절했거나 닿지 않았다. 토큰 문제면 회계 글로 알린다.
-fn api_failed(e: &ApiFail) -> Doc {
+pub(crate) fn api_failed(e: &ApiFail) -> Doc {
     let (status, code) = e.status();
     let mut d = Doc::fail(status, code, None);
     if matches!(e, ApiFail::Refused(401 | 403, _))
@@ -257,14 +270,14 @@ fn toast(ask: &Ask<'_>) -> Option<Toast> {
     Some(Toast { code, text: words::lg_did(code, count, &month), warn: false, undo })
 }
 
-fn old_links(web: &Web) -> Vec<(&'static str, String)> {
+pub(crate) fn old_links(web: &Web) -> Vec<(&'static str, String)> {
     let Some(old) = web.cfg.old_url.as_deref() else { return Vec::new() };
     OLD_SCREENS.iter().map(|(t, p)| (*t, crate::views::old::href(old, p))).collect()
 }
 
-/// 회계 안의 화면 칩. 차례는 일하는 차례(받은 내역, 검토, 잔액, 마감) 다음 보는 화면(내역, 통계, 찾기)이고 수는 지금 화면
-/// 칩에만 붙인다.
-fn nav(here: &str, count: Option<usize>) -> Vec<Chip> {
+/// 회계 안의 화면 칩. 차례는 일하는 차례(받은 내역, 검토, 잔액, 마감) 다음 보는 화면(내역, 통계, 찾기), 맨 끝에 가끔 여는
+/// 계정이고 수는 지금 화면 칩에만 붙인다.
+pub(crate) fn nav(here: &str, count: Option<usize>) -> Vec<Chip> {
     [
         ("inbox", words::LG_INBOX, INBOX),
         ("review", words::LG_REVIEW, REVIEW),
@@ -273,6 +286,7 @@ fn nav(here: &str, count: Option<usize>) -> Vec<Chip> {
         ("txns", words::LG_TXNS, TXNS),
         ("report", words::LG_REPORT, REPORT),
         ("find", words::LG_FIND, FIND),
+        ("accounts", words::LG_ACCOUNTS, crate::ledger_accounts::ACCOUNTS),
     ]
     .into_iter()
     .map(|(code, label, href)| Chip {
@@ -295,7 +309,7 @@ pub fn txn_id(path: &str) -> Option<&str> {
     path.strip_prefix(TXN_PREFIX).filter(|x| digits(x) && !x.starts_with('0'))
 }
 
-fn page(who: &Caller, path: String, title: &'static str, view: LedgerView, ask: &Ask<'_>) -> Doc {
+pub(crate) fn page(who: &Caller, path: String, title: &'static str, view: LedgerView, ask: &Ask<'_>) -> Doc {
     let mut d = Doc::page(path, title, Tab::Module(MODULE), You::of(who));
     d.blocks.push(Block::Ledger(Box::new(view)));
     d.toast = toast(ask);

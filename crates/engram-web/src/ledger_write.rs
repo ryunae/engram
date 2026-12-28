@@ -61,7 +61,7 @@ use crate::views::ledger::{BALANCES, CLOSE, EDIT_LINES, INBOX, POST_TOP, REVIEW,
 use crate::words;
 
 /// 거절: (상태 코드, 알림 코드).
-type Fail = (u16, &'static str);
+pub(crate) type Fail = (u16, &'static str);
 
 /// 계정·개인/사업 코드의 길이 한도(DB 코드는 이보다 짧다).
 const CODE_MAX: usize = 64;
@@ -106,22 +106,25 @@ const API_CODES: &[(&str, &str)] = &[
     ("not_migrated", "ledger_not_migrated"),
     ("no_vat_account", "ledger_no_vat_account"),
     ("not_a_project", "ledger_not_a_project"),
+    ("account_taken", "ledger_account_taken"),
+    ("account_in_use", "ledger_account_in_use"),
+    ("vat_taken", "ledger_vat_taken"),
 ];
 
 /// 해낸 것.
-struct Did {
-    code: &'static str,
-    /// 알림에 넣는 건수(한 번에 확정, 임시 저장 확정, 묶음).
-    n: usize,
+pub(crate) struct Did {
+    pub(crate) code: &'static str,
+    /// 알림에 넣는 건수(한 번에 확정, 임시 저장 확정, 묶음, 시작 세트로 만든 계정).
+    pub(crate) n: usize,
     /// 한 번에 확정한 묶음(알림의 취소).
-    run: Option<String>,
+    pub(crate) run: Option<String>,
     /// API 의 답 그대로(.json 의 `result`).
-    out: Value,
+    pub(crate) out: Value,
     /// 돌아갈 곳 대신 갈 곳(고친 거래는 새 거래 화면).
-    goto: Option<String>,
+    pub(crate) goto: Option<String>,
 }
 
-fn field<'a>(form: &'a [(String, String)], k: &str) -> Option<&'a str> {
+pub(crate) fn field<'a>(form: &'a [(String, String)], k: &str) -> Option<&'a str> {
     form.iter().find(|(n, _)| n == k).map(|(_, v)| v.trim())
 }
 
@@ -133,7 +136,7 @@ fn num(v: &str) -> Value {
     Value::int(v.parse::<i128>().unwrap_or(0))
 }
 
-fn fits(v: &str, max: usize) -> bool {
+pub(crate) fn fits(v: &str, max: usize) -> bool {
     v.chars().count() <= max && !v.chars().any(char::is_control)
 }
 
@@ -170,7 +173,7 @@ fn truthy(v: &Value, k: &str) -> bool {
     matches!(v, Value::Dict(m) if matches!(m.get(k), Some(Value::Bool(true))) || matches!(m.get(k), Some(Value::Dict(_))))
 }
 
-fn fail_of(e: ApiFail) -> Fail {
+pub(crate) fn fail_of(e: ApiFail) -> Fail {
     match &e {
         ApiFail::Refused(401, _) => (401, "ledger_no_token"),
         ApiFail::Refused(403, w) if w == "not_owner" || w == "actor_mismatch" => (403, "not_owner"),
@@ -195,7 +198,7 @@ fn body(pairs: Vec<(&str, Value)>) -> Value {
     Value::Dict(pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
 }
 
-async fn call(web: &Web, b: Option<String>, path: &str, v: Value) -> Result<Value, Fail> {
+pub(crate) async fn call(web: &Web, b: Option<String>, path: &str, v: Value) -> Result<Value, Fail> {
     web.api.send(b, "POST", path, &v).await.map_err(fail_of)
 }
 
@@ -455,6 +458,9 @@ async fn act(web: &Web, who: &Caller, name: &str, vals: &[String], form: &[(Stri
     let owner = web.cfg.owner.as_deref().map(Value::str).ok_or((403, "not_owner"))?;
     let b = bearer(who, || web.cfg.owner_token());
     let did = |code: &'static str, out: Value| Did { code, n: 0, run: None, out, goto: None };
+    if crate::ledger_accounts::WRITES.contains(&name) {
+        return crate::ledger_accounts::act(web, b, owner, name, form).await;
+    }
     match name {
         "ledger_auto" => {
             let expect = field(form, "expect").filter(|v| digits(v)).ok_or((400, "bad_form"))?;
@@ -687,6 +693,7 @@ fn back(name: &str, vals: &[String], form: &[(String, String)]) -> (String, char
         | "ledger_rule_drop" => (REVIEW.to_owned(), '?'),
         "ledger_redo" | "ledger_void" | "ledger_receipt" | "ledger_receipt_drop" if digits(first) => (txn_href(first), '?'),
         "ledger_opening" => (BALANCES.to_owned(), '?'),
+        n if crate::ledger_accounts::WRITES.contains(&n) => (crate::ledger_accounts::ACCOUNTS.to_owned(), '?'),
         // 넣은 날의 달 내역으로 돌아가고, 다음 내역에 같은 통장/카드와 개인/사업을 미리 고른다
         "ledger_add" => {
             let month = field(form, "date").and_then(|d| d.get(..7)).filter(|m| is_month(m)).unwrap_or("");
@@ -757,7 +764,10 @@ fn finish(action: &'static Action, vals: &[String], form: &[(String, String)], f
                 _ => back(action.name, vals, form),
             };
             let mut to = format!("{to}{sep}did={}", d.code);
-            if matches!(d.code, "ledger_auto" | "ledger_posted" | "ledger_reclassed" | "ledger_reclass_rule" | "ledger_confirmed") {
+            if matches!(
+                d.code,
+                "ledger_auto" | "ledger_posted" | "ledger_reclassed" | "ledger_reclass_rule" | "ledger_confirmed" | "ledger_started_set"
+            ) {
                 to.push_str(&format!("&n={}", d.n));
             }
             if let Some(r) = &d.run {
@@ -845,6 +855,8 @@ mod tests {
         assert_eq!(back("ledger_post", &[], &f(&[("id", "7001"), ("back", "txn")])), ("/ledger/txn/7001".to_owned(), '?'));
         assert_eq!(back("ledger_receipt_drop", &[v("7001"), v("900")].concat(), &[]), ("/ledger/txn/7001".to_owned(), '?'));
         assert_eq!(back("ledger_opening", &[], &[]), ("/ledger/balances".to_owned(), '?'));
+        assert_eq!(back("ledger_account_keep", &[], &[]), ("/ledger/accounts".to_owned(), '?'));
+        assert_eq!(back("ledger_starter", &[], &[]), ("/ledger/accounts".to_owned(), '?'));
         assert_eq!(say_of("ledger_review", "ledger_auto_changed"), "ledger_version_changed");
         assert_eq!(say_of("ledger_auto", "ledger_auto_changed"), "ledger_auto_changed");
     }

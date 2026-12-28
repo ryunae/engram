@@ -180,14 +180,22 @@ fn inbox_groups_rows_like_the_old_screen() {
     assert!(!cats.iter().any(|c| c.ends_with(".MIGRATE.HOLD") || *c == "EXP.GONE" || *c == "LIA.VAT"), "{cats:?}");
     let ents: Vec<&str> = i["entities"].as_array().unwrap().iter().map(|e| e["value"].as_str().unwrap()).collect();
     assert_eq!(ents, ["home", "cafe"]);
-    // 옛 화면 링크 줄(새 화면에 아직 없는 회계 화면): 계정뿐이다
-    let old: Vec<&str> = v["old"].as_array().unwrap().iter().map(|o| o["href"].as_str().unwrap()).collect();
-    assert_eq!(old, ["https://old.example:8769/ledger/accounts"]);
-    // 화면 칩: 받은 내역, 검토, 잔액, 마감, 내역, 통계, 찾기(지금 화면만 건수)
+    // 옛 화면 링크 줄(새 화면에 아직 없는 회계 화면): 계정까지 옮겨 이제 없다
+    assert_eq!(v["old"], serde_json::json!([]));
+    // 화면 칩: 받은 내역, 검토, 잔액, 마감, 내역, 통계, 찾기, 계정(지금 화면만 건수)
     let nav: Vec<&str> = v["nav"].as_array().unwrap().iter().map(|c| c["href"].as_str().unwrap()).collect();
     assert_eq!(
         nav,
-        ["/ledger/inbox", "/ledger/review", "/ledger/balances", "/ledger/close", "/ledger/txns", "/ledger/report", "/ledger/find"]
+        [
+            "/ledger/inbox",
+            "/ledger/review",
+            "/ledger/balances",
+            "/ledger/close",
+            "/ledger/txns",
+            "/ledger/report",
+            "/ledger/find",
+            "/ledger/accounts"
+        ]
     );
 
     // HTML: 구역, 접은 묶음, 줄 아래 양식(같은 양식의 단추마다 주소)
@@ -202,11 +210,7 @@ fn inbox_groups_rows_like_the_old_screen() {
     assert!(html.contains("<select name=\"category\" required"));
     assert!(html.contains("<option value=\"EXP.FOOD\" selected>식비</option>"));
     assert!(!html.contains(">EXP.FOOD<"), "계정 코드를 글로 보이지 않는다");
-    assert!(html.contains("href=\"https://old.example:8769/ledger/accounts\""));
-    assert!(
-        !html.contains("href=\"https://old.example:8769/ledger/find\"")
-            && !html.contains("href=\"https://old.example:8769/ledger/review\"")
-    );
+    assert!(!html.contains("href=\"https://old.example:8769/ledger/"), "회계는 모두 새 화면에 있다");
     // .md 도 같은 내용
     let md = get(s.served, "/ledger/inbox.md").text();
     assert!(md.contains("처음 보는 가게") && md.contains("POST /ledger/inbox/12-5/accept"), "{md}");
@@ -1009,14 +1013,11 @@ fn txns_list_the_month_by_day() {
     assert_eq!(money, ["AST.BANK.MAIN", "AST.BANK.BIZ", "LIA.CARD.A"]);
     let ents: Vec<&str> = a["entities"].as_array().unwrap().iter().map(|e| e["value"].as_str().unwrap()).collect();
     assert_eq!(ents, ["home", "cafe"]);
-    // 화면 칩 일곱(지금 화면은 내역), 옛 화면 링크는 계정만
+    // 화면 칩 여덟(지금 화면은 내역), 옛 화면 링크는 없다
     let nav: Vec<&str> = v["nav"].as_array().unwrap().iter().map(|c| c["href"].as_str().unwrap()).collect();
-    assert_eq!(
-        nav,
-        ["/ledger/inbox", "/ledger/review", "/ledger/balances", "/ledger/close", "/ledger/txns", "/ledger/report", "/ledger/find"]
-    );
-    let old: Vec<&str> = v["old"].as_array().unwrap().iter().map(|o| o["href"].as_str().unwrap()).collect();
-    assert_eq!(old, ["https://old.example:8769/ledger/accounts"]);
+    assert_eq!(nav.len(), 8);
+    assert_eq!(nav[4], "/ledger/txns");
+    assert_eq!(v["old"], serde_json::json!([]));
 
     // HTML: 줄 전체가 그 거래 링크, 달 넘기기, 추가 칸은 접혀 있고 금액은 숫자 자판
     let html = get(s.served, "/ledger/txns").text();
@@ -1038,10 +1039,7 @@ fn txns_list_the_month_by_day() {
     assert!(html.contains("action=\"/ledger/txns/add\"") && html.contains("name=\"amount\"") && html.contains("inputmode=\"numeric\""));
     assert!(html.contains("name=\"vat10\""));
     assert!(!html.contains(">EXP.") && !html.contains(">LIA."), "계정 코드를 글로 보이지 않는다");
-    assert!(
-        !html.contains("href=\"https://old.example:8769/ledger/find\"")
-            && html.contains("href=\"https://old.example:8769/ledger/accounts\"")
-    );
+    assert!(!html.contains("href=\"https://old.example:8769/ledger/"));
     let md = get(s.served, "/ledger/txns.md").text();
     assert!(md.contains("매출 입금") && md.contains("POST /ledger/txns/add") && md.contains("/ledger/txns.md?month=2026-11"), "{md}");
 

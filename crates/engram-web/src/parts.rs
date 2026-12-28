@@ -18,6 +18,7 @@ use crate::views::now;
 use crate::words;
 
 /// 원고 화면(`/write`). 이 파일의 공용 부품을 쓴다.
+mod ledger_accounts;
 mod ms;
 
 /// 폴링 htmx 설정. 표시 CSS 를 스스로 넣지 않게 한다(CSP).
@@ -2905,6 +2906,7 @@ pub fn ledger(v: &crate::ledger::LedgerView, you: &You) -> Html {
                 crate::ledger::Page::Month(m) => (month_page(m, you)),
                 crate::ledger::Page::Report(r) => (report_page(r)),
                 crate::ledger::Page::Find(f) => (find_page(f)),
+                crate::ledger::Page::Accounts(a) => (ledger_accounts::page(a, you)),
             }
             // 새 화면에 아직 없는 회계 화면은 맨 아래(마감을 막는 것의 푸는 곳은 그 줄에 따로 있다)
             @if !v.old.is_empty() { footer.lhd { (old_links(words::LG_OLD, &v.old)) } }

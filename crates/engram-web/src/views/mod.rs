@@ -587,6 +587,7 @@ async fn ledger_page(State(web): State<Arc<Web>>, Extension(who): Extension<Call
         ledger::FIND => ledger::find_page(&web, &who, &ask).await,
         ledger::REVIEW => ledger::review(&web, &who, &ask).await,
         ledger::BALANCES => ledger::balances(&web, &who, &ask).await,
+        crate::ledger_accounts::ACCOUNTS => crate::ledger_accounts::accounts(&web, &who, &ask).await,
         b if b.starts_with(ledger::TXN_PREFIX) => match ledger::txn_id(b) {
             Some(id) => ledger::txn(&web, &who, id, &ask, None).await,
             None => return refuse(&web, &path, req.headers(), 404, "not_found"),
@@ -718,6 +719,9 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/ledger/balances", get(ledger_page))
         .route("/ledger/balances.md", get(ledger_page))
         .route("/ledger/balances.json", get(ledger_page))
+        .route("/ledger/accounts", get(ledger_page))
+        .route("/ledger/accounts.md", get(ledger_page))
+        .route("/ledger/accounts.json", get(ledger_page))
         .route("/ledger/txns", get(ledger_page))
         .route("/ledger/txns.md", get(ledger_page))
         .route("/ledger/txns.json", get(ledger_page))

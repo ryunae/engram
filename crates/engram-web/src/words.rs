@@ -2122,6 +2122,55 @@ pub fn lg_locked_note(month: &str) -> String {
     format!("{month}은 마감했습니다. 고칠 것은 열린 달에 조정 거래로 넣어 주세요.")
 }
 
+// 회계 넷째 묶음(2026-12-29): 계정, 개인/사업, 시작 세트
+pub const LG_ACCOUNTS: &str = "계정";
+pub const LG_ACCOUNTS_TITLE: &str = "회계 계정";
+pub const LG_KIND_ASSET: &str = "자산(통장, 현금)";
+pub const LG_KIND_LIABILITY: &str = "부채(카드, 대출)";
+pub const LG_UNUSED: &str = "미사용";
+pub const LG_VAT_IN: &str = "부가세대급금";
+pub const LG_VAT_OUT: &str = "부가세예수금";
+pub const LG_ENT_HOME: &str = "개인";
+pub const LG_ENT_BIZ: &str = "사업";
+pub const LG_ENT_SPOUSE: &str = "배우자 사업";
+pub const LG_STARTER: &str = "회계 시작하기";
+pub const LG_ACCOUNT_ADD: &str = "계정 추가";
+pub const LG_ENTITY_ADD: &str = "개인/사업 추가";
+pub const LG_ACCOUNTS_EMPTY: &str = "계정이 없습니다.";
+pub const LG_KEPT: &str = "보관한 계정";
+pub const LG_ENTITIES: &str = "개인/사업";
+pub const LG_ENTITIES_EMPTY: &str = "개인/사업이 없습니다.";
+pub const LG_F_NAME: &str = "이름";
+pub const LG_F_KIND: &str = "종류";
+pub const LG_F_INSTITUTION: &str = "기관";
+pub const LG_F_HOLDER: &str = "명의";
+pub const LG_ACT_ACCOUNT_ADD: &str = "추가";
+pub const LG_ACT_SAVE: &str = "저장";
+pub const LG_ACT_KEEP: &str = "보관";
+pub const LG_ACT_UNKEEP: &str = "보관 해제";
+pub const LG_ACT_STARTER: &str = "시작 세트 만들기";
+/// 거래 줄이 있는 계정의 고치기 칸(종류 칸이 없는 까닭).
+pub const LG_KIND_FIXED: &str = "거래가 있어 종류는 바꿀 수 없습니다.";
+/// 보관 단추 옆(되돌릴 수 있지만 고르기 칸에서 사라지는 결과).
+pub const LG_KEEP_NOTE: &str = "보관하면 고르기 칸과 잔액 화면에서 빠집니다. 거래 기록은 남습니다.";
+/// 이관 보류 계정을 펼쳤을 때(고치지 않는 까닭).
+pub const LG_HELD_ACCOUNT: &str = "가져오기 보류 계정은 고치지 않습니다. 검토에서 거래를 다른 계정으로 옮겨 주세요.";
+
+/// 계정 줄의 둘째 줄: 그 계정을 쓰는 거래 줄 수.
+pub fn lg_uses(n: &str) -> String {
+    format!("사용 {n}회")
+}
+
+/// 계정, 개인/사업 수.
+pub fn lg_items(n: usize) -> String {
+    format!("{n}개")
+}
+
+/// 시작 세트 안내: 만드는 이름들.
+pub fn lg_starter_note(names: &str) -> String {
+    format!("{names}을 한 번에 만듭니다. 만든 뒤 이름을 고치거나 보관할 수 있습니다.")
+}
+
 /// 회계 쓰기가 끝난 뒤의 알림. `n` 은 건수, `month` 는 `2026년 12월`.
 pub fn lg_did(code: &str, n: usize, month: &str) -> String {
     match code {
@@ -2152,6 +2201,12 @@ pub fn lg_did(code: &str, n: usize, month: &str) -> String {
         "ledger_balance_same" => "장부 잔액과 같습니다. 대조한 잔액만 적어 두었습니다.".to_owned(),
         "ledger_added" => "저장했습니다.".to_owned(),
         "ledger_drafted" => "임시 저장했습니다. 검토에서 확정합니다.".to_owned(),
+        "ledger_account_added" => "계정을 추가했습니다.".to_owned(),
+        "ledger_account_saved" => "저장했습니다.".to_owned(),
+        "ledger_account_kept" => "보관했습니다. 거래 기록은 남습니다.".to_owned(),
+        "ledger_account_back" => "보관을 풀었습니다. 고르기 칸에 다시 나옵니다.".to_owned(),
+        "ledger_entity_added" => "개인/사업을 추가했습니다.".to_owned(),
+        "ledger_started_set" => format!("계정 {n}개를 만들었습니다."),
         _ => String::new(),
     }
 }
@@ -2201,6 +2256,13 @@ pub fn lg_say(code: &str) -> &'static str {
         "ledger_same_account" => "통장/카드와 받는 통장/카드가 같습니다.",
         "ledger_bad_vat" => "세액은 금액보다 작은 원 단위 숫자로 넣어 주세요.",
         "ledger_bad_kind" => "통장/카드에는 통장이나 카드를 골라 주세요.",
+        "ledger_need_name" => "이름을 넣어 주세요.",
+        "ledger_bad_type" => "종류를 골라 주세요.",
+        "ledger_account_taken" => "같은 종류에 같은 이름의 계정이 있습니다.",
+        "ledger_account_in_use" => "거래가 있는 계정은 종류를 바꾸지 못합니다.",
+        "ledger_vat_taken" => "같은 부가세 역할의 계정이 이미 있습니다. 그 계정을 먼저 보관해 주세요.",
+        "ledger_entity_taken" => "같은 이름의 개인/사업이 있습니다.",
+        "ledger_started" => "이미 계정이 있어 시작 세트를 만들지 않았습니다.",
         "ledger_no_token" => LG_NO_TOKEN,
         other => reason(other),
     }

@@ -20,6 +20,7 @@ pub mod format;
 pub mod guard;
 pub mod icons;
 pub mod ledger;
+pub mod ledger_accounts;
 pub mod ledger_write;
 pub mod meals;
 pub mod memory;

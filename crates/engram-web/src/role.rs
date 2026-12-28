@@ -223,6 +223,14 @@ pub const SEC_LEDGER_CATS: &str = "ledger-categories";
 pub const SEC_LEDGER_PROJECTS: &str = "ledger-projects";
 pub const SEC_LEDGER_VAT: &str = "ledger-vat";
 pub const SEC_LEDGER_FOUND: &str = "ledger-found";
+/// 회계 넷째 묶음(계정): 계정 한 줄, 개인/사업 한 줄, 구역(시작 세트, 계정 추가, 종류마다 계정, 보관한 계정, 개인/사업).
+pub const LEDGER_ACCOUNT: &str = "ledger-account";
+pub const LEDGER_ENTITY: &str = "ledger-entity";
+pub const SEC_LEDGER_STARTER: &str = "ledger-starter";
+pub const SEC_LEDGER_ACC_ADD: &str = "ledger-account-add";
+pub const SEC_LEDGER_ACCOUNTS: &str = "ledger-accounts";
+pub const SEC_LEDGER_KEPT: &str = "ledger-kept";
+pub const SEC_LEDGER_ENTS: &str = "ledger-ents";
 /// 앞뒤로 넘기는 줄(공용 부품, 달이나 해), 막대 그림(공용 부품, 두 값 묶음 막대), 비중 막대(공용 부품).
 pub const STEP: &str = "step";
 pub const BARS: &str = "bars";

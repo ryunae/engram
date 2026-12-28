@@ -2339,6 +2339,7 @@ fn ledger_pages_fit_every_width() {
                     ("/ledger/txns", "ledger-txns"),
                     ("/ledger/report", "ledger-report"),
                     ("/ledger/find?q=%EC%9B%90%EB%91%90&min=50000", "ledger-find"),
+                    ("/ledger/accounts", "ledger-accounts"),
                 ]
             } else {
                 &[
@@ -2350,6 +2351,7 @@ fn ledger_pages_fit_every_width() {
                     ("/ledger/txns", "ledger-txns"),
                     ("/ledger/report", "ledger-report"),
                     ("/ledger/find?q=%EC%9B%90%EB%91%90&min=50000", "ledger-find"),
+                    ("/ledger/accounts", "ledger-accounts"),
                 ]
             };
             for (path, name) in pages {
@@ -2360,7 +2362,11 @@ fn ledger_pages_fit_every_width() {
                 a.eq(p.count("[data-role=tab][data-module=ledger][aria-current=page]"), 1, format!("{what} 회계 칸이 열림"));
                 let here = if matches!(*name, "ledger-txn" | "ledger-txn-receipt") { 0 } else { 1 };
                 a.eq(p.count("[data-role=ledger-nav] a[aria-current=page]"), here, format!("{what} 화면 칩"));
-                a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/ledger']"), 1, format!("{what} 옛 화면 링크(계정)"));
+                a.eq(
+                    p.count("[data-role=old-links] a[href^='https://old.example:8769/ledger']"),
+                    0,
+                    format!("{what} 옛 화면 링크 없음(계정까지 옮김)"),
+                );
                 if *name == "ledger-inbox" {
                     a.eq(p.count("[data-role=bunch][data-code=same][open]"), 1, format!("{what} 확인 필요는 펼쳐 둔다"));
                     a.eq(p.count("[data-section=ledger-sorted] [data-role=bunch][open]"), 0, format!("{what} 자동 분류는 접어 둔다"));
@@ -2468,6 +2474,25 @@ fn ledger_pages_fit_every_width() {
                     a.eq(p.count("[data-role=bunch][data-code=more][open]"), 1, format!("{what} 거름이 있으면 더보기 펼침"));
                     same_height(&mut p, &mut a, "[data-role=ledger-find]", &what);
                     a.eq(p.count("[data-section=ledger-found] [data-role=ledger-row]"), 2, format!("{what} 찾은 줄"));
+                }
+                if *name == "ledger-accounts" {
+                    // 계정 줄을 펼치면 고치기 칸(이름, 종류, 기관, 명의)이 줄 아래에 같은 높이로 들고 단추는 44 넘는다
+                    const ACC: &str = "[data-role=ledger-account][data-code='EXP.FOOD'] [data-role=fold-row]";
+                    p.eval(&format!("document.querySelector(\"{ACC}\").open = true"));
+                    p.eval("document.querySelector('[data-role=bunch][data-code=account-add]').open = true");
+                    p.eval("document.querySelector('[data-role=bunch][data-code=entity-add]').open = true");
+                    p.idle(100);
+                    let row = p.rect(&format!("{ACC} > summary"));
+                    let name = p.rect(&format!("{ACC} input[name=name]"));
+                    a.ok(name.y > row.y + row.h - 1.0, format!("{what} 고치기 칸은 줄 아래 {row:?} {name:?}"));
+                    same_height(&mut p, &mut a, "[data-role=ledger-account][data-code='EXP.FOOD']", &what);
+                    same_height(&mut p, &mut a, "[data-section=ledger-account-add]", &what);
+                    same_height(&mut p, &mut a, "[data-role=bunch][data-code=entity-add]", &what);
+                    for act in ["ledger_account_save", "ledger_account_keep"] {
+                        let r = p.rect(&format!("[data-role=ledger-account][data-code='EXP.FOOD'] [data-action={act}]"));
+                        a.ok(r.h >= 44.0, format!("{what} {act} 단추 {r:?}"));
+                    }
+                    a.eq(p.count("[data-section=ledger-kept] [data-role=bunch][open]"), 0, format!("{what} 보관한 계정은 접어 둔다"));
                 }
                 if *name == "ledger-balances" {
                     a.eq(
