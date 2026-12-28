@@ -1360,6 +1360,212 @@ pub fn lib_post_line(state: &str, extra: &[String]) -> String {
     line
 }
 
+// --- 회계(모듈 ledger, 받은 내역과 마감) ---
+
+pub const LEDGER: &str = "회계";
+pub const LG_INBOX: &str = "받은 내역";
+pub const LG_CLOSE: &str = "마감";
+pub const LG_INBOX_TITLE: &str = "회계 받은 내역";
+pub const LG_CLOSE_TITLE: &str = "회계 마감";
+pub const LG_DEVICE: &str = "회계는 사람 기기에서만 엽니다. 이 기기를 승인받으면 열 수 있습니다.";
+pub const LG_BOT: &str = "회계는 주인만 봅니다. 봇 토큰으로는 열지 않습니다.";
+pub const LG_NO_TOKEN: &str =
+    "회계를 읽고 쓰려면 주인 토큰이 필요합니다. 설정의 token_dir 에 주인 이름표의 토큰 파일이 있는지 확인해 주세요.";
+pub const LG_OLD: &str = "옛 화면에서";
+pub const LG_OLD_REVIEW: &str = "검토";
+pub const LG_OLD_BALANCES: &str = "잔액";
+pub const LG_OLD_ENTRY: &str = "거래 입력";
+pub const LG_OLD_FIND: &str = "찾기";
+pub const LG_OLD_REPORT: &str = "통계";
+pub const LG_OLD_ACCOUNTS: &str = "계정";
+pub const LG_TYPE_ASSET: &str = "자산";
+pub const LG_TYPE_LIABILITY: &str = "부채";
+pub const LG_TYPE_EQUITY: &str = "자본";
+pub const LG_TYPE_INCOME: &str = "수입";
+pub const LG_TYPE_EXPENSE: &str = "지출";
+pub const LG_NO_COUNTERPARTY: &str = "거래처 없음";
+pub const LG_NONE: &str = "없음";
+pub const LG_MATCH: &str = "일치";
+
+// 받은 내역
+pub const LG_SUM_AUTO: &str = "자동 분류";
+pub const LG_SUM_AUTO_TOTAL: &str = "자동 분류 합계";
+pub const LG_SUM_CHECK: &str = "확인 필요";
+pub const LG_SUM_LINKS: &str = "결제수단 연결";
+pub const LG_AUTO_NOTE: &str =
+    "분류가 정해진 내역을 한 번에 확정합니다. 확정한 뒤에도 마감 전까지는 아래 최근 확정에서 묶음째 취소할 수 있습니다.";
+pub const LG_AUTO_NONE: &str = "분류가 정해진 내역이 없습니다. 아래 확인 필요부터 봐 주세요.";
+pub const LG_LINKS: &str = "결제수단 연결";
+pub const LG_LINKS_NOTE: &str = "처음 보는 카드나 통장입니다. 어느 계정인지 한 번 고르면 다음부터 알아서 맞춥니다.";
+pub const LG_MAPS: &str = "분류 짝짓기";
+pub const LG_MAPS_NOTE: &str = "명세서에 적힌 분류 이름을 장부 분류에 한 번 이어 두면, 그 이름이 붙은 내역은 다음부터 알아서 분류됩니다.";
+pub const LG_CHECK: &str = "확인 필요";
+pub const LG_CHECK_NOTE: &str = "줄을 누르면 그 아래에서 분류를 고르고 확정합니다.";
+pub const LG_SORTED: &str = "자동 분류";
+pub const LG_SORTED_NOTE: &str =
+    "거래처 규칙이나 명세서 분류로 정해진 내역입니다. 묶음을 누르면 줄이 보이고, 줄을 누르면 하나만 따로 고칩니다.";
+pub const LG_RUNS: &str = "최근 확정";
+pub const LG_RUNS_NOTE: &str = "한 번에 확정한 묶음입니다. 취소하면 그 거래는 취소되고 내역은 다시 여기로 돌아옵니다.";
+pub const LG_RUN_LOCKED: &str = "마감한 달이 있어 취소할 수 없습니다";
+pub const LG_INBOX_EMPTY: &str = "새로 받은 내역이 없습니다. 명세서를 정리해 보내면 여기에 나옵니다.";
+pub const LG_PICKS: &str = "고를 수 있는 값";
+pub const LG_WAIT_SAME: &str = "장부에 같은 금액";
+pub const LG_WAIT_SAME_HINT: &str = "이미 적어 둔 거래일 수 있습니다. 같은 거래면 같은 거래를 눌러 주세요.";
+pub const LG_WAIT_CATEGORY: &str = "분류 못 정함";
+pub const LG_WAIT_CATEGORY_HINT: &str = "분류를 고르고 확정해 주세요. 다음에도 같은 분류를 켜 두면 이 거래처는 다음부터 알아서 들어갑니다.";
+pub const LG_WAIT_GATEWAY: &str = "결제 통로 이름뿐";
+pub const LG_WAIT_GATEWAY_HINT: &str = "토스페이처럼 결제 통로 이름만 있어서 가게를 알 수 없습니다. 분류를 확인해 주세요.";
+pub const LG_WAIT_LARGE: &str = "큰 금액";
+pub const LG_WAIT_LARGE_HINT: &str = "자동 확정 상한보다 큰 금액입니다. 분류를 확인하고 확정해 주세요.";
+pub const LG_WAIT_LOCKED: &str = "마감한 달";
+pub const LG_WAIT_LOCKED_HINT: &str = "마감한 달의 내역입니다. 넣으려면 마감 화면에서 그 달 마감을 먼저 취소해 주세요.";
+pub const LG_WAIT_OTHER: &str = "그 밖";
+pub const LG_SAME_HINT: &str = "장부에 같은 금액 거래가 있습니다. 같은 거래면 받은 줄은 넣지 않고 그 거래에 잇습니다.";
+pub const LG_SAME_OPEN: &str = "그 거래 보기";
+pub const LG_F_CATEGORY: &str = "분류";
+pub const LG_F_ENTITY: &str = "개인/사업";
+pub const LG_F_MONEY: &str = "통장/카드";
+pub const LG_PICK: &str = "선택";
+pub const LG_PICK_NONE: &str = "선택 안 함";
+pub const LG_SAVE: &str = "이 거래처는 다음에도 같은 분류";
+pub const LG_PATTERN: &str = "거래처 키워드";
+pub const LG_ACCEPT_ALONE: &str = "따로 확정";
+pub const LG_ACT_ACCEPT: &str = "확정";
+pub const LG_ACT_SAME: &str = "같은 거래";
+pub const LG_ACT_SKIP: &str = "제외";
+pub const LG_ACT_AUTO: &str = "한 번에 확정";
+pub const LG_ACT_UNDO: &str = "확정 취소";
+pub const LG_ACT_LINK: &str = "연결";
+pub const LG_ACT_LOCK: &str = "마감";
+pub const LG_ACT_UNLOCK: &str = "마감 취소";
+
+// 마감
+pub const LG_SUM_BLOCKING: &str = "마감 전에 정리";
+pub const LG_SUM_AUTO_POSTED: &str = "한 번에 확정";
+pub const LG_SUM_INBOX_LEFT: &str = "받은 내역 남음";
+pub const LG_BLOCKS: &str = "마감을 막는 것";
+pub const LG_BLOCKS_NOTE: &str = "넷 다 없음이어야 마감합니다.";
+pub const LG_CK_DRAFTS: &str = "임시 저장";
+pub const LG_CK_REVIEW: &str = "검토 필요";
+pub const LG_CK_RECEIPTS: &str = "영수증 없는 사업 비용";
+pub const LG_CK_BALANCE: &str = "잔액 대조";
+pub const LG_FIX_OLD: &str = "새 화면에서는 아직 정리하지 못합니다. 옛 화면에서 정리하면 여기서 마감할 수 있습니다.";
+pub const LG_FIX_RECEIPTS: &str = "사업 비용 거래에 영수증을 붙여야 마감합니다. 영수증은 아직 옛 화면의 거래 화면에서만 붙입니다.";
+pub const LG_FIX_REVIEW: &str = "옛 화면 검토에서 정리";
+pub const LG_FIX_BALANCES: &str = "옛 화면 잔액에서 확인";
+pub const LG_FIX_FIND: &str = "옛 화면 찾기에서 보기";
+pub const LG_FIX_INBOX: &str = "받은 내역에서 정리";
+pub const LG_NOTES: &str = "알아 둘 것";
+pub const LG_NOTE_AUTO: &str = "받은 내역 한 번에 확정";
+pub const LG_NOTE_AUTO_HINT: &str = "마감하면 이 달이 든 확정 묶음은 받은 내역에서 취소할 수 없습니다.";
+pub const LG_NOTE_INBOX: &str = "받은 내역";
+pub const LG_NOTE_INBOX_HINT: &str = "마감을 막지는 않습니다. 마감한 달의 받은 내역은 넣을 수 없습니다.";
+pub const LG_WHY_BLOCKED: &str = "위의 막는 것을 정리하면 마감할 수 있습니다.";
+pub const LG_WHY_EMPTY: &str = "이 달에는 확정한 거래가 없습니다. 거래가 있어야 마감합니다.";
+pub const LG_REASON: &str = "마감 취소 사유";
+pub const LG_REASON_HINT: &str = "취소한 까닭은 장부 기록에 남습니다.";
+pub const LG_INTEGRITY_OK: &str = "회계 검사: 이상 없음";
+pub const LG_INTEGRITY_BAD: &str = "회계 검사에서 문제가 나왔습니다. 옛 화면의 시스템 화면을 확인해 주세요.";
+pub const LG_MONTHS: &str = "달";
+pub const LG_MONTHS_NOTE: &str = "달을 누르면 그 달의 마감을 봅니다.";
+pub const LG_MONTHS_OLDER: &str = "지난 달 더보기";
+pub const LG_MONTH_LOCKED: &str = "마감";
+pub const LG_MONTH_OPEN: &str = "열림";
+pub const LG_MONTH_CHANGED: &str = "마감 뒤 변경됨";
+
+pub fn lg_months(n: usize) -> String {
+    format!("{n}달")
+}
+
+pub fn lg_count(n: usize) -> String {
+    format!("{n}건")
+}
+
+pub fn lg_left(n: usize) -> String {
+    format!("{n}건 남음")
+}
+
+pub fn lg_to_fix(n: usize) -> String {
+    format!("{n}건 정리 필요")
+}
+
+pub fn lg_mismatch(n: usize) -> String {
+    format!("{n}건 불일치")
+}
+
+pub fn lg_run(n: usize) -> String {
+    format!("{n}건 확정")
+}
+
+/// 한 번에 확정 단추의 글.
+pub fn lg_auto_button(n: usize) -> String {
+    format!("{n}건 확정")
+}
+
+pub fn lg_lock_button(month: &str) -> String {
+    format!("{month} 마감")
+}
+
+pub fn lg_side(side: &str) -> &'static str {
+    if side == "in" { LG_TYPE_INCOME } else { LG_TYPE_EXPENSE }
+}
+
+pub fn lg_large_hint(top: &str) -> String {
+    format!("{top}원보다 큰 금액입니다. 분류를 확인하고 확정해 주세요.")
+}
+
+pub fn lg_balance_line(name: &str, day: &str, real: &str, book: &str) -> String {
+    format!("{name} | {day} | 실제 {real} | 장부 {book}")
+}
+
+pub fn lg_locked_note(month: &str) -> String {
+    format!("{month}은 마감했습니다. 고칠 것은 열린 달에 조정 거래로 넣어 주세요.")
+}
+
+/// 회계 쓰기가 끝난 뒤의 알림. `n` 은 건수, `month` 는 `2026년 12월`.
+pub fn lg_did(code: &str, n: usize, month: &str) -> String {
+    match code {
+        "ledger_accepted" => "확정했습니다.".to_owned(),
+        "ledger_rule" => "확정했습니다. 이 거래처는 다음에도 같은 분류로 들어갑니다.".to_owned(),
+        "ledger_auto" => format!("{n}건 확정했습니다."),
+        "ledger_same" => "같은 거래에 이었습니다. 받은 줄은 장부에 넣지 않았습니다.".to_owned(),
+        "ledger_skipped" => "제외했습니다.".to_owned(),
+        "ledger_undone" => "확정 묶음을 취소했습니다. 내역은 다시 받은 내역으로 돌아왔습니다.".to_owned(),
+        "ledger_instrument" => "결제수단을 이었습니다. 같은 이름은 다음부터 알아서 맞춥니다.".to_owned(),
+        "ledger_map" => "분류를 이었습니다. 같은 이름은 다음부터 알아서 분류합니다.".to_owned(),
+        "ledger_locked" => format!("{month}을 마감했습니다."),
+        "ledger_unlocked" => format!("{month} 마감을 취소했습니다."),
+        _ => String::new(),
+    }
+}
+
+/// 회계 쓰기를 받지 않은 까닭. 회계 밖의 코드는 공용 글(`reason`)이다.
+pub fn lg_say(code: &str) -> &'static str {
+    match code {
+        "ledger_need_category" => "분류를 골라 주세요.",
+        "ledger_need_account" => "통장이나 카드를 골라 주세요.",
+        "ledger_need_pattern" => "다음에도 같은 분류로 넣으려면 거래처 키워드를 넣어 주세요.",
+        "ledger_need_reason" => "마감 취소 사유를 넣어 주세요.",
+        "ledger_auto_changed" => "그사이 자동 분류 건수가 바뀌었습니다. 다시 보고 확정해 주세요.",
+        "ledger_not_waiting" => "이미 정한 내역입니다. 다시 읽은 목록을 봐 주세요.",
+        "ledger_unknown_instrument" => "결제수단이 아직 통장이나 카드에 이어지지 않았습니다. 위 결제수단 연결부터 해 주세요.",
+        "ledger_period_locked" => "마감한 달이라 넣지 못했습니다. 그 달 마감을 먼저 취소해 주세요.",
+        "ledger_lock_blocked" => "아직 마감을 막는 것이 남았습니다.",
+        "ledger_already_locked" => "이미 마감한 달입니다.",
+        "ledger_not_locked" => "마감하지 않은 달입니다.",
+        "ledger_run_changed" => "묶음 안의 거래가 그사이 바뀌어 취소하지 못했습니다. 옛 화면 내역에서 확인해 주세요.",
+        "ledger_already_matched" => "그 거래는 이미 다른 받은 줄에 이어져 있습니다.",
+        "ledger_not_posted" => "확정한 거래가 아니라 잇지 못했습니다.",
+        "ledger_unknown_account" => "없거나 보관한 계정입니다.",
+        "ledger_unknown_entity" => "없거나 보관한 개인/사업입니다.",
+        "ledger_gateway_rule" => "결제 통로 이름은 거래처 규칙으로 남기지 못합니다. 다음에도 같은 분류를 끄고 확정해 주세요.",
+        "ledger_invalid" => "장부가 받지 않는 값입니다. 고른 것을 다시 확인해 주세요.",
+        "ledger_not_found" => "그 내역을 찾지 못했습니다. 이미 정했을 수 있습니다.",
+        "ledger_no_token" => LG_NO_TOKEN,
+        other => reason(other),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

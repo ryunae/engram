@@ -3,6 +3,7 @@
 pub mod bots;
 pub mod find;
 pub mod item;
+pub mod ledger;
 pub mod libretto;
 pub mod media;
 pub mod modules;
@@ -379,6 +380,22 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
+/// 회계(모듈 ledger): 받은 내역(`/ledger/inbox`)과 월 마감(`/ledger/close?month=`). `/ledger` 는 받은 내역이다(화면은 그리로 보낸다).
+/// 확정, 제외, 연결, 마감(POST)은 동작 표가 단다.
+async fn ledger_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let (fmt, base, _) = Format::pick(&path, req.headers());
+    if base == ledger::ROOT && fmt == Format::Html {
+        let q = req.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
+        return Redirect::to(&format!("{}{q}", ledger::INBOX)).into_response();
+    }
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = ledger::Ask { did: one("did"), say: one("say"), n: one("n"), run: one("run"), month: one("month") };
+    let d = if base == ledger::CLOSE { ledger::close(&web, &who, &ask).await } else { ledger::inbox(&web, &who, &ask).await };
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
 /// 입력 칸의 한 줄 풀이(htmx 가 칸 아래에 넣는 조각). .json 으로 물으면 풀이를 JSON 으로 준다.
 async fn say_part(req: Request) -> Response {
     let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
@@ -440,6 +457,15 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/about/{star}", get(stars_page))
         .route("/about/{star}/{sub}", get(stars_page))
         // 옛 화면에서 여는 것
+        .route("/ledger", get(ledger_page))
+        .route("/ledger.md", get(ledger_page))
+        .route("/ledger.json", get(ledger_page))
+        .route("/ledger/inbox", get(ledger_page))
+        .route("/ledger/inbox.md", get(ledger_page))
+        .route("/ledger/inbox.json", get(ledger_page))
+        .route("/ledger/close", get(ledger_page))
+        .route("/ledger/close.md", get(ledger_page))
+        .route("/ledger/close.json", get(ledger_page))
         .route("/old", get(old_page))
         .route("/old.md", get(old_page))
         .route("/old.json", get(old_page))
