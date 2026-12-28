@@ -1042,3 +1042,38 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
     border-left: 1px solid var(--line); padding: 0 var(--sp-3) var(--sp-4);
   }
 }
+
+/* 찾기 칸(공용 부품 find_bar, 12/28): 찾는 말 칸과 찾기 단추(잇기 양식과 같은 .fld .bar), 그 아래 거르기 칩. 찾기 화면과 식단 표가 쓴다 */
+.findb { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-1); min-width: 0; }
+.findb form { min-width: 0; }
+/* 줄 전체가 링크인 표(공용 부품 link_table, 12/28, 식단 표가 처음 씀). 폰은 칸 이름을 앞에 단 쌓은 줄이고 빈 칸은 감춘다.
+   768 부터 머리 줄과 칸이 줄을 맞춘다. 줄 끝에 화살표만, 올리면 줄 전체가 밝아진다(.lrow 와 같다) */
+.ltab { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.ltab .thd { display: none; }
+.ltab .tr {
+  position: relative; display: grid; gap: 2px; min-height: var(--touch); min-width: 0; align-content: center;
+  padding: var(--sp-2) calc(var(--sp-2) + 22px) var(--sp-2) var(--sp-2); margin: 0 calc(-1 * var(--sp-2));
+  border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none;
+}
+.ltab .tr:hover, .ltab .tr:focus-visible { background: var(--sur); }
+.ltab .tr:focus-visible { outline: 2.5px solid var(--ink); outline-offset: -2px; }
+.ltab .tr > .ic { position: absolute; right: var(--sp-2); top: 50%; transform: translateY(-50%); color: var(--sub); }
+.ltab .tl0 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.ltab .tl0 b { font-weight: var(--w-mid); }
+.ltab .tl0 small, .ltab .tk { font-size: var(--fs-sub); color: var(--sub); }
+.ltab .tc { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.ltab .tk { flex: none; min-width: 2.5em; }
+.ltab .tc.nil { display: none; }
+/* 식단 표(별자리 안 /about/_meals): 적기 칸, 찾기 칸, 표 */
+.meals { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-1) var(--sp-4) var(--sp-4); min-width: 0; }
+.meals .addl { margin: 0; }
+.meals .findb { padding: 0; }
+/* 적기와 찾기 두 칸이 위아래로 붙어 있어 단추 폭을 맞춘다(칸 끝이 한 줄) */
+.meals .bar > .b { min-width: 80px; justify-content: center; }
+.meals .empty, .meals .more { margin: 0; }
+@media (min-width: 768px) {
+  .ltab .thd, .ltab .tr { display: grid; grid-template-columns: 9rem; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-3); align-items: center; }
+  .ltab .thd { padding: var(--sp-1) 22px var(--sp-1) 0; font-size: var(--fs-sub); color: var(--sub); border-bottom: 1px solid var(--line); }
+  .ltab .tc, .ltab .tc.nil { display: block; }
+  .ltab .tk { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

@@ -21,6 +21,7 @@ pub mod guard;
 pub mod icons;
 pub mod ledger;
 pub mod ledger_write;
+pub mod meals;
 pub mod memory;
 pub mod memory_write;
 pub mod opens;

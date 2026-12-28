@@ -935,6 +935,97 @@ pub fn paged_part(n: i64) -> String {
 }
 /// 식단 노트(틀 칸이 있는 노트).
 pub const MEAL_NOTE_ID: i64 = 311;
+/// 찾기에서 뜻으로만 찾히는 노트와 작업일지.
+pub const NEAR_NOTE_ID: i64 = 786;
+pub const NEAR_LOG_ID: i64 = 787;
+/// 찾기 화면의 줄 수 시험: 이 낱말(메모)로 찾으면 노트 1005개가 나온다(1000개 끝을 넘는다).
+pub const MANY_FOUND: usize = 1005;
+/// 식단 표의 지어낸 지난 날 수(12월 27일부터 거꾸로). 오늘은 적기 전에는 없다.
+pub const MEAL_DAYS: usize = 60;
+
+/// `GET /items?kind=all&q=`(글자로 찾기). 여행은 할 일, 노트, 일정, 끝낸 일과 그만둔 일 하나씩, 메모는 노트 1005개다.
+/// `only`, `offset`, `limit`(200까지)을 따른다. 잘못 쓴 거르기(kind:log)는 400, 없는 별(area:없는별)은 409 다.
+fn search_reply(path: &str) -> Reply {
+    let q = engram_core::url::parse_qs(path.split_once('?').map_or("", |(_, q)| q));
+    let one = |k: &str| q.get(k).and_then(|v| v.first()).cloned().unwrap_or_default();
+    if one("kind") != "all" {
+        return Reply::json(404, &json!({"error": "no_route"}));
+    }
+    let term = one("q");
+    let limit: usize = one("limit").parse().unwrap_or(50);
+    if limit == 0 || limit > 200 {
+        return Reply::json(400, &json!({"error": "bad_request"}));
+    }
+    if term.contains("kind:log") {
+        return Reply::json(400, &json!({"error": "bad_request", "message": "kind: 는 task, note, event"}));
+    }
+    if term.contains("area:없는별") {
+        return Reply::json(409, &json!({"error": "unknown_area", "area": "없는별", "candidates": []}));
+    }
+    let rows: Vec<Value> = if term.contains("여행") {
+        vec![
+            json!({"id": 702, "kind": "task", "title": "여행 숙소 알아보기", "excerpt": "여행 숙소 알아보기", "tags": [], "status": "todo", "day": "2026-12-30", "starts_at": null}),
+            json!({"id": 701, "kind": "note", "title": "여행 준비물", "excerpt": "여권, 충전기, 예시 우산", "tags": ["준비"], "status": "active", "day": null, "starts_at": null}),
+            json!({"id": 705, "kind": "event", "title": "여행 출발", "excerpt": "", "tags": [], "status": "active", "day": "2027-01-02", "starts_at": "09:30:00"}),
+            json!({"id": 703, "kind": "task", "title": "여행 가방 싸기", "excerpt": "", "tags": [], "status": "done", "day": "2026-12-20", "starts_at": null}),
+            json!({"id": 704, "kind": "task", "title": "여행 비행기 표", "excerpt": "", "tags": [], "status": "cancelled", "day": null, "starts_at": null}),
+        ]
+    } else if term.contains("메모") {
+        (1..=MANY_FOUND)
+            .map(|i| json!({"id": 3000 + i, "kind": "note", "title": format!("메모 {i}"), "excerpt": "", "tags": [], "status": "active", "day": null, "starts_at": null}))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let only = q.get("only").cloned().unwrap_or_default();
+    let offset: usize = one("offset").parse().unwrap_or(0);
+    let rows: Vec<Value> =
+        rows.into_iter().filter(|r| only.is_empty() || only.iter().any(|k| r["kind"] == k.as_str())).skip(offset).take(limit).collect();
+    Reply::json(200, &Value::Array(rows))
+}
+
+/// `GET /type/items?type=식단&limit=`(틀 표). 지어낸 지난 60일과 화면이 적은 날(`Store.meals`)을 새 날부터 준다.
+fn meals_reply(st: &Store, path: &str) -> Reply {
+    let q = engram_core::url::parse_qs(path.split_once('?').map_or("", |(_, q)| q));
+    let one = |k: &str| q.get(k).and_then(|v| v.first()).cloned().unwrap_or_default();
+    if one("type") != "식단" {
+        return Reply::json(404, &json!({"error": "not_found"}));
+    }
+    let limit: usize = one("limit").parse().unwrap_or(200);
+    if limit == 0 || limit > 1000 {
+        return Reply::json(400, &json!({"error": "bad_request"}));
+    }
+    let (morning, lunch, dinner) =
+        (["토스트", "누룽지", "", "요거트"], ["김밥", "국수", "비빔밥", "샐러드", "된장찌개"], ["카레", "", "생선구이", "떡국"]);
+    let mut items: Vec<Value> = Vec::new();
+    let mut day: jiff::civil::Date = "2026-12-27".parse().unwrap();
+    for i in 0..MEAL_DAYS {
+        let mut props = serde_json::Map::new();
+        for (k, list) in [("아침", &morning[..]), ("점심", &lunch[..]), ("저녁", &dinner[..])] {
+            let v = list[i % list.len()];
+            if !v.is_empty() {
+                props.insert(k.to_owned(), json!(v));
+            }
+        }
+        items.push(json!({"id": 5000 + i, "kind": "note", "title": format!("식단 {day}"), "status": "active", "version": 1,
+                          "day": day.to_string(), "occurred_at": format!("{day}T00:00:00+09:00"), "props": props, "cover": null}));
+        day = day.yesterday().unwrap();
+    }
+    for note in st.meals.values() {
+        let mut it = note.clone();
+        it["occurred_at"] = json!(format!("{}T00:00:00+09:00", note["day"].as_str().unwrap_or("")));
+        items.push(it);
+    }
+    items.sort_by(|a, b| b["day"].as_str().cmp(&a["day"].as_str()));
+    let total = items.len();
+    items.truncate(limit);
+    Reply::json(
+        200,
+        &json!({"type": {"name": "식단", "kind": "note", "version": 1, "view": {},
+                         "props": [{"name": "아침", "format": "text"}, {"name": "점심", "format": "text"}, {"name": "저녁", "format": "text"}]},
+                "total": total, "items": items}),
+    )
+}
 /// 반복 일정(끝 시각, 뺀 날, 함께하는 사람이 있다).
 pub const EVENT_ID: i64 = 401;
 /// 일정 화면(`/period`)에도 나오는 반복 일정(아침 운동, 12월 2일 수요일부터 매주). 이 날만 제외·수정, 할 일 달기의 대상이다.
@@ -1023,6 +1114,17 @@ impl Store {
             json!({"id": WEEKLY_ID, "kind": "event", "title": "아침 운동", "status": "active", "version": 3, "body": "운동화 챙기기",
                    "body_parts": 1, "day": "2026-12-02", "starts_at": "07:00:00", "ends_at": "08:00:00", "tags": ["운동"],
                    "repeat": {"every": "week"}}),
+        );
+        // 뜻으로만 찾히는 노트와 작업일지(찾기 화면의 뜻이 비슷한 것)
+        st.others.insert(
+            NEAR_NOTE_ID,
+            json!({"id": NEAR_NOTE_ID, "kind": "note", "title": "휴가 계획", "status": "active", "version": 1, "body": "바다 보러 가기",
+                   "body_parts": 1, "props": {}, "created_by": BOT_ACTOR}),
+        );
+        st.others.insert(
+            NEAR_LOG_ID,
+            json!({"id": NEAR_LOG_ID, "kind": "log", "title": "여행 작업일지", "status": "active", "version": 1, "body": "정리함",
+                   "body_parts": 1, "props": {}, "created_by": BOT_ACTOR}),
         );
         let mut add = |id: i64, title: &str, status: &str, version: i64, repeat: bool| {
             st.tasks.insert(id, (title.to_owned(), status.to_owned(), version, repeat));
@@ -1983,16 +2085,21 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
             Reply::json(201, &json!({"item": note.clone(), "created": note["version"] == 1}))
         }
         ("GET", "/find") => {
+            // 뜻으로 찾기: 701·702 는 글자로도 찾히고, NEAR_NOTE_ID(노트)만 뜻으로만 찾힌다. NEAR_LOG_ID 는 작업일지라 화면이 뺀다
             let rows = if path.contains("q=%EC%97%AC%ED%96%89") {
                 json!([
                     {"item_id": 701, "document_id": 71, "title": "여행 준비물", "score": 1.0, "excerpt": "여권, 충전기, 예시 우산", "said_by": "user", "actor": "user", "status": "active", "area_path": "생활 \u{203a} 여행"},
-                    {"item_id": 702, "document_id": 72, "title": "여행 숙소 알아보기", "score": 0.8, "excerpt": "여행 숙소 알아보기", "said_by": "bot", "actor": BOT_ACTOR, "status": "todo"}
+                    {"item_id": 702, "document_id": 72, "title": "여행 숙소 알아보기", "score": 0.8, "excerpt": "여행 숙소 알아보기", "said_by": "bot", "actor": BOT_ACTOR, "status": "todo"},
+                    {"item_id": NEAR_NOTE_ID, "document_id": 76, "title": "휴가 계획", "score": 0.6, "excerpt": "바다 보러 가기", "said_by": "bot", "actor": BOT_ACTOR, "status": "active", "area_path": "생활 \u{203a} 여행"},
+                    {"item_id": NEAR_LOG_ID, "document_id": 77, "title": "여행 작업일지", "score": 0.5, "excerpt": "정리함", "said_by": "bot", "actor": BOT_ACTOR, "status": "active"}
                 ])
             } else {
                 json!([])
             };
             Reply::json(200, &json!({"rows": rows, "partial": false}))
         }
+        ("GET", "/items") => search_reply(path),
+        ("GET", "/type/items") => meals_reply(st, path),
         ("PUT", "/item") if !st.tasks.contains_key(&body["id"].as_i64().unwrap_or(0)) => {
             // 할 일이 아닌 것: 판을 보고 칸을 덮는다. 식단 틀은 아는 칸만 받는다
             let id = body["id"].as_i64().unwrap_or(0);
@@ -2122,6 +2229,8 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
                     | "/changes"
                     | "/daily"
                     | "/find"
+                    | "/items"
+                    | "/type/items"
                     | "/proposals"
                     | "/proposal"
                     | "/sets"

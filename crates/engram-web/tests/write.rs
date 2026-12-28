@@ -255,7 +255,7 @@ fn event_memory_and_meal_lines() {
 
 #[test]
 fn find_line_goes_to_the_find_page() {
-    let (api, _, _) = fake_api_calls(200);
+    let (api, _, calls) = fake_api_calls(200);
     let s = site(&api.url(), "");
     let form = served_form();
     let r = post(s.served, "/items", &format!("text={}&key=find0001", enc("?여행")), &form);
@@ -263,22 +263,138 @@ fn find_line_goes_to_the_find_page() {
     let r = request(s.served, "GET", "/find.json?q=%EC%97%AC%ED%96%89", None, &served_headers());
     assert_eq!(r.status, 200, "{}", r.text());
     let v = r.json();
-    let rows: Vec<&Value> = v["blocks"][0]["groups"][0]["rows"].as_array().unwrap().iter().collect();
-    assert_eq!(rows.len(), 2);
+    // 맨 위 찾기 칸: 지금 찾는 말과 종류 칩(전체가 지금)
+    let bar = &v["blocks"][0];
+    assert_eq!((bar["role"].as_str(), bar["q"].as_str(), bar["action"].as_str()), (Some("find-bar"), Some("여행"), Some("/find")));
+    let chips: Vec<(&str, bool)> =
+        bar["chips"].as_array().unwrap().iter().map(|c| (c["code"].as_str().unwrap(), c["here"] == true)).collect();
+    assert_eq!(chips, [("all", true), ("task", false), ("event", false), ("note", false)]);
+    assert_eq!(bar["chips"][1]["href"], "/find?q=%EC%97%AC%ED%96%89&k=task");
+    // 찾은 것: 점수 차례 그대로, 끝낸 일과 그만둔 일은 맨 아래 묶음
+    let found = &v["blocks"][1];
+    assert_eq!(found["section"], "found");
+    let open: Vec<&Value> = found["groups"][0]["rows"].as_array().unwrap().iter().collect();
+    let pick = |r: &Value| {
+        (r["title"].as_str().unwrap().to_owned(), r["kind"].as_str().unwrap().to_owned(), r["href"].as_str().unwrap().to_owned())
+    };
     assert_eq!(
-        (rows[0]["title"].as_str(), rows[0]["href"].as_str()),
-        (Some("여행 준비물"), Some("/items/701")),
+        open.iter().map(|r| pick(r)).collect::<Vec<_>>(),
+        [
+            ("여행 숙소 알아보기".to_owned(), "task".to_owned(), "/items/702".to_owned()),
+            ("여행 준비물".to_owned(), "note".to_owned(), "/items/701".to_owned()),
+            ("여행 출발".to_owned(), "event".to_owned(), "/items/705".to_owned()),
+        ],
         "제목은 새 화면의 항목으로"
     );
+    assert_eq!(open[0]["meta"], json!(["12월 30일"]));
+    assert_eq!(open[1]["body"], "여권, 충전기, 예시 우산");
+    assert_eq!(open[2]["meta"], json!(["2027년 1월 2일 09:30"]), "일정은 날짜와 시각");
+    let closed = &found["groups"][1];
+    assert_eq!(closed["label"], "끝낸 일 1 | 그만둔 일 1");
+    assert_eq!(closed["rows"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>(), ["703", "704"]);
+    assert!(closed["rows"].as_array().unwrap().iter().all(|r| r["kind"] == "task_done" && r["done"] == true));
+    assert_eq!(found["more_href"], Value::Null, "다 보였다");
+    // 뜻이 비슷한 것: 위에 없는 노트 하나(위에 있는 701·702 와 작업일지는 뺀다). .json 은 그 자리에 싣는다
+    let near = &v["blocks"][2];
+    assert_eq!(near["section"], "near");
+    let rows = near["groups"][0]["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{near}");
+    assert_eq!((rows[0]["id"].as_str(), rows[0]["href"].as_str()), (Some("786"), Some("/items/786")));
     assert_eq!(rows[0]["meta"], json!(["생활 > 여행"]), "키보드에 없는 꺾쇠는 > 로");
-    assert_eq!((rows[1]["kind"].as_str(), rows[1]["who"]["actor"].as_str()), (Some("task"), Some(BOT_ACTOR)));
-    // 찾은 것이 없을 때, 찾을 글이 없을 때
+    assert_eq!((rows[0]["kind"].as_str(), rows[0]["who"]["actor"].as_str()), (Some("note"), Some(BOT_ACTOR)));
+    let md = request(s.served, "GET", "/find.md?q=%EC%97%AC%ED%96%89", None, &served_headers()).text();
+    assert!(md.contains("## 뜻이 비슷한 것") && md.contains("[휴가 계획](/items/786)"), "{md}");
+    assert!(md.contains("- 찾는 말: `GET /find?q=<찾는 말>` | 지금 찾는 말 여행"), "{md}");
+
+    // 종류 칩: 할 일만(API 의 only). 뜻이 비슷한 것도 할 일만이라 없다
+    let v = request(s.served, "GET", "/find.json?q=%EC%97%AC%ED%96%89&k=task", None, &served_headers()).json();
+    assert_eq!(v["blocks"][0]["keep"], json!({"k": "task"}), "찾는 말을 바꿔도 고른 종류는 남는다");
+    assert_eq!(v["blocks"][1]["groups"][0]["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(v["blocks"][1]["groups"][1]["rows"].as_array().unwrap().len(), 2);
+    assert_eq!((v["blocks"][2]["section"].as_str(), v["blocks"][2]["empty"].as_str()), (Some("near"), Some("뜻이 비슷한 것이 없습니다")));
+    assert!(!sent(&calls, "GET", "/items").is_empty());
+    assert!(calls.lock().unwrap().iter().any(|(_, p, _, _)| p.starts_with("/items?kind=all&") && p.ends_with("&only=task")));
+    assert!(
+        calls.lock().unwrap().iter().any(|(_, p, _, _)| p == "/find?q=%EC%97%AC%ED%96%89+kind%3Atask&limit=20"),
+        "뜻으로 찾기에도 종류를 거르기로 붙인다"
+    );
+    assert_eq!(request(s.served, "GET", "/find.json?q=a&k=log", None, &served_headers()).status, 404, "모르는 종류");
+
+    // 찾은 것이 없을 때, 찾을 글이 없을 때, 거르기를 잘못 썼을 때, 없는 별일 때
     let v = request(s.served, "GET", "/find.json?q=zz", None, &served_headers()).json();
-    assert_eq!((v["blocks"][0]["section"].as_str(), v["blocks"][0]["empty"].as_str()), (Some("found"), Some("찾은 것이 없습니다")));
+    assert_eq!((v["blocks"][1]["section"].as_str(), v["blocks"][1]["empty"].as_str()), (Some("found"), Some("찾은 것이 없습니다")));
+    let v = request(s.served, "GET", "/find.json", None, &served_headers()).json();
+    assert_eq!(v["blocks"][0]["chips"], json!([]), "찾을 글이 없으면 칩도 없다");
+    assert!(v["blocks"][1]["empty"].as_str().unwrap().contains("tag:태그"), "거르기 쓰는 법");
+    assert_eq!(v["blocks"].as_array().unwrap().len(), 2);
+    let r = request(s.served, "GET", &format!("/find.json?q={}", enc("kind:log 여행")), None, &served_headers());
+    assert_eq!(r.status, 200, "잘못 쓴 거르기는 거절 화면이 아니다");
+    let v = r.json();
+    assert!(v["blocks"][1]["empty"].as_str().unwrap().starts_with("거르기를 읽지 못했습니다"), "{v}");
+    let v = request(s.served, "GET", &format!("/find.json?q={}", enc("area:없는별 여행")), None, &served_headers()).json();
+    assert_eq!(v["blocks"][1]["empty"], "그 이름의 별이 없습니다");
+
     let html = request(s.served, "GET", "/find", None, &served_headers()).text();
     assert!(html.contains("data-role=\"capture\""), "찾기 화면에도 입력 칸");
+    assert!(html.contains("data-role=\"find-bar\"") && html.contains("type=\"search\" name=\"q\""), "{html}");
     // 봇도 JSON 으로 받는다
     let bot = format!("Bearer {BOT_TOKEN}");
     let r = post(s.local, "/items", r#"{"text": "?여행"}"#, &[("Authorization", &bot), ("Accept", "application/json")]);
     assert_eq!((r.status, r.json()["goto"].as_str()), (200, Some("/find?q=%EC%97%AC%ED%96%89")));
+}
+
+/// 찾기 화면(HTML)은 뜻이 비슷한 것을 쪽이 뜬 뒤 조각으로 받는다. 줄이 없으면 빈 몸이다.
+#[test]
+fn find_page_loads_meaning_rows_later() {
+    let (api, _, _) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let html = request(s.served, "GET", "/find?q=%EC%97%AC%ED%96%89", None, &served_headers()).text();
+    assert!(html.contains(r#"data-role="find-near-later" hx-get="/find?q=%EC%97%AC%ED%96%89&amp;part=near" hx-trigger="load""#), "{html}");
+    assert!(!html.contains("/items/786"), "뜻이 비슷한 것은 쪽에 바로 싣지 않는다");
+    let part = request(s.served, "GET", "/find?q=%EC%97%AC%ED%96%89&part=near", None, &served_headers());
+    assert_eq!(part.status, 200);
+    let body = part.text();
+    assert!(body.starts_with("<section") && body.contains("data-section=\"near\"") && body.contains("href=\"/items/786\""), "{body}");
+    assert!(!body.contains("/items/701") && !body.contains("/items/787"), "위에 있는 것과 작업일지는 뺀다");
+    let none = request(s.served, "GET", "/find?q=%EC%97%AC%ED%96%89&k=event&part=near", None, &served_headers()).text();
+    assert_eq!(none, "", "줄이 없으면 빈 몸");
+}
+
+/// 찾은 것은 50개씩 더 보이고(API 는 200개씩 이어 받는다) 1000개가 끝이다.
+#[test]
+fn find_pages_by_fifty_up_to_a_thousand() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let q = enc("메모");
+    let v = request(s.served, "GET", &format!("/find.json?q={q}"), None, &served_headers()).json();
+    let found = &v["blocks"][1];
+    assert_eq!(found["groups"][0]["rows"].as_array().unwrap().len(), 50);
+    assert_eq!(found["more_href"].as_str(), Some(format!("/find?q={q}&n=100").as_str()));
+    assert!(
+        calls.lock().unwrap().iter().any(|(_, p, _, _)| p == &format!("/items?kind=all&q={q}&limit=51")),
+        "하나 더 물어 더 있는지 안다"
+    );
+    let v = request(s.served, "GET", &format!("/find.json?q={q}&n=100"), None, &served_headers()).json();
+    assert_eq!(v["blocks"][1]["groups"][0]["rows"].as_array().unwrap().len(), 100);
+    calls.lock().unwrap().clear();
+    let v = request(s.served, "GET", &format!("/find.json?q={q}&n=1000"), None, &served_headers()).json();
+    assert_eq!(v["blocks"][1]["groups"][0]["rows"].as_array().unwrap().len(), 1000);
+    assert_eq!(v["blocks"][1]["more_href"], Value::Null);
+    assert_eq!(
+        (v["blocks"][2]["role"].as_str(), v["blocks"][2]["code"].as_str()),
+        (Some("notice"), Some("find_cap")),
+        "끝에 닿으면 좁히라는 말"
+    );
+    let asked: Vec<String> = calls.lock().unwrap().iter().map(|(_, p, _, _)| p.clone()).filter(|p| p.starts_with("/items?")).collect();
+    assert_eq!(
+        asked,
+        [
+            format!("/items?kind=all&q={q}&limit=200"),
+            format!("/items?kind=all&q={q}&limit=200&offset=200"),
+            format!("/items?kind=all&q={q}&limit=200&offset=400"),
+            format!("/items?kind=all&q={q}&limit=200&offset=600"),
+            format!("/items?kind=all&q={q}&limit=200&offset=800"),
+            format!("/items?kind=all&q={q}&limit=1&offset=1000"),
+        ]
+    );
 }
