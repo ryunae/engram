@@ -35,8 +35,8 @@
 //! - 내역 추가(`POST /ledger/txns/add`): 칸 `amount`(원, 부호 없이), `date`, `account`(통장/카드), `category`, `entity`, `counterparty`,
 //!   `memo`, `vat`(세액) 또는 `vat10`(금액의 11분의 1, 반올림), `draft`. 분류 계정의 종류로 방향을 정한다: 수입이면 통장/카드에
 //!   들어온 돈(+), 지출이면 나간 돈(-), 통장·카드·자본이면 이체(보내는 통장/카드에서 나간 돈, 세액은 넣지 않는다). 가계부식
-//!   본문으로 `POST /ledger/draft` 를 부르고 `draft` 가 아니면 바로 `POST /ledger/post` 로 확정한다. 확정이 거절되면 임시 저장은
-//!   남는다(검토에서 확정). 받지 않으면 친 값 그대로 내역 화면을 다시 그린다.
+//!   본문으로 `POST /ledger/draft` 를 부르고 `draft` 가 아니면 바로 `POST /ledger/post` 로 확정한다. 확정이 안 되면 임시 저장은
+//!   남고 그렇게 알린다(`ledger_post_held`, 검토에서 확정). 받지 않으면 친 값 그대로 내역 화면을 다시 그린다.
 //!
 //! 답: 화면 양식(HTML)은 303 으로 받은 내역(`/ledger/inbox`), 검토, 그 거래, 잔액, 그 달 마감 화면에 돌아가 알림을 띄운다.
 //! `.json`·`.md`(Accept)로 물으면 결과를 바로 준다. 설정에서 회계 모듈이 꺼져 있으면 없는 주소(404 페이지)다.
@@ -112,6 +112,7 @@ const API_CODES: &[(&str, &str)] = &[
 ];
 
 /// 해낸 것.
+#[derive(Clone)]
 pub(crate) struct Did {
     pub(crate) code: &'static str,
     /// 알림에 넣는 건수(한 번에 확정, 임시 저장 확정, 묶음, 시작 세트로 만든 계정).
@@ -352,15 +353,18 @@ fn redo_body(form: &[(String, String)], was: &Value) -> Result<Vec<(&'static str
     Ok(p)
 }
 
-/// 영수증 붙이기(multipart 본문). 본문은 여기서 읽는다(다른 쓰기의 칸 읽기보다 한도가 크다).
-async fn receipt_add(web: &Web, who: &Caller, txn: &str, req: Request) -> Result<Did, Fail> {
-    let owner = web.cfg.owner.as_deref().map(Value::str).ok_or((403, "not_owner"))?;
-    let txn = txn_of(txn)?;
+/// 영수증 붙이기(multipart 본문)의 파일 읽기. 본문은 여기서 읽는다(다른 쓰기의 칸 읽기보다 한도가 크다).
+async fn receipt_read(req: Request) -> Result<crate::upload::Upload, Fail> {
     let ctype = req.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
     let boundary = crate::upload::boundary(&ctype).ok_or((400, "bad_form"))?;
     let raw = to_bytes(req.into_body(), UPLOAD_MAX).await.map_err(|_| (413, "ledger_big_file"))?;
-    let up = crate::upload::parse(&raw, &boundary, "file")
-        .map_err(|e| if e == "no_file" { (400, "ledger_need_file") } else { (400, "bad_form") })?;
+    crate::upload::parse(&raw, &boundary, "file").map_err(|e| if e == "no_file" { (400, "ledger_need_file") } else { (400, "bad_form") })
+}
+
+/// 읽은 영수증 파일을 거래에 붙인다(`POST /ledger/receipt`).
+async fn receipt_add(web: &Web, who: &Caller, txn: &str, up: &crate::upload::Upload) -> Result<Did, Fail> {
+    let owner = web.cfg.owner.as_deref().map(Value::str).ok_or((403, "not_owner"))?;
+    let txn = txn_of(txn)?;
     if up.bytes.len() > FILE_MAX {
         return Err((413, "ledger_big_file"));
     }
@@ -648,7 +652,14 @@ async fn act(web: &Web, who: &Caller, name: &str, vals: &[String], form: &[(Stri
             let out = if draft {
                 made
             } else {
-                call(web, b, "/ledger/post", body(vec![("ids", Value::List(vec![num(&tid)])), ("actor", owner)])).await?
+                match call(web, b, "/ledger/post", body(vec![("ids", Value::List(vec![num(&tid)])), ("actor", owner)])).await {
+                    Ok(v) => v,
+                    // 임시 저장은 됐고 확정만 안 되면(그사이 API 가 끊김 등) 거절로 돌려주지 않는다. 친 값을 다시 그리면 다시 눌러
+                    // 임시 저장이 하나 더 생긴다. 남은 임시 저장을 알리고(검토에서 확정) 양식 열쇠도 이 답으로 묶는다
+                    Err(_) => {
+                        return Ok(Did { code: "ledger_post_held", n: 0, run: None, out: made, goto: Some(txn_href(&tid)) });
+                    }
+                }
             };
             // 화면 양식은 넣은 날의 달 내역으로 돌아간다(`back`). .json·.md 는 새 거래 주소를 준다
             Ok(Did { code: if draft { "ledger_drafted" } else { "ledger_added" }, n: 0, run: None, out, goto: Some(txn_href(&tid)) })
@@ -723,7 +734,25 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
     if !on(web) {
         return crate::views::render(web, &crate::doc::Doc::fail(404, "not_found", None), fmt);
     }
-    let got = act(web, who, action.name, vals, form).await;
+    // 내역 추가는 API 에 열쇠가 없어 두 번 누르면 거래가 둘 생긴다. 양식 열쇠로 한 번만 한다(`once`)
+    let work = || act(web, who, action.name, vals, form);
+    // 판(v)을 든 양식(거래 고치기, 검토, 버리기, 취소), 보여 준 건수(expect)를 든 한 번에 확정, 거래마다 판(it=번호-판)을 든
+    // 묶음 수정과 확인, 임시 저장 확정, 잔액 맞추기, 묶음 번호가 주소에 든 확정 취소는 같은 것이 다시 오면(두 번 누름) 다시 하지
+    // 않고 첫째의 답을 준다. 둘째를 그대로 하면 「그사이 바뀌었다」「이미 정한 내역」「임시 저장이 아닙니다」로 떠서 제 첫째가
+    // 된 것을 거절로 보였다(잔액 맞추기는 대조 기록이 하나 더 남았다)
+    let path = vals.join("/");
+    let again = match action.name {
+        "ledger_auto" | "ledger_reclass" | "ledger_confirm" | "ledger_unverified" | "ledger_post" | "ledger_opening" => {
+            Some(crate::once::same_exact(who, action.name, &path, form))
+        }
+        "ledger_undo" => Some(crate::once::same_path(who, action.name, &path)),
+        _ => crate::once::same_form(who, action.name, &path, form),
+    };
+    let got = match (field(form, "key").filter(|k| action.name == "ledger_add" && crate::once::key_ok(k)), again) {
+        (Some(k), _) => web.once.run(&format!("{}:{k}", action.name), (409, "ledger_busy"), work).await,
+        (None, Some(k)) => web.once.again(&k, (409, "form_busy"), work).await,
+        (None, None) => work().await,
+    };
     // 거래 고치기, 내역 추가를 받지 않으면 친 값 그대로 그 화면을 다시 그린다(친 칸을 잃지 않게)
     if let (Format::Html, "ledger_redo" | "ledger_add", Err((status, code))) = (fmt, action.name, &got) {
         let first = vals.first().map_or("", String::as_str);
@@ -737,6 +766,20 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
         };
         if d.error.is_none() {
             d.status = *status;
+        } else if let Some(f) = d.fail_mut() {
+            // 화면을 다시 그리지 못했으면(API 가 꺼짐 등) 친 값을 거절 페이지에 남긴다. 고른 칸(통장, 분류)은 숨은 칸으로 간다
+            let shown = [
+                ("amount", words::LG_T_AMOUNT, false),
+                ("date", words::LG_T_DATE, false),
+                ("counterparty", words::LG_T_COUNTERPARTY, false),
+                ("memo", words::LG_T_MEMO, false),
+            ];
+            let to = if action.name == "ledger_add" {
+                crate::actions::find("ledger_add").path.to_owned()
+            } else {
+                format!("{}/redo", txn_href(first))
+            };
+            f.kept = Some(crate::doc::Kept::of(to, form, &shown));
         }
         crate::views::fill_menu(web, who, &mut d).await;
         return crate::views::render(web, &d, Format::Html);
@@ -749,7 +792,15 @@ pub async fn receipt(web: &Web, who: &Caller, action: &'static Action, vals: &[S
     if !on(web) {
         return crate::views::render(web, &crate::doc::Doc::fail(404, "not_found", None), fmt);
     }
-    let got = receipt_add(web, who, vals.first().map_or("", String::as_str), req).await;
+    let txn = vals.first().map_or("", String::as_str);
+    // 두 번 누르면 같은 영수증이 둘 붙는다(API 에 열쇠가 없다). 양식 열쇠로 한 번만 한다(`once`)
+    let got = match receipt_read(req).await {
+        Ok(up) => match up.fields.iter().find(|(k, _)| k == "key").map(|(_, v)| v.as_str()).filter(|k| crate::once::key_ok(k)) {
+            Some(k) => web.once.run(&format!("{}:{k}", action.name), (409, "ledger_busy"), || receipt_add(web, who, txn, &up)).await,
+            None => receipt_add(web, who, txn, &up).await,
+        },
+        Err(e) => Err(e),
+    };
     finish(action, vals, &[], fmt, got)
 }
 

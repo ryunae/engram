@@ -466,6 +466,9 @@ pub const FIND_TITLE: &str = "찾기";
 pub const SEAT_TITLE: &str = "기기 승인";
 pub const ITEM_TITLE: &str = "항목";
 pub const ITEM_SAVE: &str = "저장";
+/// 거절 페이지의 친 글 양식(받지 못한 쓰기).
+pub const KEPT_NOTE: &str = "친 글은 남겨 두었습니다. 다시 연결되면 저장해 주세요.";
+pub const KEPT_SEND: &str = "다시 저장";
 pub const ITEM_CANCEL: &str = "그만 고치기";
 pub const ITEM_OPEN_OLD: &str = "옛 화면에서 열기";
 pub const ITEM_TITLE_LABEL: &str = "제목";
@@ -1085,6 +1088,7 @@ pub fn reason(code: &str) -> &'static str {
         "not_skipped" => "제외한 날이 아닙니다.",
         "too_many_skips" => "제외한 날이 너무 많습니다. 반복을 고치거나 일정을 나눠 주세요.",
         "version_conflict" => "다른 곳에서 먼저 바뀌었습니다. 새로 읽은 화면을 보고 다시 해 주세요.",
+        "form_busy" => "같은 양식을 저장하는 중입니다. 잠시 뒤 새로 열어 보세요.",
         "not_latest" => "그 뒤에 다른 변경이 있어 되돌리지 않았습니다.",
         "cannot_revert" => "이 변경은 여기서 되돌리지 못합니다.",
         "repeat_no_undo" => "반복 할 일은 끝내면 다음 회차가 생겨 여기서 되돌리지 않습니다.",
@@ -2421,6 +2425,7 @@ pub fn lg_did(code: &str, n: usize, month: &str) -> String {
         "ledger_account_back" => "보관을 풀었습니다. 고르기 칸에 다시 나옵니다.".to_owned(),
         "ledger_entity_added" => "개인/사업을 추가했습니다.".to_owned(),
         "ledger_started_set" => format!("계정 {n}개를 만들었습니다."),
+        "ledger_post_held" => "임시 저장까지 했고 확정은 끊겼습니다. 다시 넣지 말고 검토에서 확인해 주세요.".to_owned(),
         _ => String::new(),
     }
 }
@@ -2477,6 +2482,7 @@ pub fn lg_say(code: &str) -> &'static str {
         "ledger_vat_taken" => "같은 부가세 역할의 계정이 이미 있습니다. 그 계정을 먼저 보관해 주세요.",
         "ledger_entity_taken" => "같은 이름의 개인/사업이 있습니다.",
         "ledger_started" => "이미 계정이 있어 시작 세트를 만들지 않았습니다.",
+        "ledger_busy" => "같은 양식을 넣는 중입니다. 잠시 뒤 새로 열어 보세요.",
         "ledger_no_token" => LG_NO_TOKEN,
         other => reason(other),
     }

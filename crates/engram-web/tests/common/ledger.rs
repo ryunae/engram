@@ -269,6 +269,10 @@ pub fn december() -> Value {
 /// 손으로 넣은 내역이 받는 번호(임시 저장으로 만들어진다).
 pub const ADDED: i64 = 7901;
 
+/// 메모가 [`CUT_MEMO`] 인 내역이 받는 번호. 임시 저장은 되고 그 확정(`POST /ledger/post`)은 끊긴다(API 가 그사이 내려감).
+pub const CUT: i64 = 7902;
+pub const CUT_MEMO: &str = "post-cut";
+
 /// 2026년 달마다 (수입, 지출). 12월은 [`december`] 의 확정 거래 합이다.
 pub const YEAR: [(i64, i64); 12] = [
     (2_400_000, 1_850_000),
@@ -595,6 +599,9 @@ fn write(path: &str, body: &Value) -> Reply {
         "/ledger/unlock" => Reply::json(200, &json!({"month": body["month"], "status": "open"})),
         "/ledger/post" => {
             let ids: Vec<i64> = body["ids"].as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+            if ids.contains(&CUT) {
+                return Reply::json(503, &json!({"error": "unavailable"}));
+            }
             if ids.is_empty() || ids.iter().any(|i| *i != ADDED && one_txn(*i).is_none_or(|t| t["state"] != "draft")) {
                 return reject(409, "not_draft");
             }
@@ -657,7 +664,8 @@ fn write(path: &str, body: &Value) -> Reply {
                     return reject(409, "no_vat_account");
                 }
             }
-            Reply::json(200, &json!({"id": ADDED, "date": body["date"], "state": "draft", "review": "confirmed", "version": 1}))
+            let id = if body["memo"] == CUT_MEMO { CUT } else { ADDED };
+            Reply::json(200, &json!({"id": id, "date": body["date"], "state": "draft", "review": "confirmed", "version": 1}))
         }
         "/ledger/rule" => Reply::json(200, &json!({"id": 44, "pattern": body["pattern"], "side": body["side"], "archived": true})),
         "/ledger/receipt" => {

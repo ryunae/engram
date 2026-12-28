@@ -8,6 +8,10 @@ use engram_testkit::http::{Resp, request};
 use engram_testkit::proc::free_port;
 use serde_json::{Value, json};
 
+fn enc(s: &str) -> String {
+    engram_core::py::quote_plus(s)
+}
+
 fn get(port: u16, path: &str, headers: &[(&str, &str)]) -> Resp {
     request(port, "GET", path, None, headers)
 }
@@ -137,4 +141,54 @@ fn locked_and_refused_doors_say_where_to_go() {
         &[("Authorization", bot.as_str()), ("Content-Type", "application/json"), ("Accept", "application/json")],
     );
     assert_eq!((r.status, r.json()["blocks"][0]["kind"].clone()), (403, json!("gate")));
+}
+
+#[test]
+fn kept_text_survives_when_the_api_is_down() {
+    // 진짜 API 를 끄고 확인: 노트 고치기, 원고 저장, 회계 내역 추가가 503 거절 페이지만 주어 친 글이 사라졌다
+    // (홈 화면 앱에는 뒤로 가기도 없다). 양식을 다시 그리지 못하면 거절 페이지에 친 글과 다시 저장 양식을 둔다
+    let s = site(&format!("http://127.0.0.1:{}", free_port()), "");
+    let body = "# 아침 생각\r\n\r\n끊긴 동안 <친> 글 & 둘째 줄";
+    let r = request(
+        s.served,
+        "POST",
+        "/items/301",
+        Some(format!("v=4&title={}&body={}&tags={}", enc("아침 생각"), enc(body), enc("생각")).as_bytes()),
+        &served_form(),
+    );
+    assert_eq!(r.status, 503);
+    let html = r.text();
+    assert!(html.contains("data-code=\"api_down\""), "{html}");
+    assert!(html.contains("<form class=\"edit\" method=\"post\" action=\"/items/301\" data-role=\"kept\">"), "{html}");
+    assert!(html.contains("<input type=\"hidden\" name=\"v\" value=\"4\">"), "{html}");
+    assert!(html.contains("name=\"body\" rows=\"10\"># 아침 생각\n\n끊긴 동안 &lt;친&gt; 글 &amp; 둘째 줄</textarea>"), "{html}");
+    assert!(html.contains("name=\"title\" value=\"아침 생각\""), "{html}");
+    assert!(!html.contains("http-equiv=\"refresh\""), "쓰기 거절 페이지는 저절로 다시 열지 않는다(친 글이 사라진다)");
+    // 원고 저장
+    let r = request(
+        s.served,
+        "POST",
+        "/write/5208/5210",
+        Some(format!("v=3&title={}&synopsis=&body={}", enc("장면"), enc("원고 본문 한 줄")).as_bytes()),
+        &served_form(),
+    );
+    assert_eq!(r.status, 503);
+    let html = r.text();
+    assert!(html.contains("action=\"/write/5208/5210\" data-role=\"kept\""), "{html}");
+    assert!(html.contains(">원고 본문 한 줄</textarea>"), "{html}");
+    // 회계 내역 추가: 고른 칸은 숨은 칸, 친 칸은 보이게
+    let r = request(
+        s.served,
+        "POST",
+        "/ledger/txns/add",
+        Some(
+            format!("key=keptledger01&amount=5000&date=2026-12-13&account=AST.BANK.MAIN&category=EXP.FOOD&memo={}", enc("점심")).as_bytes(),
+        ),
+        &served_form(),
+    );
+    assert_eq!(r.status, 503);
+    let html = r.text();
+    assert!(html.contains("action=\"/ledger/txns/add\" data-role=\"kept\""), "{html}");
+    assert!(html.contains("<input type=\"hidden\" name=\"category\" value=\"EXP.FOOD\">"), "{html}");
+    assert!(html.contains("name=\"memo\" value=\"점심\""), "{html}");
 }

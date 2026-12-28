@@ -35,6 +35,7 @@ use crate::words;
 /// 거절: (상태 코드, 알림 코드).
 pub(crate) type Fail = (u16, &'static str);
 
+#[derive(Clone)]
 pub(crate) struct Did {
     pub code: &'static str,
     /// 돌아갈 화면.
@@ -292,6 +293,10 @@ async fn save_again(web: &Web, who: &Caller, book: &str, at: &str, form: &[(Stri
     if d.error.is_none() && d.fail_mut().is_none() {
         d.status = status;
         d.toast = Some(crate::doc::Toast { code, text: words::ms_say(code).to_owned(), warn: true, undo: None });
+    } else if let Some(f) = d.fail_mut() {
+        // 글을 다시 그리지 못했으면(API 가 꺼짐 등) 친 글을 거절 페이지에 남긴다
+        let shown = [("title", words::MS_F_TITLE, false), ("synopsis", words::MS_F_SYNOPSIS, true), ("body", words::MS_F_BODY, true)];
+        f.kept = Some(crate::doc::Kept::of(ms::piece_path(book, at), form, &shown));
     }
     crate::views::fill_menu(web, who, &mut d).await;
     crate::views::render(web, &d, Format::Html)
@@ -312,7 +317,11 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
         name if crate::ms_lib::WRITES.contains(&name) => crate::ms_lib::act(web, who, name, book, at, form).await,
         name if snaps => crate::ms_snap::act(web, who, name, book, at, snap, form).await,
         "ms_move" => moving(web, who, book, at, form).await,
-        "ms_save" => match save(web, who, book, at, form).await {
+        "ms_save" => match match crate::once::same_form(who, action.name, &ms::piece_path(book, at), form) {
+            // 같은 판의 같은 양식(두 번 누름)은 첫 저장의 답을 준다
+            Some(k) => web.once.again(&k, (409, "form_busy"), || save(web, who, book, at, form)).await,
+            None => save(web, who, book, at, form).await,
+        } {
             // 화면 양식은 친 글을 잃지 않게 양식을 다시 그린다
             Err((status, code)) if fmt == Format::Html && digits(book) && digits(at) => {
                 return save_again(web, who, book, at, form, status, code).await;

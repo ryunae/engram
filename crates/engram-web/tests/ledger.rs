@@ -228,6 +228,11 @@ fn ledger_writes_reach_the_api() {
     let html = get(s.served, &format!("/ledger/inbox?did=ledger_auto&n={AUTO}&run={NEW_RUN}")).text();
     assert!(html.contains("data-role=\"toast\" data-code=\"ledger_auto\""), "{html}");
     assert!(html.contains(&format!("action=\"/ledger/runs/{NEW_RUN}/undo\"")), "알림의 확정 취소");
+    // 두 번 누르면 둘째도 첫째의 답(건수와 그 묶음의 취소)을 받는다. 다시 보내지 않는다(「건수가 바뀌었다」가 뜨지 않게)
+    let n = sent(&calls, "/ledger/inbox/auto").len();
+    let r = post(s.served, "/ledger/inbox/auto", &format!("expect={AUTO}"));
+    assert_eq!(location(&r), format!("/ledger/inbox?did=ledger_auto&n={AUTO}&run={NEW_RUN}"));
+    assert_eq!(sent(&calls, "/ledger/inbox/auto").len(), n);
     // 그사이 건수가 바뀌었으면 하나도 넣지 않았다는 알림
     let r = post(s.served, "/ledger/inbox/auto", "expect=3");
     assert_eq!(location(&r), "/ledger/inbox?say=ledger_auto_changed");
@@ -294,6 +299,9 @@ fn ledger_writes_reach_the_api() {
     assert_eq!(location(&post(s.served, "/ledger/inbox/map", "label=x&side=up&account=EXP.FOOD")), "/ledger/inbox?say=bad_form");
     assert_eq!(location(&post(s.served, &format!("/ledger/runs/{OLD_RUN}/undo"), "")), "/ledger/inbox?did=ledger_undone");
     assert_eq!(sent(&calls, "/ledger/inbox/undo").pop().unwrap()["run"], OLD_RUN);
+    // 확정 취소를 두 번 눌러도 첫째의 답(「이미 정한 내역」이 아니라)
+    assert_eq!(location(&post(s.served, &format!("/ledger/runs/{OLD_RUN}/undo"), "")), "/ledger/inbox?did=ledger_undone");
+    assert_eq!(sent(&calls, "/ledger/inbox/undo").len(), 1);
 
     // .json 으로 물으면 결과를 바로 준다
     let mut h = served_form();
@@ -523,6 +531,13 @@ fn review_writes_reach_the_api() {
         "/ledger/review?did=ledger_reviewed"
     );
     assert_eq!(sent(&calls, "/ledger/review").pop().unwrap()["review"], "confirmed");
+    // 같은 판의 같은 검토를 두 번 누르면 둘째도 첫째의 답(「그사이 거래가 바뀌었다」가 아니라)
+    let n = sent(&calls, "/ledger/review").len();
+    assert_eq!(
+        location(&post(s.served, &format!("/ledger/txn/{}/review", SUBS[0]), "v=1&review=confirmed")),
+        "/ledger/review?did=ledger_reviewed"
+    );
+    assert_eq!(sent(&calls, "/ledger/review").len(), n);
     assert_eq!(
         location(&post(s.served, &format!("/ledger/txn/{MART}/review"), "v=2&review=unverified")),
         "/ledger/review?did=ledger_unverified"
@@ -561,6 +576,10 @@ fn review_writes_reach_the_api() {
     // 묶음 모두 확인, 확인 못 함
     assert_eq!(location(&post(s.served, "/ledger/review/confirm", its)), "/ledger/review?did=ledger_confirmed&n=3");
     assert!(sent(&calls, "/ledger/reclass").pop().unwrap().get("account").is_none(), "모두 확인은 분류를 바꾸지 않는다");
+    // 두 번 누르면 둘째도 첫째의 답(「그사이 거래가 바뀌었다」가 아니라). 다시 보내지 않는다
+    let n = sent(&calls, "/ledger/reclass").len();
+    assert_eq!(location(&post(s.served, "/ledger/review/confirm", its)), "/ledger/review?did=ledger_confirmed&n=3");
+    assert_eq!(sent(&calls, "/ledger/reclass").len(), n);
     assert_eq!(location(&post(s.served, "/ledger/review/unverified", &format!("it={MART}-2"))), "/ledger/review?did=ledger_unverified");
     assert_eq!(sent(&calls, "/ledger/reclass").pop().unwrap()["unverified"], true);
     assert!(get(s.served, "/ledger/review?did=ledger_confirmed&n=3").text().contains("3건"));
@@ -845,6 +864,13 @@ fn balances_show_checks_and_fix_forms() {
         (sent_b["account"].as_str(), sent_b["as_of"].as_str(), sent_b["balance"].as_i64(), sent_b["actor"].as_str()),
         (Some("AST.BANK.MAIN"), Some("2026-11-30"), Some(1_250_000), Some("user"))
     );
+    // 두 번 누르면 둘째도 첫째의 답(맞춘 뒤라 「장부 잔액과 같습니다」로 대조 기록을 하나 더 남기지 않는다)
+    let n = sent(&calls, "/ledger/opening").len();
+    assert_eq!(
+        location(&post(s.served, "/ledger/balances/fix", "account=AST.BANK.MAIN&as_of=2026-11-30&balance=1%2C250%2C000")),
+        "/ledger/balances?did=ledger_opened"
+    );
+    assert_eq!(sent(&calls, "/ledger/opening").len(), n);
     assert_eq!(
         location(&post(s.served, "/ledger/balances/fix", &format!("account=AST.BANK.MAIN&as_of=2026-12-28&balance={MAIN_NOW}"))),
         "/ledger/balances?did=ledger_balance_same"
@@ -1295,4 +1321,85 @@ fn find_txns_by_words_dates_and_amounts() {
     assert!(html.contains("data-role=\"bunch\" data-code=\"more\">"), "말만 넣었으면 더보기는 접힘");
     let md = get(s.served, &format!("/ledger/find.md?q={}", enc("원두"))).text();
     assert!(md.contains("원두 상회") && md.contains("/ledger/txn/7803"), "{md}");
+}
+
+/// 양식의 숨은 칸 `key` 값.
+fn form_key(html: &str, action: &str) -> String {
+    let form = html.split("<form").find(|f| f.contains(&format!("action=\"{action}\""))).unwrap_or_else(|| panic!("{action} 양식 없음"));
+    let at = form.find("name=\"key\" value=\"").unwrap_or_else(|| panic!("{action} 열쇠 없음")) + "name=\"key\" value=\"".len();
+    form[at..at + form[at..].find('"').unwrap()].to_owned()
+}
+
+#[test]
+fn add_entry_keeps_the_draft_when_posting_is_cut() {
+    // 내역 추가는 임시 저장(`/ledger/draft`) 뒤 확정(`/ledger/post`) 두 번 부른다. 그사이 끊기면 임시 저장은 남는데 거절로
+    // 돌려주고 친 값을 다시 그려서, 다시 누르면 임시 저장이 하나 더 생겼다(한 번에 확정하면 돈이 두 번 잡힌다)
+    let (api, _, calls) = ledger_api();
+    let s = site(&api.url(), "");
+    let key = form_key(&get(s.served, "/ledger/txns?month=2026-12").text(), "/ledger/txns/add");
+    let form = format!("key={key}&amount=12000&date=2026-12-27&account=LIA.CARD.A&category=EXP.FOOD&entity=home&memo={CUT_MEMO}");
+    let (drafts, posts) = (sent(&calls, "/ledger/draft").len(), sent(&calls, "/ledger/post").len());
+    let held = "/ledger/txns?month=2026-12&acc=LIA.CARD.A&ent=home&did=ledger_post_held";
+    assert_eq!(location(&post(s.served, "/ledger/txns/add", &form)), held);
+    assert_eq!((sent(&calls, "/ledger/draft").len() - drafts, sent(&calls, "/ledger/post").len() - posts), (1, 1));
+    // 다시 눌러도 임시 저장을 또 만들지 않는다
+    assert_eq!(location(&post(s.served, "/ledger/txns/add", &form)), held);
+    assert_eq!(sent(&calls, "/ledger/draft").len() - drafts, 1);
+    // 알림은 경고로, 다시 넣지 말라고 한다
+    let html = get(s.served, held).text();
+    assert!(html.contains("class=\"toast warn\" data-role=\"toast\" data-code=\"ledger_post_held\""), "{html}");
+    assert!(html.contains("다시 넣지 말고"), "{html}");
+    // .json 은 남은 임시 저장 거래를 준다
+    let r = json_post(s.served, "/ledger/txns/add", &form.replace(&format!("key={key}&"), ""));
+    let j = r.json();
+    assert_eq!((r.status, j["did"].as_str(), j["goto"].as_str()), (200, Some("ledger_post_held"), Some(&format!("/ledger/txn/{CUT}")[..])));
+    assert_eq!(j["result"]["state"], "draft");
+}
+
+#[test]
+fn add_and_receipt_twice_save_once() {
+    // 두 번 누름(같은 양식을 두 번 보냄): API 에 열쇠가 없어 거래와 영수증이 둘 생겼다. 양식 열쇠로 한 번만 한다
+    let (api, _, calls) = ledger_api();
+    let s = site(&api.url(), "");
+    let html = get(s.served, "/ledger/txns?month=2026-12").text();
+    let key = form_key(&html, "/ledger/txns/add");
+    assert_ne!(key, form_key(&get(s.served, "/ledger/txns?month=2026-12").text(), "/ledger/txns/add"), "그릴 때마다 새 열쇠");
+    let form = format!("key={key}&amount=12000&date=2026-12-27&account=LIA.CARD.A&category=EXP.FOOD&entity=home");
+    let (drafts, posts) = (sent(&calls, "/ledger/draft").len(), sent(&calls, "/ledger/post").len());
+    let first = location(&post(s.served, "/ledger/txns/add", &form)).to_owned();
+    assert_eq!(first, "/ledger/txns?month=2026-12&acc=LIA.CARD.A&ent=home&did=ledger_added");
+    assert_eq!(location(&post(s.served, "/ledger/txns/add", &form)), first, "둘째도 해낸 것으로 돌아간다");
+    // 동시에 두 번(첫째가 끝나기 전에 둘째가 옴)
+    let other = form.replace(&key, "abcdef0123456789abcdef0123456789");
+    std::thread::scope(|sc| {
+        let a = sc.spawn(|| post(s.served, "/ledger/txns/add", &other).status);
+        let b = sc.spawn(|| post(s.served, "/ledger/txns/add", &other).status);
+        assert_eq!((a.join().unwrap(), b.join().unwrap()), (303, 303));
+    });
+    assert_eq!(sent(&calls, "/ledger/draft").len() - drafts, 2, "열쇠 둘에 거래 둘");
+    assert_eq!(sent(&calls, "/ledger/post").len() - posts, 2);
+    // 받지 않은 양식은 열쇠를 놓는다: 고쳐서 다시 보내면 넣는다
+    let fixed = "key=fedcba9876543210fedcba9876543210&amount=5000&date=2026-12-27&account=LIA.CARD.A&category=EXP.FOOD";
+    assert_eq!(post(s.served, "/ledger/txns/add", &fixed.replace("5000", "abc")).status, 400);
+    assert_eq!(location(&post(s.served, "/ledger/txns/add", fixed)), "/ledger/txns?month=2026-12&acc=LIA.CARD.A&ent=&did=ledger_added");
+    assert_eq!(sent(&calls, "/ledger/draft").len() - drafts, 3);
+    // 열쇠 없는 요청(봇 글, 옛 양식)은 그대로 한다
+    assert_eq!(post(s.served, "/ledger/txns/add", &form.replace(&format!("key={key}&"), "")).status, 303);
+    assert_eq!(sent(&calls, "/ledger/draft").len() - drafts, 4);
+
+    // 영수증: 양식 열쇠가 같으면 한 장만
+    let html = get(s.served, "/ledger/txn/7001").text();
+    let key = form_key(&html, "/ledger/txn/7001/receipts");
+    let mut mh: Vec<(&str, &str)> = served_headers();
+    mh.push(("Origin", "https://mac.example:8769"));
+    mh.push(("Content-Type", "multipart/form-data; boundary=----testb0undary"));
+    mh.push(("Accept", "text/html"));
+    let mut body = format!("------testb0undary\r\nContent-Disposition: form-data; name=\"key\"\r\n\r\n{key}\r\n").into_bytes();
+    body.extend(multipart("----testb0undary", "scan.jpg", "image/jpeg", &[0xff, 0xd8]));
+    let n = sent(&calls, "/ledger/receipt").len();
+    for _ in 0..2 {
+        let r = request(s.served, "POST", "/ledger/txn/7001/receipts", Some(&body), &mh);
+        assert_eq!(location(&r), "/ledger/txn/7001?did=ledger_receipt");
+    }
+    assert_eq!(sent(&calls, "/ledger/receipt").len() - n, 1);
 }

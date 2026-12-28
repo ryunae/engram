@@ -527,3 +527,46 @@ fn task_repeat_has_no_skipped_days() {
     assert_eq!(r.status, 200, "{}", r.text());
     assert_eq!(puts(&calls).pop().unwrap().1["changes"], json!({"repeat": {"every": "week", "interval": 2, "days": [5]}}));
 }
+
+#[test]
+fn note_title_field_wins_over_the_old_heading_line() {
+    // 틀 없는 노트는 본문 첫 줄 `# 제목` 이 제목이다. 제목과 본문이 같이 가면 DB 는 본문 첫 줄을 따른다.
+    // 그래서 제목 칸을 바꾸고 본문도 고치면 바꾼 제목이 말없이 사라졌다(진짜 API 에서 확인). 첫 줄을 새 제목으로 바꿔 보낸다
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let form = served_form();
+    let body = format!("{NOTE_BODY}덧붙인 줄\n");
+    let r = post(s.served, "/items/301", &format!("v=1&title={}&body={}", enc("저녁 생각"), enc(&body)), &form);
+    assert_eq!(location(&r), "/items/301?did=saved");
+    let (_, sent) = puts(&calls).pop().unwrap();
+    assert_eq!(sent["changes"]["title"], "저녁 생각");
+    assert_eq!(sent["changes"]["body"], body.replacen("# 아침 생각", "# 저녁 생각", 1));
+
+    // 본문 첫 줄을 직접 바꿨으면 본문을 따른다(DB 그대로): 첫 줄은 건드리지 않는다
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let typed = NOTE_BODY.replacen("# 아침 생각", "# 낮 생각", 1);
+    let r = post(s.served, "/items/301", &format!("v=1&title={}&body={}", enc("저녁 생각"), enc(&typed)), &form);
+    assert_eq!(r.status, 303, "{}", r.text());
+    let (_, sent) = puts(&calls).pop().unwrap();
+    assert_eq!(sent["changes"]["body"], typed);
+}
+
+#[test]
+fn same_save_pressed_twice_saves_once() {
+    // 저장을 두 번 누르면 둘째는 판이 어긋나 「다른 곳에서 먼저 바뀌었다」가 떴다(진짜 API 에서 확인, 실은 제 첫 저장).
+    // 같은 판의 같은 양식은 첫 저장의 답을 준다
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let form = served_form();
+    let f = format!("v=1&title={}&body={}", enc("아침 생각"), enc(&format!("{NOTE_BODY}두 번 누름\n")));
+    let a = post(s.served, "/items/301", &f, &form);
+    let b = post(s.served, "/items/301", &f, &form);
+    assert_eq!((location(&a), location(&b)), ("/items/301?did=saved", "/items/301?did=saved"));
+    assert_eq!(puts(&calls).len(), 1, "한 번만 저장");
+    // 글이 다르면 다른 저장이다(가짜 API 도 저장하면 판이 2가 된다)
+    let g = f.replace("%EB%91%90+%EB%B2%88", "%EC%84%B8+%EB%B2%88").replacen("v=1", "v=2", 1);
+    assert_ne!(g.replacen("v=2", "v=1", 1), f);
+    assert_eq!(location(&post(s.served, "/items/301", &g, &form)), "/items/301?did=saved");
+    assert_eq!(puts(&calls).len(), 2);
+}

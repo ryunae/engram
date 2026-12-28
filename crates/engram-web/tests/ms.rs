@@ -255,6 +255,10 @@ fn saving_sends_only_what_changed_and_keeps_typing_on_refusal() {
     assert_eq!(b["changes"]["body"], "고친 본문.\n둘째 줄.");
     assert!(b["changes"].get("title").is_none());
     assert_eq!((b["actor"].as_str(), b["said_by"].as_str()), (Some("user"), Some("user")));
+    // 같은 양식을 두 번 누르면 둘째도 첫째의 답(판이 어긋났다고 다시 그리지 않고, 다시 저장하지 않는다)
+    let r = post(s.served, &at, &form("3", "다시 쓴 줄거리", "수정", "포함", "고친 본문.\r\n둘째 줄."));
+    assert_eq!(location(&r), format!("{at}?did=ms_saved"));
+    assert_eq!(sent(&calls, "PUT", "/item").len(), 1);
 
     // 원고에서 빼기와 진행 비우기(다른 칸은 그대로)
     let r = post(
