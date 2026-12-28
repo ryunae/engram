@@ -336,6 +336,8 @@ pub enum Block {
     Ledger(Box<crate::ledger::LedgerView>),
     /// 기억 화면(`/about/_memory`, 제안과 확인한 기억, 봇에게 줄 글). 내용과 .md·.json 은 `memory`, HTML 은 `parts::memory`.
     Memory(Box<crate::memory::MemoryView>),
+    /// 일정 화면(`/events`, 달·주·사흘 칸과 날짜 목록). 내용과 .md·.json 은 `events`, HTML 은 `parts::cal`.
+    Cal(Box<crate::events::CalView>),
 }
 
 /// 리베레토로 보낼 글. 보내기 전 확인(`check`)과 보낸 줄 하나(`sent`)가 같은 부품이다. 나갈 제목과 본문은 받는 쪽에 가는
@@ -1147,6 +1149,8 @@ impl Tri {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Now,
+    /// 일정(`/events`).
+    Events,
     Stars,
     Bots,
     Links,
@@ -1255,6 +1259,17 @@ impl Doc {
         self.blocks.iter().filter_map(|b| if let Block::Section(s) = b { Some(s) } else { None })
     }
 
+    /// 이 페이지의 줄 전부(구역과 일정 목록). 쓰고 돌아온 알림이 제목을 찾는다.
+    pub fn all_rows(&self) -> Vec<&Row> {
+        let mut out: Vec<&Row> = self.sections().flat_map(Section::rows).collect();
+        for b in &self.blocks {
+            if let Block::Cal(v) = b {
+                out.extend(v.rows());
+            }
+        }
+        out
+    }
+
     /// 이 페이지에 나온 동작 이름(겹치지 않게, 나온 차례).
     pub fn used_actions(&self) -> Vec<&'static Action> {
         let mut out: Vec<&'static Action> = Vec::new();
@@ -1289,6 +1304,7 @@ impl Doc {
                 Block::Send(v) => v.acts.iter().for_each(|a| add(a.action)),
                 Block::Ledger(v) => crate::ledger::acts(v).into_iter().for_each(|a| add(a.action)),
                 Block::Memory(v) => v.acts().into_iter().for_each(|a| add(a.action)),
+                Block::Cal(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 _ => {}
             }
         }
@@ -2213,6 +2229,7 @@ fn block_json(b: &Block) -> Value {
         Block::Merge(f) => merge_json(f),
         Block::Ledger(v) => crate::ledger::to_json(v),
         Block::Memory(v) => crate::memory::to_json(v),
+        Block::Cal(v) => crate::events::to_json(v),
     }
 }
 
@@ -2772,6 +2789,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Merge(f) => out.push_str(&merge_md(f)),
             Block::Ledger(v) => out.push_str(&crate::ledger::to_md(v)),
             Block::Memory(v) => out.push_str(&crate::memory::to_md(v)),
+            Block::Cal(v) => out.push_str(&crate::events::to_md(v)),
         }
     }
     if d.path.is_some() {
@@ -2796,6 +2814,14 @@ pub(crate) fn act_value(a: &Act) -> Value {
 
 pub(crate) fn act_line(a: &Act) -> String {
     act_md(a)
+}
+
+pub(crate) fn row_value(r: &Row) -> Value {
+    row_json(r)
+}
+
+pub(crate) fn row_line(out: &mut String, r: &Row) {
+    row_md(out, r)
 }
 
 pub(crate) fn chip_value(c: &Chip) -> Value {

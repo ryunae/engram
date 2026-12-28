@@ -181,8 +181,12 @@
   }
   function toast() {
     var t = document.querySelector("[data-role=toast]");
+    // 한 번 쓰는 물음 칸은 지운다. data-keep-query 의 칸(달력의 보기와 고른 날)은 남긴다
     if (location.search && window.history && history.replaceState) {
-      history.replaceState(null, "", location.pathname + location.hash);
+      var k = document.querySelector("[data-keep-query]"), g = new URLSearchParams(location.search), o = new URLSearchParams();
+      if (k) k.dataset.keepQuery.split(" ").forEach(function (n) { if (g.has(n)) o.set(n, g.get(n)); });
+      var to = location.pathname + (String(o) ? "?" + o : "") + location.hash;
+      if (to !== location.pathname + location.search + location.hash) history.replaceState(null, "", to);
     }
     keep(t);
     if (!t) return;

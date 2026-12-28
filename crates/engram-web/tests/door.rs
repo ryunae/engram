@@ -157,11 +157,12 @@ fn old_screen_list_follows_the_configured_address() {
     let html = get(s.served, "/old", &served_headers()).text();
     assert!(html.contains("data-role=\"old\" aria-current=\"page\""), "위 막대의 「옛 화면」이 이 화면");
     assert!(html.contains("href=\"/old\""));
-    for p in ["/ledger", "/write", "/events", "/status"] {
+    for p in ["/ledger", "/write", "/events", "/notes", "/status"] {
         assert!(html.contains(&format!("href=\"https://old.example:8769{p}\"")), "{p}");
     }
-    // 할 일 다 보기는 새 화면으로 옮겨 목록에서 뺐다
+    // 할 일 다 보기는 새 화면으로 옮겨 목록에서 뺐다. 일정은 새 화면에 없는 것(되풀이 일정 이 날만 바꾸기 등)만 남았다
     assert!(!html.contains("href=\"https://old.example:8769/tasks\""));
+    assert!(html.contains("되풀이 일정 이 날만 바꾸기"));
     let v: Value = get(s.local, "/old.json", &[]).json();
     let rows: Vec<&Value> = v["blocks"][0]["groups"][0]["rows"].as_array().unwrap().iter().collect();
     assert!(rows.iter().all(|r| r["kind"] == "screen"));

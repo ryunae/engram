@@ -197,3 +197,11 @@ pub const SEC_MEM_CONFIRMED: &str = "mem-confirmed";
 pub const SEC_MEM_READS: &str = "mem-reads";
 /// 글을 복사하는 단추(`data-copy` 는 복사할 칸의 id). 스크립트가 맡는다.
 pub const COPY: &str = "copy";
+/// 일정 화면(`/events`, `data-span` 은 month, week, days)과 그 안: 날 칸(`data-day`, 칸 전체가 그날을 고르는 링크), 시간축의 일정
+/// (`data-id`), 보기 고르기 칩 줄, 목록의 하루(`data-day`), 고른 날에 일정을 넣는 칸.
+pub const CALENDAR: &str = "calendar";
+pub const CAL_CELL: &str = "cal-cell";
+pub const CAL_SLOT: &str = "cal-slot";
+pub const CAL_VIEWS: &str = "cal-views";
+pub const CAL_DAY: &str = "cal-day";
+pub const CAL_ADD: &str = "cal-add";

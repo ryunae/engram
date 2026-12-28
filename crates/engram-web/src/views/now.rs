@@ -74,6 +74,33 @@ pub(super) fn day(v: &Value, key: &str) -> Option<Date> {
     s(v, key)?.get(..10)?.parse().ok()
 }
 
+/// 일정 줄의 시작·끝 때. API 의 시각은 그 날의 벽시계(`10:00:00`)이고 일정의 시간대(`tz`, 없으면 설정의 시간대)로 읽는다.
+/// 여러 날 일정의 시작은 첫날 줄에만, 끝은 끝날 줄에만 있다(가운데 날은 종일). 옛 모양(RFC 3339 때)도 그대로 받는다.
+fn ev_stamp(c: &Ctx, e: &Value, key: &str) -> Option<Timestamp> {
+    if let Some(t) = stamp(e, key) {
+        return Some(t);
+    }
+    let ev = crate::events::Ev::of(e)?;
+    let here = if key == "starts_at" { ev.nth == 1 } else { ev.nth == ev.of };
+    let min = crate::events::clock(get(e, key)).filter(|_| here)?;
+    let tz = s(e, "tz").and_then(|z| jiff::tz::TimeZone::get(z).ok()).unwrap_or_else(|| c.web.cfg.tz.clone());
+    let at = ev.on.at((min / 60) as i8, (min % 60) as i8, 0, 0);
+    at.to_zoned_datetime(tz).ok().map(|z| z.timestamp())
+}
+
+pub(super) fn ev_start(c: &Ctx, e: &Value) -> Option<Timestamp> {
+    ev_stamp(c, e, "starts_at")
+}
+
+pub(super) fn ev_end(c: &Ctx, e: &Value) -> Option<Timestamp> {
+    ev_stamp(c, e, "ends_at")
+}
+
+/// 일정 줄의 날. 여러 날 일정은 걸친 날마다 줄이 있고 그 날이 `on` 이다(`day` 는 첫날).
+pub(super) fn ev_day(e: &Value) -> Option<Date> {
+    day(e, "on").or_else(|| day(e, "day"))
+}
+
 pub(super) struct Ctx<'a> {
     pub(super) web: &'a Web,
     pub(super) now: ZonedDateTime,
@@ -146,8 +173,14 @@ pub(super) fn past_rows(c: &Ctx, v: &Value, until: Option<Timestamp>) -> Vec<(Ti
         }
     }
     for e in list(v, "events") {
-        let Some(start) = stamp(e, "starts_at") else { continue };
-        let end = stamp(e, "ends_at").unwrap_or(start);
+        // 종일 일정과 이어지는 여러 날 일정(끝날이 아닌 줄)은 지난 것에 두지 않는다
+        let Some(start) = ev_start(c, e) else { continue };
+        let multi = crate::events::Ev::of(e).is_some_and(|x| x.multi());
+        let end = match ev_end(c, e) {
+            Some(t) => t,
+            None if multi => continue,
+            None => start,
+        };
         if !keep(end) {
             continue;
         }
@@ -376,10 +409,14 @@ fn within_today(c: &Ctx, today: &Value) -> Section {
     }
 }
 
+/// 일정 줄. 시각 칸은 일정 화면 목록과 같다(`10:00`, 여러 날 일정은 `15:00~`, `~11:00`, 종일). 옛 모양(RFC 3339 때)이면 이 화면의 시각이다.
 fn event_row(c: &Ctx, e: &Value) -> Row {
     let mut r = Row::new(Kind::Event, s(e, "title").unwrap_or(""));
     r.id = id(e);
-    r.time = Some(stamp(e, "starts_at").map_or_else(|| words::ALL_DAY.to_owned(), |t| c.hm(t)));
+    r.time = Some(match stamp(e, "starts_at") {
+        Some(t) => c.hm(t),
+        None => crate::events::Ev::of(e).map_or_else(|| words::ALL_DAY.to_owned(), |x| x.lead()),
+    });
     r
 }
 
@@ -388,8 +425,11 @@ fn ahead(c: &Ctx, today: &Value, agenda: &Value, todos: &Value) -> Section {
     let mut groups = Vec::new();
     let mut later: Vec<(Option<Timestamp>, Row)> = Vec::new();
     for e in list(today, "events") {
-        let start = stamp(e, "starts_at");
-        if start.is_none_or(|t| t > now) {
+        // 시작한 일정은 끝날 때까지 여기 남는다(끝 시각이 없으면 시작하면 지난 것으로 간다)
+        let start = ev_start(c, e);
+        let multi = crate::events::Ev::of(e).is_some_and(|x| x.multi());
+        let end = ev_end(c, e).or(if multi { None } else { start });
+        if end.is_none_or(|t| t > now) {
             later.push((start, event_row(c, e)));
         }
     }
@@ -398,8 +438,8 @@ fn ahead(c: &Ctx, today: &Value, agenda: &Value, todos: &Value) -> Section {
 
     let mut days: BTreeMap<Date, Vec<(u8, Option<Timestamp>, Row)>> = BTreeMap::new();
     for e in list(agenda, "events") {
-        if let Some(d) = day(e, "day") {
-            days.entry(d).or_default().push((0, stamp(e, "starts_at"), event_row(c, e)));
+        if let Some(d) = ev_day(e) {
+            days.entry(d).or_default().push((0, ev_start(c, e), event_row(c, e)));
         }
     }
     for t in list(agenda, "tasks") {
@@ -447,6 +487,10 @@ pub struct Flash<'a> {
 pub const SAY_CODES: &[&str] = &[
     "bad_form",
     "empty_text",
+    "empty_title",
+    "bad_day",
+    "bad_time",
+    "bad_range",
     "too_long",
     "pair_unknown",
     "meal_needs_slot",
@@ -521,7 +565,7 @@ pub(super) fn toast_at(d: &Doc, f: &Flash, here: Option<&str>) -> Option<Toast> 
     // 식단 노트의 제목은 날짜뿐이라 알림에 넣지 않는다
     let title = item
         .filter(|_| code != "ate")
-        .and_then(|i| d.sections().flat_map(Section::rows).find(|r| r.id.as_deref() == Some(i)))
+        .and_then(|i| d.all_rows().into_iter().find(|r| r.id.as_deref() == Some(i)))
         .map_or(String::new(), |r| r.title.clone());
     let undo = match code {
         "done" | "dropped" => f

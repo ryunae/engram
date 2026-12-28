@@ -42,8 +42,8 @@ pub fn today() -> Value {
             {"id": 302, "kind": "log", "title": "정리 작업일지", "occurred_at": "2026-12-28T07:00:00+09:00", "created_by": "helper"}
         ],
         "events": [
-            {"id": 401, "kind": "event", "title": "팀 회의", "day": "2026-12-28", "starts_at": "2026-12-28T10:00:00+09:00", "ends_at": "2026-12-28T11:00:00+09:00"},
-            {"id": 402, "kind": "event", "title": "독서 모임", "day": "2026-12-28", "starts_at": "2026-12-28T19:30:00+09:00", "ends_at": "2026-12-28T21:00:00+09:00"},
+            {"id": 401, "kind": "event", "title": "팀 회의", "day": "2026-12-28", "starts_at": "10:00:00", "ends_at": "11:00:00", "tz": null},
+            {"id": 402, "kind": "event", "title": "독서 모임", "day": "2026-12-28", "starts_at": "19:30:00", "ends_at": "21:00:00", "tz": null},
             {"id": 403, "kind": "event", "title": "정리하는 날", "day": "2026-12-28", "starts_at": null, "ends_at": null}
         ],
         "changes": [
@@ -67,7 +67,7 @@ pub fn yesterday() -> Value {
         "open": [],
         "notes": [],
         "logs": [],
-        "events": [{"id": 411, "kind": "event", "title": "저녁 약속", "day": "2026-12-27", "starts_at": "2026-12-27T19:00:00+09:00", "ends_at": "2026-12-27T21:00:00+09:00"}],
+        "events": [{"id": 411, "kind": "event", "title": "저녁 약속", "day": "2026-12-27", "starts_at": "19:00:00", "ends_at": "21:00:00", "tz": null}],
         "changes": [{"type": "event", "actor": "helper", "occurred_at": "2026-12-27T21:40:00+09:00", "item_id": 111, "kind": "task", "title": "장보기"}],
         "changes_total": 1,
         "undated": 7
@@ -77,11 +77,65 @@ pub fn yesterday() -> Value {
 pub fn agenda() -> Value {
     json!({
         "events": [
-            {"id": 421, "title": "분기 계획 회의", "day": "2026-12-29", "starts_at": "2026-12-29T14:00:00+09:00", "ends_at": "2026-12-29T15:00:00+09:00", "dow": 2},
+            {"id": 421, "title": "분기 계획 회의", "day": "2026-12-29", "starts_at": "14:00:00", "ends_at": "15:00:00", "dow": 2},
             {"id": 422, "title": "새해 첫날", "day": "2027-01-01", "starts_at": null, "ends_at": null, "dow": 5}
         ],
         "tasks": [{"id": 221, "title": "자료 보내기", "status": "todo", "day": "2026-12-30", "project": null, "dow": 3}]
     })
+}
+
+/// 일정 화면의 가짜 `/period`(진짜 API 와 같은 모양: 시각은 벽시계 `HH:MM:SS`, 여러 날 일정은 날마다 한 줄에 `on`, `nth`, `of`,
+/// 되풀이 일정은 그 기간에 드는 날마다 한 줄에 `first`, `repeat`). 할 일은 그 기간에 날짜가 든 것만 둔다. 기간은 42일까지.
+pub fn period(from: &str, to: &str) -> Value {
+    use jiff::civil::Date;
+    let (Ok(lo), Ok(hi)) = (from.parse::<Date>(), to.parse::<Date>()) else { return json!({"error": "bad_request"}) };
+    if lo > hi || (hi - lo).get_days() >= 42 {
+        return json!({"error": "bad_request"});
+    }
+    let inside = |d: &str| d.parse::<Date>().is_ok_and(|d| lo <= d && d <= hi);
+    let one = |id: i64, title: &str, day: &str, s: Option<&str>, e: Option<&str>| json!({"id": id, "title": title, "day": day, "starts_at": s, "ends_at": e});
+    let mut events: Vec<Value> = [
+        one(441, "치과", "2026-12-15", Some("15:00:00"), Some("16:00:00")),
+        one(442, "동생 생일", "2026-12-24", None, None),
+        one(411, "저녁 약속", "2026-12-27", Some("19:00:00"), Some("21:00:00")),
+        one(403, "정리하는 날", "2026-12-28", None, None),
+        one(401, "팀 회의", "2026-12-28", Some("10:00:00"), Some("11:00:00")),
+        one(433, "설계 검토", "2026-12-28", Some("10:30:00"), Some("12:00:00")),
+        one(402, "독서 모임", "2026-12-28", Some("19:30:00"), Some("21:00:00")),
+        one(421, "분기 계획 회의", "2026-12-29", Some("14:00:00"), Some("15:00:00")),
+        one(422, "새해 첫날", "2027-01-01", None, None),
+    ]
+    .into_iter()
+    .filter(|e| inside(e["day"].as_str().unwrap()))
+    .collect();
+    // 겨울 여행: 12월 30일 15:00 부터 1월 1일 11:00 까지
+    for (n, on) in ["2026-12-30", "2026-12-31", "2027-01-01"].iter().enumerate() {
+        if inside(on) {
+            events.push(json!({"id": 431, "title": "겨울 여행", "day": "2026-12-30", "on": on, "nth": n + 1, "of": 3,
+                               "end_day": "2027-01-01", "starts_at": "15:00:00", "ends_at": "11:00:00"}));
+        }
+    }
+    // 아침 운동: 12월 2일(수)부터 매주
+    let mut d = Date::constant(2026, 12, 2);
+    while d <= hi {
+        if lo <= d {
+            events.push(json!({"id": 432, "title": "아침 운동", "day": d.to_string(), "first": "2026-12-02",
+                               "repeat": {"every": "week"}, "starts_at": "07:00:00", "ends_at": "08:00:00"}));
+        }
+        d = d.checked_add(jiff::Span::new().days(7)).unwrap();
+    }
+    let task = |id: i64, title: &str, status: &str, day: &str, done_at: Option<&str>, project: Option<&str>| json!({"id": id, "title": title, "status": status, "day": day, "done_at": done_at, "moves": 0, "left": [], "project": project});
+    let tasks: Vec<Value> = [
+        task(202, "서류 챙기기", "todo", "2026-12-24", None, None),
+        task(101, "우유 사기", "done", "2026-12-28", Some("2026-12-28T09:10:00+09:00"), None),
+        task(201, "보고서 초안 보내기", "todo", "2026-12-28", None, Some("예시 프로젝트")),
+        task(203, "견적 답 기다리기", "blocked", "2026-12-28", None, None),
+        task(221, "자료 보내기", "todo", "2026-12-30", None, None),
+    ]
+    .into_iter()
+    .filter(|t| inside(t["day"].as_str().unwrap()))
+    .collect();
+    json!({"from": from, "to": to, "today": "2026-12-28", "events": events, "tasks": tasks, "undated": [], "undated_total": 0, "notes": []})
 }
 
 pub fn todos() -> Value {
@@ -2062,6 +2116,14 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
             "/day" if r.path.contains("date=2026-12-27") => yesterday(),
             "/agenda" if r.path.contains("from=2026-12-29&to=2027-01-04") => agenda(),
             "/todos" => todos(),
+            "/period" => {
+                let q = |k: &str| r.path.split(['?', '&']).find_map(|p| p.strip_prefix(k)).unwrap_or("").to_owned();
+                let v = period(&q("from="), &q("to="));
+                if v.get("error").is_some() {
+                    return Some(Reply::json(400, &v));
+                }
+                v
+            }
             "/projects" if r.path.contains("subkinds=person,place") => people(),
             "/activity" => activity(),
             "/stars" => stars(),

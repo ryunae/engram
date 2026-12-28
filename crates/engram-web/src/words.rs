@@ -13,6 +13,7 @@ pub const LANG: &str = "ko";
 pub const TAB_NOW: &str = "지금";
 pub const TAB_STARS: &str = "별자리";
 pub const TAB_BOTS: &str = "봇";
+pub const TAB_EVENTS: &str = "일정";
 pub const SOON: &str = "준비 중";
 pub const OLD_SCREEN: &str = "옛 화면";
 /// 장애 띠의 「외 N건」 앞뒤. 머리 글(「시스템 확인 필요」)과 줄은 옛 화면과 같은 크레이트(`engram-band`)가 정한다.
@@ -44,6 +45,22 @@ pub const EMPTY_TASKS_TODAY: &str = "오늘 할 일이 없습니다";
 pub const EMPTY_TASKS_AHEAD: &str = "날짜를 정한 할 일이 없습니다";
 pub const EMPTY_TASKS_UNDATED: &str = "날짜 없는 할 일이 없습니다";
 pub const EMPTY_TASKS_DONE: &str = "오늘 끝낸 일이 없습니다";
+// 일정(`/events`)
+pub const EVENTS_TITLE: &str = "일정";
+pub const CAL_MONTH: &str = "월";
+pub const CAL_WEEK: &str = "주";
+pub const CAL_DAYS: &str = "3일";
+pub const CAL_VIEWS: &str = "보기";
+pub const CAL_PREV: &str = "이전";
+pub const CAL_NEXT: &str = "다음";
+pub const CAL_TODAY: &str = "오늘";
+pub const CAL_LIST: &str = "날짜별 일정";
+pub const CAL_ADD_LABEL: &str = "일정 추가";
+pub const CAL_ADD: &str = "추가";
+pub const CAL_ADD_PLACEHOLDER: &str = "15:00 회의";
+pub const CAL_ADD_EXAMPLE: &str = "회의";
+pub const CAL_DAY_EMPTY: &str = "일정 없음";
+pub const CAL_EMPTY: &str = "이 기간에 일정이 없습니다";
 pub const YESTERDAY: &str = "어제";
 pub const TODAY: &str = "오늘";
 pub const TOMORROW: &str = "내일";
@@ -936,6 +953,59 @@ pub fn weekday(w: Weekday) -> &'static str {
     }
 }
 
+/// 요일 한 글자(`월`).
+pub fn weekday_short(w: Weekday) -> &'static str {
+    match w {
+        Weekday::Monday => "월",
+        Weekday::Tuesday => "화",
+        Weekday::Wednesday => "수",
+        Weekday::Thursday => "목",
+        Weekday::Friday => "금",
+        Weekday::Saturday => "토",
+        Weekday::Sunday => "일",
+    }
+}
+
+/// 일정 화면 달 제목(`2026년 12월`).
+pub fn cal_month(m: Date) -> String {
+    format!("{}년 {}월", m.year(), m.month())
+}
+
+/// 주와 사흘 제목(`12월 28일 ~ 1월 3일`, 같은 달이면 `12월 1일 ~ 3일`). 해는 첫날이 올해가 아닐 때만 앞에 붙인다(`2025년 12월 29일 ~ 1월 4일`).
+pub fn cal_range(lo: Date, hi: Date, this_year: i16) -> String {
+    let year = if lo.year() == this_year { String::new() } else { format!("{}년 ", lo.year()) };
+    if lo.month() == hi.month() {
+        format!("{year}{}월 {}일 ~ {}일", lo.month(), lo.day(), hi.day())
+    } else {
+        format!("{year}{}월 {}일 ~ {}월 {}일", lo.month(), lo.day(), hi.month(), hi.day())
+    }
+}
+
+/// 앞뒤로 넘기는 단추의 읽어 주는 말(`이전 달`, `다음 주`, `이전 3일`).
+pub fn cal_step(next: bool, span_code: &str) -> String {
+    let unit = match span_code {
+        "month" => "달",
+        "week" => "주",
+        _ => "3일",
+    };
+    format!("{} {unit}", if next { CAL_NEXT } else { CAL_PREV })
+}
+
+/// 달 칸의 읽어 주는 말(`12월 28일 월요일, 일정 3개`).
+pub fn cal_cell(d: Date, n: usize) -> String {
+    if n == 0 { date_long(d) } else { format!("{}, 일정 {n}개", date_long(d)) }
+}
+
+/// 여러 날 일정 첫날 줄의 끝(`12월 30일 11:00까지`).
+pub fn cal_until(at: &str) -> String {
+    format!("{at}까지")
+}
+
+/// 여러 날 일정의 둘째 날부터(`2/3일째`).
+pub fn cal_nth(n: u32, of: u32) -> String {
+    format!("{n}/{of}일째")
+}
+
 /// `12월 28일 월요일`.
 pub fn date_long(d: Date) -> String {
     format!("{}월 {}일 {}", d.month(), d.day(), weekday(d.weekday()))
@@ -1282,6 +1352,7 @@ pub fn llms_txt() -> String {
     s.push_str("- 별 나누기는 사람만 한다(POST /about/<별 번호>/split). 봇은 나누기 제안을 남긴다(POST /proposals, kind split, change 에 name 과 ids, types, tags)\n");
     s.push_str("- 별 고치기(노트 떼기와 옮기기, POST /about/<별 번호>/fix, POST /items/<번호>/stars/fix)와 이름 바꾸기(POST /about/<별 번호>/rename)도 사람만 한다. 봇은 제안으로 남긴다\n");
     s.push_str("- 별 합치기(POST /about/<별 번호>/merge, 칸 into)도 사람만 한다. 미리 보기는 /about/<별>.md?merge=1&into=<합칠 별 번호>\n");
+    s.push_str("- [/events.md](/events.md): 일정. 달(?m=2026-12), 주(?w=그 주의 아무 날), 사흘(?t=첫날), 고른 날(&d=). 고른 날부터 42일의 일정과 할 일. 고른 날에 일정 넣기는 POST /items(칸 text 는 '15:00 회의' 나 '15:00~16:30 회의', day=2026-12-28)\n");
     s.push_str("- [/old.md](/old.md): 아직 옛 화면에만 있는 것과 그 옛 화면 주소(옛 화면 주소가 설정에 있을 때만)\n");
     s.push_str("- /calendar.ics: 일정 달력 구독(읽기 전용 iCalendar). 옛 화면과 같은 주소, 같은 내용\n\n");
     s.push_str("## 토큰\n\n");

@@ -1010,6 +1010,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Send(v) => send_view(v, you),
         Block::Ledger(v) => ledger(v, you),
         Block::Memory(v) => memory(v, you),
+        Block::Cal(v) => cal(v, you),
     }
 }
 
@@ -1511,6 +1512,7 @@ pub fn tabs(current: Option<Tab>, mods: &[ModTab]) -> Html {
     html! {
         nav.tabs data-role=(role::TABS) aria-label=(words::MAIN_NAV) {
             (item(Tab::Now, Some("/now"), Icon::Now, words::TAB_NOW))
+            (item(Tab::Events, Some(crate::events::PATH), Icon::Event, words::TAB_EVENTS))
             (item(Tab::Stars, Some(crate::views::stars::PATH), Icon::Stars, words::TAB_STARS))
             (item(Tab::Bots, Some(crate::views::bots::PATH), Icon::Bots, words::TAB_BOTS))
             @for (i, m) in mods.iter().enumerate() {
@@ -1537,12 +1539,18 @@ fn docked(d: &Doc, b: &Block) -> bool {
 
 /// 쪽 모양: wide(항목 여백 칸), tri(넓은 화면 세 칸), cards(카드 여러 줄). 넓은 화면에서만 뜻이 있다
 fn body_class(d: &Doc) -> Option<String> {
-    let on: Vec<&str> =
-        [(d.wide, "wide"), (d.tri.is_some(), "tri"), (d.cards, "cards"), (d.stars.is_some(), "stars"), (!d.band.is_empty(), "banded")]
-            .into_iter()
-            .filter(|(on, _)| *on)
-            .map(|(_, c)| c)
-            .collect();
+    let on: Vec<&str> = [
+        (d.wide, "wide"),
+        (d.tri.is_some(), "tri"),
+        (d.cards, "cards"),
+        (d.stars.is_some(), "stars"),
+        (d.blocks.iter().any(|b| matches!(b, Block::Cal(_))), "calp"),
+        (!d.band.is_empty(), "banded"),
+    ]
+    .into_iter()
+    .filter(|(on, _)| *on)
+    .map(|(_, c)| c)
+    .collect();
     (!on.is_empty()).then(|| on.join(" "))
 }
 
@@ -2656,6 +2664,133 @@ pub fn memory(v: &crate::memory::MemoryView, you: &You) -> Html {
                     None => p.empty data-role=(role::MEM_BRIEF) { (words::MEM_BRIEF_FAIL) },
                 }
                 @if let Some(rows) = &v.reads { (mem_reads(rows)) }
+            }
+        }
+    }
+}
+
+/// 한 줄 넣기 칸(공용 부품). 칸은 아래 입력 칸과 같은 모양(.in, 앞에 더하기 그림)이고 옆에 주 단추 하나다. 일정 화면의 고른 날에 쓴다.
+pub fn add_line(a: &Act, key: Option<&str>, what: &'static str, label: &str, placeholder: &str) -> Html {
+    html! {
+        form.addl method="post" action=(a.path) data-role=(what) {
+            (hidden(a))
+            @if let Some(k) = key { input type="hidden" name="key" value=(k); }
+            div.bar {
+                label.in {
+                    (icon(Icon::Add, Size::Row))
+                    input type="text" name="text" autocomplete="off" enterkeyhint="done" maxlength=(capture::TITLE_MAX * 2)
+                        placeholder=(placeholder) aria-label=(label) required;
+                }
+                button.b.p type="submit" data-role=(role::ACTION) data-action=(a.action.name) { span { (a.label()) } }
+            }
+        }
+    }
+}
+
+/// 날 칸 하나(달 칸, 주 보기의 머리). 칸 전체가 그날을 고르는 링크이고 일정은 칸 안의 글이다(누르는 것은 칸 하나).
+/// 폰 달 칸은 점과 수만, 768 부터 일정 줄이 보인다(CSS). 주 보기 머리는 어디서나 요일과 종일 줄을 보인다.
+fn cal_cell(c: &crate::events::Cell, head: bool) -> Html {
+    html! {
+        a.cc.wh[head].out[c.out].we[c.weekend].today[c.today].sel[c.sel] href=(c.href) data-role=(role::CAL_CELL) data-day=(c.day.to_string())
+            aria-label=(c.label()) aria-current=[c.today.then_some("date")] {
+            @if head { span.wd { (words::weekday_short(c.day.weekday())) } }
+            span.dn { (c.day.day()) }
+            span.evs {
+                @for ch in &c.chips {
+                    span.ev.cl[ch.cl].cr[ch.cr] data-id=[ch.id.as_deref()] {
+                        @if let Some(t) = &ch.lead { span.tm { (t) } " " }
+                        (ch.title)
+                    }
+                }
+                @if c.more > 0 { span.cmore { "+" (c.more) } }
+            }
+            @if !head && c.total > 0 {
+                span.dots {
+                    @for _ in 0..c.total.min(crate::events::DOTS) { i {} }
+                    @if c.total > crate::events::DOTS { b { "+" (c.total - crate::events::DOTS) } }
+                }
+            }
+        }
+    }
+}
+
+/// 시간축(주, 사흘). 위는 날 머리와 종일 줄, 아래는 15분 칸 격자다. 일정의 자리는 칸 번호 class(`r`, `h`)와 나란히 놓는 줄
+/// class(`l<쪽 수>-<몇째>`)로 정한다(CSP 가 style 속성을 막는다). 하루 칸 전체가 그날을 고르는 링크다.
+fn cal_time(cols: &[crate::events::Col], from: u16, to: u16) -> Html {
+    let n = cols.len();
+    html! {
+        div.calt.d3[n == 3] {
+            div.calth {
+                span.corner {}
+                @for c in cols { (cal_cell(&c.cell, true)) }
+            }
+            div.caltb {
+                div.hrs aria-hidden="true" { @for h in from..to { span { (h) } } }
+                @for c in cols {
+                    a.tcol.we[c.cell.weekend].today[c.cell.today].sel[c.cell.sel] href=(c.cell.href) tabindex="-1" aria-hidden="true"
+                        data-day=(c.cell.day.to_string()) {
+                        @for s in &c.slots {
+                            span class=(format!("slot r{} h{} l{}-{}", s.r, s.h.min(96), s.lanes, s.lane)) data-role=(role::CAL_SLOT) data-id=[s.id.as_deref()] {
+                                span.tm { (crate::events::hm(s.start)) } " " (s.title)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 목록의 하루. 고른 날에는 일정을 넣는 칸이 있다. 일정 줄(항목 화면으로)과 할 일 줄은 공용 줄이다.
+fn cal_day(d: &crate::events::DayBox, key: Option<&str>, you: &You) -> Html {
+    let head = format!("h-day-{}", d.day);
+    let add = d.add.as_ref().filter(|a| you.can_write() && you.can(a.action));
+    html! {
+        section.cday.sel[d.sel] id=(format!("day-{}", d.day)) data-role=(role::CAL_DAY) data-day=(d.day.to_string()) aria-labelledby=(head) {
+            h3 id=(head) { span { (d.label) } @if let Some(n) = d.near { small { (n) } } }
+            @if let Some(a) = add { (add_line(a, key, role::CAL_ADD, words::CAL_ADD_LABEL, words::CAL_ADD_PLACEHOLDER)) }
+            @if d.events.is_empty() && d.tasks.is_empty() {
+                p.empty { (words::CAL_DAY_EMPTY) }
+            } @else {
+                div.rows { @for r in d.events.iter().chain(&d.tasks) { (row(r, you)) } }
+            }
+        }
+    }
+}
+
+/// 일정 화면. 위는 틀 막대(앞뒤, 제목, 보기, 오늘), 가운데는 달 칸이나 시간축, 아래(1200 부터 오른쪽)는 날짜 목록.
+pub fn cal(v: &crate::events::CalView, you: &You) -> Html {
+    use crate::events::Grid;
+    let views: Vec<Chip> =
+        v.views.iter().map(|c| Chip { code: c.code, label: c.label.to_owned(), count: None, href: c.href.clone(), here: c.on }).collect();
+    let code = v.span.code();
+    html! {
+        div.calv data-role=(role::CALENDAR) data-span=(code) data-keep-query="m w t d" {
+            div.calg {
+                header.calbar {
+                    a.b.ico.prev href=(v.prev) rel="prev" aria-label=(words::cal_step(false, code)) { (icon(Icon::Chev, Size::Row)) }
+                    h1 { (v.title) }
+                    a.b.ico href=(v.next) rel="next" aria-label=(words::cal_step(true, code)) { (icon(Icon::Chev, Size::Row)) }
+                    (chip_links(&views, role::CAL_VIEWS))
+                    a.b.now href=(v.now) { (words::CAL_TODAY) }
+                }
+                @match &v.grid {
+                    Grid::Month(cells) => {
+                        div.calhd aria-hidden="true" {
+                            @for w in [jiff::civil::Weekday::Monday, jiff::civil::Weekday::Tuesday, jiff::civil::Weekday::Wednesday,
+                                jiff::civil::Weekday::Thursday, jiff::civil::Weekday::Friday, jiff::civil::Weekday::Saturday, jiff::civil::Weekday::Sunday] {
+                                span { (words::weekday_short(w)) }
+                            }
+                        }
+                        div.calm { @for c in cells { (cal_cell(c, false)) } }
+                    }
+                    Grid::Time { cols, from, to } => (cal_time(cols, *from, *to)),
+                }
+            }
+            section.caldays aria-labelledby="h-caldays" {
+                h2.vh id="h-caldays" { (words::CAL_LIST) }
+                @if v.days.is_empty() { p.empty { (v.empty) } }
+                @for d in &v.days { (cal_day(d, v.key.as_deref(), you)) }
             }
         }
     }
