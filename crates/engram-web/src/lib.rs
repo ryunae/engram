@@ -15,6 +15,7 @@ pub mod clock;
 pub mod config;
 pub mod device;
 pub mod doc;
+pub mod events;
 pub mod format;
 pub mod guard;
 pub mod icons;

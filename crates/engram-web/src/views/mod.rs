@@ -1,6 +1,7 @@
 //! 화면들. 화면 하나는 주소 셋(`/x`, `/x.md`, `/x.json`)에 같은 처리기로 걸리고, `Doc` 하나를 만들어 형식에 맞게 그린다.
 
 pub mod bots;
+pub mod events;
 pub mod find;
 pub mod item;
 pub mod ledger;
@@ -60,6 +61,7 @@ pub const RETRY_SECS: u32 = 15;
 const NEW_PATHS: &[&str] = &[
     "/now",
     "/tasks",
+    "/events",
     "/find",
     "/items/",
     "/proposals/",
@@ -218,6 +220,22 @@ async fn tasks_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
     let fresh = fmt == Format::Html && !partial(req.headers());
     let mut d = tasks::load(&web, &who, &flash, fresh).await;
     item::link_rows(&mut d);
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 일정(`/events`): 달(`m=`), 주(`w=`), 사흘(`t=`), 고른 날(`d=`). 옛 화면과 같은 주소다. 일정 넣기(POST /items)는 동작 표가 단다.
+async fn events_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = events::Ask {
+        m: one("m"),
+        w: one("w"),
+        t: one("t"),
+        d: one("d"),
+        flash: now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") },
+    };
+    let d = events::load(&web, &who, &ask).await;
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
@@ -465,6 +483,9 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/tasks", get(tasks_page))
         .route("/tasks.md", get(tasks_page))
         .route("/tasks.json", get(tasks_page))
+        .route("/events", get(events_page))
+        .route("/events.md", get(events_page))
+        .route("/events.json", get(events_page))
         .route("/find", get(find_page))
         .route("/find.md", get(find_page))
         .route("/find.json", get(find_page))

@@ -208,18 +208,41 @@ async fn write_line(web: &Web, who: &Caller, form: &Form) -> Result<Done, Fail> 
     if let Some(why) = p.problem() {
         return Err((422, why));
     }
-    // 열쇠는 화면이 페이지마다 새로 준다. 없으면(봇) 여기서 만든다. 같은 열쇠로 같은 글을 다시 보내면 API 가 한 번만 넣는다
-    let key = match form.get("key") {
-        Some(k) if (8..=64).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_alphanumeric()) => k.to_owned(),
-        Some(k) if !k.is_empty() => return Err((400, "bad_form")),
-        _ => engram_cli::ids::uuid4().replace('-', ""),
-    };
+    let key = form_key(form)?;
     let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
     match p.kind {
         capture::Kind::Task | capture::Kind::Event => add_item(web, who, &p, raw.trim(), &key, today).await,
         capture::Kind::Memory => remember(web, who, &p, &key).await,
         capture::Kind::Meal => meal(web, who, &p, raw.trim(), &key, today).await,
     }
+}
+
+/// 열쇠는 화면이 페이지마다 새로 준다. 없으면(봇) 여기서 만든다. 같은 열쇠로 같은 글을 다시 보내면 API 가 한 번만 넣는다.
+fn form_key(form: &Form) -> Result<String, Fail> {
+    match form.get("key") {
+        Some(k) if (8..=64).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_alphanumeric()) => Ok(k.to_owned()),
+        Some(k) if !k.is_empty() => Err((400, "bad_form")),
+        _ => Ok(engram_cli::ids::uuid4().replace('-', "")),
+    }
+}
+
+/// 일정 화면의 고른 날에 일정 하나(`POST /items`, 칸 `text` 와 `day`). 시각은 줄 앞의 `15:00`, `15:00~16:30` 이나
+/// `오후 3시` 이고(`capture::event_line`) 날짜는 칸 `day` 다. 종류 낱말 없이 쓴 줄도 일정이다.
+async fn write_on_day(web: &Web, who: &Caller, form: &Form) -> Result<Done, Fail> {
+    let raw = form.get("text").unwrap_or("").trim();
+    let day = crate::events::day(form.get("day").unwrap_or("").trim()).ok_or((422, "bad_day"))?;
+    let line = capture::event_line(raw).map_err(|code| (422, code))?;
+    let key = form_key(form)?;
+    let mut item = vec![("kind", Value::str("event")), ("title", Value::str(&line.title)), ("day", Value::str(day.to_string()))];
+    for (name, at) in [("starts_at", line.start), ("ends_at", line.end)] {
+        if let Some((h, m)) = at {
+            item.push((name, Value::str(format!("{h:02}:{m:02}"))));
+        }
+    }
+    if !line.tags.is_empty() {
+        item.push(("tags", Value::List(line.tags.iter().map(Value::str).collect())));
+    }
+    send_capture(web, who, item, raw, &key, true, &line.title).await
 }
 
 fn dict(pairs: Vec<(&str, Value)>) -> Value {
@@ -239,6 +262,19 @@ async fn add_item(web: &Web, who: &Caller, p: &capture::Parsed, raw: &str, key: 
     if !p.tags.is_empty() {
         item.push(("tags", Value::List(p.tags.iter().map(Value::str).collect())));
     }
+    send_capture(web, who, item, raw, key, event, &p.title).await
+}
+
+/// 항목 하나를 `POST /capture` 로 넣는다. 받은 줄의 번호와 판으로 답한다.
+async fn send_capture(
+    web: &Web,
+    who: &Caller,
+    item: Vec<(&str, Value)>,
+    raw: &str,
+    key: &str,
+    event: bool,
+    title: &str,
+) -> Result<Done, Fail> {
     let (said_by, actor) = said(web, who);
     let mut body = vec![
         ("source_key", Value::str(format!("web:{key}"))),
@@ -258,7 +294,7 @@ async fn add_item(web: &Web, who: &Caller, p: &capture::Parsed, raw: &str, key: 
     Ok(Done {
         did: if event { "added_event" } else { "added" },
         item: id,
-        title: text(&made, "title").unwrap_or(&p.title).to_owned(),
+        title: text(&made, "title").unwrap_or(title).to_owned(),
         status: text(&made, "status").unwrap_or(if event { "active" } else { "todo" }).to_owned(),
         version: int(&made, "version").unwrap_or_else(|| "1".to_owned()),
         undo: None,
@@ -543,11 +579,13 @@ fn link_done(did: &'static str, id: &str, item: &Value) -> Done {
     }
 }
 
-/// 할 일과 상태 동작 뒤 돌아갈 곳: 할 일 다 보기, 그 항목 화면. 그 밖은 지금.
+/// 할 일과 상태 동작 뒤 돌아갈 곳: 할 일 다 보기, 그 항목 화면, 일정 화면, 기억 화면. 그 밖은 지금.
 fn task_back(form: &Form) -> String {
     match form.get("back") {
         Some(b) if b == crate::views::tasks::PATH => b.to_owned(),
         Some(b) if b.strip_prefix(crate::views::item::PREFIX).is_some_and(digits) => b.to_owned(),
+        // 일정 화면(틀과 고른 날은 받는 값만 남긴다)
+        Some(b) if b.split('?').next() == Some(crate::events::PATH) => crate::events::back_href(b.split_once('?').map_or("", |(_, q)| q)),
         // 기억 화면에서 버리고 되살리기(거르기는 받는 값만 남긴다)
         Some(b) if b.split('?').next() == Some(crate::views::memory::PATH) => {
             crate::memory::Look::parse(b.split_once('?').map_or("", |(_, q)| q)).href(crate::views::memory::PATH, None)
@@ -2110,6 +2148,8 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
             Err((status, code)) if fmt == Format::Html => return edit_again(web, who, first, &form, status, code).await,
             got => got,
         },
+        // 일정 화면의 고른 날에 넣기(칸 day)는 그 화면으로 돌아간다
+        "write" if form.get("day").is_some() => return answer_to(fmt, write_on_day(web, who, &form).await, &task_back(&form)),
         "write" => write_line(web, who, &form).await,
         "task_done" => return answer_to(fmt, set_task(web, who, first, "done", &form).await, &task_back(&form)),
         "task_drop" => return answer_to(fmt, set_task(web, who, first, "cancelled", &form).await, &task_back(&form)),

@@ -149,6 +149,100 @@ fn bot_name(w: &str) -> Option<&str> {
         .then_some(n)
 }
 
+/// `오전 3시`, `오후 3시 30분`, 붙여 쓴 `오후3시` 를 `i` 자리에서 읽는다. (시, 분)과 쓴 낱말 수.
+fn clock_words(words: &[&str], i: usize) -> Option<((i8, i8), usize)> {
+    let w = words.get(i)?;
+    let (plus, rest) = match (w.strip_prefix("오전"), w.strip_prefix("오후")) {
+        (Some(r), _) => (0, r),
+        (_, Some(r)) => (12, r),
+        _ => return None,
+    };
+    let (hour_at, mut used) = if rest.is_empty() { (words.get(i + 1).copied(), 2) } else { (Some(rest), 1) };
+    let h = hour_at.and_then(hour_word)?;
+    let m = words.get(i + used).copied().and_then(minute_word);
+    if m.is_some() {
+        used += 1;
+    }
+    Some(((h % 12 + plus, m.unwrap_or(0)), used))
+}
+
+/// `#낱말` 태그.
+fn tag_word(w: &str) -> Option<&str> {
+    w.strip_prefix('#').filter(|t| !t.is_empty() && !t.contains('#'))
+}
+
+/// 시각처럼 보이는 낱말(숫자로 시작하고 `:` 가 있다). 이런 낱말을 못 읽으면 제목으로 넘기지 않고 거절한다.
+fn clock_like(w: &str) -> bool {
+    w.as_bytes().first().is_some_and(u8::is_ascii_digit) && w.contains(':')
+}
+
+/// 일정 화면의 고른 날에 넣는 한 줄.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EventLine {
+    pub title: String,
+    pub start: Option<(u8, u8)>,
+    pub end: Option<(u8, u8)>,
+    pub tags: Vec<String>,
+}
+
+/// 고른 날에 넣는 일정 한 줄을 푼다. 줄 앞의 `15:00`(`9:05`), `15:00~16:30`(`-`, 띄어 쓴 `15:00 ~ 16:30` 도)이나
+/// `오전/오후 N시 M분` 이 시각이고 `#낱말` 은 태그다. 날짜는 고른 날이라 날 낱말(오늘, 내일)은 제목에 둔다.
+/// 못 읽으면 까닭 코드(words::reason).
+pub fn event_line(raw: &str) -> Result<EventLine, &'static str> {
+    let words: Vec<&str> = raw.split_whitespace().collect();
+    if words.is_empty() {
+        return Err("empty_text");
+    }
+    let (mut start, mut end, mut i) = (None, None, 0);
+    if clock_like(words[0]) {
+        let (a, b) = words[0].split_once(['~', '-']).unwrap_or((words[0], ""));
+        start = time_field(a)?;
+        end = time_field(b)?;
+        i = 1;
+        if end.is_none() {
+            // 띄어 쓴 끝 시각: `~ 16:30`, `~16:30`
+            let (next, used) = match words.get(1).copied() {
+                Some("~" | "-") => (words.get(2).copied(), 2),
+                Some(w) => (w.strip_prefix(['~', '-']), 1),
+                None => (None, 0),
+            };
+            if let Some(n) = next.filter(|n| clock_like(n)) {
+                end = time_field(n)?;
+                i += used;
+            }
+        }
+    }
+    let (mut out, mut tags): (Vec<&str>, Vec<String>) = (Vec::new(), Vec::new());
+    while i < words.len() {
+        if start.is_none()
+            && let Some(((h, m), used)) = clock_words(&words, i)
+        {
+            start = Some((h as u8, m as u8));
+            i += used;
+            continue;
+        }
+        match tag_word(words[i]) {
+            Some(t) if !tags.iter().any(|x| x == t) => tags.push(t.to_owned()),
+            Some(_) => {}
+            None => out.push(words[i]),
+        }
+        i += 1;
+    }
+    let title = out.join(" ");
+    if title.is_empty() {
+        return Err("empty_title");
+    }
+    if title.chars().count() > TITLE_MAX {
+        return Err("too_long");
+    }
+    if let (Some(s), Some(e)) = (start, end)
+        && e <= s
+    {
+        return Err("bad_range");
+    }
+    Ok(EventLine { title, start, end, tags })
+}
+
 pub fn parse(raw: &str) -> Line {
     let text = raw.trim();
     if text.is_empty() {
@@ -206,32 +300,18 @@ pub fn parse(raw: &str) -> Line {
             i += 1;
             continue;
         }
-        // 오전 3시, 오후 3시 30분. 붙여 쓴 「오후3시」 도 받는다
-        let (ap, rest) = match (w.strip_prefix("오전"), w.strip_prefix("오후")) {
-            (Some(r), _) => (Some(0), r),
-            (_, Some(r)) => (Some(12), r),
-            _ => (None, ""),
-        };
         if at.is_none()
-            && let Some(plus) = ap
+            && let Some((t, used)) = clock_words(&words, i)
         {
-            let (hour_at, used) = if rest.is_empty() { (words.get(i + 1).copied(), 2) } else { (Some(rest), 1) };
-            if let Some(h) = hour_at.and_then(hour_word) {
-                let mut used = used;
-                let m = words.get(i + used).copied().and_then(minute_word);
-                if m.is_some() {
-                    used += 1;
-                }
-                at = Some((h % 12 + plus, m.unwrap_or(0)));
-                // 할 일에는 시각 칸이 없어 낱말을 제목에 남긴다. 일정은 시각 칸으로 옮긴다
-                if kind == Kind::Task {
-                    out.extend(&words[i..i + used]);
-                }
-                i += used;
-                continue;
+            at = Some(t);
+            // 할 일에는 시각 칸이 없어 낱말을 제목에 남긴다. 일정은 시각 칸으로 옮긴다
+            if kind == Kind::Task {
+                out.extend(&words[i..i + used]);
             }
+            i += used;
+            continue;
         }
-        if let Some(t) = w.strip_prefix('#').filter(|t| !t.is_empty() && !t.contains('#')) {
+        if let Some(t) = tag_word(w) {
             if !tags.iter().any(|x| x == t) {
                 tags.push(t.to_owned());
             }
@@ -273,6 +353,29 @@ pub fn to_json(line: &Line) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn day_lines_read_a_leading_clock() {
+        let ok = |s: &str| event_line(s).unwrap();
+        let l = ok("15:00 회의 #일");
+        assert_eq!((l.title.as_str(), l.start, l.end, l.tags), ("회의", Some((15, 0)), None, vec!["일".to_owned()]));
+        assert_eq!((ok("9:05-10:30 아침 회의").start, ok("9:05-10:30 아침 회의").end), (Some((9, 5)), Some((10, 30))));
+        assert_eq!(ok("15:00~16:30 회의").end, Some((16, 30)));
+        assert_eq!(ok("15:00 ~ 16:30 회의").end, Some((16, 30)));
+        assert_eq!(ok("15:00 ~16:30 회의").title, "회의");
+        assert_eq!(ok("15:00~ 회의").end, None);
+        let l = ok("내일 오후 3시 30분 치과");
+        assert_eq!((l.title.as_str(), l.start), ("내일 치과", Some((15, 30))));
+        let l = ok("저녁 약속");
+        assert_eq!((l.title.as_str(), l.start), ("저녁 약속", None));
+        // 숫자가 시각 모양이 아니면 제목이다
+        assert_eq!(ok("3층 회의실").title, "3층 회의실");
+        assert_eq!(event_line("25:00 회의"), Err("bad_time"));
+        assert_eq!(event_line("15:00~14:00 회의"), Err("bad_range"));
+        assert_eq!(event_line("15:00"), Err("empty_title"));
+        assert_eq!(event_line("  "), Err("empty_text"));
+        assert_eq!(event_line(&format!("15:00 {}", "가".repeat(TITLE_MAX + 1))), Err("too_long"));
+    }
 
     fn w(s: &str) -> Parsed {
         match parse(s) {

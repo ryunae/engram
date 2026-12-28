@@ -125,7 +125,8 @@ mod tests {
         let js = String::from_utf8(ASSETS["web.js"].bytes.clone()).unwrap();
         assert!(!js.contains("eval(") && !js.contains("new Function") && !js.contains("innerHTML"));
         // 바이트로 센다(한글 주석은 글자마다 3바이트). 화면 31 의 서버에 닿지 않을 때 알림 줄과 친 글 지키기,
-        // 넓은 화면 세 칸의 자리 지키기와 곁 새로 받기, 움직임(쪽 사이 전환 이름표, 할 일 끝내기, 다시 읽기 때 줄 옮김)까지
-        assert!(js.len() < 16000, "{}", js.len());
+        // 넓은 화면 세 칸의 자리 지키기와 곁 새로 받기, 움직임(쪽 사이 전환 이름표, 할 일 끝내기, 다시 읽기 때 줄 옮김),
+        // 알림 뒤 주소에 보기 칸 남기기(일정 화면)까지
+        assert!(js.len() < 16500, "{}", js.len());
     }
 }

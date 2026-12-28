@@ -1284,7 +1284,7 @@ fn fail_pages_and_offline_on_every_width() {
     let mut b = Browser::launch();
     for (w, h, kind) in VIEWS {
         for (name, site_ports, path, fail_kind) in
-            [("missing", (s.local, s.served), "/events?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
+            [("missing", (s.local, s.served), "/notes?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
         {
             let mut view = View::new(w, h);
             if kind == "phone" {
@@ -2445,4 +2445,111 @@ fn ledger_pages_fit_every_width() {
     let errors = p.errors(&["status of 400"]);
     a.ok(errors.is_empty(), format!("검토 오류 {errors:?}"));
     a.check(&mut c, "폰 검토 모두 확인, 거래 고치기");
+}
+
+/// 일정 화면: 네 폭과 밝음·어둠에서 달, 주, 사흘을 연다. 가로로 넘치지 않고, 누르는 것은 44 이상, 탭과 위 막대가 들고,
+/// 고른 날의 넣기 칸이 아래 입력 칸과 같은 높이(공용 칸)다. 폰에서 달 칸을 눌러 날을 고르고 일정을 넣으면 그날로 돌아와 알림이 뜬다.
+#[test]
+fn events_pages_fit_every_width() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
+            let pages: &[(&str, &str)] = if scheme == "light" {
+                &[("/events", "month"), ("/events?w=2026-12-28", "week"), ("/events?t=2026-12-28", "days")]
+            } else {
+                &[("/events", "month"), ("/events?w=2026-12-28", "week")]
+            };
+            for (path, name) in pages {
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                let what = format!("events-{name} {w} {scheme}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][aria-current=page][href='/events']"), 1, format!("{what} 일정 탭이 열림"));
+                a.eq(p.count("[data-role=cal-day]"), 10, format!("{what} 날짜 목록"));
+                a.eq(p.count("[data-role=cal-add] input[name=text]"), 1, format!("{what} 고른 날 넣기 칸"));
+                match *name {
+                    "month" => a.eq(p.count(".calm [data-role=cal-cell]"), 42, format!("{what} 달 칸 42")),
+                    "week" => a.eq(p.count(".tcol"), 7, format!("{what} 하루 칸 일곱")),
+                    _ => a.eq(p.count(".tcol"), 3, format!("{what} 하루 칸 셋")),
+                }
+                if *name != "month" {
+                    // 겹치는 두 일정은 나란히(같은 줄에 서로 겹치지 않음)
+                    let x = p.rect("[data-role=cal-slot][data-id='401']");
+                    let y = p.rect("[data-role=cal-slot][data-id='433']");
+                    a.ok(x.x + x.w <= y.x + 0.5 && x.h > 0.0, format!("{what} 겹치는 일정 나란히 {x:?} {y:?}"));
+                }
+                // 칩 「3일」은 폰에서만
+                let days_chip =
+                    p.eval("getComputedStyle(document.querySelector('[data-role=cal-views] [data-code=days]')).display !== 'none'");
+                a.eq(days_chip.as_bool(), Some(w < 768), format!("{what} 3일 칩"));
+                let cap = p.rect("[data-role=capture] input[name=text]");
+                let add = p.rect("[data-role=cal-add] input[name=text]");
+                a.ok((cap.h - add.h).abs() < 0.5, format!("{what} 넣기 칸 높이 {} = 입력 칸 {}", add.h, cap.h));
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("events-{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+
+    // 폰: 달 칸에서 12월 30일을 고르고, 그날에 일정을 넣는다
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}/events"));
+    p.wait_for("document.readyState === 'complete'");
+    let mut a = Asserts::default();
+    const CELL: &str = "[data-role=cal-cell][data-day='2026-12-30']";
+    p.eval(&format!("document.querySelector(\"{CELL}\").scrollIntoView({{block: 'center'}})"));
+    p.click(CELL);
+    p.wait_for("location.search === '?m=2026-12&d=2026-12-30' && document.readyState === 'complete'");
+    a.eq(p.count("[data-role=cal-cell][data-day='2026-12-30'].sel"), 1, "고른 칸");
+    a.eq(p.count("[data-role=cal-day][data-day='2026-12-30'].sel [data-role=cal-add]"), 1, "그날 넣기 칸");
+    p.eval("document.querySelector('[data-role=cal-add] input[name=text]').scrollIntoView({block: 'center'})");
+    p.fill("[data-role=cal-add] input[name=text]", "15:00~16:00 회의");
+    p.click("[data-role=cal-add] button[type=submit]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=added_event]')");
+    let sent: Vec<Value> =
+        calls.lock().unwrap().iter().filter(|(m, p, _, _)| m == "POST" && p == "/capture").map(|(_, _, _, b)| b.clone()).collect();
+    a.eq(sent.len(), 1, "넣기 한 번");
+    a.eq(
+        sent[0]["items"].clone(),
+        json!([{"kind": "event", "title": "회의", "day": "2026-12-30", "starts_at": "15:00", "ends_at": "16:00"}]),
+        "그날 15:00~16:00",
+    );
+    a.eq(p.count("[data-role=cal-cell][data-day='2026-12-30'].sel"), 1, "넣은 뒤에도 그날을 고른 채");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "events-added-360", 360, 780, false);
+    }
+    // 주 칩으로 바꾸면 고른 날이 든 주
+    p.eval("document.querySelector('[data-role=cal-views] [data-code=week]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=cal-views] [data-code=week]");
+    p.wait_for("location.search === '?w=2026-12-28&d=2026-12-30' && document.readyState === 'complete'");
+    a.eq(p.count(".tcol.sel[data-day='2026-12-30']"), 1, "주에서도 고른 날");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    a.check(&mut c, "폰 날 고르고 일정 넣기");
 }
