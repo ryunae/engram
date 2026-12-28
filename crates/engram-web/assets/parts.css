@@ -64,7 +64,7 @@ button { font: inherit; color: inherit; }
   display: grid; justify-items: center; align-content: center; gap: 2px;
   font-size: var(--fs-sub); font-weight: var(--w-reg); color: var(--sub); text-decoration: none;
 }
-.tab > span { display: inline-flex; gap: 4px; align-items: baseline; }
+.tab > span { display: inline-flex; gap: 4px; align-items: baseline; white-space: nowrap; }
 .tab small { font-size: var(--fs-sub); font-weight: var(--w-reg); }
 .tab[aria-current="page"] { color: var(--ink); font-weight: var(--w-mid); }
 .tab[aria-current="page"]::before {
@@ -613,6 +613,9 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
   .tab[aria-current="page"] { background: var(--sur); }
   .tab[aria-current="page"]::before { display: none; }
   .tabs .fold { display: inline-flex; }
+  /* 모듈 칸이 셋부터는 칸 안 여백을 줄이고, 셋을 넘으면 넷째부터 접는다(위 막대 「연결」로 간다). 위 막대 한 줄에 드는 수다 */
+  .tabs.many .tab { padding: 0 var(--sp-2); }
+  .tabs .tfold { display: none; }
   .tabs .more { display: none; }
   .nowbar { bottom: var(--dock-h); }
 }
@@ -1041,4 +1044,46 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
     position: sticky; top: 0; max-height: calc(100dvh - var(--dock-h)); overflow-y: auto; overscroll-behavior: contain;
     border-left: 1px solid var(--line); padding: 0 var(--sp-3) var(--sp-4);
   }
+}
+
+/* 원고 화면(12/28, 옛 화면 /write 에서 옮김): 위 머리(.mshd, 올라가는 길과 제목), 원고 목록과 차례 줄(공용 link_row), 차례 들여쓰기
+   (.mtoc .d1 부터 .d4, 깊어도 넷째에서 멈춘다), 글 하나(.mpc, 고치기 양식과 본문 칸 .mstext, 읽기 본문 .msbody). 줄은 모두 줄 전체가
+   링크이고 오른쪽 끝에 화살표다. 제외는 예외 상태라 배지(공용 warn_badge) */
+.mshd { display: grid; gap: 2px; padding: var(--sp-2) var(--sp-4) 0; min-width: 0; }
+.mshd .up { justify-self: start; margin-left: -6px; color: var(--sub); max-width: 100%; }
+.mshd .up span { overflow: hidden; text-overflow: ellipsis; }
+.mshd .up .ic { transform: scaleX(-1); }
+.mshd .up:hover, .mshd .up:focus-visible { color: var(--ink); }
+.mshd h1 { font: var(--w-strong) var(--fs-h2)/1.35 var(--sans); margin: 0; overflow-wrap: anywhere; }
+.mshd .m { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin: 2px 0 0; font-size: var(--fs-sub); color: var(--sub); }
+.mshd .m > .m { margin: 0; }
+.mlist, .mtoc { display: grid; min-width: 0; }
+.mtoc { list-style: none; margin: var(--sp-1) 0 0; padding: 0; }
+.mlist > div, .mtoc > li { border-bottom: 1px solid var(--line); min-width: 0; }
+.ms .lrow .mt { flex: 1; display: grid; min-width: 0; padding: 4px 0; }
+.ms .mt .t { overflow-wrap: anywhere; }
+.ms .mt .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
+.ms .mt.head .t { font-weight: var(--w-mid); }
+.mtoc .d1 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-3)); }
+.mtoc .d2 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-3) * 2); }
+.mtoc .d3 > .lrow, .mtoc .d4 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-3) * 3); }
+.mpc { padding: 0 var(--sp-4); min-width: 0; }
+.mpc .edit { margin-top: var(--sp-3); }
+.fld .area.syn { min-height: 5.5em; }
+.fld .area.mstext { line-height: 1.8; }
+.mpc .hint { font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; margin: var(--sp-3) 0 0; }
+.mpc .hint.warn { color: var(--warn); }
+.mpc .hint > .ic { flex: none; margin-top: 2px; }
+.msyn { color: var(--sub); margin: var(--sp-3) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msbody { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; margin: var(--sp-3) 0 0; }
+.mpc .fld > .hint, .mpc .fld > .msbody { margin: 0; }
+.ms [data-role="ms-move"] > .acts { margin: var(--sp-3) 0 0; }
+.ms [data-role="ms-move"] .edit { margin-top: var(--sp-3); }
+@media (min-width: 768px) {
+  .mtoc .d1 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-4)); }
+  .mtoc .d2 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-4) * 2); }
+  .mtoc .d3 > .lrow, .mtoc .d4 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-4) * 3); }
+}
+@media (min-width: 1200px) {
+  .mshd, .mpc { padding-left: var(--sp-3); padding-right: var(--sp-3); }
 }

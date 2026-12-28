@@ -17,6 +17,9 @@ use crate::role;
 use crate::views::now;
 use crate::words;
 
+/// 원고 화면(`/write`). 이 파일의 공용 부품을 쓴다.
+mod ms;
+
 /// 폴링 htmx 설정. 표시 CSS 를 스스로 넣지 않게 한다(CSP).
 const HTMX_CONFIG: &str = r#"{"includeIndicatorCSS":false}"#;
 
@@ -851,17 +854,28 @@ pub fn switch(label: &str, on: bool, state: &str, act: Option<&Act>, describe: O
 }
 
 /// 안쪽 모듈 줄(「연결」 화면 아래). 있는지는 설정 파일이 정한다. 바깥 모듈은 위의 카드(`module_card`)다.
-pub fn modules(list: &[ModuleLine]) -> Html {
+pub fn modules(list: &[ModuleLine], you: &You) -> Html {
+    // 새 화면이 있는 켜진 안쪽 모듈은 그 화면으로 간다(폰에서 메뉴 칸이 접혀도 여기서 연다). 회계는 주인 쪽만 본다
+    let href = |l: &ModuleLine| match l.name {
+        _ if !l.on => None,
+        crate::views::ledger::MODULE if crate::views::ledger::owner_side(you.code) => Some(crate::views::ledger::INBOX),
+        crate::views::ms::MODULE => Some(crate::views::ms::PATH),
+        _ => None,
+    };
     html! {
         section.sec.mods data-role=(role::MODULES) aria-labelledby="h-mods" {
             h2 id="h-mods" { (words::MODULES_TITLE) }
             ul {
                 @for l in list {
                     li data-module=(l.name) data-on=(l.on) {
-                        span.mt {
-                            span { (l.title) }
-                            // 켜짐은 당연한 상태라 배지를 달지 않는다
-                            @if !l.on { span.st data-state="off" { (words::MODULE_OFF) } }
+                        @if let Some(h) = href(l) {
+                            (link_row(h, html! { span { (l.title) } }))
+                        } @else {
+                            span.mt {
+                                span { (l.title) }
+                                // 켜짐은 당연한 상태라 배지를 달지 않는다
+                                @if !l.on { span.st data-state="off" { (words::MODULE_OFF) } }
+                            }
                         }
                     }
                 }
@@ -1010,7 +1024,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Section(s) => section(s, you),
         Block::Bot(c) => bot_card(c, you),
         Block::Set(v) => set_view(v, you),
-        Block::Modules(m) => modules(m),
+        Block::Modules(m) => modules(m, you),
         Block::Module(m) => module_card(m),
         Block::Map(m) => star_map(m),
         Block::Star(h) => star_head(h, you),
@@ -1022,6 +1036,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Ledger(v) => ledger(v, you),
         Block::Memory(v) => memory(v, you),
         Block::Cal(v) => cal(v, you),
+        Block::Ms(v) => ms::view(v, you),
     }
 }
 
@@ -1505,6 +1520,9 @@ pub fn toast(t: &Toast, you: &You) -> Html {
 
 /// 폰 아래 막대에 그대로 두는 바깥 모듈 칸 수. 넘으면 첫 칸 뒤는 접고 「모듈」 칸(연결 화면)으로 간다.
 const PHONE_MODS: usize = 2;
+/// 768 부터 위 막대에 두는 모듈 칸 수. 위 막대는 어느 폭이나 쪽 폭(760)이라 기본 칸 넷과 함께 한 줄에 드는 수다(칸이 폰보다
+/// 많으면 칸 안 여백을 줄인다). 넘는 칸은 접고 위 막대의 「연결」로 간다.
+const TOP_MODS: usize = 3;
 
 /// 탭. 폰은 아래 막대, 768 부터는 위 막대 안. 아직 없는 화면은 누르지 못하게 「준비 중」으로 둔다.
 /// 켜진 바깥 모듈은 기본 탭 뒤에 그 이름으로 칸이 생긴다(끄면 사라진다). 연결 전이면 그림이 경고로 바뀐다.
@@ -1520,21 +1538,23 @@ pub fn tabs(current: Option<Tab>, mods: &[ModTab]) -> Html {
         }
     };
     let fold = mods.len() > PHONE_MODS;
+    // 지금 연 모듈이 폰에서 접혔으면 「모듈」 칸이 열린 칸이다
+    let folded_here = fold && mods.iter().skip(1).any(|m| current == Some(Tab::Module(m.name)));
     html! {
-        nav.tabs data-role=(role::TABS) aria-label=(words::MAIN_NAV) {
+        nav.tabs.many[fold] data-role=(role::TABS) aria-label=(words::MAIN_NAV) {
             (item(Tab::Now, Some("/now"), Icon::Now, words::TAB_NOW))
             (item(Tab::Events, Some(crate::events::PATH), Icon::Event, words::TAB_EVENTS))
             (item(Tab::Stars, Some(crate::views::stars::PATH), Icon::Stars, words::TAB_STARS))
             (item(Tab::Bots, Some(crate::views::bots::PATH), Icon::Bots, words::TAB_BOTS))
             @for (i, m) in mods.iter().enumerate() {
                 @let here = current == Some(Tab::Module(m.name));
-                a.tab.wn[m.warn].fold[fold && i > 0] href=(m.href) data-role=(role::TAB) data-module=(m.name) aria-current=[here.then_some("page")] {
+                a.tab.wn[m.warn].fold[fold && i > 0].tfold[i >= TOP_MODS] href=(m.href) data-role=(role::TAB) data-module=(m.name) aria-current=[here.then_some("page")] {
                     (icon(if m.warn { Icon::Warn } else { m.icon }, Size::Menu))
                     span { (m.title) @if m.warn { span.vh { ", " (words::LINK_WAITING) } } }
                 }
             }
             @if fold {
-                a.tab.more href=(crate::outer::PATH) data-role=(role::TAB) aria-current=[(current == Some(Tab::Links)).then_some("page")] {
+                a.tab.more href=(crate::outer::PATH) data-role=(role::TAB) aria-current=[(current == Some(Tab::Links) || folded_here).then_some("page")] {
                     (icon(Icon::Layers, Size::Menu)) span { (words::MENU_MORE) }
                 }
             }
@@ -1773,13 +1793,14 @@ fn fold(id: &str, code: &str, date: Option<&str>, title: &str, meta: &[String], 
 }
 
 /// 고르기 칸(공용 부품). 입력 칸과 같은 `.fld .in` 테두리와 높이에 선 아이콘 화살표. 묶음 이름이 비면 묶지 않는다.
+/// 빈 값 이름(`none`)이 비면 빈 값을 고를 수 없다(늘 값이 있는 칸, 원고가 처음 씀).
 pub fn choice(label: &str, name: &str, none: &str, groups: &[crate::ledger::Choice], on: &str, required: bool) -> Html {
     html! {
         label.fld {
             span.lb { (label) }
             span.in.sel {
                 select name=(name) required[required] {
-                    option value="" selected[on.is_empty()] { (none) }
+                    @if !none.is_empty() { option value="" selected[on.is_empty()] { (none) } }
                     @for g in groups {
                         @if g.label.is_empty() {
                             @for (v, t) in &g.opts { option value=(v) selected[on == v.as_str()] { (t) } }

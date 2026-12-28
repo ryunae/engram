@@ -185,6 +185,11 @@ pub const ACTIONS: &[Action] = &[
     built(act("ledger_receipt", Post, "/ledger/txn/{id}/receipts", Who::Human, L::None, words::LG_ACT_RECEIPT)),
     built(act("ledger_receipt_drop", Post, "/ledger/txn/{id}/receipts/{file}/drop", Who::Human, L::None, words::LG_ACT_RECEIPT_DROP)),
     built(act("ledger_opening", Post, "/ledger/balances/fix", Who::Human, L::None, words::LG_ACT_OPENING)),
+    // 원고(모듈 manuscript, 사람만, 2026-12-28 옛 화면 /write 에서 옮김). `{book}` 은 원고, `{id}` 는 그 안의 글이다.
+    // 새 글(장면, 장, 회차), 옮기기(칸 to = `<부모>-<이 글 앞|end>`), 고치기(제목, 줄거리, 진행, 원고에 넣기, 본문). 지우기는 없다
+    built(act("ms_add", Post, "/write/{book}/add", Who::Human, L::None, words::MS_ACT_ADD)),
+    built(act("ms_move", Post, "/write/{book}/{id}/move", Who::Human, L::None, words::MS_ACT_MOVE)),
+    built(act("ms_save", Post, "/write/{book}/{id}", Who::Human, L::None, words::MS_ACT_SAVE)),
     act("delegate", Post, "/delegations", Who::Human, L::None, words::ACT_DELEGATE),
     built(act("propose", Post, "/proposals", Who::Bot, L::None, words::ACT_PROPOSE)),
     built(act("accept", Post, "/proposals/{id}/accept", Who::Human, L::None, words::ACT_ACCEPT)),
@@ -319,6 +324,9 @@ mod tests {
                 "ledger_receipt",
                 "ledger_receipt_drop",
                 "ledger_opening",
+                "ms_add",
+                "ms_move",
+                "ms_save",
                 "delegate",
                 "accept",
                 "reject",
@@ -376,6 +384,9 @@ mod tests {
         assert_eq!(find("event_detach").path_with(&["401", "2027-01-12"]).as_deref(), Some("/items/401/days/2027-01-12/detach"));
         assert_eq!(find("event_skip").path_with(&["401", "2027/01/12"]), None);
         assert_eq!(find("task_attach").path_with(&["401"]).as_deref(), Some("/items/401/tasks"));
+        assert_eq!(find("ms_add").path_with(&["5208"]).as_deref(), Some("/write/5208/add"));
+        assert_eq!(find("ms_move").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210/move"));
+        assert_eq!(find("ms_save").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210"));
     }
 
     #[test]
@@ -402,8 +413,8 @@ mod tests {
         ] {
             assert_eq!(gate(find(name), &bot, Door::Local, &h), Err((403, "human_only")), "{name}");
         }
-        // 회계 쓰기는 봇이 못 한다(장부는 주인만)
-        for a in ACTIONS.iter().filter(|a| a.name.starts_with("ledger_")) {
+        // 회계 쓰기와 원고 쓰기는 봇이 못 한다(장부는 주인만, 원고는 봇이 제안만)
+        for a in ACTIONS.iter().filter(|a| a.name.starts_with("ledger_") || a.name.starts_with("ms_")) {
             assert_eq!(gate(a, &bot, Door::Served, &h), Err((403, "human_only")), "{}", a.name);
         }
         assert_eq!(gate(find("propose"), &Caller::Local, Door::Local, &h), Err((403, "bot_only")));

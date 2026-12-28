@@ -338,6 +338,8 @@ pub enum Block {
     Memory(Box<crate::memory::MemoryView>),
     /// 일정 화면(`/events`, 달·주·사흘 칸과 날짜 목록). 내용과 .md·.json 은 `events`, HTML 은 `parts::cal`.
     Cal(Box<crate::events::CalView>),
+    /// 원고 화면(`/write`, 원고 목록, 차례, 글 하나). 내용과 .md·.json 은 `ms`, HTML 은 `parts::ms`.
+    Ms(Box<crate::ms::MsView>),
 }
 
 /// 리베레토로 보낼 글. 보내기 전 확인(`check`)과 보낸 줄 하나(`sent`)가 같은 부품이다. 나갈 제목과 본문은 받는 쪽에 가는
@@ -1328,6 +1330,7 @@ impl Doc {
                 Block::Ledger(v) => crate::ledger::acts(v).into_iter().for_each(|a| add(a.action)),
                 Block::Memory(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::Cal(v) => v.acts().into_iter().for_each(|a| add(a.action)),
+                Block::Ms(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 _ => {}
             }
         }
@@ -2276,6 +2279,7 @@ fn block_json(b: &Block) -> Value {
         Block::Ledger(v) => crate::ledger::to_json(v),
         Block::Memory(v) => crate::memory::to_json(v),
         Block::Cal(v) => crate::events::to_json(v),
+        Block::Ms(v) => crate::ms::to_json(v),
     }
 }
 
@@ -2836,6 +2840,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Ledger(v) => out.push_str(&crate::ledger::to_md(v)),
             Block::Memory(v) => out.push_str(&crate::memory::to_md(v)),
             Block::Cal(v) => out.push_str(&crate::events::to_md(v)),
+            Block::Ms(v) => out.push_str(&crate::ms::to_md(v)),
         }
     }
     if d.path.is_some() {

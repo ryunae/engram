@@ -979,6 +979,7 @@ dependencies = [
  "engram-band",
  "engram-base",
  "engram-cli",
+ "engram-compile",
  "engram-core",
  "engram-ics",
  "engram-mdhtml",

@@ -162,9 +162,9 @@ pub fn menu_tab(web: &Web, you: &You) -> Option<ModTab> {
     })
 }
 
-/// 메뉴 칸: 회계 칸이 있으면 바깥 모듈 칸 앞에 둔다(폰에서 접히지 않게).
+/// 메뉴 칸: 안쪽 모듈(회계, 원고) 칸이 있으면 바깥 모듈 칸 앞에 둔다(엔그램 제 화면이 먼저, 칸이 많아 접힐 때 바깥 칸이 먼저 접힌다).
 pub fn menu(web: &Web, you: &You, mods: &[ModTab]) -> Vec<ModTab> {
-    menu_tab(web, you).into_iter().chain(mods.iter().cloned()).collect()
+    menu_tab(web, you).into_iter().chain(crate::views::ms::menu_tab(web, you)).chain(mods.iter().cloned()).collect()
 }
 
 /// 회계를 열 수 없으면 그 거절 페이지.
