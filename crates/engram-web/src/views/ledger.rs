@@ -101,6 +101,7 @@ pub const DID_CODES: &[&str] = &[
     "ledger_balance_same",
     "ledger_added",
     "ledger_drafted",
+    "ledger_post_held",
 ];
 pub const SAY_CODES: &[&str] = &[
     "ledger_need_category",
@@ -254,7 +255,8 @@ fn toast(ask: &Ask<'_>) -> Option<Toast> {
         "ledger_auto" => ask.run.filter(|r| digits(r)).and_then(|r| Act::new(find("ledger_undo"), &[r], false)),
         _ => None,
     };
-    Some(Toast { code, text: words::lg_did(code, count, &month), warn: false, undo })
+    // 확정이 끊겨 임시 저장으로 남은 것은 해낸 일이 아니라 경고다
+    Some(Toast { code, text: words::lg_did(code, count, &month), warn: *code == "ledger_post_held", undo })
 }
 
 fn old_links(web: &Web) -> Vec<(&'static str, String)> {

@@ -1333,6 +1333,32 @@ fn form_key(html: &str, action: &str) -> String {
 }
 
 #[test]
+fn add_entry_keeps_the_draft_when_posting_is_cut() {
+    // 내역 추가는 임시 저장(`/ledger/draft`) 뒤 확정(`/ledger/post`) 두 번 부른다. 그사이 끊기면 임시 저장은 남는데 거절로
+    // 돌려주고 친 값을 다시 그려서, 다시 누르면 임시 저장이 하나 더 생겼다(한 번에 확정하면 돈이 두 번 잡힌다)
+    let (api, _, calls) = ledger_api();
+    let s = site(&api.url(), "");
+    let key = form_key(&get(s.served, "/ledger/txns?month=2026-12").text(), "/ledger/txns/add");
+    let form = format!("key={key}&amount=12000&date=2026-12-27&account=LIA.CARD.A&category=EXP.FOOD&entity=home&memo={CUT_MEMO}");
+    let (drafts, posts) = (sent(&calls, "/ledger/draft").len(), sent(&calls, "/ledger/post").len());
+    let held = "/ledger/txns?month=2026-12&acc=LIA.CARD.A&ent=home&did=ledger_post_held";
+    assert_eq!(location(&post(s.served, "/ledger/txns/add", &form)), held);
+    assert_eq!((sent(&calls, "/ledger/draft").len() - drafts, sent(&calls, "/ledger/post").len() - posts), (1, 1));
+    // 다시 눌러도 임시 저장을 또 만들지 않는다
+    assert_eq!(location(&post(s.served, "/ledger/txns/add", &form)), held);
+    assert_eq!(sent(&calls, "/ledger/draft").len() - drafts, 1);
+    // 알림은 경고로, 다시 넣지 말라고 한다
+    let html = get(s.served, held).text();
+    assert!(html.contains("class=\"toast warn\" data-role=\"toast\" data-code=\"ledger_post_held\""), "{html}");
+    assert!(html.contains("다시 넣지 말고"), "{html}");
+    // .json 은 남은 임시 저장 거래를 준다
+    let r = json_post(s.served, "/ledger/txns/add", &form.replace(&format!("key={key}&"), ""));
+    let j = r.json();
+    assert_eq!((r.status, j["did"].as_str(), j["goto"].as_str()), (200, Some("ledger_post_held"), Some(&format!("/ledger/txn/{CUT}")[..])));
+    assert_eq!(j["result"]["state"], "draft");
+}
+
+#[test]
 fn add_and_receipt_twice_save_once() {
     // 두 번 누름(같은 양식을 두 번 보냄): API 에 열쇠가 없어 거래와 영수증이 둘 생겼다. 양식 열쇠로 한 번만 한다
     let (api, _, calls) = ledger_api();

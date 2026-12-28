@@ -35,8 +35,8 @@
 //! - 내역 추가(`POST /ledger/txns/add`): 칸 `amount`(원, 부호 없이), `date`, `account`(통장/카드), `category`, `entity`, `counterparty`,
 //!   `memo`, `vat`(세액) 또는 `vat10`(금액의 11분의 1, 반올림), `draft`. 분류 계정의 종류로 방향을 정한다: 수입이면 통장/카드에
 //!   들어온 돈(+), 지출이면 나간 돈(-), 통장·카드·자본이면 이체(보내는 통장/카드에서 나간 돈, 세액은 넣지 않는다). 가계부식
-//!   본문으로 `POST /ledger/draft` 를 부르고 `draft` 가 아니면 바로 `POST /ledger/post` 로 확정한다. 확정이 거절되면 임시 저장은
-//!   남는다(검토에서 확정). 받지 않으면 친 값 그대로 내역 화면을 다시 그린다.
+//!   본문으로 `POST /ledger/draft` 를 부르고 `draft` 가 아니면 바로 `POST /ledger/post` 로 확정한다. 확정이 안 되면 임시 저장은
+//!   남고 그렇게 알린다(`ledger_post_held`, 검토에서 확정). 받지 않으면 친 값 그대로 내역 화면을 다시 그린다.
 //!
 //! 답: 화면 양식(HTML)은 303 으로 받은 내역(`/ledger/inbox`), 검토, 그 거래, 잔액, 그 달 마감 화면에 돌아가 알림을 띄운다.
 //! `.json`·`.md`(Accept)로 물으면 결과를 바로 준다. 설정에서 회계 모듈이 꺼져 있으면 없는 주소(404 페이지)다.
@@ -646,7 +646,14 @@ async fn act(web: &Web, who: &Caller, name: &str, vals: &[String], form: &[(Stri
             let out = if draft {
                 made
             } else {
-                call(web, b, "/ledger/post", body(vec![("ids", Value::List(vec![num(&tid)])), ("actor", owner)])).await?
+                match call(web, b, "/ledger/post", body(vec![("ids", Value::List(vec![num(&tid)])), ("actor", owner)])).await {
+                    Ok(v) => v,
+                    // 임시 저장은 됐고 확정만 안 되면(그사이 API 가 끊김 등) 거절로 돌려주지 않는다. 친 값을 다시 그리면 다시 눌러
+                    // 임시 저장이 하나 더 생긴다. 남은 임시 저장을 알리고(검토에서 확정) 양식 열쇠도 이 답으로 묶는다
+                    Err(_) => {
+                        return Ok(Did { code: "ledger_post_held", n: 0, run: None, out: made, goto: Some(txn_href(&tid)) });
+                    }
+                }
             };
             // 화면 양식은 넣은 날의 달 내역으로 돌아간다(`back`). .json·.md 는 새 거래 주소를 준다
             Ok(Did { code: if draft { "ledger_drafted" } else { "ledger_added" }, n: 0, run: None, out, goto: Some(txn_href(&tid)) })

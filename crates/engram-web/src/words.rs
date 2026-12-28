@@ -2156,6 +2156,7 @@ pub fn lg_did(code: &str, n: usize, month: &str) -> String {
         "ledger_balance_same" => "장부 잔액과 같습니다. 대조한 잔액만 적어 두었습니다.".to_owned(),
         "ledger_added" => "저장했습니다.".to_owned(),
         "ledger_drafted" => "임시 저장했습니다. 검토에서 확정합니다.".to_owned(),
+        "ledger_post_held" => "임시 저장까지 했고 확정은 끊겼습니다. 다시 넣지 말고 검토에서 확인해 주세요.".to_owned(),
         _ => String::new(),
     }
 }
