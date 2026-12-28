@@ -30,6 +30,7 @@ pub mod ms_file;
 pub mod ms_lib;
 pub mod ms_read;
 pub mod ms_write;
+pub mod note_import;
 pub mod note_list;
 pub mod note_types;
 pub mod notes;

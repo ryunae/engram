@@ -21,6 +21,7 @@ use crate::words;
 mod ledger_accounts;
 mod ms;
 mod ms_more;
+mod note_import;
 mod note_types;
 
 /// 폴링 htmx 설정. 표시 CSS 를 스스로 넣지 않게 한다(CSP).
@@ -420,10 +421,19 @@ pub(crate) fn field_in(label: &str, name: &str, value: &str, max: usize, hint: O
 
 /// 파일 고르기 칸(공용 부품, 입력 칸과 같은 `.fld .in`). 하나만 고른다. `accept` 가 비면 아무 파일이나 받는다.
 pub(crate) fn file_field(label: &str, name: &str, accept: &str, hint: Option<&str>) -> Html {
+    file_input(label, name, accept, hint, false)
+}
+
+/// 여러 파일 고르기 칸(공용 부품, `file_field` 와 같은 칸에 `multiple`). 노트 파일 가져오기가 처음 쓴다.
+pub(crate) fn files_field(label: &str, name: &str, accept: &str, hint: Option<&str>) -> Html {
+    file_input(label, name, accept, hint, true)
+}
+
+fn file_input(label: &str, name: &str, accept: &str, hint: Option<&str>, many: bool) -> Html {
     html! {
         label.fld.file {
             span.lb { (label) }
-            span.in { input type="file" name=(name) accept=[(!accept.is_empty()).then_some(accept)] required; }
+            span.in { input type="file" name=(name) accept=[(!accept.is_empty()).then_some(accept)] multiple[many] required; }
             @if let Some(h) = hint { span.hint { (h) } }
         }
     }
@@ -1176,6 +1186,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Meals(v) => meals(v, you),
         Block::Ms(v) => ms::view(v, you),
         Block::Types(v) => note_types::view(v, you),
+        Block::NoteImport(v) => note_import::view(v, you),
     }
 }
 

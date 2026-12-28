@@ -1236,11 +1236,11 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .upbar .said { font-size: var(--fs-sub); color: var(--sub); }
 .upbar .said.warn { color: var(--warn); }
 textarea.area.drop { outline: 2px dashed var(--ink); outline-offset: 2px; }
-/* 노트 목록(/notes, 12/29): 머리(이름과 수 | 태그, 새 노트), 찾기 칸, 쓴 사람 칩, 정렬 칩, 거르기와 최근 연 노트 묶음, 줄, 끊긴 링크 묶음 */
+/* 노트 목록(/notes, 12/29): 머리(.nhd 이름과 수 | 태그, 틀, 새 노트. 새 노트 화면 머리도 쓴다), 찾기 칸, 쓴 사람 칩, 정렬 칩, 거르기와 최근 연 노트 묶음, 줄, 끊긴 링크 묶음 */
 .nlist { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
 .nlist > *, .nlist form { min-width: 0; }
-.nlist .nhd { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); }
-.nlist .nhd h2 { margin: 0; }
+.nhd { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); }
+.nhd h2 { margin: 0; }
 .nlist .grp { margin: 0; }
 .nlist .empty, .nlist .more { margin: var(--sp-1) 0; }
 .nlist .bl { padding: var(--sp-1) 0; border-bottom: 1px solid var(--line); min-width: 0; }

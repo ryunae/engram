@@ -2338,6 +2338,9 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
     if matches!(action.name, "file_add" | "item_file") {
         return crate::notes_write::upload(web, who, action, &vals, req, fmt).await;
     }
+    if action.name == "note_import" {
+        return crate::note_import::run(web, who, req, fmt).await;
+    }
     let max = match action.name {
         "edit" | "note_new" | "type_body" => EDIT_BODY_MAX,
         "ms_save" => MS_BODY_MAX,

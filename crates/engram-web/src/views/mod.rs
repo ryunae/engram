@@ -74,6 +74,7 @@ const NEW_PATHS: &[&str] = &[
     "/about",
     "/memory",
     "/notes/new",
+    "/notes/import",
     "/tags",
     "/types",
     "/modules",
@@ -352,6 +353,15 @@ async fn note_new_page(State(web): State<Arc<Web>>, Extension(who): Extension<Ca
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
     let draft = notes::Draft { title: one("title").unwrap_or("").to_owned(), ..Default::default() };
     let d = notes::new_note(&web, &who, draft, one("say"));
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 노트 파일 가져오기(`/notes/import`, `?say=` 거절 알림). 가져오기(POST)는 동작 표가 단다.
+async fn note_import_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let say = query.get("say").and_then(|v| v.first()).map(String::as_str);
+    let d = crate::note_import::page(&who, say);
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
@@ -686,6 +696,9 @@ pub fn routes() -> Router<Arc<Web>> {
         .route(crate::notes::NEW_PATH, get(note_new_page))
         .route("/notes/new.md", get(note_new_page))
         .route("/notes/new.json", get(note_new_page))
+        .route(crate::note_import::PATH, get(note_import_page))
+        .route("/notes/import.md", get(note_import_page))
+        .route("/notes/import.json", get(note_import_page))
         .route(crate::notes::TAGS_PATH, get(tags_page))
         .route("/tags.md", get(tags_page))
         .route("/tags.json", get(tags_page))

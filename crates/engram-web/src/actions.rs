@@ -151,6 +151,8 @@ pub const ACTIONS: &[Action] = &[
     // 모두 사람만 한다(봇은 노트 본문을 고치지 않고, 태그 정리는 API 도 주인만 받는다). `file_add` 는 올리기만 하고 본문에 넣을
     // 글(`![그림](/img/N)`)을 돌려준다(고치는 칸의 붙여넣기, 끌어다 놓기). `item_file` 은 올린 뒤 본문 끝에 넣는다(스크립트 없이 된다)
     built(act("note_new", Post, "/notes/new", Who::Human, L::None, words::ACT_NOTE_NEW)),
+    // 노트 파일 가져오기(2026-12-29): .md, .txt 여러 개를 노트로(multipart, 결과를 그 자리에서 그린다)
+    built(act("note_import", Post, "/notes/import", Who::Human, L::None, words::ACT_NOTE_IMPORT)),
     built(act("version_restore", Post, "/items/{id}/versions/{v}/restore", Who::Human, L::None, words::ACT_VERSION_RESTORE)),
     built(act("file_add", Post, "/files", Who::Human, L::None, words::ACT_FILE_ADD)),
     built(act("item_file", Post, "/items/{id}/files", Who::Human, L::None, words::ACT_ITEM_FILE)),
@@ -330,6 +332,7 @@ mod tests {
                 "item_trash",
                 "item_restore",
                 "note_new",
+                "note_import",
                 "version_restore",
                 "file_add",
                 "item_file",
@@ -468,6 +471,7 @@ mod tests {
             "memory_confirm",
             "memory_replace",
             "note_new",
+            "note_import",
             "version_restore",
             "file_add",
             "item_file",

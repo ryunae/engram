@@ -2984,6 +2984,92 @@ fn type_pages_fit_every_width() {
     assert!(calls.lock().unwrap().is_empty(), "보기만 했다");
 }
 
+/// 노트 파일 가져오기(`/notes/import`): 네 폭과 밝음·어둠에서 양식을 열고, 파일 셋(하나는 그림)을 골라 보내 결과를 본다.
+/// 가로로 넘치지 않고, 누르는 것은 44 이상, 파일 칸과 태그 칸은 같은 높이(공용 칸), 가져온 노트 줄은 그 노트로 가는 줄이다.
+#[test]
+fn import_page_fits_every_width() {
+    let (api, calls, store) = common::import::import_api();
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let mut p = b.page(view.clone(), move |r| forward(open, to, true, r));
+            p.goto(&format!("http://127.0.0.1:{open}/notes/import"));
+            p.wait_for("document.readyState === 'complete'");
+            for done in [false, true] {
+                let what = format!("import{} {w} {scheme}", if done { "-done" } else { "" });
+                let mut a = Asserts::default();
+                if done {
+                    // 그림 하나는 건너뛰고 둘은 노트로(폭마다 글이 달라 새로 만든다)
+                    p.eval(&format!(
+                        "(() => {{ const dt = new DataTransfer();\
+                         dt.items.add(new File(['# 주간 회의\\n- 예시 안건 {w} {scheme}'], '회의.md', {{type: 'text/markdown'}}));\
+                         dt.items.add(new File(['예시 메모 {w} {scheme}'], '아주 긴 이름의 메모 파일 예시 {w}.txt', {{type: 'text/plain'}}));\
+                         dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], '그림.png', {{type: 'image/png'}}));\
+                         document.querySelector('[data-role=note-import-form] input[type=file]').files = dt.files; }})()"
+                    ));
+                    p.eval("document.querySelector('[data-role=note-import-form] button[type=submit]').scrollIntoView({block: 'center'})");
+                    p.click("[data-role=note-import-form] button[type=submit]");
+                    p.wait_for(
+                        "!!document.querySelector('[data-role=toast][data-code=note_imported]') && document.readyState === 'complete'",
+                    );
+                    a.eq(
+                        p.count("[data-role=import-got] [data-role=import-file][data-state=made] a.lrow"),
+                        2,
+                        format!("{what} 가져온 노트 둘"),
+                    );
+                    a.eq(p.count("[data-role=import-left] [data-role=import-file][data-state=skipped]"), 1, format!("{what} 건너뛴 그림"));
+                    let row = p.rect("[data-role=import-got] a.lrow");
+                    a.ok(row.h >= 44.0 && row.x + row.w <= w as f64 + 0.5, format!("{what} 노트 줄 {row:?}"));
+                } else {
+                    a.eq(p.count("[data-role=tab][href='/notes'][aria-current=page]"), 1, format!("{what} 노트 칸이 열림"));
+                    a.eq(p.count("[data-role=note-import-form] input[type=file][multiple]"), 1, format!("{what} 여러 파일 칸"));
+                }
+                let v = p.eval(
+                    "[...document.querySelectorAll('[data-role=note-import-form] .fld .in')].map(e => { const r = e.getBoundingClientRect(); return [r.height, r.right]; })",
+                );
+                let hs: Vec<(f64, f64)> = v.as_array().unwrap().iter().map(|x| (x[0].as_f64().unwrap(), x[1].as_f64().unwrap())).collect();
+                // 파일 칸은 고르기 단추가 들어 글 칸보다 조금 높다(공용 .fld.file). 오른쪽 끝은 같다
+                a.eq(hs.len(), 2, format!("{what} 파일, 태그 칸"));
+                let right = hs.first().map_or(0.0, |x| x.1);
+                a.ok(
+                    hs.iter().all(|(h, r)| *h >= 44.0 && (r - right).abs() < 0.5 && *r <= w as f64 + 0.5),
+                    format!("{what} 칸 높이와 폭 {hs:?}"),
+                );
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    let name = if done { "import-done" } else { "import" };
+                    p.eval("window.scrollTo(0, 0)");
+                    shoot(&mut p, d, &format!("{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+    assert_eq!(store.lock().unwrap().items.len(), 16, "폭 넷, 색 둘, 노트 둘");
+    assert!(calls.lock().unwrap().iter().all(|(m, p, _, _)| m == "POST" && p == "/capture"));
+}
+
 /// 노트 손보기 화면: 새 노트, 버전 목록과 읽기와 비교, 태그와 미리 보기, 항목 화면의 파일 올리기 양식을 네 폭과 밝음·어둠에서 연다.
 /// 가로로 넘치지 않고, 누르는 것은 44 이상, 입력 칸은 위 입력 칸과 같은 높이(공용 칸)다. 폰에서 본문 칸에 파일을 고르고 붙여 넣으면
 /// 커서 자리에 마크다운이 들어가고, 새 노트를 만들고, 항목에 파일을 올리고, 태그를 합쳤다가 되돌리고, 옛 버전으로 되돌린다.

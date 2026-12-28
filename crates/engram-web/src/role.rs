@@ -300,3 +300,9 @@ pub const TYPE_LABEL: &str = "type-label";
 pub const TYPE_OPTION: &str = "type-option";
 pub const TYPE_ADD: &str = "type-add";
 pub const TYPE_BODY: &str = "type-body";
+/// 노트 파일 가져오기(`/notes/import`): 화면 전체, 양식, 가져온 노트와 건너뛴 파일 묶음, 파일 한 줄(`data-state`).
+pub const NOTE_IMPORT: &str = "note-import";
+pub const NI_FORM: &str = "note-import-form";
+pub const NI_GOT: &str = "import-got";
+pub const NI_LEFT: &str = "import-left";
+pub const NI_ROW: &str = "import-file";

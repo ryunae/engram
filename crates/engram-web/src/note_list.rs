@@ -196,8 +196,6 @@ pub struct NoteList {
     pub broken: Vec<Broken>,
     /// 새 노트 주소(쓸 수 있는 사람에게만). 태그 하나로 거른 목록이면 그 태그를 달고 연다.
     pub new_href: Option<String>,
-    /// 옛 화면에만 있는 것(파일 가져오기).
-    pub old: Vec<(&'static str, String)>,
 }
 
 /// 날짜 칸(`2026-12-29`). 못 읽으면 None.
@@ -327,7 +325,6 @@ pub fn html(v: &NoteList, you: &You) -> Html {
                     }))
                 }
             }
-            @if !v.old.is_empty() { (parts::old_links(words::LG_OLD, &v.old)) }
         }
     }
 }
@@ -469,7 +466,6 @@ pub fn to_json(v: &NoteList) -> Value {
             ),
         ),
         ("new_href", v.new_href.as_deref().map_or(Value::Null, Value::str)),
-        ("old", Value::List(v.old.iter().map(|(t, h)| Value::dict([("title", Value::str(*t)), ("href", Value::str(h))])).collect())),
     ])
 }
 
@@ -539,11 +535,6 @@ pub fn to_md(v: &NoteList) -> String {
             let callers: Vec<String> = b.callers.iter().map(|(t, h)| format!("[{t}]({h})")).collect();
             out.push_str(&format!("- {name} {} | {}\n", b.n, callers.join(" | ")));
         }
-    }
-    if !v.old.is_empty() {
-        out.push_str(&format!("\n{}: ", words::LG_OLD));
-        out.push_str(&v.old.iter().map(|(t, h)| format!("[{t}]({h})")).collect::<Vec<_>>().join(" | "));
-        out.push('\n');
     }
     out
 }

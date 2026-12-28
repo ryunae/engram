@@ -289,7 +289,14 @@ fn can(a: &Act, you: &You) -> bool {
 fn new_html(n: &NewNote, you: &You) -> Html {
     html! {
         section.sec data-role=(role::NOTE_NEW) aria-labelledby="h-note-new" {
-            h2 id="h-note-new" { (words::NOTE_NEW) }
+            div.nhd {
+                h2 id="h-note-new" { (words::NOTE_NEW) }
+                @if can(&n.act, you) {
+                    div.acts {
+                        a.b href=(crate::note_import::PATH) data-role=(role::NOTE_IMPORT) { (icon(Icon::Note, Size::Row)) span { (words::NI_TITLE) } }
+                    }
+                }
+            }
             @if can(&n.act, you) {
                 form.edit method="post" action=(n.act.path) data-role=(role::ITEM_EDIT) {
                     (hidden(&n.act))

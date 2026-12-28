@@ -1,5 +1,6 @@
-//! 화면 양식으로 올린 파일 하나 읽기(`multipart/form-data`, RFC 7578). 새 크레이트 없이 쓰는 작은 읽개다.
-//! 회계 영수증 붙이기가 처음 쓴다(2026-12-28). 칸 이름이 같은 파일 칸 하나와 글 칸(숨은 칸) 몇 개만 받는다.
+//! 화면 양식으로 올린 파일 읽기(`multipart/form-data`, RFC 7578). 새 크레이트 없이 쓰는 작은 읽개다.
+//! 회계 영수증 붙이기가 처음 쓴다(2026-12-28, 파일 칸 하나와 글 칸 몇 개, `parse`). 노트 파일 가져오기는 같은 이름의 파일 칸
+//! 여럿을 읽는다(2026-12-29, `parse_many`).
 //! 경계(boundary)는 머리글에서 읽고, 본문 크기 한도는 부르는 쪽이 본문을 읽을 때 건다.
 
 /// 올린 파일과 함께 온 글 칸.
@@ -53,11 +54,63 @@ fn param(disposition: &str, key: &str) -> Option<String> {
 
 /// 본문에서 파일 칸(`file_field`) 하나와 글 칸들을 읽는다. 파일 칸이 둘 이상이면 첫 것만 쓴다.
 pub fn parse(body: &[u8], boundary: &str, file_field: &str) -> Result<Upload, Fail> {
+    let mut out = Upload::default();
+    let mut got_file = false;
+    for p in walk(body, boundary)? {
+        match p.file {
+            Some(file) if p.name == file_field && !got_file => {
+                got_file = true;
+                out.name = file;
+                out.mime = p.ctype;
+                out.bytes = p.data.to_vec();
+            }
+            Some(_) => {}
+            None => out.fields.push((p.name, String::from_utf8(p.data.to_vec()).map_err(|_| "bad_form")?)),
+        }
+    }
+    if !got_file || out.bytes.is_empty() || out.name.trim().is_empty() {
+        return Err("no_file");
+    }
+    Ok(out)
+}
+
+/// 여러 파일을 올린 양식: 파일들(`fields` 는 비움)과 글 칸.
+pub type Many = (Vec<Upload>, Vec<(String, String)>);
+
+/// 같은 이름의 파일 칸에 여러 파일(`multiple`)을 올린 양식. 이름이나 바이트가 빈 파일 칸(고르지 않음)은 건너뛴다.
+/// 돌려주는 것: 파일마다 (이름, 종류, 바이트)인 [`Upload`](`fields` 는 비움)와 글 칸. 파일이 하나도 없으면 `no_file`.
+pub fn parse_many(body: &[u8], boundary: &str, file_field: &str) -> Result<Many, Fail> {
+    let (mut files, mut fields) = (Vec::new(), Vec::new());
+    for p in walk(body, boundary)? {
+        match p.file {
+            Some(file) if p.name == file_field => {
+                if !file.trim().is_empty() && !p.data.is_empty() {
+                    files.push(Upload { name: file, mime: p.ctype, bytes: p.data.to_vec(), fields: Vec::new() });
+                }
+            }
+            Some(_) => {}
+            None => fields.push((p.name, String::from_utf8(p.data.to_vec()).map_err(|_| "bad_form")?)),
+        }
+    }
+    if files.is_empty() {
+        return Err("no_file");
+    }
+    Ok((files, fields))
+}
+
+/// 본문의 한 칸: 칸 이름, 파일 이름(파일 칸만), 종류(소문자), 바이트.
+struct Part<'a> {
+    name: String,
+    file: Option<String>,
+    ctype: String,
+    data: &'a [u8],
+}
+
+fn walk<'a>(body: &'a [u8], boundary: &str) -> Result<Vec<Part<'a>>, Fail> {
     let open = format!("--{boundary}");
     let delim = format!("\r\n--{boundary}");
     let mut at = find(body, open.as_bytes(), 0).ok_or("bad_form")? + open.len();
-    let mut out = Upload::default();
-    let mut got_file = false;
+    let mut out = Vec::new();
     loop {
         // 경계 뒤가 `--` 면 끝, 아니면 줄바꿈 뒤에 머리글
         let rest = &body[at..];
@@ -83,21 +136,8 @@ pub fn parse(body: &[u8], boundary: &str, file_field: &str) -> Result<Upload, Fa
             return Err("bad_form");
         }
         let name = param(disposition, "name").ok_or("bad_form")?;
-        let data = &body[data_start..data_end];
-        match param(disposition, "filename") {
-            Some(file) if name == file_field && !got_file => {
-                got_file = true;
-                out.name = file;
-                out.mime = ctype.to_ascii_lowercase();
-                out.bytes = data.to_vec();
-            }
-            Some(_) => {}
-            None => out.fields.push((name, String::from_utf8(data.to_vec()).map_err(|_| "bad_form")?)),
-        }
+        out.push(Part { name, file: param(disposition, "filename"), ctype: ctype.to_ascii_lowercase(), data: &body[data_start..data_end] });
         at = data_end + delim.len();
-    }
-    if !got_file || out.bytes.is_empty() || out.name.trim().is_empty() {
-        return Err("no_file");
     }
     Ok(out)
 }
@@ -188,5 +228,25 @@ mod tests {
         let cut = body("XyZ", &[("file", Some(("a.pdf", "application/pdf")), b"%PDF")]);
         assert_eq!(parse(&cut[..cut.len() - 12], "XyZ", "file"), Err("bad_form"));
         assert_eq!(parse(&body("XyZ", &[("note", None, b"x")]), "XyZ", "file"), Err("no_file"));
+    }
+
+    #[test]
+    fn reads_many_files_and_skips_empty_ones() {
+        let b = body(
+            "XyZ",
+            &[
+                ("files", Some(("a.md", "text/markdown")), b"# a"),
+                ("files", Some(("", "application/octet-stream")), b""),
+                ("tags", None, "메모".as_bytes()),
+                ("other", Some(("c.png", "image/png")), b"zz"),
+                ("files", Some(("b.TXT", "Text/Plain")), b"b"),
+            ],
+        );
+        let (files, fields) = parse_many(&b, "XyZ", "files").unwrap();
+        let got: Vec<(&str, &str, &[u8])> = files.iter().map(|u| (u.name.as_str(), u.mime.as_str(), u.bytes.as_slice())).collect();
+        assert_eq!(got, [("a.md", "text/markdown", &b"# a"[..]), ("b.TXT", "text/plain", &b"b"[..])]);
+        assert_eq!(fields, vec![("tags".to_owned(), "메모".to_owned())]);
+        assert_eq!(parse_many(&body("XyZ", &[("tags", None, b"x")]), "XyZ", "files").map(|_| ()), Err("no_file"));
+        assert_eq!(parse_many(b"nothing", "XyZ", "files").map(|_| ()), Err("bad_form"));
     }
 }

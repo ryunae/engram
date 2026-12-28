@@ -593,7 +593,6 @@ pub const NOTES_NO_DAY: &str = "날짜 없음";
 pub const NOTES_EMPTY: &str = "노트가 없습니다.";
 pub const NOTES_EMPTY_FOUND: &str = "맞는 노트가 없습니다.";
 pub const NOTES_BAD_DAY: &str = "날짜는 2026-12-29 처럼 적어 주세요.";
-pub const NOTES_IMPORT_OLD: &str = "파일 가져오기";
 
 // 노트 틀(/types, 2026-12-29 옛 화면에서 옮김)
 pub const TY_TITLE: &str = "틀";
@@ -673,6 +672,67 @@ pub fn ty_say(code: &str) -> &'static str {
         "too_long" => "본문 틀은 40000자까지 받습니다.",
         c => reason(c),
     }
+}
+
+// 노트 파일 가져오기(2026-12-29 옛 화면에서 옮김)
+pub const NI_TITLE: &str = "파일 가져오기";
+pub const NI_FILES: &str = "파일";
+pub const NI_GOT: &str = "가져온 노트";
+pub const NI_LEFT: &str = "건너뛴 파일";
+pub const NI_HAD: &str = "이미 있음";
+pub const NI_GONE: &str = "휴지통에 있음";
+pub const NI_UNSENT: &str = "보내지 못함";
+pub const ACT_NOTE_IMPORT: &str = "가져오기";
+
+pub fn ni_hint(files: usize, chars: usize) -> String {
+    format!(".md, .txt {files}개까지, 한 파일 {chars}자까지")
+}
+
+/// 건너뛴 파일의 까닭.
+pub fn ni_why(code: &str) -> &'static str {
+    match code {
+        "not_text" => "글 파일 아님",
+        "too_long" => "너무 긺",
+        "unreadable" => "읽지 못함",
+        "secret" => "비밀번호처럼 보이는 글",
+        "bad_text" => "저장할 수 없는 글자",
+        "key_reused" => "앞서 보낸 글과 겹침",
+        _ => "건너뜀",
+    }
+}
+
+/// 가져오기를 받지 않은 까닭(양식째 거절).
+pub fn ni_say(code: &str) -> String {
+    match code {
+        "files_none" => "가져올 파일을 골라 주세요. 빈 파일은 넣지 않습니다.".to_owned(),
+        "files_many" => format!("한 번에 {}개까지 가져옵니다.", crate::note_import::FILES_MAX),
+        "files_big" => "한 번에 보내는 파일이 너무 큽니다. 나눠서 가져와 주세요.".to_owned(),
+        c => reason(c).to_owned(),
+    }
+}
+
+/// 가져온 결과 한 줄. `stop` 은 중간에 멈춘 까닭이다.
+pub fn ni_done(made: usize, had: usize, gone: usize, left: usize, stop: Option<&str>) -> String {
+    let mut out: Vec<String> = Vec::new();
+    if made > 0 {
+        out.push(format!("{made}개를 노트로 만들었습니다."));
+    }
+    if had > 0 {
+        out.push(format!("{had}개는 이미 있어 그대로 뒀습니다."));
+    }
+    if gone > 0 {
+        out.push(format!("{gone}개는 휴지통에 있어 다시 만들지 않았습니다."));
+    }
+    if left > 0 {
+        out.push(format!("{left}개는 건너뛰었습니다."));
+    }
+    if let Some(c) = stop {
+        out.push(reason(c).to_owned());
+    }
+    if out.is_empty() {
+        out.push("가져온 파일이 없습니다.".to_owned());
+    }
+    out.join(" ")
 }
 
 pub fn notes_links(n: usize) -> String {

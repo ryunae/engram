@@ -87,7 +87,7 @@ fn fail_of(e: ApiFail) -> Fail {
 }
 
 /// 사람의 쓰기는 주인 이름표로 남긴다.
-fn owner(web: &Web) -> Vec<(&'static str, Value)> {
+pub(crate) fn owner(web: &Web) -> Vec<(&'static str, Value)> {
     web.cfg.owner.as_deref().map(|o| vec![("actor", Value::str(o))]).unwrap_or_default()
 }
 
