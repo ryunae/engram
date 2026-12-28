@@ -11,6 +11,7 @@ pub mod media;
 pub mod memory;
 pub mod modules;
 pub mod ms;
+pub mod note_list;
 pub mod notes;
 pub mod now;
 pub mod old;
@@ -197,9 +198,9 @@ async fn llms() -> Response {
 }
 
 /// 옛 화면 주소의 모양으로 들어온 것(기본 주소를 새 화면으로 돌린 뒤 남은 북마크, 봇이 답에 붙인 링크)을 같은 것을 보이는
-/// 새 화면 주소로 보낸다. 항목(`/item/N`, `/item/N/edit`), 하루(`/day/날짜`), 찾기(`/search?q=`), 노트 찾기와 새 노트
-/// (`/notes?q=`, `/notes?new=`)다. 새 화면에 같은 것이 없는 주소(`/project/N`, 노트 목록 같은 것)는 넘기지 않고 거절 페이지가
-/// 옛 화면으로 잇는다. 옛 화면은 거꾸로 새 화면 주소(`/items/N`, `/now`)를 제 주소로 넘긴다(되돌렸을 때 남은 링크).
+/// 새 화면 주소로 보낸다. 항목(`/item/N`, `/item/N/edit`), 하루(`/day/날짜`), 찾기(`/search?q=`)다. 노트 목록(`/notes`, 찾기 `?q=`,
+/// 새 노트 `?new=`)은 새 화면에도 같은 주소가 있어 그 처리기가 받는다. 새 화면에 같은 것이 없는 주소(`/project/N` 같은 것)는
+/// 넘기지 않고 거절 페이지가 옛 화면으로 잇는다. 옛 화면은 거꾸로 새 화면 주소(`/items/N`, `/now`)를 제 주소로 넘긴다(되돌렸을 때 남은 링크).
 pub fn old_address(path: &str, query: Option<&str>) -> Option<String> {
     use engram_core::py::urlencode;
     let qs = engram_core::url::parse_qs(query.unwrap_or(""));
@@ -221,11 +222,6 @@ pub fn old_address(path: &str, query: Option<&str>) -> Option<String> {
             q.extend(one("k").filter(|k| find::KINDS.iter().any(|(c, _)| c == k)).map(|k| ("k", k)));
             Some(if q.is_empty() { find::PATH.to_owned() } else { format!("{}?{}", find::PATH, urlencode(&q)) })
         }
-        "/notes" => match (one("q"), one("new")) {
-            (Some(q), _) => Some(format!("{}?{}", find::PATH, urlencode(&[("q", q), ("k", "note")]))),
-            (None, Some(t)) => Some(format!("{}?{}", crate::notes::NEW_PATH, urlencode(&[("title", t)]))),
-            _ => None,
-        },
         _ => None,
     }
 }
@@ -331,6 +327,20 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     if fmt == Format::Html {
         tri::item_page(&web, &who, &mut d, id).await;
     }
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 노트 목록(`/notes`). 옛 화면 주소의 `?new=제목`(새 노트)은 새 노트 양식으로 넘긴다(봇이 붙인 링크, 북마크).
+async fn note_list_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    if let Some(t) = query.get("new").and_then(|v| v.first()).filter(|t| !t.trim().is_empty()) {
+        return Redirect::to(&crate::views::notes::new_href(t.trim())).into_response();
+    }
+    let d = match note_list::ask_of(&query) {
+        Some(ask) => note_list::load(&web, &who, &ask).await,
+        None => Doc::fail(422, "too_long", None),
+    };
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
@@ -648,6 +658,10 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/items/{id}/versions", get(versions_page))
         .route("/items/{id}/versions.md", get(versions_page))
         .route("/items/{id}/versions.json", get(versions_page))
+        // 노트 목록(옛 화면 /notes 의 목록). `?new=` 는 새 노트로 넘긴다
+        .route(crate::note_list::PATH, get(note_list_page))
+        .route("/notes.md", get(note_list_page))
+        .route("/notes.json", get(note_list_page))
         .route(crate::notes::NEW_PATH, get(note_new_page))
         .route("/notes/new.md", get(note_new_page))
         .route("/notes/new.json", get(note_new_page))

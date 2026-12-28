@@ -405,7 +405,7 @@ pub(crate) fn field(label: &str, name: &str, value: &str, max: usize, hint: Opti
 }
 
 /// 입력 칸(공용 부품). `mode` 는 폰 자판(`numeric` 등)이다. 칸 모양은 어디서나 같은 `.fld .in` 이다.
-fn field_in(label: &str, name: &str, value: &str, max: usize, hint: Option<&str>, required: bool, mode: Option<&str>) -> Html {
+pub(crate) fn field_in(label: &str, name: &str, value: &str, max: usize, hint: Option<&str>, required: bool, mode: Option<&str>) -> Html {
     html! {
         label.fld {
             span.lb { (label) }
@@ -530,7 +530,7 @@ pub fn link_form(f: &LinkForm, you: &You) -> Html {
 
 /// 찾는 말 칸 한 줄(공용 부품): 칸 이름, 찾는 말 칸, 찾기 단추. 잇기 양식(`link_form`), 찾기 칸(`find_bar`), 회계 찾기가 같은 부품이다.
 /// 칸 이름을 숨기면(`show_label` 거짓) 읽는 사람에게만 들리고 보이는 이름은 칸 안의 흐린 글이다.
-fn search_field(id: &str, label: &str, show_label: bool, q: &str, placeholder: Option<&str>, max: usize, button: &str) -> Html {
+pub(crate) fn search_field(id: &str, label: &str, show_label: bool, q: &str, placeholder: Option<&str>, max: usize, button: &str) -> Html {
     html! {
         div.fld {
             label.lb.vh[!show_label] for=(id) { (label) }
@@ -1164,6 +1164,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Merge(f) => merge_form(f, you),
         Block::Send(v) => send_view(v, you),
         Block::Notes(v) => crate::notes::html(v, you),
+        Block::NoteList(v) => crate::note_list::html(v, you),
         Block::Ledger(v) => ledger(v, you),
         Block::Memory(v) => memory(v, you),
         Block::Cal(v) => cal(v, you),
@@ -1678,6 +1679,7 @@ pub fn tabs(current: Option<Tab>, mods: &[ModTab]) -> Html {
         nav.tabs.many[fold] data-role=(role::TABS) aria-label=(words::MAIN_NAV) {
             (item(Tab::Now, Some("/now"), Icon::Now, words::TAB_NOW))
             (item(Tab::Events, Some(crate::events::PATH), Icon::Event, words::TAB_EVENTS))
+            (item(Tab::Notes, Some(crate::note_list::PATH), Icon::Note, words::TAB_NOTES))
             (item(Tab::Stars, Some(crate::views::stars::PATH), Icon::Stars, words::TAB_STARS))
             (item(Tab::Bots, Some(crate::views::bots::PATH), Icon::Bots, words::TAB_BOTS))
             @for (i, m) in mods.iter().enumerate() {

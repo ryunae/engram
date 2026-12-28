@@ -967,9 +967,118 @@ pub const MEAL_DAYS: usize = 60;
 
 /// `GET /items?kind=all&q=`(글자로 찾기). 여행은 할 일, 노트, 일정, 끝낸 일과 그만둔 일 하나씩, 메모는 노트 1005개다.
 /// `only`, `offset`, `limit`(200까지)을 따른다. 잘못 쓴 거르기(kind:log)는 400, 없는 별(area:없는별)은 409 다.
+/// 노트 목록의 예시 노트(지어낸 것). 주인 글 60개(앞 다섯은 태그와 날이 다르고 나머지 55개는 「모음」), 봇 글 둘.
+/// 칸은 `core.note_list` 의 줄과 같다(id, title, tags, day, created_by, project, type, excerpt). 정렬 값은 답할 때 붙인다.
+pub fn note_fixture() -> Vec<Value> {
+    let mut out = vec![
+        json!({"id": 4101, "title": "장보기 목록", "tags": ["메모", "생활"], "day": "2026-12-28", "created_by": "user", "project": null, "type": null, "excerpt": "우유, 달걀, 예시 빵", "links": 3, "edited_at": "2026-12-28T10:00:00+09:00"}),
+        json!({"id": 4102, "title": "회의 메모", "tags": ["메모", "일"], "day": "2026-12-27", "created_by": "user", "project": 9, "type": "회의", "excerpt": "다음 주 일정 맞추기", "links": 1, "edited_at": "2026-12-29T08:30:00+09:00"}),
+        json!({"id": 4103, "title": "여행 계획", "tags": ["여행", "고정"], "day": "2026-11-03", "created_by": "user", "project": null, "type": null, "excerpt": "바다 보러 가기", "links": 5, "edited_at": "2026-12-20T09:00:00+09:00"}),
+        json!({"id": 4104, "title": "책 읽은 것", "tags": ["지식"], "day": "2025-12-30", "created_by": "user", "project": 9, "type": null, "excerpt": "책 읽은 것", "links": 0, "edited_at": "2025-12-30T09:00:00+09:00"}),
+        json!({"id": 4105, "title": "날짜 없는 생각", "tags": [], "day": null, "created_by": "user", "project": null, "type": null, "excerpt": "", "links": 0, "edited_at": "2026-12-01T09:00:00+09:00"}),
+    ];
+    out.extend((1..=55).map(|i| json!({"id": 4110 + i, "title": format!("모음 노트 {i}"), "tags": ["모음"], "day": "2026-12-01", "created_by": "user", "project": null, "type": null, "excerpt": "", "links": 0, "edited_at": "2026-12-01T08:00:00+09:00"})));
+    out.push(json!({"id": 4201, "title": "봇 정리 노트", "tags": ["정리"], "day": "2026-12-28", "created_by": BOT_ACTOR, "project": null, "type": null, "excerpt": "어제 한 일 정리", "links": 0, "edited_at": "2026-12-28T07:00:00+09:00"}));
+    out.push(json!({"id": 4202, "title": "봇 요약", "tags": ["정리"], "day": "2026-12-26", "created_by": BOT_ACTOR, "project": null, "type": null, "excerpt": "", "links": 0, "edited_at": "2026-12-26T07:00:00+09:00"}));
+    out
+}
+
+/// `GET /items?kind=note`(노트 목록). 쓴 사람(by, not_by), 태그(모두 단 것), 찾기(제목에 든 글), 정리 안 됨(project=0), 프로젝트, 틀,
+/// 기간을 거르고 정렬한다. `tags` 는 쓴 사람만 거른 목록의 태그 수(API 와 같은 기준)다. `area` 는 영역 1(생활)만 안다.
+fn note_list_reply(path: &str) -> Reply {
+    let q = engram_core::url::parse_qs(path.split_once('?').map_or("", |(_, q)| q));
+    let one = |k: &str| q.get(k).and_then(|v| v.first()).cloned().unwrap_or_default();
+    let limit: usize = one("limit").parse().unwrap_or(50);
+    if limit == 0 || limit > 200 {
+        return Reply::json(400, &json!({"error": "bad_request"}));
+    }
+    if !one("area").is_empty() && one("area") != "1" {
+        return Reply::json(409, &json!({"error": "unknown_area", "candidates": []}));
+    }
+    let (by, not_by, term) = (one("by"), one("not_by"), one("q"));
+    let tags = q.get("tag").cloned().unwrap_or_default();
+    let mine = |n: &Value| (by.is_empty() || n["created_by"] == by.as_str()) && (not_by.is_empty() || n["created_by"] != not_by.as_str());
+    let has = |n: &Value, t: &str| n["tags"].as_array().is_some_and(|a| a.iter().any(|x| x == t));
+    let all: Vec<Value> = note_fixture().into_iter().filter(|n| mine(n)).collect();
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for n in &all {
+        for t in n["tags"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            match counts.iter_mut().find(|(x, _)| x == t) {
+                Some(c) => c.1 += 1,
+                None => counts.push((t.to_owned(), 1)),
+            }
+        }
+    }
+    counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let day = |n: &Value| n["day"].as_str().unwrap_or("").to_owned();
+    let mut rows: Vec<Value> = all
+        .into_iter()
+        .filter(|n| tags.iter().all(|t| has(n, t)))
+        .filter(|n| term.is_empty() || n["title"].as_str().is_some_and(|t| t.contains(term.as_str())))
+        .filter(|n| match one("project").as_str() {
+            "" => true,
+            "0" => n["project"].is_null(),
+            p => n["project"].as_i64().is_some_and(|x| x.to_string() == p),
+        })
+        .filter(|n| one("type").is_empty() || n["type"] == one("type").as_str())
+        .filter(|n| one("area").is_empty() || has(n, "생활"))
+        .filter(|n| one("from").is_empty() || day(n) >= one("from"))
+        .filter(|n| one("to").is_empty() || (!day(n).is_empty() && day(n) <= one("to")))
+        .collect();
+    let sort = one("sort");
+    // 고정 노트는 어느 정렬에서나 맨 위다(찾는 중이 아닐 때)
+    let pin = |n: &Value| term.is_empty() && has(n, "고정");
+    match sort.as_str() {
+        "edited" => rows.sort_by(|a, b| b["edited_at"].as_str().cmp(&a["edited_at"].as_str())),
+        "links" => rows.sort_by(|a, b| b["links"].as_i64().cmp(&a["links"].as_i64())),
+        "title" => rows.sort_by(|a, b| a["title"].as_str().cmp(&b["title"].as_str())),
+        _ => rows.sort_by(|a, b| b["id"].as_i64().cmp(&a["id"].as_i64())),
+    }
+    rows.sort_by_key(|n| !pin(n));
+    let total = rows.len();
+    let offset: usize = one("offset").parse().unwrap_or(0);
+    let items: Vec<Value> = rows
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(|mut n| {
+            let o = n.as_object_mut().unwrap();
+            if sort != "links" {
+                o.remove("links");
+            }
+            if sort != "edited" {
+                o.remove("edited_at");
+            }
+            n
+        })
+        .collect();
+    let tags: Vec<Value> = counts.into_iter().map(|(t, n)| json!({"tag": t, "n": n})).collect();
+    Reply::json(200, &json!({"items": items, "total": total, "tags": tags}))
+}
+
+/// `GET /note_tree`(노트 목록의 고르기와 최근 연 노트).
+pub fn note_tree() -> Value {
+    json!({
+        "total": 60, "bot": 2, "pinned": 1, "loose": 3,
+        "areas": [
+            {"id": 1, "name": "생활", "parent_id": null, "n": 3},
+            {"id": 2, "name": "여행", "parent_id": 1, "n": 1},
+            {"id": 3, "name": "일", "parent_id": null, "n": 2}
+        ],
+        "projects": [{"id": 9, "name": "예시 프로젝트", "subkind": null, "n": 2, "areas": [3]}],
+        "types": [{"name": "회의", "n": 1}],
+        "tags": [{"tag": "모음", "n": 55}, {"tag": "메모", "n": 2}],
+        "today": [{"id": 4101, "title": "장보기 목록"}],
+        "recent": [{"id": 4103, "kind": "note", "title": "여행 계획"}, {"id": 4102, "kind": "note", "title": "회의 메모"}]
+    })
+}
+
 fn search_reply(path: &str) -> Reply {
     let q = engram_core::url::parse_qs(path.split_once('?').map_or("", |(_, q)| q));
     let one = |k: &str| q.get(k).and_then(|v| v.first()).cloned().unwrap_or_default();
+    if one("kind") == "note" {
+        return note_list_reply(path);
+    }
     if one("kind") != "all" {
         return Reply::json(404, &json!({"error": "no_route"}));
     }
@@ -2381,6 +2490,19 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
             "/projects" if r.path.contains("subkinds=person,place") => people(),
             "/activity" => activity(),
             "/stars" => stars(),
+            "/note_tree" => note_tree(),
+            // 끊긴 링크: 없는 이름 둘(하나는 `#번호`라 글자만), 없는 절 하나(`여행 계획#짐 싸기`). `#일정` 은 있는 절이다
+            "/dangling" => json!([
+                {"name": "없는 노트", "n": 2, "items": [{"id": 4101, "title": "장보기 목록"}, {"id": 4102, "title": "회의 메모"}], "target": null},
+                {"name": "#123", "n": 1, "items": [{"id": 4103, "title": "여행 계획"}], "target": null}
+            ]),
+            "/section_refs" => json!({
+                "refs": [
+                    {"id": 4104, "title": "책 읽은 것", "ref": "여행 계획#짐 싸기", "target": 4103},
+                    {"id": 4105, "title": "날짜 없는 생각", "ref": "여행 계획#일정", "target": 4103}
+                ],
+                "targets": [{"id": 4103, "kind": "note", "title": "여행 계획", "body_pages": ["# 여행 계획\n\n## 일정\n\n첫날 바다\n"]}]
+            }),
             "/memories" => memory::memories(),
             "/brief" => memory::brief(),
             "/star" => return Some(star_reply(&store.lock().unwrap(), &r.path)),

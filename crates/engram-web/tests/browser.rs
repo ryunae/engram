@@ -1356,7 +1356,7 @@ fn fail_pages_and_offline_on_every_width() {
     let mut b = Browser::launch();
     for (w, h, kind) in VIEWS {
         for (name, site_ports, path, fail_kind) in
-            [("missing", (s.local, s.served), "/notes?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
+            [("missing", (s.local, s.served), "/review?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
         {
             let mut view = View::new(w, h);
             if kind == "phone" {
@@ -3026,4 +3026,78 @@ fn note_tools_fit_every_width() {
     let errors = p.errors(&[]);
     a.ok(errors.is_empty(), format!("오류 {errors:?}"));
     a.check(&mut c, "폰 옛 버전으로 되돌리기");
+}
+
+/// 노트 목록(12/29 옛 화면에서 옮김). 네 폭, 밝음과 어둠에서 기본(내 글), 봇 글, 태그와 최근 고친 순, 못 읽은 날, 묶음을 다 편 모양을 연다.
+/// 가로 넘침, 막대 넘침, 44 보다 작은 누르는 것, 오류가 없어야 한다. 아래 막대(폰)나 위 막대에 「노트」 칸이 있고 이 화면이 열린 칸이다.
+#[test]
+fn note_list_fits_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let pages: [(&str, &str); 5] = [
+        ("/notes", "mine"),
+        ("/notes?who=bot", "bot"),
+        ("/notes?sort=edited&tag=%EB%A9%94%EB%AA%A8", "tag-edited"),
+        ("/notes?from=12-01", "bad-day"),
+        ("/notes", "open"),
+    ];
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
+            for (path, name) in pages {
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                if name == "open" {
+                    p.eval("document.querySelectorAll('[data-role=note-list] details').forEach(d => d.open = true)");
+                    p.idle(100);
+                }
+                let what = format!("note-list {name} {w} {scheme}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][href='/notes'][aria-current=page]"), 1, format!("{what} 노트 칸이 열림"));
+                match name {
+                    "mine" | "open" => {
+                        a.eq(p.count("[data-role=note-list] > .rows > [data-role=row].go"), 50, format!("{what} 줄 50개, 줄 전체 링크"));
+                        a.eq(p.count("[data-role=note-who] [aria-current=page]"), 1, format!("{what} 쓴 사람 칩 하나"));
+                        a.eq(p.count("[data-role=note-broken-row]"), 3, format!("{what} 끊긴 링크 셋"));
+                    }
+                    "bot" => a.eq(p.count("[data-role=note-list] > .rows > [data-role=row]"), 2, format!("{what} 봇 글 둘")),
+                    "tag-edited" => {
+                        a.eq(p.count("[data-role=note-list] > .rows > [data-role=row]"), 2, format!("{what} 메모 둘"));
+                        a.eq(p.count("[data-code=filter][open]"), 1, format!("{what} 건 거르기가 있으면 펴짐"));
+                    }
+                    _ => a.eq(p.count("[data-code=filter][open] .hint"), 1, format!("{what} 날짜 알림")),
+                }
+                // 찾기 칸과 아래 적기 칸은 같은 높이(같은 공용 칸)
+                let find = p.rect("[data-role=note-list] input[type=search]");
+                let cap = p.rect("[data-role=capture] input[name=text]");
+                a.ok((find.h - cap.h).abs() < 0.5, format!("{what} 찾기 칸 높이 {} = 적기 칸 {}", find.h, cap.h));
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("notes-list-{name}-{w}-{scheme}"), w, h, name != "mine");
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
 }

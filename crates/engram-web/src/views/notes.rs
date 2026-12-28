@@ -117,7 +117,7 @@ pub fn new_note(web: &Web, who: &Caller, draft: Draft, say: Option<&str>) -> Doc
         body: draft.body,
         tags: draft.tags,
     };
-    let mut d = Doc::page(NEW_PATH, words::NOTE_NEW, Tab::Stars, you);
+    let mut d = Doc::page(NEW_PATH, words::NOTE_NEW, Tab::Notes, you);
     d.capture_key = Some(engram_cli::ids::uuid4().replace('-', ""));
     d.toast = say_toast(say);
     d.blocks.push(Block::Notes(Box::new(NotesView::New(Box::new(view)))));
@@ -433,7 +433,7 @@ pub async fn tags(web: &Web, who: &Caller, ask: &TagAsk<'_>) -> Doc {
         .collect();
     let aliases = list(&data, "aliases").iter().map(|a| (s(a, "alias").to_owned(), s(a, "tag").to_owned())).collect();
     let view = TagsView { max, chips, more: all.len().saturating_sub(rows.len()), rows, form, preview, ops, aliases };
-    let mut d = Doc::page(TAGS_PATH, words::TAGS, Tab::Stars, you);
+    let mut d = Doc::page(TAGS_PATH, words::TAGS, Tab::Notes, you);
     d.capture_key = Some(engram_cli::ids::uuid4().replace('-', ""));
     d.toast = tag_toast(ask, max);
     d.blocks.push(Block::Notes(Box::new(NotesView::Tags(Box::new(view)))));
