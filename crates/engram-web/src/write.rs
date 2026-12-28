@@ -8,6 +8,13 @@
 //! - 휴지통·되살리기(`POST /items/{id}/trash|restore`): 사람만. 노트, 작업일지, 일정의 상태를 `cancelled`, `active` 로. 할 일은 그만두기다.
 //! - 잇기·떼기(`POST /items/{id}/links`, `POST /items/{id}/links/{연결}/remove`): 칸 `kind`(depends_on 은 할 일만, with 는 할 일과 일정),
 //!   `to` 를 API `POST /link` 로. 떼기는 그 연결이 이 항목의 것(`GET /links` 의 앞뒤, `/item` 의 with)인지 보고 `POST /link/remove`.
+//! - 반복 일정의 한 회차(`POST /items/{id}/days/{날}/skip|unskip|detach`): 일정 화면 줄이 여는 항목 화면(`?on=`)의 단추다.
+//!   그 날이 정말 회차인지 API `/period` 로 본 뒤, 이 날만 제외(skip)는 규칙의 `skip` 에 그 날을 더해 `PUT /item`, 복원(unskip)은
+//!   그 날을 빼 `PUT /item` 이다. 판은 지금 읽은 판이다. 이 날만 수정(detach)은 그 회차와 같은 한 번짜리 일정을 `POST /capture` 로
+//!   만들고(제목, 시각, 길이, 본문, 태그, 시간대, 프로젝트) 그 날을 제외한 뒤 새 일정의 고치기 양식으로 간다. 옛 화면과 같은 차례다.
+//!   만들기의 열쇠는 일정, 날, 판으로 정해 다시 눌러도 하나만 생긴다.
+//! - 일정에 할 일 달기(`POST /items/{id}/tasks`): 칸 `text`(적기 칸과 같은 풀이, 할 일만), `day`(날짜 낱말이 없을 때의 날)로
+//!   할 일을 `POST /capture` 로 만들고 `POST /link`(할 일에서 일정으로, related)로 잇는다. 옛 화면 달력의 「할 일 추가」와 같다.
 //! - 고치기(`POST /items/{id}`): 항목 화면의 양식. 제목, 본문, 날짜(`day`), 시작 시각(`start`), 태그(`tags`), 틀 칸(`f.<이름>`) 가운데
 //!   지금 값과 다른 것만 `PUT /item` 으로 보낸다. 읽은 판(`v`)이 지금 판과 다르면 고치지 않는다. 봇은 노트·작업일지 본문을 못 고친다.
 //!   화면 양식이 거절되면 친 글을 그대로 둔 양식을 다시 그린다(본문을 잃지 않게).
@@ -579,11 +586,176 @@ fn link_done(did: &'static str, id: &str, item: &Value) -> Done {
     }
 }
 
-/// 할 일과 상태 동작 뒤 돌아갈 곳: 할 일 다 보기, 그 항목 화면, 일정 화면, 기억 화면. 그 밖은 지금.
+/// 반복 일정과 그 날. 일정이 아니거나, 반복이 아니면 거절한다. 날이 회차인지는 부르는 쪽이 본다(복원은 회차가 아닌 날이다).
+async fn repeat_event(web: &Web, b: Option<String>, id: &str, day: &str) -> Result<(Value, jiff::civil::Date), Fail> {
+    if !digits(id) {
+        return Err((404, "not_found"));
+    }
+    let d = crate::events::day(day).ok_or((404, "not_found"))?;
+    let item = web.api.get(b, format!("/item?id={id}")).await.map_err(api_fail)?;
+    if text(&item, "kind") != Some("event") {
+        return Err((422, "not_event"));
+    }
+    if !matches!(get(&item, "repeat"), Some(Value::Dict(_))) {
+        return Err((422, "not_repeat"));
+    }
+    Ok((item, d))
+}
+
+/// 규칙의 제외한 날에 그 날을 더하거나(`add`) 빼서 `PUT /item`. 판은 지금 읽은 판이다(옛 화면도 그렇다).
+async fn put_skip(web: &Web, who: &Caller, item: &Value, id: &str, d: jiff::civil::Date, add: bool) -> Result<Value, Fail> {
+    let rule = get(item, "repeat").ok_or((422, "not_repeat"))?;
+    let day = d.to_string();
+    let mut days = engram_ics::repeat::skipped(rule);
+    if add {
+        days.push(day);
+    } else if days.contains(&day) {
+        days.retain(|x| *x != day);
+    } else {
+        return Err((409, "not_skipped"));
+    }
+    let rule = engram_ics::repeat::with_skip(rule, days).ok_or((422, "too_many_skips"))?;
+    let version = int(item, "version").ok_or((502, "api_broken"))?;
+    let (said_by, owner) = said(web, who);
+    let mut body = vec![
+        ("id", num(id)),
+        ("expected_version", num(&version)),
+        ("changes", dict(vec![("repeat", rule)])),
+        ("said_by", Value::str(said_by)),
+    ];
+    if let Some(a) = owner {
+        body.push(("actor", a));
+    }
+    web.api.send(bearer(who, || web.cfg.owner_token()), "PUT", "/item", &dict(body)).await.map_err(api_fail)
+}
+
+/// 반복 일정의 그 날만 제외한다. 그 날이 지금 회차여야 한다(제외한 날, 규칙 밖, 첫 날 앞은 거절).
+async fn event_skip(web: &Web, who: &Caller, id: &str, day: &str) -> Result<Done, Fail> {
+    let b = bearer(who, || web.cfg.owner_token());
+    let (item, d) = repeat_event(web, b.clone(), id, day).await?;
+    if !crate::views::item::occurs(web, b, id, d).await {
+        return Err((422, "not_occurrence"));
+    }
+    let out = put_skip(web, who, &item, id, d, true).await?;
+    Ok(done_of("skipped", id, &out, false))
+}
+
+/// 제외한 날을 복원한다. 규칙의 제외한 날에 있어야 한다.
+async fn event_unskip(web: &Web, who: &Caller, id: &str, day: &str) -> Result<Done, Fail> {
+    let (item, d) = repeat_event(web, bearer(who, || web.cfg.owner_token()), id, day).await?;
+    let out = put_skip(web, who, &item, id, d, false).await?;
+    Ok(done_of("unskipped", id, &out, false))
+}
+
+/// 이 날만 수정: 그 회차와 같은 한 번짜리 일정을 만들고 그 날을 제외한다. 만들기가 먼저라 중간에 끊겨도 일정이 사라지지 않는다
+/// (그 날 둘로 보일 뿐이고, 다시 누르면 같은 열쇠라 새로 만들지 않고 제외만 한다). 새 일정의 고치기 양식으로 간다.
+async fn event_detach(web: &Web, who: &Caller, id: &str, day: &str) -> Result<Done, Fail> {
+    let b = bearer(who, || web.cfg.owner_token());
+    let (item, d) = repeat_event(web, b.clone(), id, day).await?;
+    if !crate::views::item::occurs(web, b, id, d).await {
+        return Err((422, "not_occurrence"));
+    }
+    let title = text(&item, "title").unwrap_or("").to_owned();
+    let version = int(&item, "version").ok_or((502, "api_broken"))?;
+    let mut one = vec![("kind", Value::str("event")), ("title", Value::str(&title)), ("day", Value::str(d.to_string()))];
+    for k in ["starts_at", "ends_at"] {
+        if let Some(t) = text(&item, k).and_then(|t| t.get(..5)) {
+            one.push((k, Value::str(t)));
+        }
+    }
+    // 여러 날 일정은 그 회차도 같은 길이로
+    let first = text(&item, "day").and_then(crate::events::day);
+    let last = text(&item, "end_day").and_then(|t| t.get(..10)).and_then(crate::events::day);
+    if let (Some(f), Some(l)) = (first, last)
+        && l > f
+        && let Ok(end) = d.checked_add(l - f)
+    {
+        one.push(("end_day", Value::str(end.to_string())));
+    }
+    // 쪽으로 나뉜 긴 본문은 첫 쪽만 와 있어 옮기지 않는다
+    let whole = matches!(get(&item, "body_parts"), None | Some(Value::Null)) || int(&item, "body_parts").as_deref() == Some("1");
+    if whole && let Some(body) = text(&item, "body").filter(|t| !t.is_empty()) {
+        one.push(("body", Value::str(body)));
+    }
+    if let Some(Value::List(tags)) = get(&item, "tags")
+        && !tags.is_empty()
+    {
+        one.push(("tags", Value::List(tags.clone())));
+    }
+    if let Some(tz) = text(&item, "tz").filter(|t| !t.is_empty()) {
+        one.push(("tz", Value::str(tz)));
+    }
+    if let Some(p) = int(&item, "project_id") {
+        one.push(("project_id", num(&p)));
+    }
+    let key = format!("detach-{id}-{d}-v{version}");
+    let made = send_capture(web, who, one, &title, &key, true, &title).await?;
+    put_skip(web, who, &item, id, d, true).await?;
+    let to = format!("{}{}?edit=1&did=detached&day={d}", crate::views::item::PREFIX, made.item);
+    Ok(Done { did: "detached", goto: Some(to), ..made })
+}
+
+/// 일정에 할 일 하나를 달아 둔다. 글은 적기 칸과 같은 풀이(날짜 낱말, `#태그`)이고 할 일로만 넣는다(종류 낱말은 제목에 남는다).
+/// 날짜 낱말이 없으면 칸 `day`(화면은 연 회차나 일정의 날)다. 할 일을 만든 뒤 할 일에서 일정으로 잇는다(related).
+async fn task_attach(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Done, Fail> {
+    if !digits(id) {
+        return Err((404, "not_found"));
+    }
+    let raw = form.get("text").unwrap_or("").trim();
+    let day = match form.get("day").map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => Some(crate::events::day(d).ok_or((422, "bad_day"))?),
+        None => None,
+    };
+    let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
+    let (title, on, tags) = match capture::parse(raw) {
+        Line::Empty => return Err((422, "empty_text")),
+        Line::Write(p) if p.kind == capture::Kind::Task && p.to.is_none() => (p.title.clone(), p.date(today).or(day), p.tags),
+        _ => (raw.to_owned(), day, Vec::new()),
+    };
+    if title.is_empty() {
+        return Err((422, "empty_text"));
+    }
+    if title.chars().count() > capture::TITLE_MAX {
+        return Err((422, "too_long"));
+    }
+    let key = form_key(form)?;
+    let b = bearer(who, || web.cfg.owner_token());
+    let event = web.api.get(b.clone(), format!("/item?id={id}")).await.map_err(api_fail)?;
+    if text(&event, "kind") != Some("event") {
+        return Err((422, "not_event"));
+    }
+    if text(&event, "status") == Some("cancelled") {
+        return Err((409, "in_trash"));
+    }
+    let mut item = vec![("kind", Value::str("task")), ("title", Value::str(&title))];
+    if let Some(d) = on {
+        item.push(("day", Value::str(d.to_string())));
+    }
+    if !tags.is_empty() {
+        item.push(("tags", Value::List(tags.iter().map(Value::str).collect())));
+    }
+    let made = send_capture(web, who, item, raw, &key, false, &title).await?;
+    let (_, owner) = said(web, who);
+    let mut body = vec![("from", num(&made.item)), ("to", num(id)), ("kind", Value::str("related"))];
+    if let Some(a) = owner {
+        body.push(("actor", a));
+    }
+    web.api.send(b, "POST", "/link", &dict(body)).await.map_err(link_fail)?;
+    Ok(Done { did: "attached", ..made })
+}
+
+/// 할 일과 상태 동작 뒤 돌아갈 곳: 할 일 다 보기, 그 항목 화면(반복 일정은 연 회차 `?on=` 까지), 일정 화면, 기억 화면. 그 밖은 지금.
 fn task_back(form: &Form) -> String {
     match form.get("back") {
         Some(b) if b == crate::views::tasks::PATH => b.to_owned(),
         Some(b) if b.strip_prefix(crate::views::item::PREFIX).is_some_and(digits) => b.to_owned(),
+        Some(b)
+            if b.strip_prefix(crate::views::item::PREFIX)
+                .and_then(|r| r.split_once("?on="))
+                .is_some_and(|(id, d)| digits(id) && crate::events::day(d).is_some()) =>
+        {
+            b.to_owned()
+        }
         // 일정 화면(틀과 고른 날은 받는 값만 남긴다)
         Some(b) if b.split('?').next() == Some(crate::events::PATH) => crate::events::back_href(b.split_once('?').map_or("", |(_, q)| q)),
         // 기억 화면에서 버리고 되살리기(거르기는 받는 값만 남긴다)
@@ -2162,6 +2334,26 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
             return answer_to(fmt, link_remove(web, who, first, link).await, &task_back(&form));
         }
         "revert_change" => return answer_to(fmt, revert(web, who, first).await, &task_back(&form)),
+        // 반복 일정의 한 회차. 제외하면 그 날 없이, 복원하면 그 날을 연 채로, 거절되면 연 회차로 돌아간다
+        "event_skip" | "event_unskip" | "event_detach" => {
+            let day = vals.get(1).map_or("", String::as_str);
+            let page = format!("{}{first}", crate::views::item::PREFIX);
+            let got = match action.name {
+                "event_skip" => event_skip(web, who, first, day).await,
+                "event_unskip" => event_unskip(web, who, first, day).await,
+                _ => event_detach(web, who, first, day).await,
+            };
+            // 돌아갈 주소에는 읽은 값만 넣는다(번호와 날이 아니면 지금 화면, 날이 없으면 항목 화면)
+            let back = match (&got, action.name, crate::events::day(day)) {
+                _ if !digits(first) => now::PATH.to_owned(),
+                (_, _, None) | (Err(_), "event_unskip", _) => page,
+                (Ok(_), "event_skip", Some(d)) => format!("{page}?day={d}"),
+                (Ok(_), _, Some(d)) => format!("{page}?on={d}&day={d}"),
+                (Err(_), _, Some(d)) => format!("{page}?on={d}"),
+            };
+            return answer_to(fmt, got, &back);
+        }
+        "task_attach" => return answer_to(fmt, task_attach(web, who, first, &form).await, &task_back(&form)),
         "accept" | "reject" | "later" => match decide(web, who, first, action.name, &form).await {
             Err((status, code)) if fmt == Format::Html => {
                 let draft: Vec<(String, String)> = form.0.iter().filter(|(k, _)| k.starts_with("c.")).cloned().collect();

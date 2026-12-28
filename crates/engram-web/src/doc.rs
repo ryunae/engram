@@ -772,6 +772,8 @@ pub struct ItemView {
     pub acts: Vec<Act>,
     /// 연 잇기 양식(`?link=before|with`). 열려 있으면 본문 자리에 그린다.
     pub link_form: Option<Box<LinkForm>>,
+    /// 반복 일정을 연 회차(`?on=`). 알림이 주소의 물음 칸을 지울 때도 남긴다.
+    pub occ: Option<String>,
 }
 
 /// 앞일, 함께하는 사람과 장소를 잇는 양식(공용 부품). 위는 찾는 칸(GET, 이 항목 화면), 아래는 고를 줄이고 줄마다 잇기 단추가 있다.
@@ -943,6 +945,26 @@ pub struct PlanLine {
     pub links: Vec<PlanLink>,
     /// 더 잇는 양식을 여는 주소(`?link=before|with`). 쓸 수 있는 사람에게만.
     pub add: Option<String>,
+    /// 이 줄의 동작(반복 일정 이 날: 이 날만 수정, 이 날만 제외). 쓸 수 있는 사람에게만.
+    pub acts: Vec<Act>,
+    /// 이 줄 안의 한 줄 넣기 칸(일정에 할 일 달기). 쓸 수 있는 사람에게만.
+    pub put: Option<Put>,
+}
+
+impl PlanLine {
+    pub fn new(key: &'static str, label: &'static str, value: String) -> PlanLine {
+        PlanLine { key, label, value, links: Vec::new(), add: None, acts: Vec::new(), put: None }
+    }
+}
+
+/// 자세히 칸 안의 한 줄 넣기 칸(공용 부품 `parts::add_line`).
+#[derive(Clone, Debug)]
+pub struct Put {
+    pub act: Act,
+    pub label: &'static str,
+    pub placeholder: String,
+    /// 한 번 쓰는 열쇠(HTML 에만, 아래 입력 칸과 따로). 봇은 보내지 않아도 된다.
+    pub key: Option<String>,
 }
 
 /// 자세히 칸에 이어진 항목 하나.
@@ -1290,6 +1312,7 @@ impl Doc {
                     }
                     it.acts.iter().for_each(|a| add(a.action));
                     it.plan.iter().flat_map(|p| &p.links).flat_map(|l| &l.remove).for_each(|a| add(a.action));
+                    it.plan.iter().flat_map(|p| p.acts.iter().chain(p.put.iter().map(|x| &x.act))).for_each(|a| add(a.action));
                     it.link_form.iter().flat_map(|f| &f.rows).flat_map(|r| &r.acts).for_each(|a| add(a.action));
                 }
                 Block::Proposal(p) => p.acts.iter().for_each(|a| add(a.action)),
@@ -1671,6 +1694,17 @@ fn plan_json(p: &PlanLine) -> Value {
             ),
         ),
         ("add", opt(p.add.as_deref())),
+        ("actions", Value::List(p.acts.iter().map(act_json).collect())),
+        (
+            "put",
+            p.put.as_ref().map_or(Value::Null, |x| {
+                let mut a = act_json(&x.act);
+                if let Value::Dict(m) = &mut a {
+                    m.insert("send".into(), Value::List(vec![Value::str("text")]));
+                }
+                a
+            }),
+        ),
     ])
 }
 
@@ -1848,7 +1882,19 @@ fn item_md(it: &ItemView) -> String {
         if let Some(a) = &p.add {
             v.push(format!("[{}]({a})", words::LINK_MORE));
         }
+        v.extend(p.acts.iter().map(|a| format!("{}: `{} {}`", a.label(), a.action.method.as_str(), a.path)));
         out.push_str(&format!("- {}: {}\n", p.label, v.join(", ")));
+        if let Some(x) = &p.put {
+            let fields: String = x.act.fields.iter().map(|(k, v)| format!(" {k}={v}")).collect();
+            out.push_str(&format!(
+                "  - {}: `{} {}` text=\"{}\"{fields} ({})\n",
+                x.label,
+                x.act.action.method.as_str(),
+                x.act.path,
+                words::TASK_ATTACH_EXAMPLE,
+                who_words(x.act.action.who)
+            ));
+        }
     }
     for (k, v) in &it.fields {
         out.push_str(&format!("- {}: {}\n", md_inline(k), md_inline(v)));

@@ -492,6 +492,16 @@ pub const PLAN_BEFORE: &str = "앞일";
 pub const PLAN_AFTER: &str = "뒷일";
 pub const PLAN_DONE: &str = "끝남";
 pub const PLAN_ALL_DAY: &str = "하루 종일";
+/// 반복 일정을 한 회차(`?on=`)에서 열었을 때 그 날 줄과 제외한 날 줄.
+pub const PLAN_FIRST: &str = "첫 날";
+pub const PLAN_OCC: &str = "이 날";
+pub const PLAN_SKIPPED: &str = "제외한 날";
+/// 일정에 단 할 일, 할 일이 달린 일정.
+pub const PLAN_TASKS: &str = "할 일";
+pub const PLAN_EVENTS: &str = "일정";
+pub const TASK_ATTACH_LABEL: &str = "할 일 추가";
+pub const TASK_ATTACH: &str = "추가";
+pub const TASK_ATTACH_EXAMPLE: &str = "자료 인쇄";
 // 앞일과 사람, 장소 잇기(공용 잇기 양식)
 pub const LINK_MORE: &str = "연결 추가";
 pub const LINK_FIND: &str = "찾기";
@@ -616,6 +626,10 @@ pub const ACT_ITEM_TRASH: &str = "휴지통으로";
 pub const ACT_ITEM_RESTORE: &str = "되살리기";
 pub const ACT_LINK_ADD: &str = "연결";
 pub const ACT_LINK_REMOVE: &str = "떼기";
+pub const ACT_EVENT_SKIP: &str = "이 날만 제외";
+pub const ACT_EVENT_UNSKIP: &str = "복원";
+pub const ACT_EVENT_DETACH: &str = "이 날만 수정";
+pub const ACT_TASK_ATTACH: &str = "할 일 추가";
 pub const ACT_DELEGATE: &str = "맡기기";
 pub const ACT_PROPOSE: &str = "제안하기";
 pub const ACT_ACCEPT: &str = "받아들이기";
@@ -731,6 +745,11 @@ pub fn reason(code: &str) -> &'static str {
         "link_self" => "자기 자신과는 연결하지 않습니다.",
         "not_linkable" => "앞일은 할 일에, 사람과 장소는 할 일과 일정에 연결합니다.",
         "link_gone" => "이미 뗐거나 이 항목의 연결이 아닙니다.",
+        "not_event" => "일정에만 할 수 있습니다.",
+        "not_repeat" => "반복 일정이 아닙니다.",
+        "not_occurrence" => "그 날은 이 일정이 있는 날이 아닙니다. 일정 화면에서 그 날을 다시 골라 주세요.",
+        "not_skipped" => "제외한 날이 아닙니다.",
+        "too_many_skips" => "제외한 날이 너무 많습니다. 반복을 고치거나 일정을 나눠 주세요.",
         "version_conflict" => "다른 곳에서 먼저 바뀌었습니다. 새로 읽은 화면을 보고 다시 해 주세요.",
         "not_latest" => "그 뒤에 다른 변경이 있어 되돌리지 않았습니다.",
         "cannot_revert" => "이 변경은 여기서 되돌리지 못합니다.",
@@ -806,6 +825,7 @@ pub fn did(code: &str, title: &str) -> String {
         "seated" => "이 기기에서 30일 동안 고칠 수 있습니다.".to_owned(),
         "paired" => "승인했습니다. 그 기기에서 승인 확인을 눌러 주세요.".to_owned(),
         "added" => format!("할 일 {t}넣었습니다."),
+        "attached" => format!("할 일 {t}넣고 일정에 달았습니다."),
         "added_event" => format!("일정 {t}넣었습니다."),
         "remembered" => format!("기억 {t}남겼습니다."),
         "ate" => format!("식단 {t}적었습니다."),
@@ -821,6 +841,9 @@ pub fn did(code: &str, title: &str) -> String {
         "restored" => format!("{t}되살렸습니다."),
         "linked" => "연결했습니다.".to_owned(),
         "unlinked" => "연결을 뗐습니다.".to_owned(),
+        "skipped" => format!("{t}이 날만 제외했습니다."),
+        "unskipped" => format!("{t}제외한 날을 복원했습니다."),
+        "detached" => format!("{t}이 날만 따로 나눴습니다. 나눈 일정을 고쳐 주세요."),
         "saved" => format!("{t}저장했습니다."),
         "unchanged" => "바뀐 것이 없어 그대로 두었습니다.".to_owned(),
         "accepted" => format!("{t}제안을 받아들였습니다."),
@@ -1009,6 +1032,28 @@ pub fn cal_nth(n: u32, of: u32) -> String {
 /// `12월 28일 월요일`.
 pub fn date_long(d: Date) -> String {
     format!("{}월 {}일 {}", d.month(), d.day(), weekday(d.weekday()))
+}
+
+/// 일정에 할 일을 다는 칸의 자리 글: 그 할 일이 들어갈 날(`12월 29일 할 일`, 가까우면 `내일 할 일`).
+pub fn task_attach_hint(d: Date, today: Date) -> String {
+    let day = match d.since(today).ok().map(|s| s.get_days()) {
+        Some(-1) => YESTERDAY.to_owned(),
+        Some(0) => TODAY.to_owned(),
+        Some(1) => TOMORROW.to_owned(),
+        _ => date_short(d, today.year()),
+    };
+    format!("{day} 할 일")
+}
+
+/// 반복 일정 한 회차를 바꾼 뒤의 알림(항목 화면). 날은 `12월 29일 화요일` 이다.
+pub fn occ_did(code: &str, d: Date) -> String {
+    let day = date_long(d);
+    match code {
+        "skipped" => format!("{day}만 제외했습니다. 복원을 누르면 돌아옵니다."),
+        "unskipped" => format!("{day}을 복원했습니다."),
+        "detached" => format!("{day}만 따로 나눴습니다. 고친 뒤 저장해 주세요."),
+        _ => String::new(),
+    }
 }
 
 /// 오늘에서 본 날 이름. 어제, 오늘, 내일, 그 밖은 `12월 30일 수요일`.

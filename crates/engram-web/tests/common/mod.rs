@@ -937,6 +937,8 @@ pub fn paged_part(n: i64) -> String {
 pub const MEAL_NOTE_ID: i64 = 311;
 /// 반복 일정(끝 시각, 뺀 날, 함께하는 사람이 있다).
 pub const EVENT_ID: i64 = 401;
+/// 일정 화면(`/period`)에도 나오는 반복 일정(아침 운동, 12월 2일 수요일부터 매주). 이 날만 제외·수정, 할 일 달기의 대상이다.
+pub const WEEKLY_ID: i64 = 432;
 /// 가짜 프로젝트 이름. 이 밖의 이름은 `unknown_project` 로 거절한다.
 pub const PROJECTS: [&str; 2] = ["예시 프로젝트", "다른 프로젝트"];
 
@@ -1015,6 +1017,12 @@ impl Store {
                    "day": "2026-12-29", "starts_at": "10:00", "ends_at": "11:00", "project": "예시 프로젝트",
                    "repeat": {"every": "week", "days": [2], "skip": ["2027-01-05"]},
                    "with": [{"id": 601, "name": "예시 사람", "subkind": "person"}, {"id": 602, "name": "예시 회의실", "subkind": "place"}]}),
+        );
+        st.others.insert(
+            WEEKLY_ID,
+            json!({"id": WEEKLY_ID, "kind": "event", "title": "아침 운동", "status": "active", "version": 3, "body": "운동화 챙기기",
+                   "body_parts": 1, "day": "2026-12-02", "starts_at": "07:00:00", "ends_at": "08:00:00", "tags": ["운동"],
+                   "repeat": {"every": "week"}}),
         );
         let mut add = |id: i64, title: &str, status: &str, version: i64, repeat: bool| {
             st.tasks.insert(id, (title.to_owned(), status.to_owned(), version, repeat));
@@ -1125,6 +1133,23 @@ impl Store {
 }
 
 impl Store {
+    /// 일정 화면의 기간(`/period`)에 쓰기를 비춘다: 아침 운동은 제외한 날과 휴지통이 빠지고, 화면이 만든 한 번짜리 일정이 들어간다.
+    fn period_fix(&self, v: &mut Value, from: &str, to: &str) {
+        let weekly = self.item(WEEKLY_ID);
+        let skip: Vec<Value> = weekly["repeat"]["skip"].as_array().cloned().unwrap_or_default();
+        let gone = weekly["status"] == "cancelled";
+        let events = v["events"].as_array_mut().unwrap();
+        events.retain(|e| e["id"] != WEEKLY_ID || !(gone || skip.contains(&e["day"])));
+        let hms = |t: &Value| t.as_str().map(|t| if t.len() == 5 { format!("{t}:00") } else { t.to_owned() });
+        for (id, it) in self.others.range(900..) {
+            let day = it["day"].as_str().unwrap_or("");
+            if it["kind"] == "event" && it["status"] != "cancelled" && from <= day && day <= to {
+                events.push(json!({"id": id, "title": it["title"], "day": day, "starts_at": hms(&it["starts_at"]),
+                                   "ends_at": hms(&it["ends_at"])}));
+            }
+        }
+    }
+
     /// 제안이 지금 고를 수 있는가(열려 있고, 대상이 살아 있고, 기억은 아직 확인필요).
     fn live(&self, p: &Value) -> bool {
         let it = self.item(p["item_id"].as_i64().unwrap_or(0));
@@ -1842,6 +1867,8 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
             let fits = match kind {
                 "depends_on" => st.tasks.contains_key(&from) && st.tasks.contains_key(&to),
                 "with" => (st.tasks.contains_key(&from) || st.item(from)["kind"] == "event") && PEOPLE.iter().any(|p| p.0 == to),
+                // 일정에 단 할 일(할 일에서 일정으로)
+                "related" => st.tasks.contains_key(&from) && st.item(to)["kind"] == "event",
                 _ => false,
             };
             if !fits || from == to {
@@ -1909,14 +1936,19 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
                                                      "tags": ["지식"], "props": {"종류": body["kind"], "출처": body["source"]}}),
                         );
                     } else if it["kind"] == "event" {
-                        st.others.insert(
-                            id,
-                            json!({"id": id, "kind": "event", "title": title, "status": "active", "version": 1,
-                                                     "day": it["day"], "starts_at": it["starts_at"], "tags": it["tags"]}),
-                        );
+                        // 받은 칸 그대로(이 날만 수정이 옮긴 끝 시각, 본문, 프로젝트 번호 등)
+                        let mut ev = json!({"id": id, "kind": "event", "title": title, "status": "active", "version": 1, "body": "",
+                                            "body_parts": 1, "starts_at": null, "tags": null});
+                        for (k, v) in it.as_object().into_iter().flatten().filter(|(k, _)| !["kind", "title"].contains(&k.as_str())) {
+                            ev[k] = v.clone();
+                        }
+                        st.others.insert(id, ev);
                     } else {
                         st.tasks.insert(id, (title.clone(), "todo".into(), 1, false));
                         st.events.insert(id, vec![(1, actor, json!({"title": title, "status": "todo"}))]);
+                        for k in ["day", "tags"].iter().filter(|k| !it[**k].is_null()) {
+                            st.extra.entry(id).or_default().insert((*k).to_owned(), it[*k].clone());
+                        }
                     }
                     st.keys.insert(key, (payload, id));
                     id
@@ -2118,10 +2150,11 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
             "/todos" => todos(),
             "/period" => {
                 let q = |k: &str| r.path.split(['?', '&']).find_map(|p| p.strip_prefix(k)).unwrap_or("").to_owned();
-                let v = period(&q("from="), &q("to="));
+                let mut v = period(&q("from="), &q("to="));
                 if v.get("error").is_some() {
                     return Some(Reply::json(400, &v));
                 }
+                store.lock().unwrap().period_fix(&mut v, &q("from="), &q("to="));
                 v
             }
             "/projects" if r.path.contains("subkinds=person,place") => people(),

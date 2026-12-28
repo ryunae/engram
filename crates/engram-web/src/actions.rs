@@ -154,6 +154,13 @@ pub const ACTIONS: &[Action] = &[
     // 앞일(depends_on)과 함께하는 사람, 장소(with) 잇기와 떼기. `{link}` 는 연결 번호다
     built(act("link_add", Post, "/items/{id}/links", Who::Both, L::None, words::ACT_LINK_ADD)),
     built(act("link_remove", Post, "/items/{id}/links/{link}/remove", Who::Both, L::None, words::ACT_LINK_REMOVE)),
+    // 반복 일정의 한 회차(2026-12-28 옛 화면 달력에서 옮김). `{day}` 는 그 회차가 시작하는 날(`YYYY-MM-DD`)이다.
+    // 이 날만 빼기와 되살리기는 규칙의 뺀 날(skip)을 바꾸고, 이 날만 고치기는 그 회차와 같은 한 번짜리 일정을 만든 뒤 그 날을 뺀다
+    built(act("event_skip", Post, "/items/{id}/days/{day}/skip", Who::Both, L::None, words::ACT_EVENT_SKIP)),
+    built(act("event_unskip", Post, "/items/{id}/days/{day}/unskip", Who::Both, L::None, words::ACT_EVENT_UNSKIP)),
+    built(act("event_detach", Post, "/items/{id}/days/{day}/detach", Who::Both, L::None, words::ACT_EVENT_DETACH)),
+    // 일정에 할 일 달기: 할 일을 만들고(칸 text, 날짜 칸 day) 그 일정에 잇는다(related). 일정을 옮기거나 지워도 할 일은 그대로다
+    built(act("task_attach", Post, "/items/{id}/tasks", Who::Both, L::None, words::ACT_TASK_ATTACH)),
     // 회계(모듈 ledger, 주인만, 2026-12-28). `{row}` 는 받은 줄 `<가져오기>-<줄>`, `{run}` 은 한 번에 확정한 묶음, `{month}` 는 `YYYY-MM`
     built(act("ledger_auto", Post, "/ledger/inbox/auto", Who::Human, L::None, words::LG_ACT_AUTO)),
     built(act("ledger_accept", Post, "/ledger/inbox/{row}/accept", Who::Human, L::None, words::LG_ACT_ACCEPT)),
@@ -364,6 +371,11 @@ mod tests {
         assert_eq!(find("link_remove").path_with(&["201", "2020"]).as_deref(), Some("/items/201/links/2020/remove"));
         assert_eq!(find("memory_confirm").path_with(&[]).as_deref(), Some("/memory/confirm"));
         assert_eq!(find("memory_replace").path_with(&["301"]).as_deref(), Some("/memory/301/replace"));
+        assert_eq!(find("event_skip").path_with(&["401", "2027-01-12"]).as_deref(), Some("/items/401/days/2027-01-12/skip"));
+        assert_eq!(find("event_unskip").path_with(&["401", "2027-01-05"]).as_deref(), Some("/items/401/days/2027-01-05/unskip"));
+        assert_eq!(find("event_detach").path_with(&["401", "2027-01-12"]).as_deref(), Some("/items/401/days/2027-01-12/detach"));
+        assert_eq!(find("event_skip").path_with(&["401", "2027/01/12"]), None);
+        assert_eq!(find("task_attach").path_with(&["401"]).as_deref(), Some("/items/401/tasks"));
     }
 
     #[test]

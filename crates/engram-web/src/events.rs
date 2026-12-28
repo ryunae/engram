@@ -261,6 +261,8 @@ pub struct Ev {
     pub end_day: Option<Date>,
     /// 반복 규칙 글(`매주`).
     pub repeat: Option<String>,
+    /// 반복 일정의 이 회차가 시작하는 날(API 의 `day`, 여러 날 회차의 가운데 줄에서도 첫날이다). 반복이 아니면 없다.
+    pub occ: Option<Date>,
 }
 
 impl Ev {
@@ -270,7 +272,9 @@ impl Ev {
             (Some(n), Some(o)) if o > 1 && (1..=o).contains(&n) => (n, o),
             _ => (1, 1),
         };
-        let repeat = engram_cli::render::repeat_of(v).ok().flatten().and_then(|r| engram_cli::render::repeat_text(r).ok());
+        let rule = engram_cli::render::repeat_of(v).ok().flatten();
+        let repeat = rule.and_then(|r| engram_cli::render::repeat_text(r).ok());
+        let occ = rule.and_then(|_| text(v, "day")).and_then(|s| s.get(..10)).and_then(|s| s.parse().ok());
         Some(Ev {
             id: id_of(v),
             title: text(v, "title").unwrap_or("").to_owned(),
@@ -281,6 +285,7 @@ impl Ev {
             of,
             end_day: text(v, "end_day").and_then(|s| s.get(..10)).and_then(|s| s.parse().ok()),
             repeat,
+            occ,
         })
     }
 
@@ -360,8 +365,13 @@ impl Ev {
         (if self.start.is_some() { 2 } else { 1 }, self.on, self.start.unwrap_or(0), n)
     }
 
+    /// 항목 화면 주소. 반복 일정은 이 회차의 날(`?on=`)을 달아 그 화면에서 이 날만 빼거나 고치게 한다.
     pub fn item_href(&self) -> Option<String> {
-        self.id.as_ref().map(|i| format!("{}{i}", crate::views::item::PREFIX))
+        let id = self.id.as_ref()?;
+        Some(match self.occ {
+            Some(d) => format!("{}{id}?on={d}", crate::views::item::PREFIX),
+            None => format!("{}{id}", crate::views::item::PREFIX),
+        })
     }
 }
 
@@ -845,6 +855,13 @@ mod tests {
         let rep = Ev::of(&v(r#"{"id": 4, "day": "2027-01-04", "first": "2026-12-28", "title": "운동", "repeat": {"every": "week"}, "starts_at": "09:00:00", "ends_at": null}"#))
             .unwrap();
         assert_eq!((rep.on, rep.meta(), rep.timed()), (d("2027-01-04"), vec!["매주".to_owned()], Some((540, 600))));
+        // 반복 일정 줄은 그 회차의 날을 달고 항목 화면으로 간다(이 날만 빼기, 고치기). 한 번짜리 일정은 달지 않는다
+        assert_eq!((rep.occ, rep.item_href().as_deref()), (Some(d("2027-01-04")), Some("/items/4?on=2027-01-04")));
+        assert_eq!((one.occ, one.item_href().as_deref()), (None, Some("/items/1")));
+        // 여러 날에 걸친 반복 회차는 가운데 날 줄에서도 그 회차의 첫날이다
+        let span = Ev::of(&v(r#"{"id": 5, "on": "2027-01-05", "day": "2027-01-04", "nth": 2, "of": 2, "first": "2026-12-28", "title": "출장", "end_day": "2026-12-29", "repeat": {"every": "week"}}"#))
+            .unwrap();
+        assert_eq!((span.on, span.occ), (d("2027-01-05"), Some(d("2027-01-04"))));
         let all = Ev::of(&v(r#"{"id": 2, "day": "2026-12-28", "title": "쉬는 날", "starts_at": null}"#)).unwrap();
         assert_eq!((all.lead(), all.chip_lead(), all.timed()), (words::ALL_DAY.to_owned(), None, None));
         // 하루 안 차례: 이어지는 일정, 종일, 시각 차례
@@ -865,6 +882,7 @@ mod tests {
             of: 1,
             end_day: None,
             repeat: None,
+            occ: None,
         };
         let mut by = std::collections::BTreeMap::new();
         by.insert(d("2026-12-29"), vec![ev("a", 6 * 60 + 30, Some(7 * 60 + 10)), ev("b", 7 * 60, None), ev("c", 23 * 60 + 50, None)]);

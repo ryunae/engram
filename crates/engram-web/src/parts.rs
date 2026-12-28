@@ -57,6 +57,11 @@ fn action_icon(name: &str) -> Option<Icon> {
         "item_trash" => Icon::Trash,
         "link_add" => Icon::Add,
         "link_remove" => Icon::Reject,
+        // 반복 일정의 한 회차와 일정에 할 일 달기
+        "event_detach" => Icon::Edit,
+        "event_skip" => Icon::Reject,
+        "event_unskip" => Icon::Revert,
+        "task_attach" => Icon::Add,
         "star_split" => Icon::Layers,
         "star_skip" => Icon::Reject,
         "star_fix" | "star_move" | "star_rename" => Icon::Edit,
@@ -470,6 +475,11 @@ fn plan(lines: &[PlanLine], you: &You) -> Html {
                         @if let Some(h) = &p.add {
                             a.b.add href=(h) data-role=(role::LINK_OPEN) data-key=(p.key) { (icon(Icon::Add, Size::Row)) span { (words::LINK_MORE) } }
                         }
+                        @let acts: Vec<&Act> = p.acts.iter().filter(|a| can(a)).collect();
+                        @if !acts.is_empty() { div.acts { @for a in acts { (act_button(a)) } } }
+                        @if let Some(u) = p.put.as_ref().filter(|u| can(&u.act)) {
+                            (add_line(&u.act, u.key.as_deref(), role::PLAN_PUT, u.label, &u.placeholder))
+                        }
                     }
                 }
             }
@@ -528,7 +538,8 @@ fn item_body(it: &ItemView, you: &You) -> Html {
     let editing = it.edit.as_ref().filter(|e| e.open);
     let acts: Vec<&Act> = it.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
     html! {
-        article.item data-role=(role::ITEM) data-id=(it.id) data-kind=(it.kind.code()) data-version=(it.version) {
+        // 반복 일정의 한 회차를 연 화면은 알림을 닫아도 그 날(`on`)을 남긴다
+        article.item data-role=(role::ITEM) data-id=(it.id) data-kind=(it.kind.code()) data-version=(it.version) data-keep-query=[it.occ.as_ref().map(|_| "on")] {
             header.ihd {
                 span.ki title=(it.kind.word()) { (icon(kind_icon(it.kind), Size::Row)) }
                 div {

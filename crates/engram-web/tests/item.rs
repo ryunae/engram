@@ -397,15 +397,27 @@ fn task_and_event_details_in_three_formats() {
     assert!(md.contains("- 뒷일: [견적 답 기다리기](/items/203.md) (떼기: `POST /items/201/links/2030/remove`)\n"), "{md}");
     assert!(md.contains("| v, title, body, day, repeat, project, tags"), "{md}");
 
-    // 일정: 날짜, 시각(시작과 끝), 반복, 프로젝트, 함께하는 사람과 장소
+    // 일정: 날짜, 시각(시작과 끝), 반복, 제외한 날, 프로젝트, 함께하는 사람과 장소, 단 할 일(넣는 칸)
     let v = page("/items/401.json").json();
     assert_eq!(
         plan_of(&v),
-        [("day", "내일"), ("time", "10:00 - 11:00"), ("repeat", "매주 화"), ("project", "예시 프로젝트"), ("with", "")]
-            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        [
+            ("day", "내일"),
+            ("time", "10:00 - 11:00"),
+            ("repeat", "매주 화"),
+            ("skipped", ""),
+            ("project", "예시 프로젝트"),
+            ("with", ""),
+            ("tasks", "")
+        ]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
     );
+    // 회차를 고르지 않고 열었으면 「이 날」 줄이 없다. 제외한 날은 줄마다 복원
+    let skipped = &v["blocks"][0]["plan"][3]["links"];
+    assert_eq!(skipped[0]["title"], "2027년 1월 5일");
+    assert_eq!(skipped[0]["remove"]["path"], "/items/401/days/2027-01-05/unskip");
     // 사람과 장소는 새 화면에 없어 옛 화면으로 간다. 연결 번호를 모르면 떼기가 없다
-    let with = &v["blocks"][0]["plan"][4]["links"];
+    let with = &v["blocks"][0]["plan"][5]["links"];
     assert_eq!(with[0]["title"], "예시 사람");
     assert_eq!(with[0]["href"], "https://old.example:8769/project/601");
     assert_eq!(with[1]["title"], "예시 회의실");
