@@ -1400,33 +1400,25 @@ pub const LG_MATCH: &str = "일치";
 // 받은 내역
 pub const LG_SUM_AUTO: &str = "자동 분류";
 pub const LG_SUM_AUTO_TOTAL: &str = "자동 분류 합계";
-pub const LG_SUM_CHECK: &str = "확인 필요";
-pub const LG_SUM_LINKS: &str = "결제수단 연결";
-pub const LG_AUTO_NOTE: &str =
-    "분류가 정해진 내역을 한 번에 확정합니다. 확정한 뒤에도 마감 전까지는 아래 최근 확정에서 묶음째 취소할 수 있습니다.";
-pub const LG_AUTO_NONE: &str = "분류가 정해진 내역이 없습니다. 아래 확인 필요부터 봐 주세요.";
+pub const LG_AUTO_NOTE: &str = "확정한 뒤에도 마감 전까지는 아래 최근 확정에서 묶음째 취소할 수 있습니다.";
 pub const LG_LINKS: &str = "결제수단 연결";
-pub const LG_LINKS_NOTE: &str = "처음 보는 카드나 통장입니다. 어느 계정인지 한 번 고르면 다음부터 알아서 맞춥니다.";
+pub const LG_LINKS_NOTE: &str = "처음 보는 카드나 통장입니다. 한 번 고르면 다음부터 알아서 맞춥니다.";
 pub const LG_MAPS: &str = "분류 짝짓기";
-pub const LG_MAPS_NOTE: &str = "명세서에 적힌 분류 이름을 장부 분류에 한 번 이어 두면, 그 이름이 붙은 내역은 다음부터 알아서 분류됩니다.";
+pub const LG_MAPS_NOTE: &str = "명세서의 분류 이름을 장부 분류에 한 번 이어 두면 다음부터 알아서 분류됩니다.";
 pub const LG_CHECK: &str = "확인 필요";
-pub const LG_CHECK_NOTE: &str = "줄을 누르면 그 아래에서 분류를 고르고 확정합니다.";
 pub const LG_SORTED: &str = "자동 분류";
-pub const LG_SORTED_NOTE: &str =
-    "거래처 규칙이나 명세서 분류로 정해진 내역입니다. 묶음을 누르면 줄이 보이고, 줄을 누르면 하나만 따로 고칩니다.";
 pub const LG_RUNS: &str = "최근 확정";
-pub const LG_RUNS_NOTE: &str = "한 번에 확정한 묶음입니다. 취소하면 그 거래는 취소되고 내역은 다시 여기로 돌아옵니다.";
+pub const LG_RUNS_NOTE: &str = "취소하면 그 거래는 취소되고 내역은 다시 여기로 돌아옵니다.";
 pub const LG_RUN_LOCKED: &str = "마감한 달이 있어 취소할 수 없습니다";
 pub const LG_INBOX_EMPTY: &str = "새로 받은 내역이 없습니다. 명세서를 정리해 보내면 여기에 나옵니다.";
 pub const LG_PICKS: &str = "고를 수 있는 값";
 pub const LG_WAIT_SAME: &str = "장부에 같은 금액";
-pub const LG_WAIT_SAME_HINT: &str = "이미 적어 둔 거래일 수 있습니다. 같은 거래면 같은 거래를 눌러 주세요.";
+pub const LG_WAIT_SAME_HINT: &str = "이미 적어 둔 거래일 수 있습니다. 같은 거래를 누르면 받은 줄은 넣지 않고 그 거래에 잇습니다.";
 pub const LG_WAIT_CATEGORY: &str = "분류 못 정함";
-pub const LG_WAIT_CATEGORY_HINT: &str = "분류를 고르고 확정해 주세요. 다음에도 같은 분류를 켜 두면 이 거래처는 다음부터 알아서 들어갑니다.";
 pub const LG_WAIT_GATEWAY: &str = "결제 통로 이름뿐";
-pub const LG_WAIT_GATEWAY_HINT: &str = "토스페이처럼 결제 통로 이름만 있어서 가게를 알 수 없습니다. 분류를 확인해 주세요.";
+pub const LG_WAIT_GATEWAY_HINT: &str = "토스페이처럼 결제 통로 이름만 있어서 가게를 알 수 없습니다.";
 pub const LG_WAIT_LARGE: &str = "큰 금액";
-pub const LG_WAIT_LARGE_HINT: &str = "자동 확정 상한보다 큰 금액입니다. 분류를 확인하고 확정해 주세요.";
+pub const LG_WAIT_LARGE_HINT: &str = "자동 확정 상한보다 큰 금액입니다.";
 pub const LG_WAIT_LOCKED: &str = "마감한 달";
 pub const LG_WAIT_LOCKED_HINT: &str = "마감한 달의 내역입니다. 넣으려면 마감 화면에서 그 달 마감을 먼저 취소해 주세요.";
 pub const LG_WAIT_OTHER: &str = "그 밖";
@@ -1454,12 +1446,10 @@ pub const LG_SUM_BLOCKING: &str = "마감 전에 정리";
 pub const LG_SUM_AUTO_POSTED: &str = "한 번에 확정";
 pub const LG_SUM_INBOX_LEFT: &str = "받은 내역 남음";
 pub const LG_BLOCKS: &str = "마감을 막는 것";
-pub const LG_BLOCKS_NOTE: &str = "넷 다 없음이어야 마감합니다.";
 pub const LG_CK_DRAFTS: &str = "임시 저장";
 pub const LG_CK_REVIEW: &str = "검토 필요";
 pub const LG_CK_RECEIPTS: &str = "영수증 없는 사업 비용";
 pub const LG_CK_BALANCE: &str = "잔액 대조";
-pub const LG_FIX_RECEIPTS: &str = "사업 비용 거래에 영수증을 붙여야 마감합니다. 줄을 누르면 그 거래에서 영수증을 붙입니다.";
 pub const LG_FIX_REVIEW: &str = "검토에서 정리";
 pub const LG_FIX_BALANCES: &str = "잔액에서 맞추기";
 pub const LG_FIX_FIND: &str = "옛 화면 찾기에서 보기";
@@ -1468,7 +1458,7 @@ pub const LG_NOTES: &str = "알아 둘 것";
 pub const LG_NOTE_AUTO: &str = "받은 내역 한 번에 확정";
 pub const LG_NOTE_AUTO_HINT: &str = "마감하면 이 달이 든 확정 묶음은 받은 내역에서 취소할 수 없습니다.";
 pub const LG_NOTE_INBOX: &str = "받은 내역";
-pub const LG_NOTE_INBOX_HINT: &str = "마감을 막지는 않습니다. 마감한 달의 받은 내역은 넣을 수 없습니다.";
+pub const LG_NOTE_INBOX_HINT: &str = "마감한 달의 받은 내역은 넣을 수 없습니다.";
 pub const LG_WHY_BLOCKED: &str = "위의 막는 것을 정리하면 마감할 수 있습니다.";
 pub const LG_WHY_EMPTY: &str = "이 달에는 확정한 거래가 없습니다. 거래가 있어야 마감합니다.";
 pub const LG_REASON: &str = "마감 취소 사유";
@@ -1476,7 +1466,6 @@ pub const LG_REASON_HINT: &str = "취소한 까닭은 장부 기록에 남습니
 pub const LG_INTEGRITY_OK: &str = "회계 검사: 이상 없음";
 pub const LG_INTEGRITY_BAD: &str = "회계 검사에서 문제가 나왔습니다. 옛 화면의 시스템 화면을 확인해 주세요.";
 pub const LG_MONTHS: &str = "달";
-pub const LG_MONTHS_NOTE: &str = "달을 누르면 그 달의 마감을 봅니다.";
 pub const LG_MONTHS_OLDER: &str = "지난 달 더보기";
 pub const LG_MONTH_LOCKED: &str = "마감";
 pub const LG_MONTH_OPEN: &str = "열림";
@@ -1492,19 +1481,13 @@ pub const LG_SUM_DRAFTS: &str = "임시 저장";
 pub const LG_SUM_GROUPS: &str = "거래처 묶음";
 pub const LG_SUM_SINGLES: &str = "개별 확인";
 pub const LG_SUM_HELD: &str = "가져오기 보류";
-pub const LG_REVIEW_NOTE: &str = "위에서부터 차례로 정리합니다. 줄을 누르면 그 아래에서 확인하거나 거래를 엽니다.";
 pub const LG_REVIEW_EMPTY: &str = "검토할 거래가 없습니다.";
 pub const LG_DRAFTS: &str = "임시 저장";
-pub const LG_DRAFTS_NOTE: &str = "확정해야 장부와 통계에 들어갑니다.";
 pub const LG_HELD: &str = "가져오기 보류";
 pub const LG_HELD_NOTE: &str = "시트에서 가져올 때 분류가 맞지 않은 거래입니다. 거래를 열어 계정을 바꿔 주세요.";
 pub const LG_GROUPS: &str = "거래처별 분류";
-pub const LG_GROUPS_NOTE: &str =
-    "같은 거래처끼리 묶었습니다. 일괄 수정은 묶음 전체에 들어갑니다. 기억나지 않는 옛 내역은 확인 못 함으로 끝냅니다.";
 pub const LG_SINGLES: &str = "개별 확인";
-pub const LG_SINGLES_NOTE: &str = "거래처만으로 분류할 수 없는 거래입니다(간편결제, 여러 줄 거래 등).";
 pub const LG_RULES: &str = "자동 분류 규칙";
-pub const LG_RULES_NOTE: &str = "받은 내역과 검토가 이 규칙으로 분류를 미리 고릅니다.";
 pub const LG_RULES_EMPTY: &str = "쓰는 규칙이 없습니다.";
 pub const LG_RULE_BADGE: &str = "규칙 제안";
 pub const LG_KEEP: &str = "그대로";
@@ -1538,26 +1521,21 @@ pub const LG_T_VOID_REASON: &str = "취소 사유";
 pub const LG_T_ADJUSTS: &str = "원래 거래";
 pub const LG_T_FACTS: &str = "거래 내용";
 pub const LG_LINES: &str = "거래 줄";
-pub const LG_LINES_NOTE: &str = "차변 합과 대변 합이 같습니다.";
 pub const LG_DEBIT: &str = "차변";
 pub const LG_CREDIT: &str = "대변";
 pub const LG_EDIT: &str = "거래 고치기";
 pub const LG_EDIT_NOTE: &str = "고친 거래를 새로 확정하고 원래 거래는 취소합니다. 줄을 빼려면 그 줄 금액을 비웁니다.";
 pub const LG_F_DATE: &str = "날짜";
-pub const LG_F_DATE_HINT: &str = "2026-12-28 꼴";
 pub const LG_F_ACCOUNT: &str = "계정";
 pub const LG_F_SIDE: &str = "차변/대변";
 pub const LG_F_AMOUNT: &str = "금액";
 pub const LG_F_REASON: &str = "고친 까닭";
-pub const LG_F_REASON_HINT: &str = "비우면 검토에서 고침으로 남깁니다.";
 pub const LG_VOID: &str = "거래 취소";
 pub const LG_VOID_NOTE: &str = "취소한 거래는 장부에서 빠지고 기록만 남습니다.";
 pub const LG_RECEIPTS: &str = "영수증";
 pub const LG_RECEIPTS_NOTE: &str = "사진이나 PDF, 10MB까지 붙입니다.";
 pub const LG_RECEIPTS_NONE: &str = "붙인 영수증이 없습니다.";
 pub const LG_F_FILE: &str = "파일";
-pub const LG_SUM_BANKS: &str = "통장";
-pub const LG_SUM_CARDS: &str = "카드";
 pub const LG_SUM_OFF: &str = "차이 있음";
 pub const LG_SUM_UNCHECKED: &str = "대조 안 함";
 pub const LG_BAL_NOTE: &str = "은행, 카드 앱의 잔액을 넣으면 차이를 기초 잔액으로 맞춥니다.";
@@ -1569,7 +1547,6 @@ pub const LG_BAL_NOW: &str = "장부 잔액";
 pub const LG_BAL_OWED: &str = "갚을 금액";
 pub const LG_F_BALANCE: &str = "그날 잔액";
 pub const LG_F_OWED: &str = "그날 갚을 금액";
-pub const LG_F_BALANCE_HINT: &str = "원 단위 숫자";
 
 pub fn lg_months(n: usize) -> String {
     format!("{n}달")
@@ -1643,7 +1620,7 @@ pub fn lg_side(side: &str) -> &'static str {
 }
 
 pub fn lg_large_hint(top: &str) -> String {
-    format!("{top}원보다 큰 금액입니다. 분류를 확인하고 확정해 주세요.")
+    format!("{top}원보다 큰 금액입니다.")
 }
 
 pub fn lg_balance_line(name: &str, day: &str, real: &str, book: &str) -> String {

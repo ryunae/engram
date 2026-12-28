@@ -47,9 +47,10 @@ const RECEIPT_LINES: usize = 20;
 
 /// 확인 필요한 까닭(DB `inbox_pick` 의 wait) `(값, 묶음 이름, 안내)`. 이 차례로 보인다. 결제수단 모름(instrument)은
 /// 위 「결제수단 연결」이 맡는다. 큰 금액의 안내는 상한 금액을 넣어 다시 짓는다([`words::lg_large_hint`]).
+/// 확인 필요 묶음: (까닭, 이름, 풀이). 이름만으로 알 수 있는 묶음(분류 못 정함)은 풀이를 두지 않는다.
 const WAITS: [(&str, &str, &str); 5] = [
     ("same", words::LG_WAIT_SAME, words::LG_WAIT_SAME_HINT),
-    ("category", words::LG_WAIT_CATEGORY, words::LG_WAIT_CATEGORY_HINT),
+    ("category", words::LG_WAIT_CATEGORY, ""),
     ("gateway", words::LG_WAIT_GATEWAY, words::LG_WAIT_GATEWAY_HINT),
     ("large", words::LG_WAIT_LARGE, words::LG_WAIT_LARGE_HINT),
     ("locked", words::LG_WAIT_LOCKED, words::LG_WAIT_LOCKED_HINT),
@@ -380,7 +381,6 @@ pub fn inbox_view(web: &Web, inbox: &Value, accounts: &Value, entities: &Value) 
     let auto: Vec<&Value> = known.iter().filter(|(_, w)| w.is_empty()).map(|(r, _)| *r).collect();
     let check: Vec<(&Value, String)> = known.iter().filter(|(_, w)| !w.is_empty()).map(|(r, w)| (*r, w.clone())).collect();
     let unknown = list(inbox, "unknown");
-    let unknown_n: i128 = unknown.iter().map(|u| n(u, "count")).sum();
     let auto_max = n(inbox, "auto_max");
     // 같은 거래처가 확인 필요에 둘 이상이면 「다음에도 같은 분류」를 켜 둔다
     let mut seen: HashMap<(String, &str), usize> = HashMap::new();
@@ -389,16 +389,10 @@ pub fn inbox_view(web: &Web, inbox: &Value, accounts: &Value, entities: &Value) 
     }
     let repeat = |r: &Value| seen.get(&(s(r, "counterparty").trim().to_owned(), s(r, "side"))).is_some_and(|c| *c > 1);
     let mut out = Inbox { waiting: usize::try_from(n(inbox, "waiting")).unwrap_or(0).max(rows.len()), ..Inbox::default() };
-    if !rows.is_empty() {
+    // 요약은 「n건 확정」 단추가 넣을 것(수와 합계)만 단추 바로 옆에 둔다. 확인 필요, 결제수단 연결은 아래 갈래가 이미 보인다
+    if !auto.is_empty() {
         let auto_total: i128 = auto.iter().map(|r| n(r, "amount")).sum();
-        out.sum = vec![
-            (words::LG_SUM_AUTO, words::lg_count(auto.len())),
-            (words::LG_SUM_AUTO_TOTAL, signed(auto_total)),
-            (words::LG_SUM_CHECK, words::lg_count(check.len())),
-        ];
-        if unknown_n > 0 {
-            out.sum.push((words::LG_SUM_LINKS, words::lg_count(usize::try_from(unknown_n).unwrap_or(0))));
-        }
+        out.sum = vec![(words::LG_SUM_AUTO, words::lg_count(auto.len())), (words::LG_SUM_AUTO_TOTAL, signed(auto_total))];
     }
     out.auto_n = auto.len();
     if !auto.is_empty() {
@@ -443,7 +437,7 @@ pub fn inbox_view(web: &Web, inbox: &Value, accounts: &Value, entities: &Value) 
             continue;
         }
         let hint = if w == "large" && auto_max > 0 { words::lg_large_hint(&ledger::won(auto_max)) } else { hint.to_owned() };
-        out.check.push(bunch(w, title.to_owned(), Some(hint), true, these, true));
+        out.check.push(bunch(w, title.to_owned(), Some(hint).filter(|h| !h.is_empty()), true, these, true));
     }
     // 위 표에 없는 까닭(새 값)은 한 묶음으로 모은다
     let other: Vec<&Value> = check.iter().filter(|(_, x)| !WAITS.iter().any(|w| w.0 == x)).map(|(r, _)| *r).collect();
@@ -596,7 +590,7 @@ pub fn close_view(web: &Web, c: &CloseData<'_>) -> Close {
         count: receipts,
         state: state_of(receipts, words::LG_NONE),
         bad: receipts > 0,
-        hint: (receipts > 0).then_some(words::LG_FIX_RECEIPTS),
+        hint: None,
         fix: None,
         lines: Vec::new(),
         more: 0,
@@ -891,7 +885,8 @@ pub fn review_view(waiting: &Value, groups: &Value, rules: &Value, accounts: &Va
                 .map(|a| carry(a).with("side", Some(side.clone()))),
             ok: (!fields.is_empty()).then(|| Act::new(find("ledger_confirm"), &[], false)).flatten().map(carry),
             unv: (migrate && !fields.is_empty()).then(|| Act::new(find("ledger_unverified"), &[], false)).flatten().map(carry),
-            rows: found.iter().map(|t| txn_row(t, &ents)).collect(),
+            // 묶음 머리가 이미 분류와 개인/사업을 보여서 줄마다 다시 쓰지 않는다
+            rows: found.iter().map(|t| TxnRow { note: Vec::new(), ..txn_row(t, &ents) }).collect(),
             side,
         });
     }
@@ -1025,13 +1020,17 @@ pub fn txn_view(t: &Value, accounts: &Value, entities: &Value, again: Option<&[(
     let mut sum = vec![
         (words::LG_T_AMOUNT, signed(txn_amount(t))),
         (words::LG_T_DATE, if time.is_empty() { s(t, "date").to_owned() } else { format!("{} {time}", s(t, "date")) }),
-        (words::LG_T_STATE, state_label(&state).to_owned()),
     ];
-    if state == "posted" {
+    // 상태와 검토는 당연한 값(확정, 확인함)이면 쓰지 않고 임시 저장, 취소, 검토 필요, 확인 못 함일 때만 보인다
+    if state != "posted" {
+        sum.push((words::LG_T_STATE, state_label(&state).to_owned()));
+    } else if review != "confirmed" {
         sum.push((words::LG_T_REVIEW, review_label(&review).to_owned()));
     }
+    let title = txn_title(t);
+    let cp = s(t, "counterparty").trim();
     let facts: Vec<(&'static str, String)> = [
-        (words::LG_T_COUNTERPARTY, s(t, "counterparty").trim()),
+        (words::LG_T_COUNTERPARTY, if cp == title { "" } else { cp }),
         (words::LG_T_MEMO, s(t, "memo").trim()),
         (words::LG_T_VOID_REASON, s(t, "void_reason").trim()),
     ]
@@ -1119,7 +1118,7 @@ pub fn txn_view(t: &Value, accounts: &Value, entities: &Value, again: Option<&[(
         })
         .collect();
     Txn {
-        title: txn_title(t),
+        title,
         sum,
         facts,
         adjusts,
@@ -1163,18 +1162,13 @@ pub async fn txn(web: &Web, who: &Caller, tid: &str, ask: &Ask<'_>, again: Optio
 
 pub fn balances_view(list_: &Value, today: &str) -> Balances {
     let mut out = Balances { today: today.to_owned(), ..Balances::default() };
-    let (mut banks, mut cards, mut off, mut unchecked) = (0, 0, 0, 0);
+    let (mut off, mut unchecked) = (0, 0);
     for a in items(list_) {
         let code = s(a, "code");
         if code.is_empty() {
             continue;
         }
         let kind = s(a, "type").to_owned();
-        if kind == "liability" {
-            cards += 1
-        } else {
-            banks += 1
-        }
         let now = n(a, "now");
         let checked = get(a, "checked").filter(|c| matches!(c, Value::Dict(_)));
         let diff = checked.map_or(0, |c| n(c, "balance") - n(c, "ledger"));
@@ -1198,14 +1192,12 @@ pub fn balances_view(list_: &Value, today: &str) -> Balances {
             kind,
         });
     }
-    if !out.cards.is_empty() {
-        out.sum = vec![(words::LG_SUM_BANKS, words::lg_count(banks)), (words::LG_SUM_CARDS, words::lg_count(cards))];
-        if off > 0 {
-            out.sum.push((words::LG_SUM_OFF, words::lg_count(off)));
-        }
-        if unchecked > 0 {
-            out.sum.push((words::LG_SUM_UNCHECKED, words::lg_count(unchecked)));
-        }
+    // 통장, 카드 수는 목록이 이미 보여서 세지 않는다. 차이 있음과 대조 안 함만 있을 때 센다
+    if off > 0 {
+        out.sum.push((words::LG_SUM_OFF, words::lg_count(off)));
+    }
+    if unchecked > 0 {
+        out.sum.push((words::LG_SUM_UNCHECKED, words::lg_count(unchecked)));
     }
     out
 }

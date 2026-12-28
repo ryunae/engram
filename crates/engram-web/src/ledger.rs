@@ -955,13 +955,13 @@ fn inbox_md(out: &mut String, i: &Inbox) {
         out.push('\n');
     }
     if !i.check.is_empty() {
-        out.push_str(&format!("## {}\n\n{}\n\n", words::LG_CHECK, words::LG_CHECK_NOTE));
+        out.push_str(&format!("## {}\n\n", words::LG_CHECK));
         for b in &i.check {
             bunch_md(out, b);
         }
     }
     if !i.sorted.is_empty() {
-        out.push_str(&format!("## {}\n\n{}\n\n", words::LG_SORTED, words::LG_SORTED_NOTE));
+        out.push_str(&format!("## {}\n\n", words::LG_SORTED));
         for b in &i.sorted {
             bunch_md(out, b);
         }
@@ -1011,8 +1011,8 @@ fn check_md(out: &mut String, c: &Check) {
 
 fn close_md(out: &mut String, c: &Close) {
     out.push_str(&format!("## {}\n\n", c.label));
-    if let Some(ok) = c.integrity {
-        out.push_str(&format!("> {}\n\n", if ok { words::LG_INTEGRITY_OK } else { words::LG_INTEGRITY_BAD }));
+    if c.integrity == Some(false) {
+        out.push_str(&format!("> {}\n\n", words::LG_INTEGRITY_BAD));
     }
     sum_md(out, &c.sum);
     for ch in c.checks.iter().chain(&c.notes) {
@@ -1059,7 +1059,7 @@ fn review_md(out: &mut String, r: &Review) {
         out.push_str(&format!("{}\n\n", words::LG_REVIEW_EMPTY));
     }
     if !r.drafts.is_empty() {
-        out.push_str(&format!("## {}\n\n{}\n\n", words::LG_DRAFTS, words::LG_DRAFTS_NOTE));
+        out.push_str(&format!("## {}\n\n", words::LG_DRAFTS));
         if let Some(a) = &r.post_all {
             act_line(out, a);
         }
@@ -1076,7 +1076,7 @@ fn review_md(out: &mut String, r: &Review) {
         out.push('\n');
     }
     if !r.groups.is_empty() {
-        out.push_str(&format!("## {}\n\n{}\n\n", words::LG_GROUPS, words::LG_GROUPS_NOTE));
+        out.push_str(&format!("## {}\n\n", words::LG_GROUPS));
         for g in &r.groups {
             out.push_str(&format!(
                 "### {} | {} | {} | {}\n\n",
@@ -1100,13 +1100,13 @@ fn review_md(out: &mut String, r: &Review) {
         }
     }
     if !r.singles.is_empty() {
-        out.push_str(&format!("## {}\n\n{}\n\n", words::LG_SINGLES, words::LG_SINGLES_NOTE));
+        out.push_str(&format!("## {}\n\n", words::LG_SINGLES));
         for t in &r.singles {
             txn_row_md(out, t);
         }
         out.push('\n');
     }
-    out.push_str(&format!("## {}\n\n{}\n\n", words::LG_RULES, words::LG_RULES_NOTE));
+    out.push_str(&format!("## {}\n\n", words::LG_RULES));
     if r.rules.is_empty() {
         out.push_str(&format!("{}\n", words::LG_RULES_EMPTY));
     }

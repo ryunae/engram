@@ -588,9 +588,10 @@ fn txn_page_shows_lines_and_the_fix_forms() {
     let t = &v["txn"];
     assert_eq!((t["id"].as_str(), t["title"].as_str(), t["state"].as_str()), (Some("7001"), Some("원두 상회"), Some("posted")));
     let sum: Vec<&str> = t["sum"].as_array().unwrap().iter().map(|p| p["value"].as_str().unwrap()).collect();
-    assert_eq!(sum, ["-84,000", "2026-11-03 14:05", "확정", "완료"]);
+    // 상태와 검토는 당연한 값(확정, 확인함)이면 쓰지 않는다. 거래처는 제목과 같으면 다시 쓰지 않는다
+    assert_eq!(sum, ["-84,000", "2026-11-03 14:05"]);
     let facts: Vec<&str> = t["facts"].as_array().unwrap().iter().map(|p| p["value"].as_str().unwrap()).collect();
-    assert_eq!(facts, ["원두 상회", "원두 두 봉"]);
+    assert_eq!(facts, ["원두 두 봉"]);
     // 줄: 계정 이름(코드는 칸으로만), 개인/사업 이름
     let lines = t["lines"].as_array().unwrap();
     assert_eq!(
@@ -804,7 +805,8 @@ fn balances_show_checks_and_fix_forms() {
     let b = &v["balances"];
     let sum: Vec<String> =
         b["sum"].as_array().unwrap().iter().map(|p| format!("{} {}", p["label"].as_str().unwrap(), p["value"].as_str().unwrap())).collect();
-    assert_eq!(sum, ["통장 2건", "카드 1건", "차이 있음 1건", "대조 안 함 1건"]);
+    // 통장, 카드 수는 목록이 보여서 세지 않고 차이 있음과 대조 안 함만
+    assert_eq!(sum, ["차이 있음 1건", "대조 안 함 1건"]);
     let cards = b["accounts"].as_array().unwrap();
     let by = |code: &str| cards.iter().find(|c| c["code"] == code).unwrap();
     // 가게 통장: 확인한 적 없고 마이너스(경고, 펼침)
@@ -866,4 +868,44 @@ fn balances_show_checks_and_fix_forms() {
     );
     assert_eq!(sent(&calls, "/ledger/opening").len(), n);
     assert!(get(s.served, "/ledger/balances?say=ledger_bad_date").text().contains("data-role=\"toast\""));
+}
+
+/// UI 규칙(12/28): 뻔한 설명과 요약 수, 당연한 상태의 배지는 그리지 않고, 다른 화면으로 가는 줄은 줄 전체가 링크다.
+#[test]
+fn ledger_screens_draw_only_what_is_needed() {
+    let (api, _, _) = ledger_api();
+    let s = site(&api.url(), "");
+    // 마감: 요약 수와 「이상 없음」은 없고, 배지는 막는 것(임시 저장, 영수증, 잔액)에만. 알아 둘 것은 수만 글로
+    let html = get(s.served, &format!("/ledger/close?month={BLOCKED}")).text();
+    assert!(!html.contains("data-role=\"sum\""), "{html}");
+    assert!(!html.contains("data-role=\"ledger-integrity\""), "회계 검사는 어긋났을 때만");
+    assert_eq!(html.matches("<span class=\"st\">").count(), 3, "{html}");
+    assert!(html.contains("<span class=\"n\">"), "알아 둘 것의 수");
+    assert!(html.contains("<a class=\"lrow\" href=\"/ledger/txn/7001\">"), "영수증 없는 거래는 줄 전체가 링크 {html}");
+    assert!(!html.contains("넷 다 없음이어야") && !html.contains("달을 누르면"), "뻔한 풀이 글");
+    // 검토: 요약 수와 갈래 풀이는 없고(가져오기 보류는 할 일을 알려서 남긴다), 펼치는 줄은 화살표가 있다
+    let html = get(s.served, "/ledger/review").text();
+    assert!(!html.contains("data-role=\"sum\""), "{html}");
+    assert!(html.contains("시트에서 가져올 때"), "가져오기 보류 풀이");
+    assert!(!html.contains("확정해야 장부와") && !html.contains("위에서부터 차례로"), "뻔한 풀이 글");
+    let rows = html.matches("data-role=\"fold-row\"").count();
+    assert!(rows > 0 && html.matches("#i-chev").count() >= rows, "줄마다 화살표");
+    // 거래: 제목 옆 번호, 날짜 꼴 풀이, 비운 영수증 글은 없고, 영수증이 고치기와 취소보다 먼저(취소가 맨 끝)
+    let html = get(s.served, "/ledger/txn/7001").text();
+    assert!(!html.contains("거래 7001") && !html.contains("2026-12-28 꼴") && !html.contains("붙인 영수증이 없습니다"), "{html}");
+    let at = |sec: &str| html.find(&format!("data-section=\"{sec}\"")).unwrap();
+    assert!(
+        at("ledger-lines") < at("ledger-receipts") && at("ledger-receipts") < at("ledger-edit") && at("ledger-edit") < at("ledger-void")
+    );
+    let html = get(s.served, "/ledger/txn/7003").text();
+    assert!(html.contains("<a class=\"lrow\" href=\"/file/900\">"), "영수증 줄 전체가 링크 {html}");
+    // 잔액: 칩과 같은 제목, 칸 풀이는 없다
+    let html = get(s.served, "/ledger/balances").text();
+    assert!(!html.contains(">잔액</h2>") && !html.contains("원 단위 숫자"), "{html}");
+    // 받은 내역: 요약은 「n건 확정」이 넣을 것(수와 합계)만
+    let v = get_json(s.served, "/ledger/inbox.json");
+    let sum: Vec<&str> = v["inbox"]["sum"].as_array().unwrap().iter().map(|p| p["label"].as_str().unwrap()).collect();
+    assert_eq!(sum, ["자동 분류", "자동 분류 합계"]);
+    let html = get(s.served, "/ledger/inbox").text();
+    assert!(!html.contains("줄을 누르면 그 아래에서") && !html.contains("분류를 고르고 확정해 주세요"), "{html}");
 }

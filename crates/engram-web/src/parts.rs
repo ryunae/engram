@@ -1702,7 +1702,7 @@ pub fn bunch(code: &str, title: &str, count: &str, total: Option<i128>, open: bo
     }
 }
 
-/// 누르면 그 아래에 양식이 펼쳐지는 줄(공용 부품, 아래 패널은 줄 아래 펼침). 머리는 날짜 | 제목과 둘째 줄 | 금액이다.
+/// 누르면 그 아래에 양식이 펼쳐지는 줄(공용 부품, 아래 패널은 줄 아래 펼침). 머리는 날짜 | 제목과 둘째 줄 | 금액 | 화살표이고 줄 전체를 누른다.
 #[allow(clippy::too_many_arguments)]
 pub fn fold_row(id: &str, code: &str, date: &str, title: &str, meta: &[String], amt: i128, body: Html) -> Html {
     html! {
@@ -1721,6 +1721,7 @@ pub fn fold_row(id: &str, code: &str, date: &str, title: &str, meta: &[String], 
                     }
                 }
                 (amount(amt))
+                (icon(Icon::Chev, Size::Small))
             }
             div.fb { (body) }
         }
@@ -1796,6 +1797,11 @@ pub fn facts(rows: &[(&str, String, Option<String>)]) -> Html {
     }
 }
 
+/// 누르면 다른 화면으로 가는 줄(공용 부품). 줄 전체가 링크이고 오른쪽 끝에 화살표만 있다. 마우스를 올리면 줄 전체가 밝아진다.
+pub fn link_row(href: &str, body: Html) -> Html {
+    html! { a.lrow href=(href) { span.lt { (body) } (icon(Icon::Chev, Size::Small)) } }
+}
+
 // --- 회계 화면(받은 내역, 마감) ---
 
 fn usable<'a>(a: Option<&'a Act>, you: &You) -> Option<&'a Act> {
@@ -1815,7 +1821,8 @@ fn in_row_form(r: &crate::ledger::InRow, i: &crate::ledger::Inbox, you: &You) ->
     let ents = [crate::ledger::Choice { label: "", opts: i.ents.clone() }];
     html! {
         @if let Some((_, href)) = &r.same {
-            p.hint { (icon(Icon::Warn, Size::Small)) span { (words::LG_SAME_HINT) } }
+            // 「장부에 같은 금액」 묶음은 머리 풀이가 같은 말을 하므로 줄마다 다시 쓰지 않는다
+            @if r.wait != "same" { p.hint { (icon(Icon::Warn, Size::Small)) span { (words::LG_SAME_HINT) } } }
             @if let Some(h) = href {
                 div.acts { a.b href=(h) { (icon(Icon::Open, Size::Row)) span { (words::LG_SAME_OPEN) } } }
             }
@@ -1912,7 +1919,7 @@ fn inbox_view(i: &crate::ledger::Inbox, you: &You) -> Html {
                         }
                     }
                 })))
-                p.hint { (if i.auto_n > 0 { words::LG_AUTO_NOTE } else { words::LG_AUTO_NONE }) }
+                p.hint { (words::LG_AUTO_NOTE) }
             }
         }
         @if !i.links.is_empty() {
@@ -1935,10 +1942,10 @@ fn inbox_view(i: &crate::ledger::Inbox, you: &You) -> Html {
             }))
         }
         @if !i.check.is_empty() {
-            (ledger_sec(role::SEC_LEDGER_CHECK, words::LG_CHECK, Some(words::LG_CHECK_NOTE), bunches(&i.check, i, you)))
+            (ledger_sec(role::SEC_LEDGER_CHECK, words::LG_CHECK, None, bunches(&i.check, i, you)))
         }
         @if !i.sorted.is_empty() {
-            (ledger_sec(role::SEC_LEDGER_SORTED, words::LG_SORTED, Some(words::LG_SORTED_NOTE), bunches(&i.sorted, i, you)))
+            (ledger_sec(role::SEC_LEDGER_SORTED, words::LG_SORTED, None, bunches(&i.sorted, i, you)))
         }
         @if !i.runs.is_empty() {
             (ledger_sec(role::SEC_LEDGER_RUNS, words::LG_RUNS, Some(words::LG_RUNS_NOTE), html! {
@@ -1982,13 +1989,14 @@ fn check_line(c: &crate::ledger::Check, note: bool) -> Html {
             p.ckh {
                 (icon(ic, Size::Row))
                 span.t { (c.title) }
-                span.st { (c.state) }
+                // 배지는 마감을 막는 것에만 단다. 알아 둘 것은 수만 글로, 막지 않는 줄(없음, 일치)은 아무것도 달지 않는다
+                @if c.bad && !note { span.st { (c.state) } } @else if note { span.n { (c.state) } }
             }
             @if let Some(h) = c.hint { p.hint { (h) } }
             @if !c.lines.is_empty() {
                 ul.cls {
                     @for (t, h) in &c.lines {
-                        li { @if let Some(h) = h { a.tl href=(h) { (t) } } @else { span { (t) } } }
+                        li { @if let Some(h) = h { (link_row(h, html! { (t) })) } @else { span { (t) } } }
                     }
                 }
             }
@@ -2003,15 +2011,14 @@ fn close_view(c: &crate::ledger::Close, you: &You) -> Html {
     html! {
         section.sec.lsum aria-labelledby="h-ledger-month" {
             h2 id="h-ledger-month" { (c.label) small { (if c.locked { words::LG_MONTH_LOCKED } else { words::LG_MONTH_OPEN }) } }
-            @if let Some(ok) = c.integrity {
-                p.hint.lint data-role=(role::LEDGER_INTEGRITY) data-ok=(ok) {
-                    (icon(if ok { Icon::Accept } else { Icon::Warn }, Size::Small))
-                    span { (if ok { words::LG_INTEGRITY_OK } else { words::LG_INTEGRITY_BAD }) }
+            // 회계 검사는 어긋났을 때만 보인다. 요약 수는 아래 막는 것과 알아 둘 것이 이미 보여서 그리지 않는다(.json, .md 에는 있다)
+            @if c.integrity == Some(false) {
+                p.hint.lint data-role=(role::LEDGER_INTEGRITY) data-ok="false" {
+                    (icon(Icon::Warn, Size::Small)) span { (words::LG_INTEGRITY_BAD) }
                 }
             }
-            (sum_line(&c.sum, None))
         }
-        (ledger_sec(role::SEC_LEDGER_BLOCKS, words::LG_BLOCKS, Some(words::LG_BLOCKS_NOTE), html! {
+        (ledger_sec(role::SEC_LEDGER_BLOCKS, words::LG_BLOCKS, None, html! {
             ul.cks { @for ch in &c.checks { (check_line(ch, false)) } }
         }))
         @if !c.notes.is_empty() {
@@ -2053,7 +2060,7 @@ fn close_view(c: &crate::ledger::Close, you: &You) -> Html {
                 }
             }
         }
-        (ledger_sec(role::SEC_LEDGER_MONTHS, words::LG_MONTHS, Some(words::LG_MONTHS_NOTE), html! {
+        (ledger_sec(role::SEC_LEDGER_MONTHS, words::LG_MONTHS, None, html! {
             (chip_links(&c.months, role::LEDGER_MONTHS))
             @if !c.older.is_empty() {
                 (bunch("older", words::LG_MONTHS_OLDER, &words::lg_months(c.older.len()), None, c.older.iter().any(|m| m.here),
@@ -2153,13 +2160,13 @@ fn group_view(g: &crate::ledger::Group, r: &crate::ledger::Review, you: &You) ->
 fn review_page(r: &crate::ledger::Review, you: &You) -> Html {
     let empty = r.drafts.is_empty() && r.held.is_empty() && r.groups.is_empty() && r.singles.is_empty();
     let post_all = usable(r.post_all.as_ref(), you);
+    // 요약 수는 위 칩(검토 n)과 갈래마다의 목록이 이미 보여서 그리지 않는다(.json, .md 에는 있다)
     html! {
-        section.sec.lsum aria-label=(words::LG_REVIEW) {
-            @if !r.sum.is_empty() { (sum_line(&r.sum, None)) }
-            p.hint { (if empty { words::LG_REVIEW_EMPTY } else { words::LG_REVIEW_NOTE }) }
+        @if empty {
+            section.sec.lsum aria-label=(words::LG_REVIEW) { p.hint { (words::LG_REVIEW_EMPTY) } }
         }
         @if !r.drafts.is_empty() {
-            (ledger_sec(role::SEC_LEDGER_DRAFTS, words::LG_DRAFTS, Some(words::LG_DRAFTS_NOTE), html! {
+            (ledger_sec(role::SEC_LEDGER_DRAFTS, words::LG_DRAFTS, None, html! {
                 @if let Some(a) = post_all.filter(|_| r.drafts.len() > 1) {
                     div.acts { (one_button(a, &words::lg_post_all(r.drafts.len().min(crate::views::ledger::POST_TOP)))) }
                 }
@@ -2170,14 +2177,14 @@ fn review_page(r: &crate::ledger::Review, you: &You) -> Html {
             (ledger_sec(role::SEC_LEDGER_HELD, words::LG_HELD, Some(words::LG_HELD_NOTE), txn_rows(&r.held, "held", you)))
         }
         @if !r.groups.is_empty() {
-            (ledger_sec(role::SEC_LEDGER_GROUPS, words::LG_GROUPS, Some(words::LG_GROUPS_NOTE), html! {
+            (ledger_sec(role::SEC_LEDGER_GROUPS, words::LG_GROUPS, None, html! {
                 @for g in &r.groups { (group_view(g, r, you)) }
             }))
         }
         @if !r.singles.is_empty() {
-            (ledger_sec(role::SEC_LEDGER_SINGLES, words::LG_SINGLES, Some(words::LG_SINGLES_NOTE), txn_rows(&r.singles, "single", you)))
+            (ledger_sec(role::SEC_LEDGER_SINGLES, words::LG_SINGLES, None, txn_rows(&r.singles, "single", you)))
         }
-        (ledger_sec(role::SEC_LEDGER_RULES, words::LG_RULES, Some(words::LG_RULES_NOTE), html! {
+        (ledger_sec(role::SEC_LEDGER_RULES, words::LG_RULES, None, html! {
             @if r.rules.is_empty() { p.empty { (words::LG_RULES_EMPTY) } }
             div.plines {
                 @for l in &r.rules {
@@ -2228,12 +2235,12 @@ fn txn_page(t: &crate::ledger::Txn, you: &You) -> Html {
     let upload = usable(t.upload.as_ref(), you);
     html! {
         section.sec.lsum data-role=(role::LEDGER_TXN) data-id=(t.id) data-state=(t.state) data-review=(t.review) aria-labelledby="h-ledger-txn" {
-            h2 id="h-ledger-txn" { (t.title) small { (words::lg_txn_name(&t.id)) } }
+            h2 id="h-ledger-txn" { (t.title) }
             (sum_line(&t.sum, None))
             (facts(&rows))
             @if !acts.is_empty() { div.acts { @for a in acts { (one_button(a, a.label())) } } }
         }
-        (ledger_sec(role::SEC_LEDGER_LINES, words::LG_LINES, Some(words::LG_LINES_NOTE), html! {
+        (ledger_sec(role::SEC_LEDGER_LINES, words::LG_LINES, None, html! {
             div.plines {
                 @for l in &t.lines {
                     div.pline.run data-role=(role::LEDGER_LINE) data-n=(l.n) {
@@ -2250,6 +2257,30 @@ fn txn_page(t: &crate::ledger::Txn, you: &You) -> Html {
                 }
             }
         }))
+        // 차례는 보통 거래 화면을 따른다: 내용, 줄, 영수증, 고치기, 맨 끝에 되돌릴 수 없는 취소
+        @if !t.receipts.is_empty() || upload.is_some() {
+        (ledger_sec(role::SEC_LEDGER_RECEIPTS, words::LG_RECEIPTS, upload.map(|_| words::LG_RECEIPTS_NOTE), html! {
+            div.plines {
+                @for r in &t.receipts {
+                    div.pline.run data-role=(role::LEDGER_RECEIPT) data-file=(r.file) {
+                        (link_row(&r.href, html! { (icon(Icon::Receipt, Size::Small)) span { (r.name) } }))
+                        @if let Some(a) = usable(r.drop.as_ref(), you) { div.acts { (one_button(a, a.label())) } }
+                    }
+                }
+            }
+            @if let Some(a) = upload {
+                form.edit method="post" action=(a.path) enctype="multipart/form-data" {
+                    (hidden(a))
+                    (file_field(words::LG_F_FILE, "file", "image/*,application/pdf", None))
+                    div.acts {
+                        button.b.p type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
+                            (icon(Icon::Receipt, Size::Row)) span { (a.label()) }
+                        }
+                    }
+                }
+            }
+        }))
+        }
         @if let Some(e) = edit {
             section.sec data-role=(role::SECTION) data-section=(role::SEC_LEDGER_EDIT) aria-label=(words::LG_EDIT) {
                 (bunch("edit", words::LG_EDIT, "", None, e.again, html! {
@@ -2257,12 +2288,12 @@ fn txn_page(t: &crate::ledger::Txn, you: &You) -> Html {
                     form.edit method="post" action=(e.act.path) {
                         (hidden(&e.act))
                         div.two {
-                            (field_in(words::LG_F_DATE, "date", &e.date, 10, Some(words::LG_F_DATE_HINT), true, None))
+                            (field_in(words::LG_F_DATE, "date", &e.date, 10, None, true, None))
                             (field(words::LG_T_COUNTERPARTY, "counterparty", &e.counterparty, 200, None, false))
                         }
                         (field(words::LG_T_MEMO, "memo", &e.memo, 500, None, false))
                         @for (i, l) in e.lines.iter().enumerate() { (edit_line(i, l, e)) }
-                        (field(words::LG_F_REASON, "reason", &e.reason, 200, Some(words::LG_F_REASON_HINT), false))
+                        (field(words::LG_F_REASON, "reason", &e.reason, 200, None, false))
                         div.acts {
                             button.b.p type="submit" data-role=(role::ACTION) data-action=(e.act.action.name) {
                                 (icon(Icon::Edit, Size::Row)) span { (e.act.label()) }
@@ -2288,28 +2319,6 @@ fn txn_page(t: &crate::ledger::Txn, you: &You) -> Html {
                 }))
             }
         }
-        (ledger_sec(role::SEC_LEDGER_RECEIPTS, words::LG_RECEIPTS, Some(words::LG_RECEIPTS_NOTE), html! {
-            @if t.receipts.is_empty() { p.empty { (words::LG_RECEIPTS_NONE) } }
-            div.plines {
-                @for r in &t.receipts {
-                    div.pline.run data-role=(role::LEDGER_RECEIPT) data-file=(r.file) {
-                        p.lw { a.tl href=(r.href) { (icon(Icon::Receipt, Size::Small)) span { (r.name) } } }
-                        @if let Some(a) = usable(r.drop.as_ref(), you) { div.acts { (one_button(a, a.label())) } }
-                    }
-                }
-            }
-            @if let Some(a) = upload {
-                form.edit method="post" action=(a.path) enctype="multipart/form-data" {
-                    (hidden(a))
-                    (file_field(words::LG_F_FILE, "file", "image/*,application/pdf", None))
-                    div.acts {
-                        button.b.p type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
-                            (icon(Icon::Receipt, Size::Row)) span { (a.label()) }
-                        }
-                    }
-                }
-            }
-        }))
     }
 }
 
@@ -2319,7 +2328,8 @@ fn balances_page(b: &crate::ledger::Balances, you: &You) -> Html {
             @if !b.sum.is_empty() { (sum_line(&b.sum, None)) }
             p.hint { (words::LG_BAL_NOTE) }
         }
-        (ledger_sec(role::SEC_LEDGER_BALANCES, words::LG_BALANCES, None, html! {
+        // 위 칩이 이미 「잔액」이라 제목을 다시 쓰지 않는다
+        section.sec data-role=(role::SECTION) data-section=(role::SEC_LEDGER_BALANCES) aria-label=(words::LG_BALANCES) {
             @if b.cards.is_empty() { p.empty { (words::LG_BAL_EMPTY) } }
             @for c in &b.cards {
                 @let owed = c.kind == "liability";
@@ -2335,8 +2345,8 @@ fn balances_page(b: &crate::ledger::Balances, you: &You) -> Html {
                             form.edit method="post" action=(a.path) {
                                 (hidden(a))
                                 div.two {
-                                    (field_in(words::LG_F_DATE, "as_of", &b.today, 10, Some(words::LG_F_DATE_HINT), true, None))
-                                    (field_in(if owed { words::LG_F_OWED } else { words::LG_F_BALANCE }, "balance", "", 20, Some(words::LG_F_BALANCE_HINT), true, None))
+                                    (field_in(words::LG_F_DATE, "as_of", &b.today, 10, None, true, None))
+                                    (field_in(if owed { words::LG_F_OWED } else { words::LG_F_BALANCE }, "balance", "", 20, None, true, None))
                                 }
                                 div.acts {
                                     button.b.p type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
@@ -2348,7 +2358,7 @@ fn balances_page(b: &crate::ledger::Balances, you: &You) -> Html {
                     }))
                 }
             }
-        }))
+        }
     }
 }
 

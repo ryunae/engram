@@ -756,10 +756,13 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
 .frow { border-bottom: 1px solid var(--line); min-width: 0; }
 .frow:last-child { border-bottom: 0; }
 .frow > summary {
-  list-style: none; display: grid; grid-template-columns: 3.4em minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2);
-  min-height: var(--row-h); padding: var(--sp-1) 0; cursor: pointer;
+  list-style: none; display: grid; grid-template-columns: 3.4em minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-2);
+  min-height: var(--row-h); padding: var(--sp-1) var(--sp-2); margin: 0 calc(-1 * var(--sp-2)); border-radius: var(--r-s); cursor: pointer;
 }
 .frow > summary::-webkit-details-marker { display: none; }
+.frow > summary:hover { background: var(--sur); --knock: var(--sur); }
+.frow > summary > .ic { color: var(--sub); transition: transform var(--t-fast) var(--ease); }
+.frow[open] > summary > .ic { transform: rotate(90deg); }
 .frow .tm { font-size: var(--fs-sub); color: var(--sub); font-variant-numeric: tabular-nums; }
 .frow .tx { display: grid; min-width: 0; }
 .frow .tx .t { overflow-wrap: anywhere; }
@@ -784,12 +787,13 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
 .ckl { display: grid; gap: var(--sp-1); padding: var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--line); min-width: 0; }
 .ckl .ckh { display: flex; align-items: center; gap: var(--sp-2); margin: 0; min-height: var(--touch); }
 .ckl .ckh .t { flex: 1; min-width: 0; font-weight: var(--w-mid); overflow-wrap: anywhere; }
-.ckl .ckh .st { font-size: var(--fs-sub); color: var(--sub); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ckl .ckh .st, .ckl .ckh .n { font-size: var(--fs-sub); color: var(--sub); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ckl .ckh > .ic { flex: none; color: var(--sub); }
 .ckl.bad .ckh > .ic, .ckl.bad .ckh .st { color: var(--warn); }
 .ckl.bad .ckh .st { font-weight: var(--w-mid); }
 .ckl .cls { list-style: none; margin: 0; padding: 0; display: grid; }
 .ckl .cls li { min-height: var(--touch); display: flex; align-items: center; font-size: var(--fs-btn); overflow-wrap: anywhere; min-width: 0; }
+.ckl .cls li > .lrow { flex: 1; }
 .ckl .more { margin: 0; }
 .ckl .acts { margin-top: var(--sp-1); }
 .chips.links.oldl { align-items: center; }
@@ -815,7 +819,16 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
 .eline + .eline { border-top: 1px solid var(--line); padding-top: var(--sp-3); }
 .fline { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); min-width: 0; }
 .fline > .wide { grid-column: 1 / -1; min-width: 0; display: grid; }
-.pline a.tl { display: flex; gap: 6px; align-items: center; }
+/* 누르면 다른 화면으로 가는 줄(공용 부품 link_row, 12/28): 줄 전체가 링크, 오른쪽 끝 화살표, 올리면 줄 전체가 밝아진다.
+   밝아지는 칸이 글자에 붙지 않게 양옆으로 조금 나간다(.frow 머리와 같다) */
+.lrow {
+  display: flex; align-items: center; gap: var(--sp-2); min-height: var(--touch); min-width: 0;
+  padding: var(--sp-1) var(--sp-2); margin: 0 calc(-1 * var(--sp-2)); border-radius: var(--r-s);
+  color: var(--ink); text-decoration: none;
+}
+.lrow .lt { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: center; overflow-wrap: anywhere; }
+.lrow > .ic { flex: none; color: var(--sub); }
+.lrow:hover, .lrow:focus-visible { background: var(--sur); }
 /* 회계 화면의 자리(위 화면 칩, 맨 아래 옛 화면 링크, 풀이 글). 모양은 위 공용 부품이다 */
 .lhd { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-1); min-width: 0; }
 footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 1px solid var(--line); margin-top: var(--sp-4); }
