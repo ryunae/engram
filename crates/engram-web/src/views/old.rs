@@ -15,7 +15,7 @@ pub const PATH: &str = "/old";
 /// 자주 여는 차례다.
 pub const SCREENS: &[(&str, &str, &str)] = &[
     ("/notes", "노트", "새 노트, 태그, 옛 판"),
-    ("/ledger", "회계", "거래 입력, 찾기, 통계, 계정"),
+    ("/ledger/accounts", "회계", "계정, 개인/사업, 시작 세트"),
     ("/write", "원고", "차례, 장면, 파일로 받기"),
     ("/status", "시스템", "백업, 복원 점검, 예약 작업"),
     ("/", "옛 화면 처음", "대시보드"),
@@ -60,6 +60,9 @@ mod tests {
     fn links_follow_the_configured_address() {
         assert_eq!(href("https://mac.example/", "/ledger"), "https://mac.example/ledger");
         assert_eq!(href("https://mac.example:8774", "/"), "https://mac.example:8774/");
-        assert!(SCREENS.iter().any(|s| s.0 == "/ledger") && SCREENS.iter().any(|s| s.0 == "/write"), "회계와 원고는 아직 옛 화면");
+        assert!(
+            SCREENS.iter().any(|s| s.0 == "/ledger/accounts") && SCREENS.iter().any(|s| s.0 == "/write"),
+            "회계 계정과 원고는 아직 옛 화면"
+        );
     }
 }

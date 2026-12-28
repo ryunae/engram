@@ -39,6 +39,9 @@ pub enum Page {
     Review(Box<Review>),
     Txn(Box<Txn>),
     Balances(Box<Balances>),
+    Month(Box<Month>),
+    Report(Box<Report>),
+    Find(Box<Find>),
 }
 
 impl Page {
@@ -49,8 +52,189 @@ impl Page {
             Page::Review(_) => "review",
             Page::Txn(_) => "txn",
             Page::Balances(_) => "balances",
+            Page::Month(_) => "txns",
+            Page::Report(_) => "report",
+            Page::Find(_) => "find",
         }
     }
+}
+
+// --- 셋째 묶음(2026-12-28): 내역(달마다), 손으로 넣기, 통계, 찾기 ---
+
+/// 거래 한 줄(내역, 찾기). 줄 전체가 그 거래 화면 링크다. 금액은 통장·카드에서 본 돈이고 이체는 옮긴 금액(부호 없이)이다.
+#[derive(Clone, Debug)]
+pub struct ListRow {
+    pub id: String,
+    /// 찾기에서만 쓰는 앞 칸 날짜(`12.28`). 내역은 하루 묶음 머리가 날짜다.
+    pub date: Option<String>,
+    pub title: String,
+    /// 둘째 줄: 분류와 통장·카드, 이체면 `A에서 B로`.
+    pub meta: Vec<String>,
+    pub amount: i128,
+    pub transfer: bool,
+    pub void: bool,
+    /// 예외 상태 배지 (글, 손이 가야 하는가): 임시 저장, 취소, 가져오기 보류, 검토 필요, 확인 못 함.
+    pub flags: Vec<(&'static str, bool)>,
+    pub href: String,
+}
+
+/// 내역의 하루 묶음. 합계는 그날 오간 돈(이체와 취소는 뺀다)이다.
+#[derive(Clone, Debug)]
+pub struct Day {
+    pub date: String,
+    pub label: String,
+    pub total: i128,
+    pub rows: Vec<ListRow>,
+}
+
+/// 달 넘기기 한 칸: (보이는 이름, 주소).
+pub type Step = (String, String);
+
+/// 내역 화면(`/ledger/txns?month=`). 위에서 아래로: 달 넘기기, 이 달 수입과 지출(지난달과 견줌), 내역 추가, 하루 묶음.
+#[derive(Clone, Debug)]
+pub struct Month {
+    pub month: String,
+    pub label: String,
+    pub prev: Step,
+    pub next: Step,
+    /// 확정한 거래의 수입, 지출, 차액. 이 달에 아무것도 없으면 비었다.
+    pub sum: Vec<(&'static str, String)>,
+    /// 지난달(이번 달이면 지난달 같은 날까지)과 견준 한 줄.
+    pub versus: Option<String>,
+    pub days: Vec<Day>,
+    pub add: Option<Add>,
+}
+
+/// 내역 추가 양식(`ledger_add`). 값은 기본값이거나, 받지 않았을 때 친 값 그대로다.
+#[derive(Clone, Debug)]
+pub struct Add {
+    pub act: Act,
+    pub amount: String,
+    pub date: String,
+    pub account: String,
+    pub category: String,
+    pub entity: String,
+    pub counterparty: String,
+    pub memo: String,
+    pub vat: String,
+    pub vat10: bool,
+    /// 펼쳐 둔다(받지 않아 다시 그렸거나 방금 넣고 돌아왔다).
+    pub open: bool,
+    /// 통장·카드, 분류(지출, 수입, 이체로 받는 통장·카드), 개인/사업.
+    pub money: Vec<Choice>,
+    pub cats: Vec<Choice>,
+    pub ents: Vec<(String, String)>,
+    /// 부가세 계정이 있다(없으면 세액 칸을 그리지 않는다).
+    pub vat_on: bool,
+}
+
+/// 통계 화면(`/ledger/report?year=&entity=`). 확정한 거래만 센다(DB `pnl_months`, `pnl_by`, `vat_summary`).
+#[derive(Clone, Debug)]
+pub struct Report {
+    pub year: i32,
+    pub label: String,
+    pub prev: Step,
+    pub next: Step,
+    pub entity: String,
+    /// 개인/사업 거르기 칩(전체와 개인/사업마다).
+    pub ents: Vec<Chip>,
+    pub sum: Vec<(&'static str, String)>,
+    /// 빠진 임시 저장 수.
+    pub drafts: usize,
+    /// 수입이나 지출이 있는 달만.
+    pub months: Vec<MonthLine>,
+    /// 해 합계 (수입, 지출, 차액).
+    pub total: [i128; 3],
+    pub spent: Vec<CatLine>,
+    pub earned: Vec<CatLine>,
+    pub projects: Vec<ProjLine>,
+    pub vat: Vec<VatLine>,
+    pub vat_missing: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct MonthLine {
+    /// 1~12.
+    pub n: u8,
+    pub month: String,
+    pub label: String,
+    pub href: String,
+    pub income: i128,
+    pub expense: i128,
+}
+
+/// 분류 하나의 합. `share` 는 그 쪽(지출이나 수입) 합에 견준 비중 글이다.
+#[derive(Clone, Debug)]
+pub struct CatLine {
+    pub name: String,
+    pub amount: i128,
+    pub share: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct ProjLine {
+    pub name: String,
+    pub income: i128,
+    pub expense: i128,
+    pub net: i128,
+}
+
+/// 부가세 기간 하나(분기 Q1~Q4, 반기 H1, H2).
+#[derive(Clone, Debug)]
+pub struct VatLine {
+    pub period: String,
+    pub label: String,
+    pub half: bool,
+    pub sales: i128,
+    pub output: i128,
+    pub input: i128,
+    pub net: i128,
+}
+
+/// 찾기 화면(`/ledger/find?q=&from=&to=&account=&min=&max=&state=`). 칸 값은 주소에서 받은 그대로(잘라서)다.
+#[derive(Clone, Debug, Default)]
+pub struct Find {
+    pub q: String,
+    pub from: String,
+    pub to: String,
+    pub account: String,
+    pub min: String,
+    pub max: String,
+    pub state: String,
+    /// 계정 고르기(종류별, 보관한 계정도), 상태 고르기.
+    pub accounts: Vec<Choice>,
+    pub states: Vec<Choice>,
+    /// 찾기 말 밖의 거름이 있다(더 거르기 칸을 펼쳐 둔다).
+    pub more: bool,
+    pub found: Found,
+}
+
+impl Find {
+    /// 거름이 하나라도 있다(없으면 찾지 않는다).
+    pub fn any(&self) -> bool {
+        [&self.q, &self.from, &self.to, &self.account, &self.min, &self.max, &self.state].iter().any(|v| !v.is_empty())
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub enum Found {
+    /// 거름이 없다.
+    #[default]
+    Intro,
+    /// 칸 꼴이 틀렸다(API 400).
+    Bad,
+    Got(FoundList),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FoundList {
+    pub count: usize,
+    /// 한도(200)를 넘어 앞의 것만 보인다.
+    pub cut: bool,
+    /// 찾은 거래 수, 들어온 돈, 나간 돈(이체와 취소는 뺀다).
+    pub sum: Vec<(&'static str, String)>,
+    /// 달마다 (달 이름, 줄).
+    pub months: Vec<(String, Vec<ListRow>)>,
 }
 
 /// 검토 화면. 위에서 아래로: 요약, 임시 저장(확정, 삭제, 모두 확정), 가져오기 보류, 거래처별 분류(묶음마다 일괄 수정,
@@ -393,6 +577,8 @@ pub fn acts(v: &LedgerView) -> Vec<&Act> {
             out.extend(t.upload.iter());
         }
         Page::Balances(b) => out.extend(b.cards.iter().flat_map(|c| &c.act)),
+        Page::Month(m) => out.extend(m.add.iter().map(|a| &a.act)),
+        Page::Report(_) | Page::Find(_) => {}
     }
     out
 }
@@ -855,6 +1041,180 @@ fn balances_json(b: &Balances) -> Value {
     ])
 }
 
+fn list_row_json(r: &ListRow) -> Value {
+    Value::dict([
+        ("role", Value::str(role::LEDGER_ROW)),
+        ("id", Value::str(&r.id)),
+        ("date", opt_value(r.date.as_deref())),
+        ("title", Value::str(&r.title)),
+        ("meta", Value::List(r.meta.iter().map(Value::str).collect())),
+        ("amount", Value::int(r.amount)),
+        ("transfer", Value::Bool(r.transfer)),
+        ("void", Value::Bool(r.void)),
+        ("flags", Value::List(r.flags.iter().map(|(t, _)| Value::str(*t)).collect())),
+        ("href", Value::str(&r.href)),
+    ])
+}
+
+fn step_json(s: &Step) -> Value {
+    Value::dict([("label", Value::str(&s.0)), ("href", Value::str(&s.1))])
+}
+
+fn month_json(m: &Month) -> Value {
+    Value::dict([
+        ("month", Value::str(&m.month)),
+        ("label", Value::str(&m.label)),
+        ("prev", step_json(&m.prev)),
+        ("next", step_json(&m.next)),
+        ("sum", pairs_json(&m.sum)),
+        ("versus", opt_value(m.versus.as_deref())),
+        (
+            "days",
+            Value::List(
+                m.days
+                    .iter()
+                    .map(|d| {
+                        Value::dict([
+                            ("role", Value::str(role::BUNCH)),
+                            ("date", Value::str(&d.date)),
+                            ("label", Value::str(&d.label)),
+                            ("count", Value::int(d.rows.len() as i128)),
+                            ("total", Value::int(d.total)),
+                            ("rows", Value::List(d.rows.iter().map(list_row_json).collect())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        (
+            "add",
+            m.add.as_ref().map_or(Value::Null, |a| {
+                Value::dict([
+                    ("action", act_value(&a.act)),
+                    ("date", Value::str(&a.date)),
+                    ("account", Value::str(&a.account)),
+                    ("entity", Value::str(&a.entity)),
+                    ("vat", Value::Bool(a.vat_on)),
+                    ("money_accounts", choices_json(&a.money)),
+                    ("categories", choices_json(&a.cats)),
+                    ("entities", ents_json(&a.ents)),
+                ])
+            }),
+        ),
+    ])
+}
+
+fn report_json(r: &Report) -> Value {
+    let cats = |c: &[CatLine]| {
+        Value::List(
+            c.iter()
+                .map(|x| Value::dict([("name", Value::str(&x.name)), ("amount", Value::int(x.amount)), ("share", Value::str(&x.share))]))
+                .collect(),
+        )
+    };
+    Value::dict([
+        ("year", Value::int(i128::from(r.year))),
+        ("label", Value::str(&r.label)),
+        ("prev", step_json(&r.prev)),
+        ("next", step_json(&r.next)),
+        ("entity", opt_value(Some(r.entity.as_str()).filter(|e| !e.is_empty()))),
+        ("entities", Value::List(r.ents.iter().map(chip_value).collect())),
+        ("sum", pairs_json(&r.sum)),
+        ("drafts", Value::int(r.drafts as i128)),
+        (
+            "months",
+            Value::List(
+                r.months
+                    .iter()
+                    .map(|m| {
+                        Value::dict([
+                            ("month", Value::str(&m.month)),
+                            ("label", Value::str(&m.label)),
+                            ("href", Value::str(&m.href)),
+                            ("income", Value::int(m.income)),
+                            ("expense", Value::int(m.expense)),
+                            ("net", Value::int(m.income - m.expense)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        ("total", Value::dict([("income", Value::int(r.total[0])), ("expense", Value::int(r.total[1])), ("net", Value::int(r.total[2]))])),
+        ("expense_categories", cats(&r.spent)),
+        ("income_categories", cats(&r.earned)),
+        (
+            "projects",
+            Value::List(
+                r.projects
+                    .iter()
+                    .map(|p| {
+                        Value::dict([
+                            ("name", Value::str(&p.name)),
+                            ("income", Value::int(p.income)),
+                            ("expense", Value::int(p.expense)),
+                            ("net", Value::int(p.net)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        (
+            "vat",
+            Value::List(
+                r.vat
+                    .iter()
+                    .map(|v| {
+                        Value::dict([
+                            ("period", Value::str(&v.period)),
+                            ("label", Value::str(&v.label)),
+                            ("sales_supply", Value::int(v.sales)),
+                            ("output_tax", Value::int(v.output)),
+                            ("input_tax", Value::int(v.input)),
+                            ("net", Value::int(v.net)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        ("vat_missing", Value::Bool(r.vat_missing)),
+    ])
+}
+
+fn find_json(f: &Find) -> Value {
+    let found = match &f.found {
+        Found::Intro => Value::Null,
+        Found::Bad => Value::dict([("error", Value::str("ledger_invalid"))]),
+        Found::Got(g) => Value::dict([
+            ("count", Value::int(g.count as i128)),
+            ("cut", Value::Bool(g.cut)),
+            ("sum", pairs_json(&g.sum)),
+            (
+                "months",
+                Value::List(
+                    g.months
+                        .iter()
+                        .map(|(m, rows)| {
+                            Value::dict([("label", Value::str(m)), ("rows", Value::List(rows.iter().map(list_row_json).collect()))])
+                        })
+                        .collect(),
+                ),
+            ),
+        ]),
+    };
+    Value::dict([
+        ("q", Value::str(&f.q)),
+        ("from", Value::str(&f.from)),
+        ("to", Value::str(&f.to)),
+        ("account", Value::str(&f.account)),
+        ("min", Value::str(&f.min)),
+        ("max", Value::str(&f.max)),
+        ("state", Value::str(&f.state)),
+        ("accounts", choices_json(&f.accounts)),
+        ("states", choices_json(&f.states)),
+        ("found", found),
+    ])
+}
+
 pub fn to_json(v: &LedgerView) -> Value {
     let page = match &v.page {
         Page::Inbox(i) => ("inbox", inbox_json(i)),
@@ -862,6 +1222,9 @@ pub fn to_json(v: &LedgerView) -> Value {
         Page::Review(r) => ("review", review_json(r)),
         Page::Txn(t) => ("txn", txn_json(t)),
         Page::Balances(b) => ("balances", balances_json(b)),
+        Page::Month(m) => ("txns", month_json(m)),
+        Page::Report(r) => ("report", report_json(r)),
+        Page::Find(f) => ("find", find_json(f)),
     };
     Value::dict([
         ("role", Value::str(role::LEDGER)),
@@ -1197,6 +1560,145 @@ fn balances_md(out: &mut String, b: &Balances) {
     out.push('\n');
 }
 
+/// 화면 주소를 .md 주소로(`/ledger/txns?month=2026-12` 는 `/ledger/txns.md?month=2026-12`).
+pub fn md_href(h: &str) -> String {
+    match h.split_once('?') {
+        Some((p, q)) => format!("{p}.md?{q}"),
+        None => format!("{h}.md"),
+    }
+}
+
+fn list_row_md(out: &mut String, r: &ListRow) {
+    let amount = if r.transfer { won(r.amount) } else { signed(r.amount) };
+    let mut cells: Vec<String> = r.date.iter().cloned().collect();
+    cells.push(inline(&r.title));
+    cells.push(amount);
+    cells.extend(r.meta.iter().map(|m| inline(m)));
+    cells.extend(r.flags.iter().map(|(t, _)| (*t).to_owned()));
+    out.push_str(&format!("- [{}]({}) | #{}\n", cells.join(" | "), r.href, r.id));
+}
+
+fn month_md(out: &mut String, m: &Month) {
+    out.push_str(&format!("## {}\n\n[{}]({}) | [{}]({})\n\n", m.label, m.prev.0, md_href(&m.prev.1), m.next.0, md_href(&m.next.1)));
+    sum_md(out, &m.sum);
+    if let Some(v) = &m.versus {
+        out.push_str(&format!("{}\n\n", inline(v)));
+    }
+    if m.days.is_empty() {
+        out.push_str(&format!("{}\n\n", words::LG_TXNS_EMPTY));
+    }
+    for d in &m.days {
+        out.push_str(&format!("### {} | {} | {}\n\n", d.label, words::lg_count(d.rows.len()), signed(d.total)));
+        for r in &d.rows {
+            list_row_md(out, r);
+        }
+        out.push('\n');
+    }
+    if let Some(a) = &m.add {
+        out.push_str(&format!("### {}\n\n", words::LG_ADD));
+        act_line(out, &a.act);
+        out.push_str("- amount(원, 부호 없이), date, account(통장/카드), category(지출, 수입 분류나 이체로 받는 통장/카드), entity, counterparty, memo");
+        if a.vat_on {
+            out.push_str(", vat(세액) 또는 vat10=1(금액의 11분의 1)");
+        }
+        out.push_str(", draft=1(임시 저장)\n");
+        choices_md(out, "account", &a.money);
+        choices_md(out, "category", &a.cats);
+        let ents: Vec<String> = a.ents.iter().map(|(v, t)| format!("{v} ({})", inline(t))).collect();
+        if !ents.is_empty() {
+            out.push_str(&format!("- entity: {}\n", ents.join(", ")));
+        }
+        out.push('\n');
+    }
+}
+
+fn table_md(out: &mut String, head: &[&str], rows: &[Vec<String>]) {
+    out.push_str(&format!("| {} |\n|{}\n", head.join(" | "), " --- |".repeat(head.len())));
+    for r in rows {
+        out.push_str(&format!("| {} |\n", r.join(" | ")));
+    }
+    out.push('\n');
+}
+
+fn report_md(out: &mut String, r: &Report) {
+    out.push_str(&format!("## {}\n\n[{}]({}) | [{}]({})\n\n", r.label, r.prev.0, md_href(&r.prev.1), r.next.0, md_href(&r.next.1)));
+    let ents: Vec<String> = r
+        .ents
+        .iter()
+        .map(|c| if c.here { format!("**{}**", inline(&c.label)) } else { format!("[{}]({})", inline(&c.label), md_href(&c.href)) })
+        .collect();
+    out.push_str(&format!("{}\n\n", ents.join(" | ")));
+    sum_md(out, &r.sum);
+    if r.drafts > 0 {
+        out.push_str(&format!("{}\n\n", words::lg_drafts_out(r.drafts)));
+    }
+    out.push_str(&format!("### {}\n\n", words::LG_REPORT_MONTHS));
+    if r.months.is_empty() {
+        out.push_str(&format!("{}\n\n", words::LG_REPORT_EMPTY));
+    } else {
+        let mut rows: Vec<Vec<String>> = r
+            .months
+            .iter()
+            .map(|m| vec![format!("[{}]({})", m.label, md_href(&m.href)), won(m.income), won(m.expense), won(m.income - m.expense)])
+            .collect();
+        rows.push(vec![words::LG_COL_TOTAL.to_owned(), won(r.total[0]), won(r.total[1]), won(r.total[2])]);
+        table_md(out, &[words::LG_COL_MONTH, words::LG_SUM_INCOME, words::LG_SUM_EXPENSE, words::LG_SUM_NET], &rows);
+    }
+    for (title, list) in [(words::LG_SUM_EXPENSE, &r.spent), (words::LG_SUM_INCOME, &r.earned)] {
+        if list.is_empty() {
+            continue;
+        }
+        let sum: i128 = list.iter().map(|c| c.amount).sum();
+        out.push_str(&format!("### {} | {}\n\n", words::LG_REPORT_CATS, words::lg_cat_caption(title, &won(sum))));
+        let rows: Vec<Vec<String>> = list.iter().map(|c| vec![inline(&c.name), won(c.amount), c.share.clone()]).collect();
+        table_md(out, &[words::LG_COL_CATEGORY, words::LG_COL_AMOUNT, words::LG_COL_SHARE], &rows);
+    }
+    if !r.projects.is_empty() {
+        out.push_str(&format!("### {}\n\n", words::LG_REPORT_PROJECTS));
+        let rows: Vec<Vec<String>> = r.projects.iter().map(|p| vec![inline(&p.name), won(p.income), won(p.expense), won(p.net)]).collect();
+        table_md(out, &[words::LG_COL_PROJECT, words::LG_SUM_INCOME, words::LG_SUM_EXPENSE, words::LG_SUM_NET], &rows);
+    }
+    out.push_str(&format!("### {}\n\n{}\n\n", words::LG_REPORT_VAT, words::LG_REPORT_VAT_NOTE));
+    if r.vat_missing {
+        out.push_str(&format!("{}\n\n", words::LG_REPORT_VAT_MISSING));
+    }
+    let rows: Vec<Vec<String>> =
+        r.vat.iter().map(|v| vec![v.label.clone(), won(v.sales), won(v.output), won(v.input), won(v.net)]).collect();
+    table_md(out, &[words::LG_COL_PERIOD, words::LG_COL_SALES, words::LG_COL_OUTPUT, words::LG_COL_INPUT, words::LG_COL_VAT_NET], &rows);
+}
+
+fn find_md(out: &mut String, f: &Find) {
+    let shown: Vec<String> =
+        [("q", &f.q), ("from", &f.from), ("to", &f.to), ("account", &f.account), ("min", &f.min), ("max", &f.max), ("state", &f.state)]
+            .iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, v)| format!("{k}={}", inline(v)))
+            .collect();
+    out.push_str("- GET /ledger/find?q=&from=YYYY-MM-DD&to=YYYY-MM-DD&account=&min=&max=&state=(posted, draft, void)\n");
+    if !shown.is_empty() {
+        out.push_str(&format!("- {}\n", shown.join(" | ")));
+    }
+    out.push('\n');
+    match &f.found {
+        Found::Intro => out.push_str(&format!("{}\n\n", words::LG_FIND_INTRO)),
+        Found::Bad => out.push_str(&format!("> {}\n\n", words::LG_FIND_BAD)),
+        Found::Got(g) if g.count == 0 => out.push_str(&format!("{}\n\n", words::LG_FIND_NONE)),
+        Found::Got(g) => {
+            sum_md(out, &g.sum);
+            if g.cut {
+                out.push_str(&format!("{}\n\n", words::lg_find_cut(g.count)));
+            }
+            for (m, rows) in &g.months {
+                out.push_str(&format!("### {m}\n\n"));
+                for r in rows {
+                    list_row_md(out, r);
+                }
+                out.push('\n');
+            }
+        }
+    }
+}
+
 pub fn to_md(v: &LedgerView) -> String {
     let mut out = String::new();
     let nav: Vec<String> = v
@@ -1221,6 +1723,9 @@ pub fn to_md(v: &LedgerView) -> String {
         Page::Review(r) => review_md(&mut out, r),
         Page::Txn(t) => txn_md(&mut out, t),
         Page::Balances(b) => balances_md(&mut out, b),
+        Page::Month(m) => month_md(&mut out, m),
+        Page::Report(r) => report_md(&mut out, r),
+        Page::Find(f) => find_md(&mut out, f),
     }
     out
 }

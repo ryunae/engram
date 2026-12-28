@@ -157,7 +157,7 @@ fn old_screen_list_follows_the_configured_address() {
     let html = get(s.served, "/old", &served_headers()).text();
     assert!(html.contains("data-role=\"old\" aria-current=\"page\""), "위 막대의 「옛 화면」이 이 화면");
     assert!(html.contains("href=\"/old\""));
-    for p in ["/ledger", "/write", "/notes", "/status"] {
+    for p in ["/ledger/accounts", "/write", "/notes", "/status"] {
         assert!(html.contains(&format!("href=\"https://old.example:8769{p}\"")), "{p}");
     }
     // 할 일 다 보기와 일정(되풀이 일정 이 날만 바꾸기, 할 일 달기까지)은 새 화면으로 옮겨 목록에서 뺐다
@@ -167,7 +167,7 @@ fn old_screen_list_follows_the_configured_address() {
     let v: Value = get(s.local, "/old.json", &[]).json();
     let rows: Vec<&Value> = v["blocks"][0]["groups"][0]["rows"].as_array().unwrap().iter().collect();
     assert!(rows.iter().all(|r| r["kind"] == "screen"));
-    assert!(rows.iter().any(|r| r["title"] == "회계" && r["href"] == "https://old.example:8769/ledger"));
+    assert!(rows.iter().any(|r| r["title"] == "회계" && r["href"] == "https://old.example:8769/ledger/accounts"));
     assert!(get(s.local, "/old.md", &[]).text().contains("[원고](https://old.example:8769/write)"));
     // 다른 쪽 위 막대에서도 이리로 온다
     assert!(get(s.local, "/now", &[]).text().contains("href=\"/old\""));
@@ -180,13 +180,13 @@ fn old_screen_list_follows_the_configured_address() {
 
 #[test]
 fn old_screen_paths_still_point_back_when_missing() {
-    // 기본 주소를 돌린 뒤 옛 화면 주소로 들어온 것: 항목은 새 화면 항목으로, 회계 찾기처럼 아직 없는 것은 옛 화면으로
-    // (회계의 받은 내역, 마감, 검토, 거래, 잔액은 새 화면에 있다)
+    // 기본 주소를 돌린 뒤 옛 화면 주소로 들어온 것: 항목은 새 화면 항목으로, 회계 계정처럼 아직 없는 것은 옛 화면으로
+    // (회계의 받은 내역, 마감, 검토, 거래, 잔액, 내역, 통계, 찾기는 새 화면에 있다)
     let (api, _) = fake_api(200);
     let s = site(&api.url(), "");
-    let v: Value = get(s.local, "/ledger/find", &[("Accept", "application/json")]).json();
+    let v: Value = get(s.local, "/ledger/accounts", &[("Accept", "application/json")]).json();
     let go = v["blocks"][0]["go"].as_array().unwrap();
-    assert!(go.iter().any(|g| g["go"] == "old" && g["href"] == "https://old.example:8769/ledger/find"), "{go:?}");
+    assert!(go.iter().any(|g| g["go"] == "old" && g["href"] == "https://old.example:8769/ledger/accounts"), "{go:?}");
     for p in ["/manifest.webmanifest", "/sw.js", "/calendar.ics", "/old", "/seen"] {
         assert_ne!(get(s.local, p, &[]).status, 404, "{p} 는 새 화면 주소");
     }

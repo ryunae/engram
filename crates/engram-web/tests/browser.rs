@@ -2283,6 +2283,9 @@ fn ledger_pages_fit_every_width() {
                     ("/ledger/txn/7001", "ledger-txn"),
                     ("/ledger/txn/7003", "ledger-txn-receipt"),
                     ("/ledger/balances", "ledger-balances"),
+                    ("/ledger/txns", "ledger-txns"),
+                    ("/ledger/report", "ledger-report"),
+                    ("/ledger/find?q=%EC%9B%90%EB%91%90&min=50000", "ledger-find"),
                 ]
             } else {
                 &[
@@ -2291,6 +2294,9 @@ fn ledger_pages_fit_every_width() {
                     ("/ledger/review", "ledger-review"),
                     ("/ledger/txn/7001", "ledger-txn"),
                     ("/ledger/balances", "ledger-balances"),
+                    ("/ledger/txns", "ledger-txns"),
+                    ("/ledger/report", "ledger-report"),
+                    ("/ledger/find?q=%EC%9B%90%EB%91%90&min=50000", "ledger-find"),
                 ]
             };
             for (path, name) in pages {
@@ -2299,9 +2305,9 @@ fn ledger_pages_fit_every_width() {
                 let what = format!("{name} {w} {scheme}");
                 let mut a = Asserts::default();
                 a.eq(p.count("[data-role=tab][data-module=ledger][aria-current=page]"), 1, format!("{what} 회계 칸이 열림"));
-                let here = if name.starts_with("ledger-txn") { 0 } else { 1 };
+                let here = if matches!(*name, "ledger-txn" | "ledger-txn-receipt") { 0 } else { 1 };
                 a.eq(p.count("[data-role=ledger-nav] a[aria-current=page]"), here, format!("{what} 화면 칩"));
-                a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/ledger']"), 4, format!("{what} 옛 화면 링크"));
+                a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/ledger']"), 1, format!("{what} 옛 화면 링크(계정)"));
                 if *name == "ledger-inbox" {
                     a.eq(p.count("[data-role=bunch][data-code=same][open]"), 1, format!("{what} 확인 필요는 펼쳐 둔다"));
                     a.eq(p.count("[data-section=ledger-sorted] [data-role=bunch][open]"), 0, format!("{what} 자동 분류는 접어 둔다"));
@@ -2373,6 +2379,42 @@ fn ledger_pages_fit_every_width() {
                     same_height(&mut p, &mut a, "[data-section=ledger-edit]", &what);
                     let file = p.rect("[data-section=ledger-receipts] input[type=file]");
                     a.ok(file.h >= 44.0 && file.x + file.w <= w as f64 + 0.5, format!("{what} 파일 고르기 칸 {file:?}"));
+                }
+                if *name == "ledger-txns" {
+                    a.eq(p.count("[data-role=ledger-row]"), 8, format!("{what} 거래 줄"));
+                    // 줄은 화면 안에 들고 누르는 높이(44)를 넘는다. 이름이 길어도 금액이 밀려나지 않는다
+                    let rows = p.eval(
+                        "[...document.querySelectorAll('[data-role=ledger-row]')].map(e => { const r = e.getBoundingClientRect(); const a = e.querySelector('.amt').getBoundingClientRect(); return [r.height, r.right, a.right]; })",
+                    );
+                    for x in rows.as_array().unwrap() {
+                        let (h, right, amt) = (x[0].as_f64().unwrap(), x[1].as_f64().unwrap(), x[2].as_f64().unwrap());
+                        a.ok(h >= 44.0 && right <= w as f64 + 0.5 && amt <= right, format!("{what} 줄 {x}"));
+                    }
+                    for step in ["prev", "next"] {
+                        let r = p.rect(&format!("[data-role=step] a[rel={step}]"));
+                        a.ok(r.h >= 44.0 && r.w >= 44.0, format!("{what} 달 넘기기 {step} {r:?}"));
+                    }
+                    // 추가 칸을 펼치면 같은 줄 칸의 높이가 같다
+                    p.eval("document.querySelector('[data-role=bunch][data-code=add]').open = true");
+                    p.idle(100);
+                    same_height(&mut p, &mut a, "[data-role=ledger-add]", &what);
+                    let save = p.rect("[data-role=ledger-add] [data-action=ledger_add]");
+                    a.ok(save.h >= 44.0, format!("{what} 저장 단추 {save:?}"));
+                }
+                if *name == "ledger-report" {
+                    let fig = p.rect("[data-role=bars] svg");
+                    a.ok(fig.w > 100.0 && fig.x + fig.w <= w as f64 + 0.5, format!("{what} 막대 그림 {fig:?}"));
+                    // 표는 넓으면 제 칸 안에서 가로로 민다(화면 전체는 밀리지 않는다)
+                    let tables = p.eval("[...document.querySelectorAll('.scroll')].map(e => e.getBoundingClientRect().right)");
+                    a.ok(
+                        tables.as_array().unwrap().iter().all(|r| r.as_f64().unwrap() <= w as f64 + 0.5),
+                        format!("{what} 표 칸이 화면 안 {tables}"),
+                    );
+                }
+                if *name == "ledger-find" {
+                    a.eq(p.count("[data-role=bunch][data-code=more][open]"), 1, format!("{what} 거름이 있으면 더보기 펼침"));
+                    same_height(&mut p, &mut a, "[data-role=ledger-find]", &what);
+                    a.eq(p.count("[data-section=ledger-found] [data-role=ledger-row]"), 2, format!("{what} 찾은 줄"));
                 }
                 if *name == "ledger-balances" {
                     a.eq(

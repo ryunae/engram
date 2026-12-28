@@ -1528,9 +1528,6 @@ pub const LG_BOT: &str = "회계는 주인만 봅니다. 봇 토큰으로는 열
 pub const LG_NO_TOKEN: &str =
     "회계를 읽고 쓰려면 주인 토큰이 필요합니다. 설정의 token_dir 에 주인 이름표의 토큰 파일이 있는지 확인해 주세요.";
 pub const LG_OLD: &str = "옛 화면에서";
-pub const LG_OLD_ENTRY: &str = "거래 입력";
-pub const LG_OLD_FIND: &str = "찾기";
-pub const LG_OLD_REPORT: &str = "통계";
 pub const LG_OLD_ACCOUNTS: &str = "계정";
 pub const LG_TYPE_ASSET: &str = "자산";
 pub const LG_TYPE_LIABILITY: &str = "부채";
@@ -1596,7 +1593,7 @@ pub const LG_CK_RECEIPTS: &str = "영수증 없는 사업 비용";
 pub const LG_CK_BALANCE: &str = "잔액 대조";
 pub const LG_FIX_REVIEW: &str = "검토에서 정리";
 pub const LG_FIX_BALANCES: &str = "잔액에서 맞추기";
-pub const LG_FIX_FIND: &str = "옛 화면 찾기에서 보기";
+pub const LG_FIX_FIND: &str = "찾기에서 보기";
 pub const LG_FIX_INBOX: &str = "받은 내역에서 정리";
 pub const LG_NOTES: &str = "알아 둘 것";
 pub const LG_NOTE_AUTO: &str = "받은 내역 한 번에 확정";
@@ -1691,6 +1688,151 @@ pub const LG_BAL_NOW: &str = "장부 잔액";
 pub const LG_BAL_OWED: &str = "갚을 금액";
 pub const LG_F_BALANCE: &str = "그날 잔액";
 pub const LG_F_OWED: &str = "그날 갚을 금액";
+// 회계 셋째 묶음(2026-12-28): 내역(달마다), 손으로 넣기, 통계, 찾기
+pub const LG_TXNS: &str = "내역";
+pub const LG_REPORT: &str = "통계";
+pub const LG_FIND: &str = "찾기";
+pub const LG_TXNS_TITLE: &str = "회계 내역";
+pub const LG_REPORT_TITLE: &str = "회계 통계";
+pub const LG_FIND_TITLE: &str = "회계 찾기";
+pub const LG_SUM_INCOME: &str = "수입";
+pub const LG_SUM_EXPENSE: &str = "지출";
+pub const LG_SUM_NET: &str = "차액";
+pub const LG_TXNS_EMPTY: &str = "이 달 내역이 없습니다.";
+pub const LG_ADD: &str = "내역 추가";
+pub const LG_ACT_ADD: &str = "저장";
+pub const LG_ACT_ADD_DRAFT: &str = "임시 저장";
+/// 내역 추가의 분류 칸에서 이체(받는 통장, 카드)를 묶은 이름.
+pub const LG_GROUP_MOVE: &str = "이체(받는 통장/카드)";
+/// 거래처도 메모도 없는 이체 줄의 이름.
+pub const LG_MOVE: &str = "이체";
+pub const LG_F_VAT: &str = "부가세";
+pub const LG_F_VAT_AMOUNT: &str = "세액";
+pub const LG_VAT10: &str = "세액을 금액의 11분의 1로 계산";
+pub const LG_PREV_MONTH: &str = "앞 달";
+pub const LG_NEXT_MONTH: &str = "다음 달";
+pub const LG_PREV_YEAR: &str = "앞 해";
+pub const LG_NEXT_YEAR: &str = "다음 해";
+pub const LG_REPORT_ALL: &str = "전체";
+pub const LG_REPORT_MONTHS: &str = "월별 수입 지출";
+pub const LG_REPORT_CATS: &str = "분류별";
+pub const LG_REPORT_PROJECTS: &str = "프로젝트별";
+pub const LG_REPORT_VAT: &str = "부가세 요약";
+pub const LG_REPORT_VAT_NOTE: &str = "참고용입니다. 신고는 세무사와 홈택스에서 합니다.";
+pub const LG_REPORT_VAT_MISSING: &str = "부가세 계정이 없어 세액을 계산하지 못합니다.";
+pub const LG_REPORT_EMPTY: &str = "확정한 내역이 없습니다.";
+pub const LG_COL_MONTH: &str = "달";
+pub const LG_COL_TOTAL: &str = "합계";
+pub const LG_COL_CATEGORY: &str = "분류";
+pub const LG_COL_AMOUNT: &str = "금액";
+pub const LG_COL_SHARE: &str = "비중";
+pub const LG_COL_PROJECT: &str = "프로젝트";
+pub const LG_COL_PERIOD: &str = "기간";
+pub const LG_COL_SALES: &str = "매출 공급가액";
+pub const LG_COL_OUTPUT: &str = "매출세액";
+pub const LG_COL_INPUT: &str = "매입세액";
+pub const LG_COL_VAT_NET: &str = "납부세액";
+pub const LG_NO_PROJECT: &str = "프로젝트 없음";
+pub const LG_GONE_PROJECT: &str = "지운 프로젝트";
+pub const LG_SHARE_SMALL: &str = "1% 미만";
+pub const LG_FIND_Q: &str = "찾을 말";
+pub const LG_FIND_MORE: &str = "기간, 금액, 계정, 상태";
+pub const LG_F_FROM: &str = "시작일";
+pub const LG_F_TO: &str = "종료일";
+pub const LG_F_MIN: &str = "최소 금액";
+pub const LG_F_MAX: &str = "최대 금액";
+pub const LG_F_STATE: &str = "상태";
+pub const LG_ALL_ACCOUNTS: &str = "모든 계정";
+pub const LG_ALL_STATES: &str = "모든 상태";
+pub const LG_FIND_CLEAR: &str = "모두 지우기";
+pub const LG_FIND_INTRO: &str = "거래처, 메모, 분류 이름, 금액으로 찾습니다. 숫자만 넣으면 그 금액인 거래도 찾습니다.";
+pub const LG_FIND_BAD: &str =
+    "칸을 확인해 주세요. 날짜는 2026-12-28 꼴, 금액은 숫자로 넣고, 시작일은 종료일보다 앞, 최소 금액은 최대 금액보다 작아야 합니다.";
+pub const LG_FIND_NONE: &str = "찾은 내역이 없습니다.";
+pub const LG_SUM_FOUND: &str = "찾은 거래";
+pub const LG_SUM_IN: &str = "들어온 돈";
+pub const LG_SUM_OUT: &str = "나간 돈";
+
+/// 해(`2026년`).
+pub fn lg_year(y: i32) -> String {
+    format!("{y}년")
+}
+
+/// 내역의 하루 머리(`12월 28일 월`).
+pub fn lg_day(m: i8, d: i8, w: Weekday) -> String {
+    format!("{m}월 {d}일 {}", weekday_short(w))
+}
+
+/// 이체 한 줄(`생활 통장에서 예시 카드로`).
+pub fn lg_move(from: &str, to: &str) -> String {
+    format!("{from}에서 {to}로")
+}
+
+/// 지난달과 견준 줄의 머리. 이번 달이면 지난달의 같은 날까지와 견준다(`11월 이맘때`).
+pub fn lg_vs_base(month: i8, same_day: bool) -> String {
+    if same_day { format!("{month}월 이맘때") } else { format!("{month}월") }
+}
+
+/// 지난달과 견준 한 칸(`지출 12,000 적음`). `diff` 는 쉼표 붙인 차이(부호 없음)이고 `more` 는 많은지, 같으면 None.
+pub fn lg_vs(name: &str, diff: &str, more: Option<bool>) -> String {
+    match more {
+        Some(true) => format!("{name} {diff} 많음"),
+        Some(false) => format!("{name} {diff} 적음"),
+        None => format!("{name} 같음"),
+    }
+}
+
+/// 지난달과 견준 한 줄(`11월 이맘때보다 수입 5,000 많음 | 지출 12,000 적음`).
+pub fn lg_versus(base: &str, parts: &[String]) -> String {
+    format!("{base}보다 {}", parts.join(" | "))
+}
+
+pub fn lg_drafts_out(n: usize) -> String {
+    format!("임시 저장 {n}건은 빠져 있습니다.")
+}
+
+pub fn lg_share(p: i128) -> String {
+    format!("{p}%")
+}
+
+/// 그림 눈금(만 원 단위로 떨어지면 `250만`).
+pub fn lg_tick(v: &str, man: bool) -> String {
+    if man { format!("{v}만") } else { v.to_owned() }
+}
+
+/// 부가세 기간 이름(`1분기`, `1기(1~6월)`).
+pub fn lg_vat_period(p: &str) -> String {
+    match p {
+        "H1" => "1기(1~6월)".to_owned(),
+        "H2" => "2기(7~12월)".to_owned(),
+        q => format!("{}분기", q.trim_start_matches('Q')),
+    }
+}
+
+/// 달 이름(`3월`).
+pub fn lg_month_name(k: u8) -> String {
+    format!("{k}월")
+}
+
+/// 월별 막대 그림의 풀이(화면 읽기). `im`, `xm` 은 달 수(`3`)다.
+pub fn lg_chart_label(year: i32, im: &str, iv: &str, xm: &str, xv: &str) -> String {
+    format!(
+        "{year}년 월별 수입과 지출 막대 그림. 수입이 가장 큰 달은 {im}월 {iv}, 지출이 가장 큰 달은 {xm}월 {xv}. 달마다 값은 아래 표에 있습니다."
+    )
+}
+
+pub fn lg_cat_caption(title: &str, sum: &str) -> String {
+    format!("{title} {sum}")
+}
+
+pub fn lg_find_cut(n: usize) -> String {
+    format!("앞의 {n}건만 보입니다. 거름을 더 좁혀 주세요.")
+}
+
+/// 찾기의 계정 고르기에서 보관한 계정 이름.
+pub fn lg_archived(name: &str) -> String {
+    format!("{name} (보관)")
+}
 
 pub fn lg_months(n: usize) -> String {
     format!("{n}달")
@@ -1803,6 +1945,8 @@ pub fn lg_did(code: &str, n: usize, month: &str) -> String {
         "ledger_receipt_dropped" => "영수증을 뺐습니다.".to_owned(),
         "ledger_opened" => "잔액을 맞췄습니다. 차이는 기초 잔액 거래로 넣었습니다.".to_owned(),
         "ledger_balance_same" => "장부 잔액과 같습니다. 대조한 잔액만 적어 두었습니다.".to_owned(),
+        "ledger_added" => "저장했습니다.".to_owned(),
+        "ledger_drafted" => "임시 저장했습니다. 검토에서 확정합니다.".to_owned(),
         _ => String::new(),
     }
 }
@@ -1849,6 +1993,9 @@ pub fn lg_say(code: &str) -> &'static str {
         "ledger_not_migrated" => "확인 못 함은 시트에서 가져온 거래에만 씁니다.",
         "ledger_no_vat_account" => "부가세 계정이 없습니다. 옛 화면 계정에서 먼저 만들어 주세요.",
         "ledger_not_a_project" => "없는 프로젝트입니다.",
+        "ledger_same_account" => "통장/카드와 받는 통장/카드가 같습니다.",
+        "ledger_bad_vat" => "세액은 금액보다 작은 원 단위 숫자로 넣어 주세요.",
+        "ledger_bad_kind" => "통장/카드에는 통장이나 카드를 골라 주세요.",
         "ledger_no_token" => LG_NO_TOKEN,
         other => reason(other),
     }

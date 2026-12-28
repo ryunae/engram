@@ -185,6 +185,8 @@ pub const ACTIONS: &[Action] = &[
     built(act("ledger_receipt", Post, "/ledger/txn/{id}/receipts", Who::Human, L::None, words::LG_ACT_RECEIPT)),
     built(act("ledger_receipt_drop", Post, "/ledger/txn/{id}/receipts/{file}/drop", Who::Human, L::None, words::LG_ACT_RECEIPT_DROP)),
     built(act("ledger_opening", Post, "/ledger/balances/fix", Who::Human, L::None, words::LG_ACT_OPENING)),
+    // 회계 셋째 묶음(2026-12-28): 내역 손으로 넣기. 칸 draft=1 이면 임시 저장만, 아니면 넣고 바로 확정한다
+    built(act("ledger_add", Post, "/ledger/txns/add", Who::Human, L::None, words::LG_ACT_ADD)),
     act("delegate", Post, "/delegations", Who::Human, L::None, words::ACT_DELEGATE),
     built(act("propose", Post, "/proposals", Who::Bot, L::None, words::ACT_PROPOSE)),
     built(act("accept", Post, "/proposals/{id}/accept", Who::Human, L::None, words::ACT_ACCEPT)),
@@ -319,6 +321,7 @@ mod tests {
                 "ledger_receipt",
                 "ledger_receipt_drop",
                 "ledger_opening",
+                "ledger_add",
                 "delegate",
                 "accept",
                 "reject",
