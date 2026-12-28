@@ -43,8 +43,15 @@ pub const TURN: &str = "turn";
 pub const SEAM_FAIL: &str = "seam-fail";
 /// 노트 손보기(2026-12-28): 본문 칸의 올리기 줄, 항목 화면의 파일 올리기 양식과 버전 관리·파일 올리기 링크,
 /// 새 노트 양식, 버전 관리 화면(목록 줄, 고른 버전, 비교 조각), 태그 화면(고르기 양식, 미리 보기, 최근 작업, 합친 이름).
-/// 별자리의 노트 손보기 길(새 노트, 태그).
-pub const NOTE_TOOLS: &str = "note-tools";
+/// 노트 목록(2026-12-29): 목록 칸 하나, 쓴 사람 칩, 정렬 칩, 태그 칩, 거르기 묶음, 최근 연 노트 묶음, 끊긴 링크 묶음과 줄.
+pub const NOTE_LIST: &str = "note-list";
+pub const NOTE_WHO: &str = "note-who";
+pub const NOTE_SORT: &str = "note-sort";
+pub const NOTE_TAGS: &str = "note-tags";
+pub const NOTE_FILTER: &str = "note-filter";
+pub const NOTE_RECENT: &str = "note-recent";
+pub const NOTE_BROKEN: &str = "note-broken";
+pub const NOTE_BROKEN_ROW: &str = "note-broken-row";
 pub const BODY_UP: &str = "body-up";
 pub const ITEM_UPLOAD: &str = "item-upload";
 pub const VERSIONS_OPEN: &str = "versions-open";

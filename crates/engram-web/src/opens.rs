@@ -34,6 +34,11 @@ pub fn page(p: &str) -> Option<&str> {
     (p.starts_with('/') && p.chars().count() < PAGE_MAX && !p.chars().any(|c| c.is_control())).then_some(p)
 }
 
+/// 연 주소가 항목 하나(`/items/7`)면 그 번호.
+pub fn opened_item(page: &str) -> Option<&str> {
+    page.strip_prefix(crate::views::item::PREFIX).filter(|id| id.len() <= 18 && crate::views::item::digits(id))
+}
+
 /// 한 줄을 붙인다. 못 적어도 답은 그대로 나간다(까닭은 표준 오류에).
 pub fn record(file: &Path, stamp: &str, place: &str, client: &str, how: &str, page: &str) {
     let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -65,6 +70,18 @@ pub async fn seen(
         let stamp = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).strftime("%Y-%m-%dT%H:%M:%S%:z").to_string();
         record(&dir.join(FILE), &stamp, place, &client, how, page);
     }
+    // 고칠 수 있는 사람 기기에서 연 항목은 최근 연 항목에 올린다(옛 화면과 같은 `POST /recent`, 주인 토큰). 노트 목록의 최근 연 노트와
+    // 옛 화면의 빠른 열기가 이것을 읽어 어느 기기, 어느 화면에서 열었든 같은 줄을 본다. 못 올려도 답은 그대로다
+    if let (Some(_), Some(id), Caller::Human { .. }, Some(owner)) = (how, page(asked).and_then(opened_item), &who, web.cfg.owner.clone()) {
+        let (api, token) = (web.api.clone(), web.cfg.owner_token());
+        let body = engram_core::json::Value::dict([
+            ("actor", engram_core::json::Value::Str(owner)),
+            ("id", engram_core::json::Value::Int(id.to_owned())),
+        ]);
+        tokio::spawn(async move {
+            let _ = api.send(token, "POST", "/recent", &body).await;
+        });
+    }
     Response::builder().status(StatusCode::NO_CONTENT).header(CACHE_CONTROL, "no-store").body(Body::empty()).unwrap()
 }
 
@@ -80,6 +97,10 @@ mod tests {
         assert_eq!(page("now"), None);
         assert_eq!(page("/a\nb"), None);
         assert_eq!(page(&format!("/{}", "a".repeat(199))), None);
+        assert_eq!(opened_item("/items/7"), Some("7"));
+        assert_eq!(opened_item("/items/7/versions"), None);
+        assert_eq!(opened_item("/items/"), None);
+        assert_eq!(opened_item("/now"), None);
     }
 
     #[test]

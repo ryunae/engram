@@ -93,6 +93,9 @@ main { max-width: var(--page-w); margin: 0 auto; }
   align-items: center; min-height: var(--row-h); border-bottom: 1px solid var(--line); padding: 2px 0;
 }
 .row .tm { font-size: var(--fs-sub); color: var(--sub); font-variant-numeric: tabular-nums; }
+/* 시각이 없는 목록(노트 목록 등)은 시각 칸을 빼고 종류 그림부터 붙인다 */
+.rows.nt .row { grid-template-columns: 22px minmax(0, 1fr) auto; }
+.rows.nt .row .tm { display: none; }
 .row .ki { color: var(--sub); display: grid; place-items: center; }
 .row .tx { display: flex; flex-direction: column; justify-content: center; padding: 4px 0; }
 .row .t { font-weight: var(--w-mid); overflow-wrap: anywhere; }
@@ -608,13 +611,15 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
   }
   .tab {
     min-height: var(--touch); display: inline-flex; align-items: center; gap: 6px;
-    padding: 0 var(--sp-3); border-radius: var(--r-s); font-size: var(--fs-btn);
+    padding: 0 var(--sp-2); border-radius: var(--r-s); font-size: var(--fs-btn);
   }
   .tab[aria-current="page"] { background: var(--sur); }
   .tab[aria-current="page"]::before { display: none; }
   .tabs .fold { display: inline-flex; }
-  /* 모듈 칸이 셋부터는 칸 안 여백을 줄이고, 셋을 넘으면 넷째부터 접는다(위 막대 「연결」로 간다). 위 막대 한 줄에 드는 수다 */
-  .tabs.many .tab { padding: 0 var(--sp-2); }
+  /* 기본 칸이 다섯(지금, 일정, 노트, 별자리, 봇)이라 칸 안 여백은 좁게 두고, 모듈 칸이 셋부터는 더 줄인다. 셋을 넘으면 넷째부터
+     접는다(위 막대 「연결」로 간다). 768 에서 위 막대 한 줄에 드는 수다 */
+  .tabs.many { gap: 2px; }
+  .tabs.many .tab { padding: 0 6px; gap: 4px; }
   .tabs .tfold { display: none; }
   .tabs .more { display: none; }
   .nowbar { bottom: var(--dock-h); }
@@ -1209,3 +1214,17 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .upbar .said { font-size: var(--fs-sub); color: var(--sub); }
 .upbar .said.warn { color: var(--warn); }
 textarea.area.drop { outline: 2px dashed var(--ink); outline-offset: 2px; }
+/* 노트 목록(/notes, 12/29): 머리(이름과 수 | 태그, 새 노트), 찾기 칸, 쓴 사람 칩, 정렬 칩, 거르기와 최근 연 노트 묶음, 줄, 끊긴 링크 묶음 */
+.nlist { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
+.nlist > *, .nlist form { min-width: 0; }
+.nlist .nhd { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); }
+.nlist .nhd h2 { margin: 0; }
+.nlist .grp { margin: 0; }
+.nlist .empty, .nlist .more { margin: var(--sp-1) 0; }
+.nlist .bl { padding: var(--sp-1) 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.nlist .bl:last-child { border-bottom: 0; }
+.nlist .bl p { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; overflow-wrap: anywhere; }
+.nlist .bl .bn { font-weight: var(--w-mid); }
+.nlist .bl .bc, .nlist .bl .m { font-size: var(--fs-sub); color: var(--sub); }
+.nlist .bl a.tl { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0; margin: 0; }
+.nlist .bl .bc a.tl { color: var(--ink); }

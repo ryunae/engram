@@ -334,6 +334,8 @@ pub enum Block {
     Send(Box<SendView>),
     /// 노트 손보기 화면 하나(새 노트, 버전 관리, 태그). 내용과 HTML, .md·.json 은 `notes`.
     Notes(Box<crate::notes::NotesView>),
+    /// 노트 목록(`/notes`). 내용과 HTML, .md·.json 은 `note_list`.
+    NoteList(Box<crate::note_list::NoteList>),
     /// 회계 화면 하나(받은 내역, 마감). 내용과 .md·.json 은 `ledger`, HTML 은 `parts::ledger`.
     Ledger(Box<crate::ledger::LedgerView>),
     /// 기억 화면(`/about/_memory`, 제안과 확인한 기억, 봇에게 줄 글). 내용과 .md·.json 은 `memory`, HTML 은 `parts::memory`.
@@ -1221,6 +1223,8 @@ pub enum Tab {
     Now,
     /// 일정(`/events`).
     Events,
+    /// 노트 목록(`/notes`)과 노트 손보기(새 노트, 태그).
+    Notes,
     Stars,
     Bots,
     Links,
@@ -1423,7 +1427,7 @@ pub fn action_json(a: &Action) -> Value {
     ])
 }
 
-fn row_json(r: &Row) -> Value {
+pub(crate) fn row_json(r: &Row) -> Value {
     let acts = r.acts.iter().map(act_json).collect();
     Value::dict([
         ("role", Value::str(role::ROW)),
@@ -2281,6 +2285,7 @@ fn block_json(b: &Block) -> Value {
         Block::Notice(n) => notice_json(n),
         Block::Send(v) => send_json(v),
         Block::Notes(v) => crate::notes::to_json(v),
+        Block::NoteList(v) => crate::note_list::to_json(v),
         Block::NowBar(n) => Value::dict([
             ("role", Value::str(role::NOWBAR)),
             ("at", Value::str(&n.at)),
@@ -2807,7 +2812,7 @@ fn md_inline(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ").replace('|', "/")
 }
 
-fn row_md(out: &mut String, r: &Row) {
+pub(crate) fn row_md(out: &mut String, r: &Row) {
     let mut cells: Vec<String> = Vec::new();
     if let Some(t) = &r.time {
         cells.push(t.clone());
@@ -2926,6 +2931,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             }
             Block::Send(v) => out.push_str(&send_md(v)),
             Block::Notes(v) => out.push_str(&crate::notes::to_md(v)),
+            Block::NoteList(v) => out.push_str(&crate::note_list::to_md(v)),
             Block::Map(m) => out.push_str(&map_md(m)),
             Block::Star(h) => out.push_str(&star_md(h)),
             Block::Split(f) => out.push_str(&split_md(f)),

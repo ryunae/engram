@@ -81,8 +81,8 @@ fn upload(port: u16, path: &str, body: &[u8], accept: &str) -> Resp {
 fn new_notes_put_the_title_on_the_first_line() {
     let (api, _, calls) = fake_api_calls(200);
     let s = site(&api.url(), "");
-    // 별자리에 새 노트와 태그로 가는 길
-    let html = request(s.served, "GET", "/about", None, &served_headers()).text();
+    // 노트 목록 머리에 새 노트와 태그로 가는 길
+    let html = request(s.served, "GET", "/notes", None, &served_headers()).text();
     assert!(html.contains("href=\"/notes/new\"") && html.contains("href=\"/tags\""), "{html}");
 
     // 없는 링크에서 오면 그 이름이 제목 칸에. 본문 칸은 그림과 파일을 받는다

@@ -14,6 +14,7 @@ pub const TAB_NOW: &str = "지금";
 pub const TAB_STARS: &str = "별자리";
 pub const TAB_BOTS: &str = "봇";
 pub const TAB_EVENTS: &str = "일정";
+pub const TAB_NOTES: &str = "노트";
 pub const SOON: &str = "준비 중";
 pub const OLD_SCREEN: &str = "옛 화면";
 /// 장애 띠의 「외 N건」 앞뒤. 머리 글(「시스템 확인 필요」)과 줄은 옛 화면과 같은 크레이트(`engram-band`)가 정한다.
@@ -517,8 +518,6 @@ pub const LINK_PLACE: &str = "장소";
 pub const STATUS_DONE: &str = "끝냄";
 pub const ITEM_EMPTY_BODY: &str = "본문이 없습니다.";
 // 노트 손보기(2026-12-28 옛 화면 /notes/new, /item/N?old=, /tags 에서 옮김)
-/// 별자리의 노트 손보기 구역 이름.
-pub const NOTE_TOOLS: &str = "노트";
 pub const NOTE_NEW: &str = "새 노트";
 pub const VERSIONS: &str = "버전 관리";
 pub const VERSIONS_EMPTY: &str = "본문을 바꾼 기록이 없습니다.";
@@ -558,6 +557,57 @@ pub const TAG_UNDONE: &str = "되돌림";
 pub const TAG_NOTES: &str = "노트";
 pub const TAG_TASKS: &str = "할 일";
 pub const TAG_EVENTS: &str = "일정";
+// 노트 목록(2026-12-29 옛 화면 /notes 에서 옮김)
+pub const NOTES_TITLE: &str = "노트";
+pub const NOTES_FIND: &str = "노트 찾기";
+pub const NOTES_WHO: &str = "쓴 사람";
+pub const NOTES_MINE: &str = "내 글";
+pub const NOTES_BOT: &str = "봇 글";
+pub const NOTES_ALL: &str = "전체";
+pub const NOTES_SORT: &str = "정렬";
+pub const NOTES_SORT_MADE: &str = "만든 순";
+/// 찾는 중의 기본 정렬(잘 맞는 순서).
+pub const NOTES_SORT_HIT: &str = "관련 순";
+pub const NOTES_SORT_EDITED: &str = "최근 고친 순";
+pub const NOTES_SORT_TITLE: &str = "제목순";
+pub const NOTES_SORT_LINKS: &str = "연결 많은 순";
+pub const NOTES_FILTER: &str = "거르기";
+pub const NOTES_TAGS: &str = "태그";
+pub const NOTES_AREA: &str = "영역";
+pub const NOTES_AREA_ALL: &str = "모든 영역";
+pub const NOTES_PROJECT: &str = "프로젝트";
+pub const NOTES_PROJECT_ALL: &str = "모든 프로젝트";
+/// 사는 곳도 영역도 없는 노트(옛 화면 나무의 「정리 안 됨」).
+pub const NOTES_LOOSE: &str = "정리 안 됨";
+pub const NOTES_TYPE: &str = "틀";
+pub const NOTES_TYPE_ALL: &str = "모든 틀";
+pub const NOTES_FROM: &str = "시작일";
+pub const NOTES_TO: &str = "종료일";
+pub const NOTES_CLEAR: &str = "모두 지우기";
+/// 오늘 노트(그날 노트)와 최근 연 노트를 담은 묶음 이름. 둘 다 있을 때만 안에 아래 두 이름을 단다.
+pub const NOTES_NEAR: &str = "최근 노트";
+pub const NOTES_RECENT: &str = "최근 연 노트";
+pub const NOTES_TODAY: &str = "오늘 노트";
+pub const NOTES_BROKEN: &str = "끊긴 링크";
+pub const NOTES_NO_DAY: &str = "날짜 없음";
+pub const NOTES_EMPTY: &str = "노트가 없습니다.";
+pub const NOTES_EMPTY_FOUND: &str = "맞는 노트가 없습니다.";
+pub const NOTES_BAD_DAY: &str = "날짜는 2026-12-29 처럼 적어 주세요.";
+pub const NOTES_TYPES_OLD: &str = "틀 관리";
+pub const NOTES_IMPORT_OLD: &str = "파일 가져오기";
+
+pub fn notes_links(n: usize) -> String {
+    format!("연결 {n}")
+}
+
+pub fn notes_edited(day: &str) -> String {
+    format!("고침 {day}")
+}
+
+/// 끊긴 링크 줄의 부른 노트 수(보인 것 뒤에 남은 수).
+pub fn notes_broken_rest(n: usize) -> String {
+    format!("외 {n}")
+}
 pub const ITEM_DROPPED: &str = "그만둠";
 
 // 제안 하나(화면 11)와 항목 여백
