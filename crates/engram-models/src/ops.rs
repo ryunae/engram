@@ -93,4 +93,25 @@ mod tests {
         limit_memory().unwrap();
         assert_eq!(mlx_rs::memory::memory_limit().unwrap(), MEMORY_LIMIT);
     }
+
+    /// 버린 배열의 메모리는 캐시를 비우면 돌아간다. 쉬는 모델 내려놓기(`worker::SLEEP_AFTER`)가 이것에 기댄다.
+    #[test]
+    fn dropped_arrays_give_memory_back() {
+        use mlx_rs::memory::{active_memory, cache_memory, clear_cache};
+        let size = 256 << 20;
+        let a = Array::ones::<f32>(&[(size / 4) as i32]).unwrap().multiply(Array::from_f32(2.0)).unwrap();
+        a.eval().unwrap();
+        let held = active_memory().unwrap();
+        assert!(held >= size, "{held}");
+        drop(a);
+        // GPU 작업이 끝났다는 알림이 버퍼를 몇 ms 늦게 놓아 준다(12/28 6ms)
+        let t = std::time::Instant::now();
+        while active_memory().unwrap() + size / 2 > held && t.elapsed() < std::time::Duration::from_secs(2) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        clear_cache().unwrap();
+        let (after, cached) = (active_memory().unwrap(), cache_memory().unwrap());
+        assert!(held.saturating_sub(after) >= size * 9 / 10, "쥐고 있음 {held} → 버린 뒤 {after}");
+        assert!(cached < size / 2, "캐시에 남음 {cached}");
+    }
 }
