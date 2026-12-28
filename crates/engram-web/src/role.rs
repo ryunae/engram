@@ -316,6 +316,12 @@ pub const RT_ROW: &str = "routine";
 pub const RT_SET: &str = "routine-set";
 pub const RT_NEW: &str = "routine-new";
 pub const DAY_PICKS: &str = "day-picks";
+/// 주간 리뷰(`/about/_review`): 머리(앞뒤 주, 요약), 끝낸 일, 밀린 일, 회고 구역, 아래 링크 줄.
+pub const REVIEW: &str = "review";
+pub const RV_DONE: &str = "review-done";
+pub const RV_LATE: &str = "review-late";
+pub const RV_RETRO: &str = "review-retro";
+pub const RV_LINKS: &str = "review-links";
 /// 노트 파일 가져오기(`/notes/import`): 화면 전체, 양식, 가져온 노트와 건너뛴 파일 묶음, 파일 한 줄(`data-state`).
 pub const NOTE_IMPORT: &str = "note-import";
 pub const NI_FORM: &str = "note-import-form";

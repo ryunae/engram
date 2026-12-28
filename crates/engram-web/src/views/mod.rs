@@ -16,6 +16,7 @@ pub mod notes;
 pub mod now;
 pub mod old;
 pub mod proposal;
+pub mod review;
 pub mod rondo;
 pub mod set;
 pub mod stars;
@@ -220,6 +221,7 @@ pub fn old_address(path: &str, query: Option<&str>) -> Option<String> {
     }
     match path {
         crate::routines::OLD_PATH => Some(crate::routines::PATH.to_owned()),
+        review::OLD_PATH => Some(review::href(one("at").and_then(crate::events::day))),
         "/search" => {
             let mut q: Vec<(&str, &str)> = one("q").map(|q| ("q", q)).into_iter().collect();
             q.extend(one("k").filter(|k| find::KINDS.iter().any(|(c, _)| c == k)).map(|k| ("k", k)));
@@ -352,7 +354,8 @@ async fn note_new_page(State(web): State<Arc<Web>>, Extension(who): Extension<Ca
     let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
-    let draft = notes::Draft { title: one("title").unwrap_or("").to_owned(), ..Default::default() };
+    let draft =
+        notes::Draft { title: one("title").unwrap_or("").to_owned(), tags: one("tags").unwrap_or("").to_owned(), ..Default::default() };
     let d = notes::new_note(&web, &who, draft, one("say"));
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
@@ -540,6 +543,11 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
             item: one("item"),
         };
         let d = memory::load(&web, &who, &ask).await;
+        return show(&web, &who, req.headers(), d, req.uri(), fmt).await;
+    }
+    // 주간 리뷰(옛 화면 /review 에서 옮김, 읽기만)
+    if t == stars::Target::Review {
+        let d = review::load(&web, &who, one("at")).await;
         return show(&web, &who, req.headers(), d, req.uri(), fmt).await;
     }
     // 루틴(옛 화면 /routines 와 첫 화면 루틴 칸에서 옮김)

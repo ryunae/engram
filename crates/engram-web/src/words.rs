@@ -722,6 +722,20 @@ pub fn rt_say(code: &str) -> &'static str {
     }
 }
 
+// 주간 리뷰(2026-12-29 옛 화면에서 옮김)
+pub const RV_TITLE: &str = "주간 리뷰";
+pub const RV_DONE: &str = "끝낸 일";
+pub const RV_LATE: &str = "밀린 일";
+pub const RV_RETRO: &str = "회고";
+pub const RV_DONE_EMPTY: &str = "이 주에 끝낸 일이 없습니다";
+pub const RV_LATE_EMPTY: &str = "밀린 일이 없습니다";
+pub const RV_RETRO_EMPTY: &str = "이 주에 쓴 회고가 없습니다";
+pub const RV_PREV: &str = "지난주";
+pub const RV_NEXT: &str = "다음 주";
+pub const RV_THIS: &str = "이번 주";
+pub const RV_WRITE: &str = "회고 쓰기";
+pub const RV_PROJECTS: &str = "검토할 프로젝트";
+
 // 노트 파일 가져오기(2026-12-29 옛 화면에서 옮김)
 pub const NI_TITLE: &str = "파일 가져오기";
 pub const NI_FILES: &str = "파일";

@@ -68,8 +68,9 @@ fn the_map_puts_pinned_stars_first_and_keeps_the_rest_small() {
     assert_eq!(html.matches("나누기 권함").count(), 1, "{html}");
     // 칩: 떠 있는 것(노트 5 + 할 일 2 + 일정 1), 작은 별(사진, 일 공부), 기억, 식단과 루틴(수 없음)
     let codes = attr_all(&html, "chip", "data-code");
-    assert_eq!(codes, ["floating", "small", "memory", "meals", "routines"]);
+    assert_eq!(codes, ["floating", "small", "memory", "meals", "routines", "review"]);
     assert!(html.contains("href=\"/about/_routines\""), "{html}");
+    assert!(html.contains("href=\"/about/_review\""), "{html}");
     assert!(html.contains("href=\"/about/_floating\"") && html.contains("<b>8</b>") && html.contains("<b>2</b>"));
     // 별자리 탭이 열렸고 지금 여기다
     assert!(html.contains("<a class=\"tab\" href=\"/about\" data-role=\"tab\" aria-current=\"page\""), "{html}");

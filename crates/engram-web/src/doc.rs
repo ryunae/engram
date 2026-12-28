@@ -347,6 +347,8 @@ pub enum Block {
     Types(Box<crate::note_types::TypesView>),
     /// 루틴(`/about/_routines`, 오늘 했음 표시와 루틴 고치기). 내용과 .md·.json 은 `routines`, HTML 은 `parts::routines`.
     Routines(Box<crate::routines::RoutinesView>),
+    /// 주간 리뷰의 머리(앞뒤 주, 요약)와 아래 링크 줄. 구역은 공용 구역(`Section`)이다.
+    Review(Box<crate::views::review::ReviewPart>),
     /// 노트 파일 가져오기(`/notes/import`): 양식과 가져온 결과.
     NoteImport(Box<crate::note_import::ImportView>),
     /// 찾기 칸과 그 아래 거르기 칩(공용 부품). 찾기 화면과 식단 표가 쓴다.
@@ -2359,6 +2361,7 @@ fn block_json(b: &Block) -> Value {
         Block::Ms(v) => crate::ms::to_json(v),
         Block::Types(v) => crate::note_types::to_json(v),
         Block::Routines(v) => crate::routines::to_json(v),
+        Block::Review(p) => crate::views::review::to_json(p),
         Block::NoteImport(v) => crate::note_import::to_json(v),
     }
 }
@@ -2964,6 +2967,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Ms(v) => out.push_str(&crate::ms::to_md(v)),
             Block::Types(v) => out.push_str(&crate::note_types::to_md(v)),
             Block::Routines(v) => out.push_str(&crate::routines::to_md(v)),
+            Block::Review(p) => out.push_str(&crate::views::review::to_md(p)),
             Block::NoteImport(v) => out.push_str(&crate::note_import::to_md(v)),
         }
     }

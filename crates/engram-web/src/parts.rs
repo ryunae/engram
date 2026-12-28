@@ -24,6 +24,7 @@ mod ms_more;
 mod ms_snap;
 mod note_import;
 mod note_types;
+mod review;
 mod routines;
 
 /// 폴링 htmx 설정. 표시 CSS 를 스스로 넣지 않게 한다(CSP).
@@ -1189,6 +1190,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Ms(v) => ms::view(v, you),
         Block::Types(v) => note_types::view(v, you),
         Block::Routines(v) => routines::view(v, you),
+        Block::Review(p) => review::view(p),
         Block::NoteImport(v) => note_import::view(v, you),
     }
 }

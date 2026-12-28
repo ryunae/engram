@@ -1356,7 +1356,7 @@ fn fail_pages_and_offline_on_every_width() {
     let mut b = Browser::launch();
     for (w, h, kind) in VIEWS {
         for (name, site_ports, path, fail_kind) in
-            [("missing", (s.local, s.served), "/review?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
+            [("missing", (s.local, s.served), "/inbox?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
         {
             let mut view = View::new(w, h);
             if kind == "phone" {
@@ -3115,6 +3115,68 @@ fn routines_page_fits_every_width() {
         }
     }
     assert!(calls.lock().unwrap().is_empty(), "보기만 했다");
+}
+
+/// 주간 리뷰(`/about/_review`)를 이번 주와 지난주로 네 폭과 밝음·어둠에서 연다. 가로로 넘치지 않고, 누르는 것은 44 이상,
+/// 앞뒤 단추는 44 칸, 요약 값은 한 줄, 줄은 항목 링크, 아래 링크 줄(회고 쓰기)은 줄 전체를 누른다.
+#[test]
+fn review_page_fits_every_width() {
+    let (api, _) = common::review::review_api();
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            for (q, name, steps, secs) in [("", "review", 1, 3), ("?at=2026-12-23", "review-last", 2, 2)] {
+                let mut p = b.page(view.clone(), move |r| forward(open, to, true, r));
+                p.goto(&format!("http://127.0.0.1:{open}/about/_review{q}"));
+                p.wait_for("document.readyState === 'complete'");
+                p.idle(100);
+                let what = format!("{name} {w} {scheme}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][href='/about'][aria-current=page]"), 1, format!("{what} 별자리 칸이 열림"));
+                a.eq(p.count("[data-role=review] [data-role=step] a.b.ico"), steps, format!("{what} 앞뒤 단추"));
+                a.eq(p.count("[data-role=section]"), secs, format!("{what} 구역"));
+                let tops = p.eval(
+                    "[...document.querySelectorAll('[data-role=review] [data-role=sum] dd')].map(e => Math.round(e.getBoundingClientRect().top))",
+                );
+                let tops: Vec<i64> = tops.as_array().unwrap().iter().filter_map(serde_json::Value::as_i64).collect();
+                a.ok(!tops.is_empty() && tops.iter().all(|t| *t == tops[0]), format!("{what} 요약 한 줄 {tops:?}"));
+                a.ok(p.count("[data-role=section] a[href^='/items/']") >= 2, format!("{what} 줄은 항목 링크"));
+                let link = p.eval(
+                    "(() => { const e = document.querySelector('[data-role=review-links] a.lrow'); if (!e) return null; const r = e.getBoundingClientRect(); return [r.width, r.height]; })()",
+                );
+                a.ok(
+                    link.as_array().is_some_and(|x| x[1].as_f64().unwrap() >= 44.0 && x[0].as_f64().unwrap() >= 200.0),
+                    format!("{what} 회고 쓰기 줄 {link}"),
+                );
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
 }
 
 /// 노트 파일 가져오기(`/notes/import`): 네 폭과 밝음·어둠에서 양식을 열고, 파일 셋(하나는 그림)을 골라 보내 결과를 본다.
