@@ -288,6 +288,14 @@ async fn tag_undo(web: &Web, who: &Caller, op_id: &str, form: &[(String, String)
 
 // --- 파일 올리기 ---
 
+/// 올린 파일을 가리키는 짧은 값(이름, 크기, 내용의 해시). 두 번 누름을 알아보는 열쇠에 넣는다.
+fn file_mark(up: &crate::upload::Upload) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    up.bytes.hash(&mut h);
+    format!("{}:{}:{}:{:016x}", up.name, up.mime, up.bytes.len(), h.finish())
+}
+
 /// 올린 파일 하나: API 에 넣은 번호와 본문에 넣을 마크다운.
 struct Put {
     id: String,
@@ -360,11 +368,7 @@ async fn file_add(web: &Web, who: &Caller, req: Request) -> Result<Did, Fail> {
 }
 
 /// 항목 화면의 「파일 올리기」. 올린 파일을 본문 끝에 넣어 저장한다(본 판 `v` 가 지금 판이어야 한다).
-async fn item_file(web: &Web, who: &Caller, id: &str, req: Request) -> Result<Did, Fail> {
-    if !digits(id) {
-        return Err((404, "not_found"));
-    }
-    let up = read_upload(req).await?;
+async fn item_file(web: &Web, who: &Caller, id: &str, up: &crate::upload::Upload) -> Result<Did, Fail> {
     let v = up.fields.iter().find(|(k, _)| k == "v").map(|(_, v)| v.trim()).filter(|v| digits(v)).ok_or((400, "bad_form"))?.to_owned();
     let b = bearer(who, || web.cfg.owner_token());
     let item = web.api.get(b.clone(), format!("/item?id={id}")).await.map_err(fail_of)?;
@@ -379,7 +383,7 @@ async fn item_file(web: &Web, who: &Caller, id: &str, req: Request) -> Result<Di
     if body.chars().count() + crate::upload::NAME_MAX + 32 > NOTE_EDIT_MAX {
         return Err((422, "too_long"));
     }
-    let put = put_file(web, who, &up).await?;
+    let put = put_file(web, who, up).await?;
     let head = body.trim_end();
     let next = if head.is_empty() { put.markdown.clone() } else { format!("{head}\n\n{}", put.markdown) };
     let mut req = vec![
@@ -508,8 +512,24 @@ pub async fn upload(web: &Web, who: &Caller, action: &'static Action, vals: &[St
             answer(fmt, file_add(web, who, req).await, crate::views::now::PATH)
         }
         "item_file" => {
-            let back = if digits(first) { format!("{PREFIX}{first}?up=1") } else { crate::views::now::PATH.to_owned() };
-            answer(fmt, item_file(web, who, first, req).await, &back)
+            if !digits(first) {
+                return answer(fmt, Err((404, "not_found")), crate::views::now::PATH);
+            }
+            let back = format!("{PREFIX}{first}?up=1");
+            // 같은 판에 같은 파일을 두 번 올리면(두 번 누름) 둘째는 다시 하지 않고 첫째의 답을 준다. 그대로 하면 판이 어긋나
+            // 「다른 곳에서 먼저 바뀌었다」가 떠서 제 첫째가 된 것을 거절로 보였다
+            let got = match read_upload(req).await {
+                Ok(up) => {
+                    let mut f = up.fields.clone();
+                    f.push(("file".to_owned(), file_mark(&up)));
+                    match crate::once::same_form(who, action.name, first, &f) {
+                        Some(k) => web.once.again(&k, (409, "form_busy"), || item_file(web, who, first, &up)).await,
+                        None => item_file(web, who, first, &up).await,
+                    }
+                }
+                Err(e) => Err(e),
+            };
+            answer(fmt, got, &back)
         }
         _ => answer(fmt, Err((501, "not_built")), crate::views::now::PATH),
     }

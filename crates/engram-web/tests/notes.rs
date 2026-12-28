@@ -338,6 +338,11 @@ fn uploads_put_pictures_and_files_into_the_body() {
     let b = sent(&calls, "PUT", "/item").pop().unwrap();
     assert_eq!((&b["expected_version"], &b["whole_body"]), (&json!(1), &json!(true)));
     assert_eq!(b["changes"]["body"], format!("{}\n\n![그림](/img/21)", NOTE_BODY.trim_end()));
+    // 같은 판에 같은 파일을 두 번 누르면 둘째도 첫째의 답(「다른 곳에서 먼저 바뀌었다」가 아니라). 다시 올리지 않는다
+    let n = (sent(&calls, "POST", "/image").len(), sent(&calls, "PUT", "/item").len());
+    let r = upload(s.served, "/items/301/files", &multipart(&[("v", "1")], Some(("사진.png", "image/png", &png))), "text/html");
+    assert_eq!(location(&r), "/items/301?did=uploaded");
+    assert_eq!((sent(&calls, "POST", "/image").len(), sent(&calls, "PUT", "/item").len()), n);
     // 그 밖의 파일은 /file 로, 링크 글의 대괄호는 소괄호로
     let r = upload(
         s.served,
