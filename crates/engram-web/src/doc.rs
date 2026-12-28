@@ -1208,6 +1208,8 @@ pub struct Tri {
     pub label: &'static str,
     /// 가운데 칸에 지금 화면으로 돌아가는 닫기를 둘까.
     pub close: bool,
+    /// 노트 본문을 고치는 중이면 가운데 칸이 오른쪽 칸(기다림과 봇)까지 쓴다. 읽을 때는 세 칸 그대로다.
+    pub wide_edit: bool,
 }
 
 impl Tri {

@@ -48,6 +48,12 @@ fn note_page_in_three_formats() {
     // 노트는 노트 탭을 켠다(폰·패드). 1200 위 세 칸은 왼쪽이 지금 선이라 「지금」을 켜 보인다(.wh, 노트 탭은 .nwh)
     assert!(html.contains("<a class=\"tab nwh\" href=\"/notes\" data-role=\"tab\" aria-current=\"page\">"), "{html}");
     assert!(html.contains("<a class=\"tab wh\" href=\"/now\" data-role=\"tab\">"), "{html}");
+    // 1200 위 세 칸: 노트 본문을 고칠 때만 가운데 칸이 오른쪽 칸까지 쓴다(읽을 때와 일정 고치기는 세 칸 그대로)
+    assert!(!html.contains("triedit"), "읽을 때는 세 칸");
+    let editing = request(s.served, "GET", "/items/301?edit=1", None, &served_headers()).text();
+    assert!(editing.contains("<textarea") && editing.contains("triedit"), "{editing}");
+    let event = request(s.served, "GET", "/items/401?edit=1", None, &served_headers()).text();
+    assert!(event.contains("data-col=\"side\"") && !event.contains("triedit"), "{event}");
     // 본문 뒤에는 넓은 화면 곁(지금 선)이 붙으니 그 앞까지만 본다
     let body = html.split("data-role=\"item-body\"").nth(1).expect("본문").split("data-col=\"line\"").next().unwrap();
     assert!(body.contains("<strong>예시</strong>"), "마크다운을 그린다: {body}");

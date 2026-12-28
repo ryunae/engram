@@ -39,7 +39,7 @@ pub async fn now_page(web: &Web, who: &Caller, d: &mut Doc) {
             mark(&mut d.blocks, &id, &[Kind::Proposal]);
         }
     }
-    d.tri = Some(Tri { line: Vec::new(), detail, label: words::DETAIL_TOP, close: false });
+    d.tri = Some(Tri { line: Vec::new(), detail, label: words::DETAIL_TOP, close: false, wide_edit: false });
 }
 
 /// 항목 화면: 지금 선을 곁에 싣고 그 항목 줄에 표시를 단다. 지금 선을 못 읽으면 곁 없이 본문만 그린다.
@@ -59,7 +59,12 @@ async fn host(web: &Web, who: &Caller, d: &mut Doc, id: &str, kinds: &[Kind], la
     let Ok(mut line) = now::line(web, who).await else { return };
     item::link_blocks(&mut line);
     mark(&mut line, id, kinds);
-    d.tri = Some(Tri { line, detail: Vec::new(), label, close: true });
+    // 노트 본문을 고칠 때는 가운데 칸을 오른쪽 칸까지 넓힌다(긴 글을 좁은 칸에서 쓰지 않게)
+    let wide_edit = d.blocks.iter().any(|b| {
+        matches!(b, Block::Item(it) if matches!(it.kind, Kind::Note | Kind::Log)
+            && it.edit.as_ref().is_some_and(|e| e.open && e.body.is_some()))
+    });
+    d.tri = Some(Tri { line, detail: Vec::new(), label, close: true, wide_edit });
     // 세 칸에서는 왼쪽이 지금 선이라 「지금」을 켜 보인다(1200 아래는 항목 종류의 탭)
     d.tab_wide = Some(Tab::Now);
     // 여백은 가운데 칸 안에서 본문 아래로 쌓는다(넓은 여백 칸은 세 칸이 맡는다)

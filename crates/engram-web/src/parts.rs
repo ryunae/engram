@@ -1717,6 +1717,7 @@ fn body_class(d: &Doc) -> Option<String> {
     let on: Vec<&str> = [
         (d.wide, "wide"),
         (d.tri.is_some(), "tri"),
+        (d.tri.as_ref().is_some_and(|t| t.wide_edit), "triedit"),
         (d.cards, "cards"),
         (d.stars.is_some(), "stars"),
         (d.blocks.iter().any(|b| matches!(b, Block::Cal(_))), "calp"),

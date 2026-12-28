@@ -696,6 +696,10 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
   main[data-tri] > .detail { grid-column: 2; }
   main[data-tri] > .side { grid-column: 3; }
   main[data-tri="item"] > .line { display: block; }
+  /* 노트 본문을 고칠 때만 가운데 칸이 오른쪽 칸까지 쓴다(읽을 때는 세 칸 그대로) */
+  .triedit main[data-tri="item"] > .detail { grid-column: 2 / -1; }
+  .triedit main[data-tri="item"] > .detail .item { max-width: calc(var(--page-w) + var(--margin-w)); }
+  .triedit main[data-tri="item"] > .side { display: none; }
   main[data-tri] .nowbar { top: var(--top-h); }
   .tri .iwrap { display: block; }
   .tri .iwrap .margin { position: static; padding: 0 var(--sp-3) var(--sp-4); }
