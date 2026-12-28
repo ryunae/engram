@@ -723,3 +723,96 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
   * { animation: none !important; transition: none !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* 공용 부품(12/28, 회계가 처음 씀): 요약 한 줄(.sum), 금액(.amt), 접는 묶음(.grp), 누르면 아래로 펼치는 줄(.frow), 이름 하나를
+   계정 하나에 잇는 줄(.pline), 점검 목록(.cks), 옛 화면 링크 줄(.oldl), 켜고 끄는 칸 하나(.pk.one), 못 누르는 단추.
+   선은 바깥일수록 진하다(묶음 테두리 --sub, 안쪽 줄 --line). 칸은 누를 때 펼친다. 금액은 부호를 함께 쓰고 숫자 폭이 같다 */
+.b[disabled] { opacity: .45; cursor: not-allowed; }
+.amt { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: var(--w-mid); text-align: right; }
+.amt.zero { color: var(--sub); font-weight: var(--w-reg); }
+.sum { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-4); }
+.sum dl { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: 0; min-width: 0; }
+.sum dl div { display: grid; gap: 2px; min-width: 0; }
+.sum dt { font-size: var(--fs-sub); color: var(--sub); }
+.sum dd { margin: 0; font-weight: var(--w-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sum .acts { flex: 1 1 100%; }
+.sum .acts .b { flex: 1; justify-content: center; }
+.grp { border: 1px solid var(--sub); border-radius: var(--r-m); margin: 0 0 var(--sp-3); min-width: 0; }
+.grp > summary {
+  list-style: none; display: flex; align-items: center; gap: var(--sp-2);
+  min-height: var(--touch); padding: var(--sp-1) var(--sp-3); cursor: pointer; border-radius: var(--r-m);
+}
+.grp > summary::-webkit-details-marker { display: none; }
+.grp > summary .gt { flex: 1; min-width: 0; font-weight: var(--w-mid); overflow-wrap: anywhere; }
+.grp > summary .gn { font-size: var(--fs-sub); color: var(--sub); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.grp > summary > .ic { flex: none; color: var(--sub); transition: transform var(--t-fast) var(--ease); }
+.grp[open] > summary { border-bottom: 1px solid var(--line); border-radius: var(--r-m) var(--r-m) 0 0; }
+.grp[open] > summary > .ic { transform: rotate(90deg); }
+.grp > summary:hover { background: var(--sur); --knock: var(--sur); }
+.gb { padding: 0 var(--sp-3); min-width: 0; }
+.gb > .chips { padding: var(--sp-2) 0 var(--sp-3); }
+.frows { display: grid; min-width: 0; }
+.frow { border-bottom: 1px solid var(--line); min-width: 0; }
+.frow:last-child { border-bottom: 0; }
+.frow > summary {
+  list-style: none; display: grid; grid-template-columns: 3.4em minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2);
+  min-height: var(--row-h); padding: var(--sp-1) 0; cursor: pointer;
+}
+.frow > summary::-webkit-details-marker { display: none; }
+.frow .tm { font-size: var(--fs-sub); color: var(--sub); font-variant-numeric: tabular-nums; }
+.frow .tx { display: grid; min-width: 0; }
+.frow .tx .t { overflow-wrap: anywhere; }
+.frow .tx .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
+.frow[open] > summary .t { font-weight: var(--w-mid); }
+.fb { padding: 0 0 var(--sp-3); min-width: 0; }
+.fb .edit { margin-top: 0; }
+.fb .two { display: grid; gap: var(--sp-3); min-width: 0; }
+.fb > .m { margin: 0; display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
+.plines { display: grid; min-width: 0; }
+.pline { display: grid; gap: var(--sp-2); padding: var(--sp-2) 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.pline .lw { margin: 0; display: grid; min-width: 0; }
+.pline .lw b { font-weight: var(--w-mid); overflow-wrap: anywhere; }
+.pline .lw small { font-size: var(--fs-sub); color: var(--sub); display: flex; flex-wrap: wrap; gap: 0 4px; }
+.pline .edit { margin-top: 0; }
+.pline .bar { display: flex; gap: var(--sp-2); align-items: flex-end; min-width: 0; }
+.pline .bar .fld { flex: 1; }
+.pline.run { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.pline.run .acts { grid-column: 1 / -1; }
+.cks { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.ckl { display: grid; gap: var(--sp-1); padding: var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--line); min-width: 0; }
+.ckl .ckh { display: flex; align-items: center; gap: var(--sp-2); margin: 0; min-height: var(--touch); }
+.ckl .ckh .t { flex: 1; min-width: 0; font-weight: var(--w-mid); overflow-wrap: anywhere; }
+.ckl .ckh .st { font-size: var(--fs-sub); color: var(--sub); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ckl .ckh > .ic { flex: none; color: var(--sub); }
+.ckl.bad .ckh > .ic, .ckl.bad .ckh .st { color: var(--warn); }
+.ckl.bad .ckh .st { font-weight: var(--w-mid); }
+.ckl .cls { list-style: none; margin: 0; padding: 0; display: grid; }
+.ckl .cls li { min-height: var(--touch); display: flex; align-items: center; font-size: var(--fs-btn); overflow-wrap: anywhere; min-width: 0; }
+.ckl .more { margin: 0; }
+.ckl .acts { margin-top: var(--sp-1); }
+.chips.links.oldl { align-items: center; }
+.oldl .lb { font-size: var(--fs-sub); color: var(--sub); }
+.chips.links.oldl a.c { background: none; color: var(--sub); }
+.chips.links.oldl a.c:hover { color: var(--ink); }
+.pk.one { border-bottom: 0; }
+/* 회계 화면의 자리(위 화면 칩, 맨 아래 옛 화면 링크, 풀이 글). 모양은 위 공용 부품이다 */
+.lhd { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-1); min-width: 0; }
+footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 1px solid var(--line); margin-top: var(--sp-4); }
+.ledger .hint { font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; margin: var(--sp-2) 0; }
+.ledger .hint .tl { display: inline; padding: 0; margin: 0; }
+.ledger .hint > .ic { flex: none; margin-top: 2px; }
+.llock p { margin: 0 0 var(--sp-2); }
+.llock .edit { margin-top: 0; }
+
+@media (min-width: 768px) {
+  .sum .acts { flex: none; margin-left: auto; }
+  .sum .acts .b { flex: none; }
+  .fb .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pline { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; }
+  .pline.run { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .pline.run .acts { grid-column: auto; }
+}
+
+@media (min-width: 1200px) {
+  .lhd { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+}

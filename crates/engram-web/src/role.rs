@@ -132,3 +132,31 @@ pub const ITEM_ACTS: &str = "item-acts";
 pub const LINK_FORM: &str = "link-form";
 pub const LINK_OPEN: &str = "link-open";
 pub const LINKED: &str = "linked";
+/// 회계 화면 하나(`data-code` 는 inbox, close), 그 안의 화면 칩 줄, 옛 화면 링크 줄.
+pub const LEDGER: &str = "ledger";
+pub const LEDGER_NAV: &str = "ledger-nav";
+pub const OLD_LINKS: &str = "old-links";
+/// 요약 한 줄(공용 부품, 이름과 값 칸들).
+pub const SUM: &str = "sum";
+/// 접는 묶음(공용 부품, `data-code` 는 묶은 까닭이나 분류).
+pub const BUNCH: &str = "bunch";
+/// 누르면 그 아래에 양식이 펼쳐지는 줄(공용 부품, `data-id` 는 받은 줄 열쇠).
+pub const FOLD_ROW: &str = "fold-row";
+/// 결제수단 연결, 분류 짝짓기, 최근 확정 한 줄(`data-code` 는 그 이름이나 묶음 번호).
+pub const PICK_LINE: &str = "pick-line";
+/// 마감 검사 한 줄(`data-code` 는 drafts, needs_review, missing_receipts, balance_mismatch, auto, inbox_new, `data-count`).
+pub const LEDGER_CHECK: &str = "ledger-check";
+pub const LEDGER_INTEGRITY: &str = "ledger-integrity";
+/// 마감과 마감 취소 양식(`data-month`).
+pub const LEDGER_LOCK: &str = "ledger-lock";
+/// 회계 화면의 구역(`data-section`).
+pub const SEC_LEDGER_LINKS: &str = "ledger-links";
+pub const SEC_LEDGER_MAPS: &str = "ledger-maps";
+pub const SEC_LEDGER_CHECK: &str = "ledger-waits";
+pub const SEC_LEDGER_SORTED: &str = "ledger-sorted";
+pub const SEC_LEDGER_RUNS: &str = "ledger-runs";
+pub const SEC_LEDGER_BLOCKS: &str = "ledger-blocks";
+pub const SEC_LEDGER_NOTES: &str = "ledger-notes";
+pub const SEC_LEDGER_MONTHS: &str = "ledger-months";
+/// 마감 화면의 달 칩 줄.
+pub const LEDGER_MONTHS: &str = "ledger-month-chips";

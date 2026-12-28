@@ -2165,6 +2165,7 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
             }
             Err(e) => Err(e),
         },
+        n if n.starts_with("ledger_") => return crate::ledger_write::run(web, who, action, &vals, &form.0, fmt).await,
         _ => Err((501, "not_built")),
     };
     answer(fmt, got)

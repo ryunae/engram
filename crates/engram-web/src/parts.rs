@@ -976,6 +976,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Rename(f) => rename_form(f),
         Block::Merge(f) => merge_form(f, you),
         Block::Send(v) => send_view(v, you),
+        Block::Ledger(v) => ledger(v, you),
     }
 }
 
@@ -1613,7 +1614,8 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 a.skip href="#main" { (words::SKIP) }
                 header.top {
                     a.mark href="/now" { (words::APP) }
-                    (tabs(d.tab, d.mods.as_deref().unwrap_or_default()))
+                    // 회계 칸(안쪽 모듈)은 주인 쪽에만, 바깥 모듈 칸 앞에 둔다
+                    (tabs(d.tab, &crate::views::ledger::menu(web, &d.you, d.mods.as_deref().unwrap_or_default())))
                     a.lk.cn href=(crate::outer::PATH) data-role=(role::LINKS) aria-current=[(d.tab == Some(Tab::Links)).then_some("page")] {
                         (icon(Icon::Link, Size::Row)) span { (words::LINKS_TITLE) }
                     }
@@ -1646,6 +1648,403 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                     (capture_bar(d, web.seats.on()))
                 }
             }
+        }
+    }
+}
+
+// --- 공용 부품: 요약 한 줄, 금액, 접는 묶음, 펼치는 줄, 고르기 칸, 옛 화면 링크 줄 (회계가 처음 씀, 2026-12-28) ---
+
+/// 금액 칸(공용 부품). 색만으로 알리지 않고 부호(+, -)를 함께 쓴다. 숫자는 같은 폭이다.
+pub fn amount(x: i128) -> Html {
+    html! { span class={ "amt " (crate::ledger::amount_class(x)) } { (crate::ledger::signed(x)) } }
+}
+
+/// 요약 한 줄(공용 부품). 칸마다 작은 이름과 값이고 끝에 단추 하나(있으면). 폰에서는 칸이 줄을 바꿔 쌓인다.
+pub fn sum_line(cells: &[(&str, String)], act: Option<Html>) -> Html {
+    html! {
+        div.sum data-role=(role::SUM) {
+            @if !cells.is_empty() {
+                dl { @for (k, v) in cells { div { dt { (k) } dd { (v) } } } }
+            }
+            @if let Some(a) = act { div.acts { (a) } }
+        }
+    }
+}
+
+/// 접는 묶음(공용 부품). 머리 줄은 이름, 수, 합계(있으면)이고 누르면 펼친다. 선은 바깥(묶음)이 안쪽(줄)보다 진하다.
+pub fn bunch(code: &str, title: &str, count: &str, total: Option<i128>, open: bool, body: Html) -> Html {
+    html! {
+        details.grp data-role=(role::BUNCH) data-code=(code) open[open] {
+            summary {
+                span.gt { (title) }
+                span.gn { (count) }
+                @if let Some(t) = total { (amount(t)) }
+                (icon(Icon::Chev, Size::Small))
+            }
+            div.gb { (body) }
+        }
+    }
+}
+
+/// 누르면 그 아래에 양식이 펼쳐지는 줄(공용 부품, 아래 패널은 줄 아래 펼침). 머리는 날짜 | 제목과 둘째 줄 | 금액이다.
+#[allow(clippy::too_many_arguments)]
+pub fn fold_row(id: &str, code: &str, date: &str, title: &str, meta: &[String], amt: i128, body: Html) -> Html {
+    html! {
+        details.frow data-role=(role::FOLD_ROW) data-id=(id) data-code=(code) {
+            summary {
+                span.tm { (date) }
+                span.tx {
+                    span.t { (title) }
+                    @if !meta.is_empty() {
+                        span.m {
+                            @for (i, m) in meta.iter().enumerate() {
+                                @if i > 0 { span.sep aria-hidden="true" { " | " } }
+                                span { (m) }
+                            }
+                        }
+                    }
+                }
+                (amount(amt))
+            }
+            div.fb { (body) }
+        }
+    }
+}
+
+/// 고르기 칸(공용 부품). 입력 칸과 같은 `.fld .in` 테두리와 높이에 선 아이콘 화살표. 묶음 이름이 비면 묶지 않는다.
+pub fn choice(label: &str, name: &str, none: &str, groups: &[crate::ledger::Choice], on: &str, required: bool) -> Html {
+    html! {
+        label.fld {
+            span.lb { (label) }
+            span.in.sel {
+                select name=(name) required[required] {
+                    option value="" selected[on.is_empty()] { (none) }
+                    @for g in groups {
+                        @if g.label.is_empty() {
+                            @for (v, t) in &g.opts { option value=(v) selected[on == v.as_str()] { (t) } }
+                        } @else {
+                            optgroup label=(g.label) {
+                                @for (v, t) in &g.opts { option value=(v) selected[on == v.as_str()] { (t) } }
+                            }
+                        }
+                    }
+                }
+                (icon(Icon::Chev, Size::Small))
+            }
+        }
+    }
+}
+
+/// 켜고 끄는 칸 하나(공용 부품, 고르기 목록의 `.pk` 와 같은 모양). 누르는 칸은 줄 전체(44 이상)다.
+pub fn check_box(name: &str, label: &str, on: bool) -> Html {
+    html! {
+        label.pk.one {
+            input type="checkbox" name=(name) value="1" checked[on];
+            span.box aria-hidden="true" { (icon(Icon::Accept, Size::Small)) }
+            span.t { (label) }
+        }
+    }
+}
+
+/// 옛 화면 링크 줄(공용 부품). 새 화면에 아직 없는 화면을 옛 화면의 그 화면으로 잇는다(같은 창).
+pub fn old_links(label: &str, links: &[(&'static str, String)]) -> Html {
+    html! {
+        @if !links.is_empty() {
+            nav.chips.links.oldl data-role=(role::OLD_LINKS) aria-label=(label) {
+                span.lb { (label) }
+                @for (t, h) in links { a.c href=(h) { (icon(Icon::Open, Size::Small)) span { (t) } } }
+            }
+        }
+    }
+}
+
+/// 동작 단추 하나를 양식의 한 단추로(같은 양식의 여러 단추가 저마다 주소로 간다, `formaction`). `alone` 은 칸 검사를 건너뛴다.
+fn form_button(a: &Act, label: &str, ic: Icon, alone: bool) -> Html {
+    html! {
+        button.b.p[a.primary] type="submit" formaction=(a.path) formnovalidate[alone] data-role=(role::ACTION) data-action=(a.action.name) {
+            (icon(ic, Size::Row)) span { (label) }
+        }
+    }
+}
+
+// --- 회계 화면(받은 내역, 마감) ---
+
+fn usable<'a>(a: Option<&'a Act>, you: &You) -> Option<&'a Act> {
+    a.filter(|a| you.can_write() && you.can(a.action))
+}
+
+fn name_of<'a>(groups: &'a [crate::ledger::Choice], code: &str) -> Option<&'a str> {
+    groups.iter().flat_map(|g| &g.opts).find(|(v, _)| v == code).map(|(_, t)| t.as_str())
+}
+
+/// 받은 줄 하나의 펼친 칸: 같은 금액 거래 안내, 분류와 개인/사업 고르기, 다음에도 같은 분류, 확정, 같은 거래, 제외.
+fn in_row_form(r: &crate::ledger::InRow, i: &crate::ledger::Inbox, you: &You) -> Html {
+    let accept = usable(r.accept.as_ref(), you);
+    let same = usable(r.same_act.as_ref(), you);
+    let skip = usable(r.skip.as_ref(), you);
+    let first = accept.or(same).or(skip);
+    let ents = [crate::ledger::Choice { label: "", opts: i.ents.clone() }];
+    html! {
+        @if let Some((_, href)) = &r.same {
+            p.hint { (icon(Icon::Warn, Size::Small)) span { (words::LG_SAME_HINT) } }
+            @if let Some(h) = href {
+                div.acts { a.b href=(h) { (icon(Icon::Open, Size::Row)) span { (words::LG_SAME_OPEN) } } }
+            }
+        }
+        @if let Some(f) = first {
+            form.edit.lform method="post" action=(f.path) {
+                @for a in [accept, same, skip].into_iter().flatten() { (hidden(a)) }
+                @if accept.is_some() {
+                    div.two {
+                        (choice(words::LG_F_CATEGORY, "category", words::LG_PICK, &i.cats, &r.account, true))
+                        (choice(words::LG_F_ENTITY, "entity", words::LG_PICK_NONE, &ents, &r.entity, false))
+                    }
+                    (check_box("save", words::LG_SAVE, r.save))
+                    (field(words::LG_PATTERN, "pattern", &r.pattern, 100, None, false))
+                }
+                div.acts {
+                    @if let Some(a) = same { (form_button(a, words::LG_ACT_SAME, Icon::Link, true)) }
+                    @if let Some(a) = accept {
+                        (form_button(a, if same.is_some() { words::LG_ACCEPT_ALONE } else { words::LG_ACT_ACCEPT }, Icon::Accept, false))
+                    }
+                    @if let Some(a) = skip { (form_button(a, words::LG_ACT_SKIP, Icon::Reject, true)) }
+                }
+            }
+        } @else {
+            // 보기만: 미리 고른 분류만 보인다
+            p.m {
+                span { (words::LG_F_CATEGORY) " " (name_of(&i.cats, &r.account).unwrap_or(words::LG_NONE)) }
+                @if let Some(e) = i.ents.iter().find(|(v, _)| *v == r.entity) {
+                    span.sep aria-hidden="true" { " | " } span { (words::LG_F_ENTITY) " " (e.1) }
+                }
+            }
+        }
+    }
+}
+
+fn bunches(list: &[crate::ledger::Bunch], i: &crate::ledger::Inbox, you: &You) -> Html {
+    html! {
+        @for b in list {
+            (bunch(&b.code, &b.title, &words::lg_count(b.rows.len()), Some(b.total), b.open, html! {
+                @if let Some(h) = &b.hint { p.hint { (h) } }
+                div.frows {
+                    @for r in &b.rows {
+                        (fold_row(&r.key, if r.wait.is_empty() { "auto" } else { &r.wait }, &r.date, &r.title, &r.meta, r.amount, in_row_form(r, i, you)))
+                    }
+                }
+            }))
+        }
+    }
+}
+
+/// 이름 하나를 계정 하나에 잇는 줄(결제수단 연결, 분류 짝짓기). 칸은 고르기 하나와 연결 단추다.
+#[allow(clippy::too_many_arguments)]
+fn pick_line(code: &str, title: &str, sub: &str, act: Option<&Act>, label: &str, groups: &[crate::ledger::Choice], you: &You) -> Html {
+    let act = usable(act, you);
+    html! {
+        div.pline data-role=(role::PICK_LINE) data-code=(code) {
+            p.lw { b { (title) } small { (sub) } }
+            @if let Some(a) = act {
+                form.edit.lform method="post" action=(a.path) {
+                    (hidden(a))
+                    div.bar {
+                        (choice(label, "account", words::LG_PICK, groups, "", true))
+                        button.b.p type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
+                            (icon(Icon::Link, Size::Row)) span { (a.action.label) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn ledger_sec(code: &str, title: &str, note: Option<&str>, body: Html) -> Html {
+    let head = format!("h-{code}");
+    html! {
+        section.sec data-role=(role::SECTION) data-section=(code) aria-labelledby=(head) {
+            h2 id=(head) { (title) @if let Some(n) = note { small { (n) } } }
+            (body)
+        }
+    }
+}
+
+fn inbox_view(i: &crate::ledger::Inbox, you: &You) -> Html {
+    let auto = usable(i.auto.as_ref(), you);
+    let empty = i.links.is_empty() && i.maps.is_empty() && i.check.is_empty() && i.sorted.is_empty() && i.runs.is_empty();
+    html! {
+        @if !i.sum.is_empty() {
+            section.sec.lsum aria-label=(words::LG_INBOX) {
+                (sum_line(&i.sum, auto.map(|a| html! {
+                    form.act method="post" action=(a.path) {
+                        (hidden(a))
+                        button.b.p type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
+                            (icon(Icon::Accept, Size::Row)) span { (words::lg_auto_button(i.auto_n)) }
+                        }
+                    }
+                })))
+                p.hint { (if i.auto_n > 0 { words::LG_AUTO_NOTE } else { words::LG_AUTO_NONE }) }
+            }
+        }
+        @if !i.links.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_LINKS, words::LG_LINKS, Some(words::LG_LINKS_NOTE), html! {
+                div.plines {
+                    @for l in &i.links {
+                        (pick_line(&l.label, &l.label, &words::lg_count(l.count), l.act.as_ref(), words::LG_F_MONEY, &i.money, you))
+                    }
+                }
+            }))
+        }
+        @if !i.maps.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_MAPS, words::LG_MAPS, Some(words::LG_MAPS_NOTE), html! {
+                div.plines {
+                    @for m in &i.maps {
+                        @let sub = format!("{} {}", words::lg_side(&m.side), words::lg_count(m.count));
+                        (pick_line(&format!("{}-{}", m.side, m.label), &m.label, &sub, m.act.as_ref(), words::LG_F_CATEGORY, &i.cats, you))
+                    }
+                }
+            }))
+        }
+        @if !i.check.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_CHECK, words::LG_CHECK, Some(words::LG_CHECK_NOTE), bunches(&i.check, i, you)))
+        }
+        @if !i.sorted.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_SORTED, words::LG_SORTED, Some(words::LG_SORTED_NOTE), bunches(&i.sorted, i, you)))
+        }
+        @if !i.runs.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_RUNS, words::LG_RUNS, Some(words::LG_RUNS_NOTE), html! {
+                div.plines {
+                    @for r in &i.runs {
+                        div.pline.run data-role=(role::PICK_LINE) data-code=(r.id) {
+                            p.lw {
+                                b { (words::lg_run(r.n)) }
+                                small { (r.at) }
+                                @if r.locked { small { (words::LG_RUN_LOCKED) } }
+                            }
+                            (amount(r.total))
+                            @if let Some(a) = usable(r.undo.as_ref(), you) {
+                                div.acts {
+                                    form.act method="post" action=(a.path) {
+                                        (hidden(a))
+                                        button.b type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
+                                            (icon(Icon::Revert, Size::Row)) span { (a.action.label) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }))
+        }
+        @if empty { section.sec { p.empty data-role=(role::MORE) { (words::LG_INBOX_EMPTY) } } }
+    }
+}
+
+/// 점검 한 줄. `note` 는 막지 않는 알아 둘 것이라 경고도 끝남 표시도 아닌 시계 아이콘이다.
+fn check_line(c: &crate::ledger::Check, note: bool) -> Html {
+    let ic = match (note, c.bad) {
+        (true, _) => Icon::Later,
+        (false, true) => Icon::Warn,
+        (false, false) => Icon::Accept,
+    };
+    html! {
+        li.ckl.bad[c.bad && !note] data-role=(role::LEDGER_CHECK) data-code=(c.code) data-count=(c.count) {
+            p.ckh {
+                (icon(ic, Size::Row))
+                span.t { (c.title) }
+                span.st { (c.state) }
+            }
+            @if let Some(h) = c.hint { p.hint { (h) } }
+            @if !c.lines.is_empty() {
+                ul.cls {
+                    @for (t, h) in &c.lines {
+                        li { @if let Some(h) = h { a.tl href=(h) { (t) } } @else { span { (t) } } }
+                    }
+                }
+            }
+            @if c.more > 0 { p.more { (words::more(c.more)) } }
+            @if let Some((t, h)) = &c.fix { div.acts { a.b href=(h) { (icon(Icon::Open, Size::Row)) span { (t) } } } }
+        }
+    }
+}
+
+fn close_view(c: &crate::ledger::Close, you: &You) -> Html {
+    let act = usable(c.act.as_ref(), you);
+    html! {
+        section.sec.lsum aria-labelledby="h-ledger-month" {
+            h2 id="h-ledger-month" { (c.label) small { (if c.locked { words::LG_MONTH_LOCKED } else { words::LG_MONTH_OPEN }) } }
+            @if let Some(ok) = c.integrity {
+                p.hint.lint data-role=(role::LEDGER_INTEGRITY) data-ok=(ok) {
+                    (icon(if ok { Icon::Accept } else { Icon::Warn }, Size::Small))
+                    span { (if ok { words::LG_INTEGRITY_OK } else { words::LG_INTEGRITY_BAD }) }
+                }
+            }
+            (sum_line(&c.sum, None))
+        }
+        (ledger_sec(role::SEC_LEDGER_BLOCKS, words::LG_BLOCKS, Some(words::LG_BLOCKS_NOTE), html! {
+            ul.cks { @for ch in &c.checks { (check_line(ch, false)) } }
+        }))
+        @if !c.notes.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_NOTES, words::LG_NOTES, None, html! {
+                ul.cks { @for ch in &c.notes { (check_line(ch, true)) } }
+            }))
+        }
+        section.sec.llock data-role=(role::LEDGER_LOCK) data-month=(c.month) data-locked=(c.locked) {
+            @if c.locked {
+                p { (words::lg_locked_note(&c.label)) }
+                @if let Some(a) = act {
+                    form.edit method="post" action=(a.path) {
+                        (hidden(a))
+                        (field(words::LG_REASON, "reason", "", 200, Some(words::LG_REASON_HINT), true))
+                        div.acts {
+                            button.b type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
+                                (icon(Icon::Revert, Size::Row)) span { (a.action.label) }
+                            }
+                        }
+                    }
+                }
+            } @else {
+                @if let Some(w) = c.why { p.hint { (icon(Icon::Warn, Size::Small)) span { (w) } } }
+                @if let Some(a) = act {
+                    div.acts {
+                        form.act method="post" action=(a.path) {
+                            (hidden(a))
+                            button.b.p type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
+                                (icon(Icon::Flag, Size::Row)) span { (words::lg_lock_button(&c.label)) }
+                            }
+                        }
+                    }
+                } @else if you.can_write() {
+                    div.acts {
+                        button.b.p type="button" disabled data-role=(role::ACTION) data-action="ledger_lock" {
+                            (icon(Icon::Flag, Size::Row)) span { (words::lg_lock_button(&c.label)) }
+                        }
+                    }
+                }
+            }
+        }
+        (ledger_sec(role::SEC_LEDGER_MONTHS, words::LG_MONTHS, Some(words::LG_MONTHS_NOTE), html! {
+            (chip_links(&c.months, role::LEDGER_MONTHS))
+            @if !c.older.is_empty() {
+                (bunch("older", words::LG_MONTHS_OLDER, &words::lg_months(c.older.len()), None, c.older.iter().any(|m| m.here),
+                    chip_links(&c.older, role::LEDGER_MONTHS)))
+            }
+        }))
+    }
+}
+
+/// 회계 화면 하나. 위에 화면 칩(받은 내역, 마감), 그 아래 그 화면, 맨 아래 옛 화면 링크 줄.
+pub fn ledger(v: &crate::ledger::LedgerView, you: &You) -> Html {
+    html! {
+        div.ledger data-role=(role::LEDGER) data-code=(v.page.code()) {
+            header.lhd { (chip_links(&v.nav, role::LEDGER_NAV)) }
+            @match &v.page {
+                crate::ledger::Page::Inbox(i) => (inbox_view(i, you)),
+                crate::ledger::Page::Close(c) => (close_view(c, you)),
+            }
+            // 새 화면에 아직 없는 회계 화면은 맨 아래(마감을 막는 것의 푸는 곳은 그 줄에 따로 있다)
+            @if !v.old.is_empty() { footer.lhd { (old_links(words::LG_OLD, &v.old)) } }
         }
     }
 }

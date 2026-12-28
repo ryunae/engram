@@ -2032,3 +2032,131 @@ fn tasks_and_link_pages_fit_every_width() {
     a.ok(errors.is_empty(), format!("다시 열기 오류 {errors:?}"));
     a.check(&mut c, "폰 다시 열기");
 }
+
+/// 회계(받은 내역, 마감). 네 폭과 밝음·어둠에서 받은 내역(줄 하나를 펼친 채), 막힌 달, 마감할 달, 마감한 달을 연다.
+/// 메뉴의 회계 칸이 넘치지 않고, 펼친 줄의 고르기 칸과 키워드 칸이 같은 높이(공용 칸)이고, 폰에서 줄을 펼쳐 확정하면 알림이 뜬다.
+#[test]
+fn ledger_pages_fit_every_width() {
+    let (api, _, calls) = common::ledger::ledger_api();
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    // 분류 모름 묶음의 첫 줄(처음 보는 가게)
+    const ROW: &str = "[data-role=bunch][data-code=category] [data-role=fold-row][data-id='12-5']";
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
+            let pages: &[(&str, &str)] = if scheme == "light" {
+                &[
+                    ("/ledger/inbox", "ledger-inbox"),
+                    ("/ledger/close?month=2026-11", "ledger-close-blocked"),
+                    ("/ledger/close", "ledger-close-ready"),
+                    ("/ledger/close?month=2026-09", "ledger-close-locked"),
+                ]
+            } else {
+                &[("/ledger/inbox", "ledger-inbox"), ("/ledger/close?month=2026-11", "ledger-close-blocked")]
+            };
+            for (path, name) in pages {
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                let what = format!("{name} {w} {scheme}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][data-module=ledger][aria-current=page]"), 1, format!("{what} 회계 칸이 열림"));
+                a.eq(p.count("[data-role=ledger-nav] a[aria-current=page]"), 1, format!("{what} 화면 칩"));
+                a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/ledger']"), 6, format!("{what} 옛 화면 링크"));
+                if *name == "ledger-inbox" {
+                    a.eq(p.count("[data-role=bunch][data-code=same][open]"), 1, format!("{what} 확인 필요는 펼쳐 둔다"));
+                    a.eq(p.count("[data-section=ledger-sorted] [data-role=bunch][open]"), 0, format!("{what} 자동 분류는 접어 둔다"));
+                    p.eval(&format!("document.querySelector(\"{ROW}\").open = true"));
+                    p.idle(100);
+                    let row = p.rect(&format!("{ROW} > summary"));
+                    let sel = p.rect(&format!("{ROW} select[name=category]"));
+                    let pat = p.rect(&format!("{ROW} input[name=pattern]"));
+                    a.ok(sel.y > row.y + row.h - 1.0, format!("{what} 양식은 줄 아래에 펼친다 {row:?} {sel:?}"));
+                    let heights = p.eval(&format!(
+                        "[\"{ROW} select[name=category]\", \"{ROW} input[name=pattern]\"].map(s => document.querySelector(s).closest('.in').getBoundingClientRect().height)"
+                    ));
+                    let (sh, ph) = (heights[0].as_f64().unwrap(), heights[1].as_f64().unwrap());
+                    a.ok((sh - ph).abs() < 0.5, format!("{what} 고르기 칸 {sh} 과 키워드 칸 {ph} 높이가 같다"));
+                    a.ok(
+                        pat.x + pat.w <= w as f64 + 0.5 && sel.x + sel.w <= w as f64 + 0.5,
+                        format!("{what} 칸이 화면 안 {sel:?} {pat:?}"),
+                    );
+                    let acc = p.rect(&format!("{ROW} [data-action=ledger_accept]"));
+                    a.ok(acc.h >= 44.0, format!("{what} 확정 단추 {acc:?}"));
+                }
+                if *name == "ledger-close-blocked" {
+                    a.eq(
+                        p.count("[data-section=ledger-blocks] [data-role=ledger-check].bad"),
+                        3,
+                        format!("{what} 막는 것 셋(임시 저장, 영수증, 잔액)"),
+                    );
+                    a.eq(
+                        p.count("[data-section=ledger-blocks] [data-role=ledger-check] .acts a[href^='https://old.example:8769/']"),
+                        2,
+                        format!("{what} 푸는 곳"),
+                    );
+                    a.eq(p.count("button[disabled][data-action=ledger_lock]"), 1, format!("{what} 마감 단추는 못 누름"));
+                }
+                if *name == "ledger-close-ready" {
+                    a.eq(p.count("form [data-action=ledger_lock]:not([disabled])"), 1, format!("{what} 마감 단추"));
+                }
+                if *name == "ledger-close-locked" {
+                    a.eq(p.count("[data-role=ledger-lock] input[name=reason][required]"), 1, format!("{what} 마감 취소 사유 칸"));
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+
+    // 폰: 줄을 눌러 펼치고 미리 고른 분류로 확정하면 받은 내역으로 돌아와 알림이 뜬다
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}/ledger/inbox"));
+    p.wait_for("document.readyState === 'complete'");
+    let mut a = Asserts::default();
+    p.eval(&format!("document.querySelector(\"{ROW} > summary\").scrollIntoView({{block: 'center'}})"));
+    p.click(&format!("{ROW} > summary"));
+    p.wait_for(&format!("document.querySelector(\"{ROW}\").open"));
+    p.eval(&format!("document.querySelector(\"{ROW} [data-action=ledger_accept]\").scrollIntoView({{block: 'center'}})"));
+    p.click(&format!("{ROW} [data-action=ledger_accept]"));
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=ledger_rule]')");
+    let sent: Vec<Value> = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(m, p, _, _)| m == "POST" && p == "/ledger/inbox/accept")
+        .map(|(_, _, _, b)| b.clone())
+        .collect();
+    a.eq(sent.len(), 1, "확정 한 번");
+    a.eq(sent[0]["category"].clone(), json!("EXP.FOOD"), "미리 고른 분류");
+    a.eq(sent[0]["pattern"].clone(), json!("처음 보는 가게"), "다음에도 같은 분류");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "ledger-accepted-360", 360, 780, false);
+    }
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("확정 오류 {errors:?}"));
+    a.check(&mut c, "폰 받은 내역 확정");
+}

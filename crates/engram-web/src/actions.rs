@@ -150,6 +150,16 @@ pub const ACTIONS: &[Action] = &[
     // 앞일(depends_on)과 함께하는 사람, 장소(with) 잇기와 떼기. `{link}` 는 연결 번호다
     built(act("link_add", Post, "/items/{id}/links", Who::Both, L::None, words::ACT_LINK_ADD)),
     built(act("link_remove", Post, "/items/{id}/links/{link}/remove", Who::Both, L::None, words::ACT_LINK_REMOVE)),
+    // 회계(모듈 ledger, 주인만, 2026-12-28). `{row}` 는 받은 줄 `<가져오기>-<줄>`, `{run}` 은 한 번에 확정한 묶음, `{month}` 는 `YYYY-MM`
+    built(act("ledger_auto", Post, "/ledger/inbox/auto", Who::Human, L::None, words::LG_ACT_AUTO)),
+    built(act("ledger_accept", Post, "/ledger/inbox/{row}/accept", Who::Human, L::None, words::LG_ACT_ACCEPT)),
+    built(act("ledger_same", Post, "/ledger/inbox/{row}/same", Who::Human, L::None, words::LG_ACT_SAME)),
+    built(act("ledger_skip", Post, "/ledger/inbox/{row}/skip", Who::Human, L::None, words::LG_ACT_SKIP)),
+    built(act("ledger_instrument", Post, "/ledger/inbox/instrument", Who::Human, L::None, words::LG_ACT_LINK)),
+    built(act("ledger_map", Post, "/ledger/inbox/map", Who::Human, L::None, words::LG_ACT_LINK)),
+    built(act("ledger_undo", Post, "/ledger/runs/{run}/undo", Who::Human, L::None, words::LG_ACT_UNDO)),
+    built(act("ledger_lock", Post, "/ledger/months/{month}/lock", Who::Human, L::None, words::LG_ACT_LOCK)),
+    built(act("ledger_unlock", Post, "/ledger/months/{month}/unlock", Who::Human, L::None, words::LG_ACT_UNLOCK)),
     act("delegate", Post, "/delegations", Who::Human, L::None, words::ACT_DELEGATE),
     built(act("propose", Post, "/proposals", Who::Bot, L::None, words::ACT_PROPOSE)),
     built(act("accept", Post, "/proposals/{id}/accept", Who::Human, L::None, words::ACT_ACCEPT)),
@@ -261,6 +271,15 @@ mod tests {
                 "star_skip",
                 "item_trash",
                 "item_restore",
+                "ledger_auto",
+                "ledger_accept",
+                "ledger_same",
+                "ledger_skip",
+                "ledger_instrument",
+                "ledger_map",
+                "ledger_undo",
+                "ledger_lock",
+                "ledger_unlock",
                 "delegate",
                 "accept",
                 "reject",
@@ -302,6 +321,10 @@ mod tests {
         assert_eq!(find("task_reopen").path_with(&["201"]).as_deref(), Some("/tasks/201/reopen"));
         assert_eq!(find("item_trash").path_with(&["301"]).as_deref(), Some("/items/301/trash"));
         assert_eq!(find("item_restore").path_with(&["301"]).as_deref(), Some("/items/301/restore"));
+        assert_eq!(find("ledger_accept").path_with(&["12-3"]).as_deref(), Some("/ledger/inbox/12-3/accept"));
+        assert_eq!(find("ledger_undo").path_with(&["7"]).as_deref(), Some("/ledger/runs/7/undo"));
+        assert_eq!(find("ledger_lock").path_with(&["2026-12"]).as_deref(), Some("/ledger/months/2026-12/lock"));
+        assert_eq!(find("ledger_accept").path_with(&["12/3"]), None);
         assert_eq!(find("link_add").path_with(&["201"]).as_deref(), Some("/items/201/links"));
         assert_eq!(find("link_remove").path_with(&["201", "2020"]).as_deref(), Some("/items/201/links/2020/remove"));
     }
@@ -319,6 +342,10 @@ mod tests {
         }
         for name in ["star_fix", "star_move", "star_rename", "star_merge", "star_add", "item_trash", "item_restore"] {
             assert_eq!(gate(find(name), &bot, Door::Local, &h), Err((403, "human_only")), "{name}");
+        }
+        // 회계 쓰기는 봇이 못 한다(장부는 주인만)
+        for a in ACTIONS.iter().filter(|a| a.name.starts_with("ledger_")) {
+            assert_eq!(gate(a, &bot, Door::Served, &h), Err((403, "human_only")), "{}", a.name);
         }
         assert_eq!(gate(find("propose"), &Caller::Local, Door::Local, &h), Err((403, "bot_only")));
         assert_eq!(gate(find("propose"), &human, Door::Served, &h), Err((403, "bot_only")));
