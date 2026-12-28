@@ -1129,13 +1129,15 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
   .l12-8 { grid-column: 9 / span 1; } .l12-9 { grid-column: 10 / span 1; } .l12-10 { grid-column: 11 / span 1; } .l12-11 { grid-column: 12 / span 1; }
   .calth { grid-template-columns: 32px repeat(var(--n), minmax(0, 1fr)); }
   .caltb { grid-template-columns: 32px repeat(var(--n), minmax(0, 1fr)); }
-}
-@media (min-width: 1200px) {
+  /* 달력은 패드 가로(1180)에서도 화면 폭을 다 쓴다(읽기 폭 760 이면 칸이 좁아 제목이 잘린다). 아래 날짜 목록만 읽기 폭 */
   .calp main { max-width: var(--wide-w); }
   .calp .top {
     padding-left: max(var(--sp-3), calc((100% - var(--wide-w)) / 2 + var(--sp-3)));
     padding-right: max(var(--sp-3), calc((100% - var(--wide-w)) / 2 + var(--sp-3)));
   }
+  .caldays { max-width: var(--page-w); }
+}
+@media (min-width: 1200px) {
   .calv { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: var(--sp-4); align-items: start; padding: var(--sp-3); }
   .caldays {
     position: sticky; top: 0; max-height: calc(100dvh - var(--dock-h)); overflow-y: auto; overscroll-behavior: contain;
