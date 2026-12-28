@@ -122,6 +122,8 @@ pub const NONE_YET: &str = "아직 없음";
 pub const NONE: &str = "없음";
 pub const RONDO_OUT: &str = "론도 태그를 단 확정 기억";
 pub const RONDO_IN: &str = "작업 목록";
+/// 바깥 모듈 카드의 규칙 풀이를 접은 줄.
+pub const LINK_RULE: &str = "연결 규칙";
 pub const RONDO_RULE: &str = "론도 태그를 단 확정 기억만 갑니다(프로젝트 전용 기억은 그 저장소일 때만). 민감 태그와 숨긴 영역은 빠집니다. 끄면 다음 부름부터 막고, 이미 넘어간 글은 돌아오지 않습니다. 작업 목록은 켜져 있을 때만 작업실에서 읽고, 켠 뒤에 끝난 일만 할 일에 한 줄로 붙습니다. 승인은 작업실에서 합니다.";
 pub const LIBRETTO_OUT: &str = "노트에서 직접 보낸 글만";
 pub const LIBRETTO_IN: &str = "받았다는 답, 글 목록(상태, 읽음)";
@@ -722,6 +724,8 @@ pub const KIND_SCREEN: &str = "옛 화면";
 // 동작 단추
 pub const ACT_WRITE: &str = "적기";
 pub const ACT_EDIT: &str = "고치기";
+/// 되풀이 일정의 한 날을 연 화면의 고치기(모든 날을 고친다). 그 날의 「이 날만 수정」과 견준다.
+pub const ACT_EDIT_ALL_DAYS: &str = "모든 날 수정";
 pub const ACT_STAR_ADD: &str = "별 붙이기";
 pub const ACT_STAR_MOVE: &str = "별 고치기";
 pub const ACT_STAR_FIX: &str = "고치기";

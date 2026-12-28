@@ -698,9 +698,10 @@ fn item_body(it: &ItemView, you: &You) -> Html {
                     }
                 }
                 div.acts data-role=(role::ITEM_ACTS) {
+                    // 되풀이 일정의 한 날을 연 화면에서 고치기는 모든 날을 고친다. 위 「이 날만 수정」보다 눈에 띄지 않게 보통 단추로 둔다
                     @if let Some(e) = &it.edit {
-                        a.b.p href={ (crate::views::item::PREFIX) (it.id) "?edit=1" } data-role=(role::ACTION) data-action=(e.act.action.name) {
-                            (icon(Icon::Edit, Size::Row)) span { (e.act.action.label) }
+                        a.b.p[it.occ.is_none()] href={ (crate::views::item::PREFIX) (it.id) "?edit=1" } data-role=(role::ACTION) data-action=(e.act.action.name) {
+                            (icon(Icon::Edit, Size::Row)) span { @if it.occ.is_some() { (words::ACT_EDIT_ALL_DAYS) } @else { (e.act.action.label) } }
                         }
                     }
                     @if let Some(u) = &it.upload {
@@ -1050,7 +1051,11 @@ pub fn module_card(m: &LinkView) -> Html {
                     a.b href=(m.href) data-role=(role::MODULE_OPEN) { (icon(m.icon, Size::Row)) span { (words::module_open(m.title)) } }
                 }
             }
-            p.rule id=(rule_id) { (m.rule) }
+            // 규칙 풀이는 「연결」 화면(스위치 옆)에서 펼쳐 두고, 모듈 화면 머리에서는 접는다(목록이 먼저 보이게)
+            details.vfold.rulef open[!m.head] {
+                summary { (icon(Icon::Chev, Size::Small)) span { (words::LINK_RULE) } }
+                p.rule id=(rule_id) { (m.rule) }
+            }
         }
     }
 }

@@ -288,10 +288,13 @@ pub fn html(v: &NoteList, you: &You) -> Html {
                 @for (k, val) in a.keep_for_find() { input type="hidden" name=(k) value=(val); }
                 (parts::search_field(find_id, words::NOTES_FIND, false, &a.q, Some(words::NOTES_FIND), QUERY_MAX, words::FIND_BUTTON))
             }
-            @if !v.who.is_empty() {
-                nav aria-label=(words::NOTES_WHO) { (parts::chip_links(&v.who, role::NOTE_WHO)) }
+            // 쓴 사람 칩과 정렬 칩은 한 줄(공용 .rail): 폰은 옆으로 밀어 보고 목록이 첫 화면 위쪽에 오게 한다
+            div.rail {
+                @if !v.who.is_empty() {
+                    nav aria-label=(words::NOTES_WHO) { (parts::chip_links(&v.who, role::NOTE_WHO)) }
+                }
+                nav aria-label=(words::NOTES_SORT) { (parts::chip_links(&v.sort, role::NOTE_SORT)) }
             }
-            nav aria-label=(words::NOTES_SORT) { (parts::chip_links(&v.sort, role::NOTE_SORT)) }
             div data-role=(role::NOTE_FILTER) {
                 (parts::bunch("filter", words::NOTES_FILTER, &if on > 0 { on.to_string() } else { String::new() }, None, on > 0 || a.bad_day, filter_html(v)))
             }
