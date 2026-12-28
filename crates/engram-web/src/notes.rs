@@ -211,6 +211,19 @@ pub fn fold(rows: Vec<(VerRow, Option<i64>, String)>) -> Vec<VerRow> {
     out
 }
 
+/// API 비교의 답(`/item/version/compare`, `/ms/snapshot/compare` 의 `pieces` 와 같은 차례의 `marks`)을 그릴 조각들로.
+pub fn pieces_of(c: &Value) -> Vec<VerPiece> {
+    let list = |k: &str| match c {
+        Value::Dict(m) => match m.get(k) {
+            Some(Value::List(l)) => l.as_slice(),
+            _ => &[],
+        },
+        _ => &[],
+    };
+    let marks = list("marks");
+    list("pieces").iter().enumerate().map(|(i, p)| piece_of(p, marks.get(i).filter(|m| !matches!(m, Value::Null)))).collect()
+}
+
 /// API 비교 조각(`/item/version/compare` 의 `pieces`·`marks`) 하나를 그릴 조각으로. 줄 안 범위가 없으면 줄 전체가 빠지고 들어온다.
 pub fn piece_of(p: &Value, marks: Option<&Value>) -> VerPiece {
     let s = |k: &str| match p {
@@ -289,7 +302,14 @@ fn can(a: &Act, you: &You) -> bool {
 fn new_html(n: &NewNote, you: &You) -> Html {
     html! {
         section.sec data-role=(role::NOTE_NEW) aria-labelledby="h-note-new" {
-            h2 id="h-note-new" { (words::NOTE_NEW) }
+            div.nhd {
+                h2 id="h-note-new" { (words::NOTE_NEW) }
+                @if can(&n.act, you) {
+                    div.acts {
+                        a.b href=(crate::note_import::PATH) data-role=(role::NOTE_IMPORT) { (icon(Icon::Note, Size::Row)) span { (words::NI_TITLE) } }
+                    }
+                }
+            }
             @if can(&n.act, you) {
                 form.edit method="post" action=(n.act.path) data-role=(role::ITEM_EDIT) {
                     (hidden(&n.act))
@@ -353,14 +373,7 @@ fn versions_html(v: &Versions, you: &You) -> Html {
                         @if s.same {
                             p.empty { (words::VERSION_SAME) }
                         } @else {
-                            div.diff.flow.vdiff {
-                                @for p in &s.pieces {
-                                    div.vpiece data-role=(role::VERSION_PIECE) data-line=(p.line) {
-                                        @if !p.before.is_empty() { p { span.vk { (words::VERSION_THEN) } (bits(&p.before)) } }
-                                        @if !p.after.is_empty() { p { span.vk { (words::VERSION_NOW) } (bits(&p.after)) } }
-                                    }
-                                }
-                            }
+                            (pieces_html(&s.pieces))
                         }
                     } @else if s.body_html.is_empty() {
                         p.empty { (words::VERSION_EMPTY_BODY) }
@@ -384,6 +397,20 @@ fn versions_html(v: &Versions, you: &You) -> Html {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// 비교 조각들(공용: 노트 버전 비교와 원고 스냅샷 비교). 조각마다 그때 글 줄(빠진 곳)과 지금 글 줄(들어온 곳)이다.
+pub(crate) fn pieces_html(pieces: &[VerPiece]) -> Html {
+    html! {
+        div.diff.flow.vdiff {
+            @for p in pieces {
+                div.vpiece data-role=(role::VERSION_PIECE) data-line=(p.line) {
+                    @if !p.before.is_empty() { p { span.vk { (words::VERSION_THEN) } (bits(&p.before)) } }
+                    @if !p.after.is_empty() { p { span.vk { (words::VERSION_NOW) } (bits(&p.after)) } }
                 }
             }
         }
@@ -533,6 +560,15 @@ fn ver_json(r: &VerRow) -> Value {
     ])
 }
 
+pub(crate) fn pieces_json(pieces: &[VerPiece]) -> Value {
+    Value::List(
+        pieces
+            .iter()
+            .map(|p| Value::dict([("line", Value::int(p.line as i128)), ("before", bits_json(&p.before)), ("after", bits_json(&p.after))]))
+            .collect(),
+    )
+}
+
 fn bits_json(b: &[(Mark, String)]) -> Value {
     Value::List(b.iter().map(|(m, t)| Value::dict([("k", Value::str(m.code())), ("t", Value::str(t))])).collect())
 }
@@ -566,21 +602,7 @@ pub fn to_json(v: &NotesView) -> Value {
                         ("body", if s.cmp { Value::Null } else { Value::str(&s.body) }),
                         ("cut", Value::Bool(s.cut)),
                         ("same", Value::Bool(s.same)),
-                        (
-                            "pieces",
-                            Value::List(
-                                s.pieces
-                                    .iter()
-                                    .map(|p| {
-                                        Value::dict([
-                                            ("line", Value::int(p.line as i128)),
-                                            ("before", bits_json(&p.before)),
-                                            ("after", bits_json(&p.after)),
-                                        ])
-                                    })
-                                    .collect(),
-                            ),
-                        ),
+                        ("pieces", pieces_json(&s.pieces)),
                         ("restore", s.restore.as_ref().map_or(Value::Null, act_value)),
                     ])
                 }),
@@ -673,6 +695,19 @@ fn md_href(h: &str) -> String {
     }
 }
 
+pub(crate) fn pieces_md(out: &mut String, pieces: &[VerPiece]) {
+    for p in pieces {
+        out.push_str(&format!("- {}:\n", p.line));
+        if !p.before.is_empty() {
+            out.push_str(&format!("  - {}: {}\n", words::VERSION_THEN, bits_md(&p.before)));
+        }
+        if !p.after.is_empty() {
+            out.push_str(&format!("  - {}: {}\n", words::VERSION_NOW, bits_md(&p.after)));
+        }
+    }
+    out.push('\n');
+}
+
 fn bits_md(b: &[(Mark, String)]) -> String {
     b.iter()
         .map(|(m, t)| match m {
@@ -708,16 +743,7 @@ pub fn to_md(v: &NotesView) -> String {
                     if s.same {
                         out.push_str(&format!("{}\n\n", words::VERSION_SAME));
                     }
-                    for p in &s.pieces {
-                        out.push_str(&format!("- {}:\n", p.line));
-                        if !p.before.is_empty() {
-                            out.push_str(&format!("  - {}: {}\n", words::VERSION_THEN, bits_md(&p.before)));
-                        }
-                        if !p.after.is_empty() {
-                            out.push_str(&format!("  - {}: {}\n", words::VERSION_NOW, bits_md(&p.after)));
-                        }
-                    }
-                    out.push('\n');
+                    pieces_md(&mut out, &s.pieces);
                 } else if !s.body.trim().is_empty() {
                     out.push_str(&format!("{}\n\n", s.body.trim_end()));
                 }

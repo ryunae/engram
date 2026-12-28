@@ -151,6 +151,8 @@ pub const ACTIONS: &[Action] = &[
     // 모두 사람만 한다(봇은 노트 본문을 고치지 않고, 태그 정리는 API 도 주인만 받는다). `file_add` 는 올리기만 하고 본문에 넣을
     // 글(`![그림](/img/N)`)을 돌려준다(고치는 칸의 붙여넣기, 끌어다 놓기). `item_file` 은 올린 뒤 본문 끝에 넣는다(스크립트 없이 된다)
     built(act("note_new", Post, "/notes/new", Who::Human, L::None, words::ACT_NOTE_NEW)),
+    // 노트 파일 가져오기(2026-12-29): .md, .txt 여러 개를 노트로(multipart, 결과를 그 자리에서 그린다)
+    built(act("note_import", Post, "/notes/import", Who::Human, L::None, words::ACT_NOTE_IMPORT)),
     built(act("version_restore", Post, "/items/{id}/versions/{v}/restore", Who::Human, L::None, words::ACT_VERSION_RESTORE)),
     built(act("file_add", Post, "/files", Who::Human, L::None, words::ACT_FILE_ADD)),
     built(act("item_file", Post, "/items/{id}/files", Who::Human, L::None, words::ACT_ITEM_FILE)),
@@ -199,8 +201,36 @@ pub const ACTIONS: &[Action] = &[
     built(act("ms_add", Post, "/write/{book}/add", Who::Human, L::None, words::MS_ACT_ADD)),
     built(act("ms_move", Post, "/write/{book}/{id}/move", Who::Human, L::None, words::MS_ACT_MOVE)),
     built(act("ms_save", Post, "/write/{book}/{id}", Who::Human, L::None, words::MS_ACT_SAVE)),
+    built(act("ms_sheets", Post, "/write/{book}/{id}/sheets", Who::Human, L::None, words::MS_ACT_SAVE)),
+    built(act("ms_shelves", Post, "/write/{book}/shelves", Who::Human, L::None, words::MS_ACT_SAVE)),
+    built(act("ms_sheet_add", Post, "/write/{book}/sheets/add", Who::Human, L::None, words::MS_ACT_ADD)),
+    // 원고 스냅샷(2026-12-29 옛 화면 스냅샷 칸에서 옮김). `{snap}` 은 그 글의 스냅샷이다. 지금 글 저장(칸 label), 이름 바꾸기(칸 label),
+    // 되돌리기(칸 v = 읽은 판, API 가 지금 글을 스냅샷으로 먼저 남긴다). 스냅샷 지우기는 없다
+    built(act("ms_snap", Post, "/write/{book}/{id}/snapshots", Who::Human, L::None, words::MS_ACT_SNAP)),
+    built(act("ms_snap_name", Post, "/write/{book}/{id}/snapshots/{snap}/name", Who::Human, L::None, words::MS_ACT_SNAP_NAME)),
+    built(act("ms_restore", Post, "/write/{book}/{id}/snapshots/{snap}/restore", Who::Human, L::None, words::MS_ACT_RESTORE)),
     // 회계 셋째 묶음(2026-12-28): 내역 손으로 넣기. 칸 draft=1 이면 임시 저장만, 아니면 넣고 바로 확정한다
     built(act("ledger_add", Post, "/ledger/txns/add", Who::Human, L::None, words::LG_ACT_ADD)),
+    // 회계 넷째 묶음(2026-12-29): 계정 추가, 고치기(칸 code), 보관과 보관 해제(칸 code, keep), 개인/사업 추가, 시작 세트.
+    // 계정과 개인/사업은 지우지 않는다(옛 화면과 같다)
+    built(act("ledger_account_add", Post, "/ledger/accounts/add", Who::Human, L::None, words::LG_ACT_ACCOUNT_ADD)),
+    built(act("ledger_account_save", Post, "/ledger/accounts/save", Who::Human, L::None, words::LG_ACT_SAVE)),
+    built(act("ledger_account_keep", Post, "/ledger/accounts/keep", Who::Human, L::None, words::LG_ACT_KEEP)),
+    built(act("ledger_entity_add", Post, "/ledger/entities/add", Who::Human, L::None, words::LG_ACT_ACCOUNT_ADD)),
+    built(act("ledger_starter", Post, "/ledger/accounts/starter", Who::Human, L::None, words::LG_ACT_STARTER)),
+    // 노트 틀(2026-12-29 옛 화면 /types 에서 옮김): 새 틀, 칸 추가, 선택지 추가, 보이는 이름 바꾸기, 본문 틀. 틀 이름은 칸 type 으로
+    // 보낸다(이름이 주소 조각에 맞지 않을 수 있다). 칸 지우기, 종류 바꾸기, 틀 지우기는 없다
+    built(act("type_new", Post, "/types", Who::Human, L::None, words::ACT_TYPE_NEW)),
+    built(act("type_prop", Post, "/types/set/props", Who::Human, L::None, words::ACT_TYPE_PROP)),
+    built(act("type_option", Post, "/types/set/options", Who::Human, L::None, words::ACT_TYPE_OPTION)),
+    built(act("type_label", Post, "/types/set/labels", Who::Human, L::None, words::ACT_TYPE_LABEL)),
+    built(act("type_body", Post, "/types/set/body", Who::Human, L::None, words::ACT_TYPE_BODY)),
+    // 루틴(옛 화면 /routines 에서 옮김). 화면은 별자리 안 `/about/_routines`, 쓰기는 옛 주소 아래다. 지우기는 없다(되살릴 수 없다)
+    built(act("routine_check", Post, "/routines/check", Who::Human, L::None, words::ACT_RT_CHECK)),
+    built(act("routine_add", Post, "/routines/add", Who::Human, L::None, words::ACT_RT_ADD)),
+    built(act("routine_set", Post, "/routines/set", Who::Human, L::None, words::ACT_RT_SET)),
+    built(act("routine_pause", Post, "/routines/pause", Who::Human, L::None, words::ACT_RT_PAUSE)),
+    built(act("routine_resume", Post, "/routines/resume", Who::Human, L::None, words::ACT_RT_RESUME)),
     act("delegate", Post, "/delegations", Who::Human, L::None, words::ACT_DELEGATE),
     built(act("propose", Post, "/proposals", Who::Bot, L::None, words::ACT_PROPOSE)),
     built(act("accept", Post, "/proposals/{id}/accept", Who::Human, L::None, words::ACT_ACCEPT)),
@@ -313,6 +343,7 @@ mod tests {
                 "item_trash",
                 "item_restore",
                 "note_new",
+                "note_import",
                 "version_restore",
                 "file_add",
                 "item_file",
@@ -344,7 +375,28 @@ mod tests {
                 "ms_add",
                 "ms_move",
                 "ms_save",
+                "ms_sheets",
+                "ms_shelves",
+                "ms_sheet_add",
+                "ms_snap",
+                "ms_snap_name",
+                "ms_restore",
                 "ledger_add",
+                "ledger_account_add",
+                "ledger_account_save",
+                "ledger_account_keep",
+                "ledger_entity_add",
+                "ledger_starter",
+                "type_new",
+                "type_prop",
+                "type_option",
+                "type_label",
+                "type_body",
+                "routine_check",
+                "routine_add",
+                "routine_set",
+                "routine_pause",
+                "routine_resume",
                 "delegate",
                 "accept",
                 "reject",
@@ -393,6 +445,8 @@ mod tests {
         assert_eq!(find("ledger_redo").path_with(&["7001"]).as_deref(), Some("/ledger/txn/7001/redo"));
         assert_eq!(find("ledger_receipt_drop").path_with(&["7001", "900"]).as_deref(), Some("/ledger/txn/7001/receipts/900/drop"));
         assert_eq!(find("ledger_post").path_with(&[]).as_deref(), Some("/ledger/review/post"));
+        assert_eq!(find("ledger_account_save").path_with(&[]).as_deref(), Some("/ledger/accounts/save"));
+        assert_eq!(find("ledger_starter").path_with(&[]).as_deref(), Some("/ledger/accounts/starter"));
         assert_eq!(find("link_add").path_with(&["201"]).as_deref(), Some("/items/201/links"));
         assert_eq!(find("link_remove").path_with(&["201", "2020"]).as_deref(), Some("/items/201/links/2020/remove"));
         assert_eq!(find("memory_confirm").path_with(&[]).as_deref(), Some("/memory/confirm"));
@@ -405,6 +459,12 @@ mod tests {
         assert_eq!(find("ms_add").path_with(&["5208"]).as_deref(), Some("/write/5208/add"));
         assert_eq!(find("ms_move").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210/move"));
         assert_eq!(find("ms_save").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210"));
+        assert_eq!(find("ms_sheets").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210/sheets"));
+        assert_eq!(find("ms_shelves").path_with(&["5208"]).as_deref(), Some("/write/5208/shelves"));
+        assert_eq!(find("ms_sheet_add").path_with(&["5208"]).as_deref(), Some("/write/5208/sheets/add"));
+        assert_eq!(find("ms_snap").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210/snapshots"));
+        assert_eq!(find("ms_snap_name").path_with(&["5208", "5210", "77"]).as_deref(), Some("/write/5208/5210/snapshots/77/name"));
+        assert_eq!(find("ms_restore").path_with(&["5208", "5210", "77"]).as_deref(), Some("/write/5208/5210/snapshots/77/restore"));
         assert_eq!(find("note_new").path_with(&[]).as_deref(), Some("/notes/new"));
         assert_eq!(find("version_restore").path_with(&["301", "4"]).as_deref(), Some("/items/301/versions/4/restore"));
         assert_eq!(find("item_file").path_with(&["301"]).as_deref(), Some("/items/301/files"));
@@ -433,6 +493,7 @@ mod tests {
             "memory_confirm",
             "memory_replace",
             "note_new",
+            "note_import",
             "version_restore",
             "file_add",
             "item_file",

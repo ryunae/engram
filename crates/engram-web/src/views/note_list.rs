@@ -348,17 +348,6 @@ pub async fn load(web: &Web, who: &Caller, ask: &Ask) -> Doc {
     let more = total.saturating_sub(rows.len());
     let more_href = (more > 0 && ask.n < MAX).then(|| Ask { n: ask.n + STEP, ..ask.clone() }.href());
     let new_href = (you.can_write() && you.can(find("note_new"))).then(|| crate::notes::NEW_PATH.to_owned());
-    let old = web
-        .cfg
-        .old_url
-        .as_deref()
-        .map(|o| {
-            vec![
-                (words::NOTES_TYPES_OLD, crate::views::old::href(o, "/types")),
-                (words::NOTES_IMPORT_OLD, crate::views::old::href(o, PATH)),
-            ]
-        })
-        .unwrap_or_default();
     let view = NoteList {
         total,
         who: if owner.is_some() { note_list::who_chips(&ask) } else { Vec::new() },
@@ -373,7 +362,6 @@ pub async fn load(web: &Web, who: &Caller, ask: &Ask) -> Doc {
         recent: list(&tree, "recent").iter().filter(|r| matches!(s(r, "kind"), "" | "note")).filter_map(short_row).collect(),
         broken: lost,
         new_href,
-        old,
         rows,
         ask: ask.clone(),
     };

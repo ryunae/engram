@@ -2,7 +2,7 @@
 //!
 //! 세 화면이다: 원고 목록(`/write`), 차례(`/write/<원고>`), 글 하나(`/write/<원고>/<글>`). 주소는 옛 화면과 같다.
 //! 차례는 API `GET /ms/tree` 의 나무 차례 그대로이고 시트(인물, 장소 같은 자료)와 그 아래, 휴지통의 글과 그 아래는 뺀다.
-//! 자료집, 이어 보기, 스냅샷, 휴지통, 찾아 바꾸기, 진행표, 봇 제안은 아직 옛 화면이다(`/old`).
+//! 이어 보기는 `ms_read`, 자료집과 자료 칸은 `ms_lib` 이다(2026-12-29). 스냅샷, 휴지통, 찾아 바꾸기, 진행표, 봇 제안은 아직 옛 화면이다(`/old`).
 //!
 //! 나무를 다루는 일(보이는 글, 옮길 곳, 다음 회차 번호)은 여기 있는 함수가 맡는다. 화면이 보인 옮길 곳과 쓰기(`ms_write`)가
 //! 받는 옮길 곳이 같은 함수에서 나온다. API 의 옮기기(`/ms/move`)는 글을 제 아래로 옮기는 것을 막지 않으니 여기서 막는다.
@@ -66,6 +66,26 @@ pub fn visible(rows: &[Value]) -> Vec<&Value> {
             continue;
         }
         out.push(r);
+    }
+    out
+}
+
+/// 휴지통의 글(그 아래 글은 빼고 휴지통에 보낸 글만). 시트 아래는 보지 않는다. 차례 순서 그대로다.
+pub fn trashed(rows: &[Value]) -> Vec<&Value> {
+    let (mut out, mut skip) = (Vec::new(), None::<i128>);
+    for r in rows {
+        let d = depth(r);
+        if skip.is_some_and(|x| d > x) {
+            continue;
+        }
+        skip = None;
+        let gone = s(r, "status") == "cancelled";
+        if is_sheet(r) || gone {
+            skip = Some(d);
+        }
+        if gone && !is_sheet(r) {
+            out.push(r);
+        }
     }
     out
 }
@@ -269,6 +289,12 @@ pub struct Toc {
     pub chars: i128,
     pub add: Option<AddForm>,
     pub files: Vec<FileLink>,
+    /// 이어 보기(원고 전체).
+    pub read: String,
+    /// 자료집 칸(이은 자료집, 원고 안 시트, 자료집 연결).
+    pub lib: Option<crate::ms_lib::BookLib>,
+    /// 휴지통의 글(차례 아래 접어 둔다). 줄을 누르면 그 글에서 되살린다.
+    pub trash: Vec<Line>,
 }
 
 /// 글 고치기 양식.
@@ -315,13 +341,28 @@ pub struct Piece {
     /// 본문을 여기서 고치지 못하는 까닭(너무 길다, 다 읽지 못했다). 알림 코드다.
     pub locked: Option<&'static str>,
     pub files: Vec<FileLink>,
+    /// 시트(인물, 장소 같은 자료). 고치기는 제목과 본문뿐이고 옮기기, 파일, 자료 칸이 없다.
+    pub sheet: bool,
+    /// 여기부터 이어 보기(원고에 넣는 글만).
+    pub read: Option<String>,
+    /// 자료 칸(이 글에 연결한 시트와 자료 연결).
+    pub lib: Option<crate::ms_lib::PieceLib>,
+    /// 이 글의 스냅샷 화면(원고 글이고 장이 아니거나 본문이 있을 때).
+    pub snaps: Option<String>,
+    /// 휴지통에 있다(그 아래 글도 차례에서 숨는다).
+    pub gone: bool,
+    /// 휴지통으로 보내기, 휴지통에 있으면 되살리기(사람만). 지우지는 않는다.
+    pub trash: Option<Act>,
 }
 
 #[derive(Clone, Debug)]
 pub enum Page {
-    Books { rows: Vec<BookRow>, kept: Vec<BookRow> },
+    Books { rows: Vec<BookRow>, kept: Vec<BookRow>, shelves: Vec<BookRow> },
     Toc(Box<Toc>),
     Piece(Box<Piece>),
+    Read(Box<crate::ms_read::Reading>),
+    Shelf(Box<crate::ms_lib::ShelfView>),
+    Snaps(Box<crate::ms_snap::SnapView>),
 }
 
 #[derive(Clone, Debug)]
@@ -336,16 +377,20 @@ pub struct MsView {
 impl MsView {
     pub fn acts(&self) -> Vec<&Act> {
         match &self.page {
-            Page::Books { .. } => Vec::new(),
-            Page::Toc(t) => t.add.iter().map(|a| &a.act).collect(),
+            Page::Books { .. } | Page::Read(_) => Vec::new(),
+            Page::Toc(t) => t.add.iter().map(|a| &a.act).chain(t.lib.iter().filter_map(|l| l.act.as_ref())).collect(),
             Page::Piece(p) => {
                 let mut out: Vec<&Act> = p.edit.iter().map(|e| &e.act).collect();
                 if let Some(m) = &p.moving {
                     out.extend(m.up.iter().chain(m.down.iter()));
                     out.push(&m.to);
                 }
+                out.extend(p.lib.iter().filter_map(|l| l.act.as_ref()));
+                out.extend(p.trash.iter());
                 out
             }
+            Page::Shelf(v) => v.add.iter().map(|a| &a.act).collect(),
+            Page::Snaps(v) => v.acts(),
         }
     }
 }
@@ -419,11 +464,15 @@ pub fn to_json(v: &MsView) -> Value {
         .as_ref()
         .map_or(Value::Null, |(i, t, h)| Value::dict([("id", Value::str(i)), ("title", Value::str(t)), ("href", Value::str(h))]));
     let page = match &v.page {
-        Page::Books { rows, kept } => Value::dict([
+        Page::Books { rows, kept, shelves } => Value::dict([
             ("kind", Value::str("books")),
             ("books", Value::List(rows.iter().map(book_json).collect())),
             ("kept", Value::List(kept.iter().map(book_json).collect())),
+            ("shelves", Value::List(shelves.iter().map(book_json).collect())),
         ]),
+        Page::Read(r) => crate::ms_read::to_json(r),
+        Page::Shelf(x) => crate::ms_lib::shelf_json(x),
+        Page::Snaps(x) => crate::ms_snap::to_json(x),
         Page::Toc(t) => Value::dict([
             ("kind", Value::str("toc")),
             ("pieces", Value::int(t.pieces as i128)),
@@ -460,6 +509,24 @@ pub fn to_json(v: &MsView) -> Value {
                 }),
             ),
             ("files", files_json(&t.files)),
+            ("read", Value::str(&t.read)),
+            ("library", t.lib.as_ref().map_or(Value::Null, crate::ms_lib::book_json)),
+            (
+                "trash",
+                Value::List(
+                    t.trash
+                        .iter()
+                        .map(|l| {
+                            Value::dict([
+                                ("id", Value::str(&l.id)),
+                                ("title", Value::str(&l.title)),
+                                ("href", Value::str(&l.href)),
+                                ("role", Value::str(&l.role)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
         ]),
         Page::Piece(p) => Value::dict([
             ("kind", Value::str("piece")),
@@ -483,6 +550,12 @@ pub fn to_json(v: &MsView) -> Value {
                 }),
             ),
             ("files", files_json(&p.files)),
+            ("sheet", Value::Bool(p.sheet)),
+            ("read", opt_value(p.read.as_deref())),
+            ("snapshots", opt_value(p.snaps.as_deref())),
+            ("library", p.lib.as_ref().map_or(Value::Null, crate::ms_lib::piece_json)),
+            ("in_trash", Value::Bool(p.gone)),
+            ("trash", p.trash.as_ref().map_or(Value::Null, act_value)),
         ]),
     };
     Value::dict([
@@ -511,7 +584,7 @@ fn book_md(out: &mut String, r: &BookRow) {
 pub fn to_md(v: &MsView) -> String {
     let mut out = String::new();
     match &v.page {
-        Page::Books { rows, kept } => {
+        Page::Books { rows, kept, shelves } => {
             if rows.is_empty() && kept.is_empty() {
                 out.push_str(&format!("{}\n\n", words::MS_EMPTY));
             }
@@ -520,8 +593,15 @@ pub fn to_md(v: &MsView) -> String {
                 out.push_str(&format!("\n## {}\n\n", words::MS_KEPT));
                 kept.iter().for_each(|r| book_md(&mut out, r));
             }
+            if !shelves.is_empty() {
+                out.push_str(&format!("\n## {}\n\n", words::MS_SHELVES));
+                shelves.iter().for_each(|r| book_md(&mut out, r));
+            }
             out.push('\n');
         }
+        Page::Read(r) => out.push_str(&crate::ms_read::to_md(r)),
+        Page::Shelf(x) => crate::ms_lib::shelf_md(&mut out, x),
+        Page::Snaps(x) => crate::ms_snap::to_md(&mut out, x),
         Page::Toc(t) => {
             out.push_str(&format!("## {} ({})\n\n", words::MS_TOC, words::ms_count(t.pieces, &won(t.chars))));
             if t.lines.is_empty() {
@@ -541,6 +621,17 @@ pub fn to_md(v: &MsView) -> String {
                 out.push_str(&crate::doc::act_line(&a.act));
                 out.push_str(&format!("- title, kind ({}), parent ({}), key\n\n", NEW_ROLES.join(", "), words::MS_F_WHERE));
             }
+            out.push_str(&format!("[{}]({})\n\n", words::MS_READ, t.read));
+            if let Some(l) = &t.lib {
+                crate::ms_lib::book_md(&mut out, l);
+            }
+            if !t.trash.is_empty() {
+                out.push_str(&format!("## {} ({})\n\n", words::MS_TRASH, t.trash.len()));
+                for l in &t.trash {
+                    out.push_str(&format!("- [{}]({}.md)\n", inline(&l.title), l.href));
+                }
+                out.push('\n');
+            }
             files_md(&mut out, words::MS_FILES, &t.files);
         }
         Page::Piece(p) => {
@@ -551,6 +642,9 @@ pub fn to_md(v: &MsView) -> String {
             head.insert(0, format!("v{}", p.version));
             if p.out {
                 head.push(format!("**{}**", words::MS_OUT));
+            }
+            if p.gone {
+                head.push(format!("**{}**", words::MS_IN_TRASH));
             }
             out.push_str(&format!("{}\n\n", head.join(" | ")));
             let nav: Vec<String> = [(words::MS_PREV, &p.prev), (words::MS_NEXT, &p.next)]
@@ -578,6 +672,19 @@ pub fn to_md(v: &MsView) -> String {
                 out.push_str(&crate::doc::act_line(&m.to));
                 let all: Vec<String> = m.slots.iter().map(|(v, l)| format!("`{v}` {}", inline(l))).collect();
                 out.push_str(&format!("- to: {}\n\n", all.join(", ")));
+            }
+            if let Some(h) = &p.read {
+                out.push_str(&format!("[{}]({h})\n\n", words::MS_READ_HERE));
+            }
+            if let Some(h) = &p.snaps {
+                out.push_str(&format!("[{}]({h}.md)\n\n", words::MS_SNAPS));
+            }
+            if let Some(l) = &p.lib {
+                crate::ms_lib::piece_md(&mut out, l);
+            }
+            if let Some(a) = &p.trash {
+                out.push_str(&crate::doc::act_line(a));
+                out.push('\n');
             }
             files_md(&mut out, words::MS_FILES_ONE, &p.files);
         }

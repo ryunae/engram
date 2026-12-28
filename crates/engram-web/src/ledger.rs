@@ -42,6 +42,8 @@ pub enum Page {
     Month(Box<Month>),
     Report(Box<Report>),
     Find(Box<Find>),
+    /// 계정, 개인/사업, 시작 세트(넷째 묶음, `crate::ledger_accounts`).
+    Accounts(Box<crate::ledger_accounts::Accounts>),
 }
 
 impl Page {
@@ -55,6 +57,7 @@ impl Page {
             Page::Month(_) => "txns",
             Page::Report(_) => "report",
             Page::Find(_) => "find",
+            Page::Accounts(_) => "accounts",
         }
     }
 }
@@ -579,6 +582,7 @@ pub fn acts(v: &LedgerView) -> Vec<&Act> {
         Page::Balances(b) => out.extend(b.cards.iter().flat_map(|c| &c.act)),
         Page::Month(m) => out.extend(m.add.iter().map(|a| &a.act)),
         Page::Report(_) | Page::Find(_) => {}
+        Page::Accounts(a) => out.extend(crate::ledger_accounts::acts(a)),
     }
     out
 }
@@ -1225,6 +1229,7 @@ pub fn to_json(v: &LedgerView) -> Value {
         Page::Month(m) => ("txns", month_json(m)),
         Page::Report(r) => ("report", report_json(r)),
         Page::Find(f) => ("find", find_json(f)),
+        Page::Accounts(a) => ("accounts", crate::ledger_accounts::to_json(a)),
     };
     Value::dict([
         ("role", Value::str(role::LEDGER)),
@@ -1726,6 +1731,7 @@ pub fn to_md(v: &LedgerView) -> String {
         Page::Month(m) => month_md(&mut out, m),
         Page::Report(r) => report_md(&mut out, r),
         Page::Find(f) => find_md(&mut out, f),
+        Page::Accounts(a) => crate::ledger_accounts::to_md(&mut out, a),
     }
     out
 }

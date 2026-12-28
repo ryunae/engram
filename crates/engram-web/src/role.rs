@@ -9,6 +9,8 @@ pub const TAB: &str = "tab";
 pub const NOTICE: &str = "notice";
 /// 잠금·오류·오프라인(화면 31)의 거절 칸. `data-kind` 는 lock, gate, missing, down, other.
 pub const FAIL: &str = "fail";
+/// 거절 페이지의 친 글 다시 보내기 양식.
+pub const KEPT: &str = "kept";
 /// 서버에 닿지 않을 때 화면 아래에 뜨는 줄(스크립트가 켜고 끈다). `data-kind` 는 net, api.
 pub const OFFLINE: &str = "offline";
 pub const NOWBAR: &str = "nowbar";
@@ -223,6 +225,14 @@ pub const SEC_LEDGER_CATS: &str = "ledger-categories";
 pub const SEC_LEDGER_PROJECTS: &str = "ledger-projects";
 pub const SEC_LEDGER_VAT: &str = "ledger-vat";
 pub const SEC_LEDGER_FOUND: &str = "ledger-found";
+/// 회계 넷째 묶음(계정): 계정 한 줄, 개인/사업 한 줄, 구역(시작 세트, 계정 추가, 종류마다 계정, 보관한 계정, 개인/사업).
+pub const LEDGER_ACCOUNT: &str = "ledger-account";
+pub const LEDGER_ENTITY: &str = "ledger-entity";
+pub const SEC_LEDGER_STARTER: &str = "ledger-starter";
+pub const SEC_LEDGER_ACC_ADD: &str = "ledger-account-add";
+pub const SEC_LEDGER_ACCOUNTS: &str = "ledger-accounts";
+pub const SEC_LEDGER_KEPT: &str = "ledger-kept";
+pub const SEC_LEDGER_ENTS: &str = "ledger-ents";
 /// 앞뒤로 넘기는 줄(공용 부품, 달이나 해), 막대 그림(공용 부품, 두 값 묶음 막대), 비중 막대(공용 부품).
 pub const STEP: &str = "step";
 pub const BARS: &str = "bars";
@@ -273,3 +283,58 @@ pub const MS_EDIT: &str = "ms-edit";
 pub const MS_MOVE: &str = "ms-move";
 pub const MS_FILES: &str = "ms-files";
 pub const MS_TURN: &str = "ms-turn";
+pub const MS_TRASH: &str = "ms-trash";
+pub const MS_TRASH_LINE: &str = "ms-trash-line";
+pub const MS_GONE: &str = "ms-gone";
+pub const MS_READ: &str = "ms-read";
+pub const MS_READ_LINK: &str = "ms-read-link";
+pub const MS_PIECE: &str = "ms-piece";
+pub const MS_LIB: &str = "ms-lib";
+pub const MS_SHEET: &str = "ms-sheet";
+pub const MS_SHEETS: &str = "ms-sheets";
+pub const MS_SHELF: &str = "ms-shelf";
+pub const MS_SHELVES: &str = "ms-shelves";
+pub const MS_SHEET_ADD: &str = "ms-sheet-add";
+pub const MS_SNAPS: &str = "ms-snaps";
+pub const MS_SNAP: &str = "ms-snap";
+pub const MS_SNAP_ROW: &str = "ms-snap-row";
+pub const MS_SNAP_SAVE: &str = "ms-snap-save";
+pub const MS_SNAP_NAME: &str = "ms-snap-name";
+pub const MS_SNAP_LINK: &str = "ms-snap-link";
+pub const MS_SNAP_TABS: &str = "ms-snap-tabs";
+// 노트 틀(/types)
+pub const TYPES: &str = "types";
+pub const TYPE_ROW: &str = "type";
+pub const TYPE_NEW: &str = "type-new";
+pub const TYPE_PROPS: &str = "type-props";
+pub const TYPE_PROP: &str = "type-prop";
+pub const TYPE_LABEL: &str = "type-label";
+pub const TYPE_OPTION: &str = "type-option";
+pub const TYPE_ADD: &str = "type-add";
+pub const TYPE_BODY: &str = "type-body";
+/// 루틴(`/about/_routines`): 화면 전체, 오늘 줄 묶음과 한 줄(`data-key`, `data-cell`), 루틴 한 줄(`data-key`, `data-state`),
+/// 고치기 양식, 새 루틴 양식, 요일 고르기(공용 부품 `day_picks`).
+pub const ROUTINES: &str = "routines";
+pub const RT_TODAY: &str = "routine-today";
+pub const RT_CHECK: &str = "routine-check";
+pub const RT_ROW: &str = "routine";
+pub const RT_SET: &str = "routine-set";
+pub const RT_NEW: &str = "routine-new";
+pub const DAY_PICKS: &str = "day-picks";
+/// 인박스(`/tasks/inbox`): 인박스(남은 일), 끝낸 일, 그만둔 일 구역. 할 일 다 보기 아래의 인박스 줄.
+pub const SEC_INBOX_OPEN: &str = "inbox-open";
+pub const SEC_INBOX_DONE: &str = "inbox-done";
+pub const SEC_INBOX_DROPPED: &str = "inbox-dropped";
+pub const TASKS_LINKS: &str = "tasks-links";
+/// 주간 리뷰(`/about/_review`): 머리(앞뒤 주, 요약), 끝낸 일, 밀린 일, 회고 구역, 아래 링크 줄.
+pub const REVIEW: &str = "review";
+pub const RV_DONE: &str = "review-done";
+pub const RV_LATE: &str = "review-late";
+pub const RV_RETRO: &str = "review-retro";
+pub const RV_LINKS: &str = "review-links";
+/// 노트 파일 가져오기(`/notes/import`): 화면 전체, 양식, 가져온 노트와 건너뛴 파일 묶음, 파일 한 줄(`data-state`).
+pub const NOTE_IMPORT: &str = "note-import";
+pub const NI_FORM: &str = "note-import-form";
+pub const NI_GOT: &str = "import-got";
+pub const NI_LEFT: &str = "import-left";
+pub const NI_ROW: &str = "import-file";

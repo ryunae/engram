@@ -18,7 +18,14 @@ use crate::views::now;
 use crate::words;
 
 /// 원고 화면(`/write`). 이 파일의 공용 부품을 쓴다.
+mod ledger_accounts;
 mod ms;
+mod ms_more;
+mod ms_snap;
+mod note_import;
+mod note_types;
+mod review;
+mod routines;
 
 /// 폴링 htmx 설정. 표시 CSS 를 스스로 넣지 않게 한다(CSP).
 const HTMX_CONFIG: &str = r#"{"includeIndicatorCSS":false}"#;
@@ -333,9 +340,29 @@ pub fn fail(f: &FailView) -> Html {
             @if !f.go.is_empty() {
                 div.acts {
                     @for (i, (g, href)) in f.go.iter().enumerate() {
-                        a.b.p[i == 0] href=(href) data-go=(g.code()) { (icon(go_icon(*g), Size::Row)) span { (g.label()) } }
+                        a.b.p[i == 0 && f.kept.is_none()] href=(href) data-go=(g.code()) { (icon(go_icon(*g), Size::Row)) span { (g.label()) } }
                     }
                 }
+            }
+            @if let Some(k) = &f.kept { (kept_form(k)) }
+        }
+    }
+}
+
+/// 받지 못한 쓰기의 친 글(공용 부품). 같은 곳으로 다시 보내는 양식이고 칸 모양은 고치기 양식과 같다(`.fld`, `textarea.area`).
+fn kept_form(k: &crate::doc::Kept) -> Html {
+    html! {
+        form.edit method="post" action=(k.action) data-role=(role::KEPT) {
+            p.hint { (words::KEPT_NOTE) }
+            @for x in &k.fields {
+                @match (x.label, x.long) {
+                    (None, _) => input type="hidden" name=(x.name) value=(x.value);,
+                    (Some(l), true) => label.fld { span.lb { (l) } textarea.area name=(x.name) rows="10" { (x.value) } },
+                    (Some(l), false) => label.fld { span.lb { (l) } span.in { input type="text" name=(x.name) value=(x.value) autocomplete="off"; } },
+                }
+            }
+            div.acts {
+                button.b.p type="submit" { (icon(Icon::Accept, Size::Row)) span { (words::KEPT_SEND) } }
             }
         }
     }
@@ -417,10 +444,19 @@ pub(crate) fn field_in(label: &str, name: &str, value: &str, max: usize, hint: O
 
 /// 파일 고르기 칸(공용 부품, 입력 칸과 같은 `.fld .in`). 하나만 고른다. `accept` 가 비면 아무 파일이나 받는다.
 pub(crate) fn file_field(label: &str, name: &str, accept: &str, hint: Option<&str>) -> Html {
+    file_input(label, name, accept, hint, false)
+}
+
+/// 여러 파일 고르기 칸(공용 부품, `file_field` 와 같은 칸에 `multiple`). 노트 파일 가져오기가 처음 쓴다.
+pub(crate) fn files_field(label: &str, name: &str, accept: &str, hint: Option<&str>) -> Html {
+    file_input(label, name, accept, hint, true)
+}
+
+fn file_input(label: &str, name: &str, accept: &str, hint: Option<&str>, many: bool) -> Html {
     html! {
         label.fld.file {
             span.lb { (label) }
-            span.in { input type="file" name=(name) accept=[(!accept.is_empty()).then_some(accept)] required; }
+            span.in { input type="file" name=(name) accept=[(!accept.is_empty()).then_some(accept)] multiple[many] required; }
             @if let Some(h) = hint { span.hint { (h) } }
         }
     }
@@ -698,9 +734,10 @@ fn item_body(it: &ItemView, you: &You) -> Html {
                     }
                 }
                 div.acts data-role=(role::ITEM_ACTS) {
+                    // 되풀이 일정의 한 날을 연 화면에서 고치기는 모든 날을 고친다. 위 「이 날만 수정」보다 눈에 띄지 않게 보통 단추로 둔다
                     @if let Some(e) = &it.edit {
-                        a.b.p href={ (crate::views::item::PREFIX) (it.id) "?edit=1" } data-role=(role::ACTION) data-action=(e.act.action.name) {
-                            (icon(Icon::Edit, Size::Row)) span { (e.act.action.label) }
+                        a.b.p[it.occ.is_none()] href={ (crate::views::item::PREFIX) (it.id) "?edit=1" } data-role=(role::ACTION) data-action=(e.act.action.name) {
+                            (icon(Icon::Edit, Size::Row)) span { @if it.occ.is_some() { (words::ACT_EDIT_ALL_DAYS) } @else { (e.act.action.label) } }
                         }
                     }
                     @if let Some(u) = &it.upload {
@@ -1050,7 +1087,11 @@ pub fn module_card(m: &LinkView) -> Html {
                     a.b href=(m.href) data-role=(role::MODULE_OPEN) { (icon(m.icon, Size::Row)) span { (words::module_open(m.title)) } }
                 }
             }
-            p.rule id=(rule_id) { (m.rule) }
+            // 규칙 풀이는 「연결」 화면(스위치 옆)에서 펼쳐 두고, 모듈 화면 머리에서는 접는다(목록이 먼저 보이게)
+            details.vfold.rulef open[!m.head] {
+                summary { (icon(Icon::Chev, Size::Small)) span { (words::LINK_RULE) } }
+                p.rule id=(rule_id) { (m.rule) }
+            }
         }
     }
 }
@@ -1172,6 +1213,11 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Later(l) => later(l),
         Block::Meals(v) => meals(v, you),
         Block::Ms(v) => ms::view(v, you),
+        Block::Types(v) => note_types::view(v, you),
+        Block::Routines(v) => routines::view(v, you),
+        Block::Review(h) => review::view(h),
+        Block::Links(l) => link_rows(l),
+        Block::NoteImport(v) => note_import::view(v, you),
     }
 }
 
@@ -1588,7 +1634,9 @@ pub fn say(line: &Line) -> Html {
                         // 식단은 날짜가 없으면 오늘이다
                         (chip(Some(Icon::Event), if p.kind == capture::Kind::Meal && p.day.is_none() { words::TODAY } else { day }.to_owned()))
                     }
-                    @if let (capture::Kind::Event, Some((h, m))) = (p.kind, p.at) { (chip(None, format!("{h:02}:{m:02}"))) }
+                    @if let (capture::Kind::Event, Some((h, m))) = (p.kind, p.at) {
+                        (chip(None, match p.end { Some((eh, em)) => format!("{h:02}:{m:02}~{eh:02}:{em:02}"), None => format!("{h:02}:{m:02}") }))
+                    }
                     @for t in &p.tags { (chip(None, format!("#{t}"))) }
                     @match p.problem() {
                         None => {},
@@ -1661,12 +1709,15 @@ const TOP_MODS: usize = 3;
 
 /// 탭. 폰은 아래 막대, 768 부터는 위 막대 안. 아직 없는 화면은 누르지 못하게 「준비 중」으로 둔다.
 /// 켜진 바깥 모듈은 기본 탭 뒤에 그 이름으로 칸이 생긴다(끄면 사라진다). 연결 전이면 그림이 경고로 바뀐다.
-pub fn tabs(current: Option<Tab>, mods: &[ModTab]) -> Html {
+/// `wide` 는 1200 위 세 칸에서 켜 보이는 탭이다(`Doc::tab_wide`). `current` 와 다르면 그 칸에 `.wh`, 지금 칸에 `.nwh` 를 단다.
+pub fn tabs(current: Option<Tab>, wide: Option<Tab>, mods: &[ModTab]) -> Html {
+    let split = wide.is_some() && wide != current;
     let item = |tab: Tab, href: Option<&str>, ic: Icon, label: &str| {
         let here = current == Some(tab);
+        let wh = split && wide == Some(tab);
         html! {
             @if let Some(h) = href {
-                a.tab href=(h) data-role=(role::TAB) aria-current=[here.then_some("page")] { (icon(ic, Size::Menu)) span { (label) } }
+                a.tab.wh[wh].nwh[split && here] href=(h) data-role=(role::TAB) aria-current=[here.then_some("page")] { (icon(ic, Size::Menu)) span { (label) } }
             } @else {
                 span.tab.soon data-role=(role::TAB) aria-disabled="true" { (icon(ic, Size::Menu)) span { (label) small { (words::SOON) } } }
             }
@@ -1709,6 +1760,7 @@ fn body_class(d: &Doc) -> Option<String> {
     let on: Vec<&str> = [
         (d.wide, "wide"),
         (d.tri.is_some(), "tri"),
+        (d.tri.as_ref().is_some_and(|t| t.wide_edit), "triedit"),
         (d.cards, "cards"),
         (d.stars.is_some(), "stars"),
         (d.blocks.iter().any(|b| matches!(b, Block::Cal(_))), "calp"),
@@ -1825,7 +1877,7 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 header.top {
                     a.mark href="/now" { (words::APP) }
                     // 회계 칸(안쪽 모듈)은 주인 쪽에만, 바깥 모듈 칸 앞에 둔다
-                    (tabs(d.tab, &crate::views::ledger::menu(web, &d.you, d.mods.as_deref().unwrap_or_default())))
+                    (tabs(d.tab, d.tab_wide, &crate::views::ledger::menu(web, &d.you, d.mods.as_deref().unwrap_or_default())))
                     a.lk.cn href=(crate::outer::PATH) data-role=(role::LINKS) aria-current=[(d.tab == Some(Tab::Links)).then_some("page")] {
                         (icon(Icon::Link, Size::Row)) span { (words::LINKS_TITLE) }
                     }
@@ -2004,6 +2056,19 @@ pub fn facts(rows: &[(&str, String, Option<String>)]) -> Html {
 /// 누르면 다른 화면으로 가는 줄(공용 부품). 줄 전체가 링크이고 오른쪽 끝에 화살표만 있다. 마우스를 올리면 줄 전체가 밝아진다.
 pub fn link_row(href: &str, body: Html) -> Html {
     html! { a.lrow href=(href) { span.lt { (body) } (icon(Icon::Chev, Size::Small)) } }
+}
+
+/// 누르는 줄 묶음(공용 부품, 화면 아래 「회고 쓰기」, 「인박스」 같은 다른 화면으로 가는 줄).
+pub fn link_rows(l: &crate::doc::LinkRows) -> Html {
+    html! {
+        section.sec data-role=(l.role) aria-label=(l.label) {
+            div.plines {
+                @for (t, u) in &l.rows {
+                    div.pline.run { (link_row(u, html! { span { (t) } })) }
+                }
+            }
+        }
+    }
 }
 
 // --- 공용 부품: 앞뒤로 넘기는 줄, 돈이 오간 줄, 두 값 막대 그림, 비중 막대, 표 (회계 셋째 묶음이 처음 씀, 2026-12-28) ---
@@ -2905,6 +2970,7 @@ pub fn ledger(v: &crate::ledger::LedgerView, you: &You) -> Html {
                 crate::ledger::Page::Month(m) => (month_page(m, you)),
                 crate::ledger::Page::Report(r) => (report_page(r)),
                 crate::ledger::Page::Find(f) => (find_page(f)),
+                crate::ledger::Page::Accounts(a) => (ledger_accounts::page(a, you)),
             }
             // 새 화면에 아직 없는 회계 화면은 맨 아래(마감을 막는 것의 푸는 곳은 그 줄에 따로 있다)
             @if !v.old.is_empty() { footer.lhd { (old_links(words::LG_OLD, &v.old)) } }

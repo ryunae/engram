@@ -15,18 +15,15 @@ pub const PATH: &str = "/old";
 /// 자주 여는 차례다. 기본 주소를 새 화면으로 돌린 뒤에는 이 목록이 옛 화면으로 가는 문이라, 새 화면에 없는 옛 화면은 모두 둔다
 /// (캔버스는 옮기지 않기로 해 뺀다). 모듈 화면은 그 모듈이 켜졌을 때만 보인다.
 pub const SCREENS: &[(&str, &str, &str)] = &[
-    ("/notes", "노트", "틀 관리, 파일 가져오기, 웹에서 담기, 태그 한꺼번에 붙이기와 비슷한 이름"),
-    ("/ledger/accounts", "회계", "계정, 개인/사업, 시작 세트"),
-    ("/write", "원고", "자료집, 이어 보기, 스냅샷, 휴지통, 찾아 바꾸기, 진행표, 봇 제안"),
+    ("/notes", "노트", "웹에서 담기, 태그 한꺼번에 붙이기와 비슷한 이름"),
+    ("/write", "원고", "휴지통 비우기, 찾아 바꾸기, 진행표, 봇 제안, 새 자료집 만들기, 스냅샷 지우기와 스냅샷끼리 비교"),
     ("/status", "시스템", "백업, 복원 점검, 예약 작업"),
     ("/", "옛 화면 처음", "대시보드"),
-    ("/inbox", "인박스", "프로젝트 없는 할 일"),
     ("/tabs", "탭 순서", "메뉴와 대시보드 칸 순서"),
     ("/projects", "분류", "프로젝트, 거래처, 저장소, 영역"),
     ("/people", "사람과 장소", ""),
-    ("/routines", "루틴", ""),
-    ("/review", "주간 리뷰", ""),
-    ("/retro", "회고", ""),
+    ("/routines", "루틴", "지우기"),
+    ("/review", "주간 리뷰", "검토할 프로젝트, 레벨, 요일별 막대"),
     ("/dev", "작업판", ""),
     ("/ai", "AI 담당", "할 일 맡기기"),
 ];
@@ -76,9 +73,7 @@ mod tests {
     fn links_follow_the_configured_address() {
         assert_eq!(href("https://mac.example/", "/ledger"), "https://mac.example/ledger");
         assert_eq!(href("https://mac.example:8774", "/"), "https://mac.example:8774/");
-        assert!(
-            SCREENS.iter().any(|s| s.0 == "/ledger/accounts") && SCREENS.iter().any(|s| s.0 == "/write"),
-            "회계 계정과 원고는 아직 옛 화면"
-        );
+        assert!(SCREENS.iter().any(|s| s.0 == "/write"), "원고 찾아 바꾸기 등은 아직 옛 화면");
+        assert!(!SCREENS.iter().any(|s| s.0.starts_with("/ledger")), "회계는 모두 새 화면으로 옮겼다");
     }
 }

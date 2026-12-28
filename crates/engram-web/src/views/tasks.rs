@@ -13,7 +13,7 @@ use jiff::civil::Date;
 use crate::Web;
 use crate::actions::find;
 use crate::api::bearer;
-use crate::doc::{Act, Block, Doc, Group, Kind, Row, Section, Style, Tab, You};
+use crate::doc::{Act, Block, Doc, Group, Kind, LinkRows, Row, Section, Style, Tab, You};
 use crate::guard::Caller;
 use crate::role;
 use crate::views::now::{self, Ctx, Flash};
@@ -109,6 +109,12 @@ pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>, fresh: bool) -> Do
         Block::Section(undated),
         Block::Section(section(role::SEC_TASKS_DONE, words::SEC_TASKS_DONE, None, one(done), words::EMPTY_TASKS_DONE)),
     ];
+    // 프로젝트 없는 할 일만 모아 보는 인박스(옛 화면 /inbox)
+    d.blocks.push(Block::Links(Box::new(LinkRows {
+        role: role::TASKS_LINKS,
+        label: words::INBOX_TITLE,
+        rows: vec![(words::INBOX_TITLE, crate::views::inbox::PATH.to_owned())],
+    })));
     // 론도가 끝낸 일(연결을 켠 뒤, 주인 화면에서만). 줄이 없으면 구역도 없다
     d.blocks.extend(rondo);
     d.toast = now::toast_at(&d, flash, Some(PATH));

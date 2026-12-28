@@ -226,6 +226,16 @@ pub enum Style {
     Ask,
 }
 
+/// 다른 화면으로 가는 누르는 줄 묶음(공용 부품 `link_row` 를 줄마다 쓴다). 줄 전체가 링크이고 오른쪽에 화살표가 있다.
+#[derive(Clone, Debug)]
+pub struct LinkRows {
+    pub role: &'static str,
+    /// 묶음의 이름(읽어 주기, `aria-label`).
+    pub label: &'static str,
+    /// (글자, 주소).
+    pub rows: Vec<(&'static str, String)>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Section {
     pub role: &'static str,
@@ -344,6 +354,15 @@ pub enum Block {
     Cal(Box<crate::events::CalView>),
     /// 원고 화면(`/write`, 원고 목록, 차례, 글 하나). 내용과 .md·.json 은 `ms`, HTML 은 `parts::ms`.
     Ms(Box<crate::ms::MsView>),
+    Types(Box<crate::note_types::TypesView>),
+    /// 루틴(`/about/_routines`, 오늘 했음 표시와 루틴 고치기). 내용과 .md·.json 은 `routines`, HTML 은 `parts::routines`.
+    Routines(Box<crate::routines::RoutinesView>),
+    /// 주간 리뷰의 머리(앞뒤 주, 요약). 구역은 공용 구역(`Section`)이다.
+    Review(Box<crate::views::review::ReviewHead>),
+    /// 다른 화면으로 가는 누르는 줄 몇 개(공용).
+    Links(Box<LinkRows>),
+    /// 노트 파일 가져오기(`/notes/import`): 양식과 가져온 결과.
+    NoteImport(Box<crate::note_import::ImportView>),
     /// 찾기 칸과 그 아래 거르기 칩(공용 부품). 찾기 화면과 식단 표가 쓴다.
     FindBar(FindBar),
     /// 쪽이 뜬 뒤에 읽는 칸(HTML 에만). 느린 읽기를 쪽 아래에 나중에 붙인다. .md·.json 은 그 자리에 다 읽은 것을 싣는다.
@@ -744,6 +763,45 @@ pub struct FailView {
     pub go: Vec<(Go, String)>,
     /// 몇 초 뒤 다시 열어 보는가(API 에 닿지 않은 화면 읽기만).
     pub retry: Option<u32>,
+    /// 받지 못한 쓰기의 친 글. 그 화면을 다시 그리지 못했을 때(API 가 꺼짐 등) 친 글을 잃지 않게 같은 곳으로 다시 보내는 양식을 둔다.
+    pub kept: Option<Kept>,
+}
+
+/// 받지 못한 쓰기의 친 글(거절 페이지의 다시 보내기 양식, 공용 부품). 칸은 보낸 차례대로이고, 보이는 이름이 없는 칸은 숨은 칸이다.
+#[derive(Clone, Debug)]
+pub struct Kept {
+    /// 다시 보낼 곳(POST).
+    pub action: String,
+    pub fields: Vec<KeptField>,
+}
+
+#[derive(Clone, Debug)]
+pub struct KeptField {
+    pub name: String,
+    pub value: String,
+    /// 보이는 이름. 없으면 숨은 칸.
+    pub label: Option<&'static str>,
+    /// 여러 줄 칸(본문).
+    pub long: bool,
+}
+
+impl Kept {
+    /// 받은 칸 그대로. `shown` 에 든 칸(이름, 보이는 이름, 여러 줄)만 보이고 나머지는 숨은 칸이다. 빈 보이는 칸도 남긴다.
+    pub fn of(action: String, form: &[(String, String)], shown: &[(&str, &'static str, bool)]) -> Kept {
+        let fields = form
+            .iter()
+            .map(|(name, value)| {
+                let look = shown.iter().find(|(n, _, _)| n == name);
+                KeptField {
+                    name: name.clone(),
+                    value: if look.is_some_and(|l| l.2) { value.replace("\r\n", "\n") } else { value.clone() },
+                    label: look.map(|l| l.1),
+                    long: look.is_some_and(|l| l.2),
+                }
+            })
+            .collect();
+        Kept { action, fields }
+    }
 }
 
 impl FailView {
@@ -1208,6 +1266,8 @@ pub struct Tri {
     pub label: &'static str,
     /// 가운데 칸에 지금 화면으로 돌아가는 닫기를 둘까.
     pub close: bool,
+    /// 노트 본문을 고치는 중이면 가운데 칸이 오른쪽 칸(기다림과 봇)까지 쓴다. 읽을 때는 세 칸 그대로다.
+    pub wide_edit: bool,
 }
 
 impl Tri {
@@ -1239,6 +1299,9 @@ pub struct Doc {
     pub path: Option<String>,
     pub title: String,
     pub tab: Option<Tab>,
+    /// 1200 위 세 칸(왼쪽 지금 선)에서 켜 보이는 탭. 항목 화면은 「지금」이고 1200 아래는 `tab`(노트, 일정)이다.
+    /// 세 칸을 붙일 때만 단다. `aria-current` 는 언제나 `tab` 에 있다.
+    pub tab_wide: Option<Tab>,
     pub blocks: Vec<Block>,
     /// 거절·실패 페이지의 까닭 코드.
     pub error: Option<&'static str>,
@@ -1269,6 +1332,7 @@ impl Doc {
             path: Some(path.into()),
             title: title.into(),
             tab: Some(tab),
+            tab_wide: None,
             blocks: Vec::new(),
             error: None,
             status: 200,
@@ -1288,7 +1352,7 @@ impl Doc {
     /// 거절 페이지(화면 31). `old` 는 옛 화면 주소(그곳에서 하라고 할 때). 갈래마다 기본으로 갈 곳을 둔다.
     pub fn fail(status: u16, code: &'static str, old: Option<(String, String)>) -> Doc {
         let kind = FailKind::of(code);
-        let mut f = FailView { kind, code, text: words::reason(code).to_owned(), go: Vec::new(), retry: None };
+        let mut f = FailView { kind, code, text: words::reason(code).to_owned(), go: Vec::new(), retry: None, kept: None };
         if let Some((_, href)) = old {
             f.add(Go::Old, href, false);
         }
@@ -1303,6 +1367,7 @@ impl Doc {
             path: None,
             title: kind.title().to_owned(),
             tab: None,
+            tab_wide: None,
             blocks: vec![Block::Fail(f)],
             error: Some(code),
             status,
@@ -1320,6 +1385,25 @@ impl Doc {
     }
 
     /// 거절 페이지의 칸(화면 31). 거절 페이지가 아니면 없다.
+    /// 쓰기가 API 에 닿지 못했을 때(꺼짐, 늦음, 깨진 답)의 거절 페이지. 친 칸을 「다시 저장」 양식(`to` 로 POST)으로 남긴다.
+    /// `shown` 은 보이는 칸(이름, 보이는 이름, 여러 줄)이고 나머지는 숨은 칸이다. API 가 받고 거절한 것이면 없다(화면으로 돌아간다).
+    pub fn kept(
+        status: u16,
+        code: &'static str,
+        to: String,
+        form: &[(String, String)],
+        shown: &[(&str, &'static str, bool)],
+    ) -> Option<Doc> {
+        if !matches!(code, "api_down" | "api_timeout" | "api_broken") {
+            return None;
+        }
+        let mut d = Doc::fail(status, code, None);
+        if let Some(f) = d.fail_mut() {
+            f.kept = Some(Kept::of(to, form, shown));
+        }
+        Some(d)
+    }
+
     pub fn fail_mut(&mut self) -> Option<&mut FailView> {
         self.blocks.iter_mut().find_map(|b| if let Block::Fail(f) = b { Some(f) } else { None })
     }
@@ -1384,6 +1468,9 @@ impl Doc {
                 Block::Cal(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::Meals(v) => v.add.iter().for_each(|a| add(a.action)),
                 Block::Ms(v) => v.acts().into_iter().for_each(|a| add(a.action)),
+                Block::Types(v) => v.acts().into_iter().for_each(|a| add(a.action)),
+                Block::Routines(v) => v.acts().into_iter().for_each(|a| add(a.action)),
+                Block::NoteImport(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 _ => {}
             }
         }
@@ -2280,6 +2367,11 @@ fn block_json(b: &Block) -> Value {
             if let Some(s) = f.retry {
                 m.push(("retry_after", Value::int(i128::from(s))));
             }
+            if let Some(k) = &f.kept {
+                let fields =
+                    k.fields.iter().map(|x| Value::dict([("name", Value::str(&x.name)), ("value", Value::str(&x.value))])).collect();
+                m.push(("kept", Value::dict([("action", Value::str(&k.action)), ("fields", Value::List(fields))])));
+            }
             Value::Dict(m.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
         }
         Block::Notice(n) => notice_json(n),
@@ -2349,6 +2441,14 @@ fn block_json(b: &Block) -> Value {
         Block::Later(l) => Value::dict([("role", Value::str(l.role)), ("href", Value::str(&l.href))]),
         Block::Meals(v) => crate::meals::to_json(v),
         Block::Ms(v) => crate::ms::to_json(v),
+        Block::Types(v) => crate::note_types::to_json(v),
+        Block::Routines(v) => crate::routines::to_json(v),
+        Block::Review(p) => crate::views::review::to_json(p),
+        Block::Links(l) => Value::dict([
+            ("role", Value::str(l.role)),
+            ("links", Value::List(l.rows.iter().map(|(t, u)| Value::dict([("text", Value::str(*t)), ("href", Value::str(u))])).collect())),
+        ]),
+        Block::NoteImport(v) => crate::note_import::to_json(v),
     }
 }
 
@@ -2951,6 +3051,14 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Later(_) => {}
             Block::Meals(v) => out.push_str(&crate::meals::to_md(v)),
             Block::Ms(v) => out.push_str(&crate::ms::to_md(v)),
+            Block::Types(v) => out.push_str(&crate::note_types::to_md(v)),
+            Block::Routines(v) => out.push_str(&crate::routines::to_md(v)),
+            Block::Review(p) => out.push_str(&crate::views::review::to_md(p)),
+            Block::Links(l) => {
+                l.rows.iter().for_each(|(t, u)| out.push_str(&format!("- [{t}]({u})\n")));
+                out.push('\n');
+            }
+            Block::NoteImport(v) => out.push_str(&crate::note_import::to_md(v)),
         }
     }
     if d.path.is_some() {

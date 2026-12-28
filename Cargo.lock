@@ -976,6 +976,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "encoding_rs",
  "engram-band",
  "engram-base",
  "engram-cli",

@@ -196,8 +196,6 @@ pub struct NoteList {
     pub broken: Vec<Broken>,
     /// 새 노트 주소(쓸 수 있는 사람에게만). 태그 하나로 거른 목록이면 그 태그를 달고 연다.
     pub new_href: Option<String>,
-    /// 옛 화면에만 있는 것(틀 관리, 파일 가져오기).
-    pub old: Vec<(&'static str, String)>,
 }
 
 /// 날짜 칸(`2026-12-29`). 못 읽으면 None.
@@ -279,6 +277,7 @@ pub fn html(v: &NoteList, you: &You) -> Html {
                 h2 id="h-notes" { (words::NOTES_TITLE) small { (v.total) } }
                 div.acts {
                     a.b href=(crate::notes::TAGS_PATH) { (icon(Icon::Edit, Size::Row)) span { (words::TAGS) } }
+                    a.b href=(crate::note_types::PATH) data-role=(role::TYPES) { (icon(Icon::Edit, Size::Row)) span { (words::TY_TITLE) } }
                     @if let Some(h) = &v.new_href {
                         a.b.p href=(h) data-role=(role::NOTE_NEW) { (icon(Icon::Add, Size::Row)) span { (words::NOTE_NEW) } }
                     }
@@ -288,10 +287,13 @@ pub fn html(v: &NoteList, you: &You) -> Html {
                 @for (k, val) in a.keep_for_find() { input type="hidden" name=(k) value=(val); }
                 (parts::search_field(find_id, words::NOTES_FIND, false, &a.q, Some(words::NOTES_FIND), QUERY_MAX, words::FIND_BUTTON))
             }
-            @if !v.who.is_empty() {
-                nav aria-label=(words::NOTES_WHO) { (parts::chip_links(&v.who, role::NOTE_WHO)) }
+            // 쓴 사람 칩과 정렬 칩은 한 줄(공용 .rail): 폰은 옆으로 밀어 보고 목록이 첫 화면 위쪽에 오게 한다
+            div.rail {
+                @if !v.who.is_empty() {
+                    nav aria-label=(words::NOTES_WHO) { (parts::chip_links(&v.who, role::NOTE_WHO)) }
+                }
+                nav aria-label=(words::NOTES_SORT) { (parts::chip_links(&v.sort, role::NOTE_SORT)) }
             }
-            nav aria-label=(words::NOTES_SORT) { (parts::chip_links(&v.sort, role::NOTE_SORT)) }
             div data-role=(role::NOTE_FILTER) {
                 (parts::bunch("filter", words::NOTES_FILTER, &if on > 0 { on.to_string() } else { String::new() }, None, on > 0 || a.bad_day, filter_html(v)))
             }
@@ -326,7 +328,6 @@ pub fn html(v: &NoteList, you: &You) -> Html {
                     }))
                 }
             }
-            @if !v.old.is_empty() { (parts::old_links(words::LG_OLD, &v.old)) }
         }
     }
 }
@@ -468,7 +469,6 @@ pub fn to_json(v: &NoteList) -> Value {
             ),
         ),
         ("new_href", v.new_href.as_deref().map_or(Value::Null, Value::str)),
-        ("old", Value::List(v.old.iter().map(|(t, h)| Value::dict([("title", Value::str(*t)), ("href", Value::str(h))])).collect())),
     ])
 }
 
@@ -538,11 +538,6 @@ pub fn to_md(v: &NoteList) -> String {
             let callers: Vec<String> = b.callers.iter().map(|(t, h)| format!("[{t}]({h})")).collect();
             out.push_str(&format!("- {name} {} | {}\n", b.n, callers.join(" | ")));
         }
-    }
-    if !v.old.is_empty() {
-        out.push_str(&format!("\n{}: ", words::LG_OLD));
-        out.push_str(&v.old.iter().map(|(t, h)| format!("[{t}]({h})")).collect::<Vec<_>>().join(" | "));
-        out.push('\n');
     }
     out
 }

@@ -12,6 +12,8 @@
 //!   `PUT /item` 으로 보낸다. 틀 칸(props)은 읽은 props 에 바뀐 칸만 얹어 통째로 보낸다(옛 화면 `for_ms` 와 같다). 본문은 4만 자까지,
 //!   다섯 쪽까지 이어 읽은 본문과 견준다(`whole_body`). 화면 양식이 거절되면 친 글을 그대로 둔 양식을 다시 그린다.
 //!
+//! - 스냅샷 저장, 이름 바꾸기, 되돌리기: `ms_snap` 이 맡는다(경로의 셋째 값이 스냅샷).
+//!
 //! 답: 화면 양식(HTML)은 303 으로 그 화면에 돌아가 알림을 띄운다. `.json`·`.md`(Accept)는 결과를 바로 준다.
 
 use axum::body::Body;
@@ -31,29 +33,30 @@ use crate::views::ms::{Ask, Draft, PIECE_TYPE, digits};
 use crate::words;
 
 /// 거절: (상태 코드, 알림 코드).
-type Fail = (u16, &'static str);
+pub(crate) type Fail = (u16, &'static str);
 
-struct Did {
-    code: &'static str,
+#[derive(Clone)]
+pub(crate) struct Did {
+    pub code: &'static str,
     /// 돌아갈 화면.
-    to: String,
+    pub to: String,
     /// 만들었거나 고친 글.
-    item: String,
+    pub item: String,
 }
 
-fn field<'a>(form: &'a [(String, String)], k: &str) -> Option<&'a str> {
+pub(crate) fn field<'a>(form: &'a [(String, String)], k: &str) -> Option<&'a str> {
     form.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str())
 }
 
-fn num(v: &str) -> Value {
+pub(crate) fn num(v: &str) -> Value {
     Value::Int(v.to_owned())
 }
 
-fn dict(pairs: Vec<(&str, Value)>) -> Value {
+pub(crate) fn dict(pairs: Vec<(&str, Value)>) -> Value {
     Value::Dict(pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
 }
 
-fn fail_of(e: ApiFail) -> Fail {
+pub(crate) fn fail_of(e: ApiFail) -> Fail {
     match &e {
         ApiFail::Refused(409, w) if w == "version_conflict" => (409, "version_conflict"),
         ApiFail::Refused(400, w) if w == "not_manuscript" => (404, "not_found"),
@@ -65,13 +68,13 @@ fn fail_of(e: ApiFail) -> Fail {
     }
 }
 
-fn owner(web: &Web, body: &mut Vec<(&str, Value)>) {
+pub(crate) fn owner(web: &Web, body: &mut Vec<(&str, Value)>) {
     if let Some(o) = web.cfg.owner.as_deref() {
         body.push(("actor", Value::str(o)));
     }
 }
 
-async fn tree(web: &Web, who: &Caller, book: &str) -> Result<Value, Fail> {
+pub(crate) async fn tree(web: &Web, who: &Caller, book: &str) -> Result<Value, Fail> {
     web.api.get(bearer(who, || web.cfg.owner_token()), format!("/ms/tree?id={book}")).await.map_err(fail_of)
 }
 
@@ -80,7 +83,7 @@ fn root_title(tree: &Value) -> String {
 }
 
 /// 열쇠: 글자와 숫자, `-`, 64자까지.
-fn key_ok(k: &str) -> bool {
+pub(crate) fn key_ok(k: &str) -> bool {
     !k.is_empty() && k.len() <= 64 && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
@@ -264,6 +267,12 @@ fn see(location: String) -> Response {
     Response::builder().status(StatusCode::SEE_OTHER).header(LOCATION, location).body(Body::empty()).unwrap()
 }
 
+/// 돌아갈 주소에 알림 칸 하나를 붙인다(주소에 이미 물음이 있으면 `&`).
+fn with_code(to: &str, k: &str, code: &str) -> String {
+    let sep = if to.contains('?') { '&' } else { '?' };
+    format!("{to}{sep}{k}={code}")
+}
+
 fn json(v: &Value) -> String {
     let mut out = dumps_indent(v);
     out.push('\n');
@@ -284,6 +293,10 @@ async fn save_again(web: &Web, who: &Caller, book: &str, at: &str, form: &[(Stri
     if d.error.is_none() && d.fail_mut().is_none() {
         d.status = status;
         d.toast = Some(crate::doc::Toast { code, text: words::ms_say(code).to_owned(), warn: true, undo: None });
+    } else if let Some(f) = d.fail_mut() {
+        // 글을 다시 그리지 못했으면(API 가 꺼짐 등) 친 글을 거절 페이지에 남긴다
+        let shown = [("title", words::MS_F_TITLE, false), ("synopsis", words::MS_F_SYNOPSIS, true), ("body", words::MS_F_BODY, true)];
+        f.kept = Some(crate::doc::Kept::of(ms::piece_path(book, at), form, &shown));
     }
     crate::views::fill_menu(web, who, &mut d).await;
     crate::views::render(web, &d, Format::Html)
@@ -297,10 +310,22 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
     }
     let book = vals.first().map_or("", String::as_str);
     let at = vals.get(1).map_or("", String::as_str);
+    let snap = vals.get(2).map_or("", String::as_str);
+    let snaps = crate::ms_snap::WRITES.contains(&action.name);
     let got = match action.name {
         "ms_add" => add(web, who, book, form).await,
+        name if crate::ms_lib::WRITES.contains(&name) => crate::ms_lib::act(web, who, name, book, at, form).await,
+        // 스냅샷 저장은 API 에 열쇠가 없어 두 번 누르면 같은 스냅샷이 둘 생긴다. 양식 열쇠로 한 번만 한다
+        "ms_snap" => {
+            web.once.made(action.name, form, (409, "form_busy"), || crate::ms_snap::act(web, who, "ms_snap", book, at, snap, form)).await
+        }
+        name if snaps => crate::ms_snap::act(web, who, name, book, at, snap, form).await,
         "ms_move" => moving(web, who, book, at, form).await,
-        "ms_save" => match save(web, who, book, at, form).await {
+        "ms_save" => match match crate::once::same_form(who, action.name, &ms::piece_path(book, at), form) {
+            // 같은 판의 같은 양식(두 번 누름)은 첫 저장의 답을 준다
+            Some(k) => web.once.again(&k, (409, "form_busy"), || save(web, who, book, at, form)).await,
+            None => save(web, who, book, at, form).await,
+        } {
             // 화면 양식은 친 글을 잃지 않게 양식을 다시 그린다
             Err((status, code)) if fmt == Format::Html && digits(book) && digits(at) => {
                 return save_again(web, who, book, at, form, status, code).await;
@@ -309,15 +334,25 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
         },
         _ => Err((501, "not_built")),
     };
-    // 거절되면 그 화면(글이 있으면 글, 없으면 차례)으로 돌아간다. 주소에는 읽은 값만 넣는다
+    // 거절되면 그 화면(스냅샷 쓰기는 스냅샷 화면, 글이 있으면 글, 없으면 차례)으로 돌아간다. 주소에는 읽은 값만 넣는다
     let back = match (digits(book), digits(at)) {
+        (true, true) if snaps => crate::ms_snap::back(book, at, snap),
         (true, true) => ms::piece_path(book, at),
         (true, false) => ms::book_path(book),
         _ => crate::views::ms::PATH.to_owned(),
     };
+    // 새 글·시트·스냅샷 이름이 API 에 닿지 못하면 친 제목과 이름을 「다시 저장」 양식으로 남긴다
+    if let (Format::Html, Err((status, code)), "ms_add" | "ms_sheet_add" | "ms_snap" | "ms_snap_name") = (fmt, &got, action.name) {
+        let vs: Vec<&str> = vals.iter().map(String::as_str).collect();
+        let shown = [("title", words::MS_F_TITLE, false), ("label", words::MS_F_SNAP_NAME, false)];
+        if let Some(mut d) = action.path_with(&vs).and_then(|to| crate::doc::Doc::kept(*status, code, to, form, &shown)) {
+            crate::views::fill_menu(web, who, &mut d).await;
+            return crate::views::render(web, &d, Format::Html);
+        }
+    }
     match (fmt, got) {
-        (Format::Html, Ok(d)) => see(format!("{}?did={}", d.to, d.code)),
-        (Format::Html, Err((_, code))) => see(format!("{back}?say={code}")),
+        (Format::Html, Ok(d)) => see(with_code(&d.to, "did", d.code)),
+        (Format::Html, Err((_, code))) => see(with_code(&back, "say", code)),
         (Format::Json, Ok(d)) => reply(
             200,
             Format::Json,
@@ -329,7 +364,7 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
                 ("href", Value::str(&d.to)),
             ])),
         ),
-        (fmt, Ok(d)) => reply(200, fmt, format!("# {}\n\n[{}]({}.md)\n", words::ms_did(d.code, ""), d.to, d.to)),
+        (fmt, Ok(d)) => reply(200, fmt, format!("# {}\n\n[{}]({})\n", words::ms_did(d.code, ""), d.to, crate::ledger::md_href(&d.to))),
         (Format::Json, Err((status, code))) => {
             reply(status, Format::Json, json(&Value::dict([("error", Value::str(code)), ("text", Value::str(words::ms_say(code)))])))
         }

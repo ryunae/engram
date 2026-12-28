@@ -103,6 +103,9 @@ fn the_add_line_writes_a_meal_and_comes_back() {
     let s = site(&api.url(), "");
     let r = post(s.served, &format!("text={}&kind=meal&key=meal0001", enc("점심 비빔밥")));
     assert_eq!(location(&r), "/about/_meals?did=ate&item=900");
+    // 두 번 누름: 둘째는 첫째가 적은 것을 다시 읽어 「그 끼니에 이미 같은 것」으로 거절했다. 같은 양식이면 첫째의 답
+    let r = post(s.served, &format!("text={}&kind=meal&key=meal0001", enc("점심 비빔밥")));
+    assert_eq!(location(&r), "/about/_meals?did=ate&item=900");
     let daily: Vec<Value> =
         calls.lock().unwrap().iter().filter(|(m, p, _, _)| m == "POST" && p == "/daily").map(|(_, _, _, b)| b.clone()).collect();
     assert_eq!(daily.len(), 1);

@@ -85,6 +85,10 @@ pub enum Target {
     Floating,
     Memory,
     Meals,
+    /// 루틴(`/about/_routines`, 옛 화면 /routines 에서 옮김).
+    Routines,
+    /// 주간 리뷰(`/about/_review`, 옛 화면 /review 에서 옮김).
+    Review,
     /// (맨 앞 이름, 그 아래 이름).
     Star(String, Option<String>),
 }
@@ -140,6 +144,8 @@ pub fn target(path: &str) -> Option<Target> {
         ["_floating"] => Some(Target::Floating),
         ["_memory"] => Some(Target::Memory),
         ["_meals"] => Some(Target::Meals),
+        ["_routines"] => Some(Target::Routines),
+        ["_review"] => Some(Target::Review),
         [a] => Some(Target::Star(name_of(a)?, None)),
         [a, b] => Some(Target::Star(name_of(a)?, Some(name_of(b)?))),
         _ => None,
@@ -289,6 +295,20 @@ fn map_chips(map: &Value, small: usize, here: Option<&Target>) -> Vec<Chip> {
             count: None,
             href: format!("{PREFIX}_meals"),
             here: here == Some(&Target::Meals),
+        },
+        Chip {
+            code: "routines",
+            label: words::RT_TITLE.to_owned(),
+            count: None,
+            href: format!("{PREFIX}_routines"),
+            here: here == Some(&Target::Routines),
+        },
+        Chip {
+            code: "review",
+            label: words::RV_TITLE.to_owned(),
+            count: None,
+            href: format!("{PREFIX}_review"),
+            here: here == Some(&Target::Review),
         },
     ]
 }
@@ -448,7 +468,7 @@ pub async fn load(web: &Web, who: &Caller, t: &Target, ask: &Ask<'_>) -> Doc {
             Err(e) => return fail(&e),
         },
         // 기억은 거르기와 받아들이기가 있는 따로 된 화면이다(`views::memory`, 길에서 먼저 가른다)
-        Target::Memory | Target::Meals => return Doc::fail(404, "not_found", None),
+        Target::Memory | Target::Meals | Target::Routines | Target::Review => return Doc::fail(404, "not_found", None),
         Target::Star(first, second) => {
             let name = second.as_deref().unwrap_or(first);
             let q = format!(

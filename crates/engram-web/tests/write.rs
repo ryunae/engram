@@ -116,7 +116,11 @@ fn done_drop_and_revert_a_task() {
     // 다른 할 일의 변경을 붙이면 되돌리기를 그리지 않는다
     let html = request(s.served, "GET", "/now?did=done&item=202&change=201-4", None, &served_headers()).text();
     assert!(!html.contains("/changes/201-4/revert"));
-    // 이미 끝낸 것을 다시 끝내면 거절(두 번 누름)
+    // 같은 양식을 두 번 누르면 둘째도 첫째의 답을 받는다(되돌리기 단추가 남는다). 다시 고치지 않는다
+    let n = sent(&calls, "PUT", "/item").len();
+    assert_eq!(location(&post(s.served, "/tasks/201/done", "v=3", &form)), "/now?did=done&item=201&change=201-4");
+    assert_eq!(sent(&calls, "PUT", "/item").len(), n);
+    // 판 없이 이미 끝낸 것을 다시 끝내면 거절
     assert_eq!(location(&post(s.served, "/tasks/201/done", "", &form)), "/now?say=not_open");
     // 되돌리기: 끝내기 앞의 상태(todo)로, 그 판(4)을 기대 판으로
     let r = post(s.served, "/changes/201-4/revert", "", &form);
@@ -124,8 +128,12 @@ fn done_drop_and_revert_a_task() {
     let (_, body) = sent(&calls, "PUT", "/item").pop().unwrap();
     assert_eq!(body["changes"], json!({"status": "todo"}));
     assert_eq!(body["expected_version"], 4);
-    // 그 뒤 판이 생겼으니 같은 되돌리기는 다시 안 된다
-    assert_eq!(location(&post(s.served, "/changes/201-4/revert", "", &form)), "/now?say=not_latest");
+    // 되돌리기를 두 번 누르면 둘째도 첫째의 답을 받는다(「그 뒤에 다른 변경이 있다」가 아니라). 다시 고치지 않는다
+    let n = sent(&calls, "PUT", "/item").len();
+    assert_eq!(location(&post(s.served, "/changes/201-4/revert", "", &form)), "/now?did=reverted&item=201");
+    assert_eq!(sent(&calls, "PUT", "/item").len(), n);
+    // 그 뒤 판이 생긴 변경은 되돌리지 않는다
+    assert_eq!(location(&post(s.served, "/changes/201-3/revert", "", &form)), "/now?say=not_latest");
     // 상태가 아닌 변경(제목)은 되돌리지 않는다
     assert_eq!(location(&post(s.served, "/changes/202-2/revert", "", &form)), "/now?say=cannot_revert");
 
@@ -251,6 +259,17 @@ fn event_memory_and_meal_lines() {
     let (auth, body) = sent(&calls, "POST", "/remember").pop().unwrap();
     assert_eq!(auth.as_deref(), Some(bot.as_str()));
     assert_eq!((body["kind"].as_str(), body["source"].as_str(), body.get("actor")), (Some("절차"), Some("봇이 짐작함"), None));
+    // 일정 화면의 넣기 칸처럼 `15:00~16:30` 도 시작과 끝 시각이다(전에는 종일 일정의 제목이 됐다)
+    post(s.served, "/items", &format!("text={}&key=event003", enc("일정 내일 15:00~16:30 회의")), &form);
+    assert_eq!(
+        sent(&calls, "POST", "/capture").pop().unwrap().1["items"],
+        json!([{"kind": "event", "title": "회의", "day": "2026-12-29", "starts_at": "15:00", "ends_at": "16:30"}])
+    );
+    // 못 읽는 시각은 넣지 않는다
+    let n = sent(&calls, "POST", "/capture").len();
+    let r = post(s.served, "/items", &format!("text={}&key=event004", enc("일정 23:00~01:00 야간")), &form);
+    assert_eq!(location(&r), "/now?say=bad_range");
+    assert_eq!(sent(&calls, "POST", "/capture").len(), n);
 }
 
 #[test]

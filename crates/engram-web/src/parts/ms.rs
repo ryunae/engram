@@ -12,20 +12,26 @@ pub fn view(v: &MsView, you: &You) -> Html {
         Page::Books { .. } => "books",
         Page::Toc(_) => "toc",
         Page::Piece(_) => "piece",
+        Page::Read(_) => "read",
+        Page::Shelf(_) => "shelf",
+        Page::Snaps(_) => "snapshots",
     };
     html! {
         article.ms data-role=(role::MS) data-page=(kind) data-book=[v.book.as_ref().map(|b| b.0.as_str())] {
             @match &v.page {
-                Page::Books { rows, kept } => (books(rows, kept)),
+                Page::Books { rows, kept, shelves } => (books(rows, kept, shelves)),
                 Page::Toc(t) => (toc(v, t, you)),
                 Page::Piece(p) => (piece(v, p, you)),
+                Page::Read(r) => (super::ms_more::reading(v, r)),
+                Page::Shelf(x) => (super::ms_more::shelf(v, x, you)),
+                Page::Snaps(x) => (super::ms_snap::snaps(x, you)),
             }
             @if !v.old.is_empty() { footer.lhd { (old_links(words::MS_OLD, &v.old)) } }
         }
     }
 }
 
-fn meta(items: &[String]) -> Html {
+pub(super) fn meta(items: &[String]) -> Html {
     html! {
         @if !items.is_empty() {
             span.m {
@@ -48,7 +54,7 @@ fn book_row(r: &BookRow) -> Html {
     }
 }
 
-fn books(rows: &[BookRow], kept: &[BookRow]) -> Html {
+fn books(rows: &[BookRow], kept: &[BookRow], shelves: &[BookRow]) -> Html {
     html! {
         section.sec aria-labelledby="h-ms-books" {
             h2 id="h-ms-books" { (words::MS) }
@@ -60,13 +66,25 @@ fn books(rows: &[BookRow], kept: &[BookRow]) -> Html {
                 }))
             }
         }
+        @if !shelves.is_empty() {
+            section.sec aria-labelledby="h-ms-shelves" data-role=(role::MS_SHELVES) {
+                h2 id="h-ms-shelves" { (words::MS_SHELVES) }
+                div.mlist {
+                    @for r in shelves {
+                        div data-role=(role::MS_SHELF) data-id=(r.id) {
+                            (link_row(&r.href, html! { span.mt { span.t { (r.title) } (meta(&r.meta)) } }))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 // --- 차례 ---
 
 /// 위 머리: 올라가는 길(원고 목록이나 차례)과 제목, 둘째 줄.
-fn head(up: (&str, &str), title: &str, items: &[String], out: bool) -> Html {
+pub(super) fn head(up: (&str, &str), title: &str, items: &[String], out: bool) -> Html {
     html! {
         header.mshd {
             a.lk.up href=(up.1) { (icon(Icon::Chev, Size::Small)) span { (up.0) } }
@@ -82,9 +100,14 @@ fn head(up: (&str, &str), title: &str, items: &[String], out: bool) -> Html {
 }
 
 fn line(l: &Line) -> Html {
+    line_as(l, role::MS_LINE)
+}
+
+/// 차례 줄 모양(휴지통 줄은 다른 이름표로, 차례 줄과 섞이지 않게).
+fn line_as(l: &Line, role_name: &str) -> Html {
     let depth = l.depth.min(4);
     html! {
-        li class={ "d" (depth) } data-role=(role::MS_LINE) data-id=(l.id) data-depth=(l.depth) data-kind=(l.role) {
+        li class={ "d" (depth) } data-role=(role_name) data-id=(l.id) data-depth=(l.depth) data-kind=(l.role) {
             (link_row(&l.href, html! {
                 span.mt.head[l.head] { span.t { (l.title) } (meta(&l.meta)) }
                 @if l.out { (warn_badge(words::MS_OUT)) }
@@ -133,14 +156,21 @@ fn toc(v: &MsView, t: &Toc, you: &You) -> Html {
             h2 id="h-ms-toc" { (words::MS_TOC) small { (words::ms_count(t.pieces, &crate::ledger::won(t.chars))) } }
             @if t.lines.is_empty() { p.empty { (words::MS_TOC_EMPTY) } }
             ol.mtoc { @for l in &t.lines { (line(l)) } }
+            @if t.pieces > 0 { (super::ms_more::read_link(&t.read, words::MS_READ)) }
         }
+        // 새 글 양식은 접어 둔다(차례가 먼저 보이게). 고쳐 보낼 제목이 남아 돌아오면 펼친다
         @if let Some(a) = t.add.as_ref().filter(|a| usable(Some(&a.act), you).is_some()) {
-            section.sec aria-labelledby="h-ms-add" {
-                h2 id="h-ms-add" { (words::MS_ADD) }
-                (add_form(a))
+            section.sec aria-label=(words::MS_ADD) { (bunch("ms-add", words::MS_ADD, "", None, !a.title.is_empty(), add_form(a))) }
+        }
+        @if let Some(l) = &t.lib { (super::ms_more::book_lib(l, you)) }
+        (files(words::MS_FILES, &t.files))
+        @if !t.trash.is_empty() {
+            section.sec aria-label=(words::MS_TRASH) data-role=(role::MS_TRASH) {
+                (bunch("trash", words::MS_TRASH, &t.trash.len().to_string(), None, false, html! {
+                    ol.mtoc { @for l in &t.trash { (line_as(l, role::MS_TRASH_LINE)) } }
+                }))
             }
         }
-        (files(words::MS_FILES, &t.files))
     }
 }
 
@@ -160,7 +190,8 @@ fn area(name: &str, label: &str, value: &str, max: usize, rows: u8, class: &str)
 }
 
 /// 본문을 고치지 못하면(길거나 다 읽지 못함) 본문 칸 자리에 까닭과 읽기 본문을 둔다.
-fn edit_form(e: &Edit, locked: Option<&'static str>, read: &str) -> Html {
+/// 시트(`sheet`)는 제목과 본문만 고친다(줄거리, 진행, 원고에 넣기는 원고 글의 칸이다).
+fn edit_form(e: &Edit, locked: Option<&'static str>, read: &str, sheet: bool) -> Html {
     let mut st: Vec<(String, String)> = m::STATUSES.iter().map(|x| ((*x).to_owned(), (*x).to_owned())).collect();
     // 옛 글의 다른 진행 값은 그대로 고를 수 있게 둔다(저장해도 지우지 않게)
     if !e.status.is_empty() && !m::STATUSES.contains(&e.status.as_str()) {
@@ -173,10 +204,12 @@ fn edit_form(e: &Edit, locked: Option<&'static str>, read: &str) -> Html {
         form.edit method="post" action=(e.act.path) data-role=(role::MS_EDIT) {
             (hidden(&e.act))
             (field(words::MS_F_TITLE, "title", &e.title, m::TITLE_MAX, None, true))
-            (area("synopsis", words::MS_F_SYNOPSIS, &e.synopsis, m::SYNOPSIS_MAX, 3, "syn"))
-            div.two {
-                (choice(words::MS_F_STATUS, "scene_status", words::MS_NO_STATUS, &status, &e.status, false))
-                (choice(words::MS_F_INCLUDE, "include", "", &include, &e.include, true))
+            @if !sheet {
+                (area("synopsis", words::MS_F_SYNOPSIS, &e.synopsis, m::SYNOPSIS_MAX, 3, "syn"))
+                div.two {
+                    (choice(words::MS_F_STATUS, "scene_status", words::MS_NO_STATUS, &status, &e.status, false))
+                    (choice(words::MS_F_INCLUDE, "include", "", &include, &e.include, true))
+                }
             }
             @if let Some(b) = &e.body {
                 (area("body", words::MS_F_BODY, b, m::BODY_MAX, 18, "mstext"))
@@ -222,11 +255,19 @@ fn piece(v: &MsView, p: &Piece, you: &You) -> Html {
     } else {
         std::iter::once(p.status.clone()).chain(p.meta.iter().cloned()).collect()
     };
+    let trash = p.trash.as_ref().filter(|a| usable(Some(a), you).is_some());
     html! {
         (head((book_title, book_href), &p.title, &meta, p.out))
+        // 휴지통의 글: 되살리기를 맨 위에(차례와 앞뒤 넘기기에서 빠져 있다)
+        @if p.gone {
+            div.mpc data-role=(role::MS_GONE) {
+                p.hint.warn { (icon(Icon::Warn, Size::Small)) span { (words::MS_IN_TRASH) } }
+                @if let Some(a) = trash { div.acts { (act_button(a)) } }
+            }
+        }
         div.mpc data-id=(p.id) data-version=(p.version) {
             @if let Some(e) = edit {
-                (edit_form(e, p.locked, &p.body))
+                (edit_form(e, p.locked, &p.body, p.sheet))
             } @else {
                 @if !p.synopsis.is_empty() { p.msyn { (p.synopsis) } }
                 @if let Some(why) = p.locked { p.hint.warn { (icon(Icon::Warn, Size::Small)) span { (words::ms_say(why)) } } }
@@ -243,11 +284,16 @@ fn piece(v: &MsView, p: &Piece, you: &You) -> Html {
                 }
             }
         }
+        @if p.read.is_some() || p.snaps.is_some() { div.mpc { (super::ms_snap::piece_links(p.read.as_deref(), p.snaps.as_deref())) } }
+        @if let Some(l) = &p.lib { (super::ms_more::piece_lib(l, you)) }
         @if let Some(mv) = moving {
             section.sec aria-label=(words::MS_MOVE) {
                 (bunch("move", words::MS_MOVE, "", None, false, move_form(mv, you)))
             }
         }
-        (files(words::MS_FILES_ONE, &p.files))
+        @if !p.files.is_empty() { (files(words::MS_FILES_ONE, &p.files)) }
+        @if let Some(a) = trash.filter(|_| !p.gone) {
+            section.sec aria-label=(a.label()) data-role=(role::MS_TRASH) { div.acts { (act_button(a)) } }
+        }
     }
 }

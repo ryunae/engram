@@ -8,6 +8,10 @@ use engram_testkit::http::{Resp, request};
 use engram_testkit::proc::free_port;
 use serde_json::{Value, json};
 
+fn enc(s: &str) -> String {
+    engram_core::py::quote_plus(s)
+}
+
 fn get(port: u16, path: &str, headers: &[(&str, &str)]) -> Resp {
     request(port, "GET", path, None, headers)
 }
@@ -33,21 +37,21 @@ fn missing_pages_point_to_now_find_and_the_old_screen() {
     let (api, _) = fake_api(200);
     let s = site(&api.url(), "");
     // 새 화면에 없는 주소는 옛 화면에 있을 수 있다(물음 칸까지 넘긴다)
-    let r = get(s.local, "/review?view=week", &[]);
+    let r = get(s.local, "/people?view=week", &[]);
     assert_eq!(r.status, 404);
     let html = r.text();
     assert!(html.contains("data-role=\"fail\" data-kind=\"missing\" data-code=\"not_found\" role=\"status\""), "{html}");
     assert!(html.contains("<h1>찾는 것이 없습니다</h1>"), "{html}");
     assert!(html.contains("class=\"b p\" href=\"/now\" data-go=\"now\""), "첫째 갈 곳이 주 단추: {html}");
     assert!(!html.contains("http-equiv=\"refresh\""), "없는 화면은 다시 열지 않는다");
-    let v = json_of(s.local, "/review.json?view=week");
+    let v = json_of(s.local, "/people.json?view=week");
     assert_eq!(v["error"], "not_found");
     assert_eq!(
         fail_of(&v),
-        ("missing".into(), pairs(&[("now", "/now"), ("find", "/find"), ("old", "https://old.example:8769/review.json?view=week")]))
+        ("missing".into(), pairs(&[("now", "/now"), ("find", "/find"), ("old", "https://old.example:8769/people.json?view=week")]))
     );
-    let md = get(s.local, "/review.md", &[]).text();
-    assert!(md.contains("- [지금으로](/now)\n- [찾기](/find)\n- [옛 화면에서 열기](https://old.example:8769/review.md)\n"), "{md}");
+    let md = get(s.local, "/people.md", &[]).text();
+    assert!(md.contains("- [지금으로](/now)\n- [찾기](/find)\n- [옛 화면에서 열기](https://old.example:8769/people.md)\n"), "{md}");
 
     // 옛 화면 주소의 모양(기본 주소를 돌린 뒤 남은 북마크, 봇이 붙인 링크)은 같은 것을 보이는 새 화면 주소로 넘긴다
     for (old, new) in [
@@ -58,12 +62,17 @@ fn missing_pages_point_to_now_find_and_the_old_screen() {
         ("/search?q=%EC%97%AC%ED%96%89&k=note&more=1", "/find?q=%EC%97%AC%ED%96%89&k=note"),
         ("/search?k=project", "/find"),
         ("/notes?new=%EC%9E%A5%EB%B3%B4%EA%B8%B0", "/notes/new?title=%EC%9E%A5%EB%B3%B4%EA%B8%B0"),
+        ("/review", "/about/_review"),
+        ("/review?at=2026-12-21", "/about/_review?at=2026-12-21"),
+        ("/review?at=bad", "/about/_review"),
+        ("/inbox", "/tasks/inbox"),
+        ("/retro", "/notes?who=all&tag=%ED%9A%8C%EA%B3%A0"),
     ] {
         let r = get(s.local, old, &[]);
         assert_eq!((r.status, r.header("Location")), (303, Some(new)), "{old}");
     }
     // 새 화면에 같은 것이 없는 옛 주소와 틀린 모양은 넘기지 않는다(옛 화면으로 잇는다)
-    for old in ["/project/5", "/review", "/day/2026-13-01", "/item/12a"] {
+    for old in ["/project/5", "/people", "/day/2026-13-01", "/item/12a"] {
         let r = get(s.local, old, &[("Accept", "application/json")]);
         assert_eq!(r.status, 404, "{old}");
         assert_eq!(fail_of(&r.json()).1.last().map(|g| g.0.as_str()), Some("old"), "{old}");
@@ -132,4 +141,82 @@ fn locked_and_refused_doors_say_where_to_go() {
         &[("Authorization", bot.as_str()), ("Content-Type", "application/json"), ("Accept", "application/json")],
     );
     assert_eq!((r.status, r.json()["blocks"][0]["kind"].clone()), (403, json!("gate")));
+}
+
+#[test]
+fn kept_text_survives_when_the_api_is_down() {
+    // 진짜 API 를 끄고 확인: 노트 고치기, 원고 저장, 회계 내역 추가가 503 거절 페이지만 주어 친 글이 사라졌다
+    // (홈 화면 앱에는 뒤로 가기도 없다). 양식을 다시 그리지 못하면 거절 페이지에 친 글과 다시 저장 양식을 둔다
+    let s = site(&format!("http://127.0.0.1:{}", free_port()), "");
+    let body = "# 아침 생각\r\n\r\n끊긴 동안 <친> 글 & 둘째 줄";
+    let r = request(
+        s.served,
+        "POST",
+        "/items/301",
+        Some(format!("v=4&title={}&body={}&tags={}", enc("아침 생각"), enc(body), enc("생각")).as_bytes()),
+        &served_form(),
+    );
+    assert_eq!(r.status, 503);
+    let html = r.text();
+    assert!(html.contains("data-code=\"api_down\""), "{html}");
+    assert!(html.contains("<form class=\"edit\" method=\"post\" action=\"/items/301\" data-role=\"kept\">"), "{html}");
+    assert!(html.contains("<input type=\"hidden\" name=\"v\" value=\"4\">"), "{html}");
+    assert!(html.contains("name=\"body\" rows=\"10\"># 아침 생각\n\n끊긴 동안 &lt;친&gt; 글 &amp; 둘째 줄</textarea>"), "{html}");
+    assert!(html.contains("name=\"title\" value=\"아침 생각\""), "{html}");
+    assert!(!html.contains("http-equiv=\"refresh\""), "쓰기 거절 페이지는 저절로 다시 열지 않는다(친 글이 사라진다)");
+    // 원고 저장
+    let r = request(
+        s.served,
+        "POST",
+        "/write/5208/5210",
+        Some(format!("v=3&title={}&synopsis=&body={}", enc("장면"), enc("원고 본문 한 줄")).as_bytes()),
+        &served_form(),
+    );
+    assert_eq!(r.status, 503);
+    let html = r.text();
+    assert!(html.contains("action=\"/write/5208/5210\" data-role=\"kept\""), "{html}");
+    assert!(html.contains(">원고 본문 한 줄</textarea>"), "{html}");
+    // 회계 내역 추가: 고른 칸은 숨은 칸, 친 칸은 보이게
+    let r = request(
+        s.served,
+        "POST",
+        "/ledger/txns/add",
+        Some(
+            format!("key=keptledger01&amount=5000&date=2026-12-13&account=AST.BANK.MAIN&category=EXP.FOOD&memo={}", enc("점심")).as_bytes(),
+        ),
+        &served_form(),
+    );
+    assert_eq!(r.status, 503);
+    let html = r.text();
+    assert!(html.contains("action=\"/ledger/txns/add\" data-role=\"kept\""), "{html}");
+    assert!(html.contains("<input type=\"hidden\" name=\"category\" value=\"EXP.FOOD\">"), "{html}");
+    assert!(html.contains("name=\"memo\" value=\"점심\""), "{html}");
+}
+
+#[test]
+fn kept_text_survives_on_the_new_write_screens() {
+    // 옛 화면에서 옮긴 쓰기(계정, 틀, 루틴, 스냅샷, 시트)도 API 가 꺼지면 친 글을 「다시 저장」 양식으로 남긴다
+    let s = site(&format!("http://127.0.0.1:{}", free_port()), "");
+    let cases = [
+        (
+            "/ledger/accounts/add",
+            format!("key=keptaccount01&name={}&type=expense&institution={}", enc("새 계정"), enc("예시 은행")),
+            "name=\"name\" value=\"새 계정\"",
+        ),
+        ("/types", format!("key=kepttype0001&name={}", enc("여행")), "name=\"name\" value=\"여행\""),
+        ("/types/set/body", format!("type={}&body={}", enc("회의"), enc("## 안건\r\n- 하나")), ">## 안건\n- 하나</textarea>"),
+        ("/routines/add", format!("v=4&name={}&days=1&days=3", enc("스트레칭")), "name=\"name\" value=\"스트레칭\""),
+        ("/write/5208/5210/snapshots", format!("key=keptsnap0001&label={}", enc("고치기 전")), "name=\"label\" value=\"고치기 전\""),
+        ("/write/5208/sheets/add", format!("key=keptsheet001&role=character&title={}", enc("새 인물")), "name=\"title\" value=\"새 인물\""),
+    ];
+    for (path, body, shown) in cases {
+        let r = request(s.served, "POST", path, Some(body.as_bytes()), &served_form());
+        assert_eq!(r.status, 503, "{path}");
+        let html = r.text();
+        assert!(html.contains(&format!("action=\"{path}\" data-role=\"kept\"")), "{path} {html}");
+        assert!(html.contains(shown), "{path} {html}");
+    }
+    // 고른 요일은 숨은 칸으로 함께 간다
+    let r = request(s.served, "POST", "/routines/add", Some(b"v=4&name=x&days=1&days=3"), &served_form());
+    assert!(r.text().contains("<input type=\"hidden\" name=\"days\" value=\"3\">"), "{}", r.text());
 }

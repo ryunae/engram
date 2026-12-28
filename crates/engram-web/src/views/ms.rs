@@ -1,10 +1,14 @@
 //! 원고 화면 읽기(모듈 manuscript, 2026-12-28 옛 화면 `/write` 에서 첫 묶음을 옮김). 주소는 옛 화면과 같다.
 //!
 //! - 원고 목록(`/write`): `GET /projects?all=1`(틀 「원고」인 프로젝트, 보관한 원고)과 `GET /ms/books`(회차 수, 글자 수, 고친 때)를
-//!   함께 읽는다. 요약을 못 읽어도 이름은 보인다. 자료집은 아직 옛 화면이다.
-//! - 차례(`/write/<원고>`): `GET /ms/tree`. 새 글 넣기(장면, 장, 회차)와 파일로 받기가 있다. `?at=<글>` 은 그 글 화면으로 보낸다
-//!   (옛 화면 주소).
-//! - 글 하나(`/write/<원고>/<글>`): `GET /ms/tree` 와 `GET /item` 을 함께 읽는다. 고치기(제목, 줄거리, 진행, 원고에 넣기, 본문),
+//!   함께 읽는다. 요약을 못 읽어도 이름은 보인다. 자료집(틀 「자료집」)은 원고 아래에 따로 둔다.
+//! - 차례(`/write/<원고>`): `GET /ms/tree` 와 `GET /ms/library`, `GET /projects?all=1`. 새 글 넣기(장면, 장, 회차), 이어 보기,
+//!   자료집 칸(`ms_lib`), 파일로 받기가 있다. `?at=<글>` 은 그 글 화면으로, `?view=read` 는 이어 보기로 보낸다(옛 화면 주소).
+//!   연 것이 자료집이면 자료집 화면(시트 목록과 시트 추가)이다.
+//! - 이어 보기(`/write/<원고>/read`): `ms_read`.
+//! - 스냅샷(`/write/<원고>/<글>/snapshots`): `ms_snap`. 글 화면 아래 칩으로 간다.
+//! - 글 하나(`/write/<원고>/<글>`): `GET /ms/tree`, `GET /item`, `GET /ms/library` 를 함께 읽는다. 자료 칸(이 글에 연결한 시트와
+//!   자료 연결)과 여기부터 이어 보기가 있다. 시트는 제목과 본문만 고친다. 고치기(제목, 줄거리, 진행, 원고에 넣기, 본문),
 //!   옮기기(앞으로, 뒤로, 옮길 곳), 이 글만 파일로 받기가 있다. 본문은 다섯 쪽(4만 자)까지 이어 붙여 고치고, 더 길거나 다 읽지
 //!   못하면 본문만 읽기다(옛 화면에서 고친다).
 //! - 파일로 받기(`/write/<원고>/export?format=&at=`)는 `ms_file` 이 맡는다.
@@ -34,7 +38,19 @@ const KEPT_STAGE: &str = "보관";
 pub const PIECE_TYPE: &str = "원고 글";
 
 /// 주소로 받는 알림 코드(쓰기가 끝나거나 거절되면 이 화면들로 돌아온다).
-pub const DID_CODES: &[&str] = &["ms_added", "ms_saved", "ms_unchanged", "ms_moved"];
+pub const DID_CODES: &[&str] = &[
+    "ms_added",
+    "ms_saved",
+    "ms_unchanged",
+    "ms_moved",
+    "ms_sheets_saved",
+    "ms_shelves_saved",
+    "ms_snapped",
+    "ms_snap_named",
+    "ms_restored",
+    "trashed",
+    "restored",
+];
 pub const SAY_CODES: &[&str] = &[
     "ms_need_title",
     "ms_bad_kind",
@@ -44,10 +60,18 @@ pub const SAY_CODES: &[&str] = &[
     "ms_body_long",
     "ms_body_seam",
     "ms_too_long",
+    "ms_bad_sheet",
+    "ms_bad_role",
+    "ms_snap_gone",
+    "ms_name_long",
+    "in_trash",
+    "not_in_trash",
+    "not_trashable",
     "version_conflict",
     "not_found",
     "bad_form",
     "not_owner",
+    "form_busy",
     "api_down",
     "api_timeout",
     "api_refused",
@@ -85,11 +109,20 @@ pub struct Draft {
     pub body: Option<String>,
 }
 
+/// 원고 차례(`/write/{원고}`)나 글(`/write/{원고}/{글}`) 주소다. 휴지통 쓰기가 이리로 돌아온다.
+pub fn is_back(b: &str) -> bool {
+    let Some(rest) = b.strip_prefix(PATH).and_then(|r| r.strip_prefix('/')) else { return false };
+    match rest.split_once('/') {
+        Some((book, at)) => digits(book) && digits(at),
+        None => digits(rest),
+    }
+}
+
 pub fn digits(v: &str) -> bool {
     !v.is_empty() && v.len() <= 18 && v.bytes().all(|b| b.is_ascii_digit()) && !v.starts_with('0')
 }
 
-fn toast(ask: &Ask<'_>) -> Option<Toast> {
+pub(crate) fn toast(ask: &Ask<'_>) -> Option<Toast> {
     if let Some(code) = ask.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)) {
         return Some(Toast { code, text: words::ms_say(code).to_owned(), warn: true, undo: None });
     }
@@ -102,7 +135,7 @@ pub fn refused(web: &Web) -> Option<Doc> {
     (!on(web)).then(|| Doc::fail(404, "not_found", None))
 }
 
-fn fail(status: u16, code: &'static str, text: &str) -> Doc {
+pub(crate) fn fail(status: u16, code: &'static str, text: &str) -> Doc {
     let mut d = Doc::fail(status, code, None);
     if let Some(f) = d.fail_mut() {
         f.text = text.to_owned();
@@ -127,11 +160,8 @@ fn old_href(web: &Web, path: &str) -> Option<String> {
 }
 
 /// 옛 화면에만 있는 원고 기능으로 가는 링크(옛 화면 주소가 설정에 있을 때만).
-fn old_links(web: &Web, book: &str, at: Option<&str>) -> Vec<(&'static str, String)> {
+pub(crate) fn old_links(web: &Web, book: &str, at: Option<&str>) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
-    if let Some(h) = old_href(web, &format!("{PATH}/{book}?view=read")) {
-        out.push((words::MS_OLD_READ, h));
-    }
     let whole = match at {
         Some(a) => format!("{PATH}/{book}?at={a}"),
         None => format!("{PATH}/{book}"),
@@ -142,7 +172,7 @@ fn old_links(web: &Web, book: &str, at: Option<&str>) -> Vec<(&'static str, Stri
     out
 }
 
-fn page(who: &Caller, path: String, title: String, view: MsView, ask: &Ask<'_>) -> Doc {
+pub(crate) fn page(who: &Caller, path: String, title: String, view: MsView, ask: &Ask<'_>) -> Doc {
     let mut d = Doc::page(path, title, Tab::Module(MODULE), You::of(who));
     d.blocks.push(Block::Ms(Box::new(view)));
     d.toast = toast(ask);
@@ -192,6 +222,10 @@ pub async fn list_page(web: &Web, who: &Caller, ask: &Ask<'_>) -> Doc {
         .collect();
     let at = |x: &Option<&Value>| x.map_or(usize::MAX, |b| sums.iter().position(|y| std::ptr::eq(*y, b)).unwrap_or(usize::MAX));
     all.sort_by_key(|(_, b)| at(b));
+    let shelves = crate::ms_lib::shelf_projects(&projects, "")
+        .into_iter()
+        .map(|(i, name)| BookRow { href: ms::book_path(&i), title: name, meta: Vec::new(), id: i })
+        .collect();
     let (mut rows, mut kept) = (Vec::new(), Vec::new());
     for (p, b) in all {
         let bid = id(p, "id");
@@ -199,7 +233,7 @@ pub async fn list_page(web: &Web, who: &Caller, ask: &Ask<'_>) -> Doc {
         if s(p, "stage") == KEPT_STAGE { kept.push(row) } else { rows.push(row) }
     }
     let old = old_href(web, PATH).map(|h| vec![(words::MS_OLD_BOOK, h)]).unwrap_or_default();
-    page(who, PATH.to_owned(), words::MS.to_owned(), MsView { book: None, page: Page::Books { rows, kept }, old }, ask)
+    page(who, PATH.to_owned(), words::MS.to_owned(), MsView { book: None, page: Page::Books { rows, kept, shelves }, old }, ask)
 }
 
 // --- 차례 ---
@@ -222,12 +256,25 @@ pub async fn toc_page(web: &Web, who: &Caller, book: &str, ask: &Ask<'_>) -> Doc
         return d;
     }
     let b = bearer(who, || web.cfg.owner_token());
-    let tree = match web.api.get(b, format!("/ms/tree?id={book}")).await {
+    let (tree, lib, projects) = tokio::join!(
+        web.api.get(b.clone(), format!("/ms/tree?id={book}")),
+        web.api.get(b.clone(), format!("/ms/library?id={book}")),
+        web.api.get(b, "/projects?all=1".to_owned())
+    );
+    let tree = match tree {
         Ok(t) => t,
         Err(e) => return tree_failed(&e),
     };
     let title = get(&tree, "root").map_or("", |r| s(r, "title")).to_owned();
     let rows = list(&tree, "items");
+    // 자료를 못 읽으면 자료 칸만 없다
+    let lib = lib.ok().map(|l| crate::ms_lib::read_lib(&l, book, &title));
+    let at_home = (book.to_owned(), title.clone(), ms::book_path(book));
+    if lib.as_ref().is_some_and(|l| l.kind == crate::ms_lib::SHELF_TYPE) {
+        let shelf = crate::ms_lib::shelf_view(rows, book, &title);
+        let view = MsView { book: Some(at_home), page: Page::Shelf(Box::new(shelf)), old: old_links(web, book, None) };
+        return page(who, ms::book_path(book), title, view, ask);
+    }
     let (pieces, chars) = ms::count(rows);
     let toc = Toc {
         lines: ms::visible(rows).into_iter().map(|r| ms::line(book, r)).collect(),
@@ -235,12 +282,11 @@ pub async fn toc_page(web: &Web, who: &Caller, book: &str, ask: &Ask<'_>) -> Doc
         chars,
         add: add_form(rows, (book, &title)),
         files: ms::files(book, None),
+        read: crate::ms_read::read_path(book),
+        lib: lib.as_ref().and_then(|l| crate::ms_lib::book_lib(l, projects.as_ref().ok(), book)),
+        trash: ms::trashed(rows).into_iter().map(|r| ms::Line { depth: 0, ..ms::line(book, r) }).collect(),
     };
-    let view = MsView {
-        book: Some((book.to_owned(), title.clone(), ms::book_path(book))),
-        page: Page::Toc(Box::new(toc)),
-        old: old_links(web, book, None),
-    };
+    let view = MsView { book: Some(at_home), page: Page::Toc(Box::new(toc)), old: old_links(web, book, None) };
     page(who, ms::book_path(book), title, view, ask)
 }
 
@@ -278,8 +324,11 @@ pub async fn piece_page(web: &Web, who: &Caller, book: &str, at: &str, ask: &Ask
         return d;
     }
     let b = bearer(who, || web.cfg.owner_token());
-    let (tree, item) =
-        tokio::join!(web.api.get(b.clone(), format!("/ms/tree?id={book}")), web.api.get(b.clone(), format!("/item?id={at}")));
+    let (tree, item, lib) = tokio::join!(
+        web.api.get(b.clone(), format!("/ms/tree?id={book}")),
+        web.api.get(b.clone(), format!("/item?id={at}")),
+        web.api.get(b.clone(), format!("/ms/library?id={at}"))
+    );
     let tree = match tree {
         Ok(t) => t,
         Err(e) => return tree_failed(&e),
@@ -311,6 +360,7 @@ pub async fn piece_page(web: &Web, who: &Caller, book: &str, at: &str, ask: &Ask
         }
     };
     let role = ms::role_of(row).to_owned();
+    let sheet = ms::is_sheet(row);
     let mut meta = Vec::new();
     if role != "scene" && !role.is_empty() {
         meta.push(words::ms_role(&role).to_owned());
@@ -334,6 +384,17 @@ pub async fn piece_page(web: &Web, who: &Caller, book: &str, at: &str, ask: &Ask
             }
         });
     let (prev, next) = turn(rows, book, at);
+    // 휴지통으로 보내면 차례로, 되살리면 이 글로 돌아온다(노트인 글만, API 가 사람만 받는다)
+    let gone = s(&item, "status") == "cancelled";
+    let trash = (s(&item, "kind") == "note" && !version.is_empty())
+        .then(|| {
+            let (name, back) = if gone { ("item_restore", ms::piece_path(book, at)) } else { ("item_trash", ms::book_path(book)) };
+            Act::new(find(name), &[at], false).map(|a| a.with("v", Some(version.clone())).with("back", Some(back)))
+        })
+        .flatten();
+    // 스냅샷은 본문을 남긴다. 본문이 없는 장과 폴더에는 없다
+    let snaps = (s(&item, "type") == PIECE_TYPE && !(ms::HOLDERS.contains(&role.as_str()) && body.trim().is_empty()))
+        .then(|| crate::ms_snap::snaps_path(book, at));
     let piece = Piece {
         id: at.to_owned(),
         title: ms::heading(row),
@@ -349,7 +410,17 @@ pub async fn piece_page(web: &Web, who: &Caller, book: &str, at: &str, ask: &Ask
         edit,
         moving: moving(rows, (book, &book_title), at),
         locked,
-        files: ms::files(book, Some(at)),
+        files: if sheet { Vec::new() } else { ms::files(book, Some(at)) },
+        sheet,
+        read: (!sheet && matches!(get(row, "counted"), Some(Value::Bool(true)))).then(|| crate::ms_read::read_href(book, None, Some(at))),
+        snaps,
+        lib: if sheet {
+            None
+        } else {
+            lib.ok().and_then(|l| crate::ms_lib::piece_lib(&crate::ms_lib::read_lib(&l, book, &book_title), book, at))
+        },
+        gone,
+        trash,
     };
     let title = piece.title.clone();
     let view = MsView {

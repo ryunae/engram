@@ -114,6 +114,10 @@ fn the_board_moves_and_detaches_notes_as_one_set_each() {
     assert_eq!(got[0].1, json!({"actor": "user", "items": [801, 802], "from": [701], "deep": true, "to": 702}));
     let html = page(s.served, &location(&r));
     assert!(html.contains("data-role=\"toast\" data-code=\"star_moved\"") && html.contains("노트 2개를 옮겼습니다."), "{html}");
+    // 두 번 누르면 둘째도 첫째의 답(「뗄 연결이 없습니다」가 아니라). 다시 보내지 않는다
+    let again = format!("n=801&n=802&n=801&to=702&do=move&back={}", enc(&base));
+    assert_eq!(location(&post(s.served, "/about/701/fix", &again, &served_form())), format!("{base}?did=star_moved&set=90&moved=2&skip=0"));
+    assert_eq!(sent(&calls, "POST", "/stars/fix").len(), 1);
     assert!(html.contains("action=\"/sets/90/revert\"") && html.contains(&format!("name=\"back\" value=\"{base}\"")), "{html}");
 
     // 떼기: 옮길 별을 골라 두었어도 떼기면 보내지 않는다. 뗄 연결이 없는 것은 그대로 둔 수로
