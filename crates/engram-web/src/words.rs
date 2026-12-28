@@ -742,6 +742,7 @@ pub const RV_PREV: &str = "지난주";
 pub const RV_NEXT: &str = "다음 주";
 pub const RV_THIS: &str = "이번 주";
 pub const RV_WRITE: &str = "회고 쓰기";
+pub const RV_ALL_RETRO: &str = "모든 회고";
 pub const RV_PROJECTS: &str = "검토할 프로젝트";
 
 // 노트 파일 가져오기(2026-12-29 옛 화면에서 옮김)

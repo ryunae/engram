@@ -62,6 +62,7 @@ fn missing_pages_point_to_now_find_and_the_old_screen() {
         ("/review?at=2026-12-21", "/about/_review?at=2026-12-21"),
         ("/review?at=bad", "/about/_review"),
         ("/inbox", "/tasks/inbox"),
+        ("/retro", "/notes?who=all&tag=%ED%9A%8C%EA%B3%A0"),
     ] {
         let r = get(s.local, old, &[]);
         assert_eq!((r.status, r.header("Location")), (303, Some(new)), "{old}");

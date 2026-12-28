@@ -1,7 +1,7 @@
 //! 주간 리뷰(`/about/_review`, 별자리 안). 옛 화면의 주간 리뷰(`/review`)를 옮겼다(2026-12-29). 옛 주소로 들어오면 이 화면으로 넘긴다.
 //!
 //! 한 주(월~일, `?at=<날>` 이 든 주, 없으면 이번 주, 앞날의 주는 없는 화면)를 본다: 앞뒤 주로 넘기는 줄, 요약(끝낸 일, 이번 주면
-//! 밀린 일, 회고 수), 끝낸 일(끝낸 날 차례), 밀린 일(지금의 상태라 이번 주만), 그 주의 회고, 회고 쓰기. 줄은 모두 그 항목 화면으로 간다.
+//! 밀린 일, 회고 수), 끝낸 일(끝낸 날 차례), 밀린 일(지금의 상태라 이번 주만), 그 주의 회고, 회고 쓰기와 모든 회고(노트 목록을 회고 태그로 거른 것, 옛 `/retro` 도 이리로). 줄은 모두 그 항목 화면으로 간다.
 //! 읽기만 한다. 옛 화면과 같은 API 를 함께 부른다: `GET /period?from=&to=`(그 주의 할 일과 끝낸 때 `done_at`, 이번 주면 밀린 일까지),
 //! `GET /items?kind=note&tag=회고&limit=200`(날이 그 주 안인 회고).
 //! 옛 화면에만 남은 것: 검토할 프로젝트(프로젝트 화면이 아직 옛 화면이다, 옛 화면 링크를 둔다), 레벨 줄(작업판 모듈), 요일별 막대.
@@ -49,6 +49,11 @@ pub fn href(at: Option<Date>) -> String {
         Some(d) => format!("{PATH}?at={d}"),
         None => PATH.to_owned(),
     }
+}
+
+/// 모든 회고(노트 목록을 쓴 사람 가리지 않고 회고 태그로 거른 것). 옛 화면의 회고 목록(`/retro`)이 이리로 온다.
+pub fn retro_list_href() -> String {
+    format!("{}?{}", crate::note_list::PATH, urlencode(&[("who", "all"), ("tag", RETRO)]))
 }
 
 /// 그 날이 든 주의 월요일과 일요일.
@@ -195,6 +200,7 @@ pub async fn load(web: &Web, who: &Caller, at: Option<&str>) -> Doc {
     if you.can_write() && you.can(crate::actions::find("note_new")) {
         links.push((words::RV_WRITE, format!("{}?{}", crate::notes::NEW_PATH, urlencode(&[("tags", RETRO)]))));
     }
+    links.push((words::RV_ALL_RETRO, retro_list_href()));
     if this_week && let Some(o) = web.cfg.old_url.as_deref() {
         links.push((words::RV_PROJECTS, crate::views::old::href(o, "/projects")));
     }

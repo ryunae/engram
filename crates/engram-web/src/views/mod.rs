@@ -224,6 +224,8 @@ pub fn old_address(path: &str, query: Option<&str>) -> Option<String> {
         crate::routines::OLD_PATH => Some(crate::routines::PATH.to_owned()),
         review::OLD_PATH => Some(review::href(one("at").and_then(crate::events::day))),
         inbox::OLD_PATH => Some(inbox::PATH.to_owned()),
+        // 옛 회고 목록은 노트 목록을 회고 태그로 거른 것(쓴 사람 가리지 않음)
+        "/retro" => Some(review::retro_list_href()),
         "/search" => {
             let mut q: Vec<(&str, &str)> = one("q").map(|q| ("q", q)).into_iter().collect();
             q.extend(one("k").filter(|k| find::KINDS.iter().any(|(c, _)| c == k)).map(|k| ("k", k)));

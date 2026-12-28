@@ -72,12 +72,13 @@ fn this_week_shows_done_late_and_retro() {
     assert!(late_rows.as_array().unwrap().iter().all(|r| r["acts"].as_array().is_none_or(Vec::is_empty)), "{late}");
     // 회고: 날이 이번 주인 것, 제목이 없으면 「회고」
     assert_eq!(rows(&section(&d, "review-retro").unwrap()), [row("502", "회고", "28일")]);
-    // 아래 링크: 회고 쓰기(새 노트에 회고 태그), 검토할 프로젝트(옛 화면)
+    // 아래 링크: 회고 쓰기(새 노트에 회고 태그), 모든 회고(노트 목록을 회고 태그로), 검토할 프로젝트(옛 화면)
     let links = block(&d, "review-links").expect("링크 줄");
     assert_eq!(
         links["links"],
         json!([
             {"text": "회고 쓰기", "href": "/notes/new?tags=%ED%9A%8C%EA%B3%A0"},
+            {"text": "모든 회고", "href": "/notes?who=all&tag=%ED%9A%8C%EA%B3%A0"},
             {"text": "검토할 프로젝트", "href": "https://old.example:8769/projects"}
         ])
     );
@@ -122,7 +123,14 @@ fn past_weeks_step_back_and_forth_without_late_work() {
     assert!(section(&d, "review-late").is_none(), "밀린 일은 지금의 상태라 이번 주만");
     assert_eq!(rows(&section(&d, "review-retro").unwrap()), [row("501", "넷째 주 회고", "27일")]);
     let links = block(&d, "review-links").unwrap();
-    assert_eq!(links["links"], json!([{"text": "회고 쓰기", "href": "/notes/new?tags=%ED%9A%8C%EA%B3%A0"}]), "검토할 프로젝트는 이번 주만");
+    assert_eq!(
+        links["links"],
+        json!([
+            {"text": "회고 쓰기", "href": "/notes/new?tags=%ED%9A%8C%EA%B3%A0"},
+            {"text": "모든 회고", "href": "/notes?who=all&tag=%ED%9A%8C%EA%B3%A0"}
+        ]),
+        "검토할 프로젝트는 이번 주만"
+    );
     // 더 앞 주는 다음 주 링크가 그 주 날을 단다
     let d = doc(s.served, "/about/_review?at=2026-12-14");
     assert_eq!(block(&d, "review").unwrap()["next"]["href"], "/about/_review?at=2026-12-21");
