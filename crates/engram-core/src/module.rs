@@ -540,11 +540,11 @@ mod tests {
 
     #[test]
     fn libretto_is_owner_only() {
-        for p in ["/libretto", "/libretto/preview", "/libretto/sends", "/libretto/send"] {
+        for p in ["/libretto", "/libretto/preview", "/libretto/sends", "/libretto/send", "/libretto/resends"] {
             assert_eq!(api_owner(p).map(|m| m.name()), Some("libretto"), "{p}");
             assert_eq!(read_scope(p), "owner", "{p}");
         }
-        for p in ["/libretto/switch", "/libretto/send", "/libretto/again", "/libretto/cancel"] {
+        for p in ["/libretto/switch", "/libretto/send", "/libretto/again", "/libretto/cancel", "/libretto/skip"] {
             assert_eq!(write_scope(p), "owner", "{p}");
             assert!(needs_token(write_scope(p)), "{p}");
         }

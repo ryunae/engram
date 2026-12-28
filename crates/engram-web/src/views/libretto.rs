@@ -17,7 +17,9 @@ use engram_core::json::Value;
 use crate::Web;
 use crate::actions::find;
 use crate::api::{ApiFail, bearer};
-use crate::doc::{Act, Block, Doc, Group, Kind, Level, Notice, Row, Section, SendSide, SendView, Style, Tab, Toast, You};
+use crate::doc::{
+    Act, Block, Chip, Doc, Group, Kind, Level, Mark, Notice, Row, Section, SendDiff, SendSide, SendView, Style, Tab, Toast, You,
+};
 use crate::guard::Caller;
 use crate::outer;
 use crate::views::item::PREFIX as ITEM;
@@ -33,7 +35,8 @@ pub const SENT_PREFIX: &str = "/modules/libretto/sends/";
 const MANUSCRIPT_TYPE: &str = "원고 글";
 
 /// 주소로 받는 알림 코드. 보내기와 다시 보내기, 취소가 끝나거나 거절되면 이 화면들로 돌아온다.
-pub const DID_CODES: &[&str] = &["lib_sent", "lib_sending", "lib_retry", "lib_stopped", "lib_cancelled"];
+pub const DID_CODES: &[&str] =
+    &["lib_sent", "lib_resent", "lib_held", "lib_skipped", "lib_sending", "lib_retry", "lib_stopped", "lib_cancelled"];
 pub const SAY_CODES: &[&str] = &[
     "link_off",
     "link_not_ready",
@@ -47,6 +50,7 @@ pub const SAY_CODES: &[&str] = &[
     "link_too_long",
     "send_open",
     "already_sent",
+    "not_sent",
     "send_busy",
     "send_closed",
     "not_owner",
@@ -82,6 +86,8 @@ pub const POSTS_POLL: u16 = 5;
 pub struct Ask<'a> {
     pub did: Option<&'a str>,
     pub say: Option<&'a str>,
+    /// 고친 글 다시 보내기에서 달라진 곳 대신 글 전체를 보는가(`?all=1`).
+    pub all: bool,
 }
 
 fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
@@ -103,6 +109,10 @@ fn int(v: &Value, k: &str) -> Option<String> {
         Some(Value::Int(n)) => Some(n.clone()),
         _ => None,
     }
+}
+
+fn yes(v: &Value, k: &str) -> bool {
+    matches!(get(v, k), Some(Value::Bool(true)))
 }
 
 fn num(v: &Value, k: &str) -> usize {
@@ -171,13 +181,77 @@ fn fail_of(e: ApiFail) -> Doc {
     }
 }
 
-/// 노트 판이 보낸 판보다 새가(보낸 뒤 고침).
-fn edited(row: &Value) -> bool {
-    let sent = num(row, "item_version");
-    get(row, "item_now").is_some_and(|n| num(n, "version") > sent)
+/// API 의 달라진 곳(`diff`: 줄 단위로 견준 곳마다 그대로, 빠짐, 들어감 조각)을 화면 부품으로. 모르는 조각은 버린다.
+fn diff_of(d: &Value, id: &str, all: bool) -> SendDiff {
+    let title = get(d, "title")
+        .filter(|t| !matches!(t, Value::Null))
+        .map(|t| (s(t, "before").unwrap_or("").to_owned(), s(t, "after").unwrap_or("").to_owned()));
+    let pieces: Vec<Vec<(Mark, String)>> = get(d, "pieces")
+        .map_or(&[][..], rows)
+        .iter()
+        .map(|p| {
+            get(p, "parts")
+                .map_or(&[][..], rows)
+                .iter()
+                .filter_map(|x| {
+                    let m = match s(x, "k")? {
+                        "cx" => Mark::Same,
+                        "del" => Mark::Del,
+                        "ins" => Mark::Ins,
+                        _ => return None,
+                    };
+                    Some((m, s(x, "t")?.to_owned()))
+                })
+                .collect::<Vec<_>>()
+        })
+        .filter(|p| !p.is_empty())
+        .collect();
+    let here = format!("{SEND_PREFIX}{id}");
+    let chip =
+        |code: &'static str, label: &str, href: String, on: bool| Chip { code, label: label.to_owned(), count: None, href, here: on };
+    SendDiff {
+        note: words::lib_diff_note(num(d, "count"), title.is_some()),
+        title,
+        pieces,
+        more: num(d, "more"),
+        chips: vec![chip("diff", words::LIB_DIFF, here.clone(), !all), chip("all", words::LIB_DIFF_ALL, format!("{here}?all=1"), all)],
+        all,
+    }
 }
 
-/// 보내기 전 확인 화면.
+/// 다시 보낼 글(`GET /libretto/resends`)의 한 줄: 마지막으로 받은 글과 지금 나갈 글이 다른 노트.
+struct Resend {
+    item: String,
+    /// 마지막으로 받은 보낸 줄.
+    send: Option<String>,
+    title: String,
+    doc: Option<String>,
+    edited_at: Option<String>,
+    /// 지금 나갈 글이 받은 글과 다른가(태그만 바꾼 것은 같다).
+    changed: bool,
+    /// 이번 고침은 안 보내기로 했는가.
+    skipped: bool,
+}
+
+fn resends_of(v: &Value) -> Vec<Resend> {
+    rows(v)
+        .iter()
+        .filter_map(|r| {
+            Some(Resend {
+                item: int(r, "item_id")?,
+                send: int(r, "send"),
+                title: s(r, "title").unwrap_or("").to_owned(),
+                doc: s(r, "doc").map(str::to_owned),
+                edited_at: s(r, "edited_at").map(str::to_owned),
+                changed: yes(r, "changed"),
+                skipped: yes(r, "skipped"),
+            })
+        })
+        .collect()
+}
+
+/// 보내기 전 확인 화면. 받은 적 있는 노트를 고쳤으면 「고친 글 다시 보내기」다: 지난번에 보낸 글과 달라진 곳, 리베레토에서
+/// 일어날 일, 「고친 글 보내기」와 「이번에는 안 보냄」.
 pub async fn check(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>) -> Doc {
     if !built(web) {
         return Doc::fail(404, "not_found", None);
@@ -194,8 +268,21 @@ pub async fn check(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>) -> Doc {
     let blocks: Vec<&'static str> = strs(&v, "blocks").iter().filter_map(|c| BLOCKS.iter().find(|x| *x == c).copied()).collect();
     let open = get(&v, "open").filter(|o| !matches!(o, Value::Null));
     let last = get(&v, "last").filter(|o| !matches!(o, Value::Null));
+    // 받은 적 있고 지난번 글과 다르면 고친 글 다시 보내기(리베레토에서 버린 글이면 같은 글도 다시 간다)
+    let resend = last.is_some() && !yes(&v, "same");
+    let skipped = resend && yes(&v, "skipped");
 
-    let mut notes = vec![notice(Level::Info, "libretto_after", words::LIB_AFTER.to_owned(), None)];
+    let mut notes = if resend {
+        vec![
+            notice(Level::Info, "lib_resend_post", words::LIB_RESEND_POST.to_owned(), None),
+            notice(Level::Info, "lib_resend_keep", words::LIB_RESEND_KEEP.to_owned(), None),
+        ]
+    } else {
+        vec![notice(Level::Info, "libretto_after", words::LIB_AFTER.to_owned(), None)]
+    };
+    if skipped {
+        notes.push(notice(Level::Info, "lib_skipped", words::LIB_SKIPPED.to_owned(), None));
+    }
     for code in &blocks {
         let link = match *code {
             "link_off" => Some((words::LINK_OFF_GO, outer::PATH.to_owned())),
@@ -238,16 +325,19 @@ pub async fn check(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>) -> Doc {
         fields.push((words::F_SENT_AT, when(web, s(l, "done_at"), today).unwrap_or_default()));
     }
 
-    let acts = if blocks.is_empty() {
-        Act::new(find("libretto_send"), &[id], true)
-            .map(|a| a.with("v", Some(version.clone())).with("print", s(&v, "print").map(str::to_owned)))
-            .into_iter()
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let mut acts = Vec::new();
+    if blocks.is_empty() {
+        acts.extend(Act::new(find("libretto_send"), &[id], true).map(|a| {
+            let a = a.with("v", Some(version.clone())).with("print", s(&v, "print").map(str::to_owned));
+            if resend { a.with("resend", Some("1".to_owned())).named(words::LIB_RESEND_GO) } else { a }
+        }));
+    }
+    // 이번에는 안 보냄: 막는 까닭이 있어도(예: 민감 태그를 붙임) 묻지 않게 할 수 있다. 이미 안 보내기로 한 판이면 없다
+    if resend && !skipped {
+        acts.extend(Act::new(find("libretto_skip"), &[id], false).map(|a| a.with("v", Some(version.clone()))));
+    }
     let view = SendView {
-        code: "check",
+        code: if resend { "resend" } else { "check" },
         id: None,
         state: None,
         title: s(&v, "title").unwrap_or("").to_owned(),
@@ -258,9 +348,11 @@ pub async fn check(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>) -> Doc {
         acts,
         open: last.and_then(|l| away(s(l, "url"))),
         back: (words::LIB_BACK_NOTE, format!("{ITEM}{id}")),
+        diff: get(&v, "diff").filter(|d| resend && !matches!(d, Value::Null)).map(|d| diff_of(d, id, ask.all)),
+        hint: (resend && !skipped).then(|| words::LIB_SKIP_HINT.to_owned()),
     };
-    let mut d =
-        Doc::page(format!("{SEND_PREFIX}{id}"), format!("{} | {}", words::LIB_CHECK, words::LIBRETTO), Tab::Module(MODULE), You::of(who));
+    let head = if resend { words::LIB_RESEND } else { words::LIB_CHECK };
+    let mut d = Doc::page(format!("{SEND_PREFIX}{id}"), format!("{head} | {}", words::LIBRETTO), Tab::Module(MODULE), You::of(who));
     d.toast = toast(ask, &note_title);
     d.blocks.push(Block::Send(Box::new(view)));
     d
@@ -287,7 +379,7 @@ pub async fn sent(web: &Web, who: &Caller, sid: &str, ask: &Ask<'_>) -> Doc {
         return Doc::fail(404, "not_found", None);
     }
     let b = bearer(who, || web.cfg.owner_token());
-    let row = match web.api.get(b, format!("/libretto/send?id={sid}")).await {
+    let row = match web.api.get(b.clone(), format!("/libretto/send?id={sid}")).await {
         Ok(v) => v,
         Err(e) => return fail_of(e),
     };
@@ -327,8 +419,14 @@ pub async fn sent(web: &Web, who: &Caller, sid: &str, ask: &Ask<'_>) -> Doc {
     fields.push((words::F_CHARS, words::lib_chars(s(&row, "body").map_or(0, |b| b.chars().count()))));
 
     let mut notes: Vec<Notice> = state_note(&state).into_iter().collect();
-    if edited(&row) {
-        notes.push(notice(Level::Info, "lib_edited", words::LIB_EDITED.to_owned(), None));
+    // 마지막으로 받은 줄이고 그 뒤 나갈 글이 달라졌으면 고친 글 다시 보내기로 가는 길
+    if state == "done"
+        && let Some(item) = int(&row, "item_id")
+        && let Ok(v) = web.api.get(b.clone(), format!("/libretto/resends?item={item}")).await
+        && resends_of(&v).iter().any(|r| r.changed && r.send.as_deref() == Some(sid))
+    {
+        let go = (words::LIB_DIFF_GO, format!("{SEND_PREFIX}{item}"));
+        notes.push(notice(Level::Info, "lib_edited", words::LIB_EDITED.to_owned(), Some(go)));
     }
     let mut acts = Vec::new();
     if fixable {
@@ -353,6 +451,8 @@ pub async fn sent(web: &Web, who: &Caller, sid: &str, ask: &Ask<'_>) -> Doc {
         acts,
         open: (state == "done").then(|| away(s(&row, "url"))).flatten(),
         back: (words::LIB_BACK_MODULE, outer::href(MODULE)),
+        diff: None,
+        hint: None,
     };
     let head = if fixable || state == "sending" { words::LIB_CHECK } else { words::LIB_SENT_ONE };
     let mut d = Doc::page(here, format!("{head} | {}", words::LIBRETTO), Tab::Module(MODULE), You::of(who));
@@ -362,8 +462,9 @@ pub async fn sent(web: &Web, who: &Caller, sid: &str, ask: &Ask<'_>) -> Doc {
 }
 
 /// 노트 화면의 리베레토 칸. 노트(원고 글 빼고)이고, 리베레토가 설정에 있고 켜졌으며, 주인 쪽(사람 기기, 이 맥 안)이 볼 때만.
-/// 연결 상태(`GET /libretto`), 그 노트의 보낸 줄(`GET /libretto/sends?item=`), 리베레토 목록의 그 글(`GET /libretto/posts?item=`)을
-/// 함께 읽는다. 앞의 둘을 못 읽으면 칸이 없고, 목록을 못 읽으면 보낸 줄만으로 그린다.
+/// 연결 상태(`GET /libretto`), 그 노트의 보낸 줄(`GET /libretto/sends?item=`), 리베레토 목록의 그 글(`GET /libretto/posts?item=`),
+/// 받은 뒤 고쳤는지(`GET /libretto/resends?item=`)를 함께 읽는다. 앞의 둘을 못 읽으면 칸이 없고, 뒤의 둘을 못 읽으면 보낸 줄만으로
+/// 그린다. 받은 뒤 나갈 글이 달라졌으면 「달라진 곳 보기」(고친 글 다시 보내기)로 가고, 이번 고침을 안 보내기로 했으면 경고는 없다.
 pub async fn side(web: &Web, who: &Caller, item: &Value) -> Option<SendSide> {
     if !built(web) || who.is_bot() || s(item, "kind") != Some("note") || s(item, "type") == Some(MANUSCRIPT_TYPE) {
         return None;
@@ -373,10 +474,11 @@ pub async fn side(web: &Web, who: &Caller, item: &Value) -> Option<SendSide> {
     let b = bearer(who, || web.cfg.owner_token());
     b.as_ref()?;
     let today = today(web);
-    let (st, list, posts) = tokio::join!(
+    let (st, list, posts, resends) = tokio::join!(
         outer::read_one(web, who, o, today, outer::PATH),
         web.api.get(b.clone(), format!("/libretto/sends?item={id}&limit=5")),
-        web.api.get(b.clone(), format!("/libretto/posts?item={id}"))
+        web.api.get(b.clone(), format!("/libretto/posts?item={id}")),
+        web.api.get(b.clone(), format!("/libretto/resends?item={id}"))
     );
     if !st.link.in_menu() {
         return None;
@@ -397,29 +499,43 @@ pub async fn side(web: &Web, who: &Caller, item: &Value) -> Option<SendSide> {
             }
         }
         (None, Some(r)) => {
+            let again = resends.ok().and_then(|v| resends_of(&v).into_iter().find(|x| x.changed));
             let line = match &post {
                 Some(p) => {
                     let mut extra = post_extra(web, p, today);
-                    if edited(r) {
+                    if again.is_some() {
                         extra.push(words::LIB_EDITED_SHORT.to_owned());
                     }
                     words::lib_post_line(s(p, "state").unwrap_or(""), &extra)
                 }
                 None => {
                     let mut line = words::lib_sent_line(&when(web, s(r, "done_at"), today).unwrap_or_default());
-                    if edited(r) {
+                    // 목록에 아직 없으면 받은 답으로: 곁에 둔 새 글이면 리베레토에서 골라야 한다
+                    if s(r, "answer") == Some("held") {
+                        line.push_str(&format!(" | {}", words::LIB_HELD));
+                    }
+                    if again.is_some() {
                         line.push_str(&format!(" | {}", words::LIB_EDITED_SHORT));
                     }
                     line
                 }
             };
-            let warn = post.as_ref().is_some_and(held);
+            let held_now = match &post {
+                Some(p) => held(p),
+                None => s(r, "answer") == Some("held"),
+            };
+            // 곁에 둔 새 글이면 받은 답의 주소가 먼저다(리베레토 어드민의 두 글 견주어 고르기로 간다)
+            let open = if s(r, "answer") == Some("held") {
+                away(s(r, "url")).or_else(|| post.as_ref().and_then(post_link))
+            } else {
+                post.as_ref().and_then(post_link).or_else(|| away(s(r, "url")))
+            };
             SendSide {
                 code: "sent",
                 line: Some(line),
-                warn,
-                go: None,
-                open: post.as_ref().and_then(post_link).or_else(|| away(s(r, "url"))),
+                warn: held_now || again.as_ref().is_some_and(|a| !a.skipped),
+                go: again.map(|_| (words::LIB_DIFF_GO, format!("{SEND_PREFIX}{id}"))),
+                open,
             }
         }
         (None, None) => SendSide {
@@ -599,11 +715,14 @@ fn posts_note(web: &Web, v: &Value, today: jiff::civil::Date) -> Option<Block> {
 pub async fn module_blocks(web: &Web, who: &Caller, fresh: bool) -> (Vec<Block>, bool) {
     let b = bearer(who, || web.cfg.owner_token());
     let today = today(web);
-    let (open, all, posts) = tokio::join!(
+    let (open, all, posts, resends) = tokio::join!(
         web.api.get(b.clone(), format!("/libretto/sends?open=1&limit={LIST}")),
         web.api.get(b.clone(), format!("/libretto/sends?limit={LIST}")),
-        web.api.get(b.clone(), format!("/libretto/posts{}", if fresh { "?fresh=1" } else { "" }))
+        web.api.get(b.clone(), format!("/libretto/posts{}", if fresh { "?fresh=1" } else { "" })),
+        web.api.get(b.clone(), format!("/libretto/resends?limit={LIST}"))
     );
+    // 받은 뒤 나갈 글이 달라진 노트(안 보내기로 한 고침은 API 가 뺀다). 못 읽으면 없는 것으로 그린다
+    let again: Vec<Resend> = resends.map(|v| resends_of(&v)).unwrap_or_default().into_iter().filter(|r| r.changed).collect();
     let mut out = Vec::new();
     let back = outer::href(MODULE);
     let (list, reading) = match &posts {
@@ -644,6 +763,21 @@ pub async fn module_blocks(web: &Web, who: &Caller, fresh: bool) -> (Vec<Block>,
                     Some(row)
                 })
                 .collect();
+            // 고친 노트: 달라진 곳을 보고 다시 보내거나 이번에는 안 보냄(고친 때가 새것부터, API 차례 그대로)
+            fix.extend(again.iter().map(|r| {
+                let mut row = Row::new(Kind::Note, r.title.as_str());
+                row.href = Some(format!("{SEND_PREFIX}{}", r.item));
+                if let Some(p) = r.doc.as_deref().and_then(|d| posts.iter().find(|p| s(p, "doc") == Some(d))) {
+                    row.meta.push(words::lib_post_state(s(p, "state").unwrap_or("")).to_owned());
+                }
+                row.meta.push(words::LIB_EDITED_SHORT.to_owned());
+                if let Some(t) = when(web, r.edited_at.as_deref(), today) {
+                    row.meta.push(t);
+                }
+                row.meta.push(words::LIB_DIFF_GO.to_owned());
+                row.flagged = true;
+                row
+            }));
             // 리베레토에서 할 것: 곁에 둔 새 글이 먼저, 그다음 초안과 고치는 중(고친 때가 새것부터)
             let mut todo: Vec<&Value> = posts.iter().filter(|p| held(p) || matches!(s(p, "state"), Some("draft" | "editing"))).collect();
             todo.sort_by(|a, b| held(b).cmp(&held(a)).then_with(|| newest("edited")(a, b)));
@@ -696,7 +830,7 @@ pub async fn module_blocks(web: &Web, who: &Caller, fresh: bool) -> (Vec<Block>,
                     if let Some(a) = s(r, "answer") {
                         row.meta.push(words::lib_answer(a).to_owned());
                     }
-                    if edited(r) {
+                    if int(r, "item_id").is_some_and(|i| again.iter().any(|a| a.item == i)) {
                         row.meta.push(words::LIB_EDITED_SHORT.to_owned());
                     }
                     Some(row)

@@ -305,14 +305,14 @@ async fn modules_page(State(web): State<Arc<Web>>, Extension(who): Extension<Cal
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
-/// 리베레토로 보내기 전 확인(`/modules/libretto/send/<노트>`)과 보낸 줄 하나(`/modules/libretto/sends/<줄>`).
-/// 보내기, 다시 보내기, 취소(POST)는 동작 표가 단다.
+/// 리베레토로 보내기 전 확인(`/modules/libretto/send/<노트>`, 고친 글이면 달라진 곳과 `?all=1` 글 전체)과 보낸 줄 하나
+/// (`/modules/libretto/sends/<줄>`). 보내기, 이번에는 안 보냄, 다시 보내기, 취소(POST)는 동작 표가 단다.
 async fn libretto_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let path = req.uri().path().to_owned();
     let (fmt, _, _) = Format::pick(&path, req.headers());
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
-    let ask = libretto::Ask { did: one("did"), say: one("say") };
+    let ask = libretto::Ask { did: one("did"), say: one("say"), all: one("all") == Some("1") };
     let d = if let Some(id) = libretto::id_of(&path, libretto::SEND_PREFIX) {
         libretto::check(&web, &who, id, &ask).await
     } else if let Some(sid) = libretto::id_of(&path, libretto::SENT_PREFIX) {

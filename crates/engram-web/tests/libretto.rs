@@ -1,5 +1,6 @@
 //! 리베레토로 보내기 시험: 노트 화면의 칸, 보내기 전 확인(나갈 글 그대로, 바꾼 것, 막는 까닭), 보내기(주인 기기만, 본 판과 지문),
-//! 손볼 글(다시 보낼 차례, 꺼져서 멈춤, 멈춤)과 다시 보내기, 보내기 취소, 보낸 글, 봇과 설정 밖. 리베레토에서 읽어 온 글 목록
+//! 손볼 글(다시 보낼 차례, 꺼져서 멈춤, 멈춤)과 다시 보내기, 보내기 취소, 보낸 글, 봇과 설정 밖. 고친 노트 다시 보내기(달라진 곳,
+//! 이번에는 안 보냄, 곁에 둠, 버린 글 되살리기). 리베레토에서 읽어 온 글 목록
 //! (손볼 글, 나온 글과 읽음, 버린 글, 못 읽음, 읽는 중). 가짜 API 와 가짜 리베레토 답이다.
 //! 실제 리베레토 주소로는 보내지 않는다. 예시 자료는 지어낸 것이다.
 
@@ -285,6 +286,175 @@ fn stuck_sends_wait_for_the_owner_and_can_be_cancelled() {
     assert_eq!(location(&r), "/modules/libretto/sends/2?say=send_closed");
     let h = html(s.served, "/now");
     assert!(h.contains(&format!("<a class=\"tab\" {LIB_TAB}>")), "손볼 글이 없으면 경고 그림도 없다: {h}");
+}
+
+/// 가짜 API 에서 노트 301 을 고친다(판이 오른다).
+fn edit_note(api: u16, version: i64, changes: Value) {
+    let owner = format!("Bearer {OWNER_TOKEN}");
+    let body = json!({"id": 301, "expected_version": version, "changes": changes}).to_string();
+    let r = request(api, "PUT", "/item", Some(body.as_bytes()), &[("Authorization", owner.as_str()), ("Content-Type", "application/json")]);
+    assert_eq!(r.status, 200, "{}", r.text());
+}
+
+fn side_of(port: u16) -> Value {
+    page(port, &format!("{NOTE}.json"))["blocks"][0]["libretto"].clone()
+}
+
+#[test]
+fn an_edited_note_shows_what_changed_and_is_sent_again_or_skipped() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    turn_on(s.served);
+    assert_eq!(location(&post(s.served, CHECK, &send_form(), &served_form())), format!("{NOTE}?did=lib_sent"));
+
+    // 태그만 바꾸면 나갈 글이 같다: 노트 칸에 가는 길이 없고, 확인 화면은 지난번 글과 같다고 막는다
+    edit_note(api.port, 1, json!({"tags": ["차"]}));
+    let it = side_of(s.served);
+    assert_eq!((it["state"].as_str(), it["warn"].as_bool()), (Some("sent"), Some(false)));
+    assert!(it["go"].is_null(), "{it}");
+    let b = block(&page(s.served, &format!("{CHECK}.json")), "send").clone();
+    assert_eq!(b["code"], "check");
+    assert_eq!(codes(&b["notices"]), ["libretto_after", "already_sent"]);
+    assert!(b["notices"][1]["text"].as_str().unwrap().starts_with("지난번에 보낸 글과 제목, 본문이 같아"), "{b}");
+    assert!(b["diff"].is_null());
+    assert!(rows(section(&page(s.served, "/modules/libretto.json"), "libretto-fix")).is_empty());
+
+    // 본문을 고치면: 노트 칸은 보낸 뒤 고침과 「달라진 곳 보기」(경고), 리베레토 화면의 손볼 글에 그 노트
+    edit_note(api.port, 2, json!({"body": format!("{NOTE_BODY}\n고친 문단.\n")}));
+    let it = side_of(s.served);
+    assert_eq!(it["text"], "리베레토로 보냄 | 13:18 | 글의 원본은 리베레토 | 보낸 뒤 고침");
+    assert_eq!(it["warn"], true);
+    assert_eq!(it["go"], json!({"text": "달라진 곳 보기", "href": CHECK}));
+    let h = html(s.served, NOTE);
+    assert!(h.contains(&format!("<a class=\"b\" href=\"{CHECK}\" data-role=\"libretto-go\" data-state=\"sent\">")), "{h}");
+    let v = page(s.served, "/modules/libretto.json");
+    let fix = rows(section(&v, "libretto-fix"));
+    assert_eq!(fix.len(), 1, "{v}");
+    assert_eq!(
+        (fix[0]["title"].as_str(), fix[0]["href"].as_str(), fix[0]["flagged"].as_bool()),
+        (Some("아침 생각"), Some(CHECK), Some(true))
+    );
+    assert_eq!(fix[0]["meta"], json!(["보낸 뒤 고침", "14:02", "달라진 곳 보기"]));
+    assert_eq!(rows(section(&v, "libretto-sent"))[0]["meta"], json!(["13:18", "초안으로 받음", "보낸 뒤 고침"]));
+
+    // 고친 글 다시 보내기: 지난번에 보낸 글과 견준 달라진 곳, 리베레토에서 일어날 일, 고친 글 보내기와 이번에는 안 보냄
+    let v = page(s.served, &format!("{CHECK}.json"));
+    assert_eq!(v["title"], "고친 글 다시 보내기 | 리베레토");
+    let b = block(&v, "send");
+    assert_eq!(b["code"], "resend");
+    assert_eq!(codes(&b["notices"]), ["lib_resend_post", "lib_resend_keep"]);
+    assert!(b["notices"][0]["text"].as_str().unwrap().starts_with("공개한 글은 그대로 있습니다."), "{b}");
+    let d = &b["diff"];
+    assert_eq!((d["role"].as_str(), d["note"].as_str()), (Some("send-diff"), Some("지난번에 보낸 글과 견줌, 3곳")));
+    assert!(d["title"].is_null());
+    assert_eq!(
+        d["pieces"][0],
+        json!([{"mark": "cx", "text": "오늘은 **"}, {"mark": "ins", "text": "고친 "}, {"mark": "cx", "text": "예시** 글입니다."}])
+    );
+    assert_eq!(d["pieces"][2], json!([{"mark": "del", "text": "- 셋"}]));
+    assert_eq!(d["all"], false);
+    let views: Vec<(String, String, bool)> = d["views"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["label"].as_str().unwrap().to_owned(), c["href"].as_str().unwrap().to_owned(), c["here"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(views, [("달라진 곳".to_owned(), CHECK.to_owned(), true), ("글 전체".to_owned(), format!("{CHECK}?all=1"), false)]);
+    assert_eq!(b["hint"], "안 보내면 노트를 또 고칠 때까지 묻지 않습니다.");
+    assert_eq!(names(&b["actions"]), ["libretto_send", "libretto_skip"]);
+    assert_eq!(b["actions"][0]["label"], "고친 글 보내기");
+    assert_eq!(b["actions"][0]["fields"], json!({"v": "3", "print": LIB_PRINT_EDITED, "resend": "1"}));
+    assert_eq!(
+        (b["actions"][1]["label"].as_str(), b["actions"][1]["path"].as_str()),
+        (Some("이번에는 안 보냄"), Some(&*format!("{CHECK}/skip")))
+    );
+    assert_eq!(b["actions"][1]["fields"], json!({"v": "3"}));
+    assert!(b["body"].as_str().unwrap().ends_with("고친 문단."), "나갈 본문은 그대로 실린다");
+    let h = html(s.served, CHECK);
+    assert!(h.contains("<section class=\"chg\" data-role=\"send-diff\""), "{h}");
+    assert!(h.contains("<span class=\"cx\">오늘은 **</span><ins><span class=\"vh\">"), "{h}");
+    assert!(h.contains("<del><span class=\"vh\">"), "{h}");
+    assert!(!h.contains("data-role=\"send-body\""), "달라진 곳을 볼 때는 글 전체를 싣지 않는다");
+    assert!(h.contains("<span>고친 글 보내기</span>") && h.contains("<span>이번에는 안 보냄</span>"), "{h}");
+    assert!(h.contains(&format!("href=\"{CHECK}\" data-role=\"chip\" data-code=\"diff\" aria-current=\"page\"")), "{h}");
+    for bad in ["\u{b7}", "\u{300c}", "\u{2026}", "\u{2192}"] {
+        assert!(!h.contains(bad), "키보드에 없는 글자 {bad}");
+    }
+    // 글 전체: 나갈 본문 그대로, 칩은 글 전체가 지금
+    let h = html(s.served, &format!("{CHECK}?all=1"));
+    assert!(h.contains("<pre class=\"diff\" data-role=\"send-body\">오늘은 **고친 예시** 글입니다."), "{h}");
+    assert!(h.contains("data-code=\"all\" aria-current=\"page\""), "{h}");
+    let md = request(s.served, "GET", &format!("{CHECK}.md"), None, &served_headers()).text();
+    assert!(md.contains("## 고친 글 다시 보내기 | 아침 생각"), "{md}");
+    assert!(md.contains("### 달라진 곳 | 지난번에 보낸 글과 견줌, 3곳"), "{md}");
+    assert!(md.contains("~~- 셋~~"), "{md}");
+    assert!(md.contains(&format!("- 고친 글 보내기: `POST {CHECK}` v=3 print={LIB_PRINT_EDITED} resend=1")), "{md}");
+
+    // 이번에는 안 보냄: 본 판을 API 에 넘기고 노트 화면으로 돌아와 알린다. 손볼 글에서 빠지고 경고가 없어진다
+    let r = post(s.served, &format!("{CHECK}/skip"), "v=3", &served_form());
+    assert_eq!(location(&r), format!("{NOTE}?did=lib_skipped"));
+    assert_eq!(
+        lib_calls(&calls).pop().unwrap(),
+        ("/libretto/skip".to_owned(), Some(format!("Bearer {OWNER_TOKEN}")), json!({"item": 301, "version": 3, "actor": "user"}))
+    );
+    assert!(html(s.served, &format!("{NOTE}?did=lib_skipped")).contains("이번 고침은 리베레토로 보내지 않습니다."));
+    assert!(rows(section(&page(s.served, "/modules/libretto.json"), "libretto-fix")).is_empty());
+    let it = side_of(s.served);
+    assert_eq!(
+        (it["warn"].as_bool(), it["go"]["text"].as_str()),
+        (Some(false), Some("달라진 곳 보기")),
+        "안 보내기로 해도 가는 길은 남는다"
+    );
+    let b = block(&page(s.served, &format!("{CHECK}.json")), "send").clone();
+    assert_eq!(codes(&b["notices"]), ["lib_resend_post", "lib_resend_keep", "lib_skipped"]);
+    assert_eq!(names(&b["actions"]), ["libretto_send"]);
+    assert!(b["hint"].is_null());
+    // 안 보냄의 거절: 판이 맞지 않음, 노트가 아님. 판이 빠지면 API 까지 가지 않는다
+    let r = post(s.served, &format!("{CHECK}/skip"), "v=99", &served_form());
+    assert_eq!(location(&r), format!("{CHECK}?say=version_conflict"));
+    let r = post(s.served, "/modules/libretto/send/201/skip", "v=1", &served_form());
+    assert_eq!(location(&r), "/modules/libretto/send/201?say=not_found");
+    let n = lib_calls(&calls).len();
+    let mut j = served_form();
+    j.retain(|(k, _)| *k != "Accept");
+    j.push(("Accept", "application/json"));
+    let r = post(s.served, &format!("{CHECK}/skip"), "", &j);
+    assert_eq!((r.status, r.json()["error"].as_str()), (400, Some("bad_form")));
+    assert_eq!(lib_calls(&calls).len(), n);
+
+    // 또 고치면 다시 묻는다. 보내면 리베레토에서도 고친 글이 있어 곁에 둠(다시 보낸 글은 대개 이렇다)
+    edit_note(api.port, 3, json!({"title": "아침 생각"}));
+    assert_eq!(rows(section(&page(s.served, "/modules/libretto.json"), "libretto-fix")).len(), 1);
+    hook(api.port, "/libretto/_next", r#"{"state": "done", "answer": "held"}"#);
+    let r = post(s.served, CHECK, &format!("v=4&print={LIB_PRINT_EDITED}&resend=1"), &served_form());
+    assert_eq!(location(&r), format!("{NOTE}?did=lib_held"));
+    assert_eq!(
+        lib_calls(&calls).pop().unwrap().2,
+        json!({"item": 301, "version": 4, "print": LIB_PRINT_EDITED, "actor": "user"}),
+        "보내는 칸은 처음 보낼 때와 같다"
+    );
+    assert!(
+        html(s.served, &format!("{NOTE}?did=lib_held"))
+            .contains("새 글을 곁에 뒀습니다. 리베레토에서 열기로 가서 두 글을 견주어 골라 주세요.")
+    );
+    let it = side_of(s.served);
+    assert_eq!(it["text"], "리베레토로 보냄 | 13:18 | 글의 원본은 리베레토 | 곁에 둔 새 글이 있음");
+    assert_eq!((it["warn"].as_bool(), it["open"].as_str()), (Some(true), Some(&*format!("{LIB_SITE}/admin/drafts/engram-301"))));
+    assert!(it["go"].is_null());
+    let b = block(&page(s.served, &format!("{CHECK}.json")), "send").clone();
+    assert_eq!(codes(&b["notices"]), ["libretto_after", "already_sent"], "받은 글과 같으면 다시 막는다");
+
+    // 리베레토 목록이 그 rev 를 버렸다고 하면 같은 글도 다시 간다(초안으로 되살아남). 받으면 고친 글을 보냈다고 알린다
+    let dropped = json!({"read_at": "2026-12-28T03:05:00Z", "error": null,
+                         "answer": {"posts": [{"doc": "engram-301", "rev": 2, "state": "dropped", "title": "아침 생각"}]}});
+    hook(api.port, "/libretto/_posts", &dropped.to_string());
+    let b = block(&page(s.served, &format!("{CHECK}.json")), "send").clone();
+    assert_eq!((b["code"].as_str(), b["diff"]["note"].as_str()), (Some("resend"), Some("지난번에 보낸 글과 견줌, 0곳")));
+    assert!(html(s.served, CHECK).contains("제목과 본문이 지난번에 보낸 글과 같습니다."));
+    hook(api.port, "/libretto/_next", r#"{"state": "done"}"#);
+    let r = post(s.served, CHECK, &format!("v=4&print={LIB_PRINT_EDITED}&resend=1"), &served_form());
+    assert_eq!(location(&r), format!("{NOTE}?did=lib_resent"));
+    assert!(html(s.served, &format!("{NOTE}?did=lib_resent")).contains("고친 글을 리베레토로 보냈습니다."));
 }
 
 #[test]

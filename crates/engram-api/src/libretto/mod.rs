@@ -4,7 +4,11 @@
 //! 보낸 뒤에는 리베레토의 글이 원본이다. 저절로 나가는 글은 없다.
 //! - 모든 길이 주인만이다(모듈의 범위가 owner, 쓰기는 주인 이름표 `App::owner`). 봇은 보내지도, 보낼 글을 보지도 못한다.
 //! - 막는 것: 노트가 아님(원고 글 포함), 가릴 태그(민감)나 가린 영역, 비밀값으로 보이는 글, 빈 글, 너무 긴 글, 연결이 닫힘,
-//!   받는 쪽 주소나 토큰이 없음, 끝나지 않은 보내기가 있음, 이미 받은 노트(고친 글 다시 보내기는 아직 없다).
+//!   받는 쪽 주소나 토큰이 없음, 끝나지 않은 보내기가 있음, 마지막으로 받은 글과 똑같음(already_sent).
+//! - 고친 노트 다시 보내기(마이그레이션 123): 받은 노트를 고치면 같은 길로 다시 보낸다(같은 doc, 다음 rev, 새 id). 확인 화면에
+//!   지난번에 보낸 글과 견준 「달라진 곳」(`diff`)이 있고, 「이번에는 안 보냄」(`POST /libretto/skip`)은 노트를 또 고칠 때까지 묻지
+//!   않게 본 판만 적는다. 고친 노트 목록(`GET /libretto/resends`)은 판만 커진 노트(태그만 바꿈)를 거르려고 지금 나갈 글을 만들어
+//!   지난번 글의 지문과 견준다(`changed`). 리베레토는 거기서 고친 글이 있으면 덮지 않고 곁에 둔다(답 held).
 //! - 나갈 글은 `text::outgoing` 하나로 만든다. 확인 화면이 받은 지문(`print`)과 보낼 때 다시 만든 글의 지문이 다르면
 //!   보내지 않는다(그 사이 노트가 바뀜, 409 send_changed).
 //! - 잠시 끊기면(답 없음, 408·423·425·429·5xx) 연결이 켜진 동안만 `engram_link::WAITS` 차례로 다시 보낸다(열 번, 75시간 남짓).
@@ -267,12 +271,49 @@ impl App {
         Ok((open.unwrap_or(Value::Null), done.unwrap_or(Value::Null)))
     }
 
+    /// 그 노트의 나갈 글이 마지막으로 받은 글과 똑같은가(리베레토에서 버린 글이면 아니다, `core.link_send_same`).
+    async fn same_as_last(&self, id: i64, out: &text::Out) -> R<bool> {
+        let v = self
+            .sj(&format!(
+                "select to_jsonb(core.link_send_same({}, {id}, {}, {}))",
+                lit_str(MODULE),
+                lit_str(&out.title),
+                lit_str(&out.body)
+            ))
+            .await?;
+        Ok(matches!(v, Value::Bool(true)))
+    }
+
     /// `GET /libretto/preview?id=N`: 나갈 글 그대로, 바꾼 것(그림, 푼 링크, 사람, 안쪽 주소), 막는 까닭, 그 노트의 보낸 줄.
+    /// 받은 적이 있으면(`last`) 지난번에 보낸 글과 견준 달라진 곳(`diff`: 제목 `title`, 본문 조각 `pieces`), 똑같은가(`same`),
+    /// 「이번에는 안 보냄」으로 지금 판을 넘겼는가(`skipped`)도 싣는다.
     pub async fn libretto_preview(&self, q: &Q) -> R {
         let id = need_id(q)?;
         let b = self.build(id).await?;
         let state = self.libretto_state().await?;
         let (open, last) = self.rows_of(id).await?;
+        let sent = match &last {
+            Value::Null => Value::Null,
+            l => self.sj(&format!("select coalesce(core.link_send_get({}, {}), 'null'::jsonb)", lit_str(MODULE), int_of(l, "id"))).await?,
+        };
+        let same = !matches!(sent, Value::Null) && self.same_as_last(id, &b.out).await?;
+        let diff = match &sent {
+            Value::Null => Value::Null,
+            v => {
+                let (t0, b0) = (s_of(v, "title"), s_of(v, "body"));
+                let title = if t0 == b.out.title {
+                    Value::Null
+                } else {
+                    Value::dict([("before", Value::str(t0)), ("after", Value::str(&b.out.title))])
+                };
+                let mut d = crate::diff::weave_json(b0, &b.out.body);
+                if let Value::Dict(m) = &mut d {
+                    m.insert("title".into(), title);
+                }
+                d
+            }
+        };
+        let skipped = !matches!(last, Value::Null) && int_of(&last, "skip_version") >= b.version;
         let mut blocks: Vec<&str> = b.blocks.clone();
         if !matches!(at(&state, "on"), Ok(Value::Bool(true))) {
             blocks.push("link_off");
@@ -283,7 +324,7 @@ impl App {
         if !matches!(open, Value::Null) {
             blocks.push("send_open");
         }
-        if !matches!(last, Value::Null) {
+        if same {
             blocks.push("already_sent");
         }
         Ok(Value::dict([
@@ -307,7 +348,47 @@ impl App {
             ("site", at(&state, "site").cloned().unwrap_or(Value::Null)),
             ("open", open),
             ("last", last),
+            ("same", Value::Bool(same)),
+            ("skipped", Value::Bool(skipped)),
+            ("diff", diff),
         ]))
+    }
+
+    /// `POST /libretto/skip {item, version}`: 고친 노트를 이번에는 보내지 않는다(주인만). 본 판(`version`)을 마지막으로 받은 줄에
+    /// 적어 두고, 노트를 또 고칠 때까지 고친 노트 목록(`GET /libretto/resends`)에 내지 않는다. 아무것도 나가지 않는다.
+    pub async fn libretto_skip(&self, d: D) -> R {
+        let w = self.owner(&d)?;
+        let id = need_int(&d, "item")?;
+        let version = need_int(&d, "version")?;
+        self.sj(&format!("select core.link_send_skip({w}, {}, {id}, {version})", lit_str(MODULE))).await
+    }
+
+    /// `GET /libretto/resends?item=N&limit=50`: 받은 뒤에 고친 노트(`core.link_resends`). 줄마다 지금 노트로 나갈 글을 만들어
+    /// 지난번 글과 다른가(`changed`)를 단다. 판만 커지고 나갈 글이 같으면(태그만 바꿈) `changed` 가 false 다. 지문은 싣지 않는다.
+    /// `item` 이 없으면 「이번에는 안 보냄」으로 넘긴 노트는 빠진다.
+    pub async fn libretto_resends(&self, q: &Q) -> R {
+        let item = match first(q, "item") {
+            Some(s) if !s.is_empty() => {
+                s.parse::<i64>().ok().filter(|n| *n > 0).ok_or_else(|| crate::fail::bad("item 은 숫자"))?.to_string()
+            }
+            _ => "null".to_owned(),
+        };
+        let limit = crate::args::need_limit(q, 50, 200, "limit")?;
+        let rows = self.sj(&format!("select core.link_resends({}, {item}, {limit})", lit_str(MODULE))).await?;
+        let Value::List(rows) = rows else { return Ok(Value::List(Vec::new())) };
+        let mut out = Vec::with_capacity(rows.len());
+        for mut r in rows {
+            // 그 사이 지워졌거나 노트가 아니게 된 것은 빠진다
+            let Ok(b) = self.build(int_of(&r, "item_id")).await else { continue };
+            let changed = b.print != s_of(&r, "print");
+            if let Value::Dict(m) = &mut r {
+                m.shift_remove("print");
+                m.insert("changed".into(), Value::Bool(changed));
+                m.insert("blocks".into(), Value::List(b.blocks.iter().map(|c| Value::str(*c)).collect()));
+            }
+            out.push(r);
+        }
+        Ok(Value::List(out))
     }
 
     /// `POST /libretto/send {item, version, print}`: 주인만. 확인 화면에서 본 글(지문)과 같을 때만 보낸다.

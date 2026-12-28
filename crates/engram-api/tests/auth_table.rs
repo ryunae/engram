@@ -250,11 +250,13 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/libretto", OWNER_READ),
     ("GET", "/libretto/posts", OWNER_READ),
     ("GET", "/libretto/preview", OWNER_READ),
+    ("GET", "/libretto/resends", OWNER_READ),
     ("GET", "/libretto/send", OWNER_READ),
     ("GET", "/libretto/sends", OWNER_READ),
     ("POST", "/libretto/again", OWNER_WRITE),
     ("POST", "/libretto/cancel", OWNER_WRITE),
     ("POST", "/libretto/send", OWNER_WRITE),
+    ("POST", "/libretto/skip", OWNER_WRITE),
     ("POST", "/libretto/switch", OWNER_WRITE),
 ];
 

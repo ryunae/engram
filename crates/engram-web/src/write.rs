@@ -36,6 +36,10 @@
 //! - 리베레토로 보내기(`POST /modules/libretto/send/{노트}`): 사람만. 보내기 전 확인 화면이 본 노트 판(`v`)과 나갈 글의
 //!   지문(`print`)을 주인 토큰, 주인 이름표로 API `POST /libretto/send` 에 넘긴다. 그사이 노트나 나갈 글이 바뀌면 API 가
 //!   거절한다(version_conflict, send_changed). 받으면 노트 화면으로, 늦거나 끊기거나 거절되면 그 보낸 줄 화면으로 간다.
+//!   이미 받은 노트를 고친 뒤 다시 보내는 것도 같은 길이다(같은 doc, 다음 rev). 지난번에 받은 글과 제목, 본문이 똑같으면
+//!   API 가 already_sent 로 거절한다. 받으면 노트 화면으로 가서 받은 답(초안을 바꿈, 곁에 둠)을 알린다.
+//! - 이번에는 안 보냄(`POST /modules/libretto/send/{노트}/skip`): 사람만. 고친 노트를 이번에는 보내지 않는다(본 판 `v`).
+//!   API `POST /libretto/skip` 이 그 판까지를 적어 두고, 노트를 또 고치기 전까지 손볼 글에서 묻지 않는다.
 //! - 다시 보내기·보내기 취소(`POST /modules/libretto/sends/{줄}/again|cancel`): 사람만. 멈춘 보내기(다시 보낼 차례, 꺼져서 멈춤,
 //!   멈춤)만 된다. 다시 보내기는 같은 글, 같은 메시지 id 다. 취소해도 앞서 보낸 것이 이미 도착했을 수 있다.
 //!
@@ -704,6 +708,7 @@ const LIB_CODES: &[&str] = &[
     "link_too_long",
     "send_open",
     "already_sent",
+    "not_sent",
     "send_busy",
     "send_closed",
     "not_owner",
@@ -741,6 +746,17 @@ async fn libretto_send(web: &Web, who: &Caller, id: &str, form: &Form) -> Result
     web.api.send(b, "POST", "/libretto/send", &body).await.map_err(lib_fail)
 }
 
+/// 고친 노트를 이번에는 보내지 않는다. 확인 화면이 본 판(`v`)까지를 API 가 적어 두고, 노트를 또 고치면 다시 묻는다.
+async fn libretto_skip(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Value, Fail> {
+    if !digits(id) {
+        return Err((404, "not_found"));
+    }
+    let v = form.get("v").filter(|v| digits(v)).ok_or((400, "bad_form"))?;
+    let (owner, b) = lib_owner(web, who)?;
+    let body = Value::dict([("item", num(id)), ("version", num(v)), ("actor", owner)]);
+    web.api.send(b, "POST", "/libretto/skip", &body).await.map_err(lib_fail)
+}
+
 /// 멈춘 보내기를 같은 글로 다시 보내거나(`again`) 취소한다(`cancel`).
 async fn libretto_row(web: &Web, who: &Caller, sid: &str, what: &str) -> Result<Value, Fail> {
     if !digits(sid) {
@@ -751,9 +767,12 @@ async fn libretto_row(web: &Web, who: &Caller, sid: &str, what: &str) -> Result<
     web.api.send(b, "POST", &format!("/libretto/{what}"), &body).await.map_err(lib_fail)
 }
 
-/// 보낸 줄의 상태를 알림 코드로.
-fn lib_did(row: &Value) -> &'static str {
+/// 보낸 줄의 상태를 알림 코드로. 받은 줄은 받은 답으로 가른다: 곁에 둠(리베레토에서도 고친 글이 있음), 고친 글을 받음
+/// (`resend`: 고친 글 다시 보내기 화면에서 보냄), 처음 받음. rev 로 가르지 않는다(취소한 보내기도 rev 를 하나 쓴다).
+fn lib_did(row: &Value, resend: bool) -> &'static str {
     match text(row, "state") {
+        Some("done") if text(row, "answer") == Some("held") => "lib_held",
+        Some("done") if resend => "lib_resent",
         Some("done") => "lib_sent",
         Some("retry") => "lib_retry",
         Some("stopped" | "off") => "lib_stopped",
@@ -776,23 +795,25 @@ fn lib_back(form: &Form, sid: &str) -> String {
 fn lib_answer(fmt: Format, name: &str, first: &str, form: &Form, got: Result<Value, Fail>) -> Response {
     use crate::views::libretto::{SEND_PREFIX, SENT_PREFIX};
     let back = match name {
-        "libretto_send" => format!("{SEND_PREFIX}{first}"),
+        "libretto_send" | "libretto_skip" => format!("{SEND_PREFIX}{first}"),
         "libretto_cancel" => lib_back(form, first),
         _ => format!("{SENT_PREFIX}{first}"),
     };
     match (fmt, got) {
         (Format::Html, Ok(row)) => {
-            let did = lib_did(&row);
+            let did = if name == "libretto_skip" { "lib_skipped" } else { lib_did(&row, form.get("resend") == Some("1")) };
             let sid = int(&row, "id").unwrap_or_else(|| first.to_owned());
             see(match (name, did) {
-                ("libretto_send", "lib_sent") => format!("{}{first}?did=lib_sent", crate::views::item::PREFIX),
+                ("libretto_send", "lib_sent" | "lib_resent" | "lib_held") | ("libretto_skip", _) => {
+                    format!("{}{first}?did={did}", crate::views::item::PREFIX)
+                }
                 ("libretto_cancel", _) => format!("{back}?did={did}"),
                 _ => format!("{SENT_PREFIX}{sid}?did={did}"),
             })
         }
         (Format::Html, Err((_, code))) => see(format!("{back}?say={code}")),
         (fmt, Ok(row)) => {
-            let did = lib_did(&row);
+            let did = if name == "libretto_skip" { "lib_skipped" } else { lib_did(&row, form.get("resend") == Some("1")) };
             let sid = int(&row, "id").unwrap_or_default();
             let title = text(&row, "title").unwrap_or("");
             let href = format!("{SENT_PREFIX}{sid}");
@@ -2105,6 +2126,7 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         "propose" => propose(web, who, &form).await,
         "module" => return door_answer(fmt, first, door_back(&form), door_set(web, who, first, &form).await),
         "libretto_send" => return lib_answer(fmt, action.name, first, &form, libretto_send(web, who, first, &form).await),
+        "libretto_skip" => return lib_answer(fmt, action.name, first, &form, libretto_skip(web, who, first, &form).await),
         "libretto_again" => return lib_answer(fmt, action.name, first, &form, libretto_row(web, who, first, "again").await),
         "libretto_cancel" => return lib_answer(fmt, action.name, first, &form, libretto_row(web, who, first, "cancel").await),
         "star_split" => match star_split(web, who, first, &form).await {
