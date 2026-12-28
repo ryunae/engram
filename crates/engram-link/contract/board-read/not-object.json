@@ -1,0 +1,12 @@
+{
+  "why": "JSON 객체가 아님",
+  "room": "https://room.example:8611",
+  "answer": [
+    1,
+    2
+  ],
+  "expect": {
+    "error": "bad_data",
+    "field": ""
+  }
+}

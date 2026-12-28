@@ -3,6 +3,7 @@
 //! API 둘을 함께 부른다: `/todos`(안 끝난 할 일, 날짜 빠른 것부터 500개까지, 날짜 없는 것은 뒤), `/day`(오늘 끝낸 일).
 //! 줄은 지금 선과 같은 공용 줄이고(끝내기, 그만두기, 끝낸 일은 다시 열기) 동작 뒤에는 이 화면으로 돌아온다(`back`).
 //! 500개를 넘으면 잘린 것은 날짜 없는 할 일 쪽이라 그 구역에 「n개 더」를 보인다.
+//! 론도 연결이 켜져 있으면 맨 아래에 「론도가 끝낸 일」(연결의 표, `views::rondo::task_lines`)을 붙인다. 줄이 없으면 구역도 없다.
 
 use std::collections::BTreeMap;
 
@@ -55,10 +56,14 @@ fn done_rows(c: &Ctx, day: &Value) -> Vec<Row> {
     rows.into_iter().map(|(_, r)| r).collect()
 }
 
-pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
+pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>, fresh: bool) -> Doc {
     let b = bearer(who, || web.cfg.owner_token());
     let c = Ctx::at(web);
-    let (todos, day) = tokio::join!(web.api.get(b.clone(), "/todos".to_owned()), web.api.get(b, format!("/day?date={}", c.today)));
+    let (todos, day, rondo) = tokio::join!(
+        web.api.get(b.clone(), "/todos".to_owned()),
+        web.api.get(b, format!("/day?date={}", c.today)),
+        crate::views::rondo::task_lines(web, who, fresh)
+    );
     let todos = match todos {
         Ok(v) => v,
         Err(e) => {
@@ -104,6 +109,8 @@ pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
         Block::Section(undated),
         Block::Section(section(role::SEC_TASKS_DONE, words::SEC_TASKS_DONE, None, one(done), words::EMPTY_TASKS_DONE)),
     ];
+    // 론도가 끝낸 일(연결을 켠 뒤, 주인 화면에서만). 줄이 없으면 구역도 없다
+    d.blocks.extend(rondo);
     d.toast = now::toast_at(&d, flash, Some(PATH));
     d
 }

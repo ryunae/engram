@@ -1,0 +1,34 @@
+{
+  "why": "작업실 주소를 등록하지 않았으면 url 을 하나도 두지 않음",
+  "room": "",
+  "answer": {
+    "type": "board.read.v1",
+    "at": "2026-12-28T17:30:09+09:00",
+    "jobs": [
+      {
+        "group": "on",
+        "title": "글",
+        "repo": "garden",
+        "at": "2026-12-28T17:00:00+09:00",
+        "url": "https://room.example:8611/#job-1"
+      }
+    ]
+  },
+  "expect": {
+    "type": "board.read.v1",
+    "at": "2026-12-28T17:30:09+09:00",
+    "jobs": [
+      {
+        "group": "on",
+        "title": "글",
+        "repo": "garden",
+        "at": "2026-12-28T17:00:00+09:00",
+        "job": null,
+        "state": null,
+        "step": null,
+        "url": null,
+        "pr": null
+      }
+    ]
+  }
+}

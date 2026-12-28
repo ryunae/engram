@@ -245,6 +245,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     // 론도 연결. 상태와 여닫기는 주인만
     ("GET", "/rondo", OWNER_READ),
     ("GET", "/rondo/memories", OWNER_READ),
+    ("GET", "/rondo/board", OWNER_READ),
+    ("GET", "/rondo/lines", OWNER_READ),
     ("POST", "/rondo/switch", OWNER_WRITE),
     // 리베레토로 보내기. 상태, 확인 글, 보낸 목록, 읽어 온 글 목록까지 주인만(나갈 글을 봇이 미리 보지 못하게)
     ("GET", "/libretto", OWNER_READ),

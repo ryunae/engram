@@ -11,6 +11,7 @@ pub enum Kind {
     WorkResult,
     DraftPut,
     PostsRead,
+    BoardRead,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +23,7 @@ pub enum Way {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::ContextRead, Kind::WorkResult, Kind::DraftPut, Kind::PostsRead];
+    pub const ALL: [Kind; 5] = [Kind::ContextRead, Kind::WorkResult, Kind::DraftPut, Kind::PostsRead, Kind::BoardRead];
 
     /// 봉투의 `type` 이고 연결 등록부에 적는 이름.
     pub fn name(self) -> &'static str {
@@ -31,6 +32,7 @@ impl Kind {
             Kind::WorkResult => "work.result.v1",
             Kind::DraftPut => "draft.put.v1",
             Kind::PostsRead => "posts.read.v1",
+            Kind::BoardRead => "board.read.v1",
         }
     }
 
@@ -40,7 +42,7 @@ impl Kind {
 
     pub fn way(self) -> Way {
         match self {
-            Kind::ContextRead | Kind::PostsRead => Way::Read,
+            Kind::ContextRead | Kind::PostsRead | Kind::BoardRead => Way::Read,
             Kind::WorkResult | Kind::DraftPut => Way::Message,
         }
     }
@@ -123,7 +125,7 @@ impl Body {
     pub(crate) fn read(kind: Kind, data: Map<String, Value>) -> Result<Option<(Body, Vec<String>)>, Refusal> {
         let mut c = Cells::data(data);
         let body = match kind {
-            Kind::ContextRead | Kind::PostsRead => return Ok(None),
+            Kind::ContextRead | Kind::PostsRead | Kind::BoardRead => return Ok(None),
             Kind::WorkResult => {
                 let (title, result) = (c.line("title", 200)?, c.line("result", 500)?);
                 let repo = c.maybe_line("repo", 140)?;

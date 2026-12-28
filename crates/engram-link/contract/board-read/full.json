@@ -1,0 +1,136 @@
+{
+  "why": "세 묶음, 모르는 상태와 칸, 빈 제목, 작업실 밖의 주소와 모양이 다른 PR 은 그 칸만 버림, null 은 없는 칸과 같음",
+  "room": "https://room.example:8611",
+  "answer": {
+    "type": "board.read.v1",
+    "at": "2026-12-28T17:30:09+09:00",
+    "jobs": [
+      {
+        "group": "me",
+        "title": "키로 쓰는 AI",
+        "repo": "garden",
+        "at": "2026-12-28T17:29:40+09:00",
+        "job": "garden/key-ai",
+        "state": "승인 기다림",
+        "step": 4,
+        "url": "https://room.example:8611/#job-1f0c"
+      },
+      {
+        "group": "me",
+        "title": "이어 갈 앱이 없는 일",
+        "repo": "garden",
+        "at": "2026-12-28T17:10:00+09:00",
+        "state": "이어 갈 앱 없음",
+        "url": "https://elsewhere.example/#job-9"
+      },
+      {
+        "group": "on",
+        "title": "첫 화면 다듬기",
+        "repo": "orchard",
+        "at": "2026-12-28T16:00:00.250+09:00",
+        "job": "orchard/first-screen",
+        "state": "새로 생긴 상태",
+        "step": 2,
+        "mood": "여기 적지 않은 칸은 읽지 않는다"
+      },
+      {
+        "group": "on",
+        "title": "",
+        "repo": "orchard",
+        "at": "2026-12-28T15:00:00Z"
+      },
+      {
+        "group": "done",
+        "title": "첫 화면 빨리",
+        "repo": "garden",
+        "at": "2026-12-28T16:49:00+09:00",
+        "job": "garden/fast",
+        "url": "https://room.example:8611/#job-77aa",
+        "pr": "https://github.com/example/garden/pull/32"
+      },
+      {
+        "group": "done",
+        "title": "PR 모양이 다른 일",
+        "repo": "garden",
+        "at": "2026-12-28T12:00:00+09:00",
+        "job": "garden/odd-pr",
+        "pr": "https://github.com/example/garden/issues/7",
+        "state": null,
+        "step": null,
+        "url": null
+      }
+    ]
+  },
+  "expect": {
+    "type": "board.read.v1",
+    "at": "2026-12-28T17:30:09+09:00",
+    "jobs": [
+      {
+        "group": "me",
+        "title": "키로 쓰는 AI",
+        "repo": "garden",
+        "at": "2026-12-28T17:29:40+09:00",
+        "job": "garden/key-ai",
+        "state": "승인 기다림",
+        "step": 4,
+        "url": "https://room.example:8611/#job-1f0c",
+        "pr": null
+      },
+      {
+        "group": "me",
+        "title": "이어 갈 앱이 없는 일",
+        "repo": "garden",
+        "at": "2026-12-28T17:10:00+09:00",
+        "job": null,
+        "state": "이어 갈 앱 없음",
+        "step": null,
+        "url": null,
+        "pr": null
+      },
+      {
+        "group": "on",
+        "title": "첫 화면 다듬기",
+        "repo": "orchard",
+        "at": "2026-12-28T16:00:00.250+09:00",
+        "job": "orchard/first-screen",
+        "state": "새로 생긴 상태",
+        "step": 2,
+        "url": null,
+        "pr": null
+      },
+      {
+        "group": "on",
+        "title": "",
+        "repo": "orchard",
+        "at": "2026-12-28T15:00:00Z",
+        "job": null,
+        "state": null,
+        "step": null,
+        "url": null,
+        "pr": null
+      },
+      {
+        "group": "done",
+        "title": "첫 화면 빨리",
+        "repo": "garden",
+        "at": "2026-12-28T16:49:00+09:00",
+        "job": "garden/fast",
+        "state": null,
+        "step": null,
+        "url": "https://room.example:8611/#job-77aa",
+        "pr": "https://github.com/example/garden/pull/32"
+      },
+      {
+        "group": "done",
+        "title": "PR 모양이 다른 일",
+        "repo": "garden",
+        "at": "2026-12-28T12:00:00+09:00",
+        "job": "garden/odd-pr",
+        "state": null,
+        "step": null,
+        "url": null,
+        "pr": null
+      }
+    ]
+  }
+}

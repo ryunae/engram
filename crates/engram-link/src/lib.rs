@@ -12,10 +12,13 @@
 //! | `work.result.v1` | 론도가 엔그램으로 보냄 | [`WorkResult`] |
 //! | `draft.put.v1` | 엔그램이 리베레토로 보냄 | [`DraftPut`] |
 //! | `posts.read.v1` | 엔그램이 리베레토에서 읽음 | [`PostsRead`] |
+//! | `board.read.v1` | 엔그램이 론도 작업실에서 읽음 | [`BoardRead`] |
 //!
 //! 읽기는 봉투를 쓰지 않는다. `context.read.v1` 은 지금 운영 중인 `GET /brief`(물음 `repo=주인/이름`, 없어도 됨)의 답이 그대로
 //! v1 이다. 그래서 론도는 고치지 않아도 된다. `posts.read.v1` 은 보내기와 같은 연결 주소의 `GET` 이고 묻는 법과 답의 칸은
-//! `src/posts.rs` 머리말에 있다([`PostsRead`]). 읽기의 이름은 연결마다 무엇을 허락했는지 적는 데 쓴다.
+//! `src/posts.rs` 머리말에 있다([`PostsRead`]). `board.read.v1` 은 작업실의 토큰 없는 `GET` 이고 칸은 `src/board.rs` 머리말에 있다
+//! ([`BoardRead`]). 론도는 이것으로 작업 목록을 내놓고 엔그램에 보내지 않는다(`work.result.v1` 은 쓰지 않지만 지우지 않는다).
+//! 읽기의 이름은 연결마다 무엇을 허락했는지 적는 데 쓴다.
 //!
 //! # 판
 //! 꼭 있지 않아도 되는 칸을 더하거나 검사를 느슨하게 하는 것은 같은 판이다. 칸을 빼거나, 뜻을 바꾸거나, 꼭 있어야 하는 칸을
@@ -42,12 +45,14 @@
 //! # 새 종류 더하기
 //! [`Kind`] 에 하나, [`Body`] 에 하나를 더하고 빌드가 멈추는 자리를 채운 뒤 `contract/` 에 예시를 둔다. 쓸 모듈이 생길 때만 더한다.
 
+mod board;
 mod cells;
 mod kinds;
 mod posts;
 mod receive;
 mod send;
 
+pub use board::{BOARD_MAX, BOARD_TYPE, BoardJob, BoardRead, JOBS_MOST, JobGroup, is_job, is_pr};
 pub use kinds::{Body, ContextRead, DraftPut, Kind, Memory, Way, WorkResult};
 pub use posts::{POSTS_MAX, POSTS_MOST, Post, PostState, PostsRead};
 pub use receive::{Code, KEEP_MAX, MAX, Received, Refusal, What, receive, repeat};

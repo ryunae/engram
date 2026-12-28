@@ -1,0 +1,21 @@
+{
+  "why": "url 은 300자까지",
+  "room": "https://room.example:8611",
+  "answer": {
+    "type": "board.read.v1",
+    "at": "2026-12-28T17:30:09+09:00",
+    "jobs": [
+      {
+        "group": "on",
+        "title": "글",
+        "repo": "garden",
+        "at": "2026-12-28T17:00:00+09:00",
+        "url": "https://room.example:8611/#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ]
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "jobs.0.url"
+  }
+}

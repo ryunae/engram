@@ -1,0 +1,13 @@
+{
+  "why": "type 이 다름",
+  "room": "https://room.example:8611",
+  "answer": {
+    "type": "board.put.v1",
+    "at": "2026-12-28T17:30:09+09:00",
+    "jobs": []
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "type"
+  }
+}

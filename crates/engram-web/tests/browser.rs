@@ -786,7 +786,7 @@ fn links_and_module_pages_fit_every_width() {
     let (open, to) = (s.local, s.served);
     let pages = |on: bool| -> Vec<(&'static str, &'static str)> {
         if on {
-            vec![("/modules", "links-on"), ("/modules/rondo", "rondo-on"), ("/now", "now-rondo-tab")]
+            vec![("/modules", "links-on"), ("/modules/rondo", "rondo-on"), ("/now", "now-rondo-tab"), ("/tasks", "tasks-rondo")]
         } else {
             vec![("/modules", "links-off"), ("/modules/rondo", "rondo-off"), ("/modules/libretto", "libretto-off")]
         }
@@ -817,6 +817,23 @@ fn links_and_module_pages_fit_every_width() {
                         a.eq(p.count("[data-role=module][data-state=on] [data-role=link-settings]"), 1, format!("{what} 연결 설정"));
                         a.eq(p.count("[data-section=rondo-memories] [data-role=row]"), 2, format!("{what} 론도가 읽는 기억 둘"));
                         a.eq(p.count("[data-role=tab][data-module=rondo][aria-current=page]"), 1, format!("{what} 론도 칸이 열림"));
+                        // 작업 목록: 나를 기다림 하나, 하는 중 둘, 끝남 둘. 링크 있는 줄은 줄 전체를 누른다
+                        a.eq(p.count("[data-section=rondo-me] [data-role=row]"), 1, format!("{what} 나를 기다림"));
+                        a.eq(p.count("[data-section=rondo-on] [data-role=row]"), 2, format!("{what} 하는 중"));
+                        a.eq(p.count("[data-section=rondo-done] [data-role=row]"), 2, format!("{what} 끝남"));
+                        a.eq(
+                            p.count(":is([data-section=rondo-me], [data-section=rondo-on], [data-section=rondo-done]) [data-role=row].go"),
+                            3,
+                            format!("{what} 작업실로 가는 줄"),
+                        );
+                        a.eq(p.count("[data-section^=rondo-] a[target]"), 0, format!("{what} 작업실은 같은 창"));
+                        a.eq(p.count("[data-role=notice]"), 0, format!("{what} 다 읽었으면 알림 없음"));
+                    }
+                    "tasks-rondo" => {
+                        a.eq(p.count("[data-section=tasks-rondo] [data-role=row]"), 2, format!("{what} 론도가 끝낸 일 둘"));
+                        a.eq(p.count("[data-section=tasks-rondo] a[target=_blank]"), 2, format!("{what} PR 은 새 창"));
+                        let last = p.eval("[...document.querySelectorAll('[data-role=section]')].pop().dataset.section");
+                        a.eq(last.as_str().unwrap_or(""), "tasks-rondo", format!("{what} 맨 아래"));
                     }
                     "rondo-off" => a.eq(p.count("[data-role=notice][data-code=link_off]"), 1, format!("{what} 꺼졌다는 알림")),
                     "libretto-off" => a.eq(p.count("[data-role=notice][data-code=link_off]"), 1, format!("{what} 꺼졌다는 알림")),
@@ -862,7 +879,50 @@ fn links_and_module_pages_fit_every_width() {
     a.check(&mut c, "turn rondo on from a phone");
     drop(p);
 
+    // 작업실에서 읽어 온 목록(지어낸 것)과 「할 일」에 붙는 줄
+    let owner = format!("Bearer {OWNER_TOKEN}");
+    let set_board = |board: serde_json::Value| {
+        let body = board.to_string();
+        let r = request(
+            api.port,
+            "POST",
+            "/rondo/_board",
+            Some(body.as_bytes()),
+            &[("Authorization", owner.as_str()), ("Content-Type", "application/json")],
+        );
+        assert_eq!(r.status, 200);
+    };
+    let read = json!({"answer": board_example(), "read_at": "2026-12-28T05:30:00Z", "lines": board_lines_example()});
+    set_board(read.clone());
     visit(&mut b, &mut c, true);
+
+    // 못 읽음(맥이 폴더를 막음): 알림과 마지막 목록, 메뉴 칸 경고 그림. 폰과 넓은 화면
+    let mut failed = read;
+    failed["error"] = json!("folder_blocked");
+    failed["status"] = json!(503);
+    set_board(failed);
+    for (w, h, kind) in VIEWS.into_iter().filter(|v| v.0 == 360 || v.0 == 1440) {
+        let mut view = View::new(w, h);
+        if kind == "phone" {
+            view = view.phone();
+        }
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        p.goto(&format!("http://127.0.0.1:{open}/modules/rondo"));
+        p.wait_for("document.readyState === 'complete'");
+        let what = format!("rondo-failed {w}");
+        let mut a = Asserts::default();
+        a.eq(p.count("[data-role=notice][data-code=rondo_board_failed]"), 1, format!("{what} 못 읽은 까닭"));
+        a.eq(p.count("[data-section=rondo-me] [data-role=row]"), 1, format!("{what} 마지막 목록은 그대로"));
+        a.eq(p.count("[data-role=tab][data-module=rondo].wn"), 1, format!("{what} 메뉴 칸 경고 그림"));
+        let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+        a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+        let errors = p.errors(&[]);
+        a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+        if let Some(d) = &shots {
+            shoot(&mut p, d, &format!("rondo-failed-{w}"), w, h, true);
+        }
+        a.check(&mut c, &what);
+    }
 }
 
 /// 옛 화면에서 여는 것(`/old`)과 위 막대의 「옛 화면」. 네 폭에서 목록 줄이 모두 옛 화면 주소로 가고, 막대와 줄이 넘치지 않는다.

@@ -126,6 +126,8 @@ pub const SEC_TASKS_TODAY: &str = "tasks-today";
 pub const SEC_TASKS_AHEAD: &str = "tasks-ahead";
 pub const SEC_TASKS_UNDATED: &str = "tasks-undated";
 pub const SEC_TASKS_DONE: &str = "tasks-done";
+/// 론도가 켠 뒤에 끝낸 일(연결의 표, 주인 화면에서만).
+pub const SEC_TASKS_RONDO: &str = "tasks-rondo";
 /// 항목 화면의 상태 동작 줄(끝내기, 그만두기, 다시 열기, 휴지통으로, 되살리기).
 pub const ITEM_ACTS: &str = "item-acts";
 /// 잇기 양식(앞일, 사람과 장소), 그 여는 길(자세히 칸의 「더 잇기」), 떼기 단추가 있는 이어진 항목.

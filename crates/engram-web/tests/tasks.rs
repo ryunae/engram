@@ -306,3 +306,70 @@ fn link_a_prior_task_and_a_person_to_a_task() {
     // 꾸민 양식
     assert_eq!(location(&post(s.served, "/items/201/links", "kind=related&to=221&back=%2Fitems%2F201", &form)), "/items/201?say=bad_form");
 }
+
+/// 가짜 API 의 론도 줄 읽기(`GET /rondo/lines`, 물음표 뒤까지).
+fn line_reads(seen: &Seen) -> Vec<String> {
+    seen.lock().unwrap().iter().filter(|(p, _)| p.starts_with("/rondo/lines")).map(|(p, _)| p.clone()).collect()
+}
+
+#[test]
+fn rondo_finished_jobs_join_the_task_list_only_while_on() {
+    let (api, seen, _) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let owner = format!("Bearer {OWNER_TOKEN}");
+    let body = json!({"answer": board_example(), "read_at": "2026-12-28T05:30:00Z", "lines": board_lines_example()}).to_string();
+    let r = request(
+        api.port,
+        "POST",
+        "/rondo/_board",
+        Some(body.as_bytes()),
+        &[("Authorization", owner.as_str()), ("Content-Type", "application/json")],
+    );
+    assert_eq!(r.status, 200);
+    let has = |v: &Value| v["blocks"].as_array().unwrap().iter().any(|b| b["section"] == "tasks-rondo");
+    // 꺼져 있으면 구역이 없다
+    let mut h = served_headers();
+    h.push(("Accept", "application/json"));
+    let v = request(s.served, "GET", "/tasks.json", None, &h).json();
+    assert!(!has(&v), "{v}");
+    // 켜면 맨 아래에 붙는다: 제목, 저장소, 끝난 때, PR 번호, PR 링크(새 창)
+    post(s.served, "/modules/rondo", "on=1", &served_form());
+    let v = request(s.served, "GET", "/tasks.json", None, &h).json();
+    assert_eq!(line_reads(&seen).last().map(String::as_str), Some("/rondo/lines?limit=20"), ".json 은 읽어 둔 것만");
+    let last = v["blocks"].as_array().unwrap().last().unwrap();
+    assert_eq!((last["section"].as_str(), last["title"].as_str()), (Some("tasks-rondo"), Some("론도가 끝낸 일")));
+    let rows = last["groups"][0]["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["title"], "첫 화면 빨리 열기");
+    assert_eq!(rows[0]["meta"], json!(["garden", "13:10", "PR 32"]));
+    assert_eq!((rows[0]["href"].as_str(), rows[0]["away"].as_bool()), (Some("https://github.com/example/garden/pull/32"), Some(true)));
+    assert!(rows[0]["actions"].as_array().unwrap().is_empty(), "엔그램 할 일이 아니라 다시 열기가 없다");
+    assert_eq!(rows[1]["meta"], json!(["orchard", "12월 26일 토요일", "PR 7"]));
+    // HTML: 사람이 열면 먼저 물어 본다. PR 은 새 창
+    let html = get(s.served, "/tasks").text();
+    assert_eq!(line_reads(&seen).last().map(String::as_str), Some("/rondo/lines?limit=20&fresh=1"));
+    assert!(html.contains("<h2 id=\"h-tasks-rondo\">론도가 끝낸 일</h2>"), "{html}");
+    assert!(
+        html.contains(
+            "<a class=\"t\" href=\"https://github.com/example/garden/pull/32\" target=\"_blank\" rel=\"noopener noreferrer\">첫 화면 빨리 열기</a>"
+        ),
+        "{html}"
+    );
+    // 봇은 부르지도 않고 보지도 못한다
+    let n = line_reads(&seen).len();
+    let bot = format!("Bearer {BOT_TOKEN}");
+    let r = request(s.local, "GET", "/tasks", None, &[("Authorization", bot.as_str()), ("Accept", "application/json")]);
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(!has(&r.json()));
+    assert_eq!(line_reads(&seen).len(), n);
+    // 끄면 다시 없다
+    post(s.served, "/modules/rondo", "on=0", &served_form());
+    let v = request(s.served, "GET", "/tasks.json", None, &h).json();
+    assert!(!has(&v), "{v}");
+    // 설정에 론도가 없으면 묻지 않는다
+    let s2 = site(&api.url(), "[modules]\nenabled = [\"work\"]\n");
+    let n = line_reads(&seen).len();
+    let v = request(s2.served, "GET", "/tasks.json", None, &h).json();
+    assert!(!has(&v));
+    assert_eq!(line_reads(&seen).len(), n);
+}

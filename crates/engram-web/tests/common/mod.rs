@@ -711,6 +711,8 @@ struct Store {
     door: (bool, Option<String>),
     /// 살아 있는 론도 토큰 수. 0 이면 켜도 「연결 전」이다(시험만 `POST /rondo/_tokens` 로 바꾼다).
     door_tokens: usize,
+    /// 론도 작업실에서 읽어 온 작업 목록(`POST /rondo/_board`). 처음은 한 번도 묻지 않음.
+    board: Option<Value>,
     /// 별 나누기로 「요리 연습」 아래에 생긴 별: (묶음, 별 번호, 이름, 옮긴 수). 묶음을 되돌리면 빠진다.
     pub made: Vec<(i64, i64, String, i64)>,
     /// 「요리 연습」 나누기 권하기를 넘겼다.
@@ -900,6 +902,7 @@ impl Store {
             sets: sets().into_iter().map(|x| (x["id"].as_i64().unwrap(), x)).collect(),
             door: (false, None),
             door_tokens: 1,
+            board: None,
             made: Vec::new(),
             skipped: false,
             next_id: 900,
@@ -1326,9 +1329,57 @@ fn proposal_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, 
     }
 }
 
-/// 론도 연결 상태(`GET /rondo`), 갈 기억 목록(`GET /rondo/memories`), 스위치(`POST /rondo/switch`). API 처럼 주인 토큰만 받는다.
+/// 론도 연결 상태(`GET /rondo`), 갈 기억 목록(`GET /rondo/memories`), 스위치(`POST /rondo/switch`), 작업 목록(`GET /rondo/board`)과
+/// 「할 일」에 붙는 줄(`GET /rondo/lines`). API 처럼 주인 토큰만 받는다.
 /// 기억 번호 501, 502 는 론도 태그를 단 확정 기억(지어낸 것)이다.
+/// 작업 목록은 `POST /rondo/_board {answer, read_at, error, status, detail, reading, ready, lines}` 로 정한다(시험만).
 pub const RONDO_MEMORIES: [i64; 2] = [502, 501];
+
+/// 가짜 작업실 주소(지어낸 것).
+pub const ROOM: &str = "https://room.example:8611";
+
+/// API `core.board_read_get` 의 모양. `with_answer` 면 답 전체도.
+fn board_head(st: &Store, with_answer: bool) -> Value {
+    let b = st.board.clone().unwrap_or_else(|| json!({}));
+    let jobs = b["answer"]["jobs"].as_array().cloned().unwrap_or_default();
+    let n = |g: &str| jobs.iter().filter(|j| j["group"] == g).count();
+    let mut out = json!({"read_at": b["read_at"], "tried_at": b["read_at"], "done_at": b["read_at"],
+                         "reading": b["reading"].as_bool().unwrap_or(false), "status": b["status"], "error": b["error"],
+                         "detail": b["detail"], "count": jobs.len(), "groups": {"me": n("me"), "on": n("on"), "done": n("done")},
+                         "lines": b["lines"].as_array().map_or(0, Vec::len)});
+    if with_answer {
+        out["answer"] = b["answer"].clone();
+        out["ready"] = json!(b["ready"].as_bool().unwrap_or(true));
+        out["room"] = json!(ROOM);
+    }
+    out
+}
+
+/// 작업실에서 읽어 온 목록의 예시(지어낸 것). `POST /rondo/_board {answer}` 로 넣는다. 모양은 engram-link 의 BoardRead::data.
+pub fn board_example() -> Value {
+    json!({"type": "board.read.v1", "at": "2026-12-28T05:30:00Z", "jobs": [
+        {"group": "me", "title": "키로 쓰는 앱 첫 화면", "repo": "garden", "at": "2026-12-28T05:20:00Z", "job": "garden/key-app",
+         "state": "승인 기다림", "step": 4, "url": format!("{ROOM}/#job-1f0c"), "pr": null},
+        {"group": "on", "title": "가게 메뉴판 다듬기", "repo": "orchard", "at": "2026-12-28T04:50:00Z", "job": "orchard/menu",
+         "state": "만드는 중", "step": 2, "url": format!("{ROOM}/#job-2b"), "pr": null},
+        {"group": "on", "title": "", "repo": "orchard", "at": "2026-12-28T03:00:00Z", "job": null, "state": null, "step": null,
+         "url": null, "pr": null},
+        {"group": "done", "title": "첫 화면 빨리 열기", "repo": "garden", "at": "2026-12-28T04:10:00Z", "job": "garden/fast",
+         "state": null, "step": null, "url": format!("{ROOM}/#job-77aa"), "pr": "https://github.com/example/garden/pull/32"},
+        {"group": "done", "title": "주소 고르기 고침", "repo": "garden", "at": "2026-12-27T09:00:00Z", "job": "garden/pick",
+         "state": null, "step": null, "url": "javascript:alert(1)", "pr": null}
+    ]})
+}
+
+/// 「할 일」에 붙는 줄의 예시(지어낸 것). 연결의 표 `core.link_jobs` 의 보이는 줄, 새것부터.
+pub fn board_lines_example() -> Value {
+    json!([
+        {"job": "garden/fast", "title": "첫 화면 빨리 열기", "repo": "garden", "pr": "https://github.com/example/garden/pull/32",
+         "url": format!("{ROOM}/#job-77aa"), "at": "2026-12-28T04:10:00Z"},
+        {"job": "orchard/sign", "title": "가게 간판 글씨", "repo": "orchard", "pr": "https://github.com/example/orchard/pull/7",
+         "url": null, "at": "2026-12-26T02:00:00Z"}
+    ])
+}
 fn door_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body: &Value) -> Reply {
     match token_actor(auth) {
         Some("user") => {}
@@ -1340,7 +1391,8 @@ fn door_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body
             .map(|i| json!({"id": 41 + i, "actor": "rondo", "expires_at": "2027-12-28T03:00:00Z", "last_used_at": null}))
             .collect();
         json!({"module": "rondo", "on": st.door.0, "at": st.door.1, "actor": st.door.1.as_ref().map(|_| "user"),
-               "marked": 3, "tokens": tokens, "last_read": "2026-12-28T03:10:00Z"})
+               "marked": 3, "tokens": tokens, "last_read": "2026-12-28T03:10:00Z",
+               "reads": if st.board.is_some() { json!({"board.read.v1": board_head(st, false)}) } else { json!({}) }})
     };
     match (method, path) {
         ("GET", "/rondo") => Reply::json(200, &state(st)),
@@ -1351,6 +1403,19 @@ fn door_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, body
                 {"id": RONDO_MEMORIES[1], "title": "새 서버는 러스트로", "tags": ["지식", "론도", "결정"]}
             ]}),
         ),
+        ("GET", "/rondo/board") | ("GET", "/rondo/board?fresh=1") => Reply::json(200, &board_head(st, true)),
+        ("GET", p) if p.starts_with("/rondo/lines") => {
+            if !st.door.0 {
+                return Reply::json(200, &json!({"on": false, "total": 0, "lines": []}));
+            }
+            let lines = st.board.as_ref().and_then(|b| b["lines"].as_array().cloned()).unwrap_or_default();
+            let limit = query_num(p, "limit").map_or(20, |n| n as usize);
+            Reply::json(200, &json!({"on": true, "total": lines.len(), "lines": lines.into_iter().take(limit).collect::<Vec<_>>()}))
+        }
+        ("POST", "/rondo/_board") => {
+            st.board = Some(body.clone());
+            Reply::json(200, &json!({}))
+        }
         ("POST", "/rondo/_tokens") => {
             st.door_tokens = body["n"].as_u64().unwrap_or(0) as usize;
             Reply::json(200, &json!({"tokens": st.door_tokens}))
@@ -1977,6 +2042,8 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
                     | "/set"
                     | "/rondo"
                     | "/rondo/memories"
+                    | "/rondo/board"
+                    | "/rondo/lines"
                     | "/libretto"
                     | "/libretto/preview"
                     | "/libretto/sends"
