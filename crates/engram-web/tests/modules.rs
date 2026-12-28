@@ -160,7 +160,8 @@ fn turning_rondo_on_adds_its_menu_tab_and_off_takes_it_away() {
     assert_eq!((r["state"].as_str(), r["in_menu"].as_bool()), (Some("on"), Some(true)));
     assert_eq!(r["door"]["at"], "13:15");
     assert_eq!(r["door"]["action"]["fields"], json!({"on": "0", "back": "/modules"}), "켜져 있으면 끄는 동작");
-    assert_eq!(fields(&r)[..2], [pair("나가는 것", "론도 태그를 단 확정 기억 3개"), pair("들어오는 것", "론도 설계 뒤 정함")]);
+    assert_eq!(fields(&r)[..2], [pair("나가는 것", "론도 태그를 단 확정 기억 3개"), pair("들어오는 것", "작업 목록")]);
+    assert!(fields(&r).contains(&pair("작업 목록", "아직 없음")), "{r}");
     // 다른 화면에도 메뉴 칸이 생긴다
     let h = html(s.served, "/now");
     assert!(h.contains(&format!("<a class=\"tab\" {RONDO_TAB}>")), "{h}");
@@ -171,7 +172,7 @@ fn turning_rondo_on_adds_its_menu_tab_and_off_takes_it_away() {
     let v = page(s.served, "/modules/rondo.json");
     let head = &blocks(&v)[0];
     assert_eq!((head["role"].as_str(), head["state"].as_str()), (Some("module"), Some("on")));
-    assert!(codes(&v).is_empty(), "{v}");
+    assert_eq!(codes(&v), ["rondo_board_none"], "작업 목록을 아직 못 읽었다고만 알린다");
     let mems = blocks(&v).iter().find(|b| b["section"] == "rondo-memories").unwrap();
     let list = mems["groups"][0]["rows"].as_array().unwrap();
     let rows: Vec<(&str, &str)> = list.iter().map(|r| (r["id"].as_str().unwrap(), r["href"].as_str().unwrap())).collect();
@@ -254,7 +255,7 @@ fn on_without_a_token_is_waiting_with_a_warning_tab() {
     assert!(h.contains("<span class=\"vh\">, 연결 전</span>"), "{h}");
     // 모듈 화면: 무엇이 빠졌고 어떻게 만드는지
     let v = page(s.served, "/modules/rondo.json");
-    assert_eq!(codes(&v), ["link_waiting"]);
+    assert_eq!(codes(&v), ["link_waiting", "rondo_board_none"], "작업 목록 읽기는 토큰과 상관없다");
     let note = blocks(&v).iter().find(|b| b["code"] == "link_waiting").unwrap();
     assert_eq!(note["level"], "warn");
     assert!(note["text"].as_str().unwrap().contains("engram-token --config <설정 파일> --new rondo --scope rondo"), "{note}");
@@ -326,4 +327,151 @@ fn the_menu_is_read_only_for_whole_html_pages() {
     let _ = html(s.served, "/now");
     let reads: Vec<Option<String>> = seen.lock().unwrap().iter().filter(|(p, _)| p == "/rondo").map(|(_, a)| a.clone()).collect();
     assert_eq!(reads, [Some(format!("Bearer {OWNER_TOKEN}"))]);
+}
+
+/// 가짜 작업실 목록 넣기(시험만, 주인 토큰).
+fn set_board(api: &engram_testkit::fake::Fake, board: Value) {
+    let owner = format!("Bearer {OWNER_TOKEN}");
+    let body = board.to_string();
+    let r = request(
+        api.port,
+        "POST",
+        "/rondo/_board",
+        Some(body.as_bytes()),
+        &[("Authorization", owner.as_str()), ("Content-Type", "application/json")],
+    );
+    assert_eq!(r.status, 200);
+}
+
+fn section<'a>(v: &'a Value, name: &str) -> &'a Value {
+    blocks(v).iter().find(|b| b["section"] == name).unwrap_or_else(|| panic!("구역 {name} 없음: {v}"))
+}
+
+fn row_list(sec: &Value) -> Vec<Value> {
+    sec["groups"].as_array().unwrap().iter().flat_map(|g| g["rows"].as_array().unwrap().clone()).collect()
+}
+
+/// 론도 작업 목록 읽기(`GET /rondo/board`, 물음표 뒤까지).
+fn board_reads(seen: &Seen) -> Vec<String> {
+    seen.lock().unwrap().iter().filter(|(p, _)| p.starts_with("/rondo/board")).map(|(p, _)| p.clone()).collect()
+}
+
+#[test]
+fn rondo_page_shows_the_workroom_list_in_three_groups() {
+    let (api, seen, _) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    assert_eq!(location(&post(s.served, "/modules/rondo", "on=1", &served_form())), "/modules?did=door_open&module=rondo");
+    set_board(&api, json!({"answer": board_example(), "read_at": "2026-12-28T05:30:00Z", "lines": board_lines_example()}));
+
+    let v = page(s.served, "/modules/rondo.json");
+    assert!(codes(&v).is_empty(), "다 읽었으면 알림이 없다: {v}");
+    let order: Vec<&str> = blocks(&v).iter().filter_map(|b| b["section"].as_str()).collect();
+    assert_eq!(order, ["rondo-me", "rondo-on", "rondo-done", "rondo-memories"]);
+    // 나를 기다림: 제목, 저장소, 상태, 단계, 바뀐 때(서울 시각), 작업실의 그 일(같은 창)
+    let me = row_list(section(&v, "rondo-me"));
+    assert_eq!(me.len(), 1);
+    assert_eq!(me[0]["title"], "키로 쓰는 앱 첫 화면");
+    assert_eq!(me[0]["meta"], json!(["garden", "승인 기다림", "4단계", "14:20"]));
+    assert_eq!((me[0]["href"].as_str(), me[0]["away"].as_bool()), (Some(format!("{ROOM}/#job-1f0c").as_str()), Some(false)));
+    assert!(me[0]["actions"].as_array().unwrap().is_empty(), "승인은 작업실에서만 한다");
+    // 하는 중: 새것부터, 빈 제목은 「제목 없음」, 주소가 없으면 링크도 없다
+    let on = row_list(section(&v, "rondo-on"));
+    let titles: Vec<&str> = on.iter().map(|r| r["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["가게 메뉴판 다듬기", "제목 없음"]);
+    assert_eq!(on[1]["href"], Value::Null);
+    assert_eq!(on[1]["meta"], json!(["orchard", "12:00"]));
+    // 끝남: PR 번호, https 가 아닌 주소는 링크로 만들지 않는다
+    let done = row_list(section(&v, "rondo-done"));
+    assert_eq!(done[0]["meta"], json!(["garden", "13:10", "PR 32"]));
+    assert_eq!(done[0]["kind"], "task_done");
+    assert_eq!(done[1]["title"], "주소 고르기 고침");
+    assert_eq!(done[1]["href"], Value::Null);
+    assert_eq!(done[1]["meta"], json!(["garden", "어제"]));
+    // 머리 카드의 작업 목록 칸
+    let head = &blocks(&v)[0];
+    assert!(fields(head).contains(&pair("작업 목록", "5개, 나를 기다림 1개 | 14:30에 읽음")), "{head}");
+    assert_eq!(board_reads(&seen).last().map(String::as_str), Some("/rondo/board"), ".json 은 읽어 둔 것만");
+
+    // HTML: 사람이 열면 먼저 물어 본다. 같은 창 링크, 받은 javascript 주소는 없다, 다 읽었으니 다시 읽지 않는다
+    let h = html(s.served, "/modules/rondo");
+    assert_eq!(board_reads(&seen).last().map(String::as_str), Some("/rondo/board?fresh=1"));
+    assert!(h.contains("<h2 id=\"h-rondo-me\">나를 기다림</h2>"), "{h}");
+    assert!(h.contains("<h2 id=\"h-rondo-on\">하는 중</h2>"), "{h}");
+    assert!(h.contains("<h2 id=\"h-rondo-done\">끝남</h2>"), "{h}");
+    assert!(h.contains(&format!("<a class=\"t\" href=\"{ROOM}/#job-1f0c\">키로 쓰는 앱 첫 화면</a>")), "{h}");
+    assert!(!h.contains("javascript:"), "{h}");
+    assert!(!h.contains("hx-trigger=\"every"), "{h}");
+    assert!(h.contains(&format!("<a class=\"tab\" {RONDO_TAB} aria-current=\"page\">")), "{h}");
+    let md = request(s.served, "GET", "/modules/rondo.md", None, &served_headers()).text();
+    assert!(md.contains("## 나를 기다림"), "{md}");
+    assert!(md.contains("키로 쓰는 앱 첫 화면"), "{md}");
+
+    // 끝남은 최근 다섯만, 나머지는 수만
+    let mut many = board_example();
+    let jobs = many["jobs"].as_array_mut().unwrap();
+    for i in 0..6 {
+        jobs.push(json!({"group": "done", "title": format!("끝난 일 {i}"), "repo": "garden", "at": format!("2026-12-28T0{i}:00:00Z"),
+                         "job": format!("garden/done-{i}"), "state": null, "step": null, "url": null, "pr": null}));
+    }
+    set_board(&api, json!({"answer": many, "read_at": "2026-12-28T05:30:00Z"}));
+    let v = page(s.served, "/modules/rondo.json");
+    let done = section(&v, "rondo-done");
+    assert_eq!(row_list(done).len(), 5);
+    assert_eq!(done["more"], 3);
+    assert_eq!(row_list(done)[0]["title"], "끝난 일 5");
+}
+
+#[test]
+fn rondo_page_says_why_the_list_could_not_be_read() {
+    let (api, _, _) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    post(s.served, "/modules/rondo", "on=1", &served_form());
+    let note = |v: &Value, code: &str| -> String {
+        blocks(v).iter().find(|b| b["code"] == code).unwrap_or_else(|| panic!("{code} 없음: {v}"))["text"].as_str().unwrap().to_owned()
+    };
+    // 맥이 폴더를 막음(503): 마지막 목록은 그대로, 메뉴 칸은 경고 그림
+    let last = json!({"answer": board_example(), "read_at": "2026-12-28T05:30:00Z"});
+    let mut b = last.clone();
+    b["error"] = json!("folder_blocked");
+    b["status"] = json!(503);
+    set_board(&api, b);
+    let v = page(s.served, "/modules/rondo.json");
+    assert_eq!(codes(&v), ["rondo_board_failed"]);
+    assert_eq!(
+        note(&v, "rondo_board_failed"),
+        "맥이 폴더를 막아 작업실이 읽지 못합니다. 아래는 마지막으로 읽은 목록입니다(읽은 때 14:30)."
+    );
+    assert_eq!(row_list(section(&v, "rondo-me")).len(), 1);
+    assert!(fields(&blocks(&v)[0]).contains(&pair("작업 목록", "5개, 나를 기다림 1개 | 14:30에 읽음")), "머리는 까닭을 되풀이하지 않는다");
+    assert!(
+        fields(&card(&page(s.served, "/modules.json"), "rondo")).contains(&pair("작업 목록", "맥이 폴더를 막아 작업실이 읽지 못합니다"))
+    );
+    let h = html(s.served, "/now");
+    assert!(h.contains(&format!("<a class=\"tab wn\" {RONDO_TAB}>")), "{h}");
+    // 주소를 막음(403): 상태 코드를 같이 보인다
+    let mut b = last.clone();
+    b["error"] = json!("bad_host");
+    b["status"] = json!(403);
+    set_board(&api, b);
+    let v = page(s.served, "/modules/rondo.json");
+    assert!(note(&v, "rondo_board_failed").starts_with("작업실에 닿지 않습니다(상태 403)."), "{v}");
+    // 약속과 다른 답: 어긋난 칸
+    let b = json!({"read_at": null, "error": "bad_data", "status": 200, "detail": "jobs.0.title 80자까지"});
+    set_board(&api, b);
+    let v = page(s.served, "/modules/rondo.json");
+    assert_eq!(note(&v, "rondo_board_failed"), "작업실 답이 약속과 달라 받지 않았습니다(jobs.0.title 80자까지).");
+    assert!(blocks(&v).iter().all(|b| b["section"] != "rondo-me"), "받은 목록이 없으면 구역도 없다");
+    // 읽는 중이면 잠시 뒤 다시 읽는다
+    set_board(&api, json!({"reading": true}));
+    let v = page(s.served, "/modules/rondo.json");
+    assert_eq!(codes(&v), ["rondo_board_reading"]);
+    assert!(html(s.served, "/modules/rondo").contains("hx-trigger=\"every 5s\""));
+    // 설정에 작업실 주소가 없음
+    set_board(&api, json!({"ready": false}));
+    let v = page(s.served, "/modules/rondo.json");
+    assert_eq!(codes(&v), ["rondo_board_unset"]);
+    // 끄면 목록도 알림도 없다
+    post(s.served, "/modules/rondo", "on=0", &served_form());
+    let v = page(s.served, "/modules/rondo.json");
+    assert_eq!(codes(&v), ["link_off"]);
 }

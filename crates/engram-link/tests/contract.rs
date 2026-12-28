@@ -240,3 +240,61 @@ fn posts_read_sizes() {
     assert_eq!(blanks(21, 1), Err((Code::BadData, "posts.0.blanks".into())));
     assert_eq!(blanks(1, 41), Err((Code::BadData, "posts.0.blanks".into())));
 }
+
+#[test]
+fn board_read_cases() {
+    let mut groups = Vec::new();
+    for (name, case) in cases("board-read") {
+        let raw = case["answer"].to_string();
+        let room = case["room"].as_str().unwrap();
+        let told = match BoardRead::read(raw.as_bytes(), room) {
+            Ok(b) => {
+                groups.extend(b.jobs.iter().map(|j| j.group));
+                // 다시 적은 것을 또 읽어도 같다(저장한 것을 화면이 다시 읽는다)
+                let again = BoardRead::read(b.data().to_string().as_bytes(), room).unwrap();
+                assert_eq!(again, b, "{name}");
+                b.data()
+            }
+            Err(r) => {
+                assert!(!r.detail.is_empty(), "{name}");
+                refused(&r)
+            }
+        };
+        assert_eq!(told, case["expect"], "{name}");
+    }
+    for g in JobGroup::ALL {
+        assert!(groups.contains(&g), "예시가 없음: {}", g.name());
+        assert_eq!(JobGroup::of(g.name()), Some(g));
+    }
+    assert_eq!(Kind::of(BOARD_TYPE).map(Kind::way), Some(Way::Read));
+}
+
+#[test]
+fn board_read_sizes() {
+    let room = "https://room.example";
+    let code = |raw: &[u8]| BoardRead::read(raw, room).map(|b| b.jobs.len()).map_err(|r| (r.code, r.field));
+    assert_eq!(code(&vec![b' '; BOARD_MAX + 1]), Err((Code::TooLarge, String::new())));
+    for raw in [&b""[..], b"{", b"<html>503</html>", "[".repeat(100_000).as_bytes()] {
+        assert_eq!(code(raw).unwrap_err().0, Code::BadJson);
+    }
+    // 300개, 칸마다 상한을 다 채워도 256KB 안에 든다
+    let many = |n: usize| {
+        let jobs: Vec<Value> = (0..n)
+            .map(|i| {
+                json!({"group": "done", "title": "가".repeat(80), "repo": "r".repeat(100), "at": "2026-12-28T17:29:40+09:00",
+                       "job": format!("garden/job-{i}"), "url": format!("{room}/#job-{i}"),
+                       "pr": format!("https://github.com/example/garden/pull/{}", i + 1)})
+            })
+            .collect();
+        json!({"type": BOARD_TYPE, "at": "2026-12-28T17:30:09+09:00", "jobs": jobs}).to_string()
+    };
+    let most = many(JOBS_MOST);
+    assert!(most.len() < BOARD_MAX, "{}", most.len());
+    assert_eq!(code(most.as_bytes()), Ok(JOBS_MOST));
+    assert_eq!(code(many(JOBS_MOST + 1).as_bytes()), Err((Code::BadData, "jobs".into())));
+    // 주소 앞에 이름을 붙인 것. 경계 검사가 이메일로 보는 모양이라 예시 파일에 두지 않고 여기서 잇는다
+    let named = ["https://room.example", "evil.example/#job-1"].join("@");
+    let one = json!({"type": BOARD_TYPE, "at": "2026-12-28T17:30:09+09:00",
+                     "jobs": [{"group": "me", "title": "글", "repo": "garden", "at": "2026-12-28T17:29:40+09:00", "url": named}]});
+    assert_eq!(BoardRead::read(one.to_string().as_bytes(), room).unwrap().jobs[0].url, None);
+}

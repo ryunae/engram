@@ -3,7 +3,8 @@
 //! - 연결: 바깥 모듈마다 카드 하나(상태, 스위치, 오가는 것, 토큰, 마지막 읽음, 그 화면 열기, 규칙), 그 아래 안쪽 모듈 목록.
 //!   스위치는 주인 기기에서만 누른다(동작 `module`, 같은 주소의 POST). 받는 문이 없는 모듈(리베레토)은 스위치 없이 「준비 중」.
 //! - 모듈 화면: 머리 카드(「연결 설정」으로), 상태 알림(꺼짐, 연결 전, 준비 중, 설정에 없음), 그 모듈 프로젝트가 채울 자리,
-//!   지금 엔그램에 있는 정보(론도: 론도가 읽는 기억, API `GET /rondo/memories`, 주인만. 리베레토: 손볼 글, 나온 글과 읽음,
+//!   지금 엔그램에 있는 정보(론도: 작업실에서 읽어 온 작업 목록 `views::rondo`, 론도가 읽는 기억 API `GET /rondo/memories`, 주인만.
+//!   리베레토: 손볼 글, 나온 글과 읽음,
 //!   보낸 글, `views::libretto`). 끈 모듈의 주소도 열리고 꺼졌다고만 알린다.
 //! - 화면에 무엇을 더 그릴지는 각 모듈 프로젝트가 정한다. 여기에는 엔그램이 이미 가진 정보만 둔다.
 
@@ -194,8 +195,14 @@ pub async fn one(web: &Web, who: &Caller, o: &'static Outer, ask: &Ask<'_>) -> D
                 d.poll = Some(crate::views::libretto::POSTS_POLL);
             }
         }
-        if o.name == "rondo" {
-            d.blocks.push(rondo_memories(web, who).await);
+        if o.name == crate::views::rondo::MODULE {
+            let ((blocks, reading), mems) = tokio::join!(crate::views::rondo::board_blocks(web, who, ask.fresh), rondo_memories(web, who));
+            d.blocks.extend(blocks);
+            d.blocks.push(mems);
+            // 작업 목록을 읽는 동안만 잠시 뒤 다시 읽는다
+            if reading {
+                d.poll = Some(crate::views::rondo::BOARD_POLL);
+            }
         }
     }
     d.capture_key = Some(engram_cli::ids::uuid4().replace('-', ""));

@@ -103,13 +103,74 @@ pub const F_DOOR: &str = "받는 문";
 pub const NONE_YET: &str = "아직 없음";
 pub const NONE: &str = "없음";
 pub const RONDO_OUT: &str = "론도 태그를 단 확정 기억";
-pub const RONDO_IN: &str = "론도 설계 뒤 정함";
-pub const RONDO_RULE: &str = "론도 태그를 단 확정 기억만 갑니다(프로젝트 전용 기억은 그 저장소일 때만). 민감 태그와 숨긴 영역은 빠집니다. 끄면 다음 부름부터 막고, 이미 넘어간 글은 돌아오지 않습니다.";
+pub const RONDO_IN: &str = "작업 목록";
+pub const RONDO_RULE: &str = "론도 태그를 단 확정 기억만 갑니다(프로젝트 전용 기억은 그 저장소일 때만). 민감 태그와 숨긴 영역은 빠집니다. 끄면 다음 부름부터 막고, 이미 넘어간 글은 돌아오지 않습니다. 작업 목록은 켜져 있을 때만 작업실에서 읽고, 켠 뒤에 끝난 일만 할 일에 한 줄로 붙습니다. 승인은 작업실에서 합니다.";
 pub const LIBRETTO_OUT: &str = "노트에서 직접 보낸 글만";
 pub const LIBRETTO_IN: &str = "받았다는 답, 글 목록(상태, 읽음)";
 pub const LIBRETTO_RULE: &str = "켜도 저절로 나가는 글은 없습니다. 노트에서 보낼 글을 확인하고 누른 글만 초안으로 가고, 보낸 뒤 글의 원본은 리베레토입니다. 민감 태그, 숨긴 영역의 노트, 엔그램 안쪽 주소는 나가지 않습니다. 끄면 기다리던 보내기도 멈추고, 다시 켜도 저절로 나가지 않습니다. 글 목록은 켜져 있을 때만 읽어 오고, 리베레토 화면이나 보낸 노트를 열 때, 노트를 보낸 뒤, 그리고 한 시간마다 읽습니다.";
 pub const NOT_ENABLED: &str = "설정 파일의 [modules] enabled 에 없어 켤 수 없습니다";
 pub const RONDO_MEMS: &str = "론도가 읽는 기억";
+pub const F_BOARD: &str = "작업 목록";
+pub const BOARD_ME: &str = "나를 기다림";
+pub const BOARD_ON: &str = "하는 중";
+pub const BOARD_DONE: &str = "끝남";
+pub const BOARD_ME_EMPTY: &str = "기다리는 일이 없습니다";
+pub const BOARD_ON_EMPTY: &str = "하는 일이 없습니다";
+pub const BOARD_DONE_EMPTY: &str = "끝낸 일이 없습니다";
+pub const BOARD_UNREACHABLE: &str = "작업실에 닿지 않습니다";
+pub const BOARD_BLOCKED: &str = "맥이 폴더를 막아 작업실이 읽지 못합니다";
+pub const BOARD_READING: &str = "작업 목록을 읽는 중입니다";
+pub const BOARD_NONE: &str = "아직 작업 목록을 읽지 못했습니다";
+pub const BOARD_UNSET: &str = "설정 파일에 작업실 주소([rondo] board)가 없어 작업 목록을 읽지 않습니다";
+pub const SEC_TASKS_RONDO: &str = "론도가 끝낸 일";
+
+/// 작업실 답을 받지 않은 까닭 코드가 틀린 답인가(엔그램이 약속과 달라 버림).
+fn board_bad(code: &str) -> bool {
+    matches!(code, "bad_data" | "bad_json" | "too_large")
+}
+
+/// 작업 목록을 못 읽은 까닭 한 마디. 503 은 맥이 폴더를 막은 것, 틀린 답은 어긋난 칸, 나머지는 닿지 않음과 상태 코드.
+pub fn board_why(code: &str, status: Option<u16>, detail: Option<&str>) -> String {
+    match (status, detail) {
+        (Some(503), _) => BOARD_BLOCKED.to_owned(),
+        _ if board_bad(code) => match detail {
+            Some(d) => format!("작업실 답이 약속과 달라 받지 않았습니다({d})"),
+            None => "작업실 답이 약속과 달라 받지 않았습니다".to_owned(),
+        },
+        (Some(n), _) if n > 0 => format!("{BOARD_UNREACHABLE}(상태 {n})"),
+        _ => BOARD_UNREACHABLE.to_owned(),
+    }
+}
+
+/// 「론도」 칸의 못 읽음 알림. 마지막으로 읽은 목록이 있으면 그 때를 붙인다.
+pub fn board_failed(why: &str, read_at: Option<&str>) -> String {
+    match read_at {
+        Some(at) => format!("{why}. 아래는 마지막으로 읽은 목록입니다(읽은 때 {at})."),
+        None => format!("{why}."),
+    }
+}
+
+/// 연결 카드의 작업 목록 칸(`3개 | 17:30에 읽음`, 못 읽었으면 그 까닭). 론도 화면의 머리(`head`)는 아래 알림이 까닭을
+/// 말하니 마지막으로 읽은 목록만 적는다.
+pub fn board_field(b: &crate::doc::BoardHead, head: bool) -> String {
+    match (&b.error, &b.read_at) {
+        (Some(e), _) if !b.reading && !head => board_why(e, b.status, b.detail.as_deref()),
+        (_, Some(at)) if b.me > 0 => format!("{}개, 나를 기다림 {}개 | {at}에 읽음", b.count, b.me),
+        (_, Some(at)) => format!("{}개 | {at}에 읽음", b.count),
+        _ if b.reading => BOARD_READING.to_owned(),
+        _ => NONE_YET.to_owned(),
+    }
+}
+
+/// 론도 일의 단계(`4단계`).
+pub fn board_step(n: i64) -> String {
+    format!("{n}단계")
+}
+
+/// 끝난 일의 PR 번호(`PR 32`).
+pub fn board_pr(n: &str) -> String {
+    format!("PR {n}")
+}
 pub const RONDO_MEMS_EMPTY: &str = "론도 태그를 단 확정 기억이 없습니다. 기억에 론도 태그를 달면 여기에 보입니다.";
 pub const LINK_OFF_GO: &str = "연결에서 켜기";
 pub const LINK_WAITING_GO: &str = "연결 화면";

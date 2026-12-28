@@ -1049,6 +1049,24 @@ pub struct DoorView {
     pub act: Option<Act>,
     /// 보내는 연결(리베레토)의 상태. 론도처럼 바깥이 가지러 오는 연결은 없다.
     pub send: Option<SendState>,
+    /// 론도 작업실에서 읽어 온 작업 목록의 머리(board.read.v1). 한 번도 묻지 않았거나 론도가 아니면 없다.
+    pub board: Option<BoardHead>,
+}
+
+/// 론도 작업실에서 읽어 온 작업 목록의 머리(API `GET /rondo` 의 `reads`). 목록 자체는 「론도」 칸만 읽는다.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BoardHead {
+    pub count: usize,
+    /// 나를 기다리는 일 수.
+    pub me: usize,
+    /// 마지막으로 다 읽은 때(보이는 글).
+    pub read_at: Option<String>,
+    /// 마지막으로 물었다가 못 읽은 까닭 코드와 상태 코드(503 은 맥이 폴더를 막음). 다 읽었으면 없다.
+    pub error: Option<String>,
+    pub status: Option<u16>,
+    /// 틀린 답이면 어긋난 칸(`jobs.3.title 80자까지`).
+    pub detail: Option<String>,
+    pub reading: bool,
 }
 
 /// 보내는 연결(엔그램이 밖으로 보냄, 리베레토)의 상태(API `GET /libretto`). 토큰 값은 오지 않는다(있는지만).

@@ -1,0 +1,19 @@
+{
+  "why": "repo 가 없음",
+  "room": "https://room.example:8611",
+  "answer": {
+    "type": "board.read.v1",
+    "at": "2026-12-28T17:30:09+09:00",
+    "jobs": [
+      {
+        "group": "on",
+        "title": "글",
+        "at": "2026-12-28T17:00:00+09:00"
+      }
+    ]
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "jobs.0.repo"
+  }
+}

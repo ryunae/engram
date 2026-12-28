@@ -15,8 +15,8 @@ manuscript = []
 work = []
 agent = []
 ledger = []
-# 론도 연결의 스위치 경로(/rondo). 빼면 론도 토큰은 늘 404 connection_off 다.
-rondo = []
+# 론도 연결의 스위치 경로(/rondo)와 작업실의 작업 목록 읽기(이 맥 안 http, 연결 형식 engram-link). 빼면 론도 토큰은 늘 404 connection_off 다.
+rondo = ["dep:engram-link"]
 # 리베레토 연결(/libretto). 노트를 초안으로 바깥(https)에 보내니 TLS 와 연결 형식(engram-link), 본문 변환(engram-mdhtml)을 넣는다.
 libretto = ["dep:engram-link", "dep:engram-mdhtml", "ureq/tls"]
 

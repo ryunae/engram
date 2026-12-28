@@ -19,7 +19,7 @@ use jiff::civil::Date;
 use crate::Web;
 use crate::actions::find;
 use crate::api::bearer;
-use crate::doc::{Act, DoorView, LinkView, PostsHead, SendState};
+use crate::doc::{Act, BoardHead, DoorView, LinkView, PostsHead, SendState};
 use crate::guard::Caller;
 use crate::icons::Icon;
 use crate::views::proposal::when;
@@ -199,6 +199,27 @@ pub fn door_view(web: &Web, name: &str, v: &Value, today: Date, can: bool, back:
         last_read: when(web, s(v, "last_read"), today),
         act,
         send,
+        board: get(v, "reads").and_then(|r| get(r, crate::views::rondo::BOARD_KIND)).map(|b| board_head(web, b, today)),
+    }
+}
+
+/// 읽어 온 작업 목록의 머리(`reads` 의 한 칸). 「론도」 칸도 같은 머리를 쓴다.
+pub fn board_head(web: &Web, b: &Value, today: Date) -> BoardHead {
+    let n = |v: Option<&Value>| match v {
+        Some(Value::Int(n)) => n.parse().unwrap_or(0),
+        _ => 0,
+    };
+    BoardHead {
+        count: n(get(b, "count")),
+        me: n(get(b, "groups").and_then(|g| get(g, "me"))),
+        read_at: when(web, s(b, "read_at"), today),
+        error: s(b, "error").filter(|e| !e.is_empty()).map(str::to_owned),
+        status: match get(b, "status") {
+            Some(Value::Int(n)) => n.parse().ok(),
+            _ => None,
+        },
+        detail: s(b, "detail").filter(|e| !e.is_empty()).map(str::to_owned),
+        reading: matches!(get(b, "reading"), Some(Value::Bool(true))),
     }
 }
 
@@ -262,7 +283,7 @@ pub struct ModTab {
     pub title: &'static str,
     pub icon: Icon,
     pub href: String,
-    /// 연결 전이거나 손볼 글(멈춘 보내기, 곁에 둔 새 글)이 있거나 글 목록을 못 읽었다: 칸에 경고 그림.
+    /// 연결 전이거나 손볼 글(멈춘 보내기, 곁에 둔 새 글)이 있거나 글 목록이나 작업 목록을 못 읽었다: 칸에 경고 그림.
     pub warn: bool,
 }
 
@@ -271,9 +292,10 @@ fn fix_count(st: &Status) -> usize {
     st.door.as_ref().and_then(|d| d.send.as_ref()).map_or(0, |s| s.fix + s.posts.as_ref().map_or(0, |p| p.held))
 }
 
-/// 리베레토에서 글 목록을 마지막으로 묻다가 못 읽었다.
+/// 리베레토에서 글 목록을, 론도 작업실에서 작업 목록을 마지막으로 묻다가 못 읽었다.
 fn posts_failed(st: &Status) -> bool {
     st.door.as_ref().and_then(|d| d.send.as_ref()).and_then(|s| s.posts.as_ref()).is_some_and(|p| p.error.is_some())
+        || st.door.as_ref().and_then(|d| d.board.as_ref()).is_some_and(|b| b.error.is_some() && !b.reading)
 }
 
 pub fn tab_of(st: &Status) -> Option<ModTab> {
@@ -330,6 +352,9 @@ pub fn view(st: &Status, head: bool) -> LinkView {
             }
             fields.push((words::F_TOKEN, words::tokens_text(d.tokens, d.until.as_deref())));
             fields.push((words::F_LAST, d.last_read.clone().unwrap_or_else(|| words::NONE_YET.to_owned())));
+            if d.open || d.board.is_some() {
+                fields.push((words::F_BOARD, d.board.as_ref().map_or_else(|| words::NONE_YET.to_owned(), |b| words::board_field(b, head))));
+            }
             if let Some(at) = &d.at {
                 fields.push((words::F_AT, at.clone()));
             }
@@ -360,7 +385,7 @@ mod tests {
     use super::*;
 
     fn door(open: bool, tokens: usize) -> DoorView {
-        DoorView { open, at: None, marked: Some(2), tokens, until: None, last_read: None, act: None, send: None }
+        DoorView { open, at: None, marked: Some(2), tokens, until: None, last_read: None, act: None, send: None, board: None }
     }
 
     fn sender(open: bool, ready: bool, fix: usize) -> DoorView {
@@ -407,5 +432,17 @@ mod tests {
         assert!(tab_of(&lib).is_some_and(|t| t.warn), "손볼 글이 있으면 메뉴 칸에 경고 그림");
         let calm = Status { door: Some(sender(true, true, 0)), ..lib };
         assert!(tab_of(&calm).is_some_and(|t| !t.warn));
+        // 론도: 작업 목록을 못 읽으면 칸 줄에 까닭, 메뉴 칸에 경고 그림. 읽는 중이면 아직 경고하지 않는다
+        let failed = BoardHead { count: 3, error: Some("status_503".into()), status: Some(503), ..BoardHead::default() };
+        let st =
+            Status { outer: rondo, built: true, link: Link::On, door: Some(DoorView { board: Some(failed.clone()), ..door(true, 1) }) };
+        let v = view(&st, false);
+        assert!(v.fields.contains(&(words::F_BOARD, words::BOARD_BLOCKED.to_owned())), "{:?}", v.fields);
+        // 론도 화면 머리는 아래 알림이 까닭을 말하니 칸 줄에는 되풀이하지 않는다
+        assert!(view(&st, true).fields.contains(&(words::F_BOARD, words::NONE_YET.to_owned())));
+        assert!(tab_of(&st).is_some_and(|t| t.warn));
+        let reading = BoardHead { reading: true, ..failed };
+        let st = Status { door: Some(DoorView { board: Some(reading), ..door(true, 1) }), ..st };
+        assert!(tab_of(&st).is_some_and(|t| !t.warn));
     }
 }

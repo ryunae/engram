@@ -11,6 +11,7 @@ pub mod modules;
 pub mod now;
 pub mod old;
 pub mod proposal;
+pub mod rondo;
 pub mod set;
 pub mod stars;
 pub mod tasks;
@@ -213,7 +214,9 @@ async fn tasks_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
     let flash = now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") };
-    let mut d = tasks::load(&web, &who, &flash).await;
+    // 사람이 HTML 한 쪽을 새로 열 때만 론도 작업실을 먼저 물어 본다(.md, .json, 다시 읽기는 읽어 둔 것)
+    let fresh = fmt == Format::Html && !partial(req.headers());
+    let mut d = tasks::load(&web, &who, &flash, fresh).await;
     item::link_rows(&mut d);
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
