@@ -190,6 +190,8 @@ pub const ACTIONS: &[Action] = &[
     built(act("ms_add", Post, "/write/{book}/add", Who::Human, L::None, words::MS_ACT_ADD)),
     built(act("ms_move", Post, "/write/{book}/{id}/move", Who::Human, L::None, words::MS_ACT_MOVE)),
     built(act("ms_save", Post, "/write/{book}/{id}", Who::Human, L::None, words::MS_ACT_SAVE)),
+    // 회계 셋째 묶음(2026-12-28): 내역 손으로 넣기. 칸 draft=1 이면 임시 저장만, 아니면 넣고 바로 확정한다
+    built(act("ledger_add", Post, "/ledger/txns/add", Who::Human, L::None, words::LG_ACT_ADD)),
     act("delegate", Post, "/delegations", Who::Human, L::None, words::ACT_DELEGATE),
     built(act("propose", Post, "/proposals", Who::Bot, L::None, words::ACT_PROPOSE)),
     built(act("accept", Post, "/proposals/{id}/accept", Who::Human, L::None, words::ACT_ACCEPT)),
@@ -327,6 +329,7 @@ mod tests {
                 "ms_add",
                 "ms_move",
                 "ms_save",
+                "ledger_add",
                 "delegate",
                 "accept",
                 "reject",

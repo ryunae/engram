@@ -1,6 +1,7 @@
 //! 회계 첫 묶음: 받은 내역(`/ledger/inbox`)과 월 마감(`/ledger/close`), 메뉴의 회계 칸, 쓰기(확정, 같은 거래, 제외, 연결,
 //! 한 번에 확정과 취소, 마감과 마감 취소). 둘째 묶음: 검토(`/ledger/review`), 거래 하나(`/ledger/txn/N`, 고치기, 취소, 영수증),
-//! 잔액(`/ledger/balances`). 사람은 serve 문의 사람 기기(phone), 봇은 토큰으로 보낸다. 장부 자료는 지어낸 것이다.
+//! 잔액(`/ledger/balances`). 셋째 묶음: 내역(`/ledger/txns`, 내역 추가), 통계(`/ledger/report`), 찾기(`/ledger/find`).
+//! 사람은 serve 문의 사람 기기(phone), 봇은 토큰으로 보낸다. 장부 자료는 지어낸 것이다.
 
 mod common;
 
@@ -179,20 +180,15 @@ fn inbox_groups_rows_like_the_old_screen() {
     assert!(!cats.iter().any(|c| c.ends_with(".MIGRATE.HOLD") || *c == "EXP.GONE" || *c == "LIA.VAT"), "{cats:?}");
     let ents: Vec<&str> = i["entities"].as_array().unwrap().iter().map(|e| e["value"].as_str().unwrap()).collect();
     assert_eq!(ents, ["home", "cafe"]);
-    // 옛 화면 링크 줄(새 화면에 아직 없는 회계 화면). 검토와 잔액은 새 화면에 있으니 없다
+    // 옛 화면 링크 줄(새 화면에 아직 없는 회계 화면): 계정뿐이다
     let old: Vec<&str> = v["old"].as_array().unwrap().iter().map(|o| o["href"].as_str().unwrap()).collect();
-    assert_eq!(
-        old,
-        [
-            "https://old.example:8769/ledger",
-            "https://old.example:8769/ledger/find",
-            "https://old.example:8769/ledger/report",
-            "https://old.example:8769/ledger/accounts"
-        ]
-    );
-    // 화면 칩: 받은 내역, 검토, 잔액, 마감(지금 화면만 건수)
+    assert_eq!(old, ["https://old.example:8769/ledger/accounts"]);
+    // 화면 칩: 받은 내역, 검토, 잔액, 마감, 내역, 통계, 찾기(지금 화면만 건수)
     let nav: Vec<&str> = v["nav"].as_array().unwrap().iter().map(|c| c["href"].as_str().unwrap()).collect();
-    assert_eq!(nav, ["/ledger/inbox", "/ledger/review", "/ledger/balances", "/ledger/close"]);
+    assert_eq!(
+        nav,
+        ["/ledger/inbox", "/ledger/review", "/ledger/balances", "/ledger/close", "/ledger/txns", "/ledger/report", "/ledger/find"]
+    );
 
     // HTML: 구역, 접은 묶음, 줄 아래 양식(같은 양식의 단추마다 주소)
     let html = get(s.served, "/ledger/inbox").text();
@@ -206,8 +202,11 @@ fn inbox_groups_rows_like_the_old_screen() {
     assert!(html.contains("<select name=\"category\" required"));
     assert!(html.contains("<option value=\"EXP.FOOD\" selected>식비</option>"));
     assert!(!html.contains(">EXP.FOOD<"), "계정 코드를 글로 보이지 않는다");
-    assert!(html.contains("href=\"https://old.example:8769/ledger/find\""));
-    assert!(!html.contains("href=\"https://old.example:8769/ledger/review\""));
+    assert!(html.contains("href=\"https://old.example:8769/ledger/accounts\""));
+    assert!(
+        !html.contains("href=\"https://old.example:8769/ledger/find\"")
+            && !html.contains("href=\"https://old.example:8769/ledger/review\"")
+    );
     // .md 도 같은 내용
     let md = get(s.served, "/ledger/inbox.md").text();
     assert!(md.contains("처음 보는 가게") && md.contains("POST /ledger/inbox/12-5/accept"), "{md}");
@@ -908,4 +907,394 @@ fn ledger_screens_draw_only_what_is_needed() {
     assert_eq!(sum, ["자동 분류", "자동 분류 합계"]);
     let html = get(s.served, "/ledger/inbox").text();
     assert!(!html.contains("줄을 누르면 그 아래에서") && !html.contains("분류를 고르고 확정해 주세요"), "{html}");
+}
+
+// --- 셋째 묶음: 내역(`/ledger/txns`)과 내역 추가, 통계(`/ledger/report`), 찾기(`/ledger/find`) ---
+
+fn labels(sum: &Value) -> Vec<(&str, &str)> {
+    sum.as_array().unwrap().iter().map(|p| (p["label"].as_str().unwrap(), p["value"].as_str().unwrap())).collect()
+}
+
+fn row_ids(rows: &Value) -> Vec<&str> {
+    rows.as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect()
+}
+
+fn opts(groups: &Value) -> Vec<(&str, Vec<&str>)> {
+    groups
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| (g["label"].as_str().unwrap(), g["options"].as_array().unwrap().iter().map(|o| o["value"].as_str().unwrap()).collect()))
+        .collect()
+}
+
+fn json_post(port: u16, path: &str, body: &str) -> Resp {
+    let mut h = served_form();
+    h.retain(|(k, _)| *k != "Accept");
+    h.push(("Accept", "application/json"));
+    request(port, "POST", path, Some(body.as_bytes()), &h)
+}
+
+#[test]
+fn txns_list_the_month_by_day() {
+    let (api, seen, _) = ledger_api();
+    let s = site(&api.url(), "");
+    // 기본은 이번 달. 요약은 확정한 것만(임시 저장과 취소는 빠진다)이고 이번 달은 지난달 같은 날까지와 견준다
+    let v = get_json(s.served, "/ledger/txns.json");
+    assert_eq!(v["page"], "txns");
+    let m = &v["txns"];
+    assert_eq!((m["month"].as_str(), m["label"].as_str()), (Some("2026-12"), Some("2026년 12월")));
+    assert_eq!(labels(&m["sum"]), [("수입", "350,000"), ("지출", "177,400"), ("차액", "+172,600")]);
+    assert_eq!(m["versus"], "11월 이맘때보다 수입 70,000 많음 | 지출 32,600 적음 | 차액 102,600 많음");
+    assert_eq!(
+        (m["prev"]["href"].as_str(), m["next"]["href"].as_str()),
+        (Some("/ledger/txns?month=2026-11"), Some("/ledger/txns?month=2027-01"))
+    );
+    {
+        let seen = seen.lock().unwrap();
+        for p in [
+            "/ledger/txns?month=2026-12&limit=1000",
+            "/ledger/pnl?from=2026-12&to=2026-12",
+            "/ledger/pnl/by?by=project&from=2026-11-01&to=2026-11-28",
+        ] {
+            assert!(seen.iter().any(|(x, _)| x == p), "{p} {seen:?}");
+        }
+    }
+    // 하루씩(새 날부터). 그날 합계는 확정한 돈만(이체, 임시 저장, 취소는 뺀다)
+    let days = m["days"].as_array().unwrap();
+    let dates: Vec<&str> = days.iter().map(|d| d["date"].as_str().unwrap()).collect();
+    assert_eq!(dates, ["2026-12-28", "2026-12-27", "2026-12-26", "2026-12-20", "2026-12-05", "2026-12-02"]);
+    let totals: Vec<i64> = days.iter().map(|d| d["total"].as_i64().unwrap()).collect();
+    assert_eq!(totals, [326_500, -84_000, 0, -9_900, -60_000, 0]);
+    assert_eq!(days[0]["label"], "12월 28일 월");
+    let row = |day: usize, i: usize| &days[day]["rows"][i];
+    assert_eq!(row_ids(&days[0]["rows"]), ["7802", "7801"]);
+    let (sales, mart) = (row(0, 0), row(0, 1));
+    assert_eq!((sales["title"].as_str(), sales["amount"].as_i64()), (Some("매출 입금"), Some(350_000)));
+    assert_eq!(sales["meta"], serde_json::json!(["매출", "가게 통장"]));
+    assert_eq!((mart["amount"].as_i64(), mart["href"].as_str()), (Some(-23_500), Some("/ledger/txn/7801")));
+    // 거래처가 없으면 메모, 이체는 「이체」와 어디서 어디로, 예외 상태만 배지
+    let draft = row(2, 0);
+    assert_eq!((draft["title"].as_str(), draft["flags"].clone()), (Some("현금 영수증"), serde_json::json!(["임시 저장"])));
+    let (subs, moved) = (row(3, 0), row(3, 1));
+    assert_eq!(subs["flags"], serde_json::json!(["검토 필요"]));
+    assert_eq!((moved["title"].as_str(), moved["transfer"].as_bool(), moved["amount"].as_i64()), (Some("이체"), Some(true), Some(300_000)));
+    assert_eq!(moved["meta"], serde_json::json!(["생활 통장에서 예시 카드로"]));
+    assert_eq!(row(4, 0)["meta"], serde_json::json!(["카페 재료", "식비", "예시 카드"]));
+    assert_eq!((row(5, 0)["void"].as_bool(), row(5, 0)["flags"].clone()), (Some(true), serde_json::json!(["취소"])));
+    assert!(
+        days.iter()
+            .flat_map(|d| d["rows"].as_array().unwrap())
+            .filter(|r| r["id"] != "7804" && r["id"] != "7806" && r["id"] != "7401")
+            .all(|r| r["flags"] == serde_json::json!([])),
+        "정상 거래에는 배지가 없다"
+    );
+
+    // 내역 추가: 통장/카드, 분류(지출, 수입, 이체), 개인/사업(보관한 것은 빼고 첫째가 기본), 오늘, 부가세 계정이 있어 세액 칸
+    let a = &m["add"];
+    assert_eq!(
+        (a["action"]["path"].as_str(), a["date"].as_str(), a["entity"].as_str()),
+        (Some("/ledger/txns/add"), Some("2026-12-28"), Some("home"))
+    );
+    assert_eq!(a["vat"], true);
+    assert_eq!(
+        opts(&a["categories"]),
+        [
+            ("지출", vec!["EXP.FOOD", "EXP.CAFE", "EXP.SUBS"]),
+            ("수입", vec!["INC.SALES"]),
+            ("이체(받는 통장/카드)", vec!["AST.BANK.MAIN", "AST.BANK.BIZ", "LIA.CARD.A", "EQ.OPEN"])
+        ]
+    );
+    let money: Vec<&str> = opts(&a["money_accounts"]).into_iter().flat_map(|g| g.1).collect();
+    assert_eq!(money, ["AST.BANK.MAIN", "AST.BANK.BIZ", "LIA.CARD.A"]);
+    let ents: Vec<&str> = a["entities"].as_array().unwrap().iter().map(|e| e["value"].as_str().unwrap()).collect();
+    assert_eq!(ents, ["home", "cafe"]);
+    // 화면 칩 일곱(지금 화면은 내역), 옛 화면 링크는 계정만
+    let nav: Vec<&str> = v["nav"].as_array().unwrap().iter().map(|c| c["href"].as_str().unwrap()).collect();
+    assert_eq!(
+        nav,
+        ["/ledger/inbox", "/ledger/review", "/ledger/balances", "/ledger/close", "/ledger/txns", "/ledger/report", "/ledger/find"]
+    );
+    let old: Vec<&str> = v["old"].as_array().unwrap().iter().map(|o| o["href"].as_str().unwrap()).collect();
+    assert_eq!(old, ["https://old.example:8769/ledger/accounts"]);
+
+    // HTML: 줄 전체가 그 거래 링크, 달 넘기기, 추가 칸은 접혀 있고 금액은 숫자 자판
+    let html = get(s.served, "/ledger/txns").text();
+    assert!(
+        html.contains("data-role=\"ledger\" data-code=\"txns\" data-keep-query=\"month year entity q from to account min max state\""),
+        "{html}"
+    );
+    assert!(
+        html.contains("<a class=\"lrow mrow\" href=\"/ledger/txn/7805\" data-role=\"ledger-row\" data-id=\"7805\" data-transfer=\"1\">"),
+        "{html}"
+    );
+    assert!(html.contains("data-id=\"7401\" data-void=\"1\""));
+    assert_eq!(html.matches("data-role=\"ledger-row\"").count(), 8);
+    assert!(
+        html.contains("href=\"/ledger/txns?month=2026-11\" rel=\"prev\"")
+            && html.contains("href=\"/ledger/txns?month=2027-01\" rel=\"next\"")
+    );
+    assert!(html.contains("data-role=\"bunch\" data-code=\"add\">"), "추가 칸은 접힘 {html}");
+    assert!(html.contains("action=\"/ledger/txns/add\"") && html.contains("name=\"amount\"") && html.contains("inputmode=\"numeric\""));
+    assert!(html.contains("name=\"vat10\""));
+    assert!(!html.contains(">EXP.") && !html.contains(">LIA."), "계정 코드를 글로 보이지 않는다");
+    assert!(
+        !html.contains("href=\"https://old.example:8769/ledger/find\"")
+            && html.contains("href=\"https://old.example:8769/ledger/accounts\"")
+    );
+    let md = get(s.served, "/ledger/txns.md").text();
+    assert!(md.contains("매출 입금") && md.contains("POST /ledger/txns/add") && md.contains("/ledger/txns.md?month=2026-11"), "{md}");
+
+    // 지난 달: 지난달 전체와 견준다. 거래처도 메모도 없으면 분류 이름
+    let v = get_json(s.served, "/ledger/txns.json?month=2026-11");
+    let m = &v["txns"];
+    assert_eq!(labels(&m["sum"]), [("수입", "0"), ("지출", "162,500"), ("차액", "-162,500")]);
+    assert_eq!(m["versus"], "10월보다 수입 같음 | 지출 152,500 많음 | 차액 152,500 적음");
+    assert!(seen.lock().unwrap().iter().any(|(p, _)| p == "/ledger/pnl?from=2026-10&to=2026-10"));
+    let titles: Vec<&str> =
+        m["days"].as_array().unwrap().iter().flat_map(|d| d["rows"].as_array().unwrap()).map(|r| r["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["원두 상회", "카페 재료", "포장재 상사", "동네 마트"]);
+    let plain = &m["days"][1]["rows"][0];
+    assert_eq!(plain["meta"], serde_json::json!(["예시 카드"]), "제목이 된 분류 이름은 둘째 줄에 다시 쓰지 않는다");
+    // 빈 달: 요약도 견주기도 없이 한 줄. 이상한 달은 이번 달
+    let v = get_json(s.served, "/ledger/txns.json?month=2027-01");
+    assert_eq!(
+        (v["txns"]["sum"].clone(), v["txns"]["versus"].clone(), v["txns"]["days"].clone()),
+        (serde_json::json!([]), Value::Null, serde_json::json!([]))
+    );
+    assert!(get(s.served, "/ledger/txns?month=2027-01").text().contains("이 달 내역이 없습니다."));
+    assert_eq!(get_json(s.served, "/ledger/txns.json?month=2026-13")["txns"]["month"], "2026-12");
+
+    // 이 맥 안 문은 보기만(추가 칸 없음), 봇은 읽기도 쓰기도 403
+    let html = request(s.local, "GET", "/ledger/txns", None, &[]).text();
+    assert!(html.contains("data-role=\"ledger-row\"") && !html.contains("data-action=\"ledger_add\""), "{html}");
+    let bot = format!("Bearer {BOT_TOKEN}");
+    for path in ["/ledger/txns", "/ledger/report", "/ledger/find?q=x", "/ledger/txns.json"] {
+        let r = request(s.local, "GET", path, None, &[("Authorization", &bot), ("Accept", "application/json")]);
+        assert_eq!((r.status, r.json()["blocks"][0]["code"].as_str()), (403, Some("human_only")), "{path} {}", r.text());
+    }
+    let r = request(
+        s.local,
+        "POST",
+        "/ledger/txns/add",
+        Some(b"{\"amount\": \"1000\"}"),
+        &[("Authorization", &bot), ("Accept", "application/json")],
+    );
+    assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("human_only")), "{}", r.text());
+}
+
+#[test]
+fn add_entry_saves_from_the_month_page() {
+    let (api, _, calls) = ledger_api();
+    let s = site(&api.url(), "");
+    // 지출: 통장/카드에서 본 부호(나가면 -)로 임시 저장을 만들고 바로 확정한다. 그 달 내역으로 돌아가며 통장/카드와 개인/사업을 남긴다
+    let form = format!(
+        "amount=12%2C000&date=2026-12-27&account=LIA.CARD.A&category=EXP.FOOD&entity=home&counterparty={}&memo=&vat=",
+        enc("분식집")
+    );
+    let r = post(s.served, "/ledger/txns/add", &form);
+    assert_eq!(location(&r), "/ledger/txns?month=2026-12&acc=LIA.CARD.A&ent=home&did=ledger_added");
+    assert_eq!(
+        sent(&calls, "/ledger/draft").pop().unwrap(),
+        serde_json::json!({"date": "2026-12-27", "account": "LIA.CARD.A", "category": "EXP.FOOD", "amount": -12000, "entity": "home",
+                           "counterparty": "분식집", "actor": "user"})
+    );
+    assert_eq!(sent(&calls, "/ledger/post").pop().unwrap()["ids"], serde_json::json!([ADDED]));
+    // 돌아온 화면: 알림, 추가 칸은 펼친 채 방금 쓴 통장/카드와 개인/사업을 골라 둔다
+    let html = get(s.served, "/ledger/txns?month=2026-12&acc=LIA.CARD.A&ent=cafe&did=ledger_added").text();
+    assert!(html.contains("data-role=\"toast\" data-code=\"ledger_added\""), "{html}");
+    assert!(html.contains("data-role=\"bunch\" data-code=\"add\" open"), "{html}");
+    assert!(
+        html.contains("<option value=\"LIA.CARD.A\" selected>예시 카드</option>")
+            && html.contains("<option value=\"cafe\" selected>가게</option>")
+    );
+    // 임시 저장만: 확정하지 않는다
+    let n = sent(&calls, "/ledger/post").len();
+    assert_eq!(
+        location(&post(s.served, "/ledger/txns/add", &format!("{form}&draft=1"))),
+        "/ledger/txns?month=2026-12&acc=LIA.CARD.A&ent=home&did=ledger_drafted"
+    );
+    assert_eq!(sent(&calls, "/ledger/post").len(), n);
+    // 수입: 들어온 돈은 +, 세액을 11분의 1로
+    let r = post(s.served, "/ledger/txns/add", "amount=110000&date=2026-12-28&account=AST.BANK.BIZ&category=INC.SALES&entity=cafe&vat10=1");
+    assert_eq!(r.status, 303);
+    let b = sent(&calls, "/ledger/draft").pop().unwrap();
+    assert_eq!((b["amount"].as_i64(), b["vat"].as_i64(), b["category"].as_str()), (Some(110_000), Some(10_000), Some("INC.SALES")));
+    // 이체: 받는 통장/카드를 분류 칸에서 고른다(나가는 쪽 부호), 세액은 넣지 않는다
+    let r = post(s.served, "/ledger/txns/add", "amount=300000&date=2026-12-20&account=AST.BANK.MAIN&category=LIA.CARD.A&entity=&vat10=1");
+    assert_eq!(r.status, 303);
+    let b = sent(&calls, "/ledger/draft").pop().unwrap();
+    assert_eq!((b["amount"].as_i64(), b.get("vat"), b.get("entity")), (Some(-300_000), None, None));
+
+    // 받지 않으면 API 를 부르지 않고 친 값 그대로 다시 그린다(추가 칸은 펼침)
+    let (n, posts) = (sent(&calls, "/ledger/draft").len(), sent(&calls, "/ledger/post").len());
+    let again = |form: &str, code: &str, status: u16| {
+        let r = post(s.served, "/ledger/txns/add", form);
+        assert_eq!(r.status, status, "{form} {}", r.text());
+        let html = r.text();
+        assert!(html.contains(&format!("data-role=\"toast\" data-code=\"{code}\"")), "{form} {html}");
+        assert!(html.contains("data-role=\"bunch\" data-code=\"add\" open"), "{form}");
+        html
+    };
+    let html = again("amount=5000&date=2026-12-27&account=LIA.CARD.A&category=LIA.CARD.A&memo=x", "ledger_same_account", 400);
+    assert!(html.contains("value=\"5000\"") && html.contains("value=\"x\""), "{html}");
+    again("amount=5000&date=2026-12-27&account=EXP.FOOD&category=EXP.CAFE", "ledger_bad_kind", 400);
+    again("amount=abc&date=2026-12-27&account=LIA.CARD.A&category=EXP.FOOD", "ledger_bad_amount", 400);
+    again("amount=-5000&date=2026-12-27&account=LIA.CARD.A&category=EXP.FOOD", "ledger_bad_amount", 400);
+    again("amount=5000&date=2026-12-32&account=LIA.CARD.A&category=EXP.FOOD", "ledger_bad_date", 400);
+    again("amount=5000&date=2026-12-27&account=&category=EXP.FOOD", "ledger_need_account", 400);
+    again("amount=5000&date=2026-12-27&account=LIA.CARD.A&category=", "ledger_need_category", 400);
+    let html = again("amount=11000&date=2026-12-27&account=LIA.CARD.A&category=EXP.FOOD&vat=12000", "ledger_bad_vat", 400);
+    assert!(html.contains("value=\"12000\""));
+    assert_eq!(sent(&calls, "/ledger/draft").len(), n);
+    // API 거절(보관한 분류, 매입 부가세 계정 없음)도 다시 그린다
+    again("amount=5000&date=2026-12-27&account=LIA.CARD.A&category=EXP.GONE", "ledger_unknown_account", 400);
+    again("amount=11000&date=2026-12-27&account=LIA.CARD.A&category=EXP.FOOD&vat=1000", "ledger_no_vat_account", 409);
+    assert_eq!(sent(&calls, "/ledger/post").len(), posts, "거절된 것은 확정하지 않는다");
+    // .json 은 새 거래 주소
+    let r = json_post(s.served, "/ledger/txns/add", &form);
+    assert_eq!((r.status, r.json()["goto"].as_str()), (200, Some(&format!("/ledger/txn/{ADDED}")[..])), "{}", r.text());
+}
+
+#[test]
+fn report_shows_the_year() {
+    let (api, seen, _) = ledger_api();
+    let s = site(&api.url(), "");
+    let v = get_json(s.served, "/ledger/report.json");
+    assert_eq!(v["page"], "report");
+    let r = &v["report"];
+    let (i, x) = YEAR.iter().fold((0, 0), |a, m| (a.0 + m.0, a.1 + m.1));
+    assert_eq!((r["year"].as_i64(), r["label"].as_str(), r["entity"].clone()), (Some(2026), Some("2026년"), Value::Null));
+    assert_eq!(r["total"], serde_json::json!({"income": i, "expense": x, "net": i - x}));
+    assert_eq!(labels(&r["sum"]), [("수입", "29,650,000"), ("지출", "24,307,400"), ("차액", "+5,342,600")]);
+    assert_eq!(r["drafts"], 2);
+    let months = r["months"].as_array().unwrap();
+    assert_eq!(months.len(), 12);
+    assert_eq!((months[0]["label"].as_str(), months[0]["href"].as_str()), (Some("1월"), Some("/ledger/txns?month=2026-01")));
+    // 분류: 큰 것부터, 비중은 그 쪽 합에 견준 값. 0 인 분류는 뺀다
+    let cats = |k: &str| -> Vec<(String, String)> {
+        r[k].as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap().to_owned(), c["share"].as_str().unwrap().to_owned())).collect()
+    };
+    let pairs = |v: &[(&str, &str)]| -> Vec<(String, String)> { v.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect() };
+    assert_eq!(
+        cats("expense_categories"),
+        pairs(&[("카페 재료", "50%"), ("임대료", "29%"), ("식비", "19%"), ("구독", "1% 미만"), ("옛 분류", "1% 미만")])
+    );
+    assert_eq!(cats("income_categories"), pairs(&[("매출", "99%"), ("기타 수입", "1% 미만")]));
+    let projects: Vec<&str> = r["projects"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(projects, ["가게 새 단장", "지운 프로젝트", "프로젝트 없음"]);
+    let vat: Vec<&str> = r["vat"].as_array().unwrap().iter().map(|p| p["label"].as_str().unwrap()).collect();
+    assert_eq!(vat, ["1분기", "2분기", "3분기", "4분기", "1기(1~6월)", "2기(7~12월)"]);
+    assert_eq!((r["vat"][0]["net"].as_i64(), r["vat_missing"].as_bool()), (Some(230_000), Some(false)));
+    let ents: Vec<(&str, bool)> =
+        r["entities"].as_array().unwrap().iter().map(|c| (c["label"].as_str().unwrap(), c["here"].as_bool().unwrap())).collect();
+    assert_eq!(ents, [("전체", true), ("개인", false), ("가게", false), ("접은 가게", false)]);
+    {
+        let seen = seen.lock().unwrap();
+        for p in ["/ledger/pnl?from=2026-01&to=2026-12", "/ledger/pnl/by?by=project&from=2026-01-01&to=2026-12-31", "/ledger/vat?year=2026"]
+        {
+            assert!(seen.iter().any(|(x, _)| x == p), "{p}");
+        }
+    }
+    // 개인/사업으로 거르면 세 API 모두에 넘긴다. 해 넘기기에도 남는다
+    let v = get_json(s.served, "/ledger/report.json?year=2026&entity=cafe");
+    let r = &v["report"];
+    assert_eq!((r["entity"].as_str(), r["prev"]["href"].as_str()), (Some("cafe"), Some("/ledger/report?year=2025&entity=cafe")));
+    assert_eq!(r["total"]["income"].as_i64(), Some(YEAR.iter().map(|m| m.0 * 7 / 10).sum::<i64>()));
+    {
+        let seen = seen.lock().unwrap();
+        for p in [
+            "/ledger/pnl?from=2026-01&to=2026-12&entity=cafe",
+            "/ledger/pnl/by?by=project&from=2026-01-01&to=2026-12-31&entity=cafe",
+            "/ledger/vat?year=2026&entity=cafe",
+        ] {
+            assert!(seen.iter().any(|(x, _)| x == p), "{p}");
+        }
+    }
+    // 이상한 해와 개인/사업 코드는 버린다. 매입 부가세 계정이 없던 해는 알린다
+    let v = get_json(s.served, "/ledger/report.json?year=abcd&entity=Bad%20Code");
+    assert_eq!((v["report"]["year"].as_i64(), v["report"]["entity"].clone()), (Some(2026), Value::Null));
+    assert_eq!(get_json(s.served, "/ledger/report.json?year=2025")["report"]["vat_missing"], true);
+
+    // HTML: 막대 그림(인라인 style 없이), 달 칸은 그 달 내역 링크, 반기 줄 표시, 칩 줄
+    let html = get(s.served, "/ledger/report").text();
+    assert!(html.contains("data-role=\"bars\"") && html.contains("role=\"img\""), "{html}");
+    assert!(!html.contains("style=\""), "화면 정책이 인라인 style 을 막는다");
+    assert_eq!(html.matches("<rect class=\"ba\"").count() + html.matches("<rect class=\"bb\"").count(), 24);
+    assert!(!html.contains("class=\"k b\"") && !html.contains("class=\"b\""), "막대 그림 칸은 단추(.b) 모양을 받지 않는다");
+    assert!(html.contains("<a class=\"tl\" href=\"/ledger/txns?month=2026-03\">"));
+    assert!(html.contains("<tr class=\"half\">"));
+    assert!(html.contains("data-role=\"ledger-entities\""));
+    assert!(html.contains("임시 저장 2건은 빠져 있습니다."));
+    let md = get(s.served, "/ledger/report.md").text();
+    assert!(md.contains("카페 재료") && md.contains("1기(1~6월)"), "{md}");
+}
+
+#[test]
+fn find_txns_by_words_dates_and_amounts() {
+    let (api, seen, _) = ledger_api();
+    let s = site(&api.url(), "");
+    let found = |q: &str| get_json(s.served, &format!("/ledger/find.json?{q}"))["find"].clone();
+    // 거름이 없으면 찾지 않는다(API 를 부르지 않는다)
+    let f = found("");
+    assert_eq!(f["found"], Value::Null);
+    assert!(!seen.lock().unwrap().iter().any(|(p, _)| p.starts_with("/ledger/find")));
+    // 계정 고르기: 종류별, 보관한 것은 이름 뒤에, 이관 보류는 뺀다. 상태 셋
+    let accounts: Vec<&str> = opts(&f["accounts"]).into_iter().flat_map(|g| g.1).collect();
+    assert!(accounts.contains(&"EXP.GONE") && !accounts.contains(&"EXP.OLD.MIGRATE.HOLD"), "{accounts:?}");
+    assert!(f["accounts"].to_string().contains("옛 분류 (보관)"));
+    assert_eq!(opts(&f["states"]), [("", vec!["posted", "draft", "void"])]);
+    assert!(seen.lock().unwrap().iter().any(|(p, _)| p == "/ledger/accounts?archived=1"));
+
+    // 말로 찾기: 달마다 묶고 들어온 돈, 나간 돈(확정한 것만)
+    let f = found(&format!("q={}", enc("원두")));
+    assert!(seen.lock().unwrap().iter().any(|(p, _)| p == "/ledger/find?limit=200&q=%EC%9B%90%EB%91%90"));
+    let g = &f["found"];
+    assert_eq!((g["count"].as_i64(), g["cut"].as_bool()), (Some(2), Some(false)));
+    assert_eq!(labels(&g["sum"]), [("찾은 거래", "2건"), ("나간 돈", "-168,000")]);
+    let months: Vec<(&str, Vec<&str>)> =
+        g["months"].as_array().unwrap().iter().map(|m| (m["label"].as_str().unwrap(), row_ids(&m["rows"]))).collect();
+    assert_eq!(months, [("2026년 12월", vec!["7803"]), ("2026년 11월", vec!["7001"])]);
+    assert_eq!(g["months"][0]["rows"][0]["date"], "12.27");
+    // 숫자만이면 그 금액도, 분류 이름도 찾는다
+    let ids = |f: &Value| -> Vec<String> {
+        f["found"]["months"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|m| row_ids(&m["rows"]).into_iter().map(str::to_owned).collect::<Vec<_>>())
+            .collect()
+    };
+    assert_eq!(ids(&found("q=84%2C000")), ["7803", "7001"]);
+    assert_eq!(ids(&found(&format!("q={}", enc("구독")))), ["7806"]);
+    // 날짜, 상태, 계정과 금액
+    assert_eq!(ids(&found("from=2026-12-20&to=2026-12-27")), ["7803", "7804", "7806", "7805"]);
+    assert_eq!(ids(&found("state=void")), ["7401"]);
+    // 금액은 줄 금액(부가세 줄 빼고) 가운데 하나가 그 사이면 된다(포장재 상사는 카드 줄 60,000)
+    let f = found("account=EXP.CAFE&min=50000&max=90000");
+    assert_eq!(
+        (ids(&f), f["account"].as_str(), f["min"].as_str()),
+        (vec!["7803".to_owned(), "7807".to_owned(), "7001".to_owned()], Some("EXP.CAFE"), Some("50000"))
+    );
+    // 이체와 수입이 든 결과: 들어온 돈만 세고 이체는 뺀다
+    let f = found("from=2026-12-20&to=2026-12-28&state=posted");
+    assert_eq!(labels(&f["found"]["sum"]), [("찾은 거래", "5건"), ("들어온 돈", "+350,000"), ("나간 돈", "-117,400")]);
+    // 칸이 틀리면(시작일이 늦음) 알리고, 없으면 한 줄
+    let f = found("from=2026-12-28&to=2026-12-01");
+    assert_eq!(f["found"]["error"], "ledger_invalid");
+    let html = get(s.served, "/ledger/find?from=2026-12-28&to=2026-12-01").text();
+    assert!(html.contains("시작일은 종료일보다 앞"), "{html}");
+    assert!(get(s.served, &format!("/ledger/find?q={}", enc("없는 가게"))).text().contains("찾은 내역이 없습니다."));
+
+    // HTML: 주소로 보내는 찾기 양식(찾기 칸은 값 그대로, 거름이 있으면 「더보기」 펼침과 「모두 지우기」), 줄 전체가 링크
+    let html = get(s.served, &format!("/ledger/find?q={}&min=50000", enc("원두"))).text();
+    assert!(html.contains("<form class=\"edit\" method=\"get\" action=\"/ledger/find\" role=\"search\""), "{html}");
+    assert!(html.contains("type=\"search\" name=\"q\" value=\"원두\""));
+    assert!(html.contains("data-role=\"bunch\" data-code=\"more\" open"));
+    assert!(html.contains("href=\"/ledger/find\"") && html.contains("모두 지우기"));
+    assert!(html.contains("<a class=\"lrow mrow\" href=\"/ledger/txn/7803\""));
+    let html = get(s.served, &format!("/ledger/find?q={}", enc("원두"))).text();
+    assert!(html.contains("data-role=\"bunch\" data-code=\"more\">"), "말만 넣었으면 더보기는 접힘");
+    let md = get(s.served, &format!("/ledger/find.md?q={}", enc("원두"))).text();
+    assert!(md.contains("원두 상회") && md.contains("/ledger/txn/7803"), "{md}");
 }

@@ -862,6 +862,58 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .llock p { margin: 0 0 var(--sp-2); }
 .llock .edit { margin-top: 0; }
 
+/* 공용 부품(12/28, 회계 셋째 묶음이 처음 씀): 앞뒤로 넘기는 줄(.step), 돈이 오간 줄(.mrow, 줄 전체가 링크), 손이 덜 가는 예외 배지
+   (.st note), 두 값 막대 그림(.bars, 앞 값 .ka .ba 뒤 값 .kb .bb: 단추 .b 와 겹치지 않게), 비중 막대(.gauge), 표의 수 칸과 합계 줄(.tbl .num, tfoot), 옆으로 미는 칸(.scroll).
+   막대 길이는 SVG 속성이다(인라인 style 금지). 그림 색은 글자색(앞 값)과 흐린 글자색(뒤 값) 둘이고 값은 표에 그대로 있다 */
+.scroll { overflow-x: auto; min-width: 0; }
+.scroll + .scroll { margin-top: var(--sp-4); }
+.step { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0 0 var(--sp-2); }
+.step h2 { margin: 0; font: var(--w-strong) var(--fs-h2)/1.25 var(--sans); white-space: nowrap; }
+.step .ico { width: var(--touch); padding: 0; justify-content: center; flex: none; }
+.step .prev .ic { transform: scaleX(-1); }
+.st[data-state="note"] { min-height: 22px; padding: 0 8px; }
+.mrows { display: grid; min-width: 0; }
+.lrow.mrow { min-height: var(--row-h); border-radius: 0; border-bottom: 1px solid var(--line); }
+.mrows > .mrow:last-child { border-bottom: 0; }
+.mrow .tm { flex: none; width: 3.4em; font-size: var(--fs-sub); color: var(--sub); font-variant-numeric: tabular-nums; }
+.mrow .tx { flex: 1; display: grid; min-width: 0; }
+.mrow .tx .t { overflow-wrap: anywhere; }
+.mrow .tx .m { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; font-size: var(--fs-sub); color: var(--sub); }
+.mrow .amt { flex: none; }
+.mrow[data-void] .amt { text-decoration: line-through; color: var(--sub); font-weight: var(--w-reg); }
+.bars { margin: var(--sp-2) 0 var(--sp-3); min-width: 0; }
+.bars figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); font-size: var(--fs-sub); color: var(--sub); margin: 0 0 var(--sp-2); }
+.bars .k { display: inline-block; width: 10px; height: 10px; }
+.bars .k.ka { background: var(--ink); }
+.bars .k.kb { background: var(--sub); }
+.bars .plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px var(--sp-2); min-width: 0; }
+.bars .ly {
+  display: flex; flex-direction: column; justify-content: space-between; height: 140px; margin: -0.5em 0;
+  font-size: var(--fs-sub); line-height: 1; color: var(--sub); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.bars svg { display: block; width: 100%; height: 140px; overflow: visible; }
+.bars rect.ba { fill: var(--ink); }
+.bars rect.bb { fill: var(--sub); }
+.bars .grid { fill: none; stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.bars .base { fill: none; stroke: var(--sub); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.bars .lx { grid-column: 2; display: flex; list-style: none; margin: 0; padding: 0; font-size: var(--fs-sub); color: var(--sub); }
+.bars .lx li { flex: 1 1 0; text-align: center; font-variant-numeric: tabular-nums; }
+.gauge { display: block; width: 100%; max-width: 12em; height: 4px; margin: 4px 0 2px; }
+.gauge .track { fill: var(--line); }
+.gauge .fill { fill: var(--sub); }
+.tbl .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tbl a.tl { min-width: var(--touch); white-space: nowrap; }
+/* 줄 머리(이름 칸)는 띄어쓰기에서만 줄을 바꾸고(글자마다 끊지 않는다) 바깥 칸은 안쪽 여백을 두지 않는다(좁은 폭에 표가 들게) */
+.tbl tbody th, .tbl tfoot th { min-width: 3em; word-break: keep-all; overflow-wrap: normal; }
+.tbl tr > :first-child { padding-left: 0; }
+.tbl tr > :last-child { padding-right: 0; }
+.lsum > .chips { margin: 0 0 var(--sp-3); }
+.tbl caption { text-align: left; font-weight: var(--w-mid); padding: 0 0 var(--sp-1); }
+.tbl tfoot th, .tbl tfoot td { font-weight: var(--w-strong); border-top: 1px solid var(--sub); border-bottom: 0; }
+.tbl tr.half th, .tbl tr.half td { font-weight: var(--w-mid); border-bottom-color: var(--sub); }
+.tbl.cat th { min-width: 8em; }
+.tbl.cat th .n { display: block; }
+
 /* 바깥 양식에 딸린 고르기 칸(공용 부품 pick_box): 카드 머리의 아이콘 자리(22)에 앉고 누르는 칸은 44 다. 보이는 네모는 .pk 와 같다 */
 .pbx { position: relative; width: var(--touch); height: var(--touch); margin: -11px; display: grid; place-items: center; cursor: pointer; }
 .pbx input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }

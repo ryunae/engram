@@ -1,5 +1,5 @@
-//! 회계 시험의 가짜 API(받은 내역, 계정, 개인/사업, 달, 마감 점검, 확정 거래, 검토할 거래와 묶음, 규칙, 거래 하나, 잔액)와
-//! 그 쓰기. 자료는 지어낸 것이다.
+//! 회계 시험의 가짜 API(받은 내역, 계정, 개인/사업, 달, 마감 점검, 확정 거래, 검토할 거래와 묶음, 규칙, 거래 하나, 잔액,
+//! 달 내역, 손익, 프로젝트별 손익, 부가세, 거래 찾기)와 그 쓰기. 자료는 지어낸 것이다.
 //! 장부 길은 주인 토큰에만 답한다(API 의 ledger 범위와 같이). 받은 쓰기 본문은 `Calls` 에 적는다.
 
 use std::sync::{Arc, Mutex};
@@ -157,7 +157,8 @@ fn txn(id: i64, date: &str, cp: &str, amount: i64, entity: &str, receipts: usize
     })
 }
 
-/// 그 달 확정 거래. 막힌 달은 영수증 없는 사업 비용 둘, 영수증 있는 것 하나, 개인 비용 하나다. 12월은 아직 없다.
+/// 그 달 거래. 막힌 달은 영수증 없는 사업 비용 둘, 영수증 있는 것 하나, 개인 비용 하나다(옛 날부터). 12월은 [`december`],
+/// 내년부터는 아직 없다.
 pub fn txns(month: &str) -> Value {
     match month {
         BLOCKED => json!([
@@ -166,9 +167,245 @@ pub fn txns(month: &str) -> Value {
             txn(7003, "2026-11-20", "포장재 상사", 40_000, "cafe", 1),
             txn(7004, "2026-11-21", "동네 마트", 23_500, "home", 0)
         ]),
-        "2026-12" => json!([]),
+        "2026-12" => december(),
+        m if m > "2026-12" => json!([]),
         _ => json!([txn(6001, &format!("{month}-05"), "동네 마트", 10_000, "home", 0)]),
     }
+}
+
+fn entry(id: i64, date: &str, cp: &str, memo: &str, state: &str, review: &str, lines: Vec<Value>) -> Value {
+    json!({
+        "id": id, "date": date, "time": null, "memo": if memo.is_empty() { Value::Null } else { json!(memo) }, "counterparty": cp,
+        "state": state, "review": review, "source": "manual", "adjusts": null, "void_reason": null, "version": 1, "lines": lines,
+        "receipts": []
+    })
+}
+
+/// 12월 내역(`GET /ledger/txns?month=2026-12`, 새 날부터): 지출, 수입, 임시 저장, 카드값 이체, 검토 필요, 여러 줄, 취소.
+/// 확정한 것의 수입은 350,000, 지출은 177,400 이다.
+pub fn december() -> Value {
+    let card = |amount: i64| line(1, "LIA.CARD.A", "예시 카드", "liability", -amount, "");
+    let main = |amount: i64| line(1, "AST.BANK.MAIN", "생활 통장", "asset", amount, "");
+    json!([
+        entry(
+            7802,
+            "2026-12-28",
+            "매출 입금",
+            "",
+            "posted",
+            "confirmed",
+            vec![line(1, "AST.BANK.BIZ", "가게 통장", "asset", 350_000, ""), line(2, "INC.SALES", "매출", "income", -350_000, "cafe")]
+        ),
+        entry(
+            7801,
+            "2026-12-28",
+            "동네 마트",
+            "",
+            "posted",
+            "confirmed",
+            vec![card(23_500), line(2, "EXP.FOOD", "식비", "expense", 23_500, "home")]
+        ),
+        entry(
+            7803,
+            "2026-12-27",
+            "원두 상회",
+            "원두 두 봉",
+            "posted",
+            "confirmed",
+            vec![card(84_000), line(2, "EXP.CAFE", "카페 재료", "expense", 84_000, "cafe")]
+        ),
+        entry(
+            7804,
+            "2026-12-26",
+            "",
+            "현금 영수증",
+            "draft",
+            "confirmed",
+            vec![main(-5_000), line(2, "EXP.FOOD", "식비", "expense", 5_000, "home")]
+        ),
+        entry(
+            7806,
+            "2026-12-20",
+            "구독 서비스",
+            "",
+            "posted",
+            "needs_review",
+            vec![card(9_900), line(2, "EXP.SUBS", "구독", "expense", 9_900, "home")]
+        ),
+        entry(
+            7805,
+            "2026-12-20",
+            "",
+            "",
+            "posted",
+            "confirmed",
+            vec![main(-300_000), line(2, "LIA.CARD.A", "예시 카드", "liability", 300_000, "")]
+        ),
+        entry(
+            7807,
+            "2026-12-05",
+            "포장재 상사",
+            "",
+            "posted",
+            "confirmed",
+            vec![
+                card(60_000),
+                line(2, "EXP.CAFE", "카페 재료", "expense", 40_000, "cafe"),
+                line(3, "EXP.FOOD", "식비", "expense", 20_000, "home")
+            ]
+        ),
+        entry(
+            VOIDED,
+            "2026-12-02",
+            "잘못 넣은 거래",
+            "",
+            "void",
+            "confirmed",
+            vec![card(12_000), line(2, "EXP.FOOD", "식비", "expense", 12_000, "home")]
+        )
+    ])
+}
+
+/// 손으로 넣은 내역이 받는 번호(임시 저장으로 만들어진다).
+pub const ADDED: i64 = 7901;
+
+/// 2026년 달마다 (수입, 지출). 12월은 [`december`] 의 확정 거래 합이다.
+pub const YEAR: [(i64, i64); 12] = [
+    (2_400_000, 1_850_000),
+    (2_100_000, 1_920_000),
+    (2_650_000, 2_010_000),
+    (2_300_000, 2_450_000),
+    (2_800_000, 1_990_000),
+    (2_550_000, 2_120_000),
+    (2_900_000, 2_300_000),
+    (3_100_000, 2_640_000),
+    (2_700_000, 2_180_000),
+    (2_850_000, 2_260_000),
+    (2_950_000, 2_410_000),
+    (350_000, 177_400),
+];
+
+/// 개인/사업으로 거르면 그 몫만(가게는 수입 7할·지출 4할, 개인은 나머지).
+fn share(v: i64, entity: &str, income: bool) -> i64 {
+    match (entity, income) {
+        ("cafe", true) => v * 7 / 10,
+        ("cafe", false) => v * 4 / 10,
+        ("home", true) => v - v * 7 / 10,
+        ("home", false) => v - v * 4 / 10,
+        _ => v,
+    }
+}
+
+/// 손익(`GET /ledger/pnl?from=&to=[&entity=]`, ledger.pnl_months 꼴). 한 달이면 그 달 확정 거래로 세고, 2026년 한 해면
+/// [`YEAR`] 와 분류 다섯(지출), 둘(수입)이다.
+pub fn pnl(from: &str, to: &str, entity: &str) -> Value {
+    let total = |i: i64, x: i64| json!({"income": i, "expense": x, "net": i - x});
+    if from == to {
+        let all = txns(from);
+        let posted: Vec<&Value> = all.as_array().unwrap().iter().filter(|t| t["state"] == "posted").collect();
+        let sum = |kind: &str| -> i64 {
+            posted
+                .iter()
+                .flat_map(|t| t["lines"].as_array().unwrap())
+                .filter(|l| l["type"] == kind)
+                .map(|l| l["amount"].as_i64().unwrap())
+                .sum()
+        };
+        let (i, x) = (-sum("income"), sum("expense"));
+        let drafts = all.as_array().unwrap().iter().filter(|t| t["state"] == "draft").count();
+        return json!({"months": [{"month": from, "income": i, "expense": x, "net": i - x}], "accounts": [], "total": total(i, x), "drafts": drafts});
+    }
+    let months: Vec<Value> = YEAR
+        .iter()
+        .enumerate()
+        .map(|(k, (i, x))| {
+            let (i, x) = (share(*i, entity, true), share(*x, entity, false));
+            json!({"month": format!("2026-{:02}", k + 1), "income": i, "expense": x, "net": i - x})
+        })
+        .collect();
+    let i: i64 = months.iter().map(|m| m["income"].as_i64().unwrap()).sum();
+    let x: i64 = months.iter().map(|m| m["expense"].as_i64().unwrap()).sum();
+    let acc = |code: &str, name: &str, kind: &str, v: i64| json!({"account": code, "name": name, "type": kind, "total": v, "months": []});
+    let fixed =
+        [("EXP.RENT", "임대료", 7_200_000), ("EXP.FOOD", "식비", 4_800_000), ("EXP.SUBS", "구독", 118_800), ("EXP.GONE", "옛 분류", 9_000)];
+    let mut accounts: Vec<Value> = fixed.iter().map(|(c, n, v)| acc(c, n, "expense", share(*v, entity, false))).collect();
+    let rest: i64 = accounts.iter().map(|a| a["total"].as_i64().unwrap()).sum();
+    accounts.push(acc("EXP.CAFE", "카페 재료", "expense", x - rest));
+    accounts.push(acc("INC.SALES", "매출", "income", i - 120_000));
+    accounts.push(acc("INC.ETC", "기타 수입", "income", 120_000));
+    accounts.push(acc("EXP.ZERO", "쓰지 않은 분류", "expense", 0));
+    json!({"months": months, "accounts": accounts, "total": total(i, x), "drafts": 2})
+}
+
+/// 프로젝트별 손익(`GET /ledger/pnl/by?by=project&from=&to=`, ledger.pnl_by 꼴). 한 해면 프로젝트 둘(하나는 지운 것)과
+/// 프로젝트 없음, 그 밖(이번 달과 견줄 지난달 같은 날까지)은 합계만이다.
+pub fn pnl_by(from: &str, to: &str) -> Value {
+    if !(from.ends_with("-01-01") && to.ends_with("-12-31")) {
+        return json!({"rows": [], "total": {"income": 280_000, "expense": 210_000, "net": 70_000}});
+    }
+    json!({
+        "rows": [
+            {"key": 3, "item": 3, "name": "가게 새 단장", "income": 0, "expense": 1_200_000, "net": -1_200_000},
+            {"key": 9, "item": 9, "name": null, "income": 150_000, "expense": 40_000, "net": 110_000},
+            {"key": null, "item": null, "name": null, "income": 31_500_000, "expense": 25_000_000, "net": 6_500_000}
+        ],
+        "total": {"income": 31_650_000, "expense": 26_240_000, "net": 5_410_000}
+    })
+}
+
+/// 부가세(`GET /ledger/vat?year=`, ledger.vat_summary 꼴). 2026년은 분기 넷과 기 둘, 다른 해는 매입 부가세 계정이 없던 때다.
+pub fn vat(year: &str) -> Value {
+    let p = |label: &str, sales: i64, out: i64, inp: i64| json!({"period": label, "output_tax": out, "input_tax": inp, "net": out - inp, "sales_supply": sales, "purchase_supply": inp * 10});
+    if year != "2026" {
+        return json!({"year": year, "entity": null, "vat_accounts": {"input": null, "output": "LIA.VAT"},
+                      "periods": [p("Q1", 0, 0, 0), p("Q2", 0, 0, 0), p("Q3", 0, 0, 0), p("Q4", 0, 0, 0), p("H1", 0, 0, 0), p("H2", 0, 0, 0)]});
+    }
+    json!({"year": 2026, "entity": null, "vat_accounts": {"input": "AST.VAT.IN", "output": "LIA.VAT"},
+           "periods": [p("Q1", 6_500_000, 650_000, 420_000), p("Q2", 7_100_000, 710_000, 480_000), p("Q3", 7_800_000, 780_000, 510_000),
+                       p("Q4", 5_600_000, 560_000, 390_000), p("H1", 13_600_000, 1_360_000, 900_000), p("H2", 13_400_000, 1_340_000, 900_000)]})
+}
+
+/// 거래 찾기(`GET /ledger/find?…`, ledger.txn_find 꼴, 답 `{rows, more}`): 12월과 막힌 달 거래에서 찾는다. 거름이 없거나
+/// 날짜나 금액 앞뒤가 바뀌면 API 처럼 400 이다.
+fn find(path: &str) -> Reply {
+    let qs = engram_core::url::parse_qs(path.split_once('?').map_or("", |x| x.1));
+    let one = |k: &str| qs.get(k).and_then(|v| v.first()).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    let (q, from, to, account, state) = (one("q"), one("from"), one("to"), one("account"), one("state"));
+    let won = |k: &str| one(k).map(|v| v.replace(',', "").parse::<i64>().unwrap_or(-1));
+    let (min, max) = (won("min"), won("max"));
+    let bad = || Reply::json(400, &json!({"error": "bad_request"}));
+    if [&q, &from, &to, &account, &state].iter().all(|v| v.is_none()) && min.is_none() && max.is_none() {
+        return bad();
+    }
+    if from.as_ref().zip(to.as_ref()).is_some_and(|(f, t)| f > t)
+        || min.zip(max).is_some_and(|(a, b)| a > b)
+        || [min, max].iter().any(|v| v.is_some_and(|v| v < 0))
+    {
+        return bad();
+    }
+    let mut pool: Vec<Value> = december().as_array().unwrap().clone();
+    pool.extend(txns(BLOCKED).as_array().unwrap().iter().rev().cloned());
+    let amounts = |t: &Value| -> Vec<i64> { t["lines"].as_array().unwrap().iter().map(|l| l["amount"].as_i64().unwrap().abs()).collect() };
+    let rows: Vec<Value> = pool
+        .into_iter()
+        .filter(|t| {
+            let date = t["date"].as_str().unwrap();
+            let lines = t["lines"].as_array().unwrap();
+            let text = |v: &Value| v.as_str().is_some_and(|s| q.as_ref().is_some_and(|q| s.to_lowercase().contains(&q.to_lowercase())));
+            let number = q.as_ref().and_then(|q| q.replace(',', "").parse::<i64>().ok());
+            from.as_ref().is_none_or(|f| date >= f.as_str())
+                && to.as_ref().is_none_or(|x| date <= x.as_str())
+                && state.as_ref().is_none_or(|s| t["state"] == s.as_str())
+                && account.as_ref().is_none_or(|a| lines.iter().any(|l| l["account"] == a.as_str()))
+                && (min.is_none() && max.is_none() || amounts(t).iter().any(|v| min.is_none_or(|m| *v >= m) && max.is_none_or(|m| *v <= m)))
+                && (q.is_none()
+                    || text(&t["counterparty"])
+                    || text(&t["memo"])
+                    || lines.iter().any(|l| text(&l["account_name"]))
+                    || number.is_some_and(|n| amounts(t).contains(&n)))
+        })
+        .collect();
+    Reply::json(200, &json!({"rows": rows, "more": false}))
 }
 
 fn query<'a>(path: &'a str, k: &str) -> Option<&'a str> {
@@ -310,7 +547,7 @@ pub fn one_txn(id: i64) -> Option<Value> {
             t["adjusts"] = json!(7001);
             Some(t)
         }
-        _ => None,
+        _ => december().as_array().unwrap().iter().find(|t| t["id"] == id).cloned(),
     }
 }
 
@@ -358,7 +595,7 @@ fn write(path: &str, body: &Value) -> Reply {
         "/ledger/unlock" => Reply::json(200, &json!({"month": body["month"], "status": "open"})),
         "/ledger/post" => {
             let ids: Vec<i64> = body["ids"].as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
-            if ids.is_empty() || ids.iter().any(|i| one_txn(*i).is_none_or(|t| t["state"] != "draft")) {
+            if ids.is_empty() || ids.iter().any(|i| *i != ADDED && one_txn(*i).is_none_or(|t| t["state"] != "draft")) {
                 return reject(409, "not_draft");
             }
             Reply::json(200, &json!({"posted": ids}))
@@ -404,6 +641,23 @@ fn write(path: &str, body: &Value) -> Reply {
             let rule = body.get("pattern").map(|p| json!({"id": 46, "pattern": p}));
             let changed = if body.get("account").is_some() { n } else { 0 };
             Reply::json(200, &json!({"changed": changed, "confirmed": n - changed, "rule": rule}))
+        }
+        // 가계부식 임시 저장(ledger.draft): 없거나 보관한 계정은 거절, 이 가짜 장부에는 매입 부가세 계정이 없다
+        "/ledger/draft" => {
+            let live = |c: &Value| accounts().as_array().unwrap().iter().any(|a| a["code"] == *c && a["archived"] == false);
+            if !live(&body["account"]) || !live(&body["category"]) {
+                return reject(400, "unknown_account");
+            }
+            let amount = body["amount"].as_i64().unwrap_or(0);
+            if let Some(v) = body["vat"].as_i64() {
+                if v <= 0 || v >= amount.abs() {
+                    return reject(400, "invalid_change");
+                }
+                if amount < 0 {
+                    return reject(409, "no_vat_account");
+                }
+            }
+            Reply::json(200, &json!({"id": ADDED, "date": body["date"], "state": "draft", "review": "confirmed", "version": 1}))
         }
         "/ledger/rule" => Reply::json(200, &json!({"id": 44, "pattern": body["pattern"], "side": body["side"], "archived": true})),
         "/ledger/receipt" => {
@@ -475,10 +729,19 @@ pub fn ledger_api() -> (Fake, Seen, Calls) {
                 Some(t) => t,
                 None => return Some(Reply::json(404, &json!({"error": "not_found"}))),
             },
-            "/ledger/txns" if query(&r.path, "limit") == Some("1") => {
-                Value::Array(txns(month).as_array().unwrap().iter().take(1).cloned().collect())
+            "/ledger/txns" => {
+                let state = query(&r.path, "state");
+                let top = query(&r.path, "limit").and_then(|l| l.parse().ok()).unwrap_or(100);
+                Value::Array(
+                    txns(month).as_array().unwrap().iter().filter(|t| state.is_none_or(|s| t["state"] == s)).take(top).cloned().collect(),
+                )
             }
-            "/ledger/txns" => txns(month),
+            "/ledger/pnl" => {
+                pnl(query(&r.path, "from").unwrap_or(""), query(&r.path, "to").unwrap_or(""), query(&r.path, "entity").unwrap_or(""))
+            }
+            "/ledger/pnl/by" => pnl_by(query(&r.path, "from").unwrap_or(""), query(&r.path, "to").unwrap_or("")),
+            "/ledger/vat" => vat(query(&r.path, "year").unwrap_or("")),
+            "/ledger/find" => return Some(find(&r.path)),
             _ => return Some(Reply::json(404, &json!({"error": "no_route"}))),
         };
         Some(Reply::json(200, &v))

@@ -511,7 +511,7 @@ pub fn link_form(f: &LinkForm, you: &You) -> Html {
     }
 }
 
-/// 찾는 말 칸 한 줄(공용 부품): 칸 이름, 찾는 말 칸, 찾기 단추. 잇기 양식(`link_form`)과 찾기 칸(`find_bar`)이 같은 부품이다.
+/// 찾는 말 칸 한 줄(공용 부품): 칸 이름, 찾는 말 칸, 찾기 단추. 잇기 양식(`link_form`), 찾기 칸(`find_bar`), 회계 찾기가 같은 부품이다.
 /// 칸 이름을 숨기면(`show_label` 거짓) 읽는 사람에게만 들리고 보이는 이름은 칸 안의 흐린 글이다.
 fn search_field(id: &str, label: &str, show_label: bool, q: &str, placeholder: Option<&str>, max: usize, button: &str) -> Html {
     html! {
@@ -1955,6 +1955,108 @@ pub fn link_row(href: &str, body: Html) -> Html {
     html! { a.lrow href=(href) { span.lt { (body) } (icon(Icon::Chev, Size::Small)) } }
 }
 
+// --- 공용 부품: 앞뒤로 넘기는 줄, 돈이 오간 줄, 두 값 막대 그림, 비중 막대, 표 (회계 셋째 묶음이 처음 씀, 2026-12-28) ---
+
+/// 앞뒤로 넘기는 줄(공용 부품, 달이나 해). 가운데가 지금 보는 것(구역 제목)이고 양쪽은 화살표 단추(44)다. 칸은 (이름, 주소).
+pub fn stepper(title: &str, prev: &(String, String), next: &(String, String)) -> Html {
+    html! {
+        div.step data-role=(role::STEP) {
+            a.b.ico.prev href=(prev.1) rel="prev" aria-label=(prev.0) { (icon(Icon::Chev, Size::Row)) }
+            h2 { (title) }
+            a.b.ico href=(next.1) rel="next" aria-label=(next.0) { (icon(Icon::Chev, Size::Row)) }
+        }
+    }
+}
+
+/// 손이 덜 가는 예외 상태 배지(공용 부품, 임시 저장이나 취소처럼). 손이 가야 하는 것은 [`warn_badge`] 다.
+pub fn note_badge(text: &str) -> Html {
+    html! { span.st data-state="note" { (text) } }
+}
+
+/// 돈이 오간 한 줄(공용 부품). 줄 전체가 그 거래 링크이고 앞 칸(날짜, 있으면), 이름과 둘째 줄(분류와 통장, 예외 배지), 금액,
+/// 화살표 차례다. 금액은 부호를 함께 쓰고 이체(부호 없는 금액)는 흐리게, 취소한 거래는 금액에 줄을 긋는다.
+pub fn money_row(r: &crate::ledger::ListRow) -> Html {
+    html! {
+        a.lrow.mrow href=(r.href) data-role=(role::LEDGER_ROW) data-id=(r.id) data-transfer=[r.transfer.then_some("1")] data-void=[r.void.then_some("1")] {
+            @if let Some(d) = &r.date { span.tm { (d) } }
+            span.tx {
+                span.t { (r.title) }
+                @if !r.meta.is_empty() || !r.flags.is_empty() {
+                    span.m {
+                        @for (i, m) in r.meta.iter().enumerate() {
+                            @if i > 0 { span.sep aria-hidden="true" { " | " } }
+                            span { (m) }
+                        }
+                        @for (t, warn) in &r.flags { @if *warn { (warn_badge(t)) } @else { (note_badge(t)) } }
+                    }
+                }
+            }
+            @if r.transfer { span.amt.zero { (crate::ledger::won(r.amount)) } } @else { (amount(r.amount)) }
+            (icon(Icon::Chev, Size::Small))
+        }
+    }
+}
+
+/// 막대 그림 위끝: 가장 큰 값을 1, 2, 4, 5, 10 x 10^k 로 올린다.
+fn nice_top(top: i128) -> i128 {
+    let mut p = 10;
+    while p * 10 <= top {
+        p *= 10;
+    }
+    [1, 2, 4, 5, 10].into_iter().map(|k| k * p).find(|v| *v >= top).unwrap_or(top)
+}
+
+/// 눈금 글자. 만 단위로 떨어지면 `250만` 처럼 줄인다.
+fn tick(v: i128) -> String {
+    let man = v >= 10_000 && v % 10_000 == 0;
+    words::lg_tick(&crate::ledger::won(if man { v / 10_000 } else { v }), man)
+}
+
+/// 두 값 묶음 막대 그림(공용 부품). 칸마다 (아래 이름, 풀이 이름, 앞 값, 뒤 값)이고 앞은 진하게, 뒤는 흐리게 그린다. 그림은 견주는
+/// 데만 쓰고 값은 그림 아래 표에 그대로 둔다. 화면 정책이 인라인 style 을 막아 길이는 SVG 속성으로 넣는다. 값이 없으면 그리지 않는다.
+pub fn pair_bars(label: &str, names: (&str, &str), slots: &[(String, String, i128, i128)]) -> Html {
+    let top = slots.iter().map(|x| x.2.max(x.3)).max().unwrap_or(0);
+    if top <= 0 {
+        return html! {};
+    }
+    let top = nice_top(top);
+    let width = slots.len() * 20;
+    html! {
+        figure.bars data-role=(role::BARS) {
+            figcaption { span.k.ka {} span { (names.0) } span.k.kb {} span { (names.1) } }
+            div.plot {
+                div.ly aria-hidden="true" { span { (tick(top)) } span { (tick(top / 2)) } span { "0" } }
+                svg viewBox=(format!("0 0 {width} 100")) preserveAspectRatio="none" role="img" aria-label=(label) {
+                    path.grid d=(format!("M0 0H{width}M0 50H{width}")) {}
+                    @for (i, (_, name, a, b)) in slots.iter().enumerate() {
+                        @for (cls, what, v, dx) in [("ba", names.0, *a, 2.5), ("bb", names.1, *b, 10.5)] {
+                            @if v > 0 {
+                                @let h = (v * 100 / top).clamp(1, 100);
+                                rect class=(cls) x=(format!("{}", i as f64 * 20.0 + dx)) y=(100 - h) width="7" height=(h) {
+                                    title { (name) " " (what) " " (crate::ledger::won(v)) }
+                                }
+                            }
+                        }
+                    }
+                    path.base d=(format!("M0 100H{width}")) {}
+                }
+                ol.lx aria-hidden="true" { @for (x, ..) in slots { li { (x) } } }
+            }
+        }
+    }
+}
+
+/// 비중 막대(공용 부품). `v` 를 `top` 에 견준 길이이고 칸 폭을 다 쓴다. 값 글은 옆 칸에 따로 둔다.
+pub fn gauge(v: i128, top: i128) -> Html {
+    let w = if top > 0 { (v.max(0) * 100 / top).clamp(0, 100) } else { 0 };
+    html! {
+        svg.gauge data-role=(role::GAUGE) viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false" {
+            rect.track width="100" height="4" {}
+            @if w > 0 { rect.fill width=(w) height="4" {} }
+        }
+    }
+}
+
 // --- 회계 화면(받은 내역, 마감) ---
 
 fn usable<'a>(a: Option<&'a Act>, you: &You) -> Option<&'a Act> {
@@ -2515,10 +2617,233 @@ fn balances_page(b: &crate::ledger::Balances, you: &You) -> Html {
     }
 }
 
-/// 회계 화면 하나. 위에 화면 칩(받은 내역, 검토, 잔액, 마감), 그 아래 그 화면, 맨 아래 옛 화면 링크 줄.
+// --- 회계 셋째 묶음(내역, 손으로 넣기, 통계, 찾기) ---
+
+fn add_form(a: &crate::ledger::Add) -> Html {
+    let ents = [crate::ledger::Choice { label: "", opts: a.ents.clone() }];
+    html! {
+        form.edit method="post" action=(a.act.path) data-role=(role::LEDGER_ADD) {
+            (hidden(&a.act))
+            div.two {
+                (field_in(words::LG_F_AMOUNT, "amount", &a.amount, 20, None, true, Some("numeric")))
+                (field_in(words::LG_F_DATE, "date", &a.date, 10, None, true, None))
+            }
+            div.two {
+                (choice(words::LG_F_MONEY, "account", words::LG_PICK, &a.money, &a.account, true))
+                (choice(words::LG_F_CATEGORY, "category", words::LG_PICK, &a.cats, &a.category, true))
+            }
+            div.two {
+                (choice(words::LG_F_ENTITY, "entity", words::LG_PICK_NONE, &ents, &a.entity, false))
+                (field(words::LG_T_COUNTERPARTY, "counterparty", &a.counterparty, 200, None, false))
+            }
+            (field(words::LG_T_MEMO, "memo", &a.memo, 500, None, false))
+            @if a.vat_on {
+                (field_in(words::LG_F_VAT_AMOUNT, "vat", &a.vat, 20, None, false, Some("numeric")))
+                (check_box("vat10", words::LG_VAT10, a.vat10))
+            }
+            div.acts {
+                button.b.p type="submit" data-role=(role::ACTION) data-action=(a.act.action.name) {
+                    (icon(Icon::Accept, Size::Row)) span { (words::LG_ACT_ADD) }
+                }
+                button.b type="submit" name="draft" value="1" data-role=(role::ACTION) data-action=(a.act.action.name) {
+                    (icon(Icon::Later, Size::Row)) span { (words::LG_ACT_ADD_DRAFT) }
+                }
+            }
+        }
+    }
+}
+
+fn month_page(m: &crate::ledger::Month, you: &You) -> Html {
+    let add = m.add.as_ref().filter(|a| usable(Some(&a.act), you).is_some());
+    html! {
+        section.sec.lsum aria-label=(words::LG_TXNS) {
+            (stepper(&m.label, &m.prev, &m.next))
+            @if !m.sum.is_empty() { (sum_line(&m.sum, None)) }
+            @if let Some(v) = &m.versus { p.hint { (v) } }
+        }
+        @if let Some(a) = add {
+            section.sec data-role=(role::SECTION) data-section=(role::SEC_LEDGER_ADD) aria-label=(words::LG_ADD) {
+                (bunch("add", words::LG_ADD, "", None, a.open, add_form(a)))
+            }
+        }
+        section.sec data-role=(role::SECTION) data-section=(role::SEC_LEDGER_DAYS) aria-label=(m.label) {
+            @if m.days.is_empty() { p.empty { (words::LG_TXNS_EMPTY) } }
+            @for d in &m.days {
+                // 그날 합계(확정한 돈만)가 0 이면(임시 저장이나 취소뿐) 금액 칸을 비운다
+                (bunch(&d.date, &d.label, &words::lg_count(d.rows.len()), (d.total != 0).then_some(d.total), true, html! {
+                    div.mrows { @for r in &d.rows { (money_row(r)) } }
+                }))
+            }
+        }
+    }
+}
+
+/// 분류별 표 하나(지출이나 수입). 이름 옆 막대는 가장 큰 분류에 견준 길이다.
+fn cat_table(title: &str, rows: &[crate::ledger::CatLine]) -> Html {
+    let sum: i128 = rows.iter().map(|r| r.amount).sum();
+    let top = rows.iter().map(|r| r.amount).max().unwrap_or(0);
+    html! {
+        @if !rows.is_empty() {
+            div.scroll {
+                table.tbl.cat {
+                    caption { (words::lg_cat_caption(title, &crate::ledger::won(sum))) }
+                    thead { tr { th scope="col" { (words::LG_COL_CATEGORY) } th.num scope="col" { (words::LG_COL_AMOUNT) } th.num scope="col" { (words::LG_COL_SHARE) } } }
+                    tbody {
+                        @for r in rows {
+                            tr { th scope="row" { span.n { (r.name) } (gauge(r.amount, top)) } td.num { (crate::ledger::won(r.amount)) } td.num { (r.share) } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn report_page(r: &crate::ledger::Report) -> Html {
+    use crate::ledger::won;
+    let slots: Vec<(String, String, i128, i128)> = (1..=12u8)
+        .map(|k| {
+            let m = r.months.iter().find(|m| m.n == k);
+            (k.to_string(), words::lg_month_name(k), m.map_or(0, |m| m.income), m.map_or(0, |m| m.expense))
+        })
+        .collect();
+    let best =
+        |f: fn(&(String, String, i128, i128)) -> i128| slots.iter().max_by_key(|x| f(x)).map(|x| (x.0.clone(), f(x))).unwrap_or_default();
+    let ((im, iv), (xm, xv)) = (best(|x| x.2), best(|x| x.3));
+    let label = words::lg_chart_label(r.year, &im, &won(iv), &xm, &won(xv));
+    html! {
+        section.sec.lsum aria-label=(words::LG_REPORT) {
+            (stepper(&r.label, &r.prev, &r.next))
+            (chip_links(&r.ents, role::LEDGER_ENTITIES))
+            @if !r.sum.is_empty() { (sum_line(&r.sum, None)) }
+            @if r.drafts > 0 { p.hint { (icon(Icon::Warn, Size::Small)) span { (words::lg_drafts_out(r.drafts)) } } }
+        }
+        (ledger_sec(role::SEC_LEDGER_MONTHLY, words::LG_REPORT_MONTHS, None, html! {
+            @if r.months.is_empty() {
+                p.empty { (words::LG_REPORT_EMPTY) }
+            } @else {
+                (pair_bars(&label, (words::LG_SUM_INCOME, words::LG_SUM_EXPENSE), &slots))
+                div.scroll {
+                    table.tbl {
+                        thead { tr {
+                            th scope="col" { (words::LG_COL_MONTH) }
+                            th.num scope="col" { (words::LG_SUM_INCOME) } th.num scope="col" { (words::LG_SUM_EXPENSE) } th.num scope="col" { (words::LG_SUM_NET) }
+                        } }
+                        tbody {
+                            @for m in &r.months {
+                                tr {
+                                    th scope="row" { a.tl href=(m.href) { (m.label) } }
+                                    td.num { (won(m.income)) } td.num { (won(m.expense)) } td.num { (won(m.income - m.expense)) }
+                                }
+                            }
+                        }
+                        tfoot { tr {
+                            th scope="row" { (words::LG_COL_TOTAL) }
+                            td.num { (won(r.total[0])) } td.num { (won(r.total[1])) } td.num { (won(r.total[2])) }
+                        } }
+                    }
+                }
+            }
+        }))
+        @if !r.spent.is_empty() || !r.earned.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_CATS, words::LG_REPORT_CATS, None, html! {
+                (cat_table(words::LG_SUM_EXPENSE, &r.spent))
+                (cat_table(words::LG_SUM_INCOME, &r.earned))
+            }))
+        }
+        @if !r.projects.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_PROJECTS, words::LG_REPORT_PROJECTS, None, html! {
+                div.scroll {
+                    table.tbl {
+                        thead { tr {
+                            th scope="col" { (words::LG_COL_PROJECT) }
+                            th.num scope="col" { (words::LG_SUM_INCOME) } th.num scope="col" { (words::LG_SUM_EXPENSE) } th.num scope="col" { (words::LG_SUM_NET) }
+                        } }
+                        tbody {
+                            @for p in &r.projects {
+                                tr { th scope="row" { (p.name) } td.num { (won(p.income)) } td.num { (won(p.expense)) } td.num { (won(p.net)) } }
+                            }
+                        }
+                    }
+                }
+            }))
+        }
+        (ledger_sec(role::SEC_LEDGER_VAT, words::LG_REPORT_VAT, None, html! {
+            p.hint { (words::LG_REPORT_VAT_NOTE) }
+            @if r.vat_missing { p.hint { (icon(Icon::Warn, Size::Small)) span { (words::LG_REPORT_VAT_MISSING) } } }
+            div.scroll {
+                table.tbl {
+                    thead { tr {
+                        th scope="col" { (words::LG_COL_PERIOD) }
+                        th.num scope="col" { (words::LG_COL_SALES) } th.num scope="col" { (words::LG_COL_OUTPUT) }
+                        th.num scope="col" { (words::LG_COL_INPUT) } th.num scope="col" { (words::LG_COL_VAT_NET) }
+                    } }
+                    tbody {
+                        @for v in &r.vat {
+                            tr.half[v.half] {
+                                th scope="row" { (v.label) }
+                                td.num { (won(v.sales)) } td.num { (won(v.output)) } td.num { (won(v.input)) } td.num { (won(v.net)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }))
+    }
+}
+
+fn find_page(f: &crate::ledger::Find) -> Html {
+    use crate::ledger::Found;
+    html! {
+        section.sec.lsum aria-label=(words::LG_FIND) {
+            form.edit method="get" action=(crate::views::ledger::FIND) role="search" data-role=(role::LEDGER_FIND) {
+                (search_field("ledger-q", words::LG_FIND_Q, true, &f.q, None, 100, words::LG_FIND))
+                (bunch("more", words::LG_FIND_MORE, "", None, f.more, html! {
+                    div.edit {
+                        div.two {
+                            (field_in(words::LG_F_FROM, "from", &f.from, 10, None, false, None))
+                            (field_in(words::LG_F_TO, "to", &f.to, 10, None, false, None))
+                        }
+                        div.two {
+                            (field_in(words::LG_F_MIN, "min", &f.min, 20, None, false, Some("numeric")))
+                            (field_in(words::LG_F_MAX, "max", &f.max, 20, None, false, Some("numeric")))
+                        }
+                        div.two {
+                            (choice(words::LG_F_ACCOUNT, "account", words::LG_ALL_ACCOUNTS, &f.accounts, &f.account, false))
+                            (choice(words::LG_F_STATE, "state", words::LG_ALL_STATES, &f.states, &f.state, false))
+                        }
+                        div.acts {
+                            button.b.p type="submit" { (icon(Icon::Search, Size::Row)) span { (words::LG_FIND) } }
+                            @if f.any() { a.b href=(crate::views::ledger::FIND) { (icon(Icon::Reject, Size::Row)) span { (words::LG_FIND_CLEAR) } } }
+                        }
+                    }
+                }))
+            }
+        }
+        section.sec data-role=(role::SECTION) data-section=(role::SEC_LEDGER_FOUND) aria-label=(words::LG_FIND) {
+            @match &f.found {
+                Found::Intro => p.hint { (words::LG_FIND_INTRO) },
+                Found::Bad => p.hint { (icon(Icon::Warn, Size::Small)) span { (words::LG_FIND_BAD) } },
+                Found::Got(g) if g.count == 0 => p.empty { (words::LG_FIND_NONE) },
+                Found::Got(g) => {
+                    (sum_line(&g.sum, None))
+                    @if g.cut { p.hint { (icon(Icon::Warn, Size::Small)) span { (words::lg_find_cut(g.count)) } } }
+                    @for (i, (m, rows)) in g.months.iter().enumerate() {
+                        (bunch(&format!("m{}", i + 1), m, &words::lg_count(rows.len()), None, true, html! {
+                            div.mrows { @for r in rows { (money_row(r)) } }
+                        }))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 회계 화면 하나. 위에 화면 칩(받은 내역, 검토, 잔액, 마감, 내역, 통계, 찾기), 그 아래 그 화면, 맨 아래 옛 화면 링크 줄.
+/// 주소의 보기 칸(달, 해, 개인/사업, 찾기 칸)은 알림 칸을 지운 뒤에도 남긴다(새로 고침해도 같은 화면).
 pub fn ledger(v: &crate::ledger::LedgerView, you: &You) -> Html {
     html! {
-        div.ledger data-role=(role::LEDGER) data-code=(v.page.code()) {
+        div.ledger data-role=(role::LEDGER) data-code=(v.page.code()) data-keep-query="month year entity q from to account min max state" {
             header.lhd { (chip_links(&v.nav, role::LEDGER_NAV)) }
             @match &v.page {
                 crate::ledger::Page::Inbox(i) => (inbox_view(i, you)),
@@ -2526,6 +2851,9 @@ pub fn ledger(v: &crate::ledger::LedgerView, you: &You) -> Html {
                 crate::ledger::Page::Review(r) => (review_page(r, you)),
                 crate::ledger::Page::Txn(t) => (txn_page(t, you)),
                 crate::ledger::Page::Balances(b) => (balances_page(b, you)),
+                crate::ledger::Page::Month(m) => (month_page(m, you)),
+                crate::ledger::Page::Report(r) => (report_page(r)),
+                crate::ledger::Page::Find(f) => (find_page(f)),
             }
             // 새 화면에 아직 없는 회계 화면은 맨 아래(마감을 막는 것의 푸는 곳은 그 줄에 따로 있다)
             @if !v.old.is_empty() { footer.lhd { (old_links(words::LG_OLD, &v.old)) } }

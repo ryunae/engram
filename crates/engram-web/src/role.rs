@@ -184,6 +184,23 @@ pub const LEDGER_LINE: &str = "ledger-line";
 pub const LEDGER_EDIT_LINE: &str = "ledger-edit-line";
 pub const LEDGER_RECEIPT: &str = "ledger-receipt";
 pub const LEDGER_BALANCE: &str = "ledger-balance";
+/// 회계 셋째 묶음(내역, 통계, 찾기): 거래 한 줄(줄 전체가 거래 링크, `data-id`, `data-transfer`, `data-void`), 내역 추가 양식,
+/// 통계의 개인/사업 칩 줄, 찾기 양식. 구역(`data-section`)은 아래 SEC_LEDGER_* 다.
+pub const LEDGER_ROW: &str = "ledger-row";
+pub const LEDGER_ADD: &str = "ledger-add";
+pub const LEDGER_ENTITIES: &str = "ledger-entities";
+pub const LEDGER_FIND: &str = "ledger-find";
+pub const SEC_LEDGER_ADD: &str = "ledger-add";
+pub const SEC_LEDGER_DAYS: &str = "ledger-days";
+pub const SEC_LEDGER_MONTHLY: &str = "ledger-monthly";
+pub const SEC_LEDGER_CATS: &str = "ledger-categories";
+pub const SEC_LEDGER_PROJECTS: &str = "ledger-projects";
+pub const SEC_LEDGER_VAT: &str = "ledger-vat";
+pub const SEC_LEDGER_FOUND: &str = "ledger-found";
+/// 앞뒤로 넘기는 줄(공용 부품, 달이나 해), 막대 그림(공용 부품, 두 값 묶음 막대), 비중 막대(공용 부품).
+pub const STEP: &str = "step";
+pub const BARS: &str = "bars";
+pub const GAUGE: &str = "gauge";
 /// 이름과 값 줄(공용 부품, 거래 내용 같은 것).
 pub const FACTS: &str = "facts";
 /// 기억 화면(`/about/_memory`)과 그 안: 기억 하나(`data-id`, `data-state` 는 proposal, confirmed), 한꺼번에 받아들이는 양식,
