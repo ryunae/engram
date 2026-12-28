@@ -645,16 +645,23 @@ fn posts_are_read_only_while_on_and_a_failed_read_keeps_the_last_list() {
     // 노트 하나에서 보낸 글만(노트 칸)
     let (_, p) = call("GET", &format!("/libretto/preview?id={tea}"), None, &owner);
     let press = json!({"item": tea, "version": p["item"]["version"], "print": p["print"], "actor": "user"});
+    // 받으면 바로 다시 묻는다(1분을 기다리지 않는다): 노트로 돌아왔을 때 그 글의 새 상태가 보인다
+    db.scalar("update core.link_reads set tried_at = now() - interval '2 seconds' returning 1").unwrap();
+    let mut after = list.clone();
+    after["posts"][0]["held"] = json!(true);
+    fake.list(200, &after.to_string());
     let (st, row) = call("POST", "/libretto/send", Some(press), &owner);
     assert_eq!((st, row["state"].as_str()), (200, Some("done")), "{row}");
     let (st, one) = call("GET", &format!("/libretto/posts?item={tea}"), None, &owner);
     let mine = one["answer"]["posts"].as_array().unwrap();
     assert_eq!((st, mine.len(), mine[0]["doc"].as_str()), (200, 1, Some(doc.as_str())), "{one}");
+    assert_eq!((fake.reads().len(), mine[0]["held"].as_bool()), (2, Some(true)), "{one}");
     assert_eq!(one["count"].as_i64(), Some(3), "머리의 수는 목록 전체");
+    let got = call("GET", "/libretto/posts", None, &owner).1;
 
     // 화면을 열 때(fresh=1)는 1분 안에 다시 묻지 않는다
     let (st, _) = call("GET", "/libretto/posts?fresh=1", None, &owner);
-    assert_eq!((st, fake.reads().len()), (200, 1));
+    assert_eq!((st, fake.reads().len()), (200, 2));
 
     // 못 읽으면 실패만 적고 마지막 목록을 둔다: 배포 전(503 HTML), 틀린 답(모르는 상태), 리베레토 쪽 꺼짐, 너무 큰 답
     let wrong = json!({"from": "2026-12-21", "to": "2026-12-27", "posts": [{"doc": null, "state": "gone", "title": "x"}]}).to_string();
@@ -671,7 +678,7 @@ fn posts_are_read_only_while_on_and_a_failed_read_keeps_the_last_list() {
         let (st, _) = call("GET", "/libretto/posts?fresh=1", None, &owner);
         assert_eq!(st, 200);
         let out = poll(20, Duration::from_millis(250), || call("GET", "/libretto/posts", None, &owner).1, |v| v["reading"] == false);
-        assert_eq!(fake.reads().len(), i + 2, "{code}");
+        assert_eq!(fake.reads().len(), i + 3, "{code}");
         assert_eq!((out["error"].as_str(), out["count"].as_i64()), (Some(*code), Some(3)), "{code} {out}");
         assert_eq!(out["read_at"], got["read_at"], "마지막으로 다 읽은 때는 그대로 {out}");
         assert_eq!(out["answer"], got["answer"], "마지막 목록을 둔다");

@@ -465,6 +465,8 @@ pub struct Ask<'a> {
     pub q: Option<&'a str>,
     /// 끝내기, 그만두기 뒤의 되돌릴 변경(`<항목>-<판>`).
     pub change: Option<&'a str>,
+    /// 사람이 HTML 로 열었는가. 리베레토로 보낸 노트면 글 목록을 먼저 물어 본다.
+    pub fresh: bool,
 }
 
 fn old_base(web: &Web) -> Option<String> {
@@ -902,7 +904,7 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
     }
     // 리베레토 칸도 곁가지라 못 읽으면 빠진다(고칠 때는 접는다)
     if it.edit.as_ref().is_none_or(|e| !e.open) && it.stars_form.is_none() && it.link_form.is_none() {
-        it.send = crate::views::libretto::side(web, who, &item).await;
+        it.send = crate::views::libretto::side(web, who, &item, ask.fresh).await;
     }
     let wide = !it.margin.is_empty();
     let mut d = Doc::page(format!("{PREFIX}{id}"), format!("{} | {}", it.title, words::ITEM_TITLE), Tab::Now, you);

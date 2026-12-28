@@ -424,13 +424,19 @@ impl App {
         self.press(row).await
     }
 
-    /// 누른 줄을 보낸다. [`PRESS_WAIT`] 안에 끝나면 끝난 줄, 아니면 보내는 중인 줄을 돌려준다.
+    /// 누른 줄을 보낸다. [`PRESS_WAIT`] 안에 끝나면 끝난 줄, 아니면 보내는 중인 줄을 돌려준다. 받았으면 글 목록도 새로 읽는다:
+    /// 앞서 읽은 목록은 보내기 전 것이라, 그대로 두면 노트 화면이 옛 상태를 보인다. 못 읽어도 보내기의 답은 바뀌지 않는다.
     async fn press(self: &Arc<Self>, row: Value) -> R {
         let app = self.clone();
         let sent = row.clone();
         let job = tokio::spawn(async move { app.deliver(sent).await });
         match tokio::time::timeout(PRESS_WAIT, job).await {
-            Ok(Ok(Ok(done))) => Ok(done),
+            Ok(Ok(Ok(done))) => {
+                if s_of(&done, "state") == "done" {
+                    let _ = self.posts_fresh(posts::AFTER_SEND_GAP).await;
+                }
+                Ok(done)
+            }
             Ok(Ok(Err(f))) => Err(f),
             _ => Ok(row),
         }

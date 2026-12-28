@@ -1,7 +1,8 @@
 //! 리베레토의 글 목록 읽기(engram-link `posts.read.v1`, 마이그레이션 121 `core.link_reads`).
 //!
 //! - 묻는 곳은 보내기와 같은 주소(설정 `[libretto] url`)에 `GET` 하나다. 리베레토와 맞출 것(길, 머리, 답의 상한)은 [`ask`] 한 곳에 둔다.
-//! - 언제: 리베레토 화면을 열 때(`GET /libretto/posts?fresh=1`, [`FRESH_GAP`] 에 한 번까지)와 뒤에서 도는 고리가 [`EVERY`] 마다.
+//! - 언제: 리베레토 화면이나 보낸 노트를 열 때(`GET /libretto/posts?fresh=1`, [`FRESH_GAP`] 에 한 번까지), 누른 보내기를 받은 바로 뒤
+//!   ([`AFTER_SEND_GAP`]), 뒤에서 도는 고리가 [`EVERY`] 마다.
 //!   연결 스위치가 닫혔거나, 받는 쪽 주소나 토큰이 없거나, 정본 기기가 아니면 묻지 않는다(SQL `link_read_claim` 도 스위치를 본다).
 //! - 다 읽으면 답을 검사한 모양(`PostsRead::data`)으로 바꾸고, 못 읽으면(답 없음, 거절, 틀린 답) 실패만 적고 앞의 목록을 둔다.
 //!   목록 안의 주소는 등록한 https 사이트 안의 것만 남는다(받는 쪽이 이 맥 안이면, 곧 시험이면 주소를 하나도 두지 않는다).
@@ -24,6 +25,8 @@ use crate::fail::{Fail, Q, R, bad};
 pub const KIND: &str = "posts.read.v1";
 /// 화면을 열 때 다시 묻는 간격(초). 그 안에 다시 열면 마지막 목록만 보인다.
 const FRESH_GAP: i64 = 60;
+/// 누른 보내기를 받은 바로 뒤에 묻는 간격(초, SQL 이 받는 가장 짧은 값). 방금 화면을 열며 읽은 목록은 보내기 전 것이라 다시 묻는다.
+pub(super) const AFTER_SEND_GAP: i64 = 1;
 /// 뒤에서 도는 고리가 묻는 간격(초).
 const EVERY: i64 = 3600;
 /// 화면을 연 쪽이 새 목록을 기다리는 시간. 넘으면 마지막 목록으로 답하고 뒤에서 끝낸다(화면은 묻는 동안 다시 읽는다).
@@ -112,13 +115,13 @@ impl App {
         .await
     }
 
-    /// 화면을 열 때: 물어도 되면 뒤에서 묻고 [`FRESH_WAIT`] 까지 기다린다. 못 물으면 아무것도 하지 않는다.
-    async fn posts_fresh(self: &Arc<Self>) -> Result<(), Fail> {
+    /// 화면을 열 때와 보낸 바로 뒤: 물어도 되면(`gap` 초) 뒤에서 묻고 [`FRESH_WAIT`] 까지 기다린다. 못 물으면 아무것도 하지 않는다.
+    pub(super) async fn posts_fresh(self: &Arc<Self>, gap: i64) -> Result<(), Fail> {
         if self.gate().is_err() || !self.modules.is_on(MODULE) {
             return Ok(());
         }
         let Some((site, token)) = self.posts_ready() else { return Ok(()) };
-        if !self.posts_claim(FRESH_GAP).await? {
+        if !self.posts_claim(gap).await? {
             return Ok(());
         }
         let app = self.clone();
@@ -135,7 +138,7 @@ impl App {
             _ => "null".to_owned(),
         };
         if first(q, "fresh") == Some("1") {
-            self.posts_fresh().await?;
+            self.posts_fresh(FRESH_GAP).await?;
         }
         self.sj(&format!("select core.link_read_get({}, {}, {item})", lit_str(MODULE), lit_str(KIND))).await
     }

@@ -518,6 +518,71 @@ fn left_out_of_the_config_there_is_nothing_to_send() {
     assert!(seen.lock().unwrap().iter().all(|(p, _)| !p.starts_with("/libretto")), "설정에 없으면 리베레토를 묻지 않는다");
 }
 
+/// 고친 노트의 확인 화면은 그 글이 지금 리베레토에서 어떤 상태인지에 맞는 말을 하고, 손볼 글에는 한 줄만 있다.
+#[test]
+fn an_edited_note_is_listed_once_and_the_notice_fits_the_post() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    turn_on(s.served);
+    // 노트 화면을 사람이 열 때 목록을 먼저 묻는 것은 보낸 노트뿐이다(.json 은 묻지 않는다)
+    let asked = |calls: &Calls| calls.lock().unwrap().iter().filter(|(_, p, _, _)| p == "/libretto/posts?item=301&fresh=1").count();
+    html(s.served, NOTE);
+    assert_eq!(asked(&calls), 0, "보낸 적 없는 노트");
+    assert_eq!(location(&post(s.served, CHECK, &send_form(), &served_form())), format!("{NOTE}?did=lib_sent"));
+    side_of(s.served);
+    assert_eq!(asked(&calls), 0, ".json");
+    html(s.served, NOTE);
+    assert_eq!(asked(&calls), 1);
+
+    edit_note(api.port, 1, json!({"body": format!("{NOTE_BODY}\n고친 문단.\n")}));
+    let list = |state: &str, held: bool| {
+        let mut l = lib_posts_example();
+        l["posts"][0]["state"] = json!(state);
+        l["posts"][0]["held"] = json!(held);
+        hook(api.port, "/libretto/_posts", &json!({"read_at": "2026-12-28T03:05:00Z", "error": null, "answer": l}).to_string());
+    };
+    let says = || {
+        let b = block(&page(s.served, &format!("{CHECK}.json")), "send").clone();
+        assert_eq!(codes(&b["notices"]), ["lib_resend_post", "lib_resend_keep"], "{b}");
+        b["notices"][0]["text"].as_str().unwrap().to_owned()
+    };
+    // 목록을 아직 못 받았으면 초안이어도 공개한 글이어도 맞는 말
+    let t = says();
+    assert!(t.starts_with("공개한 글은 그대로 있습니다.") && t.contains("아직 초안이면 초안이 고친 글로 바뀝니다."), "{t}");
+    list("draft", false);
+    let t = says();
+    assert!(t.starts_with("리베레토의 초안이 고친 글로 바뀝니다.") && !t.contains("공개한 글"), "공개한 적 없는 초안: {t}");
+    for state in ["going", "published", "editing"] {
+        list(state, false);
+        let t = says();
+        assert!(t.starts_with("공개한 글은 그대로 있습니다. 리베레토에 고치는 글이 하나 생기고"), "{state}: {t}");
+    }
+    list("dropped", false);
+    let t = says();
+    assert!(t.starts_with("리베레토에서 버린 글입니다. 보내면 초안으로 돌아옵니다."), "{t}");
+    let n = asked(&calls);
+    html(s.served, CHECK);
+    assert_eq!(asked(&calls), n + 1, "사람이 확인 화면을 열면 먼저 묻는다");
+
+    // 손볼 글: 고친 노트는 한 줄(남은 칸이나 곁에 둔 새 글도 그 줄에), 다른 글은 그대로
+    list("draft", false);
+    let fix = rows(section(&page(s.served, "/modules/libretto.json"), "libretto-fix"));
+    assert_eq!(titles(&fix), ["아침 생각", "겨울 산책 전에 볼 것"]);
+    assert_eq!(metas(&fix[0]), ["초안", "책등 제목, 주소 남음", "보낸 뒤 고침", "14:02", "달라진 곳 보기"]);
+    assert_eq!(fix[0]["href"], CHECK);
+    list("draft", true);
+    let fix = rows(section(&page(s.served, "/modules/libretto.json"), "libretto-fix"));
+    assert_eq!(titles(&fix), ["아침 생각", "겨울 산책 전에 볼 것"]);
+    assert_eq!(metas(&fix[0]), ["초안", "곁에 둔 새 글이 있음", "보낸 뒤 고침", "14:02", "달라진 곳 보기"]);
+    // 이번에는 안 보냄: 리베레토에서 할 것으로 돌아온다
+    let r = post(s.served, &format!("{CHECK}/skip"), "v=2", &served_form());
+    assert_eq!(location(&r), format!("{NOTE}?did=lib_skipped"));
+    let fix = rows(section(&page(s.served, "/modules/libretto.json"), "libretto-fix"));
+    assert_eq!(titles(&fix), ["아침 생각", "겨울 산책 전에 볼 것"]);
+    assert_eq!(metas(&fix[0]), ["초안", "곁에 둔 새 글이 있음", "리베레토에서 고르기", "13:18 고침"]);
+    assert_eq!(fix[0]["href"], format!("{LIB_SITE}/admin/drafts/7/"));
+}
+
 fn metas(r: &Value) -> Vec<String> {
     r["meta"].as_array().unwrap().iter().map(|m| m.as_str().unwrap().to_owned()).collect()
 }

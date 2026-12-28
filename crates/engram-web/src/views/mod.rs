@@ -233,6 +233,7 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
         link: one("link").filter(|l| ["before", "with"].contains(l)),
         q: one("q"),
         change: one("change"),
+        fresh: fmt == Format::Html && !partial(req.headers()),
     };
     let mut d = item::load(&web, &who, id, &ask, None).await;
     if fmt == Format::Html {
@@ -313,7 +314,12 @@ async fn libretto_page(State(web): State<Arc<Web>>, Extension(who): Extension<Ca
     let (fmt, _, _) = Format::pick(&path, req.headers());
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
-    let ask = libretto::Ask { did: one("did"), say: one("say"), all: one("all") == Some("1") };
+    let ask = libretto::Ask {
+        did: one("did"),
+        say: one("say"),
+        all: one("all") == Some("1"),
+        fresh: fmt == Format::Html && !partial(req.headers()),
+    };
     let d = if let Some(id) = libretto::id_of(&path, libretto::SEND_PREFIX) {
         libretto::check(&web, &who, id, &ask).await
     } else if let Some(sid) = libretto::id_of(&path, libretto::SENT_PREFIX) {
