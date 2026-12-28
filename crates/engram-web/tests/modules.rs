@@ -51,6 +51,7 @@ fn pair(k: &str, v: &str) -> (String, String) {
 }
 
 /// 메뉴의 론도 칸(위 막대와 폰 아래 막대가 같은 칸이다).
+/// 론도 메뉴 칸. 안쪽 모듈(회계, 원고)이 켜져 있어 모듈 칸이 셋이라 폰에서는 첫 칸 뒤를 접는다(`fold`, 「모듈」 칸으로 간다).
 const RONDO_TAB: &str = "href=\"/modules/rondo\" data-role=\"tab\" data-module=\"rondo\"";
 
 /// API 의 연결 켜고 끄기 부름(Authorization, 본문).
@@ -153,7 +154,7 @@ fn turning_rondo_on_adds_its_menu_tab_and_off_takes_it_away() {
     let h = html(s.served, "/modules?did=door_open&module=rondo");
     assert!(h.contains("'론도' 연결을 켰습니다."), "{h}");
     assert!(h.contains("role=\"switch\" aria-checked=\"true\""), "{h}");
-    assert!(h.contains(&format!("<a class=\"tab\" {RONDO_TAB}>")), "{h}");
+    assert!(h.contains(&format!("<a class=\"tab fold\" {RONDO_TAB}>")), "{h}");
     assert!(h.contains("data-role=\"module-open\""), "{h}");
     let v = page(s.served, "/modules.json");
     let r = card(&v, "rondo");
@@ -164,7 +165,7 @@ fn turning_rondo_on_adds_its_menu_tab_and_off_takes_it_away() {
     assert!(fields(&r).contains(&pair("작업 목록", "아직 없음")), "{r}");
     // 다른 화면에도 메뉴 칸이 생긴다
     let h = html(s.served, "/now");
-    assert!(h.contains(&format!("<a class=\"tab\" {RONDO_TAB}>")), "{h}");
+    assert!(h.contains(&format!("<a class=\"tab fold\" {RONDO_TAB}>")), "{h}");
     let h = html(s.served, "/bots");
     assert!(h.contains(RONDO_TAB), "{h}");
 
@@ -181,7 +182,7 @@ fn turning_rondo_on_adds_its_menu_tab_and_off_takes_it_away() {
     let h = html(s.served, "/modules/rondo");
     assert!(h.contains("<h1>론도</h1>"), "{h}");
     assert!(h.contains("data-role=\"link-settings\""), "{h}");
-    assert!(h.contains(&format!("<a class=\"tab\" {RONDO_TAB} aria-current=\"page\">")), "{h}");
+    assert!(h.contains(&format!("<a class=\"tab fold\" {RONDO_TAB} aria-current=\"page\">")), "{h}");
     assert!(!h.contains("role=\"switch\""), "모듈 화면에서는 켜고 끄지 않는다(연결 설정으로)");
     let md = request(s.served, "GET", "/modules/rondo.md", None, &served_headers()).text();
     assert!(md.contains("## 론도가 읽는 기억"), "{md}");
@@ -251,7 +252,7 @@ fn on_without_a_token_is_waiting_with_a_warning_tab() {
     assert!(fields(&r).contains(&pair("토큰", "없음")), "{r}");
     // 메뉴 칸은 남고 그림이 경고로 바뀐다(글자로도 알린다)
     let h = html(s.served, "/now");
-    assert!(h.contains(&format!("<a class=\"tab wn\" {RONDO_TAB}>")), "{h}");
+    assert!(h.contains(&format!("<a class=\"tab wn fold\" {RONDO_TAB}>")), "{h}");
     assert!(h.contains("<span class=\"vh\">, 연결 전</span>"), "{h}");
     // 모듈 화면: 무엇이 빠졌고 어떻게 만드는지
     let v = page(s.served, "/modules/rondo.json");
@@ -401,7 +402,7 @@ fn rondo_page_shows_the_workroom_list_in_three_groups() {
     assert!(h.contains(&format!("<a class=\"t\" href=\"{ROOM}/#job-1f0c\">키로 쓰는 앱 첫 화면</a>")), "{h}");
     assert!(!h.contains("javascript:"), "{h}");
     assert!(!h.contains("hx-trigger=\"every"), "{h}");
-    assert!(h.contains(&format!("<a class=\"tab\" {RONDO_TAB} aria-current=\"page\">")), "{h}");
+    assert!(h.contains(&format!("<a class=\"tab fold\" {RONDO_TAB} aria-current=\"page\">")), "{h}");
     let md = request(s.served, "GET", "/modules/rondo.md", None, &served_headers()).text();
     assert!(md.contains("## 나를 기다림"), "{md}");
     assert!(md.contains("키로 쓰는 앱 첫 화면"), "{md}");
@@ -447,7 +448,7 @@ fn rondo_page_says_why_the_list_could_not_be_read() {
         fields(&card(&page(s.served, "/modules.json"), "rondo")).contains(&pair("작업 목록", "맥이 폴더를 막아 작업실이 읽지 못합니다"))
     );
     let h = html(s.served, "/now");
-    assert!(h.contains(&format!("<a class=\"tab wn\" {RONDO_TAB}>")), "{h}");
+    assert!(h.contains(&format!("<a class=\"tab wn fold\" {RONDO_TAB}>")), "{h}");
     // 주소를 막음(403): 상태 코드를 같이 보인다
     let mut b = last.clone();
     b["error"] = json!("bad_host");

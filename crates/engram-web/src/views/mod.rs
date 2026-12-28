@@ -10,6 +10,7 @@ pub mod meals;
 pub mod media;
 pub mod memory;
 pub mod modules;
+pub mod ms;
 pub mod now;
 pub mod old;
 pub mod proposal;
@@ -71,6 +72,7 @@ const NEW_PATHS: &[&str] = &[
     "/about",
     "/memory",
     "/modules",
+    "/write",
     "/pair",
     "/say",
     "/assets/",
@@ -483,6 +485,31 @@ async fn ledger_page(State(web): State<Arc<Web>>, Extension(who): Extension<Call
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
+/// 원고(모듈 manuscript): 원고 목록(`/write`), 차례(`/write/<원고>`, `?at=<글>` 은 그 글로), 글 하나(`/write/<원고>/<글>`),
+/// 파일로 받기(`/write/<원고>/export?format=&at=`). 주소는 옛 화면과 같다. 쓰기(POST)는 동작 표가 단다.
+async fn ms_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let (fmt, base, ext) = Format::pick(&path, req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = ms::Ask { did: one("did"), say: one("say") };
+    let rest: Vec<&str> = base.strip_prefix(ms::PATH).unwrap_or("").split('/').filter(|x| !x.is_empty()).collect();
+    let d = match rest.as_slice() {
+        [] => ms::list_page(&web, &who, &ask).await,
+        [book] if ms::digits(book) => match one("at").filter(|a| ms::digits(a)) {
+            Some(a) if !ext => return Redirect::to(&crate::ms::piece_path(book, a)).into_response(),
+            _ => ms::toc_page(&web, &who, book, &ask).await,
+        },
+        [book, "export"] if ms::digits(book) && !ext => match crate::ms_file::export(&web, &who, book, one("format"), one("at")).await {
+            Ok(r) => return r,
+            Err(d) => *d,
+        },
+        [book, at] if ms::digits(book) && ms::digits(at) => ms::piece_page(&web, &who, book, at, &ask, None).await,
+        _ => return refuse(&web, &path, req.headers(), 404, "not_found"),
+    };
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
 /// 입력 칸의 한 줄 풀이(htmx 가 칸 아래에 넣는 조각). .json 으로 물으면 풀이를 JSON 으로 준다.
 async fn say_part(req: Request) -> Response {
     let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
@@ -568,6 +595,13 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/ledger/balances.json", get(ledger_page))
         // 거래 하나. `/ledger/txn/7.md` 도 같은 자리에 걸린다(끝말은 처리기가 가른다)
         .route("/ledger/txn/{id}", get(ledger_page))
+        // 원고(모듈 manuscript). 파일로 받기(`/write/<원고>/export`)도 글 하나 자리에 걸린다(처리기가 가른다).
+        // 새 글, 옮기기, 고치기(POST)는 동작 표가 단다
+        .route(ms::PATH, get(ms_page))
+        .route("/write.md", get(ms_page))
+        .route("/write.json", get(ms_page))
+        .route("/write/{book}", get(ms_page))
+        .route("/write/{book}/{id}", get(ms_page))
         .route("/old", get(old_page))
         .route("/old.md", get(old_page))
         .route("/old.json", get(old_page))

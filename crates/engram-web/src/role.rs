@@ -220,3 +220,13 @@ pub const LINK_TABLE: &str = "link-table";
 pub const TABLE_ROW: &str = "table-row";
 pub const TABLE_CELL: &str = "table-cell";
 pub const MEAL_ADD: &str = "meal-add";
+/// 원고 화면(`/write`, `data-page` 는 books, toc, piece)과 그 안: 원고 하나(목록 줄, `data-id`), 차례 줄(`data-id`, `data-depth`,
+/// `data-role-name` 은 scene, chapter, episode), 새 글 양식, 글 고치기 양식, 옮기기 양식, 파일로 받기 링크 줄(`data-format`).
+pub const MS: &str = "ms";
+pub const MS_BOOK: &str = "ms-book";
+pub const MS_LINE: &str = "ms-line";
+pub const MS_ADD: &str = "ms-add";
+pub const MS_EDIT: &str = "ms-edit";
+pub const MS_MOVE: &str = "ms-move";
+pub const MS_FILES: &str = "ms-files";
+pub const MS_TURN: &str = "ms-turn";

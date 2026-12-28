@@ -338,6 +338,8 @@ pub enum Block {
     Memory(Box<crate::memory::MemoryView>),
     /// 일정 화면(`/events`, 달·주·사흘 칸과 날짜 목록). 내용과 .md·.json 은 `events`, HTML 은 `parts::cal`.
     Cal(Box<crate::events::CalView>),
+    /// 원고 화면(`/write`, 원고 목록, 차례, 글 하나). 내용과 .md·.json 은 `ms`, HTML 은 `parts::ms`.
+    Ms(Box<crate::ms::MsView>),
     /// 찾기 칸과 그 아래 거르기 칩(공용 부품). 찾기 화면과 식단 표가 쓴다.
     FindBar(FindBar),
     /// 쪽이 뜬 뒤에 읽는 칸(HTML 에만). 느린 읽기를 쪽 아래에 나중에 붙인다. .md·.json 은 그 자리에 다 읽은 것을 싣는다.
@@ -1356,6 +1358,7 @@ impl Doc {
                 Block::Memory(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::Cal(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::Meals(v) => v.add.iter().for_each(|a| add(a.action)),
+                Block::Ms(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 _ => {}
             }
         }
@@ -2307,6 +2310,7 @@ fn block_json(b: &Block) -> Value {
         Block::FindBar(b) => find_bar_json(b),
         Block::Later(l) => Value::dict([("role", Value::str(l.role)), ("href", Value::str(&l.href))]),
         Block::Meals(v) => crate::meals::to_json(v),
+        Block::Ms(v) => crate::ms::to_json(v),
     }
 }
 
@@ -2906,6 +2910,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             // 나중에 읽는 칸은 HTML 에만 있다(.md 는 그 자리에 다 읽은 것을 싣는다)
             Block::Later(_) => {}
             Block::Meals(v) => out.push_str(&crate::meals::to_md(v)),
+            Block::Ms(v) => out.push_str(&crate::ms::to_md(v)),
         }
     }
     if d.path.is_some() {

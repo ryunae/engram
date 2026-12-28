@@ -95,6 +95,7 @@ fn send_form() -> String {
 
 const NOTE: &str = "/items/301";
 const CHECK: &str = "/modules/libretto/send/301";
+/// 기본 설정은 안쪽 모듈(회계, 원고)이 다 켜져 모듈 칸이 셋이라, 폰에서는 첫 칸 뒤가 접힌다(`fold`).
 const LIB_TAB: &str = "href=\"/modules/libretto\" data-role=\"tab\" data-module=\"libretto\"";
 
 #[test]
@@ -107,7 +108,7 @@ fn the_owner_checks_the_outgoing_text_then_sends_one_note() {
 
     turn_on(s.served);
     let h = html(s.served, "/now");
-    assert!(h.contains(&format!("<a class=\"tab\" {LIB_TAB}>")), "켜면 메뉴 칸이 생긴다: {h}");
+    assert!(h.contains(&format!("<a class=\"tab fold\" {LIB_TAB}>")), "켜면 메뉴 칸이 생긴다: {h}");
     // 노트 화면: 보낸 적 없으니 보내기 전 확인으로 가는 길만
     let it = page(s.served, &format!("{NOTE}.json"))["blocks"][0].clone();
     assert_eq!(
@@ -140,7 +141,7 @@ fn the_owner_checks_the_outgoing_text_then_sends_one_note() {
     let h = html(s.served, CHECK);
     assert!(h.contains("<pre class=\"diff\" data-role=\"send-body\">오늘은 **예시** 글입니다."), "그리지 않고 글자 그대로: {h}");
     assert!(h.contains(&format!("<form class=\"act\" method=\"post\" action=\"{CHECK}\">")), "{h}");
-    assert!(h.contains(&format!("<a class=\"tab\" {LIB_TAB} aria-current=\"page\">")), "{h}");
+    assert!(h.contains(&format!("<a class=\"tab fold\" {LIB_TAB} aria-current=\"page\">")), "{h}");
     let md = request(s.served, "GET", &format!("{CHECK}.md"), None, &served_headers()).text();
     assert!(md.contains("## 보낼 글 확인 | 아침 생각"), "{md}");
     assert!(md.contains("```text\n오늘은 **예시** 글입니다."), "{md}");
@@ -231,7 +232,7 @@ fn stuck_sends_wait_for_the_owner_and_can_be_cancelled() {
     assert_eq!((it["state"].as_str(), it["warn"].as_bool()), (Some("open"), Some(true)));
     assert_eq!(it["go"], json!({"text": "보낼 글 확인", "href": "/modules/libretto/sends/1"}));
     let h = html(s.served, "/now");
-    assert!(h.contains(&format!("<a class=\"tab wn\" {LIB_TAB}>")), "{h}");
+    assert!(h.contains(&format!("<a class=\"tab wn fold\" {LIB_TAB}>")), "{h}");
     // 리베레토 화면의 손볼 글: 제목은 보낼 글 확인으로, 보내기 취소는 이 화면으로 돌아온다
     let v = page(s.served, "/modules/libretto.json");
     let fix = rows(section(&v, "libretto-fix"));
@@ -285,7 +286,7 @@ fn stuck_sends_wait_for_the_owner_and_can_be_cancelled() {
     let r = post(s.served, "/modules/libretto/sends/2/again", "", &served_form());
     assert_eq!(location(&r), "/modules/libretto/sends/2?say=send_closed");
     let h = html(s.served, "/now");
-    assert!(h.contains(&format!("<a class=\"tab\" {LIB_TAB}>")), "손볼 글이 없으면 경고 그림도 없다: {h}");
+    assert!(h.contains(&format!("<a class=\"tab fold\" {LIB_TAB}>")), "손볼 글이 없으면 경고 그림도 없다: {h}");
 }
 
 /// 가짜 API 에서 노트 301 을 고친다(판이 오른다).
@@ -496,7 +497,7 @@ fn bots_cannot_send_and_waiting_says_what_is_missing() {
     let note = blocks(&v).iter().find(|b| b["code"] == "link_waiting").unwrap();
     assert!(note["text"].as_str().unwrap().contains("받는 주소와 토큰 파일이 없습니다"), "{note}");
     assert!(note["text"].as_str().unwrap().contains("[libretto] 에 url 과 token_file"), "{note}");
-    assert!(html(s.served, "/now").contains(&format!("<a class=\"tab wn\" {LIB_TAB}>")));
+    assert!(html(s.served, "/now").contains(&format!("<a class=\"tab wn fold\" {LIB_TAB}>")));
     let b = block(&page(s.served, &format!("{CHECK}.json")), "send").clone();
     assert_eq!(codes(&b["notices"]), ["libretto_after", "link_not_ready"]);
     assert!(b["actions"].as_array().unwrap().is_empty());
@@ -640,7 +641,7 @@ fn the_list_shows_states_and_reads_and_opens_only_libretto_addresses() {
     assert!(h.contains(&format!("href=\"{LIB_SITE}/home/\" target=\"_blank\" rel=\"noopener noreferrer\">제목 없음</a>")), "{h}");
     assert!(!h.contains("javascript:") && !h.contains('\u{2026}'), "{h}");
     assert!(!h.contains("hx-trigger=\"every"), "읽는 중이 아니면 다시 읽지 않는다");
-    assert!(html(s.served, "/now").contains(&format!("<a class=\"tab wn\" {LIB_TAB}>")));
+    assert!(html(s.served, "/now").contains(&format!("<a class=\"tab wn fold\" {LIB_TAB}>")));
 
     // 사람이 HTML 을 열 때만 먼저 묻는다(fresh=1). .json, 다시 읽기(htmx)는 묻지 않는다
     let fresh = |calls: &Calls| calls.lock().unwrap().iter().filter(|(_, p, _, _)| p == "/libretto/posts?fresh=1").count();
@@ -675,7 +676,7 @@ fn the_list_shows_states_and_reads_and_opens_only_libretto_addresses() {
     let h = html(s.served, "/modules/libretto");
     assert!(h.contains("hx-trigger=\"every 5s\""), "{h}");
     let h = html(s.served, "/now");
-    assert!(h.contains(&format!("<a class=\"tab\" {LIB_TAB}>")), "읽는 중은 경고가 아니다 {h}");
+    assert!(h.contains(&format!("<a class=\"tab fold\" {LIB_TAB}>")), "읽는 중은 경고가 아니다 {h}");
 
     // 끄면 목록을 묻지도 보이지도 않는다
     let r = post(s.served, "/modules/libretto", "on=0", &served_form());

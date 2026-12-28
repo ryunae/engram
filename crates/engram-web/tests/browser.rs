@@ -925,9 +925,12 @@ fn links_and_module_pages_fit_every_width() {
     };
     visit(&mut b, &mut c, false);
 
-    // 폰: 연결 화면에서 론도 스위치를 누르면 알림이 뜨고 아래 막대에 론도 칸이 생긴다. 그 칸이 론도 화면을 연다
-    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
-    p.goto(&format!("http://127.0.0.1:{open}/modules"));
+    // 폰: 연결 화면에서 론도 스위치를 누르면 알림이 뜨고 아래 막대에 론도 칸이 생긴다. 그 칸이 론도 화면을 연다.
+    // 모듈 칸이 둘(회계, 론도)일 때다. 원고까지 셋이면 폰은 첫 칸 뒤를 「모듈」로 접으니 이 장면은 원고를 끈 설정으로 연다
+    let s2 = site(&api.url(), "[modules]\nenabled = [\"work\", \"agent\", \"ledger\", \"rondo\", \"libretto\"]\n");
+    let (open2, to2) = (s2.local, s2.served);
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open2, to2, true, r));
+    p.goto(&format!("http://127.0.0.1:{open2}/modules"));
     p.wait_for("document.readyState === 'complete'");
     let mut a = Asserts::default();
     let sw = "[data-role=module][data-module=rondo] [data-role=switch]";
@@ -2668,4 +2671,116 @@ fn events_pages_fit_every_width() {
     let errors = p.errors(&[]);
     a.ok(errors.is_empty(), format!("오류 {errors:?}"));
     a.check(&mut c, "폰 되풀이 일정 한 회차");
+}
+
+/// 원고 화면(목록, 차례, 글 하나, 긴 글, 회차). 네 폭, 밝음과 어둠. 고치기 양식의 칸 높이와 폭, 옮기기 칸, 본문 글자 칸이 화면 안에
+/// 드는지 본다. 원고 자료는 지어낸 것이다.
+#[test]
+fn ms_pages_fit_every_width() {
+    use common::ms::{BOOK, LONG, SCENE, SERIAL};
+    let (api, _, calls) = common::ms::ms_api();
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let pages = [
+        ("/write".to_owned(), "ms-books"),
+        (format!("/write/{BOOK}"), "ms-toc"),
+        (format!("/write/{BOOK}/{SCENE}"), "ms-piece"),
+        (format!("/write/{BOOK}/{LONG}"), "ms-piece-long"),
+        (format!("/write/{SERIAL}"), "ms-toc-serial"),
+    ];
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            for (path, name) in &pages {
+                // 쪽마다 새 탭(앞 쪽의 전체 캡처 높이가 남지 않게)
+                let mut p = b.page(view.clone(), move |r| forward(open, to, true, r));
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                let what = format!("{name} {w} {scheme}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][data-module=manuscript][aria-current=page]"), 1, format!("{what} 원고 칸이 열림"));
+                let lines = p.count("[data-role=ms-line]");
+                match *name {
+                    "ms-books" => a.eq(p.count("[data-role=ms-book]"), 3, format!("{what} 원고 셋(보관 하나)")),
+                    "ms-toc" => {
+                        a.eq(lines, 6, format!("{what} 차례 여섯 줄"));
+                        a.eq(p.count("[data-role=ms-add] [data-action=ms_add]"), 1, format!("{what} 새 글 단추"));
+                        // 줄은 줄 전체를 누른다(규칙 8): 들여 쓴 줄도 오른쪽 끝까지
+                        let rows = p.eval(
+                            "[...document.querySelectorAll('[data-role=ms-line] a')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.height]; })",
+                        );
+                        let rows: Vec<(f64, f64, f64)> = rows
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|x| (x[0].as_f64().unwrap(), x[1].as_f64().unwrap(), x[2].as_f64().unwrap()))
+                            .collect();
+                        let right = rows.first().map_or(0.0, |x| x.1);
+                        a.ok(rows.iter().all(|x| (x.1 - right).abs() < 0.5 && x.2 >= 44.0), format!("{what} 줄 오른쪽 끝과 높이 {rows:?}"));
+                        let text =
+                            p.eval("[...document.querySelectorAll('[data-role=ms-line] .mt')].map(e => e.getBoundingClientRect().left)");
+                        let text: Vec<f64> = text.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+                        a.ok(
+                            text[1] > text[0] + 8.0 && (text[0] - text[3]).abs() < 0.5,
+                            format!("{what} 장 아래 장면은 들여 쓴다 {text:?}"),
+                        );
+                    }
+                    "ms-toc-serial" => a.eq(lines, 2, format!("{what} 회차 둘")),
+                    _ => {}
+                }
+                if name.starts_with("ms-piece") {
+                    p.eval("document.querySelector('[data-role=bunch][data-code=move]').open = true");
+                    p.idle(100);
+                    // 같은 줄의 칸(진행, 원고에 넣기)과 다른 칸은 높이가 같고 화면 안에 든다
+                    let v = p.eval(
+                        "[...document.querySelectorAll('[data-role=ms-edit] .fld .in, [data-role=ms-move] .fld .in')].filter(e => e.offsetParent).map(e => { const r = e.getBoundingClientRect(); return [r.height, r.right]; })",
+                    );
+                    let hs: Vec<(f64, f64)> =
+                        v.as_array().unwrap().iter().map(|x| (x[0].as_f64().unwrap(), x[1].as_f64().unwrap())).collect();
+                    a.eq(hs.len(), 4, format!("{what} 제목, 진행, 넣기, 옮길 곳 칸"));
+                    let first = hs.first().map_or(0.0, |x| x.0);
+                    a.ok(hs.iter().all(|(h, r)| (h - first).abs() < 0.5 && *r <= w as f64 + 0.5), format!("{what} 칸 높이와 폭 {hs:?}"));
+                    let syn = p.rect("[data-role=ms-edit] textarea[name=synopsis]");
+                    a.ok(syn.x + syn.w <= w as f64 + 0.5, format!("{what} 줄거리 칸 {syn:?}"));
+                    if *name == "ms-piece" {
+                        let body = p.rect("[data-role=ms-edit] textarea[name=body]");
+                        a.ok(body.x + body.w <= w as f64 + 0.5 && body.h >= 300.0, format!("{what} 본문 칸 {body:?}"));
+                        a.eq(p.count("[data-role=ms-turn] a[rel=next]"), 1, format!("{what} 다음 글"));
+                    } else {
+                        a.eq(p.count("[data-role=ms-edit] textarea[name=body]"), 0, format!("{what} 긴 본문은 읽기만"));
+                    }
+                    let save = p.rect("[data-role=ms-edit] [data-action=ms_save]");
+                    a.ok(save.h >= 44.0, format!("{what} 저장 단추 {save:?}"));
+                }
+                if *name != "ms-books" {
+                    a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/write']"), 2, format!("{what} 옛 화면 링크"));
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+    assert!(calls.lock().unwrap().is_empty(), "보기만 했다");
 }

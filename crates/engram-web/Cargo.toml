@@ -15,6 +15,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 engram-band = { path = "../engram-band" }
 engram-base = { path = "../engram-base" }
 engram-cli = { path = "../engram-cli", default-features = false }
+engram-compile = { path = "../engram-compile" }
 engram-core = { path = "../engram-core" }
 engram-ics = { path = "../engram-ics" }
 engram-mdhtml = { path = "../engram-mdhtml" }

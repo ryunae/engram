@@ -1431,6 +1431,7 @@ pub fn llms_txt() -> String {
     s.push_str("- [/events.md](/events.md): 일정. 달(?m=2026-12), 주(?w=그 주의 아무 날), 사흘(?t=첫날), 고른 날(&d=). 고른 날부터 42일의 일정과 할 일. 고른 날에 일정 넣기는 POST /items(칸 text 는 '15:00 회의' 나 '15:00~16:30 회의', day=2026-12-28)\n");
     s.push_str("- /find.md?q=<찾는 말>: 찾기. 낱말이 든 것(점수 순, 50개씩 더보기는 &n=100, 종류는 &k=task|event|note)과 끝내거나 그만둔 할 일, 뜻이 비슷한 것. 거르기는 tag: area: kind: after: before: -낱말\n");
     s.push_str("- [/about/_meals.md](/about/_meals.md): 식단(날마다 끼니 칸, 새 날부터 50일, 찾기는 ?q=). 적기는 POST /items(칸 kind=meal, text 는 '점심 비빔밥' 이나 '어제 저녁 김치찌개')\n");
+    s.push_str("- [/write.md](/write.md): 원고 목록(모듈 manuscript 가 켜졌을 때). /write/<원고>.md 는 차례, /write/<원고>/<글>.md 는 글 하나(본문, 옮길 곳). 파일로 받기는 /write/<원고>/export?format=txt|docx|hwpx|pdf|epub(&at=<글>). 새 글, 옮기기, 고치기는 사람만 한다(봇은 원고 제안으로)\n");
     s.push_str("- [/old.md](/old.md): 아직 옛 화면에만 있는 것과 그 옛 화면 주소(옛 화면 주소가 설정에 있을 때만)\n");
     s.push_str("- /calendar.ics: 일정 달력 구독(읽기 전용 iCalendar). 옛 화면과 같은 주소, 같은 내용\n\n");
     s.push_str("## 토큰\n\n");
@@ -1980,6 +1981,116 @@ pub fn mem_say(code: &str) -> &'static str {
         "memory_none" => "받아들일 제안을 골라 주세요.",
         "memory_too_many" => "한 번에 200개까지 받아들입니다.",
         "memory_self" => "같은 기억으로는 대체하지 못합니다.",
+        c => reason(c),
+    }
+}
+
+// --- 원고(모듈 manuscript, 2026-12-28 옛 화면 /write 에서 첫 묶음을 옮김) ---
+pub const MS: &str = "원고";
+pub const MS_EMPTY: &str = "원고가 아직 없습니다";
+pub const MS_KEPT: &str = "보관한 원고";
+pub const MS_TOC: &str = "차례";
+pub const MS_TOC_EMPTY: &str = "글이 아직 없습니다";
+pub const MS_OUT: &str = "제외";
+pub const MS_ADD: &str = "새 글";
+pub const MS_F_TITLE: &str = "제목";
+pub const MS_F_KIND: &str = "종류";
+pub const MS_F_WHERE: &str = "넣을 곳";
+pub const MS_ACT_ADD: &str = "추가";
+pub const MS_FILES: &str = "파일로 받기";
+pub const MS_FILES_ONE: &str = "이 글만 파일로 받기";
+pub const MS_PREV: &str = "앞 글";
+pub const MS_NEXT: &str = "다음 글";
+pub const MS_EDIT: &str = "고치기";
+pub const MS_F_SYNOPSIS: &str = "줄거리";
+pub const MS_F_STATUS: &str = "진행";
+pub const MS_F_INCLUDE: &str = "원고에 넣기";
+pub const MS_F_BODY: &str = "본문";
+pub const MS_NO_STATUS: &str = "없음";
+pub const MS_ACT_SAVE: &str = "저장";
+pub const MS_MOVE: &str = "옮기기";
+pub const MS_F_TO: &str = "옮길 곳";
+pub const MS_ACT_MOVE: &str = "옮기기";
+pub const MS_ACT_UP: &str = "한 칸 앞으로";
+pub const MS_ACT_DOWN: &str = "한 칸 뒤로";
+pub const MS_OLD: &str = "옛 화면";
+pub const MS_OLD_READ: &str = "이어 보기";
+pub const MS_OLD_BOOK: &str = "원고 화면";
+
+/// 새 글의 종류 이름.
+pub fn ms_role(role: &str) -> &'static str {
+    match role {
+        "chapter" | "folder" => "장",
+        "episode" => "회차",
+        "character" => "인물",
+        "place" => "장소",
+        "item" => "아이템",
+        "lore" => "설정",
+        _ => "장면",
+    }
+}
+
+pub fn ms_episode(no: i128) -> String {
+    format!("{no}화")
+}
+
+pub fn ms_chars(n: &str) -> String {
+    format!("{n}자")
+}
+
+/// 글자 수와 목표.
+pub fn ms_chars_of(n: &str, target: &str) -> String {
+    format!("{n} / {target}자")
+}
+
+pub fn ms_episodes(n: i128) -> String {
+    format!("회차 {n}")
+}
+
+pub fn ms_count(pieces: usize, chars: &str) -> String {
+    format!("글 {pieces} | {chars}자")
+}
+
+pub fn ms_edited(day: &str) -> String {
+    format!("{day} 수정")
+}
+
+/// 옮길 곳 이름: 그 글 앞, 그 장 맨 뒤.
+pub fn ms_before(title: &str) -> String {
+    format!("'{}' 앞", clip(title, 30))
+}
+
+pub fn ms_end(title: &str) -> String {
+    format!("'{}' 맨 뒤", clip(title, 30))
+}
+
+/// 원고 쓰기가 끝난 뒤의 알림.
+pub fn ms_did(code: &str, title: &str) -> String {
+    let t = if title.is_empty() { String::new() } else { format!("'{}' ", clip(title, 40)) };
+    match code {
+        "ms_added" => format!("{t}넣었습니다."),
+        "ms_saved" => "저장했습니다.".to_owned(),
+        "ms_unchanged" => "바뀐 것이 없습니다.".to_owned(),
+        "ms_moved" => "옮겼습니다.".to_owned(),
+        _ => did(code, title),
+    }
+}
+
+/// 원고 쓰기와 읽기의 거절 글. 원고만의 까닭이 아니면 공용 글이다.
+pub fn ms_say(code: &str) -> &'static str {
+    match code {
+        "ms_need_title" => "제목을 적어 주세요.",
+        "ms_bad_kind" => "종류는 장면, 장, 회차 가운데 하나입니다.",
+        "ms_bad_place" => "넣을 곳이나 옮길 곳이 맞지 않습니다. 다시 읽은 화면에서 골라 주세요.",
+        "ms_not_in_book" => "이 원고의 글이 아닙니다.",
+        "ms_not_piece" => "원고 글이 아니라 여기서 고치지 못합니다.",
+        "ms_not_book" => "원고가 아닙니다. 자료집은 옛 화면에서 열어 주세요.",
+        "ms_body_long" => "본문이 길어 여기서는 고치지 못합니다. 옛 화면에서 고쳐 주세요.",
+        "ms_body_paged" => "본문이 길어 첫 쪽만 보입니다. 본문은 옛 화면에서 고쳐 주세요.",
+        "ms_body_seam" => "본문을 다 읽지 못해 고치지 않습니다. 다시 열어 주세요.",
+        "ms_too_long" => "본문은 40000자까지 받습니다.",
+        "ms_no_files" => "묶을 글이 없습니다. 제외한 글과 인물, 장소 같은 자료는 넣지 않습니다.",
+        "ms_bad_format" => "파일 형식은 TXT, DOCX, HWPX, PDF, EPUB 가운데 하나입니다.",
         c => reason(c),
     }
 }

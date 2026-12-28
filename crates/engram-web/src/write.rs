@@ -73,6 +73,8 @@ use crate::words;
 const BODY_MAX: usize = 16 * 1024;
 /// 고치기 양식 한도. 본문 8000자가 한 글자에 퍼센트 인코딩 12바이트까지 늘어도 들어간다.
 const EDIT_BODY_MAX: usize = 128 * 1024;
+/// 원고 글 고치기 양식 한도. 본문 4만 자(한글 한 글자가 퍼센트 인코딩 9바이트)와 줄거리가 들어간다.
+const MS_BODY_MAX: usize = 512 * 1024;
 const OPEN: [&str; 2] = ["todo", "blocked"];
 /// 식단 틀 이름(하루 기록 틀, `POST /daily`).
 const MEAL_TYPE: &str = crate::meals::TYPE;
@@ -2329,7 +2331,11 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
     if action.name == "ledger_receipt" {
         return crate::ledger_write::receipt(web, who, action, &vals, req, fmt).await;
     }
-    let max = if action.name == "edit" { EDIT_BODY_MAX } else { BODY_MAX };
+    let max = match action.name {
+        "edit" => EDIT_BODY_MAX,
+        "ms_save" => MS_BODY_MAX,
+        _ => BODY_MAX,
+    };
     let form = match read_form(req, max).await {
         Ok(f) => f,
         Err(e) => return answer(fmt, Err(e)),
@@ -2431,6 +2437,7 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         },
         n if n.starts_with("ledger_") => return crate::ledger_write::run(web, who, action, &vals, &form.0, fmt).await,
         n if n.starts_with("memory_") => return crate::memory_write::run(web, who, action, &vals, &form.0, fmt).await,
+        n if n.starts_with("ms_") => return crate::ms_write::run(web, who, action, &vals, &form.0, fmt).await,
         _ => Err((501, "not_built")),
     };
     answer(fmt, got)
