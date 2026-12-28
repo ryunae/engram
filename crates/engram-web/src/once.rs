@@ -60,6 +60,12 @@ pub fn new_key() -> String {
     engram_cli::ids::uuid4().replace('-', "")
 }
 
+/// 만들기 양식(계정·개인/사업 추가, 시작 세트, 새 틀, 스냅샷 저장)에 숨은 열쇠 칸 `key` 를 단다. 받는 쪽은 [`Once::made`].
+pub fn keyed(mut a: crate::doc::Act) -> crate::doc::Act {
+    a.fields.push(("key", new_key()));
+    a
+}
+
 /// 판을 들고 온 양식의 열쇠: 누가, 어느 동작, 어느 주소에 보낸 어떤 칸들인지. 판(`v` 나 `cur`)이 없으면 없다
 /// (판 없는 양식은 두 번째도 해낼 수 있어 같은 양식이라도 두 번 누름인지 알 수 없다).
 pub fn same_form(who: &crate::guard::Caller, action: &str, path: &str, form: &[(String, String)]) -> Option<String> {
@@ -137,6 +143,41 @@ impl Once {
         F: Future<Output = Result<T, E>>,
     {
         self.run_for(key, KEEP, busy, work).await
+    }
+
+    /// 만들기 양식([`keyed`])을 숨은 칸 `key` 로 한 번만 한다([`Once::run`]). 열쇠가 없거나 모양이 틀리면(.json 으로 보낸 것 등)
+    /// 그대로 한다.
+    pub async fn made<T, E, F, W>(&self, action: &str, form: &[(String, String)], busy: E, work: W) -> Result<T, E>
+    where
+        T: Clone + Send + Sync + 'static,
+        W: Fn() -> F,
+        F: Future<Output = Result<T, E>>,
+    {
+        match form.iter().find(|(k, _)| k == "key").map(|(_, v)| v.as_str()).filter(|k| key_ok(k)) {
+            Some(k) => self.run(&format!("{action}:{k}"), busy, work).await,
+            None => work().await,
+        }
+    }
+
+    /// 판(`v`, `cur`)을 든 양식은 [`same_form`] 열쇠로 [`Once::again`] 하고, 판이 없으면 그대로 한다.
+    pub async fn same<T, E, F, W>(
+        &self,
+        who: &crate::guard::Caller,
+        action: &str,
+        path: &str,
+        form: &[(String, String)],
+        busy: E,
+        work: W,
+    ) -> Result<T, E>
+    where
+        T: Clone + Send + Sync + 'static,
+        W: Fn() -> F,
+        F: Future<Output = Result<T, E>>,
+    {
+        match same_form(who, action, path, form) {
+            Some(k) => self.again(&k, busy, work).await,
+            None => work().await,
+        }
     }
 
     /// [`Once::run`] 과 같고, 해낸 결과를 [`AGAIN`] 동안만 둔다. 열쇠는 [`same_form`] 이다.

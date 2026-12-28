@@ -315,6 +315,10 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
     let got = match action.name {
         "ms_add" => add(web, who, book, form).await,
         name if crate::ms_lib::WRITES.contains(&name) => crate::ms_lib::act(web, who, name, book, at, form).await,
+        // 스냅샷 저장은 API 에 열쇠가 없어 두 번 누르면 같은 스냅샷이 둘 생긴다. 양식 열쇠로 한 번만 한다
+        "ms_snap" => {
+            web.once.made(action.name, form, (409, "form_busy"), || crate::ms_snap::act(web, who, "ms_snap", book, at, snap, form)).await
+        }
         name if snaps => crate::ms_snap::act(web, who, name, book, at, snap, form).await,
         "ms_move" => moving(web, who, book, at, form).await,
         "ms_save" => match match crate::once::same_form(who, action.name, &ms::piece_path(book, at), form) {
@@ -337,6 +341,15 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
         (true, false) => ms::book_path(book),
         _ => crate::views::ms::PATH.to_owned(),
     };
+    // 새 글·시트·스냅샷 이름이 API 에 닿지 못하면 친 제목과 이름을 「다시 저장」 양식으로 남긴다
+    if let (Format::Html, Err((status, code)), "ms_add" | "ms_sheet_add" | "ms_snap" | "ms_snap_name") = (fmt, &got, action.name) {
+        let vs: Vec<&str> = vals.iter().map(String::as_str).collect();
+        let shown = [("title", words::MS_F_TITLE, false), ("label", words::MS_F_SNAP_NAME, false)];
+        if let Some(mut d) = action.path_with(&vs).and_then(|to| crate::doc::Doc::kept(*status, code, to, form, &shown)) {
+            crate::views::fill_menu(web, who, &mut d).await;
+            return crate::views::render(web, &d, Format::Html);
+        }
+    }
     match (fmt, got) {
         (Format::Html, Ok(d)) => see(with_code(&d.to, "did", d.code)),
         (Format::Html, Err((_, code))) => see(with_code(&back, "say", code)),

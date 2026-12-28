@@ -188,3 +188,18 @@ fn type_writes_send_safe_changes_only() {
     let html = request(s.local, "GET", &href(BOOK), None, &[]).text();
     assert!(html.contains("data-role=\"type-prop\"") && !html.contains("data-role=\"type-add\""), "{html}");
 }
+
+#[test]
+fn a_double_press_makes_one_type() {
+    // 새 틀 양식의 숨은 열쇠: 두 번 오면 둘째는 「같은 이름의 틀」 대신 첫째의 답을 받는다
+    let (api, _, calls) = types_api();
+    let s = site(&api.url(), "");
+    assert!(get(s.served, "/types").text().contains("name=\"key\""));
+    for _ in 0..2 {
+        assert_eq!(
+            location(&post(s.served, "/types", "key=doublepress03&name=%EC%97%AC%ED%96%89")),
+            format!("{}?did=type_made", href("여행"))
+        );
+    }
+    assert_eq!(sent(&calls, "PUT", "/type").len(), 1);
+}

@@ -185,14 +185,14 @@ fn acc_row(a: &Value) -> AccRow {
 pub fn accounts_view(accounts: &Value, entities: &Value) -> Accounts {
     let all: Vec<&Value> = items(accounts).iter().filter(|a| !s(a, "code").is_empty()).collect();
     let mut out = Accounts {
-        add: Act::new(find("ledger_account_add"), &[], true),
+        add: Act::new(find("ledger_account_add"), &[], true).map(crate::once::keyed),
         kinds: vec![Choice { label: "", opts: KINDS.iter().map(|(k, t)| ((*k).to_owned(), (*t).to_owned())).collect() }],
-        ent_add: Act::new(find("ledger_entity_add"), &[], true),
+        ent_add: Act::new(find("ledger_entity_add"), &[], true).map(crate::once::keyed),
         ent_kinds: vec![Choice { label: "", opts: ENTITY_KINDS[..2].iter().map(|(k, _, t)| ((*k).to_owned(), (*t).to_owned())).collect() }],
         ..Accounts::default()
     };
     if !all.iter().any(|a| live(a)) {
-        out.starter = Act::new(find("ledger_starter"), &[], true);
+        out.starter = Act::new(find("ledger_starter"), &[], true).map(crate::once::keyed);
     }
     for (kind, title) in KINDS {
         let rows: Vec<AccRow> = all.iter().filter(|a| live(a) && s(a, "type") == kind).map(|a| acc_row(a)).collect();

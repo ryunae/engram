@@ -71,6 +71,7 @@ pub const SAY_CODES: &[&str] = &[
     "not_found",
     "bad_form",
     "not_owner",
+    "form_busy",
     "api_down",
     "api_timeout",
     "api_refused",

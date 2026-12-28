@@ -347,3 +347,23 @@ fn empty_book_starts_with_the_starter_set() {
     // 두 번째는 만들지 않는다
     assert_eq!(location(&post(s.served, "/ledger/accounts/starter", "")), "/ledger/accounts?say=ledger_started");
 }
+
+#[test]
+fn a_double_press_adds_one_account() {
+    // 계정 추가 양식에는 숨은 열쇠가 있고, 같은 열쇠로 두 번 오면 둘째는 API 에 가지 않고 첫째의 답을 받는다
+    // (그러지 않으면 둘째가 「같은 이름의 계정이 있습니다」로 거절돼 보였다). 개인/사업 추가와 시작 세트도 같다
+    let (api, calls) = book_api(sample());
+    let s = site(&api.url(), "");
+    let html = get(s.served, "/ledger/accounts").text();
+    assert_eq!(html.matches("name=\"key\"").count(), 2, "계정 추가와 개인/사업 추가 {html}");
+    let body = "key=doublepress01&name=%EB%B0%98%EB%A0%A4%EA%B2%AC&type=expense";
+    for _ in 0..2 {
+        assert_eq!(location(&post(s.served, "/ledger/accounts/add", body)), "/ledger/accounts?did=ledger_account_added");
+    }
+    assert_eq!(sent(&calls, "/ledger/account").len(), 1);
+    let body = "key=doublepress02&name=%EB%91%98%EC%A7%B8+%EA%B0%80%EA%B2%8C&kind=business";
+    for _ in 0..2 {
+        assert_eq!(location(&post(s.served, "/ledger/entities/add", body)), "/ledger/accounts?did=ledger_entity_added");
+    }
+    assert_eq!(sent(&calls, "/ledger/entity").len(), 1);
+}

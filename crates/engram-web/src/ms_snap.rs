@@ -209,7 +209,7 @@ pub async fn snaps_page(web: &Web, who: &Caller, book: &str, at: &str, pick: Opt
         back: ms::piece_path(book, at),
         rows,
         shown,
-        save: Act::new(find("ms_snap"), &[book, at], true),
+        save: Act::new(find("ms_snap"), &[book, at], true).map(crate::once::keyed),
     };
     let path = match pick {
         Some(x) if read => format!("{}&read=1", snap_href(book, at, x)),

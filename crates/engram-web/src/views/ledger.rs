@@ -162,6 +162,8 @@ pub const SAY_CODES: &[&str] = &[
     "ledger_started",
     "not_owner",
     "bad_form",
+    "ledger_busy",
+    "form_busy",
     "api_down",
     "api_timeout",
     "api_refused",

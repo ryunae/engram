@@ -192,3 +192,31 @@ fn kept_text_survives_when_the_api_is_down() {
     assert!(html.contains("<input type=\"hidden\" name=\"category\" value=\"EXP.FOOD\">"), "{html}");
     assert!(html.contains("name=\"memo\" value=\"점심\""), "{html}");
 }
+
+#[test]
+fn kept_text_survives_on_the_new_write_screens() {
+    // 옛 화면에서 옮긴 쓰기(계정, 틀, 루틴, 스냅샷, 시트)도 API 가 꺼지면 친 글을 「다시 저장」 양식으로 남긴다
+    let s = site(&format!("http://127.0.0.1:{}", free_port()), "");
+    let cases = [
+        (
+            "/ledger/accounts/add",
+            format!("key=keptaccount01&name={}&type=expense&institution={}", enc("새 계정"), enc("예시 은행")),
+            "name=\"name\" value=\"새 계정\"",
+        ),
+        ("/types", format!("key=kepttype0001&name={}", enc("여행")), "name=\"name\" value=\"여행\""),
+        ("/types/set/body", format!("type={}&body={}", enc("회의"), enc("## 안건\r\n- 하나")), ">## 안건\n- 하나</textarea>"),
+        ("/routines/add", format!("v=4&name={}&days=1&days=3", enc("스트레칭")), "name=\"name\" value=\"스트레칭\""),
+        ("/write/5208/5210/snapshots", format!("key=keptsnap0001&label={}", enc("고치기 전")), "name=\"label\" value=\"고치기 전\""),
+        ("/write/5208/sheets/add", format!("key=keptsheet001&role=character&title={}", enc("새 인물")), "name=\"title\" value=\"새 인물\""),
+    ];
+    for (path, body, shown) in cases {
+        let r = request(s.served, "POST", path, Some(body.as_bytes()), &served_form());
+        assert_eq!(r.status, 503, "{path}");
+        let html = r.text();
+        assert!(html.contains(&format!("action=\"{path}\" data-role=\"kept\"")), "{path} {html}");
+        assert!(html.contains(shown), "{path} {html}");
+    }
+    // 고른 요일은 숨은 칸으로 함께 간다
+    let r = request(s.served, "POST", "/routines/add", Some(b"v=4&name=x&days=1&days=3"), &served_form());
+    assert!(r.text().contains("<input type=\"hidden\" name=\"days\" value=\"3\">"), "{}", r.text());
+}

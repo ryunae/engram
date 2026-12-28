@@ -194,7 +194,7 @@ pub fn view_of(data: &Value, can: bool) -> RoutinesView {
 pub const DID_CODES: [&str; 6] =
     ["routine_checked", "routine_unchecked", "routine_added", "routine_saved", "routine_paused", "routine_resumed"];
 /// 주소로 받는 알림 코드(거절).
-pub const SAY_CODES: [&str; 8] = [
+pub const SAY_CODES: [&str; 9] = [
     "routine_exists",
     "routine_gone",
     "routine_no_days",
@@ -203,6 +203,7 @@ pub const SAY_CODES: [&str; 8] = [
     "routine_bad",
     "version_conflict",
     "not_found",
+    "form_busy",
 ];
 
 fn toast(did: Option<&str>, say: Option<&str>) -> Option<Toast> {
@@ -461,7 +462,21 @@ fn see(location: String) -> Response {
 /// 동작 표의 `routine_*` 쓰기(`write::run` 이 칸을 읽어 넘긴다). 화면 양식은 이 화면으로 303(거절이면 `?say=`),
 /// `.json`·`.md` 는 결과를 바로 준다.
 pub async fn run(web: &Web, who: &Caller, action: &'static Action, form: &[(String, String)], fmt: Format) -> Response {
-    match (fmt, act(web, who, action.name, form).await) {
+    // 더하기와 고치기는 루틴 판(v)을 든다. 두 번 누르면 둘째가 「판이 바뀜」이나 「같은 이름」으로 거절되니 같은 양식이면 첫째의
+    // 답을 준다. 「했음」은 판이 없고, 했음과 풀기를 잇달아 누르는 일이 있어 그대로 한다
+    let work = || act(web, who, action.name, form);
+    let got = match action.name {
+        "routine_check" => work().await,
+        _ => web.once.same(who, action.name, PATH, form, (409, "form_busy"), work).await,
+    };
+    // API 에 닿지 못하면 친 이름과 고른 요일을 「다시 저장」 양식으로 남긴다
+    if let (Format::Html, Err((status, code)), "routine_add" | "routine_set") = (fmt, &got, action.name)
+        && let Some(mut d) = crate::doc::Doc::kept(*status, code, action.path.to_owned(), form, &[("name", words::RT_NAME, false)])
+    {
+        crate::views::fill_menu(web, who, &mut d).await;
+        return crate::views::render(web, &d, Format::Html);
+    }
+    match (fmt, got) {
         (Format::Html, Ok(code)) => see(format!("{PATH}?did={code}")),
         (Format::Html, Err((_, code))) => see(format!("{PATH}?say={code}")),
         (Format::Json, Ok(code)) => {

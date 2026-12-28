@@ -185,3 +185,14 @@ fn checks_and_edits_call_the_same_api_as_the_old_screen() {
         assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("human_only")), "{path} {}", r.text());
     }
 }
+
+#[test]
+fn a_double_press_adds_one_routine() {
+    // 같은 판의 같은 양식이 두 번 오면 둘째는 「판이 바뀜」 대신 첫째의 답을 받는다
+    let (api, _, calls) = routines_api();
+    let s = site(&api.url(), "");
+    for _ in 0..2 {
+        assert_eq!(location(&post(s.served, "/routines/add", "v=4&name=x&days=1")), format!("{PAGE}?did=routine_added"));
+    }
+    assert_eq!(sent(&calls, "/routine").len(), 1);
+}

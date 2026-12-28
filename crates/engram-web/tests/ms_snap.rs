@@ -219,3 +219,16 @@ fn save_rename_and_restore() {
         assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("human_only")), "{path} {}", r.text());
     }
 }
+
+#[test]
+fn a_double_press_saves_one_snapshot() {
+    // 스냅샷 저장 양식의 숨은 열쇠: 두 번 오면 하나만 저장하고 둘 다 그 스냅샷으로 간다
+    let (api, _, calls) = ms_api();
+    let s = site(&api.url(), "");
+    let base = page(BOOK, SCENE);
+    assert!(get(s.served, &base).text().contains("name=\"key\""));
+    for _ in 0..2 {
+        assert_eq!(location(&post(s.served, &base, "key=doublepress04&label=x")), format!("{base}?snap=504&did=ms_snapped"));
+    }
+    assert_eq!(sent(&calls, "/ms/snapshot").len(), 1);
+}

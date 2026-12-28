@@ -748,11 +748,22 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
         "ledger_undo" => Some(crate::once::same_path(who, action.name, &path)),
         _ => crate::once::same_form(who, action.name, &path, form),
     };
-    let got = match (field(form, "key").filter(|k| action.name == "ledger_add" && crate::once::key_ok(k)), again) {
+    // 계정·개인/사업 추가와 시작 세트도 열쇠가 없어(둘째는 「같은 이름」으로 거절되거나 하나 더 생긴다) 양식 열쇠로 한 번만 한다
+    let made = matches!(action.name, "ledger_add" | "ledger_account_add" | "ledger_entity_add" | "ledger_starter");
+    let got = match (field(form, "key").filter(|k| made && crate::once::key_ok(k)), again) {
         (Some(k), _) => web.once.run(&format!("{}:{k}", action.name), (409, "ledger_busy"), work).await,
         (None, Some(k)) => web.once.again(&k, (409, "form_busy"), work).await,
         (None, None) => work().await,
     };
+    // 계정 화면 양식이 API 에 닿지 못하면 친 이름을 「다시 저장」 양식으로 남긴다(돌아갈 계정 화면도 열리지 않는다)
+    if let (Format::Html, true, Err((status, code))) = (fmt, crate::ledger_accounts::WRITES.contains(&action.name), &got) {
+        let shown =
+            [("name", words::LG_F_NAME, false), ("institution", words::LG_F_INSTITUTION, false), ("holder", words::LG_F_HOLDER, false)];
+        if let Some(mut d) = crate::doc::Doc::kept(*status, code, action.path.to_owned(), form, &shown) {
+            crate::views::fill_menu(web, who, &mut d).await;
+            return crate::views::render(web, &d, Format::Html);
+        }
+    }
     // 거래 고치기, 내역 추가를 받지 않으면 친 값 그대로 그 화면을 다시 그린다(친 칸을 잃지 않게)
     if let (Format::Html, "ledger_redo" | "ledger_add", Err((status, code))) = (fmt, action.name, &got) {
         let first = vals.first().map_or("", String::as_str);

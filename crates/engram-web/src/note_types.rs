@@ -292,7 +292,7 @@ pub fn one_of(t: &Value, can: bool) -> TypeOne {
 /// 주소로 받는 알림 코드(해낸 것).
 pub const DID_CODES: [&str; 5] = ["type_made", "type_prop_added", "type_option_added", "type_label_saved", "type_body_saved"];
 /// 주소로 받는 알림 코드(거절).
-pub const SAY_CODES: [&str; 13] = [
+pub const SAY_CODES: [&str; 14] = [
     "type_taken",
     "type_bad_name",
     "type_bad_format",
@@ -306,6 +306,7 @@ pub const SAY_CODES: [&str; 13] = [
     "version_conflict",
     "not_found",
     "too_long",
+    "form_busy",
 ];
 
 fn toast(did: Option<&str>, say: Option<&str>) -> Option<Toast> {
@@ -337,7 +338,7 @@ pub async fn page(web: &Web, who: &Caller, name: Option<&str>, did: Option<&str>
     let can = you.can_write() && you.can(find("type_new"));
     let (path, title, view) = match name {
         None => {
-            let new = can.then(|| Act::new(find("type_new"), &[], true)).flatten();
+            let new = can.then(|| Act::new(find("type_new"), &[], true)).flatten().map(crate::once::keyed);
             (PATH.to_owned(), words::TY_TITLE.to_owned(), TypesView::List(Box::new(TypesList { rows: rows_of(&types), new })))
         }
         Some(n) => {
@@ -472,6 +473,7 @@ pub fn options_of(raw: &str) -> Option<Vec<String>> {
 pub type Fail = (u16, &'static str);
 
 /// 해낸 것: 알림 코드와 돌아갈 틀 이름.
+#[derive(Clone)]
 pub struct Did {
     pub code: &'static str,
     pub name: String,
@@ -637,7 +639,28 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, form: &[(Stri
         Some(t) if action.name != "type_new" && !t.is_empty() => href(t),
         _ => PATH.to_owned(),
     };
-    match (fmt, act(web, who, action.name, form).await) {
+    let work = || act(web, who, action.name, form);
+    let got = match action.name {
+        // 새 틀을 두 번 누르면 둘째가 「같은 이름」으로 거절된다. 양식 열쇠로 첫째의 답을 준다
+        "type_new" => web.once.made(action.name, form, (409, "form_busy"), work).await,
+        // 판을 든 칸 고치기는 둘째가 「판이 바뀜」으로 거절된다. 같은 양식이면 첫째의 답을 준다(본문 틀은 판이 없고 두 번 해도 같다)
+        _ => web.once.same(who, action.name, PATH, form, (409, "form_busy"), work).await,
+    };
+    // API 에 닿지 못하면 친 글(이름, 선택지, 본문 틀)을 「다시 저장」 양식으로 남긴다(돌아갈 틀 화면도 열리지 않는다)
+    if let (Format::Html, Err((status, code))) = (fmt, &got) {
+        let shown = [
+            ("name", words::TY_NAME, false),
+            ("label", words::TY_LABEL, false),
+            ("option", words::TY_OPTION, false),
+            ("options", words::TY_OPTIONS, false),
+            ("body", words::TY_BODY, true),
+        ];
+        if let Some(mut d) = crate::doc::Doc::kept(*status, code, action.path.to_owned(), form, &shown) {
+            crate::views::fill_menu(web, who, &mut d).await;
+            return crate::views::render(web, &d, Format::Html);
+        }
+    }
+    match (fmt, got) {
         (Format::Html, Ok(d)) => see(format!("{}?did={}", href(&d.name), d.code)),
         (Format::Html, Err((_, code))) => see(format!("{back}?say={code}")),
         (Format::Json, Ok(d)) => {

@@ -1385,6 +1385,25 @@ impl Doc {
     }
 
     /// 거절 페이지의 칸(화면 31). 거절 페이지가 아니면 없다.
+    /// 쓰기가 API 에 닿지 못했을 때(꺼짐, 늦음, 깨진 답)의 거절 페이지. 친 칸을 「다시 저장」 양식(`to` 로 POST)으로 남긴다.
+    /// `shown` 은 보이는 칸(이름, 보이는 이름, 여러 줄)이고 나머지는 숨은 칸이다. API 가 받고 거절한 것이면 없다(화면으로 돌아간다).
+    pub fn kept(
+        status: u16,
+        code: &'static str,
+        to: String,
+        form: &[(String, String)],
+        shown: &[(&str, &'static str, bool)],
+    ) -> Option<Doc> {
+        if !matches!(code, "api_down" | "api_timeout" | "api_broken") {
+            return None;
+        }
+        let mut d = Doc::fail(status, code, None);
+        if let Some(f) = d.fail_mut() {
+            f.kept = Some(Kept::of(to, form, shown));
+        }
+        Some(d)
+    }
+
     pub fn fail_mut(&mut self) -> Option<&mut FailView> {
         self.blocks.iter_mut().find_map(|b| if let Block::Fail(f) = b { Some(f) } else { None })
     }
