@@ -928,6 +928,27 @@ pub const PNG_HEX: &str = "89504e470d0a1a0a0000000d49484452000000100000000908020
 pub const CHANGED_NOTE_ID: i64 = 306;
 /// 가짜 프로젝트 번호(예시 프로젝트).
 pub const PROJECT_ID: i64 = 501;
+/// 여러 번 고친 노트(버전 관리 시험). 지금 판은 5, 본문을 바꾼 판은 5, 4, 2, 1 이다(3 은 태그만 바꿈).
+pub const VERSIONED_NOTE_ID: i64 = 307;
+/// (판, 쓴 이, 때, 본문). 새것부터. 5 와 4 는 같은 사람이 10분 안에 이어 썼다.
+pub const NOTE_VERSIONS: [(i64, &str, &str, &str); 4] = [
+    (5, "user", "2026-12-28T09:40:00+09:00", "# 고친 노트\n\n셋째 글.\n"),
+    (4, "user", "2026-12-28T09:35:00+09:00", "# 고친 노트\n\n둘째 글 더.\n"),
+    (2, BOT_ACTOR, "2026-12-27T21:00:00+09:00", "# 고친 노트\n\n둘째 글.\n"),
+    (1, "user", "2026-12-27T20:00:00+09:00", "# 고친 노트\n\n첫 글.\n"),
+];
+/// 가짜 태그(`GET /tags`). 「고정」은 보호하는 태그다.
+pub fn tags_list(max: Option<i64>) -> Value {
+    let all = [("생각", 12, 10, 2, 0, false), ("요리", 4, 3, 1, 0, false), ("요리법", 1, 1, 0, 0, false), ("고정", 2, 2, 0, 0, true)];
+    let tags: Vec<Value> = all
+        .iter()
+        .filter(|t| max.is_none_or(|m| t.1 <= m))
+        .map(|(t, n, a, b, c, p)| json!({"tag": t, "n": n, "notes": a, "tasks": b, "events": c, "protected": p}))
+        .collect();
+    json!({"tags": tags, "pairs": [], "aliases": [{"alias": "레시피", "tag": "요리법"}],
+           "ops": [{"id": 71, "op": "merge", "tags": ["요리법"], "target": "요리", "actor": "user", "created_at": "2026-12-28T08:00:00+09:00", "undone_at": null, "n": 3},
+                   {"id": 70, "op": "delete", "tags": ["임시"], "target": null, "actor": "user", "created_at": "2026-12-27T08:00:00+09:00", "undone_at": "2026-12-27T09:00:00+09:00", "n": 1}]})
+}
 
 /// 아주 긴 글의 쪽 n(API 가 글자 수로 자른 꼴을 흉내 내 쪽 끝은 빈 줄이다).
 pub fn paged_part(n: i64) -> String {
@@ -1000,6 +1021,11 @@ impl Store {
             CHANGED_NOTE_ID,
             json!({"id": CHANGED_NOTE_ID, "kind": "note", "title": "바뀐 글", "status": "active", "version": 8, "body": "첫 쪽 글. ",
                    "body_parts": 2, "body_part": 1, "props": {}, "created_by": "user"}),
+        );
+        st.others.insert(
+            VERSIONED_NOTE_ID,
+            json!({"id": VERSIONED_NOTE_ID, "kind": "note", "title": "고친 노트", "status": "active", "version": 5, "body": NOTE_VERSIONS[0].3,
+                   "body_parts": 1, "props": {}, "created_by": "user"}),
         );
         st.others.insert(
             PAGED_NOTE_ID,
@@ -1850,7 +1876,7 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
         }
         // 그림과 붙인 파일(바이트는 16진 글자). 10 번은 장부가 꽂은 파일이라 그 범위가 없는 토큰은 거절한다
         ("GET", "/image") => match query_id(path) {
-            5 | 7 | 8 => Reply::json(200, &json!({"mime": "image/png", "hex": PNG_HEX})),
+            5 | 7 | 8 | 21 => Reply::json(200, &json!({"mime": "image/png", "hex": PNG_HEX})),
             _ => Reply::json(404, &json!({"error": "not_found"})),
         },
         ("GET", "/file") => match query_id(path) {
@@ -1860,6 +1886,75 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
             _ => Reply::json(404, &json!({"error": "not_found"})),
         },
         ("GET", "/links") => Reply::json(200, &st.links(query_id(path))),
+        // 버전 관리(core.item_versions, core.item_version 모양). 고친 노트(307)만 판이 여럿이다
+        ("GET", "/item/versions") => match st.item(query_id(path)) {
+            Value::Null => Reply::json(404, &json!({"error": "not_found"})),
+            it if it["id"] == VERSIONED_NOTE_ID => Reply::json(
+                200,
+                &Value::Array(
+                    NOTE_VERSIONS
+                        .iter()
+                        .map(|(v, a, at, b)| json!({"version": v, "actor": a, "at": at, "chars": b.chars().count()}))
+                        .collect(),
+                ),
+            ),
+            it => Reply::json(
+                200,
+                &json!([{"version": it["version"], "actor": it["created_by"], "at": "2026-12-28T08:30:00+09:00", "chars": 10}]),
+            ),
+        },
+        ("GET", "/item/version") | ("GET", "/item/version/compare") => {
+            let (id, v) = (query_id(path), query_num(path, "v").unwrap_or(0));
+            let Some((n, a, at, b)) = NOTE_VERSIONS.iter().find(|x| x.0 <= v).filter(|_| id == VERSIONED_NOTE_ID) else {
+                return Reply::json(404, &json!({"error": "not_found"}));
+            };
+            let mut out = json!({"id": id, "kind": "note", "title": "고친 노트", "current": 5, "version": n, "actor": a, "at": at});
+            if path.starts_with("/item/version/compare") {
+                let (then, now) = (b.lines().nth(2).unwrap_or(""), "셋째 글.");
+                out["same"] = json!(then == now);
+                out["pieces"] = if then == now {
+                    json!([])
+                } else {
+                    json!([{"n": 1, "line": 3, "removed": 1, "added": 1, "before": then, "after": now}])
+                };
+                out["marks"] = if then == now { json!([]) } else { json!([{"before": [[0, 2]], "after": [[0, 2]]}]) };
+            } else {
+                out["body"] = json!(b);
+                out["body_parts"] = json!(1);
+                out["body_part"] = json!(1);
+            }
+            Reply::json(200, &out)
+        }
+        // 태그(core.tag_list, tag_preview, tag_apply, tag_undo 모양). 바꾸기와 되돌리기는 주인만
+        ("GET", "/tags") => Reply::json(200, &tags_list(query_num(path, "max"))),
+        ("POST", "/tags") | ("POST", "/tags/undo") if body["actor"] != "user" => Reply::json(403, &json!({"error": "not_owner"})),
+        ("POST", "/tags") => {
+            let tags: Vec<&str> = body["tags"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            if tags.contains(&"고정") {
+                return Reply::json(409, &json!({"error": "tag_protected"}));
+            }
+            let n = tags.len() as i64 * 2;
+            if body["apply"] == true {
+                Reply::json(200, &json!({"applied": true, "op_id": 72, "count": n}))
+            } else {
+                Reply::json(200, &json!({"applied": false, "count": n, "kinds": {"note": n}, "samples": ["아침 생각", "요리 연습 노트"]}))
+            }
+        }
+        ("POST", "/tags/undo") => match body["op_id"].as_i64() {
+            Some(71) | Some(72) => Reply::json(200, &json!({"op_id": body["op_id"], "count": 3})),
+            Some(70) => Reply::json(409, &json!({"error": "tag_undone"})),
+            _ => Reply::json(404, &json!({"error": "not_found"})),
+        },
+        // 그림과 파일 넣기(core.image_add, core.file_add 모양)
+        ("POST", "/image") => match body["mime"].as_str() {
+            Some("image/png" | "image/jpeg" | "image/gif" | "image/webp") => {
+                Reply::json(200, &json!({"id": 21, "bytes": body["hex"].as_str().unwrap_or("").len() / 2}))
+            }
+            _ => Reply::json(400, &json!({"error": "bad_request"})),
+        },
+        ("POST", "/file") => {
+            Reply::json(200, &json!({"id": 22, "bytes": body["hex"].as_str().unwrap_or("").len() / 2, "name": body["name"]}))
+        }
         // core.add_link 모양: 앞일은 할 일끼리, with 는 사람과 장소로만. 고리는 link_cycle, 이미 있으면 그 번호
         ("POST", "/link") => {
             let (from, to, kind) =
@@ -1934,6 +2029,12 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
                             id,
                             json!({"id": id, "kind": "note", "type": "기억", "title": title, "status": "active", "version": 1,
                                                      "tags": ["지식"], "props": {"종류": body["kind"], "출처": body["source"]}}),
+                        );
+                    } else if it["kind"] == "note" {
+                        st.others.insert(
+                            id,
+                            json!({"id": id, "kind": "note", "title": title, "status": "active", "version": 1, "body": it["body"],
+                                   "body_parts": 1, "tags": it["tags"], "props": {}, "created_by": actor}),
                         );
                     } else if it["kind"] == "event" {
                         // 받은 칸 그대로(이 날만 수정이 옮긴 끝 시각, 본문, 프로젝트 번호 등)
@@ -2015,6 +2116,12 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
             let mut next = it.clone();
             for (k, v) in ch {
                 next[k] = v;
+            }
+            // 옛 버전의 본문으로(core.item_version). 그 버전이 없으면 본문은 그대로다
+            if let Some(v) = body["body_from_version"].as_i64()
+                && let Some(x) = NOTE_VERSIONS.iter().find(|x| x.0 <= v).filter(|_| id == VERSIONED_NOTE_ID)
+            {
+                next["body"] = json!(x.3);
             }
             // core.check_event_range: 끝 날이 앞서거나, 하루 일정에서 끝 시각이 시작 시각과 같거나 앞서면 거절
             if next["kind"] == "event" {
@@ -2137,6 +2244,10 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
                     | "/libretto/posts"
                     | "/libretto/resends"
                     | "/stars/merge"
+                    | "/item/versions"
+                    | "/item/version"
+                    | "/item/version/compare"
+                    | "/tags"
             )
         {
             let body = r.json();

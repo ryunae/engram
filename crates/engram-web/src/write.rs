@@ -71,8 +71,8 @@ use crate::words;
 
 /// 양식 본문 한도. 입력 칸 한 줄과 숨은 칸 몇 개뿐이다.
 const BODY_MAX: usize = 16 * 1024;
-/// 고치기 양식 한도. 본문 8000자가 한 글자에 퍼센트 인코딩 12바이트까지 늘어도 들어간다.
-const EDIT_BODY_MAX: usize = 128 * 1024;
+/// 고치기 양식 한도. 본문(다섯 쪽, 40000자)이 한 글자에 퍼센트 인코딩 12바이트까지 늘어도 들어간다. 새 노트도 같다.
+pub(crate) const EDIT_BODY_MAX: usize = crate::views::item::NOTE_EDIT_MAX * 12 + 32 * 1024;
 const OPEN: [&str; 2] = ["todo", "blocked"];
 /// 식단 틀 이름(하루 기록 틀, `POST /daily`).
 const MEAL_TYPE: &str = "식단";
@@ -1637,8 +1637,9 @@ fn set_answer(fmt: Format, id: &str, out: &Value, form: &Form) -> Response {
 }
 
 /// 고치기 양식의 칸을 바꿀 것으로. 지금 값과 같은 칸은 보내지 않는다.
-fn edit_changes(web: &Web, who: &Caller, item: &Value, form: &Form) -> Result<Vec<(&'static str, Value)>, Fail> {
-    use crate::views::item::{BODY_EDIT_MAX, FIELD_MAX, TITLE_MAX, body_whole, hm, note_like, text_fields};
+/// `now_body` 는 지금 본문 전부다(쪽으로 나뉘었으면 이어 붙인 것).
+fn edit_changes(web: &Web, who: &Caller, item: &Value, now_body: Option<&str>, form: &Form) -> Result<Vec<(&'static str, Value)>, Fail> {
+    use crate::views::item::{FIELD_MAX, NOTE_EDIT_MAX, TITLE_MAX, hm, note_like, text_fields};
     let mut out: Vec<(&'static str, Value)> = Vec::new();
     let kind = text(item, "kind").unwrap_or("");
     if let Some(t) = form.get("title") {
@@ -1658,13 +1659,11 @@ fn edit_changes(web: &Web, who: &Caller, item: &Value, form: &Form) -> Result<Ve
         if matches!(who, Caller::Bot { .. }) && note_like(item) {
             return Err((403, "bot_note_body"));
         }
-        if !body_whole(item) {
-            return Err((422, "body_long"));
-        }
-        if b.chars().count() > BODY_EDIT_MAX {
+        let Some(now_body) = now_body else { return Err((422, "body_long")) };
+        if b.chars().count() > NOTE_EDIT_MAX {
             return Err((422, "too_long"));
         }
-        if b != text(item, "body").unwrap_or("") {
+        if b != now_body {
             out.push(("body", Value::Str(b)));
         }
     }
@@ -1802,7 +1801,12 @@ async fn edit(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Done, Fa
         Some(_) => return Err((409, "version_conflict")),
         None => return Err((400, "bad_form")),
     }
-    let changes = edit_changes(web, who, &item, form)?;
+    // 본문을 고치면 지금 본문 전부와 견준다(다섯 쪽까지 이어 붙인다. 읽는 사이 바뀌면 판이 다르다고 거절한다)
+    let now_body = match form.get("body") {
+        Some(_) => crate::views::item::full_body(web, b.clone(), id, &item).await.map_err(api_fail)?,
+        None => None,
+    };
+    let changes = edit_changes(web, who, &item, now_body.as_deref(), form)?;
     let page = format!("{}{id}", crate::views::item::PREFIX);
     if changes.is_empty() {
         return Ok(Done {
@@ -1820,7 +1824,7 @@ async fn edit(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Done, Fa
     let whole = changes.iter().any(|(k, _)| *k == "body");
     let (said_by, owner) = said(web, who);
     let mut body = vec![("id", num(id)), ("expected_version", num(&version)), ("changes", dict(changes)), ("said_by", Value::str(said_by))];
-    // 화면은 늘 본문 전체를 고친다(한 쪽 안의 본문만 연다)
+    // 화면은 늘 본문 전체를 고친다(이어 붙여 보이는 다섯 쪽 안의 본문만 연다)
     if whole {
         body.push(("whole_body", Value::Bool(true)));
     }
@@ -1913,7 +1917,7 @@ fn decide_fail(e: ApiFail) -> Fail {
 
 /// 태그 칸(띄어 쓴 여럿, 앞의 # 은 뗀다). 겹치는 것은 하나로.
 /// 태그 칸의 글. 띄어쓰기와 쉼표로 나누고 앞의 `#` 을 떼며 겹친 것은 하나로 둔다. 수와 길이는 옛 화면보다 조금 넉넉하다.
-fn tag_list(v: &str) -> Result<Vec<String>, Fail> {
+pub(crate) fn tag_list(v: &str) -> Result<Vec<String>, Fail> {
     use crate::views::item::{TAG_CHARS, TAGS_MAX, TAGS_TEXT_MAX};
     if v.chars().count() > TAGS_TEXT_MAX {
         return Err((422, "too_long"));
@@ -2308,7 +2312,10 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
     if action.name == "ledger_receipt" {
         return crate::ledger_write::receipt(web, who, action, &vals, req, fmt).await;
     }
-    let max = if action.name == "edit" { EDIT_BODY_MAX } else { BODY_MAX };
+    if matches!(action.name, "file_add" | "item_file") {
+        return crate::notes_write::upload(web, who, action, &vals, req, fmt).await;
+    }
+    let max = if matches!(action.name, "edit" | "note_new") { EDIT_BODY_MAX } else { BODY_MAX };
     let form = match read_form(req, max).await {
         Ok(f) => f,
         Err(e) => return answer(fmt, Err(e)),
@@ -2408,6 +2415,9 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         },
         n if n.starts_with("ledger_") => return crate::ledger_write::run(web, who, action, &vals, &form.0, fmt).await,
         n if n.starts_with("memory_") => return crate::memory_write::run(web, who, action, &vals, &form.0, fmt).await,
+        "note_new" | "version_restore" | "tag_change" | "tag_undo" => {
+            return crate::notes_write::run(web, who, action, &vals, &form.0, fmt).await;
+        }
         _ => Err((501, "not_built")),
     };
     answer(fmt, got)

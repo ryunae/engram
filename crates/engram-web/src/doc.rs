@@ -332,6 +332,8 @@ pub enum Block {
     Merge(Box<MergeForm>),
     /// 리베레토로 보낼 글(보내기 전 확인, 보낸 줄 하나).
     Send(Box<SendView>),
+    /// 노트 손보기 화면 하나(새 노트, 버전 관리, 태그). 내용과 HTML, .md·.json 은 `notes`.
+    Notes(Box<crate::notes::NotesView>),
     /// 회계 화면 하나(받은 내역, 마감). 내용과 .md·.json 은 `ledger`, HTML 은 `parts::ledger`.
     Ledger(Box<crate::ledger::LedgerView>),
     /// 기억 화면(`/about/_memory`, 제안과 확인한 기억, 봇에게 줄 글). 내용과 .md·.json 은 `memory`, HTML 은 `parts::memory`.
@@ -774,6 +776,21 @@ pub struct ItemView {
     pub link_form: Option<Box<LinkForm>>,
     /// 반복 일정을 연 회차(`?on=`). 알림이 주소의 물음 칸을 지울 때도 남긴다.
     pub occ: Option<String>,
+    /// 버전 관리(`/items/N/versions`). 노트와 작업일지에만.
+    pub versions: Option<String>,
+    /// 파일 올리기: 여는 주소(`?up=1`)와 연 양식. 쓸 수 있는 사람에게, 본문을 고칠 수 있는 노트와 작업일지에만.
+    pub upload: Option<Upload>,
+}
+
+/// 항목 화면의 파일 올리기(스크립트 없이 된다). 올린 파일은 본문 끝에 링크 글로 넣는다.
+#[derive(Clone, Debug)]
+pub struct Upload {
+    /// 양식을 여는 주소(`?up=1`).
+    pub href: String,
+    /// 연 양식의 동작(`item_file`, 읽은 판 `v`). 닫혀 있으면 없다.
+    pub form: Option<Act>,
+    /// 그만두고 돌아갈 곳.
+    pub back: String,
 }
 
 /// 앞일, 함께하는 사람과 장소를 잇는 양식(공용 부품). 위는 찾는 칸(GET, 이 항목 화면), 아래는 고를 줄이고 줄마다 잇기 단추가 있다.
@@ -931,6 +948,8 @@ pub struct Edit {
     pub project: Option<String>,
     /// 태그 칸(모든 항목). 띄어쓰기나 쉼표로 나눈 글.
     pub tags: Option<String>,
+    /// 본문 칸에 그림과 파일을 붙여 넣는 길(`file_add`). 쓸 수 있는 사람이 본문을 고칠 때만.
+    pub up: Option<Act>,
 }
 
 /// 할 일·일정 자세히(화면 14)의 한 줄. 날짜, 시각, 반복, 프로젝트, 담당, 사람·장소, 앞일, 뒷일.
@@ -1314,6 +1333,7 @@ impl Doc {
                     it.plan.iter().flat_map(|p| &p.links).flat_map(|l| &l.remove).for_each(|a| add(a.action));
                     it.plan.iter().flat_map(|p| p.acts.iter().chain(p.put.iter().map(|x| &x.act))).for_each(|a| add(a.action));
                     it.link_form.iter().flat_map(|f| &f.rows).flat_map(|r| &r.acts).for_each(|a| add(a.action));
+                    it.edit.iter().flat_map(|e| &e.up).chain(it.upload.iter().flat_map(|u| &u.form)).for_each(|a| add(a.action));
                 }
                 Block::Proposal(p) => p.acts.iter().for_each(|a| add(a.action)),
                 Block::Bot(b) => b.sets.iter().flat_map(|r| &r.acts).for_each(|a| add(a.action)),
@@ -1325,6 +1345,7 @@ impl Doc {
                 Block::Rename(f) => add(f.act.action),
                 Block::Merge(f) => f.plan.iter().flat_map(|p| &p.act).for_each(|a| add(a.action)),
                 Block::Send(v) => v.acts.iter().for_each(|a| add(a.action)),
+                Block::Notes(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::Ledger(v) => crate::ledger::acts(v).into_iter().for_each(|a| add(a.action)),
                 Block::Memory(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::Cal(v) => v.acts().into_iter().for_each(|a| add(a.action)),
@@ -1457,6 +1478,8 @@ fn item_json(it: &ItemView) -> Value {
         ("libretto", it.send.as_ref().map_or(Value::Null, side_json)),
         ("actions", Value::List(it.acts.iter().map(act_json).collect())),
         ("link_form", it.link_form.as_deref().map_or(Value::Null, link_form_json)),
+        ("versions", opt(it.versions.as_deref())),
+        ("upload", it.upload.as_ref().map_or(Value::Null, |u| u.form.as_ref().map_or_else(|| Value::str(&u.href), act_json))),
     ])
 }
 
@@ -1938,7 +1961,16 @@ fn item_md(it: &ItemView) -> String {
     for a in &it.acts {
         out.push_str(&act_md(a));
     }
-    if !it.acts.is_empty() {
+    if let Some(v) = &it.versions {
+        out.push_str(&format!("- [{}]({v}.md)\n", words::VERSIONS));
+    }
+    if let Some(u) = &it.upload {
+        match &u.form {
+            Some(a) => out.push_str(&format!("{} (multipart `file`)\n", act_md(a).trim_end())),
+            None => out.push_str(&format!("- [{}]({})\n", words::UPLOAD_OPEN, u.href)),
+        }
+    }
+    if !it.acts.is_empty() || it.versions.is_some() || it.upload.is_some() {
         out.push('\n');
     }
     if let Some(f) = &it.stars_form {
@@ -2217,6 +2249,7 @@ fn block_json(b: &Block) -> Value {
         }
         Block::Notice(n) => notice_json(n),
         Block::Send(v) => send_json(v),
+        Block::Notes(v) => crate::notes::to_json(v),
         Block::NowBar(n) => Value::dict([
             ("role", Value::str(role::NOWBAR)),
             ("at", Value::str(&n.at)),
@@ -2822,6 +2855,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
                 }
             }
             Block::Send(v) => out.push_str(&send_md(v)),
+            Block::Notes(v) => out.push_str(&crate::notes::to_md(v)),
             Block::Map(m) => out.push_str(&map_md(m)),
             Block::Star(h) => out.push_str(&star_md(h)),
             Block::Split(f) => out.push_str(&split_md(f)),

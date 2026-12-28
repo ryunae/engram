@@ -519,6 +519,26 @@ fn map_doc(map: &Value, you: You) -> Doc {
         next: None,
         more_href: None,
     }));
+    // 노트 손보기로 가는 길(새 노트, 태그). 별자리가 노트를 모아 보는 자리라 여기에 둔다
+    let tools = [(words::NOTE_NEW, crate::notes::NEW_PATH), (words::TAGS, crate::notes::TAGS_PATH)]
+        .into_iter()
+        .map(|(t, h)| {
+            let mut r = Row::new(Kind::Screen, t);
+            r.href = Some(h.to_owned());
+            r
+        })
+        .collect();
+    d.blocks.push(Block::Section(Section {
+        role: crate::role::NOTE_TOOLS,
+        title: words::NOTE_TOOLS,
+        note: None,
+        style: Style::List,
+        groups: vec![Group { label: None, rows: tools }],
+        empty: "",
+        more: 0,
+        next: None,
+        more_href: None,
+    }));
     d
 }
 

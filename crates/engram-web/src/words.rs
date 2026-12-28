@@ -516,6 +516,48 @@ pub const LINK_PERSON: &str = "사람";
 pub const LINK_PLACE: &str = "장소";
 pub const STATUS_DONE: &str = "끝냄";
 pub const ITEM_EMPTY_BODY: &str = "본문이 없습니다.";
+// 노트 손보기(2026-12-28 옛 화면 /notes/new, /item/N?old=, /tags 에서 옮김)
+/// 별자리의 노트 손보기 구역 이름.
+pub const NOTE_TOOLS: &str = "노트";
+pub const NOTE_NEW: &str = "새 노트";
+pub const VERSIONS: &str = "버전 관리";
+pub const VERSIONS_EMPTY: &str = "본문을 바꾼 기록이 없습니다.";
+pub const VERSION_NOW: &str = "지금";
+pub const VERSION_READ: &str = "읽기";
+pub const VERSION_COMPARE: &str = "지금 글과 비교";
+pub const VERSION_SAME: &str = "지금 본문과 같습니다.";
+pub const VERSION_THEN: &str = "그때 글";
+pub const VERSION_BACK: &str = "버전 목록";
+pub const VERSION_EMPTY_BODY: &str = "빈 본문입니다.";
+pub const UPLOAD_LABEL: &str = "파일";
+pub const UPLOAD_HINT: &str = "한 개 10MB까지. 본문 끝에 넣습니다";
+/// 파일을 올리지 못했을 때(서버 답이 없을 때) 본문 칸 아래 알림.
+pub const UPLOAD_FAIL: &str = "올리지 못했습니다. 잠시 뒤 다시 해 보세요.";
+pub const UPLOAD_OPEN: &str = "파일 올리기";
+pub const UPLOAD_CANCEL: &str = "그만 올리기";
+/// 올린 그림의 설명 글(본문 마크다운 `![그림](/img/N)`, 옛 화면과 같다).
+pub const UPLOAD_PIC: &str = "그림";
+pub const UPLOAD_BUSY: &str = "올리는 중";
+pub const TAGS: &str = "태그";
+pub const TAGS_ALL: &str = "모두";
+pub const TAGS_ONCE: &str = "한 번 쓴 태그";
+pub const TAGS_FEW: &str = "4번 이하";
+pub const TAGS_EMPTY: &str = "붙은 태그가 없습니다.";
+pub const TAG_OP: &str = "작업";
+pub const TAG_MERGE: &str = "합치기";
+pub const TAG_RENAME: &str = "이름 바꾸기";
+pub const TAG_DELETE: &str = "지우기";
+pub const TAG_TARGET: &str = "새 이름";
+pub const TAG_PREVIEW: &str = "미리 보기";
+pub const TAG_PICKED: &str = "고른 태그";
+pub const TAG_PICK: &str = "바꿀 태그";
+pub const TAG_PROTECTED: &str = "보호";
+pub const TAG_OPS: &str = "최근 작업";
+pub const TAG_ALIASES: &str = "합친 이름";
+pub const TAG_UNDONE: &str = "되돌림";
+pub const TAG_NOTES: &str = "노트";
+pub const TAG_TASKS: &str = "할 일";
+pub const TAG_EVENTS: &str = "일정";
 pub const ITEM_DROPPED: &str = "그만둠";
 
 // 제안 하나(화면 11)와 항목 여백
@@ -630,6 +672,12 @@ pub const ACT_EVENT_SKIP: &str = "이 날만 제외";
 pub const ACT_EVENT_UNSKIP: &str = "복원";
 pub const ACT_EVENT_DETACH: &str = "이 날만 수정";
 pub const ACT_TASK_ATTACH: &str = "할 일 추가";
+pub const ACT_NOTE_NEW: &str = "노트 만들기";
+pub const ACT_VERSION_RESTORE: &str = "이 버전으로 되돌리기";
+pub const ACT_FILE_ADD: &str = "파일 넣기";
+pub const ACT_ITEM_FILE: &str = "파일 올리기";
+pub const ACT_TAG_CHANGE: &str = "태그 바꾸기";
+pub const ACT_TAG_UNDO: &str = "되돌리기";
 pub const ACT_DELEGATE: &str = "맡기기";
 pub const ACT_PROPOSE: &str = "제안하기";
 pub const ACT_ACCEPT: &str = "받아들이기";
@@ -805,6 +853,19 @@ pub fn reason(code: &str) -> &'static str {
         "not_sent" => "아직 리베레토가 받은 적 없는 노트라 안 보내기로 할 것이 없습니다.",
         "send_busy" => "지금 보내는 중이라 바꾸지 않았습니다. 잠시 뒤 새로 열어 보세요.",
         "send_closed" => "이미 끝났거나 취소한 보내기입니다.",
+        "body_seam" => "본문을 다 읽지 못해 지금은 본문을 고치지 않습니다. 다시 열어 주세요.",
+        "version_gone" => "그 버전을 찾지 못했습니다.",
+        "version_same" => "지금 본문과 같아 되돌릴 것이 없습니다.",
+        "tag_none" => "태그를 골라 주세요.",
+        "tag_one" => "이름 바꾸기는 태그를 하나만 고릅니다.",
+        "tag_target" => "새 이름을 적어 주세요.",
+        "tag_same" => "새 이름이 고른 태그와 같습니다.",
+        "tag_protected" => "보호하는 태그라 바꾸지 않습니다.",
+        "tag_bad" => "태그 이름에 쓸 수 없는 글자가 있습니다.",
+        "tag_op_gone" => "없거나 이미 되돌린 태그 작업입니다.",
+        "file_none" => "올릴 파일을 골라 주세요. 빈 파일은 넣지 않습니다.",
+        "file_big" => "파일이 너무 큽니다. 한 개 10MB까지입니다.",
+        "file_name" => "파일 이름을 읽을 수 없습니다.",
         "set_reverted" => "이미 되돌린 묶음입니다.",
         "set_too_old" => "7일이 지나 되돌릴 수 없는 묶음입니다.",
         "no_shelf" => "보관 상태가 없는 틀이라 그대로 뒀습니다.",
@@ -845,6 +906,9 @@ pub fn did(code: &str, title: &str) -> String {
         "unskipped" => format!("{t}제외한 날을 복원했습니다."),
         "detached" => format!("{t}이 날만 따로 나눴습니다. 나눈 일정을 고쳐 주세요."),
         "saved" => format!("{t}저장했습니다."),
+        "note_made" => format!("노트 {t}만들었습니다."),
+        "version_restored" => format!("{t}옛 버전의 본문으로 되돌렸습니다. 되돌리기 전 본문도 버전 관리에 남아 있습니다."),
+        "uploaded" => format!("{t}본문 끝에 올린 파일을 넣었습니다."),
         "unchanged" => "바뀐 것이 없어 그대로 두었습니다.".to_owned(),
         "accepted" => format!("{t}제안을 받아들였습니다."),
         "rejected" => format!("{t}제안을 그대로 두었습니다."),
@@ -870,6 +934,63 @@ pub fn did(code: &str, title: &str) -> String {
         "lib_skipped" => format!("{t}이번 고침은 리베레토로 보내지 않습니다. 노트를 또 고치면 다시 묻습니다."),
         _ => String::new(),
     }
+}
+
+/// 버전 한 줄의 글자 수.
+pub fn chars_n(n: usize) -> String {
+    format!("{}자", thousands(n))
+}
+
+/// 버전 하나(`버전 7`).
+pub fn version_n(v: &str) -> String {
+    format!("버전 {v}")
+}
+
+/// 같은 사람이 10분 안에 이어 쓴 버전을 접은 줄.
+pub fn version_fold(n: usize) -> String {
+    format!("10분 안에 이어 쓴 버전 {n}개")
+}
+
+/// 태그 작업 미리 보기(바뀔 항목 수).
+pub fn tag_count(n: usize) -> String {
+    format!("항목 {}개의 태그가 바뀝니다.", thousands(n))
+}
+
+/// 태그 작업 한 줄(`합치기 가, 나 -> 다`).
+pub fn tag_op_line(op: &str, tags: &[String], target: Option<&str>) -> String {
+    let word = match op {
+        "merge" => TAG_MERGE,
+        "rename" => TAG_RENAME,
+        "delete" => TAG_DELETE,
+        _ => "추가",
+    };
+    match target {
+        Some(t) => format!("{word} {} -> {t}", tags.join(", ")),
+        None => format!("{word} {}", tags.join(", ")),
+    }
+}
+
+/// 태그 작업 뒤의 알림.
+pub fn tag_did(code: &str, n: usize) -> String {
+    match code {
+        "tag_undone" => format!("태그 작업을 되돌렸습니다. 항목 {}개", thousands(n)),
+        _ => format!("태그를 바꿨습니다. 항목 {}개", thousands(n)),
+    }
+}
+
+/// 항목 수(`12`, `1,234`).
+pub fn tag_n(n: usize) -> String {
+    thousands(n)
+}
+
+/// 태그가 붙은 항목 수(태그 줄과 최근 작업 줄).
+pub fn tag_items(n: usize) -> String {
+    format!("항목 {}개", thousands(n))
+}
+
+/// 세 자리마다 쉼표.
+fn thousands(n: usize) -> String {
+    crate::ledger::won(n as i128)
 }
 
 pub fn bot_today(n: usize) -> String {
