@@ -345,6 +345,8 @@ pub enum Block {
     /// 원고 화면(`/write`, 원고 목록, 차례, 글 하나). 내용과 .md·.json 은 `ms`, HTML 은 `parts::ms`.
     Ms(Box<crate::ms::MsView>),
     Types(Box<crate::note_types::TypesView>),
+    /// 루틴(`/about/_routines`, 오늘 했음 표시와 루틴 고치기). 내용과 .md·.json 은 `routines`, HTML 은 `parts::routines`.
+    Routines(Box<crate::routines::RoutinesView>),
     /// 노트 파일 가져오기(`/notes/import`): 양식과 가져온 결과.
     NoteImport(Box<crate::note_import::ImportView>),
     /// 찾기 칸과 그 아래 거르기 칩(공용 부품). 찾기 화면과 식단 표가 쓴다.
@@ -1388,6 +1390,7 @@ impl Doc {
                 Block::Meals(v) => v.add.iter().for_each(|a| add(a.action)),
                 Block::Ms(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::Types(v) => v.acts().into_iter().for_each(|a| add(a.action)),
+                Block::Routines(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::NoteImport(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 _ => {}
             }
@@ -2355,6 +2358,7 @@ fn block_json(b: &Block) -> Value {
         Block::Meals(v) => crate::meals::to_json(v),
         Block::Ms(v) => crate::ms::to_json(v),
         Block::Types(v) => crate::note_types::to_json(v),
+        Block::Routines(v) => crate::routines::to_json(v),
         Block::NoteImport(v) => crate::note_import::to_json(v),
     }
 }
@@ -2959,6 +2963,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Meals(v) => out.push_str(&crate::meals::to_md(v)),
             Block::Ms(v) => out.push_str(&crate::ms::to_md(v)),
             Block::Types(v) => out.push_str(&crate::note_types::to_md(v)),
+            Block::Routines(v) => out.push_str(&crate::routines::to_md(v)),
             Block::NoteImport(v) => out.push_str(&crate::note_import::to_md(v)),
         }
     }

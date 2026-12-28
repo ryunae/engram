@@ -40,6 +40,7 @@ pub mod opens;
 pub mod outer;
 pub mod parts;
 pub mod role;
+pub mod routines;
 pub mod seat;
 pub mod upload;
 pub mod views;

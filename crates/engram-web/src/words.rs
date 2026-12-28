@@ -674,6 +674,54 @@ pub fn ty_say(code: &str) -> &'static str {
     }
 }
 
+// 루틴(2026-12-29 옛 화면 /routines 에서 옮김, 별자리 안)
+pub const RT_TITLE: &str = "루틴";
+pub const RT_TODAY: &str = "오늘";
+pub const RT_TODAY_EMPTY: &str = "오늘 할 루틴이 없습니다.";
+pub const RT_ALL: &str = "모든 루틴";
+pub const RT_EMPTY: &str = "루틴이 없습니다.";
+pub const RT_NEW: &str = "새 루틴";
+pub const RT_NAME: &str = "이름";
+pub const RT_DAYS_LABEL: &str = "요일";
+/// 요일 한 글자(1 월요일 ~ 7 일요일).
+pub const RT_DAYS: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
+pub const RT_EVERY: &str = "매일";
+pub const RT_PAUSED: &str = "쉬는 중";
+pub const RT_FREE: &str = "쉬는 날";
+pub const RT_CHECK: &str = "했음";
+pub const RT_UNCHECK: &str = "했음 풀기";
+/// 했음을 풀 때 그날 노트에 남는 글(옛 화면과 같다).
+pub const RT_UNCHECK_LOG: &str = "체크 풀기";
+pub const ACT_RT_CHECK: &str = "했음";
+pub const ACT_RT_ADD: &str = "추가";
+pub const ACT_RT_SET: &str = "저장";
+pub const ACT_RT_PAUSE: &str = "쉬기";
+pub const ACT_RT_RESUME: &str = "다시 하기";
+
+pub fn rt_did(code: &str) -> &'static str {
+    match code {
+        "routine_checked" => "했음으로 표시했습니다.",
+        "routine_unchecked" => "했음 표시를 풀었습니다.",
+        "routine_added" => "루틴을 추가했습니다.",
+        "routine_paused" => "쉬는 루틴으로 바꿨습니다.",
+        "routine_resumed" => "루틴을 다시 합니다.",
+        _ => "저장했습니다.",
+    }
+}
+
+/// 루틴 쓰기의 거절 글. 루틴만의 까닭이 아니면 공용 글이다.
+pub fn rt_say(code: &str) -> &'static str {
+    match code {
+        "routine_exists" => "같은 이름의 루틴이 있습니다.",
+        "routine_gone" => "없는 루틴입니다. 화면을 새로 열어 주세요.",
+        "routine_no_days" => "요일을 하나 이상 골라 주세요.",
+        "routine_bad_name" => "이름은 1~40자입니다.",
+        "routine_same" => "바뀐 것이 없습니다.",
+        "routine_bad" => "보낸 값이 맞지 않아 바꾸지 않았습니다.",
+        c => reason(c),
+    }
+}
+
 // 노트 파일 가져오기(2026-12-29 옛 화면에서 옮김)
 pub const NI_TITLE: &str = "파일 가져오기";
 pub const NI_FILES: &str = "파일";

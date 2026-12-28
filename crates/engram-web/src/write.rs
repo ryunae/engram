@@ -2449,6 +2449,7 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         n if n.starts_with("memory_") => return crate::memory_write::run(web, who, action, &vals, &form.0, fmt).await,
         n if n.starts_with("ms_") => return crate::ms_write::run(web, who, action, &vals, &form.0, fmt).await,
         n if crate::note_types::WRITES.contains(&n) => return crate::note_types::run(web, who, action, &form.0, fmt).await,
+        n if crate::routines::WRITES.contains(&n) => return crate::routines::run(web, who, action, &form.0, fmt).await,
         "note_new" | "version_restore" | "tag_change" | "tag_undo" => {
             return crate::notes_write::run(web, who, action, &vals, &form.0, fmt).await;
         }

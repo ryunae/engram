@@ -590,6 +590,26 @@ a.band:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 .pk input:focus-visible + .box, .pbx input:focus-visible + .box { outline: 2.5px solid var(--ink); outline-offset: 2px; }
 .pk .t { display: block; overflow-wrap: anywhere; }
 .pk .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
+/* 요일 고르기(공용 부품 day_picks, 루틴이 처음 씀): 일곱 칸이 붙은 한 줄(나눈 단추 모양). 진짜 네모 칸은 칸을 덮고 보이지 않으며
+   고른 칸은 채운다. 칸마다 누르는 칸은 44 이상이고 합쳐 308 이라 360 폭의 접는 묶음 안에도 한 줄로 든다 */
+.dpk { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 4px; }
+.dpk legend { padding: 0 0 4px; font-size: var(--fs-sub); font-weight: var(--w-mid); color: var(--sub); }
+.dpk .ds {
+  display: grid; grid-template-columns: repeat(7, minmax(var(--touch), 1fr)); max-width: 420px;
+  border-radius: var(--r-s); box-shadow: inset 0 0 0 1px var(--line);
+}
+.dpk label { position: relative; display: grid; place-items: center; min-height: var(--touch); min-width: 0; cursor: pointer; }
+.dpk label + label { box-shadow: inset 1px 0 0 var(--line); }
+.dpk label:first-child { border-radius: var(--r-s) 0 0 var(--r-s); }
+.dpk label:last-child { border-radius: 0 var(--r-s) var(--r-s) 0; }
+.dpk input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.dpk label:hover { background: var(--sur); }
+.dpk label:has(input:checked) { background: var(--ink); color: var(--bg); }
+.dpk label:has(input:focus-visible) { outline: 2.5px solid var(--ink); outline-offset: 1px; z-index: 1; }
+/* 루틴 오늘 줄: 할 일 줄과 같은 둥근 칸. 했음이면 채운 칸을 늘 보인다 */
+.rtn [data-role="routine-today"] .row.done .ck .on { display: inline-flex; }
+.rtn [data-role="routine-today"] .row.done .ck .off { display: none; }
+.rtn [data-role="routine-set"] + .acts { margin-top: var(--sp-3); }
 .ihd .chips.links { margin-top: var(--sp-1); }
 /* 별 판의 곁 지도 칸은 넓은 화면에서만 보이고 그때만 읽는다 */
 .mapcol { display: none; }

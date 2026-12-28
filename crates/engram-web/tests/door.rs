@@ -181,13 +181,13 @@ fn old_screen_list_follows_the_configured_address() {
 
 #[test]
 fn old_screen_paths_still_point_back_when_missing() {
-    // 기본 주소를 돌린 뒤 옛 화면 주소로 들어온 것: 항목은 새 화면 항목으로, 루틴처럼 아직 없는 것은 옛 화면으로
+    // 기본 주소를 돌린 뒤 옛 화면 주소로 들어온 것: 항목은 새 화면 항목으로, 주간 리뷰처럼 아직 없는 것은 옛 화면으로
     // (회계는 받은 내역부터 계정까지 모두 새 화면에 있다)
     let (api, _) = fake_api(200);
     let s = site(&api.url(), "");
-    let v: Value = get(s.local, "/routines", &[("Accept", "application/json")]).json();
+    let v: Value = get(s.local, "/review", &[("Accept", "application/json")]).json();
     let go = v["blocks"][0]["go"].as_array().unwrap();
-    assert!(go.iter().any(|g| g["go"] == "old" && g["href"] == "https://old.example:8769/routines"), "{go:?}");
+    assert!(go.iter().any(|g| g["go"] == "old" && g["href"] == "https://old.example:8769/review"), "{go:?}");
     for p in ["/manifest.webmanifest", "/sw.js", "/calendar.ics", "/old", "/seen"] {
         assert_ne!(get(s.local, p, &[]).status, 404, "{p} 는 새 화면 주소");
     }

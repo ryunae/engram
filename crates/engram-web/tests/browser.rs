@@ -3023,6 +3023,100 @@ fn type_pages_fit_every_width() {
     assert!(calls.lock().unwrap().is_empty(), "보기만 했다");
 }
 
+/// 루틴(`/about/_routines`)을 네 폭과 밝음·어둠에서 연다(고치기 줄과 새 루틴을 다 펼친 것). 가로로 넘치지 않고, 누르는 것은 44 이상,
+/// 요일 칸 일곱은 한 줄에 들고 칸마다 44 이상, 이름 칸은 같은 높이(공용 칸), 오늘 줄의 둥근 칸은 44 다. 보기만 했으니 쓰기가 없다.
+#[test]
+fn routines_page_fits_every_width() {
+    let (api, _, calls) = common::routines::routines_api();
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            for (open_all, name) in [(false, "routines"), (true, "routines-open")] {
+                let mut p = b.page(view.clone(), move |r| forward(open, to, true, r));
+                p.goto(&format!("http://127.0.0.1:{open}/about/_routines"));
+                p.wait_for("document.readyState === 'complete'");
+                if open_all {
+                    p.eval("document.querySelectorAll('[data-role=routines] details').forEach(d => d.open = true)");
+                }
+                p.idle(100);
+                let what = format!("{name} {w} {scheme}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][href='/about'][aria-current=page]"), 1, format!("{what} 별자리 칸이 열림"));
+                a.eq(p.count("[data-role=routine-check]"), 2, format!("{what} 오늘 둘"));
+                a.eq(p.count("[data-role=routine]"), 3, format!("{what} 루틴 셋"));
+                let ck = p.eval(
+                    "[...document.querySelectorAll('[data-role=routine-check] button.ck')].map(e => { const r = e.getBoundingClientRect(); return [r.width, r.height]; })",
+                );
+                a.ok(
+                    ck.as_array().is_some_and(|v| {
+                        v.len() == 2 && v.iter().all(|x| x[0].as_f64().unwrap() >= 44.0 && x[1].as_f64().unwrap() >= 44.0)
+                    }),
+                    format!("{what} 둥근 칸 {ck}"),
+                );
+                if open_all {
+                    let days = p.eval(
+                        "[...document.querySelectorAll('[data-role=day-picks]')].map(f => { const box = f.closest('form').getBoundingClientRect().right; return [...f.querySelectorAll('label')].map(e => { const r = e.getBoundingClientRect(); return [r.width, r.height, r.top, r.right, box]; }); })",
+                    );
+                    let groups = days.as_array().cloned().unwrap_or_default();
+                    a.eq(groups.len(), 3, format!("{what} 요일 고르기 셋"));
+                    for g in &groups {
+                        let cells = g.as_array().unwrap();
+                        let top = cells[0][2].as_f64().unwrap();
+                        a.ok(
+                            cells.len() == 7
+                                && cells.iter().all(|x| {
+                                    x[0].as_f64().unwrap() >= 44.0
+                                        && x[1].as_f64().unwrap() >= 44.0
+                                        && (x[2].as_f64().unwrap() - top).abs() < 0.5
+                                        && x[3].as_f64().unwrap() <= x[4].as_f64().unwrap() + 0.5
+                                }),
+                            format!("{what} 요일 칸이 양식 안에 한 줄 {g}"),
+                        );
+                    }
+                    let names = p.eval(
+                        "[...document.querySelectorAll('[data-role=routines] input[name=name]')].map(e => { const r = e.getBoundingClientRect(); return [r.height, r.right]; })",
+                    );
+                    let hs: Vec<(f64, f64)> =
+                        names.as_array().unwrap().iter().map(|x| (x[0].as_f64().unwrap(), x[1].as_f64().unwrap())).collect();
+                    a.eq(hs.len(), 4, format!("{what} 이름 칸 넷"));
+                    let first = hs.first().map_or(0.0, |x| x.0);
+                    a.ok(
+                        hs.iter().all(|(h, r)| (h - first).abs() < 0.5 && *h >= 44.0 && *r <= w as f64 + 0.5),
+                        format!("{what} 이름 칸 {hs:?}"),
+                    );
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+    assert!(calls.lock().unwrap().is_empty(), "보기만 했다");
+}
+
 /// 노트 파일 가져오기(`/notes/import`): 네 폭과 밝음·어둠에서 양식을 열고, 파일 셋(하나는 그림)을 골라 보내 결과를 본다.
 /// 가로로 넘치지 않고, 누르는 것은 44 이상, 파일 칸과 태그 칸은 같은 높이(공용 칸), 가져온 노트 줄은 그 노트로 가는 줄이다.
 #[test]

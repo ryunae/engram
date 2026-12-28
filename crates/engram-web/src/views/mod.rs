@@ -219,6 +219,7 @@ pub fn old_address(path: &str, query: Option<&str>) -> Option<String> {
         return crate::events::day(day).map(|_| format!("{}?{}", crate::events::PATH, urlencode(&[("m", &day[..7]), ("d", day)])));
     }
     match path {
+        crate::routines::OLD_PATH => Some(crate::routines::PATH.to_owned()),
         "/search" => {
             let mut q: Vec<(&str, &str)> = one("q").map(|q| ("q", q)).into_iter().collect();
             q.extend(one("k").filter(|k| find::KINDS.iter().any(|(c, _)| c == k)).map(|k| ("k", k)));
@@ -539,6 +540,11 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
             item: one("item"),
         };
         let d = memory::load(&web, &who, &ask).await;
+        return show(&web, &who, req.headers(), d, req.uri(), fmt).await;
+    }
+    // 루틴(옛 화면 /routines 와 첫 화면 루틴 칸에서 옮김)
+    if t == stars::Target::Routines {
+        let d = crate::routines::page(&web, &who, one("did"), one("say")).await;
         return show(&web, &who, req.headers(), d, req.uri(), fmt).await;
     }
     // 식단 표(옛 화면 틀 표와 첫 화면 식단 칸에서 옮김)
