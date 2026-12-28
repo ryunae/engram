@@ -224,6 +224,11 @@ fn ledger_writes_reach_the_api() {
     let html = get(s.served, &format!("/ledger/inbox?did=ledger_auto&n={AUTO}&run={NEW_RUN}")).text();
     assert!(html.contains("data-role=\"toast\" data-code=\"ledger_auto\""), "{html}");
     assert!(html.contains(&format!("action=\"/ledger/runs/{NEW_RUN}/undo\"")), "알림의 확정 취소");
+    // 두 번 누르면 둘째도 첫째의 답(건수와 그 묶음의 취소)을 받는다. 다시 보내지 않는다(「건수가 바뀌었다」가 뜨지 않게)
+    let n = sent(&calls, "/ledger/inbox/auto").len();
+    let r = post(s.served, "/ledger/inbox/auto", &format!("expect={AUTO}"));
+    assert_eq!(location(&r), format!("/ledger/inbox?did=ledger_auto&n={AUTO}&run={NEW_RUN}"));
+    assert_eq!(sent(&calls, "/ledger/inbox/auto").len(), n);
     // 그사이 건수가 바뀌었으면 하나도 넣지 않았다는 알림
     let r = post(s.served, "/ledger/inbox/auto", "expect=3");
     assert_eq!(location(&r), "/ledger/inbox?say=ledger_auto_changed");
@@ -290,6 +295,9 @@ fn ledger_writes_reach_the_api() {
     assert_eq!(location(&post(s.served, "/ledger/inbox/map", "label=x&side=up&account=EXP.FOOD")), "/ledger/inbox?say=bad_form");
     assert_eq!(location(&post(s.served, &format!("/ledger/runs/{OLD_RUN}/undo"), "")), "/ledger/inbox?did=ledger_undone");
     assert_eq!(sent(&calls, "/ledger/inbox/undo").pop().unwrap()["run"], OLD_RUN);
+    // 확정 취소를 두 번 눌러도 첫째의 답(「이미 정한 내역」이 아니라)
+    assert_eq!(location(&post(s.served, &format!("/ledger/runs/{OLD_RUN}/undo"), "")), "/ledger/inbox?did=ledger_undone");
+    assert_eq!(sent(&calls, "/ledger/inbox/undo").len(), 1);
 
     // .json 으로 물으면 결과를 바로 준다
     let mut h = served_form();
@@ -519,6 +527,13 @@ fn review_writes_reach_the_api() {
         "/ledger/review?did=ledger_reviewed"
     );
     assert_eq!(sent(&calls, "/ledger/review").pop().unwrap()["review"], "confirmed");
+    // 같은 판의 같은 검토를 두 번 누르면 둘째도 첫째의 답(「그사이 거래가 바뀌었다」가 아니라)
+    let n = sent(&calls, "/ledger/review").len();
+    assert_eq!(
+        location(&post(s.served, &format!("/ledger/txn/{}/review", SUBS[0]), "v=1&review=confirmed")),
+        "/ledger/review?did=ledger_reviewed"
+    );
+    assert_eq!(sent(&calls, "/ledger/review").len(), n);
     assert_eq!(
         location(&post(s.served, &format!("/ledger/txn/{MART}/review"), "v=2&review=unverified")),
         "/ledger/review?did=ledger_unverified"

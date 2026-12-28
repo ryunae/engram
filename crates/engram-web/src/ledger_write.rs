@@ -721,9 +721,20 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
         return crate::views::render(web, &crate::doc::Doc::fail(404, "not_found", None), fmt);
     }
     // 내역 추가는 API 에 열쇠가 없어 두 번 누르면 거래가 둘 생긴다. 양식 열쇠로 한 번만 한다(`once`)
-    let got = match field(form, "key").filter(|k| action.name == "ledger_add" && crate::once::key_ok(k)) {
-        Some(k) => web.once.run(&format!("{}:{k}", action.name), (409, "ledger_busy"), || act(web, who, action.name, vals, form)).await,
-        None => act(web, who, action.name, vals, form).await,
+    let work = || act(web, who, action.name, vals, form);
+    // 판(v)을 든 양식(거래 고치기, 검토, 버리기, 취소), 보여 준 건수(expect)를 든 한 번에 확정, 묶음 번호가 주소에 든 확정 취소는
+    // 같은 것이 다시 오면(두 번 누름) 다시 하지 않고 첫째의 답을 준다. 둘째를 그대로 하면 「그사이 바뀌었다」나
+    // 「이미 정한 내역」으로 떠서 제 첫째가 된 것을 거절로 보였다
+    let path = vals.join("/");
+    let again = match action.name {
+        "ledger_auto" => Some(crate::once::same_exact(who, action.name, &path, form)),
+        "ledger_undo" => Some(crate::once::same_path(who, action.name, &path)),
+        _ => crate::once::same_form(who, action.name, &path, form),
+    };
+    let got = match (field(form, "key").filter(|k| action.name == "ledger_add" && crate::once::key_ok(k)), again) {
+        (Some(k), _) => web.once.run(&format!("{}:{k}", action.name), (409, "ledger_busy"), work).await,
+        (None, Some(k)) => web.once.again(&k, (409, "form_busy"), work).await,
+        (None, None) => work().await,
     };
     // 거래 고치기, 내역 추가를 받지 않으면 친 값 그대로 그 화면을 다시 그린다(친 칸을 잃지 않게)
     if let (Format::Html, "ledger_redo" | "ledger_add", Err((status, code))) = (fmt, action.name, &got) {
