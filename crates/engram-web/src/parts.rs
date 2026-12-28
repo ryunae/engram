@@ -1588,7 +1588,9 @@ pub fn say(line: &Line) -> Html {
                         // 식단은 날짜가 없으면 오늘이다
                         (chip(Some(Icon::Event), if p.kind == capture::Kind::Meal && p.day.is_none() { words::TODAY } else { day }.to_owned()))
                     }
-                    @if let (capture::Kind::Event, Some((h, m))) = (p.kind, p.at) { (chip(None, format!("{h:02}:{m:02}"))) }
+                    @if let (capture::Kind::Event, Some((h, m))) = (p.kind, p.at) {
+                        (chip(None, match p.end { Some((eh, em)) => format!("{h:02}:{m:02}~{eh:02}:{em:02}"), None => format!("{h:02}:{m:02}") }))
+                    }
                     @for t in &p.tags { (chip(None, format!("#{t}"))) }
                     @match p.problem() {
                         None => {},

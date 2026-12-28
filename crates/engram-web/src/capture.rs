@@ -57,6 +57,10 @@ pub struct Parsed {
     pub day: Option<i8>,
     /// (시, 분)
     pub at: Option<(i8, i8)>,
+    /// 일정의 끝 시각(시, 분). `15:00~16:30` 처럼 쓴 줄만.
+    pub end: Option<(i8, i8)>,
+    /// 일정 줄의 시각을 못 읽었으면 그 까닭(`bad_time`, `bad_range`).
+    pub bad: Option<&'static str>,
     pub tags: Vec<String>,
     /// 기억 종류 또는 식단 끼니.
     pub sub: Option<&'static str>,
@@ -73,6 +77,9 @@ impl Parsed {
     pub fn problem(&self) -> Option<&'static str> {
         if self.title.is_empty() {
             return Some("empty_text");
+        }
+        if self.bad.is_some() {
+            return self.bad;
         }
         if self.kind == Kind::Meal && self.sub.is_none() {
             return Some("meal_needs_slot");
@@ -166,6 +173,19 @@ fn clock_words(words: &[&str], i: usize) -> Option<((i8, i8), usize)> {
     Some(((h % 12 + plus, m.unwrap_or(0)), used))
 }
 
+/// 일정 줄의 오전·오후 없는 `9시`, `21시 30분`, `9시 반`(0시부터 23시). 옛 화면 일정 칸과 같다. (시, 분)과 쓴 낱말 수.
+fn bare_hour(words: &[&str], i: usize) -> Option<((i8, i8), usize)> {
+    let n: i8 = words.get(i)?.strip_suffix('시')?.parse().ok()?;
+    if !(0..=23).contains(&n) {
+        return None;
+    }
+    match words.get(i + 1).copied() {
+        Some("반") => Some(((n, 30), 2)),
+        Some(w) => Some(minute_word(w).map_or(((n, 0), 1), |m| ((n, m), 2))),
+        None => Some(((n, 0), 1)),
+    }
+}
+
 /// `#낱말` 태그.
 fn tag_word(w: &str) -> Option<&str> {
     w.strip_prefix('#').filter(|t| !t.is_empty() && !t.contains('#'))
@@ -174,6 +194,34 @@ fn tag_word(w: &str) -> Option<&str> {
 /// 시각처럼 보이는 낱말(숫자로 시작하고 `:` 가 있다). 이런 낱말을 못 읽으면 제목으로 넘기지 않고 거절한다.
 fn clock_like(w: &str) -> bool {
     w.as_bytes().first().is_some_and(u8::is_ascii_digit) && w.contains(':')
+}
+
+/// (시작, 끝, 쓴 낱말 수).
+type Span = ((i8, i8), Option<(i8, i8)>, usize);
+
+/// `i` 자리의 `15:00`, `15:00~16:30`(`-`, 띄어 쓴 `15:00 ~ 16:30`, `15:00 ~16:30` 도)을 읽는다.
+/// 끝은 시작보다 늦어야 한다(자정을 넘는 일정은 항목 화면에서 끝 날로).
+fn clock_span(words: &[&str], i: usize) -> Result<Span, &'static str> {
+    let narrow = |t: Option<(u8, u8)>| t.map(|(h, m)| (h as i8, m as i8));
+    let (a, b) = words[i].split_once(['~', '-']).unwrap_or((words[i], ""));
+    let start = narrow(time_field(a)?).ok_or("bad_time")?;
+    let (mut end, mut used) = (narrow(time_field(b)?), 1);
+    if end.is_none() && b.is_empty() && !words[i].ends_with(['~', '-']) {
+        // 띄어 쓴 끝 시각: `~ 16:30`, `~16:30`
+        let (next, more) = match words.get(i + 1).copied() {
+            Some("~" | "-") => (words.get(i + 2).copied(), 2),
+            Some(w) => (w.strip_prefix(['~', '-']), 1),
+            None => (None, 0),
+        };
+        if let Some(n) = next.filter(|n| clock_like(n)) {
+            end = narrow(time_field(n)?);
+            used += more;
+        }
+    }
+    if end.is_some_and(|e| e <= start) {
+        return Err("bad_range");
+    }
+    Ok((start, end, used))
 }
 
 /// 일정 화면의 고른 날에 넣는 한 줄.
@@ -186,7 +234,7 @@ pub struct EventLine {
 }
 
 /// 고른 날에 넣는 일정 한 줄을 푼다. 줄 앞의 `15:00`(`9:05`), `15:00~16:30`(`-`, 띄어 쓴 `15:00 ~ 16:30` 도)이나
-/// `오전/오후 N시 M분` 이 시각이고 `#낱말` 은 태그다. 날짜는 고른 날이라 날 낱말(오늘, 내일)은 제목에 둔다.
+/// `오전/오후 N시 M분`, `9시 반` 이 시각이고 `#낱말` 은 태그다. 날짜는 고른 날이라 날 낱말(오늘, 내일)은 제목에 둔다.
 /// 못 읽으면 까닭 코드(words::reason).
 pub fn event_line(raw: &str) -> Result<EventLine, &'static str> {
     let words: Vec<&str> = raw.split_whitespace().collect();
@@ -195,27 +243,14 @@ pub fn event_line(raw: &str) -> Result<EventLine, &'static str> {
     }
     let (mut start, mut end, mut i) = (None, None, 0);
     if clock_like(words[0]) {
-        let (a, b) = words[0].split_once(['~', '-']).unwrap_or((words[0], ""));
-        start = time_field(a)?;
-        end = time_field(b)?;
-        i = 1;
-        if end.is_none() {
-            // 띄어 쓴 끝 시각: `~ 16:30`, `~16:30`
-            let (next, used) = match words.get(1).copied() {
-                Some("~" | "-") => (words.get(2).copied(), 2),
-                Some(w) => (w.strip_prefix(['~', '-']), 1),
-                None => (None, 0),
-            };
-            if let Some(n) = next.filter(|n| clock_like(n)) {
-                end = time_field(n)?;
-                i += used;
-            }
-        }
+        let (a, b, used) = clock_span(&words, 0)?;
+        let wide = |(h, m): (i8, i8)| (h as u8, m as u8);
+        (start, end, i) = (Some(wide(a)), b.map(wide), used);
     }
     let (mut out, mut tags): (Vec<&str>, Vec<String>) = (Vec::new(), Vec::new());
     while i < words.len() {
         if start.is_none()
-            && let Some(((h, m), used)) = clock_words(&words, i)
+            && let Some(((h, m), used)) = clock_words(&words, i).or_else(|| bare_hour(&words, i))
         {
             start = Some((h as u8, m as u8));
             i += used;
@@ -274,13 +309,30 @@ pub fn parse(raw: &str) -> Line {
             sub = Some(*s);
             words.remove(0);
         }
-        return Line::Write(Parsed { kind, title: words.join(" "), day: None, at: None, tags: Vec::new(), sub, to });
+        return Line::Write(Parsed { kind, title: words.join(" "), day: None, at: None, end: None, bad: None, tags: Vec::new(), sub, to });
     }
     let mut out: Vec<&str> = Vec::new();
     let (mut day, mut at, mut tags) = (None, None, Vec::<String>::new());
+    let (mut end, mut bad) = (None, None);
     let mut i = 0;
     while i < words.len() {
         let w = words[i];
+        // 일정의 `15:00`, `15:00~16:30` 은 일정 화면의 넣기 칸과 같이 읽는다. 못 읽으면 제목에 넣지 않고 거절한다
+        if kind == Kind::Event && at.is_none() && bad.is_none() && clock_like(w) {
+            match clock_span(&words, i) {
+                Ok((a, b, used)) => {
+                    at = Some(a);
+                    end = b;
+                    i += used;
+                }
+                Err(why) => {
+                    bad = Some(why);
+                    out.push(w);
+                    i += 1;
+                }
+            }
+            continue;
+        }
         if day.is_none()
             && let Some(d) = day_word(w, kind)
         {
@@ -301,7 +353,7 @@ pub fn parse(raw: &str) -> Line {
             continue;
         }
         if at.is_none()
-            && let Some((t, used)) = clock_words(&words, i)
+            && let Some((t, used)) = clock_words(&words, i).or_else(|| if kind == Kind::Event { bare_hour(&words, i) } else { None })
         {
             at = Some(t);
             // 할 일에는 시각 칸이 없어 낱말을 제목에 남긴다. 일정은 시각 칸으로 옮긴다
@@ -324,7 +376,7 @@ pub fn parse(raw: &str) -> Line {
     if day.is_none() && (at.is_some() || kind == Kind::Event) {
         day = Some(0);
     }
-    Line::Write(Parsed { kind, title: out.join(" "), day, at, tags, sub, to })
+    Line::Write(Parsed { kind, title: out.join(" "), day, at, end, bad, tags, sub, to })
 }
 
 /// `/say.json`. 봇이 적기 전에 풀이를 볼 수 있게 한다.
@@ -340,6 +392,7 @@ pub fn to_json(line: &Line) -> String {
             ("title", Value::str(&p.title)),
             ("day_offset", p.day.map_or(Value::Null, |d| Value::int(i128::from(d)))),
             ("at", p.at.map_or(Value::Null, |(h, m)| Value::str(format!("{h:02}:{m:02}")))),
+            ("end", p.end.map_or(Value::Null, |(h, m)| Value::str(format!("{h:02}:{m:02}")))),
             ("tags", Value::List(p.tags.iter().map(Value::str).collect())),
             ("sub", p.sub.map_or(Value::Null, Value::str)),
             ("to", p.to.as_deref().map_or(Value::Null, Value::str)),
@@ -370,6 +423,7 @@ mod tests {
         assert_eq!((l.title.as_str(), l.start), ("저녁 약속", None));
         // 숫자가 시각 모양이 아니면 제목이다
         assert_eq!(ok("3층 회의실").title, "3층 회의실");
+        assert_eq!(ok("9시 반 회의").start, Some((9, 30)));
         assert_eq!(event_line("25:00 회의"), Err("bad_time"));
         assert_eq!(event_line("15:00~14:00 회의"), Err("bad_range"));
         assert_eq!(event_line("15:00"), Err("empty_title"));
@@ -418,6 +472,34 @@ mod tests {
         // 시가 아니면 시각이 아니다
         assert_eq!(w("오후 산책").at, None);
         assert_eq!(w("오후 13시 산책").at, None);
+    }
+
+    #[test]
+    fn event_lines_read_24_hour_clocks_like_the_events_screen() {
+        // 진짜 API 에서: 「일정 내일 23:30 야식」이 시각 없이 종일 일정 「23:30 야식」으로 들어갔다
+        let p = w("일정 내일 23:30 야식");
+        assert_eq!((p.kind, p.title.as_str(), p.day, p.at, p.end, p.problem()), (Kind::Event, "야식", Some(1), Some((23, 30)), None, None));
+        let p = w("일정 15:00~16:30 회의 #팀");
+        assert_eq!((p.title.as_str(), p.day, p.at, p.end), ("회의", Some(0), Some((15, 0)), Some((16, 30))));
+        assert_eq!(p.tags, ["팀".to_owned()]);
+        let p = w("일정 모레 9:05 ~ 10:00 치과");
+        assert_eq!((p.title.as_str(), p.day, p.at, p.end), ("치과", Some(2), Some((9, 5)), Some((10, 0))));
+        let p = w("일정 회의 14:00-15:00");
+        assert_eq!((p.title.as_str(), p.at, p.end), ("회의", Some((14, 0)), Some((15, 0))));
+        // 못 읽는 시각과 거꾸로 된 범위는 제목에 넣지 않고 거절한다
+        assert_eq!(w("일정 25:00 회의").problem(), Some("bad_time"));
+        assert_eq!(w("일정 23:00~01:00 야간").problem(), Some("bad_range"));
+        // 오전/오후 말은 그대로, 오전·오후 없는 `9시`, `21시 30분`, `9시 반` 도 일정 시각(옛 화면 일정 칸과 같다)
+        assert_eq!(w("일정 오후 2시 회의").at, Some((14, 0)));
+        let p = w("일정 오늘 9시 회의");
+        assert_eq!((p.title.as_str(), p.at), ("회의", Some((9, 0))));
+        assert_eq!(w("일정 21시 30분 통화").at, Some((21, 30)));
+        assert_eq!(w("일정 9시 반 산책").at, Some((9, 30)));
+        assert_eq!(w("일정 24시 모임").at, None);
+        // 할 일은 시각 낱말을 제목에 두고, 오전·오후 없는 `9시` 는 시각이 아니다(날짜도 잡지 않는다)
+        assert_eq!((w("9시 운동").title.as_str(), w("9시 운동").at, w("9시 운동").day), ("9시 운동", None, None));
+        let p = w("내일 15:00 전화");
+        assert_eq!((p.kind, p.title.as_str(), p.at, p.problem()), (Kind::Task, "15:00 전화", None, None));
     }
 
     #[test]

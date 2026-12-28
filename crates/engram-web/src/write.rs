@@ -290,6 +290,9 @@ async fn add_item(web: &Web, who: &Caller, p: &capture::Parsed, raw: &str, key: 
     if event && let Some((h, m)) = p.at {
         item.push(("starts_at", Value::str(format!("{h:02}:{m:02}"))));
     }
+    if event && let Some((h, m)) = p.end {
+        item.push(("ends_at", Value::str(format!("{h:02}:{m:02}"))));
+    }
     if !p.tags.is_empty() {
         item.push(("tags", Value::List(p.tags.iter().map(Value::str).collect())));
     }

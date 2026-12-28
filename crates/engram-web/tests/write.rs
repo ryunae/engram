@@ -255,6 +255,17 @@ fn event_memory_and_meal_lines() {
     let (auth, body) = sent(&calls, "POST", "/remember").pop().unwrap();
     assert_eq!(auth.as_deref(), Some(bot.as_str()));
     assert_eq!((body["kind"].as_str(), body["source"].as_str(), body.get("actor")), (Some("절차"), Some("봇이 짐작함"), None));
+    // 일정 화면의 넣기 칸처럼 `15:00~16:30` 도 시작과 끝 시각이다(전에는 종일 일정의 제목이 됐다)
+    post(s.served, "/items", &format!("text={}&key=event003", enc("일정 내일 15:00~16:30 회의")), &form);
+    assert_eq!(
+        sent(&calls, "POST", "/capture").pop().unwrap().1["items"],
+        json!([{"kind": "event", "title": "회의", "day": "2026-12-29", "starts_at": "15:00", "ends_at": "16:30"}])
+    );
+    // 못 읽는 시각은 넣지 않는다
+    let n = sent(&calls, "POST", "/capture").len();
+    let r = post(s.served, "/items", &format!("text={}&key=event004", enc("일정 23:00~01:00 야간")), &form);
+    assert_eq!(location(&r), "/now?say=bad_range");
+    assert_eq!(sent(&calls, "POST", "/capture").len(), n);
 }
 
 #[test]
