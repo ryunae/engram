@@ -782,6 +782,8 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
 .frows { display: grid; min-width: 0; }
 .frow { border-bottom: 1px solid var(--line); min-width: 0; }
 .frow:last-child { border-bottom: 0; }
+/* 줄을 data-role 칸으로 하나씩 감싸도 줄 사이 선은 남긴다(감싼 칸의 마지막만 뺀다) */
+div:not(:last-child) > .frow:only-child { border-bottom: 1px solid var(--line); }
 .frow > summary {
   list-style: none; display: grid; grid-template-columns: 3.4em minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-2);
   min-height: var(--row-h); padding: var(--sp-1) var(--sp-2); margin: 0 calc(-1 * var(--sp-2)); border-radius: var(--r-s); cursor: pointer;
@@ -955,8 +957,9 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .mbot .area { min-height: 12em; font-size: var(--fs-sub); }
 .mbot .mcopy { margin: calc(-1 * var(--sp-1)) 0 var(--sp-3); }
 .mreads { display: grid; min-width: 0; padding: var(--sp-1) 0; }
-.mreads .rt, .vrows .rt { display: grid; min-width: 0; flex: 1; }
-.mreads .rt .m, .vrows .rt .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
+/* 누르는 줄 안의 두 줄(제목과 둘째 줄, 공용). 기억, 버전, 틀이 쓴다 */
+.lrow .rt { display: grid; min-width: 0; flex: 1; }
+.lrow .rt .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
 
 @media (min-width: 768px) {
   .sum .acts { flex: none; margin-left: auto; }
@@ -1142,7 +1145,7 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
    (.mtoc .d1 부터 .d4, 깊어도 넷째에서 멈춘다), 글 하나(.mpc, 고치기 양식과 본문 칸 .mstext, 읽기 본문 .msbody). 줄은 모두 줄 전체가
    링크이고 오른쪽 끝에 화살표다. 제외는 예외 상태라 배지(공용 warn_badge) */
 .mshd { display: grid; gap: 2px; padding: var(--sp-2) var(--sp-4) 0; min-width: 0; }
-.mshd .up { justify-self: start; margin-left: -6px; color: var(--sub); max-width: 100%; }
+.mshd .up { justify-self: start; margin-left: -6px; color: var(--sub); max-width: 100%; min-width: var(--touch); }
 .mshd .up span { overflow: hidden; text-overflow: ellipsis; }
 .mshd .up .ic { transform: scaleX(-1); }
 .mshd .up:hover, .mshd .up:focus-visible { color: var(--ink); }

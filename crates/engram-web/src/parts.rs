@@ -21,6 +21,7 @@ use crate::words;
 mod ledger_accounts;
 mod ms;
 mod ms_more;
+mod note_types;
 
 /// 폴링 htmx 설정. 표시 CSS 를 스스로 넣지 않게 한다(CSP).
 const HTMX_CONFIG: &str = r#"{"includeIndicatorCSS":false}"#;
@@ -1174,6 +1175,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Later(l) => later(l),
         Block::Meals(v) => meals(v, you),
         Block::Ms(v) => ms::view(v, you),
+        Block::Types(v) => note_types::view(v, you),
     }
 }
 

@@ -2897,6 +2897,93 @@ fn ms_pages_fit_every_width() {
     assert!(calls.lock().unwrap().is_empty(), "보기만 했다");
 }
 
+/// 노트 틀 화면(목록, 고치는 틀을 다 펼친 것, 보기만 하는 루틴)을 네 폭과 밝음·어둠에서 연다. 가로로 넘치지 않고, 누르는 것은 44 이상,
+/// 칸 추가의 입력 칸과 고르기 칸은 같은 높이(공용 칸)이고 본문 틀 칸은 화면 안에 든다. 보기만 했으니 쓰기가 없다.
+#[test]
+fn type_pages_fit_every_width() {
+    use common::types::{BOOK, ROUTINE};
+    let (api, _, calls) = common::types::types_api();
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let enc = |n: &str| engram_core::py::quote_plus(n).replace('.', "%2E");
+    let pages = [
+        ("/types".to_owned(), "types"),
+        (format!("/types/{}", enc(BOOK)), "type-book"),
+        (format!("/types/{}", enc(ROUTINE)), "type-locked"),
+    ];
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            for (path, name) in &pages {
+                let mut p = b.page(view.clone(), move |r| forward(open, to, true, r));
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                p.eval("document.querySelectorAll('[data-role=types] details').forEach(d => d.open = true)");
+                p.idle(100);
+                let what = format!("{name} {w} {scheme}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][href='/notes'][aria-current=page]"), 1, format!("{what} 노트 칸이 열림"));
+                match *name {
+                    "types" => {
+                        a.eq(p.count("[data-role=type]"), 6, format!("{what} 틀 여섯"));
+                        a.eq(p.count("[data-role=type-new] input[name=name]"), 1, format!("{what} 새 틀 칸"));
+                    }
+                    "type-book" => {
+                        a.eq(p.count("[data-role=type-prop]"), 3, format!("{what} 칸 셋"));
+                        a.eq(p.count("[data-role=type-label]"), 3, format!("{what} 이름 바꾸기 셋"));
+                        let v = p.eval(
+                            "[...document.querySelectorAll('[data-role=type-add] .fld .in')].map(e => { const r = e.getBoundingClientRect(); return [r.height, r.right]; })",
+                        );
+                        let hs: Vec<(f64, f64)> =
+                            v.as_array().unwrap().iter().map(|x| (x[0].as_f64().unwrap(), x[1].as_f64().unwrap())).collect();
+                        a.eq(hs.len(), 3, format!("{what} 이름, 종류, 선택지 칸"));
+                        let first = hs.first().map_or(0.0, |x| x.0);
+                        a.ok(
+                            hs.iter().all(|(h, r)| (h - first).abs() < 0.5 && *r <= w as f64 + 0.5),
+                            format!("{what} 칸 높이와 폭 {hs:?}"),
+                        );
+                        let body = p.rect("[data-role=type-body] textarea[name=body]");
+                        a.ok(body.x + body.w <= w as f64 + 0.5 && body.h >= 200.0, format!("{what} 본문 틀 칸 {body:?}"));
+                    }
+                    _ => {
+                        a.eq(p.count("[data-role=type-prop]"), 1, format!("{what} 칸 하나"));
+                        a.eq(
+                            p.count("[data-role=type-add], [data-role=type-body], [data-role=type-label]"),
+                            0,
+                            format!("{what} 양식 없음"),
+                        );
+                    }
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+    assert!(calls.lock().unwrap().is_empty(), "보기만 했다");
+}
+
 /// 노트 손보기 화면: 새 노트, 버전 목록과 읽기와 비교, 태그와 미리 보기, 항목 화면의 파일 올리기 양식을 네 폭과 밝음·어둠에서 연다.
 /// 가로로 넘치지 않고, 누르는 것은 44 이상, 입력 칸은 위 입력 칸과 같은 높이(공용 칸)다. 폰에서 본문 칸에 파일을 고르고 붙여 넣으면
 /// 커서 자리에 마크다운이 들어가고, 새 노트를 만들고, 항목에 파일을 올리고, 태그를 합쳤다가 되돌리고, 옛 버전으로 되돌린다.

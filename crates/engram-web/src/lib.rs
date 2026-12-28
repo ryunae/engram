@@ -31,6 +31,7 @@ pub mod ms_lib;
 pub mod ms_read;
 pub mod ms_write;
 pub mod note_list;
+pub mod note_types;
 pub mod notes;
 pub mod notes_write;
 pub mod opens;

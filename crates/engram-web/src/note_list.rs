@@ -196,7 +196,7 @@ pub struct NoteList {
     pub broken: Vec<Broken>,
     /// 새 노트 주소(쓸 수 있는 사람에게만). 태그 하나로 거른 목록이면 그 태그를 달고 연다.
     pub new_href: Option<String>,
-    /// 옛 화면에만 있는 것(틀 관리, 파일 가져오기).
+    /// 옛 화면에만 있는 것(파일 가져오기).
     pub old: Vec<(&'static str, String)>,
 }
 
@@ -279,6 +279,7 @@ pub fn html(v: &NoteList, you: &You) -> Html {
                 h2 id="h-notes" { (words::NOTES_TITLE) small { (v.total) } }
                 div.acts {
                     a.b href=(crate::notes::TAGS_PATH) { (icon(Icon::Edit, Size::Row)) span { (words::TAGS) } }
+                    a.b href=(crate::note_types::PATH) data-role=(role::TYPES) { (icon(Icon::Edit, Size::Row)) span { (words::TY_TITLE) } }
                     @if let Some(h) = &v.new_href {
                         a.b.p href=(h) data-role=(role::NOTE_NEW) { (icon(Icon::Add, Size::Row)) span { (words::NOTE_NEW) } }
                     }

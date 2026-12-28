@@ -290,3 +290,13 @@ pub const MS_SHEETS: &str = "ms-sheets";
 pub const MS_SHELF: &str = "ms-shelf";
 pub const MS_SHELVES: &str = "ms-shelves";
 pub const MS_SHEET_ADD: &str = "ms-sheet-add";
+// 노트 틀(/types)
+pub const TYPES: &str = "types";
+pub const TYPE_ROW: &str = "type";
+pub const TYPE_NEW: &str = "type-new";
+pub const TYPE_PROPS: &str = "type-props";
+pub const TYPE_PROP: &str = "type-prop";
+pub const TYPE_LABEL: &str = "type-label";
+pub const TYPE_OPTION: &str = "type-option";
+pub const TYPE_ADD: &str = "type-add";
+pub const TYPE_BODY: &str = "type-body";

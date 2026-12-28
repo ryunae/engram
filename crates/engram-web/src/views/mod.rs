@@ -75,6 +75,7 @@ const NEW_PATHS: &[&str] = &[
     "/memory",
     "/notes/new",
     "/tags",
+    "/types",
     "/modules",
     "/write",
     "/pair",
@@ -387,6 +388,19 @@ async fn tags_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
+/// 노트 틀(`/types`, `/types/<이름>`). 틀 이름은 주소 조각을 풀어 읽는다. 쓰기(POST)는 동작 표가 단다.
+async fn types_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, base, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let name = base.strip_prefix(crate::note_types::PREFIX).map(crate::note_types::name_of);
+    if name.as_deref().is_some_and(str::is_empty) {
+        return refuse(&web, req.uri().path(), req.headers(), 404, "not_found");
+    }
+    let d = crate::note_types::page(&web, &who, name.as_deref(), one("did"), one("say")).await;
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
 /// 본문의 없는 링크를 누른 곳(`/open?name=`). 찾은 곳으로 보낸다(`item::open`).
 async fn open_name(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
@@ -675,6 +689,10 @@ pub fn routes() -> Router<Arc<Web>> {
         .route(crate::notes::TAGS_PATH, get(tags_page))
         .route("/tags.md", get(tags_page))
         .route("/tags.json", get(tags_page))
+        .route(crate::note_types::PATH, get(types_page))
+        .route("/types.md", get(types_page))
+        .route("/types.json", get(types_page))
+        .route("/types/{name}", get(types_page))
         // 노트 본문의 그림과 붙인 파일, 없는 링크
         .route("/img/{id}", get(media::image))
         .route("/file/{id}", get(media::file))

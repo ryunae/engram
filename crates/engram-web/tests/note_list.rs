@@ -92,6 +92,7 @@ fn my_notes_come_first_and_bots_are_apart() {
     assert!(html.contains("<h2 id=\"h-notes\">노트<small>60</small></h2>"), "{html}");
     assert!(html.contains("href=\"/notes/new\" data-role=\"note-new\""));
     assert!(html.contains("href=\"/tags\""));
+    assert!(html.contains("href=\"/types\" data-role=\"types\""), "틀 화면으로 {html}");
     assert!(html.contains("data-role=\"note-who\"") && html.contains("data-role=\"note-sort\""));
     assert!(html.contains("data-keep-query=\"q n who sort tag area project type from to\""));
     assert!(html.contains("class=\"row go\" data-role=\"row\" data-id=\"4101\""), "{html}");
@@ -188,7 +189,7 @@ fn recent_notes_and_broken_links() {
     assert_eq!(b[0]["n"], 2);
     // 옛 화면에만 있는 것은 옛 화면으로 잇는다
     let old: Vec<String> = l["old"].as_array().unwrap().iter().map(|o| format!("{} {}", o["title"], o["href"])).collect();
-    assert_eq!(old, ["\"틀 관리\" \"https://old.example:8769/types\"", "\"파일 가져오기\" \"https://old.example:8769/notes\""]);
+    assert_eq!(old, ["\"파일 가져오기\" \"https://old.example:8769/notes\""]);
     // .md 도 같은 내용이다
     let md = get(s.served, "/notes.md").text();
     assert!(md.contains("## 노트 60\n"), "{md}");

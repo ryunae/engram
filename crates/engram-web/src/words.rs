@@ -593,8 +593,87 @@ pub const NOTES_NO_DAY: &str = "날짜 없음";
 pub const NOTES_EMPTY: &str = "노트가 없습니다.";
 pub const NOTES_EMPTY_FOUND: &str = "맞는 노트가 없습니다.";
 pub const NOTES_BAD_DAY: &str = "날짜는 2026-12-29 처럼 적어 주세요.";
-pub const NOTES_TYPES_OLD: &str = "틀 관리";
 pub const NOTES_IMPORT_OLD: &str = "파일 가져오기";
+
+// 노트 틀(/types, 2026-12-29 옛 화면에서 옮김)
+pub const TY_TITLE: &str = "틀";
+pub const TY_NEW: &str = "새 틀";
+pub const TY_NAME: &str = "이름";
+pub const TY_EMPTY: &str = "틀이 없습니다.";
+pub const TY_PROPS: &str = "칸";
+pub const TY_PROPS_NONE: &str = "칸이 없습니다.";
+pub const TY_LOCKED: &str = "여기서 고치지 않는 틀입니다.";
+pub const TY_ADD: &str = "칸 추가";
+pub const TY_FORMAT: &str = "종류";
+pub const TY_OPTIONS: &str = "선택지";
+pub const TY_OPTIONS_HINT: &str = "고르기 종류만, 쉼표로 나눔";
+pub const TY_REQUIRED_PICK: &str = "꼭 채우는 칸";
+pub const TY_REQUIRED: &str = "꼭 채움";
+pub const TY_HIDDEN: &str = "숨김";
+pub const TY_LABEL: &str = "보이는 이름";
+pub const TY_OPTION: &str = "새 선택지";
+pub const TY_BODY: &str = "본문 틀";
+pub const TY_BODY_SET: &str = "있음";
+pub const TY_BODY_ON: &str = "본문 틀 있음";
+pub const TY_BODY_HINT: &str =
+    "이 틀로 본문 없이 만든 노트에 채웁니다. {{date}} 날짜, {{weekday}} 요일, {{time}} 시각, {{title}} 제목. 비우면 뗍니다.";
+pub const TY_TEXT: &str = "글";
+pub const TY_DATE: &str = "날짜";
+pub const TY_NUMBER: &str = "숫자";
+pub const TY_SELECT: &str = "고르기";
+pub const TY_MULTI: &str = "여러 개 고르기";
+pub const TY_URL: &str = "주소";
+pub const TY_REF: &str = "연결";
+pub const TY_CHECK: &str = "체크";
+pub const ACT_TYPE_NEW: &str = "만들기";
+pub const ACT_TYPE_PROP: &str = "칸 추가";
+pub const ACT_TYPE_OPTION: &str = "선택지 추가";
+pub const ACT_TYPE_LABEL: &str = "이름 바꾸기";
+pub const ACT_TYPE_BODY: &str = "본문 틀 저장";
+
+/// 틀 종류(노트가 아닌 틀만 둘째 줄에 적는다).
+pub fn ty_kind(kind: &str) -> &str {
+    match kind {
+        "note" => "노트",
+        "task" => "할 일",
+        "event" => "일정",
+        "project" => "프로젝트",
+        k => k,
+    }
+}
+
+pub fn ty_props(n: usize) -> String {
+    format!("칸 {n}개")
+}
+
+pub fn ty_did(code: &str) -> &'static str {
+    match code {
+        "type_made" => "틀을 만들었습니다.",
+        "type_prop_added" => "칸을 넣었습니다.",
+        "type_option_added" => "선택지를 넣었습니다.",
+        "type_label_saved" => "이름을 바꿨습니다.",
+        "type_body_saved" => "본문 틀을 저장했습니다.",
+        _ => "저장했습니다.",
+    }
+}
+
+/// 틀 쓰기의 거절 글. 틀만의 까닭이 아니면 공용 글이다.
+pub fn ty_say(code: &str) -> &'static str {
+    match code {
+        "type_taken" => "같은 이름의 틀이 있습니다.",
+        "type_bad_name" => "이름은 1~40자이고 다른 칸과 겹치지 않아야 합니다.",
+        "type_bad_format" => "칸 종류를 골라 주세요.",
+        "type_bad_options" => "고르기 종류는 선택지가 있어야 하고(30개까지), 다른 종류는 선택지를 받지 않습니다.",
+        "type_bad_prop" => "그 칸이 없거나 선택지를 더할 수 없는 칸입니다.",
+        "type_bad_option" => "선택지가 비었거나 이미 있거나 30개를 넘습니다.",
+        "type_bad_label" => "이름은 1~40자이고 다른 칸과 겹치지 않아야 합니다.",
+        "type_locked" => "여기서 고치지 않는 틀입니다.",
+        "type_in_use" => "이 틀을 쓰는 노트와 맞지 않아 바꾸지 않았습니다.",
+        "invalid_type" => "틀 모양이 맞지 않아 바꾸지 않았습니다.",
+        "too_long" => "본문 틀은 40000자까지 받습니다.",
+        c => reason(c),
+    }
+}
 
 pub fn notes_links(n: usize) -> String {
     format!("연결 {n}")
