@@ -180,12 +180,12 @@ fn floating_and_memory_boards() {
     let f = get(s.local, "/about/_floating").text();
     assert_eq!(sections(&f), ["tasks", "notes"]);
     assert_eq!(html_rows(&f), BTreeSet::from(["851".to_owned(), "852".to_owned()]));
+    // 기억은 따로 된 화면이다(제안과 확인한 기억, 거르기, 받아들이기는 memory.rs 가 본다). 별자리 머리와 지도 곁 칸은 같다
     let m = get(s.local, "/about/_memory").text();
-    assert_eq!(sections(&m), ["notes"]);
-    // 확인 안 한 기억은 표시와 글, 붙은 별 이름
-    assert!(m.contains("확인필요") && m.contains("요리 연습"));
-    assert_eq!(m.matches("row flag").count(), 1, "{m}");
-    assert_eq!(get(s.local, "/about/_memory.json").json()["blocks"][0]["role"], "star");
+    assert_eq!(sections(&m), ["mem-proposals", "mem-confirmed", "mem-reads"]);
+    assert!(m.contains("data-role=\"memory\"") && m.contains("hx-get=\"/about?part=map\""), "{m}");
+    let js = get(s.local, "/about/_memory.json").json();
+    assert_eq!((js["blocks"][0]["role"].as_str(), js["blocks"][1]["role"].as_str()), (Some("star"), Some("memory")));
 }
 
 #[test]

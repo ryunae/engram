@@ -6,6 +6,7 @@ pub mod item;
 pub mod ledger;
 pub mod libretto;
 pub mod media;
+pub mod memory;
 pub mod modules;
 pub mod now;
 pub mod old;
@@ -64,6 +65,7 @@ const NEW_PATHS: &[&str] = &[
     "/bots",
     "/sets/",
     "/about",
+    "/memory",
     "/modules",
     "/pair",
     "/say",
@@ -167,6 +169,18 @@ async fn proposals_list(req: Request) -> Redirect {
         Format::Md => Redirect::to("/now.md"),
         Format::Json => Redirect::to("/now.json"),
     }
+}
+
+/// 옛 화면의 기억 주소(`/memory`)는 별자리 안의 기억 화면으로 보낸다. 물음(거르기)은 그대로 넘긴다.
+async fn memory_old(req: Request) -> Redirect {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let end = match fmt {
+        Format::Html => "",
+        Format::Md => ".md",
+        Format::Json => ".json",
+    };
+    let q = req.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
+    Redirect::to(&format!("{}{end}{q}", memory::PATH))
 }
 
 async fn llms() -> Response {
@@ -359,6 +373,19 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
     }
     let Some(t) = stars::target(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
     let (fmt, _, _) = Format::pick(&path, req.headers());
+    // 기억은 거르기와 받아들이기가 있는 따로 된 화면이다(옛 화면 /memory 에서 옮김)
+    if t == stars::Target::Memory {
+        let ask = memory::Ask {
+            look: crate::memory::Look::of(one("state"), one("kind"), one("area"), one("by"), one("pick") == Some("1")),
+            did: one("did"),
+            say: one("say"),
+            n: one("n"),
+            skip: one("skip"),
+            item: one("item"),
+        };
+        let d = memory::load(&web, &who, &ask).await;
+        return show(&web, &who, req.headers(), d, req.uri(), fmt).await;
+    }
     let all = |k: &str| query.get(k).map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default();
     let ask = stars::Ask {
         cursor: one("cursor"),
@@ -471,6 +498,10 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/about.json", get(stars_page))
         .route("/about/{star}", get(stars_page))
         .route("/about/{star}/{sub}", get(stars_page))
+        // 기억(옛 화면 주소). 화면은 별자리 안의 /about/_memory 다. 받아들이기(POST /memory/…)는 동작 표가 단다
+        .route(memory::OLD_PATH, get(memory_old))
+        .route("/memory.md", get(memory_old))
+        .route("/memory.json", get(memory_old))
         // 옛 화면에서 여는 것
         .route("/ledger", get(ledger_page))
         .route("/ledger.md", get(ledger_page))

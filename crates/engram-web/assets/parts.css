@@ -451,6 +451,8 @@ a.band:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 .st[data-state="live"] { color: var(--ink); border-color: var(--ink); font-weight: var(--w-mid); }
 .st[data-state="waiting"] { color: var(--ink); border-color: var(--acc); font-weight: var(--w-mid); }
 .st[data-state="on"] { color: var(--ink); }
+/* 예외 상태 배지(공용 부품 warn_badge): 짐작, 토큰 없음처럼 손이 가야 하는 것만 */
+.st[data-state="warn"] { color: var(--warn); border-color: var(--warn); min-height: 22px; padding: 0 8px; }
 .mods ul { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; gap: var(--sp-1); }
 .mods li { border-bottom: 1px solid var(--line); }
 .mods .mt { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--touch); }
@@ -571,14 +573,14 @@ a.band:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 1px; }
   min-height: var(--touch); padding: var(--sp-1) 0; border-bottom: 1px solid var(--line); cursor: pointer;
 }
 .pk input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.pk .box {
+.pk .box, .pbx .box {
   width: 22px; height: 22px; border: 1.5px solid var(--sub); border-radius: var(--r-xs);
   display: grid; place-items: center; color: var(--bg);
 }
-.pk .box .ic { visibility: hidden; }
-.pk input:checked + .box { background: var(--ink); border-color: var(--ink); }
-.pk input:checked + .box .ic { visibility: visible; }
-.pk input:focus-visible + .box { outline: 2.5px solid var(--ink); outline-offset: 2px; }
+.pk .box .ic, .pbx .box .ic { visibility: hidden; }
+.pk input:checked + .box, .pbx input:checked + .box { background: var(--ink); border-color: var(--ink); }
+.pk input:checked + .box .ic, .pbx input:checked + .box .ic { visibility: visible; }
+.pk input:focus-visible + .box, .pbx input:focus-visible + .box { outline: 2.5px solid var(--ink); outline-offset: 2px; }
 .pk .t { display: block; overflow-wrap: anywhere; }
 .pk .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
 .ihd .chips.links { margin-top: var(--sp-1); }
@@ -781,6 +783,8 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
 .frow .tx .t { overflow-wrap: anywhere; }
 .frow .tx .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
 .frow[open] > summary .t { font-weight: var(--w-mid); }
+/* 앞 칸(날짜)과 금액이 없는 줄(공용 부품 fold_line) */
+.frow.bare > summary { grid-template-columns: minmax(0, 1fr) auto; }
 .fb { padding: 0 0 var(--sp-3); min-width: 0; }
 .fb .edit { margin-top: 0; }
 /* 칸 둘 한 줄(공용 부품): 폰은 위아래, 패드부터 나란히 */
@@ -845,11 +849,50 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
 /* 회계 화면의 자리(위 화면 칩, 맨 아래 옛 화면 링크, 풀이 글). 모양은 위 공용 부품이다 */
 .lhd { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-1); min-width: 0; }
 footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 1px solid var(--line); margin-top: var(--sp-4); }
-.ledger .hint { font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; margin: var(--sp-2) 0; }
-.ledger .hint .tl { display: inline; padding: 0; margin: 0; }
-.ledger .hint > .ic { flex: none; margin-top: 2px; }
+.ledger .hint, .memory .hint { font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; margin: var(--sp-2) 0; }
+.ledger .hint .tl, .memory .hint .tl { display: inline; padding: 0; margin: 0; }
+.ledger .hint > .ic, .memory .hint > .ic { flex: none; margin-top: 2px; }
 .llock p { margin: 0 0 var(--sp-2); }
 .llock .edit { margin-top: 0; }
+
+/* 바깥 양식에 딸린 고르기 칸(공용 부품 pick_box): 카드 머리의 아이콘 자리(22)에 앉고 누르는 칸은 44 다. 보이는 네모는 .pk 와 같다 */
+.pbx { position: relative; width: var(--touch); height: var(--touch); margin: -11px; display: grid; place-items: center; cursor: pointer; }
+.pbx input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+/* 기억 화면(별자리 안 /about/_memory). 제안은 묻는 카드, 확인한 기억은 펼치는 줄, 맨 아래 봇에게 줄 글과 읽은 때 */
+.mhd { padding: var(--sp-1) var(--sp-4) 0; min-width: 0; }
+.mlook > summary { list-style: none; }
+.mlook > summary::-webkit-details-marker { display: none; }
+.mlook > summary b { font-variant-numeric: tabular-nums; }
+.mlook .edit { margin: var(--sp-2) 0 var(--sp-1); }
+.flt { display: grid; gap: var(--sp-2); min-width: 0; }
+.mbulk { display: grid; gap: var(--sp-1); margin: 0 0 var(--sp-2); }
+.memory .hint { margin: 0; }
+.mcards { display: grid; min-width: 0; }
+.ask.go .pbx, .ask.go .mbody > summary, .ask.go .ml a, .ask.go .mrep .b { position: relative; z-index: 1; }
+.ask .mw { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
+.memory .w, .memory .mtext { white-space: pre-line; }
+.mtext { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
+.mbody > summary { list-style: none; cursor: pointer; display: grid; gap: 2px; }
+.mbody > summary::-webkit-details-marker { display: none; }
+.mbody .mm { display: inline-flex; align-items: center; min-height: var(--touch); font-size: var(--fs-sub); color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.mbody .less, .mbody[open] .more, .mbody[open] .short { display: none; }
+.mbody[open] .less { display: inline; }
+.mbody[open] > summary { order: 2; }
+.mbody { display: grid; }
+.ml { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; font-size: var(--fs-sub); color: var(--sub); margin: 0; }
+.ml .lb { color: var(--sub); }
+.ml a.tl { display: inline-flex; align-items: center; min-height: var(--touch); min-width: var(--touch); padding: 0; margin: 0; color: var(--ink); }
+.ml small { font-size: inherit; color: var(--sub); }
+.mrep { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--sp-2); }
+.mrep > .ml { flex: 1 1 12em; min-width: 0; }
+.mbot { padding-top: var(--sp-3); }
+.mbot > .empty { margin-top: 0; }
+.mbot .fld { margin: var(--sp-2) 0; }
+.mbot .area { min-height: 12em; font-size: var(--fs-sub); }
+.mbot .mcopy { margin: calc(-1 * var(--sp-1)) 0 var(--sp-3); }
+.mreads { display: grid; min-width: 0; padding: var(--sp-1) 0; }
+.mreads .rt { display: grid; min-width: 0; flex: 1; }
+.mreads .rt .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
 
 @media (min-width: 768px) {
   .sum .acts { flex: none; margin-left: auto; }
@@ -861,8 +904,9 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
   .facts div { grid-template-columns: 8em minmax(0, 1fr); align-items: baseline; }
   .fline { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.4fr); }
   .fline > .wide { grid-column: auto; }
+  .flt { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (min-width: 1200px) {
-  .lhd { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+  .lhd, .mhd { padding-left: var(--sp-3); padding-right: var(--sp-3); }
 }

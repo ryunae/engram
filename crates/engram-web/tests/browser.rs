@@ -2043,6 +2043,134 @@ fn tasks_and_link_pages_fit_every_width() {
 
 /// 회계(받은 내역, 마감). 네 폭과 밝음·어둠에서 받은 내역(줄 하나를 펼친 채), 막힌 달, 마감할 달, 마감한 달을 연다.
 /// 메뉴의 회계 칸이 넘치지 않고, 펼친 줄의 고르기 칸과 키워드 칸이 같은 높이(공용 칸)이고, 폰에서 줄을 펼쳐 확정하면 알림이 뜬다.
+/// 기억 화면: 제안 카드(고르기 칸, 배지, 긴 본문 펼치기, 대체하며 받아들이기), 확인한 기억 줄, 거르기, 봇에게 줄 글과 복사, 읽은 때.
+#[test]
+fn memory_page_fits_every_width() {
+    let (api, _, calls) = common::memory::memory_api();
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let like = format!("[data-role=mem-card][data-id='{}']", common::memory::LIKE);
+    let row = format!("[data-role=fold-row][data-id='{}']", common::memory::OLD);
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
+            let pages: &[(&str, &str)] = if scheme == "light" {
+                &[("/about/_memory", "memory"), ("/about/_memory?area=%EC%A7%91&pick=1", "memory-look")]
+            } else {
+                &[("/about/_memory", "memory")]
+            };
+            for (path, name) in pages {
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                if w >= 1200 {
+                    p.wait_for("!!document.querySelector('[data-col=map] svg')");
+                } else {
+                    p.idle(300);
+                }
+                let what = format!("{name} {w} {scheme}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][href='/about'][aria-current=page]"), 1, format!("{what} 별자리 칸이 열림"));
+                // 카드와 줄이 폭 안. 고르기 칸은 44 이고 카드 머리의 아이콘 자리에 앉는다
+                let cards = p.eval(&format!(
+                    "[...document.querySelectorAll('[data-role=mem-card]')].map(e => {{ const r = e.getBoundingClientRect(); return [r.left, r.right]; }}).filter(([l, r]) => l < 0 || r > {w} + 0.5)"
+                ));
+                a.ok(cards.as_array().is_some_and(Vec::is_empty), format!("{what} 카드가 폭 밖 {cards}"));
+                let pick = p.rect(&format!("{like} .pbx"));
+                a.ok(pick.w >= 44.0 && pick.h >= 44.0, format!("{what} 고르기 칸 {pick:?}"));
+                let title = p.rect(&format!("{like} a.q"));
+                a.ok(title.x > pick.x + 22.0, format!("{what} 제목은 고르기 칸 오른쪽 {pick:?} {title:?}"));
+                if *name == "memory" {
+                    // 긴 본문은 접혀 있고 누르면 펼친다(아래로만 늘어난다)
+                    let before = p.rect(&format!("{like} [data-role=action][data-action=memory_confirm]"));
+                    p.eval(&format!("document.querySelector(\"{like} details.mbody\").open = true"));
+                    p.idle(100);
+                    let after = p.rect(&format!("{like} [data-role=action][data-action=memory_confirm]"));
+                    a.ok(after.y > before.y, format!("{what} 본문을 펼치면 단추가 내려간다 {before:?} {after:?}"));
+                    a.ok(p.visible(&format!("{like} .mbody .less")), format!("{what} 접기"));
+                    // 확인한 기억 줄을 누르면 그 아래에 본문과 단추
+                    p.eval(&format!("document.querySelector(\"{row} > summary\").scrollIntoView({{block: 'center'}})"));
+                    p.click(&format!("{row} > summary"));
+                    p.idle(150);
+                    let head = p.rect(&format!("{row} > summary"));
+                    let open_btn = p.rect(&format!("{row} .fb .acts a.b"));
+                    a.ok(open_btn.y > head.y + head.h - 1.0, format!("{what} 펼친 칸은 줄 아래 {head:?} {open_btn:?}"));
+                    // 봇에게 줄 글: 칸이 폭 안이고 복사 단추를 누를 수 있다
+                    let area = p.rect("#mem-brief-text");
+                    a.ok(area.w > 0.0 && area.x + area.w <= f64::from(w) + 0.5, format!("{what} 글 칸 {area:?}"));
+                }
+                if *name == "memory-look" {
+                    a.eq(p.count("[data-role=mem-look][open]"), 1, format!("{what} 거르면 거르기 칸이 열림"));
+                    a.eq(p.count("[data-role=mem-card] input[form=mem-pick]:checked"), 1, format!("{what} 모두 고르기는 짐작을 빼고 고름"));
+                    let sel = p
+                        .eval("[...document.querySelectorAll('[data-role=mem-look] .fld .in')].map(e => e.getBoundingClientRect().height)");
+                    let hs: Vec<f64> = sel.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+                    a.ok(
+                        hs.len() == 3 && hs.iter().all(|x| (x - hs[0]).abs() < 0.5 && *x >= 44.0),
+                        format!("{what} 거르기 칸 높이 {hs:?}"),
+                    );
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    if *name == "memory" {
+                        p.eval("document.querySelectorAll('details[open]').forEach(d => { if (!d.matches('[data-role=bunch]')) d.open = false; })");
+                        p.eval("document.querySelectorAll('[data-role=bunch]').forEach(d => d.open = true)");
+                        p.idle(100);
+                    }
+                    shoot(&mut p, d, &format!("{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+
+    // 폰: 하나 고르고 받아들이면 같은 화면으로 돌아와 알림이 뜨고, 받아들인 것은 확인한 기억으로 간다
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}/about/_memory"));
+    p.wait_for("document.readyState === 'complete'");
+    let mut a = Asserts::default();
+    p.eval(&format!("document.querySelector(\"{like} .pbx\").scrollIntoView({{block: 'center'}})"));
+    p.click(&format!("{like} .pbx"));
+    p.eval("document.querySelector('[data-role=mem-bulk]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=mem-bulk] button[type=submit]");
+    p.wait_for("!!document.querySelector('[data-role=toast]')");
+    a.ok(p.eval("document.querySelector('[data-role=toast]').textContent").as_str().unwrap_or("").contains("받아들였습니다"), "알림");
+    a.eq(p.count(&format!("[data-role=fold-row][data-id='{}']", common::memory::LIKE)), 1, "확인한 기억으로 옮김");
+    let put = calls.lock().unwrap().iter().filter(|(m, path, _, _)| m == "PUT" && path == "/item").count();
+    a.eq(put, 1, "받아들이기 하나");
+    // 복사 단추를 누르면 클립보드에 넣거나 글을 골라 둔다(오류 없음)
+    // 접힌 채로 누른다(복사 단추는 칸 밖)
+    p.eval("document.querySelector('[data-role=copy]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=copy]");
+    p.idle(200);
+    let copied = p.eval(
+        "document.querySelector('[data-role=copy] span').textContent === '복사했습니다' || document.activeElement.id === 'mem-brief-text'",
+    );
+    a.eq(copied, json!(true), "복사");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("받아들이기와 복사 오류 {errors:?}"));
+    a.check(&mut c, "기억 폰 받아들이기");
+}
+
 #[test]
 fn ledger_pages_fit_every_width() {
     let (api, _, calls) = common::ledger::ledger_api();

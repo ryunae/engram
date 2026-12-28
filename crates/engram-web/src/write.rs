@@ -544,11 +544,15 @@ fn link_done(did: &'static str, id: &str, item: &Value) -> Done {
 }
 
 /// 할 일과 상태 동작 뒤 돌아갈 곳: 할 일 다 보기, 그 항목 화면. 그 밖은 지금.
-fn task_back(form: &Form) -> &str {
+fn task_back(form: &Form) -> String {
     match form.get("back") {
-        Some(b) if b == crate::views::tasks::PATH => b,
-        Some(b) if b.strip_prefix(crate::views::item::PREFIX).is_some_and(digits) => b,
-        _ => now::PATH,
+        Some(b) if b == crate::views::tasks::PATH => b.to_owned(),
+        Some(b) if b.strip_prefix(crate::views::item::PREFIX).is_some_and(digits) => b.to_owned(),
+        // 기억 화면에서 버리고 되살리기(거르기는 받는 값만 남긴다)
+        Some(b) if b.split('?').next() == Some(crate::views::memory::PATH) => {
+            crate::memory::Look::parse(b.split_once('?').map_or("", |(_, q)| q)).href(crate::views::memory::PATH, None)
+        }
+        _ => now::PATH.to_owned(),
     }
 }
 
@@ -2019,13 +2023,14 @@ fn answer_to(fmt: Format, got: Result<Done, Fail>, back: &str) -> Response {
             _ => reply(200, fmt, format!("- find: `GET {to}`\n")),
         },
         (Format::Html, Ok(d)) => {
-            let mut to = format!("{back}?did={}&item={}", d.did, d.item);
+            let sep = if back.contains('?') { '&' } else { '?' };
+            let mut to = format!("{back}{sep}did={}&item={}", d.did, d.item);
             if let Some(u) = &d.undo {
                 to.push_str(&format!("&change={}", quote_plus(u)));
             }
             see(to)
         }
-        (Format::Html, Err((_, code))) => see(format!("{back}?say={code}")),
+        (Format::Html, Err((_, code))) => see(format!("{back}{}say={code}", if back.contains('?') { '&' } else { '?' })),
         (fmt, Ok(d)) => {
             let undo = d.undo.as_ref().and_then(|u| find("revert_change").path_with(&[u]));
             match fmt {
@@ -2106,17 +2111,17 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
             got => got,
         },
         "write" => write_line(web, who, &form).await,
-        "task_done" => return answer_to(fmt, set_task(web, who, first, "done", &form).await, task_back(&form)),
-        "task_drop" => return answer_to(fmt, set_task(web, who, first, "cancelled", &form).await, task_back(&form)),
-        "task_reopen" => return answer_to(fmt, reopen(web, who, first, &form).await, task_back(&form)),
-        "item_trash" => return answer_to(fmt, trash(web, who, first, "cancelled", &form).await, task_back(&form)),
-        "item_restore" => return answer_to(fmt, trash(web, who, first, "active", &form).await, task_back(&form)),
-        "link_add" => return answer_to(fmt, link_add(web, who, first, &form).await, task_back(&form)),
+        "task_done" => return answer_to(fmt, set_task(web, who, first, "done", &form).await, &task_back(&form)),
+        "task_drop" => return answer_to(fmt, set_task(web, who, first, "cancelled", &form).await, &task_back(&form)),
+        "task_reopen" => return answer_to(fmt, reopen(web, who, first, &form).await, &task_back(&form)),
+        "item_trash" => return answer_to(fmt, trash(web, who, first, "cancelled", &form).await, &task_back(&form)),
+        "item_restore" => return answer_to(fmt, trash(web, who, first, "active", &form).await, &task_back(&form)),
+        "link_add" => return answer_to(fmt, link_add(web, who, first, &form).await, &task_back(&form)),
         "link_remove" => {
             let link = vals.get(1).map_or("", String::as_str);
-            return answer_to(fmt, link_remove(web, who, first, link).await, task_back(&form));
+            return answer_to(fmt, link_remove(web, who, first, link).await, &task_back(&form));
         }
-        "revert_change" => return answer_to(fmt, revert(web, who, first).await, task_back(&form)),
+        "revert_change" => return answer_to(fmt, revert(web, who, first).await, &task_back(&form)),
         "accept" | "reject" | "later" => match decide(web, who, first, action.name, &form).await {
             Err((status, code)) if fmt == Format::Html => {
                 let draft: Vec<(String, String)> = form.0.iter().filter(|(k, _)| k.starts_with("c.")).cloned().collect();
@@ -2170,6 +2175,7 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
             Err(e) => Err(e),
         },
         n if n.starts_with("ledger_") => return crate::ledger_write::run(web, who, action, &vals, &form.0, fmt).await,
+        n if n.starts_with("memory_") => return crate::memory_write::run(web, who, action, &vals, &form.0, fmt).await,
         _ => Err((501, "not_built")),
     };
     answer(fmt, got)

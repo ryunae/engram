@@ -1009,6 +1009,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Merge(f) => merge_form(f, you),
         Block::Send(v) => send_view(v, you),
         Block::Ledger(v) => ledger(v, you),
+        Block::Memory(v) => memory(v, you),
     }
 }
 
@@ -1720,10 +1721,19 @@ pub fn bunch(code: &str, title: &str, count: &str, total: Option<i128>, open: bo
 /// 누르면 그 아래에 양식이 펼쳐지는 줄(공용 부품, 아래 패널은 줄 아래 펼침). 머리는 날짜 | 제목과 둘째 줄 | 금액 | 화살표이고 줄 전체를 누른다.
 #[allow(clippy::too_many_arguments)]
 pub fn fold_row(id: &str, code: &str, date: &str, title: &str, meta: &[String], amt: i128, body: Html) -> Html {
+    fold(id, code, Some(date), title, meta, Some(amount(amt)), body)
+}
+
+/// 금액 없는 펼치는 줄(공용 부품, 기억이 처음 씀). 머리는 제목과 둘째 줄 | 화살표다. 앞 칸(날짜)이 없으면 제목이 왼쪽 끝에 붙는다.
+pub fn fold_line(id: &str, code: &str, title: &str, meta: &[String], body: Html) -> Html {
+    fold(id, code, None, title, meta, None, body)
+}
+
+fn fold(id: &str, code: &str, date: Option<&str>, title: &str, meta: &[String], tail: Option<Html>, body: Html) -> Html {
     html! {
-        details.frow data-role=(role::FOLD_ROW) data-id=(id) data-code=(code) {
+        details.frow.bare[date.is_none()] data-role=(role::FOLD_ROW) data-id=(id) data-code=(code) {
             summary {
-                span.tm { (date) }
+                @if let Some(d) = date { span.tm { (d) } }
                 span.tx {
                     span.t { (title) }
                     @if !meta.is_empty() {
@@ -1735,7 +1745,7 @@ pub fn fold_row(id: &str, code: &str, date: &str, title: &str, meta: &[String], 
                         }
                     }
                 }
-                (amount(amt))
+                @if let Some(t) = tail { (t) }
                 (icon(Icon::Chev, Size::Small))
             }
             div.fb { (body) }
@@ -2391,6 +2401,262 @@ pub fn ledger(v: &crate::ledger::LedgerView, you: &You) -> Html {
             }
             // 새 화면에 아직 없는 회계 화면은 맨 아래(마감을 막는 것의 푸는 곳은 그 줄에 따로 있다)
             @if !v.old.is_empty() { footer.lhd { (old_links(words::LG_OLD, &v.old)) } }
+        }
+    }
+}
+
+// --- 공용 부품: 바깥 양식에 딸린 고르기 칸, 배지(예외 상태), 복사 단추 (기억이 처음 씀, 2026-12-28) ---
+
+/// 바깥 양식(`form` 은 그 양식의 id)에 딸린 고르기 칸(공용 부품). 카드마다 제 단추 양식이 있어 양식을 겹치지 않고 HTML `form`
+/// 속성으로 잇는다. 보이는 네모는 고르기 목록(`.pk`)과 같고 누르는 칸은 44 다.
+pub fn pick_box(form: &str, name: &str, value: &str, label: &str, on: bool) -> Html {
+    html! {
+        label.pbx {
+            input type="checkbox" form=(form) name=(name) value=(value) checked[on];
+            span.box aria-hidden="true" { (icon(Icon::Accept, Size::Small)) }
+            span.vh { (words::MEM_PICK) ": " (label) }
+        }
+    }
+}
+
+/// 예외 상태 배지(공용 부품). 정상 상태에는 달지 않는다.
+pub fn warn_badge(text: &str) -> Html {
+    html! { span.st data-state="warn" { (text) } }
+}
+
+/// 글 칸의 글을 복사하는 단추(공용 부품, 스크립트가 맡는다). `target` 은 그 칸의 id 다.
+pub fn copy_button(target: &str) -> Html {
+    html! {
+        button.b type="button" data-role=(role::COPY) data-copy=(target) data-done=(words::MEM_COPIED) {
+            (icon(Icon::Copy, Size::Row)) span { (words::MEM_COPY) }
+        }
+    }
+}
+
+// --- 기억 화면(`/about/_memory`) ---
+
+/// 한꺼번에 받아들이는 양식의 id(고르기 칸이 `form` 속성으로 잇는다).
+const MEM_PICK_FORM: &str = "mem-pick";
+const MEM_BRIEF_TEXT: &str = "mem-brief-text";
+
+fn mem_links(label: &str, l: &[crate::memory::Linked]) -> Html {
+    html! {
+        @if !l.is_empty() {
+            p.ml {
+                span.lb { (label) }
+                @for (i, x) in l.iter().enumerate() {
+                    @if i > 0 { span.sep aria-hidden="true" { ", " } }
+                    a.tl href=(x.href) { (x.title) }
+                    @if !x.confirmed { small { " " (words::MEM_PROPOSAL_MARK) } }
+                }
+            }
+        }
+    }
+}
+
+fn mem_body(c: &crate::memory::Card) -> Html {
+    html! {
+        @if let Some(cut) = c.cut() {
+            details.mbody {
+                summary { span.w.short { (cut) } span.mm { span.more { (words::MEM_BODY_MORE) } span.less { (words::MEM_BODY_LESS) } } }
+                p.w { (c.body) }
+            }
+        } @else if !c.body.is_empty() {
+            p.w { (c.body) }
+        }
+    }
+}
+
+fn mem_meta(c: &crate::memory::Card, with_who: bool) -> Html {
+    html! {
+        @if with_who { @if let Some(w) = &c.who { (who_badge(w, Size::Small)) b { (w.name()) } } }
+        @for (i, m) in c.meta().iter().enumerate() {
+            @if i > 0 || (with_who && c.who.is_some()) { span.sep aria-hidden="true" { " | " } }
+            span { (m) }
+        }
+        @for w in &c.solo { (warn_badge(w)) }
+    }
+}
+
+/// 제안 하나: 고르기 | 남긴 봇과 둘째 줄, 제목, 본문, 이어진 기억, 대체하며 받아들이기, 받아들이기 | 고치기 | 휴지통으로.
+/// 카드 전체를 누르면 그 기억으로 간다(`.go`). 고르기 칸, 본문 펼치기, 이어진 기억 링크, 단추는 그 위에 올린다.
+fn mem_card(c: &crate::memory::Card, pickable: bool, you: &You) -> Html {
+    let accept = usable(c.accept.as_ref(), you);
+    let trash = usable(c.trash.as_ref(), you);
+    let replace: Vec<(&crate::memory::Linked, &Act)> =
+        c.like.iter().filter_map(|l| usable(l.replace.as_ref(), you).map(|a| (l, a))).collect();
+    let rest: Vec<crate::memory::Linked> = c.like.iter().filter(|l| usable(l.replace.as_ref(), you).is_none()).cloned().collect();
+    html! {
+        article.ask.mem.go data-role=(role::MEM_CARD) data-id=(c.id) data-state="proposal" {
+            div.hd {
+                @if pickable {
+                    (pick_box(MEM_PICK_FORM, "m", &format!("{}-{}", c.id, c.version), &c.title, c.picked))
+                } @else if let Some(w) = &c.who { (who_badge(w, Size::Row)) } @else { (icon(Icon::Memory, Size::Row)) }
+                div {
+                    p.who.mw { (mem_meta(c, true)) }
+                    a.q href=(c.href) { (c.title) }
+                }
+            }
+            (mem_body(c))
+            (mem_links(words::MEM_SUPERSEDES, &c.supersedes))
+            // 비슷한 확인한 기억은 그 줄에서 대체하며 받아들인다(나머지는 한 줄에 모은다)
+            @for (l, a) in &replace {
+                div.mrep {
+                    p.ml { span.lb { (words::MEM_LIKE) } a.tl href=(l.href) { (l.title) } }
+                    (act_button(a))
+                }
+            }
+            (mem_links(words::MEM_LIKE, &rest))
+            @if accept.is_some() || trash.is_some() {
+                div.acts {
+                    @if let Some(a) = accept { (act_button(a)) }
+                    a.b href=(c.edit) { (icon(Icon::Edit, Size::Row)) span { (words::ACT_EDIT) } }
+                    @if let Some(a) = trash { (act_button(a)) }
+                }
+            }
+        }
+    }
+}
+
+/// 확인한 기억 하나: 누르면 펼치는 줄. 펼치면 본문, 이어진 기억, 열기 | 고치기 | 휴지통으로.
+fn mem_line(c: &crate::memory::Card, you: &You) -> Html {
+    let mut meta: Vec<String> = c.who.iter().map(|w| w.name().to_owned()).collect();
+    meta.extend(c.meta());
+    let trash = usable(c.trash.as_ref(), you);
+    html! {
+        (fold_line(&c.id, "memory", &c.title, &meta, html! {
+            @if !c.body.is_empty() { p.w.mtext { (c.body) } }
+            (mem_links(words::MEM_SUPERSEDES, &c.supersedes))
+            (mem_links(words::MEM_SUPERSEDED_BY, &c.superseded_by))
+            @if c.hidden { p.ml { (words::MEM_HIDDEN) } }
+            div.acts {
+                a.b href=(c.href) { (icon(Icon::Open, Size::Row)) span { (words::MEM_OPEN) } }
+                @if you.can_write() { a.b href=(c.edit) { (icon(Icon::Edit, Size::Row)) span { (words::ACT_EDIT) } } }
+                @if let Some(a) = trash { (act_button(a)) }
+            }
+        }))
+    }
+}
+
+fn mem_look(v: &crate::memory::MemoryView) -> Html {
+    let on = v.filters.iter().filter(|f| !f.on.is_empty()).count();
+    html! {
+        details.mlook data-role=(role::MEM_LOOK) open[on > 0] {
+            summary.b {
+                (icon(Icon::Search, Size::Row))
+                span { (words::MEM_LOOK) }
+                @if on > 0 { b { (on) } }
+            }
+            form.edit method="get" action=(crate::views::memory::PATH) {
+                @if !v.look.state.is_empty() { input type="hidden" name="state" value=(v.look.state); }
+                div.flt {
+                    @for f in &v.filters {
+                        (choice(f.label, f.name, words::MEM_ALL, &[crate::ledger::Choice { label: "", opts: f.opts.clone() }], &f.on, false))
+                    }
+                }
+                div.acts {
+                    button.b.p type="submit" { (icon(Icon::Search, Size::Row)) span { (words::MEM_LOOK) } }
+                    @if let Some(c) = &v.clear { a.b href=(c) { (icon(Icon::Reject, Size::Row)) span { (words::MEM_LOOK_CLEAR) } } }
+                }
+            }
+        }
+    }
+}
+
+fn mem_reads(rows: &[crate::memory::Read]) -> Html {
+    let stale = rows.iter().filter(|r| r.stale).count();
+    let count = if stale > 0 { words::mem_stale_n(stale) } else { rows.len().to_string() };
+    bunch(
+        "reads",
+        words::MEM_READS,
+        &count,
+        None,
+        false,
+        html! {
+            @if rows.is_empty() { p.empty { (words::MEM_READS_EMPTY) } }
+            div.mreads {
+                @for r in rows {
+                    div data-role=(role::MEM_READ) data-actor=(r.actor) {
+                        (link_row(&r.href, html! {
+                            @if let Some(w) = &r.who { (who_badge(w, Size::Small)) }
+                            span.rt {
+                                b { (r.who.as_ref().map_or(r.actor.as_str(), |w| w.name())) }
+                                span.m {
+                                    span { (r.last.as_deref().map_or_else(|| words::MEM_NEVER.to_owned(), words::mem_last)) }
+                                    span.sep aria-hidden="true" { " | " }
+                                    span { (words::mem_today(r.today)) }
+                                    span.sep aria-hidden="true" { " | " }
+                                    span { (words::mem_week(r.week)) }
+                                }
+                            }
+                            @if !r.token { (warn_badge(words::MEM_NO_TOKEN)) }
+                            @if r.stale { (warn_badge(words::MEM_STALE)) }
+                        }))
+                    }
+                }
+            }
+        },
+    )
+}
+
+fn mem_sec(code: &str, title: &str, count: usize, body: Html) -> Html {
+    let head = format!("h-{code}");
+    html! {
+        section.sec id=(code) data-role=(role::SECTION) data-section=(code) aria-labelledby=(head) {
+            h2 id=(head) { (title) small { (count) } }
+            (body)
+        }
+    }
+}
+
+pub fn memory(v: &crate::memory::MemoryView, you: &You) -> Html {
+    let bulk = v.bulk.as_ref().filter(|b| usable(Some(&b.act), you).is_some());
+    let empty = if v.look.narrowed() || !v.look.state.is_empty() { words::MEM_EMPTY_LOOK } else { words::MEM_EMPTY };
+    html! {
+        div.memory data-role=(role::MEMORY) data-state=(v.look.state) {
+            div.mhd { (mem_look(v)) }
+            @if v.show_proposals() {
+                (mem_sec(role::SEC_MEM_PROPOSALS, words::MEM_PROPOSALS, v.proposals.len(), html! {
+                    @if let Some(b) = bulk {
+                        form.mbulk id=(MEM_PICK_FORM) method="post" action=(b.act.path) data-role=(role::MEM_BULK) {
+                            (hidden(&b.act))
+                            div.acts {
+                                @if let Some(h) = &b.pick { a.b href=(h) { (icon(Icon::Accept, Size::Row)) span { (words::mem_pick_all(b.all)) } } }
+                                @if let Some(h) = &b.unpick { a.b href=(h) { (icon(Icon::Reject, Size::Row)) span { (words::MEM_UNPICK) } } }
+                                button.b.p type="submit" data-role=(role::ACTION) data-action=(b.act.action.name) {
+                                    (icon(Icon::Accept, Size::Row)) span { (words::MEM_PICKED_ACCEPT) }
+                                }
+                            }
+                            @if b.solo > 0 { p.hint { (icon(Icon::Warn, Size::Small)) span { (words::mem_solo(b.solo)) } } }
+                        }
+                    }
+                    @if v.proposals.is_empty() { p.empty { (empty) } }
+                    div.mcards { @for c in &v.proposals { (mem_card(c, bulk.is_some(), you)) } }
+                }))
+            }
+            @if v.show_confirmed() {
+                (mem_sec(role::SEC_MEM_CONFIRMED, words::MEM_CONFIRMED, v.confirmed.len(), html! {
+                    @if v.confirmed.is_empty() { p.empty { (empty) } }
+                    div.frows { @for c in &v.confirmed { (mem_line(c, you)) } }
+                    @if v.more > 0 { p.more data-role=(role::MORE) { (words::more(v.more)) } }
+                }))
+            }
+            section.sec.mbot data-role=(role::SECTION) data-section=(role::SEC_MEM_READS) aria-label=(words::MEM_BRIEF) {
+                @match &v.brief {
+                    // 복사 단추는 접힌 칸 밖에 있어 펼치지 않고 복사한다(옛 화면과 같다)
+                    Some(t) => {
+                        (bunch("brief", words::MEM_BRIEF, "", None, false, html! {
+                            div.fld data-role=(role::MEM_BRIEF) {
+                                p.hint { (words::MEM_BRIEF_NOTE) }
+                                textarea.area id=(MEM_BRIEF_TEXT) readonly rows="12" aria-label=(words::MEM_BRIEF) { (t) }
+                            }
+                        }))
+                        div.acts.mcopy { (copy_button(MEM_BRIEF_TEXT)) }
+                    },
+                    None => p.empty data-role=(role::MEM_BRIEF) { (words::MEM_BRIEF_FAIL) },
+                }
+                @if let Some(rows) = &v.reads { (mem_reads(rows)) }
+            }
         }
     }
 }

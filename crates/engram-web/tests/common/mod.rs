@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod ledger;
+pub mod memory;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -274,22 +275,6 @@ fn star_reply(st: &Store, path: &str) -> Reply {
                 "tasks": [{"id": 851, "title": "떠 있는 할 일", "status": "todo", "day": null, "tags": [], "created_by": "user"}],
                 "events": [],
                 "notes": [note(852, "떠 있는 노트", "2026-12-20T10:00:00+09:00", None, None)], "next": null}),
-            );
-        }
-        Some("memory") => {
-            let mut a = note(861, "예시 기억 하나", "2026-12-27T10:00:00+09:00", None, None);
-            a["type"] = json!("기억");
-            a["confirmed"] = json!(true);
-            a["stars"] = json!(["요리 연습"]);
-            let mut b = note(862, "확인 안 한 기억", "2026-12-26T10:00:00+09:00", None, None);
-            b["type"] = json!("기억");
-            b["confirmed"] = json!(false);
-            b["stars"] = json!([]);
-            b["created_by"] = json!("helper");
-            return Reply::json(
-                200,
-                &json!({"what": "memory", "today": "2026-12-28",
-                "counts": {"notes": 2, "confirmed": 1, "tasks": 0, "events": 0}, "tasks": [], "events": [], "notes": [a, b], "next": null}),
             );
         }
         Some(_) => return Reply::json(400, &json!({"error": "bad_request"})),
@@ -2013,6 +1998,8 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
             "/projects" if r.path.contains("subkinds=person,place") => people(),
             "/activity" => activity(),
             "/stars" => stars(),
+            "/memories" => memory::memories(),
+            "/brief" => memory::brief(),
             "/star" => return Some(star_reply(&store.lock().unwrap(), &r.path)),
             _ => return Some(Reply::json(404, &json!({"error": "no_route"}))),
         };

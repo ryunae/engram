@@ -334,6 +334,8 @@ pub enum Block {
     Send(Box<SendView>),
     /// 회계 화면 하나(받은 내역, 마감). 내용과 .md·.json 은 `ledger`, HTML 은 `parts::ledger`.
     Ledger(Box<crate::ledger::LedgerView>),
+    /// 기억 화면(`/about/_memory`, 제안과 확인한 기억, 봇에게 줄 글). 내용과 .md·.json 은 `memory`, HTML 은 `parts::memory`.
+    Memory(Box<crate::memory::MemoryView>),
 }
 
 /// 리베레토로 보낼 글. 보내기 전 확인(`check`)과 보낸 줄 하나(`sent`)가 같은 부품이다. 나갈 제목과 본문은 받는 쪽에 가는
@@ -1268,6 +1270,7 @@ impl Doc {
                 Block::Merge(f) => f.plan.iter().flat_map(|p| &p.act).for_each(|a| add(a.action)),
                 Block::Send(v) => v.acts.iter().for_each(|a| add(a.action)),
                 Block::Ledger(v) => crate::ledger::acts(v).into_iter().for_each(|a| add(a.action)),
+                Block::Memory(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 _ => {}
             }
         }
@@ -2191,6 +2194,7 @@ fn block_json(b: &Block) -> Value {
         ]),
         Block::Merge(f) => merge_json(f),
         Block::Ledger(v) => crate::ledger::to_json(v),
+        Block::Memory(v) => crate::memory::to_json(v),
     }
 }
 
@@ -2749,6 +2753,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             }
             Block::Merge(f) => out.push_str(&merge_md(f)),
             Block::Ledger(v) => out.push_str(&crate::ledger::to_md(v)),
+            Block::Memory(v) => out.push_str(&crate::memory::to_md(v)),
         }
     }
     if d.path.is_some() {
