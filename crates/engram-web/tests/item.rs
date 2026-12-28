@@ -363,25 +363,24 @@ fn task_and_event_details_in_three_formats() {
     let s = site(&api.url(), "");
     let page = |p: &str| request(s.served, "GET", p, None, &served_headers());
 
-    // 할 일: 상태, 프로젝트, 사람과 장소(아직 없어도 쓸 수 있으면 연결 추가가 있다), 앞일(이 일이 기다리는 일),
+    // 할 일: 상태(열린 할 일은 줄 없음), 프로젝트, 사람과 장소(아직 없어도 쓸 수 있으면 연결 추가가 있다), 앞일(이 일이 기다리는 일),
     // 뒷일(이 일을 기다리는 일). 관련 연결은 앞일이 아니다
     let v = page("/items/201.json").json();
     let task = &v["blocks"][0];
     assert_eq!(
         plan_of(&v),
-        [("status", "할 일"), ("project", "예시 프로젝트"), ("with", ""), ("before", ""), ("after", "")]
-            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        [("project", "예시 프로젝트"), ("with", ""), ("before", ""), ("after", "")].map(|(k, v)| (k.to_owned(), v.to_owned()))
     );
     let link = |n: usize| {
         let l = &task["plan"][n]["links"][0];
         (l["title"].as_str().unwrap().to_owned(), l["href"].as_str().unwrap().to_owned(), l["remove"]["path"].as_str().unwrap().to_owned())
     };
-    assert_eq!(task["plan"][2]["links"], json!([]));
-    assert_eq!(task["plan"][2]["add"], "/items/201?link=with");
-    assert_eq!(link(3), ("서류 챙기기".into(), "/items/202".into(), "/items/201/links/2020/remove".into()));
-    assert_eq!(task["plan"][3]["add"], "/items/201?link=before");
-    assert_eq!(link(4), ("견적 답 기다리기".into(), "/items/203".into(), "/items/201/links/2030/remove".into()));
-    assert_eq!(task["plan"][4]["add"], Value::Null, "뒷일은 그 일 쪽에서 잇는다");
+    assert_eq!(task["plan"][1]["links"], json!([]));
+    assert_eq!(task["plan"][1]["add"], "/items/201?link=with");
+    assert_eq!(link(2), ("서류 챙기기".into(), "/items/202".into(), "/items/201/links/2020/remove".into()));
+    assert_eq!(task["plan"][2]["add"], "/items/201?link=before");
+    assert_eq!(link(3), ("견적 답 기다리기".into(), "/items/203".into(), "/items/201/links/2030/remove".into()));
+    assert_eq!(task["plan"][3]["add"], Value::Null, "뒷일은 그 일 쪽에서 잇는다");
     assert_eq!(task["meta"], json!([]), "할 일의 날짜와 프로젝트는 둘째 줄에 다시 적지 않는다");
     assert_eq!(task["edit"]["send"], json!(["v", "title", "body", "day", "repeat", "project", "tags"]));
     let html = page("/items/201").text();

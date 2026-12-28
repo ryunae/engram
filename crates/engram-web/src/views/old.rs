@@ -43,7 +43,7 @@ pub fn load(web: &Web, who: &Caller) -> Doc {
     d.blocks.push(crate::doc::Block::Section(Section {
         role: role::OLD,
         title: words::OLD_TITLE,
-        note: Some(words::OLD_NOTE),
+        note: None,
         style: Style::List,
         groups: vec![Group { label: None, rows }],
         empty: "",

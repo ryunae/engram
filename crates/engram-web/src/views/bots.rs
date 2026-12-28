@@ -296,13 +296,6 @@ pub async fn load(web: &Web, who: &Caller, actor: Option<&str>, ask: &Ask<'_>) -
                     link: None,
                 }));
             }
-            // 모듈 목록과 론도 스위치가 있던 자리. 옛 주소로 온 사람이 연결 화면을 찾게 한다
-            d.blocks.push(Block::Notice(crate::doc::Notice {
-                level: crate::doc::Level::Info,
-                code: "modules_moved",
-                text: words::MODULES_MOVED.to_owned(),
-                link: Some((words::MODULES_MOVED_GO.to_owned(), crate::outer::PATH.to_owned())),
-            }));
             d
         }
     };

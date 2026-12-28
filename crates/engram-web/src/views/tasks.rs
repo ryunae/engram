@@ -102,13 +102,7 @@ pub async fn load(web: &Web, who: &Caller, flash: &Flash<'_>) -> Doc {
             words::EMPTY_TASKS_AHEAD,
         )),
         Block::Section(undated),
-        Block::Section(section(
-            role::SEC_TASKS_DONE,
-            words::SEC_TASKS_DONE,
-            Some(words::SEC_TASKS_DONE_NOTE),
-            one(done),
-            words::EMPTY_TASKS_DONE,
-        )),
+        Block::Section(section(role::SEC_TASKS_DONE, words::SEC_TASKS_DONE, None, one(done), words::EMPTY_TASKS_DONE)),
     ];
     d.toast = now::toast_at(&d, flash, Some(PATH));
     d

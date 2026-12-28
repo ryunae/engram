@@ -1,5 +1,5 @@
 //! 공용 부품. 모든 화면은 이 함수들로만 그린다. 새 모양이 필요하면 화면 쪽이 아니라 여기와 `assets/parts.css` 에 더한다.
-//! 인라인 style 속성은 쓰지 않는다(CSP `style-src 'self'`). 색은 뜻이 있을 때만: 강조색은 지금 선, 기다림 수, 묻는 카드의 왼쪽 선뿐이다.
+//! 인라인 style 속성은 쓰지 않는다(CSP `style-src 'self'`). 색은 뜻이 있을 때만: 강조색은 지금 선과 기다림 수뿐이다. 목록이나 카드 왼쪽에 굵은 색 선을 두지 않는다.
 
 use maud::{DOCTYPE, Html, html};
 
@@ -131,11 +131,13 @@ fn check(r: &Row, a: &Act) -> Html {
 }
 
 /// 줄 하나. 시각 | 종류 아이콘(할 일이면 끝내기 단추) | 제목과 둘째 줄 | 동작. 동작은 보는 사람이 할 수 있는 것만 그린다.
+/// 갈 곳이 있는 줄은 줄 전체를 누른다(`.go`). 동작 단추가 없으면 그 자리에 화살표만 둔다.
 pub fn row(r: &Row, you: &You) -> Html {
     let acts: Vec<&Act> = r.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
     let ck = acts.iter().find(|a| a.action.name == "task_done").copied();
+    let go = r.href.is_some();
     html! {
-        div.row.done[r.done].flag[r.flagged].sel[r.sel] data-role=(role::ROW) data-id=[r.id.as_deref()] data-kind=(r.kind.code())
+        div.row.done[r.done].flag[r.flagged].sel[r.sel].go[go] data-role=(role::ROW) data-id=[r.id.as_deref()] data-kind=(r.kind.code())
             aria-current=[r.sel.then_some("true")] {
             span.tm { @if let Some(t) = &r.time { time { (t) } } }
             span.ki title=(r.kind.word()) {
@@ -151,16 +153,18 @@ pub fn row(r: &Row, you: &You) -> Html {
             }
             @if acts.iter().any(|a| a.action.name != "task_done") {
                 span.acts { @for a in acts.iter().filter(|a| a.action.name != "task_done") { (act_button(a)) } }
+            } @else if go {
+                span.gt aria-hidden="true" { (icon(Icon::Chev, Size::Small)) }
             }
         }
     }
 }
 
-/// 묻는 카드. 왼쪽 강조선, 누가 남겼는지, 본문, 동작 단추.
+/// 묻는 카드. 누가 남겼는지, 본문, 동작 단추. 갈 곳이 있으면 카드 전체를 누른다(`.go`).
 pub fn ask(r: &Row, you: &You) -> Html {
     let acts: Vec<&Act> = r.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
     html! {
-        article.ask.sel[r.sel] data-role=(role::ROW) data-id=[r.id.as_deref()] data-kind=(r.kind.code())
+        article.ask.sel[r.sel].go[r.href.is_some()] data-role=(role::ROW) data-id=[r.id.as_deref()] data-kind=(r.kind.code())
             aria-current=[r.sel.then_some("true")] {
             div.hd {
                 @if let Some(w) = &r.who { (who_badge(w, Size::Row)) } @else { (icon(kind_icon(r.kind), Size::Row)) }
@@ -245,7 +249,7 @@ fn lane(l: &Lane, now: u16) -> Html {
 pub fn score(s: &Score) -> Html {
     html! {
         section.score data-role=(role::SCORE) aria-labelledby="h-score" {
-            h2 id="h-score" { (words::SEC_SCORE) small { (words::SEC_SCORE_NOTE) } }
+            h2 id="h-score" { (words::SEC_SCORE) }
             @for l in &s.lanes { (lane(l, s.now)) }
             div.ax aria-hidden="true" { @for a in words::SCORE_AXIS { span { (a) } } }
         }
@@ -259,7 +263,8 @@ pub fn notice(n: &Notice) -> Html {
             @if warn { (icon(Icon::Warn, Size::Row)) }
             div {
                 p { (n.text) }
-                p.code { (n.code) }
+                // 코드는 경고에만 보인다(봇에게 그대로 전할 때 쓴다). 알림은 data-code 와 .md/.json 에만
+                @if warn { p.code { (n.code) } }
                 @if let Some((text, href)) = &n.link { a.b href=(href) { (icon(Icon::Open, Size::Row)) span { (text) } } }
             }
         }
@@ -422,7 +427,7 @@ fn edit_form(it: &ItemView, e: &Edit) -> Html {
             @if let Some(r) = &e.repeat {
                 (field(words::ITEM_REPEAT_LABEL, "repeat", r, engram_ics::repeat::TEXT_MAX, Some(words::ITEM_REPEAT_HINT), false))
             }
-            @if let Some(p) = &e.project { (field(words::ITEM_PROJECT_LABEL, "project", p, TITLE_MAX, Some(words::ITEM_PROJECT_HINT), false)) }
+            @if let Some(p) = &e.project { (field(words::ITEM_PROJECT_LABEL, "project", p, TITLE_MAX, None, false)) }
             @for (k, v) in &e.fields { (field(k, &format!("f.{k}"), v, FIELD_MAX, None, false)) }
             @if let Some(b) = &e.body {
                 label.fld {
@@ -454,7 +459,7 @@ fn plan(lines: &[PlanLine], you: &You) -> Html {
                         @if !p.links.is_empty() {
                             ul.links {
                                 @for l in &p.links {
-                                    li.done[l.done] data-role=(role::LINKED) {
+                                    li.done[l.done].go[l.href.is_some()] data-role=(role::LINKED) {
                                         @if let Some(h) = &l.href { a href=(h) { (l.title) } } @else { span.t { (l.title) } }
                                         @if l.done { span.m { (words::PLAN_DONE) } }
                                         @if let Some(a) = l.remove.as_ref().filter(|a| can(a)) { (act_button(a)) }
@@ -578,7 +583,8 @@ fn item_body(it: &ItemView, you: &You) -> Html {
                             (icon(Icon::Edit, Size::Row)) span { (e.act.action.label) }
                         }
                     }
-                    @for a in &acts { (act_button(a)) }
+                    // 차례는 보통 앱을 따른다: 고치기, 끝내기 같은 일, 옮겨 가는 길, 맨 끝에 그만두기와 휴지통
+                    @for a in acts.iter().filter(|a| !retires(a)) { (act_button(a)) }
                     @if let Some(f) = &it.stars_fix {
                         a.b href=(f) data-role=(role::FIX_OPEN) { (icon(Icon::Stars, Size::Row)) span { (words::FIX_ITEM_OPEN) } }
                     }
@@ -589,10 +595,16 @@ fn item_body(it: &ItemView, you: &You) -> Html {
                         @if let Some(u) = &sd.open { (away_link(u)) }
                     }
                     @if let Some(o) = &it.old_href { a.b href=(o) { (icon(Icon::Open, Size::Row)) span { (words::ITEM_OPEN_OLD) } } }
+                    @for a in acts.iter().filter(|a| retires(a)) { (act_button(a)) }
                 }
             }
         }
     }
+}
+
+/// 항목을 치우는 동작(그만두기, 휴지통). 항목 화면에서는 단추 줄 맨 끝에 둔다.
+fn retires(a: &Act) -> bool {
+    matches!(a.action.name, "task_drop" | "item_trash")
 }
 
 /// 쪽 넘기기(공용 부품 `nav.turn`). 앞 쪽, 지금 쪽, 다음 쪽. 긴 본문(`?part=`)이 쓴다.
@@ -735,7 +747,10 @@ pub fn bot_card(b: &BotCard, you: &You) -> Html {
                     }
                     @if let Some(r) = &b.role { p.role { (r) } }
                 }
-                span.st data-role=(role::BOT_STATE) data-state=(b.state.code()) { (b.state.word()) }
+                // 배지는 사람이 볼 일(나를 기다림)에만 단다. 하는 중, 쉬는 중은 묶음 줄과 오늘 수가 이미 보인다
+                @if b.state == crate::doc::BotState::Waiting {
+                    span.st data-role=(role::BOT_STATE) data-state=(b.state.code()) { (b.state.word()) }
+                }
             }
             p.m {
                 span { (words::bot_today(b.today)) }
@@ -751,7 +766,6 @@ pub fn bot_card(b: &BotCard, you: &You) -> Html {
             @if let Some(h) = b.href.as_ref().filter(|_| b.more > 0) {
                 p.more data-role=(role::MORE) { a.b href=(h) { (icon(Icon::Open, Size::Row)) span { (words::more(b.more)) } } }
             }
-            p.rule { (b.rule) }
         }
     }
 }
@@ -829,13 +843,14 @@ pub fn switch(label: &str, on: bool, state: &str, act: Option<&Act>, describe: O
 pub fn modules(list: &[ModuleLine]) -> Html {
     html! {
         section.sec.mods data-role=(role::MODULES) aria-labelledby="h-mods" {
-            h2 id="h-mods" { (words::MODULES_TITLE) small { (words::MODULES_NOTE) } }
+            h2 id="h-mods" { (words::MODULES_TITLE) }
             ul {
                 @for l in list {
                     li data-module=(l.name) data-on=(l.on) {
                         span.mt {
                             span { (l.title) }
-                            span.st data-state=(if l.on { "on" } else { "off" }) { (if l.on { words::MODULE_ON } else { words::MODULE_OFF }) }
+                            // 켜짐은 당연한 상태라 배지를 달지 않는다
+                            @if !l.on { span.st data-state="off" { (words::MODULE_OFF) } }
                         }
                     }
                 }
@@ -857,7 +872,8 @@ pub fn module_card(m: &LinkView) -> Html {
                     @if m.head { h1 { (m.title) } } @else { h2 { (m.title) } }
                     p.role { (m.role) }
                 }
-                span.st data-state=(m.link.code()) { (m.link.word()) }
+                // 켜짐, 꺼짐은 아래 스위치(모듈 화면은 알림)가 보인다. 배지는 연결 전, 준비 중, 모름에만 단다
+                @if !matches!(m.link, Link::On | Link::Off) { span.st data-state=(m.link.code()) { (m.link.word()) } }
             }
             @if let Some(d) = m.door.as_ref().filter(|_| !m.head) {
                 div.dr data-role=(role::DOOR) data-state=(if d.open { "open" } else { "shut" }) {
@@ -1120,7 +1136,7 @@ fn split_card(c: &SplitCard, you: &You) -> Html {
     let fix = c.fix.as_deref().filter(|_| you.can_write() && you.can(find("star_split")));
     let fix_label = if c.code == "proposal" { words::PROPOSAL_FIX } else { words::SPLIT_FIX };
     html! {
-        section.ask.split data-role=(role::SPLIT_CARD) data-code=(c.code) {
+        section.ask.split.go[c.href.is_some()] data-role=(role::SPLIT_CARD) data-code=(c.code) {
             div.hd {
                 @if let Some(w) = &c.who { (who_badge(w, Size::Row)) } @else { (icon(Icon::Flag, Size::Row)) }
                 div {
@@ -1382,9 +1398,8 @@ pub fn say(line: &Line) -> Html {
     html! {
         @match line {
             Line::Empty => {}
-            Line::Find(q) => {
+            Line::Find(_) => {
                 (chip(Some(Icon::Search), words::CAP_FIND.to_owned()))
-                @if !q.is_empty() { span.hint { (words::CAP_HINT_FIND) } }
             }
             Line::Write(p) => {
                 @let (ic, kind) = match p.kind {
@@ -1413,7 +1428,7 @@ pub fn say(line: &Line) -> Html {
                     @if let (capture::Kind::Event, Some((h, m))) = (p.kind, p.at) { (chip(None, format!("{h:02}:{m:02}"))) }
                     @for t in &p.tags { (chip(None, format!("#{t}"))) }
                     @match p.problem() {
-                        None => span.hint { (words::CAP_HINT) },
+                        None => {},
                         Some("empty_text") => {},
                         Some(why) => span.hint.warn { (words::reason(why)) },
                     }

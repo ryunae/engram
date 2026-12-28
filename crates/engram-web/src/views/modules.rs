@@ -78,7 +78,6 @@ pub async fn list(web: &Web, who: &Caller, ask: &Ask<'_>) -> Doc {
     let mut d = Doc::page(PATH, words::LINKS_TITLE, Tab::Links, You::of(who));
     d.cards = true;
     d.mods = Some(all.iter().filter_map(outer::tab_of).collect());
-    d.blocks.push(note(Level::Info, "links", words::LINKS_NOTE.to_owned(), None));
     for st in &all {
         d.blocks.push(Block::Module(Box::new(outer::view(st, false))));
     }
@@ -150,7 +149,7 @@ async fn rondo_memories(web: &Web, who: &Caller) -> Block {
     Block::Section(Section {
         role: "rondo-memories",
         title: words::RONDO_MEMS,
-        note: Some(words::RONDO_MEMS_NOTE),
+        note: None,
         style: Style::List,
         groups: vec![Group { label: None, rows }],
         empty: words::RONDO_MEMS_EMPTY,
@@ -194,8 +193,6 @@ pub async fn one(web: &Web, who: &Caller, o: &'static Outer, ask: &Ask<'_>) -> D
             if reading {
                 d.poll = Some(crate::views::libretto::POSTS_POLL);
             }
-        } else {
-            d.blocks.push(note(Level::Info, "module_slot", words::module_slot(o.title), None));
         }
         if o.name == "rondo" {
             d.blocks.push(rondo_memories(web, who).await);

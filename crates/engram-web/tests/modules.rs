@@ -74,7 +74,7 @@ fn links_page_in_three_formats() {
     let (api, _) = fake_api(200);
     let s = site(&api.url(), "");
     let v = page(s.served, "/modules.json");
-    assert_eq!(codes(&v), ["links"]);
+    assert!(codes(&v).is_empty(), "{v}");
     // 론도: 꺼짐, 스위치(켜는 동작), 지금 엔그램에 있는 정보만
     let r = card(&v, "rondo");
     assert_eq!((r["title"].as_str(), r["text"].as_str()), (Some("론도"), Some("개발 일을 맡아 진행")));
@@ -167,11 +167,11 @@ fn turning_rondo_on_adds_its_menu_tab_and_off_takes_it_away() {
     let h = html(s.served, "/bots");
     assert!(h.contains(RONDO_TAB), "{h}");
 
-    // 모듈 화면: 머리(연결 설정으로), 론도가 정할 자리, 론도가 읽는 기억
+    // 모듈 화면: 머리(연결 설정으로), 론도가 읽는 기억
     let v = page(s.served, "/modules/rondo.json");
     let head = &blocks(&v)[0];
     assert_eq!((head["role"].as_str(), head["state"].as_str()), (Some("module"), Some("on")));
-    assert_eq!(codes(&v), ["module_slot"]);
+    assert!(codes(&v).is_empty(), "{v}");
     let mems = blocks(&v).iter().find(|b| b["section"] == "rondo-memories").unwrap();
     let list = mems["groups"][0]["rows"].as_array().unwrap();
     let rows: Vec<(&str, &str)> = list.iter().map(|r| (r["id"].as_str().unwrap(), r["href"].as_str().unwrap())).collect();
@@ -182,7 +182,6 @@ fn turning_rondo_on_adds_its_menu_tab_and_off_takes_it_away() {
     assert!(h.contains("data-role=\"link-settings\""), "{h}");
     assert!(h.contains(&format!("<a class=\"tab\" {RONDO_TAB} aria-current=\"page\">")), "{h}");
     assert!(!h.contains("role=\"switch\""), "모듈 화면에서는 켜고 끄지 않는다(연결 설정으로)");
-    assert!(h.contains("data-code=\"module_slot\""), "{h}");
     let md = request(s.served, "GET", "/modules/rondo.md", None, &served_headers()).text();
     assert!(md.contains("## 론도가 읽는 기억"), "{md}");
     assert!(md.contains("새 서버는 러스트로"), "{md}");
@@ -255,7 +254,7 @@ fn on_without_a_token_is_waiting_with_a_warning_tab() {
     assert!(h.contains("<span class=\"vh\">, 연결 전</span>"), "{h}");
     // 모듈 화면: 무엇이 빠졌고 어떻게 만드는지
     let v = page(s.served, "/modules/rondo.json");
-    assert_eq!(codes(&v), ["link_waiting", "module_slot"]);
+    assert_eq!(codes(&v), ["link_waiting"]);
     let note = blocks(&v).iter().find(|b| b["code"] == "link_waiting").unwrap();
     assert_eq!(note["level"], "warn");
     assert!(note["text"].as_str().unwrap().contains("engram-token --config <설정 파일> --new rondo --scope rondo"), "{note}");

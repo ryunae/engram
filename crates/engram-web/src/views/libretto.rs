@@ -686,7 +686,7 @@ fn dropped_row(web: &Web, p: &Value, today: jiff::civil::Date) -> Row {
 fn section(
     role: &'static str,
     title: &'static str,
-    note: &'static str,
+    note: Option<&'static str>,
     label: Option<String>,
     rows: Vec<Row>,
     empty: &'static str,
@@ -696,7 +696,7 @@ fn section(
     Block::Section(Section {
         role,
         title,
-        note: Some(note),
+        note,
         style: Style::List,
         groups: vec![Group { label, rows }],
         empty,
@@ -803,7 +803,7 @@ pub async fn module_blocks(web: &Web, who: &Caller, fresh: bool) -> (Vec<Block>,
                 .collect();
             todo.sort_by(|a, b| held(b).cmp(&held(a)).then_with(|| newest("edited")(a, b)));
             fix.extend(todo.into_iter().map(|p| post_fix_row(web, p, today)));
-            out.push(section("libretto-fix", words::LIB_FIX, words::LIB_FIX_NOTE, None, fix, words::LIB_FIX_EMPTY));
+            out.push(section("libretto-fix", words::LIB_FIX, None, None, fix, words::LIB_FIX_EMPTY));
         }
         Err(e) => out.push(list_fail(e)),
     }
@@ -819,12 +819,12 @@ pub async fn module_blocks(web: &Web, who: &Caller, fresh: bool) -> (Vec<Block>,
             _ => None,
         };
         let rows: Vec<Row> = shown.into_iter().map(|p| post_out_row(web, p, today)).collect();
-        out.push(section("libretto-posts", words::LIB_POSTS, words::LIB_POSTS_NOTE, label, rows, words::LIB_POSTS_EMPTY));
+        out.push(section("libretto-posts", words::LIB_POSTS, None, label, rows, words::LIB_POSTS_EMPTY));
         let mut dropped = by_state(&["dropped"]);
         dropped.sort_by(newest("edited"));
         if !dropped.is_empty() {
             let rows = dropped.into_iter().map(|p| dropped_row(web, p, today)).collect();
-            out.push(section("libretto-dropped", words::LIB_DROPPED, words::LIB_DROPPED_NOTE, None, rows, words::LIB_DROPPED_EMPTY));
+            out.push(section("libretto-dropped", words::LIB_DROPPED, Some(words::LIB_DROPPED_NOTE), None, rows, words::LIB_DROPPED_EMPTY));
         }
     }
 
@@ -858,9 +858,9 @@ pub async fn module_blocks(web: &Web, who: &Caller, fresh: bool) -> (Vec<Block>,
                 })
                 .collect();
             if list.is_none() {
-                out.push(section("libretto-sent", words::LIB_SENT, words::LIB_SENT_NOTE, None, sent, words::LIB_SENT_EMPTY));
+                out.push(section("libretto-sent", words::LIB_SENT, Some(words::LIB_SENT_NOTE), None, sent, words::LIB_SENT_EMPTY));
             } else if !sent.is_empty() {
-                out.push(section("libretto-sent", words::LIB_SENT, words::LIB_SENT_WAIT_NOTE, None, sent, words::LIB_SENT_EMPTY));
+                out.push(section("libretto-sent", words::LIB_SENT, Some(words::LIB_SENT_WAIT_NOTE), None, sent, words::LIB_SENT_EMPTY));
             }
         }
         Err(e) => out.push(list_fail(e)),

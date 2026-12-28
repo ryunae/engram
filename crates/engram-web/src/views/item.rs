@@ -345,13 +345,16 @@ pub fn plan(item: &Value, links: Option<&Value>, today: Date, write: bool, old: 
     };
     let mut out = Vec::new();
     if kind == "task" {
+        // 열린 할 일은 당연한 상태라 줄을 두지 않는다(막힘, 끝남, 그만둠만)
         let st = match s(item, "status") {
-            Some("blocked") => words::BLOCKED,
-            Some("done") => words::STATUS_DONE,
-            Some("cancelled") => words::ITEM_DROPPED,
-            _ => words::STATUS_TODO,
+            Some("blocked") => Some(words::BLOCKED),
+            Some("done") => Some(words::STATUS_DONE),
+            Some("cancelled") => Some(words::ITEM_DROPPED),
+            _ => None,
         };
-        out.push(line("status", words::PLAN_STATUS, st.to_owned()));
+        if let Some(st) = st {
+            out.push(line("status", words::PLAN_STATUS, st.to_owned()));
+        }
     }
     if let Some(d) = date_of(item, "day") {
         let mut v = words::day_label(d, today);
@@ -645,7 +648,7 @@ async fn link_form(web: &Web, b: Option<String>, item: &Value, links: Option<&Va
                     })
                 })
                 .collect();
-            ("before", words::LINK_BEFORE_TITLE, words::LINK_BEFORE_NOTE, words::EMPTY_LINK_BEFORE, rows)
+            ("before", words::LINK_BEFORE_TITLE, Some(words::LINK_BEFORE_NOTE), words::EMPTY_LINK_BEFORE, rows)
         }
         ("with", "task" | "event") => {
             let linked: Vec<String> = list(item, "with").iter().filter_map(|w| int(w, "id")).collect();
@@ -665,7 +668,7 @@ async fn link_form(web: &Web, b: Option<String>, item: &Value, links: Option<&Va
                     rows.push(r);
                 }
             }
-            ("with", words::LINK_WITH_TITLE, words::LINK_WITH_NOTE, words::EMPTY_LINK_WITH, rows)
+            ("with", words::LINK_WITH_TITLE, None, words::EMPTY_LINK_WITH, rows)
         }
         _ => return None,
     };
@@ -673,7 +676,7 @@ async fn link_form(web: &Web, b: Option<String>, item: &Value, links: Option<&Va
     Some(LinkForm {
         code,
         title,
-        note: Some(note),
+        note,
         find: here.clone(),
         q: q.to_owned(),
         rows: rows.into_iter().take(LINK_TOP).collect(),
@@ -719,7 +722,7 @@ fn stars_form(item: &Value, ask: &Ask, map: Option<&Value>) -> Option<FixForm> {
         code: "item",
         act,
         picks_title: words::FIX_STARS,
-        picks_note: Some(words::FIX_STARS_NOTE),
+        picks_note: None,
         picks_empty: words::FIX_STARS_EMPTY,
         picks,
         next: None,
