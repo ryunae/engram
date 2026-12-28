@@ -3,6 +3,9 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* 아래에 붙은 막대(폰 탭, 입력 칸, 장애 띠) 밑으로 숨지 않게: 키보드로 옮겨 가거나 화면이 항목으로 굴러갈 때 그만큼 띄운다 */
+html { scroll-padding-bottom: calc(var(--tabs-h) + var(--cap-h) + env(safe-area-inset-bottom, 0px)); }
+html:has(body.banded) { scroll-padding-bottom: calc(var(--tabs-h) + var(--cap-h) + var(--band-h) + env(safe-area-inset-bottom, 0px)); }
 body {
   margin: 0;
   background: var(--bg);
@@ -160,6 +163,9 @@ form.act { display: contents; }
 .ask .who b { color: var(--ink); }
 .ask .q { font-weight: var(--w-strong); overflow-wrap: anywhere; }
 .ask .w { font-size: var(--fs-btn); color: var(--sub); overflow-wrap: anywhere; }
+/* 폰: 카드 단추 셋(받아들이기, 나중에, 그대로 두기)이 360 폭에서도 한 줄에 들게 여백을 줄인다. 768 부터는 보통 단추 */
+.ask .acts { gap: var(--sp-1); }
+.ask .acts .b { padding: 0 var(--sp-2); gap: var(--sp-1); }
 
 /* 지금 막대: 위아래로 붙어 다닌다 */
 .nowbar {
@@ -619,12 +625,16 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
 .dempty { margin: 0; padding: calc(var(--sp-4) * 3) var(--sp-4); color: var(--sub); }
 
 @media (min-width: 768px) {
+  .ask .acts { gap: 6px; }
+  .ask .acts .b { padding: 0 var(--sp-3); gap: 6px; }
   .botc .row:has(> .acts) { grid-template-columns: 44px 22px minmax(0, 1fr) auto; }
   .botc .row > .acts { grid-column: auto; padding-bottom: 0; margin-left: 0; }
   .map .ch { font-size: 14px; }
   .map .nm { font-size: 13px; }
   .map .ct { font-size: 11px; }
   body { padding-bottom: var(--dock-h); }
+  html { scroll-padding-bottom: var(--cap-h); }
+  html:has(body.banded) { scroll-padding-bottom: calc(var(--cap-h) + var(--band-h)); }
   .dock { bottom: 0; }
   .cap { border-left: 1px solid var(--line); border-right: 1px solid var(--line); border-radius: var(--r-m) var(--r-m) 0 0; }
   .tabs {
