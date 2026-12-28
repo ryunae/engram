@@ -142,6 +142,14 @@ pub const ACTIONS: &[Action] = &[
     built(act("star_skip", Post, "/about/{star}/split/skip", Who::Human, L::None, words::ACT_STAR_SKIP)),
     built(act("task_done", Post, "/tasks/{id}/done", Who::Both, L::None, words::ACT_TASK_DONE)),
     built(act("task_drop", Post, "/tasks/{id}/drop", Who::Both, L::None, words::ACT_TASK_DROP)),
+    // 끝낸 할 일과 그만둔 할 일을 다시 연다. 반복 할 일의 다음 차례는 그대로 둔다
+    built(act("task_reopen", Post, "/tasks/{id}/reopen", Who::Both, L::None, words::ACT_TASK_REOPEN)),
+    // 노트, 기록, 일정을 휴지통으로 보내고(cancelled) 되살린다. 사람만 한다
+    built(act("item_trash", Post, "/items/{id}/trash", Who::Human, L::None, words::ACT_ITEM_TRASH)),
+    built(act("item_restore", Post, "/items/{id}/restore", Who::Human, L::None, words::ACT_ITEM_RESTORE)),
+    // 앞일(depends_on)과 함께하는 사람, 장소(with) 잇기와 떼기. `{link}` 는 연결 번호다
+    built(act("link_add", Post, "/items/{id}/links", Who::Both, L::None, words::ACT_LINK_ADD)),
+    built(act("link_remove", Post, "/items/{id}/links/{link}/remove", Who::Both, L::None, words::ACT_LINK_REMOVE)),
     act("delegate", Post, "/delegations", Who::Human, L::None, words::ACT_DELEGATE),
     built(act("propose", Post, "/proposals", Who::Bot, L::None, words::ACT_PROPOSE)),
     built(act("accept", Post, "/proposals/{id}/accept", Who::Human, L::None, words::ACT_ACCEPT)),
@@ -250,6 +258,8 @@ mod tests {
                 "star_unpin",
                 "star_split",
                 "star_skip",
+                "item_trash",
+                "item_restore",
                 "delegate",
                 "accept",
                 "reject",
@@ -286,6 +296,11 @@ mod tests {
         assert_eq!(find("libretto_send").path_with(&["301"]).as_deref(), Some("/modules/libretto/send/301"));
         assert_eq!(find("libretto_again").path_with(&["7"]).as_deref(), Some("/modules/libretto/sends/7/again"));
         assert_eq!(find("libretto_cancel").path_with(&["7"]).as_deref(), Some("/modules/libretto/sends/7/cancel"));
+        assert_eq!(find("task_reopen").path_with(&["201"]).as_deref(), Some("/tasks/201/reopen"));
+        assert_eq!(find("item_trash").path_with(&["301"]).as_deref(), Some("/items/301/trash"));
+        assert_eq!(find("item_restore").path_with(&["301"]).as_deref(), Some("/items/301/restore"));
+        assert_eq!(find("link_add").path_with(&["201"]).as_deref(), Some("/items/201/links"));
+        assert_eq!(find("link_remove").path_with(&["201", "2020"]).as_deref(), Some("/items/201/links/2020/remove"));
     }
 
     #[test]
@@ -299,7 +314,7 @@ mod tests {
         for name in ["libretto_send", "libretto_again", "libretto_cancel"] {
             assert_eq!(gate(find(name), &bot, Door::Served, &h), Err((403, "human_only")), "봇은 밖으로 보내지 못한다: {name}");
         }
-        for name in ["star_fix", "star_move", "star_rename", "star_merge", "star_add"] {
+        for name in ["star_fix", "star_move", "star_rename", "star_merge", "star_add", "item_trash", "item_restore"] {
             assert_eq!(gate(find(name), &bot, Door::Local, &h), Err((403, "human_only")), "{name}");
         }
         assert_eq!(gate(find("propose"), &Caller::Local, Door::Local, &h), Err((403, "bot_only")));

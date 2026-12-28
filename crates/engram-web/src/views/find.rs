@@ -102,6 +102,7 @@ pub async fn load(web: &Web, who: &Caller, q: &str) -> Doc {
         empty,
         more: 0,
         next: None,
+        more_href: None,
     }));
     d
 }

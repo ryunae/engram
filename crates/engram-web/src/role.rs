@@ -113,3 +113,15 @@ pub const SEND_BODY: &str = "send-body";
 pub const LIBRETTO_SIDE: &str = "libretto-side";
 pub const LIBRETTO_GO: &str = "libretto-go";
 pub const LIBRETTO_OPEN: &str = "libretto-open";
+/// 할 일 다 보기(`/tasks`)의 구역(`data-section`): 밀린 일, 오늘, 날짜 있는 할 일, 날짜 없는 할 일, 오늘 끝낸 일.
+pub const SEC_TASKS_LATE: &str = "tasks-late";
+pub const SEC_TASKS_TODAY: &str = "tasks-today";
+pub const SEC_TASKS_AHEAD: &str = "tasks-ahead";
+pub const SEC_TASKS_UNDATED: &str = "tasks-undated";
+pub const SEC_TASKS_DONE: &str = "tasks-done";
+/// 항목 화면의 상태 동작 줄(끝내기, 그만두기, 다시 열기, 휴지통으로, 되살리기).
+pub const ITEM_ACTS: &str = "item-acts";
+/// 잇기 양식(앞일, 사람과 장소), 그 여는 길(자세히 칸의 「더 잇기」), 떼기 단추가 있는 이어진 항목.
+pub const LINK_FORM: &str = "link-form";
+pub const LINK_OPEN: &str = "link-open";
+pub const LINKED: &str = "linked";

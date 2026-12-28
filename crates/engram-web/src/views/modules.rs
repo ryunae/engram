@@ -156,6 +156,7 @@ async fn rondo_memories(web: &Web, who: &Caller) -> Block {
         empty: words::RONDO_MEMS_EMPTY,
         more,
         next: None,
+        more_href: None,
     })
 }
 

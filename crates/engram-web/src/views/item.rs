@@ -19,7 +19,7 @@ use jiff::civil::Date;
 use crate::Web;
 use crate::actions::find;
 use crate::api::{ApiFail, bearer};
-use crate::doc::{Act, Block, Doc, Edit, FixForm, ItemView, Kind, Pick, PlanLine, Tab, Toast, Turn, Who, You};
+use crate::doc::{Act, Block, Doc, Edit, FixForm, ItemView, Kind, LinkForm, Pick, PlanLine, PlanLink, Row, Tab, Toast, Turn, Who, You};
 use crate::guard::Caller;
 use crate::words;
 
@@ -34,6 +34,12 @@ pub const FIELD_MAX: usize = 200;
 pub const JOIN_PARTS: u32 = 5;
 /// `[[이름]]` 을 눌렀을 때 받는 이름 길이(API `/names` 의 한도).
 pub const NAME_MAX: usize = 200;
+/// 태그 칸 글 한도, 태그 수와 한 태그 글자 수(옛 화면은 10개였다. 새 화면은 조금 넉넉히 둔다).
+pub const TAGS_TEXT_MAX: usize = 1000;
+pub const TAGS_MAX: usize = 20;
+pub const TAG_CHARS: usize = 40;
+/// 잇기 양식에 보이는 고를 줄 수. 넘으면 찾는 낱말로 좁힌다.
+pub const LINK_TOP: usize = 30;
 
 fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
     match v {
@@ -300,6 +306,7 @@ pub struct Draft {
     pub end_day: Option<String>,
     pub repeat: Option<String>,
     pub project: Option<String>,
+    pub tags: Option<String>,
     pub fields: Vec<(String, String)>,
 }
 
@@ -323,12 +330,19 @@ pub fn repeat_text(item: &Value) -> String {
 }
 
 /// 할 일·일정 자세히(화면 14). 노트와 작업일지에는 없다. `links` 는 `GET /links` 의 답(앞일·뒷일)이다.
-pub fn plan(item: &Value, links: Option<&Value>, today: Date) -> Vec<PlanLine> {
+/// `write` 면 이어진 항목마다 떼기 단추를, 사람과 장소와 앞일(할 일만)에 「더 잇기」를 단다. 이을 것이 없어도 그 줄을 보인다.
+/// `old` 는 옛 화면 주소다(사람과 장소는 새 화면에 없어 옛 화면으로 간다).
+pub fn plan(item: &Value, links: Option<&Value>, today: Date, write: bool, old: Option<&str>) -> Vec<PlanLine> {
     let kind = s(item, "kind").unwrap_or("");
     if !matches!(kind, "task" | "event") {
         return Vec::new();
     }
-    let line = |key, label, value: String| PlanLine { key, label, value, links: Vec::new() };
+    let id = int(item, "id").unwrap_or_default();
+    let here = format!("{PREFIX}{id}");
+    let line = |key, label, value: String| PlanLine { key, label, value, links: Vec::new(), add: None };
+    let remove = |link: Option<String>| {
+        link.filter(|_| write).and_then(|l| Act::new(find("link_remove"), &[&id, &l], false)).map(|a| a.with("back", Some(here.clone())))
+    };
     let mut out = Vec::new();
     if kind == "task" {
         let st = match s(item, "status") {
@@ -364,32 +378,72 @@ pub fn plan(item: &Value, links: Option<&Value>, today: Date) -> Vec<PlanLine> {
     if let Some(a) = s(item, "assignee").filter(|a| !a.is_empty()) {
         out.push(line("assignee", words::PLAN_ASSIGNEE, a.to_owned()));
     }
-    let with: Vec<&str> = list(item, "with").iter().filter_map(|w| s(w, "name")).collect();
-    if !with.is_empty() {
-        out.push(line("with", words::PLAN_WITH, with.join(", ")));
+    // 사람과 장소(with 연결). 새 화면에 사람 화면이 없어 옛 화면의 그 사람으로 간다
+    let with: Vec<PlanLink> = list(item, "with")
+        .iter()
+        .filter_map(|w| {
+            let name = s(w, "name")?;
+            Some(PlanLink {
+                title: name.to_owned(),
+                href: old.zip(int(w, "id")).map(|(o, i)| format!("{o}/project/{i}")),
+                done: false,
+                remove: remove(int(w, "link_id")),
+            })
+        })
+        .collect();
+    if !with.is_empty() || write {
+        out.push(PlanLine {
+            key: "with",
+            label: words::PLAN_WITH,
+            value: String::new(),
+            links: with,
+            add: write.then(|| format!("{here}?link=with")),
+        });
     }
     // 앞일: 이 일이 기다리는 일(depends_on 나가는 연결), 뒷일: 이 일을 기다리는 일(들어오는 연결)
     for (dir, key, label) in [("out", "before", words::PLAN_BEFORE), ("in", "after", words::PLAN_AFTER)] {
-        let rows: Vec<(String, String, bool)> = links
+        let rows: Vec<PlanLink> = links
             .map(|l| list(l, dir))
             .unwrap_or(&[])
             .iter()
             .filter(|x| s(x, "kind") == Some("depends_on"))
             .filter_map(|x| {
                 let it = get(x, "item")?;
-                let id = int(it, "id")?;
-                Some((
-                    s(it, "title").unwrap_or("").to_owned(),
-                    format!("{PREFIX}{id}"),
-                    matches!(s(it, "status"), Some("done" | "cancelled")),
-                ))
+                let other = int(it, "id")?;
+                Some(PlanLink {
+                    title: s(it, "title").unwrap_or("").to_owned(),
+                    href: Some(format!("{PREFIX}{other}")),
+                    done: matches!(s(it, "status"), Some("done" | "cancelled")),
+                    remove: remove(int(x, "id")),
+                })
             })
             .collect();
-        if !rows.is_empty() {
-            out.push(PlanLine { key, label, value: String::new(), links: rows });
+        let add = (write && key == "before" && kind == "task").then(|| format!("{here}?link=before"));
+        if !rows.is_empty() || add.is_some() {
+            out.push(PlanLine { key, label, value: String::new(), links: rows, add });
         }
     }
     out
+}
+
+/// 항목 화면의 상태 동작. 열린 할 일은 끝내기와 그만두기, 닫힌 할 일은 다시 열기, 노트와 작업일지와 일정은 휴지통으로
+/// (휴지통에 있으면 되살리기). 모두 읽은 판(`v`)을 보내고 이 화면으로 돌아온다.
+pub fn status_acts(item: &Value) -> Vec<Act> {
+    let Some(id) = int(item, "id") else { return Vec::new() };
+    let version = int(item, "version");
+    let status = s(item, "status").unwrap_or("");
+    let names: &[&str] = match (s(item, "kind").unwrap_or(""), status) {
+        ("task", "todo" | "blocked") => &["task_done", "task_drop"],
+        ("task", "done" | "cancelled") => &["task_reopen"],
+        ("note" | "log" | "event", "cancelled") => &["item_restore"],
+        ("note" | "log" | "event", _) => &["item_trash"],
+        _ => &[],
+    };
+    names
+        .iter()
+        .filter_map(|n| Act::new(find(n), &[&id], false))
+        .map(|a| a.with("v", version.clone()).with("back", Some(format!("{PREFIX}{id}"))))
+        .collect()
 }
 
 #[derive(Clone, Debug, Default)]
@@ -406,6 +460,11 @@ pub struct Ask<'a> {
     pub moved: Option<&'a str>,
     /// 긴 본문의 쪽(`?part=`).
     pub part: Option<&'a str>,
+    /// 잇기 양식을 연다(`?link=before|with`)와 그 찾는 낱말(`q`).
+    pub link: Option<&'a str>,
+    pub q: Option<&'a str>,
+    /// 끝내기, 그만두기 뒤의 되돌릴 변경(`<항목>-<판>`).
+    pub change: Option<&'a str>,
 }
 
 fn old_base(web: &Web) -> Option<String> {
@@ -427,7 +486,9 @@ pub fn view(
     let version = int(item, "version").unwrap_or_default();
     let kind = kind_of(item);
     let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
-    let plan = plan(item, links, today);
+    let write = you.can_write() && you.can(find("link_add"));
+    let old = old_base(web);
+    let plan = plan(item, links, today, write, old.as_deref());
     let mut meta = Vec::new();
     // 할 일·일정은 상태, 날짜, 시각, 프로젝트를 자세히 칸(plan)에 보인다. 노트는 둘째 줄에
     if plan.is_empty() {
@@ -455,7 +516,6 @@ pub fn view(
     });
     let body = s(item, "body").unwrap_or("").to_owned();
     let whole = body_whole(item);
-    let old = old_base(web);
     let read = read.unwrap_or_else(|| Reading { body: body.clone(), ..Reading::default() });
     let body_html = body_html(&read, s(item, "title").unwrap_or(""), links, old.as_deref());
     let turn = read.page.map(|(page, pages)| Turn { page, pages, base: format!("{PREFIX}{id}") });
@@ -491,6 +551,7 @@ pub fn view(
             end_day: event.then(|| d.end_day.unwrap_or_else(|| now("end_day"))),
             repeat: dated.then(|| d.repeat.unwrap_or_else(|| repeat_text(item))),
             project: dated.then(|| d.project.unwrap_or_else(|| now("project"))),
+            tags: Some(d.tags.unwrap_or_else(|| tags_of(item).join(" "))),
             fields: field_vals,
             body_off,
         }
@@ -523,7 +584,101 @@ pub fn view(
         margin: Vec::new(),
         stars: stars_of(item),
         send: None,
+        acts: status_acts(item),
+        link_form: None,
     }
+}
+
+/// 붙은 태그(`/item` 의 tags).
+pub fn tags_of(item: &Value) -> Vec<String> {
+    list(item, "tags").iter().filter_map(|t| if let Value::Str(x) = t { Some(x.clone()) } else { None }).collect()
+}
+
+/// 찾는 낱말이 제목에 있는가(영문은 대소문자를 가리지 않는다). 낱말이 비면 다 맞다.
+fn matches_q(title: &str, q: &str) -> bool {
+    let q = q.trim().to_lowercase();
+    q.is_empty() || title.to_lowercase().contains(&q)
+}
+
+/// 잇기 양식(`?link=before|with`). 앞일은 열린 할 일(`GET /todos`)에서 이 일과 이미 이은 것을 빼고, 사람과 장소는
+/// `GET /projects?subkinds=person,place` 에서 이미 이은 것을 뺀다. 고를 줄은 `LINK_TOP` 개까지, 나머지는 수만 보인다.
+async fn link_form(web: &Web, b: Option<String>, item: &Value, links: Option<&Value>, code: &str, q: &str) -> Option<LinkForm> {
+    let id = int(item, "id")?;
+    let kind = s(item, "kind").unwrap_or("");
+    let here = format!("{PREFIX}{id}");
+    let add = |to: &str, link: &str| {
+        Act::new(find("link_add"), &[&id], false)
+            .map(|a| a.with("kind", Some(link.to_owned())).with("to", Some(to.to_owned())).with("back", Some(here.clone())))
+    };
+    let (code, title, note, empty, rows): (&'static str, _, _, _, Vec<Row>) = match (code, kind) {
+        ("before", "task") => {
+            let linked: Vec<String> = links
+                .map(|l| list(l, "out"))
+                .unwrap_or(&[])
+                .iter()
+                .filter(|x| s(x, "kind") == Some("depends_on"))
+                .filter_map(|x| get(x, "item").and_then(|i| int(i, "id")))
+                .collect();
+            let todos = web.api.get(b, "/todos".to_owned()).await.ok()?;
+            let today = s(&todos, "today").and_then(|t| t.parse::<Date>().ok());
+            let rows = list(&todos, "tasks")
+                .iter()
+                .filter_map(|t| {
+                    let tid = int(t, "id")?;
+                    let title = s(t, "title").unwrap_or("");
+                    (tid != id && !linked.contains(&tid) && matches_q(title, q)).then(|| {
+                        let mut r = Row::new(Kind::Task, title);
+                        r.id = Some(tid.clone());
+                        r.href = Some(format!("{PREFIX}{tid}"));
+                        if let Some(d) = s(t, "day") {
+                            // 날짜는 다른 줄처럼 오늘, 내일, 12월 30일 수요일 꼴로
+                            let day = d.parse::<Date>().ok().zip(today).map(|(d, t)| words::day_label(d, t));
+                            r.meta.push(day.unwrap_or_else(|| d.to_owned()));
+                        }
+                        if let Some(p) = s(t, "project").filter(|p| !p.is_empty()) {
+                            r.meta.push(p.to_owned());
+                        }
+                        r.acts = add(&tid, "depends_on").into_iter().collect();
+                        r
+                    })
+                })
+                .collect();
+            ("before", words::LINK_BEFORE_TITLE, words::LINK_BEFORE_NOTE, words::EMPTY_LINK_BEFORE, rows)
+        }
+        ("with", "task" | "event") => {
+            let linked: Vec<String> = list(item, "with").iter().filter_map(|w| int(w, "id")).collect();
+            let got = web.api.get(b, "/projects?subkinds=person,place".to_owned()).await.ok()?;
+            let mut rows = Vec::new();
+            for (sub, word) in [("person", words::LINK_PERSON), ("place", words::LINK_PLACE)] {
+                for p in list(&got, sub) {
+                    let Some(pid) = int(p, "id") else { continue };
+                    let name = s(p, "name").unwrap_or("");
+                    if linked.contains(&pid) || !matches_q(name, q) {
+                        continue;
+                    }
+                    let mut r = Row::new(Kind::Person, name);
+                    r.id = Some(pid.clone());
+                    r.meta.push(word.to_owned());
+                    r.acts = add(&pid, "with").into_iter().collect();
+                    rows.push(r);
+                }
+            }
+            ("with", words::LINK_WITH_TITLE, words::LINK_WITH_NOTE, words::EMPTY_LINK_WITH, rows)
+        }
+        _ => return None,
+    };
+    let more = rows.len().saturating_sub(LINK_TOP);
+    Some(LinkForm {
+        code,
+        title,
+        note: Some(note),
+        find: here.clone(),
+        q: q.to_owned(),
+        rows: rows.into_iter().take(LINK_TOP).collect(),
+        more,
+        empty,
+        cancel: here,
+    })
 }
 
 /// 영역 연결로 바로 붙은 별(번호, 이름, 큰 별 이름). 떼고 옮길 수 있는 것이다.
@@ -587,13 +742,57 @@ fn stars_of(item: &Value) -> Vec<(String, String)> {
 }
 
 /// 저장 뒤와 거절 뒤의 알림. 별을 고쳤으면 뗀 수와 그 묶음을 되돌리는 단추(돌아올 곳은 이 화면)를 둔다.
-fn toast(ask: &Ask, id: &str, title: &str) -> Option<Toast> {
+/// 할 일을 끝내거나 그만둔 뒤에는 되돌리기를(`change`, 돌아올 곳은 이 화면), 휴지통으로 보낸 뒤에는 되살리기를 둔다.
+fn toast(ask: &Ask, id: &str, title: &str, version: &str) -> Option<Toast> {
     if let Some(code) = ask.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)) {
         return Some(Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }
-    let code = ["saved", "unchanged", "accepted", "rejected", "star_moved", "star_removed", "set_reverted", "set_partly", "lib_sent"]
-        .into_iter()
-        .find(|c| Some(*c) == ask.did)?;
+    let code = [
+        "saved",
+        "unchanged",
+        "accepted",
+        "rejected",
+        "star_moved",
+        "star_removed",
+        "set_reverted",
+        "set_partly",
+        "lib_sent",
+        "done",
+        "done_next",
+        "dropped",
+        "reverted",
+        "reopened",
+        "reopened_repeat",
+        "trashed",
+        "restored",
+        "linked",
+        "unlinked",
+    ]
+    .into_iter()
+    .find(|c| Some(*c) == ask.did)?;
+    let here = format!("{PREFIX}{id}");
+    match code {
+        "done" | "done_next" | "dropped" => {
+            let undo = ask
+                .change
+                .and_then(crate::views::now::change_id)
+                .filter(|(i, _)| *i == id && code != "done_next")
+                .and_then(|(i, v)| Act::new(find("revert_change"), &[&format!("{i}-{v}")], false))
+                .map(|a| a.with("back", Some(here.clone())));
+            // 지금 화면의 글(「지난 것으로 갔습니다」)은 이 화면에 맞지 않는다
+            let text = match code {
+                "done" => words::did("closed", title),
+                "done_next" => words::did("closed_next", title),
+                _ => words::did(code, title),
+            };
+            return Some(Toast { code, text, warn: false, undo });
+        }
+        "trashed" => {
+            let undo = Act::new(find("item_restore"), &[id], false).map(|a| a.with("v", Some(version.to_owned())).with("back", Some(here)));
+            return Some(Toast { code, text: words::did(code, title), warn: false, undo });
+        }
+        _ => {}
+    }
     if code == "star_moved" || code == "star_removed" {
         let n = ask.moved.filter(|n| digits(n)).and_then(|n| n.parse().ok()).unwrap_or(0);
         let undo = crate::views::stars::undo_set(ask.set, &format!("{PREFIX}{id}"));
@@ -606,6 +805,21 @@ fn toast(ask: &Ask, id: &str, title: &str) -> Option<Toast> {
 pub const SAY_CODES: &[&str] = &[
     "version_conflict",
     "not_found",
+    "not_task",
+    "not_open",
+    "not_closed",
+    "not_trashable",
+    "in_trash",
+    "not_in_trash",
+    "not_latest",
+    "cannot_revert",
+    "repeat_no_undo",
+    "link_cycle",
+    "invalid_link",
+    "link_self",
+    "not_linkable",
+    "link_gone",
+    "bad_form",
     "proposal_closed",
     "proposal_stale",
     "text_moved",
@@ -667,23 +881,31 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
     if fixing && it.edit.as_ref().is_none_or(|e| !e.open) {
         it.stars_form = stars_form(&item, ask, map.as_ref()).map(Box::new);
     }
+    // 잇기 양식(?link=before|with). 고를 것을 못 읽으면 양식 없이 항목만 보인다
+    if let Some(code) = ask.link.filter(|_| you.can_write() && you.can(find("link_add")))
+        && it.edit.as_ref().is_none_or(|e| !e.open)
+        && it.stars_form.is_none()
+    {
+        it.link_form = link_form(web, b.clone(), &item, links.as_ref().ok(), code, ask.q.unwrap_or("")).await.map(Box::new);
+    }
     // 여백은 곁가지라 제안 목록을 못 읽어도 항목은 보인다(고칠 때 여백은 접는다)
     if let Ok(list) = &open
         && it.edit.as_ref().is_none_or(|e| !e.open)
         && it.stars_form.is_none()
+        && it.link_form.is_none()
     {
         let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
         it.margin = crate::views::proposal::rows(web, list, today, Some(&format!("{PREFIX}{id}"))).0;
     }
     // 리베레토 칸도 곁가지라 못 읽으면 빠진다(고칠 때는 접는다)
-    if it.edit.as_ref().is_none_or(|e| !e.open) && it.stars_form.is_none() {
+    if it.edit.as_ref().is_none_or(|e| !e.open) && it.stars_form.is_none() && it.link_form.is_none() {
         it.send = crate::views::libretto::side(web, who, &item).await;
     }
     let wide = !it.margin.is_empty();
     let mut d = Doc::page(format!("{PREFIX}{id}"), format!("{} | {}", it.title, words::ITEM_TITLE), Tab::Now, you);
     d.wide = wide;
     d.capture_key = Some(engram_cli::ids::uuid4().replace('-', ""));
-    d.toast = toast(ask, id, &it.title);
+    d.toast = toast(ask, id, &it.title, &it.version);
     d.blocks.push(Block::Item(Box::new(it)));
     d
 }
