@@ -392,12 +392,17 @@ fn motion_on_a_phone_and_wide() {
     a.check(&mut c, "motion wide");
 }
 
-/// 식단 한 줄과 찾기. 폰에서 끼니 칩이 보이고 넣으면 알림이 뜬다. `?낱말` 은 찾기 화면으로 가고, 찾기 화면은 네 폭에서 넘치지 않는다.
+/// 식단 한 줄과 찾기, 식단 표. 폰에서 끼니 칩이 보이고 넣으면 알림이 뜬다. `?낱말` 은 찾기 화면으로 가고, 찾기 칸으로 다시 찾고
+/// 종류 칩과 더보기가 된다. 뜻이 비슷한 것은 쪽이 뜬 뒤 맨 아래에 붙는다. 식단 표의 적기 칸으로 넣으면 표로 돌아와 오늘 줄이 맨 위다.
+/// 찾기 화면과 식단 표는 네 폭과 밝음·어둠에서 넘치지 않고 누르는 것은 44 이상이다. 768 부터 표 머리 줄이 보인다.
 #[test]
 fn meal_and_find_on_every_width() {
     let (api, _) = fake_api(200);
     let s = site(&api.url(), "");
     let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
     let mut c = Checks::new(file!());
     let mut b = Browser::launch();
     let url = format!("http://127.0.0.1:{}/now", s.local);
@@ -417,36 +422,81 @@ fn meal_and_find_on_every_width() {
     p.press("Enter");
     p.wait_for("location.pathname === '/find'");
     p.wait_for("document.readyState === 'complete'");
-    a.eq(p.count("[data-role=section][data-section=found] [data-role=row]"), 2, "찾은 줄 둘");
+    a.eq(p.count("[data-role=section][data-section=found] [data-role=row]"), 5, "찾은 줄 다섯(끝낸 일, 그만둔 일 포함)");
+    a.eq(p.value("#q-find"), "여행".to_owned(), "찾기 칸에 지금 찾는 말");
+    p.wait_for("!!document.querySelector('[data-section=near] [data-role=row]')");
+    a.eq(p.count("[data-role=find-near-later]"), 0, "나중 칸은 받은 조각으로 바뀐다");
+    a.eq(p.count("[data-section=near] [data-role=row]"), 1, "뜻이 비슷한 것 하나");
+    // 종류 칩: 할 일만
+    p.click("[data-role=find-kinds] a[data-code=task]");
+    p.wait_for("location.search.includes('k=task') && document.readyState === 'complete'");
+    a.eq(p.count("[data-section=found] [data-role=row]"), 3, "할 일만(끝낸 일, 그만둔 일 포함)");
+    // 찾기 칸으로 다시 찾고 더보기
+    p.fill("#q-find", "메모");
+    p.press("Enter");
+    p.wait_for("decodeURIComponent(location.search).includes('메모') && document.readyState === 'complete'");
+    a.ok(p.eval("location.search").as_str().is_some_and(|q| q.contains("k=task")), "고른 종류는 남는다");
+    p.click("[data-role=find-kinds] a[data-code=all]");
+    p.wait_for("!location.search.includes('k=') && document.readyState === 'complete'");
+    a.eq(p.count("[data-section=found] [data-role=row]"), 50, "처음 50개");
+    p.click("[data-section=found] [data-role=more] a");
+    p.wait_for("location.search.includes('n=100') && document.readyState === 'complete'");
+    a.eq(p.count("[data-section=found] [data-role=row]"), 100, "더보기로 100개");
+    // 식단 표: 적기 칸으로 넣으면 표로 돌아온다
+    p.goto(&format!("http://127.0.0.1:{open}/about/_meals"));
+    p.wait_for("document.readyState === 'complete'");
+    a.eq(p.count("[data-role=table-row]"), 50, "식단 50일");
+    p.fill("[data-role=meal-add] input[name=text]", "저녁 카레");
+    p.press("Enter");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=ate]')");
+    a.eq(p.eval("location.pathname").as_str().map(str::to_owned), Some("/about/_meals".to_owned()), "표로 돌아온다");
+    let first = p.text("[data-role=table-row]");
+    a.ok(first.contains("오늘") && first.contains("비빔밥") && first.contains("카레"), format!("오늘 줄이 맨 위 {first}"));
     a.check(&mut c, "meal and find on a phone");
     drop(p);
 
-    let find = format!("http://127.0.0.1:{}/find?q=%EC%97%AC%ED%96%89", s.local);
-    for (w, h, kind) in VIEWS {
+    let find = format!("http://127.0.0.1:{open}/find?q=%EC%97%AC%ED%96%89");
+    let meals = format!("http://127.0.0.1:{open}/about/_meals");
+    for (w, h, kind, scheme) in VIEWS.into_iter().flat_map(|(w, h, k)| [(w, h, k, "light"), (w, h, k, "dark")]) {
         let mut view = View::new(w, h);
+        view.color_scheme = scheme;
         if kind == "phone" {
             view = view.phone();
         } else if kind == "pad" {
             view.touch = true;
         }
         let mut p = b.page(view, move |r| forward(open, to, true, r));
-        p.goto(&find);
-        p.wait_for("document.readyState === 'complete'");
-        let what = format!("find {w}");
-        let mut a = Asserts::default();
-        a.eq(p.count("[data-role=row] a.t[href^='/items/']"), 2, format!("{what} 제목은 항목 화면으로 잇는 링크"));
-        a.eq(p.count("[data-role=capture] input[name=text]"), 1, format!("{what} 입력 칸"));
-        let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
-        a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
-        let small = p.eval(SMALL_TARGETS);
-        a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
-        let errors = p.errors(&[]);
-        a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
-        if let Some(d) = &shots {
-            std::fs::create_dir_all(d).unwrap();
-            shoot(&mut p, d, &format!("find-{w}"), w, h, false);
+        for (url, name) in [(&find, "find"), (&meals, "meals")] {
+            p.goto(url);
+            p.wait_for("document.readyState === 'complete'");
+            let what = format!("{name} {w} {scheme}");
+            let mut a = Asserts::default();
+            if name == "find" {
+                p.wait_for("!!document.querySelector('[data-section=near] [data-role=row]')");
+                a.eq(p.count("[data-role=row] a.t[href^='/items/']"), 6, format!("{what} 제목은 항목 화면으로 잇는 링크"));
+            } else {
+                a.eq(p.count("a[data-role=table-row][href^='/items/']"), 50, format!("{what} 줄 전체가 항목 링크"));
+                let head = p.eval("getComputedStyle(document.querySelector('.ltab .thd')).display").as_str().map(str::to_owned);
+                a.eq(head.as_deref() != Some("none"), w >= 768, format!("{what} 표 머리 줄은 768 부터"));
+                // 같은 칸은 줄마다 같은 자리(768 부터)
+                if w >= 768 {
+                    let lefts = p.eval("[...document.querySelectorAll('.ltab .tr')].slice(0, 5).map(r => Math.round(r.querySelectorAll('.tc')[1].getBoundingClientRect().left))");
+                    let lefts: Vec<i64> = lefts.as_array().unwrap().iter().map(|x| x.as_i64().unwrap()).collect();
+                    a.ok(lefts.windows(2).all(|x| x[0] == x[1]), format!("{what} 점심 칸 자리 {lefts:?}"));
+                }
+            }
+            a.eq(p.count("[data-role=capture] input[name=text]"), 1, format!("{what} 입력 칸"));
+            let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+            a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+            let small = p.eval(SMALL_TARGETS);
+            a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+            let errors = p.errors(&[]);
+            a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+            if let Some(d) = &shots {
+                shoot(&mut p, d, &format!("{name}-{w}-{scheme}"), w, h, false);
+            }
+            a.check(&mut c, &what);
         }
-        a.check(&mut c, &what);
     }
 }
 

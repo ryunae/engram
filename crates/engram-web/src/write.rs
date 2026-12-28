@@ -75,7 +75,7 @@ const BODY_MAX: usize = 16 * 1024;
 const EDIT_BODY_MAX: usize = 128 * 1024;
 const OPEN: [&str; 2] = ["todo", "blocked"];
 /// 식단 틀 이름(하루 기록 틀, `POST /daily`).
-const MEAL_TYPE: &str = "식단";
+const MEAL_TYPE: &str = crate::meals::TYPE;
 
 /// 거절: (상태 코드, 까닭 코드).
 type Fail = (u16, &'static str);
@@ -250,6 +250,27 @@ async fn write_on_day(web: &Web, who: &Caller, form: &Form) -> Result<Done, Fail
         item.push(("tags", Value::List(line.tags.iter().map(Value::str).collect())));
     }
     send_capture(web, who, item, raw, &key, true, &line.title).await
+}
+
+/// 식단 표의 적기 칸(`POST /items`, 칸 kind=meal 과 text). 입력 칸의 `식단 점심 비빔밥` 과 같은 쓰기이고, 앞의 종류 낱말은
+/// 없어도 된다(`점심 비빔밥`, `어제 저녁 김치찌개`). 끼니 낱말이 없으면 거절한다.
+async fn write_meal(web: &Web, who: &Caller, form: &Form) -> Result<Done, Fail> {
+    let raw = form.get("text").unwrap_or("").trim();
+    if raw.is_empty() {
+        return Err((422, "empty_text"));
+    }
+    let line =
+        if raw.split_whitespace().next() == Some(crate::meals::TYPE) { raw.to_owned() } else { format!("{} {raw}", crate::meals::TYPE) };
+    let p = match capture::parse(&line) {
+        Line::Write(p) if p.kind == capture::Kind::Meal => p,
+        _ => return Err((422, "meal_needs_slot")),
+    };
+    if let Some(why) = p.problem() {
+        return Err((422, why));
+    }
+    let key = form_key(form)?;
+    let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
+    meal(web, who, &p, &line, &key, today).await
 }
 
 fn dict(pairs: Vec<(&str, Value)>) -> Value {
@@ -2320,6 +2341,8 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
             Err((status, code)) if fmt == Format::Html => return edit_again(web, who, first, &form, status, code).await,
             got => got,
         },
+        // 식단 표의 적기 칸(칸 kind=meal)은 식단 표로 돌아간다
+        "write" if form.get("kind") == Some("meal") => return answer_to(fmt, write_meal(web, who, &form).await, crate::views::meals::PATH),
         // 일정 화면의 고른 날에 넣기(칸 day)는 그 화면으로 돌아간다
         "write" if form.get("day").is_some() => return answer_to(fmt, write_on_day(web, who, &form).await, &task_back(&form)),
         "write" => write_line(web, who, &form).await,

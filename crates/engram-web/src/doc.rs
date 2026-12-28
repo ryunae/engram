@@ -338,6 +338,33 @@ pub enum Block {
     Memory(Box<crate::memory::MemoryView>),
     /// 일정 화면(`/events`, 달·주·사흘 칸과 날짜 목록). 내용과 .md·.json 은 `events`, HTML 은 `parts::cal`.
     Cal(Box<crate::events::CalView>),
+    /// 찾기 칸과 그 아래 거르기 칩(공용 부품). 찾기 화면과 식단 표가 쓴다.
+    FindBar(FindBar),
+    /// 쪽이 뜬 뒤에 읽는 칸(HTML 에만). 느린 읽기를 쪽 아래에 나중에 붙인다. .md·.json 은 그 자리에 다 읽은 것을 싣는다.
+    Later(Later),
+    /// 식단 표(`/about/_meals`, 날마다 끼니 칸). 내용과 .md·.json 은 `meals`, HTML 은 `parts::meals`.
+    Meals(Box<crate::meals::MealsView>),
+}
+
+/// 찾기 칸(공용 부품). 찾는 말 칸 하나와 찾기 단추(GET 양식), 그 아래 칩 줄. 칩은 거르기이고 누르면 같은 찾는 말로 다시 연다.
+#[derive(Clone, Debug)]
+pub struct FindBar {
+    /// 양식이 가는 곳(GET).
+    pub action: String,
+    /// 칸 이름(읽는 사람에게만 들린다. 보이는 이름은 칸 안의 흐린 글).
+    pub label: &'static str,
+    pub placeholder: &'static str,
+    pub q: String,
+    /// 찾는 말과 함께 보낼 숨은 칸(고른 칩의 값).
+    pub keep: Vec<(&'static str, String)>,
+    pub chips: Vec<Chip>,
+}
+
+/// 쪽이 뜬 뒤 읽어 그 자리를 바꾸는 칸. `href` 는 HTML 조각을 주는 주소다.
+#[derive(Clone, Debug)]
+pub struct Later {
+    pub role: &'static str,
+    pub href: String,
 }
 
 /// 리베레토로 보낼 글. 보내기 전 확인(`check`)과 보낸 줄 하나(`sent`)가 같은 부품이다. 나갈 제목과 본문은 받는 쪽에 가는
@@ -1328,6 +1355,7 @@ impl Doc {
                 Block::Ledger(v) => crate::ledger::acts(v).into_iter().for_each(|a| add(a.action)),
                 Block::Memory(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::Cal(v) => v.acts().into_iter().for_each(|a| add(a.action)),
+                Block::Meals(v) => v.add.iter().for_each(|a| add(a.action)),
                 _ => {}
             }
         }
@@ -2276,7 +2304,21 @@ fn block_json(b: &Block) -> Value {
         Block::Ledger(v) => crate::ledger::to_json(v),
         Block::Memory(v) => crate::memory::to_json(v),
         Block::Cal(v) => crate::events::to_json(v),
+        Block::FindBar(b) => find_bar_json(b),
+        Block::Later(l) => Value::dict([("role", Value::str(l.role)), ("href", Value::str(&l.href))]),
+        Block::Meals(v) => crate::meals::to_json(v),
     }
+}
+
+/// 찾기 칸(공용 부품)의 .json: 가는 곳, 지금 찾는 말, 함께 보낼 칸, 거르기 칩.
+pub(crate) fn find_bar_json(b: &FindBar) -> Value {
+    Value::dict([
+        ("role", Value::str(role::FIND_BAR)),
+        ("action", Value::str(&b.action)),
+        ("q", Value::str(&b.q)),
+        ("keep", Value::Dict(b.keep.iter().map(|(k, v)| ((*k).to_owned(), Value::str(v))).collect())),
+        ("chips", Value::List(b.chips.iter().map(chip_json).collect())),
+    ])
 }
 
 fn chip_json(c: &Chip) -> Value {
@@ -2756,6 +2798,30 @@ fn row_md(out: &mut String, r: &Row) {
     }
 }
 
+/// 찾기 칸: 찾는 말과 거르기 칩(링크). 찾는 말을 바꾸려면 `GET <action>?q=` 이다.
+pub(crate) fn find_bar_md(b: &FindBar) -> String {
+    let mut out = String::new();
+    let keep: String = b.keep.iter().map(|(k, v)| format!("&{k}={}", engram_core::py::quote_plus(v))).collect();
+    out.push_str(&format!("- {}: `GET {}?q=<찾는 말>{keep}`", b.label, b.action));
+    if !b.q.is_empty() {
+        out.push_str(&format!(" | {} {}", words::FIND_NOW, md_inline(&b.q)));
+    }
+    out.push('\n');
+    if !b.chips.is_empty() {
+        let chips: Vec<String> = b
+            .chips
+            .iter()
+            .map(|c| {
+                let label = md_inline(&c.label);
+                if c.here { format!("**{label}**") } else { format!("[{label}]({})", c.href) }
+            })
+            .collect();
+        out.push_str(&format!("- {}\n", chips.join(" | ")));
+    }
+    out.push('\n');
+    out
+}
+
 pub fn to_md(d: &Doc, tz: &str) -> String {
     let mut out = String::new();
     out.push_str(&format!("# {}\n\n", md_inline(&d.title)));
@@ -2836,6 +2902,10 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Ledger(v) => out.push_str(&crate::ledger::to_md(v)),
             Block::Memory(v) => out.push_str(&crate::memory::to_md(v)),
             Block::Cal(v) => out.push_str(&crate::events::to_md(v)),
+            Block::FindBar(b) => out.push_str(&find_bar_md(b)),
+            // 나중에 읽는 칸은 HTML 에만 있다(.md 는 그 자리에 다 읽은 것을 싣는다)
+            Block::Later(_) => {}
+            Block::Meals(v) => out.push_str(&crate::meals::to_md(v)),
         }
     }
     if d.path.is_some() {

@@ -588,7 +588,29 @@ pub const SEAT_APPROVE: &str = "승인";
 pub const SEAT_CODE_LABEL: &str = "승인 숫자 여섯 자리";
 pub const SEC_FOUND: &str = "찾은 것";
 pub const EMPTY_FOUND: &str = "찾은 것이 없습니다";
-pub const EMPTY_FIND_ASK: &str = "입력 칸에 ?와 함께 찾을 낱말을 적어 주세요";
+/// 빈 찾기와 잘못 쓴 거르기에는 거르기 꼴(옛 화면 찾기와 같다)을 함께 보인다.
+pub const EMPTY_FIND_ASK: &str =
+    "찾을 낱말을 적어 주세요. 거르기: tag:태그 area:별이름 kind:task after:2026-12-01 before:2027-01-01 -뺄낱말";
+pub const EMPTY_FIND_BAD: &str =
+    "거르기를 읽지 못했습니다. 쓰는 꼴: tag:태그 area:별이름 kind:task after:2026-12-01 before:2027-01-01 -뺄낱말";
+pub const EMPTY_FIND_AREA: &str = "그 이름의 별이 없습니다";
+pub const FIND_LABEL: &str = "찾는 말";
+pub const FIND_PLACEHOLDER: &str = "할 일, 노트, 일정 찾기";
+pub const FIND_BUTTON: &str = "찾기";
+pub const FIND_NOW: &str = "지금 찾는 말";
+pub const FIND_ALL: &str = "전체";
+pub const SEC_NEAR: &str = "뜻이 비슷한 것";
+pub const EMPTY_NEAR: &str = "뜻이 비슷한 것이 없습니다";
+/// 한 번에 다 보이는 찾은 것의 끝. 더 좁히라고 말한다.
+pub const FIND_CAP: &str = "1000개까지 보입니다. 낱말이나 거르기로 좁혀 주세요";
+/// 찾은 것 맨 아래 묶음 이름(끝내거나 그만둔 할 일).
+pub fn find_closed(done: usize, dropped: usize) -> String {
+    match (done, dropped) {
+        (d, 0) => format!("끝낸 일 {d}"),
+        (0, x) => format!("그만둔 일 {x}"),
+        (d, x) => format!("끝낸 일 {d} | 그만둔 일 {x}"),
+    }
+}
 pub const ME: &str = "나";
 pub const BLOCKED: &str = "막힘";
 pub const ALL_DAY: &str = "종일";
@@ -1106,6 +1128,15 @@ pub const STARS_SMALL: &str = "작은 별";
 pub const STARS_SMALL_EMPTY: &str = "지도 밖의 별이 없습니다";
 pub const STARS_FLOATING: &str = "떠 있는 것";
 pub const STARS_MEMORY: &str = "기억";
+pub const STARS_MEALS: &str = "식단";
+pub const MEALS_DAY: &str = "날짜";
+pub const MEALS_EMPTY: &str = "아직 적은 식단이 없습니다";
+pub const MEALS_EMPTY_FIND: &str = "그 낱말이 든 식단이 없습니다";
+pub const MEALS_FIND_LABEL: &str = "식단에서 찾기";
+pub const MEALS_FIND_PLACEHOLDER: &str = "식단에서 찾기";
+pub const MEAL_ADD_LABEL: &str = "식단 적기";
+pub const MEAL_ADD_PLACEHOLDER: &str = "점심 비빔밥";
+pub const MEAL_ADD: &str = "적기";
 pub const STARS_OWN: &str = "아래 별 밖";
 pub const STARS_ALL: &str = "모두";
 pub const STARS_BACK: &str = "별자리 모두";
@@ -1398,6 +1429,8 @@ pub fn llms_txt() -> String {
     s.push_str("- 별 고치기(노트 떼기와 옮기기, POST /about/<별 번호>/fix, POST /items/<번호>/stars/fix)와 이름 바꾸기(POST /about/<별 번호>/rename)도 사람만 한다. 봇은 제안으로 남긴다\n");
     s.push_str("- 별 합치기(POST /about/<별 번호>/merge, 칸 into)도 사람만 한다. 미리 보기는 /about/<별>.md?merge=1&into=<합칠 별 번호>\n");
     s.push_str("- [/events.md](/events.md): 일정. 달(?m=2026-12), 주(?w=그 주의 아무 날), 사흘(?t=첫날), 고른 날(&d=). 고른 날부터 42일의 일정과 할 일. 고른 날에 일정 넣기는 POST /items(칸 text 는 '15:00 회의' 나 '15:00~16:30 회의', day=2026-12-28)\n");
+    s.push_str("- /find.md?q=<찾는 말>: 찾기. 낱말이 든 것(점수 순, 50개씩 더보기는 &n=100, 종류는 &k=task|event|note)과 끝내거나 그만둔 할 일, 뜻이 비슷한 것. 거르기는 tag: area: kind: after: before: -낱말\n");
+    s.push_str("- [/about/_meals.md](/about/_meals.md): 식단(날마다 끼니 칸, 새 날부터 50일, 찾기는 ?q=). 적기는 POST /items(칸 kind=meal, text 는 '점심 비빔밥' 이나 '어제 저녁 김치찌개')\n");
     s.push_str("- [/old.md](/old.md): 아직 옛 화면에만 있는 것과 그 옛 화면 주소(옛 화면 주소가 설정에 있을 때만)\n");
     s.push_str("- /calendar.ics: 일정 달력 구독(읽기 전용 iCalendar). 옛 화면과 같은 주소, 같은 내용\n\n");
     s.push_str("## 토큰\n\n");

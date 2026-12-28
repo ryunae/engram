@@ -6,6 +6,7 @@ pub mod find;
 pub mod item;
 pub mod ledger;
 pub mod libretto;
+pub mod meals;
 pub mod media;
 pub mod memory;
 pub mod modules;
@@ -31,7 +32,7 @@ use axum::routing::get;
 
 use crate::Web;
 use crate::actions::Action;
-use crate::doc::{Doc, FailKind, Go, to_json, to_md};
+use crate::doc::{Block, Doc, FailKind, Go, Tab, to_json, to_md};
 use crate::format::Format;
 use crate::guard::Caller;
 use crate::parts;
@@ -242,8 +243,19 @@ async fn events_page(State(web): State<Arc<Web>>, Extension(who): Extension<Call
 async fn find_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
-    let q = query.get("q").and_then(|v| v.first()).map_or("", String::as_str);
-    let mut d = find::load(&web, &who, q).await;
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = find::Ask { q: one("q").unwrap_or(""), k: one("k"), n: one("n") };
+    // 뜻이 비슷한 것(쪽이 뜬 뒤 붙이는 HTML 조각). 줄이 없으면 빈 몸이다
+    if fmt == Format::Html && one("part") == Some(find::PART) {
+        let mut d = Doc::page(find::PATH, String::new(), Tab::Now, crate::doc::You::of(&who));
+        if let Some(sec) = find::near(&web, &who, &ask).await {
+            d.blocks.push(Block::Section(sec));
+            item::link_rows(&mut d);
+        }
+        let body = d.blocks.iter().map(|b| parts::block(b, &d.you).into_string()).collect::<String>();
+        return Response::builder().header(CONTENT_TYPE, "text/html; charset=utf-8").header(VARY, "Accept").body(Body::from(body)).unwrap();
+    }
+    let mut d = find::load(&web, &who, &ask, fmt == Format::Html).await;
     item::link_rows(&mut d);
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
@@ -407,6 +419,16 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
             item: one("item"),
         };
         let d = memory::load(&web, &who, &ask).await;
+        return show(&web, &who, req.headers(), d, req.uri(), fmt).await;
+    }
+    // 식단 표(옛 화면 틀 표와 첫 화면 식단 칸에서 옮김)
+    if t == stars::Target::Meals {
+        let ask = meals::Ask {
+            q: one("q"),
+            n: one("n"),
+            flash: now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") },
+        };
+        let d = meals::load(&web, &who, &ask).await;
         return show(&web, &who, req.headers(), d, req.uri(), fmt).await;
     }
     let all = |k: &str| query.get(k).map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default();

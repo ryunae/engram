@@ -8,9 +8,9 @@ use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
-    Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, FixForm, Go, ItemView, Kind, Lane, Level, Link, LinkForm,
-    LinkView, MapView, Mark, MergeForm, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox,
-    Section, SendDiff, SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who, You,
+    Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, FindBar, Fix, FixForm, Go, ItemView, Kind, Lane, Later, Level, Link,
+    LinkForm, LinkView, MapView, Mark, MergeForm, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score,
+    SeatBox, Section, SendDiff, SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite, star_icon};
 use crate::role;
@@ -495,13 +495,7 @@ pub fn link_form(f: &LinkForm, you: &You) -> Html {
             @if let Some(n) = f.note { p.hint { span { (n) } } }
             form.edit method="get" action=(f.find) role="search" {
                 input type="hidden" name="link" value=(f.code);
-                div.fld {
-                    label.lb for="link-q" { (words::LINK_FIND_LABEL) }
-                    div.bar {
-                        span.in { input id="link-q" type="search" name="q" value=(f.q) maxlength="100" autocomplete="off"; }
-                        button.b.p type="submit" { (icon(Icon::Search, Size::Row)) span { (words::LINK_FIND) } }
-                    }
-                }
+                (search_field("link-q", words::LINK_FIND_LABEL, true, &f.q, None, 100, words::LINK_FIND))
             }
             @if f.rows.is_empty() {
                 p.empty { (f.empty) }
@@ -510,6 +504,97 @@ pub fn link_form(f: &LinkForm, you: &You) -> Html {
             }
             @if f.more > 0 { p.more data-role=(role::MORE) { (words::more(f.more)) } }
             div.acts { a.b href=(f.cancel) { (icon(Icon::Reject, Size::Row)) span { (words::LINK_CLOSE) } } }
+        }
+    }
+}
+
+/// 찾는 말 칸 한 줄(공용 부품): 칸 이름, 찾는 말 칸, 찾기 단추. 잇기 양식(`link_form`)과 찾기 칸(`find_bar`)이 같은 부품이다.
+/// 칸 이름을 숨기면(`show_label` 거짓) 읽는 사람에게만 들리고 보이는 이름은 칸 안의 흐린 글이다.
+fn search_field(id: &str, label: &str, show_label: bool, q: &str, placeholder: Option<&str>, max: usize, button: &str) -> Html {
+    html! {
+        div.fld {
+            label.lb.vh[!show_label] for=(id) { (label) }
+            div.bar {
+                span.in { input id=(id) type="search" name="q" value=(q) maxlength=(max) autocomplete="off" placeholder=[placeholder]; }
+                button.b.p type="submit" { (icon(Icon::Search, Size::Row)) span { (button) } }
+            }
+        }
+    }
+}
+
+/// 찾기 칸(공용 부품): 찾는 말 칸 하나와 찾기 단추(GET 양식), 그 아래 거르기 칩 줄. 찾기 화면과 식단 표가 쓴다.
+/// 주소의 찾는 말(`q`), 보인 수(`n`), 고른 칩 값은 알림 뒤에도 주소에 남긴다(web.js 의 `data-keep-query`): 새로 열어도 같은 결과다.
+pub fn find_bar(b: &FindBar) -> Html {
+    let id = format!("q-{}", b.action.trim_start_matches('/').replace('/', "-"));
+    let keep = std::iter::once("q n").chain(b.keep.iter().map(|(k, _)| *k)).collect::<Vec<_>>().join(" ");
+    html! {
+        div.findb data-role=(role::FIND_BAR) data-keep-query=(keep) {
+            form method="get" action=(b.action) role="search" {
+                @for (k, v) in &b.keep { input type="hidden" name=(k) value=(v); }
+                (search_field(&id, b.label, false, &b.q, Some(b.placeholder), crate::views::find::QUERY_MAX, words::FIND_BUTTON))
+            }
+            (chip_links(&b.chips, role::FIND_KINDS))
+        }
+    }
+}
+
+/// 쪽이 뜬 뒤 읽어 그 자리를 바꾸는 칸(공용 부품). 쪽 맨 아래에만 두어 읽은 뒤에도 위 내용이 밀리지 않는다.
+/// 받은 조각이 비면 칸이 없어진다(htmx `swapEmpty`). 스크립트가 없으면 그냥 빈 칸이다.
+pub fn later(l: &Later) -> Html {
+    html! { div data-role=(l.role) hx-get=(l.href) hx-trigger="load" hx-swap="outerHTML swapEmpty:true" {} }
+}
+
+/// 줄 전체가 링크인 표의 한 줄(`link_table`).
+pub struct TableLine<'a> {
+    pub href: &'a str,
+    /// 첫 칸(날짜 같은 줄 이름)과 그 옆 흐린 글(오늘, 어제).
+    pub lead: &'a str,
+    pub sub: Option<&'a str>,
+    /// 나머지 칸(`head` 와 같은 차례). 빈 글은 빈 칸이다.
+    pub cells: &'a [String],
+}
+
+/// 줄 전체가 링크인 표(공용 부품, 식단 표가 처음 씀). 768 부터 머리 줄과 칸이 줄을 맞추고, 폰은 칸 이름을 앞에 단 쌓은 줄이며
+/// 빈 칸은 감춘다. 줄 끝에 화살표만 있고, 올리면 줄 전체가 밝아진다(UI 규칙 8). 칸 이름은 넓은 화면에서도 읽는 사람에게 들린다.
+pub fn link_table(what: &'static str, lead_head: &str, head: &[String], lines: &[TableLine<'_>]) -> Html {
+    html! {
+        div.ltab data-role=(what) {
+            div.thd aria-hidden="true" {
+                span { (lead_head) }
+                @for h in head { span { (h) } }
+            }
+            @for l in lines {
+                a.tr href=(l.href) data-role=(role::TABLE_ROW) {
+                    span.tl0 { b { (l.lead) } @if let Some(s) = l.sub { small { (s) } } }
+                    @for (h, c) in head.iter().zip(l.cells) {
+                        span.tc.nil[c.is_empty()] data-role=(role::TABLE_CELL) { span.tk { (h) } span.tv { (c) } }
+                    }
+                    (icon(Icon::Chev, Size::Small))
+                }
+            }
+        }
+    }
+}
+
+/// 식단 표(`/about/_meals`): 식단 적기 칸, 식단에서 찾기, 날마다 끼니 칸 표, 더보기.
+pub fn meals(v: &crate::meals::MealsView, you: &You) -> Html {
+    let add = v.add.as_ref().filter(|a| you.can_write() && you.can(a.action));
+    let lines: Vec<TableLine<'_>> =
+        v.days.iter().map(|d| TableLine { href: &d.href, lead: &d.label, sub: d.near, cells: &d.cells }).collect();
+    html! {
+        section.meals data-role=(role::MEALS) aria-label=(words::STARS_MEALS) {
+            @if let Some(a) = add { (add_line(a, v.key.as_deref(), role::MEAL_ADD, words::MEAL_ADD_LABEL, words::MEAL_ADD_PLACEHOLDER)) }
+            (find_bar(&v.find))
+            @if v.days.is_empty() {
+                p.empty { (v.empty) }
+            } @else {
+                (link_table(role::LINK_TABLE, words::MEALS_DAY, &v.slots, &lines))
+            }
+            @if let Some(h) = &v.more_href {
+                p.more data-role=(role::MORE) { a.b href=(h) { (icon(Icon::Chev, Size::Row)) span { (words::more_link(v.more)) } } }
+            } @else if v.more > 0 {
+                p.more data-role=(role::MORE) { (words::more(v.more)) }
+            }
         }
     }
 }
@@ -1022,6 +1107,9 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Ledger(v) => ledger(v, you),
         Block::Memory(v) => memory(v, you),
         Block::Cal(v) => cal(v, you),
+        Block::FindBar(b) => find_bar(b),
+        Block::Later(l) => later(l),
+        Block::Meals(v) => meals(v, you),
     }
 }
 

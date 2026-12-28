@@ -207,3 +207,16 @@ pub const CAL_SLOT: &str = "cal-slot";
 pub const CAL_VIEWS: &str = "cal-views";
 pub const CAL_DAY: &str = "cal-day";
 pub const CAL_ADD: &str = "cal-add";
+/// 찾기 칸(공용 부품 `parts::find_bar`)과 그 칩 줄. 찾기 화면은 종류 칩(`data-code` 는 all, task, event, note)이다.
+pub const FIND_BAR: &str = "find-bar";
+pub const FIND_KINDS: &str = "find-kinds";
+/// 찾기 화면의 뜻으로 찾은 것(`data-section`)과, 쪽이 뜬 뒤 그것을 읽어 오는 칸.
+pub const SEC_NEAR: &str = "near";
+pub const FIND_NEAR_LATER: &str = "find-near-later";
+/// 식단 표(`/about/_meals`)와 그 안: 머리 줄, 날 하나(`data-day`, `data-id`, 줄 전체가 그날 식단 노트로 가는 링크), 끼니 칸
+/// (`data-slot`), 끼니 적기 칸. 표 모양은 공용 부품 `parts::link_table` 이다.
+pub const MEALS: &str = "meals";
+pub const LINK_TABLE: &str = "link-table";
+pub const TABLE_ROW: &str = "table-row";
+pub const TABLE_CELL: &str = "table-cell";
+pub const MEAL_ADD: &str = "meal-add";
