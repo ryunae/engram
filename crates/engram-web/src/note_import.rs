@@ -8,11 +8,13 @@
 //! - 첫 글줄이 `# 제목` 이면 그 글이 제목이고, 아니면 파일 이름(끝말 뺌)이, 그것도 비면 「가져온 노트」가 제목이다.
 //! - 한 번에 50개, 한 파일 4만 자까지(16만 바이트가 넘는 파일은 읽지 않는다). 고른 태그가 모든 노트에 붙는다.
 //!
-//! 쓰기: 파일마다 `POST /capture` 에 노트 하나(새 노트와 같은 길). 접수 열쇠(`source_key`)는 제목, 본문, 태그의 SHA-256 앞
-//! 16바이트라 같은 파일을 다시 가져오면 API 가 새로 만들지 않는다(`replayed`): 「이미 있음」, 그 노트가 휴지통에 있으면 「휴지통에
-//! 있음」으로 센다. 그래서 결과 화면을 새로 고쳐 다시 보내도 노트가 늘지 않는다. 비밀 값처럼 보이는 글(API 422 `secret`)과 API 가
-//! 받지 않는 글(400)은 건너뛰고, API 에 닿지 않으면 거기서 멈춘다(남은 파일은 「보내지 못함」).
-//! 옛 화면은 열쇠를 다르게 만들어서, 옛 화면에서 가져온 파일을 여기서 다시 가져오면 새 노트가 된다.
+//! 쓰기: 파일마다 `POST /capture` 에 노트 하나. 보내는 글과 접수 열쇠(`source_key`)는 옛 화면과 같다(edit.js `ilog`·`irid` 와
+//! statuspage `note`): 글은 「제목 줄, 본문」, 열쇠는 `dashboard:` 뒤에 `JSON.stringify([글, 태그])` 의 SHA-256 앞 16바이트,
+//! 노트는 그 글의 첫 줄이 제목이고 나머지가 본문이다(본문에 `# 제목` 줄은 없다). 그래서 같은 파일을 다시 가져오면 어느 화면에서
+//! 가져왔든 API 가 새로 만들지 않는다(`replayed`): 「이미 있음」, 그 노트가 휴지통에 있으면 「휴지통에 있음」으로 센다. 결과 화면을
+//! 새로 고쳐 다시 보내도 노트가 늘지 않는다. 태그는 같은 차례여야 같은 열쇠다. 옛 화면이 HTTPS 가 아니어서 무작위 열쇠를 쓴 것은
+//! 맞추지 못한다. 비밀 값처럼 보이는 글(API 422 `secret`)과 API 가 받지 않는 글(400)은 건너뛰고, API 에 닿지 않으면 거기서
+//! 멈춘다(남은 파일은 「보내지 못함」).
 //!
 //! 답: 화면 양식은 결과를 그 자리에서 그린다(200, 가져온 노트와 건너뛴 파일, 다시 고르는 양식). `.json`·`.md` 는 같은 결과를 준다.
 //! API, DB 함수, 마이그레이션은 바꾸지 않았다.
@@ -23,6 +25,7 @@ use axum::http::StatusCode;
 use axum::http::header::{CONTENT_TYPE, VARY};
 use axum::response::Response;
 use engram_core::json::{Value, dumps_indent};
+use engram_core::{nfc, py};
 use sha2::{Digest, Sha256};
 
 use crate::Web;
@@ -228,8 +231,8 @@ pub fn shape(name: &str, raw: &str) -> (String, String) {
     (title, body)
 }
 
-/// 올린 파일 하나를 노트의 (제목, 본문)으로. 본문 첫 줄이 `# 제목` 이다(새 노트와 같다). 안 되면 건너뛰는 까닭.
-pub fn note_of(up: &Upload, name: &str) -> Result<(String, String), &'static str> {
+/// 올린 파일 하나를 보낼 글(옛 화면 edit.js `ilog` 와 같다). 안 되면 건너뛰는 까닭.
+pub fn note_of(up: &Upload, name: &str) -> Result<String, &'static str> {
     let low = name.to_lowercase();
     if !EXTS.iter().any(|e| low.ends_with(e)) && !up.mime.starts_with("text/") {
         return Err("not_text");
@@ -239,18 +242,71 @@ pub fn note_of(up: &Upload, name: &str) -> Result<(String, String), &'static str
     }
     let text = decode(&up.bytes).ok_or("unreadable")?;
     let (title, body) = shape(name, &text);
-    let full = if body.is_empty() { format!("# {title}") } else { format!("# {title}\n\n{body}") };
-    crate::notes_write::note_text("", &full).map_err(|c| if c == "too_long" { "too_long" } else { "unreadable" })
+    let log = log_of(&title, &body);
+    if log.chars().count() > CHARS_MAX {
+        return Err("too_long");
+    }
+    Ok(log)
 }
 
-/// 접수 열쇠: 제목, 본문, 태그(길이를 앞에 붙여 이어 붙인 것)의 SHA-256 앞 16바이트.
-pub fn key_of(title: &str, body: &str, tags: &[String]) -> String {
-    let mut h = Sha256::new();
-    for part in [title, body].into_iter().chain(tags.iter().map(String::as_str)) {
-        h.update(format!("{}:", part.len()));
-        h.update(part);
+/// 보낼 글: 제목 줄, 본문이 있으면 줄바꿈 하나 뒤에 본문(옛 화면 edit.js `ilog` 의 끝).
+pub fn log_of(title: &str, body: &str) -> String {
+    if body.is_empty() { title.to_owned() } else { format!("{title}\n{body}") }
+}
+
+/// `JSON.stringify` 가 글 하나를 적는 모양(따옴표까지). 숨은 글자는 이미 빠졌지만 규칙대로 다 적는다.
+fn js_str(out: &mut String, s: &str) {
+    use std::fmt::Write;
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if u32::from(c) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
     }
-    h.finalize()[..16].iter().map(|b| format!("{b:02x}")).collect()
+    out.push('"');
+}
+
+/// 접수 열쇠(옛 화면 edit.js `irid` 와 같다): `JSON.stringify([글, 태그])` 의 UTF-8 SHA-256 앞 16바이트.
+pub fn key_of(log: &str, tags: &[String]) -> String {
+    let mut j = String::from("[");
+    js_str(&mut j, log);
+    j.push_str(",[");
+    for (i, t) in tags.iter().enumerate() {
+        if i > 0 {
+            j.push(',');
+        }
+        js_str(&mut j, t);
+    }
+    j.push_str("]]");
+    Sha256::digest(j.as_bytes())[..16].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// 옛 화면 제목 길이(statuspage `LOG_TITLE`). 첫 줄이 이보다 길면 117자와 「...」이 제목이고 본문은 글 전체다.
+const LOG_TITLE: usize = 120;
+
+/// 옛 화면 서버가 노트 남기기 글로 API 에 보내던 (글, 제목, 본문, 태그)(statuspage `clean`, `split_text`): NFC 로 바꾸고 앞뒤
+/// 빈칸을 뗀 글의 첫 줄이 제목, 나머지가 본문이다. 같은 열쇠에 같은 것을 보내야 API 가 앞서 만든 노트를 돌려준다(`replayed`).
+pub fn old_note(log: &str, tags: &[String]) -> (String, String, String, Vec<String>) {
+    let text = py::strip(&nfc(log)).to_owned();
+    let (first, rest) = text.split_once('\n').unwrap_or((text.as_str(), ""));
+    let first = py::strip(first);
+    let (title, body) = if first.chars().count() > LOG_TITLE {
+        (format!("{}...", py::strip_end(&py::slice(first, 0, LOG_TITLE - 3))), text.clone())
+    } else {
+        (first.to_owned(), py::strip(rest).to_owned())
+    };
+    let tags = tags.iter().map(|t| py::strip(&nfc(t)).to_owned()).collect();
+    (text, title, body, tags)
 }
 
 // --- 보내기 ---
@@ -281,15 +337,21 @@ fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
     }
 }
 
-async fn send(web: &Web, who: &Caller, title: &str, body: &str, tags: &[String]) -> Result<(Option<String>, String, State), Miss> {
-    let mut item = vec![("kind", Value::str("note")), ("title", Value::str(title)), ("body", Value::str(body))];
-    if !tags.is_empty() {
-        item.push(("tags", Value::List(tags.iter().map(Value::str).collect())));
-    }
+async fn send(web: &Web, who: &Caller, log: &str, tags: &[String]) -> Result<(Option<String>, String, State), Miss> {
+    let key = key_of(log, tags);
+    let (text, title, body, tags) = old_note(log, tags);
+    let item = vec![
+        ("kind", Value::str("note")),
+        ("title", Value::str(&title)),
+        ("body", Value::Str(body)),
+        // 옛 화면 서버는 태그가 없어도 빈 목록을 보냈다
+        ("tags", Value::List(tags.into_iter().map(Value::Str).collect())),
+    ];
     let mut req = vec![
-        ("source_key", Value::str(format!("web:import-{}", key_of(title, body, tags)))),
+        // 옛 화면 서버가 붙이던 머리(statuspage `source`)
+        ("source_key", Value::str(format!("dashboard:{key}"))),
         ("said_by", Value::str("user")),
-        ("text", Value::str(title)),
+        ("text", Value::Str(text)),
         ("items", Value::List(vec![dict(item)])),
     ];
     req.extend(crate::notes_write::owner(web));
@@ -314,7 +376,7 @@ async fn send(web: &Web, who: &Caller, title: &str, body: &str, tags: &[String])
         (true, true) => State::Gone,
         (true, false) => State::Had,
     };
-    Ok((id, shown.unwrap_or_else(|| title.to_owned()), state))
+    Ok((id, shown.unwrap_or(title), state))
 }
 
 /// 파일들을 차례로 노트로 만든다. API 에 닿지 않으면 멈추고 남은 파일은 「보내지 못함」이다.
@@ -328,14 +390,14 @@ async fn import(web: &Web, who: &Caller, files: &[Upload], tags: &[String]) -> (
             rows.push(FileRow { name, title: String::new(), id: None, state: State::Unsent });
             continue;
         }
-        let (title, body) = match note_of(up, &name) {
+        let log = match note_of(up, &name) {
             Ok(x) => x,
             Err(why) => {
                 rows.push(skip(name, why));
                 continue;
             }
         };
-        match send(web, who, &title, &body, tags).await {
+        match send(web, who, &log, tags).await {
             Ok((id, title, state)) => rows.push(FileRow { name, title, id, state }),
             Err(Miss::Skip(why)) => rows.push(skip(name, why)),
             Err(Miss::Stop(code)) => {
@@ -524,8 +586,9 @@ mod tests {
 
     #[test]
     fn note_of_skips_what_the_old_screen_skipped() {
-        assert_eq!(note_of(&up("a.md", "", b"# T\nbody"), "a.md"), Ok(("T".into(), "# T\n\nbody".into())));
-        assert_eq!(note_of(&up("a.log", "text/plain", b"x"), "a.log"), Ok(("a.log".into(), "# a.log\n\nx".into())));
+        assert_eq!(note_of(&up("a.md", "", b"# T\n\nbody"), "a.md"), Ok("T\nbody".into()));
+        assert_eq!(note_of(&up("a.log", "text/plain", b"x"), "a.log"), Ok("a.log\nx".into()));
+        assert_eq!(note_of(&up("a.md", "", b"# T"), "a.md"), Ok("T".into()));
         assert_eq!(note_of(&up("a.png", "image/png", b"x"), "a.png"), Err("not_text"));
         assert_eq!(note_of(&up("a.md", "", &vec![b'a'; FILE_BYTES_MAX + 1]), "a.md"), Err("too_long"));
         assert_eq!(note_of(&up("a.md", "", &vec![b'a'; CHARS_MAX + 1]), "a.md"), Err("too_long"));
@@ -534,12 +597,29 @@ mod tests {
         assert_eq!(file_title(&format!("{}.md", "가".repeat(TITLE_MAX + 5))).chars().count(), TITLE_MAX);
     }
 
+    /// 옛 화면 edit.js 의 `ilog`·`irid` 를 크로미움에서 그대로 돌려 얻은 열쇠(2026-12-29)와 같다.
     #[test]
-    fn same_text_and_tags_make_the_same_key() {
-        let k = key_of("T", "# T", &["a".into()]);
-        assert_eq!(k.len(), 32);
-        assert_eq!(k, key_of("T", "# T", &["a".into()]));
-        assert_ne!(k, key_of("T", "# T", &[]));
-        assert_ne!(key_of("ab", "c", &[]), key_of("a", "bc", &[]));
+    fn keys_match_the_old_screen() {
+        let key = |name: &str, raw: &str, tags: &[&str]| {
+            let (t, b) = shape(name, raw);
+            key_of(&log_of(&t, &b), &tags.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>())
+        };
+        let raw = "---\r\ntags: [a, b]\r\ndate: 2026-12-01\r\n---\r\n# 주간 \"회의\" ##\r\n\r\n- 첫째 \\ 둘째\r\n\t들여쓴 줄\u{200b}\r\n";
+        assert_eq!(key("회의 메모.md", raw, &["업무", "회의"]), "c6963526e71922dae929e52d99219579");
+        assert_eq!(key("그냥 글.txt", "\u{feff}첫 줄\n둘째 줄\n", &[]), "1874dc852f9d9df94c6b24140e6964a0");
+        assert_eq!(key("a.md", "# 제목만\n", &["x"]), "ece152f8bf8681e2f2feb8ae220e6cff");
+        let mut j = String::new();
+        js_str(&mut j, "\u{1}\u{8}\u{c}\u{1f}\u{7f}\u{2028}");
+        assert_eq!(j, "\"\\u0001\\b\\f\\u001f\u{7f}\u{2028}\"");
+    }
+
+    #[test]
+    fn old_note_splits_like_the_old_server() {
+        let tags = ["  e\u{301} ".to_owned()];
+        assert_eq!(old_note("제목\n\n본문 ", &tags), ("제목\n\n본문".into(), "제목".into(), "본문".into(), vec!["\u{e9}".into()]));
+        assert_eq!(old_note("제목만", &[]), ("제목만".into(), "제목만".into(), "".into(), vec![]));
+        let long = format!("{}\n글", "가".repeat(LOG_TITLE + 1));
+        let (_, title, body, _) = old_note(&long, &[]);
+        assert_eq!((title.chars().count(), title.ends_with("..."), body), (LOG_TITLE, true, long.clone()));
     }
 }

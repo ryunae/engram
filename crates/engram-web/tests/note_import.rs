@@ -111,14 +111,16 @@ fn files_become_notes_once() {
     assert_eq!(sent.len(), 3, "그림은 보내지 않는다");
     let it = &sent[0]["items"][0];
     assert_eq!(it["title"], "주간 회의");
-    assert_eq!(it["body"], "# 주간 회의\n\n- 예시 안건 하나\n- 예시 안건 둘\n\n> [!note]- 원래 속성\n> tags: [회의]\n> day: 2026-01-05");
+    assert_eq!(it["body"], "- 예시 안건 하나\n- 예시 안건 둘\n\n> [!note]- 원래 속성\n> tags: [회의]\n> day: 2026-01-05");
+    assert_eq!(sent[0]["text"], "주간 회의\n- 예시 안건 하나\n- 예시 안건 둘\n\n> [!note]- 원래 속성\n> tags: [회의]\n> day: 2026-01-05");
     assert_eq!(it["tags"], serde_json::json!(["가져옴", "메모"]));
     assert_eq!((&sent[0]["said_by"], &sent[0]["actor"]), (&serde_json::json!("user"), &serde_json::json!("user")));
-    let key = sent[0]["source_key"].as_str().unwrap();
-    assert!(key.starts_with("web:import-") && key.len() == "web:import-".len() + 32, "{key}");
+    // 열쇠와 보낸 글은 옛 화면(edit.js 와 statuspage)이 같은 파일과 태그로 보내던 것과 같다(크로미움에서 옛 코드로 셈)
+    assert_eq!(sent[0]["source_key"], "dashboard:a80e10d2e47c00fc12ef9ff51bda9a48");
     // EUC-KR 파일은 그 글로 읽고, 첫 줄이 # 제목이 아니면 파일 이름이 제목이다
     assert_eq!(sent[1]["items"][0]["title"], "메모");
-    assert_eq!(sent[1]["items"][0]["body"], "# 메모\n\n메모장 글\n둘째 줄");
+    assert_eq!(sent[1]["items"][0]["body"], "메모장 글\n둘째 줄");
+    assert_eq!(sent[1]["source_key"], "dashboard:8c2b14e524af55b0387d9138fdc806a1");
 
     // 같은 파일을 다시 가져오면 새로 만들지 않는다. 휴지통에 보낸 노트는 그렇다고 알린다
     trash(&store, "메모");
