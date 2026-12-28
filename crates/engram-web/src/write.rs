@@ -373,7 +373,13 @@ async fn remember(web: &Web, who: &Caller, p: &capture::Parsed, key: &str) -> Re
 }
 
 /// 식단은 날마다 노트 하나(`POST /daily`, 틀 식단)의 끼니 칸이다. 그 끼니에 이미 적힌 것이 있으면 뒤에 이어 적는다(덮어쓰지 않는다).
+/// 같은 양식 열쇠가 다시 오면(두 번 누름) 다시 하지 않고 첫째의 답을 준다. 둘째를 그대로 하면 첫째가 적은 것을 읽어
+/// 「그 끼니에 이미 같은 것」으로 거절했다.
 async fn meal(web: &Web, who: &Caller, p: &capture::Parsed, raw: &str, key: &str, today: jiff::civil::Date) -> Result<Done, Fail> {
+    web.once.run(&format!("meal:{key}"), (409, "form_busy"), || meal_put(web, who, p, raw, key, today)).await
+}
+
+async fn meal_put(web: &Web, who: &Caller, p: &capture::Parsed, raw: &str, key: &str, today: jiff::civil::Date) -> Result<Done, Fail> {
     let slot = p.sub.ok_or((422, "meal_needs_slot"))?;
     let day = p.date(today).unwrap_or(today).to_string();
     let b = bearer(who, || web.cfg.owner_token());
