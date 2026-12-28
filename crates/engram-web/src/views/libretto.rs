@@ -691,6 +691,7 @@ fn section(
         empty,
         more,
         next: None,
+        more_href: None,
     })
 }
 

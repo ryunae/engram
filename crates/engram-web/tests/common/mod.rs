@@ -83,7 +83,9 @@ pub fn agenda() -> Value {
 
 pub fn todos() -> Value {
     let mut tasks = vec![
+        json!({"id": 202, "title": "서류 챙기기", "status": "todo", "day": "2026-12-24", "project": null}),
         json!({"id": 201, "title": "보고서 초안 보내기", "status": "todo", "day": "2026-12-28", "project": "예시 프로젝트"}),
+        json!({"id": 203, "title": "견적 답 기다리기", "status": "blocked", "day": "2026-12-28", "project": null}),
         json!({"id": 221, "title": "자료 보내기", "status": "todo", "day": "2026-12-30", "project": null}),
     ];
     for (i, t) in
@@ -729,6 +731,26 @@ struct Store {
     next_id: i64,
     /// 리베레토 연결(보내는 쪽).
     lib: Lib,
+    /// 화면이 더한 연결: (연결 번호, 어디서, 어디로, 종류). 뗀 연결 번호는 `unlinked`.
+    linked: Vec<(i64, i64, i64, String)>,
+    unlinked: Vec<i64>,
+}
+
+/// 가짜 사람과 장소(`GET /projects?subkinds=person,place`). 601, 602 는 일정 401 과 함께한다.
+pub const PEOPLE: [(i64, &str, &str); 4] =
+    [(601, "예시 사람", "person"), (603, "다른 사람", "person"), (602, "예시 회의실", "place"), (604, "카페 창가", "place")];
+
+pub fn people() -> Value {
+    let rows = |sub: &str| {
+        Value::Array(
+            PEOPLE
+                .iter()
+                .filter(|p| p.2 == sub)
+                .map(|(id, name, sub)| json!({"id": id, "name": name, "subkind": sub, "status": "진행중"}))
+                .collect(),
+        )
+    };
+    json!({"person": rows("person"), "place": rows("place")})
 }
 
 /// 가짜 리베레토 연결. 스위치는 처음엔 닫힘, 보낼 준비(받는 주소와 토큰 파일)는 됨이다(시험만 `POST /libretto/_ready` 로 바꾼다).
@@ -895,6 +917,8 @@ impl Store {
             skipped: false,
             next_id: 900,
             lib: Lib::default(),
+            linked: Vec::new(),
+            unlinked: Vec::new(),
         };
         // 별(영역). 나누기 제안의 대상이다
         for (id, title) in [(STAR_BIG, "요리 연습"), (STAR_SUB, "식단 기록")] {
@@ -961,12 +985,53 @@ impl Store {
         add(203, "견적 답 기다리기", "blocked", 2, false);
         add(221, "자료 보내기", "todo", 1, false);
         add(231, "책장 정리", "todo", 1, true);
+        for (i, t) in ["사진 고르기", "글 다듬기", "자전거 손보기", "새 취미 찾기", "옛 메일 지우기", "화분 옮기기"].iter().enumerate()
+        {
+            add(232 + i as i64, t, "todo", 1, false);
+        }
+        // 오늘과 어제 끝낸 일(다시 열기의 대상)
+        add(101, "우유 사기", "done", 2, false);
+        add(111, "장보기", "done", 2, false);
         st.extra.entry(201).or_default().insert("project".into(), json!("예시 프로젝트"));
         st
     }
 
     /// `GET /links`(core.links_of 모양). 201 은 202 를 기다리고(앞일), 203 이 201 을 기다린다(뒷일). 관련 연결은 앞일이 아니다.
     fn links(&self, id: i64) -> Value {
+        let mut v = self.links_base(id);
+        for dir in ["out", "in"] {
+            v[dir].as_array_mut().unwrap().retain(|l| !self.unlinked.contains(&l["id"].as_i64().unwrap_or(0)));
+        }
+        for (lid, from, to, kind) in &self.linked {
+            if self.unlinked.contains(lid) || kind == "with" {
+                continue;
+            }
+            let (dir, other) = if *from == id {
+                ("out", *to)
+            } else if *to == id {
+                ("in", *from)
+            } else {
+                continue;
+            };
+            let it = self.item(other);
+            v[dir].as_array_mut().unwrap().push(json!({"id": lid, "kind": kind, "label": "", "props": {},
+                "item": {"id": other, "kind": it["kind"], "title": it["title"], "status": it["status"], "aliases": []}}));
+        }
+        v
+    }
+
+    /// 화면이 더한 사람과 장소(`/item` 의 with, 연결 번호가 있다).
+    fn with_of(&self, id: i64) -> Vec<Value> {
+        self.linked
+            .iter()
+            .filter(|(lid, from, _, kind)| *from == id && kind == "with" && !self.unlinked.contains(lid))
+            .filter_map(|(lid, _, to, _)| {
+                PEOPLE.iter().find(|p| p.0 == *to).map(|p| json!({"id": p.0, "name": p.1, "subkind": p.2, "link_id": lid}))
+            })
+            .collect()
+    }
+
+    fn links_base(&self, id: i64) -> Value {
         let one = |kind: &str, label: &str, other: i64| {
             let it = self.item(other);
             json!({"id": other * 10, "kind": kind, "label": label, "props": {},
@@ -995,9 +1060,22 @@ impl Store {
                 for (k, x) in self.extra.get(&id).into_iter().flatten() {
                     it[k] = x.clone();
                 }
+                let with = self.with_of(id);
+                if !with.is_empty() {
+                    it["with"] = Value::Array(with);
+                }
                 it
             }
-            None => self.others.get(&id).cloned().unwrap_or(Value::Null),
+            None => {
+                let mut it = self.others.get(&id).cloned().unwrap_or(Value::Null);
+                let more = self.with_of(id);
+                if !more.is_empty() {
+                    let mut with = it["with"].as_array().cloned().unwrap_or_default();
+                    with.extend(more);
+                    it["with"] = Value::Array(with);
+                }
+                it
+            }
         }
     }
 }
@@ -1651,6 +1729,44 @@ fn write_reply(st: &mut Store, method: &str, path: &str, auth: Option<&str>, bod
             _ => Reply::json(404, &json!({"error": "not_found"})),
         },
         ("GET", "/links") => Reply::json(200, &st.links(query_id(path))),
+        // core.add_link 모양: 앞일은 할 일끼리, with 는 사람과 장소로만. 고리는 link_cycle, 이미 있으면 그 번호
+        ("POST", "/link") => {
+            let (from, to, kind) =
+                (body["from"].as_i64().unwrap_or(0), body["to"].as_i64().unwrap_or(0), body["kind"].as_str().unwrap_or(""));
+            let fits = match kind {
+                "depends_on" => st.tasks.contains_key(&from) && st.tasks.contains_key(&to),
+                "with" => (st.tasks.contains_key(&from) || st.item(from)["kind"] == "event") && PEOPLE.iter().any(|p| p.0 == to),
+                _ => false,
+            };
+            if !fits || from == to {
+                return Reply::json(422, &json!({"error": "invalid_link"}));
+            }
+            if let Some((lid, ..)) =
+                st.linked.iter().find(|(lid, f, t, k)| *f == from && *t == to && k == kind && !st.unlinked.contains(lid))
+            {
+                return Reply::json(200, &json!({"id": lid}));
+            }
+            // 기다리는 쪽(to)이 이미 이 일(from)을 기다리면 고리다
+            let waits = |a: &Value, dir: &str, other: i64| {
+                a[dir].as_array().unwrap().iter().any(|l| l["kind"] == "depends_on" && l["item"]["id"] == other)
+            };
+            if kind == "depends_on" && (waits(&st.links(to), "out", from) || waits(&st.links(from), "in", to)) {
+                return Reply::json(409, &json!({"error": "link_cycle"}));
+            }
+            let lid = st.next_id;
+            st.next_id += 1;
+            st.linked.push((lid, from, to, kind.to_owned()));
+            Reply::json(200, &json!({"id": lid}))
+        }
+        ("POST", "/link/remove") => {
+            let id = body["id"].as_i64().unwrap_or(0);
+            let known = [2020, 2030, 3010].contains(&id) || st.linked.iter().any(|l| l.0 == id);
+            if !known || st.unlinked.contains(&id) {
+                return Reply::json(404, &json!({"error": "not_found"}));
+            }
+            st.unlinked.push(id);
+            Reply::json(200, &json!({"id": id}))
+        }
         ("GET", "/changes") => {
             let id = query_id(path);
             let rows: Vec<Value> = st
@@ -1892,6 +2008,7 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
             "/day" if r.path.contains("date=2026-12-27") => yesterday(),
             "/agenda" if r.path.contains("from=2026-12-29&to=2027-01-04") => agenda(),
             "/todos" => todos(),
+            "/projects" if r.path.contains("subkinds=person,place") => people(),
             "/activity" => activity(),
             "/stars" => stars(),
             "/star" => return Some(star_reply(&store.lock().unwrap(), &r.path)),

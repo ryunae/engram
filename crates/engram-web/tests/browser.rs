@@ -518,13 +518,17 @@ fn item_page_and_edit_on_every_width() {
                 a.ok((prev.y - next.y).abs() < 1.0 && next.x > prev.x, format!("{what} 앞 쪽과 다음 쪽은 한 줄 {prev:?} {next:?}"));
             } else if name == "task" || name == "event" {
                 // 자세히 칸: 이름 칸은 한 줄, 값은 이름 옆(폰도 같은 줄)
-                let keys = if name == "task" { 4 } else { 5 };
+                // 할 일은 상태, 프로젝트, 사람과 장소(비어도 연결 단추), 앞일, 뒷일
+                let keys = 5;
                 a.eq(p.count("[data-role=plan] > div"), keys, format!("{what} 자세히 줄"));
                 let dt = p.rect("[data-role=plan] > div dt");
                 let dd = p.rect("[data-role=plan] > div dd");
                 a.ok(dd.x > dt.x + dt.w - 0.5 && (dd.y - dt.y).abs() < 4.0, format!("{what} 값은 이름 옆 {dt:?} {dd:?}"));
                 if name == "task" {
                     a.eq(p.count("[data-role=plan] [data-key=before] a[href='/items/202']"), 1, format!("{what} 앞일 링크"));
+                    a.eq(p.count("[data-role=plan] [data-key=before] [data-action=link_remove]"), 1, format!("{what} 앞일 떼기 단추"));
+                    a.eq(p.count("[data-role=plan] [data-role=link-open]"), 2, format!("{what} 연결 추가 두 곳"));
+                    a.eq(p.count("[data-role=item-acts] [data-action=task_done]"), 1, format!("{what} 끝내기 단추"));
                 }
             } else {
                 let cap = p.rect("[data-role=capture] input[name=text]");
@@ -567,6 +571,7 @@ fn item_page_and_edit_on_every_width() {
     let mut a = Asserts::default();
     p.fill("[data-role=item-edit] input[name=title]", "저녁 생각");
     p.fill("[data-role=item-edit] textarea[name=body]", "# 저녁 생각\n\n고친 **글**");
+    p.eval("document.querySelector('[data-role=item-edit] [data-action=edit]').scrollIntoView({block: 'center'})");
     p.click("[data-role=item-edit] [data-action=edit]");
     p.wait_for("!!document.querySelector('[data-role=toast][data-code=saved]')");
     a.eq(p.text("[data-role=item] h1"), "저녁 생각".to_owned(), "고친 제목");
@@ -1215,7 +1220,7 @@ fn fail_pages_and_offline_on_every_width() {
     let mut b = Browser::launch();
     for (w, h, kind) in VIEWS {
         for (name, site_ports, path, fail_kind) in
-            [("missing", (s.local, s.served), "/tasks?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
+            [("missing", (s.local, s.served), "/events?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
         {
             let mut view = View::new(w, h);
             if kind == "phone" {
@@ -1849,4 +1854,181 @@ fn star_merge_pages_fit_every_width() {
     let errors = p.errors(&[]);
     a.ok(errors.is_empty(), format!("폰 합치기 길 오류 {errors:?}"));
     a.check(&mut c, "폰 합치기 길");
+}
+
+/// 할 일 다 보기(`/tasks`), 잇기 양식(앞일, 사람과 장소), 항목 화면의 상태 단추가 네 폭에서 넘치지 않고 누르는 것은 44 이상이다.
+/// 폰에서는 지금 선의 「n개 더」로 할 일 다 보기를 열어 날짜 없는 할 일을 열고, 앞일 하나와 사람 하나를 잇고 떼고,
+/// 노트를 휴지통에 보냈다 되살리고, 끝낸 일을 다시 연다.
+#[test]
+fn tasks_and_link_pages_fit_every_width() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
+            let pages: &[(&str, &str)] = if scheme == "light" {
+                &[
+                    ("/tasks", "tasks"),
+                    ("/items/201?link=before", "link-before"),
+                    ("/items/201?link=with", "link-with"),
+                    ("/items/301", "note-acts"),
+                    ("/items/111", "done-task"),
+                ]
+            } else {
+                &[("/tasks", "tasks"), ("/items/201?link=with", "link-with")]
+            };
+            for (path, name) in pages {
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                let what = format!("{name} {w} {scheme}");
+                let mut a = Asserts::default();
+                match *name {
+                    "tasks" => {
+                        a.eq(p.count("[data-role=section]"), 5, format!("{what} 구역 다섯"));
+                        a.eq(p.count("[data-section=tasks-undated] [data-role=row]"), 7, format!("{what} 날짜 없는 할 일 다"));
+                        a.eq(p.count("[data-section=tasks-done] [data-action=task_reopen]"), 2, format!("{what} 끝낸 일마다 다시 열기"));
+                        a.eq(p.count("[data-role=capture] input[name=text]"), 1, format!("{what} 입력 칸"));
+                    }
+                    "link-before" | "link-with" => {
+                        a.eq(p.count("[data-role=link-form]"), 1, format!("{what} 잇기 양식"));
+                        a.eq(p.count("[data-role=plan]"), 1, format!("{what} 자세히 칸은 위에 그대로"));
+                        a.ok(
+                            p.count("[data-role=link-form] [data-role=row] [data-action=link_add]") >= 4,
+                            format!("{what} 고를 줄마다 연결 단추"),
+                        );
+                        // 찾는 칸은 입력 칸과 같은 부품(같은 높이)
+                        let cap = p.rect("[data-role=capture] input[name=text]");
+                        let q = p.rect("[data-role=link-form] input[name=q]");
+                        a.ok((cap.h - q.h).abs() < 0.5, format!("{what} 찾는 칸 높이 {} = 입력 칸 {}", q.h, cap.h));
+                        let find = p.rect("[data-role=link-form] button[type=submit]");
+                        a.ok((find.y + find.h / 2.0 - (q.y + q.h / 2.0)).abs() < 4.0, format!("{what} 찾기 단추는 칸 옆 {q:?} {find:?}"));
+                        a.ok(find.x + find.w <= w as f64 + 0.5, format!("{what} 찾기 단추가 화면 안 {find:?}"));
+                    }
+                    "note-acts" => {
+                        a.eq(p.count("[data-role=item-acts] [data-action=item_trash]"), 1, format!("{what} 휴지통 단추"));
+                        let edit = p.rect("[data-role=item-acts] [data-action=edit]");
+                        let trash = p.rect("[data-role=item-acts] [data-action=item_trash]");
+                        a.ok((edit.y - trash.y).abs() < 1.0, format!("{what} 고치기와 휴지통은 한 줄 {edit:?} {trash:?}"));
+                    }
+                    _ => {
+                        a.eq(p.count("[data-role=item-acts] [data-action=task_reopen]"), 1, format!("{what} 다시 열기 단추"));
+                        a.eq(p.count("[data-role=item-acts] [data-action=task_done]"), 0, format!("{what} 끝낸 일에는 끝내기 없음"));
+                    }
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    let full = *name == "tasks" || name.starts_with("link");
+                    shoot(&mut p, d, &format!("{name}-{w}-{scheme}"), w, h, full);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+
+    // 폰: 지금 선의 「2개 더」 -> 할 일 다 보기의 날짜 없는 할 일 -> 숨어 있던 할 일 하나 열기
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    p.goto(&format!("http://127.0.0.1:{open}/now"));
+    p.wait_for("document.readyState === 'complete'");
+    let mut a = Asserts::default();
+    p.eval("document.querySelector('[data-section=ahead] .more a').scrollIntoView({block: 'center'})");
+    p.click("[data-section=ahead] .more a");
+    p.wait_for("location.pathname === '/tasks' && document.readyState === 'complete'");
+    a.eq(p.eval("location.hash"), json!("#tasks-undated"), "날짜 없는 할 일로 바로");
+    let sec = p.rect("[data-section=tasks-undated] h2");
+    a.ok(sec.y >= 0.0 && sec.y < 780.0, format!("날짜 없는 할 일 제목이 화면 안 {sec:?}"));
+    p.eval("document.querySelector('[data-role=row][data-id=\"237\"] a').scrollIntoView({block: 'center'})");
+    p.click("[data-role=row][data-id='237'] a");
+    p.wait_for("location.pathname === '/items/237' && document.readyState === 'complete'");
+    a.eq(p.text("[data-role=item] h1"), "화분 옮기기".to_owned(), "숨어 있던 할 일을 연다");
+    a.check(&mut c, "폰 할 일 다 보기에서 열기");
+
+    // 폰: 앞일 하나를 잇고 뗀다
+    let mut a = Asserts::default();
+    p.goto(&format!("http://127.0.0.1:{open}/items/201"));
+    p.wait_for("document.readyState === 'complete'");
+    p.eval("document.querySelector('[data-role=plan] [data-key=before] [data-role=link-open]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=plan] [data-key=before] [data-role=link-open]");
+    p.wait_for("!!document.querySelector('[data-role=link-form][data-code=before]')");
+    p.eval("document.querySelector('[data-role=link-form] button[type=submit]').scrollIntoView({block: 'center'})");
+    p.fill("[data-role=link-form] input[name=q]", "자료");
+    p.click("[data-role=link-form] button[type=submit]");
+    // 찾은 뒤 다시 그린 양식(주소의 물음 칸은 web.js 가 지우니 칸의 처음 값으로 본다)
+    p.wait_for("document.querySelector('[data-role=link-form] input[name=q]').defaultValue === '자료' && document.querySelectorAll('[data-role=link-form] [data-role=row]').length === 1");
+    p.eval("document.querySelector('[data-role=link-form] [data-role=row][data-id=\"221\"] [data-action=link_add]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=link-form] [data-role=row][data-id='221'] [data-action=link_add]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=linked]')");
+    a.eq(p.count("[data-role=plan] [data-key=before] a[href='/items/221']"), 1, "이은 앞일이 자세히 칸에");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "linked-360", 360, 780, false);
+    }
+    p.eval("document.querySelector('[data-role=plan] [data-key=before] [data-role=linked]:last-child [data-action=link_remove]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=plan] [data-key=before] [data-role=linked]:last-child [data-action=link_remove]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=unlinked]')");
+    a.eq(p.count("[data-role=plan] [data-key=before] a[href='/items/221']"), 0, "뗀 앞일은 빠진다");
+    // 사람 하나를 잇는다
+    p.goto(&format!("http://127.0.0.1:{open}/items/201?link=with"));
+    p.wait_for("!!document.querySelector('[data-role=link-form][data-code=with]')");
+    p.eval("document.querySelector('[data-role=link-form] [data-role=row][data-id=\"603\"] [data-action=link_add]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=link-form] [data-role=row][data-id='603'] [data-action=link_add]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=linked]')");
+    a.eq(p.text("[data-role=plan] [data-key=with] [data-role=linked] a"), "다른 사람".to_owned(), "이은 사람");
+    let name = p.rect("[data-role=plan] [data-key=with] [data-role=linked] a");
+    let off = p.rect("[data-role=plan] [data-key=with] [data-role=linked] [data-action=link_remove]");
+    a.ok(
+        (name.y + name.h / 2.0 - (off.y + off.h / 2.0)).abs() < 4.0 && off.x > name.x,
+        format!("떼기 단추는 이름과 한 줄 {name:?} {off:?}"),
+    );
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("잇기 오류 {errors:?}"));
+    a.check(&mut c, "폰 앞일과 사람 잇기");
+
+    // 폰: 노트를 휴지통에 보냈다가 알림의 되살리기로 되살린다
+    let mut a = Asserts::default();
+    p.goto(&format!("http://127.0.0.1:{open}/items/301"));
+    p.wait_for("document.readyState === 'complete'");
+    p.eval("document.querySelector('[data-role=item-acts] [data-action=item_trash]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=item-acts] [data-action=item_trash]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=trashed]')");
+    a.eq(p.count("[data-role=toast] [data-action=item_restore]"), 1, "알림에 되살리기");
+    a.eq(p.count("[data-role=item-acts] [data-action=item_restore]"), 1, "휴지통 노트는 단추도 되살리기");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "trashed-360", 360, 780, false);
+    }
+    p.click("[data-role=toast] [data-action=item_restore]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=restored]')");
+    a.eq(p.count("[data-role=item-acts] [data-action=item_trash]"), 1, "되살린 노트");
+    a.check(&mut c, "폰 휴지통과 되살리기");
+
+    // 폰: 할 일 다 보기에서 오늘 끝낸 일을 다시 연다
+    let mut a = Asserts::default();
+    p.goto(&format!("http://127.0.0.1:{open}/tasks"));
+    p.wait_for("document.readyState === 'complete'");
+    p.eval("document.querySelector('[data-role=row][data-id=\"101\"] [data-action=task_reopen]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=row][data-id='101'] [data-action=task_reopen]");
+    p.wait_for("location.pathname === '/tasks' && !!document.querySelector('[data-role=toast][data-code=reopened]')");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "reopened-360", 360, 780, false);
+    }
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("다시 열기 오류 {errors:?}"));
+    a.check(&mut c, "폰 다시 열기");
 }

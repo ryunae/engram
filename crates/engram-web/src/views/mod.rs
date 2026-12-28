@@ -11,6 +11,7 @@ pub mod old;
 pub mod proposal;
 pub mod set;
 pub mod stars;
+pub mod tasks;
 pub mod tri;
 
 use std::sync::Arc;
@@ -55,6 +56,7 @@ pub const RETRY_SECS: u32 = 15;
 /// 새 화면의 주소. 이 밖의 없는 주소는 옛 화면에 있을 수 있다.
 const NEW_PATHS: &[&str] = &[
     "/now",
+    "/tasks",
     "/find",
     "/items/",
     "/proposals/",
@@ -191,6 +193,16 @@ async fn now_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
+async fn tasks_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let flash = now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") };
+    let mut d = tasks::load(&web, &who, &flash).await;
+    item::link_rows(&mut d);
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
 async fn find_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
@@ -217,6 +229,9 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
         set: one("set"),
         moved: one("moved"),
         part: one("part"),
+        link: one("link").filter(|l| ["before", "with"].contains(l)),
+        q: one("q"),
+        change: one("change"),
     };
     let mut d = item::load(&web, &who, id, &ask, None).await;
     if fmt == Format::Html {
@@ -385,6 +400,9 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/now.md", get(now_page))
         .route("/now.json", get(now_page))
         .route("/say", get(say_part))
+        .route("/tasks", get(tasks_page))
+        .route("/tasks.md", get(tasks_page))
+        .route("/tasks.json", get(tasks_page))
         .route("/find", get(find_page))
         .route("/find.md", get(find_page))
         .route("/find.json", get(find_page))

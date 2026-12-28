@@ -66,7 +66,7 @@ fn note_page_in_three_formats() {
     assert_eq!(it["body"], NOTE_BODY);
     assert_eq!(it["edit"]["path"], "/items/301");
     assert_eq!(it["edit"]["fields"], json!({"v": "1"}));
-    assert_eq!(it["edit"]["send"], json!(["v", "title", "body"]));
+    assert_eq!(it["edit"]["send"], json!(["v", "title", "body", "tags"]));
     assert_eq!(v["actions"].as_array().unwrap().iter().find(|a| a["name"] == "edit").unwrap()["ready"], true);
 
     // 이 맥 안 문은 보기만: 고치기 없음
@@ -193,7 +193,7 @@ fn bots_edit_fields_but_not_note_bodies() {
     let h: Vec<(&str, &str)> = h.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let v = request(s.local, "GET", "/items/301.json", None, &h).json();
     assert_eq!(v["blocks"][0]["edit"]["body_off"], "bot_note_body");
-    assert_eq!(v["blocks"][0]["edit"]["send"], json!(["v", "title"]));
+    assert_eq!(v["blocks"][0]["edit"]["send"], json!(["v", "title", "tags"]));
 
     let r = bot_post(s.local, "/items/301", &json!({"v": "1", "body": "봇이 고친 본문"}));
     assert_eq!((r.status, r.json()["error"].as_str()), (403, Some("bot_note_body")));
@@ -228,7 +228,7 @@ fn note_links_pictures_and_files_stay_on_this_screen() {
     let (api, _, calls) = fake_api_calls(200);
     let s = site(&api.url(), "");
     let html = request(s.served, "GET", "/items/304", None, &served_headers()).text();
-    let body = drawn(&html).split("<div class=\"acts\">").next().unwrap();
+    let body = drawn(&html).split("<div class=\"acts\" data-role=\"item-acts\">").next().unwrap();
     // 이 항목의 연결에서 찾은 이름(제목, 별칭, 다른 글자, 폴더 경로)은 이 화면의 항목으로. 한 줄에 링크 하나면 카드
     assert!(body.contains("<div class=\"wcard\"><a href=\"/items/301\">아침 생각</a></div>"), "{body}");
     assert!(body.contains("<a href=\"/items/301\">아침에 쓴 글</a>"), "{body}");
@@ -363,39 +363,58 @@ fn task_and_event_details_in_three_formats() {
     let s = site(&api.url(), "");
     let page = |p: &str| request(s.served, "GET", p, None, &served_headers());
 
-    // 할 일: 상태, 프로젝트, 앞일(이 일이 기다리는 일), 뒷일(이 일을 기다리는 일). 관련 연결은 앞일이 아니다
+    // 할 일: 상태, 프로젝트, 사람과 장소(아직 없어도 쓸 수 있으면 연결 추가가 있다), 앞일(이 일이 기다리는 일),
+    // 뒷일(이 일을 기다리는 일). 관련 연결은 앞일이 아니다
     let v = page("/items/201.json").json();
     let task = &v["blocks"][0];
     assert_eq!(
         plan_of(&v),
-        [("status", "할 일"), ("project", "예시 프로젝트"), ("before", ""), ("after", "")].map(|(k, v)| (k.to_owned(), v.to_owned()))
+        [("status", "할 일"), ("project", "예시 프로젝트"), ("with", ""), ("before", ""), ("after", "")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
     );
-    assert_eq!(task["plan"][2]["links"], json!([{"title": "서류 챙기기", "href": "/items/202", "done": false}]));
-    assert_eq!(task["plan"][3]["links"], json!([{"title": "견적 답 기다리기", "href": "/items/203", "done": false}]));
+    let link = |n: usize| {
+        let l = &task["plan"][n]["links"][0];
+        (l["title"].as_str().unwrap().to_owned(), l["href"].as_str().unwrap().to_owned(), l["remove"]["path"].as_str().unwrap().to_owned())
+    };
+    assert_eq!(task["plan"][2]["links"], json!([]));
+    assert_eq!(task["plan"][2]["add"], "/items/201?link=with");
+    assert_eq!(link(3), ("서류 챙기기".into(), "/items/202".into(), "/items/201/links/2020/remove".into()));
+    assert_eq!(task["plan"][3]["add"], "/items/201?link=before");
+    assert_eq!(link(4), ("견적 답 기다리기".into(), "/items/203".into(), "/items/201/links/2030/remove".into()));
+    assert_eq!(task["plan"][4]["add"], Value::Null, "뒷일은 그 일 쪽에서 잇는다");
     assert_eq!(task["meta"], json!([]), "할 일의 날짜와 프로젝트는 둘째 줄에 다시 적지 않는다");
-    assert_eq!(task["edit"]["send"], json!(["v", "title", "body", "day", "repeat", "project"]));
+    assert_eq!(task["edit"]["send"], json!(["v", "title", "body", "day", "repeat", "project", "tags"]));
     let html = page("/items/201").text();
     let plan = html.split("data-role=\"plan\"").nth(1).expect("자세히 칸").split("</dl>").next().unwrap();
     assert!(plan.contains("data-key=\"before\"") && plan.contains("<a href=\"/items/202\">서류 챙기기</a>"), "{plan}");
     assert!(!plan.contains("/items/301"), "관련 연결은 자세히 칸에 없다: {plan}");
     let md = page("/items/201.md").text();
-    assert!(md.contains("- 앞일: [서류 챙기기](/items/202.md)\n") && md.contains("- 뒷일: [견적 답 기다리기](/items/203.md)\n"), "{md}");
-    assert!(md.contains("| v, title, body, day, repeat, project"), "{md}");
+    assert!(
+        md.contains(
+            "- 앞일: [서류 챙기기](/items/202.md) (떼기: `POST /items/201/links/2020/remove`), [연결 추가](/items/201?link=before)\n"
+        ),
+        "{md}"
+    );
+    assert!(md.contains("- 뒷일: [견적 답 기다리기](/items/203.md) (떼기: `POST /items/201/links/2030/remove`)\n"), "{md}");
+    assert!(md.contains("| v, title, body, day, repeat, project, tags"), "{md}");
 
     // 일정: 날짜, 시각(시작과 끝), 반복, 프로젝트, 함께하는 사람과 장소
     let v = page("/items/401.json").json();
     assert_eq!(
         plan_of(&v),
-        [
-            ("day", "내일"),
-            ("time", "10:00 - 11:00"),
-            ("repeat", "매주 화"),
-            ("project", "예시 프로젝트"),
-            ("with", "예시 사람, 예시 회의실")
-        ]
-        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        [("day", "내일"), ("time", "10:00 - 11:00"), ("repeat", "매주 화"), ("project", "예시 프로젝트"), ("with", "")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
     );
-    assert_eq!(v["blocks"][0]["edit"]["send"], json!(["v", "title", "body", "day", "start", "end", "end_day", "repeat", "project"]));
+    // 사람과 장소는 새 화면에 없어 옛 화면으로 간다. 연결 번호를 모르면 떼기가 없다
+    let with = &v["blocks"][0]["plan"][4]["links"];
+    assert_eq!(with[0]["title"], "예시 사람");
+    assert_eq!(with[0]["href"], "https://old.example:8769/project/601");
+    assert_eq!(with[1]["title"], "예시 회의실");
+    assert_eq!(with[0]["remove"], Value::Null);
+    assert_eq!(
+        v["blocks"][0]["edit"]["send"],
+        json!(["v", "title", "body", "day", "start", "end", "end_day", "repeat", "project", "tags"])
+    );
     let md = page("/items/401.md").text();
     assert!(md.contains("- 시각: 10:00 - 11:00\n- 반복: 매주 화\n"), "{md}");
 

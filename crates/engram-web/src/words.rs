@@ -35,6 +35,20 @@ pub const SEC_WAITING: &str = "나를 기다리는 것";
 pub const SEC_WAITING_NOTE: &str = "봇이 남긴 제안. 받아들일지는 사람만 정한다";
 pub const SEC_TODAY: &str = "오늘 안에";
 pub const SEC_AHEAD: &str = "앞으로";
+// 할 일 다 보기(`/tasks`)
+pub const TASKS_TITLE: &str = "할 일";
+pub const SEC_TASKS_LATE: &str = "밀린 일";
+pub const SEC_TASKS_TODAY: &str = "오늘";
+pub const SEC_TASKS_AHEAD: &str = "날짜 있는 할 일";
+pub const SEC_TASKS_AHEAD_NOTE: &str = "내일부터";
+pub const SEC_TASKS_UNDATED: &str = "날짜 없는 할 일";
+pub const SEC_TASKS_DONE: &str = "오늘 끝낸 일";
+pub const SEC_TASKS_DONE_NOTE: &str = "다시 열 수 있다";
+pub const EMPTY_TASKS_LATE: &str = "밀린 일이 없습니다";
+pub const EMPTY_TASKS_TODAY: &str = "오늘 할 일이 없습니다";
+pub const EMPTY_TASKS_AHEAD: &str = "날짜를 정한 할 일이 없습니다";
+pub const EMPTY_TASKS_UNDATED: &str = "날짜 없는 할 일이 없습니다";
+pub const EMPTY_TASKS_DONE: &str = "오늘 끝낸 일이 없습니다";
 pub const YESTERDAY: &str = "어제";
 pub const TODAY: &str = "오늘";
 pub const TOMORROW: &str = "내일";
@@ -395,6 +409,8 @@ pub const ITEM_REPEAT_LABEL: &str = "반복";
 pub const ITEM_REPEAT_HINT: &str = "매일, 평일, 매주 월 수, 격주 화, 매달 | 10번, 매년 | 2027-12-31까지처럼. 비우면 반복 없음";
 pub const ITEM_PROJECT_LABEL: &str = "프로젝트";
 pub const ITEM_PROJECT_HINT: &str = "프로젝트 이름. 비우면 뺀다";
+pub const ITEM_TAGS_LABEL: &str = "태그";
+pub const ITEM_TAGS_HINT: &str = "띄어쓰기나 쉼표로 나눈다. 비우면 모두 뗀다";
 // 할 일·일정 자세히(화면 14)
 pub const PLAN_STATUS: &str = "상태";
 pub const PLAN_DAY: &str = "날짜";
@@ -407,6 +423,19 @@ pub const PLAN_BEFORE: &str = "앞일";
 pub const PLAN_AFTER: &str = "뒷일";
 pub const PLAN_DONE: &str = "끝남";
 pub const PLAN_ALL_DAY: &str = "하루 종일";
+// 앞일과 사람, 장소 잇기(공용 잇기 양식)
+pub const LINK_MORE: &str = "연결 추가";
+pub const LINK_FIND: &str = "찾기";
+pub const LINK_CLOSE: &str = "닫기";
+pub const LINK_FIND_LABEL: &str = "이름으로 좁히기";
+pub const LINK_BEFORE_TITLE: &str = "앞일 연결";
+pub const LINK_BEFORE_NOTE: &str = "이 일보다 먼저 끝낼 할 일을 고릅니다. 열린 할 일만 보입니다";
+pub const LINK_WITH_TITLE: &str = "사람과 장소 연결";
+pub const LINK_WITH_NOTE: &str = "함께하는 사람이나 장소를 고릅니다";
+pub const EMPTY_LINK_BEFORE: &str = "고를 할 일이 없습니다";
+pub const EMPTY_LINK_WITH: &str = "고를 사람이나 장소가 없습니다";
+pub const LINK_PERSON: &str = "사람";
+pub const LINK_PLACE: &str = "장소";
 pub const STATUS_TODO: &str = "할 일";
 pub const STATUS_DONE: &str = "끝냄";
 pub const ITEM_EMPTY_BODY: &str = "본문이 없습니다.";
@@ -515,6 +544,11 @@ pub const ACT_STAR_SPLIT: &str = "나누기";
 pub const ACT_STAR_SKIP: &str = "넘기기";
 pub const ACT_TASK_DONE: &str = "끝내기";
 pub const ACT_TASK_DROP: &str = "그만두기";
+pub const ACT_TASK_REOPEN: &str = "다시 열기";
+pub const ACT_ITEM_TRASH: &str = "휴지통으로";
+pub const ACT_ITEM_RESTORE: &str = "되살리기";
+pub const ACT_LINK_ADD: &str = "연결";
+pub const ACT_LINK_REMOVE: &str = "떼기";
 pub const ACT_DELEGATE: &str = "맡기기";
 pub const ACT_PROPOSE: &str = "제안하기";
 pub const ACT_ACCEPT: &str = "받아들이기";
@@ -621,6 +655,17 @@ pub fn reason(code: &str) -> &'static str {
         "bad_field" => "틀에 맞지 않는 칸 값입니다.",
         "bad_change" => "이 항목은 그렇게 바꿀 수 없습니다.",
         "not_open" => "이미 끝냈거나 그만둔 할 일입니다.",
+        "not_closed" => "끝냈거나 그만둔 할 일만 다시 엽니다.",
+        "not_trashable" => "노트, 작업일지, 일정만 휴지통으로 보냅니다.",
+        "in_trash" => "이미 휴지통에 있습니다.",
+        "not_in_trash" => "휴지통에 있는 것만 되살립니다.",
+        "too_many_tags" => "태그는 20개까지 붙입니다.",
+        "tag_too_long" => "태그 하나는 40자까지입니다.",
+        "link_cycle" => "서로 기다리게 되어 연결하지 않았습니다. 앞일의 앞일을 먼저 봐 주세요.",
+        "invalid_link" => "연결할 수 없는 항목입니다. 앞일은 할 일, 함께하는 것은 사람이나 장소만 연결합니다.",
+        "link_self" => "자기 자신과는 연결하지 않습니다.",
+        "not_linkable" => "앞일은 할 일에, 사람과 장소는 할 일과 일정에 연결합니다.",
+        "link_gone" => "이미 뗐거나 이 항목의 연결이 아닙니다.",
         "version_conflict" => "다른 곳에서 먼저 바뀌었습니다. 새로 읽은 화면을 보고 다시 해 주세요.",
         "not_latest" => "그 뒤에 다른 변경이 있어 되돌리지 않았습니다.",
         "cannot_revert" => "이 변경은 여기서 되돌리지 못합니다.",
@@ -703,6 +748,14 @@ pub fn did(code: &str, title: &str) -> String {
         "done_next" => format!("{t}끝냈습니다. 다음 회차를 만들었습니다."),
         "dropped" => format!("{t}그만뒀습니다."),
         "reverted" => format!("{t}되돌렸습니다."),
+        "closed" => format!("{t}끝냈습니다."),
+        "closed_next" => format!("{t}끝냈습니다. 다음 회차를 만들었습니다."),
+        "reopened" => format!("{t}다시 열었습니다."),
+        "reopened_repeat" => format!("{t}다시 열었습니다. 끝낼 때 만든 다음 회차는 그대로 있습니다."),
+        "trashed" => format!("{t}휴지통으로 보냈습니다. 되살리기로 돌아옵니다."),
+        "restored" => format!("{t}되살렸습니다."),
+        "linked" => "연결했습니다.".to_owned(),
+        "unlinked" => "연결을 뗐습니다.".to_owned(),
         "saved" => format!("{t}저장했습니다."),
         "unchanged" => "바뀐 것이 없어 그대로 두었습니다.".to_owned(),
         "accepted" => format!("{t}제안을 받아들였습니다."),
@@ -804,6 +857,12 @@ pub fn seat_code(code: &str) -> String {
 pub fn waiting_pill(n: usize) -> String {
     format!("기다림 {n}")
 }
+
+/// 다 보는 화면으로 가는 링크 글. 숨은 줄이 있으면 그 수를 말한다.
+pub fn more_link(n: usize) -> String {
+    if n > 0 { more(n) } else { MORE_ALL.to_owned() }
+}
+pub const MORE_ALL: &str = "더보기";
 
 pub fn more(n: usize) -> String {
     format!("{n}개 더")
@@ -1171,6 +1230,8 @@ pub fn llms_txt() -> String {
     s.push_str("## 읽는 주소\n\n");
     s.push_str("- [/now.md](/now.md): 지난 것, 지금, 나를 기다리는 것, 오늘 안에, 앞으로\n");
     s.push_str("- [/now.json](/now.json): 같은 내용의 JSON. 줄마다 id 와 kind, 할 수 있는 동작과 누가 하는지(who)\n");
+    s.push_str("- [/tasks.md](/tasks.md): 안 끝난 할 일 다(밀린 일, 오늘, 날짜 있는 할 일, 날짜 없는 할 일)와 오늘 끝낸 일. 다시 열기는 POST /tasks/<번호>/reopen\n");
+    s.push_str("- /items/<번호>.md: 항목 하나. 할 일의 앞일 잇기는 POST /items/<번호>/links(칸 kind depends_on, to), 사람과 장소는 kind with. 고를 것은 /items/<번호>.md?link=before 나 ?link=with, 떼기는 줄마다 적힌 POST 주소\n");
     s.push_str("- [/bots.md](/bots.md): 봇마다 상태, 오늘 쓴 수, 최근 7일 묶음. 봇 하나는 /bots/<이름표>.md\n");
     s.push_str("- [/modules.md](/modules.md): 연결. 바깥 모듈(론도, 리베레토)이 켜졌는지와 무엇이 오가는지. 모듈 하나는 /modules/<이름>.md. 켜고 끄기는 주인만(POST /modules/<이름>, 칸 on)\n");
     s.push_str("- /sets/<번호>.md: 봇 묶음 하나(바뀐 항목과 연결). 봇은 제 묶음만 되돌린다(POST /sets/<번호>/revert)\n");

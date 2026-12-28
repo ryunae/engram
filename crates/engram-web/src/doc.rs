@@ -45,6 +45,8 @@ pub enum Kind {
     Star,
     /// 아직 새 화면에 없어 옛 화면에서 여는 화면(`/old`).
     Screen,
+    /// 사람과 장소(잇기 양식의 고를 줄).
+    Person,
 }
 
 impl Kind {
@@ -59,6 +61,7 @@ impl Kind {
             Kind::Changes => "changes",
             Kind::Star => "star",
             Kind::Screen => "screen",
+            Kind::Person => "person",
         }
     }
 
@@ -73,6 +76,7 @@ impl Kind {
             Kind::Changes => words::KIND_CHANGES,
             Kind::Star => words::KIND_STAR,
             Kind::Screen => words::KIND_SCREEN,
+            Kind::Person => words::LINK_PERSON,
         }
     }
 }
@@ -234,6 +238,8 @@ pub struct Section {
     pub more: usize,
     /// 다음 쪽 주소(별 판의 노트처럼 쪽으로 읽는 구역).
     pub next: Option<String>,
+    /// 「n개 더」를 누르면 갈 곳(다 보는 화면). 없으면 글자로만 보인다.
+    pub more_href: Option<String>,
 }
 
 impl Section {
@@ -756,6 +762,28 @@ pub struct ItemView {
     pub stars_form: Option<Box<FixForm>>,
     /// 리베레토 칸(노트만, 연결이 켜졌을 때).
     pub send: Option<SendSide>,
+    /// 상태 동작(할 일: 끝내기, 그만두기, 다시 열기. 노트, 기록, 일정: 휴지통으로, 되살리기). 쓸 수 있는 사람에게만.
+    pub acts: Vec<Act>,
+    /// 연 잇기 양식(`?link=before|with`). 열려 있으면 본문 자리에 그린다.
+    pub link_form: Option<Box<LinkForm>>,
+}
+
+/// 앞일, 함께하는 사람과 장소를 잇는 양식(공용 부품). 위는 찾는 칸(GET, 이 항목 화면), 아래는 고를 줄이고 줄마다 잇기 단추가 있다.
+#[derive(Clone, Debug)]
+pub struct LinkForm {
+    /// `before`(앞일), `with`(사람과 장소).
+    pub code: &'static str,
+    pub title: &'static str,
+    pub note: Option<&'static str>,
+    /// 찾는 칸이 보낼 곳(이 항목 화면)과 친 낱말.
+    pub find: String,
+    pub q: String,
+    /// 고를 줄(`link_add` 단추).
+    pub rows: Vec<Row>,
+    /// 보이지 않은 줄 수(찾는 낱말로 좁힌다).
+    pub more: usize,
+    pub empty: &'static str,
+    pub cancel: String,
 }
 
 /// 긴 본문(다섯 쪽 넘게)의 쪽 넘기기. 쪽 주소는 `?part=N` 이다.
@@ -893,6 +921,8 @@ pub struct Edit {
     pub repeat: Option<String>,
     /// 프로젝트 칸(할 일, 일정). 이름으로 고른다.
     pub project: Option<String>,
+    /// 태그 칸(모든 항목). 띄어쓰기나 쉼표로 나눈 글.
+    pub tags: Option<String>,
 }
 
 /// 할 일·일정 자세히(화면 14)의 한 줄. 날짜, 시각, 반복, 프로젝트, 담당, 사람·장소, 앞일, 뒷일.
@@ -903,8 +933,22 @@ pub struct PlanLine {
     pub label: &'static str,
     /// 글로 보이는 값. 이어진 항목(앞일, 뒷일)만 있으면 비운다.
     pub value: String,
-    /// 이어진 항목(제목, 주소, 끝났는지).
-    pub links: Vec<(String, String, bool)>,
+    /// 이어진 항목(앞일, 뒷일, 사람과 장소).
+    pub links: Vec<PlanLink>,
+    /// 더 잇는 양식을 여는 주소(`?link=before|with`). 쓸 수 있는 사람에게만.
+    pub add: Option<String>,
+}
+
+/// 자세히 칸에 이어진 항목 하나.
+#[derive(Clone, Debug)]
+pub struct PlanLink {
+    pub title: String,
+    /// 그 항목 화면. 이 화면에 없는 것(사람, 장소)은 옛 화면 주소이거나 없다.
+    pub href: Option<String>,
+    /// 끝난 일(끝냄, 그만둠).
+    pub done: bool,
+    /// 떼기(`link_remove`). 쓸 수 있는 사람에게만.
+    pub remove: Option<Act>,
 }
 
 /// 봇 하나의 지금 상태. v1 은 묶음과 제안으로만 안다(막힘, 응답 없음은 맡긴 일이 생기면 더한다).
@@ -1207,6 +1251,9 @@ impl Doc {
                     if let Some(f) = &it.stars_form {
                         add(f.act.action);
                     }
+                    it.acts.iter().for_each(|a| add(a.action));
+                    it.plan.iter().flat_map(|p| &p.links).flat_map(|l| &l.remove).for_each(|a| add(a.action));
+                    it.link_form.iter().flat_map(|f| &f.rows).flat_map(|r| &r.acts).for_each(|a| add(a.action));
                 }
                 Block::Proposal(p) => p.acts.iter().for_each(|a| add(a.action)),
                 Block::Bot(b) => b.sets.iter().flat_map(|r| &r.acts).for_each(|a| add(a.action)),
@@ -1330,7 +1377,45 @@ fn item_json(it: &ItemView) -> Value {
         ("stars_fix", opt(it.stars_fix.as_deref())),
         ("stars_form", it.stars_form.as_deref().map_or(Value::Null, fix_json)),
         ("libretto", it.send.as_ref().map_or(Value::Null, side_json)),
+        ("actions", Value::List(it.acts.iter().map(act_json).collect())),
+        ("link_form", it.link_form.as_deref().map_or(Value::Null, link_form_json)),
     ])
+}
+
+/// 잇기 양식: 찾는 곳(GET `find?link=<code>&q=`), 고를 줄(줄마다 `link_add`), 남은 수.
+fn link_form_json(f: &LinkForm) -> Value {
+    Value::dict([
+        ("role", Value::str(role::LINK_FORM)),
+        ("code", Value::str(f.code)),
+        ("title", Value::str(f.title)),
+        ("find", Value::str(format!("{}?link={}&q=", f.find, f.code))),
+        ("q", Value::str(&f.q)),
+        ("rows", Value::List(f.rows.iter().map(row_json).collect())),
+        ("more", Value::int(f.more as i128)),
+        ("empty", Value::str(f.empty)),
+        ("cancel", Value::str(&f.cancel)),
+    ])
+}
+
+fn link_form_md(f: &LinkForm) -> String {
+    let mut out = format!("### {}\n\n", f.title);
+    if let Some(n) = f.note {
+        out.push_str(&format!("{n}\n\n"));
+    }
+    out.push_str(&format!("- {}: `GET {}?link={}&q=`\n\n", words::LINK_FIND, f.find, f.code));
+    if f.rows.is_empty() {
+        out.push_str(&format!("{}\n\n", f.empty));
+    } else {
+        for r in &f.rows {
+            row_md(&mut out, r);
+        }
+        out.push('\n');
+    }
+    if f.more > 0 {
+        out.push_str(&format!("{}\n\n", words::more(f.more)));
+    }
+    out.push_str(&format!("[{}]({})\n\n", words::LINK_CLOSE, f.cancel));
+    out
 }
 
 /// 긴 본문의 쪽(지금 쪽, 쪽 수, 앞·뒤 쪽 주소).
@@ -1499,6 +1584,7 @@ fn edit_send(e: &Edit) -> Vec<String> {
         (e.end_day.is_some(), "end_day"),
         (e.repeat.is_some(), "repeat"),
         (e.project.is_some(), "project"),
+        (e.tags.is_some(), "tags"),
     ] {
         if on {
             send.push(k.to_owned());
@@ -1518,10 +1604,18 @@ fn plan_json(p: &PlanLine) -> Value {
             Value::List(
                 p.links
                     .iter()
-                    .map(|(t, h, done)| Value::dict([("title", Value::str(t)), ("href", Value::str(h)), ("done", Value::Bool(*done))]))
+                    .map(|l| {
+                        Value::dict([
+                            ("title", Value::str(&l.title)),
+                            ("href", opt(l.href.as_deref())),
+                            ("done", Value::Bool(l.done)),
+                            ("remove", l.remove.as_ref().map_or(Value::Null, act_json)),
+                        ])
+                    })
                     .collect(),
             ),
         ),
+        ("add", opt(p.add.as_deref())),
     ])
 }
 
@@ -1686,9 +1780,19 @@ fn item_md(it: &ItemView) -> String {
     }
     for p in &it.plan {
         let mut v = if p.value.is_empty() { Vec::new() } else { vec![md_inline(&p.value)] };
-        v.extend(p.links.iter().map(|(t, h, done)| {
-            format!("[{}]({h}.md){}", md_inline(t), if *done { format!(" ({})", words::PLAN_DONE) } else { String::new() })
+        v.extend(p.links.iter().map(|l| {
+            let done = if l.done { format!(" ({})", words::PLAN_DONE) } else { String::new() };
+            let off =
+                l.remove.as_ref().map_or(String::new(), |a| format!(" ({}: `{} {}`)", a.action.label, a.action.method.as_str(), a.path));
+            match &l.href {
+                Some(h) if h.starts_with('/') => format!("[{}]({h}.md){done}{off}", md_inline(&l.title)),
+                Some(h) => format!("[{}]({h}){done}{off}", md_inline(&l.title)),
+                None => format!("{}{done}{off}", md_inline(&l.title)),
+            }
         }));
+        if let Some(a) = &p.add {
+            v.push(format!("[{}]({a})", words::LINK_MORE));
+        }
         out.push_str(&format!("- {}: {}\n", p.label, v.join(", ")));
     }
     for (k, v) in &it.fields {
@@ -1730,8 +1834,17 @@ fn item_md(it: &ItemView) -> String {
         }
         out.push('\n');
     }
+    for a in &it.acts {
+        out.push_str(&act_md(a));
+    }
+    if !it.acts.is_empty() {
+        out.push('\n');
+    }
     if let Some(f) = &it.stars_form {
         out.push_str(&fix_md(f));
+    }
+    if let Some(f) = &it.link_form {
+        out.push_str(&link_form_md(f));
     }
     if let Some(s) = &it.send {
         out.push_str(&format!("### {}\n\n", words::LIBRETTO));
@@ -2044,6 +2157,7 @@ fn block_json(b: &Block) -> Value {
                 ),
             ),
             ("more", Value::int(s.more as i128)),
+            ("more_href", opt(s.more_href.as_deref())),
             ("next", opt(s.next.as_deref())),
             ("empty", Value::str(s.empty)),
         ]),
@@ -2594,8 +2708,10 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
                     }
                     out.push('\n');
                 }
-                if s.more > 0 {
-                    out.push_str(&format!("{}\n\n", words::more(s.more)));
+                match (&s.more_href, s.more) {
+                    (Some(h), n) => out.push_str(&format!("[{}]({h})\n\n", words::more_link(n))),
+                    (None, n) if n > 0 => out.push_str(&format!("{}\n\n", words::more(n))),
+                    _ => {}
                 }
                 if let Some(n) = &s.next {
                     out.push_str(&format!("[{}]({n})\n\n", words::NEXT_PAGE));

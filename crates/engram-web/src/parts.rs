@@ -8,9 +8,9 @@ use crate::actions::{Method, find};
 use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
-    Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, FixForm, Go, ItemView, Kind, Lane, Level, Link, LinkView,
-    MapView, Mark, MergeForm, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox, Section,
-    SendDiff, SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who, You,
+    Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, FixForm, Go, ItemView, Kind, Lane, Level, Link, LinkForm,
+    LinkView, MapView, Mark, MergeForm, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox,
+    Section, SendDiff, SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite, star_icon};
 use crate::role;
@@ -30,6 +30,7 @@ pub fn kind_icon(k: Kind) -> Icon {
         Kind::Changes => Icon::Edit,
         Kind::Star => Icon::Stars,
         Kind::Screen => Icon::Open,
+        Kind::Person => Icon::Person,
     }
 }
 
@@ -52,6 +53,10 @@ fn action_icon(name: &str) -> Option<Icon> {
         "write" => Icon::Add,
         "task_done" => Icon::TaskDone,
         "task_drop" => Icon::Reject,
+        "task_reopen" | "item_restore" => Icon::Revert,
+        "item_trash" => Icon::Trash,
+        "link_add" => Icon::Add,
+        "link_remove" => Icon::Reject,
         "star_split" => Icon::Layers,
         "star_skip" => Icon::Reject,
         "star_fix" | "star_move" | "star_rename" => Icon::Edit,
@@ -195,7 +200,11 @@ pub fn section(s: &Section, you: &You) -> Html {
                     }
                 }
             }
-            @if s.more > 0 { p.more data-role=(role::MORE) { (words::more(s.more)) } }
+            @if let Some(h) = &s.more_href {
+                p.more data-role=(role::MORE) { a.b href=(h) { (icon(Icon::Chev, Size::Row)) span { (words::more_link(s.more)) } } }
+            } @else if s.more > 0 {
+                p.more data-role=(role::MORE) { (words::more(s.more)) }
+            }
             @if let Some(n) = &s.next {
                 p.more data-role=(role::MORE) { a.b href=(n) rel="next" { (icon(Icon::Chev, Size::Row)) span { (words::NEXT_PAGE) } } }
             }
@@ -406,6 +415,7 @@ fn edit_form(it: &ItemView, e: &Edit) -> Html {
                 }
             }
             @if let Some(why) = e.body_off { p.hint.warn { (icon(Icon::Warn, Size::Small)) span { (words::reason(why)) } } }
+            @if let Some(t) = &e.tags { (field(words::ITEM_TAGS_LABEL, "tags", t, crate::views::item::TAGS_TEXT_MAX, Some(words::ITEM_TAGS_HINT), false)) }
             div.acts {
                 button.b.p type="submit" data-role=(role::ACTION) data-action=(e.act.action.name) { (icon(Icon::Accept, Size::Row)) span { (words::ITEM_SAVE) } }
                 a.b href={ (crate::views::item::PREFIX) (it.id) } { (icon(Icon::Reject, Size::Row)) span { (words::ITEM_CANCEL) } }
@@ -415,7 +425,9 @@ fn edit_form(it: &ItemView, e: &Edit) -> Html {
 }
 
 /// 할 일·일정 자세히(화면 14). 틀 칸과 같은 이름·값 목록이고, 앞일·뒷일은 그 항목으로 가는 링크다.
-fn plan(lines: &[PlanLine]) -> Html {
+/// 이어진 항목은 그 항목으로 가는 링크(이 화면에 없는 사람, 장소는 글자)이고, 쓸 수 있으면 줄마다 떼기 단추와 「더 잇기」가 붙는다.
+fn plan(lines: &[PlanLine], you: &You) -> Html {
+    let can = |a: &Act| you.can_write() && you.can(a.action);
     html! {
         dl.flds.plan data-role=(role::PLAN) {
             @for p in lines {
@@ -425,17 +437,48 @@ fn plan(lines: &[PlanLine]) -> Html {
                         @if !p.value.is_empty() { span { (p.value) } }
                         @if !p.links.is_empty() {
                             ul.links {
-                                @for (t, h, done) in &p.links {
-                                    li.done[*done] {
-                                        a href=(h) { (t) }
-                                        @if *done { span.m { (words::PLAN_DONE) } }
+                                @for l in &p.links {
+                                    li.done[l.done] data-role=(role::LINKED) {
+                                        @if let Some(h) = &l.href { a href=(h) { (l.title) } } @else { span.t { (l.title) } }
+                                        @if l.done { span.m { (words::PLAN_DONE) } }
+                                        @if let Some(a) = l.remove.as_ref().filter(|a| can(a)) { (act_button(a)) }
                                     }
                                 }
                             }
                         }
+                        @if let Some(h) = &p.add {
+                            a.b.add href=(h) data-role=(role::LINK_OPEN) data-key=(p.key) { (icon(Icon::Add, Size::Row)) span { (words::LINK_MORE) } }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/// 잇기 양식(공용 부품). 위는 찾는 칸(GET, 쓰지 않는다), 아래는 고를 줄(공용 줄, 줄마다 잇기 단추), 남은 수, 그만두기.
+pub fn link_form(f: &LinkForm, you: &You) -> Html {
+    html! {
+        section.fixf.linkf aria-labelledby="h-link" data-role=(role::LINK_FORM) data-code=(f.code) {
+            h2 id="h-link" { (icon(Icon::Add, Size::Row)) span { (f.title) } }
+            @if let Some(n) = f.note { p.hint { span { (n) } } }
+            form.edit method="get" action=(f.find) role="search" {
+                input type="hidden" name="link" value=(f.code);
+                div.fld {
+                    label.lb for="link-q" { (words::LINK_FIND_LABEL) }
+                    div.bar {
+                        span.in { input id="link-q" type="search" name="q" value=(f.q) maxlength="100" autocomplete="off"; }
+                        button.b.p type="submit" { (icon(Icon::Search, Size::Row)) span { (words::LINK_FIND) } }
+                    }
+                }
+            }
+            @if f.rows.is_empty() {
+                p.empty { (f.empty) }
+            } @else {
+                div.rows { @for r in &f.rows { (row(r, you)) } }
+            }
+            @if f.more > 0 { p.more data-role=(role::MORE) { (words::more(f.more)) } }
+            div.acts { a.b href=(f.cancel) { (icon(Icon::Reject, Size::Row)) span { (words::LINK_CLOSE) } } }
         }
     }
 }
@@ -453,15 +496,16 @@ fn margin(it: &ItemView, you: &You) -> Html {
 pub fn item(it: &ItemView, you: &You) -> Html {
     html! {
         @if it.margin.is_empty() {
-            (item_body(it))
+            (item_body(it, you))
         } @else {
-            div.iwrap { (item_body(it)) (margin(it, you)) }
+            div.iwrap { (item_body(it, you)) (margin(it, you)) }
         }
     }
 }
 
-fn item_body(it: &ItemView) -> Html {
+fn item_body(it: &ItemView, you: &You) -> Html {
     let editing = it.edit.as_ref().filter(|e| e.open);
+    let acts: Vec<&Act> = it.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
     html! {
         article.item data-role=(role::ITEM) data-id=(it.id) data-kind=(it.kind.code()) data-version=(it.version) {
             header.ihd {
@@ -489,8 +533,11 @@ fn item_body(it: &ItemView) -> Html {
                 (edit_form(it, e))
             } @else if let Some(f) = &it.stars_form {
                 (star_fix_form(f))
+            } @else if let Some(f) = &it.link_form {
+                (plan(&it.plan, you))
+                (link_form(f, you))
             } @else {
-                @if !it.plan.is_empty() { (plan(&it.plan)) }
+                @if !it.plan.is_empty() { (plan(&it.plan, you)) }
                 @if !it.fields.is_empty() {
                     dl.flds { @for (k, v) in &it.fields { div { dt { (k) } dd { (v) } } } }
                 }
@@ -509,12 +556,13 @@ fn item_body(it: &ItemView) -> Html {
                         }
                     }
                 }
-                div.acts {
+                div.acts data-role=(role::ITEM_ACTS) {
                     @if let Some(e) = &it.edit {
                         a.b.p href={ (crate::views::item::PREFIX) (it.id) "?edit=1" } data-role=(role::ACTION) data-action=(e.act.action.name) {
                             (icon(Icon::Edit, Size::Row)) span { (e.act.action.label) }
                         }
                     }
+                    @for a in &acts { (act_button(a)) }
                     @if let Some(f) = &it.stars_fix {
                         a.b href=(f) data-role=(role::FIX_OPEN) { (icon(Icon::Stars, Size::Row)) span { (words::FIX_ITEM_OPEN) } }
                     }

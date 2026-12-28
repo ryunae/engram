@@ -4,7 +4,11 @@
 //!   식단은 `POST /daily`(그날 식단 노트의 끼니 칸, 있던 것 뒤에 잇는다)로 넣는다. 열쇠(`key`)가 같으면 한 번만 들어간다.
 //!   `?낱말` 은 쓰지 않고 찾기 화면으로 보낸다. `@이름표` 맡기기는 사람만 하는 따로 된 동작이라 여기서 막는다(다음 판).
 //! - 끝내기·그만두기(`POST /tasks/{id}/done|drop`): `GET /item` 으로 할 일인지, 열려 있는지, 읽은 판(`v`)과 같은지 보고 `PUT /item`.
-//! - 고치기(`POST /items/{id}`): 항목 화면의 양식. 제목, 본문, 날짜(`day`), 시작 시각(`start`), 틀 칸(`f.<이름>`) 가운데
+//!   다시 열기(`POST /tasks/{id}/reopen`)는 끝냈거나 그만둔 할 일을 `todo` 로. 칸 `back`(할 일 다 보기, 그 항목 화면)이 있으면 그리로 돌아간다.
+//! - 휴지통·되살리기(`POST /items/{id}/trash|restore`): 사람만. 노트, 작업일지, 일정의 상태를 `cancelled`, `active` 로. 할 일은 그만두기다.
+//! - 잇기·떼기(`POST /items/{id}/links`, `POST /items/{id}/links/{연결}/remove`): 칸 `kind`(depends_on 은 할 일만, with 는 할 일과 일정),
+//!   `to` 를 API `POST /link` 로. 떼기는 그 연결이 이 항목의 것(`GET /links` 의 앞뒤, `/item` 의 with)인지 보고 `POST /link/remove`.
+//! - 고치기(`POST /items/{id}`): 항목 화면의 양식. 제목, 본문, 날짜(`day`), 시작 시각(`start`), 태그(`tags`), 틀 칸(`f.<이름>`) 가운데
 //!   지금 값과 다른 것만 `PUT /item` 으로 보낸다. 읽은 판(`v`)이 지금 판과 다르면 고치지 않는다. 봇은 노트·작업일지 본문을 못 고친다.
 //!   화면 양식이 거절되면 친 글을 그대로 둔 양식을 다시 그린다(본문을 잃지 않게).
 //! - 제안 고르기(`POST /proposals/{id}/accept|reject|later`): 사람만. `GET /proposal` 로 종류와 대상을 읽고 API 의
@@ -413,6 +417,139 @@ async fn set_task(web: &Web, who: &Caller, id: &str, to: &'static str, form: &Fo
     }
     let out = put_status(web, who, id, &version, to, None).await?;
     Ok(done_of(if to == "done" { "done" } else { "dropped" }, id, &out, true))
+}
+
+/// 끝낸 할 일과 그만둔 할 일을 다시 연다(todo). 반복 할 일을 끝내 생긴 다음 회차는 그대로 둔다(알림이 그렇게 말한다).
+async fn reopen(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Done, Fail> {
+    let item = task(web, bearer(who, || web.cfg.owner_token()), id).await?;
+    let was = text(&item, "status").unwrap_or("").to_owned();
+    if !["done", "cancelled"].contains(&was.as_str()) {
+        return Err((409, "not_closed"));
+    }
+    let version = int(&item, "version").ok_or((502, "api_broken"))?;
+    if let Some(v) = form.get("v")
+        && v != version
+    {
+        return Err((409, "version_conflict"));
+    }
+    let out = put_status(web, who, id, &version, "todo", None).await?;
+    let repeat = !matches!(get(&item, "repeat"), None | Some(Value::Null));
+    Ok(done_of(if repeat && was == "done" { "reopened_repeat" } else { "reopened" }, id, &out, false))
+}
+
+/// 노트, 작업일지, 일정을 휴지통으로 보내고(`cancelled`) 되살린다(`active`). 목록에서 숨을 뿐 지우지 않는다.
+async fn trash(web: &Web, who: &Caller, id: &str, to: &'static str, form: &Form) -> Result<Done, Fail> {
+    if !digits(id) {
+        return Err((404, "not_found"));
+    }
+    let item = web.api.get(bearer(who, || web.cfg.owner_token()), format!("/item?id={id}")).await.map_err(api_fail)?;
+    if !matches!(text(&item, "kind"), Some("note" | "log" | "event")) {
+        return Err((422, "not_trashable"));
+    }
+    let trashed = text(&item, "status") == Some("cancelled");
+    match (to, trashed) {
+        ("cancelled", true) => return Err((409, "in_trash")),
+        ("active", false) => return Err((409, "not_in_trash")),
+        _ => {}
+    }
+    let version = int(&item, "version").ok_or((502, "api_broken"))?;
+    if let Some(v) = form.get("v")
+        && v != version
+    {
+        return Err((409, "version_conflict"));
+    }
+    let out = put_status(web, who, id, &version, to, None).await?;
+    Ok(done_of(if to == "cancelled" { "trashed" } else { "restored" }, id, &out, false))
+}
+
+/// 연결 쓰기의 API 거절 가운데 화면이 따로 알리는 것.
+fn link_fail(e: ApiFail) -> Fail {
+    match &e {
+        ApiFail::Refused(_, w) if w == "link_cycle" => (409, "link_cycle"),
+        ApiFail::Refused(_, w) if w == "invalid_link" || w == "parent_exists" => (422, "invalid_link"),
+        _ => api_fail(e),
+    }
+}
+
+/// 앞일(`depends_on`, 할 일만)과 함께하는 사람, 장소(`with`, 할 일과 일정)를 잇는다. 이미 이었으면 API 가 그 연결을 그대로 준다.
+async fn link_add(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Done, Fail> {
+    if !digits(id) {
+        return Err((404, "not_found"));
+    }
+    let to = form.get("to").filter(|t| digits(t)).ok_or((400, "bad_form"))?;
+    let kind = match form.get("kind") {
+        Some("depends_on") => "depends_on",
+        Some("with") => "with",
+        _ => return Err((400, "bad_form")),
+    };
+    if to == id {
+        return Err((422, "link_self"));
+    }
+    let b = bearer(who, || web.cfg.owner_token());
+    let item = web.api.get(b.clone(), format!("/item?id={id}")).await.map_err(api_fail)?;
+    if !matches!((kind, text(&item, "kind")), ("depends_on", Some("task")) | ("with", Some("task" | "event"))) {
+        return Err((422, "not_linkable"));
+    }
+    let (_, owner) = said(web, who);
+    let mut body = vec![("from", num(id)), ("to", num(to)), ("kind", Value::str(kind))];
+    if let Some(a) = owner {
+        body.push(("actor", a));
+    }
+    web.api.send(b, "POST", "/link", &dict(body)).await.map_err(link_fail)?;
+    Ok(link_done("linked", id, &item))
+}
+
+/// 이 항목의 연결 하나를 뗀다. 남의 연결 번호로 떼지 못하게 이 항목의 연결(`GET /links` 의 앞뒤, `/item` 의 with)인지 먼저 본다.
+async fn link_remove(web: &Web, who: &Caller, id: &str, link: &str) -> Result<Done, Fail> {
+    if !digits(id) || !digits(link) {
+        return Err((404, "not_found"));
+    }
+    let b = bearer(who, || web.cfg.owner_token());
+    let (item, links) = tokio::join!(web.api.get(b.clone(), format!("/item?id={id}")), web.api.get(b.clone(), format!("/links?id={id}")));
+    let (item, links) = (item.map_err(api_fail)?, links.map_err(api_fail)?);
+    let ids = |v: &Value, k: &str, id_key: &str| -> Vec<String> {
+        match get(v, k) {
+            Some(Value::List(l)) => l.iter().filter_map(|x| int(x, id_key)).collect(),
+            _ => Vec::new(),
+        }
+    };
+    let mine = ids(&links, "out", "id").into_iter().chain(ids(&links, "in", "id")).chain(ids(&item, "with", "link_id")).any(|x| x == link);
+    if !mine {
+        return Err((404, "link_gone"));
+    }
+    let (_, owner) = said(web, who);
+    let mut body = vec![("id", num(link))];
+    if let Some(a) = owner {
+        body.push(("actor", a));
+    }
+    web.api.send(b, "POST", "/link/remove", &dict(body)).await.map_err(|e| match &e {
+        ApiFail::Refused(404, _) => (404, "link_gone"),
+        _ => link_fail(e),
+    })?;
+    Ok(link_done("unlinked", id, &item))
+}
+
+fn link_done(did: &'static str, id: &str, item: &Value) -> Done {
+    Done {
+        did,
+        item: id.to_owned(),
+        title: text(item, "title").unwrap_or("").to_owned(),
+        status: text(item, "status").unwrap_or("").to_owned(),
+        version: int(item, "version").unwrap_or_default(),
+        undo: None,
+        next: None,
+        proposal: None,
+        goto: None,
+    }
+}
+
+/// 할 일과 상태 동작 뒤 돌아갈 곳: 할 일 다 보기, 그 항목 화면. 그 밖은 지금.
+fn task_back(form: &Form) -> &str {
+    match form.get("back") {
+        Some(b) if b == crate::views::tasks::PATH => b,
+        Some(b) if b.strip_prefix(crate::views::item::PREFIX).is_some_and(digits) => b,
+        _ => now::PATH,
+    }
 }
 
 /// 할 일의 상태만 바꾼 마지막 변경을 앞 상태로 돌린다.
@@ -1402,6 +1539,13 @@ fn edit_changes(web: &Web, who: &Caller, item: &Value, form: &Form) -> Result<Ve
             out.push(("project", if p.is_empty() { Value::Null } else { Value::str(p) }));
         }
     }
+    // 태그는 띄어쓰기나 쉼표로 나눈 글이다. 비우면 모두 뗀다. 바뀐 것이 있으면 목록 전체를 보낸다
+    if let Some(t) = form.get("tags") {
+        let tags = tag_list(t)?;
+        if tags != list_of(item, "tags") {
+            out.push(("tags", Value::List(tags.into_iter().map(Value::Str).collect())));
+        }
+    }
     // 틀 칸은 지금 있는 글자 칸만 고친다. 비우면 그 칸을 뺀다. 바뀐 것이 있으면 칸 전체를 보낸다(API 가 틀로 다시 본다)
     let known = text_fields(item);
     let mut props = match get(item, "props") {
@@ -1503,6 +1647,7 @@ async fn edit_again(web: &Web, who: &Caller, id: &str, form: &Form, status: u16,
         end_day: form.get("end_day").map(str::to_owned),
         repeat: form.get("repeat").map(str::to_owned),
         project: form.get("project").map(str::to_owned),
+        tags: form.get("tags").map(str::to_owned),
         fields: form.0.iter().filter_map(|(k, v)| k.strip_prefix("f.").map(|k| (k.to_owned(), v.clone()))).collect(),
     };
     let ask = item::Ask { edit: true, ..Default::default() };
@@ -1553,6 +1698,27 @@ fn decide_fail(e: ApiFail) -> Fail {
 }
 
 /// 태그 칸(띄어 쓴 여럿, 앞의 # 은 뗀다). 겹치는 것은 하나로.
+/// 태그 칸의 글. 띄어쓰기와 쉼표로 나누고 앞의 `#` 을 떼며 겹친 것은 하나로 둔다. 수와 길이는 옛 화면보다 조금 넉넉하다.
+fn tag_list(v: &str) -> Result<Vec<String>, Fail> {
+    use crate::views::item::{TAG_CHARS, TAGS_MAX, TAGS_TEXT_MAX};
+    if v.chars().count() > TAGS_TEXT_MAX {
+        return Err((422, "too_long"));
+    }
+    let mut out: Vec<String> = Vec::new();
+    for t in v.split(|c: char| c == ',' || c.is_whitespace()).map(|t| t.trim_start_matches('#')).filter(|t| !t.is_empty()) {
+        if t.chars().count() > TAG_CHARS {
+            return Err((422, "tag_too_long"));
+        }
+        if !out.iter().any(|x| x == t) {
+            out.push(t.to_owned());
+        }
+    }
+    if out.len() > TAGS_MAX {
+        return Err((422, "too_many_tags"));
+    }
+    Ok(out)
+}
+
 fn tag_words(v: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for t in v.split_whitespace().map(|t| t.trim_start_matches('#')).filter(|t| !t.is_empty()) {
@@ -1837,6 +2003,11 @@ fn see(location: String) -> Response {
 }
 
 fn answer(fmt: Format, got: Result<Done, Fail>) -> Response {
+    answer_to(fmt, got, now::PATH)
+}
+
+/// `back` 은 화면 양식이 돌아갈 곳(지금, 할 일 다 보기, 항목 화면)이다. 알림은 그 화면이 띄운다.
+fn answer_to(fmt: Format, got: Result<Done, Fail>, back: &str) -> Response {
     match (fmt, got) {
         (Format::Html, Ok(Done { goto: Some(to), .. })) => see(to),
         (fmt, Ok(Done { goto: Some(to), did: "find", .. })) => match fmt {
@@ -1848,13 +2019,13 @@ fn answer(fmt: Format, got: Result<Done, Fail>) -> Response {
             _ => reply(200, fmt, format!("- find: `GET {to}`\n")),
         },
         (Format::Html, Ok(d)) => {
-            let mut to = format!("{}?did={}&item={}", now::PATH, d.did, d.item);
+            let mut to = format!("{back}?did={}&item={}", d.did, d.item);
             if let Some(u) = &d.undo {
                 to.push_str(&format!("&change={}", quote_plus(u)));
             }
             see(to)
         }
-        (Format::Html, Err((_, code))) => see(format!("{}?say={code}", now::PATH)),
+        (Format::Html, Err((_, code))) => see(format!("{back}?say={code}")),
         (fmt, Ok(d)) => {
             let undo = d.undo.as_ref().and_then(|u| find("revert_change").path_with(&[u]));
             match fmt {
@@ -1931,9 +2102,17 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
             got => got,
         },
         "write" => write_line(web, who, &form).await,
-        "task_done" => set_task(web, who, first, "done", &form).await,
-        "task_drop" => set_task(web, who, first, "cancelled", &form).await,
-        "revert_change" => revert(web, who, first).await,
+        "task_done" => return answer_to(fmt, set_task(web, who, first, "done", &form).await, task_back(&form)),
+        "task_drop" => return answer_to(fmt, set_task(web, who, first, "cancelled", &form).await, task_back(&form)),
+        "task_reopen" => return answer_to(fmt, reopen(web, who, first, &form).await, task_back(&form)),
+        "item_trash" => return answer_to(fmt, trash(web, who, first, "cancelled", &form).await, task_back(&form)),
+        "item_restore" => return answer_to(fmt, trash(web, who, first, "active", &form).await, task_back(&form)),
+        "link_add" => return answer_to(fmt, link_add(web, who, first, &form).await, task_back(&form)),
+        "link_remove" => {
+            let link = vals.get(1).map_or("", String::as_str);
+            return answer_to(fmt, link_remove(web, who, first, link).await, task_back(&form));
+        }
+        "revert_change" => return answer_to(fmt, revert(web, who, first).await, task_back(&form)),
         "accept" | "reject" | "later" => match decide(web, who, first, action.name, &form).await {
             Err((status, code)) if fmt == Format::Html => {
                 let draft: Vec<(String, String)> = form.0.iter().filter(|(k, _)| k.starts_with("c.")).cloned().collect();
