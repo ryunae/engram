@@ -180,7 +180,7 @@ form.act { display: contents; }
   max-width: var(--page-w); margin: 0 auto; padding: var(--sp-2) var(--sp-4);
   background: var(--bg); border-top: 1px solid var(--line);
 }
-.cap .bar, .seat .bar { display: flex; gap: var(--sp-2); align-items: center; }
+.cap .bar, .seat .bar, .fld .bar { display: flex; gap: var(--sp-2); align-items: center; }
 .cap .in, .seat .in, .fld .in {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2);
   padding: 0 var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-m); background: var(--inp); color: var(--sub);
@@ -307,7 +307,13 @@ a.band:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 .plan .links a { color: var(--ink); min-height: var(--touch); display: inline-flex; align-items: center; overflow-wrap: anywhere; }
 .plan .links .done a { color: var(--sub); text-decoration: line-through; }
 .plan .links .m { color: var(--sub); font-size: var(--fs-sub); flex: none; }
-.plan div[data-key=before] dt, .plan div[data-key=after] dt { padding-top: 12px; }
+.plan div[data-key=with] dt, .plan div[data-key=before] dt, .plan div[data-key=after] dt { padding-top: 12px; }
+.plan .links .t { min-height: var(--touch); display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+/* 떼기와 연결 추가는 줄 안의 둘째 단추와 같은 조용한 단추(누르는 칸은 44). 떼기는 줄 끝에 붙는다 */
+.plan .links .b, .plan .b.add { border-color: transparent; background: none; color: var(--sub); padding: 0 var(--sp-2); }
+.plan .links .b:hover, .plan .b.add:hover { color: var(--ink); background: var(--sur); }
+.plan .links .b { margin-left: auto; flex: none; }
+.plan .b.add { justify-self: start; margin-left: calc(-1 * var(--sp-2)); }
 
 /* 그린 본문(engram-mdhtml). 글은 본문 크기, 제목은 한 단씩 작게 */
 .md { margin-top: var(--sp-3); overflow-wrap: anywhere; }
@@ -373,7 +379,9 @@ a.band:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 
 /* 고치는 양식. 칸은 모두 입력 칸과 같은 .in 이고 본문은 같은 테두리의 글자 칸 */
 .edit { display: grid; gap: var(--sp-3); margin-top: var(--sp-3); }
-.fld { display: grid; gap: var(--sp-1); }
+.fld { display: grid; gap: var(--sp-1); min-width: 0; }
+/* 칸 옆에 단추가 붙는 줄(찾기 등). 폰에서는 칸이 줄어든다 */
+.fld .bar { min-width: 0; }
 .fld .lb { font-size: var(--fs-sub); font-weight: var(--w-mid); color: var(--sub); }
 .fld .area {
   width: 100%; min-height: 16em; resize: vertical; padding: var(--sp-3);
@@ -523,6 +531,11 @@ a.band:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 .mergef .plan .lb small { font-size: inherit; font-weight: var(--w-reg); }
 .mergef .plan .notice, .mergef .plan .empty, .mergef .plan .more { margin: 0; }
 .mergef .rows { min-width: 0; }
+/* 앞일, 사람과 장소 연결 양식(.fixf 그대로): 찾는 칸은 고치는 양식의 칸(.fld .in)과 같은 부품, 고를 것은 공용 줄 */
+.linkf { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.linkf .edit { margin-top: 0; }
+.linkf .rows { min-width: 0; }
+.linkf .empty, .linkf .more { margin: 0; }
 /* 고르기 칸(공용 부품, 옮길 별): 입력 칸과 같은 테두리와 높이. 기기 화살표 대신 선 아이콘을 둔다 */
 .fld .sel { position: relative; padding-right: 0; }
 .fld .sel select {

@@ -14,7 +14,6 @@ pub const PATH: &str = "/old";
 /// (옛 화면 주소, 이름, 거기서 하는 일). 차례는 옮길 차례(기본 주소를 돌리기 전에 채울 매일 쓰는 것 다음에 회계와 원고)가 아니라
 /// 자주 여는 차례다.
 pub const SCREENS: &[(&str, &str, &str)] = &[
-    ("/tasks", "할 일 전체", "날짜 없는 할 일, 끝낸 일 다시 열기, 태그"),
     ("/events", "일정", "주, 달 보기, 지난 일정"),
     ("/memory", "기억", "버리기, 한꺼번에 확인"),
     ("/notes", "노트", "새 노트, 태그, 옛 판"),
@@ -50,6 +49,7 @@ pub fn load(web: &Web, who: &Caller) -> Doc {
         empty: "",
         more: 0,
         next: None,
+        more_href: None,
     }));
     d
 }

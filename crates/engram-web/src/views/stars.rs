@@ -518,6 +518,7 @@ fn map_doc(map: &Value, you: You) -> Doc {
         empty: words::STARS_EMPTY,
         more: 0,
         next: None,
+        more_href: None,
     }));
     d
 }
@@ -549,6 +550,7 @@ fn small_doc(map: &Value, you: You) -> Doc {
         empty: words::STARS_SMALL_EMPTY,
         more: 0,
         next: None,
+        more_href: None,
     }));
     d
 }
@@ -634,7 +636,17 @@ fn note_row(web: &Web, x: &Value, today: Date, kind: Kind) -> Row {
 }
 
 fn section(role: &'static str, title: &'static str, note: Option<&'static str>, rows: Vec<Row>, empty: &'static str) -> Section {
-    Section { role, title, note, style: Style::List, groups: vec![Group { label: None, rows }], empty, more: 0, next: None }
+    Section {
+        role,
+        title,
+        note,
+        style: Style::List,
+        groups: vec![Group { label: None, rows }],
+        empty,
+        more: 0,
+        next: None,
+        more_href: None,
+    }
 }
 
 /// 다음 쪽 주소(이 화면 주소에 표지를 붙인 것).

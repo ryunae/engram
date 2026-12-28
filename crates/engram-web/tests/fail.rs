@@ -33,21 +33,21 @@ fn missing_pages_point_to_now_find_and_the_old_screen() {
     let (api, _) = fake_api(200);
     let s = site(&api.url(), "");
     // 새 화면에 없는 주소는 옛 화면에 있을 수 있다(물음 칸까지 넘긴다)
-    let r = get(s.local, "/tasks?view=week", &[]);
+    let r = get(s.local, "/events?view=week", &[]);
     assert_eq!(r.status, 404);
     let html = r.text();
     assert!(html.contains("data-role=\"fail\" data-kind=\"missing\" data-code=\"not_found\" role=\"status\""), "{html}");
     assert!(html.contains("<h1>찾는 것이 없습니다</h1>"), "{html}");
     assert!(html.contains("class=\"b p\" href=\"/now\" data-go=\"now\""), "첫째 갈 곳이 주 단추: {html}");
     assert!(!html.contains("http-equiv=\"refresh\""), "없는 화면은 다시 열지 않는다");
-    let v = json_of(s.local, "/tasks.json?view=week");
+    let v = json_of(s.local, "/events.json?view=week");
     assert_eq!(v["error"], "not_found");
     assert_eq!(
         fail_of(&v),
-        ("missing".into(), pairs(&[("now", "/now"), ("find", "/find"), ("old", "https://old.example:8769/tasks.json?view=week")]))
+        ("missing".into(), pairs(&[("now", "/now"), ("find", "/find"), ("old", "https://old.example:8769/events.json?view=week")]))
     );
-    let md = get(s.local, "/tasks.md", &[]).text();
-    assert!(md.contains("- [지금으로](/now)\n- [찾기](/find)\n- [옛 화면에서 열기](https://old.example:8769/tasks.md)\n"), "{md}");
+    let md = get(s.local, "/events.md", &[]).text();
+    assert!(md.contains("- [지금으로](/now)\n- [찾기](/find)\n- [옛 화면에서 열기](https://old.example:8769/events.md)\n"), "{md}");
 
     // 옛 화면의 항목 주소는 새 화면의 항목 화면으로
     assert_eq!(fail_of(&json_of(s.local, "/item/301")).1[0], ("new_item".into(), "/items/301".into()));

@@ -26,28 +26,28 @@ const LIVE_TOP: usize = 50;
 const AHEAD_DAYS: i64 = 7;
 const POLL_SECS: u16 = 60;
 
-fn get<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+pub(super) fn get<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
     match v {
         Value::Dict(m) => m.get(key),
         _ => None,
     }
 }
 
-fn s<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+pub(super) fn s<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     match get(v, key) {
         Some(Value::Str(x)) => Some(x.as_str()),
         _ => None,
     }
 }
 
-fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
+pub(super) fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     match get(v, key) {
         Some(Value::List(l)) => l,
         _ => &[],
     }
 }
 
-fn id(v: &Value) -> Option<String> {
+pub(super) fn id(v: &Value) -> Option<String> {
     match get(v, "id") {
         Some(Value::Int(n)) => Some(n.clone()),
         Some(Value::Str(x)) => Some(x.clone()),
@@ -66,31 +66,37 @@ fn count(v: &Value, key: &str) -> usize {
     }
 }
 
-fn stamp(v: &Value, key: &str) -> Option<Timestamp> {
+pub(super) fn stamp(v: &Value, key: &str) -> Option<Timestamp> {
     s(v, key)?.parse().ok()
 }
 
-fn day(v: &Value, key: &str) -> Option<Date> {
+pub(super) fn day(v: &Value, key: &str) -> Option<Date> {
     s(v, key)?.get(..10)?.parse().ok()
 }
 
-struct Ctx<'a> {
-    web: &'a Web,
-    now: ZonedDateTime,
-    today: Date,
+pub(super) struct Ctx<'a> {
+    pub(super) web: &'a Web,
+    pub(super) now: ZonedDateTime,
+    pub(super) today: Date,
 }
 
-impl Ctx<'_> {
+impl<'a> Ctx<'a> {
+    /// 지금 시각(설정의 시간대)으로 연다. 할 일 다 보기도 지금 선과 같은 줄을 그린다.
+    pub(super) fn at(web: &'a Web) -> Ctx<'a> {
+        let now = web.clock.now().to_zoned_datetime(web.cfg.tz.clone());
+        Ctx { web, today: now.date(), now }
+    }
+
     fn zoned(&self, t: Timestamp) -> ZonedDateTime {
         t.to_zoned_datetime(self.web.cfg.tz.clone())
     }
 
-    fn hm(&self, t: Timestamp) -> String {
+    pub(super) fn hm(&self, t: Timestamp) -> String {
         let z = self.zoned(t);
         words::hm(z.hour(), z.minute())
     }
 
-    fn who(&self, actor: Option<&str>) -> Option<Who> {
+    pub(super) fn who(&self, actor: Option<&str>) -> Option<Who> {
         let a = actor.filter(|a| !a.is_empty())?;
         Some(if self.web.cfg.is_owner(a) {
             Who::Me
@@ -109,7 +115,7 @@ impl Ctx<'_> {
 }
 
 /// 하루 보기(`/day`)에서 지난 줄. (때, 줄) 차례 없이 모은다. `until` 뒤의 것은 뺀다.
-fn past_rows(c: &Ctx, v: &Value, until: Option<Timestamp>) -> Vec<(Timestamp, Row)> {
+pub(super) fn past_rows(c: &Ctx, v: &Value, until: Option<Timestamp>) -> Vec<(Timestamp, Row)> {
     let mut out = Vec::new();
     // (항목, 누가) 가 이미 줄로 보이면 그 변경은 봇 묶음에 다시 세지 않는다
     let mut shown: HashSet<(String, String)> = HashSet::new();
@@ -211,6 +217,7 @@ fn past(c: &Ctx, yesterday: &Value, today: &Value) -> Section {
         empty: words::EMPTY_PAST,
         more,
         next: None,
+        more_href: None,
     }
 }
 
@@ -297,6 +304,7 @@ fn live(c: &Ctx, sets: &Value) -> Section {
         empty: words::EMPTY_LIVE,
         more: 0,
         next: None,
+        more_href: None,
     }
 }
 
@@ -312,6 +320,7 @@ fn waiting(c: &Ctx, list: &Value) -> (Section, usize) {
         empty: words::EMPTY_WAITING,
         more: n.saturating_sub(shown),
         next: None,
+        more_href: None,
     };
     (sec, n)
 }
@@ -328,7 +337,7 @@ fn task_acts(t: &Value, tid: &str) -> Vec<Act> {
         .collect()
 }
 
-fn task_row(c: &Ctx, t: &Value) -> Row {
+pub(super) fn task_row(c: &Ctx, t: &Value) -> Row {
     let mut r = Row::new(Kind::Task, s(t, "title").unwrap_or(""));
     r.id = id(t);
     if let Some(tid) = &r.id {
@@ -363,6 +372,7 @@ fn within_today(c: &Ctx, today: &Value) -> Section {
         empty: words::EMPTY_TODAY,
         more: 0,
         next: None,
+        more_href: None,
     }
 }
 
@@ -414,6 +424,8 @@ fn ahead(c: &Ctx, today: &Value, agenda: &Value, todos: &Value) -> Section {
         empty: words::EMPTY_AHEAD,
         more: total_undated.saturating_sub(SOMEDAY_TOP.min(undated.len())),
         next: None,
+        // 「n개 더」는 할 일 다 보기의 날짜 없는 할 일로 간다
+        more_href: Some(format!("{}#{}", crate::views::tasks::PATH, role::SEC_TASKS_UNDATED)),
     }
 }
 
@@ -445,6 +457,7 @@ pub const SAY_CODES: &[&str] = &[
     "key_reused",
     "not_task",
     "not_open",
+    "not_closed",
     "not_found",
     "version_conflict",
     "not_latest",
@@ -476,6 +489,11 @@ pub fn change_id(s: &str) -> Option<(&str, &str)> {
 }
 
 fn toast(d: &Doc, f: &Flash) -> Option<Toast> {
+    toast_at(d, f, None)
+}
+
+/// 알림. `here` 는 지금 말고 다른 화면(할 일 다 보기)일 때 그 주소다: 되돌리기가 그리로 돌아오고, 끝낸 알림 글이 지난 것을 말하지 않는다.
+pub(super) fn toast_at(d: &Doc, f: &Flash, here: Option<&str>) -> Option<Toast> {
     if let Some(code) = f.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)) {
         return Some(Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }
@@ -488,6 +506,8 @@ fn toast(d: &Doc, f: &Flash) -> Option<Toast> {
         "done_next",
         "dropped",
         "reverted",
+        "reopened",
+        "reopened_repeat",
         "seated",
         "paired",
         "accepted",
@@ -508,10 +528,16 @@ fn toast(d: &Doc, f: &Flash) -> Option<Toast> {
             .change
             .and_then(change_id)
             .filter(|(i, _)| Some(*i) == item)
-            .and_then(|(i, v)| Act::new(find("revert_change"), &[&format!("{i}-{v}")], false)),
+            .and_then(|(i, v)| Act::new(find("revert_change"), &[&format!("{i}-{v}")], false))
+            .map(|a| a.with("back", here.map(str::to_owned))),
         _ => None,
     };
-    Some(Toast { code, text: words::did(code, &title), warn: false, undo })
+    let text = match (code, here) {
+        ("done", Some(_)) => words::did("closed", &title),
+        ("done_next", Some(_)) => words::did("closed_next", &title),
+        _ => words::did(code, &title),
+    };
+    Some(Toast { code, text, warn: false, undo })
 }
 
 /// 지금 선 한 장: 지난 것, 지금 막대, 하루 흐름, 나를 기다리는 것, 봇이 하는 중, 오늘 안에, 앞으로.
