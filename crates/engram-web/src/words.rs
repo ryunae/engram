@@ -2582,6 +2582,8 @@ pub const MS_KEPT: &str = "보관한 원고";
 pub const MS_TOC: &str = "차례";
 pub const MS_TOC_EMPTY: &str = "글이 아직 없습니다";
 pub const MS_OUT: &str = "제외";
+pub const MS_TRASH: &str = "휴지통";
+pub const MS_IN_TRASH: &str = "휴지통에 있음";
 pub const MS_ADD: &str = "새 글";
 pub const MS_F_TITLE: &str = "제목";
 pub const MS_F_KIND: &str = "종류";
@@ -2703,6 +2705,8 @@ pub fn ms_end(title: &str) -> String {
 pub fn ms_did(code: &str, title: &str) -> String {
     let t = if title.is_empty() { String::new() } else { format!("'{}' ", clip(title, 40)) };
     match code {
+        "trashed" => "휴지통으로 보냈습니다. 차례 아래 휴지통에서 되살립니다.".to_owned(),
+        "restored" => "되살렸습니다.".to_owned(),
         "ms_added" => format!("{t}넣었습니다."),
         "ms_saved" => "저장했습니다.".to_owned(),
         "ms_unchanged" => "바뀐 것이 없습니다.".to_owned(),
@@ -2719,6 +2723,9 @@ pub fn ms_did(code: &str, title: &str) -> String {
 /// 원고 쓰기와 읽기의 거절 글. 원고만의 까닭이 아니면 공용 글이다.
 pub fn ms_say(code: &str) -> &'static str {
     match code {
+        "in_trash" => "이미 휴지통에 있습니다.",
+        "not_in_trash" => "휴지통에 있는 글만 되살립니다.",
+        "not_trashable" => "이 글은 휴지통으로 보내지 못합니다.",
         "ms_need_title" => "제목을 적어 주세요.",
         "ms_bad_kind" => "종류는 장면, 장, 회차 가운데 하나입니다.",
         "ms_bad_place" => "넣을 곳이나 옮길 곳이 맞지 않습니다. 다시 읽은 화면에서 골라 주세요.",

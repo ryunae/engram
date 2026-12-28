@@ -263,8 +263,11 @@ fn start() -> BTreeMap<i64, Value> {
         item(MATE, "항해사", "character", "늘 웃는다.\n키가 크다.", 1, json!({})),
         item(ISLE, "등대섬", "place", "", 1, json!({})),
         item(RULE, "바다 규칙", "lore", "밤에는 배를 띄우지 않는다.", 1, json!({})),
+        item(TRASHED, "버린 장면", "scene", "버린 글.", 1, json!({})),
     ];
-    all.into_iter().map(|i| (i["id"].as_i64().unwrap(), i)).collect()
+    let mut all: BTreeMap<i64, Value> = all.into_iter().map(|i| (i["id"].as_i64().unwrap(), i)).collect();
+    all.get_mut(&TRASHED).unwrap()["status"] = json!("cancelled");
+    all
 }
 
 fn projects() -> Value {

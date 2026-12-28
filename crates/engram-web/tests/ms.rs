@@ -67,13 +67,14 @@ fn the_owner_sees_books_the_outline_and_a_piece() {
     assert!(html.contains("보관한 이야기") && !html.contains("가게 일"), "{html}");
     assert!(seen.lock().unwrap().iter().all(|(_, a)| a.as_deref() == Some(&format!("Bearer {OWNER_TOKEN}")[..])));
 
-    // 차례: 시트와 그 아래, 휴지통 글은 없다. 제외한 글은 배지
+    // 차례: 시트와 그 아래, 휴지통 글은 없다(휴지통 글은 맨 아래 접힌 휴지통에만). 제외한 글은 배지
     let r = get(s.served, &format!("/write/{BOOK}"));
     assert_eq!(r.status, 200, "{}", r.text());
     let html = r.text();
     assert_eq!(attr_all(&html, "ms-line", "data-id"), ids(&[CH1, SCENE, OUT, CH2, STORM, LONG]));
     assert_eq!(attr_all(&html, "ms-line", "data-depth"), ["0", "1", "1", "0", "1", "1"]);
-    assert!(!html.contains("버린 장면"), "{html}");
+    assert_eq!(html.matches("버린 장면").count(), 1, "{html}");
+    assert!(html.find("버린 장면") > html.find("data-role=\"ms-trash\""), "{html}");
     // 원고 안 시트(선장)는 차례가 아니라 자료집 칸의 「이 원고 안의 시트」에 있다
     assert_eq!(attr_all(&html, "ms-sheet", "data-id"), ids(&[SHEET]));
     assert_eq!(html.matches("data-state=\"warn\">제외<").count(), 1, "{html}");
@@ -385,4 +386,69 @@ fn the_screen_is_gone_when_the_module_is_off() {
     assert!(seen.lock().unwrap().iter().all(|(p, _)| !p.starts_with("/ms/")), "{:?}", seen.lock().unwrap());
     let html = get(s.served, "/now").text();
     assert!(!html.contains("data-module=\"manuscript\""), "{html}");
+}
+
+/// 휴지통(옛 화면 원고의 「휴지통으로」, 「복원」에서 옮김): 글 화면 아래 「휴지통으로」는 항목 화면과 같은 쓰기로 상태만 `cancelled` 로 바꾸고 차례로 돌아온다.
+/// 차례 맨 아래 접힌 「휴지통」에 그 글이 모이고, 휴지통 글 화면 맨 위 「되살리기」가 `active` 로 돌린 뒤 그 글로 돌아온다. 지우기는 없다.
+#[test]
+fn trash_and_restore_come_back_to_the_book() {
+    let (api, _, calls) = ms_api();
+    let s = site(&api.url(), "");
+    // 차례: 휴지통 글은 차례에서 빠지고 맨 아래 접힌 휴지통에만 있다(시트 아래, 자료집의 버린 시트는 없다)
+    let html = get(s.served, &format!("/write/{BOOK}")).text();
+    let tail = &html[html.find("data-role=\"ms-trash\"").expect("휴지통 칸")..];
+    assert!(tail.contains("<details class=\"grp\"") && !tail.contains(" open"), "접어 둔다 {tail}");
+    assert!(tail.contains(&format!("href=\"/write/{BOOK}/{TRASHED}\"")) && tail.contains("버린 장면"), "{tail}");
+    assert!(!attr_all(&html, "ms-line", "data-id").contains(&TRASHED.to_string()), "차례 줄에는 없다");
+    assert_eq!(attr_all(&html, "ms-trash-line", "data-id"), [TRASHED.to_string()]);
+    let v = get_json(s.served, &format!("/write/{BOOK}.json"));
+    assert_eq!(
+        v["page"]["trash"],
+        serde_json::json!([{"id": TRASHED.to_string(), "title": "버린 장면", "href": format!("/write/{BOOK}/{TRASHED}"), "role": "scene"}])
+    );
+    let md = get(s.served, &format!("/write/{BOOK}.md")).text();
+    assert!(md.contains(&format!("## 휴지통 (1)\n\n- [버린 장면](/write/{BOOK}/{TRASHED}.md)")), "{md}");
+    // 휴지통이 빈 원고는 그 칸이 없다
+    assert!(!get(s.served, &format!("/write/{SERIAL}")).text().contains("data-role=\"ms-trash\""));
+
+    // 글 화면 아래 「휴지통으로」(읽은 판과 차례로 돌아갈 곳을 같이 보낸다)
+    let v = get_json(s.served, &format!("/write/{BOOK}/{SCENE}.json"));
+    assert_eq!(v["page"]["in_trash"], false);
+    assert_eq!(v["page"]["trash"]["path"], format!("/items/{SCENE}/trash"));
+    assert_eq!(v["page"]["trash"]["fields"], serde_json::json!({"v": "3", "back": format!("/write/{BOOK}")}));
+    let html = get(s.served, &format!("/write/{BOOK}/{SCENE}")).text();
+    assert!(html.contains("data-action=\"item_trash\"") && !html.contains("data-role=\"ms-gone\""), "{html}");
+    let r = post(s.served, &format!("/items/{SCENE}/trash"), &format!("v=3&back={}", enc(&format!("/write/{BOOK}"))));
+    assert_eq!(location(&r), format!("/write/{BOOK}?did=trashed&item={SCENE}"));
+    let put = sent(&calls, "PUT", "/item");
+    assert_eq!((put.len(), &put[0]["id"], &put[0]["changes"]), (1, &serde_json::json!(SCENE), &serde_json::json!({"status": "cancelled"})));
+    let html = get(s.served, &format!("/write/{BOOK}?did=trashed&item={SCENE}")).text();
+    assert!(html.contains("휴지통으로 보냈습니다. 차례 아래 휴지통에서 되살립니다."), "{html}");
+    // 이미 휴지통이면 그 자리에서 거절을 알린다
+    let r = post(s.served, &format!("/items/{SCENE}/trash"), &format!("v=4&back={}", enc(&format!("/write/{BOOK}"))));
+    assert_eq!(location(&r), format!("/write/{BOOK}?say=in_trash"));
+    assert!(get(s.served, &format!("/write/{BOOK}?say=in_trash")).text().contains("이미 휴지통에 있습니다."));
+
+    // 휴지통 글 화면: 맨 위에 휴지통에 있음과 되살리기, 아래 「휴지통으로」와 앞뒤 넘기기는 없다
+    let html = get(s.served, &format!("/write/{BOOK}/{TRASHED}")).text();
+    let gone = &html[html.find("data-role=\"ms-gone\"").expect("휴지통 알림")..];
+    assert!(gone.contains("휴지통에 있음") && gone.contains("data-action=\"item_restore\""), "{gone}");
+    assert!(!html.contains("data-action=\"item_trash\"") && !html.contains("data-role=\"ms-turn\""), "{html}");
+    let v = get_json(s.served, &format!("/write/{BOOK}/{TRASHED}.json"));
+    assert_eq!((v["page"]["in_trash"].as_bool(), v["page"]["trash"]["name"].as_str()), (Some(true), Some("item_restore")));
+    assert_eq!(v["page"]["trash"]["fields"]["back"], format!("/write/{BOOK}/{TRASHED}"));
+    let back = format!("/write/{BOOK}/{TRASHED}");
+    let r = post(s.served, &format!("/items/{TRASHED}/restore"), &format!("v=3&back={}", enc(&back)));
+    assert_eq!(location(&r), format!("{back}?did=restored&item={TRASHED}"));
+    assert_eq!(sent(&calls, "PUT", "/item")[1]["changes"], serde_json::json!({"status": "active"}));
+    assert!(get(s.served, &format!("{back}?did=restored&item={TRASHED}")).text().contains("되살렸습니다."));
+
+    // 원고 밖 주소나 모양이 틀린 주소로는 돌아가지 않는다(지금으로)
+    for bad in ["/write/abc", "/write/900/x", "/writex/900", "https://evil.example/write/900"] {
+        let r = post(s.served, &format!("/items/{STORM}/trash"), &format!("v=3&back={}", enc(bad)));
+        assert!(location(&r).starts_with("/now?"), "{bad} {}", location(&r));
+    }
+    // 이 맥 안 문(토큰 없음)과 봇은 단추가 없다
+    let html = request(s.local, "GET", &format!("/write/{BOOK}/{STORM}"), None, &[]).text();
+    assert!(!html.contains("data-action=\"item_trash\""), "{html}");
 }

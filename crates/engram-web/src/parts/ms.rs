@@ -100,9 +100,14 @@ pub(super) fn head(up: (&str, &str), title: &str, items: &[String], out: bool) -
 }
 
 fn line(l: &Line) -> Html {
+    line_as(l, role::MS_LINE)
+}
+
+/// 차례 줄 모양(휴지통 줄은 다른 이름표로, 차례 줄과 섞이지 않게).
+fn line_as(l: &Line, role_name: &str) -> Html {
     let depth = l.depth.min(4);
     html! {
-        li class={ "d" (depth) } data-role=(role::MS_LINE) data-id=(l.id) data-depth=(l.depth) data-kind=(l.role) {
+        li class={ "d" (depth) } data-role=(role_name) data-id=(l.id) data-depth=(l.depth) data-kind=(l.role) {
             (link_row(&l.href, html! {
                 span.mt.head[l.head] { span.t { (l.title) } (meta(&l.meta)) }
                 @if l.out { (warn_badge(words::MS_OUT)) }
@@ -161,6 +166,13 @@ fn toc(v: &MsView, t: &Toc, you: &You) -> Html {
         }
         @if let Some(l) = &t.lib { (super::ms_more::book_lib(l, you)) }
         (files(words::MS_FILES, &t.files))
+        @if !t.trash.is_empty() {
+            section.sec aria-label=(words::MS_TRASH) data-role=(role::MS_TRASH) {
+                (bunch("trash", words::MS_TRASH, &t.trash.len().to_string(), None, false, html! {
+                    ol.mtoc { @for l in &t.trash { (line_as(l, role::MS_TRASH_LINE)) } }
+                }))
+            }
+        }
     }
 }
 
@@ -245,8 +257,16 @@ fn piece(v: &MsView, p: &Piece, you: &You) -> Html {
     } else {
         std::iter::once(p.status.clone()).chain(p.meta.iter().cloned()).collect()
     };
+    let trash = p.trash.as_ref().filter(|a| usable(Some(a), you).is_some());
     html! {
         (head((book_title, book_href), &p.title, &meta, p.out))
+        // 휴지통의 글: 되살리기를 맨 위에(차례와 앞뒤 넘기기에서 빠져 있다)
+        @if p.gone {
+            div.mpc data-role=(role::MS_GONE) {
+                p.hint.warn { (icon(Icon::Warn, Size::Small)) span { (words::MS_IN_TRASH) } }
+                @if let Some(a) = trash { div.acts { (act_button(a)) } }
+            }
+        }
         div.mpc data-id=(p.id) data-version=(p.version) {
             @if let Some(e) = edit {
                 (edit_form(e, p.locked, &p.body, p.sheet))
@@ -274,5 +294,8 @@ fn piece(v: &MsView, p: &Piece, you: &You) -> Html {
             }
         }
         @if !p.files.is_empty() { (files(words::MS_FILES_ONE, &p.files)) }
+        @if let Some(a) = trash.filter(|_| !p.gone) {
+            section.sec aria-label=(a.label()) data-role=(role::MS_TRASH) { div.acts { (act_button(a)) } }
+        }
     }
 }

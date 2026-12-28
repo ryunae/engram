@@ -48,6 +48,8 @@ pub const DID_CODES: &[&str] = &[
     "ms_snapped",
     "ms_snap_named",
     "ms_restored",
+    "trashed",
+    "restored",
 ];
 pub const SAY_CODES: &[&str] = &[
     "ms_need_title",
@@ -62,6 +64,9 @@ pub const SAY_CODES: &[&str] = &[
     "ms_bad_role",
     "ms_snap_gone",
     "ms_name_long",
+    "in_trash",
+    "not_in_trash",
+    "not_trashable",
     "version_conflict",
     "not_found",
     "bad_form",
@@ -101,6 +106,15 @@ pub struct Draft {
     pub status: Option<String>,
     pub include: Option<String>,
     pub body: Option<String>,
+}
+
+/// 원고 차례(`/write/{원고}`)나 글(`/write/{원고}/{글}`) 주소다. 휴지통 쓰기가 이리로 돌아온다.
+pub fn is_back(b: &str) -> bool {
+    let Some(rest) = b.strip_prefix(PATH).and_then(|r| r.strip_prefix('/')) else { return false };
+    match rest.split_once('/') {
+        Some((book, at)) => digits(book) && digits(at),
+        None => digits(rest),
+    }
 }
 
 pub fn digits(v: &str) -> bool {
@@ -269,6 +283,7 @@ pub async fn toc_page(web: &Web, who: &Caller, book: &str, ask: &Ask<'_>) -> Doc
         files: ms::files(book, None),
         read: crate::ms_read::read_path(book),
         lib: lib.as_ref().and_then(|l| crate::ms_lib::book_lib(l, projects.as_ref().ok(), book)),
+        trash: ms::trashed(rows).into_iter().map(|r| ms::Line { depth: 0, ..ms::line(book, r) }).collect(),
     };
     let view = MsView { book: Some(at_home), page: Page::Toc(Box::new(toc)), old: old_links(web, book, None) };
     page(who, ms::book_path(book), title, view, ask)
@@ -368,6 +383,14 @@ pub async fn piece_page(web: &Web, who: &Caller, book: &str, at: &str, ask: &Ask
             }
         });
     let (prev, next) = turn(rows, book, at);
+    // 휴지통으로 보내면 차례로, 되살리면 이 글로 돌아온다(노트인 글만, API 가 사람만 받는다)
+    let gone = s(&item, "status") == "cancelled";
+    let trash = (s(&item, "kind") == "note" && !version.is_empty())
+        .then(|| {
+            let (name, back) = if gone { ("item_restore", ms::piece_path(book, at)) } else { ("item_trash", ms::book_path(book)) };
+            Act::new(find(name), &[at], false).map(|a| a.with("v", Some(version.clone())).with("back", Some(back)))
+        })
+        .flatten();
     // 스냅샷은 본문을 남긴다. 본문이 없는 장과 폴더에는 없다
     let snaps = (s(&item, "type") == PIECE_TYPE && !(ms::HOLDERS.contains(&role.as_str()) && body.trim().is_empty()))
         .then(|| crate::ms_snap::snaps_path(book, at));
@@ -395,6 +418,8 @@ pub async fn piece_page(web: &Web, who: &Caller, book: &str, at: &str, ask: &Ask
         } else {
             lib.ok().and_then(|l| crate::ms_lib::piece_lib(&crate::ms_lib::read_lib(&l, book, &book_title), book, at))
         },
+        gone,
+        trash,
     };
     let title = piece.title.clone();
     let view = MsView {

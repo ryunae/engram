@@ -70,6 +70,26 @@ pub fn visible(rows: &[Value]) -> Vec<&Value> {
     out
 }
 
+/// 휴지통의 글(그 아래 글은 빼고 휴지통에 보낸 글만). 시트 아래는 보지 않는다. 차례 순서 그대로다.
+pub fn trashed(rows: &[Value]) -> Vec<&Value> {
+    let (mut out, mut skip) = (Vec::new(), None::<i128>);
+    for r in rows {
+        let d = depth(r);
+        if skip.is_some_and(|x| d > x) {
+            continue;
+        }
+        skip = None;
+        let gone = s(r, "status") == "cancelled";
+        if is_sheet(r) || gone {
+            skip = Some(d);
+        }
+        if gone && !is_sheet(r) {
+            out.push(r);
+        }
+    }
+    out
+}
+
 /// 그 글과 그 아래 글의 번호(나무 차례). 그런 글이 없으면 빈 목록.
 pub fn below(rows: &[Value], at: &str) -> Vec<String> {
     let Some(from) = rows.iter().position(|r| id(r, "id") == at) else { return Vec::new() };
@@ -273,6 +293,8 @@ pub struct Toc {
     pub read: String,
     /// 자료집 칸(이은 자료집, 원고 안 시트, 자료집 연결).
     pub lib: Option<crate::ms_lib::BookLib>,
+    /// 휴지통의 글(차례 아래 접어 둔다). 줄을 누르면 그 글에서 되살린다.
+    pub trash: Vec<Line>,
 }
 
 /// 글 고치기 양식.
@@ -327,6 +349,10 @@ pub struct Piece {
     pub lib: Option<crate::ms_lib::PieceLib>,
     /// 이 글의 스냅샷 화면(원고 글이고 장이 아니거나 본문이 있을 때).
     pub snaps: Option<String>,
+    /// 휴지통에 있다(그 아래 글도 차례에서 숨는다).
+    pub gone: bool,
+    /// 휴지통으로 보내기, 휴지통에 있으면 되살리기(사람만). 지우지는 않는다.
+    pub trash: Option<Act>,
 }
 
 #[derive(Clone, Debug)]
@@ -360,6 +386,7 @@ impl MsView {
                     out.push(&m.to);
                 }
                 out.extend(p.lib.iter().filter_map(|l| l.act.as_ref()));
+                out.extend(p.trash.iter());
                 out
             }
             Page::Shelf(v) => v.add.iter().map(|a| &a.act).collect(),
@@ -484,6 +511,22 @@ pub fn to_json(v: &MsView) -> Value {
             ("files", files_json(&t.files)),
             ("read", Value::str(&t.read)),
             ("library", t.lib.as_ref().map_or(Value::Null, crate::ms_lib::book_json)),
+            (
+                "trash",
+                Value::List(
+                    t.trash
+                        .iter()
+                        .map(|l| {
+                            Value::dict([
+                                ("id", Value::str(&l.id)),
+                                ("title", Value::str(&l.title)),
+                                ("href", Value::str(&l.href)),
+                                ("role", Value::str(&l.role)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
         ]),
         Page::Piece(p) => Value::dict([
             ("kind", Value::str("piece")),
@@ -511,6 +554,8 @@ pub fn to_json(v: &MsView) -> Value {
             ("read", opt_value(p.read.as_deref())),
             ("snapshots", opt_value(p.snaps.as_deref())),
             ("library", p.lib.as_ref().map_or(Value::Null, crate::ms_lib::piece_json)),
+            ("in_trash", Value::Bool(p.gone)),
+            ("trash", p.trash.as_ref().map_or(Value::Null, act_value)),
         ]),
     };
     Value::dict([
@@ -580,6 +625,13 @@ pub fn to_md(v: &MsView) -> String {
             if let Some(l) = &t.lib {
                 crate::ms_lib::book_md(&mut out, l);
             }
+            if !t.trash.is_empty() {
+                out.push_str(&format!("## {} ({})\n\n", words::MS_TRASH, t.trash.len()));
+                for l in &t.trash {
+                    out.push_str(&format!("- [{}]({}.md)\n", inline(&l.title), l.href));
+                }
+                out.push('\n');
+            }
             files_md(&mut out, words::MS_FILES, &t.files);
         }
         Page::Piece(p) => {
@@ -590,6 +642,9 @@ pub fn to_md(v: &MsView) -> String {
             head.insert(0, format!("v{}", p.version));
             if p.out {
                 head.push(format!("**{}**", words::MS_OUT));
+            }
+            if p.gone {
+                head.push(format!("**{}**", words::MS_IN_TRASH));
             }
             out.push_str(&format!("{}\n\n", head.join(" | ")));
             let nav: Vec<String> = [(words::MS_PREV, &p.prev), (words::MS_NEXT, &p.next)]
@@ -626,6 +681,10 @@ pub fn to_md(v: &MsView) -> String {
             }
             if let Some(l) = &p.lib {
                 crate::ms_lib::piece_md(&mut out, l);
+            }
+            if let Some(a) = &p.trash {
+                out.push_str(&crate::doc::act_line(a));
+                out.push('\n');
             }
             files_md(&mut out, words::MS_FILES_ONE, &p.files);
         }

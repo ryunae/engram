@@ -2745,7 +2745,7 @@ fn events_pages_fit_every_width() {
 /// 드는지 본다. 원고 자료는 지어낸 것이다.
 #[test]
 fn ms_pages_fit_every_width() {
-    use common::ms::{BOOK, LONG, MATE, SCENE, SERIAL, SHELF, SNAP_OLD};
+    use common::ms::{BOOK, LONG, MATE, SCENE, SERIAL, SHELF, SNAP_OLD, TRASHED};
     let (api, _, calls) = common::ms::ms_api();
     let s = site(&api.url(), "");
     let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
@@ -2767,6 +2767,7 @@ fn ms_pages_fit_every_width() {
         (format!("/write/{BOOK}/{SCENE}/snapshots"), "ms-snaps"),
         (format!("/write/{BOOK}/{SCENE}/snapshots?snap={SNAP_OLD}"), "ms-snap-compare"),
         (format!("/write/{BOOK}/{SCENE}/snapshots?snap={SNAP_OLD}&read=1"), "ms-snap-read"),
+        (format!("/write/{BOOK}/{TRASHED}"), "ms-gone"),
     ];
     for (w, h, kind) in VIEWS {
         for scheme in ["light", "dark"] {
@@ -2820,7 +2821,12 @@ fn ms_pages_fit_every_width() {
                     }
                     "ms-toc" => {
                         p.eval("document.querySelector('[data-role=bunch][data-code=shelves]').open = true");
+                        // 휴지통은 맨 아래 접혀 있다. 펴면 줄 하나(줄 전체를 누른다)
+                        a.eq(p.count("[data-role=ms-trash] details[open]"), 0, format!("{what} 휴지통 접힘"));
+                        p.eval("document.querySelector('[data-role=bunch][data-code=trash]').open = true");
                         p.idle(100);
+                        let gone = p.rect("[data-role=ms-trash-line] a");
+                        a.ok(gone.h >= 44.0 && gone.x + gone.w <= w as f64 + 0.5, format!("{what} 휴지통 줄 {gone:?}"));
                         a.eq(p.count("[data-role=ms-shelves] .pk"), 2, format!("{what} 자료집 고르기 둘"));
                         a.eq(p.count("[data-role=ms-lib] [data-role=ms-shelf]"), 1, format!("{what} 이은 자료집"));
                         a.eq(lines, 6, format!("{what} 차례 여섯 줄"));
@@ -2846,6 +2852,11 @@ fn ms_pages_fit_every_width() {
                         );
                     }
                     "ms-toc-serial" => a.eq(lines, 2, format!("{what} 회차 둘")),
+                    "ms-gone" => {
+                        let back = p.rect("[data-role=ms-gone] [data-action=item_restore]");
+                        a.ok(back.h >= 44.0 && back.x + back.w <= w as f64 + 0.5, format!("{what} 되살리기 단추 {back:?}"));
+                        a.eq(p.count("[data-action=item_trash], [data-role=ms-turn]"), 0, format!("{what} 휴지통으로와 넘기기 없음"));
+                    }
                     "ms-snaps" | "ms-snap-compare" | "ms-snap-read" => {
                         a.eq(p.count("[data-role=ms-snap-row] a.lrow"), 2, format!("{what} 스냅샷 줄 둘"));
                         let rows = p.eval(
@@ -2913,6 +2924,8 @@ fn ms_pages_fit_every_width() {
                     }
                     let save = p.rect("[data-role=ms-edit] [data-action=ms_save]");
                     a.ok(save.h >= 44.0, format!("{what} 저장 단추 {save:?}"));
+                    let bin = p.rect("[data-role=ms-trash] [data-action=item_trash]");
+                    a.ok(bin.h >= 44.0 && bin.x + bin.w <= w as f64 + 0.5, format!("{what} 휴지통으로 단추 {bin:?}"));
                     a.eq(p.count("[data-role=ms-snap-link]"), 1, format!("{what} 스냅샷 칩"));
                 }
                 if *name != "ms-books" {
