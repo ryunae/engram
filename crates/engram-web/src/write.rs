@@ -2436,7 +2436,12 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
             let link = vals.get(1).map_or("", String::as_str);
             return answer_to(fmt, link_remove(web, who, first, link).await, &task_back(&form));
         }
-        "revert_change" => return answer_to(fmt, revert(web, who, first).await, &task_back(&form)),
+        // 주소가 그 변경의 판을 가리킨다. 같은 주소가 다시 오면(두 번 누름) 다시 하지 않고 첫째의 답을 준다
+        "revert_change" => {
+            let k = crate::once::same_path(who, action.name, path);
+            let got = web.once.again(&k, (409, "form_busy"), || revert(web, who, first)).await;
+            return answer_to(fmt, got, &task_back(&form));
+        }
         // 반복 일정의 한 회차. 제외하면 그 날 없이, 복원하면 그 날을 연 채로, 거절되면 연 회차로 돌아간다
         "event_skip" | "event_unskip" | "event_detach" => {
             let day = vals.get(1).map_or("", String::as_str);

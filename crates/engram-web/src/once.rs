@@ -10,6 +10,7 @@
 //! 판(`v`, `cur`)을 들고 오는 고치기(노트·항목 고치기, 원고 저장, 버전 되돌리기)는 숨은 열쇠 대신 양식 그대로를 열쇠로 삼는다
 //! ([`same_form`]). 같은 판에 같은 글이 두 번 오면 둘째는 어차피 판이 어긋나 「다른 곳에서 먼저 바뀌었다」로 거절되는데,
 //! 실은 제 첫 저장이 먼저 된 것이라 첫째의 답을 준다. 두 번 누름만 알아보면 되니 [`AGAIN`] 동안만 둔다.
+//! 주소에 판이 든 변경 되돌리기도 같다([`same_path`]).
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -62,13 +63,23 @@ pub fn new_key() -> String {
 /// 판을 들고 온 양식의 열쇠: 누가, 어느 동작, 어느 주소에 보낸 어떤 칸들인지. 판(`v` 나 `cur`)이 없으면 없다
 /// (판 없는 양식은 두 번째도 해낼 수 있어 같은 양식이라도 두 번 누름인지 알 수 없다).
 pub fn same_form(who: &crate::guard::Caller, action: &str, path: &str, form: &[(String, String)]) -> Option<String> {
-    use std::hash::{Hash, Hasher};
     if !form.iter().any(|(k, v)| matches!(k.as_str(), "v" | "cur") && !v.is_empty()) {
         return None;
     }
+    Some(key_of(who, action, path, form))
+}
+
+/// 주소가 판을 가리키는 동작의 열쇠(변경 되돌리기 `/changes/<항목>-<판>/revert`): 누가, 어느 동작, 어느 주소인지.
+/// 같은 변경을 두 번 되돌리면 둘째는 「그 뒤에 다른 변경이 있다」로 거절되는데, 실은 제 첫째가 먼저 된 것이다.
+pub fn same_path(who: &crate::guard::Caller, action: &str, path: &str) -> String {
+    key_of(who, action, path, &[])
+}
+
+fn key_of(who: &crate::guard::Caller, action: &str, path: &str, form: &[(String, String)]) -> String {
+    use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (format!("{who:?}"), path, form).hash(&mut h);
-    Some(format!("{action}:{:016x}", h.finish()))
+    format!("{action}:{:016x}", h.finish())
 }
 
 enum Claim {
@@ -217,6 +228,10 @@ mod tests {
         assert_ne!(same_form(&phone, "edit", "/items/1", &f(&[("v", "3"), ("body", "글!")])).as_deref(), Some(k.as_str()), "다른 글");
         assert!(same_form(&phone, "edit", "/items/1", &f(&[("body", "글")])).is_none(), "판이 없으면 알아보지 않는다");
         assert!(same_form(&phone, "version_restore", "/items/1/versions/2/restore", &f(&[("cur", "5")])).is_some());
+        let r = same_path(&phone, "revert_change", "/changes/1-4/revert");
+        assert_eq!(same_path(&phone, "revert_change", "/changes/1-4/revert"), r, "같은 변경은 같은 열쇠");
+        assert_ne!(same_path(&mac, "revert_change", "/changes/1-4/revert"), r, "다른 기기");
+        assert_ne!(same_path(&phone, "revert_change", "/changes/1-5/revert"), r, "다른 판");
     }
 
     #[test]

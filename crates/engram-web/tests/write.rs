@@ -128,8 +128,12 @@ fn done_drop_and_revert_a_task() {
     let (_, body) = sent(&calls, "PUT", "/item").pop().unwrap();
     assert_eq!(body["changes"], json!({"status": "todo"}));
     assert_eq!(body["expected_version"], 4);
-    // 그 뒤 판이 생겼으니 같은 되돌리기는 다시 안 된다
-    assert_eq!(location(&post(s.served, "/changes/201-4/revert", "", &form)), "/now?say=not_latest");
+    // 되돌리기를 두 번 누르면 둘째도 첫째의 답을 받는다(「그 뒤에 다른 변경이 있다」가 아니라). 다시 고치지 않는다
+    let n = sent(&calls, "PUT", "/item").len();
+    assert_eq!(location(&post(s.served, "/changes/201-4/revert", "", &form)), "/now?did=reverted&item=201");
+    assert_eq!(sent(&calls, "PUT", "/item").len(), n);
+    // 그 뒤 판이 생긴 변경은 되돌리지 않는다
+    assert_eq!(location(&post(s.served, "/changes/201-3/revert", "", &form)), "/now?say=not_latest");
     // 상태가 아닌 변경(제목)은 되돌리지 않는다
     assert_eq!(location(&post(s.served, "/changes/202-2/revert", "", &form)), "/now?say=cannot_revert");
 
