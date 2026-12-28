@@ -196,9 +196,46 @@ async fn llms() -> Response {
     Response::builder().header(CONTENT_TYPE, "text/plain; charset=utf-8").body(Body::from(words::llms_txt())).unwrap()
 }
 
+/// 옛 화면 주소의 모양으로 들어온 것(기본 주소를 새 화면으로 돌린 뒤 남은 북마크, 봇이 답에 붙인 링크)을 같은 것을 보이는
+/// 새 화면 주소로 보낸다. 항목(`/item/N`, `/item/N/edit`), 하루(`/day/날짜`), 찾기(`/search?q=`), 노트 찾기와 새 노트
+/// (`/notes?q=`, `/notes?new=`)다. 새 화면에 같은 것이 없는 주소(`/project/N`, 노트 목록 같은 것)는 넘기지 않고 거절 페이지가
+/// 옛 화면으로 잇는다. 옛 화면은 거꾸로 새 화면 주소(`/items/N`, `/now`)를 제 주소로 넘긴다(되돌렸을 때 남은 링크).
+pub fn old_address(path: &str, query: Option<&str>) -> Option<String> {
+    use engram_core::py::urlencode;
+    let qs = engram_core::url::parse_qs(query.unwrap_or(""));
+    let one = |k: &str| qs.get(k).and_then(|v| v.first()).map(String::as_str).filter(|v| !v.is_empty());
+    if let Some(rest) = path.strip_prefix("/item/") {
+        let (id, edit) = rest.strip_suffix("/edit").map_or((rest, false), |id| (id, true));
+        let (id, end) = match id.rsplit_once('.') {
+            Some((id, e @ ("md" | "json"))) if !edit => (id, format!(".{e}")),
+            _ => (id, String::new()),
+        };
+        return item::digits(id).then(|| format!("{}{id}{end}{}", item::PREFIX, if edit { "?edit=1" } else { "" }));
+    }
+    if let Some(day) = path.strip_prefix("/day/") {
+        return crate::events::day(day).map(|_| format!("{}?{}", crate::events::PATH, urlencode(&[("m", &day[..7]), ("d", day)])));
+    }
+    match path {
+        "/search" => {
+            let mut q: Vec<(&str, &str)> = one("q").map(|q| ("q", q)).into_iter().collect();
+            q.extend(one("k").filter(|k| find::KINDS.iter().any(|(c, _)| c == k)).map(|k| ("k", k)));
+            Some(if q.is_empty() { find::PATH.to_owned() } else { format!("{}?{}", find::PATH, urlencode(&q)) })
+        }
+        "/notes" => match (one("q"), one("new")) {
+            (Some(q), _) => Some(format!("{}?{}", find::PATH, urlencode(&[("q", q), ("k", "note")]))),
+            (None, Some(t)) => Some(format!("{}?{}", crate::notes::NEW_PATH, urlencode(&[("title", t)]))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 async fn missing(State(web): State<Arc<Web>>, req: Request) -> Response {
     let fmt = Format::pick(req.uri().path(), req.headers()).0;
     let get = req.method() == axum::http::Method::GET;
+    if get && let Some(to) = old_address(req.uri().path(), req.uri().query()) {
+        return Redirect::to(&to).into_response();
+    }
     let mut d = Doc::fail(404, "not_found", None);
     fail_go(&web, &mut d, req.uri().path(), req.uri().query().filter(|_| get), get);
     render(&web, &d, fmt)

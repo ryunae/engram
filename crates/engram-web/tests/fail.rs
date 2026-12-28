@@ -49,8 +49,26 @@ fn missing_pages_point_to_now_find_and_the_old_screen() {
     let md = get(s.local, "/notes.md", &[]).text();
     assert!(md.contains("- [지금으로](/now)\n- [찾기](/find)\n- [옛 화면에서 열기](https://old.example:8769/notes.md)\n"), "{md}");
 
-    // 옛 화면의 항목 주소는 새 화면의 항목 화면으로
-    assert_eq!(fail_of(&json_of(s.local, "/item/301")).1[0], ("new_item".into(), "/items/301".into()));
+    // 옛 화면 주소의 모양(기본 주소를 돌린 뒤 남은 북마크, 봇이 붙인 링크)은 같은 것을 보이는 새 화면 주소로 넘긴다
+    for (old, new) in [
+        ("/item/301", "/items/301"),
+        ("/item/301.md", "/items/301.md"),
+        ("/item/301/edit", "/items/301?edit=1"),
+        ("/day/2026-11-03", "/events?m=2026-11&d=2026-11-03"),
+        ("/search?q=%EC%97%AC%ED%96%89&k=note&more=1", "/find?q=%EC%97%AC%ED%96%89&k=note"),
+        ("/search?k=project", "/find"),
+        ("/notes?q=%EC%97%AC%ED%96%89", "/find?q=%EC%97%AC%ED%96%89&k=note"),
+        ("/notes?new=%EC%9E%A5%EB%B3%B4%EA%B8%B0", "/notes/new?title=%EC%9E%A5%EB%B3%B4%EA%B8%B0"),
+    ] {
+        let r = get(s.local, old, &[]);
+        assert_eq!((r.status, r.header("Location")), (303, Some(new)), "{old}");
+    }
+    // 새 화면에 같은 것이 없는 옛 주소와 틀린 모양은 넘기지 않는다(옛 화면으로 잇는다)
+    for old in ["/project/5", "/notes", "/day/2026-13-01", "/item/12a"] {
+        let r = get(s.local, old, &[("Accept", "application/json")]);
+        assert_eq!(r.status, 404, "{old}");
+        assert_eq!(fail_of(&r.json()).1.last().map(|g| g.0.as_str()), Some("old"), "{old}");
+    }
     // 새 화면의 주소인데 없는 것(지운 항목, 틀린 번호)은 옛 화면으로 보내지 않는다
     for path in ["/items/999", "/items/abc", "/proposals/999", "/sets/999"] {
         let r = get(s.local, path, &[("Accept", "application/json")]);
