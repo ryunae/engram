@@ -148,6 +148,10 @@ fn merging_goes_to_the_kept_star_with_undo() {
     assert!(html.contains("data-role=\"toast\" data-code=\"star_merged\""), "{html}");
     assert!(html.contains("별을 합쳤습니다. 노트 2개가 이 별로 왔고"), "{html}");
     assert!(html.contains("action=\"/sets/90/revert\"") && html.contains(&format!("name=\"back\" value=\"{big}\"")), "{html}");
+    // 두 번 누르면 둘째도 첫째의 답(「보관한 별과는 합치지 않습니다」가 아니라). 다시 보내지 않는다
+    let r = post(s.served, "/about/711/merge", &format!("into=701&back={}", enc(&sub)), &served_form());
+    assert_eq!(location(&r), format!("{big}?did=star_merged&set=90&moved=2&old={}", enc("식단 기록")));
+    assert_eq!(sent(&calls, "POST", "/stars/merge").len(), 1);
 
     // 그 뒤에 또 합쳤으면 늦은 것부터 되돌린다
     let r = post(s.served, "/about/712/merge", &format!("into=701&back={}", enc(&big)), &served_form());

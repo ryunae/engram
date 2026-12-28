@@ -2386,6 +2386,18 @@ where
     }
 }
 
+/// 별 고치기(옮기기와 떼기, 이름 바꾸기, 나누기, 합치기). 같은 양식을 두 번 누르면 둘째는 늘 빈 일이라(이미 옮겼고, 이름이 같고,
+/// 나눌 노트가 없고, 합친 별은 보관됐다) 다시 하지 않고 첫째의 답(알림과 묶음 되돌리기)을 준다. 둘째를 그대로 하면
+/// 「보관한 별과는 합치지 않습니다」처럼 제 첫째가 된 것을 거절로 보였다.
+async fn star_once<F, W>(web: &Web, who: &Caller, action: &Action, path: &str, form: &Form, work: W) -> Result<Value, Fail>
+where
+    W: Fn() -> F,
+    F: std::future::Future<Output = Result<Value, Fail>>,
+{
+    let k = crate::once::same_exact(who, action.name, path, &form.0);
+    web.once.again(&k, (409, "form_busy"), work).await
+}
+
 pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, req: Request, fmt: Format) -> Response {
     let Some(vals) = params(action.path, path) else { return answer(fmt, Err((404, "not_found"))) };
     // 영수증은 파일이라 본문을 따로 읽는다(multipart, 한도가 크다)
@@ -2478,7 +2490,7 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         "libretto_skip" => return lib_answer(fmt, action.name, first, &form, libretto_skip(web, who, first, &form).await),
         "libretto_again" => return lib_answer(fmt, action.name, first, &form, libretto_row(web, who, first, "again").await),
         "libretto_cancel" => return lib_answer(fmt, action.name, first, &form, libretto_row(web, who, first, "cancel").await),
-        "star_split" => match star_split(web, who, first, &form).await {
+        "star_split" => match star_once(web, who, action, path, &form, || star_split(web, who, first, &form)).await {
             Ok(out) => return split_answer(fmt, &out),
             Err((_, code)) if fmt == Format::Html => return see(split_again(&form, code)),
             Err(e) => Err(e),
@@ -2490,18 +2502,18 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         },
         "star_fix" | "star_move" => {
             let board = action.name == "star_fix";
-            match star_fix(web, who, first, &form, board).await {
+            match star_once(web, who, action, path, &form, || star_fix(web, who, first, &form, board)).await {
                 Ok(out) => return fix_answer(fmt, &form, first, &out, board),
                 Err((_, code)) if fmt == Format::Html => return see(star_fix_again(&form, first, code, board)),
                 Err(e) => Err(e),
             }
         }
-        "star_rename" => match star_rename(web, who, first, &form).await {
+        "star_rename" => match star_once(web, who, action, path, &form, || star_rename(web, who, first, &form)).await {
             Ok(out) => return rename_answer(fmt, &out),
             Err((_, code)) if fmt == Format::Html => return see(rename_again(&form, code)),
             Err(e) => Err(e),
         },
-        "star_merge" => match star_merge(web, who, first, &form).await {
+        "star_merge" => match star_once(web, who, action, path, &form, || star_merge(web, who, first, &form)).await {
             Ok(out) => return merge_answer(fmt, &out),
             Err((_, code)) if fmt == Format::Html => return see(merge_again(&form, code)),
             Err(e) => Err(e),
