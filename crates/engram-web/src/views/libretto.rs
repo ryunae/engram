@@ -88,6 +88,8 @@ pub struct Ask<'a> {
     pub say: Option<&'a str>,
     /// 고친 글 다시 보내기에서 달라진 곳 대신 글 전체를 보는가(`?all=1`).
     pub all: bool,
+    /// 사람이 HTML 로 열었는가. 글 목록을 API 가 먼저 물어 본다.
+    pub fresh: bool,
 }
 
 fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
@@ -257,7 +259,7 @@ pub async fn check(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>) -> Doc {
         return Doc::fail(404, "not_found", None);
     }
     let b = bearer(who, || web.cfg.owner_token());
-    let v = match web.api.get(b, format!("/libretto/preview?id={id}")).await {
+    let v = match web.api.get(b.clone(), format!("/libretto/preview?id={id}")).await {
         Ok(v) => v,
         Err(e) => return fail_of(e),
     };
@@ -273,8 +275,11 @@ pub async fn check(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>) -> Doc {
     let skipped = resend && yes(&v, "skipped");
 
     let mut notes = if resend {
+        // 보내면 일어날 일은 그 글의 지금 상태에 달렸다. 목록을 못 읽었거나 그 글이 없으면 어느 쪽에도 맞는 말
+        let posts = web.api.get(b, posts_path(id, ask.fresh)).await.ok();
+        let state = posts.as_ref().and_then(|v| posts_of(v).first()).and_then(|p| s(p, "state")).unwrap_or("");
         vec![
-            notice(Level::Info, "lib_resend_post", words::LIB_RESEND_POST.to_owned(), None),
+            notice(Level::Info, "lib_resend_post", words::lib_resend_post(state).to_owned(), None),
             notice(Level::Info, "lib_resend_keep", words::LIB_RESEND_KEEP.to_owned(), None),
         ]
     } else {
@@ -462,10 +467,11 @@ pub async fn sent(web: &Web, who: &Caller, sid: &str, ask: &Ask<'_>) -> Doc {
 }
 
 /// 노트 화면의 리베레토 칸. 노트(원고 글 빼고)이고, 리베레토가 설정에 있고 켜졌으며, 주인 쪽(사람 기기, 이 맥 안)이 볼 때만.
-/// 연결 상태(`GET /libretto`), 그 노트의 보낸 줄(`GET /libretto/sends?item=`), 리베레토 목록의 그 글(`GET /libretto/posts?item=`),
-/// 받은 뒤 고쳤는지(`GET /libretto/resends?item=`)를 함께 읽는다. 앞의 둘을 못 읽으면 칸이 없고, 뒤의 둘을 못 읽으면 보낸 줄만으로
-/// 그린다. 받은 뒤 나갈 글이 달라졌으면 「달라진 곳 보기」(고친 글 다시 보내기)로 가고, 이번 고침을 안 보내기로 했으면 경고는 없다.
-pub async fn side(web: &Web, who: &Caller, item: &Value) -> Option<SendSide> {
+/// 연결 상태(`GET /libretto`), 그 노트의 보낸 줄(`GET /libretto/sends?item=`), 받은 뒤 고쳤는지(`GET /libretto/resends?item=`)를
+/// 함께 읽고, 그다음 리베레토 목록의 그 글(`GET /libretto/posts?item=`)을 읽는다. `fresh` 면(사람이 노트를 열었을 때) 받은 적 있는
+/// 노트만 API 가 먼저 리베레토에 물어 본다. 앞의 둘을 못 읽으면 칸이 없고, 뒤의 둘을 못 읽으면 보낸 줄만으로 그린다.
+/// 받은 뒤 나갈 글이 달라졌으면 「달라진 곳 보기」(고친 글 다시 보내기)로 가고, 이번 고침을 안 보내기로 했으면 경고는 없다.
+pub async fn side(web: &Web, who: &Caller, item: &Value, fresh: bool) -> Option<SendSide> {
     if !built(web) || who.is_bot() || s(item, "kind") != Some("note") || s(item, "type") == Some(MANUSCRIPT_TYPE) {
         return None;
     }
@@ -474,19 +480,19 @@ pub async fn side(web: &Web, who: &Caller, item: &Value) -> Option<SendSide> {
     let b = bearer(who, || web.cfg.owner_token());
     b.as_ref()?;
     let today = today(web);
-    let (st, list, posts, resends) = tokio::join!(
+    let (st, list, resends) = tokio::join!(
         outer::read_one(web, who, o, today, outer::PATH),
         web.api.get(b.clone(), format!("/libretto/sends?item={id}&limit=5")),
-        web.api.get(b.clone(), format!("/libretto/posts?item={id}")),
         web.api.get(b.clone(), format!("/libretto/resends?item={id}"))
     );
     if !st.link.in_menu() {
         return None;
     }
     let list = list.ok()?;
-    let post = posts.ok().and_then(|v| posts_of(&v).first().cloned());
     let open = rows(&list).iter().find(|r| matches!(s(r, "state"), Some("sending" | "retry" | "off" | "stopped")));
     let done = rows(&list).iter().find(|r| s(r, "state") == Some("done"));
+    let posts = web.api.get(b, posts_path(&id, fresh && done.is_some())).await;
+    let post = posts.ok().and_then(|v| posts_of(&v).first().cloned());
     Some(match (open, done) {
         (Some(r), _) => {
             let state = s(r, "state").unwrap_or("");
@@ -551,6 +557,11 @@ pub async fn side(web: &Web, who: &Caller, item: &Value) -> Option<SendSide> {
 fn list_fail(e: ApiFail) -> Block {
     let code = e.status().1;
     Block::Notice(notice(Level::Warn, code, words::reason(code).to_owned(), None))
+}
+
+/// 그 노트에서 보낸 글의 목록 주소. `fresh` 면 API 가 먼저 리베레토에 물어 본다.
+fn posts_path(id: &str, fresh: bool) -> String {
+    format!("/libretto/posts?item={id}{}", if fresh { "&fresh=1" } else { "" })
 }
 
 /// `GET /libretto/posts` 의 글 목록.
@@ -769,6 +780,12 @@ pub async fn module_blocks(web: &Web, who: &Caller, fresh: bool) -> (Vec<Block>,
                 row.href = Some(format!("{SEND_PREFIX}{}", r.item));
                 if let Some(p) = r.doc.as_deref().and_then(|d| posts.iter().find(|p| s(p, "doc") == Some(d))) {
                     row.meta.push(words::lib_post_state(s(p, "state").unwrap_or("")).to_owned());
+                    let blanks = strs(p, "blanks");
+                    if held(p) {
+                        row.meta.push(words::LIB_HELD.to_owned());
+                    } else if !blanks.is_empty() {
+                        row.meta.push(words::lib_blanks(&blanks));
+                    }
                 }
                 row.meta.push(words::LIB_EDITED_SHORT.to_owned());
                 if let Some(t) = when(web, r.edited_at.as_deref(), today) {
@@ -778,8 +795,12 @@ pub async fn module_blocks(web: &Web, who: &Caller, fresh: bool) -> (Vec<Block>,
                 row.flagged = true;
                 row
             }));
-            // 리베레토에서 할 것: 곁에 둔 새 글이 먼저, 그다음 초안과 고치는 중(고친 때가 새것부터)
-            let mut todo: Vec<&Value> = posts.iter().filter(|p| held(p) || matches!(s(p, "state"), Some("draft" | "editing"))).collect();
+            // 리베레토에서 할 것: 곁에 둔 새 글이 먼저, 그다음 초안과 고치는 중(고친 때가 새것부터). 위의 고친 노트와 같은 글은 뺀다
+            let mut todo: Vec<&Value> = posts
+                .iter()
+                .filter(|p| held(p) || matches!(s(p, "state"), Some("draft" | "editing")))
+                .filter(|p| s(p, "doc").is_none_or(|d| !again.iter().any(|r| r.doc.as_deref() == Some(d))))
+                .collect();
             todo.sort_by(|a, b| held(b).cmp(&held(a)).then_with(|| newest("edited")(a, b)));
             fix.extend(todo.into_iter().map(|p| post_fix_row(web, p, today)));
             out.push(section("libretto-fix", words::LIB_FIX, words::LIB_FIX_NOTE, None, fix, words::LIB_FIX_EMPTY));
