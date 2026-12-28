@@ -2826,3 +2826,204 @@ fn ms_pages_fit_every_width() {
     }
     assert!(calls.lock().unwrap().is_empty(), "보기만 했다");
 }
+
+/// 노트 손보기 화면: 새 노트, 버전 목록과 읽기와 비교, 태그와 미리 보기, 항목 화면의 파일 올리기 양식을 네 폭과 밝음·어둠에서 연다.
+/// 가로로 넘치지 않고, 누르는 것은 44 이상, 입력 칸은 위 입력 칸과 같은 높이(공용 칸)다. 폰에서 본문 칸에 파일을 고르고 붙여 넣으면
+/// 커서 자리에 마크다운이 들어가고, 새 노트를 만들고, 항목에 파일을 올리고, 태그를 합쳤다가 되돌리고, 옛 버전으로 되돌린다.
+#[test]
+fn note_tools_fit_every_width() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let preview = "/tags?look=1&op=merge&to=%EC%9A%94%EB%A6%AC&t=%EC%9A%94%EB%A6%AC%EB%B2%95&t=%EC%83%9D%EA%B0%81";
+    let pages: [(&str, &str); 8] = [
+        ("/notes/new?title=%EC%9E%A5%EB%B3%B4%EA%B8%B0", "new"),
+        ("/items/307/versions", "versions"),
+        ("/items/307/versions?v=2", "version-read"),
+        ("/items/307/versions?v=2&cmp=1", "version-compare"),
+        ("/tags", "tags"),
+        (preview, "tag-preview"),
+        ("/items/301?up=1", "item-upload"),
+        ("/items/301?edit=1", "item-edit"),
+    ];
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let mut p = b.page(view, move |r| forward(open, to, true, r));
+            for (path, name) in pages {
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                let what = format!("notes {name} {w} {scheme}");
+                let mut a = Asserts::default();
+                match name {
+                    "new" | "item-edit" => {
+                        a.eq(p.count("[data-role=body-up] button[data-action=file_add]"), 1, format!("{what} 파일 넣기 단추"));
+                        let cap = p.rect("[data-role=capture] input[name=text]");
+                        let title = p.rect("[data-role=item-edit] input[name=title]");
+                        let area = p.rect("[data-role=item-edit] textarea[name=body]");
+                        a.ok((cap.h - title.h).abs() < 0.5, format!("{what} 제목 칸 높이 {} = 입력 칸 {}", title.h, cap.h));
+                        a.ok(area.h >= 200.0 && area.w >= title.w - 0.5, format!("{what} 본문 칸 {area:?} {title:?}"));
+                    }
+                    "versions" => {
+                        a.eq(p.count("[data-role=version-row]"), 4, format!("{what} 버전 넷(접힌 것 하나)"));
+                        a.eq(p.count("details.vfold:not([open])"), 1, format!("{what} 10분 안에 이어 쓴 버전은 접힘"));
+                    }
+                    "version-read" | "version-compare" => {
+                        a.eq(p.count("[data-role=version] [data-action=version_restore]"), 1, format!("{what} 되돌리기 단추"));
+                        a.eq(p.count("[data-role=version-row][aria-current=true]"), 1, format!("{what} 고른 버전 줄"));
+                    }
+                    "tags" => {
+                        a.eq(p.count("[data-role=tag-form] [data-role=pick]"), 4, format!("{what} 고를 태그 넷"));
+                        let pos = p.eval("getComputedStyle(document.querySelector('.tagbar')).position");
+                        a.eq(pos, json!("sticky"), format!("{what} 작업 칸은 붙어 다닌다"));
+                        a.eq(p.count("[data-role=tag-op] [data-action=tag_undo]"), 1, format!("{what} 되돌리기 하나"));
+                    }
+                    "tag-preview" => {
+                        a.eq(p.count("[data-role=tag-preview] [data-action=tag_change]"), 1, format!("{what} 바꾸기 단추"));
+                        a.eq(p.count("[data-role=tag-form] [data-role=pick] input:checked"), 2, format!("{what} 고른 태그 그대로"));
+                    }
+                    _ => {
+                        a.eq(p.count("[data-role=item-upload] input[type=file][name=file]"), 1, format!("{what} 파일 칸"));
+                        a.eq(p.count("[data-role=item-acts]"), 0, format!("{what} 올리는 동안 아래 단추 줄은 숨김"));
+                    }
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("notes-{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+
+    let mut p = b.page(View::new(360, 780).phone(), move |r| forward(open, to, true, r));
+    let mut a = Asserts::default();
+    // 새 노트: 파일 넣기 단추로 고른 그림, 붙여 넣은 파일이 커서 자리에 들어간다. 글이 함께 든 붙여넣기는 글로 둔다
+    p.goto(&format!("http://127.0.0.1:{open}/notes/new?title=%EC%9E%A5%EB%B3%B4%EA%B8%B0"));
+    p.wait_for("document.readyState === 'complete'");
+    p.fill("[data-role=item-edit] textarea[name=body]", "앞 글 ");
+    p.eval(
+        "(() => { const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'a.png', {type: 'image/png'}));\
+         const i = document.querySelector('[data-role=body-up] input[type=file]'); i.files = dt.files; i.dispatchEvent(new Event('change')); })()",
+    );
+    p.wait_for("document.querySelector('textarea[name=body]').value === '앞 글 ![그림](/img/21)'");
+    p.eval(
+        "(() => { const ta = document.querySelector('textarea[name=body]'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);\
+         const dt = new DataTransfer(); dt.items.add(new File(['a,b'], '표.csv', {type: 'text/csv'}));\
+         ta.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true})); })()",
+    );
+    p.wait_for("document.querySelector('textarea[name=body]').value === '앞 글 ![그림](/img/21)[표.csv](/file/22)'");
+    let ate = p.eval(
+        "(() => { const ta = document.querySelector('textarea[name=body]'); const dt = new DataTransfer(); dt.setData('text/plain', 'x');\
+         dt.items.add(new File(['x'], 'b.png', {type: 'image/png'}));\
+         return !ta.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true})); })()",
+    );
+    a.eq(ate, json!(false), "글이 든 붙여넣기는 글로 둔다");
+    a.eq(p.count("[data-role=body-up] .said.warn"), 0, "올리기 오류 없음");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "notes-new-filled-360", 360, 780, true);
+    }
+    p.eval("document.querySelector('[data-role=note-new] [data-action=note_new]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=note-new] [data-action=note_new]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=note_made]') && document.readyState === 'complete'");
+    let made: Vec<Value> =
+        calls.lock().unwrap().iter().filter(|(m, p, _, _)| m == "POST" && p == "/capture").map(|(_, _, _, b)| b.clone()).collect();
+    a.eq(
+        made.last().map(|b| b["items"][0]["body"].clone()),
+        Some(json!("# 장보기\n\n앞 글 ![그림](/img/21)[표.csv](/file/22)")),
+        "새 노트 본문",
+    );
+    a.check(&mut c, "폰 새 노트에 그림과 파일 넣기");
+
+    // 항목 화면의 파일 올리기: 양식으로 보내면 본문 끝에 넣고 항목 화면으로 돌아온다
+    let mut a = Asserts::default();
+    p.goto(&format!("http://127.0.0.1:{open}/items/301"));
+    p.wait_for("document.readyState === 'complete'");
+    p.eval("document.querySelector('[data-role=upload-open]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=upload-open]");
+    p.wait_for("!!document.querySelector('[data-role=item-upload] input[type=file]') && document.readyState === 'complete'");
+    p.eval(
+        "(() => { const dt = new DataTransfer(); dt.items.add(new File(['%PDF-1'], '보고서.pdf', {type: 'application/pdf'}));\
+         document.querySelector('[data-role=item-upload] input[type=file]').files = dt.files; })()",
+    );
+    p.eval("document.querySelector('[data-role=item-upload] button[type=submit]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=item-upload] button[type=submit]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=uploaded]') && document.readyState === 'complete'");
+    let put: Vec<Value> =
+        calls.lock().unwrap().iter().filter(|(m, p, _, _)| m == "PUT" && p == "/item").map(|(_, _, _, b)| b.clone()).collect();
+    a.ok(
+        put.last().and_then(|b| b["changes"]["body"].as_str()).is_some_and(|t| t.ends_with("\n\n[보고서.pdf](/file/22)")),
+        format!("올린 파일이 본문 끝에 {:?}", put.last()),
+    );
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "notes-uploaded-360", 360, 780, false);
+    }
+    a.check(&mut c, "폰 항목에 파일 올리기");
+
+    // 태그: 둘을 골라 합치기 미리 보기, 바꾸기, 알림의 되돌리기
+    let mut a = Asserts::default();
+    p.goto(&format!("http://127.0.0.1:{open}/tags"));
+    p.wait_for("document.readyState === 'complete'");
+    for t in ["요리법", "생각"] {
+        let sel = format!("[data-role=tag-form] input[name=t][value='{t}']");
+        p.eval(&format!("document.querySelector(\"{sel}\").closest('label').scrollIntoView({{block: 'center'}})"));
+        p.click(&format!("[data-role=tag-form] label:has(input[value='{t}'])"));
+    }
+    p.eval("document.querySelector('[data-role=tag-form] select[name=op]').value = 'merge'");
+    p.eval("document.querySelector('.tagbar').scrollIntoView({block: 'start'})");
+    p.fill("[data-role=tag-form] input[name=to]", "요리");
+    // 아래로 내려도 작업 칸은 위에 붙어 있다
+    p.eval("window.scrollTo(0, document.documentElement.scrollHeight)");
+    p.idle(100);
+    let bar = p.rect(".tagbar");
+    a.ok(bar.y >= -0.5 && bar.y < 200.0, format!("내려도 작업 칸이 보인다 {bar:?}"));
+    p.click("[data-role=tag-form] [data-action=tag_preview]");
+    p.wait_for("!!document.querySelector('[data-role=tag-preview]') && document.readyState === 'complete'");
+    a.eq(p.count("[data-role=tag-preview] [data-action=tag_change]"), 1, "미리 보기 뒤 바꾸기 단추");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "notes-tag-preview-360", 360, 780, false);
+    }
+    p.click("[data-role=tag-preview] [data-action=tag_change]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=tag_changed]') && document.readyState === 'complete'");
+    a.eq(p.count("[data-role=toast] [data-action=tag_undo]"), 1, "알림에 되돌리기");
+    p.click("[data-role=toast] [data-action=tag_undo]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=tag_undone]') && document.readyState === 'complete'");
+    let undo: Vec<Value> =
+        calls.lock().unwrap().iter().filter(|(m, p, _, _)| m == "POST" && p == "/tags/undo").map(|(_, _, _, b)| b.clone()).collect();
+    a.eq(undo.last().map(|b| b["op_id"].clone()), Some(json!(72)), "방금 작업을 되돌린다");
+    a.check(&mut c, "폰 태그 합치고 되돌리기");
+
+    // 버전: 줄을 눌러 옛 버전을 읽고 되돌린다
+    let mut a = Asserts::default();
+    p.goto(&format!("http://127.0.0.1:{open}/items/307/versions"));
+    p.wait_for("document.readyState === 'complete'");
+    p.click("[data-role=version-row][data-v='2'] a");
+    p.wait_for("location.search === '?v=2' && document.readyState === 'complete'");
+    a.eq(p.count("[data-role=version][data-v='2']"), 1, "고른 버전");
+    p.eval("document.querySelector('[data-role=version] [data-action=version_restore]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=version] [data-action=version_restore]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=version_restored]') && document.readyState === 'complete'");
+    a.eq(p.eval("location.pathname"), json!("/items/307"), "항목 화면으로");
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    a.check(&mut c, "폰 옛 버전으로 되돌리기");
+}

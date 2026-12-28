@@ -950,8 +950,8 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .mbot .area { min-height: 12em; font-size: var(--fs-sub); }
 .mbot .mcopy { margin: calc(-1 * var(--sp-1)) 0 var(--sp-3); }
 .mreads { display: grid; min-width: 0; padding: var(--sp-1) 0; }
-.mreads .rt { display: grid; min-width: 0; flex: 1; }
-.mreads .rt .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
+.mreads .rt, .vrows .rt { display: grid; min-width: 0; flex: 1; }
+.mreads .rt .m, .vrows .rt .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
 
 @media (min-width: 768px) {
   .sum .acts { flex: none; margin-left: auto; }
@@ -1174,3 +1174,38 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 @media (min-width: 1200px) {
   .mshd, .mpc { padding-left: var(--sp-3); padding-right: var(--sp-3); }
 }
+/* 노트 손보기(12/28 옛 화면에서 옮김): 버전 관리, 태그, 새 노트. 줄은 공용 link_row(.lrow), 고르기는 공용 .picks, 칸은 .edit .fld,
+   달라진 곳은 공용 .diff.flow. 여기는 자리와 간격만 */
+.notes { max-width: var(--page-w); }
+.notes > .ihd { padding: var(--sp-3) var(--sp-4) var(--sp-2); }
+.notes > .ihd .m a.nm { display: inline-flex; align-items: center; min-height: var(--touch); color: var(--ink); }
+.notes .hint { font-size: var(--fs-sub); color: var(--sub); display: flex; gap: 6px; align-items: flex-start; margin: var(--sp-2) 0; }
+.notes .hint.warn { color: var(--warn); }
+.notes .hint > .ic { flex: none; margin-top: 2px; }
+.notes .sec > .chips { margin: 0 0 var(--sp-3); }
+.vrows .now { color: var(--ink); font-weight: var(--w-mid); }
+.vrow.on .lrow { background: var(--sur); }
+.vfold > summary {
+  list-style: none; display: flex; gap: 6px; align-items: center; min-height: var(--touch); cursor: pointer;
+  font-size: var(--fs-sub); color: var(--sub);
+}
+.vfold > summary::-webkit-details-marker { display: none; }
+.vfold > summary .ic { transition: transform var(--t-fast) var(--ease); }
+.vfold[open] > summary .ic { transform: rotate(90deg); }
+.vfold > .vrow { padding-left: var(--sp-4); }
+.vdiff .vpiece + .vpiece { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.vdiff .vk { display: inline-block; min-width: 4.5em; font-size: var(--fs-sub); color: var(--sub); }
+.tagbar { position: sticky; top: 0; z-index: 2; background: var(--bg); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--line); }
+.tagbar .acts { margin-top: var(--sp-2); }
+.tagl { margin: 0; display: grid; min-height: var(--touch); align-content: center; padding: var(--sp-1) 0; border-bottom: 1px solid var(--line); }
+.tagl b { font-weight: var(--w-mid); overflow-wrap: anywhere; }
+.tagl .m, .tagop .m { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: var(--fs-sub); color: var(--sub); }
+.tagop { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.tagop .tl { margin: 0; display: grid; min-width: 0; overflow-wrap: anywhere; }
+.tagop[data-undone] .tl > span:first-child { color: var(--sub); }
+.samples, .aliases { margin: 0 0 var(--sp-2); padding-left: 1.2em; display: grid; gap: 2px; overflow-wrap: anywhere; }
+/* 본문 칸의 파일 넣기 줄(공용 부품 body_area) */
+.upbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.upbar .said { font-size: var(--fs-sub); color: var(--sub); }
+.upbar .said.warn { color: var(--warn); }
+textarea.area.drop { outline: 2px dashed var(--ink); outline-offset: 2px; }

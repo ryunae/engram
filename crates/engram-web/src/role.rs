@@ -41,6 +41,25 @@ pub const ITEM_EDIT: &str = "item-edit";
 /// 긴 본문의 쪽 넘기기(앞 쪽, 다음 쪽)와 쪽을 맞추지 못했다는 알림.
 pub const TURN: &str = "turn";
 pub const SEAM_FAIL: &str = "seam-fail";
+/// 노트 손보기(2026-12-28): 본문 칸의 올리기 줄, 항목 화면의 파일 올리기 양식과 버전 관리·파일 올리기 링크,
+/// 새 노트 양식, 버전 관리 화면(목록 줄, 고른 버전, 비교 조각), 태그 화면(고르기 양식, 미리 보기, 최근 작업, 합친 이름).
+/// 별자리의 노트 손보기 길(새 노트, 태그).
+pub const NOTE_TOOLS: &str = "note-tools";
+pub const BODY_UP: &str = "body-up";
+pub const ITEM_UPLOAD: &str = "item-upload";
+pub const VERSIONS_OPEN: &str = "versions-open";
+pub const UPLOAD_OPEN: &str = "upload-open";
+pub const NOTE_NEW: &str = "note-new";
+pub const VERSIONS: &str = "versions";
+pub const VERSION_ROW: &str = "version-row";
+pub const VERSION: &str = "version";
+pub const VERSION_PIECE: &str = "version-piece";
+pub const TAGS: &str = "tags";
+pub const TAG_FORM: &str = "tag-form";
+pub const TAG_PREVIEW: &str = "tag-preview";
+pub const TAG_OPS: &str = "tag-ops";
+pub const TAG_OP: &str = "tag-op";
+pub const TAG_ALIASES: &str = "tag-aliases";
 /// 할 일·일정 자세히(화면 14). 줄마다 `data-key`.
 pub const PLAN: &str = "plan";
 /// 제안 하나(`/proposals/{id}`)와 그 바뀔 값, 「고쳐서」 양식. 항목 화면의 봇 제안 여백.

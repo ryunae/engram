@@ -56,6 +56,7 @@ use crate::api::{ApiFail, bearer};
 use crate::format::Format;
 use crate::guard::Caller;
 use crate::ledger::{HOLD_SUFFIX, is_month, month_label, row_key};
+use crate::upload::{FILE_MAX, MIME_MAX, UPLOAD_MAX};
 use crate::views::ledger::{BALANCES, CLOSE, EDIT_LINES, INBOX, POST_TOP, REVIEW, TXNS, on, txn_href};
 use crate::words;
 
@@ -76,13 +77,6 @@ const SKIP_REASON: &str = "화면에서 제외";
 const DISCARD_REASON: &str = "화면에서 버림";
 /// 거래를 고칠 때 까닭 칸을 비우면 남기는 까닭(옛 화면과 같은 글).
 const REDO_REASON: &str = "검토에서 고침";
-/// 영수증 파일 한도(API 와 같은 10MB)와 양식 본문 한도(파일과 머리글, 숨은 칸).
-/// 파일 형식 글자 길이(브라우저가 붙인 값).
-const MIME_MAX: usize = 100;
-pub const FILE_MAX: usize = 10 * 1024 * 1024;
-const UPLOAD_MAX: usize = FILE_MAX + 64 * 1024;
-/// 파일 이름 한도(API 와 같다).
-const FILE_NAME_MAX: usize = 200;
 /// 거래처, 메모 한도(DB `txn_fields` 와 같다).
 const COUNTERPARTY_MAX: usize = 200;
 const MEMO_MAX: usize = 500;
@@ -355,22 +349,6 @@ fn redo_body(form: &[(String, String)], was: &Value) -> Result<Vec<(&'static str
     Ok(p)
 }
 
-fn hex(bytes: &[u8]) -> String {
-    const D: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push(D[usize::from(b >> 4)] as char);
-        out.push(D[usize::from(b & 15)] as char);
-    }
-    out
-}
-
-/// 올린 파일 이름: 경로가 붙어 오면 끝만, 제어 글자는 빼고 200자까지.
-fn file_name(raw: &str) -> String {
-    let last = raw.rsplit(['/', '\\']).next().unwrap_or("").trim();
-    last.chars().filter(|c| !c.is_control()).take(FILE_NAME_MAX).collect()
-}
-
 /// 영수증 붙이기(multipart 본문). 본문은 여기서 읽는다(다른 쓰기의 칸 읽기보다 한도가 크다).
 async fn receipt_add(web: &Web, who: &Caller, txn: &str, req: Request) -> Result<Did, Fail> {
     let owner = web.cfg.owner.as_deref().map(Value::str).ok_or((403, "not_owner"))?;
@@ -387,7 +365,7 @@ async fn receipt_add(web: &Web, who: &Caller, txn: &str, req: Request) -> Result
     if mime.len() > MIME_MAX || !(mime.starts_with("image/") || mime == "application/pdf") {
         return Err((400, "ledger_bad_file"));
     }
-    let name = file_name(&up.name);
+    let name = crate::upload::file_name(&up.name);
     if name.is_empty() {
         return Err((400, "ledger_need_file"));
     }
@@ -395,7 +373,7 @@ async fn receipt_add(web: &Web, who: &Caller, txn: &str, req: Request) -> Result
         ("txn_id", num(txn)),
         ("name", Value::str(&name)),
         ("mime", Value::str(&mime)),
-        ("hex", Value::str(hex(&up.bytes))),
+        ("hex", Value::str(crate::upload::hex(&up.bytes))),
         ("actor", owner),
     ];
     let b = bearer(who, || web.cfg.owner_token());

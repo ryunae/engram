@@ -11,6 +11,7 @@ pub mod media;
 pub mod memory;
 pub mod modules;
 pub mod ms;
+pub mod notes;
 pub mod now;
 pub mod old;
 pub mod proposal;
@@ -71,6 +72,8 @@ const NEW_PATHS: &[&str] = &[
     "/sets/",
     "/about",
     "/memory",
+    "/notes/new",
+    "/tags",
     "/modules",
     "/write",
     "/pair",
@@ -285,11 +288,55 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
         fresh: fmt == Format::Html && !partial(req.headers()),
         on: one("on"),
         day: one("day"),
+        up: one("up") == Some("1"),
     };
     let mut d = item::load(&web, &who, id, &ask, None).await;
     if fmt == Format::Html {
         tri::item_page(&web, &who, &mut d, id).await;
     }
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 새 노트(`/notes/new`, 없는 링크에서 오면 `?title=`). 만들기(POST /notes/new)는 동작 표가 단다.
+async fn note_new_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let draft = notes::Draft { title: one("title").unwrap_or("").to_owned(), ..Default::default() };
+    let d = notes::new_note(&web, &who, draft, one("say"));
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 노트와 작업일지의 버전 관리(`/items/N/versions`, `?v=` 그 버전, `&cmp=1` 지금 글과 비교). 되돌리기(POST)는 동작 표가 단다.
+async fn versions_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let Some(id) = notes::versions_id(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
+    let (fmt, _, _) = Format::pick(&path, req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = notes::VerAsk { v: one("v"), cmp: one("cmp") == Some("1"), did: one("did"), say: one("say") };
+    let d = notes::versions(&web, &who, id, &ask).await;
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 태그(`/tags`, `?max=1|4` 쓴 수로 거르기, `?look=1` 바꾸기 미리 보기). 바꾸기와 되돌리기(POST)는 동작 표가 단다.
+async fn tags_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let picked = query.get("t").map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default();
+    let ask = notes::TagAsk {
+        max: one("max"),
+        look: one("look") == Some("1"),
+        op: one("op"),
+        to: one("to"),
+        picked,
+        did: one("did"),
+        say: one("say"),
+        n: one("n"),
+        op_id: one("undo"),
+    };
+    let d = notes::tags(&web, &who, &ask).await;
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
@@ -560,6 +607,16 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/say.json", get(say_part))
         // 항목 하나. `/items/7.md` 도 같은 자리에 걸린다(끝말은 처리기가 가른다). 저장(POST)은 동작 표가 단다
         .route("/items/{id}", get(item_page))
+        // 노트 손보기: 버전 관리, 새 노트, 태그. 쓰기(POST)는 동작 표가 단다
+        .route("/items/{id}/versions", get(versions_page))
+        .route("/items/{id}/versions.md", get(versions_page))
+        .route("/items/{id}/versions.json", get(versions_page))
+        .route(crate::notes::NEW_PATH, get(note_new_page))
+        .route("/notes/new.md", get(note_new_page))
+        .route("/notes/new.json", get(note_new_page))
+        .route(crate::notes::TAGS_PATH, get(tags_page))
+        .route("/tags.md", get(tags_page))
+        .route("/tags.json", get(tags_page))
         // 노트 본문의 그림과 붙인 파일, 없는 링크
         .route("/img/{id}", get(media::image))
         .route("/file/{id}", get(media::file))

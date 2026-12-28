@@ -79,7 +79,11 @@ fn the_map_puts_pinned_stars_first_and_keeps_the_rest_small() {
     // 같은 주소의 .json·.md 가 같은 별을 낸다
     let js = get(s.local, "/about.json").json();
     let roles: Vec<&str> = js["blocks"].as_array().unwrap().iter().map(|b| b["role"].as_str().unwrap()).collect();
-    assert_eq!(roles, ["star-map", "section"]);
+    assert_eq!(roles, ["star-map", "section", "section"]);
+    // 노트 손보기로 가는 길(새 노트, 태그)
+    assert_eq!(js["blocks"][2]["section"], "note-tools");
+    let tools: Vec<&str> = js["blocks"][2]["groups"][0]["rows"].as_array().unwrap().iter().map(|r| r["href"].as_str().unwrap()).collect();
+    assert_eq!(tools, ["/notes/new", "/tags"]);
     assert_eq!(json_rows(&js), html_rows(&html));
     assert_eq!(js["blocks"][0]["stars"].as_array().unwrap().len(), 8);
     assert_eq!(js["blocks"][0]["center"]["href"], "/now");

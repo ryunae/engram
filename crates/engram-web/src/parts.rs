@@ -68,6 +68,10 @@ fn action_icon(name: &str) -> Option<Icon> {
         "star_split" => Icon::Layers,
         "star_skip" => Icon::Reject,
         "star_fix" | "star_move" | "star_rename" => Icon::Edit,
+        // 노트 손보기
+        "note_new" | "item_file" | "file_add" => Icon::Add,
+        "version_restore" | "tag_undo" => Icon::Revert,
+        "tag_change" => Icon::Edit,
         _ => return None,
     })
 }
@@ -79,7 +83,7 @@ pub fn who_badge(w: &Who, size: Size) -> Html {
     }
 }
 
-fn hidden(a: &Act) -> Html {
+pub(crate) fn hidden(a: &Act) -> Html {
     html! { @for (k, v) in &a.fields { input type="hidden" name=(k) value=(v); } }
 }
 
@@ -396,7 +400,7 @@ pub fn seat_box(b: &SeatBox) -> Html {
 }
 
 /// 입력 칸 하나(이름표, 칸, 도움말). 고치는 양식의 모든 칸이 같은 폭과 높이를 쓴다(입력 칸과 같은 `.in`).
-fn field(label: &str, name: &str, value: &str, max: usize, hint: Option<&str>, required: bool) -> Html {
+pub(crate) fn field(label: &str, name: &str, value: &str, max: usize, hint: Option<&str>, required: bool) -> Html {
     field_in(label, name, value, max, hint, required, None)
 }
 
@@ -411,13 +415,31 @@ fn field_in(label: &str, name: &str, value: &str, max: usize, hint: Option<&str>
     }
 }
 
-/// 파일 고르기 칸(공용 부품, 입력 칸과 같은 `.fld .in`). 하나만 고른다.
-fn file_field(label: &str, name: &str, accept: &str, hint: Option<&str>) -> Html {
+/// 파일 고르기 칸(공용 부품, 입력 칸과 같은 `.fld .in`). 하나만 고른다. `accept` 가 비면 아무 파일이나 받는다.
+pub(crate) fn file_field(label: &str, name: &str, accept: &str, hint: Option<&str>) -> Html {
     html! {
         label.fld.file {
             span.lb { (label) }
-            span.in { input type="file" name=(name) accept=(accept) required; }
+            span.in { input type="file" name=(name) accept=[(!accept.is_empty()).then_some(accept)] required; }
             @if let Some(h) = hint { span.hint { (h) } }
+        }
+    }
+}
+
+/// 본문 칸(공용 부품). 항목 고치기와 새 노트가 같은 칸이다. `up` 이 있으면 그림과 파일을 붙여넣거나 끌어다 놓거나 「파일 넣기」로
+/// 골라 올리고 커서 자리에 그 링크 글을 넣는다(스크립트가 맡는다. 스크립트가 없으면 단추 줄이 숨은 채로 남는다).
+pub fn body_area(value: &str, up: Option<&Act>) -> Html {
+    html! {
+        label.fld {
+            span.lb { (words::ITEM_BODY_LABEL) }
+            textarea.area name="body" rows="14" maxlength=(crate::views::item::NOTE_EDIT_MAX) data-up=[up.map(|a| a.path.as_str())] { (value) }
+        }
+        @if let Some(a) = up {
+            div.upbar data-role=(role::BODY_UP) data-busy=(words::UPLOAD_BUSY) data-fail=(words::UPLOAD_FAIL) data-big=(words::reason("file_big")) {
+                input type="file" multiple hidden;
+                button.b type="button" data-action=(a.action.name) { (icon(Icon::Add, Size::Row)) span { (a.label()) } }
+                span.said role="status" aria-live="polite" {}
+            }
         }
     }
 }
@@ -437,12 +459,7 @@ fn edit_form(it: &ItemView, e: &Edit) -> Html {
             }
             @if let Some(p) = &e.project { (field(words::ITEM_PROJECT_LABEL, "project", p, TITLE_MAX, None, false)) }
             @for (k, v) in &e.fields { (field(k, &format!("f.{k}"), v, FIELD_MAX, None, false)) }
-            @if let Some(b) = &e.body {
-                label.fld {
-                    span.lb { (words::ITEM_BODY_LABEL) }
-                    textarea.area name="body" rows="14" maxlength=(crate::views::item::BODY_EDIT_MAX) { (b) }
-                }
-            }
+            @if let Some(b) = &e.body { (body_area(b, e.up.as_ref())) }
             @if let Some(why) = e.body_off { p.hint.warn { (icon(Icon::Warn, Size::Small)) span { (words::reason(why)) } } }
             @if let Some(t) = &e.tags { (field(words::ITEM_TAGS_LABEL, "tags", t, crate::views::item::TAGS_TEXT_MAX, Some(words::ITEM_TAGS_HINT), false)) }
             div.acts {
@@ -669,6 +686,10 @@ fn item_body(it: &ItemView, you: &You) -> Html {
                 @if it.seam_fail { p.hint.warn data-role=(role::SEAM_FAIL) { (icon(Icon::Warn, Size::Small)) span { (words::SEAM_FAIL) } } }
                 // 긴 본문을 고치지 않는다는 알림은 고치는 양식이 한다(읽을 때는 본문 전부가 보인다)
                 @if let Some(t) = &it.turn { (turn(t)) }
+                // 파일 올리기 양식은 본문 아래에 펼친다(단추 줄 대신)
+                @if let Some((u, f)) = it.upload.as_ref().and_then(|u| u.form.as_ref().map(|f| (u, f))) {
+                    (upload_form(f, &u.back))
+                } @else {
                 @if let Some(sd) = &it.send {
                     @if let Some(l) = &sd.line {
                         p.hint.warn[sd.warn] data-role=(role::LIBRETTO_SIDE) data-state=(sd.code) {
@@ -682,6 +703,9 @@ fn item_body(it: &ItemView, you: &You) -> Html {
                             (icon(Icon::Edit, Size::Row)) span { (e.act.action.label) }
                         }
                     }
+                    @if let Some(u) = &it.upload {
+                        a.b href=(u.href) data-role=(role::UPLOAD_OPEN) { (icon(Icon::Add, Size::Row)) span { (words::UPLOAD_OPEN) } }
+                    }
                     // 차례는 보통 앱을 따른다: 고치기, 끝내기 같은 일, 옮겨 가는 길, 맨 끝에 그만두기와 휴지통
                     @for a in acts.iter().filter(|a| !retires(a)) { (act_button(a)) }
                     @if let Some(f) = &it.stars_fix {
@@ -693,8 +717,29 @@ fn item_body(it: &ItemView, you: &You) -> Html {
                         }
                         @if let Some(u) = &sd.open { (away_link(u)) }
                     }
+                    @if let Some(v) = &it.versions {
+                        a.b href=(v) data-role=(role::VERSIONS_OPEN) { (icon(Icon::Later, Size::Row)) span { (words::VERSIONS) } }
+                    }
                     @if let Some(o) = &it.old_href { a.b href=(o) { (icon(Icon::Open, Size::Row)) span { (words::ITEM_OPEN_OLD) } } }
                     @for a in acts.iter().filter(|a| retires(a)) { (act_button(a)) }
+                }
+                }
+            }
+        }
+    }
+}
+
+/// 항목 화면의 파일 올리기(본문 끝에 넣는다). 스크립트 없이 되는 양식이다.
+fn upload_form(f: &Act, back: &str) -> Html {
+    html! {
+        section.fixf aria-labelledby="h-up" data-role=(role::ITEM_UPLOAD) {
+            h2 id="h-up" { (icon(Icon::Add, Size::Row)) span { (words::UPLOAD_OPEN) } }
+            form.edit method="post" action=(f.path) enctype="multipart/form-data" data-shrink="" {
+                (hidden(f))
+                (file_field(words::UPLOAD_LABEL, "file", "", Some(words::UPLOAD_HINT)))
+                div.acts {
+                    button.b.p type="submit" data-role=(role::ACTION) data-action=(f.action.name) { (icon(Icon::Add, Size::Row)) span { (f.label()) } }
+                    a.b href=(back) { (icon(Icon::Reject, Size::Row)) span { (words::UPLOAD_CANCEL) } }
                 }
             }
         }
@@ -1118,6 +1163,7 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Rename(f) => rename_form(f),
         Block::Merge(f) => merge_form(f, you),
         Block::Send(v) => send_view(v, you),
+        Block::Notes(v) => crate::notes::html(v, you),
         Block::Ledger(v) => ledger(v, you),
         Block::Memory(v) => memory(v, you),
         Block::Cal(v) => cal(v, you),
@@ -1767,6 +1813,9 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 script src=(assets::url("htmx.min.js")) defer {}
                 // defer 가 아니다: 문서 사이 전환의 pagereveal 은 첫 그림 전에 오니 그 앞에 듣고 있어야 한다. 나머지는 DOMContentLoaded 에 시작한다
                 script src=(assets::url("web.js")) {}
+                @if d.used_actions().iter().any(|a| matches!(a.name, "file_add" | "item_file")) {
+                    script src=(assets::url("up.js")) defer {}
+                }
             }
             body class=[body_class(d)] {
                 (sprite())

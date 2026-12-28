@@ -147,6 +147,15 @@ pub const ACTIONS: &[Action] = &[
     // 노트, 기록, 일정을 휴지통으로 보내고(cancelled) 되살린다. 사람만 한다
     built(act("item_trash", Post, "/items/{id}/trash", Who::Human, L::None, words::ACT_ITEM_TRASH)),
     built(act("item_restore", Post, "/items/{id}/restore", Who::Human, L::None, words::ACT_ITEM_RESTORE)),
+    // 노트 손보기(2026-12-28 옛 화면에서 옮김). 새 노트, 본문을 옛 판으로 되돌리기(`{v}` 는 판), 그림과 파일 올리기, 태그 정리.
+    // 모두 사람만 한다(봇은 노트 본문을 고치지 않고, 태그 정리는 API 도 주인만 받는다). `file_add` 는 올리기만 하고 본문에 넣을
+    // 글(`![그림](/img/N)`)을 돌려준다(고치는 칸의 붙여넣기, 끌어다 놓기). `item_file` 은 올린 뒤 본문 끝에 넣는다(스크립트 없이 된다)
+    built(act("note_new", Post, "/notes/new", Who::Human, L::None, words::ACT_NOTE_NEW)),
+    built(act("version_restore", Post, "/items/{id}/versions/{v}/restore", Who::Human, L::None, words::ACT_VERSION_RESTORE)),
+    built(act("file_add", Post, "/files", Who::Human, L::None, words::ACT_FILE_ADD)),
+    built(act("item_file", Post, "/items/{id}/files", Who::Human, L::None, words::ACT_ITEM_FILE)),
+    built(act("tag_change", Post, "/tags/change", Who::Human, L::None, words::ACT_TAG_CHANGE)),
+    built(act("tag_undo", Post, "/tags/ops/{op}/undo", Who::Human, L::None, words::ACT_TAG_UNDO)),
     // 기억 제안 받아들이기(확인필요 떼기, 칸 m = `<번호>-<판>` 여럿)와 비슷한 확인한 기억을 대체하며 받아들이기(칸 v, to).
     // 주인만 한다(DB core.memory_confirm 도 막는다). 봇은 기억을 제안으로만 남긴다
     built(act("memory_confirm", Post, "/memory/confirm", Who::Human, L::None, words::ACT_ACCEPT)),
@@ -303,6 +312,12 @@ mod tests {
                 "star_skip",
                 "item_trash",
                 "item_restore",
+                "note_new",
+                "version_restore",
+                "file_add",
+                "item_file",
+                "tag_change",
+                "tag_undo",
                 "memory_confirm",
                 "memory_replace",
                 "ledger_auto",
@@ -390,6 +405,10 @@ mod tests {
         assert_eq!(find("ms_add").path_with(&["5208"]).as_deref(), Some("/write/5208/add"));
         assert_eq!(find("ms_move").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210/move"));
         assert_eq!(find("ms_save").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210"));
+        assert_eq!(find("note_new").path_with(&[]).as_deref(), Some("/notes/new"));
+        assert_eq!(find("version_restore").path_with(&["301", "4"]).as_deref(), Some("/items/301/versions/4/restore"));
+        assert_eq!(find("item_file").path_with(&["301"]).as_deref(), Some("/items/301/files"));
+        assert_eq!(find("tag_undo").path_with(&["12"]).as_deref(), Some("/tags/ops/12/undo"));
     }
 
     #[test]
@@ -413,6 +432,12 @@ mod tests {
             "item_restore",
             "memory_confirm",
             "memory_replace",
+            "note_new",
+            "version_restore",
+            "file_add",
+            "item_file",
+            "tag_change",
+            "tag_undo",
         ] {
             assert_eq!(gate(find(name), &bot, Door::Local, &h), Err((403, "human_only")), "{name}");
         }

@@ -102,6 +102,34 @@ pub fn parse(body: &[u8], boundary: &str, file_field: &str) -> Result<Upload, Fa
     Ok(out)
 }
 
+/// 올린 파일 이름 길이 한도(API `/file` 과 같다).
+pub const NAME_MAX: usize = 200;
+/// 파일 하나 한도(API `/file`, `/ledger/receipt` 와 같다).
+pub const FILE_MAX: usize = 10 * 1024 * 1024;
+/// 그림 하나 한도(API `/image` 와 같다). 넘는 그림은 파일로 붙는다.
+pub const IMAGE_MAX: usize = 2 * 1024 * 1024;
+/// 올리는 양식 본문 한도(파일에 경계와 칸 몇 개만큼 여유).
+pub const UPLOAD_MAX: usize = FILE_MAX + 64 * 1024;
+/// 파일 종류 글 한도.
+pub const MIME_MAX: usize = 100;
+
+/// 바이트를 API 가 받는 소문자 16진 글자로.
+pub fn hex(bytes: &[u8]) -> String {
+    const D: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push(D[usize::from(b >> 4)] as char);
+        out.push(D[usize::from(b & 15)] as char);
+    }
+    out
+}
+
+/// 올린 파일 이름: 경로가 붙어 오면 끝만, 제어 글자는 빼고 200자까지.
+pub fn file_name(raw: &str) -> String {
+    let last = raw.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    last.chars().filter(|c| !c.is_control()).take(NAME_MAX).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

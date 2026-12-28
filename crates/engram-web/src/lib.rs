@@ -27,6 +27,8 @@ pub mod memory_write;
 pub mod ms;
 pub mod ms_file;
 pub mod ms_write;
+pub mod notes;
+pub mod notes_write;
 pub mod opens;
 pub mod outer;
 pub mod parts;
