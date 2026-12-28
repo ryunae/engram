@@ -16,7 +16,7 @@ pub const PATH: &str = "/old";
 /// (캔버스는 옮기지 않기로 해 뺀다). 모듈 화면은 그 모듈이 켜졌을 때만 보인다.
 pub const SCREENS: &[(&str, &str, &str)] = &[
     ("/notes", "노트", "틀 관리, 파일 가져오기, 웹에서 담기, 태그 한꺼번에 붙이기와 비슷한 이름"),
-    ("/write", "원고", "자료집, 이어 보기, 스냅샷, 휴지통, 찾아 바꾸기, 진행표, 봇 제안"),
+    ("/write", "원고", "스냅샷, 휴지통, 찾아 바꾸기, 진행표, 봇 제안, 새 자료집 만들기"),
     ("/status", "시스템", "백업, 복원 점검, 예약 작업"),
     ("/", "옛 화면 처음", "대시보드"),
     ("/inbox", "인박스", "프로젝트 없는 할 일"),
@@ -75,7 +75,7 @@ mod tests {
     fn links_follow_the_configured_address() {
         assert_eq!(href("https://mac.example/", "/ledger"), "https://mac.example/ledger");
         assert_eq!(href("https://mac.example:8774", "/"), "https://mac.example:8774/");
-        assert!(SCREENS.iter().any(|s| s.0 == "/write"), "원고 자료집 등은 아직 옛 화면");
+        assert!(SCREENS.iter().any(|s| s.0 == "/write"), "원고 스냅샷 등은 아직 옛 화면");
         assert!(!SCREENS.iter().any(|s| s.0.starts_with("/ledger")), "회계는 모두 새 화면으로 옮겼다");
     }
 }

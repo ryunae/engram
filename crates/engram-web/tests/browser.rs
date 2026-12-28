@@ -2740,11 +2740,11 @@ fn events_pages_fit_every_width() {
     a.check(&mut c, "폰 되풀이 일정 한 회차");
 }
 
-/// 원고 화면(목록, 차례, 글 하나, 긴 글, 회차). 네 폭, 밝음과 어둠. 고치기 양식의 칸 높이와 폭, 옮기기 칸, 본문 글자 칸이 화면 안에
-/// 드는지 본다. 원고 자료는 지어낸 것이다.
+/// 원고 화면(목록, 차례, 글 하나, 긴 글, 회차, 이어 보기, 자료집, 시트). 네 폭, 밝음과 어둠. 고치기 양식의 칸 높이와 폭, 옮기기 칸,
+/// 본문 글자 칸, 자료 연결과 자료집 연결 고르기, 시트 추가 칸이 화면 안에 드는지 본다. 원고 자료는 지어낸 것이다.
 #[test]
 fn ms_pages_fit_every_width() {
-    use common::ms::{BOOK, LONG, SCENE, SERIAL};
+    use common::ms::{BOOK, LONG, MATE, SCENE, SERIAL, SHELF};
     let (api, _, calls) = common::ms::ms_api();
     let s = site(&api.url(), "");
     let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
@@ -2760,6 +2760,9 @@ fn ms_pages_fit_every_width() {
         (format!("/write/{BOOK}/{SCENE}"), "ms-piece"),
         (format!("/write/{BOOK}/{LONG}"), "ms-piece-long"),
         (format!("/write/{SERIAL}"), "ms-toc-serial"),
+        (format!("/write/{BOOK}/read"), "ms-read"),
+        (format!("/write/{SHELF}"), "ms-shelf"),
+        (format!("/write/{SHELF}/{MATE}"), "ms-sheet"),
     ];
     for (w, h, kind) in VIEWS {
         for scheme in ["light", "dark"] {
@@ -2780,8 +2783,42 @@ fn ms_pages_fit_every_width() {
                 a.eq(p.count("[data-role=tab][data-module=manuscript][aria-current=page]"), 1, format!("{what} 원고 칸이 열림"));
                 let lines = p.count("[data-role=ms-line]");
                 match *name {
-                    "ms-books" => a.eq(p.count("[data-role=ms-book]"), 3, format!("{what} 원고 셋(보관 하나)")),
+                    "ms-books" => {
+                        a.eq(p.count("[data-role=ms-book]"), 3, format!("{what} 원고 셋(보관 하나)"));
+                        a.eq(p.count("[data-role=ms-shelf]"), 2, format!("{what} 자료집 둘"));
+                    }
+                    "ms-read" => {
+                        a.eq(p.count("[data-role=ms-piece]"), 5, format!("{what} 이어 볼 글 다섯"));
+                        let body = p.rect("[data-role=ms-piece] .msbody");
+                        a.ok(body.x + body.w <= w as f64 + 0.5, format!("{what} 본문 {body:?}"));
+                    }
+                    "ms-shelf" => {
+                        a.eq(p.count("[data-role=ms-sheet]"), 3, format!("{what} 시트 셋"));
+                        let v = p.eval(
+                            "[...document.querySelectorAll('[data-role=ms-sheet-add] .fld .in')].map(e => { const r = e.getBoundingClientRect(); return [r.height, r.right]; })",
+                        );
+                        let hs: Vec<(f64, f64)> =
+                            v.as_array().unwrap().iter().map(|x| (x[0].as_f64().unwrap(), x[1].as_f64().unwrap())).collect();
+                        a.eq(hs.len(), 2, format!("{what} 시트 추가 칸 둘"));
+                        let first = hs.first().map_or(0.0, |x| x.0);
+                        a.ok(
+                            hs.iter().all(|(h, r)| (h - first).abs() < 0.5 && *r <= w as f64 + 0.5),
+                            format!("{what} 칸 높이와 폭 {hs:?}"),
+                        );
+                    }
+                    "ms-sheet" => {
+                        a.eq(p.count("[data-role=ms-edit] textarea[name=body]"), 1, format!("{what} 시트 본문 칸"));
+                        a.eq(
+                            p.count("[data-role=ms-edit] [name=synopsis], [data-role=ms-edit] [name=scene_status]"),
+                            0,
+                            format!("{what} 원고 글 칸 없음"),
+                        );
+                    }
                     "ms-toc" => {
+                        p.eval("document.querySelector('[data-role=bunch][data-code=shelves]').open = true");
+                        p.idle(100);
+                        a.eq(p.count("[data-role=ms-shelves] .pk"), 2, format!("{what} 자료집 고르기 둘"));
+                        a.eq(p.count("[data-role=ms-lib] [data-role=ms-shelf]"), 1, format!("{what} 이은 자료집"));
                         a.eq(lines, 6, format!("{what} 차례 여섯 줄"));
                         a.eq(p.count("[data-role=ms-add] [data-action=ms_add]"), 1, format!("{what} 새 글 단추"));
                         // 줄은 줄 전체를 누른다(규칙 8): 들여 쓴 줄도 오른쪽 끝까지
@@ -2809,7 +2846,15 @@ fn ms_pages_fit_every_width() {
                 }
                 if name.starts_with("ms-piece") {
                     p.eval("document.querySelector('[data-role=bunch][data-code=move]').open = true");
+                    p.eval("document.querySelector('[data-role=bunch][data-code=sheets]').open = true");
                     p.idle(100);
+                    a.eq(p.count("[data-role=ms-sheets] .pk"), 4, format!("{what} 자료 고르기 넷"));
+                    let picks =
+                        p.eval("[...document.querySelectorAll('[data-role=ms-sheets] .pk')].map(e => e.getBoundingClientRect().right)");
+                    a.ok(
+                        picks.as_array().unwrap().iter().all(|x| x.as_f64().unwrap() <= w as f64 + 0.5),
+                        format!("{what} 자료 고르기 폭 {picks}"),
+                    );
                     // 같은 줄의 칸(진행, 원고에 넣기)과 다른 칸은 높이가 같고 화면 안에 든다
                     let v = p.eval(
                         "[...document.querySelectorAll('[data-role=ms-edit] .fld .in, [data-role=ms-move] .fld .in')].filter(e => e.offsetParent).map(e => { const r = e.getBoundingClientRect(); return [r.height, r.right]; })",
@@ -2832,7 +2877,7 @@ fn ms_pages_fit_every_width() {
                     a.ok(save.h >= 44.0, format!("{what} 저장 단추 {save:?}"));
                 }
                 if *name != "ms-books" {
-                    a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/write']"), 2, format!("{what} 옛 화면 링크"));
+                    a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/write']"), 1, format!("{what} 옛 화면 링크"));
                 }
                 let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
                 a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));

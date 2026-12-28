@@ -31,29 +31,29 @@ use crate::views::ms::{Ask, Draft, PIECE_TYPE, digits};
 use crate::words;
 
 /// 거절: (상태 코드, 알림 코드).
-type Fail = (u16, &'static str);
+pub(crate) type Fail = (u16, &'static str);
 
-struct Did {
-    code: &'static str,
+pub(crate) struct Did {
+    pub code: &'static str,
     /// 돌아갈 화면.
-    to: String,
+    pub to: String,
     /// 만들었거나 고친 글.
-    item: String,
+    pub item: String,
 }
 
-fn field<'a>(form: &'a [(String, String)], k: &str) -> Option<&'a str> {
+pub(crate) fn field<'a>(form: &'a [(String, String)], k: &str) -> Option<&'a str> {
     form.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str())
 }
 
-fn num(v: &str) -> Value {
+pub(crate) fn num(v: &str) -> Value {
     Value::Int(v.to_owned())
 }
 
-fn dict(pairs: Vec<(&str, Value)>) -> Value {
+pub(crate) fn dict(pairs: Vec<(&str, Value)>) -> Value {
     Value::Dict(pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
 }
 
-fn fail_of(e: ApiFail) -> Fail {
+pub(crate) fn fail_of(e: ApiFail) -> Fail {
     match &e {
         ApiFail::Refused(409, w) if w == "version_conflict" => (409, "version_conflict"),
         ApiFail::Refused(400, w) if w == "not_manuscript" => (404, "not_found"),
@@ -65,13 +65,13 @@ fn fail_of(e: ApiFail) -> Fail {
     }
 }
 
-fn owner(web: &Web, body: &mut Vec<(&str, Value)>) {
+pub(crate) fn owner(web: &Web, body: &mut Vec<(&str, Value)>) {
     if let Some(o) = web.cfg.owner.as_deref() {
         body.push(("actor", Value::str(o)));
     }
 }
 
-async fn tree(web: &Web, who: &Caller, book: &str) -> Result<Value, Fail> {
+pub(crate) async fn tree(web: &Web, who: &Caller, book: &str) -> Result<Value, Fail> {
     web.api.get(bearer(who, || web.cfg.owner_token()), format!("/ms/tree?id={book}")).await.map_err(fail_of)
 }
 
@@ -80,7 +80,7 @@ fn root_title(tree: &Value) -> String {
 }
 
 /// 열쇠: 글자와 숫자, `-`, 64자까지.
-fn key_ok(k: &str) -> bool {
+pub(crate) fn key_ok(k: &str) -> bool {
     !k.is_empty() && k.len() <= 64 && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
@@ -299,6 +299,7 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
     let at = vals.get(1).map_or("", String::as_str);
     let got = match action.name {
         "ms_add" => add(web, who, book, form).await,
+        name if crate::ms_lib::WRITES.contains(&name) => crate::ms_lib::act(web, who, name, book, at, form).await,
         "ms_move" => moving(web, who, book, at, form).await,
         "ms_save" => match save(web, who, book, at, form).await {
             // 화면 양식은 친 글을 잃지 않게 양식을 다시 그린다

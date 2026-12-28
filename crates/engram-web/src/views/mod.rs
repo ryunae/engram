@@ -597,8 +597,8 @@ async fn ledger_page(State(web): State<Arc<Web>>, Extension(who): Extension<Call
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
-/// 원고(모듈 manuscript): 원고 목록(`/write`), 차례(`/write/<원고>`, `?at=<글>` 은 그 글로), 글 하나(`/write/<원고>/<글>`),
-/// 파일로 받기(`/write/<원고>/export?format=&at=`). 주소는 옛 화면과 같다. 쓰기(POST)는 동작 표가 단다.
+/// 원고(모듈 manuscript): 원고 목록(`/write`), 차례(`/write/<원고>`, `?at=<글>` 은 그 글로, 자료집이면 자료집 화면), 글 하나
+/// (`/write/<원고>/<글>`), 이어 보기(`/write/<원고>/read?at=&from=`), 파일로 받기(`/write/<원고>/export?format=&at=`). 주소는 옛 화면과 같다. 쓰기(POST)는 동작 표가 단다.
 async fn ms_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let path = req.uri().path().to_owned();
     let (fmt, base, ext) = Format::pick(&path, req.headers());
@@ -608,10 +608,16 @@ async fn ms_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>,
     let rest: Vec<&str> = base.strip_prefix(ms::PATH).unwrap_or("").split('/').filter(|x| !x.is_empty()).collect();
     let d = match rest.as_slice() {
         [] => ms::list_page(&web, &who, &ask).await,
+        // 옛 화면의 이어 보기 주소(`?view=read`, 장이면 `&at=`)는 새 이어 보기로
+        [book] if ms::digits(book) && one("view") == Some("read") && !ext => {
+            let at = one("at").filter(|a| ms::digits(a));
+            return Redirect::to(&crate::ms_read::read_href(book, at, None)).into_response();
+        }
         [book] if ms::digits(book) => match one("at").filter(|a| ms::digits(a)) {
             Some(a) if !ext => return Redirect::to(&crate::ms::piece_path(book, a)).into_response(),
             _ => ms::toc_page(&web, &who, book, &ask).await,
         },
+        [book, "read"] if ms::digits(book) => crate::ms_read::read_page(&web, &who, book, one("at"), one("from"), &ask).await,
         [book, "export"] if ms::digits(book) && !ext => match crate::ms_file::export(&web, &who, book, one("format"), one("at")).await {
             Ok(r) => return r,
             Err(d) => *d,

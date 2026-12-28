@@ -577,7 +577,7 @@ a.band:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 .picks .hint { margin: 2px 0 var(--sp-1); }
 .pk {
   position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: var(--sp-2); align-items: center;
-  min-height: var(--touch); padding: var(--sp-1) 0; border-bottom: 1px solid var(--line); cursor: pointer;
+  min-height: calc(var(--touch) + 1px); padding: var(--sp-1) 0; border-bottom: 1px solid var(--line); cursor: pointer;
 }
 .pk input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .pk .box, .pbx .box {
@@ -1171,6 +1171,25 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .mpc .fld > .hint, .mpc .fld > .msbody { margin: 0; }
 .ms [data-role="ms-move"] > .acts { margin: var(--sp-3) 0 0; }
 .ms [data-role="ms-move"] .edit { margin-top: var(--sp-3); }
+/* 원고 이어 보기와 자료(12/29): 이어 보기는 글마다 머리(제목 링크 44, 글자 수)와 읽기 본문(.msbody). 큰 제목(장, 회차)은 h2,
+   장면은 h3. 이어 보기 칩(.msrl)은 차례와 글 화면 아래. 자료 칸과 자료집 화면은 공용 줄(link_row)과 고르기 목록(.picks) 그대로 */
+.mread { padding: 0 var(--sp-4); min-width: 0; }
+.mread > .hint { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); font-size: var(--fs-sub); color: var(--sub); margin: var(--sp-2) 0 0; }
+.mread > .hint a { display: inline-flex; align-items: center; min-height: 44px; }
+.mrp { margin: var(--sp-4) 0 0; min-width: 0; }
+.mrp header { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); }
+.mrp h2, .mrp h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.mrp h2 { font: var(--w-strong) var(--fs-h2)/1.35 var(--sans); }
+.mrp h3 { font: var(--w-mid) 1em/1.4 var(--sans); }
+.mrp header a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; color: var(--ink); text-decoration: none; }
+.mrp header a:hover, .mrp header a:focus-visible { text-decoration: underline; }
+.mrp header .m { font-size: var(--fs-sub); color: var(--sub); }
+.mrp .msbody { margin-top: 0; }
+.mrnext { margin: var(--sp-4) 0 0; align-items: center; }
+.mrnext .m { font-size: var(--fs-sub); color: var(--sub); }
+.ms .msrl { margin: var(--sp-3) 0 0; }
+.ms [data-role="ms-lib"] .grp, .ms [data-role="ms-lib"] .mlist + .grp { margin-top: var(--sp-3); }
+.ms [data-role="ms-sheets"] .picks + .picks { margin-top: var(--sp-3); }
 @media (min-width: 768px) {
   .mtoc .d1 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-4)); }
   .mtoc .d2 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-4) * 2); }

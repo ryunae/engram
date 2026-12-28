@@ -26,11 +26,11 @@ use crate::words;
 const AT_ONCE: usize = 6;
 
 /// 제목 줄이 되는 글: 아래에 글이 있거나 장, 폴더, 회차다.
-fn holder(r: &Value) -> bool {
+pub(crate) fn holder(r: &Value) -> bool {
     n(r, "kids") > 0 || ["chapter", "folder", "episode"].contains(&ms::role_of(r))
 }
 
-fn depth(r: &Value) -> usize {
+pub(crate) fn depth(r: &Value) -> usize {
     n(r, "depth").max(1) as usize
 }
 
@@ -95,7 +95,7 @@ async fn whole(api: Api, b: Option<String>, at: String) -> Result<String, ApiFai
 }
 
 /// 글들의 본문 전체(나무 차례).
-async fn bodies(web: &Web, b: Option<String>, rows: &[&Value]) -> Result<Vec<String>, ApiFail> {
+pub(crate) async fn bodies(web: &Web, b: Option<String>, rows: &[&Value]) -> Result<Vec<String>, ApiFail> {
     let mut out = Vec::with_capacity(rows.len());
     for chunk in rows.chunks(AT_ONCE) {
         let mut set = tokio::task::JoinSet::new();

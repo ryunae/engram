@@ -199,6 +199,9 @@ pub const ACTIONS: &[Action] = &[
     built(act("ms_add", Post, "/write/{book}/add", Who::Human, L::None, words::MS_ACT_ADD)),
     built(act("ms_move", Post, "/write/{book}/{id}/move", Who::Human, L::None, words::MS_ACT_MOVE)),
     built(act("ms_save", Post, "/write/{book}/{id}", Who::Human, L::None, words::MS_ACT_SAVE)),
+    built(act("ms_sheets", Post, "/write/{book}/{id}/sheets", Who::Human, L::None, words::MS_ACT_SAVE)),
+    built(act("ms_shelves", Post, "/write/{book}/shelves", Who::Human, L::None, words::MS_ACT_SAVE)),
+    built(act("ms_sheet_add", Post, "/write/{book}/sheets/add", Who::Human, L::None, words::MS_ACT_ADD)),
     // 회계 셋째 묶음(2026-12-28): 내역 손으로 넣기. 칸 draft=1 이면 임시 저장만, 아니면 넣고 바로 확정한다
     built(act("ledger_add", Post, "/ledger/txns/add", Who::Human, L::None, words::LG_ACT_ADD)),
     // 회계 넷째 묶음(2026-12-29): 계정 추가, 고치기(칸 code), 보관과 보관 해제(칸 code, keep), 개인/사업 추가, 시작 세트.
@@ -351,6 +354,9 @@ mod tests {
                 "ms_add",
                 "ms_move",
                 "ms_save",
+                "ms_sheets",
+                "ms_shelves",
+                "ms_sheet_add",
                 "ledger_add",
                 "ledger_account_add",
                 "ledger_account_save",
@@ -419,6 +425,9 @@ mod tests {
         assert_eq!(find("ms_add").path_with(&["5208"]).as_deref(), Some("/write/5208/add"));
         assert_eq!(find("ms_move").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210/move"));
         assert_eq!(find("ms_save").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210"));
+        assert_eq!(find("ms_sheets").path_with(&["5208", "5210"]).as_deref(), Some("/write/5208/5210/sheets"));
+        assert_eq!(find("ms_shelves").path_with(&["5208"]).as_deref(), Some("/write/5208/shelves"));
+        assert_eq!(find("ms_sheet_add").path_with(&["5208"]).as_deref(), Some("/write/5208/sheets/add"));
         assert_eq!(find("note_new").path_with(&[]).as_deref(), Some("/notes/new"));
         assert_eq!(find("version_restore").path_with(&["301", "4"]).as_deref(), Some("/items/301/versions/4/restore"));
         assert_eq!(find("item_file").path_with(&["301"]).as_deref(), Some("/items/301/files"));

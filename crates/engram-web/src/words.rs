@@ -2394,8 +2394,21 @@ pub const MS_ACT_MOVE: &str = "옮기기";
 pub const MS_ACT_UP: &str = "한 칸 앞으로";
 pub const MS_ACT_DOWN: &str = "한 칸 뒤로";
 pub const MS_OLD: &str = "옛 화면";
-pub const MS_OLD_READ: &str = "이어 보기";
 pub const MS_OLD_BOOK: &str = "원고 화면";
+pub const MS_READ: &str = "이어 보기";
+pub const MS_READ_HERE: &str = "여기부터 이어 보기";
+pub const MS_READ_EMPTY: &str = "이어 볼 글이 없습니다. 제외한 글과 자료는 넣지 않습니다.";
+pub const MS_READ_FIRST: &str = "처음부터";
+pub const MS_READ_MORE: &str = "더 보기";
+pub const MS_LIB: &str = "자료";
+pub const MS_LIB_NONE: &str = "연결한 자료가 없습니다";
+pub const MS_LIB_PICK: &str = "자료 연결";
+pub const MS_SHELVES: &str = "자료집";
+pub const MS_SHELVES_PICK: &str = "자료집 연결";
+pub const MS_SHELVES_NONE: &str = "이은 자료집이 없습니다";
+pub const MS_LOCAL: &str = "이 원고 안의 시트";
+pub const MS_SHELF_EMPTY: &str = "시트가 아직 없습니다";
+pub const MS_SHEET_ADD: &str = "시트 추가";
 
 /// 새 글의 종류 이름.
 pub fn ms_role(role: &str) -> &'static str {
@@ -2436,6 +2449,22 @@ pub fn ms_edited(day: &str) -> String {
 }
 
 /// 옮길 곳 이름: 그 글 앞, 그 장 맨 뒤.
+pub fn ms_skipped(n: usize) -> String {
+    format!("앞의 글 {n}개는 건너뛰었습니다.")
+}
+
+pub fn ms_left(n: usize) -> String {
+    format!("남은 글 {n}개")
+}
+
+pub fn ms_sheets(n: usize) -> String {
+    format!("시트 {n}개")
+}
+
+pub fn ms_shared(names: &str) -> String {
+    format!("함께 쓰는 원고: {names}")
+}
+
 pub fn ms_before(title: &str) -> String {
     format!("'{}' 앞", clip(title, 30))
 }
@@ -2452,6 +2481,8 @@ pub fn ms_did(code: &str, title: &str) -> String {
         "ms_saved" => "저장했습니다.".to_owned(),
         "ms_unchanged" => "바뀐 것이 없습니다.".to_owned(),
         "ms_moved" => "옮겼습니다.".to_owned(),
+        "ms_sheets_saved" => "자료 연결을 저장했습니다.".to_owned(),
+        "ms_shelves_saved" => "자료집 연결을 저장했습니다.".to_owned(),
         _ => did(code, title),
     }
 }
@@ -2464,7 +2495,9 @@ pub fn ms_say(code: &str) -> &'static str {
         "ms_bad_place" => "넣을 곳이나 옮길 곳이 맞지 않습니다. 다시 읽은 화면에서 골라 주세요.",
         "ms_not_in_book" => "이 원고의 글이 아닙니다.",
         "ms_not_piece" => "원고 글이 아니라 여기서 고치지 못합니다.",
-        "ms_not_book" => "원고가 아닙니다. 자료집은 옛 화면에서 열어 주세요.",
+        "ms_not_book" => "원고가 아닙니다.",
+        "ms_bad_sheet" => "고른 자료가 이 원고에 없습니다. 다시 읽은 화면에서 골라 주세요.",
+        "ms_bad_role" => "자료 종류는 인물, 아이템, 장소, 설정 가운데 하나입니다.",
         "ms_body_long" => "본문이 길어 여기서는 고치지 못합니다. 옛 화면에서 고쳐 주세요.",
         "ms_body_paged" => "본문이 길어 첫 쪽만 보입니다. 본문은 옛 화면에서 고쳐 주세요.",
         "ms_body_seam" => "본문을 다 읽지 못해 고치지 않습니다. 다시 열어 주세요.",

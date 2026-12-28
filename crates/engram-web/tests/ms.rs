@@ -73,7 +73,9 @@ fn the_owner_sees_books_the_outline_and_a_piece() {
     let html = r.text();
     assert_eq!(attr_all(&html, "ms-line", "data-id"), ids(&[CH1, SCENE, OUT, CH2, STORM, LONG]));
     assert_eq!(attr_all(&html, "ms-line", "data-depth"), ["0", "1", "1", "0", "1", "1"]);
-    assert!(!html.contains("버린 장면") && !html.contains("선장"), "{html}");
+    assert!(!html.contains("버린 장면"), "{html}");
+    // 원고 안 시트(선장)는 차례가 아니라 자료집 칸의 「이 원고 안의 시트」에 있다
+    assert_eq!(attr_all(&html, "ms-sheet", "data-id"), ids(&[SHEET]));
     assert_eq!(html.matches("data-state=\"warn\">제외<").count(), 1, "{html}");
     // 새 글 양식: 기본은 마지막 장 아래 장면, 넣을 곳은 원고와 장
     assert!(html.contains(&format!("action=\"/write/{BOOK}/add\"")), "{html}");

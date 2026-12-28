@@ -20,6 +20,7 @@ use crate::words;
 /// 원고 화면(`/write`). 이 파일의 공용 부품을 쓴다.
 mod ledger_accounts;
 mod ms;
+mod ms_more;
 
 /// 폴링 htmx 설정. 표시 CSS 를 스스로 넣지 않게 한다(CSP).
 const HTMX_CONFIG: &str = r#"{"includeIndicatorCSS":false}"#;

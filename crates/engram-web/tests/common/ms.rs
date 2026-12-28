@@ -1,5 +1,6 @@
 //! 원고 화면 시험의 가짜 API: 프로젝트 목록(`GET /projects?all=1`), 원고 요약(`GET /ms/books`), 차례(`GET /ms/tree`),
-//! 글 하나와 그 쪽(`GET /item`), 새 글(`POST /ms/add`), 옮기기(`POST /ms/move`), 고치기(`PUT /item`). 자료는 지어낸 것이다.
+//! 글 하나와 그 쪽(`GET /item`), 자료(`GET /ms/library`), 새 글(`POST /ms/add`), 옮기기(`POST /ms/move`), 고치기(`PUT /item`),
+//! 잇기와 끊기(`POST /link`, `POST /link/remove`). 자료는 지어낸 것이다.
 //! 읽기는 주인과 봇 토큰 모두 받고, 쓰기는 주인 토큰만 받는다. 받은 쓰기 본문은 `Calls` 에 적는다.
 
 use std::collections::BTreeMap;
@@ -30,6 +31,17 @@ pub const UNDER_SHEET: i64 = 931;
 /// 원고 940 의 회차 둘.
 pub const EP1: i64 = 941;
 pub const EP2: i64 = 942;
+/// 자료집 둘(바다 세계는 원고 900 이 이었다)과 그 시트: 인물 둘(하나는 휴지통), 장소, 설정.
+pub const SHELF: i64 = 970;
+pub const SHELF2: i64 = 975;
+pub const SHELF_TITLE: &str = "바다 세계";
+pub const MATE: i64 = 971;
+pub const ISLE: i64 = 972;
+pub const RULE: i64 = 973;
+pub const GONE_SHEET: i64 = 974;
+/// 처음 있는 연결: 원고 900 에서 자료집 970, 장면 911 에서 인물 971.
+pub const SHELF_LINK: i64 = 801;
+pub const MATE_LINK: i64 = 802;
 /// 새 글 번호.
 pub const MADE: i64 = 990;
 /// 긴 본문의 쪽 수(다섯 쪽을 넘어 고치지 못한다).
@@ -81,6 +93,12 @@ fn rows(book: i64) -> Vec<Value> {
             row(SHEET, BOOK, 1, 4, "character", "선장", "active", json!({"kids": 1, "counted": false})),
             row(UNDER_SHEET, SHEET, 2, 1, "scene", "선장의 지난날", "active", json!({"counted": false})),
         ],
+        SHELF => vec![
+            row(MATE, SHELF, 1, 1, "character", "항해사", "active", json!({"counted": false, "chars_sp": 40})),
+            row(ISLE, SHELF, 1, 2, "place", "등대섬", "active", json!({"counted": false})),
+            row(RULE, SHELF, 1, 3, "lore", "바다 규칙", "active", json!({"counted": false, "chars_sp": 20})),
+            row(GONE_SHEET, SHELF, 1, 4, "character", "버린 시트", "cancelled", json!({"counted": false})),
+        ],
         SERIAL => vec![
             row(EP1, SERIAL, 1, 1, "episode", "떠나는 날", "active", json!({"episode_no": 1, "chars_sp": 400})),
             row(EP2, SERIAL, 1, 2, "episode", "2화 돌아온 편지", "active", json!({"episode_no": 2, "chars_sp": 500})),
@@ -93,6 +111,7 @@ fn title_of(book: i64) -> &'static str {
     match book {
         BOOK => BOOK_TITLE,
         SERIAL => SERIAL_TITLE,
+        SHELF => SHELF_TITLE,
         _ => "",
     }
 }
@@ -119,6 +138,10 @@ fn start() -> BTreeMap<i64, Value> {
         item(LONG, "긴 장면", "scene", &long_part(1), LONG_PARTS, json!({})),
         item(EP1, "떠나는 날", "episode", EP1_BODY, 1, json!({"episode_no": 1})),
         item(EP2, "2화 돌아온 편지", "episode", EP2_BODY, 1, json!({"episode_no": 2})),
+        item(SHEET, "선장", "character", "말수가 적다.", 1, json!({})),
+        item(MATE, "항해사", "character", "늘 웃는다.\n키가 크다.", 1, json!({})),
+        item(ISLE, "등대섬", "place", "", 1, json!({})),
+        item(RULE, "바다 규칙", "lore", "밤에는 배를 띄우지 않는다.", 1, json!({})),
     ];
     all.into_iter().map(|i| (i["id"].as_i64().unwrap(), i)).collect()
 }
@@ -128,7 +151,10 @@ fn projects() -> Value {
         {"id": KEPT, "name": "보관한 이야기", "type": "원고", "stage": "보관"},
         {"id": BOOK, "name": BOOK_TITLE, "type": "원고", "stage": "진행"},
         {"id": NOT_BOOK, "name": "가게 일", "type": "프로젝트", "stage": "진행"},
-        {"id": SERIAL, "name": SERIAL_TITLE, "type": "원고", "stage": null}
+        {"id": SERIAL, "name": SERIAL_TITLE, "type": "원고", "stage": null},
+        {"id": SHELF, "name": SHELF_TITLE, "type": "자료집", "stage": null},
+        {"id": SHELF2, "name": "도시 자료", "type": "자료집", "stage": null},
+        {"id": null, "name": "프로젝트 없음", "type": null, "stage": null}
     ])
 }
 
@@ -163,11 +189,80 @@ fn tree(book: i64) -> Reply {
     Reply::json(200, &json!({"root": {"id": book, "title": title, "version": 4}, "items": rows(book)}))
 }
 
-fn write(st: &mut BTreeMap<i64, Value>, method: &str, path: &str, body: &Value) -> Reply {
+/// 연결: (번호, 어디서, 어디로, 종류).
+pub type Links = Vec<(i64, i64, i64, String)>;
+
+fn start_links() -> Links {
+    vec![(SHELF_LINK, BOOK, SHELF, "bookmark".into()), (MATE_LINK, SCENE, MATE, "cast".into())]
+}
+
+/// 그 그릇의 시트(`manuscript.sheets` 모양). `from` 이 있으면 그 글에서 건 연결을 붙인다.
+fn sheets(st: &BTreeMap<i64, Value>, links: &Links, root: i64, from: Option<i64>) -> Value {
+    let list: Vec<Value> = rows(root)
+        .into_iter()
+        .filter(|r| ["character", "place", "item", "lore"].contains(&r["role"].as_str().unwrap_or("")) && r["status"] != "cancelled")
+        .map(|r| {
+            let id = r["id"].as_i64().unwrap();
+            let body = st.get(&id).and_then(|i| i["body"].as_str()).unwrap_or("").to_owned();
+            let linked = from
+                .and_then(|f| {
+                    links.iter().find(|(_, a, b, k)| *a == f && *b == id && ["cast", "setting", "bookmark"].contains(&k.as_str()))
+                })
+                .map_or(Value::Null, |(l, _, _, k)| json!({"link": l, "kind": k}));
+            json!({"id": id, "title": r["title"], "version": 3, "role": r["role"], "summary": body.lines().next().unwrap_or(""),
+                   "chars": body.chars().count(), "linked": linked})
+        })
+        .collect();
+    json!(list)
+}
+
+/// `GET /ms/library`: 원고 900 과 그 글, 연재 940, 자료집 970.
+fn library(st: &BTreeMap<i64, Value>, links: &Links, at: i64) -> Reply {
+    let in_book = |b: i64| b == at || rows(b).iter().any(|r| r["id"].as_i64() == Some(at));
+    let root = [BOOK, SERIAL, SHELF].into_iter().find(|b| in_book(*b));
+    let Some(root) = root else { return refuse(404, "not_found") };
+    let from = (at != root).then_some(at);
+    let kind = if root == SHELF { "자료집" } else { "원고" };
+    let libraries: Vec<Value> = if root == SHELF {
+        Vec::new()
+    } else {
+        links
+            .iter()
+            .filter(|(_, a, b, k)| *a == root && k == "bookmark" && [SHELF, SHELF2].contains(b))
+            .map(|(l, _, b, _)| {
+                let title = if *b == SHELF { SHELF_TITLE } else { "도시 자료" };
+                json!({"id": b, "title": title, "version": 2, "link": l, "books": [{"id": SERIAL, "title": SERIAL_TITLE}],
+                       "sheets": sheets(st, links, *b, from)})
+            })
+            .collect()
+    };
+    let local = if root == SHELF { json!([]) } else { sheets(st, links, root, from) };
+    Reply::json(
+        200,
+        &json!({"id": at, "book": {"id": root, "title": title_of(root), "type": kind}, "libraries": libraries, "local": local}),
+    )
+}
+
+fn write(st: &mut BTreeMap<i64, Value>, links: &mut Links, method: &str, path: &str, body: &Value) -> Reply {
     match (method, path) {
+        ("POST", "/link") => {
+            let (from, to) = (body["from"].as_i64().unwrap_or(0), body["to"].as_i64().unwrap_or(0));
+            if body["actor"] != "user" || from == 0 || to == 0 {
+                return refuse(422, "invalid_change");
+            }
+            let id = links.iter().map(|l| l.0).max().unwrap_or(800) + 1;
+            links.push((id, from, to, body["kind"].as_str().unwrap_or("").to_owned()));
+            Reply::json(200, &json!({"id": id}))
+        }
+        ("POST", "/link/remove") => {
+            let id = body["id"].as_i64().unwrap_or(0);
+            let Some(i) = links.iter().position(|l| l.0 == id) else { return refuse(404, "not_found") };
+            links.remove(i);
+            Reply::json(200, &json!({"id": id}))
+        }
         ("POST", "/ms/add") => {
             let parent = body["parent"].as_i64().unwrap_or(0);
-            let known = [BOOK, SERIAL].contains(&parent) || st.contains_key(&parent);
+            let known = [BOOK, SERIAL, SHELF].contains(&parent) || st.contains_key(&parent);
             if !known || body["title"].as_str().unwrap_or("").is_empty() || body["actor"] != "user" {
                 return refuse(422, "invalid_change");
             }
@@ -206,6 +301,7 @@ pub fn ms_api() -> (Fake, Seen, Calls) {
     let seen: Seen = Arc::new(Mutex::new(Vec::new()));
     let calls: Calls = Arc::new(Mutex::new(Vec::new()));
     let store = Arc::new(Mutex::new(start()));
+    let links = Arc::new(Mutex::new(start_links()));
     let (log, record) = (seen.clone(), calls.clone());
     let fake = Fake::start(move |r| {
         let auth = r.header("Authorization").map(str::to_owned);
@@ -217,19 +313,21 @@ pub fn ms_api() -> (Fake, Seen, Calls) {
         }
         let path = r.path.split('?').next().unwrap_or("");
         let mut st = store.lock().unwrap();
+        let mut ln = links.lock().unwrap();
         if r.method != "GET" {
             if !owner {
                 return Some(refuse(403, "token_scope"));
             }
             let body = r.json();
             record.lock().unwrap().push((r.method.clone(), r.path.clone(), auth.clone(), body.clone()));
-            return Some(write(&mut st, &r.method, path, &body));
+            return Some(write(&mut st, &mut ln, &r.method, path, &body));
         }
         let id = |k: &str| query(&r.path, k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
         let v = match path {
             "/projects" if query(&r.path, "all") == Some("1") => projects(),
             "/ms/books" => books(),
             "/ms/tree" => return Some(tree(id("id"))),
+            "/ms/library" => return Some(library(&st, &ln, id("id"))),
             "/item" => {
                 let Some(it) = st.get(&id("id")) else { return Some(refuse(404, "not_found")) };
                 match id("part") {
