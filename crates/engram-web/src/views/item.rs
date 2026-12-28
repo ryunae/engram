@@ -89,6 +89,16 @@ pub fn kind_of(item: &Value) -> Kind {
     }
 }
 
+/// 항목 화면의 탭: 노트와 작업일지는 「노트」, 일정은 「일정」, 할 일과 그 밖은 「지금」. 노트 목록이나 일정에서 연 항목이
+/// 아래 막대에서 다른 탭으로 튀지 않게 한다. 1200 위 세 칸은 왼쪽이 지금 선이라 「지금」을 켜 보인다(`Doc::tab_wide`).
+pub fn tab_of(item: &Value) -> Tab {
+    match s(item, "kind") {
+        Some("note" | "log") => Tab::Notes,
+        Some("event") => Tab::Events,
+        _ => Tab::Now,
+    }
+}
+
 /// 노트와 작업일지. 봇이 본문을 고치지 못하는 종류다.
 pub fn note_like(item: &Value) -> bool {
     matches!(s(item, "kind"), Some("note" | "log"))
@@ -1085,7 +1095,7 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
         it.send = crate::views::libretto::side(web, who, &item, ask.fresh).await;
     }
     let wide = !it.margin.is_empty();
-    let mut d = Doc::page(format!("{PREFIX}{id}"), format!("{} | {}", it.title, words::ITEM_TITLE), Tab::Now, you);
+    let mut d = Doc::page(format!("{PREFIX}{id}"), format!("{} | {}", it.title, words::ITEM_TITLE), tab_of(&item), you);
     d.wide = wide;
     d.capture_key = Some(engram_cli::ids::uuid4().replace('-', ""));
     d.toast = toast(ask, id, &it.title, &it.version);

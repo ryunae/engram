@@ -158,11 +158,9 @@ fn toc(v: &MsView, t: &Toc, you: &You) -> Html {
             ol.mtoc { @for l in &t.lines { (line(l)) } }
             @if t.pieces > 0 { (super::ms_more::read_link(&t.read, words::MS_READ)) }
         }
+        // 새 글 양식은 접어 둔다(차례가 먼저 보이게). 고쳐 보낼 제목이 남아 돌아오면 펼친다
         @if let Some(a) = t.add.as_ref().filter(|a| usable(Some(&a.act), you).is_some()) {
-            section.sec aria-labelledby="h-ms-add" {
-                h2 id="h-ms-add" { (words::MS_ADD) }
-                (add_form(a))
-            }
+            section.sec aria-label=(words::MS_ADD) { (bunch("ms-add", words::MS_ADD, "", None, !a.title.is_empty(), add_form(a))) }
         }
         @if let Some(l) = &t.lib { (super::ms_more::book_lib(l, you)) }
         (files(words::MS_FILES, &t.files))

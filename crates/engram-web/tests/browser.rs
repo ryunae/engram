@@ -2628,10 +2628,18 @@ fn events_pages_fit_every_width() {
                     _ => a.eq(p.count(".tcol"), 3, format!("{what} 하루 칸 셋")),
                 }
                 if *name != "month" {
-                    // 겹치는 두 일정은 나란히(같은 줄에 서로 겹치지 않음)
+                    // 겹치는 두 일정: 768 부터는 나란히(서로 겹치지 않음). 폰은 뒤 일정을 비켜 겹쳐 놓아 둘 다 한 글자 폭보다 넓다
                     let x = p.rect("[data-role=cal-slot][data-id='401']");
                     let y = p.rect("[data-role=cal-slot][data-id='433']");
-                    a.ok(x.x + x.w <= y.x + 0.5 && x.h > 0.0, format!("{what} 겹치는 일정 나란히 {x:?} {y:?}"));
+                    if w < 768 {
+                        let col = p.rect(".tcol");
+                        a.ok(
+                            y.x > x.x + 0.5 && y.x + y.w >= x.x + x.w - 0.5 && x.w > col.w * 0.9 && y.w > col.w * 0.55,
+                            format!("{what} 겹치는 일정 비켜 겹침 {x:?} {y:?} {col:?}"),
+                        );
+                    } else {
+                        a.ok(x.x + x.w <= y.x + 0.5 && x.h > 0.0, format!("{what} 겹치는 일정 나란히 {x:?} {y:?}"));
+                    }
                 }
                 // 칩 「3일」은 폰에서만
                 let days_chip =

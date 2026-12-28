@@ -714,9 +714,10 @@ fn item_body(it: &ItemView, you: &You) -> Html {
                     }
                 }
                 div.acts data-role=(role::ITEM_ACTS) {
+                    // 되풀이 일정의 한 날을 연 화면에서 고치기는 모든 날을 고친다. 위 「이 날만 수정」보다 눈에 띄지 않게 보통 단추로 둔다
                     @if let Some(e) = &it.edit {
-                        a.b.p href={ (crate::views::item::PREFIX) (it.id) "?edit=1" } data-role=(role::ACTION) data-action=(e.act.action.name) {
-                            (icon(Icon::Edit, Size::Row)) span { (e.act.action.label) }
+                        a.b.p[it.occ.is_none()] href={ (crate::views::item::PREFIX) (it.id) "?edit=1" } data-role=(role::ACTION) data-action=(e.act.action.name) {
+                            (icon(Icon::Edit, Size::Row)) span { @if it.occ.is_some() { (words::ACT_EDIT_ALL_DAYS) } @else { (e.act.action.label) } }
                         }
                     }
                     @if let Some(u) = &it.upload {
@@ -1066,7 +1067,11 @@ pub fn module_card(m: &LinkView) -> Html {
                     a.b href=(m.href) data-role=(role::MODULE_OPEN) { (icon(m.icon, Size::Row)) span { (words::module_open(m.title)) } }
                 }
             }
-            p.rule id=(rule_id) { (m.rule) }
+            // 규칙 풀이는 「연결」 화면(스위치 옆)에서 펼쳐 두고, 모듈 화면 머리에서는 접는다(목록이 먼저 보이게)
+            details.vfold.rulef open[!m.head] {
+                summary { (icon(Icon::Chev, Size::Small)) span { (words::LINK_RULE) } }
+                p.rule id=(rule_id) { (m.rule) }
+            }
         }
     }
 }
@@ -1682,12 +1687,15 @@ const TOP_MODS: usize = 3;
 
 /// 탭. 폰은 아래 막대, 768 부터는 위 막대 안. 아직 없는 화면은 누르지 못하게 「준비 중」으로 둔다.
 /// 켜진 바깥 모듈은 기본 탭 뒤에 그 이름으로 칸이 생긴다(끄면 사라진다). 연결 전이면 그림이 경고로 바뀐다.
-pub fn tabs(current: Option<Tab>, mods: &[ModTab]) -> Html {
+/// `wide` 는 1200 위 세 칸에서 켜 보이는 탭이다(`Doc::tab_wide`). `current` 와 다르면 그 칸에 `.wh`, 지금 칸에 `.nwh` 를 단다.
+pub fn tabs(current: Option<Tab>, wide: Option<Tab>, mods: &[ModTab]) -> Html {
+    let split = wide.is_some() && wide != current;
     let item = |tab: Tab, href: Option<&str>, ic: Icon, label: &str| {
         let here = current == Some(tab);
+        let wh = split && wide == Some(tab);
         html! {
             @if let Some(h) = href {
-                a.tab href=(h) data-role=(role::TAB) aria-current=[here.then_some("page")] { (icon(ic, Size::Menu)) span { (label) } }
+                a.tab.wh[wh].nwh[split && here] href=(h) data-role=(role::TAB) aria-current=[here.then_some("page")] { (icon(ic, Size::Menu)) span { (label) } }
             } @else {
                 span.tab.soon data-role=(role::TAB) aria-disabled="true" { (icon(ic, Size::Menu)) span { (label) small { (words::SOON) } } }
             }
@@ -1730,6 +1738,7 @@ fn body_class(d: &Doc) -> Option<String> {
     let on: Vec<&str> = [
         (d.wide, "wide"),
         (d.tri.is_some(), "tri"),
+        (d.tri.as_ref().is_some_and(|t| t.wide_edit), "triedit"),
         (d.cards, "cards"),
         (d.stars.is_some(), "stars"),
         (d.blocks.iter().any(|b| matches!(b, Block::Cal(_))), "calp"),
@@ -1846,7 +1855,7 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 header.top {
                     a.mark href="/now" { (words::APP) }
                     // 회계 칸(안쪽 모듈)은 주인 쪽에만, 바깥 모듈 칸 앞에 둔다
-                    (tabs(d.tab, &crate::views::ledger::menu(web, &d.you, d.mods.as_deref().unwrap_or_default())))
+                    (tabs(d.tab, d.tab_wide, &crate::views::ledger::menu(web, &d.you, d.mods.as_deref().unwrap_or_default())))
                     a.lk.cn href=(crate::outer::PATH) data-role=(role::LINKS) aria-current=[(d.tab == Some(Tab::Links)).then_some("page")] {
                         (icon(Icon::Link, Size::Row)) span { (words::LINKS_TITLE) }
                     }

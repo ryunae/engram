@@ -3,11 +3,16 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* 아래에 붙은 막대(폰 탭, 입력 칸, 장애 띠) 밑으로 숨지 않게: 키보드로 옮겨 가거나 화면이 항목으로 굴러갈 때 그만큼 띄운다 */
+html { scroll-padding-bottom: calc(var(--tabs-h) + var(--cap-h) + env(safe-area-inset-bottom, 0px)); }
+html:has(body.banded) { scroll-padding-bottom: calc(var(--tabs-h) + var(--cap-h) + var(--band-h) + env(safe-area-inset-bottom, 0px)); }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
   font: var(--fs)/var(--lh) var(--sans);
+  /* 한글은 낱말(띄어쓰기) 단위로 줄을 바꾼다. 띄어쓰기 없이 긴 글자는 칸을 넘기 전에 끊는다 */
+  word-break: keep-all; overflow-wrap: break-word;
   padding-bottom: calc(var(--tabs-h) + var(--dock-h) + env(safe-area-inset-bottom, 0px));
 }
 a { color: inherit; }
@@ -93,9 +98,9 @@ main { max-width: var(--page-w); margin: 0 auto; }
   align-items: center; min-height: var(--row-h); border-bottom: 1px solid var(--line); padding: 2px 0;
 }
 .row .tm { font-size: var(--fs-sub); color: var(--sub); font-variant-numeric: tabular-nums; }
-/* 시각이 없는 목록(노트 목록 등)은 시각 칸을 빼고 종류 그림부터 붙인다 */
-.rows.nt .row { grid-template-columns: 22px minmax(0, 1fr) auto; }
-.rows.nt .row .tm { display: none; }
+/* 시각이 없는 목록(노트 목록, 찾기, 할 일, 별의 목록 등)은 시각 칸을 빼고 종류 그림부터 붙인다. 한 줄이라도 시각이 있으면 칸을 둔다 */
+.rows.nt .row, .rows:not(:has(> .row > .tm:not(:empty))) > .row { grid-template-columns: 22px minmax(0, 1fr) auto; }
+.rows.nt .row .tm, .rows:not(:has(> .row > .tm:not(:empty))) > .row > .tm { display: none; }
 .row .ki { color: var(--sub); display: grid; place-items: center; }
 .row .tx { display: flex; flex-direction: column; justify-content: center; padding: 4px 0; }
 .row .t { font-weight: var(--w-mid); overflow-wrap: anywhere; }
@@ -158,6 +163,9 @@ form.act { display: contents; }
 .ask .who b { color: var(--ink); }
 .ask .q { font-weight: var(--w-strong); overflow-wrap: anywhere; }
 .ask .w { font-size: var(--fs-btn); color: var(--sub); overflow-wrap: anywhere; }
+/* 폰: 카드 단추 셋(받아들이기, 나중에, 그대로 두기)이 360 폭에서도 한 줄에 들게 여백을 줄인다. 768 부터는 보통 단추 */
+.ask .acts { gap: var(--sp-1); }
+.ask .acts .b { padding: 0 var(--sp-2); gap: var(--sp-1); }
 
 /* 지금 막대: 위아래로 붙어 다닌다 */
 .nowbar {
@@ -409,6 +417,8 @@ a.band:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 /* 칸 옆에 단추가 붙는 줄(찾기 등). 폰에서는 칸이 줄어든다 */
 .fld .bar { min-width: 0; }
 .fld .lb { font-size: var(--fs-sub); font-weight: var(--w-mid); color: var(--sub); }
+/* 칸 아래 풀이(공용 입력 칸의 hint). 어느 화면에 놓여도 작고 흐리다 */
+.fld > .hint { font-size: var(--fs-sub); color: var(--sub); }
 .fld .area {
   width: 100%; min-height: 16em; resize: vertical; padding: var(--sp-3);
   border: 1px solid var(--line); border-radius: var(--r-m); background: var(--inp); color: var(--ink);
@@ -451,6 +461,11 @@ a.band:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 .botc > .m a { color: var(--ink); min-height: var(--touch); display: inline-flex; align-items: center; }
 .botc h3 { font: 700 var(--fs-sub)/1.2 var(--sans); color: var(--sub); margin: var(--sp-3) 0 var(--sp-1); }
 .botc .rule { margin: var(--sp-3) 0 0; padding-top: var(--sp-2); border-top: 1px solid var(--line); font-size: var(--fs-sub); color: var(--sub); }
+/* 봇 카드의 묶음 줄: 폰은 동작 단추(묶음 되돌리기)를 글 아래로 내려 제목 칸을 넓힌다. 768 부터는 오른쪽 칸 */
+.botc .row:has(> .acts) { grid-template-columns: 44px 22px minmax(0, 1fr); }
+.botc .row > .acts { grid-column: 3; padding-bottom: var(--sp-1); margin-left: calc(-1 * var(--sp-2)); }
+.botc .rulef { margin: var(--sp-3) 0 0; border-top: 1px solid var(--line); }
+.botc .rulef .rule { margin: 0 0 var(--sp-1); padding-top: 0; border-top: 0; }
 .st {
   display: inline-flex; align-items: center; white-space: nowrap; min-height: 28px; padding: 0 10px;
   border: 1px solid var(--line); border-radius: var(--r-pill); font-size: var(--fs-sub); color: var(--sub);
@@ -524,6 +539,17 @@ a.band:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 .map a:focus-visible .hit { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 3 3; }
 .map .empty { text-align: center; }
 .map .chips { justify-content: center; padding-top: var(--sp-2); }
+/* 칩 줄 여럿을 한 줄로 잇는 공용 부품(.rail). 폰은 줄을 바꾸지 않고 옆으로 밀어 보며 화면 끝까지 닿는다. 768 부터는 줄을 바꿔 다 보인다.
+   묶음 사이는 세로 선 하나로 가른다 */
+.rail {
+  display: flex; align-items: center; gap: var(--sp-2); min-width: 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  margin: 0 calc(-1 * var(--sp-4)); padding: 0 var(--sp-4);
+}
+.rail::-webkit-scrollbar { display: none; }
+.rail > nav { flex: none; display: flex; }
+.rail > nav + nav { border-left: 1px solid var(--line); padding-left: var(--sp-2); }
+.rail .chips.links { flex-wrap: nowrap; }
+.rail .chips.links a.c { flex: none; white-space: nowrap; }
 /* 링크 칩: 보이는 알약은 칩 모양 그대로, 누르는 칸은 44 */
 .chips.links { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .chips.links a.c {
@@ -619,10 +645,16 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
 .dempty { margin: 0; padding: calc(var(--sp-4) * 3) var(--sp-4); color: var(--sub); }
 
 @media (min-width: 768px) {
+  .ask .acts { gap: 6px; }
+  .ask .acts .b { padding: 0 var(--sp-3); gap: 6px; }
+  .botc .row:has(> .acts) { grid-template-columns: 44px 22px minmax(0, 1fr) auto; }
+  .botc .row > .acts { grid-column: auto; padding-bottom: 0; margin-left: 0; }
   .map .ch { font-size: 14px; }
   .map .nm { font-size: 13px; }
   .map .ct { font-size: 11px; }
   body { padding-bottom: var(--dock-h); }
+  html { scroll-padding-bottom: var(--cap-h); }
+  html:has(body.banded) { scroll-padding-bottom: calc(var(--cap-h) + var(--band-h)); }
   .dock { bottom: 0; }
   .cap { border-left: 1px solid var(--line); border-right: 1px solid var(--line); border-radius: var(--r-m) var(--r-m) 0 0; }
   .tabs {
@@ -647,6 +679,9 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
 
 @media (min-width: 1200px) {
   .sec, .score, .nowbar, .item, .prop, .set, .fail, .splitf, .fixf { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+  /* 항목 화면의 탭: 1200 아래는 항목 종류(노트, 일정)를 켜고, 세 칸에서는 왼쪽이 지금 선이라 「지금」을 켜 보인다 */
+  .tab.wh { color: var(--ink); font-weight: var(--w-mid); background: var(--sur); }
+  .tab.nwh[aria-current="page"] { color: var(--sub); font-weight: var(--w-reg); background: none; }
   .item .fixf { padding-left: 0; padding-right: 0; }
   .botc { margin-left: var(--sp-3); margin-right: var(--sp-3); }
   /* 여백이 있는 페이지는 본문 줄과 위 막대를 함께 넓힌다(아래 입력 칸은 어느 화면이나 같은 폭) */
@@ -681,6 +716,10 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
   main[data-tri] > .detail { grid-column: 2; }
   main[data-tri] > .side { grid-column: 3; }
   main[data-tri="item"] > .line { display: block; }
+  /* 노트 본문을 고칠 때만 가운데 칸이 오른쪽 칸까지 쓴다(읽을 때는 세 칸 그대로) */
+  .triedit main[data-tri="item"] > .detail { grid-column: 2 / -1; }
+  .triedit main[data-tri="item"] > .detail .item { max-width: calc(var(--page-w) + var(--margin-w)); }
+  .triedit main[data-tri="item"] > .side { display: none; }
   main[data-tri] .nowbar { top: var(--top-h); }
   .tri .iwrap { display: block; }
   .tri .iwrap .margin { position: static; padding: 0 var(--sp-3) var(--sp-4); }
@@ -1086,11 +1125,14 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .h73 { grid-row-end: span 73; } .h74 { grid-row-end: span 74; } .h75 { grid-row-end: span 75; } .h76 { grid-row-end: span 76; } .h77 { grid-row-end: span 77; } .h78 { grid-row-end: span 78; } .h79 { grid-row-end: span 79; } .h80 { grid-row-end: span 80; }
 .h81 { grid-row-end: span 81; } .h82 { grid-row-end: span 82; } .h83 { grid-row-end: span 83; } .h84 { grid-row-end: span 84; } .h85 { grid-row-end: span 85; } .h86 { grid-row-end: span 86; } .h87 { grid-row-end: span 87; } .h88 { grid-row-end: span 88; }
 .h89 { grid-row-end: span 89; } .h90 { grid-row-end: span 90; } .h91 { grid-row-end: span 91; } .h92 { grid-row-end: span 92; } .h93 { grid-row-end: span 93; } .h94 { grid-row-end: span 94; } .h95 { grid-row-end: span 95; } .h96 { grid-row-end: span 96; }
-.l1-0 { grid-column: 1 / span 12; } .l2-0 { grid-column: 1 / span 6; } .l2-1 { grid-column: 7 / span 6; } .l3-0 { grid-column: 1 / span 4; } .l3-1 { grid-column: 5 / span 4; } .l3-2 { grid-column: 9 / span 4; }
-.l4-0 { grid-column: 1 / span 3; } .l4-1 { grid-column: 4 / span 3; } .l4-2 { grid-column: 7 / span 3; } .l4-3 { grid-column: 10 / span 3; } .l6-0 { grid-column: 1 / span 2; } .l6-1 { grid-column: 3 / span 2; }
-.l6-2 { grid-column: 5 / span 2; } .l6-3 { grid-column: 7 / span 2; } .l6-4 { grid-column: 9 / span 2; } .l6-5 { grid-column: 11 / span 2; } .l12-0 { grid-column: 1 / span 1; } .l12-1 { grid-column: 2 / span 1; }
-.l12-2 { grid-column: 3 / span 1; } .l12-3 { grid-column: 4 / span 1; } .l12-4 { grid-column: 5 / span 1; } .l12-5 { grid-column: 6 / span 1; } .l12-6 { grid-column: 7 / span 1; } .l12-7 { grid-column: 8 / span 1; }
-.l12-8 { grid-column: 9 / span 1; } .l12-9 { grid-column: 10 / span 1; } .l12-10 { grid-column: 11 / span 1; } .l12-11 { grid-column: 12 / span 1; }
+/* 겹친 일정: 폰은 칸이 좁아 뒤 일정을 조금씩 비켜 겹쳐 놓는다(앞 일정의 첫 줄이 보이고 뒤 일정은 넓게). 768 부터는 나란히 나눈다 */
+.l1-0, .l2-0, .l3-0, .l4-0, .l6-0, .l12-0 { grid-column: 1 / -1; }
+.l2-1 { grid-column: 5 / -1; } .l3-1 { grid-column: 4 / -1; } .l3-2 { grid-column: 7 / -1; }
+.l4-1 { grid-column: 3 / -1; } .l4-2 { grid-column: 5 / -1; } .l4-3 { grid-column: 7 / -1; }
+.l6-1 { grid-column: 3 / -1; } .l6-2 { grid-column: 5 / -1; } .l6-3 { grid-column: 7 / -1; } .l6-4 { grid-column: 9 / -1; } .l6-5 { grid-column: 11 / -1; }
+.l12-1 { grid-column: 2 / -1; } .l12-2 { grid-column: 3 / -1; } .l12-3 { grid-column: 4 / -1; } .l12-4 { grid-column: 5 / -1; } .l12-5 { grid-column: 6 / -1; }
+.l12-6 { grid-column: 7 / -1; } .l12-7 { grid-column: 8 / -1; } .l12-8 { grid-column: 9 / -1; } .l12-9 { grid-column: 10 / -1; } .l12-10 { grid-column: 11 / -1; }
+.l12-11 { grid-column: 12 / -1; }
 /* 날짜 목록: 하루마다 제목(날짜와 오늘, 내일), 고른 날의 넣기 칸, 공용 줄 */
 .caldays { padding: 0 var(--sp-2); }
 .cday h3 {
@@ -1110,15 +1152,22 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
   .calt { --hr: 56px; }
   .slot { padding: 0 3px; font-size: var(--fs-sub); line-height: 16px; }
   .slot .tm, .calt:not(.d3) .cc.wh .ev .tm { display: inline; }
+  .l1-0 { grid-column: 1 / span 12; } .l2-0 { grid-column: 1 / span 6; } .l2-1 { grid-column: 7 / span 6; } .l3-0 { grid-column: 1 / span 4; } .l3-1 { grid-column: 5 / span 4; } .l3-2 { grid-column: 9 / span 4; }
+  .l4-0 { grid-column: 1 / span 3; } .l4-1 { grid-column: 4 / span 3; } .l4-2 { grid-column: 7 / span 3; } .l4-3 { grid-column: 10 / span 3; } .l6-0 { grid-column: 1 / span 2; } .l6-1 { grid-column: 3 / span 2; }
+  .l6-2 { grid-column: 5 / span 2; } .l6-3 { grid-column: 7 / span 2; } .l6-4 { grid-column: 9 / span 2; } .l6-5 { grid-column: 11 / span 2; } .l12-0 { grid-column: 1 / span 1; } .l12-1 { grid-column: 2 / span 1; }
+  .l12-2 { grid-column: 3 / span 1; } .l12-3 { grid-column: 4 / span 1; } .l12-4 { grid-column: 5 / span 1; } .l12-5 { grid-column: 6 / span 1; } .l12-6 { grid-column: 7 / span 1; } .l12-7 { grid-column: 8 / span 1; }
+  .l12-8 { grid-column: 9 / span 1; } .l12-9 { grid-column: 10 / span 1; } .l12-10 { grid-column: 11 / span 1; } .l12-11 { grid-column: 12 / span 1; }
   .calth { grid-template-columns: 32px repeat(var(--n), minmax(0, 1fr)); }
   .caltb { grid-template-columns: 32px repeat(var(--n), minmax(0, 1fr)); }
-}
-@media (min-width: 1200px) {
+  /* 달력은 패드 가로(1180)에서도 화면 폭을 다 쓴다(읽기 폭 760 이면 칸이 좁아 제목이 잘린다). 아래 날짜 목록만 읽기 폭 */
   .calp main { max-width: var(--wide-w); }
   .calp .top {
     padding-left: max(var(--sp-3), calc((100% - var(--wide-w)) / 2 + var(--sp-3)));
     padding-right: max(var(--sp-3), calc((100% - var(--wide-w)) / 2 + var(--sp-3)));
   }
+  .caldays { max-width: var(--page-w); }
+}
+@media (min-width: 1200px) {
   .calv { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: var(--sp-4); align-items: start; padding: var(--sp-3); }
   .caldays {
     position: sticky; top: 0; max-height: calc(100dvh - var(--dock-h)); overflow-y: auto; overscroll-behavior: contain;
@@ -1232,6 +1281,7 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .notes .sec > .chips { margin: 0 0 var(--sp-3); }
 .vrows .now { color: var(--ink); font-weight: var(--w-mid); }
 .vrow.on .lrow { background: var(--sur); }
+/* 작은 접기(공용 .vfold): 흐린 글 한 줄과 화살표. 버전 목록의 이어 쓴 버전, 모듈 카드의 연결 규칙 */
 .vfold > summary {
   list-style: none; display: flex; gap: 6px; align-items: center; min-height: var(--touch); cursor: pointer;
   font-size: var(--fs-sub); color: var(--sub);
