@@ -1808,7 +1808,31 @@ fn edit_changes(web: &Web, who: &Caller, item: &Value, now_body: Option<&str>, f
     if touched {
         out.push(("props", Value::Dict(props)));
     }
+    heading_follows_title(item, &mut out);
     Ok(out)
+}
+
+/// 틀 없는 노트는 본문 첫 줄 `# 제목` 이 제목이다(DB `core.update_item`, 작업일지는 뺀다). 제목과 본문이 같이 오면 DB 는 본문 첫 줄을
+/// 따르므로, 제목 칸을 바꾸면서 본문도 고치면 바꾼 제목이 말없이 사라졌다. 제목 칸을 바꿨고 본문 첫 줄이 옛 제목 그대로면 그 줄을
+/// 새 제목으로 바꿔 보낸다(새 노트와 같은 규칙: 제목 칸이 이긴다). 본문 첫 줄을 직접 바꿨으면 본문을 따른다(DB 그대로).
+fn heading_follows_title(item: &Value, out: &mut [(&'static str, Value)]) {
+    let tags = match out.iter().find(|(k, _)| *k == "tags") {
+        Some((_, Value::List(l))) => l.iter().filter_map(|t| if let Value::Str(x) = t { Some(x.clone()) } else { None }).collect(),
+        _ => list_of(item, "tags"),
+    };
+    let plain = text(item, "kind") == Some("note") && text(item, "type").unwrap_or("").is_empty() && !tags.iter().any(|t| t == "작업일지");
+    let Some(new_title) =
+        out.iter().find(|(k, _)| *k == "title").and_then(|(_, v)| if let Value::Str(t) = v { Some(t.clone()) } else { None })
+    else {
+        return;
+    };
+    let old_title = text(item, "title").unwrap_or("");
+    let Some((_, Value::Str(body))) = out.iter_mut().find(|(k, _)| *k == "body") else { return };
+    if !plain || crate::notes_write::title_line(body) != Some(old_title) {
+        return;
+    }
+    let rest = body.find('\n').map_or("", |at| &body[at..]);
+    *body = format!("# {new_title}{rest}");
 }
 
 async fn edit(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Done, Fail> {
