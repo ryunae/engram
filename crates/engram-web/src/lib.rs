@@ -30,6 +30,7 @@ pub mod ms_write;
 pub mod note_list;
 pub mod notes;
 pub mod notes_write;
+pub mod once;
 pub mod opens;
 pub mod outer;
 pub mod parts;
@@ -55,6 +56,8 @@ pub struct Web {
     pub clock: Clock,
     pub devices: device::Devices,
     pub seats: seat::Seats,
+    /// 같은 양식을 두 번 보내도 한 번만(API 에 열쇠가 없는 회계 쓰기).
+    pub once: once::Once,
     /// 장애 띠(옛 화면과 같은 줄). `[paths] state_dir` 가 없으면 None 이고 띠가 없다.
     pub band: Option<Arc<engram_band::Band>>,
 }
@@ -65,7 +68,7 @@ impl Web {
         let devices = device::Devices::new(cfg.human_devices.clone(), cfg.tailscale_bin.clone());
         let seats = seat::Seats::new(cfg.seat_key.clone());
         let band = cfg.state_dir.as_deref().map(|sd| Arc::new(engram_band::Band::new(sd, cfg.db_name.as_deref().unwrap_or(""))));
-        Arc::new(Web { cfg, api, clock, devices, seats, band })
+        Arc::new(Web { cfg, api, clock, devices, seats, once: once::Once::default(), band })
     }
 }
 

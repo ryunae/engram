@@ -109,6 +109,7 @@ const API_CODES: &[(&str, &str)] = &[
 ];
 
 /// 해낸 것.
+#[derive(Clone)]
 struct Did {
     code: &'static str,
     /// 알림에 넣는 건수(한 번에 확정, 임시 저장 확정, 묶음).
@@ -349,15 +350,18 @@ fn redo_body(form: &[(String, String)], was: &Value) -> Result<Vec<(&'static str
     Ok(p)
 }
 
-/// 영수증 붙이기(multipart 본문). 본문은 여기서 읽는다(다른 쓰기의 칸 읽기보다 한도가 크다).
-async fn receipt_add(web: &Web, who: &Caller, txn: &str, req: Request) -> Result<Did, Fail> {
-    let owner = web.cfg.owner.as_deref().map(Value::str).ok_or((403, "not_owner"))?;
-    let txn = txn_of(txn)?;
+/// 영수증 붙이기(multipart 본문)의 파일 읽기. 본문은 여기서 읽는다(다른 쓰기의 칸 읽기보다 한도가 크다).
+async fn receipt_read(req: Request) -> Result<crate::upload::Upload, Fail> {
     let ctype = req.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
     let boundary = crate::upload::boundary(&ctype).ok_or((400, "bad_form"))?;
     let raw = to_bytes(req.into_body(), UPLOAD_MAX).await.map_err(|_| (413, "ledger_big_file"))?;
-    let up = crate::upload::parse(&raw, &boundary, "file")
-        .map_err(|e| if e == "no_file" { (400, "ledger_need_file") } else { (400, "bad_form") })?;
+    crate::upload::parse(&raw, &boundary, "file").map_err(|e| if e == "no_file" { (400, "ledger_need_file") } else { (400, "bad_form") })
+}
+
+/// 읽은 영수증 파일을 거래에 붙인다(`POST /ledger/receipt`).
+async fn receipt_add(web: &Web, who: &Caller, txn: &str, up: &crate::upload::Upload) -> Result<Did, Fail> {
+    let owner = web.cfg.owner.as_deref().map(Value::str).ok_or((403, "not_owner"))?;
+    let txn = txn_of(txn)?;
     if up.bytes.len() > FILE_MAX {
         return Err((413, "ledger_big_file"));
     }
@@ -716,7 +720,11 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
     if !on(web) {
         return crate::views::render(web, &crate::doc::Doc::fail(404, "not_found", None), fmt);
     }
-    let got = act(web, who, action.name, vals, form).await;
+    // 내역 추가는 API 에 열쇠가 없어 두 번 누르면 거래가 둘 생긴다. 양식 열쇠로 한 번만 한다(`once`)
+    let got = match field(form, "key").filter(|k| action.name == "ledger_add" && crate::once::key_ok(k)) {
+        Some(k) => web.once.run(&format!("{}:{k}", action.name), (409, "ledger_busy"), || act(web, who, action.name, vals, form)).await,
+        None => act(web, who, action.name, vals, form).await,
+    };
     // 거래 고치기, 내역 추가를 받지 않으면 친 값 그대로 그 화면을 다시 그린다(친 칸을 잃지 않게)
     if let (Format::Html, "ledger_redo" | "ledger_add", Err((status, code))) = (fmt, action.name, &got) {
         let first = vals.first().map_or("", String::as_str);
@@ -742,7 +750,15 @@ pub async fn receipt(web: &Web, who: &Caller, action: &'static Action, vals: &[S
     if !on(web) {
         return crate::views::render(web, &crate::doc::Doc::fail(404, "not_found", None), fmt);
     }
-    let got = receipt_add(web, who, vals.first().map_or("", String::as_str), req).await;
+    let txn = vals.first().map_or("", String::as_str);
+    // 두 번 누르면 같은 영수증이 둘 붙는다(API 에 열쇠가 없다). 양식 열쇠로 한 번만 한다(`once`)
+    let got = match receipt_read(req).await {
+        Ok(up) => match up.fields.iter().find(|(k, _)| k == "key").map(|(_, v)| v.as_str()).filter(|k| crate::once::key_ok(k)) {
+            Some(k) => web.once.run(&format!("{}:{k}", action.name), (409, "ledger_busy"), || receipt_add(web, who, txn, &up)).await,
+            None => receipt_add(web, who, txn, &up).await,
+        },
+        Err(e) => Err(e),
+    };
     finish(action, vals, &[], fmt, got)
 }
 

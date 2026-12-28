@@ -1298,3 +1298,58 @@ fn find_txns_by_words_dates_and_amounts() {
     let md = get(s.served, &format!("/ledger/find.md?q={}", enc("원두"))).text();
     assert!(md.contains("원두 상회") && md.contains("/ledger/txn/7803"), "{md}");
 }
+
+/// 양식의 숨은 칸 `key` 값.
+fn form_key(html: &str, action: &str) -> String {
+    let form = html.split("<form").find(|f| f.contains(&format!("action=\"{action}\""))).unwrap_or_else(|| panic!("{action} 양식 없음"));
+    let at = form.find("name=\"key\" value=\"").unwrap_or_else(|| panic!("{action} 열쇠 없음")) + "name=\"key\" value=\"".len();
+    form[at..at + form[at..].find('"').unwrap()].to_owned()
+}
+
+#[test]
+fn add_and_receipt_twice_save_once() {
+    // 두 번 누름(같은 양식을 두 번 보냄): API 에 열쇠가 없어 거래와 영수증이 둘 생겼다. 양식 열쇠로 한 번만 한다
+    let (api, _, calls) = ledger_api();
+    let s = site(&api.url(), "");
+    let html = get(s.served, "/ledger/txns?month=2026-12").text();
+    let key = form_key(&html, "/ledger/txns/add");
+    assert_ne!(key, form_key(&get(s.served, "/ledger/txns?month=2026-12").text(), "/ledger/txns/add"), "그릴 때마다 새 열쇠");
+    let form = format!("key={key}&amount=12000&date=2026-12-27&account=LIA.CARD.A&category=EXP.FOOD&entity=home");
+    let (drafts, posts) = (sent(&calls, "/ledger/draft").len(), sent(&calls, "/ledger/post").len());
+    let first = location(&post(s.served, "/ledger/txns/add", &form)).to_owned();
+    assert_eq!(first, "/ledger/txns?month=2026-12&acc=LIA.CARD.A&ent=home&did=ledger_added");
+    assert_eq!(location(&post(s.served, "/ledger/txns/add", &form)), first, "둘째도 해낸 것으로 돌아간다");
+    // 동시에 두 번(첫째가 끝나기 전에 둘째가 옴)
+    let other = form.replace(&key, "abcdef0123456789abcdef0123456789");
+    std::thread::scope(|sc| {
+        let a = sc.spawn(|| post(s.served, "/ledger/txns/add", &other).status);
+        let b = sc.spawn(|| post(s.served, "/ledger/txns/add", &other).status);
+        assert_eq!((a.join().unwrap(), b.join().unwrap()), (303, 303));
+    });
+    assert_eq!(sent(&calls, "/ledger/draft").len() - drafts, 2, "열쇠 둘에 거래 둘");
+    assert_eq!(sent(&calls, "/ledger/post").len() - posts, 2);
+    // 받지 않은 양식은 열쇠를 놓는다: 고쳐서 다시 보내면 넣는다
+    let fixed = "key=fedcba9876543210fedcba9876543210&amount=5000&date=2026-12-27&account=LIA.CARD.A&category=EXP.FOOD";
+    assert_eq!(post(s.served, "/ledger/txns/add", &fixed.replace("5000", "abc")).status, 400);
+    assert_eq!(location(&post(s.served, "/ledger/txns/add", fixed)), "/ledger/txns?month=2026-12&acc=LIA.CARD.A&ent=&did=ledger_added");
+    assert_eq!(sent(&calls, "/ledger/draft").len() - drafts, 3);
+    // 열쇠 없는 요청(봇 글, 옛 양식)은 그대로 한다
+    assert_eq!(post(s.served, "/ledger/txns/add", &form.replace(&format!("key={key}&"), "")).status, 303);
+    assert_eq!(sent(&calls, "/ledger/draft").len() - drafts, 4);
+
+    // 영수증: 양식 열쇠가 같으면 한 장만
+    let html = get(s.served, "/ledger/txn/7001").text();
+    let key = form_key(&html, "/ledger/txn/7001/receipts");
+    let mut mh: Vec<(&str, &str)> = served_headers();
+    mh.push(("Origin", "https://mac.example:8769"));
+    mh.push(("Content-Type", "multipart/form-data; boundary=----testb0undary"));
+    mh.push(("Accept", "text/html"));
+    let mut body = format!("------testb0undary\r\nContent-Disposition: form-data; name=\"key\"\r\n\r\n{key}\r\n").into_bytes();
+    body.extend(multipart("----testb0undary", "scan.jpg", "image/jpeg", &[0xff, 0xd8]));
+    let n = sent(&calls, "/ledger/receipt").len();
+    for _ in 0..2 {
+        let r = request(s.served, "POST", "/ledger/txn/7001/receipts", Some(&body), &mh);
+        assert_eq!(location(&r), "/ledger/txn/7001?did=ledger_receipt");
+    }
+    assert_eq!(sent(&calls, "/ledger/receipt").len() - n, 1);
+}

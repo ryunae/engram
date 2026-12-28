@@ -2201,6 +2201,7 @@ pub fn lg_say(code: &str) -> &'static str {
         "ledger_same_account" => "통장/카드와 받는 통장/카드가 같습니다.",
         "ledger_bad_vat" => "세액은 금액보다 작은 원 단위 숫자로 넣어 주세요.",
         "ledger_bad_kind" => "통장/카드에는 통장이나 카드를 골라 주세요.",
+        "ledger_busy" => "같은 양식을 넣는 중입니다. 잠시 뒤 새로 열어 보세요.",
         "ledger_no_token" => LG_NO_TOKEN,
         other => reason(other),
     }

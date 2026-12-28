@@ -1189,7 +1189,11 @@ pub async fn txn(web: &Web, who: &Caller, tid: &str, ask: &Ask<'_>, again: Optio
         (Err(ApiFail::Refused(404, _)), _, _) => return Doc::fail(404, "not_found", None),
         (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return api_failed(&e),
     };
-    let t = txn_view(&got, &accounts, &entities, again);
+    let mut t = txn_view(&got, &accounts, &entities, again);
+    // 영수증 양식마다 새 열쇠: 두 번 눌러도 한 장만 붙인다(`once`)
+    if let Some(u) = t.upload.as_mut() {
+        u.fields.push(("key", crate::once::new_key()));
+    }
     let view = LedgerView { nav: nav(TXN_PREFIX, None), old: old_links(web), page: Page::Txn(Box::new(t)) };
     page(who, txn_href(tid), words::LG_TXN_TITLE, view, ask)
 }
@@ -1507,7 +1511,11 @@ pub async fn txns(web: &Web, who: &Caller, ask: &Ask<'_>, again: Option<&[(Strin
     };
     let data = MonthData { month, today, txns: &list_, pnl: &pnl, prev: prev.as_ref().ok(), accounts: &accounts, entities: &entities };
     let from = AddFrom { again, acc: ask.look.acc, ent: ask.look.ent };
-    let m = month_view(&data, from);
+    let mut m = month_view(&data, from);
+    // 양식마다 새 열쇠: 두 번 눌러도 한 번만 넣는다(`once`)
+    if let Some(a) = m.add.as_mut() {
+        a.act.fields.push(("key", crate::once::new_key()));
+    }
     let view = LedgerView { nav: nav(TXNS, None), old: old_links(web), page: Page::Month(Box::new(m)) };
     page(who, TXNS.to_owned(), words::LG_TXNS_TITLE, view, ask)
 }
