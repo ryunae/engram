@@ -19,7 +19,9 @@ use jiff::civil::Date;
 use crate::Web;
 use crate::actions::find;
 use crate::api::{ApiFail, bearer};
-use crate::doc::{Act, Block, Doc, Edit, FixForm, ItemView, Kind, LinkForm, Pick, PlanLine, PlanLink, Row, Tab, Toast, Turn, Who, You};
+use crate::doc::{
+    Act, Block, Doc, Edit, FixForm, ItemView, Kind, LinkForm, Pick, PlanLine, PlanLink, Put, Row, Tab, Toast, Turn, Who, You,
+};
 use crate::guard::Caller;
 use crate::words;
 
@@ -329,19 +331,59 @@ pub fn repeat_text(item: &Value) -> String {
     }
 }
 
-/// 할 일·일정 자세히(화면 14). 노트와 작업일지에는 없다. `links` 는 `GET /links` 의 답(앞일·뒷일)이다.
+/// 반복 일정의 규칙(없으면 None).
+fn rule_of(item: &Value) -> Option<&Value> {
+    match get(item, "repeat") {
+        Some(r @ Value::Dict(_)) => Some(r),
+        _ => None,
+    }
+}
+
+/// 반복 일정에서 연 회차(`?on=`)로 쓸 수 있는 날. 규칙이 있고, 첫 날짜와 같거나 뒤이고, 제외한 날이 아니어야 한다.
+/// 그 날이 정말 회차인지는 `load` 가 API(`/period`)로 한 번 더 본다.
+pub fn occ_of(item: &Value, on: Option<&str>) -> Option<Date> {
+    let d = crate::events::day(on?)?;
+    let rule = rule_of(item).filter(|_| s(item, "kind") == Some("event"))?;
+    let first = date_of(item, "day")?;
+    (first <= d && !engram_ics::repeat::skipped(rule).contains(&d.to_string())).then_some(d)
+}
+
+/// 일정에 할 일을 달 때 할 일의 날짜: 연 회차, 반복이면 오늘, 아니면 일정의 날(없으면 오늘).
+pub fn task_day(item: &Value, occ: Option<Date>, today: Date) -> Date {
+    occ.or_else(|| rule_of(item).is_none().then(|| date_of(item, "day")).flatten()).unwrap_or(today)
+}
+
+/// 이어진 항목 가운데 그 종류(`task`, `event`)만. 그만둔 것은 뺀다. (연결 번호, 항목)이다.
+fn linked_of<'a>(links: Option<&'a Value>, kind: &str) -> Vec<(Option<String>, &'a Value)> {
+    let Some(l) = links else { return Vec::new() };
+    ["out", "in"]
+        .iter()
+        .flat_map(|dir| list(l, dir))
+        .filter(|x| s(x, "kind") != Some("depends_on"))
+        .filter_map(|x| Some((int(x, "id"), get(x, "item")?)))
+        .filter(|(_, it)| s(it, "kind") == Some(kind) && s(it, "status") != Some("cancelled"))
+        .collect()
+}
+
+/// 할 일·일정 자세히(화면 14). 노트와 작업일지에는 없다. `links` 는 `GET /links` 의 답(앞일·뒷일, 일정에 단 할 일)이다.
 /// `write` 면 이어진 항목마다 떼기 단추를, 사람과 장소와 앞일(할 일만)에 「더 잇기」를 단다. 이을 것이 없어도 그 줄을 보인다.
-/// `old` 는 옛 화면 주소다(사람과 장소는 새 화면에 없어 옛 화면으로 간다).
-pub fn plan(item: &Value, links: Option<&Value>, today: Date, write: bool, old: Option<&str>) -> Vec<PlanLine> {
+/// `old` 는 옛 화면 주소다(사람과 장소는 새 화면에 없어 옛 화면으로 간다). `occ` 는 반복 일정에서 연 회차다(`occ_of`).
+/// 반복 일정은 그 회차 줄(이 날만 수정, 이 날만 제외)과 제외한 날(복원)을, 일정은 단 할 일과 할 일 넣는 칸을 둔다.
+pub fn plan(item: &Value, links: Option<&Value>, today: Date, write: bool, old: Option<&str>, occ: Option<Date>) -> Vec<PlanLine> {
     let kind = s(item, "kind").unwrap_or("");
     if !matches!(kind, "task" | "event") {
         return Vec::new();
     }
     let id = int(item, "id").unwrap_or_default();
     let here = format!("{PREFIX}{id}");
-    let line = |key, label, value: String| PlanLine { key, label, value, links: Vec::new(), add: None };
+    // 동작 뒤 돌아올 곳: 회차에서 열었으면 그 회차 그대로
+    let back = match occ {
+        Some(d) => format!("{here}?on={d}"),
+        None => here.clone(),
+    };
+    let line = PlanLine::new;
     let remove = |link: Option<String>| {
-        link.filter(|_| write).and_then(|l| Act::new(find("link_remove"), &[&id, &l], false)).map(|a| a.with("back", Some(here.clone())))
+        link.filter(|_| write).and_then(|l| Act::new(find("link_remove"), &[&id, &l], false)).map(|a| a.with("back", Some(back.clone())))
     };
     let mut out = Vec::new();
     if kind == "task" {
@@ -361,7 +403,9 @@ pub fn plan(item: &Value, links: Option<&Value>, today: Date, write: bool, old: 
         if let Some(e) = date_of(item, "end_day").filter(|e| *e > d) {
             v = format!("{v} - {}", words::day_label(e, today));
         }
-        out.push(line("day", words::PLAN_DAY, v));
+        // 되풀이 일정의 날짜는 첫 회차다(그 회차는 「이 날」 줄)
+        let label = if kind == "event" && rule_of(item).is_some() { words::PLAN_FIRST } else { words::PLAN_DAY };
+        out.push(line("day", label, v));
     }
     if kind == "event" {
         let v = match (s(item, "starts_at").map(hm), s(item, "ends_at").map(hm)) {
@@ -374,6 +418,32 @@ pub fn plan(item: &Value, links: Option<&Value>, today: Date, write: bool, old: 
     let rep = repeat_text(item);
     if !rep.is_empty() {
         out.push(line("repeat", words::PLAN_REPEAT, rep));
+    }
+    if kind == "event"
+        && let Some(rule) = rule_of(item)
+    {
+        if let Some(d) = occ {
+            let day = d.to_string();
+            let mut l = line("occ", words::PLAN_OCC, words::day_label(d, today));
+            if write {
+                l.acts = ["event_detach", "event_skip"].iter().filter_map(|n| Act::new(find(n), &[&id, &day], false)).collect();
+            }
+            out.push(l);
+        }
+        let skipped: Vec<Date> = engram_ics::repeat::skipped(rule).iter().filter_map(|d| d.parse().ok()).collect();
+        if !skipped.is_empty() {
+            let mut l = line("skipped", words::PLAN_SKIPPED, String::new());
+            l.links = skipped
+                .iter()
+                .map(|d| PlanLink {
+                    title: words::date_short(*d, today.year()),
+                    href: None,
+                    done: false,
+                    remove: write.then(|| Act::new(find("event_unskip"), &[&id, &d.to_string()], false)).flatten(),
+                })
+                .collect();
+            out.push(l);
+        }
     }
     if let Some(p) = s(item, "project").filter(|p| !p.is_empty()) {
         out.push(line("project", words::PLAN_PROJECT, p.to_owned()));
@@ -396,11 +466,9 @@ pub fn plan(item: &Value, links: Option<&Value>, today: Date, write: bool, old: 
         .collect();
     if !with.is_empty() || write {
         out.push(PlanLine {
-            key: "with",
-            label: words::PLAN_WITH,
-            value: String::new(),
             links: with,
             add: write.then(|| format!("{here}?link=with")),
+            ..line("with", words::PLAN_WITH, String::new())
         });
     }
     // 앞일: 이 일이 기다리는 일(depends_on 나가는 연결), 뒷일: 이 일을 기다리는 일(들어오는 연결)
@@ -423,8 +491,35 @@ pub fn plan(item: &Value, links: Option<&Value>, today: Date, write: bool, old: 
             .collect();
         let add = (write && key == "before" && kind == "task").then(|| format!("{here}?link=before"));
         if !rows.is_empty() || add.is_some() {
-            out.push(PlanLine { key, label, value: String::new(), links: rows, add });
+            out.push(PlanLine { links: rows, add, ..line(key, label, String::new()) });
         }
+    }
+    // 일정에 단 할 일(옛 화면 달력의 「할 일 추가」)과, 할 일 쪽에서는 그 할 일이 달린 일정
+    let (key, label, other) = if kind == "event" { ("tasks", words::PLAN_TASKS, "task") } else { ("events", words::PLAN_EVENTS, "event") };
+    let rows: Vec<PlanLink> = linked_of(links, other)
+        .into_iter()
+        .filter_map(|(link, it)| {
+            Some(PlanLink {
+                title: s(it, "title").unwrap_or("").to_owned(),
+                href: Some(format!("{PREFIX}{}", int(it, "id")?)),
+                done: s(it, "status") == Some("done"),
+                remove: remove(link),
+            })
+        })
+        .collect();
+    let put = (write && kind == "event" && s(item, "status") != Some("cancelled")).then(|| {
+        let day = task_day(item, occ, today);
+        Act::new(find("task_attach"), &[&id], true).map(|a| Put {
+            act: a.named(words::TASK_ATTACH).with("day", Some(day.to_string())).with("back", Some(back.clone())),
+            label: words::TASK_ATTACH_LABEL,
+            placeholder: words::task_attach_hint(day, today),
+            // 같은 칸을 두 번 눌러도 하나만 들어간다(화면을 열 때마다 새 열쇠)
+            key: Some(engram_cli::ids::uuid4().replace('-', "")),
+        })
+    });
+    let put = put.flatten();
+    if !rows.is_empty() || put.is_some() {
+        out.push(PlanLine { links: rows, put, ..line(key, label, String::new()) });
     }
     out
 }
@@ -470,6 +565,10 @@ pub struct Ask<'a> {
     pub change: Option<&'a str>,
     /// 사람이 HTML 로 열었는가. 리베레토로 보낸 노트면 글 목록을 먼저 물어 본다.
     pub fresh: bool,
+    /// 반복 일정을 연 회차(`?on=YYYY-MM-DD`). 일정 화면의 줄이 단다.
+    pub on: Option<&'a str>,
+    /// 회차를 바꾼 뒤 알림의 날(`?day=`, 제외한 뒤 복원 단추가 쓴다).
+    pub day: Option<&'a str>,
 }
 
 fn old_base(web: &Web) -> Option<String> {
@@ -478,6 +577,7 @@ fn old_base(web: &Web) -> Option<String> {
 
 /// 항목 화면. `draft` 가 있으면 고치는 양식을 그 글로 연다. `links` 는 이 항목의 연결(할 일·일정의 앞일·뒷일, 본문 링크가 갈 곳)이다.
 /// `read` 는 보일 본문(`reading`)이고, 없으면 `item` 의 첫 쪽 그대로다.
+#[allow(clippy::too_many_arguments)] // 항목 하나를 그리는 데 드는 읽은 것들이라 묶어도 이름만 늘어난다
 pub fn view(
     web: &Web,
     you: &You,
@@ -486,6 +586,7 @@ pub fn view(
     draft: Option<&Draft>,
     links: Option<&Value>,
     read: Option<Reading>,
+    occ: Option<Date>,
 ) -> ItemView {
     let id = int(item, "id").unwrap_or_default();
     let version = int(item, "version").unwrap_or_default();
@@ -493,7 +594,7 @@ pub fn view(
     let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
     let write = you.can_write() && you.can(find("link_add"));
     let old = old_base(web);
-    let plan = plan(item, links, today, write, old.as_deref());
+    let plan = plan(item, links, today, write, old.as_deref(), occ);
     let mut meta = Vec::new();
     // 할 일·일정은 상태, 날짜, 시각, 프로젝트를 자세히 칸(plan)에 보인다. 노트는 둘째 줄에
     if plan.is_empty() {
@@ -591,6 +692,7 @@ pub fn view(
         send: None,
         acts: status_acts(item),
         link_form: None,
+        occ: occ.map(|d| d.to_string()),
     }
 }
 
@@ -775,11 +877,22 @@ fn toast(ask: &Ask, id: &str, title: &str, version: &str) -> Option<Toast> {
         "restored",
         "linked",
         "unlinked",
+        "attached",
+        "skipped",
+        "unskipped",
+        "detached",
     ]
     .into_iter()
     .find(|c| Some(*c) == ask.did)?;
     let here = format!("{PREFIX}{id}");
+    // 반복 일정의 한 회차: 그 날을 알림에 적고, 제외한 뒤에는 복원 단추를 둔다(돌아올 곳은 이 화면)
+    if let ("skipped" | "unskipped" | "detached", Some(d)) = (code, ask.day.and_then(crate::events::day)) {
+        let undo = (code == "skipped").then(|| Act::new(find("event_unskip"), &[id, &d.to_string()], false)).flatten();
+        return Some(Toast { code, text: words::occ_did(code, d), warn: false, undo });
+    }
     match code {
+        // 일정 화면에 단 할 일: 이 화면의 제목은 일정이라 넣은 할 일의 제목을 쓰지 않는다
+        "attached" => return Some(Toast { code, text: words::did(code, ""), warn: false, undo: None }),
         "done" | "done_next" | "dropped" => {
             let undo = ask
                 .change
@@ -827,6 +940,16 @@ pub const SAY_CODES: &[&str] = &[
     "link_self",
     "not_linkable",
     "link_gone",
+    "not_event",
+    "not_repeat",
+    "not_occurrence",
+    "not_skipped",
+    "too_many_skips",
+    "empty_text",
+    "empty_title",
+    "too_long",
+    "bad_day",
+    "key_reused",
     "bad_form",
     "proposal_closed",
     "proposal_stale",
@@ -885,7 +1008,11 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
         }
     };
     // 앞일·뒷일과 본문 링크가 갈 곳도 곁가지라 못 읽으면 그 줄만 빠진다(링크는 누르면 찾는다)
-    let mut it = view(web, &you, &item, ask, draft, links.as_ref().ok(), read);
+    let occ = match occ_of(&item, ask.on) {
+        Some(d) if occurs(web, b.clone(), id, d).await => Some(d),
+        _ => None,
+    };
+    let mut it = view(web, &you, &item, ask, draft, links.as_ref().ok(), read, occ);
     if fixing && it.edit.as_ref().is_none_or(|e| !e.open) {
         it.stars_form = stars_form(&item, ask, map.as_ref()).map(Box::new);
     }
@@ -916,6 +1043,13 @@ pub async fn load(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>, draft: Optio
     d.toast = toast(ask, id, &it.title, &it.version);
     d.blocks.push(Block::Item(Box::new(it)));
     d
+}
+
+/// 반복 일정 `id` 의 회차가 그 날 시작하는가. API 의 그 하루(`/period`)에 그 일정이 그 날을 회차 첫날로 한 줄이 있어야 한다.
+/// 제외한 날, 규칙 밖의 날, 끝난 뒤의 날은 줄이 없다. 못 읽으면 아니라고 본다.
+pub async fn occurs(web: &Web, b: Option<String>, id: &str, d: Date) -> bool {
+    let Ok(v) = web.api.get(b, format!("/period?from={d}&to={d}")).await else { return false };
+    list(&v, "events").iter().any(|e| int(e, "id").as_deref() == Some(id) && date_of(e, "day") == Some(d) && get(e, "repeat").is_some())
 }
 
 /// 본문의 없는 링크(`a.wnew`)를 누른 곳(`/open?name=`). 옛 화면(`screen::open_name`)과 같은 규칙(DB `core.name_find` exact)으로

@@ -134,6 +134,8 @@ pub const ITEM_ACTS: &str = "item-acts";
 pub const LINK_FORM: &str = "link-form";
 pub const LINK_OPEN: &str = "link-open";
 pub const LINKED: &str = "linked";
+/// 자세히 칸 안의 한 줄 넣기 칸(일정에 할 일 달기).
+pub const PLAN_PUT: &str = "plan-put";
 /// 회계 화면 하나(`data-code` 는 inbox, close), 그 안의 화면 칩 줄, 옛 화면 링크 줄.
 pub const LEDGER: &str = "ledger";
 pub const LEDGER_NAV: &str = "ledger-nav";

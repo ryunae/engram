@@ -309,3 +309,218 @@ fn bots_read_the_calendar() {
     let llms = request(s.local, "GET", "/llms.txt", None, &[("Authorization", &bot)]).text();
     assert!(llms.contains("/events.md"), "{llms}");
 }
+
+fn plan_line<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+    v["blocks"][0]["plan"].as_array().unwrap().iter().find(|p| p["key"] == key)
+}
+
+fn names(acts: &Value) -> Vec<(&str, &str)> {
+    acts.as_array().unwrap().iter().map(|a| (a["name"].as_str().unwrap(), a["path"].as_str().unwrap())).collect()
+}
+
+#[test]
+fn one_day_of_a_repeating_event() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let form = served_form();
+    let item = |path: &str| {
+        let mut h = served_headers();
+        h.push(("Accept", "application/json"));
+        let r = request(s.served, "GET", path, None, &h);
+        assert_eq!(r.status, 200, "{path} {}", r.text());
+        r.json()
+    };
+    // 일정 화면의 되풀이 줄은 그 회차를 연 항목 화면으로 간다
+    let v = cal(s.served, "/events.json?m=2026-12&d=2026-12-30");
+    assert_eq!(day(&v, "2026-12-30")["events"][0]["href"], "/items/432?on=2026-12-30");
+    // 그 회차: 「이 날」 줄과 이 날만 수정, 이 날만 제외
+    let v = item("/items/432.json?on=2026-12-30");
+    let occ = plan_line(&v, "occ").expect("이 날 줄");
+    assert_eq!(occ["value"], "12월 30일 수요일");
+    assert_eq!(
+        names(&occ["actions"]),
+        [("event_detach", "/items/432/days/2026-12-30/detach"), ("event_skip", "/items/432/days/2026-12-30/skip")]
+    );
+    let html = get(s.served, "/items/432?on=2026-12-30").text();
+    assert!(html.contains("data-keep-query=\"on\""), "알림을 닫아도 회차가 남는다: {html}");
+    assert!(html.contains("action=\"/items/432/days/2026-12-30/skip\""), "{html}");
+    let md = get(s.served, "/items/432.md?on=2026-12-30").text();
+    assert!(
+        md.contains(
+            "- 이 날: 12월 30일 수요일, 이 날만 수정: `POST /items/432/days/2026-12-30/detach`, 이 날만 제외: `POST /items/432/days/2026-12-30/skip`\n"
+        ),
+        "{md}"
+    );
+    // 회차가 아닌 날(목요일), 첫 날 앞, 못 읽는 날은 「이 날」 줄이 없다
+    for on in ["2026-12-31", "2026-11-25", "2026-12-3"] {
+        assert!(plan_line(&item(&format!("/items/432.json?on={on}")), "occ").is_none(), "{on}");
+    }
+
+    // 이 날만 제외: 규칙의 skip 에 그 날을 더한다(지금 판). 그 날 없이 항목 화면으로 돌아와 복원 단추를 띄운다
+    let r = post(s.served, "/items/432/days/2026-12-30/skip", "", &form);
+    assert_eq!(location(&r), "/items/432?day=2026-12-30&did=skipped&item=432");
+    let (auth, b) = sent(&calls, "PUT", "/item").pop().unwrap();
+    assert_eq!(auth.as_deref(), Some(format!("Bearer {OWNER_TOKEN}").as_str()));
+    assert_eq!((b["id"].as_i64(), b["expected_version"].as_i64(), b["actor"].as_str()), (Some(432), Some(3), Some("user")));
+    assert_eq!(b["changes"], json!({"repeat": {"every": "week", "skip": ["2026-12-30"]}}));
+    let html = get(s.served, "/items/432?day=2026-12-30&did=skipped&item=432").text();
+    assert!(html.contains("data-code=\"skipped\"") && html.contains("12월 30일 수요일만 제외했습니다."), "{html}");
+    assert!(html.contains("action=\"/items/432/days/2026-12-30/unskip\""), "알림의 복원: {html}");
+    let v = item("/items/432.json");
+    let skipped = plan_line(&v, "skipped").expect("제외한 날");
+    assert_eq!(skipped["links"][0]["title"], "12월 30일");
+    assert_eq!(skipped["links"][0]["remove"]["path"], "/items/432/days/2026-12-30/unskip");
+    assert!(
+        day(&cal(s.served, "/events.json?m=2026-12&d=2026-12-30"), "2026-12-30")["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["id"] != "432")
+    );
+    // 제외한 날은 다시 제외하지 못하고, 그 날을 연 화면에도 「이 날」 줄이 없다
+    let r = post(s.served, "/items/432/days/2026-12-30/skip", "", &form);
+    assert_eq!(location(&r), "/items/432?on=2026-12-30&say=not_occurrence");
+    assert!(plan_line(&item("/items/432.json?on=2026-12-30"), "occ").is_none());
+
+    // 복원: 그 날을 빼고 그 회차를 연 채로 돌아온다. 제외한 날이 아니면 거절
+    let r = post(s.served, "/items/432/days/2026-12-30/unskip", "", &form);
+    assert_eq!(location(&r), "/items/432?on=2026-12-30&day=2026-12-30&did=unskipped&item=432");
+    let b = sent(&calls, "PUT", "/item").pop().unwrap().1;
+    assert_eq!((b["expected_version"].as_i64(), &b["changes"]), (Some(4), &json!({"repeat": {"every": "week"}})));
+    let html = get(s.served, "/items/432?on=2026-12-30&day=2026-12-30&did=unskipped&item=432").text();
+    assert!(html.contains("12월 30일 수요일을 복원했습니다."), "{html}");
+    let r = post(s.served, "/items/432/days/2026-12-30/unskip", "", &form);
+    assert_eq!(location(&r), "/items/432?say=not_skipped");
+
+    // 이 날만 수정: 그 회차와 같은 한 번짜리 일정을 만들고 그 날을 제외한 뒤 새 일정의 고치기 양식으로
+    let n = sent(&calls, "PUT", "/item").len();
+    let r = post(s.served, "/items/432/days/2027-01-06/detach", "", &form);
+    assert_eq!(location(&r), "/items/900?edit=1&did=detached&day=2027-01-06");
+    let (_, c) = sent(&calls, "POST", "/capture").pop().unwrap();
+    assert_eq!(c["source_key"], "web:detach-432-2027-01-06-v5");
+    assert_eq!(
+        c["items"],
+        json!([{"kind": "event", "title": "아침 운동", "day": "2027-01-06", "starts_at": "07:00", "ends_at": "08:00",
+                "body": "운동화 챙기기", "tags": ["운동"]}])
+    );
+    let puts = sent(&calls, "PUT", "/item");
+    assert_eq!(puts.len(), n + 1);
+    assert_eq!(puts[n].1["changes"], json!({"repeat": {"every": "week", "skip": ["2027-01-06"]}}));
+    let html = get(s.served, "/items/900?edit=1&did=detached&day=2027-01-06").text();
+    assert!(html.contains("1월 6일 수요일만 따로 나눴습니다.") && html.contains("data-role=\"item-edit\""), "{html}");
+    // 나눈 일정은 그 날 목록에 한 번짜리로 있고, 되풀이 줄은 없다
+    let list = day(&cal(s.served, "/events.json?m=2027-01&d=2027-01-06"), "2027-01-06")["events"].clone();
+    assert_eq!(ids(&list), ["900"], "{list}");
+    // 이미 나눈 날, 되풀이가 아닌 일정, 일정이 아닌 것, 없는 날은 거절
+    for (path, back, code) in [
+        ("/items/432/days/2027-01-06/detach", "/items/432?on=2027-01-06", "not_occurrence"),
+        ("/items/900/days/2027-01-06/skip", "/items/900?on=2027-01-06", "not_repeat"),
+        ("/items/201/days/2027-01-06/skip", "/items/201?on=2027-01-06", "not_event"),
+        ("/items/432/days/2027-02-30/skip", "/items/432", "not_found"),
+    ] {
+        let sep = if back.contains('?') { '&' } else { '?' };
+        assert_eq!(location(&post(s.served, path, "", &form)), format!("{back}{sep}say={code}"), "{path}");
+    }
+    let html = get(s.served, "/items/432?on=2027-01-06&say=not_occurrence").text();
+    assert!(html.contains("data-code=\"not_occurrence\""), "{html}");
+
+    // 봇도 한다(JSON). 봇 토큰으로 간다
+    let bot = format!("Bearer {BOT_TOKEN}");
+    let r = post(s.local, "/items/432/days/2027-01-13/skip", "", &[("Authorization", &bot), ("Accept", "application/json")]);
+    assert_eq!((r.status, r.json()["did"].as_str()), (200, Some("skipped")), "{}", r.text());
+    let (auth, b) = sent(&calls, "PUT", "/item").pop().unwrap();
+    assert_eq!((auth.as_deref(), b["said_by"].as_str(), b["actor"].as_str()), (Some(bot.as_str()), Some("bot"), None));
+    let r = post(s.local, "/items/432/days/2027-01-13/skip", "", &[("Authorization", &bot), ("Accept", "application/json")]);
+    assert_eq!((r.status, r.json()["error"].as_str()), (422, Some("not_occurrence")));
+}
+
+#[test]
+fn attach_a_task_to_an_event() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let form = served_form();
+    let item = |path: &str| {
+        let mut h = served_headers();
+        h.push(("Accept", "application/json"));
+        request(s.served, "GET", path, None, &h).json()
+    };
+    // 일정 화면은 단 할 일 줄과 넣는 칸을 둔다. 날은 연 회차, 돌아올 곳은 그 회차
+    let v = item("/items/432.json?on=2026-12-30");
+    let tasks = plan_line(&v, "tasks").expect("할 일 줄");
+    assert_eq!(tasks["links"], json!([]));
+    let put = &tasks["put"];
+    assert_eq!(
+        (put["name"].as_str(), put["path"].as_str(), put["label"].as_str()),
+        (Some("task_attach"), Some("/items/432/tasks"), Some("추가"))
+    );
+    assert_eq!(put["fields"], json!({"day": "2026-12-30", "back": "/items/432?on=2026-12-30"}));
+    assert_eq!(put["send"], json!(["text"]));
+    let html = get(s.served, "/items/432?on=2026-12-30").text();
+    assert!(html.contains("data-role=\"plan-put\"") && html.contains("placeholder=\"12월 30일 할 일\""), "{html}");
+    let md = get(s.served, "/items/432.md?on=2026-12-30").text();
+    assert!(md.contains("  - 할 일 추가: `POST /items/432/tasks` text=\"자료 인쇄\" day=2026-12-30 back=/items/432?on=2026-12-30"), "{md}");
+    // 회차 없이 연 되풀이 일정은 오늘, 한 번짜리 일정은 그 날이 기본이다
+    assert_eq!(plan_line(&item("/items/432.json"), "tasks").unwrap()["put"]["fields"]["day"], "2026-12-28");
+
+    // 넣기: 할 일을 만들고(적기 칸과 같은 풀이) 할 일에서 일정으로 잇는다
+    let back = enc("/items/432?on=2026-12-30");
+    let body = |text: &str, key: &str| format!("text={}&day=2026-12-30&back={back}&key={key}", enc(text));
+    let r = post(s.served, "/items/432/tasks", &body("자료 인쇄 #준비", "abcdef50"), &form);
+    assert_eq!(location(&r), "/items/432?on=2026-12-30&did=attached&item=900");
+    let (auth, c) = sent(&calls, "POST", "/capture").pop().unwrap();
+    assert_eq!(auth.as_deref(), Some(format!("Bearer {OWNER_TOKEN}").as_str()));
+    assert_eq!((c["source_key"].as_str(), c["text"].as_str()), (Some("web:abcdef50"), Some("자료 인쇄 #준비")));
+    assert_eq!(c["items"], json!([{"kind": "task", "title": "자료 인쇄", "day": "2026-12-30", "tags": ["준비"]}]));
+    let (_, l) = sent(&calls, "POST", "/link").pop().unwrap();
+    assert_eq!(l, json!({"from": 900, "to": 432, "kind": "related", "actor": "user"}));
+    let html = get(s.served, "/items/432?on=2026-12-30&did=attached&item=900").text();
+    assert!(html.contains("data-code=\"attached\"") && html.contains("할 일 넣고 일정에 달았습니다."), "{html}");
+    // 같은 칸을 다시 보내도 하나다
+    post(s.served, "/items/432/tasks", &body("자료 인쇄 #준비", "abcdef50"), &form);
+    let v = item("/items/432.json?on=2026-12-30");
+    let rows = &plan_line(&v, "tasks").unwrap()["links"];
+    assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
+    assert_eq!((rows[0]["title"].as_str(), rows[0]["href"].as_str()), (Some("자료 인쇄"), Some("/items/900")));
+    let remove = rows[0]["remove"]["path"].as_str().unwrap().to_owned();
+    // 할 일 쪽에서는 그 할 일이 달린 일정이 보인다
+    let t = item("/items/900.json");
+    let evs = plan_line(&t, "events").expect("일정 줄");
+    assert_eq!((evs["links"][0]["title"].as_str(), evs["links"][0]["href"].as_str()), (Some("아침 운동"), Some("/items/432")));
+    assert_eq!(evs["put"], Value::Null, "할 일에는 넣는 칸이 없다");
+    // 날짜 낱말이 있으면 그 날
+    post(s.served, "/items/432/tasks", &body("내일 우유 사기", "abcdef51"), &form);
+    assert_eq!(
+        sent(&calls, "POST", "/capture").pop().unwrap().1["items"],
+        json!([{"kind": "task", "title": "우유 사기", "day": "2026-12-29"}])
+    );
+    // 떼기는 그 회차로 돌아온다
+    let r = post(s.served, &remove, &format!("back={back}"), &form);
+    assert_eq!(location(&r), "/items/432?on=2026-12-30&did=unlinked&item=432");
+
+    // 넣지 않는 것: 빈 글, 없는 날, 일정이 아닌 것(API 는 부르지 않는다, 링크도 없다)
+    let n = sent(&calls, "POST", "/capture").len();
+    for (path, text, d, code) in [
+        ("/items/432/tasks", "  ", "2026-12-30", "empty_text"),
+        ("/items/432/tasks", "자료", "2026-02-30", "bad_day"),
+        ("/items/301/tasks", "자료", "2026-12-30", "not_event"),
+    ] {
+        let r = post(s.served, path, &format!("text={}&day={d}&back={back}&key=abcdef60", enc(text)), &form);
+        assert_eq!(location(&r), format!("/items/432?on=2026-12-30&say={code}"), "{text}");
+    }
+    assert_eq!(sent(&calls, "POST", "/capture").len(), n);
+    // 돌아갈 곳은 항목 화면과 그 회차만
+    let r = post(s.served, "/items/432/tasks", &format!("text=x&back={}&key=abcdef61", enc("/items/432?on=2026-12-30&x=1")), &form);
+    assert!(location(&r).starts_with("/now?did=attached"), "{}", location(&r));
+
+    // 봇도 단다(JSON)
+    let bot = format!("Bearer {BOT_TOKEN}");
+    let r = post(
+        s.local,
+        "/items/432/tasks",
+        r#"{"text": "장비 확인", "day": "2027-01-06"}"#,
+        &[("Authorization", &bot), ("Accept", "application/json"), ("Content-Type", "application/json")],
+    );
+    assert_eq!((r.status, r.json()["did"].as_str()), (200, Some("attached")), "{}", r.text());
+    let (auth, l) = sent(&calls, "POST", "/link").pop().unwrap();
+    assert_eq!((auth.as_deref(), l["actor"].is_null(), l["kind"].as_str()), (Some(bot.as_str()), true, Some("related")));
+}

@@ -269,6 +269,8 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
         q: one("q"),
         change: one("change"),
         fresh: fmt == Format::Html && !partial(req.headers()),
+        on: one("on"),
+        day: one("day"),
     };
     let mut d = item::load(&web, &who, id, &ask, None).await;
     if fmt == Format::Html {

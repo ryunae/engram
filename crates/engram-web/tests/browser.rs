@@ -463,27 +463,31 @@ fn item_page_and_edit_on_every_width() {
     let mut c = Checks::new(file!());
     let mut b = Browser::launch();
     let (open, to) = (s.local, s.served);
-    for (w, h, kind) in VIEWS {
+    // 어두운 바탕은 일정 자세히 칸(이 날 단추, 할 일 넣는 칸)만 본다
+    for (w, h, kind, scheme) in VIEWS.into_iter().flat_map(|(w, h, k)| [(w, h, k, "light"), (w, h, k, "dark")]) {
         let mut view = View::new(w, h);
+        view.color_scheme = scheme;
         if kind == "phone" {
             view = view.phone();
         } else if kind == "pad" {
             view.touch = true;
         }
         let mut p = b.page(view, move |r| forward(open, to, true, r));
-        for (path, name) in [
+        let pages: &[(&str, &str)] = &[
             ("/items/301", "read"),
             ("/items/301?edit=1", "edit"),
             ("/items/311?edit=1", "meal"),
             ("/items/201", "task"),
             ("/items/401", "event"),
             ("/items/401?edit=1", "event-edit"),
+            ("/items/432?on=2026-12-30", "event-day"),
             ("/items/304", "pics"),
             ("/items/305?part=3", "paged"),
-        ] {
+        ];
+        for &(path, name) in pages.iter().filter(|(_, n)| scheme == "light" || n.starts_with("event")) {
             p.goto(&format!("http://127.0.0.1:{open}{path}"));
             p.wait_for("document.readyState === 'complete'");
-            let what = format!("item {name} {w}");
+            let what = if scheme == "light" { format!("item {name} {w}") } else { format!("item {name} {w} {scheme}") };
             let mut a = Asserts::default();
             a.eq(p.count("[data-role=item]"), 1, format!("{what} 항목 하나"));
             if name == "read" {
@@ -516,11 +520,16 @@ fn item_page_and_edit_on_every_width() {
                 let prev = p.rect("[data-role=turn] a[rel=prev]");
                 let next = p.rect("[data-role=turn] a[rel=next]");
                 a.ok((prev.y - next.y).abs() < 1.0 && next.x > prev.x, format!("{what} 앞 쪽과 다음 쪽은 한 줄 {prev:?} {next:?}"));
-            } else if name == "task" || name == "event" {
+            } else if name == "task" || name == "event" || name == "event-day" {
                 // 자세히 칸: 이름 칸은 한 줄, 값은 이름 옆(폰도 같은 줄)
                 // 할 일은 프로젝트, 사람과 장소(비어도 연결 단추), 앞일, 뒷일(열린 할 일은 상태 줄 없음)
-                // 일정은 날짜, 시각, 반복, 프로젝트, 사람과 장소
-                let keys = if name == "task" { 4 } else { 5 };
+                // 일정은 날짜, 시각, 반복, 제외한 날, 프로젝트, 사람과 장소, 할 일(넣는 칸)
+                // 되풀이 일정의 한 회차는 날짜, 시각, 반복, 이 날, 사람과 장소, 할 일
+                let keys = match name {
+                    "task" => 4,
+                    "event" => 7,
+                    _ => 6,
+                };
                 a.eq(p.count("[data-role=plan] > div"), keys, format!("{what} 자세히 줄"));
                 let dt = p.rect("[data-role=plan] > div dt");
                 let dd = p.rect("[data-role=plan] > div dd");
@@ -530,6 +539,15 @@ fn item_page_and_edit_on_every_width() {
                     a.eq(p.count("[data-role=plan] [data-key=before] [data-action=link_remove]"), 1, format!("{what} 앞일 떼기 단추"));
                     a.eq(p.count("[data-role=plan] [data-role=link-open]"), 2, format!("{what} 연결 추가 두 곳"));
                     a.eq(p.count("[data-role=item-acts] [data-action=task_done]"), 1, format!("{what} 끝내기 단추"));
+                }
+                if name == "event-day" {
+                    a.eq(p.count("[data-role=plan] [data-key=occ] [data-action]"), 2, format!("{what} 이 날만 수정, 이 날만 제외"));
+                    // 할 일 넣는 칸은 공용 한 줄 넣기 칸이라 위 입력 칸, 일정 화면의 넣기 칸과 같은 높이다
+                    let cap = p.rect("[data-role=capture] input[name=text]");
+                    let put = p.rect("[data-role=plan-put] input[name=text]");
+                    let plan = p.rect("[data-role=plan]");
+                    a.ok((cap.h - put.h).abs() < 0.5, format!("{what} 할 일 칸 높이 {} = 입력 칸 {}", put.h, cap.h));
+                    a.ok(put.x + put.w <= plan.x + plan.w + 0.5, format!("{what} 할 일 칸은 자세히 칸 안 {put:?} {plan:?}"));
                 }
             } else {
                 let cap = p.rect("[data-role=capture] input[name=text]");
@@ -557,7 +575,8 @@ fn item_page_and_edit_on_every_width() {
             let errors = p.errors(&[]);
             a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
             if let Some(d) = &shots {
-                shoot(&mut p, d, &format!("item-{name}-{w}"), w, h, !matches!(name, "meal" | "task" | "event"));
+                let file = if scheme == "light" { format!("item-{name}-{w}") } else { format!("item-{name}-{w}-{scheme}") };
+                shoot(&mut p, d, &file, w, h, !matches!(name, "meal" | "task" | "event" | "event-day"));
             }
             a.check(&mut c, &what);
         }
@@ -2552,4 +2571,51 @@ fn events_pages_fit_every_width() {
     let errors = p.errors(&[]);
     a.ok(errors.is_empty(), format!("오류 {errors:?}"));
     a.check(&mut c, "폰 날 고르고 일정 넣기");
+
+    // 폰: 되풀이 일정 줄에서 그 회차를 열고, 할 일을 달고, 이 날만 제외했다가 복원하고, 이 날만 수정한다
+    let mut a = Asserts::default();
+    p.goto(&format!("http://127.0.0.1:{open}/events?m=2026-12&d=2026-12-30"));
+    p.wait_for("document.readyState === 'complete'");
+    const ROW: &str = "[data-role=cal-day][data-day='2026-12-30'] [data-role=row][data-id='432'] a.t";
+    p.eval(&format!("document.querySelector(\"{ROW}\").scrollIntoView({{block: 'center'}})"));
+    p.click(ROW);
+    p.wait_for("location.pathname === '/items/432' && document.readyState === 'complete'");
+    a.eq(p.eval("location.search"), json!("?on=2026-12-30"), "그 회차를 연다");
+    a.eq(p.count("[data-role=plan] [data-key=occ] [data-action]"), 2, "이 날만 수정, 이 날만 제외");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "events-day-360", 360, 780, true);
+    }
+    p.eval("document.querySelector('[data-role=plan-put] input[name=text]').scrollIntoView({block: 'center'})");
+    p.fill("[data-role=plan-put] input[name=text]", "자료 인쇄");
+    p.click("[data-role=plan-put] button[type=submit]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=attached]') && document.readyState === 'complete'");
+    p.wait_for("location.search === '?on=2026-12-30'");
+    a.eq(p.count("[data-role=plan] [data-key=tasks] [data-role=linked] a"), 1, "단 할 일 줄");
+    a.eq(p.count("[data-role=plan] [data-key=occ] [data-action]"), 2, "알림 뒤에도 그 회차");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "events-attached-360", 360, 780, true);
+    }
+    p.eval("document.querySelector('[data-role=plan] [data-action=event_skip]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=plan] [data-action=event_skip]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=skipped]') && document.readyState === 'complete'");
+    a.eq(p.count("[data-role=plan] [data-key=occ]"), 0, "제외한 날은 회차 줄이 없다");
+    a.eq(p.count("[data-role=plan] [data-key=skipped] [data-action=event_unskip]"), 1, "제외한 날의 복원");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "events-skipped-360", 360, 780, false);
+    }
+    p.click("[data-role=toast] [data-action=event_unskip]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=unskipped]') && document.readyState === 'complete'");
+    p.wait_for("location.search === '?on=2026-12-30'");
+    a.eq(p.count("[data-role=plan] [data-key=skipped]"), 0, "복원하면 제외한 날이 없다");
+    p.eval("document.querySelector('[data-role=plan] [data-action=event_detach]').scrollIntoView({block: 'center'})");
+    p.click("[data-role=plan] [data-action=event_detach]");
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=detached]') && document.readyState === 'complete'");
+    a.ok(p.count("[data-role=item-edit] input[name=title]") == 1, "나눈 일정의 고치기 양식");
+    a.eq(p.eval("document.querySelector('[data-role=item-edit] input[name=day]').value"), json!("2026-12-30"), "나눈 일정의 날");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "events-detached-360", 360, 780, false);
+    }
+    let errors = p.errors(&[]);
+    a.ok(errors.is_empty(), format!("오류 {errors:?}"));
+    a.check(&mut c, "폰 되풀이 일정 한 회차");
 }

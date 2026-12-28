@@ -320,13 +320,17 @@ a.band:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 .flds dt { color: var(--sub); font-size: var(--fs-sub); padding-top: 2px; }
 .flds dd { margin: 0; overflow-wrap: anywhere; }
 /* 할 일·일정 자세히: 앞일·뒷일은 그 항목으로 가는 줄. 끝난 일은 흐리게 */
-.plan dd { display: grid; gap: 2px; }
+.plan dd { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+/* 자세히 칸 안의 동작(이 날만 수정, 제외)과 한 줄 넣기 칸(할 일 추가). 넣기 칸은 공용 부품 그대로다 */
+.plan dd > .acts { display: flex; padding: 2px 0; }
+.plan .addl { margin: 2px 0 0; min-width: 0; }
 .plan .links { list-style: none; margin: 0; padding: 0; display: grid; }
 .plan .links li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .plan .links a { color: var(--ink); min-height: var(--touch); display: inline-flex; align-items: center; overflow-wrap: anywhere; }
 .plan .links .done a { color: var(--sub); text-decoration: line-through; }
 .plan .links .m { color: var(--sub); font-size: var(--fs-sub); flex: none; }
-.plan div[data-key=with] dt, .plan div[data-key=before] dt, .plan div[data-key=after] dt { padding-top: 12px; }
+.plan div[data-key=with] dt, .plan div[data-key=before] dt, .plan div[data-key=after] dt,
+.plan div[data-key=skipped] dt, .plan div[data-key=tasks] dt, .plan div[data-key=events] dt { padding-top: 12px; }
 .plan .links .t { min-height: var(--touch); display: inline-flex; align-items: center; overflow-wrap: anywhere; }
 /* 떼기와 연결 추가는 줄 안의 둘째 단추와 같은 조용한 단추(누르는 칸은 44). 떼기는 줄 끝에 붙는다 */
 .plan .links .b, .plan .b.add { border-color: transparent; background: none; color: var(--sub); padding: 0 var(--sp-2); }
