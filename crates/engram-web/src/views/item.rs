@@ -591,9 +591,22 @@ fn toast(ask: &Ask, id: &str, title: &str) -> Option<Toast> {
     if let Some(code) = ask.say.and_then(|c| SAY_CODES.iter().find(|x| **x == c)) {
         return Some(Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     }
-    let code = ["saved", "unchanged", "accepted", "rejected", "star_moved", "star_removed", "set_reverted", "set_partly", "lib_sent"]
-        .into_iter()
-        .find(|c| Some(*c) == ask.did)?;
+    let code = [
+        "saved",
+        "unchanged",
+        "accepted",
+        "rejected",
+        "star_moved",
+        "star_removed",
+        "set_reverted",
+        "set_partly",
+        "lib_sent",
+        "lib_resent",
+        "lib_held",
+        "lib_skipped",
+    ]
+    .into_iter()
+    .find(|c| Some(*c) == ask.did)?;
     if code == "star_moved" || code == "star_removed" {
         let n = ask.moved.filter(|n| digits(n)).and_then(|n| n.parse().ok()).unwrap_or(0);
         let undo = crate::views::stars::undo_set(ask.set, &format!("{PREFIX}{id}"));

@@ -9,8 +9,8 @@ use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
     Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, Fix, FixForm, Go, ItemView, Kind, Lane, Level, Link, LinkView,
-    MapView, MergeForm, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox, Section,
-    SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who, You,
+    MapView, Mark, MergeForm, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score, SeatBox, Section,
+    SendDiff, SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who, You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite, star_icon};
 use crate::role;
@@ -75,7 +75,7 @@ pub fn act_button(a: &Act) -> Html {
     let ic = action_icon(a.action.name);
     let inner = html! {
         @if let Some(i) = ic { (icon(i, Size::Row)) }
-        span { (a.action.label) }
+        span { (a.label()) }
     };
     html! {
         @match a.action.method {
@@ -829,8 +829,9 @@ fn away_link(url: &str) -> Html {
     }
 }
 
-/// 리베레토로 보낼 글(공용 부품). 보내기 전 확인과 보낸 줄 하나가 같다: 나갈 제목, 노트, 알림(막는 까닭, 상태), 칸 줄,
-/// 나갈 본문 그대로(글자 그대로, 그리지 않는다), 동작, 리베레토에서 열기, 돌아가기.
+/// 리베레토로 보낼 글(공용 부품). 보내기 전 확인, 고친 글 다시 보내기, 보낸 줄 하나가 같다: 나갈 제목, 노트, 알림(막는 까닭,
+/// 상태), 달라진 곳(고친 글만, 글 전체로 바꿔 봄), 칸 줄, 나갈 본문 그대로(글자 그대로, 그리지 않는다), 동작 위 풀이, 동작,
+/// 리베레토에서 열기, 돌아가기.
 pub fn send_view(v: &SendView, you: &You) -> Html {
     let acts: Vec<&Act> = v.acts.iter().filter(|a| you.can_write() && you.can(a.action)).collect();
     html! {
@@ -845,13 +846,24 @@ pub fn send_view(v: &SendView, you: &You) -> Html {
                 }
             }
             @for n in &v.notes { (notice(n)) }
+            // 고친 글은 달라진 곳이 먼저다(무엇이 바뀌었는지가 고를 거리). 칸 줄과 나갈 본문은 그 뒤
+            @if let Some(d) = &v.diff {
+                section.chg data-role=(role::SEND_DIFF) aria-labelledby="h-send-diff" {
+                    h2 id="h-send-diff" { (words::LIB_DIFF) small { (d.note) } }
+                    (chip_links(&d.chips, role::SEND_VIEW))
+                    @if d.all { pre.diff data-role=(role::SEND_BODY) { (v.body) } } @else { (diff_flow(d)) }
+                }
+            }
             @if !v.fields.is_empty() {
                 dl.flds { @for (k, val) in &v.fields { div { dt { (k) } dd { (val) } } } }
             }
-            section.chg aria-labelledby="h-send-body" {
-                h2 id="h-send-body" { (words::LIB_BODY) }
-                pre.diff data-role=(role::SEND_BODY) { (v.body) }
+            @if v.diff.is_none() {
+                section.chg aria-labelledby="h-send-body" {
+                    h2 id="h-send-body" { (words::LIB_BODY) }
+                    pre.diff data-role=(role::SEND_BODY) { (v.body) }
+                }
             }
+            @if let Some(h) = v.hint.as_deref().filter(|_| !acts.is_empty()) { p.hint { (h) } }
             div.acts {
                 @for a in &acts { (act_button(a)) }
                 @if let Some(u) = &v.open { (away_link(u)) }
@@ -862,6 +874,35 @@ pub fn send_view(v: &SendView, you: &You) -> Html {
                 }
                 a.b href=(v.back.1) { (icon(Icon::Chev, Size::Row)) span { (v.back.0) } }
             }
+        }
+    }
+}
+
+/// 달라진 곳(공용 부품). 달라진 곳 하나가 한 문단이고, 그대로인 글은 흐리게, 빠진 글은 지운 줄, 들어간 글은 밑줄이다
+/// (제안의 고칠 글과 같은 `.diff` 모양). 빠짐과 들어감은 화면 읽기에도 들리게 숨은 말을 단다. 제목이 바뀌었으면 맨 앞이다.
+pub fn diff_flow(d: &SendDiff) -> Html {
+    html! {
+        div.diff.flow {
+            @if let Some((before, after)) = &d.title {
+                p data-role=(role::SEND_PIECE) data-code="title" {
+                    span.cx { (words::LIB_DIFF_TITLE) " " }
+                    del { span.vh { (words::PROPOSAL_DEL) } (before) }
+                    ins { span.vh { (words::PROPOSAL_INS) } (after) }
+                }
+            }
+            @for p in &d.pieces {
+                p data-role=(role::SEND_PIECE) {
+                    @for (m, t) in p {
+                        @match m {
+                            Mark::Same => span.cx { (t) },
+                            Mark::Del => del { span.vh { (words::PROPOSAL_DEL) } (t) },
+                            Mark::Ins => ins { span.vh { (words::PROPOSAL_INS) } (t) },
+                        }
+                    }
+                }
+            }
+            @if d.pieces.is_empty() && d.title.is_none() { p.cx { (words::LIB_DIFF_NONE) } }
+            @if d.more > 0 { p.cx { (words::lib_diff_more(d.more)) } }
         }
     }
 }

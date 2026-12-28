@@ -182,17 +182,32 @@ pub const LIB_NOTE_OPEN: &str = "노트 열기";
 pub const LIB_BACK_MODULE: &str = "리베레토 화면으로";
 pub const LIB_BODY: &str = "나갈 본문";
 pub const LIB_FIX: &str = "손볼 글";
-pub const LIB_FIX_NOTE: &str = "다시 보낼 차례이거나 멈춘 글, 리베레토에서 마무리할 글. 제목을 누르면 보낼 글이나 리베레토를 엽니다";
+pub const LIB_FIX_NOTE: &str =
+    "다시 보낼 차례이거나 멈춘 글, 보낸 뒤 고친 노트, 리베레토에서 마무리할 글. 제목을 누르면 보낼 글이나 리베레토를 엽니다";
 pub const LIB_FIX_EMPTY: &str = "손볼 글이 없습니다.";
 pub const LIB_SENT: &str = "보낸 글";
 pub const LIB_SENT_NOTE: &str = "엔그램에서 보낸 글. 보낸 뒤 글의 원본은 리베레토입니다";
 pub const LIB_SENT_EMPTY: &str = "아직 보낸 글이 없습니다. 노트 화면의 리베레토로 보내기에서 보냅니다.";
-pub const LIB_AFTER: &str =
-    "보내면 리베레토에 초안으로 들어가고, 그 뒤 글의 원본은 리베레토입니다. 엔그램 노트를 고쳐도 리베레토 글은 바뀌지 않습니다.";
+pub const LIB_AFTER: &str = "보내면 리베레토에 초안으로 들어가고, 그 뒤 글의 원본은 리베레토입니다. 엔그램 노트를 고쳐도 리베레토 글은 \
+     저절로 바뀌지 않고, 고친 글은 달라진 곳을 보고 다시 보냅니다.";
 pub const LIB_CANCEL_NOTE: &str = "취소해도 앞서 보낸 것이 이미 도착했을 수 있습니다.";
 pub const LIB_ORIGIN: &str = "글의 원본은 리베레토";
-pub const LIB_EDITED: &str = "보낸 뒤 노트를 고쳤습니다. 리베레토 글은 그대로이고, 고친 글 다시 보내기는 다음 판에 엽니다.";
+pub const LIB_EDITED: &str = "보낸 뒤 노트를 고쳤습니다. 리베레토 글은 그대로입니다. 달라진 곳을 보고 고친 글을 다시 보낼 수 있습니다.";
 pub const LIB_EDITED_SHORT: &str = "보낸 뒤 고침";
+pub const LIB_RESEND: &str = "고친 글 다시 보내기";
+pub const LIB_RESEND_GO: &str = "고친 글 보내기";
+pub const LIB_SKIP: &str = "이번에는 안 보냄";
+pub const LIB_SKIP_HINT: &str = "안 보내면 노트를 또 고칠 때까지 묻지 않습니다.";
+pub const LIB_SKIPPED: &str = "이번 고침은 안 보내기로 했습니다. 노트를 또 고치면 다시 묻습니다. 지금 보내도 됩니다.";
+pub const LIB_DIFF: &str = "달라진 곳";
+pub const LIB_DIFF_GO: &str = "달라진 곳 보기";
+pub const LIB_DIFF_ALL: &str = "글 전체";
+pub const LIB_DIFF_TITLE: &str = "제목";
+pub const LIB_DIFF_NONE: &str = "제목과 본문이 지난번에 보낸 글과 같습니다.";
+/// 고친 글을 보내면 리베레토에서 일어나는 일(리베레토 쪽 시안의 「보내면 이렇게 됩니다」).
+pub const LIB_RESEND_POST: &str = "공개한 글은 그대로 있습니다. 리베레토에 고치는 글이 하나 생기고, 리베레토에서 공개를 눌러야 바뀝니다.";
+pub const LIB_RESEND_KEEP: &str =
+    "리베레토에서 고친 것은 덮지 않습니다. 그사이 리베레토에서도 고쳤다면 두 글을 나란히 두고 리베레토에서 고르게 합니다.";
 pub const LIB_NO_NAME: &str = "이름 없는 그림";
 pub const F_SITE: &str = "보내는 곳";
 pub const F_LAST_SENT: &str = "마지막 보냄";
@@ -235,7 +250,7 @@ pub fn lib_state(state: &str) -> &'static str {
 pub fn lib_answer(answer: &str) -> &'static str {
     match answer {
         "accepted" => "초안으로 받음",
-        "held" => "리베레토에서 고친 글이 있어 곁에 둠",
+        "held" => "리베레토에서 고친 글이 있어 새 글을 곁에 둠",
         "same" => "같은 글이 이미 있음",
         "old" => "더 새 글이 있어 받지 않음",
         _ => "받음",
@@ -317,6 +332,19 @@ pub fn lib_marks(n: usize) -> String {
 
 pub fn lib_count(n: usize) -> String {
     format!("{n}개")
+}
+
+/// 달라진 곳 머리의 풀이. 늘 지난번에 보낸 글과 견준 것이다.
+pub fn lib_diff_note(n: usize, title: bool) -> String {
+    match (n, title) {
+        (0, true) => "지난번에 보낸 글과 견줌, 제목만".to_owned(),
+        (n, true) => format!("지난번에 보낸 글과 견줌, 제목과 {n}곳"),
+        (n, false) => format!("지난번에 보낸 글과 견줌, {n}곳"),
+    }
+}
+
+pub fn lib_diff_more(n: usize) -> String {
+    format!("그 밖에 {n}곳이 더 달라졌습니다. 글 전체에서 봅니다.")
 }
 
 /// 켰지만 보낼 수 없는 리베레토 화면의 알림. 무엇이 빠졌는지.
@@ -642,7 +670,10 @@ pub fn reason(code: &str) -> &'static str {
         "link_empty" => "본문이 없어 보내지 않습니다.",
         "link_too_long" => "글이 너무 길어 보내지 않습니다(제목 200자, 본문 4만 자까지).",
         "send_open" => "이 노트의 보내기가 아직 끝나지 않았습니다. 손볼 글에서 다시 보내거나 취소해 주세요.",
-        "already_sent" => "이미 보낸 노트입니다. 보낸 뒤 원본은 리베레토라 리베레토에서 고칩니다.",
+        "already_sent" => {
+            "지난번에 보낸 글과 제목, 본문이 같아 다시 보내지 않습니다. 노트를 고치면 달라진 곳을 보고 다시 보낼 수 있습니다."
+        }
+        "not_sent" => "아직 리베레토가 받은 적 없는 노트라 안 보내기로 할 것이 없습니다.",
         "send_busy" => "지금 보내는 중이라 바꾸지 않았습니다. 잠시 뒤 새로 열어 보세요.",
         "send_closed" => "이미 끝났거나 취소한 보내기입니다.",
         "set_reverted" => "이미 되돌린 묶음입니다.",
@@ -689,6 +720,13 @@ pub fn did(code: &str, title: &str) -> String {
         "lib_retry" => "리베레토에 닿지 않아 다시 보낼 차례에 두었습니다. 켜져 있는 동안 자동으로 다시 보냅니다.".to_owned(),
         "lib_stopped" => "리베레토가 받지 않아 멈췄습니다. 까닭을 보고 다시 보내거나 취소해 주세요.".to_owned(),
         "lib_cancelled" => format!("보내기를 취소했습니다. {LIB_CANCEL_NOTE}"),
+        "lib_resent" => {
+            format!("{t}고친 글을 리베레토로 보냈습니다. 초안이 고친 글로 바뀌었고, 공개한 글은 리베레토에서 공개를 눌러야 바뀝니다.")
+        }
+        "lib_held" => format!(
+            "{t}고친 글을 리베레토로 보냈습니다. 리베레토에서도 고친 글이 있어 새 글을 곁에 뒀습니다. 리베레토에서 열기로 가서 두 글을 견주어 골라 주세요."
+        ),
+        "lib_skipped" => format!("{t}이번 고침은 리베레토로 보내지 않습니다. 노트를 또 고치면 다시 묻습니다."),
         _ => String::new(),
     }
 }

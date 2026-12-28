@@ -1088,6 +1088,25 @@ fn libretto_pages_fit_every_width() {
             ("/items/301", "lib-note-post", "[data-role=libretto-side][data-state=sent]"),
         ],
     );
+    // 보낸 뒤 고친 노트: 고친 글 다시 보내기(달라진 곳, 글 전체), 손볼 글의 고친 노트, 노트 칸의 「달라진 곳 보기」
+    let r = request(
+        api.port,
+        "PUT",
+        "/item",
+        Some(json!({"id": 301, "expected_version": 1, "changes": {"body": format!("{NOTE_BODY}\n고친 문단.\n")}}).to_string().as_bytes()),
+        &[("Authorization", owner.as_str()), ("Content-Type", "application/json")],
+    );
+    assert_eq!(r.status, 200, "{}", r.text());
+    visit(
+        &mut b,
+        &mut c,
+        &[
+            ("/modules/libretto/send/301", "lib-resend", "[data-role=send][data-code=resend] [data-role=send-diff] ins"),
+            ("/modules/libretto/send/301?all=1", "lib-resend-all", "[data-role=send-view] [aria-current=page][data-code=all]"),
+            ("/modules/libretto", "lib-fix-edited", "[data-section=libretto-fix] [data-role=row] a[href='/modules/libretto/send/301']"),
+            ("/items/301", "lib-note-edited", "[data-role=libretto-go][data-state=sent]"),
+        ],
+    );
     hook("/libretto/_posts", &json!({"read_at": "2026-12-28T03:05:00Z", "error": "status_503", "answer": list}).to_string());
     visit(&mut b, &mut c, &[("/modules/libretto", "lib-posts-down", "[data-section=libretto-fix] [data-role=row]")]);
 }

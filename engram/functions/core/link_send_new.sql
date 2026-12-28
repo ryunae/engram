@@ -7,7 +7,8 @@ AS $function$
 -- 노트에서 만들어 넘긴다. 여기서는 그 사이 바뀐 것을 다시 본다:
 --   연결이 닫힘(link_off), 노트가 아니거나 원고 글(not_found), 판이 바뀜(version_conflict),
 --   가릴 태그나 가린 영역(link_sensitive), 끝나지 않은 보내기가 있음(send_open),
---   이미 받은 노트(already_sent: 고친 글 다시 보내기는 아직 없다. 리베레토 설계 5절).
+--   마지막으로 받은 글과 제목, 본문이 똑같음(already_sent, core.link_send_same. 리베레토에서 버린 글이면 같아도 간다).
+-- 받은 노트를 고쳐 다시 보내는 것도 같은 길이다(마이그레이션 123): 같은 doc, 다음 rev, 새 메시지 id.
 -- doc 은 engram-<번호>, rev 는 그 doc 으로 보낸 것 가운데 가장 큰 것 + 1, 메시지 id 는 <doc>-<rev>.
 -- 줄은 sending, tries 1 로 들어간다. 보내기와 답 적기는 API 가 한다(core.link_send_done).
 declare
@@ -28,7 +29,7 @@ begin
               where module = p_module and item_id = it.id and state in ('sending', 'retry', 'off', 'stopped')) then
     raise exception 'kb_reject:send_open';
   end if;
-  if exists (select 1 from core.link_sends where module = p_module and item_id = it.id and state = 'done') then
+  if core.link_send_same(p_module, it.id, p_title, p_body) then
     raise exception 'kb_reject:already_sent';
   end if;
   v_doc := 'engram-' || it.id;

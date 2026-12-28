@@ -235,6 +235,73 @@ pub(crate) fn marks_json(before: &str, all: &[Piece]) -> Value {
     Value::List(all.iter().map(one).collect())
 }
 
+/// 「달라진 곳」에 보이는 조각 수의 끝. 넘는 조각은 수만 센다(`more`).
+#[cfg(feature = "libretto")]
+const WEAVE_MAX: usize = 60;
+
+/// 고친 글을 한 흐름으로: 같은 글(`cx`), 빠진 글(`del`), 들어온 글(`ins`). 리베레토로 다시 보내기의 「달라진 곳」(지난번에 보낸
+/// 글과 지금 나갈 글)이 쓴다. 답은 `{"pieces": [{"line": 앞 글의 줄(1부터), "parts": [{"k": "cx"|"del"|"ins", "t": 글}, …]}, …],
+/// "count": 조각 수, "more": 싣지 않은 조각 수}` 다. 같은 줄 수로 바뀐 조각은 줄 안 범위([`piece_marks`])로 엮고, 그 밖이나 거의 다시
+/// 쓴 조각은 빠진 줄 전체와 들어온 줄 전체다.
+#[cfg(feature = "libretto")]
+pub(crate) fn weave_json(before: &str, after: &str) -> Value {
+    let all = pieces(before, after);
+    let a: Vec<&str> = before.split('\n').collect();
+    let mut budget = MARK_CELLS;
+    let one = |p: &Piece, budget: &mut usize| {
+        let (old, new) = (a[p.at..p.at + p.del].join("\n"), p.add.join("\n"));
+        let parts =
+            piece_marks(&a[p.at..p.at + p.del], &p.add, budget).and_then(|m| weave(&old, &new, &m)).unwrap_or_else(|| whole(&old, &new));
+        let parts = parts.into_iter().map(|(k, t)| Value::dict([("k", Value::str(k)), ("t", Value::Str(t))])).collect();
+        Value::dict([("line", Value::int(p.at as i128 + 1)), ("parts", Value::List(parts))])
+    };
+    let list = all.iter().take(WEAVE_MAX).map(|p| one(p, &mut budget)).collect();
+    Value::dict([
+        ("pieces", Value::List(list)),
+        ("count", Value::int(all.len() as i128)),
+        ("more", Value::int(all.len().saturating_sub(WEAVE_MAX) as i128)),
+    ])
+}
+
+/// 빠진 글 전체와 들어온 글 전체.
+#[cfg(feature = "libretto")]
+fn whole(old: &str, new: &str) -> Vec<(&'static str, String)> {
+    [("del", old), ("ins", new)].into_iter().filter(|(_, t)| !t.is_empty()).map(|(k, t)| (k, t.to_owned())).collect()
+}
+
+/// 줄 안 범위(`m`: 앞 글과 뒤 글의 바뀐 글자 범위)로 두 글을 한 흐름으로 엮는다. 바뀌지 않은 글자는 두 글에서 차례가 같다.
+/// 어긋나면(그럴 일은 없지만) `None` 이고 부르는 쪽이 줄 전체로 그린다. 같은 자리에서는 빠진 글이 먼저다.
+#[cfg(feature = "libretto")]
+fn weave(old: &str, new: &str, m: &Marks) -> Option<Vec<(&'static str, String)>> {
+    let (x, y): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+    let (mut i, mut j, mut ri, mut rj) = (0, 0, 0, 0);
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    let mut push = |k: &'static str, t: &[char]| {
+        if t.is_empty() {
+            return;
+        }
+        match out.last_mut() {
+            Some((lk, lt)) if *lk == k => lt.extend(t),
+            _ => out.push((k, t.iter().collect())),
+        }
+    };
+    while i < x.len() || j < y.len() {
+        if let Some(&(s, e)) = m.0.get(ri).filter(|r| r.0 == i) {
+            push("del", x.get(s..e)?);
+            (i, ri) = (e, ri + 1);
+        } else if let Some(&(s, e)) = m.1.get(rj).filter(|r| r.0 == j) {
+            push("ins", y.get(s..e)?);
+            (j, rj) = (e, rj + 1);
+        } else if i < x.len() && j < y.len() && x[i] == y[j] {
+            push("cx", &x[i..=i]);
+            (i, j) = (i + 1, j + 1);
+        } else {
+            return None;
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,5 +455,67 @@ mod tests {
         assert_eq!(got, "[null]");
         let got = json::dumps(&marks_json("비가 내렸다", &pieces("비가 내렸다", "눈부신 아침!")), false, false);
         assert_eq!(got, "[null]");
+    }
+
+    /// 조각 하나의 흐름을 `종류:글` 로 이어 본다.
+    #[cfg(feature = "libretto")]
+    fn woven(before: &str, after: &str) -> Vec<String> {
+        let v = weave_json(before, after);
+        let Value::Dict(d) = &v else { panic!() };
+        let Some(Value::List(ps)) = d.get("pieces") else { panic!() };
+        ps.iter()
+            .map(|p| {
+                let Value::Dict(p) = p else { panic!() };
+                let Some(Value::List(parts)) = p.get("parts") else { panic!() };
+                parts
+                    .iter()
+                    .map(|x| {
+                        let Value::Dict(x) = x else { panic!() };
+                        match (x.get("k"), x.get("t")) {
+                            (Some(Value::Str(k)), Some(Value::Str(t))) => format!("{k}:{t}"),
+                            _ => panic!(),
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            })
+            .collect()
+    }
+
+    #[cfg(feature = "libretto")]
+    #[test]
+    fn weave_keeps_unchanged_words_as_context() {
+        // 한 문단 안: 같은 글은 cx, 빠진 글과 들어온 글은 그 자리에
+        assert_eq!(
+            woven("가루는 색으로 가리기 어렵습니다.", "가루는 색으로 가리기 어렵습니다. 원산지를 보세요."),
+            ["cx:가루는 색으로 가리기 어렵습니다. / ins: 원산지를 보세요."]
+        );
+        assert_eq!(woven("차는 70도 물에 우립니다", "차는 85도 물에 우립니다"), ["cx:차는  / del:70 / ins:85 / cx:도 물에 우립니다"]);
+        // 줄 수가 다르거나 거의 다시 쓴 조각은 줄 전체, 지운 문단은 del 하나, 새 문단은 ins 하나
+        assert_eq!(woven("가\n나\n다", "가\n다"), ["del:나"]);
+        assert_eq!(woven("가\n다", "가\n나\n다"), ["ins:나"]);
+        assert_eq!(woven("비가 내렸다", "눈부신 아침!"), ["del:비가 내렸다 / ins:눈부신 아침!"]);
+        // 같은 글이면 조각이 없다
+        assert!(woven("같은 글", "같은 글").is_empty());
+        let v = weave_json("가", "나");
+        assert_eq!(
+            json::dumps(&v, false, false),
+            r#"{"pieces": [{"line": 1, "parts": [{"k": "del", "t": "가"}, {"k": "ins", "t": "나"}]}], "count": 1, "more": 0}"#
+        );
+    }
+
+    #[cfg(feature = "libretto")]
+    #[test]
+    fn weave_counts_pieces_past_the_limit() {
+        let before: Vec<String> = (0..70).map(|n| format!("줄 {n}")).collect();
+        let after: Vec<String> = (0..70).map(|n| if n % 2 == 0 { format!("고친 줄 {n} 끝") } else { format!("줄 {n}") }).collect();
+        let v = weave_json(&before.join("\n"), &after.join("\n"));
+        let Value::Dict(d) = &v else { panic!() };
+        assert_eq!((d.get("count"), d.get("more")), (Some(&Value::int(35)), Some(&Value::int(0))));
+        let after: Vec<String> = (0..140).map(|n| format!("새 {n}")).collect();
+        let before: Vec<String> = (0..140).map(|n| if n % 2 == 0 { format!("옛 {n}") } else { format!("새 {n}") }).collect();
+        let v = weave_json(&before.join("\n"), &after.join("\n"));
+        let Value::Dict(d) = &v else { panic!() };
+        assert_eq!((d.get("count"), d.get("more")), (Some(&Value::int(70)), Some(&Value::int(10))));
     }
 }

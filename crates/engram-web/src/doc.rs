@@ -86,11 +86,24 @@ pub struct Act {
     pub primary: bool,
     /// 함께 보낼 칸(양식의 숨은 칸, .json 의 `fields`). 예: 읽은 판 `v`.
     pub fields: Vec<(&'static str, String)>,
+    /// 이 자리에서만 쓰는 단추 글자(같은 동작을 화면에 따라 달리 부를 때). 없으면 동작 표의 글자다.
+    pub named: Option<&'static str>,
 }
 
 impl Act {
     pub fn new(action: &'static Action, values: &[&str], primary: bool) -> Option<Act> {
-        Some(Act { action, path: action.path_with(values)?, primary, fields: Vec::new() })
+        Some(Act { action, path: action.path_with(values)?, primary, fields: Vec::new(), named: None })
+    }
+
+    /// 단추 글자를 이 자리에서만 바꾼다. 예: 고친 글을 다시 보낼 때 「리베레토로 보내기」 대신 「고친 글 보내기」.
+    pub fn named(mut self, label: &'static str) -> Act {
+        self.named = Some(label);
+        self
+    }
+
+    /// 단추 글자.
+    pub fn label(&self) -> &'static str {
+        self.named.unwrap_or(self.action.label)
     }
 
     pub fn with(mut self, name: &'static str, value: Option<String>) -> Act {
@@ -339,6 +352,45 @@ pub struct SendView {
     pub open: Option<String>,
     /// 돌아갈 곳(글자, 주소).
     pub back: (&'static str, String),
+    /// 지난번에 보낸 글과 달라진 곳(고친 글 다시 보내기). 있으면 나갈 본문 대신 이것을 먼저 보인다.
+    pub diff: Option<SendDiff>,
+    /// 동작 단추 위의 한 줄 풀이(예: 안 보내면 또 고칠 때까지 묻지 않음).
+    pub hint: Option<String>,
+}
+
+/// 글 조각의 표시: 그대로, 빠짐, 들어감.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Same,
+    Del,
+    Ins,
+}
+
+impl Mark {
+    pub fn code(self) -> &'static str {
+        match self {
+            Mark::Same => "cx",
+            Mark::Del => "del",
+            Mark::Ins => "ins",
+        }
+    }
+}
+
+/// 달라진 곳(공용 부품 [`crate::parts::diff_flow`]). 줄 단위로 견주고 줄 안에서는 바뀐 낱말만 빼고 넣는다.
+#[derive(Clone, Debug)]
+pub struct SendDiff {
+    /// 무엇과 견줬는지(지난번에 보낸 글과 견줌, n곳).
+    pub note: String,
+    /// 제목이 바뀌었으면 (전, 후).
+    pub title: Option<(String, String)>,
+    /// 달라진 곳 하나가 조각 묶음 하나다.
+    pub pieces: Vec<Vec<(Mark, String)>>,
+    /// 다 싣지 못한 곳의 수.
+    pub more: usize,
+    /// 달라진 곳과 글 전체 사이를 오가는 칩.
+    pub chips: Vec<Chip>,
+    /// 글 전체를 보는가(칩 「글 전체」).
+    pub all: bool,
 }
 
 /// 노트 화면의 리베레토 칸. 리베레토 연결이 켜졌고 주인 쪽이 볼 때만 있다.
@@ -1231,6 +1283,7 @@ fn row_json(r: &Row) -> Value {
 fn act_json(a: &Act) -> Value {
     Value::dict([
         ("name", Value::str(a.action.name)),
+        ("label", Value::str(a.label())),
         ("method", Value::str(a.action.method.as_str())),
         ("path", Value::str(&a.path)),
         ("who", Value::List(a.action.who.names().iter().map(|n| Value::str(*n)).collect())),
@@ -1337,19 +1390,78 @@ fn send_json(v: &SendView) -> Value {
         ("body", Value::str(&v.body)),
         ("fields", fields_json(&v.fields)),
         ("notices", Value::List(v.notes.iter().map(notice_json).collect())),
+        ("diff", v.diff.as_ref().map_or(Value::Null, diff_json)),
+        ("hint", opt(v.hint.as_deref())),
         ("actions", Value::List(v.acts.iter().map(act_json).collect())),
         ("open", opt(v.open.as_deref())),
         ("back", Value::dict([("text", Value::str(v.back.0)), ("href", Value::str(&v.back.1))])),
     ])
 }
 
+fn parts_json(p: &[(Mark, String)]) -> Value {
+    Value::List(p.iter().map(|(m, t)| Value::dict([("mark", Value::str(m.code())), ("text", Value::str(t))])).collect())
+}
+
+/// 달라진 곳. 조각은 `cx`(그대로), `del`(빠짐), `ins`(들어감)이다.
+fn diff_json(d: &SendDiff) -> Value {
+    Value::dict([
+        ("role", Value::str(role::SEND_DIFF)),
+        ("note", Value::str(&d.note)),
+        ("title", d.title.as_ref().map_or(Value::Null, |(b, a)| Value::dict([("before", Value::str(b)), ("after", Value::str(a))]))),
+        ("pieces", Value::List(d.pieces.iter().map(|p| parts_json(p)).collect())),
+        ("more", Value::int(d.more as i128)),
+        ("all", Value::Bool(d.all)),
+        ("views", Value::List(d.chips.iter().map(chip_json).collect())),
+    ])
+}
+
+/// 달라진 곳을 글로: 빠진 것은 지운 줄(`~~ ~~`), 들어간 것은 굵게(`** **`), 그대로인 것은 그대로.
+fn diff_md(d: &SendDiff) -> String {
+    let mut out = format!("### {} | {}\n\n", words::LIB_DIFF, md_inline(&d.note));
+    if let Some((b, a)) = &d.title {
+        out.push_str(&format!("- {}: ~~{}~~ **{}**\n\n", words::LIB_DIFF_TITLE, md_inline(b), md_inline(a)));
+    }
+    for p in &d.pieces {
+        let line: String = p
+            .iter()
+            .map(|(m, t)| {
+                // 표시는 앞뒤 빈칸 밖에 둔다(`~~ 낱말~~` 은 지운 줄로 읽히지 않는다)
+                let core = t.trim();
+                let (lead, tail) = (&t[..t.len() - t.trim_start().len()], &t[t.trim_end().len()..]);
+                match m {
+                    Mark::Same => t.clone(),
+                    _ if core.is_empty() => t.clone(),
+                    Mark::Del => format!("{lead}~~{core}~~{tail}"),
+                    Mark::Ins => format!("{lead}**{core}**{tail}"),
+                }
+            })
+            .collect();
+        out.push_str(&format!("> {}\n\n", md_inline(&line)));
+    }
+    if d.pieces.is_empty() && d.title.is_none() {
+        out.push_str(&format!("{}\n\n", words::LIB_DIFF_NONE));
+    }
+    if d.more > 0 {
+        out.push_str(&format!("{}\n\n", words::lib_diff_more(d.more)));
+    }
+    out
+}
+
 fn send_md(v: &SendView) -> String {
-    let mut out = format!("## {} | {}\n\n", if v.code == "check" { words::LIB_CHECK } else { words::LIB_SENT_ONE }, md_inline(&v.title));
+    let head = match v.code {
+        "check" => words::LIB_CHECK,
+        "resend" => words::LIB_RESEND,
+        _ => words::LIB_SENT_ONE,
+    };
+    let mut out = format!("## {head} | {}\n\n", md_inline(&v.title));
     if let Some((id, t)) = &v.note {
         out.push_str(&format!("{}: [{}]({}{id}.md) #{id}\n\n", words::F_NOTE, md_inline(t), crate::views::item::PREFIX));
     }
     for n in &v.notes {
         out.push_str(&format!("> {} ({})\n\n", md_inline(&n.text), n.code));
+    }
+    if let Some(d) = &v.diff {
+        out.push_str(&diff_md(d));
     }
     for (k, val) in &v.fields {
         out.push_str(&format!("- {k}: {}\n", md_inline(val)));
@@ -1360,6 +1472,9 @@ fn send_md(v: &SendView) -> String {
     // 나갈 본문은 그대로 싣는다(받는 쪽에 가는 글). 울타리는 본문에 없는 길이로
     let fence = "`".repeat(v.body.split('\n').map(|l| l.chars().take_while(|c| *c == '`').count()).max().unwrap_or(0).max(2) + 1);
     out.push_str(&format!("### {}\n\n{fence}text\n{}\n{fence}\n\n", words::LIB_BODY, v.body.trim_end()));
+    if let Some(h) = &v.hint {
+        out.push_str(&format!("{}\n\n", md_inline(h)));
+    }
     for a in &v.acts {
         out.push_str(&act_md(a));
     }
@@ -1473,7 +1588,7 @@ fn proposal_json(p: &ProposalView) -> Value {
 
 fn act_md(a: &Act) -> String {
     let fields: String = a.fields.iter().map(|(k, v)| format!(" {k}={v}")).collect();
-    format!("- {}: `{} {}`{fields} ({})\n", a.action.label, a.action.method.as_str(), a.path, who_words(a.action.who))
+    format!("- {}: `{} {}`{fields} ({})\n", a.label(), a.action.method.as_str(), a.path, who_words(a.action.who))
 }
 
 fn proposal_md(p: &ProposalView) -> String {

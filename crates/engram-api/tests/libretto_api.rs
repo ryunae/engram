@@ -1,7 +1,9 @@
 //! 리베레토 연결(마이그레이션 120). 주인이 고른 노트만 초안으로 보내고, 봇은 보내지도 보지도 못한다.
 //! 받는 쪽은 이 시험이 127.0.0.1 에 띄우는 가짜 서버다(진짜 리베레토 주소로는 보내지 않는다).
 //! - 연결이 닫혀 있으면 보내지 않는다. 확인 화면이 받은 지문과 다르면 보내지 않는다(send_changed).
-//! - 민감 태그, 민감 프로젝트(가린 영역), 비밀값, 노트가 아닌 것은 막는다. 이미 받은 노트는 다시 보내지 않는다.
+//! - 민감 태그, 민감 프로젝트(가린 영역), 비밀값, 노트가 아닌 것은 막는다. 받은 글과 똑같으면 다시 보내지 않는다.
+//! - 받은 노트를 고치면 달라진 곳(지난번에 보낸 글과 견줌)을 보고 다시 보낸다(같은 doc, 다음 rev). 태그만 바꾼 노트는 고친 노트로
+//!   치지 않는다. 「이번에는 안 보냄」은 또 고칠 때까지 묻지 않는다. 리베레토에서 버린 글이면 같은 글도 간다.
 //! - 나가는 글에 엔그램 안쪽 주소가 없고, 그림과 멘션은 표시와 이름으로 바뀐다. 토큰은 답과 로그에 남지 않는다.
 //! - 잠시 끊기면(503) 켜진 동안 같은 id 로 다시 보낸다. 끄면 멈추고 다시 켜도 저절로 나가지 않는다(주인이 다시 누름).
 //! - 거절(401)이나 리베레토 쪽 꺼짐(404 connection_off)은 멈추고, 기다림을 다 쓰면 gave_up 으로 멈춘다. 멈춘 것은 취소할 수 있다.
@@ -27,6 +29,13 @@ use engram_testkit::{Tmp, Value, json};
 use sha2::{Digest, Sha256};
 
 const TOKEN: &str = "fake-libretto-token-0123456789";
+
+/// 몸의 actor 를 바꾼 것.
+fn with_actor(body: &Value, actor: &str) -> Value {
+    let mut b = body.clone();
+    b["actor"] = json!(actor);
+    b
+}
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -294,10 +303,14 @@ fn only_the_owner_sends_chosen_notes_and_short_drops_are_retried_while_on() {
     assert_eq!(g.body["id"], format!("engram-{tea}-1"));
     assert_eq!(g.body["data"], json!({"doc": format!("engram-{tea}"), "rev": 1, "title": "보이차 노트", "body": body}));
 
-    // 이미 받은 노트는 다시 못 보낸다(고친 글 다시 보내기는 아직 없다)
+    // 받은 글과 똑같으면 다시 못 보낸다. 달라진 곳이 없다
     let p = preview(&mut call, tea);
     assert!(p["blocks"].as_array().unwrap().contains(&json!("already_sent")), "{p}");
-    assert_eq!(p["last"]["answer"], "accepted", "{p}");
+    assert_eq!(
+        (p["last"]["answer"].as_str(), p["same"].as_bool(), p["skipped"].as_bool(), p["diff"]["count"].as_i64()),
+        (Some("accepted"), Some(true), Some(false), Some(0)),
+        "{p}"
+    );
     let (st, out) = send(&mut call, &p, &owner);
     assert_eq!((st, out["error"].as_str()), (409, Some("already_sent")), "{out}");
 
@@ -310,6 +323,107 @@ fn only_the_owner_sends_chosen_notes_and_short_drops_are_retried_while_on() {
         assert_eq!((st, out["error"].as_str()), (409, Some(code)), "{id} {out}");
     }
     assert_eq!(fake.got().len(), 1, "막은 글은 나가지 않는다");
+
+    // 고친 노트 다시 보내기. 고친 노트 목록도 주인만
+    let resends = |call: &mut Call<'_>, q: &str| {
+        let (st, out) = call("GET", &format!("/libretto/resends{q}"), None, &owner);
+        assert_eq!(st, 200, "{out}");
+        out
+    };
+    let (st, out) = call("GET", "/libretto/resends", None, &bot);
+    assert_eq!((st, out["error"].as_str()), (403, Some("token_scope")), "{out}");
+    assert_eq!(resends(&mut call, ""), json!([]));
+    let edit = |changes: Value| {
+        let v: i64 = db.scalar(&format!("select version from core.items where id = {tea}")).unwrap().parse().unwrap();
+        core.call(&format!(
+            "select core.update_item({}, {}, 'user', {tea}, {v}, {}::jsonb, null, null, null)",
+            lit_str(&core.host),
+            core.epoch,
+            lit_str(&changes.to_string())
+        ));
+    };
+    // 태그만 바꾸면 판은 커지지만 나갈 글이 같다: 목록에는 있되 changed 가 false 이고 확인 화면은 여전히 막는다
+    edit(json!({"tags": ["차"]}));
+    let r = resends(&mut call, "");
+    assert_eq!((r.as_array().map(Vec::len), r[0]["item_id"].as_i64(), r[0]["changed"].as_bool()), (Some(1), Some(tea), Some(false)), "{r}");
+    assert!(r[0].get("print").is_none(), "지문은 싣지 않는다 {r}");
+    assert!(preview(&mut call, tea)["blocks"].as_array().unwrap().contains(&json!("already_sent")));
+    // 본문을 고치면 막지 않는다. 달라진 곳은 지난번에 보낸 글과 견준 것이다
+    let old = core.call(&format!("select to_jsonb(body) from core.items where id = {tea}")).as_str().unwrap().to_owned();
+    edit(json!({"body": format!("{}\n덧붙인 문단.\n", old.replace("과 마신 차.", "과 함께 마신 차."))}));
+    let p = preview(&mut call, tea);
+    assert_eq!((p["same"].as_bool(), p["blocks"].clone(), p["diff"]["title"].is_null()), (Some(false), json!([]), true), "{p}");
+    let parts: Vec<(String, String)> = p["diff"]["pieces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|x| x["parts"].as_array().unwrap().clone())
+        .map(|x| (x["k"].as_str().unwrap().to_owned(), x["t"].as_str().unwrap().to_owned()))
+        .collect();
+    assert!(parts.iter().any(|(k, t)| k == "ins" && t.contains("함께")), "{p}");
+    assert!(parts.iter().any(|(k, t)| k == "ins" && t.contains("덧붙인 문단.")), "{p}");
+    assert!(parts.iter().any(|(k, t)| k == "cx" && t.contains("가람 님")), "바뀌지 않은 글은 곁에 보인다 {p}");
+    assert!(!parts.iter().any(|(_, t)| t.contains("127.0.0.1")), "달라진 곳도 나갈 글끼리 견준다 {p}");
+    let r = resends(&mut call, "");
+    assert_eq!((r[0]["changed"].as_bool(), r[0]["skipped"].as_bool(), r[0]["blocks"].clone()), (Some(true), Some(false), json!([])), "{r}");
+
+    // 이번에는 안 보냄: 봇은 못 하고, 주인이 누르면 또 고칠 때까지 목록에서 빠진다(그 노트만 물으면 skipped 로 보인다)
+    let skip = json!({"item": tea, "version": p["item"]["version"], "actor": "user"});
+    let (st, out) = call("POST", "/libretto/skip", Some(with_actor(&skip, "mybot")), &bot);
+    assert_eq!((st, out["error"].as_str()), (403, Some("token_scope")), "{out}");
+    let (st, row) = call("POST", "/libretto/skip", Some(skip.clone()), &owner);
+    assert_eq!((st, row["skip_version"].clone(), row["state"].as_str()), (200, p["item"]["version"].clone(), Some("done")), "{row}");
+    assert_eq!(resends(&mut call, ""), json!([]));
+    let one = resends(&mut call, &format!("?item={tea}"));
+    assert_eq!((one[0]["skipped"].as_bool(), one[0]["changed"].as_bool()), (Some(true), Some(true)), "{one}");
+    assert_eq!(preview(&mut call, tea)["skipped"], true);
+    assert_eq!(fake.for_doc(&format!("engram-{tea}")).len(), 1, "안 보냄은 아무것도 보내지 않는다");
+    for (body, code) in [
+        (json!({"item": tea, "version": 999, "actor": "user"}), "version_conflict"),
+        (json!({"item": retry, "version": 1, "actor": "user"}), "not_sent"),
+        (json!({"item": task, "version": 1, "actor": "user"}), "not_found"),
+    ] {
+        let (st, out) = call("POST", "/libretto/skip", Some(body), &owner);
+        assert_eq!(out["error"].as_str(), Some(code), "{st} {out}");
+    }
+    // 또 고치면 다시 나온다
+    let old = core.call(&format!("select to_jsonb(body) from core.items where id = {tea}")).as_str().unwrap().to_owned();
+    edit(json!({"body": format!("{old}하나 더.\n")}));
+    assert_eq!(resends(&mut call, "")[0]["item_id"].as_i64(), Some(tea));
+
+    // 고친 글 보내기: 같은 doc, 다음 rev, 새 id. 리베레토에서 고친 것이 있으면 덮지 않고 곁에 둔다(held)
+    fake.answer(200, r#"{"state":"held","url":"https://example.com/admin/x"}"#);
+    let p = preview(&mut call, tea);
+    let (st, row) = send(&mut call, &p, &owner);
+    assert_eq!(
+        (st, row["state"].as_str(), row["answer"].as_str(), row["rev"].as_i64()),
+        (200, Some("done"), Some("held"), Some(2)),
+        "{row}"
+    );
+    let g = fake.for_doc(&format!("engram-{tea}"));
+    assert_eq!((g.len(), g[1].body["id"].clone(), g[1].body["data"]["rev"].clone()), (2, json!(format!("engram-{tea}-2")), json!(2)));
+    assert_eq!((g[1].body["type"].as_str(), &g[1].body["data"]["body"]), (Some("draft.put.v1"), &p["body"]));
+    assert_eq!(resends(&mut call, ""), json!([]));
+    // 또 똑같으면 막는다. 리베레토 글 목록에서 그 글(마지막 rev)을 버렸으면 같은 글도 간다
+    let p = preview(&mut call, tea);
+    assert!(p["blocks"].as_array().unwrap().contains(&json!("already_sent")), "{p}");
+    let dropped = |rev: i64| {
+        let list =
+            json!({"from": "2026-12-21", "to": "2026-12-27", "posts": [{"doc": format!("engram-{tea}"), "rev": rev, "state": "dropped"}]});
+        db.scalar(&format!(
+            "insert into core.link_reads (module, kind, answer, read_at) values ('libretto', 'posts.read.v1', {}::jsonb, now()) \
+             on conflict (module, kind) do update set answer = excluded.answer, read_at = excluded.read_at returning 1",
+            lit_str(&list.to_string())
+        ))
+        .unwrap();
+    };
+    dropped(1);
+    assert!(preview(&mut call, tea)["blocks"].as_array().unwrap().contains(&json!("already_sent")), "옛 rev 를 버린 것은 아니다");
+    dropped(2);
+    let p = preview(&mut call, tea);
+    assert_eq!((p["same"].as_bool(), p["blocks"].clone()), (Some(false), json!([])), "{p}");
+    let (st, row) = send(&mut call, &p, &owner);
+    assert_eq!((st, row["state"].as_str(), row["rev"].as_i64()), (200, Some("done"), Some(3)), "{row}");
 
     // 잠시 끊김(503): 켜진 동안 같은 id 로 다시 보낸다
     fake.answer(503, r#"{"error":"store_down","field":"","detail":"잠시"}"#);
