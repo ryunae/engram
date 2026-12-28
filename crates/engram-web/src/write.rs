@@ -767,10 +767,10 @@ async fn task_attach(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<D
     Ok(Done { did: "attached", ..made })
 }
 
-/// 할 일과 상태 동작 뒤 돌아갈 곳: 할 일 다 보기, 그 항목 화면(반복 일정은 연 회차 `?on=` 까지), 일정 화면, 기억 화면. 그 밖은 지금.
+/// 할 일과 상태 동작 뒤 돌아갈 곳: 할 일 다 보기와 인박스, 그 항목 화면(반복 일정은 연 회차 `?on=` 까지), 일정 화면, 기억 화면. 그 밖은 지금.
 fn task_back(form: &Form) -> String {
     match form.get("back") {
-        Some(b) if b == crate::views::tasks::PATH => b.to_owned(),
+        Some(b) if b == crate::views::tasks::PATH || b == crate::views::inbox::PATH => b.to_owned(),
         Some(b) if b.strip_prefix(crate::views::item::PREFIX).is_some_and(digits) => b.to_owned(),
         Some(b)
             if b.strip_prefix(crate::views::item::PREFIX)

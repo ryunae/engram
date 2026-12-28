@@ -1190,7 +1190,8 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Ms(v) => ms::view(v, you),
         Block::Types(v) => note_types::view(v, you),
         Block::Routines(v) => routines::view(v, you),
-        Block::Review(p) => review::view(p),
+        Block::Review(h) => review::view(h),
+        Block::Links(l) => link_rows(l),
         Block::NoteImport(v) => note_import::view(v, you),
     }
 }
@@ -2024,6 +2025,19 @@ pub fn facts(rows: &[(&str, String, Option<String>)]) -> Html {
 /// 누르면 다른 화면으로 가는 줄(공용 부품). 줄 전체가 링크이고 오른쪽 끝에 화살표만 있다. 마우스를 올리면 줄 전체가 밝아진다.
 pub fn link_row(href: &str, body: Html) -> Html {
     html! { a.lrow href=(href) { span.lt { (body) } (icon(Icon::Chev, Size::Small)) } }
+}
+
+/// 누르는 줄 묶음(공용 부품, 화면 아래 「회고 쓰기」, 「인박스」 같은 다른 화면으로 가는 줄).
+pub fn link_rows(l: &crate::doc::LinkRows) -> Html {
+    html! {
+        section.sec data-role=(l.role) aria-label=(l.label) {
+            div.plines {
+                @for (t, u) in &l.rows {
+                    div.pline.run { (link_row(u, html! { span { (t) } })) }
+                }
+            }
+        }
+    }
 }
 
 // --- 공용 부품: 앞뒤로 넘기는 줄, 돈이 오간 줄, 두 값 막대 그림, 비중 막대, 표 (회계 셋째 묶음이 처음 씀, 2026-12-28) ---

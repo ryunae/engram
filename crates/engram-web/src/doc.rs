@@ -226,6 +226,16 @@ pub enum Style {
     Ask,
 }
 
+/// 다른 화면으로 가는 누르는 줄 묶음(공용 부품 `link_row` 를 줄마다 쓴다). 줄 전체가 링크이고 오른쪽에 화살표가 있다.
+#[derive(Clone, Debug)]
+pub struct LinkRows {
+    pub role: &'static str,
+    /// 묶음의 이름(읽어 주기, `aria-label`).
+    pub label: &'static str,
+    /// (글자, 주소).
+    pub rows: Vec<(&'static str, String)>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Section {
     pub role: &'static str,
@@ -347,8 +357,10 @@ pub enum Block {
     Types(Box<crate::note_types::TypesView>),
     /// 루틴(`/about/_routines`, 오늘 했음 표시와 루틴 고치기). 내용과 .md·.json 은 `routines`, HTML 은 `parts::routines`.
     Routines(Box<crate::routines::RoutinesView>),
-    /// 주간 리뷰의 머리(앞뒤 주, 요약)와 아래 링크 줄. 구역은 공용 구역(`Section`)이다.
-    Review(Box<crate::views::review::ReviewPart>),
+    /// 주간 리뷰의 머리(앞뒤 주, 요약). 구역은 공용 구역(`Section`)이다.
+    Review(Box<crate::views::review::ReviewHead>),
+    /// 다른 화면으로 가는 누르는 줄 몇 개(공용).
+    Links(Box<LinkRows>),
     /// 노트 파일 가져오기(`/notes/import`): 양식과 가져온 결과.
     NoteImport(Box<crate::note_import::ImportView>),
     /// 찾기 칸과 그 아래 거르기 칩(공용 부품). 찾기 화면과 식단 표가 쓴다.
@@ -2362,6 +2374,10 @@ fn block_json(b: &Block) -> Value {
         Block::Types(v) => crate::note_types::to_json(v),
         Block::Routines(v) => crate::routines::to_json(v),
         Block::Review(p) => crate::views::review::to_json(p),
+        Block::Links(l) => Value::dict([
+            ("role", Value::str(l.role)),
+            ("links", Value::List(l.rows.iter().map(|(t, u)| Value::dict([("text", Value::str(*t)), ("href", Value::str(u))])).collect())),
+        ]),
         Block::NoteImport(v) => crate::note_import::to_json(v),
     }
 }
@@ -2968,6 +2984,10 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Types(v) => out.push_str(&crate::note_types::to_md(v)),
             Block::Routines(v) => out.push_str(&crate::routines::to_md(v)),
             Block::Review(p) => out.push_str(&crate::views::review::to_md(p)),
+            Block::Links(l) => {
+                l.rows.iter().for_each(|(t, u)| out.push_str(&format!("- [{t}]({u})\n")));
+                out.push('\n');
+            }
             Block::NoteImport(v) => out.push_str(&crate::note_import::to_md(v)),
         }
     }

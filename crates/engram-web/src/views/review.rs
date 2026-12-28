@@ -13,7 +13,7 @@ use jiff::civil::Date;
 
 use crate::Web;
 use crate::api::bearer;
-use crate::doc::{Block, Doc, Group, Kind, Row, Section, StarHead, StarsPage, Style, Tab, You};
+use crate::doc::{Block, Doc, Group, Kind, LinkRows, Row, Section, StarHead, StarsPage, Style, Tab, You};
 use crate::guard::Caller;
 use crate::role;
 use crate::views::item::PREFIX as ITEM;
@@ -27,13 +27,7 @@ pub const OLD_PATH: &str = "/review";
 /// 회고 태그(옛 화면과 같다).
 pub const RETRO: &str = "회고";
 
-/// 리뷰 화면의 두 조각. 머리(앞뒤 주, 요약)는 구역 위에, 링크 줄(회고 쓰기, 옛 화면)은 구역 아래에 둔다.
-#[derive(Clone, Debug)]
-pub enum ReviewPart {
-    Head(ReviewHead),
-    Links(Vec<(&'static str, String)>),
-}
-
+/// 리뷰 화면의 머리(앞뒤 주, 요약). 구역 아래 링크 줄(회고 쓰기, 옛 화면)은 공용 `LinkRows` 다.
 #[derive(Clone, Debug)]
 pub struct ReviewHead {
     pub from: Date,
@@ -221,14 +215,14 @@ pub async fn load(web: &Web, who: &Caller, at: Option<&str>) -> Doc {
         merged: None,
         chips: Vec::new(),
     })));
-    d.blocks.push(Block::Review(Box::new(ReviewPart::Head(head))));
+    d.blocks.push(Block::Review(Box::new(head)));
     d.blocks.push(Block::Section(section(role::RV_DONE, words::RV_DONE, done, words::RV_DONE_EMPTY)));
     if let Some(l) = late {
         d.blocks.push(Block::Section(section(role::RV_LATE, words::RV_LATE, l, words::RV_LATE_EMPTY)));
     }
     d.blocks.push(Block::Section(section(role::RV_RETRO, words::RV_RETRO, retro, words::RV_RETRO_EMPTY)));
     if !links.is_empty() {
-        d.blocks.push(Block::Review(Box::new(ReviewPart::Links(links))));
+        d.blocks.push(Block::Links(Box::new(LinkRows { role: role::RV_LINKS, label: words::RV_WRITE, rows: links })));
     }
     d.stars = Some(StarsPage { side: Some(format!("{}?part={}", stars::PATH, stars::PART)) });
     d
@@ -236,49 +230,29 @@ pub async fn load(web: &Web, who: &Caller, at: Option<&str>) -> Doc {
 
 // --- .json, .md ---
 
-pub fn to_json(p: &ReviewPart) -> Value {
-    match p {
-        ReviewPart::Head(h) => {
-            let pair = |(t, u): &(String, String)| Value::dict([("text", Value::str(t)), ("href", Value::str(u))]);
-            Value::dict([
-                ("role", Value::str(role::REVIEW)),
-                ("from", Value::str(h.from.to_string())),
-                ("to", Value::str(h.to.to_string())),
-                ("range", Value::str(&h.range)),
-                ("prev", pair(&h.prev)),
-                ("next", h.next.as_ref().map_or(Value::Null, pair)),
-                ("this_week", h.this_week.as_deref().map_or(Value::Null, Value::str)),
-                (
-                    "sums",
-                    Value::List(h.sums.iter().map(|(k, v)| Value::dict([("label", Value::str(*k)), ("value", Value::str(v))])).collect()),
-                ),
-            ])
-        }
-        ReviewPart::Links(l) => Value::dict([
-            ("role", Value::str(role::RV_LINKS)),
-            ("links", Value::List(l.iter().map(|(t, u)| Value::dict([("text", Value::str(*t)), ("href", Value::str(u))])).collect())),
-        ]),
-    }
+pub fn to_json(h: &ReviewHead) -> Value {
+    let pair = |(t, u): &(String, String)| Value::dict([("text", Value::str(t)), ("href", Value::str(u))]);
+    Value::dict([
+        ("role", Value::str(role::REVIEW)),
+        ("from", Value::str(h.from.to_string())),
+        ("to", Value::str(h.to.to_string())),
+        ("range", Value::str(&h.range)),
+        ("prev", pair(&h.prev)),
+        ("next", h.next.as_ref().map_or(Value::Null, pair)),
+        ("this_week", h.this_week.as_deref().map_or(Value::Null, Value::str)),
+        ("sums", Value::List(h.sums.iter().map(|(k, v)| Value::dict([("label", Value::str(*k)), ("value", Value::str(v))])).collect())),
+    ])
 }
 
-pub fn to_md(p: &ReviewPart) -> String {
-    match p {
-        ReviewPart::Head(h) => {
-            let mut out = format!("## {}\n\n", h.range);
-            out.push_str(&h.sums.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(" | "));
-            out.push_str(&format!("\n\n- [{}]({})\n", h.prev.0, h.prev.1));
-            if let Some((t, u)) = &h.next {
-                out.push_str(&format!("- [{t}]({u})\n"));
-            }
-            out.push('\n');
-            out
-        }
-        ReviewPart::Links(l) => {
-            let mut out: String = l.iter().map(|(t, u)| format!("- [{t}]({u})\n")).collect();
-            out.push('\n');
-            out
-        }
+pub fn to_md(h: &ReviewHead) -> String {
+    let mut out = format!("## {}\n\n", h.range);
+    out.push_str(&h.sums.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(" | "));
+    out.push_str(&format!("\n\n- [{}]({})\n", h.prev.0, h.prev.1));
+    if let Some((t, u)) = &h.next {
+        out.push_str(&format!("- [{t}]({u})\n"));
     }
+    out.push('\n');
+    out
 }
 
 #[cfg(test)]

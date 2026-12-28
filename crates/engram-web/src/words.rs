@@ -722,6 +722,14 @@ pub fn rt_say(code: &str) -> &'static str {
     }
 }
 
+// 인박스(2026-12-29 옛 화면에서 옮김)
+pub const INBOX_TITLE: &str = "인박스";
+pub const INBOX_DONE: &str = "끝낸 일";
+pub const INBOX_DROPPED: &str = "그만둔 일";
+pub const INBOX_EMPTY: &str = "인박스가 비었습니다";
+pub const INBOX_DONE_EMPTY: &str = "끝낸 일이 없습니다";
+pub const INBOX_DROPPED_EMPTY: &str = "그만둔 일이 없습니다";
+
 // 주간 리뷰(2026-12-29 옛 화면에서 옮김)
 pub const RV_TITLE: &str = "주간 리뷰";
 pub const RV_DONE: &str = "끝낸 일";

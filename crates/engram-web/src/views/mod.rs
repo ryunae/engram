@@ -3,6 +3,7 @@
 pub mod bots;
 pub mod events;
 pub mod find;
+pub mod inbox;
 pub mod item;
 pub mod ledger;
 pub mod libretto;
@@ -222,6 +223,7 @@ pub fn old_address(path: &str, query: Option<&str>) -> Option<String> {
     match path {
         crate::routines::OLD_PATH => Some(crate::routines::PATH.to_owned()),
         review::OLD_PATH => Some(review::href(one("at").and_then(crate::events::day))),
+        inbox::OLD_PATH => Some(inbox::PATH.to_owned()),
         "/search" => {
             let mut q: Vec<(&str, &str)> = one("q").map(|q| ("q", q)).into_iter().collect();
             q.extend(one("k").filter(|k| find::KINDS.iter().any(|(c, _)| c == k)).map(|k| ("k", k)));
@@ -263,6 +265,17 @@ async fn tasks_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
     // 사람이 HTML 한 쪽을 새로 열 때만 론도 작업실을 먼저 물어 본다(.md, .json, 다시 읽기는 읽어 둔 것)
     let fresh = fmt == Format::Html && !partial(req.headers());
     let mut d = tasks::load(&web, &who, &flash, fresh).await;
+    item::link_rows(&mut d);
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 인박스(`/tasks/inbox`, 옛 화면 /inbox 에서 옮김): 프로젝트도 영역도 없는 할 일.
+async fn inbox_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let flash = now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") };
+    let mut d = inbox::load(&web, &who, &flash).await;
     item::link_rows(&mut d);
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
@@ -693,6 +706,9 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/tasks", get(tasks_page))
         .route("/tasks.md", get(tasks_page))
         .route("/tasks.json", get(tasks_page))
+        .route("/tasks/inbox", get(inbox_page))
+        .route("/tasks/inbox.md", get(inbox_page))
+        .route("/tasks/inbox.json", get(inbox_page))
         .route("/events", get(events_page))
         .route("/events.md", get(events_page))
         .route("/events.json", get(events_page))

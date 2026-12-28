@@ -316,6 +316,11 @@ pub const RT_ROW: &str = "routine";
 pub const RT_SET: &str = "routine-set";
 pub const RT_NEW: &str = "routine-new";
 pub const DAY_PICKS: &str = "day-picks";
+/// 인박스(`/tasks/inbox`): 인박스(남은 일), 끝낸 일, 그만둔 일 구역. 할 일 다 보기 아래의 인박스 줄.
+pub const SEC_INBOX_OPEN: &str = "inbox-open";
+pub const SEC_INBOX_DONE: &str = "inbox-done";
+pub const SEC_INBOX_DROPPED: &str = "inbox-dropped";
+pub const TASKS_LINKS: &str = "tasks-links";
 /// 주간 리뷰(`/about/_review`): 머리(앞뒤 주, 요약), 끝낸 일, 밀린 일, 회고 구역, 아래 링크 줄.
 pub const REVIEW: &str = "review";
 pub const RV_DONE: &str = "review-done";

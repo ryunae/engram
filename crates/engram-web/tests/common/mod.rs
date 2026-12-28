@@ -158,6 +158,21 @@ pub fn todos() -> Value {
     json!({"today": "2026-12-28", "total": tasks.len(), "tasks": tasks})
 }
 
+/// 인박스(`GET /project?name=(없음)`, `core.no_project_page` 모양): 프로젝트도 영역도 없는 할 일. 상태마다 날 차례(날짜 없는 것은 뒤),
+/// 끝낸 일과 그만둔 일은 최근 50개와 전체 수다.
+pub fn no_project() -> Value {
+    let t = |id: i64, title: &str, status: &str, day: Option<&str>| json!({"id": id, "kind": "task", "title": title, "status": status, "day": day, "project": null});
+    json!({
+        "project": null,
+        "todo": [t(202, "서류 챙기기", "todo", Some("2026-12-24")), t(221, "자료 보내기", "todo", Some("2026-12-30")), t(231, "책장 정리", "todo", None)],
+        "blocked": [t(203, "견적 답 기다리기", "blocked", Some("2026-12-28"))],
+        "done": [t(101, "우유 사기", "done", Some("2026-12-28")), t(111, "장보기", "done", Some("2026-12-27"))],
+        "cancelled": [],
+        "done_total": 23,
+        "cancelled_total": 0
+    })
+}
+
 /// 가짜 기억(확인필요가 붙은 봇의 기억, 기억 제안 501 의 대상).
 pub const MEMORY_ID: i64 = 511;
 
@@ -2482,6 +2497,8 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
             "/day" if r.path.contains("date=2026-12-27") => yesterday(),
             "/agenda" if r.path.contains("from=2026-12-29&to=2027-01-04") => agenda(),
             "/todos" => todos(),
+            // 인박스: 이름 「(없음)」(퍼센트로 싼 것)
+            "/project" if r.path.contains("name=%28%EC%97%86%EC%9D%8C%29") => no_project(),
             "/period" => {
                 let q = |k: &str| r.path.split(['?', '&']).find_map(|p| p.strip_prefix(k)).unwrap_or("").to_owned();
                 let mut v = period(&q("from="), &q("to="));

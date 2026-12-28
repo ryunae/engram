@@ -1,10 +1,10 @@
-//! 주간 리뷰 화면(`/about/_review`, 2026-12-29 옛 화면에서 옮김)의 머리와 아래 링크 줄. 내용과 .md·.json 은 `crate::views::review` 다.
+//! 주간 리뷰 화면(`/about/_review`, 2026-12-29 옛 화면에서 옮김)의 머리. 내용과 .md·.json 은 `crate::views::review` 다.
 //!
-//! 새 부품을 만들지 않고 공용 부품을 쓴다: 앞뒤로 넘기는 줄(`.step`, 앞날의 주는 없어 다음 단추가 빠질 수 있다), 요약(`sum_line`),
-//! 누르는 줄(`link_row`). 끝낸 일, 밀린 일, 회고는 공용 구역(`section`)이 그린다.
+//! 새 부품을 만들지 않고 공용 부품을 쓴다: 앞뒤로 넘기는 줄(`.step`, 앞날의 주는 없어 다음 단추가 빠질 수 있다), 요약(`sum_line`).
+//! 아래 링크 줄은 공용 `link_rows`, 끝낸 일, 밀린 일, 회고는 공용 구역(`section`)이 그린다.
 
 use super::*;
-use crate::views::review::{ReviewHead, ReviewPart};
+use crate::views::review::ReviewHead;
 
 fn head(h: &ReviewHead) -> Html {
     let this_week = h.this_week.as_ref().map(|u| html! { a.b href=(u) { (words::RV_THIS) } });
@@ -23,21 +23,6 @@ fn head(h: &ReviewHead) -> Html {
     }
 }
 
-fn links(l: &[(&'static str, String)]) -> Html {
-    html! {
-        section.sec data-role=(role::RV_LINKS) aria-label=(words::RV_WRITE) {
-            div.plines {
-                @for (t, u) in l {
-                    div.pline.run { (link_row(u, html! { span { (t) } })) }
-                }
-            }
-        }
-    }
-}
-
-pub fn view(p: &ReviewPart) -> Html {
-    match p {
-        ReviewPart::Head(h) => head(h),
-        ReviewPart::Links(l) => links(l),
-    }
+pub fn view(h: &ReviewHead) -> Html {
+    head(h)
 }

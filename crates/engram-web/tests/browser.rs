@@ -1356,7 +1356,7 @@ fn fail_pages_and_offline_on_every_width() {
     let mut b = Browser::launch();
     for (w, h, kind) in VIEWS {
         for (name, site_ports, path, fail_kind) in
-            [("missing", (s.local, s.served), "/inbox?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
+            [("missing", (s.local, s.served), "/people?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
         {
             let mut view = View::new(w, h);
             if kind == "phone" {
@@ -3177,6 +3177,69 @@ fn review_page_fits_every_width() {
             }
         }
     }
+}
+
+/// 인박스(`/tasks/inbox`)를 네 폭과 밝음·어둠에서 연다. 가로로 넘치지 않고, 누르는 것은 44 이상, 구역 셋(인박스, 끝낸 일, 그만둔 일),
+/// 줄은 항목 링크다. 할 일 다 보기 아래의 인박스 줄은 줄 전체를 누른다. 보기만 했으니 쓰기가 없다.
+#[test]
+fn inbox_page_fits_every_width() {
+    let (api, _, calls) = fake_api_calls(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in VIEWS {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            for (path, name) in [("/tasks/inbox", "inbox"), ("/tasks", "tasks-inbox-link")] {
+                let mut p = b.page(view.clone(), move |r| forward(open, to, true, r));
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                p.idle(100);
+                let what = format!("{name} {w} {scheme}");
+                let mut a = Asserts::default();
+                if path == "/tasks/inbox" {
+                    a.eq(p.count("[data-section^=inbox-]"), 3, format!("{what} 구역 셋"));
+                    a.ok(p.count("[data-section=inbox-open] a[href^='/items/']") >= 4, format!("{what} 줄은 항목 링크"));
+                } else {
+                    p.eval("document.querySelector('[data-role=tasks-links]').scrollIntoView()");
+                    p.idle(50);
+                }
+                let link = p.eval(
+                    "(() => { const e = document.querySelector('[data-role=tasks-links] a.lrow'); if (!e) return null; const r = e.getBoundingClientRect(); return [r.width, r.height]; })()",
+                );
+                if path == "/tasks" {
+                    a.ok(
+                        link.as_array().is_some_and(|x| x[1].as_f64().unwrap() >= 44.0 && x[0].as_f64().unwrap() >= 200.0),
+                        format!("{what} 인박스 줄 {link}"),
+                    );
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("{name}-{w}-{scheme}"), w, h, path == "/tasks/inbox");
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+    assert!(calls.lock().unwrap().iter().all(|c| c.0 == "GET" || c.1 == "/recent"), "보기만 했다");
 }
 
 /// 노트 파일 가져오기(`/notes/import`): 네 폭과 밝음·어둠에서 양식을 열고, 파일 셋(하나는 그림)을 골라 보내 결과를 본다.
