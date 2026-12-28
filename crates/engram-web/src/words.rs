@@ -464,6 +464,9 @@ pub const FIND_TITLE: &str = "찾기";
 pub const SEAT_TITLE: &str = "기기 승인";
 pub const ITEM_TITLE: &str = "항목";
 pub const ITEM_SAVE: &str = "저장";
+/// 거절 페이지의 친 글 양식(받지 못한 쓰기).
+pub const KEPT_NOTE: &str = "친 글은 남겨 두었습니다. 다시 연결되면 저장해 주세요.";
+pub const KEPT_SEND: &str = "다시 저장";
 pub const ITEM_CANCEL: &str = "그만 고치기";
 pub const ITEM_OPEN_OLD: &str = "옛 화면에서 열기";
 pub const ITEM_TITLE_LABEL: &str = "제목";

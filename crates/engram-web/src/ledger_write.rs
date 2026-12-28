@@ -738,6 +738,20 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
         };
         if d.error.is_none() {
             d.status = *status;
+        } else if let Some(f) = d.fail_mut() {
+            // 화면을 다시 그리지 못했으면(API 가 꺼짐 등) 친 값을 거절 페이지에 남긴다. 고른 칸(통장, 분류)은 숨은 칸으로 간다
+            let shown = [
+                ("amount", words::LG_T_AMOUNT, false),
+                ("date", words::LG_T_DATE, false),
+                ("counterparty", words::LG_T_COUNTERPARTY, false),
+                ("memo", words::LG_T_MEMO, false),
+            ];
+            let to = if action.name == "ledger_add" {
+                crate::actions::find("ledger_add").path.to_owned()
+            } else {
+                format!("{}/redo", txn_href(first))
+            };
+            f.kept = Some(crate::doc::Kept::of(to, form, &shown));
         }
         crate::views::fill_menu(web, who, &mut d).await;
         return crate::views::render(web, &d, Format::Html);

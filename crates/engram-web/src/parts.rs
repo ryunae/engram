@@ -333,9 +333,29 @@ pub fn fail(f: &FailView) -> Html {
             @if !f.go.is_empty() {
                 div.acts {
                     @for (i, (g, href)) in f.go.iter().enumerate() {
-                        a.b.p[i == 0] href=(href) data-go=(g.code()) { (icon(go_icon(*g), Size::Row)) span { (g.label()) } }
+                        a.b.p[i == 0 && f.kept.is_none()] href=(href) data-go=(g.code()) { (icon(go_icon(*g), Size::Row)) span { (g.label()) } }
                     }
                 }
+            }
+            @if let Some(k) = &f.kept { (kept_form(k)) }
+        }
+    }
+}
+
+/// 받지 못한 쓰기의 친 글(공용 부품). 같은 곳으로 다시 보내는 양식이고 칸 모양은 고치기 양식과 같다(`.fld`, `textarea.area`).
+fn kept_form(k: &crate::doc::Kept) -> Html {
+    html! {
+        form.edit method="post" action=(k.action) data-role=(role::KEPT) {
+            p.hint { (words::KEPT_NOTE) }
+            @for x in &k.fields {
+                @match (x.label, x.long) {
+                    (None, _) => input type="hidden" name=(x.name) value=(x.value);,
+                    (Some(l), true) => label.fld { span.lb { (l) } textarea.area name=(x.name) rows="10" { (x.value) } },
+                    (Some(l), false) => label.fld { span.lb { (l) } span.in { input type="text" name=(x.name) value=(x.value) autocomplete="off"; } },
+                }
+            }
+            div.acts {
+                button.b.p type="submit" { (icon(Icon::Accept, Size::Row)) span { (words::KEPT_SEND) } }
             }
         }
     }

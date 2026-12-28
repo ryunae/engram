@@ -285,6 +285,10 @@ async fn save_again(web: &Web, who: &Caller, book: &str, at: &str, form: &[(Stri
     if d.error.is_none() && d.fail_mut().is_none() {
         d.status = status;
         d.toast = Some(crate::doc::Toast { code, text: words::ms_say(code).to_owned(), warn: true, undo: None });
+    } else if let Some(f) = d.fail_mut() {
+        // 글을 다시 그리지 못했으면(API 가 꺼짐 등) 친 글을 거절 페이지에 남긴다
+        let shown = [("title", words::MS_F_TITLE, false), ("synopsis", words::MS_F_SYNOPSIS, true), ("body", words::MS_F_BODY, true)];
+        f.kept = Some(crate::doc::Kept::of(ms::piece_path(book, at), form, &shown));
     }
     crate::views::fill_menu(web, who, &mut d).await;
     crate::views::render(web, &d, Format::Html)

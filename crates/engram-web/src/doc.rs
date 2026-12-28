@@ -744,6 +744,45 @@ pub struct FailView {
     pub go: Vec<(Go, String)>,
     /// 몇 초 뒤 다시 열어 보는가(API 에 닿지 않은 화면 읽기만).
     pub retry: Option<u32>,
+    /// 받지 못한 쓰기의 친 글. 그 화면을 다시 그리지 못했을 때(API 가 꺼짐 등) 친 글을 잃지 않게 같은 곳으로 다시 보내는 양식을 둔다.
+    pub kept: Option<Kept>,
+}
+
+/// 받지 못한 쓰기의 친 글(거절 페이지의 다시 보내기 양식, 공용 부품). 칸은 보낸 차례대로이고, 보이는 이름이 없는 칸은 숨은 칸이다.
+#[derive(Clone, Debug)]
+pub struct Kept {
+    /// 다시 보낼 곳(POST).
+    pub action: String,
+    pub fields: Vec<KeptField>,
+}
+
+#[derive(Clone, Debug)]
+pub struct KeptField {
+    pub name: String,
+    pub value: String,
+    /// 보이는 이름. 없으면 숨은 칸.
+    pub label: Option<&'static str>,
+    /// 여러 줄 칸(본문).
+    pub long: bool,
+}
+
+impl Kept {
+    /// 받은 칸 그대로. `shown` 에 든 칸(이름, 보이는 이름, 여러 줄)만 보이고 나머지는 숨은 칸이다. 빈 보이는 칸도 남긴다.
+    pub fn of(action: String, form: &[(String, String)], shown: &[(&str, &'static str, bool)]) -> Kept {
+        let fields = form
+            .iter()
+            .map(|(name, value)| {
+                let look = shown.iter().find(|(n, _, _)| n == name);
+                KeptField {
+                    name: name.clone(),
+                    value: if look.is_some_and(|l| l.2) { value.replace("\r\n", "\n") } else { value.clone() },
+                    label: look.map(|l| l.1),
+                    long: look.is_some_and(|l| l.2),
+                }
+            })
+            .collect();
+        Kept { action, fields }
+    }
 }
 
 impl FailView {
@@ -1288,7 +1327,7 @@ impl Doc {
     /// 거절 페이지(화면 31). `old` 는 옛 화면 주소(그곳에서 하라고 할 때). 갈래마다 기본으로 갈 곳을 둔다.
     pub fn fail(status: u16, code: &'static str, old: Option<(String, String)>) -> Doc {
         let kind = FailKind::of(code);
-        let mut f = FailView { kind, code, text: words::reason(code).to_owned(), go: Vec::new(), retry: None };
+        let mut f = FailView { kind, code, text: words::reason(code).to_owned(), go: Vec::new(), retry: None, kept: None };
         if let Some((_, href)) = old {
             f.add(Go::Old, href, false);
         }
@@ -2279,6 +2318,11 @@ fn block_json(b: &Block) -> Value {
             ];
             if let Some(s) = f.retry {
                 m.push(("retry_after", Value::int(i128::from(s))));
+            }
+            if let Some(k) = &f.kept {
+                let fields =
+                    k.fields.iter().map(|x| Value::dict([("name", Value::str(&x.name)), ("value", Value::str(&x.value))])).collect();
+                m.push(("kept", Value::dict([("action", Value::str(&k.action)), ("fields", Value::List(fields))])));
             }
             Value::Dict(m.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
         }

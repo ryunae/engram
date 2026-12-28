@@ -1925,6 +1925,22 @@ async fn edit_again(web: &Web, who: &Caller, id: &str, form: &Form, status: u16,
         crate::views::tri::item_page(web, who, &mut d, id).await;
         d.status = status;
         d.toast = Some(crate::doc::Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
+    } else if let Some(f) = d.fail_mut()
+        && digits(id)
+    {
+        // 양식을 다시 그리지 못했으면(API 가 꺼짐 등) 친 글을 거절 페이지에 남긴다
+        let shown = [
+            ("title", words::ITEM_TITLE_LABEL, false),
+            ("day", words::ITEM_DAY_LABEL, false),
+            ("end_day", words::ITEM_END_DAY_LABEL, false),
+            ("start", words::ITEM_START_LABEL, false),
+            ("end", words::ITEM_END_LABEL, false),
+            ("repeat", words::ITEM_REPEAT_LABEL, false),
+            ("project", words::ITEM_PROJECT_LABEL, false),
+            ("body", words::ITEM_BODY_LABEL, true),
+            ("tags", words::ITEM_TAGS_LABEL, false),
+        ];
+        f.kept = Some(crate::doc::Kept::of(format!("{}{id}", item::PREFIX), &form.0, &shown));
     }
     crate::views::fill_menu(web, who, &mut d).await;
     crate::views::render(web, &d, Format::Html)
