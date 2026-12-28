@@ -722,12 +722,15 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, vals: &[Strin
     }
     // 내역 추가는 API 에 열쇠가 없어 두 번 누르면 거래가 둘 생긴다. 양식 열쇠로 한 번만 한다(`once`)
     let work = || act(web, who, action.name, vals, form);
-    // 판(v)을 든 양식(거래 고치기, 검토, 버리기, 취소), 보여 준 건수(expect)를 든 한 번에 확정, 묶음 번호가 주소에 든 확정 취소는
-    // 같은 것이 다시 오면(두 번 누름) 다시 하지 않고 첫째의 답을 준다. 둘째를 그대로 하면 「그사이 바뀌었다」나
-    // 「이미 정한 내역」으로 떠서 제 첫째가 된 것을 거절로 보였다
+    // 판(v)을 든 양식(거래 고치기, 검토, 버리기, 취소), 보여 준 건수(expect)를 든 한 번에 확정, 거래마다 판(it=번호-판)을 든
+    // 묶음 수정과 확인, 임시 저장 확정, 잔액 맞추기, 묶음 번호가 주소에 든 확정 취소는 같은 것이 다시 오면(두 번 누름) 다시 하지
+    // 않고 첫째의 답을 준다. 둘째를 그대로 하면 「그사이 바뀌었다」「이미 정한 내역」「임시 저장이 아닙니다」로 떠서 제 첫째가
+    // 된 것을 거절로 보였다(잔액 맞추기는 대조 기록이 하나 더 남았다)
     let path = vals.join("/");
     let again = match action.name {
-        "ledger_auto" => Some(crate::once::same_exact(who, action.name, &path, form)),
+        "ledger_auto" | "ledger_reclass" | "ledger_confirm" | "ledger_unverified" | "ledger_post" | "ledger_opening" => {
+            Some(crate::once::same_exact(who, action.name, &path, form))
+        }
         "ledger_undo" => Some(crate::once::same_path(who, action.name, &path)),
         _ => crate::once::same_form(who, action.name, &path, form),
     };

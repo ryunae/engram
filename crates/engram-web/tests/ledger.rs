@@ -572,6 +572,10 @@ fn review_writes_reach_the_api() {
     // 묶음 모두 확인, 확인 못 함
     assert_eq!(location(&post(s.served, "/ledger/review/confirm", its)), "/ledger/review?did=ledger_confirmed&n=3");
     assert!(sent(&calls, "/ledger/reclass").pop().unwrap().get("account").is_none(), "모두 확인은 분류를 바꾸지 않는다");
+    // 두 번 누르면 둘째도 첫째의 답(「그사이 거래가 바뀌었다」가 아니라). 다시 보내지 않는다
+    let n = sent(&calls, "/ledger/reclass").len();
+    assert_eq!(location(&post(s.served, "/ledger/review/confirm", its)), "/ledger/review?did=ledger_confirmed&n=3");
+    assert_eq!(sent(&calls, "/ledger/reclass").len(), n);
     assert_eq!(location(&post(s.served, "/ledger/review/unverified", &format!("it={MART}-2"))), "/ledger/review?did=ledger_unverified");
     assert_eq!(sent(&calls, "/ledger/reclass").pop().unwrap()["unverified"], true);
     assert!(get(s.served, "/ledger/review?did=ledger_confirmed&n=3").text().contains("3건"));
@@ -856,6 +860,13 @@ fn balances_show_checks_and_fix_forms() {
         (sent_b["account"].as_str(), sent_b["as_of"].as_str(), sent_b["balance"].as_i64(), sent_b["actor"].as_str()),
         (Some("AST.BANK.MAIN"), Some("2026-11-30"), Some(1_250_000), Some("user"))
     );
+    // 두 번 누르면 둘째도 첫째의 답(맞춘 뒤라 「장부 잔액과 같습니다」로 대조 기록을 하나 더 남기지 않는다)
+    let n = sent(&calls, "/ledger/opening").len();
+    assert_eq!(
+        location(&post(s.served, "/ledger/balances/fix", "account=AST.BANK.MAIN&as_of=2026-11-30&balance=1%2C250%2C000")),
+        "/ledger/balances?did=ledger_opened"
+    );
+    assert_eq!(sent(&calls, "/ledger/opening").len(), n);
     assert_eq!(
         location(&post(s.served, "/ledger/balances/fix", &format!("account=AST.BANK.MAIN&as_of=2026-12-28&balance={MAIN_NOW}"))),
         "/ledger/balances?did=ledger_balance_same"
