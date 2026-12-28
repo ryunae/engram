@@ -211,7 +211,7 @@ fn past(c: &Ctx, yesterday: &Value, today: &Value) -> Section {
     Section {
         role: role::SEC_PAST,
         title: words::SEC_PAST,
-        note: Some(words::SEC_PAST_NOTE),
+        note: None,
         style: Style::Past,
         groups: vec![Group { label: Some(words::YESTERDAY.to_owned()), rows: y }, Group { label: Some(words::TODAY.to_owned()), rows: t }],
         empty: words::EMPTY_PAST,
@@ -298,7 +298,7 @@ fn live(c: &Ctx, sets: &Value) -> Section {
     Section {
         role: role::SEC_LIVE,
         title: words::SEC_LIVE,
-        note: Some(words::SEC_LIVE_NOTE),
+        note: None,
         style: Style::List,
         groups,
         empty: words::EMPTY_LIVE,
@@ -314,7 +314,7 @@ fn waiting(c: &Ctx, list: &Value) -> (Section, usize) {
     let sec = Section {
         role: role::SEC_WAITING,
         title: words::SEC_WAITING,
-        note: Some(words::SEC_WAITING_NOTE),
+        note: None,
         style: Style::Ask,
         groups: vec![Group { label: None, rows }],
         empty: words::EMPTY_WAITING,

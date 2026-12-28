@@ -518,8 +518,9 @@ fn item_page_and_edit_on_every_width() {
                 a.ok((prev.y - next.y).abs() < 1.0 && next.x > prev.x, format!("{what} 앞 쪽과 다음 쪽은 한 줄 {prev:?} {next:?}"));
             } else if name == "task" || name == "event" {
                 // 자세히 칸: 이름 칸은 한 줄, 값은 이름 옆(폰도 같은 줄)
-                // 할 일은 상태, 프로젝트, 사람과 장소(비어도 연결 단추), 앞일, 뒷일
-                let keys = 5;
+                // 할 일은 프로젝트, 사람과 장소(비어도 연결 단추), 앞일, 뒷일(열린 할 일은 상태 줄 없음)
+                // 일정은 날짜, 시각, 반복, 프로젝트, 사람과 장소
+                let keys = if name == "task" { 4 } else { 5 };
                 a.eq(p.count("[data-role=plan] > div"), keys, format!("{what} 자세히 줄"));
                 let dt = p.rect("[data-role=plan] > div dt");
                 let dd = p.rect("[data-role=plan] > div dd");
@@ -711,13 +712,16 @@ fn bots_and_set_pages_fit_every_width() {
             match name {
                 "bots" => {
                     a.eq(p.count("[data-role=bot]"), 2, format!("{what} 봇 카드 둘"));
-                    a.eq(p.count("[data-role=bot-state][data-state=live]"), 1, format!("{what} 하는 중 하나"));
-                    a.eq(p.count("[data-role=notice][data-code=modules_moved]"), 1, format!("{what} 연결 화면으로 가는 안내"));
+                    // 하는 중, 쉬는 중은 당연한 상태라 칩이 없다(나를 기다림만)
+                    a.eq(p.count("[data-role=bot-state][data-state=live]"), 0, format!("{what} 하는 중 칩 없음"));
+                    a.eq(p.count("[data-role=notice][data-code=modules_moved]"), 0, format!("{what} 옮겼다는 안내 줄 없음"));
                     a.eq(p.count("[data-role=switch]"), 0, format!("{what} 스위치는 연결 화면에"));
-                    // 상태 칩은 이름 줄 오른쪽(카드 안)
-                    let card = p.rect("[data-role=bot]");
-                    let chip = p.rect("[data-role=bot] [data-role=bot-state]");
-                    a.ok(chip.x + chip.w <= card.x + card.w + 0.5, format!("{what} 상태 칩이 카드 안 {card:?} {chip:?}"));
+                    // 상태 칩이 있으면 이름 줄 오른쪽(카드 안)
+                    if p.count("[data-role=bot] [data-role=bot-state]") > 0 {
+                        let card = p.rect("[data-role=bot]:has([data-role=bot-state])");
+                        let chip = p.rect("[data-role=bot] [data-role=bot-state]");
+                        a.ok(chip.x + chip.w <= card.x + card.w + 0.5, format!("{what} 상태 칩이 카드 안 {card:?} {chip:?}"));
+                    }
                 }
                 "bot" => a.eq(p.count("[data-role=bot]"), 1, format!("{what} 봇 카드 하나")),
                 "set-live" => {
@@ -1920,9 +1924,13 @@ fn tasks_and_link_pages_fit_every_width() {
                     }
                     "note-acts" => {
                         a.eq(p.count("[data-role=item-acts] [data-action=item_trash]"), 1, format!("{what} 휴지통 단추"));
-                        let edit = p.rect("[data-role=item-acts] [data-action=edit]");
-                        let trash = p.rect("[data-role=item-acts] [data-action=item_trash]");
-                        a.ok((edit.y - trash.y).abs() < 1.0, format!("{what} 고치기와 휴지통은 한 줄 {edit:?} {trash:?}"));
+                        // 되돌리기 어려운 단추(휴지통)는 맨 뒤
+                        let last = p.eval(
+                            "(() => { const t = document.querySelector('[data-role=item-acts] [data-action=item_trash]'); \
+                             const all = [...document.querySelectorAll('[data-role=item-acts] [data-action]')]; \
+                             return all[all.length - 1] === t; })()",
+                        );
+                        a.ok(last.as_bool() == Some(true), format!("{what} 휴지통은 맨 뒤"));
                     }
                     _ => {
                         a.eq(p.count("[data-role=item-acts] [data-action=task_reopen]"), 1, format!("{what} 다시 열기 단추"));

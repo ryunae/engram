@@ -512,7 +512,7 @@ fn map_doc(map: &Value, you: You) -> Doc {
     d.blocks.push(Block::Section(Section {
         role: "stars",
         title: words::STARS_BIG,
-        note: Some(words::STARS_BIG_NOTE),
+        note: None,
         style: Style::List,
         groups: vec![Group { label: None, rows: on.iter().map(|x| star_row(&stars, x)).collect() }],
         empty: words::STARS_EMPTY,
@@ -532,7 +532,7 @@ fn small_doc(map: &Value, you: You) -> Doc {
         name: words::STARS_SMALL.to_owned(),
         crumbs: vec![(words::STARS_TITLE.to_owned(), PATH.to_owned())],
         counts: vec![words::stars_n(small.len())],
-        note: Some(words::STARS_SMALL_NOTE.to_owned()),
+        note: None,
         split: None,
         split_open: None,
         fix_open: None,
@@ -780,7 +780,7 @@ fn star_doc(web: &Web, v: &Value, ask: &Ask<'_>, you: You) -> Doc {
             })
             .collect();
         if !sets.is_empty() {
-            d.blocks.push(Block::Section(section("sets", words::SEC_STAR_SETS, Some(words::SEC_STAR_SETS_NOTE), sets, words::EMPTY_SETS)));
+            d.blocks.push(Block::Section(section("sets", words::SEC_STAR_SETS, None, sets, words::EMPTY_SETS)));
         }
     }
     crate::views::item::link_rows(&mut d);
@@ -1148,11 +1148,8 @@ fn rest_doc(web: &Web, v: &Value, t: &Target, ask: &Ask<'_>, you: You) -> Doc {
     let today = today_of(web);
     let counts = get(v, "counts").cloned().unwrap_or(Value::Null);
     let float = *t == Target::Floating;
-    let (name, note, path) = if float {
-        (words::STARS_FLOATING, words::STARS_FLOATING_NOTE, format!("{PREFIX}_floating"))
-    } else {
-        (words::STARS_MEMORY, words::STARS_MEMORY_NOTE, format!("{PREFIX}_memory"))
-    };
+    let (name, path) =
+        if float { (words::STARS_FLOATING, format!("{PREFIX}_floating")) } else { (words::STARS_MEMORY, format!("{PREFIX}_memory")) };
     let counts_line = if float {
         let c = counts_line(count(&counts, "notes"), count(&counts, "tasks"), count(&counts, "events"), 0);
         if c.is_empty() { vec![words::star_count(words::KIND_NOTE, 0)] } else { c }
@@ -1168,7 +1165,7 @@ fn rest_doc(web: &Web, v: &Value, t: &Target, ask: &Ask<'_>, you: You) -> Doc {
         name: name.to_owned(),
         crumbs: vec![(words::STARS_TITLE.to_owned(), PATH.to_owned())],
         counts: counts_line,
-        note: Some(note.to_owned()),
+        note: None,
         split: None,
         split_open: None,
         fix_open: None,

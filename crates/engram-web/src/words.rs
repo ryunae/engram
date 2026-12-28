@@ -20,7 +20,6 @@ pub const BAND_MORE_A: &str = "외 ";
 pub const BAND_MORE_B: &str = "건";
 /// 옛 화면에서 여는 것(`/old`).
 pub const OLD_TITLE: &str = "아직 옛 화면에 있는 것";
-pub const OLD_NOTE: &str = "새 화면으로 옮기면 목록에서 빠집니다";
 pub const MAIN_NAV: &str = "화면";
 pub const SKIP: &str = "본문으로";
 
@@ -28,11 +27,8 @@ pub const SKIP: &str = "본문으로";
 pub const NOW_TITLE: &str = "지금";
 pub const NOW_LABEL: &str = "지금";
 pub const SEC_PAST: &str = "지난 것";
-pub const SEC_PAST_NOTE: &str = "위로 갈수록 오래된 것";
 pub const SEC_SCORE: &str = "오늘 흐름";
-pub const SEC_SCORE_NOTE: &str = "나와 봇이 한 일, 시각 순";
 pub const SEC_WAITING: &str = "나를 기다리는 것";
-pub const SEC_WAITING_NOTE: &str = "봇이 남긴 제안. 받아들일지는 사람만 정한다";
 pub const SEC_TODAY: &str = "오늘 안에";
 pub const SEC_AHEAD: &str = "앞으로";
 // 할 일 다 보기(`/tasks`)
@@ -43,7 +39,6 @@ pub const SEC_TASKS_AHEAD: &str = "날짜 있는 할 일";
 pub const SEC_TASKS_AHEAD_NOTE: &str = "내일부터";
 pub const SEC_TASKS_UNDATED: &str = "날짜 없는 할 일";
 pub const SEC_TASKS_DONE: &str = "오늘 끝낸 일";
-pub const SEC_TASKS_DONE_NOTE: &str = "다시 열 수 있다";
 pub const EMPTY_TASKS_LATE: &str = "밀린 일이 없습니다";
 pub const EMPTY_TASKS_TODAY: &str = "오늘 할 일이 없습니다";
 pub const EMPTY_TASKS_AHEAD: &str = "날짜를 정한 할 일이 없습니다";
@@ -59,7 +54,6 @@ pub const EMPTY_WAITING: &str = "기다리는 것이 없습니다";
 pub const EMPTY_TODAY: &str = "오늘 남은 할 일이 없습니다";
 pub const EMPTY_AHEAD: &str = "다가오는 일정이 없습니다";
 pub const SEC_LIVE: &str = "봇이 하는 중";
-pub const SEC_LIVE_NOTE: &str = "10분 안에 쓴 봇. 시작과 끝만 보인다";
 pub const EMPTY_LIVE: &str = "지금 하는 봇이 없습니다";
 pub const LIVE_ENDED: &str = "한 시간 안에 끝남";
 
@@ -85,13 +79,9 @@ pub const MODULES_TITLE: &str = "안쪽 모듈";
 pub const MODULES_NOTE: &str = "엔그램 안에서 도는 모듈. 설정 파일의 [modules] enabled 가 정합니다";
 pub const MODULE_ON: &str = "켜짐";
 pub const MODULE_OFF: &str = "꺼짐";
-/// 봇 화면 아래의 안내(모듈 목록과 론도 스위치가 있던 자리).
-pub const MODULES_MOVED: &str = "모듈 목록과 론도 스위치는 연결 화면으로 옮겼습니다.";
-pub const MODULES_MOVED_GO: &str = "연결 열기";
 
 // 연결(바깥 모듈)과 모듈 화면
 pub const LINKS_TITLE: &str = "연결";
-pub const LINKS_NOTE: &str = "바깥 모듈과 무엇이 오가는지 정합니다. 켜면 메뉴에 그 모듈의 화면이 생기고 끄면 사라집니다.";
 /// 폰 아래 막대에 모듈 칸이 다 들지 않을 때 연결 화면으로 가는 칸.
 pub const MENU_MORE: &str = "모듈";
 pub const RONDO: &str = "론도";
@@ -120,7 +110,6 @@ pub const LIBRETTO_IN: &str = "받았다는 답, 글 목록(상태, 읽음)";
 pub const LIBRETTO_RULE: &str = "켜도 저절로 나가는 글은 없습니다. 노트에서 보낼 글을 확인하고 누른 글만 초안으로 가고, 보낸 뒤 글의 원본은 리베레토입니다. 민감 태그, 숨긴 영역의 노트, 엔그램 안쪽 주소는 나가지 않습니다. 끄면 기다리던 보내기도 멈추고, 다시 켜도 저절로 나가지 않습니다. 글 목록은 켜져 있을 때만 읽어 오고, 리베레토 화면이나 보낸 노트를 열 때, 노트를 보낸 뒤, 그리고 한 시간마다 읽습니다.";
 pub const NOT_ENABLED: &str = "설정 파일의 [modules] enabled 에 없어 켤 수 없습니다";
 pub const RONDO_MEMS: &str = "론도가 읽는 기억";
-pub const RONDO_MEMS_NOTE: &str = "론도 태그를 단 확정 기억. 켜져 있으면 론도가 이것만 읽어 갑니다";
 pub const RONDO_MEMS_EMPTY: &str = "론도 태그를 단 확정 기억이 없습니다. 기억에 론도 태그를 달면 여기에 보입니다.";
 pub const LINK_OFF_GO: &str = "연결에서 켜기";
 pub const LINK_WAITING_GO: &str = "연결 화면";
@@ -177,13 +166,6 @@ pub fn link_soon_note(title: &str) -> String {
     )
 }
 
-/// 모듈 화면에서 그 모듈 프로젝트가 채울 자리.
-pub fn module_slot(title: &str) -> String {
-    format!(
-        "{title} 쪽에서 정할 자리입니다. {title} 프로젝트에서 설계 중인 화면이 여기에 들어옵니다. 엔그램은 자리, 상태, 주고받는 약속만 먼저 만듭니다."
-    )
-}
-
 // 리베레토로 보내기(노트 화면의 칸, 보내기 전 확인, 보낸 줄 하나, 리베레토 화면의 손볼 글과 보낸 글)
 pub const LIB_SEND: &str = "리베레토로 보내기";
 pub const LIB_CHECK: &str = "보낼 글 확인";
@@ -196,11 +178,9 @@ pub const LIB_NOTE_OPEN: &str = "노트 열기";
 pub const LIB_BACK_MODULE: &str = "리베레토 화면으로";
 pub const LIB_BODY: &str = "나갈 본문";
 pub const LIB_FIX: &str = "손볼 글";
-pub const LIB_FIX_NOTE: &str =
-    "다시 보낼 차례이거나 멈춘 글, 보낸 뒤 고친 노트, 리베레토에서 마무리할 글. 제목을 누르면 보낼 글이나 리베레토를 엽니다";
 pub const LIB_FIX_EMPTY: &str = "손볼 글이 없습니다.";
 pub const LIB_SENT: &str = "보낸 글";
-pub const LIB_SENT_NOTE: &str = "엔그램에서 보낸 글. 보낸 뒤 글의 원본은 리베레토입니다";
+pub const LIB_SENT_NOTE: &str = "보낸 뒤 글의 원본은 리베레토입니다";
 pub const LIB_SENT_EMPTY: &str = "아직 보낸 글이 없습니다. 노트 화면의 리베레토로 보내기에서 보냅니다.";
 pub const LIB_AFTER: &str = "보내면 리베레토에 초안으로 들어가고, 그 뒤 글의 원본은 리베레토입니다. 엔그램 노트를 고쳐도 리베레토 글은 \
      저절로 바뀌지 않고, 고친 글은 달라진 곳을 보고 다시 보냅니다.";
@@ -410,19 +390,18 @@ pub const ITEM_OPEN_OLD: &str = "옛 화면에서 열기";
 pub const ITEM_TITLE_LABEL: &str = "제목";
 pub const ITEM_BODY_LABEL: &str = "본문";
 pub const ITEM_DAY_LABEL: &str = "날짜";
-pub const ITEM_DAY_HINT: &str = "2026-12-28, 오늘, 내일처럼. 비우면 날짜 없음";
+pub const ITEM_DAY_HINT: &str = "2026-12-28, 오늘, 내일처럼";
 pub const ITEM_START_LABEL: &str = "시작 시각";
 pub const ITEM_START_HINT: &str = "14:30처럼. 비우면 하루 종일";
 pub const ITEM_END_LABEL: &str = "끝 시각";
-pub const ITEM_END_HINT: &str = "15:30처럼. 비우면 끝 시각 없음";
+pub const ITEM_END_HINT: &str = "15:30처럼";
 pub const ITEM_END_DAY_LABEL: &str = "끝 날";
-pub const ITEM_END_DAY_HINT: &str = "여러 날 일정의 마지막 날. 비우면 하루";
+pub const ITEM_END_DAY_HINT: &str = "여러 날 일정의 마지막 날";
 pub const ITEM_REPEAT_LABEL: &str = "반복";
-pub const ITEM_REPEAT_HINT: &str = "매일, 평일, 매주 월 수, 격주 화, 매달 | 10번, 매년 | 2027-12-31까지처럼. 비우면 반복 없음";
+pub const ITEM_REPEAT_HINT: &str = "매일, 평일, 매주 월 수, 격주 화, 매달 | 10번, 매년 | 2027-12-31까지처럼";
 pub const ITEM_PROJECT_LABEL: &str = "프로젝트";
-pub const ITEM_PROJECT_HINT: &str = "프로젝트 이름. 비우면 뺀다";
 pub const ITEM_TAGS_LABEL: &str = "태그";
-pub const ITEM_TAGS_HINT: &str = "띄어쓰기나 쉼표로 나눈다. 비우면 모두 뗀다";
+pub const ITEM_TAGS_HINT: &str = "띄어쓰기나 쉼표로 나눈다";
 // 할 일·일정 자세히(화면 14)
 pub const PLAN_STATUS: &str = "상태";
 pub const PLAN_DAY: &str = "날짜";
@@ -441,14 +420,12 @@ pub const LINK_FIND: &str = "찾기";
 pub const LINK_CLOSE: &str = "닫기";
 pub const LINK_FIND_LABEL: &str = "이름으로 좁히기";
 pub const LINK_BEFORE_TITLE: &str = "앞일 연결";
-pub const LINK_BEFORE_NOTE: &str = "이 일보다 먼저 끝낼 할 일을 고릅니다. 열린 할 일만 보입니다";
+pub const LINK_BEFORE_NOTE: &str = "열린 할 일만 보입니다";
 pub const LINK_WITH_TITLE: &str = "사람과 장소 연결";
-pub const LINK_WITH_NOTE: &str = "함께하는 사람이나 장소를 고릅니다";
 pub const EMPTY_LINK_BEFORE: &str = "고를 할 일이 없습니다";
 pub const EMPTY_LINK_WITH: &str = "고를 사람이나 장소가 없습니다";
 pub const LINK_PERSON: &str = "사람";
 pub const LINK_PLACE: &str = "장소";
-pub const STATUS_TODO: &str = "할 일";
 pub const STATUS_DONE: &str = "끝냄";
 pub const ITEM_EMPTY_BODY: &str = "본문이 없습니다.";
 pub const ITEM_DROPPED: &str = "그만둠";
@@ -611,8 +588,6 @@ pub const BACK_NOW: &str = "지금으로";
 // 입력 칸
 pub const CAP_LABEL: &str = "적기와 찾기";
 pub const CAP_PLACEHOLDER: &str = "할 일 적기, ?찾기";
-pub const CAP_HINT: &str = "Enter로 넣기";
-pub const CAP_HINT_FIND: &str = "Enter로 찾기";
 pub const CAP_NO_DAY: &str = "날짜 없음";
 pub const CAP_NOT_YET: &str = "다음 판에 엽니다";
 pub const CAP_FIND: &str = "찾기";
@@ -949,16 +924,12 @@ pub fn clip(s: &str, max: usize) -> String {
 pub const STARS_TITLE: &str = "별자리";
 pub const STARS_MAP: &str = "별자리 지도";
 pub const STARS_BIG: &str = "큰 별";
-pub const STARS_BIG_NOTE: &str = "지도에 놓인 별. 누르면 그 별의 노트와 할 일";
 pub const STARS_SUB: &str = "아래 별";
 pub const STARS_EMPTY: &str = "아직 별이 없습니다. 노트를 주제로 나누면 여기 별로 놓입니다";
 pub const STARS_SMALL: &str = "작은 별";
-pub const STARS_SMALL_NOTE: &str = "지도 밖의 맨 위 별. 수가 많은 것부터";
 pub const STARS_SMALL_EMPTY: &str = "지도 밖의 별이 없습니다";
 pub const STARS_FLOATING: &str = "떠 있는 것";
-pub const STARS_FLOATING_NOTE: &str = "어느 별에도 붙지 않은 노트, 남은 할 일, 다가오는 일정입니다. 별에 붙이기는 다음 판에서 엽니다";
 pub const STARS_MEMORY: &str = "기억";
-pub const STARS_MEMORY_NOTE: &str = "기억은 별에 붙이지 않고 여기 모읍니다";
 pub const STARS_OWN: &str = "아래 별 밖";
 pub const STARS_ALL: &str = "모두";
 pub const STARS_BACK: &str = "별자리 모두";
@@ -973,7 +944,6 @@ pub const SEC_STAR_NOTES_NOTE: &str = "새것부터";
 pub const SEC_STAR_LOGS: &str = "작업일지";
 pub const SEC_STAR_LOGS_NOTE: &str = "새것 10개";
 pub const SEC_STAR_SETS: &str = "붙인 묶음";
-pub const SEC_STAR_SETS_NOTE: &str = "이 별에 노트를 붙인 묶음(봇이 붙인 것, 나누기). 7일 안에는 묶음 화면에서 묶음째 되돌립니다";
 pub const EMPTY_STAR_TASKS: &str = "남은 할 일이 없습니다";
 pub const EMPTY_STAR_NOTES: &str = "이 별의 노트가 없습니다";
 pub const NEXT_PAGE: &str = "다음 쪽";
@@ -1025,7 +995,7 @@ pub const SPLIT_OPEN: &str = "나누기";
 pub const SPLIT_FIX: &str = "골라서 나누기";
 pub const SPLIT_TITLE: &str = "별 나누기";
 pub const SPLIT_NAME_LABEL: &str = "새 아래 별 이름";
-pub const SPLIT_NAME_HINT: &str = "같은 이름의 아래 별이 있으면 그 별에 붙입니다. 100자까지, / 는 쓰지 않습니다";
+pub const SPLIT_NAME_HINT: &str = "같은 이름의 아래 별이 있으면 그 별에 붙입니다";
 pub const SPLIT_GROUPS: &str = "묶음으로 고르기";
 pub const SPLIT_GROUPS_NOTE: &str = "틀이나 태그가 같은 노트를 한꺼번에. 아래 별에 없는 것만 갑니다";
 pub const SPLIT_NOTES: &str = "하나씩 고르기";
@@ -1044,7 +1014,6 @@ pub const FIX_ITEM_OPEN: &str = "별 고치기";
 pub const FIX_NOTES: &str = "고칠 노트";
 pub const FIX_NOTES_NOTE: &str = "이 별 판의 노트, 새것부터. 큰 별이면 아래 별 노트도 함께 뗍니다";
 pub const FIX_STARS: &str = "뗄 별";
-pub const FIX_STARS_NOTE: &str = "이 항목이 붙은 별";
 pub const FIX_STARS_EMPTY: &str = "여기서 뗄 별이 없습니다";
 pub const FIX_TO_LABEL: &str = "옮길 별";
 pub const FIX_TO_NONE: &str = "옮길 별 고르기";
@@ -1057,8 +1026,7 @@ pub const FIX_CANCEL: &str = "그만 고치기";
 pub const FIX_SKIPPED: &str = "그대로 둠";
 pub const RENAME_TITLE: &str = "별 이름 바꾸기";
 pub const RENAME_LABEL: &str = "새 이름";
-pub const RENAME_HINT: &str =
-    "옛 이름은 별칭으로 남아 옛 이름으로도 찾습니다. 노션 영역 페이지 이름은 바뀌지 않습니다. 100자까지, / 는 쓰지 않습니다";
+pub const RENAME_HINT: &str = "옛 이름은 별칭으로 남아 옛 이름으로도 찾습니다. 노션 영역 페이지 이름은 바뀌지 않습니다";
 
 /// 항목 화면에서 떼지 못하는 별(프로젝트로 붙은 것).
 pub fn fix_via(names: &[String]) -> String {
@@ -1263,10 +1231,9 @@ pub fn llms_txt() -> String {
 
 // 리베레토 글 목록(posts.read.v1): 리베레토 화면의 손볼 글, 나온 글, 버린 글, 머리 칸, 노트 칸
 pub const LIB_POSTS: &str = "나온 글";
-pub const LIB_POSTS_NOTE: &str = "리베레토에 공개한 글. 제목을 누르면 새 창으로 엽니다";
 pub const LIB_POSTS_EMPTY: &str = "아직 공개한 글이 없습니다.";
 pub const LIB_DROPPED: &str = "버린 글";
-pub const LIB_DROPPED_NOTE: &str = "리베레토에서 버린 글. 노트에서 다시 보내면 초안으로 돌아옵니다";
+pub const LIB_DROPPED_NOTE: &str = "노트에서 다시 보내면 초안으로 돌아옵니다";
 pub const LIB_DROPPED_EMPTY: &str = "버린 글이 없습니다.";
 pub const LIB_SENT_WAIT_NOTE: &str = "보냈지만 리베레토 글 목록에는 아직 없는 글";
 pub const LIB_NO_TITLE: &str = "제목 없음";

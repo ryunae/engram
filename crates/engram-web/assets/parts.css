@@ -100,6 +100,20 @@ main { max-width: var(--page-w); margin: 0 auto; }
 a.t, a.q, a.tl { color: inherit; text-decoration: none; display: block; padding: 11px 0; margin: -11px 0; position: relative; }
 a.t:hover, a.t:focus-visible, a.q:hover, a.q:focus-visible, a.tl:hover, a.tl:focus-visible { text-decoration: underline; }
 a.tl { text-decoration: underline; text-underline-offset: 2px; }
+/* 누르면 그 항목으로 가는 줄과 카드(.go, 공용): 줄 전체가 링크다. 제목 링크의 누르는 칸을 줄 전체로 넓히고(::after), 끝내기 단추와
+   줄 안 단추는 그 위에 올린다. 마우스를 올리면 줄 전체가 밝아진다(줄은 양옆으로 조금 나간다, 회계의 .lrow 와 같다).
+   동작 단추가 없는 줄은 오른쪽 끝에 화살표만 둔다 */
+.row.go, .ask.go, .plan .links li.go { position: relative; }
+.row.go a.t, .ask.go a.q, .plan .links li.go > a { position: static; }
+.row.go a.t::after, .ask.go a.q::after, .plan .links li.go > a::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-s); }
+.ask.go a.q::after { border-radius: var(--r-m); }
+.row.go a.t:hover, .ask.go a.q:hover, .row.go a.t:focus-visible, .ask.go a.q:focus-visible { text-decoration: none; }
+.row.go a.t:focus-visible, .ask.go a.q:focus-visible, .plan .links li.go > a:focus-visible { outline: none; }
+.row.go a.t:focus-visible::after, .ask.go a.q:focus-visible::after, .plan .links li.go > a:focus-visible::after { outline: 2.5px solid var(--ink); outline-offset: -1px; }
+.row.go .ck, .row.go .acts, .ask.go .acts, .ask.go .ttl, .plan .links li.go .b { position: relative; z-index: 1; }
+.row.go:hover, .plan .links li.go:hover { background: var(--sur); --knock: var(--sur); box-shadow: calc(-1 * var(--sp-2)) 0 0 var(--sur), var(--sp-2) 0 0 var(--sur); }
+.ask.go:hover { background: var(--sur); --knock: var(--sur); }
+.row .gt { color: var(--sub); display: grid; place-items: center; padding-right: 2px; }
 .row .m, .row .w { font-size: var(--fs-sub); color: var(--sub); }
 .row .m { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
 .row.done .t { text-decoration: line-through; color: var(--sub); }
@@ -132,7 +146,7 @@ form.act { display: contents; }
 
 /* 묻는 카드 */
 .ask {
-  border: 1px solid var(--line); border-left: 3px solid var(--acc); border-radius: var(--r-m);
+  border: 1px solid var(--line); border-radius: var(--r-m);
   padding: var(--sp-3); margin: var(--sp-2) 0; display: grid; gap: var(--sp-2); background: var(--bg);
 }
 .ask .hd { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: var(--sp-2); align-items: start; }
@@ -642,9 +656,8 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
     position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line);
   }
   .dhd .dl { margin: 0; font-size: var(--fs-sub); font-weight: var(--w-mid); color: var(--sub); }
-  /* 가운데에 열린 줄: 바탕을 한 단 올리고 칸 왼쪽 끝에 글자색 선(강조색은 지금 선 몫이라 쓰지 않는다).
-     바탕과 선은 구역 안쪽 여백(12px)까지 그려 시각 글자를 덮지 않는다 */
-  .row.sel { background: var(--sur); --knock: var(--sur); box-shadow: -9px 0 0 var(--sur), -12px 0 0 var(--ink), 9px 0 0 var(--sur); }
+  /* 가운데에 열린 줄: 바탕을 한 단 올린다(마우스를 올린 줄과 같은 모양, 왼쪽 굵은 선은 쓰지 않는다) */
+  .row.sel { background: var(--sur); --knock: var(--sur); box-shadow: calc(-1 * var(--sp-2)) 0 0 var(--sur), var(--sp-2) 0 0 var(--sur); }
   .ask.sel { background: var(--sur); --knock: var(--sur); outline: 2px solid var(--ink); outline-offset: -1px; }
 
   /* 카드 화면(봇 모두): 카드를 여러 줄로. 카드가 아닌 블록(알림, 모듈)은 한 줄을 다 쓴다 */

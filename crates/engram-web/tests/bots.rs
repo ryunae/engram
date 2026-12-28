@@ -67,25 +67,24 @@ fn bots_page_in_three_formats() {
     assert_eq!(rows, [("31", false, 1), ("33", true, 0)]);
     assert_eq!(code["sets"][0]["title"], "빌드 고치고 시험 다시 돌리기");
     assert_eq!(code["sets"][0]["meta"], json!(["항목 2개, 새로 1개"]));
-    // 모듈 목록은 연결 화면으로 옮겼고, 그 자리에 안내 한 줄
+    // 모듈 목록은 연결 화면으로 옮겼다(머리의 연결 링크로 간다)
     assert!(v["blocks"].as_array().unwrap().iter().all(|b| b["role"] != "modules" && b["role"] != "module"));
-    let moved = v["blocks"].as_array().unwrap().iter().find(|b| b["code"] == "modules_moved").unwrap();
-    assert!(moved["text"].as_str().unwrap().contains("연결 화면으로 옮겼습니다"), "{moved}");
+    assert!(v["blocks"].as_array().unwrap().iter().all(|b| b["code"] != "modules_moved"));
 
-    // HTML: 카드, 상태 칩, 묶음 줄, 규칙 한 줄, 봇 탭이 열림
+    // HTML: 카드, 상태 칩(나를 기다림만), 묶음 줄, 봇 탭이 열림
     let html = request(s.served, "GET", "/bots", None, &served_headers()).text();
     assert!(html.contains("data-role=\"bot\" data-actor=\"helper\" data-state=\"live\""), "{html}");
     assert!(html.contains("data-role=\"bot-state\" data-state=\"waiting\""), "{html}");
     assert!(html.contains("href=\"/sets/32\""), "{html}");
     assert!(html.contains("data-action=\"revert_set\""), "{html}");
     assert!(!html.contains("data-role=\"switch\""), "{html}");
-    assert!(html.contains("<a class=\"b\" href=\"/modules\">"), "{html}");
+    assert!(!html.contains("data-role=\"bot-state\" data-state=\"live\""), "{html}");
+    assert!(!html.contains("data-code=\"modules_moved\""), "{html}");
     assert!(html.contains("<a class=\"tab\" href=\"/bots\" data-role=\"tab\" aria-current=\"page\">"), "{html}");
     // .md: 카드마다 제목과 묶음 줄
     let md = request(s.served, "GET", "/bots.md", None, &served_headers()).text();
     assert!(md.contains("## 정리 봇 | 하는 중"), "{md}");
     assert!(md.contains("#32"), "{md}");
-    assert!(md.contains("(modules_moved)"), "{md}");
 
     // 봇 하나: 그 봇의 묶음만, 카드 안 더 보기 링크 없음
     let v = page(s.served, "/bots/claude-code.json");

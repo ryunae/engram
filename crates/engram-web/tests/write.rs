@@ -189,7 +189,7 @@ fn say_shows_the_parsed_line() {
     let v = request(s.local, "GET", &format!("/say.json?text={}", enc("식단 김밥")), None, &[]).json();
     assert_eq!((v["kind"].as_str(), v["ready"].as_bool(), v["problem"].as_str()), (Some("meal"), Some(false), Some("meal_needs_slot")));
     let html = request(s.local, "GET", &format!("/say?text={}", enc("기억 선호 짧게")), None, &[]).text();
-    assert!(html.contains("기억") && html.contains("선호") && html.contains("Enter로 넣기"), "{html}");
+    assert!(html.contains("기억") && html.contains("선호") && !html.contains("Enter로"), "{html}");
     assert_eq!(request(s.local, "GET", "/say", None, &[]).text(), "");
 }
 
