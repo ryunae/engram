@@ -1,9 +1,10 @@
-//! 회계(모듈 `ledger`) 화면의 내용. 받은 내역(`/ledger/inbox`)과 월 마감(`/ledger/close`) 두 화면이 같은 블록
-//! [`LedgerView`] 하나로 그려진다(HTML 은 `parts::ledger`, .md·.json 은 여기). 장부 값은 API 가 준 그대로 쓰고
-//! 화면은 거르기와 묶기만 한다. 금액은 원 단위 정수이고 들어온 돈은 +, 나간 돈은 - 다.
+//! 회계(모듈 `ledger`) 화면의 내용. 받은 내역(`/ledger/inbox`), 검토(`/ledger/review`), 거래 하나(`/ledger/txn/<번호>`),
+//! 잔액(`/ledger/balances`), 월 마감(`/ledger/close`)이 같은 블록 [`LedgerView`] 하나로 그려진다(HTML 은 `parts::ledger`,
+//! .md·.json 은 여기). 장부 값은 API 가 준 그대로 쓰고 화면은 거르기와 묶기만 한다. 금액은 원 단위 정수이고 통장·카드에서 본
+//! 들어온 돈은 +, 나간 돈은 - 다. 거래 줄은 차변 +, 대변 - 다(DB 와 같다).
 //!
 //! 무엇이 마감을 막는지는 DB 함수 `ledger.lock_check` 가 정한다(초안, 검토 필요, 영수증 없는 사업 비용, 잔액 불일치).
-//! 이 화면은 그 넷을 그대로 보이고, 새 화면에서 아직 못 푸는 것은 옛 화면의 푸는 곳으로 잇는다([`Check::fix`]).
+//! 마감 화면은 그 넷을 그대로 보이고 줄마다 푸는 곳(검토, 거래, 잔액)으로 잇는다([`Check::fix`]).
 
 use engram_core::json::Value;
 
@@ -35,6 +36,9 @@ pub struct LedgerView {
 pub enum Page {
     Inbox(Box<Inbox>),
     Close(Box<Close>),
+    Review(Box<Review>),
+    Txn(Box<Txn>),
+    Balances(Box<Balances>),
 }
 
 impl Page {
@@ -42,8 +46,174 @@ impl Page {
         match self {
             Page::Inbox(_) => "inbox",
             Page::Close(_) => "close",
+            Page::Review(_) => "review",
+            Page::Txn(_) => "txn",
+            Page::Balances(_) => "balances",
         }
     }
+}
+
+/// 검토 화면. 위에서 아래로: 요약, 임시 저장(확정, 삭제, 모두 확정), 가져오기 보류, 거래처별 분류(묶음마다 일괄 수정,
+/// 모두 확인, 확인 못 함), 개별 확인, 자동 분류 규칙(삭제). 옛 화면 검토와 같은 차례다.
+#[derive(Clone, Debug, Default)]
+pub struct Review {
+    pub sum: Vec<(&'static str, String)>,
+    pub drafts: Vec<TxnRow>,
+    /// 임시 저장 모두 확정(칸 `id` 여럿).
+    pub post_all: Option<Act>,
+    pub held: Vec<TxnRow>,
+    pub groups: Vec<Group>,
+    pub singles: Vec<TxnRow>,
+    pub rules: Vec<RuleLine>,
+    /// 묶음 고치기의 분류 고르기(종류별)와 개인/사업.
+    pub cats: Vec<Choice>,
+    pub ents: Vec<(String, String)>,
+}
+
+/// 거래 한 줄(검토 목록). 누르면 그 아래에 둘째 줄 설명, 동작 단추, 거래 보기 링크가 펼쳐진다.
+#[derive(Clone, Debug)]
+pub struct TxnRow {
+    pub id: String,
+    pub date: String,
+    pub title: String,
+    pub meta: Vec<String>,
+    pub amount: i128,
+    /// 펼친 칸의 설명(분류와 개인/사업 등).
+    pub note: Vec<String>,
+    pub href: String,
+    /// 확정·삭제(임시 저장), 확인·확인 못 함(검토 필요). 단추마다 따로 양식이다.
+    pub acts: Vec<Act>,
+}
+
+/// 거래처 묶음 하나(`ledger.review_groups`).
+#[derive(Clone, Debug)]
+pub struct Group {
+    pub code: String,
+    pub title: String,
+    pub now: String,
+    pub side: String,
+    pub total: i128,
+    pub open: bool,
+    /// 묶음 거래 `<번호>-<판>`(칸 `it` 여럿).
+    pub items: Vec<String>,
+    /// 미리 고른 분류와 개인/사업(`=` 은 그대로). 규칙이 있으면 규칙 값이다.
+    pub account: String,
+    pub entity: String,
+    pub save: bool,
+    pub pattern: String,
+    pub hint: Option<String>,
+    pub rule: bool,
+    /// 일괄 수정(`ledger_reclass`), 모두 확인(`ledger_confirm`), 확인 못 함(`ledger_unverified`, 모두 시트에서 가져온 거래일 때).
+    pub fix: Option<Act>,
+    pub ok: Option<Act>,
+    pub unv: Option<Act>,
+    pub rows: Vec<TxnRow>,
+}
+
+/// 자동 분류 규칙 하나.
+#[derive(Clone, Debug)]
+pub struct RuleLine {
+    pub pattern: String,
+    pub side: String,
+    pub what: String,
+    pub drop: Option<Act>,
+}
+
+/// 거래 하나 화면.
+#[derive(Clone, Debug)]
+pub struct Txn {
+    pub id: String,
+    pub title: String,
+    pub state: String,
+    pub review: String,
+    pub sum: Vec<(&'static str, String)>,
+    pub facts: Vec<(&'static str, String)>,
+    /// 이 거래가 고친 원래 거래(번호, 주소).
+    pub adjusts: Option<(String, String)>,
+    pub lines: Vec<LineView>,
+    /// 확정·삭제(임시 저장), 확인·검토 필요로 표시·확인 못 함(확정 거래).
+    pub acts: Vec<Act>,
+    pub edit: Option<Edit>,
+    /// 거래 취소(칸 `reason` 꼭).
+    pub void: Option<Act>,
+    pub receipts: Vec<Receipt>,
+    /// 영수증 붙이기(파일 하나, multipart).
+    pub upload: Option<Act>,
+}
+
+/// 거래 줄 하나. `amount` 는 차변 +, 대변 - 다.
+#[derive(Clone, Debug)]
+pub struct LineView {
+    pub n: String,
+    pub account: String,
+    pub name: String,
+    pub entity: String,
+    pub amount: i128,
+    pub memo: String,
+}
+
+/// 거래 고치기 양식(`ledger_redo`, 칸 `v`). 값은 지금 거래이거나, 받지 않았을 때 친 값 그대로다.
+#[derive(Clone, Debug)]
+pub struct Edit {
+    pub act: Act,
+    pub date: String,
+    pub counterparty: String,
+    pub memo: String,
+    pub reason: String,
+    pub lines: Vec<EditLine>,
+    /// 받지 않아 친 값으로 다시 그렸다(양식을 펼쳐 둔다).
+    pub again: bool,
+    /// 줄 계정 고르기(종류별, 이관 보류와 보관 계정은 뺀다)와 개인/사업.
+    pub accounts: Vec<Choice>,
+    pub ents: Vec<(String, String)>,
+}
+
+/// 고치기 양식의 줄 칸 하나(`l<i>.n`, `.account`, `.side`, `.amount`, `.entity`). `n` 은 원래 줄 번호(새 줄은 빈 값).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EditLine {
+    pub n: String,
+    pub account: String,
+    /// `debit`, `credit`.
+    pub side: String,
+    pub amount: String,
+    pub entity: String,
+}
+
+/// 붙인 영수증 하나.
+#[derive(Clone, Debug)]
+pub struct Receipt {
+    pub file: String,
+    pub name: String,
+    pub href: String,
+    pub drop: Option<Act>,
+}
+
+/// 잔액 화면.
+#[derive(Clone, Debug, Default)]
+pub struct Balances {
+    pub sum: Vec<(&'static str, String)>,
+    pub cards: Vec<BalanceCard>,
+    /// 잔액 맞추기의 날짜 칸 기본값(오늘).
+    pub today: String,
+}
+
+/// 통장·카드 하나.
+#[derive(Clone, Debug)]
+pub struct BalanceCard {
+    pub code: String,
+    pub name: String,
+    /// `asset`, `liability`.
+    pub kind: String,
+    pub institution: String,
+    /// 오늘 장부 잔액(부채는 갚을 돈을 +).
+    pub now: i128,
+    /// 마지막 대조(날짜 | 실제 | 일치나 차이). 없으면 대조한 적 없음.
+    pub checked: Option<String>,
+    pub off: bool,
+    /// 통장 잔액이 0 보다 적다.
+    pub warn: bool,
+    /// 잔액 맞추기(칸 `account`, `as_of`, `balance`).
+    pub act: Option<Act>,
 }
 
 /// 고르기 칸의 한 묶음(종류 하나): (값, 보이는 이름).
@@ -205,6 +375,24 @@ pub fn acts(v: &LedgerView) -> Vec<&Act> {
             out.extend(i.runs.iter().flat_map(|r| &r.undo));
         }
         Page::Close(c) => out.extend(c.act.iter()),
+        Page::Review(r) => {
+            out.extend(r.post_all.iter());
+            for t in r.drafts.iter().chain(&r.held).chain(&r.singles).chain(r.groups.iter().flat_map(|g| &g.rows)) {
+                out.extend(t.acts.iter());
+            }
+            for g in &r.groups {
+                out.extend([&g.fix, &g.ok, &g.unv].into_iter().flatten());
+            }
+            out.extend(r.rules.iter().flat_map(|l| &l.drop));
+        }
+        Page::Txn(t) => {
+            out.extend(t.acts.iter());
+            out.extend(t.edit.iter().map(|e| &e.act));
+            out.extend(t.void.iter());
+            out.extend(t.receipts.iter().flat_map(|r| &r.drop));
+            out.extend(t.upload.iter());
+        }
+        Page::Balances(b) => out.extend(b.cards.iter().flat_map(|c| &c.act)),
     }
     out
 }
@@ -485,10 +673,195 @@ fn close_json(c: &Close) -> Value {
     ])
 }
 
+fn txn_row_json(t: &TxnRow) -> Value {
+    Value::dict([
+        ("role", Value::str(role::FOLD_ROW)),
+        ("id", Value::str(&t.id)),
+        ("date", Value::str(&t.date)),
+        ("title", Value::str(&t.title)),
+        ("meta", Value::List(t.meta.iter().map(Value::str).collect())),
+        ("amount", Value::int(t.amount)),
+        ("note", Value::List(t.note.iter().map(Value::str).collect())),
+        ("href", Value::str(&t.href)),
+        ("actions", Value::List(t.acts.iter().map(act_value).collect())),
+    ])
+}
+
+fn rows_json(r: &[TxnRow]) -> Value {
+    Value::List(r.iter().map(txn_row_json).collect())
+}
+
+fn ents_json(e: &[(String, String)]) -> Value {
+    Value::List(e.iter().map(|(v, t)| Value::dict([("value", Value::str(v)), ("text", Value::str(t))])).collect())
+}
+
+fn review_json(r: &Review) -> Value {
+    Value::dict([
+        ("sum", pairs_json(&r.sum)),
+        ("drafts", rows_json(&r.drafts)),
+        ("post_all", act_opt(r.post_all.as_ref())),
+        ("held", rows_json(&r.held)),
+        (
+            "groups",
+            Value::List(
+                r.groups
+                    .iter()
+                    .map(|g| {
+                        Value::dict([
+                            ("role", Value::str(role::BUNCH)),
+                            ("code", Value::str(&g.code)),
+                            ("title", Value::str(&g.title)),
+                            ("now", Value::str(&g.now)),
+                            ("side", Value::str(&g.side)),
+                            ("count", Value::int(g.items.len() as i128)),
+                            ("total", Value::int(g.total)),
+                            ("items", Value::List(g.items.iter().map(Value::str).collect())),
+                            ("account", Value::str(&g.account)),
+                            ("entity", Value::str(&g.entity)),
+                            ("save", Value::Bool(g.save)),
+                            ("pattern", Value::str(&g.pattern)),
+                            ("rule", Value::Bool(g.rule)),
+                            ("hint", opt_value(g.hint.as_deref())),
+                            ("actions", Value::List([&g.fix, &g.ok, &g.unv].into_iter().flatten().map(act_value).collect())),
+                            ("rows", rows_json(&g.rows)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        ("singles", rows_json(&r.singles)),
+        (
+            "rules",
+            Value::List(
+                r.rules
+                    .iter()
+                    .map(|l| {
+                        Value::dict([
+                            ("pattern", Value::str(&l.pattern)),
+                            ("side", Value::str(&l.side)),
+                            ("what", Value::str(&l.what)),
+                            ("action", act_opt(l.drop.as_ref())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        ("categories", choices_json(&r.cats)),
+        ("entities", ents_json(&r.ents)),
+    ])
+}
+
+fn edit_line_json(l: &EditLine) -> Value {
+    Value::dict([
+        ("n", Value::str(&l.n)),
+        ("account", Value::str(&l.account)),
+        ("side", Value::str(&l.side)),
+        ("amount", Value::str(&l.amount)),
+        ("entity", Value::str(&l.entity)),
+    ])
+}
+
+fn txn_json(t: &Txn) -> Value {
+    Value::dict([
+        ("id", Value::str(&t.id)),
+        ("title", Value::str(&t.title)),
+        ("state", Value::str(&t.state)),
+        ("review", Value::str(&t.review)),
+        ("sum", pairs_json(&t.sum)),
+        ("facts", pairs_json(&t.facts)),
+        ("adjusts", t.adjusts.as_ref().map_or(Value::Null, |(i, h)| Value::dict([("txn", Value::str(i)), ("href", Value::str(h))]))),
+        (
+            "lines",
+            Value::List(
+                t.lines
+                    .iter()
+                    .map(|l| {
+                        Value::dict([
+                            ("role", Value::str(role::LEDGER_LINE)),
+                            ("n", Value::str(&l.n)),
+                            ("account", Value::str(&l.account)),
+                            ("name", Value::str(&l.name)),
+                            ("entity", Value::str(&l.entity)),
+                            ("amount", Value::int(l.amount)),
+                            ("memo", Value::str(&l.memo)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        ("actions", Value::List(t.acts.iter().map(act_value).collect())),
+        (
+            "edit",
+            t.edit.as_ref().map_or(Value::Null, |e| {
+                Value::dict([
+                    ("action", act_value(&e.act)),
+                    ("date", Value::str(&e.date)),
+                    ("counterparty", Value::str(&e.counterparty)),
+                    ("memo", Value::str(&e.memo)),
+                    ("lines", Value::List(e.lines.iter().map(edit_line_json).collect())),
+                    ("accounts", choices_json(&e.accounts)),
+                    ("entities", ents_json(&e.ents)),
+                ])
+            }),
+        ),
+        ("void", act_opt(t.void.as_ref())),
+        (
+            "receipts",
+            Value::List(
+                t.receipts
+                    .iter()
+                    .map(|r| {
+                        Value::dict([
+                            ("role", Value::str(role::LEDGER_RECEIPT)),
+                            ("file", Value::str(&r.file)),
+                            ("name", Value::str(&r.name)),
+                            ("href", Value::str(&r.href)),
+                            ("action", act_opt(r.drop.as_ref())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        ("upload", act_opt(t.upload.as_ref())),
+    ])
+}
+
+fn balances_json(b: &Balances) -> Value {
+    Value::dict([
+        ("sum", pairs_json(&b.sum)),
+        ("today", Value::str(&b.today)),
+        (
+            "accounts",
+            Value::List(
+                b.cards
+                    .iter()
+                    .map(|c| {
+                        Value::dict([
+                            ("role", Value::str(role::LEDGER_BALANCE)),
+                            ("code", Value::str(&c.code)),
+                            ("name", Value::str(&c.name)),
+                            ("type", Value::str(&c.kind)),
+                            ("institution", Value::str(&c.institution)),
+                            ("now", Value::int(c.now)),
+                            ("checked", opt_value(c.checked.as_deref())),
+                            ("off", Value::Bool(c.off)),
+                            ("warn", Value::Bool(c.warn)),
+                            ("action", act_opt(c.act.as_ref())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
 pub fn to_json(v: &LedgerView) -> Value {
     let page = match &v.page {
         Page::Inbox(i) => ("inbox", inbox_json(i)),
         Page::Close(c) => ("close", close_json(c)),
+        Page::Review(r) => ("review", review_json(r)),
+        Page::Txn(t) => ("txn", txn_json(t)),
+        Page::Balances(b) => ("balances", balances_json(b)),
     };
     Value::dict([
         ("role", Value::str(role::LEDGER)),
@@ -582,13 +955,13 @@ fn inbox_md(out: &mut String, i: &Inbox) {
         out.push('\n');
     }
     if !i.check.is_empty() {
-        out.push_str(&format!("## {}\n\n{}\n\n", words::LG_CHECK, words::LG_CHECK_NOTE));
+        out.push_str(&format!("## {}\n\n", words::LG_CHECK));
         for b in &i.check {
             bunch_md(out, b);
         }
     }
     if !i.sorted.is_empty() {
-        out.push_str(&format!("## {}\n\n{}\n\n", words::LG_SORTED, words::LG_SORTED_NOTE));
+        out.push_str(&format!("## {}\n\n", words::LG_SORTED));
         for b in &i.sorted {
             bunch_md(out, b);
         }
@@ -638,8 +1011,8 @@ fn check_md(out: &mut String, c: &Check) {
 
 fn close_md(out: &mut String, c: &Close) {
     out.push_str(&format!("## {}\n\n", c.label));
-    if let Some(ok) = c.integrity {
-        out.push_str(&format!("> {}\n\n", if ok { words::LG_INTEGRITY_OK } else { words::LG_INTEGRITY_BAD }));
+    if c.integrity == Some(false) {
+        out.push_str(&format!("> {}\n\n", words::LG_INTEGRITY_BAD));
     }
     sum_md(out, &c.sum);
     for ch in c.checks.iter().chain(&c.notes) {
@@ -666,6 +1039,164 @@ fn close_md(out: &mut String, c: &Close) {
     out.push('\n');
 }
 
+fn txn_row_md(out: &mut String, t: &TxnRow) {
+    let mut cells = vec![t.date.clone(), inline(&t.title), signed(t.amount)];
+    cells.extend(t.meta.iter().map(|m| inline(m)));
+    out.push_str(&format!("- [{}]({}) | #{}\n", cells.join(" | "), t.href, t.id));
+    if !t.note.is_empty() {
+        out.push_str(&format!("  > {}\n", t.note.iter().map(|n| inline(n)).collect::<Vec<_>>().join(" | ")));
+    }
+    for a in &t.acts {
+        out.push_str("  ");
+        act_line(out, a);
+    }
+}
+
+fn review_md(out: &mut String, r: &Review) {
+    sum_md(out, &r.sum);
+    let empty = r.drafts.is_empty() && r.held.is_empty() && r.groups.is_empty() && r.singles.is_empty();
+    if empty {
+        out.push_str(&format!("{}\n\n", words::LG_REVIEW_EMPTY));
+    }
+    if !r.drafts.is_empty() {
+        out.push_str(&format!("## {}\n\n", words::LG_DRAFTS));
+        if let Some(a) = &r.post_all {
+            act_line(out, a);
+        }
+        for t in &r.drafts {
+            txn_row_md(out, t);
+        }
+        out.push('\n');
+    }
+    if !r.held.is_empty() {
+        out.push_str(&format!("## {}\n\n{}\n\n", words::LG_HELD, words::LG_HELD_NOTE));
+        for t in &r.held {
+            txn_row_md(out, t);
+        }
+        out.push('\n');
+    }
+    if !r.groups.is_empty() {
+        out.push_str(&format!("## {}\n\n", words::LG_GROUPS));
+        for g in &r.groups {
+            out.push_str(&format!(
+                "### {} | {} | {} | {}\n\n",
+                inline(&g.title),
+                words::lg_count(g.items.len()),
+                signed(g.total),
+                inline(&words::lg_group_now(&g.now))
+            ));
+            if let Some(h) = &g.hint {
+                out.push_str(&format!("> {}\n\n", inline(h)));
+            }
+            out.push_str(&format!("- it: {}\n", g.items.join(", ")));
+            out.push_str(&format!("- category={} | entity={} | side={} | pattern={}\n", g.account, g.entity, g.side, inline(&g.pattern)));
+            for a in [&g.fix, &g.ok, &g.unv].into_iter().flatten() {
+                act_line(out, a);
+            }
+            for t in &g.rows {
+                txn_row_md(out, t);
+            }
+            out.push('\n');
+        }
+    }
+    if !r.singles.is_empty() {
+        out.push_str(&format!("## {}\n\n", words::LG_SINGLES));
+        for t in &r.singles {
+            txn_row_md(out, t);
+        }
+        out.push('\n');
+    }
+    out.push_str(&format!("## {}\n\n", words::LG_RULES));
+    if r.rules.is_empty() {
+        out.push_str(&format!("{}\n", words::LG_RULES_EMPTY));
+    }
+    for l in &r.rules {
+        out.push_str(&format!("- {} | {} | {}\n", inline(&l.pattern), words::lg_side(&l.side), inline(&l.what)));
+        if let Some(a) = &l.drop {
+            out.push_str("  ");
+            act_line(out, a);
+        }
+    }
+    out.push('\n');
+    if !r.groups.is_empty() {
+        out.push_str(&format!("### {}\n\n", words::LG_PICKS));
+        choices_md(out, "category", &r.cats);
+        let ents: Vec<String> = r.ents.iter().map(|(v, t)| format!("{v} ({})", inline(t))).collect();
+        out.push_str(&format!("- entity: = ({}), {}\n\n", words::LG_KEEP, ents.join(", ")));
+    }
+}
+
+fn txn_md(out: &mut String, t: &Txn) {
+    out.push_str(&format!("## {}\n\n", inline(&t.title)));
+    sum_md(out, &t.sum);
+    for (k, v) in &t.facts {
+        out.push_str(&format!("- {k}: {}\n", inline(v)));
+    }
+    if let Some((i, h)) = &t.adjusts {
+        out.push_str(&format!("- {}: [#{i}]({h})\n", words::LG_T_ADJUSTS));
+    }
+    out.push_str(&format!("\n### {}\n\n", words::LG_LINES));
+    for l in &t.lines {
+        let side = if l.amount >= 0 { words::LG_DEBIT } else { words::LG_CREDIT };
+        let mut cells = vec![inline(&l.name), format!("{side} {}", won(l.amount.abs()))];
+        if !l.entity.is_empty() {
+            cells.push(inline(&l.entity));
+        }
+        if !l.memo.is_empty() {
+            cells.push(inline(&l.memo));
+        }
+        out.push_str(&format!("- {} | {} | {}\n", l.n, l.account, cells.join(" | ")));
+    }
+    out.push('\n');
+    for a in &t.acts {
+        act_line(out, a);
+    }
+    if let Some(e) = &t.edit {
+        out.push_str(&format!("\n### {}\n\n{}\n\n", words::LG_EDIT, words::LG_EDIT_NOTE));
+        act_line(out, &e.act);
+        out.push_str("- date, counterparty, memo, reason, l<i>.n, l<i>.account, l<i>.side (debit, credit), l<i>.amount, l<i>.entity\n");
+        choices_md(out, "account", &e.accounts);
+    }
+    if let Some(a) = &t.void {
+        out.push_str(&format!("\n### {}\n\n{}\n\n", words::LG_VOID, words::LG_VOID_NOTE));
+        act_line(out, a);
+    }
+    out.push_str(&format!("\n### {}\n\n", words::LG_RECEIPTS));
+    if t.receipts.is_empty() {
+        out.push_str(&format!("{}\n", words::LG_RECEIPTS_NONE));
+    }
+    for r in &t.receipts {
+        out.push_str(&format!("- [{}]({})\n", inline(&r.name), r.href));
+        if let Some(a) = &r.drop {
+            out.push_str("  ");
+            act_line(out, a);
+        }
+    }
+    if let Some(a) = &t.upload {
+        act_line(out, a);
+    }
+    out.push('\n');
+}
+
+fn balances_md(out: &mut String, b: &Balances) {
+    sum_md(out, &b.sum);
+    out.push_str(&format!("{}\n\n", words::LG_BAL_NOTE));
+    if b.cards.is_empty() {
+        out.push_str(&format!("{}\n\n", words::LG_BAL_EMPTY));
+    }
+    for c in &b.cards {
+        let label = if c.kind == "liability" { words::LG_BAL_OWED } else { words::LG_BAL_NOW };
+        let check = c.checked.clone().unwrap_or_else(|| words::LG_BAL_NONE.to_owned());
+        let warn = if c.warn { format!(" | {}", words::LG_BAL_WARN) } else { String::new() };
+        out.push_str(&format!("- {} | {label} {} | {}{warn} | {}\n", inline(&c.name), won(c.now), inline(&check), c.code));
+        if let Some(a) = &c.act {
+            out.push_str("  ");
+            act_line(out, a);
+        }
+    }
+    out.push('\n');
+}
+
 pub fn to_md(v: &LedgerView) -> String {
     let mut out = String::new();
     let nav: Vec<String> = v
@@ -687,6 +1218,9 @@ pub fn to_md(v: &LedgerView) -> String {
     match &v.page {
         Page::Inbox(i) => inbox_md(&mut out, i),
         Page::Close(c) => close_md(&mut out, c),
+        Page::Review(r) => review_md(&mut out, r),
+        Page::Txn(t) => txn_md(&mut out, t),
+        Page::Balances(b) => balances_md(&mut out, b),
     }
     out
 }

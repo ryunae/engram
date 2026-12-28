@@ -386,8 +386,8 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
-/// 회계(모듈 ledger): 받은 내역(`/ledger/inbox`)과 월 마감(`/ledger/close?month=`). `/ledger` 는 받은 내역이다(화면은 그리로 보낸다).
-/// 확정, 제외, 연결, 마감(POST)은 동작 표가 단다.
+/// 회계(모듈 ledger): 받은 내역(`/ledger/inbox`), 검토(`/ledger/review`), 거래 하나(`/ledger/txn/<번호>`), 잔액(`/ledger/balances`),
+/// 월 마감(`/ledger/close?month=`). `/ledger` 는 받은 내역이다(화면은 그리로 보낸다). 쓰기(POST)는 동작 표가 단다.
 async fn ledger_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let path = req.uri().path().to_owned();
     let (fmt, base, _) = Format::pick(&path, req.headers());
@@ -398,7 +398,16 @@ async fn ledger_page(State(web): State<Arc<Web>>, Extension(who): Extension<Call
     let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
     let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
     let ask = ledger::Ask { did: one("did"), say: one("say"), n: one("n"), run: one("run"), month: one("month") };
-    let d = if base == ledger::CLOSE { ledger::close(&web, &who, &ask).await } else { ledger::inbox(&web, &who, &ask).await };
+    let d = match base {
+        ledger::CLOSE => ledger::close(&web, &who, &ask).await,
+        ledger::REVIEW => ledger::review(&web, &who, &ask).await,
+        ledger::BALANCES => ledger::balances(&web, &who, &ask).await,
+        b if b.starts_with(ledger::TXN_PREFIX) => match ledger::txn_id(b) {
+            Some(id) => ledger::txn(&web, &who, id, &ask, None).await,
+            None => return refuse(&web, &path, req.headers(), 404, "not_found"),
+        },
+        _ => ledger::inbox(&web, &who, &ask).await,
+    };
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
@@ -472,6 +481,14 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/ledger/close", get(ledger_page))
         .route("/ledger/close.md", get(ledger_page))
         .route("/ledger/close.json", get(ledger_page))
+        .route("/ledger/review", get(ledger_page))
+        .route("/ledger/review.md", get(ledger_page))
+        .route("/ledger/review.json", get(ledger_page))
+        .route("/ledger/balances", get(ledger_page))
+        .route("/ledger/balances.md", get(ledger_page))
+        .route("/ledger/balances.json", get(ledger_page))
+        // 거래 하나. `/ledger/txn/7.md` 도 같은 자리에 걸린다(끝말은 처리기가 가른다)
+        .route("/ledger/txn/{id}", get(ledger_page))
         .route("/old", get(old_page))
         .route("/old.md", get(old_page))
         .route("/old.json", get(old_page))

@@ -384,10 +384,26 @@ pub fn seat_box(b: &SeatBox) -> Html {
 
 /// 입력 칸 하나(이름표, 칸, 도움말). 고치는 양식의 모든 칸이 같은 폭과 높이를 쓴다(입력 칸과 같은 `.in`).
 fn field(label: &str, name: &str, value: &str, max: usize, hint: Option<&str>, required: bool) -> Html {
+    field_in(label, name, value, max, hint, required, None)
+}
+
+/// 입력 칸(공용 부품). `mode` 는 폰 자판(`numeric` 등)이다. 칸 모양은 어디서나 같은 `.fld .in` 이다.
+fn field_in(label: &str, name: &str, value: &str, max: usize, hint: Option<&str>, required: bool, mode: Option<&str>) -> Html {
     html! {
         label.fld {
             span.lb { (label) }
-            span.in { input type="text" name=(name) value=(value) maxlength=(max) autocomplete="off" required[required]; }
+            span.in { input type="text" name=(name) value=(value) maxlength=(max) autocomplete="off" inputmode=[mode] required[required]; }
+            @if let Some(h) = hint { span.hint { (h) } }
+        }
+    }
+}
+
+/// 파일 고르기 칸(공용 부품, 입력 칸과 같은 `.fld .in`). 하나만 고른다.
+fn file_field(label: &str, name: &str, accept: &str, hint: Option<&str>) -> Html {
+    html! {
+        label.fld.file {
+            span.lb { (label) }
+            span.in { input type="file" name=(name) accept=(accept) required; }
             @if let Some(h) = hint { span.hint { (h) } }
         }
     }
@@ -1686,7 +1702,7 @@ pub fn bunch(code: &str, title: &str, count: &str, total: Option<i128>, open: bo
     }
 }
 
-/// 누르면 그 아래에 양식이 펼쳐지는 줄(공용 부품, 아래 패널은 줄 아래 펼침). 머리는 날짜 | 제목과 둘째 줄 | 금액이다.
+/// 누르면 그 아래에 양식이 펼쳐지는 줄(공용 부품, 아래 패널은 줄 아래 펼침). 머리는 날짜 | 제목과 둘째 줄 | 금액 | 화살표이고 줄 전체를 누른다.
 #[allow(clippy::too_many_arguments)]
 pub fn fold_row(id: &str, code: &str, date: &str, title: &str, meta: &[String], amt: i128, body: Html) -> Html {
     html! {
@@ -1705,6 +1721,7 @@ pub fn fold_row(id: &str, code: &str, date: &str, title: &str, meta: &[String], 
                     }
                 }
                 (amount(amt))
+                (icon(Icon::Chev, Size::Small))
             }
             div.fb { (body) }
         }
@@ -1767,6 +1784,24 @@ fn form_button(a: &Act, label: &str, ic: Icon, alone: bool) -> Html {
     }
 }
 
+/// 이름과 값 줄(공용 부품). 거래 내용처럼 짧은 칸 몇 개를 줄마다 하나씩 보인다. 값에 링크가 있으면 링크다.
+pub fn facts(rows: &[(&str, String, Option<String>)]) -> Html {
+    html! {
+        @if !rows.is_empty() {
+            dl.facts data-role=(role::FACTS) {
+                @for (k, v, h) in rows {
+                    div { dt { (k) } dd { @if let Some(h) = h { a.tl href=(h) { (v) } } @else { (v) } } }
+                }
+            }
+        }
+    }
+}
+
+/// 누르면 다른 화면으로 가는 줄(공용 부품). 줄 전체가 링크이고 오른쪽 끝에 화살표만 있다. 마우스를 올리면 줄 전체가 밝아진다.
+pub fn link_row(href: &str, body: Html) -> Html {
+    html! { a.lrow href=(href) { span.lt { (body) } (icon(Icon::Chev, Size::Small)) } }
+}
+
 // --- 회계 화면(받은 내역, 마감) ---
 
 fn usable<'a>(a: Option<&'a Act>, you: &You) -> Option<&'a Act> {
@@ -1786,7 +1821,8 @@ fn in_row_form(r: &crate::ledger::InRow, i: &crate::ledger::Inbox, you: &You) ->
     let ents = [crate::ledger::Choice { label: "", opts: i.ents.clone() }];
     html! {
         @if let Some((_, href)) = &r.same {
-            p.hint { (icon(Icon::Warn, Size::Small)) span { (words::LG_SAME_HINT) } }
+            // 「장부에 같은 금액」 묶음은 머리 풀이가 같은 말을 하므로 줄마다 다시 쓰지 않는다
+            @if r.wait != "same" { p.hint { (icon(Icon::Warn, Size::Small)) span { (words::LG_SAME_HINT) } } }
             @if let Some(h) = href {
                 div.acts { a.b href=(h) { (icon(Icon::Open, Size::Row)) span { (words::LG_SAME_OPEN) } } }
             }
@@ -1883,7 +1919,7 @@ fn inbox_view(i: &crate::ledger::Inbox, you: &You) -> Html {
                         }
                     }
                 })))
-                p.hint { (if i.auto_n > 0 { words::LG_AUTO_NOTE } else { words::LG_AUTO_NONE }) }
+                p.hint { (words::LG_AUTO_NOTE) }
             }
         }
         @if !i.links.is_empty() {
@@ -1906,10 +1942,10 @@ fn inbox_view(i: &crate::ledger::Inbox, you: &You) -> Html {
             }))
         }
         @if !i.check.is_empty() {
-            (ledger_sec(role::SEC_LEDGER_CHECK, words::LG_CHECK, Some(words::LG_CHECK_NOTE), bunches(&i.check, i, you)))
+            (ledger_sec(role::SEC_LEDGER_CHECK, words::LG_CHECK, None, bunches(&i.check, i, you)))
         }
         @if !i.sorted.is_empty() {
-            (ledger_sec(role::SEC_LEDGER_SORTED, words::LG_SORTED, Some(words::LG_SORTED_NOTE), bunches(&i.sorted, i, you)))
+            (ledger_sec(role::SEC_LEDGER_SORTED, words::LG_SORTED, None, bunches(&i.sorted, i, you)))
         }
         @if !i.runs.is_empty() {
             (ledger_sec(role::SEC_LEDGER_RUNS, words::LG_RUNS, Some(words::LG_RUNS_NOTE), html! {
@@ -1953,13 +1989,14 @@ fn check_line(c: &crate::ledger::Check, note: bool) -> Html {
             p.ckh {
                 (icon(ic, Size::Row))
                 span.t { (c.title) }
-                span.st { (c.state) }
+                // 배지는 마감을 막는 것에만 단다. 알아 둘 것은 수만 글로, 막지 않는 줄(없음, 일치)은 아무것도 달지 않는다
+                @if c.bad && !note { span.st { (c.state) } } @else if note { span.n { (c.state) } }
             }
             @if let Some(h) = c.hint { p.hint { (h) } }
             @if !c.lines.is_empty() {
                 ul.cls {
                     @for (t, h) in &c.lines {
-                        li { @if let Some(h) = h { a.tl href=(h) { (t) } } @else { span { (t) } } }
+                        li { @if let Some(h) = h { (link_row(h, html! { (t) })) } @else { span { (t) } } }
                     }
                 }
             }
@@ -1974,15 +2011,14 @@ fn close_view(c: &crate::ledger::Close, you: &You) -> Html {
     html! {
         section.sec.lsum aria-labelledby="h-ledger-month" {
             h2 id="h-ledger-month" { (c.label) small { (if c.locked { words::LG_MONTH_LOCKED } else { words::LG_MONTH_OPEN }) } }
-            @if let Some(ok) = c.integrity {
-                p.hint.lint data-role=(role::LEDGER_INTEGRITY) data-ok=(ok) {
-                    (icon(if ok { Icon::Accept } else { Icon::Warn }, Size::Small))
-                    span { (if ok { words::LG_INTEGRITY_OK } else { words::LG_INTEGRITY_BAD }) }
+            // 회계 검사는 어긋났을 때만 보인다. 요약 수는 아래 막는 것과 알아 둘 것이 이미 보여서 그리지 않는다(.json, .md 에는 있다)
+            @if c.integrity == Some(false) {
+                p.hint.lint data-role=(role::LEDGER_INTEGRITY) data-ok="false" {
+                    (icon(Icon::Warn, Size::Small)) span { (words::LG_INTEGRITY_BAD) }
                 }
             }
-            (sum_line(&c.sum, None))
         }
-        (ledger_sec(role::SEC_LEDGER_BLOCKS, words::LG_BLOCKS, Some(words::LG_BLOCKS_NOTE), html! {
+        (ledger_sec(role::SEC_LEDGER_BLOCKS, words::LG_BLOCKS, None, html! {
             ul.cks { @for ch in &c.checks { (check_line(ch, false)) } }
         }))
         @if !c.notes.is_empty() {
@@ -2024,7 +2060,7 @@ fn close_view(c: &crate::ledger::Close, you: &You) -> Html {
                 }
             }
         }
-        (ledger_sec(role::SEC_LEDGER_MONTHS, words::LG_MONTHS, Some(words::LG_MONTHS_NOTE), html! {
+        (ledger_sec(role::SEC_LEDGER_MONTHS, words::LG_MONTHS, None, html! {
             (chip_links(&c.months, role::LEDGER_MONTHS))
             @if !c.older.is_empty() {
                 (bunch("older", words::LG_MONTHS_OLDER, &words::lg_months(c.older.len()), None, c.older.iter().any(|m| m.here),
@@ -2034,7 +2070,299 @@ fn close_view(c: &crate::ledger::Close, you: &You) -> Html {
     }
 }
 
-/// 회계 화면 하나. 위에 화면 칩(받은 내역, 마감), 그 아래 그 화면, 맨 아래 옛 화면 링크 줄.
+// --- 회계 둘째 묶음(검토, 거래 하나, 잔액) ---
+
+fn ledger_icon(name: &str) -> Icon {
+    match name {
+        "ledger_discard" | "ledger_rule_drop" | "ledger_receipt_drop" => Icon::Trash,
+        "ledger_unverified" | "ledger_void" => Icon::Reject,
+        "ledger_reclass" | "ledger_redo" => Icon::Edit,
+        "ledger_receipt" => Icon::Receipt,
+        "ledger_review" => Icon::Accept,
+        _ => Icon::Accept,
+    }
+}
+
+/// 동작 하나를 단추 하나짜리 양식으로(칸은 숨은 칸). 검토 필요로 표시와 확인 못 함은 같은 동작의 다른 값이라 아이콘을 글로 가른다.
+fn one_button(a: &Act, label: &str) -> Html {
+    let ic = match (a.action.name, a.named) {
+        ("ledger_review", Some(n)) if n == words::LG_ACT_RECHECK => Icon::Flag,
+        ("ledger_review", Some(n)) if n == words::LG_ACT_UNVERIFIED => Icon::Reject,
+        (name, _) => ledger_icon(name),
+    };
+    html! {
+        form.act method="post" action=(a.path) {
+            (hidden(a))
+            button.b.p[a.primary] type="submit" data-role=(role::ACTION) data-action=(a.action.name) { (icon(ic, Size::Row)) span { (label) } }
+        }
+    }
+}
+
+/// 거래 한 줄의 펼친 칸: 분류 설명, 동작 단추, 거래 보기.
+fn txn_body(t: &crate::ledger::TxnRow, you: &You) -> Html {
+    html! {
+        @if !t.note.is_empty() {
+            p.m { @for (i, n) in t.note.iter().enumerate() { @if i > 0 { span.sep aria-hidden="true" { " | " } } span { (n) } } }
+        }
+        div.acts {
+            @for a in t.acts.iter().filter(|a| usable(Some(a), you).is_some()) { (one_button(a, a.label())) }
+            a.b href=(t.href) { (icon(Icon::Open, Size::Row)) span { (words::LG_ACT_OPEN_TXN) } }
+        }
+    }
+}
+
+fn txn_rows(rows: &[crate::ledger::TxnRow], code: &str, you: &You) -> Html {
+    html! {
+        div.frows { @for t in rows { (fold_row(&t.id, code, &t.date, &t.title, &t.meta, t.amount, txn_body(t, you))) } }
+    }
+}
+
+fn group_view(g: &crate::ledger::Group, r: &crate::ledger::Review, you: &You) -> Html {
+    let fix = usable(g.fix.as_ref(), you);
+    let ok = usable(g.ok.as_ref(), you);
+    let unv = usable(g.unv.as_ref(), you);
+    let ents = [
+        crate::ledger::Choice { label: "", opts: vec![("=".to_owned(), words::LG_KEEP.to_owned())] },
+        crate::ledger::Choice { label: "", opts: r.ents.clone() },
+    ];
+    let count = if g.now.is_empty() { words::lg_count(g.items.len()) } else { format!("{} | {}", words::lg_count(g.items.len()), g.now) };
+    bunch(
+        &g.code,
+        &g.title,
+        &count,
+        Some(g.total),
+        g.open,
+        html! {
+            @if let Some(h) = &g.hint { p.hint { (icon(Icon::Later, Size::Small)) span { (h) } } }
+            @if let Some(first) = fix.or(ok) {
+                form.edit.lform method="post" action=(first.path) data-role=(role::LEDGER_GROUP_FORM) data-side=(g.side) {
+                    (hidden(first))
+                    @if fix.is_some() {
+                        div.two {
+                            (choice(words::LG_F_CATEGORY, "category", words::LG_PICK, &r.cats, &g.account, true))
+                            (choice(words::LG_F_ENTITY, "entity", words::LG_PICK_NONE, &ents, &g.entity, false))
+                        }
+                        (check_box("save", words::LG_SAVE_RULE, g.save))
+                        (field(words::LG_PATTERN, "pattern", &g.pattern, 100, None, false))
+                    }
+                    div.acts {
+                        @if let Some(a) = fix { (form_button(a, words::LG_ACT_RECLASS, Icon::Edit, false)) }
+                        @if let Some(a) = ok { (form_button(a, &words::lg_confirm_all(g.items.len()), Icon::Accept, true)) }
+                        @if let Some(a) = unv { (form_button(a, words::LG_ACT_UNVERIFIED, Icon::Reject, true)) }
+                    }
+                }
+            }
+            (txn_rows(&g.rows, "group", you))
+        },
+    )
+}
+
+fn review_page(r: &crate::ledger::Review, you: &You) -> Html {
+    let empty = r.drafts.is_empty() && r.held.is_empty() && r.groups.is_empty() && r.singles.is_empty();
+    let post_all = usable(r.post_all.as_ref(), you);
+    // 요약 수는 위 칩(검토 n)과 갈래마다의 목록이 이미 보여서 그리지 않는다(.json, .md 에는 있다)
+    html! {
+        @if empty {
+            section.sec.lsum aria-label=(words::LG_REVIEW) { p.hint { (words::LG_REVIEW_EMPTY) } }
+        }
+        @if !r.drafts.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_DRAFTS, words::LG_DRAFTS, None, html! {
+                @if let Some(a) = post_all.filter(|_| r.drafts.len() > 1) {
+                    div.acts { (one_button(a, &words::lg_post_all(r.drafts.len().min(crate::views::ledger::POST_TOP)))) }
+                }
+                (txn_rows(&r.drafts, "draft", you))
+            }))
+        }
+        @if !r.held.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_HELD, words::LG_HELD, Some(words::LG_HELD_NOTE), txn_rows(&r.held, "held", you)))
+        }
+        @if !r.groups.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_GROUPS, words::LG_GROUPS, None, html! {
+                @for g in &r.groups { (group_view(g, r, you)) }
+            }))
+        }
+        @if !r.singles.is_empty() {
+            (ledger_sec(role::SEC_LEDGER_SINGLES, words::LG_SINGLES, None, txn_rows(&r.singles, "single", you)))
+        }
+        (ledger_sec(role::SEC_LEDGER_RULES, words::LG_RULES, None, html! {
+            @if r.rules.is_empty() { p.empty { (words::LG_RULES_EMPTY) } }
+            div.plines {
+                @for l in &r.rules {
+                    div.pline.run data-role=(role::PICK_LINE) data-code=(format!("{}-{}", l.side, l.pattern)) {
+                        p.lw {
+                            b { (l.pattern) }
+                            small { span { (words::lg_side(&l.side)) } @if !l.what.is_empty() { span.sep aria-hidden="true" { " | " } span { (l.what) } } }
+                        }
+                        @if let Some(a) = usable(l.drop.as_ref(), you) { div.acts { (one_button(a, a.label())) } }
+                    }
+                }
+            }
+        }))
+    }
+}
+
+/// 고치기 양식의 줄 칸 하나. 원래 줄은 계정을 꼭 고르고, 더하는 빈 줄은 비워 두면 빠진다.
+fn edit_line(i: usize, l: &crate::ledger::EditLine, e: &crate::ledger::Edit) -> Html {
+    let sides = [crate::ledger::Choice {
+        label: "",
+        opts: vec![("debit".to_owned(), words::LG_DEBIT.to_owned()), ("credit".to_owned(), words::LG_CREDIT.to_owned())],
+    }];
+    let ents = [crate::ledger::Choice { label: "", opts: e.ents.clone() }];
+    let old = !l.n.is_empty();
+    let side = if l.side.is_empty() { "debit" } else { l.side.as_str() };
+    html! {
+        fieldset.eline data-role=(role::LEDGER_EDIT_LINE) data-n=(l.n) {
+            legend { (words::lg_line(i + 1)) }
+            input type="hidden" name=(format!("l{i}.n")) value=(l.n);
+            div.fline {
+                div.wide { (choice(words::LG_F_ACCOUNT, &format!("l{i}.account"), words::LG_PICK, &e.accounts, &l.account, old)) }
+                (choice(words::LG_F_SIDE, &format!("l{i}.side"), words::LG_PICK, &sides, side, false))
+                (field_in(words::LG_F_AMOUNT, &format!("l{i}.amount"), &l.amount, 20, None, false, Some("numeric")))
+                div.wide { (choice(words::LG_F_ENTITY, &format!("l{i}.entity"), words::LG_PICK_NONE, &ents, &l.entity, false)) }
+            }
+        }
+    }
+}
+
+fn txn_page(t: &crate::ledger::Txn, you: &You) -> Html {
+    let mut rows: Vec<(&str, String, Option<String>)> = t.facts.iter().map(|(k, v)| (*k, v.clone(), None)).collect();
+    if let Some((i, h)) = &t.adjusts {
+        rows.push((words::LG_T_ADJUSTS, words::lg_txn_name(i), Some(h.clone())));
+    }
+    let acts: Vec<&Act> = t.acts.iter().filter(|a| usable(Some(a), you).is_some()).collect();
+    let edit = t.edit.as_ref().filter(|e| usable(Some(&e.act), you).is_some());
+    let void = usable(t.void.as_ref(), you);
+    let upload = usable(t.upload.as_ref(), you);
+    html! {
+        section.sec.lsum data-role=(role::LEDGER_TXN) data-id=(t.id) data-state=(t.state) data-review=(t.review) aria-labelledby="h-ledger-txn" {
+            h2 id="h-ledger-txn" { (t.title) }
+            (sum_line(&t.sum, None))
+            (facts(&rows))
+            @if !acts.is_empty() { div.acts { @for a in acts { (one_button(a, a.label())) } } }
+        }
+        (ledger_sec(role::SEC_LEDGER_LINES, words::LG_LINES, None, html! {
+            div.plines {
+                @for l in &t.lines {
+                    div.pline.run data-role=(role::LEDGER_LINE) data-n=(l.n) {
+                        p.lw {
+                            b { (l.name) }
+                            small {
+                                span { (if l.amount >= 0 { words::LG_DEBIT } else { words::LG_CREDIT }) }
+                                @if !l.entity.is_empty() { span.sep aria-hidden="true" { " | " } span { (l.entity) } }
+                                @if !l.memo.is_empty() { span.sep aria-hidden="true" { " | " } span { (l.memo) } }
+                            }
+                        }
+                        span.amt { (crate::ledger::won(l.amount.abs())) }
+                    }
+                }
+            }
+        }))
+        // 차례는 보통 거래 화면을 따른다: 내용, 줄, 영수증, 고치기, 맨 끝에 되돌릴 수 없는 취소
+        @if !t.receipts.is_empty() || upload.is_some() {
+        (ledger_sec(role::SEC_LEDGER_RECEIPTS, words::LG_RECEIPTS, upload.map(|_| words::LG_RECEIPTS_NOTE), html! {
+            div.plines {
+                @for r in &t.receipts {
+                    div.pline.run data-role=(role::LEDGER_RECEIPT) data-file=(r.file) {
+                        (link_row(&r.href, html! { (icon(Icon::Receipt, Size::Small)) span { (r.name) } }))
+                        @if let Some(a) = usable(r.drop.as_ref(), you) { div.acts { (one_button(a, a.label())) } }
+                    }
+                }
+            }
+            @if let Some(a) = upload {
+                form.edit method="post" action=(a.path) enctype="multipart/form-data" {
+                    (hidden(a))
+                    (file_field(words::LG_F_FILE, "file", "image/*,application/pdf", None))
+                    div.acts {
+                        button.b.p type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
+                            (icon(Icon::Receipt, Size::Row)) span { (a.label()) }
+                        }
+                    }
+                }
+            }
+        }))
+        }
+        @if let Some(e) = edit {
+            section.sec data-role=(role::SECTION) data-section=(role::SEC_LEDGER_EDIT) aria-label=(words::LG_EDIT) {
+                (bunch("edit", words::LG_EDIT, "", None, e.again, html! {
+                    p.hint { (words::LG_EDIT_NOTE) }
+                    form.edit method="post" action=(e.act.path) {
+                        (hidden(&e.act))
+                        div.two {
+                            (field_in(words::LG_F_DATE, "date", &e.date, 10, None, true, None))
+                            (field(words::LG_T_COUNTERPARTY, "counterparty", &e.counterparty, 200, None, false))
+                        }
+                        (field(words::LG_T_MEMO, "memo", &e.memo, 500, None, false))
+                        @for (i, l) in e.lines.iter().enumerate() { (edit_line(i, l, e)) }
+                        (field(words::LG_F_REASON, "reason", &e.reason, 200, None, false))
+                        div.acts {
+                            button.b.p type="submit" data-role=(role::ACTION) data-action=(e.act.action.name) {
+                                (icon(Icon::Edit, Size::Row)) span { (e.act.label()) }
+                            }
+                        }
+                    }
+                }))
+            }
+        }
+        @if let Some(a) = void {
+            section.sec data-role=(role::SECTION) data-section=(role::SEC_LEDGER_VOID) aria-label=(words::LG_VOID) {
+                (bunch("void", words::LG_VOID, "", None, false, html! {
+                    p.hint { (words::LG_VOID_NOTE) }
+                    form.edit method="post" action=(a.path) {
+                        (hidden(a))
+                        (field(words::LG_T_VOID_REASON, "reason", "", 200, None, true))
+                        div.acts {
+                            button.b type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
+                                (icon(Icon::Reject, Size::Row)) span { (a.label()) }
+                            }
+                        }
+                    }
+                }))
+            }
+        }
+    }
+}
+
+fn balances_page(b: &crate::ledger::Balances, you: &You) -> Html {
+    html! {
+        section.sec.lsum aria-label=(words::LG_BALANCES) {
+            @if !b.sum.is_empty() { (sum_line(&b.sum, None)) }
+            p.hint { (words::LG_BAL_NOTE) }
+        }
+        // 위 칩이 이미 「잔액」이라 제목을 다시 쓰지 않는다
+        section.sec data-role=(role::SECTION) data-section=(role::SEC_LEDGER_BALANCES) aria-label=(words::LG_BALANCES) {
+            @if b.cards.is_empty() { p.empty { (words::LG_BAL_EMPTY) } }
+            @for c in &b.cards {
+                @let owed = c.kind == "liability";
+                @let count = format!("{} {}", if owed { words::LG_BAL_OWED } else { words::LG_BAL_NOW }, crate::ledger::won(c.now));
+                div data-role=(role::LEDGER_BALANCE) data-code=(c.code) data-off=(c.off) data-warn=(c.warn) {
+                    (bunch(&c.code, &c.name, &count, None, c.off || c.warn, html! {
+                        p.m {
+                            @if !c.institution.is_empty() { span { (c.institution) } span.sep aria-hidden="true" { " | " } }
+                            span { (c.checked.as_deref().unwrap_or(words::LG_BAL_NONE)) }
+                        }
+                        @if c.warn { p.hint { (icon(Icon::Warn, Size::Small)) span { (words::LG_BAL_WARN) ". " (words::LG_BAL_NEG) } } }
+                        @if let Some(a) = usable(c.act.as_ref(), you) {
+                            form.edit method="post" action=(a.path) {
+                                (hidden(a))
+                                div.two {
+                                    (field_in(words::LG_F_DATE, "as_of", &b.today, 10, None, true, None))
+                                    (field_in(if owed { words::LG_F_OWED } else { words::LG_F_BALANCE }, "balance", "", 20, None, true, None))
+                                }
+                                div.acts {
+                                    button.b.p type="submit" data-role=(role::ACTION) data-action=(a.action.name) {
+                                        (icon(Icon::Accept, Size::Row)) span { (a.label()) }
+                                    }
+                                }
+                            }
+                        }
+                    }))
+                }
+            }
+        }
+    }
+}
+
+/// 회계 화면 하나. 위에 화면 칩(받은 내역, 검토, 잔액, 마감), 그 아래 그 화면, 맨 아래 옛 화면 링크 줄.
 pub fn ledger(v: &crate::ledger::LedgerView, you: &You) -> Html {
     html! {
         div.ledger data-role=(role::LEDGER) data-code=(v.page.code()) {
@@ -2042,6 +2370,9 @@ pub fn ledger(v: &crate::ledger::LedgerView, you: &You) -> Html {
             @match &v.page {
                 crate::ledger::Page::Inbox(i) => (inbox_view(i, you)),
                 crate::ledger::Page::Close(c) => (close_view(c, you)),
+                crate::ledger::Page::Review(r) => (review_page(r, you)),
+                crate::ledger::Page::Txn(t) => (txn_page(t, you)),
+                crate::ledger::Page::Balances(b) => (balances_page(b, you)),
             }
             // 새 화면에 아직 없는 회계 화면은 맨 아래(마감을 막는 것의 푸는 곳은 그 줄에 따로 있다)
             @if !v.old.is_empty() { footer.lhd { (old_links(words::LG_OLD, &v.old)) } }

@@ -2089,6 +2089,10 @@ fn answer_to(fmt: Format, got: Result<Done, Fail>, back: &str) -> Response {
 /// 검사를 지난 쓰기 하나.
 pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, req: Request, fmt: Format) -> Response {
     let Some(vals) = params(action.path, path) else { return answer(fmt, Err((404, "not_found"))) };
+    // 영수증은 파일이라 본문을 따로 읽는다(multipart, 한도가 크다)
+    if action.name == "ledger_receipt" {
+        return crate::ledger_write::receipt(web, who, action, &vals, req, fmt).await;
+    }
     let max = if action.name == "edit" { EDIT_BODY_MAX } else { BODY_MAX };
     let form = match read_form(req, max).await {
         Ok(f) => f,

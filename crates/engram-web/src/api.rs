@@ -9,6 +9,8 @@ use engram_core::json::Value;
 use crate::guard::Caller;
 
 pub const TIMEOUT: Duration = Duration::from_secs(10);
+/// 파일을 싣는 쓰기(영수증)의 기다림. 10MB 는 16진 글자로 20MB 라 옛 화면처럼 넉넉히 둔다.
+pub const FILE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ApiFail {
@@ -42,19 +44,32 @@ pub struct Api {
 impl Api {
     /// GET 하나.
     pub async fn get(&self, bearer: Option<String>, path: String) -> Result<Value, ApiFail> {
-        self.call(bearer, "GET", path, None).await
+        self.call(bearer, "GET", path, None, TIMEOUT).await
     }
 
     /// 본문(JSON)이 있는 쓰기 하나(POST, PUT).
     pub async fn send(&self, bearer: Option<String>, method: &'static str, path: &str, body: &Value) -> Result<Value, ApiFail> {
         let raw = engram_core::json::dumps(body, false, false).into_bytes();
-        self.call(bearer, method, path.to_owned(), Some(raw)).await
+        self.call(bearer, method, path.to_owned(), Some(raw), TIMEOUT).await
+    }
+
+    /// 파일을 싣는 쓰기(POST). 기다림만 [`FILE_TIMEOUT`] 으로 길다.
+    pub async fn send_file(&self, bearer: Option<String>, path: &str, body: &Value) -> Result<Value, ApiFail> {
+        let raw = engram_core::json::dumps(body, false, false).into_bytes();
+        self.call(bearer, "POST", path.to_owned(), Some(raw), FILE_TIMEOUT).await
     }
 
     /// 막히는 부름이라 따로 돌린다.
-    async fn call(&self, bearer: Option<String>, method: &'static str, path: String, body: Option<Vec<u8>>) -> Result<Value, ApiFail> {
+    async fn call(
+        &self,
+        bearer: Option<String>,
+        method: &'static str,
+        path: String,
+        body: Option<Vec<u8>>,
+        wait: Duration,
+    ) -> Result<Value, ApiFail> {
         let url = self.url.clone();
-        tokio::task::spawn_blocking(move || engram_cli::http::call_with(&url, method, &path, body.as_deref(), TIMEOUT, bearer))
+        tokio::task::spawn_blocking(move || engram_cli::http::call_with(&url, method, &path, body.as_deref(), wait, bearer))
             .await
             .map_err(|_| ApiFail::Broken)?
             .map_err(|stop| match stop {

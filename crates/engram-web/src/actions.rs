@@ -160,6 +160,20 @@ pub const ACTIONS: &[Action] = &[
     built(act("ledger_undo", Post, "/ledger/runs/{run}/undo", Who::Human, L::None, words::LG_ACT_UNDO)),
     built(act("ledger_lock", Post, "/ledger/months/{month}/lock", Who::Human, L::None, words::LG_ACT_LOCK)),
     built(act("ledger_unlock", Post, "/ledger/months/{month}/unlock", Who::Human, L::None, words::LG_ACT_UNLOCK)),
+    // 회계 둘째 묶음(2026-12-28): 검토, 거래 하나, 영수증, 잔액. `{id}` 는 거래 번호, `{file}` 은 붙인 파일 번호다.
+    // 묶음 거래와 확정할 임시 저장, 계정 코드(점이 있다)는 주소 대신 칸으로 받는다
+    built(act("ledger_post", Post, "/ledger/review/post", Who::Human, L::None, words::LG_ACT_POST)),
+    built(act("ledger_discard", Post, "/ledger/txn/{id}/discard", Who::Human, L::None, words::LG_ACT_DISCARD)),
+    built(act("ledger_review", Post, "/ledger/txn/{id}/review", Who::Human, L::None, words::LG_ACT_CONFIRM)),
+    built(act("ledger_reclass", Post, "/ledger/review/reclass", Who::Human, L::None, words::LG_ACT_RECLASS)),
+    built(act("ledger_confirm", Post, "/ledger/review/confirm", Who::Human, L::None, words::LG_ACT_CONFIRM)),
+    built(act("ledger_unverified", Post, "/ledger/review/unverified", Who::Human, L::None, words::LG_ACT_UNVERIFIED)),
+    built(act("ledger_rule_drop", Post, "/ledger/rules/drop", Who::Human, L::None, words::LG_ACT_RULE_DROP)),
+    built(act("ledger_redo", Post, "/ledger/txn/{id}/redo", Who::Human, L::None, words::LG_ACT_REDO)),
+    built(act("ledger_void", Post, "/ledger/txn/{id}/void", Who::Human, L::None, words::LG_ACT_VOID)),
+    built(act("ledger_receipt", Post, "/ledger/txn/{id}/receipts", Who::Human, L::None, words::LG_ACT_RECEIPT)),
+    built(act("ledger_receipt_drop", Post, "/ledger/txn/{id}/receipts/{file}/drop", Who::Human, L::None, words::LG_ACT_RECEIPT_DROP)),
+    built(act("ledger_opening", Post, "/ledger/balances/fix", Who::Human, L::None, words::LG_ACT_OPENING)),
     act("delegate", Post, "/delegations", Who::Human, L::None, words::ACT_DELEGATE),
     built(act("propose", Post, "/proposals", Who::Bot, L::None, words::ACT_PROPOSE)),
     built(act("accept", Post, "/proposals/{id}/accept", Who::Human, L::None, words::ACT_ACCEPT)),
@@ -280,6 +294,18 @@ mod tests {
                 "ledger_undo",
                 "ledger_lock",
                 "ledger_unlock",
+                "ledger_post",
+                "ledger_discard",
+                "ledger_review",
+                "ledger_reclass",
+                "ledger_confirm",
+                "ledger_unverified",
+                "ledger_rule_drop",
+                "ledger_redo",
+                "ledger_void",
+                "ledger_receipt",
+                "ledger_receipt_drop",
+                "ledger_opening",
                 "delegate",
                 "accept",
                 "reject",
@@ -325,6 +351,9 @@ mod tests {
         assert_eq!(find("ledger_undo").path_with(&["7"]).as_deref(), Some("/ledger/runs/7/undo"));
         assert_eq!(find("ledger_lock").path_with(&["2026-12"]).as_deref(), Some("/ledger/months/2026-12/lock"));
         assert_eq!(find("ledger_accept").path_with(&["12/3"]), None);
+        assert_eq!(find("ledger_redo").path_with(&["7001"]).as_deref(), Some("/ledger/txn/7001/redo"));
+        assert_eq!(find("ledger_receipt_drop").path_with(&["7001", "900"]).as_deref(), Some("/ledger/txn/7001/receipts/900/drop"));
+        assert_eq!(find("ledger_post").path_with(&[]).as_deref(), Some("/ledger/review/post"));
         assert_eq!(find("link_add").path_with(&["201"]).as_deref(), Some("/items/201/links"));
         assert_eq!(find("link_remove").path_with(&["201", "2020"]).as_deref(), Some("/items/201/links/2020/remove"));
     }

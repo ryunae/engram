@@ -25,6 +25,7 @@ pub mod outer;
 pub mod parts;
 pub mod role;
 pub mod seat;
+pub mod upload;
 pub mod views;
 pub mod words;
 pub mod write;

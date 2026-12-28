@@ -1,4 +1,5 @@
-//! 회계 시험의 가짜 API(받은 내역, 계정, 개인/사업, 달, 마감 점검, 확정 거래)와 그 쓰기. 자료는 지어낸 것이다.
+//! 회계 시험의 가짜 API(받은 내역, 계정, 개인/사업, 달, 마감 점검, 확정 거래, 검토할 거래와 묶음, 규칙, 거래 하나, 잔액)와
+//! 그 쓰기. 자료는 지어낸 것이다.
 //! 장부 길은 주인 토큰에만 답한다(API 의 ledger 범위와 같이). 받은 쓰기 본문은 `Calls` 에 적는다.
 
 use std::sync::{Arc, Mutex};
@@ -174,6 +175,162 @@ fn query<'a>(path: &'a str, k: &str) -> Option<&'a str> {
     path.split_once('?')?.1.split('&').find_map(|p| p.strip_prefix(k)?.strip_prefix('='))
 }
 
+/// 검토: 임시 저장 둘, 묶음 둘(구독 셋 = 규칙 있음, 동네 마트 하나 = 시트에서 가져옴), 이관 보류 하나, 여러 줄 하나.
+pub const DRAFT: i64 = 7101;
+pub const DRAFT2: i64 = 7102;
+pub const SUBS: [i64; 3] = [7201, 7202, 7203];
+pub const MART: i64 = 7204;
+pub const HELD: i64 = 7301;
+pub const SPLIT: i64 = 7302;
+/// 취소한 거래, 고쳐서 새로 만든 거래, 잔액 맞추기가 만든 거래.
+pub const VOIDED: i64 = 7401;
+pub const REDONE: i64 = 7501;
+pub const OPENED: i64 = 7601;
+/// 생활 통장의 오늘 장부 잔액(잔액 맞추기에서 이 값을 넣으면 차이가 없다).
+pub const MAIN_NOW: i64 = 1_248_000;
+
+fn line(n: i64, account: &str, name: &str, kind: &str, amount: i64, entity: &str) -> Value {
+    json!({"n": n, "account": account, "account_name": name, "type": kind, "vat": null, "amount": amount,
+           "entity": if entity.is_empty() { Value::Null } else { json!(entity) }, "project_id": null, "memo": null})
+}
+
+fn waiting_txn(id: i64, state: &str, review: &str, source: &str, cp: &str, lines: Vec<Value>) -> Value {
+    json!({
+        "id": id, "date": "2026-12-20", "time": "09:10:00", "memo": null, "counterparty": cp, "state": state, "review": review,
+        "source": source, "adjusts": null, "void_reason": null, "version": if id == MART { 2 } else { 1 }, "lines": lines, "receipts": []
+    })
+}
+
+/// 검토할 거래(`GET /ledger/txns?waiting=1`): 임시 저장과 검토 필요.
+pub fn waiting() -> Value {
+    let card = |amount: i64| line(1, "LIA.CARD.A", "예시 카드", "liability", -amount, "");
+    let subs = |id: i64| {
+        waiting_txn(
+            id,
+            "posted",
+            "needs_review",
+            "inbox",
+            "구독 서비스",
+            vec![card(9_900), line(2, "EXP.SUBS", "구독", "expense", 9_900, "home")],
+        )
+    };
+    let mut memo_only =
+        waiting_txn(DRAFT2, "draft", "confirmed", "manual", "", vec![card(5_000), line(2, "EXP.FOOD", "식비", "expense", 5_000, "home")]);
+    memo_only["memo"] = json!("현금 영수증");
+    json!([
+        waiting_txn(
+            DRAFT,
+            "draft",
+            "confirmed",
+            "manual",
+            "원두 상회",
+            vec![card(30_000), line(2, "EXP.CAFE", "카페 재료", "expense", 30_000, "cafe")]
+        ),
+        memo_only,
+        subs(SUBS[0]),
+        subs(SUBS[1]),
+        subs(SUBS[2]),
+        waiting_txn(
+            MART,
+            "posted",
+            "needs_review",
+            "migrate",
+            "동네 마트",
+            vec![card(23_500), line(2, "EXP.FOOD", "식비", "expense", 23_500, "")]
+        ),
+        waiting_txn(
+            HELD,
+            "posted",
+            "needs_review",
+            "migrate",
+            "알 수 없는 입금",
+            vec![
+                line(1, "AST.BANK.MAIN", "생활 통장", "asset", 40_000, ""),
+                line(2, "EXP.OLD.MIGRATE.HOLD", "이관 보류", "expense", -40_000, "")
+            ]
+        ),
+        waiting_txn(
+            SPLIT,
+            "posted",
+            "needs_review",
+            "inbox",
+            "포장재 상사",
+            vec![
+                card(60_000),
+                line(2, "EXP.CAFE", "카페 재료", "expense", 40_000, "cafe"),
+                line(3, "EXP.FOOD", "식비", "expense", 20_000, "home")
+            ]
+        )
+    ])
+}
+
+/// 검토 묶음(`GET /ledger/review-groups`, ledger.review_groups 꼴).
+pub fn review_groups() -> Value {
+    json!([
+        {"counterparty": "구독 서비스", "side": "out", "account": "EXP.SUBS", "account_name": "구독", "account_type": "expense",
+         "entity": "home", "entity_name": "개인", "n": 3, "total": -29_700,
+         "items": SUBS.iter().rev().map(|i| json!({"id": i, "version": 1, "date": "2026-12-20", "amount": -9_900})).collect::<Vec<_>>(),
+         "rule": {"id": 44, "pattern": "구독", "side": "out", "account": "EXP.SUBS", "account_name": "구독", "entity": "home", "entity_name": "개인"}},
+        {"counterparty": "동네 마트", "side": "out", "account": "EXP.FOOD", "account_name": "식비", "account_type": "expense",
+         "entity": null, "entity_name": null, "n": 1, "total": -23_500,
+         "items": [{"id": MART, "version": 2, "date": "2026-12-20", "amount": -23_500}], "rule": null}
+    ])
+}
+
+/// 자동 분류 규칙(`GET /ledger/rules`).
+pub fn rules() -> Value {
+    json!([
+        {"id": 44, "pattern": "구독", "side": "out", "account": "EXP.SUBS", "account_name": "구독", "entity": "home", "entity_name": "개인"},
+        {"id": 45, "pattern": "매출 입금", "side": "in", "account": "INC.SALES", "account_name": "매출", "entity": "cafe", "entity_name": "가게"}
+    ])
+}
+
+/// 거래 하나(`GET /ledger/txn?id=`). 검토할 거래, 막힌 달의 확정 거래, 취소한 거래. 없으면 404.
+pub fn one_txn(id: i64) -> Option<Value> {
+    if let Some(t) = waiting().as_array().unwrap().iter().find(|t| t["id"] == id) {
+        return Some(t.clone());
+    }
+    if let Some(t) = txns(BLOCKED).as_array().unwrap().iter().find(|t| t["id"] == id) {
+        let mut t = t.clone();
+        t["memo"] = json!("원두 두 봉");
+        t["time"] = json!("14:05:00");
+        t["source"] = json!("inbox");
+        return Some(t);
+    }
+    match id {
+        VOIDED => {
+            let mut t = txn(VOIDED, "2026-12-02", "잘못 넣은 거래", 12_000, "home", 0);
+            t["state"] = json!("void");
+            t["void_reason"] = json!("두 번 넣음");
+            Some(t)
+        }
+        REDONE => {
+            let mut t = txn(REDONE, "2026-11-03", "원두 상회", 84_000, "cafe", 0);
+            t["source"] = json!("adjust");
+            t["adjusts"] = json!(7001);
+            Some(t)
+        }
+        _ => None,
+    }
+}
+
+/// 통장과 카드의 잔액(`GET /ledger/balances`, ledger.balance_list 꼴): 생활 통장은 확인한 잔액과 다르고, 가게 통장은 확인한 적이
+/// 없는데 마이너스, 카드는 맞다.
+pub fn balances() -> Value {
+    json!([
+        {"code": "AST.BANK.BIZ", "name": "가게 통장", "type": "asset", "institution": "예시 은행", "now": -20_000, "checked": null},
+        {"code": "AST.BANK.MAIN", "name": "생활 통장", "type": "asset", "institution": "예시 은행", "now": MAIN_NOW,
+         "checked": {"as_of": "2026-11-30", "balance": 1_250_000, "ledger": MAIN_NOW}},
+        {"code": "LIA.CARD.A", "name": "예시 카드", "type": "liability", "institution": null, "now": 320_000,
+         "checked": {"as_of": "2026-11-30", "balance": 300_000, "ledger": 300_000}}
+    ])
+}
+
+/// 거래의 판(가짜 API 가 아는 것). 다르면 API 처럼 version_conflict.
+fn version_of(id: i64) -> Option<i64> {
+    one_txn(id).and_then(|t| t["version"].as_i64())
+}
+
 /// 장부 쓰기의 답. 화면이 거절 코드를 알림으로 바꾸는지 보려고 몇 가지는 API 처럼 거절한다.
 fn write(path: &str, body: &Value) -> Reply {
     let reject = |st: u16, e: &str| Reply::json(st, &json!({"error": e}));
@@ -199,6 +356,85 @@ fn write(path: &str, body: &Value) -> Reply {
         "/ledger/lock" => Reply::json(200, &json!({"month": body["month"], "status": "locked"})),
         "/ledger/unlock" if body["month"] == CLEAN => reject(409, "not_locked"),
         "/ledger/unlock" => Reply::json(200, &json!({"month": body["month"], "status": "open"})),
+        "/ledger/post" => {
+            let ids: Vec<i64> = body["ids"].as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+            if ids.is_empty() || ids.iter().any(|i| one_txn(*i).is_none_or(|t| t["state"] != "draft")) {
+                return reject(409, "not_draft");
+            }
+            Reply::json(200, &json!({"posted": ids}))
+        }
+        "/ledger/draft/discard" | "/ledger/review" | "/ledger/void" | "/ledger/redo" => {
+            let id = body["id"].as_i64().unwrap_or(0);
+            let Some(t) = one_txn(id) else { return reject(404, "not_found") };
+            if version_of(id) != body["expected_version"].as_i64() {
+                return reject(409, "version_conflict");
+            }
+            if body["reason"].as_str().is_some_and(|r| r.trim().is_empty()) {
+                return reject(400, "invalid_change");
+            }
+            match path {
+                "/ledger/draft/discard" if t["state"] != "draft" => reject(409, "not_draft"),
+                "/ledger/review" if body["review"] == "unverified" && t["source"] != "migrate" => reject(409, "not_migrated"),
+                "/ledger/void" | "/ledger/redo" if t["state"] != "posted" => reject(409, "not_posted"),
+                "/ledger/redo" => {
+                    // 진짜 API(ledger.redo)처럼 줄 합이 0 이어야 한다
+                    let sum: i64 = body["lines"].as_array().map(|a| a.iter().filter_map(|l| l["amount"].as_i64()).sum()).unwrap_or(1);
+                    if sum != 0 {
+                        return reject(400, "unbalanced");
+                    }
+                    if body["lines"].as_array().unwrap().iter().any(|l| l["account"] == "EXP.GONE") {
+                        return reject(400, "unknown_account");
+                    }
+                    Reply::json(200, &json!({"txn": one_txn(REDONE), "voided": id}))
+                }
+                _ => Reply::json(200, &t),
+            }
+        }
+        "/ledger/reclass" => {
+            let n = body["items"].as_array().map_or(0, Vec::len);
+            if n == 0 {
+                return reject(400, "invalid_change");
+            }
+            if body["account"] == "EXP.GONE" {
+                return reject(400, "unknown_account");
+            }
+            if body["unverified"] == true {
+                return Reply::json(200, &json!({"changed": 0, "confirmed": 0, "unverified": n, "rule": null}));
+            }
+            let rule = body.get("pattern").map(|p| json!({"id": 46, "pattern": p}));
+            let changed = if body.get("account").is_some() { n } else { 0 };
+            Reply::json(200, &json!({"changed": changed, "confirmed": n - changed, "rule": rule}))
+        }
+        "/ledger/rule" => Reply::json(200, &json!({"id": 44, "pattern": body["pattern"], "side": body["side"], "archived": true})),
+        "/ledger/receipt" => {
+            let id = body["txn_id"].as_i64().unwrap_or(0);
+            match one_txn(id) {
+                None => reject(404, "not_found"),
+                Some(t) if t["state"] == "void" => reject(409, "txn_closed"),
+                Some(mut t) => {
+                    t["receipts"] = json!([{"file_id": 950, "name": body["name"], "mime": body["mime"]}]);
+                    Reply::json(200, &t)
+                }
+            }
+        }
+        "/ledger/receipt/drop" => match one_txn(body["txn_id"].as_i64().unwrap_or(0)) {
+            Some(t) => Reply::json(200, &t),
+            None => reject(404, "not_found"),
+        },
+        "/ledger/opening" => {
+            let bal = body["balance"].as_i64().unwrap_or(0);
+            if body["account"] == "AST.BANK.MAIN" && bal == MAIN_NOW {
+                return Reply::json(
+                    200,
+                    &json!({"account": body["account"], "as_of": body["as_of"], "balance": bal, "before": MAIN_NOW, "diff": 0, "txn": null}),
+                );
+            }
+            Reply::json(
+                200,
+                &json!({"account": body["account"], "as_of": body["as_of"], "balance": bal, "before": MAIN_NOW,
+                                     "diff": bal - MAIN_NOW, "txn": {"id": OPENED}}),
+            )
+        }
         _ => reject(404, "no_route"),
     }
 }
@@ -231,6 +467,14 @@ pub fn ledger_api() -> (Fake, Seen, Calls) {
             "/ledger/periods" => periods(),
             "/ledger/integrity" => json!({"ok": true, "failed": [], "warnings": []}),
             "/ledger/lock-check" => lock_check(month),
+            "/ledger/txns" if query(&r.path, "waiting") == Some("1") => waiting(),
+            "/ledger/review-groups" => review_groups(),
+            "/ledger/rules" => rules(),
+            "/ledger/balances" => balances(),
+            "/ledger/txn" => match query(&r.path, "id").and_then(|i| i.parse().ok()).and_then(one_txn) {
+                Some(t) => t,
+                None => return Some(Reply::json(404, &json!({"error": "not_found"}))),
+            },
             "/ledger/txns" if query(&r.path, "limit") == Some("1") => {
                 Value::Array(txns(month).as_array().unwrap().iter().take(1).cloned().collect())
             }

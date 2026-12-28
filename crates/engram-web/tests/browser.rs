@@ -2064,9 +2064,19 @@ fn ledger_pages_fit_every_width() {
                     ("/ledger/close?month=2026-11", "ledger-close-blocked"),
                     ("/ledger/close", "ledger-close-ready"),
                     ("/ledger/close?month=2026-09", "ledger-close-locked"),
+                    ("/ledger/review", "ledger-review"),
+                    ("/ledger/txn/7001", "ledger-txn"),
+                    ("/ledger/txn/7003", "ledger-txn-receipt"),
+                    ("/ledger/balances", "ledger-balances"),
                 ]
             } else {
-                &[("/ledger/inbox", "ledger-inbox"), ("/ledger/close?month=2026-11", "ledger-close-blocked")]
+                &[
+                    ("/ledger/inbox", "ledger-inbox"),
+                    ("/ledger/close?month=2026-11", "ledger-close-blocked"),
+                    ("/ledger/review", "ledger-review"),
+                    ("/ledger/txn/7001", "ledger-txn"),
+                    ("/ledger/balances", "ledger-balances"),
+                ]
             };
             for (path, name) in pages {
                 p.goto(&format!("http://127.0.0.1:{open}{path}"));
@@ -2074,8 +2084,9 @@ fn ledger_pages_fit_every_width() {
                 let what = format!("{name} {w} {scheme}");
                 let mut a = Asserts::default();
                 a.eq(p.count("[data-role=tab][data-module=ledger][aria-current=page]"), 1, format!("{what} 회계 칸이 열림"));
-                a.eq(p.count("[data-role=ledger-nav] a[aria-current=page]"), 1, format!("{what} 화면 칩"));
-                a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/ledger']"), 6, format!("{what} 옛 화면 링크"));
+                let here = if name.starts_with("ledger-txn") { 0 } else { 1 };
+                a.eq(p.count("[data-role=ledger-nav] a[aria-current=page]"), here, format!("{what} 화면 칩"));
+                a.eq(p.count("[data-role=old-links] a[href^='https://old.example:8769/ledger']"), 4, format!("{what} 옛 화면 링크"));
                 if *name == "ledger-inbox" {
                     a.eq(p.count("[data-role=bunch][data-code=same][open]"), 1, format!("{what} 확인 필요는 펼쳐 둔다"));
                     a.eq(p.count("[data-section=ledger-sorted] [data-role=bunch][open]"), 0, format!("{what} 자동 분류는 접어 둔다"));
@@ -2104,9 +2115,14 @@ fn ledger_pages_fit_every_width() {
                         format!("{what} 막는 것 셋(임시 저장, 영수증, 잔액)"),
                     );
                     a.eq(
-                        p.count("[data-section=ledger-blocks] [data-role=ledger-check] .acts a[href^='https://old.example:8769/']"),
+                        p.count("[data-section=ledger-blocks] [data-role=ledger-check] .acts a[href^='/ledger/']"),
                         2,
-                        format!("{what} 푸는 곳"),
+                        format!("{what} 푸는 곳(새 화면 검토와 잔액)"),
+                    );
+                    a.eq(
+                        p.count("[data-section=ledger-blocks] a[href^='https://old.example:8769/']"),
+                        0,
+                        format!("{what} 옛 화면으로 가지 않는다"),
                     );
                     a.eq(p.count("button[disabled][data-action=ledger_lock]"), 1, format!("{what} 마감 단추는 못 누름"));
                 }
@@ -2115,6 +2131,41 @@ fn ledger_pages_fit_every_width() {
                 }
                 if *name == "ledger-close-locked" {
                     a.eq(p.count("[data-role=ledger-lock] input[name=reason][required]"), 1, format!("{what} 마감 취소 사유 칸"));
+                }
+                // 같은 줄의 고르기 칸과 입력 칸은 높이가 같고 화면 안에 든다
+                let same_height = |p: &mut Page, a: &mut Asserts, scope: &str, what: &str| {
+                    let v = p.eval(&format!(
+                        "[...document.querySelectorAll(\"{scope} .fld .in\")].filter(e => e.offsetParent).map(e => {{ const r = e.getBoundingClientRect(); return [r.height, r.right]; }})"
+                    ));
+                    let hs: Vec<(f64, f64)> =
+                        v.as_array().unwrap().iter().map(|x| (x[0].as_f64().unwrap(), x[1].as_f64().unwrap())).collect();
+                    a.ok(!hs.is_empty(), format!("{what} 칸이 보인다"));
+                    let first = hs.first().map_or(0.0, |x| x.0);
+                    a.ok(hs.iter().all(|(h, _)| (h - first).abs() < 0.5), format!("{what} 칸 높이가 같다 {hs:?}"));
+                    a.ok(hs.iter().all(|(_, r)| *r <= w as f64 + 0.5), format!("{what} 칸이 화면 안 {hs:?}"));
+                };
+                if *name == "ledger-review" {
+                    a.eq(p.count("[data-section=ledger-groups] [data-role=bunch][open]"), 1, format!("{what} 첫 묶음만 펼침"));
+                    same_height(&mut p, &mut a, "[data-role=bunch][data-code=g1] [data-role=ledger-group-form]", &what);
+                    let fix = p.rect("[data-role=bunch][data-code=g1] [data-action=ledger_reclass]");
+                    a.ok(fix.h >= 44.0, format!("{what} 일괄 수정 단추 {fix:?}"));
+                }
+                if *name == "ledger-txn" {
+                    p.eval("document.querySelector('[data-role=bunch][data-code=edit]').open = true");
+                    p.eval("document.querySelector('[data-role=bunch][data-code=void]').open = true");
+                    p.idle(100);
+                    a.eq(p.count("[data-role=ledger-edit-line]"), 4, format!("{what} 줄 넷(원래 둘, 빈 줄 둘)"));
+                    same_height(&mut p, &mut a, "[data-section=ledger-edit]", &what);
+                    let file = p.rect("[data-section=ledger-receipts] input[type=file]");
+                    a.ok(file.h >= 44.0 && file.x + file.w <= w as f64 + 0.5, format!("{what} 파일 고르기 칸 {file:?}"));
+                }
+                if *name == "ledger-balances" {
+                    a.eq(
+                        p.count("[data-role=ledger-balance] [data-role=bunch][open]"),
+                        2,
+                        format!("{what} 안 맞거나 마이너스인 계정은 펼침"),
+                    );
+                    same_height(&mut p, &mut a, "[data-role=ledger-balance][data-code='AST.BANK.MAIN']", &what);
                 }
                 let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
                 a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
@@ -2159,4 +2210,43 @@ fn ledger_pages_fit_every_width() {
     let errors = p.errors(&[]);
     a.ok(errors.is_empty(), format!("확정 오류 {errors:?}"));
     a.check(&mut c, "폰 받은 내역 확정");
+
+    // 폰: 검토의 첫 묶음을 모두 확인하면(분류 칸을 채우지 않아도) 검토로 돌아와 알림이 뜬다
+    p.goto(&format!("http://127.0.0.1:{open}/ledger/review"));
+    p.wait_for("document.readyState === 'complete'");
+    let mut a = Asserts::default();
+    const OK: &str = "[data-role=bunch][data-code=g1] [data-action=ledger_confirm]";
+    p.eval(&format!("document.querySelector(\"{OK}\").scrollIntoView({{block: 'center'}})"));
+    p.click(OK);
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=ledger_confirmed]')");
+    let sent: Vec<Value> =
+        calls.lock().unwrap().iter().filter(|(m, p, _, _)| m == "POST" && p == "/ledger/reclass").map(|(_, _, _, b)| b.clone()).collect();
+    a.eq(sent.len(), 1, "모두 확인 한 번");
+    a.eq(sent[0]["items"].as_array().map_or(0, Vec::len), 3, "묶음의 거래 셋");
+    a.ok(sent[0].get("account").is_none(), "모두 확인은 분류를 바꾸지 않는다");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "ledger-review-confirmed-360", 360, 780, false);
+    }
+    // 거래 화면에서 줄 합이 틀리게 고치면 친 값 그대로 다시 그리고 알림
+    p.goto(&format!("http://127.0.0.1:{open}/ledger/txn/7001"));
+    p.wait_for("document.readyState === 'complete'");
+    p.eval("document.querySelector('[data-role=bunch][data-code=edit]').open = true");
+    p.eval("const i = document.querySelector('input[name=\"l1.amount\"]'); i.value = '80000';");
+    const SAVE: &str = "[data-section=ledger-edit] [data-action=ledger_redo]";
+    p.eval(&format!("document.querySelector(\"{SAVE}\").scrollIntoView({{block: 'center'}})"));
+    p.click(SAVE);
+    p.wait_for("!!document.querySelector('[data-role=toast][data-code=ledger_unbalanced]')");
+    a.eq(
+        p.eval("document.querySelector('input[name=\"l1.amount\"]').value").as_str().map(str::to_owned),
+        Some("80000".to_owned()),
+        "친 값이 남는다",
+    );
+    a.eq(p.count("[data-role=bunch][data-code=edit][open]"), 1, "고치기 칸이 펼쳐져 있다");
+    if let Some(d) = &shots {
+        shoot(&mut p, d, "ledger-txn-unbalanced-360", 360, 780, false);
+    }
+    // 받지 않은 고치기는 400 으로 다시 그린다(그 응답 줄만 넘긴다)
+    let errors = p.errors(&["status of 400"]);
+    a.ok(errors.is_empty(), format!("검토 오류 {errors:?}"));
+    a.check(&mut c, "폰 검토 모두 확인, 거래 고치기");
 }
