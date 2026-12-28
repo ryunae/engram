@@ -1239,6 +1239,9 @@ pub struct Doc {
     pub path: Option<String>,
     pub title: String,
     pub tab: Option<Tab>,
+    /// 1200 위 세 칸(왼쪽 지금 선)에서 켜 보이는 탭. 항목 화면은 「지금」이고 1200 아래는 `tab`(노트, 일정)이다.
+    /// 세 칸을 붙일 때만 단다. `aria-current` 는 언제나 `tab` 에 있다.
+    pub tab_wide: Option<Tab>,
     pub blocks: Vec<Block>,
     /// 거절·실패 페이지의 까닭 코드.
     pub error: Option<&'static str>,
@@ -1269,6 +1272,7 @@ impl Doc {
             path: Some(path.into()),
             title: title.into(),
             tab: Some(tab),
+            tab_wide: None,
             blocks: Vec::new(),
             error: None,
             status: 200,
@@ -1303,6 +1307,7 @@ impl Doc {
             path: None,
             title: kind.title().to_owned(),
             tab: None,
+            tab_wide: None,
             blocks: vec![Block::Fail(f)],
             error: Some(code),
             status,

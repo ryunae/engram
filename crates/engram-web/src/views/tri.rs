@@ -3,7 +3,7 @@
 //! 지금 화면은 가운데에 맨 위 기다림을 연다. HTML 에만 그린다(.md·.json 은 이 페이지의 본문 그대로).
 
 use crate::Web;
-use crate::doc::{Block, Doc, Kind, Row, Tri};
+use crate::doc::{Block, Doc, Kind, Row, Tab, Tri};
 use crate::guard::Caller;
 use crate::views::{item, now, proposal};
 use crate::words;
@@ -60,6 +60,8 @@ async fn host(web: &Web, who: &Caller, d: &mut Doc, id: &str, kinds: &[Kind], la
     item::link_blocks(&mut line);
     mark(&mut line, id, kinds);
     d.tri = Some(Tri { line, detail: Vec::new(), label, close: true });
+    // 세 칸에서는 왼쪽이 지금 선이라 「지금」을 켜 보인다(1200 아래는 항목 종류의 탭)
+    d.tab_wide = Some(Tab::Now);
     // 여백은 가운데 칸 안에서 본문 아래로 쌓는다(넓은 여백 칸은 세 칸이 맡는다)
     d.wide = false;
 }

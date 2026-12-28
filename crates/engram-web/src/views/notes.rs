@@ -216,7 +216,7 @@ pub async fn versions(web: &Web, who: &Caller, id: &str, ask: &VerAsk<'_>) -> Do
         None => None,
     };
     let view = Versions { id: id.to_owned(), title: title.clone(), back: format!("{PREFIX}{id}"), rows: list, shown };
-    let mut d = Doc::page(base, format!("{title} | {}", words::VERSIONS), Tab::Now, you);
+    let mut d = Doc::page(base, format!("{title} | {}", words::VERSIONS), crate::views::item::tab_of(&item), you);
     d.capture_key = Some(engram_cli::ids::uuid4().replace('-', ""));
     d.toast = say_toast(ask.say);
     d.blocks.push(Block::Notes(Box::new(NotesView::Versions(Box::new(view)))));

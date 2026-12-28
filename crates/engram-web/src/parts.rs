@@ -1666,12 +1666,15 @@ const TOP_MODS: usize = 3;
 
 /// 탭. 폰은 아래 막대, 768 부터는 위 막대 안. 아직 없는 화면은 누르지 못하게 「준비 중」으로 둔다.
 /// 켜진 바깥 모듈은 기본 탭 뒤에 그 이름으로 칸이 생긴다(끄면 사라진다). 연결 전이면 그림이 경고로 바뀐다.
-pub fn tabs(current: Option<Tab>, mods: &[ModTab]) -> Html {
+/// `wide` 는 1200 위 세 칸에서 켜 보이는 탭이다(`Doc::tab_wide`). `current` 와 다르면 그 칸에 `.wh`, 지금 칸에 `.nwh` 를 단다.
+pub fn tabs(current: Option<Tab>, wide: Option<Tab>, mods: &[ModTab]) -> Html {
+    let split = wide.is_some() && wide != current;
     let item = |tab: Tab, href: Option<&str>, ic: Icon, label: &str| {
         let here = current == Some(tab);
+        let wh = split && wide == Some(tab);
         html! {
             @if let Some(h) = href {
-                a.tab href=(h) data-role=(role::TAB) aria-current=[here.then_some("page")] { (icon(ic, Size::Menu)) span { (label) } }
+                a.tab.wh[wh].nwh[split && here] href=(h) data-role=(role::TAB) aria-current=[here.then_some("page")] { (icon(ic, Size::Menu)) span { (label) } }
             } @else {
                 span.tab.soon data-role=(role::TAB) aria-disabled="true" { (icon(ic, Size::Menu)) span { (label) small { (words::SOON) } } }
             }
@@ -1830,7 +1833,7 @@ pub fn page(web: &Web, d: &Doc) -> Html {
                 header.top {
                     a.mark href="/now" { (words::APP) }
                     // 회계 칸(안쪽 모듈)은 주인 쪽에만, 바깥 모듈 칸 앞에 둔다
-                    (tabs(d.tab, &crate::views::ledger::menu(web, &d.you, d.mods.as_deref().unwrap_or_default())))
+                    (tabs(d.tab, d.tab_wide, &crate::views::ledger::menu(web, &d.you, d.mods.as_deref().unwrap_or_default())))
                     a.lk.cn href=(crate::outer::PATH) data-role=(role::LINKS) aria-current=[(d.tab == Some(Tab::Links)).then_some("page")] {
                         (icon(Icon::Link, Size::Row)) span { (words::LINKS_TITLE) }
                     }
