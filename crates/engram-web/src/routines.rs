@@ -181,7 +181,8 @@ pub fn view_of(data: &Value, can: bool) -> RoutinesView {
         .map(|r| {
             let key = s(r, "key").to_owned();
             let paused = s(r, "state") == "paused";
-            let set = mk("routine_set").map(|a| with_v(a.with("key", Some(key.clone()))));
+            // 저장은 다른 고치기 칸처럼 주 단추, 쉬기와 다시 하기는 보통 단추다.
+            let set = can.then(|| Act::new(find("routine_set"), &[], true)).flatten().map(|a| with_v(a.with("key", Some(key.clone()))));
             let turn = mk(if paused { "routine_resume" } else { "routine_pause" }).map(|a| with_v(a.with("key", Some(key.clone()))));
             Routine { label: s(r, "label").to_owned(), days: days_of(r), paused, since: since_text(s(r, "since"), &today), set, turn, key }
         })
