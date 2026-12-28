@@ -160,3 +160,25 @@ pub const SEC_LEDGER_NOTES: &str = "ledger-notes";
 pub const SEC_LEDGER_MONTHS: &str = "ledger-months";
 /// 마감 화면의 달 칩 줄.
 pub const LEDGER_MONTHS: &str = "ledger-month-chips";
+/// 회계 둘째 묶음의 구역(검토, 거래 하나, 잔액).
+pub const SEC_LEDGER_DRAFTS: &str = "ledger-drafts";
+pub const SEC_LEDGER_HELD: &str = "ledger-held";
+pub const SEC_LEDGER_GROUPS: &str = "ledger-groups";
+pub const SEC_LEDGER_SINGLES: &str = "ledger-singles";
+pub const SEC_LEDGER_RULES: &str = "ledger-rules";
+pub const SEC_LEDGER_LINES: &str = "ledger-lines";
+pub const SEC_LEDGER_EDIT: &str = "ledger-edit";
+pub const SEC_LEDGER_VOID: &str = "ledger-void";
+pub const SEC_LEDGER_RECEIPTS: &str = "ledger-receipts";
+pub const SEC_LEDGER_BALANCES: &str = "ledger-balances";
+/// 묶음 고치기 양식(`data-side`), 거래 줄 하나(`data-n`), 고치기 양식의 줄 칸 하나(`data-n`), 붙인 영수증(`data-file`),
+/// 통장·카드 하나(`data-code`, `data-off` 차이 있음).
+pub const LEDGER_GROUP_FORM: &str = "ledger-group-form";
+/// 거래 하나 화면의 머리(`data-id`, `data-state`, `data-review`).
+pub const LEDGER_TXN: &str = "ledger-txn";
+pub const LEDGER_LINE: &str = "ledger-line";
+pub const LEDGER_EDIT_LINE: &str = "ledger-edit-line";
+pub const LEDGER_RECEIPT: &str = "ledger-receipt";
+pub const LEDGER_BALANCE: &str = "ledger-balance";
+/// 이름과 값 줄(공용 부품, 거래 내용 같은 것).
+pub const FACTS: &str = "facts";

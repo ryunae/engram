@@ -1338,8 +1338,23 @@ fn act_json(a: &Act) -> Value {
         ("path", Value::str(&a.path)),
         ("who", Value::List(a.action.who.names().iter().map(|n| Value::str(*n)).collect())),
         ("ready", Value::Bool(a.action.ready)),
-        ("fields", Value::Dict(a.fields.iter().map(|(k, v)| ((*k).to_owned(), Value::str(v))).collect())),
+        ("fields", act_fields_json(&a.fields)),
     ])
+}
+
+/// 보낼 칸. 같은 이름이 여럿이면(묶음의 거래들) 목록으로 싣는다.
+fn act_fields_json(fields: &[(&'static str, String)]) -> Value {
+    let mut out: indexmap::IndexMap<String, Value> = indexmap::IndexMap::new();
+    for (k, v) in fields {
+        match out.get_mut(*k) {
+            Some(Value::List(l)) => l.push(Value::str(v)),
+            Some(one) => *one = Value::List(vec![one.clone(), Value::str(v)]),
+            None => {
+                out.insert((*k).to_owned(), Value::str(v));
+            }
+        }
+    }
+    Value::Dict(out)
 }
 
 fn pairs_json(p: &[(String, String)]) -> Value {

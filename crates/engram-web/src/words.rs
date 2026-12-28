@@ -1384,8 +1384,6 @@ pub const LG_BOT: &str = "회계는 주인만 봅니다. 봇 토큰으로는 열
 pub const LG_NO_TOKEN: &str =
     "회계를 읽고 쓰려면 주인 토큰이 필요합니다. 설정의 token_dir 에 주인 이름표의 토큰 파일이 있는지 확인해 주세요.";
 pub const LG_OLD: &str = "옛 화면에서";
-pub const LG_OLD_REVIEW: &str = "검토";
-pub const LG_OLD_BALANCES: &str = "잔액";
 pub const LG_OLD_ENTRY: &str = "거래 입력";
 pub const LG_OLD_FIND: &str = "찾기";
 pub const LG_OLD_REPORT: &str = "통계";
@@ -1461,10 +1459,9 @@ pub const LG_CK_DRAFTS: &str = "임시 저장";
 pub const LG_CK_REVIEW: &str = "검토 필요";
 pub const LG_CK_RECEIPTS: &str = "영수증 없는 사업 비용";
 pub const LG_CK_BALANCE: &str = "잔액 대조";
-pub const LG_FIX_OLD: &str = "새 화면에서는 아직 정리하지 못합니다. 옛 화면에서 정리하면 여기서 마감할 수 있습니다.";
-pub const LG_FIX_RECEIPTS: &str = "사업 비용 거래에 영수증을 붙여야 마감합니다. 영수증은 아직 옛 화면의 거래 화면에서만 붙입니다.";
-pub const LG_FIX_REVIEW: &str = "옛 화면 검토에서 정리";
-pub const LG_FIX_BALANCES: &str = "옛 화면 잔액에서 확인";
+pub const LG_FIX_RECEIPTS: &str = "사업 비용 거래에 영수증을 붙여야 마감합니다. 줄을 누르면 그 거래에서 영수증을 붙입니다.";
+pub const LG_FIX_REVIEW: &str = "검토에서 정리";
+pub const LG_FIX_BALANCES: &str = "잔액에서 맞추기";
 pub const LG_FIX_FIND: &str = "옛 화면 찾기에서 보기";
 pub const LG_FIX_INBOX: &str = "받은 내역에서 정리";
 pub const LG_NOTES: &str = "알아 둘 것";
@@ -1484,6 +1481,95 @@ pub const LG_MONTHS_OLDER: &str = "지난 달 더보기";
 pub const LG_MONTH_LOCKED: &str = "마감";
 pub const LG_MONTH_OPEN: &str = "열림";
 pub const LG_MONTH_CHANGED: &str = "마감 뒤 변경됨";
+// 회계 둘째 묶음(2026-12-28): 검토, 거래 하나, 잔액, 영수증
+pub const LG_REVIEW: &str = "검토";
+pub const LG_BALANCES: &str = "잔액";
+pub const LG_REVIEW_TITLE: &str = "회계 검토";
+pub const LG_BALANCES_TITLE: &str = "회계 잔액";
+pub const LG_TXN_TITLE: &str = "회계 거래";
+pub const LG_SUM_WAITING: &str = "검토할 거래";
+pub const LG_SUM_DRAFTS: &str = "임시 저장";
+pub const LG_SUM_GROUPS: &str = "거래처 묶음";
+pub const LG_SUM_SINGLES: &str = "개별 확인";
+pub const LG_SUM_HELD: &str = "가져오기 보류";
+pub const LG_REVIEW_NOTE: &str = "위에서부터 차례로 정리합니다. 줄을 누르면 그 아래에서 확인하거나 거래를 엽니다.";
+pub const LG_REVIEW_EMPTY: &str = "검토할 거래가 없습니다.";
+pub const LG_DRAFTS: &str = "임시 저장";
+pub const LG_DRAFTS_NOTE: &str = "확정해야 장부와 통계에 들어갑니다.";
+pub const LG_HELD: &str = "가져오기 보류";
+pub const LG_HELD_NOTE: &str = "시트에서 가져올 때 분류가 맞지 않은 거래입니다. 거래를 열어 계정을 바꿔 주세요.";
+pub const LG_GROUPS: &str = "거래처별 분류";
+pub const LG_GROUPS_NOTE: &str =
+    "같은 거래처끼리 묶었습니다. 일괄 수정은 묶음 전체에 들어갑니다. 기억나지 않는 옛 내역은 확인 못 함으로 끝냅니다.";
+pub const LG_SINGLES: &str = "개별 확인";
+pub const LG_SINGLES_NOTE: &str = "거래처만으로 분류할 수 없는 거래입니다(간편결제, 여러 줄 거래 등).";
+pub const LG_RULES: &str = "자동 분류 규칙";
+pub const LG_RULES_NOTE: &str = "받은 내역과 검토가 이 규칙으로 분류를 미리 고릅니다.";
+pub const LG_RULES_EMPTY: &str = "쓰는 규칙이 없습니다.";
+pub const LG_RULE_BADGE: &str = "규칙 제안";
+pub const LG_KEEP: &str = "그대로";
+pub const LG_SAVE_RULE: &str = "다음에도 같은 분류 제안";
+pub const LG_ACT_POST: &str = "확정";
+pub const LG_ACT_DISCARD: &str = "삭제";
+pub const LG_ACT_CONFIRM: &str = "확인";
+pub const LG_ACT_RECHECK: &str = "검토 필요로 표시";
+pub const LG_ACT_UNVERIFIED: &str = "확인 못 함";
+pub const LG_ACT_RECLASS: &str = "일괄 수정";
+pub const LG_ACT_RULE_DROP: &str = "규칙 삭제";
+pub const LG_ACT_OPEN_TXN: &str = "거래 보기";
+pub const LG_ACT_REDO: &str = "고쳐서 저장";
+pub const LG_ACT_VOID: &str = "거래 취소";
+pub const LG_ACT_RECEIPT: &str = "영수증 붙이기";
+pub const LG_ACT_RECEIPT_DROP: &str = "빼기";
+pub const LG_ACT_OPENING: &str = "잔액 맞추기";
+pub const LG_T_AMOUNT: &str = "금액";
+pub const LG_T_DATE: &str = "날짜";
+pub const LG_T_STATE: &str = "상태";
+pub const LG_T_REVIEW: &str = "검토";
+pub const LG_ST_DRAFT: &str = "임시 저장";
+pub const LG_ST_POSTED: &str = "확정";
+pub const LG_ST_VOID: &str = "취소";
+pub const LG_RV_NEEDS: &str = "검토 필요";
+pub const LG_RV_UNVERIFIED: &str = "확인 못 함";
+pub const LG_RV_DONE: &str = "완료";
+pub const LG_T_COUNTERPARTY: &str = "거래처";
+pub const LG_T_MEMO: &str = "메모";
+pub const LG_T_VOID_REASON: &str = "취소 사유";
+pub const LG_T_ADJUSTS: &str = "원래 거래";
+pub const LG_T_FACTS: &str = "거래 내용";
+pub const LG_LINES: &str = "거래 줄";
+pub const LG_LINES_NOTE: &str = "차변 합과 대변 합이 같습니다.";
+pub const LG_DEBIT: &str = "차변";
+pub const LG_CREDIT: &str = "대변";
+pub const LG_EDIT: &str = "거래 고치기";
+pub const LG_EDIT_NOTE: &str = "고친 거래를 새로 확정하고 원래 거래는 취소합니다. 줄을 빼려면 그 줄 금액을 비웁니다.";
+pub const LG_F_DATE: &str = "날짜";
+pub const LG_F_DATE_HINT: &str = "2026-12-28 꼴";
+pub const LG_F_ACCOUNT: &str = "계정";
+pub const LG_F_SIDE: &str = "차변/대변";
+pub const LG_F_AMOUNT: &str = "금액";
+pub const LG_F_REASON: &str = "고친 까닭";
+pub const LG_F_REASON_HINT: &str = "비우면 검토에서 고침으로 남깁니다.";
+pub const LG_VOID: &str = "거래 취소";
+pub const LG_VOID_NOTE: &str = "취소한 거래는 장부에서 빠지고 기록만 남습니다.";
+pub const LG_RECEIPTS: &str = "영수증";
+pub const LG_RECEIPTS_NOTE: &str = "사진이나 PDF, 10MB까지 붙입니다.";
+pub const LG_RECEIPTS_NONE: &str = "붙인 영수증이 없습니다.";
+pub const LG_F_FILE: &str = "파일";
+pub const LG_SUM_BANKS: &str = "통장";
+pub const LG_SUM_CARDS: &str = "카드";
+pub const LG_SUM_OFF: &str = "차이 있음";
+pub const LG_SUM_UNCHECKED: &str = "대조 안 함";
+pub const LG_BAL_NOTE: &str = "은행, 카드 앱의 잔액을 넣으면 차이를 기초 잔액으로 맞춥니다.";
+pub const LG_BAL_EMPTY: &str = "통장이나 카드 계정이 없습니다.";
+pub const LG_BAL_NONE: &str = "대조한 잔액 없음";
+pub const LG_BAL_NEG: &str = "통장 잔액이 0보다 적습니다. 빠진 입금이 없는지 확인해 주세요.";
+pub const LG_BAL_WARN: &str = "확인 필요";
+pub const LG_BAL_NOW: &str = "장부 잔액";
+pub const LG_BAL_OWED: &str = "갚을 금액";
+pub const LG_F_BALANCE: &str = "그날 잔액";
+pub const LG_F_OWED: &str = "그날 갚을 금액";
+pub const LG_F_BALANCE_HINT: &str = "원 단위 숫자";
 
 pub fn lg_months(n: usize) -> String {
     format!("{n}달")
@@ -1518,6 +1604,40 @@ pub fn lg_lock_button(month: &str) -> String {
     format!("{month} 마감")
 }
 
+pub fn lg_post_all(n: usize) -> String {
+    format!("{n}건 모두 확정")
+}
+
+pub fn lg_confirm_all(n: usize) -> String {
+    format!("{n}건 모두 확인")
+}
+
+pub fn lg_rule_hint(pattern: &str) -> String {
+    format!("규칙 {pattern}에 따라 미리 골랐습니다.")
+}
+
+/// 묶음 머리의 둘째 줄: 지금 분류(와 개인/사업).
+pub fn lg_group_now(now: &str) -> String {
+    format!("지금 {now}")
+}
+
+pub fn lg_line(n: usize) -> String {
+    format!("줄 {n}")
+}
+
+/// 마지막 잔액 대조 한 줄. `state` 는 일치나 차이.
+pub fn lg_checked(day: &str, real: &str, state: &str) -> String {
+    format!("{day} 실제 {real} | {state}")
+}
+
+pub fn lg_diff(x: &str) -> String {
+    format!("차이 {x}")
+}
+
+pub fn lg_txn_name(id: &str) -> String {
+    format!("거래 {id}")
+}
+
 pub fn lg_side(side: &str) -> &'static str {
     if side == "in" { LG_TYPE_INCOME } else { LG_TYPE_EXPENSE }
 }
@@ -1547,6 +1667,21 @@ pub fn lg_did(code: &str, n: usize, month: &str) -> String {
         "ledger_map" => "분류를 이었습니다. 같은 이름은 다음부터 알아서 분류합니다.".to_owned(),
         "ledger_locked" => format!("{month}을 마감했습니다."),
         "ledger_unlocked" => format!("{month} 마감을 취소했습니다."),
+        "ledger_posted" => format!("{n}건 확정했습니다."),
+        "ledger_discarded" => "임시 저장을 지웠습니다.".to_owned(),
+        "ledger_reviewed" => "확인했습니다.".to_owned(),
+        "ledger_marked" => "검토 필요로 표시했습니다.".to_owned(),
+        "ledger_unverified" => "확인 못 함으로 끝냈습니다.".to_owned(),
+        "ledger_reclassed" => format!("{n}건 고쳐 확인했습니다."),
+        "ledger_reclass_rule" => format!("{n}건 고쳐 확인했습니다. 이 거래처는 다음에도 같은 분류를 제안합니다."),
+        "ledger_confirmed" => format!("{n}건 확인했습니다."),
+        "ledger_rule_dropped" => "규칙을 지웠습니다.".to_owned(),
+        "ledger_redone" => "고친 거래를 확정하고 원래 거래는 취소했습니다.".to_owned(),
+        "ledger_voided" => "거래를 취소했습니다.".to_owned(),
+        "ledger_receipt" => "영수증을 붙였습니다.".to_owned(),
+        "ledger_receipt_dropped" => "영수증을 뺐습니다.".to_owned(),
+        "ledger_opened" => "잔액을 맞췄습니다. 차이는 기초 잔액 거래로 넣었습니다.".to_owned(),
+        "ledger_balance_same" => "장부 잔액과 같습니다. 대조한 잔액만 적어 두었습니다.".to_owned(),
         _ => String::new(),
     }
 }
@@ -1567,12 +1702,32 @@ pub fn lg_say(code: &str) -> &'static str {
         "ledger_not_locked" => "마감하지 않은 달입니다.",
         "ledger_run_changed" => "묶음 안의 거래가 그사이 바뀌어 취소하지 못했습니다. 옛 화면 내역에서 확인해 주세요.",
         "ledger_already_matched" => "그 거래는 이미 다른 받은 줄에 이어져 있습니다.",
-        "ledger_not_posted" => "확정한 거래가 아니라 잇지 못했습니다.",
+        "ledger_not_posted" => "확정한 거래가 아닙니다. 다시 읽은 화면을 봐 주세요.",
         "ledger_unknown_account" => "없거나 보관한 계정입니다.",
         "ledger_unknown_entity" => "없거나 보관한 개인/사업입니다.",
         "ledger_gateway_rule" => "결제 통로 이름은 거래처 규칙으로 남기지 못합니다. 다음에도 같은 분류를 끄고 확정해 주세요.",
         "ledger_invalid" => "장부가 받지 않는 값입니다. 고른 것을 다시 확인해 주세요.",
         "ledger_not_found" => "그 내역을 찾지 못했습니다. 이미 정했을 수 있습니다.",
+        "ledger_version_changed" => "그사이 거래가 바뀌었습니다. 다시 읽은 화면을 보고 해 주세요.",
+        "ledger_unbalanced" => "차변 합과 대변 합이 맞지 않습니다.",
+        "ledger_need_lines" => "계정과 금액을 넣은 줄이 둘 이상이어야 합니다.",
+        "ledger_line_account" => "금액을 넣은 줄에 계정을 골라 주세요.",
+        "ledger_bad_amount" => "금액은 0보다 큰 원 단위 숫자로 넣어 주세요.",
+        "ledger_bad_date" => "날짜는 2026-12-28 꼴로 넣어 주세요.",
+        "ledger_held_account" => "가져오기 보류 계정을 다른 계정으로 바꿔 주세요.",
+        "ledger_need_void_reason" => "취소 사유를 넣어 주세요.",
+        "ledger_need_file" => "붙일 파일을 골라 주세요.",
+        "ledger_big_file" => "파일이 10MB보다 큽니다.",
+        "ledger_bad_file" => "사진이나 PDF만 붙입니다.",
+        "ledger_need_balance" => "잔액을 원 단위 숫자로 넣어 주세요.",
+        "ledger_need_items" => "묶음에 거래가 없습니다. 다시 읽은 화면을 봐 주세요.",
+        "ledger_txn_closed" => "취소한 거래입니다.",
+        "ledger_txn_posted" => "확정한 거래라 그대로 고치지 못합니다. 거래 고치기를 써 주세요.",
+        "ledger_not_draft" => "임시 저장이 아닙니다. 이미 확정했거나 지웠을 수 있습니다.",
+        "ledger_not_simple" => "여러 줄 거래라 묶음으로 고치지 못합니다. 거래를 열어 고쳐 주세요.",
+        "ledger_not_migrated" => "확인 못 함은 시트에서 가져온 거래에만 씁니다.",
+        "ledger_no_vat_account" => "부가세 계정이 없습니다. 옛 화면 계정에서 먼저 만들어 주세요.",
+        "ledger_not_a_project" => "없는 프로젝트입니다.",
         "ledger_no_token" => LG_NO_TOKEN,
         other => reason(other),
     }
