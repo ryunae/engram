@@ -265,8 +265,19 @@
     if (!window.fetch) return;
     fetch("/seen?p=" + encodeURIComponent(location.pathname), { headers: { "X-Engram-Seen": how }, cache: "no-store" }).catch(function () { /* 세지 못해도 그대로 */ });
   }
+  // 복사 단추(data-copy = 글 칸 id). 클립보드를 못 쓰는 주소면 글을 골라 옛 방식으로
+  function copy(e) {
+    var b = e.target.closest && e.target.closest("[data-copy]"), t = b && document.getElementById(b.getAttribute("data-copy"));
+    if (!t) return;
+    var s = b.querySelector("span"), was = b.getAttribute("data-was") || s.textContent;
+    b.setAttribute("data-was", was);
+    function done() { s.textContent = b.getAttribute("data-done"); setTimeout(function () { s.textContent = was; }, 1600); }
+    function pick() { t.focus(); t.select(); try { if (document.execCommand("copy")) done(); } catch (x) { /* 골라 둔 채로 */ } }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t.value).then(done, pick); else pick();
+  }
   function start() {
     opened("load");
+    document.addEventListener("click", copy);
     document.addEventListener("visibilitychange", function () { if (!document.hidden) opened("back"); });
     watch();
     place();

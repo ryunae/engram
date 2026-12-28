@@ -934,7 +934,6 @@ pub const STARS_OWN: &str = "아래 별 밖";
 pub const STARS_ALL: &str = "모두";
 pub const STARS_BACK: &str = "별자리 모두";
 pub const STARS_SHELVED: &str = "보관한 별입니다. 지도에는 놓이지 않습니다";
-pub const STARS_CONFIRM: &str = "확인필요";
 pub const STARS_CONFIRMED: &str = "확인함";
 pub const SEC_STAR_TASKS: &str = "할 일";
 pub const SEC_STAR_EVENTS: &str = "일정";
@@ -1217,7 +1216,8 @@ pub fn llms_txt() -> String {
     s.push_str("- /sets/<번호>.md: 봇 묶음 하나(바뀐 항목과 연결). 봇은 제 묶음만 되돌린다(POST /sets/<번호>/revert)\n");
     s.push_str("- [/about.md](/about.md): 별자리. 별은 노트 주제(영역)이고 큰 별은 아래 별 것까지 센다\n");
     s.push_str("- /about/<별>.md, /about/<큰 별>/<아래 별>.md: 별 하나의 할 일, 일정, 노트(새것부터 50개, 다음 쪽은 ?cursor=), 작업일지, 붙인 묶음\n");
-    s.push_str("- [/about/_floating.md](/about/_floating.md): 어느 별에도 없는 것. [/about/_small.md](/about/_small.md): 지도 밖의 별. [/about/_memory.md](/about/_memory.md): 기억\n");
+    s.push_str("- [/about/_floating.md](/about/_floating.md): 어느 별에도 없는 것. [/about/_small.md](/about/_small.md): 지도 밖의 별. [/about/_memory.md](/about/_memory.md): 기억(제안과 확인한 기억, 봇에게 줄 글, 봇마다 읽은 때, 거르기는 ?state=proposal|confirmed&kind=&area=&by=)\n");
+    s.push_str("- 기억 받아들이기는 사람만 한다(POST /memory/confirm, 칸 m=<번호>-<판> 여럿, 대체하며는 POST /memory/<번호>/replace 칸 v, to). 봇은 기억을 제안으로 남긴다\n");
     s.push_str("- 별 나누기는 사람만 한다(POST /about/<별 번호>/split). 봇은 나누기 제안을 남긴다(POST /proposals, kind split, change 에 name 과 ids, types, tags)\n");
     s.push_str("- 별 고치기(노트 떼기와 옮기기, POST /about/<별 번호>/fix, POST /items/<번호>/stars/fix)와 이름 바꾸기(POST /about/<별 번호>/rename)도 사람만 한다. 봇은 제안으로 남긴다\n");
     s.push_str("- 별 합치기(POST /about/<별 번호>/merge, 칸 into)도 사람만 한다. 미리 보기는 /about/<별>.md?merge=1&into=<합칠 별 번호>\n");
@@ -1674,6 +1674,103 @@ pub fn lg_say(code: &str) -> &'static str {
         "ledger_not_a_project" => "없는 프로젝트입니다.",
         "ledger_no_token" => LG_NO_TOKEN,
         other => reason(other),
+    }
+}
+
+// 기억 화면(`/about/_memory`, 2026-12-28 옛 화면 /memory 에서 옮김): 거르기, 제안 받아들이기(하나, 한꺼번에, 대체하며), 봇에게 줄 글,
+// 봇마다 마지막으로 읽은 때
+pub const MEM_ALL: &str = "모두";
+pub const MEM_PROPOSALS: &str = "제안";
+pub const MEM_CONFIRMED: &str = "확인한 기억";
+pub const MEM_LOOK: &str = "거르기";
+pub const MEM_LOOK_CLEAR: &str = "거르기 풀기";
+pub const MEM_KIND: &str = "종류";
+pub const MEM_AREA: &str = "영역";
+pub const MEM_BY: &str = "남긴 쪽";
+pub const MEM_GUESSED: &str = "짐작";
+pub const MEM_ORDERLIKE: &str = "지시처럼 보임";
+pub const MEM_NO_AREA: &str = "영역 없음";
+pub const MEM_PINNED: &str = "고정";
+pub const MEM_PROPOSAL_MARK: &str = "제안";
+pub const MEM_SUPERSEDES: &str = "대체한 기억";
+pub const MEM_SUPERSEDED_BY: &str = "이 기억을 대체함";
+pub const MEM_HIDDEN: &str = "다른 봇에게는 안 나갑니다(대체됐거나 바깥에서 받은 글)";
+pub const MEM_LIKE: &str = "비슷한 기억";
+pub const MEM_REPLACE: &str = "대체하며 받아들이기";
+pub const MEM_PICKED_ACCEPT: &str = "고른 것 받아들이기";
+pub const MEM_UNPICK: &str = "고르기 풀기";
+pub const MEM_PICK: &str = "고르기";
+pub const MEM_BODY_MORE: &str = "전문 펼치기";
+pub const MEM_BODY_LESS: &str = "접기";
+pub const MEM_OPEN: &str = "열기";
+pub const MEM_EMPTY: &str = "기억이 아직 없습니다";
+pub const MEM_EMPTY_LOOK: &str = "맞는 기억이 없습니다";
+pub const MEM_BRIEF: &str = "봇에게 줄 글";
+pub const MEM_BRIEF_NOTE: &str = "민감한 글과 가린 영역은 뺐습니다.";
+pub const MEM_BRIEF_FAIL: &str = "봇에게 줄 글을 읽지 못했습니다. 다시 열어 주세요.";
+pub const MEM_COPY: &str = "복사";
+pub const MEM_COPIED: &str = "복사했습니다";
+pub const MEM_READS: &str = "봇마다 마지막으로 읽은 때";
+pub const MEM_READS_EMPTY: &str = "아직 토큰으로 읽은 봇이 없습니다";
+pub const MEM_NEVER: &str = "안 읽음";
+pub const MEM_NO_TOKEN: &str = "토큰 없음";
+pub const MEM_STALE: &str = "7일 넘게 안 읽음";
+
+pub fn mem_areas(names: &str) -> String {
+    format!("영역 {names}")
+}
+
+/// 그 프로젝트 세션에만 싣는 기억. 프로젝트 이름이 없으면 이름 없이.
+pub fn mem_project_only(project: &str) -> String {
+    if project.is_empty() { "프로젝트 전용".to_owned() } else { format!("프로젝트 전용: {project}") }
+}
+
+pub fn mem_pick_all(n: usize) -> String {
+    format!("{n}개 모두 고르기")
+}
+
+/// 「모두 고르기」가 고르지 않는 제안 수(배지가 붙은 것).
+pub fn mem_solo(n: usize) -> String {
+    format!("짐작이나 지시처럼 보이는 {n}개는 하나씩 골라 주세요")
+}
+
+pub fn mem_last(at: &str) -> String {
+    format!("마지막 {at}")
+}
+
+pub fn mem_today(n: usize) -> String {
+    format!("오늘 {n}")
+}
+
+pub fn mem_week(n: usize) -> String {
+    format!("7일 {n}")
+}
+
+pub fn mem_stale_n(n: usize) -> String {
+    format!("7일 넘게 안 읽은 봇 {n}")
+}
+
+/// 기억 쓰기가 끝난 뒤의 알림. `n` 은 받아들인 수, `skip` 은 그사이 바뀌어 둔 수.
+pub fn mem_did(code: &str, n: usize, skip: usize) -> String {
+    let left = if skip > 0 { format!(" {skip}개는 그사이 바뀌어 그대로 두었습니다.") } else { String::new() };
+    match code {
+        "memory_confirmed" if n == 1 => format!("받아들였습니다.{left}"),
+        "memory_confirmed" if n == 0 => format!("받아들인 제안이 없습니다.{left}"),
+        "memory_confirmed" => format!("{n}개 받아들였습니다.{left}"),
+        "memory_replaced" => "옛 기억을 대체하며 받아들였습니다.".to_owned(),
+        _ => did(code, ""),
+    }
+}
+
+/// 기억 쓰기의 거절 글. 기억만의 까닭이 아니면 공용 글이다.
+pub fn mem_say(code: &str) -> &'static str {
+    match code {
+        "memory_not_proposal" => "이미 받아들였거나 기억 제안이 아닙니다. 다시 읽은 화면을 봐 주세요.",
+        "memory_not_confirmed" => "대체할 기억이 확인한 기억이 아닙니다.",
+        "memory_none" => "받아들일 제안을 골라 주세요.",
+        "memory_too_many" => "한 번에 200개까지 받아들입니다.",
+        "memory_self" => "같은 기억으로는 대체하지 못합니다.",
+        c => reason(c),
     }
 }
 

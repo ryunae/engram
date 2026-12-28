@@ -434,13 +434,12 @@ pub async fn load(web: &Web, who: &Caller, t: &Target, ask: &Ask<'_>) -> Doc {
             Ok(map) => small_doc(&map, you),
             Err(e) => return fail(&e),
         },
-        Target::Floating | Target::Memory => {
-            let what = if *t == Target::Floating { "floating" } else { "memory" };
-            match web.api.get(b, format!("/star?what={what}&day={}{}", today_of(web), cursor_q(ask.cursor))).await {
-                Ok(v) => rest_doc(web, &v, t, ask, you),
-                Err(e) => return fail(&e),
-            }
-        }
+        Target::Floating => match web.api.get(b, format!("/star?what=floating&day={}{}", today_of(web), cursor_q(ask.cursor))).await {
+            Ok(v) => rest_doc(web, &v, ask, you),
+            Err(e) => return fail(&e),
+        },
+        // 기억은 거르기와 받아들이기가 있는 따로 된 화면이다(`views::memory`, 길에서 먼저 가른다)
+        Target::Memory => return Doc::fail(404, "not_found", None),
         Target::Star(first, second) => {
             let name = second.as_deref().unwrap_or(first);
             let q = format!(
@@ -556,7 +555,7 @@ fn small_doc(map: &Value, you: You) -> Doc {
 }
 
 /// 줄의 날 글(올해는 `12월 3일`, 그 밖은 해까지).
-fn day_text(d: Date, today: Date) -> String {
+pub(crate) fn day_text(d: Date, today: Date) -> String {
     match d.since(today).ok().map(|s| s.get_days()) {
         Some(-1..=1) => words::day_label(d, today),
         _ => words::date_short(d, today.year()),
@@ -1144,20 +1143,14 @@ fn toast(ask: &Ask<'_>, children: &[&Value], base: &str, name: &str, parent: Opt
     })
 }
 
-fn rest_doc(web: &Web, v: &Value, t: &Target, ask: &Ask<'_>, you: You) -> Doc {
+/// 어느 별에도 없는 것(`/about/_floating`).
+fn rest_doc(web: &Web, v: &Value, ask: &Ask<'_>, you: You) -> Doc {
     let today = today_of(web);
     let counts = get(v, "counts").cloned().unwrap_or(Value::Null);
-    let float = *t == Target::Floating;
-    let (name, path) =
-        if float { (words::STARS_FLOATING, format!("{PREFIX}_floating")) } else { (words::STARS_MEMORY, format!("{PREFIX}_memory")) };
-    let counts_line = if float {
+    let (name, path) = (words::STARS_FLOATING, format!("{PREFIX}_floating"));
+    let counts_line = {
         let c = counts_line(count(&counts, "notes"), count(&counts, "tasks"), count(&counts, "events"), 0);
         if c.is_empty() { vec![words::star_count(words::KIND_NOTE, 0)] } else { c }
-    } else {
-        vec![
-            words::star_count(words::KIND_MEMORY, count(&counts, "notes")),
-            words::star_count(words::STARS_CONFIRMED, count(&counts, "confirmed")),
-        ]
     };
     let mut d = Doc::page(path.clone(), format!("{name} | {}", words::STARS_TITLE), Tab::Stars, you);
     d.blocks.push(Block::Star(Box::new(StarHead {
@@ -1174,7 +1167,7 @@ fn rest_doc(web: &Web, v: &Value, t: &Target, ask: &Ask<'_>, you: You) -> Doc {
         merged: None,
         chips: Vec::new(),
     })));
-    if float && ask.cursor.is_none() {
+    if ask.cursor.is_none() {
         let tasks: Vec<Row> = list(v, "tasks").iter().map(|x| task_row(web, x, today)).collect();
         d.blocks.push(Block::Section(section("tasks", words::SEC_STAR_TASKS, None, tasks, words::EMPTY_STAR_TASKS)));
         let events: Vec<Row> = list(v, "events").iter().map(|x| event_row(web, x, today)).collect();
@@ -1188,24 +1181,7 @@ fn rest_doc(web: &Web, v: &Value, t: &Target, ask: &Ask<'_>, you: You) -> Doc {
             )));
         }
     }
-    let rows: Vec<Row> = list(v, "notes")
-        .iter()
-        .map(|x| {
-            let mut r = note_row(web, x, today, Kind::Note);
-            if !float {
-                if !truthy(x, "confirmed") {
-                    r.meta.push(words::STARS_CONFIRM.to_owned());
-                    r.flagged = true;
-                }
-                let on: Vec<&str> =
-                    list(x, "stars").iter().filter_map(|n| if let Value::Str(n) = n { Some(n.as_str()) } else { None }).collect();
-                if !on.is_empty() {
-                    r.meta.push(on.join(", "));
-                }
-            }
-            r
-        })
-        .collect();
+    let rows: Vec<Row> = list(v, "notes").iter().map(|x| note_row(web, x, today, Kind::Note)).collect();
     let mut notes = section("notes", words::SEC_STAR_NOTES, Some(words::SEC_STAR_NOTES_NOTE), rows, words::EMPTY_STAR_NOTES);
     notes.next = next_href(&path, v, false);
     d.blocks.push(Block::Section(notes));

@@ -147,6 +147,10 @@ pub const ACTIONS: &[Action] = &[
     // 노트, 기록, 일정을 휴지통으로 보내고(cancelled) 되살린다. 사람만 한다
     built(act("item_trash", Post, "/items/{id}/trash", Who::Human, L::None, words::ACT_ITEM_TRASH)),
     built(act("item_restore", Post, "/items/{id}/restore", Who::Human, L::None, words::ACT_ITEM_RESTORE)),
+    // 기억 제안 받아들이기(확인필요 떼기, 칸 m = `<번호>-<판>` 여럿)와 비슷한 확인한 기억을 대체하며 받아들이기(칸 v, to).
+    // 주인만 한다(DB core.memory_confirm 도 막는다). 봇은 기억을 제안으로만 남긴다
+    built(act("memory_confirm", Post, "/memory/confirm", Who::Human, L::None, words::ACT_ACCEPT)),
+    built(act("memory_replace", Post, "/memory/{id}/replace", Who::Human, L::None, words::MEM_REPLACE)),
     // 앞일(depends_on)과 함께하는 사람, 장소(with) 잇기와 떼기. `{link}` 는 연결 번호다
     built(act("link_add", Post, "/items/{id}/links", Who::Both, L::None, words::ACT_LINK_ADD)),
     built(act("link_remove", Post, "/items/{id}/links/{link}/remove", Who::Both, L::None, words::ACT_LINK_REMOVE)),
@@ -285,6 +289,8 @@ mod tests {
                 "star_skip",
                 "item_trash",
                 "item_restore",
+                "memory_confirm",
+                "memory_replace",
                 "ledger_auto",
                 "ledger_accept",
                 "ledger_same",
@@ -356,6 +362,8 @@ mod tests {
         assert_eq!(find("ledger_post").path_with(&[]).as_deref(), Some("/ledger/review/post"));
         assert_eq!(find("link_add").path_with(&["201"]).as_deref(), Some("/items/201/links"));
         assert_eq!(find("link_remove").path_with(&["201", "2020"]).as_deref(), Some("/items/201/links/2020/remove"));
+        assert_eq!(find("memory_confirm").path_with(&[]).as_deref(), Some("/memory/confirm"));
+        assert_eq!(find("memory_replace").path_with(&["301"]).as_deref(), Some("/memory/301/replace"));
     }
 
     #[test]
@@ -369,7 +377,17 @@ mod tests {
         for name in ["libretto_send", "libretto_skip", "libretto_again", "libretto_cancel"] {
             assert_eq!(gate(find(name), &bot, Door::Served, &h), Err((403, "human_only")), "봇은 밖으로 보내지 못한다: {name}");
         }
-        for name in ["star_fix", "star_move", "star_rename", "star_merge", "star_add", "item_trash", "item_restore"] {
+        for name in [
+            "star_fix",
+            "star_move",
+            "star_rename",
+            "star_merge",
+            "star_add",
+            "item_trash",
+            "item_restore",
+            "memory_confirm",
+            "memory_replace",
+        ] {
             assert_eq!(gate(find(name), &bot, Door::Local, &h), Err((403, "human_only")), "{name}");
         }
         // 회계 쓰기는 봇이 못 한다(장부는 주인만)

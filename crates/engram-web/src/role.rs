@@ -182,3 +182,16 @@ pub const LEDGER_RECEIPT: &str = "ledger-receipt";
 pub const LEDGER_BALANCE: &str = "ledger-balance";
 /// 이름과 값 줄(공용 부품, 거래 내용 같은 것).
 pub const FACTS: &str = "facts";
+/// 기억 화면(`/about/_memory`)과 그 안: 기억 하나(`data-id`, `data-state` 는 proposal, confirmed), 한꺼번에 받아들이는 양식,
+/// 거르기 양식, 봇에게 줄 글, 봇마다 마지막으로 읽은 때(줄마다 `data-actor`). 구역(`data-section`)은 아래 셋이다.
+pub const MEMORY: &str = "memory";
+pub const MEM_CARD: &str = "mem-card";
+pub const MEM_BULK: &str = "mem-bulk";
+pub const MEM_LOOK: &str = "mem-look";
+pub const MEM_BRIEF: &str = "mem-brief";
+pub const MEM_READ: &str = "mem-read";
+pub const SEC_MEM_PROPOSALS: &str = "mem-proposals";
+pub const SEC_MEM_CONFIRMED: &str = "mem-confirmed";
+pub const SEC_MEM_READS: &str = "mem-reads";
+/// 글을 복사하는 단추(`data-copy` 는 복사할 칸의 id). 스크립트가 맡는다.
+pub const COPY: &str = "copy";
