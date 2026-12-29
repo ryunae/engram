@@ -744,8 +744,11 @@ main .ntr summary{display:flex;align-items:center;border-radius:var(--r-m);font-
 .ntr .tn{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ntr .c{flex:none;font-size:var(--fs-xs);color:var(--text-3)}
 .ntr .tl[aria-current]{background:var(--fill-1);color:var(--text-1);font-weight:600}
-/* 지금 노트가 사는 가지(노트 1-4): 목록은 다른 가지일 때다. 바탕 없이 왼쪽 줄로만 표시해 지금 목록의 가지(바탕)와 가른다 */
-.ntr .tl[aria-current=location]{background:none;box-shadow:inset 2px 0 var(--action)}
+/* 지금 노트가 사는 가지(노트 1-4): 목록은 다른 가지일 때다. 바탕 없이 이름 옆 작은 점으로 표시해 지금 목록의 가지(바탕)와 가른다(UI 규칙 1: 왼쪽 색 줄 대신 점) */
+.ntr .tl[aria-current=location]{background:none}
+.ntr .tl[aria-current=location] .tn{flex:0 1 auto}
+.ntr .tl[aria-current=location]::after{content:"";order:1;flex:none;width:6px;height:6px;border-radius:50%;background:var(--action)}
+.ntr .tl[aria-current=location] .c{order:2;margin-left:auto}
 .ntr .th{flex:none;display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-2);border-radius:var(--r-m);color:var(--text-3);font-size:var(--fs-xs);text-decoration:none;white-space:nowrap}
 .ntr .tup{margin-bottom:var(--sp-1)}
 @media (hover:hover){
