@@ -196,11 +196,24 @@ pub(super) fn tag_list(v: &Value) -> F<Value> {
 
 /// 본문과 요약. 비우면 지운다. 줄바꿈과 탭은 된다.
 pub(super) fn long_text(v: &Value, most: usize) -> F<Value> {
-    let t = clean(v)?;
+    long_checked(clean(v)?, most)
+}
+
+fn long_checked(t: String, most: usize) -> F<Value> {
     if chars(&t) > most || hides(&t, "\n\t") {
         return Err(Bad);
     }
     Ok(Value::Str(t))
+}
+
+/// 항목 본문(노트, 할 일, 일정 메모). `long_text` 와 같되 맨 앞의 빈 줄은 줄 수만큼 남긴다(빈 줄로 띄운 첫머리를 저장에서 잃지 않게).
+/// 공백뿐인 본문은 빈 본문이고, 첫 글 줄 앞의 공백과 끝 공백은 지금처럼 뗀다.
+pub(super) fn body_text(v: &Value, most: usize) -> F<Value> {
+    let all = nfc(text(v)?);
+    let t = py::strip(&all);
+    let lead = &all[..all.len() - all.trim_start_matches(py::is_space).len()];
+    let blank = if t.is_empty() { 0 } else { lead.matches('\n').count() };
+    long_checked(format!("{}{t}", "\n".repeat(blank)), most)
 }
 
 pub(super) fn said(v: &Value) -> F<Value> {
@@ -343,7 +356,7 @@ pub(super) fn field(k: &str, v: &Value) -> F<Value> {
         "subkind" => one_of(v, &SUBKINDS),
         "wkind" => one_of(v, &WORK_KINDS),
         "summary" | "memo" => long_text(v, SUMMARY_MAX),
-        "body" => long_text(v, LOG_MAX),
+        "body" => body_text(v, LOG_MAX),
         "tag_list" => tag_list(v),
         "spots" => spots(v),
         "drop" => spot_keys(v),

@@ -72,7 +72,7 @@ if(c===200)return location.replace(s.dataset.back);s.busy=0;if(r.error!=="versio
 // 스냅샷 이름 바꾸기. 연필을 누르면 그 줄 아래에 칸이 펴지고(다시 누르면 닫힌다) 저장하면 이름만 바뀐다(ms-snap-name, 비우면 이름 없는 스냅샷).
 // 「이름 있는 것만」은 기기에 남는다. 비교 대상을 바꾸면 그 주소로 간다(지금 글이면 with 가 없다)
 ren=b=>{const li=b.closest("li"),old=q(li,"form.wsrenf");if(old)return old.remove();const mk=(t,o)=>Object.assign(document.createElement(t),o),f=mk("form",{className:"wsrenf fields"}),
-i=mk("input",{type:"text",name:"label",maxLength:200,value:b.dataset.label,placeholder:"이름 (비우면 이름 없음)"}),p=mk("p",{className:"said"});f.dataset.snapshot=b.dataset.snapshot;
+i=mk("input",{type:"text",name:"label",maxLength:200,value:b.dataset.label,placeholder:"이름"}),p=mk("p",{className:"said"});f.dataset.snapshot=b.dataset.snapshot;
 i.setAttribute("aria-label","스냅샷 이름");p.setAttribute("role","status");f.append(i,mk("button",{type:"submit",textContent:"저장"}),p);li.append(f);i.focus();i.select()},
 rename=async f=>{if(f.busy)return;f.busy=1;say(f);const v=q(f,"[name=label]").value.trim(),[c,b]=await call({op:"ms-snap-name",id:+f.closest(".wsnap").dataset.id,snapshot:+f.dataset.snapshot,...(v&&{note:v})});
 f.busy=0;if(c!==200)return say(f,b.error??"");f.remove();await reload()},

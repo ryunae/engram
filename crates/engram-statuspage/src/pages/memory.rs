@@ -117,7 +117,7 @@ pub fn memory_page(list: &Value, brief: Option<&str>, seen: Option<&Value>, look
     );
     let copy = match brief {
         Some(t) => format!(
-            r#"<details class="mcopy"><summary>봇에게 줄 글</summary><p class="m">확인된 기억과 영역, 규칙, 최근 결정이에요. 바깥 문과 같이 민감한 글과 가린 영역은 뺐어요. Gem 지시문이나 대화 첫머리에 붙여요.</p><textarea readonly rows="12" aria-label="봇에게 줄 글">{}</textarea></details><div class="mtools"><button type="button" class="mcp">봇에게 줄 글 복사</button>{SAID}</div>"#,
+            r#"<details class="mcopy"><summary>봇에게 줄 글</summary><p class="m">민감한 글과 가린 영역은 뺐어요.</p><textarea readonly rows="12" aria-label="봇에게 줄 글">{}</textarea></details><div class="mtools"><button type="button" class="mcp">봇에게 줄 글 복사</button>{SAID}</div>"#,
             e(t)
         ),
         None => r#"<p class="unread" role="status">봇에게 줄 글을 불러오지 못했어요. <a href="">다시 시도</a></p>"#.to_owned(),

@@ -1,6 +1,8 @@
 (()=>{let ed=null,ro=false;const SAY={"version_conflict": "다른 곳에서 먼저 바뀌었어요. 확인하고 다시 해 주세요.", "kept_text": "다른 곳에서 먼저 바뀌었어요. 수정한 내용은 입력칸에 남겨 두었어요. 확인하고 다시 저장해 주세요.", "not_found": "선택한 항목이 지워졌어요. 새로 고침해서 확인해 주세요.", "secret": "비밀번호나 API 키처럼 보이는 내용이라 저장하지 않았어요.", "unknown_project": "그 프로젝트를 찾지 못했어요. 다시 선택해 주세요.", "view_only": "이 기기에서는 보기만 돼요.", "purge_closed": "삭제 기능이 꺼져 있어요. 터미널에서 삭제 스위치를 켜 주세요.", "not_owner": "소유자만 지울 수 있어요.", "tag_protected": "화면이 쓰는 태그라 바꾸거나 지울 수 없어요.", "tag_same": "같은 이름으로는 합칠 수 없어요.", "tag_no_scope": "추가할 곳을 선택하거나 검색해 주세요.", "tag_undone": "이미 되돌린 작업이에요.", "purge_changed": "안의 항목이 바뀌었어요. 다시 눌러서 확인해 주세요.", "bad_time": "끝 시각은 시작 시각보다 늦어야 해요.", "bad_range": "끝 날짜는 시작 날짜와 같거나 뒤여야 해요.", "bad_repeat": "반복 규칙을 이해하지 못했어요. '매주 월수', '매달 | 10번', '매일 | 12/31까지'처럼 써 주세요.", "invalid_event_range": "끝 날짜는 시작 날짜와 같거나 뒤여야 하고, 하루 일정이면 끝 시각이 시작 시각보다 늦어야 해요.", "edit_off": "수정 기능이 꺼져 있어요. 설정을 확인해 주세요.", "bad_request": "제목이나 날짜가 맞지 않아요. 수정해서 다시 해 주세요.", "source_key_reused": "앞서 보낸 내용이 이미 저장됐을 수 있어 다시 저장하지 않았어요. 확인한 뒤 다시 보내면 새로 저장해요.", "bad_day": "날짜를 끝까지 입력하거나 날짜 없음을 눌러 주세요.", "unknown_routine": "그 루틴을 찾지 못했어요. 새로 고침해서 확인해 주세요.", "routine_exists": "같은 이름의 루틴이 이미 있어요. 다른 이름을 써 주세요.", "bad_routine": "이름을 입력하고 요일을 하나 이상 선택해 주세요.", "none_picked": "옮길 일을 하나 이상 선택해 주세요.", "no_title": "날짜와 +프로젝트 말고 할 일 제목도 입력해 주세요.", "no_such_project": "프로젝트가 없어요. +이름을 지우면 프로젝트 없이 추가해요.", "pick_project": "프로젝트가 없어요. 아래 후보를 누르면 그 프로젝트에 추가해요.", "unknown_area": "그 영역이 없어요. 새로 고침해서 확인해 주세요.", "invalid_link": "그렇게 이을 수 없어요. 영역은 두 단계까지라, 작은 영역을 가진 영역이나 이미 작은 영역인 곳 밑에는 못 둬요.", "no_stage": "이 프로젝트의 양식에는 그 단계의 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.", "invalid_status": "이 프로젝트의 양식에는 그 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.", "not_a_project": "프로젝트가 아니에요. 새로 고침해서 확인해 주세요.", "not_loggable": "할 일이나 프로젝트에만 작업일지를 남길 수 있어요.", "no_ev_title": "날짜와 시각 말고 일정 이름도 입력해 주세요.", "no_note_title": "@영역 말고 메모 내용도 입력해 주세요.", "alias_taken": "같은 이름이나 별칭의 프로젝트가 이미 있어요. 다른 이름을 써 주세요.", "unknown_with": "그 사람이나 장소가 없어요. 새로 고침해서 확인해 주세요.", "who_taken": "이미 있는 이름이에요. 다른 사람이면 '김민수 A치과'처럼 구분 이름을 넣어 주세요.", "unsaved": "수정한 내용이 있어요. 저장하거나 닫기를 눌러 주세요.", "saved": "저장했어요.", "wait": "연결이 끊겼어요. 연결되면 저장할게요.", "out": "연결이 끊겼어요. 연결되면 추가할게요.", "long_body": "본문이 길어 화면에서는 수정할 수 없어요. 봇이나 CLI로 수정해 주세요.", "not_a_note": "노트나 일정이 아니에요. 새로 고침해서 확인해 주세요.", "api_timeout": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.", "internal": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.", "": "Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},INBOX="인박스",NO_HOME="프로젝트 없음",DROP=["•", "취소"],H={"X-Engram-Edit":"1"},
 NAMES=["title","day","project_id","body","tag_list"],LABEL={title:"제목",day:"날짜",project_id:"프로젝트",body:"본문",tag_list:"태그"},
 fields=f=>NAMES.map(n=>q(f,`[name=${n}]`)),
+// 본문 칸의 값. 앞뒤 공백을 떼되 맨 앞의 빈 줄은 줄 수만큼 남긴다(서버의 body_text 와 같다). 공백뿐이면 빈 본문
+bodyV=s=>{const t=s.trim();return t?"\n".repeat(s.slice(0,s.indexOf(t)).split("\n").length-1)+t:""},
 tagsOf=s=>[...new Set(s.split(/[,\s]+/).map(x=>x.replace(/^#/,"")).filter(Boolean))],same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),on=(t,h)=>document.addEventListener(t,h),
 hex=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join(""),
 call=async(u,b,stay)=>{try{const r=await fetch(u,{method:b&&"POST",cache:"no-store",keepalive:!!stay,body:b&&JSON.stringify(b),
@@ -49,7 +51,7 @@ all(s).forEach((r,i)=>{if(n[i]){r.replaceWith(n[i]);if(ed?.row===r)ed.row=n[i]}e
 spot=li=>[li.dataset.id,all("li[data-id]").indexOf(li)],
 back=([id,i])=>{const a=all("li[data-id]"),m=a.filter(r=>r.dataset.id===id);(m.find(r=>a.indexOf(r)>=i)??m.at(-1)??a[i]??a.at(-1))?.focus()},
 cur=f=>{const[ti,da,pr,bo,tg]=fields(f);return{title:ti.value.trim(),day:da.value||null,project_id:pr.value?+pr.value:null,
-...(!bo.disabled&&{body:bo.value.trim()}),tag_list:tagsOf(tg.value)}},
+...(!bo.disabled&&{body:bodyV(bo.value)}),tag_list:tagsOf(tg.value)}},
 diff=f=>{if(fields(f)[1].validity.badInput)return null;const now=cur(f),ch={};for(const k in now)if(!same(now[k],f.was[k]))ch[k]=now[k];return ch},
 dirty=f=>{if(!f?.v)return false;const ch=diff(f);return!ch||Object.keys(ch).length>0},
 stay=()=>{if(!dirty(ed))return 0;say(ed,"unsaved");if(!ed.contains(document.activeElement))q(ed,"input").focus();return 1},
@@ -83,7 +85,7 @@ WAS={title:"title",pname:"title",day:"day",due:"day",project_id:"project_id",bod
 repT=r=>{const u=r&&{day:["매일","일"],week:["매주","주"],month:["매달","달"],year:["매년","년"]}[r.every];if(!u)return"";const n=r.interval??1;
 return[(n>1?n+u[1]+"마다":u[0])+(r.days?.length?" "+r.days.map(d=>"월화수목금토일"[d-1]).join(""):""),r.until?r.until+"까지":r.count?r.count+"번":""].filter(Boolean).join(" | ")},
 stored=(t,n)=>{if(n==="wkind")return String((t.props??{}).kind??"");if(n==="repeat")return repT(t.repeat);const v=WAS[n]?t[WAS[n]]:(t.props??{})[n];return n==="tag_list"?(v??[]).join(", "):n==="starts"||n==="ends"?(v??"").slice(0,5):String(v??"")},
-cellV=(n,s)=>{const v=n==="tag_list"?tagsOf(s):s.trim();return["day","due","starts","ends","end_day","repeat","tz"].includes(n)?v||null:n==="project_id"?(v?+v:null):v},
+cellV=(n,s)=>{const v=n==="tag_list"?tagsOf(s):n==="body"?bodyV(s):s.trim();return["day","due","starts","ends","end_day","repeat","tz"].includes(n)?v||null:n==="project_id"?(v?+v:null):v},
 optText=(x,v)=>[...x.querySelectorAll("option")].find(o=>o.value===v)?.textContent??"",
 shownV=x=>x.matches("select")?optText(x,x.value):x.type==="date"?(x.value?mdw(x.value):""):x.value.trim(),
 cellOf=x=>(x.closest(".dayf")??x).previousElementSibling,
@@ -97,7 +99,7 @@ bad=(c,x)=>{hold(b,0);const e=c===504?"api_timeout":x.error;s.textContent=Object
 if(k==="detach"&&!b.made){b.rid||=hex();const[c,x]=await call("/edit",{op:"detach",id,request_id:b.rid,day});if(c!==200)return bad(c,x);b.made=x.item.id}
 const[c,x]=await call("/edit",{op:k==="unskip"?"unskip":"skip",id,day});if(c!==200)return bad(c,x);hold(b,0);if(b.made)return location.assign(b.closest(".calv")?calTo(day,b.made):"/item/"+b.made);await reload()},
 // 달력에서 펼친 일정의 메모(일정 본문)를 그 자리에서 저장한다. 다른 곳에서 먼저 바뀌었으면 쓴 글은 칸에 두고 새 판만 받아, 다시 누르면 저장한다.
-memo=async f=>{if(f.busy)return;hold(f,1);const[c,b]=await call("/edit",{op:"iset",id:+f.dataset.id,version:+f.dataset.version,body:q(f,"textarea").value.trim()});hold(f,0);
+memo=async f=>{if(f.busy)return;hold(f,1);const[c,b]=await call("/edit",{op:"iset",id:+f.dataset.id,version:+f.dataset.version,body:bodyV(q(f,"textarea").value)});hold(f,0);
 if(c===200)return reload();if(b.error==="version_conflict"&&b.item){f.dataset.version=b.item.version;return say(f,"kept_text")}told(f,c,b)},
 // 일정의 「할 일 더하기」. 할 일을 따로 만들고(날짜는 칸의 값) 그 일정에 잇는다. 만들기가 먼저라 잇기가 실패해도 할 일은 남고, 다시 누르면 같은 request_id 라 또 만들지 않는다.
 evTask=async f=>{const i=q(f,"[name=title]"),v=i.value.trim(),day=q(f,"[name=day]").value,box=f.closest(".evk");if(!v||f.busy)return;f.rid||=hex();hold(f,1);
@@ -148,7 +150,7 @@ const gone=t=>(n==="body"||n==="summary")&&t.body==null;if(b.error==="version_co
 if(!c){x.held=x.value;stuck(f,x);waitOn(x,f);return dsync(x)}
 if(x.wait){waits.delete(x);x.wait=0;dsync(x);if(b.error==="version_conflict"&&b.item&&!gone(b.item)&&same(cellV(n,stored(b.item,n)),cellV(n,x.value))){c=200;b={item:b.item}}}
 const ia=q(document,".iacts"),cq=f.matches(".evq"); // 달력에서 펼친 일정을 바로 고치는 칸. 화면 제목(「일정」)은 건드리지 않고, 날짜가 바뀌면 그 날로 주소를 옮겨 새로 읽는다
-if(c===200){for(const g of all(`form.iedit[data-id="${id}"]`))g.dataset.version=b.item.version;f.dataset.version=b.item.version;if(ia)ia.dataset.version=b.item.version;if(n==="tag_list")x.value=tagsOf(x.value).join(", ");else if(n==="repeat")x.value=repT(b.item.repeat);else if(!x.matches("select"))x.value=x.value.trim();
+if(c===200){for(const g of all(`form.iedit[data-id="${id}"]`))g.dataset.version=b.item.version;f.dataset.version=b.item.version;if(ia)ia.dataset.version=b.item.version;if(n==="tag_list")x.value=tagsOf(x.value).join(", ");else if(n==="repeat")x.value=repT(b.item.repeat);else if(!x.matches("select"))x.value=n==="body"?bodyV(x.value):x.value.trim();
 settle(x);dsync(x);quiet(f);liveShut(x,enter);if(!cq&&(n==="title"||n==="pname"))q(document,"h1").textContent=x.value;
 if(cq&&(n==="day"||n==="end_day")&&b.item.day)history.replaceState(history.state,"",calTo(b.item.day,id));
 undo(id,b.item.version,op,cq?b.item.title:q(document,"h1")?.textContent,"저장했어요",{[n]:cellV(n,base)});

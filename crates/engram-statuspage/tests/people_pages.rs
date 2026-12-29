@@ -75,10 +75,10 @@ fn people_test_person_tab_lists_recent_first() {
             r#"<a href="/projects?kind=place">장소 1</a>"#,
             r#"<form class="pnew fields" data-kind="person">"#,
             r#"<button class="pri">사람 만들기</button>"#,
-            r#"<ul class="log who">"#,
-            r#"<a href="/project/21">박실장</a></span><span class="badge"><span class="wday">10/26</span>"#,
-            r#"<a href="/project/20">김원장</a> <small class="worg">거래처 가</small></span><span class="badge">열린 일 3<span class="wday">10/20</span>"#,
-            r#"<a href="/project/22">이대리</a></span><span class="badge"></span>"#,
+            r#"<ul class="lrows">"#,
+            r#"<a class="lr" href="/project/21" rel="noreferrer"><span class="lt">박실장</span><small>10/26</small>"#,
+            r#"<a class="lr" href="/project/20" rel="noreferrer"><span class="lt">김원장</span><small>거래처 가 | 열린 일 3 | 10/20</small>"#,
+            r#"<a class="lr" href="/project/22" rel="noreferrer"><span class="lt">이대리</span><svg"#,
             r#"<details id="ended"><summary>보관 1</summary>"#,
             r#"<a href="/project/23">옛 담당</a>"#,
             r#"<button type="button" data-rv="resume">다시 활성</button>"#,
@@ -93,7 +93,7 @@ fn people_test_person_tab_lists_recent_first() {
     has(main_of(&body), r#"<a href="/projects?kind=person" class="on">사람 3</a>"#);
 }
 
-/// 사람 페이지: 제목 옆 알약, 소속 고르기 칸, 틀 칸 메모를 고치는 칸. 할 일 추가 칸은 프로젝트로 묶지 않고 이 사람에 잇는다.
+/// 사람 페이지: 활성이면 제목 옆 알약이 없고(보관만 단다), 소속 고르기 칸, 틀 칸 메모를 고치는 칸. 할 일 추가 칸은 프로젝트로 묶지 않고 이 사람에 잇는다.
 /// 영역, 캔버스, 작업일지 칸이 없다. 언급한 글은 「언급된 글」에 따로 모이고 「연결」에는 남은 연결만 있다.
 #[test]
 fn people_test_person_page() {
@@ -102,7 +102,7 @@ fn people_test_person_page() {
     in_order(
         &main,
         &[
-            r#"<div class="head"><h1 class="ttl" tabindex="0" role="button" aria-label="이름 수정">김원장</h1><span class="hpill ok">사람 | 활성</span></div>"#,
+            r#"<h1 class="ttl" tabindex="0" role="button" aria-label="이름 수정">김원장</h1><div class="sheet">"#,
             r#"<select name="org" hidden><option value="">(없음)</option><option value="10" selected>거래처 가</option>"#,
             r#"<label>메모 "#,
             r#"<textarea name="memo" rows="3" maxlength="2000" hidden>화요일 오전에 통화</textarea>"#,

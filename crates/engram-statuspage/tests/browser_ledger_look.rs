@@ -544,7 +544,7 @@ fn ledger_review_rule_and_add_requests() {
     a.check(&mut c, "내역 추가");
 }
 
-/// 찾기 화면(/ledger/find): 거름이 없으면 안내만, 찾으면 달마다 묶고 건수와 들어온 돈, 나간 돈을 보인다.
+/// 찾기 화면(/ledger/find): 거름이 없으면 결과 칸을 비우고, 찾으면 달마다 묶고 건수와 들어온 돈, 나간 돈을 보인다.
 /// 잘렸으면 좁혀 달라고 하고, 칸 꼴이 틀리면(API 400) 그 사정과 넣은 값을 그대로 둔다. 내역 화면에 찾기 칸이 있다.
 #[test]
 fn ledger_find_page() {
@@ -559,7 +559,7 @@ fn ledger_find_page() {
 
     let blank = w.body("/ledger/find");
     assert!(blank.contains(r#"<form class="lfind card" method="get" action="/ledger/find""#), "{blank}");
-    assert!(blank.contains("숫자만 넣으면 그 금액인 거래도 찾아요"), "{blank}");
+    assert!(blank.contains(r#"<section class="lmain"></section>"#), "거름이 없으면 결과 칸에 안내 없이 비운다: {blank}");
     assert!(blank.contains(r#"<details class="lmore">"#), "거름이 없으면 자세한 칸은 접힌다");
     assert!(blank.contains(r#"<a href="/ledger" class="on" aria-current="page">내역</a>"#), "찾기는 내역 탭 아래");
     assert!(blank.contains(r#"<option value="E.FOOD">식비</option>"#), "계정 고르기");

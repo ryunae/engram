@@ -493,12 +493,9 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         })
         .collect();
     let hint = match view {
-        "board" => {
-            r#" 카드의 고르기를 바꾸면 그 줄기로 옮겨요.<span class="tdrag"> 마우스로 끌어 옮기거나, 카드 안에서 Alt+Shift+좌우 화살표를 눌러도 돼요.</span>"#
-        }
-        "cards" | "cal" => "",
-        _ if add.is_empty() => " 칸을 고치면 바로 저장돼요.",
-        _ => " 칸을 고치면 바로 저장돼요. 맨 아래 줄에 제목을 적고 엔터를 치면 새 항목이 생겨요.",
+        // 끌기와 단축키는 화면만 보고는 알 수 없어 남긴다
+        "board" => r#"<span class="tdrag"> 마우스로 끌어 옮기거나, 카드 안에서 Alt+Shift+좌우 화살표를 눌러도 돼요.</span>"#,
+        _ => "",
     };
     // 지금 보기(와 묶는 칸·날짜 칸)가 기본 보기와 다르면 기본으로 정하는 단추를 낸다. edit.js 의 form.tact 가 `/types/act` 로 보낸다
     // 칸을 적지 않은 것과 그때 실제로 열리는 첫 칸(view_board, view_cal 이 고르는 칸)은 같은 보기다
@@ -520,11 +517,12 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
             e(by)
         )
     };
-    let kept = if same && !dview.is_empty() { " 이 틀의 기본 보기예요." } else { "" };
     Ok(format!(
-        r#"{}{picks}<section class="tview"><div class="tbar"><p class="calts tviews" role="group" aria-label="보기">{tabs}</p><form method="get" action="/types/items">{hidden}<input type="search" name="q" value="{}" maxlength="200" placeholder="이 표에서 찾기" aria-label="이 표에서 찾기"></form></div><p class="m">{count}.{capped}{hint}{kept}</p>{SAID}{keep}{table}</section>"#,
+        r#"{}{picks}<section class="tview"><div class="tbar"><p class="calts tviews" role="group" aria-label="보기">{tabs}</p><form method="get" action="/types/items">{hidden}<input type="search" name="q" value="{}" maxlength="200" placeholder="이 표에서 찾기" aria-label="이 표에서 찾기"></form></div><p class="m">{count}{}{capped}{hint}</p>{SAID}{keep}{table}</section>"#,
         page_head_with(name, ""),
-        e(q)
+        e(q),
+        // 뒤에 글이 이어질 때만 마침표를 찍는다
+        if capped.is_empty() && hint.is_empty() { "" } else { "." }
     ))
 }
 
@@ -611,7 +609,7 @@ mod tests {
         // 정한 적 없는 틀({}): 표가 기본이라 표에는 단추가 없고, 다른 보기에는 있다
         let none = with("{}");
         let table = draw(&none, "", "");
-        assert!(table.contains("<table") && !table.contains("기본으로") && !table.contains("기본 보기예요"), "{table}");
+        assert!(table.contains("<table") && !table.contains("기본으로"), "{table}");
         assert!(draw(&none, "board", "결").contains(&keep("board", "결")));
         assert!(draw(&none, "cards", "").contains(&keep("cards", "")));
 
@@ -627,7 +625,7 @@ mod tests {
             "{board}"
         );
         assert!(board.contains(r#"name="view" value="board"><input type="hidden" name="by" value="결">"#), "{board}");
-        assert!(board.contains("이 틀의 기본 보기예요.") && !board.contains("기본으로"), "{board}");
+        assert!(!board.contains("기본으로"), "{board}");
         // 표는 table 로 적어야 표로 열린다. 거기서 누르면 표가 기본이 된다
         assert!(board.contains(r#"href="/types/items?type=%EB%8F%85%EC%84%9C&amp;view=table">표</a>"#), "{board}");
         let table = draw(&kept, "table", "");
@@ -639,11 +637,11 @@ mod tests {
         assert!(cal.contains(&keep("cal", "")) && !cal.contains("by=%EA%B2%B0"), "{cal}");
         // 칸 없이 정한 보드는 첫 고르기 칸(state)이다. 그 칸을 주소에 적어도 같은 보기고, 칸을 적어 정한 것도 마찬가지다
         let loose = with(r#"{"view": "board", "by": ""}"#);
-        assert!(draw(&loose, "board", "state").contains("이 틀의 기본 보기예요."));
+        assert!(!draw(&loose, "board", "state").contains("기본으로"));
         assert!(draw(&loose, "", "결").contains(&keep("board", "결")));
-        assert!(draw(&with(r#"{"view": "board", "by": "state"}"#), "board", "").contains("이 틀의 기본 보기예요."));
+        assert!(!draw(&with(r#"{"view": "board", "by": "state"}"#), "board", "").contains("기본으로"));
         let cal = with(r#"{"view": "cal", "by": ""}"#);
-        assert!(draw(&cal, "cal", "읽은 날").contains("이 틀의 기본 보기예요.") && draw(&cal, "cal", ".").contains(&keep("cal", ".")));
+        assert!(!draw(&cal, "cal", "읽은 날").contains("기본으로") && draw(&cal, "cal", ".").contains(&keep("cal", ".")));
         // 다른 틀로 가는 링크는 보기를 적지 않는다(그 틀의 기본 보기로 열린다)
         assert!(board.contains(r#"<a class="chip" href="/types/items?type=%EC%98%81%ED%99%94">영화</a>"#), "{board}");
         // 기본 보기의 칸이 없어졌으면 첫 칸으로 열고 단추를 다시 낸다. 모르는 보기 말은 표다

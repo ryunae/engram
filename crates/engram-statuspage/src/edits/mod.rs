@@ -452,7 +452,7 @@ pub fn parse(raw: &Value) -> Result<Edit, Refused> {
             // 노트 본문만 길게 받는다. 일정은 item_fits 가 다시 LOG_MAX 로 막는다
             let got = match module_field.and_then(|f| f(k, v)) {
                 Some(got) => got,
-                None if *k == "body" && op.name == "iset" => long_text(v, NOTE_MAX),
+                None if *k == "body" && op.name == "iset" => body_text(v, NOTE_MAX),
                 None if *k == "log" && op.name == "note" => log_upto(v, NOTE_MAX),
                 None if *k == "value" && op.name == "cell" => prop_value(v),
                 None if *k == "kind" && op.name == "tnew" => one_of(v, &["note", "task", "event"]),

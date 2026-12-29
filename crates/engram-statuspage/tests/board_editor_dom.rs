@@ -1305,6 +1305,41 @@ fn editor_test_note_body_opens_from_the_reading_view_scene() {
     assert_eq!(out["back"], json!([true, false]));
 }
 
+/// 본문 맨 앞 빈 줄은 칸에 그대로 열리고 저장에서도 남는다. 끝 공백은 떼고, 공백뿐인 본문은 빈 본문으로 보낸다.
+#[test]
+fn editor_test_note_body_keeps_leading_blank_lines_scene() {
+    let routes = editor_routes()
+        .set("/item?id=42", with(&said(), json!({"project_id": null, "body": "\n\n첫 글", "body_parts": 1, "body_part": 1})));
+    let out = scene_with(
+        "/item/42",
+        routes,
+        &live(
+            r#"
+            const f = document.querySelector("form.iedit"), x = fieldOf(f, "body"), out = {};
+            let v = 2;
+            answer(c => c.url === "/edit" ? [200, {ok: true, item: {id: 42, version: v++}}] : [404, {}]);
+            out.start = x.value;
+            fire("keydown", f.querySelector(".md"), {key: "Enter"});
+            x.value = "\n\n첫 글 고침 ";
+            await leave(x);
+            out.after = x.value;
+            fire("keydown", f.querySelector(".md"), {key: "Enter"});
+            x.value = " \n ";
+            await leave(x);
+            out.sent = posts();
+            return out;"#,
+        ),
+        Value::Null,
+        json!({}),
+    );
+    assert_eq!(out["start"], "\n\n첫 글");
+    assert_eq!(out["after"], "\n\n첫 글 고침");
+    assert_eq!(
+        out["sent"],
+        json!([{"op": "iset", "id": 42, "version": 1, "body": "\n\n첫 글 고침"}, {"op": "iset", "id": 42, "version": 2, "body": ""}])
+    );
+}
+
 /// `self.scene("/item/12", scenario, routes=self.task_page_routes())`.
 fn task_scene(scenario: &str) -> Value {
     scene_with("/item/12", task_page_routes(json!({})), scenario, Value::Null, json!({}))

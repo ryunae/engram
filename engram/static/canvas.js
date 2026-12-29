@@ -335,7 +335,7 @@ function paintLib(){
  const term=q("#cvq").value.trim();
  const hit=term?homes().filter(p=>p.id!==ROOT&&!kid(p.id)&&p.name.includes(term)).slice(0,8):[];
  q("#cvrows").innerHTML=`<h2>인박스 할 일 ${D.inbox.length}</h2>${D.inbox.map(rowHtml).join("")||'<p class="hint">비었어요.</p>'}<div class="gap"></div><h2>프로젝트 없는 작업일지 ${D.logs.length}</h2>${D.logs.map(rowHtml).join("")||'<p class="hint">비었어요.</p>'}`;
- q("#cvfound").innerHTML=hit.map(p=>`<div class="row" data-pull="${p.id}" data-title="${esc(p.name)}"><i class="project"></i><div><b>${esc(p.name)}</b><small>끌어서 여기 하위로 넣기</small></div></div>`).join("")+found.filter(r=>!card(r.id)).map(rowHtml).join("");
+ q("#cvfound").innerHTML=hit.map(p=>`<div class="row" data-pull="${p.id}" data-title="${esc(p.name)}"><i class="project"></i><div><b>${esc(p.name)}</b></div></div>`).join("")+found.filter(r=>!card(r.id)).map(rowHtml).join("");
  q("#cvnames").innerHTML=homes().map(p=>`<option value="${esc(p.name)}">`).join("");
 }
 // 카드마다 아직 안 남긴 작업일지 글. 다른 카드, 연결, 프로젝트 칸으로 갔다 와도 남는다(창을 새로 열면 사라진다)

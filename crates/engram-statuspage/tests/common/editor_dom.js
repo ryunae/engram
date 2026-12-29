@@ -107,7 +107,7 @@ const docOf = html => {
   body.append(parse(new El("main"), pick(html, /<main id="main">([\s\S]*)<\/main>/)));
   const tpl = /<template id="editor">([\s\S]*?)<\/template>/.exec(html);
   if (tpl) { const t = new El("template", {id: "editor"}); parse(t.content, tpl[1]); body.append(t); }
-  // 브라우저처럼 <select> 의 값은 selected 단 option(없으면 첫 option)의 값, <textarea> 의 값은 안 글이다
+  // 브라우저처럼 <select> 의 값은 selected 단 option(없으면 첫 option)의 값, <textarea> 의 값은 안 글이다(여는 태그 바로 뒤 줄바꿈 하나는 버린다)
   for (const s of d.querySelectorAll("select")) {
     const opts = s.querySelectorAll("option");
     for (const o of opts) { o.value = o.attrs.value ?? o.textContent; o.defaultSelected = "selected" in o.attrs; }
@@ -115,7 +115,7 @@ const docOf = html => {
     s.value = s.defaultValue = chosen ? chosen.value : "";
   }
   for (const t of d.querySelectorAll("textarea")) {
-    t.value = t.defaultValue = t.textContent;
+    t.value = t.defaultValue = t.textContent.replace(/^\n/, "");
     t.setSelectionRange = function (a, b) {
       const n = this.value.length, s = Math.max(0, Math.min(a ?? 0, n)), e = Math.max(s, Math.min(b ?? s, n));
       this.selectionStart = s; this.selectionEnd = e;

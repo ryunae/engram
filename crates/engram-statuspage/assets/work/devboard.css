@@ -5,7 +5,7 @@
 .dbtop{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin:0 0 10px}
 .dbtop h1{margin:0}
 .dbgit{color:var(--text-2);font-size:var(--fs-s)}
-.dbcheck{margin:0 0 14px;padding:7px 12px;border:1px solid var(--line-2);border-left:3px solid var(--warn);border-radius:var(--r-s);font-size:var(--fs-s);color:var(--text-2)}
+.dbcheck{margin:0 0 14px;padding:7px 12px;border:1px solid var(--line-2);border-radius:var(--r-s);font-size:var(--fs-s);color:var(--text-2)}
 /* 고르기 화면(/dev): 저장소 카드 */
 .dbcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-top:14px}
 .dbcard{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line-2);border-radius:var(--r-m);background:var(--bg-raised);color:inherit;text-decoration:none}
@@ -72,7 +72,7 @@
 .kcards .key{color:var(--text-2);font-size:var(--fs-xs);font-family:ui-monospace,monospace}
 .kcards .right{margin-left:auto;font-size:var(--fs-xs);color:var(--warn)}
 .kcards b{flex-basis:100%;font-weight:500}
-.kcards li.new{border-left:3px solid var(--link)}
+.kcards li.new b::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--link)}
 #dbchain{margin:0 0 10px;font-weight:500}
 #dbgraph .gwrap{position:relative;overflow-x:auto;padding:4px 0}
 #dbgraph .glines{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
@@ -82,8 +82,8 @@
 .gstep h3{margin:0 0 8px;font-size:var(--fs-s)}
 .gstep h3 small{color:var(--text-2);font-weight:400;margin-left:6px}
 .gstep ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
-.gstep li{background:var(--bg-raised);border:1px solid var(--line-2);border-left:3px solid var(--text-2);border-radius:var(--r-s);padding:8px 10px;cursor:pointer;transition:opacity var(--t-slow) var(--ease)}
-.gstep li.done{border-left-color:var(--ok);opacity:.7}
+.gstep li{background:var(--bg-raised);border:1px solid var(--line-2);border-radius:var(--r-s);padding:8px 10px;cursor:pointer;transition:opacity var(--t-slow) var(--ease)}
+.gstep li.done{opacity:.7}
 .gstep li.chain{border-color:var(--link)}
 .gstep li.ghost{border-style:dashed;background:transparent}
 .gstep li.dim{opacity:.25}

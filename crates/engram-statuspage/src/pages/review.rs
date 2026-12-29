@@ -99,11 +99,22 @@ pub fn review_page(d: &Value, lo: Date, hi: Date, today: Date, owner: &Value) ->
     for it in items(at(at(d, "retro")?, "items")?)? {
         let day = at(it, "day")?;
         if truthy(day) && (lo_s.as_str()..=hi_s.as_str()).contains(&s_of(day)?) {
-            retro.push(found_li(it, owner)?);
+            // 줄 전체가 그 회고로 가는 링크다(공용 `.lrows`)
+            let id = id_of(it, "id")?;
+            let name = who_of(it, "created_by", "said_by", owner)?;
+            retro.push(LRow {
+                key: format!("retro-{id}"),
+                href: Some(format!("/item/{id}")),
+                title: no_bidi(s_of(at(it, "title")?)?),
+                chip: String::new(),
+                meta: vec![cli::md(day)?, s_of(&name)?.to_owned()],
+                dim: false,
+            });
         }
     }
     let write = r#"<p class="m"><a href="/retro">회고 쓰기</a></p>"#;
-    out += &card("note", RETRO, retro.len(), &(log(&retro, "이 주에 쓴 회고가 없어요") + write));
+    let list = if retro.is_empty() { r#"<p class="m">이 주에 쓴 회고가 없어요</p>"#.to_owned() } else { lrows(&retro) };
+    out += &card("note", RETRO, retro.len(), &(list + write));
     Ok(out + "</div>")
 }
 

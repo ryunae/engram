@@ -219,7 +219,8 @@ fn ev_memo(it: &Value, links: &Value, repeats: bool) -> R<String> {
         id_of(it, "id")?,
         int_of(at(it, "version")?)?,
         crate::edits::LOG_MAX,
-        e(&text)
+        // 글 칸의 첫 줄바꿈은 브라우저가 버린다. 하나 더 넣어 메모 맨 앞 빈 줄을 지킨다
+        format_args!("\n{}", e(&text))
     ))
 }
 

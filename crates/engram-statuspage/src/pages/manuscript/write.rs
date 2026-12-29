@@ -453,7 +453,7 @@ fn new_li(w: &W<'_>, serial: bool) -> String {
         .collect();
     let iplus = icon("plus");
     format!(
-        r#"<li class="wnew"><form class="wadd fields" data-parent="{}"><input type="text" name="title" maxlength="200" placeholder="{new}" aria-label="{new}" required><span class="row"><select name="role" aria-label="종류">{options}</select><button type="submit" class="pri" aria-label="추가">{iplus}</button></span><textarea name="synopsis" rows="2" maxlength="{SUMMARY_MAX}" placeholder="줄거리 (없어도 돼요)" aria-label="줄거리"></textarea>{SAID}</form></li>"#,
+        r#"<li class="wnew"><form class="wadd fields" data-parent="{}"><input type="text" name="title" maxlength="200" placeholder="{new}" aria-label="{new}" required><span class="row"><select name="role" aria-label="종류">{options}</select><button type="submit" class="pri" aria-label="추가">{iplus}</button></span><textarea name="synopsis" rows="2" maxlength="{SUMMARY_MAX}" placeholder="줄거리" aria-label="줄거리"></textarea>{SAID}</form></li>"#,
         e(w.at),
         new = if w.shelf { "새 시트 이름" } else { "새 글 제목" }
     )
@@ -477,7 +477,7 @@ fn cards(w: &W<'_>) -> R<String> {
     // 빈 원고: 장 하나와 장면 하나를 만들고 바로 본문을 여는 단추 하나(write.js 의 first). 새 글 칸은 그 아래 그대로다
     let first = if n == 0 && w.at == w.root && !w.shelf {
         format!(
-            r#"<div class="card wfirst" data-root="{}"><p>아직 글이 없어요. 장 하나와 장면 하나를 만들고 바로 쓰기 시작해요.</p><button type="button" class="pri" data-wfirst>첫 장면 쓰기</button>{SAID}</div>"#,
+            r#"<div class="card wfirst" data-root="{}"><p>아직 글이 없어요.</p><button type="button" class="pri" data-wfirst>첫 장면 쓰기</button>{SAID}</div>"#,
             e(w.root)
         )
     } else {
@@ -812,7 +812,7 @@ fn snaps(w: &W<'_>, it: &Value, list: &Value, shown: &str, tabs: &[(&str, &str)]
         if named > 0 && named < rows.len() { r#"<label class="wnamed"><input type="checkbox"> 이름 있는 것만</label>"# } else { "" };
     let list = listed(rows, li, "아직 없어요")?;
     Ok(format!(
-        r#"<aside class="wsnap" aria-label="스냅샷" data-id="{id}"{}>{}<form class="wsnapf fields" data-id="{id}"><input type="text" name="note" maxlength="200" placeholder="이름 (없어도 돼요)" aria-label="스냅샷 이름"><button type="submit">지금 글 저장</button>{SAID}</form>{filter}<div class="wsnaps">{list}</div></aside>"#,
+        r#"<aside class="wsnap" aria-label="스냅샷" data-id="{id}"{}>{}<form class="wsnapf fields" data-id="{id}"><input type="text" name="note" maxlength="200" placeholder="이름" aria-label="스냅샷 이름"><button type="submit">지금 글 저장</button>{SAID}</form>{filter}<div class="wsnaps">{list}</div></aside>"#,
         if shown.is_empty() { "" } else { " data-open" },
         side_head("스냅샷", tabs)
     ))
@@ -1124,7 +1124,7 @@ fn ai(
     let icopy = icon("copy");
     // 받은 제안이 먼저다. 요청하는 법과 직접 올리기는 접어 둔다(제안이 하나도 없으면 요청하는 법을 펴 둔다)
     Ok(format!(
-        r#"<aside class="wai" aria-label="AI">{head}<h3 class="wproph">제안 <span class="m">{}</span></h3><div class="wprops">{list}</div><div class="wlive">{flags}{run}</div><details class="wreq" id="wreq"{}><summary>봇에게 요청</summary><div class="wjobs" role="group" aria-label="요청할 일">{jobs}</div>{context}<div class="wask" data-version="{version}"><p class="m">봇에게 이렇게 요청해요</p>{asks}<button type="button" class="wcopy" aria-label="복사">{icopy}</button></div></details><details class="wup" id="wup"><summary>직접 올리기</summary><form class="wprop fields" data-id="{id}" data-version="{version}" data-field="body" data-job="이어 쓰기"><textarea name="text" rows="6" maxlength="{NOTE_MAX}" placeholder="봇이 준 글 전체를 붙여 넣어요" aria-label="제안할 글" required></textarea><input type="text" name="note" maxlength="200" placeholder="메모 (없어도 돼요)" aria-label="메모"><button type="submit" class="pri">제안으로 올리기</button>{SAID}</form></details></aside>"#,
+        r#"<aside class="wai" aria-label="AI">{head}<h3 class="wproph">제안 <span class="m">{}</span></h3><div class="wprops">{list}</div><div class="wlive">{flags}{run}</div><details class="wreq" id="wreq"{}><summary>봇에게 요청</summary><div class="wjobs" role="group" aria-label="요청할 일">{jobs}</div>{context}<div class="wask" data-version="{version}">{asks}<button type="button" class="wcopy" aria-label="복사">{icopy}</button></div></details><details class="wup" id="wup"><summary>직접 올리기</summary><form class="wprop fields" data-id="{id}" data-version="{version}" data-field="body" data-job="이어 쓰기"><textarea name="text" rows="6" maxlength="{NOTE_MAX}" placeholder="봇이 준 글 전체를 붙여 넣어요" aria-label="제안할 글" required></textarea><input type="text" name="note" maxlength="200" placeholder="메모" aria-label="메모"><button type="submit" class="pri">제안으로 올리기</button>{SAID}</form></details></aside>"#,
         rows.len(),
         if rows.is_empty() { " open" } else { "" }
     ))
@@ -1280,9 +1280,7 @@ fn library(w: &W<'_>, lib: &Value, projects: &Value, open: &Value, tabs: &[(&str
     if !local.is_empty() {
         let groups = sheet_groups(local, w.root, from, open)?;
         if !groups.is_empty() {
-            out += &format!(
-                r#"<section class="wlg"><h3>이 원고 안의 시트</h3><p class="m">이 원고 전용. 자료집으로 옮기면 공유돼요.</p>{groups}</section>"#
-            );
+            out += &format!(r#"<section class="wlg"><h3>이 원고 안의 시트</h3>{groups}</section>"#);
         }
     }
     // 이을 수 있는 자료집: 틀 「자료집」의 프로젝트 가운데 아직 잇지 않은 것
@@ -1307,13 +1305,8 @@ fn library(w: &W<'_>, lib: &Value, projects: &Value, open: &Value, tabs: &[(&str
         )
     };
     out += &format!(
-        r#"<details class="wladd" id="wladd"{}><summary>자료집 연결</summary>{}{join}<form class="wlnew fields"><input type="text" name="pname" maxlength="200" placeholder="새 자료집 이름" aria-label="새 자료집 이름" required><button type="submit" class="pri">만들어서 연결</button>{SAID}</form></details>"#,
-        if shelves.is_empty() { " open" } else { "" },
-        if shelves.is_empty() {
-            r#"<p class="m">여러 원고가 함께 쓰는 인물, 아이템, 장소, 설정 모음이에요.</p>"#
-        } else {
-            ""
-        }
+        r#"<details class="wladd" id="wladd"{}><summary>자료집 연결</summary>{join}<form class="wlnew fields"><input type="text" name="pname" maxlength="200" placeholder="새 자료집 이름" aria-label="새 자료집 이름" required><button type="submit" class="pri">만들어서 연결</button>{SAID}</form></details>"#,
+        if shelves.is_empty() { " open" } else { "" }
     );
     Ok(format!(r#"<aside class="wlib" aria-label="자료" data-root="{}" data-at="{}">{out}</aside>"#, e(w.root), e(from.unwrap_or(""))))
 }
@@ -1356,7 +1349,7 @@ fn refer(w: &W<'_>, here: &str, tree: &Value, shown: &Value, prev: &Value, tabs:
             }
         )
     } else {
-        r#"<p class="m">옆에 두고 읽을 글을 골라요. 다른 글로 가도 그대로 남아요.</p>"#.to_owned()
+        String::new()
     };
     Ok(format!(
         r#"<aside class="wref" aria-label="참조"{}>{}<div class="wrefbar">{before}<details class="wrefpick fields"{}><summary>글 고르기</summary><input type="search" class="wrefq" placeholder="제목으로 찾기" aria-label="참조할 글 찾기"><ul>{lis}</ul></details></div>{doc}</aside>"#,

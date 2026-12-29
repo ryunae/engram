@@ -656,19 +656,26 @@ pub(crate) struct LRow {
     pub dim: bool,
 }
 
+/// 링크 줄 하나를 그린다. `title` 과 `sub`(이름 아래 흐린 줄, 비면 없다)는 이스케이프를 마친 조각이고 `class` 는 줄의 클래스다.
+pub(crate) fn lrow(key: &str, href: Option<&str>, title: &str, sub: &str, class: &str) -> String {
+    let sub = if sub.is_empty() { String::new() } else { format!("<small>{sub}</small>") };
+    let inner = format!(r#"<span class="lt">{title}</span>{sub}"#);
+    let row = match href {
+        Some(h) => format!(r#"<a class="lr" href="{}" rel="noreferrer">{inner}{}</a>"#, e(h), icon("chevron-right")),
+        None => format!(r#"<div class="lr">{inner}</div>"#),
+    };
+    let class = if class.is_empty() { String::new() } else { format!(r#" class="{class}""#) };
+    format!(r#"<li data-move="{}"{class}>{row}</li>"#, e(key))
+}
+
 /// 링크 줄 목록. 바깥 주소(https)는 같은 창에서 열고 주소를 넘기지 않는다.
 pub(crate) fn lrows(rows: &[LRow]) -> String {
     let li: String = rows
         .iter()
         .map(|r| {
             let chip = if r.chip.is_empty() { String::new() } else { format!(" {}", r.chip) };
-            let meta = if r.meta.is_empty() { String::new() } else { format!("<small>{}</small>", e(&r.meta.join(" | "))) };
-            let inner = format!(r#"<span class="lt">{}{chip}</span>{meta}"#, e(&r.title));
-            let row = match &r.href {
-                Some(h) => format!(r#"<a class="lr" href="{}" rel="noreferrer">{inner}{}</a>"#, e(h), icon("chevron-right")),
-                None => format!(r#"<div class="lr">{inner}</div>"#),
-            };
-            format!(r#"<li data-move="{}"{}>{row}</li>"#, e(&r.key), if r.dim { r#" class="dim""# } else { "" })
+            let title = format!("{}{chip}", e(&r.title));
+            lrow(&r.key, r.href.as_deref(), &title, &e(&r.meta.join(" | ")), if r.dim { "dim" } else { "" })
         })
         .collect();
     format!(r#"<ul class="lrows">{li}</ul>"#)

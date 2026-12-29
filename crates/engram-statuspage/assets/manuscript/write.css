@@ -73,7 +73,7 @@ html:has(.wfoot){scroll-padding-bottom:5em}
 /* 카드 판: 격자. 카드는 통째로 링크이고 손잡이(⠿)로도 끈다 */
 .wcards{list-style:none;margin:var(--sp-3) 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:var(--sp-3)}
 .wcards>li{margin:0;min-width:0}
-.wcard{position:relative;border:1px solid var(--line-1);border-left:3px solid var(--wl,var(--line-1));border-radius:var(--r-l);background:var(--bg-raised);cursor:grab;user-select:none;-webkit-user-select:none;transition:background-color var(--t-fast) var(--ease),transform var(--t-fast) var(--ease),box-shadow var(--t-fast) var(--ease)}
+.wcard{position:relative;border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-raised);cursor:grab;user-select:none;-webkit-user-select:none;transition:background-color var(--t-fast) var(--ease),transform var(--t-fast) var(--ease),box-shadow var(--t-fast) var(--ease)}
 @media (hover:hover){.wcard:hover{background:var(--fill-1)}}
 .wcard:active{background:var(--fill-2);transform:scale(.98)}
 .wcard.dragging{opacity:.6;cursor:grabbing;box-shadow:var(--shadow-pop);transform:none}
@@ -83,6 +83,8 @@ html:has(.wfoot){scroll-padding-bottom:5em}
 .wcard .top .badge{margin-left:auto}
 .wcard .ep{font-weight:600;color:var(--text-2);font-variant-numeric:tabular-nums}
 .wcard b{font-weight:600;overflow-wrap:anywhere}
+/* 라벨 색은 왼쪽 선이 아니라 이름 앞 작은 점이다(차례, 목록과 같다). 띠는 제 제목에만 찍는다 */
+.wcard[data-label]:not([data-label=""])>:is(a,.bh) b::before{content:"";display:inline-block;width:8px;height:8px;margin-right:var(--sp-2);border-radius:50%;background:var(--wl,var(--text-3))}
 .wcard .syn{font-size:var(--fs-s);color:var(--text-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;overflow-wrap:anywhere}
 .wcard .m{margin-top:auto;font-size:var(--fs-xs)}
 .wcard .grip{position:absolute;top:var(--sp-1);right:var(--sp-1);display:grid;place-items:center;width:var(--ctl);min-height:var(--ctl);padding:0;border:0;color:var(--text-3);cursor:grab;touch-action:none}
