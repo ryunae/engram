@@ -16,6 +16,7 @@ pub mod note_list;
 pub mod notes;
 pub mod now;
 pub mod old;
+pub mod pair;
 pub mod proposal;
 pub mod review;
 pub mod rondo;
@@ -268,6 +269,10 @@ async fn tasks_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
     let fresh = fmt == Format::Html && !partial(req.headers());
     let mut d = tasks::load(&web, &who, &flash, fresh).await;
     item::link_rows(&mut d);
+    // 넓은 화면은 오른쪽에 맨 위 할 일을 연다(두 칸)
+    if fresh {
+        pair::list_page(&web, &who, &mut d, pair::List::Tasks).await;
+    }
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
@@ -279,6 +284,9 @@ async fn inbox_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
     let flash = now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") };
     let mut d = inbox::load(&web, &who, &flash).await;
     item::link_rows(&mut d);
+    if fmt == Format::Html && !partial(req.headers()) {
+        pair::list_page(&web, &who, &mut d, pair::List::Inbox).await;
+    }
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
@@ -352,15 +360,26 @@ async fn item_page(
     };
     let ins = query.get(crate::note_list::IN).cloned().unwrap_or_default();
     let mut d = item::load(&web, &who, id, &ask, None).await;
+    // 할 일 다 보기와 인박스에서 연 할 일은 넓은 화면에서 그 목록 옆에 연다(두 칸). 아니면 세 칸(노트는 노트 목록 옆)
+    let mut paired = None;
     if fmt == Format::Html {
-        tri::item_page(&web, &who, &mut d, id, &note_list::side_ask(&ins, req.headers())).await;
+        let from = if who.is_bot() { None } else { pair::from(req.headers()) };
+        if let Some(l) = from
+            && pair::item_page(&web, &who, &mut d, id, l).await
+        {
+            paired = Some(l);
+        } else {
+            tri::item_page(&web, &who, &mut d, id, &note_list::side_ask(&ins, req.headers())).await;
+        }
     }
-    let ok = d.status == 200 && fmt == Format::Html && !who.is_bot() && note_list::ask_of_in(&ins).is_some();
+    let shown = d.status == 200 && fmt == Format::Html && !who.is_bot();
+    let ok = shown && note_list::ask_of_in(&ins).is_some();
     let mut r = show(&web, &who, req.headers(), d, req.uri(), fmt).await;
-    if let Some(c) = note_list::in_cookie(&ins, door).filter(|_| ok)
-        && let Ok(v) = axum::http::HeaderValue::from_str(&c)
-    {
-        r.headers_mut().append(axum::http::header::SET_COOKIE, v);
+    let cookies = [note_list::in_cookie(&ins, door).filter(|_| ok), pair::cookie(paired, req.headers(), door).filter(|_| shown)];
+    for c in cookies.into_iter().flatten() {
+        if let Ok(v) = axum::http::HeaderValue::from_str(&c) {
+            r.headers_mut().append(axum::http::header::SET_COOKIE, v);
+        }
     }
     r
 }
@@ -372,10 +391,14 @@ async fn note_list_page(State(web): State<Arc<Web>>, Extension(who): Extension<C
     if let Some(t) = query.get("new").and_then(|v| v.first()).filter(|t| !t.trim().is_empty()) {
         return Redirect::to(&crate::views::notes::new_href(t.trim())).into_response();
     }
-    let d = match note_list::ask_of(&query) {
+    let mut d = match note_list::ask_of(&query) {
         Some(ask) => note_list::load(&web, &who, &ask).await,
         None => Doc::fail(422, "too_long", None),
     };
+    // 넓은 화면은 오른쪽에 맨 위 노트를 연다(두 칸)
+    if fmt == Format::Html && !partial(req.headers()) {
+        pair::notes_page(&web, &who, &mut d).await;
+    }
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 

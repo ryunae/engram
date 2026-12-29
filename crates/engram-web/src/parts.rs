@@ -9,8 +9,9 @@ use crate::assets;
 use crate::capture::{self, Line};
 use crate::doc::{
     Act, Block, BotCard, Change, Chip, Doc, Edit, FailKind, FailView, FindBar, Fix, FixForm, Go, ItemView, Kind, Lane, Later, Level, Link,
-    LinkForm, LinkView, MapView, Mark, MergeForm, ModTab, ModuleLine, Notice, NowBar, Pick, PlanLine, ProposalView, RenameForm, Row, Score,
-    SeatBox, Section, SendDiff, SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who, You,
+    LinkForm, LinkView, MapView, Mark, MergeForm, ModTab, ModuleLine, Notice, NowBar, Pair, Pick, PlanLine, ProposalView, RenameForm, Row,
+    Score, SeatBox, Section, SendDiff, SendView, SetView, SplitCard, SplitForm, StarGroup, StarHead, Style, Tab, Toast, Tri, Turn, Who,
+    You,
 };
 use crate::icons::{Icon, Size, badge, icon, sprite, star_icon};
 use crate::role;
@@ -1761,6 +1762,8 @@ fn body_class(d: &Doc) -> Option<String> {
         (d.wide, "wide"),
         (d.tri.is_some(), "tri"),
         (d.tri.as_ref().is_some_and(|t| t.wide_edit), "triedit"),
+        (d.tri.as_ref().is_some_and(|t| t.pair.is_some()), "pair"),
+        (d.tri.as_ref().is_some_and(|t| t.pair == Some(Pair::List)), "pairl"),
         (d.cards, "cards"),
         (d.stars.is_some(), "stars"),
         (d.blocks.iter().any(|b| matches!(b, Block::Cal(_))), "calp"),
@@ -1773,8 +1776,13 @@ fn body_class(d: &Doc) -> Option<String> {
     (!on.is_empty()).then(|| on.join(" "))
 }
 
+/// 세 칸의 쪽: 항목 화면(`item`, 곁을 싣는다), 지금 화면(`now`), 두 칸 목록 화면(`list`, 오른쪽에 고른 것을 연다).
 fn tri_kind(d: &Doc) -> Option<&'static str> {
-    d.tri.as_ref().map(|t| if t.hosts() { "item" } else { "now" })
+    d.tri.as_ref().map(|t| match (t.hosts(), t.pair.is_some()) {
+        (true, _) => "item",
+        (false, true) => "list",
+        (false, false) => "now",
+    })
 }
 
 /// 별자리 화면의 배치: 지도(`map`)는 본문에 지도가, 별 판(`board`)은 곁 지도 칸이 있다.
@@ -1816,7 +1824,10 @@ fn content(d: &Doc) -> Html {
                 @for b in &shown { (block(b, &d.you)) }
             }
             div.line data-col="line" { @for b in t.line.iter().filter(|b| !now::side(b)) { (block(b, &d.you)) } }
-            div.side data-col="side" { @for b in t.line.iter().filter(|b| now::side(b)) { (block(b, &d.you)) } }
+            // 두 칸은 오른쪽 칸(기다림과 봇)이 없다
+            @if t.pair.is_none() {
+                div.side data-col="side" { @for b in t.line.iter().filter(|b| now::side(b)) { (block(b, &d.you)) } }
+            }
         };
     }
     let first = shown.iter().position(|b| now::side(b));
