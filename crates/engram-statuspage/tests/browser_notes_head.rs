@@ -53,6 +53,7 @@ fn notes_list_starts_near_the_top_and_keeps_every_tool() {
             .set("/dangling?limit=100", dangling),
     );
     let html = web.body("/notes");
+    let broken = web.body("/notes/broken");
     let mut c = Checks::new("browser_notes_head.rs");
     let mut b = common::browser();
     for (width, phone, scheme, most) in [
@@ -68,6 +69,7 @@ fn notes_list_starts_near_the_top_and_keeps_every_tool() {
         let posts = RefCell::new(Vec::new());
         let mut p = b.page(view, |r: &Req| match r.pathname() {
             "/notes" if r.navigation => Answer::html(&html, ""),
+            "/notes/broken" => Answer::json(200, &serde_json::from_str::<Value>(&broken).unwrap()),
             _ if r.method != "GET" => {
                 posts.borrow_mut().push((r.pathname().to_owned(), r.json()));
                 Answer::json(200, &json!({"ok": true, "id": 900}))
@@ -134,6 +136,9 @@ fn notes_list_starts_near_the_top_and_keeps_every_tool() {
         // 「정렬/거르기」: 정렬, 촘촘하게, 거르기, 끊긴 링크, 기억, 틀 관리가 그 아래에 나온다
         tap(&mut p, ".nbar details.nopt > summary");
         p.wait_shown(".nopts .nsort > summary");
+        // 끊긴 링크 칸은 목록을 그린 뒤 따로 읽어 자리(data-part)를 바꾼다
+        p.wait_shown(".nopts > details.dangle > summary");
+        a.eq(p.count("[data-part]"), 0, "늦게 채우는 자리가 다 바뀐다");
         let tools = p.eval("['.nsort > summary', '.ndense', '.nfil > summary', '.dangle > summary', 'a[href=\"/memory\"]', 'a[href=\"/types\"]'].filter(s => !document.querySelector('.nopts > ' + s)?.checkVisibility())");
         let o = p.eval(SEEN);
         a.eq(

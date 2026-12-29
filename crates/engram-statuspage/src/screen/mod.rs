@@ -951,6 +951,23 @@ enum Out {
     Moved(String),
 }
 
+/// 전체 노트 목록의 「끊긴 링크」 칸(`GET /notes/broken`, 목록이 먼저 그려진 뒤 화면이 읽는다). 두 읽기를 함께 한다.
+/// 둘 다 읽었을 때만 그 수를 그날 줄에 남긴다(`draw_days`). 못 읽은 쪽은 없는 셈 치고 그린다. 함수가 없거나 읽기가 실패해도 오류를 내지 않는다.
+pub fn notes_broken(get: Get<'_>, state_dir: Option<&std::path::Path>) -> R<String> {
+    let quiet = |path: &'static str| (path.to_owned(), Box::new(move || Ok(get(path).unwrap_or(Value::Null))) as _);
+    let Ok(Value::Dict(mut both)) = fetch_concurrently(vec![quiet("/dangling?limit=100"), quiet("/section_refs")]) else {
+        return Ok(String::new());
+    };
+    let dangling = both.shift_remove("/dangling?limit=100").filter(|d| matches!(d, Value::List(_)));
+    let sections = both.shift_remove("/section_refs").unwrap_or(Value::Null);
+    let read = dangling.is_some() && matches!(sections, Value::Dict(_));
+    let data = Value::dict([("dangling", dangling.unwrap_or(Value::List(Vec::new()))), ("sections", sections)]);
+    if read && let Some(sd) = state_dir {
+        crate::draw_days::record_broken(&crate::draw_days::NOTES, sd, &crate::date::now_kst().date.iso(), pages::broken_count(&data)?);
+    }
+    pages::dangling_fold(&data)
+}
+
 fn page(title: impl Into<String>, body: String) -> R<Out> {
     Ok(Out::Page(Drawn { code: 200, title: title.into(), body, refresh: true, edit: false, here: None, write: false }))
 }
@@ -1772,30 +1789,15 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         if let Value::Dict(base) = &mut data {
             base.extend(got.drain(..));
         }
-        // 끊긴 링크는 전체 목록(기본 화면)에서만 센다. 좁힌 목록은 두 읽기를 건너뛴다.
-        // 함수가 아직 없거나 읽기가 실패해도 노트 목록은 그대로 그린다.
+        // 끊긴 링크는 전체 목록(기본 화면)에서만 센다. 좁힌 목록은 그 칸이 없다.
+        // 두 읽기(/dangling, /section_refs)는 느려서(운영 p95 1.2초) 목록을 기다리게 하지 않는다. 그 칸 자리만 두고 화면이 `/notes/broken` 으로 따로 읽는다
         if tags.is_empty() && q.is_none() && look.is_empty() {
-            let quiet = |path: &'static str| (path.to_owned(), Box::new(move || Ok(get(path).unwrap_or(Value::Null))) as _);
-            let both = fetch_concurrently(vec![quiet("/dangling?limit=100"), quiet("/section_refs")]);
-            let mut read = false;
-            if let (Value::Dict(base), Ok(Value::Dict(mut both))) = (&mut data, both) {
-                let dangling = both.shift_remove("/dangling?limit=100").filter(|d| matches!(d, Value::List(_)));
-                let sections = both.shift_remove("/section_refs").unwrap_or(Value::Null);
-                read = dangling.is_some() && matches!(sections, Value::Dict(_));
-                base.insert("dangling".to_owned(), dangling.unwrap_or(Value::List(Vec::new())));
-                base.insert("sections".to_owned(), sections);
+            if let Value::Dict(base) = &mut data {
+                base.insert("dangle_later".to_owned(), Value::Bool(true));
             }
             let html = pages::notes_page(&data, tags, q, owner)?;
-            // 끊긴 링크를 못 읽은 그리기는 0 으로 남기지 않는다(다음 날 「늘어남」이 거짓으로 뜬다)
-            if read && let Ok(sd) = c.ops.cfg.state_dir() {
-                let broken = pages::broken_count(&data).unwrap_or(0);
-                crate::draw_days::record(
-                    &crate::draw_days::NOTES,
-                    &sd,
-                    &crate::date::now_kst().date.iso(),
-                    t0.elapsed().as_millis(),
-                    broken,
-                );
+            if let Ok(sd) = c.ops.cfg.state_dir() {
+                crate::draw_days::record_draw(&crate::draw_days::NOTES, &sd, &crate::date::now_kst().date.iso(), t0.elapsed().as_millis());
             }
             return page("노트", html);
         }

@@ -38,6 +38,11 @@ const SLASH: &str = r#"document.addEventListener("keydown",e=>{const i=e.key==="
 /// 오프라인 읽기(`assets/sw.js`). 서비스 워커는 HTTPS 에서만 되고, HTTPS 는 tailscale serve 문뿐이다. 127.0.0.1·tailnet IP 쪽(http)은 등록하지 않는다.
 const OFFLINE: &str =
     r#"if(location.protocol==="https:"&&navigator.serviceWorker)navigator.serviceWorker.register("/sw.js").catch(()=>{});"#;
+/// 늦게 채우는 칸(2026-12-30). `data-part="<주소>"` 자리를 그 주소의 `{"html"}` 로 바꾼다. 못 읽으면 자리를 치운다.
+/// 1분 새로 고침(`engram:reloaded`)으로 자리가 다시 오면 5분 안에 읽은 것을 다시 쓴다.
+const PARTS: &str = r#"{const got=new Map,fill=()=>document.querySelectorAll("[data-part]").forEach(x=>{const u=x.dataset.part,old=got.get(u),put=h=>{if(!x.isConnected)return;const t=document.createElement("template");t.innerHTML=h;x.replaceWith(t.content)};
+if(old&&Date.now()-old.at<300000)return old.p.then(put);const p=fetch(u,{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>typeof j?.html==="string"?j.html:null).catch(()=>null);
+got.set(u,{at:Date.now(),p});p.then(h=>{if(h===null)got.delete(u);put(h||"")})});fill();document.addEventListener("engram:reloaded",fill)}"#;
 const NAV_CLOSE: &str = r#"document.addEventListener("click",e=>{const d=document.querySelector("nav details.navall[open]");if(d&&!e.target.closest?.("nav"))d.open=false});document.addEventListener("keydown",e=>{const d=e.key==="Escape"&&document.querySelector("nav details.navall[open]");if(d){d.open=false;d.querySelector("summary").focus()}});"#;
 /// 좁은 옆 메뉴에 늘 보이는 화면. 나머지는 「더보기」를 눌러 펼쳐야 보인다(지금 화면은 늘 보인다). 폰 「더보기」 안에서는 이 가운데 탭에 없는 것이 맨 위다.
 /// 옆 메뉴에서는 page.css 가 같은 주소 일곱을 `href` 로 고른다(링크의 class 는 그대로 둔다). 여기를 바꾸면 거기도 바꾼다.
@@ -318,6 +323,7 @@ fn script(o: Doc) -> String {
     if !js.is_empty() {
         js += SLASH;
         js += NAV_CLOSE;
+        js += PARTS;
         js += assets::GO;
         js += assets::PULL;
         js += assets::MERMAID_DRAW;

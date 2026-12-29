@@ -419,7 +419,8 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     let from = in_of(&here);
     let li = rows.iter().map(|it| note_li(it, owner, year, &from, false, "")).collect::<R<Vec<_>>>()?;
     let body = bare("note", &log(&li, empty));
-    let dangle = dangling_fold(data)?;
+    // 전체 목록은 끊긴 링크를 따로 읽는다(`/notes/broken`). 자리만 두면 화면 스크립트가 채운다(`data-part`)
+    let dangle = if truthy(get(data, "dangle_later")?) { DANGLE_LATER.to_owned() } else { dangling_fold(data)? };
     let seen = note_tree::Seen { tags, searching, narrow: &narrow, sort, who, root, home: None };
     let tree = get(data, "tree")?;
     let drawn = note_tree::note_tree(tree, &seen)?;
@@ -505,10 +506,13 @@ fn filter_fold(data: &Value, now: &[(&str, &str)], hidden: &str, clear: &str) ->
     ))
 }
 
+/// 「끊긴 링크」 칸 자리. 화면 스크립트(shell `PARTS`)가 `/notes/broken` 의 `html` 로 바꾼다. 못 읽으면 자리를 치운다.
+pub const DANGLE_LATER: &str = r#"<span data-part="/notes/broken" hidden></span>"#;
+
 /// 노트 본문의 `[[이름]]` 중 가리키는 곳이 없는 이름과, 노트는 있는데 절이 없는 `[[노트#절]]`.
 /// 이름은 누르면 본문의 없는 링크와 같이 `/open?name=` 으로, 절은 그 노트(절 없이)로 간다.
 /// `#번호` 는 글자만 낸다. `/open` 이 빈 이름의 새 노트로 보내기 때문이다. 부른 노트 링크는 그대로다.
-fn dangling_fold(data: &Value) -> R<String> {
+pub fn dangling_fold(data: &Value) -> R<String> {
     let rows = broken_rows(data)?;
     if rows.is_empty() {
         return Ok(String::new());

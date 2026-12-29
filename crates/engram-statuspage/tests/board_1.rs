@@ -846,6 +846,14 @@ fn notes_test_notes_page_leaves_reflections_out() {
     hasnt(&main, r#"data-tag="회고""#);
 }
 
+/// 「끊긴 링크」 칸의 html(`/notes/broken`). 목록은 그 칸 자리만 두고 기다리지 않는다.
+fn broken_html(w: &Web) -> String {
+    let (code, body) = w.get("/notes/broken");
+    assert_eq!(code, 200, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    v["html"].as_str().unwrap().to_owned()
+}
+
 #[test]
 fn notes_test_notes_page_shows_dangling_and_still_lists_when_it_fails() {
     let rows = json!([{"name": "없는이름", "n": 1, "items": [{"id": 7, "title": "부르는 글"}]}]);
@@ -854,23 +862,38 @@ fn notes_test_notes_page_shows_dangling_and_still_lists_when_it_fails() {
     let (code, body) = ok.get("/notes");
     assert_eq!(code, 200);
     let main = main_of(&body);
-    has(&main, r#"<details class="dangle">"#);
-    has(&main, "없는이름");
+    has(&main, r#"<span data-part="/notes/broken" hidden></span>"#);
+    hasnt(&main, "없는이름");
     has(&main, r#"href="/item/42?in=all""#);
-    // 전체 목록을 그릴 때마다 그날 줄(날짜, 그린 수, 0.8초 넘은 수, 끊긴 링크 수)을 고친다
+    assert!(
+        !ok.seen().iter().any(|p| p.starts_with("/dangling") || p.starts_with("/section_refs")),
+        "목록은 두 읽기를 기다리지 않는다 {:?}",
+        ok.seen()
+    );
+    let html = broken_html(&ok);
+    has(&html, r#"<details class="dangle">"#);
+    has(&html, "없는이름");
+    // 전체 목록을 그릴 때마다 그날 줄(날짜, 그린 수, 0.8초 넘은 수, 끊긴 링크 수)을 고친다. 끊긴 링크 수는 따로 읽은 칸이 고친다
     ok.get("/notes");
     let line = ok.notes_days();
     let f: Vec<&str> = line.trim_end().split('\t').collect();
     assert!(line.lines().count() == 1 && f.len() == 4 && f[1] == "2" && f[3] == "1", "{line:?}");
     let bad = Web::start(board().fail("/dangling?limit=100", 500, json!({"error": "boom"})));
-    std::fs::create_dir_all(bad.opens().parent().unwrap()).unwrap();
+    let state = bad.opens().parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("notes-days.tsv"), "2000-01-01\t5\t0\t24\n").unwrap();
     let (code, body) = bad.get("/notes");
     assert_eq!(code, 200);
     let main = main_of(&body);
-    hasnt(&main, "dangle");
     hasnt(&main, "끊긴");
     has(&main, r#"href="/item/42?in=all""#);
-    assert_eq!(bad.notes_days(), "", "끊긴 링크를 못 읽은 그리기는 남기지 않는다");
+    assert_eq!(broken_html(&bad), "", "못 읽으면 칸이 빠진다");
+    let line = bad.notes_days();
+    let today: Vec<&str> = line.lines().last().unwrap().split('\t').collect();
+    assert!(
+        line.lines().count() == 2 && today[1] == "1" && today[3] == "24",
+        "끊긴 링크를 못 읽은 날은 앞날 수를 잇는다(0 으로 남기지 않는다) {line:?}"
+    );
 }
 
 #[test]
@@ -883,20 +906,16 @@ fn notes_test_notes_page_shows_dangling_sections_and_still_lists_when_it_fails()
         "targets": [{"id": 5, "title": "대상", "kind": "note", "body_pages": ["## 있는 절"]}]
     });
     let ok = Web::start(board().set("/section_refs", got));
-    let (code, body) = ok.get("/notes");
-    assert_eq!(code, 200);
-    let main = main_of(&body);
-    has(&main, r#"<details class="dangle"><summary class="chip">끊긴 링크 1</summary>"#);
-    has(&main, r#"<a href="/item/5">대상#&lt;b&gt;없는 절&lt;/b&gt;</a>"#);
-    hasnt(&main, "대상#있는 절");
-    hasnt(&main, "<b>없는");
-    has(&main, r#"href="/item/42?in=all""#);
+    let html = broken_html(&ok);
+    has(&html, r#"<details class="dangle"><summary class="chip">끊긴 링크 1</summary>"#);
+    has(&html, r#"<a href="/item/5">대상#&lt;b&gt;없는 절&lt;/b&gt;</a>"#);
+    hasnt(&html, "대상#있는 절");
+    hasnt(&html, "<b>없는");
     let bad = Web::start(board().fail("/section_refs", 500, json!({"error": "boom"})));
     let (code, body) = bad.get("/notes");
     assert_eq!(code, 200);
-    let main = main_of(&body);
-    hasnt(&main, "dangle");
-    has(&main, r#"href="/item/42?in=all""#);
+    has(main_of(&body), r#"href="/item/42?in=all""#);
+    hasnt(broken_html(&bad), "dangle");
 }
 
 #[test]
@@ -912,7 +931,8 @@ fn notes_test_narrowed_notes_skip_the_dangling_reads() {
     }
     let seen = w.seen();
     assert!(!seen.iter().any(|p| p.starts_with("/dangling") || p.starts_with("/section_refs")), "{seen:?}");
-    w.get("/notes");
+    has(w.main("/notes"), r#"data-part="/notes/broken""#);
+    w.get("/notes/broken");
     let seen = w.seen();
     assert!(seen.iter().any(|p| p.starts_with("/dangling")) && seen.iter().any(|p| p.starts_with("/section_refs")), "{seen:?}");
 }
@@ -1101,8 +1121,8 @@ fn notes_test_notes_page_narrows_by_who_area_project_type_and_days() {
     );
     has(&mine, r#"<label>틀 <select name="type"><option value="">전체</option><option value="양식">양식</option></select></label>"#);
     hasnt(&mine, "지우기</a>");
-    // 기본 화면만 끊긴 링크를 센다
-    assert!(w.seen().iter().any(|p| p == "/dangling?limit=100"), "{:?}", w.seen());
+    // 기본 화면만 끊긴 링크 칸을 둔다(화면이 /notes/broken 으로 따로 읽는다)
+    has(&mine, r#"data-part="/notes/broken""#);
     w.clear();
     let bots = w.main("/notes?who=bot");
     has(&bots, r#"<summary class="chip">쓴 사람: 봇 글</summary>"#);
