@@ -54,6 +54,7 @@ fn tail(s: &str, n: usize) -> String {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "맥 전용(/opt/homebrew/bin/age-keygen, plutil)")]
 fn engram_export_copy() {
     let mut t = Checks::new("test_engram_export_copy");
     let home = Tmp::new("export-copy-test");

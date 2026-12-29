@@ -16,6 +16,7 @@ fn sample(path: &Path) -> Value {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "맥 전용(plutil)")]
 fn scheduled_jobs_go_through_sh() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../launchd");
     let mut bad = Vec::new();

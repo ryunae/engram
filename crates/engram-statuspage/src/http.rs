@@ -380,6 +380,9 @@ impl Asked {
         if path == "/heads" {
             return self.heads(&query);
         }
+        if path == "/notes/broken" {
+            return self.notes_broken();
+        }
         if path == "/libretto/side" && !self.site.ops.modules.screen_off(&path) {
             return self.libretto_side(&query);
         }
@@ -561,6 +564,15 @@ impl Asked {
             Err(e) => return Err(e),
         };
         Ok(self.out(code, json_bytes(&v)?, JSON, Vec::new(), NO_STORE))
+    }
+
+    /// 노트 목록의 「끊긴 링크」 칸(`{"html": …}`). 목록을 먼저 그리고 화면 스크립트가 읽는다(`pages::DANGLE_LATER`).
+    /// 못 읽으면 빈 글이다(칸이 빠질 뿐 목록은 그대로).
+    fn notes_broken(&mut self) -> R<Reply> {
+        let ops = self.site.ops.clone();
+        let sd = ops.cfg.state_dir().ok();
+        let html = screen::notes_broken(&|p| ops.call("GET", p, None), sd.as_deref())?;
+        Ok(self.out(200, json_bytes(&Value::dict([("html", Value::Str(html))]))?, JSON, Vec::new(), NO_STORE))
     }
 
     /// 절 주소의 쪽 찾기(쪽으로 나뉜 노트 화면에서 주소의 `#절` 이 지금 쪽에 없으면 edit.js 가 읽는다). `{"pages": {제목 id: 쪽}}`.

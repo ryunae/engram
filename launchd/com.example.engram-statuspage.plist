@@ -10,6 +10,11 @@
     <string>/Users/YOURNAME/engram/config/engram.toml</string>
   </array>
   <key>WorkingDirectory</key><string>/Users/YOURNAME/engram</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- 주인 기기가 아닌 곳에서도 첫 화면 「AI 작업」 카드를 읽을 토큰 파일(첫 줄이 토큰). 없으면 그 카드만 빠진다 -->
+    <key>ENGRAM_TOKEN_FILE</key><string>/Users/YOURNAME/engram/state/tokens/YOUR_SCREEN_TOKEN</string>
+  </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>

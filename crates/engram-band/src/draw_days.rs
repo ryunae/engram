@@ -28,7 +28,7 @@ const KEEP_DAYS: usize = 30;
 /// 같은 화면이 동시에 그려져도 줄을 잃지 않게 한 번에 하나만 고친다.
 static WRITE: Mutex<()> = Mutex::new(());
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Day {
     day: String,
     n: u64,
@@ -53,23 +53,29 @@ fn read(t: &Track, sd: &Path) -> Vec<Day> {
     fs::read_to_string(sd.join(t.file)).map(|s| s.lines().filter_map(parse).collect()).unwrap_or_default()
 }
 
-/// 그날 줄을 고치거나 새로 붙인다. 오래된 줄은 KEEP_DAYS 줄만 남긴다.
-fn add(t: &Track, mut days: Vec<Day>, day: &str, ms: u128, broken: usize) -> Vec<Day> {
-    let slow = u64::from(ms > t.slow_ms);
+/// 그날 줄을 고치거나 새로 붙인다. `ms` 가 있으면 그리기 하나를 세고, `broken` 이 있으면 끊긴 링크 수를 바꾼다.
+/// 새 날 줄은 끊긴 링크 수를 모르면 앞 줄의 수를 잇는다(못 센 날이 0 으로 남으면 다음 날 「늘어남」이 거짓으로 뜬다).
+/// 오래된 줄은 KEEP_DAYS 줄만 남긴다.
+fn add(t: &Track, mut days: Vec<Day>, day: &str, ms: Option<u128>, broken: Option<usize>) -> Vec<Day> {
+    let (n, slow) = ms.map_or((0, 0), |ms| (1, u64::from(ms > t.slow_ms)));
     match days.last_mut() {
         Some(d) if d.day == day => {
-            d.n += 1;
+            d.n += n;
             d.slow += slow;
-            d.broken = broken as u64;
+            if let Some(b) = broken {
+                d.broken = b as u64;
+            }
         }
-        _ => days.push(Day { day: day.to_owned(), n: 1, slow, broken: broken as u64 }),
+        _ => {
+            let carry = days.last().map_or(0, |d| d.broken);
+            days.push(Day { day: day.to_owned(), n, slow, broken: broken.map_or(carry, |b| b as u64) });
+        }
     }
     let cut = days.len().saturating_sub(KEEP_DAYS);
     days.split_off(cut)
 }
 
-/// 기록이 실패해도 화면은 그린다. 끊긴 링크를 세지 않는 화면은 `broken` 에 0 을 준다.
-pub fn record(t: &Track, sd: &Path, day: &str, ms: u128, broken: usize) {
+fn write(t: &Track, sd: &Path, day: &str, ms: Option<u128>, broken: Option<usize>) {
     let _one = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let days = add(t, read(t, sd), day, ms, broken);
     let text: String = days.iter().map(|d| format!("{}\t{}\t{}\t{}\n", d.day, d.n, d.slow, d.broken)).collect();
@@ -77,6 +83,21 @@ pub fn record(t: &Track, sd: &Path, day: &str, ms: u128, broken: usize) {
     if fs::write(&tmp, text).is_ok() {
         let _ = fs::rename(&tmp, sd.join(t.file));
     }
+}
+
+/// 기록이 실패해도 화면은 그린다. 끊긴 링크를 세지 않는 화면은 `broken` 에 0 을 준다.
+pub fn record(t: &Track, sd: &Path, day: &str, ms: u128, broken: usize) {
+    write(t, sd, day, Some(ms), Some(broken));
+}
+
+/// 그리기 하나만 센다. 끊긴 링크 수는 그대로 둔다(노트 목록은 그 수를 그린 뒤 따로 읽는다, [`record_broken`]).
+pub fn record_draw(t: &Track, sd: &Path, day: &str, ms: u128) {
+    write(t, sd, day, Some(ms), None);
+}
+
+/// 끊긴 링크 수만 바꾼다. 그린 수는 세지 않는다.
+pub fn record_broken(t: &Track, sd: &Path, day: &str, broken: usize) {
+    write(t, sd, day, None, Some(broken));
 }
 
 fn alarms_of(t: &Track, days: &[Day], today: &str) -> Vec<String> {
@@ -114,14 +135,27 @@ mod tests {
 
     #[test]
     fn one_line_a_day_keeps_last_broken_and_counts_slow() {
-        let d = add(&NOTES, Vec::new(), "2026-12-17", 400, 24);
-        let d = add(&NOTES, d, "2026-12-18", 900, 24);
-        let d = add(&NOTES, d, "2026-12-18", 300, 26);
+        let d = add(&NOTES, Vec::new(), "2026-12-17", Some(400), Some(24));
+        let d = add(&NOTES, d, "2026-12-18", Some(900), Some(24));
+        let d = add(&NOTES, d, "2026-12-18", Some(300), Some(26));
         assert_eq!(d, [day("2026-12-17", 1, 0, 24), day("2026-12-18", 2, 1, 26)]);
-        let many = (0..40).fold(Vec::new(), |d, i| add(&NOTES, d, &format!("d{i:02}"), 1, 0));
+        let many = (0..40).fold(Vec::new(), |d, i| add(&NOTES, d, &format!("d{i:02}"), Some(1), Some(0)));
         assert_eq!((many.len(), many[0].day.as_str()), (KEEP_DAYS, "d10"));
-        let b = add(&BOARD, Vec::new(), "2026-12-18", 600, 0);
+        let b = add(&BOARD, Vec::new(), "2026-12-18", Some(600), Some(0));
         assert_eq!(b, [day("2026-12-18", 1, 1, 0)], "대시보드는 0.5초가 기준");
+    }
+
+    #[test]
+    fn draws_and_broken_links_are_counted_apart() {
+        // 그리기만 센 새 날은 앞날의 끊긴 링크 수를 잇고, 따로 읽은 수가 오면 그것으로 바꾼다. 수만 올 때는 그린 수를 세지 않는다
+        let d = add(&NOTES, vec![day("2026-12-17", 5, 0, 24)], "2026-12-18", Some(900), None);
+        assert_eq!(d[1], day("2026-12-18", 1, 1, 24));
+        let d = add(&NOTES, d, "2026-12-18", None, Some(25));
+        assert_eq!(d[1], day("2026-12-18", 1, 1, 25));
+        let d = add(&NOTES, d, "2026-12-19", None, Some(25));
+        assert_eq!(d[2], day("2026-12-19", 0, 0, 25));
+        assert_eq!(alarms_of(&NOTES, &d[..2], "2026-12-18"), ["끊긴 링크가 늘어남(24개에서 25개로)"]);
+        assert!(alarms_of(&NOTES, &add(&NOTES, d[..1].to_vec(), "2026-12-18", Some(10), None), "2026-12-18").is_empty());
     }
 
     #[test]

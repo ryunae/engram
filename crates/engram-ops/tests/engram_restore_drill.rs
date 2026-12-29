@@ -16,6 +16,7 @@ fn keygen(to: &Path) -> String {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "맥 전용(/opt/homebrew/bin/age-keygen)")]
 fn engram_restore_drill() {
     let home = Tmp::new("restore-drill-test");
     let db = TestDb::empty("drill");
