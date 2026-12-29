@@ -18,6 +18,8 @@ fn nav_on(body: &str) {
 #[test]
 fn libretto_home_shows_the_switch_and_what_needs_a_hand() {
     let w = Web::start(routes());
+    // 시험 자료의 때(고친 때 12/29 09:00 KST)가 「오늘」인 날로 화면 시계를 묶는다. 화면은 오늘이면 시각만, 지난 날이면 월/일을 붙인다
+    w.clock(Some("2026-12-29T12:00:00+09:00"));
     let (code, body) = w.get("/libretto");
     assert_eq!(code, 200, "{body}");
     nav_on(&body);
