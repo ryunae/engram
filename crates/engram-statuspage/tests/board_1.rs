@@ -130,7 +130,7 @@ fn board_test_project_tile_and_page() {
     assert_eq!(code, 200);
     let main = main_of(&body);
     // 거래처, 저장소는 접힌 묶음이 아니라 탭이다(2026-11-09). 탭과 종류별 목록은 board_test_projects_page_has_kind_tabs.
-    in_order(&main, &["<h1>분류</h1>", r#"href="/project/1""#, r#"href="/project/2""#, r#"<a href="/inbox">인박스</a>"#]);
+    in_order(&main, &["<h1>분류</h1>", r#"href="/project/1""#, r#"href="/project/2""#, r#"href="/inbox""#, "인박스</span>"]);
     hasnt(&main, r#"<details id="area">"#);
     let empty =
         shown_tile(&mut c, t, "pages.project_tile", view_data(&p27(), json!({"projects": {"project": [], "client": [], "repo": []}})));
@@ -165,7 +165,7 @@ fn board_test_projects_page_has_kind_tabs() {
             r#"placeholder="새 프로젝트 이름""#,
             r#"<button class="pri">프로젝트 만들기</button>"#,
             r#"href="/project/1""#,
-            r#"<a href="/inbox">인박스</a>"#,
+            r#"<a class="lr" href="/inbox" rel="noreferrer"><span class="lt">인박스</span>"#,
         ],
     );
     hasnt(&main, r#"<select name="subkind""#);
@@ -186,7 +186,7 @@ fn board_test_projects_page_has_kind_tabs() {
             r#"href="/project/12""#,
         ],
     );
-    for gone in [r#"href="/project/1""#, r#"href="/project/10""#, "card review", "인박스</a>"] {
+    for gone in [r#"href="/project/1""#, r#"href="/project/10""#, "card review", "인박스</span>"] {
         hasnt(&repo, gone);
     }
 
@@ -235,7 +235,7 @@ fn board_test_review_rows_pick_quiet_projects() {
             "마지막 기록 9/1 | 63일 전",
             r#"href="/project/1""#,
             r#"href="/project/7""#,
-            "14일 동안 기록이 없는 계획중, 진행중 프로젝트예요. '계속'은 작업일지 한 줄을 남기고, '보류', '완료'는 상태를 바꿔요. 어느 쪽이든 여기서 빠져요.",
+            "14일 동안 기록이 없어요. '계속'은 작업일지 한 줄을 남겨요.",
             r#"<p class="said" role="status"></p>"#,
             r#"<section class="card project">"#,
         ],
@@ -280,9 +280,7 @@ fn board_test_projects_page_keeps_paused_and_ended() {
             r#"<section class="card project">"#,
             r#"href="/project/1""#,
             r#"<details id="paused"><summary>보류 2</summary>"#,
-            &format!(
-                r#"<li data-pid="3"><span></span><span><a href="/project/3">멈춘 일</a></span><span class="badge">보류</span>{resume}"#
-            ),
+            &format!(r#"<li data-pid="3"><span></span><span><a href="/project/3">멈춘 일</a></span><span></span>{resume}"#),
             &format!(
                 r#"<li data-pid="4"><span></span><span><a href="/project/4">쉬는 거래</a></span><span class="badge">일시중지</span>{resume}"#
             ),

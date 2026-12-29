@@ -300,7 +300,7 @@ fn test_picker_lists_git_repos() {
         Site::with(routes([("/work/now", quiet())]), Opts { dev_root: Some(d.0.root().to_string_lossy().into_owned()), ..Opts::default() });
     let (code, body) = site.get("/dev");
     assert_eq!((code, card_hrefs(&body)), (200, vec!["/dev?repo=o%2Fquiet".to_owned()]));
-    assert_in(&body, "작업판 일 없음");
+    assert!(!body.contains("작업판 일 없음"), "일이 없는 저장소 카드는 그 줄이 없다");
     assert_in(&body, "커밋 3");
 }
 

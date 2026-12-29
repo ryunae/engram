@@ -350,8 +350,8 @@ fn dev_board_test_real_browser() {
         let (mut p, _) = open(b, fx, "o/a", "", "");
         let mut a = Asserts::default();
         let head = p.text("#dbhead");
-        a.ok(head.contains("일 10개 | 끝남 3") && head.contains("마지막 변경 10분 전"), &head);
-        a.check(&mut c, "머리 줄: 일 N개 | 끝남 M | 마지막 변경");
+        a.ok(head.contains("일 10개 | 마지막 변경 10분 전"), &head);
+        a.check(&mut c, "머리 줄: 일 N개 | 마지막 변경");
     }
     {
         // 작업일지 없이 바뀐 일(105, 5분 전)도 새 것이다

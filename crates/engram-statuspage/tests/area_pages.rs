@@ -156,10 +156,10 @@ fn area_test_area_tab() {
     in_order(
         &main,
         &[
-            r#"<li><span></span><span><a href="/project/40">큰 가</a></span>"#,
-            r#"<li class="sub"><span></span><span><a href="/project/41">가족</a></span>"#,
-            r#"<li><span></span><span><a href="/project/42">큰 나</a></span>"#,
-            r#"<li class="sub"><span></span><span><a href="/project/43">작은 다</a></span>"#,
+            r#"<li data-move="p:40"><a class="lr" href="/project/40" rel="noreferrer"><span class="lt">큰 가</span>"#,
+            r#"<li data-move="p:41" class="sub"><a class="lr" href="/project/41" rel="noreferrer"><span class="lt">가족</span>"#,
+            r#"<li data-move="p:42"><a class="lr" href="/project/42" rel="noreferrer"><span class="lt">큰 나</span>"#,
+            r#"<li data-move="p:43" class="sub"><a class="lr" href="/project/43" rel="noreferrer"><span class="lt">작은 다</span>"#,
         ],
     );
     // 다른 탭의 만들기 줄에는 고르는 칸이 없다
@@ -171,8 +171,8 @@ fn area_test_area_tab() {
 fn area_test_repo_tab_shows_area() {
     let w = Web::start(routes());
     let main = w.main("/projects?kind=repo");
-    has(&main, r#"<a href="/project/11">저장소 가</a> <small class="worg">큰 가 &gt; 가족</small></span>"#);
-    has(&main, r#"<a href="/project/12">저장소 나</a></span>"#);
+    has(&main, r#"<span class="lt">저장소 가 <small class="worg">큰 가 &gt; 가족</small></span>"#);
+    has(&main, r#"<span class="lt">저장소 나</span>"#);
     w.main("/projects?kind=area");
     let asked = w.seen();
     assert_eq!(asked.iter().filter(|p| p.contains("labels=1")).count(), 1, "{asked:?}");

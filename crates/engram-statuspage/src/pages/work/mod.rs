@@ -60,7 +60,7 @@ pub fn dev_picker_page(cards: &[Value]) -> R<String> {
     for c in cards {
         let (open, attn) = (num(at(c, "open")?)?, num(at(c, "attn")?)?);
         let work = if open == 0 && attn == 0 {
-            "<span>작업판 일 없음</span>".to_owned()
+            String::new()
         } else {
             format!(r#"<span{}>남은 일 {open} | 손볼 것 {attn}</span>"#, if attn > 0 { r#" class="attn""# } else { "" })
         };

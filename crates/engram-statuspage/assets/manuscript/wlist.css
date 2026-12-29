@@ -45,7 +45,8 @@ body[data-wmove=list] .wl{animation:fade var(--t-fast) var(--ease)}
 .wlr .st.on{justify-self:start;font-size:var(--fs-xs);padding:0 .5em;border:1px solid var(--line-1);border-radius:var(--r-s);color:var(--text-2);white-space:nowrap}
 .wlr[data-st="초고"] .st{color:var(--warn);border-color:currentColor}
 .wlr[data-st="수정"] .st{color:var(--c-event);border-color:currentColor}
-.wlr[data-st="완성"] .st{color:var(--ok);border-color:currentColor}
+/* 완성은 당연한 끝 상태라 테두리 없는 글로만 적는다 */
+.wlr[data-st="완성"] .st.on{border:0;padding:0}
 .wlr :is(.wpv,.wpl){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-s);color:var(--text-2)}
 .wlnone{margin:var(--sp-3) 0}
 /* 고른 글의 묶음 막대. 표 아래에 붙어 따라온다 */

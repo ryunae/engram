@@ -743,7 +743,7 @@ fn canvas_browser_test_real_browser() {
           return { text: h.innerText, href: window.__went, clip,
             blocked: b.innerText, blockedOn: b.classList.contains('st-blocked'), blockedLate: b.classList.contains('late'),
             late: l.innerText, lateOn: l.classList.contains('late'), lateBlocked: l.classList.contains('st-blocked'),
-            same: getComputedStyle(b).borderLeftColor === getComputedStyle(l).borderLeftColor };
+            same: getComputedStyle(b.querySelector('.state')).color === getComputedStyle(l.querySelector('.state')).color };
         })()"#);
         c.check_d(
             "하위 구역 머리에 단계, 마감, 남은 일 수가 있고 외 N개는 프로젝트로 간다",

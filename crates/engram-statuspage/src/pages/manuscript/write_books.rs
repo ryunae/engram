@@ -34,7 +34,7 @@ fn shelf(gone: &IndexMap<String, String>) -> String {
         })
         .collect();
     format!(
-        r#"<details class="wshelf"><summary>보관한 원고 <span class="c">{}</span></summary><ul>{li}</ul><p class="m">보관한 원고의 글과 자료는 그대로 있어요. '완전 삭제'는 원고와 그 안의 글을 지우고 되돌릴 수 없어요. 자료집의 시트는 남아요.</p></details>"#,
+        r#"<details class="wshelf"><summary>보관한 원고 <span class="c">{}</span></summary><ul>{li}</ul><p class="m">'완전 삭제'는 원고와 그 안의 글을 지우고 되돌릴 수 없어요. 자료집의 시트는 남아요.</p></details>"#,
         gone.len()
     )
 }

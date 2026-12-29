@@ -41,7 +41,7 @@ function bar(){
  const legend=BAR.map(k=>`<span data-stage="${k}"><i class="dot s-${k}"></i>${STAGE_NAME[k]} ${c[k]||0}</span>`).join("");
  // 마지막 변경: 가장 새 작업일지, 없으면 가장 새로 머지된 날
  const logs=(D.board&&D.board.logs)||[],lastAt=logs.length?Date.parse(logs[0].at):(D.merged||[]).length?(m=>m.t?m.t*1000:Date.parse(m.day+"T00:00:00+09:00"))(D.merged[D.merged.length-1]):0;
- const head=`<p id="dbhead" class="m">일 ${all}개 | 끝남 ${c.done||0}${lastAt?" | 마지막 변경 "+ago(lastAt):""}</p>`;
+ const head=`<p id="dbhead" class="m">일 ${all}개${lastAt?" | 마지막 변경 "+ago(lastAt):""}</p>`;
  return`${head}<div id="dbbar"><div class="segs">${all?segs:'<i class="seg"></i>'}</div><div class="legend">${legend}</div></div>`;
 }
 function tools(){
@@ -66,7 +66,7 @@ function now(){
  const attn=[
   ...all.filter(t=>t.stage==="blocked").map(t=>line(t,blockOf(t)[0],blockOf(t)[1],esc((t.props||{}).blocked_on||"")+(who(t)?" | "+esc(who(t)):""))),
   ...late.filter(t=>t.stage!=="blocked").map(t=>line(t,"기한 지남","late",`기한 ${esc(dayWord(t.day))}`)),
-  ...all.filter(t=>t.stage==="expired").map(t=>line(t,"만료","expired",`${esc(who(t))} | 잡기 시간이 끝났어요`)),
+  ...all.filter(t=>t.stage==="expired").map(t=>line(t,"만료","expired",esc(who(t)))),
   ...all.filter(t=>t.stage==="review").map(t=>line(t,"검토","review",`${esc(who(t))} ${pr(t)}`))
  ];
  const ready=all.filter(t=>t.stage==="ready"&&!t.assignee).map(t=>{const u=unlocks(t);return line(t,"","ready",[u.length&&`끝나면 ${u.map(i=>"#"+i).join(", ")} 이 풀려요`,(t.props||{}).for&&"맡길 봇 "+esc(t.props.for)].filter(Boolean).join(" | "))});

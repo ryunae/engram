@@ -258,9 +258,11 @@ fn wide_has_three_panes_cards_and_editor() {
     a.eq(style(&mut p, ".wbind section", "borderTopWidth"), "1px".to_owned(), "구역 사이는 가는 선이다");
     a.eq(p.text(".wbind .trash a .t"), "버린 장면".to_owned(), "취소한 글은 휴지통에 있다");
     a.eq(p.text(".seg a.on"), "카드".to_owned(), "장은 카드가 먼저다");
-    a.eq(style(&mut p, ".wcard[data-ms='201']", "borderLeftColor"), "rgb(217, 70, 59)".to_owned(), "라벨 색이 카드에 보인다");
+    let card_dot =
+        |ms: &str| format!("getComputedStyle(document.querySelector(\".wcard[data-ms='{ms}']>a>b\"), '::before').backgroundColor");
+    a.eq(p.eval(&card_dot("201")), json!("rgb(217, 70, 59)"), "라벨 색이 카드 이름 앞 점에 보인다");
     let dot = "getComputedStyle(document.querySelector(\".wbind a[href='/write/100?at=202']\"), '::before').backgroundColor";
-    let tinted = |p: &mut Page<'_>| json!([style(p, ".wcard[data-ms='202']", "borderLeftColor"), p.eval(dot)]);
+    let tinted = |p: &mut Page<'_>| json!([p.eval(&card_dot("202")), p.eval(dot)]);
     a.eq(tinted(&mut p), json!(["rgb(18, 52, 86)", "rgb(18, 52, 86)"]), "틀에 둔 라벨 색이 카드와 차례 점에 보인다");
     a.eq(p.count("[data-wl]"), 2, "색 같지 않은 값(깨진 색)은 data-wl 로 내지 않는다");
     p.eval("document.querySelector('.wcard[data-ms=\"202\"]').style.removeProperty('--wl'); reload()");
