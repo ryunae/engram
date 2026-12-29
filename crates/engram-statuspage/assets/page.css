@@ -458,7 +458,7 @@ form.routine .acts button[data-act=remove]{margin-left:auto}
 .sheet ul.log>li{grid-template-columns:var(--glyph) minmax(0,1fr) auto}
 /* 검색 줄: 줄 전체가 항목 링크고 끝에 화살표(접는 칸과 같은 모양) */
 .sheet .card.search ul.log>li{position:relative;grid-template-columns:var(--glyph) minmax(0,1fr) auto 12px}
-.sheet .card.search ul.log>li a::after{content:"";position:absolute;inset:0;border-radius:var(--r-m)}
+.sheet .card.search ul.log>li a:not(:where(.md *))::after{content:"";position:absolute;inset:0;border-radius:var(--r-m)}
 .sheet .card.search ul.log>li::after{content:"";justify-self:center;width:6px;height:6px;border-top:1.5px solid var(--text-3);border-right:1.5px solid var(--text-3);transform:rotate(45deg)}
 @media (hover:hover){.sheet .card.search ul.log>li:hover{background:var(--fill-1)}}
 .sheet ul.log a:not(:where(.md *)),.sheet .card h2 .more{display:inline-flex;align-items:center;min-height:var(--ctl)}
