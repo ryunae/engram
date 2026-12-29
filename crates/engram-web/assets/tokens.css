@@ -1,5 +1,5 @@
 /* 엔그램 새 화면 토큰. 색은 「숯과 호박」(12/25 승인): 무채색 바탕 세 단, 글자 둘, 강조색 하나, 경고 하나.
-   강조색(--acc)은 지금 선과 그 시각, 기다림 수, 묻는 카드의 왼쪽 선에만 쓴다. 주 단추는 강조색이 아니라 글자색 채움이다.
+   강조색(--acc)은 지금 선과 그 시각, 기다림 수에만 쓴다. 주 단추는 강조색이 아니라 글자색 채움이다.
    경고(--warn)는 색만으로 알리지 않고 경고 아이콘과 글자를 함께 쓴다. 화면 CSS(parts.css)는 이 값만 쓴다. */
 
 @font-face { font-family: "Pretendard"; src: url("/assets/fonts/Pretendard-Regular.subset.woff2") format("woff2"); font-weight: 400; font-display: swap; }
@@ -58,12 +58,23 @@
   --ld-list: 400px;
   --ld-listmax: 880px;
   --ld-detail: 440px;
+  /* 간격은 눈금 하나만 쓴다(IBM Carbon spacing scale: 2, 4, 8, 12, 16, 24, 32, 40, 48. DESIGN_SPEC.md 2장).
+     padding, margin, gap 에는 이 토큰만 적는다(시험 css_spacing_uses_one_scale). 이름은 차례다(--sp-5 는 20 이 아니라 24) */
+  --sp-05: 2px;
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
-  --r-xs: 5px;
-  --r-s: 10px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --sp-7: 40px;
+  --sp-8: 48px;
+  /* 줄 앞 아이콘 칸(22). 그 칸이나 22 높이 글줄을 누름 칸 44 로 넓히는 여백(11)이 눈금 밖의 유일한 예외다 */
+  --ico: 22px;
+  --touch-pad: calc((var(--touch) - var(--ico)) / 2);
+  /* 모서리: 4, 8, 12 는 Fluent 2, Material 3, Atlassian 이 모두 가진 값이다(DESIGN_SPEC.md 4장). 작은 것, 단추와 줄과 입력 칸, 카드 */
+  --r-xs: 4px;
+  --r-s: 8px;
   --r-m: 12px;
   --r-pill: 999px;
 
