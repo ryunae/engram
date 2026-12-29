@@ -17,6 +17,7 @@ pub mod notes;
 pub mod now;
 pub mod old;
 pub mod pair;
+pub mod projects;
 pub mod proposal;
 pub mod review;
 pub mod rondo;
@@ -72,6 +73,7 @@ const NEW_PATHS: &[&str] = &[
     "/find",
     "/items/",
     "/proposals/",
+    "/projects",
     "/bots",
     "/sets/",
     "/about",
@@ -288,6 +290,41 @@ async fn inbox_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
         pair::list_page(&web, &who, &mut d, pair::List::Inbox).await;
     }
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 프로젝트 목록(`/projects`, `?kind=client|repo`, 옛 화면 「분류」에서 옮김). 넓은 화면은 오른쪽에 맨 위 진행 중인 것을 연다.
+async fn projects_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = projects::Ask {
+        kind: one("kind"),
+        edit: false,
+        log: false,
+        flash: now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") },
+    };
+    let d = projects::list_page(&web, &who, &ask).await;
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 프로젝트 하나(`/projects/<번호>`, 옛 화면 `/project/<번호>` 에서 옮김). 고치기(`?edit=1`)와 작업일지(`?log=1`)는 같은 자리에 열린다.
+/// 별은 별 판으로, 사람과 장소는 옛 화면으로 넘긴다.
+async fn project_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let Some(id) = projects::id_of(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
+    let (fmt, _, _) = Format::pick(&path, req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = projects::Ask {
+        kind: None,
+        edit: one("edit") == Some("1"),
+        log: one("log") == Some("1"),
+        flash: now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") },
+    };
+    match projects::project_page(&web, &who, id, &ask).await {
+        Ok(d) => show(&web, &who, req.headers(), d, req.uri(), fmt).await,
+        Err(to) => Redirect::to(&to).into_response(),
+    }
 }
 
 /// 일정(`/events`): 달(`m=`), 주(`w=`), 사흘(`t=`), 고른 날(`d=`). 옛 화면과 같은 주소다. 일정 넣기(POST /items)는 동작 표가 단다.
@@ -644,6 +681,7 @@ async fn stars_page(State(web): State<Arc<Web>>, Extension(who): Extension<Calle
         merge: one("merge") == Some("1"),
         into: one("into"),
         plan: None,
+        projects: None,
     };
     let d = stars::load(&web, &who, &t, &ask).await;
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
@@ -760,6 +798,11 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/tasks/inbox", get(inbox_page))
         .route("/tasks/inbox.md", get(inbox_page))
         .route("/tasks/inbox.json", get(inbox_page))
+        .route("/projects", get(projects_page))
+        .route("/projects.md", get(projects_page))
+        .route("/projects.json", get(projects_page))
+        // 프로젝트 하나. `/projects/7.md` 도 같은 자리에 걸린다. 쓰기(POST)는 동작 표가 단다
+        .route("/projects/{id}", get(project_page))
         .route("/events", get(events_page))
         .route("/events.md", get(events_page))
         .route("/events.json", get(events_page))

@@ -221,7 +221,10 @@ async fn write_line(web: &Web, who: &Caller, form: &Form) -> Result<Done, Fail> 
     let key = form_key(form)?;
     let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
     match p.kind {
-        capture::Kind::Task | capture::Kind::Event => add_item(web, who, &p, raw.trim(), &key, today).await,
+        capture::Kind::Task | capture::Kind::Event => {
+            let project = form.get("project").filter(|x| digits(x));
+            add_item(web, who, &p, raw.trim(), &key, today, project).await
+        }
         capture::Kind::Memory => remember(web, who, &p, &key).await,
         capture::Kind::Meal => meal(web, who, &p, raw.trim(), &key, today).await,
     }
@@ -281,9 +284,21 @@ fn dict(pairs: Vec<(&str, Value)>) -> Value {
 }
 
 /// 할 일과 일정은 `POST /capture` 하나로 넣는다. 일정은 날짜가 꼭 있고 시각은 시작 칸이다.
-async fn add_item(web: &Web, who: &Caller, p: &capture::Parsed, raw: &str, key: &str, today: jiff::civil::Date) -> Result<Done, Fail> {
+/// 프로젝트 화면의 입력 칸은 그 프로젝트에 넣는다(`project`).
+async fn add_item(
+    web: &Web,
+    who: &Caller,
+    p: &capture::Parsed,
+    raw: &str,
+    key: &str,
+    today: jiff::civil::Date,
+    project: Option<&str>,
+) -> Result<Done, Fail> {
     let event = p.kind == capture::Kind::Event;
     let mut item = vec![("kind", Value::str(if event { "event" } else { "task" })), ("title", Value::str(&p.title))];
+    if let Some(id) = project {
+        item.push(("project_id", num(id)));
+    }
     if let Some(d) = p.date(today) {
         item.push(("day", Value::str(d.to_string())));
     }
@@ -782,6 +797,8 @@ fn task_back(form: &Form) -> String {
     match form.get("back") {
         Some(b) if b == crate::views::tasks::PATH || b == crate::views::inbox::PATH => b.to_owned(),
         Some(b) if b.strip_prefix(crate::views::item::PREFIX).is_some_and(digits) => b.to_owned(),
+        // 프로젝트 화면(할 일 끝내기, 그만두기)
+        Some(b) if b.strip_prefix(crate::views::projects::PREFIX).is_some_and(digits) => b.to_owned(),
         // 원고 차례와 글(휴지통으로 보내기, 되살리기)
         Some(b) if crate::views::ms::is_back(b) => b.to_owned(),
         Some(b)
@@ -2430,6 +2447,8 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
     let max = match action.name {
         "edit" | "note_new" | "type_body" => EDIT_BODY_MAX,
         "ms_save" => MS_BODY_MAX,
+        // 작업일지(1만 자)와 요약(2천 자) 글
+        "project_log" | "project_set" => crate::project_write::LOG_MAX * 9 + 8 * 1024,
         _ => BODY_MAX,
     };
     // 고치기가 거절되어 양식을 다시 그릴 때 노트 화면 왼쪽 칸의 목록(쿠키)
@@ -2453,7 +2472,14 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         "write" if form.get("kind") == Some("meal") => return answer_to(fmt, write_meal(web, who, &form).await, crate::views::meals::PATH),
         // 일정 화면의 고른 날에 넣기(칸 day)는 그 화면으로 돌아간다
         "write" if form.get("day").is_some() => return answer_to(fmt, write_on_day(web, who, &form).await, &task_back(&form)),
-        "write" => write_line(web, who, &form).await,
+        "write" => {
+            let got = write_line(web, who, &form).await;
+            // 프로젝트 화면의 입력 칸은 그 화면으로 돌아간다
+            match form.get("project").filter(|p| digits(p)) {
+                Some(p) => return answer_to(fmt, got, &crate::views::projects::page_href(p)),
+                None => got,
+            }
+        }
         "task_done" | "task_drop" | "task_reopen" | "item_trash" | "item_restore" => {
             let got = twice(web, who, action, path, &form, || async {
                 match action.name {
@@ -2555,6 +2581,9 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         n if n.starts_with("ms_") => return crate::ms_write::run(web, who, action, &vals, &form.0, fmt).await,
         n if crate::note_types::WRITES.contains(&n) => return crate::note_types::run(web, who, action, &form.0, fmt).await,
         n if crate::routines::WRITES.contains(&n) => return crate::routines::run(web, who, action, &form.0, fmt).await,
+        n if crate::project_write::WRITES.contains(&n) => {
+            return crate::project_write::run(web, who, action, vals.first().map(String::as_str), &form.0, fmt).await;
+        }
         "note_new" | "version_restore" | "tag_change" | "tag_undo" => {
             return crate::notes_write::run(web, who, action, &vals, &form.0, fmt).await;
         }

@@ -340,3 +340,28 @@ pub const NI_FORM: &str = "note-import-form";
 pub const NI_GOT: &str = "import-got";
 pub const NI_LEFT: &str = "import-left";
 pub const NI_ROW: &str = "import-file";
+/// 프로젝트(`/projects`, 2026-12-29): 목록(한 종류), 종류 칩, 만들기 칸, 검토할 프로젝트, 큰 별 묶음, 접은 보류와 완료.
+pub const PROJECTS: &str = "projects";
+pub const PJ_KINDS: &str = "project-kinds";
+pub const PJ_NEW: &str = "project-new";
+pub const PJ_REVIEW: &str = "project-review";
+pub const PJ_GROUPS: &str = "project-groups";
+pub const PJ_PAUSED: &str = "project-paused";
+pub const PJ_ENDED: &str = "project-ended";
+/// 프로젝트 화면(`/projects/<번호>`): 화면, 붙은 별 칩, 동작 줄, 고치기와 작업일지 양식, 두 줄기(`.pwrap`), 구역들, 끝낸 일과 변경 기록 묶음.
+pub const PROJECT: &str = "project";
+pub const PJ_STARS: &str = "project-stars";
+pub const PJ_ACTS: &str = "project-acts";
+pub const PJ_EDIT: &str = "project-edit";
+pub const PJ_LOG: &str = "project-log";
+pub const PJ_COLS: &str = "project-cols";
+pub const PJ_TASKS: &str = "project-tasks";
+pub const PJ_EVENTS: &str = "project-events";
+pub const PJ_CHILDREN: &str = "project-children";
+pub const PJ_NOTES: &str = "project-notes";
+pub const PJ_LOGS: &str = "project-logs";
+pub const PJ_SAID: &str = "project-said";
+pub const PJ_DONE: &str = "project-done";
+pub const PJ_CHANGES: &str = "project-changes";
+/// 별 판의 「프로젝트」 구역.
+pub const STAR_PROJECTS: &str = "star-projects";

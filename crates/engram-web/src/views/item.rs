@@ -482,8 +482,21 @@ pub fn plan(item: &Value, links: Option<&Value>, today: Date, write: bool, old: 
             out.push(l);
         }
     }
+    // 프로젝트는 그 프로젝트 화면으로 간다(번호를 모르면 글자)
     if let Some(p) = s(item, "project").filter(|p| !p.is_empty()) {
-        out.push(line("project", words::PLAN_PROJECT, p.to_owned()));
+        match int(item, "project_id") {
+            Some(pid) => {
+                let mut l = line("project", words::PLAN_PROJECT, String::new());
+                l.links.push(PlanLink {
+                    title: p.to_owned(),
+                    href: Some(crate::views::projects::page_href(&pid)),
+                    done: false,
+                    remove: None,
+                });
+                out.push(l);
+            }
+            None => out.push(line("project", words::PLAN_PROJECT, p.to_owned())),
+        }
     }
     if let Some(a) = s(item, "assignee").filter(|a| !a.is_empty()) {
         out.push(line("assignee", words::PLAN_ASSIGNEE, a.to_owned()));

@@ -25,6 +25,7 @@ mod ms_more;
 mod ms_snap;
 mod note_import;
 mod note_types;
+mod projects;
 mod review;
 mod routines;
 
@@ -38,10 +39,11 @@ pub fn kind_icon(k: Kind) -> Icon {
         Kind::Note | Kind::Log => Icon::Note,
         Kind::Event => Icon::Event,
         Kind::Proposal => Icon::Memory,
-        Kind::Changes => Icon::Edit,
+        Kind::Changes | Kind::History => Icon::Edit,
         Kind::Star => Icon::Stars,
         Kind::Screen => Icon::Open,
         Kind::Person => Icon::Person,
+        Kind::Project => Icon::Folder,
     }
 }
 
@@ -191,8 +193,12 @@ pub fn ask(r: &Row, you: &You) -> Html {
                 div {
                     p.who {
                         @if let Some(w) = &r.who { b { (w.name()) } }
-                        @if let Some(t) = &r.time { span.sep aria-hidden="true" { " | " } time { (t) } }
-                        @for m in &r.meta { span.sep aria-hidden="true" { " | " } span { (m) } }
+                        @if let Some(t) = &r.time { @if r.who.is_some() { span.sep aria-hidden="true" { " | " } } time { (t) } }
+                        // 사이에만 가름 줄(누가도 때도 없는 카드가 「|」로 시작하지 않게)
+                        @for (i, m) in r.meta.iter().enumerate() {
+                            @if i > 0 || r.who.is_some() || r.time.is_some() { span.sep aria-hidden="true" { " | " } }
+                            span { (m) }
+                        }
                     }
                     @if let Some(h) = &r.href { a.q href=(h) { (r.title) } } @else { p.q { (r.title) } }
                 }
@@ -1219,6 +1225,8 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::Review(h) => review::view(h),
         Block::Links(l) => link_rows(l),
         Block::NoteImport(v) => note_import::view(v, you),
+        Block::Projects(v) => projects::list(v, you),
+        Block::Project(v) => projects::page(v, you),
     }
 }
 
@@ -1423,7 +1431,7 @@ pub fn split_form(f: &SplitForm) -> Html {
 
 /// 옮길 별 고르기(공용 부품). 입력 칸과 같은 `.fld .in` 안의 고르기 칸(높이 44)이고 큰 별마다 묶는다.
 /// 기기의 고르기 화면(폰은 아래에서 올라오는 목록)을 쓴다. 별이 수십 개라 고르기 목록(`.picks`)보다 짧다.
-fn star_choice(label: &str, name: &str, none: &str, groups: &[StarGroup], on: Option<&str>, hint: Option<&str>) -> Html {
+pub(crate) fn star_choice(label: &str, name: &str, none: &str, groups: &[StarGroup], on: Option<&str>, hint: Option<&str>) -> Html {
     html! {
         label.fld data-role=(role::STAR_TO) {
             span.lb { (label) }
@@ -1657,11 +1665,13 @@ pub fn capture_bar(d: &Doc, seats: bool) -> Html {
         @if let (Some(key), true) = (&d.capture_key, d.you.can_write() && d.you.can(write)) {
             form.cap method="post" action=(write.path) data-role=(role::CAPTURE) {
                 input type="hidden" name="key" value=(key);
+                // 프로젝트 화면의 입력 칸은 그 프로젝트에 넣는다
+                @if let Some(p) = &d.capture_project { input type="hidden" name="project" value=(p); }
                 div.bar {
                     label.in {
                         (icon(Icon::Add, Size::Row))
                         input #cap type="text" name="text" autocomplete="off" enterkeyhint="done" maxlength=(capture::TITLE_MAX * 2)
-                            placeholder=(words::CAP_PLACEHOLDER) aria-label=(words::CAP_LABEL) aria-describedby="say" required
+                            placeholder=(if d.capture_project.is_some() { words::CAP_PROJECT_PLACEHOLDER } else { words::CAP_PLACEHOLDER }) aria-label=(words::CAP_LABEL) aria-describedby="say" required
                             hx-get="/say" hx-trigger="input delay:150ms" hx-target="#say" hx-swap="innerHTML";
                     }
                     button.b.p type="submit" data-role=(role::ACTION) data-action=(write.name) { (icon(Icon::Add, Size::Row)) span { (write.label) } }
