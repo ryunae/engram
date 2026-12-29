@@ -2631,6 +2631,8 @@ const SNAP: &str = "http://engram.test/write/100?at=201&view=text&snap=8";
 fn snapshots_list_compare_and_restore() {
     let w = Web::start(snap_routes());
     let (sent, conflict): (RefCell<Vec<Value>>, Cell<bool>) = (RefCell::new(Vec::new()), Cell::new(false));
+    // 첫 스냅샷 저장은 답 없이 끊긴다(폰이 tailnet 에서 끊길 때). 다시 누르면 같은 열쇠로 간다
+    let cut = Cell::new(true);
     let mut c = Checks::new("browser_write.rs");
     let mut b = common::browser();
     let mut p = b.page(View::new(1280, 800), |r: &Req| match r.pathname() {
@@ -2638,7 +2640,9 @@ fn snapshots_list_compare_and_restore() {
         "/edit" if r.method == "POST" => {
             let got = r.json();
             sent.borrow_mut().push(got.clone());
-            if conflict.get() {
+            if got["op"] == "ms-snap" && cut.replace(false) {
+                Answer::Abort
+            } else if conflict.get() {
                 Answer::json(409, &json!({"error": "version_conflict", "item": {"id": 201, "version": 4}}))
             } else {
                 Answer::json(200, &json!({"ok": true}))
@@ -2669,11 +2673,35 @@ fn snapshots_list_compare_and_restore() {
     p.type_text("2차 퇴고");
     p.press("Enter");
     p.until("ms-snap", |_| !ops(&sent, "ms-snap").is_empty());
-    a.eq(ops(&sent, "ms-snap"), vec![json!({"op": "ms-snap", "id": 201, "note": "2차 퇴고"})], "지금 글을 이름과 함께 저장한다");
+    p.wait_for("document.querySelector('form.wsnapf .said')?.textContent !== ''");
+    a.eq(p.eval("document.querySelector('form.wsnapf [name=note]').value"), json!("2차 퇴고"), "끊기면 친 이름이 남는다");
+    p.click("form.wsnapf button[type=submit]");
+    p.until("ms-snap 다시", |_| ops(&sent, "ms-snap").len() == 2);
     p.wait_for("document.querySelector('form.wsnapf [name=note]')?.value === ''");
     p.click("form.wsnapf button[type=submit]");
-    p.until("ms-snap 2", |_| ops(&sent, "ms-snap").len() == 2);
-    a.eq(ops(&sent, "ms-snap")[1].clone(), json!({"op": "ms-snap", "id": 201}), "이름 없이도 저장한다");
+    p.until("ms-snap 3", |_| ops(&sent, "ms-snap").len() == 3);
+    // 열쇠는 따로 본다: 끊겨 다시 누른 것은 같은 열쇠, 저장된 뒤의 새 누름은 새 열쇠
+    let snaps = ops(&sent, "ms-snap");
+    let keys: Vec<String> = snaps.iter().map(|s| s["request_id"].as_str().unwrap_or_default().to_owned()).collect();
+    let bare: Vec<Value> = snaps
+        .iter()
+        .map(|s| {
+            let mut s = s.clone();
+            s.as_object_mut().map(|o| o.remove("request_id"));
+            s
+        })
+        .collect();
+    a.eq(
+        bare,
+        vec![
+            json!({"op": "ms-snap", "id": 201, "note": "2차 퇴고"}),
+            json!({"op": "ms-snap", "id": 201, "note": "2차 퇴고"}),
+            json!({"op": "ms-snap", "id": 201}),
+        ],
+        "지금 글을 이름과 함께 저장하고, 끊기면 같은 것을 다시 보내고, 이름 없이도 저장한다",
+    );
+    a.ok(keys.iter().all(|k| k.len() == 32 && k.bytes().all(|b| b.is_ascii_hexdigit())), format!("열쇠는 32자 16진수: {keys:?}"));
+    a.ok(keys[0] == keys[1] && keys[1] != keys[2], format!("다시 누르면 같은 열쇠, 새 저장은 새 열쇠: {keys:?}"));
     p.wait_shown(".wsnap");
 
     // 줄을 누르면 가운데에 비교가 펴진다. 패널은 그대로 스냅샷 칸이다

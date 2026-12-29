@@ -686,7 +686,8 @@ impl Asked {
                 call(method, path, body)?;
             }
             let (method, path, body) = edits::to_api(&e, &owner)?;
-            let out = edits::answer(&e, &call(method, path, body)?)?;
+            let send = || Ok(edits::answer(&e, &call(method, path, body)?)?);
+            let out = if op.once { edits::once(&e, send)? } else { send()? };
             if e.op == "fresh" {
                 ops.drift_forget();
             }

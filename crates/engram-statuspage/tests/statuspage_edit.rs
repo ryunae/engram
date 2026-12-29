@@ -1840,6 +1840,26 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
         (&kept, &bare, &old_version, &back, &noop, &unknown, &not_ms, snap_code, other_scene, &after_back),
     );
 
+    // 같은 열쇠(request_id)의 ms-snap 은 화면 서버가 한 번만 보낸다(API·DB 에 열쇠 칸이 없다). 다른 열쇠는 새 스냅샷이다
+    let before_keyed = snaps(&second).as_array().map_or(0, Vec::len);
+    let keyed = edit(local, json!({"op": "ms-snap", "id": second, "note": "한 번만", "request_id": rid(531)}));
+    let again = edit(local, json!({"op": "ms-snap", "id": second, "note": "한 번만", "request_id": rid(531)}));
+    let other_key = edit(local, json!({"op": "ms-snap", "id": second, "request_id": rid(532)}));
+    let bad_key = edit(local, json!({"op": "ms-snap", "id": second, "request_id": "nope"}));
+    let after_keyed = snaps(&second).as_array().map_or(0, Vec::len);
+    ck(
+        c,
+        "E53b 같은 request_id 로 다시 온 ms-snap 은 스냅샷을 하나 더 만들지 않고 처음 답을 돌려준다. 다른 열쇠는 새 스냅샷, 모양이 틀린 열쇠는 400",
+        keyed.0 == 200
+            && again.0 == 200
+            && keyed.1["snapshot"]["id"] == again.1["snapshot"]["id"]
+            && other_key.0 == 200
+            && other_key.1["snapshot"]["id"] != keyed.1["snapshot"]["id"]
+            && bad_key == (400, json!({"error": "bad_request", "field": "request_id"}))
+            && after_keyed == before_keyed + 2,
+        (&keyed, &again, &other_key, &bad_key, before_keyed, after_keyed),
+    );
+
     // 스냅샷 이름 바꾸기(070)와 스냅샷끼리 비교. 이름만 바뀌고 글은 그대로다
     let bare_id = bare.1["snapshot"]["id"].clone();
     let body_before = w.item(&first);
