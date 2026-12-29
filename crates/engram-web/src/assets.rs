@@ -263,6 +263,48 @@ mod tests {
         assert!(bad.is_empty(), "토큰 밖의 값:\n{}", bad.join("\n"));
     }
 
+    /// 컨트롤 테두리(--edge)는 바탕, 올린 칸, 칸 안과 3:1 이상(WCAG 1.4.11, DESIGN_SPEC.md 6장).
+    /// 입력 칸, 글 칸, 요일 고르기의 테두리는 --edge 만 쓴다. 구분선(--line)은 옅게 두어 이 기준 밖이다
+    #[test]
+    fn css_control_edge_contrast() {
+        let tokens = text("tokens.css");
+        let pair = |name: &str| -> [[f64; 3]; 2] {
+            let (_, _, v) = decls(&tokens).into_iter().find(|(_, p, _)| p == name).unwrap_or_else(|| panic!("{name} 없음"));
+            let inner = v.strip_prefix("light-dark(").and_then(|r| r.strip_suffix(')')).unwrap_or_else(|| panic!("{name}: {v}"));
+            let rgb = |h: &str| {
+                let h = h.trim().trim_start_matches('#');
+                [0, 2, 4].map(|i| f64::from(u8::from_str_radix(&h[i..i + 2], 16).unwrap()) / 255.0)
+            };
+            let (l, d) = inner.split_once(',').unwrap();
+            [rgb(l), rgb(d)]
+        };
+        let lum = |c: [f64; 3]| {
+            let f = |x: f64| if x <= 0.03928 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) };
+            0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
+        };
+        let ratio = |a: [f64; 3], b: [f64; 3]| {
+            let (x, y) = (lum(a), lum(b));
+            (x.max(y) + 0.05) / (x.min(y) + 0.05)
+        };
+        let edge = pair("--edge");
+        for back in ["--bg", "--sur", "--inp"] {
+            let b = pair(back);
+            for (mode, i) in [("밝은", 0), ("어두운", 1)] {
+                let r = ratio(edge[i], b[i]);
+                assert!(r >= 3.0, "{mode} 모드 --edge / {back} = {r:.2} (3:1 아래)");
+            }
+        }
+        let controls = [".cap .in, .seat .in, .fld .in, .addl .in", ".fld .area", ".dpk .ds", ".dpk label + label"];
+        let all = decls(&text("parts.css"));
+        for sel in controls {
+            let got: Vec<_> = all.iter().filter(|(s, p, _)| s == sel && (p == "border" || p == "box-shadow")).collect();
+            assert!(!got.is_empty(), "{sel} 의 테두리가 없음");
+            for (_, p, v) in got {
+                assert!(v.contains("var(--edge)") && !v.contains("var(--line)"), "{sel} {{ {p}: {v} }} 는 --edge 로");
+            }
+        }
+    }
+
     #[test]
     fn script_is_plain_and_small() {
         let js = String::from_utf8(ASSETS["web.js"].bytes.clone()).unwrap();

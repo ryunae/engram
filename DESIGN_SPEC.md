@@ -16,7 +16,7 @@
 3. 모서리는 `50%` 나 `var(--r-*)` 만 썼다(4장).
 4. 누르는 것은 모두 44x44 이상이다. 붙은 누름 칸 사이는 8 이상이다(5장).
 5. 한 묶음에 주 단추는 하나다. 단추 글은 동사다. 지우기는 주 단추가 아니다(5장).
-6. 글자 대비는 4.5:1 이상이다. 색만으로 알리지 않는다(6장).
+6. 글자 대비는 4.5:1 이상이다. 입력 칸 같은 컨트롤 테두리는 `--edge` 로 3:1 이상이고 시험 `css_control_edge_contrast` 가 막는다. 색만으로 알리지 않는다(6장).
 7. 360, 768, 1180, 1440, 1920 에서 가로 스크롤과 겹침이 없다(7장).
 8. 목록 줄은 줄 전체를 누른다. 고른 줄은 `--sur` 바탕으로만 표시한다(8장).
 9. 프로젝트 UI 규칙 10개(1장)를 다시 본다.
@@ -125,13 +125,13 @@ UI 규칙 10개(프로젝트):
 
 ## 6. 색과 대비
 
-- 색은 쓰임 이름(`--bg`, `--sur`, `--line`, `--ink`, `--sub`, `--acc`, `--warn`)으로만 쓰고 이름과 다른 데 쓰지 않는다 [Apple 색]. 값은 `tokens.css` 의 `light-dark()` 하나에서 밝은 모드와 어두운 모드가 같이 바뀐다.
+- 색은 쓰임 이름(`--bg`, `--sur`, `--inp`, `--line`, `--edge`, `--ink`, `--sub`, `--acc`, `--warn`)으로만 쓰고 이름과 다른 데 쓰지 않는다 [Apple 색]. 값은 `tokens.css` 의 `light-dark()` 하나에서 밝은 모드와 어두운 모드가 같이 바뀐다.
 - 글자 대비는 WCAG AA 4.5:1 이상, 큰 글(18pt 이상이나 굵게)은 3:1 이상 [Apple 접근성] [Fluent 접근성] [Atlassian 색]. Ant 의 AAA 7:1 권고 [Ant 글꼴] 는 전체 기준으로 두지 않는다.
 - 색만으로 알리지 않는다 [Apple 접근성] [Atlassian 색]. 경고는 경고 아이콘과 글을 함께 쓴다.
 - 어두운 모드는 무채색 바탕 세 단(바탕, 올린 칸, 선). 높은 칸일수록 밝다 [Apple 어두운 모드] [Atlassian 높이].
 - 잰 값(2026-12-29, WCAG 공식으로 계산):
 
-| 글자 / 바탕 | 밝은 모드 | 어두운 모드 |
+| 앞 색 / 뒤 색 | 밝은 모드 | 어두운 모드 |
 |---|---|---|
 | `--ink` / `--bg` | 18.42 | 17.18 |
 | `--sub` / `--bg` | 6.74 | 7.43 |
@@ -139,9 +139,18 @@ UI 규칙 10개(프로젝트):
 | `--acc` / `--bg` | 5.96 | 8.99 |
 | `--warn` / `--bg` | 5.62 | 7.47 |
 | `--onacc` / `--acc` (기다림 알약) | 5.96 | 8.90 |
-| `--line` / `--bg` (선) | 1.29 | 1.34 |
+| `--edge` / `--bg` (컨트롤 테두리) | 3.62 | 3.78 |
+| `--edge` / `--sur` | 3.29 | 3.44 |
+| `--edge` / `--inp` (칸 안) | 3.62 | 3.33 |
+| `--line` / `--bg` (구분선, 기준 밖) | 1.29 | 1.34 |
 
-- 모든 글자는 AA 를 넘는다. 남은 흠: 입력 칸 테두리(`--line`)가 바탕과 1.29:1 이다. Fluent 와 Atlassian 은 컨트롤 경계를 3:1 로 둔다 [Fluent 접근성] [Atlassian 색]. 지금은 입력 칸 안 아이콘과 안내 글로 칸임을 알리고 있다. 선 색을 진하게 하면 모든 화면의 선이 바뀌니 색을 바꾸려면 주인 승인을 먼저 받는다.
+- 모든 글자는 AA 를 넘는다.
+- 선은 둘로 가른다.
+  - `--line` 구분선: 줄 사이, 칸 사이, 표, 카드 둘레, 달력 칸. 옅게 둔다. 알아보는 데 꼭 있어야 하는 선이 아니라 3:1 기준 밖이다 [WCAG 비텍스트 대비] [M3 색 역할].
+  - `--edge` 컨트롤 테두리: 입력 칸, 고르기 칸, 글 칸, 요일 고르기. 테두리가 있어야 칸인 줄 아는 것이라 바탕, 올린 칸, 칸 안 모두와 3:1 이상으로 둔다 [WCAG 비텍스트 대비] [Fluent 접근성] [Carbon 색 토큰]. 밝은 모드 `#86868d`, 어두운 모드 `#707070`.
+- 글이나 아이콘이 있는 단추와 칩은 그것으로 알아보니 테두리에 3:1 이 필요 없다 [WCAG 비텍스트 대비]. 그래서 테두리 단추와 칩은 `--line` 그대로다. 체크 칸과 켜고 끄기의 테두리는 원래 `--sub`(6.74:1)다. 초점 테두리는 `--ink` 2.5px 다.
+- 여섯 체계 모두 컨트롤 테두리와 구분선을 다른 이름으로 둔다. Apple 은 구분선 색(separator)을 따로 두고 쓰임 밖에 쓰지 말라 한다 [Apple 색]. Material 3 은 입력 칸 테두리에 outline, 구분선에 outline variant [M3 색 역할]. Carbon 은 입력 칸에 border-strong(3:1), 나머지에 border-subtle [Carbon 색 토큰]. Atlassian 은 폼 요소 테두리와 3:1 이 필요 없는 장식 테두리를 가른다 [Atlassian 토큰]. Ant 는 colorBorder 와 colorSplit 을 가르지만 [Ant 테마 토큰] colorBorder(`#d9d9d9`)가 1.41:1 이라 값은 따르지 않는다.
+- 구분선까지 같은 색으로 진하게 하는 안도 그림으로 견줬다(2026-12-29). 줄, 표, 카드, 달력 칸 선의 대비가 1.29 에서 3.62 로 올라 화면 전체 인상이 바뀌고, 기준이 요구하지 않는 선이라 하지 않는다.
 
 ## 7. 배치
 
@@ -200,6 +209,7 @@ UI 규칙 10개(프로젝트):
 | 본문 크기 | Apple iOS 17, macOS 13, Ant, Fluent, Atlassian, Carbon 제품 14, Carbon 표현 16 | 폰 16, 768 부터 15 (프로젝트) |
 | 가장 작은 글 | Apple 11(iOS), 10(macOS), Fluent 10 | 13 (프로젝트) |
 | 굵기 | Ant, Atlassian 은 500 을 쓴다 | 400, 600, 700. 글꼴 파일이 그것뿐 |
+| 컨트롤 테두리 | Carbon `#8d8d8d`(3:1), Material 3 outline, Atlassian 폼 테두리, Fluent 3:1, Ant `#d9d9d9`(1.41:1) | `--edge` 3:1 이상. 구분선 `--line` 은 따로 옅게 (WCAG, Apple 쓰임 이름) |
 | 대비 | Apple, Fluent, Atlassian AA 4.5:1, Ant AAA 7:1 권고 | AA. 어두운 모드 작은 글은 7:1 가까이(Apple 어두운 모드). 지금 `--sub` 7.43 |
 | 주 단추 색 | Apple 은 주 단추 바탕에 강조색 | 글자색 채움. 강조색은 지금 선과 기다림 수에만 (프로젝트) |
 | 모서리 | Fluent 2, 4, 8, 12, Material 3 4, 8, 12, 16, 20, 28..., Atlassian 2, 4, 6, 8, 12, 16 | 4, 8, 12, 999, 50%. 셋 모두에 있는 값 |
@@ -222,6 +232,7 @@ UI 규칙 10개(프로젝트):
 | 1200 이상 옆 메뉴 좌우 6 | 2장 | 8 |
 | 누름 칸 넓히기 11px 를 그냥 적음 | 2장 | `--touch-pad` |
 | 버튼과 카드 모서리 10px, 작은 것 5px | 4장 | 8px, 4px |
+| 아래 입력 칸 테두리가 바탕과 1.29:1 (구분선과 같은 색) | 6장, 컨트롤 테두리 3:1 | `--edge` 3.62:1 (어두운 모드 3.78:1) |
 
 ## 14. 못 열었거나 일부만 읽힌 문서
 
@@ -232,6 +243,10 @@ UI 규칙 10개(프로젝트):
 - Apple HIG 는 스크립트로 그리는 쪽이라 그린 뒤의 글을 읽었다. 열세 쪽 모두 본문이 나왔다.
 
 ## 출처
+
+W3C
+
+- [WCAG 비텍스트 대비] https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html
 
 Apple Human Interface Guidelines (기준)
 
@@ -270,6 +285,7 @@ Material 3
 - [M3 구조] https://m3.material.io/foundations/designing/structure
 - [M3 움직임] https://m3.material.io/styles/motion/easing-and-duration/tokens-specs
 - [M3 상태 층] https://m3.material.io/foundations/interaction/states/state-layers
+- [M3 색 역할] https://m3.material.io/styles/color/roles
 
 Atlassian Design System
 
@@ -280,6 +296,7 @@ Atlassian Design System
 - [Atlassian 그리드] https://atlassian.design/foundations/grid
 - [Atlassian 색] https://atlassian.design/foundations/color
 - [Atlassian 빈 화면] https://atlassian.design/foundations/content/designing-messages/empty-state
+- [Atlassian 토큰] https://atlassian.design/components/tokens/all-tokens
 
 IBM Carbon
 
@@ -290,6 +307,7 @@ IBM Carbon
 - [Carbon 표] https://www.carbondesignsystem.com/building-blocks/core/components/data-table/specifications
 - [Carbon 불러오기] https://www.carbondesignsystem.com/building-blocks/core/patterns/loading
 - [Carbon 접근성] https://www.carbondesignsystem.com/building-blocks/foundations/accessibility/overview
+- [Carbon 색 토큰] https://www.carbondesignsystem.com/building-blocks/foundations/color/tokens
 
 Ant Design
 
@@ -298,5 +316,6 @@ Ant Design
 - [Ant 가까움] https://ant.design/docs/spec/proximity
 - [Ant 맞춤] https://ant.design/docs/spec/alignment
 - [Ant 대비] https://ant.design/docs/spec/contrast
+- [Ant 테마 토큰] https://ant.design/docs/react/customize-theme
 - [Ant 단추] https://ant.design/docs/spec/buttons
 - [Ant 목록] https://ant.design/docs/spec/data-list
