@@ -35,6 +35,11 @@ pub fn kv(rows: &[String]) -> String {
     if rows.is_empty() { String::new() } else { format!(r#"<div class="kv">{}</div>"#, rows.concat()) }
 }
 
+/// 이름이 다섯 글자쯤인 칸 줄(`.kv.wide`). 이름 칸만 넓고 나머지는 [`kv`] 와 같다.
+pub fn kv_wide(rows: &[String]) -> String {
+    if rows.is_empty() { String::new() } else { format!(r#"<div class="kv wide">{}</div>"#, rows.concat()) }
+}
+
 pub fn link_li(x: &Value, arrow: &str) -> R<String> {
     Ok(format!("<li>{} {arrow} {}</li>", es(x, "label")?, link_row(x)?))
 }
@@ -973,6 +978,16 @@ fn gets(id: impl Display) -> String {
 /// 그보다 좁으면 칸이 풀려 속성과 목차는 본문 위, 나머지는 본문 아래로 간다(page.css 의 `.rail`). 속성 칸의 입력이 고치는 폼에 들어 있어야 해서 폼 안 끝에 둔다.
 fn rail(inner: &str) -> String {
     format!(r#"<aside class="rail" id="rail" aria-label="노트 정보">{inner}</aside>"#)
+}
+
+/// 다 그린 노트 화면의 곁 칸 끝에 칸 하나(`extra`, 이미 그린 조각)를 더한다. 곁 칸이 없으면 그대로다.
+/// 곁 칸 안은 이스케이프한 글이라 첫 `</aside>` 가 곁 칸의 끝이다.
+pub fn rail_add(page: &str, extra: &str) -> String {
+    let Some(start) = page.find(r#"<aside class="rail" id="rail""#) else { return page.to_owned() };
+    match page[start..].find("</aside>") {
+        Some(end) => format!("{}{extra}{}", &page[..start + end], &page[start + end..]),
+        None => page.to_owned(),
+    }
 }
 
 /// 공유 기간 고르개의 값과 이름. 값은 API 의 days 다(0 은 끝나지 않음). 처음 고른 값은 7일이다.

@@ -1340,9 +1340,11 @@ fn notes_test_item_page_has_no_refresh() {
     for local in [true, false] {
         let body = inlined(&w.get_on("/item/42", local).1);
         let scripts = between_all(&body, "<script>", "</script>");
-        assert_eq!(scripts.len(), 1, "{local}");
+        // 화면 글 하나와 노트 곁 리베레토 칸 글 하나(칸은 주인 기기에서만 채운다)
+        assert_eq!(scripts.len(), 2, "{local}");
         hasnt(&body, "setInterval(");
         has(scripts[0], "X-Engram-Seen");
+        has(scripts[1], "/libretto/side");
     }
 }
 

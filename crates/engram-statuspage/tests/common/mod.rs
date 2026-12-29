@@ -7,6 +7,7 @@
 pub mod board;
 pub mod board3;
 pub mod editor_dom;
+pub mod libretto;
 pub mod md_check;
 pub mod pages;
 

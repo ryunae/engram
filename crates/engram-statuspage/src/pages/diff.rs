@@ -125,6 +125,46 @@ pub(crate) fn diff_rows(before: &str, pieces: &[Value], marks: &Value, pick: boo
     Ok(out + &same_rows(&lines[i..], !pieces.is_empty(), false))
 }
 
+/// 한 흐름으로 엮은 비교(`.cweave`). 리베레토 다시 보내기의 「달라진 곳」(지난번에 보낸 글과 지금 나갈 글)이 쓴다.
+/// 조각은 API(`engram-api` 의 `diff::weave_json`)가 센다: `[{"line": 줄, "parts": [{"k": "cx"|"del"|"ins", "t": 글}, …]}, …]`.
+/// 한 곳이 한 문단이고 모르는 조각은 버린다. 빠진 글과 들어간 글은 화면 읽기 프로그램에도 말로 알린다(`.vh`).
+/// `title` 은 바뀐 제목(앞, 뒤), `more` 는 싣지 않은 곳의 수다.
+pub(crate) fn weave(title: Option<(&str, &str)>, pieces: &[Value], more: usize) -> String {
+    let del = |t: &str| if t.is_empty() { String::new() } else { format!(r#"<del><span class="vh">빠진 글 </span>{}</del>"#, e(t)) };
+    let ins = |t: &str| if t.is_empty() { String::new() } else { format!(r#"<ins><span class="vh">들어간 글 </span>{}</ins>"#, e(t)) };
+    let mut out = String::new();
+    if let Some((before, after)) = title {
+        out += &format!(r#"<p><span class="m">제목 </span>{}{}</p>"#, del(before), ins(after));
+    }
+    for p in pieces {
+        let Value::Dict(m) = p else { continue };
+        let Some(Value::List(parts)) = m.get("parts") else { continue };
+        let line: String = parts
+            .iter()
+            .filter_map(|x| {
+                let Value::Dict(x) = x else { return None };
+                let (Some(Value::Str(k)), Some(Value::Str(t))) = (x.get("k"), x.get("t")) else { return None };
+                match k.as_str() {
+                    "cx" => Some(e(t)),
+                    "del" => Some(del(t)),
+                    "ins" => Some(ins(t)),
+                    _ => None,
+                }
+            })
+            .collect();
+        if !line.is_empty() {
+            out += &format!("<p>{line}</p>");
+        }
+    }
+    if out.is_empty() {
+        out += r#"<p class="m">제목과 본문이 지난번에 보낸 글과 같아요.</p>"#;
+    }
+    if more > 0 {
+        out += &format!(r#"<p class="m">그 밖에 {more}곳이 더 달라졌어요. 글 전체에서 보세요.</p>"#);
+    }
+    format!(r#"<div class="cweave">{out}</div>"#)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

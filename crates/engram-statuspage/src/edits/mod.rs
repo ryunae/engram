@@ -18,6 +18,7 @@ mod check;
 mod item;
 #[cfg(feature = "ledger")]
 mod ledger;
+mod libretto;
 mod links;
 #[cfg(feature = "manuscript")]
 mod ms;
@@ -32,6 +33,7 @@ use check::*;
 pub use item::*;
 #[cfg(feature = "ledger")]
 pub use ledger::*;
+pub use libretto::*;
 use links::*;
 #[cfg(feature = "manuscript")]
 pub use ms::*;

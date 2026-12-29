@@ -9,8 +9,8 @@
 
 use super::*;
 
-/// 1~18자리 양의 정수(노트·링크 번호).
-fn id_of(d: &IndexMap<String, Value>, k: &str) -> Result<String, Refused> {
+/// 1~18자리 양의 정수(노트·링크 번호). 리베레토 동작(`libretto.rs`)도 쓴다.
+pub(super) fn id_of(d: &IndexMap<String, Value>, k: &str) -> Result<String, Refused> {
     match d.get(k) {
         Some(Value::Int(n)) if n != "0" && n.len() <= 18 && n.bytes().all(|b| b.is_ascii_digit()) => Ok(n.clone()),
         _ => Err(Refused::bad(k)),
@@ -18,7 +18,7 @@ fn id_of(d: &IndexMap<String, Value>, k: &str) -> Result<String, Refused> {
 }
 
 /// 받는 칸 말고 다른 칸이 있으면 그 칸을 거절한다.
-fn only(d: &IndexMap<String, Value>, keys: &[&str]) -> Result<(), Refused> {
+pub(super) fn only(d: &IndexMap<String, Value>, keys: &[&str]) -> Result<(), Refused> {
     match d.keys().find(|k| k.as_str() != "op" && !keys.contains(&k.as_str())) {
         Some(k) => Err(Refused::bad(k)),
         None => Ok(()),
@@ -75,7 +75,7 @@ fn link_body(d: &IndexMap<String, Value>, owner: &str) -> Result<Vec<(&'static s
     Ok(body)
 }
 
-fn dict_of(pairs: Vec<(&'static str, Value)>) -> Value {
+pub(super) fn dict_of(pairs: Vec<(&'static str, Value)>) -> Value {
     Value::Dict(pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
 }
 
