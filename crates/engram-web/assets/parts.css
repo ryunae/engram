@@ -671,7 +671,7 @@ main[data-tri="now"] > .detail, main[data-tri="list"] > .detail, main[data-tri="
   /* 기본 칸이 다섯(지금, 일정, 노트, 별자리, 봇)이라 칸 안 여백은 좁게 두고, 모듈 칸이 셋부터는 더 줄인다. 셋을 넘으면 넷째부터
      접는다(위 막대 「연결」로 간다). 768 에서 위 막대 한 줄에 드는 수다 */
   .tabs.many { gap: var(--sp-05); }
-  .tabs.many .tab { padding: 0 var(--sp-2); gap: var(--sp-1); }
+  .tabs.many .tab { padding: 0 var(--sp-1); gap: var(--sp-1); }
   .tabs .tfold { display: none; }
   .tabs .more { display: none; }
   .nowbar { bottom: var(--dock-h); }
@@ -1161,7 +1161,7 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .tcol:last-child { border-right: 1px solid var(--line); }
 /* 폰 주 보기는 칸이 좁아 일정 칸에 제목만(시각은 아래 목록에) 둔다 */
 .slot {
-  margin: var(--sp-05); padding: 0 var(--sp-05); min-width: 0; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere;
+  margin: var(--sp-05) 0; padding: 0 var(--sp-05); min-width: 0; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere;
   font-size: 11px; line-height: 14px; border: 1px solid var(--line); border-radius: var(--r-xs); background: var(--bg);
 }
 .slot .tm { display: none; }
@@ -1215,7 +1215,7 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
   .cc .evs { display: block; }
   .cc .dots { display: none; }
   .calt { --hr: 56px; }
-  .slot { padding: 0 var(--sp-1); font-size: var(--fs-sub); line-height: 16px; }
+  .slot { margin: var(--sp-05); padding: 0 var(--sp-1); font-size: var(--fs-sub); line-height: 16px; }
   .slot .tm, .calt:not(.d3) .cc.wh .ev .tm { display: inline; }
   .l1-0 { grid-column: 1 / span 12; } .l2-0 { grid-column: 1 / span 6; } .l2-1 { grid-column: 7 / span 6; } .l3-0 { grid-column: 1 / span 4; } .l3-1 { grid-column: 5 / span 4; } .l3-2 { grid-column: 9 / span 4; }
   .l4-0 { grid-column: 1 / span 3; } .l4-1 { grid-column: 4 / span 3; } .l4-2 { grid-column: 7 / span 3; } .l4-3 { grid-column: 10 / span 3; } .l6-0 { grid-column: 1 / span 2; } .l6-1 { grid-column: 3 / span 2; }
