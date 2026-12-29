@@ -11,7 +11,11 @@
   --bg: light-dark(#ffffff, #121212);
   --sur: light-dark(#f4f4f5, #1c1c1c);
   --inp: light-dark(#ffffff, #1f1f1f);
+  /* 구분선(줄 사이, 칸 사이, 표). 옅게 둔다. 컨트롤 경계가 아니라 대비 기준(3:1)이 없다 */
   --line: light-dark(#e2e2e5, #2c2c2c);
+  /* 컨트롤 테두리: 입력 칸, 고르기 칸, 글 칸, 요일 고르기처럼 테두리가 있어야 칸인 줄 아는 것.
+     바탕, 올린 칸, 칸 안(--inp) 모두와 3:1 이상(WCAG 1.4.11, DESIGN_SPEC.md 6장, 시험 css_control_edge_contrast) */
+  --edge: light-dark(#86868d, #707070);
   --ink: light-dark(#141414, #f5f5f5);
   --sub: light-dark(#5b5b62, #a3a3a3);
   --acc: light-dark(#975200, #f2a33a);
