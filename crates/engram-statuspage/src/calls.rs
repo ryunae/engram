@@ -370,6 +370,7 @@ fn run(name: &str, a: &Args<'_>) -> Result<Value, Fail> {
                 find: false,
                 write: false,
                 ledger: false,
+                libretto: false,
             };
             let (page, policy) = pages::doc(a.text(0, "title")?, a.text(1, "nav_html")?, a.text(2, "main_html")?, o);
             pair(page, policy)

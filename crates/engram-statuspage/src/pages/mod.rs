@@ -11,6 +11,7 @@ mod feed;
 mod item;
 #[cfg(feature = "ledger")]
 mod ledger;
+mod libretto;
 mod lists;
 #[cfg(feature = "manuscript")]
 mod manuscript;
@@ -48,10 +49,11 @@ pub use agent::*;
 pub use board::*;
 pub use bots::*;
 pub use calendar::*;
-pub(crate) use diff::diff_rows;
+pub(crate) use diff::{diff_rows, weave};
 pub use item::*;
 #[cfg(feature = "ledger")]
 pub use ledger::*;
+pub use libretto::*;
 pub use lists::*;
 #[cfg(feature = "manuscript")]
 pub use manuscript::*;
@@ -109,7 +111,7 @@ pub fn effort_name(m: &str) -> &str {
     EFFORT_NAMES.iter().find(|s| s.0 == m).map_or(m, |s| s.1)
 }
 
-pub const NAV_ICONS: [(&str, &str); 18] = [
+pub const NAV_ICONS: [(&str, &str); 19] = [
     ("/", "layout-dashboard"),
     ("/inbox", "inbox"),
     ("/tasks", "list-todo"),
@@ -119,6 +121,7 @@ pub const NAV_ICONS: [(&str, &str); 18] = [
     ("/tags", "tag"),
     ("/memory", "bookmark"),
     ("/write", "book-open"),
+    ("/libretto", "send"),
     ("/projects", "folder"),
     ("/people", "users"),
     ("/canvas", "layout-grid"),

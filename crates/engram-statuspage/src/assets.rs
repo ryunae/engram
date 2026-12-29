@@ -38,6 +38,9 @@ pub static WLIST_TAG: LazyLock<String> = LazyLock::new(|| tag(WLIST_JS));
 pub const LEDGER_JS: &str = include_str!("../assets/ledger/ledger.js");
 const LEDGER_CSS: &str = include_str!("../assets/ledger/ledger.css");
 pub static LEDGER_TAG: LazyLock<String> = LazyLock::new(|| tag(LEDGER_JS));
+/// 리베레토 화면(/libretto…)과 노트 화면(곁 칸의 리베레토 칸)에 싣는 글(모듈 libretto). 모양은 page.css 에 있다.
+pub const LIBRETTO_JS: &str = include_str!("../assets/libretto.js");
+pub static LIBRETTO_TAG: LazyLock<String> = LazyLock::new(|| tag(LIBRETTO_JS));
 /// 본문의 mermaid 블록을 틀(`/mermaid`)에 넣는 글. 스크립트가 있는 모든 화면에 싣는다(작다).
 pub const MERMAID_DRAW: &str = include_str!("../assets/mermaid.js");
 /// Mermaid 13.0.0(MIT, `engram/static/LICENSE-mermaid.txt`. 딸린 것들의 알림은 파일 머리에 있다). npm `mermaid` 의 `dist/mermaid.min.js` 그대로다.

@@ -380,6 +380,9 @@ impl Asked {
         if path == "/heads" {
             return self.heads(&query);
         }
+        if path == "/libretto/side" && !self.site.ops.modules.screen_off(&path) {
+            return self.libretto_side(&query);
+        }
         if let Some((_, data, ctype)) = ICONS.iter().find(|i| i.0 == path) {
             return Ok(self.out(200, Bytes::from_static(data), ctype, Vec::new(), "public, max-age=86400"));
         }
@@ -437,8 +440,9 @@ impl Asked {
             _ => "",
         };
         let local = self.site.local;
-        // 예약 작업과 장부는 주인 기기(고칠 수 있는 기기)에서만 보인다
-        let mine = (path == "/schedule" || path == "/ledger" || path.starts_with("/ledger/")) && self.device().is_ok();
+        // 예약 작업, 장부, 리베레토 연결은 주인 기기(고칠 수 있는 기기)에서만 보인다
+        let owned = |head: &str| path == head || path.strip_prefix(head).is_some_and(|r| r.starts_with('/'));
+        let mine = (path == "/schedule" || owned("/ledger") || owned("/libretto")) && self.device().is_ok();
         let (code, data, headers) = screen::screen(&ops, &path, &query, if local { msg } else { "" }, local, mine)?;
         Ok(self.out(code, data, HTML, headers, NO_STORE))
     }
@@ -954,6 +958,49 @@ impl Asked {
         edits::types_act(&raw, &owner, &put, &read)
     }
 
+    /// 리베레토 연결의 동작(`edits::libretto_act`). 문은 `share_try` 와 같다. API 에는 소유자 토큰을 싣는다(리베레토는 owner 범위).
+    /// 로그에는 동작 이름과 결과만 남긴다(나갈 글은 남기지 않는다).
+    fn libretto_try(&mut self, who: &mut Option<String>, op: &mut String) -> E<Value> {
+        if self.header("X-Engram-Edit").as_deref() != Some("1") {
+            return Err(Refused::new("no_edit_header").into());
+        }
+        if content_type(self.header("Content-Type").as_deref()) != "application/json" {
+            return Err(Refused::new("bad_content_type").into());
+        }
+        *who = Some(self.device()?);
+        let ops = self.site.ops.clone();
+        let owner = edits::owner(&ops.cfg.raw)?;
+        let raw = edits::load(self.body());
+        if let Ok(Value::Str(name)) = get(&raw, "op") {
+            *op = name.chars().filter(char::is_ascii_alphanumeric).take(20).collect();
+        }
+        let call = |path: &str, body: &Value| ops.call_owner("POST", path, Some(json::dumps(body, true, false).as_bytes()));
+        edits::libretto_act(&raw, &owner, &call)
+    }
+
+    fn libretto_act(&mut self) -> R<Reply> {
+        let (mut who, mut op) = (None, "-".to_owned());
+        let got = self.libretto_try(&mut who, &mut op);
+        self.act_reply(got, "libretto", &op, who.as_deref())
+    }
+
+    /// 노트 화면 곁 칸의 리베레토 칸(`{"html": 글}`). 노트 화면이 뜬 뒤 libretto.js 가 읽는다. 주인 기기가 아니거나,
+    /// 연결이 꺼졌거나, API 가 답하지 않으면 빈 글이다(칸이 없다). 리베레토 읽기는 owner 범위라 소유자 토큰을 싣는다.
+    fn libretto_side(&mut self, query: &str) -> R<Reply> {
+        let qs = parse_qs(query);
+        let id = qs.get("item").and_then(|v| v.first()).filter(|s| (1..=18).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()));
+        let Some(id) = id.cloned() else {
+            return Ok(self.out(400, json_bytes(&Value::dict([("error", Value::str("bad_id"))]))?, JSON, Vec::new(), NO_STORE));
+        };
+        let html = if self.device().is_ok() {
+            let ops = self.site.ops.clone();
+            screen::libretto_side(&|p| ops.call_owner("GET", p, None), &id).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        Ok(self.out(200, json_bytes(&Value::dict([("html", Value::Str(html))]))?, JSON, Vec::new(), NO_STORE))
+    }
+
     fn types_act(&mut self) -> R<Reply> {
         let (mut who, mut op) = (None, "-".to_owned());
         let got = self.types_try(&mut who, &mut op);
@@ -1127,6 +1174,9 @@ impl Asked {
         #[cfg(feature = "ledger")]
         if path == "/ledger/act" && !self.site.ops.modules.screen_off(&path) {
             return self.ledger_act();
+        }
+        if path == "/libretto/act" && !self.site.ops.modules.screen_off(&path) {
+            return self.libretto_act();
         }
         if !self.site.local || self.peer != "127.0.0.1" {
             return Ok(self.out(403, "tailnet 에서는 읽기만 돼요(복원 점검은 이 기기 안에서)", TEXT, Vec::new(), NO_STORE));

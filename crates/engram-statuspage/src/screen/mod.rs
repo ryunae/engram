@@ -47,11 +47,13 @@ macro_rules! jobs {
 mod agent;
 #[cfg(feature = "ledger")]
 mod ledger;
+mod libretto;
 #[cfg(feature = "manuscript")]
 mod manuscript;
 #[cfg(feature = "work")]
 mod work;
 
+pub use libretto::libretto_side;
 #[cfg(feature = "work")]
 pub use work::dev_json;
 
@@ -68,9 +70,9 @@ const MODULES: &[(&str, Screens)] = &[
     ("agent", agent::route),
     #[cfg(feature = "ledger")]
     ("ledger", ledger::route),
-    // 론도 연결과 리베레토 연결은 옛 화면에 쪽이 없다. 론도는 대시보드 「AI 작업」 카드(DAY_CARDS)만 있고, 스위치는 새 화면(engram-web) 「연결」에 있다
+    // 론도 연결은 옛 화면에 쪽이 없다. 대시보드 「AI 작업」 카드(DAY_CARDS)만 있고, 스위치는 새 화면(engram-web) 「연결」에 있다
     ("rondo", no_screens),
-    ("libretto", no_screens),
+    ("libretto", libretto::route),
 ];
 
 fn no_screens(_: &Ctx<'_>, _: &str) -> Option<R<Out>> {
@@ -1346,6 +1348,16 @@ fn item_view(c: &Ctx<'_>, id: &str) -> R<Out> {
     })?;
     // 노트 본문의 `![[노트 이름]]` 문단은 여기서 그 노트를 읽어 상자로 바꾼다. 못 읽은 자리는 글자 그대로 둔다
     let body = if is(kind, "note") { side + &pages::fill_note_embeds(&body, id, |p| or_on_api(get(p), Value::Null))? } else { body };
+    // 리베레토로 보낼 수 있는 노트(원고 글과 지운 노트는 아님)면 곁 칸 끝에 리베레토 칸 자리를 둔다. 칸은 libretto.js 가 주인 기기에서만 채운다
+    let body = if is(kind, "note")
+        && !is(crate::v::get(it, "type")?, pages::LIB_MANUSCRIPT_TYPE)
+        && !is(at(it, "status")?, "cancelled")
+        && !c.ops.modules.screen_off("/libretto")
+    {
+        pages::rail_add(&body, &pages::libretto_slot(id))
+    } else {
+        body
+    };
     let edit = is(kind, "task") || is(kind, "note") || is(kind, "event");
     let retro = has_tag(at(it, "tags")?, pages::RETRO)?;
     let here = match kind {
@@ -1902,6 +1914,8 @@ pub fn draw(ops: &Ops, path: &str, query: &str, msg: &str, local: bool, mine: bo
         find: ok && path == "/search",
         write: ok && drawn.write,
         ledger: ok && (path == "/ledger" || path.starts_with("/ledger/")),
+        // 리베레토 화면과, 곁 칸에 리베레토 칸 자리가 있는 노트 화면
+        libretto: ok && (path == "/libretto" || path.starts_with("/libretto/") || drawn.body.contains(r#"id="libside""#)),
     };
     // 장애 띠: 운영 문제가 있으면 어느 화면에서나 맨 위에 보인다. 시스템 화면은 같은 내용을 자세히 적으므로 뺀다
     let alarms = if path == "/status" { Vec::new() } else { ops.alarms() };

@@ -5,8 +5,8 @@ use engram_core::module::Modules;
 use std::sync::{LazyLock, OnceLock};
 
 use crate::assets::{
-    self, CANVAS_JS, COMPOSE, CSS_TYPE, DEVBOARD_JS, EDIT, EDITOR, ICON_HEAD, ICON_SPRITE, JS_TYPE, LEDGER_JS, LEDGER_TAG, REFRESH, SHEETS,
-    WLIST_JS, WLIST_TAG, WRITE_JS, WRITE_TAG, ZONE,
+    self, CANVAS_JS, COMPOSE, CSS_TYPE, DEVBOARD_JS, EDIT, EDITOR, ICON_HEAD, ICON_SPRITE, JS_TYPE, LEDGER_JS, LEDGER_TAG, LIBRETTO_JS,
+    LIBRETTO_TAG, REFRESH, SHEETS, WLIST_JS, WLIST_TAG, WRITE_JS, WRITE_TAG, ZONE,
 };
 
 /// 1분 새로 고침. 5분 넘게 아무도 건드리지 않은 화면은 5분에 한 번만 다시 받는다(밤새 켜 둔 화면이 매분 API 를 부르지 않게).
@@ -80,6 +80,7 @@ fn menu<'a>(tiles: &'a Value, order: &Value, mods: &Modules) -> R<Vec<(&'a str, 
     listed.insert(retro, ("/tags", "태그"));
     listed.insert(retro + 1, ("/memory", "기억")); // 기억은 노트의 한 갈래라 노트·태그 곁이다
     listed.insert(retro + 2, ("/write", crate::edits::MS_BOOK)); // 원고는 대시보드가 아니라 이 메뉴로만 들어간다
+    listed.insert(retro + 3, ("/libretto", "리베레토")); // 리베레토는 노트를 내보내는 곳이라 원고 곁이다(모듈이 켜졌을 때만)
     let after = listed.iter().position(|(h, _)| *h == "/projects").map_or(listed.len(), |k| k + 1); // 사람, 캔버스는 프로젝트 바로 뒤
     let mut pairs = vec![("/", "대시보드"), ("/inbox", INBOX)];
     pairs.extend_from_slice(&listed[..after]);
@@ -133,6 +134,8 @@ pub fn nav(tiles: &Value, path: &str, order: &Value, tabs_saved: &Value, mods: &
         "/write"
     } else if path.starts_with("/ledger/") {
         "/ledger"
+    } else if path.starts_with("/libretto/") {
+        "/libretto"
     } else {
         path
     };
@@ -232,6 +235,8 @@ pub struct Doc {
     pub write: bool,
     /// 장부 화면(/ledger…): ledger.css 와 ledger.js 를 더 싣는다. 묶음 비트에는 들지 않는다.
     pub ledger: bool,
+    /// 리베레토 화면(/libretto…)과 노트 화면: libretto.js 를 더 싣는다. 묶음 비트에는 들지 않는다.
+    pub libretto: bool,
 }
 
 impl Default for Doc {
@@ -247,6 +252,7 @@ impl Default for Doc {
             find: false,
             write: false,
             ledger: false,
+            libretto: false,
         }
     }
 }
@@ -273,6 +279,7 @@ impl Doc {
             find: on(7),
             write: false,
             ledger: false,
+            libretto: false,
         }
     }
 }
@@ -337,6 +344,7 @@ pub static BUILD: LazyLock<String> = LazyLock::new(|| {
     all += &WRITE_TAG;
     all += &WLIST_TAG;
     all += &LEDGER_TAG;
+    all += &LIBRETTO_TAG;
     assets::tag(&all)
 });
 
@@ -355,6 +363,7 @@ pub fn asset(path: &str) -> Option<(&'static str, &'static str, bool)> {
         "js" if name == "mermaid" => Some((assets::MERMAID_JS, JS_TYPE, *assets::MERMAID_TAG == hash)),
         "js" if name == "mermaid-frame" => Some((assets::MERMAID_FRAME, JS_TYPE, *assets::MERMAID_FRAME_TAG == hash)),
         "js" if name == "ledger" => Some((LEDGER_JS, JS_TYPE, *LEDGER_TAG == hash)),
+        "js" if name == "libretto" => Some((LIBRETTO_JS, JS_TYPE, *LIBRETTO_TAG == hash)),
         "js" => {
             let bits = name.strip_prefix("js-").filter(|b| b.len() == 2 && b.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')))?;
             let (js, now) = bundle(u8::from_str_radix(bits, 16).ok()?);
@@ -376,6 +385,8 @@ pub fn doc(title: &str, nav_html: &str, main_html: &str, o: Doc) -> (String, Str
             format!(r#"<script src="/a/write.{}.js"></script><script src="/a/wlist.{}.js"></script>"#, *WRITE_TAG, *WLIST_TAG)
         } else if o.ledger {
             format!(r#"<script src="/a/ledger.{}.js"></script>"#, *LEDGER_TAG)
+        } else if o.libretto {
+            format!(r#"<script src="/a/libretto.{}.js"></script>"#, *LIBRETTO_TAG)
         } else {
             String::new()
         };
