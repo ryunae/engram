@@ -843,6 +843,10 @@ fn test_canvas_ops() {
         json!(["POST", "/work/release", {"actor": "other", "id": 7, "force": true}])
     );
     assert_eq!(e.answer(json!({"op": "unlock", "id": 7}), json!({"item": {"id": 7}})), json!({"ok": true}));
+    // 론도 연결 켜고 끄기. on 은 참이나 거짓만
+    assert_eq!(e.api(json!({"op": "door", "on": true}), "user"), json!(["POST", "/rondo/switch", {"actor": "user", "on": true}]));
+    assert!(matches!(e.parse(json!({"op": "door", "on": "yes"})), Err(Fail::Refused(_))));
+    assert!(matches!(e.parse(json!({"op": "door"})), Err(Fail::Refused(_))));
     assert_eq!(
         e.api(json!({"op": "dep", "from": 7, "to": 8}), "other"),
         json!(["POST", "/link", {"actor": "other", "from": 7, "to": 8, "kind": "depends_on"}])

@@ -193,6 +193,7 @@ const helpers = {
   press: async (el, key) => { fire("keydown", el, {key}); await settle(); },
 };
 
-eval(pick(input.page, /<script>([\s\S]*)<\/script>/));
+// 첫 <script> 만(노트 화면은 리베레토 칸 글이 뒤에 하나 더 있다)
+eval(pick(input.page, /<script>([\s\S]*?)<\/script>/));
 const run = eval(`(function (${Object.keys(helpers)}) { return (async () => {${input.scenario}})(); })`);
 return run(...Object.values(helpers)).then(out => JSON.stringify(out));

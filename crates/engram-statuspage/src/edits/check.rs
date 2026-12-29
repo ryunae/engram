@@ -343,7 +343,7 @@ pub(super) fn field(k: &str, v: &Value) -> F<Value> {
         "repos" => repos(v),
         "key" => key(v),
         "label" | "name" | "new_name" | "status" | "target" => label(v),
-        "done" | "contents" | "apply" => flag(v),
+        "done" | "contents" | "apply" | "on" => flag(v),
         "act" => one_of(v, &["add", "set", "pause", "resume", "remove"]),
         "days" => days(v),
         "type" | "project" => type_name(v),

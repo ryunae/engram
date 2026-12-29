@@ -105,12 +105,13 @@ fn open_count(tasks: &[Value]) -> R<usize> {
 }
 
 /// 할 일 화면. 넓은 화면(1200px~)에서는 줄을 누르면 고치는 칸이 오른쪽 패널로 뜬다(page.css 의 `.sheet.tasks`). 인박스 화면도 같은 이름을 써서 같이 뜬다.
-pub fn tasks_page(today: &Value, owner: &Value, projects: &Value, ahead: &Value) -> R<String> {
+/// `ai` 는 이미 그린 「AI가 끝낸 일」 카드(`rondo_lines_card`, 론도를 켠 설정에서만)이고 맨 아래에 둔다.
+pub fn tasks_page(today: &Value, owner: &Value, projects: &Value, ahead: &Value, ai: &str) -> R<String> {
     let n = open_count(items(at(today, "tasks")?)?)?;
     let day = at(today, "date")?;
     let add = add_form(Some(s_of(day)?), Date::of(s_of(day)?)?, projects, None)?;
     Ok(page_head("할 일", format!("남음 {n}"))
-        + &format!(r#"<div class="sheet tasks">{}</div>"#, task_groups(today, owner, true, &add, ahead)?))
+        + &format!(r#"<div class="sheet tasks">{}{ai}</div>"#, task_groups(today, owner, true, &add, ahead)?))
 }
 
 pub(super) fn day_mark(it: &Value) -> R<String> {

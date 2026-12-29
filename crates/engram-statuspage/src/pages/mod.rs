@@ -11,6 +11,7 @@ mod feed;
 mod item;
 #[cfg(feature = "ledger")]
 mod ledger;
+mod libretto;
 mod lists;
 #[cfg(feature = "manuscript")]
 mod manuscript;
@@ -48,10 +49,11 @@ pub use agent::*;
 pub use board::*;
 pub use bots::*;
 pub use calendar::*;
-pub(crate) use diff::diff_rows;
+pub(crate) use diff::{diff_rows, weave};
 pub use item::*;
 #[cfg(feature = "ledger")]
 pub use ledger::*;
+pub use libretto::*;
 pub use lists::*;
 #[cfg(feature = "manuscript")]
 pub use manuscript::*;
@@ -109,7 +111,7 @@ pub fn effort_name(m: &str) -> &str {
     EFFORT_NAMES.iter().find(|s| s.0 == m).map_or(m, |s| s.1)
 }
 
-pub const NAV_ICONS: [(&str, &str); 18] = [
+pub const NAV_ICONS: [(&str, &str); 19] = [
     ("/", "layout-dashboard"),
     ("/inbox", "inbox"),
     ("/tasks", "list-todo"),
@@ -119,6 +121,7 @@ pub const NAV_ICONS: [(&str, &str); 18] = [
     ("/tags", "tag"),
     ("/memory", "bookmark"),
     ("/write", "book-open"),
+    ("/libretto", "send"),
     ("/projects", "folder"),
     ("/people", "users"),
     ("/canvas", "layout-grid"),
@@ -396,6 +399,7 @@ fn state_chip(word: &str) -> String {
         "만료" => " expired",
         "진행" => " doing",
         "나를 기다림" => " decision",
+        "토큰 없음" => " blocked",
         _ => "",
     };
     format!(r#"<span class="state{key}">{}</span>"#, e(word))
@@ -675,6 +679,16 @@ pub(crate) fn lrows(rows: &[LRow]) -> String {
         })
         .collect();
     format!(r#"<ul class="lrows">{li}</ul>"#)
+}
+
+/// 켜고 끄기 단추(공용 부품). `role="switch"` 와 `aria-checked` 가 지금 상태다. 누르면 edit.js 가 동작 door 를 보낸다(`data-door` 는 연결 이름).
+/// 누르는 자리는 --ctl 높이이고 그림(막대와 동그라미)은 page.css `button.sw` 가 그린다.
+pub(crate) fn switch(door: &str, label: &str, on: bool) -> String {
+    format!(
+        r#"<button type="button" class="sw" role="switch" aria-checked="{on}" aria-label="{}" data-door="{}"></button>"#,
+        e(label),
+        e(door)
+    )
 }
 
 /// 하루 한 칸 상태 띠(`.ustrip`). `days` 는 오래된 날부터 (칸 class, 칸 설명). 띠를 누르면 `body` 가 아래로 펼쳐진다.
