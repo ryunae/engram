@@ -970,7 +970,7 @@ struct Ctx<'a> {
     qs: &'a Qs,
     msg: &'a str,
     local: bool,
-    /// 이 요청을 보낸 기기가 고칠 수 있는 기기(주인)인지. 예약 작업 화면만 본다.
+    /// 이 요청을 보낸 기기가 고칠 수 있는 기기(주인)인지. 예약 작업과 장부 화면이 보고, `get` 이 주인 범위 읽기에 소유자 토큰을 실을지 정한다.
     mine: bool,
     get: Get<'a>,
     owner: &'a Value,
@@ -1911,7 +1911,23 @@ pub fn draw(ops: &Ops, path: &str, query: &str, msg: &str, local: bool, mine: bo
 }
 
 pub fn screen(ops: &Ops, path: &str, query: &str, msg: &str, local: bool, mine: bool) -> R<Screen> {
-    draw(ops, path, query, msg, local, mine, &|p| ops.call("GET", p, None))
+    // 주인 범위 읽기(모듈 전용 범위, `/shares`)는 토큰이 없으면 API 가 401 이다. 주인 기기면 소유자 토큰을 싣고(장부와 같은 길),
+    // 아니면 토큰 없이 물어 그 카드만 빠진다. 나머지 읽기는 늘 토큰 없이 묻는다
+    draw(ops, path, query, msg, local, mine, &|p| {
+        if mine && owner_read(p) { ops.call_owner("GET", p, None) } else { ops.call("GET", p, None) }
+    })
+}
+
+/// 읽기 경로(물음표 뒤는 뺌)가 토큰을 꼭 요구하는 범위인지(`engram_core::module::needs_token`).
+fn owner_read(path: &str) -> bool {
+    let bare = path.split_once('?').map_or(path, |(p, _)| p);
+    engram_core::module::needs_token(engram_core::module::read_scope(bare))
+}
+
+/// 이 화면이 주인 기기인지 물어야 하는지. 예약 작업과 장부, 그리고 오늘 대시보드다(모듈 카드 「AI 작업」과 받은 줄 칩이 주인 범위를
+/// 읽는다). 기기를 묻는 데 whois 가 드니 다른 화면에서는 묻지 않는다.
+pub fn asks_owner(path: &str) -> bool {
+    matches!(path, "/" | "/schedule" | "/ledger") || path.starts_with("/ledger/")
 }
 
 #[cfg(test)]
