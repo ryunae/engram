@@ -15,12 +15,12 @@ use jiff::civil::Date;
 use crate::Web;
 use crate::actions::find;
 use crate::api::{ApiFail, bearer};
-use crate::doc::{Block, Doc, Kind, Row, Tab, You};
+use crate::doc::{Block, Doc, Group, Kind, Row, Section, Style, Tab, You};
 use crate::guard::Caller;
 use crate::ledger::Choice;
 use crate::note_list::{self, Ask, Broken, CHUNK, Filter, MAX, NoteList, PATH, QUERY_MAX, SORTS, STEP, TAG_MAX, TAGS_MAX, WHO};
 use crate::views::item::{JOIN_PARTS, PREFIX, digits};
-use crate::words;
+use crate::{role, words};
 
 fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
     match v {
@@ -173,7 +173,8 @@ fn day_text(v: &str, today: Date) -> Option<String> {
 }
 
 /// 노트 한 줄: 제목, 쓴 봇, 그날(없으면 「날짜 없음」), 정렬에 쓴 값(연결 수, 고친 날), 태그, 발췌.
-fn note_row(web: &Web, x: &Value, today: Date) -> Option<Row> {
+/// 링크에 이 목록(`ask`)을 실어 노트 화면이 왼쪽 칸(넓은 화면)에 같은 목록을 다시 읽는다.
+fn note_row(web: &Web, x: &Value, today: Date, ask: &Ask) -> Option<Row> {
     let id = int(x, "id")?;
     let title = s(x, "title");
     let mut r = Row::new(Kind::Note, title);
@@ -194,18 +195,79 @@ fn note_row(web: &Web, x: &Value, today: Date) -> Option<Row> {
     if !ex.is_empty() && ex != title.trim() {
         r.body = Some(words::clip(ex, 160));
     }
-    r.href = Some(format!("{PREFIX}{id}"));
+    r.href = Some(ask.note_href(&id));
     r.id = Some(id);
     Some(r)
 }
 
-/// 최근 연 노트와 오늘 노트 한 줄(번호와 제목만).
-fn short_row(x: &Value) -> Option<Row> {
+/// 최근 연 노트와 오늘 노트 한 줄(번호와 제목만). 링크에는 지금 목록을 싣는다.
+fn short_row(x: &Value, ask: &Ask) -> Option<Row> {
     let id = int(x, "id")?;
     let mut r = Row::new(Kind::Note, s(x, "title"));
-    r.href = Some(format!("{PREFIX}{id}"));
+    r.href = Some(ask.note_href(&id));
     r.id = Some(id);
     Some(r)
+}
+
+/// 노트 화면 주소의 `in` 값들(`이름:값`, 기본 목록은 `all`)을 목록 물음으로 읽는다. 값이 없으면 없다.
+/// 모르는 이름과 값은 `/notes` 주소처럼 빼고 읽는다.
+pub fn ask_of_in(ins: &[String]) -> Option<Ask> {
+    if ins.is_empty() {
+        return None;
+    }
+    let mut qs: IndexMap<String, Vec<String>> = IndexMap::new();
+    for (k, v) in ins.iter().filter_map(|x| x.split_once(':')) {
+        qs.entry(k.to_owned()).or_default().push(v.to_owned());
+    }
+    ask_of(&qs)
+}
+
+/// 노트 화면 왼쪽 칸의 목록: 주소의 `in` 값들, 없으면 마지막으로 노트를 연 목록(쿠키), 그것도 없으면 기본 목록.
+pub fn side_ask(ins: &[String], headers: &axum::http::HeaderMap) -> Ask {
+    let kept = || {
+        let c = crate::seat::cookie(headers, note_list::IN_COOKIE)?;
+        ask_of_in(engram_core::url::parse_qs(c).get(note_list::IN)?)
+    };
+    ask_of_in(ins).or_else(kept).unwrap_or_else(|| ask_of(&IndexMap::new()).unwrap_or_default())
+}
+
+/// 마지막으로 노트를 연 목록을 담는 쿠키(`in` 값들). 노트 화면에만 보내고 브라우저를 닫으면 사라진다. 너무 길면 담지 않는다.
+pub fn in_cookie(ins: &[String], door: crate::guard::Door) -> Option<String> {
+    let v = note_list::in_query(ins);
+    let secure = if door == crate::guard::Door::Served { "; Secure" } else { "" };
+    (!ins.is_empty() && v.len() <= note_list::IN_COOKIE_MAX)
+        .then(|| format!("{}={v}; Path={}; HttpOnly; SameSite=Strict{secure}", note_list::IN_COOKIE, PREFIX.trim_end_matches('/')))
+}
+
+/// 넓은 화면(1200 이상) 노트 화면의 왼쪽 칸: 그 노트를 연 목록의 앞 50줄. 고른 노트 줄에 표시를 단다.
+/// 줄은 목록 화면과 같되 발췌는 뺀다(좁은 칸). 「n개 더」는 그 목록 화면으로 간다. 목록을 못 읽으면 없다.
+pub async fn side(web: &Web, who: &Caller, ask: &Ask, id: &str) -> Option<Section> {
+    let b = bearer(who, || web.cfg.owner_token());
+    let owner = web.cfg.owner.as_deref();
+    let ask = if owner.is_some() { ask.fresh() } else { Ask { who: "all", ..ask.fresh() } };
+    let today = today_of(web);
+    let (total, _, got) = note_rows(web, b, &api_path(&ask, owner), STEP).await.ok()?;
+    let rows: Vec<Row> = got
+        .iter()
+        .filter_map(|x| note_row(web, x, today, &ask))
+        .map(|mut r| {
+            r.body = None;
+            r.sel = r.id.as_deref() == Some(id);
+            r
+        })
+        .collect();
+    let more = total.saturating_sub(rows.len());
+    Some(Section {
+        role: role::SEC_NOTES,
+        title: words::NOTES_TITLE,
+        note: None,
+        style: Style::List,
+        empty: if ask.plain() && ask.who.is_empty() { words::NOTES_EMPTY } else { words::NOTES_EMPTY_FOUND },
+        groups: vec![Group { label: None, rows }],
+        more,
+        next: None,
+        more_href: (more > 0).then(|| Ask { n: STEP * 2, ..ask.clone() }.href()),
+    })
 }
 
 /// 거르기 고르기. 영역은 큰 영역 다음에 그 작은 영역(「큰 > 작은」), 프로젝트는 정리 안 됨이 맨 앞이다.
@@ -344,7 +406,7 @@ pub async fn load(web: &Web, who: &Caller, ask: &Ask) -> Doc {
         }
     };
     let tree = tree.unwrap_or(Value::Null);
-    let rows: Vec<Row> = rows.iter().filter_map(|x| note_row(web, x, today)).collect();
+    let rows: Vec<Row> = rows.iter().filter_map(|x| note_row(web, x, today, &ask)).collect();
     let more = total.saturating_sub(rows.len());
     let more_href = (more > 0 && ask.n < MAX).then(|| Ask { n: ask.n + STEP, ..ask.clone() }.href());
     let new_href = (you.can_write() && you.can(find("note_new"))).then(|| crate::notes::NEW_PATH.to_owned());
@@ -358,8 +420,8 @@ pub async fn load(web: &Web, who: &Caller, ask: &Ask) -> Doc {
         more_href,
         more: more.min(STEP),
         cap: more > 0 && ask.n >= MAX,
-        today: list(&tree, "today").iter().filter_map(short_row).collect(),
-        recent: list(&tree, "recent").iter().filter(|r| matches!(s(r, "kind"), "" | "note")).filter_map(short_row).collect(),
+        today: list(&tree, "today").iter().filter_map(|x| short_row(x, &ask)).collect(),
+        recent: list(&tree, "recent").iter().filter(|r| matches!(s(r, "kind"), "" | "note")).filter_map(|x| short_row(x, &ask)).collect(),
         broken: lost,
         new_href,
         rows,

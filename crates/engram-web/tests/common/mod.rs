@@ -1276,6 +1276,12 @@ impl Store {
             json!({"id": NEAR_NOTE_ID, "kind": "note", "title": "휴가 계획", "status": "active", "version": 1, "body": "바다 보러 가기",
                    "body_parts": 1, "props": {}, "created_by": BOT_ACTOR}),
         );
+        // 노트 목록(`note_fixture`)의 첫 노트. 목록에서 연 노트 화면(넓은 화면 왼쪽 칸이 그 목록)을 본다
+        st.others.insert(
+            4101,
+            json!({"id": 4101, "kind": "note", "title": "장보기 목록", "status": "active", "version": 2, "body": "우유, 달걀, 예시 빵",
+                   "body_parts": 1, "tags": ["메모", "생활"], "props": {}, "created_by": "user"}),
+        );
         st.others.insert(
             NEAR_LOG_ID,
             json!({"id": NEAR_LOG_ID, "kind": "log", "title": "여행 작업일지", "status": "active", "version": 1, "body": "정리함",

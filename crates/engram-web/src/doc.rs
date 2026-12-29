@@ -1256,25 +1256,34 @@ pub struct LinkView {
 
 /// 넓은 화면(1200 이상)의 세 칸: 왼쪽 지금 선, 가운데 고른 것, 오른쪽 기다림과 봇. HTML 에만 그린다(.md·.json 은 이 페이지의 본문 그대로).
 /// 지금 화면은 본문이 곧 지금 선이고 가운데에 맨 위 기다림을 연다. 항목·제안 화면은 본문이 가운데로 가고 지금 선을 곁에 싣는다.
+/// 노트 화면은 왼쪽 칸이 지금 선 대신 그 노트를 연 노트 목록이다(`views::note_list::side`).
 #[derive(Clone, Debug, Default)]
 pub struct Tri {
-    /// 곁에 싣는 지금 선(항목·제안 화면). 지금 화면은 비운다.
+    /// 곁에 싣는 칸들(항목·제안 화면). 왼쪽 칸(지금 선, 노트는 노트 목록)과 오른쪽 칸(기다림과 봇, `now::side`)이다. 지금 화면은 비운다.
     pub line: Vec<Block>,
     /// 가운데 칸(지금 화면). 항목·제안 화면은 비운다(본문이 가운데다).
     pub detail: Vec<Block>,
     /// 가운데 칸 머리의 이름.
     pub label: &'static str,
-    /// 가운데 칸에 지금 화면으로 돌아가는 닫기를 둘까.
-    pub close: bool,
+    /// 가운데 칸 머리의 닫기(왼쪽 칸 화면으로 돌아간다: 지금, 노트는 그 목록). 없으면 닫기가 없다.
+    pub close: Option<Close>,
     /// 노트 본문을 고치는 중이면 가운데 칸이 오른쪽 칸(기다림과 봇)까지 쓴다. 읽을 때는 세 칸 그대로다.
     pub wide_edit: bool,
 }
 
 impl Tri {
-    /// 곁에 싣는 지금 선이 있는 쪽(항목·제안 화면).
+    /// 곁에 싣는 칸이 있는 쪽(항목·제안 화면).
     pub fn hosts(&self) -> bool {
         !self.line.is_empty()
     }
+}
+
+/// 가운데 칸 머리의 닫기.
+#[derive(Clone, Debug)]
+pub struct Close {
+    pub href: String,
+    pub label: &'static str,
+    pub icon: crate::icons::Icon,
 }
 
 /// 위 막대의 탭. 「연결」은 위 막대 오른쪽 링크이고, 켜진 바깥 모듈은 그 이름으로 칸이 생긴다.

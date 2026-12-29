@@ -841,6 +841,10 @@ const BARS_FIT: &str = "(() => { const out = []; const W = window.innerWidth;\
   const top = document.querySelector('header.top'); if (top.scrollWidth > top.clientWidth + 0.5) out.push('top ' + top.scrollWidth);\
   return out; })()";
 
+/// 보이는 메뉴의 모듈 칸 이름(차례대로).
+const MODS_SHOWN: &str = "[...document.querySelectorAll('[data-role=tab][data-module]')]\
+  .filter(t => t.getBoundingClientRect().width > 0).map(t => t.dataset.module)";
+
 /// 연결 화면과 모듈 화면. 네 폭에서 꺼진 때와 켠 때를 연다. 폰에서 스위치를 누르면 메뉴에 론도 칸이 생기고 그 칸이 론도 화면을 연다.
 #[test]
 fn links_and_module_pages_fit_every_width() {
@@ -1170,6 +1174,14 @@ fn libretto_pages_fit_every_width() {
                 let mut a = Asserts::default();
                 a.eq(p.count("[data-role=tab][data-module=libretto]"), 1, format!("{what} 리베레토 메뉴 칸"));
                 a.eq(p.count("[data-role=tab][data-module=rondo]"), 1, format!("{what} 론도 메뉴 칸"));
+                // 모듈 칸 넷: 768~1199 는 셋까지(넷째 리베레토는 위 막대의 「연결」로), 1200 부터는 모두 보인다
+                let shown = p.eval(MODS_SHOWN);
+                let want = match kind {
+                    "desk" => serde_json::json!(["ledger", "manuscript", "rondo", "libretto"]),
+                    "pad" => serde_json::json!(["ledger", "manuscript", "rondo"]),
+                    _ => shown.clone(),
+                };
+                a.eq(shown, want, format!("{what} 보이는 모듈 칸"));
                 a.ok(p.count(need) >= 1, format!("{what} {need}"));
                 let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
                 a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
@@ -1605,6 +1617,58 @@ fn wide_three_columns() {
             shoot(&mut p, d, "tri-note-1920", w, h, false);
         }
         a.check(&mut c, &what);
+    }
+}
+
+/// 노트는 노트 자리에서 연다. 거른 노트 목록에서 줄을 누르면 1200 부터 왼쪽 칸이 같은 목록(고른 줄 표시)이고 탭은 「노트」,
+/// 닫기는 그 목록이다. 고치고 저장해도 그 목록에 머문다. 1200 아래는 왼쪽 칸 없이 본문만이고 탭은 「노트」다.
+#[test]
+fn notes_open_beside_their_list() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let list = "/notes?tag=%EB%A9%94%EB%AA%A8";
+    for (w, h, kind) in VIEWS {
+        let wide = w >= 1200;
+        let mut view = View::new(w, h);
+        if kind == "phone" {
+            view = view.phone();
+        } else if kind == "pad" {
+            view.touch = true;
+        }
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        p.goto(&format!("http://127.0.0.1:{open}{list}"));
+        p.wait_for("document.readyState === 'complete'");
+        p.eval("[...document.querySelectorAll(\"main [data-id='4101'] a.t\")].find(e => e.getClientRects().length).click()");
+        p.wait_for("location.pathname === '/items/4101' && document.readyState === 'complete'");
+        for step in ["open", "edit", "saved"] {
+            let what = format!("{step} {w}");
+            let mut a = Asserts::default();
+            if step == "edit" {
+                p.eval("document.querySelector('[data-role=action][data-action=edit]').click()");
+                p.wait_for("!!document.querySelector('textarea[name=body]') && document.readyState === 'complete'");
+            } else if step == "saved" {
+                p.eval("const t = document.querySelector('textarea[name=body]'); t.value += '\\n덧붙임'; t.form.requestSubmit()");
+                p.wait_for("!document.querySelector('textarea[name=body]') && document.readyState === 'complete'");
+            }
+            a.eq(p.attr("[data-role=tab][aria-current=page]", "href").as_deref(), Some("/notes"), format!("{what} 노트 탭"));
+            let left = p.rect("main > [data-col=line]");
+            if wide {
+                a.eq(p.attr("[data-col=line] [aria-current=true]", "data-id").as_deref(), Some("4101"), format!("{what} 고른 줄"));
+                a.eq(p.count("[data-col=line] [data-section=notes-side] [data-role=row]"), 2, format!("{what} 메모 태그 노트 둘"));
+                a.eq(p.attr("[data-role=detail-close]", "href").as_deref(), Some(list), format!("{what} 닫기는 그 목록"));
+                a.ok(left.w > 0.0, format!("{what} 왼쪽 칸"));
+            } else {
+                a.ok(left.w == 0.0, format!("{what} 1200 아래는 왼쪽 칸이 없다 {left:?}"));
+            }
+            let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+            a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+            let errors = p.errors(&[]);
+            a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+            a.check(&mut c, &what);
+        }
     }
 }
 

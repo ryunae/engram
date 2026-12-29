@@ -1913,7 +1913,16 @@ async fn edit(web: &Web, who: &Caller, id: &str, form: &Form) -> Result<Done, Fa
 }
 
 /// 고치기 양식이 거절되면 친 글을 그대로 둔 양식을 다시 그린다. 항목을 못 읽으면 보통 거절 페이지다.
-async fn edit_again(web: &Web, who: &Caller, id: &str, form: &Form, status: u16, code: &'static str) -> Response {
+/// `notes` 는 넓은 화면 노트 화면의 왼쪽 칸 목록(마지막으로 노트를 연 목록)이다.
+async fn edit_again(
+    web: &Web,
+    who: &Caller,
+    id: &str,
+    form: &Form,
+    status: u16,
+    code: &'static str,
+    notes: &crate::note_list::Ask,
+) -> Response {
     use crate::views::item;
     let draft = item::Draft {
         title: form.get("title").map(str::to_owned),
@@ -1930,7 +1939,7 @@ async fn edit_again(web: &Web, who: &Caller, id: &str, form: &Form, status: u16,
     let ask = item::Ask { edit: true, ..Default::default() };
     let mut d = item::load(web, who, id, &ask, Some(&draft)).await;
     if d.error.is_none() {
-        crate::views::tri::item_page(web, who, &mut d, id).await;
+        crate::views::tri::item_page(web, who, &mut d, id, notes).await;
         d.status = status;
         d.toast = Some(crate::doc::Toast { code, text: words::reason(code).to_owned(), warn: true, undo: None });
     } else if let Some(f) = d.fail_mut()
@@ -2423,6 +2432,8 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         "ms_save" => MS_BODY_MAX,
         _ => BODY_MAX,
     };
+    // 고치기가 거절되어 양식을 다시 그릴 때 노트 화면 왼쪽 칸의 목록(쿠키)
+    let notes = (action.name == "edit").then(|| crate::views::note_list::side_ask(&[], req.headers()));
     let form = match read_form(req, max).await {
         Ok(f) => f,
         Err(e) => return answer(fmt, Err(e)),
@@ -2432,7 +2443,9 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         "edit" => {
             match twice(web, who, action, path, &form, || edit(web, who, first, &form)).await {
                 // 화면 양식은 친 글을 잃지 않게 양식을 다시 그린다
-                Err((status, code)) if fmt == Format::Html => return edit_again(web, who, first, &form, status, code).await,
+                Err((status, code)) if fmt == Format::Html => {
+                    return edit_again(web, who, first, &form, status, code, &notes.unwrap_or_default()).await;
+                }
                 got => got,
             }
         }

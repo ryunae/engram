@@ -45,9 +45,9 @@ fn note_page_in_three_formats() {
     let html = request(s.served, "GET", "/items/301", None, &served_headers()).text();
     assert!(html.contains("data-role=\"item\" data-id=\"301\" data-kind=\"note\" data-version=\"1\""), "{html}");
     assert!(html.contains("<h1>아침 생각</h1>"), "{html}");
-    // 노트는 노트 탭을 켠다(폰·패드). 1200 위 세 칸은 왼쪽이 지금 선이라 「지금」을 켜 보인다(.wh, 노트 탭은 .nwh)
-    assert!(html.contains("<a class=\"tab nwh\" href=\"/notes\" data-role=\"tab\" aria-current=\"page\">"), "{html}");
-    assert!(html.contains("<a class=\"tab wh\" href=\"/now\" data-role=\"tab\">"), "{html}");
+    // 노트는 노트 탭을 켠다. 1200 위 세 칸도 왼쪽이 노트 목록이라 그대로 「노트」다(note_list.rs 의 notes_open_beside_their_list)
+    assert!(html.contains("<a class=\"tab\" href=\"/notes\" data-role=\"tab\" aria-current=\"page\">"), "{html}");
+    assert!(html.contains("<a class=\"tab\" href=\"/now\" data-role=\"tab\">"), "{html}");
     // 1200 위 세 칸: 노트 본문을 고칠 때만 가운데 칸이 오른쪽 칸까지 쓴다(읽을 때와 일정 고치기는 세 칸 그대로)
     assert!(!html.contains("triedit"), "읽을 때는 세 칸");
     let editing = request(s.served, "GET", "/items/301?edit=1", None, &served_headers()).text();

@@ -682,6 +682,12 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
   /* 항목 화면의 탭: 1200 아래는 항목 종류(노트, 일정)를 켜고, 세 칸에서는 왼쪽이 지금 선이라 「지금」을 켜 보인다 */
   .tab.wh { color: var(--ink); font-weight: var(--w-mid); background: var(--sur); }
   .tab.nwh[aria-current="page"] { color: var(--sub); font-weight: var(--w-reg); background: none; }
+  /* 모듈 칸이 셋을 넘으면(768~1199 는 넷째부터 접어 「연결」로 간다) 위 막대를 여백 칸 폭까지 넓혀 모두 보인다 */
+  .top:has(.tfold) {
+    padding-left: max(var(--sp-3), calc((100% - var(--page-w) - var(--margin-w) - var(--sp-4)) / 2 + var(--sp-3)));
+    padding-right: max(var(--sp-3), calc((100% - var(--page-w) - var(--margin-w) - var(--sp-4)) / 2 + var(--sp-3)));
+  }
+  .tabs .tfold { display: inline-flex; }
   .item .fixf { padding-left: 0; padding-right: 0; }
   .botc { margin-left: var(--sp-3); margin-right: var(--sp-3); }
   /* 여백이 있는 페이지는 본문 줄과 위 막대를 함께 넓힌다(아래 입력 칸은 어느 화면이나 같은 폭) */
