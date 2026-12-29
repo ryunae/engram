@@ -533,11 +533,27 @@ fn ledger_review_rule_and_add_requests() {
             form.dispatchEvent(new Event('submit', {cancelable: true, bubbles: true})); return true })()"#,
     );
     p.wait_for("!document.querySelector('form.ladd').elements.amount.disabled && document.querySelector('form.ladd .msg').textContent !== '저장 중'");
+    // 거절된 뒤 칸을 그대로 두고 다시 누르면 같은 열쇠(같은 거래 하나), 칸을 고치면 새 열쇠
+    p.eval("document.querySelector('form.ladd').dispatchEvent(new Event('submit', {cancelable: true, bubbles: true})); true");
+    p.wait_for("!document.querySelector('form.ladd').elements.amount.disabled && document.querySelector('form.ladd .msg').textContent !== '저장 중'");
+    let mut got = sent.lock().unwrap().clone();
+    let keys: Vec<String> = got
+        .iter_mut()
+        .map(|v| v.as_object_mut().and_then(|o| o.remove("request_id")).and_then(|k| k.as_str().map(str::to_owned)).unwrap_or_default())
+        .collect();
+    let hex32 = |k: &String| k.len() == 32 && k.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
     a.eq(
-        sent.lock().unwrap().clone(),
+        json!([keys.iter().all(hex32), keys.len() == 3 && keys[0] != keys[1] && keys[1] == keys[2]]),
+        json!([true, true]),
+        format!("내역 추가 열쇠 {keys:?}"),
+    );
+    let income = json!({"op": "add", "date": "2026-11-30", "account": "A.BANK", "category": "I.SALES", "amount": 500000, "entity": "biz", "memo": "11월", "counterparty": null});
+    a.eq(
+        got,
         vec![
             json!({"op": "add", "date": "2026-11-30", "account": "A.BANK", "category": "E.FOOD", "amount": -12000, "entity": "biz", "memo": null, "counterparty": "동네 마트"}),
-            json!({"op": "add", "date": "2026-11-30", "account": "A.BANK", "category": "I.SALES", "amount": 500000, "entity": "biz", "memo": "11월", "counterparty": null}),
+            income.clone(),
+            income,
         ],
         "내역 추가 요청",
     );

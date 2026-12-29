@@ -23,6 +23,8 @@ enum K {
     Items,
     /// 받은 줄 목록(1~500개): `[{import_id, row_no}]`.
     Rows,
+    /// 화면이 입력 한 번에 지은 열쇠(소문자 16진수 32자). 다시 보내도 거래가 하나만 생기게 한다.
+    Rid,
 }
 
 struct Act {
@@ -38,7 +40,7 @@ static ACTS: &[Act] = &[
         name: "add",
         path: "/ledger/draft",
         needs: &["date", "account", "category", "amount"],
-        may: &["time", "entity", "project_id", "memo", "counterparty", "vat", "review", "draft"],
+        may: &["time", "entity", "project_id", "memo", "counterparty", "vat", "review", "draft", "request_id"],
     },
     Act { name: "post", path: "/ledger/post", needs: &["ids"], may: &[] },
     Act { name: "discard", path: "/ledger/draft/discard", needs: &["id", "expected_version", "reason"], may: &[] },
@@ -87,6 +89,7 @@ fn kind_of(k: &str) -> K {
         "lines" => K::Lines,
         "memo" => K::Text(500),
         "counterparty" | "reason" => K::Text(200),
+        "request_id" => K::Rid,
         _ => K::Text(64),
     }
 }
@@ -106,6 +109,7 @@ fn fits(k: K, v: &Value) -> bool {
         (K::Lines, Value::List(x)) => (1..=50).contains(&x.len()) && x.iter().all(line_fits),
         (K::Items, Value::List(x)) => (1..=500).contains(&x.len()) && x.iter().all(item_fits),
         (K::Rows, Value::List(x)) => (1..=500).contains(&x.len()) && x.iter().all(row_fits),
+        (K::Rid, Value::Str(r)) => r.len() == 32 && r.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
         _ => false,
     }
 }
@@ -161,6 +165,10 @@ pub fn ledger_parse(raw: &Value, owner: &str) -> Result<(&'static str, &'static 
         return Err(Refused::bad(k));
     }
     let post = act.name == "add" && !matches!(body.shift_remove("draft"), Some(Value::Bool(true)));
+    // 입력 열쇠는 다른 화면 동작과 같은 꼴의 source_key 로 보낸다(`dashboard:` + 열쇠). 같은 열쇠면 DB 가 새 거래 대신 그 거래를 돌려준다
+    if let Some(Value::Str(rid)) = body.shift_remove("request_id") {
+        body.insert("source_key".to_owned(), Value::Str(format!("dashboard:{rid}")));
+    }
     Ok((act.name, act.path, Value::Dict(body), post))
 }
 
@@ -277,6 +285,8 @@ fn sk<'a>(v: &'a Value, k: &str) -> &'a str {
 }
 
 /// 동작 하나를 API 에 보낸다. 입력(add)은 초안을 만든 뒤 바로 확정한다. 확정이 안 되면 초안은 남고 그 거절을 돌려준다.
+/// 같은 열쇠로 다시 보낸 입력(답이 끊긴 뒤 다시 누름)은 DB 가 앞서 만든 거래를 돌려준다(`replayed`). 이미 확정됐으면 다시 확정하지 않고,
+/// 초안으로 남았으면(확정 전에 끊김) 그 초안을 확정한다. 그래서 거래가 둘 생기지 않는다.
 /// `read` 는 소유자 토큰으로 GET 한다(시작 세트와 개인/사업 추가가 지금 있는 것을 본다).
 pub fn ledger_act(raw: &Value, owner: &str, call: &dyn Fn(&str, &Value) -> R<Value>, read: &dyn Fn(&str) -> R<Value>) -> E<Value> {
     if let Value::Dict(d) = raw {
@@ -297,7 +307,10 @@ pub fn ledger_act(raw: &Value, owner: &str, call: &dyn Fn(&str, &Value) -> R<Val
         return Ok(Value::dict([("ok", Value::Bool(true)), ("op", Value::str(name)), ("out", out)]));
     }
     let id = at(&out, "id")?.clone();
-    call("/ledger/post", &Value::dict([("actor", Value::str(owner)), ("ids", Value::List(vec![id.clone()]))]))?;
+    let replayed = truthy(get(&out, "replayed")?);
+    if !(replayed && !is(get(&out, "state")?, "draft")) {
+        call("/ledger/post", &Value::dict([("actor", Value::str(owner)), ("ids", Value::List(vec![id.clone()]))]))?;
+    }
     Ok(Value::dict([("ok", Value::Bool(true)), ("op", Value::str(name)), ("id", id)]))
 }
 
@@ -401,6 +414,41 @@ mod tests {
         let sent = sent.into_inner();
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[1], ("/ledger/post".to_owned(), r#"{"actor": "user", "ids": [41]}"#.to_owned()));
+    }
+
+    /// 화면 열쇠(`request_id`)는 `dashboard:` 를 붙인 source_key 로 간다. 꼴이 틀린 열쇠는 거절한다.
+    #[test]
+    fn add_key_goes_as_source_key() {
+        let rid = "0123456789abcdef0123456789abcdef";
+        let raw = format!(r#"{{"op": "add", "date": "2026-11-30", "account": "A", "category": "B", "amount": -1, "request_id": "{rid}"}}"#);
+        let (_, _, body, _) = ledger_parse(&j(&raw), "user").ok().unwrap();
+        assert_eq!(get(&body, "source_key").unwrap(), &Value::Str(format!("dashboard:{rid}")));
+        assert_eq!(get(&body, "request_id").unwrap(), &Value::Null);
+        for bad in ["0123", "0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef0123456789abcdeg"] {
+            let raw =
+                format!(r#"{{"op": "add", "date": "2026-11-30", "account": "A", "category": "B", "amount": -1, "request_id": "{bad}"}}"#);
+            assert_eq!(ledger_parse(&j(&raw), "user").err().and_then(|r| r.field), Some("request_id".to_owned()), "{bad}");
+        }
+    }
+
+    /// 같은 열쇠로 다시 보낸 입력: 이미 확정된 거래면 다시 확정하지 않고(거래 하나), 초안으로 남았으면 그 초안을 확정한다.
+    #[test]
+    fn add_again_with_the_same_key_keeps_one_txn() {
+        for (state, posts) in [("posted", 1), ("draft", 2)] {
+            let sent = RefCell::new(Vec::new());
+            let call = |path: &str, body: &Value| -> R<Value> {
+                sent.borrow_mut().push((path.to_owned(), json::dumps(body, false, false)));
+                Ok(if path == "/ledger/draft" {
+                    j(&format!(r#"{{"id": 41, "state": "{state}", "replayed": true}}"#))
+                } else {
+                    j(r#"{"posted": [41]}"#)
+                })
+            };
+            let raw = r#"{"op": "add", "date": "2026-11-30", "account": "A", "category": "B", "amount": -1, "request_id": "0123456789abcdef0123456789abcdef"}"#;
+            let out = ledger_act(&j(raw), "user", &call, &|_| Ok(j("[]"))).ok().unwrap();
+            assert_eq!(get(&out, "id").unwrap(), &Value::Int("41".to_owned()));
+            assert_eq!(sent.into_inner().len(), posts, "{state}");
+        }
     }
 
     #[test]

@@ -73,11 +73,13 @@ if(add){
   for(const g of $$("optgroup",cat)){const on=[...g.children].some(o=>ok.includes(o.dataset.type));g.hidden=!on;g.disabled=!on}
   if(cat.selectedOptions[0]?.parentElement?.disabled)cat.value="";
   catLabel.textContent=d==="move"?"받는 통장/카드":"분류";vat.hidden=d==="move";if(d==="move")vat.open=false};
- add.addEventListener("change",e=>{if(e.target.name==="dir")sync()});
+ // 입력 한 번에 열쇠 하나(request_id). 저장이 끊겨 다시 눌러도 같은 거래 하나로 남는다. 칸을 고치면 새 열쇠.
+ let rid=null;add.addEventListener("input",()=>{rid=null});
+ add.addEventListener("change",e=>{rid=null;if(e.target.name==="dir")sync()});
  const last=keep.get();if(last.account&&[...acc.options].some(o=>o.value===last.account))acc.value=last.account;if(last.entity!==undefined&&[...ent.options].some(o=>o.value===last.entity))ent.value=last.entity;
  sync();
  for(const g of $$("button[data-go=ladd]"))g.addEventListener("click",()=>{add.scrollIntoView({block:"start"});add.elements.amount.focus({preventScroll:true})});
- add.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+ add.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||b.type==="submit")return;rid=null;
   if(b.dataset.day!==undefined){add.elements.date.value=today(Number(b.dataset.day));return}
   if(b.hasAttribute("data-vat")){const a=num(add.elements.amount.value);if(a)add.elements.vat.value=fmt(Math.round(Math.abs(a)/11));else say(add,"금액을 먼저 입력해 주세요.")}});
  add.addEventListener("submit",async e=>{e.preventDefault();const f=add.elements,d=dir(),a=num(f.amount.value);
@@ -88,6 +90,7 @@ if(add){
   const b={op:"add",date:f.date.value,account:acc.value,category:cat.value,amount:d==="in"?a:-a,entity:ent.value||null,memo:f.memo.value.trim()||null,counterparty:f.counterparty.value.trim()||null};
   const v=d==="move"?null:num(f.vat.value);if(v){if(v>=a){say(add,"세액은 금액보다 작아야 해요.");return}b.vat=v}
   if(e.submitter?.name==="draft")b.draft=true;
+  b.request_id=rid??=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
   keep.set({account:acc.value,entity:ent.value});
   await run(add,b)});
 }
