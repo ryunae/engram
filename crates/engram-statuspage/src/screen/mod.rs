@@ -1642,11 +1642,13 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             "work" => move || if day == now { work_read(get, "/work/now") } else { Ok(Value::Null) },
             "rejects" => move || if day == now { work_read(get, "/rejects") } else { Ok(Value::Null) },
             "door" => move || if rondo { or_on_api(get("/rondo"), Value::Null) } else { Ok(Value::Null) },
+            // 론도가 읽는 기억(론도 토큰의 /memories 와 같은 목록). 못 읽으면 카드 줄에 수만 남는다
+            "mems" => move || if rondo { or_on_api(get("/rondo/memories"), Value::Null) } else { Ok(Value::Null) },
             "sets" => move || if back < pages::SET_DAYS { or_on_api(get(&sets), Value::Null) } else { Ok(Value::Null) },
         ])?;
         // 쓰기 거절은 봇 요청의 기록이라 오늘 「봇이 한 일」에 두되, 제목과 한 일 아래 맨 끝에 놓는다
         let rejects = pages::rejects_line(&Value::dict([("rejects", at(&got, "rejects")?.clone())]))?;
-        let door = pages::rondo_door(at(&got, "door")?, now)?;
+        let door = pages::rondo_door(at(&got, "door")?, at(&got, "mems")?, now)?;
         return page(
             "봇이 한 일",
             pages::bots_day_page(at(&got, "day")?, owner, day, now, at(&got, "work")?, &door, at(&got, "sets")?)? + &rejects,

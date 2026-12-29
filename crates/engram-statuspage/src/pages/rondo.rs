@@ -4,7 +4,7 @@
 //! 칩은 예외에만 단다(나를 기다림). 받은 글자(제목, 상태, 저장소)는 글자로만 그린다.
 //!
 //! 같은 줄 모양으로 할 일 화면에 「AI가 끝낸 일」([`rondo_lines_card`], `GET /rondo/lines`, 최근 7일)을 붙이고, 봇이 한 일 화면에
-//! 「론도 연결」 켜고 끄기([`rondo_door`], `GET /rondo`, 동작 door)를 둔다.
+//! 「론도 연결」 켜고 끄기([`rondo_door`], `GET /rondo`, 동작 door)와 그 아래 접은 「론도가 읽는 기억」(`GET /rondo/memories`)을 둔다.
 
 use super::*;
 
@@ -14,6 +14,8 @@ pub const DONE_MOST: usize = 5;
 const LIST: usize = 30;
 /// 론도 일의 단계 수(board.read.v1 의 step 1~7).
 const STEPS: i64 = 7;
+/// 「론도가 읽는 기억」 접기에 보이는 줄 수(새것부터). 나머지는 수만 적는다.
+const MEMS: usize = 50;
 
 /// 받은 주소를 링크로 쓸 수 있는가. API 가 작업실 주소 안의 것만, PR 은 GitHub 모양만 남기지만 여기서도 https 만 쓴다.
 fn link(v: &Value) -> Option<String> {
@@ -196,25 +198,72 @@ pub fn rondo_lines_card(v: &Value, today: Date) -> R<String> {
     Ok(card_opt("rondo", "AI가 끝낸 일", total, &(lrows(&rows) + &tail), Opt { anchor: "rondo-lines", ..Opt::default() }))
 }
 
-/// 봇이 한 일 화면의 「론도 연결」. `st` 는 `GET /rondo`(못 읽었으면 null, 카드가 없다). 줄 하나에 지금 상태, 론도가 읽는 기억 수와
-/// 마지막으로 읽은 때, 오른쪽 끝 켜고 끄기 단추(공용 부품 `button.sw`)가 있다. 론도 토큰이 없으면 켜도 읽지 못하니 칩을 단다.
-pub fn rondo_door(st: &Value, today: Date) -> R<String> {
+/// 봇이 한 일 화면의 「론도 연결」. `st` 는 `GET /rondo`(못 읽었으면 null, 카드가 없다). 줄 하나에 지금 상태, 마지막으로 읽은 때,
+/// 오른쪽 끝 켜고 끄기 단추(공용 부품 `button.sw`)가 있다. 론도 토큰이 없으면 켜도 읽지 못하니 칩을 단다.
+/// `mems` 는 `GET /rondo/memories`(론도 토큰의 `/memories` 와 같은 목록, 꺼져 있어도 무엇이 갈지 보인다)이고 기억이 있으면
+/// 줄 아래 접기([`rondo_mems`])에 수와 목록을 둔다. 못 읽었거나 없으면 접기 없이 줄에 수만 적는다.
+pub fn rondo_door(st: &Value, mems: &Value, today: Date) -> R<String> {
     if !truthy(st) {
         return Ok(String::new());
     }
     let on = matches!(get(st, "on")?, Value::Bool(true));
-    let mut meta = vec![format!("론도가 읽는 기억 {}개", int_get(st, "marked", 0)?)];
+    let fold = rondo_mems(mems)?;
+    let mut meta = Vec::new();
+    if fold.is_empty() {
+        meta.push(format!("론도가 읽는 기억 {}개", int_get(st, "marked", 0)?));
+    }
     meta.extend(when(get(st, "last_read")?, today).map(|t| format!("마지막으로 읽음 {t}")));
     let no_token = items(get(st, "tokens")?).is_ok_and(<[Value]>::is_empty);
     let chip = if no_token { state_chip("토큰 없음") } else { String::new() };
+    // 아래 줄은 비어도 둔다. 켜고 끄기가 실패하면 edit.js 가 그 자리에 적는다
     let body = format!(
-        r#"<ul class="lrows"><li><div class="lr"><span class="lt">{}{}</span><small>{}</small>{}</div></li></ul>"#,
+        r#"<ul class="lrows"><li><div class="lr"><span class="lt">{}{}</span><small>{}</small>{}</div></li></ul>{fold}"#,
         if on { "켜짐" } else { "꺼짐" },
         if chip.is_empty() { chip } else { format!(" {chip}") },
         e(&meta.join(" | ")),
         switch("rondo", "론도 연결", on)
     );
     Ok(card_opt("rondo", "론도 연결", "", &body, Opt { anchor: "rondo-door", ..Opt::default() }))
+}
+
+/// 「론도가 읽는 기억」 접기. `m` 은 `GET /rondo/memories`(`{total, items: [{id, title, tags}]}`, 새것부터)이다.
+/// 줄은 그 기억으로 가는 링크이고 아래 줄에 태그(늘 붙는 론도, 지식은 빼고 셋까지)가 있다. 못 읽었거나(null) 기억이 없으면 빈 글이다.
+fn rondo_mems(m: &Value) -> R<String> {
+    if !truthy(m) {
+        return Ok(String::new());
+    }
+    let all = items(get(m, "items")?).unwrap_or(&[]);
+    let mut rows = Vec::new();
+    for x in all.iter().take(MEMS) {
+        let id = match get(x, "id")? {
+            Value::Int(n) => n.clone(),
+            _ => continue,
+        };
+        let tags: Vec<&str> = items(get(x, "tags")?)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|t| match t {
+                Value::Str(t) if t != "론도" && t != "지식" && !t.trim().is_empty() => Some(t.as_str()),
+                _ => None,
+            })
+            .take(3)
+            .collect();
+        rows.push(LRow {
+            key: format!("mem:{id}"),
+            href: Some(format!("/item/{id}")),
+            title: text(x, "title")?.unwrap_or("제목 없음").to_owned(),
+            chip: String::new(),
+            meta: if tags.is_empty() { Vec::new() } else { vec![tags.join(", ")] },
+            dim: false,
+        });
+    }
+    if rows.is_empty() {
+        return Ok(String::new());
+    }
+    let total = usize::try_from(int_get(m, "total", 0)?).unwrap_or(0).max(all.len()).max(rows.len());
+    let more = total - rows.len();
+    let tail = if more > 0 { format!(r#"<p class="m">그 밖 {more}개</p>"#) } else { String::new() };
+    Ok(format!(r#"<details id="rondo-mems"><summary>론도가 읽는 기억 {total}</summary>{}{tail}</details>"#, lrows(&rows)))
 }
 
 #[cfg(test)]
@@ -311,18 +360,59 @@ mod tests {
     }
 
     /// 론도 연결 카드: 못 읽었으면 없다. 켜짐과 꺼짐은 단추의 aria-checked 이고, 토큰이 없으면 칩, 기억 수와 마지막으로 읽은 때를 한 줄로.
+    /// 기억 목록을 못 읽었으면(null) 접기 없이 줄에 수만 있다.
     #[test]
     fn door_card() {
-        assert_eq!(rondo_door(&Value::Null, day()).unwrap(), "");
+        assert_eq!(rondo_door(&Value::Null, &Value::Null, day()).unwrap(), "");
         let on = rondo_door(
             &board(r#"{"on": true, "marked": 12, "tokens": [{"id": 3, "actor": "rondo"}], "last_read": "2026-12-29T01:05:00Z"}"#),
+            &Value::Null,
             day(),
         )
         .unwrap();
         assert!(on.contains(r#"id="rondo-door""#) && on.contains(">켜짐<") && on.contains(r#"role="switch" aria-checked="true""#), "{on}");
         assert!(on.contains("론도가 읽는 기억 12개 | 마지막으로 읽음 10:05") && !on.contains("토큰 없음"), "{on}");
-        let off = rondo_door(&board(r#"{"on": false, "marked": 0, "tokens": [], "last_read": null}"#), day()).unwrap();
+        assert!(!on.contains("rondo-mems"), "{on}");
+        let off = rondo_door(&board(r#"{"on": false, "marked": 0, "tokens": [], "last_read": null}"#), &Value::Null, day()).unwrap();
         assert!(off.contains(">꺼짐") && off.contains(r#"aria-checked="false""#) && off.contains("토큰 없음"), "{off}");
         assert!(off.contains(r#"data-door="rondo""#) && !off.contains("마지막으로 읽음"), "{off}");
+        let none = rondo_door(
+            &board(r#"{"on": false, "marked": 0, "tokens": [], "last_read": null}"#),
+            &board(r#"{"total": 0, "items": []}"#),
+            day(),
+        )
+        .unwrap();
+        assert!(none.contains("론도가 읽는 기억 0개") && !none.contains("<details"), "기억이 없으면 접기 없이 수만 {none}");
+    }
+
+    /// 론도가 읽는 기억: 줄 아래 접기에 수와 목록. 줄은 그 기억으로 가고, 태그는 론도·지식을 빼고 셋까지, 받은 글자는 글자로만.
+    /// 꺼져 있어도 무엇이 갈지 보인다. 접기가 있으면 줄에 수를 다시 적지 않는다. 줄이 넘으면 나머지는 수만.
+    #[test]
+    fn door_memories() {
+        let st = board(r#"{"on": false, "marked": 3, "tokens": [{"id": 3, "actor": "rondo"}], "last_read": null}"#);
+        let mems = board(
+            r#"{"total": 3, "items": [
+              {"id": 41, "title": "<b>배포</b>는 맥에서만", "tags": ["지식", "론도", "운영", "맥", "배포", "다섯째"]},
+              {"id": 40, "title": "", "tags": ["론도", "지식"]},
+              {"id": 7, "title": "커밋은 noreply 로", "tags": ["론도", "지식", "깃"]}]}"#,
+        );
+        let html = rondo_door(&st, &mems, day()).unwrap();
+        assert!(html.contains(r#"<details id="rondo-mems"><summary>론도가 읽는 기억 3</summary>"#), "{html}");
+        assert!(!html.contains("론도가 읽는 기억 3개"), "접기가 있으면 줄에 수를 다시 적지 않는다 {html}");
+        assert!(html.contains(">꺼짐<") && html.contains("<small></small>"), "아래 줄 자리는 남긴다(실패 글 자리) {html}");
+        let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} 없음: {html}"));
+        assert!(at("rondo-door") < at("rondo-mems") && at("/item/41") < at("/item/40") && at("/item/40") < at("/item/7"), "{html}");
+        assert!(html.contains(r#"data-move="mem:41""#) && html.contains(r#"<a class="lr" href="/item/41""#), "{html}");
+        assert!(html.contains("&lt;b&gt;배포&lt;/b&gt;는 맥에서만") && !html.contains("<b>배포"), "{html}");
+        assert!(html.contains("<small>운영, 맥, 배포</small>") && !html.contains("다섯째"), "{html}");
+        assert!(html.contains("제목 없음") && html.contains("<small>깃</small>"), "{html}");
+        assert!(!html.contains("그 밖"), "{html}");
+
+        let many: Vec<String> =
+            (1..=55).rev().map(|n| format!(r#"{{"id": {n}, "title": "기억 {n}", "tags": ["론도", "지식"]}}"#)).collect();
+        let many = board(&format!(r#"{{"total": 55, "items": [{}]}}"#, many.join(",")));
+        let html = rondo_door(&st, &many, day()).unwrap();
+        assert_eq!(html.matches(r#"data-move="mem:"#).count(), MEMS, "{html}");
+        assert!(html.contains("론도가 읽는 기억 55</summary>") && html.contains("그 밖 5개") && !html.contains("/item/5\""), "{html}");
     }
 }

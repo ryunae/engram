@@ -1481,6 +1481,17 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
     std::fs::write(w.work.join("tokens").join("user"), format!("{raw}\n")).unwrap();
     let door_on = || w.admin("select core.module_switch('rondo') ->> 'on'");
     let bots = || send(local, "GET", "/bots", None, &[], None).1.as_str().unwrap_or("").to_owned();
+    // 론도가 읽는 기억: 론도 태그를 단 확인된 기억은 접기에 보이고, 민감 태그가 붙은 것은 빠진다(론도 토큰의 /memories 와 같은 목록).
+    // 토큰 없이 남긴 기억은 제안(확인필요)이라 그 태그를 떼어 확인된 기억으로 만든다
+    let remember = |key: &str, title: &str| {
+        w.post("/remember", json!({"actor": "user", "source_key": key, "kind": "사실", "title": title}))["items"][0]["id"].clone()
+    };
+    let (shown, secret) = (remember("edit:rondo-mem", "론도에 줄 기억"), remember("edit:rondo-secret", "론도 민감 기억"));
+    w.admin(&format!(
+        "select set_config('engram.owner', 'on', true); \
+         update core.items set tags = array_remove(tags, '확인필요') || array['론도'] where id in ({shown}, {secret}); \
+         update core.items set tags = tags || array['민감'] where id = {secret} returning 1"
+    ));
     let opened = edit(local, json!({"op": "door", "on": true}));
     let was_on = door_on();
     let page_on = bots();
@@ -1488,17 +1499,25 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
     let page_off = bots();
     let bad_on = edit(local, json!({"op": "door", "on": "yes"}));
     let card = |p: &str, on: bool| p.contains(r#"id="rondo-door""#) && p.contains(&format!(r#"role="switch" aria-checked="{on}""#));
+    let mems = |p: &str| {
+        p.contains(r#"<details id="rondo-mems"><summary>론도가 읽는 기억 1</summary>"#)
+            && p.contains(&format!(r#"href="/item/{shown}""#))
+            && p.contains("론도에 줄 기억")
+            && !p.contains("론도 민감 기억")
+    };
     ck(
         c,
-        "E39b door 는 론도 연결을 켜고 끄고(봇이 한 일 화면 카드가 따라 바뀐다), on 이 참이나 거짓이 아니면 400",
+        "E39b door 는 론도 연결을 켜고 끄고(봇이 한 일 화면 카드가 따라 바뀐다), on 이 참이나 거짓이 아니면 400. 론도가 읽는 기억은 꺼져도 보이고 민감 태그는 빠진다",
         opened == (200, json!({"ok": true}))
             && was_on == "true"
             && card(&page_on, true)
             && shut == (200, json!({"ok": true}))
             && door_on() == "false"
             && card(&page_off, false)
+            && mems(&page_on)
+            && mems(&page_off)
             && bad_on.0 == 400,
-        (&opened, &was_on, &shut, &bad_on, card(&page_on, true), card(&page_off, false)),
+        (&opened, &was_on, &shut, &bad_on, card(&page_on, true), card(&page_off, false), mems(&page_on), mems(&page_off)),
     );
 
     // 봇 묶음: 봇이 한 일 화면은 봇마다 그날 묶음을 접어 두고, 묶음 화면의 「묶음 되돌리기」가 주인 이름표로 통째로 되돌린다
