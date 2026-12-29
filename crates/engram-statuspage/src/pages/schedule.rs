@@ -26,17 +26,16 @@ fn plan_text(p: &Plan) -> String {
     }
 }
 
-fn state_of(s: &Seen) -> (&'static str, &'static str) {
+/// 이름 옆에 다는 상태. 켜져 있거나 도는 것은 당연한 상태라 달지 않는다.
+fn state_of(s: &Seen) -> Option<(&'static str, &'static str)> {
     if !s.installed {
-        ("m", "설치 안 됨")
+        Some(("m", "설치 안 됨"))
     } else if s.disabled || !s.loaded {
-        ("m", "꺼짐")
-    } else if s.running {
-        ("ok", "실행 중")
-    } else if s.failed() {
-        ("warn", "실패")
+        Some(("m", "꺼짐"))
+    } else if !s.running && s.failed() {
+        Some(("warn", "실패"))
     } else {
-        ("ok", "켜짐")
+        None
     }
 }
 
@@ -78,7 +77,7 @@ fn controls(s: &Seen) -> String {
 }
 
 fn row(s: &Seen, now: date::Wall) -> String {
-    let (cls, state) = state_of(s);
+    let state = state_of(s).map_or(String::new(), |(cls, word)| format!(r#"<span class="{cls}">{word}</span>"#));
     let mut facts = vec![plan_text(&s.plan)];
     if s.installed
         && s.loaded
@@ -91,7 +90,9 @@ fn row(s: &Seen, now: date::Wall) -> String {
         let w = t.kst();
         facts.push(format!("마지막 기록 {}", when(w.date, w.h, w.mi, now.date)));
     }
-    if let Some(code) = &s.exit {
+    if s.failed()
+        && let Some(code) = &s.exit
+    {
         facts.push(format!("종료 코드 {code}"));
     }
     if let Some(n) = s.runs {
@@ -99,7 +100,7 @@ fn row(s: &Seen, now: date::Wall) -> String {
     }
     let tail = if s.tail.is_empty() { String::new() } else { format!(r#"<pre class="tail">{}</pre>"#, e(&s.tail.join("\n"))) };
     format!(
-        r#"<li class="job{}"><div class="jh"><b>{}</b><span class="{cls}">{state}</span></div><p class="m">{}</p><p class="m lbl">{}</p>{tail}{}</li>"#,
+        r#"<li class="job{}"><div class="jh"><b>{}</b>{state}</div><p class="m">{}</p><p class="m lbl">{}</p>{tail}{}</li>"#,
         if s.failed() { " bad" } else { "" },
         e(s.job.title),
         e(&facts.join(" | ")),
@@ -114,7 +115,7 @@ pub fn schedule_page(jobs: Option<&[Seen]>, said: Option<(&str, bool)>, now: dat
     let body = match jobs {
         Some(jobs) => {
             let rows: String = jobs.iter().map(|s| row(s, now)).collect();
-            format!(r#"<p class="sub">이 맥의 launchd 작업이에요. 시각은 이 맥 기준(KST)이에요.</p>{msg}<ul class="sched">{rows}</ul>"#)
+            format!(r#"{msg}<ul class="sched">{rows}</ul>"#)
         }
         None if !mine => r#"<p class="m">예약 작업은 주인 기기에서만 볼 수 있어요.</p>"#.to_owned(),
         None => format!(r#"{msg}<p class="m">이 기기에서는 launchd 를 쓸 수 없어요. 맥에서 열어 주세요.</p>"#),

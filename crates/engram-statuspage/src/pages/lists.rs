@@ -176,7 +176,8 @@ fn routine_form(r: &Value, version: &str) -> R<String> {
     let paused = is(at(r, "state")?, "paused");
     let (act, word) = if paused { ("resume", "다시 하기") } else { ("pause", "쉬기") };
     let days = at(r, "days")?;
-    let since = format!("{}, {}부터", if paused { "쉼".to_owned() } else { cli::days_text(days)? }, cli::md(at(r, "since")?)?);
+    // 요일은 눌린 요일 단추가 말하므로 다시 적지 않는다. 쉬는 루틴만 「쉼」을 앞에 둔다
+    let since = format!("{}{}부터", if paused { "쉼, " } else { "" }, cli::md(at(r, "since")?)?);
     let list = items(days)?;
     Ok(format!(
         r#"<form class="routine" data-key="{}" data-version="{version}" data-days="{}"><input type="text" name="label" maxlength="40" value="{}" aria-label="이름" required>{}<p class="m">{}</p><span class="acts"><button class="save">저장</button><button type="button" data-act="{act}">{word}</button><button type="button" data-act="remove">삭제</button></span>{SAID}</form>"#,

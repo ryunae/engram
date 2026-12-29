@@ -133,6 +133,8 @@ fn schedule_lists_allowed_jobs_with_state_and_controls() {
     assert!(body.contains("늘 켜 둠"));
     // 깔리지 않은 것도 줄로 남는다
     assert!(body.contains("설치 안 됨"));
+    // 켜져 있는 것은 당연한 상태라 배지가 없고, 성공한 종료 코드도 적지 않는다
+    assert!(!body.contains("켜짐") && !body.contains("종료 코드 0"), "{body}");
     // 실패한 작업은 종료 코드와 오류 로그 끝줄
     assert!(body.contains(r#"<li class="job bad">"#), "{body}");
     assert!(body.contains("종료 코드 1"));

@@ -1831,23 +1831,9 @@ fn routines_test_routines_page_rows() {
         ]
     );
     hasnt(&main, "걷기");
-    let mut all = engram_cli::args::Ns::default();
-    all.set("all", engram_core::json::Value::Bool(true));
-    let d = engram_core::json::loads(&settings().to_string()).unwrap();
-    let listed = engram_cli::render::render_routine_list(&d, &all).unwrap();
-    // `re.sub(r"^- | \[r\d+\]$", "", x)`
-    let strip = |x: &str| {
-        let x = x.strip_prefix("- ").unwrap_or(x);
-        match x.rfind(" [r") {
-            Some(i) if x.ends_with(']') && x[i + 3..x.len() - 1].chars().all(|c| c.is_ascii_digit()) && x.len() > i + 4 => {
-                x[..i].to_owned()
-            }
-            _ => x.to_owned(),
-        }
-    };
     let lines: Vec<String> = forms[..3].iter().map(|f| form_line(&f.2)).collect();
-    assert_eq!(lines, listed.lines().skip(1).map(strip).collect::<Vec<_>>());
-    assert_eq!(lines, ["피아노 월금, 10/15부터", "산책 매일, 9/14부터", "줄넘기 쉼, 10/22부터"]);
+    // 요일은 눌린 요일 단추(data-days)가 말해 줄에 다시 적지 않는다
+    assert_eq!(lines, ["피아노 10/15부터", "산책 9/14부터", "줄넘기 쉼, 10/22부터"]);
     let acts = |body: &str| {
         let head = r#"<button type="button" data-act=""#;
         let mut out = Vec::new();
@@ -2024,7 +2010,8 @@ fn views_test_weekly_review_gathers_the_week() {
             r#"<a href="/tasks">할 일에서 정리하기</a>"#,
             "검토할 프로젝트",
             "회고",
-            "이번 주 회고",
+            // 회고 줄은 줄 전체가 링크다(공용 `.lrows`)
+            r#"<li data-move="retro-50"><a class="lr" href="/item/50" rel="noreferrer"><span class="lt">이번 주 회고</span><small>10/28 | "#,
             r#"<a href="/retro">회고 쓰기</a>"#,
         ],
     );

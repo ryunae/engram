@@ -600,7 +600,7 @@ svg.spark polyline.end{stroke:var(--text-1);stroke-width:5}
 .wkg.hrs span{flex:none;height:var(--hh);padding:.15em .5em 0 0}
 .wkc{position:relative;min-width:0;padding:1px;background:repeating-linear-gradient(to bottom,transparent 0 calc(var(--hh) - 1px),var(--line-3) calc(var(--hh) - 1px) var(--hh)),var(--bg-raised)}
 .wkc.sel{background:repeating-linear-gradient(to bottom,transparent 0 calc(var(--hh) - 1px),var(--line-3) calc(var(--hh) - 1px) var(--hh)),linear-gradient(var(--fill-2),var(--fill-2)),var(--bg-raised)}
-.wkc .tv{margin:0 0 2px;padding:.1em .4em;border-left:3px solid var(--c-event);line-height:1.35;white-space:normal;overflow-wrap:anywhere;background:color-mix(in srgb,var(--c-event) 14%,var(--bg-raised))}
+.wkc .tv{margin:0 0 2px;padding:.1em .4em;line-height:1.35;white-space:normal;overflow-wrap:anywhere;background:color-mix(in srgb,var(--c-event) 14%,var(--bg-raised))}
 .wkc .tv:is(:focus-visible,.on){background:color-mix(in srgb,var(--c-event) 28%,var(--bg-raised))}
 @media (hover:hover){.wkc .tv:hover{background:color-mix(in srgb,var(--c-event) 28%,var(--bg-raised))}}
 .laid .wkc .tv{position:absolute;margin:0;box-shadow:0 0 0 1px var(--bg-raised)}
@@ -623,6 +623,7 @@ main:has(.calv){max-width:72em}
 .evt .tm{flex:none;white-space:nowrap}
 .evt>span:last-child{min-width:0}
 .evt::after{content:"";flex:none;width:6px;height:6px;margin:0 2px 0 auto;border-right:1.5px solid var(--text-3);border-bottom:1.5px solid var(--text-3);transform:rotate(-45deg)}
+@media (hover:hover){.evt:hover{background:var(--fill-1)}}
 .evd{display:grid;grid-template-columns:auto 1fr;gap:.1em .9em;margin:0;font-size:var(--fs-s)}
 .evd dt{color:var(--text-2)}
 .evd dd{margin:0}
@@ -1128,7 +1129,7 @@ form.pnew button{justify-self:stretch}
 .wk .cell{min-height:52px}
 .wkg{padding-right:.25em}
 .wkg.hrs span{padding-right:.25em}
-.wkc .tv{padding:0 .15em;border-left-width:2px}
+.wkc .tv{padding:0 .15em}
 .wkc .tv .tm{display:none}
 }
 @media (max-width:1199px){
