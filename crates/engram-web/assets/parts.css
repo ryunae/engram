@@ -686,31 +686,24 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
   .botc { margin-left: var(--sp-3); margin-right: var(--sp-3); }
   /* 여백이 있는 페이지는 본문 줄과 위 막대를 함께 넓힌다(아래 입력 칸은 어느 화면이나 같은 폭) */
   .wide main { max-width: calc(var(--page-w) + var(--margin-w) + var(--sp-4)); }
-  .wide .top { padding-left: max(var(--sp-3), calc((100% - var(--page-w) - var(--margin-w) - var(--sp-4)) / 2 + var(--sp-3))); padding-right: max(var(--sp-3), calc((100% - var(--page-w) - var(--margin-w) - var(--sp-4)) / 2 + var(--sp-3))); }
   .iwrap { display: grid; grid-template-columns: minmax(0, 1fr) var(--margin-w); gap: var(--sp-4); align-items: start; }
   .iwrap .margin { padding: var(--sp-3) 0 var(--sp-4); position: sticky; top: var(--sp-3); }
 
-  /* 세 칸: 왼쪽 지금 선은 쪽과 함께 내려가고, 가운데 고른 것과 오른쪽 기다림과 봇은 위 막대와 입력 칸 사이에 붙어 따로 내려간다.
-     비율 1 : 1.1 : 1 은 1200 에서도 칸마다 380px 넘게 남아 기다림 단추가 한 줄에 든다. 왼쪽 블록이 몇 개든 곁 둘은 줄 전체에 걸치고
-     남는 높이는 마지막 1fr 줄이 받는다(왼쪽 블록 사이가 벌어지지 않게) */
-  .tri .top, .cards .top {
-    padding-left: max(var(--sp-3), calc((100% - var(--wide-w)) / 2 + var(--sp-3)));
-    padding-right: max(var(--sp-3), calc((100% - var(--wide-w)) / 2 + var(--sp-3)));
-  }
-  .tri .top { position: sticky; top: 0; z-index: 6; background: var(--bg); }
+  /* 세 칸: 왼쪽 지금 선은 쪽과 함께 내려가고, 가운데 고른 것과 오른쪽 기다림과 봇은 화면 위와 입력 칸 사이에 붙어 따로 내려간다.
+     옆 메뉴(--rail-w) 오른쪽을 다 쓴다(상한 없음). 비율 0.85 : 1.1 : 1 은 1200 에서도 오른쪽 칸이 380px 넘게 남아 기다림 단추가 한 줄에 든다.
+     왼쪽 블록이 몇 개든 곁 둘은 줄 전체에 걸치고 남는 높이는 마지막 1fr 줄이 받는다(왼쪽 블록 사이가 벌어지지 않게) */
   main[data-tri] {
-    max-width: var(--wide-w);
+    max-width: none;
     display: grid; align-items: start;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.1fr) minmax(0, 1fr);
     grid-template-rows: repeat(12, auto) 1fr;
-    border-inline: 1px solid var(--line);
   }
   main[data-tri] > * { grid-column: 1; }
   main[data-tri] > .detail, main[data-tri] > .side {
     display: block; grid-row: 1 / -1;
-    position: sticky; top: var(--top-h);
+    position: sticky; top: 0;
     /* 칸 높이를 화면에 맞춰 내용이 짧아도 칸 선이 끝까지 간다 */
-    height: calc(100dvh - var(--top-h) - var(--dock-h)); overflow-y: auto; overscroll-behavior: contain;
+    height: calc(100dvh - var(--dock-h)); overflow-y: auto; overscroll-behavior: contain;
     border-left: 1px solid var(--line);
   }
   main[data-tri] > .detail { grid-column: 2; }
@@ -720,7 +713,7 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
   .triedit main[data-tri="item"] > .detail { grid-column: 2 / -1; }
   .triedit main[data-tri="item"] > .detail .item { max-width: calc(var(--page-w) + var(--margin-w)); }
   .triedit main[data-tri="item"] > .side { display: none; }
-  main[data-tri] .nowbar { top: var(--top-h); }
+  main[data-tri] .nowbar { top: 0; }
   .tri .iwrap { display: block; }
   .tri .iwrap .margin { position: static; padding: 0 var(--sp-3) var(--sp-4); }
   .dhd {
@@ -735,22 +728,17 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
 
   /* 카드 화면(봇 모두): 카드를 여러 줄로. 카드가 아닌 블록(알림, 모듈)은 한 줄을 다 쓴다 */
   .cards main {
-    max-width: var(--wide-w);
+    max-width: none;
     display: grid; align-items: start;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
   }
   .cards main > :not(.botc) { grid-column: 1 / -1; max-width: var(--page-w); }
 
-  /* 별자리: 왼쪽 지도(쪽과 따로 붙어 있음), 오른쪽 판. 판은 본문 폭(760)까지라 둘을 합친 폭을 가운데에 둔다 */
-  .stars { --stars-w: calc(460px + var(--sp-4) + var(--page-w)); }
-  .stars .top {
-    padding-left: max(var(--sp-3), calc((100% - var(--stars-w)) / 2 + var(--sp-3)));
-    padding-right: max(var(--sp-3), calc((100% - var(--stars-w)) / 2 + var(--sp-3)));
-  }
+  /* 별자리: 왼쪽 지도(쪽과 따로 붙어 있음), 오른쪽 판. 옆 메뉴 바로 옆에 붙이고 판은 넓은 목록 폭(--ld-listmax)까지 */
   main[data-stars] {
-    max-width: var(--stars-w);
+    max-width: none; margin: 0;
     display: grid; align-items: start; column-gap: var(--sp-4);
-    grid-template-columns: minmax(0, 460px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 460px) minmax(0, var(--ld-listmax));
     grid-template-rows: repeat(12, auto) 1fr;
   }
   main[data-stars] > * { grid-column: 2; }
@@ -793,6 +781,39 @@ main[data-tri="now"] > .detail, main[data-tri="item"] > .line, main[data-tri="it
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
   ::view-transition-old(vt-detail) { animation: vt-out var(--t-fast) var(--ease-exit) both; }
   ::view-transition-new(vt-detail) { animation: vt-in var(--t-large) var(--ease) both; }
+}
+
+/* 옆 메뉴(1200 이상, 12/29 시안 승인): 위 막대가 왼쪽 세로 막대가 된다. 아이콘 위, 이름 아래(옛 화면과 같은 자리). 바깥 모듈 칸은 접지
+   않고 다 보이고, 「연결」과 「옛 화면」은 맨 아래에 둔다. 본문은 그 오른쪽을 쓰고, 아래 입력 칸은 본문 칸 아래 한 줄로 붙는다.
+   움직임 묶음의 `.top { position: relative }` 보다 뒤에 두고 header.top 으로 이긴다. 패드 달력의 위 막대 여백(.calp .top)도 덮는다 */
+@media (min-width: 1200px) {
+  body { padding-left: var(--rail-w); }
+  header.top, .calp header.top {
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 6; width: var(--rail-w);
+    flex-direction: column; align-items: stretch; gap: 2px; min-height: 0;
+    padding: var(--sp-2) 6px var(--sp-3); border-bottom: 0; border-right: 1px solid var(--line);
+    background: var(--bg); overflow-y: auto; overscroll-behavior: contain;
+  }
+  header.top .mark { justify-content: center; font-size: 15px; margin-bottom: var(--sp-2); }
+  header.top .tabs, header.top .tabs.many { flex-direction: column; margin: 0; gap: 2px; }
+  header.top .tab, header.top .tabs.many .tab, header.top .lk {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    min-height: 58px; padding: 4px 2px; border-radius: var(--r-s); font-size: 12px; letter-spacing: -0.02em; text-align: center;
+  }
+  header.top .tab > span, header.top .lk > span { font-size: 12px; white-space: normal; justify-content: center; }
+  header.top .tab .ic, header.top .lk .ic { width: 22px; height: 22px; }
+  header.top .lk .ic { color: var(--sub); }
+  header.top .tab:hover, header.top .lk:hover { background: var(--sur); color: var(--ink); }
+  header.top .tabs .tfold { display: flex; }
+  header.top .cn { margin: auto 0 0; }
+  /* 아래 입력 칸: 가운데 떠 있던 칸이 본문 칸 아래 한 줄이 된다. 칸 안 글줄과 알림 줄은 본문 폭(760)까지 왼쪽에 붙인다 */
+  .dock { left: var(--rail-w); }
+  .cap { max-width: none; margin: 0; border-left: 0; border-right: 0; border-radius: 0; }
+  .cap > * { max-width: var(--page-w); }
+  .dock .seat { max-width: none; margin: 0; }
+  .dock > .toast, .dock > .offline, .dock > .bandw { margin: 0 var(--sp-4) var(--sp-2); max-width: var(--page-w); }
+  /* 달력은 옆 메뉴 오른쪽을 다 쓴다 */
+  .calp main { max-width: none; }
 }
 
 .row.ticking .ck .off { display: none; }
