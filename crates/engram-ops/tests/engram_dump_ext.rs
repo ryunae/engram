@@ -19,6 +19,7 @@ fn label(db: &str, ext: &str, v: &str) {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "맥 전용(/opt/homebrew/bin/age-keygen)")]
 fn engram_dump_ext() {
     let home = Tmp::new("dump-ext-test");
     let db = TestDb::empty("dumpext");

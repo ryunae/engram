@@ -99,6 +99,7 @@ fn tail(v: &[String], n: usize) -> &[String] {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "맥 전용(/opt/homebrew/bin/age-keygen)")]
 fn engram_dump_drive() {
     let home = Tmp::new("dump-drive-test");
     fs::create_dir_all(home.join("engram/current")).unwrap();

@@ -11,6 +11,7 @@ use engram_testkit::db::{TestDb, base};
 use engram_testkit::{Checks, Tmp, http, json};
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "맥 전용(설정에 primary_host 가 없으면 API 가 scutil 로 이름을 읽음)")]
 fn run_tests_api() {
     let mut c = Checks::new("run_tests_api");
     let db = TestDb::migrated("s0_api");

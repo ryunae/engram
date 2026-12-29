@@ -33,6 +33,7 @@ fn read(p: PathBuf) -> String {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "맥 전용(codesign)")]
 fn install_keeps_one_path_and_one_identity() {
     let tmp = Tmp::new("install-test");
     let root = tmp.path();

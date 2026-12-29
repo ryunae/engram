@@ -11,7 +11,7 @@
 ## 한눈에
 
 - 2026-10-27에 시작해 매일 쓰는 운영 중인 시스템이다. 이 저장소는 공개용으로 새로 만든 것이라 커밋 이력이 짧다. 그 전의 커밋 1,700여 개와 PR 570여 개는 개인 값이 섞여 있어 비공개 보관본에 남겼다.
-- Rust 워크스페이스 크레이트 11개와 모듈 1개, Rust 약 12만 줄, SQL 약 1만 6천 줄(마이그레이션 84개, DB 함수 파일 278개), 시험 함수 1,400여 개.
+- Rust 워크스페이스 크레이트 20개와 모듈 1개, Rust 약 24만 줄, SQL 약 2만 2천 줄(마이그레이션 123개, DB 함수 파일 404개), 시험 함수 2,300여 개(2026-12-29 기준).
 - Grok 같은 봇 여럿이 한 사람의 일을 함께 굴린다. 봇은 이름표마다 따로 낸 토큰으로 API에 붙고, 토큰의 범위(읽기, 작업판, 받은 내역 넣기 등)만큼만 쓴다. 봇이 무엇을 바꿨는지는 지울 수 없는 변경 기록에 남고, 두 봇이 같은 것을 동시에 바꾸면 늦은 쪽이 409를 받는다.
 - 사람이 쓰는 화면, 봇이 쓰는 CLI와 MCP, 코딩 에이전트의 작업판이 모두 같은 API와 같은 Postgres를 본다.
 
@@ -194,6 +194,35 @@ git config engram.denylist <목록 파일 또는 디렉터리>   # 또는 ENGRAM
 git config core.hooksPath .githooks                   # pre-commit 은 --staged, pre-push 는 --push
 ```
 
+## 저장소 구성
+
+| 경로 | 무엇 |
+|---|---|
+| `crates/engram-api` | HTTP API |
+| `crates/engram-cli` | 봇이 부르는 CLI(API 의 클라이언트) |
+| `crates/engram-mcp` | MCP 서버: stdio(`engram-mcp`, 읽기 도구와 `remember`·`capture`·`set`·`work_post`·`work_claim`·`work_done`)와 켜야 여는 읽기 전용 바깥 문(`engram-mcp-http`) |
+| `crates/engram-statuspage` | 화면(API 의 클라이언트, DB 에 붙지 않음) |
+| `crates/engram-web` | 새 화면(따로 8772). 옛 화면으로 돌아가 걷어낼 예정 |
+| `crates/engram-share` | 공유 링크의 공개 쪽(`engram-share`). 의존을 적게 두려고 화면과 나눔 |
+| `crates/engram-restore` | 매일 복원 점검(`engram-restore-check`). 화면의 복원 단추도 같은 코드를 부름 |
+| `crates/engram-ics` | 일정 구독(`/calendar.ics`)과 반복 규칙. 화면 서버가 같은 길에 닮 |
+| `crates/engram-band` | 장애 띠(「시스템 확인 필요」) 줄. 두 화면이 state 파일과 API 답으로 같은 줄을 만듦 |
+| `crates/engram-link` | 바깥 모듈과 주고받는 형식과 검사. 정본은 그 안 `contract/`의 예시 JSON |
+| `crates/engram-mdhtml` | 본문 마크다운을 HTML 로(화면과 공유 서버) |
+| `crates/engram-base` | 날짜·시간대·설정·장애 기록 공용 조각(화면과 위 서비스들이 씀) |
+| `crates/engram-models` | 임베딩·재순위 모델 서버(MLX, 맥 전용) |
+| `crates/engram-ops` | 운영 도구: 마이그레이션, 백업 정리, `check-boundary`, `check-tests` |
+| `crates/engram-compile` | 원고를 txt·docx·hwpx·pdf·epub 하나로 묶기 |
+| `crates/engram-sim` | 봇 여럿과 사람이 시험 DB 를 같이 쓰는 시뮬레이션(「시뮬레이션」) |
+| `crates/engram-core` | API·CLI·도구가 같이 쓰는 코드(JSON, 설정, DB 연결 등) |
+| `crates/engram-url` | 주소 읽기와 Host·Origin 검사(모델 서버는 engram-core 없이 이것만 씀) |
+| `crates/engram-testkit` | 시험 도우미(임시 DB, 브라우저) |
+| `crates/engram-work-hook` | 코딩 세션을 작업판에 남기는 훅(「작업판 훅」) |
+| `modules/scriv` | 스크리브너 꾸러미 가져오기·내보내기 |
+| `engram/migrations`, `engram/functions` | 스키마 SQL 과 DB 함수 원본(`<스키마>/<이름>.sql`) |
+| `skills/` | 봇이 읽는 절차(`SKILL.md`) |
+| `bin/`, `launchd/` | 맥 운영 스크립트와 launchd plist 견본 |
+
 ## 설치
 
 PostgreSQL 18, PGroonga, pgvector, age, cmake는 Homebrew로 깐다. Rust는 rustup으로 깔면 `rust-toolchain.toml`의 판을 저절로 쓴다. 모델 서버(`engram-models`)는 MLX를 쓰므로 Xcode의 Metal Toolchain도 있어야 한다.
@@ -365,7 +394,7 @@ cargo clippy -j 4 --workspace --all-targets --locked -- -D warnings
 - 연결 상태 `GET /rondo`(지금 상태, 마지막으로 바꾼 때, 갈 기억 수, 살아 있는 론도 토큰, 마지막으로 읽어 간 때), 갈 기억 목록 `GET /rondo/memories`(론도 토큰의 `/memories`와 같은 번호·제목·태그, 닫혀 있어도 보인다), 여닫기 `POST /rondo/switch`(본문 `on` 참·거짓)는 주인만이다. 바꾼 기록은 `core.module_switches`에 쌓인다(마이그레이션 118).
 - 닫으면 다음 부름부터 막는다. 이미 넘어간 글은 돌아오지 않는다.
 - 작업 목록(`board.read.v1`, 정본 예시 `crates/engram-link/contract/board-read/`): 연결이 열려 있을 때만 엔그램이 `[rondo] board`(론도 작업실의 `GET /api/board`, 토큰 없음)를 읽는다. 론도는 엔그램에 보내지 않는다. 여는 순간, 「론도」 칸이나 「할 일」이나 옛 화면 대시보드를 사람이 열 때(1분에 한 번까지, 2.5초까지 기다린다), 그리고 한 시간마다 묻는다. 일마다 묶음(나를 기다림, 하는 중, 끝남), 제목, 저장소, 바뀐 때와 있으면 상태, 단계, 작업실 주소(`[rondo] room` 안의 https만 링크), PR 주소(GitHub PR 모양만)를 받는다. 다 못 읽으면(답 없음, 503 맥이 폴더를 막음, 403 같은 거절, 약속과 다른 답, 256KB 넘음) 상태 코드와 까닭을 적고 로그에 한 줄 남기며 마지막 목록을 그대로 보이고 메뉴 칸에 경고 그림이 뜬다. 승인은 작업실에서만 하고 엔그램에는 단추가 없다.
-- 옛 화면 대시보드(오늘)의 「AI 작업」 카드: 작업실의 일을 한 줄씩(나를 기다림, 하는 중, 끝남 최근 5개는 접어 둠) 보인다. 줄 전체가 작업실의 그 일(끝난 일은 PR)로 가는 링크이고 칩은 나를 기다림에만 붙는다. 스위치가 꺼졌으면 그렇다는 한 줄만 있다. 이 카드와 받은 줄 칩은 주인 범위(`/rondo/board`, `/shares`)를 읽는다. 화면은 주인 기기(고칠 수 있는 기기)에서는 소유자 토큰(`token_dir/<owner_actor>`)을 실어 읽고, 다른 기기에서는 화면 실행 환경의 토큰(`ENGRAM_TOKEN`·`ENGRAM_TOKEN_FILE`)이 있으면 그것으로 읽는다. 그 토큰으로 못 읽으면 카드만 빠진다.
+- 옛 화면 대시보드(오늘)의 「AI 작업」 카드: 작업실의 일을 한 줄씩(나를 기다림, 하는 중, 끝남 최근 5개는 접어 둠) 보인다. 줄 전체가 작업실의 그 일(끝난 일은 PR)로 가는 링크이고 칩은 나를 기다림에만 붙는다. 스위치가 꺼졌으면 그렇다는 한 줄만 있다. 이 카드와 받은 줄 칩은 주인 범위(`/rondo/board`, `/shares`)를 읽는다. 화면은 주인 기기(고칠 수 있는 기기)에서는 소유자 토큰(`token_dir/<owner_actor>`)을 실어 읽고, 다른 기기에서는 화면 실행 환경의 토큰(`ENGRAM_TOKEN`·`ENGRAM_TOKEN_FILE`)이 있으면 그것으로 읽는다. 견본 `launchd/com.example.engram-statuspage.plist`의 `ENGRAM_TOKEN_FILE` 자리표시를 그 토큰 파일로 바꾼다. 그 토큰으로 못 읽으면 카드만 빠진다.
 - 옛 화면 「할 일」 맨 아래 「AI가 끝낸 일」 카드: 최근 7일 끝난 일(`GET /rondo/lines?limit=20&fresh=1`)을 같은 줄 모양으로 보인다. 연결이 꺼졌거나 끝난 일이 없거나 위 토큰 규칙으로 못 읽으면 카드가 없다.
 - 「할 일」의 「론도가 끝낸 일」: 연결을 켠 뒤에 끝난 일(job이 있는 것)만 한 줄씩(제목, 저장소, 끝난 때, PR 링크) `core.link_jobs`(마이그레이션 124)에 남고, 최근 7일 것이 주인 화면의 「할 일」 맨 아래에 붙는다. 켜기 전에 끝난 일은 새 PR이 붙어야 보인다. 끄면 줄을 내지 않는다. 줄은 할 일 표(`core.items`)에 들어가지 않으니 봇의 찾기, 할 일, 일정 읽기에 나오지 않는다.
 - 길(주인만): `GET /rondo/board`(읽어 온 목록과 머리, 스위치가 켜졌는지 `on`, `fresh=1`이면 먼저 물어 봄), `GET /rondo/lines?days=7&limit=20`(할 일에 붙는 줄, `fresh=1`). `GET /rondo`의 `reads`에 목록의 머리가 실린다.
