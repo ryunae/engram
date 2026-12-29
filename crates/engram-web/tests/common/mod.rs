@@ -7,6 +7,7 @@ pub mod import;
 pub mod ledger;
 pub mod memory;
 pub mod ms;
+pub mod projects;
 pub mod review;
 pub mod routines;
 pub mod types;
@@ -2543,6 +2544,8 @@ pub fn fake_api_live(status: u16) -> (Fake, Seen, Calls, Arc<std::sync::atomic::
                 v
             }
             "/projects" if r.path.contains("subkinds=person,place") => people(),
+            // 별 판의 「프로젝트」 구역
+            "/projects" if r.path.contains("subkinds=project,client,repo") => projects::project_lists(),
             "/activity" => activity(),
             "/stars" => stars(),
             "/note_tree" => note_tree(),

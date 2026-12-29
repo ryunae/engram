@@ -583,8 +583,8 @@ pub const NOTES_SORT_TITLE: &str = "제목순";
 pub const NOTES_SORT_LINKS: &str = "연결 많은 순";
 pub const NOTES_FILTER: &str = "거르기";
 pub const NOTES_TAGS: &str = "태그";
-pub const NOTES_AREA: &str = "영역";
-pub const NOTES_AREA_ALL: &str = "모든 영역";
+pub const NOTES_AREA: &str = "별";
+pub const NOTES_AREA_ALL: &str = "모든 별";
 pub const NOTES_PROJECT: &str = "프로젝트";
 pub const NOTES_PROJECT_ALL: &str = "모든 프로젝트";
 /// 사는 곳도 영역도 없는 노트(옛 화면 나무의 「정리 안 됨」).
@@ -728,6 +728,154 @@ pub fn rt_say(code: &str) -> &'static str {
         "routine_bad_name" => "이름은 1~40자입니다.",
         "routine_same" => "바뀐 것이 없습니다.",
         "routine_bad" => "보낸 값이 맞지 않아 바꾸지 않았습니다.",
+        c => reason(c),
+    }
+}
+
+// 프로젝트(2026-12-29 옛 화면 「분류」의 프로젝트, 거래처, 저장소와 프로젝트 페이지에서 옮김)
+pub const PJ_TITLE: &str = "프로젝트";
+pub const PJ_KIND_PROJECT: &str = "프로젝트";
+pub const PJ_KIND_CLIENT: &str = "거래처";
+pub const PJ_KIND_REPO: &str = "저장소";
+pub const PJ_KINDS: &str = "프로젝트 종류";
+pub const PJ_NEW_PROJECT: &str = "새 프로젝트 이름";
+pub const PJ_NEW_CLIENT: &str = "새 거래처 이름";
+pub const PJ_NEW_REPO: &str = "새 저장소 이름";
+pub const PJ_REVIEW: &str = "검토할 프로젝트";
+pub const PJ_NO_STAR: &str = "별 없음";
+pub const PJ_PAUSED: &str = "보류";
+pub const PJ_ENDED: &str = "완료, 보관";
+pub const PJ_EMPTY_PROJECT: &str = "진행 중인 프로젝트가 없습니다";
+pub const PJ_EMPTY_CLIENT: &str = "진행 중인 거래처가 없습니다";
+pub const PJ_EMPTY_REPO: &str = "진행 중인 저장소가 없습니다";
+pub const PJ_STATUS: &str = "상태";
+pub const PJ_DUE: &str = "마감";
+pub const PJ_DUE_HINT: &str = "2027-01-15처럼. 비우면 마감 없음";
+pub const PJ_TYPE: &str = "양식";
+pub const PJ_ALIASES: &str = "별칭";
+pub const PJ_PARENT: &str = "상위";
+pub const PJ_PARENT_NONE: &str = "상위 없음";
+pub const PJ_REPOS: &str = "저장소";
+pub const PJ_REPOS_HINT: &str = "owner/name, 쉼표로 여러 개";
+pub const PJ_SUMMARY: &str = "요약";
+pub const PJ_NAME: &str = "이름";
+pub const PJ_STAR: &str = "별";
+pub const PJ_STAR_MORE: &str = "별 더 붙이기";
+pub const PJ_LOG: &str = "작업일지";
+pub const PJ_EDIT_OPEN: &str = "고치기";
+pub const PJ_LOG_OPEN: &str = "작업일지 남기기";
+pub const PJ_CANCEL: &str = "그만두기";
+pub const PJ_DROPPED: &str = "그만둠";
+pub const SEC_PJ_CHILDREN: &str = "하위 프로젝트";
+pub const SEC_PJ_TASKS: &str = "할 일";
+pub const SEC_PJ_EVENTS: &str = "일정";
+pub const SEC_PJ_NOTES: &str = "노트";
+pub const SEC_PJ_LOGS: &str = "작업일지";
+pub const SEC_PJ_SAID: &str = "언급된 글";
+pub const SEC_PJ_NEWEST: &str = "새것부터";
+pub const SEC_STAR_PROJECTS: &str = "프로젝트";
+pub const PJ_DONE_FOLD: &str = "끝낸 일";
+pub const PJ_CHANGES: &str = "변경 기록";
+pub const PJ_TASKS_EMPTY: &str = "할 일이 없습니다";
+pub const PJ_EMPTY_ROWS: &str = "없습니다";
+pub const DETAIL_PROJECT: &str = "고른 프로젝트";
+pub const CAP_PROJECT_PLACEHOLDER: &str = "이 프로젝트에 할 일 적기";
+pub const ACT_PJ_NEW: &str = "만들기";
+pub const ACT_PJ_SET: &str = "저장";
+pub const ACT_PJ_LOG: &str = "남기기";
+pub const ACT_PJ_KEEP: &str = "계속";
+pub const ACT_PJ_STAGE: &str = "단계 바꾸기";
+pub const ACT_PJ_HOLD: &str = "보류";
+pub const ACT_PJ_FINISH: &str = "완료";
+pub const ACT_PJ_RESUME: &str = "다시 진행";
+/// 「계속」이 남기는 작업일지 한 줄(옛 화면과 같은 글).
+pub const PJ_KEEP_NOTE: &str = "검토: 계속 진행";
+
+pub fn pj_open(n: usize) -> String {
+    format!("남은 일 {n}")
+}
+
+pub fn pj_blocked(n: usize) -> String {
+    format!("막힘 {n}")
+}
+
+pub fn pj_done(n: usize) -> String {
+    format!("완료 {n}")
+}
+
+pub fn pj_due(day: &str) -> String {
+    format!("마감 {day}")
+}
+
+pub fn pj_last(when: &str) -> String {
+    format!("마지막 기록 {when}")
+}
+
+/// 검토할 프로젝트 카드의 머리(`14일 넘게 기록 없음`).
+pub fn pj_quiet(days: i32) -> String {
+    format!("{days}일째 기록 없음")
+}
+
+pub fn pj_changes(n: usize, full: bool) -> String {
+    if full { format!("최근 {n}") } else { n.to_string() }
+}
+
+/// 마감 칸(`2027년 1월 15일, 17일 남음`, `12월 31일, 오늘 마감`, `12월 20일, 9일 지남`).
+pub fn pj_due_left(day: &str, left: i32) -> String {
+    match left {
+        0 => format!("{day}, 오늘 마감"),
+        n if n > 0 => format!("{day}, {n}일 남음"),
+        n => format!("{day}, {}일 지남", -n),
+    }
+}
+
+/// 변경 기록 줄의 바뀐 칸 이름.
+pub fn pj_field(key: &str) -> &'static str {
+    match key {
+        "title" => "이름",
+        "status" => "상태",
+        "day" => "마감",
+        "body" => "요약",
+        "props" => "칸",
+        "type" => "양식",
+        "aliases" => "별칭",
+        "parent" => "상위",
+        "area" => "별 붙임",
+        "area_removed" => "별 뗌",
+        _ => "",
+    }
+}
+
+pub const PJ_MADE: &str = "만듦";
+pub const PJ_FIXED: &str = "고침";
+pub const PJ_TASK_DONE: &str = "끝냄";
+
+pub fn pj_did(code: &str) -> &'static str {
+    match code {
+        "project_made" => "만들었습니다.",
+        "project_logged" => "작업일지를 남겼습니다.",
+        "project_kept" => "계속 진행으로 남겼습니다.",
+        "project_held" => "보류로 바꿨습니다.",
+        "project_finished" => "완료로 바꿨습니다.",
+        "project_resumed" => "다시 진행합니다.",
+        _ => "저장했습니다.",
+    }
+}
+
+/// 프로젝트 쓰기의 거절 글. 프로젝트만의 까닭이 아니면 공용 글이다.
+pub fn pj_say(code: &str) -> &'static str {
+    match code {
+        "project_bad_name" => "이름은 1~120자입니다.",
+        "project_name_taken" => "같은 이름(별칭)을 쓰는 것이 있습니다. 다른 이름을 써 주세요.",
+        "project_same" => "바뀐 것이 없습니다.",
+        "project_bad_due" => "마감은 2027-01-15처럼 적어 주세요.",
+        "project_bad_repos" => "저장소는 owner/name 꼴로 적어 주세요.",
+        "project_bad_star" => "그 별에는 붙일 수 없습니다.",
+        "project_bad_parent" => "그 상위로는 옮길 수 없습니다.",
+        "project_no_stage" => "이 양식에는 그 단계가 없습니다.",
+        "project_empty_log" => "작업일지 글이 비었습니다.",
+        "project_bad" => "보낸 값이 맞지 않아 바꾸지 않았습니다.",
+        "project_gone" => "없는 프로젝트입니다.",
         c => reason(c),
     }
 }
@@ -936,7 +1084,9 @@ pub const KIND_LOG: &str = "작업일지";
 pub const KIND_EVENT: &str = "일정";
 pub const KIND_PROPOSAL: &str = "제안";
 pub const KIND_CHANGES: &str = "봇이 바꾼 것";
+pub const KIND_HISTORY: &str = "바꾼 것";
 pub const KIND_STAR: &str = "별";
+pub const KIND_PROJECT: &str = "프로젝트";
 pub const KIND_SCREEN: &str = "옛 화면";
 
 // 동작 단추

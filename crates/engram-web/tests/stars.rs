@@ -66,9 +66,10 @@ fn the_map_puts_pinned_stars_first_and_keeps_the_rest_small() {
     assert!(html.contains("aria-label=\"요리 연습 | 233개 | 오늘 1\""), "고리는 글로도 적는다");
     // 나누기를 권하는 별은 목록 줄에 적는다
     assert_eq!(html.matches("나누기 권함").count(), 1, "{html}");
-    // 칩: 떠 있는 것(노트 5 + 할 일 2 + 일정 1), 작은 별(사진, 일 공부), 기억, 식단과 루틴(수 없음)
+    // 칩: 떠 있는 것(노트 5 + 할 일 2 + 일정 1), 작은 별(사진, 일 공부), 기억, 식단과 루틴, 리뷰, 프로젝트(수 없음)
     let codes = attr_all(&html, "chip", "data-code");
-    assert_eq!(codes, ["floating", "small", "memory", "meals", "routines", "review"]);
+    assert_eq!(codes, ["floating", "small", "memory", "meals", "routines", "review", "projects"]);
+    assert!(html.contains("href=\"/projects\""), "{html}");
     assert!(html.contains("href=\"/about/_routines\""), "{html}");
     assert!(html.contains("href=\"/about/_review\""), "{html}");
     assert!(html.contains("href=\"/about/_floating\"") && html.contains("<b>8</b>") && html.contains("<b>2</b>"));
@@ -105,7 +106,9 @@ fn a_big_star_board_shows_its_children_and_who_linked() {
     assert_eq!(r.status, 200, "{}", r.text());
     let html = r.text();
     assert_eq!(attr_all(&html, "star", "data-id"), ["701"]);
-    assert_eq!(sections(&html), ["tasks", "events", "notes", "sets"]);
+    // 프로젝트 구역은 할 일 아래(가짜 API 의 「식단 정리」가 요리 연습 아래 별에 붙어 있다)
+    assert_eq!(sections(&html), ["tasks", "star-projects", "events", "notes", "sets"]);
+    assert!(html.contains("data-id=\"5807\"") && html.contains("data-id=\"5802\""), "큰 별은 아래 별 것도");
     // 아래 별 칩: 모두(지금), 아래 별 밖, 아래 별 둘. 아래 별은 큰 별 아래 주소
     assert_eq!(attr_all(&html, "chip", "data-code"), ["all", "own", "sub", "sub"]);
     assert!(html.contains(&format!("href=\"{base}/{}\"", seg("식단 기록"))));
@@ -141,6 +144,8 @@ fn a_big_star_board_shows_its_children_and_who_linked() {
     let own = get(s.local, &format!("{base}?own=1")).text();
     assert!(own.contains(&format!("href=\"{base}?own=1\" data-role=\"chip\" data-code=\"own\" aria-current=\"page\"")), "{own}");
     assert!(!own.contains("data-id=\"802\""));
+    // 프로젝트 구역도 아래 별 밖만(「식단 정리」 5802 는 아래 별 「식단 기록」에, 「마감 지난 일」 5807 은 큰 별에 바로)
+    assert!(own.contains("data-id=\"5807\"") && !own.contains("data-id=\"5802\""), "{own}");
 
     // 아래 별: 위 길에 큰 별, 다른 큰 별 아래 주소는 없다
     let sub = get(s.local, &format!("{base}/{}", seg("식단 기록")));
@@ -173,7 +178,9 @@ fn the_side_map_is_a_fragment_inside_the_big_star() {
     // 메뉴의 바깥 모듈 칸 읽기와 장애 띠 재료는 어느 화면이나 따로 있다
     let paths: Vec<String> = seen.lock().unwrap().iter().map(|(p, _)| p.clone()).filter(|p| !beside_page(p)).collect();
     assert!(paths.iter().all(|p| !p.starts_with("/stars")), "{paths:?}");
-    assert_eq!(paths.len(), 1, "{paths:?}");
+    // 별 판 하나와 그 별의 프로젝트를 고르는 목록 하나
+    assert_eq!(paths.len(), 2, "{paths:?}");
+    assert!(paths[1].starts_with("/projects?"), "{paths:?}");
 }
 
 #[test]

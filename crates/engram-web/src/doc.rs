@@ -47,6 +47,10 @@ pub enum Kind {
     Screen,
     /// 사람과 장소(잇기 양식의 고를 줄).
     Person,
+    /// 프로젝트, 거래처, 저장소(`/projects`).
+    Project,
+    /// 사람이나 봇이 항목을 바꾼 기록 한 줄(프로젝트 화면 「변경 기록」).
+    History,
 }
 
 impl Kind {
@@ -62,6 +66,8 @@ impl Kind {
             Kind::Star => "star",
             Kind::Screen => "screen",
             Kind::Person => "person",
+            Kind::Project => "project",
+            Kind::History => "history",
         }
     }
 
@@ -77,6 +83,8 @@ impl Kind {
             Kind::Star => words::KIND_STAR,
             Kind::Screen => words::KIND_SCREEN,
             Kind::Person => words::LINK_PERSON,
+            Kind::Project => words::KIND_PROJECT,
+            Kind::History => words::KIND_HISTORY,
         }
     }
 }
@@ -369,6 +377,10 @@ pub enum Block {
     Later(Later),
     /// 식단 표(`/about/_meals`, 날마다 끼니 칸). 내용과 .md·.json 은 `meals`, HTML 은 `parts::meals`.
     Meals(Box<crate::meals::MealsView>),
+    /// 프로젝트 목록(`/projects`, 한 종류). 내용과 .md·.json 은 `views::projects`, HTML 은 `parts::projects`.
+    Projects(Box<crate::views::projects::ListView>),
+    /// 프로젝트 화면 하나(`/projects/<번호>`).
+    Project(Box<crate::views::projects::PageView>),
 }
 
 /// 찾기 칸(공용 부품). 찾는 말 칸 하나와 찾기 단추(GET 양식), 그 아래 칩 줄. 칩은 거르기이고 누르면 같은 찾는 말로 다시 연다.
@@ -1332,6 +1344,8 @@ pub struct Doc {
     pub you: You,
     /// 입력 칸의 한 번 쓰는 열쇠(같은 글을 두 번 보내도 한 번만 들어간다). 입력 칸이 없는 페이지는 없다.
     pub capture_key: Option<String>,
+    /// 입력 칸이 그 프로젝트에 넣는다(프로젝트 화면). 프로젝트 번호다.
+    pub capture_project: Option<String>,
     pub toast: Option<Toast>,
     /// 데스크톱에서 본문 옆에 여백 칸이 있는 페이지(항목과 봇 제안).
     pub wide: bool,
@@ -1360,6 +1374,7 @@ impl Doc {
             poll: None,
             you,
             capture_key: None,
+            capture_project: None,
             toast: None,
             wide: false,
             tri: None,
@@ -1395,6 +1410,7 @@ impl Doc {
             poll: None,
             you: You::nobody(),
             capture_key: None,
+            capture_project: None,
             toast: None,
             wide: false,
             tri: None,
@@ -1442,8 +1458,10 @@ impl Doc {
     pub fn all_rows(&self) -> Vec<&Row> {
         let mut out: Vec<&Row> = self.sections().flat_map(Section::rows).collect();
         for b in &self.blocks {
-            if let Block::Cal(v) = b {
-                out.extend(v.rows());
+            match b {
+                Block::Cal(v) => out.extend(v.rows()),
+                Block::Project(v) => out.extend(v.rows()),
+                _ => {}
             }
         }
         out
@@ -1492,6 +1510,8 @@ impl Doc {
                 Block::Types(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::Routines(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::NoteImport(v) => v.acts().into_iter().for_each(|a| add(a.action)),
+                Block::Projects(v) => v.acts().into_iter().for_each(|a| add(a.action)),
+                Block::Project(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 _ => {}
             }
         }
@@ -2358,6 +2378,30 @@ fn module_md(m: &LinkView) -> String {
     out
 }
 
+/// 구역 하나의 .json(공용, 프로젝트 화면도 쓴다).
+pub(crate) fn section_json(s: &Section) -> Value {
+    Value::dict([
+        ("role", Value::str(role::SECTION)),
+        ("section", Value::str(s.role)),
+        ("title", Value::str(s.title)),
+        (
+            "groups",
+            Value::List(
+                s.groups
+                    .iter()
+                    .map(|g| {
+                        Value::dict([("label", opt(g.label.as_deref())), ("rows", Value::List(g.rows.iter().map(row_json).collect()))])
+                    })
+                    .collect(),
+            ),
+        ),
+        ("more", Value::int(s.more as i128)),
+        ("more_href", opt(s.more_href.as_deref())),
+        ("next", opt(s.next.as_deref())),
+        ("empty", Value::str(s.empty)),
+    ])
+}
+
 fn block_json(b: &Block) -> Value {
     match b {
         Block::Item(it) => item_json(it),
@@ -2424,26 +2468,7 @@ fn block_json(b: &Block) -> Value {
                 ),
             ),
         ]),
-        Block::Section(s) => Value::dict([
-            ("role", Value::str(role::SECTION)),
-            ("section", Value::str(s.role)),
-            ("title", Value::str(s.title)),
-            (
-                "groups",
-                Value::List(
-                    s.groups
-                        .iter()
-                        .map(|g| {
-                            Value::dict([("label", opt(g.label.as_deref())), ("rows", Value::List(g.rows.iter().map(row_json).collect()))])
-                        })
-                        .collect(),
-                ),
-            ),
-            ("more", Value::int(s.more as i128)),
-            ("more_href", opt(s.more_href.as_deref())),
-            ("next", opt(s.next.as_deref())),
-            ("empty", Value::str(s.empty)),
-        ]),
+        Block::Section(s) => section_json(s),
         Block::Map(m) => map_json(m),
         Block::Star(h) => star_json(h),
         Block::Split(f) => split_json(f),
@@ -2464,6 +2489,8 @@ fn block_json(b: &Block) -> Value {
         Block::Ms(v) => crate::ms::to_json(v),
         Block::Types(v) => crate::note_types::to_json(v),
         Block::Routines(v) => crate::routines::to_json(v),
+        Block::Projects(v) => crate::views::projects::list_json(v),
+        Block::Project(v) => crate::views::projects::page_json(v),
         Block::Review(p) => crate::views::review::to_json(p),
         Block::Links(l) => Value::dict([
             ("role", Value::str(l.role)),
@@ -2933,6 +2960,35 @@ fn md_inline(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ").replace('|', "/")
 }
 
+/// 구역 하나의 .md(공용, 프로젝트 화면도 쓴다).
+pub(crate) fn section_md(out: &mut String, s: &Section) {
+    out.push_str(&format!("## {}\n\n", s.title));
+    if s.rows().next().is_none() {
+        out.push_str(&format!("{}\n\n", s.empty));
+        return;
+    }
+    for g in &s.groups {
+        if g.rows.is_empty() {
+            continue;
+        }
+        if let Some(l) = &g.label {
+            out.push_str(&format!("### {l}\n\n"));
+        }
+        for r in &g.rows {
+            row_md(out, r);
+        }
+        out.push('\n');
+    }
+    match (&s.more_href, s.more) {
+        (Some(h), n) => out.push_str(&format!("[{}]({h})\n\n", words::more_link(n))),
+        (None, n) if n > 0 => out.push_str(&format!("{}\n\n", words::more(n))),
+        _ => {}
+    }
+    if let Some(n) = &s.next {
+        out.push_str(&format!("[{}]({n})\n\n", words::NEXT_PAGE));
+    }
+}
+
 pub(crate) fn row_md(out: &mut String, r: &Row) {
     let mut cells: Vec<String> = Vec::new();
     if let Some(t) = &r.time {
@@ -3023,33 +3079,7 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
                 }
                 out.push('\n');
             }
-            Block::Section(s) => {
-                out.push_str(&format!("## {}\n\n", s.title));
-                if s.rows().next().is_none() {
-                    out.push_str(&format!("{}\n\n", s.empty));
-                    continue;
-                }
-                for g in &s.groups {
-                    if g.rows.is_empty() {
-                        continue;
-                    }
-                    if let Some(l) = &g.label {
-                        out.push_str(&format!("### {l}\n\n"));
-                    }
-                    for r in &g.rows {
-                        row_md(&mut out, r);
-                    }
-                    out.push('\n');
-                }
-                match (&s.more_href, s.more) {
-                    (Some(h), n) => out.push_str(&format!("[{}]({h})\n\n", words::more_link(n))),
-                    (None, n) if n > 0 => out.push_str(&format!("{}\n\n", words::more(n))),
-                    _ => {}
-                }
-                if let Some(n) = &s.next {
-                    out.push_str(&format!("[{}]({n})\n\n", words::NEXT_PAGE));
-                }
-            }
+            Block::Section(s) => section_md(&mut out, s),
             Block::Send(v) => out.push_str(&send_md(v)),
             Block::Notes(v) => out.push_str(&crate::notes::to_md(v)),
             Block::NoteList(v) => out.push_str(&crate::note_list::to_md(v)),
@@ -3074,6 +3104,8 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Ms(v) => out.push_str(&crate::ms::to_md(v)),
             Block::Types(v) => out.push_str(&crate::note_types::to_md(v)),
             Block::Routines(v) => out.push_str(&crate::routines::to_md(v)),
+            Block::Projects(v) => out.push_str(&crate::views::projects::list_md(v)),
+            Block::Project(v) => out.push_str(&crate::views::projects::page_md(v)),
             Block::Review(p) => out.push_str(&crate::views::review::to_md(p)),
             Block::Links(l) => {
                 l.rows.iter().for_each(|(t, u)| out.push_str(&format!("- [{t}]({u})\n")));

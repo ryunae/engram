@@ -310,6 +310,8 @@ fn map_chips(map: &Value, small: usize, here: Option<&Target>) -> Vec<Chip> {
             href: format!("{PREFIX}_review"),
             here: here == Some(&Target::Review),
         },
+        // 프로젝트, 거래처, 저장소 목록(옛 화면 「분류」). 별 판은 그 별에 붙은 것을 「프로젝트」 구역에 보인다
+        Chip { code: "projects", label: words::PJ_TITLE.to_owned(), count: None, href: super::projects::PATH.to_owned(), here: false },
     ]
 }
 
@@ -385,6 +387,8 @@ pub struct Ask<'a> {
     pub into: Option<&'a str>,
     /// 합치기 미리 보기(`GET /stars/merge`). 못 읽었으면 그 까닭 코드.
     pub plan: Option<Result<&'a Value, &'static str>>,
+    /// 프로젝트 목록(`GET /projects`, 「프로젝트」 구역). 양식을 연 동안과 다음 쪽에서는 읽지 않는다.
+    pub projects: Option<&'a Value>,
 }
 
 /// 별 판이 주소로 받는 거절 까닭(정해 둔 것만 알린다).
@@ -480,7 +484,10 @@ pub async fn load(web: &Web, who: &Caller, t: &Target, ask: &Ask<'_>) -> Doc {
             );
             // 고치기·합치기 양식은 옮길 별(지도)도 읽는다. 못 읽으면 고치기는 떼기만 남는다
             let map = async { if ask.fix || ask.merge { read_map(web, b.clone()).await.ok() } else { None } };
-            let (got, map) = tokio::join!(web.api.get(b.clone(), q), map);
+            // 「프로젝트」 구역(판만 보일 때). 못 읽으면 구역이 없다
+            let plain = !(ask.split || ask.fix || ask.rename || ask.merge) && ask.cursor.is_none();
+            let projs = async { if plain { web.api.get(b.clone(), super::projects::star_query().to_owned()).await.ok() } else { None } };
+            let (got, map, projs) = tokio::join!(web.api.get(b.clone(), q), map, projs);
             match got {
                 Ok(v) => {
                     // 아래 별 주소는 그 큰 별 아래에서만(이름이 같은 다른 별로 가지 않게)
@@ -505,6 +512,7 @@ pub async fn load(web: &Web, who: &Caller, t: &Target, ask: &Ask<'_>) -> Doc {
                     let mut ask = ask.clone();
                     ask.map = map.as_ref();
                     ask.plan = plan.as_ref().map(|p| p.as_ref().map_err(|e| *e));
+                    ask.projects = projs.as_ref();
                     star_doc(web, &v, &ask, you)
                 }
                 Err(e) => return fail(&e),
@@ -771,6 +779,20 @@ fn star_doc(web: &Web, v: &Value, ask: &Ask<'_>, you: You) -> Doc {
     if ask.cursor.is_none() {
         let tasks: Vec<Row> = list(v, "tasks").iter().map(|x| task_row(web, x, today)).collect();
         d.blocks.push(Block::Section(section("tasks", words::SEC_STAR_TASKS, None, tasks, words::EMPTY_STAR_TASKS)));
+        // 이 별에 붙은 진행 중인 프로젝트, 거래처, 저장소(큰 별은 아래 별 것도)
+        if let Some(data) = ask.projects {
+            let kids: Vec<String> = children.iter().filter_map(|c| s(c, "name").map(str::to_owned)).collect();
+            let rows = super::projects::star_rows(web, data, &name, parent_name, &kids, ask.own);
+            if !rows.is_empty() {
+                d.blocks.push(Block::Section(section(
+                    crate::role::STAR_PROJECTS,
+                    words::SEC_STAR_PROJECTS,
+                    None,
+                    rows,
+                    words::PJ_EMPTY_ROWS,
+                )));
+            }
+        }
         let events: Vec<Row> = list(v, "events").iter().map(|x| event_row(web, x, today)).collect();
         if !events.is_empty() {
             d.blocks.push(Block::Section(section(

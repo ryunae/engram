@@ -66,10 +66,12 @@ pub enum Icon {
     Trash,
     /// 복사(글을 클립보드로). 기억 화면의 봇에게 줄 글.
     Copy,
+    /// 폴더(프로젝트, 거래처, 저장소). 프로젝트 목록과 화면.
+    Folder,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 39] = [
+    pub const ALL: [Icon; 40] = [
         Icon::Task,
         Icon::TaskDone,
         Icon::Note,
@@ -109,6 +111,7 @@ impl Icon {
         Icon::Loop,
         Icon::Trash,
         Icon::Copy,
+        Icon::Folder,
     ];
 
     pub fn id(self) -> &'static str {
@@ -152,6 +155,7 @@ impl Icon {
             Icon::Loop => "i-loop",
             Icon::Trash => "i-trash",
             Icon::Copy => "i-copy",
+            Icon::Folder => "i-folder",
         }
     }
 }
@@ -279,9 +283,15 @@ mod tests {
     #[test]
     fn every_icon_and_badge_is_in_the_approved_set() {
         let ids: Vec<&str> = SPRITE_FILE.split("<symbol id=\"").skip(1).filter_map(|s| s.split('"').next()).collect();
-        assert_eq!(ids.len(), 44, "승인한 한 벌 33개, 별 그림 7개, 연결 그림 2개(12/27 시안), 휴지통 1개(12/28), 복사 1개(12/28 기억)");
+        assert_eq!(
+            ids.len(),
+            45,
+            "승인한 한 벌 33개, 별 그림 7개, 연결 그림 2개(12/27 시안), 휴지통 1개(12/28), 복사 1개(12/28 기억), 폴더 1개(12/29 프로젝트)"
+        );
         for i in Icon::ALL {
             assert!(ids.contains(&i.id()), "{}", i.id());
+            // 머리말 주석 안에 든 것은 화면 한 벌에서 빠진다
+            assert!(SPRITE.contains(&format!("<symbol id=\"{}\"", i.id())), "화면 한 벌에 없음: {}", i.id());
         }
         for b in ["b-me", "b-tidy", "b-code", "b-grok", "b-ledger"] {
             assert!(ids.contains(&b));

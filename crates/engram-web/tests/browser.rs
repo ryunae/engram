@@ -3906,3 +3906,113 @@ fn note_list_fits_every_width() {
         }
     }
 }
+
+/// 프로젝트 목록(`/projects`, 거래처 칩)과 프로젝트 화면(보기, 고치기, 작업일지)을 네 폭과 1920, 밝음·어둠에서 연다.
+/// 가로로 넘치지 않고, 누르는 것은 44 이상, 새로 만들기 칸과 고치기 칸은 아래 적기 칸과 같은 높이(같은 공용 칸),
+/// 목록 줄은 줄 전체가 링크, 프로젝트 화면의 내용 두 줄기는 1440 이상에서만 나란히.
+#[test]
+fn project_pages_fit_every_width() {
+    let (api, _, calls) = common::projects::projects_api();
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let main = common::projects::MAIN;
+    let views: Vec<(u32, u32, &str)> = VIEWS.into_iter().chain([(1920, 1080, "desk")]).collect();
+    for (w, h, kind) in views {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let pages = [
+                ("list", "/projects".to_owned()),
+                ("clients", "/projects?kind=client".to_owned()),
+                ("page", format!("/projects/{main}")),
+                ("edit", format!("/projects/{main}?edit=1")),
+                ("log", format!("/projects/{main}?log=1")),
+            ];
+            for (name, path) in pages {
+                let mut p = b.page(view.clone(), move |r| forward(open, to, true, r));
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                p.idle(100);
+                let what = format!("projects-{name} {w} {scheme}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][href='/about'][aria-current=page]"), 1, format!("{what} 별자리 칸이 열림"));
+                let cap = p.rect("[data-role=capture] input[name=text]");
+                match name {
+                    "list" | "clients" => {
+                        let least = if name == "list" { 2 } else { 1 };
+                        a.ok(p.count("[data-role=projects] [data-role=row]") >= least, format!("{what} 줄이 있음"));
+                        // 줄 전체가 링크(UI 규칙 8): 줄 안 a.t(묻는 카드는 a.q) 가 줄을 덮는다
+                        let rows = p.eval(
+                            "[...document.querySelectorAll('[data-role=projects] [data-role=row]')].map(r => { const a = r.querySelector('a.t, a.q'); const x = r.getBoundingClientRect(); const s = getComputedStyle(a, '::after'); return [x.height, s.position, s.inset]; })",
+                        );
+                        a.ok(
+                            rows.as_array().is_some_and(|v| v.iter().all(|x| x[0].as_f64().unwrap() >= 44.0 && x[1] == "absolute")),
+                            format!("{what} 줄 전체를 누름 {rows}"),
+                        );
+                        let add = p.rect("[data-role=project-new] input[name=text]");
+                        a.ok((add.h - cap.h).abs() < 0.5, format!("{what} 만들기 칸 높이 {} = 적기 칸 {}", add.h, cap.h));
+                        a.eq(p.count("[data-role=project-kinds] [aria-current=page]"), 1, format!("{what} 칩 하나가 지금"));
+                    }
+                    "page" => {
+                        a.eq(p.count("[data-role=project-acts] a.b"), 3, format!("{what} 단추 셋(고치기, 작업일지, 옛 화면)"));
+                        let cols = p.eval(
+                            "[...document.querySelectorAll('[data-role=project-cols] > .col')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width]; })",
+                        );
+                        let cs = cols.as_array().cloned().unwrap_or_default();
+                        a.eq(cs.len(), 2, format!("{what} 두 줄기"));
+                        if cs.len() == 2 {
+                            let side = cs[1][0].as_f64().unwrap() > cs[0][0].as_f64().unwrap() + 1.0;
+                            a.eq(side, w >= 1440, format!("{what} 나란히는 1440 이상만 {cols}"));
+                        }
+                        // 아래 적기 칸은 이 프로젝트에 넣는다
+                        a.eq(
+                            p.count(&format!("[data-role=capture] input[type=hidden][name=project][value='{main}']")),
+                            1,
+                            format!("{what} 적기 칸이 이 프로젝트"),
+                        );
+                    }
+                    "edit" => {
+                        let ins = p.eval(
+                            "[...document.querySelectorAll('[data-role=project-edit] input[type=text], [data-role=project-edit] select')].map(e => { const r = e.getBoundingClientRect(); return [e.name, r.height, r.right]; })",
+                        );
+                        let list = ins.as_array().cloned().unwrap_or_default();
+                        a.ok(list.len() >= 4, format!("{what} 칸이 넷 이상 {ins}"));
+                        a.ok(
+                            list.iter().all(|x| (x[1].as_f64().unwrap() - cap.h).abs() < 0.5 && x[2].as_f64().unwrap() <= w as f64 + 0.5),
+                            format!("{what} 칸 높이가 적기 칸 {} 과 같음 {ins}", cap.h),
+                        );
+                        a.eq(p.count("[data-role=project-stars]"), 0, format!("{what} 고칠 때는 별 칩 대신 고르기"));
+                    }
+                    _ => {
+                        let t = p.rect("[data-role=project-log] textarea");
+                        a.ok(t.h >= 88.0 && t.x + t.w <= w as f64 + 0.5, format!("{what} 글 칸 {t:?}"));
+                    }
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("projects-{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+    assert!(calls.lock().unwrap().is_empty(), "보기만 했다");
+}

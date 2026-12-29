@@ -165,7 +165,7 @@ form.act { display: contents; }
 .ask .w { font-size: var(--fs-btn); color: var(--sub); overflow-wrap: anywhere; }
 /* 폰: 카드 단추 셋(받아들이기, 나중에, 그대로 두기)이 360 폭에서도 한 줄에 들게 여백을 줄인다. 768 부터는 보통 단추 */
 .ask .acts { gap: var(--sp-1); }
-.ask .acts .b { padding: 0 var(--sp-2); gap: var(--sp-1); }
+.ask .acts .b { padding: 0 var(--sp-2); gap: var(--sp-1); min-width: var(--touch); justify-content: center; }
 
 /* 지금 막대: 위아래로 붙어 다닌다 */
 .nowbar {
@@ -1298,7 +1298,8 @@ footer.lhd { padding-top: var(--sp-4); padding-bottom: var(--sp-4); border-top: 
 .mtoc .d3 > .lrow, .mtoc .d4 > .lrow { padding-left: calc(var(--sp-2) + var(--sp-3) * 3); }
 .mpc { padding: 0 var(--sp-4); min-width: 0; }
 .mpc .edit { margin-top: var(--sp-3); }
-.fld .area.syn { min-height: 5.5em; }
+/* 짧은 글 칸(원고 줄거리, 프로젝트 요약) */
+.fld .area.syn, .fld .area.short { min-height: 5.5em; }
 .fld .area.mstext { line-height: 1.8; }
 .mpc .hint { font-size: var(--fs-sub); color: var(--sub); display: flex; gap: var(--sp-2); align-items: flex-start; margin: var(--sp-3) 0 0; }
 .mpc .hint.warn { color: var(--warn); }
@@ -1385,3 +1386,10 @@ textarea.area.drop { outline: 2px dashed var(--ink); outline-offset: 2px; }
 .nlist .bl .bc, .nlist .bl .m { font-size: var(--fs-sub); color: var(--sub); }
 .nlist .bl a.tl { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0; margin: 0; }
 .nlist .bl .bc a.tl { color: var(--ink); }
+/* 프로젝트 화면(/projects/<번호>, 12/29): 머리 아래 두 줄기(할 일 쪽 | 기록 쪽, 공용 틀). 칸이 두 줄기에 모자라면(400 둘) 한 줄기다.
+   넓은 화면 두 칸의 내용 칸 폭 상한(쪽 폭)은 이 틀에 걸지 않는다 */
+.pwrap { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--sp-4); min-width: 0; }
+.pwrap > .col { flex: 1 1 400px; min-width: 0; }
+@media (min-width: 1200px) {
+  .pair main[data-tri] > .detail > .pwrap.pwrap.pwrap { max-width: none; }
+}

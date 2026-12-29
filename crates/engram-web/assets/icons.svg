@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
-<!-- 엔그램 아이콘 한 벌 (12-25 승인). 24 격자, 바깥 2px 비움, 선 1.75, 둥근 끝, 네모 반지름 2(봇 뜻 네모 4~5). 선 아이콘은 currentColor(선 굵기는 파일에 넣음), 배지(b-*)의 빼낸 그림은 CSS 변수 knock(없으면 바탕색으로 정해 줄 것). 쓰기: <svg width="20" height="20"><use href="icons.svg#i-task"/></svg> -->
+<!-- 엔그램 아이콘 한 벌 (12-25 승인). 24 격자, 바깥 2px 비움, 선 1.75, 둥근 끝, 네모 반지름 2(봇 뜻 네모 4~5). 선 아이콘은 currentColor(선 굵기는 파일에 넣음), 배지(b-*)의 빼낸 그림은 CSS 변수 knock(없으면 바탕색으로 정해 줄 것). 쓰기: <svg width="20" height="20"><use href="icons.svg#i-task"/>
+</svg> -->
 <symbol id="b-me" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/><g fill="none" stroke="var(--knock)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9.3" r="2.9"/><path d="M6.8 17.6c1.1-2.6 3-3.8 5.2-3.8s4.1 1.2 5.2 3.8"/></g></symbol>
 <symbol id="b-tidy" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="currentColor"/><path d="M7.5 8h9M7.5 12h6M7.5 16h3" fill="none" stroke="var(--knock)" stroke-width="2" stroke-linecap="round"/></symbol>
 <symbol id="b-code" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="currentColor"/><path d="M10 8.5 6.5 12l3.5 3.5M14 8.5l3.5 3.5-3.5 3.5" fill="none" stroke="var(--knock)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -45,4 +46,5 @@
 <symbol id="i-loop" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 11A7.5 7.5 0 0 1 17.6 7M19.5 13A7.5 7.5 0 0 1 6.4 17M17.8 3.5V7h-3.5M6.2 20.5V17h3.5"/></g></symbol>
 <symbol id="i-trash" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"/></g></symbol>
 <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></g></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7a2 2 0 0 1 2-2h3.8l2 2.2h7.2a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></g></symbol>
 </svg>
