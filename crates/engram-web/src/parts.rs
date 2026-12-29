@@ -25,6 +25,7 @@ mod ms_more;
 mod ms_snap;
 mod note_import;
 mod note_types;
+mod people;
 mod projects;
 mod review;
 mod routines;
@@ -43,6 +44,7 @@ pub fn kind_icon(k: Kind) -> Icon {
         Kind::Star => Icon::Stars,
         Kind::Screen => Icon::Open,
         Kind::Person => Icon::Person,
+        Kind::Place => Icon::Pin,
         Kind::Project => Icon::Folder,
     }
 }
@@ -1227,6 +1229,8 @@ pub fn block(b: &Block, you: &You) -> Html {
         Block::NoteImport(v) => note_import::view(v, you),
         Block::Projects(v) => projects::list(v, you),
         Block::Project(v) => projects::page(v, you),
+        Block::People(v) => people::list(v, you),
+        Block::Person(v) => people::page(v, you),
     }
 }
 
@@ -1658,6 +1662,15 @@ pub fn say(line: &Line) -> Html {
     }
 }
 
+/// 입력 칸의 안내 글: 프로젝트 화면은 그 프로젝트에, 사람(장소) 화면은 그 사람(장소)과 이은 할 일이다.
+fn capture_hint(d: &Doc) -> &'static str {
+    match (&d.capture_project, &d.capture_with) {
+        (Some(_), _) => words::CAP_PROJECT_PLACEHOLDER,
+        (None, Some((_, hint))) => hint,
+        (None, None) => words::CAP_PLACEHOLDER,
+    }
+}
+
 /// 입력 칸. 쓸 수 없는 사람에게는 같은 자리에 「보기만」 띠를 둔다. 폴링이 다시 그리지 않게 `main` 밖에 둔다.
 pub fn capture_bar(d: &Doc, seats: bool) -> Html {
     let write = find("write");
@@ -1667,11 +1680,13 @@ pub fn capture_bar(d: &Doc, seats: bool) -> Html {
                 input type="hidden" name="key" value=(key);
                 // 프로젝트 화면의 입력 칸은 그 프로젝트에 넣는다
                 @if let Some(p) = &d.capture_project { input type="hidden" name="project" value=(p); }
+                // 사람(장소) 화면의 입력 칸은 그 사람(장소)과 잇는다
+                @if let Some((w, _)) = &d.capture_with { input type="hidden" name="with" value=(w); }
                 div.bar {
                     label.in {
                         (icon(Icon::Add, Size::Row))
                         input #cap type="text" name="text" autocomplete="off" enterkeyhint="done" maxlength=(capture::TITLE_MAX * 2)
-                            placeholder=(if d.capture_project.is_some() { words::CAP_PROJECT_PLACEHOLDER } else { words::CAP_PLACEHOLDER }) aria-label=(words::CAP_LABEL) aria-describedby="say" required
+                            placeholder=(capture_hint(d)) aria-label=(words::CAP_LABEL) aria-describedby="say" required
                             hx-get="/say" hx-trigger="input delay:150ms" hx-target="#say" hx-swap="innerHTML";
                     }
                     button.b.p type="submit" data-role=(role::ACTION) data-action=(write.name) { (icon(Icon::Add, Size::Row)) span { (write.label) } }

@@ -404,9 +404,9 @@ fn linked_of<'a>(links: Option<&'a Value>, kind: &str) -> Vec<(Option<String>, &
 
 /// 할 일·일정 자세히(화면 14). 노트와 작업일지에는 없다. `links` 는 `GET /links` 의 답(앞일·뒷일, 일정에 단 할 일)이다.
 /// `write` 면 이어진 항목마다 떼기 단추를, 사람과 장소와 앞일(할 일만)에 「더 잇기」를 단다. 이을 것이 없어도 그 줄을 보인다.
-/// `old` 는 옛 화면 주소다(사람과 장소는 새 화면에 없어 옛 화면으로 간다). `occ` 는 반복 일정에서 연 회차다(`occ_of`).
+/// 사람과 장소는 그 사람(장소) 화면으로 간다. `occ` 는 반복 일정에서 연 회차다(`occ_of`).
 /// 반복 일정은 그 회차 줄(이 날만 수정, 이 날만 제외)과 제외한 날(복원)을, 일정은 단 할 일과 할 일 넣는 칸을 둔다.
-pub fn plan(item: &Value, links: Option<&Value>, today: Date, write: bool, old: Option<&str>, occ: Option<Date>) -> Vec<PlanLine> {
+pub fn plan(item: &Value, links: Option<&Value>, today: Date, write: bool, occ: Option<Date>) -> Vec<PlanLine> {
     let kind = s(item, "kind").unwrap_or("");
     if !matches!(kind, "task" | "event") {
         return Vec::new();
@@ -501,14 +501,14 @@ pub fn plan(item: &Value, links: Option<&Value>, today: Date, write: bool, old: 
     if let Some(a) = s(item, "assignee").filter(|a| !a.is_empty()) {
         out.push(line("assignee", words::PLAN_ASSIGNEE, a.to_owned()));
     }
-    // 사람과 장소(with 연결). 새 화면에 사람 화면이 없어 옛 화면의 그 사람으로 간다
+    // 사람과 장소(with 연결)는 그 사람(장소) 화면으로 간다
     let with: Vec<PlanLink> = list(item, "with")
         .iter()
         .filter_map(|w| {
             let name = s(w, "name")?;
             Some(PlanLink {
                 title: name.to_owned(),
-                href: old.zip(int(w, "id")).map(|(o, i)| format!("{o}/project/{i}")),
+                href: int(w, "id").map(|i| crate::views::people::page_href(&i)),
                 done: false,
                 remove: remove(int(w, "link_id")),
             })
@@ -646,7 +646,7 @@ pub fn view(
     let today = web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date();
     let write = you.can_write() && you.can(find("link_add"));
     let old = old_base(web);
-    let plan = plan(item, links, today, write, old.as_deref(), occ);
+    let plan = plan(item, links, today, write, occ);
     let mut meta = Vec::new();
     // 할 일·일정은 상태, 날짜, 시각, 프로젝트를 자세히 칸(plan)에 보인다. 노트는 둘째 줄에
     if plan.is_empty() {
@@ -828,7 +828,7 @@ async fn link_form(web: &Web, b: Option<String>, item: &Value, links: Option<&Va
                     if linked.contains(&pid) || !matches_q(name, q) {
                         continue;
                     }
-                    let mut r = Row::new(Kind::Person, name);
+                    let mut r = Row::new(if sub == "place" { Kind::Place } else { Kind::Person }, name);
                     r.id = Some(pid.clone());
                     r.meta.push(word.to_owned());
                     r.acts = add(&pid, "with").into_iter().collect();

@@ -880,6 +880,61 @@ pub fn pj_say(code: &str) -> &'static str {
     }
 }
 
+// 사람과 장소(2026-12-29 옛 화면 「사람과 장소」와 사람, 장소 페이지에서 옮김)
+pub const WHO_TITLE: &str = "사람";
+pub const WHO_KINDS: &str = "사람 종류";
+pub const WHO_NEW_PERSON: &str = "새 사람 이름";
+pub const WHO_NEW_PLACE: &str = "새 장소 이름";
+pub const WHO_EMPTY_PERSON: &str = "사람이 없습니다";
+pub const WHO_EMPTY_PLACE: &str = "장소가 없습니다";
+pub const WHO_KEPT: &str = "보관";
+pub const WHO_ORG: &str = "소속";
+pub const WHO_MEMO: &str = "메모";
+pub const WHO_NO_ORG: &str = "소속 없음";
+pub const WHO_ORG_CLIENTS: &str = "거래처";
+pub const WHO_ORG_PROJECTS: &str = "프로젝트";
+pub const SEC_WHO_TASKS: &str = "이어진 할 일";
+pub const SEC_WHO_EVENTS: &str = "이어진 일정";
+pub const SEC_WHO_NOTES: &str = "이어진 노트";
+pub const DETAIL_PERSON: &str = "고른 사람";
+pub const CAP_PERSON_PLACEHOLDER: &str = "이 사람과 이어진 할 일 적기";
+pub const CAP_PLACE_PLACEHOLDER: &str = "이 장소와 이어진 할 일 적기";
+pub const ACT_WHO_NEW: &str = "만들기";
+pub const ACT_WHO_SET: &str = "저장";
+pub const ACT_WHO_STAGE: &str = "보관 바꾸기";
+pub const ACT_WHO_KEEP: &str = "보관";
+pub const ACT_WHO_RESUME: &str = "다시 활성";
+
+pub fn who_open(n: usize) -> String {
+    format!("열린 일 {n}")
+}
+
+pub fn who_last(when: &str) -> String {
+    format!("마지막 이어진 날 {when}")
+}
+
+pub fn who_did(code: &str) -> &'static str {
+    match code {
+        "who_made" => "만들었습니다.",
+        "who_kept" => "보관했습니다.",
+        "who_resumed" => "다시 활성으로 바꿨습니다.",
+        _ => "저장했습니다.",
+    }
+}
+
+/// 사람, 장소 쓰기의 거절 글. 사람만의 까닭이 아니면 공용 글이다.
+pub fn who_say(code: &str) -> &'static str {
+    match code {
+        "who_bad_name" => "이름은 1~120자입니다.",
+        "who_name_taken" => "같은 이름(별칭)을 쓰는 것이 있습니다. 다른 이름을 써 주세요.",
+        "who_same" => "바뀐 것이 없습니다.",
+        "who_bad_org" => "그 소속으로는 고를 수 없습니다.",
+        "who_bad" => "보낸 값이 맞지 않아 바꾸지 않았습니다.",
+        "who_gone" => "없는 사람이나 장소입니다.",
+        c => reason(c),
+    }
+}
+
 // 인박스(2026-12-29 옛 화면에서 옮김)
 pub const INBOX_TITLE: &str = "인박스";
 pub const INBOX_DONE: &str = "끝낸 일";
@@ -1201,6 +1256,7 @@ pub fn reason(code: &str) -> &'static str {
         }
         "bad_form" => "보낸 칸이 틀렸습니다.",
         "empty_text" => "적을 글이 없습니다.",
+        "who_gone" => "없는 사람이나 장소입니다.",
         "too_long" => "글이 너무 깁니다. 긴 글은 노트로 적어 주세요.",
         "seat_off" => "기기 승인이 꺼져 있습니다. 설정 [web] seat_key 를 넣으면 켜집니다.",
         "bot_no_seat" => "봇은 토큰으로 씁니다. 기기 승인은 사람 화면만 받습니다.",

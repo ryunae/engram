@@ -433,10 +433,10 @@ fn task_and_event_details_in_three_formats() {
     let skipped = &v["blocks"][0]["plan"][3]["links"];
     assert_eq!(skipped[0]["title"], "2027년 1월 5일");
     assert_eq!(skipped[0]["remove"]["path"], "/items/401/days/2027-01-05/unskip");
-    // 사람과 장소는 새 화면에 없어 옛 화면으로 간다. 연결 번호를 모르면 떼기가 없다
+    // 사람과 장소는 그 사람(장소) 화면으로 간다. 연결 번호를 모르면 떼기가 없다
     let with = &v["blocks"][0]["plan"][5]["links"];
     assert_eq!(with[0]["title"], "예시 사람");
-    assert_eq!(with[0]["href"], "https://old.example:8769/project/601");
+    assert_eq!(with[0]["href"], "/people/601");
     assert_eq!(with[1]["title"], "예시 회의실");
     assert_eq!(with[0]["remove"], Value::Null);
     assert_eq!(

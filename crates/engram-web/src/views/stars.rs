@@ -263,11 +263,15 @@ fn map_star(stars: &[Star], x: &Star, here: Option<&str>) -> MapStar {
     }
 }
 
-/// 지도 아래 칩: 떠 있는 것, 작은 별, 기억.
+/// 지도 아래 칩: 프로젝트, 사람, 떠 있는 것, 작은 별, 기억, 식단, 루틴, 주간 리뷰.
 fn map_chips(map: &Value, small: usize, here: Option<&Target>) -> Vec<Chip> {
     let f = get(map, "floating").cloned().unwrap_or(Value::Null);
     let float = count(&f, "notes") + count(&f, "tasks") + count(&f, "events");
     vec![
+        // 프로젝트, 거래처, 저장소 목록(옛 화면 「분류」). 별 판은 그 별에 붙은 것을 「프로젝트」 구역에 보인다
+        Chip { code: "projects", label: words::PJ_TITLE.to_owned(), count: None, href: super::projects::PATH.to_owned(), here: false },
+        // 사람과 장소(옛 화면 「사람과 장소」). 별 밖에서 할 일과 일정에 이어진다
+        Chip { code: "people", label: words::WHO_TITLE.to_owned(), count: None, href: super::people::PATH.to_owned(), here: false },
         Chip {
             code: "floating",
             label: words::STARS_FLOATING.to_owned(),
@@ -310,8 +314,6 @@ fn map_chips(map: &Value, small: usize, here: Option<&Target>) -> Vec<Chip> {
             href: format!("{PREFIX}_review"),
             here: here == Some(&Target::Review),
         },
-        // 프로젝트, 거래처, 저장소 목록(옛 화면 「분류」). 별 판은 그 별에 붙은 것을 「프로젝트」 구역에 보인다
-        Chip { code: "projects", label: words::PJ_TITLE.to_owned(), count: None, href: super::projects::PATH.to_owned(), here: false },
     ]
 }
 

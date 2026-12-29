@@ -365,3 +365,20 @@ pub const PJ_DONE: &str = "project-done";
 pub const PJ_CHANGES: &str = "project-changes";
 /// 별 판의 「프로젝트」 구역.
 pub const STAR_PROJECTS: &str = "star-projects";
+/// 사람과 장소(`/people`, 2026-12-29): 목록(한 종류), 종류 칩, 만들기 칸, 활성 줄, 접은 보관.
+pub const PEOPLE: &str = "people";
+pub const WHO_KINDS: &str = "people-kinds";
+pub const WHO_NEW: &str = "person-new";
+pub const WHO_ROWS: &str = "people-rows";
+pub const WHO_KEPT: &str = "people-kept";
+/// 사람(장소) 화면(`/people/<번호>`): 화면, 동작 줄, 고치기 양식, 두 줄기, 구역들, 끝낸 일과 변경 기록 묶음.
+pub const PERSON: &str = "person";
+pub const WHO_ACTS: &str = "person-acts";
+pub const WHO_EDIT: &str = "person-edit";
+pub const WHO_COLS: &str = "person-cols";
+pub const WHO_TASKS: &str = "person-tasks";
+pub const WHO_EVENTS: &str = "person-events";
+pub const WHO_NOTES: &str = "person-notes";
+pub const WHO_SAID: &str = "person-said";
+pub const WHO_DONE: &str = "person-done";
+pub const WHO_CHANGES: &str = "person-changes";

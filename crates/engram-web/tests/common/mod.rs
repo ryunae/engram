@@ -7,6 +7,7 @@ pub mod import;
 pub mod ledger;
 pub mod memory;
 pub mod ms;
+pub mod people;
 pub mod projects;
 pub mod review;
 pub mod routines;

@@ -40,6 +40,7 @@ pub mod once;
 pub mod opens;
 pub mod outer;
 pub mod parts;
+pub mod people_write;
 pub mod project_write;
 pub mod role;
 pub mod routines;

@@ -184,12 +184,12 @@ fn project_page_shows_work_and_records() {
     assert!(md.starts_with("# 새 화면 만들기 / 프로젝트\n\n남은 일 3 | 완료 1 | 마지막 기록 어제\n\n"), "{md}");
     assert!(md.contains("### 끝낸 일\n\n"), "{md}");
 
-    // 별은 별 판으로, 사람은 옛 화면으로, 없는 것은 404
+    // 별은 별 판으로, 사람은 사람 화면으로, 없는 것은 404
     let r = get(s.served, "/projects/711");
     assert_eq!(r.status, 303, "{}", r.text());
     assert_eq!(r.header("Location").unwrap(), engram_web::views::stars::href("식단 기록", Some("요리 연습")));
     let r = get(s.served, "/projects/901");
-    assert_eq!(r.header("Location").unwrap(), "https://old.example:8769/project/901");
+    assert_eq!(r.header("Location").unwrap(), "/people/901");
     assert_eq!(get(s.served, "/projects/999").status, 404);
     assert_eq!(get(s.served, "/projects/x").status, 404);
 }
