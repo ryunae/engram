@@ -395,12 +395,13 @@ pub(super) static OPS: &[Op] = &[
     Op {
         name: "ms-snap",
         needs: &["id"],
-        may: &["note"],
+        may: &["note", "request_id"],
         fixed: &[("snap", Lit::True)],
         call: ms_snap,
         answer: snap_answer,
         kinds: &["note"],
         prep: Some(for_ms),
+        once: true,
         ..BASE
     },
     Op {

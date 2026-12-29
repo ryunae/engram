@@ -7,6 +7,7 @@ mod common;
 use common::*;
 use engram_core::pg::lit_str;
 use engram_testkit::db::TestDb;
+use engram_testkit::time::Dt;
 use engram_testkit::{Checks, Tmp, Value, json};
 
 const OLD_DAY: &str = "2026-10-01";
@@ -295,7 +296,9 @@ fn item_purge() {
     ck.check("H11 항목이 태어난 원문은 남는다", one(&format!("select count(*) from core.documents where id = {born}")) == "1");
 
     ck.check("H12 전체 지우기는 날짜가 있어야 한다", reject(clear(&c, None, None, false)).as_deref() == Some("invalid_change"));
-    let whole = clear(&c, None, Some("2026-12-31T00:00:00+09:00"), false).unwrap();
+    // 기록은 시험을 돌리는 지금 생기니, 박힌 날짜 대신 내일(KST)을 준다. 박힌 날이 지나면 앞의 기록이 0이 됐다
+    let tomorrow = Dt::now_kst().days(1).fmt("%Y-%m-%dT%H:%M:%S+09:00");
+    let whole = clear(&c, None, Some(&tomorrow), false).unwrap();
     ck.check_d(
         "H13 날짜를 주면 전체를 미리 볼 수 있다",
         whole["applied"] == false && whole["counts"]["items"].as_i64().unwrap_or(0) >= 1,

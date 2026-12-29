@@ -516,19 +516,30 @@ fn received_rows_download_as_csv() {
             _ => Answer::Abort,
         });
         p.call("Page.setDownloadBehavior", json!({"behavior": "allow", "downloadPath": dir.to_str().unwrap()}));
+        // 화면이 붙인 파일 이름(a.download)을 따로 적어 둔다. Chrome 159(리눅스)는 시험의 가짜 https 주소(가로채 답하는 곳)에서
+        // 받은 blob 파일 이름을 무시하고 `download` 로 저장한다(진짜 http 주소에서는 이름을 지킨다, 12/30 확인). 맥 Chrome 은 이름을 지킨다
+        p.init_script(
+            "(() => { const c = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { \
+             if (this.download) (window.__named ||= []).push(this.download); return c.call(this); }; })()",
+        );
         p.goto("https://engram.test/item/42");
         p.wait_for("document.querySelectorAll('.ibx tbody tr').length === 3");
         let mut a = Asserts::default();
         // 받은 파일을 읽고 지운다(같은 이름으로 다시 받게). Chrome 은 받는 동안 내용을 `.crdownload` 에 쓰고 제 이름으로는 빈 파일을
         // 먼저 만들어 두었다가 다 받으면 덮어쓴다. 파일이 있는 것만 보면 그 빈 파일을 읽을 수 있어 `.crdownload` 가 없어질 때까지 기다린다
+        // 이름은 화면이 붙인 이름으로 보고(위), 파일은 제 이름이나 Chrome 이 이름을 버린 `download` 가운데 있는 것을 읽는다
+        let plain = dir.join("download");
         let take = |p: &mut Page<'_>| {
             p.until("CSV 파일", |p| {
                 p.idle(20);
-                file.exists()
+                (file.exists() || plain.exists())
                     && !std::fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".crdownload"))
             });
-            let got = std::fs::read_to_string(&file).unwrap();
-            std::fs::remove_file(&file).unwrap();
+            let at = if file.exists() { &file } else { &plain };
+            let got = std::fs::read_to_string(at).unwrap();
+            std::fs::remove_file(at).unwrap();
+            let named = p.eval("window.__named?.at(-1) ?? null");
+            assert_eq!(named, json!("회고 받은 줄.csv"), "화면이 붙인 파일 이름");
             got
         };
         let tap = |p: &mut Page<'_>, sel: &str| {

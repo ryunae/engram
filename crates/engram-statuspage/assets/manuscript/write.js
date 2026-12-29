@@ -76,7 +76,9 @@ await reload();say(q(document,".wcmp"),r.error==="version_conflict"?"stale":null
 // 스냅샷. 「지금 글 저장」은 본문을 두고 스냅샷만 남긴다(ms-snap). 「되돌리기」는 API 가 지금 글을 스냅샷으로 먼저 남기고 본문을 바꾼다(ms-restore).
 // 그사이 글이 바뀌었으면 아무것도 바꾸지 않고 새로 읽어 지금 글과 다시 비교해 보인다.
 // 좁은 창(1199px 이하)은 본문 아래 「스냅샷」 단추가 그 줄 아래로 목록을 펼친다. 펼친 것은 body 에 적어 1분 새로 고침 뒤에도 남는다
-snap=async f=>{if(f.busy)return;f.busy=1;say(f);const v=q(f,"[name=note]").value.trim(),[c,b]=await call({op:"ms-snap",id:+f.dataset.id,...(v&&{note:v})});f.busy=0;if(c!==200)return say(f,b.error??"");f.reset();await reload()},
+// 누름 한 번에 열쇠 하나(request_id). 답을 못 받아 다시 누르면 같은 열쇠라 화면 서버가 스냅샷을 하나만 만든다. 이름을 바꾸면 새 열쇠다
+snap=async f=>{if(f.busy)return;f.busy=1;say(f);const v=q(f,"[name=note]").value.trim();if(f.rv!==v)f.rid=null;f.rv=v;f.rid??=hex();
+const[c,b]=await call({op:"ms-snap",id:+f.dataset.id,request_id:f.rid,...(v&&{note:v})});f.busy=0;if(c!==200)return say(f,b.error??"");f.rid=null;f.reset();await reload()},
 restore=async b=>{const s=b.closest(".wcmp");if(s.busy)return;s.busy=1;say(s);const id=+s.dataset.id,[c,r]=await call({op:"ms-restore",id,version:version(id),snapshot:+s.dataset.snapshot});
 if(c===200)return location.replace(s.dataset.back);s.busy=0;if(r.error!=="version_conflict")return say(s,r.error??"");await reload();say(q(document,".wcmp"),"version_conflict")},
 // 스냅샷 이름 바꾸기. 연필을 누르면 그 줄 아래에 칸이 펴지고(다시 누르면 닫힌다) 저장하면 이름만 바뀐다(ms-snap-name, 비우면 이름 없는 스냅샷).

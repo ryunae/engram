@@ -22,6 +22,7 @@ mod libretto;
 mod links;
 #[cfg(feature = "manuscript")]
 mod ms;
+mod once;
 mod project;
 mod share;
 mod types;
@@ -37,6 +38,7 @@ pub use libretto::*;
 use links::*;
 #[cfg(feature = "manuscript")]
 pub use ms::*;
+pub use once::once;
 pub use project::*;
 pub use share::*;
 pub use types::*;
@@ -185,6 +187,8 @@ pub struct Op {
     pub kinds: &'static [&'static str],
     /// 손잡이가 항목을 읽은 뒤 Edit 을 채운다.
     pub prep: Option<Prep>,
+    /// API·DB 에 열쇠 칸이 없는 만들기. 같은 `request_id` 를 화면 서버가 한 번만 보낸다([`once`]).
+    pub once: bool,
 }
 
 const BASE: Op = Op {
@@ -199,6 +203,7 @@ const BASE: Op = Op {
     fits: None,
     kinds: &["task"],
     prep: None,
+    once: false,
 };
 
 /// 화면 동작 목록. 개수를 따로 적는 곳은 없다. statuspage_edit E43 이 이 목록을 읽어 동작마다 200 으로 지나간 시험이 있는지 본다.
