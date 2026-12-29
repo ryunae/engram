@@ -1617,16 +1617,31 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         let Some(day) = asked.map_or(Some(now), parse_day).filter(|d| *d <= now) else { return missing() };
         // 론도 연결 켜고 끄기는 오늘 화면에만 둔다(론도를 켠 설정에서만)
         let rondo = day == now && ops.modules.is_on("rondo");
+        // 봇 묶음은 되돌릴 수 있는 7일 안의 날만 붙인다. 고른 날까지 닿게 묻고 그날 것만 봇마다 접어 둔다(pages::set_fold)
+        let back = now.since(day);
+        let sets = format!("/sets?days={}&limit=200", back + 1);
         let got = fetch_concurrently(jobs![
             "day" => || bots_on(get, &ops.tiles, day, now, owner),
             "work" => move || if day == now { work_read(get, "/work/now") } else { Ok(Value::Null) },
             "rejects" => move || if day == now { work_read(get, "/rejects") } else { Ok(Value::Null) },
             "door" => move || if rondo { or_on_api(get("/rondo"), Value::Null) } else { Ok(Value::Null) },
+            "sets" => move || if back < pages::SET_DAYS { or_on_api(get(&sets), Value::Null) } else { Ok(Value::Null) },
         ])?;
         // 쓰기 거절은 봇 요청의 기록이라 오늘 「봇이 한 일」에 두되, 제목과 한 일 아래 맨 끝에 놓는다
         let rejects = pages::rejects_line(&Value::dict([("rejects", at(&got, "rejects")?.clone())]))?;
         let door = pages::rondo_door(at(&got, "door")?, now)?;
-        return page("봇이 한 일", pages::bots_day_page(at(&got, "day")?, owner, day, now, at(&got, "work")?, &door)? + &rejects);
+        return page(
+            "봇이 한 일",
+            pages::bots_day_page(at(&got, "day")?, owner, day, now, at(&got, "work")?, &door, at(&got, "sets")?)? + &rejects,
+        );
+    }
+    // 봇 묶음 하나. 없는 묶음은 없는 페이지다
+    if let Some(id) = id_in(path, "/sets/") {
+        return match get(&format!("/set?id={id}")) {
+            Ok(s) => page("봇 묶음", pages::set_page(&s, today())?),
+            Err(Stop::Api(Status::Code(404), _)) => missing(),
+            Err(err) => Err(err),
+        };
     }
     if let Some(rest) = rest_of(path, "/bots/") {
         let actor = unquote(rest);

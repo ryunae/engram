@@ -77,7 +77,7 @@ fn carry_mark(it: &Value, tail: &str) -> R<String> {
     if !tail.is_empty() {
         bits.push(tail.to_owned());
     }
-    Ok(if bits.is_empty() { String::new() } else { mark_as(&bits.join(" | "), if n >= CARRY_WARN { "hot" } else { "" }) })
+    task_badge(it, &bits.join(" | "), if n >= CARRY_WARN && !bits.is_empty() { "hot" } else { "" })
 }
 
 type Row<'a> = (&'static str, &'a Value, String);
@@ -111,9 +111,11 @@ fn bujo_rows(p: &Value, lo: Date, hi: Date, today: Date, undated: bool) -> R<Vec
                 rows.push(("carried", it, carry_mark(it, if gone.is_empty() { &since } else { &gone })?));
             }
             (None, Some(d)) => {
-                let badge = carry_mark(it, "")?;
-                let badge =
-                    if !badge.is_empty() { badge } else { mark(&if d == today { "오늘까지".to_owned() } else { cli::md(day_v)? }) };
+                let badge = if counted(it)? {
+                    carry_mark(it, "")?
+                } else {
+                    task_badge(it, &if d == today { "오늘까지".to_owned() } else { cli::md(day_v)? }, "")?
+                };
                 rows.push(("open", it, badge));
             }
             (None, None) => {
@@ -127,7 +129,7 @@ fn bujo_rows(p: &Value, lo: Date, hi: Date, today: Date, undated: bool) -> R<Vec
     }
     if undated {
         for it in items(at(p, "undated")?)? {
-            rows.push(("open", it, String::new()));
+            rows.push(("open", it, task_badge(it, "", "")?));
         }
     }
     sort_keyed(rows, |r: &Row<'_>| {

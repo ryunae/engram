@@ -385,6 +385,26 @@ fn board_test_board_lists_on_web() {
     hasnt(&main, "이어진 할 일이 없어요");
 }
 
+/// 대시보드 할 일 줄: 막힌 일은 종류 칩(종류가 없으면 막힘)이 곁 글 맨 앞에, 안 끝난 앞일은 「앞일: 제목」 흐린 글이 뒤에 선다.
+/// 칩은 막힌 일에만 달고, 오래 미룬 일의 hot 색은 그대로다.
+#[test]
+fn board_test_task_rows_show_block_kind_and_before() {
+    let tasks = json!([
+        ptask(80, "막힌 일", DAY27, json!({"status": "blocked"})),
+        ptask(81, "정할 일", DAY27, json!({"status": "blocked", "block_kind": "decision"})),
+        ptask(82, "기다리는 일", DAY27, json!({"before": [{"id": 9, "title": "먼저 할 일"}]})),
+        ptask(83, "오래 미룬 일", "2026-10-20", json!({"status": "blocked", "block_kind": "hold", "moves": 6})),
+        ptask(84, "보통 일", DAY27, json!({})),
+    ]);
+    let task = card_of(&board_main(board().set(P27_PATH, with(&p27(), json!({"tasks": tasks, "undated": []})))), "task");
+    has(&task, r#"<span>막힌 일</span><span class="badge"><span class="state blocked">막힘</span> 오늘까지</span>"#);
+    has(&task, r#"<span>정할 일</span><span class="badge"><span class="state decision">결정 대기</span> 오늘까지</span>"#);
+    has(&task, r#"<span>기다리는 일</span><span class="badge">오늘까지 | 앞일: 먼저 할 일</span>"#);
+    has(&task, r#"<span>오래 미룬 일</span><span class="badge hot"><span class="state hold">보류</span> 미룸 6번 | 10/20부터</span>"#);
+    has(&task, r#"<span>보통 일</span><span class="badge">오늘까지</span>"#);
+    assert_eq!(task.matches(r#"<span class="state"#).count(), 3, "칩은 막힌 일에만");
+}
+
 #[test]
 fn board_test_task_rows_say_their_project() {
     let reels = "리본스튜디오 <프로토타입> 테스트";
@@ -1953,6 +1973,66 @@ fn bots_test_bots_empty() {
     hasnt(&main, "<details");
 }
 
+/// 봇 묶음: 되돌릴 수 있는 7일 안의 날이면 `/sets` 를 한 번 읽어 봇마다 그날 묶음을 맨 끝에 접어 두고(줄 전체가 묶음 화면으로),
+/// 묶음 화면은 바뀐 항목과 「묶음 되돌리기」를 보인다. 없는 묶음은 404, 숫자가 아닌 번호는 없는 페이지다.
+#[test]
+fn bots_test_sets_fold_and_page() {
+    let today = now_day();
+    let at = |hm: &str| format!("{today}T{hm}:00+09:00");
+    let row = |id: i64, actor: &str, hm: &str| {
+        json!({"id": id, "actor": actor, "why": null, "source": null, "started_at": at(hm), "last_at": at(hm), "reverted_at": null,
+               "reverted_by": null, "live": false, "can_revert": true, "items": 1, "made": 1, "links": 0, "titles": [format!("{actor} 묶음 {id}")]})
+    };
+    let sets = json!({"total": 2, "rows": [row(12, "mybot", "08:30"), row(11, "bot-01", "08:00")]});
+    let one = with(
+        &row(12, "mybot", "08:30"),
+        json!({"kept": [], "links": [],
+        "items": [{"item_id": 7, "title": "가계부", "kind": "task", "status": "todo", "version": 1, "made": true, "fields": [], "at": at("08:30")}]}),
+    );
+    let w = Web::start(board().set("/sets?days=1&limit=200", sets).set("/set?id=12", one).fail(
+        "/set?id=13",
+        404,
+        json!({"error": "not_found"}),
+    ));
+    let main = w.main("/bots");
+    in_order(
+        &main,
+        &[
+            r#"<details id="a-mybot""#,
+            r#"<details class="fold sets"><summary>묶음 1</summary>"#,
+            r#"href="/sets/12""#,
+            "mybot 묶음 12",
+            r#"<p class="m"><a href="/bots/mybot">mybot 최근 7일 보기</a></p></details>"#,
+            r#"<details id="a-bot-21""#,
+            r#"<details id="a-bot-01""#,
+            r#"href="/sets/11""#,
+        ],
+    );
+    assert_eq!(main.matches(r#"<details class="fold sets">"#).count(), 2, "묶음이 있는 봇에만");
+    hasnt(&main, "<details class=\"fold sets\" open"); // 접어 둔다
+    let page = w.main("/sets/12");
+    in_order(
+        &page,
+        &[
+            r#"<a class="arr" href="/bots""#,
+            "<h1>mybot 묶음 12</h1>",
+            "mybot | 08:30",
+            r#"<button type="button" class="bad" data-set="12">묶음 되돌리기</button>"#,
+            "바뀐 항목",
+            r#"href="/item/7""#,
+            "새로 만듦",
+        ],
+    );
+    // 묶음 화면에서도 메뉴는 「봇이 한 일」에 불이 들어온다
+    has(w.body("/sets/12"), r#"<a href="/bots" class="on" aria-current="page">"#);
+    assert_eq!(w.get("/sets/13").0, 404);
+    assert_eq!(w.get("/sets/abc").0, 404);
+    // 7일이 지난 날은 묻지 않는다
+    let old = Dt::now_kst().days(-8).fmt("%Y-%m-%d");
+    w.get(&format!("/bots?day={old}"));
+    assert!(!w.seen().iter().any(|p| p.starts_with("/sets?days=9")), "{:?}", w.seen());
+}
+
 #[test]
 fn bots_test_purged_item_page() {
     let gone = json!({"purge_id": 3, "purged_at": "2026-10-29T08:33:00+09:00", "actor": "user", "reason": "잘못 넣음"});
@@ -2200,7 +2280,7 @@ fn said_by_test_project_notes_show_who() {
 #[test]
 fn board_test_tasks_page_lists_the_rest_of_the_week() {
     let loose = json!([
-        {"id": 80, "title": "언젠가 <b>", "status": "todo", "project": "engram"},
+        {"id": 80, "title": "언젠가 <b>", "status": "todo", "project": "engram", "before": [{"id": 90, "title": "앞 <일>"}, {"id": 91, "title": "둘째"}]},
         {"id": 81, "title": "막힌 언젠가", "status": "blocked", "project": null},
     ]);
     let rest = period(
@@ -2208,7 +2288,7 @@ fn board_test_tasks_page_lists_the_rest_of_the_week() {
         Some("2026-11-01"),
         Some("2026-10-27"),
         json!({"tasks": [
-            ptask(70, "주말 준비", "2026-10-31", json!({"project": "engram"})),
+            ptask(70, "주말 준비", "2026-10-31", json!({"project": "engram", "status": "blocked", "block_kind": "hold"})),
             ptask(71, "끝낸 일", "2026-10-29", json!({"status": "done"})),
             ptask(72, "오늘 것", "2026-10-27", json!({})),
         ], "undated": loose, "undated_total": 5}),
@@ -2222,14 +2302,17 @@ fn board_test_tasks_page_lists_the_rest_of_the_week() {
             r#"<h3>오늘 <span class="c">3</span></h3>"#,
             r#"<h3>이번 주 <span class="c">1</span></h3>"#,
             r#"<li class="open" data-id="70" tabindex="0">"#,
-            r#"<span>주말 준비 <span class="pj">engram</span></span><span class="badge">10/31 토</span></li>"#,
+            // 막힌 일만 종류 칩(보류)이 날짜 앞에 선다
+            r#"<span>주말 준비 <span class="pj">engram</span></span><span class="badge"><span class="state hold">보류</span> 10/31 토</span></li>"#,
             r#"<details id="done">"#,
             // 날짜 없는 할 일은 카드 안의 접힌 줄이다. 줄은 다른 할 일과 같은 모양이라 누르면 수정 칸이 열린다
             r#"</details><details id="undated"><summary>날짜 없는 할 일 5</summary><p class="m">줄을 누르면 날짜를 정할 수 있어요</p><ul class="log">"#,
             r#"<li class="open" data-id="80" tabindex="0"><button type="button" class="tick" data-op="done""#,
-            r#"<span>언젠가 &lt;b&gt; <span class="pj">engram</span></span><span></span></li>"#,
+            // 안 끝난 앞일은 칩이 아니라 흐린 글이다. 둘 이상이면 첫 제목과 나머지 수
+            r#"<span>언젠가 &lt;b&gt; <span class="pj">engram</span></span><span class="badge">앞일: 앞 &lt;일&gt; 외 1</span></li>"#,
             r#"<li class="open" data-id="81" tabindex="0">"#,
-            r#"<span>막힌 언젠가</span><span></span></li></ul><p class="m">외 3개</p></details>"#,
+            // 종류를 고르지 않은 막힌 일도 「막힘」 칩으로 보인다
+            r#"<span>막힌 언젠가</span><span class="badge"><span class="state blocked">막힘</span></span></li></ul><p class="m">외 3개</p></details>"#,
             "</section>",
         ],
     );

@@ -126,7 +126,7 @@ pub fn tabs_page(tiles: &Value, order: &Value, saved: &Value, mods: &Modules) ->
 pub fn nav(tiles: &Value, path: &str, order: &Value, tabs_saved: &Value, mods: &Modules) -> R<String> {
     let here = if path.starts_with("/project/") {
         "/projects"
-    } else if path.starts_with("/bots/") {
+    } else if path.starts_with("/bots/") || path.starts_with("/sets/") {
         "/bots"
     } else if path.starts_with("/canvas/") {
         "/canvas"

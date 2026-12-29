@@ -132,7 +132,8 @@ pub(super) fn more_switch(actor: &Value, old: usize) -> R<String> {
 
 /// 하루치 「봇이 한 일」. 날짜를 고르고 그날 봇마다 한 일을 본다. `groups` 는 봇별 줄이고, 묶음의 `more` 는 가져오지 않은 줄 수다.
 /// `door` 는 이미 그린 「론도 연결」 카드(오늘만, 론도를 켠 설정에서만)이고 지금 하는 일 카드 아래에 둔다.
-pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work: &Value, door: &str) -> R<String> {
+/// `sets` 는 `GET /sets?days=…`(묶음을 되돌릴 수 있는 7일 안의 날만, 못 읽었으면 null)이고 봇마다 맨 끝에 그날 묶음을 접어 둔다.
+pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work: &Value, door: &str, sets: &Value) -> R<String> {
     let list = items(groups)?;
     let link = |to: Date| if to == today { "/bots".to_owned() } else { format!("/bots?day={to}") };
     let back = arrow_a(&link(plus(day, -1)?), &day_move_label(plus(day, -1)?, today, false)?);
@@ -156,11 +157,12 @@ pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work
         let more = int_get(g, "more", 0)?;
         let cut = if more > 0 { format!(r#"<p class="m">더 있는 {more}건은 가져오지 않았어요</p>"#) } else { String::new() };
         blocks += &format!(
-            r#"<details id="a-{name}" class="bot" open><summary>{}</summary>{}{}{}{cut}<p class="m"><a href="/bots/{}">{name} 최근 7일 보기</a></p></details>"#,
+            r#"<details id="a-{name}" class="bot" open><summary>{}</summary>{}{}{}{cut}{}<p class="m"><a href="/bots/{}">{name} 최근 7일 보기</a></p></details>"#,
             e(&head),
             flow_switch(actor, f.folded)?,
             f.html,
             more_switch(actor, f.old)?,
+            set_fold(sets, actor, day)?,
             e(&crate::v::quote(s_of(actor)?, ""))
         );
     }

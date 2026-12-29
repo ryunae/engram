@@ -12,19 +12,14 @@ fn task_li(it: &Value, owner: &Value) -> R<String> {
     if overdue {
         bits.push(format!("{}부터", cli::md(at(it, "day")?)?));
     }
-    let chip = if truthy(at(it, "blocked")?) { state_chip("막힘") } else { String::new() };
-    let badge = if bits.is_empty() && chip.is_empty() {
-        String::new()
-    } else {
-        format!(r#"<span class="badge">{}</span>"#, some_of(&[&chip, &e(&bits.join(" | "))], " "))
-    };
+    let badge = task_badge(it, &bits.join(" | "), "")?;
     task_row(if overdue { "carried" } else { "open" }, it, &badge, true, true)
 }
 
 /// 이번 주에 올 일의 줄. 날짜와 요일을 곁에 적는다.
 fn ahead_li(it: &Value) -> R<String> {
     let day = s_of(at(it, "day")?)?;
-    task_row("open", it, &mark(&format!("{} {}", cli::md(at(it, "day")?)?, weekday_of(Date::of(day)?))), true, true)
+    task_row("open", it, &task_badge(it, &format!("{} {}", cli::md(at(it, "day")?)?, weekday_of(Date::of(day)?)), "")?, true, true)
 }
 
 /// 할 일을 때로 묶는다: 밀린 일 → 오늘 → 이번 주(`ahead`, 내일부터 일요일까지의 기간. 못 읽었으면 Null 이고 그 묶음이 없다) → 완료 → 날짜 없는 할 일.
@@ -87,7 +82,7 @@ fn undated_rows(d: &Value, ahead: &Value) -> R<String> {
         return Ok(r#"<p class="m">날짜 없는 할 일이 없어요</p>"#.to_owned());
     }
     let total = num(at(ahead, "undated_total")?)?;
-    let li = list.iter().map(|it| task_row("open", it, "", true, true)).collect::<R<Vec<_>>>()?;
+    let li = list.iter().map(|it| task_row("open", it, &task_badge(it, "", "")?, true, true)).collect::<R<Vec<_>>>()?;
     let more = total - li.len() as i128;
     let tail = if more > 0 { format!(r#"<p class="m">외 {more}개</p>"#) } else { String::new() };
     Ok(format!(

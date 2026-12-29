@@ -332,7 +332,7 @@ pub(super) fn nullable(v: &Value, check: fn(&Value) -> F<Value>) -> F<Value> {
 /// `FIELDS[k](v)`.
 pub(super) fn field(k: &str, v: &Value) -> F<Value> {
     match k {
-        "id" | "from" | "to" | "link" | "parent" | "op_id" | "before" => item_id(v),
+        "id" | "from" | "to" | "link" | "parent" | "op_id" | "before" | "set_id" => item_id(v),
         "version" => version(v),
         "request_id" => request_id(v),
         "title" | "pname" => title(v),

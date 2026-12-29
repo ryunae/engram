@@ -23,6 +23,7 @@ mod project;
 mod review;
 mod rondo;
 mod schedule;
+mod sets;
 mod shell;
 mod status;
 mod type_embed;
@@ -64,6 +65,7 @@ pub use project::*;
 pub use review::*;
 pub use rondo::*;
 pub use schedule::*;
+pub use sets::*;
 pub use shell::*;
 pub use status::*;
 pub use type_embed::*;
@@ -407,6 +409,44 @@ fn state_chip(word: &str) -> String {
 
 fn mark(text: &str) -> String {
     mark_as(text, "")
+}
+
+/// 막힌 할 일의 낱말. API 가 붙인 작업 칸 kind(`block_kind`)가 hold 면 보류, decision 이면 결정 대기, 없으면 그냥 막힘이다.
+/// 막히지 않은 일은 None. 하루 답(`/day`)은 `blocked`, 기간 답(`/period`)은 `status` 로 막힘을 적는다.
+fn blocked_word(it: &Value) -> R<Option<&'static str>> {
+    if !(truthy(get(it, "blocked")?) || is(get(it, "status")?, "blocked")) {
+        return Ok(None);
+    }
+    Ok(Some(match get(it, "block_kind")? {
+        k if is(k, "hold") => "보류",
+        k if is(k, "decision") => "결정 대기",
+        _ => "막힘",
+    }))
+}
+
+/// 아직 끝나지 않은 앞일(API 의 `before`)을 흐린 글 한 토막으로: `앞일: 제목`, 둘 이상이면 `앞일: 제목 외 N`.
+/// 폰 폭에서 줄 제목을 밀어내지 않게 앞일 제목은 16자에서 자른다.
+fn before_text(it: &Value) -> R<Option<String>> {
+    let Ok(list) = items(get(it, "before")?) else { return Ok(None) };
+    let Some(first) = list.first() else { return Ok(None) };
+    let title = text_or(get(first, "title")?, "제목 없음")?;
+    let title: String = if title.chars().count() > 16 { title.chars().take(16).collect::<String>() + "..." } else { title.to_owned() };
+    Ok(Some(if list.len() > 1 { format!("앞일: {title} 외 {}", list.len() - 1) } else { format!("앞일: {title}") }))
+}
+
+/// 할 일 줄 곁 글(`.badge`). 막힌 일이면 맨 앞에 종류 칩(막힘, 보류, 결정 대기. 칩은 이 예외에만), `text`(날짜, 미룸 같은 흐린 글),
+/// 그 뒤에 「앞일: 제목」을 세로줄로 잇는다. 셋 다 없으면 빈 글이다. `cls` 는 `hot`(오래 미룸)처럼 곁 글 전체의 색이다.
+fn task_badge(it: &Value, text: &str, cls: &str) -> R<String> {
+    let chip = blocked_word(it)?.map(state_chip).unwrap_or_default();
+    let mut bits: Vec<String> = Vec::new();
+    if !text.is_empty() {
+        bits.push(text.to_owned());
+    }
+    bits.extend(before_text(it)?);
+    if chip.is_empty() && bits.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(format!(r#"<span class="{}">{}</span>"#, some_of(&["badge", cls], " "), some_of(&[&chip, &e(&bits.join(" | "))], " ")))
 }
 
 fn tm(text: &str) -> String {

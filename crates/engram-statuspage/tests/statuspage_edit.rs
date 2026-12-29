@@ -1501,6 +1501,40 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
         (&opened, &was_on, &shut, &bad_on, card(&page_on, true), card(&page_off, false)),
     );
 
+    // 봇 묶음: 봇이 한 일 화면은 봇마다 그날 묶음을 접어 두고, 묶음 화면의 「묶음 되돌리기」가 주인 이름표로 통째로 되돌린다
+    let made = w.post(
+        "/capture",
+        json!({"actor": "other", "source_key": "edit:sets", "said_by": "user", "text": "묶음", "items": [{"kind": "task", "title": "묶음 할 일"}]}),
+    )["items"][0]["id"]
+        .clone();
+    let set = w.get("/sets?actor=other&days=1")["rows"][0]["id"].clone();
+    let folded = bots();
+    let set_page = send(local, "GET", &format!("/sets/{set}"), None, &[], None);
+    let undone = edit(local, json!({"op": "set_revert", "set_id": set}));
+    let stopped = w.item(&made)["status"].clone();
+    let after = send(local, "GET", &format!("/sets/{set}"), None, &[], None).1.as_str().unwrap_or("").to_owned();
+    let twice = edit(local, json!({"op": "set_revert", "set_id": set}));
+    let nowhere = send(local, "GET", "/sets/99999999", None, &[], None).0;
+    let shown = set_page.1.as_str().unwrap_or("");
+    ck(
+        c,
+        "E39c set_revert 는 봇 묶음을 주인 이름표로 되돌리고(만든 할 일은 cancelled), 두 번째는 409 set_reverted, 화면은 봇마다 묶음을 접고 없는 묶음은 404",
+        set.is_i64()
+            && folded.contains(r#"<details class="fold sets">"#)
+            && folded.contains(&format!(r#"href="/sets/{set}""#))
+            && set_page.0 == 200
+            && shown.contains(&format!(r#"data-set="{set}""#))
+            && shown.contains("묶음 할 일")
+            && undone == (200, json!({"ok": true}))
+            && stopped == "cancelled"
+            && after.contains("되돌림")
+            && !after.contains("data-set=")
+            && twice.0 == 409
+            && twice.1["error"] == "set_reverted"
+            && nowhere == 404,
+        (&set, &set_page.0, &undone, &stopped, &twice, nowhere),
+    );
+
     let tagged = w.post(
         "/capture",
         json!({"actor": "user", "source_key": "edit:tags", "said_by": "user", "text": "태그", "items": [{"kind": "note", "title": "태그 노트", "tags": ["옛 이름"]}]}),
