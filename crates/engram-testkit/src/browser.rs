@@ -844,13 +844,18 @@ impl Page<'_> {
     /// 누를 점: 요청이 잦아들고 화면 전환이 끝난 뒤 보이게 굴리고 첫 상자의 가운데(Playwright 의 clickable point).
     /// 화면 전환(View Transition)이 도는 동안의 누름은 요소에 닿지 않고 `<html>` 로 가서 페이지가 못 본다.
     /// 시험 기계가 바쁘면 앞 동작이 벌인 전환이 누를 때까지 안 끝나, 누름이 사라지고 뒤의 기다림이 끝까지 간다.
+    /// 보이는 자리라도 고정된 띠(폰 아래 탭 줄 따위)가 덮고 있으면 가운데로 굴린다. 글꼴 크기에 따라 단추가 띠 밑에 들어가 누름이 띠로 간다.
     fn point(&mut self, sel: &str) -> (f64, f64) {
         self.settle();
         self.wait_shown(sel);
         self.wait_for(NOT_TURNING);
         let v = self.eval(&format!(
-            "(e => {{ e.scrollIntoViewIfNeeded(true); const r = [...e.getClientRects()].find(r => r.width * r.height > 0.99) || e.getBoundingClientRect(); \
-             return [r.x + r.width / 2, r.y + r.height / 2]; }})({})",
+            "(e => {{ e.scrollIntoViewIfNeeded(true); const at = () => {{ const r = [...e.getClientRects()].find(r => r.width * r.height > 0.99) || e.getBoundingClientRect(); \
+             return [r.x + r.width / 2, r.y + r.height / 2]; }}; let p = at(); \
+             const hit = document.elementFromPoint(p[0], p[1]); \
+             if (hit && !e.contains(hit) && !hit.contains(e)) {{ for (let x = hit; x && x !== document.body; x = x.parentElement) {{ \
+               if (/^(fixed|sticky)$/.test(getComputedStyle(x).position)) {{ e.scrollIntoView({{block: 'center'}}); p = at(); break; }} }} }} \
+             return p; }})({})",
             el(sel)
         ));
         (v[0].as_f64().unwrap(), v[1].as_f64().unwrap())

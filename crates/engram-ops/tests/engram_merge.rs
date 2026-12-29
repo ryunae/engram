@@ -747,6 +747,7 @@ fn pr_worktree_target_symlink_is_left_alone() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "클라우드 시험 상자는 root 라 쓰기 권한 없는 폴더도 지워져 이 경우를 못 만든다")]
 fn target_cleanup_failure_does_not_fail_merge() {
     // 쓰기 권한 없는 폴더 안의 파일은 rm 이 지우지 못한다
     let r = merge_with(Base::Fresh, Check::Pass, |tmp, repo| {
