@@ -1226,6 +1226,7 @@ fn canvas_checks(c: &mut Checks, w: &World, t: &HashMap<String, Value>, projects
 fn other_ops(c: &mut Checks, w: &World, today: &str) {
     let local = w.local;
     share_ops(c, w);
+    owner_cards(c, w);
     form_ops(c, w);
     w.http("PUT", "/type", json!({"actor": "user", "name": "운동", "kind": "note", "props": [{"name": "체중", "format": "text"}]}));
     let filled = edit(local, json!({"op": "fill", "request_id": rid(60), "type": "운동", "day": today, "name": "체중", "value": "60"}));
@@ -1470,6 +1471,34 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
             && freed == (200, json!({"ok": true}))
             && after["assignee"].is_null(),
         (&dep, &kinds, &held, &freed, &after),
+    );
+
+    // 봇이 한 일 화면 「론도 연결」: 연결 API 는 owner 범위라 화면이 소유자 토큰 파일(token_dir/<owner_actor>)을 싣는다
+    let raw = format!("egt_{}", "4d".repeat(32));
+    let sha: String = Sha256::digest(raw.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    w.admin(&format!("select auth.token_new('user', array['owner']::text[], 30, '시험', '{sha}', 'user')"));
+    std::fs::create_dir_all(w.work.join("tokens")).unwrap();
+    std::fs::write(w.work.join("tokens").join("user"), format!("{raw}\n")).unwrap();
+    let door_on = || w.admin("select core.module_switch('rondo') ->> 'on'");
+    let bots = || send(local, "GET", "/bots", None, &[], None).1.as_str().unwrap_or("").to_owned();
+    let opened = edit(local, json!({"op": "door", "on": true}));
+    let was_on = door_on();
+    let page_on = bots();
+    let shut = edit(local, json!({"op": "door", "on": false}));
+    let page_off = bots();
+    let bad_on = edit(local, json!({"op": "door", "on": "yes"}));
+    let card = |p: &str, on: bool| p.contains(r#"id="rondo-door""#) && p.contains(&format!(r#"role="switch" aria-checked="{on}""#));
+    ck(
+        c,
+        "E39b door 는 론도 연결을 켜고 끄고(봇이 한 일 화면 카드가 따라 바뀐다), on 이 참이나 거짓이 아니면 400",
+        opened == (200, json!({"ok": true}))
+            && was_on == "true"
+            && card(&page_on, true)
+            && shut == (200, json!({"ok": true}))
+            && door_on() == "false"
+            && card(&page_off, false)
+            && bad_on.0 == 400,
+        (&opened, &was_on, &shut, &bad_on, card(&page_on, true), card(&page_off, false)),
     );
 
     let tagged = w.post(
@@ -2571,6 +2600,41 @@ fn share_ops(c: &mut Checks, w: &World) {
 }
 
 /// 공개 쪽 공유 서버(`engram-share`)를 같은 시험 DB 에 띄운다. DB 역할은 만들지 않고 앱 계정으로 붙는다(역할은 클러스터 전체라서).
+/// 대시보드 「AI 작업」 카드는 owner 범위(`/rondo/board`)를 읽는다. 화면은 주인 기기일 때만 소유자 토큰 파일(token_dir/<owner_actor>)을
+/// 싣는다. 토큰이 없거나 주인 기기가 아니면 API 가 401 이라 카드만 빠지고 대시보드는 그대로 뜬다.
+fn owner_cards(c: &mut Checks, w: &World) {
+    let card = r#"<section class="card rondo""#;
+    let home = |port: u16| {
+        let (code, body) = send(port, "GET", "/", None, &[], None);
+        (code, body.as_str().unwrap_or("").contains(card))
+    };
+    let file = w.work.join("tokens").join("user");
+    let kept = std::fs::read_to_string(&file).ok();
+    let _ = std::fs::remove_file(&file);
+    let bare = home(w.local);
+    let raw = format!("egt_{}", "4e".repeat(32));
+    let sha: String = Sha256::digest(raw.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    w.admin(&format!("select auth.token_new('user', array['owner']::text[], 30, '시험', '{sha}', 'user')"));
+    std::fs::create_dir_all(w.work.join("tokens")).unwrap();
+    std::fs::write(&file, format!("{raw}\n")).unwrap();
+    let was = std::fs::read_to_string(&w.whois_as).unwrap_or_default();
+    let local = home(w.local);
+    w.who("phone");
+    let phone = home(w.tailnet);
+    w.who("botbox");
+    let bot = home(w.tailnet);
+    w.who(&was);
+    if let Some(k) = kept {
+        std::fs::write(&file, k).unwrap();
+    }
+    ck(
+        c,
+        "E75 「AI 작업」 카드는 주인 기기에서 소유자 토큰으로 읽고, 토큰이 없거나 주인 기기가 아니면 카드만 빠진다",
+        bare == (200, false) && local == (200, true) && phone == (200, true) && bot == (200, false),
+        (&bare, &local, &phone, &bot),
+    );
+}
+
 fn share_server(w: &World) -> (Proc, u16) {
     let port = free_port();
     let mut raw = w.raw.clone();

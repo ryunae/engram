@@ -437,8 +437,9 @@ impl Asked {
             _ => "",
         };
         let local = self.site.local;
-        // 예약 작업과 장부는 주인 기기(고칠 수 있는 기기)에서만 보인다
-        let mine = (path == "/schedule" || path == "/ledger" || path.starts_with("/ledger/")) && self.device().is_ok();
+        // 주인 기기(고칠 수 있는 기기)인지. 예약 작업과 장부는 주인 기기에서만 보이고, 주인 범위 읽기(론도 같은 모듈 전용 범위,
+        // `/shares`)는 주인 기기에서만 소유자 토큰을 싣는다(`screen::draw`). whois 가 드니 그런 읽기가 있는 화면에서만 묻는다
+        let mine = screen::asks_owner(&path) && self.device().is_ok();
         let (code, data, headers) = screen::screen(&ops, &path, &query, if local { msg } else { "" }, local, mine)?;
         Ok(self.out(code, data, HTML, headers, NO_STORE))
     }

@@ -2,6 +2,9 @@
 //! 한 일에 한 줄씩 그린다. 차례는 나를 기다림, 하는 중, 끝남(최근 [`DONE_MOST`]개는 접어 둔다)이고 묶음 안은 바뀐 때가 새것부터다.
 //! 줄 전체가 작업실의 그 일(끝난 일은 PR)로 가는 링크다. 승인은 작업실에서만 하고 여기에는 단추가 없다.
 //! 칩은 예외에만 단다(나를 기다림). 받은 글자(제목, 상태, 저장소)는 글자로만 그린다.
+//!
+//! 같은 줄 모양으로 할 일 화면에 「AI가 끝낸 일」([`rondo_lines_card`], `GET /rondo/lines`, 최근 7일)을 붙이고, 봇이 한 일 화면에
+//! 「론도 연결」 켜고 끄기([`rondo_door`], `GET /rondo`, 동작 door)를 둔다.
 
 use super::*;
 
@@ -136,7 +139,8 @@ pub fn rondo_card(b: &Value, today: Date) -> R<String> {
     let room = link(get(b, "room")?);
     let o = Opt { href: room.as_deref(), link: Some("작업실 >"), ..Opt::default() };
     if !matches!(get(b, "on")?, Value::Bool(true)) {
-        return Ok(card_opt("rondo", "AI 작업", "", r#"<p class="m">론도 연결이 꺼져 있어요</p>"#, Opt::default()));
+        let o = Opt { href: Some(DOOR_HREF), link: Some("켜기 >"), ..Opt::default() };
+        return Ok(card_opt("rondo", "AI 작업", "", r#"<p class="m">론도 연결이 꺼져 있어요</p>"#, o));
     }
     let note = board_note(b, today)?.map_or(String::new(), |n| format!(r#"<p class="m" role="status">{}</p>"#, e(&n)));
     let jobs = match get(b, "answer")? {
@@ -170,6 +174,49 @@ pub fn rondo_card(b: &Value, today: Date) -> R<String> {
     Ok(card_opt("rondo", "AI 작업", live.len(), &body, o))
 }
 
+/// 봇이 한 일 화면의 「론도 연결」 카드 자리.
+pub const DOOR_HREF: &str = "/bots#rondo-door";
+
+/// 할 일 화면의 「AI가 끝낸 일」. `v` 는 `/rondo/lines?limit=20&fresh=1` 이다. 못 읽었거나(null) 연결이 꺼졌거나 줄이 없으면
+/// 카드가 없다. 줄은 대시보드의 끝난 일과 같다(저장소, 끝난 때, PR 번호, PR 로 가는 링크). 다 끝난 일이라 흐리게 두지 않는다.
+pub fn rondo_lines_card(v: &Value, today: Date) -> R<String> {
+    if !truthy(v) || !matches!(get(v, "on")?, Value::Bool(true)) {
+        return Ok(String::new());
+    }
+    let mut rows = Vec::new();
+    for l in items(get(v, "lines")?).unwrap_or(&[]) {
+        rows.push(LRow { dim: false, ..job_row(l, true, today)? });
+    }
+    if rows.is_empty() {
+        return Ok(String::new());
+    }
+    let total = usize::try_from(int_get(v, "total", 0)?).unwrap_or(0).max(rows.len());
+    let more = total - rows.len();
+    let tail = if more > 0 { format!(r#"<p class="m">그 밖 {more}개</p>"#) } else { String::new() };
+    Ok(card_opt("rondo", "AI가 끝낸 일", total, &(lrows(&rows) + &tail), Opt { anchor: "rondo-lines", ..Opt::default() }))
+}
+
+/// 봇이 한 일 화면의 「론도 연결」. `st` 는 `GET /rondo`(못 읽었으면 null, 카드가 없다). 줄 하나에 지금 상태, 론도가 읽는 기억 수와
+/// 마지막으로 읽은 때, 오른쪽 끝 켜고 끄기 단추(공용 부품 `button.sw`)가 있다. 론도 토큰이 없으면 켜도 읽지 못하니 칩을 단다.
+pub fn rondo_door(st: &Value, today: Date) -> R<String> {
+    if !truthy(st) {
+        return Ok(String::new());
+    }
+    let on = matches!(get(st, "on")?, Value::Bool(true));
+    let mut meta = vec![format!("론도가 읽는 기억 {}개", int_get(st, "marked", 0)?)];
+    meta.extend(when(get(st, "last_read")?, today).map(|t| format!("마지막으로 읽음 {t}")));
+    let no_token = items(get(st, "tokens")?).is_ok_and(<[Value]>::is_empty);
+    let chip = if no_token { state_chip("토큰 없음") } else { String::new() };
+    let body = format!(
+        r#"<ul class="lrows"><li><div class="lr"><span class="lt">{}{}</span><small>{}</small>{}</div></li></ul>"#,
+        if on { "켜짐" } else { "꺼짐" },
+        if chip.is_empty() { chip } else { format!(" {chip}") },
+        e(&meta.join(" | ")),
+        switch("rondo", "론도 연결", on)
+    );
+    Ok(card_opt("rondo", "론도 연결", "", &body, Opt { anchor: "rondo-door", ..Opt::default() }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,6 +245,7 @@ mod tests {
         assert_eq!(rondo_card(&Value::Null, day()).unwrap(), "");
         let off = rondo_card(&board(r#"{"on": false, "ready": true, "answer": null}"#), day()).unwrap();
         assert!(off.contains("론도 연결이 꺼져 있어요") && !off.contains("lrows"), "{off}");
+        assert!(off.contains(r#"href="/bots#rondo-door""#) && off.contains("켜기"), "꺼졌으면 켜는 자리로 간다 {off}");
     }
 
     /// 나를 기다림이 먼저, 그다음 하는 중(묶음 안은 새것부터), 끝남은 접기 안에 최근 다섯. 칩은 나를 기다림에만.
@@ -238,5 +286,43 @@ mod tests {
         let empty =
             rondo_card(&board(r#"{"on": true, "ready": true, "read_at": "2026-12-29T00:30:00Z", "answer": {"jobs": []}}"#), day()).unwrap();
         assert!(empty.contains("AI가 하는 일이 없어요"), "{empty}");
+    }
+
+    /// 할 일 화면의 끝난 일: 연결이 꺼졌거나 줄이 없으면 카드가 없다. 줄은 PR 로 가고, 흐리지 않고, 수는 자르기 전 수다.
+    #[test]
+    fn lines_card() {
+        assert_eq!(rondo_lines_card(&Value::Null, day()).unwrap(), "");
+        assert_eq!(rondo_lines_card(&board(r#"{"on": false, "total": 0, "lines": []}"#), day()).unwrap(), "");
+        assert_eq!(rondo_lines_card(&board(r#"{"on": true, "total": 0, "lines": []}"#), day()).unwrap(), "");
+        let got = rondo_lines_card(
+            &board(
+                r#"{"on": true, "total": 23, "lines": [
+                {"job": "j9", "title": "노트 목록 최근 고친 순", "repo": "engram", "pr": "https://github.com/example/garden/pull/41", "url": "https://room.example/#j9", "at": "2026-12-29T00:10:00Z"},
+                {"job": "j8", "title": "<b>봇</b> 묶음", "repo": "engram", "pr": null, "url": "https://room.example/#j8", "at": "2026-12-27T01:00:00Z"}]}"#,
+            ),
+            day(),
+        )
+        .unwrap();
+        assert!(got.contains("AI가 끝낸 일") && got.contains(r#"<span class="c">23</span>"#), "{got}");
+        assert!(got.contains(r#"href="https://github.com/example/garden/pull/41""#) && got.contains("engram | 09:10 | PR 41"), "{got}");
+        assert!(got.contains(r#"href="https://room.example/#j8""#) && got.contains("engram | 12/27"), "PR 없으면 작업실로 {got}");
+        assert!(got.contains("&lt;b&gt;봇&lt;/b&gt;") && !got.contains("<b>봇"), "받은 글자는 글자로 {got}");
+        assert!(!got.contains("class=\"dim\"") && got.contains("그 밖 21개"), "{got}");
+    }
+
+    /// 론도 연결 카드: 못 읽었으면 없다. 켜짐과 꺼짐은 단추의 aria-checked 이고, 토큰이 없으면 칩, 기억 수와 마지막으로 읽은 때를 한 줄로.
+    #[test]
+    fn door_card() {
+        assert_eq!(rondo_door(&Value::Null, day()).unwrap(), "");
+        let on = rondo_door(
+            &board(r#"{"on": true, "marked": 12, "tokens": [{"id": 3, "actor": "rondo"}], "last_read": "2026-12-29T01:05:00Z"}"#),
+            day(),
+        )
+        .unwrap();
+        assert!(on.contains(r#"id="rondo-door""#) && on.contains(">켜짐<") && on.contains(r#"role="switch" aria-checked="true""#), "{on}");
+        assert!(on.contains("론도가 읽는 기억 12개 | 마지막으로 읽음 10:05") && !on.contains("토큰 없음"), "{on}");
+        let off = rondo_door(&board(r#"{"on": false, "marked": 0, "tokens": [], "last_read": null}"#), day()).unwrap();
+        assert!(off.contains(">꺼짐") && off.contains(r#"aria-checked="false""#) && off.contains("토큰 없음"), "{off}");
+        assert!(off.contains(r#"data-door="rondo""#) && !off.contains("마지막으로 읽음"), "{off}");
     }
 }

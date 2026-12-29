@@ -970,7 +970,7 @@ struct Ctx<'a> {
     qs: &'a Qs,
     msg: &'a str,
     local: bool,
-    /// 이 요청을 보낸 기기가 고칠 수 있는 기기(주인)인지. 예약 작업 화면만 본다.
+    /// 이 요청을 보낸 기기가 고칠 수 있는 기기(주인)인지. 예약 작업과 장부 화면이 보고, `get` 이 주인 범위 읽기에 소유자 토큰을 실을지 정한다.
     mine: bool,
     get: Get<'a>,
     owner: &'a Value,
@@ -1571,8 +1571,14 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             format!("/period?from={now}&to={now}")
         };
         let ahead = || or_on_api(get(&rest), Value::Null);
-        let d = fetch_concurrently(jobs!["today" => || get(&day), "projects" => move || projects(get, &HOME_KINDS), "ahead" => ahead])?;
-        return page("할 일", pages::tasks_page(at(&d, "today")?, owner, at(&d, "projects")?, at(&d, "ahead")?)?);
+        // 론도가 끝낸 일(최근 7일). 열 때 먼저 물어 본다(API 가 1분에 한 번까지만 묻는다). 못 읽으면 카드만 없다
+        let rondo = ops.modules.is_on("rondo");
+        let ai = move || if rondo { or_on_api(get("/rondo/lines?limit=20&fresh=1"), Value::Null) } else { Ok(Value::Null) };
+        let d = fetch_concurrently(
+            jobs!["today" => || get(&day), "projects" => move || projects(get, &HOME_KINDS), "ahead" => ahead, "ai" => ai],
+        )?;
+        let ai = pages::rondo_lines_card(at(&d, "ai")?, now)?;
+        return page("할 일", pages::tasks_page(at(&d, "today")?, owner, at(&d, "projects")?, at(&d, "ahead")?, &ai)?);
     }
     if path == "/events" {
         return events_page(c);
@@ -1597,14 +1603,18 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         let asked = first(qs, "day");
         let now = today();
         let Some(day) = asked.map_or(Some(now), parse_day).filter(|d| *d <= now) else { return missing() };
+        // 론도 연결 켜고 끄기는 오늘 화면에만 둔다(론도를 켠 설정에서만)
+        let rondo = day == now && ops.modules.is_on("rondo");
         let got = fetch_concurrently(jobs![
             "day" => || bots_on(get, &ops.tiles, day, now, owner),
             "work" => move || if day == now { work_read(get, "/work/now") } else { Ok(Value::Null) },
             "rejects" => move || if day == now { work_read(get, "/rejects") } else { Ok(Value::Null) },
+            "door" => move || if rondo { or_on_api(get("/rondo"), Value::Null) } else { Ok(Value::Null) },
         ])?;
         // 쓰기 거절은 봇 요청의 기록이라 오늘 「봇이 한 일」에 두되, 제목과 한 일 아래 맨 끝에 놓는다
         let rejects = pages::rejects_line(&Value::dict([("rejects", at(&got, "rejects")?.clone())]))?;
-        return page("봇이 한 일", pages::bots_day_page(at(&got, "day")?, owner, day, now, at(&got, "work")?)? + &rejects);
+        let door = pages::rondo_door(at(&got, "door")?, now)?;
+        return page("봇이 한 일", pages::bots_day_page(at(&got, "day")?, owner, day, now, at(&got, "work")?, &door)? + &rejects);
     }
     if let Some(rest) = rest_of(path, "/bots/") {
         let actor = unquote(rest);
@@ -1911,7 +1921,23 @@ pub fn draw(ops: &Ops, path: &str, query: &str, msg: &str, local: bool, mine: bo
 }
 
 pub fn screen(ops: &Ops, path: &str, query: &str, msg: &str, local: bool, mine: bool) -> R<Screen> {
-    draw(ops, path, query, msg, local, mine, &|p| ops.call("GET", p, None))
+    // 주인 범위 읽기(모듈 전용 범위, `/shares`)는 토큰이 없으면 API 가 401 이다. 주인 기기면 소유자 토큰을 싣고(장부와 같은 길),
+    // 아니면 토큰 없이 물어 그 카드만 빠진다. 나머지 읽기는 늘 토큰 없이 묻는다
+    draw(ops, path, query, msg, local, mine, &|p| {
+        if mine && owner_read(p) { ops.call_owner("GET", p, None) } else { ops.call("GET", p, None) }
+    })
+}
+
+/// 읽기 경로(물음표 뒤는 뺌)가 토큰을 꼭 요구하는 범위인지(`engram_core::module::needs_token`).
+fn owner_read(path: &str) -> bool {
+    let bare = path.split_once('?').map_or(path, |(p, _)| p);
+    engram_core::module::needs_token(engram_core::module::read_scope(bare))
+}
+
+/// 이 화면이 주인 기기인지 물어야 하는지. 예약 작업과 장부, 그리고 주인 범위를 읽는 화면이다: 오늘 대시보드(모듈 카드 「AI 작업」과
+/// 받은 줄 칩), 할 일(「AI가 끝낸 일」), 봇이 한 일(「론도 연결」). 기기를 묻는 데 whois 가 드니 다른 화면에서는 묻지 않는다.
+pub fn asks_owner(path: &str) -> bool {
+    matches!(path, "/" | "/schedule" | "/ledger" | "/tasks" | "/bots") || path.starts_with("/ledger/")
 }
 
 #[cfg(test)]

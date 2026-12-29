@@ -151,7 +151,8 @@ impl Module for Rondo {
     fn api(&self) -> &'static [&'static str] {
         &["/rondo"]
     }
-    /// 옛 화면에는 없다. 스위치는 새 화면 봇 화면 맨 아래 모듈 칸에 있다.
+    /// 자기 화면은 없다. 스위치는 새 화면 「연결」과 옛 화면 봇이 한 일(`/bots`) 맨 위 「론도 연결」 카드에 있고,
+    /// 옛 대시보드 「AI 작업」과 할 일 「AI가 끝낸 일」 카드는 코어 화면이 그린다.
     fn screens(&self) -> &'static [&'static str] {
         &[]
     }
