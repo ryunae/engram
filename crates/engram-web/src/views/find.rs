@@ -72,6 +72,11 @@ fn shown_n(n: Option<&str>) -> usize {
 }
 
 /// 이 화면 주소. 기본값(종류 전체, 50개)은 적지 않는다.
+/// 찾은 것 첫 쪽 주소(넓은 화면에서 찾은 것 옆에 연 항목 화면이 왼쪽에 다시 읽는다).
+pub fn list_href(q: &str, k: Option<&str>) -> String {
+    href(q, k, STEP)
+}
+
 pub fn href(q: &str, k: Option<&str>, n: usize) -> String {
     let mut out = format!("{PATH}?q={}", quote_plus(q));
     if let Some(k) = k {
@@ -248,7 +253,7 @@ fn kind_chips(q: &str, k: Option<&str>) -> Vec<Chip> {
 }
 
 /// 고른 종류(`k`). 모르는 값이면 Err.
-fn kind_of(k: Option<&str>) -> Result<Option<&'static str>, ()> {
+pub(crate) fn kind_of(k: Option<&str>) -> Result<Option<&'static str>, ()> {
     match k.filter(|k| !k.is_empty()) {
         None => Ok(None),
         Some(k) => KINDS.iter().find(|(c, _)| *c == k).map(|(c, _)| Some(*c)).ok_or(()),

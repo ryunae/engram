@@ -280,7 +280,10 @@
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t.value).then(done, pick); else pick();
   }
   function start() {
+    var d = document.querySelector("[data-code=txns] > [data-section=ledger-add] details");
     opened("load");
+    // 회계 내역 추가는 1200 위에서 펼침
+    if (d && wide()) d.open = true;
     document.addEventListener("click", copy);
     document.addEventListener("visibilitychange", function () { if (!document.hidden) opened("back"); });
     watch();

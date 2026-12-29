@@ -60,7 +60,7 @@ fn the_owner_sees_books_the_outline_and_a_piece() {
     // 원고 목록: 요약의 고친 차례, 보관한 원고는 접어 둔다, 원고가 아닌 프로젝트는 없다. 메뉴의 원고 칸이 열렸다
     let r = get(s.served, "/write");
     assert_eq!(r.status, 200, "{}", r.text());
-    let html = r.text();
+    let html = own(&r.text());
     assert_eq!(attr_all(&html, "ms-book", "data-id"), ids(&[SERIAL, BOOK, KEPT]));
     assert!(html.contains("data-module=\"manuscript\" aria-current=\"page\""), "{html}");
     assert!(html.contains("회차 2") && html.contains("2,100자") && html.contains("12.27 수정"), "{html}");
@@ -70,7 +70,7 @@ fn the_owner_sees_books_the_outline_and_a_piece() {
     // 차례: 시트와 그 아래, 휴지통 글은 없다(휴지통 글은 맨 아래 접힌 휴지통에만). 제외한 글은 배지
     let r = get(s.served, &format!("/write/{BOOK}"));
     assert_eq!(r.status, 200, "{}", r.text());
-    let html = r.text();
+    let html = own(&r.text());
     assert_eq!(attr_all(&html, "ms-line", "data-id"), ids(&[CH1, SCENE, OUT, CH2, STORM, LONG]));
     assert_eq!(attr_all(&html, "ms-line", "data-depth"), ["0", "1", "1", "0", "1", "1"]);
     assert_eq!(html.matches("버린 장면").count(), 1, "{html}");
@@ -99,7 +99,7 @@ fn the_owner_sees_books_the_outline_and_a_piece() {
     // 글 하나: 고치기 양식(제목, 줄거리, 진행, 원고에 넣기, 본문), 다음 글, 옮기기
     let r = get(s.served, &format!("/write/{BOOK}/{SCENE}"));
     assert_eq!(r.status, 200, "{}", r.text());
-    let html = r.text();
+    let html = own(&r.text());
     assert!(html.contains(&format!("action=\"/write/{BOOK}/{SCENE}\"")), "{html}");
     assert!(html.contains("name=\"v\" value=\"3\""), "{html}");
     assert!(html.contains("배가 떠나기 전 마지막 아침</textarea>"), "{html}");
@@ -117,7 +117,7 @@ fn the_owner_sees_books_the_outline_and_a_piece() {
     // 긴 본문(다섯 쪽 넘음): 본문은 고치지 않고 읽기만, 제목과 틀 칸은 고친다
     let r = get(s.served, &format!("/write/{BOOK}/{LONG}"));
     assert_eq!(r.status, 200, "{}", r.text());
-    let html = r.text();
+    let html = own(&r.text());
     assert!(!html.contains("name=\"body\"") && html.contains("본문이 길어 첫 쪽만 보입니다"), "{html}");
     assert!(html.contains("긴 장면 1쪽 글.") && html.contains("data-action=\"ms_save\""), "{html}");
 
@@ -130,6 +130,42 @@ fn the_owner_sees_books_the_outline_and_a_piece() {
     assert!(r.text().contains("이 원고의 글이 아닙니다"), "{}", r.text());
     assert_eq!(get(s.served, "/write/77").status, 404);
     assert_eq!(get(s.served, "/write/0").status, 404);
+}
+
+/// 넓은 화면(1200 이상) 두 칸: 차례 화면은 오른쪽에 맨 위 글(장이 아닌 첫 글)을, 글 화면은 왼쪽에 차례를 싣는다.
+/// 1200 아래에서는 실은 칸이 감춰진다(parts.css). .json 은 그대로다.
+#[test]
+fn wide_screens_pair_the_outline_and_a_piece() {
+    let (api, _, _) = ms_api();
+    let s = site(&api.url(), "");
+    let html = get(s.served, &format!("/write/{BOOK}")).text();
+    assert!(html.contains("<body class=\"tri pair\"") && html.contains("data-tri=\"list\""), "{html}");
+    let detail = &html[html.find("data-col=\"detail\"").expect("오른쪽 칸")..];
+    assert!(detail.contains("data-page=\"piece\"") && detail.contains(&format!("data-id=\"{SCENE}\"")), "{detail}");
+    assert!(detail.contains("고른 글") && !detail.contains("data-role=\"old-links\""), "옛 화면 링크는 차례 쪽 하나 {detail}");
+    // 맨 위 글 줄에 표시(장 줄이 아니다), 줄 깊이는 그대로
+    let own = own(&html);
+    assert!(own.contains(&format!("class=\"d1 sel\" data-role=\"ms-line\" data-id=\"{SCENE}\"")), "{own}");
+    assert_eq!(own.matches("aria-current=\"true\"").count(), 1, "{own}");
+
+    let html = get(s.served, &format!("/write/{BOOK}/{OUT}")).text();
+    assert!(html.contains("data-tri=\"item\""), "{html}");
+    let line = &html[html.find("data-col=\"line\"").expect("왼쪽 칸")..];
+    assert_eq!(attr_all(line, "ms-line", "data-id"), ids(&[CH1, SCENE, OUT, CH2, STORM, LONG]));
+    assert!(line.contains(&format!("class=\"d1 sel\" data-role=\"ms-line\" data-id=\"{OUT}\"")), "{line}");
+    // 왼쪽 차례는 줄과 이어 보기만(새 글, 자료집, 파일, 휴지통, 옛 화면은 차례 화면에)
+    assert!(!line.contains("data-role=\"ms-add\"") && !line.contains("h-ms-files") && !line.contains("old-links"), "{line}");
+    assert!(html.contains(&format!("href=\"/write/{BOOK}\" data-role=\"detail-close\"")), "{html}");
+    // 한 쪽에 같은 id 가 둘 없다(차례와 글이 같이 보여도)
+    for page in [format!("/write/{BOOK}"), format!("/write/{BOOK}/{SCENE}")] {
+        let html = get(s.served, &page).text();
+        for id in ["h-ms-toc", "h-ms-files", "h-ms-pfiles", "h-ms-lib", "h-ms-plib"] {
+            assert!(html.matches(&format!("id=\"{id}\"")).count() <= 1, "{page} {id}");
+        }
+    }
+    // .json 은 두 칸과 상관없다
+    let v = get_json(s.served, &format!("/write/{BOOK}.json"));
+    assert_eq!(v["page"]["kind"], "toc");
 }
 
 #[test]
@@ -191,7 +227,7 @@ fn new_pieces_land_where_the_outline_shows() {
     }
     assert_eq!(sent(&calls, "POST", "/ms/add").len(), 3);
     // 거절 알림이 차례 위에 뜬다
-    let html = get(s.served, &format!("/write/{BOOK}?say=ms_bad_place")).text();
+    let html = own(&get(s.served, &format!("/write/{BOOK}?say=ms_bad_place")).text());
     assert!(html.contains("넣을 곳이나 옮길 곳이 맞지 않습니다"), "{html}");
 }
 
@@ -305,11 +341,11 @@ fn writes_are_for_people_only() {
     let (api, _, calls) = ms_api();
     let s = site(&api.url(), "");
     // 이 맥 안 문(토큰 없음): 보기만, 양식이 없다
-    let html = request(s.local, "GET", &format!("/write/{BOOK}/{SCENE}"), None, &[]).text();
+    let html = own(&request(s.local, "GET", &format!("/write/{BOOK}/{SCENE}"), None, &[]).text());
     assert!(html.contains("항구의 아침") && !html.contains("data-action=\"ms_save\""), "{html}");
     assert!(html.contains(SCENE_BODY), "본문은 읽기로 보인다 {html}");
     assert!(html.contains("<span>초고</span><span class=\"sep\" aria-hidden=\"true\"> | </span><span>1,200자</span>"), "{html}");
-    let html = request(s.local, "GET", &format!("/write/{BOOK}"), None, &[]).text();
+    let html = own(&request(s.local, "GET", &format!("/write/{BOOK}"), None, &[]).text());
     assert!(!html.contains("data-action=\"ms_add\""), "{html}");
     // 봇은 읽기는 제 토큰으로, 쓰기는 human_only
     let bot = format!("Bearer {BOT_TOKEN}");
@@ -399,7 +435,7 @@ fn trash_and_restore_come_back_to_the_book() {
     let (api, _, calls) = ms_api();
     let s = site(&api.url(), "");
     // 차례: 휴지통 글은 차례에서 빠지고 맨 아래 접힌 휴지통에만 있다(시트 아래, 자료집의 버린 시트는 없다)
-    let html = get(s.served, &format!("/write/{BOOK}")).text();
+    let html = own(&get(s.served, &format!("/write/{BOOK}")).text());
     let tail = &html[html.find("data-role=\"ms-trash\"").expect("휴지통 칸")..];
     assert!(tail.contains("<details class=\"grp\"") && !tail.contains(" open"), "접어 둔다 {tail}");
     assert!(tail.contains(&format!("href=\"/write/{BOOK}/{TRASHED}\"")) && tail.contains("버린 장면"), "{tail}");
@@ -413,20 +449,20 @@ fn trash_and_restore_come_back_to_the_book() {
     let md = get(s.served, &format!("/write/{BOOK}.md")).text();
     assert!(md.contains(&format!("## 휴지통 (1)\n\n- [버린 장면](/write/{BOOK}/{TRASHED}.md)")), "{md}");
     // 휴지통이 빈 원고는 그 칸이 없다
-    assert!(!get(s.served, &format!("/write/{SERIAL}")).text().contains("data-role=\"ms-trash\""));
+    assert!(!own(&get(s.served, &format!("/write/{SERIAL}")).text()).contains("data-role=\"ms-trash\""));
 
     // 글 화면 아래 「휴지통으로」(읽은 판과 차례로 돌아갈 곳을 같이 보낸다)
     let v = get_json(s.served, &format!("/write/{BOOK}/{SCENE}.json"));
     assert_eq!(v["page"]["in_trash"], false);
     assert_eq!(v["page"]["trash"]["path"], format!("/items/{SCENE}/trash"));
     assert_eq!(v["page"]["trash"]["fields"], serde_json::json!({"v": "3", "back": format!("/write/{BOOK}")}));
-    let html = get(s.served, &format!("/write/{BOOK}/{SCENE}")).text();
+    let html = own(&get(s.served, &format!("/write/{BOOK}/{SCENE}")).text());
     assert!(html.contains("data-action=\"item_trash\"") && !html.contains("data-role=\"ms-gone\""), "{html}");
     let r = post(s.served, &format!("/items/{SCENE}/trash"), &format!("v=3&back={}", enc(&format!("/write/{BOOK}"))));
     assert_eq!(location(&r), format!("/write/{BOOK}?did=trashed&item={SCENE}"));
     let put = sent(&calls, "PUT", "/item");
     assert_eq!((put.len(), &put[0]["id"], &put[0]["changes"]), (1, &serde_json::json!(SCENE), &serde_json::json!({"status": "cancelled"})));
-    let html = get(s.served, &format!("/write/{BOOK}?did=trashed&item={SCENE}")).text();
+    let html = own(&get(s.served, &format!("/write/{BOOK}?did=trashed&item={SCENE}")).text());
     assert!(html.contains("휴지통으로 보냈습니다. 차례 아래 휴지통에서 되살립니다."), "{html}");
     // 이미 휴지통이면 그 자리에서 거절을 알린다
     let r = post(s.served, &format!("/items/{SCENE}/trash"), &format!("v=4&back={}", enc(&format!("/write/{BOOK}"))));
@@ -434,7 +470,7 @@ fn trash_and_restore_come_back_to_the_book() {
     assert!(get(s.served, &format!("/write/{BOOK}?say=in_trash")).text().contains("이미 휴지통에 있습니다."));
 
     // 휴지통 글 화면: 맨 위에 휴지통에 있음과 되살리기, 아래 「휴지통으로」와 앞뒤 넘기기는 없다
-    let html = get(s.served, &format!("/write/{BOOK}/{TRASHED}")).text();
+    let html = own(&get(s.served, &format!("/write/{BOOK}/{TRASHED}")).text());
     let gone = &html[html.find("data-role=\"ms-gone\"").expect("휴지통 알림")..];
     assert!(gone.contains("휴지통에 있음") && gone.contains("data-action=\"item_restore\""), "{gone}");
     assert!(!html.contains("data-action=\"item_trash\"") && !html.contains("data-role=\"ms-turn\""), "{html}");
@@ -453,6 +489,6 @@ fn trash_and_restore_come_back_to_the_book() {
         assert!(location(&r).starts_with("/now?"), "{bad} {}", location(&r));
     }
     // 이 맥 안 문(토큰 없음)과 봇은 단추가 없다
-    let html = request(s.local, "GET", &format!("/write/{BOOK}/{STORM}"), None, &[]).text();
+    let html = own(&request(s.local, "GET", &format!("/write/{BOOK}/{STORM}"), None, &[]).text());
     assert!(!html.contains("data-action=\"item_trash\""), "{html}");
 }

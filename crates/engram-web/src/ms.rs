@@ -232,6 +232,8 @@ pub struct Line {
     pub meta: Vec<String>,
     /// 원고에서 뺀 글(「제외」, 예외 상태라 배지).
     pub out: bool,
+    /// 넓은 화면 두 칸에서 오른쪽에 열린 글.
+    pub sel: bool,
 }
 
 /// 파일로 받기 링크 하나.
@@ -423,6 +425,7 @@ pub fn line(book: &str, r: &Value) -> Line {
         head: is_holder(r),
         meta: line_meta(r),
         out: is_out(r),
+        sel: false,
         id: at,
     }
 }

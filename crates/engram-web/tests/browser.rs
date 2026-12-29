@@ -24,7 +24,8 @@ fn forward(open: u16, to: u16, served: bool, r: &Req) -> Answer {
         .headers
         .iter()
         .filter(|(k, _)| {
-            ["accept", "origin", "if-none-match", "hx-request", "content-type", "cookie"].contains(&k.to_ascii_lowercase().as_str())
+            ["accept", "origin", "if-none-match", "hx-request", "content-type", "cookie", "referer"]
+                .contains(&k.to_ascii_lowercase().as_str())
         })
         .filter(|(k, _)| !(served && k.eq_ignore_ascii_case("origin")))
         .map(|(k, v)| (k.as_str(), v.as_str()))
@@ -157,8 +158,16 @@ fn now_fits_every_width() {
             let tabs = p.rect("[data-role=tabs]");
             if w < 768 {
                 a.ok((tabs.y + tabs.h - f64::from(h)).abs() < 1.0, format!("{what} 폰 탭은 아래 {tabs:?}"));
-            } else {
+            } else if w < 1200 {
                 a.ok(tabs.y < 60.0, format!("{what} 768 부터 탭은 위 막대 {tabs:?}"));
+            } else {
+                // 1200 부터는 왼쪽 옆 메뉴(위에서 아래로 쌓인다)
+                let top = p.rect("header.top");
+                a.ok(
+                    top.x == 0.0 && top.y == 0.0 && top.w < 100.0 && (top.h - f64::from(h)).abs() < 1.0,
+                    format!("{what} 옆 메뉴 {top:?}"),
+                );
+                a.ok(tabs.x >= 0.0 && tabs.x + tabs.w <= top.w && tabs.h > tabs.w, format!("{what} 1200 부터 탭은 옆 메뉴 {tabs:?}"));
             }
             let families: Vec<&str> = fonts.as_array().unwrap().iter().filter_map(Value::as_str).collect();
             a.ok(families.contains(&"Pretendard"), format!("{what} 글꼴 {families:?}"));
@@ -705,10 +714,17 @@ fn proposal_page_and_margin_on_every_width() {
                     let art = p.rect("[data-role=item]");
                     let side = p.rect("[data-role=margin]");
                     a.eq(p.count("[data-role=margin] .ask"), 2, format!("{what} 열린 제안 둘"));
-                    // 어느 폭이나 본문 아래. 1200 이상에서는 세 칸의 가운데 칸 안에서 쌓인다
-                    a.ok(side.y >= art.y + art.h - 0.5, format!("{what} 여백은 본문 아래 {art:?} {side:?}"));
+                    // 1200 아래는 본문 아래. 1200 이상(노트는 목록 | 내용 두 칸)은 내용 칸 안에서, 칸이 넓으면(1440) 본문 오른쪽에 붙는다
+                    if w < 1440 {
+                        a.ok(side.y >= art.y + art.h - 0.5, format!("{what} 여백은 본문 아래 {art:?} {side:?}"));
+                    } else {
+                        a.ok(
+                            side.x >= art.x + art.w - 0.5 && (side.y - art.y).abs() < 20.0,
+                            format!("{what} 여백은 본문 오른쪽 {art:?} {side:?}"),
+                        );
+                    }
                     if w >= 1200 {
-                        a.eq(p.count("[data-col=detail] [data-role=margin]"), 1, format!("{what} 여백은 가운데 칸 안"));
+                        a.eq(p.count("[data-col=detail] [data-role=margin]"), 1, format!("{what} 여백은 내용 칸 안"));
                     }
                 }
                 "fix" => {
@@ -1468,7 +1484,7 @@ fn fail_pages_and_offline_on_every_width() {
 }
 
 /// 넓은 화면(1200 이상) 세 칸: 왼쪽 지금 선, 가운데 고른 것, 오른쪽 기다림과 봇. 1200(좁은 맥 창), 1440, 1920(27인치 2배)에서
-/// 칸이 차례로 서고, 가운데와 오른쪽은 위 막대와 입력 칸 사이에 붙어 쪽을 내려도 그 자리다. 가운데에 열린 것은 곁에서 표시된다.
+/// 칸이 옆 메뉴 오른쪽에 차례로 서고, 가운데와 오른쪽은 화면 위와 입력 칸 사이에 붙어 쪽을 내려도 그 자리다. 가운데에 열린 것은 곁에서 표시된다.
 /// 항목 화면에서 왼쪽 줄을 눌러 옮겨도 왼쪽은 보던 자리, 곁은 1분마다 새로 받는다. 1199 아래(360, 768, 1180)는 예전 한 줄 그대로다.
 #[test]
 fn wide_three_columns() {
@@ -1520,10 +1536,12 @@ fn wide_three_columns() {
                         format!("{what} 세 칸 차례 {left:?} {mid:?} {side:?}"),
                     );
                     a.ok(mid.w >= 380.0 && side.w >= 380.0, format!("{what} 칸 폭 {} {}", mid.w, side.w));
-                    let top = p.rect("header.top");
+                    // 1200 부터 메뉴는 왼쪽 옆 메뉴라 칸은 그 오른쪽에서 화면 위에 붙는다
+                    let rail = p.rect("header.top");
                     let cap = p.rect("[data-role=capture]");
+                    a.ok(left.x >= rail.x + rail.w - 0.5, format!("{what} 왼쪽 칸은 옆 메뉴 오른쪽 {rail:?} {left:?}"));
                     for (col, r) in [("가운데", mid), ("오른쪽", side)] {
-                        a.ok((r.y - top.y - top.h).abs() < 1.5, format!("{what} {col}은 위 막대 바로 아래 {top:?} {r:?}"));
+                        a.ok(r.y.abs() < 1.5, format!("{what} {col}은 화면 위에 붙음 {r:?}"));
                         a.ok(r.y + r.h <= cap.y + 1.0, format!("{what} {col}은 입력 칸 위까지 {r:?} {cap:?}"));
                     }
                     a.ok(p.visible("[data-col=detail] .dhd"), format!("{what} 가운데 머리"));
@@ -1616,6 +1634,193 @@ fn wide_three_columns() {
             p.wait_for("document.readyState === 'complete'");
             shoot(&mut p, d, "tri-note-1920", w, h, false);
         }
+        a.check(&mut c, &what);
+    }
+}
+
+/// 넓은 화면(1200 이상) 두 칸(목록 | 내용, 12/29 맥 배치): 노트 목록은 목록 400 에 오른쪽 맨 위 노트, 할 일 다 보기와 인박스는
+/// 목록 880 까지에 오른쪽 맨 위 할 일(440 이상). 오른쪽 기다림 칸은 없고 내용 칸은 화면 위와 입력 칸 사이에 붙는다.
+/// 할 일 다 보기에서 연 할 일은 그 목록 옆에 열리고 고치기로 옮겨도 머문다. 지금 화면에서 열면 지금처럼 세 칸이다. 1180 은 한 칸 그대로다.
+#[test]
+fn wide_two_columns() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in [(1180, 820, "pad"), (1200, 800, "desk"), (1440, 900, "desk"), (1920, 1080, "desk")] {
+        let wide = w >= 1200;
+        let mut view = View::new(w, h);
+        view.touch = kind == "pad";
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        for (path, name) in [("/notes", "notes"), ("/tasks", "tasks"), ("/tasks/inbox", "inbox"), (FIND_TRIP, "find")] {
+            p.goto(&format!("http://127.0.0.1:{open}{path}"));
+            p.wait_for("document.readyState === 'complete'");
+            let what = format!("pair {name} {w}");
+            let mut a = Asserts::default();
+            a.eq(p.attr("main", "data-tri").as_deref(), Some("list"), format!("{what} 목록 화면"));
+            if wide {
+                let rail = p.rect("header.top");
+                let main = p.rect("main");
+                let mid = p.rect("main > [data-col=detail]");
+                let cap = p.rect("[data-role=capture]");
+                let list_w = mid.x - main.x;
+                let wide_list = !["notes", "find"].contains(&name);
+                let want = if wide_list { (main.w - 440.0).min(880.0) } else { 400.0 };
+                a.ok((list_w - want).abs() < 1.5, format!("{what} 목록 폭 {list_w} = {want}"));
+                a.ok(main.x >= rail.x + rail.w - 0.5 && mid.w >= 440.0, format!("{what} 옆 메뉴 오른쪽, 내용 칸 폭 {main:?} {mid:?}"));
+                a.ok(mid.y.abs() < 1.5 && mid.y + mid.h <= cap.y + 1.0, format!("{what} 내용 칸은 화면 위와 입력 칸 사이 {mid:?} {cap:?}"));
+                a.eq(p.count("main > [data-col=side]"), 0, format!("{what} 기다림 칸 없음"));
+                let shown = p.eval("document.querySelector('[data-col=detail] [data-role=item]')?.dataset.id ?? null");
+                let marked = p.eval("document.querySelector('main > :not([data-col=detail]) [aria-current=true]')?.dataset.id ?? null");
+                let first = p.eval(
+                    "document.querySelector('main > [data-role=note-list] > .rows > [data-role=row], main > [data-section=found] [data-role=row], main > section .row[data-kind=task]')?.dataset.id ?? null",
+                );
+                a.ok(
+                    shown.is_string() && shown == marked && shown == first,
+                    format!("{what} 맨 위를 연다 {shown} = 표시 {marked} = 첫 줄 {first}"),
+                );
+                if wide_list {
+                    // 목록 넓게의 줄은 한 줄(44 높이)
+                    let tall = p.eval(
+                        "Math.max(...[...document.querySelectorAll('main > section .row')].map(r => r.getBoundingClientRect().height))",
+                    );
+                    a.ok(tall.as_f64().is_some_and(|t| (44.0..=50.0).contains(&t)), format!("{what} 줄 높이 {tall}"));
+                }
+            } else {
+                a.ok(!p.visible("main > [data-col=detail]"), format!("{what} 내용 칸 감춤"));
+                a.eq(p.eval("getComputedStyle(document.getElementById('main')).display"), json!("block"), format!("{what} 한 줄"));
+            }
+            let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+            a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+            let small = p.eval(SMALL_TARGETS);
+            a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+            let errors = p.errors(&[]);
+            a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+            if let Some(d) = &shots {
+                shoot(&mut p, d, &format!("pair-{name}-{w}"), w, h, false);
+            }
+            a.check(&mut c, &what);
+        }
+        if !wide {
+            continue;
+        }
+        let mut a = Asserts::default();
+        let what = format!("pair task {w}");
+        // 할 일 다 보기에서 연 할 일: 왼쪽은 그 목록(고른 줄 표시), 오른쪽 기다림 칸 없음, 닫기는 목록으로
+        p.goto(&format!("http://127.0.0.1:{open}/tasks"));
+        p.wait_for("document.readyState === 'complete'");
+        p.click("main > [data-section=tasks-today] a[href='/items/201']");
+        p.wait_for("location.pathname === '/items/201' && document.readyState === 'complete'");
+        a.eq(p.attr("main", "data-tri").as_deref(), Some("item"), format!("{what} 항목 화면"));
+        a.eq(p.count("[data-col=line] [data-section=tasks-today]"), 1, format!("{what} 왼쪽은 할 일 다 보기"));
+        a.eq(p.attr("[data-col=line] [aria-current=true]", "data-id").as_deref(), Some("201"), format!("{what} 고른 줄 표시"));
+        a.eq(p.count("main > [data-col=side]"), 0, format!("{what} 기다림 칸 없음"));
+        a.eq(p.attr("[data-role=detail-close]", "href").as_deref(), Some("/tasks"), format!("{what} 닫기는 목록으로"));
+        // 끝내기 같은 상태 동작은 그 목록으로 돌아온다
+        a.ok(p.count("[data-col=detail] input[name=back][value='/tasks']") >= 1, format!("{what} 동작은 목록으로 돌아옴"));
+        // 그 할 일 화면 안에서 옮겨도(고치기, 저장 뒤) 그 목록에 머문다
+        // (알림 칸처럼 web.js 가 주소의 edit 를 지우니 고치기 칸으로 기다린다)
+        p.eval("location.assign('/items/201?edit=1')");
+        p.wait_for("document.readyState === 'complete' && !!document.querySelector('[data-col=detail] form input[name=title]')");
+        a.eq(p.count("[data-col=line] [data-section=tasks-today]"), 1, format!("{what} 고칠 때도 그 목록"));
+        // 지금 화면에서 열면 세 칸(지금 선과 기다림)
+        p.goto(&format!("http://127.0.0.1:{open}/now"));
+        p.wait_for("document.readyState === 'complete'");
+        p.click("main > [data-section=today] a[href='/items/201']");
+        p.wait_for("location.pathname === '/items/201' && document.readyState === 'complete'");
+        a.eq(p.count("main > [data-col=side]"), 1, format!("{what} 지금에서 열면 세 칸"));
+        a.eq(p.attr("[data-role=detail-close]", "href").as_deref(), Some("/now"), format!("{what} 닫기는 지금으로"));
+        let errors = p.errors(&[]);
+        a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+        a.check(&mut c, &what);
+
+        // 찾은 것에서 연 항목: 왼쪽은 같은 물음의 찾은 것(고른 줄 표시), 닫기는 찾은 것으로. 지금에서 열면 다시 세 칸
+        let mut a = Asserts::default();
+        let what = format!("pair found {w}");
+        p.goto(&format!("http://127.0.0.1:{open}{FIND_TRIP}"));
+        p.wait_for("document.readyState === 'complete'");
+        let href = p.eval("[...document.querySelectorAll('main > [data-section=found] [data-role=row] a.t')][1].getAttribute('href')");
+        let href = href.as_str().expect("둘째 줄 링크").to_owned();
+        let path = href.split('?').next().unwrap().to_owned();
+        let id = path.trim_start_matches("/items/").to_owned();
+        p.click(&format!("main > [data-section=found] a.t[href='{href}']"));
+        p.wait_for(&format!("location.pathname === '{path}' && document.readyState === 'complete'"));
+        a.eq(p.attr("main", "data-tri").as_deref(), Some("item"), format!("{what} 항목 화면"));
+        a.eq(p.count("[data-col=line] [data-section=found]"), 1, format!("{what} 왼쪽은 찾은 것"));
+        a.eq(p.value("[data-col=line] #q-find"), "여행".to_owned(), format!("{what} 왼쪽 찾기 칸에 찾는 말"));
+        a.eq(p.attr("[data-col=line] [aria-current=true]", "data-id"), Some(id.clone()), format!("{what} 고른 줄 표시"));
+        a.eq(p.count("main > [data-col=side]"), 0, format!("{what} 기다림 칸 없음"));
+        a.eq(p.attr("[data-role=detail-close]", "href").as_deref(), Some(FIND_TRIP), format!("{what} 닫기는 찾은 것으로"));
+        let line = p.rect("main > [data-col=line]");
+        a.ok((line.w - 400.0).abs() < 1.5, format!("{what} 왼쪽 폭 {line:?}"));
+        p.goto(&format!("http://127.0.0.1:{open}/now"));
+        p.wait_for("document.readyState === 'complete'");
+        p.click("main > [data-section=today] a[href='/items/201']");
+        p.wait_for("location.pathname === '/items/201' && document.readyState === 'complete'");
+        a.eq(p.count("[data-col=line] [data-section=found]"), 0, format!("{what} 지금에서 열면 찾은 것을 싣지 않음"));
+        let errors = p.errors(&[]);
+        a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+        a.check(&mut c, &what);
+    }
+}
+
+/// 찾기 시험의 물음(「여행」).
+const FIND_TRIP: &str = "/find?q=%EC%97%AC%ED%96%89";
+
+/// 원고 두 칸(1200 이상): 차례 화면은 왼쪽 400 이 차례이고 오른쪽에 맨 위 글(장이 아닌 첫 글)을 열고 그 줄에 표시를 단다.
+/// 차례 줄을 누르면 글 화면이 왼쪽에 차례(고른 줄 표시)를 싣고 닫기는 차례로 간다. 1180 은 실은 칸 없이 한 칸이다.
+#[test]
+fn wide_two_columns_write() {
+    use common::ms::{BOOK, OUT, SCENE};
+    let (api, _, _) = common::ms::ms_api();
+    let s = site(&api.url(), "");
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in [(1180, 820, "pad"), (1200, 800, "desk"), (1440, 900, "desk"), (1920, 1080, "desk")] {
+        let wide = w >= 1200;
+        let mut view = View::new(w, h);
+        view.touch = kind == "pad";
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        let mut a = Asserts::default();
+        let what = format!("pair write {w}");
+        p.goto(&format!("http://127.0.0.1:{open}/write/{BOOK}"));
+        p.wait_for("document.readyState === 'complete'");
+        a.eq(p.attr("main", "data-tri").as_deref(), Some("list"), format!("{what} 차례 화면"));
+        a.eq(p.attr("main [aria-current=true]", "data-id"), Some(SCENE.to_string()), format!("{what} 맨 위 글 줄 표시"));
+        if wide {
+            let main = p.rect("main");
+            let mid = p.rect("main > [data-col=detail]");
+            a.ok((mid.x - main.x - 400.0).abs() < 1.5 && mid.w >= 440.0, format!("{what} 차례 400 | 글 {main:?} {mid:?}"));
+            a.ok(mid.y.abs() < 1.5, format!("{what} 글 칸은 화면 위부터 {mid:?}"));
+            a.eq(p.attr("[data-col=detail] .mpc[data-id]", "data-id"), Some(SCENE.to_string()), format!("{what} 오른쪽은 맨 위 글"));
+        } else {
+            a.ok(!p.visible("main > [data-col=detail]"), format!("{what} 글 칸 감춤"));
+        }
+        // 차례 줄을 눌러 글 화면으로
+        p.click(&format!("main > article [data-role=ms-line][data-id='{OUT}'] a"));
+        p.wait_for(&format!("location.pathname === '/write/{BOOK}/{OUT}' && document.readyState === 'complete'"));
+        a.eq(p.attr("main", "data-tri").as_deref(), Some("item"), format!("{what} 글 화면"));
+        if wide {
+            let line = p.rect("main > [data-col=line]");
+            let mid = p.rect("main > [data-col=detail]");
+            a.ok((line.w - 400.0).abs() < 1.5 && line.x < mid.x, format!("{what} 왼쪽 차례 {line:?} {mid:?}"));
+            a.eq(p.attr("[data-col=line] [aria-current=true]", "data-id"), Some(OUT.to_string()), format!("{what} 고른 줄 표시"));
+            a.eq(p.attr("[data-role=detail-close]", "href"), Some(format!("/write/{BOOK}")), format!("{what} 닫기는 차례로"));
+        } else {
+            a.ok(!p.visible("main > [data-col=line]"), format!("{what} 왼쪽 차례 감춤"));
+        }
+        let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+        a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+        let small = p.eval(SMALL_TARGETS);
+        a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+        let errors = p.errors(&[]);
+        a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
         a.check(&mut c, &what);
     }
 }
@@ -2451,6 +2656,20 @@ fn ledger_pages_fit_every_width() {
                     );
                     let acc = p.rect(&format!("{ROW} [data-action=ledger_accept]"));
                     a.ok(acc.h >= 44.0, format!("{what} 확정 단추 {acc:?}"));
+                }
+                // 회계 내역: 1200 부터 내역 추가는 내역 오른쪽 칸에 펼쳐 있다(목록 넓게). 그 아래는 내역 위에 접혀 있다
+                if *name == "ledger-txns" {
+                    let add = p.rect("[data-section=ledger-add]");
+                    let days = p.rect("[data-section=ledger-days]");
+                    let open = p.count("[data-section=ledger-add] details[open]");
+                    if w >= 1200 {
+                        a.ok(add.x >= days.x + days.w - 0.5 && add.y < days.y, format!("{what} 내역 추가는 오른쪽 칸 {days:?} {add:?}"));
+                        a.ok(days.w <= 880.5 && add.w >= 440.0, format!("{what} 내역 {} | 추가 {}", days.w, add.w));
+                        a.eq(open, 1, format!("{what} 내역 추가는 펼쳐 둔다"));
+                    } else {
+                        a.ok(add.y + add.h <= days.y + 0.5, format!("{what} 내역 추가는 내역 위 {add:?} {days:?}"));
+                        a.eq(open, 0, format!("{what} 내역 추가는 접어 둔다"));
+                    }
                 }
                 if *name == "ledger-close-blocked" {
                     a.eq(
