@@ -81,6 +81,8 @@ pub const DETAIL_ITEM: &str = "고른 항목";
 pub const DETAIL_PROPOSAL: &str = "고른 제안";
 pub const DETAIL_EMPTY: &str = "왼쪽에서 줄을 누르면 여기서 보고 고칩니다";
 pub const DETAIL_CLOSE: &str = "지금으로";
+pub const DETAIL_NOTE: &str = "고른 노트";
+pub const DETAIL_LIST: &str = "목록으로";
 
 // 봇 화면
 pub const BOTS_TITLE: &str = "봇";
