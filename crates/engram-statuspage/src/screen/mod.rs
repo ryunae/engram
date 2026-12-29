@@ -70,7 +70,7 @@ const MODULES: &[(&str, Screens)] = &[
     ("agent", agent::route),
     #[cfg(feature = "ledger")]
     ("ledger", ledger::route),
-    // 론도 연결은 옛 화면에 쪽이 없다. 대시보드 「AI 작업」 카드(DAY_CARDS)만 있고, 스위치는 새 화면(engram-web) 「연결」에 있다
+    // 론도 연결은 따로 쪽이 없다. 대시보드 「AI 작업」 카드(DAY_CARDS), 할 일의 「AI가 끝낸 일」, 봇이 한 일(/bots)의 켜고 끄기로 나뉜다(pages/rondo.rs)
     ("rondo", no_screens),
     ("libretto", libretto::route),
 ];
