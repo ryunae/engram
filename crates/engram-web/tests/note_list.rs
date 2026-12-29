@@ -63,7 +63,7 @@ fn my_notes_come_first_and_bots_are_apart() {
     let all = json_of(s.served, "/notes.json?n=100");
     let row = |title: &str| list(&all)["rows"].as_array().unwrap().iter().find(|r| r["title"] == title).unwrap().clone();
     let r = row("장보기 목록");
-    assert_eq!(r["href"], "/items/4101");
+    assert_eq!(r["href"], "/items/4101?in=all", "기본 목록에서 연다");
     assert_eq!(r["meta"], serde_json::json!(["12월 28일", "#메모 #생활"]));
     assert_eq!(r["body"], "우유, 달걀, 예시 빵");
     assert_eq!(row("책 읽은 것")["meta"][0], "2025년 12월 30일");
@@ -177,7 +177,7 @@ fn recent_notes_and_broken_links() {
     let l = list(&l);
     assert_eq!(titles(&serde_json::json!({"rows": l["today"]})), ["장보기 목록"]);
     assert_eq!(titles(&serde_json::json!({"rows": l["recent"]})), ["여행 계획", "회의 메모"]);
-    assert_eq!(l["recent"][0]["href"], "/items/4103");
+    assert_eq!(l["recent"][0]["href"], "/items/4103?in=all");
     // 끊긴 링크: 없는 이름은 /open 으로, `#번호` 는 글자만, 없는 절은 그 노트로. 있는 절(#일정)은 끊긴 것이 아니다
     let b = l["broken"].as_array().unwrap();
     let names: Vec<(&str, &Value)> = b.iter().map(|x| (x["name"].as_str().unwrap(), &x["href"])).collect();
@@ -193,8 +193,53 @@ fn recent_notes_and_broken_links() {
     let md = get(s.served, "/notes.md").text();
     assert!(md.contains("## 노트 60\n"), "{md}");
     assert!(md.contains("쓴 사람: **내 글** | [봇 글](/notes?who=bot) | [전체](/notes?who=all)\n"), "{md}");
-    assert!(md.contains("[장보기 목록](/items/4101)"), "{md}");
+    assert!(md.contains("[장보기 목록](/items/4101?in=all)"), "{md}");
     assert!(md.contains("### 최근 노트") && md.contains("### 끊긴 링크 3"), "{md}");
+}
+
+/// 넓은 화면(1200 이상) 노트 화면은 노트 자리에서 연다: 왼쪽 칸이 그 노트를 연 노트 목록(고른 줄에 표시)이고 탭은 「노트」,
+/// 가운데 칸 닫기는 그 목록으로 간다. 노트 화면 안에서 옮겨도(고치기) 쿠키로 그 목록에 머문다. 할 일과 작업일지는 그대로 지금 선이다.
+#[test]
+fn notes_open_beside_their_list() {
+    let (api, seen) = fake_api(200);
+    let s = site(&api.url(), "");
+    // 거른 목록의 줄은 그 물음을 싣는다(줄 수는 뺀다)
+    let q = "in=sort%3Aedited&in=tag%3A%EB%A9%94%EB%AA%A8";
+    let l = json_of(s.served, "/notes.json?tag=%EB%A9%94%EB%AA%A8&sort=edited&n=100");
+    assert_eq!(list(&l)["rows"][1]["href"], format!("/items/4101?{q}").as_str());
+    // 그 줄을 열면 왼쪽 칸이 같은 목록이고 고른 노트 줄에 표시, 쿠키에 그 목록을 담는다
+    let r = get(s.served, &format!("/items/4101?{q}"));
+    assert_eq!(r.status, 200, "{}", r.text());
+    let html = r.text();
+    let line = html.split("data-col=\"line\"").nth(1).expect("왼쪽 칸");
+    let notes = line.split("data-section=\"notes-side\"").nth(1).expect("노트 목록 칸").split("</section>").next().unwrap();
+    assert!(notes.contains("class=\"row sel go\" data-role=\"row\" data-id=\"4101\" data-kind=\"note\" aria-current=\"true\""), "{notes}");
+    assert!(notes.contains(&format!("href=\"/items/4102?{}\"", q.replace('&', "&amp;"))), "줄 링크도 그 목록: {notes}");
+    assert!(!notes.contains("data-id=\"4103\""), "메모 태그가 없는 노트는 없다: {notes}");
+    assert!(asked(&seen, "/items?kind=note").iter().any(|p| p.contains("&tag=%EB%A9%94%EB%AA%A8&sort=edited&by=user")));
+    assert!(html.contains("<a class=\"tab\" href=\"/notes\" data-role=\"tab\" aria-current=\"page\">"), "{html}");
+    let close = "href=\"/notes?sort=edited&amp;tag=%EB%A9%94%EB%AA%A8\" data-role=\"detail-close\"";
+    assert!(html.contains(close), "{html}");
+    assert_eq!(r.header("Set-Cookie"), Some(format!("engram-notes-in={q}; Path=/items; HttpOnly; SameSite=Strict; Secure").as_str()));
+
+    // 주소에 목록이 없으면(고치기, 본문 링크) 쿠키의 목록에 머물고 쿠키는 그대로 둔다. 쿠키도 없으면 기본 목록이다
+    let mut h = served_headers();
+    let kept = format!("engram-notes-in={q}");
+    h.push(("Cookie", kept.as_str()));
+    let r = request(s.served, "GET", "/items/4101?edit=1", None, &h);
+    assert!(r.text().contains(close) && r.text().contains("<textarea"), "{}", r.text());
+    assert!(r.header("Set-Cookie").is_none());
+    let html = get(s.served, "/items/4101").text();
+    assert!(html.contains("href=\"/notes\" data-role=\"detail-close\"") && html.contains("<span>목록으로</span>"), "{html}");
+    // 이 맥 안은 https 가 아니라 Secure 를 붙이지 않는다
+    let r = request(s.local, "GET", "/items/4101?in=all", None, &[]);
+    assert_eq!(r.header("Set-Cookie"), Some("engram-notes-in=in=all; Path=/items; HttpOnly; SameSite=Strict"));
+
+    // 할 일과 작업일지는 왼쪽이 지금 선이고 닫기는 지금으로 간다
+    for id in [201, NEAR_LOG_ID] {
+        let html = get(s.served, &format!("/items/{id}")).text();
+        assert!(html.contains("href=\"/now\" data-role=\"detail-close\"") && !html.contains("notes-side"), "{id} {html}");
+    }
 }
 
 #[test]

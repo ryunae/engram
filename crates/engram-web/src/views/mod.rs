@@ -318,7 +318,14 @@ async fn find_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
-async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+/// 항목 화면. 노트 목록에서 연 노트는 주소에 그 목록(`in`)이 실려 오고, 넓은 화면이 왼쪽 칸에 같은 목록을 다시 읽는다.
+/// 그 목록은 쿠키에도 담아 노트 화면 안에서 옮겨도(고치기, 저장, 본문 링크) 왼쪽 칸이 그 목록에 머문다.
+async fn item_page(
+    State(web): State<Arc<Web>>,
+    Extension(who): Extension<Caller>,
+    Extension(door): Extension<crate::guard::Door>,
+    req: Request,
+) -> Response {
     let path = req.uri().path().to_owned();
     let Some(id) = item::id_of(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
     let (fmt, _, _) = Format::pick(&path, req.headers());
@@ -343,11 +350,19 @@ async fn item_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
         day: one("day"),
         up: one("up") == Some("1"),
     };
+    let ins = query.get(crate::note_list::IN).cloned().unwrap_or_default();
     let mut d = item::load(&web, &who, id, &ask, None).await;
     if fmt == Format::Html {
-        tri::item_page(&web, &who, &mut d, id).await;
+        tri::item_page(&web, &who, &mut d, id, &note_list::side_ask(&ins, req.headers())).await;
     }
-    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+    let ok = d.status == 200 && fmt == Format::Html && !who.is_bot() && note_list::ask_of_in(&ins).is_some();
+    let mut r = show(&web, &who, req.headers(), d, req.uri(), fmt).await;
+    if let Some(c) = note_list::in_cookie(&ins, door).filter(|_| ok)
+        && let Ok(v) = axum::http::HeaderValue::from_str(&c)
+    {
+        r.headers_mut().append(axum::http::header::SET_COOKIE, v);
+    }
+    r
 }
 
 /// 노트 목록(`/notes`). 옛 화면 주소의 `?new=제목`(새 노트)은 새 노트 양식으로 넘긴다(봇이 붙인 링크, 북마크).

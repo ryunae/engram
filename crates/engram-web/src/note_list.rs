@@ -48,6 +48,15 @@ pub const TAG_MAX: usize = 60;
 pub const QUERY_MAX: usize = 200;
 /// web.js 가 알림 칸을 지울 때 남기는 주소 칸.
 pub const KEEP_QUERY: &str = "q n who sort tag area project type from to";
+/// 노트 줄 링크에 싣는 「이 목록에서 열었다」(옛 화면과 같은 모양): 목록의 물음마다 `in=이름:값`, 기본 목록은 `in=all`.
+/// 넓은 화면(1200 이상) 노트 화면이 왼쪽 칸에 같은 목록을 다시 읽는다(`views::note_list::side`).
+pub const IN: &str = "in";
+pub const IN_ALL: &str = "all";
+/// 마지막으로 노트를 연 목록(`in` 값들을 주소 모양으로). 노트 화면 안에서 옮겨도(고치기, 저장, 본문 링크) 왼쪽 칸이 그 목록에 머문다.
+/// 노트 화면에만 보낸다(Path=/items). 브라우저를 닫으면 사라진다.
+pub const IN_COOKIE: &str = "engram-notes-in";
+/// 쿠키에 담는 `in` 값 길이의 끝. 넘으면 담지 않는다(기본 목록이다).
+pub const IN_COOKIE_MAX: usize = 2000;
 
 /// 화면이 받는 물음(주소). 모르는 값은 빼고 읽는다(옛 북마크).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -85,8 +94,8 @@ impl Ask {
         !self.searching() && self.narrowing() == 0
     }
 
-    /// 이 화면 주소. 기본값(내 글, 기본 정렬, 50개)은 적지 않는다.
-    pub fn href(&self) -> String {
+    /// 물음의 칸들(줄 수는 뺀다). 기본값(내 글, 기본 정렬)은 적지 않는다.
+    fn pairs(&self) -> Vec<(&'static str, &str)> {
         let mut p: Vec<(&str, &str)> = Vec::new();
         if !self.q.is_empty() {
             p.push(("q", &self.q));
@@ -105,11 +114,28 @@ impl Ask {
                 p.push((k, v));
             }
         }
+        p
+    }
+
+    /// 이 화면 주소. 기본값(내 글, 기본 정렬, 50개)은 적지 않는다.
+    pub fn href(&self) -> String {
+        let mut p = self.pairs();
         let n = self.n.to_string();
         if self.n > STEP {
             p.push(("n", &n));
         }
         if p.is_empty() { PATH.to_owned() } else { format!("{PATH}?{}", urlencode(&p)) }
+    }
+
+    /// 이 목록의 `in` 값들(`이름:값`, 기본 목록은 `all`). 줄 수는 싣지 않는다(노트 화면 왼쪽 칸은 앞 50줄이다).
+    pub fn ins(&self) -> Vec<String> {
+        let p = self.pairs();
+        if p.is_empty() { vec![IN_ALL.to_owned()] } else { p.iter().map(|(k, v)| format!("{k}:{v}")).collect() }
+    }
+
+    /// 이 목록에서 여는 노트 주소(`/items/7?in=tag:메모&in=who:bot`).
+    pub fn note_href(&self, id: &str) -> String {
+        format!("{}{id}?{}", crate::views::item::PREFIX, in_query(&self.ins()))
     }
 
     /// 쪽 수를 처음으로 돌린 같은 물음(칩을 누르면 처음 50개부터 본다).
@@ -147,6 +173,11 @@ impl Ask {
         }
         out
     }
+}
+
+/// `in` 값들을 주소 모양으로(`in=tag%3A메모&in=who%3Abot`). 쿠키에도 이 모양으로 담는다.
+pub fn in_query(ins: &[String]) -> String {
+    urlencode(&ins.iter().map(|v| (IN, v.as_str())).collect::<Vec<_>>())
 }
 
 /// 거르기 묶음의 고르기 칸과 날짜 칸.

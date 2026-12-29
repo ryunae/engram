@@ -1703,8 +1703,8 @@ pub fn toast(t: &Toast, you: &You) -> Html {
 
 /// 폰 아래 막대에 그대로 두는 바깥 모듈 칸 수. 넘으면 첫 칸 뒤는 접고 「모듈」 칸(연결 화면)으로 간다.
 const PHONE_MODS: usize = 2;
-/// 768 부터 위 막대에 두는 모듈 칸 수. 위 막대는 어느 폭이나 쪽 폭(760)이라 기본 칸 넷과 함께 한 줄에 드는 수다(칸이 폰보다
-/// 많으면 칸 안 여백을 줄인다). 넘는 칸은 접고 위 막대의 「연결」로 간다.
+/// 768~1199 위 막대에 두는 모듈 칸 수. 위 막대가 쪽 폭(760)이라 기본 칸 다섯과 함께 한 줄에 드는 수다(칸이 폰보다
+/// 많으면 칸 안 여백을 줄인다). 넘는 칸(`.tfold`)은 접고 위 막대의 「연결」로 간다. 1200 부터는 위 막대를 넓혀 모두 보인다(parts.css).
 const TOP_MODS: usize = 3;
 
 /// 탭. 폰은 아래 막대, 768 부터는 위 막대 안. 아직 없는 화면은 누르지 못하게 「준비 중」으로 둔다.
@@ -1782,13 +1782,13 @@ fn stars_kind(d: &Doc) -> Option<&'static str> {
     d.stars.as_ref().map(|s| if s.side.is_some() { "board" } else { "map" })
 }
 
-/// 가운데 칸 머리. 1200 이상에서만 보인다. 항목 화면이면 지금으로 돌아가는 닫기를 둔다.
+/// 가운데 칸 머리. 1200 이상에서만 보인다. 항목 화면이면 왼쪽 칸 화면(지금, 노트는 그 목록)으로 돌아가는 닫기를 둔다.
 fn detail_head(t: &Tri) -> Html {
     html! {
         div.dhd {
             p.dl { (t.label) }
-            @if t.close {
-                a.b href=(crate::views::now::PATH) data-role=(role::DETAIL_CLOSE) { (icon(Icon::Now, Size::Row)) span { (words::DETAIL_CLOSE) } }
+            @if let Some(c) = &t.close {
+                a.b href=(c.href) data-role=(role::DETAIL_CLOSE) { (icon(c.icon, Size::Row)) span { (c.label) } }
             }
         }
     }

@@ -687,3 +687,17 @@ fn the_list_shows_states_and_reads_and_opens_only_libretto_addresses() {
     assert!(blocks(&v).iter().all(|b| b["section"] != "libretto-posts" && b["section"] != "libretto-fix"));
     assert_eq!(calls.lock().unwrap().iter().filter(|(_, p, _, _)| p.starts_with("/libretto/posts")).count(), n);
 }
+
+/// 론도까지 켜면 모듈 칸이 넷(회계, 원고, 론도, 리베레토)이라 넷째인 리베레토는 `.tfold` 다: 768~1199 위 막대에서는 접혀
+/// 「연결」로 가고, 1200 부터는 위 막대를 넓혀 보인다(parts.css, 보이는 것은 browser.rs 의 libretto_pages_fit_every_width).
+#[test]
+fn the_fourth_module_tab_folds_only_on_the_narrow_top_bar() {
+    let (api, _) = fake_api(200);
+    let s = site(&api.url(), "");
+    turn_on(s.served);
+    let r = post(s.served, "/modules/rondo", "on=1", &served_form());
+    assert_eq!(r.status, 303, "{}", r.text());
+    let h = html(s.served, "/now");
+    assert!(h.contains("<a class=\"tab fold\" href=\"/modules/rondo\" data-role=\"tab\" data-module=\"rondo\">"), "{h}");
+    assert!(h.contains(&format!("<a class=\"tab fold tfold\" {LIB_TAB}>")), "{h}");
+}
