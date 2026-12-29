@@ -842,6 +842,9 @@ main[data-tri="now"] > .detail, main[data-tri="list"] > .detail, main[data-tri="
   .cap > * { max-width: var(--page-w); }
   .dock .seat { max-width: none; margin: 0; }
   .dock > .toast, .dock > .offline, .dock > .bandw { margin: 0 var(--sp-4) var(--sp-2); max-width: var(--page-w); }
+  /* 한 칸 화면(본문 가운데 760)은 입력 칸 글줄과 알림 줄도 가운데에 둔다. 넓은 화면(세 칸, 두 칸, 카드, 달력, 별자리)은 왼쪽 */
+  body:not(.tri):not(.cards):not(.calp):not(.stars) .cap > *,
+  body:not(.tri):not(.cards):not(.calp):not(.stars) .dock > :is(.toast, .offline, .bandw) { margin-inline: auto; }
   /* 달력은 옆 메뉴 오른쪽을 다 쓴다 */
   .calp main { max-width: none; }
 }
