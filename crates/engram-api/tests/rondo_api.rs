@@ -349,8 +349,8 @@ fn board_is_read_only_while_on_and_jobs_done_after_turning_on_become_lines() {
     }
     let b = get("/rondo/board?fresh=1");
     assert_eq!(
-        (b["read_at"].is_null(), b["answer"].is_null(), b["ready"].as_bool(), b["room"].as_str()),
-        (true, true, Some(true), Some("https://room.example:8611")),
+        (b["read_at"].is_null(), b["answer"].is_null(), b["ready"].as_bool(), b["room"].as_str(), b["on"].as_bool()),
+        (true, true, Some(true), Some("https://room.example:8611"), Some(false)),
         "{b}"
     );
     let l = get("/rondo/lines?fresh=1");
@@ -382,6 +382,7 @@ fn board_is_read_only_while_on_and_jobs_done_after_turning_on_become_lines() {
     assert_eq!((got.0.as_str(), got.1.as_str(), got.2.as_str()), ("GET", "/api/board", ""), "토큰 없이 GET");
     assert_eq!((b["count"].as_i64(), b["error"].is_null(), b["status"].as_i64()), (Some(37), true, Some(200)), "{b}");
     assert_eq!(b["groups"], json!({"me": 1, "on": 1, "done": 35}));
+    assert_eq!(b["on"].as_bool(), Some(true), "켠 뒤에는 on 이 참 {b}");
     let jobs = b["answer"]["jobs"].as_array().unwrap();
     assert_eq!(jobs[0]["url"].as_str(), Some("https://room.example:8611/#job-0"), "작업실 주소 안의 링크는 남는다");
     assert!(jobs[1]["job"].is_null() && jobs[1]["pr"].is_null(), "{b}");

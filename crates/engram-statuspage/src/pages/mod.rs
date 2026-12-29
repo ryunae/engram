@@ -20,6 +20,7 @@ mod note_tree;
 mod notes;
 mod project;
 mod review;
+mod rondo;
 mod schedule;
 mod shell;
 mod status;
@@ -59,6 +60,7 @@ pub use note_embed::*;
 pub use notes::*;
 pub use project::*;
 pub use review::*;
+pub use rondo::*;
 pub use schedule::*;
 pub use shell::*;
 pub use status::*;
@@ -393,6 +395,7 @@ fn state_chip(word: &str) -> String {
         "검토" => " review",
         "만료" => " expired",
         "진행" => " doing",
+        "나를 기다림" => " decision",
         _ => "",
     };
     format!(r#"<span class="state{key}">{}</span>"#, e(word))
@@ -635,6 +638,36 @@ pub(crate) fn irows(rows: &[IRow<'_>]) -> String {
         })
         .collect();
     format!(r#"<ul class="irows">{li}</ul>"#)
+}
+
+/// 링크 줄 하나(`.lrows`). 줄 전체가 링크이고 오른쪽 끝에 화살표만 있다(보기 단추 없음). 링크가 없으면 화살표도 없다.
+/// `key` 는 1분 새로 고침 때 같은 줄을 맞추는 열쇠(`data-move`, refresh.js 의 slip), `chip` 은 예외 상태에만 다는 이미 그린 칩,
+/// `dim` 은 끝난 줄(제목을 흐리게).
+pub(crate) struct LRow {
+    pub key: String,
+    pub href: Option<String>,
+    pub title: String,
+    pub chip: String,
+    pub meta: Vec<String>,
+    pub dim: bool,
+}
+
+/// 링크 줄 목록. 바깥 주소(https)는 같은 창에서 열고 주소를 넘기지 않는다.
+pub(crate) fn lrows(rows: &[LRow]) -> String {
+    let li: String = rows
+        .iter()
+        .map(|r| {
+            let chip = if r.chip.is_empty() { String::new() } else { format!(" {}", r.chip) };
+            let meta = if r.meta.is_empty() { String::new() } else { format!("<small>{}</small>", e(&r.meta.join(" | "))) };
+            let inner = format!(r#"<span class="lt">{}{chip}</span>{meta}"#, e(&r.title));
+            let row = match &r.href {
+                Some(h) => format!(r#"<a class="lr" href="{}" rel="noreferrer">{inner}{}</a>"#, e(h), icon("chevron-right")),
+                None => format!(r#"<div class="lr">{inner}</div>"#),
+            };
+            format!(r#"<li data-move="{}"{}>{row}</li>"#, e(&r.key), if r.dim { r#" class="dim""# } else { "" })
+        })
+        .collect();
+    format!(r#"<ul class="lrows">{li}</ul>"#)
 }
 
 /// 하루 한 칸 상태 띠(`.ustrip`). `days` 는 오래된 날부터 (칸 class, 칸 설명). 띠를 누르면 `body` 가 아래로 펼쳐진다.
