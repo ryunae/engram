@@ -1272,7 +1272,8 @@ fn notes_test_item_page_full_text_and_parts() {
     has(
         &main,
         format!(
-            r#"<textarea name="body" rows="16" maxlength="40000" placeholder="여기에 쓰기 시작 | [[ 로 연결 | / 로 명령" hidden>{whole}</textarea>"#
+            r#"<textarea name="body" rows="16" maxlength="40000" placeholder="여기에 쓰기 시작 | [[ 로 연결 | / 로 명령" hidden>{nl}{whole}</textarea>"#,
+            nl = '\n'
         ),
     );
     hasnt(&main, "1/3쪽");

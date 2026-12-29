@@ -379,7 +379,7 @@ fn test_picked_event_shows_its_memo_and_linked_tasks() {
         &main,
         r#"<div class="card evk evm"><div class="md"><p>장소: 3층 회의실</p><p><a href="/item/45">회의록</a> 참고</p></div><details><summary>메모 수정</summary><form class="evmemo" data-id="70" data-version="4"><textarea name="body" rows="4" maxlength="10000""#,
     );
-    assert_in(&main, "aria-label=\"일정 메모\">장소: 3층 회의실\n\n[[회의록]] 참고</textarea>");
+    assert_in(&main, "aria-label=\"일정 메모\">\n장소: 3층 회의실\n\n[[회의록]] 참고</textarea>");
     // 반복 일정은 본문이 하나라 모든 회차가 같은 메모를 본다
     assert_in(&main, "반복 일정은 모든 회차가 이 메모를 함께 써요");
     // 이어진 할 일만(노트와 취소한 일은 빼고) 완료 표시와 함께 보이고, 더하기 칸의 날짜는 그 회차의 날짜다

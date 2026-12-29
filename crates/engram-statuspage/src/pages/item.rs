@@ -852,7 +852,8 @@ fn iedit_bits(it: &Value, choices: &Value, body: &str) -> R<Option<Bits>> {
     if whole && !note {
         let raw = text_or(at(it, "body")?, "")?;
         let tid = format!("ibody-{}", e(&str_of(at(it, "id")?)));
-        let area = format!(r#"<textarea id="{tid}" name="body" rows="5" maxlength="10000" hidden>{}</textarea>"#, e(&raw));
+        // 글 칸의 첫 줄바꿈은 브라우저가 버린다. 하나 더 넣어 본문 맨 앞 빈 줄을 지킨다
+        let area = format!(r#"<textarea id="{tid}" name="body" rows="5" maxlength="10000" hidden>{}{}</textarea>"#, '\n', e(&raw));
         if body.is_empty() {
             // label 의 대상을 원문 칸으로 못박는다
             rows.push(format!(r#"<label for="{tid}">본문 {}{area}</label>"#, val(&raw)));
@@ -875,7 +876,7 @@ fn iedit_bits(it: &Value, choices: &Value, body: &str) -> R<Option<Bits>> {
             if body.is_empty() { WRITE_HERE } else { body },
             crate::edits::NOTE_MAX,
             WRITE_HINT,
-            es_or(at(it, "body")?)?
+            format_args!("\n{}", es_or(at(it, "body")?)?)
         );
     }
     let op = if task { r#" data-op="set""# } else { "" };

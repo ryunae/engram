@@ -626,6 +626,12 @@ fn test_body_tags_and_note_event_edits() {
         e.api(json!({"op": "set", "id": 7, "version": 3, "body": " 본문\n둘째 줄 ", "tag_list": ["급함", "회의"]}), "user")[2]["changes"],
         json!({"body": "본문\n둘째 줄", "tags": ["급함", "회의"]})
     );
+    // 맨 앞 빈 줄은 줄 수만큼 남는다(공백만 든 줄도 빈 줄 하나). 공백뿐인 본문은 빈 본문이다
+    assert_eq!(
+        e.api(json!({"op": "set", "id": 7, "version": 3, "body": "\n \r\n  첫 글\n\n둘째 \n"}), "user")[2]["changes"],
+        json!({"body": "\n\n첫 글\n\n둘째"})
+    );
+    assert_eq!(e.api(json!({"op": "set", "id": 7, "version": 3, "body": " \n\n "}), "user")[2]["changes"], json!({"body": ""}));
     assert_eq!(
         e.api(json!({"op": "set", "id": 7, "version": 3, "tag_list": [], "body": ""}), "user")[2]["changes"],
         json!({"tags": [], "body": ""})
@@ -648,6 +654,9 @@ fn test_body_tags_and_note_event_edits() {
         iset(&note, json!({"title": "새 제목", "tag_list": ["지식"]})).unwrap()[2],
         json!({"actor": "user", "id": 30, "expected_version": 2, "changes": {"title": "새 제목", "tags": ["지식"]}})
     );
+    // 노트 편집기의 본문도 맨 앞 빈 줄을 지킨다. 「# 제목」 줄 다음 빈 줄도 그대로다
+    assert_eq!(iset(&note, json!({"body": "\n\n첫 글 "})).unwrap()[2]["changes"], json!({"body": "\n\n첫 글"}));
+    assert_eq!(iset(&note, json!({"body": "# 제목\n\n본문\n"})).unwrap()[2]["changes"], json!({"body": "# 제목\n\n본문"}));
     assert_eq!(
         iset(&event, json!({"ends": "10:30", "day": "2026-11-05"})).unwrap()[2]["changes"],
         json!({"ends_at": "10:30", "day": "2026-11-05"})
