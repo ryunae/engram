@@ -727,6 +727,66 @@ impl App {
         Ok(())
     }
 
+    /// 안 끝난 할 일 줄(todo, blocked)에 막힘 종류와 앞일을 붙인다. 막힌 일이면 작업 칸 kind(`block_kind`: hold 는 보류,
+    /// decision 은 결정 대기. 없으면 그냥 막힘이라 칸을 붙이지 않는다), 아직 끝나지도 그만두지도 않은 앞일(depends_on 나가는 연결)이
+    /// 있으면 `before`(`[{id, title}]`, 번호 차례)다. 둘 다 없으면 줄은 그대로다. 화면의 할 일 줄이 칩과 「앞일: 제목」으로 보인다.
+    async fn work_marks(&self, view: &mut D, keys: &[&str]) -> R<()> {
+        let open =
+            |it: &Value| matches!(dict_of(it).ok().and_then(|m| m.get("status")), Some(Value::Str(s)) if s == "todo" || s == "blocked");
+        let mut ids = Vec::new();
+        for k in keys {
+            let Some(v) = view.get(*k) else { continue };
+            for it in list_of(v)? {
+                if open(it) {
+                    ids.push(i128_of(at(it, "id")?)?.to_string());
+                }
+            }
+        }
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let rows = self
+            .pg
+            .json(&format!(
+                "select x.id, x.block_kind, x.before from (select i.id, \
+                   case when i.props ->> 'kind' in ('hold', 'decision') then i.props ->> 'kind' end as block_kind, \
+                   (select jsonb_agg(jsonb_build_object('id', p.id, 'title', p.title) order by p.id) \
+                      from core.links l join core.items p on p.id = l.to_id \
+                     where l.from_id = i.id and l.kind = 'depends_on' \
+                       and coalesce((select e.changes_slim ->> 'status' from core.item_events e \
+                                      where e.item_id = p.id and e.changes_slim ? 'status' \
+                                      order by e.occurred_at desc, e.version desc limit 1), 'todo') not in ('done', 'cancelled')) as before \
+                   from core.items i where i.id in ({})) x where x.block_kind is not null or x.before is not null",
+                ids.join(",")
+            ))
+            .await?;
+        let marked = list_of(&rows)?;
+        if marked.is_empty() {
+            return Ok(());
+        }
+        for k in keys {
+            let Some(Value::List(items)) = view.get_mut(*k) else { continue };
+            for it in items {
+                if !open(it) {
+                    continue;
+                }
+                let id = at(it, "id")?.clone();
+                let Some(r) = marked.iter().find(|r| at(r, "id").is_ok_and(|v| v == &id)) else { continue };
+                let blocked = matches!(at(it, "status")?, Value::Str(s) if s == "blocked");
+                let (kind, before) = (at(r, "block_kind")?.clone(), at(r, "before")?.clone());
+                if let Value::Dict(m) = it {
+                    if blocked && kind != Value::Null {
+                        m.insert("block_kind".into(), kind);
+                    }
+                    if before != Value::Null {
+                        m.insert("before".into(), before);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// `only=open,events` 를 주면 답에 `date` 와 고른 칸만 남긴다(1분마다 읽는 알림용). 고른 칸의 줄은 전체 답과 같다.
     /// 변경 기록과 저널은 고를 수 없고, 이때 변경 기록은 DB 에서도 한 줄만 만든다.
     async fn numbered(&self, q: &Q, sql: impl FnOnce(i64) -> String) -> R {
@@ -744,6 +804,7 @@ impl App {
         // ponytail: 끝낸 일·노트는 only 여도 DB 가 만든다(하루치라 작다). 그것까지 덜려면 core.day_view 가 칸 목록을 받게 한다
         let mut view = into_dict(self.sj(&sql(if only.is_some() { 1 } else { limit })).await?)?;
         self.area_names(&mut view, ["open", "done"]).await?;
+        self.work_marks(&mut view, &["open"]).await?;
         numbered_with_journal(&mut view)?;
         if let Some(keys) = only {
             view.retain(|k, _| k == "date" || keys.contains(&k.as_str()));
@@ -768,6 +829,7 @@ impl App {
         }
         let mut view = into_dict(self.sj(&format!("select core.period_view({}::date, {}::date, 200)", lit_str(lo), lit_str(hi))).await?)?;
         self.area_names(&mut view, ["tasks", "undated"]).await?;
+        self.work_marks(&mut view, &["tasks", "undated"]).await?;
         Ok(Value::Dict(view))
     }
 

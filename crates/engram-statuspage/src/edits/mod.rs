@@ -363,6 +363,9 @@ pub static OPS: &[Op] = &[
     Op { name: "unlock", needs: &["id"], fixed: &[("force", Lit::True)], call: unlock, answer: plain_answer, ..BASE },
     // 봇이 한 일 화면 「론도 연결」의 켜고 끄기(POST /rondo/switch, 주인만). 설정에서 론도를 뺐으면 API 가 404 no_route 다
     Op { name: "door", needs: &["on"], call: door, answer: plain_answer, ..BASE },
+    // 봇 묶음 화면의 「묶음 되돌리기」(POST /sets/revert). 주인 이름표라 아무 묶음이나 되돌린다. 7일이 지났거나 이미 되돌렸으면 API 가 409 다.
+    // 번호는 항목 번호가 아니라 set_id 로 받는다(id 면 /edit 가 그 번호의 항목을 읽어 종류를 본다)
+    Op { name: "set_revert", needs: &["set_id"], call: set_revert, answer: plain_answer, ..BASE },
     // 영역 칸. 한 번 누를 때 연결 하나를 잇는다. 떼기는 unlink 다
     Op { name: "area", needs: &["from", "to"], call: area_link, answer: link_answer, ..BASE },
     Op { name: "unlink", needs: &["link"], call: unlink, answer: plain_answer, ..BASE },

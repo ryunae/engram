@@ -847,6 +847,15 @@ fn test_canvas_ops() {
     assert_eq!(e.api(json!({"op": "door", "on": true}), "user"), json!(["POST", "/rondo/switch", {"actor": "user", "on": true}]));
     assert!(matches!(e.parse(json!({"op": "door", "on": "yes"})), Err(Fail::Refused(_))));
     assert!(matches!(e.parse(json!({"op": "door"})), Err(Fail::Refused(_))));
+    // 봇 묶음 되돌리기. 주인 이름표로 보내고 번호는 숫자만
+    assert_eq!(e.api(json!({"op": "set_revert", "set_id": 12}), "user"), json!(["POST", "/sets/revert", {"actor": "user", "id": 12}]));
+    assert_eq!(
+        e.answer(json!({"op": "set_revert", "set_id": 12}), json!({"id": 12, "items": 3, "links": 0, "kept": []})),
+        json!({"ok": true})
+    );
+    for bad in [json!({"op": "set_revert", "set_id": "12; drop"}), json!({"op": "set_revert"}), json!({"op": "set_revert", "id": 12})] {
+        assert!(matches!(e.parse(bad.clone()), Err(Fail::Refused(_))), "{bad}");
+    }
     assert_eq!(
         e.api(json!({"op": "dep", "from": 7, "to": 8}), "other"),
         json!(["POST", "/link", {"actor": "other", "from": 7, "to": 8, "kind": "depends_on"}])

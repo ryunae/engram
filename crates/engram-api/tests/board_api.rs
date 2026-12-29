@@ -1165,5 +1165,47 @@ fn board_api() {
             && named(id(&d2["items"][0])) == Some(Value::Null),
         format!("{s7} {}", pv["tasks"]),
     );
+
+    // 막힘 종류와 앞일: 안 끝난 할 일 줄에만 붙고, 끝내거나 그만둔 앞일은 뺀다. 없으면 칸이 없다
+    let made = arr(&core.capture_as(
+        &json!([
+            task("막힌 결정 일", D1),
+            task("그냥 막힌 일", D1),
+            task("앞일 기다림", D1),
+            task("먼저 할 일", D1),
+            task("끝낸 앞일", D1)
+        ]),
+        "wm:1",
+        "막힘과 앞일",
+        "user",
+        Some(&kst(D1, "07:00")),
+        "user",
+    )["items"]);
+    let (decide, stuck, waits, first, gone) = (&made[0], &made[1], &made[2], &made[3], &made[4]);
+    mv(decide, &[(json!({"status": "blocked", "props": {"kind": "decision"}}), kst(D1, "07:10"))]);
+    mv(stuck, &[(json!({"status": "blocked"}), kst(D1, "07:10"))]);
+    mv(gone, &[(json!({"status": "done"}), kst(D1, "07:10"))]);
+    for to in [first, gone] {
+        t.api.post("/link", &json!({"actor": "user", "from": id(waits), "to": id(to), "kind": "depends_on"}));
+    }
+    let row = |v: &Value, k: &str, it: &Value| arr(&v[k]).into_iter().find(|x| id(x) == id(it)).unwrap_or(json!({}));
+    let (s9, pv) = t.period(D1, D1);
+    let (s10, day) = t.get(&format!("/day?date={D1}"));
+    let marks = |r: Value| json!([r.get("block_kind"), r.get("before")]);
+    let want_before = json!([{"id": id(first), "title": "먼저 할 일"}]);
+    c.check_d(
+        "PV8 기간 보기와 하루 보기의 안 끝난 할 일 줄에 막힘 종류(block_kind, hold·decision 만)와 안 끝난 앞일(before)이 붙고, \
+         종류가 없는 막힌 일, 끝낸 앞일, 끝낸 일에는 칸이 없다",
+        s9 == 200
+            && s10 == 200
+            && marks(row(&pv, "tasks", decide)) == json!(["decision", null])
+            && marks(row(&pv, "tasks", stuck)) == json!([null, null])
+            && marks(row(&pv, "tasks", waits)) == json!([null, want_before])
+            && marks(row(&pv, "tasks", first)) == json!([null, null])
+            && marks(row(&pv, "tasks", gone)) == json!([null, null])
+            && marks(row(&day, "tasks", decide)) == json!(["decision", null])
+            && marks(row(&day, "tasks", waits)) == json!([null, want_before]),
+        format!("{s9} {s10} {} {}", pv["tasks"], day["tasks"]),
+    );
     drop(api);
 }

@@ -1763,7 +1763,7 @@ details.rowfix>.rb{display:grid;gap:var(--sp-2);margin:0 0 var(--sp-3);padding:v
 .share .slist li{flex-wrap:wrap}
 .share .slist li>div{flex:1 1 12rem}
 .share .slist .sacts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--sp-2);margin-left:auto;align-self:center}
-.share .slist button.bad.sure,.ibx button.bad.sure{background:var(--danger);border-color:var(--danger);color:var(--on-action)}
+.share .slist button.bad.sure,.ibx button.bad.sure,.setrv button.bad.sure{background:var(--danger);border-color:var(--danger);color:var(--on-action)}
 .share .skind{margin:0 0 var(--sp-2)}
 .share .skind label{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-s)}
 .share .sform{margin:0 0 var(--sp-3)}
@@ -1919,3 +1919,8 @@ button.sw[aria-checked=true]::before{background:var(--action)}
 button.sw[aria-checked=true]::after{transform:translateX(16px)}
 button.sw:disabled{cursor:progress}
 .lrows .lr>button.sw{grid-column:2;grid-row:1/span 2}
+/* 봇 묶음(2026-12-29): 봇이 한 일 화면의 봇마다 접은 「묶음 N」, 묶음 화면 머리의 「묶음 되돌리기」(두 번 누름, 누르는 자리 --ctl) */
+details.fold.sets{display:block;margin-top:var(--sp-1)}
+details.fold.sets>.lrows{margin-bottom:var(--sp-2)}
+.setrv{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
+.setrv button{min-height:var(--ctl)}
