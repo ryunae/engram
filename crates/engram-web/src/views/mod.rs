@@ -323,6 +323,10 @@ async fn find_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller
     }
     let mut d = find::load(&web, &who, &ask, fmt == Format::Html).await;
     item::link_rows(&mut d);
+    // 넓은 화면은 오른쪽에 맨 위 줄을 연다(두 칸)
+    if fmt == Format::Html && !partial(req.headers()) {
+        pair::find_page(&web, &who, &mut d).await;
+    }
     show(&web, &who, req.headers(), d, req.uri(), fmt).await
 }
 
@@ -360,12 +364,12 @@ async fn item_page(
     };
     let ins = query.get(crate::note_list::IN).cloned().unwrap_or_default();
     let mut d = item::load(&web, &who, id, &ask, None).await;
-    // 할 일 다 보기와 인박스에서 연 할 일은 넓은 화면에서 그 목록 옆에 연다(두 칸). 아니면 세 칸(노트는 노트 목록 옆)
+    // 할 일 다 보기와 인박스에서 연 할 일, 찾은 것에서 연 항목은 넓은 화면에서 그 목록 옆에 연다(두 칸). 아니면 세 칸(노트는 노트 목록 옆)
     let mut paired = None;
     if fmt == Format::Html {
         let from = if who.is_bot() { None } else { pair::from(req.headers()) };
         if let Some(l) = from
-            && pair::item_page(&web, &who, &mut d, id, l).await
+            && pair::item_page(&web, &who, &mut d, id, &l).await
         {
             paired = Some(l);
         } else {
@@ -375,7 +379,7 @@ async fn item_page(
     let shown = d.status == 200 && fmt == Format::Html && !who.is_bot();
     let ok = shown && note_list::ask_of_in(&ins).is_some();
     let mut r = show(&web, &who, req.headers(), d, req.uri(), fmt).await;
-    let cookies = [note_list::in_cookie(&ins, door).filter(|_| ok), pair::cookie(paired, req.headers(), door).filter(|_| shown)];
+    let cookies = [note_list::in_cookie(&ins, door).filter(|_| ok), pair::cookie(paired.as_ref(), req.headers(), door).filter(|_| shown)];
     for c in cookies.into_iter().flatten() {
         if let Ok(v) = axum::http::HeaderValue::from_str(&c) {
             r.headers_mut().append(axum::http::header::SET_COOKIE, v);
@@ -706,7 +710,14 @@ async fn ms_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>,
         }
         [book] if ms::digits(book) => match one("at").filter(|a| ms::digits(a)) {
             Some(a) if !ext => return Redirect::to(&crate::ms::piece_path(book, a)).into_response(),
-            _ => ms::toc_page(&web, &who, book, &ask).await,
+            _ => {
+                let mut d = ms::toc_page(&web, &who, book, &ask).await;
+                // 넓은 화면은 오른쪽에 맨 위 글을 연다(두 칸)
+                if fmt == Format::Html && !partial(req.headers()) {
+                    ms::pair_toc(&web, &who, &mut d, book).await;
+                }
+                d
+            }
         },
         [book, "read"] if ms::digits(book) => crate::ms_read::read_page(&web, &who, book, one("at"), one("from"), &ask).await,
         [book, "export"] if ms::digits(book) && !ext => match crate::ms_file::export(&web, &who, book, one("format"), one("at")).await {

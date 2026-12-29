@@ -107,7 +107,8 @@ fn line(l: &Line) -> Html {
 fn line_as(l: &Line, role_name: &str) -> Html {
     let depth = l.depth.min(4);
     html! {
-        li class={ "d" (depth) } data-role=(role_name) data-id=(l.id) data-depth=(l.depth) data-kind=(l.role) {
+        li class={ "d" (depth) @if l.sel { " sel" } } data-role=(role_name) data-id=(l.id) data-depth=(l.depth) data-kind=(l.role)
+            aria-current=[l.sel.then_some("true")] {
             (link_row(&l.href, html! {
                 span.mt.head[l.head] { span.t { (l.title) } (meta(&l.meta)) }
                 @if l.out { (warn_badge(words::MS_OUT)) }
@@ -116,10 +117,11 @@ fn line_as(l: &Line, role_name: &str) -> Html {
     }
 }
 
-fn files(title: &str, f: &[FileLink]) -> Html {
+/// 파일로 받기 칸. 차례와 글 하나가 한 화면에 같이 보일 수 있어(넓은 화면 두 칸) 제목 id 를 따로 받는다.
+fn files(title: &str, head: &str, f: &[FileLink]) -> Html {
     html! {
-        section.sec aria-labelledby="h-ms-files" {
-            h2 id="h-ms-files" { (title) }
+        section.sec aria-labelledby=(head) {
+            h2 id=(head) { (title) }
             nav.chips.links data-role=(role::MS_FILES) aria-label=(title) {
                 @for x in f { a.c href=(x.href) download data-format=(x.code) { span { (x.label) } } }
             }
@@ -163,7 +165,7 @@ fn toc(v: &MsView, t: &Toc, you: &You) -> Html {
             section.sec aria-label=(words::MS_ADD) { (bunch("ms-add", words::MS_ADD, "", None, !a.title.is_empty(), add_form(a))) }
         }
         @if let Some(l) = &t.lib { (super::ms_more::book_lib(l, you)) }
-        (files(words::MS_FILES, &t.files))
+        @if !t.files.is_empty() { (files(words::MS_FILES, "h-ms-files", &t.files)) }
         @if !t.trash.is_empty() {
             section.sec aria-label=(words::MS_TRASH) data-role=(role::MS_TRASH) {
                 (bunch("trash", words::MS_TRASH, &t.trash.len().to_string(), None, false, html! {
@@ -291,7 +293,7 @@ fn piece(v: &MsView, p: &Piece, you: &You) -> Html {
                 (bunch("move", words::MS_MOVE, "", None, false, move_form(mv, you)))
             }
         }
-        @if !p.files.is_empty() { (files(words::MS_FILES_ONE, &p.files)) }
+        @if !p.files.is_empty() { (files(words::MS_FILES_ONE, "h-ms-pfiles", &p.files)) }
         @if let Some(a) = trash.filter(|_| !p.gone) {
             section.sec aria-label=(a.label()) data-role=(role::MS_TRASH) { div.acts { (act_button(a)) } }
         }

@@ -22,7 +22,7 @@ use engram_core::json::Value;
 use crate::Web;
 use crate::actions::find;
 use crate::api::{ApiFail, bearer};
-use crate::doc::{Act, Block, Doc, ModTab, Tab, Toast, You};
+use crate::doc::{Act, Block, Close, Doc, ModTab, Pair, Tab, Toast, Tri, You};
 use crate::guard::Caller;
 use crate::icons::Icon;
 use crate::ledger::{get, id, items, list, n, s, short_day, won};
@@ -423,12 +423,71 @@ pub async fn piece_page(web: &Web, who: &Caller, book: &str, at: &str, ask: &Ask
         trash,
     };
     let title = piece.title.clone();
+    // 넓은 화면(1200 이상)은 왼쪽에 차례를 싣는다(두 칸). 시트는 자료집 화면이 따로라 한 칸 그대로다
+    let left = (!sheet).then(|| side_toc(rows, book, &book_title, at));
     let view = MsView {
         book: Some((book.to_owned(), book_title, ms::book_path(book))),
         page: Page::Piece(Box::new(piece)),
         old: old_links(web, book, Some(at)),
     };
-    page(who, ms::piece_path(book, at), title, view, ask)
+    let mut d = page(who, ms::piece_path(book, at), title, view, ask);
+    if let Some(left) = left {
+        let close = Close { href: ms::book_path(book), label: words::DETAIL_LIST, icon: Icon::Book };
+        d.tri =
+            Some(Tri { line: vec![left], label: words::DETAIL_PIECE, close: Some(close), pair: Some(Pair::Detail), ..Default::default() });
+    }
+    d
+}
+
+/// 글 화면 왼쪽 칸의 차례(넓은 화면 두 칸): 차례 줄과 이어 보기만 싣는다. 지금 글 줄에 표시를 단다. 이미 읽은 나무로 짓는다.
+fn side_toc(rows: &[Value], book: &str, title: &str, at: &str) -> Block {
+    let (pieces, chars) = ms::count(rows);
+    let lines = ms::visible(rows).into_iter().map(|r| ms::line(book, r)).map(|l| ms::Line { sel: l.id == at, ..l }).collect();
+    let toc =
+        Toc { lines, pieces, chars, add: None, files: Vec::new(), read: crate::ms_read::read_path(book), lib: None, trash: Vec::new() };
+    Block::Ms(Box::new(MsView {
+        book: Some((book.to_owned(), title.to_owned(), ms::book_path(book))),
+        page: Page::Toc(Box::new(toc)),
+        old: Vec::new(),
+    }))
+}
+
+/// 차례 화면(넓은 화면 두 칸): 맨 위 글(장이 아닌 첫 글)을 오른쪽에 열고 그 줄에 표시를 단다. 글이 없거나 못 읽으면
+/// 오른쪽은 안내 한 줄이다. 자료집 화면은 그대로 한 칸이다.
+pub async fn pair_toc(web: &Web, who: &Caller, d: &mut Doc, book: &str) {
+    if d.status != 200 {
+        return;
+    }
+    let Some(toc) = d.blocks.iter_mut().find_map(|b| match b {
+        Block::Ms(v) => match &mut v.page {
+            Page::Toc(t) => Some(t),
+            _ => None,
+        },
+        _ => None,
+    }) else {
+        return;
+    };
+    let first = toc.lines.iter().position(|l| !l.head);
+    let mut detail = Vec::new();
+    if let Some(i) = first {
+        let at = toc.lines[i].id.clone();
+        let p = piece_page(web, who, book, &at, &Ask { did: None, say: None }, None).await;
+        if p.status == 200 {
+            detail = p.blocks;
+            // 옛 화면 링크는 차례 쪽 하나만 둔다
+            for b in &mut detail {
+                if let Block::Ms(v) = b {
+                    v.old.clear();
+                }
+            }
+            if let Some(Block::Ms(v)) = d.blocks.iter_mut().find(|b| matches!(b, Block::Ms(_)))
+                && let Page::Toc(t) = &mut v.page
+            {
+                t.lines[i].sel = true;
+            }
+        }
+    }
+    d.tri = Some(Tri { detail, label: words::DETAIL_PIECE, pair: Some(Pair::Detail), ..Default::default() });
 }
 
 #[cfg(test)]

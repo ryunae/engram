@@ -28,7 +28,7 @@ pub(crate) fn mark(blocks: &mut [Block], id: &str, kinds: &[Kind]) {
     }
 }
 
-const ITEM_KINDS: &[Kind] = &[Kind::Task, Kind::TaskDone, Kind::Note, Kind::Log, Kind::Event];
+pub(crate) const ITEM_KINDS: &[Kind] = &[Kind::Task, Kind::TaskDone, Kind::Note, Kind::Log, Kind::Event];
 
 /// 지금 화면: 맨 위 기다림을 가운데에 연다. 기다림이 없거나 못 읽으면 가운데는 안내 한 줄이다.
 pub async fn now_page(web: &Web, who: &Caller, d: &mut Doc) {

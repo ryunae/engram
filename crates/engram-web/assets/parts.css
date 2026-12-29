@@ -755,6 +755,7 @@ main[data-tri="now"] > .detail, main[data-tri="list"] > .detail, main[data-tri="
   /* 가운데에 열린 줄: 바탕을 한 단 올린다(마우스를 올린 줄과 같은 모양, 왼쪽 굵은 선은 쓰지 않는다) */
   .row.sel { background: var(--sur); --knock: var(--sur); box-shadow: calc(-1 * var(--sp-2)) 0 0 var(--sur), var(--sp-2) 0 0 var(--sur); }
   .ask.sel { background: var(--sur); --knock: var(--sur); outline: 2px solid var(--ink); outline-offset: -1px; }
+  .mtoc > li.sel > .lrow { background: var(--sur); }
 
   /* 카드 화면(봇 모두): 카드를 여러 줄로. 카드가 아닌 블록(알림, 모듈)은 한 줄을 다 쓴다 */
   .cards main {

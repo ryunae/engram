@@ -143,8 +143,8 @@ pub fn book_lib(l: &BookLib, you: &You) -> Html {
 pub fn piece_lib(l: &PieceLib, you: &You) -> Html {
     let act = l.act.as_ref().filter(|a| usable(Some(a), you).is_some());
     html! {
-        section.sec aria-labelledby="h-ms-lib" data-role=(role::MS_LIB) {
-            h2 id="h-ms-lib" { (words::MS_LIB) @if !l.linked.is_empty() { small { (l.linked.len()) } } }
+        section.sec aria-labelledby="h-ms-plib" data-role=(role::MS_LIB) {
+            h2 id="h-ms-plib" { (words::MS_LIB) @if !l.linked.is_empty() { small { (l.linked.len()) } } }
             @if l.linked.is_empty() { p.empty { (words::MS_LIB_NONE) } }
             div.mlist { @for s in &l.linked { (sheet_row(s, true)) } }
             @if let Some(a) = act {

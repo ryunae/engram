@@ -1288,6 +1288,12 @@ impl Store {
             json!({"id": 4101, "kind": "note", "title": "장보기 목록", "status": "active", "version": 2, "body": "우유, 달걀, 예시 빵",
                    "body_parts": 1, "tags": ["메모", "생활"], "props": {}, "created_by": "user"}),
         );
+        // 찾기 「여행」의 맨 위 줄(넓은 화면 찾은 것 화면이 오른쪽에 연다)
+        st.others.insert(
+            702,
+            json!({"id": 702, "kind": "task", "title": "여행 숙소 알아보기", "status": "todo", "version": 1, "body": "",
+                   "body_parts": 1, "day": "2026-12-30", "props": {}, "created_by": "user"}),
+        );
         st.others.insert(
             NEAR_LOG_ID,
             json!({"id": NEAR_LOG_ID, "kind": "log", "title": "여행 작업일지", "status": "active", "version": 1, "body": "정리함",
@@ -2432,6 +2438,22 @@ fn project_refusal(ch: &serde_json::Map<String, Value>) -> Option<Reply> {
 /// 장애 띠 재료(`/band` 와 띠가 보는 API 답, 정한 시간 동안 한 번만). 화면이 읽는 길을 셀 때 뺀다.
 pub fn beside_page(path: &str) -> bool {
     matches!(path, "/rondo" | "/libretto" | "/band" | "/timings?days=8" | "/brief/reads" | "/drift?days=8")
+}
+
+/// 넓은 화면 두 칸(1200 이상)이 같이 싣는 칸을 뺀 이 화면 몫. 목록 화면은 오른쪽에 연 것(`data-col="detail"`)을,
+/// 그 목록 옆에 연 화면은 왼쪽에 실은 목록(`data-col="line"`)을 뺀다(두 칸 다 `main` 의 끝 칸이다). 두 칸이 아니면 그대로다.
+pub fn own(html: &str) -> String {
+    let at = if html.contains("data-tri=\"list\"") {
+        "<div class=\"detail\" data-col=\"detail\">"
+    } else if html.contains("data-tri=\"item\"") {
+        "<div class=\"line\" data-col=\"line\">"
+    } else {
+        return html.to_owned();
+    };
+    match (html.find(at), html.find("</main>")) {
+        (Some(a), Some(b)) if a < b => format!("{}{}", &html[..a], &html[b..]),
+        _ => html.to_owned(),
+    }
 }
 
 pub fn fake_api(status: u16) -> (Fake, Seen) {

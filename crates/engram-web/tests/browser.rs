@@ -1657,7 +1657,7 @@ fn wide_two_columns() {
         let mut view = View::new(w, h);
         view.touch = kind == "pad";
         let mut p = b.page(view, move |r| forward(open, to, true, r));
-        for (path, name) in [("/notes", "notes"), ("/tasks", "tasks"), ("/tasks/inbox", "inbox")] {
+        for (path, name) in [("/notes", "notes"), ("/tasks", "tasks"), ("/tasks/inbox", "inbox"), (FIND_TRIP, "find")] {
             p.goto(&format!("http://127.0.0.1:{open}{path}"));
             p.wait_for("document.readyState === 'complete'");
             let what = format!("pair {name} {w}");
@@ -1669,7 +1669,8 @@ fn wide_two_columns() {
                 let mid = p.rect("main > [data-col=detail]");
                 let cap = p.rect("[data-role=capture]");
                 let list_w = mid.x - main.x;
-                let want = if name == "notes" { 400.0 } else { (main.w - 440.0).min(880.0) };
+                let wide_list = !["notes", "find"].contains(&name);
+                let want = if wide_list { (main.w - 440.0).min(880.0) } else { 400.0 };
                 a.ok((list_w - want).abs() < 1.5, format!("{what} 목록 폭 {list_w} = {want}"));
                 a.ok(main.x >= rail.x + rail.w - 0.5 && mid.w >= 440.0, format!("{what} 옆 메뉴 오른쪽, 내용 칸 폭 {main:?} {mid:?}"));
                 a.ok(mid.y.abs() < 1.5 && mid.y + mid.h <= cap.y + 1.0, format!("{what} 내용 칸은 화면 위와 입력 칸 사이 {mid:?} {cap:?}"));
@@ -1677,13 +1678,13 @@ fn wide_two_columns() {
                 let shown = p.eval("document.querySelector('[data-col=detail] [data-role=item]')?.dataset.id ?? null");
                 let marked = p.eval("document.querySelector('main > :not([data-col=detail]) [aria-current=true]')?.dataset.id ?? null");
                 let first = p.eval(
-                    "document.querySelector('main > [data-role=note-list] > .rows > [data-role=row], main > section .row[data-kind=task]')?.dataset.id ?? null",
+                    "document.querySelector('main > [data-role=note-list] > .rows > [data-role=row], main > [data-section=found] [data-role=row], main > section .row[data-kind=task]')?.dataset.id ?? null",
                 );
                 a.ok(
                     shown.is_string() && shown == marked && shown == first,
                     format!("{what} 맨 위를 연다 {shown} = 표시 {marked} = 첫 줄 {first}"),
                 );
-                if name != "notes" {
+                if wide_list {
                     // 목록 넓게의 줄은 한 줄(44 높이)
                     let tall = p.eval(
                         "Math.max(...[...document.querySelectorAll('main > section .row')].map(r => r.getBoundingClientRect().height))",
@@ -1734,6 +1735,90 @@ fn wide_two_columns() {
         p.wait_for("location.pathname === '/items/201' && document.readyState === 'complete'");
         a.eq(p.count("main > [data-col=side]"), 1, format!("{what} 지금에서 열면 세 칸"));
         a.eq(p.attr("[data-role=detail-close]", "href").as_deref(), Some("/now"), format!("{what} 닫기는 지금으로"));
+        let errors = p.errors(&[]);
+        a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+        a.check(&mut c, &what);
+
+        // 찾은 것에서 연 항목: 왼쪽은 같은 물음의 찾은 것(고른 줄 표시), 닫기는 찾은 것으로. 지금에서 열면 다시 세 칸
+        let mut a = Asserts::default();
+        let what = format!("pair found {w}");
+        p.goto(&format!("http://127.0.0.1:{open}{FIND_TRIP}"));
+        p.wait_for("document.readyState === 'complete'");
+        let href = p.eval("[...document.querySelectorAll('main > [data-section=found] [data-role=row] a.t')][1].getAttribute('href')");
+        let href = href.as_str().expect("둘째 줄 링크").to_owned();
+        let path = href.split('?').next().unwrap().to_owned();
+        let id = path.trim_start_matches("/items/").to_owned();
+        p.click(&format!("main > [data-section=found] a.t[href='{href}']"));
+        p.wait_for(&format!("location.pathname === '{path}' && document.readyState === 'complete'"));
+        a.eq(p.attr("main", "data-tri").as_deref(), Some("item"), format!("{what} 항목 화면"));
+        a.eq(p.count("[data-col=line] [data-section=found]"), 1, format!("{what} 왼쪽은 찾은 것"));
+        a.eq(p.value("[data-col=line] #q-find"), "여행".to_owned(), format!("{what} 왼쪽 찾기 칸에 찾는 말"));
+        a.eq(p.attr("[data-col=line] [aria-current=true]", "data-id"), Some(id.clone()), format!("{what} 고른 줄 표시"));
+        a.eq(p.count("main > [data-col=side]"), 0, format!("{what} 기다림 칸 없음"));
+        a.eq(p.attr("[data-role=detail-close]", "href").as_deref(), Some(FIND_TRIP), format!("{what} 닫기는 찾은 것으로"));
+        let line = p.rect("main > [data-col=line]");
+        a.ok((line.w - 400.0).abs() < 1.5, format!("{what} 왼쪽 폭 {line:?}"));
+        p.goto(&format!("http://127.0.0.1:{open}/now"));
+        p.wait_for("document.readyState === 'complete'");
+        p.click("main > [data-section=today] a[href='/items/201']");
+        p.wait_for("location.pathname === '/items/201' && document.readyState === 'complete'");
+        a.eq(p.count("[data-col=line] [data-section=found]"), 0, format!("{what} 지금에서 열면 찾은 것을 싣지 않음"));
+        let errors = p.errors(&[]);
+        a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+        a.check(&mut c, &what);
+    }
+}
+
+/// 찾기 시험의 물음(「여행」).
+const FIND_TRIP: &str = "/find?q=%EC%97%AC%ED%96%89";
+
+/// 원고 두 칸(1200 이상): 차례 화면은 왼쪽 400 이 차례이고 오른쪽에 맨 위 글(장이 아닌 첫 글)을 열고 그 줄에 표시를 단다.
+/// 차례 줄을 누르면 글 화면이 왼쪽에 차례(고른 줄 표시)를 싣고 닫기는 차례로 간다. 1180 은 실은 칸 없이 한 칸이다.
+#[test]
+fn wide_two_columns_write() {
+    use common::ms::{BOOK, OUT, SCENE};
+    let (api, _, _) = common::ms::ms_api();
+    let s = site(&api.url(), "");
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    for (w, h, kind) in [(1180, 820, "pad"), (1200, 800, "desk"), (1440, 900, "desk"), (1920, 1080, "desk")] {
+        let wide = w >= 1200;
+        let mut view = View::new(w, h);
+        view.touch = kind == "pad";
+        let mut p = b.page(view, move |r| forward(open, to, true, r));
+        let mut a = Asserts::default();
+        let what = format!("pair write {w}");
+        p.goto(&format!("http://127.0.0.1:{open}/write/{BOOK}"));
+        p.wait_for("document.readyState === 'complete'");
+        a.eq(p.attr("main", "data-tri").as_deref(), Some("list"), format!("{what} 차례 화면"));
+        a.eq(p.attr("main [aria-current=true]", "data-id"), Some(SCENE.to_string()), format!("{what} 맨 위 글 줄 표시"));
+        if wide {
+            let main = p.rect("main");
+            let mid = p.rect("main > [data-col=detail]");
+            a.ok((mid.x - main.x - 400.0).abs() < 1.5 && mid.w >= 440.0, format!("{what} 차례 400 | 글 {main:?} {mid:?}"));
+            a.ok(mid.y.abs() < 1.5, format!("{what} 글 칸은 화면 위부터 {mid:?}"));
+            a.eq(p.attr("[data-col=detail] .mpc[data-id]", "data-id"), Some(SCENE.to_string()), format!("{what} 오른쪽은 맨 위 글"));
+        } else {
+            a.ok(!p.visible("main > [data-col=detail]"), format!("{what} 글 칸 감춤"));
+        }
+        // 차례 줄을 눌러 글 화면으로
+        p.click(&format!("main > article [data-role=ms-line][data-id='{OUT}'] a"));
+        p.wait_for(&format!("location.pathname === '/write/{BOOK}/{OUT}' && document.readyState === 'complete'"));
+        a.eq(p.attr("main", "data-tri").as_deref(), Some("item"), format!("{what} 글 화면"));
+        if wide {
+            let line = p.rect("main > [data-col=line]");
+            let mid = p.rect("main > [data-col=detail]");
+            a.ok((line.w - 400.0).abs() < 1.5 && line.x < mid.x, format!("{what} 왼쪽 차례 {line:?} {mid:?}"));
+            a.eq(p.attr("[data-col=line] [aria-current=true]", "data-id"), Some(OUT.to_string()), format!("{what} 고른 줄 표시"));
+            a.eq(p.attr("[data-role=detail-close]", "href"), Some(format!("/write/{BOOK}")), format!("{what} 닫기는 차례로"));
+        } else {
+            a.ok(!p.visible("main > [data-col=line]"), format!("{what} 왼쪽 차례 감춤"));
+        }
+        let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+        a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+        let small = p.eval(SMALL_TARGETS);
+        a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
         let errors = p.errors(&[]);
         a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
         a.check(&mut c, &what);
