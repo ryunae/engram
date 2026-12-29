@@ -90,7 +90,7 @@ fn review_splits_held_drafts_and_checks() {
     assert!(html.contains(r#"data-id="2" data-ver="2" data-lines="[{&quot;account&quot;: &quot;BANK-A&quot;, &quot;amount&quot;: -9}, {&quot;account&quot;: &quot;EXP.MIGRATE.HOLD&quot;, &quot;amount&quot;: 9, &quot;entity&quot;: &quot;home&quot;}]""#), "{html}");
     assert!(html.contains("[&quot;home&quot;, &quot;가구&quot;]") && !html.contains("&quot;old&quot;"), "{html}");
     // 버튼에 글자 기호가 없다
-    assert!(!html.contains(">+<") && !html.contains(">×<"));
+    assert!(!html.contains(">+<") && !html.contains(">\u{d7}<"));
     let empty = ledger_review(&j("[]"), &j("[]"), &j("[]"), &j(ACCOUNTS), &j(ENTITIES)).unwrap();
     assert!(empty.contains("검토할 내역이 없어요"));
 }
