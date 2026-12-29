@@ -11,7 +11,7 @@ agent = []
 
 [[bin]]
 name = "engram-agent"
-path = "src/bin/engram-agent.rs"
+path = "src/bin/engram-agent/main.rs"
 required-features = ["agent"]
 
 [[test]]

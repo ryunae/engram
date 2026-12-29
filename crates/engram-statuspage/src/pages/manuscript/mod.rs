@@ -4,6 +4,7 @@
 use super::*;
 
 mod write;
+mod write_ai;
 mod write_books;
 mod write_list;
 
