@@ -72,8 +72,9 @@
   /* 줄 앞 아이콘 칸(22). 그 칸이나 22 높이 글줄을 누름 칸 44 로 넓히는 여백(11)이 눈금 밖의 유일한 예외다 */
   --ico: 22px;
   --touch-pad: calc((var(--touch) - var(--ico)) / 2);
-  --r-xs: 5px;
-  --r-s: 10px;
+  /* 모서리: 4, 8, 12 는 Fluent 2, Material 3, Atlassian 이 모두 가진 값이다(DESIGN_SPEC.md 4장). 작은 것, 단추와 줄과 입력 칸, 카드 */
+  --r-xs: 4px;
+  --r-s: 8px;
   --r-m: 12px;
   --r-pill: 999px;
 

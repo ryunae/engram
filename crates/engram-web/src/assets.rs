@@ -229,6 +229,10 @@ mod tests {
             (".shd h1", "font"),
             (".slot", "font-size"),
         ];
+        let tokens = text("tokens.css");
+        for (name, px) in [("--r-xs", 4), ("--r-s", 8), ("--r-m", 12), ("--r-pill", 999)] {
+            assert!(tokens.contains(&format!("{name}: {px}px;")), "{name}: {px}px");
+        }
         let mut bad = Vec::new();
         for (sel, p, v) in decls(&text("parts.css")) {
             if p.ends_with("radius") {
