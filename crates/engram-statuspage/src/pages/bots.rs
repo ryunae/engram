@@ -131,7 +131,8 @@ pub(super) fn more_switch(actor: &Value, old: usize) -> R<String> {
 }
 
 /// 하루치 「봇이 한 일」. 날짜를 고르고 그날 봇마다 한 일을 본다. `groups` 는 봇별 줄이고, 묶음의 `more` 는 가져오지 않은 줄 수다.
-pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work: &Value) -> R<String> {
+/// `door` 는 이미 그린 「론도 연결」 카드(오늘만, 론도를 켠 설정에서만)이고 지금 하는 일 카드 아래에 둔다.
+pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work: &Value, door: &str) -> R<String> {
     let list = items(groups)?;
     let link = |to: Date| if to == today { "/bots".to_owned() } else { format!("/bots?day={to}") };
     let back = arrow_a(&link(plus(day, -1)?), &day_move_label(plus(day, -1)?, today, false)?);
@@ -176,7 +177,7 @@ pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work
         )
     };
     let cards = if day == today { work_cards(work)? } else { String::new() }; // 지금 하는 일은 오늘만 뜻이 있다
-    Ok(head + &format!(r#"<div class="sheet">{cards}{}</div>"#, bare("bot", &inner)))
+    Ok(head + &format!(r#"<div class="sheet">{cards}{door}{}</div>"#, bare("bot", &inner)))
 }
 
 pub fn bots_page(groups: &Value, owner: &Value, one: bool, work: &Value) -> R<String> {

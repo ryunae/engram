@@ -361,6 +361,8 @@ pub static OPS: &[Op] = &[
     Op { name: "attach", needs: &["from", "to"], call: attach, answer: link_answer, ..BASE },
     Op { name: "dep", needs: &["from", "to"], call: dep_link, answer: link_answer, ..BASE },
     Op { name: "unlock", needs: &["id"], fixed: &[("force", Lit::True)], call: unlock, answer: plain_answer, ..BASE },
+    // 봇이 한 일 화면 「론도 연결」의 켜고 끄기(POST /rondo/switch, 주인만). 설정에서 론도를 뺐으면 API 가 404 no_route 다
+    Op { name: "door", needs: &["on"], call: door, answer: plain_answer, ..BASE },
     // 영역 칸. 한 번 누를 때 연결 하나를 잇는다. 떼기는 unlink 다
     Op { name: "area", needs: &["from", "to"], call: area_link, answer: link_answer, ..BASE },
     Op { name: "unlink", needs: &["link"], call: unlink, answer: plain_answer, ..BASE },
