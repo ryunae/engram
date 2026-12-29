@@ -1181,6 +1181,7 @@ document.addEventListener("engram:reloaded",lay);W.addEventListener("change",lay
 H={"X-Engram-Edit":"1","Content-Type":"application/json"},
 FMT=[["text","글"],["longtext","긴 글"],["number","숫자"],["date","날짜"],["select","고르기"]],
 X='<svg class="i" aria-hidden="true"><use href="#i-x"/></svg>',
+hex=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join(""),
 call=async b=>{try{const r=await fetch("/share/act",{method:"POST",cache:"no-store",headers:H,body:JSON.stringify(b)});return[r.status,await r.json().catch(()=>({}))]}catch{return[0,{}]}},
 why=(j,code)=>SAY[j?.error||""]??(code?`처리하지 못했어요(${j?.error||code}).`:SAY[""]),
 say=(p,t,note)=>{const s=p.querySelector(".said");if(s){s.textContent=t||"";s.classList.toggle("note",!!note)}},
@@ -1223,9 +1224,10 @@ open=p=>{p.hidden=false;say(p,"");kind(p);list(p);p.querySelector("select")?.foc
 make=async(p,btn)=>{const got=p.querySelector(".sgot"),days=+(p.querySelector("select[name=days]")?.value??7),form=p.querySelector("select[name=kind]")?.value==="form";
  const b={op:form?"form":"make",item:+p.dataset.item,days},ty=form&&p.querySelector("select[name=stype]")?.value;
  if(ty)b.type=ty;else if(form){b.fields=fields(p);const i=b.fields.findIndex(f=>!f.name);if(!b.fields.length||i>=0){say(p,"칸 이름을 적어 주세요.");p.querySelectorAll(".sflds [name=fname]")[i]?.focus();return}}
- btn.disabled=true;say(p,"만드는 중",true);const[code,j]=await call(b);
+ // 답을 못 받고 다시 누르면 같은 열쇠로 보내 링크가 둘 생기지 않게 한다(화면 서버가 한 번만 만든다). 만들면 다음 누름은 새 열쇠
+ p.rid||=hex();b.request_id=p.rid;btn.disabled=true;say(p,"만드는 중",true);const[code,j]=await call(b);
  if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}
- const inp=got.querySelector("input");inp.value=j.url||"";got.hidden=false;
+ p.rid=null;const inp=got.querySelector("input");inp.value=j.url||"";got.hidden=false;
  // 의견 칸을 골랐으면 만든 링크에 바로 켠다. 못 켰으면 링크는 남고, 목록의 「의견 받기」로 다시 켠다
  const cm=!form&&p.querySelector("input[name=cmt]")?.checked,on=cm&&(await call({op:"comments",id:+j.id}))[1].ok;btn.disabled=false; // 의견 칸까지 켠 뒤에 단추를 푼다(연타로 링크가 둘 생기지 않게)
  say(p,form?"받는 링크를 만들었어요. 복사해서 보내 주세요. 받은 줄은 본문 아래에 모여요.":on?"링크를 만들었어요. 복사해서 보내 주세요. 받은 의견은 본문 아래에 모여요.":cm?"링크는 만들었지만 의견 칸을 켜지 못했어요. 아래 목록의 '의견 받기'를 눌러 주세요.":"링크를 만들었어요. 복사해서 보내 주세요.",!cm||on);inp.focus();inp.select();list(p);if(form||on)load()},

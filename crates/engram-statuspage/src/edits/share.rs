@@ -6,6 +6,7 @@
 //! `discard`(버리기), `close`(마감). 읽는 링크 끝의 의견 칸은 `comments` 로 켜고 `close` 로 끈다. 칸 정의의 뜻은 DB(`share.form_create`)가 보고 여기서는 모양만 본다.
 //! API 의 `/share`·`/shares` 는 owner 범위라 손잡이가 소유자 토큰을 싣는다(`Ops::call_owner`). 이름표는 늘 소유자다.
 //! 링크 글자(토큰)는 만든 답과 목록의 `url` 에 있다(다시 복사). 로그에는 남기지 않는다.
+//! `make`·`form` 은 화면이 누름마다 짓는 `request_id` 를 받아, 답을 못 받고 다시 누른 것을 한 번만 만든다([`made_once`]).
 
 use super::*;
 
@@ -87,6 +88,34 @@ pub fn public_base(raw: &toml::Table) -> Option<String> {
     ok.then(|| v.to_owned())
 }
 
+/// `make`·`form` 의 `request_id`(32자리 소문자 16진수, 없어도 된다).
+fn key_of(d: &IndexMap<String, Value>) -> Result<Option<&str>, Refused> {
+    match d.get("request_id") {
+        None => Ok(None),
+        Some(v @ Value::Str(s)) if check::request_id(v).is_ok() => Ok(Some(s.as_str())),
+        Some(_) => Err(Refused::bad("request_id")),
+    }
+}
+
+/// 「링크 만들기」의 답을 못 받아 다시 누르면 화면이 같은 `request_id` 로 보낸다. 같은 요청·같은 열쇠면 링크를 하나만 만들고
+/// 처음 답을 돌려준다(`once::once_by`). API 의 `share.create` 는 부를 때마다 새 링크를 만들어, 이것이 없으면 바깥에 열린 링크가 하나 더 생긴다.
+fn made_once(path: &str, body: &Value, key: Option<&str>, run: impl FnOnce() -> E<Value>) -> E<Value> {
+    once::once_by(&format!("share{path}:{}", json::dumps(body, false, false)), key, run)
+}
+
+/// 만든 링크의 답. 링크 글자는 공개 주소를 붙인 `url`·`path` 로만 낸다.
+fn made(out: &Value, base: &str) -> E<Value> {
+    let path = s_of(at(out, "path")?)?.to_owned();
+    let url = Value::str(format!("{base}{path}"));
+    Ok(Value::dict([
+        ("ok", Value::Bool(true)),
+        ("id", at(out, "id")?.clone()),
+        ("expires_at", at(out, "expires_at")?.clone()),
+        ("path", Value::str(path)),
+        ("url", url),
+    ]))
+}
+
 /// `public` 은 [`public_base`] 의 값이다. 없으면 `make` 는 `share_no_public` 으로 거절하고, `list` 답의 `public` 이 거짓이다.
 pub fn share_act(
     raw: &Value,
@@ -115,22 +144,14 @@ pub fn share_act(
             Ok(Value::dict([("ok", Value::Bool(true)), ("list", list), ("public", Value::Bool(public.is_some()))]))
         }
         "make" => {
-            only(d, &["item", "days"])?;
+            only(d, &["item", "days", "request_id"])?;
             let item = id_of(d, "item")?;
             let days = days_of(d)?;
+            let key = key_of(d)?;
             // 바깥 주소가 없으면 받은 사람이 열 수 없는 링크라 만들지 않는다
             let Some(base) = public else { return Err(Refused::new("share_no_public").into()) };
             let body = Value::dict([("actor", Value::str(owner)), ("item", Value::Int(item)), ("days", Value::Int(days))]);
-            let out = call("/share", &body)?;
-            let path = s_of(at(&out, "path")?)?.to_owned();
-            let url = Value::str(format!("{base}{path}"));
-            Ok(Value::dict([
-                ("ok", Value::Bool(true)),
-                ("id", at(&out, "id")?.clone()),
-                ("expires_at", at(&out, "expires_at")?.clone()),
-                ("path", Value::str(path)),
-                ("url", url),
-            ]))
+            made_once("/share", &body, key, || made(&call("/share", &body)?, base))
         }
         "refresh" => {
             only(d, &["id"])?;
@@ -139,8 +160,9 @@ pub fn share_act(
             Ok(Value::dict([("ok", Value::Bool(true))]))
         }
         "form" => {
-            only(d, &["item", "days", "fields", "type"])?;
+            only(d, &["item", "days", "fields", "type", "request_id"])?;
             let (item, days) = (id_of(d, "item")?, days_of(d)?);
+            let key = key_of(d)?;
             // 틀로 받기: 칸 정의 대신 틀 이름을 보낸다(칸은 DB 가 틀에서 뜬다). 둘을 같이 보내면 거절한다
             let what = match d.get("type") {
                 Some(Value::Str(t)) if !t.is_empty() && t.chars().count() <= 200 && !d.contains_key("fields") => ("type", Value::str(t)),
@@ -149,16 +171,7 @@ pub fn share_act(
             };
             let Some(base) = public else { return Err(Refused::new("share_no_public").into()) };
             let body = Value::dict([("actor", Value::str(owner)), ("item", Value::Int(item)), ("days", Value::Int(days)), what]);
-            let out = call("/share/form", &body)?;
-            let path = s_of(at(&out, "path")?)?.to_owned();
-            let url = Value::str(format!("{base}{path}"));
-            Ok(Value::dict([
-                ("ok", Value::Bool(true)),
-                ("id", at(&out, "id")?.clone()),
-                ("expires_at", at(&out, "expires_at")?.clone()),
-                ("path", Value::str(path)),
-                ("url", url),
-            ]))
+            made_once("/share/form", &body, key, || made(&call("/share/form", &body)?, base))
         }
         // 틀로 받기에서 고를 틀: 노트·할 일 틀의 이름과 칸 이름(다른 항목을 가리키는 칸과 숨긴 칸은 질문이 되지 않아 뺀다)
         // 골라도 만들 수 없는 틀(`share.form_create_for_type` 이 share_type_unfit 으로 거절)은 목록에서 뺀다:
@@ -429,6 +442,46 @@ mod tests {
             ]
         );
         assert_eq!(sent.borrow().len(), 9, "거절한 요청은 API 로 가지 않는다");
+    }
+
+    /// 답을 못 받고 다시 누른 만들기는 같은 열쇠로 온다. 같은 요청·같은 열쇠면 API 를 한 번만 부르고 처음 답을 준다
+    #[test]
+    fn same_key_makes_one_link() {
+        let made = RefCell::new(0);
+        let call = |p: &str, _: &Value| {
+            *made.borrow_mut() += 1;
+            Ok(j(&format!(r#"{{"id": {}, "expires_at": null, "path": "/s/{p}{}"}}"#, *made.borrow(), *made.borrow())))
+        };
+        let read = |_: &str| Ok(j("[]"));
+        let base = Some("https://share.example");
+        let act = |raw: &str| share_act(&j(raw), "user", base, &call, &read).map(|v| json::dumps(&v, false, false)).ok();
+        let key = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a01";
+        let make = format!(r#"{{"op": "make", "item": 42, "days": 7, "request_id": "{key}"}}"#);
+        let first = act(&make);
+        assert!(first.as_deref().is_some_and(|f| f.contains(r#""id": 1"#)), "{first:?}");
+        assert_eq!(act(&make), first, "같은 열쇠로 다시 오면 처음 답");
+        assert_eq!(*made.borrow(), 1);
+        // 기간을 바꿔 누른 것은 다른 요청이다
+        assert!(act(&format!(r#"{{"op": "make", "item": 42, "days": 1, "request_id": "{key}"}}"#)).is_some());
+        assert_eq!(*made.borrow(), 2);
+        // 열쇠가 없으면 늘 만든다(옛 화면 판)
+        act(r#"{"op": "make", "item": 42, "days": 7}"#);
+        act(r#"{"op": "make", "item": 42, "days": 7}"#);
+        assert_eq!(*made.borrow(), 4);
+        let form = format!(r#"{{"op": "form", "item": 42, "days": 7, "type": "독서", "request_id": "{key}"}}"#);
+        let first = act(&form);
+        assert_eq!(act(&form), first, "받는 링크도 같다");
+        assert_eq!(*made.borrow(), 5);
+        for bad in ["", "5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A01", "5a5a", "null"] {
+            let raw = if bad == "null" {
+                r#"{"op": "make", "item": 42, "days": 7, "request_id": null}"#.to_owned()
+            } else {
+                format!(r#"{{"op": "make", "item": 42, "days": 7, "request_id": "{bad}"}}"#)
+            };
+            let got = share_act(&j(&raw), "user", base, &call, &read);
+            assert!(matches!(got, Err(Fail::Refused(Refused { field: Some(ref f), .. })) if f == "request_id"), "{bad}");
+        }
+        assert_eq!(*made.borrow(), 5, "모양이 틀린 열쇠는 API 로 가지 않는다");
     }
 
     #[test]

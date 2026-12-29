@@ -21,6 +21,15 @@ fn shot(p: &mut Page<'_>, name: &str) {
     std::fs::write(format!("{dir}/{name}.png"), png).unwrap();
 }
 
+/// 만들기(`make`·`form`)는 누름마다 지은 열쇠(32자리 소문자 16진수)를 싣는다. 열쇠를 뗀 요청과 열쇠를 돌려준다(없으면 빈 글자)
+fn keyed(v: &Value) -> (Value, String) {
+    let mut v = v.clone();
+    let key = v.as_object_mut().and_then(|m| m.remove("request_id"));
+    let key = key.as_ref().and_then(Value::as_str).filter(|k| k.len() == 32 && k.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+    let key = key.unwrap_or_default().to_owned();
+    (v, key)
+}
+
 const LOOK: &str = r#"(() => {
   const p = document.querySelector('.panel.share'), r = p.getBoundingClientRect();
   // 체크 칸은 글자까지 한 덩어리(label)가 누르는 곳이다
@@ -247,6 +256,8 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
             ]),
             format!("{at}: 보낸 동작"),
         );
+        let keys: Vec<String> = sent.borrow().iter().filter(|s| s["op"] == "make").map(|s| keyed(s).1).collect();
+        a.ok(keys.len() == 2 && keys.iter().all(|k| !k.is_empty()) && keys[0] != keys[1], format!("{at}: 만들 때마다 새 열쇠 {keys:?}"));
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
         a.check(&mut c, format!("{at}: 노트 공유 칸"));
     }
@@ -377,8 +388,9 @@ fn form_link_collects_rows_under_the_note() {
         tap(&mut p, ".panel.share button.smake");
         p.wait_shown(".panel.share .sgot input");
         p.wait_for("document.querySelectorAll('.panel.share .slist li').length === 1");
+        a.ok(!keyed(&sent.borrow()[0]).1.is_empty(), format!("{at}: 받는 링크도 열쇠를 싣는다"));
         a.eq(
-            sent.borrow()[0].clone(),
+            keyed(&sent.borrow()[0]).0,
             json!({"op": "form", "item": 42, "days": 7, "fields": [
                 {"name": "이름", "format": "text", "required": true},
                 {"name": "참석", "format": "select", "options": ["참석", "불참"]},
@@ -629,6 +641,56 @@ fn notes_share_panel_waits_for_the_public_address() {
     a.check(&mut c, "바깥 주소 없음");
 }
 
+/// 「링크 만들기」의 답을 못 받으면(폰이 tailnet 에서 끊김) 단추가 다시 눌리고 왜 그런지 알린다. 다시 누르면 같은 열쇠로 보내
+/// 화면 서버가 링크를 하나만 만든다(`edits::share_act` 의 `made_once`). 만든 뒤 다시 누르면 새 링크라 새 열쇠다.
+#[test]
+fn share_make_sent_again_keeps_its_key() {
+    let note = with(&said(), json!({"project_id": null, "body_parts": 1, "body_part": 1, "body": "본문"}));
+    let item = Web::start(board().set("/item?id=42", note).set("/links?id=42", no_links())).body("/item/42");
+    let mut c = Checks::new("browser_share.rs");
+    let mut b = common::browser();
+    let keys: RefCell<Vec<String>> = RefCell::new(Vec::new());
+    let mut p = b.page(View::new(360, 760).phone(), |r: &Req| match r.pathname() {
+        "/item/42" => Answer::html(&item, ""),
+        "/share/act" if r.method == "POST" => {
+            let got = r.json();
+            if got["op"] != "make" {
+                return Answer::json(200, &json!({"ok": true, "list": [], "public": true}));
+            }
+            keys.borrow_mut().push(keyed(&got).1);
+            // 첫 누름은 답이 끊긴다
+            if keys.borrow().len() == 1 {
+                return Answer::Abort;
+            }
+            let n = keys.borrow().len();
+            Answer::json(200, &json!({"ok": true, "id": n, "path": "/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde", "url": "https://share.example:8443/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde", "expires_at": null}))
+        }
+        _ => Answer::Abort,
+    });
+    p.goto("https://engram.test/item/42");
+    p.wait_shown("details.dmenu summary");
+    p.click("details.dmenu summary");
+    p.wait_shown("details.dmenu button.shr");
+    p.click("details.dmenu button.shr");
+    p.wait_shown(".panel.share button.smake");
+    let mut a = Asserts::default();
+    p.click(".panel.share button.smake");
+    p.wait_for("document.querySelector('.panel.share button.smake').disabled === false && /연결할 수 없어요/.test(document.querySelector('.panel.share .said').textContent)");
+    a.eq(p.visible(".panel.share .sgot"), false, "답을 못 받으면 링크 칸은 숨긴 채");
+    p.click(".panel.share button.smake");
+    p.wait_shown(".panel.share .sgot input");
+    p.wait_for("document.querySelector('.panel.share button.smake').disabled === false");
+    p.eval("document.querySelector('.panel.share .said').textContent = ''");
+    p.click(".panel.share button.smake");
+    p.wait_for("document.querySelector('.panel.share button.smake').disabled === false && document.querySelector('.panel.share .said').textContent.startsWith('링크를 만들었어요')");
+    let keys = keys.borrow().clone();
+    a.ok(keys.len() == 3 && keys.iter().all(|k| !k.is_empty()), format!("만들 때마다 열쇠를 싣는다 {keys:?}"));
+    a.ok(keys.len() == 3 && keys[0] == keys[1], format!("답을 못 받고 다시 누르면 같은 열쇠 {keys:?}"));
+    a.ok(keys.len() == 3 && keys[1] != keys[2], format!("만든 뒤 다시 누르면 새 열쇠 {keys:?}"));
+    a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
+    a.check(&mut c, "다시 누른 링크 만들기");
+}
+
 /// 틀로 받기(2026-12-15). 받는 링크의 「받을 곳」을 틀로 고르면 칸 줄 대신 그 틀로 받을 질문이 보이고, 만들 때 칸 대신 틀 이름을 보낸다.
 /// 받은 줄 함의 단추는 「항목으로 넣기」이고 판 번호를 보내지 않는다. 틀에 안 맞아 남은 줄은 표시한다. 폭 390(폰)과 1280 에서 잰다.
 #[test]
@@ -739,7 +801,7 @@ fn form_link_for_a_type_makes_items() {
         }
         shot(&mut p, &format!("sharetype-{at}-inbox"));
         a.eq(
-            json!(sent.borrow().clone()),
+            json!(sent.borrow().iter().map(|s| keyed(s).0).collect::<Vec<_>>()),
             json!([{"op": "form", "item": 42, "days": 7, "type": "독서"}, {"op": "accept", "link": 5}]),
             format!("{at}: 칸 대신 틀 이름을 보내고, 넣을 때 판 번호는 보내지 않는다"),
         );

@@ -2645,6 +2645,24 @@ fn share_ops(c: &mut Checks, w: &World) {
     let cut = share_op(w, json!({"op": "revoke", "id": made.1["id"]}));
     let after = share_op(w, json!({"op": "list", "item": note}));
     ck(c, "S5 끊으면 목록에서 빠진다", cut == (200, json!({"ok": true, "revoked": true})) && after.1["list"] == json!([]), (&cut, &after));
+    // 폰이 답을 못 받고 다시 누르면 화면은 같은 열쇠로 보낸다. 링크는 하나만 생기고 두 번째도 처음 답(같은 링크)을 받는다
+    let rid = "5a".repeat(16);
+    let one = share_op(w, json!({"op": "make", "item": note, "days": 1, "request_id": rid}));
+    let two = share_op(w, json!({"op": "make", "item": note, "days": 1, "request_id": rid}));
+    let kept = share_op(w, json!({"op": "list", "item": note}));
+    let odd = share_op(w, json!({"op": "make", "item": note, "days": 1, "request_id": "5A".repeat(16)}));
+    ck(
+        c,
+        "S5b 같은 열쇠로 다시 누른 링크 만들기는 링크를 하나만 만든다",
+        one.0 == 200
+            && two == one
+            && kept.1["list"].as_array().map(Vec::len) == Some(1)
+            && kept.1["list"][0]["id"] == one.1["id"]
+            && odd.0 == 400
+            && odd.1["field"] == "request_id",
+        json!([one.1, two.1, kept.1, odd.1]),
+    );
+    share_op(w, json!({"op": "revoke", "id": one.1["id"]}));
     ck(
         c,
         "S6 화면 로그에 링크 글자가 없다",
