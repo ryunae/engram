@@ -151,11 +151,12 @@ fn txn_li(t: &Value, extra: &str, attrs: &str) -> R<String> {
     };
     let amt = if r.transfer { format!(r#"<span class="amt zero">{}</span>"#, won(r.amount)) } else { signed(r.amount) };
     Ok(format!(
-        r#"<li class="ltx{}"{attrs}><a href="/ledger/txn/{id}"><span class="ld">{}</span><span class="lw"><b>{}</b><small>{}{tags}</small></span>{amt}</a>{extra}</li>"#,
+        r#"<li class="ltx{}"{attrs}><a href="/ledger/txn/{id}"><span class="ld">{}</span><span class="lw"><b>{}</b><small>{}{tags}</small></span>{amt}{}</a>{extra}</li>"#,
         if state == "void" { " void" } else { "" },
         e(&short_day(sk(t, "date"))),
         e(&head),
         e(&sub),
+        icon("chevron-right")
     ))
 }
 
@@ -329,7 +330,7 @@ pub fn ledger_home(
     // 계정이 하나도 없으면 적을 수 없다. 입력 칸 대신 시작 세트 단추 하나를 둔다(첫 이용자 길, 빈 DB 걷기 시험)
     if !items(accounts)?.iter().any(|a| !truthy(get(a, "archived").unwrap_or(&Value::Null))) {
         return Ok(format!(
-            r#"{}<div class="lsheet fields lhome"><section class="card lstart"><h2>회계 시작하기</h2><p>통장, 현금, 카드와 자주 쓰는 지출 분류 8개, 수입 분류 2개를 한 번에 만들어요.</p><p class="sub">{}</p><p class="acts"><button type="button" class="pri" data-act="starter">시작 세트 만들기</button></p><p class="sub">이름은 만든 뒤 <a href="/ledger/accounts">계정</a>에서 바꾸거나 보관할 수 있어요. 직접 하나씩 만들어도 돼요.</p><p class="msg" role="status"></p></section></div>"#,
+            r#"{}<div class="lsheet fields lhome"><section class="card lstart"><h2>회계 시작하기</h2><p class="sub">{}</p><p class="acts"><button type="button" class="pri" data-act="starter">시작 세트 만들기</button></p><p class="msg" role="status"></p></section></div>"#,
             head("/ledger", waiting),
             e(&crate::edits::STARTER.iter().map(|x| x.1).collect::<Vec<_>>().join(", "))
         ));
@@ -430,10 +431,6 @@ fn group_li(g: &Value, by_id: &HashMap<String, &Value>, accounts: &Value, entiti
         ),
         None => (sk(g, "account"), None, cp),
     };
-    let hint = match rule {
-        Some(r) => format!(r#"<p class="lhint">규칙 {}에 따라 미리 선택했어요.</p>"#, e(sk(r, "pattern"))),
-        None => String::new(),
-    };
     let ids = items(get(g, "items")?)?;
     let pairs: Vec<Value> = ids
         .iter()
@@ -456,7 +453,7 @@ fn group_li(g: &Value, by_id: &HashMap<String, &Value>, accounts: &Value, entiti
     }
     let meta = format!("{n}건 | 현재 {}{}", e(&now_what), if rule.is_some() { r#" <span class="lbadge">규칙 제안</span>"# } else { "" });
     let inner = format!(
-        r#"<div class="lgrp" data-items="{}" data-side="{}">{hint}<div class="lgform">{}{}<label class="lrule"><input type="checkbox" name="save"{}>다음에도 같은 분류 제안</label><label class="lpat">거래처 키워드<input name="pattern" maxlength="100" value="{}"></label><p class="acts"><button type="button" data-act="grp-fix" class="pri">일괄 수정</button><button type="button" data-act="grp-ok">{n}건 모두 확인</button>{}</p><p class="msg" role="status"></p></div><ul class="ltxs">{list}</ul></div>"#,
+        r#"<div class="lgrp" data-items="{}" data-side="{}"><div class="lgform">{}{}<label class="lrule"><input type="checkbox" name="save"{}>다음에도 같은 분류 제안</label><label class="lpat">거래처 키워드<input name="pattern" maxlength="100" value="{}"></label><p class="acts"><button type="button" data-act="grp-fix" class="pri">일괄 수정</button><button type="button" data-act="grp-ok">{n}건 모두 확인</button>{}</p><p class="msg" role="status"></p></div><ul class="ltxs">{list}</ul></div>"#,
         e(&json::dumps(&Value::List(pairs), false, false)),
         e(sk(g, "side")),
         group_account_select(accounts, acc_on)?,
@@ -519,10 +516,7 @@ pub fn ledger_review(waiting: &Value, groups: &Value, rules: &Value, accounts: &
                 cells.push((name, format!("{k}건")));
             }
         }
-        body += &format!(
-            r#"<section class="card lsec lrevsum"><h2>검토</h2>{}<p class="sub">위에서부터 차례로 정리해요. 거래처 묶음은 누르면 펼쳐지고, 한 번에 고치거나 모두 확인할 수 있어요.</p></section>"#,
-            sumline(&cells, "")
-        );
+        body += &format!(r#"<section class="card lsec lrevsum"><h2>검토</h2>{}</section>"#, sumline(&cells, ""));
     }
     if nd > 0 {
         body += &format!(
@@ -535,14 +529,11 @@ pub fn ledger_review(waiting: &Value, groups: &Value, rules: &Value, accounts: &
         );
     }
     if ng > 0 {
-        body += &format!(
-            r#"<section class="card lsec"><h2>거래처별 분류 <span class="c">{ngt}</span></h2><p class="sub">같은 거래처끼리 묶었어요. 일괄 수정은 묶음 전체에 적용돼요. 기억나지 않는 옛 내역은 확인 못 함으로 끝낼 수 있어요.</p>{glist}</section>"#
-        );
+        body += &format!(r#"<section class="card lsec"><h2>거래처별 분류 <span class="c">{ngt}</span></h2>{glist}</section>"#);
     }
     if nc > 0 {
-        body += &format!(
-            r#"<section class="card lsec"><h2>개별 확인 <span class="c">{nc}</span></h2><p class="sub">거래처만으로 분류할 수 없는 내역이에요(간편결제, ATM 등).</p><ul class="ltxs">{check}</ul></section>"#
-        );
+        body +=
+            &format!(r#"<section class="card lsec"><h2>개별 확인 <span class="c">{nc}</span></h2><ul class="ltxs">{check}</ul></section>"#);
     }
     let rule_rows: String = items(rules)?
         .iter()
@@ -562,7 +553,7 @@ pub fn ledger_review(waiting: &Value, groups: &Value, rules: &Value, accounts: &
         let nr = items(rules)?.len();
         let list = format!(r#"<ul class="lrules">{rule_rows}</ul><p class="msg" role="status"></p>"#);
         body += &format!(
-            r#"<section class="card lsec"><h2>자동 분류 규칙</h2><p class="sub">거래처에 이 키워드가 있으면 검토할 때와 받은 내역에서 미리 선택해요.</p>{}</section>"#,
+            r#"<section class="card lsec"><h2>자동 분류 규칙</h2>{}</section>"#,
             grp("규칙 보기", &format!("{nr}개"), "", &list, false, "")
         );
     }
@@ -581,24 +572,21 @@ pub fn ledger_txn(t: &Value, accounts: &Value, entities: &Value, waiting: usize)
     let id = str_of(get(t, "id")?);
     let (state, review) = (sk(t, "state"), sk(t, "review"));
     let r = row_of(t)?;
-    let state_name = match state {
-        "draft" => "임시 저장",
-        "posted" => "확정",
-        _ => "취소",
-    };
     let amount = if r.transfer { format!(r#"<span class="amt zero">{}</span>"#, won(r.amount)) } else { signed(r.amount) };
-    let mut top = vec![
-        ("금액", amount),
-        ("날짜", e(format!("{} {}", sk(t, "date"), hour_min(sk(t, "time"))).trim())),
-        ("상태", state_name.to_owned()),
-    ];
-    if state != "void" {
-        let shown = match review {
-            "needs_review" => "필요",
-            "unverified" => "확인 못 함",
-            _ => "완료",
-        };
-        top.push(("검토", shown.to_owned()));
+    let mut top = vec![("금액", amount), ("날짜", e(format!("{} {}", sk(t, "date"), hour_min(sk(t, "time"))).trim()))];
+    // 확정과 검토 끝은 당연한 상태라 적지 않고, 남은 것만 적는다
+    match state {
+        "draft" => top.push(("상태", "임시 저장".to_owned())),
+        "posted" => {}
+        _ => top.push(("상태", "취소".to_owned())),
+    }
+    let left = match review {
+        "needs_review" => "필요",
+        "unverified" => "확인 못 함",
+        _ => "",
+    };
+    if state != "void" && !left.is_empty() {
+        top.push(("검토", left.to_owned()));
     }
     let mut facts: Vec<(&str, String)> = Vec::new();
     for (k, name) in [("counterparty", "거래처"), ("memo", "메모"), ("void_reason", "취소 사유")] {
@@ -904,12 +892,12 @@ pub fn ledger_close(month: &str, periods: &Value, check: &Value, integrity: &Val
             _ => "",
         };
         rows += &format!(
-            r#"<li><a href="/ledger/close?month={0}"{1}>{2}</a><span class="lbadge{3}">{4}</span>{intact}</li>"#,
+            r#"<li><a href="/ledger/close?month={0}"{1}><span>{2}</span>{3}{intact}{4}</a></li>"#,
             e(m),
             if m == month { r#" aria-current="true" class="on""# } else { "" },
             e(&month_label(m)),
-            if locked { "" } else { " off" },
-            if locked { "마감" } else { "열림" }
+            if locked { r#"<span class="lbadge">마감</span>"# } else { "" },
+            icon("chevron-right")
         );
     }
     let locked = truthy(get(check, "locked")?);
@@ -993,7 +981,6 @@ pub fn ledger_close(month: &str, periods: &Value, check: &Value, integrity: &Val
         )
     };
     let integ = match get(integrity, "ok")? {
-        Value::Bool(true) => r#"<p class="lnote ok">회계 검사: 이상 없음</p>"#,
         Value::Bool(false) => r#"<p class="lnote bad">회계 검사에서 문제가 나왔어요. 시스템 화면을 확인해 주세요.</p>"#,
         _ => "",
     };
@@ -1072,14 +1059,9 @@ pub fn ledger_balances(rows: &Value, today: Date, waiting: usize) -> R<String> {
     ))
 }
 
-/// 계정 화면의 종류 차례와 고르기 칸 이름, 안내.
-const ACCOUNT_KINDS: [(&str, &str, &str); 5] = [
-    ("expense", "지출", "지출 분류예요."),
-    ("income", "수입", "수입 분류예요."),
-    ("asset", "자산(통장, 현금)", "통장, 현금, 받을 돈이에요."),
-    ("liability", "부채(카드, 대출)", "카드, 대출, 갚을 돈이에요."),
-    ("equity", "자본", "기초 잔액, 조정용 계정이에요."),
-];
+/// 계정 화면의 종류 차례와 고르기 칸 이름.
+const ACCOUNT_KINDS: [(&str, &str); 5] =
+    [("expense", "지출"), ("income", "수입"), ("asset", "자산(통장, 현금)"), ("liability", "부채(카드, 대출)"), ("equity", "자본")];
 
 /// 개인/사업의 종류(DB 값 → 화면 말). 추가 칸은 앞의 둘만 고른다.
 const ENTITY_KINDS: [(&str, &str); 3] = [("household", "개인"), ("business", "사업"), ("spouse_business", "배우자 사업")];
@@ -1133,13 +1115,13 @@ pub fn ledger_accounts(accounts: &Value, entities: &Value, waiting: usize) -> R<
     let all = items(accounts)?;
     let off = |a: &Value| truthy(get(a, "archived").unwrap_or(&Value::Null));
     let mut body = String::new();
-    for (t, name, hint) in ACCOUNT_KINDS {
+    for (t, name) in ACCOUNT_KINDS {
         let rows: Vec<&Value> = all.iter().filter(|a| sk(a, "type") == t && !off(a)).collect();
         if rows.is_empty() {
             continue;
         }
         body += &format!(
-            r#"<section class="card lsec"><h2>{} <span class="c">{}</span></h2><p class="sub">{hint}</p><ul class="laccs">{}</ul></section>"#,
+            r#"<section class="card lsec"><h2>{} <span class="c">{}</span></h2><ul class="laccs">{}</ul></section>"#,
             name.split('(').next().unwrap_or(name),
             rows.len(),
             rows.iter().map(|a| account_li(a)).collect::<String>()
@@ -1148,7 +1130,7 @@ pub fn ledger_accounts(accounts: &Value, entities: &Value, waiting: usize) -> R<
     let archived: Vec<&Value> = all.iter().filter(|a| off(a)).collect();
     if !archived.is_empty() {
         body += &format!(
-            r#"<details class="card lsec laccoff"><summary><h2>보관한 계정 <span class="c">{}</span></h2></summary><p class="sub">선택 목록에 안 나와요. 거래 기록은 남아요.</p><ul class="laccs">{}</ul></details>"#,
+            r#"<details class="card lsec laccoff"><summary><h2>보관한 계정 <span class="c">{}</span></h2></summary><ul class="laccs">{}</ul></details>"#,
             archived.len(),
             archived.iter().map(|a| account_li(a)).collect::<String>()
         );
@@ -1173,9 +1155,9 @@ pub fn ledger_accounts(accounts: &Value, entities: &Value, waiting: usize) -> R<
     // 추가 칸은 목록 아래(좁은 화면에서 계정 추가 칸 위에 쌓이지 않게)
     let ent_kinds: String = ENTITY_KINDS[..2].iter().map(|(t, name)| option(t, name, false, "")).collect();
     body += &format!(
-        r#"<section class="card lsec lents"><h2>개인/사업</h2><p class="sub">내역마다 개인 돈인지 사업 돈인지 나눠 봐요.</p>{ents}<form class="lentnew" autocomplete="off"><h3>개인/사업 추가</h3><label>이름<input name="name" maxlength="40" placeholder="예: 개인, 가게 이름" required></label><label>종류<select name="kind" required>{ent_kinds}</select></label><p class="acts"><button type="submit" class="pri">추가</button></p><p class="msg" role="status"></p></form></section>"#
+        r#"<section class="card lsec lents"><h2>개인/사업</h2>{ents}<form class="lentnew" autocomplete="off"><h3>개인/사업 추가</h3><label>이름<input name="name" maxlength="40" placeholder="예: 개인, 가게 이름" required></label><label>종류<select name="kind" required>{ent_kinds}</select></label><p class="acts"><button type="submit" class="pri">추가</button></p><p class="msg" role="status"></p></form></section>"#
     );
-    let kinds: String = ACCOUNT_KINDS.iter().map(|(t, name, _)| option(t, name, false, "")).collect();
+    let kinds: String = ACCOUNT_KINDS.iter().map(|(t, name)| option(t, name, false, "")).collect();
     Ok(format!(
         r#"{}<div class="lsheet fields laccounts"><div class="lgrid"><section class="lmain">{body}</section><aside class="lside"><form class="laccnew card" autocomplete="off"><h2>계정 추가</h2><label>이름<input name="name" maxlength="80" required></label><label>종류<select name="type" required>{kinds}</select></label><label>기관<input name="institution" maxlength="80" placeholder="은행 또는 카드사(선택)"></label><p class="acts"><button type="submit" class="pri">추가</button></p><p class="msg" role="status"></p></form></aside></div><p class="msg" role="status"></p></div>"#,
         head("/ledger/accounts", waiting)
@@ -1199,12 +1181,13 @@ fn inbox_category_select(accounts: &Value, on: &str) -> R<String> {
     Ok(format!(r#"<label>분류<select name="account" required>{}{groups}</select></label>"#, option("", "선택", on.is_empty(), "")))
 }
 
-/// 확인 필요한 까닭(DB `inbox_pick` 의 wait) `(값, 묶음 이름, 안내)`. 이 순서로 보인다. 결제수단 모름(instrument)은 위 「결제수단 연결」이 맡는다.
+/// 확인 필요한 까닭(DB `inbox_pick` 의 wait) `(값, 묶음 이름, 막힌 까닭)`. 이 순서로 보인다. 결제수단 모름(instrument)은 위 「결제수단 연결」이 맡는다.
+/// 묶음 이름이 까닭을 다 말하면 글은 비운다(같은 금액은 줄마다 적는다). 큰 금액의 글은 상한을 알 때 화면이 만든다.
 const WAITS: [(&str, &str, &str); 5] = [
-    ("same", "장부에 같은 금액", "이미 적어 둔 거래일 수 있어요. 같은 거래면 같은 거래를 눌러요."),
-    ("category", "분류 못 정함", "분류를 고르고 확정해요. 다음에도 같은 분류를 켜 두면 이 거래처는 다음부터 알아서 들어가요."),
-    ("gateway", "결제 통로 이름뿐", "토스페이처럼 결제 통로 이름만 있어서 가게를 알 수 없어요. 분류를 확인해 주세요."),
-    ("large", "큰 금액", "자동 확정 상한보다 큰 금액이에요. 분류를 확인하고 확정해요."),
+    ("same", "장부에 같은 금액", ""),
+    ("category", "분류 못 정함", ""),
+    ("gateway", "결제 통로 이름뿐", "토스페이처럼 결제 통로 이름만 있어서 가게를 알 수 없어요."),
+    ("large", "큰 금액", ""),
     ("locked", "마감한 달", "마감한 달의 내역이에요. 넣으려면 마감 화면에서 그 달 마감을 먼저 취소해요."),
 ];
 
@@ -1331,13 +1314,8 @@ pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: 
         if unknown_n > 0 {
             cells.push(("결제수단 연결", format!("{unknown_n}건")));
         }
-        let note = if auto.is_empty() {
-            "분류가 정해진 내역이 없어요. 아래 확인 필요부터 봐 주세요."
-        } else {
-            "분류가 정해진 내역을 한 번에 확정해요. 확정한 뒤에도 마감 전까지는 아래 최근 확정에서 묶음째 취소할 수 있어요."
-        };
         body += &format!(
-            r#"<section class="card lsec linsum"><h2>받은 내역 <span class="c">{}</span></h2>{}<p class="sub">{note}</p><p class="msg" role="status"></p></section>"#,
+            r#"<section class="card lsec linsum"><h2>받은 내역 <span class="c">{}</span></h2>{}<p class="msg" role="status"></p></section>"#,
             rows.len(),
             sumline(&cells, &act)
         );
@@ -1383,7 +1361,7 @@ pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: 
             .collect::<R<Vec<_>>>()?
             .concat();
         body += &format!(
-            r#"<section class="card lsec"><h2>분류 짝짓기 <span class="c">{}</span></h2><p class="sub">명세서에 적힌 분류 이름을 장부 분류에 한 번 이어 두면, 그 이름이 붙은 내역은 다음부터 알아서 분류돼요.</p><ul class="linst lmaps">{lis}</ul></section>"#,
+            r#"<section class="card lsec"><h2>분류 짝짓기 <span class="c">{}</span></h2><ul class="linst lmaps">{lis}</ul></section>"#,
             labels.len()
         );
     }
@@ -1396,13 +1374,10 @@ pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: 
             }
             these.sort_by(|a, b| sk(a, "counterparty").trim().cmp(sk(b, "counterparty").trim()).then(sk(a, "date").cmp(sk(b, "date"))));
             let total: i128 = these.iter().map(|r| nk(r, "amount")).sum();
-            let hint = if w == "large" && auto_max > 0 {
-                format!("{}원보다 큰 금액이에요. 분류를 확인하고 확정해요.", won(auto_max))
-            } else {
-                hint.to_owned()
-            };
+            let hint =
+                if w == "large" && auto_max > 0 { format!("{}원보다 큰 금액이에요.", won(auto_max)) } else { hint.to_owned() };
             let list: String = these.iter().map(|r| inbox_row(r, accounts, entities, repeat(r))).collect::<R<Vec<_>>>()?.concat();
-            let list = format!(r#"<p class="lhint">{}</p>{list}"#, e(&hint));
+            let list = if hint.is_empty() { list } else { format!(r#"<p class="lhint">{}</p>{list}"#, e(&hint)) };
             groups += &grp(name, &format!("{}건", these.len()), &signed(total), &list, true, &format!(r#" data-wait="{w}""#));
         }
         // 위 표에 없는 까닭(새 값)은 한 묶음으로 모은다
@@ -1412,10 +1387,7 @@ pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: 
             let list: String = other.iter().map(|r| inbox_row(r, accounts, entities, repeat(r))).collect::<R<Vec<_>>>()?.concat();
             groups += &grp("그 밖", &format!("{}건", other.len()), &signed(total), &list, true, "");
         }
-        body += &format!(
-            r#"<section class="card lsec"><h2>확인 필요 <span class="c">{}</span></h2><p class="sub">줄을 누르면 그 아래에서 분류를 고르고 확정해요.</p>{groups}</section>"#,
-            check.len()
-        );
+        body += &format!(r#"<section class="card lsec"><h2>확인 필요 <span class="c">{}</span></h2>{groups}</section>"#, check.len());
     }
     if !auto.is_empty() {
         let mut order: Vec<&str> = Vec::new();
@@ -1435,10 +1407,7 @@ pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: 
             let list: String = these.iter().map(|r| inbox_row(r, accounts, entities, false)).collect::<R<Vec<_>>>()?.concat();
             groups += &grp(names.get(k).copied().unwrap_or(k), &format!("{}건", these.len()), &signed(total), &list, false, "");
         }
-        body += &format!(
-            r#"<section class="card lsec"><h2>자동 분류 <span class="c">{}</span></h2><p class="sub">거래처 규칙이나 명세서 분류로 정해진 내역이에요. 묶음을 누르면 줄이 보이고, 줄을 누르면 하나만 따로 고쳐요.</p>{groups}</section>"#,
-            auto.len()
-        );
+        body += &format!(r#"<section class="card lsec"><h2>자동 분류 <span class="c">{}</span></h2>{groups}</section>"#, auto.len());
     }
     if !runs.is_empty() {
         let lis: String = runs
@@ -1461,7 +1430,7 @@ pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: 
             .collect::<R<Vec<_>>>()?
             .concat();
         body += &format!(
-            r#"<section class="card lsec"><h2>최근 확정</h2><p class="sub">한 번에 확정한 묶음이에요. 취소하면 그 거래는 취소되고 내역은 다시 여기로 돌아와요.</p><ul class="lruns">{lis}</ul></section>"#
+            r#"<section class="card lsec"><h2>최근 확정</h2><p class="sub">취소하면 그 거래는 취소되고 내역은 다시 여기로 돌아와요.</p><ul class="lruns">{lis}</ul></section>"#
         );
     }
     if body.is_empty() {
@@ -1826,7 +1795,7 @@ fn find_account_select(accounts: &Value, on: &str) -> R<String> {
 
 /// 찾기 화면에 보일 결과.
 pub enum Found<'a> {
-    /// 거름이 없다(안내만).
+    /// 거름이 없다.
     None,
     /// 칸 꼴이 틀렸다(API 400).
     Bad,
@@ -1858,7 +1827,7 @@ pub fn ledger_find(f: &LedgerFind, found: Found<'_>, accounts: &Value, waiting: 
         find_account_select(accounts, &f.account)?,
     );
     let main = match found {
-        Found::None => r#"<p class="m">거래처, 메모, 금액, 기간, 계정으로 찾아요. 숫자만 넣으면 그 금액인 거래도 찾아요.</p>"#.to_owned(),
+        Found::None => String::new(),
         Found::Bad => r#"<p class="lnote bad">칸을 확인해 주세요. 날짜는 YYYY-MM-DD, 금액은 숫자로, 시작일은 종료일보다 앞, 최소 금액은 최대 금액보다 작게 넣어요.</p>"#.to_owned(),
         Found::Got(got) => {
             let rows = items(get(got, "rows")?)?;

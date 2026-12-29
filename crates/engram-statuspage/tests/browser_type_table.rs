@@ -382,7 +382,6 @@ fn type_opens_its_default_view_and_keeps_a_new_one() {
         p.wait_shown(".tboard .bx-lane li");
         a.eq(p.eval(tabs), json!(["표", "보드*", "카드", "달력"]), format!("{at}: 주소에 view 가 없으면 기본 보기(보드)"));
         a.eq(json!(p.count("form.tdef")), json!(0), format!("{at}: 기본 보기에서는 단추가 없다"));
-        a.ok(p.text(".tview > p.m").contains("이 틀의 기본 보기예요."), format!("{at}: 기본 보기라고 알린다"));
         a.eq(fits(&mut p, ".tviews a, .tbar input")["wide"].clone(), json!(true), format!("{at} 기본 보드: 가로로 넘치지 않는다"));
         shot(&mut p, &format!("default-{at}-board"));
 

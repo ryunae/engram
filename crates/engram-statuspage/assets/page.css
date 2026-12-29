@@ -148,6 +148,10 @@ main .md details.co[open]>summary::before{transform:rotate(45deg)}
 .md :is(.bx-lane,.bx-gallery) li>span>b{color:var(--text-3);font-weight:400}
 .md .bx-gallery li>strong{font-size:var(--fs-l)}
 .md .bx-gallery li>img{width:100%;aspect-ratio:4/3;object-fit:cover;margin:0 0 var(--sp-2)}
+/* 틀 카드 보기: 카드 안에 다른 단추가 없어 카드 전체가 항목 링크다 */
+.md .tcards li{position:relative}
+.md .tcards li>strong>a::after{content:"";position:absolute;inset:0;border-radius:var(--r-l)}
+@media (hover:hover){.md .tcards li:hover{background:var(--fill-1)}}
 .md .wcard{margin:.5em 0}
 .md .wcard a{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl);padding:var(--sp-2) var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m);background:var(--bg-raised);color:var(--text-1);font-weight:500;text-decoration:none}
 .md .wcard a::after{content:"->";margin-left:auto;color:var(--text-3)}
@@ -452,6 +456,11 @@ form.routine .acts button[data-act=remove]{margin-left:auto}
 .sheet{display:flex;flex-direction:column;gap:var(--sp-4);margin-top:var(--sp-4);min-width:0;font-size:var(--fs-m)}
 .sheet ul.log>li{min-height:var(--ctl);align-items:center}
 .sheet ul.log>li{grid-template-columns:var(--glyph) minmax(0,1fr) auto}
+/* 검색 줄: 줄 전체가 항목 링크고 끝에 화살표(접는 칸과 같은 모양) */
+.sheet .card.search ul.log>li{position:relative;grid-template-columns:var(--glyph) minmax(0,1fr) auto 12px}
+.sheet .card.search ul.log>li a::after{content:"";position:absolute;inset:0;border-radius:var(--r-m)}
+.sheet .card.search ul.log>li::after{content:"";justify-self:center;width:6px;height:6px;border-top:1.5px solid var(--text-3);border-right:1.5px solid var(--text-3);transform:rotate(45deg)}
+@media (hover:hover){.sheet .card.search ul.log>li:hover{background:var(--fill-1)}}
 .sheet ul.log a:not(:where(.md *)),.sheet .card h2 .more{display:inline-flex;align-items:center;min-height:var(--ctl)}
 .sheet .card h2 .more{margin-block:-10px}
 .card.changes>details{margin:0}

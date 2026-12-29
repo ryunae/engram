@@ -16,7 +16,6 @@
 .lsheet :is(input,select){min-width:0}
 .lsheet input:is([type=checkbox],[type=radio]):not(.ldir input){width:18px;height:18px;margin:0;accent-color:var(--action)}
 .lnote{margin:0;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-m);background:var(--warn-bg);font-size:var(--fs-s)}
-.lnote.ok{background:var(--ok-bg);color:var(--text-1)}
 .lnote.bad{background:var(--danger-bg)}
 .lgrid{display:grid;gap:var(--sp-4);align-items:start}
 .lmain,.lside{min-width:0}
@@ -32,8 +31,9 @@
 .amt.zero{color:var(--text-2)}
 .ltxs{list-style:none;margin:0;padding:0;display:grid}
 .ltx{border-bottom:1px solid var(--line-1)}
-.ltx>:is(a,.lrv){display:grid;grid-template-columns:3.2em minmax(0,1fr) auto;align-items:center;gap:var(--sp-2);min-height:52px;padding:var(--sp-2) 0;color:inherit;text-decoration:none}
+.ltx>:is(a,.lrv){display:grid;grid-template-columns:3.2em minmax(0,1fr) auto 16px;align-items:center;gap:var(--sp-2);min-height:52px;padding:var(--sp-2) 0;color:inherit;text-decoration:none}
 @media (hover:hover){.ltx>a:hover{background:var(--fill-0)}}
+.ltx>a>svg.i{width:16px;height:16px;color:var(--text-3)}
 .ltx .ld{color:var(--text-2);font-size:var(--fs-s);font-variant-numeric:tabular-nums}
 .ltx .lw{display:grid;min-width:0}
 .ltx .lw b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -116,7 +116,9 @@ form.lvoid button,form.lunlock button{justify-self:start}
 .lbad{color:var(--danger);font-size:var(--fs-s);font-weight:500}
 .lperiods{list-style:none;margin:0;padding:0;display:grid}
 .lperiods li{display:flex;align-items:center;gap:var(--sp-2);min-height:44px;border-bottom:1px solid var(--line-1)}
-.lperiods a{flex:1;align-self:stretch;display:flex;align-items:center;color:inherit;text-decoration:none}
+.lperiods a{flex:1;align-self:stretch;display:flex;align-items:center;gap:var(--sp-2);color:inherit;text-decoration:none}
+.lperiods a>svg.i{width:16px;height:16px;margin-left:auto;color:var(--text-3)}
+@media (hover:hover){.lperiods a:hover{background:var(--fill-1)}}
 .lperiods a.on{font-weight:600}
 .lbals{list-style:none;margin:0;padding:0;display:grid;gap:var(--sp-3);grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr))}
 .lbal{margin:0;display:grid;gap:var(--sp-2)}
@@ -233,7 +235,7 @@ form.lq input[type=search]{width:100%;max-width:none}
 .ldays{max-width:var(--entry-w)}
 .ldays .ltx{border-bottom:1px solid var(--line-3)}
 .ldays .ltxs .ltx:last-child{border-bottom:0}
-.ldays .ltx>a{grid-template-columns:minmax(0,1fr) auto}
+.ldays .ltx>a{grid-template-columns:minmax(0,1fr) auto 16px}
 .ldays .ltx .ld{display:none}
 /* 거래 하나: 요약 한 줄 아래 사실, 줄 표, 동작. 표와 고치기 칸은 입력 칸 폭까지, 거래 취소는 접어 둔다 */
 .ltxn .card>:is(.lfacts,.scroll,.lbox,.lfiles){max-width:var(--entry-w)}
