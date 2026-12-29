@@ -1384,7 +1384,7 @@ fn fail_pages_and_offline_on_every_width() {
     let mut b = Browser::launch();
     for (w, h, kind) in VIEWS {
         for (name, site_ports, path, fail_kind) in
-            [("missing", (s.local, s.served), "/people?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
+            [("missing", (s.local, s.served), "/dev?view=week", "missing"), ("down", (dead.local, dead.served), "/now", "down")]
         {
             let mut view = View::new(w, h);
             if kind == "phone" {
@@ -4009,6 +4009,114 @@ fn project_pages_fit_every_width() {
                 a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
                 if let Some(d) = &shots {
                     shoot(&mut p, d, &format!("projects-{name}-{w}-{scheme}"), w, h, true);
+                }
+                a.check(&mut c, &what);
+            }
+        }
+    }
+    assert!(calls.lock().unwrap().is_empty(), "보기만 했다");
+}
+
+/// 사람과 장소(2026-12-29): 목록, 장소 목록, 사람 화면, 장소 화면, 고치기. 폭마다 넘침, 44 보다 작은 것, 오류가 없고
+/// 목록 줄 전체를 누르며, 만들기 칸과 고치기 칸은 아래 적기 칸과 같은 높이다. 사람 화면의 두 줄기는 1440 이상만 나란히다.
+#[test]
+fn people_pages_fit_every_width() {
+    let (api, _, calls) = common::people::people_api();
+    let s = site(&api.url(), "");
+    let shots = std::env::var_os("ENGRAM_WEB_SHOTS").map(std::path::PathBuf::from);
+    if let Some(d) = &shots {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut c = Checks::new(file!());
+    let mut b = Browser::launch();
+    let (open, to) = (s.local, s.served);
+    let (who, place) = (common::people::PERSON, common::people::PLACE);
+    let views: Vec<(u32, u32, &str)> = VIEWS.into_iter().chain([(1920, 1080, "desk")]).collect();
+    for (w, h, kind) in views {
+        for scheme in ["light", "dark"] {
+            let mut view = View::new(w, h);
+            view.color_scheme = scheme;
+            if kind == "phone" {
+                view = view.phone();
+            } else if kind == "pad" {
+                view.touch = true;
+            }
+            let pages = [
+                ("list", "/people".to_owned()),
+                ("places", "/people?kind=place".to_owned()),
+                ("page", format!("/people/{who}")),
+                ("place", format!("/people/{place}")),
+                ("edit", format!("/people/{who}?edit=1")),
+            ];
+            for (name, path) in pages {
+                let mut p = b.page(view.clone(), move |r| forward(open, to, true, r));
+                p.goto(&format!("http://127.0.0.1:{open}{path}"));
+                p.wait_for("document.readyState === 'complete'");
+                p.idle(100);
+                let what = format!("people-{name} {w} {scheme}");
+                let mut a = Asserts::default();
+                a.eq(p.count("[data-role=tab][href='/about'][aria-current=page]"), 1, format!("{what} 별자리 칸이 열림"));
+                let cap = p.rect("[data-role=capture] input[name=text]");
+                match name {
+                    "list" | "places" => {
+                        let least = if name == "list" { 3 } else { 1 };
+                        a.ok(p.count("[data-role=people] [data-role=row]") >= least, format!("{what} 줄이 있음"));
+                        // 줄 전체가 링크(UI 규칙 8)
+                        let rows = p.eval(
+                            "[...document.querySelectorAll('[data-role=people-rows] [data-role=row]')].map(r => { const a = r.querySelector('a.t'); const x = r.getBoundingClientRect(); const s = getComputedStyle(a, '::after'); return [x.height, s.position]; })",
+                        );
+                        a.ok(
+                            rows.as_array()
+                                .is_some_and(|v| !v.is_empty() && v.iter().all(|x| x[0].as_f64().unwrap() >= 44.0 && x[1] == "absolute")),
+                            format!("{what} 줄 전체를 누름 {rows}"),
+                        );
+                        let add = p.rect("[data-role=person-new] input[name=text]");
+                        a.ok((add.h - cap.h).abs() < 0.5, format!("{what} 만들기 칸 높이 {} = 적기 칸 {}", add.h, cap.h));
+                        a.eq(p.count("[data-role=people-kinds] [aria-current=page]"), 1, format!("{what} 칩 하나가 지금"));
+                    }
+                    "page" | "place" => {
+                        a.eq(p.count("[data-role=person-acts] a.b"), 2, format!("{what} 단추 둘(고치기, 옛 화면)"));
+                        let cols = p.eval(
+                            "[...document.querySelectorAll('[data-role=person-cols] > .col')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width]; })",
+                        );
+                        let cs = cols.as_array().cloned().unwrap_or_default();
+                        a.eq(cs.len(), 2, format!("{what} 두 줄기"));
+                        if cs.len() == 2 {
+                            let side = cs[1][0].as_f64().unwrap() > cs[0][0].as_f64().unwrap() + 1.0;
+                            a.eq(side, w >= 1440, format!("{what} 나란히는 1440 이상만 {cols}"));
+                        }
+                        // 아래 적기 칸은 이 사람(장소)과 잇는다
+                        let id = if name == "page" { who } else { place };
+                        a.eq(
+                            p.count(&format!("[data-role=capture] input[type=hidden][name=with][value='{id}']")),
+                            1,
+                            format!("{what} 적기 칸이 이 사람"),
+                        );
+                    }
+                    _ => {
+                        let ins = p.eval(
+                            "[...document.querySelectorAll('[data-role=person-edit] input[type=text], [data-role=person-edit] select')].map(e => { const r = e.getBoundingClientRect(); return [e.name, r.height, r.right]; })",
+                        );
+                        let list = ins.as_array().cloned().unwrap_or_default();
+                        a.ok(list.len() >= 3, format!("{what} 칸이 셋 이상 {ins}"));
+                        a.ok(
+                            list.iter().all(|x| (x[1].as_f64().unwrap() - cap.h).abs() < 0.5 && x[2].as_f64().unwrap() <= w as f64 + 0.5),
+                            format!("{what} 칸 높이가 적기 칸 {} 과 같음 {ins}", cap.h),
+                        );
+                        let t = p.rect("[data-role=person-edit] textarea");
+                        a.ok(t.h >= 88.0 && t.x + t.w <= w as f64 + 0.5, format!("{what} 메모 칸 {t:?}"));
+                    }
+                }
+                let over = p.eval("document.documentElement.scrollWidth - window.innerWidth").as_f64().unwrap();
+                a.ok(over <= 0.0, format!("{what} 가로로 {over}px 넘침"));
+                let bars = p.eval(BARS_FIT);
+                a.ok(bars.as_array().is_some_and(Vec::is_empty), format!("{what} 탭이나 위 막대가 넘침 {bars}"));
+                let small = p.eval(SMALL_TARGETS);
+                a.ok(small.as_array().is_some_and(Vec::is_empty), format!("{what} 44 보다 작은 누르는 것 {small}"));
+                let errors = p.errors(&[]);
+                a.ok(errors.is_empty(), format!("{what} 오류 {errors:?}"));
+                if let Some(d) = &shots {
+                    shoot(&mut p, d, &format!("people-{name}-{w}-{scheme}"), w, h, true);
                 }
                 a.check(&mut c, &what);
             }

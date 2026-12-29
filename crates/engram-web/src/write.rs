@@ -223,10 +223,26 @@ async fn write_line(web: &Web, who: &Caller, form: &Form) -> Result<Done, Fail> 
     match p.kind {
         capture::Kind::Task | capture::Kind::Event => {
             let project = form.get("project").filter(|x| digits(x));
-            add_item(web, who, &p, raw.trim(), &key, today, project).await
+            // 사람(장소) 화면의 입력 칸: 그 사람(장소)의 지금 이름으로 잇는다(API 의 with 는 이름을 받는다)
+            let with = match form.get("with").filter(|x| digits(x)) {
+                Some(id) => Some(who_name(web, who, id).await?),
+                None => None,
+            };
+            add_item(web, who, &p, raw.trim(), &key, today, project, with).await
         }
         capture::Kind::Memory => remember(web, who, &p, &key).await,
         capture::Kind::Meal => meal(web, who, &p, raw.trim(), &key, today).await,
+    }
+}
+
+/// 사람(장소) 번호의 지금 이름. 사람, 장소가 아니면 거절한다.
+async fn who_name(web: &Web, who: &Caller, id: &str) -> Result<String, Fail> {
+    let page = web.api.get(bearer(who, || web.cfg.owner_token()), format!("/project?id={id}")).await.map_err(api_fail)?;
+    let p = get(&page, "project").cloned().unwrap_or(Value::Null);
+    let is_who = matches!(get(&p, "subkind"), Some(Value::Str(k)) if crate::views::people::Who::of(k).is_some());
+    match get(&p, "name") {
+        Some(Value::Str(n)) if is_who && !n.is_empty() => Ok(n.clone()),
+        _ => Err((404, "who_gone")),
     }
 }
 
@@ -284,7 +300,8 @@ fn dict(pairs: Vec<(&str, Value)>) -> Value {
 }
 
 /// 할 일과 일정은 `POST /capture` 하나로 넣는다. 일정은 날짜가 꼭 있고 시각은 시작 칸이다.
-/// 프로젝트 화면의 입력 칸은 그 프로젝트에 넣는다(`project`).
+/// 프로젝트 화면의 입력 칸은 그 프로젝트에 넣고(`project`), 사람(장소) 화면의 입력 칸은 그 이름과 잇는다(`with`).
+#[allow(clippy::too_many_arguments)]
 async fn add_item(
     web: &Web,
     who: &Caller,
@@ -293,11 +310,15 @@ async fn add_item(
     key: &str,
     today: jiff::civil::Date,
     project: Option<&str>,
+    with: Option<String>,
 ) -> Result<Done, Fail> {
     let event = p.kind == capture::Kind::Event;
     let mut item = vec![("kind", Value::str(if event { "event" } else { "task" })), ("title", Value::str(&p.title))];
     if let Some(id) = project {
         item.push(("project_id", num(id)));
+    }
+    if let Some(n) = with {
+        item.push(("with", Value::List(vec![Value::Str(n)])));
     }
     if let Some(d) = p.date(today) {
         item.push(("day", Value::str(d.to_string())));
@@ -2449,6 +2470,8 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         "ms_save" => MS_BODY_MAX,
         // 작업일지(1만 자)와 요약(2천 자) 글
         "project_log" | "project_set" => crate::project_write::LOG_MAX * 9 + 8 * 1024,
+        // 메모(2천 자) 글
+        "who_set" => crate::views::people::MEMO_MAX * 9 + 8 * 1024,
         _ => BODY_MAX,
     };
     // 고치기가 거절되어 양식을 다시 그릴 때 노트 화면 왼쪽 칸의 목록(쿠키)
@@ -2474,10 +2497,11 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         "write" if form.get("day").is_some() => return answer_to(fmt, write_on_day(web, who, &form).await, &task_back(&form)),
         "write" => {
             let got = write_line(web, who, &form).await;
-            // 프로젝트 화면의 입력 칸은 그 화면으로 돌아간다
-            match form.get("project").filter(|p| digits(p)) {
-                Some(p) => return answer_to(fmt, got, &crate::views::projects::page_href(p)),
-                None => got,
+            // 프로젝트 화면과 사람(장소) 화면의 입력 칸은 그 화면으로 돌아간다
+            match (form.get("project").filter(|p| digits(p)), form.get("with").filter(|w| digits(w))) {
+                (Some(p), _) => return answer_to(fmt, got, &crate::views::projects::page_href(p)),
+                (None, Some(w)) => return answer_to(fmt, got, &crate::views::people::page_href(w)),
+                (None, None) => got,
             }
         }
         "task_done" | "task_drop" | "task_reopen" | "item_trash" | "item_restore" => {
@@ -2583,6 +2607,9 @@ pub async fn run(web: &Web, who: &Caller, action: &'static Action, path: &str, r
         n if crate::routines::WRITES.contains(&n) => return crate::routines::run(web, who, action, &form.0, fmt).await,
         n if crate::project_write::WRITES.contains(&n) => {
             return crate::project_write::run(web, who, action, vals.first().map(String::as_str), &form.0, fmt).await;
+        }
+        n if crate::people_write::WRITES.contains(&n) => {
+            return crate::people_write::run(web, who, action, vals.first().map(String::as_str), &form.0, fmt).await;
         }
         "note_new" | "version_restore" | "tag_change" | "tag_undo" => {
             return crate::notes_write::run(web, who, action, &vals, &form.0, fmt).await;

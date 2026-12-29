@@ -68,10 +68,12 @@ pub enum Icon {
     Copy,
     /// 폴더(프로젝트, 거래처, 저장소). 프로젝트 목록과 화면.
     Folder,
+    /// 핀(장소). 사람과 장소 목록과 장소 화면.
+    Pin,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 40] = [
+    pub const ALL: [Icon; 41] = [
         Icon::Task,
         Icon::TaskDone,
         Icon::Note,
@@ -112,6 +114,7 @@ impl Icon {
         Icon::Trash,
         Icon::Copy,
         Icon::Folder,
+        Icon::Pin,
     ];
 
     pub fn id(self) -> &'static str {
@@ -156,6 +159,7 @@ impl Icon {
             Icon::Trash => "i-trash",
             Icon::Copy => "i-copy",
             Icon::Folder => "i-folder",
+            Icon::Pin => "i-pin",
         }
     }
 }
@@ -285,8 +289,8 @@ mod tests {
         let ids: Vec<&str> = SPRITE_FILE.split("<symbol id=\"").skip(1).filter_map(|s| s.split('"').next()).collect();
         assert_eq!(
             ids.len(),
-            45,
-            "승인한 한 벌 33개, 별 그림 7개, 연결 그림 2개(12/27 시안), 휴지통 1개(12/28), 복사 1개(12/28 기억), 폴더 1개(12/29 프로젝트)"
+            46,
+            "승인한 한 벌 33개, 별 그림 7개, 연결 그림 2개(12/27 시안), 휴지통 1개(12/28), 복사 1개(12/28 기억), 폴더와 핀(12/29 프로젝트와 사람 시안)"
         );
         for i in Icon::ALL {
             assert!(ids.contains(&i.id()), "{}", i.id());

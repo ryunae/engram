@@ -45,8 +45,10 @@ pub enum Kind {
     Star,
     /// 아직 새 화면에 없어 옛 화면에서 여는 화면(`/old`).
     Screen,
-    /// 사람과 장소(잇기 양식의 고를 줄).
+    /// 사람(잇기 양식의 고를 줄, 사람 목록과 화면).
     Person,
+    /// 장소(사람과 장소 목록, 장소 화면).
+    Place,
     /// 프로젝트, 거래처, 저장소(`/projects`).
     Project,
     /// 사람이나 봇이 항목을 바꾼 기록 한 줄(프로젝트 화면 「변경 기록」).
@@ -66,6 +68,7 @@ impl Kind {
             Kind::Star => "star",
             Kind::Screen => "screen",
             Kind::Person => "person",
+            Kind::Place => "place",
             Kind::Project => "project",
             Kind::History => "history",
         }
@@ -83,6 +86,7 @@ impl Kind {
             Kind::Star => words::KIND_STAR,
             Kind::Screen => words::KIND_SCREEN,
             Kind::Person => words::LINK_PERSON,
+            Kind::Place => words::LINK_PLACE,
             Kind::Project => words::KIND_PROJECT,
             Kind::History => words::KIND_HISTORY,
         }
@@ -381,6 +385,10 @@ pub enum Block {
     Projects(Box<crate::views::projects::ListView>),
     /// 프로젝트 화면 하나(`/projects/<번호>`).
     Project(Box<crate::views::projects::PageView>),
+    /// 사람과 장소 목록(`/people`, 한 종류). 내용과 .md·.json 은 `views::people`, HTML 은 `parts::people`.
+    People(Box<crate::views::people::ListView>),
+    /// 사람(장소) 화면 하나(`/people/<번호>`).
+    Person(Box<crate::views::people::PageView>),
 }
 
 /// 찾기 칸(공용 부품). 찾는 말 칸 하나와 찾기 단추(GET 양식), 그 아래 칩 줄. 칩은 거르기이고 누르면 같은 찾는 말로 다시 연다.
@@ -1346,6 +1354,8 @@ pub struct Doc {
     pub capture_key: Option<String>,
     /// 입력 칸이 그 프로젝트에 넣는다(프로젝트 화면). 프로젝트 번호다.
     pub capture_project: Option<String>,
+    /// 입력 칸이 넣는 할 일을 그 사람(장소)과 잇는다(사람 화면). 번호와 칸 안내 글이다.
+    pub capture_with: Option<(String, &'static str)>,
     pub toast: Option<Toast>,
     /// 데스크톱에서 본문 옆에 여백 칸이 있는 페이지(항목과 봇 제안).
     pub wide: bool,
@@ -1375,6 +1385,7 @@ impl Doc {
             you,
             capture_key: None,
             capture_project: None,
+            capture_with: None,
             toast: None,
             wide: false,
             tri: None,
@@ -1411,6 +1422,7 @@ impl Doc {
             you: You::nobody(),
             capture_key: None,
             capture_project: None,
+            capture_with: None,
             toast: None,
             wide: false,
             tri: None,
@@ -1461,6 +1473,7 @@ impl Doc {
             match b {
                 Block::Cal(v) => out.extend(v.rows()),
                 Block::Project(v) => out.extend(v.rows()),
+                Block::Person(v) => out.extend(v.rows()),
                 _ => {}
             }
         }
@@ -1512,6 +1525,8 @@ impl Doc {
                 Block::NoteImport(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::Projects(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 Block::Project(v) => v.acts().into_iter().for_each(|a| add(a.action)),
+                Block::People(v) => v.acts().into_iter().for_each(|a| add(a.action)),
+                Block::Person(v) => v.acts().into_iter().for_each(|a| add(a.action)),
                 _ => {}
             }
         }
@@ -2491,6 +2506,8 @@ fn block_json(b: &Block) -> Value {
         Block::Routines(v) => crate::routines::to_json(v),
         Block::Projects(v) => crate::views::projects::list_json(v),
         Block::Project(v) => crate::views::projects::page_json(v),
+        Block::People(v) => crate::views::people::list_json(v),
+        Block::Person(v) => crate::views::people::page_json(v),
         Block::Review(p) => crate::views::review::to_json(p),
         Block::Links(l) => Value::dict([
             ("role", Value::str(l.role)),
@@ -3106,6 +3123,8 @@ pub fn to_md(d: &Doc, tz: &str) -> String {
             Block::Routines(v) => out.push_str(&crate::routines::to_md(v)),
             Block::Projects(v) => out.push_str(&crate::views::projects::list_md(v)),
             Block::Project(v) => out.push_str(&crate::views::projects::page_md(v)),
+            Block::People(v) => out.push_str(&crate::views::people::list_md(v)),
+            Block::Person(v) => out.push_str(&crate::views::people::page_md(v)),
             Block::Review(p) => out.push_str(&crate::views::review::to_md(p)),
             Block::Links(l) => {
                 l.rows.iter().for_each(|(t, u)| out.push_str(&format!("- [{t}]({u})\n")));

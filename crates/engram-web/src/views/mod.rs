@@ -17,6 +17,7 @@ pub mod notes;
 pub mod now;
 pub mod old;
 pub mod pair;
+pub mod people;
 pub mod projects;
 pub mod proposal;
 pub mod review;
@@ -74,6 +75,7 @@ const NEW_PATHS: &[&str] = &[
     "/items/",
     "/proposals/",
     "/projects",
+    "/people",
     "/bots",
     "/sets/",
     "/about",
@@ -308,7 +310,7 @@ async fn projects_page(State(web): State<Arc<Web>>, Extension(who): Extension<Ca
 }
 
 /// 프로젝트 하나(`/projects/<번호>`, 옛 화면 `/project/<번호>` 에서 옮김). 고치기(`?edit=1`)와 작업일지(`?log=1`)는 같은 자리에 열린다.
-/// 별은 별 판으로, 사람과 장소는 옛 화면으로 넘긴다.
+/// 별은 별 판으로, 사람과 장소는 사람 화면으로 넘긴다.
 async fn project_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
     let path = req.uri().path().to_owned();
     let Some(id) = projects::id_of(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
@@ -322,6 +324,39 @@ async fn project_page(State(web): State<Arc<Web>>, Extension(who): Extension<Cal
         flash: now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") },
     };
     match projects::project_page(&web, &who, id, &ask).await {
+        Ok(d) => show(&web, &who, req.headers(), d, req.uri(), fmt).await,
+        Err(to) => Redirect::to(&to).into_response(),
+    }
+}
+
+/// 사람과 장소 목록(`/people`, `?kind=place`, 옛 화면 「사람과 장소」에서 옮김). 넓은 화면은 오른쪽에 맨 위 줄을 연다.
+async fn people_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let (fmt, _, _) = Format::pick(req.uri().path(), req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = people::Ask {
+        kind: one("kind"),
+        edit: false,
+        flash: now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") },
+    };
+    let d = people::list_page(&web, &who, &ask).await;
+    show(&web, &who, req.headers(), d, req.uri(), fmt).await
+}
+
+/// 사람(장소) 하나(`/people/<번호>`, 옛 화면 `/project/<번호>` 에서 옮김). 고치기(`?edit=1`)는 같은 자리에 열린다.
+/// 사람, 장소가 아닌 행은 프로젝트 화면으로 넘긴다.
+async fn person_page(State(web): State<Arc<Web>>, Extension(who): Extension<Caller>, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let Some(id) = people::id_of(&path) else { return refuse(&web, &path, req.headers(), 404, "not_found") };
+    let (fmt, _, _) = Format::pick(&path, req.headers());
+    let query = engram_core::url::parse_qs(req.uri().query().unwrap_or(""));
+    let one = |k: &str| query.get(k).and_then(|v| v.first()).map(String::as_str);
+    let ask = people::Ask {
+        kind: None,
+        edit: one("edit") == Some("1"),
+        flash: now::Flash { did: one("did"), item: one("item"), change: one("change"), say: one("say") },
+    };
+    match people::person_page(&web, &who, id, &ask).await {
         Ok(d) => show(&web, &who, req.headers(), d, req.uri(), fmt).await,
         Err(to) => Redirect::to(&to).into_response(),
     }
@@ -803,6 +838,11 @@ pub fn routes() -> Router<Arc<Web>> {
         .route("/projects.json", get(projects_page))
         // 프로젝트 하나. `/projects/7.md` 도 같은 자리에 걸린다. 쓰기(POST)는 동작 표가 단다
         .route("/projects/{id}", get(project_page))
+        .route("/people", get(people_page))
+        .route("/people.md", get(people_page))
+        .route("/people.json", get(people_page))
+        // 사람(장소) 하나. `/people/7.md` 도 같은 자리에 걸린다. 쓰기(POST)는 동작 표가 단다
+        .route("/people/{id}", get(person_page))
         .route("/events", get(events_page))
         .route("/events.md", get(events_page))
         .route("/events.json", get(events_page))

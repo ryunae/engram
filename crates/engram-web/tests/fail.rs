@@ -37,21 +37,21 @@ fn missing_pages_point_to_now_find_and_the_old_screen() {
     let (api, _) = fake_api(200);
     let s = site(&api.url(), "");
     // 새 화면에 없는 주소는 옛 화면에 있을 수 있다(물음 칸까지 넘긴다)
-    let r = get(s.local, "/people?view=week", &[]);
+    let r = get(s.local, "/dev?view=week", &[]);
     assert_eq!(r.status, 404);
     let html = r.text();
     assert!(html.contains("data-role=\"fail\" data-kind=\"missing\" data-code=\"not_found\" role=\"status\""), "{html}");
     assert!(html.contains("<h1>찾는 것이 없습니다</h1>"), "{html}");
     assert!(html.contains("class=\"b p\" href=\"/now\" data-go=\"now\""), "첫째 갈 곳이 주 단추: {html}");
     assert!(!html.contains("http-equiv=\"refresh\""), "없는 화면은 다시 열지 않는다");
-    let v = json_of(s.local, "/people.json?view=week");
+    let v = json_of(s.local, "/dev.json?view=week");
     assert_eq!(v["error"], "not_found");
     assert_eq!(
         fail_of(&v),
-        ("missing".into(), pairs(&[("now", "/now"), ("find", "/find"), ("old", "https://old.example:8769/people.json?view=week")]))
+        ("missing".into(), pairs(&[("now", "/now"), ("find", "/find"), ("old", "https://old.example:8769/dev.json?view=week")]))
     );
-    let md = get(s.local, "/people.md", &[]).text();
-    assert!(md.contains("- [지금으로](/now)\n- [찾기](/find)\n- [옛 화면에서 열기](https://old.example:8769/people.md)\n"), "{md}");
+    let md = get(s.local, "/dev.md", &[]).text();
+    assert!(md.contains("- [지금으로](/now)\n- [찾기](/find)\n- [옛 화면에서 열기](https://old.example:8769/dev.md)\n"), "{md}");
 
     // 옛 화면 주소의 모양(기본 주소를 돌린 뒤 남은 북마크, 봇이 붙인 링크)은 같은 것을 보이는 새 화면 주소로 넘긴다
     for (old, new) in [
@@ -72,7 +72,7 @@ fn missing_pages_point_to_now_find_and_the_old_screen() {
         assert_eq!((r.status, r.header("Location")), (303, Some(new)), "{old}");
     }
     // 새 화면에 같은 것이 없는 옛 주소와 틀린 모양은 넘기지 않는다(옛 화면으로 잇는다)
-    for old in ["/project/5", "/people", "/day/2026-13-01", "/item/12a"] {
+    for old in ["/project/5", "/canvas/3", "/day/2026-13-01", "/item/12a"] {
         let r = get(s.local, old, &[("Accept", "application/json")]);
         assert_eq!(r.status, 404, "{old}");
         assert_eq!(fail_of(&r.json()).1.last().map(|g| g.0.as_str()), Some("old"), "{old}");

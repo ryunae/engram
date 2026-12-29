@@ -104,7 +104,7 @@ pub fn today_of(web: &Web) -> Date {
     web.clock.now().to_zoned_datetime(web.cfg.tz.clone()).date()
 }
 
-fn stamp_day(web: &Web, v: &Value, k: &str) -> Option<Date> {
+pub(crate) fn stamp_day(web: &Web, v: &Value, k: &str) -> Option<Date> {
     let t: Timestamp = s(v, k)?.parse().ok()?;
     Some(t.to_zoned_datetime(web.cfg.tz.clone()).date())
 }
@@ -560,7 +560,7 @@ impl PageView {
     }
 }
 
-fn section(role: &'static str, title: &'static str, note: Option<&'static str>, rows: Vec<Row>, empty: &'static str) -> Section {
+pub(crate) fn section(role: &'static str, title: &'static str, note: Option<&'static str>, rows: Vec<Row>, empty: &'static str) -> Section {
     Section {
         role,
         title,
@@ -575,7 +575,7 @@ fn section(role: &'static str, title: &'static str, note: Option<&'static str>, 
 }
 
 /// 할 일 줄(지금 선과 같은 줄, 끝내기와 그만두기). 날이 있고 지나지 않았으면 그 날을 앞에 적는다. 동작 뒤에는 이 화면으로 온다.
-fn task_rows(c: &Ctx, page: &Value, back: &str) -> Vec<Row> {
+pub(super) fn task_rows(c: &Ctx, page: &Value, back: &str) -> Vec<Row> {
     // 이 프로젝트 이름은 줄에 다시 적지 않는다
     let here = get(page, "project").and_then(|p| s(p, "name")).unwrap_or("").to_owned();
     ["blocked", "todo"]
@@ -595,7 +595,22 @@ fn task_rows(c: &Ctx, page: &Value, back: &str) -> Vec<Row> {
         .collect()
 }
 
-fn item_row(web: &Web, x: &Value, kind: Kind, today: Date) -> Row {
+/// 끝낸 일 줄(새것부터). 줄을 누르면 그 할 일이다.
+pub(crate) fn done_rows(page: &Value) -> Vec<Row> {
+    list(page, "done")
+        .iter()
+        .rev()
+        .map(|t| {
+            let mut row = Row::new(Kind::TaskDone, s(t, "title").unwrap_or(""));
+            row.id = int(t, "id");
+            row.done = true;
+            row.href = row.id.as_ref().map(|i| format!("{}{i}", crate::views::item::PREFIX));
+            row
+        })
+        .collect()
+}
+
+pub(crate) fn item_row(web: &Web, x: &Value, kind: Kind, today: Date) -> Row {
     let mut r = Row::new(kind, s(x, "title").unwrap_or(""));
     r.id = int(x, "id");
     r.who = crate::views::proposal::who_of(web, s(x, "created_by"));
@@ -609,7 +624,7 @@ fn item_row(web: &Web, x: &Value, kind: Kind, today: Date) -> Row {
     r
 }
 
-fn event_rows(x: &[Value], today: Date) -> Vec<Row> {
+pub(crate) fn event_rows(x: &[Value], today: Date) -> Vec<Row> {
     let mut got: Vec<(Date, Row)> = x
         .iter()
         .filter_map(|e| {
@@ -629,7 +644,7 @@ fn event_rows(x: &[Value], today: Date) -> Vec<Row> {
 }
 
 /// 본문에서 이 프로젝트를 언급한 글(`[[이름]]`, 들어오는 mention 연결). 지운 것은 뺀다.
-fn said_rows(page: &Value) -> Vec<Row> {
+pub(crate) fn said_rows(page: &Value) -> Vec<Row> {
     let links = get(page, "links").cloned().unwrap_or(Value::Null);
     list(&links, "in")
         .iter()
@@ -659,7 +674,7 @@ fn said_rows(page: &Value) -> Vec<Row> {
 
 /// 변경 기록 줄: 무엇이 바뀌었는지(칸 이름), 언제, 누가.
 /// `/changes?id=` 는 이 프로젝트에 든 할 일, 작업일지 같은 것의 바뀜도 함께 준다. 그런 줄은 그 항목 이름과 무엇을 했는지다.
-fn change_rows(web: &Web, rows: &Value, here: &str, today: Date) -> Vec<Row> {
+pub(crate) fn change_rows(web: &Web, rows: &Value, here: &str, today: Date) -> Vec<Row> {
     let all: &[Value] = match rows {
         Value::List(l) => l,
         _ => &[],
@@ -861,17 +876,7 @@ pub fn page_view(web: &Web, r: &Read<'_>, you: &You) -> PageView {
     };
     let log = (can && r.log && edit.is_none()).then(|| Act::new(find("project_log"), &[&id], true)).flatten().map(crate::once::keyed);
     let tasks = section(role::PJ_TASKS, words::SEC_PJ_TASKS, None, task_rows(&c, r.page, &here), words::PJ_TASKS_EMPTY);
-    let done_all: Vec<Row> = list(r.page, "done")
-        .iter()
-        .rev()
-        .map(|t| {
-            let mut row = Row::new(Kind::TaskDone, s(t, "title").unwrap_or(""));
-            row.id = int(t, "id");
-            row.done = true;
-            row.href = row.id.as_ref().map(|i| format!("{}{i}", crate::views::item::PREFIX));
-            row
-        })
-        .collect();
+    let done_all = done_rows(r.page);
     let done_more = done_all.len().saturating_sub(DONE_TOP);
     let events = event_rows(list(r.page, "events"), today);
     let kids: Vec<Row> = list(&p, "children")
@@ -1022,7 +1027,7 @@ pub async fn list_page(web: &Web, who: &Caller, ask: &Ask<'_>) -> Doc {
     d
 }
 
-/// 프로젝트 화면(`/projects/<번호>`). 별(영역)은 별 판으로, 사람과 장소는 옛 화면으로 넘긴다(`Err` 의 주소).
+/// 프로젝트 화면(`/projects/<번호>`). 별(영역)은 별 판으로, 사람과 장소는 사람 화면으로, 서랍은 옛 화면으로 넘긴다(`Err` 의 주소).
 pub async fn project_page(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>) -> Result<Doc, String> {
     let b = bearer(who, || web.cfg.owner_token());
     let you = You::of(who);
@@ -1043,7 +1048,8 @@ pub async fn project_page(web: &Web, who: &Caller, id: &str, ask: &Ask<'_>) -> R
             let up = get(&p, "parent").filter(|x| s(x, "subkind") == Some("area")).and_then(|x| s(x, "name"));
             return Err(stars::href(s(&p, "name").unwrap_or(""), up));
         }
-        Some("person" | "place" | "drawer") => {
+        Some("person" | "place") => return Err(crate::views::people::page_href(id)),
+        Some("drawer") => {
             return match web.cfg.old_url.as_deref() {
                 Some(o) => Err(format!("{}/project/{id}", o.trim_end_matches('/'))),
                 None => Ok(Doc::fail(404, "not_found", None)),
