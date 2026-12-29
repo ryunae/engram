@@ -1571,8 +1571,14 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             format!("/period?from={now}&to={now}")
         };
         let ahead = || or_on_api(get(&rest), Value::Null);
-        let d = fetch_concurrently(jobs!["today" => || get(&day), "projects" => move || projects(get, &HOME_KINDS), "ahead" => ahead])?;
-        return page("할 일", pages::tasks_page(at(&d, "today")?, owner, at(&d, "projects")?, at(&d, "ahead")?)?);
+        // 론도가 끝낸 일(최근 7일). 열 때 먼저 물어 본다(API 가 1분에 한 번까지만 묻는다). 못 읽으면 카드만 없다
+        let rondo = ops.modules.is_on("rondo");
+        let ai = move || if rondo { or_on_api(get("/rondo/lines?limit=20&fresh=1"), Value::Null) } else { Ok(Value::Null) };
+        let d = fetch_concurrently(
+            jobs!["today" => || get(&day), "projects" => move || projects(get, &HOME_KINDS), "ahead" => ahead, "ai" => ai],
+        )?;
+        let ai = pages::rondo_lines_card(at(&d, "ai")?, now)?;
+        return page("할 일", pages::tasks_page(at(&d, "today")?, owner, at(&d, "projects")?, at(&d, "ahead")?, &ai)?);
     }
     if path == "/events" {
         return events_page(c);
@@ -1597,14 +1603,18 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         let asked = first(qs, "day");
         let now = today();
         let Some(day) = asked.map_or(Some(now), parse_day).filter(|d| *d <= now) else { return missing() };
+        // 론도 연결 켜고 끄기는 오늘 화면에만 둔다(론도를 켠 설정에서만)
+        let rondo = day == now && ops.modules.is_on("rondo");
         let got = fetch_concurrently(jobs![
             "day" => || bots_on(get, &ops.tiles, day, now, owner),
             "work" => move || if day == now { work_read(get, "/work/now") } else { Ok(Value::Null) },
             "rejects" => move || if day == now { work_read(get, "/rejects") } else { Ok(Value::Null) },
+            "door" => move || if rondo { or_on_api(get("/rondo"), Value::Null) } else { Ok(Value::Null) },
         ])?;
         // 쓰기 거절은 봇 요청의 기록이라 오늘 「봇이 한 일」에 두되, 제목과 한 일 아래 맨 끝에 놓는다
         let rejects = pages::rejects_line(&Value::dict([("rejects", at(&got, "rejects")?.clone())]))?;
-        return page("봇이 한 일", pages::bots_day_page(at(&got, "day")?, owner, day, now, at(&got, "work")?)? + &rejects);
+        let door = pages::rondo_door(at(&got, "door")?, now)?;
+        return page("봇이 한 일", pages::bots_day_page(at(&got, "day")?, owner, day, now, at(&got, "work")?, &door)? + &rejects);
     }
     if let Some(rest) = rest_of(path, "/bots/") {
         let actor = unquote(rest);
@@ -1924,10 +1934,10 @@ fn owner_read(path: &str) -> bool {
     engram_core::module::needs_token(engram_core::module::read_scope(bare))
 }
 
-/// 이 화면이 주인 기기인지 물어야 하는지. 예약 작업과 장부, 그리고 오늘 대시보드다(모듈 카드 「AI 작업」과 받은 줄 칩이 주인 범위를
-/// 읽는다). 기기를 묻는 데 whois 가 드니 다른 화면에서는 묻지 않는다.
+/// 이 화면이 주인 기기인지 물어야 하는지. 예약 작업과 장부, 그리고 주인 범위를 읽는 화면이다: 오늘 대시보드(모듈 카드 「AI 작업」과
+/// 받은 줄 칩), 할 일(「AI가 끝낸 일」), 봇이 한 일(「론도 연결」). 기기를 묻는 데 whois 가 드니 다른 화면에서는 묻지 않는다.
 pub fn asks_owner(path: &str) -> bool {
-    matches!(path, "/" | "/schedule" | "/ledger") || path.starts_with("/ledger/")
+    matches!(path, "/" | "/schedule" | "/ledger" | "/tasks" | "/bots") || path.starts_with("/ledger/")
 }
 
 #[cfg(test)]

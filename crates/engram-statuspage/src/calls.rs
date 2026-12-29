@@ -308,7 +308,7 @@ fn run(name: &str, a: &Args<'_>) -> Result<Value, Fail> {
         "pages.canvas_picker" => Value::Str(pages::canvas_picker(a.of(0, "groups")?)?),
         "pages.canvas_page" => Value::Str(pages::canvas_page(a.of(0, "data")?)?),
         "pages.routines_page" => Value::Str(pages::routines_page(a.of(0, "d")?)?),
-        "pages.tasks_page" => Value::Str(pages::tasks_page(a.of(0, "today")?, a.of(1, "owner")?, a.of(2, "projects")?, &Value::Null)?),
+        "pages.tasks_page" => Value::Str(pages::tasks_page(a.of(0, "today")?, a.of(1, "owner")?, a.of(2, "projects")?, &Value::Null, "")?),
         "pages.calendar_page" => {
             let pick = a.of(5, "pick")?;
             let pick = if matches!(pick, Value::Null) { None } else { Some(crate::v::num(pick)? as i64) };

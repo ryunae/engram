@@ -39,6 +39,11 @@ pub(super) fn unlock(e: &Edit, owner: &str) -> R<Api> {
     Ok(("POST", "/work/release", merged(vec![("actor", Value::str(owner)), ("id", e.id.clone())], &e.changes)))
 }
 
+/// 론도 연결 스위치. 본문의 actor 는 주인 이름표다(API 가 주인만 받는다).
+pub(super) fn door(e: &Edit, owner: &str) -> R<Api> {
+    Ok(("POST", "/rondo/switch", merged(vec![("actor", Value::str(owner))], &e.changes)))
+}
+
 pub(super) fn area_link(e: &Edit, owner: &str) -> R<Api> {
     link_body(e, owner, "area")
 }

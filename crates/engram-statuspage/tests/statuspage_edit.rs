@@ -1473,6 +1473,34 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
         (&dep, &kinds, &held, &freed, &after),
     );
 
+    // 봇이 한 일 화면 「론도 연결」: 연결 API 는 owner 범위라 화면이 소유자 토큰 파일(token_dir/<owner_actor>)을 싣는다
+    let raw = format!("egt_{}", "4d".repeat(32));
+    let sha: String = Sha256::digest(raw.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    w.admin(&format!("select auth.token_new('user', array['owner']::text[], 30, '시험', '{sha}', 'user')"));
+    std::fs::create_dir_all(w.work.join("tokens")).unwrap();
+    std::fs::write(w.work.join("tokens").join("user"), format!("{raw}\n")).unwrap();
+    let door_on = || w.admin("select core.module_switch('rondo') ->> 'on'");
+    let bots = || send(local, "GET", "/bots", None, &[], None).1.as_str().unwrap_or("").to_owned();
+    let opened = edit(local, json!({"op": "door", "on": true}));
+    let was_on = door_on();
+    let page_on = bots();
+    let shut = edit(local, json!({"op": "door", "on": false}));
+    let page_off = bots();
+    let bad_on = edit(local, json!({"op": "door", "on": "yes"}));
+    let card = |p: &str, on: bool| p.contains(r#"id="rondo-door""#) && p.contains(&format!(r#"role="switch" aria-checked="{on}""#));
+    ck(
+        c,
+        "E39b door 는 론도 연결을 켜고 끄고(봇이 한 일 화면 카드가 따라 바뀐다), on 이 참이나 거짓이 아니면 400",
+        opened == (200, json!({"ok": true}))
+            && was_on == "true"
+            && card(&page_on, true)
+            && shut == (200, json!({"ok": true}))
+            && door_on() == "false"
+            && card(&page_off, false)
+            && bad_on.0 == 400,
+        (&opened, &was_on, &shut, &bad_on, card(&page_on, true), card(&page_off, false)),
+    );
+
     let tagged = w.post(
         "/capture",
         json!({"actor": "user", "source_key": "edit:tags", "said_by": "user", "text": "태그", "items": [{"kind": "note", "title": "태그 노트", "tags": ["옛 이름"]}]}),

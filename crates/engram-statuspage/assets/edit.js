@@ -104,6 +104,9 @@ evTask=async f=>{const i=q(f,"[name=title]"),v=i.value.trim(),day=q(f,"[name=day
 if(!f.made){const[c,b]=await call("/edit",{op:"add",request_id:f.rid,title:v,...(day&&{day})});if(c!==200){hold(f,0);if(b.error==="source_key_reused")f.rid=null;return told(box,c,b)}f.made=b.item.id}
 const[c,b]=await call("/edit",{op:"attach",from:f.made,to:+f.dataset.ev});hold(f,0);if(c!==200)return told(box,c,b);await reload()},
 unlock=async b=>{b.disabled=true;const[c]=await call("/edit",{op:"unlock",id:+b.dataset.id});if(c===200)return reload();b.disabled=false;b.textContent="풀지 못했어요"},
+// 「론도 연결」 켜고 끄기(button.sw). 먼저 단추를 바꿔 보이고(동그라미가 미끄러진다) 되면 다시 읽는다. 안 되면 되돌리고 그 줄 아래 글을 바꾼다
+door=async b=>{const on=b.getAttribute("aria-checked")!=="true";b.disabled=true;b.setAttribute("aria-checked",on);const[c]=await call("/edit",{op:"door",on});if(c===200)return typeof reload==="function"?reload():location.reload();
+b.setAttribute("aria-checked",!on);b.disabled=false;const m=b.parentElement.querySelector("small");if(m)m.textContent="바꾸지 못했어요"},
 // 대시보드 「AI 리포트」의 「읽음」. 그 앞의 안 읽은 리포트도 함께 읽음이 된다
 rread=async b=>{b.disabled=true;const[c,x]=await call("/edit",{op:"rread",report:+b.dataset.id});if(c===200)return reload();b.disabled=false;told(b.closest(".card"),c,x)},
 fieldIn=c=>c.matches("[name]")?c:q(c,"[name]"),
@@ -685,7 +688,7 @@ on("submit",e=>{const f=e.target;if(f.matches("form.tabset")){e.preventDefault()
 const go=f.matches("form.editor")?x=>act(x,"set"):f.matches("form.add")?add:f.matches("form.routine")?save:f.matches("form.log")?log:f.matches("form.note")?note:f.matches("form.evadd")?addEv:f.matches("form.evmemo")?memo:f.matches("form.evtask")?evTask:f.matches("form.pnew")?pnew:null;if(go){e.preventDefault();if(f.matches("form.editor")||!stay())go(f)}});
 on("input",e=>grow(e.target));on("focusin",e=>{const v=e.target?.closest?.("form.evadd,form.note.quick");if(v)whoLoad(v)});addEventListener("resize",()=>grow(q(document,DOCT)));
 on("engram:commit",e=>{const x=e.target;if(x?.matches?.("[name]")&&x.closest("form.iedit,form.pedit"))commit(x,1)}); // compose.js 가 글을 바꾼 뒤 저장을 맡긴다
-on("click",e=>{const k=e.target.closest("button.unlock");if(k)return unlock(k);const rr=e.target.closest("button.rread");if(rr)return rread(rr);const oc=e.target.closest("button[data-occ]");if(oc)return occ(oc);const f=e.target.closest("form.editor");if(e.target.closest(f?"a":"a,button,li[data-id]")&&stay())return e.preventDefault();
+on("click",e=>{const k=e.target.closest("button.unlock");if(k)return unlock(k);const sw=e.target.closest("button.sw[data-door]");if(sw)return door(sw);const rr=e.target.closest("button.rread");if(rr)return rread(rr);const oc=e.target.closest("button[data-occ]");if(oc)return occ(oc);const f=e.target.closest("form.editor");if(e.target.closest(f?"a":"a,button,li[data-id]")&&stay())return e.preventDefault();
 const fd=e.target.closest("summary")?.parentNode;if(fd?.matches("details.find")&&!fd.open){e.preventDefault();fd.open=true;return q(fd,"input").focus()}
 const un=e.target.closest("button.undo");if(un)return unwind(un);const dr=e.target.closest("button[data-draft]");if(dr)return dtake(dr);
 const od=e.target.closest("button.odrop");if(od){const k=okey(od.closest("form"));for(const d of oall())if(d.k===k&&!d.bad)ddrop(OK+d.b.request_id);return oshow()}const ar=e.target.closest("button.area");if(ar)return area(ar);const hn=e.target.closest("button.sug");if(hn){const hf=hn.closest("form.add,form.evadd");return hn.dataset.new?newWho(hf,hn):fit(hf,hn.dataset.name,hn.dataset.kind)}
