@@ -142,6 +142,29 @@ class Markdown(unittest.TestCase):
         self.assertEqual(ns.body_words("보기 [[연결 글]] 끝", "글"), ns.words([para("보기 ", mention("aa"), " 끝")]))
 
 
+class MeetingNotes(unittest.TestCase):
+    """노션은 회의록 요약을 다 쓴 뒤에도 페이지 고친 시각을 안 바꾼다. 요약이 나올 때까지 다시 읽는다."""
+
+    def go(self, status, created=None, items=(), state=None):
+        created = created or ns.iso(ns.dt.datetime.now(ns.dt.timezone.utc))
+        ids = {"summary_block_id": "s", "notes_block_id": "m", "transcript_block_id": "t"}
+        meet = {"type": "meeting_notes", "id": "k", "has_children": True, "meeting_notes": {"status": status, "children": ids}}
+        p = pull(items, blocks={"n1": [meet], "s": [para("요점")] if status == "notes_ready" else [], "m": [], "t": [para("말")]}, state=state)
+        p.run([("notes", page("n1", "회의", created=created))])
+        return p
+
+    def test_summary_not_ready_is_read_again(self):
+        p = self.go("transcription_in_progress")
+        self.assertEqual((len(p.eng.calls), p.wait), (1, [["notes", "n1"]]))  # 글은 넣고, 요약은 다음에
+        body = p.eng.calls[0][2]["items"][0]["body"]
+        p = self.go("notes_ready", items=[item(101, "note", "회의", body)], state=p.state)  # 다음 실행: 요약이 나왔다
+        self.assertEqual((p.wait, p.eng.calls[0][2]["changes"]["body"]), ([], "# 회의\n\n## 요약\n\n요점\n\n[녹취록은 노션에서 보기](https://app.notion.com/p/n1#k)"))
+
+    def test_ready_or_old_is_not_read_again(self):
+        self.assertEqual(self.go("notes_ready").wait, [])
+        self.assertEqual(self.go("transcription_in_progress", created="2026-12-23T01:00:00.000Z").wait, [])
+
+
 class Values(unittest.TestCase):
     def test_when(self):
         tz = "Asia/Seoul"

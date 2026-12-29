@@ -32,6 +32,7 @@
 지운 것은 옮기지 않는다. 엔그램 휴지통에 있는 글은 건너뛴다. 노트의 영역은 더하기만 한다.
 글이 걸린 노션 프로젝트가 엔그램에 없으면(짝도 같은 이름도 없으면) 프로젝트를 새로 만든다. 영역은 만들지 않는다.
 할 일의 시각은 명료화가 「일정」인 글만 옮긴다(엔그램 할 일에는 시각 칸이 없다).
+노션 회의록은 요약이 다 나올 때까지(만든 뒤 하루까지) 실행마다 다시 읽는다. 노션은 요약을 쓰고도 페이지 고친 시각을 바꾸지 않는다.
 
 설정은 옮기기 도구와 같은 ~/engram/config/notion.toml 이고 [sync] 칸이 더 있다:
   since(이 시각 뒤에 고친 것부터. 처음 한 번은 꼭 있어야 한다), url, actor, token_file, state, humans, trash_max, trash_every(분, 60)
@@ -69,6 +70,7 @@ FIELD_KEYS = {"title": ("title",), "body": ("body",), "project": ("project_id",)
               "when": ("day", "starts_at", "ends_at", "end_day", "tz")}  # 견주는 칸 → 엔그램 변경 기록의 열쇠
 TRASH_MAX = 20  # 한 번에 숨길 노션 휴지통 글의 한도. 넘으면 하나도 숨기지 않는다
 TRASH_EVERY = 60  # 노션 휴지통을 살피는 간격(분). DB 전체를 읽어야 해서 매번 하지 않는다
+NOTES_WAIT = dt.timedelta(days=1)  # 회의록 요약을 기다리는 한도(만든 뒤). 넘으면 다시 읽지 않는다
 NO_TITLE = "제목 없음"
 STATUS = {"시작 안 함": "계획중", "진행 중": "진행중", "완료": "완료", "중단": "보류"}  # 노션 프로젝트 「상태」 → 엔그램
 
@@ -459,6 +461,7 @@ class Sync:
         self.items = {it["id"]: it for it in data["items"]}
         self.item_of, self.page_of, self.own = {}, {}, {}  # 페이지 id → 엔그램 번호, 거꾸로, 옮기기가 만든 페이지인가
         self.paired = {}  # 할 일·노트 DB 의 짝 페이지 id → DB(휴지통 살피기와 점검이 쓴다)
+        self.wait = []  # 요약을 아직 쓰는 회의록 [(db, 페이지 id)]. 다음 실행에 다시 읽는다
         for key, e in m["pages"].items():
             db, num = key.split(":", 1)
             if num.isdigit():
@@ -545,6 +548,11 @@ class Sync:
             self.update(it, p, page, blocks, quiet)
         if db == "notes":
             self.add_areas(num, page)
+        # 노션은 회의록 요약을 다 쓴 뒤에도 페이지 고친 시각을 바꾸지 않아, 녹음 중에 읽은 회의록은 다시 읽어야 요약이 들어온다
+        if any(b["type"] == "meeting_notes" and b["meeting_notes"].get("status") != "notes_ready" for b in blocks) \
+                and dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(page["created_time"]) < NOTES_WAIT:
+            self.note("요약을 기다리는 회의록(다음에 다시 읽음)", page)
+            self.wait.append([db, page["id"]])
 
     def body(self, page, blocks, kind, typed, title, had=True):
         """엔그램에 넣을 본문. 틀 없는 노트는 첫 줄 「# 제목」이 제목이라 그 줄을 붙인다."""
@@ -1211,7 +1219,7 @@ def main(argv=None):
         run.count["멈춤(다음에 이어서)"] += 1
         print(str(x), file=sys.stderr)
     if eng:
-        state.update(cursor=iso(started - OVERLAP), retry=again, mode=a.command)
+        state.update(cursor=iso(started - OVERLAP), retry=again + run.wait, mode=a.command)
         save()
     if run.report:
         nm.save_map(os.path.join(os.path.dirname(path), "notion-sync-report.json"), {"at": iso(started), "dry_run": a.dry_run, "rows": run.report})
