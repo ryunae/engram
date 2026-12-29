@@ -19,6 +19,10 @@ main{view-transition-name:page}
 ::view-transition-new(page){animation:page-in var(--t-normal) var(--ease) both}
 ::view-transition-group(tabs),::view-transition-new(tabs){animation:none}
 ::view-transition-old(tabs){display:none}
+/* 쪽 사이(2026-12-29, 새 화면 움직임 「가」): 항목 제목과 떠나거나 돌아온 줄 글(refresh.js 가 .vt 를 붙인다)이 한 자리로 이어진다. 제목은 늘이지 않고 왼쪽 위에 붙인 채 옮기고, 글 두 장이 겹쳐 보이는 때를 줄이려고 바꿔 그리기는 짧게. 옮기는 때는 화면을 옮기는 움직임처럼 0.15초 안이다(browser_nav_motion.rs) */
+@media (prefers-reduced-motion:no-preference){main h1[aria-label="제목 수정"],main a.vt{view-transition-name:vt-title}}
+::view-transition-group(vt-title){animation-duration:var(--t-normal)}
+::view-transition-old(vt-title),::view-transition-new(vt-title){inline-size:auto;block-size:auto;object-fit:none;object-position:0 0;animation-duration:var(--t-fast)}
 html{interpolate-size:allow-keywords}
 main details:not(.find)::details-content{height:0;overflow-y:clip;opacity:0;transition:height var(--t-normal) var(--ease-exit),opacity var(--t-normal) var(--ease-exit),content-visibility var(--t-normal) allow-discrete}
 main details:not(.find)[open]::details-content{height:auto;opacity:1;transition:height var(--t-slow) var(--ease),opacity var(--t-slow) var(--ease),content-visibility var(--t-slow) allow-discrete}
@@ -474,6 +478,11 @@ button.tick{display:flex;align-items:center;justify-content:flex-start;width:var
 button.tick::before{content:"•";font-family:ui-monospace,Menlo,monospace;font-weight:700;font-size:var(--fs-l);line-height:1}
 button.tick[aria-pressed=true]::before{content:"×"}
 li[data-ticking] .tick::before{animation:tick var(--t-normal) var(--ease-pop)}
+/* 끝낸 할 일(새 화면 움직임 「나」): 체크가 찍히는 동안 제목에 줄이 그어지며 흐려진다 */
+li[data-ticking]>:nth-child(2){color:var(--text-2);animation:strike var(--t-slow) var(--ease) both}
+@keyframes strike{
+from{text-decoration-color:transparent;color:var(--text-1)}
+}
 @keyframes tick{
 from{opacity:.3;transform:scale(.4)}
 }
@@ -1868,3 +1877,14 @@ main>.sheet:has(.taglist),main>.sheet.cols{max-width:none}
 .mem .msups .said{flex:1 1 100%;margin:0}
 .mem .macts a{display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m);font-size:var(--fs-s);color:var(--text-1);text-decoration:none}
 @media (pointer:coarse),(max-width:1199px){.mem input.mpick{width:24px;height:24px}.mem ul.log>li.mem{grid-template-columns:44px minmax(0,1fr)}}
+/* 링크 줄(pages/mod.rs lrows, 2026-12-29): 줄 전체가 링크이고 오른쪽 끝에 화살표만 둔다. 마우스를 올리면 줄 전체가 밝아진다. 터치 대상은 --ctl 높이 */
+.lrows{list-style:none;margin:0;padding:0}
+.lrows .lr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--sp-2);align-items:center;box-sizing:border-box;min-height:var(--ctl);margin:0 calc(-1*var(--sp-2));padding:var(--sp-1) var(--sp-2);border-radius:var(--r-m);color:var(--text-1);text-decoration:none}
+.lrows .lr>.lt{grid-column:1;min-width:0;font-size:var(--fs-s);overflow-wrap:anywhere}
+.lrows .lr>.lt>.state{margin-left:var(--sp-1);vertical-align:1px}
+.lrows .lr>small{grid-column:1;min-width:0;color:var(--text-2);font-size:var(--fs-xs);overflow-wrap:anywhere}
+.lrows .lr>svg.i{grid-column:2;grid-row:1/span 2;width:16px;height:16px;color:var(--text-3)}
+.lrows li.dim .lt{color:var(--text-2)}
+@media (hover:hover){.lrows a.lr:hover{background:var(--fill-1)}}
+.lrows a.lr:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.card details#rondo-done>p.m{margin:var(--sp-1) 0 0;font-size:var(--fs-xs)}

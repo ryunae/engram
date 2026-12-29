@@ -209,14 +209,18 @@ impl App {
     }
 
     /// `GET /rondo/board?fresh=1`: 마지막으로 읽은 작업 목록(answer)과 머리. `ready` 는 읽을 주소가 있는지, `room` 은 링크로 만드는
-    /// 작업실 주소(없으면 null). `fresh=1` 이면 먼저 물어 본다(「론도」 칸을 열 때).
+    /// 작업실 주소(없으면 null), `on` 은 론도 연결 스위치가 켜졌는지(옛 화면 첫 화면의 「AI 작업」 칸이 꺼짐을 따로 말한다).
+    /// `fresh=1` 이면 먼저 물어 본다(「론도」 칸과 첫 화면을 열 때).
     pub async fn rondo_board(self: &Arc<Self>, q: &Q) -> R {
         if first(q, "fresh") == Some("1") {
             self.board_fresh(FRESH_GAP).await?;
         }
         let mut out = self.sj(&format!("select core.board_read_get({}, {}, true)", lit_str(MODULE), lit_str(KIND))).await?;
+        let sw = self.sj(&format!("select core.module_switch({})", lit_str(MODULE))).await?;
+        let on = matches!(&sw, Value::Dict(m) if matches!(m.get("on"), Some(Value::Bool(true))));
         let board = self.board_ready();
         if let Value::Dict(d) = &mut out {
+            d.insert("on".into(), Value::Bool(on));
             d.insert("ready".into(), Value::Bool(board.is_some()));
             d.insert("room".into(), board.filter(|b| !b.room.is_empty()).map_or(Value::Null, |b| Value::str(&b.room)));
         }

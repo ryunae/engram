@@ -68,7 +68,7 @@ const MODULES: &[(&str, Screens)] = &[
     ("agent", agent::route),
     #[cfg(feature = "ledger")]
     ("ledger", ledger::route),
-    // 론도 연결과 리베레토 연결은 옛 화면이 없다. 스위치는 새 화면(engram-web) 「연결」에 있다
+    // 론도 연결과 리베레토 연결은 옛 화면에 쪽이 없다. 론도는 대시보드 「AI 작업」 카드(DAY_CARDS)만 있고, 스위치는 새 화면(engram-web) 「연결」에 있다
     ("rondo", no_screens),
     ("libretto", no_screens),
 ];
@@ -94,6 +94,8 @@ struct DayCard {
 }
 
 const DAY_CARDS: &[DayCard] = &[
+    // 「AI 작업」: 론도 작업실의 일 한 줄씩. 열 때 먼저 물어 본다(API 가 1분에 한 번까지만 묻는다)
+    DayCard { module: "rondo", key: "rondo", api: "/rondo/board?fresh=1", draw: pages::rondo_card },
     #[cfg(feature = "agent")]
     DayCard { module: "agent", key: "report", api: "/agent/reports?limit=1", draw: pages::report_card },
 ];
