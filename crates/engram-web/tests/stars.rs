@@ -178,9 +178,10 @@ fn the_side_map_is_a_fragment_inside_the_big_star() {
     // 메뉴의 바깥 모듈 칸 읽기와 장애 띠 재료는 어느 화면이나 따로 있다
     let paths: Vec<String> = seen.lock().unwrap().iter().map(|(p, _)| p.clone()).filter(|p| !beside_page(p)).collect();
     assert!(paths.iter().all(|p| !p.starts_with("/stars")), "{paths:?}");
-    // 별 판 하나와 그 별의 프로젝트를 고르는 목록 하나
+    // 별 판 하나와 그 별의 프로젝트를 고르는 목록 하나(둘은 같이 읽어 차례가 바뀔 수 있다)
     assert_eq!(paths.len(), 2, "{paths:?}");
-    assert!(paths[1].starts_with("/projects?"), "{paths:?}");
+    assert_eq!(paths.iter().filter(|p| p.starts_with("/star?")).count(), 1, "{paths:?}");
+    assert_eq!(paths.iter().filter(|p| p.starts_with("/projects?")).count(), 1, "{paths:?}");
 }
 
 #[test]
