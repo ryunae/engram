@@ -124,6 +124,141 @@ mod tests {
         }
     }
 
+    /// CSS 를 (선택자, 속성, 값) 으로 편다. 주석은 뺀다. @media 안의 선언도 같은 모양으로 나온다
+    fn decls(css: &str) -> Vec<(String, String, String)> {
+        let mut text = String::with_capacity(css.len());
+        let mut rest = css;
+        while let Some(i) = rest.find("/*") {
+            text.push_str(&rest[..i]);
+            rest = rest[i..].find("*/").map_or("", |j| &rest[i + j + 2..]);
+        }
+        text.push_str(rest);
+        let (mut out, mut sel, mut seg) = (Vec::new(), String::new(), String::new());
+        for c in text.chars() {
+            match c {
+                '{' => sel = std::mem::take(&mut seg).trim().to_owned(),
+                ';' | '}' => {
+                    if let Some((p, v)) = seg.split_once(':') {
+                        out.push((sel.clone(), p.trim().to_owned(), v.trim().to_owned()));
+                    }
+                    seg.clear();
+                }
+                _ => seg.push(c),
+            }
+        }
+        out
+    }
+
+    /// 값 안의 px 수(앞이 글자나 - 로 이어진 이름이면 수가 아니다)
+    fn px_numbers(v: &str) -> Vec<String> {
+        let b = v.as_bytes();
+        let mut out = Vec::new();
+        for (i, _) in v.match_indices("px") {
+            let mut j = i;
+            while j > 0 && (b[j - 1].is_ascii_digit() || b[j - 1] == b'.') {
+                j -= 1;
+            }
+            let named = j > 0 && (b[j - 1].is_ascii_alphabetic() || b[j - 1] == b'_' || (b[j - 1] == b'-' && j > 1 && b[j - 2] == b'-'));
+            if j < i && !named {
+                out.push(v[j..i].to_owned());
+            }
+        }
+        out
+    }
+
+    fn text(name: &str) -> String {
+        String::from_utf8(ASSETS[name].bytes.clone()).unwrap()
+    }
+
+    /// 간격은 눈금 하나(DESIGN_SPEC.md 2장, IBM Carbon spacing scale). padding, margin, gap 에는 px 를 바로 적지 않고
+    /// --sp-* 와 누름 칸 예외(--touch-pad, --ico)만 쓴다. calc 안의 선 굵기 1px 와 env() 의 0px 만 된다.
+    /// 글 안 들여쓰기(목록 기호 자리)는 글자 크기를 따라가야 해서 em 으로 적는다
+    #[test]
+    fn css_spacing_uses_one_scale() {
+        let tokens = text("tokens.css");
+        let scale = [
+            ("--sp-05", 2),
+            ("--sp-1", 4),
+            ("--sp-2", 8),
+            ("--sp-3", 12),
+            ("--sp-4", 16),
+            ("--sp-5", 24),
+            ("--sp-6", 32),
+            ("--sp-7", 40),
+            ("--sp-8", 48),
+        ];
+        let defined: Vec<_> = decls(&tokens).into_iter().filter(|(_, p, _)| p.starts_with("--sp-")).collect();
+        assert_eq!(defined.len(), scale.len(), "간격 토큰은 눈금 {} 개만: {defined:?}", scale.len());
+        for (name, px) in scale {
+            assert!(defined.iter().any(|(_, p, v)| p == name && *v == format!("{px}px")), "{name}: {px}px");
+        }
+        let spacing = |p: &str| {
+            ["padding", "margin", "gap", "row-gap", "column-gap"]
+                .iter()
+                .any(|k| p == *k || p.strip_prefix(k).is_some_and(|r| r.starts_with('-')))
+        };
+        let mut bad = Vec::new();
+        for name in ["tokens.css", "parts.css"] {
+            for (sel, p, v) in decls(&text(name)) {
+                if !spacing(&p) {
+                    continue;
+                }
+                for n in px_numbers(&v) {
+                    let ok = n.parse::<f32>() == Ok(0.0) || (n == "1" && v.contains("calc("));
+                    if !ok {
+                        bad.push(format!("{name}: {sel} {{ {p}: {v} }}"));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "간격 눈금 밖의 값(--sp-* 로 적을 것):\n{}", bad.join("\n"));
+    }
+
+    /// 모서리는 50% 나 var(--r-*) 만(프로젝트 규칙). 굵기는 --w-* 셋만. 글자 크기는 --fs-* 만 쓰고,
+    /// 아래 목록은 알고 남긴 것이다(DESIGN_SPEC.md 3장 「남은 어긋남」). 목록 밖에 새로 생기면 실패한다
+    #[test]
+    fn css_radius_weight_and_type_use_tokens() {
+        let known_type = [
+            (".seat .code-big", "font"),
+            (".map .ch", "font"),
+            (".map .nm", "font"),
+            (".map .ct", "font"),
+            (".map .ch", "font-size"),
+            (".map .nm", "font-size"),
+            (".map .ct", "font-size"),
+            (".shd h1", "font"),
+            (".slot", "font-size"),
+        ];
+        let mut bad = Vec::new();
+        for (sel, p, v) in decls(&text("parts.css")) {
+            if p.ends_with("radius") {
+                let ok = v
+                    .split_whitespace()
+                    .all(|w| w == "0" || w == "50%" || w == "inherit" || (w.starts_with("var(--r-") && w.ends_with(')')));
+                if !ok {
+                    bad.push(format!("모서리 {sel} {{ {p}: {v} }}"));
+                }
+            }
+            if (p == "font-weight" && v.chars().next().is_some_and(|c| c.is_ascii_digit()))
+                || (p == "font" && v.split_whitespace().next().is_some_and(|w| w.chars().all(|c| c.is_ascii_digit())))
+            {
+                bad.push(format!("굵기 {sel} {{ {p}: {v} }}"));
+            }
+            if p == "font-size" || p == "font" {
+                let size = if p == "font" {
+                    v.split_whitespace().find(|w| w.starts_with(|c: char| c.is_ascii_digit())).unwrap_or("")
+                } else {
+                    v.as_str()
+                };
+                let raw = size.contains("px") || size.contains("rem");
+                if raw && !known_type.iter().any(|(s, q)| sel == *s && p == *q) {
+                    bad.push(format!("글자 {sel} {{ {p}: {v} }}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "토큰 밖의 값:\n{}", bad.join("\n"));
+    }
+
     #[test]
     fn script_is_plain_and_small() {
         let js = String::from_utf8(ASSETS["web.js"].bytes.clone()).unwrap();
