@@ -1027,6 +1027,43 @@ fn editor_test_bulk_bar_only_on_today_with_two_carried() {
     hasnt(css_of(&w.body("/")), ".bulk button{");
 }
 
+/// 오늘 할 일 카드는 밀린 일을 앞 5개만 펴 두고 나머지는 「밀린 일 N개 더보기」 스위치 뒤에 둔다(2026-12-30).
+/// 차례는 많이 미룬 것, 오래된 것 먼저다. 접은 줄도 HTML 에는 남아 옮기기로 고르면 다 보인다(CSS).
+#[test]
+fn editor_test_late_rows_fold_after_five() {
+    let late = |id: i64, day: &str, moves: i64| ptask(id, &format!("밀린 일 {id}"), day, json!({"moves": moves}));
+    let day = period(
+        AT,
+        None,
+        None,
+        json!({"tasks": [late(41, "2026-10-28", 0), late(42, "2026-10-21", 0), late(43, "2026-10-27", 2), late(44, "2026-10-22", 0),
+                         late(45, "2026-10-26", 0), late(46, "2026-10-23", 0), late(47, "2026-10-25", 0), ptask(48, "오늘 할 일", AT, json!({}))]}),
+    );
+    let w = Web::start(editor_routes().set(DAY_PATH, day));
+    let card = card_of(&w.main(&format!("/?at={AT}")), "task");
+    let ids = |class: &str| -> Vec<String> {
+        between_all(&card, &format!(r#"<li class="{class}" data-id=""#), r#"""#).into_iter().map(str::to_owned).collect()
+    };
+    assert_eq!(ids("carried"), ["43", "42", "44", "46", "47"], "미룸 수가 많은 것, 날짜가 이른 것부터 다섯 개를 편다");
+    assert_eq!(ids("tuck carried"), ["45", "41"]);
+    assert_eq!(ids("open"), ["48"], "오늘 할 일은 접지 않는다");
+    in_order(
+        &card,
+        &[
+            "밀린 일 7개 선택해서 옮기기",
+            r#"<ul class="log">"#,
+            r#"<details id="late-more" class="moresw"><summary>밀린 일 2개 더보기</summary></details>"#,
+        ],
+    );
+    let css = css_of(&w.body("/"));
+    has(&css, ".card.task:not(.picking):has(details#late-more:not([open])) li.tuck{display:none}");
+    has(css, ".card.picking details#late-more{display:none}");
+    // 다섯 개 이하이거나 다른 날에는 접지 않는다
+    let w = Web::start(editor_routes().set(DAY_PATH, bulk_day()));
+    hasnt(card_of(&w.main(&format!("/?at={AT}")), "task"), "late-more");
+    hasnt(w.body(&format!("/?view=week&at={AT}")), r#"class="tuck"#);
+}
+
 /// node 를 부르던 뒤쪽(고치면 저장 단추가 켜짐)은 `board_editor_dom*.rs` 의 `<이름>_scene` 이다.
 #[test]
 fn editor_test_routine_page_titles_once_and_lights_save_when_changed() {

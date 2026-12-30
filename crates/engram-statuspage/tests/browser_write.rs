@@ -590,6 +590,10 @@ fn compare_picks_pieces_and_stops_on_conflict() {
     a.eq(inside(&mut p, ".wp[data-status=accepted] a.wgo"), "보기".to_owned(), "닫힌 제안은 '보기'다");
     let put = inside(&mut p, ".wp[data-status=accepted]");
     a.ok(put.contains("반영한 사람 user") && put.contains("스냅샷 #7"), format!("넣은 제안에는 넣은 사람과 스냅샷이 보인다: {put}"));
+    // 상태 글자는 사용자가 정할 열린 제안에만 단다(UI 규칙 6)
+    let open = p.count(".wp[data-status=open]");
+    a.ok(open > 0 && p.count(".wp[data-status=open] summary .badge") == open, "열린 제안 줄마다 「대기」가 붙는다");
+    a.eq(p.count(".wp[data-status=accepted] summary .badge"), 0, "닫힌 제안 줄에는 상태 글자가 없다");
     p.eval("document.querySelector('.wprops a.wgo[href$=\"compare=31\"]').click()");
     p.wait_shown(".wcmp");
     a.eq(p.eval("location.href"), json!(COMPARE), "비교 주소로 간다");
@@ -667,6 +671,7 @@ fn compare_picks_pieces_and_stops_on_conflict() {
     p.goto("http://engram.test/write/100?at=201&view=text&compare=34");
     p.wait_shown(".wcmp.was");
     a.eq(p.count(".wcmp button") + p.count(".wcmp input"), 0, "닫힌 제안에는 단추도 고르는 칸도 없다");
+    a.eq(p.count("h1 .badge"), 0, "닫힌 제안 머리에는 상태 글자가 없다");
     a.ok(
         p.text(".wcmp").contains("반영한 사람 user") && p.text(".wcmp").contains("스냅샷 #7"),
         "누가 넣었고 넣기 전 글이 어디 있는지 보인다",

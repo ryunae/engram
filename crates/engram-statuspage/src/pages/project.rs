@@ -79,7 +79,7 @@ pub fn project_task(it: &Value, status: &str, place: bool, work: &Value) -> R<St
         "cancelled" => "dropped",
         _ => "open",
     };
-    // 상태는 칩으로 앞에 두고(봇 화면, 개발 보드와 같은 클래스), 나머지는 글로 잇는다
+    // 예외 상태(막힘, 검토, 만료)만 칩으로 앞에 두고(봇 화면, 개발 보드와 같은 클래스), 나머지는 글로 잇는다
     let (mut chips, mut bits) = (String::new(), Vec::new());
     if status == "blocked" {
         let props = if truthy(work) { get(work, "props")? } else { &Value::Null };
@@ -104,9 +104,12 @@ pub fn project_task(it: &Value, status: &str, place: bool, work: &Value) -> R<St
     let mut expired = false;
     if truthy(work) {
         let stage = at(work, "stage")?;
-        if ["doing", "review", "expired", "waiting"].iter().any(|k| is(stage, k)) {
+        // 칩은 손이 가야 하는 단계(검토, 만료)에만 단다. 진행은 맡은 봇 이름으로 보이고, 대기(앞일을 기다림)는 흐린 글자다(UI 규칙 6)
+        if ["review", "expired"].iter().any(|k| is(stage, k)) {
             chips += &state_chip(cli::stage_word(stage)?);
             chips += " ";
+        } else if is(stage, "waiting") {
+            bits.push(cli::stage_word(stage)?.to_owned());
         }
         let who = at(work, "assignee")?;
         if truthy(who) {

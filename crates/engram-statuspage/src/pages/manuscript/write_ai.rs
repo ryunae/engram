@@ -37,11 +37,12 @@ fn proposal_li(w: &W<'_>, p: &Value, shown: &str) -> R<String> {
     let stale = if is(status, "open") && truthy(get(p, "stale")?) { " | 그 뒤 글이 바뀌었어요" } else { "" };
     let by = decided(p)?;
     let by = if by.is_empty() { by } else { format!(r#"<p class="m">{by}</p>"#) };
+    // 상태 글자는 사용자가 정할 열린 제안(「대기」)에만 단다. 닫힌 제안의 반영, 거절은 펼친 줄의 「반영한 사람」 「거절한 사람」에 있다(UI 규칙 6)
+    let mark = if is(status, "open") { format!(r#" <span class="badge">{}</span>"#, status_word(status)) } else { String::new() };
     Ok(format!(
-        r#"<li><details class="wp" data-status="{}"{}><summary>#{id} {field} <span class="badge">{}</span> <span class="m">{} | {}</span></summary><p>{}</p><p class="m">{}자 -> {}자{stale}</p>{by}<a class="wgo" href="{}&amp;compare={id}"{}>{}</a></details></li>"#,
+        r#"<li><details class="wp" data-status="{}"{}><summary>#{id} {field}{mark} <span class="m">{} | {}</span></summary><p>{}</p><p class="m">{}자 -> {}자{stale}</p>{by}<a class="wgo" href="{}&amp;compare={id}"{}>{}</a></details></li>"#,
         e(&str_of(status)),
         if id == shown { " open" } else { "" },
-        status_word(status),
         e(&str_or(get(p, "actor")?)),
         short_time(at(p, "created_at")?)?,
         if note.is_empty() { "메모 없음".to_owned() } else { e(&note) },

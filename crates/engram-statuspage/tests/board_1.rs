@@ -2148,7 +2148,7 @@ fn said_by_test_who_table() {
 }
 
 #[test]
-fn said_by_test_bots_mark_asked_rows() {
+fn said_by_test_bots_rows_have_no_asked_mark() {
     let w = Web::with(said_routes(), opts_owner("user"));
     for path in ["/bots", "/bots/mybot"] {
         let main = w.main(path);
@@ -2160,8 +2160,8 @@ fn said_by_test_bots_mark_asked_rows() {
             [
                 concat!(
                     r#"<li class="f-new"><span class="tm">08:40</span><span class="act">생성</span><span class="what"><span class="typ">할 일</span>"#,
-                    r#"<a href="/item/61">시킨 할 일</a></span><span class="meta"><span class="badge">내가 시킴</span>"#,
-                    r#"<span class="ref">61 | v1</span></span><span class="sub"><b>원문</b>할 일 넣어 줘</span></li>"#
+                    r#"<a href="/item/61">시킨 할 일</a></span><span class="meta"><span class="ref">61 | v1</span></span>"#,
+                    r#"<span class="sub"><b>원문</b>할 일 넣어 줘</span></li>"#
                 ),
                 concat!(
                     r#"<li class="f-new"><span class="tm">08:30</span><span class="act">생성</span><span class="what"><span class="typ">할 일</span>"#,
@@ -2209,15 +2209,15 @@ fn said_by_test_owner_group_not_in_bots() {
     hasnt(&day, "화면에서 더함");
     let project = w.main("/project/2");
     let changes = project.split(r#"<details id="changes">"#).nth(1).unwrap();
-    // 내가 한 줄은 「나」, 봇이 내 말로 넣은 줄은 그 봇의 이름표와 「내가 시킴」이다
-    assert_eq!(changes.matches("내가 시킴").count(), 1, "내가 직접 한 줄에는 붙지 않는다");
+    // 내가 한 줄은 「나」, 봇이 내 말로 넣은 줄도 그 봇의 이름표만 단다. 「내가 시킴」은 줄마다 달지 않는다(UI 규칙 6)
+    assert_eq!(changes.matches("내가 시킴").count(), 0, "{changes}");
     in_order(
         changes,
         &[
             r#"<li class="f-edit"><span class="tm">09:00</span><span class="act">수정</span>"#,
             r#"<a href="/item/7">가계부</a></span><span class="meta"><span class="prop">나</span><span class="prop">날짜 10/30</span><span class="ref">7 | v1</span>"#,
             r#"<li class="f-new"><span class="tm">08:40</span><span class="act">생성</span>"#,
-            r#"<a href="/item/61">시킨 할 일</a></span><span class="meta"><span class="prop">mybot</span><span class="badge">내가 시킴</span><span class="ref">61 | v1</span>"#,
+            r#"<a href="/item/61">시킨 할 일</a></span><span class="meta"><span class="prop">mybot</span><span class="ref">61 | v1</span>"#,
         ],
     );
 }
