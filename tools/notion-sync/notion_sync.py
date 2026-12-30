@@ -3,6 +3,9 @@
 
   notion_sync.py pull [--dry-run]              노션에서 새로 쓰거나 고친 할 일·노트를 엔그램에 넣는다. 노션에는 쓰지 않는다
   notion_sync.py sync [--only-new] [--dry-run] pull 을 하고, 사람이 엔그램에서 고친 칸과 새로 쓴 글을 노션에 보낸다(--only-new 면 새 글만)
+  notion_sync.py fill [--dry-run]              노션에만 있는 것을 들인다(한 번 돌리는 일). 동기화가 보지 않는 옛 노션 노트(since 앞에 만들고
+                                               짝이 없는 것)를 새 노트로 넣고, 짝 글의 노션 그림·파일을 엔그램에 올려 본문 끝에 붙인다.
+                                               엔그램에 제목이 같은 노트가 있는 옛 노트는 넣지 않고 알린다. 다시 돌려도 두 번 넣지 않는다
   notion_sync.py check [--baseline]            읽기만 하는 점검(하루 한 번). 짝, 중복, 값이 다른 짝, 보류, 한쪽에서만 지운 글,
                                                있어야 하는데 없는 글을 센다. 처음 본 문제는 기준으로 두고, 기준에 없는 문제만 알린다
   --dry-run 은 양쪽을 읽기만 하고 개수를 보여 준다.
@@ -32,6 +35,9 @@
 지운 것은 옮기지 않는다. 엔그램 휴지통에 있는 글은 건너뛴다. 노트의 영역은 더하기만 한다.
 글이 걸린 노션 프로젝트가 엔그램에 없으면(짝도 같은 이름도 없으면) 프로젝트를 새로 만든다. 영역은 만들지 않는다.
 할 일의 시각은 명료화가 「일정」인 글만 옮긴다(엔그램 할 일에는 시각 칸이 없다).
+노션에 올린 그림·파일(노션 주소는 한 시간이면 죽는다)은 노션에서 새 글을 들일 때와 fill 에서 엔그램에 올린다(그림 /img/번호, 파일
+/file/번호). 엔그램이 받지 않는 그림(2MB 넘음, HEIC 등)은 맥의 sips 로 JPEG 로 줄인다. 10MB 넘는 파일과 못 올린 것은 노션 링크로 둔다.
+올린 블록과 주소는 상태 파일(files)에 적어, 노션에서 고친 본문을 옮길 때도 같은 주소로 쓴다. 그림·파일 주소 글은 견줄 값에서 뺀다.
 노션 회의록은 만든 뒤 하루 동안 실행마다 다시 읽는다. 노션은 요약을 쓰거나 다시 써도(녹음을 이어 가면) 페이지 고친 시각을 바꾸지 않는다.
 
 설정은 옮기기 도구와 같은 ~/engram/config/notion.toml 이고 [sync] 칸이 더 있다:
@@ -47,14 +53,17 @@ import datetime as dt
 import difflib
 import fcntl
 import json
+import mimetypes
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 import zoneinfo
 
@@ -87,6 +96,10 @@ FLAT = {"column_list", "column", "synced_block", "tab"}  # 자식만 펼쳐 적�
 SILENT = {"table_of_contents", "breadcrumb"}
 LISTS = {"bulleted_list_item", "numbered_list_item", "to_do", "toggle"}
 ICON_CALLOUT = {v: k for k, v in reversed(nm.CALLOUT_ICON.items())}
+FILES = {"image", "video", "file", "pdf", "audio"}  # 노션에 올렸으면 엔그램에 올리는 블록
+IMAGE_MAX, FILE_MAX = 2 * 1024 * 1024, 10 * 1024 * 1024  # 엔그램이 받는 크기(/image, /file)
+IMAGE_TOP = 50 * 1024 * 1024  # 받아서 줄여 볼 그림의 한도
+REF = re.compile(r"!?\[[^\]]*\]\(/(?:img|file)/\d+\)")  # 엔그램에 올린 그림·파일 주소 글
 
 
 def fetch(api, block_id):
@@ -203,7 +216,10 @@ def block_md(b, name, page_url):
         return d.get("url") or ""
     if t in ("image", "video", "file", "pdf", "audio"):  # 노션에 올린 파일 주소는 한 시간이면 죽어서 블록 주소를 적는다
         label = rich_md(d.get("caption"), name).strip() or d.get("name") or {"image": "그림", "video": "영상", "audio": "소리"}.get(t, "파일")
-        return f"[{label}]({(d.get('external') or {}).get('url') or here})"
+        url = (d.get("external") or {}).get("url") or here
+        if REF.fullmatch(f"[]({url})"):  # 엔그램에 올린 것(keep)
+            return f"{'!' if t == 'image' else ''}[{re.sub(r'[][]', '', label)}]({url})"
+        return f"[{label}]({url})"
     if t == "meeting_notes":
         return "\n\n".join(x for x in (under, f"[녹취록은 노션에서 보기]({here})" if d.get("transcript") or not under else "") if x)
     if t in ("child_page", "child_database"):
@@ -264,14 +280,15 @@ def merge_lines(base, mine, theirs):
 # ───────── 견줄 값 ─────────
 
 def bare(blocks):
-    """견줄 글. [[이름]] 은 노션에서 멘션이 되기도, 글자로 남기도 해서 양쪽에서 뺀다. 끝낸 체크 상자는 표시한다."""
+    """견줄 글. [[이름]] 은 노션에서 멘션이 되기도, 글자로 남기도 해서 양쪽에서 뺀다. 끝낸 체크 상자는 표시한다.
+    엔그램에 올린 그림·파일 주소 글도 뺀다. 노션 그림 블록에는 글이 없다."""
     out = []
     for b in blocks:
         d = b.get(b["type"]) or {}
         out.append("☑" if b["type"] == "to_do" and d.get("checked") else "")
         out.append(nm.plain([{"type": b["type"], b["type"]: {k: v for k, v in d.items() if k != "children"}}]))
         out.append(bare(d.get("children") or []))
-    return unicodedata.normalize("NFC", re.sub(r"\[\[[^\]]*\]\]", "", "".join(out)))
+    return unicodedata.normalize("NFC", REF.sub("", re.sub(r"\[\[[^\]]*\]\]", "", "".join(out))))
 
 
 def words(blocks):
@@ -282,6 +299,48 @@ def words(blocks):
 
 def body_words(body, title):
     return words(nm.md_blocks(nm.drop_title(body, title)))
+
+
+# ───────── 노션에 올린 그림·파일 ─────────
+
+def download(url, top):
+    """노션에 올린 파일을 받는다. 서명된 주소라 토큰을 보내지 않는다. top 바이트를 넘으면 None."""
+    if not url.startswith("https://"):
+        raise OSError("https 가 아닌 주소")
+    with urllib.request.urlopen(url, timeout=120) as r:
+        raw = r.read(top + 1)
+    return None if len(raw) > top else raw
+
+
+def sniff(raw):
+    """엔그램이 받는 그림 종류(머리 바이트로). 아니면 None."""
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def shrink(raw):
+    """엔그램이 받지 않는 그림(HEIC 처럼 종류가 다르거나 2MB 를 넘는 것)을 JPEG 로 바꾸고, 그래도 크면 줄인다(맥의 sips). 못 하면 None."""
+    with tempfile.TemporaryDirectory() as d:
+        src, out = os.path.join(d, "in"), os.path.join(d, "out.jpg")
+        with open(src, "wb") as f:
+            f.write(raw)
+        for side in (None, 1600, 1024):  # 긴 변 픽셀. 작은 그림을 키우지 않게 처음에는 크기를 그대로 둔다
+            try:
+                r = subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "80", *(["-Z", str(side)] if side else []),
+                                    src, "--out", out], capture_output=True, timeout=120)
+            except (OSError, subprocess.TimeoutExpired):
+                return None
+            if r.returncode == 0 and 0 < os.path.getsize(out) <= IMAGE_MAX:
+                with open(out, "rb") as f:
+                    return f.read()
+    return None
 
 
 def clock(s, zone, tz):
@@ -532,18 +591,21 @@ class Sync:
         self.page_of[num] = page_id
         return num
 
-    def one(self, db, page, quiet=False):
-        """quiet 는 노션은 그대로이고 엔그램만 바뀐 글이다."""
+    def one(self, db, page, quiet=False, old=False):
+        """quiet 는 노션은 그대로이고 엔그램만 바뀐 글이다. old 면 짝 없는 옛 노션 글(since 앞에 만든 것)도 넣는다(fill)."""
         p = pid(page["id"])
         num = self.item_of.get(p)
-        if num is None and page["created_time"] < self.since:
+        if num is None and page["created_time"] < self.since and not old:
             return self.note("짝 없는 옛 노션 글(안 넣음)", page)
         it = self.items.get(num)
         if num is not None and (it is None or it["status"] == "cancelled"):
             return self.note("엔그램에서 지운 글(건너뜀)", page)
         blocks = fetch(self.api, page["id"])
+        _, new = self.keep(blocks, page, upload=it is None)  # 짝 글은 이미 올린 것만 엔그램 주소로(본문 고침이 그림을 노션 링크로 되돌리지 않게)
         if it is None:
             num = self.create(db, page, blocks)
+            if self.eng:
+                self.state.setdefault("files", {}).update(new)
         else:
             self.update(it, p, page, blocks, quiet)
         if db == "notes":
@@ -940,6 +1002,7 @@ class Sync:
                 blocks = fetch(self.api, p)
             except (Failed, OSError):
                 continue
+            self.keep(blocks, None, upload=False)
             if words(blocks) == b[0]:
                 st["mirror"] = blocks_md(blocks, self.name, f"https://app.notion.com/p/{p}")
                 self.count["노션 본문 글을 채운 짝"] += 1
@@ -999,12 +1062,116 @@ class Sync:
             return self.note("실패(다음에 다시)", page, str(x))
         it.update(status=status, version=(out.get("item") or {}).get("version", it["version"]))
 
-    def run(self, pages, quiet=False):
+    # ── 노션에 올린 그림·파일
+
+    def keep(self, blocks, page, upload):
+        """노션에 올린 그림·파일 블록이 엔그램 주소를 가리키게 고친다. 이미 올린 것은 상태 파일(files)의 주소를 쓰고, upload 면 새로 올린다.
+        돌려주는 것: (엔그램 주소를 가리키게 된 블록들, 새로 올린 [(블록 id, 주소)]). 새 주소는 글을 넣은 뒤에 상태 파일에 적는다
+        (못 넣으면 그 그림은 본문에 없어 엔그램이 며칠 뒤 치운다)."""
+        files, kept, new = self.state.get("files") or {}, [], []
+        for b in blocks:
+            t, d = b["type"], b.get(b["type"]) or {}
+            k, n = self.keep(d.get("children") or [], page, upload)
+            kept, new = kept + k, new + n
+            if t not in FILES or d.get("type") != "file":
+                continue
+            ref = files.get(pid(b["id"]))
+            if not ref and upload and (ref := self.put(t, d, page)):
+                new.append((pid(b["id"]), ref))
+            if ref:
+                d["external"] = {"url": ref}
+                kept.append(b)
+        return kept, new
+
+    def put(self, t, d, page):
+        """노션에 올린 그림·파일 하나를 엔그램에 올린다. 돌려주는 것: /img/번호 또는 /file/번호. 못 하면 None(노션 링크로 둔다)."""
+        img, kind = t == "image", "그림" if t == "image" else "파일"
+        if not self.eng:
+            self.count[f"올릴 {kind}"] += 1
+            return "/img/0" if img else "/file/0"
+        url = d["file"]["url"]
+        try:
+            raw = download(url, IMAGE_TOP if img else FILE_MAX)
+            if raw is None:
+                return self.note(f"너무 커서 못 올린 {kind}(노션 링크로 둠)", page)
+            if img:
+                mime = sniff(raw)
+                if not mime or len(raw) > IMAGE_MAX:
+                    raw, mime = shrink(raw), "image/jpeg"
+                    if raw is None:
+                        return self.note("JPEG 로 못 줄인 그림(노션 링크로 둠)", page)
+                    self.count["JPEG 로 줄인 그림"] += 1
+                ref = f"/img/{self.eng.call('POST', '/image', {'mime': mime, 'hex': raw.hex()})['id']}"
+            else:
+                name = d.get("name") or urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(url).path))
+                name = d["name"] = re.sub(r"[\x00-\x1f\x7f/\\]", "", name).strip()[:200] or "파일"
+                body = {"name": name, "mime": mimetypes.guess_type(name)[0] or "", "hex": raw.hex()}
+                ref = f"/file/{self.eng.call('POST', '/file', body)['id']}"
+        except (OSError, Rejected) as x:
+            return self.note(f"못 올린 {kind}(노션 링크로 둠)", page, str(x)[:200])
+        self.count[f"올린 {kind}"] += 1
+        return ref
+
+    def attach(self, it, page):
+        """짝 글: 노션에 올린 그림·파일 가운데 엔그램 본문에 없는 것을 엔그램에 올려 본문 끝에 붙인다.
+        노션에서 고친 것을 아직 맞추지 않은 글은 건너뛴다(맞춘 뒤 다시 돌리면 한다)."""
+        p = pid(page["id"])
+        st = self.state["pages"].get(p)
+        blocks = fetch(self.api, page["id"])
+        b = ((st or {}).get("base") or {}).get("body")
+        if b and words(blocks) != b[0]:
+            return self.note("노션에서 고친 것을 아직 맞추지 않은 짝 글(그림은 다음에)", page)
+        kept, new = self.keep(blocks, page, upload=True)
+        lines = [block_md(x, self.name, page["url"]) for x in kept if f"({x[x['type']]['external']['url']})" not in it["body"]]
+        if not lines:
+            return
+        self.note("그림·파일을 붙일 짝 글", page, f"#{it['id']} {len(lines)}개")
+        if not self.eng:
+            return
+        body = "\n\n".join(x for x in (it["body"].rstrip(), *lines) if x)
+        out = self.eng.call("PUT", "/item", {"id": it["id"], "expected_version": it["version"], "changes": {"body": body},
+                                             "said_by": "bot", "whole_body": True})
+        version = (out.get("item") or {}).get("version")
+        self.state.setdefault("files", {}).update(new)
+        # 그림 주소 글은 견줄 값에 안 들어가 맞춘 값은 그대로다. 맞춘 판만 올려, 동기화가 이 고침을 엔그램 쪽 고침으로 다시 보지 않게 한다
+        for rec in (st, self.state["seeds"].get(p)):
+            if rec and rec.get("v") == it["version"] and version:
+                rec["v"] = version
+        if st and st.get("mirror") is not None:  # 노션 본문 글도 같은 주소로(나중에 노션에서 고친 줄을 옮길 때 그림 줄이 같아야 한다)
+            st["mirror"] = blocks_md(blocks, self.name, page["url"])
+        it.update(body=body, version=version or it["version"])
+
+    def fill(self, live, save):
+        """노션에만 있는 것 들이기. live: 할 일·노트 DB 에 지금 있는 페이지 id → (DB, 페이지)."""
+        notes = {self.norm(" ".join(it["title"].split())) for it in self.data["items"] if it["kind"] == "note"}
+        made = set()
+        for p, (db, page) in live.items():
+            if db != "notes" or p in self.item_of or page["created_time"] >= self.since:
+                continue
+            if self.norm(" ".join(nm.title_of(page).split())) in notes:
+                self.note("엔그램에 제목이 같은 노트가 있는 옛 노션 노트(안 넣음)", page)
+                continue
+            self.run([(db, page)], old=True)
+            made.add(p)
+            save()
+        for p, (db, page) in live.items():
+            it = self.items.get(self.item_of.get(p))
+            if p in made or not it or it["status"] == "cancelled" or "version" not in it:
+                continue
+            try:
+                self.attach(it, page)
+            except Rejected as x:
+                self.note("엔그램이 받지 않음", page, str(x))
+            except (OSError, Failed) as x:
+                self.note("실패(다음에 다시)", page, str(x))
+            save()
+
+    def run(self, pages, quiet=False, old=False):
         """[(db, 페이지)] 를 하나씩. 돌려주는 것: 다음에 다시 할 페이지 id 들."""
         again = []
         for db, page in pages:
             try:
-                self.one(db, page, quiet)
+                self.one(db, page, quiet, old)
             except Rejected as x:
                 self.note("엔그램이 받지 않음", page, str(x))
             except (OSError, Failed) as x:
@@ -1124,7 +1291,7 @@ def iso(t):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("command", choices=["pull", "sync", "check"])
+    ap.add_argument("command", choices=["pull", "sync", "fill", "check"])
     ap.add_argument("--config", default=f"{nm.HOME}/config/notion.toml")
     ap.add_argument("--dry-run", action="store_true", help="읽기만 하고 개수를 보여 준다")
     ap.add_argument("--only-new", action="store_true", help="sync 만: 엔그램에서 새로 쓴 글만 노션에 보내고, 고친 칸은 보내지 않는다")
@@ -1136,6 +1303,8 @@ def main(argv=None):
         raise SystemExit("--only-new 는 sync 에만 써요")
     if a.baseline and a.command != "check":
         raise SystemExit("--baseline 은 check 에만 써요")
+    if a.command == "fill" and (a.again or a.trash_max is not None):
+        raise SystemExit("fill 은 --again, --trash-max 를 받지 않아요")
     if a.command == "check" and (a.dry_run or a.again or a.trash_max is not None):
         raise SystemExit("check 는 읽기만 해서 --dry-run, --again, --trash-max 를 받지 않아요")
     conf, sync, path, first, m, tok = settings(a.config)
@@ -1159,7 +1328,7 @@ def main(argv=None):
     api, state = Notion(tok, write=push and not a.dry_run), load_state(path)
     started = dt.datetime.now(dt.timezone.utc)
     try:
-        pages = changed(api, m, state["cursor"] or iso(first), state["retry"])
+        pages = [] if a.command == "fill" else changed(api, m, state["cursor"] or iso(first), state["retry"])
     except Failed as x:
         raise SystemExit(str(x))
     db_name = conf.get("db") or "knowledge"
@@ -1176,6 +1345,13 @@ def main(argv=None):
     run = Sync(api, eng, m, state, data, conf.get("owners", {}), iso(first), projects, push=push and not a.only_new,
                humans=humans, history=History(db_name) if humans is not None else None, actor=actor)
     save = (lambda: nm.save_map(path, state)) if eng else lambda: None
+    if a.command == "fill":  # 커서와 다시 할 글은 그대로 둔다(동기화 차례가 아니다)
+        try:
+            run.fill(live_pages(api, m, PROPS), save)
+        except Failed as x:
+            run.count["멈춤(다음에 이어서)"] += 1
+            print(str(x), file=sys.stderr)
+        return finish(run, path, started, a.dry_run, "노션에만 있는 것 들이기")
     again = []
     for num in a.again:
         p, it = run.page_of.get(num), run.items.get(num)
@@ -1222,9 +1398,13 @@ def main(argv=None):
     if eng:
         state.update(cursor=iso(started - OVERLAP), retry=again + run.wait, mode=a.command)
         save()
+    return finish(run, path, started, a.dry_run, f"노션에서 읽은 글 {len(pages)}", again)
+
+
+def finish(run, path, started, dry_run, head, again=()):
     if run.report:
-        nm.save_map(os.path.join(os.path.dirname(path), "notion-sync-report.json"), {"at": iso(started), "dry_run": a.dry_run, "rows": run.report})
-    print(f"노션에서 읽은 글 {len(pages)}" + (" (세기만 했어요. 아무것도 쓰지 않았어요)" if a.dry_run else ""))
+        nm.save_map(os.path.join(os.path.dirname(path), "notion-sync-report.json"), {"at": iso(started), "dry_run": dry_run, "rows": run.report})
+    print(head + (" (세기만 했어요. 아무것도 쓰지 않았어요)" if dry_run else ""))
     for what, n in sorted(run.count.items()):
         print(f"{what} {n}")
     return 1 if again or any(k.startswith(("멈춤", "실패")) for k in run.count) else 0

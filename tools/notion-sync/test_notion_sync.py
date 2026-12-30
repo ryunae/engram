@@ -73,7 +73,7 @@ class Eng:
         if self.fail:
             raise self.fail
         self.n += 1
-        return {"items": [{"id": self.n}], "project": {"id": self.n}}
+        return {"items": [{"id": self.n}], "project": {"id": self.n}, "id": self.n}
 
 
 class Hist:
@@ -251,6 +251,105 @@ class Create(unittest.TestCase):
         p.run([("tasks", page("n1", "글")), ("tasks", page("n2", "새 제목"))])
         self.assertEqual(p.state["pages"], {})
         self.assertEqual((p.count["새 할 일(나)"], p.count["고칠 글"]), (1, 1))
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+OLD = "2026-11-01T00:00:00.000Z"
+
+
+def img(block_id, caption=()):
+    return {"type": "image", "id": block_id, "image": {"type": "file", "file": {"url": "https://s3/x?sig"}, "caption": list(caption)}}
+
+
+class Files(unittest.TestCase):
+    """노션에 올린 그림·파일은 엔그램에 올리고, 본문은 엔그램 주소를 가리킨다."""
+
+    def setUp(self):
+        patch = mock.patch.object(ns, "download", return_value=PNG)
+        self.down = patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_new_note_points_at_engram(self):
+        pdf = {"type": "pdf", "id": "f-1", "pdf": {"type": "file", "file": {"url": "https://s3/a/%EB%A9%94%EB%89%B4.pdf?sig"}, "caption": []}}
+        p = pull(blocks={"n1": [para("내용"), img("i-1", [rich("가게 앞")]), pdf]})
+        p.run([("notes", page("n1", "메모"))])
+        self.assertEqual([c[1] for c in p.eng.calls], ["/image", "/file", "/capture"])
+        self.assertEqual(p.eng.calls[0][2], {"mime": "image/png", "hex": PNG.hex()})
+        self.assertEqual(p.eng.calls[1][2], {"name": "메뉴.pdf", "mime": "application/pdf", "hex": PNG.hex()})
+        self.assertEqual(p.eng.calls[2][2]["items"][0]["body"], "# 메모\n\n내용\n\n![가게 앞](/img/101)\n\n[메뉴.pdf](/file/102)")
+        self.assertEqual(p.state["files"], {"i1": "/img/101", "f1": "/file/102"})
+        b = p.state["pages"]["n1"]["base"]["body"]
+        self.assertEqual(b[0], b[1])  # 그림 블록에는 글이 없고 엔그램 주소 글은 견줄 값에서 뺀다
+
+    def test_external_image_stays_a_link(self):
+        ext = {"type": "image", "id": "e-1", "image": {"type": "external", "external": {"url": "https://a.b/c.png"}, "caption": []}}
+        p = pull(blocks={"n1": [ext]})
+        p.run([("notes", page("n1", "메모"))])
+        self.assertEqual([c[1] for c in p.eng.calls], ["/capture"])
+        self.assertIn("[그림](https://a.b/c.png)", p.eng.calls[0][2]["items"][0]["body"])
+
+    def test_too_big_stays_a_notion_link(self):
+        self.down.return_value = None
+        p = pull(blocks={"n1": [img("i-1")]})
+        p.run([("notes", page("n1", "메모"))])
+        self.assertEqual([c[1] for c in p.eng.calls], ["/capture"])
+        self.assertIn("[그림](https://app.notion.com/p/n1#i1)", p.eng.calls[0][2]["items"][0]["body"])
+        self.assertEqual((p.state.get("files"), p.count["너무 커서 못 올린 그림(노션 링크로 둠)"]), ({}, 1))
+
+    def test_other_kinds_are_made_jpeg(self):
+        self.down.return_value = b"\x00\x00\x00\x18ftypheic"
+        with mock.patch.object(ns, "shrink", return_value=b"\xff\xd8\xffjpeg"):
+            p = pull(blocks={"n1": [img("i-1")]})
+            p.run([("notes", page("n1", "메모"))])
+        self.assertEqual(p.eng.calls[0][1:], ("/image", {"mime": "image/jpeg", "hex": b"\xff\xd8\xffjpeg".hex()}))
+
+    def test_notion_edit_keeps_the_engram_image(self):
+        p = pull(blocks={"n1": [para("내용"), img("i-1")]})
+        p.run([("notes", page("n1", "메모"))])
+        body = p.eng.calls[-1][2]["items"][0]["body"]
+        p = pull([item(102, "note", "메모", body)], made={"n1": 102}, blocks={"n1": [para("고친 내용"), img("i-1")]}, state=p.state)
+        p.run([("notes", page("n1", "메모"))])
+        self.assertEqual(p.eng.calls[0][2]["changes"], {"body": "# 메모\n\n고친 내용\n\n![그림](/img/101)"})
+        self.assertEqual(self.down.call_count, 1)
+
+    def fill(self, eng="new"):
+        have = item(7, "note", "있는 노트", "# 있는 노트\n\n본문")
+        state = {"cursor": None, "retry": [], "pages": {}, "seeds": {"n7": {"id": 7, "v": 3, "e": {}}}}
+        blocks = {"o1": [para("옛 내용")], "o2": [para("겹침")], "n7": [para("본문"), img("i-7")]}
+        p = pull([have, item(8, "note", "같은 제목", status="cancelled")], {"notes:7": {"id": "n7", "own": False}}, blocks, eng, state)
+        if p.eng:
+            real = p.eng.call
+            p.eng.call = lambda m, path, body: {**real(m, path, body), "item": {"version": 4}}
+        live = {"o1": ("notes", page("o1", "옛 노트", created=OLD)), "o2": ("notes", page("o2", "같은 제목", created=OLD)),
+                "n7": ("notes", page("n7", "있는 노트", created=OLD)), "t1": ("tasks", page("t1", "옛 일", created=OLD))}
+        p.fill(live, lambda: None)
+        return p, live
+
+    def test_fill_adds_old_notes_and_images_once(self):
+        p, live = self.fill()
+        self.assertEqual([c[1] for c in p.eng.calls], ["/capture", "/image", "/item"])
+        made = p.eng.calls[0][2]
+        self.assertEqual((made["source_key"], made["items"][0]["body"], made["occurred_at"]), ("notion:o1", "# 옛 노트\n\n옛 내용", OLD))
+        self.assertEqual(p.eng.calls[2][2]["changes"], {"body": "# 있는 노트\n\n본문\n\n![그림](/img/102)"})
+        self.assertEqual((p.state["seeds"]["n7"]["v"], p.state["files"]), (4, {"i7": "/img/102"}))
+        self.assertEqual(p.count["엔그램에 제목이 같은 노트가 있는 옛 노션 노트(안 넣음)"], 1)
+        p.fill(live, lambda: None)
+        self.assertEqual((len(p.eng.calls), self.down.call_count), (3, 1))
+
+    def test_fill_waits_for_a_notion_edit_to_be_synced(self):
+        p = pull([item(7, "note", "글", "# 글\n\n본문")], {"notes:7": {"id": "n7"}}, {"n7": [para("고친 본문"), img("i-7")]},
+                 state={"cursor": None, "retry": [], "pages": {"n7": {"id": 7, "v": 3, "base": {"body": [ns.words([para("본문")])] * 2}}}})
+        p.attach(p.items[7], page("n7", "글"))
+        self.assertEqual((p.eng.calls, self.down.call_count), ([], 0))
+
+    def test_fill_dry_run_writes_nothing(self):
+        p, _ = self.fill(eng=None)
+        self.assertEqual((p.count["새 노트"], p.count["올릴 그림"], p.count["그림·파일을 붙일 짝 글"], self.down.call_count), (1, 1, 1, 0))
+        self.assertNotIn("files", p.state)
+
+    def test_engram_refs_are_not_compared(self):
+        self.assertEqual(ns.body_words("![사진 설명](/img/3)\n\n[메뉴 판.pdf](/file/4)", ""), "")
+        self.assertEqual(ns.words([img("i-1")]), "")
 
 
 class Areas(unittest.TestCase):
