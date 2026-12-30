@@ -230,7 +230,7 @@ fn engram_prune() {
     );
     let runs = c.apply_until_done();
     let old12: Vec<Key> = hourly(60)[48..].to_vec();
-    let keep_rep = old12[0].clone();
+    let keep_rep = old12.last().unwrap().clone(); // 그날 첫 쌍(그림까지 다 뜬 덤프)
     let mut want = set(&hourly(48));
     want.insert(keep_rep);
     t.check_d(
@@ -246,7 +246,7 @@ fn engram_prune() {
         "T4c 기록 파일 prune-YYYYMMDD-HHMM.log(조용한 실행은 prune-YYYYMMDD.log) 에 쌍 이름·bytes·사유, dry-run 은 [dry-run] 표시",
         !logs.is_empty()
             && logs.iter().all(|p| lens.contains(&p.file_name().unwrap().to_string_lossy().chars().count()))
-            && txt.contains(&format!("삭제 {} bytes=", stem(old12.last().unwrap())))
+            && txt.contains(&format!("삭제 {} bytes=", stem(&old12[0])))
             && txt.contains("사유=시간별 48쌍 밖")
             && txt.contains("[dry-run] 삭제")
             && txt.contains("KST 삭제 knowledge-"),
@@ -259,7 +259,7 @@ fn engram_prune() {
         .collect();
     let mut sorted = old12.clone();
     sorted.sort();
-    let want_first: Vec<String> = sorted[..6].iter().map(stem).collect();
+    let want_first: Vec<String> = sorted[1..7].iter().map(stem).collect();
     t.check_d("T4d 오래된 것부터 지움", first == want_first, first.join(" "));
 
     // T5 14일 초과
@@ -271,9 +271,9 @@ fn engram_prune() {
     let c = Case::new(&root, "t-days", keys, true);
     let runs = c.apply_until_done();
     let mut want = set(&hourly(48));
-    want.extend(days[days.len() - 14..].iter().map(|d| at(d, 22)));
+    want.extend(days[days.len() - 14..].iter().map(|d| at(d, 1)));
     t.check_d(
-        "T5 날짜 14일 초과: 최근 14일은 그날 가장 늦은 쌍만, 그 전 날짜는 다 지움(26쌍 → 6·6·6·6·2)",
+        "T5 날짜 14일 초과: 최근 14일은 그날 첫 쌍만, 그 전 날짜는 다 지움(26쌍 → 6·6·6·6·2)",
         c.pairs_left() == want && runs.iter().map(|r| r.1).collect::<Vec<_>>() == [12, 12, 12, 12, 4, 0] && runs.iter().all(|r| r.0 == 0),
         format!("{runs:?}"),
     );
@@ -318,9 +318,9 @@ fn engram_prune() {
             && txt.contains("짝 없음 knowledge-20261002-0107 (manifest만)"),
     );
     let mut want = set(&hourly(47));
-    want.extend([key(base(), 2), s("20261020", "1829", 3)]);
+    want.extend([key(base(), 2), s("20261020", "1829", 1)]);
     t.check_d(
-        "T7 같은 시각 접미사는 별개 쌍: 최신은 -2, 옛날 1829/-2 지우고 1829-3 남김",
+        "T7 같은 시각 접미사는 별개 쌍: 최신은 -2, 옛날 1829-2/-3 지우고 1829 남김",
         c.pairs_left() == want && txt.contains("최신 쌍 knowledge-20261026-2307-2"),
         format!("{runs:?}"),
     );
@@ -491,7 +491,7 @@ fn engram_prune() {
     let (rc, _) = c.run(&["--apply"]);
     let (rc3, out3) = c.run(&["--apply"]);
     let mut want = set(&hourly(48));
-    want.insert(hourly(60)[48].clone());
+    want.insert(hourly(60)[59].clone()); // 그날 첫 쌍
     t.check(
         "W3b 이어서 5쌍 지움 → NOTICE 2건, ALERT 그대로 1건, 그다음은 지울 것 없음",
         rc == 0

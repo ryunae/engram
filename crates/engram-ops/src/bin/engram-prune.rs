@@ -219,14 +219,14 @@ fn scan(backups: &Path) -> R<Scan> {
     Ok(Scan { full, orphans, untouched, old_daily })
 }
 
-/// `(시간별, 하루 대표, 지울 것)`.
+/// `(시간별, 하루 대표, 지울 것)`. 하루 대표는 그날 첫 쌍이다. 그날 첫 덤프는 그림까지 다 뜨고(engram-dump.sh a0) Drive 사본과 같다.
 fn plan(full: &IndexMap<Key, IndexMap<&'static str, PathBuf>>) -> (Vec<Key>, Vec<Key>, Vec<Key>) {
     let mut keys: Vec<Key> = full.keys().cloned().collect();
     keys.sort_by(|a, b| b.cmp(a));
     let hourly: Vec<Key> = keys.iter().take(KEEP_HOURLY).cloned().collect();
     let older: Vec<Key> = keys.iter().skip(KEEP_HOURLY).cloned().collect();
     let mut reps: IndexMap<String, Key> = IndexMap::new();
-    for k in &older {
+    for k in older.iter().rev() {
         reps.entry(k.0.clone()).or_insert_with(|| k.clone());
     }
     let mut days: Vec<&String> = reps.keys().collect();

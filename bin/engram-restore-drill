@@ -77,6 +77,7 @@ step=pg_restore
 # 매니페스트의 행 수는 덤프가 끝난 뒤에 세므로, 덤프 도중 들어온 행 때문에 어긋날 수 있다.
 # 덤프 직전 행 수(row_counts_before)가 있으면 복원본은 [직전, 직후] 사이면 통과다(줄지 않고 늘기만 하는 표 기준).
 # 직전 값이 없는 옛 매니페스트는 예전처럼 정확히 같아야 통과한다.
+# 내용을 뺀 표(excluded_table_data, 시간별 가벼운 덤프의 core.images)는 비어 있는 게 맞아서 견주지 않고 한 줄로 알린다.
 step=row_counts
 GOT=$(PSQL -d "$SCRATCH" <<'SQL'
 select coalesce(jsonb_object_agg(n.nspname||'.'||c.relname,
@@ -87,9 +88,10 @@ SQL
 )
 AFTER=$(printf '%s' "$WANT" | /usr/bin/jq -c .row_counts)
 BEFORE=$(printf '%s' "$WANT" | /usr/bin/jq -c '.row_counts_before // {}')
+SKIP=$(printf '%s' "$WANT" | /usr/bin/jq -c '.excluded_table_data // []')
 # 어긋난 표를 "표 복원본 직전 직후" 줄로 뽑는다. 없으면 통과.
-BAD=$(/usr/bin/jq -rn --argjson got "$GOT" --argjson after "$AFTER" --argjson before "$BEFORE" '
-  ((($got|keys) + ($after|keys)) | unique)[] as $t
+BAD=$(/usr/bin/jq -rn --argjson got "$GOT" --argjson after "$AFTER" --argjson before "$BEFORE" --argjson skip "$SKIP" '
+  ((($got|keys) + ($after|keys)) | unique - $skip)[] as $t
   | ($got[$t]) as $g | ($after[$t]) as $a | ($before[$t]) as $b
   | select( if ($before|length) == 0 or $b == null then $g != $a
             else ($g == null or $a == null or $g < ([$a,$b]|min) or $g > ([$a,$b]|max)) end )
@@ -100,6 +102,7 @@ if [ -n "$BAD" ]; then
   false
 fi
 
+[ "$SKIP" = '[]' ] || say "내용을 뺀 표 $(printf '%s' "$SKIP" | /usr/bin/jq -r 'join(",")'): 이 덤프에는 없음. 채울 전체 덤프 $(printf '%s' "$WANT" | /usr/bin/jq -r '.images_from // "?"')"
 step=done
 incident ok "복원 연습 통과"
 say "통과 $(printf '%s' "$GOT" | /usr/bin/jq -r '"tables=\(length) rows=\([.[]]|add // 0)"') dump=$(basename "$DUMP") secs=$(( $(date +%s) - t0 ))"

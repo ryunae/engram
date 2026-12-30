@@ -102,7 +102,7 @@ binver() {
   rm -f "$verf.lock"
   log "Postgres 판 바뀜 설치=$inst 실행=$run: 백업 뒤 다시 띄움"
   # 확장 맞추기는 건너뛴다(옛 서버에서 ALTER 하지 않고, 매시 백업이 알림과 함께 한다)
-  ENGRAM_DUMP_NO_EXT=1 /bin/bash "${ENGRAM_DUMP_CMD:-$(dirname "$0")/engram-dump.sh}" >/dev/null 2>&1; rc=$?
+  ENGRAM_DUMP_NO_EXT=1 ENGRAM_DUMP_FULL=1 /bin/bash "${ENGRAM_DUMP_CMD:-$(dirname "$0")/engram-dump.sh}" >/dev/null 2>&1; rc=$?
   if [ "$rc" = 75 ]; then log "백업이 이미 도는 중(rc=75). 다음 실행에서 다시"; return 0; fi
   echo "$key" > "$verf"
   incident pg-version fail "Postgres $inst 설치됨, $run 실행 중. 백업 뒤 다시 띄우는 중"

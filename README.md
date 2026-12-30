@@ -99,7 +99,7 @@ The second bot follows the skill text: it reloads the list and asks the person. 
 - **Filtering at the door.** A repeat with the same source key creates nothing new and returns the first result. Anything that looks like a secret is refused with 422. For an ambiguous message the bot saves it with a needs-confirmation tag and two candidates, and asks the person later (`engram-cli triage`).
 - **Bots come in through skills.** The `SKILL.md` files under `skills/` are the procedures. There is no per-bot copy.
 - **Phone for bots, Mac for screens.** Everyday work can be finished on the screens with the keyboard alone. The screens open on 127.0.0.1 and, when enabled, inside the tailnet. Editing from the screens works only on this Mac and on the person's devices listed in `[status] edit_devices`.
-- **Not losing data.** launchd runs an age-encrypted dump every hour and a restore check every day (samples in `launchd/`). The decryption key is not kept on this Mac.
+- **Not losing data.** launchd runs an age-encrypted dump every hour and a restore check every day (samples in `launchd/`). The decryption key is not kept on this Mac. Hourly dumps usually leave out the image bytes (`core.images`); the first dump of each day, the Drive copy and the next dump after a new image carry them, so a new image is at most an hour from a full dump.
 
 ## Bots and tokens
 

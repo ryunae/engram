@@ -212,6 +212,8 @@ done
 
 log=$OPS/logs/engram-dump.log
 before=$(wc -l <"$log")
+# 되돌릴 백업이라 그림까지 다 뜨게 한다(덤프가 표식을 보고 지운다)
+[ ! -d "$OPS/state" ] || : >"$OPS/state/dump-full-request"
 launchctl kickstart "$DOMAIN/$LABEL.engram-dump"
 # 작업이 끝나기를 기다리지 않는다. OK 줄 뒤에도 Drive 복사·정리로 몇 분 더 돌 수 있다
 i=0

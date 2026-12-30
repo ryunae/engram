@@ -11,6 +11,7 @@
 #   비었으면 아무것도 안 한다. 폴더가 없거나 묶기에 실패하면 DOCS SKIP·DOCS ERROR 한 줄과 장애 기록 docs-backup fail 을 남기고 덤프는 그대로다. 묶음이 생기면 ok 로 닫는다.
 # 시작 안내: ENGRAM_BRIEF_FILE·ENGRAM_BRIEF_ACTOR(remote 토큰 이름표)가 있으면 하루 1번 engram-cli brief 를 그 파일에 평문으로 덮어쓴다(바깥 AI 가 읽는 한 장). 자세한 것은 c3.
 #   `engram-dump.sh --brief` 는 덤프 없이 그 파일만 본다: 글이 바뀌었을 때만 다시 쓴다(감시가 1분마다 부른다).
+# 그림 표: 시간별 덤프는 보통 core.images 의 내용을 뺀다(가벼운 덤프). 하루 첫 덤프와 새 그림이 들어온 뒤의 덤프는 다 뜬다. 자세한 것은 a0.
 # 로컬 보관 정리는 engram-prune(launchd 따로). Drive 보관 정리는 하루 첫 Drive 복사 성공 뒤 engram-prune --drive --apply 를 한 번 부른다.
 #   engram-prune 은 배포한 Rust 실행 파일 ~/engram/current/engram-prune 이다.
 #   그 정리가 실패해도 DRIVE PRUNE FAIL 만 남기고 덤프 결과(rc·매니페스트)는 그대로다.
@@ -189,9 +190,40 @@ where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_sch
 # 덤프 직전 행 수. 덤프 중에 행이 늘고 줄 수 있어, 복원 연습은 덤프 전·후 사이에 들어오면 정상으로 본다
 ROWS0=$(PSQL -d "$DB" -c "$ROWS_SQL") || ROWS0="{}"   # 못 세도 백업은 계속한다(복원 연습은 이때 정확히 같아야 통과)
 
+# (a0) 그림 표 빼기. 그림(core.images)은 쌓이면 덤프 한 벌을 수백 MB 로 키우고, 시간별 48개가 디스크를 채운다.
+#   그래서 시간별 덤프는 보통 그 표의 내용만 뺀다(가벼운 덤프). 표의 모양과 번호 차례는 남는다. 매니페스트 excluded_table_data 에 적는다.
+#   그림까지 다 뜨는 전체 덤프: 오늘 첫 덤프(정리가 남기는 하루 사본, Drive 사본이 된다), 오늘 Drive 사본을 아직 못 만들었을 때,
+#   지난 전체 덤프 뒤 그림이 들어왔을 때(가장 큰 번호가 다름), ENGRAM_DUMP_FULL 이 있을 때(PG 감시), state/dump-full-request 가 있을 때(배포).
+#   새 그림이 있으면 다음 덤프가 전체로 뜨므로, 새 그림을 잃을 수 있는 때는 다른 글과 같이 다음 덤프까지(한 시간)다.
+#   가벼운 덤프로 되살리면 core.images 가 빈다. 매니페스트 images_from 의 전체 덤프(없으면 그 뒤의 아무 전체 덤프)를 풀어 채운다:
+#     pg_restore --data-only -n core -t images -d <DB> <풀어 둔 전체 덤프>
+#     psql -d <DB> -c "select setval(pg_get_serial_sequence('core.images', 'id'), (select max(id) from core.images))"
+#   core.files 는 다른 표가 외래 키로 가리켜 내용을 빼면 복원이 깨지므로 늘 넣는다. 그림 표가 없는 DB 는 늘 다 뜬다.
+FULLF="$STATE/last-full-dump-$DB.txt"; REQF="$STATE/dump-full-request"
+LASTF="$STATE/last-drive-copy-$DB.txt"; LASTD=""
+[ ! -e "$LASTF" ] || LASTD=$(awk '{print $1}' "$LASTF" | cut -c1-10 | tr -d '-')
+IMG=$(PSQL -d "$DB" -c "select case when to_regclass('core.images') is null then '-' else (select coalesce(max(id), 0)::text from core.images) end") || IMG=-
+FULL_DAY=""; FULL_IMG=""; FULL_FILE=""
+[ ! -e "$FULLF" ] || read -r FULL_DAY FULL_IMG FULL_FILE < "$FULLF" || true
+WHY=""
+if [ "$IMG" = - ]; then WHY=table
+elif [ -n "${ENGRAM_DUMP_FULL:-}" ]; then WHY="ENGRAM_DUMP_FULL"
+elif [ -e "$REQF" ]; then WHY="배포 요청"
+elif [ "$FULL_DAY" != "$DAY" ]; then WHY="오늘 첫 덤프"
+elif [ -n "$DRIVE_DIR" ] && [ "$LASTD" != "$DAY" ]; then WHY="오늘 Drive 사본 전"
+elif [ "$FULL_IMG" != "$IMG" ]; then WHY="새 그림 ${FULL_IMG:-?}→$IMG"
+fi
+EXCL=(); EXCL_JSON='[]'; FROM=""
+if [ -z "$WHY" ]; then
+  EXCL=(--exclude-table-data=core.images); EXCL_JSON='["core.images"]'; FROM=$FULL_FILE
+  log "LIGHT 그림 표 내용 뺌(core.images), 채울 전체 덤프 ${FULL_FILE:-?}"
+elif [ "$WHY" != table ]; then
+  log "FULL 그림 포함($WHY)"
+fi
+
 # (a) 덤프 -> 임시 -> 암호화
 TMP="$OUT/.tmp-$DB-$$.dump"
-"$PGBIN/pg_dump" --lock-wait-timeout=$WAIT_MS -Fc -d "$DB" -f "$TMP"
+"$PGBIN/pg_dump" --lock-wait-timeout=$WAIT_MS -Fc ${EXCL[@]+"${EXCL[@]}"} -d "$DB" -f "$TMP"
 chmod 600 "$TMP"
 t1=$(date +%s)
 PSHA=$(sha "$TMP"); PSIZE=$(fsize "$TMP")
@@ -234,7 +266,8 @@ BINV=$("$PGBIN/pg_dump" --version)
 NOW=$(TZ=Asia/Seoul date '+%Y-%m-%dT%H:%M:%S+09:00')
 TMP="$OUT/.tmp-man-$$.json"
 PSQL -d "$DB" -v psha="$PSHA" -v psize="$PSIZE" -v esha="$ESHA" -v esize="$ESIZE" -v binv="$BINV" -v now="$NOW" \
-  -v dumpf="$(basename "$DUMP").age" -v secs="$((t1-t0))" -v rows0="$ROWS0" > "$TMP" <<'SQL'
+  -v dumpf="$(basename "$DUMP").age" -v secs="$((t1-t0))" -v rows0="$ROWS0" \
+  -v excl="$EXCL_JSON" -v from="$FROM" > "$TMP" <<'SQL'
 select jsonb_pretty(jsonb_build_object(
   'db', current_database(),
   'created_at_kst', :'now',
@@ -256,6 +289,8 @@ select jsonb_pretty(jsonb_build_object(
   'schema_migration', (select case when to_regclass('public.schema_migrations') is null then null
        else (xpath('/row/v/text()', query_to_xml('select max(version)::text as v from public.schema_migrations', false, true, '')))[1]::text end),
   'row_counts_before', (:'rows0')::jsonb,
+  'excluded_table_data', (:'excl')::jsonb,
+  'images_from', nullif(:'from', ''),
   'row_counts', (select coalesce(jsonb_object_agg(n.nspname||'.'||c.relname,
        (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text::bigint), '{}'::jsonb)
      from pg_class c join pg_namespace n on n.oid=c.relnamespace
@@ -267,6 +302,7 @@ chmod 600 "$TMP"
 /usr/bin/jq -c '{db, created_at_kst, dump_file, dump_age_bytes, dump_age_sha256, dump_plain_sha256, server_version_num, extensions, schema_migration, tables: (.row_counts|length), total_rows: ([.row_counts[]]|add // 0)}' "$TMP" > "$STATE/last-dump-$DB.json.tmp"
 mv "$STATE/last-dump-$DB.json.tmp" "$STATE/last-dump-$DB.json"
 enc_from "$TMP" "$MAN"; TMP=""
+if [ -n "$WHY" ]; then echo "$DAY $IMG $(basename "$DUMP").age" > "$FULLF"; rm -f "$REQF"; fi
 
 log "OK dump=$(basename "$DUMP").age plain_bytes=$PSIZE age_bytes=$ESIZE secs=$((t1-t0)) plain_sha=${PSHA:0:12} age_sha=${ESHA:0:12}"
 echo "$DUMP.age"
@@ -350,9 +386,7 @@ if [ -z "$DRIVE_DIR" ]; then
   fi
 fi
 if [ -n "$DRIVE_DIR" ]; then
-  # 하루 1번 표식은 로컬 상태 파일로 판단(launchd 에서는 Drive 폴더 목록 읽기가 막힐 수 있음)
-  LASTF="$STATE/last-drive-copy-$DB.txt"; LASTD=""
-  [ ! -e "$LASTF" ] || LASTD=$(awk '{print $1}' "$LASTF" | cut -c1-10 | tr -d '-')
+  # 하루 1번 표식은 로컬 상태 파일로 판단(launchd 에서는 Drive 폴더 목록 읽기가 막힐 수 있음). LASTD 는 a0 에서 읽었다
   if [ "$LASTD" = "$DAY" ]; then
     log "DRIVE SKIP 오늘 복사본 있음"
   else
