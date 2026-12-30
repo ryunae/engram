@@ -9,7 +9,7 @@ begin
   return (
     with t as materialized (select s.id, s.status from core.state_at('infinity') s where s.kind = 'task' and s.project is null
                                   and not exists (select 1 from core.links l where l.from_id = s.id and l.kind = 'area')
-                                  and not core.work_task(s.id)),
+                                  and s.id not in (select i.id from core.items i where i.kind = 'task' and core.work_props(i.props))),
          ids as (select id from t where status in ('todo', 'blocked')
                  union all (select id from t where status = 'done' order by id desc limit closed_rows)
                  union all (select id from t where status = 'cancelled' order by id desc limit closed_rows))

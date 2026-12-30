@@ -14,7 +14,9 @@ begin
       select a.id, a.kind, a.title, a.tags, a.status, a.day, a.starts_at, a.ends_at, a.occurred_at, a.project_id, a.end_day, a.repeat, a.tz
         from core.state_at('infinity') a
        where a.kind in ('task', 'event', 'note') and a.status <> 'cancelled'),
-    t as materialized (select * from s where kind = 'task' and not core.work_task(id)),
+    -- 작업판 일(core.work_task)은 뺀다. 줄마다 함수를 부르지 않고 한 번에 고른다
+    wt as materialized (select i.id from core.items i where i.kind = 'task' and core.work_props(i.props)),
+    t as materialized (select * from s where kind = 'task' and id not in (select id from wt)),
     days as (
       select e.item_id, e.occurred_at, e.version, (e.changes_slim ->> 'day')::date as day,
              lag((e.changes_slim ->> 'day')::date) over (partition by e.item_id order by e.occurred_at, e.version) as was

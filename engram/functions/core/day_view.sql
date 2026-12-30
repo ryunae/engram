@@ -5,12 +5,31 @@ AS $function$
 declare
   lo timestamptz := p_day::timestamp at time zone core.tz();
   hi timestamptz := (p_day + 1)::timestamp at time zone core.tz();
+  -- 오늘이나 앞날이면 그날 끝의 상태가 지금 상태다(core.occurred 가 앞날 시각을 막는다)
+  cur boolean := hi > now();
 begin
   perform set_config('TimeZone', core.tz(), true);
   return (
-    with s as materialized (select a.* from core.state_at(hi) a
-                             where not (a.kind = 'task' and core.work_task(a.id))),
-    ev as materialized (select * from core.state_at('infinity')),
+    -- 작업판 일(core.work_task)은 뺀다
+    with wt as materialized (select i.id from core.items i where i.kind = 'task' and core.work_props(i.props)),
+    -- 그날 끝낸 할 일은 그날 끝냄 기록이 있다(아래 done 의 끝낸 때가 그 기록이다). 그 밖의 끝낸 할 일은 줄로 셈하지 않는다
+    fin as materialized (select e.item_id from core.item_events e
+                          where e.changes_slim ? 'status' and e.changes_slim ->> 'status' = 'done'
+                            and e.occurred_at >= lo and e.occurred_at < hi),
+    -- 아래 칸에서 쓸 줄만 남긴다. 이 거름은 상태 셈 안에서 먼저 걸려, 버릴 줄은 상태(와 날짜)만 셈하고 나머지 칸은 셈하지 않는다.
+    -- 오늘이나 앞날이면 일정도 같은 셈에서 꺼낸다. 지난날이면 일정은 지금 상태로 따로 셈한다
+    -- 아래에 s 를 쓰는 칸을 더하거나 칸의 거름을 바꾸면 이 거름도 같이 넓힌다(빠진 줄은 오류 없이 칸에서 사라진다)
+    s as materialized (select a.* from core.state_at(case when cur then 'infinity' else hi end) a
+                        where (a.kind = 'task' and a.id not in (select id from wt)
+                               and (a.status in ('todo', 'blocked') or (a.status = 'done' and a.id in (select item_id from fin))))
+                           or (a.kind in ('note', 'log') and a.status = 'active' and a.day = p_day)
+                           or (cur and a.kind = 'event' and a.status = 'active' and a.day <= p_day
+                               and (a.repeat is not null or coalesce(a.end_day, a.day) >= p_day))),
+    ev as (select * from s where cur and s.kind = 'event'
+           union all
+           select a.* from core.state_at('infinity') a
+            where not cur and a.kind = 'event' and a.status = 'active' and a.day <= p_day
+              and (a.repeat is not null or coalesce(a.end_day, a.day) >= p_day)),
     ch as (select d.received_at, 0 as ord, d.id, 0 as version
              from core.documents d where d.received_at >= lo and d.received_at < hi
               and d.id not in (select e.document_id from core.item_events e join core.items i on i.id = e.item_id
