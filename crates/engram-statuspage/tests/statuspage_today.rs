@@ -55,7 +55,7 @@ fn test_today_sections_in_order() {
     assert_not_in(&body, "<h3>안 끝난 일</h3>");
     assert_not_in(&body, r#"class="md""#);
     assert_in(&body, "57개 중 최근 2개");
-    // 칸 모양이고 줄마다 이름표가 붙는다. 봇이 내 말로 넣은 원문은 그 봇의 이름표와 「내가 시킴」이다
+    // 칸 모양이고 줄마다 이름표가 붙는다. 봇이 내 말로 넣은 원문도 그 봇의 이름표만 단다(「내가 시킴」은 줄마다 달지 않는다)
     assert_in_order(
         side,
         &[
@@ -64,9 +64,10 @@ fn test_today_sections_in_order() {
             r#"<span class="prop">claude-code</span>"#,
             r#"<span class="tm">20:58</span>"#,
             "끝냈어",
-            r#"<span class="prop">mybot</span><span class="badge">내가 시킴</span>"#,
+            r#"<span class="prop">mybot</span>"#,
         ],
     );
+    assert_not_in(side, "내가 시킴");
 }
 
 #[test]

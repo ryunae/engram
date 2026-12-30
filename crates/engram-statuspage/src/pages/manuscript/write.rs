@@ -829,8 +829,10 @@ fn compare(w: &W<'_>, it: &Value, p: &Value) -> R<String> {
         " | ",
     );
     let ix = icon("x");
+    // 닫힌 제안은 상태 글자를 달지 않는다. 반영, 거절은 아래 줄의 「반영한 사람」 「거절한 사람」에 있다(UI 규칙 6)
+    let mark = if open { format!(r#" <span class="badge">{}</span>"#, status_word(status)) } else { String::new() };
     Ok(format!(
-        r#"<section class="wcmp{}" data-id="{id}" data-version="{version}" data-proposal="{pid}" data-back="{back}" aria-label="제안 비교"><div class="chead"><h1>제안 #{pid} <span class="badge">{}</span></h1><a class="wgo" href="{back}" aria-label="닫기">{ix}</a></div><p class="m">{trail}</p>{}{warn}<div class="ccols" aria-hidden="true"><b>{}</b><b>제안</b></div>{rows}{acts}</section>"#,
+        r#"<section class="wcmp{}" data-id="{id}" data-version="{version}" data-proposal="{pid}" data-back="{back}" aria-label="제안 비교"><div class="chead"><h1>제안 #{pid}{mark}</h1><a class="wgo" href="{back}" aria-label="닫기">{ix}</a></div><p class="m">{trail}</p>{}{warn}<div class="ccols" aria-hidden="true"><b>{}</b><b>제안</b></div>{rows}{acts}</section>"#,
         if !open {
             " was"
         } else if stale {
@@ -838,7 +840,6 @@ fn compare(w: &W<'_>, it: &Value, p: &Value) -> R<String> {
         } else {
             " comparing"
         },
-        status_word(status),
         if note.is_empty() { String::new() } else { format!(r#"<p class="cnote">{}</p>"#, e(&note)) },
         if open { "지금 글" } else { "제안 때의 글" }
     ))

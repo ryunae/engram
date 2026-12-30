@@ -1,10 +1,14 @@
 //! 대시보드: 일간, 주간, 월간.
 
+use std::collections::HashSet;
+
 use super::*;
 
 const MARKED: [&str; 3] = ["done", "missed", "due"];
 const ROW_ORDER: [&str; 4] = ["carried", "open", "future", "done"];
 const BULK_MIN: usize = 2;
+/// 첫 화면(오늘) 할 일 카드가 펴 두는 밀린 일 수(2026-12-30). 나머지는 「밀린 일 N개 더보기」 스위치로 편다.
+const LATE_SHOW: usize = 5;
 const BOT_ROWS: usize = 3;
 const MONTH_END_DAYS: i64 = 3;
 pub const VIEWS: [&str; 3] = ["day", "week", "month"];
@@ -884,15 +888,23 @@ fn day_grid(d: &Value, tiles: &Value, plan: &Agenda<'_>, lo: Date, hi: Date, tod
     }
     let inbox_n = inbox_rows(at(d, "inbox")?, today)?.len();
     let hidden = |r: &Row<'_>| r.0 == "future" && lo == today;
+    // 오늘 화면에서는 밀린 일을 앞에서 LATE_SHOW 개만 편다. 차례는 bujo_rows 의 것(많이 미룬 것, 오래된 것 먼저)이고,
+    // 접은 줄도 제자리(프로젝트 묶음 안)에 두고 CSS 가 숨긴다. 옮기기로 고르는 동안에는 다 보인다(page.css `li.tuck`)
+    let tucked: HashSet<usize> = if lo == today {
+        rows.iter().enumerate().filter(|(_, r)| r.0 == "carried").skip(LATE_SHOW).map(|(i, _)| i).collect()
+    } else {
+        HashSet::new()
+    };
+    let tuck = |i: usize, li: String| if tucked.contains(&i) { li.replacen(r#"<li class=""#, r#"<li class="tuck "#, 1) } else { li };
     // 남은 일은 프로젝트(없으면 영역)끼리 모아 두고, 이름은 할 일 화면처럼 제목 뒤 칩으로 적는다. 칩이 그 상세 화면으로 간다.
     // 어디에도 안 속한 일은 맨 위에 둔다
     let (mut left, mut groups, mut done) = (Vec::new(), IndexMap::<&str, Vec<String>>::new(), Vec::new());
-    for r in rows.iter().filter(|r| !hidden(r)) {
+    for (i, r) in rows.iter().enumerate().filter(|(_, r)| !hidden(r)) {
         let place = place_of(r.1)?;
         if r.0 == "done" {
             done.push(task_row(r.0, r.1, &r.2, true, true)?);
         } else if !truthy(place) {
-            left.push(task_row(r.0, r.1, &r.2, true, false)?);
+            left.push(tuck(i, task_row(r.0, r.1, &r.2, true, false)?));
         } else {
             let name = s_of(place)?;
             // 할 일 자료에는 프로젝트 번호가 없어 함께 받은 목록에서 이름으로 번호를 찾는다. 이름만으로 이으면 숫자뿐인 이름이 번호로 읽힌다.
@@ -910,15 +922,21 @@ fn day_grid(d: &Value, tiles: &Value, plan: &Agenda<'_>, lo: Date, hi: Date, tod
                 }
             }
             let tag = format!(r#" <a class="pj" href="/project/{key}">{}</a>"#, e(name));
-            groups.entry(name).or_default().push(task_row_tagged(r.0, r.1, &r.2, true, &tag)?);
+            groups.entry(name).or_default().push(tuck(i, task_row_tagged(r.0, r.1, &r.2, true, &tag)?));
         }
     }
     left.extend(groups.into_values().flatten());
     let shut = fold("done", "완료", &done);
     let bulk = if lo == today { bulk_bar(&rows, today)? } else { String::new() };
     // 더하는 칸은 맨 위 한 줄(`quick_add`)에 있다. 옮기기 단추의 답은 이 카드의 `.said` 에 적힌다
+    // 빈 details 라 1분 새로 고침에도 펴 둔 채로 남는다(refresh.js 가 id 로 지킨다)
+    let more = if tucked.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<details id="late-more" class="moresw"><summary>밀린 일 {}개 더보기</summary></details>"#, tucked.len())
+    };
     let inner = format!(
-        r#"{bulk}<p class="said" role="status"></p>{}{shut}"#,
+        r#"{bulk}<p class="said" role="status"></p>{}{more}{shut}"#,
         if !left.is_empty() || done.is_empty() { log(&left, "할 일이 없어요") } else { String::new() }
     );
     let tasks = card_opt("task", "할 일", format!("남음 {}", left_count(&rows)), &inner, to("/tasks"));

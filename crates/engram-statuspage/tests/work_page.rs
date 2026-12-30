@@ -161,7 +161,7 @@ fn test_blocked_lines_say_hold_or_decision() {
     assert_not_in(&site.get("/bots").1, "moresw");
 }
 
-/// 맨 위 두 묶음의 줄은 개발 보드 줄 모양이다: 상태 칩, 제목 링크, 제목 뒤 프로젝트 칩, 오른쪽 흐린 글(봇, 남은 시간), 아래 사유 한 줄(잘리므로 title 에 전체).
+/// 맨 위 두 묶음의 줄은 개발 보드 줄 모양이다: 예외 상태 칩(진행 줄에는 없다), 제목 링크, 제목 뒤 프로젝트 칩, 오른쪽 흐린 글(봇, 남은 시간), 아래 사유 한 줄(잘리므로 title 에 전체).
 /// 칸을 세로줄( | )로 이어 붙이지 않는다.
 #[test]
 fn test_top_rows_are_cells_not_piped_text() {
@@ -172,7 +172,7 @@ fn test_top_rows_are_cells_not_piped_text() {
     assert_eq!(cards.matches(r#"<li class="wrow">"#).count(), 5);
     assert_in(
         cards,
-        r#"<li class="wrow"><span class="state doing">진행</span><span class="wt"><a href="/item/31">돌고 있는 일</a> <span class="pj">큰 일</span></span><span class="wmeta"><span>codex</span><span>1시간 3"#,
+        r#"<li class="wrow"><span class="wt"><a href="/item/31">돌고 있는 일</a> <span class="pj">큰 일</span></span><span class="wmeta"><span>codex</span><span>1시간 3"#,
     );
     assert_in(
         cards,
@@ -296,9 +296,18 @@ fn project_tasks() -> [Value; 2] {
 
 #[test]
 fn test_row_has_stage_and_owner() {
-    let got = project_task(&mut Calls::new(), &row_task(), Some(&project_tasks()[0]));
-    // 상태는 줄 끝 칸 맨 앞의 칩이고, 봇 화면과 개발 보드와 같은 클래스다
-    assert_in(&got, r#"<span class="badge"><span class="state doing">진행</span> codex</span>"#);
+    let mut c = Calls::new();
+    // 진행은 정상 상태라 칩 없이 맡은 봇 이름만 적는다(UI 규칙 6)
+    let got = project_task(&mut c, &row_task(), Some(&project_tasks()[0]));
+    assert_in(&got, r#"<span class="badge">codex</span>"#);
+    assert_not_in(&got, r#"class="state"#);
+    // 대기(앞일을 기다림)는 흐린 글자다
+    let waiting = project_task(&mut c, &row_task(), Some(&row(21, "남은 할 일", "waiting", json!({}))));
+    assert_in(&waiting, r#"<span class="badge">대기</span>"#);
+    assert_not_in(&waiting, r#"class="state"#);
+    // 손이 가야 하는 단계는 줄 끝 칸 맨 앞의 칩이고, 봇 화면과 개발 보드와 같은 클래스다
+    let review = project_task(&mut c, &row_task(), Some(&row(21, "남은 할 일", "review", json!({"assignee": "mybot"}))));
+    assert_in(&review, r#"<span class="badge"><span class="state review">검토</span> mybot</span>"#);
 }
 
 /// 막힌 줄의 칩은 작업 칸 kind 를 따른다. 작업 칸이 없으면 막힘이다.

@@ -86,7 +86,10 @@ pub fn work_cards(work: &Value) -> R<String> {
     }
     let live = |r: &Value| -> R<String> {
         let (who, project, left) = (es_or(at(r, "assignee")?)?, es_or(at(r, "project")?)?, e(&time_left(at(r, "until")?)?));
-        Ok(work_row(&state_chip(cli::stage_word(at(r, "stage")?)?), &work_title(r)?, &project, &[&who, &left], "", ""))
+        // 이 카드의 줄은 모두 진행 중이라 「진행」 칩을 달지 않는다(UI 규칙 6). 다른 단계가 섞여 오면 그 칩만 단다
+        let stage = at(r, "stage")?;
+        let chip = if is(stage, "doing") { String::new() } else { state_chip(cli::stage_word(stage)?) };
+        Ok(work_row(&chip, &work_title(r)?, &project, &[&who, &left], "", ""))
     };
     let wait = |r: &Value| -> R<String> {
         let ((chip, why), who, project) = (work_why(r)?, es_or(at(r, "assignee")?)?, es_or(at(r, "project")?)?);

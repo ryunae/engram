@@ -645,10 +645,12 @@ pub fn li(cls: &str, glyph: &str, title_html: &str, badge: &str, lead: &str, id:
 
 pub const NO_BADGE: &str = "<span></span>";
 
-/// 대시보드 「봇이 한 일」 한 줄: 한 일 칩, 제목(`title` 은 그려진 글), 오른쪽 흐린 봇과 시각.
+/// 대시보드 「봇이 한 일」 한 줄: 한 일(흐린 글자, 삭제만 딱지), 제목(`title` 은 그려진 글), 오른쪽 흐린 봇과 시각.
 pub fn bot_li(act: &str, title: &str, who: &str, hm: &str) -> String {
+    // 한 일은 흐린 글자이고 삭제만 딱지다(UI 규칙 6)
+    let del = if act == "삭제" { " del" } else { "" };
     format!(
-        r#"<li class="wrow one"><span class="state">{act}</span><span class="wt">{title}</span><span class="wmeta"><span>{who}</span><span>{hm}</span></span></li>"#
+        r#"<li class="wrow one"><span class="act{del}">{act}</span><span class="wt">{title}</span><span class="wmeta"><span>{who}</span><span>{hm}</span></span></li>"#
     )
 }
 

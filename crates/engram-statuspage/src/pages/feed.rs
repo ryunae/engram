@@ -255,7 +255,7 @@ fn event_line(c: &Value, older: &[Value], source: Option<&Value>, mut line: Line
     Ok(line)
 }
 
-/// 대시보드 「봇이 한 일」의 한 줄. /bots 작업 줄(`work_row`)과 같은 차례다: 한 일 칩, 제목, 프로젝트 칩, 오른쪽 흐린 봇과 시각.
+/// 대시보드 「봇이 한 일」의 한 줄. /bots 작업 줄(`work_row`)과 같은 차례다: 한 일(흐린 글자, 삭제만 칩), 제목, 프로젝트 칩, 오른쪽 흐린 봇과 시각.
 /// 번호와 판(id, v)은 적지 않는다. 제목이 그 항목으로 가는 링크다. 프로젝트 칩은 그 항목이 프로젝트에 들어 있으면 늘 붙는다.
 /// 한 줄로 자르고 전체 글은 `title` 에 둔다.
 pub(super) fn brief(c: &Value, owner: &Value) -> R<String> {
@@ -264,7 +264,7 @@ pub(super) fn brief(c: &Value, owner: &Value) -> R<String> {
         let t = e(text);
         format!(r#"<span title="{t}">{t}</span>"#)
     };
-    let (mut project, mut asked) = (String::new(), "");
+    let mut project = String::new();
     let (act, title) = if is(kind, "document") {
         (RAW, plain(first_line(&cut_text(c, "text")?)))
     } else if is(kind, "purge") {
@@ -295,19 +295,13 @@ pub(super) fn brief(c: &Value, owner: &Value) -> R<String> {
         if let Some(p) = own.or(changes_of(c)?.and_then(|m| m.get("project"))).filter(|p| truthy(p)) {
             project = e(&str_of(p));
         }
-        if is(get(c, "said_by")?, "user") {
-            asked = ASKED;
-        }
         let (place, t) = (if is(get(c, "kind")?, "project") { "project" } else { "item" }, e(&str_of(get(c, "title")?)));
         (line.act, format!(r#"<a href="/{place}/{}" title="{t}">{t}</a>"#, e(&str_of(get(c, "item_id")?))))
     };
     let who = e(&str_of(get(c, "actor")?));
-    // `one` 은 한 줄로 자르는 표시다(page.css `.wrow.one`)
-    Ok(work_row(&state_chip(act.1), &title, &project, &[&who, asked, &e(&time)], "", "").replacen(
-        r#"class="wrow""#,
-        r#"class="wrow one""#,
-        1,
-    ))
+    // 한 일은 칩이 아니라 흐린 글자다. 칩은 삭제에만 단다(/bots 줄과 같은 규칙, UI 규칙 6). `one` 은 한 줄로 자르는 표시다(page.css `.wrow.one`)
+    let act = format!(r#"<span class="act{}">{}</span>"#, if act.0 == GONE.0 { " del" } else { "" }, act.1);
+    Ok(work_row(&act, &title, &project, &[&who, &e(&time)], "", "").replacen(r#"class="wrow""#, r#"class="wrow one""#, 1))
 }
 
 /// 원문 번호에서 그 원문을 품을 줄의 자리로. 만든 줄이 있으면 그 줄, 없으면 그 원문으로 바꾼 줄이다.
@@ -398,11 +392,7 @@ pub(super) fn feed(rows: &[Value], owner: &Value, heads: bool, mixed: Option<&st
         {
             line.meta.insert(0, prop(&str_of(&who(actor, None, owner))));
         }
-        // 「내가 시킴」은 봇이 내 말로 한 줄에만 붙는다. 내가 직접 한 줄은 이름표가 이미 「나」다
-        let mine = mixed.is_some() && actor.is_some_and(|a| same(a, owner));
-        if is(get(c, "said_by")?, "user") && !mine {
-            line.meta.push(mark(ASKED));
-        }
+        // 「내가 시킴」은 줄마다 달지 않는다(UI 규칙 6, 2026-12-30). 봇이 내 말로 한 수는 묶음 머리와 대시보드 카드 머리에 있다
         lines.push(line);
     }
     let folded = lines.iter().filter(|l| l.act.0 == "f-flow").count();
@@ -456,9 +446,9 @@ mod tests {
         items(&json::loads(text).unwrap()).unwrap().to_vec()
     }
 
-    /// 여러 사람의 줄이 섞이는 목록. 줄마다 이름표가 붙고, 「내가 시킴」은 봇이 내 말로 한 줄에만 붙는다.
+    /// 여러 사람의 줄이 섞이는 목록. 줄마다 이름표가 붙고, 「내가 시킴」은 줄마다 달지 않는다(UI 규칙 6).
     #[test]
-    fn names_mark_each_row_and_asked_only_on_bot_rows() {
+    fn names_mark_each_row_without_asked() {
         let row = |id: i64, actor: &str, said: &str| {
             format!(
                 r#"{{"type": "event", "received_at": "2026-11-13T17:4{id}:00+09:00", "actor": "{actor}", "item_id": {id}, "kind": "task",
@@ -475,7 +465,7 @@ mod tests {
             "{}",
             f.html
         );
-        assert_eq!(f.html.matches("내가 시킴").count(), 1, "{}", f.html);
+        assert_eq!(f.html.matches("내가 시킴").count(), 0, "{}", f.html);
         let plain = feed(&rows(&text), &Value::str("user"), false, None).unwrap();
         assert!(!plain.html.contains(r#"<span class="prop">mybot</span>"#), "봇 하나의 화면에는 이름표가 없다");
         // 만든 줄의 프로젝트 이름 딱지는 그 프로젝트의 목록에서만 빠진다
@@ -485,6 +475,20 @@ mod tests {
         assert!(feed(&rows(made), &Value::str("user"), false, None).unwrap().html.contains(chip));
         assert!(feed(&rows(made), &Value::str("user"), false, Some("다른 판")).unwrap().html.contains(chip));
         assert!(!feed(&rows(made), &Value::str("user"), false, Some("판")).unwrap().html.contains(chip));
+    }
+
+    /// 대시보드 「봇이 한 일」 줄의 한 일은 흐린 글자이고, 딱지(칩)는 삭제에만 단다(UI 규칙 6).
+    #[test]
+    fn brief_act_is_dim_word_and_only_delete_is_a_chip() {
+        let made = r#"[{"type": "event", "received_at": "2026-11-13T17:40:00+09:00", "actor": "mybot", "item_id": 9, "kind": "task",
+                        "title": "새 일", "version": 1, "document_id": null, "said_by": "user", "changes": {"title": "새 일"}}]"#;
+        let got = brief(&rows(made)[0], &Value::str("user")).unwrap();
+        assert!(got.starts_with(r#"<li class="wrow one"><span class="act">생성</span>"#), "{got}");
+        assert!(!got.contains(r#"class="state"#) && !got.contains("내가 시킴"), "{got}");
+        let gone = r#"[{"type": "purge", "received_at": "2026-11-13T08:33:00+09:00", "actor": "mybot", "said_by": "bot", "purged_by": "user",
+                        "document_id": 57, "items": 1, "reason": "잘못 넣음", "purge_id": 3}]"#;
+        let got = brief(&rows(gone)[0], &Value::str("user")).unwrap();
+        assert!(got.contains(r#"<span class="act del">삭제</span>"#), "{got}");
     }
 
     fn html(text: &str) -> (String, usize) {
@@ -508,7 +512,7 @@ mod tests {
             concat!(
                 r#"<h3>11월 13일 금요일</h3><ul class="feed"><li class="f-new f-note"><span class="tm">17:43</span><span class="act">생성</span>"#,
                 r#"<span class="what"><span class="typ">메모</span><a href="/item/61">산책을 못 갔다...</a></span>"#,
-                r#"<span class="meta"><span class="tag">#회고</span><span class="tag">#저널/감정</span><span class="badge">내가 시킴</span>"#,
+                r#"<span class="meta"><span class="tag">#회고</span><span class="tag">#저널/감정</span>"#,
                 r#"<span class="ref">61 | v1</span></span></li></ul>"#
             ),
             "원문 줄은 사라지고, 같은 글인 본문, 원문과 빈 칸, 기본 상태, 그날 날짜는 찍지 않는다"
