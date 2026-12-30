@@ -36,7 +36,7 @@
 글이 걸린 노션 프로젝트가 엔그램에 없으면(짝도 같은 이름도 없으면) 프로젝트를 새로 만든다. 영역은 만들지 않는다.
 할 일의 시각은 명료화가 「일정」인 글만 옮긴다(엔그램 할 일에는 시각 칸이 없다).
 노션에 올린 그림·파일(노션 주소는 한 시간이면 죽는다)은 노션에서 새 글을 들일 때와 fill 에서 엔그램에 올린다(그림 /img/번호, 파일
-/file/번호). 엔그램이 받지 않는 그림(2MB 넘음, HEIC 등)은 맥의 sips 로 JPEG 로 줄인다. 10MB 넘는 파일과 못 올린 것은 노션 링크로 둔다.
+/file/번호). 엔그램이 받지 않는 그림(2MB 넘음, HEIC 등)과 512KB 넘는 JPEG 사진은 맥의 sips 로 긴 변 1600px JPEG 로 줄인다. 10MB 넘는 파일과 못 올린 것은 노션 링크로 둔다.
 올린 블록과 주소는 상태 파일(files)에 적어, 노션에서 고친 본문을 옮길 때도 같은 주소로 쓴다. 그림·파일 주소 글은 견줄 값에서 뺀다.
 노션 회의록은 만든 뒤 하루 동안 실행마다 다시 읽는다. 노션은 요약을 쓰거나 다시 써도(녹음을 이어 가면) 페이지 고친 시각을 바꾸지 않는다.
 
@@ -99,6 +99,8 @@ ICON_CALLOUT = {v: k for k, v in reversed(nm.CALLOUT_ICON.items())}
 FILES = {"image", "video", "file", "pdf", "audio"}  # 노션에 올렸으면 엔그램에 올리는 블록
 IMAGE_MAX, FILE_MAX = 2 * 1024 * 1024, 10 * 1024 * 1024  # 엔그램이 받는 크기(/image, /file)
 IMAGE_TOP = 50 * 1024 * 1024  # 받아서 줄여 볼 그림의 한도
+PHOTO_MAX = 512 * 1024  # 이보다 큰 JPEG 사진은 줄인다(폰 사진 3MB 를 그대로 넣으면 시간별 백업이 디스크를 채운다)
+SIDES = (1600, 1024)  # 줄일 때 긴 변 픽셀. 1600 으로도 2MB 를 넘으면 1024
 REF = re.compile(r"!?\[[^\]]*\]\(/(?:img|file)/\d+\)")  # 엔그램에 올린 그림·파일 주소 글
 
 
@@ -326,20 +328,22 @@ def sniff(raw):
 
 
 def shrink(raw):
-    """엔그램이 받지 않는 그림(HEIC 처럼 종류가 다르거나 2MB 를 넘는 것)을 JPEG 로 바꾸고, 그래도 크면 줄인다(맥의 sips). 못 하면 None."""
+    """그림을 JPEG 로 바꾸고 긴 변을 SIDES 까지 줄인다(맥의 sips). 작은 그림은 키우지 않는다. 못 하면 None."""
     with tempfile.TemporaryDirectory() as d:
         src, out = os.path.join(d, "in"), os.path.join(d, "out.jpg")
         with open(src, "wb") as f:
             f.write(raw)
-        for side in (None, 1600, 1024):  # 긴 변 픽셀. 작은 그림을 키우지 않게 처음에는 크기를 그대로 둔다
-            try:
-                r = subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "80", *(["-Z", str(side)] if side else []),
+        try:
+            r = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", src], capture_output=True, text=True, timeout=60)
+            side = max(int(x) for x in re.findall(r"pixel(?:Width|Height): (\d+)", r.stdout))
+            for top in SIDES:
+                r = subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "80", *(["-Z", str(top)] if side > top else []),
                                     src, "--out", out], capture_output=True, timeout=120)
-            except (OSError, subprocess.TimeoutExpired):
-                return None
-            if r.returncode == 0 and 0 < os.path.getsize(out) <= IMAGE_MAX:
-                with open(out, "rb") as f:
-                    return f.read()
+                if r.returncode == 0 and 0 < os.path.getsize(out) <= IMAGE_MAX:
+                    with open(out, "rb") as f:
+                        return f.read()
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            return None
     return None
 
 
@@ -1096,7 +1100,7 @@ class Sync:
                 return self.note(f"너무 커서 못 올린 {kind}(노션 링크로 둠)", page)
             if img:
                 mime = sniff(raw)
-                if not mime or len(raw) > IMAGE_MAX:
+                if not mime or len(raw) > IMAGE_MAX or (mime == "image/jpeg" and len(raw) > PHOTO_MAX):
                     raw, mime = shrink(raw), "image/jpeg"
                     if raw is None:
                         return self.note("JPEG 로 못 줄인 그림(노션 링크로 둠)", page)

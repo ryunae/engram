@@ -2,6 +2,10 @@ import contextlib
 import io
 import json
 import os
+import re
+import shutil
+import struct
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -302,6 +306,32 @@ class Files(unittest.TestCase):
             p = pull(blocks={"n1": [img("i-1")]})
             p.run([("notes", page("n1", "메모"))])
         self.assertEqual(p.eng.calls[0][1:], ("/image", {"mime": "image/jpeg", "hex": b"\xff\xd8\xffjpeg".hex()}))
+
+    def test_big_photos_are_made_smaller(self):
+        small, big = b"\xff\xd8\xff" + b"0" * 100, b"\xff\xd8\xff" + b"0" * ns.PHOTO_MAX
+        self.down.side_effect = [small, big]
+        with mock.patch.object(ns, "shrink", return_value=b"\xff\xd8\xffsmall") as shrink:
+            p = pull(blocks={"n1": [img("i-1"), img("i-2")]})
+            p.run([("notes", page("n1", "메모"))])
+        self.assertEqual(shrink.call_args_list, [mock.call(big)])
+        self.assertEqual([c[2]["hex"] for c in p.eng.calls[:2]], [small.hex(), b"\xff\xd8\xffsmall".hex()])
+
+    @unittest.skipUnless(shutil.which("sips"), "맥의 sips 가 있어야 함")
+    def test_shrink_keeps_small_pictures_small(self):
+        with tempfile.TemporaryDirectory() as d:
+            def made(w, h):
+                src = os.path.join(d, f"{w}.bmp")
+                row = b"\x10\x80\xf0" * w + b"\0" * (-3 * w % 4)
+                with open(src, "wb") as f:
+                    f.write(b"BM" + struct.pack("<IHHI", 54 + len(row) * h, 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, 0, 0, 0, 0, 0) + row * h)
+                with open(src, "rb") as f:
+                    out = ns.shrink(f.read())
+                with open(os.path.join(d, "o.jpg"), "wb") as f:
+                    f.write(out)
+                r = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", os.path.join(d, "o.jpg")], capture_output=True, text=True)
+                return out[:3], tuple(int(x) for x in re.findall(r"pixel(?:Width|Height): (\d+)", r.stdout))
+            self.assertEqual(made(3200, 2400), (b"\xff\xd8\xff", (1600, 1200)))
+            self.assertEqual(made(800, 600), (b"\xff\xd8\xff", (800, 600)))
 
     def test_notion_edit_keeps_the_engram_image(self):
         p = pull(blocks={"n1": [para("내용"), img("i-1")]})
