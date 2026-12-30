@@ -143,7 +143,7 @@ class Markdown(unittest.TestCase):
 
 
 class MeetingNotes(unittest.TestCase):
-    """노션은 회의록 요약을 다 쓴 뒤에도 페이지 고친 시각을 안 바꾼다. 요약이 나올 때까지 다시 읽는다."""
+    """노션은 회의록 요약을 쓰거나 다시 써도 페이지 고친 시각을 안 바꾼다. 만든 뒤 하루 동안 다시 읽는다."""
 
     def go(self, status, created=None, items=(), state=None):
         created = created or ns.iso(ns.dt.datetime.now(ns.dt.timezone.utc))
@@ -158,10 +158,14 @@ class MeetingNotes(unittest.TestCase):
         self.assertEqual((len(p.eng.calls), p.wait), (1, [["notes", "n1"]]))  # 글은 넣고, 요약은 다음에
         body = p.eng.calls[0][2]["items"][0]["body"]
         p = self.go("notes_ready", items=[item(101, "note", "회의", body)], state=p.state)  # 다음 실행: 요약이 나왔다
-        self.assertEqual((p.wait, p.eng.calls[0][2]["changes"]["body"]), ([], "# 회의\n\n## 요약\n\n요점\n\n[녹취록은 노션에서 보기](https://app.notion.com/p/n1#k)"))
+        self.assertEqual(p.eng.calls[0][2]["changes"]["body"], "# 회의\n\n## 요약\n\n요점\n\n[녹취록은 노션에서 보기](https://app.notion.com/p/n1#k)")
 
-    def test_ready_or_old_is_not_read_again(self):
-        self.assertEqual(self.go("notes_ready").wait, [])
+    def test_ready_is_read_again_within_a_day(self):
+        # 요약이 나온 뒤에 녹음을 이어 가면 노션이 요약을 다시 쓴다(12/29 회의). 그래서 요약이 나왔어도 하루 동안은 다시 읽는다
+        self.assertEqual(self.go("notes_ready").wait, [["notes", "n1"]])
+
+    def test_old_is_not_read_again(self):
+        self.assertEqual(self.go("notes_ready", created="2026-12-23T01:00:00.000Z").wait, [])
         self.assertEqual(self.go("transcription_in_progress", created="2026-12-23T01:00:00.000Z").wait, [])
 
 
