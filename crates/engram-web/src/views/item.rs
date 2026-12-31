@@ -30,8 +30,8 @@ use crate::words;
 pub const PREFIX: &str = "/items/";
 /// API 가 한 번에 주는 본문 한 쪽의 길이(넘으면 앞쪽만 온다).
 pub const BODY_EDIT_MAX: usize = 8000;
-/// 제목 길이 한도.
-pub const TITLE_MAX: usize = 300;
+/// 제목 길이 한도. 옛 화면(`edits::check::TITLE_MAX`)과 같은 200자다.
+pub const TITLE_MAX: usize = 200;
 /// 틀 칸 값 길이 한도(하루 기록 `POST /daily` 와 같다).
 pub const FIELD_MAX: usize = 200;
 /// 이어 붙여 한 화면에 보이는 쪽 수. 옛 화면(`screen::JOIN_PARTS`, 노트 한도 40000자를 한 쪽 8000자로 나눈 것)과 같다.

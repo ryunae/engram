@@ -16,6 +16,8 @@ Engram은 세컨드브레인 에이전트 데이터베이스다. 데이터베이
 
 코어 코드는 `crates/`의 Rust 크레이트다. API는 `engram-api`, CLI는 `engram-cli`, 화면은 `engram-statuspage`, 공유 링크를 여는 공개 서버는 `engram-share`, 운영 도구는 `engram-ops`, 모델 서버는 `engram-models`다. 화면은 API의 클라이언트이고 DB에 붙지 않는다. 새 화면 `engram-web`(따로 8772)은 만들다 멈췄고, 옛 화면 `engram-statuspage`로 돌아가 걷어낼 예정이다. 스키마는 `engram/migrations/`의 SQL이고, DB 함수의 원본은 `engram/functions/<스키마>/<이름>.sql`이다. `engram-migrate`는 마이그레이션을 끝까지 올린 뒤 함수 파일을 한 트랜잭션에서 모두 다시 깐다. 077부터 마이그레이션은 함수를 만들지 않고, 인자나 반환형이 바뀔 때의 `drop function`만 맡는다. 코어는 볼트 경로, 볼트 파일, 옵시디언 설정을 읽지 않는다.
 
+제목은 빈 글만 거절한다(API 쓰기와 `core.normalize`). 길이 한도는 화면에만 있고 옛 화면과 새 화면 모두 1~200자다. `[[이름]]`으로 잇는 이름 한도(API `/names`)와 같은 값이다. API와 DB가 길이를 막지 않는 것은 봇의 남기기, 노션 동기화, 가져오기가 API로 쓰기 때문이다. 길이로 거절하면 그 쓰기가 통째로 실패한다. 화면에서 긴 제목을 고칠 때는 한도 안으로 줄인다.
+
 ## 번호
 
 코어의 번호는 둘뿐이다. 원문은 `documents.id`이고, 항목은 `items.id`다. `source_key`는 호출자가 같은 시도를 다시 보낼 때 쓰는 표식이다. 코어는 그 표식의 내용을 해석하지 않는다.

@@ -28,7 +28,8 @@ pub const INCLUDE_OUT: &str = "제외";
 /// 본문 한도(옛 화면 NOTE_MAX 와 같다)와 줄거리 한도(옛 화면 SUMMARY_MAX).
 pub const BODY_MAX: usize = 40_000;
 pub const SYNOPSIS_MAX: usize = 2000;
-pub const TITLE_MAX: usize = 300;
+/// 원고 글 제목 한도. 옛 화면(`edits::check::TITLE_MAX`)과 같은 200자다.
+pub const TITLE_MAX: usize = 200;
 /// 파일로 받기 형식(`engram-compile`): (값, 단추 글자).
 pub const FORMATS: [(&str, &str); 5] = [("txt", "TXT"), ("docx", "DOCX"), ("hwpx", "HWPX"), ("pdf", "PDF"), ("epub", "EPUB")];
 /// 옮길 곳의 「맨 뒤」 값.

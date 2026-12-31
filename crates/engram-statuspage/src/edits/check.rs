@@ -45,11 +45,16 @@ pub(super) fn hides(t: &str, allow: &str) -> bool {
     t.chars().any(|c| hidden(c) && !allow.contains(c))
 }
 
+/// 제목 글자 수 한도(1~200). 새 화면도 같은 값이고, `[[이름]]` 으로 잇는 이름 한도(API `/names`)와 같다.
+/// API 와 DB 는 빈 제목만 거절한다. 봇의 남기기, 노션 동기화, 가져오기가 API 로 쓰는데 길이로 거절하면 그 쓰기가 통째로
+/// 실패하기 때문이다(DESIGN 「코어」). 화면에서 고칠 때는 이 한도 안으로 줄인다.
+pub(crate) const TITLE_MAX: usize = 200;
+
 pub(super) fn title_of(v: &Value) -> F<String> {
     let t = clean(v)?;
     let bidi = |c| matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
     let unseen = t.chars().any(|c| bidi(c) || (hidden(c) && !matches!(c, '\u{200c}' | '\u{200d}')));
-    if !(1..=200).contains(&chars(&t)) || unseen || !visible(&t) {
+    if !(1..=TITLE_MAX).contains(&chars(&t)) || unseen || !visible(&t) {
         return Err(Bad);
     }
     Ok(t)
