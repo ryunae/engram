@@ -161,6 +161,11 @@ impl App {
     }
 }
 
+/// 경로표 소스에서 길을 뽑는 시험 도우미. 통합 시험(`tests/common/routes.rs`)과 같은 파일이다.
+#[cfg(test)]
+#[path = "../tests/common/routes.rs"]
+mod source_routes;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,8 +209,8 @@ mod tests {
     #[test]
     fn remote_is_narrow() {
         let who = |v: &[&str]| Who { actor: "bot".into(), scopes: v.iter().map(|x| (*x).to_owned()).collect() };
-        for p in GET_PATHS {
-            assert_eq!(remote_route("GET", p), ["/find", "/item", "/health", "/agenda", "/todos", "/brief"].contains(p), "{p}");
+        for p in &source_routes::gets() {
+            assert_eq!(remote_route("GET", p), ["/find", "/item", "/health", "/agenda", "/todos", "/brief"].contains(&p.as_str()), "{p}");
         }
         for p in ["/find", "/item", "/health", "/agenda", "/todos", "/brief", "/capture"] {
             assert!(!remote_route("POST", p) && !remote_route("PUT", p), "{p}");
@@ -222,8 +227,8 @@ mod tests {
     #[test]
     fn rondo_is_narrow() {
         let who = |v: &[&str]| Who { actor: "rondo".into(), scopes: v.iter().map(|x| (*x).to_owned()).collect() };
-        for p in GET_PATHS {
-            assert_eq!(rondo_route("GET", p), ["/brief", "/memories"].contains(p), "{p}");
+        for p in &source_routes::gets() {
+            assert_eq!(rondo_route("GET", p), ["/brief", "/memories"].contains(&p.as_str()), "{p}");
         }
         for p in ["/brief", "/memories", "/rondo", "/rondo/switch"] {
             assert!(!rondo_route("POST", p) && !rondo_route("PUT", p), "{p}");
@@ -237,96 +242,21 @@ mod tests {
         assert!(engram_core::module::needs_token("rondo"));
     }
 
-    /// read·work 토큰 봇이 하던 읽기는 그대로 된다. 지금 있는 GET 경로 전부.
+    /// read·work 토큰 봇이 하던 읽기는 그대로 된다. 경로표 소스의 GET 경로 가운데 주인·장부·연결 길 밖의 전부이고,
+    /// 그 안쪽 길은 read 가 아니다. 새 GET 길은 저절로 이 시험에 들어온다.
     #[test]
     fn bot_reads_unchanged() {
         let bot = ["read".to_owned(), "work".to_owned()];
-        for p in GET_PATHS {
+        let reads = source_routes::bot_gets();
+        assert!(reads.iter().any(|p| p == "/type/items") && !reads.iter().any(|p| p == "/shares"), "{reads:?}");
+        for p in &reads {
             assert_eq!(need("GET", p), "read", "{p}");
             assert!(allows(&bot, need("GET", p)), "{p}");
         }
+        for p in source_routes::gets().iter().filter(|p| !reads.contains(p)) {
+            assert_ne!(need("GET", p), "read", "{p}");
+        }
     }
-
-    /// 경로표(`routes`)의 GET 경로와 http.rs 가 바로 받는 /health·/find·/brief.
-    pub(crate) const GET_PATHS: &[&str] = &[
-        "/health",
-        "/find",
-        "/brief",
-        "/item",
-        "/item/versions",
-        "/item/version",
-        "/item/version/compare",
-        "/items",
-        "/today",
-        "/day",
-        "/period",
-        "/agenda",
-        "/todos",
-        "/projects",
-        "/project",
-        "/days",
-        "/triage",
-        "/proposals",
-        "/proposal",
-        "/sets",
-        "/set",
-        "/stars",
-        "/star",
-        "/memories",
-        "/brief/reads",
-        "/resolve",
-        "/links",
-        "/names",
-        "/unlinked",
-        "/dangling",
-        "/section_refs",
-        "/highlights",
-        "/journal",
-        "/changes",
-        "/activity",
-        "/trend",
-        "/progress",
-        "/types",
-        "/daily",
-        "/routines",
-        "/board",
-        "/tags",
-        "/note_tree",
-        "/prefs",
-        "/recent",
-        "/image",
-        "/file",
-        "/rejects",
-        "/work",
-        "/work/start",
-        "/work/now",
-        "/work/overview",
-        "/work/board",
-        "/work/unsaid",
-        "/ms/children",
-        "/ms/scene",
-        "/ms/words",
-        "/ms/tree",
-        "/ms/books",
-        "/ms/daily",
-        "/ms/library",
-        "/ms/find",
-        "/ms/find-exact",
-        "/ms/context",
-        "/ms/snapshots",
-        "/ms/snapshot",
-        "/ms/snapshot/compare",
-        "/ms/proposals",
-        "/ms/proposal",
-        "/ms/findings",
-        "/ms/spots",
-        "/agent/assign",
-        "/agent/models",
-        "/agent/runs",
-        "/agent/spend",
-        "/agent/reports",
-        "/agent/jobs",
-    ];
 
     #[test]
     fn pins_ask_for_the_module_scope() {

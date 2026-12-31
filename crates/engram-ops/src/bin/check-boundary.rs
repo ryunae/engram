@@ -625,7 +625,8 @@ mod tests {
                 && !r.hit("home-path", &format!("open https://a.example{home}alice {{site}}{home}x"))
         );
         let (pw, pg) = ("pass".to_owned() + "word", "postgres".to_owned() + "://app");
-        for bad in [format!("{pw} = \"hunter2\""), format!("export PG{} = hunter2", pw.to_uppercase()), format!("url = {pg}:hunter2@db/x")] {
+        for bad in [format!("{pw} = \"hunter2\""), format!("export PG{} = hunter2", pw.to_uppercase()), format!("url = {pg}:hunter2@db/x")]
+        {
             assert!(r.hit("password", &bad), "{bad}");
         }
         for good in [

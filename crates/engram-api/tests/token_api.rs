@@ -2,6 +2,7 @@
 
 mod common;
 
+use common::routes::bot_gets;
 use common::{s, start_api, strs};
 use engram_testkit::db::{TestDb, base};
 use engram_testkit::{Tmp, Value, json};
@@ -112,8 +113,8 @@ fn owner_scope_only_for_the_owner() {
     );
 }
 
-/// read·work 토큰 봇은 지금 있는 GET 경로를 모두 지나간다(토큰 거절 401·403 이 없다).
-/// 장부 범위(ledger)만 가진 토큰은 코어 읽기를 못 한다.
+/// read·work 토큰 봇은 주인·장부·연결 길 밖의 GET 경로를 모두 지나간다(토큰 거절 401·403 이 없다).
+/// 길 목록은 경로표 소스에서 뽑는다(`common::routes`). 장부 범위(ledger)만 가진 토큰은 코어 읽기를 못 한다.
 #[test]
 fn bot_read_work_reads_everything_it_did() {
     let db = TestDb::migrated("token_reads");
@@ -124,87 +125,15 @@ fn bot_read_work_reads_everything_it_did() {
     let (bot, _) = make(&db, 3, "grokbot", &["read", "work"]);
     let (books, _) = make(&db, 4, "grokbot", &["ledger"]);
     let auth = |t: &str| format!("Bearer {t}");
-    for path in GET_PATHS {
+    let paths = bot_gets();
+    for want in ["/type/items", "/drift", "/timings", "/stars/merge", "/memories", "/brief"] {
+        assert!(paths.iter().any(|p| p == want), "{want} 가 봇 읽기 목록에 없다");
+    }
+    assert!(!paths.iter().any(|p| p == "/shares" || p == "/band" || p.starts_with("/ledger/")), "주인 길이 섞였다: {paths:?}");
+    for path in &paths {
         let (st, body) = api.call("GET", path, None, &[("Authorization", &auth(&bot))]);
         assert!(st != 401 && st != 403, "{path} {st} {body}");
     }
     let (st, body) = api.call("GET", "/items", None, &[("Authorization", &auth(&books))]);
     assert_eq!((st, body["error"].as_str()), (403, Some("token_scope")));
 }
-
-/// `engram-api` 의 `token::GET_PATHS` 와 같은 목록(경로표의 GET 경로와 /health·/find·/brief).
-const GET_PATHS: &[&str] = &[
-    "/health",
-    "/find",
-    "/brief",
-    "/item",
-    "/item/versions",
-    "/item/version",
-    "/item/version/compare",
-    "/items",
-    "/today",
-    "/day",
-    "/period",
-    "/agenda",
-    "/todos",
-    "/projects",
-    "/project",
-    "/days",
-    "/triage",
-    "/stars",
-    "/star",
-    "/memories",
-    "/brief/reads",
-    "/resolve",
-    "/links",
-    "/names",
-    "/unlinked",
-    "/dangling",
-    "/section_refs",
-    "/highlights",
-    "/journal",
-    "/changes",
-    "/activity",
-    "/trend",
-    "/progress",
-    "/types",
-    "/daily",
-    "/routines",
-    "/board",
-    "/tags",
-    "/note_tree",
-    "/prefs",
-    "/recent",
-    "/image",
-    "/file",
-    "/rejects",
-    "/work",
-    "/work/start",
-    "/work/now",
-    "/work/overview",
-    "/work/board",
-    "/work/unsaid",
-    "/ms/children",
-    "/ms/scene",
-    "/ms/words",
-    "/ms/tree",
-    "/ms/books",
-    "/ms/daily",
-    "/ms/library",
-    "/ms/find",
-    "/ms/find-exact",
-    "/ms/context",
-    "/ms/snapshots",
-    "/ms/snapshot",
-    "/ms/snapshot/compare",
-    "/ms/proposals",
-    "/ms/proposal",
-    "/ms/findings",
-    "/ms/spots",
-    "/agent/assign",
-    "/agent/models",
-    "/agent/runs",
-    "/agent/spend",
-    "/agent/reports",
-    "/agent/jobs",
-];
