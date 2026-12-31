@@ -287,7 +287,7 @@ target/release/engram-migrate --config config/engram.toml
 
 DB 함수의 원본은 `engram/functions/<스키마>/<이름>.sql`이다. `engram-migrate`는 마이그레이션을 끝까지 올린 뒤 그 폴더의 함수를 한 트랜잭션에서 모두 다시 깐다. 마이그레이션(077부터)은 표·열·데이터와 `drop function`만 맡는다. 함수만 다시 깔 때는 `engram-migrate --config … --functions-only`이고, 함수를 되돌릴 때는 그 폴더를 옛 커밋으로 맞춘 뒤 같은 명령을 돈다. 함수 파일을 지웠는데 그 이름의 함수가 DB에 남아 있으면(원장 `public.function_sources`에는 있고 파일은 없음) 다시 깔기가 멈추고 아무 함수도 바꾸지 않는다. 다시 깔기는 파일이 있는 함수만 덮으니 지운 함수가 몰래 남기 때문이다. 지운 함수면 마이그레이션에 `drop function`을 쓴다. 옛 판으로 되돌리며 새 판의 함수를 남겨 둘 때는 `--keep-missing`을 더한다. 그 함수의 원장 줄도 남아 다음 다시 깔기가 또 알린다.
 
-`target/release/engram --config config/engram.toml`로 띄우고 `curl -s 127.0.0.1:8765/health`의 `writable`이 `true`면 된다.
+`target/release/engram --config config/engram.toml`로 띄우고 `curl -s 127.0.0.1:8765/health`의 `writable`이 `true`면 된다. 견본은 `engram_require_token = true`라서 토큰 없는 쓰기는 401이다. 화면과 CLI로 쓰기 전에 소유자 토큰을 만든다: `target/release/engram-token --config config/engram.toml --new <owner_actor> --scope owner --out <token_dir>/<owner_actor>`(위 「토큰」).
 
 `/health`의 `functions`는 DB 함수(plpgsql)가 답하는지다. `false`면 `ok`와 `writable`이 `false`이고 `write_block_reason`이 `functions_down`이며 503이다. `embed`와 `rerank`는 모델 서버가 지금 답할 때만 `true`다. 쓰기까지 돼야 하는 확인은 `/health?strict=1`을 쓴다. `writable`이 `false`면 503이고, `strict`가 없으면 읽기 전용 정비와 정본이 아닌 호스트는 200이다.
 
