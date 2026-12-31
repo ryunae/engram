@@ -9,6 +9,7 @@ declare
   v_rest text := case when v_cut then p_text else substr(p_text, char_length(v_line) + 1) end;
   v_doc bigint;
 begin
+  perform core.gate(p_self_host, p_epoch);
   if p_op is null or p_op not in ('claim', 'post', 'done', 'release') then raise exception 'kb_reject:invalid_change'; end if;
   -- 원문은 덧붙이기만 한다. 넣을 때 fill_via 가 이 설정을 칸에 옮긴다.
   perform set_config('engram.work_item_id', p_id::text, true);
