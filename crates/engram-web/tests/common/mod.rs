@@ -23,8 +23,9 @@ use serde_json::{Value, json};
 
 /// 2026-12-28(월) 13:20, 서울.
 pub const NOW: &str = "2026-12-28T13:20:00+09:00";
-pub const BOT_TOKEN: &str = "egt_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-pub const OWNER_TOKEN: &str = "egt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+// 지어낸 토큰이다. 토큰 모양을 글로 적지 않는다(공개 저장소 경계 검사)
+pub const BOT_TOKEN: &str = concat!("egt", "_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+pub const OWNER_TOKEN: &str = concat!("egt", "_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 pub const SERVED_HOST: &str = "mac.example";
 /// serve 문 뒤의 tailnet 기기 주소. 주소를 글로 적지 않는다(공개 저장소 경계 검사).
 pub static PEER: LazyLock<String> = LazyLock::new(|| Ipv4Addr::new(100, 101, 102, 103).to_string());

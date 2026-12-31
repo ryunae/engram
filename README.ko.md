@@ -175,17 +175,20 @@ gh pr view <번호> --json title,body --jq '.title, .body' | ~/engram/current/ch
 
 | 규칙 | 걸리는 것 | 자리 표시 |
 |---|---|---|
-| `home-path` | `/Users/<이름>` | `/Users/YOURNAME` |
+| `home-path` | `/Users/<이름>`, `/home/<이름>`(주소 안의 `/home/`은 뺌) | `/Users/YOURNAME`, `/home/YOURNAME` |
 | `launchd-label` | `com.<낱말>.` 이름표 | `com.example.` |
 | `tailnet-host` | `*.ts.net` | `*.example.ts.net` |
 | `cgnat-ip` | 100.64.0.0/10 안의 IPv4 | 없음 |
 | `email` | 이메일 주소 | `*@users.noreply.github.com`, `noreply@anthropic.com`, `@example.` 도메인 |
 | `age-key` | `age1` 공개키 | 없음 |
+| `age-secret` | `AGE-SECRET-KEY-1` 개인키 | 없음 |
+| `bot-token` | `egt_` 뒤 16진수 64자인 API 토큰 | 없음(시험 값은 조각을 이어 만든다) |
+| `password` | 설정 줄 모양의 비밀번호(`password = …`, `export PGPASSWORD=…`, 열쇠 이름이 password·passwd로 끝남)와 `postgres://<이름>:<비밀번호>@` | 값이 `$`, `<`, `{`, `:`로 시작하는 자리 표시. `password_file`은 걸리지 않는다 |
 | `author-email` | `--push`·`--commits`에서 noreply가 아닌 작성자 이메일 | `*@users.noreply.github.com`, `noreply@anthropic.com`(클라우드 세션) |
 
 `--push`(pre-push 훅)는 원격 추적 브랜치에 이미 있는 커밋을 빼고 본다. 그래서 클라우드에서 밀어 올린 커밋은 맥 훅이 보지 못한다. 대신 `bin/engram-merge`가 머지 전에 `--commits <바탕>..<PR 머리>`로 PR 커밋 전부를 본다. 여기서 걸리면 main에 들어가지 않는다.
 
-규칙에서 빼 줄 파일은 스크립트의 `EXEMPT`에만 이유와 함께 적는다. 지금은 이 검사의 시험 파일 하나다.
+규칙에서 빼 주는 파일은 없다. 시험에 걸리는 견본이 필요하면 지어낸 값을 조각으로 이어 만든다(`crates/engram-ops/tests/check_boundary.rs`).
 
 누구나 일반 규칙만으로 돌릴 수 있다. 관리자는 공개하지 않는 금지어 목록을 더 건다. 목록은 한 줄에 하나, `#`은 주석이고, 대소문자를 가리지 않고 파일 내용과 경로에서 찾는다. 경로가 디렉터리면 그 안의 `*.txt`를 모두 읽는다. 가리킨 목록이 없으면 2로 멈춘다.
 

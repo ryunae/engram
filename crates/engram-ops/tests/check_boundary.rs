@@ -13,6 +13,7 @@ const NOREPLY: &str = "1+tester@users.noreply.github.com";
 const HOME_ALICE: &str = concat!("/Us", "ers/alice");
 const MAIL_ALICE: &str = concat!("alice", "@corp.co.kr");
 const ACME: &str = concat!("com.", "acme.engram");
+const LINUX_ALICE: &str = concat!("/ho", "me/alice");
 
 /// 바깥 환경을 비우고 PATH 만 물려받는다.
 fn env(cmd: &mut Command, root: &Path, extra: &[(&str, &str)]) -> (i32, String, String) {
@@ -95,6 +96,11 @@ fn cases() -> Vec<(&'static str, String, &'static str)> {
             "mail a@example.com, 1+x@users.noreply.github.com, noreply@anthropic.com, postgresql@18.plist",
         ),
         ("age-key", format!("key age1{}", "q".repeat(58)), "key age1…"),
+        ("home-path", format!("cd {LINUX_ALICE}/engram"), "cd /home/YOURNAME/engram, open https://a.example/home/x"),
+        ("age-secret", format!("key AGE-SECRET-KEY-1{}", "Q".repeat(58)), "key AGE-SECRET-KEY-1…"),
+        ("bot-token", format!("Bearer egt_{}", "0a".repeat(32)), "Bearer egt_…"),
+        ("password", concat!("pass", "word = \"hunter2\"").into(), "password_file = \"~/.secrets/app.pw\"\npassword = \"$PW\""),
+        ("password", concat!("url = postgres://app:", "hunter2@db/x").into(), "url = postgres://app@db/x"),
     ]
 }
 
@@ -109,8 +115,8 @@ fn check_boundary() {
     let (rc, out) = r.run(&["--tracked"]);
     t.check_d("C1 깨끗한 저장소는 0, 출력 없음", rc == 0 && out.is_empty(), &out);
 
-    for (rule, bad, good) in cases() {
-        let r = Repo::new(&root, &format!("rule-{rule}"));
+    for (i, (rule, bad, good)) in cases().into_iter().enumerate() {
+        let r = Repo::new(&root, &format!("rule-{i}-{rule}"));
         r.write("docs/a.txt", &format!("첫 줄\n{bad}\n"));
         r.write("docs/b.txt", &format!("{good}\n"));
         r.commit();

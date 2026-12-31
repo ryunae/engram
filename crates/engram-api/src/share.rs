@@ -113,12 +113,13 @@ impl App {
         let item = need_int(&d, "item")?;
         let days = days_of(&d)?.map_or("null".to_owned(), |n| n.to_string());
         let token = fresh_token()?;
+        let tok = engram_core::pg::lit_str(&token);
         // `type` 이 있으면 틀로 받는 링크다. 칸 정의는 DB 가 그 틀의 칸에서 뜬다(`fields` 는 받지 않는다)
         let sql = match (d.get("type"), d.get("fields")) {
             (Some(Value::Str(t)), None) if !t.is_empty() && t.chars().count() <= 200 => {
-                format!("select share.form_create_for_type({w}, {item}, '{token}', {days}, {})", engram_core::pg::lit_str(t))
+                format!("select share.form_create_for_type({w}, {item}, {tok}, {days}, {})", engram_core::pg::lit_str(t))
             }
-            (None, Some(fields @ Value::List(_))) => format!("select share.form_create({w}, {item}, '{token}', {days}, {})", jsonb(fields)),
+            (None, Some(fields @ Value::List(_))) => format!("select share.form_create({w}, {item}, {tok}, {days}, {})", jsonb(fields)),
             _ => return Err(bad("fields 나 type 가운데 하나")),
         };
         let Value::Dict(mut m) = self.sj(&sql).await? else { return Err(Fail::Crash("TypeError: share.form_create")) };
@@ -193,7 +194,8 @@ impl App {
         let item = need_int(&d, "item")?;
         let days = days_of(&d)?.map_or("null".to_owned(), |n| n.to_string());
         let token = fresh_token()?;
-        let out = self.sj(&format!("select share.create({w}, {item}, '{token}', {days})")).await?;
+        let tok = engram_core::pg::lit_str(&token);
+        let out = self.sj(&format!("select share.create({w}, {item}, {tok}, {days})")).await?;
         let Value::Dict(mut m) = out else { return Err(Fail::Crash("TypeError: share.create")) };
         m.insert("path".to_owned(), Value::str(format!("/s/{token}")));
         m.insert("token".to_owned(), Value::str(token));
