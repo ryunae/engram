@@ -113,3 +113,44 @@ fn upto_an_older_version_leaves_functions_alone() {
     assert!(!stdout(&o).contains("다시 깖"), "{}", stdout(&o));
     assert_eq!(db.scalar("select to_regclass('public.function_sources') is null").unwrap(), "t");
 }
+
+/// 원장에 있는데 파일이 없고 DB 에 남은 함수가 있으면 다시 깔기가 멈춘다(지운 파일의 함수가 몰래 남지 않게).
+/// `--keep-missing` 이면 남긴 채 깔고 원장 줄도 남긴다. 마이그레이션처럼 `drop function` 으로 지우면 원장 줄이 빠진다.
+#[test]
+fn missing_file_with_a_live_function_halts() {
+    let db = TestDb::migrated("functions_missing");
+    let n_files = files().len().to_string();
+    db.run(
+        "create function core.zz_gone() returns int language sql as $$ select 1 $$; \
+            insert into public.function_sources (path, sha256) values ('core/zz_gone.sql', 'x');",
+    )
+    .unwrap();
+    let migrate = |extra: &[&str]| {
+        let mut args = vec!["--config".to_owned(), base().path.to_string_lossy().into_owned(), "--db".to_owned(), db.name.clone()];
+        args.extend(extra.iter().map(|s| (*s).to_owned()));
+        Command::new(env!("CARGO_BIN_EXE_engram-migrate")).args(&args).output().unwrap()
+    };
+    let ledger = || db.scalar("select count(*) from public.function_sources").unwrap();
+    let alive = || db.scalar("select to_regprocedure('core.zz_gone()') is not null").unwrap();
+    let total = (files().len() + 1).to_string();
+
+    for extra in [&["--functions-only"][..], &[]] {
+        let o = migrate(extra);
+        assert_eq!(o.status.code(), Some(1), "{extra:?} {}", stdout(&o));
+        assert!(
+            stdout(&o).contains("멈춤") && stdout(&o).contains("core/zz_gone.sql") && !stdout(&o).contains("다시 깖"),
+            "{}",
+            stdout(&o)
+        );
+        assert_eq!((ledger(), alive()), (total.clone(), "t".to_owned()), "멈추면 원장도 함수도 그대로");
+    }
+
+    let o = migrate(&["--functions-only", "--keep-missing"]);
+    assert!(o.status.success() && stdout(&o).contains("다시 깖") && stdout(&o).contains("core/zz_gone.sql"), "{}", stdout(&o));
+    assert_eq!((ledger(), alive()), (total, "t".to_owned()), "남긴 함수의 원장 줄도 남는다");
+
+    db.run("drop function core.zz_gone();").unwrap();
+    let o = migrate(&["--functions-only"]);
+    assert!(o.status.success() && stdout(&o).contains("다시 깖"), "{}", stdout(&o));
+    assert_eq!(ledger(), n_files, "지운 함수의 원장 줄은 빠진다");
+}

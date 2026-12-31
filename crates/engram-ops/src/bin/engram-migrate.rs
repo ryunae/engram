@@ -84,16 +84,69 @@ fn function_files(folder: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     Ok(got)
 }
 
+/// 원장(`function_sources`)에 있는데 파일이 없고 DB 에 그 이름의 함수가 아직 있는 줄. `paths` 는 지금 함수 파일의 상대 경로다.
+/// 마이그레이션의 `drop function` 으로 지운 함수는 DB 에 없으니 걸리지 않는다.
+fn missing_sql(paths: &str) -> String {
+    format!(
+        "select s.path from public.function_sources s \
+         where s.path <> all({paths}) \
+           and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace \
+                       where n.nspname = split_part(s.path, '/', 1) \
+                         and p.proname = regexp_replace(split_part(s.path, '/', 2), '\\.sql$', ''))"
+    )
+}
+
 /// 함수 파일을 모두 한 트랜잭션에서 다시 깐다. 하나라도 실패하면 함수는 하나도 바뀌지 않는다.
 /// 함수끼리의 순서는 보지 않는다(`check_function_bodies = off`). 원장은 지금 깔린 파일과 sha 다.
-fn apply_functions(pg: &Pg, folder: &Path) -> Result<u8, String> {
+///
+/// 파일을 지웠는데 함수가 DB 에 남아 있으면(원장에는 있고 파일은 없음) 멈춘다. 다시 깔기는 파일이 있는 함수만 덮어
+/// 지운 함수가 몰래 남기 때문이다. 지운 함수면 마이그레이션에 `drop function` 을 쓴다. 옛 판으로 되돌리는 중이라
+/// 새 판의 함수를 남겨 두려면 `keep_missing` 이다. 그 함수의 원장 줄도 남아서 다음 다시 깔기가 또 알린다.
+fn apply_functions(pg: &Pg, folder: &Path, keep_missing: bool) -> Result<u8, String> {
     let files = function_files(folder)?;
     if files.is_empty() {
         return Ok(0);
     }
     pg.run(FUNCTIONS_BOOTSTRAP).map_err(|e| e.to_string())?;
-    let mut script = String::from(
-        "begin;\nselect pg_advisory_xact_lock(hashtext('kb-migrate'));\nset local check_function_bodies = off;\ndelete from public.function_sources;\n",
+    let paths = format!("array[{}]::text[]", files.iter().map(|(rel, _)| lit_str(rel)).collect::<Vec<_>>().join(", "));
+    let missing = pg.json(&missing_sql(&paths)).map_err(|e| e.to_string())?;
+    let missing: Vec<String> = match &missing {
+        Value::List(rows) => rows
+            .iter()
+            .filter_map(|r| match r {
+                Value::Dict(m) => match m.get("path") {
+                    Some(Value::Str(p)) => Some(p.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    if !missing.is_empty() && !keep_missing {
+        out(&format!(
+            "멈춤: 함수 파일이 없는데 DB 에 남은 함수: {}. 지운 함수면 마이그레이션에 drop function 을 쓴다. \
+             옛 판으로 되돌리는 중이면 --keep-missing 으로 남긴 채 다시 깐다. 함수는 바뀌지 않았다",
+            missing.join(", ")
+        ));
+        return Ok(1);
+    }
+    if !missing.is_empty() {
+        out(&format!("파일 없는 함수를 남김(--keep-missing): {}", missing.join(", ")));
+    }
+    // 위에서 본 뒤 잠금을 잡기 전에 바뀌었을 수 있어 트랜잭션 안에서 한 번 더 본다
+    let guard = if keep_missing {
+        String::new()
+    } else {
+        format!(
+            "do $kb$ begin if exists ({}) then raise exception 'kb_reject:function_file_missing'; end if; end $kb$;\n",
+            missing_sql(&paths)
+        )
+    };
+    let mut script = format!(
+        "begin;\nselect pg_advisory_xact_lock(hashtext('kb-migrate'));\n{guard}set local check_function_bodies = off;\n\
+         delete from public.function_sources where path not in ({});\n",
+        missing_sql(&paths)
     );
     for (rel, path) in &files {
         let body = read_text(path)?;
@@ -288,6 +341,7 @@ fn run() -> Result<u8, String> {
             Arg::opt("--module-dir").help("모듈 마이그레이션 폴더(기본 modules/NAME/migrations)"),
             Arg::opt("--upto").help("이 번호까지만 적용(기본은 끝까지). 끝 번호보다 낮으면 함수 파일은 깔지 않는다"),
             Arg::flag("--functions-only").help("마이그레이션은 건너뛰고 함수 파일만 다시 깐다(되돌리기용)"),
+            Arg::flag("--keep-missing").help("파일이 없는데 DB 에 남은 함수를 그대로 두고 다시 깐다(옛 판으로 되돌릴 때). 없으면 멈춘다"),
             Arg::flag("--skip-functions").help("함수 파일을 깔지 않는다(뽑기·비교용)"),
             Arg::opt("--dump-functions").help("마이그레이션만 올린 DB 의 함수를 이 폴더에 파일로 뽑는다"),
         ],
@@ -315,7 +369,7 @@ fn run() -> Result<u8, String> {
             return dump_functions(&pg, Path::new(&pure_path(dir)));
         }
         if a.on("functions_only") {
-            return apply_functions(&pg, &functions);
+            return apply_functions(&pg, &functions, a.on("keep_missing"));
         }
         pg.run(BOOTSTRAP).map_err(|e| e.to_string())?;
         let applied = applied_rows(&pg, "select version, name, sha256 from public.schema_migrations")?;
@@ -335,7 +389,7 @@ fn run() -> Result<u8, String> {
         if code != 0 || top < last || a.on("skip_functions") {
             return Ok(code);
         }
-        return apply_functions(&l.pg, &functions);
+        return apply_functions(&l.pg, &functions, a.on("keep_missing"));
     };
     let mut name = module.chars();
     if !(name.next().is_some_and(|c| c.is_ascii_lowercase()) && name.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')) {
