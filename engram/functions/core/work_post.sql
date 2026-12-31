@@ -19,7 +19,7 @@ begin
   end if;
   select * into it from core.items where id = p_id and kind = 'task' for update;
   if not found then raise exception 'kb_reject:not_found'; end if;
-  v_doc := core.work_replay(p_actor, p_key, v_text);
+  v_doc := core.work_replay(p_actor, p_key, v_text, p_id, 'post');
   if v_doc is not null then return core.work_reply(p_id, v_doc, '{"replayed": true}'); end if;
   perform core.work_guard(p_id, p_actor, p_session, p_owner);
 
@@ -35,7 +35,7 @@ begin
   if v_unblock then v_changes := v_changes || '{"status": "todo"}'; end if;
   if v_status in ('done', 'cancelled') and p_fields <> '{}' then raise exception 'kb_reject:done'; end if;
 
-  v_doc := core.work_log(p_self_host, p_epoch, p_actor, p_key, p_id, it.project_id, v_text);
+  v_doc := core.work_log(p_self_host, p_epoch, p_actor, p_key, p_id, it.project_id, v_text, 'post');
   if v_changes <> '{}' then
     perform core.update_item(p_self_host, p_epoch, p_actor, p_id, it.version, v_changes, null, null, null);
   end if;

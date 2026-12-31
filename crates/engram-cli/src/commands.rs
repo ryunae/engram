@@ -595,7 +595,7 @@ fn ms_command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             vec![
                 Arg::pos("book").conv(int).help("원고 id"),
                 Arg::pos("library").conv(int).help("자료집(틀 '자료집'의 프로젝트) id"),
-                Arg::flag("--apply").help("실제로 옮긴다. 먼저 이 표시 없이 불러 옮길 시트와 지금 그릇을 적어 둔다"),
+                Arg::flag("--apply").exact().help("실제로 옮긴다. 먼저 이 표시 없이 불러 옮길 시트와 지금 그릇을 적어 둔다"),
                 actor(),
             ],
         ),

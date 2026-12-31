@@ -27,7 +27,7 @@ fn parser(cmd: &str) -> Option<Parser> {
             "닫힌 .scriv 패키지를 원고로 가져온다. --apply 가 없으면 미리 보기만 하고 아무것도 만들지 않는다",
             vec![
                 Arg::pos("path").help(".scriv 패키지 폴더"),
-                Arg::flag("--apply").help("미리 본 대로 만든다"),
+                Arg::flag("--apply").exact().help("미리 본 대로 만든다"),
                 Arg::opt("--actor").help("--apply 에 필요하다. 멈춘 적용을 이어 하려면 같은 이름표로 다시 돌린다"),
                 Arg::opt("--title").help("원고 이름. 없으면 패키지 이름"),
                 Arg::opt("--characters").append().help("인물 시트 폴더로 볼 제목. 여러 번 줄 수 있음(기본: 인물, 등장인물, Characters 등)"),

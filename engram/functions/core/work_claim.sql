@@ -13,7 +13,7 @@ begin
   if p_ttl is not null and p_ttl not between 60 and 259200 then raise exception 'kb_reject:invalid_change'; end if;
   select * into it from core.items where id = p_id and kind = 'task' for update;
   if not found then raise exception 'kb_reject:not_found'; end if;
-  v_doc := core.work_replay(p_actor, p_key, v_text);
+  v_doc := core.work_replay(p_actor, p_key, v_text, p_id, 'claim');
   if v_doc is not null then return core.work_reply(p_id, v_doc, '{"replayed": true}'); end if;
 
   select s.status, s.assignee into v_status, v_who from core.state_at('infinity') s where s.id = p_id;
@@ -40,7 +40,7 @@ begin
     ttl_seconds = excluded.ttl_seconds, claimed_at = case when v_already then core.claims.claimed_at else now() end;
 
   if v_from is not null then v_text := v_from || '에게서 넘겨받음' || coalesce(E'\n\n' || v_text, ''); end if;
-  if v_text is not null then v_doc := core.work_log(p_self_host, p_epoch, p_actor, p_key, p_id, it.project_id, v_text); end if;
+  if v_text is not null then v_doc := core.work_log(p_self_host, p_epoch, p_actor, p_key, p_id, it.project_id, v_text, 'claim'); end if;
   perform core.work_extend(p_actor, p_session, null);
   return core.work_reply(p_id, v_doc, jsonb_build_object('already', v_already, 'took_from', v_from));
 end $function$;

@@ -18,11 +18,13 @@ begin
                       from (select i.id, pgroonga_score(i.tableoid, i.ctid) as score
                               from core.items i
                              where i.kind in ('task', 'event', 'note') and (i.title &@~ $1 or i.body &@~ $1)
+                               and not core.memory_hidden(i.id)
                             union all
                             -- 첨부(PDF·그림)에서 뽑은 글로 맞은 항목(search.attached_hits)
                             select i.id, a.score
                               from search.attached_hits($1) a
-                              join core.items i on i.id = a.item_id and i.kind in ('task', 'event', 'note')) u
+                              join core.items i on i.id = a.item_id and i.kind in ('task', 'event', 'note')
+                               and not core.memory_hidden(i.id)) u
                      group by u.id) h
               join core.state_at('infinity') a on a.id = h.id
              -- 휴지통(cancelled)에 든 노트와 일정은 찾지 않는다. 취소한 할 일은 남긴다(search.find_items 와 같다)
@@ -57,6 +59,7 @@ begin
                       from (select i.id, pgroonga_score(i.tableoid, i.ctid) as score
                               from core.items i
                              where i.kind in ('task', 'event', 'note') and i.kind = any ($4) and ($5 or i.title &@~ $1 or i.body &@~ $1)
+                               and not core.memory_hidden(i.id)
                                and ($6 is null or search.passes(i.id, $6))
                                and ($7 is null or i.id in (select core.member_ids($7)))
                             union all
@@ -64,6 +67,7 @@ begin
                             select i.id, a.score
                               from search.attached_hits($1) a
                               join core.items i on i.id = a.item_id and i.kind in ('task', 'event', 'note') and i.kind = any ($4)
+                               and not core.memory_hidden(i.id)
                                and ($6 is null or search.passes(i.id, $6))
                                and ($7 is null or i.id in (select core.member_ids($7)))) u
                      group by u.id) h

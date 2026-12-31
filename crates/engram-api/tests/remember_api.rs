@@ -259,6 +259,13 @@ fn memories_reach_bots_only_when_confirmed() {
             assert!(!got.contains(&gone), "{gone} {f}");
         }
     }
+    let (st, screen) = api.call("GET", "/items?kind=all&q=qxmem&limit=50", None, &[("Authorization", &bot)]);
+    assert_eq!(st, 200, "{screen}");
+    let got: Vec<i64> = screen.as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect();
+    assert!(got.contains(&plain), "{screen}");
+    for gone in [proposal, stale, outside, old] {
+        assert!(!got.contains(&gone), "{gone} {screen}");
+    }
 
     // 「알아 둘 것」: 같은 프로젝트의 지식 노트 가운데 제안·바깥·대체된 것은 없다
     let w = get(None, "/work/start?actor=mybot&session=s1&repo=o/mem");

@@ -478,6 +478,10 @@ fn auto_links_follow_the_note() {
     // 손으로 만들기·다시 내보내기도 거절. 있던 링크는 옛 사본 그대로 남는다
     assert_eq!(post("/share", json!({"item": note}), &me), (409, json!({"error": "share_sensitive"})));
     assert_eq!(post("/share/refresh", json!({"id": id1}), &me), (409, json!({"error": "share_sensitive"})));
+    assert_eq!(
+        post("/share/form", json!({"item": note, "fields": [{"name": "이름", "format": "text"}]}), &me),
+        (409, json!({"error": "share_sensitive"}))
+    );
     assert_eq!(view(&db, &t1)["body"], "일곱째");
     // 민감 떼기는 주인만 한다(작업판 8188, core.hidden_exit)
     let changes = json!({"tags": [], "body": "여덟째"});

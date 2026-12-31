@@ -163,6 +163,12 @@ fn test_retry(c: &mut Checks, w: &W) {
     );
     let (st, x) = w.post("/work/post", json!({"id": t, "text": "다른 글", "source_key": "r-1"}));
     c.check_d("API7a 같은 키 다른 글은 409", st == 409 && x["error"] == "source_key_reused", &x);
+    let other = w.make("A", json!({}));
+    w.post("/work/claim", json!({"id": other}));
+    let (st, x) = w.post("/work/post", json!({"id": other, "text": "한 번", "source_key": "r-1"}));
+    c.check_d("API7c 같은 키로 다른 일을 기록하면 409", st == 409 && x["error"] == "source_key_reused", &x);
+    let (st, x) = w.post("/work/done", json!({"id": t, "evidence": "머지 abc", "source_key": "r-1", "text": "한 번"}));
+    c.check_d("API7d 같은 키로 다른 연산을 하면 409", st == 409 && x["error"] == "source_key_reused", &x);
     let done = || w.post("/work/done", json!({"id": t, "evidence": "머지 abc", "source_key": "r-2", "text": "끝"}));
     let (f, g) = (done(), done());
     c.check_d(

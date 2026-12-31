@@ -549,6 +549,11 @@ fn engram_prune() {
     let c = Case::new(&root, "w-dry", hourly(60), false);
     let (rc, _) = c.run(&[]);
     t.check("W7 손 dry-run(--apply 없음)은 state 파일 안 씀", rc == 0 && c.prune_files().is_empty());
+    let before = c.files();
+    let (rc, _) = c.run(&["--app"]);
+    t.check("W7a 잘린 --app 은 적용으로 읽히지 않고 파일을 그대로 둔다", rc == 2 && c.files() == before && c.prune_files().is_empty());
+    let (rc, _) = c.run(&["--ap"]);
+    t.check("W7b 잘린 --ap 도 적용으로 읽히지 않는다", rc == 2 && c.files() == before);
 
     let c = Case::new(&root, "w-split", hourly(60), true);
     c.restore(true, 49);

@@ -459,6 +459,12 @@ fn import_and_export() {
     );
     let (rc, _, err) = w.run(&["import", &sample, "--apply"]);
     c.check_d("L2 --apply 에는 --actor 가 있어야 한다", rc == 2 && err.contains("--actor") && w.count("core.items") == 0, &err);
+    let (rc, _, err) = w.run(&["import", &sample, "--ap", "--actor", "user"]);
+    c.check_d(
+        "L2a 잘린 --ap 는 적용으로 읽히지 않는다",
+        rc == 2 && err.contains("unrecognized arguments: --ap") && w.count("core.items") == 0,
+        &err,
+    );
 
     // 비밀값으로 보이는 본문이 든 글 하나: 미리 보기가 알리고, 적용은 그 칸만 비우고 나머지를 넣는다
     let pkg = w.tmp.join("겨울역.scriv");

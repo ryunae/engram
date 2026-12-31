@@ -1168,7 +1168,7 @@ fn parser() -> Parser {
         about: "",
         args: vec![
             engram_ops::help_arg(),
-            Arg::flag("--apply").help("실제로 지움(없으면 dry-run). 첫 삭제는 prune-first-approved 표식이 있어야 함"),
+            Arg::flag("--apply").exact().help("실제로 지움(없으면 dry-run). 첫 삭제는 prune-first-approved 표식이 있어야 함"),
             Arg::opt("--drive").help("Drive 사본 보관 정리(60일 + 달마다 월말본 하나). 로컬 옵션은 안 씀"),
             Arg::opt("--today").help("--drive 시험용 오늘(KST). 오늘보다 뒤면 거부"),
             Arg::opt("--backups-dir").default(under("engram/backups")),

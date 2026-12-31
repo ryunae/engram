@@ -1896,16 +1896,18 @@ mod cli {
     #[test]
     fn test_apply_must_be_spelled_in_full() {
         let w = W::new();
-        for path in ["/purge", "/purge-item", "/clear-history", "/tags"] {
+        for path in ["/purge", "/purge-item", "/clear-history", "/tags", "/ms/shelve"] {
             w.route("POST", path, 200, json!({"ok": true}));
         }
         // 잘린 --apply 는 지우기로 읽히지 않는다. 종료 2 이고 API 에 닿지 않는다
-        let cut: [(&[&str], &str); 4] = [
+        let cut: [(&[&str], &str); 6] = [
             (&["purge", "9", "--actor", "me", "--reason", "r", "--ap"], "unrecognized arguments: --ap"),
             (&["purge-item", "9", "--actor", "me", "--reason", "r", "--appl"], "unrecognized arguments: --appl"),
             // --a 는 이제 --actor 하나만 가리키고, 값이 없어 멈춘다
             (&["clear-history", "9", "--actor", "me", "--reason", "r", "--a"], "argument --actor: expected one argument"),
             (&["tag", "delete", "x", "--actor", "me", "--ap=1"], "unrecognized arguments: --ap=1"),
+            (&["ms", "shelve", "1", "3", "--actor", "mybot", "--app"], "unrecognized arguments: --app"),
+            (&["ms", "shelve", "1", "3", "--actor", "mybot", "--ap"], "unrecognized arguments: --ap"),
         ];
         for (args, msg) in cut {
             let (rc, out, err) = w.cli(args);
