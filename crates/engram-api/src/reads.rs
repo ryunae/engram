@@ -311,7 +311,10 @@ impl App {
             .await?;
         let sql = t0.elapsed().as_millis();
         let t0 = Instant::now();
-        let mut only = hide.then(|| format!("not core.area_hidden(i.id, {})", hide_sql())).into_iter().collect::<Vec<_>>();
+        let mut only = vec!["not core.memory_hidden(i.id)".to_owned()];
+        if hide {
+            only.push(format!("not core.area_hidden(i.id, {})", hide_sql()));
+        }
         if let Some((id, _)) = &area {
             only.push(format!("i.id in (select core.member_ids({id}))"));
         }
@@ -324,6 +327,7 @@ impl App {
         let (hits, partial) = if term.is_empty() { (hits, false) } else { self.ranked_in(term, hits, only.as_deref()).await };
         let rank = t0.elapsed().as_millis();
         let mut rows = cut_documents(hits, limit as usize)?;
+        rows = self.drop_memory_hidden(rows).await?;
         if hide {
             rows = self.drop_hidden(rows).await?;
         }
@@ -424,6 +428,23 @@ impl App {
             ))
             .await?;
         let hidden = list_of(&hidden)?.iter().map(|h| i128_of(at(h, "item_id")?)).collect::<R<Vec<i128>>>()?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            if !hidden.contains(&i128_of(at(&r, "item_id")?)?) {
+                out.push(r);
+            }
+        }
+        Ok(out)
+    }
+
+    /// 답 직전 거르기. 숨긴 기억(`core.memory_hidden`)의 줄을 뺀다. 글자 찾기와 벡터 후보가 이미 빼도, 답에 남으면 안 된다.
+    async fn drop_memory_hidden(&self, rows: Vec<Value>) -> R<Vec<Value>> {
+        if rows.is_empty() {
+            return Ok(rows);
+        }
+        let ids = ids_of(&rows, "item_id")?;
+        let hidden = self.pg.json(&format!("select id from core.items where id in ({ids}) and core.memory_hidden(id)")).await?;
+        let hidden = list_of(&hidden)?.iter().map(|h| i128_of(at(h, "id")?)).collect::<R<Vec<i128>>>()?;
         let mut out = Vec::with_capacity(rows.len());
         for r in rows {
             if !hidden.contains(&i128_of(at(&r, "item_id")?)?) {

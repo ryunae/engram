@@ -176,6 +176,14 @@ fn test_update_keeps_the_project(c: &Core, ck: &mut Checks) {
     c.update(id(&stale), sv, &json!({"title": "옮김 넷 고침"}), O).unwrap();
     let bad = reject(c.update(id(&stale), sv, &json!({"title": "다시", "project": "옮김 영역"}), O));
     ck.check("낡은 버전이면 연결도 남지 않는다", bad.as_deref() == Some("version_conflict") && item(c, id(&stale))["areas"] == json!([]));
+    let only = tk(c, "옮김 다섯", json!({}));
+    let ov = only["version"].as_i64().unwrap();
+    c.update(id(&only), ov, &json!({"title": "옮김 다섯 고침"}), O).unwrap();
+    let bad = reject(c.update(id(&only), ov, &json!({"project": "옮김 영역"}), O));
+    ck.check(
+        "낡은 버전으로 영역만 보내도 연결이 남지 않는다",
+        bad.as_deref() == Some("version_conflict") && item(c, id(&only))["areas"] == json!([]),
+    );
 }
 
 fn test_replay_of_an_area_update(c: &Core, ck: &mut Checks) {

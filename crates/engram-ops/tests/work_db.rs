@@ -611,6 +611,19 @@ fn work_db() {
     post_k(&c, &kept2, json!({"branch": "b1"}), "한 번만", ME, json!("p-1")).unwrap();
     ck.check("W40 같은 키로 다시 보내도 작업일지는 하나다", journal(&c, &kept2).as_array().unwrap().len() == 1);
     ck.check("W40a 같은 키에 다른 글은 거절", is(rj(post_k(&c, &kept2, json!({}), "다른 글", ME, json!("p-1"))), "source_key_reused"));
+    let other_job = h0("다른 재시도 일");
+    claim(&c, &other_job, ME).unwrap();
+    ck.check(
+        "W40b 같은 키로 다른 일을 기록하면 거절",
+        is(rj(post_k(&c, &other_job, json!({}), "한 번만", ME, json!("p-1"))), "source_key_reused"),
+    );
+    ck.check(
+        "W40c 같은 키로 다른 연산을 하면 거절",
+        is(
+            rj(work(&c, "done", ME, &[kept2["id"].clone(), json!("증거"), json!("p-1"), json!("한 번만"), json!(false)])),
+            "source_key_reused",
+        ),
+    );
 
     let back = h0("다시 열 일");
     claim(&c, &back, CODEX).unwrap();

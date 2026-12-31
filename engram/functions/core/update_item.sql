@@ -141,6 +141,10 @@ begin
   end if;
 
   if v_area is not null and not v_replayed then
+    -- 영역만 붙이는 noop 도 읽은 판이 맞을 때만 연결한다. 칸이 바뀐 쓰기는 위에서 이미 판을 봤다.
+    if v_noop and it.version is distinct from p_expected_version then
+      raise exception 'kb_reject:version_conflict';
+    end if;
     perform core.add_link(p_self_host, p_epoch, p_actor, p_id, v_area, 'area', '{}', p_occurred_at);
   end if;
   v_item := core.item(p_id);
