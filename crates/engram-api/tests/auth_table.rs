@@ -8,8 +8,8 @@
 mod common;
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
+use common::routes::routes;
 use common::{s, start_api, strs};
 use engram_testkit::db::{TestDb, base};
 use engram_testkit::{Tmp, json};
@@ -262,44 +262,6 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/libretto/switch", OWNER_WRITE),
 ];
 
-/// 경로표 소스에서 (메서드, 길)을 뽑는다. `pub fn posts|puts|reads` 안의 `"/길" =>` 줄과 `http.rs` 의 `line.path == "/길"`(모두 GET).
-/// ponytail: 소스 글자를 읽는다. 경로표가 선언형 표가 되면 그 표를 바로 읽는다.
-fn router() -> BTreeSet<(String, String)> {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut out = BTreeSet::new();
-    let quoted = |line: &str, after: &str| -> Option<String> {
-        let rest = &line[line.find(after)? + after.len()..];
-        Some(rest[..rest.find('"')?].to_owned())
-    };
-    for entry in std::fs::read_dir(src.join("routes")).unwrap() {
-        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
-        let mut method = None;
-        for line in text.lines() {
-            let t = line.trim_start();
-            if t.starts_with("#[cfg(test)]") {
-                break;
-            }
-            for (head, m) in [("pub fn posts", "POST"), ("pub fn puts", "PUT"), ("pub fn reads", "GET")] {
-                if t.starts_with(head) {
-                    method = Some(m);
-                }
-            }
-            if let (Some(m), Some(p)) = (method, t.starts_with("\"/").then(|| quoted(t, "\"")).flatten())
-                && t.contains("=>")
-            {
-                out.insert((m.to_owned(), p));
-            }
-        }
-    }
-    let http = std::fs::read_to_string(src.join("http.rs")).unwrap();
-    for line in http.lines() {
-        if let Some(p) = quoted(line, "line.path == \"") {
-            out.insert(("GET".to_owned(), p));
-        }
-    }
-    out
-}
-
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -316,8 +278,7 @@ fn make(db: &TestDb, n: u8, actor: &str, scopes: &[&str]) -> String {
 fn table_lists_every_route() {
     let ours: BTreeSet<(String, String)> = TABLE.iter().map(|(m, p, _)| ((*m).to_owned(), (*p).to_owned())).collect();
     assert_eq!(ours.len(), TABLE.len(), "표에 같은 길이 두 번 있다");
-    let routes = router();
-    assert!(routes.len() > 100, "경로표를 못 읽었다: {}", routes.len());
+    let routes = routes();
     let missing: Vec<_> = routes.difference(&ours).collect();
     let stale: Vec<_> = ours.difference(&routes).collect();
     assert!(missing.is_empty(), "권한 표에 없는 길(auth_table.rs 의 TABLE 에 기대를 적는다): {missing:?}");

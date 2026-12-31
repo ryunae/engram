@@ -23,7 +23,10 @@ const NOREPLY_AUTHOR: &str = "@users.noreply.github.com";
 /// 클라우드 Claude 세션이 만드는 커밋의 작성자. 개인 값이 없는 고정 주소라 이 하나만 통째로 받는다(도메인은 안 받음).
 const AGENT_AUTHOR: &str = "noreply@anthropic.com";
 const LABEL_PLACEHOLDER: &str = "example";
-const GENERIC: [&str; 6] = ["home-path", "launchd-label", "tailnet-host", "cgnat-ip", "email", "age-key"];
+const GENERIC: [&str; 9] =
+    ["home-path", "launchd-label", "tailnet-host", "cgnat-ip", "email", "age-key", "age-secret", "bot-token", "password"];
+/// 비밀번호 자리에 둘 수 있는 값의 첫 글자. 환경 변수(`$`), 자리 표시(`<`, `{`), psql 변수(`:`)다.
+const PASSWORD_PLACEHOLDER: [char; 4] = ['$', '<', '{', ':'];
 const USAGE: &str = "usage: check-boundary [-h] (--tracked | --staged | --push RANGE | --commits RANGE | --stdin | --pr-text)";
 /// PR 본문 첫 줄의 출처 주석. `<!-- claude-projects-attribution: {"github_login":"<로그인>"} -->` 한 줄이다.
 const ATTRIBUTION_HEAD: &str = "<!-- claude-projects-attribution: {\"github_login\":\"";
@@ -60,9 +63,12 @@ fn not_word_class() -> String {
 
 struct Rules {
     home: Regex,
+    linux_home: Regex,
     label: Regex,
     tailnet: Regex,
     email: Regex,
+    password_line: Regex,
+    password_url: Regex,
 }
 
 impl Rules {
@@ -71,16 +77,20 @@ impl Rules {
         let l = "[A-Za-z0-9\\-\\x{130}\\x{131}\\x{17F}\\x{212A}]";
         Ok(Rules {
             home: Regex::new(r"/Users/([A-Za-z0-9._-]+)")?,
+            linux_home: Regex::new(r"/home/([A-Za-z0-9._-]+)")?,
             label: Regex::new(r"com\.([A-Za-z0-9-]+)\.")?,
             tailnet: Regex::new(&format!("({l}+(?:\\.{l}+)*\\.[tT][sS\\x{{17F}}]\\.[nN][eE][tT]){}", not_word_class()))?,
             email: Regex::new(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")?,
+            // 설정 파일 모양의 한 줄만 본다. 열쇠 이름이 password·passwd 로 끝나야 한다(`password_file` 은 아니다)
+            password_line: Regex::new(r#"(?i)^\s*(?:export\s+)?[A-Za-z0-9_.-]*pass(?:word|wd)\s*[:=]\s*["']?([^"'\s#,;]+)"#)?,
+            password_url: Regex::new(r"(?i)\bpostgres(?:ql)?://[^:/@\s]+:([^@/\s]+)@")?,
         })
     }
 
     /// 규칙 이름마다 `any(bad(m) for m in rx.finditer(s))`.
     fn hit(&self, name: &str, s: &str) -> bool {
         match name {
-            "home-path" => self.home.captures_iter(s).any(|m| &m[1] != "YOURNAME"),
+            "home-path" => self.home.captures_iter(s).any(|m| &m[1] != "YOURNAME") || self.linux_home(s),
             "launchd-label" => {
                 let mut pos = 0;
                 while let Some(m) = self.label.captures_at(s, pos) {
@@ -120,8 +130,22 @@ impl Rules {
                 }
                 false
             }
-            _ => age_key(s),
+            "age-key" => age_key(s),
+            "age-secret" => age_secret(s),
+            "bot-token" => bot_token(s),
+            _ => [&self.password_line, &self.password_url]
+                .iter()
+                .any(|rx| rx.captures_iter(s).any(|m| !m[1].starts_with(PASSWORD_PLACEHOLDER))),
         }
+    }
+
+    /// `/home/<이름>`. 주소의 경로(`https://a.example/home/x`, `{site}/home/x`)는 앞 글자로 거른다.
+    fn linux_home(&self, s: &str) -> bool {
+        self.linux_home.captures_iter(s).any(|m| {
+            let at = m.get(0).map_or(0, |x| x.start());
+            let before = s[..at].chars().next_back();
+            &m[1] != "YOURNAME" && before.is_none_or(|c| !(word(c) || matches!(c, '.' | '/' | '-' | '}' | '~')))
+        })
     }
 }
 
@@ -185,6 +209,29 @@ fn age_key(s: &str) -> bool {
             && c.get(p + 4..p + 62).is_some_and(|k| k.iter().all(|x| key(*x)))
             && c.get(p + 62).is_none_or(|x| !word(*x))
     })
+}
+
+/// `p` 자리에서 `head` 다음에 `n` 글자가 모두 `ok` 이고 앞뒤가 `\w` 가 아닌가.
+fn token_at(c: &[char], p: usize, head: &str, n: usize, ok: impl Fn(char) -> bool) -> bool {
+    let h: Vec<char> = head.chars().collect();
+    let end = p + h.len() + n;
+    c[p..].starts_with(&h)
+        && (p == 0 || !word(c[p - 1]))
+        && c.get(p + h.len()..end).is_some_and(|k| k.iter().all(|x| ok(*x)))
+        && c.get(end).is_none_or(|x| !word(*x))
+}
+
+/// `\bAGE-SECRET-KEY-1[0-9AC-HJ-NP-Z]{58}\b`. age 개인키다(bech32 대문자).
+fn age_secret(s: &str) -> bool {
+    let c: Vec<char> = s.chars().collect();
+    let key = |x: char| matches!(x, '0' | '2'..='9' | 'A' | 'C'..='H' | 'J'..='N' | 'P'..='Z');
+    (0..c.len()).any(|p| token_at(&c, p, "AGE-SECRET-KEY-1", 58, key))
+}
+
+/// `\begt_[0-9a-f]{64}\b`. API 봇 토큰이다(`engram-api` 의 `token::PREFIX`).
+fn bot_token(s: &str) -> bool {
+    let c: Vec<char> = s.chars().collect();
+    (0..c.len()).any(|p| token_at(&c, p, "egt_", 64, |x| matches!(x, '0'..='9' | 'a'..='f')))
 }
 
 /// PR 본문 첫 줄이 출처 주석과 꼭 같은 모양이면 로그인 자리를 `x` 로 바꾼 줄. 아니면 `None`.
@@ -566,5 +613,30 @@ mod tests {
             &format!("mail a{at}example.com, 1+x{at}users.noreply.github.com, noreply{at}anthropic.com, postgresql{at}18.plist")
         ));
         assert!(age_key(&format!("key age1{}", "q".repeat(58))) && !age_key("key age1…") && !age_key(&format!("age1{}", "q".repeat(59))));
+        let secret = |n: usize| format!("key AGE-SECRET-KEY-1{}", "Q".repeat(n));
+        assert!(age_secret(&secret(58)) && !age_secret(&secret(59)) && !age_secret("key AGE-SECRET-KEY-1…"));
+        assert!(!age_secret(&format!("key AGE-SECRET-KEY-1{}", "b".repeat(58))), "bech32 대문자만");
+        let tok = |n: usize| format!("Bearer egt_{}", "0a".repeat(n));
+        assert!(bot_token(&tok(32)) && !bot_token(&tok(31)) && !bot_token(&format!("{}a", tok(32))) && !bot_token("egt_ 만"));
+        let home = "/ho".to_owned() + "me/";
+        assert!(r.hit("home-path", &format!("cd {home}alice/x")) && r.hit("home-path", &format!("PATH=/bin:{home}alice/bin")));
+        assert!(
+            !r.hit("home-path", &format!("cd {home}YOURNAME/x"))
+                && !r.hit("home-path", &format!("open https://a.example{home}alice {{site}}{home}x"))
+        );
+        let (pw, pg) = ("pass".to_owned() + "word", "postgres".to_owned() + "://app");
+        for bad in [format!("{pw} = \"hunter2\""), format!("export PG{} = hunter2", pw.to_uppercase()), format!("url = {pg}:hunter2@db/x")]
+        {
+            assert!(r.hit("password", &bad), "{bad}");
+        }
+        for good in [
+            format!("{pw}_file = \"~/.secrets/app.pw\""),
+            format!("{pw} = \"$PW\""),
+            format!("create role app login {pw} :'pw';"),
+            format!("!stored.contains(\"{pw}=\") && x"),
+            format!("url = {pg}@db/x {pg}:$PW@db/x"),
+        ] {
+            assert!(!r.hit("password", &good), "{good}");
+        }
     }
 }

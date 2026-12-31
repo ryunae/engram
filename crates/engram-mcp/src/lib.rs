@@ -122,7 +122,7 @@ const TOOLS: &[(&str, &str)] = &[
     ),
     (
         "capture",
-        "할 일·노트·일정을 한 건 남긴다. kind 는 task(할 일), note(메모·회고), event(날짜가 정해진 일정, day 필수). said_by 는 사용자의 말이면 user, 봇 자신의 메모면 bot. text 는 사용자가 한 말 그대로(빼면 title). day 는 YYYY-MM-DD, starts_at·ends_at 은 HH:MM(한국 시각). project 는 Engram 에 있는 프로젝트 이름만, 모르면 뺀다. 비밀번호·토큰·키는 남기지 않는다. 다시 부르면 한 건이 더 생긴다. 여러 건, 되풀이, 태그, 영역은 engram-cli capture 로",
+        "할 일·노트·일정을 한 건 남긴다. kind 는 task(할 일), note(메모·회고), event(날짜가 정해진 일정, day 필수). said_by 는 사용자의 말이면 user, 봇 자신의 메모면 bot. text 는 사용자가 한 말 그대로(빼면 title). day 는 YYYY-MM-DD, starts_at·ends_at 은 HH:MM(한국 시각). project 는 Engram 에 있는 프로젝트 이름만, 모르면 뺀다. 비밀번호·토큰·키는 남기지 않는다. source_key 는 이 말의 고유 키(대화 메시지 id 처럼 다시 보내도 같은 값)이고, 주면 같은 키로 다시 불러도 한 건만 남고 「이미 남긴 기록이에요」가 온다. 같은 키에 다른 내용이면 거절된다. 빼면 부를 때마다 한 건이 더 생긴다. 여러 건, 되풀이, 태그, 영역은 engram-cli capture 로",
     ),
     (
         "set",
@@ -177,6 +177,7 @@ fn optional(name: &str, remote: bool) -> &'static [(&'static str, &'static str)]
             ("starts_at", "string"),
             ("ends_at", "string"),
             ("project", "string"),
+            ("source_key", "string"),
         ],
         "work_post" => &[("branch", "string"), ("pr", "string"), ("blocked", "string"), ("kind", "block_kind"), ("unblock", "flag")],
         "work_claim" => &[("ttl", "string"), ("text", "string")],
@@ -291,10 +292,15 @@ fn checked<'a>(name: &str, args: &'a Value, remote: bool) -> Option<&'a Dict> {
     Some(args)
 }
 
-/// capture 의 접수 JSON. 봇이 준 칸은 항목 하나와 원문 글뿐이고, 이름표와 출처키는 여기서 붙인다.
-/// 출처키는 부를 때마다 새로 만든다(같은 말을 다시 보내면 한 건이 더 생긴다).
+/// capture 의 접수 JSON. 봇이 준 칸은 항목 하나와 원문 글, 출처키뿐이고, 이름표는 여기서 붙인다.
+/// 출처키는 봇이 주면 그대로 쓴다. 이름표가 붙일 때 정한 것이라 다른 이름표의 원문과 겹치지 않고, 같은 키로 다시 부르면
+/// API 가 처음 원문을 돌려준다(`replayed`). 안 주면 부를 때마다 새로 만든다(같은 말을 다시 보내면 한 건이 더 생긴다).
 fn capture_body(args: &Dict, actor: &str) -> Vec<u8> {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let key = match args.get("source_key") {
+        Some(Value::Str(k)) => k.clone(),
+        _ => format!("{actor}:mcp:{nanos}-{}", std::process::id()),
+    };
     let mut item = Dict::new();
     for key in ["kind", "title", "body", "day", "starts_at", "ends_at", "project"] {
         if let Some(v) = args.get(key) {
@@ -303,7 +309,7 @@ fn capture_body(args: &Dict, actor: &str) -> Vec<u8> {
     }
     let body = Value::dict([
         ("actor", Value::str(actor)),
-        ("source_key", Value::Str(format!("{actor}:mcp:{nanos}-{}", std::process::id()))),
+        ("source_key", Value::Str(key)),
         ("said_by", args["said_by"].clone()),
         ("text", args.get("text").unwrap_or(&args["title"]).clone()),
         ("items", Value::List(vec![Value::Dict(item)])),

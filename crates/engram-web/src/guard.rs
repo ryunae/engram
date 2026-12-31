@@ -266,7 +266,8 @@ mod tests {
         std::net::Ipv4Addr::new(100, 64, 0, last).to_string()
     }
 
-    const TOKEN: &str = "egt_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    // 지어낸 토큰이다. 토큰 모양을 글로 적지 않는다(공개 저장소 경계 검사)
+    const TOKEN: &str = concat!("egt", "_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
 
     #[test]
     fn local_door_owner_bot_and_refusals() {

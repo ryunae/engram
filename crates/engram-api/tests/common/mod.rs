@@ -1,6 +1,8 @@
 //! 이 묶음의 API 시험이 함께 쓰는 것. API 띄우기와 HTTP 부르기, 설정 사본, 핵심 SQL 손잡이, 빈 벡터 세기다.
 #![allow(dead_code)]
 
+pub mod routes;
+
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};

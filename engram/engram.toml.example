@@ -9,7 +9,7 @@ share_url = "http://127.0.0.1:8770"   # 공유 링크 공개 쪽(engram-share). 
 engram_actors = ["mybot", "claude-code", "codex", "cursor", "grok-build", "grokbot", "user"]   # 쓰기의 actor 로 받는 이름표(인증 아님). 없는 이름은 400 unknown_actor. grok-build 는 코딩 도구, grokbot 은 그록 대화 봇
 owner_actor = "user"               # 지우기와 그 스위치를 할 수 있는 이름표 하나(engram_actors 안의 이름). 없거나 비면 아무도 못 한다(403 not_owner)
 # token_dir = "~/engram/state/tokens"  # 환경 변수 ENGRAM_TOKEN(_FILE) 이 없을 때 engram-cli 가 쓰기 actor 이름의 토큰 파일을 여기서 읽는다(Cursor·Grok Build 처럼 환경 변수를 넣을 자리가 없는 도구용)
-engram_require_token = false       # true 면 토큰(Authorization: Bearer egt_…) 없는 쓰기는 401 token_required. 토큰은 bin 의 engram-token 으로 만든다. 켜기 전에 API 로그의 no_token 줄이 없어졌는지 본다
+engram_require_token = true        # 토큰(Authorization: Bearer egt_…) 없는 쓰기는 401 token_required. 토큰은 bin 의 engram-token 으로 만든다. false 면 토큰 없는 쓰기가 본문 actor 이름표를 그대로 믿는다(같은 기기의 다른 프로그램이 소유자 이름표로 지울 수 있다). 옛 설치를 옮기는 동안만 끄고, API 로그의 no_token 줄이 없어지면 다시 켠다
 engram_require_via = false         # true 면 grokbot(이름) 쓰기 본문에 via 가 없을 때 400 via_required. 없거나 false 면 그대로 받는다
 bot_new_tags = ""                  # "review" 면 소유자가 아닌 이름표가 처음 쓰는 태그에 확인필요 가 붙는다. 빈 값이면 그냥 받는다
 models_url = ""                    # 모델 서버(engram-models) 주소. http://127.0.0.1:포트 만 허용. 비어 있으면 키워드 검색만 한다
@@ -23,7 +23,7 @@ user = "knowledge_app"
 password_file = "~/.secrets/postgres-knowledge_app.pw"   # 시작할 때 읽어 메모리에서만 씀
 pg_bin = "/opt/homebrew/opt/postgresql@18/bin"
 
-# 공유 링크 공개 쪽이 DB 에 붙는 역할. 스키마 share 의 두 함수만 부를 수 있다(engram/share-role.sql 로 만든다)
+# 공유 링크 공개 쪽이 DB 에 붙는 역할. 스키마 share 의 세 함수(view, image, submit)만 부를 수 있다(engram/share-role.sql 로 만든다)
 [share]
 user = "engram_share"
 password_file = "~/.secrets/postgres-engram_share.pw"

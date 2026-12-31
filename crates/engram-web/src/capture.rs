@@ -13,8 +13,8 @@ use engram_core::json::{Value, dumps_indent};
 use jiff::ToSpan;
 use jiff::civil::Date;
 
-/// 제목 글자 수 한도. 넘으면 적지 않는다(긴 글은 노트로).
-pub const TITLE_MAX: usize = 300;
+/// 제목 글자 수 한도. 넘으면 적지 않는다(긴 글은 노트로). 옛 화면(`edits::check::TITLE_MAX`)과 같은 200자다.
+pub const TITLE_MAX: usize = 200;
 /// 기억 종류(API `POST /remember` 의 kind). 처음 것이 아니라 `사실` 이 기본이다.
 pub const MEMORY_SORTS: [&str; 4] = ["선호", "결정", "사실", "절차"];
 pub const MEMORY_DEFAULT: &str = "사실";

@@ -244,12 +244,15 @@ check-boundary --push origin/main..HEAD  # added lines, messages and author emai
 
 | Rule | What it catches | Placeholder to use |
 |---|---|---|
-| `home-path` | `/Users/<name>` | `/Users/YOURNAME` |
+| `home-path` | `/Users/<name>`, `/home/<name>` (not inside a URL) | `/Users/YOURNAME`, `/home/YOURNAME` |
 | `launchd-label` | `com.<word>.` labels | `com.example.` |
 | `tailnet-host` | `*.ts.net` | `*.example.ts.net` |
 | `cgnat-ip` | IPv4 inside 100.64.0.0/10 | none |
 | `email` | Email addresses | `*@users.noreply.github.com`, `@example.` domains |
 | `age-key` | `age1` public keys | none |
+| `age-secret` | `AGE-SECRET-KEY-1` private keys | none |
+| `bot-token` | API tokens, `egt_` and 64 hex digits | none (build test values from pieces) |
+| `password` | Config-shaped password lines (`password = …`, `export PGPASSWORD=…`, a key ending in password or passwd) and `postgres://<user>:<password>@` | A value starting with `$`, `<`, `{` or `:`. `password_file` does not match |
 | `author-email` | A commit author email that is not noreply (`--push`, `--commits`) | `*@users.noreply.github.com` |
 
 Anyone can run these general rules. A maintainer can add a private deny list on top:

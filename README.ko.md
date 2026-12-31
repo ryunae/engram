@@ -175,17 +175,20 @@ gh pr view <번호> --json title,body --jq '.title, .body' | ~/engram/current/ch
 
 | 규칙 | 걸리는 것 | 자리 표시 |
 |---|---|---|
-| `home-path` | `/Users/<이름>` | `/Users/YOURNAME` |
+| `home-path` | `/Users/<이름>`, `/home/<이름>`(주소 안의 `/home/`은 뺌) | `/Users/YOURNAME`, `/home/YOURNAME` |
 | `launchd-label` | `com.<낱말>.` 이름표 | `com.example.` |
 | `tailnet-host` | `*.ts.net` | `*.example.ts.net` |
 | `cgnat-ip` | 100.64.0.0/10 안의 IPv4 | 없음 |
 | `email` | 이메일 주소 | `*@users.noreply.github.com`, `noreply@anthropic.com`, `@example.` 도메인 |
 | `age-key` | `age1` 공개키 | 없음 |
+| `age-secret` | `AGE-SECRET-KEY-1` 개인키 | 없음 |
+| `bot-token` | `egt_` 뒤 16진수 64자인 API 토큰 | 없음(시험 값은 조각을 이어 만든다) |
+| `password` | 설정 줄 모양의 비밀번호(`password = …`, `export PGPASSWORD=…`, 열쇠 이름이 password·passwd로 끝남)와 `postgres://<이름>:<비밀번호>@` | 값이 `$`, `<`, `{`, `:`로 시작하는 자리 표시. `password_file`은 걸리지 않는다 |
 | `author-email` | `--push`·`--commits`에서 noreply가 아닌 작성자 이메일 | `*@users.noreply.github.com`, `noreply@anthropic.com`(클라우드 세션) |
 
 `--push`(pre-push 훅)는 원격 추적 브랜치에 이미 있는 커밋을 빼고 본다. 그래서 클라우드에서 밀어 올린 커밋은 맥 훅이 보지 못한다. 대신 `bin/engram-merge`가 머지 전에 `--commits <바탕>..<PR 머리>`로 PR 커밋 전부를 본다. 여기서 걸리면 main에 들어가지 않는다.
 
-규칙에서 빼 줄 파일은 스크립트의 `EXEMPT`에만 이유와 함께 적는다. 지금은 이 검사의 시험 파일 하나다.
+규칙에서 빼 주는 파일은 없다. 시험에 걸리는 견본이 필요하면 지어낸 값을 조각으로 이어 만든다(`crates/engram-ops/tests/check_boundary.rs`).
 
 누구나 일반 규칙만으로 돌릴 수 있다. 관리자는 공개하지 않는 금지어 목록을 더 건다. 목록은 한 줄에 하나, `#`은 주석이고, 대소문자를 가리지 않고 파일 내용과 경로에서 찾는다. 경로가 디렉터리면 그 안의 `*.txt`를 모두 읽는다. 가리킨 목록이 없으면 2로 멈춘다.
 
@@ -282,9 +285,9 @@ mkdir -p config && cp engram/engram.toml.example config/engram.toml
 target/release/engram-migrate --config config/engram.toml
 ```
 
-DB 함수의 원본은 `engram/functions/<스키마>/<이름>.sql`이다. `engram-migrate`는 마이그레이션을 끝까지 올린 뒤 그 폴더의 함수를 한 트랜잭션에서 모두 다시 깐다. 마이그레이션(077부터)은 표·열·데이터와 `drop function`만 맡는다. 함수만 다시 깔 때는 `engram-migrate --config … --functions-only`이고, 함수를 되돌릴 때는 그 폴더를 옛 커밋으로 맞춘 뒤 같은 명령을 돈다.
+DB 함수의 원본은 `engram/functions/<스키마>/<이름>.sql`이다. `engram-migrate`는 마이그레이션을 끝까지 올린 뒤 그 폴더의 함수를 한 트랜잭션에서 모두 다시 깐다. 마이그레이션(077부터)은 표·열·데이터와 `drop function`만 맡는다. 함수만 다시 깔 때는 `engram-migrate --config … --functions-only`이고, 함수를 되돌릴 때는 그 폴더를 옛 커밋으로 맞춘 뒤 같은 명령을 돈다. 함수 파일을 지웠는데 그 이름의 함수가 DB에 남아 있으면(원장 `public.function_sources`에는 있고 파일은 없음) 다시 깔기가 멈추고 아무 함수도 바꾸지 않는다. 다시 깔기는 파일이 있는 함수만 덮으니 지운 함수가 몰래 남기 때문이다. 지운 함수면 마이그레이션에 `drop function`을 쓴다. 옛 판으로 되돌리며 새 판의 함수를 남겨 둘 때는 `--keep-missing`을 더한다. 그 함수의 원장 줄도 남아 다음 다시 깔기가 또 알린다.
 
-`target/release/engram --config config/engram.toml`로 띄우고 `curl -s 127.0.0.1:8765/health`의 `writable`이 `true`면 된다.
+`target/release/engram --config config/engram.toml`로 띄우고 `curl -s 127.0.0.1:8765/health`의 `writable`이 `true`면 된다. 견본은 `engram_require_token = true`라서 토큰 없는 쓰기는 401이다. 화면과 CLI로 쓰기 전에 소유자 토큰을 만든다: `target/release/engram-token --config config/engram.toml --new <owner_actor> --scope owner --out <token_dir>/<owner_actor>`(위 「토큰」).
 
 `/health`의 `functions`는 DB 함수(plpgsql)가 답하는지다. `false`면 `ok`와 `writable`이 `false`이고 `write_block_reason`이 `functions_down`이며 503이다. `embed`와 `rerank`는 모델 서버가 지금 답할 때만 `true`다. 쓰기까지 돼야 하는 확인은 `/health?strict=1`을 쓴다. `writable`이 `false`면 503이고, `strict`가 없으면 읽기 전용 정비와 정본이 아닌 호스트는 200이다.
 
