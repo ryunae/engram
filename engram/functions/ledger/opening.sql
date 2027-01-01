@@ -17,7 +17,7 @@ begin
   -- 기초 잔액 맞추기. 통장·카드에서 본 그날 끝 잔액(p_balance, 부채는 갚을 돈을 +)을 잔액 확인점으로 남기고,
   -- 장부 잔액과 다르면 그 차이를 「기초 잔액」(EQ.OPENING, 자본) 거래로 확정한다. 날짜는 이 계정의 첫 거래 전날이라
   -- 그 뒤 모든 날의 잔액이 함께 맞는다. 다시 불러도 차이가 0 이면 거래를 더 만들지 않는다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if p_as_of is null or p_balance is null or abs(p_balance) > 100000000000000 then raise exception 'kb_reject:invalid_change'; end if;
   select * into acc from ledger.accounts where book_id = bk and code = p_account and type in ('asset', 'liability') and not archived;
   if not found then raise exception 'kb_reject:unknown_account'; end if;

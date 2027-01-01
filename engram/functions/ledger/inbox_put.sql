@@ -25,7 +25,7 @@ begin
   -- 장부 내용은 하나도 돌려주지 않는다(받은 수·이미 받은 수만). 쓰기 전용 토큰이 응답으로 장부를 엿보지 못하게.
   -- door 가 참이면(바깥 문 이름표가 넣은 묶음, API 가 정한다) 줄마다 door 표시를 남긴다. 그 줄은 자동 확정에 들지 않고
   -- 주인이 하나씩 본다(ledger.inbox_pick 의 wait door). 같은 줄인지 가리는 열쇠에는 넣지 않는다.
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if jsonb_typeof(p) <> 'object' or jsonb_typeof(p -> 'items') <> 'array' or jsonb_array_length(p -> 'items') not between 1 and 200
      or coalesce(jsonb_typeof(p -> 'door'), 'boolean') <> 'boolean' then
     raise exception 'kb_reject:invalid_change';

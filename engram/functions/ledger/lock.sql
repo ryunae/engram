@@ -9,7 +9,7 @@ declare
   s   jsonb;
 begin
   -- 달을 잠근다. ledger.lock_check 가 ok 여야 한다. 잠근 달의 거래는 트리거가 지킨다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if p_month is null then raise exception 'kb_reject:invalid_change'; end if;
   -- 같은 달을 두 번 잠그거나, 잠그는 동안 그 달에 거래가 들어오지 않게 장부 단위로 줄을 세운다
   perform pg_advisory_xact_lock(hashtext('ledger.lock'), bk);

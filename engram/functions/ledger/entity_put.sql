@@ -4,7 +4,7 @@ CREATE OR REPLACE FUNCTION ledger.entity_put(p_self_host text, p_epoch integer, 
 AS $function$
 begin
   -- 귀속 주체를 더하거나 고친다(code 로 찾는다). 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if p_code is null or p_code !~ '^[a-z][a-z0-9_]{0,31}$' or p_name is null or length(btrim(p_name)) not between 1 and 40
      or p_kind is null or p_kind not in ('household', 'business', 'spouse_business')
      or (p_biz_reg_no is not null and p_biz_reg_no !~ '^[0-9]{3}-[0-9]{2}-[0-9]{5}$') then

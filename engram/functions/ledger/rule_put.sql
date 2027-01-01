@@ -11,7 +11,7 @@ declare
 begin
   -- 거래처 규칙을 만들거나 고친다({pattern, side, account?, entity?, archived?}). 같은 pattern(대소문자 무시)·side 가 있으면 그것을 고친다.
   -- archived 가 참이면 그 규칙을 보관한다(없으면 not_found). 결제 통로 이름은 규칙으로 받지 않는다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if jsonb_typeof(p) <> 'object' or length(pat) not between 1 and 100 or coalesce(p ->> 'side', '') not in ('out', 'in')
      or (p ? 'archived' and jsonb_typeof(p -> 'archived') not in ('boolean', 'null'))
      or (p ? 'account' and jsonb_typeof(p -> 'account') not in ('string', 'null'))

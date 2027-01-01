@@ -27,7 +27,7 @@ begin
   -- 바뀌는 거래는 ledger.redo 로 고친 거래를 새로 확정하고 원 거래를 void 한다. 바뀌는 것이 없는 거래는 검토 끝으로만 표시한다.
   -- pattern 을 주면 같은 계정·주체를 거래처 규칙으로 남긴다(ledger.rule_put, 방향은 거래에서). 모두 되거나 하나도 안 된다. 소유자만(API 가 본다)
   -- unverified: true 면 분류는 그대로 두고 「확인 못 함」으로 검토를 끝낸다(이관 거래만, account·entity·pattern 과 같이 못 쓴다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if p ? 'unverified' and jsonb_typeof(p -> 'unverified') <> 'boolean' then raise exception 'kb_reject:invalid_change'; end if;
   if unver then
     if has_acc or has_ent or nullif(btrim(p ->> 'pattern'), '') is not null or jsonb_typeof(p -> 'items') is distinct from 'array'

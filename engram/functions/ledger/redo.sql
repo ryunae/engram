@@ -12,7 +12,7 @@ begin
   -- 확정 거래를 고친다: 고친 거래를 새로 확정하고(source adjust, adjusts 원 거래) 원 거래를 void 한다. 셋이 한 번에 되거나 하나도 안 된다.
   -- p 는 초안과 같은 꼴(가계부식 account·category·amount 또는 lines). 줄을 안 주면 원 거래 줄을 그대로 쓰고, 날짜·메모·거래처도 안 주면 원 거래 값이다.
   -- 새 거래는 검토가 끝난 것(confirmed)이다. 잠긴 달이면 트리거가 거절한다(그때는 열린 달에 조정 거래). 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if jsonb_typeof(p) <> 'object' or length(reason) > 200 then raise exception 'kb_reject:invalid_change'; end if;
   select * into t from ledger.txns where id = p_id for update;
   if not found then raise exception 'kb_reject:not_found'; end if;

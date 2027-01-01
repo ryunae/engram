@@ -5,7 +5,7 @@ AS $function$
 declare t ledger.txns;
 begin
   -- 확정 거래를 취소한다(줄은 그대로 남고 보고서에서 빠진다). 잠긴 달이면 트리거가 거절한다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   select * into t from ledger.txns where id = p_id for update;
   if not found then raise exception 'kb_reject:not_found'; end if;
   if t.state <> 'posted' then raise exception 'kb_reject:not_posted'; end if;

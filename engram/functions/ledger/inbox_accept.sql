@@ -24,7 +24,7 @@ begin
   -- 가계부식 거래를 만들어 바로 확정한다(source import, source_key 는 받은 줄의 열쇠). category 가 없으면 거래처 규칙의 계정을,
   -- entity 키가 없으면 규칙의 주체를 쓴다(entity: null 은 주체 없음). pattern 을 주면 그 분류를 거래처 규칙으로 남긴다.
   -- 모두 되거나 하나도 안 된다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if jsonb_typeof(p) <> 'object' or jsonb_typeof(p -> 'rows') <> 'array' or jsonb_array_length(p -> 'rows') not between 1 and 500
      or (p ? 'category' and jsonb_typeof(p -> 'category') not in ('string', 'null'))
      or (has_ent and jsonb_typeof(p -> 'entity') not in ('string', 'null'))
