@@ -162,6 +162,25 @@ fn names(raws: &BTreeSet<&str>) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// 제목과 때가 모두 같은 일정이 여러 달력에 있으면 일정이 많은 달력 것만 남긴다(구글과 아이클라우드에 같은 일정을 둔 경우). 뺀 수를 준다.
+fn once(kept: &mut Vec<(&str, Value)>) -> usize {
+    let key = |r: &Value| json::dumps(r, false, false);
+    let mut size: BTreeMap<&str, usize> = BTreeMap::new();
+    for (c, _) in kept.iter() {
+        *size.entry(c).or_default() += 1;
+    }
+    let mut best: BTreeMap<String, &str> = BTreeMap::new();
+    for (c, r) in kept.iter() {
+        let b = best.entry(key(r)).or_insert(c);
+        if (size[c], *b) > (size[b], *c) {
+            *b = c;
+        }
+    }
+    let before = kept.len();
+    kept.retain(|(c, r)| best[&key(r)] == *c);
+    before - kept.len()
+}
+
 /// 읽기 도구의 JSON. `--reader` 는 도구를 띄우고, `--file` 은 파일을, 둘 다 없으면 표준 입력을 읽는다.
 fn read_input(a: &Ns) -> Result<Value, String> {
     let raw = if let Some(reader) = a.str("reader") {
@@ -234,6 +253,7 @@ fn pull(a: &Ns, raw: &toml::Table) -> Result<u8, String> {
         }
     }
 
+    let same = once(&mut kept);
     let shown = names(&kept.iter().map(|(c, _)| *c).collect());
     let mut count: BTreeMap<&str, i128> = BTreeMap::new();
     let mut rows = Vec::new();
@@ -258,6 +278,7 @@ fn pull(a: &Ns, raw: &toml::Table) -> Result<u8, String> {
         ("shown", n(total)),
         ("skipped", n(skipped)),
         ("own", n(own)),
+        ("same", n(same)),
         ("failed", n(failed)),
         ("calendars", Value::Dict(count.into_iter().map(|(k, v)| (k.to_owned(), Value::int(v))).collect())),
     ]);

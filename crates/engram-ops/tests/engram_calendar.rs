@@ -206,6 +206,19 @@ fn test_pull() {
     assert_eq!((rc, counts(&sum)), (1, [2, 1, 0, 0, 1]), "{err}");
     assert_eq!((w.file()["events"].as_array().unwrap().len(), w.file()["calendars"].clone()), (1, json!(["개인"])));
 
+    // 같은 일정이 두 계정에 있으면 일정이 많은 달력 것만 한 번 보인다. 때나 제목이 다르면 둘 다, 한 달력 안의 것은 그대로
+    let twice = json!([
+        timed("Google/가족", "g1", "모임", "2026-12-21T15:00:00", "2026-12-21T16:00:00"),
+        timed("iCloud/가족", "i1", "모임", "2026-12-21T15:00:00", "2026-12-21T16:00:00"),
+        timed("iCloud/가족", "i2", "모임", "2026-12-22T15:00:00", "2026-12-22T16:00:00"),
+        timed("iCloud/가족", "i3", "모임", "2026-12-22T15:00:00", "2026-12-22T16:00:00"),
+        timed("Google/가족", "g2", "모임", "2026-12-23T15:00:00", "2026-12-23T16:00:00"),
+        timed("Google/업무", "g3", "모임", "2026-12-22T15:00:00", "2026-12-22T16:00:00"),
+    ]);
+    let (rc, sum, err) = w.run(&[], &read_json(twice));
+    assert_eq!((rc, counts(&sum), sum["same"].clone()), (0, [6, 4, 0, 0, 0], json!(2)), "{err}");
+    assert_eq!(sum["calendars"], json!({"가족 | 구글": 1, "가족 | 아이클라우드": 3}));
+
     // 읽기 도구를 직접 띄운다: `<도구> read --start D --end D --json`
     let reader = w.tmp.join("reader");
     std::fs::write(w.tmp.join("out.json"), read_json(json!([]))).unwrap();
