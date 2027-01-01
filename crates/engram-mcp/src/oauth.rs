@@ -256,8 +256,9 @@ fn pkce_ok(s: &str) -> bool {
 }
 
 /// `state` 는 손님이 정하는 글자다. 돌아갈 곳 주소에 실어 보내니 길이와 글자만 본다.
+/// 제미나이는 1156자를 보낸다(2027-01-01). 4096자까지 받는다.
 fn state_ok(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 512 && s.bytes().all(|b| (0x21..0x7f).contains(&b))
+    !s.is_empty() && s.len() <= 4096 && s.bytes().all(|b| (0x21..0x7f).contains(&b))
 }
 
 fn s256(verifier: &str) -> String {
@@ -791,6 +792,12 @@ mod tests {
     fn rfc7636_example() {
         assert_eq!(s256(VERIFIER), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
         assert!(pkce_ok(VERIFIER) && !pkce_ok("short") && !pkce_ok(&"a".repeat(129)) && !pkce_ok(&format!("{}+", "a".repeat(43))));
+    }
+
+    #[test]
+    fn long_state_from_gemini() {
+        assert!(state_ok(&"A-_".repeat(386)) && state_ok(&"a".repeat(4096)));
+        assert!(!state_ok("") && !state_ok(&"a".repeat(4097)) && !state_ok("a b"));
     }
 
     #[test]
