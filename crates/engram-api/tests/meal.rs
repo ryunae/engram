@@ -92,3 +92,83 @@ fn meal_adds_to_the_day_and_answers_only_counts() {
     }
     assert_eq!(note(day)["props"]["점심"], "김밥, 라면, 된장국");
 }
+
+/// 새 식단 노트에는 예전 식단 노트 절반 이상에 붙은 영역이 저절로 붙는다(`/meal`, `/daily` 둘 다). 영역이 없거나 보관됐어도 끼니는 들어간다.
+#[test]
+fn new_meal_notes_take_the_usual_area() {
+    let db = TestDb::migrated("meal");
+    let tmp = Tmp::new("meal");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["pickle", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let me = make(&db, 1, "user", &["owner"]);
+    let app = make(&db, 2, "pickle", &["work", "meal"]);
+    let call = |method: &str, path: &str, body: Value, auth: &str| {
+        let (st, out) = api.call(method, path, Some(&body), &[("Authorization", auth)]);
+        assert!(st < 300, "{path} {body} {st} {out}");
+        out
+    };
+    for name in ["식단", "하루"] {
+        let props = json!([{"name": "점심", "format": "text"}]);
+        call("PUT", "/type", json!({"actor": "user", "name": name, "kind": "note", "props": props}), &me);
+    }
+    let area = |name: &str| {
+        let made =
+            call("POST", "/project", json!({"actor": "user", "name": name, "source_key": format!("a:{name}"), "subkind": "area"}), &me);
+        made["project"]["id"].as_i64().unwrap()
+    };
+    let (usual, trip) = (area("먹은 기록"), area("여행"));
+    let meal = |day: &str| {
+        let out = call("POST", "/meal", json!({"actor": "pickle", "slot": "점심", "food": "김밥", "day": day}), &app);
+        assert_eq!(out, json!({"day": day, "slot": "점심", "added": true}), "답에는 영역을 싣지 않는다");
+    };
+    let daily = |typ: &str, day: &str| {
+        let body = json!({"actor": "user", "type": typ, "day": day, "set": {"점심": "김밥"}, "source_key": format!("u:{typ}:{day}"), "text": "점심 김밥"});
+        call("POST", "/daily", body, &me);
+    };
+    let note = |typ: &str, day: &str| {
+        db.scalar(&format!(
+            "select i.id from core.items i join core.documents d on d.id = i.document_id where d.source_key = 'daily:{day}:{typ}'"
+        ))
+        .unwrap()
+        .parse::<i64>()
+        .unwrap()
+    };
+    let areas = |typ: &str, day: &str| {
+        let rows =
+            db.rows(&format!("select l.to_id from core.links l where l.from_id = {} and l.kind = 'area' order by 1", note(typ, day)));
+        rows.as_array().unwrap().iter().map(|r| r["to_id"].as_i64().unwrap()).collect::<Vec<_>>()
+    };
+    let link = |from: i64, to: i64| drop(call("POST", "/link", json!({"actor": "user", "from": from, "to": to, "kind": "area"}), &me));
+
+    // 이어받을 영역이 아직 없으면 영역 없이 들어간다
+    for day in ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"] {
+        meal(day);
+        assert!(areas("식단", day).is_empty(), "{day}");
+    }
+    // 세 날에 늘 붙는 영역, 한 날에만 다른 영역. 영역이 안 붙은 날(12-04)은 세지 않는다
+    for day in ["2026-12-01", "2026-12-02", "2026-12-03"] {
+        link(note("식단", day), usual);
+    }
+    link(note("식단", "2026-12-03"), trip);
+    meal("2026-12-05");
+    daily("식단", "2026-12-06");
+    daily("하루", "2026-12-06");
+    assert_eq!(areas("식단", "2026-12-05"), [usual]);
+    assert_eq!(areas("식단", "2026-12-06"), [usual]);
+    assert!(areas("하루", "2026-12-06").is_empty(), "다른 틀은 그대로다");
+    // 이미 있는 노트에 더할 때는 영역을 건드리지 않는다
+    call("POST", "/meal", json!({"actor": "pickle", "slot": "점심", "food": "국수", "day": "2026-12-04"}), &app);
+    assert!(areas("식단", "2026-12-04").is_empty());
+
+    // 보관한 영역은 이어받지 않고, 끼니는 그대로 들어간다
+    let changes = json!({"status": "보관"});
+    call(
+        "PUT",
+        "/item",
+        json!({"actor": "user", "id": usual, "expected_version": 1, "changes": changes, "source_key": "shelve", "text": "보관"}),
+        &me,
+    );
+    meal("2026-12-07");
+    assert!(areas("식단", "2026-12-07").is_empty());
+}
