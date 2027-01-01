@@ -1293,3 +1293,97 @@ fn ledger_inbox_from_an_app_waits_for_the_owner() {
     let (_, list) = get("/ledger/inbox", &me);
     assert_eq!((list["waiting"].clone(), list["rows"][0]["counterparty"].clone()), (json!(1), json!("국숫집")));
 }
+
+/// 회계를 따로 도는 서버로 옮긴 뒤(설정 `[registro]`): 받은 내역 넣기만 넘기고(누가, 바깥 문인지와 함께) 나머지 장부 길은 닫는다.
+/// 못 넘기면 옛 장부에 대신 넣지 않는다.
+#[test]
+fn ledger_moved_hands_the_inbox_over() {
+    use engram_testkit::fake::{Fake, Reply, Req};
+    use std::sync::{Arc, Mutex};
+
+    let db = TestDb::migrated("ledger_moved");
+    let tmp = Tmp::new("ledger_moved");
+    let seen: Arc<Mutex<Vec<Req>>> = Arc::default();
+    let answer: Arc<Mutex<(u16, Value)>> = Arc::new(Mutex::new((200, json!({"received": 1, "same": 0, "secret": "x"}))));
+    let (log, say) = (seen.clone(), answer.clone());
+    let there = Fake::start(move |r| {
+        log.lock().unwrap().push(r.clone());
+        let (st, v) = say.lock().unwrap().clone();
+        Some(Reply::json(st, &v))
+    });
+    let token = tmp.join("relay.token");
+    std::fs::write(&token, "rgt_relay_test\n").unwrap();
+    let mut to = toml::Table::new();
+    to.insert("url".into(), s(&format!("http://127.0.0.1:{}", there.port)));
+    to.insert("token_file".into(), s(token.to_str().unwrap()));
+    let mut mcp = toml::Table::new();
+    mcp.insert("actor".into(), s("claude-cloud"));
+    let conf = common::conf(
+        &tmp,
+        "engram.toml",
+        &[
+            ("engram_actors", strs(&["boxbot", "keeper", "claude-cloud", "user"])),
+            ("owner_actor", s("user")),
+            ("mcp", toml::Value::Table(mcp)),
+            ("registro", toml::Value::Table(to)),
+        ],
+    );
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let me = make(&db, 1, "user", &["owner"]);
+    let inbox = make(&db, 2, "boxbot", &["ledger_inbox"]);
+    let app = make(&db, 3, "claude-cloud", &["work", "ledger_inbox"]);
+    let keeper = make(&db, 4, "keeper", &["ledger_owner"]);
+    let get = |path: &str, auth: &str| api.call("GET", path, None, &[("Authorization", auth)]);
+    let post = |path: &str, body: Value, auth: &str| api.call("POST", path, Some(&body), &[("Authorization", auth)]);
+    let rows = || db.scalar("select count(*) from ledger.import_rows").unwrap();
+
+    // ── 읽기와 쓰기는 모두 닫힌다. 범위가 모자라면 그 까닭이 먼저다
+    for path in ["/ledger/txns", "/ledger/pnl?from=2026-11&to=2026-11", "/ledger/inbox", "/ledger/integrity"] {
+        let (st, body) = get(path, &me);
+        assert_eq!((st, err(&body)), (410, Some("ledger_moved")), "{path}");
+        assert!(body["next"].as_str().is_some_and(|n| n.contains("registro")), "{body}");
+    }
+    for path in ["/ledger/account", "/ledger/draft", "/ledger/inbox/accept", "/ledger/lock"] {
+        assert_eq!(err(&post(path, json!({}), &keeper).1), Some("ledger_moved"), "{path}");
+    }
+    assert_eq!(err(&get("/ledger/txns", &inbox).1), Some("token_scope"));
+
+    // ── 넣기는 넘긴다: relay 토큰, 이름표, 바깥 문 표시. 보낸 door 는 버린다. 답은 두 수뿐이다
+    let item = json!({"date": "2026-11-04", "amount": -12000, "counterparty": "김밥집", "instrument": "현대카드(0000)"});
+    for (auth, actor, door, sent) in [(&app, "claude-cloud", true, json!(false)), (&inbox, "boxbot", false, json!(true))] {
+        let (st, got) = post("/ledger/inbox", json!({"door": sent, "items": [item.clone()]}), auth);
+        assert_eq!((st, got), (200, json!({"received": 1, "same": 0})));
+        let r = seen.lock().unwrap().pop().unwrap();
+        assert_eq!(
+            (r.method.as_str(), r.path.as_str(), r.header("authorization")),
+            ("POST", "/ledger/inbox", Some("Bearer rgt_relay_test"))
+        );
+        assert_eq!(r.json(), json!({"door": door, "items": [item.clone()], "actor": actor}));
+    }
+    assert_eq!(rows(), "0");
+
+    // ── 여기서 거르는 것은 넘기지 않는다
+    assert_eq!(post("/ledger/inbox", json!({"items": []}), &app).0, 400);
+    assert!(seen.lock().unwrap().is_empty());
+
+    // ── 그쪽 거절: 줄이 틀렸거나 읽기 전용이면 그대로, 토큰·설정 탓은 ledger_down
+    let put = || post("/ledger/inbox", json!({"items": [item.clone()]}), &app);
+    for (st, body, want) in [
+        (400, json!({"error": "invalid_change"}), (400, "invalid_change")),
+        (423, json!({"error": "read_only"}), (423, "read_only")),
+        (401, json!({"error": "bad_token"}), (503, "ledger_down")),
+        (503, json!({"error": "db_error"}), (503, "ledger_down")),
+    ] {
+        *answer.lock().unwrap() = (st, body);
+        let (st, body) = put();
+        assert_eq!((st, err(&body)), (want.0, Some(want.1)));
+    }
+    std::fs::remove_file(&token).unwrap();
+    assert_eq!(err(&put().1), Some("ledger_down"), "토큰 파일이 없음");
+    std::fs::write(&token, "rgt_relay_test").unwrap();
+    drop(there);
+    let (st, body) = put();
+    assert_eq!((st, err(&body)), (503, Some("ledger_down")), "그쪽이 꺼짐");
+    assert_eq!(rows(), "0", "옛 장부에 대신 넣지 않는다");
+}

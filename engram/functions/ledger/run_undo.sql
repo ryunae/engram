@@ -13,7 +13,7 @@ begin
   -- 자동 확정 묶음 하나를 통째로 취소한다: {run, reason?}. 묶음의 거래를 모두 void 하고 받은 줄을 다시 기다림(new)으로 돌린다.
   -- 마감한 달의 거래가 있으면 트리거(txn_guard)가 period_locked 로 막고, 그 뒤 고친 거래(void·고치기)가 있으면 run_changed 다.
   -- 모두 되거나 하나도 안 된다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if jsonb_typeof(p) <> 'object' or coalesce(p ->> 'run', '') !~ '^[1-9][0-9]{0,17}$' or length(why) > 200 then
     raise exception 'kb_reject:invalid_change';
   end if;

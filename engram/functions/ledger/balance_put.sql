@@ -7,7 +7,7 @@ declare
   acc integer;
 begin
   -- 잔액 확인점(그날 끝 잔액). 같은 날 값이 있으면 바꾼다. 잠긴 달의 확인점은 바꾸지 않는다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if p_as_of is null or p_balance is null or coalesce(p_source, 'manual') not in ('manual', 'statement', 'migrate') then
     raise exception 'kb_reject:invalid_change';
   end if;

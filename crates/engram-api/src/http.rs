@@ -256,6 +256,11 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
             return line.fail(f);
         }
     }
+    // 회계를 registro 로 옮겼으면 장부 길은 받은 내역 넣기만 열려 있다
+    #[cfg(feature = "ledger")]
+    if crate::registro::closed(&app.raw, &line.method, &line.path) {
+        return line.fail(reject("ledger_moved"));
+    }
     let route = match parts.method.as_str() {
         "GET" => {
             let q = parse_qs(&query);

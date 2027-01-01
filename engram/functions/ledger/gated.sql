@@ -3,8 +3,8 @@ CREATE OR REPLACE FUNCTION ledger.gated()
  LANGUAGE plpgsql
 AS $function$
 begin
-  -- 장부 표는 함수(core.gate 를 지난 트랜잭션)로만 바꾼다. psql 에서 바로 고치면 거절한다
-  perform core.assert_gated();
+  -- 장부 표는 함수(ledger.gate 를 지난 트랜잭션)로만 바꾼다. psql 에서 바로 고치면 거절한다
+  perform ledger.assert_gated();
   return null;
 end $function$;
 

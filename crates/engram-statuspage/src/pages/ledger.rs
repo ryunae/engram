@@ -1166,6 +1166,14 @@ pub fn ledger_not_mine() -> String {
     format!(r#"{}<section class="card"><p class="m">회계는 소유자 기기에서만 열려요.</p></section>"#, page_head("회계", ""))
 }
 
+/// 회계를 옮겼는데(설정 `[registro]`) 새 화면 주소가 없거나 틀릴 때.
+pub fn ledger_moved_nowhere() -> String {
+    format!(
+        r#"{}<section class="card"><p class="m">회계를 새 서버로 옮겼어요.</p><p class="sub">설정 <code>[registro] page</code> 에 새 화면의 https 주소를 적어 주세요.</p></section>"#,
+        page_head("회계", "")
+    )
+}
+
 /// 소유자 토큰이 없거나 범위가 모자랄 때.
 pub fn ledger_no_token() -> String {
     format!(

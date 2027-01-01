@@ -8,7 +8,7 @@ declare
   n     integer;
 begin
   -- 초안 여러 개를 한 번에 확정한다. 하나라도 안 되면 하나도 확정하지 않는다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if p_ids is null or cardinality(p_ids) not between 1 and 500 then raise exception 'kb_reject:invalid_change'; end if;
   for t in select * from ledger.txns where id = any(p_ids) order by id for update loop
     if t.state <> 'draft' then raise exception 'kb_reject:not_draft'; end if;

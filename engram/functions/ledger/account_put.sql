@@ -19,7 +19,7 @@ begin
   -- new 가 참이면 새 계정만 만든다: 같은 코드나, 보관 안 한 같은 종류·같은 이름이 있으면 account_taken.
   --   code 를 비우면 종류 머리글 + U + 번호로 짓는다(EXP.U1, INC.U2 …). 화면에서 이름만 적어 만들 때.
   -- vat: input(부가세대급금, asset) 또는 output(부가세예수금, liability). 보관 안 한 계정 중 역할마다 하나
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if jsonb_typeof(p) <> 'object' or (p ? 'new' and jsonb_typeof(p -> 'new') not in ('boolean', 'null')) then
     raise exception 'kb_reject:invalid_change';
   end if;

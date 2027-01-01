@@ -18,7 +18,7 @@ begin
   -- 받은 내역 자동 확정: {expect}. 기다리는 받은 줄 중 ledger.inbox_pick 이 wait 없이 분류를 정한 줄을 모두 거래로 만들어 확정하고,
   -- 한 묶음(ledger.accept_runs)으로 남긴다. expect 는 화면이 보여 준 건수다. 그 사이 받은 줄이 바뀌어 수가 다르면 하나도 하지 않는다.
   -- 모두 되거나 하나도 안 된다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if jsonb_typeof(p) <> 'object' or coalesce(p ->> 'expect', '') !~ '^[1-9][0-9]{0,4}$' then
     raise exception 'kb_reject:invalid_change';
   end if;

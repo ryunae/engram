@@ -8,7 +8,7 @@ AS $function$
   --   unbalanced     확정 거래의 줄 합이 0 이 아니거나 줄이 둘보다 적다
   --   total          확정 거래 줄 전체 합이 0 이 아니다
   --   locked_drift   잠긴 달의 건수·회전액·체크섬이 잠글 때와 다르다
-  --   receipts_unpinned 영수증 파일이 장부에 꽂혀 있지 않다(core.file_sweep 이 지울 수 있다)
+  --   receipts_unpinned 영수증 파일이 장부에 꽂혀 있지 않다(파일 정리가 지울 수 있다)
   -- 경고(ok 를 바꾸지 않음): lost_projects 줄의 project_id 가 프로젝트가 아니게 됐다(지운 항목 등. 보고서에 이름이 비어 나온다)
   with bad as (
     select t.id from ledger.txns t join ledger.lines l on l.txn_id = t.id
@@ -25,10 +25,10 @@ AS $function$
             or (x.m ->> 'turnover')::bigint is distinct from p.turnover or x.m ->> 'checksum' is distinct from p.checksum)),
   unpinned as (
     select distinct r.file_id from ledger.receipts r
-     where not exists (select 1 from core.file_pins f where f.file_id = r.file_id and f.owner = 'ledger')),
+     where not ledger.file_pinned(r.file_id)),
   lost as (
     select distinct l.project_id from ledger.lines l
-     where l.project_id is not null and not exists (select 1 from core.items i where i.id = l.project_id and i.kind = 'project')),
+     where l.project_id is not null and not ledger.item_is_project(l.project_id)),
   checks as (
     select 'unbalanced' as key, (select count(*) from bad) as n,
            (select coalesce(jsonb_agg(id order by id), '[]') from (select id from bad order by id limit 20) b) as detail

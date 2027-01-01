@@ -7,7 +7,7 @@ declare
   f  jsonb;
 begin
   -- 초안을 통째로 고친다(머리 칸과 줄). 확정된 거래는 고치지 않는다(void 하거나 조정 거래)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   select * into t from ledger.txns where id = p_id for update;
   if not found then raise exception 'kb_reject:not_found'; end if;
   if t.state <> 'draft' then raise exception 'kb_reject:not_draft'; end if;

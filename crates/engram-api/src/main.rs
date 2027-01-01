@@ -38,6 +38,8 @@ mod proposals;
 mod purge;
 mod query;
 mod reads;
+#[cfg(feature = "ledger")]
+mod registro;
 mod routes;
 mod routine;
 mod sets;
@@ -284,6 +286,8 @@ async fn start(flags: Flags) -> Result<u8, String> {
     if app.models().is_none() {
         say!("모델 없음 embed=False rerank=False");
     }
+    #[cfg(feature = "ledger")]
+    registro::say_hello(&app.raw);
     tokio::spawn(sweep_images(app.clone()));
     // 리베레토로 잠시 끊긴 보내기를 다시 보낸다(연결이 켜진 동안만)
     #[cfg(feature = "libretto")]
