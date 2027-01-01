@@ -85,19 +85,26 @@ w.className="ed";w.append(f);li.after(w);ed=f;f.row=li;q(f,".full").href="/item/
 if(c!==200){f.classList.add("ro");return say(f,["view_only","edit_off","not_found"].includes(b.error)?b.error:"")}
 for(const p of b.projects)q(f,`optgroup[data-kind=${p.subkind}]`)?.append(new Option(p.name,p.id));
 for(const g of f.querySelectorAll("optgroup"))g.children.length||g.remove();fill(f,b.task);q(f,".made").textContent=b.made??"";
-const ab=q(f,".areas"),ws=b.task.with??[];ab.dataset.id=id;ab.hidden=!b.areas?.length&&!ws.length;for(const a of b.areas??[])chip(ab,a);
+// 영역 칸은 한 장 화면과 같은 HTML(pages/item.rs 의 area_box)을 받아 빈 영역 줄과 바꿔 끼운다. 알림은 고치기 칸의 줄 하나에만 쓴다
+let ab=q(f,".areas");const ws=b.task.with??[];if(b.area_box){const t=document.createElement("div");t.innerHTML=b.area_box;const n=t.firstElementChild;q(n,".said")?.remove();ab.replaceWith(n);ab=n}
+ab.dataset.id=id;ab.hidden=!b.area_box&&!ws.length;
 // 붙은 사람, 장소(with 연결). 누르면 떼고, 다시 누르면 다시 잇는다
 for(const w of ws)chip(ab,{id:w.id,name:w.name,link_id:w.link_id,on:true,op:"with"});q(f,"input").focus()},
-chip=(box,a)=>{const c=document.createElement("button");c.setAttribute("type","button");c.setAttribute("class","area");c.dataset.area=a.id;
-if(a.link_id)c.dataset.link=a.link_id;if(a.op){c.dataset.op=a.op;c.classList.add("who")}c.setAttribute("aria-pressed",String(a.on));c.disabled=a.on&&!a.link_id;
-// 큰 영역과 그 작은 영역은 붙은 칩 한 묶음(.agrp)이고 작은 영역 칩은 제 이름만 쓴다(pages/item.rs 의 area_box). 사람, 장소 칩은 묶지 않는다
-const g=[...box.querySelectorAll(".agrp")].pop(),up=g?.firstElementChild?.textContent;
-if(a.op)return void(c.textContent=a.name,box.append(" ",c));
-if(a.own&&up&&a.name===up+" > "+a.own){c.textContent=a.own;c.setAttribute("aria-label",a.name);return void g.append(c)}
-c.textContent=a.name;const n=document.createElement("span");n.className="agrp";n.append(c);box.append(" ",n)},
+// 고치기 칸의 사람, 장소 칩(with 연결). 영역 칩 뒤, 「영역 추가」 앞에 선다. 영역 칩은 서버가 그린다(pages/item.rs 의 area_box)
+chip=(box,a)=>{const c=document.createElement("button");c.setAttribute("type","button");c.setAttribute("class","area who");c.dataset.area=a.id;
+if(a.link_id)c.dataset.link=a.link_id;c.dataset.op=a.op;c.setAttribute("aria-pressed",String(a.on));c.textContent=a.name;
+const at=q(box,"button.aadd")??q(box,".said");at?box.insertBefore(c,at):box.append(" ",c)},
+// 고르는 칸에서 붙인 영역이 칩 줄에 없으면 줄 끝(「영역 추가」 앞)에 칩을 더한다. 이름은 「큰 > 작은」 그대로다(큰 영역 칩 뒤가 아니라서)
+apin=(box,b,link)=>{const c=document.createElement("button");c.setAttribute("type","button");c.setAttribute("class","area");c.dataset.area=b.dataset.area;
+if(link)c.dataset.link=link;c.setAttribute("aria-pressed","true");c.textContent=b.getAttribute("aria-label")||b.textContent;
+const g=document.createElement("span");g.className="agrp";g.append(c);box.insertBefore(g,q(box,"button.aadd"))},
 area=async b=>{const box=b.closest(".areas"),f=b.closest("form")??box,link=b.dataset.link;if(box.busy)return;hold(box,1);
 const[c,r]=await call("/edit",link?{op:"unlink",link:+link}:{op:b.dataset.op||"area",from:+box.dataset.id,to:+b.dataset.area});hold(box,0);
-if(c!==200)return told(f,c,r);b.dataset.link=r.link??"";b.setAttribute("aria-pressed",String(!link));f.areaed=1},
+if(c!==200)return told(f,c,r);
+// 같은 영역은 칩 줄과 고르는 칸에 둘 다 있을 수 있다. 모두 같은 상태로 맞춘다
+const same=b.dataset.op?[b]:[...box.querySelectorAll("button.area")].filter(x=>!x.dataset.op&&x.dataset.area===b.dataset.area);
+for(const x of same){x.dataset.link=r.link??"";x.setAttribute("aria-pressed",String(!link))}
+if(!link&&!b.dataset.op&&same.every(x=>x.closest(".apanel")))apin(box,b,r.link);f.areaed=1},
 row=async(li,gone)=>{try{const s=`li[data-id="${li.dataset.id}"]`,n=(await page())?.querySelectorAll(s)??[];
 all(s).forEach((r,i)=>{if(n[i]){r.replaceWith(n[i]);if(ed?.row===r)ed.row=n[i]}else if(gone)r.remove()})}catch{}},
 spot=li=>[li.dataset.id,all("li[data-id]").indexOf(li)],
@@ -1356,6 +1363,31 @@ const run=i=>{const box=i.parentNode,t=norm(i.value.trim());let hit=0;i.defaultV
 document.addEventListener("input",e=>{if(e.target?.matches?.("input.lfind"))run(e.target)});
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target?.matches?.("input.lfind"))e.preventDefault()});
 document.addEventListener("engram:reloaded",()=>{const i=document.querySelector("input.lfind");if(i&&!i.value&&v&&at===location.pathname){i.value=v;run(i)}else if(!i?.value){v="";was.clear()}})}catch{}})();
+// 영역 고르는 칸(2027-01-01, pages/item.rs 의 area_panel): 「영역 추가」가 칩 줄 아래에 칸을 펴고 닫는다. 펴 둔 동안은 1분 새로 고침이 쉰다(refresh.js 의 .areas.open).
+// 찾기 칸에 이름 일부를 치면 맞는 줄만 남고(띄어쓰기, 대소문자는 안 가림) 맞는 줄이 든 묶음은 펴진다. 비우면 접고 편 것이 치기 전으로 돌아간다.
+// 키보드: 찾기 칸의 Enter 는 맞는 줄 가운데 안 붙은 첫 줄을 붙이고 칸을 비운다(빈 칸이면 아무것도 안 한다). 위아래 화살표는 보이는 줄 사이를 옮기고, Escape 는 닫고 「영역 추가」로 돌아간다.
+// 마우스가 있는 기기에서만 펼 때 찾기 칸에 바로 들어간다(폰은 자판이 목록을 가리지 않게 목록부터 보인다). 친 글자는 쓰던 글로 치지 않는다(defaultValue)
+(()=>{try{const norm=s=>s.normalize("NFC").toLowerCase().replace(/\s+/g,""),was=new WeakMap,
+seen=x=>x.getClientRects().length>0&&!x.closest("details:not([open])>:not(summary)"),
+lab=li=>{const b=li.querySelector("button.area");return b?b.getAttribute("aria-label")||b.textContent:""},
+run=i=>{const p=i.closest(".apanel"),t=norm(i.value);let hit=0;i.defaultValue=i.value;
+ for(const li of p.querySelectorAll(".alist>li")){const d=li.querySelector("details");
+  if(!d){const ok=!t||norm(lab(li)).includes(t);li.hidden=!ok;hit+=ok;continue}
+  let n=0;for(const x of d.querySelectorAll("li")){const ok=!t||norm(lab(x)).includes(t);x.hidden=!ok;n+=ok}
+  li.hidden=!n;hit+=n;if(t){if(!was.has(d))was.set(d,d.open);d.open=true}else if(was.has(d)){d.open=was.get(d);was.delete(d)}}
+ const none=p.querySelector(".anone");if(none)none.hidden=!!hit},
+flip=(b,open)=>{const box=b.closest(".areas"),p=box?.querySelector(".apanel"),i=p?.querySelector("input.afind");if(!p)return;
+ b.setAttribute("aria-expanded",String(open));p.hidden=!open;box.classList.toggle("open",open);
+ if(!open&&i.value){i.value="";run(i)}if(open&&typeof matchMedia==="function"&&matchMedia("(hover:hover) and (pointer:fine)").matches)i.focus()},
+rows=p=>[...p.querySelectorAll("input.afind,summary,button.area")].filter(seen);
+document.addEventListener("click",e=>{const b=e.target?.closest?.("button.aadd");if(b)flip(b,b.getAttribute("aria-expanded")!=="true")});
+document.addEventListener("input",e=>{if(e.target?.matches?.("input.afind"))run(e.target)});
+// 붙잡기 단계에서 듣는다: 고치기 칸 안에서도 Enter 가 저장을, Escape 가 고치기 칸 닫기를 하지 않게 여기서 멈춘다
+document.addEventListener("keydown",e=>{const p=e.target?.closest?.(".apanel");if(!p||e.isComposing||e.keyCode===229)return;const b=p.closest(".areas")?.querySelector("button.aadd");
+ if(e.key==="Escape"){e.preventDefault();e.stopPropagation();if(b){flip(b,false);b.focus()}return}
+ if(e.key==="Enter"&&e.target.matches("input.afind")){e.preventDefault();e.stopPropagation();
+  if(!norm(e.target.value))return;const x=rows(p).find(x=>x.matches("button.area")&&x.getAttribute("aria-pressed")==="false"&&!x.disabled);if(x){x.click();e.target.value="";run(e.target)}return}
+ if(e.key==="ArrowDown"||e.key==="ArrowUp"){const v=rows(p),n=v.indexOf(e.target);if(n<0)return;e.preventDefault();v[Math.max(0,Math.min(v.length-1,n+(e.key==="ArrowDown"?1:-1)))].focus()}},true)}catch{}})();
 // 링크 미리보기(2026-12-08): 본문(.docbody, .md)의 /item/<번호> 링크에 마우스를 0.35초 두거나 키보드 초점이 가면 /peek 가 만든 칸을
 // 링크 아래에 띄운다(넣는 HTML 은 서버가 이스케이프해 만든 조각뿐). 칸이나 링크를 떠나거나 Esc 면 닫는다. 터치 화면(hover:none)에서는
 // 띄우지 않는다. 같은 항목은 이 쪽에서 한 번만 묻는다(got). 칸이 뜨기 전에 떠나면 기다리기를 바로 거둔다. 칸은 위아래 자리가 모자라도 화면 안에 묶는다

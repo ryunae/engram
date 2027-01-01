@@ -679,6 +679,30 @@ button.bad,form.routine button[data-act=remove]{color:var(--danger);border-color
 .areas button[aria-pressed]::before{content:"";display:inline-block;vertical-align:middle}
 .areas button[aria-pressed=false]::before{width:9px;height:9px;margin:0 6px 2px 0;background:linear-gradient(currentColor 0 0) center/100% 1.5px no-repeat,linear-gradient(currentColor 0 0) center/1.5px 100% no-repeat}
 .areas button[aria-pressed=true]::before{width:5px;height:9px;margin:0 8px 4px 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+/* 영역 고르기(2027-01-01, item.rs area_box·area_panel, edit.js): 영역이 많으면 줄에는 붙은 영역과 후보 몇 개만 서고, 「영역 추가」가 줄 아래로 고르는 칸을 편다.
+   칸은 찾기 칸 + 큰 영역마다 접힌 묶음이다. 줄 전체가 눌리는 자리이고(높이 --ctl, 폰 44px) 마우스를 올리면 줄이 밝아진다. 모달도 오른쪽 패널도 아니다 */
+.areas .aadd{display:inline-flex;align-items:center;gap:2px;border:0;padding:0 var(--sp-2);color:var(--link)}
+.areas .aadd svg.i{width:14px;height:14px;transition:transform var(--t-normal) var(--ease)}
+.areas .aadd[aria-expanded=true] svg.i{transform:rotate(180deg)}
+.apanel{flex:0 0 100%;margin:var(--sp-1) 0 0}
+.apbox{box-sizing:border-box;max-width:32rem;padding:var(--sp-2);border:1px solid var(--line-1);border-radius:var(--r-m);background:var(--bg-raised)}
+.apanel[hidden],.alist li[hidden]{display:none}
+.apanel input.afind{display:block;width:100%;max-width:none;margin:0 0 var(--sp-1)}
+.apanel .anone{margin:var(--sp-1) var(--sp-2);font-size:var(--fs-s)}
+.alist,.alist ul{list-style:none;margin:0;padding:0}
+.alist li,main .alist details{margin:0}
+.areas .alist button.area{display:flex;align-items:center;width:100%;min-height:var(--ctl);padding:0 var(--sp-2);border:0;border-radius:var(--r-m);background:transparent;color:var(--text-1);font-weight:400;text-align:left}
+.areas .alist button.area[aria-pressed=true]{background:transparent;font-weight:600}
+.alist .abig ul button.area{padding-left:calc(var(--sp-2) + 16px)}
+.alist button.area .m{margin-left:var(--sp-2);font-size:var(--fs-xs);color:var(--text-3);font-weight:400}
+/* 카드 안 접는 칸(.card details>summary)의 글 크기, 여백, 색을 이긴다: 할 일 목록의 고치기 칸도 같은 모양 */
+.areas .alist details.abig>summary{display:flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-2);border-radius:var(--r-m);list-style:none;font-size:var(--fs-s);font-weight:500;color:var(--text-1);cursor:pointer}
+.alist summary::-webkit-details-marker{display:none}
+/* 카드 안 접는 칸의 앞 꺾쇠(.card details>summary::before)는 빼고 오른쪽 꺾쇠 하나만 둔다 */
+.areas .alist details.abig>summary::before{content:none}
+.alist summary::after{content:"";flex:none;width:6px;height:6px;margin:0 4px 0 auto;border-right:1.5px solid var(--text-3);border-bottom:1.5px solid var(--text-3);transform:rotate(-45deg);transition:transform var(--t-normal) var(--ease)}
+.alist details[open]>summary::after{transform:rotate(45deg)}
+@media (hover:hover){.alist :is(summary,button.area):not(:disabled):hover{background:var(--fill-2)}}
 .kv p{display:flow-root;padding-left:calc(var(--label) + var(--label-gap) + .7em + 1px)}
 .kv p>.m:first-child{float:left;width:var(--label);margin-left:calc(-1*(var(--label) + var(--label-gap) + .7em + 1px));font-size:var(--fs-s)}
 form.log{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-2);margin:0 0 .8em}

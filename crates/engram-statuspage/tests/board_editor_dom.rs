@@ -106,20 +106,31 @@ fn editor_test_add_box_reads_only_known_areas() {
     );
 }
 
+/// 고치기 칸의 영역 줄은 한 장 화면과 같은 HTML 이다(pages/item.rs 의 area_box, /edit?id= 의 area_box). `it` 은 붙은 영역, `choices` 는 고르기 목록.
+fn area_box(it: Value, choices: Value) -> Value {
+    common::Calls::new().ok("pages.area_box", json!([with(&json!({"id": 12}), it), choices]))
+}
+
+fn area(id: i64, name: &str, parent: Option<i64>) -> Value {
+    with(&sub(id, name, "area"), json!({"parent_id": parent}))
+}
+
 #[test]
 fn editor_test_area_buttons_in_the_row_editor() {
-    let rows = json!([{"id": 13, "name": "아버지", "link_id": null, "via": null, "on": false},
-                      {"id": 14, "name": "개인 건강", "link_id": 9, "via": null, "on": true},
-                      {"id": 15, "name": "건강", "link_id": null, "via": "engram", "on": true}]);
+    let box_html = area_box(
+        json!({"areas": [{"id": 14, "name": "개인 건강", "link_id": 9}, {"id": 15, "name": "건강", "link_id": null, "via": "engram"}]}),
+        json!([area(13, "아버지", None), area(14, "개인 건강", None), area(15, "건강", None)]),
+    );
     let out = scene(
         "/tasks",
         r#"
-            answer(c => c.url.startsWith("/edit?id=") ? [200, {task, projects, areas, made: ""}]
+            answer(c => c.url.startsWith("/edit?id=") ? [200, {task, projects, area_box, made: ""}]
                       : c.url === "/edit" && c.body.op === "area" ? [200, {ok: true, link: 31}]
                       : c.url === "/edit" ? [200, {ok: true}] : c.url === "/here" ? [200, page] : [404, {}]);
             await click(row(12));
-            const f = editor(), [a, b, c] = f.querySelectorAll("button.area"), out = {};
+            const f = editor(), by = id => f.querySelectorAll("button.area").find(x => x.dataset.area === id), [a, b, c] = ["13", "14", "15"].map(by), out = {};
             out.shown = [a, b, c].map(x => [x.textContent, x.getAttribute("aria-pressed"), x.disabled]);
+            out.said = f.querySelectorAll(".said").length;
             await click(a); await click(b);
             out.posts = calls.filter(c => c.url === "/edit").map(c => c.body);
             out.after = [a.getAttribute("aria-pressed"), a.dataset.link, b.getAttribute("aria-pressed"), b.dataset.link];
@@ -127,9 +138,10 @@ fn editor_test_area_buttons_in_the_row_editor() {
             await click(f.querySelector("[data-op=cancel]"));
             out.reloaded = calls.filter(c => c.url === "/here").length > seen;
             return out;"#,
-        json!({"task": edit_task(), "projects": edit_projects(), "areas": rows}),
+        json!({"task": edit_task(), "projects": edit_projects(), "area_box": box_html}),
     );
     assert_eq!(out["shown"], json!([["아버지", "false", false], ["개인 건강", "true", false], ["건강", "true", true]]));
+    assert_eq!(out["said"], 1, "알림 줄은 고치기 칸의 것 하나다");
     assert_eq!(out["posts"], json!([{"op": "area", "from": 12, "to": 13}, {"op": "unlink", "link": 9}]));
     assert_eq!(out["after"], json!(["true", "31", "false", ""]));
     assert_eq!(out["reloaded"], true);
@@ -139,32 +151,64 @@ fn editor_test_area_buttons_in_the_row_editor() {
 /// 읽어 주는 이름은 「큰 > 작은」이다. 큰 영역이 앞에 없는 작은 영역은 「큰 > 작은」 그대로 따로 선다(pages/item.rs 의 area_box).
 #[test]
 fn editor_test_area_chips_group_under_big_area() {
-    let area = |id: i64, name: &str, own: Value| json!({"id": id, "name": name, "own": own, "link_id": null, "via": null, "on": false});
-    let rows =
-        json!([area(1, "큰 가", Value::Null), area(2, "큰 가 > 작은 가", json!("작은 가")), area(3, "큰 다 > 작은 다", json!("작은 다"))]);
+    let box_html = area_box(
+        json!({"areas": []}),
+        json!([area(1, "큰 가", None), area(2, "작은 가", Some(1)), area(4, "큰 다", None), area(3, "작은 다", Some(4))]),
+    );
     let out = scene(
         "/tasks",
         r#"
-            answer(c => c.url.startsWith("/edit?id=") ? [200, {task, projects, areas, made: ""}] : [404, {}]);
+            answer(c => c.url.startsWith("/edit?id=") ? [200, {task, projects, area_box, made: ""}] : [404, {}]);
             await click(row(12));
             return [...editor().querySelectorAll(".agrp")].map(g => [...g.children].map(b => [b.textContent, b.getAttribute("aria-label")]));"#,
-        json!({"task": edit_task(), "projects": edit_projects(), "areas": rows}),
+        json!({"task": edit_task(), "projects": edit_projects(), "area_box": box_html}),
     );
-    assert_eq!(out, json!([[["큰 가", null], ["작은 가", "큰 가 > 작은 가"]], [["큰 다 > 작은 다", null]]]));
+    assert_eq!(out, json!([[["큰 가", null], ["작은 가", "큰 가 > 작은 가"]], [["큰 다", null], ["작은 다", "큰 다 > 작은 다"]]]));
+}
+
+/// 영역이 많으면 고치기 칸에도 후보와 「영역 추가」, 고르는 칸이 선다. 사람 칩은 영역 칩 뒤, 「영역 추가」 앞이다.
+/// 고르는 칸에서 붙인 영역은 칩 줄 끝(「영역 추가」 앞)에 「큰 > 작은」 칩으로 더해진다.
+#[test]
+fn editor_test_row_editor_area_picker() {
+    let mut choices = vec![area(1, "큰 가", None)];
+    choices.extend((2..=9).map(|i| area(i, &format!("작은 {i}"), Some(1))));
+    let box_html = area_box(json!({"title": "API 붙이기", "areas": []}), Value::Array(choices));
+    let task = with(&edit_task(), json!({"with": [{"id": 20, "name": "김원장", "subkind": "person", "link_id": 41}]}));
+    let out = scene(
+        "/tasks",
+        r#"
+            answer(c => c.url.startsWith("/edit?id=") ? [200, {task, projects, area_box, made: ""}]
+                      : c.url === "/edit" && c.body.op === "area" ? [200, {ok: true, link: 77}] : c.url === "/here" ? [200, page] : [404, {}]);
+            await click(row(12));
+            const box = editor().querySelector(".areas"), kids = () => box.children.map(x => x.className || x.tagName), out = {};
+            out.before = kids();
+            await click(box.querySelector(".apanel").querySelectorAll("button.area").find(x => x.dataset.area === "5"));
+            out.posts = calls.filter(c => c.url === "/edit").map(c => c.body);
+            out.after = kids();
+            const pinned = box.querySelectorAll(".agrp").at(-1).firstElementChild;
+            out.pinned = [pinned.textContent, pinned.dataset.link, pinned.getAttribute("aria-pressed")];
+            return out;"#,
+        json!({"task": task, "projects": edit_projects(), "area_box": box_html}),
+    );
+    assert_eq!(out["before"], json!(["m", "area who", "aadd", "apanel"]), "후보가 없으면 칩 줄은 사람과 「영역 추가」뿐");
+    assert_eq!(out["posts"], json!([{"op": "area", "from": 12, "to": 5}]));
+    assert_eq!(out["after"], json!(["m", "area who", "agrp", "aadd", "apanel"]));
+    assert_eq!(out["pinned"], json!(["큰 가 > 작은 5", "77", "true"]));
 }
 
 #[test]
 fn editor_test_next_row_opens_after_an_area_click() {
+    let box_html = area_box(json!({"areas": []}), json!([area(14, "아버지", None)]));
     let out = scene(
         "/tasks",
         r#"
-            answer(c => c.url.startsWith("/edit?id=") ? [200, {task, projects, areas, made: ""}]
+            answer(c => c.url.startsWith("/edit?id=") ? [200, {task, projects, area_box, made: ""}]
                       : c.url === "/edit" ? [200, {ok: true, link: 31}] : c.url === "/here" ? [200, page.replaceAll('data-id="12"', 'data-id="9912"')] : [404, {}]);
             await click(row(12));
             await click(editor().querySelector("button.area"));
             await click(row(13));
             return [editor()?.row?.dataset.id ?? null, Boolean(row(12))];"#,
-        json!({"task": edit_task(), "projects": edit_projects(), "areas": [{"id": 14, "name": "아버지", "link_id": null, "via": null, "on": false}]}),
+        json!({"task": edit_task(), "projects": edit_projects(), "area_box": box_html}),
     );
     assert_eq!(out, json!(["13", false]));
 }
