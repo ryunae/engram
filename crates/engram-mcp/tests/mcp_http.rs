@@ -879,6 +879,13 @@ fn an_oauth_app_logs_in_under_its_own_name() {
     let (client, secret) = (r.json()["client_id"].as_str().unwrap().to_owned(), r.json()["client_secret"].as_str().unwrap().to_owned());
     assert!(secret.starts_with("ems_"));
 
+    // Gemini 의 state 는 1,100자가 넘는다. 허락 화면이 막히면 걸린 칸 이름만 로그에 남는다(값은 안 남는다)
+    let state = "AMskz5pI-_".repeat(116);
+    let host = format!("door.example.ts.net:{}", d.consent);
+    let no_pkce = form(&[("response_type", "code"), ("client_id", &client), ("redirect_uri", GEM), ("state", &state)]);
+    let r = request(d.consent, "GET", &format!("/oauth/authorize?{no_pkce}"), None, &[("Host", &host)]);
+    assert_eq!(r.status, 400, "{}", r.text());
+
     // 허락 화면은 그 앱의 이름과 이름표를 보인다
     let query = form(&[
         ("response_type", "code"),
@@ -886,9 +893,8 @@ fn an_oauth_app_logs_in_under_its_own_name() {
         ("redirect_uri", GEM),
         ("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
         ("code_challenge_method", "S256"),
-        ("state", "g1"),
+        ("state", &state),
     ]);
-    let host = format!("door.example.ts.net:{}", d.consent);
     let r = request(d.consent, "GET", &format!("/oauth/authorize?{query}"), None, &[("Host", &host)]);
     let html = r.text();
     assert!(html.contains("<title>Gemini 연결 허락</title>") && html.contains("이름표 gemini") && !html.contains("claude-cloud"), "{html}");
@@ -907,6 +913,7 @@ fn an_oauth_app_logs_in_under_its_own_name() {
     let r = request(d.consent, "POST", "/oauth/authorize", Some(form(&[("req", &req), ("decision", "allow")]).as_bytes()), &headers);
     let back = relayed(&r);
     let code = back.strip_prefix(&format!("{GEM}?code=")).unwrap().split('&').next().unwrap().to_owned();
+    assert!(back.contains(&format!("&state={state}&")), "{back}");
 
     // 토큰 길은 비밀을 Basic 으로. 비밀이 없거나 틀리면 401
     let basic = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{client}:{secret}")));
@@ -946,7 +953,8 @@ fn an_oauth_app_logs_in_under_its_own_name() {
     assert_eq!((r.status, r.json()["refresh_token"].as_str()), (200, Some(refresh.as_str())), "{}", r.text());
     assert_eq!(d.spawned(), ["status", "work claim --json --actor=gemini -- 41"]);
     let said = d.said();
-    assert!(said.contains("손님 등록 거절 돌아갈 곳 https://oauth-redirect.googleusercontent.com/r/new-one xyz"), "{said}");
+    assert!(said.contains("손님 등록 거절 돌아갈 곳 2개: https://oauth-redirect.googleusercontent.com/r/new-one xyz"), "{said}");
+    assert!(said.contains("허락 화면 거절 칸 code_challenge") && !said.contains(&state[..40]), "{said}");
     assert!(
         said.contains("손님 등록 gemini") && said.contains("허락 gemini phone.example.ts.net") && said.contains(" gemini status 200 "),
         "{said}"
