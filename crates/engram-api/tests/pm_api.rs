@@ -1,4 +1,4 @@
-//! PM 연결(마이그레이션 127). PM 토큰(범위 pm)은 GET /pm/projects·/pm/project 와 POST /pm/record 만 되고, 연결이 열려 있을 때만 답한다.
+//! PM 연결(마이그레이션 127). PM 토큰(범위 pm)은 GET /pm/projects·/pm/project·/pm/timeline 과 POST /pm/record 만 되고, 연결이 열려 있을 때만 답한다.
 //! 처음엔 닫혀 있고(404 connection_off), 다른 길은 403 token_scope 다. 가린 프로젝트와 할 일은 없는 것처럼 빠진다.
 //! 확정한 점검은 작업일지 한 줄로 남고 같은 열쇠는 한 번만 든다. 답의 모양은 `engram-link` 의 `contract/pm/` 예시와 견준다.
 //! 예시 자료는 지어낸 것이다.
@@ -123,6 +123,7 @@ fn pm_reads_narrowly_and_leaves_one_line_while_the_owner_keeps_it_open() {
     for (out, who) in [
         (call("GET", "/pm/projects", None, &pm), "목록"),
         (call("GET", &one, None, &pm), "하나"),
+        (call("GET", "/pm/timeline", None, &pm), "기간"),
         (record(&pm, json!({})), "기록"),
         (record(&owner, json!({})), "주인의 기록"),
         (call("GET", "/pm/projects", None, &mixed), "섞인 토큰"),
@@ -203,6 +204,23 @@ fn pm_reads_narrowly_and_leaves_one_line_while_the_owner_keeps_it_open() {
     for id in [secret, area, 999_999] {
         assert_eq!(told(call("GET", &format!("/pm/project?id={id}"), None, &pm)), (404, "not_found".into()), "{id}");
         assert_eq!(told(record(&pm, json!({"project": id, "source_key": "no"}))), (404, "not_found".into()), "{id}");
+    }
+    // 기간: 남은 일은 그 날짜에, 끝난 일은 끝난 날에. 두 끝 날을 다 넣는다
+    let span = |a: i64, b: i64| format!("/pm/timeline?from={}&to={}", day(a), day(b));
+    let (st, t) = call("GET", &span(-2, 1), None, &pm);
+    assert!(st == 200 && t["projects"].as_array().is_some_and(|p| p.len() == 2), "{st} {t}");
+    let (empty, lane) = (&t["projects"][0], &t["projects"][1]);
+    assert_eq!((&empty["id"], empty["tasks"].as_array().unwrap().len()), (&json!(quiet), 0), "목록과 같은 차례 {t}");
+    assert_eq!(titles(&lane["tasks"]), ["지난 일", "끝낸 일", "내일 할 일"]);
+    assert_eq!((&lane["undated"], &lane["more"], &lane["tasks"][1]["status"]), (&json!(1), &json!(0), &json!("done")), "{t}");
+    assert!(!t.to_string().contains("qxbody") && !t.to_string().contains("가린"), "{t}");
+    let want = example("timeline.json");
+    assert_eq!((keys(&t), keys(lane)), (keys(&want), keys(&want["projects"][0])));
+    assert_eq!(keys(&lane["tasks"][0]), keys(&want["projects"][0]["tasks"][0]));
+    assert_eq!(titles(&call("GET", &span(-1, 0), None, &pm).1["projects"][1]["tasks"]), ["끝낸 일"]);
+    assert_eq!(call("GET", &span(0, 365), None, &pm).0, 200);
+    for path in [span(1, 0), span(0, 366), "/pm/timeline".into(), format!("/pm/timeline?from={}&to=2027-02-30", day(0))] {
+        assert_eq!(call("GET", &path, None, &pm).0, 400, "{path}");
     }
     for path in ["/pm/project", "/pm/project?id=x", &*format!("{one}&days=x")] {
         assert_eq!(call("GET", path, None, &pm).0, 400, "{path}");

@@ -3,15 +3,17 @@
 //! `source_key` 가 막는다). 그래서 [`Kind`](crate::Kind) 에 넣지 않는다.
 //!
 //! # 길
-//! 모두 머리 `Authorization: Bearer` 에 pm 범위 토큰. 연결이 닫혀 있으면 셋 다 404 `connection_off`, 엔그램에 PM 모듈이 없으면 404 `no_route`.
+//! 모두 머리 `Authorization: Bearer` 에 pm 범위 토큰. 연결이 닫혀 있으면 모두 404 `connection_off`, 엔그램에 PM 모듈이 없으면 404 `no_route`.
 //! - `GET /pm/projects`: 틀이 프로젝트인 것 모두(끝난 것도, `stage` 로 가른다). 예시 `contract/pm/projects.json`
 //! - `GET /pm/project?id=&days=`: 그 하나의 점검 재료. `days` 는 기본 7, 1~31(벗어나면 가까운 끝). 칸마다 50줄까지. 없으면 404 `not_found`. 예시 `contract/pm/project.json`
+//! - `GET /pm/timeline?from=&to=`: 두 날 사이(두 날 다, 366일까지)에 놓인 할 일을 프로젝트마다. 목록과 같은 프로젝트가 같은 차례로 모두 나온다. 하나에 200줄까지. 예시 `contract/pm/timeline.json`
 //! - `POST /pm/record`: 사람이 확정한 점검이나 정한 결정 하나를 그 프로젝트의 작업일지에 한 줄 남긴다([`PmRecord`]). 예시 `contract/pm/record/`
 //!
 //! # 읽기의 칸
 //! - 번호는 정수, 날짜는 `2027-01-08`, 때는 RFC 3339. `stage` 는 `계획중`, `진행중`, `완료`, `중단` 이거나 null, `due`, `last_at`, `next_due`, `day` 는 null 일 수 있다.
 //! - `last_at`: 사람이 마지막으로 손댄 때(봇 기록은 빠진다). `overdue`: 날짜가 지난 남은 할 일 수. `done_week`: 오늘까지 이레 동안 끝난 수.
 //! - `done` 의 `by`: 끝낸 이름표. 사람과 봇을 가른다. 본문과 태그는 어디에도 없다. 엔그램에서 가린 것은 처음부터 없는 것처럼 빠진다.
+//! - 기간 읽기의 `status` 는 `todo`, `blocked`, `done`. `day` 는 남은 일이면 그 일의 날짜, `done` 이면 끝난 날이고 늘 있다. `undated`: 날짜 없는 남은 일 수. `more`: 잘린 줄 수(남은 일을 먼저 준다).
 //! - 읽는 쪽은 모르는 칸을 지나친다.
 
 use serde_json::{Value, json};

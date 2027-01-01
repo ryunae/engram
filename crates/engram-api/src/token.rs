@@ -75,7 +75,7 @@ pub fn rondo_route(method: &str, path: &str) -> bool {
     method == "GET" && engram_core::module::RONDO_GETS.contains(&path)
 }
 
-/// PM 토큰에 열리는 요청. GET 은 [`PM_GETS`](engram_core::module::PM_GETS) 두 길, POST 는 [`PM_RECORD`](engram_core::module::PM_RECORD)
+/// PM 토큰에 열리는 요청. GET 은 [`PM_GETS`](engram_core::module::PM_GETS) 세 길, POST 는 [`PM_RECORD`](engram_core::module::PM_RECORD)
 /// 하나다. 그 밖은 모두 403 token_scope 다. 연결이 닫혀 있는지는 `http::serve` 가 그다음에 본다(404 connection_off).
 pub fn pm_route(method: &str, path: &str) -> bool {
     match method {
@@ -267,12 +267,12 @@ mod tests {
         assert!(engram_core::module::needs_token("rondo"));
     }
 
-    /// pm 은 두 GET 과 POST 하나만 열리고, 아무 범위도 품지 않고, 섞여 있어도 pm 이다. remote 나 rondo 가 같이 있으면 그쪽이다.
+    /// pm 은 세 GET 과 POST 하나만 열리고, 아무 범위도 품지 않고, 섞여 있어도 pm 이다. remote 나 rondo 가 같이 있으면 그쪽이다.
     #[test]
     fn pm_is_narrow() {
         let who = |v: &[&str]| Who { actor: "pm".into(), scopes: v.iter().map(|x| (*x).to_owned()).collect() };
         for (m, p) in &source_routes::routes() {
-            let open = [("GET", "/pm/projects"), ("GET", "/pm/project"), ("POST", "/pm/record")];
+            let open = [("GET", "/pm/projects"), ("GET", "/pm/project"), ("GET", "/pm/timeline"), ("POST", "/pm/record")];
             assert_eq!(pm_route(m, p), open.contains(&(m.as_str(), p.as_str())), "{m} {p}");
         }
         assert!(!pm_route("PUT", "/pm/record") && !pm_route("GET", "/pm/record") && !pm_route("GET", "/pm/projects/"));

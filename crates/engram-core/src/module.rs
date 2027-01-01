@@ -232,7 +232,7 @@ impl Module for Pm {
 
 /// pm 범위(PM 토큰)에 열리는 GET 경로. 글자 그대로 같아야 한다. 가릴 태그([`REMOTE_HIDE`])와 가린 영역은 뺀다.
 /// `/projects`·`/project` 를 열지 않는 까닭: 그 답에는 노트 본문과 가린 것까지 든다.
-pub const PM_GETS: [&str; 2] = ["/pm/projects", "/pm/project"];
+pub const PM_GETS: [&str; 3] = ["/pm/projects", "/pm/project", "/pm/timeline"];
 
 /// pm 범위에 열리는 쓰기 하나. 확정한 점검이나 정한 결정을 프로젝트의 작업일지에 한 줄 남긴다.
 pub const PM_RECORD: &str = "/pm/record";

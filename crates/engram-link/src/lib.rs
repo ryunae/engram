@@ -20,7 +20,7 @@
 //! ([`BoardRead`]). 론도는 이것으로 작업 목록을 내놓고 엔그램에 보내지 않는다(`work.result.v1` 은 쓰지 않지만 지우지 않는다).
 //! 읽기의 이름은 연결마다 무엇을 허락했는지 적는 데 쓴다.
 //!
-//! PM 의 길(`/pm/projects`, `/pm/project`, `/pm/record`)은 종류로 세지 않는다. PM 이 엔그램의 HTTP 를 바로 부르는 것이고 모양은
+//! PM 의 길(`/pm/projects`, `/pm/project`, `/pm/timeline`, `/pm/record`)은 종류로 세지 않는다. PM 이 엔그램의 HTTP 를 바로 부르는 것이고 모양은
 //! `src/pm.rs` 머리말과 `contract/pm/` 에 있다([`PmRecord`]).
 //!
 //! # 판

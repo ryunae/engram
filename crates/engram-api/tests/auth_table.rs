@@ -277,6 +277,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/pm", OWNER_READ),
     ("GET", "/pm/projects", PM_OPEN),
     ("GET", "/pm/project", PM_OPEN),
+    ("GET", "/pm/timeline", PM_OPEN),
     ("POST", "/pm/record", PM_OPEN),
     ("POST", "/pm/switch", OWNER_WRITE),
 ];
