@@ -19,10 +19,28 @@ main{view-transition-name:page}
 ::view-transition-new(page){animation:page-in var(--t-normal) var(--ease) both}
 ::view-transition-group(tabs),::view-transition-new(tabs){animation:none}
 ::view-transition-old(tabs){display:none}
-/* 쪽 사이(2026-12-29, 새 화면 움직임 「가」): 항목 제목과 떠나거나 돌아온 줄 글(refresh.js 가 .vt 를 붙인다)이 한 자리로 이어진다. 제목은 늘이지 않고 왼쪽 위에 붙인 채 옮기고, 글 두 장이 겹쳐 보이는 때를 줄이려고 바꿔 그리기는 짧게. 옮기는 때는 화면을 옮기는 움직임처럼 0.15초 안이다(browser_nav_motion.rs) */
-@media (prefers-reduced-motion:no-preference){main h1[aria-label="제목 수정"],main a.vt{view-transition-name:vt-title}}
+/* 쪽 사이(2026-12-29, 새 화면 움직임 「가」): 누른 줄의 이름과 한 건 화면의 제목(motion.js 가 .vt 를 붙인다)이 한 자리로 이어진다. 제목은 늘이지 않고 왼쪽 위에 붙인 채 옮기고, 글 두 장이 겹쳐 보이는 때를 줄이려고 바꿔 그리기는 짧게.
+   줄을 눌러 열고 돌아올 때(.ga)만 --t-large 다. 메뉴로 화면을 옮길 때는 0.15초 안이다(browser_nav_motion.rs) */
+@media (prefers-reduced-motion:no-preference){main .vt{view-transition-name:vt-title}}
 ::view-transition-group(vt-title){animation-duration:var(--t-normal)}
 ::view-transition-old(vt-title),::view-transition-new(vt-title){inline-size:auto;block-size:auto;object-fit:none;object-position:0 0;animation-duration:var(--t-fast)}
+.ga::view-transition-group(vt-title),.ga::view-transition-new(page),.turn::view-transition-new(page),::view-transition-new(pane){animation-duration:var(--t-large)}
+/* 두 쪽에 다 있는 장애 띠는 제자리에 둔다. 탭의 켜진 칸은 탭이 한쪽에만 있을 때 이름 위를 덮으므로 줄로 열고 돌아올 때는 따로 떼지 않는다 */
+main>a.alarm{view-transition-name:alarm}
+::view-transition-group(alarm),::view-transition-new(alarm){animation:none}
+::view-transition-old(alarm){display:none}
+.ga .seg a.on::before{view-transition-name:none}
+/* 글만 바꿔 끼우는 넓은 화면(motion.js 의 turn): 노트 나무와 목록은 그대로 두고 글 칸만 바뀐다 */
+@media (prefers-reduced-motion:no-preference){
+.turn main>details.ntree{view-transition-name:side-tree}
+.turn main>aside.nlist{view-transition-name:side-list}
+.turn aside.npane{view-transition-name:pane}
+.turn:has(aside.npane) main{view-transition-name:none}
+}
+::view-transition-group(side-tree),::view-transition-new(side-tree),::view-transition-group(side-list),::view-transition-new(side-list),::view-transition-group(pane){animation:none}
+::view-transition-old(side-tree),::view-transition-old(side-list){display:none}
+::view-transition-old(pane){animation:fade-out var(--t-fast) var(--ease-exit) both}
+::view-transition-new(pane){animation:page-in var(--t-large) var(--ease) both}
 html{interpolate-size:allow-keywords}
 main details:not(.find)::details-content{height:0;overflow-y:clip;opacity:0;transition:height var(--t-normal) var(--ease-exit),opacity var(--t-normal) var(--ease-exit),content-visibility var(--t-normal) allow-discrete}
 main details:not(.find)[open]::details-content{height:auto;opacity:1;transition:height var(--t-slow) var(--ease),opacity var(--t-slow) var(--ease),content-visibility var(--t-slow) allow-discrete}
@@ -47,7 +65,7 @@ from{opacity:0}
 to{opacity:0}
 }
 @keyframes page-in{
-from{opacity:0;transform:translateY(12px)}
+from{opacity:0;transform:translateY(var(--shift))}
 }
 @keyframes drop{
 from{opacity:0;transform:translateY(-6px)}
@@ -418,6 +436,15 @@ a.alarm>b{font-weight:600}
 dialog.go{width:min(32rem,calc(100vw - 32px));max-height:min(70dvh,32rem);margin:12dvh auto auto;padding:var(--sp-2);border:0;border-radius:var(--r-l);background:var(--bg-overlay);color:var(--text-1);box-shadow:var(--shadow-modal);overflow:hidden}
 dialog.go[open]{display:flex;flex-direction:column;align-items:stretch;gap:var(--sp-2)}
 dialog.go::backdrop{background:rgb(0 0 0/.3)}
+dialog.go ul.wait{visibility:hidden}
+/* 창은 살짝 커지며 나타나고 배경이 함께 어두워진다(원고의 dialog.wmove 와 같은 움직임, write.css) */
+dialog.go{opacity:0;transform:scale(.98);transition:opacity var(--t-normal) var(--ease-exit),transform var(--t-normal) var(--ease-exit),overlay var(--t-normal) allow-discrete,display var(--t-normal) allow-discrete}
+dialog.go[open]{opacity:1;transform:none;transition:opacity var(--t-large) var(--ease),transform var(--t-large) var(--ease),overlay var(--t-large) allow-discrete,display var(--t-large) allow-discrete}
+dialog.go:not([open]),dialog.go:not([open])::backdrop{pointer-events:none}
+dialog.go::backdrop{opacity:0;transition:opacity var(--t-normal) var(--ease-exit),overlay var(--t-normal) allow-discrete,display var(--t-normal) allow-discrete}
+dialog.go[open]::backdrop{opacity:1;transition:opacity var(--t-large) var(--ease),overlay var(--t-large) allow-discrete,display var(--t-large) allow-discrete}
+@starting-style{dialog.go[open]{opacity:0;transform:scale(.98)}dialog.go[open]::backdrop{opacity:0}}
+@media (prefers-reduced-motion:reduce){dialog.go,dialog.go::backdrop{transition:none!important}}
 dialog.go input{width:100%;max-width:none;box-sizing:border-box}
 dialog.go ul{list-style:none;margin:0;padding:0;overflow-y:auto}
 dialog.go li a{display:flex;align-items:center;gap:var(--sp-2);box-sizing:border-box;min-height:var(--ctl);padding:var(--sp-1) var(--sp-3);border-radius:var(--r-m);color:inherit;text-decoration:none}
@@ -500,6 +527,14 @@ button.tick[aria-pressed=true]::before{content:"×"}
 li[data-ticking] .tick::before{animation:tick var(--t-normal) var(--ease-pop)}
 /* 끝낸 할 일(새 화면 움직임 「나」): 체크가 찍히는 동안 제목에 줄이 그어지며 흐려진다 */
 li[data-ticking]>:nth-child(2){color:var(--text-2);animation:strike var(--t-slow) var(--ease) both}
+/* 할 일이 아닌 줄의 끝내기(motion.js 의 ended): 누른 단추가 톡 차고, 버리는 줄은 이름에 줄이 그어지며, 잠깐 머문 뒤 빠진다 */
+[data-ended] .hit,[data-ended] .hit:disabled{opacity:1;border-color:transparent;background:var(--ok-bg);color:var(--ok);animation:hit var(--t-slow) var(--ease-pop)}
+[data-ended=drop] .hit,[data-ended=drop] .hit:disabled{background:var(--fill-3);color:var(--text-1)}
+[data-ended=drop] :is(.mt>a,.lw>b,.rw>b){color:var(--text-2);text-decoration:line-through;animation:strike var(--t-slow) var(--ease) both}
+.chk[data-ticking] .g{animation:tick var(--t-slow) var(--ease-pop)}
+@keyframes hit{
+from{transform:scale(.9)}
+}
 @keyframes strike{
 from{text-decoration-color:transparent;color:var(--text-1)}
 }
@@ -1099,6 +1134,11 @@ nav:not(:has(.navall[open])) :is(a:not(.brand),summary){flex-direction:column;ju
 nav:not(:has(.navall[open])) :is(a,summary) svg.i{width:20px;height:20px}
 nav:not(:has(.navall[open])) .brand{width:20px;margin:0 auto var(--sp-3);padding:0;gap:var(--sp-3);overflow:hidden;white-space:nowrap}
 }
+/* 「더보기」로 메뉴가 넓어지고 좁아질 때(shell.rs 의 NAV_CLOSE 가 .mv 를 붙인다): 아이콘과 이름의 배치가 한 번에 바뀌므로 새 배치가 옅게 나타나게 한다 */
+@media (min-width:1200px){
+nav.mv{overflow-x:clip}
+nav.mv :is(a,summary,.h,.nfind){white-space:nowrap;animation:fade var(--t-slow) var(--ease)}
+}
 @media (prefers-reduced-motion:reduce){
 nav{transition:none}
 }
@@ -1612,7 +1652,7 @@ form.iedit.doc[aria-busy="true"]{opacity:1}
 .dpkf button{padding-inline:var(--sp-3);border:1px solid var(--line-2)}
 ul.log>li.ed>form.editor{animation:drop var(--t-normal) var(--ease)}
 .dpkin{animation:drop var(--t-slow) var(--ease);transform-origin:top left}
-.cal{position:relative;touch-action:pan-y pinch-zoom;transition:transform var(--t-normal) var(--ease),clip-path var(--t-normal) var(--ease)}
+.cal{position:relative;touch-action:pan-y pinch-zoom;transition:transform var(--t-normal) var(--ease-page),clip-path var(--t-normal) var(--ease-page)}
 .cal.swiping{transition:none;will-change:transform}
 .calghost{display:none;position:absolute;top:-1px;left:100%;width:100%;pointer-events:none}
 .cal.moving>.calghost{display:grid}

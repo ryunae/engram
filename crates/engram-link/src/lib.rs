@@ -20,6 +20,9 @@
 //! ([`BoardRead`]). 론도는 이것으로 작업 목록을 내놓고 엔그램에 보내지 않는다(`work.result.v1` 은 쓰지 않지만 지우지 않는다).
 //! 읽기의 이름은 연결마다 무엇을 허락했는지 적는 데 쓴다.
 //!
+//! PM 의 길(`/pm/projects`, `/pm/project`, `/pm/timeline`, `/pm/record`)은 종류로 세지 않는다. PM 이 엔그램의 HTTP 를 바로 부르는 것이고 모양은
+//! `src/pm.rs` 머리말과 `contract/pm/` 에 있다([`PmRecord`]).
+//!
 //! # 판
 //! 꼭 있지 않아도 되는 칸을 더하거나 검사를 느슨하게 하는 것은 같은 판이다. 칸을 빼거나, 뜻을 바꾸거나, 꼭 있어야 하는 칸을
 //! 더하거나, 검사를 조이면 새 판(`v2`)이고 옮기는 동안 둘 다 받는다. 나중에 조일 수 없으니 처음 검사는 좁게 잡았다.
@@ -48,12 +51,14 @@
 mod board;
 mod cells;
 mod kinds;
+mod pm;
 mod posts;
 mod receive;
 mod send;
 
 pub use board::{BOARD_MAX, BOARD_TYPE, BoardJob, BoardRead, JOBS_MOST, JobGroup, is_job, is_pr};
 pub use kinds::{Body, ContextRead, DraftPut, Kind, Memory, Way, WorkResult};
+pub use pm::{PmRecord, PmWaiting, RECORD_BODY, RECORD_KEY, RECORD_MAX, RECORD_TITLE, RecordKind, WAITING_MAX};
 pub use posts::{POSTS_MAX, POSTS_MOST, Post, PostState, PostsRead};
 pub use receive::{Code, KEEP_MAX, MAX, Received, Refusal, What, receive, repeat};
 pub use send::{Answer, Message, Next, State, WAITS, next};

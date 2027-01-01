@@ -62,12 +62,33 @@ impl Who {
     pub fn rondo(&self) -> bool {
         !self.remote() && self.scopes.iter().any(|s| s == "rondo")
     }
+
+    /// PM 토큰. pm 이 들어 있으면 다른 범위가 같이 있어도 pm 으로만 다룬다(remote 와 같은 까닭). remote, rondo 가 먼저다.
+    pub fn pm(&self) -> bool {
+        !self.remote() && !self.rondo() && self.scopes.iter().any(|s| s == "pm")
+    }
 }
 
 /// 론도 토큰에 열리는 요청. GET 이고 경로가 글자 그대로 [`RONDO_GETS`](engram_core::module::RONDO_GETS) 중 하나다.
 /// 그 밖은 모두 403 token_scope 다. 연결이 닫혀 있는지는 `http::serve` 가 그다음에 본다(404 connection_off).
 pub fn rondo_route(method: &str, path: &str) -> bool {
     method == "GET" && engram_core::module::RONDO_GETS.contains(&path)
+}
+
+/// PM 토큰에 열리는 요청. GET 은 [`PM_GETS`](engram_core::module::PM_GETS) 세 길, POST 는 [`PM_RECORD`](engram_core::module::PM_RECORD)
+/// 하나다. 그 밖은 모두 403 token_scope 다. 연결이 닫혀 있는지는 `http::serve` 가 그다음에 본다(404 connection_off).
+pub fn pm_route(method: &str, path: &str) -> bool {
+    match method {
+        "GET" => engram_core::module::PM_GETS.contains(&path),
+        "POST" => path == engram_core::module::PM_RECORD,
+        _ => false,
+    }
+}
+
+/// PM 연결이 열려 있어야 하는 요청. PM 토큰의 것은 모두, 그리고 누가 부르든 기록 남기기다. 주인의 읽기는 닫혀 있어도 된다
+/// (열기 전에 무엇이 갈지 본다).
+pub fn pm_needs_door(pm: bool, path: &str) -> bool {
+    pm || path == engram_core::module::PM_RECORD
 }
 
 /// remote 토큰에 열리는 요청. GET 이고 경로가 글자 그대로 [`REMOTE_GETS`] 중 하나다. 그 밖은 모두 403 token_scope 다.
@@ -250,6 +271,23 @@ mod tests {
             assert!(!allows(&who(&["rondo"]).scopes, need), "{need}");
         }
         assert!(engram_core::module::needs_token("rondo"));
+    }
+
+    /// pm 은 세 GET 과 POST 하나만 열리고, 아무 범위도 품지 않고, 섞여 있어도 pm 이다. remote 나 rondo 가 같이 있으면 그쪽이다.
+    #[test]
+    fn pm_is_narrow() {
+        let who = |v: &[&str]| Who { actor: "pm".into(), scopes: v.iter().map(|x| (*x).to_owned()).collect() };
+        for (m, p) in &source_routes::routes() {
+            let open = [("GET", "/pm/projects"), ("GET", "/pm/project"), ("GET", "/pm/timeline"), ("POST", "/pm/record")];
+            assert_eq!(pm_route(m, p), open.contains(&(m.as_str(), p.as_str())), "{m} {p}");
+        }
+        assert!(!pm_route("PUT", "/pm/record") && !pm_route("GET", "/pm/record") && !pm_route("GET", "/pm/projects/"));
+        assert!(who(&["pm"]).pm() && who(&["read", "pm", "owner"]).pm() && !who(&["read", "owner"]).pm());
+        assert!(!who(&["remote", "pm"]).pm() && !who(&["rondo", "pm"]).pm());
+        for need in ["read", "work", "write", "owner", "ledger"] {
+            assert!(!allows(&who(&["pm"]).scopes, need), "{need}");
+        }
+        assert!(pm_needs_door(true, "/pm/projects") && pm_needs_door(false, "/pm/record") && !pm_needs_door(false, "/pm/projects"));
     }
 
     /// read·work 토큰 봇이 하던 읽기는 그대로 된다. 경로표 소스의 GET 경로 가운데 주인·장부·연결 길 밖의 전부이고,

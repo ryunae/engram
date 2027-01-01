@@ -567,6 +567,59 @@ fn ledger_review_rule_and_add_requests() {
     a.check(&mut c, "내역 추가");
 }
 
+/// 계정의 연필을 누르면 칸이 높이 0 에서 펴지고 닫으면 접힌 뒤 빠진다(아래 줄이 한 번에 밀리지 않는다). 임시 내역을 삭제하면
+/// 이름에 줄이 그어진 채 잠깐 머물고 접힌 뒤 한 번만 새로 고친다(2027-01-02).
+#[test]
+fn ledger_rows_unfold_and_fold_away() {
+    let w = Web::start(routes());
+    let (accounts, review) = (w.body("/ledger/accounts"), w.body("/ledger/review"));
+    let loads = std::sync::Arc::new(std::sync::Mutex::new(0));
+    let mut c = Checks::new("browser_ledger_look.rs");
+    let mut b = common::browser();
+    let count = loads.clone();
+    let mut p = b.page(View::new(390, 844).phone().motion(), move |r: &Req| match (r.navigation, r.pathname()) {
+        (true, "/ledger/accounts") => Answer::html(&accounts, ""),
+        (true, _) => {
+            *count.lock().unwrap() += 1;
+            Answer::html(&review, "")
+        }
+        (false, "/ledger/act") => Answer::json(200, &json!({"ok": true})),
+        _ => Answer::Abort,
+    });
+    // 펴지고 접히는 중을 읽으므로 그동안을 늘린다
+    let slow = "document.documentElement.style.cssText = '--t-slow:1600ms;--t-normal:1600ms;--t-linger:800ms'; true";
+    let tall = |sel: &str| format!("document.querySelector('{sel}').getBoundingClientRect().height");
+    let end = "document.getAnimations().forEach(x => x.finish()); true";
+    let mut a = Asserts::default();
+    p.goto("http://engram.test/ledger/accounts");
+    p.wait_shown(r#"button[data-act="acc-edit"]"#);
+    p.eval(slow);
+    p.eval(r#"document.querySelector('button[data-act="acc-edit"]').click(); true"#);
+    let first = p.eval(&tall("form.laccf")).as_f64().unwrap();
+    p.eval(end);
+    let full = p.eval(&tall("form.laccf")).as_f64().unwrap();
+    a.ok(full > 120.0 && first < full / 2.0, format!("칸은 낮은 데서 펴진다: {first} → {full}"));
+    p.eval(r#"document.querySelector('button[data-act="acc-edit"]').click(); true"#);
+    a.eq(p.eval("document.querySelector('form.laccf')?.inert"), json!(true), "접히는 동안은 남아 있고 눌리지 않는다");
+    p.eval(end);
+    p.wait_for("!document.querySelector('form.laccf')");
+
+    p.goto("http://engram.test/ledger/review");
+    p.wait_shown(r#"button[data-act="discard"]"#);
+    p.eval(slow);
+    p.eval("window.__same = true; window.confirm = () => true; document.querySelector('button[data-act=\"discard\"]').click(); true");
+    p.wait_for("document.querySelector('main li[data-ended=drop] .hit')");
+    let name = p.eval("getComputedStyle(document.querySelector('main li[data-ended=drop] .lw>b')).textDecorationLine");
+    a.eq(name, json!("line-through"), "버리는 줄은 이름에 줄이 그어진다");
+    a.eq(*loads.lock().unwrap(), 1, "머무는 동안은 새로 고치지 않는다");
+    p.wait_for("document.querySelector('main li[data-ended=drop]')?.inert === true");
+    p.eval(end);
+    p.wait_for("!window.__same && document.querySelector('main .lsheet')");
+    a.eq(*loads.lock().unwrap(), 2, "접힌 뒤 한 번 새로 고친다");
+    a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "errors");
+    a.check(&mut c, "회계 줄은 펴지고 접히며 빠진다");
+}
+
 /// 찾기 화면(/ledger/find): 거름이 없으면 결과 칸을 비우고, 찾으면 달마다 묶고 건수와 들어온 돈, 나간 돈을 보인다.
 /// 잘렸으면 좁혀 달라고 하고, 칸 꼴이 틀리면(API 400) 그 사정과 넣은 값을 그대로 둔다. 내역 화면에 찾기 칸이 있다.
 #[test]

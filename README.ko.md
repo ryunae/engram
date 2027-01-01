@@ -129,7 +129,7 @@ engram-cli set 42 --version 3 --status blocked --actor claude-code
 
 ### 토큰
 
-`engram-token --config … --new claude-code --scope read,work --out <파일>`로 만들고(owner 범위는 `owner_actor`에게만), 봇은 환경 변수 `ENGRAM_TOKEN` 또는 `ENGRAM_TOKEN_FILE`로 넘긴다. 환경 변수를 넣을 자리가 없는 도구는 설정 `token_dir`에 `<이름표>` 파일을 두면 engram-cli가 쓰기의 actor 로 골라 읽는다. 토큰이 오면 API가 actor와 범위(read·work·write·owner·ledger·ledger_inbox·ledger_owner·meal·remote·rondo)를 토큰으로 정하고(원고 제안 `/ms/proposal`·지적 `/ms/findings` 올리기는 work로 된다. 수락·거절은 write. 식단 넣기 `/meal`은 meal로 되고 write가 품는다), 없으면 강제를 끈 동안에는 본문 `actor` 이름표를 그대로 받는다. 모듈은 읽기 경로에도 자기 범위를 정할 수 있다(`Module::read_scope`, 기본 read). `ledger`처럼 read·work·write가 아닌 범위는 owner만 품고(write·read 토큰으로는 안 된다), 강제를 끈 채로도 토큰 없는 요청은 401이다. 강제를 끈 동안 토큰 없는 쓰기는 API 로그에 `no_token` 한 줄을 남긴다. 그 줄이 사라지면 설정 `engram_require_token = true`로 강제한다. `--list`·`--revoke <id>`로 보고 끊는다.
+`engram-token --config … --new claude-code --scope read,work --out <파일>`로 만들고(owner 범위는 `owner_actor`에게만), 봇은 환경 변수 `ENGRAM_TOKEN` 또는 `ENGRAM_TOKEN_FILE`로 넘긴다. 환경 변수를 넣을 자리가 없는 도구는 설정 `token_dir`에 `<이름표>` 파일을 두면 engram-cli가 쓰기의 actor 로 골라 읽는다. 토큰이 오면 API가 actor와 범위(read·work·write·owner·ledger·ledger_inbox·ledger_owner·meal·remote·rondo·pm)를 토큰으로 정하고(원고 제안 `/ms/proposal`·지적 `/ms/findings` 올리기는 work로 된다. 수락·거절은 write. 식단 넣기 `/meal`은 meal로 되고 write가 품는다), 없으면 강제를 끈 동안에는 본문 `actor` 이름표를 그대로 받는다. 모듈은 읽기 경로에도 자기 범위를 정할 수 있다(`Module::read_scope`, 기본 read). `ledger`처럼 read·work·write가 아닌 범위는 owner만 품고(write·read 토큰으로는 안 된다), 강제를 끈 채로도 토큰 없는 요청은 401이다. 강제를 끈 동안 토큰 없는 쓰기는 API 로그에 `no_token` 한 줄을 남긴다. 그 줄이 사라지면 설정 `engram_require_token = true`로 강제한다. `--list`·`--revoke <id>`로 보고 끊는다.
 
 ### 일부러 그대로 둔 것
 
@@ -385,7 +385,7 @@ cargo clippy -j 4 --workspace --all-targets --locked -- -D warnings
 
 예시는 `engram/engram.toml.example`이다. 로컬 복사본은 `config/engram.toml`이다.
 
-기능 모듈은 `[modules] enabled`로 고른다. 이름은 `manuscript`(원고), `work`(작업판), `agent`(AI 담당), `ledger`(회계), `rondo`(론도 연결, 아래 [론도 연결](#론도-연결)), `libretto`(리베레토로 보내기, 아래 [리베레토 연결](#리베레토-연결))이고, 칸이 없으면 모두 켠다. 꺼진 모듈은 API가 `404 no_route`로 답하고 화면은 없는 페이지이며 메뉴에서 빠진다. DB의 데이터는 그대로 남는다. 모듈을 아예 빼고 빌드할 수도 있다(cargo feature `manuscript`·`work`·`agent`·`ledger`·`rondo`·`libretto`, 기본은 모두 넣음). 예: `cargo build --release --locked -p engram-api -p engram-statuspage --no-default-features --features work`. 빌드에 없는 모듈은 설정이 켜도 꺼진 것과 같고, 시작할 때 로그에 한 줄 남는다. 시험은 기본 빌드(모두 넣음)로만 돈다.
+기능 모듈은 `[modules] enabled`로 고른다. 이름은 `manuscript`(원고), `work`(작업판), `agent`(AI 담당), `ledger`(회계), `rondo`(론도 연결, 아래 [론도 연결](#론도-연결)), `libretto`(리베레토로 보내기, 아래 [리베레토 연결](#리베레토-연결)), `pm`(PM 연결, 아래 [PM 연결](#pm-연결))이고, 칸이 없으면 모두 켠다. 꺼진 모듈은 API가 `404 no_route`로 답하고 화면은 없는 페이지이며 메뉴에서 빠진다. DB의 데이터는 그대로 남는다. 모듈을 아예 빼고 빌드할 수도 있다(cargo feature `manuscript`·`work`·`agent`·`ledger`·`rondo`·`libretto`·`pm`, 기본은 모두 넣음). 예: `cargo build --release --locked -p engram-api -p engram-statuspage --no-default-features --features work`. 빌드에 없는 모듈은 설정이 켜도 꺼진 것과 같고, 시작할 때 로그에 한 줄 남는다. 시험은 기본 빌드(모두 넣음)로만 돈다.
 
 ### 론도 연결
 
@@ -404,6 +404,26 @@ cargo clippy -j 4 --workspace --all-targets --locked -- -D warnings
 - 길(주인만): `GET /rondo/board`(읽어 온 목록과 머리, 스위치가 켜졌는지 `on`, `fresh=1`이면 먼저 물어 봄), `GET /rondo/lines?days=7&limit=20`(할 일에 붙는 줄, `fresh=1`). `GET /rondo`의 `reads`에 목록의 머리가 실린다.
 - 설정에서 모듈을 빼면 `/rondo` 길이 없고(404 `no_route`) 론도 토큰은 스위치와 상관없이 404 `connection_off`다.
 - 남는 구멍: 이 맥 안에서 토큰 없는 읽기는 그대로 되고(토큰 강제는 쓰기만), 같은 맥 계정의 프로그램은 다른 토큰 파일을 읽을 수 있다. 스위치가 막는 것은 론도 토큰으로 읽는 길이다.
+
+### PM 연결
+
+PM(여러 프로젝트의 주간 점검, 위험, 결정을 한곳에서 보는 도구. 이 저장소 밖에서 따로 돈다)이 엔그램의 프로젝트와 할 일을 읽고, 사람이 확정한 점검을 프로젝트 기록에 남기는 연결이다. 모듈 `pm`이 켜져 있어도 처음엔 닫혀 있고, 주인이 옛 화면 「봇이 한 일」(`/bots`, 오늘, 주인 기기에서만)의 「PM 연결」 카드에서 켜고 끈다(화면 동작 `pm_door`). 다시 띄울 필요는 없다.
+
+- 토큰: `engram_actors`에 이름표(예: `pm`)를 더하고 `engram-token --config … --new pm --scope pm --out <파일>`. pm 범위는 다른 범위와 섞지 않는다. 섞인 토큰이 있어도 pm으로만 다룬다.
+- 열리는 길은 넷이고 나머지는 모두 403 `token_scope`다. 스위치가 닫혀 있으면 넷 다 404 `connection_off`다(닫은 바로 다음 부름부터).
+
+| 길 | 하는 일 |
+|---|---|
+| `GET /pm/projects` | 틀이 프로젝트인 것마다 이름, 단계, 마감, 남은 할 일·막힘·지난 할 일·이레 동안 끝난 수, 다음 날짜, 사람이 마지막으로 손댄 때 |
+| `GET /pm/project?id=&days=7` | 그 하나의 끝난 일, 막힌 일, 지난 일, 이레 안의 일, 사람이 쓴 작업일지. 번호와 제목과 날짜만, 칸마다 50줄까지 |
+| `GET /pm/timeline?from=&to=` | 두 날 사이(366일까지)에 놓인 할 일을 프로젝트마다. 남은 일은 그 날짜, 끝난 일은 끝난 날에. 날짜 없는 남은 일은 수만, 프로젝트마다 200줄까지 |
+| `POST /pm/record` | 확정한 점검(`check`)이나 정한 결정(`decision`) 한 줄을 그 프로젝트의 작업일지에 남김. `source_key`가 같으면 한 번만 |
+
+- 본문, 태그, 틀 칸은 나가지 않는다. 태그 `민감`이 붙은 것과 가린 영역의 것은 세지도 않는다. 할 일을 만들거나 고치거나 끝내는 길은 없다.
+- 남긴 줄은 태그 `점검` 또는 `결정기록`이 붙은 작업일지다. 기계가 옮긴 줄이라 「사람이 마지막으로 손댄 때」를 바꾸지 않는다. 한 방향이라 엔그램에서 고쳐도 PM은 바뀌지 않는다.
+- 주인 토큰은 닫혀 있어도 세 읽기를 부를 수 있다(무엇이 나갈지 미리 본다). `GET /pm`은 스위치, 볼 수 있는 프로젝트 수, 살아 있는 토큰이다.
+- 확정할 점검 수: 연결이 켜져 있고 설정 `[pm]`의 `waiting`(PM의 `GET /waiting.json` 주소, https나 이 맥 안의 http)이 있으면, 주인이 대시보드(오늘)나 「봇이 한 일」을 열 때 `GET /pm/waiting`이 PM에 한 번 묻는다(토큰 없음, 1초까지). 기다리는 점검이 있으면 대시보드 맨 위 줄에 「확정할 점검 N」이 붙고 누르면 PM의 점검 목록(`room` + `/check`)이 열린다. 못 읽으면 칩이 없고 「PM 연결」 카드에 그렇다고 적힌다. 설정을 바꾸면 API를 다시 띄운다.
+- 답과 본문의 모양은 `crates/engram-link/src/pm.rs` 머리말과 `contract/pm/`의 예시가 정본이다.
 
 ### 리베레토 연결
 
@@ -831,6 +851,7 @@ engram-cli routine list --all
 - 화면(`/ledger`, 주인 기기에서만): 내역(가계부식 적기, 지출·수입·이체, 부가세 10%, 거래의 줄·영수증 붙이기·취소), 검토(이관 보류·초안·검토 필요: 맞아요·고치기·확정·버리기), 받은 내역(봇이 넣은 줄을 반영하거나 넘기기, 결제수단 잇기), 통계(월별 손익·분류별·프로젝트별·부가세, 주체 필터), 마감(잠그기 전 막는 것, 잠금·풀기), 잔액(기초 잔액 맞추기), 계정, 찾기(`/ledger/find`, 내역 화면의 찾기 칸에서 들어감). 쓰기는 모두 `POST /ledger/act` 하나로 받아 칸을 거르고 소유자 이름표·소유자 토큰으로 API에 넘긴다. 소유자 토큰 파일이 없으면 회계 화면은 그 사정을 보여 준다. 보관 안 한 계정이 하나도 없으면 내역 화면은 입력 칸 대신 「시작 세트 만들기」 단추 하나를 보인다. 누르면 통장·현금·카드와 지출 분류 8개, 수입 분류 2개를 만들고(목록은 `edits::STARTER`), 개인/사업이 하나도 없으면 「개인」도 만든다. 개인/사업은 계정 화면의 「개인/사업 추가」에서 더한다(코드는 화면이 `home`·`biz`에 빈 번호를 붙여 짓는다). 확정한 내역이 없는 달은 마감 단추가 꺼진다.
 - 정합성 검사: `GET /ledger/integrity`(`ledger.integrity()`)는 확정 거래 줄 합, 전체 합 0, 잠긴 달 체크섬, 영수증 핀을 다시 센다. 매일 `engram-restore-check`가 운영 DB와 복원한 DB 둘 다에서 부르고(장부 스키마가 없으면 `ledger: null`), 어긋나면 `RESTORE-ALERT`에 `key=ledger` 한 줄을 남겨 상태 화면 띠로 보인다.
 - 옛 원장 이관(한 번만): 구글시트 「원장」·「계좌」 탭을 CSV로 받아 체크아웃에서 `target/release/engram-ledger-migrate --config … --ledger 원장.csv --accounts 계좌.csv --expect rows=…,sum=…,income=…,expense=…,offset=…,debt=… [--same 체크카드=통장] [--apply]`. `--expect`는 시트 월별요약 탭의 숫자(행 수, 금액 합, 수입, 총지출, 배우자 분담, 부채상환)다. 먼저 CSV에서 다시 세어 맞추고, `POST /ledger/migrate`(owner)가 DB에 넣고 확정한 뒤 장부 줄에서 다시 세어 하나라도 다르면 모두 되돌린다. `--apply`가 없으면 미리 보기(넣어 보고 세고 되돌림)다. 단식 줄은 두 줄 거래가 되고, 본인 계좌 사이 이체 짝은 거래 하나, 통장에 한 번 더 찍힌 중복 줄은 거래 없이 `ledger.legacy`·`ledger.import_rows`에만 남는다. 배우자 분담 입금은 `EXP.OFFSET.SPOUSE`, 흐름과 분류가 어긋난 줄은 시트 숫자 그대로 `*.MIGRATE.HOLD` 계정에 넣고 검토 필요로 둔다(고치는 것은 조정 거래로). 사업 후보·미분류는 주체 없이 검토 필요다. 기초 잔액과 달 잠금은 따로 한다.
+- 따로 도는 회계 서버(registro)로 옮긴 뒤: 설정 `[registro]`(`url`, `token_file`, `page`)를 적고 API와 화면을 다시 띄우면 회계는 그쪽이 본체다. API의 장부 길은 받은 내역 넣기(`POST /ledger/inbox`)만 열려 있고, 누가 넣었는지(`actor`)와 바깥 문으로 왔는지(`door`)를 붙여 그쪽으로 넘긴다. 그래서 봇과 앱은 주소나 토큰을 바꾸지 않는다. 나머지 장부 길은 읽기도 `410 ledger_moved`다(멈춘 옛 장부를 지금 값으로 읽지 않게). 못 넘기면 `503 ledger_down`이고 옛 장부에 대신 넣지 않는다. 같은 줄을 다시 보내면 한 번만 들어간다. 옛 화면의 `/ledger`와 그 아래는 `page`의 같은 화면으로 보낸다. 이 DB의 `ledger` 스키마는 그대로 남고, 칸을 지우고 다시 띄우면 돌아온다.
 
 ### 공유 링크
 

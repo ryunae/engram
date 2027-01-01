@@ -6,7 +6,7 @@ use std::sync::{LazyLock, OnceLock};
 
 use crate::assets::{
     self, CANVAS_JS, COMPOSE, CSS_TYPE, DEVBOARD_JS, EDIT, EDITOR, ICON_HEAD, ICON_SPRITE, JS_TYPE, LEDGER_JS, LEDGER_TAG, LIBRETTO_JS,
-    LIBRETTO_TAG, REFRESH, SHEETS, WLIST_JS, WLIST_TAG, WRITE_JS, WRITE_TAG, ZONE,
+    LIBRETTO_TAG, MOTION, MOTION_TAG, REFRESH, SHEETS, WLIST_JS, WLIST_TAG, WRITE_JS, WRITE_TAG, ZONE,
 };
 
 /// 1분 새로 고침. 5분 넘게 아무도 건드리지 않은 화면은 5분에 한 번만 다시 받는다(밤새 켜 둔 화면이 매분 API 를 부르지 않게).
@@ -43,7 +43,7 @@ const OFFLINE: &str =
 const PARTS: &str = r#"{const got=new Map,fill=()=>document.querySelectorAll("[data-part]").forEach(x=>{const u=x.dataset?.part,old=got.get(u),put=h=>{if(!x.isConnected)return;const t=document.createElement("template");t.innerHTML=h;x.replaceWith(t.content)};
 if(!u)return;if(old&&Date.now()-old.at<300000)return old.p.then(put);const p=fetch(u,{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>typeof j?.html==="string"?j.html:null).catch(()=>null);
 got.set(u,{at:Date.now(),p});p.then(h=>{if(h===null)got.delete(u);put(h||"")})});fill();document.addEventListener("engram:reloaded",fill)}"#;
-const NAV_CLOSE: &str = r#"document.addEventListener("click",e=>{const d=document.querySelector("nav details.navall[open]");if(d&&!e.target.closest?.("nav"))d.open=false});document.addEventListener("keydown",e=>{const d=e.key==="Escape"&&document.querySelector("nav details.navall[open]");if(d){d.open=false;d.querySelector("summary").focus()}});"#;
+const NAV_CLOSE: &str = r#"document.addEventListener("click",e=>{const d=document.querySelector("nav details.navall[open]");if(d&&!e.target.closest?.("nav"))d.open=false});document.addEventListener("keydown",e=>{const d=e.key==="Escape"&&document.querySelector("nav details.navall[open]");if(d){d.open=false;d.querySelector("summary").focus()}});{const d=document.querySelector("nav details.navall");if(d&&typeof MutationObserver==="function")new MutationObserver(()=>{const n=d.closest("nav");n.classList.remove("mv");void n.offsetWidth;n.classList.add("mv")}).observe(d,{attributes:true,attributeFilter:["open"]})}"#;
 /// 좁은 옆 메뉴에 늘 보이는 화면. 나머지는 「더보기」를 눌러 펼쳐야 보인다(지금 화면은 늘 보인다). 폰 「더보기」 안에서는 이 가운데 탭에 없는 것이 맨 위다.
 /// 옆 메뉴에서는 page.css 가 같은 주소 일곱을 `href` 로 고른다(링크의 class 는 그대로 둔다). 여기를 바꾸면 거기도 바꾼다.
 const PRIMARY: [&str; 7] = ["/", "/inbox", "/tasks", "/events", "/notes", "/memory", "/write"];
@@ -347,6 +347,7 @@ fn bundle(bits: u8) -> &'static (String, String) {
 pub static BUILD: LazyLock<String> = LazyLock::new(|| {
     let mut all: String = SHEETS.iter().map(|s| s.2.as_str()).collect();
     all += &bundle(u8::MAX).1;
+    all += &MOTION_TAG;
     all += &WRITE_TAG;
     all += &WLIST_TAG;
     all += &LEDGER_TAG;
@@ -364,6 +365,7 @@ pub fn asset(path: &str) -> Option<(&'static str, &'static str, bool)> {
     }
     match ext {
         "css" => SHEETS.iter().find(|s| s.0 == name).map(|s| (s.1, CSS_TYPE, s.2 == hash)),
+        "js" if name == "motion" => Some((MOTION, JS_TYPE, *MOTION_TAG == hash)),
         "js" if name == "write" => Some((WRITE_JS, JS_TYPE, *WRITE_TAG == hash)),
         "js" if name == "wlist" => Some((WLIST_JS, JS_TYPE, *WLIST_TAG == hash)),
         "js" if name == "mermaid" => Some((assets::MERMAID_JS, JS_TYPE, *assets::MERMAID_TAG == hash)),
@@ -384,8 +386,10 @@ pub fn doc(title: &str, nav_html: &str, main_html: &str, o: Doc) -> (String, Str
     let writes = o.refresh || o.edit;
     let bits = o.bits();
     let (js, hash) = bundle(bits);
-    let (script, runs) = if js.is_empty() {
-        (String::new(), "'none'")
+    // 움직임 공용은 머리에 싣고, 글 칸(main)이 다 들어온 뒤에 첫 그림을 그리게 한다: 쪽 사이 전환은 첫 그림 바로 앞에서 정해져,
+    // 그때 글이나 제목이 아직 없으면 누른 줄의 이름이 이어지지 않는다. 글은 한 덩어리로 내려와 기다림은 짧다
+    let (motion, script, runs) = if js.is_empty() {
+        (String::new(), String::new(), "'none'")
     } else {
         let more = if o.write {
             format!(r#"<script src="/a/write.{}.js"></script><script src="/a/wlist.{}.js"></script>"#, *WRITE_TAG, *WLIST_TAG)
@@ -396,13 +400,17 @@ pub fn doc(title: &str, nav_html: &str, main_html: &str, o: Doc) -> (String, Str
         } else {
             String::new()
         };
-        (format!(r#"<script src="/a/js-{bits:02x}.{hash}.js"></script>{more}"#), "'self'")
+        (
+            format!(r##"<link rel="expect" href="#main" blocking="render"><script src="/a/motion.{}.js"></script>"##, *MOTION_TAG),
+            format!(r#"<script src="/a/js-{bits:02x}.{hash}.js"></script>{more}"#),
+            "'self'",
+        )
     };
     let policy =
         format!("default-src 'self'; script-src {runs}; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     let link = |name: &str| format!(r#"<link rel="stylesheet" href="{}">"#, assets::sheet_href(name));
     let page = format!(
-        "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n{ICON_HEAD}<meta name=\"engram-build\" content=\"{}\"><title>{} - Engram</title>{}{}</head><body{}>{SKIP}{ICON_SPRITE}<nav>{BRAND}{FIND}{nav_html}</nav><main id=\"main\">{main_html}</main>{}{script}</body></html>",
+        "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n{ICON_HEAD}<meta name=\"engram-build\" content=\"{}\"><title>{} - Engram</title>{}{}{motion}</head><body{}>{SKIP}{ICON_SPRITE}<nav>{BRAND}{FIND}{nav_html}</nav><main id=\"main\">{main_html}</main>{}{script}</body></html>",
         *BUILD,
         e(title),
         link("page"),

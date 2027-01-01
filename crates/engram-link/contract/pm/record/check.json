@@ -1,0 +1,13 @@
+{
+  "why": "꼭 있어야 하는 칸만 있는 점검",
+  "message": {
+    "source_key": "check:7:v1",
+    "project": 12,
+    "kind": "check",
+    "at": "2027-01-08T17:30:00+09:00",
+    "title": "주간 점검 2027-01-08 | 주의 | 지도 열쇠를 기다림"
+  },
+  "expect": {
+    "state": "read"
+  }
+}

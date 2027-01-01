@@ -29,7 +29,32 @@ pub(super) fn route(c: &Ctx<'_>, path: &str) -> Option<R<Out>> {
         "/ledger/find" => Page::Find,
         _ => Page::Txn(id_in(path, "/ledger/txn/")?),
     };
+    if c.ops.cfg.raw.contains_key("registro") {
+        return Some(moved(c, path));
+    }
     Some(ledger(c, page))
+}
+
+/// 회계를 따로 도는 서버(registro)로 옮긴 뒤(설정 `[registro]`): 같은 화면의 새 주소로 보낸다. 거래 번호와 물음은 그대로다.
+fn moved(c: &Ctx<'_>, path: &str) -> R<Out> {
+    let Some(page) = registro_page(&c.ops.cfg.raw) else { return shown(503, "회계", pages::ledger_moved_nowhere()) };
+    let rest = path.strip_prefix("/ledger").filter(|r| !r.is_empty()).unwrap_or("/");
+    let qs: Vec<(&str, &str)> = c.qs.iter().flat_map(|(k, v)| v.iter().map(move |v| (k.as_str(), v.as_str()))).collect();
+    let q = if qs.is_empty() { String::new() } else { format!("?{}", urlencode(&qs)) };
+    Ok(Out::Moved(format!("{page}{rest}{q}")))
+}
+
+/// 설정 `[registro] page`: 회계 화면의 https 주소(경로 없이). 없거나 틀리면 None.
+fn registro_page(raw: &toml::Table) -> Option<String> {
+    let url = raw.get("registro")?.as_table()?.get("page")?.as_str()?.trim();
+    let s = engram_core::url::urlsplit(url).ok()?;
+    let netloc = s.netloc.as_deref().filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_graphic()) && !n.contains('@'))?;
+    let ok = s.scheme.as_deref() == Some("https")
+        && matches!(s.path.as_str(), "" | "/")
+        && s.query.is_none()
+        && s.fragment.is_none()
+        && s.port().is_ok();
+    ok.then(|| format!("https://{netloc}"))
 }
 
 fn shown(code: u16, title: &str, body: String) -> R<Out> {
@@ -244,4 +269,22 @@ fn find_api(f: &pages::LedgerFind) -> String {
         [("q", &f.q), ("from", &f.from), ("to", &f.to), ("account", &f.account), ("min", &f.min), ("max", &f.max), ("state", &f.state)];
     let pairs: Vec<(&str, &str)> = all.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (*k, v.as_str())).collect();
     format!("/ledger/find?limit=200&{}", urlencode(&pairs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::registro_page;
+
+    #[test]
+    fn page_is_an_https_origin() {
+        let of = |v: &str| registro_page(&toml::from_str(&format!("[registro]\npage = \"{v}\"\n")).unwrap());
+        assert_eq!(of("https://room.example:8630").as_deref(), Some("https://room.example:8630"));
+        assert_eq!(of("https://room.example:8630/").as_deref(), Some("https://room.example:8630"));
+        for bad in ["http://room.example:8630", "https://room.example/ledger", "https://room.example/?a=1", "javascript:x", ""] {
+            assert_eq!(of(bad), None, "{bad}");
+        }
+        let named = ["https://me", "room.example"].join("@");
+        assert_eq!(of(&named), None);
+        assert_eq!(registro_page(&toml::Table::new()), None);
+    }
 }

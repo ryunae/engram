@@ -16,6 +16,7 @@ AS $function$
               order by l.n), '[]')
                 from ledger.lines l join ledger.accounts a on a.id = l.account_id left join ledger.entities e on e.id = l.entity_id
                where l.txn_id = t.id),
-    'receipts', (select coalesce(jsonb_agg(jsonb_build_object('file_id', f.id, 'name', f.name, 'mime', f.mime) order by f.id), '[]')
-                   from ledger.receipts r join core.files f on f.id = r.file_id where r.txn_id = t.id))
+    'receipts', (select coalesce(jsonb_agg(f.info order by r.file_id), '[]')
+                   from ledger.receipts r cross join lateral (select ledger.file_info(r.file_id) as info) f
+                  where r.txn_id = t.id and f.info is not null))
 $function$;

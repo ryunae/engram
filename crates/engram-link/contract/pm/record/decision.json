@@ -1,0 +1,15 @@
+{
+  "why": "덧붙일 글과 모르는 칸이 있는 결정",
+  "message": {
+    "source_key": "decision:3:v1",
+    "project": 12,
+    "kind": "decision",
+    "at": "2027-01-08T17:30:00+09:00",
+    "title": "결정 | 지도는 열쇠 없는 것으로 간다",
+    "body": "까닭: 열쇠 심사가 두 주 걸린다.\n바꾼 결정 없음.",
+    "later": 1
+  },
+  "expect": {
+    "state": "read"
+  }
+}

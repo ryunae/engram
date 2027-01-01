@@ -16,7 +16,17 @@ fn bots_page(on: bool) -> String {
     let mems = json!({"total": 14, "items": [
         {"id": 41, "title": "배포는 맥에서만", "tags": ["지식", "론도", "운영"]},
         {"id": 40, "title": long, "tags": ["지식", "론도"]}]});
-    let w = Web::start(board().set(bots_api(AT), day_feed(&bots())).set("/rondo", st).set("/rondo/memories", mems));
+    let w = Web::start(
+        board()
+            .set(bots_api(AT), day_feed(&bots()))
+            .set("/rondo", st)
+            .set("/rondo/memories", mems)
+            .set(
+                "/pm",
+                json!({"on": on, "projects": 9, "tokens": [{"id": 5, "actor": "pm", "last_used_at": format!("{AT}T10:20:00+09:00")}]}),
+            )
+            .set("/pm/waiting", json!({"on": on, "ready": true, "count": 2, "error": null, "room": null})),
+    );
     w.clock(Some(&format!("{AT}T12:00:00+09:00")));
     let (code, html) = w.get("/bots");
     assert_eq!(code, 200, "{html}");
@@ -53,6 +63,14 @@ fn door_switch_sends_door_and_rolls_back_when_it_fails() {
     ));
     a.eq(sent.borrow().last().cloned(), Some(json!({"op": "door", "on": false})), "끄기를 보낸다");
     a.eq(p.attr(sw, "aria-checked"), Some("true".to_owned()), "실패하면 켜짐으로 되돌린다");
+    // PM 연결 단추는 같은 부품이고 제 동작을 보낸다
+    *answer.borrow_mut() = 500;
+    let pm = "#pm-door button.sw[role=switch]";
+    p.click(pm);
+    p.wait_for(&format!(
+        "!document.querySelector({pm:?}).disabled && document.querySelector('#pm-door small').textContent === '바꾸지 못했어요'"
+    ));
+    a.eq(sent.borrow().last().cloned(), Some(json!({"op": "pm_door", "on": false})), "PM 끄기를 보낸다");
     a.check(&mut c, "론도 연결 단추가 door 를 보내고 실패하면 되돌린다");
 }
 

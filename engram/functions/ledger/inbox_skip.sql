@@ -14,7 +14,7 @@ begin
   -- 받은 내역을 거래로 만들지 않고 닫는다: {rows:[{import_id, row_no}], as, txn?, reason?}.
   -- as=matched: 장부에 이미 있는 확정 거래(txn)와 같다. 한 줄만, 다른 받은 줄에 이어지지 않은 거래만.
   -- as=ignored: 버림. reason(1~200자) 필수. 모두 되거나 하나도 안 된다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if jsonb_typeof(p) <> 'object' or jsonb_typeof(p -> 'rows') <> 'array' or jsonb_array_length(p -> 'rows') not between 1 and 500
      or coalesce(how, '') not in ('matched', 'ignored') or coalesce(length(why), 0) > 200 then
     raise exception 'kb_reject:invalid_change';

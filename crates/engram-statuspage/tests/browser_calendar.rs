@@ -219,7 +219,7 @@ fn picked_day_changes_colour_smoothly() {
     let look = r#"(() => { const e = document.querySelector('.cal .cell[data-day="2026-11-05"]'), cs = getComputedStyle(e), d = getComputedStyle(e.querySelector('.dn span'));
       const was = cs.boxShadow; e.classList.add('sel'); const mid = cs.boxShadow; e.classList.remove('sel');
       return { props: cs.transitionProperty, time: cs.transitionDuration, dn: d.transitionProperty + ' ' + d.transitionDuration, image: cs.backgroundImage, moving: was === mid }; })()"#;
-    for (motion, time, dn) in [(true, "0.1s, 0.1s", "background-color 0.1s"), (false, "0s", "none 0s")] {
+    for (motion, time, dn) in [(true, "0.12s, 0.12s", "background-color 0.12s"), (false, "0s", "none 0s")] {
         let view = if motion { View::new(1280, 800).motion() } else { View::new(1280, 800) };
         let mut page = b.page(view, |r: &Req| match docs.get(r.path()) {
             Some(html) if r.navigation => Answer::html(html.as_str().unwrap(), ""),

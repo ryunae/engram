@@ -1,0 +1,13 @@
+{
+  "why": "열쇠가 없으면 되풀이를 못 막는다",
+  "message": {
+    "project": 12,
+    "kind": "check",
+    "at": "2027-01-08T17:30:00+09:00",
+    "title": "주간 점검 2027-01-08 | 주의 | 지도 열쇠를 기다림"
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "source_key"
+  }
+}

@@ -168,7 +168,7 @@ health_ok() {
 }
 ready() { "$PGBIN/pg_isready" -q -h 127.0.0.1 -p "$PG_PORT" -d postgres -t 5; }
 setfail() { local cur; cur=$(cat "$FAILF" 2>/dev/null || echo 0); [ "$cur" = "$1" ] || echo "$1" > "$FAILF"; }
-url_of() { sed -n "s/^$1 *= *\"\(.*\)\"/\1/p" "$CFG" 2>/dev/null | head -1; }
+url_of() { sed -n "s/^$1 *= *\"\([^\"]*\)\".*/\1/p" "$CFG" 2>/dev/null | head -1; }
 # DB 함수 탐침. Postgres 가 답할 때만 부른다. 본문의 "functions": false 는 API 가 쓰는 dumps 의 띄어쓰기 그대로다(시험이 이 모양을 고정)
 # API 에 안 닿으면(curl 실패) 한 번 센 것만 지운다(연속이 끊김). 이미 ALERT 를 낸 뒤(2)면 그대로 둔다(API 가 잠깐 내려갔다고 회복으로 적거나 ALERT 를 또 쓰지 않게)
 # 답이 왔는데 false 가 아니면(true 거나 칸이 없는 옛 API) 세던 것을 지운다

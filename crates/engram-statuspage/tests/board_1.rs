@@ -353,6 +353,18 @@ fn board_test_today_shows_highlighted_lines_again() {
     hasnt(Web::start(board().fail(&api, 500, json!({"error": "boom"}))).main("/"), "card again");
 }
 
+/// PM 의 확정할 점검 수는 오늘 대시보드의 확인할 것 줄에만 붙는다. 0이거나 못 읽으면 없고, 화면은 그대로 뜬다.
+#[test]
+fn board_pm_waiting_chip() {
+    let told =
+        |count: Value, error: Value| json!({"on": true, "ready": true, "count": count, "error": error, "room": "https://room.example"});
+    let w = Web::start(board().set("/pm/waiting", told(json!(3), json!(null))));
+    has(w.main("/"), r#"<a class="pill warn" href="https://room.example/check" rel="noreferrer">확정할 점검 3</a>"#);
+    hasnt(w.main("/?at=2026-10-20"), "확정할 점검");
+    hasnt(Web::start(board().set("/pm/waiting", told(json!(0), json!(null)))).main("/"), "확정할 점검");
+    hasnt(Web::start(board().set("/pm/waiting", told(json!(null), json!("connect")))).main("/"), "확정할 점검");
+}
+
 /// 받은 줄 알림(2026-12-15). 아직 표에 안 넣은 줄이 있는 노트마다 오늘 화면 맨 위 확인할 것 줄에 칩 하나(2026-12-16 부터 칩). 없으면 칩이 없고 다른 날에는 읽지도 않는다.
 #[test]
 fn board_test_today_says_received_rows_in_one_line() {
@@ -765,12 +777,18 @@ fn board_test_html_runs_only_the_script_the_page_drew() {
             assert_eq!(rules.get("style-src"), Some(&"'self'"), "{path}");
             assert_eq!(rules.get("frame-ancestors"), Some(&"'none'"), "{path}");
             assert!(!policy.contains("unsafe") && !policy.contains("sha256-"), "{path}");
-            assert_eq!(body.matches("<script").count(), 1, "{path}");
+            // 머리의 움직임 글(motion.js)과 그 화면의 글
+            assert_eq!(body.matches("<script").count(), 2, "{path}");
             assert_eq!(body.matches("<style").count(), 0, "{path}");
-            let script = between(&body, r#"<script src=""#, r#""></script>"#).unwrap_or_else(|| panic!("{path}"));
+            let scripts = between_all(&body, r#"<script src=""#, r#""></script>"#);
+            assert!(scripts.len() == 2 && scripts[0].starts_with("/a/motion."), "{path} {scripts:?}");
+            has(
+                between(&body, "<head>", "</head>").unwrap(),
+                r##"<link rel="expect" href="#main" blocking="render"><script src="/a/motion."##,
+            );
             let sheets = between_all(&body, r#"<link rel="stylesheet" href=""#, r#"">"#);
             assert_eq!(sheets.len(), 1, "{path}");
-            for file in sheets.iter().chain([&script]) {
+            for file in sheets.iter().chain(&scripts) {
                 assert!(file.starts_with("/a/"), "{path} {file}");
                 let got = w.send(file, local, "GET", &[]);
                 assert_eq!(got.status, 200, "{path} {file}");

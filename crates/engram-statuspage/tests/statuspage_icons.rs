@@ -220,7 +220,8 @@ fn test_head_links_and_nav_logo() {
         let rels: BTreeSet<&str> = p.links.iter().map(|a| a["rel"].as_str()).collect();
         assert!(["icon", "apple-touch-icon", "manifest"].iter().all(|r| rels.contains(r)), "{path}: {rels:?}");
         assert!(p.links.iter().all(|a| a["href"] != "data:,"));
-        for link in &p.links {
+        // 쪽 안을 가리키는 것(첫 그림을 글 칸까지 기다리게 하는 expect)은 받아 올 파일이 아니다
+        for link in p.links.iter().filter(|a| !a["href"].starts_with('#')) {
             assert_eq!(fetch(&site, &link["href"], true, &[]).0, 200, "{}", link["href"]);
         }
         assert_eq!(p.metas["apple-mobile-web-app-title"][0]["content"], "Engram");

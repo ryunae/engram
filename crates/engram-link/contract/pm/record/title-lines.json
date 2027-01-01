@@ -1,0 +1,14 @@
+{
+  "why": "제목은 한 줄",
+  "message": {
+    "source_key": "check:7:v1",
+    "project": 12,
+    "kind": "check",
+    "at": "2027-01-08T17:30:00+09:00",
+    "title": "주간 점검\n주의"
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "title"
+  }
+}

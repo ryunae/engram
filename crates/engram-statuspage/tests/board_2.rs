@@ -1819,7 +1819,7 @@ fn routines_test_no_inline_handlers() {
         for path in [format!("/?at={AT}"), format!("/?view=week&at={AT}"), format!("/?view=month&at={AT}")] {
             let r = w.send(&path, local, "GET", &[]);
             let (body, policy) = (r.text(), r.header("Content-Security-Policy").unwrap_or("").to_owned());
-            assert_eq!(body.matches("<script").count(), 1, "{path}");
+            assert_eq!(body.matches("<script").count(), 2, "{path}"); // 머리의 움직임 글(motion.js)과 그 화면의 글
             assert!(policy.contains("script-src 'self';") && !script_of(&body).is_empty(), "{path} {policy}");
             assert!(!inline_code(&body, false), "{path}");
             assert!(!body.contains("onclick"), "{path}");
@@ -1968,7 +1968,7 @@ fn routines_test_routines_page_escapes() {
         assert_eq!(r.status, 200);
         has(&body, r#"value="&lt;b&gt;굵게&lt;/b&gt;&quot;""#);
         hasnt(&body, "<b>굵게");
-        assert_eq!(body.matches("<script").count(), 1);
+        assert_eq!(body.matches("<script").count(), 2); // 머리의 움직임 글(motion.js)과 그 화면의 글
         assert!(policy.contains("script-src 'self';") && !script_of(&body).is_empty(), "{policy}");
         assert!(!inline_code(&body, true), "{local}");
     }

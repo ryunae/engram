@@ -46,6 +46,8 @@ pub fn next_step(reason: &str) -> Option<&'static str> {
     Some(match reason {
         "not_claimed" => "먼저 잡아요: engram-cli work claim <id> --actor <이름표>",
         "claimed" => "다른 봇이나 다른 세션이 잡고 있어요. engram-cli get <id> 로 누가 잡았는지 보고 다른 일을 잡아요",
+        "ledger_moved" => "회계는 따로 도는 서버(registro)로 옮겼어요. 여기서는 받은 내역 넣기만 돼요",
+        "ledger_down" => "회계 서버에 못 넣었어요. 같은 줄을 나중에 다시 보내면 한 번만 들어가요",
         "unknown_project" => "engram-cli projects 로 있는 이름을 확인해요. 프로젝트를 새로 만들지 않아요",
         _ => return None,
     })
@@ -56,8 +58,9 @@ pub fn status(reason: &str) -> u16 {
     match reason {
         "host_mismatch" | "epoch_mismatch" | "not_owner" | "actor_mismatch" | "token_scope" | "memory_owner_only" => 403,
         "bad_token" | "token_required" => 401,
-        "meta_missing" => 503,
+        "meta_missing" | "ledger_down" => 503,
         "read_only" => 423,
+        "ledger_moved" => 410,
         "not_found" | "connection_off" => 404,
         "empty_query"
         | "unknown_actor"
@@ -98,6 +101,8 @@ mod tests {
         ("epoch_mismatch", 403),
         ("meta_missing", 503),
         ("read_only", 423),
+        ("ledger_moved", 410),
+        ("ledger_down", 503),
         ("version_conflict", 409),
         ("already_exists", 409),
         ("not_found", 404),

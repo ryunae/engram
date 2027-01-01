@@ -109,8 +109,8 @@ fn toast_leaves_smoothly() {
     );
     a.eq(
         vars,
-        json!(["280ms", "400ms", "cubic-bezier(.4,0,1,1)", "cubic-bezier(.34,1.56,.64,1)", "16px"]),
-        "모션 변수가 디자인 체계에 있다",
+        json!(["300ms", "400ms", "cubic-bezier(.4,0,1,1)", "cubic-bezier(.3,1.5,.5,1)", "12px"]),
+        "모션 변수가 고른 시안(2026-12-27)의 값이다",
     );
 
     // 사라지는 중을 읽으므로 그동안을 늘린다
@@ -228,4 +228,51 @@ fn task_panel_slides_from_the_right_when_wide() {
         a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
     }
     a.check(&mut c, "할 일 패널은 넓은 창에서 오른쪽에서 밀려 들어온다");
+}
+
+/// 한 번에 튀던 곳(2027-01-02): 할 일 편집 칸과 「여러 줄」 입력은 낮은 데서 펴지고, 빠른 열기 창은 옅어졌다가 빠진다. 움직임 줄이기면 바로 바뀐다.
+#[test]
+fn boxes_unfold_instead_of_jumping() {
+    let html = Web::start(board()).body(&format!("/?at={AT}"));
+    let mut c = Checks::new("browser_close_motion.rs");
+    let mut b = common::browser();
+    for (motion, moves) in [("no-preference", true), ("reduce", false)] {
+        let html = html.clone();
+        let mut p = b.page(View { reduced_motion: motion, ..View::new(1280, 900) }, move |r: &Req| match r.pathname() {
+            _ if r.navigation => Answer::html(&html, ""),
+            "/edit" if r.method != "POST" => Answer::json(200, &json!({"task": edit_task(), "projects": edit_projects(), "area_box": ""})),
+            _ => Answer::Abort,
+        });
+        p.goto(&format!("http://engram.test/?at={AT}"));
+        p.wait_shown("main ul.log>li[data-id]");
+        // 펴지는 중을 읽으므로 그동안을 늘린다
+        p.eval("document.documentElement.style.cssText = '--t-slow:1600ms;--t-normal:1600ms;--t-large:1600ms'; true");
+        let mut a = Asserts::default();
+        let end = "document.getAnimations().forEach(x => x.finish()); true";
+        for (what, press, sel) in
+            [("여러 줄", "document.querySelector('.qseg button[data-q=many]').click()", ".qadd"), ("할 일 편집 칸", TOGGLE, "li.ed")]
+        {
+            let tall = format!("document.querySelector('{sel}')?.getBoundingClientRect().height ?? 0");
+            let before = p.eval(&tall).as_f64().unwrap();
+            p.eval(press);
+            let first = p.eval(&tall).as_f64().unwrap();
+            if sel == "li.ed" {
+                p.wait_for(OPEN);
+            }
+            p.eval(end);
+            let full = p.eval(&tall).as_f64().unwrap();
+            let low = first - before < (full - before) / 2.0;
+            a.ok(full - before > 20.0 && low == moves, format!("{what}: {before} → {first} → {full}"));
+        }
+        p.press("Meta+k");
+        p.wait_for("document.querySelector('dialog.go[open]')");
+        p.eval(end);
+        p.press("Escape");
+        let left = p.eval("[!!document.querySelector('dialog.go[open]'), !!document.querySelector('dialog.go')]");
+        a.eq(left, json!([false, moves]), "빠른 열기는 닫힌 뒤 옅어지는 동안만 남는다");
+        p.eval(end);
+        p.wait_for("!document.querySelector('dialog.go')");
+        a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "errors");
+        a.check(&mut c, format!("칸과 창이 한 번에 튀지 않는다({motion})"));
+    }
 }

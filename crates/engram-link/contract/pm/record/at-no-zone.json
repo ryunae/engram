@@ -1,0 +1,14 @@
+{
+  "why": "시간대가 있어야 한다",
+  "message": {
+    "source_key": "check:7:v1",
+    "project": 12,
+    "kind": "check",
+    "at": "2027-01-08T17:30:00",
+    "title": "주간 점검 2027-01-08 | 주의 | 지도 열쇠를 기다림"
+  },
+  "expect": {
+    "error": "bad_data",
+    "field": "at"
+  }
+}

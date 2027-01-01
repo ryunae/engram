@@ -11,7 +11,7 @@ declare
 begin
   -- 봇이 적은 분류 이름을 계정에 잇는다: {label, side: in|out, account, entity?}. account 가 null 이면 짝을 지운다.
   -- 같은 이름(대소문자 무시)·방향이 있으면 바꾼다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if jsonb_typeof(p) <> 'object' or length(lbl) not between 1 and 80 or dir is null or dir not in ('in', 'out')
      or not p ? 'account' or jsonb_typeof(p -> 'account') not in ('string', 'null')
      or (p ? 'entity' and jsonb_typeof(p -> 'entity') not in ('string', 'null')) then
