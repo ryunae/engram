@@ -1671,6 +1671,36 @@ mod cli {
         assert_eq!(w.last().1, "/item?id=99");
     }
 
+    /// 작업판 일은 작업 칸(저장소, 브랜치, PR, 결과, 증거, 막힌 까닭)을 있는 것만 적고, 바깥 문 답의 최근 작업일지(`journal`)를 본문 뒤에 적는다.
+    /// 칸이 없는 옛 답과 할 일이 아닌 항목은 지금과 같다.
+    #[test]
+    fn test_get_shows_work_fields_and_recent_logs() {
+        let w = W::new();
+        let props = json!({"repo": "o/n", "for": "claude-cloud", "pr": "https://github.com/o/n/pull/7", "result": "https://docs.example/a",
+                           "evidence": "시험 통과\n머지 abc", "blocked_on": "사용자 답", "kind": "decision"});
+        let logs = json!({"total": 7, "rows": [
+            {"id": 31, "title": "시작", "body": "스레드: cmsg_1", "occurred_at": "2027-01-01T14:13:27.362764+09:00", "created_by": "claude-cloud", "said_by": "bot"},
+            {"id": 32, "title": "고침", "body": "", "occurred_at": "2027-01-01T15:02:00+09:00", "created_by": "mybot", "said_by": "bot"}]});
+        w.route("GET", "/item?id=12", 200, item(12, "표 만들기", json!({"body": "목표: 표", "props": props, "journal": logs})));
+        let (rc, out, err) = w.cli(&["get", "12"]);
+        assert_eq!((rc, err.as_str()), (0, ""));
+        assert_eq!(
+            out,
+            "## 할 일 표 만들기\n- id 12 | v1 | 할 일 | mybot\n- 제목: 표 만들기\n- 상태: 할 일\n- 날짜: 2026-10-27\n- 프로젝트: 없음\n- 태그: 없음\n- 담당: 없음\n\
+             - 저장소: o/n\n- PR: https://github.com/o/n/pull/7\n- 결과: https://docs.example/a\n- 증거: 시험 통과 머지 abc\n- 결정 대기: 사용자 답\n\n목표: 표\n\n\
+             ### 작업일지 최근 2개 (모두 7개)\n- 2027-01-01 14:13 | claude-cloud | 시작 | id 31\n  스레드: cmsg_1\n- 2027-01-01 15:02 | mybot | 고침 | id 32\n"
+        );
+        // 작업일지가 다 실리면 수를 적지 않고, 없으면 「없음」이다
+        let one = json!({"total": 1, "rows": [logs["rows"][1].clone()]});
+        w.route("GET", "/item?id=13", 200, item(13, "한 줄", json!({"props": {"repo": "o/n"}, "journal": one})));
+        assert!(w.cli(&["get", "13"]).1.ends_with("- 저장소: o/n\n\n### 작업일지\n- 2027-01-01 15:02 | mybot | 고침 | id 32\n"));
+        w.route("GET", "/item?id=14", 200, item(14, "빈 일", json!({"props": {}, "journal": {"total": 0, "rows": []}})));
+        assert!(w.cli(&["get", "14"]).1.ends_with("- 담당: 없음\n\n### 작업일지\n없음\n"));
+        let note = item(15, "메모", json!({"kind": "note", "status": "active", "props": {"pr": "https://x.example"}}));
+        w.route("GET", "/item?id=15", 200, note);
+        assert!(!w.cli(&["get", "15"]).1.contains("PR"));
+    }
+
     fn find_row() -> Value {
         json!({"item_id": 3, "document_id": 9, "title": "t", "excerpt": "한 줄", "said_by": "user", "actor": "mybot", "score": 1})
     }

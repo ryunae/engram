@@ -5,6 +5,7 @@
 //! work_claim(작업판 잡기), work_done(작업판 끝내기), work_report(사용자 할 일에 보고만 넣기)다.
 //! 바깥 문은 읽기 여섯([`REMOTE_READS`])을 열고, 설정에 쓰기 이름표와 토큰이 있을 때만 작업판 여섯([`REMOTE_WORK`]: 목록 읽기 하나와 쓰기 다섯)을 더 연다.
 //! 바깥 문의 자식은 루트 폴더(`/`)에서 띄운다. 저장소를 안 준 작업판 명령이 이 서버가 띄워진 폴더의 git 저장소를 집지 않는다.
+//! 바깥 문의 작업판 쓰기 다섯은 손님이 고르는 `thread` 를 받는다(`THREADED`). 자식의 세션이 `door-<thread>` 가 되고 작업일지 끝 줄에 남는다.
 //! 기억·접수·항목 바꾸기·원고 도구는 바깥 문에 없다. 이것은 이 파일의 두 목록이 지킨다.
 //! 쓰기 도구의 이름표는 봇이 준 칸이 아니다. stdio 는 MCP 를 붙일 때 준 환경 변수 `ENGRAM_ACTOR`, 바깥 문은 설정 `[mcp] actor` 다.
 //! 토큰은 stdio 에서는 engram-cli 가 찾고, 바깥 문에서는 이 문이 자식에게 준다. 확인 여부와 범위는 API 가 토큰으로 정한다.
@@ -56,6 +57,17 @@ pub const REMOTE_WORK: [&str; 6] = ["work_list", "work_add", "work_post", "work_
 
 /// 일을 고르는 곳(`repo` 나 `project`) 중 하나는 꼭 있어야 하는 도구. 둘 다 없으면 CLI 를 띄우지 않는다.
 const NEEDS_PLACE: [&str; 2] = ["work_list", "work_add"];
+
+/// 바깥 문의 작업판 쓰기만 받는 칸 `thread`(손님이 고르는 대화 값). CLI 인자가 아니다. 자식의 세션(`ENGRAM_SESSION`)이
+/// [`THREAD_SESSION`] 을 붙인 이 값이 되고, 작업일지 끝 줄에 [`THREAD_LINE`] 으로 남는다. 이름표와 토큰은 그대로다.
+/// 세션이 같아야 잡은 일에 글을 남기고 끝낼 수 있으니(`core.work_guard`), 같은 이름표의 다른 대화와 잡기가 섞이지 않는다.
+const THREADED: [&str; 5] = ["work_add", "work_post", "work_claim", "work_done", "work_report"];
+/// 바깥 문 세션의 머리. 맥의 봇 세션 id(uuid 등)와 겹치지 않는다.
+pub const THREAD_SESSION: &str = "door-";
+/// 세션은 64자까지(`engram_core::session_ok`)라 `thread` 는 머리를 뺀 59자까지다.
+const THREAD_MAX: usize = 64 - THREAD_SESSION.len();
+const THREAD_LINE: &str = "스레드: ";
+const THREAD_DOC: &str = "thread 는 이 대화를 가르는 값(스레드나 세션 id, 영문·숫자·._- 59자까지)이다. 주면 같은 이름표의 다른 대화와 잡기가 섞이지 않고 작업일지 끝 줄에 남는다. 한 일에는 잡을 때 준 thread 를 끝까지 같이 준다";
 
 /// 바깥 문의 쓰기. 이름표와 토큰은 설정이 정하고 손님은 고르지 못한다.
 pub struct Writer {
@@ -251,6 +263,16 @@ fn optional(name: &str, remote: bool) -> &'static [(&'static str, &'static str)]
     }
 }
 
+/// 바깥 문에만 있는 칸([`THREADED`] 의 `thread`). `argv` 는 이 칸을 CLI 인자로 옮기지 않는다.
+fn door_only(name: &str, remote: bool) -> &'static [(&'static str, &'static str)] {
+    if remote && THREADED.contains(&name) { &[("thread", "thread")] } else { &[] }
+}
+
+/// `thread` 의 모양: 세션 글자(영문, 숫자, `._-`) 1~59자.
+fn thread_ok(s: &str) -> bool {
+    (1..=THREAD_MAX).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
 /// 정해진 낱말만 받는 칸의 낱말들.
 fn words(kind: &str) -> Option<&'static [&'static str]> {
     match kind {
@@ -273,6 +295,9 @@ fn schema(kind: &str) -> Value {
     if kind == "date" {
         return Value::dict([("type", Value::str("string")), ("pattern", Value::str(r"^\d{4}-\d{2}-\d{2}$"))]);
     }
+    if kind == "thread" {
+        return Value::dict([("type", Value::str("string")), ("pattern", Value::Str(format!("^[A-Za-z0-9._-]{{1,{THREAD_MAX}}}$")))]);
+    }
     match words(kind) {
         Some(list) => Value::dict([("type", Value::str("string")), ("enum", Value::List(list.iter().map(|w| Value::str(*w)).collect()))]),
         None => Value::dict([(
@@ -292,10 +317,16 @@ fn tool_list(door: &Door) -> Value {
         door.tools()
             .into_iter()
             .map(|(name, desc)| {
-                let desc = if door.remote.is_some() { format!("{desc}. {REMOTE_NOTE}") } else { (*desc).to_owned() };
+                let remote = door.remote.is_some();
+                let desc = match (remote, door_only(name, remote).is_empty()) {
+                    (false, _) => (*desc).to_owned(),
+                    (true, true) => format!("{desc}. {REMOTE_NOTE}"),
+                    (true, false) => format!("{desc}. {THREAD_DOC}. {REMOTE_NOTE}"),
+                };
                 let props: Dict = fields(name)
                     .iter()
-                    .chain(optional(name, door.remote.is_some()))
+                    .chain(optional(name, remote))
+                    .chain(door_only(name, remote))
                     .map(|(k, kind)| ((*k).to_owned(), schema(kind)))
                     .collect();
                 let required = fields(name).iter().map(|(k, _)| Value::str(*k)).collect();
@@ -325,6 +356,7 @@ fn right_form(v: &Value, kind: &str) -> bool {
         (Value::Str(s), None) if kind == "date" => {
             s.len() == 10 && s.bytes().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == b'-' } else { c.is_ascii_digit() })
         }
+        (Value::Str(s), None) if kind == "thread" => thread_ok(s),
         _ => {
             matches!((v, kind), (Value::Str(_), "string" | "option") | (Value::Int(_), "integer" | "int_option") | (Value::Bool(_), "flag"))
         }
@@ -332,10 +364,10 @@ fn right_form(v: &Value, kind: &str) -> bool {
 }
 
 /// 필수 칸이 다 있고, 모르는 칸이 없고, 값의 모양이 맞을 때만 칸들을 돌려준다. [`NEEDS_PLACE`] 는 `repo` 나 `project` 에
-/// 빈칸 아닌 글자가 하나는 있어야 한다.
+/// 빈칸 아닌 글자가 하나는 있어야 한다. 바깥 문의 작업판 쓰기는 `thread`([`door_only`])도 받는다.
 fn checked<'a>(name: &str, args: &'a Value, remote: bool) -> Option<&'a Dict> {
     let Value::Dict(args) = args else { return None };
-    let (need, extra) = (fields(name), optional(name, remote));
+    let (need, extra, door) = (fields(name), optional(name, remote), door_only(name, remote));
     if !need.iter().all(|(k, _)| args.contains_key(*k)) {
         return None;
     }
@@ -344,7 +376,7 @@ fn checked<'a>(name: &str, args: &'a Value, remote: bool) -> Option<&'a Dict> {
         return None;
     }
     for (key, v) in args {
-        let (_, kind) = need.iter().chain(extra).find(|(k, _)| k == key)?;
+        let (_, kind) = need.iter().chain(extra).chain(door).find(|(k, _)| k == key)?;
         if !right_form(v, kind) {
             return None;
         }
@@ -439,6 +471,22 @@ fn tool_text(text: String, is_error: bool) -> Value {
 /// tools/call 결과. 칸이 틀리면 CLI 를 띄우지 않는다. Err 는 내부 오류다.
 fn run(door: &Door, name: &str, args: &Value, lone: bool) -> Result<Value, ()> {
     let bad = || Ok(tool_text(BAD_ARGS.to_owned(), true));
+    // 바깥 문의 `thread` 는 CLI 인자가 아니다. 칸이 맞으면 꺼내 두고, 작업일지(`text`)가 있으면 그 끝 줄에 붙인다
+    let thread = match (door.remote, args) {
+        (Some(_), Value::Dict(d)) if checked(name, args, true).is_some() => d.get("thread").map(str_of),
+        _ => None,
+    };
+    let marked;
+    let args = match (&thread, args) {
+        (Some(t), Value::Dict(d)) if d.get("text").is_some_and(|v| matches!(v, Value::Str(s) if !s.trim().is_empty())) => {
+            let mut d = d.clone();
+            let text = format!("{}\n{THREAD_LINE}{t}", str_of(&d["text"]).trim_end());
+            d.insert("text".to_owned(), Value::Str(text));
+            marked = Value::Dict(d);
+            &marked
+        }
+        _ => args,
+    };
     let mut input = None;
     let mut cmd = if name == "capture" {
         if checked(name, args, door.remote.is_some()).is_none() {
@@ -501,6 +549,9 @@ fn run(door: &Door, name: &str, args: &Value, lone: bool) -> Result<Value, ()> {
     };
     // 루트 폴더에는 git 저장소가 없다. 저장소를 안 준 작업판 명령(`work add --project`)이 서버 폴더의 저장소를 적지 않는다
     child.current_dir("/").env_clear().env("ENGRAM_CONFIG", &remote.config).env("ENGRAM_TOKEN", token);
+    if let Some(t) = &thread {
+        child.env("ENGRAM_SESSION", format!("{THREAD_SESSION}{t}"));
+    }
     for key in ["PATH", "HOME"] {
         if let Some(v) = std::env::var_os(key) {
             child.env(key, v);
