@@ -154,7 +154,8 @@ fn test_policy_allows_only_this_page_script_and_style() {
     assert_eq!(sheets.len(), 2);
     assert!(sheets[0].starts_with("/a/page.") && sheets[1].starts_with("/a/canvas."), "{sheets:?}");
     assert_eq!(common::asset(sheets[1]).unwrap().0, canvas_css());
-    assert_eq!(caps(&body, r#"<script src=""#, r#"""#).len(), 1);
+    // 머리의 움직임 글과 캔버스 글
+    assert_eq!(caps(&body, r#"<script src=""#, r#"""#).len(), 2);
 }
 
 #[test]

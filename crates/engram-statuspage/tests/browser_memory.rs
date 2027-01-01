@@ -1,10 +1,12 @@
 //! 기억 화면(/memory, 2026-12-19). 제안을 하나씩 수락·버리고, 여러 개를 골라 한꺼번에 수락하고, 다른 봇에게 줄 글을 복사한다.
 //! 비슷한 확인된 기억이 있는 제안은 「이 기억 대체하며 수락」(대체 연결 supersede 다음 수락)이 되고, 긴 본문은 그 자리에서 편다.
+//! 줄 어디를 눌러도 할 일 수정 칸은 열리지 않고, 수락하거나 버린 줄은 잠깐 머문 뒤 빠진다(2027-01-02).
 //! 봇마다 시작 안내를 마지막으로 읽은 때를 작은 표로 본다. 수락은 태그에서 확인필요만 뗀 노트 고치기(iset), 버리기는 휴지통(drop)이다. 1440 과 폰(390)에서 가로로 넘치지 않고 단추가 눌린다.
 
 mod common;
 
 use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 use common::board::*;
 use engram_testkit::browser::{Answer, Asserts, Page, Req, View};
@@ -190,5 +192,57 @@ fn memories_are_accepted_dropped_and_copied() {
         a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "errors");
         drop(p);
         a.check(&mut c, format!("기억 화면 {at}"));
+    }
+}
+
+/// 기억 줄도 `data-id` 를 가져서, 줄 안의 글이나 단추를 누르면 할 일 수정 칸이 열렸다 닫히며 「Engram에 연결할 수 없어요」가 번쩍였다(2027-01-02).
+/// 수락과 버리기는 누른 단추가 톡 차고(버리는 줄은 이름에 줄이 그어지고) `--t-linger` 만큼 머문 뒤 목록을 다시 읽는다. 움직임 줄이기면 바로 읽는다.
+#[test]
+fn memory_row_opens_no_editor_and_lingers_when_ended() {
+    let html = Web::start(routes()).body("/memory");
+    let mut c = Checks::new("browser_memory.rs");
+    let mut b = common::browser();
+    for (motion, lingers) in [("no-preference", true), ("reduce", false)] {
+        let (asked, posted, read) = (RefCell::new(0), RefCell::new(None::<Instant>), RefCell::new(Vec::<Duration>::new()));
+        let mut p = b.page(View { reduced_motion: motion, ..View::new(1440, 900) }, |r: &Req| match r.pathname() {
+            "/memory" => {
+                if !r.navigation
+                    && let Some(at) = posted.borrow_mut().take()
+                {
+                    read.borrow_mut().push(at.elapsed());
+                }
+                Answer::html(&html, "")
+            }
+            "/edit" if r.method == "POST" => {
+                *posted.borrow_mut() = Some(Instant::now());
+                Answer::json(200, &json!({"item": {"id": r.json()["id"], "version": 4}}))
+            }
+            "/edit" => {
+                *asked.borrow_mut() += 1;
+                Answer::json(404, &json!({"error": "not_found"}))
+            }
+            _ => Answer::Abort,
+        });
+        p.init_script("new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(x => { if (x.matches?.('li.ed')) window.__ed = true }))).observe(document, {childList: true, subtree: true})");
+        p.goto("http://engram.test/memory");
+        p.wait_shown("main li.mem");
+        let mut a = Asserts::default();
+        press(&mut p, "main li.mem[data-id='1'] .mb");
+        press(&mut p, "main li.mem[data-id='3'] .mt");
+        for (n, (sel, kind)) in [("li.mem[data-id='2'] .macc", "keep"), ("li.mem[data-id='5'] .mdrop", "drop")].into_iter().enumerate() {
+            press(&mut p, &format!("main {sel}"));
+            if lingers {
+                p.wait_for(&format!("document.querySelector('main li.mem[data-ended={kind}] .hit')"));
+            }
+            p.until("목록을 다시 읽는다", |_| read.borrow().len() > n);
+            p.wait_for("!document.querySelector('main li.mem[data-ended]')");
+            let took = read.borrow()[n];
+            // 머무는 0.4초. 시험 기계가 바쁘면 더 늦을 수는 있어도 더 이르지는 않다
+            a.eq(took >= Duration::from_millis(380), lingers, format!("{kind}: 답을 받고 {took:?} 뒤에 다시 읽는다"));
+        }
+        a.eq((p.eval("!!window.__ed"), *asked.borrow()), (json!(false), 0), "할 일 수정 칸은 열리지 않는다");
+        a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "errors");
+        drop(p);
+        a.check(&mut c, format!("기억 줄 누르기와 끝내기({motion})"));
     }
 }

@@ -249,6 +249,7 @@ pub fn browser() -> Browser {
 
 /// 페이지의 `<link rel="stylesheet" href="/a/…">` 와 `<script src="/a/…"></script>` 를 그 글을 담은 `<style>`·`<script>` 로 바꾼다.
 /// 페이지 글에서 스크립트·CSS 를 잘라 읽는 시험이 쓴다(해시 주소로 옮기기 전과 같은 글을 본다).
+/// 머리에 싣는 움직임 글(motion.js)만 `<script data-motion>` 으로 적어, 첫 `<script>` 가 그 화면의 글인 것은 그대로다.
 pub fn inlined(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
     let mut rest = body;
@@ -265,7 +266,7 @@ pub fn inlined(body: &str) -> String {
         let len = rest[from..].find(tail).unwrap();
         let path = &rest[from..from + len];
         let (text, _, _) = asset(path).unwrap_or_else(|| panic!("없는 파일: {path}"));
-        out += close;
+        out += if path.starts_with("/a/motion.") { "<script data-motion>" } else { close };
         out += &text;
         out += if close == "<style>" { "</style>" } else { "</script>" };
         rest = &rest[from + len + tail.len()..];

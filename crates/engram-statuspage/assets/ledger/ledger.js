@@ -50,11 +50,14 @@ const fmt=n=>n.toLocaleString("ko-KR");
 const say=(box,t,note)=>{const m=box&&(box.querySelector(".msg")||box.closest(".lsheet")?.querySelector(":scope>.msg"));if(m){m.textContent=t||"";m.classList.toggle("note",!!note)}};
 const why=(j,code)=>{const e=j?.error||"";if(e==="bad_request"&&j?.field&&FIELD[j.field])return`${FIELD[j.field]} 값을 확인해 주세요.`;return SAY[e]||(code?`처리하지 못했어요(${e||code}).`:SAY[""])};
 const call=async b=>{try{const r=await fetch("/ledger/act",{method:"POST",cache:"no-store",headers:{"X-Engram-Edit":"1","Content-Type":"application/json"},body:JSON.stringify(b)});return[r.status,await r.json().catch(()=>({}))]}catch{return[0,{}]}};
+// 확정하거나 삭제해 목록에서 빠지는 줄(busy)은 단추가 톡 차고 잠깐 머문 뒤 접힌다(motion.js 의 ended, fold). 연달아 누르면 마지막 줄이 접힌 뒤 한 번만 새로 고친다
+const LEAVES=["post","discard","review","redo","reclass","inbox-accept","inbox-skip"];
+let hit=null,flying=0;document.addEventListener("click",e=>{hit=e.target.closest?.("button")||null},true);
 // 버튼·폼을 잠그고 보낸다. 성공하면 새로 고침
-const run=async(box,b,busy)=>{const btns=$$("button,input,select",box);btns.forEach(x=>x.disabled=true);busy?.classList.add("busy");say(box,"저장 중",true);
- const[code,j]=await call(b);
- if(code===200&&j.ok){say(box,"저장했어요.",true);location.reload();return j}
- btns.forEach(x=>x.disabled=false);busy?.classList.remove("busy");say(box,why(j,code));return null};
+const run=async(box,b,busy)=>{const btns=$$("button,input,select",box),pressed=hit;btns.forEach(x=>x.disabled=true);busy?.classList.add("busy");say(box,"저장 중",true);flying++;
+ const[code,j]=await call(b),done=()=>{if(--flying<1)location.reload()};
+ if(code===200&&j.ok){say(box,"저장했어요.",true);if(busy&&LEAVES.includes(b.op)){busy.classList.remove("busy");await ended(busy,pressed,b.op==="discard"||b.as==="ignored");fold(busy,done,1)}else done();return j}
+ flying--;btns.forEach(x=>x.disabled=false);busy?.classList.remove("busy");say(box,why(j,code));return null};
 const today=k=>{const d=new Date();d.setDate(d.getDate()+k);return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
 const keep={get(){try{return JSON.parse(localStorage.getItem(KEEP)||"{}")||{}}catch{return{}}},set(v){try{localStorage.setItem(KEEP,JSON.stringify(v))}catch{}}};
 const picks=el=>{try{return JSON.parse(el.closest("[data-picks]")?.dataset.picks||"{}")}catch{return{}}};
@@ -108,7 +111,7 @@ const lineRow=(p,l)=>{const row=document.createElement("div");row.className="lro
 const fixSum=box=>{const xs=$$(".lrow input[name=amount]",box).map(i=>num(i.value));const line=$(".lsumline",box);
  if(xs.some(x=>x===null||x===0)){line.textContent="금액을 모두 입력해 주세요(0 은 안 돼요).";line.classList.add("bad");return false}
  const s=xs.reduce((a,b)=>a+b,0);line.textContent=s===0?"합계 0, 일치해요.":`합계 ${fmt(s)}, 0 이 되어야 해요.`;line.classList.toggle("bad",s!==0);return s===0};
-const openFix=host=>{const old=$(".lfix",host);if(old){old.remove();return}
+const openFix=host=>{const old=$(".lfix",host);if(old){fold(old,()=>old.remove());return}
  const p=picks(host);let lines=[];try{lines=JSON.parse(host.dataset.lines||"[]")}catch{}
  const box=document.createElement("div");box.className="lfix";
  const rows=document.createElement("div");rows.className="lrows";for(const l of lines)rows.append(lineRow(p,l));
@@ -119,10 +122,10 @@ const openFix=host=>{const old=$(".lfix",host);if(old){old.remove();return}
  const shut=document.createElement("button");shut.type="button";shut.textContent="닫기";
  const msg=document.createElement("p");msg.className="msg";msg.setAttribute("role","status");
  acts.append(save,more,shut);box.append(rows,sum,acts,msg);
- const at=$(".lacts",host)||$(".acts",host);(at||host).after(box);fixSum(box);
+ const at=$(".lacts",host)||$(".acts",host);(at||host).after(box);fixSum(box);unfold(box);
  box.addEventListener("input",()=>fixSum(box));
- more.onclick=()=>{rows.append(lineRow(p,{}));fixSum(box)};
- shut.onclick=()=>box.remove();
+ more.onclick=()=>{const l=lineRow(p,{});rows.append(l);fixSum(box);unfold(l)};
+ shut.onclick=()=>fold(box,()=>box.remove());
  save.onclick=async()=>{if(!fixSum(box))return;
   const out=[];for(const r of $$(".lrow",box)){const a=r.querySelector("select[name=account]").value;if(!a){say(box,"계정을 모두 선택해 주세요.");return}if(a.endsWith(HOLD)){say(box,"가져오기 보류 계정을 다른 계정으로 바꿔 주세요.");return}
    const l={account:a,amount:num(r.querySelector("input[name=amount]").value)},en=r.querySelector("select[name=entity]").value;if(en)l.entity=en;if(r.dataset.project)l.project_id=Number(r.dataset.project);out.push(l)}
@@ -224,8 +227,8 @@ document.addEventListener("change",e=>{const s=e.target;if(!(s instanceof HTMLSe
  const nm=el("input",{name:"acc_name",maxLength:80,required:true}),ty=kindSel("acc_type",on,only);
  const ok=el("button",{type:"button",className:"pri",textContent:"추가"}),no=el("button",{type:"button",textContent:"취소"});
  const box=el("div",{className:"lnewacc"},field("새 계정 이름",nm),field("종류",ty),el("p",{className:"acts"},ok,no),el("p",{className:"msg",role:"status"}));
- at.after(box);nm.focus();
- no.onclick=()=>{box.remove();s.focus()};
+ at.after(box);unfold(box);nm.focus();
+ no.onclick=()=>{fold(box,()=>box.remove());s.focus()};
  const add=async()=>{if(ok.disabled)return;const name=nm.value.trim();if(!name){say(box,"이름을 입력해 주세요.");nm.focus();return}
   ok.disabled=no.disabled=true;say(box,"저장 중",true);
   const[code,j]=await call({op:"account",new:true,name,type:ty.value});
@@ -251,15 +254,15 @@ if(entNew)entNew.addEventListener("submit",e=>{e.preventDefault();const f=entNew
  run(entNew,{op:"entity",name,kind:f.kind.value})});
 const accOf=li=>{try{return JSON.parse(li.dataset.acc||"{}")}catch{return{}}};
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-act^=acc-]");if(!b)return;const li=b.closest(".lacc"),a=accOf(li);
- if(b.dataset.act!=="acc-edit")return;const old=$("form.laccf",li);if(old){old.remove();return}
+ if(b.dataset.act!=="acc-edit")return;const old=$("form.laccf",li);if(old){fold(old,()=>old.remove());return}
  const used=Number(a.lines)>0,ty=kindSel("type",a.type);ty.disabled=used;
  const save=el("button",{type:"submit",className:"pri",textContent:"저장"}),arc=el("button",{type:"button",textContent:a.archived?"보관 해제":"보관"}),shut=el("button",{type:"button",textContent:"닫기"});
  const note=(used?"거래가 있어 종류는 바꿀 수 없어요. ":"")+(a.archived?"보관 해제를 누르면 선택 목록에 다시 나와요.":"보관하면 선택 목록과 잔액 화면에서 빠져요. 거래 기록은 남아요.");
  const f=el("form",{className:"laccf"},field("이름",el("input",{name:"name",maxLength:80,required:true,value:a.name||""})),field("종류",ty),
   field("기관",el("input",{name:"institution",maxLength:80,value:a.institution||""})),field("명의",el("input",{name:"holder",maxLength:40,value:a.holder||""})),
   el("p",{className:"sub",textContent:note}),el("p",{className:"acts"},save,arc,shut),el("p",{className:"msg",role:"status"}));
- f.setAttribute("autocomplete","off");li.append(f);f.elements.name.focus();
- shut.onclick=()=>f.remove();
+ f.setAttribute("autocomplete","off");li.append(f);unfold(f);f.elements.name.focus();
+ shut.onclick=()=>fold(f,()=>f.remove());
  arc.onclick=()=>run(f,{op:"account",code:a.code,name:a.name,type:a.type,archived:!a.archived},li);
  f.addEventListener("submit",ev=>{ev.preventDefault();const x=f.elements,name=x.name.value.trim();if(!name){say(f,"이름을 입력해 주세요.");return}
   run(f,{op:"account",code:a.code,name,type:ty.value,institution:x.institution.value.trim(),holder:x.holder.value.trim()},li)})});

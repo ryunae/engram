@@ -81,15 +81,15 @@ refill=(f,t,ch)=>{ch={...ch,...diff(f)};const was=f.was,typed=fields(f).map(x=>x
 const now={title:t.title,day:t.day??"없음",project_id:t.project??"없음",body:t.body??SAY.long_body,tag_list:(t.tags??[]).join(", ")};
 say(f,Object.keys(ch).length?"kept_text":"version_conflict");clash(f,NAMES.filter(k=>k in ch&&!same(f.was[k],was[k])&&!same(f.was[k],ch[k])).map(k=>`${LABEL[k]} '${now[k]}'`))},
 open=async li=>{const f=q(document,"#editor").content.firstElementChild.cloneNode(true),w=document.createElement("li"),id=li.dataset.id;
-w.className="ed";w.append(f);li.after(w);ed=f;f.row=li;q(f,".full").href="/item/"+id;const[c,b]=await call("/edit?id="+id);if(ed!==f)return;
-if(c!==200){f.classList.add("ro");return say(f,["view_only","edit_off","not_found"].includes(b.error)?b.error:"")}
-for(const p of b.projects)q(f,`optgroup[data-kind=${p.subkind}]`)?.append(new Option(p.name,p.id));
+w.className="ed";w.append(f);li.after(w);unfold(w);ed=f;f.row=li;q(f,".full").href="/item/"+id;const[c,b]=await call("/edit?id="+id);if(ed!==f)return;
+if(c!==200)return stretch(w,()=>{f.classList.add("ro");say(f,["view_only","edit_off","not_found"].includes(b.error)?b.error:"")});
+stretch(w,()=>{for(const p of b.projects)q(f,`optgroup[data-kind=${p.subkind}]`)?.append(new Option(p.name,p.id));
 for(const g of f.querySelectorAll("optgroup"))g.children.length||g.remove();fill(f,b.task);q(f,".made").textContent=b.made??"";
 // 영역 칸은 한 장 화면과 같은 HTML(pages/item.rs 의 area_box)을 받아 빈 영역 줄과 바꿔 끼운다. 알림은 고치기 칸의 줄 하나에만 쓴다
 let ab=q(f,".areas");const ws=b.task.with??[];if(b.area_box){const t=document.createElement("div");t.innerHTML=b.area_box;const n=t.firstElementChild;q(n,".said")?.remove();ab.replaceWith(n);ab=n}
 ab.dataset.id=id;ab.hidden=!b.area_box&&!ws.length;
 // 붙은 사람, 장소(with 연결). 누르면 떼고, 다시 누르면 다시 잇는다
-for(const w of ws)chip(ab,{id:w.id,name:w.name,link_id:w.link_id,on:true,op:"with"});q(f,"input").focus()},
+for(const w of ws)chip(ab,{id:w.id,name:w.name,link_id:w.link_id,on:true,op:"with"})});q(f,"input").focus()},
 // 고치기 칸의 사람, 장소 칩(with 연결). 영역 칩 뒤, 「영역 추가」 앞에 선다. 영역 칩은 서버가 그린다(pages/item.rs 의 area_box)
 chip=(box,a)=>{const c=document.createElement("button");c.setAttribute("type","button");c.setAttribute("class","area who");c.dataset.area=a.id;
 if(a.link_id)c.dataset.link=a.link_id;c.dataset.op=a.op;c.setAttribute("aria-pressed",String(a.on));c.textContent=a.name;
@@ -174,7 +174,7 @@ b.disabled=true;const[c,x]=await call("/edit",{op:"set_revert",set_id:+b.dataset
 // 대시보드 「AI 리포트」의 「읽음」. 그 앞의 안 읽은 리포트도 함께 읽음이 된다
 rread=async b=>{b.disabled=true;const[c,x]=await call("/edit",{op:"rread",report:+b.dataset.id});if(c===200)return reload();b.disabled=false;told(b.closest(".card"),c,x)},
 fieldIn=c=>c.matches("[name]")?c:q(c,"[name]"),
-liveOpen=async(v,e)=>{if(ro){await probe();if(ro)return say(v.closest("form"),"view_only")}const c=v.nextElementSibling,at=v.matches(".md")?hitAt(v,e):null;v.hidden=true;c.hidden=false;
+liveOpen=async(v,e)=>{if(ro){await probe();if(ro)return say(v.closest("form"),"view_only")}const c=v.nextElementSibling,at=v.matches(".md")?hitAt(v,e):null;stretch(v.matches(".md")?null:v.parentElement,()=>{v.hidden=true;c.hidden=false});
 if(!v.matches(".md"))return fieldIn(c).focus();grow(c);if(!at)return c.focus();c.setSelectionRange(at.o,at.o);c.focus({preventScroll:true});try{scrollBy(0,c.getBoundingClientRect().top+caretY(c,at.o)-at.y)}catch{}},
 // 노트 본문 쓰는 칸(2026-11-22). 읽는 모양과 같은 글 모양으로 열고, 글 길이만큼 늘어나며, 누른 블록(원문 줄 data-l)의 누른 글자 자리에 커서를 둔다
 DOCT="form.iedit.doc textarea[name=body]",
@@ -189,8 +189,8 @@ const lh=parseFloat(getComputedStyle(v).lineHeight)||20;y=e.clientY-lh/2}}catch{
 // 글자 자리의 칸 안 높이. 같은 모양의 숨은 상자에 앞 글을 넣어 잰다
 caretY=(t,o)=>{const d=document.createElement("div"),cs=getComputedStyle(t);for(const k of["boxSizing","width","paddingTop","paddingRight","paddingBottom","paddingLeft","borderTopWidth","borderRightWidth","borderBottomWidth","borderLeftWidth","borderStyle","fontFamily","fontSize","fontWeight","lineHeight","letterSpacing","wordSpacing","tabSize","overflowWrap","wordBreak"])d.style[k]=cs[k];
 Object.assign(d.style,{position:"absolute",visibility:"hidden",top:"0",left:"-9999px",whiteSpace:"pre-wrap"});d.textContent=t.value.slice(0,o);const m=document.createElement("span");m.textContent="\u200b";d.append(m);document.body.append(d);const y=m.offsetTop;d.remove();return y},
-liveShut=(x,back)=>{const a=document.activeElement,here=a===x||a===q(document,"body"),v=cellOf(x),c=v.nextElementSibling,tt=x.closest("label.ttl");if(!v.matches(".md")){const t=shownV(x);v.textContent=t||"없음";v.classList.toggle("empty",!t)}c.hidden=true;v.hidden=false;if(tt)tt.hidden=true;if(back&&here)(tt?q(document,"h1.ttl"):v).focus()},
-openTitle=async()=>{const l=q(document,"label.ttl");if(!l)return;const v=q(l,".val");l.hidden=false;await liveOpen(v);if(!v.hidden)l.hidden=true},
+liveShut=(x,back)=>{const a=document.activeElement,here=a===x||a===q(document,"body"),v=cellOf(x),c=v.nextElementSibling,tt=x.closest("label.ttl");if(!v.matches(".md")){const t=shownV(x);v.textContent=t||"없음";v.classList.toggle("empty",!t)}const off=()=>{c.hidden=true;v.hidden=false;if(tt)tt.hidden=true};stretch(tt||v.matches(".md")?null:v.parentElement,off);if(back&&here)(tt?q(document,"h1.ttl"):v).focus()},
+openTitle=async()=>{const l=q(document,"label.ttl");if(!l)return;const v=q(l,".val");l.hidden=false;await liveOpen(v);if(!v.hidden)l.hidden=true;else unfold(l)},
 // 노트는 본문 첫 줄 「# 제목」이 제목이다(서버 core.update_item). 본문을 고치면 제목이, 제목을 고치면 본문 첫 줄이 따라 바뀌므로 둘 다 서버 값으로 맞추고 읽기 모양을 다시 받는다
 retitle=async(f,n,it)=>{const t=q(f,"input[name=title]"),y=q(f,"textarea[name=body]");if(typeof it?.title==="string"){q(document,"h1").textContent=it.title;if(t){t.value=t.defaultValue=it.title;const v=cellOf(t);if(v&&!v.matches(".md"))v.textContent=it.title}}
 if(n==="title"&&y&&typeof it?.body==="string"&&y.value!==it.body)y.value=y.defaultValue=it.body;
@@ -568,10 +568,12 @@ const nc=q(document,".card.task");if(!nc)return;
 q(nc,".said").classList.toggle("note",!skip&&why===null);q(nc,".said").textContent=[n&&!gone.length?`${n}개를 ${done}.`:"",skip?`${skip}개는 다른 곳에서 먼저 바뀌어 건너뛰었어요.`:"",
 why===null?"":Object.hasOwn(SAY,why)?SAY[why]:SAY[""]].filter(Boolean).join(" ")},
 chk=async b=>{const c=b.closest(".card"),k=b.dataset.key,done=b.getAttribute("aria-pressed")!=="true",g=q(b,".g"),txt=g.textContent,kids=[...g.children],
-show=(on,t,...x)=>{b.setAttribute("aria-pressed",String(on));g.textContent=t;g.append(...x)};b.disabled=true;show(done,done?"×":"");
+show=(on,t,...x)=>slide([...b.parentNode.children],()=>{b.setAttribute("aria-pressed",String(on));g.textContent=t;g.append(...x)});b.disabled=true;if(done)b.dataset.ticking="1";show(done,done?"×":"");
 const[s,r]=await call("/edit",{op:"check",day:b.dataset.day,key:k,label:b.dataset.label,done,request_id:hex()});
-if(s===200)return reload().then(()=>q(document,`button.chk[data-key="${k}"]`)?.focus());show(!done,txt,...kids);told(c,s,r);
+if(s===200){lull.at=Date.now();await lull();return reload().then(()=>q(document,`button.chk[data-key="${k}"]`)?.focus())}show(!done,txt,...kids);told(c,s,r);
 if(r.error==="view_only")c.querySelectorAll("button.chk").forEach(x=>x.disabled=true);else b.disabled=false},
+// 눌러서 폭이 바뀐 단추 곁의 단추들은 미끄러져 비켜 준다(motion.js 의 flip). 시험용 DOM 에서는 바로 바뀐다
+slide=(els,go)=>typeof flip==="function"?flip(els.filter(x=>x.matches?.(".chk")),go):go(),
 // 완료한 줄은 바로 빠지지 않고 --t-linger 만큼 머문다. 그 사이 다른 줄을 또 완료하면 마지막 누름부터 다시 잰다(연달아 체크할 때 줄이 발밑에서 움직이지 않게).
 // 움직임 줄이기거나 화면이 아닌 곳(시험용 DOM)에서는 기다리지 않는다
 lull=async()=>{if(typeof matchMedia!=="function"||typeof getComputedStyle!=="function"||matchMedia("(prefers-reduced-motion:reduce)").matches)return;
@@ -632,7 +634,7 @@ return setTimeout(()=>{b.armed=0;b.textContent=b.was},3000)}rsend(f,{act:a,key:f
 addEventListener("beforeunload",e=>{if(dirty(ed))e.preventDefault()});
 // 일간 맨 위의 더하는 한 줄: 메모·할 일·일정 가운데 고른 칸만 보인다. 고른 것은 기기에 남기고, 새로 고침으로 화면이 바뀌어도 다시 맞춘다
 const QF={note:"form.note",task:"form.add",event:"form.evadd",many:"form.many"},
-qpick=k=>{const b=q(document,".qadd");if(!b)return;try{k?localStorage.setItem("qadd",k):k=localStorage.getItem("qadd")}catch{}if(!QF[k])k="note";b.dataset.q=k;
+qpick=k=>{const b=q(document,".qadd"),hit=!!k;if(!b)return;try{k?localStorage.setItem("qadd",k):k=localStorage.getItem("qadd")}catch{}if(!QF[k])k="note";stretch(hit?b:null,()=>{b.dataset.q=k});
 for(const x of b.querySelectorAll("button[data-q]"))x.setAttribute("aria-pressed",String(x.dataset.q===k));return b};
 qpick();on("engram:reloaded",()=>qpick());addEventListener("pageshow",()=>qpick());
 on("click",e=>{const b=e.target.closest?.("button[data-q]"),f=b&&q(qpick(b.dataset.q),QF[b.dataset.q]);if(f)q(f,"input,textarea")?.focus()});
@@ -769,7 +771,7 @@ const ni=e.target.closest("button.nimp");if(ni)return q(ni.closest("form"),"inpu
 const nf=e.target.closest("a.nfull");if(nf){const f=nf.closest("form"),t=q(f,"textarea"),v=t.value.trim(),k=DK+"note:/notes/new",tags=[...f.querySelectorAll("button.nt")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.dataset.tag);
 if(v&&store()){const old=dget(k)?.v.trim();dput(k,{v:old?old+"\n\n"+v:v,base:"",at:Date.now()});t.value="";ddrop(dkey(t))}
 e.preventDefault();return void(location.href="/notes/new"+(tags.length?"?"+tags.map(x=>"tag="+encodeURIComponent(x)).join("&"):""))}
-const na=e.target.closest("button.napp");if(na){na.closest("details").open=false;const p=q(document,".panel.napp"),i=q(p,"input"),s=q(p,".said");clearTimeout(i.tm);i.value=q(p,".nappl").textContent=s.textContent="";s.classList.remove("note");p.hidden=false;return i.focus()}
+const na=e.target.closest("button.napp");if(na){na.closest("details").open=false;const p=q(document,".panel.napp"),i=q(p,"input"),s=q(p,".said");clearTimeout(i.tm);i.value=q(p,".nappl").textContent=s.textContent="";s.classList.remove("note");p.hidden=false;unfold(p);return i.focus()}
 const np=e.target.closest("button.nappgo");if(np)return napp(np);
 // 「웹에서 담기」 는 북마크 막대로 옮겨 다른 사이트에서 누르는 링크다. 여기서 누르면 쓰는 법만 알린다(이 화면은 끼워 넣은 스크립트를 막는다)
 const nc=e.target.closest("a.nclip");if(nc){e.preventDefault();return void calm(q(nc.closest("form"),".said"),"북마크 막대로 끌어다 놓고, 담을 웹 페이지에서 눌러 주세요")}
@@ -781,8 +783,9 @@ const b=e.target.closest("button.chk");if(b)return b.disabled||chk(b);
 const bk=e.target.closest("button.pick,button[data-to]");if(bk)return bulk(bk);
 const sl=e.target.closest("li.carried");if(sl&&sl.closest(".card.picking"))return pick(sl);if(e.target.closest(".card.picking"))return;
 const tick=e.target.closest("button.tick");if(tick)return tick.disabled||finish(tick);
-const li=e.target.closest("li[data-id]");if(li)toggle(li)});
-on("keydown",e=>{if(e.target?.matches?.(".nappq")&&!e.isComposing){const p=e.target.closest(".napp");if(e.key==="Escape"){e.preventDefault();return void(p.hidden=true)}if(e.key==="Enter"){e.preventDefault();return q(p,"button.nappgo")?.click()}}
+// 할 일 줄(tabindex 가 있는 줄, pages/mod.rs)만 그 자리에서 고치는 칸을 편다. 기억이나 양식 보드의 줄도 data-id 가 있지만 할 일이 아니고, 줄 안의 단추와 링크는 제 일만 한다
+const li=e.target.closest("li[data-id][tabindex]");if(li&&!e.target.closest("a,button,input,select,textarea,label,summary"))toggle(li)});
+on("keydown",e=>{if(e.target?.matches?.(".nappq")&&!e.isComposing){const p=e.target.closest(".napp");if(e.key==="Escape"){e.preventDefault();return void fold(p,()=>{p.hidden=true})}if(e.key==="Enter"){e.preventDefault();return q(p,"button.nappgo")?.click()}}
 const lx=e.target?.matches?.("[name]")&&e.target.closest("form.iedit,form.pedit")?e.target:null;
 if(lx&&e.key==="Escape"){e.preventDefault();return cancelCell(lx)}if(lx&&e.key==="Enter"&&!e.isComposing&&(!lx.matches("textarea")||e.metaKey||e.ctrlKey)){e.preventDefault();return commit(lx,1)}
 if(e.target?.matches?.(".val.md")&&(e.key==="Enter"||e.key===" ")){e.preventDefault();return liveOpen(e.target)}if(e.target?.matches?.("h1.ttl")&&(e.key==="Enter"||e.key===" ")){e.preventDefault();return openTitle()}
@@ -961,11 +964,12 @@ if(typeof DOMParser!=="function"||typeof matchMedia!=="function"||typeof history
 const W=matchMedia("(min-width:1200px)"),idOf=h=>(/^\/item\/(\d{1,18})(?:\/edit)?(?:\?|$)/.exec(h||"")||[])[1],here=()=>location.pathname+location.search,name=l=>q1(l,".nall")?.getAttribute("href");
 let seq=0,at=here();
 const mark=(list,id)=>{for(const a of list.querySelectorAll("ul.log a[href^='/item/']"))if(idOf(a.getAttribute("href"))===id)a.setAttribute("aria-current","true");else a.removeAttribute("aria-current")},
-go=async(href,push)=>{const n=++seq,id=idOf(href),main=q1(document,"main"),list=q1(main,":scope>aside.nlist");if(list)mark(list,id);let doc=null;
+go=async(href,push,plain)=>{const n=++seq,id=idOf(href),main=q1(document,"main"),list=q1(main,":scope>aside.nlist");if(list)mark(list,id);let doc=null;
  try{await q1(main,":scope>form.ned")?.leave?.()}catch{}
  try{const r=await fetch(href,{headers:{Accept:"text/html"}});if(r.ok)doc=new DOMParser().parseFromString(await r.text(),"text/html")}catch{}
  if(n!==seq)return;const got=q1(doc,"main>aside.nlist");
  if(!list||!got||!(q1(doc,DOC)||q1(doc,"main>form.ned[data-id]"))||name(got)!==name(list))return push?location.assign(href):location.reload();
+ const put=()=>{if(n!==seq)return;
  for(const x of[...main.children])if(!x.matches(SIDE))x.remove();
  main.append(...[...q1(doc,"main").children].filter(x=>!x.matches(SIDE)));
  // 목록 칸: 읽은 줄 밖이라 끝에 따로 섰던 옛 노트는 빼고, 새 노트가 줄에 없으면 받은 화면의 그 줄을 붙인다
@@ -977,9 +981,11 @@ go=async(href,push)=>{const n=++seq,id=idOf(href),main=q1(document,"main"),list=
   a.setAttribute("aria-current",v);for(let d=a.closest("details");d&&d!==tree;d=d.parentElement?.closest("details"))d.open=true}
  if(push){history.pushState(null,"",href);scrollTo(0,0)}at=here();document.title=doc.title;
  document.dispatchEvent(new Event("engram:reloaded"));document.dispatchEvent(new Event("engram:opened"))};
+ await(plain?put():turn(put))};
 document.addEventListener("click",e=>{if(!W.matches||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||(typeof dirty==="function"&&dirty()))return;
  const h=e.target?.closest?.("main>aside.nlist ul.log a[href^='/item/'],.dochead>a.nedit,form.ned[data-id] .nback")?.getAttribute("href");if(!idOf(h))return;e.preventDefault();if(h!==here())go(h,true)});
-addEventListener("popstate",()=>{if(here()!==at)go(here(),false)})}catch{}})();
+// 브라우저가 스스로 움직임을 보여 준 뒤로 가기(손가락으로 밀기)에는 더 얹지 않는다
+addEventListener("popstate",e=>{if(here()!==at)go(here(),false,e.hasUAVisualTransition)})}catch{}})();
 // 키보드 훑기(2026-12-20, 노트 1-6): 넓은 화면(1200px~)의 노트 틀(나무 | 목록 | 본문)을 키로 훑는다. 글 칸에 커서가 있거나, 창(빠른 열기 같은 dialog)이 열려 있거나, 꾸밈 키를 같이 누르면 먹지 않는다.
 // j, k 는 어디서나, 위아래 화살표는 목록의 줄에 초점이 있을 때만 줄을 옮긴다(본문을 읽는 중에는 화살표가 평소처럼 스크롤이다). j, k 는 자리(code)로 본다: 한글 자판에서도 먹는다.
 // 옮긴 줄은 그 줄을 누른 것과 같다(click): 노트 화면은 본문만 바꿔 끼우고(노트 1-5), /notes 는 미리 읽기 칸에 띄운다. 미리 읽기가 없는 /notes 에서는 초점만 옮기고 Enter 로 연다.
@@ -1033,7 +1039,8 @@ show=async(id,picked)=>{cur=id;mark();const n=++seq;pane.setAttribute("aria-busy
  full.href=hrefOf(id);full.title="한 장 화면으로 열기";h.append(el("h2",null,doc?.querySelector(".dochead h1")?.textContent||"열지 못했어요"),full);
  if(src&&!src.matches(".empty"))md.append(...document.importNode(src,true).childNodes);else md.append(el("p","m",doc?"본문이 없어요":"잠시 뒤 다시 눌러 주세요"));
  for(const i of md.querySelectorAll("input,button,select,textarea"))i.disabled=true;
- pane.replaceChildren(h,md,...(doc?.querySelector("p.turn")?[el("p","m","긴 글이에요. 한 장 화면에서 이어 읽어요")]:[]));pane.scrollTop=0;
+ const box=pane,put=()=>{if(n!==seq)return;box.replaceChildren(h,md,...(doc?.querySelector("p.turn")?[el("p","m","긴 글이에요. 한 장 화면에서 이어 읽어요")]:[]));box.scrollTop=0};
+ await(picked?turn(put):put());
  if(picked&&src&&typeof CustomEvent==="function")document.dispatchEvent(new CustomEvent("engram:opened",{detail:"/item/"+id}))},
 paint=()=>{const use=on(),h=document.querySelector("main .head");document.body.classList.toggle("np",use);let b=document.querySelector(".npt");
  if(h&&!b){b=el("button","npt","미리 읽기");b.setAttribute("type","button");h.append(b)}if(b)b.setAttribute("aria-pressed",String(!off()));
@@ -1230,7 +1237,7 @@ stype=p=>{const sel=p.querySelector("select[name=stype]"),q=p.querySelector(".st
  q.hidden=!on;q.textContent=on?`질문: ${sel.selectedOptions[0].dataset.q}. 받은 줄은 '항목으로 넣기'를 누르면 이 양식의 항목이 돼요.`:""},
 fields=p=>[...p.querySelectorAll(".sflds li")].map(li=>{const v=n=>li.querySelector(`[name=${n}]`),f={name:v("fname").value.trim(),format:v("ffmt").value};
  if(f.format==="select")f.options=[...new Set(v("fopts").value.split(",").map(s=>s.trim()).filter(Boolean))];if(v("freq").checked)f.required=true;return f}),
-open=p=>{p.hidden=false;say(p,"");kind(p);list(p);p.querySelector("select")?.focus()},
+open=p=>{p.hidden=false;say(p,"");kind(p);list(p);unfold(p);p.querySelector("select")?.focus()},
 make=async(p,btn)=>{const got=p.querySelector(".sgot"),days=+(p.querySelector("select[name=days]")?.value??7),form=p.querySelector("select[name=kind]")?.value==="form";
  const b={op:form?"form":"make",item:+p.dataset.item,days},ty=form&&p.querySelector("select[name=stype]")?.value;
  if(ty)b.type=ty;else if(form){b.fields=fields(p);const i=b.fields.findIndex(f=>!f.name);if(!b.fields.length||i>=0){say(p,"칸 이름을 적어 주세요.");p.querySelectorAll(".sflds [name=fname]")[i]?.focus();return}}
@@ -1309,7 +1316,7 @@ drop=async(s,btn)=>{const rows=picked(s);if(!rows.length||!sure(btn,`한 번 더
  if(code!==200||!j.ok){btn.disabled=false;say(s,why(j,code));return}told={link:+s.dataset.link,text:`${+j.discarded||0}줄을 버렸어요.`};load()};
 document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;
  const sh=t.closest("button.shr");if(sh){const d=sh.closest("details");if(d)d.open=false;const p=document.querySelector(".share");if(p)open(p);return}
- const px=t.closest("button.px");if(px){const pn=px.closest(".panel");if(pn)pn.hidden=true;return}
+ const px=t.closest("button.px");if(px){const pn=px.closest(".panel");if(pn)fold(pn,()=>{pn.hidden=true});return}
  const cp=t.closest("button.ccopy");if(cp)return copy(cp);
  const s=t.closest(".ibx");if(s){const ip=t.closest("button.iput");if(ip)return put(s,ip);const id=t.closest("button.idrop");if(id)return drop(s,id);
   const iv=t.closest("button.icsv");if(iv){const x=got.get(+s.dataset.link),n=x?csv(x,picked(s)):0;say(s,csaid(n),!!n);return}
@@ -1380,7 +1387,7 @@ run=i=>{const p=i.closest(".apanel"),t=norm(i.value);let hit=0;i.defaultValue=i.
   li.hidden=!n;hit+=n;if(t){if(!was.has(d))was.set(d,d.open);d.open=true}else if(was.has(d)){d.open=was.get(d);was.delete(d)}}
  const none=p.querySelector(".anone");if(none)none.hidden=!!hit},
 flip=(b,open)=>{const box=b.closest(".areas"),p=box?.querySelector(".apanel"),i=p?.querySelector("input.afind");if(!p)return;
- b.setAttribute("aria-expanded",String(open));p.hidden=!open;box.classList.toggle("open",open);
+ b.setAttribute("aria-expanded",String(open));box.classList.toggle("open",open);if(open){p.hidden=false;unfold(p)}else fold(p,()=>{p.hidden=true});
  if(!open&&i.value){i.value="";run(i)}if(open&&typeof matchMedia==="function"&&matchMedia("(hover:hover) and (pointer:fine)").matches)i.focus()},
 rows=p=>[...p.querySelectorAll("input.afind,summary,button.area")].filter(seen);
 document.addEventListener("click",e=>{const b=e.target?.closest?.("button.aadd");if(b)flip(b,b.getAttribute("aria-expanded")!=="true")});
@@ -1462,7 +1469,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest?.("button")
  if(b.matches(".mcp"))return copy(b);
  if(b.matches(".mall")){const ps=[...document.querySelectorAll(".mem li.prop:not([data-solo]) input.mpick")],on=ps.some(x=>!x.checked);ps.forEach(x=>x.checked=on);return}
  if(b.matches(".maccs"))return many(b.closest(".mbulk"),[...document.querySelectorAll(".mem li.prop input.mpick:checked")].map(x=>x.closest("li")));
- if(!li||b.disabled)return;b.disabled=true;const box=b.closest(".macts,.msups");
+ if(!li||b.disabled)return;b.disabled=true;const box=b.closest(".macts,.msups"),keep=b.matches(".macc,.msup");
  let[c,j]=b.matches(".msup")?await post({op:"supersede",from:+li.dataset.id,to:+b.dataset.to}):[200,{}];
- if(c===200)[c,j]=b.matches(".macc,.msup")?await accept(li):await post({op:"drop",id:+li.dataset.id,version:+li.dataset.version});
- if(c===200)return again();b.disabled=false;said(box,j.error==="version_conflict"?"다른 곳에서 먼저 바뀌었어요. 새로고침해 주세요.":why(c,j))})}catch{}})();
+ if(c===200)[c,j]=keep?await accept(li):await post({op:"drop",id:+li.dataset.id,version:+li.dataset.version});
+ if(c===200){await ended(li,b,!keep);return again()}b.disabled=false;said(box,j.error==="version_conflict"?"다른 곳에서 먼저 바뀌었어요. 새로고침해 주세요.":why(c,j))})}catch{}})();

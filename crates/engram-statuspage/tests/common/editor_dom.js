@@ -194,7 +194,7 @@ const helpers = {
   press: async (el, key) => { fire("keydown", el, {key}); await settle(); },
 };
 
-// 첫 <script> 만(노트 화면은 리베레토 칸 글이 뒤에 하나 더 있다)
-eval(pick(input.page, /<script>([\s\S]*?)<\/script>/));
+// 머리의 움직임 글과 첫 <script> 만(노트 화면은 리베레토 칸 글이 뒤에 하나 더 있다). 이름을 함께 쓰므로 한 번에 돌린다
+eval(pick(input.page, /<script data-motion>([\s\S]*?)<\/script>/) + "\n" + pick(input.page, /<script>([\s\S]*?)<\/script>/));
 const run = eval(`(function (${Object.keys(helpers)}) { return (async () => {${input.scenario}})(); })`);
 return run(...Object.values(helpers)).then(out => JSON.stringify(out));
