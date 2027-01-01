@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use super::*;
+use engram_core::module::REMOTE_HIDE;
 
 const MARKED: [&str; 3] = ["done", "missed", "due"];
 const ROW_ORDER: [&str; 4] = ["carried", "open", "future", "done"];
@@ -472,6 +473,10 @@ fn field_block(daily: &Value, types: &Value, day: Date, note_ids: &[&Value]) -> 
             }
             let name = get(t, "name")?;
             if matches!(name, Value::Null) || is(name, ROUTINE) || is(name, IMPORT_NOTE_TYPE) || is(name, crate::edits::MS_TYPE) {
+                continue;
+            }
+            // 민감이 늘 붙는 틀(일기)은 대시보드에 칸을 펴 두지 않는다. 그 칸은 그날 틀 노트를 만들어 본문을 칸 값으로 다시 쓰니, 손으로 쓰는 글과 맞지 않는다
+            if get(t, "tags").is_ok_and(|v| items(v).is_ok_and(|v| v.iter().any(|x| is(x, REMOTE_HIDE)))) {
                 continue;
             }
             let fields = schema_fields(get(t, "props")?);

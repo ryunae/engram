@@ -3,6 +3,7 @@
 //! P: 049 가 더한 offset 으로 노트 목록을 이어 받기.
 //! U: 048 까지만 올린 DB 에 옛 함수로 데이터를 넣고 049, 050 을 차례로 올린 뒤, 있던 데이터와 옛 코드가 부르던 모양이 그대로인지.
 //! G: 056 까지만 올린 DB 에 일을 넣고 057 을 올린 뒤, 있던 일이 그대로이고 막힌 일만 다른 봇에게 열리는지.
+//! T: 127 까지만 올린 DB 에 같은 이름의 틀과 글을 넣고 128 을 올린 뒤, 칸과 글은 그대로이고 태그만 정해지는지.
 //! W: 060 까지만 올린 DB 에 글을 넣고 061 을 올린 뒤, 찾은 줄과 순서는 그대로이고 긴 원문만 창으로 줄어드는지.
 //! S: 한 번에 하나씩 올린 DB 와 한꺼번에 올린 DB 의 스키마가 같은지.
 //! 앞 번호까지만 올리기는 `common::migrate_upto`(`--upto`)다.
@@ -293,6 +294,36 @@ fn upgrade_057() {
         freed.is_ok() && now["status"] == "todo" && now["stage"] == "expired" && now["assignee"] == "mybot" && info(&c, &open) == t56[1],
         format!("{:?} {}", reject(freed), now["stage"]),
     );
+}
+
+/// 127 까지만 올린 DB 에 사람이 만든 「일기」 틀과 글이 이미 있어도 128 이 칸과 글을 그대로 두고 태그만 정하는지.
+#[test]
+fn upgrade_128() {
+    let mut ck = Checks::new("recent_migrations T");
+    let db = TestDb::empty("recent_type_tags");
+    let c = Core::new(&db);
+    let before = migrate_upto(&db, Some(127));
+    ck.check_d("T0 127 까지만 적용", before.status.success() && version(&db) == 127, last_line(&stdout(&before)));
+    c.run(
+        "insert into core.types (name, kind, props, updated_by) values ('일기', 'note', '[{\"name\": \"날씨\", \"format\": \"text\"}]', 'mybot'); \
+         insert into core.type_events (name, version, actor, definition) values ('일기', 1, 'mybot', '{}');",
+    )
+    .unwrap();
+    let old =
+        c.capture(&json!([{"kind": "note", "type": "일기", "title": "옛 일기", "tags": ["메모"]}]), "old", O).unwrap()["items"][0].clone();
+    let up = migrate_upto(&db, Some(128));
+    ck.check_d("T1 128 만 새로 적용", up.status.success() && version(&db) == 128, last_line(&stdout(&up)));
+    let now = c.rows(
+        "select t.props, t.tags, t.version, (select count(*) from core.type_events e where e.name = t.name) as events \
+         from core.types t where t.name = '일기'",
+    )[0]
+    .clone();
+    ck.check_d(
+        "T2 있던 틀은 칸과 판이 그대로이고 태그만 정해진다",
+        now == json!({"props": [{"name": "날씨", "format": "text"}], "tags": ["민감"], "version": 1, "events": 1}),
+        now.to_string(),
+    );
+    ck.check("T3 있던 글의 태그는 그대로다", c.scalar(&format!("select tags::text from core.items where id = {}", old["id"])) == "{메모}");
 }
 
 #[test]

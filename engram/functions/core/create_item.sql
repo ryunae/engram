@@ -53,6 +53,10 @@ begin
                coalesce((v_init ->> 'day')::date, (p_occ at time zone core.tz())::date), p_occ) b
        where b <> ''), '{}');
   end if;
+  -- 틀에 늘 붙는 태그(core.types.tags)는 보낸 태그에 없어도 붙는다.
+  if v_type is not null then
+    v_init := v_init || jsonb_build_object('tags', core.with_type_tags(v_type, v_init -> 'tags'));
+  end if;
   insert into core.items (kind, subkind, type, document_id, title, body, project_id, tags, props, raw_frontmatter, source_path,
                           archived_date, original_folder, recyclable, return_target, created_by, occurred_at)
   select v_kind, v_sub, v_type, p_doc, r.title, r.body, r.project_id, r.tags, coalesce(r.props, '{}'),

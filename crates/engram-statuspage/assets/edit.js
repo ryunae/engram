@@ -384,7 +384,10 @@ if(by&&(f.dataset.hold||f.clash))return false;if(!now.title){s.classList.remove(
 for(let again=1;;again=0){const body={op:"iset",id,version:+f.dataset.version,...ch};
 // keepalive 요청은 브라우저가 64KB 까지만 받는다. 긴 글은 보통 요청으로 보낸다(닫히는 중이면 못 갈 수 있고, 그때 글은 기기에 남아 있다)
 hold(f,1);const[c,b]=await call("/edit",body,by===2&&JSON.stringify(body).length<2e4);hold(f,0);
-if(c===200){f.dataset.version=b.item.version;f.clash=0;f.sent=null;nedKeep(f,now);calm(s,f.rest||"");return true}
+// 뗀 태그가 답에 남아 있으면 그 틀에 늘 붙는 태그다(core.types.tags). 칩을 다시 누르고 알린다
+const kept=(ch.tag_list&&b.item?.tags||[]).filter(x=>!now.tag_list.includes(x)&&f.orig.tag_list.includes(x));
+if(c===200){if(kept.length){const all=[...f.querySelectorAll("button.nt")];for(const x of all)if(kept.includes(x.dataset.tag))x.setAttribute("aria-pressed","true");now={...now,tag_list:all.map(x=>x.dataset.tag).filter(x=>now.tag_list.includes(x)||kept.includes(x))}}
+f.dataset.version=b.item.version;f.clash=0;f.sent=null;nedKeep(f,now);calm(s,kept.length?`이 틀의 글에는 '${kept.join(", ")}' 태그가 늘 붙어요`:f.rest||"");return true}
 if(b.error==="version_conflict"&&b.item){const i=b.item,got={title:i.title,body:i.body??"",day:i.day??null,project_id:i.project_id??null,tag_list:i.tags??[]};f.dataset.version=i.version;
 if(again&&f.sent&&same(got,f.sent)){f.orig=f.sent;f.sent=null;[now,ch]=nedCh(f);if(!Object.keys(ch).length){nedKeep(f,now);return true}continue}
 f.sent=null;nclash(f);return false}

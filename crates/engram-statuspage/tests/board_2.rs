@@ -466,6 +466,18 @@ fn daily_test_import_note_type_is_not_a_dashboard_card() {
     hasnt(day_main(board().set("/types", types).set(DAILY_PATH, json!([]))), "볼트 노트");
 }
 
+/// 민감이 늘 붙는 틀(일기)은 대시보드에 칸을 펴지 않는다. 다른 태그가 붙는 틀은 그대로 나온다.
+#[test]
+fn daily_test_private_note_type_is_not_a_dashboard_card() {
+    let types = json!([
+        {"name": "끼니", "kind": "note", "props": [{"name": "아침", "label": "아침"}], "tags": ["식단"]},
+        {"name": "일기", "kind": "note", "props": [{"name": "기분", "label": "기분"}], "tags": ["민감"]}
+    ]);
+    let (_, main) = day(board().set("/types", types).set(DAILY_PATH, json!([])));
+    has(&main, r#"<form class="fill fields" data-type="끼니""#);
+    hasnt(&main, r#"data-type="일기""#);
+}
+
 /// 원고는 대시보드에 내지 않는다(2026-11-25). 틀 「원고」의 프로젝트는 프로젝트 수에 들지 않고, 틀 「원고 글」은 그날 칸이 되지 않는다.
 /// 같은 자리에 둔 보통 프로젝트와 보통 틀은 그대로 나온다.
 #[test]
