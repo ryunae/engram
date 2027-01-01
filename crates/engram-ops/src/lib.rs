@@ -1,5 +1,7 @@
 //! 운영 도구들이 함께 쓰는 것. 출력, argparse 입구, `realpath`, KST 시계, `strptime`.
 
+#[cfg(feature = "work")]
+pub mod inbox;
 pub mod pg;
 
 use std::io::{self, Write};

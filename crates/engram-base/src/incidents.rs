@@ -86,6 +86,7 @@ pub fn label(source: &str) -> &str {
         "audit" => "의존성 권고 점검",
         "find-eval" => "찾기 품질",
         "screen-length" => "화면 길이",
+        "inbox" => "드라이브 우편함",
         other => other,
     }
 }

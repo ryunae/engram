@@ -235,7 +235,7 @@ brew install postgresql@18 pgroonga pgvector age cmake
 cargo build --release --locked -j 4
 ```
 
-실행 파일은 `target/release/`에 생긴다. `engram`(API), `engram-cli`, `engram-mcp`, `engram-mcp-http`, `engram-statuspage`, `engram-share`, `engram-restore-check`, `engram-migrate`, `engram-embed`, `engram-export`, `engram-prune`, `engram-calendar`, `engram-icons`, `engram-token`, `engram-agent`, `engram-scriv`, `engram-ledger-migrate`, `engram-models`, `engram-work-hook`, `check-boundary`, `check-tests`, `check-audit`다. 모델 서버는 MLX 빌드가 만든 `mlx.metallib`(`target/release/build/mlx-sys-*/out/build/lib/`)을 옆에 두어야 돈다. `engram-migrate`와 `engram-icons`는 빌드한 체크아웃의 `engram/migrations`, `engram/functions`, `engram/static`을 읽으므로 운영에 쓸 체크아웃에서 빌드한다. 모델 가중치는 `bin/engram-install-models`가 `~/engram/models`로 옮기고 `models.lock`으로 확인한다.
+실행 파일은 `target/release/`에 생긴다. `engram`(API), `engram-cli`, `engram-mcp`, `engram-mcp-http`, `engram-statuspage`, `engram-share`, `engram-restore-check`, `engram-migrate`, `engram-embed`, `engram-export`, `engram-prune`, `engram-calendar`, `engram-inbox`, `engram-icons`, `engram-token`, `engram-agent`, `engram-scriv`, `engram-ledger-migrate`, `engram-models`, `engram-work-hook`, `check-boundary`, `check-tests`, `check-audit`다. 모델 서버는 MLX 빌드가 만든 `mlx.metallib`(`target/release/build/mlx-sys-*/out/build/lib/`)을 옆에 두어야 돈다. `engram-migrate`와 `engram-icons`는 빌드한 체크아웃의 `engram/migrations`, `engram/functions`, `engram/static`을 읽으므로 운영에 쓸 체크아웃에서 빌드한다. 모델 가중치는 `bin/engram-install-models`가 `~/engram/models`로 옮기고 `models.lock`으로 확인한다.
 
 운영은 `~/engram/releases/<커밋>/`에 실행 파일과 `mlx.metallib`을 모으고 `bin/engram-install`로 `~/engram/current/`에 넣는다. 이 스크립트는 실행 파일을 늘 같은 인증서(`ENGRAM_SIGN_IDENTITY`, 기본 `Engram Local Signing`)와 파일 이름으로 서명한다. macOS가 문서 폴더·Google Drive 허락을 실행 파일의 경로와 서명으로 기억하기 때문이다. 되돌릴 때도 이전 릴리스 폴더로 같은 스크립트를 돈다. 운영 체크아웃을 배포할 커밋으로 옮긴 뒤 `bin/engram-deploy`가 빌드, 릴리스 폴더, 시험용 코드 검사, 백업, 설치, 바뀐 서비스만 다시 띄우기, 확인을 한 번에 한다. 다시 띄우기나 확인이 실패하면 직전 릴리스로 되돌린다(마이그레이션이 들어간 배포는 되돌리기 명령만 찍는다). 확인이 끝나면 운영 스크립트(`engram-deploy`의 `OPS_SCRIPTS`: 덤프·내보내기·백업 정리·복원 점검·복원 연습·백업 상태·PG 감시·AI 실행기)를 `~/engram/bin/`에 맞춘다. launchd 작업과 손으로 도는 운영 명령이 그 사본을 돌기 때문이다. 없는 스크립트는 새로 넣고, 이미 있는데 이 체크아웃의 `bin/`과 다른 것은 바꾼다. 체크아웃에서만 도는 `engram-check`, `engram-deploy`, `engram-install`, `engram-install-models`, `engram-merge`는 넣지 않는다. `bin/`에 스크립트를 더하면 `OPS_SCRIPTS`에 넣을지 정한다. 정하지 않으면 시험이 실패한다. `--check`는 아무것도 바꾸지 않고 할 일만 보여 준다. 맥 검사를 거친 머지인지, HEAD가 `origin/main`에 있는지, 지금 릴리스 뒤 커밋이 경계 검사를 통과하는지를 먼저 보고 아니면 멈춘다(「확인」). 지금 릴리스 뒤로 마이그레이션이나 함수 파일(`engram/functions`)이 바뀌었으면 `--migrate`를 줘야 운영 DB에 적용하고, 없으면 멈춘다. 매시 :06~:09(백업)와 :16~:18(백업 정리), 04:29~04:35(복원 점검)에는 돌지 않는다. 시험은 돌리지 않으니 같은 커밋에서 전체 시험을 먼저 돌린다. 덤프와 백업 상태 스크립트는 `bin/engram-dump.sh`, `bin/engram-status.sh`다.
 
@@ -856,7 +856,7 @@ $PG/psql -X -v ON_ERROR_STOP=1 -d knowledge -v role=engram_share -v pw="$(cat ~/
 - 읽기 도구는 search, get, status, agenda(날짜 범위의 일정과 할 일), todos(안 끝난 할 일), brief(시작 안내 한 장) 여섯이다. `actor`와 `write_token_file`을 적으면 작업판 도구 다섯(`work_list` 목록, `work_add` 일 만들기, `work_claim`, `work_post`, `work_done`)이 더 열린다. `work_list`와 `work_add`는 `repo`(owner/name)나 `project`(프로젝트 이름) 중 하나가 꼭 있고, 저장소 없는 일(마케팅, 매장 등)은 `project`만 준다. 이 문의 자식은 루트 폴더에서 돌아 서버 폴더의 git 저장소를 집지 않는다. 기억 제안, `capture`, `set`, 원고 도구는 이 문에 없다. `POST /mcp` 하나에 JSON-RPC 메시지 하나를 받는다(Streamable HTTP, SSE와 세션은 없다).
 - 읽기 토큰은 `remote` 범위 하나다. `engram-token --config … --new <이름표> --scope remote --days 90 --out <파일>`로 만든다. `remote`는 다른 범위와 섞어 줄 수 없다.
 - `remote` 범위는 API에서 `GET /find`, `/item`, `/health`, `/agenda`, `/todos`, `/brief`, `/work`만 된다. `민감` 태그가 붙은 글은 찾기에도 번호로 읽기에도 일정·할 일 목록에도 나오지 않는다. `민감` 프로젝트에 든 것, `민감` 영역(과 큰 영역이 `민감`인 작은 영역)에 붙은 것도 어디에도 나오지 않고, 그 영역 이름은 다른 항목의 이름표에도 없다. 일정·할 일 목록에는 제목·날짜·시각·상태·프로젝트 이름만 나간다(본문 없음). 작업판 목록(`/work`)에는 일의 번호·제목·상태·단계·담당·잡은 기한과 칸 셋(맡길 봇 `for`, PR 주소 `pr`, 막힌 종류 `kind`)만 나간다. 본문, 마지막 작업일지, 막힌 까닭, 가지, 세션, 선행 번호는 없다. 가린 일과 가린 선행은 300개로 자르기 전에 빠져 `외 N개`에도 세지 않는다. 가린 프로젝트는 없는 프로젝트와 같은 답이고(이름은 후보 없는 409, 번호는 404) 비슷한 이름 후보도 싣지 않는다. 민감 글과 같은 원문에서 나온 할 일도 찾기에서 빠진다. 휴지통의 노트·일정과 지운 번호는 없는 번호와 같은 답이다. 회계는 닿지 않는다. 다른 범위의 읽기는 바뀌지 않는다.
-- 쓰기는 손님이 누구든 설정의 이름표(`actor`)와 그 이름표의 `work` 범위 토큰(`write_token_file`, `engram-token --new <이름표> --scope work`)으로만 한다. `remote`가 든 토큰은 API가 쓰기를 막으므로 읽기 토큰과 따로 만든다(같은 파일이면 시작하지 않는다). 작업판 일과 글은 `민감` 거르기가 없다(목록 읽기는 거른다). 작업판에 비밀값을 적지 않는다. PR 칸은 `https://` 주소만 받는다. 쓰기의 거절 답에서 프로젝트 후보(`candidates`)는 뺀다. 다만 `민감` 프로젝트 이름을 그대로 주면 그 프로젝트에 일이 만들어진다(그런 프로젝트가 있는지 알 수 있다).
+- 쓰기는 손님이 누구든 설정의 이름표(`actor`)와 그 이름표의 `work` 범위 토큰(`write_token_file`, `engram-token --new <이름표> --scope work`)으로만 한다. `remote`가 든 토큰은 API가 쓰기를 막으므로 읽기 토큰과 따로 만든다(같은 파일이면 시작하지 않는다). 작업판 일과 글은 `민감` 거르기가 없다(목록 읽기는 거른다). 작업판에 비밀값을 적지 않는다. PR 칸은 `https://` 주소만 받는다. 쓰기의 거절 답에서 프로젝트 후보(`candidates`)는 뺀다. API도 이 이름표(설정 `[mcp] actor`, 드라이브 우편함의 `[inbox] actor`)의 작업판 쓰기에서는 가린 프로젝트와 가린 일을 없는 것처럼 다룬다. 가린 프로젝트 이름과, 그 저장소의 프로젝트가 가려진 `repo`는 후보 없는 409 `unknown_project`다(비슷한 이름 후보에서도 빠진다). 가린 일을 선행(`after`)으로 주면 없는 번호와 같은 400 `invalid_link`, 가린 일을 잡기·글·끝내기·놓기 하면 없는 번호와 같은 404 `not_found`다. 그래서 일을 만들어 보거나 잡아 보는 것으로 가린 프로젝트나 일이 있는지 알 수 없다.
 - 손님 확인은 둘 중 하나 이상이다.
   - 고정 토큰: 요청 머리 `Authorization: Bearer egt_…`. 그 원문의 sha256을 `token_sha256`에 적는다. 읽기는 그 토큰으로 한다.
   - 로그인(`[mcp.oauth]`): claude.ai 맞춤 커넥터가 쓰는 OAuth(손님 등록 DCR, PKCE S256). 401에 보호 자원 정보 주소(`WWW-Authenticate`)를 붙이고, 손님 등록·토큰은 바깥 문에, 허락 화면은 따로 든 포트(`consent_url`)에만 있다. 그 포트는 `tailscale serve`로 tailnet 안에만 걸고 Funnel에는 걸지 않는다. 허락은 `tailscale serve`가 적은 기기 주소를 `tailscale whois`로 물어 `devices`(없으면 `[status] edit_devices`)의 기기일 때만 받는다. 접근 토큰(`ema_…`)은 1시간이고 메모리에만, 갱신 토큰(`emr_…`)은 30일이고 쓸 때마다 바뀐다. `state_file`에는 손님과 허락의 sha256만 남는다(0600). 지우면 모든 허락이 풀리고 Claude에서 다시 연결한다. 읽기는 `read_token_file`의 remote 토큰으로 한다.
@@ -880,6 +880,27 @@ token_sha256 = "<16진수 64자>"    # 고정 토큰을 쓸 때. printf %s "$TOK
 # consent_url = "http://127.0.0.1:8774"                            # 허락 화면이 듣는 곳. tailscale serve 로만 건다
 # state_file = "~/engram/state/mcp-oauth.json"
 # devices = ["<기기 StableID>"]                                     # 없으면 [status] edit_devices
+```
+
+### 드라이브 우편함
+
+`engram-inbox`는 맥의 API 에 닿지 않는 곳(클라우드 스레드, 대화, 폰)이 작업판에 일을 남기는 길이다. 인터넷에 문을 열지 않고, 맥이 꺼져 있어도 파일이 드라이브에 남았다가 켜진 뒤 들어간다. 대신 몇 분 늦고(드라이브 동기화와 2분 차례), 클라우드에서 엔그램 전체를 찾지는 못한다. 스레드 쪽 규칙은 `skills/engram-inbox/SKILL.md`다.
+
+- 스레드가 드라이브 커넥터로 `<dir>/받을 것`에 JSON 파일 하나를 만든다(변환 끄기, `application/json`). 파일 하나가 작업판 글 하나다: `start`(일 만들기, 또는 `id`로 이미 있는 일 이어받기), `post`(중간 글, PR 주소), `done`(끝, 근거). 맥의 드라이브 앱이 그 폴더를 내려받고, launchd 가 2분마다 `engram-inbox`를 부른다.
+- 이름표와 토큰은 파일이 아니라 설정 `[inbox]`가 정한다. 그 이름표는 `work` 범위 토큰만 가지고, API 가 바깥 이름표로 봐서(`[mcp] actor`와 같다) 가린 프로젝트와 가린 일에 닿지 못한다. 가린 프로젝트 이름은 없는 프로젝트와 같은 `unknown_project`, 가린 일 번호는 없는 번호와 같은 `not_found`다.
+- 한 열쇠(`key`, 보통 스레드의 세션 주소)의 일은 한 세션(`inbox-<열쇠 해시>`)이 72시간 잡고, 글과 끝내기 앞에 다시 잡아 늘린다. 같은 열쇠·순번(`n`)은 출처 키(`inbox:<해시>:<n>`)로 한 번만 들어가니 같은 파일이 두 번 와도 한 번이다. 열쇠와 일 번호의 짝은 `state_dir/inbox.json`에 둔다. 이 파일을 잃으면 그 뒤 글은 시작을 기다리며 남는다.
+- 넣은 파일은 `넣음`, 틀린 파일(모르는 칸, 64KB 넘음, API 거절)은 `못 넣음`으로 옮기고 까닭 한 줄을 `<파일 이름>.까닭.txt`에 쓴다. 시작이 아직 안 들어온 글은 `받을 것`에서 다음 차례를 기다린다. API 가 내려가 있으면 파일을 그대로 두고 다음 차례에 다시 한다.
+- 가져가기를 마치면 `읽을 것/작업판.txt`에 저장소가 있는 열린 일 목록을 쓴다(`read_token_file`의 `remote` 토큰으로 `GET /work?open=1`, 가린 일 뺌, 300개까지). 글이 바뀌었을 때만 다시 쓰고 첫 줄이 쓴 때다. 시작 안내는 기존 내보내기(`ENGRAM_BRIEF_FILE`)를 `읽을 것` 안의 `.txt`로 가리키면 된다.
+- 못 넣은 파일, 10분 넘게 `받을 것`에 남은 파일, 토큰 거절, 우편함 폴더가 없음은 장애 기록 「드라이브 우편함」(`inbox`)에 한 줄 남기고 종료 코드 1이다. 다음 차례에 문제가 없으면 정상 줄이 남는다. 드라이브 앱이 멈춰 파일이 맥에 내려오지 않는 것은 맥에서 알 수 없다.
+- 작업판 글은 드라이브에 평문으로 남는다. 우편함 폴더는 누구와도 공유하지 않는다. `--check`는 API 를 부르지 않고 파일도 옮기지 않고 할 일만 적는다.
+- 켜기: 토큰 둘을 만들고(`engram-token --config … --new claude-cloud --scope work --days 90 --out ~/engram/tokens/inbox-work`, 같은 이름표로 `--scope remote … --out ~/engram/tokens/inbox-read`), 이름표를 `engram_actors`에 넣고, 아래 칸을 적고, launchd 견본 `launchd/com.example.engram-inbox.plist`를 올린다. 끄기: 서비스를 내리거나 `[inbox]`를 지운다.
+
+```toml
+[inbox]
+dir = "~/Library/CloudStorage/<드라이브 폴더>/엔그램 우편함"   # 드라이브 앱이 내려받는 폴더
+actor = "claude-cloud"
+token_file = "~/engram/tokens/inbox-work"       # work 범위
+read_token_file = "~/engram/tokens/inbox-read"  # remote 범위. 없으면 읽을 것 목록을 안 쓴다
 ```
 
 ### 지우기
@@ -976,6 +997,7 @@ rm ~/Library/LaunchAgents/com.$(id -un).engram-export.plist
 | `skills/engram-cli` | 오늘 할 일과 프로젝트 보기, 남기기, 바꾸기 |
 | `skills/engram-today` | 봇이 오늘 할 일을 묻고, 말을 남기고, "2번 끝"처럼 바꾸는 법 |
 | `skills/engram-work` | 작업판에서 일을 만들고 잡고 기록하고 끝내는 법 |
+| `skills/engram-inbox` | 맥에 닿지 않는 곳에서 드라이브 우편함으로 작업판에 남기는 법 |
 | `skills/engram-mcp` | MCP 도구(읽기 여덟, 기억 제안 하나) |
 | `skills/engram-vector` | 키워드와 벡터를 한 검색으로 |
 

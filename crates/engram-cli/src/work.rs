@@ -342,7 +342,8 @@ const NOTE_LINES: usize = 12;
 
 type R<T> = Result<T, Stop>;
 
-fn work_line(it: &Value) -> R<String> {
+/// 작업판 일 한 줄(`- #id 제목 | 단계 | 담당 | ~잡은 기한 | PR`). `work list`, `work start` 와 드라이브 우편함의 「읽을 것」 목록이 같이 쓴다.
+pub fn work_line(it: &Value) -> R<String> {
     let assignee = get_or(it, "assignee")?;
     let props = at(it, "props")?;
     let by = if truthy(assignee) { assignee } else { get_or(props, "for")? };

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.example.engram-inbox</string>
+	<!-- 드라이브 우편함. 클라우드 스레드가 드라이브에 둔 파일을 2분마다 작업판에 넣는다. skills/engram-inbox/SKILL.md
+	     설정 [inbox] 에 dir(드라이브 앱이 내려받는 우편함 폴더), actor, token_file(work 토큰), read_token_file(remote 토큰)을 적는다.
+	     [inbox] 가 없으면 아무것도 안 하고 끝난다. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>/Users/YOURNAME/engram/bin/engram-inbox</string>
+		<string>--config</string>
+		<string>/Users/YOURNAME/engram/config/engram.toml</string>
+	</array>
+	<key>StartInterval</key>
+	<integer>120</integer>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>WorkingDirectory</key>
+	<string>/Users/YOURNAME/engram</string>
+	<key>StandardOutPath</key>
+	<string>/Users/YOURNAME/engram/logs/engram-inbox.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/YOURNAME/engram/logs/engram-inbox.launchd.err</string>
+</dict>
+</plist>

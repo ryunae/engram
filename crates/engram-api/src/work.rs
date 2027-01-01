@@ -30,6 +30,9 @@ impl App {
         let mine = lit_bool(Some(actor) == self.owner_actor());
         let tail = format!("{}, {}", lit_opt(opt_str(&d, "source_key")?), lit_opt(opt_str(&d, "text")?));
         let item = need_int(&d, "id")?;
+        if self.outside_actor(actor) && self.hidden(item).await? {
+            return Err(reject("not_found"));
+        }
         let args = match op {
             "claim" => format!("{}, {}, {tail}", lit_int(opt_int(&d, "ttl")?), lit_bool(need_flag(&d, "force")?)),
             "post" => format!("{}, {tail}, {mine}", jsonb(d.get("fields").unwrap_or(&Value::Dict(D::new())))),
@@ -49,10 +52,27 @@ impl App {
         self.sj(&format!("select core.work_touch({w}, {}, {})", lit_int(opt_int(&d, "ttl")?), lit_bool(need_flag(&d, "end")?))).await
     }
 
+    /// 바깥 이름표(`outside_actor`)가 못 닿는 항목인가. remote 읽기와 같은 판정이다(`core.area_hidden`).
+    async fn hidden(&self, id: impl std::fmt::Display) -> R<bool> {
+        Ok(self.pg.scalar(&format!("select core.area_hidden({id}, {})", crate::reads::hide_sql())).await? == "t")
+    }
+
     /// 프로젝트를 안 주면 이 저장소의 프로젝트다(`core.repo_project`: 프로젝트의 칸 「저장소」, 없으면 취소 안 된 가장 최근 일). 없으면 묻게 한다.
-    async fn work_project(&self, name: Option<&str>, repo: Option<&str>) -> R {
+    /// `outside` 면(바깥 이름표) 가린 프로젝트는 없는 프로젝트와 같다: 맞는 이름도, 후보도, 저장소의 프로젝트도 못 된다.
+    /// 그래서 거절만 보고는 가린 프로젝트가 있는지 알 수 없다.
+    async fn work_project(&self, name: Option<&str>, repo: Option<&str>, outside: bool) -> R {
+        let hide = if outside { crate::reads::hide_sql() } else { "'{}'::text[]".to_owned() };
         if let Some(name) = name.filter(|n| !n.is_empty()) {
-            let out = self.sj(&format!("select core.resolve_project({})", lit_str(name))).await?;
+            let out = self
+                .sj(&format!(
+                    "select case when not r ? 'id' then jsonb_build_object('candidates', coalesce((select jsonb_agg(c order by n) \
+                         from jsonb_array_elements(r -> 'candidates') with ordinality x (c, n) \
+                         where not core.area_hidden((c ->> 'id')::bigint, {hide})), '[]')) \
+                     when core.area_hidden((r ->> 'id')::bigint, {hide}) then '{{\"candidates\": []}}'::jsonb else r end \
+                     from core.resolve_project({}) r",
+                    lit_str(name)
+                ))
+                .await?;
             if let Some(candidates) = dict_of(&out)?.get("candidates") {
                 let body = [("project".to_owned(), Value::str(name)), ("candidates".to_owned(), candidates.clone())];
                 return Err(Fail::Reject("unknown_project".into(), body.into_iter().collect()));
@@ -60,7 +80,11 @@ impl App {
             return at(&out, "id").cloned();
         }
         let found = match repo {
-            Some(repo) => self.pg.scalar(&format!("select core.repo_project({})", lit_str(repo))).await?,
+            Some(repo) => {
+                self.pg
+                    .scalar(&format!("select p from core.repo_project({}) p where not core.area_hidden(p, {hide})", lit_str(repo)))
+                    .await?
+            }
             None => String::new(),
         };
         if found.is_empty() {
@@ -72,6 +96,7 @@ impl App {
 
     pub async fn work_add(self: &Arc<Self>, d: D) -> R {
         let w = format!("{}, {}", self.writer(&d)?, lit_str(need_session(&d)?));
+        let outside = self.outside_actor(self.actor(&d)?);
         let items = match d.get("items") {
             Some(Value::List(items)) if (1..=100).contains(&items.len()) && items.iter().all(|it| matches!(it, Value::Dict(_))) => items,
             _ => return Err(bad("items 는 항목 1~100개")),
@@ -94,8 +119,9 @@ impl App {
             Some(v) if py::truthy(v) => Some(need_repo(Some(v))?),
             _ => None,
         };
-        let project = self.work_project(opt_str(&d, "project")?, repo.as_deref()).await?;
+        let project = self.work_project(opt_str(&d, "project")?, repo.as_deref(), outside).await?;
         let mut rows = Vec::with_capacity(items.len());
+        let mut after_ids: Vec<String> = Vec::new();
         for it in items {
             let mut row = D::new();
             for k in ["repo", "ref", "for"] {
@@ -128,8 +154,30 @@ impl App {
                 if !known {
                     return Err(bad(format!("after 를 모름: {}", py::str_of(a))));
                 }
+                // DB 가 받는 번호 모양만 미리 본다. 다른 모양은 DB 가 invalid_change 로 거절한다
+                if let Value::Int(n) = a
+                    && (1..=18).contains(&n.len())
+                    && n.bytes().all(|b| b.is_ascii_digit())
+                {
+                    after_ids.push(n.clone());
+                }
             }
             rows.push(Value::Dict(row));
+        }
+        // 바깥 이름표의 선행 번호: 가린 일은 없는 번호와 같은 거절(invalid_link)이다. 만들기 전에 보니 되풀이(같은 key)에서도 같다
+        if outside && !after_ids.is_empty() {
+            let list = after_ids.join(",");
+            let hide = crate::reads::hide_sql();
+            let seen = self
+                .pg
+                .scalar(&format!(
+                    "select bool_and(exists (select 1 from core.items i where i.id = x) and not core.area_hidden(x, {hide})) \
+                     from unnest(array[{list}]::bigint[]) x"
+                ))
+                .await?;
+            if seen != "t" {
+                return Err(reject("invalid_link"));
+            }
         }
         let out = self
             .sj(&format!(
@@ -169,9 +217,60 @@ impl App {
     /// props 의 for·pr·kind. 마지막 글, 세션, 선행 번호, 날짜, 나머지 칸(막힌 까닭, 가지, 저장소 등)은 없다.
     /// 밖의 선행(outside)도 가린 일은 뺀다. 없는 프로젝트와 가린 프로젝트는 같은 답이다(번호는 not_found,
     /// 이름은 후보 없는 unknown_project). 그래서 가린 프로젝트가 있는지 알 수 없다.
+    /// `open=1` 은 프로젝트를 가리지 않고 저장소가 있는 열린 일(끝나거나 취소된 것 빼고)을 저장소·번호 차례로 준다.
+    /// 드라이브 우편함의 「읽을 것」 목록(`engram-inbox`)이 쓴다. 그때만 줄에 저장소(`repo`)가 붙는다.
     pub async fn work_remote(&self, q: &Q) -> R {
-        let repo = q.get("repo").map(|_| need_repo_str(first(q, "repo").unwrap_or(""))).transpose()?;
         let hide = crate::reads::hide_sql();
+        let (root, pick, order, row_more) = if q.contains_key("open") {
+            if first(q, "open") != Some("1") || ["id", "name", "repo"].iter().any(|k| q.contains_key(*k)) {
+                return Err(bad("open 은 1 이고 id, name, repo 와 같이 쓰지 않음"));
+            }
+            (
+                "null".to_owned(),
+                "s.status not in ('done', 'cancelled') and i.props ? 'repo'".to_owned(),
+                "i.props ->> 'repo', s.id",
+                ", 'repo', t.props -> 'repo'",
+            )
+        } else {
+            let (root, repo) = self.work_remote_place(q, &hide).await?;
+            let pick = format!(
+                "s.status <> 'cancelled' \
+                 and ({root}::bigint is null or i.project_id in (select id from tree) or i.id in (select core.member_ids({root}::bigint))) \
+                 and ({repo}::text is null or i.props ->> 'repo' = {repo}::text)"
+            );
+            let order = "s.status = 'done', \
+                         case when s.status = 'done' then (select max(e.occurred_at) from core.item_events e \
+                                                            where e.item_id = s.id and e.changes ? 'status') end desc, \
+                         s.id";
+            (root, pick, order, "")
+        };
+        self.sj(&format!(
+            "select set_config('TimeZone', core.tz(), false);\n\
+             with recursive tree (id) as (select {root}::bigint \
+                 union select l.from_id from core.links l join tree on l.to_id = tree.id and l.kind = 'parent'), \
+             picked as (select array( \
+                 select s.id from core.state_at('infinity') s join core.items i on i.id = s.id \
+                  where s.kind = 'task' and {pick} and not core.area_hidden(s.id, {hide}) \
+                  order by {order}) as every), \
+             shown as (select every, every[1:300] as ids from picked) \
+             select jsonb_build_object( \
+               'items', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'title', t.title, 'status', t.status, 'stage', t.stage, \
+                           'assignee', t.assignee, 'until', t.until, 'live', t.live, \
+                           'props', jsonb_strip_nulls(jsonb_build_object('for', t.props -> 'for', 'pr', t.props -> 'pr', 'kind', t.props -> 'kind')){row_more}) \
+                           order by array_position(shown.ids, t.id)), '[]') from core.work_tasks(shown.ids) t), \
+               'outside', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'title', s.title, 'status', s.status) order by s.id), '[]') \
+                             from core.state_at('infinity') s \
+                            where s.id in (select l.to_id from core.links l where l.from_id = any (shown.ids) and l.kind = 'depends_on') \
+                              and s.id <> all (shown.ids) and not core.area_hidden(s.id, {hide})), \
+               'more', cardinality(shown.every) - cardinality(shown.ids)) \
+             from shown"
+        ))
+        .await
+    }
+
+    /// `/work`(remote)의 자리: 프로젝트 뿌리 번호(SQL 글, 없으면 null)와 저장소(SQL 글).
+    async fn work_remote_place(&self, q: &Q, hide: &str) -> R<(String, String)> {
+        let repo = q.get("repo").map(|_| need_repo_str(first(q, "repo").unwrap_or(""))).transpose()?;
         let root = if q.contains_key("id") {
             let id = need_id(q)?;
             let seen = self
@@ -204,35 +303,7 @@ impl App {
         } else {
             return Err(bad("id, name, repo 중 하나가 없음"));
         };
-        let repo = lit_opt(repo.as_deref());
-        self.sj(&format!(
-            "select set_config('TimeZone', core.tz(), false);\n\
-             with recursive tree (id) as (select {root}::bigint \
-                 union select l.from_id from core.links l join tree on l.to_id = tree.id and l.kind = 'parent'), \
-             picked as (select array( \
-                 select s.id from core.state_at('infinity') s join core.items i on i.id = s.id \
-                  where s.kind = 'task' and s.status <> 'cancelled' \
-                    and ({root}::bigint is null or i.project_id in (select id from tree) or i.id in (select core.member_ids({root}::bigint))) \
-                    and ({repo}::text is null or i.props ->> 'repo' = {repo}::text) \
-                    and not core.area_hidden(s.id, {hide}) \
-                  order by s.status = 'done', \
-                           case when s.status = 'done' then (select max(e.occurred_at) from core.item_events e \
-                                                              where e.item_id = s.id and e.changes ? 'status') end desc, \
-                           s.id) as every), \
-             shown as (select every, every[1:300] as ids from picked) \
-             select jsonb_build_object( \
-               'items', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'title', t.title, 'status', t.status, 'stage', t.stage, \
-                           'assignee', t.assignee, 'until', t.until, 'live', t.live, \
-                           'props', jsonb_strip_nulls(jsonb_build_object('for', t.props -> 'for', 'pr', t.props -> 'pr', 'kind', t.props -> 'kind'))) \
-                           order by array_position(shown.ids, t.id)), '[]') from core.work_tasks(shown.ids) t), \
-               'outside', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'title', s.title, 'status', s.status) order by s.id), '[]') \
-                             from core.state_at('infinity') s \
-                            where s.id in (select l.to_id from core.links l where l.from_id = any (shown.ids) and l.kind = 'depends_on') \
-                              and s.id <> all (shown.ids) and not core.area_hidden(s.id, {hide})), \
-               'more', cardinality(shown.every) - cardinality(shown.ids)) \
-             from shown"
-        ))
-        .await
+        Ok((root, lit_opt(repo.as_deref())))
     }
 
     pub async fn work_start(&self, q: &Q) -> R {
