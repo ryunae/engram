@@ -30,6 +30,8 @@ struct Door {
     /// 허락 화면 포트(`[mcp.oauth]` 가 있을 때만 듣는다).
     consent: u16,
     log: PathBuf,
+    /// 문의 stderr(서비스 로그).
+    said: PathBuf,
     config: PathBuf,
     tmp: Tmp,
     _proc: Proc,
@@ -94,15 +96,16 @@ impl Door {
         let text = format!("[mcp]\nurl = \"http://127.0.0.1:{port}\"\nhost = \"mcp.example.com\"\ntoken_sha256 = \"{sha}\"\n{more}");
         fs::write(&config, &text).unwrap();
         let mut cmd = Command::new(&door);
+        let said = tmp.join("door.log");
         // 서비스 환경에 다른 토큰과 다른 값이 있어도 자식에게 가지 않아야 한다
-        cmd.args(["--config", &config.to_string_lossy()]).env("LEAK", "yes").stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.args(["--config", &config.to_string_lossy()]).env("LEAK", "yes").stdout(Stdio::null()).stderr(fs::File::create(&said).unwrap());
         // `Proc::spawn` 은 ENGRAM_TOKEN 을 지우므로 바로 띄운다
         let mut p = Proc(cmd.env("ENGRAM_TOKEN", token(7)).spawn().unwrap());
         wait_port(&mut p, port, Duration::from_secs(10));
         if text.contains("[mcp.oauth]") {
             wait_port(&mut p, consent, Duration::from_secs(10));
         }
-        Door { port, consent, log, config, tmp, _proc: p }
+        Door { port, consent, log, said, config, tmp, _proc: p }
     }
 
     fn send(&self, method: &str, path: &str, body: Option<&[u8]>, headers: &[(&str, &str)]) -> Resp {
@@ -122,6 +125,11 @@ impl Door {
         let r = self.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}));
         assert_eq!(r.status, 200, "{}", r.text());
         r.json()
+    }
+
+    /// 문의 로그 줄.
+    fn said(&self) -> String {
+        fs::read_to_string(&self.said).unwrap_or_default()
     }
 
     fn spawned(&self) -> Vec<String> {
@@ -343,6 +351,19 @@ fn form(pairs: &[(&str, &str)]) -> String {
 
 fn text_of(r: &Value) -> (Value, String) {
     (r["result"]["isError"].clone(), r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned())
+}
+
+/// 허락·거절 뒤의 넘김 화면이 가리키는 주소. 303 이 아니라 200 화면이고, 폼은 이 화면에만 보낸다(`form-action 'self'`).
+fn relayed(r: &Resp) -> String {
+    assert_eq!((r.status, r.header("Location")), (200, None), "{}", r.text());
+    let csp = r.header("Content-Security-Policy").unwrap_or_default().to_owned();
+    assert!(csp.ends_with("form-action 'self'") && r.header("Cache-Control") == Some("no-store"), "{csp}");
+    let html = r.text();
+    let needle = "<meta http-equiv=\"refresh\" content=\"0;url=";
+    let at = html.find(needle).unwrap_or_else(|| panic!("{html}")) + needle.len();
+    let url = html[at..at + html[at..].find('"').unwrap()].replace("&amp;", "&");
+    assert!(html.contains(&format!("<a href=\"{}\">돌아가기</a>", url.replace('&', "&amp;"))), "{html}");
+    url
 }
 
 #[test]
@@ -598,15 +619,12 @@ fn oauth_login_needs_a_listed_device_on_the_tailnet() {
     // 거절하면 access_denied 로 돌아가고, 한 번 답한 요청은 다시 못 쓴다
     let phone = [("Origin", origin.as_str()), ("Sec-Fetch-Site", "same-origin"), ("X-Forwarded-For", phone_ip.as_str())];
     let r = answer(&req, "deny", &phone);
-    assert_eq!(r.status, 303);
-    assert_eq!(r.header("Location").map(|l| l.starts_with(&format!("{callback}?error=access_denied&state=xyz"))), Some(true));
+    assert!(relayed(&r).starts_with(&format!("{callback}?error=access_denied&state=xyz")));
     assert_eq!(answer(&req, "allow", &phone).status, 400);
 
     // 등록한 폰에서 허락하면 코드가 붙어 돌아간다
     let req = ask();
-    let r = answer(&req, "allow", &phone);
-    assert_eq!(r.status, 303, "{}", r.text());
-    let location = r.header("Location").unwrap().to_owned();
+    let location = relayed(&answer(&req, "allow", &phone));
     let code = location.strip_prefix(&format!("{callback}?code=")).unwrap().split('&').next().unwrap().to_owned();
     assert!(location.contains("&state=xyz&iss="), "{location}");
 
@@ -688,7 +706,10 @@ fn consent_allow_works_in_a_real_browser() {
 
     let mut b = Browser::launch();
     let mut p = b.page(View::new(800, 600), |r: &Req| {
-        if r.url.starts_with(&format!("{origin}/")) {
+        if r.pathname() == "/favicon.ico" {
+            // 돌아간 곳의 아이콘 요청을 끊으면 콘솔 오류가 늦게 붙어 시험이 가끔 실패했다
+            Answer::Reply(Reply { status: 204, headers: Vec::new(), body: Vec::new() })
+        } else if r.url.starts_with(&format!("{origin}/")) {
             to_door.borrow_mut().push(r.clone());
             let skip = ["host", "content-length", "connection"];
             let mut h: Vec<(&str, &str)> = r
@@ -713,8 +734,10 @@ fn consent_allow_works_in_a_real_browser() {
     p.goto(&format!("{origin}/oauth/authorize?{query}"));
     assert_eq!(p.text("button[value=allow]"), "허락");
     p.click("button[value=allow]");
-    // 허락 단추가 사라질 때까지(돌아갔거나 거절 글이 떴거나)
-    p.wait_for("document.readyState === 'complete' && !document.querySelector('button[value=allow]')");
+    // 허락 단추가 사라지고 넘김 화면도 지날 때까지(돌아갔거나 거절 글이 떴거나)
+    p.wait_for(
+        "document.readyState === 'complete' && !document.querySelector('button[value=allow]') && !document.querySelector('meta[http-equiv=refresh]')",
+    );
     let (url, shown) = (p.eval("location.href").as_str().unwrap().to_owned(), p.eval("document.body.innerText"));
     let errors = p.errors(&[]);
     drop(p);
@@ -747,4 +770,284 @@ fn consent_allow_works_in_a_real_browser() {
     ]);
     let r = d.send("POST", "/oauth/token", Some(exchange.as_bytes()), &[("Content-Type", "application/x-www-form-urlencoded")]);
     assert_eq!(r.status, 200, "{}", r.text());
+}
+
+/// 앱 고정 키 `emk_…`(n 바이트를 64자로).
+fn key(n: u8) -> String {
+    format!("emk_{}", [n; 32].iter().map(|b| format!("{b:02x}")).collect::<String>())
+}
+
+fn sha_of(t: &str) -> String {
+    Sha256::digest(t.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// 앱 칸 둘: 작업판만 쓰는 키 앱(pickle, 하루 5회, 키 `key(1)`)과 꺼 둔 앱(muse, 키 `key(2)`).
+fn apps(tmp: &Tmp) -> String {
+    for (name, n) in [("pickle-read", 11), ("pickle-work", 12), ("muse-read", 13)] {
+        fs::write(tmp.join(name), format!("{}\n", token(n))).unwrap();
+    }
+    format!(
+        "[mcp.apps.pickle]\nread_token_file = \"{}\"\nactor = \"pickle\"\nwrite_token_file = \"{}\"\nkey_sha256 = \"{}\"\n\
+         tools = [\"work_list\", \"work_add\", \"work_post\", \"work_claim\", \"work_done\", \"work_report\"]\nper_day = 5\n\
+         [mcp.apps.muse]\nread_token_file = \"{}\"\nkey_sha256 = \"{}\"\noff = true\n",
+        tmp.join("pickle-read").display(),
+        tmp.join("pickle-work").display(),
+        sha_of(&key(1)),
+        tmp.join("muse-read").display(),
+        sha_of(&key(2)),
+    )
+}
+
+fn call_tool(name: &str, arguments: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}})
+}
+
+/// 셸(curl)로 붙는 앱: POST 한 번에 tools/call 하나. initialize 없이 된다. 이름표·토큰·도구·하루 한도는 그 앱 것이다.
+#[test]
+fn a_key_app_gets_its_own_name_tools_and_day() {
+    let d = Door::with(|tmp, _| writer(tmp) + &apps(tmp));
+    let send =
+        |k: &str, msg: &Value| d.send("POST", "/mcp", Some(msg.to_string().as_bytes()), &[("Authorization", &format!("Bearer {k}"))]);
+    let r = send(&key(1), &call_tool("work_list", json!({"project": "매장"})));
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(text_of(&r.json()), (json!(false), format!("{NOTE}\ntoken={} pwd=/", token(11))));
+    let r = send(&key(1), &call_tool("work_claim", json!({"id": 41, "thread": "p1"})));
+    assert_eq!(text_of(&r.json()), (json!(false), format!("{NOTE}\ntoken={} pwd=/ session=door-p1", token(12))));
+    // 작업판 밖 도구는 이 앱에 없다
+    let r = send(&key(1), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).json();
+    let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["work_list", "work_add", "work_post", "work_claim", "work_done", "work_report"]);
+    assert_eq!(send(&key(1), &call_tool("status", json!({}))).json()["error"]["code"], -32602);
+    // 하루 다섯 번(목록과 없는 도구도 센다). 그 뒤는 429 이고 자식을 띄우지 않는다. claude 는 그대로다
+    assert_eq!(send(&key(1), &call_tool("work_list", json!({"project": "매장"}))).status, 200);
+    assert_eq!(send(&key(1), &call_tool("work_list", json!({"project": "매장"}))).status, 429);
+    let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
+    assert_eq!(d.rpc(&ping).status, 200);
+    // 꺼 둔 앱의 키, 모르는 키, 키 모양이 틀린 것은 401
+    for k in [key(2), key(3), key(1).to_uppercase(), format!("{}0", key(1))] {
+        assert_eq!(send(&k, &ping).status, 401, "{k}");
+    }
+    // claude 의 읽기·쓰기는 그대로다
+    assert!(text_of(&d.tool("status", json!({}))).1.contains(&format!("token={} ", token(1))));
+    let r = d.tool("work_claim", json!({"id": 42}));
+    assert_eq!(text_of(&r).1, format!("{NOTE}\ntoken={} pwd=/", token(3)));
+    assert_eq!(
+        d.spawned(),
+        [
+            "work list --project=매장",
+            "work claim --json --actor=pickle -- 41",
+            "work list --project=매장",
+            "status",
+            "work claim --json --actor=claude-cloud -- 42"
+        ]
+    );
+    let said = d.said();
+    assert!(said.contains("앱 claude(쓰기 claude-cloud), pickle(쓰기 pickle, 키, 도구 6개, 하루 5회)"), "{said}");
+    assert!(said.contains("꺼 둔 앱 muse") && said.contains(" pickle work_claim 200 ") && said.contains(" pickle - 429 "), "{said}");
+    assert!(said.contains(" claude status 200 ") && !said.contains(&key(1)[4..20]), "{said}");
+}
+
+const GEM: &str = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-test";
+
+/// OAuth 앱 하나(gemini, 돌아갈 곳 `GEM`, 갱신 토큰을 바꾸지 않음). 읽기 `token(21)`, 쓰기 `token(22)`.
+fn gemini(tmp: &Tmp, consent: u16) -> String {
+    fs::write(tmp.join("gemini-read"), format!("{}\n", token(21))).unwrap();
+    fs::write(tmp.join("gemini-work"), format!("{}\n", token(22))).unwrap();
+    oauth(tmp, consent)
+        + &format!(
+            "[mcp.apps.gemini]\nlabel = \"Gemini\"\nread_token_file = \"{}\"\nactor = \"gemini\"\nwrite_token_file = \"{}\"\n\
+             redirect_uris = [\"{GEM}\"]\nrotate_refresh = false\n",
+            tmp.join("gemini-read").display(),
+            tmp.join("gemini-work").display()
+        )
+}
+
+#[test]
+fn an_oauth_app_logs_in_under_its_own_name() {
+    use base64::Engine;
+    let d = Door::with(gemini);
+    let reg = |uris: Value| {
+        let body = json!({"redirect_uris": uris, "token_endpoint_auth_method": "client_secret_basic", "client_name": "Gemini"});
+        d.send("POST", "/oauth/register", Some(body.to_string().as_bytes()), &[])
+    };
+    // 처음 보는 돌아갈 곳은 거절하고 그 값을 로그에 남긴다(주인이 앱 칸에 그대로 적는다). 앞부분만 같아도 거절이다
+    let r = reg(json!(["https://oauth-redirect.googleusercontent.com/r/new-one", "x\ny z"]));
+    assert_eq!((r.status, r.json()["error"].clone()), (400, json!("invalid_redirect_uri")));
+    assert_eq!(reg(json!([format!("{GEM}-2")])).status, 400);
+    let r = reg(json!([GEM]));
+    assert_eq!(r.status, 201, "{}", r.text());
+    let (client, secret) = (r.json()["client_id"].as_str().unwrap().to_owned(), r.json()["client_secret"].as_str().unwrap().to_owned());
+    assert!(secret.starts_with("ems_"));
+
+    // 허락 화면은 그 앱의 이름과 이름표를 보인다
+    let query = form(&[
+        ("response_type", "code"),
+        ("client_id", &client),
+        ("redirect_uri", GEM),
+        ("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+        ("code_challenge_method", "S256"),
+        ("state", "g1"),
+    ]);
+    let host = format!("door.example.ts.net:{}", d.consent);
+    let r = request(d.consent, "GET", &format!("/oauth/authorize?{query}"), None, &[("Host", &host)]);
+    let html = r.text();
+    assert!(html.contains("<title>Gemini 연결 허락</title>") && html.contains("이름표 gemini") && !html.contains("claude-cloud"), "{html}");
+    assert!(html.contains("oauth-redirect.googleusercontent.com") && html.contains("방금 Gemini 에서"), "{html}");
+    let at = html.find("name=\"req\" value=\"").unwrap() + 18;
+    let req = html[at..at + html[at..].find('"').unwrap()].to_owned();
+    let origin = format!("https://{host}");
+    let phone = cg(1);
+    let headers = [
+        ("Host", host.as_str()),
+        ("Content-Type", "application/x-www-form-urlencoded"),
+        ("Origin", origin.as_str()),
+        ("Sec-Fetch-Site", "same-origin"),
+        ("X-Forwarded-For", phone.as_str()),
+    ];
+    let r = request(d.consent, "POST", "/oauth/authorize", Some(form(&[("req", &req), ("decision", "allow")]).as_bytes()), &headers);
+    let back = relayed(&r);
+    let code = back.strip_prefix(&format!("{GEM}?code=")).unwrap().split('&').next().unwrap().to_owned();
+
+    // 토큰 길은 비밀을 Basic 으로. 비밀이 없거나 틀리면 401
+    let basic = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{client}:{secret}")));
+    let wrong = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{client}:ems_x")));
+    let token_call = |body: String, auth: Option<&str>| {
+        let mut h = vec![("Content-Type", "application/x-www-form-urlencoded")];
+        h.extend(auth.map(|a| ("Authorization", a)));
+        d.send("POST", "/oauth/token", Some(body.as_bytes()), &h)
+    };
+    let exchange = form(&[
+        ("grant_type", "authorization_code"),
+        ("code", &code),
+        ("redirect_uri", GEM),
+        ("code_verifier", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+    ]);
+    let r = token_call(exchange.clone(), Some(&wrong));
+    assert_eq!((r.status, r.header("WWW-Authenticate")), (401, Some("Basic")));
+    let r = token_call(format!("{exchange}&client_id={client}"), None);
+    assert_eq!((r.status, r.json()["error"].clone()), (401, json!("invalid_client")));
+    assert_eq!(token_call(exchange.clone(), Some("Basic !!")).status, 401);
+    // 틀린 손님 확인은 코드를 쓰지 않는다. 맞는 비밀이면 된다
+    let r = token_call(exchange, Some(&basic));
+    assert_eq!(r.status, 200, "{}", r.text());
+    let (access, refresh) = (r.json()["access_token"].as_str().unwrap().to_owned(), r.json()["refresh_token"].as_str().unwrap().to_owned());
+
+    // 읽기는 그 앱의 읽기 토큰, 쓰기는 그 앱의 이름표와 work 토큰
+    let call = |name: &str, arguments: Value| {
+        let msg = call_tool(name, arguments);
+        let r = d.send("POST", "/mcp", Some(msg.to_string().as_bytes()), &[("Authorization", &format!("Bearer {access}"))]);
+        assert_eq!(r.status, 200, "{}", r.text());
+        text_of(&r.json()).1
+    };
+    assert!(call("status", json!({})).contains(&format!("token={} ", token(21))));
+    assert_eq!(call("work_claim", json!({"id": 41})), format!("{NOTE}\ntoken={} pwd=/", token(22)));
+    // 갱신하면 같은 갱신 토큰을 돌려준다(이 앱은 rotate_refresh = false)
+    let r = token_call(form(&[("grant_type", "refresh_token"), ("refresh_token", &refresh)]), Some(&basic));
+    assert_eq!((r.status, r.json()["refresh_token"].as_str()), (200, Some(refresh.as_str())), "{}", r.text());
+    assert_eq!(d.spawned(), ["status", "work claim --json --actor=gemini -- 41"]);
+    let said = d.said();
+    assert!(said.contains("손님 등록 거절 돌아갈 곳 https://oauth-redirect.googleusercontent.com/r/new-one xyz"), "{said}");
+    assert!(
+        said.contains("손님 등록 gemini") && said.contains("허락 gemini phone.example.ts.net") && said.contains(" gemini status 200 "),
+        "{said}"
+    );
+    assert!(!said.contains(&secret) && !said.contains(&access), "{said}");
+}
+
+/// 설정에서 빠진 앱의 손님과 허락은 문을 띄울 때 지운다. Claude 의 것(판 1 파일)은 남는다.
+#[test]
+fn starting_drops_apps_that_left_the_config() {
+    let d = Door::with(|tmp, consent| {
+        let v2 = r#"{"v": 2, "clients": [
+            {"id": "emc_a", "app": "claude", "redirects": ["https://claude.ai/api/mcp/auth_callback"], "secret": null, "created": 1, "used": 1},
+            {"id": "emc_b", "app": "gone", "redirects": ["https://gone.example/cb"], "secret": null, "created": 1, "used": 1}],
+          "grants": [
+            {"id": "g1", "client": "emc_a", "app": "claude", "created": 1, "refresh": "00", "refresh_exp": 99999999999, "old_sha": [], "old_at": []},
+            {"id": "g2", "client": "emc_b", "app": "gone", "created": 1, "refresh": "11", "refresh_exp": 99999999999, "old_sha": [], "old_at": []}]}"#;
+        fs::write(tmp.join("oauth.json"), v2).unwrap();
+        oauth(tmp, consent)
+    });
+    let saved = fs::read_to_string(d.tmp.join("oauth.json")).unwrap();
+    assert!(saved.contains("emc_a") && !saved.contains("emc_b") && !saved.contains("\"g2\""), "{saved}");
+    let said = d.said();
+    assert!(said.contains("설정에 없는 앱의 손님 1, 허락 1 지움") && said.contains("claude(쓰기 claude-cloud, OAuth 허락 1)"), "{said}");
+}
+
+#[test]
+fn new_keys_print_the_value_and_its_sha() {
+    for (flag, prefix, field) in [("--new-key", "emk_", "key_sha256"), ("--new-secret", "ems_", "client_secret_sha256")] {
+        let o = Command::new(DOOR).arg(flag).output().unwrap();
+        assert!(o.status.success());
+        let out = String::from_utf8(o.stdout).unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2, "{out}");
+        assert!(lines[0].starts_with(prefix) && lines[0].len() == 68, "{out}");
+        assert_eq!(lines[1], format!("{field} = \"{}\"", sha_of(lines[0])));
+    }
+    assert_eq!(Command::new(DOOR).args(["--new-key", "--config", "x"]).output().unwrap().status.code(), Some(2));
+}
+
+/// 돌아갈 곳이 다시 다른 곳으로 넘기는 앱(제미나이의 중계 주소처럼). 허락 뒤 303 이면 폼 전송의 넘김이라 브라우저가 두 번째 넘김까지
+/// CSP `form-action` 으로 보고 막는다. 넘김 화면이면 막히지 않는다.
+#[test]
+fn consent_allow_survives_a_relay_hop_in_a_real_browser() {
+    use engram_testkit::browser::{Answer, Browser, Reply, Req, View};
+
+    let d = Door::with(gemini);
+    let body = json!({"redirect_uris": [GEM], "token_endpoint_auth_method": "none"});
+    let r = d.send("POST", "/oauth/register", Some(body.to_string().as_bytes()), &[]);
+    assert_eq!(r.status, 201, "{}", r.text());
+    let client = r.json()["client_id"].as_str().unwrap().to_owned();
+    let query = form(&[
+        ("response_type", "code"),
+        ("client_id", &client),
+        ("redirect_uri", GEM),
+        ("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+        ("code_challenge_method", "S256"),
+        ("state", "g2"),
+    ]);
+    let host = format!("door.example.ts.net:{}", d.consent);
+    let origin = format!("https://{host}");
+    let phone = cg(1);
+    let app = "https://gemini.example/app/done";
+
+    let mut b = Browser::launch();
+    let mut p = b.page(View::new(800, 600), |r: &Req| {
+        if r.pathname() == "/favicon.ico" {
+            Answer::Reply(Reply { status: 204, headers: Vec::new(), body: Vec::new() })
+        } else if r.url.starts_with(&format!("{origin}/")) {
+            let skip = ["host", "content-length", "connection"];
+            let mut h: Vec<(&str, &str)> = r
+                .headers
+                .iter()
+                .filter(|(k, _)| !skip.contains(&k.to_ascii_lowercase().as_str()))
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            h.extend([("Host", host.as_str()), ("X-Forwarded-For", phone.as_str())]);
+            let body = (r.method == "POST").then_some(r.body.as_slice());
+            let a = request(d.consent, &r.method, r.path(), body, &h);
+            let skip = ["content-length", "connection", "transfer-encoding"];
+            let headers = a.headers.into_iter().filter(|(k, _)| !skip.contains(&k.to_ascii_lowercase().as_str())).collect();
+            Answer::Reply(Reply { status: a.status, headers, body: a.body })
+        } else if let Some(q) = r.url.strip_prefix(&format!("{GEM}?")) {
+            // 중계 주소는 앱의 화면으로 한 번 더 넘긴다
+            Answer::Reply(Reply { status: 302, headers: vec![("Location".to_owned(), format!("{app}?{q}"))], body: Vec::new() })
+        } else if r.url.starts_with(&format!("{app}?")) {
+            Answer::html("<p id=\"back\">돌아옴</p>", "")
+        } else {
+            Answer::Abort
+        }
+    });
+    p.goto(&format!("{origin}/oauth/authorize?{query}"));
+    assert_eq!(p.text("h1"), "Gemini 연결 허락");
+    p.click("button[value=allow]");
+    p.wait_for(
+        "document.readyState === 'complete' && !document.querySelector('button[value=allow]') && !document.querySelector('meta[http-equiv=refresh]')",
+    );
+    let (url, shown) = (p.eval("location.href").as_str().unwrap().to_owned(), p.eval("document.body.innerText"));
+    let errors = p.errors(&[]);
+    drop(p);
+    drop(b);
+    assert!(url.starts_with(&format!("{app}?code=")) && url.contains("&state=g2&iss="), "{url}: {shown}");
+    assert_eq!(errors, Vec::<String>::new());
 }

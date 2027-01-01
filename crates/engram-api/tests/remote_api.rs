@@ -1013,7 +1013,7 @@ fn remote_item_carries_recent_work_logs() {
     assert_eq!((st, it["kind"].as_str(), it.get("journal")), (200, Some("log"), None), "{it}");
 }
 
-/// 바깥 이름표(설정 `[mcp] actor`, `[inbox] actor`)의 작업판 쓰기. 가린 프로젝트와 가린 일은 없는 것과 같은 거절이라,
+/// 바깥 이름표(설정 `[mcp] actor`, `[mcp.apps.<이름>] actor`, `[inbox] actor`)의 작업판 쓰기. 가린 프로젝트와 가린 일은 없는 것과 같은 거절이라,
 /// 일을 만들거나 잡아 보는 것으로 그것이 있는지 알 수 없다. 다른 이름표의 쓰기는 그대로다.
 #[test]
 fn outside_actor_writes_do_not_reach_hidden_work() {
@@ -1024,13 +1024,21 @@ fn outside_actor_writes_do_not_reach_hidden_work() {
         t.insert("actor".into(), s(actor));
         toml::Value::Table(t)
     };
+    // 바깥 문에 붙는 다른 앱(꺼 둔 앱도)의 이름표도 바깥이다
+    let mut mcp = table("claude-cloud");
+    let mut apps = toml::Table::new();
+    apps.insert("gemini".into(), table("gemini"));
+    let mut off = table("muse");
+    off.as_table_mut().unwrap().insert("off".into(), toml::Value::Boolean(true));
+    apps.insert("muse".into(), off);
+    mcp.as_table_mut().unwrap().insert("apps".into(), toml::Value::Table(apps));
     let conf = common::conf(
         &tmp,
         "engram.toml",
         &[
-            ("engram_actors", strs(&["mybot", "user", "claude-cloud", "drive-inbox"])),
+            ("engram_actors", strs(&["mybot", "user", "claude-cloud", "drive-inbox", "gemini", "muse"])),
             ("owner_actor", s("user")),
-            ("mcp", table("claude-cloud")),
+            ("mcp", mcp),
             ("inbox", table("drive-inbox")),
         ],
     );
@@ -1071,9 +1079,11 @@ fn outside_actor_writes_do_not_reach_hidden_work() {
     assert_eq!((st, names(&out)), (409, vec![json!("가게")]), "{out}");
     let (st, out) = add("mybot", "m1", json!({"project": "게", "items": [{"title": "x"}]}));
     assert_eq!((st, names(&out)), (409, vec![json!("가게"), json!("비밀 가게")]), "{out}");
-    // 드라이브 우편함 이름표도 바깥이다
-    let got = strip_next(add("drive-inbox", "i1", json!({"project": "비밀 가게", "items": [{"title": "x"}]})));
-    assert_eq!(got, unknown(json!("비밀 가게")));
+    // 드라이브 우편함 이름표와 앱 이름표도 바깥이다
+    for (i, actor) in ["drive-inbox", "gemini", "muse"].into_iter().enumerate() {
+        let got = strip_next(add(actor, &format!("i{i}"), json!({"project": "비밀 가게", "items": [{"title": "x"}]})));
+        assert_eq!(got, unknown(json!("비밀 가게")), "{actor}");
+    }
 
     // 저장소만: 그 저장소의 프로젝트가 가려졌으면 프로젝트를 모르는 것과 같다
     let got = strip_next(add("claude-cloud", "o3", json!({"repo": "o/secret", "items": [{"title": "x"}]})));

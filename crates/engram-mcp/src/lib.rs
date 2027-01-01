@@ -4,6 +4,7 @@
 //! 쓰기 도구는 remember(기억 제안), capture(할 일·노트·일정 한 건), set(항목 하나 바꾸기), work_add(작업판 일 만들기), work_post(작업판 글),
 //! work_claim(작업판 잡기), work_done(작업판 끝내기), work_report(사용자 할 일에 보고만 넣기)다.
 //! 바깥 문은 읽기 여섯([`REMOTE_READS`])을 열고, 설정에 쓰기 이름표와 토큰이 있을 때만 작업판 여섯([`REMOTE_WORK`]: 목록 읽기 하나와 쓰기 다섯)을 더 연다.
+//! 앱 설정에 `tools` 가 있으면 그 안의 것만 연다(줄이기만 하고 늘리지는 못한다).
 //! 바깥 문의 자식은 루트 폴더(`/`)에서 띄운다. 저장소를 안 준 작업판 명령이 이 서버가 띄워진 폴더의 git 저장소를 집지 않는다.
 //! 바깥 문의 작업판 쓰기 다섯은 손님이 고르는 `thread` 를 받는다(`THREADED`). 자식의 세션이 `door-<thread>` 가 되고 작업일지 끝 줄에 남는다.
 //! 기억·접수·항목 바꾸기·원고 도구는 바깥 문에 없다. 이것은 이 파일의 두 목록이 지킨다.
@@ -85,6 +86,8 @@ pub struct Remote {
     pub config: String,
     /// 없으면 쓰기 도구를 열지 않는다.
     pub writer: Option<Writer>,
+    /// 있으면 이 이름의 도구만 연다(앱 설정 `tools`, 예: 작업판만 쓰는 앱). 없으면 위 두 목록대로다.
+    pub tools: Option<Vec<String>>,
 }
 
 /// 전송 하나의 몸통. `remote` 가 없으면 stdio(도구 열여섯, CLI 출력 그대로), 있으면 바깥 문이다.
@@ -97,7 +100,11 @@ impl Door<'_> {
     fn tools(&self) -> Vec<&'static (&'static str, &'static str)> {
         match self.remote {
             None => TOOLS.iter().collect(),
-            Some(r) => TOOLS.iter().filter(|(n, _)| REMOTE_READS.contains(n) || (r.writer.is_some() && REMOTE_WORK.contains(n))).collect(),
+            Some(r) => TOOLS
+                .iter()
+                .filter(|(n, _)| REMOTE_READS.contains(n) || (r.writer.is_some() && REMOTE_WORK.contains(n)))
+                .filter(|(n, _)| r.tools.as_ref().is_none_or(|t| t.iter().any(|x| x == n)))
+                .collect(),
         }
     }
 }
