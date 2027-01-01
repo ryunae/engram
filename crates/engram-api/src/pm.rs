@@ -1,12 +1,16 @@
 //! PM 연결의 읽기 셋과 쓰기 하나. 답과 본문의 모양은 `engram-link` 의 `pm` 머리말과 `contract/pm/` 예시가 정본이다.
 //! 가릴 태그와 가린 영역은 누가 부르든 뺀다(주인도 PM 이 보는 그대로 본다).
 
+use std::time::Duration;
+
 use engram_core::json::{Value, dumps};
 use engram_core::pg::lit_str;
+use engram_link::{PmWaiting, WAITING_MAX};
 
 use crate::App;
 use crate::args::{iso_date, need_date, need_id, need_limit, ordinal};
 use crate::fail::{D, Q, R, bad};
+use crate::outside::{ask, door_of, near};
 use crate::reads::hide_sql;
 
 /// 점검 재료로 거슬러 볼 날 수의 기본과 상한.
@@ -14,8 +18,37 @@ const DAYS: i64 = 7;
 const DAYS_TOP: i64 = 31;
 /// 한 번에 읽을 기간의 상한(날).
 const SPAN_TOP: i64 = 366;
+/// 확정할 점검 수를 묻는 데 쓰는 시간. 첫 화면이 이만큼까지 기다린다.
+const WAIT: Duration = Duration::from_secs(1);
 
 impl App {
+    /// `GET /pm/waiting`: PM 에서 사람이 확정하기를 기다리는 점검 수(주인만). 설정 `[pm]` 의 `waiting`(읽을 주소)이 없거나 연결이 닫혀
+    /// 있으면 묻지 않는다. `count` 는 못 읽었으면 null 이고 그때 `error` 에 까닭이 있다. `room` 은 링크로 만드는 PM 화면 주소(없으면 null).
+    pub async fn pm_waiting(&self) -> R {
+        let sw = self.sj("select core.module_switch('pm')").await?;
+        let on = matches!(&sw, Value::Dict(m) if matches!(m.get("on"), Some(Value::Bool(true))));
+        let set = |k: &str| self.raw.get("pm").and_then(|t| t.get(k)).and_then(toml::Value::as_str);
+        let url = set("waiting").and_then(near);
+        let ready = url.is_some();
+        let (mut count, mut error) = (Value::Null, Value::Null);
+        if let (true, Some(url)) = (on, url) {
+            let got = tokio::task::spawn_blocking(move || ask(&url, WAIT, WAITING_MAX)).await;
+            match got.unwrap_or((0, Vec::new(), "crash")) {
+                (200, body, _) => match PmWaiting::read(&body) {
+                    Ok(w) => count = Value::Int(w.0.to_string()),
+                    Err(r) => error = Value::str(r.code.name()),
+                },
+                (0, _, why) => error = Value::str(why),
+                (status, ..) => error = Value::Str(format!("status_{status}")),
+            }
+            if let Value::Str(why) = &error {
+                say!("PM 확정할 점검 수 못 읽음 {why}");
+            }
+        }
+        let room = set("room").and_then(door_of).map_or(Value::Null, Value::Str);
+        Ok(Value::dict([("on", Value::Bool(on)), ("ready", Value::Bool(ready)), ("count", count), ("error", error), ("room", room)]))
+    }
+
     pub async fn pm_projects(&self) -> R {
         self.sj(&format!("select core.pm_projects({})", hide_sql())).await
     }

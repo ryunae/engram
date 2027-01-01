@@ -313,3 +313,14 @@ fn pm_record_cases() {
     let code = |raw: &str| PmRecord::read(raw.as_bytes()).unwrap_err().code;
     assert_eq!((code("{"), code("[]"), code(&" ".repeat(RECORD_MAX + 1))), (Code::BadJson, Code::BadData, Code::TooLarge));
 }
+
+#[test]
+fn pm_waiting_is_one_number() {
+    let read = |raw: &str| PmWaiting::read(raw.as_bytes()).map(|w| w.0).map_err(|r| r.code);
+    assert_eq!(read(include_str!("../contract/pm/waiting.json")), Ok(3));
+    assert_eq!(read(r#"{"waiting": 0, "new": true}"#), Ok(0));
+    for raw in ["{}", "[]", r#"{"waiting": -1}"#, r#"{"waiting": "3"}"#, r#"{"waiting": 1.5}"#] {
+        assert_eq!(read(raw), Err(Code::BadData), "{raw}");
+    }
+    assert_eq!((read("<html>"), read(&" ".repeat(WAITING_MAX + 1))), (Err(Code::BadJson), Err(Code::TooLarge)));
+}

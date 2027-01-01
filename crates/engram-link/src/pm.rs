@@ -1,4 +1,5 @@
-//! PM(여러 프로젝트를 한곳에서 점검하는 도구)이 엔그램을 부르는 길의 모양. PM 이 읽고 PM 이 남긴다. 엔그램은 PM 을 부르지 않는다.
+//! PM(여러 프로젝트를 한곳에서 점검하는 도구)이 엔그램을 부르는 길의 모양. PM 이 읽고 PM 이 남긴다. 엔그램이 PM 에 묻는
+//! 것은 첫 화면에 보일 확정할 점검 수 하나뿐이다([`PmWaiting`]).
 //! 프로젝트와 할 일의 원본은 엔그램, 점검과 위험과 결정의 원본은 PM 이다. 봉투는 쓰지 않는다(같은 맥 안의 HTTP 호출이고, 되풀이는
 //! `source_key` 가 막는다). 그래서 [`Kind`](crate::Kind) 에 넣지 않는다.
 //!
@@ -8,6 +9,9 @@
 //! - `GET /pm/project?id=&days=`: 그 하나의 점검 재료. `days` 는 기본 7, 1~31(벗어나면 가까운 끝). 칸마다 50줄까지. 없으면 404 `not_found`. 예시 `contract/pm/project.json`
 //! - `GET /pm/timeline?from=&to=`: 두 날 사이(두 날 다, 366일까지)에 놓인 할 일을 프로젝트마다. 목록과 같은 프로젝트가 같은 차례로 모두 나온다. 하나에 200줄까지. 예시 `contract/pm/timeline.json`
 //! - `POST /pm/record`: 사람이 확정한 점검이나 정한 결정 하나를 그 프로젝트의 작업일지에 한 줄 남긴다([`PmRecord`]). 예시 `contract/pm/record/`
+//!
+//! 거꾸로 엔그램이 읽는 길 하나(설정 `[pm] waiting`, 같은 맥 안, 토큰 없음): PM 의 `GET /waiting.json`. 연결이 열려 있고 주인이 첫 화면을 열 때만
+//! 부른다. 예시 `contract/pm/waiting.json`
 //!
 //! # 읽기의 칸
 //! - 번호는 정수, 날짜는 `2027-01-08`, 때는 RFC 3339. `stage` 는 `계획중`, `진행중`, `완료`, `중단` 이거나 null, `due`, `last_at`, `next_due`, `day` 는 null 일 수 있다.
@@ -27,6 +31,25 @@ pub const RECORD_MAX: usize = 32 * 1024;
 pub const RECORD_KEY: usize = 120;
 pub const RECORD_TITLE: usize = 200;
 pub const RECORD_BODY: usize = 4000;
+
+/// PM 의 `GET /waiting.json` 답의 상한(바이트).
+pub const WAITING_MAX: usize = 4 * 1024;
+
+/// 사람이 확정하기를 기다리는 점검 수. 모르는 칸은 지나친다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PmWaiting(pub u32);
+
+impl PmWaiting {
+    pub fn read(raw: &[u8]) -> Result<PmWaiting, Refusal> {
+        let no = |code, field: &str, detail: &str| Refusal { code, field: field.to_owned(), detail: detail.to_owned() };
+        if raw.len() > WAITING_MAX {
+            return Err(no(Code::TooLarge, "", "4KB 까지"));
+        }
+        let Ok(root) = serde_json::from_slice::<Value>(raw) else { return Err(no(Code::BadJson, "", "JSON 이 아님")) };
+        let n = root.get("waiting").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
+        n.map(PmWaiting).ok_or_else(|| no(Code::BadData, "waiting", "0 이상의 정수가 아님"))
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordKind {

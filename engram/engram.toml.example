@@ -122,6 +122,13 @@ hide_retro_titles = false
 # board = "http://127.0.0.1:8610/api/board"
 # room = "https://room.example:8611"
 
+# PM 의 확정할 점검 수(pm). PM 연결이 켜져 있을 때만 주인이 대시보드나 봇이 한 일을 열면 읽어 대시보드 맨 위에 「확정할 점검 N」으로 보인다.
+# waiting 은 읽는 길(토큰 없음, https 나 127.0.0.1·localhost 의 http). room 은 누르면 여는 PM 화면 주소(https://호스트:포트, 경로 없음)이고 없으면 수만 보인다.
+# waiting 이 없으면 읽지 않는다. 바꾸면 API 를 다시 띄운다.
+# [pm]
+# waiting = "http://127.0.0.1:8620/waiting.json"
+# room = "https://room.example:8620"
+
 # AI 담당(agent)의 API 키 폴백. 로컬 CLI 가 로그인 끊김·구독 한도로 실패하고, /ai 에서 그 자리의 폴백을 켜고 이달 한도를 넣었을 때만
 # engram-agent 가 직접 API 로 한 번 더 보낸다. 키 파일은 key_dir 안의 anthropic(Claude), gemini(Gemini)이고 첫 줄만 읽는다(폴더 700, 파일 600).
 # 단가(달러/백만 토큰, [입력, 출력])가 없는 모델은 API 로 돌리지 않는다. 별칭(opus 등)도 마찬가지다. 비용은 어림값이니 각 회사 콘솔에도 키 한도를 건다.

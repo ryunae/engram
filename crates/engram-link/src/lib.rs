@@ -58,7 +58,7 @@ mod send;
 
 pub use board::{BOARD_MAX, BOARD_TYPE, BoardJob, BoardRead, JOBS_MOST, JobGroup, is_job, is_pr};
 pub use kinds::{Body, ContextRead, DraftPut, Kind, Memory, Way, WorkResult};
-pub use pm::{PmRecord, RECORD_BODY, RECORD_KEY, RECORD_MAX, RECORD_TITLE, RecordKind};
+pub use pm::{PmRecord, PmWaiting, RECORD_BODY, RECORD_KEY, RECORD_MAX, RECORD_TITLE, RecordKind, WAITING_MAX};
 pub use posts::{POSTS_MAX, POSTS_MOST, Post, PostState, PostsRead};
 pub use receive::{Code, KEEP_MAX, MAX, Received, Refusal, What, receive, repeat};
 pub use send::{Answer, Message, Next, State, WAITS, next};

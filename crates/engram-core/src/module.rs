@@ -201,8 +201,8 @@ impl Module for Libretto {
 
 /// PM 연결. 여러 프로젝트를 한곳에서 점검하는 도구(다른 저장소, 같은 맥)가 엔그램의 프로젝트와 할 일을 읽고, 사람이 확정한
 /// 점검과 정한 결정을 그 프로젝트의 작업일지에 한 줄씩 남긴다. 프로젝트와 할 일의 원본은 엔그램이다. PM 토큰(범위 `pm`)은
-/// [`PM_GETS`] 두 길과 [`PM_RECORD`] 만 쓰고, 스위치가 닫혀 있으면 셋 다 404 `connection_off` 다. 할 일을 만들거나 고치거나
-/// 끝내는 길은 없다. 스위치 읽기(`GET /pm`, PM 토큰 목록이 든다)와 바꾸기(`POST /pm/switch`)는 주인만이다.
+/// [`PM_GETS`] 세 길과 [`PM_RECORD`] 만 쓰고, 스위치가 닫혀 있으면 모두 404 `connection_off` 다. 할 일을 만들거나 고치거나
+/// 끝내는 길은 없다. 스위치 읽기(`GET /pm`, PM 토큰 목록이 든다), 확정할 점검 수(`GET /pm/waiting`, 첫 화면의 칩)와 바꾸기(`POST /pm/switch`)는 주인만이다.
 struct Pm;
 
 impl Module for Pm {
@@ -615,7 +615,7 @@ mod tests {
             assert_eq!((api_owner(p).map(|m| m.name()), read_scope(p), write_scope(p)), (Some("pm"), "pm", "owner"), "{p}");
         }
         assert_eq!((read_scope(PM_RECORD), write_scope(PM_RECORD)), ("owner", "pm"));
-        for p in ["/pm", "/pm/switch", "/pm/projects/", "/pm/new"] {
+        for p in ["/pm", "/pm/waiting", "/pm/switch", "/pm/projects/", "/pm/new"] {
             assert_eq!((read_scope(p), write_scope(p)), ("owner", "owner"), "{p}");
         }
         assert!(api_owner("/pmx").is_none());

@@ -16,10 +16,17 @@ fn bots_page(on: bool) -> String {
     let mems = json!({"total": 14, "items": [
         {"id": 41, "title": "배포는 맥에서만", "tags": ["지식", "론도", "운영"]},
         {"id": 40, "title": long, "tags": ["지식", "론도"]}]});
-    let w = Web::start(board().set(bots_api(AT), day_feed(&bots())).set("/rondo", st).set("/rondo/memories", mems).set(
-        "/pm",
-        json!({"on": on, "projects": 9, "tokens": [{"id": 5, "actor": "pm", "last_used_at": format!("{AT}T10:20:00+09:00")}]}),
-    ));
+    let w = Web::start(
+        board()
+            .set(bots_api(AT), day_feed(&bots()))
+            .set("/rondo", st)
+            .set("/rondo/memories", mems)
+            .set(
+                "/pm",
+                json!({"on": on, "projects": 9, "tokens": [{"id": 5, "actor": "pm", "last_used_at": format!("{AT}T10:20:00+09:00")}]}),
+            )
+            .set("/pm/waiting", json!({"on": on, "ready": true, "count": 2, "error": null, "room": null})),
+    );
     w.clock(Some(&format!("{AT}T12:00:00+09:00")));
     let (code, html) = w.get("/bots");
     assert_eq!(code, 200, "{html}");

@@ -278,6 +278,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/libretto/switch", OWNER_WRITE),
     // PM 연결. 상태와 여닫기는 주인만
     ("GET", "/pm", OWNER_READ),
+    ("GET", "/pm/waiting", OWNER_READ),
     ("GET", "/pm/projects", PM_OPEN),
     ("GET", "/pm/project", PM_OPEN),
     ("GET", "/pm/timeline", PM_OPEN),

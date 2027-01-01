@@ -6,6 +6,8 @@
 
 mod common;
 
+use std::sync::{Arc, Mutex};
+
 use common::{s, start_api, strs};
 use engram_testkit::db::{TestDb, base};
 use engram_testkit::{Tmp, Value, json};
@@ -138,6 +140,7 @@ fn pm_reads_narrowly_and_leaves_one_line_while_the_owner_keeps_it_open() {
             ("GET", &*format!("/item?id={garden}")),
             ("GET", "/brief"),
             ("GET", "/pm"),
+            ("GET", "/pm/waiting"),
             ("POST", "/pm/switch"),
             ("POST", "/capture"),
             ("PUT", "/item"),
@@ -148,7 +151,7 @@ fn pm_reads_narrowly_and_leaves_one_line_while_the_owner_keeps_it_open() {
     };
     narrow(&pm);
     narrow(&mixed);
-    for (method, path) in [("GET", "/pm/projects"), ("POST", "/pm/record"), ("GET", "/pm")] {
+    for (method, path) in [("GET", "/pm/projects"), ("POST", "/pm/record"), ("GET", "/pm"), ("GET", "/pm/waiting")] {
         let body = (method != "GET").then(|| json!({}));
         assert_eq!(told(call(method, path, body.clone(), &writer)), (403, "token_scope".into()), "{path}");
         assert_eq!(told(api.call(method, path, body.as_ref(), &[])), (401, "token_required".into()), "{path}");
@@ -265,4 +268,65 @@ fn pm_reads_narrowly_and_leaves_one_line_while_the_owner_keeps_it_open() {
         let (st, out) = api.call("GET", "/pm/projects", None, &[("Authorization", auth)]);
         assert_eq!((st, out["error"].as_str()), (404, Some("no_route")), "{out}");
     }
+}
+
+/// 가짜 PM. 정한 답을 되풀이하고 받은 머리를 모아 둔다.
+fn fake_pm(answer: Arc<Mutex<(u16, String)>>, got: Arc<Mutex<Vec<String>>>) -> u16 {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+            got.lock().unwrap().push(lines.take_while(|l| !l.is_empty()).collect::<Vec<_>>().join("\n").to_lowercase());
+            let (code, text) = answer.lock().unwrap().clone();
+            let _ = write!(stream, "HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+        }
+    });
+    port
+}
+
+/// 확정할 점검 수: 열려 있을 때만 PM 에 한 번 묻고(토큰 없이), 못 읽으면 수 없이 까닭만 답한다. 설정이 없으면 묻지 않는다.
+#[test]
+fn waiting_checks_are_asked_only_while_open() {
+    let db = TestDb::migrated("pm_waiting");
+    let tmp = Tmp::new("pm_waiting");
+    let (answer, got) = (Arc::new(Mutex::new((200, example("waiting.json").to_string()))), Arc::new(Mutex::new(Vec::new())));
+    let port = fake_pm(answer.clone(), got.clone());
+    let mut t = toml::Table::new();
+    t.insert("waiting".into(), s(&format!("http://127.0.0.1:{port}/waiting.json")));
+    t.insert("room".into(), s("https://room.example:8620/"));
+    let over = [
+        ("engram_actors", strs(&["mybot", "user", "pm"])),
+        ("owner_actor", s("user")),
+        ("engram_require_token", toml::Value::Boolean(true)),
+        ("pm", toml::Value::Table(t)),
+    ];
+    let host = base().primary_host().to_owned();
+    let env = [("ENGRAM_SELF_HOST", host.as_str())];
+    let api = start_api(&common::conf(&tmp, "engram.toml", &over), &db.name, &env, None);
+    let owner = make(&db, 2, "user", &["read", "owner"]);
+    let get = |api: &common::Api| {
+        let (st, v) = api.call("GET", "/pm/waiting", None, &[("Authorization", &owner)]);
+        assert_eq!(st, 200, "{v}");
+        v
+    };
+    let room = "https://room.example:8620";
+    assert_eq!(get(&api), json!({"on": false, "ready": true, "count": null, "error": null, "room": room}));
+    assert!(got.lock().unwrap().is_empty(), "닫혀 있으면 묻지 않는다");
+
+    let (st, _) = api.call("POST", "/pm/switch", Some(&json!({"on": true})), &[("Authorization", &owner)]);
+    assert_eq!(st, 200);
+    assert_eq!(get(&api), json!({"on": true, "ready": true, "count": 3, "error": null, "room": room}));
+    let head = got.lock().unwrap().pop().unwrap();
+    assert!(head.starts_with("get /waiting.json ") && !head.contains("authorization"), "{head}");
+    for (code, text, why) in [(503, "{}", "status_503"), (200, "<html>", "bad_json"), (200, "{}", "bad_data")] {
+        *answer.lock().unwrap() = (code, text.to_owned());
+        let v = get(&api);
+        assert_eq!((&v["count"], v["error"].as_str()), (&Value::Null, Some(why)), "{v}");
+    }
+    drop(api);
+    let api = start_api(&conf_with(&tmp, "without.toml", None), &db.name, &env, None);
+    assert_eq!(get(&api), json!({"on": true, "ready": false, "count": null, "error": null, "room": null}));
 }

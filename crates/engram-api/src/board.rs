@@ -3,7 +3,7 @@
 //!
 //! - 언제: 스위치를 켤 때 바로([`NOW_GAP`]), 「론도」 칸과 「할 일」을 열 때(`?fresh=1`, [`FRESH_GAP`] 에 한 번까지), 뒤에서 도는
 //!   고리가 [`EVERY`] 마다. 스위치가 닫혔거나, 읽을 주소가 없거나, 정본 기기가 아니면 한 번도 부르지 않는다.
-//! - 묻기는 [`ask`] 한 곳: 토큰 없이 `GET`, [`TIMEOUT`] 에 끊고 [`BOARD_MAX`] 까지만 읽으며 프록시와 3xx 를 따르지 않는다.
+//! - 묻기는 [`ask`](crate::outside::ask) 한 곳: 토큰 없이 `GET`, [`TIMEOUT`] 에 끊고 [`BOARD_MAX`] 까지만 읽으며 프록시와 3xx 를 따르지 않는다.
 //! - 적기(`core.board_read_done`)는 스위치가 그대로 켜져 있고 스위치의 at 이 묻기 전에 본 것과 같을 때만 한다. 그사이 껐거나 껐다
 //!   켰으면 답을 버린다. 다 읽으면 목록을 바꾸고 같은 트랜잭션에서 끝난 일의 줄을 적는다. 못 읽으면(답 없음, 403, 503, 틀린 답)
 //!   상태 코드와 실패만 적고 마지막 목록과 줄을 둔다.
@@ -12,18 +12,17 @@
 //! - 읽은 것과 줄은 연결의 표(core.link_reads, core.link_jobs)에만 있고 길은 모두 주인만이다(`/rondo/...`, 모듈 범위 owner).
 //!   검색, 기억, 시작 안내, 봇이 읽는 길에는 나오지 않는다.
 
-use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
 use engram_core::json::{self, Value};
 use engram_core::pg::lit_str;
-use engram_core::url::urlsplit;
 use engram_link::{BOARD_MAX, BoardRead};
 
 use crate::App;
 use crate::args::first;
 use crate::fail::{D, Fail, Q, R, bad};
+use crate::outside::{ask, door_of, near};
 
 pub const MODULE: &str = "rondo";
 /// 저장하는 읽기 종류(`core.link_reads.kind`).
@@ -54,65 +53,13 @@ pub struct Board {
     pub room: String,
 }
 
-/// 주소 하나를 나눈다. 사용자 정보, 물음표, # 이 있거나 보이는 ASCII 가 아니면 None. (scheme, netloc, host, path)
-fn split(url: &str) -> Option<(String, String, String, String)> {
-    if url.is_empty() || url.len() > 500 || !url.bytes().all(|b| b.is_ascii_graphic()) {
-        return None;
-    }
-    let s = urlsplit(url).ok()?;
-    let netloc = s.netloc.clone()?;
-    let host = s.hostname()?;
-    if netloc.contains('@') || s.query.is_some() || s.fragment.is_some() || s.port().is_err() {
-        return None;
-    }
-    Some((s.scheme.clone()?, netloc, host, s.path.clone()))
-}
-
 /// 설정을 읽는다. 읽을 주소가 없거나 틀리면 None(묻지 않는다). 읽을 주소는 https 이거나 이 맥 안(127.0.0.1, localhost)의 http 다.
 /// 작업실 주소는 https 이고 경로가 없을 때만(끝의 `/` 하나는 뗀다) 쓰고, 틀리면 링크를 하나도 만들지 않는다.
 pub fn board_of(raw: &toml::Table) -> Option<Board> {
     let t = raw.get(MODULE)?.as_table()?;
-    let url = t.get("board")?.as_str()?.trim();
-    let (scheme, _, host, _) = split(url)?;
-    match scheme.as_str() {
-        "https" => {}
-        "http" if matches!(host.as_str(), "127.0.0.1" | "localhost") => {}
-        _ => return None,
-    }
-    let room = t
-        .get("room")
-        .and_then(toml::Value::as_str)
-        .map(str::trim)
-        .and_then(|r| {
-            let (scheme, netloc, _, path) = split(r)?;
-            (scheme == "https" && (path.is_empty() || path == "/")).then(|| format!("https://{netloc}"))
-        })
-        .unwrap_or_default();
-    Some(Board { url: url.to_owned(), room })
-}
-
-/// 묻는다. (상태, 답 글, 답이 없을 때의 까닭). 토큰과 몸이 없고, 다른 곳으로 옮기라는 답(3xx)과 프록시를 따르지 않는다.
-/// 답은 [`BOARD_MAX`] 보다 한 바이트 더 읽어, 넘으면 engram-link 가 너무 크다고 거절한다.
-fn ask(url: &str) -> (u16, Vec<u8>, &'static str) {
-    let agent = ureq::AgentBuilder::new().timeout(TIMEOUT).redirects(0).try_proxy_from_env(false).build();
-    let sent = agent.get(url).set("Accept", "application/json").set("User-Agent", "engram-link").call();
-    let resp = match sent {
-        Ok(r) | Err(ureq::Error::Status(_, r)) => r,
-        Err(ureq::Error::Transport(t)) => {
-            let why = match t.kind() {
-                ureq::ErrorKind::Dns => "dns",
-                ureq::ErrorKind::ConnectionFailed => "unreachable",
-                ureq::ErrorKind::Io => "timeout",
-                ureq::ErrorKind::TooManyRedirects => "redirect",
-                _ => "transport",
-            };
-            return (0, Vec::new(), why);
-        }
-    };
-    let status = resp.status();
-    let mut body = Vec::new();
-    let _ = resp.into_reader().take(BOARD_MAX as u64 + 1).read_to_end(&mut body);
-    (status, body, "")
+    let url = near(t.get("board")?.as_str()?)?;
+    let room = t.get("room").and_then(toml::Value::as_str).and_then(door_of).unwrap_or_default();
+    Some(Board { url, room })
 }
 
 fn s_of<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -176,7 +123,7 @@ impl App {
     /// 묻고 결과를 적는다. 돌려주는 것은 저장한 머리(목록 없이)와 버렸는지(dropped).
     async fn board_read(&self, board: Board, at: String) -> R {
         let url = board.url.clone();
-        let got = tokio::task::spawn_blocking(move || ask(&url)).await;
+        let got = tokio::task::spawn_blocking(move || ask(&url, TIMEOUT, BOARD_MAX)).await;
         let (status, body, transport) = got.unwrap_or((0, Vec::new(), "crash"));
         let (list, error, detail) = judge(status, &body, transport, &board.room);
         if list.is_none() {
