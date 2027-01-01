@@ -794,6 +794,21 @@ impl App {
         Ok(Value::dict([("day", day), ("slot", Value::Str(slot)), ("added", Value::Bool(added))]))
     }
 
+    /// 새 「식단」 노트에 붙일 영역 이름들. 영역이 붙은 최근 식단 노트 30개 가운데 절반 이상에 붙은 영역이다(한 날만 따로 붙인
+    /// 영역은 이어받지 않는다). 보관했거나 이름으로 그 영역이 풀리지 않으면 뺀다. 영역이 없다고 끼니 넣기가 거절되면 안 된다.
+    async fn meal_areas(&self) -> R {
+        self.sj(&format!(
+            "with n as (select i.id from core.items i where i.kind = 'note' and i.type = {} \
+             and exists (select 1 from core.links l where l.from_id = i.id and l.kind = 'area') order by i.id desc limit 30) \
+             select coalesce(jsonb_agg(a.title order by a.id), '[]') from core.items a \
+             where a.id in (select l.to_id from n join core.links l on l.from_id = n.id and l.kind = 'area' \
+             group by l.to_id having count(*) * 2 >= (select count(*) from n)) \
+             and (core.resolve_area(a.title) ->> 'id')::bigint = a.id",
+            lit_str(MEAL)
+        ))
+        .await
+    }
+
     /// `add` 면 칸에 더하기만 한다([`daily_add`], 식단). 아니면 칸 값을 갈아 끼운다([`daily_merge`]).
     async fn daily_in(self: &Arc<Self>, d: D, add: bool) -> R {
         let actor = self.actor(&d)?.to_owned();
@@ -870,11 +885,13 @@ impl App {
                 return Ok(Value::Dict(out));
             }
             let the_day = text(&t, "day")?;
+            let areas = if typ == MEAL { self.meal_areas().await? } else { Value::List(Vec::new()) };
             let item = Value::dict([
                 ("kind", Value::str("note")),
                 ("type", Value::str(&typ)),
                 ("title", Value::Str(format!("{typ} {the_day}"))),
                 ("tags", Value::List(vec![Value::str(&typ)])),
+                ("areas", areas),
                 ("day", Value::str(the_day)),
                 ("props", Value::Dict(props.clone())),
                 ("body", Value::Str(daily_body(fields, &props)?)),
