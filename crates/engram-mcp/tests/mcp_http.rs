@@ -237,9 +237,13 @@ fn six_tools_and_a_bare_child() {
     assert_eq!(text.strip_prefix(&format!("{NOTE}\n")).map(|t| (t.chars().count(), t.chars().all(|c| c == '가'))), Some((100_000, true)));
 
     // 날짜 모양이 아니면 자식을 띄우지 않는다. 맞으면 자료 표시 줄이 붙는다
-    for bad in [json!({"from": "x"}), json!({"from": "2026-12-14", "to": "--help"}), json!({})] {
+    for (bad, why) in [
+        (json!({"from": "x"}), "from 는 2027-01-01 같은 날짜 모양만 받아요"),
+        (json!({"from": "2026-12-14", "to": "--help"}), "to 는 2027-01-01 같은 날짜 모양만 받아요"),
+        (json!({}), "from 칸이 없어요"),
+    ] {
         let r = d.tool("agenda", bad.clone());
-        assert_eq!(r["result"]["content"][0]["text"], "칸이 맞지 않아요", "{bad}");
+        assert_eq!(r["result"]["content"][0]["text"], format!("칸이 맞지 않아요: {why}"), "{bad}");
     }
     let r = d.tool("agenda", json!({"from": "2026-12-14", "to": "2026-12-20"}));
     assert_eq!(r["result"]["content"][0]["text"].as_str(), Some(format!("{NOTE}\nagenda 줄").as_str()));
@@ -420,25 +424,29 @@ fn writer_opens_only_the_work_board() {
     let r = d.tool("work_done", json!({"id": 41, "evidence": "됨", "report": "**결론: 됐어요**", "result": "https://docs.example/a"}));
     assert_eq!(text_of(&r).0, json!(false));
     assert_eq!(text_of(&d.tool("work_report", json!({"id": 42, "report": "--force"}))).0, json!(false));
-    // 봇이 이름표를 고르지 못하고, PR 칸과 결과 주소 칸은 https 주소만이다(번호면 CLI 가 자기 폴더의 git 을 본다)
+    // 봇이 이름표를 고르지 못하고, PR 칸과 결과 주소 칸은 https 주소만이다(번호면 CLI 가 자기 폴더의 git 을 본다).
+    // 답은 어느 칸이 왜 틀렸는지 알려 준다. 모르는 칸은 이름 대신 받는 칸을 알려 준다
+    let place = "repo 나 project 중 하나에 빈칸 아닌 값이 있어야 해요";
     let bad = [
-        ("work_claim", json!({"id": 41, "actor": "user"})),
-        ("work_add", json!({"title": "x"})),
-        ("work_add", json!({"title": "x", "project": " ", "repo": ""})),
-        ("work_add", json!({"title": "x", "project": 3})),
-        ("work_list", json!({})),
-        ("work_list", json!({"project": ""})),
-        ("work_list", json!({"repo": "o/n", "actor": "user"})),
-        ("work_post", json!({"id": 41, "text": "x", "pr": "12"})),
-        ("work_post", json!({"id": 41, "text": "x", "pr": "http://github.com/o/n/pull/12"})),
-        ("work_post", json!({"id": 41, "text": "x", "pr": "https://github.com/o/n/pull/12 x"})),
-        ("work_done", json!({"id": 41, "evidence": "x", "result": "http://docs.example/a"})),
-        ("work_done", json!({"id": 41, "evidence": "x", "result": "docs.example/a"})),
-        ("work_report", json!({"id": 41})),
-        ("work_report", json!({"id": 41, "report": "x", "actor": "user"})),
+        ("work_claim", json!({"id": 41, "actor": "user"}), "모르는 칸이 있어요. 받는 칸: id, ttl, text, thread"),
+        ("work_add", json!({"title": "x"}), place),
+        ("work_add", json!({"title": "x", "project": " ", "repo": ""}), place),
+        ("work_add", json!({"title": "x", "project": 3}), "project 는 글자만 받아요"),
+        ("work_list", json!({}), place),
+        ("work_list", json!({"project": ""}), place),
+        ("work_list", json!({"repo": "o/n", "actor": "user"}), "모르는 칸이 있어요. 받는 칸: project, repo"),
+        ("work_post", json!({"id": 41, "text": "x", "pr": "12"}), "pr 는 https 주소만 받아요"),
+        ("work_post", json!({"id": 41, "text": "x", "pr": "http://github.com/o/n/pull/12"}), "pr 는 https 주소만 받아요"),
+        ("work_post", json!({"id": 41, "text": "x", "pr": "https://github.com/o/n/pull/12 x"}), "pr 는 https 주소만 받아요"),
+        ("work_done", json!({"id": 41, "evidence": "x", "result": "http://docs.example/a"}), "result 는 https 주소만 받아요"),
+        ("work_done", json!({"id": 41, "evidence": "x", "result": "docs.example/a"}), "result 는 https 주소만 받아요"),
+        ("work_done", json!({"id": 41, "evidence": "x", "result": "ok"}), "result 는 https 주소만 받아요"),
+        ("work_report", json!({"id": 41}), "report 칸이 없어요"),
+        ("work_report", json!({"id": 41, "report": "x", "actor": "user"}), "모르는 칸이 있어요. 받는 칸: id, report, thread"),
     ];
-    for (name, arguments) in bad {
-        assert_eq!(text_of(&d.tool(name, arguments.clone())), (json!(true), "칸이 맞지 않아요".to_owned()), "{name} {arguments}");
+    for (name, arguments, why) in bad {
+        let want = (json!(true), format!("칸이 맞지 않아요: {why}"));
+        assert_eq!(text_of(&d.tool(name, arguments.clone())), want, "{name} {arguments}");
     }
     // 쓰기의 거절 까닭(API 답)은 싣고, 자식의 stderr(내부 주소)는 싣지 않는다
     let r = d.tool("work_post", json!({"id": 41, "text": "--actor=user", "pr": "https://github.com/o/n/pull/12"}));
@@ -489,17 +497,19 @@ fn thread_becomes_the_session_and_the_last_log_line() {
     let r = d.tool("work_claim", json!({"id": 43}));
     assert_eq!(text_of(&r), (json!(false), format!("{NOTE}\ntoken={} pwd=/", token(3))));
     let long = "a".repeat(60);
-    for (name, arguments) in [
-        ("work_claim", json!({"id": 41, "thread": "door:x"})),
-        ("work_claim", json!({"id": 41, "thread": "https://claude.ai/x"})),
-        ("work_claim", json!({"id": 41, "thread": ""})),
-        ("work_claim", json!({"id": 41, "thread": long})),
-        ("work_claim", json!({"id": 41, "thread": 7})),
-        ("work_post", json!({"id": 41, "text": "x", "thread": "a b"})),
-        ("work_list", json!({"repo": "o/n", "thread": t})),
-        ("get", json!({"id": 41, "thread": t})),
+    let form = "thread 는 영문, 숫자, ._- 로 된 59자까지만 받아요";
+    for (name, arguments, why) in [
+        ("work_claim", json!({"id": 41, "thread": "door:x"}), form),
+        ("work_claim", json!({"id": 41, "thread": "https://claude.ai/x"}), form),
+        ("work_claim", json!({"id": 41, "thread": ""}), form),
+        ("work_claim", json!({"id": 41, "thread": long}), form),
+        ("work_claim", json!({"id": 41, "thread": 7}), form),
+        ("work_post", json!({"id": 41, "text": "x", "thread": "a b"}), form),
+        ("work_list", json!({"repo": "o/n", "thread": t}), "모르는 칸이 있어요. 받는 칸: project, repo"),
+        ("get", json!({"id": 41, "thread": t}), "모르는 칸이 있어요. 받는 칸: id, part"),
     ] {
-        assert_eq!(text_of(&d.tool(name, arguments.clone())), (json!(true), "칸이 맞지 않아요".to_owned()), "{name} {arguments}");
+        let want = (json!(true), format!("칸이 맞지 않아요: {why}"));
+        assert_eq!(text_of(&d.tool(name, arguments.clone())), want, "{name} {arguments}");
     }
     // 59자까지는 받는다. 글(`text`)이 있는 쓰기는 작업일지 끝 줄에 남는다
     let most = "b".repeat(59);

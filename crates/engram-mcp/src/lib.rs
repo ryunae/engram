@@ -370,25 +370,46 @@ fn right_form(v: &Value, kind: &str) -> bool {
     }
 }
 
+/// 칸 `key` 가 `kind` 모양이 아닐 때의 까닭.
+fn wrong_form(key: &str, kind: &str) -> String {
+    match (words(kind), kind) {
+        (Some(list), _) => format!("{key} 는 {} 중 하나만 받아요", list.join(", ")),
+        (None, "date") => format!("{key} 는 2027-01-01 같은 날짜 모양만 받아요"),
+        (None, "thread") => format!("{key} 는 영문, 숫자, ._- 로 된 {THREAD_MAX}자까지만 받아요"),
+        (None, "integer" | "int_option") => format!("{key} 는 정수만 받아요"),
+        (None, "flag") => format!("{key} 는 true 나 false 만 받아요"),
+        _ => format!("{key} 는 글자만 받아요"),
+    }
+}
+
 /// 필수 칸이 다 있고, 모르는 칸이 없고, 값의 모양이 맞을 때만 칸들을 돌려준다. [`NEEDS_PLACE`] 는 `repo` 나 `project` 에
 /// 빈칸 아닌 글자가 하나는 있어야 한다. 바깥 문의 작업판 쓰기는 `thread`([`door_only`])도 받는다.
-fn checked<'a>(name: &str, args: &'a Value, remote: bool) -> Option<&'a Dict> {
-    let Value::Dict(args) = args else { return None };
+/// 틀리면 첫 까닭 하나를 돌려준다. 까닭에는 도구 표의 칸 이름과 고정 글자만 들고, 손님이 보낸 칸 이름이나 값은 싣지 않는다.
+fn checked<'a>(name: &str, args: &'a Value, remote: bool) -> Result<&'a Dict, String> {
+    let Value::Dict(args) = args else { return Err("칸은 이름과 값의 객체로 줘요".to_owned()) };
     let (need, extra, door) = (fields(name), optional(name, remote), door_only(name, remote));
-    if !need.iter().all(|(k, _)| args.contains_key(*k)) {
-        return None;
+    if let Some((k, _)) = need.iter().find(|(k, _)| !args.contains_key(*k)) {
+        return Err(format!("{k} 칸이 없어요"));
+    }
+    let known: Vec<_> = need.iter().chain(extra).chain(door).collect();
+    for (key, v) in args {
+        let Some((key, kind)) = known.iter().find(|(k, _)| k == key) else {
+            let names: Vec<&str> = known.iter().map(|(k, _)| *k).collect();
+            return Err(if names.is_empty() {
+                "이 도구는 칸을 받지 않아요".to_owned()
+            } else {
+                format!("모르는 칸이 있어요. 받는 칸: {}", names.join(", "))
+            });
+        };
+        if !right_form(v, kind) {
+            return Err(wrong_form(key, kind));
+        }
     }
     let placed = ["repo", "project"].iter().any(|k| matches!(args.get(*k), Some(Value::Str(v)) if !v.trim().is_empty()));
     if NEEDS_PLACE.contains(&name) && !placed {
-        return None;
+        return Err("repo 나 project 중 하나에 빈칸 아닌 값이 있어야 해요".to_owned());
     }
-    for (key, v) in args {
-        let (_, kind) = need.iter().chain(extra).chain(door).find(|(k, _)| k == key)?;
-        if !right_form(v, kind) {
-            return None;
-        }
-    }
-    Some(args)
+    Ok(args)
 }
 
 /// capture 의 접수 JSON. 봇이 준 칸은 항목 하나와 원문 글, 출처키뿐이고, 이름표는 여기서 붙인다.
@@ -416,8 +437,8 @@ fn capture_body(args: &Dict, actor: &str) -> Vec<u8> {
     dumps(&body, false, false).into_bytes()
 }
 
-/// 칸이 틀리면 None. 값이 없을 때는 `--` 를 붙이지 않는다. CLI 가 `status --` 를 거절한다.
-fn argv(name: &str, args: &Value, remote: bool) -> Option<Vec<String>> {
+/// 칸이 틀리면 그 까닭([`checked`]). 값이 없을 때는 `--` 를 붙이지 않는다. CLI 가 `status --` 를 거절한다.
+fn argv(name: &str, args: &Value, remote: bool) -> Result<Vec<String>, String> {
     let args = checked(name, args, remote)?;
     let (need, extra) = (fields(name), optional(name, remote));
     // 도구 이름의 `_` 는 CLI 의 낱말 사이다(`ms_context` → `ms context`)
@@ -448,7 +469,7 @@ fn argv(name: &str, args: &Value, remote: bool) -> Option<Vec<String>> {
         cmd.push("--".to_owned());
         cmd.extend(placed.iter().map(|(k, _)| str_of(&args[*k])));
     }
-    Some(cmd)
+    Ok(cmd)
 }
 
 /// 바깥 문의 PR 칸. `https://` 로 시작하고 빈칸·제어 글자가 없는 주소만.
@@ -475,12 +496,12 @@ fn tool_text(text: String, is_error: bool) -> Value {
     ])
 }
 
-/// tools/call 결과. 칸이 틀리면 CLI 를 띄우지 않는다. Err 는 내부 오류다.
+/// tools/call 결과. 칸이 틀리면 CLI 를 띄우지 않고 `칸이 맞지 않아요: <까닭>` 으로 답한다. Err 는 내부 오류다.
 fn run(door: &Door, name: &str, args: &Value, lone: bool) -> Result<Value, ()> {
-    let bad = || Ok(tool_text(BAD_ARGS.to_owned(), true));
+    let bad = |why: String| Ok(tool_text(format!("{BAD_ARGS}: {why}"), true));
     // 바깥 문의 `thread` 는 CLI 인자가 아니다. 칸이 맞으면 꺼내 두고, 작업일지(`text`)가 있으면 그 끝 줄에 붙인다
     let thread = match (door.remote, args) {
-        (Some(_), Value::Dict(d)) if checked(name, args, true).is_some() => d.get("thread").map(str_of),
+        (Some(_), Value::Dict(d)) if checked(name, args, true).is_ok() => d.get("thread").map(str_of),
         _ => None,
     };
     let marked;
@@ -496,13 +517,15 @@ fn run(door: &Door, name: &str, args: &Value, lone: bool) -> Result<Value, ()> {
     };
     let mut input = None;
     let mut cmd = if name == "capture" {
-        if checked(name, args, door.remote.is_some()).is_none() {
-            return bad();
+        if let Err(why) = checked(name, args, door.remote.is_some()) {
+            return bad(why);
         }
         vec![name.to_owned()]
     } else {
-        let Some(cmd) = argv(name, args, door.remote.is_some()) else { return bad() };
-        cmd
+        match argv(name, args, door.remote.is_some()) {
+            Ok(cmd) => cmd,
+            Err(why) => return bad(why),
+        }
     };
     let write = WRITES.contains(&name);
     if write {
@@ -516,12 +539,13 @@ fn run(door: &Door, name: &str, args: &Value, lone: bool) -> Result<Value, ()> {
         };
         // 바깥 문의 PR 칸과 결과 주소 칸은 주소만 받는다. 번호만 주면 CLI 가 자기 폴더의 git 저장소를 찾는다
         if door.remote.is_some()
-            && matches!(args, Value::Dict(d) if ["pr", "result"].iter().any(|k| d.get(*k).is_some_and(|p| !remote_url(p))))
+            && let Value::Dict(d) = args
+            && let Some(k) = ["pr", "result"].into_iter().find(|k| d.get(*k).is_some_and(|p| !remote_url(p)))
         {
-            return bad();
+            return bad(format!("{k} 는 https 주소만 받아요"));
         }
         if name == "capture" {
-            input = Some(capture_body(checked(name, args, false).ok_or(())?, &actor));
+            input = Some(capture_body(checked(name, args, false).map_err(|_| ())?, &actor));
         } else {
             // 명령 낱말 바로 뒤(`work claim --actor=…`). 바깥 문은 API 답을 그대로 받는다(`--json`, 실패해도 까닭이 stdout 에 온다)
             let at = name.split('_').count();
