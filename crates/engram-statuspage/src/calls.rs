@@ -164,10 +164,6 @@ fn pair(a: String, b: String) -> Value {
     Value::List(vec![Value::Str(a), Value::Str(b)])
 }
 
-fn tile_row(t: pages::Tile) -> Value {
-    Value::List(vec![t.0, Value::Str(t.1), Value::str(t.2)])
-}
-
 fn dates(d: (Date, Date)) -> Value {
     pair(d.0.iso(), d.1.iso())
 }
@@ -255,13 +251,6 @@ fn run(name: &str, a: &Args<'_>) -> Result<Value, Fail> {
         "edits.query_id" => edits::query_id(a.text(0, "s")?).map_or(Value::Null, |n| Value::int(n.into())),
         "edits.ops" => Value::List(edits::all_ops().map(op_value).collect()),
         "pages.const" => page_const(a.text(0, "name")?)?,
-        "pages.tile" => Value::Str(pages::tile(a.of(0, "t")?, a.of(1, "big")?, a.text(2, "line")?, a.text(3, "cls")?)?),
-        "pages.task_tile" => tile_row(pages::task_tile(a.of(0, "d")?)?),
-        "pages.event_tile" => tile_row(pages::event_tile(a.of(0, "d")?)?),
-        "pages.project_tile" => tile_row(pages::project_tile(a.of(0, "d")?)?),
-        "pages.retro_tile" => tile_row(pages::retro_tile(a.of(0, "d")?)?),
-        "pages.note_tile" => tile_row(pages::note_tile(a.of(0, "d")?)?),
-        "pages.bot_tile" => tile_row(pages::bot_tile(a.of(0, "d")?)?),
         "pages.review_rows" => Value::List(pages::review_rows(a.of(0, "rows")?, a.day(1, "today")?)?.into_iter().cloned().collect()),
         "pages.task_bujo" => {
             let [key, it, badge] = items(a.of(0, "row")?)? else { return Err(crash("TypeError: row").into()) };

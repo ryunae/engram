@@ -82,7 +82,7 @@ pub fn dev_picker_page(cards: &[Value]) -> R<String> {
     if html.is_empty() {
         html = r#"<p class="m">저장소가 없어요</p>"#.to_owned();
     }
-    Ok(format!(r#"<h1>개발</h1><p class="m">최근 변경순</p><div class="dbcards">{html}</div>"#))
+    Ok(format!(r#"<h1>개발</h1><div class="dbcards">{html}</div>"#))
 }
 
 /// 개발 보드의 뼈대. 머리(고르기 화면으로 돌아가기, 저장소 이름과 git 줄, 다른 저장소 확인 대기)만 여기서 그리고,

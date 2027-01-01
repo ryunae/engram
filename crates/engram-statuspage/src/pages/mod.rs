@@ -350,45 +350,6 @@ fn bar(n: i128, of: i128) -> String {
     )
 }
 
-/// 값들의 흐름을 보이는 꺾은선. 가장 큰 값이 맨 위다. 전부 0 이거나 값이 하나면 그리지 않는다.
-fn spark(vals: &[i128]) -> String {
-    let top = vals.iter().copied().max().unwrap_or(0);
-    if vals.len() < 2 || top <= 0 {
-        return String::new();
-    }
-    let said = format!("최근 {}일 {}", vals.len(), vals.iter().map(i128::to_string).collect::<Vec<_>>().join(", "));
-    let step = 60 / (vals.len() as i128 - 1);
-    let points: Vec<String> =
-        vals.iter().enumerate().map(|(i, v)| format!("{},{}", i as i128 * step, 15 - (*v).max(0) * 14 / top)).collect();
-    // 끝점은 길이 0 인 선이다. 둥근 끝과 non-scaling-stroke 덕에 가로로 늘어난 그림에서도 둥근 점으로 보인다
-    let end = points.last().cloned().unwrap_or_default();
-    format!(
-        r#"<svg class="spark" viewBox="0 0 60 16" preserveAspectRatio="none" role="img" aria-label="{said}"><title>{said}</title><polyline points="{}"/><polyline class="end" points="{end} {end}"/></svg>"#,
-        points.join(" ")
-    )
-}
-
-/// 꺾은선과 그 뜻 한 줄(「최근 7일 완료 21 | 오늘 3」). 좁은 화면은 `.w` 를 숨겨 「7일 완료 21」만 남긴다. 선이 없으면 글도 없다.
-fn spark_said(vals: &[i128], word: &str) -> String {
-    let line = spark(vals);
-    if line.is_empty() {
-        return line;
-    }
-    format!(
-        r#"{line}<span class="spk"><span class="w">최근 </span>{}일 {} {}<span class="w"> | 오늘 {}</span></span>"#,
-        vals.len(),
-        e(word),
-        vals.iter().sum::<i128>(),
-        vals.last().copied().unwrap_or(0)
-    )
-}
-
-/// 날짜별 값 목록의 끝 일곱 날.
-fn last7(v: &Value) -> R<Vec<i128>> {
-    let all = items(v)?;
-    all[all.len().saturating_sub(7)..].iter().map(num).collect()
-}
-
 fn mark_as(text: &str, cls: &str) -> String {
     format!(r#"<span class="{}">{}</span>"#, some_of(&["badge", cls], " "), e(text))
 }
@@ -496,9 +457,12 @@ fn place_of(it: &Value) -> R<&Value> {
     Ok(if truthy(project) { project } else { get(it, "area")? })
 }
 
+/// 제목과 흐린 곳 이름 사이의 빈칸(반각 폭). 줄이 바뀌면 앞 줄 끝에 남아, 다음 줄 글이 안으로 밀리지 않는다(margin 은 밀린다).
+const GAP: &str = "&ensp;";
+
 fn project_tag(it: &Value) -> R<String> {
     let place = place_of(it)?;
-    Ok(if truthy(place) { format!(r#" <span class="pj">{}</span>"#, e(s_of(place)?)) } else { String::new() })
+    Ok(if truthy(place) { format!("{GAP}<span class=\"pj\">{}</span>", e(s_of(place)?)) } else { String::new() })
 }
 
 fn counted(it: &Value) -> R<bool> {
@@ -1069,20 +1033,6 @@ mod tests {
         );
         let other = alarm_strip(&["백업 장애".to_owned(), "30일 넘게 수정 안 한 지식 노트 4개".to_owned()]);
         assert!(other.starts_with(r#"<a class="alarm" href="/status" "#), "보이는 줄이 다른 것이면 시스템 화면 맨 위로 {other}");
-    }
-
-    #[test]
-    fn spark_is_a_line_scaled_to_its_largest_value() {
-        // 일곱 값이 가로 0~60 에 고르게, 가장 큰 값이 맨 위(1), 0 이 맨 아래(15)다
-        let want = r#"<svg class="spark" viewBox="0 0 60 16" preserveAspectRatio="none" role="img" aria-label="최근 7일 0, 7, 14, 7, 0, 0, 14"><title>최근 7일 0, 7, 14, 7, 0, 0, 14</title><polyline points="0,15 10,8 20,1 30,8 40,15 50,15 60,1"/><polyline class="end" points="60,1 60,1"/></svg>"#;
-        assert_eq!(spark(&[0, 7, 14, 7, 0, 0, 14]), want);
-        assert_eq!(
-            spark_said(&[0, 7, 14, 7, 0, 0, 14], "완료"),
-            format!(r#"{want}<span class="spk"><span class="w">최근 </span>7일 완료 42<span class="w"> | 오늘 14</span></span>"#)
-        );
-        assert_eq!(spark_said(&[0, 0, 0], "완료"), "", "선이 없으면 글도 없다");
-        assert_eq!(spark(&[0, 0, 0]), "", "전부 0 이면 그리지 않는다");
-        assert_eq!(spark(&[5]), "", "값이 하나면 선이 아니다");
     }
 
     #[test]

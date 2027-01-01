@@ -736,7 +736,7 @@ pub fn tags_page(data: &Value, top: &Value, shown: usize) -> R<String> {
         let tag = es(t, "tag")?;
         lines += &format!(
             r#"<li><label><input type="checkbox" name="t" value="{tag}"> {tag}</label>{}{}{}</li>"#,
-            if truthy(at(t, "protected")?) { state_chip("보호") } else { String::new() },
+            if truthy(at(t, "protected")?) { r#"<span class="m">보호</span>"#.to_owned() } else { String::new() },
             each(t)?,
             bar(int_get(t, "n", 0)?, most)
         );
@@ -1018,7 +1018,7 @@ mod tests {
         let html = tags_page(&data, &Value::Null, PAGE_ROWS).unwrap();
         assert!(
             html.contains(&format!(
-                r#"<span class="state">보호</span><span class="m">8</span><span class="m">노트 8</span>{}</li>"#,
+                r#"<span class="m">보호</span><span class="m">8</span><span class="m">노트 8</span>{}</li>"#,
                 bar(8, 8)
             )),
             "{html}"

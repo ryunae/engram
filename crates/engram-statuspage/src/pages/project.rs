@@ -248,12 +248,15 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
     // 장소는 일정이 먼저다
     out += &if place { format!("{events}{tasks}") } else { format!("{tasks}{events}") };
     out += &said_card(&said)?;
-    let notes = at(d, "notes")?;
-    out += &card("note", "노트", cli::len(notes)?, &listed(items(notes)?, |it| dated(it), "노트가 없어요")?);
+    // 비어 있고 여기서 더할 수도 없는 구역(언급된 글, 노트, 연결)은 내지 않는다(UI 규칙 5)
+    let notes = items(at(d, "notes")?)?;
+    if !notes.is_empty() {
+        out += &card("note", "노트", notes.len(), &listed(notes, |it| dated(it), "")?);
+    }
     if !who {
-        let journal = at(d, "journal")?;
-        let inner = log_form(id)? + &listed(items(journal)?, |it| dated(it), "작업일지가 없어요")?;
-        out += &card("journal", "최근 작업일지", cli::len(journal)?, &inner);
+        let journal = items(at(d, "journal")?)?;
+        let list = if journal.is_empty() { String::new() } else { listed(journal, |it| dated(it), "")? };
+        out += &card("journal", "최근 작업일지", journal.len(), &(log_form(id)? + &list));
     }
     out += &links_card(&links, "")?;
     // 되돌릴 수 없는 단추는 매일 보는 머리 칸이 아니라 맨 아래 접힌 칸에 둔다(노트 더보기 메뉴와 같은 원칙)
@@ -266,6 +269,9 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
 
 /// 「언급된 글」: 본문에 이 행을 [[ ]] 나 @ 로 적은 노트, 작업일지, 할 일. 프로젝트, 영역, 거래처, 사람, 장소 페이지가 같이 쓴다.
 fn said_card(said: &[(&Value, &str)]) -> R<String> {
+    if said.is_empty() {
+        return Ok(String::new());
+    }
     let mut rows = Vec::new();
     for (x, _) in said {
         let it = at(x, "item")?;
@@ -278,8 +284,7 @@ fn said_card(said: &[(&Value, &str)]) -> R<String> {
             dim: false,
         });
     }
-    let list = if rows.is_empty() { r#"<p class="m">언급한 글이 없어요</p>"#.to_owned() } else { lrows(&rows) };
-    Ok(card("note", "언급된 글", rows.len(), &list))
+    Ok(card("note", "언급된 글", rows.len(), &lrows(&rows)))
 }
 
 /// 사람의 소속으로 고를 수 있는 행: 거래처, 프로젝트(이름순). names 는 /projects?subkinds= 의 답이다.

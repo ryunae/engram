@@ -243,7 +243,7 @@ pub fn search_page(rows: &Value, q: &str, kind: Option<&str>, today: Date, more:
     // 검색어 안 거르기(API 의 query.rs)를 쓰는 법 한 줄
     let head = r#"<div class="head"><h1>검색</h1></div>"#.to_owned()
         + &search_bar(q, None)
-        + r#"<p class="m">필터: tag:태그 area:영역 kind:task|note|event after:2026-12-01(그날부터) before:2027-01-01(그날 전까지) -제외할말</p>"#;
+        + r#"<details class="fold sfil"><summary>필터 쓰는 법</summary><p class="m">tag:태그 area:영역 kind:task|note|event after:2026-12-01(그날부터) before:2027-01-01(그날 전까지) -제외할말</p></details>"#;
     let href = |k: Option<&str>, n: Option<&str>| {
         let mut pairs = vec![("q", q)];
         pairs.extend(k.map(|k| ("k", k)));

@@ -4,7 +4,6 @@
 //! 정규식 크레이트를 넣지 않으려고 글 자르기 도우미(`between`, `cut_all`, `strip_tags` …)를 쓴다.
 
 use std::collections::HashMap;
-use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -611,14 +610,6 @@ fn day_card(s: &str) -> Option<(String, String)> {
     Some((format!("{a}/{b}"), rest[..rest.find("</section>")?].to_owned()))
 }
 
-pub fn tile(cls: &str, href: &str, name: &str, big: impl Display, line: &str) -> String {
-    format!(r#"<a class="{cls}" href="{href}"><span class="sub">{name}</span><b class="big">{big}</b><span class="sub">{line}</span></a>"#)
-}
-
-pub fn tiles_of(main: &str) -> String {
-    main.split(r#"<div class="tiles">"#).nth(1).unwrap().split("</div>").next().unwrap().to_owned()
-}
-
 /// `view_data(got, view="day", projects=None, notes=None, activity=None)`. 바꿀 칸은 `over` 에 둔다.
 pub fn view_data(got: &Value, over: Value) -> Value {
     let projects = json!({"project": [listed_row(1, "engram", json!({"todo": 1, "blocked": 1, "done": 1})),
@@ -989,12 +980,6 @@ pub fn has(h: impl AsRef<str>, n: impl AsRef<str>) {
 pub fn hasnt(h: impl AsRef<str>, n: impl AsRef<str>) {
     let (h, n) = (h.as_ref(), n.as_ref());
     assert!(!h.contains(n), "있으면 안 됨: {n}\n본문: {}", clip(h));
-}
-
-/// `pages.tile(t, *pages.<f>(d))`. `f` 는 `pages.task_tile` 같은 `--calls` 이름이다.
-pub fn shown_tile(c: &mut super::Calls, t: Value, f: &str, d: Value) -> String {
-    let r = c.ok(f, json!([d]));
-    c.ok("pages.tile", json!([t, r[0], r[1], r[2]])).as_str().unwrap().to_owned()
 }
 
 // ---- 파 browser 로 넘긴 시험의 입력. node 에 넘기던 글을 만든다 ----

@@ -1023,7 +1023,7 @@ fn has_tag(tags: &Value, tag: &str) -> R<bool> {
 fn board_page(c: &Ctx<'_>, view: &str, day: Option<Date>) -> R<Out> {
     let (ops, get, owner) = (c.ops, c.get, c.owner);
     let (lo, hi) = pages::period_bounds(view, day, today())?;
-    let (period, inbox, notes) = (format!("/period?from={lo}&to={hi}"), inbox_api(), "/items?kind=note&limit=5");
+    let (period, inbox) = (format!("/period?from={lo}&to={hi}"), inbox_api());
     let mut all = jobs!["period" => || get(&period)];
     if view == "day" {
         all.extend(jobs![
@@ -1031,6 +1031,18 @@ fn board_page(c: &Ctx<'_>, view: &str, day: Option<Date>) -> R<Out> {
             "daily" => move || daily_notes(get, lo),
             "types" => move || note_schemas(get),
             "record" => move || day_record(get, lo),
+            "projects" => move || no_books(projects(get, &HOME_KINDS)?),
+            "work" => move || work_read(get, "/work/now"),
+            "activity" => move || {
+                let mut kept = Vec::new();
+                for g in items(&get("/activity?days=7&per_actor=3")?)? {
+                    if !same(at(g, "actor")?, owner) {
+                        kept.push(g.clone());
+                    }
+                }
+                Ok(Value::List(kept))
+            },
+            "modules" => move || fetch_modules(&ops.tiles, 7),
         ]);
         if lo == today() {
             // 모듈 카드는 오늘 화면에만. 못 읽어도(옛 API) 대시보드는 그린다
@@ -1043,26 +1055,9 @@ fn board_page(c: &Ctx<'_>, view: &str, day: Option<Date>) -> R<Out> {
             all.extend(jobs!["highlights" => move || or_on_api(get(&format!("/highlights?day={lo}")), Value::Null)]);
         }
     }
-    if view != "day" && lo <= today() && today() <= hi {
-        // 칸이 있는 주간·월간에서, 오늘이 든 기간을 볼 때만 추이와 레벨을 읽는다. 둘 다 못 읽어도 그린다
-        all.extend(jobs!["trend" => move || work_read(get, "/trend"), "progress" => move || work_read(get, "/progress")]);
-    }
     all.extend(jobs![
         "routines" => move || routines(get, lo, hi),
-        "projects" => move || no_books(projects(get, &HOME_KINDS)?),
-        "notes" => move || get(notes),
         "triage" => move || Ok(Value::int(len(&get("/triage?limit=20")?)?)),
-        "work" => move || work_read(get, "/work/now"),
-        "activity" => move || {
-            let mut kept = Vec::new();
-            for g in items(&get("/activity?days=7&per_actor=3")?)? {
-                if !same(at(g, "actor")?, owner) {
-                    kept.push(g.clone());
-                }
-            }
-            Ok(Value::List(kept))
-        },
-        "modules" => move || fetch_modules(&ops.tiles, 7),
         "status" => move || ops.status(),
     ]);
     let Value::Dict(mut d) = fetch_concurrently(all)? else { return Err(crash("TypeError: d")) };
@@ -1080,10 +1075,11 @@ fn board_page(c: &Ctx<'_>, view: &str, day: Option<Date>) -> R<Out> {
         }
     }
     d.insert("module_chips".to_owned(), Value::Str(chips));
-    let modules = d.get("modules").unwrap_or(&Value::Null);
     let mut runs = Vec::new();
-    for t in items(&ops.tiles)? {
-        runs.extend(pages::run_rows(s_of(at(t, "title")?)?, at(modules, s_of(at(t, "slug")?)?)?)?);
+    if let Some(modules) = d.get("modules") {
+        for t in items(&ops.tiles)? {
+            runs.extend(pages::run_rows(s_of(at(t, "title")?)?, at(modules, s_of(at(t, "slug")?)?)?)?);
+        }
     }
     for (k, v) in [
         ("view", Value::str(view)),

@@ -135,7 +135,8 @@ fn people_test_place_page_puts_events_first() {
 fn people_test_project_page_has_said_card() {
     let w = Web::start(people());
     let main = w.main("/project/2");
-    in_order(&main, &[r#"<h2>언급된 글 <span class="c">1</span>"#, "가계부 정리 노트", r#"<h2>연결 <span class="c">0</span>"#]);
+    in_order(&main, &[r#"<h2>언급된 글 <span class="c">1</span>"#, "가계부 정리 노트"]);
+    hasnt(&main, r#"<h2>연결 <span"#); // 빈 칸은 그리지 않는다
     has(&main, "/canvas/2");
     hasnt(&main, "hpill");
     hasnt(&main, "data-wname");

@@ -21,15 +21,14 @@ pub fn view_ok(view: &str) -> bool {
 struct View {
     now: &'static str,
     other: &'static str,
-    undated: bool,
     grid: &'static str,
 }
 
 fn view_of(name: &str) -> R<View> {
     Ok(match name {
-        "day" => View { now: "오늘", other: "그날", undated: true, grid: "daily" },
-        "week" => View { now: "이번 주", other: "그 주", undated: false, grid: "week" },
-        "month" => View { now: "이번 달", other: "그 달", undated: true, grid: "month" },
+        "day" => View { now: "오늘", other: "그날", grid: "daily" },
+        "week" => View { now: "이번 주", other: "그 주", grid: "week" },
+        "month" => View { now: "이번 달", other: "그 달", grid: "month" },
         k => return Err(crash(format!("KeyError: {k}"))),
     })
 }
@@ -157,88 +156,6 @@ fn now_word(d: &Value) -> R<&'static str> {
     Ok(if day_at(d, "lo")? <= today && today <= day_at(d, "hi")? { v.now } else { v.other })
 }
 
-/// 숫자 칸 하나: `(big, line, cls)`.
-pub type Tile = (Value, String, &'static str);
-
-pub fn task_tile(d: &Value) -> R<Tile> {
-    let undated = view_of(s_of(at(d, "view")?)?)?.undated;
-    let rows = bujo_rows(at(d, "period")?, day_at(d, "lo")?, day_at(d, "hi")?, today_of(d)?, undated)?;
-    let count = |key: &str| rows.iter().filter(|r| r.0 == key).count();
-    let (n, late, done) = (left_count(&rows), count("carried"), count("done"));
-    if n == 0 && done == 0 {
-        return Ok((Value::int(0), format!("{} 없음", now_word(d)?), "empty"));
-    }
-    Ok((Value::int(n as i128), format!("밀림 {late} | {} 완료 {done}", now_word(d)?), if late > 0 { "hot" } else { "" }))
-}
-
-pub fn event_tile(d: &Value) -> R<Tile> {
-    let ev = items(at(at(d, "period")?, "events")?)?;
-    let Some(first) = ev.first() else { return Ok((Value::int(0), format!("{} 없음", now_word(d)?), "empty")) };
-    let rest = if ev.len() > 1 { format!(" 외 {}", ev.len() - 1) } else { String::new() };
-    if is(at(d, "view")?, "day") {
-        let lead = ev_lead(first)?;
-        let big = if lead.is_empty() { "종일".to_owned() } else { lead };
-        return Ok((Value::Str(big), format!("{}{rest}", s_of(at(first, "title")?)?), ""));
-    }
-    Ok((
-        Value::Str(format!("{}개", ev.len())),
-        format!("{} {}{rest}", cli::md(&Value::str(ev_on(first)?))?, str_of(at(first, "title")?)),
-        "",
-    ))
-}
-
-pub fn project_tile(d: &Value) -> R<Tile> {
-    let p = at(d, "projects")?;
-    let mut n = 0;
-    for r in items(at(p, "project")?)? {
-        n += i128::from(!matches!(at(r, "id")?, Value::Null));
-    }
-    let (client, repo) = (at(p, "client")?, at(p, "repo")?);
-    if n == 0 && !truthy(client) && !truthy(repo) {
-        return Ok((Value::int(0), "아직 없어요".to_owned(), "empty"));
-    }
-    Ok((Value::int(n), format!("거래처 {} | 저장소 {}", cli::len(client)?, cli::len(repo)?), ""))
-}
-
-fn ago(day: &Value, today: &Value) -> R<String> {
-    if !truthy(day) {
-        return Ok("날짜 없음".to_owned());
-    }
-    let (from, md) = (Date::of(s_of(today)?)?.since(Date::of(s_of(day)?)?), cli::md(day)?);
-    Ok(match from {
-        0 => "오늘".to_owned(),
-        1 => "어제".to_owned(),
-        _ => md,
-    })
-}
-
-pub fn retro_tile(d: &Value) -> R<Tile> {
-    let mut found = None;
-    for t in items(at(at(d, "notes")?, "tags")?)? {
-        if is(at(t, "tag")?, RETRO) {
-            found = Some(t);
-            break;
-        }
-    }
-    let Some(r) = found else { return Ok((Value::int(0), "아직 없어요".to_owned(), "empty")) };
-    let line = format!("{} | 전체 {}", ago(at(r, "last_day")?, at(at(d, "period")?, "today")?)?, str_of(at(r, "n")?));
-    Ok((at(r, "last_day_n")?.clone(), line, ""))
-}
-
-pub fn note_tile(d: &Value) -> R<Tile> {
-    let notes = at(d, "notes")?;
-    let mut counts: IndexMap<&str, &Value> = IndexMap::new();
-    for t in items(at(notes, "tags")?)? {
-        counts.insert(s_of(at(t, "tag")?)?, at(t, "n")?);
-    }
-    let rest = at(notes, "total")?;
-    if num(rest)? <= 0 {
-        return Ok((Value::int(0), "아직 없어요".to_owned(), "empty"));
-    }
-    let line = NOTE_CHIPS.iter().filter_map(|t| counts.get(t).map(|n| format!("{t} {}", str_of(n)))).collect::<Vec<_>>().join(" | ");
-    Ok((rest.clone(), if line.is_empty() { format!("종류 없음 {}", str_of(rest)) } else { line }, ""))
-}
-
 /// 오늘 DB 에 남은 기록 수. 「봇이 한 일」의 「N건」은 원문을 합치고 모듈 실행을 더한 줄 수라서 이 수와 다르다.
 /// 같은 이름으로 다른 수를 보이지 않게 여기서는 「기록」이라고 적는다.
 fn today_sum(groups: &Value) -> R<i128> {
@@ -249,123 +166,33 @@ fn today_sum(groups: &Value) -> R<i128> {
     Ok(n)
 }
 
-pub fn bot_tile(d: &Value) -> R<Tile> {
-    let groups = at(d, "activity")?;
-    let Some(first) = items(groups)?.first() else { return Ok((Value::str("기록 0"), "아직 없어요".to_owned(), "empty")) };
-    let (last, stamp) = (at(first, "actor")?, at(first, "last_at")?);
-    let shown_today = slice(s_of(stamp)?, 0, 10) == s_of(at(at(d, "period")?, "today")?)?;
-    let when = if shown_today { cli::hm(stamp)? } else { format!("마지막 {} {}", md10(stamp)?, cli::hm(stamp)?) };
-    Ok((Value::Str(format!("기록 {}", today_sum(groups)?)), format!("{when} {}{}", str_of(last), asked_today(groups)?), ""))
-}
-
-fn module_tile(m: &Value) -> R<Tile> {
-    if matches!(m, Value::Null) {
-        return Ok((Value::str("-"), "연결 안 됨".to_owned(), "empty"));
-    }
-    let counts = at(m, "counts")?;
-    if !truthy(counts) {
-        return Ok((Value::int(0), "아직 없어요".to_owned(), "empty"));
-    }
-    let list = items(counts)?;
-    let first = list.first().ok_or_else(|| crash("ValueError: counts"))?;
-    let mut bits = vec![s_of(at(first, "label")?)?.to_owned()];
-    for c in list.iter().skip(1) {
-        bits.push(format!("{} {}", str_of(at(c, "label")?), str_of(at(c, "n")?)));
-    }
-    Ok((at(first, "n")?.clone(), bits.join(" | "), ""))
-}
-
-fn fixed_tile(href: &str, name: &str, value: &str) -> Value {
-    Value::dict([("href", Value::str(href)), ("name", Value::str(name)), ("value", Value::str(value))])
+fn tile(href: &str, name: &str) -> Value {
+    Value::dict([("href", Value::str(href)), ("name", Value::str(name))])
 }
 
 pub fn bot_tile_row() -> Value {
-    fixed_tile("/bots", "봇이 한 일", "bot")
+    tile("/bots", "봇이 한 일")
 }
 
-/// 칸 목록. 값은 함수가 아니라 이름으로 둔다(`task`, `event`, `note`, `retro`, `project`, `bot`, 모듈은 `module` 과 `slug`).
+/// 화면 목록(주소, 이름). 메뉴와 대시보드 아래 둘러보기 줄이 쓴다. 모듈 칸은 `slug` 도 있다.
 pub fn board_tiles(mods: &Value) -> R<Value> {
     let mut out = vec![
-        fixed_tile("/tasks", "할 일", "task"),
-        fixed_tile("/events", "일정", "event"),
-        fixed_tile("/notes", "노트", "note"),
-        fixed_tile("/retro", RETRO, "retro"),
-        fixed_tile("/projects", KINDS_PAGE, "project"),
+        tile("/tasks", "할 일"),
+        tile("/events", "일정"),
+        tile("/notes", "노트"),
+        tile("/retro", RETRO),
+        tile("/projects", KINDS_PAGE),
     ];
     for t in items(mods)? {
         let slug = at(t, "slug")?;
         out.push(Value::dict([
             ("href", Value::Str(format!("/m/{}", str_of(slug)))),
             ("name", at(t, "title")?.clone()),
-            ("value", Value::str("module")),
             ("slug", slug.clone()),
         ]));
     }
     out.push(bot_tile_row());
     Ok(Value::List(out))
-}
-
-fn tile_value(t: &Value, d: &Value) -> R<Tile> {
-    match s_of(at(t, "value")?)? {
-        "task" => task_tile(d),
-        "event" => event_tile(d),
-        "note" => note_tile(d),
-        "retro" => retro_tile(d),
-        "project" => project_tile(d),
-        "bot" => bot_tile(d),
-        _ => module_tile(at(at(d, "modules")?, s_of(at(t, "slug")?)?)?),
-    }
-}
-
-/// 추이 선 없는 칸. 화면은 `tile_with` 를 쓰고, 이 이름은 시험이 부른다.
-#[cfg(any(test, feature = "testing"))]
-pub fn tile(t: &Value, big: &Value, line: &str, cls: &str) -> R<String> {
-    tile_with(t, big, line, cls, "")
-}
-
-/// 칸 끝에 추이 선을 붙인다. 선이 없으면 `tile` 과 같은 글자다.
-fn tile_with(t: &Value, big: &Value, line: &str, cls: &str, spark: &str) -> R<String> {
-    Ok(format!(
-        r#"<a class="{}" href="{}"><span class="sub">{}</span><b class="big">{}</b><span class="sub">{}</span>{spark}</a>"#,
-        some_of(&["tile", cls], " "),
-        es(t, "href")?,
-        es(t, "name")?,
-        e(&str_of(big)),
-        e(line)
-    ))
-}
-
-/// 레벨 칸. 추이 선 자리에 다음 레벨까지 찬 만큼을 막대로 둔다. 누르면 주간 리뷰로 간다.
-fn level_tile(p: &Value) -> R<String> {
-    let (into, per) = (num(at(p, "into")?)?, num(at(p, "per_level")?)?);
-    tile_with(&fixed_tile("/review", "레벨", "level"), at(p, "level")?, &format!("다음까지 {}", per - into), "", &bar(into, per))
-}
-
-/// 칸의 최근 7일 추이 선. 할 일은 끝낸 수, 노트는 남긴 수, 봇은 소유자를 뺀 이름표의 합이다. 추이를 못 읽었으면 빈 글이다.
-fn tile_spark(kind: &str, trend: &Value, owner: &Value) -> R<String> {
-    if !truthy(trend) {
-        return Ok(String::new());
-    }
-    Ok(match kind {
-        "task" => spark_said(&last7(at(trend, "done")?)?, "완료"),
-        "note" => spark_said(&last7(at(trend, "notes")?)?, "노트"),
-        "bot" => {
-            let mut sum: Vec<i128> = Vec::new();
-            for g in items(at(trend, "by_actor")?)? {
-                if same(at(g, "actor")?, owner) {
-                    continue;
-                }
-                let n = last7(at(g, "n")?)?;
-                if sum.is_empty() {
-                    sum = n;
-                } else {
-                    sum.iter_mut().zip(n).for_each(|(a, b)| *a += b);
-                }
-            }
-            spark_said(&sum, "기록")
-        }
-        _ => String::new(),
-    })
 }
 
 /// `task_row(*row, project=True)`.
@@ -927,7 +754,7 @@ fn day_grid(d: &Value, tiles: &Value, plan: &Agenda<'_>, lo: Date, hi: Date, tod
                     }
                 }
             }
-            let tag = format!(r#" <a class="pj" href="/project/{key}">{}</a>"#, e(name));
+            let tag = format!("{GAP}<a class=\"pj\" href=\"/project/{key}\">{}</a>", e(name));
             groups.entry(name).or_default().push(tuck(i, task_row_tagged(r.0, r.1, &r.2, true, &tag)?));
         }
     }
@@ -1132,7 +959,7 @@ fn date_li(day: Date, events: &[&Value], todo: usize, today: Date) -> R<String> 
     ))
 }
 
-fn month_grid(d: &Value, lo: Date, hi: Date, today: Date, word: &str) -> R<String> {
+fn month_grid(d: &Value, lo: Date, hi: Date, today: Date) -> R<String> {
     let p = at(d, "period")?;
     let events = at(p, "events")?;
     let mut by_day: IndexMap<&str, Vec<&Value>> = IndexMap::new();
@@ -1165,7 +992,8 @@ fn month_grid(d: &Value, lo: Date, hi: Date, today: Date, word: &str) -> R<Strin
     let mut notes = Vec::new();
     for t in NOTE_TYPES {
         if let Some(c) = counts.get(t).filter(|c| truthy(c)) {
-            notes.push(bujo_li(Some("note"), &format!("{word} {}", str_of(c)), "", &typ(t), "", &Value::Null, "")?);
+            let href = e(&format!("/notes?{}", engram_core::py::urlencode(&[("tag", t)])));
+            notes.push(bujo_li(Some("note"), &format!(r#"<a href="{href}">{t}</a>"#), &mark(&str_of(c)), "", "", &Value::Null, "")?);
         }
     }
     let (mut left, mut done) = (Vec::new(), Vec::new());
@@ -1260,24 +1088,6 @@ pub fn board(d: &Value, tiles: &Value) -> R<String> {
     let day = view == "day";
     let plan = if day { Some(agenda(d)?) } else { None };
     let legend = format!(r#"<p class="key">기호{key}</p>"#);
-    let numbers = if day {
-        String::new()
-    } else {
-        // 추이는 오늘이 든 기간을 볼 때만 붙인다. 지난 기간에 「최근 7일」이 붙으면 헷갈린다
-        let now = Date::of(s_of(at(p, "today")?)?)?;
-        let trend = if lo <= now && now <= hi { get(d, "trend")? } else { &Value::Null };
-        let mut list = String::new();
-        for x in items(tiles)? {
-            let (big, line, kind) = tile_value(x, d)?;
-            list += &tile_with(x, &big, &line, kind, &tile_spark(s_of(at(x, "value")?)?, trend, get(d, "owner")?)?)?;
-        }
-        // 레벨은 지금의 값이라 화면이 오늘이 든 기간에만 읽어 온다. 못 읽었으면 칸이 없다
-        let level = get(d, "progress")?;
-        if truthy(level) {
-            list += &level_tile(level)?;
-        }
-        format!(r#"<div class="tiles">{list}</div>"#)
-    };
     let shown = Date::of(s_of(at(p, "today")?)?)?;
     let now = if lo <= shown && shown <= hi {
         String::new()
@@ -1305,7 +1115,7 @@ pub fn board(d: &Value, tiles: &Value) -> R<String> {
     let (attn, body) = match &plan {
         Some(plan) => day_grid(d, tiles, plan, lo, hi, today, word)?,
         None if view == "week" => (String::new(), week_grid(d, lo, today)?),
-        None => (String::new(), month_grid(d, lo, hi, today, word)?),
+        None => (String::new(), month_grid(d, lo, hi, today)?),
     };
     // 주간 보기에서 그 주의 리뷰로 간다(앞날의 주에는 리뷰가 없다)
     let review = if view == "week" && lo <= shown {
@@ -1315,7 +1125,7 @@ pub fn board(d: &Value, tiles: &Value) -> R<String> {
     };
     let rates = if plan.is_none() && view == "week" { week_rates(at(d, "routines")?)? + &review } else { String::new() };
     Ok(format!(
-        r#"{head}{}{numbers}{attn}{quick}{rates}<div class="grid {}">{body}</div>{legend}<p class="f">백업 {} | 복원 점검 {} | <a href="/status">상태 <span class="{cls}">{}</span></a></p>"#,
+        r#"{head}{}{attn}{quick}{rates}<div class="grid {}">{body}</div>{legend}<p class="f">백업 {} | 복원 점검 {} | <a href="/status">상태 <span class="{cls}">{}</span></a></p>"#,
         search_bar("", Some((view, lo, hi, shown))),
         v.grid,
         e(&short_time(at(s, "backup_at")?)?),
@@ -1327,26 +1137,6 @@ pub fn board(d: &Value, tiles: &Value) -> R<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tiles_draw_the_last_seven_days_of_their_own_count() {
-        let trend = json::loads(
-            r#"{"days": [], "done": [9, 9, 1, 2, 3, 4, 5, 6, 7], "notes": [0, 0, 0, 0, 0, 0, 0, 0, 0],
-                "by_actor": [{"actor": "me", "n": [9, 9, 9, 9, 9, 9, 9, 9, 9]}, {"actor": "a", "n": [0, 0, 1, 0, 0, 0, 0, 0, 2]},
-                             {"actor": "b", "n": [0, 0, 1, 0, 0, 0, 0, 0, 0]}]}"#,
-        )
-        .unwrap();
-        let me = Value::str("me");
-        assert_eq!(tile_spark("task", &trend, &me).unwrap(), spark_said(&[1, 2, 3, 4, 5, 6, 7], "완료"), "끝 일곱 날만");
-        assert_eq!(tile_spark("note", &trend, &me).unwrap(), "", "전부 0 이면 선이 없다");
-        assert_eq!(tile_spark("bot", &trend, &me).unwrap(), spark_said(&[2, 0, 0, 0, 0, 0, 2], "기록"), "봇은 소유자를 빼고 더한다");
-        assert_eq!(tile_spark("event", &trend, &me).unwrap(), "", "추이가 없는 칸");
-        assert_eq!(tile_spark("task", &Value::Null, &me).unwrap(), "", "추이를 못 읽었으면 숫자만");
-        let t = fixed_tile("/tasks", "할 일", "task");
-        let plain = tile(&t, &Value::int(3), "밀림 0", "").unwrap();
-        assert_eq!(tile_with(&t, &Value::int(3), "밀림 0", "", "").unwrap(), plain, "선이 없으면 전과 같은 글자다");
-        assert!(tile_with(&t, &Value::int(3), "밀림 0", "", "<svg/>").unwrap().ends_with("<svg/></a>"));
-    }
 
     #[test]
     fn week_shows_routine_rates_above_the_days() {
