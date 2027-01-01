@@ -225,7 +225,7 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
             Err(f) => return line.fail(f),
         },
     };
-    // 바깥 읽기 문의 토큰(remote)은 여섯 GET 경로만 지나가고, 그 여섯은 아래에서 걸러진 길로만 간다
+    // 바깥 읽기 문의 토큰(remote)은 일곱 GET 경로만 지나가고, 그 일곱은 아래에서 걸러진 길로만 간다
     let remote = who.as_ref().is_some_and(crate::token::Who::remote);
     // 론도 토큰(rondo)은 두 GET 경로만 지나가고, 연결 스위치가 열려 있을 때만 아래에서 걸러진 길로 간다
     let rondo = who.as_ref().is_some_and(crate::token::Who::rondo);
@@ -322,6 +322,9 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
                     ("/item", Ok(())) => line.call(Box::pin(app.item_remote(&q)), Done::Code(200)).await,
                     ("/agenda", Ok(())) => line.call(Box::pin(app.agenda(&q, true)), Done::Code(200)).await,
                     ("/todos", Ok(())) => line.call(Box::pin(app.todos(&q, true)), Done::Code(200)).await,
+                    // 작업판 모듈이 꺼졌거나 빌드에 없으면 위(`api_off`)에서 이미 404 다
+                    #[cfg(feature = "work")]
+                    ("/work", Ok(())) => line.call(Box::pin(app.work_remote(&q)), Done::Code(200)).await,
                     (_, Err(f)) => line.fail(f),
                     _ => line.fail(reject("token_scope")),
                 };

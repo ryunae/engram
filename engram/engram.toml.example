@@ -36,7 +36,7 @@ password_file = "~/.secrets/postgres-engram_share.pw"
 # host = "mcp.example.com"        # 바깥 이름. 요청의 Host 가 이것과 같아야 한다
 # token_sha256 = "<16진수 64자>"
 # read_token_file = "~/engram/tokens/mcp-read"     # 로그인 손님의 읽기(remote 범위 토큰)
-# actor = "claude-cloud"                           # 작업판 쓰기 이름표. write_token_file 과 함께 적는다
+# actor = "claude-cloud"                           # 작업판 이름표. write_token_file 과 함께 적으면 작업판 도구 다섯(목록 포함)이 열린다
 # write_token_file = "~/engram/tokens/mcp-work"    # 그 이름표의 work 범위 토큰. 읽기 토큰과 다른 토큰
 # allow_from = ["160.79.104.0/21"]                 # 입구가 적은 X-Forwarded-For 가 이 안일 때만
 #

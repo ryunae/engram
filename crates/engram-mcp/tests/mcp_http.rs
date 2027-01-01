@@ -1,5 +1,5 @@
 //! 바깥 문(`engram-mcp-http`). 임시 폴더에 실행 파일 사본과 가짜 engram-cli 를 두고 빈 포트에 띄워 HTTP 로 본다.
-//! 가짜 CLI 는 부름을 적고, 받은 환경을 찍거나(status, work), 실패하거나(search, work post), 긴 글을 낸다(get). API 와 DB 는 쓰지 않는다.
+//! 가짜 CLI 는 부름을 적고, 받은 환경을 찍거나(status, work), 실패하거나(search, work post, 모르는 프로젝트), 긴 글을 낸다(get). API 와 DB 는 쓰지 않는다.
 //! OAuth 시험의 가짜 `tailscale` 은 whois 에 기기 둘(등록한 폰, 등록 안 한 상자)을 답한다.
 //! 거르기(민감 글, 휴지통, 지운 번호)는 API 가 한다. 그 시험은 engram-api 의 `remote_api.rs` 다.
 
@@ -64,7 +64,11 @@ impl Door {
                  status) echo \"token=$ENGRAM_TOKEN config=$ENGRAM_CONFIG leak=${{LEAK:-none}}\" ;;\n\
                  search) echo \"http://10.0.0.1:8765 db_error\" >&2; echo half; exit 3 ;;\n\
                  get) awk 'BEGIN {{ for (i = 0; i < 100001; i++) printf \"가\" }}' ;;\n\
-                 work) case \"$2\" in post) echo '{{\"error\": \"claimed\"}}'; echo \"http://10.0.0.1:8765\" >&2; exit 1 ;; *) echo \"token=$ENGRAM_TOKEN\" ;; esac ;;\nesac\n",
+                 work) case \"$*\" in\n\
+                   *--project=가린*) echo \"## 그런 프로젝트가 없어요: 가린\"; echo \"10.0.0.1\" >&2; exit 3 ;;\n\
+                   *--project=없는*) echo '{{\"error\": \"unknown_project\", \"project\": \"없는\", \"candidates\": [{{\"id\": 9, \"name\": \"숨긴 곳\"}}]}}'; exit 3 ;;\n\
+                 esac\n\
+                 case \"$2\" in post) echo '{{\"error\": \"claimed\"}}'; echo \"http://10.0.0.1:8765\" >&2; exit 1 ;; *) echo \"token=$ENGRAM_TOKEN pwd=$(pwd)\" ;; esac ;;\nesac\n",
                 log.display()
             ),
         )
@@ -190,10 +194,12 @@ fn six_tools_and_a_bare_child() {
     // 원고 도구는 이 문에 없다
     let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ms_context", "arguments": {"id": 1}}}));
     assert_eq!(r.json()["error"]["code"], -32602);
-    // 쓰기 도구도 이 문에 없다. 목록에도 없고 불러도 자식을 띄우지 않는다
+    // 작업판 도구(목록 포함)와 쓰기 도구도 이 문에 없다. 목록에도 없고 불러도 자식을 띄우지 않는다
     for (name, arguments) in [
         ("remember", json!({"title": "x", "kind": "선호"})),
         ("capture", json!({"kind": "task", "title": "x", "said_by": "user"})),
+        ("work_list", json!({"repo": "o/n"})),
+        ("work_add", json!({"title": "x", "repo": "o/n"})),
         ("work_post", json!({"id": 1, "text": "x"})),
         ("work_claim", json!({"id": 1})),
         ("set", json!({"id": 1, "version": 1, "status": "done"})),
@@ -343,7 +349,10 @@ fn writer_opens_only_the_work_board() {
     let d = Door::with(|tmp, _| writer(tmp));
     let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).json();
     let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["search", "get", "status", "agenda", "todos", "brief", "work_add", "work_post", "work_claim", "work_done"]);
+    assert_eq!(
+        names,
+        ["search", "get", "status", "agenda", "todos", "brief", "work_list", "work_add", "work_post", "work_claim", "work_done"]
+    );
     // 기억·접수·항목 바꾸기는 쓰기 이름표가 있어도 열지 않는다
     for (name, arguments) in [
         ("remember", json!({"title": "x", "kind": "선호"})),
@@ -353,14 +362,33 @@ fn writer_opens_only_the_work_board() {
         let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}));
         assert_eq!(r.json()["error"]["code"], -32602, "{name}");
     }
-    // 쓰기는 설정의 이름표와 work 토큰, 읽기는 손님의 토큰이다
+    // 쓰기는 설정의 이름표와 work 토큰, 읽기(작업판 목록 포함)는 손님의 토큰이다. 자식은 늘 루트 폴더에서 돈다
     let r = d.tool("work_add", json!({"title": "표 만들기", "repo": "owner/name", "goal": "표"}));
-    assert_eq!(text_of(&r), (json!(false), format!("{NOTE}\ntoken={}", token(3))));
+    assert_eq!(text_of(&r), (json!(false), format!("{NOTE}\ntoken={} pwd=/", token(3))));
     assert!(text_of(&d.tool("status", json!({}))).1.contains(&format!("token={} ", token(1))));
+    let r = d.tool("work_list", json!({"repo": "owner/name"}));
+    assert_eq!(text_of(&r), (json!(false), format!("{NOTE}\ntoken={} pwd=/", token(1))));
+    // 저장소 없는 일은 프로젝트만 준다. 폴더의 git 저장소는 붙지 않는다(루트 폴더)
+    let r = d.tool("work_add", json!({"title": "메뉴판 고치기", "project": "매장"}));
+    assert_eq!(text_of(&r), (json!(false), format!("{NOTE}\ntoken={} pwd=/", token(3))));
+    let r = d.tool("work_list", json!({"project": "매장", "repo": "owner/name"}));
+    assert_eq!(text_of(&r).0, json!(false));
+    // 모르는 프로젝트(가린 것도 같다)는 한 줄이고 후보를 싣지 않는다. 쓰기의 거절 답에서도 후보를 뺀다
+    assert_eq!(text_of(&d.tool("work_list", json!({"project": "가린"}))), (json!(true), "모르는 프로젝트예요".to_owned()));
+    let r = d.tool("work_add", json!({"title": "x", "project": "없는"}));
+    assert_eq!(
+        text_of(&r),
+        (json!(true), format!("Engram 이 답하지 못했어요\n{NOTE}\n{{\"error\": \"unknown_project\", \"project\": \"없는\"}}"))
+    );
     // 봇이 이름표를 고르지 못하고, PR 칸은 https 주소만이다(번호면 CLI 가 자기 폴더의 git 을 본다)
     let bad = [
         ("work_claim", json!({"id": 41, "actor": "user"})),
         ("work_add", json!({"title": "x"})),
+        ("work_add", json!({"title": "x", "project": " ", "repo": ""})),
+        ("work_add", json!({"title": "x", "project": 3})),
+        ("work_list", json!({})),
+        ("work_list", json!({"project": ""})),
+        ("work_list", json!({"repo": "o/n", "actor": "user"})),
         ("work_post", json!({"id": 41, "text": "x", "pr": "12"})),
         ("work_post", json!({"id": 41, "text": "x", "pr": "http://github.com/o/n/pull/12"})),
         ("work_post", json!({"id": 41, "text": "x", "pr": "https://github.com/o/n/pull/12 x"})),
@@ -374,8 +402,13 @@ fn writer_opens_only_the_work_board() {
     assert_eq!(
         d.spawned(),
         [
-            "work add --json --actor=claude-cloud --goal=표 --title=표 만들기 --repo=owner/name",
+            "work add --json --actor=claude-cloud --goal=표 --repo=owner/name --title=표 만들기",
             "status",
+            "work list --repo=owner/name",
+            "work add --json --actor=claude-cloud --project=매장 --title=메뉴판 고치기",
+            "work list --project=매장 --repo=owner/name",
+            "work list --project=가린",
+            "work add --json --actor=claude-cloud --project=없는 --title=x",
             "work post --json --actor=claude-cloud --pr=https://github.com/o/n/pull/12 --text=--actor=user -- 41"
         ]
     );
@@ -517,7 +550,8 @@ fn oauth_login_needs_a_listed_device_on_the_tailnet() {
         text_of(&r.json())
     };
     assert!(call(&access, "status", json!({})).1.contains(&format!("token={} ", token(4))));
-    assert_eq!(call(&access, "work_claim", json!({"id": 41})).1, format!("{NOTE}\ntoken={}", token(3)));
+    assert_eq!(call(&access, "work_claim", json!({"id": 41})).1, format!("{NOTE}\ntoken={} pwd=/", token(3)));
+    assert_eq!(call(&access, "work_list", json!({"repo": "o/n"})).1, format!("{NOTE}\ntoken={} pwd=/", token(4)));
 
     // 갱신하면 새 짝이 오고, 새 접근 토큰도 된다
     let r = token_call(form(&[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("client_id", &client)]));

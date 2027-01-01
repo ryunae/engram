@@ -3,7 +3,7 @@
 //! - 127.0.0.1 의 한 포트(설정 `[mcp] url`, `http://127.0.0.1:<포트>`)만 듣는다. 바깥에는 HTTPS 입구(터널, 리버스 프록시 등)를 앞에 둔다.
 //!   설정에 `[mcp]` 칸이 없으면 시작하지 않는다.
 //! - 도구는 읽기 여섯(search, get, status, agenda, todos, brief)이 기본이다. 설정에 `actor` 와 `write_token_file` 이 있으면
-//!   작업판 넷(work_add, work_post, work_claim, work_done)을 더 연다(`lib.rs` 의 `REMOTE_READS`, `REMOTE_WRITES`).
+//!   작업판 다섯(work_list, work_add, work_post, work_claim, work_done)을 더 연다(`lib.rs` 의 `REMOTE_READS`, `REMOTE_WORK`).
 //!   같은 폴더의 `engram-cli` 를 띄우고, DB 에도 API 에도 직접 붙지 않는다.
 //! - 손님 확인은 두 가지이고 하나 이상 있어야 한다.
 //!   고정 토큰: `Authorization: Bearer egt_…` 의 sha256 이 `[mcp] token_sha256` 과 같아야 한다(상수 시간 비교). 그 토큰은 `remote` 범위로 만들고

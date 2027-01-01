@@ -141,7 +141,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("PUT", "/item", WRITE),
     ("PUT", "/type", WRITE),
     // 작업판
-    ("GET", "/work", READ),
+    // 목록만 바깥 문에 열린다(가린 일을 뺀 길, `work_remote`)
+    ("GET", "/work", OPEN),
     ("GET", "/work/start", READ),
     ("GET", "/work/now", READ),
     ("GET", "/work/overview", READ),
