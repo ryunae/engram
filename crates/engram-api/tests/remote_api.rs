@@ -950,8 +950,9 @@ fn remote_work_list_hides_the_same_things() {
     for path in ["/work/start?actor=mybot&session=s1", "/work/board?repo=o/r", "/work/now", "/work/unsaid?actor=mybot&session=s1"] {
         assert_eq!(get(&remote, path), scope, "{path}");
     }
-    for path in ["/work/add", "/work/post", "/work/claim", "/work/done", "/work/touch", "/work/release"] {
-        let body = json!({"actor": "mybot", "session": "s1", "id": menu, "text": "x", "items": [{"title": "x"}], "evidence": "x"});
+    for path in ["/work/add", "/work/post", "/work/claim", "/work/done", "/work/touch", "/work/release", "/work/report"] {
+        let body =
+            json!({"actor": "mybot", "session": "s1", "id": menu, "text": "x", "items": [{"title": "x"}], "evidence": "x", "report": "x"});
         assert_eq!(api.call("POST", path, Some(&body), &[("Authorization", &remote)]), scope, "{path}");
     }
 }
@@ -1035,13 +1036,24 @@ fn outside_actor_writes_do_not_reach_hidden_work() {
         db.scalar(&format!("select count(distinct project_id) from core.items where id in ({shop}, {outside_task}, {repo_task})")).unwrap(),
         "1"
     );
+    // 바깥 이름표가 맡길 봇을 안 주면 자기 몫이다. 저장소 없는 일도 작업판 일이라 사람 할 일 목록에 섞이지 않는다
+    let props =
+        |id: i64| db.scalar(&format!("select props ->> 'for' || ' ' || core.work_task(id) from core.items where id = {id}")).unwrap();
+    assert_eq!(
+        (props(outside_task), props(repo_task), props(shop)),
+        ("claude-cloud true".into(), "claude-cloud true".into(), String::new())
+    );
+    let handed = made(add("claude-cloud", "o8", json!({"project": "가게", "items": [{"title": "넘긴 일", "for": "mybot"}]})));
+    assert_eq!(props(handed), "mybot true", "다른 봇에게 넘길 때는 준 이름표");
+    let (st, out) = add("claude-cloud", "o9", json!({"project": "가게", "items": [{"title": "x", "for": "오타봇"}]}));
+    assert_eq!((st, &out["error"]), (400, &json!("unknown_actor")), "{out}");
 
     // 잡기·글·끝내기·놓기: 가린 일은 없는 번호와 같은 404
     let write = |actor: &str, path: &str, id: i64| {
-        let body = json!({"actor": actor, "session": "s1", "id": id, "text": "x", "evidence": "x"});
+        let body = json!({"actor": actor, "session": "s1", "id": id, "text": "x", "evidence": "x", "report": "x"});
         api.post(path, &body)
     };
-    for path in ["/work/claim", "/work/post", "/work/done", "/work/release"] {
+    for path in ["/work/claim", "/work/post", "/work/done", "/work/release", "/work/report"] {
         assert_eq!(write("claude-cloud", path, secret), (404, json!({"error": "not_found"})), "{path}");
         assert_eq!(write("claude-cloud", path, secret), write("claude-cloud", path, 999_999), "{path}");
     }

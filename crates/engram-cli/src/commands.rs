@@ -547,7 +547,13 @@ fn work_command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             work_id(vec![
                 Arg::opt("--evidence").req().help("끝났다는 증거: 시험 결과, 머지 커밋, 결과물 경로"),
                 Arg::opt("--text").help("작업일지"),
+                Arg::opt("--report").help("본문 맨 위에 둘 보고: 결론 한 줄, 된 일, 사용자가 할 일"),
+                Arg::opt("--result").help("PR 이 아닌 결과물 주소(문서, 시안). http(s) 주소"),
             ]),
+        ),
+        "work report" => (
+            "사용자가 쓴 할 일 본문 맨 위에 보고만 넣기. 상태, 날, 담당은 그대로",
+            work_id(vec![Arg::opt("--report").req().help("보고: 결론 한 줄, 된 일, 사용자가 할 일")]),
         ),
         "work release" => (
             "내려놓기와 인계",
@@ -730,7 +736,7 @@ fn leaves(group: &str) -> Vec<&'static str> {
         "type" => vec!["put", "body"],
         "routine" => vec!["add", "set", "pause", "resume", "remove", "check", "uncheck", "list"],
         #[cfg(feature = "work")]
-        "work" => vec!["start", "list", "add", "plan", "claim", "post", "done", "release", "touch", "unsaid", "settle"],
+        "work" => vec!["start", "list", "add", "plan", "claim", "post", "done", "report", "release", "touch", "unsaid", "settle"],
         #[cfg(feature = "manuscript")]
         "ms" => vec![
             "init",

@@ -3019,6 +3019,29 @@ mod work_cli {
     }
 
     #[test]
+    fn test_done_sends_report_and_result() {
+        let w = W::new();
+        w.route("POST", "/work/done", 200, json!({"item": work_row(5, "일", "done", json!({})), "document_id": null}));
+        let (rc, _, err) =
+            work(&w, &["done", "5", "--evidence", "됨", "--report", "**결론: 됐어요**", "--result", "https://docs.example/a"]);
+        assert_eq!(rc, 0, "{err}");
+        assert_eq!((&w.sent()["report"], &w.sent()["result"]), (&json!("**결론: 됐어요**"), &json!("https://docs.example/a")));
+    }
+
+    #[test]
+    fn test_report_puts_only_the_report() {
+        let w = W::new();
+        w.route("POST", "/work/report", 200, json!({"item": work_row(7, "내 일", "ready", json!({})), "document_id": null}));
+        let (rc, out, err) = work(&w, &["report", "7", "--report", "보고"]);
+        assert_eq!(rc, 0, "{err}");
+        assert!(out.starts_with("## 보고를 넣었어요: "), "{out}");
+        assert_eq!((&w.sent()["id"], &w.sent()["report"]), (&json!(7), &json!("보고")));
+        assert!(w.sent().get("evidence").is_none() && w.sent().get("text").is_none());
+        // 보고 없이는 보내지 않는다
+        assert_eq!(work(&w, &["report", "7"]).0, 2);
+    }
+
+    #[test]
     fn test_release_force() {
         let w = W::new();
         w.route("POST", "/work/release", 200, json!({"item": work_row(5, "일", "ready", json!({})), "document_id": null}));
