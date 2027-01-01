@@ -24,6 +24,11 @@ impl Cells {
         Cells { code: Code::BadData, head: "data.", map }
     }
 
+    /// 봉투 없이 온 본문. 칸 이름 앞에 붙일 말이 없다.
+    pub fn plain(map: Map<String, Value>) -> Cells {
+        Cells { code: Code::BadData, head: "", map }
+    }
+
     pub fn bad(&self, key: &str, why: impl Into<String>) -> Refusal {
         Refusal { code: self.code, field: format!("{}{key}", self.head), detail: why.into() }
     }

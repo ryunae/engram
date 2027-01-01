@@ -11,7 +11,8 @@ use crate::fail::{D, R, bad};
 
 impl App {
     /// 연결의 지금 상태(`core.module_switch`). 론도는 실을 기억 수(`marked`), 살아 있는 론도 토큰(`tokens`),
-    /// 마지막으로 시작 안내를 받아 간 때(`last_read`)를 더한다(`core.rondo_state`).
+    /// 마지막으로 시작 안내를 받아 간 때(`last_read`)를 더한다(`core.rondo_state`). PM 은 볼 수 있는 프로젝트 수(`projects`)와
+    /// 살아 있는 PM 토큰(`tokens`)을 더한다(`core.pm_state`).
     pub async fn door_state(&self, module: &'static str) -> R {
         let sql = match module {
             "rondo" => format!(
@@ -19,6 +20,7 @@ impl App {
                 lit_str(engram_core::module::RONDO_TAG),
                 lit_str(engram_core::module::REMOTE_HIDE)
             ),
+            "pm" => format!("select core.pm_state({})", crate::reads::hide_sql()),
             _ => format!("select core.module_switch({})", lit_str(module)),
         };
         let mut out = self.sj(&sql).await?;

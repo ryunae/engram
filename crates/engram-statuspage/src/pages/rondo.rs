@@ -5,6 +5,7 @@
 //!
 //! 같은 줄 모양으로 할 일 화면에 「AI가 끝낸 일」([`rondo_lines_card`], `GET /rondo/lines`, 최근 7일)을 붙이고, 봇이 한 일 화면에
 //! 「론도 연결」 켜고 끄기([`rondo_door`], `GET /rondo`, 동작 door)와 그 아래 접은 「론도가 읽는 기억」(`GET /rondo/memories`)을 둔다.
+//! 같은 모양의 「PM 연결」([`pm_door`], `GET /pm`, 동작 pm_door)도 여기서 그린다.
 
 use super::*;
 
@@ -206,13 +207,34 @@ pub fn rondo_door(st: &Value, mems: &Value, today: Date) -> R<String> {
     if !truthy(st) {
         return Ok(String::new());
     }
-    let on = matches!(get(st, "on")?, Value::Bool(true));
     let fold = rondo_mems(mems)?;
     let mut meta = Vec::new();
     if fold.is_empty() {
         meta.push(format!("론도가 읽는 기억 {}개", int_get(st, "marked", 0)?));
     }
     meta.extend(when(get(st, "last_read")?, today).map(|t| format!("마지막으로 읽음 {t}")));
+    door_card(st, "rondo", "론도 연결", &meta, &fold)
+}
+
+/// 봇이 한 일 화면의 「PM 연결」. `st` 는 `GET /pm`(못 읽었으면 null, 카드가 없다). 모양은 [`rondo_door`] 와 같고 PM 이 볼 수 있는
+/// 프로젝트 수와 PM 토큰을 마지막으로 쓴 때를 적는다.
+pub fn pm_door(st: &Value, today: Date) -> R<String> {
+    if !truthy(st) {
+        return Ok(String::new());
+    }
+    let mut meta = vec![format!("PM이 보는 프로젝트 {}개", int_get(st, "projects", 0)?)];
+    let used = items(get(st, "tokens")?)?.iter().filter_map(|t| match get(t, "last_used_at") {
+        Ok(Value::Str(s)) => date::here_of(s).map(|at| (at, s)),
+        _ => None,
+    });
+    let last = used.max_by_key(|(at, _)| (at.date, at.hm())).map(|(_, s)| Value::str(s));
+    meta.extend(last.and_then(|s| when(&s, today)).map(|t| format!("마지막으로 읽음 {t}")));
+    door_card(st, "pm", "PM 연결", &meta, "")
+}
+
+/// 바깥 연결 카드 하나. 줄에 지금 상태, `meta`, 켜고 끄기 단추가 있고 그 아래 `fold` 를 붙인다.
+fn door_card(st: &Value, name: &str, title: &str, meta: &[String], fold: &str) -> R<String> {
+    let on = matches!(get(st, "on")?, Value::Bool(true));
     let no_token = items(get(st, "tokens")?).is_ok_and(<[Value]>::is_empty);
     let chip = if no_token { state_chip("토큰 없음") } else { String::new() };
     // 아래 줄은 비어도 둔다. 켜고 끄기가 실패하면 edit.js 가 그 자리에 적는다
@@ -221,9 +243,9 @@ pub fn rondo_door(st: &Value, mems: &Value, today: Date) -> R<String> {
         if on { "켜짐" } else { "꺼짐" },
         if chip.is_empty() { chip } else { format!(" {chip}") },
         e(&meta.join(" | ")),
-        switch("rondo", "론도 연결", on)
+        switch(name, title, on)
     );
-    Ok(card_opt("rondo", "론도 연결", "", &body, Opt { anchor: "rondo-door", ..Opt::default() }))
+    Ok(card_opt(name, title, "", &body, Opt { anchor: &format!("{name}-door"), ..Opt::default() }))
 }
 
 /// 「론도가 읽는 기억」 접기. `m` 은 `GET /rondo/memories`(`{total, items: [{id, title, tags}]}`, 새것부터)이다.
@@ -357,6 +379,23 @@ mod tests {
         assert!(got.contains(r#"href="https://room.example/#j8""#) && got.contains("engram | 12/27"), "PR 없으면 작업실로 {got}");
         assert!(got.contains("&lt;b&gt;봇&lt;/b&gt;") && !got.contains("<b>봇"), "받은 글자는 글자로 {got}");
         assert!(!got.contains("class=\"dim\"") && got.contains("그 밖 21개"), "{got}");
+    }
+
+    /// PM 연결 카드: 못 읽었으면 없다. 볼 수 있는 프로젝트 수와 토큰 가운데 마지막으로 쓴 때를 적고, 토큰이 없으면 칩을 단다.
+    #[test]
+    fn pm_door_card() {
+        assert_eq!(pm_door(&Value::Null, day()).unwrap(), "");
+        let on = pm_door(
+            &board(
+                r#"{"on": true, "projects": 9, "tokens": [{"id": 3, "last_used_at": "2026-12-29T01:05:00Z"}, {"id": 4, "last_used_at": null}]}"#,
+            ),
+            day(),
+        )
+        .unwrap();
+        assert!(on.contains(r#"id="pm-door""#) && on.contains(r#"aria-checked="true" aria-label="PM 연결" data-door="pm""#), "{on}");
+        assert!(on.contains("PM이 보는 프로젝트 9개 | 마지막으로 읽음 10:05") && !on.contains("토큰 없음"), "{on}");
+        let off = pm_door(&board(r#"{"on": false, "projects": 0, "tokens": []}"#), day()).unwrap();
+        assert!(off.contains(">꺼짐") && off.contains("토큰 없음") && !off.contains("마지막으로"), "{off}");
     }
 
     /// 론도 연결 카드: 못 읽었으면 없다. 켜짐과 꺼짐은 단추의 aria-checked 이고, 토큰이 없으면 칩, 기억 수와 마지막으로 읽은 때를 한 줄로.

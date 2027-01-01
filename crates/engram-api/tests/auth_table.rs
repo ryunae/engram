@@ -3,7 +3,15 @@
 //! 표의 길이 사라지면 실패한다. 새 길을 만들면 여기 한 줄을 더하고 범위마다 기대를 정한다.
 //!
 //! 표는 지금 동작을 적는다. 권한을 바꾸면 이 표도 같이 바꿔야 시험이 지난다(바꾼 것이 PR 에 드러나게).
-#![cfg(all(feature = "manuscript", feature = "work", feature = "agent", feature = "ledger", feature = "rondo", feature = "libretto"))]
+#![cfg(all(
+    feature = "manuscript",
+    feature = "work",
+    feature = "agent",
+    feature = "ledger",
+    feature = "rondo",
+    feature = "libretto",
+    feature = "pm"
+))]
 
 mod common;
 
@@ -15,23 +23,27 @@ use engram_testkit::db::{TestDb, base};
 use engram_testkit::{Tmp, json};
 use sha2::{Digest, Sha256};
 
-/// 열: 토큰 없음, read, write(read+write), owner(주인 이름표), remote, rondo. 글자: `P` 통과(401·403 이 아님), `1` 401, `3` 403.
+/// 열: 토큰 없음, read, write(read+write), owner(주인 이름표), remote, rondo, pm. 글자: `P` 통과(401·403 이 아님), `1` 401, `3` 403.
 /// rondo 열의 두 길(`/brief`, `/memories`)은 연결이 닫혀 있으면 404 connection_off 라 `P` 다. 열고 닫은 답은 `rondo_api` 시험이 본다.
-const COLS: [&str; 6] = ["없음", "read", "write", "owner", "remote", "rondo"];
+/// pm 열의 세 길도 처음엔 닫혀 있어 404 connection_off(`P`)다. 열고 닫은 답은 `pm_api` 시험이 본다.
+const COLS: [&str; 7] = ["없음", "read", "write", "owner", "remote", "rondo", "pm"];
 
 /// 바깥 문(remote)에도 열린 읽기.
-const OPEN: &str = "PPPPP3";
+const OPEN: &str = "PPPPP33";
 /// 보통 읽기. 토큰이 없어도 된다(운영은 쓰기만 토큰 강제).
-const READ: &str = "PPPP33";
+const READ: &str = "PPPP333";
 /// 론도 토큰도 지나가는 읽기(시작 안내, 기억 목록). 시작 안내는 바깥 문에도 열려 있다.
-const RONDO_OPEN: &str = "PPPPPP";
-const RONDO_READ: &str = "PPPP3P";
+const RONDO_OPEN: &str = "PPPPPP3";
+const RONDO_READ: &str = "PPPP3P3";
 /// 주인 범위가 있어야 하는 읽기(공유 목록, 장부, 연결 상태).
-const OWNER_READ: &str = "133P33";
+const OWNER_READ: &str = "133P333";
 /// 보통 쓰기(write, 또는 write 가 품는 work).
-const WRITE: &str = "13PP33";
+const WRITE: &str = "13PP333";
 /// 주인만 쓰기. 길의 범위(owner·장부)로 막든 처리기의 이름표 비교(`App::owner`)로 막든 답은 같다.
-const OWNER_WRITE: &str = "133P33";
+const OWNER_WRITE: &str = "133P333";
+
+/// PM 토큰과 주인만(프로젝트 읽기, 확정한 점검 남기기).
+const PM_OPEN: &str = "133P33P";
 
 const TABLE: &[(&str, &str, &str)] = &[
     // http.rs 가 바로 받는 읽기
@@ -261,6 +273,12 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/libretto/send", OWNER_WRITE),
     ("POST", "/libretto/skip", OWNER_WRITE),
     ("POST", "/libretto/switch", OWNER_WRITE),
+    // PM 연결. 상태와 여닫기는 주인만
+    ("GET", "/pm", OWNER_READ),
+    ("GET", "/pm/projects", PM_OPEN),
+    ("GET", "/pm/project", PM_OPEN),
+    ("POST", "/pm/record", PM_OPEN),
+    ("POST", "/pm/switch", OWNER_WRITE),
 ];
 
 fn hex(b: &[u8]) -> String {
@@ -305,6 +323,7 @@ fn every_route_answers_as_the_table_says() {
         Some(make(&db, 3, "user", &["read", "owner"])),
         Some(make(&db, 4, "mybot", &["remote"])),
         Some(make(&db, 5, "mybot", &["rondo"])),
+        Some(make(&db, 6, "mybot", &["pm"])),
     ];
     let mut wrong = Vec::new();
     for (method, path, want) in TABLE {

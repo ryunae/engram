@@ -199,6 +199,44 @@ impl Module for Libretto {
     }
 }
 
+/// PM 연결. 여러 프로젝트를 한곳에서 점검하는 도구(다른 저장소, 같은 맥)가 엔그램의 프로젝트와 할 일을 읽고, 사람이 확정한
+/// 점검과 정한 결정을 그 프로젝트의 작업일지에 한 줄씩 남긴다. 프로젝트와 할 일의 원본은 엔그램이다. PM 토큰(범위 `pm`)은
+/// [`PM_GETS`] 두 길과 [`PM_RECORD`] 만 쓰고, 스위치가 닫혀 있으면 셋 다 404 `connection_off` 다. 할 일을 만들거나 고치거나
+/// 끝내는 길은 없다. 스위치 읽기(`GET /pm`, PM 토큰 목록이 든다)와 바꾸기(`POST /pm/switch`)는 주인만이다.
+struct Pm;
+
+impl Module for Pm {
+    fn name(&self) -> &'static str {
+        "pm"
+    }
+    fn title(&self) -> &'static str {
+        "PM 연결"
+    }
+    fn api(&self) -> &'static [&'static str] {
+        &["/pm"]
+    }
+    /// 자기 화면은 없다. 스위치는 옛 화면 봇이 한 일(`/bots`)의 「PM 연결」 카드에 있다. PM 의 화면은 그쪽 저장소에 있다.
+    fn screens(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn read_scope(&self, path: &str) -> &'static str {
+        if PM_GETS.contains(&path) { "pm" } else { "owner" }
+    }
+    fn write_scope(&self, path: &str) -> &'static str {
+        if path == PM_RECORD { "pm" } else { "owner" }
+    }
+    fn door(&self) -> bool {
+        true
+    }
+}
+
+/// pm 범위(PM 토큰)에 열리는 GET 경로. 글자 그대로 같아야 한다. 가릴 태그([`REMOTE_HIDE`])와 가린 영역은 뺀다.
+/// `/projects`·`/project` 를 열지 않는 까닭: 그 답에는 노트 본문과 가린 것까지 든다.
+pub const PM_GETS: [&str; 2] = ["/pm/projects", "/pm/project"];
+
+/// pm 범위에 열리는 쓰기 하나. 확정한 점검이나 정한 결정을 프로젝트의 작업일지에 한 줄 남긴다.
+pub const PM_RECORD: &str = "/pm/record";
+
 /// rondo 범위(론도 토큰)에 열리는 GET 경로. 글자 그대로 같아야 한다. 그 밖은 모두 403 token_scope 다.
 /// 두 길 모두 [`RONDO_TAG`] 가 붙은 확인된 기억만 내고, 가릴 태그([`REMOTE_HIDE`])와 가린 영역은 뺀다.
 pub const RONDO_GETS: [&str; 2] = ["/brief", "/memories"];
@@ -231,7 +269,7 @@ const LEDGER_OWNER_WRITES: [&str; 13] = [
 ];
 
 /// 이 저장소가 아는 모듈 전부.
-pub static ALL: [&dyn Module; 6] = [&Manuscript, &Work, &Agent, &Ledger, &Rondo, &Libretto];
+pub static ALL: [&dyn Module; 7] = [&Manuscript, &Work, &Agent, &Ledger, &Rondo, &Libretto, &Pm];
 
 /// API 경로를 가진 모듈(켜졌는지는 보지 않는다). 코어 경로면 없다.
 pub fn api_owner(path: &str) -> Option<&'static dyn Module> {
@@ -279,7 +317,9 @@ fn read_scope_in(all: &[&'static dyn Module], path: &str) -> &'static str {
 /// 가릴 태그([`REMOTE_HIDE`])가 붙은 글은 안 보인다. 아무것도 품지 않고 아무도 이 범위의 거르기를 타지 않는다.
 /// rondo 는 론도 연결([`Rondo`])의 범위다. remote 처럼 혼자만 쓰고 [`RONDO_GETS`] 두 경로만 열리며, 연결 스위치가
 /// 닫혀 있으면 그 둘도 404 다. 아무것도 품지 않는다(owner 는 품지만 owner 토큰이 이 범위의 거르기를 타지는 않는다).
-pub const SCOPES: [&str; 9] = ["read", "work", "write", "owner", "ledger", "ledger_inbox", "ledger_owner", "remote", "rondo"];
+/// pm 은 PM 연결([`Pm`])의 범위다. 혼자만 쓰고 [`PM_GETS`] 두 읽기와 [`PM_RECORD`] 쓰기 하나만 열리며, 스위치가 닫혀 있으면
+/// 셋 다 404 다. 아무것도 품지 않는다.
+pub const SCOPES: [&str; 10] = ["read", "work", "write", "owner", "ledger", "ledger_inbox", "ledger_owner", "remote", "rondo", "pm"];
 
 /// remote 범위에 열리는 GET 경로. 글자 그대로 같아야 한다(`/item/versions` 는 아니다).
 pub const REMOTE_GETS: [&str; 7] = ["/find", "/item", "/health", "/agenda", "/todos", "/brief", "/work"];
@@ -376,7 +416,7 @@ mod tests {
     fn missing_means_all_on() {
         for text in ["", "[modules]\n", "x = 1\n"] {
             let (m, warn) = of(text);
-            assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo", "libretto"], "{text:?}");
+            assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo", "libretto", "pm"], "{text:?}");
             assert!(warn.is_empty());
             assert!(!m.api_off("/ms/tree") && !m.screen_off("/write"));
         }
@@ -386,7 +426,7 @@ mod tests {
     fn only_built_modules_stay_on() {
         let (m, gone) = Modules::all_on().only(&["work"]);
         assert_eq!(m.names(), ["work"]);
-        assert_eq!(gone, ["manuscript", "agent", "ledger", "rondo", "libretto"]);
+        assert_eq!(gone, ["manuscript", "agent", "ledger", "rondo", "libretto", "pm"]);
         assert!(m.api_off("/ms/tree") && m.screen_off("/ai") && !m.api_off("/work/now"));
         let (m, gone) = of("[modules]\nenabled = [\"agent\"]\n").0.only(&["manuscript", "work", "agent"]);
         assert_eq!((m.names(), gone), (vec!["agent"], vec![]), "설정이 끈 모듈은 빌드에 있어도 꺼진 채");
@@ -416,10 +456,10 @@ mod tests {
         assert_eq!(m.names(), ["work"]);
         assert_eq!(warn.len(), 2);
         let (m, warn) = of("[modules]\nenabled = \"work\"\n");
-        assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo", "libretto"]);
+        assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo", "libretto", "pm"]);
         assert_eq!(warn.len(), 1);
         let (m, warn) = of("modules = 1\n");
-        assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo", "libretto"]);
+        assert_eq!(m.names(), ["manuscript", "work", "agent", "ledger", "rondo", "libretto", "pm"]);
         assert_eq!(warn.len(), 1);
     }
 
@@ -471,8 +511,8 @@ mod tests {
         for p in ["/privatex", "/items", "/file", "/find", "/health", "/ms/tree", "/work/overview", "/agent/runs"] {
             assert_eq!(read_scope_in(&all, p), "read", "{p}");
         }
-        // 장부와 바깥 연결(론도, 리베레토) 말고는 모두 read 다(봇의 read 토큰이 하던 읽기가 그대로 된다)
-        for m in ALL.iter().filter(|m| !matches!(m.name(), "ledger" | "rondo" | "libretto")) {
+        // 장부와 바깥 연결(론도, 리베레토, PM) 말고는 모두 read 다(봇의 read 토큰이 하던 읽기가 그대로 된다)
+        for m in ALL.iter().filter(|m| !matches!(m.name(), "ledger" | "rondo" | "libretto" | "pm")) {
             for h in m.api() {
                 assert_eq!(read_scope(h), "read", "{}", m.name());
                 assert_eq!(read_scope(&format!("{h}/x")), "read", "{}", m.name());
@@ -532,7 +572,7 @@ mod tests {
         assert_eq!((read_scope("/rondo"), write_scope("/rondo/switch")), ("owner", "owner"));
         assert!(needs_token(read_scope("/rondo")) && needs_token(write_scope("/rondo/switch")));
         let doors: Vec<&str> = ALL.iter().filter(|m| m.door()).map(|m| m.name()).collect();
-        assert_eq!(doors, ["rondo", "libretto"]);
+        assert_eq!(doors, ["rondo", "libretto", "pm"]);
         // 론도 토큰이 읽는 두 길은 코어 경로다(모듈이 꺼져도 다른 봇은 그대로 읽는다)
         assert!(RONDO_GETS.iter().all(|p| api_owner(p).is_none()));
         assert!(SCOPES.contains(&"rondo"));
@@ -555,6 +595,21 @@ mod tests {
         assert!(!SCOPES.contains(&"libretto"));
         let (m, _) = of("[modules]\nenabled = [\"rondo\"]\n");
         assert!(m.api_off("/libretto/send") && !m.api_off("/rondo"));
+    }
+
+    #[test]
+    fn pm_opens_three_paths_and_keeps_the_rest_for_the_owner() {
+        for p in PM_GETS {
+            assert_eq!((api_owner(p).map(|m| m.name()), read_scope(p), write_scope(p)), (Some("pm"), "pm", "owner"), "{p}");
+        }
+        assert_eq!((read_scope(PM_RECORD), write_scope(PM_RECORD)), ("owner", "pm"));
+        for p in ["/pm", "/pm/switch", "/pm/projects/", "/pm/new"] {
+            assert_eq!((read_scope(p), write_scope(p)), ("owner", "owner"), "{p}");
+        }
+        assert!(api_owner("/pmx").is_none());
+        assert!(needs_token("pm") && SCOPES.contains(&"pm"));
+        let (m, _) = of("[modules]\nenabled = [\"work\"]\n");
+        assert!(m.api_off("/pm/projects") && m.api_off("/pm/record") && !m.api_off("/projects"));
     }
 
     #[test]

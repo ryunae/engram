@@ -73,6 +73,8 @@ const MODULES: &[(&str, Screens)] = &[
     // 론도 연결은 따로 쪽이 없다. 대시보드 「AI 작업」 카드(DAY_CARDS), 할 일의 「AI가 끝낸 일」, 봇이 한 일(/bots)의 켜고 끄기로 나뉜다(pages/rondo.rs)
     ("rondo", no_screens),
     ("libretto", libretto::route),
+    // PM 연결도 쪽이 없다. 봇이 한 일(/bots)의 켜고 끄기 카드뿐이고 점검 화면은 PM 쪽에 있다
+    ("pm", no_screens),
 ];
 
 fn no_screens(_: &Ctx<'_>, _: &str) -> Option<R<Out>> {
@@ -1634,6 +1636,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         let Some(day) = asked.map_or(Some(now), parse_day).filter(|d| *d <= now) else { return missing() };
         // 론도 연결 켜고 끄기는 오늘 화면에만 둔다(론도를 켠 설정에서만)
         let rondo = day == now && ops.modules.is_on("rondo");
+        let pm = day == now && ops.modules.is_on("pm");
         // 봇 묶음은 되돌릴 수 있는 7일 안의 날만 붙인다. 고른 날까지 닿게 묻고 그날 것만 봇마다 접어 둔다(pages::set_fold)
         let back = now.since(day);
         let sets = format!("/sets?days={}&limit=200", back + 1);
@@ -1644,11 +1647,12 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             "door" => move || if rondo { or_on_api(get("/rondo"), Value::Null) } else { Ok(Value::Null) },
             // 론도가 읽는 기억(론도 토큰의 /memories 와 같은 목록). 못 읽으면 카드 줄에 수만 남는다
             "mems" => move || if rondo { or_on_api(get("/rondo/memories"), Value::Null) } else { Ok(Value::Null) },
+            "pm" => move || if pm { or_on_api(get("/pm"), Value::Null) } else { Ok(Value::Null) },
             "sets" => move || if back < pages::SET_DAYS { or_on_api(get(&sets), Value::Null) } else { Ok(Value::Null) },
         ])?;
         // 쓰기 거절은 봇 요청의 기록이라 오늘 「봇이 한 일」에 두되, 제목과 한 일 아래 맨 끝에 놓는다
         let rejects = pages::rejects_line(&Value::dict([("rejects", at(&got, "rejects")?.clone())]))?;
-        let door = pages::rondo_door(at(&got, "door")?, at(&got, "mems")?, now)?;
+        let door = pages::rondo_door(at(&got, "door")?, at(&got, "mems")?, now)? + &pages::pm_door(at(&got, "pm")?, now)?;
         return page(
             "봇이 한 일",
             pages::bots_day_page(at(&got, "day")?, owner, day, now, at(&got, "work")?, &door, at(&got, "sets")?)? + &rejects,

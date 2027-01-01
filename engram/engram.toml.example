@@ -81,10 +81,10 @@ hide_retro_titles = false
 # url = "http://127.0.0.1:8767/example/tile"
 
 # 켤 기능 모듈. 이 표나 enabled 가 없으면 모두 켠다. 이름은 manuscript(원고, /ms·/write), work(작업판, /work·/dev), agent(AI 담당, /agent),
-# ledger(회계, /ledger), rondo(론도 연결, /rondo), libretto(리베레토 연결, /libretto). 두 연결은 켜도 처음엔 닫혀 있고 새 화면 「연결」에서 주인이 연다.
+# ledger(회계, /ledger), rondo(론도 연결, /rondo), libretto(리베레토 연결, /libretto), pm(PM 연결, /pm). 세 연결은 켜도 처음엔 닫혀 있고 화면에서 주인이 연다.
 # 꺼진 모듈은 API 가 404 no_route 로 답하고, 화면은 없는 페이지이며 메뉴에서 빠진다. DB 의 데이터는 그대로 남는다. 바꾸면 API 와 화면을 다시 띄운다.
 # [modules]
-# enabled = ["manuscript", "work", "agent", "ledger", "rondo", "libretto"]
+# enabled = ["manuscript", "work", "agent", "ledger", "rondo", "libretto", "pm"]
 
 # 리베레토 연결(libretto). 주인이 노트에서 고른 글만 리베레토 초안으로 보낸다. 이 칸이 없거나 틀리면 보내지 않는다.
 # url 은 받는 길, 끝 / 까지. https 만(http 는 127.0.0.1 시험만). 사용자 정보, ?, # 이 든 주소는 받지 않는다.

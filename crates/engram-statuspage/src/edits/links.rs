@@ -49,6 +49,11 @@ pub(super) fn door(e: &Edit, owner: &str) -> R<Api> {
     Ok(("POST", "/rondo/switch", merged(vec![("actor", Value::str(owner))], &e.changes)))
 }
 
+/// PM 연결 스위치. [`door`] 와 같다.
+pub(super) fn pm_door(e: &Edit, owner: &str) -> R<Api> {
+    Ok(("POST", "/pm/switch", merged(vec![("actor", Value::str(owner))], &e.changes)))
+}
+
 pub(super) fn area_link(e: &Edit, owner: &str) -> R<Api> {
     link_body(e, owner, "area")
 }
