@@ -179,7 +179,10 @@ fn pg_watchdog_functions() {
     w.api(Some(health(Some(false))));
     w.tick();
     t.check("U1 설정 파일이 없으면 API 를 부르지 않음", w.read("fake/curl.log").is_empty() && w.untouched());
-    put(&w.home.join("engram/config/engram.toml"), "engram_url = \"http://127.0.0.1:2\"\nstatus_url = \"http://127.0.0.1:3\"\n");
+    put(
+        &w.home.join("engram/config/engram.toml"),
+        "engram_url = \"http://127.0.0.1:2\"   # 값 뒤 \"주석\"\nstatus_url = \"http://127.0.0.1:3\"\n",
+    );
     w.tick();
     w.tick();
     let curl = w.read("fake/curl.log");
