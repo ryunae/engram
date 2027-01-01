@@ -101,11 +101,17 @@ fn type_card(t: &Value) -> R<String> {
     } else {
         r#"<p class="m">이 틀은 여기서 고치지 않아요</p>"#.to_owned()
     };
+    // 그 틀의 글에 DB 가 늘 붙이는 태그. 여기서 고치지는 않는다. 옛 API 는 tags 를 주지 않는다
+    let tags = match get(t, "tags")? {
+        Value::List(l) if !l.is_empty() => format!(" | 늘 붙는 태그 {}", l.iter().map(str_of).collect::<Vec<_>>().join(", ")),
+        _ => String::new(),
+    };
     Ok(format!(
-        r#"<section class="card tframe"><h2>{}</h2><p class="m">{} 틀 | 칸 {}개</p>{list}{add}</section>"#,
+        r#"<section class="card tframe"><h2>{}</h2><p class="m">{} 틀 | 칸 {}개{}</p>{list}{add}</section>"#,
         e(&name),
         e(kind_name),
-        props.len()
+        props.len(),
+        e(&tags)
     ))
 }
 
@@ -134,8 +140,8 @@ mod tests {
     fn types_page_offers_only_safe_changes() {
         let types = json::loads(
             r#"[{"name": "고객", "kind": "project", "subkinds": ["client"], "statuses": [], "version": 2, "props": [{"name": "담당", "format": "text"}]},
-                {"name": "루틴", "kind": "note", "subkinds": [], "statuses": [], "version": 1, "props": [{"name": "r1", "label": "물", "format": "select", "options": ["했음"]}]},
-                {"name": "독<서>", "kind": "note", "subkinds": [], "statuses": [], "version": 3, "body": "{{title}}\n<b>{{date}}</b>", "props": [
+                {"name": "루틴", "kind": "note", "subkinds": [], "statuses": [], "version": 1, "tags": [], "props": [{"name": "r1", "label": "물", "format": "select", "options": ["했음"]}]},
+                {"name": "독<서>", "kind": "note", "subkinds": [], "statuses": [], "version": 3, "tags": ["민<감", "나"], "body": "{{title}}\n<b>{{date}}</b>", "props": [
                     {"name": "state", "label": "상태", "format": "select", "options": ["읽는 중", "다 읽음"], "required": true},
                     {"name": "쪽", "format": "number"}, {"name": "아무", "format": "multiselect"}, {"name": "끝", "format": "check"}]}]"#,
         )
@@ -164,6 +170,9 @@ mod tests {
             "{html}"
         );
         assert!(html.contains("maxlength=\"40000\">\n{{title}}\n&lt;b&gt;{{date}}&lt;/b&gt;</textarea>"), "{html}");
+        // 늘 붙는 태그는 정해 둔 틀에만 보인다. 옛 API 처럼 tags 가 없어도 된다
+        assert_eq!(html.matches("늘 붙는 태그").count(), 1, "{html}");
+        assert!(html.contains(r#"<p class="m">노트 틀 | 칸 4개 | 늘 붙는 태그 민&lt;감, 나</p>"#), "{html}");
         // 폰에서 접는 스위치는 칸 목록 바로 앞에, 보이는 칸 수로
         assert!(html.contains(r#"<details class="moresw tfold"><summary>칸 4개</summary></details><ul class="irows tprops">"#), "{html}");
         assert_eq!(html.matches("tfold").count(), 3, "{html}");
