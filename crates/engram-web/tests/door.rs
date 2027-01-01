@@ -239,12 +239,13 @@ fn band_shows_what_the_old_screen_shows_in_the_same_order() {
     let html = page.text();
     let tag = band_tag(&html).unwrap_or_else(|| panic!("{html}"));
     // 옛 화면 띠와 같은 줄, 같은 차례(늘 켜 두는 완전 삭제 스위치 줄은 맨 뒤). 띠 글은 첫 줄과 나머지 수다
-    let lines = ["감시 ALERT", "백업 장애", "토큰 만료 임박 1개", "30일 넘게 수정 안 한 지식 노트 4개", "완전 삭제 스위치 열림 2시간째"];
+    let lines =
+        ["감시 멈춤 알림", "백업 장애", "토큰 만료 임박 1개", "30일 넘게 수정 안 한 지식 노트 4개", "완전 삭제 스위치 열림 2시간째"];
     assert!(tag.starts_with("<a class=\"band\" href=\"https://old.example:8769/status\""), "{tag}");
     assert!(tag.contains(&format!("data-count=\"{}\"", lines.len())), "{tag}");
     assert!(tag.contains(&format!("title=\"{}\"", lines.join("\n"))), "{tag}");
     assert!(tag.contains(&format!("aria-label=\"시스템 확인 필요: {}\"", lines.join(", "))), "{tag}");
-    assert!(html.contains("<b>시스템 확인 필요</b><span>감시 ALERT 외 4건</span>"), "{html}");
+    assert!(html.contains("<b>시스템 확인 필요</b><span>감시 멈춤 알림 외 4건</span>"), "{html}");
     assert!(html.contains("class=\"bandw\" role=\"status\""));
     // 띠 재료는 주인 토큰으로 읽는다
     let owner = format!("Bearer {OWNER_TOKEN}");

@@ -275,7 +275,7 @@ impl Band {
         let sd = &self.sd;
         let mut out = Vec::new();
         if sd.join("ALERT").exists() || sd.join("halted").exists() {
-            out.push("감시 ALERT".to_owned());
+            out.push("감시 멈춤 알림".to_owned());
         }
         let all = incidents::read(sd);
         let open = incidents::open(&all);
