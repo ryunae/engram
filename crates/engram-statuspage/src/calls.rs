@@ -297,6 +297,7 @@ fn run(name: &str, a: &Args<'_>) -> Result<Value, Fail> {
         "pages.short_time" => Value::Str(pages::short_time(a.of(0, "iso")?)?),
         "pages.made_line" => Value::Str(pages::made_line(a.of(0, "it")?, a.of(1, "owner")?, a.day(2, "today")?)?),
         "pages.area_rows" => Value::List(pages::area_rows(a.of(0, "it")?, a.of(1, "choices")?)?),
+        "pages.area_box" => Value::Str(pages::area_box(a.of(0, "it")?, a.of(1, "choices")?)?),
         "pages.run_rows" => Value::List(pages::run_rows(a.text(0, "title")?, a.of(1, "m")?)?),
         "pages.board_tiles" => pages::board_tiles(a.of(0, "mods")?)?,
         "pages.parse_month" => pages::parse_month(a.text(0, "s")?).map_or(Value::Null, |d| Value::Str(d.iso())),

@@ -212,7 +212,14 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
             let mut body = with_id(a)?;
             body.insert("evidence".to_owned(), a.get("evidence").clone());
             put_if(&mut body, "text", a, "text");
+            put_if(&mut body, "report", a, "report");
+            put_if(&mut body, "result", a, "result");
             state_post("/work/done", body)
+        }
+        "work report" => {
+            let mut body = with_id(a)?;
+            body.insert("report".to_owned(), a.get("report").clone());
+            state_post("/work/report", body)
         }
         "work release" => {
             let mut body = with_id(a)?;
@@ -342,7 +349,8 @@ const NOTE_LINES: usize = 12;
 
 type R<T> = Result<T, Stop>;
 
-fn work_line(it: &Value) -> R<String> {
+/// 작업판 일 한 줄(`- #id 제목 | 단계 | 담당 | ~잡은 기한 | PR`). `work list`, `work start` 와 드라이브 우편함의 「읽을 것」 목록이 같이 쓴다.
+pub fn work_line(it: &Value) -> R<String> {
     let assignee = get_or(it, "assignee")?;
     let props = at(it, "props")?;
     let by = if truthy(assignee) { assignee } else { get_or(props, "for")? };
@@ -491,6 +499,7 @@ pub fn render(name: &str, d: &Value) -> R<String> {
         "work claim" => render_work_claim(d)?,
         "work post" => format!("## 남겼어요: {}", work_line_tail(at(d, "item")?)?),
         "work done" => format!("## 끝냈어요: {}", work_line_tail(at(d, "item")?)?),
+        "work report" => format!("## 보고를 넣었어요: {}", work_line_tail(at(d, "item")?)?),
         "work release" => format!("## 내려놓았어요: {}", work_line_tail(at(d, "item")?)?),
         "work touch" => format!("## 기한을 늘렸어요: {}건", text(d, "touched")?),
         "work unsaid" => items(d)?

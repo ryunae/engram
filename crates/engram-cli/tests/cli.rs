@@ -1671,6 +1671,36 @@ mod cli {
         assert_eq!(w.last().1, "/item?id=99");
     }
 
+    /// 작업판 일은 작업 칸(저장소, 브랜치, PR, 결과, 증거, 막힌 까닭)을 있는 것만 적고, 바깥 문 답의 최근 작업일지(`journal`)를 본문 뒤에 적는다.
+    /// 칸이 없는 옛 답과 할 일이 아닌 항목은 지금과 같다.
+    #[test]
+    fn test_get_shows_work_fields_and_recent_logs() {
+        let w = W::new();
+        let props = json!({"repo": "o/n", "for": "claude-cloud", "pr": "https://github.com/o/n/pull/7", "result": "https://docs.example/a",
+                           "evidence": "시험 통과\n머지 abc", "blocked_on": "사용자 답", "kind": "decision"});
+        let logs = json!({"total": 7, "rows": [
+            {"id": 31, "title": "시작", "body": "스레드: cmsg_1", "occurred_at": "2027-01-01T14:13:27.362764+09:00", "created_by": "claude-cloud", "said_by": "bot"},
+            {"id": 32, "title": "고침", "body": "", "occurred_at": "2027-01-01T15:02:00+09:00", "created_by": "mybot", "said_by": "bot"}]});
+        w.route("GET", "/item?id=12", 200, item(12, "표 만들기", json!({"body": "목표: 표", "props": props, "journal": logs})));
+        let (rc, out, err) = w.cli(&["get", "12"]);
+        assert_eq!((rc, err.as_str()), (0, ""));
+        assert_eq!(
+            out,
+            "## 할 일 표 만들기\n- id 12 | v1 | 할 일 | mybot\n- 제목: 표 만들기\n- 상태: 할 일\n- 날짜: 2026-10-27\n- 프로젝트: 없음\n- 태그: 없음\n- 담당: 없음\n\
+             - 저장소: o/n\n- PR: https://github.com/o/n/pull/7\n- 결과: https://docs.example/a\n- 증거: 시험 통과 머지 abc\n- 결정 대기: 사용자 답\n\n목표: 표\n\n\
+             ### 작업일지 최근 2개 (모두 7개)\n- 2027-01-01 14:13 | claude-cloud | 시작 | id 31\n  스레드: cmsg_1\n- 2027-01-01 15:02 | mybot | 고침 | id 32\n"
+        );
+        // 작업일지가 다 실리면 수를 적지 않고, 없으면 「없음」이다
+        let one = json!({"total": 1, "rows": [logs["rows"][1].clone()]});
+        w.route("GET", "/item?id=13", 200, item(13, "한 줄", json!({"props": {"repo": "o/n"}, "journal": one})));
+        assert!(w.cli(&["get", "13"]).1.ends_with("- 저장소: o/n\n\n### 작업일지\n- 2027-01-01 15:02 | mybot | 고침 | id 32\n"));
+        w.route("GET", "/item?id=14", 200, item(14, "빈 일", json!({"props": {}, "journal": {"total": 0, "rows": []}})));
+        assert!(w.cli(&["get", "14"]).1.ends_with("- 담당: 없음\n\n### 작업일지\n없음\n"));
+        let note = item(15, "메모", json!({"kind": "note", "status": "active", "props": {"pr": "https://x.example"}}));
+        w.route("GET", "/item?id=15", 200, note);
+        assert!(!w.cli(&["get", "15"]).1.contains("PR"));
+    }
+
     fn find_row() -> Value {
         json!({"item_id": 3, "document_id": 9, "title": "t", "excerpt": "한 줄", "said_by": "user", "actor": "mybot", "score": 1})
     }
@@ -2119,6 +2149,69 @@ mod cli {
         assert_eq!(w.cli(&["daily", "날씨"]), (0, "## 그날 기록 없음\n".to_owned(), String::new()));
         w.route("GET", &format!("/daily?{}", qs(&[("type", "날씨"), ("day", "2026-02-30")])), 400, json!({"error": "bad_request"}));
         assert_fails(w.cli(&["daily", "날씨", "--day", "2026-02-30"]), 2, &["bad_request"]);
+    }
+
+    /// 식단 넣기: 끼니는 `--slot`, 먹은 것은 자리 인자. 답은 날짜·끼니·넣었는지뿐이다.
+    #[test]
+    fn test_meal_request_and_render() {
+        let w = W::new();
+        w.route("POST", "/meal", 200, json!({"day": "2026-12-30", "slot": "점심", "added": true}));
+        let (rc, out, err) = w.cli(&["meal", "--slot", "점심", "--actor", "mybot", "--day", "2026-12-30", "--", "-김밥, 라면"]);
+        assert_eq!((rc, out.as_str(), err.as_str()), (0, "## 2026-12-30 점심 식단에 넣었어요\n", ""));
+        assert_eq!(w.sent(), json!({"actor": "mybot", "slot": "점심", "food": "-김밥, 라면", "day": "2026-12-30"}));
+        w.route("POST", "/meal", 200, json!({"day": "2026-12-30", "slot": "점심", "added": false}));
+        let (_, out, _) = w.cli(&["meal", "김밥", "--slot", "점심", "--actor", "mybot", "--source-key", "k1", "--text", "점심 김밥"]);
+        assert_eq!(out, "## 2026-12-30 점심 이미 적혀 있어요\n");
+        assert_eq!(w.sent(), json!({"actor": "mybot", "slot": "점심", "food": "김밥", "source_key": "k1", "text": "점심 김밥"}));
+        let sent = w.n();
+        for args in [
+            &["meal", "김밥", "--actor", "mybot"][..],
+            &["meal", "--slot", "점심", "--actor", "mybot"][..],
+            &["meal", "김밥", "--slot", "점심"][..],
+        ] {
+            assert_eq!(w.cli(args).0, 2, "{args:?}");
+        }
+        assert_eq!(w.n(), sent);
+    }
+
+    /// 받은 내역 넣기: 금액은 0 보다 큰 원이고 `--side out` 이면 − 로 보낸다. 답은 받은 수뿐이다.
+    #[test]
+    fn test_ledger_inbox_request_and_render() {
+        let w = W::new();
+        w.route("POST", "/ledger/inbox", 200, json!({"received": 1, "same": 0}));
+        let (rc, out, err) = w.cli(&[
+            "ledger",
+            "inbox",
+            "--side",
+            "out",
+            "--actor",
+            "mybot",
+            "--counterparty",
+            "분식집",
+            "--kind",
+            "고정비",
+            "--",
+            "2026-12-30",
+            "카드",
+            "12,000",
+        ]);
+        assert_eq!((rc, out.as_str(), err.as_str()), (0, "## 받은 내역에 넣었어요 (1줄)\n", ""));
+        assert_eq!(
+            w.sent(),
+            json!({"actor": "mybot", "items": [{"date": "2026-12-30", "instrument": "카드", "amount": -12000, "counterparty": "분식집", "kind": "고정비"}]})
+        );
+        w.route("POST", "/ledger/inbox", 200, json!({"received": 0, "same": 1}));
+        let (_, out, _) = w.cli(&["ledger", "inbox", "2026-12-30", "통장", "3000", "--side", "in", "--actor", "mybot"]);
+        assert_eq!(out, "## 이미 받은 줄이에요\n");
+        assert_eq!(w.sent()["items"][0]["amount"], json!(3000));
+        let sent = w.n();
+        for amount in ["0", "-5", "1.5", "만원"] {
+            let (rc, _, _) = w.cli(&["ledger", "inbox", "--side", "out", "--actor", "mybot", "--", "2026-12-30", "카드", amount]);
+            assert_eq!(rc, 2, "{amount}");
+        }
+        assert_eq!(w.cli(&["ledger", "inbox", "2026-12-30", "카드", "100", "--actor", "mybot"]).0, 2, "--side 는 꼭 있다");
+        assert_eq!(w.cli(&["ledger", "inbox", "2026-12-30", "카드", "100", "--side", "save", "--actor", "mybot"]).0, 2);
+        assert_eq!(w.n(), sent);
     }
 
     #[test]
@@ -3016,6 +3109,29 @@ mod work_cli {
     fn test_done_needs_evidence() {
         let w = W::new();
         assert_eq!(work(&w, &["done", "5"]).0, 2);
+    }
+
+    #[test]
+    fn test_done_sends_report_and_result() {
+        let w = W::new();
+        w.route("POST", "/work/done", 200, json!({"item": work_row(5, "일", "done", json!({})), "document_id": null}));
+        let (rc, _, err) =
+            work(&w, &["done", "5", "--evidence", "됨", "--report", "**결론: 됐어요**", "--result", "https://docs.example/a"]);
+        assert_eq!(rc, 0, "{err}");
+        assert_eq!((&w.sent()["report"], &w.sent()["result"]), (&json!("**결론: 됐어요**"), &json!("https://docs.example/a")));
+    }
+
+    #[test]
+    fn test_report_puts_only_the_report() {
+        let w = W::new();
+        w.route("POST", "/work/report", 200, json!({"item": work_row(7, "내 일", "ready", json!({})), "document_id": null}));
+        let (rc, out, err) = work(&w, &["report", "7", "--report", "보고"]);
+        assert_eq!(rc, 0, "{err}");
+        assert!(out.starts_with("## 보고를 넣었어요: "), "{out}");
+        assert_eq!((&w.sent()["id"], &w.sent()["report"]), (&json!(7), &json!("보고")));
+        assert!(w.sent().get("evidence").is_none() && w.sent().get("text").is_none());
+        // 보고 없이는 보내지 않는다
+        assert_eq!(work(&w, &["report", "7"]).0, 2);
     }
 
     #[test]

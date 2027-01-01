@@ -15,6 +15,7 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
         "/work/post" => route(|a, d| Box::pin(a.work_write("post", d)), OK),
         "/work/done" => route(|a, d| Box::pin(a.work_write("done", d)), OK),
         "/work/release" => route(|a, d| Box::pin(a.work_write("release", d)), OK),
+        "/work/report" => route(|a, d| Box::pin(a.work_write("report", d)), OK),
         _ => None,
     }
 }

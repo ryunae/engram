@@ -299,7 +299,7 @@ fn editor_test_item_page_area_buttons() {
         json!([{"id": 13, "name": "아버지", "link_id": 9, "via": null}, {"id": 15, "name": "건강", "link_id": null, "via": "engram"}]);
     let w = Web::start(task_page_routes(json!({"areas": areas_of_task})).set("/projects?subkind=area", areas()));
     let main = w.main("/item/12");
-    let b = whole(&main, r#"<p class="areas" data-id="12""#, "</p>");
+    let b = whole(&main, r#"<div class="areas" data-id="12""#, "</div>");
     has(b, r#"<button type="button" class="area" data-area="13" data-link="9" aria-pressed="true">아버지</button>"#);
     has(b, r#"<button type="button" class="area" data-area="14" aria-pressed="false">개인 건강</button>"#);
     has(b, r#"data-area="15" aria-pressed="true" disabled title="engram 프로젝트에서 이어받음">건강</button>"#);
@@ -308,7 +308,7 @@ fn editor_test_item_page_area_buttons() {
 #[test]
 fn editor_test_project_page_area_buttons() {
     let w = Web::start(editor_routes());
-    has(w.main("/project/2"), r#"<p class="areas" data-id="2">"#);
+    has(w.main("/project/2"), r#"<div class="areas" data-id="2">"#);
 }
 
 #[test]
@@ -446,7 +446,7 @@ fn editor_test_editor_shows_when_made() {
     assert_eq!(got["made"], "10/21 만든 날 | 13일 전 | 나 | mybot이 넣음");
     let mut keys: Vec<&str> = got.as_object().unwrap().keys().map(String::as_str).collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["areas", "made", "projects", "task"]);
+    assert_eq!(keys, ["area_box", "made", "projects", "task"]);
     assert_eq!(form(with(&it, json!({"created_by": "me"})))["made"], "10/21 만든 날 | 13일 전 | 나");
     let today = with(&it, json!({"occurred_at": "2026-11-03T08:00:00+09:00", "said_by": "bot"}));
     assert_eq!(form(today)["made"], "11/3 만든 날 | 오늘 | mybot");

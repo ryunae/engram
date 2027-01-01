@@ -365,6 +365,85 @@ fn test_board(c: &mut Checks, w: &W) {
     );
 }
 
+/// 노션 「봇 규칙」의 끝 모양: 끝낼 때 보고는 본문 맨 위, 결과 주소는 result 칸, 날은 끝낸 날이고 전의 날은 작업일지 끝 줄.
+/// 사용자가 쓴 할 일에는 보고만 넣고 상태·날·담당은 그대로다. 작업판 일에는 보고만 넣을 수 없다.
+fn test_notion_shape(c: &mut Checks, w: &W) {
+    let n = w.next();
+    let made = w.core.capture(
+        &json!([{"kind": "task", "title": format!("보고 일 {n}"), "project": "A", "day": "2026-01-05", "body": "원래 본문",
+                 "props": {"repo": "o/shape"}}]),
+        &format!("shape-{n}"),
+    );
+    let t = made["items"][0]["id"].as_i64().unwrap();
+    let today = w.core.scalar("select (now() at time zone core.tz())::date");
+    let item = |id: i64| w.get(&format!("/item?id={id}")).1;
+    w.post("/work/claim", json!({"id": t}));
+    let report = "**결론: 됐어요**\n### 된 일\n- ✅ 하나";
+    let (st, b) =
+        w.post("/work/done", json!({"id": t, "evidence": "머지 abc", "text": "끝", "report": report, "result": "https://docs.example/a"}));
+    let got = item(t);
+    c.check_d(
+        "API30 끝낼 때 보고는 본문 맨 위, 결과 주소는 result, 날은 끝낸 날",
+        st == 200
+            && got["body"] == format!("{report}\n\n원래 본문")
+            && got["props"]["result"] == "https://docs.example/a"
+            && got["props"]["evidence"] == "머지 abc"
+            && got["day"] == today.as_str()
+            && got["status"] == "done",
+        format!("{b} {got}"),
+    );
+    let logs = w.journal(t);
+    let last = logs.as_array().and_then(|a| a.first()).cloned().unwrap_or_default();
+    c.check_d(
+        "API30a 전에 적힌 날은 작업일지 끝 줄에 남고 제목은 봇의 글이다",
+        last["title"] == "끝" && last["excerpt"].as_str().is_some_and(|x| x.contains("원래 날: 2026-01-05")),
+        &logs,
+    );
+    let t2 = w.make("A", json!({}));
+    w.post("/work/claim", json!({"id": t2}));
+    let (st, b) = w.post("/work/done", json!({"id": t2, "evidence": "x", "result": "docs.example/a"}));
+    c.check_d("API30b 결과 주소가 주소 모양이 아니면 거절하고 끝내지 않는다", st == 400 && item(t2)["status"] == "todo", &b);
+    let (st, b) = w.post("/work/done", json!({"id": t2, "evidence": "x"}));
+    let got = item(t2);
+    c.check_d(
+        "API30c 보고 없이 끝내면 본문은 그대로이고 날만 채운다",
+        st == 200 && !truthy(&got["body"]) && got["day"] == today.as_str() && got["props"].get("result").is_none(),
+        format!("{b} {got}"),
+    );
+
+    // 사용자가 쓴 할 일: 잡지 않고 보고만 넣는다
+    let mine = w.core.capture(
+        &json!([{"kind": "task", "title": format!("내 일 {n}"), "project": "A", "day": "2026-01-09", "body": "내가 쓴 글"}]),
+        &format!("mine-{n}"),
+    )["items"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let before = item(mine);
+    let (st, b) = w.post("/work/report", json!({"id": mine, "report": report}));
+    let got = item(mine);
+    c.check_d(
+        "API31 사용자 할 일에는 보고만 맨 위에 넣고 상태·날·담당은 그대로다",
+        st == 200
+            && got["body"] == format!("{report}\n\n내가 쓴 글")
+            && got["status"] == before["status"]
+            && got["day"] == "2026-01-09"
+            && got["assignee"] == before["assignee"],
+        format!("{b} {got}"),
+    );
+    let (st, b) = w.post("/work/report", json!({"id": mine, "report": report}));
+    c.check_d(
+        "API31a 같은 보고를 다시 보내면 한 번만 들어간다",
+        st == 200 && b["replayed"] == true && item(mine)["body"] == format!("{report}\n\n내가 쓴 글"),
+        &b,
+    );
+    let (st, b) = w.post("/work/report", json!({"id": t, "report": "x"}));
+    c.check_d("API31b 작업판 일에는 보고만 넣을 수 없다(work_done 으로 끝낸다)", st == 400 && b["error"] == "invalid_change", &b);
+    c.check("API31c 빈 보고는 400", w.post("/work/report", json!({"id": mine, "report": " "})).0 == 400);
+    w.post("/work/claim", json!({"id": mine, "session": "other"}));
+    let (st, b) = w.post("/work/report", json!({"id": mine, "report": "다른 보고"}));
+    c.check_d("API31d 다른 세션이 잡고 있으면 409", st == 409 && b["error"] == "claimed", &b);
+}
+
 #[test]
 fn work_api() {
     let mut c = Checks::new("work_api");
@@ -391,4 +470,5 @@ fn work_api() {
     test_refusals(&mut c, &w);
     test_alias_actor(&mut c, &w);
     test_board(&mut c, &w);
+    test_notion_shape(&mut c, &w);
 }

@@ -27,6 +27,7 @@ class El {
   get lastElementChild() { return this.children.at(-1) ?? null; }
   get textContent() { return this.kids.map(k => (k instanceof El ? k.textContent : k)).join(""); }
   set textContent(t) { for (const k of this.children) blurInside(k); this.kids = [String(t)]; }
+  set innerHTML(h) { for (const k of this.children) blurInside(k); this.kids = []; parse(this, h); }
   get className() { return this.attrs.class ?? ""; }
   set className(v) { this.attrs.class = v; }
   get id() { return this.attrs.id ?? ""; }

@@ -85,10 +85,11 @@ pub fn need(method: &str, path: &str) -> &'static str {
     }
 }
 
-/// owner 는 모든 범위를, write 는 work 를, ledger_owner 는 ledger 를 품는다. 그 밖의 모듈 전용 범위는 owner 말고는 아무것도 품지 않는다.
+/// owner 는 모든 범위를, write 는 work 와 meal 을, ledger_owner 는 ledger 를 품는다. 그 밖의 모듈 전용 범위는 owner 말고는 아무것도 품지 않는다.
+/// write 가 meal(식단 넣기)을 품는 것은 write 가 `POST /daily` 로 같은 칸을 이미 바꿀 수 있어서다.
 pub fn allows(scopes: &[String], need: &str) -> bool {
     let has = |s: &str| scopes.iter().any(|x| x == s);
-    has("owner") || has(need) || (need == "work" && has("write")) || (need == "ledger" && has("ledger_owner"))
+    has("owner") || has(need) || (matches!(need, "work" | "meal") && has("write")) || (need == "ledger" && has("ledger_owner"))
 }
 
 /// 범위 검사. 토큰이 있으면 그 범위가 `need` 를 품어야 하고(403 token_scope), 없으면 모듈 전용 범위(ledger·owner)만
@@ -203,6 +204,11 @@ mod tests {
         assert!(allows(&s(&["owner"]), "ledger"));
         assert!(allows(&s(&["read", "ledger"]), "ledger"));
         assert!(!allows(&s(&["ledger"]), "read"));
+        // 식단 넣기: meal 은 그것 하나만, write·owner 가 품고 work·read 는 품지 않는다. meal 은 다른 것을 품지 않는다
+        assert_eq!(need("POST", "/meal"), "meal");
+        assert!(allows(&s(&["work", "meal"]), "meal") && allows(&s(&["write"]), "meal") && allows(&s(&["owner"]), "meal"));
+        assert!(!allows(&s(&["read", "work"]), "meal") && !allows(&s(&["ledger_inbox"]), "meal"));
+        assert!(!allows(&s(&["meal"]), "work") && !allows(&s(&["meal"]), "write") && !allows(&s(&["meal"]), "ledger_inbox"));
     }
 
     /// remote 는 일곱 GET 경로만 열리고, 아무 범위도 품지 않고, 섞여 있어도 remote 다.

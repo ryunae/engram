@@ -1,8 +1,8 @@
-//! 장부를 코어에서 떼어 낼 준비(마이그레이션 126). 시험 DB `rt_ledgersplit_*` 만 쓴다.
+//! 장부를 코어에서 떼어 낼 준비(마이그레이션 128). 시험 DB `rt_ledgersplit_*` 만 쓴다.
 //!
 //! D: 장부 함수가 코어를 부르는 곳은 정해 둔 문 함수뿐이고, 장부 표의 외래 키는 장부 밖을 가리키지 않는다.
 //! F: 외래 키를 빼도 영수증 파일은 지워지지 않는다(정리, 핀 빼기, 직접 지우기, 붙이기와 떼기가 겹칠 때).
-//! U: 125 까지만 올린 DB 에 있던 영수증이 126 을 올린 뒤에도 그대로 지켜진다.
+//! U: 127 까지만 올린 DB 에 있던 영수증이 128 을 올린 뒤에도 그대로 지켜진다.
 
 mod common;
 
@@ -150,10 +150,10 @@ fn drop_waits_for_an_uncommitted_add() {
 }
 
 #[test]
-fn receipts_from_before_126_stay_protected() {
+fn receipts_from_before_128_stay_protected() {
     let db = TestDb::empty("ledgersplit_up");
-    assert!(migrate_upto(&db, Some(125)).status.success());
-    // 125 까지만 올린 DB 에는 함수 파일이 없어 표에 바로 넣는다
+    assert!(migrate_upto(&db, Some(127)).status.success());
+    // 127 까지만 올린 DB 에는 함수 파일이 없어 표에 바로 넣는다
     db.run(
         "insert into core.files (id, sha256, name, mime, bytes, created_by) overriding system value \
            values (7, repeat('a', 64), 'old.pdf', 'application/pdf', '\\x255044462d', 'user'); \

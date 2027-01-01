@@ -15,6 +15,7 @@ declare
   key   text;
   amt   bigint;
   f     jsonb;
+  door  boolean;
   ok_keys constant text[] := array['date', 'time', 'amount', 'counterparty', 'instrument', 'ref', 'kind', 'category', 'memo', 'source'];
 begin
   -- 받은 내역 넣기({items:[…]} 1~200줄). 봇(ledger_inbox 범위)이 명세서에서 뽑은 거래 줄을 그대로 둔다. 거래는 만들지 않는다.
@@ -22,10 +23,14 @@ begin
   --     ref?(승인번호처럼 그 수단 안에서 거래를 하나로 가리키는 값), kind?(원거래유형), category?(봇이 붙인 분류 이름), memo?, source?.
   -- 같은 줄을 두 번 받지 않는다: ref 가 있으면 수단+ref, 없으면 수단·날짜·시각·거래처·금액과 이 묶음 안에서 같은 값의 순번으로 열쇠를 만든다.
   -- 장부 내용은 하나도 돌려주지 않는다(받은 수·이미 받은 수만). 쓰기 전용 토큰이 응답으로 장부를 엿보지 못하게.
+  -- door 가 참이면(바깥 문 이름표가 넣은 묶음, API 가 정한다) 줄마다 door 표시를 남긴다. 그 줄은 자동 확정에 들지 않고
+  -- 주인이 하나씩 본다(ledger.inbox_pick 의 wait door). 같은 줄인지 가리는 열쇠에는 넣지 않는다.
   perform ledger.gate(p_self_host, p_epoch);
-  if jsonb_typeof(p) <> 'object' or jsonb_typeof(p -> 'items') <> 'array' or jsonb_array_length(p -> 'items') not between 1 and 200 then
+  if jsonb_typeof(p) <> 'object' or jsonb_typeof(p -> 'items') <> 'array' or jsonb_array_length(p -> 'items') not between 1 and 200
+     or coalesce(jsonb_typeof(p -> 'door'), 'boolean') <> 'boolean' then
     raise exception 'kb_reject:invalid_change';
   end if;
+  door := coalesce((p ->> 'door')::boolean, false);
   insert into ledger.imports (book_id, format, fingerprint, actor)
   values (bk, 'inbox', encode(sha256(convert_to(p::text || clock_timestamp()::text, 'UTF8')), 'hex'), p_actor)
   returning id into imp;
@@ -58,7 +63,8 @@ begin
     end if;
     insert into ledger.import_rows (import_id, row_no, raw, dedupe_key)
     values (imp, n, jsonb_strip_nulls(it || jsonb_build_object('instrument', btrim(it ->> 'instrument'), 'amount', amt,
-                                                             'date', f ->> 'date', 'time', f ->> 'time')), left(key, 300))
+                                                             'date', f ->> 'date', 'time', f ->> 'time',
+                                                             'door', case when door then true end)), left(key, 300))
     on conflict (dedupe_key) do nothing;
     if found then got := got + 1; end if;
   end loop;

@@ -93,7 +93,7 @@ engram-cli set 42 --version 3 --status blocked --actor claude-code
 
 - 기록은 노트가 아니라 행이다. 받은 말의 원문은 `documents`에 남기고 고치지 않는다. 할 일·일정·메모·프로젝트·작업일지는 `items` 한 표에 둔다. 작업일지(`kind` `log`, 091)는 봇과 작업판이 남기는 기록이라 노트 목록, 찾기, 캔버스, 연결 칸에 나오지 않고 할 일과 프로젝트의 작업일지 칸, 그날 한 일에만 나온다. 태그 `작업일지`, `결정기록`, `개선루프`를 단 노트는 작업일지로 들어간다. 변경 기록은 덧붙이기만 된다. 데이터베이스 트리거가 고치기·지우기·비우기를 거절한다.
 - 보기는 같은 행을 거른 것이다. 「오늘」, 「지난 날」, 프로젝트, 저널은 따로 저장하지 않는다. 지난 날의 할 일 상태·날짜는 그날 끝 전에 일어난 기록으로 계산한다. 일정의 시작·끝·버전은 항목과 같다. 제목·본문·태그·프로젝트 이름은 지금 값이라, 나중에 고친 이름이 지난 날에도 보인다.
-- 쓰는 문은 하나다. HTTP API 하나가 받고, CLI는 그 클라이언트다. MCP는 `engram-mcp`다. stdio로 `engram-cli`의 search, get, status, agenda, todos, brief, ms context, ms findings, work list와 쓰기 일곱(remember, capture, set, work add, work post, work claim, work done)만 띄운다. API는 127.0.0.1에서만 듣고, Host가 받는 이름이 아니거나 Origin 머리가 달린 요청(브라우저가 보낸 것)은 막는다.
+- 쓰는 문은 하나다. HTTP API 하나가 받고, CLI는 그 클라이언트다. MCP는 `engram-mcp`다. stdio로 `engram-cli`의 search, get, status, agenda, todos, brief, ms context, ms findings, work list와 쓰기 여덟(remember, capture, set, work add, work post, work claim, work done, work report)만 띄운다. API는 127.0.0.1에서만 듣고, Host가 받는 이름이 아니거나 Origin 머리가 달린 요청(브라우저가 보낸 것)은 막는다.
 - 들어오는 문에서 거른다. 같은 출처키로 다시 오면 새로 만들지 않고 처음 결과를 돌려준다. 비밀값으로 보이면 422로 받지 않는다. 애매한 말은 봇이 `확인필요` 태그와 후보 2개를 붙여 남기고, 나중에 사람에게 묻는다(`engram-cli triage`).
 - 봇은 스킬을 붙여 들어온다. `skills/`의 `SKILL.md`가 절차다. 봇마다 사본을 만들지 않는다.
 - 휴대폰은 봇, 맥은 화면이다. 휴대폰에서는 봇에게 말하는 쪽이 빠르고, 맥에서는 화면에 바로 치는 쪽이 편하다. 그래서 매일 쓰는 일은 화면에서도 끝나게 하고, 키보드만으로(칸에 치고 Enter·⌘Enter) 되게 한다. 화면은 127.0.0.1에서 열고, 켜면 tailnet에서도 열린다. 화면에서 고치는 것은 할 일(줄과 할 일 페이지), 루틴, 그날 틀 노트 칸, 「검토할 프로젝트」, 프로젝트 만들기·고치기와 프로젝트 페이지의 할 일 추가, 작업일지·노트 남기기, 일간의 노트 한 줄, 노트·일정 고치기, 일정 추가, 일간 맨 위 「여러 줄」 칸의 여러 줄 붙여넣기(줄 앞의 `[할 일]`·`[일정]`·`[메모]`로 종류를 고르고, 없으면 할 일. 줄마다 그 칸과 같은 한 줄 풀이로 미리 보이고 한 번에 넣는다)이고, 이 맥과 `[status] edit_devices`의 사람 기기에서만 된다(「고치기 길」). 원고(`/write`)와 회계(`/ledger`)도 화면에서 쓴다. 별칭, 틀처럼 드문 일은 봇이나 CLI로만 한다.
@@ -111,7 +111,7 @@ engram-cli set 42 --version 3 --status blocked --actor claude-code
 - 암호화 덤프, 복원 점검
 - 거절 장부. 거절된 쓰기를 값 없이 누가·언제·왜만 남긴다(`engram-cli rejects`).
 - 봇의 항목 검색. `find`와 `search`가 키워드 원문과 가까운 벡터 원문을 모으고, 리랭커가 순서를 정한 뒤 원문 개수로 자른다. 노트는 원문이 아니라 지금 제목·본문으로 찾는다.
-- MCP. `engram-mcp`가 search, get, status, agenda, todos, brief, ms_context, ms_findings, 작업판 목록 `work_list`(저장소나 프로젝트 필수)를 stdio로 붙인다. 쓰기 도구는 일곱이다: 기억 제안 `remember`, 할 일·노트·일정 한 건 `capture`, 항목 하나 바꾸기 `set`(판 번호 필수), 작업판 일 만들기 `work_add`(저장소나 프로젝트 필수, 같은 날 같은 내용이면 처음 일), 작업판 글 `work_post`, 작업판 잡기 `work_claim`, 작업판 끝내기 `work_done`(증거 필수). 모두 stdio만이다(이름표는 붙일 때 준 `ENGRAM_ACTOR`이고 봇이 주면 거절, 봇 토큰의 기억은 늘 확인 전 제안, write 범위가 없으면 403). 바깥에서 붙는 문은 `engram-mcp-http`다(기본 꺼짐, 읽기 여섯과 켜면 작업판 다섯, 「원격 MCP」).
+- MCP. `engram-mcp`가 search, get, status, agenda, todos, brief, ms_context, ms_findings, 작업판 목록 `work_list`(저장소나 프로젝트 필수)를 stdio로 붙인다. 쓰기 도구는 여덟이다: 기억 제안 `remember`, 할 일·노트·일정 한 건 `capture`, 항목 하나 바꾸기 `set`(판 번호 필수), 작업판 일 만들기 `work_add`(저장소나 프로젝트 필수, 같은 날 같은 내용이면 처음 일), 작업판 글 `work_post`, 작업판 잡기 `work_claim`, 작업판 끝내기 `work_done`(증거 필수, 보고 `report`는 본문 맨 위, PR 아닌 결과 주소는 `result`), 사용자 할 일에 보고만 넣기 `work_report`(상태·날·담당은 그대로). 모두 stdio만이다(이름표는 붙일 때 준 `ENGRAM_ACTOR`이고 봇이 주면 거절, 봇 토큰의 기억은 늘 확인 전 제안, write 범위가 없으면 403). 바깥에서 붙는 문은 `engram-mcp-http`다(기본 꺼짐, 읽기 여섯과 켜면 작업판 여섯, 앱마다 이름표를 따로 줄 수 있음, 켜면 넣기만 하는 식단·가계부 도구 둘, 「원격 MCP」).
 - 잘못 넣은 원문 지우기. 소유자만 하고, 기본은 미리 보기다.
 - 봇별 토큰과 범위. 설정 `engram_require_token = true`면 토큰 없는 쓰기는 401 `token_required`다(아래 「토큰」).
 - 다른 기기의 봇. tailnet 안에서 `tailscale serve`가 `/api` 경로를 이 맥의 127.0.0.1:8765로 넘기면 토큰으로 붙는다. 그 이름은 `engram_allowed_hosts`에 넣고 토큰 강제를 켠다. 인터넷에서 붙는 길은 없다.
@@ -129,7 +129,7 @@ engram-cli set 42 --version 3 --status blocked --actor claude-code
 
 ### 토큰
 
-`engram-token --config … --new claude-code --scope read,work --out <파일>`로 만들고(owner 범위는 `owner_actor`에게만), 봇은 환경 변수 `ENGRAM_TOKEN` 또는 `ENGRAM_TOKEN_FILE`로 넘긴다. 환경 변수를 넣을 자리가 없는 도구는 설정 `token_dir`에 `<이름표>` 파일을 두면 engram-cli가 쓰기의 actor 로 골라 읽는다. 토큰이 오면 API가 actor와 범위(read·work·write·owner·ledger·ledger_inbox·ledger_owner·remote·rondo)를 토큰으로 정하고(원고 제안 `/ms/proposal`·지적 `/ms/findings` 올리기는 work로 된다. 수락·거절은 write), 없으면 강제를 끈 동안에는 본문 `actor` 이름표를 그대로 받는다. 모듈은 읽기 경로에도 자기 범위를 정할 수 있다(`Module::read_scope`, 기본 read). `ledger`처럼 read·work·write가 아닌 범위는 owner만 품고(write·read 토큰으로는 안 된다), 강제를 끈 채로도 토큰 없는 요청은 401이다. 강제를 끈 동안 토큰 없는 쓰기는 API 로그에 `no_token` 한 줄을 남긴다. 그 줄이 사라지면 설정 `engram_require_token = true`로 강제한다. `--list`·`--revoke <id>`로 보고 끊는다.
+`engram-token --config … --new claude-code --scope read,work --out <파일>`로 만들고(owner 범위는 `owner_actor`에게만), 봇은 환경 변수 `ENGRAM_TOKEN` 또는 `ENGRAM_TOKEN_FILE`로 넘긴다. 환경 변수를 넣을 자리가 없는 도구는 설정 `token_dir`에 `<이름표>` 파일을 두면 engram-cli가 쓰기의 actor 로 골라 읽는다. 토큰이 오면 API가 actor와 범위(read·work·write·owner·ledger·ledger_inbox·ledger_owner·meal·remote·rondo)를 토큰으로 정하고(원고 제안 `/ms/proposal`·지적 `/ms/findings` 올리기는 work로 된다. 수락·거절은 write. 식단 넣기 `/meal`은 meal로 되고 write가 품는다), 없으면 강제를 끈 동안에는 본문 `actor` 이름표를 그대로 받는다. 모듈은 읽기 경로에도 자기 범위를 정할 수 있다(`Module::read_scope`, 기본 read). `ledger`처럼 read·work·write가 아닌 범위는 owner만 품고(write·read 토큰으로는 안 된다), 강제를 끈 채로도 토큰 없는 요청은 401이다. 강제를 끈 동안 토큰 없는 쓰기는 API 로그에 `no_token` 한 줄을 남긴다. 그 줄이 사라지면 설정 `engram_require_token = true`로 강제한다. `--list`·`--revoke <id>`로 보고 끊는다.
 
 ### 일부러 그대로 둔 것
 
@@ -203,7 +203,7 @@ git config core.hooksPath .githooks                   # pre-commit 은 --staged,
 |---|---|
 | `crates/engram-api` | HTTP API |
 | `crates/engram-cli` | 봇이 부르는 CLI(API 의 클라이언트) |
-| `crates/engram-mcp` | MCP 서버: stdio(`engram-mcp`, 읽기 도구와 `work_list`, `remember`·`capture`·`set`·`work_add`·`work_post`·`work_claim`·`work_done`)와 켜야 여는 바깥 문(`engram-mcp-http`, 읽기와 작업판 목록·쓰기, 고정 토큰이나 OAuth 로그인) |
+| `crates/engram-mcp` | MCP 서버: stdio(`engram-mcp`, 읽기 도구와 `work_list`, `remember`·`capture`·`set`·`work_add`·`work_post`·`work_claim`·`work_done`·`work_report`)와 켜야 여는 바깥 문(`engram-mcp-http`, 읽기와 작업판 목록·쓰기, 고정 토큰이나 OAuth 로그인, 앱마다 이름표와 고정 키) |
 | `crates/engram-statuspage` | 화면(API 의 클라이언트, DB 에 붙지 않음) |
 | `crates/engram-web` | 새 화면(따로 8772). 옛 화면으로 돌아가 걷어낼 예정 |
 | `crates/engram-share` | 공유 링크의 공개 쪽(`engram-share`). 의존을 적게 두려고 화면과 나눔 |
@@ -235,7 +235,7 @@ brew install postgresql@18 pgroonga pgvector age cmake
 cargo build --release --locked -j 4
 ```
 
-실행 파일은 `target/release/`에 생긴다. `engram`(API), `engram-cli`, `engram-mcp`, `engram-mcp-http`, `engram-statuspage`, `engram-share`, `engram-restore-check`, `engram-migrate`, `engram-embed`, `engram-export`, `engram-prune`, `engram-calendar`, `engram-icons`, `engram-token`, `engram-agent`, `engram-scriv`, `engram-ledger-migrate`, `engram-models`, `engram-work-hook`, `check-boundary`, `check-tests`, `check-audit`다. 모델 서버는 MLX 빌드가 만든 `mlx.metallib`(`target/release/build/mlx-sys-*/out/build/lib/`)을 옆에 두어야 돈다. `engram-migrate`와 `engram-icons`는 빌드한 체크아웃의 `engram/migrations`, `engram/functions`, `engram/static`을 읽으므로 운영에 쓸 체크아웃에서 빌드한다. 모델 가중치는 `bin/engram-install-models`가 `~/engram/models`로 옮기고 `models.lock`으로 확인한다.
+실행 파일은 `target/release/`에 생긴다. `engram`(API), `engram-cli`, `engram-mcp`, `engram-mcp-http`, `engram-statuspage`, `engram-share`, `engram-restore-check`, `engram-migrate`, `engram-embed`, `engram-export`, `engram-prune`, `engram-calendar`, `engram-inbox`, `engram-icons`, `engram-token`, `engram-agent`, `engram-scriv`, `engram-ledger-migrate`, `engram-models`, `engram-work-hook`, `check-boundary`, `check-tests`, `check-audit`다. 모델 서버는 MLX 빌드가 만든 `mlx.metallib`(`target/release/build/mlx-sys-*/out/build/lib/`)을 옆에 두어야 돈다. `engram-migrate`와 `engram-icons`는 빌드한 체크아웃의 `engram/migrations`, `engram/functions`, `engram/static`을 읽으므로 운영에 쓸 체크아웃에서 빌드한다. 모델 가중치는 `bin/engram-install-models`가 `~/engram/models`로 옮기고 `models.lock`으로 확인한다.
 
 운영은 `~/engram/releases/<커밋>/`에 실행 파일과 `mlx.metallib`을 모으고 `bin/engram-install`로 `~/engram/current/`에 넣는다. 이 스크립트는 실행 파일을 늘 같은 인증서(`ENGRAM_SIGN_IDENTITY`, 기본 `Engram Local Signing`)와 파일 이름으로 서명한다. macOS가 문서 폴더·Google Drive 허락을 실행 파일의 경로와 서명으로 기억하기 때문이다. 되돌릴 때도 이전 릴리스 폴더로 같은 스크립트를 돈다. 운영 체크아웃을 배포할 커밋으로 옮긴 뒤 `bin/engram-deploy`가 빌드, 릴리스 폴더, 시험용 코드 검사, 백업, 설치, 바뀐 서비스만 다시 띄우기, 확인을 한 번에 한다. 다시 띄우기나 확인이 실패하면 직전 릴리스로 되돌린다(마이그레이션이 들어간 배포는 되돌리기 명령만 찍는다). 확인이 끝나면 운영 스크립트(`engram-deploy`의 `OPS_SCRIPTS`: 덤프·내보내기·백업 정리·복원 점검·복원 연습·백업 상태·PG 감시·AI 실행기)를 `~/engram/bin/`에 맞춘다. launchd 작업과 손으로 도는 운영 명령이 그 사본을 돌기 때문이다. 없는 스크립트는 새로 넣고, 이미 있는데 이 체크아웃의 `bin/`과 다른 것은 바꾼다. 체크아웃에서만 도는 `engram-check`, `engram-deploy`, `engram-install`, `engram-install-models`, `engram-merge`는 넣지 않는다. `bin/`에 스크립트를 더하면 `OPS_SCRIPTS`에 넣을지 정한다. 정하지 않으면 시험이 실패한다. `--check`는 아무것도 바꾸지 않고 할 일만 보여 준다. 맥 검사를 거친 머지인지, HEAD가 `origin/main`에 있는지, 지금 릴리스 뒤 커밋이 경계 검사를 통과하는지를 먼저 보고 아니면 멈춘다(「확인」). 지금 릴리스 뒤로 마이그레이션이나 함수 파일(`engram/functions`)이 바뀌었으면 `--migrate`를 줘야 운영 DB에 적용하고, 없으면 멈춘다. 매시 :06~:09(백업)와 :16~:18(백업 정리), 04:29~04:35(복원 점검)에는 돌지 않는다. 시험은 돌리지 않으니 같은 커밋에서 전체 시험을 먼저 돌린다. 덤프와 백업 상태 스크립트는 `bin/engram-dump.sh`, `bin/engram-status.sh`다.
 
@@ -623,12 +623,15 @@ HTTPS 문으로 연 화면은 오프라인으로도 읽힌다(서비스 워커 `
 | `work add --title T [--project P] [--repo R] [--for 이름표] [--after ID,...] [--ref R] [--body B]`, `work plan --file F` | 일 하나, 여러 일과 선행 한 번에. 같은 날 같은 내용은 같은 답이다 |
 | `work claim <id> [--ttl T] [--force] [--text T]` | 잡기. 기한은 `10m`, `2h`, `24h` 모양이다 |
 | `work post <id> --text T [--branch B] [--pr URL\|번호] [--blocked 이유] [--kind hold\|decision] [--unblock]` | 작업일지와 칸, 상태를 한 번에. `--pr 7`·`#7`은 이 폴더 저장소의 PR 주소로 바꿔 보낸다. `--pr ''`는 PR을 비운다. `--kind`는 막힌 종류(보류·결정 대기)이고 `--blocked`와 함께 쓴다 |
-| `work done <id> --evidence E [--text T]`, `work release <id> [--text T] [--force]` | 완료와 증거, 내려놓기와 인계 |
+| `work done <id> --evidence E [--text T] [--report R] [--result URL]`, `work release <id> [--text T] [--force]` | 완료와 증거, 내려놓기와 인계. 끝낸 날이 일의 날이 되고(반복 할 일은 그대로), 다른 날이 있었으면 `원래 날: YYYY-MM-DD`를 작업일지 끝 줄에 남긴다. `--report`는 본문 맨 위에 붙는 보고(결론 한 줄, 된 일, 사용자가 할 일), `--result`는 PR 이 아닌 결과물 주소(칸 `result`) |
+| `work report <id> --report R` | 사용자가 쓴 할 일(작업판 일이 아닌 것) 본문 맨 위에 보고만 넣는다. 상태·날·담당은 바꾸지 않고, 작업판 일과 취소한 일, 다른 봇이 잡은 일은 거절한다. 같은 보고를 다시 보내면 한 번만 들어간다 |
 | `work touch [--ttl T] [--end]`, `work unsaid` | 이 세션의 기한 연장, 세션 끝 표시, 잡은 뒤 글 없는 일 |
 | `work settle [--repo R] [--all]` | 이 저장소의 검토 일을, `--all`이면 모든 저장소의 검토 일을 `gh`로 확인한다. 머지됐으면 머지 커밋을 증거로 끝내고, 머지 없이 닫혔으면 `pr` 칸을 비워 만료로 돌린다. 재작업 중인 일은 건드리지 않는다. `gh`가 없거나 10초를 넘기면 건너뛰고 종료 0이다. 남은 일은 다음 번이다 |
 | `type put <JSON 파일> --actor … [--version N]` | 틀 올리기. 파일의 `name`, `kind`, `props`와 있으면 `subkinds`, `statuses`를 보낸다. `props`가 없으면 보내지 않고 종료 2다. 같은 정의면 판이 그대로다 |
 | `type body <틀 이름> --actor … [--file <글 파일>] [--clear]` | 틀의 본문 틀 정하기. 글은 `--file`이나 표준 입력으로 준다. 그 틀로 본문 없이 만든 항목의 본문에 채워진다. `{{date}}`(항목의 날, 없으면 만든 날), `{{weekday}}`(요일 한 글자), `{{time}}`(만든 시각 HH:MM), `{{title}}`(제목)을 바꿔 넣는다. 빈 글은 보내지 않고 종료 2다. 떼려면 `--clear`. 틀의 판은 그대로다 |
 | `daily <틀> [<칸>=<값> …] [--day …] [--only-empty]` | 그날 틀 노트 읽기. 칸을 주면 채운다. 쓸 때는 `--actor`, `--source-key`, `--text`가 꼭 있다 |
+| `meal <먹은 것> --slot 아침\|점심\|저녁\|간식 --actor … [--day …] [--source-key …] [--text …]` | 그날 「식단」 노트의 그 끼니에 먹은 것을 더한다(`POST /meal`, 아래 「그날 틀 노트」) |
+| `ledger inbox <날짜> <결제수단> <금액> --side out\|in --actor … [--counterparty …] [--category …] [--kind …] [--time …] [--ref …] [--memo …] [--source …]` | 거래 한 줄을 회계 받은 내역에 넣는다(`POST /ledger/inbox`). 금액은 양수로 주고 `--side out`이면 나간 돈이다. 모듈 `ledger` |
 | `routine add <이름> --days …`, `routine set <이름> [--days …] [--name …]`, `routine pause\|resume\|remove <이름>` | 루틴 정의 바꾸기. `--actor`가 꼭 있다. 요일은 `월,수`처럼 쉼표나 `·`로 잇거나 `매일`이다 |
 | `routine check\|uncheck <이름> [--date …]` | 그날 루틴 체크와 풀기. `--actor`, `--source-key`, `--text`가 꼭 있다 |
 | `routine list [--date …]`, `routine list --all` | 그날 루틴과 상태, 또는 쉬는 루틴까지의 정의와 일정 |
@@ -778,6 +781,8 @@ engram-cli daily 날씨 오전=맑음 --actor mybot --source-key mybot:dm:2001 -
 engram-cli daily 날씨 --day 2026-10-30
 ```
 
+식단 넣기 `POST /meal {actor, slot, food, day?, source_key?, text?}`는 「식단」 틀의 그날 노트에서 끼니 칸(`slot`, 아침·점심·저녁·간식처럼 틀의 칸 이름) 하나에 먹은 것(`food`, 쉼표로 여럿)을 더한다. 이미 적힌 것은 지우지도 바꾸지도 않고 없는 것만 `, `로 잇는다. 같은 것만 보내면 아무것도 쓰지 않는다. 더한 칸이 200자를 넘으면 400이다. `source_key`를 빼면 새 키를 짓고, `text`를 빼면 「<끼니> <먹은 것>」이다. 범위는 `meal`(write가 품는다)이라 이 범위만 가진 토큰은 노트를 읽지 못하고, 답도 `{day, slot, added}`뿐이다. 바깥 문의 `meal_put`이 이 길을 쓴다.
+
 `daily`는 `## <제목> · <칸> <값> · …` 한 줄을 낸다. 바뀐 칸은 `- <칸> 바꿈, 전 값 <옛 값>`, 지킨 칸은 `- <칸> 그대로 둠` 줄이 붙는다. 같은 값이면 첫 줄이 `## 이미 그대로예요`다. 틀과 칸은 `engram-cli type put`으로 올린다. 화면에서는 「노트」의 「틀 관리」(`/types`)에서 새 노트 틀을 만들고, 있는 노트 틀에 칸 더하기, 선택지 더하기, 보이는 이름 바꾸기를 한다(`POST /types/act`, 주인 기기만). 칸 지우기와 종류 바꾸기는 화면에 없다. 같은 화면의 「본문 틀」에 글을 적어 두면 그 틀로 본문 없이 만든 항목(틀 표의 「+ 새 항목」, `capture`의 `type`)에 채워진다(`POST /type/body`, CLI는 `type body`). 이미 있는 항목과 본문을 적어 보낸 항목은 그대로다. 프로젝트 틀에는 두지 못한다. 칸 종류는 글(text), 날짜(date), 숫자(number), 고르기(select), 여러 개 고르기(multiselect), 주소(url), 연결(ref), 체크(check)이고 체크 칸의 값은 참·거짓이다. 틀을 바꾸면 그 틀을 쓰는 항목을 모두 다시 검사해 하나라도 어긋나면 통째로 거절한다. 「루틴」과 「원고 글」 틀, 노트가 아닌 틀은 이 화면에서 고치지 않는다.
 
 ### 루틴
@@ -807,7 +812,7 @@ engram-cli routine list --all
 관리용 회계(가계부 + 사업 손익)다. 화면 이름은 「회계」. 세무 신고용 장부가 아니고, 신고는 세무사·홈택스에 맡긴다. 모듈 `ledger`, 스키마 `ledger`(마이그레이션 082~085)이고 화면은 상태 화면 `/ledger`다. 저장은 복식(거래 한 건 = 줄 여러 개, 차변 +·대변 −, 원 단위 정수), 입력은 가계부처럼 한다. 장부는 하나이고 줄마다 귀속 주체(`entity`: 가구·사업 등)를 단다.
 
 - 범위: 읽기와 초안·영수증(`/ledger/draft`, `/ledger/draft/edit`, `/ledger/draft/discard`, `/ledger/receipt`)은 `ledger` 범위, 확정·검토 표시·잠금·계정·잔액 확인점·기초 잔액·받은 내역 정하기(확정·건너뛰기·자동 확정·결제수단·분류 짝·거래처 규칙)는 `ledger_owner` 범위, void·잠금 풀기·이관·다시 하기·자동 확정 취소·영수증 떼기·주체는 `owner` 범위이면서 `owner_actor` 이름표만 된다. `ledger_owner` 는 `ledger` 를 품고, 주인이 장부 관리를 맡긴 봇에게 준다(`--scope ledger_owner`). 그 봇이 한 일은 장부 기록에 봇 이름으로 남는다. 둘 다 토큰이 꼭 있어야 하고(강제를 꺼도 401), read·write 토큰으로는 읽지도 못한다. 봇에게는 `--scope read,work,ledger` 토큰을 준다. 받은 내역 넣기(`POST /ledger/inbox`)만 `ledger_inbox` 범위다. 이 범위만 가진 토큰은 장부를 읽지도, 초안을 만들지도 못한다. 받은 내역 보기는 `ledger_owner` 범위다. 명세서를 정리하는 봇에게는 `--scope ledger_inbox` 하나만 준다.
-- 받은 내역: 봇이 명세서에서 뽑은 거래 줄을 `POST /ledger/inbox {items: [{date, time?, amount, counterparty?, instrument, ref?, kind?, category?, memo?, source?}]}`(1~200줄)로 넣는다. `amount`는 통장·카드에서 본 부호(나가면 −), `instrument`는 결제수단 이름(「현대카드(0000)」 같은 글)이다. 거래는 만들지 않고 `ledger.import_rows`에 둔다. 같은 줄은 한 번만 받는다: `ref`(승인번호 등)가 있으면 수단+`ref`, 없으면 수단·날짜·시각·거래처·금액과 그 묶음 안에서 같은 값의 순번이 열쇠다(같은 날 같은 커피 두 잔은 둘 다 받는다). 응답은 `{received, same}`뿐이다. 소유자는 `GET /ledger/inbox`로 아직 정하지 않은 줄을 보고(줄마다 결제수단 계정, 거래처 규칙의 분류 제안 `suggest`, 장부에 이미 있을 수 있는 확정 거래 `same`: 같은 계정·금액·날짜 ±1일, 계정에 잇지 않은 결제수단은 `unknown`), `POST /ledger/instrument {label, account}`로 결제수단을 통장·카드 계정에 한 번 잇는다. `POST /ledger/inbox/accept {rows: [{import_id, row_no}], category?, entity?, pattern?}`가 가계부식 거래를 만들어 바로 확정한다(`source: import`, 분류를 안 주면 규칙의 계정, 규칙도 없으면 `no_category`, `pattern`을 주면 규칙으로 남김). `POST /ledger/inbox/skip {rows, as: matched, txn}`은 장부에 이미 있는 거래에 잇고, `{rows, as: ignored, reason}`은 버린다.
+- 받은 내역: 봇이 명세서에서 뽑은 거래 줄을 `POST /ledger/inbox {items: [{date, time?, amount, counterparty?, instrument, ref?, kind?, category?, memo?, source?}]}`(1~200줄)로 넣는다. `amount`는 통장·카드에서 본 부호(나가면 −), `instrument`는 결제수단 이름(「현대카드(0000)」 같은 글)이다. 거래는 만들지 않고 `ledger.import_rows`에 둔다. 같은 줄은 한 번만 받는다: `ref`(승인번호 등)가 있으면 수단+`ref`, 없으면 수단·날짜·시각·거래처·금액과 그 묶음 안에서 같은 값의 순번이 열쇠다(같은 날 같은 커피 두 잔은 둘 다 받는다). 응답은 `{received, same}`뿐이다. 소유자는 `GET /ledger/inbox`로 아직 정하지 않은 줄을 보고(줄마다 결제수단 계정, 거래처 규칙의 분류 제안 `suggest`, 장부에 이미 있을 수 있는 확정 거래 `same`: 같은 계정·금액·날짜 ±1일, 계정에 잇지 않은 결제수단은 `unknown`), `POST /ledger/instrument {label, account}`로 결제수단을 통장·카드 계정에 한 번 잇는다. `POST /ledger/inbox/accept {rows: [{import_id, row_no}], category?, entity?, pattern?}`가 가계부식 거래를 만들어 바로 확정한다(`source: import`, 분류를 안 주면 규칙의 계정, 규칙도 없으면 `no_category`, `pattern`을 주면 규칙으로 남김). `POST /ledger/inbox/skip {rows, as: matched, txn}`은 장부에 이미 있는 거래에 잇고, `{rows, as: ignored, reason}`은 버린다. 바깥 이름표(`[mcp] actor`, 앱 이름표, 우편함 이름표)가 넣은 줄은 API가 `door` 표시를 달아(보낸 값은 무시) 한 번에 확정(`/ledger/inbox/auto`)에서 빼고, 목록의 `plan.wait`가 `door`, 넣은 이름표가 `by`다. 화면은 「앱이 넣은 내역」 묶음에 「앱 <이름표>」를 달아 보이고, 주인이 줄마다 확정한다. 표시는 같은 줄 열쇠에 들지 않는다.
 - 확인 못 함: 거래 검토 표시 `unverified`. 이관 거래(`source: migrate`) 중 기억이 안 나 확인할 수 없는 것을 「확인함」과 섞지 않고 검토를 끝낸다. `POST /ledger/reclass {items, unverified: true}`(분류는 그대로) 또는 `POST /ledger/review {…, review: "unverified"}`. 이관 거래가 아니면 `not_migrated`.
 - 초안: `POST /ledger/draft`. 가계부식 `{date, time?, account, category, amount, entity?, project_id?, memo?, counterparty?, source_key?}`의 `amount`는 통장·카드에서 본 부호다(나가면 −). `account`에 `amount`, `category`에 `−amount` 두 줄이 되고 주체·프로젝트는 `category` 줄에 붙는다. 복식 꼴은 `{date, lines: [{account, amount, entity?, project_id?, memo?}]}`. 같은 `source_key`면 새로 만들지 않고 그 거래를 `replayed: true`로 돌려준다. 초안은 지우지 않고 버린다(`discard`, 사유 필요, void로 남음).
 - 확정: `POST /ledger/post {ids}`는 여러 초안을 한 번에 확정한다. 하나라도 줄 합이 0이 아니거나 초안이 아니면 하나도 확정하지 않는다. 확정 거래는 고치지 않고 `void`(사유)하거나 열린 달에 조정 거래(`source: adjust`, `adjusts`)를 둔다.
@@ -850,18 +855,23 @@ $PG/psql -X -v ON_ERROR_STOP=1 -d knowledge -v role=engram_share -v pw="$(cat ~/
 
 ### 원격 MCP
 
-`engram-mcp-http`는 바깥에서 붙는 MCP 손님(claude.ai 맞춤 커넥터 등)이 Engram을 읽고, 켜 두면 작업판에 쓰는 문이다. 기본은 꺼져 있다. 설정에 `[mcp]` 칸이 없으면 시작하지 않는다.
+`engram-mcp-http`는 바깥에서 붙는 MCP 손님(claude.ai 맞춤 커넥터, 다른 에이전트 앱)이 Engram을 읽고, 켜 두면 작업판에 쓰는 문이다. 기본은 꺼져 있다. 설정에 `[mcp]` 칸이 없으면 시작하지 않는다.
 
 - 127.0.0.1의 한 포트만 듣는다. HTTPS 입구(Tailscale Funnel, Cloudflare Tunnel, 리버스 프록시 등) 뒤에 둔다.
-- 읽기 도구는 search, get, status, agenda(날짜 범위의 일정과 할 일), todos(안 끝난 할 일), brief(시작 안내 한 장) 여섯이다. `actor`와 `write_token_file`을 적으면 작업판 도구 다섯(`work_list` 목록, `work_add` 일 만들기, `work_claim`, `work_post`, `work_done`)이 더 열린다. `work_list`와 `work_add`는 `repo`(owner/name)나 `project`(프로젝트 이름) 중 하나가 꼭 있고, 저장소 없는 일(마케팅, 매장 등)은 `project`만 준다. 이 문의 자식은 루트 폴더에서 돌아 서버 폴더의 git 저장소를 집지 않는다. 기억 제안, `capture`, `set`, 원고 도구는 이 문에 없다. `POST /mcp` 하나에 JSON-RPC 메시지 하나를 받는다(Streamable HTTP, SSE와 세션은 없다).
+- 읽기 도구는 search, get, status, agenda(날짜 범위의 일정과 할 일), todos(안 끝난 할 일), brief(시작 안내 한 장) 여섯이다. `actor`와 `write_token_file`을 적으면 작업판 도구 여섯(`work_list` 목록, `work_add` 일 만들기, `work_claim`, `work_post`, `work_done`, `work_report`)이 더 열린다. `work_add`에 `for`(맡길 봇의 이름표)를 빼면 그 이름표 몫이 되어, 저장소 없는 일도 작업판 일로 남고 사람의 할 일 목록에 섞이지 않는다. `pr`과 `result`는 https 주소만 받는다. 쓰기 다섯은 `thread`(손님이 고르는 대화 값, 영문·숫자·`._-` 59자까지)를 받는다. 주면 자식의 작업판 세션이 `door-<thread>`가 되어, 같은 이름표를 쓰는 다른 대화와 잡기가 섞이지 않는다(잡은 세션만 그 일에 글을 남기고 끝낸다). 글(`text`)이 있으면 작업일지 끝 줄에 `스레드: <thread>`가 남는다. 이름표와 토큰은 그대로다. 빼면 세션이 비어 예전과 같다. `get`은 할 일의 작업 칸(저장소, 브랜치, PR, 결과, 증거, 막힌 까닭)을 적고, 할 일의 첫 쪽에 최근 작업일지 다섯 개(오래된 것 먼저, 모두 몇 개인지)를 붙인다. 작업일지도 항목과 같은 규칙으로 가리고, 찾기(`search`)에서 작업일지를 빼는 것은 그대로다. `work_list`와 `work_add`는 `repo`(owner/name)나 `project`(프로젝트 이름) 중 하나가 꼭 있고, 저장소 없는 일(마케팅, 매장 등)은 `project`만 준다. 이 문의 자식은 루트 폴더에서 돌아 서버 폴더의 git 저장소를 집지 않는다. 기억 제안, `capture`, `set`, 원고 도구는 이 문에 없다. `POST /mcp` 하나에 JSON-RPC 메시지 하나를 받는다(Streamable HTTP, SSE와 세션은 없다).
 - 읽기 토큰은 `remote` 범위 하나다. `engram-token --config … --new <이름표> --scope remote --days 90 --out <파일>`로 만든다. `remote`는 다른 범위와 섞어 줄 수 없다.
 - `remote` 범위는 API에서 `GET /find`, `/item`, `/health`, `/agenda`, `/todos`, `/brief`, `/work`만 된다. `민감` 태그가 붙은 글은 찾기에도 번호로 읽기에도 일정·할 일 목록에도 나오지 않는다. `민감` 프로젝트에 든 것, `민감` 영역(과 큰 영역이 `민감`인 작은 영역)에 붙은 것도 어디에도 나오지 않고, 그 영역 이름은 다른 항목의 이름표에도 없다. 일정·할 일 목록에는 제목·날짜·시각·상태·프로젝트 이름만 나간다(본문 없음). 작업판 목록(`/work`)에는 일의 번호·제목·상태·단계·담당·잡은 기한과 칸 셋(맡길 봇 `for`, PR 주소 `pr`, 막힌 종류 `kind`)만 나간다. 본문, 마지막 작업일지, 막힌 까닭, 가지, 세션, 선행 번호는 없다. 가린 일과 가린 선행은 300개로 자르기 전에 빠져 `외 N개`에도 세지 않는다. 가린 프로젝트는 없는 프로젝트와 같은 답이고(이름은 후보 없는 409, 번호는 404) 비슷한 이름 후보도 싣지 않는다. 민감 글과 같은 원문에서 나온 할 일도 찾기에서 빠진다. 휴지통의 노트·일정과 지운 번호는 없는 번호와 같은 답이다. 회계는 닿지 않는다. 다른 범위의 읽기는 바뀌지 않는다.
-- 쓰기는 손님이 누구든 설정의 이름표(`actor`)와 그 이름표의 `work` 범위 토큰(`write_token_file`, `engram-token --new <이름표> --scope work`)으로만 한다. `remote`가 든 토큰은 API가 쓰기를 막으므로 읽기 토큰과 따로 만든다(같은 파일이면 시작하지 않는다). 작업판 일과 글은 `민감` 거르기가 없다(목록 읽기는 거른다). 작업판에 비밀값을 적지 않는다. PR 칸은 `https://` 주소만 받는다. 쓰기의 거절 답에서 프로젝트 후보(`candidates`)는 뺀다. 다만 `민감` 프로젝트 이름을 그대로 주면 그 프로젝트에 일이 만들어진다(그런 프로젝트가 있는지 알 수 있다).
+- 쓰기는 손님이 누구든 설정의 이름표(`actor`)와 그 이름표의 `work` 범위 토큰(`write_token_file`, `engram-token --new <이름표> --scope work`)으로만 한다. `remote`가 든 토큰은 API가 쓰기를 막으므로 읽기 토큰과 따로 만든다(같은 파일이면 시작하지 않는다). 작업판 일과 글은 `민감` 거르기가 없다(목록 읽기는 거른다). 작업판에 비밀값을 적지 않는다. PR 칸은 `https://` 주소만 받는다. 쓰기의 거절 답에서 프로젝트 후보(`candidates`)는 뺀다. API도 이 이름표(설정 `[mcp] actor`, 드라이브 우편함의 `[inbox] actor`)의 작업판 쓰기에서는 가린 프로젝트와 가린 일을 없는 것처럼 다룬다. 가린 프로젝트 이름과, 그 저장소의 프로젝트가 가려진 `repo`는 후보 없는 409 `unknown_project`다(비슷한 이름 후보에서도 빠진다). 가린 일을 선행(`after`)으로 주면 없는 번호와 같은 400 `invalid_link`, 가린 일을 잡기·글·끝내기·놓기 하면 없는 번호와 같은 404 `not_found`다. 그래서 일을 만들어 보거나 잡아 보는 것으로 가린 프로젝트나 일이 있는지 알 수 없다.
 - 손님 확인은 둘 중 하나 이상이다.
   - 고정 토큰: 요청 머리 `Authorization: Bearer egt_…`. 그 원문의 sha256을 `token_sha256`에 적는다. 읽기는 그 토큰으로 한다.
-  - 로그인(`[mcp.oauth]`): claude.ai 맞춤 커넥터가 쓰는 OAuth(손님 등록 DCR, PKCE S256). 401에 보호 자원 정보 주소(`WWW-Authenticate`)를 붙이고, 손님 등록·토큰은 바깥 문에, 허락 화면은 따로 든 포트(`consent_url`)에만 있다. 그 포트는 `tailscale serve`로 tailnet 안에만 걸고 Funnel에는 걸지 않는다. 허락은 `tailscale serve`가 적은 기기 주소를 `tailscale whois`로 물어 `devices`(없으면 `[status] edit_devices`)의 기기일 때만 받는다. 접근 토큰(`ema_…`)은 1시간이고 메모리에만, 갱신 토큰(`emr_…`)은 30일이고 쓸 때마다 바뀐다. `state_file`에는 손님과 허락의 sha256만 남는다(0600). 지우면 모든 허락이 풀리고 Claude에서 다시 연결한다. 읽기는 `read_token_file`의 remote 토큰으로 한다.
-- `allow_from`(CIDR 목록)을 적으면 바깥 문은 입구가 적은 `X-Forwarded-For` 한 값이 그 안일 때만 받는다(예: 앤트로픽이 나가는 주소 `160.79.104.0/21`). 입구가 손님 주소를 그 머리로 넘기는지 먼저 확인한다. 안 넘기면 모든 요청이 403이다.
-- 틀린 토큰은 401이다(분당 30회를 넘으면 틀린 요청에만 429). 맞는 토큰은 분당 60회, 동시 4개까지다. 손님 등록은 분당 10회. 로그에 검색어, 번호, 토큰, 손님 주소는 적지 않는다. 허락과 거절은 기기 이름과 함께 한 줄 남는다.
+  - 로그인(`[mcp.oauth]`): 맞춤 커넥터가 쓰는 OAuth(손님 등록 DCR이나 미리 등록, PKCE S256). 401에 보호 자원 정보 주소(`WWW-Authenticate`)를 붙이고, 손님 등록·토큰은 바깥 문에, 허락 화면은 따로 든 포트(`consent_url`)에만 있다. 그 포트는 `tailscale serve`로 tailnet 안에만 걸고 Funnel에는 걸지 않는다. 허락은 `tailscale serve`가 적은 기기 주소를 `tailscale whois`로 물어 `devices`(없으면 `[status] edit_devices`)의 기기일 때만 받는다. 허락 화면은 앱 이름과 그 앱의 이름표를 보이고, 허락·거절 뒤에는 303 대신 바로 넘어가는 작은 화면으로 돌려보낸다(폼 전송 뒤의 넘김은 CSP `form-action`이 모든 단계를 봐서, 돌아갈 곳이 다시 넘기는 앱에서 막힌다). 접근 토큰(`ema_…`)은 1시간이고 메모리에만, 갱신 토큰(`emr_…`)은 30일이고 쓸 때마다 바뀐다. 손님은 공개 손님(비밀 없음)이 기본이고, 등록 때 `client_secret_basic`·`client_secret_post`를 고르면 비밀(`ems_…`)을 한 번 준다. `state_file`에는 손님과 허락, 비밀의 sha256만 남는다(0600, 판 2. 옛 실행 파일은 판 2를 읽지 못하고 멈추니 되돌릴 때는 배포 전에 떠 둔 사본을 놓는다). 지우면 모든 허락이 풀리고 앱에서 다시 연결한다. Claude의 읽기는 `read_token_file`의 remote 토큰, 돌아갈 곳은 `[mcp.oauth] redirect_uris`(기본 claude.ai 하나)다.
+- 앱(`[mcp.apps.<이름>]`): Claude 말고 다른 에이전트 앱이 붙는 칸이다. 이름은 영문 소문자·숫자·`-` 32자(`claude` 빼고). 앱마다 읽기 토큰(`read_token_file`, remote), 이름표와 쓰기 토큰(`actor`·`write_token_file`, 함께), 도구(`tools`, 줄이기만), 하루 한도(`per_day`, UTC 날이라 한국 시각 9시에 다시 센다)가 따로다. 토큰은 읽기·쓰기, 앱마다 다른 토큰이어야 시작한다(하나만 끊을 수 있게). 이름표는 `engram_actors`에 넣고, API가 바깥 이름표로 봐서(`[mcp] actor`와 같다, 꺼 둔 앱도) 가린 프로젝트와 일에 닿지 못한다.
+  - OAuth로 붙는 앱은 `redirect_uris`에 그 앱이 돌아갈 곳을 글자 그대로 적는다(앞부분 맞추기·별표 없음, 앱끼리와 Claude의 것과 겹치지 않음). 손님 등록의 돌아갈 곳이 어느 앱의 목록 안인지가 그 손님의 앱을 정한다. 처음 보는 돌아갈 곳의 등록은 거절하고 로그에 `손님 등록 거절 돌아갈 곳 <수>개: <주소 …>` 한 줄을 남기니, 주인이 그 값을 보고 앱 칸에 적은 뒤 다시 띄우고 앱에서 다시 연결한다. 등록 한 번에 돌아갈 곳은 8개까지 받는다(제미나이는 구글 주소 여섯을 한꺼번에 보낸다). 허락 화면이 요청을 받지 않으면 로그에 `허락 화면 거절 칸 <칸 이름>`만 남긴다(값은 남기지 않는다). `state`는 4,096자까지 받는다(제미나이는 1,100자가 넘는다). 앱 설정 화면에 클라이언트 ID·비밀을 넣는 앱은 `client_id`와 `client_secret_sha256`(`engram-mcp-http --new-secret`이 값과 sha256을 찍는다)을 적는다. 갱신 토큰을 같은 값으로 돌려받기를 바라는 앱(제미나이 안내)은 `rotate_refresh = false`다. 그 앱은 훔친 갱신 토큰 찾기가 없다.
+  - OAuth를 못 쓰는 앱(머리글 칸이나 셸만 있는 앱)은 고정 키 `Authorization: Bearer emk_…`로 붙는다. `engram-mcp-http --new-key`가 키와 `key_sha256` 줄을 찍는다. 설정에는 sha256만 적고 키는 앱의 비밀 칸에만 둔다. POST 한 번에 JSON-RPC 하나라 `initialize` 없이 `tools/call` 하나로 된다(셸의 `curl` 한 번).
+  - 넣기만 하는 도구(`puts`): 쓰기 이름표가 있는 앱(과 `[mcp]`의 Claude)에 `puts = ["meal_put", "ledger_inbox_put"]`처럼 적은 것만 열린다. `tools`와 따로다(`tools`는 읽기와 작업판만 줄인다). `meal_put`은 그날 식단의 끼니 하나에 먹은 것을 더하고(그 이름표의 토큰에 `meal` 범위), `ledger_inbox_put`은 거래 한 줄을 회계 받은 내역에 넣는다(`ledger_inbox` 범위, 모듈 `ledger`로 빌드한 문만). 토큰은 작업판 토큰에 범위를 더해 만든다(`engram-token --new <이름표> --scope work,meal,ledger_inbox`). 둘 다 답은 건수뿐이라 앱은 식단도 장부도 읽지 못한다. 앱이 넣은 거래 줄은 자동 확정되지 않고 주인이 확인한 뒤 장부에 들어간다. 허락 화면에도 「넣기만」 줄이 보인다.
+  - 앱 하나만 끊기: 그 칸에 `off = true`를 적거나 칸을 지우고 문을 다시 띄운다. 그 앱의 키는 401, OAuth 손님과 허락은 띄울 때 지운다(로그 `설정에 없는 앱의 손님 N, 허락 M 지움`). 토큰까지 끊으려면 그 앱의 토큰을 `engram-token --revoke <id>`.
+- `allow_from`(CIDR 목록)을 적으면 바깥 문은 입구가 적은 `X-Forwarded-For` 한 값이 그 안일 때만 받는다(예: 앤트로픽이 나가는 주소 `160.79.104.0/21`). 입구가 손님 주소를 그 머리로 넘기는지 먼저 확인한다. 안 넘기면 모든 요청이 403이다. 모든 앱에 같이 걸리니, 다른 곳에서 나가는 앱을 붙이면 그 주소도 더하거나 적지 않는다.
+- 틀린 토큰은 401이다(분당 30회를 넘으면 틀린 요청에만 429). 맞는 토큰은 앱마다 분당 60회(와 `per_day`), 자식은 모두 합쳐 동시 4개까지다. 손님 등록은 분당 10회. 로그 줄에는 앱 이름이 붙고, 검색어, 번호, 토큰, 키, 손님 주소는 적지 않는다. 허락과 거절은 앱과 기기 이름과 함께 한 줄 남는다.
 - 켜기: 아래 칸을 설정에 적고 launchd 견본 `launchd/com.example.engram-mcp-http.plist`를 올린다. 끄기: 입구를 끊거나, 서비스를 내리거나(시스템 화면에서도 끈다), 읽기·쓰기 토큰을 `engram-token --revoke <id>`, 로그인 허락만 풀려면 서비스를 내리고 `state_file`을 지운다.
 
 ```toml
@@ -880,6 +890,45 @@ token_sha256 = "<16진수 64자>"    # 고정 토큰을 쓸 때. printf %s "$TOK
 # consent_url = "http://127.0.0.1:8774"                            # 허락 화면이 듣는 곳. tailscale serve 로만 건다
 # state_file = "~/engram/state/mcp-oauth.json"
 # devices = ["<기기 StableID>"]                                     # 없으면 [status] edit_devices
+
+# [mcp.apps.gemini]                                  # OAuth 로 붙는 앱
+# label = "Gemini"                                   # 허락 화면에 보일 이름
+# read_token_file = "~/engram/tokens/gemini-read"    # 그 앱의 remote 토큰
+# actor = "gemini"                                   # 그 앱의 이름표(engram_actors 에도)
+# write_token_file = "~/engram/tokens/gemini-work"   # 그 이름표의 work 토큰
+# redirect_uris = ["<로그의 「손님 등록 거절 돌아갈 곳」 값 그대로>"]
+# rotate_refresh = false
+
+# [mcp.apps.shell-agent]                             # 고정 키로 붙는 앱
+# read_token_file = "~/engram/tokens/shell-agent-read"
+# actor = "shell-agent"
+# write_token_file = "~/engram/tokens/shell-agent-work"
+# key_sha256 = "<engram-mcp-http --new-key 가 찍은 값>"
+# tools = ["work_list", "work_add", "work_post", "work_claim", "work_done", "work_report"]   # 작업판만
+# puts = ["meal_put", "ledger_inbox_put"]           # 넣기만(쓰기 토큰에 meal·ledger_inbox 범위)
+# per_day = 200
+# off = true                                         # 이 앱만 끊기
+```
+
+### 드라이브 우편함
+
+`engram-inbox`는 맥의 API 에 닿지 않는 곳(클라우드 스레드, 대화, 폰)이 작업판에 일을 남기는 길이다. 인터넷에 문을 열지 않고, 맥이 꺼져 있어도 파일이 드라이브에 남았다가 켜진 뒤 들어간다. 대신 몇 분 늦고(드라이브 동기화와 2분 차례), 클라우드에서 엔그램 전체를 찾지는 못한다. 스레드 쪽 규칙은 `skills/engram-inbox/SKILL.md`다.
+
+- 스레드가 드라이브 커넥터로 `<dir>/받을 것`에 JSON 파일 하나를 만든다(변환 끄기, `application/json`). 파일 하나가 작업판 글 하나다: `start`(일 만들기, 또는 `id`로 이미 있는 일 이어받기), `post`(중간 글, PR 주소), `done`(끝, 근거). 맥의 드라이브 앱이 그 폴더를 내려받고, launchd 가 2분마다 `engram-inbox`를 부른다.
+- 이름표와 토큰은 파일이 아니라 설정 `[inbox]`가 정한다. 그 이름표는 `work` 범위 토큰만 가지고, API 가 바깥 이름표로 봐서(`[mcp] actor`와 같다) 가린 프로젝트와 가린 일에 닿지 못한다. 가린 프로젝트 이름은 없는 프로젝트와 같은 `unknown_project`, 가린 일 번호는 없는 번호와 같은 `not_found`다.
+- 한 열쇠(`key`, 보통 스레드의 세션 주소)의 일은 한 세션(`inbox-<열쇠 해시>`)이 72시간 잡고, 글과 끝내기 앞에 다시 잡아 늘린다. 같은 열쇠·순번(`n`)은 출처 키(`inbox:<해시>:<n>`)로 한 번만 들어가니 같은 파일이 두 번 와도 한 번이다. 열쇠와 일 번호의 짝은 `state_dir/inbox.json`에 둔다. 이 파일을 잃으면 그 뒤 글은 시작을 기다리며 남는다.
+- 넣은 파일은 `넣음`, 틀린 파일(모르는 칸, 64KB 넘음, API 거절)은 `못 넣음`으로 옮기고 까닭 한 줄을 `<파일 이름>.까닭.txt`에 쓴다. 시작이 아직 안 들어온 글은 `받을 것`에서 다음 차례를 기다린다. API 가 내려가 있으면 파일을 그대로 두고 다음 차례에 다시 한다.
+- 가져가기를 마치면 `읽을 것/작업판.txt`에 저장소가 있는 열린 일 목록을 쓴다(`read_token_file`의 `remote` 토큰으로 `GET /work?open=1`, 가린 일 뺌, 300개까지). 글이 바뀌었을 때만 다시 쓰고 첫 줄이 쓴 때다. 시작 안내는 기존 내보내기(`ENGRAM_BRIEF_FILE`)를 `읽을 것` 안의 `.txt`로 가리키면 된다.
+- 못 넣은 파일, 10분 넘게 `받을 것`에 남은 파일, 토큰 거절, 우편함 폴더가 없음은 장애 기록 「드라이브 우편함」(`inbox`)에 한 줄 남기고 종료 코드 1이다. 다음 차례에 문제가 없으면 정상 줄이 남는다. 드라이브 앱이 멈춰 파일이 맥에 내려오지 않는 것은 맥에서 알 수 없다.
+- 작업판 글은 드라이브에 평문으로 남는다. 우편함 폴더는 누구와도 공유하지 않는다. `--check`는 API 를 부르지 않고 파일도 옮기지 않고 할 일만 적는다.
+- 켜기: 토큰 둘을 만들고(`engram-token --config … --new claude-cloud --scope work --days 90 --out ~/engram/tokens/inbox-work`, 같은 이름표로 `--scope remote … --out ~/engram/tokens/inbox-read`), 이름표를 `engram_actors`에 넣고, 아래 칸을 적고, launchd 견본 `launchd/com.example.engram-inbox.plist`를 올린다. 끄기: 서비스를 내리거나 `[inbox]`를 지운다.
+
+```toml
+[inbox]
+dir = "~/Library/CloudStorage/<드라이브 폴더>/엔그램 우편함"   # 드라이브 앱이 내려받는 폴더
+actor = "claude-cloud"
+token_file = "~/engram/tokens/inbox-work"       # work 범위
+read_token_file = "~/engram/tokens/inbox-read"  # remote 범위. 없으면 읽을 것 목록을 안 쓴다
 ```
 
 ### 지우기
@@ -976,6 +1025,7 @@ rm ~/Library/LaunchAgents/com.$(id -un).engram-export.plist
 | `skills/engram-cli` | 오늘 할 일과 프로젝트 보기, 남기기, 바꾸기 |
 | `skills/engram-today` | 봇이 오늘 할 일을 묻고, 말을 남기고, "2번 끝"처럼 바꾸는 법 |
 | `skills/engram-work` | 작업판에서 일을 만들고 잡고 기록하고 끝내는 법 |
+| `skills/engram-inbox` | 맥에 닿지 않는 곳에서 드라이브 우편함으로 작업판에 남기는 법 |
 | `skills/engram-mcp` | MCP 도구(읽기 여덟, 기억 제안 하나) |
 | `skills/engram-vector` | 키워드와 벡터를 한 검색으로 |
 

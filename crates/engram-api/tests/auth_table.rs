@@ -96,6 +96,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/remember", WRITE),
     ("POST", "/project", WRITE),
     ("POST", "/daily", WRITE),
+    // 식단 넣기는 meal 범위(write 가 품는다). 바깥 앱은 work,meal 토큰으로 넣는다
+    ("POST", "/meal", WRITE),
     ("POST", "/routine", WRITE),
     ("POST", "/alias", WRITE),
     ("POST", "/alias/remove", WRITE),
@@ -153,6 +155,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/work/claim", WRITE),
     ("POST", "/work/post", WRITE),
     ("POST", "/work/done", WRITE),
+    ("POST", "/work/report", WRITE),
     ("POST", "/work/release", WRITE),
     // 원고
     ("GET", "/ms/children", READ),

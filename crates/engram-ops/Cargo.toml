@@ -6,13 +6,24 @@ publish = false
 
 [features]
 # 끌 수 있는 모듈의 실행 파일(engram-core `module.rs`). 기본은 모두 넣는다. agent 를 빼면 engram-agent(맡기기 실행기)가 빌드에 없다.
-default = ["agent"]
+default = ["agent", "work"]
 agent = []
+# work 를 빼면 engram-inbox(드라이브 우편함, 작업판에 넣는다)가 빌드에 없다
+work = ["engram-cli/work"]
 
 [[bin]]
 name = "engram-agent"
 path = "src/bin/engram-agent/main.rs"
 required-features = ["agent"]
+
+[[bin]]
+name = "engram-inbox"
+path = "src/bin/engram-inbox.rs"
+required-features = ["work"]
+
+[[test]]
+name = "engram_inbox"
+required-features = ["work"]
 
 [[test]]
 name = "agent_jobs"
@@ -28,6 +39,8 @@ required-features = ["agent"]
 
 [dependencies]
 engram-cli = { path = "../engram-cli", default-features = false }
+# 드라이브 우편함(engram-inbox)이 장애 기록(state/incidents.tsv)과 KST 시계를 쓴다
+engram-base = { path = "../engram-base" }
 engram-core = { path = "../engram-core", features = ["db"] }
 # check-tests 가 시작할 때 남은 시험 DB 를 치우는 데(체크아웃에서만), screen-length 가 Chrome 을 띄우는 데(운영 릴리스, bin/engram-audit-daily) 쓴다
 engram-testkit = { path = "../engram-testkit" }

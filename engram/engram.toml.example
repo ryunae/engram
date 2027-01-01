@@ -29,7 +29,7 @@ user = "engram_share"
 password_file = "~/.secrets/postgres-engram_share.pw"
 
 # 바깥에서 붙는 MCP 문(engram-mcp-http). 이 칸이 없으면 시작하지 않는다. 127.0.0.1 만 듣고, 바깥에는 HTTPS 입구 뒤에 둔다
-# 손님 확인은 고정 토큰(token_sha256)이나 로그인([mcp.oauth]) 중 하나 이상. 자세한 것은 README.ko.md 「원격 MCP」
+# 손님 확인은 고정 토큰(token_sha256)이나 로그인([mcp.oauth])이나 앱 고정 키([mcp.apps.*]) 중 하나 이상. 자세한 것은 README.ko.md 「원격 MCP」
 # 고정 토큰은 engram-token --new <actor> --scope remote 로 만들고, 그 원문의 sha256(printf %s "$TOKEN" | shasum -a 256)을 적는다
 # [mcp]
 # url = "http://127.0.0.1:8771"
@@ -46,6 +46,27 @@ password_file = "~/.secrets/postgres-engram_share.pw"
 # consent_url = "http://127.0.0.1:8774"
 # state_file = "~/engram/state/mcp-oauth.json"
 # devices = ["<기기 StableID>"]                                       # 없으면 [status] edit_devices
+#
+# 다른 에이전트 앱 하나. 읽기·쓰기 토큰과 이름표가 앱마다 따로다. 붙는 길은 OAuth(redirect_uris) 나 고정 키(key_sha256)
+# [mcp.apps.<이름>]
+# label = "<허락 화면에 보일 이름>"
+# read_token_file = "~/engram/tokens/<이름>-read"
+# actor = "<이름>"
+# write_token_file = "~/engram/tokens/<이름>-work"
+# redirect_uris = ["<로그의 「손님 등록 거절 돌아갈 곳」 값 그대로>"]   # OAuth. 앞부분 맞추기 없음
+# key_sha256 = "<engram-mcp-http --new-key 가 찍은 값>"               # 고정 키 Authorization: Bearer emk_…
+# tools = ["work_list", "work_add", "work_post", "work_claim", "work_done", "work_report"]   # 줄이기만
+# per_day = 200                                                        # 하루(UTC) 요청 한도
+# rotate_refresh = false                                               # 갱신 토큰을 같은 값으로 돌려줌
+# off = true                                                           # 이 앱만 끊기
+
+# 드라이브 우편함(engram-inbox). 클라우드 스레드가 드라이브 커넥터로 「받을 것」에 둔 JSON 파일을 2분마다 작업판에 넣는다.
+# 이 칸이 없으면 아무것도 안 한다. 자세한 것은 README.ko.md 「드라이브 우편함」, 스레드 쪽 규칙은 skills/engram-inbox/SKILL.md
+# [inbox]
+# dir = "~/Library/CloudStorage/<드라이브 폴더>/엔그램 우편함"   # 드라이브 앱이 내려받는 폴더. 실제 경로는 config/engram.toml 에만
+# actor = "claude-cloud"                          # 넣는 이름표. API 가 바깥 이름표로 봐서 가린 프로젝트와 가린 일에 닿지 못한다
+# token_file = "~/engram/tokens/inbox-work"       # 그 이름표의 work 범위 토큰
+# read_token_file = "~/engram/tokens/inbox-read"  # 「읽을 것/작업판.txt」를 읽는 remote 범위 토큰. 없으면 목록을 안 쓴다
 
 [paths]
 state_dir = "~/engram/state"
