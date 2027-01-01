@@ -1117,7 +1117,7 @@ fn band_fits_every_width_and_every_layout() {
             a.eq(place, json!(true), format!("{what} 띠가 화면 안, 입력 칸 위"));
             a.eq(
                 p.eval("document.querySelector('[data-role=band] .bt').textContent"),
-                json!("시스템 확인 필요감시 ALERT 외 2건"),
+                json!("시스템 확인 필요감시 멈춤 알림 외 2건"),
                 format!("{what} 띠 글"),
             );
             if cap {

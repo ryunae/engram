@@ -12,8 +12,8 @@ pub const TYPE_FORMATS: [(&str, &str); 8] = [
     ("text", "글"),
     ("date", "날짜"),
     ("number", "숫자"),
-    ("select", "고르기"),
-    ("multiselect", "여러 개 고르기"),
+    ("select", "선택"),
+    ("multiselect", "여러 개 선택"),
     ("url", "주소"),
     ("ref", "연결"),
     ("check", "체크"),
@@ -262,7 +262,7 @@ mod tests {
         let act = |s: &str| type_body_act(&j(s), "user", &post, &read).map(|v| json::dumps(&v, false, false));
         let ok = Some(r#"{"ok": true}"#.to_owned());
         assert_eq!(act(r##"{"op": "body", "type": "독서", "version": 3, "body": "# {{title}}\n{{date}}"}"##).ok(), ok);
-        assert_eq!(act(r#"{"op": "body", "type": "독서", "body": ""}"#).ok(), ok, "빈 글은 본문 틀을 뗀다");
+        assert_eq!(act(r#"{"op": "body", "type": "독서", "body": ""}"#).ok(), ok, "빈 글은 본문 양식을 뗀다");
         assert_eq!(
             *sent.borrow(),
             [r##"{"actor": "user", "name": "독서", "body": "# {{title}}\n{{date}}"}"##, r#"{"actor": "user", "name": "독서", "body": ""}"#]

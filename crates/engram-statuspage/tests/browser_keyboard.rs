@@ -257,7 +257,7 @@ fn phone_format_bar_sits_above_keyboard() {
     a.eq(json!(tap(&mut p, "제목")), json!("### 장보기"), "제목을 다시 누르면 한 단계 작게");
     a.eq(json!(tap(&mut p, "제목")), json!("장보기"), "세 번째에 표시를 뗀다");
     a.eq(p.eval(BAR)["focus"].clone(), json!(true), "단추를 눌러도 글 칸의 커서가 남는다");
-    a.eq(json!(tap(&mut p, "명령 고르기")), json!("/"), "「/」 는 글이 있는 줄이면 아랫줄에 넣는다");
+    a.eq(json!(tap(&mut p, "명령 선택")), json!("/"), "「/」 는 글이 있는 줄이면 아랫줄에 넣는다");
     p.wait_for("(m => !!m && !m.hidden)(document.querySelector('#cmenu'))");
     let m = p
         .eval("(() => { const m = document.querySelector('#cmenu'); return m && !m.hidden ? m.getBoundingClientRect().bottom : null; })()");

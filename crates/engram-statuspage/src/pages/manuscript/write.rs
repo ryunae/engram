@@ -299,7 +299,7 @@ fn binder(w: &W<'_>, title: &str, all: &Value, goal: &str) -> R<String> {
     // 휴지통은 맨 아래 한 줄로 접어 둔다. 지금 연 글이 휴지통의 글이면 펴 둔다
     let open = if gone.contains(r#" class="on""#) { " open" } else { "" };
     Ok(format!(
-        r#"<aside class="wbind" aria-label="차례">{out}<details class="trash"{open}><summary>휴지통 <span class="m">{gone_n}</span></summary>{gone}</details>{wipe}</aside>"#
+        r#"<aside class="wbind" aria-label="목차">{out}<details class="trash"{open}><summary>휴지통 <span class="m">{gone_n}</span></summary>{gone}</details>{wipe}</aside>"#
     ))
 }
 
@@ -1067,7 +1067,7 @@ fn refer(w: &W<'_>, here: &str, tree: &Value, shown: &Value, prev: &Value, tabs:
         String::new()
     };
     Ok(format!(
-        r#"<aside class="wref" aria-label="참조"{}>{}<div class="wrefbar">{before}<details class="wrefpick fields"{}><summary>글 고르기</summary><input type="search" class="wrefq" placeholder="제목으로 찾기" aria-label="참조할 글 찾기"><ul>{lis}</ul></details></div>{doc}</aside>"#,
+        r#"<aside class="wref" aria-label="참조"{}>{}<div class="wrefbar">{before}<details class="wrefpick fields"{}><summary>글 선택</summary><input type="search" class="wrefq" placeholder="제목으로 검색" aria-label="참조할 글 찾기"><ul>{lis}</ul></details></div>{doc}</aside>"#,
         if on.is_empty() { "" } else { " data-open" },
         side_head("참조", tabs),
         if on.is_empty() { " open" } else { "" }
@@ -1076,7 +1076,7 @@ fn refer(w: &W<'_>, here: &str, tree: &Value, shown: &Value, prev: &Value, tabs:
 
 /// 가운데의 「이어 보기」. `read` 는 `compile::reading` 의 답이다. 고른 글 아래의 글을 차례대로 잇고 읽기만 한다.
 /// 글마다 제목 줄(장·폴더·회차는 큰 제목), 공백 포함 글자 수, 그 글을 고치러 가는 「수정」이 있다.
-/// 한 번에 다 싣지 않은 글은 맨 아래 「더 보기」가 다음 글부터 잇는다(주소의 `from`).
+/// 한 번에 다 싣지 않은 글은 맨 아래 「더보기」가 다음 글부터 잇는다(주소의 `from`).
 fn reader(w: &W<'_>, title: &str, read: &Value) -> R<String> {
     let rows = items(at(read, "items")?)?;
     let here = href(w.root, w.at, "read");
@@ -1118,7 +1118,7 @@ fn reader(w: &W<'_>, title: &str, read: &Value) -> R<String> {
     }
     if let Value::Str(next) = at(read, "next")? {
         out += &format!(
-            r#"<p class="wrnext"><a href="{here}&amp;from={}">더 보기</a><span class="m">남은 글 {}개</span></p>"#,
+            r#"<p class="wrnext"><a href="{here}&amp;from={}">더보기</a><span class="m">남은 글 {}개</span></p>"#,
             e(next),
             grouped(at(read, "left")?)?
         );
@@ -1298,7 +1298,7 @@ pub fn write_page(d: &Value) -> R<(String, String)> {
         .map(|(key, word)| format!(r#"<button type="button" data-wopen="{key}" aria-label="{word} 칸 열기">{word}</button>"#))
         .collect();
     let bar = format!(
-        r#"<div class="wbar"><button type="button" data-wopen="bind" aria-label="차례 열기">차례</button><p class="wpath m">{}</p>{seg}{opens}</div>"#,
+        r#"<div class="wbar"><button type="button" data-wopen="bind" aria-label="목차 열기">목차</button><p class="wpath m">{}</p>{seg}{opens}</div>"#,
         crumbs.join(" > ")
     );
     let side = if listing || reading {

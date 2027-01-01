@@ -397,7 +397,7 @@ fn ledger_inbox_and_unverified_buttons() {
         json!({
             "sections": ["받은 내역", "결제수단 연결", "분류 짝짓기", "확인 필요", "자동 분류", "최근 확정"],
             "auto": "2",
-            "groups": [["장부에 같은 금액", true], ["분류 못 정함", true], ["큰 금액", true], ["앱이 넣은 내역", true], ["식비", false]],
+            "groups": [["장부에 같은 금액", true], ["분류 필요", true], ["큰 금액", true], ["앱이 넣은 내역", true], ["식비", false]],
             "picked": [["동네 마트", "", false], ["넷플", "", true], ["넷플", "", true], ["가구점", "E.FOOD", false], ["분식집", "E.FOOD", false],
                        ["커피집", "E.FOOD", false], ["커피집", "E.FOOD", false]],
             "pri": ["inb-same", "inb-one", "inb-one", "inb-one", "inb-one", "inb-one", "inb-one"],

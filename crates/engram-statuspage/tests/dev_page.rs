@@ -287,7 +287,7 @@ fn test_dev_lists_repo_cards() {
     let (code, body) = site.get("/dev");
     assert_eq!(code, 200);
     assert_eq!(card_hrefs(&body), ["/dev?repo=o%2Fb", "/dev?repo=o%2Fa"]);
-    assert_in(&body, "남은 일 2 | 손볼 것 1");
+    assert_in(&body, "남은 일 2 | 확인할 일 1");
     assert_not_in(&body, "id=\"dbdata\"");
 }
 

@@ -211,7 +211,7 @@ fn ledger_page(c: &Ctx<'_>, page: Page<'_>) -> R<Out> {
                 (None, false) => pages::Found::None,
             };
             let body = pages::ledger_find(&f, found, at(&got, "accounts")?, waiting_of(&got)?)?;
-            shown(200, "회계 찾기", body)
+            shown(200, "회계 검색", body)
         }
         Page::Accounts => {
             let got = fetch_concurrently(jobs![

@@ -65,7 +65,7 @@ pub fn link_rows(linked: &[(&Value, &'static str)]) -> R<String> {
         group.0 = es(x, "label")?;
         group.1.push(format!("<li>{}</li>", link_row(x)?));
     }
-    let mut rows = r#"<input type="search" class="lfind" maxlength="100" autocomplete="off" placeholder="연결 좁히기" aria-label="연결 좁히기"><p class="m lnone" hidden>맞는 연결이 없어요</p>"#.to_owned();
+    let mut rows = r#"<input type="search" class="lfind" maxlength="100" autocomplete="off" placeholder="연결 검색" aria-label="연결 검색"><p class="m lnone" hidden>일치하는 연결이 없어요</p>"#.to_owned();
     for ((arrow, kind), (label, lis)) in &groups {
         // id 가 있어야 1분 새로 고침이 접고 편 것을 지킨다(refresh.js 의 details[id])
         rows += &format!(
@@ -366,7 +366,7 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         if inner.is_empty() { r#"<p class="m">본문이 없어요</p>"#.to_owned() } else { format!(r#"<div class="md">{inner}</div>"#) };
     // 쪽 경계를 못 맞춘 쪽(API 쪽 그대로)은 이웃 쪽과 글이 빠지거나 겹칠 수 있다
     let seamfail = if seam == Some(false) {
-        r#"<p class="m seamfail">쪽 경계를 맞추지 못했어요. 새로고침해 주세요</p>"#
+        r#"<p class="m seamfail">본문을 끝까지 불러오지 못했어요. 새로고침해 주세요</p>"#
     } else {
         ""
     };
@@ -844,7 +844,7 @@ fn area_panel(id: &str, rows: &[Value]) -> R<String> {
         );
     }
     Ok(format!(
-        r#"<div class="apanel" id="ap-{id}" hidden><div class="apbox"><input type="search" class="afind" maxlength="100" autocomplete="off" placeholder="영역 찾기" aria-label="영역 찾기"><p class="m anone" hidden>맞는 영역이 없어요</p><ul class="alist">{lis}</ul></div></div>"#
+        r#"<div class="apanel" id="ap-{id}" hidden><div class="apbox"><input type="search" class="afind" maxlength="100" autocomplete="off" placeholder="영역 검색" aria-label="영역 검색"><p class="m anone" hidden>일치하는 영역이 없어요</p><ul class="alist">{lis}</ul></div></div>"#
     ))
 }
 
@@ -1127,7 +1127,7 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, r
     };
     // 통째로 고칠 수 있는 노트는 한 화면 편집기(/item/<id>/edit)로도 연다. 본문을 눌러 그 자리에서 고치는 것은 그대로다
     let full = if bits.as_ref().is_some_and(|b| !b.cell.is_empty()) && kind == "note" {
-        format!(r#"<a class="nedit" href="/item/{}/edit" title="한 화면 편집기로 고치기">편집기</a>"#, int_of(id)?)
+        format!(r#"<a class="nedit" href="/item/{}/edit" title="편집기에서 수정">편집기</a>"#, int_of(id)?)
     } else {
         String::new()
     };
@@ -1138,7 +1138,7 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, r
             "다른 노트에 붙이기",
             "",
             &format!(
-                r#"<input type="text" class="nappq" maxlength="200" autocomplete="off" placeholder="붙일 노트 이름" aria-label="붙일 노트 찾기"><ul class="nappl"></ul>{SAID}"#
+                r#"<input type="text" class="nappq" maxlength="200" autocomplete="off" placeholder="붙일 노트 이름" aria-label="붙일 노트 검색"><ul class="nappl"></ul>{SAID}"#
             ),
         )
     } else {
@@ -1148,7 +1148,7 @@ fn note_doc(it: &Value, choices: &Value, live: &str, summary: &str, toc: &str, r
     let inbox =
         if shareable { format!(r#"<div class="inbox" id="inbox" data-item="{}" hidden></div>"#, int_of(id)?) } else { String::new() };
     Ok(format!(
-        r#"<div class="dochead">{heading}{full}<details class="dmenu"><summary aria-label="더 보기" title="더 보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}{append}<div class="sheet doc">{doc}{inbox}</div>"#
+        r#"<div class="dochead">{heading}{full}<details class="dmenu"><summary aria-label="더보기" title="더보기">{more}</summary><div class="menu">{acts}</div></details></div>{share}{append}<div class="sheet doc">{doc}{inbox}</div>"#
     ))
 }
 
@@ -1188,7 +1188,7 @@ fn share_panel(id: impl Display) -> String {
         .collect();
     // 종류를 「받는 링크」로 바꾸면 칸 정의(.sform)가 열린다(edit.js). 칸 줄은 노트 첫 표의 머리 줄에서 채운다
     let body = format!(
-        r#"<div class="skind"><label>종류 <select name="kind"><option value="read" selected>읽는 링크</option><option value="form">받는 링크</option></select></label></div><p class="m sread">링크를 아는 사람은 누구나 이 노트를 읽을 수 있어요. 만든 때의 글을 복사해 두므로 노트를 고쳐도 링크의 글은 그대로예요. 다시 내보내기를 누르면 같은 링크의 글이 지금 노트로 바뀌어요. 연결한 노트와 첨부 파일은 보이지 않아요.</p><div class="sform" hidden><p class="m">링크를 받은 사람이 로그인 없이 아래 칸을 채워 한 줄을 보내요. 노트의 글과 남이 보낸 줄은 그 사람에게 보이지 않아요. 받은 줄은 본문 아래에 모이고, '표에 넣기'를 눌러야 노트의 표에 들어가요.</p><div class="stype"><label>받을 곳 <select name="stype"><option value="" selected>이 노트의 표</option></select></label></div><p class="m stq" hidden></p><ul class="sflds"></ul><button type="button" class="sfadd">칸 더하기</button></div><div class="snew"><label>기간 <select name="days">{days}</select></label><label class="scmt"><input type="checkbox" name="cmt"> 글 끝에 의견 칸 두기</label><button type="button" class="pri smake">링크 만들기</button></div><div class="sgot" hidden>{}<small>아래 목록의 링크 복사로 언제든 다시 복사할 수 있어요.</small></div><p class="said" role="status"></p><ul class="irows slist" hidden></ul>"#,
+        r#"<div class="skind"><label>종류 <select name="kind"><option value="read" selected>읽는 링크</option><option value="form">받는 링크</option></select></label></div><p class="m sread">링크를 아는 사람은 누구나 읽을 수 있어요. 연결한 노트와 첨부 파일은 보이지 않아요. 노트를 수정하면 '다시 내보내기'를 눌러야 링크에 반영돼요.</p><div class="sform" hidden><p class="m">받은 사람이 로그인 없이 아래 칸을 채워 보내요. 노트의 글은 보이지 않고, 보낸 내용은 본문 아래에 모여요.</p><div class="stype"><label>받을 곳 <select name="stype"><option value="" selected>이 노트의 표</option></select></label></div><p class="m stq" hidden></p><ul class="sflds"></ul><button type="button" class="sfadd">칸 추가</button></div><div class="snew"><label>기간 <select name="days">{days}</select></label><label class="scmt"><input type="checkbox" name="cmt"> 글 끝에서 의견 받기</label><button type="button" class="pri smake">링크 만들기</button></div><div class="sgot" hidden>{}</div><p class="said" role="status"></p><ul class="irows slist" hidden></ul>"#,
         copy_row("공유 링크")
     );
     panel("share fields", "공유 링크", &format!(r#" data-item="{id}""#), &body)
@@ -1558,7 +1558,7 @@ mod tests {
             ),
             "{panel}"
         );
-        assert!(panel.contains(r#"<p class="m anone" hidden>맞는 영역이 없어요</p>"#));
+        assert!(panel.contains(r#"<p class="m anone" hidden>일치하는 영역이 없어요</p>"#));
     }
 
     /// 붙지 않은 영역이 후보 수보다 하나 많을 때까지는 전처럼 다 세우고 고르는 칸을 두지 않는다. 영역이 없으면 칸도 없다.

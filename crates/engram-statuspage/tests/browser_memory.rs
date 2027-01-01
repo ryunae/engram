@@ -127,26 +127,26 @@ fn memories_are_accepted_dropped_and_copied() {
             p.eval("document.querySelector('main .mall').textContent + ' | ' + document.querySelector('main .msolo').textContent")
                 .as_str()
                 .unwrap_or("")
-                .starts_with("제안 1개 모두 고르기 | 2개는 하나씩 골라요"),
-            format!("{at}: 모두 고르기 단추 글"),
+                .starts_with("제안 1개 모두 선택 | 2개는 직접 선택해 주세요"),
+            format!("{at}: 모두 선택 단추 글"),
         );
         press(&mut p, "main .mall");
-        a.eq(p.eval(picked), json!([2]), "모두 고르기는 짐작·지시처럼 보이는 제안을 안 고른다");
+        a.eq(p.eval(picked), json!([2]), "모두 선택은 짐작·지시처럼 보이는 제안을 안 고른다");
         press(&mut p, "main .maccs");
         p.until("한 번 보낸다", |_| !sent.borrow().is_empty());
         p.wait_for("document.querySelector('main .mbulk .said')?.textContent.includes('1개를 수락')");
-        a.eq(sent.borrow().clone(), vec![json!({"op": "iset", "id": 2, "version": 3, "tag_list": ["지식"]})], "고른 것 수락");
+        a.eq(sent.borrow().clone(), vec![json!({"op": "iset", "id": 2, "version": 3, "tag_list": ["지식"]})], "선택한 제안 수락");
         sent.borrow_mut().clear();
         // 사람이 직접 고른 것은 그대로 수락된다. 모두 고르기를 다시 눌러 풀어도 직접 고른 줄은 남는다
         p.wait_shown("main li.mem[data-id='5'] input.mpick");
         press(&mut p, "main li.mem[data-id='5'] input.mpick");
         press(&mut p, "main .mall");
         press(&mut p, "main .mall");
-        a.eq(p.eval(picked), json!([5]), "직접 고른 줄은 모두 고르기가 안 건드린다");
+        a.eq(p.eval(picked), json!([5]), "직접 고른 줄은 모두 선택이 안 건드린다");
         press(&mut p, "main .maccs");
         p.until("직접 고른 것", |_| !sent.borrow().is_empty());
         p.wait_for("document.querySelector('main .mbulk .said')?.textContent.includes('1개를 수락')");
-        a.eq(sent.borrow().clone(), vec![json!({"op": "iset", "id": 5, "version": 3, "tag_list": ["지식"]})], "직접 고른 것 수락");
+        a.eq(sent.borrow().clone(), vec![json!({"op": "iset", "id": 5, "version": 3, "tag_list": ["지식"]})], "직접 선택한 제안 수락");
         sent.borrow_mut().clear();
 
         // 긴 본문: 접혀 있을 때는 끝이 안 보이고, 누르면 그 자리에서 전문이 보인다. 프로젝트 전용은 이름을 적는다

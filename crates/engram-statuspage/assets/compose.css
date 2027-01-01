@@ -104,6 +104,8 @@ form.ned .nttl{flex:0 1 auto;min-width:0;margin:0;font-size:var(--fs-m);letter-s
 form.ned .nstate{flex:1 1 0;min-width:0;font-size:var(--fs-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 새 노트의 틀 고르기(노트 0-6): 제목 옆의 작은 고르기 칸. 긴 틀 이름은 줄인다 */
 form.ned .ntype{flex:0 1 auto;width:auto;min-width:5.5em;max-width:12em;text-overflow:ellipsis}
+/* 폰에서는 남기기 단추까지 한 줄에 서도록 양식 칸을 좁힌다 */
+@media (max-width:767px){form.ned .ntype{width:108px;padding-left:10px}form.ned .nbar :is(.pvb,.ninfo,.pri){padding-inline:10px}}
 form.ned .ntools{flex:none;display:flex}
 form.ned .ntools>.cbar{margin:0}
 form.ned .nbar>button{flex:none}

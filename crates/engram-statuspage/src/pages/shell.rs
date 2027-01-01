@@ -124,7 +124,7 @@ pub fn tabs_page(tiles: &Value, order: &Value, saved: &Value, mods: &Modules) ->
         rows += &format!(r#"<label>탭 {} <select name="tab">{options}</select></label>"#, k + 1);
     }
     Ok(format!(
-        r#"<h1>탭 바꾸기</h1><section class="card"><p class="sub">폰과 좁은 창의 아래 탭 네 자리에 둘 화면을 고릅니다. 나머지는 '더보기'에 있습니다.</p><form class="tabset fields">{rows}<p class="acts"><button type="submit" class="pri">저장</button><button type="button" data-reset>기본값으로</button></p><p class="msg" role="status"></p></form></section>"#
+        r#"<h1>탭 바꾸기</h1><section class="card"><form class="tabset fields">{rows}<p class="acts"><button type="submit" class="pri">저장</button><button type="button" data-reset>기본값으로</button></p><p class="msg" role="status"></p></form></section>"#
     ))
 }
 
@@ -196,7 +196,7 @@ fn tabs(pairs: &[(&str, &str)], shown: &[&str], here: &str) -> String {
     more += &format!(r#"<a class="set" href="/tabs"{}>{}탭 바꾸기</a>"#, on("/tabs"), icon("ellipsis"));
     let open = if here == "/tabs" || rest.iter().any(|(h, _)| *h == here) { " on" } else { "" };
     format!(
-        r#"<div class="tabs" role="navigation" aria-label="아래 메뉴">{main}<button type="button" class="gobtn" aria-label="빠른 열기">{}찾기</button><details class="more{open}"><summary>{}더보기</summary><div class="menu">{more}</div></details></div>"#,
+        r#"<div class="tabs" role="navigation" aria-label="아래 메뉴">{main}<button type="button" class="gobtn" aria-label="빠른 열기">{}검색</button><details class="more{open}"><summary>{}더보기</summary><div class="menu">{more}</div></details></div>"#,
         icon("search"),
         icon("ellipsis")
     )

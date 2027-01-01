@@ -255,7 +255,13 @@ fn editor_saves_by_itself_and_stays() {
         let got = p.eval(NOW);
         a.eq(
             (got["said"].clone(), got["calm"].clone(), got["hold"].clone(), got["over"].clone(), got["tall"].clone()),
-            (json!("자동 반영 켜짐: 저장을 눌러야 나갑니다"), json!(true), json!("share"), json!(0), json!(0)),
+            (
+                json!("공유 링크에 바로 반영되는 노트라 자동 저장을 껐어요. 저장을 눌러 주세요"),
+                json!(true),
+                json!("share"),
+                json!(0),
+                json!(0),
+            ),
             format!("자동 반영을 켠 노트의 안내 {got}"),
         );
         shot(&mut p, &format!("{width}-자동반영"));
@@ -271,7 +277,7 @@ fn editor_saves_by_itself_and_stays() {
         let got = p.eval(NOW);
         a.eq(
             (last()["id"].clone(), got["at"].clone(), got["said"].clone()),
-            (json!(9), json!("/item/9/edit"), json!("자동 반영 켜짐: 저장을 눌러야 나갑니다")),
+            (json!(9), json!("/item/9/edit"), json!("공유 링크에 바로 반영되는 노트라 자동 저장을 껐어요. 저장을 눌러 주세요")),
             format!("손으로 저장하면 보내고 안내는 그대로 둔다 {got}"),
         );
         // 공유 목록을 못 읽은 노트도 저절로 보내지 않는다(켰는지 알 수 없다)
@@ -280,7 +286,7 @@ fn editor_saves_by_itself_and_stays() {
         let got = p.eval(NOW);
         a.eq(
             (got["hold"].clone(), got["said"].clone(), got["over"].clone()),
-            (json!("unknown"), json!("공유 상태를 읽지 못해 자동 저장을 껐어요. 저장을 눌러야 저장돼요"), json!(0)),
+            (json!("unknown"), json!("공유 상태를 불러오지 못해 자동 저장을 껐어요. 저장을 눌러 주세요"), json!(0)),
             format!("공유 상태를 못 읽은 노트 {got}"),
         );
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
@@ -440,7 +446,7 @@ fn tag_kept_by_the_type_is_pressed_again() {
     a.eq(json!(sent.borrow()[0]), json!({"op": "iset", "id": 7, "version": 3, "tag_list": []}), "뗀 대로 보낸다");
     a.eq(
         (p.eval(pressed), p.text("form.ned .said")),
-        (json!(["민감"]), "이 틀의 글에는 '민감' 태그가 늘 붙어요".to_owned()),
+        (json!(["민감"]), "이 양식에는 '민감' 태그가 항상 붙어요".to_owned()),
         "남은 태그만 다시 눌리고 까닭을 알린다",
     );
     p.click("form.ned button.pri");

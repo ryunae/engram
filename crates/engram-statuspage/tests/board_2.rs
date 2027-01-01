@@ -1188,7 +1188,7 @@ fn seen_test_status_shows_open_days() {
         assert_eq!(
             open_cells(&main),
             [
-                ["날짜", "접속 횟수", "이 맥", "다른 기기", "표시"].map(str::to_owned).to_vec(),
+                ["날짜", "접속 횟수", "서버 기기", "다른 기기", "표시"].map(str::to_owned).to_vec(),
                 row(ago[0], ["1", "1", "0", ""]),
                 row(ago[1], ["0", "0", "0", ""]),
                 row(ago[2], ["1", "0", "1", ""]),
@@ -2047,16 +2047,13 @@ fn views_test_weekly_review_gathers_the_week() {
     has(w.main("/?view=week"), r#"<a class="chip" href="/review?at=2026-10-26">주간 리뷰</a>"#);
 }
 
-/// 레벨(2026-12-12): 주간·월간 칸 줄 끝에 칸 하나, 주간 리뷰 요약 아래 한 줄. 일간에는 넣지 않는다.
+/// 레벨(2026-12-12): 주간·월간 칸 줄 끝에 칸 하나. 일간과 주간 리뷰에는 넣지 않는다(2027-01-02, 같은 수를 두 화면에 두지 않는다).
 /// 지금의 값이라 오늘이 든 기간에만 있고, API 가 그 길을 모르면(옛 API) 칸도 줄도 없이 그린다.
 #[test]
-fn views_test_level_sits_on_week_month_and_review_only() {
+fn views_test_level_sits_on_week_and_month_only() {
     let gauge = r#"<svg class="gauge" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="t" width="100" height="4"/><rect width="40" height="4"/></svg>"#;
     let tile = format!(
         r#"<a class="tile" href="/review"><span class="sub">레벨</span><b class="big">22</b><span class="sub">다음까지 60</span>{gauge}</a></div>"#
-    );
-    let line = format!(
-        r#"</div><p class="rvlv">이번 주에 쌓은 것 <b>33</b><span class="m"> | </span>레벨 <b>22</b>{gauge}<span class="m">다음까지 60</span></p>"#
     );
     let routes = || {
         board()
@@ -2069,8 +2066,7 @@ fn views_test_level_sits_on_week_month_and_review_only() {
     for path in ["/?view=week", "/?view=month"] {
         has(w.main(path), &tile); // 칸 줄의 맨 끝
     }
-    has(w.main("/review"), &line); // 요약 바로 아래
-    for path in ["/", "/?view=week&at=2026-10-22", "/review?at=2026-10-22"] {
+    for path in ["/", "/?view=week&at=2026-10-22", "/review", "/review?at=2026-10-22"] {
         let (code, body) = w.get(path);
         assert_eq!(code, 200, "{path}");
         hasnt(main_of(&body), "레벨");

@@ -109,11 +109,11 @@ pub fn memory_page(list: &Value, brief: Option<&str>, seen: Option<&Value>, look
     let mut by: Vec<String> = all_by.into_iter().collect();
     by.sort();
     let form = format!(
-        r#"<form class="mfil fields" method="get" action="/memory">{}{}{}{}<button>거르기</button></form>"#,
+        r#"<form class="mfil fields" method="get" action="/memory">{}{}{}{}<button>적용</button></form>"#,
         select("state", "확인", look.state, &strs(&[PROPOSAL, CONFIRMED])),
         select("kind", "종류", look.kind, &strs(&MEMORY_KINDS)),
         select("area", "영역", look.area, &all_areas.into_iter().collect::<Vec<_>>()),
-        select("by", "남긴 쪽", look.by, &by),
+        select("by", "작성자", look.by, &by),
     );
     let copy = match brief {
         Some(t) => format!(
@@ -133,21 +133,21 @@ pub fn memory_page(list: &Value, brief: Option<&str>, seen: Option<&Value>, look
         let all = if open == solo {
             String::new()
         } else {
-            format!(r#"<button type="button" class="mall">제안 {}개 모두 고르기</button>"#, open - solo)
+            format!(r#"<button type="button" class="mall">제안 {}개 모두 선택</button>"#, open - solo)
         };
         let alone = if solo == 0 {
             String::new()
         } else {
-            format!(r#"<span class="m msolo">{solo}개는 하나씩 골라요(봇이 짐작했거나 지시처럼 보이는 제안)</span>"#)
+            format!(r#"<span class="m msolo">{solo}개는 직접 선택해 주세요(추측이나 지시로 보이는 제안)</span>"#)
         };
-        format!(r#"<div class="mbulk">{all}<button type="button" class="maccs">고른 것 수락</button>{alone}{SAID}</div>"#)
+        format!(r#"<div class="mbulk">{all}<button type="button" class="maccs">선택한 제안 수락</button>{alone}{SAID}</div>"#)
     };
     let li = shown.iter().map(|m| memory_li(m, &kind_of(m)?)).collect::<R<Vec<_>>>()?;
     let filtered = !(look.state.is_empty() && look.kind.is_empty() && look.area.is_empty() && look.by.is_empty());
     let empty = if filtered {
-        "맞는 기억이 없어요"
+        "일치하는 기억이 없어요"
     } else {
-        "기억이 아직 없어요. 봇이 remember 로 남기면 여기에 제안으로 와요."
+        "아직 기억이 없어요. 봇이 남긴 기억이 여기에 제안으로 올라와요."
     };
     let count = if filtered { format!("{} / {}", shown.len(), str_of(at(list, "total")?)) } else { str_of(at(list, "total")?) };
     Ok(page_head("기억", count) + &format!(r#"<div class="sheet mem">{form}{bulk}{}{copy}{seen}</div>"#, bare("note", &log(&li, empty))))
@@ -187,7 +187,7 @@ fn seen_table(d: &Value) -> R<String> {
             tr.join("")
         )
     };
-    Ok(format!(r#"<details class="mseen"><summary>봇마다 마지막으로 읽은 때{warn}</summary>{body}</details>"#))
+    Ok(format!(r#"<details class="mseen"><summary>봇별 마지막으로 읽은 시각{warn}</summary>{body}</details>"#))
 }
 
 fn memory_li(m: &Value, kind: &str) -> R<String> {
@@ -237,26 +237,32 @@ fn memory_li(m: &Value, kind: &str) -> R<String> {
     };
     let mut more = links("supersedes", "대체한 기억:")? + &links("superseded_by", "이 기억을 대체함:")?;
     if confirmed && truthy(at(m, "hidden")?) {
-        more += r#"<p class="m">다른 봇에게는 안 나가요(대체됐거나 바깥에서 받은 글)</p>"#;
+        more += r#"<p class="m">다른 봇에게 보이지 않아요(대체됐거나 외부에서 받은 글)</p>"#;
     }
     let like = items(at(m, "like")?)?;
     if !like.is_empty() {
-        let a = like
+        // 비슷한 확인된 기억마다 「이 기억 대체하며 수락」. 이미 대체 연결이 있는 것은 그냥 수락이 대체한다
+        let linked: Vec<String> = items(at(m, "supersedes")?)?.iter().map(|o| Ok(str_of(at(o, "id")?))).collect::<R<_>>()?;
+        let (mut swap, mut rest) = (Vec::new(), Vec::new());
+        for x in like {
+            let can = !confirmed && truthy(at(x, "confirmed")?) && !linked.contains(&str_of(at(x, "id")?));
+            if can { swap.push(x) } else { rest.push(x) }
+        }
+        let a = rest
             .iter()
             .map(|x| Ok(format!("{}{}", item_a(x)?, if truthy(at(x, "confirmed")?) { "" } else { "(제안)" })))
             .collect::<R<Vec<_>>>()?
             .join(", ");
-        more += &format!(r#"<p class="m mlike">비슷한 기억: {a}</p>"#);
-        // 비슷한 확인된 기억마다 「이 기억 대체하며 수락」. 이미 대체 연결이 있는 것은 그냥 수락이 대체한다
-        let linked: Vec<String> = items(at(m, "supersedes")?)?.iter().map(|o| Ok(str_of(at(o, "id")?))).collect::<R<_>>()?;
-        for x in like {
-            let to = str_of(at(x, "id")?);
-            if !confirmed && truthy(at(x, "confirmed")?) && !linked.contains(&to) {
-                more += &format!(
-                    r#"<div class="msups"><span class="m">{}</span><button type="button" class="msup" data-to="{to}">이 기억 대체하며 수락</button>{SAID}</div>"#,
-                    item_a(x)?
-                );
-            }
+        // 아래에 「대체하고 수락」 줄이 있는 기억은 여기서 다시 적지 않는다
+        if !rest.is_empty() {
+            more += &format!(r#"<p class="m mlike">비슷한 기억: {a}</p>"#);
+        }
+        for x in swap {
+            more += &format!(
+                r#"<div class="msups"><span class="m">비슷한 기억: {}</span><button type="button" class="msup" data-to="{}">대체하고 수락</button>{SAID}</div>"#,
+                item_a(x)?,
+                str_of(at(x, "id")?)
+            );
         }
     }
     let tags = json::dumps(at(m, "tags")?, false, false);
@@ -265,14 +271,14 @@ fn memory_li(m: &Value, kind: &str) -> R<String> {
     } else {
         let why = solo_why(m)?;
         (
-            format!(r#"<input type="checkbox" class="mpick" aria-label="고르기: {}">"#, e(title)),
+            format!(r#"<input type="checkbox" class="mpick" aria-label="선택: {}">"#, e(title)),
             mark_as(PROPOSAL, "warn") + &why.iter().map(|w| mark_as(w, "warn")).collect::<String>(),
             r#"<button type="button" class="macc">수락</button>"#.to_owned(),
             if why.is_empty() { "" } else { " data-solo" },
         )
     };
     Ok(format!(
-        r#"<li class="mem{}" data-id="{id}" data-version="{}" data-tags="{}"{solo}>{pick}<div class="mw"><p class="mt">{} {}{state}</p>{ex}<p class="m">{}</p>{more}<div class="macts">{accept}<a class="btn" href="/item/{id}/edit">고치기</a><button type="button" class="mdrop">버리기</button>{SAID}</div></div></li>"#,
+        r#"<li class="mem{}" data-id="{id}" data-version="{}" data-tags="{}"{solo}>{pick}<div class="mw"><p class="mt">{} {}{state}</p>{ex}<p class="m">{}</p>{more}<div class="macts">{accept}<a class="btn" href="/item/{id}/edit">수정</a><button type="button" class="mdrop">버리기</button>{SAID}</div></div></li>"#,
         if confirmed { "" } else { " prop" },
         str_of(at(m, "version")?),
         e(&tags),
@@ -322,12 +328,12 @@ mod tests {
         assert_eq!(html.matches(r#"class="mdrop""#).count(), 3, "{html}");
         // 둘 다 봇이 짐작한 제안이라 「모두 고르기」가 없고, 직접 골라 수락하는 단추만 남는다
         assert!(!html.contains(r#"class="mall""#) && html.contains(r#"class="maccs""#), "{html}");
-        assert!(html.contains("2개는 하나씩 골라요"), "{html}");
+        assert!(html.contains("2개는 직접 선택해 주세요"), "{html}");
         assert!(html.contains(r#"data-tags="[&quot;지식&quot;, &quot;확인필요&quot;]""#), "{html}");
-        assert!(html.contains(r#"<a class="btn" href="/item/3/edit">고치기</a>"#), "{html}");
+        assert!(html.contains(r#"<a class="btn" href="/item/3/edit">수정</a>"#), "{html}");
         assert!(html.contains("비슷한 기억: <a href=\"/item/9\">옛 &lt;선호&gt;</a>"), "{html}");
         // 제안마다 비슷한 확인된 기억을 대체하며 수락하는 단추. 확인된 기억 줄에는 없다
-        assert_eq!(html.matches(r#"<button type="button" class="msup" data-to="9">이 기억 대체하며 수락</button>"#).count(), 2, "{html}");
+        assert_eq!(html.matches(r#"<button type="button" class="msup" data-to="9">대체하고 수락</button>"#).count(), 2, "{html}");
         assert!(html.contains("## 시작 안내 &lt;x&gt;</textarea>"), "{html}");
         assert!(html.contains("mybot | 12/18 | 영역 집 | 봇이 짐작함"), "{html}");
         let mut only = list();
@@ -405,8 +411,8 @@ mod tests {
         ];
         let list = Value::dict([("total", Value::int(6)), ("items", Value::List(rows))]);
         let html = memory_page(&list, None, None, &MemoryLook::default()).unwrap();
-        assert!(html.contains(r#"<button type="button" class="mall">제안 1개 모두 고르기</button>"#), "{html}");
-        assert!(html.contains(r#"<span class="m msolo">5개는 하나씩 골라요"#), "{html}");
+        assert!(html.contains(r#"<button type="button" class="mall">제안 1개 모두 선택</button>"#), "{html}");
+        assert!(html.contains(r#"<span class="m msolo">5개는 직접 선택해 주세요"#), "{html}");
         let solo: Vec<&str> = html
             .split(r#"<li class="mem prop" data-id=""#)
             .skip(1)
@@ -434,7 +440,7 @@ mod tests {
         assert_eq!(pick(MemoryLook { by: "otherbot", ..Default::default() }).0, "2");
         let (ids, html) = pick(MemoryLook { kind: "절차", ..Default::default() });
         assert_eq!(ids, "");
-        assert!(html.contains("맞는 기억이 없어요") && html.contains(r#"<span class="c">0 / 3</span>"#), "{html}");
+        assert!(html.contains("일치하는 기억이 없어요") && html.contains(r#"<span class="c">0 / 3</span>"#), "{html}");
         assert!(!html.contains("mbulk") && html.contains("봇에게 줄 글을 불러오지 못했어요"), "{html}");
         assert!(html.contains(r#"<option value="절차" selected>절차</option>"#), "{html}");
     }
@@ -450,7 +456,7 @@ mod tests {
         )
         .unwrap();
         let html = memory_page(&list(), None, Some(&seen), &MemoryLook::default()).unwrap();
-        assert!(html.contains(r#"<summary>봇마다 마지막으로 읽은 때 <span class="badge warn">1봇 7일 넘음</span></summary>"#), "{html}");
+        assert!(html.contains(r#"<summary>봇별 마지막으로 읽은 시각 <span class="badge warn">1봇 7일 넘음</span></summary>"#), "{html}");
         assert!(html.find(r#"<li class="mem"#) < html.find(r#"<details class="mseen">"#), "읽은 때 표는 목록 아래: {html}");
         assert!(
             html.contains(r#"<th scope="row">abot</th><td>12/19 04:30</td><td class="num">2</td><td class="num">9</td><td></td>"#),
@@ -470,6 +476,6 @@ mod tests {
         );
         let none = json::loads(r#"{"rows": [], "stale": [], "old_proposals": 0, "rules": true}"#).unwrap();
         let html = memory_page(&list(), None, Some(&none), &MemoryLook::default()).unwrap();
-        assert!(html.contains("<summary>봇마다 마지막으로 읽은 때</summary><p class=\"m\">아직 토큰으로 읽은 봇이 없어요</p>"), "{html}");
+        assert!(html.contains("<summary>봇별 마지막으로 읽은 시각</summary><p class=\"m\">아직 토큰으로 읽은 봇이 없어요</p>"), "{html}");
     }
 }

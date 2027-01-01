@@ -78,7 +78,7 @@ fn new_note_picks_a_type_and_its_body_template_fills_the_empty_editor() {
         a.eq(
             (got["pick"].clone(), got["opts"].clone(), got["text"].clone(), got["over"].clone(), got["tall"].clone()),
             (json!([true, true, ""]), json!(["", "장소", "독서"]), json!(""), json!(0), json!(0)),
-            format!("위 막대의 틀 고르기 칸, 처음은 「틀 없음」 이고 글 칸은 비어 있다 {got}"),
+            format!("위 막대의 틀 고르기 칸, 처음은 「양식 없음」 이고 글 칸은 비어 있다 {got}"),
         );
         shot(&mut p, &format!("{width}-틀없음"));
 
@@ -89,7 +89,7 @@ fn new_note_picks_a_type_and_its_body_template_fills_the_empty_editor() {
         a.eq(
             (got["text"].clone(), got["caret"].clone(), got["toc"].clone(), got["kept"].clone(), got["over"].clone()),
             (json!(filled("")), json!(0), json!(["한줄평", "정보", "좋았던 점"]), json!(["장소", false]), json!(0)),
-            format!("본문 틀이 채워진다 {got}"),
+            format!("본문 양식이 채워진다 {got}"),
         );
         // 제목 줄이 비면 남기지 않는다(본문 틀의 첫 줄이 제목이 되지 않게)
         p.click("form.ned .nbar button.pri");
@@ -99,11 +99,11 @@ fn new_note_picks_a_type_and_its_body_template_fills_the_empty_editor() {
 
         // 채운 글 그대로면 다른 틀로 바꿀 때 걷는다(본문 틀이 없는 틀, 「틀 없음」)
         pick(&mut p, "독서");
-        a.eq(p.eval(NOW)["text"].clone(), json!(""), "본문 틀이 없는 틀로 바꾸면 채운 글을 걷는다");
+        a.eq(p.eval(NOW)["text"].clone(), json!(""), "본문 양식이 없는 틀로 바꾸면 채운 글을 걷는다");
         pick(&mut p, "장소");
         pick(&mut p, "");
         let got = p.eval(NOW);
-        a.eq((got["text"].clone(), got["kept"].clone()), (json!(""), json!([null, false])), format!("「틀 없음」 은 비워 둔다 {got}"));
+        a.eq((got["text"].clone(), got["kept"].clone()), (json!(""), json!([null, false])), format!("「양식 없음」 은 비워 둔다 {got}"));
 
         // 제목을 먼저 적고 고르면 제목은 그대로, 그 아래에 채운다({{title}} 은 그 제목)
         p.click("form.ned textarea");

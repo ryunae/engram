@@ -160,7 +160,8 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
     let once = rest.iter().filter(rare).count();
     let more = rest.iter().filter(|t| !rare(t)).map(|t| tag_li(t, "tgr")).collect::<R<String>>()?;
     if !more.is_empty() {
-        tag_rows += &if s.root == Some("tags") { more } else { branch("tags-more", None, &label("", "그 밖", rest.len() - once), &more) };
+        tag_rows +=
+            &if s.root == Some("tags") { more } else { branch("tags-more", None, &label("", "나머지", rest.len() - once), &more) };
     }
     if once > 0 {
         tag_rows += &format!("<li>{}</li>", line("/tags?max=1", "", "한 번 쓴 태그", Some(&Value::int(once as i128)), None));
@@ -175,7 +176,7 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
             Ok(leaf(&[("type", name)], "", name, at(t, "n")?))
         })
         .collect::<R<String>>()?;
-    let type_branch = branch("types", Some("types"), &label(&icon("layout-grid"), "틀", types.len()), &type_rows);
+    let type_branch = branch("types", Some("types"), &label(&icon("layout-grid"), "양식", types.len()), &type_rows);
 
     // 「이 가지만 보기」: 그 가지만 뿌리로 세운다. 가지가 없어졌으면(노트가 빠진 영역) 전체 나무를 그린다
     let hoisted = match s.root {
@@ -186,7 +187,7 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
     };
     let inner = if let Some(one) = hoisted {
         format!(
-            r#"<a class="tl tup" href="{}">{}<span class="tn">전체 나무</span></a><ul>{one}</ul>"#,
+            r#"<a class="tl tup" href="{}">{}<span class="tn">전체 보기</span></a><ul>{one}</ul>"#,
             e(&go(&now, s.sort, s.who, None)),
             icon("chevron-left")
         )
@@ -231,7 +232,7 @@ pub(super) fn note_tree(tree: &Value, s: &Seen<'_>) -> R<String> {
         )
     };
     Ok(format!(
-        r#"<details class="ntree" id="ntree"><summary class="chip">{}나무</summary><div class="ntr" role="navigation" aria-label="노트 나무">{inner}</div></details>"#,
+        r#"<details class="ntree" id="ntree"><summary class="chip">{}탐색</summary><div class="ntr" role="navigation" aria-label="노트 탐색">{inner}</div></details>"#,
         icon("list")
     ))
 }
@@ -444,7 +445,7 @@ mod tests {
             d.insert("today".to_owned(), Value::List(Vec::new()));
         }
         let html = note_tree(&t, &seen(&[], &[])).unwrap();
-        assert!(html.contains(r#"<details data-k="tags-more"><summary><span class="tl"><span class="tn">그 밖</span><span class="c">5</span></span></summary>"#), "{html}");
+        assert!(html.contains(r#"<details data-k="tags-more"><summary><span class="tl"><span class="tn">나머지</span><span class="c">5</span></span></summary>"#), "{html}");
         assert!(
             html.contains(r#"<a class="tl" href="/tags?max=1"><span class="tn">한 번 쓴 태그</span><span class="c">5</span></a>"#),
             "{html}"

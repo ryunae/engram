@@ -17,11 +17,11 @@ async function page(r){const c=await caches.open(PAGES);let res=null;
 try{const stop=new AbortController(),t=setTimeout(()=>stop.abort(),WAIT);res=await fetch(r,{signal:stop.signal});clearTimeout(t)}catch(_){res=null}
 if(res){if(res.status===200&&(res.headers.get("Content-Type")||"").startsWith("text/html"))save(c,r,res.clone());return res}
 const hit=await c.match(r);if(hit)return marked(hit);
-return new Response('<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>연결 안 됨 - Engram</title></head><body><main><h1>연결이 안 돼요</h1><p>맥에 닿지 않고, 이 화면은 이 기기에 저장한 적이 없어요. Tailscale 이 켜져 있는지 보고 다시 열어 주세요.</p></main></body></html>',{status:503,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Content-Security-Policy":"default-src 'none'"}})}
+return new Response('<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>연결 안 됨 - Engram</title></head><body><main><h1>연결이 안 돼요</h1><p>서버에 연결할 수 없고, 이 기기에 저장된 화면도 없어요. Tailscale이 켜져 있는지 확인해 주세요.</p></main></body></html>',{status:503,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Content-Security-Policy":"default-src 'none'"}})}
 async function save(c,r,res){try{const h=new Headers(res.headers);h.set("X-Engram-Saved",String(Date.now()));h.delete("Content-Encoding");h.delete("Content-Length");
 await c.delete(r);await c.put(r,new Response(await res.blob(),{status:200,headers:h}));
 const keys=await c.keys();for(const k of keys.slice(0,Math.max(0,keys.length-KEEP)))await c.delete(k)}catch(_){}}
 async function marked(hit){const at=new Date(Number(hit.headers.get("X-Engram-Saved"))||0),two=n=>String(n).padStart(2,"0");
 const when=`${at.getMonth()+1}/${at.getDate()} ${two(at.getHours())}:${two(at.getMinutes())}`;
-const html=(await hit.text()).replace('<main id="main">',`<main id="main"><p class="offline" role="status">연결이 끊겨 ${when}에 저장한 화면이에요. 고친 내용은 연결되면 저장돼요.</p>`);
+const html=(await hit.text()).replace('<main id="main">',`<main id="main"><p class="offline" role="status">연결이 끊겨 ${when}에 저장한 화면이에요. 수정한 내용은 연결되면 저장돼요.</p>`);
 const h=new Headers(hit.headers);h.set("Cache-Control","no-store");h.delete("Content-Length");return new Response(html,{status:200,headers:h})}

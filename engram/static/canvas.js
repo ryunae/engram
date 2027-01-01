@@ -347,7 +347,7 @@ function paintSide(){
  if(sel.t==="link"){
   const l=D.board.links.find(x=>x.id===sel.id);if(!l){sel=null;return paintSide()}
   const title=v=>kid(v)?kid(v).name:card(v)?card(v).title:"";
-  pane.innerHTML=`<div class="ph">${bits(["연결",l.label])}</div><h3>${esc(title(l.from))}</h3><p class="hint"><svg class="i" aria-hidden="true"><use href="#i-arrow-down"/></svg></p><h3>${esc(title(l.to))}</h3>${l.kind==="mention"?'<p class="hint">본문에 쓴 언급이라 본문을 수정하면 사라져요.</p>':'<div class="btns"><button type="button" data-do="cutsel">연결 끊기</button></div>'}`;return;
+  pane.innerHTML=`<div class="ph">${bits(["연결",l.label])}</div><h3>${esc(title(l.from))}</h3><p class="hint"><svg class="i" aria-hidden="true"><use href="#i-arrow-down"/></svg></p><h3>${esc(title(l.to))}</h3>${l.kind==="mention"?'<p class="hint">본문에 쓴 언급이라 본문을 수정하면 사라져요.</p>':'<div class="btns"><button type="button" data-do="cutsel">연결 해제</button></div>'}`;return;
  }
  if(sel.t==="sec"){
   const k=kid(sel.id);if(!k){sel=null;return paintSide()}
@@ -366,7 +366,7 @@ function paintSide(){
  <label>프로젝트<input id="cvPlace" list="cvnames" placeholder="인박스" value="${esc(homeName(c.project_id))}"></label>
  <div id="cvbody"></div>
  <div class="sec2">연결 ${links.length}</div>
- ${links.map(l=>{const v=l.from===c.id?l.to:l.from,o=card(v),cut=l.kind==="mention"?"":`<button type="button" data-do="cut" data-link="${l.id}" title="연결 끊기" aria-label="연결 끊기"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>`;
+ ${links.map(l=>{const v=l.from===c.id?l.to:l.from,o=card(v),cut=l.kind==="mention"?"":`<button type="button" data-do="cut" data-link="${l.id}" title="연결 해제" aria-label="연결 해제"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>`;
   return`<div class="lk"><i class="${o?(o.status==="done"?"done":o.kind):"project"}"></i><a ${o?`data-open="${v}"`:`data-opens="${v}"`}>${esc(o?o.title:kid(v)?kid(v).name:"")}</a>${cut}</div>`}).join("")}
  ${c.kind==="task"?'<label>작업일지<textarea id="cvLog" placeholder="한 줄 남기기"></textarea></label><button type="button" class="solid" data-do="log">남기기</button>':""}
  <div class="btns">${c.kind==="task"?(c.status==="done"?'<button type="button" data-do="reopen">다시 열기</button>':'<button type="button" data-do="done">완료</button>'):""}<button type="button" data-do="drop">${c.kind==="task"?"취소":"삭제"}</button></div>
@@ -421,7 +421,7 @@ side.addEventListener("click",e=>{
  if(d==="log"){const v=q("#cvLog").value.trim();if(v)run("작업일지를 남겼어요",async()=>{await post({op:"log",id,request_id:rid(),log:v});drafts.delete(id);const x=q("#cvLog");if(x&&sel&&sel.id===id)x.value=""})}
  if(d==="noday"&&c&&c.day)run("날짜를 지웠어요",()=>setCell(id,"day",null));
  if(d==="free"){const k=kid(sel.id);sel=null;run("하위에서 뺐어요. 프로젝트는 그대로예요",()=>post({op:"unlink",link:k.parent_link}),()=>post({op:"adopt",id:k.id,parent:ROOT}))}
- if(d==="cut"||d==="cutsel"){const l=D.board.links.find(x=>x.id===(d==="cut"?+b.dataset.link:sel.id));if(d==="cutsel")sel=null;run("연결을 끊었어요",()=>post({op:"unlink",link:l.id}),()=>post({op:"link",from:l.from,to:l.to}))}
+ if(d==="cut"||d==="cutsel"){const l=D.board.links.find(x=>x.id===(d==="cut"?+b.dataset.link:sel.id));if(d==="cutsel")sel=null;run("연결을 해제했어요",()=>post({op:"unlink",link:l.id}),()=>post({op:"link",from:l.from,to:l.to}))}
 });
 side.addEventListener("change",e=>{
  const c=sel&&sel.t==="card"&&card(sel.id);if(!c)return;
@@ -584,10 +584,10 @@ function finish(e){
  if(a.type==="card"){
   if(!a.moved)return pick({t:"card",id:a.id});
   const c=card(a.id),s=on&&secAt(c.x+CW/2,c.y+CH/2),home=homeSec(c);
-  if(overLib(e)&&c.project_id!=null)return ask("인박스로 뺄까요?",()=>moveCard(c,null,"인박스"));
-  if(s&&s.home!==c.project_id){const at=spotIn(s,c.x,c.y);return ask(`'${s.title}'(으)로 옮길까요?`,()=>{if(s.quiet)WOKE.add(s.home);moveCard(c,s.home,s.title,at)})}
+  if(overLib(e)&&c.project_id!=null)return ask("인박스로 옮길까요?",()=>moveCard(c,null,"인박스"));
+  if(s&&s.home!==c.project_id){const at=spotIn(s,c.x,c.y);return ask(`'${s.title}' 프로젝트로 옮길까요?`,()=>{if(s.quiet)WOKE.add(s.home);moveCard(c,s.home,s.title,at)})}
   if(!on||!home||!s)return paint();   // 생각 공간과 줄 밖에 놓으면 제자리로 돌아간다
-  if(s!==home){paint();return say(c.kind==="task"?"할 일은 줄에 서요. 메모로 바꾸려면 카드를 눌러요":"메모는 생각 공간에 서요. 할 일로 바꾸려면 카드를 눌러요")}   // 프로젝트 판: 두 틀의 소속이 같다
+  if(s!==home){paint();return say(c.kind==="task"?"할 일은 프로젝트 줄에 들어가요. 메모로 바꾸려면 카드를 눌러 주세요":"메모는 생각 공간에 들어가요. 할 일로 바꾸려면 카드를 눌러 주세요")}   // 프로젝트 판: 두 틀의 소속이 같다
   // 제 틀 안이나 빈 곳에 놓으면 자리만 남는다. 다른 것은 아무것도 바뀌지 않는다
   const at=spotIn(home,c.x,c.y),was=spotOf(c);
   return run("",()=>putSpot(c.id,at),()=>putSpot(c.id,was));

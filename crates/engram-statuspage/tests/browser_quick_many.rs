@@ -71,7 +71,7 @@ fn many_lines_preview_then_add_in_one_go() {
         a.eq(rows[4].clone(), json!(["bad", "?", "커피는 오후에", "[기억]은 여기서 넣지 못하는 종류예요"]), "모르는 종류");
         a.eq(rows[5][0].clone(), json!("bad"), "제목 없는 할 일");
         a.eq(rows[6][0].clone(), json!(""), "없는 프로젝트는 보내 봐야 안다");
-        a.eq(p.text(".qadd form.many .parse"), "5줄을 넣을 수 있어요 | 2줄은 못 읽어요".to_owned(), "넣을 줄과 못 읽은 줄 수");
+        a.eq(p.text(".qadd form.many .parse"), "5줄을 넣을 수 있어요 | 2줄은 형식이 맞지 않아요".to_owned(), "넣을 줄과 못 읽은 줄 수");
         a.eq(p.text(".qadd form.many button[type=submit]"), "5줄 추가".to_owned(), "단추에 줄 수");
         a.eq(p.eval("document.documentElement.scrollWidth <= innerWidth"), json!(true), "옆으로 넘치지 않는다");
         shot(&mut p, &format!("{w}-미리보기"));

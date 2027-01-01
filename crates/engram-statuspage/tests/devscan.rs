@@ -219,7 +219,7 @@ fn test_stash_is_not_a_commit() {
     let mut b = Base::new();
     let repo = b.repo.clone();
     commit(&repo, "a", NOON, "");
-    std::fs::write(Path::new(&repo).join("a"), "고침").unwrap();
+    std::fs::write(Path::new(&repo).join("a"), "수정함").unwrap();
     std::fs::write(Path::new(&repo).join("new"), "새 파일").unwrap();
     git(&repo, &["stash", "push", "-q", "-u"], NOON);
     let s = b.scan(Some(&repo), TODAY);

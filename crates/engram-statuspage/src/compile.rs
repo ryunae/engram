@@ -101,7 +101,7 @@ fn bodies(get_api: Get<'_>, rows: &[&Value]) -> R<indexmap::IndexMap<String, Str
     Ok(out)
 }
 
-/// 「이어 보기」가 한 번에 보이는 글자 수(공백 포함)와 글 수. 넘으면 「더 보기」로 잇는다.
+/// 「이어 보기」가 한 번에 보이는 글자 수(공백 포함)와 글 수. 넘으면 「더보기」로 잇는다.
 /// ponytail: 20만 자는 어림값이다. 아이폰에서 버벅이면 줄인다.
 pub const READ_CHARS: i128 = 200_000;
 pub const READ_PIECES: usize = 150;

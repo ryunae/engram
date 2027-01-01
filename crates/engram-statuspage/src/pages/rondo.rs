@@ -113,10 +113,10 @@ fn board_note(b: &Value, today: Date) -> R<Option<String>> {
             _ => 0,
         };
         let why = match (status, err) {
-            (503, _) => "맥이 폴더를 막아 작업실이 읽지 못해요".to_owned(),
-            (_, "bad_data" | "bad_json" | "too_large") => "작업실 답이 약속과 달라 받지 않았어요".to_owned(),
-            (n, _) if n > 0 => format!("작업실에 닿지 않아요(상태 {n})"),
-            _ => "작업실에 닿지 않아요".to_owned(),
+            (503, _) => "맥이 폴더 접근을 막아 작업실이 읽지 못해요".to_owned(),
+            (_, "bad_data" | "bad_json" | "too_large") => "작업실이 보낸 값의 형식이 달라 불러오지 못했어요".to_owned(),
+            (n, _) if n > 0 => format!("작업실에 연결할 수 없어요(상태 {n})"),
+            _ => "작업실에 연결할 수 없어요".to_owned(),
         };
         return Ok(Some(match read_at {
             Some(at) => format!("{why}. 아래는 {at}에 읽은 목록이에요"),
@@ -170,8 +170,8 @@ pub fn rondo_card(b: &Value, today: Date) -> R<String> {
     }
     if !ended.is_empty() {
         let more = done.len().saturating_sub(ended.len());
-        let tail = if more > 0 { format!(r#"<p class="m">그 밖 {more}개는 작업실에 있어요</p>"#) } else { String::new() };
-        body += &format!(r#"<details id="rondo-done"><summary>끝남 {}</summary>{}{tail}</details>"#, done.len(), lrows(&ended));
+        let tail = if more > 0 { format!(r#"<p class="m">나머지 {more}개는 작업실에 있어요</p>"#) } else { String::new() };
+        body += &format!(r#"<details id="rondo-done"><summary>완료 {}</summary>{}{tail}</details>"#, done.len(), lrows(&ended));
     }
     Ok(card_opt("rondo", "AI 작업", live.len(), &body, o))
 }
@@ -194,7 +194,7 @@ pub fn rondo_lines_card(v: &Value, today: Date) -> R<String> {
     }
     let total = usize::try_from(int_get(v, "total", 0)?).unwrap_or(0).max(rows.len());
     let more = total - rows.len();
-    let tail = if more > 0 { format!(r#"<p class="m">그 밖 {more}개</p>"#) } else { String::new() };
+    let tail = if more > 0 { format!(r#"<p class="m">외 {more}개</p>"#) } else { String::new() };
     Ok(card_opt("rondo", "AI가 끝낸 일", total, &(lrows(&rows) + &tail), Opt { anchor: "rondo-lines", ..Opt::default() }))
 }
 
@@ -262,7 +262,7 @@ fn rondo_mems(m: &Value) -> R<String> {
     }
     let total = usize::try_from(int_get(m, "total", 0)?).unwrap_or(0).max(all.len()).max(rows.len());
     let more = total - rows.len();
-    let tail = if more > 0 { format!(r#"<p class="m">그 밖 {more}개</p>"#) } else { String::new() };
+    let tail = if more > 0 { format!(r#"<p class="m">외 {more}개</p>"#) } else { String::new() };
     Ok(format!(r#"<details id="rondo-mems"><summary>론도가 읽는 기억 {total}</summary>{}{tail}</details>"#, lrows(&rows)))
 }
 
@@ -310,7 +310,7 @@ mod tests {
           ]}}"#;
         let html = rondo_card(&board(raw), day()).unwrap();
         let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} 없음: {html}"));
-        assert!(at("고를 일") < at("새 일") && at("새 일") < at("옛 일") && at("옛 일") < at("끝남 2"), "{html}");
+        assert!(at("고를 일") < at("새 일") && at("새 일") < at("옛 일") && at("옛 일") < at("완료 2"), "{html}");
         assert_eq!(html.matches("나를 기다림").count(), 1, "칩은 나를 기다림 줄에만 {html}");
         assert!(html.contains(r#"<span class="c">3</span>"#), "하는 일 수 {html}");
         assert!(html.contains("garden/a | 3/7단계 | 시험 중"), "{html}");
@@ -327,7 +327,7 @@ mod tests {
         let raw = r#"{"on": true, "ready": true, "read_at": "2026-12-29T00:30:00Z", "reading": false, "error": "unreachable", "status": 503,
           "answer": {"jobs": [{"group": "on", "title": "<b>굵게</b>", "at": "2026-12-29T00:00:00Z"}]}}"#;
         let html = rondo_card(&board(raw), day()).unwrap();
-        assert!(html.contains("맥이 폴더를 막아 작업실이 읽지 못해요. 아래는 09:30에 읽은 목록이에요"), "{html}");
+        assert!(html.contains("맥이 폴더 접근을 막아 작업실이 읽지 못해요. 아래는 09:30에 읽은 목록이에요"), "{html}");
         assert!(html.contains("&lt;b&gt;굵게&lt;/b&gt;") && !html.contains("<b>굵게"), "{html}");
         assert!(!html.contains(r#"class="more""#), "작업실 주소가 없으면 더보기가 없다 {html}");
         let none = rondo_card(&board(r#"{"on": true, "ready": true, "read_at": null, "reading": false, "answer": null}"#), day()).unwrap();
@@ -346,7 +346,7 @@ mod tests {
         let got = rondo_lines_card(
             &board(
                 r#"{"on": true, "total": 23, "lines": [
-                {"job": "j9", "title": "노트 목록 최근 고친 순", "repo": "engram", "pr": "https://github.com/example/garden/pull/41", "url": "https://room.example/#j9", "at": "2026-12-29T00:10:00Z"},
+                {"job": "j9", "title": "노트 목록 최근 수정순", "repo": "engram", "pr": "https://github.com/example/garden/pull/41", "url": "https://room.example/#j9", "at": "2026-12-29T00:10:00Z"},
                 {"job": "j8", "title": "<b>봇</b> 묶음", "repo": "engram", "pr": null, "url": "https://room.example/#j8", "at": "2026-12-27T01:00:00Z"}]}"#,
             ),
             day(),
@@ -356,7 +356,7 @@ mod tests {
         assert!(got.contains(r#"href="https://github.com/example/garden/pull/41""#) && got.contains("engram | 09:10 | PR 41"), "{got}");
         assert!(got.contains(r#"href="https://room.example/#j8""#) && got.contains("engram | 12/27"), "PR 없으면 작업실로 {got}");
         assert!(got.contains("&lt;b&gt;봇&lt;/b&gt;") && !got.contains("<b>봇"), "받은 글자는 글자로 {got}");
-        assert!(!got.contains("class=\"dim\"") && got.contains("그 밖 21개"), "{got}");
+        assert!(!got.contains("class=\"dim\"") && got.contains("외 21개"), "{got}");
     }
 
     /// 론도 연결 카드: 못 읽었으면 없다. 켜짐과 꺼짐은 단추의 aria-checked 이고, 토큰이 없으면 칩, 기억 수와 마지막으로 읽은 때를 한 줄로.
@@ -406,13 +406,13 @@ mod tests {
         assert!(html.contains("&lt;b&gt;배포&lt;/b&gt;는 맥에서만") && !html.contains("<b>배포"), "{html}");
         assert!(html.contains("<small>운영, 맥, 배포</small>") && !html.contains("다섯째"), "{html}");
         assert!(html.contains("제목 없음") && html.contains("<small>깃</small>"), "{html}");
-        assert!(!html.contains("그 밖"), "{html}");
+        assert!(!html.contains("나머지"), "{html}");
 
         let many: Vec<String> =
             (1..=55).rev().map(|n| format!(r#"{{"id": {n}, "title": "기억 {n}", "tags": ["론도", "지식"]}}"#)).collect();
         let many = board(&format!(r#"{{"total": 55, "items": [{}]}}"#, many.join(",")));
         let html = rondo_door(&st, &many, day()).unwrap();
         assert_eq!(html.matches(r#"data-move="mem:"#).count(), MEMS, "{html}");
-        assert!(html.contains("론도가 읽는 기억 55</summary>") && html.contains("그 밖 5개") && !html.contains("/item/5\""), "{html}");
+        assert!(html.contains("론도가 읽는 기억 55</summary>") && html.contains("외 5개") && !html.contains("/item/5\""), "{html}");
     }
 }

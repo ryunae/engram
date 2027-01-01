@@ -77,7 +77,7 @@ fn share_server_serves_only_live_shares() {
     assert!(html.contains("<h1>공유 &lt;노트&gt;</h1>"), "{html}");
     // 글 끝의 한 줄: 「12/17 06:40 고침 | 12/24까지 열림」. 고친 때는 사본이 뜬 노트 판이 저장된 때(DB 가 준다)
     let end = html.split_once("</article><p class=\"until end\">").map(|(_, t)| t.split_once("</p>").map_or("", |(l, _)| l)).unwrap_or("");
-    assert!(end.contains(" 고침 | ") && end.ends_with("까지 열림") && end.contains(':'), "{end:?}: {html}");
+    assert!(end.contains(" 수정 | ") && end.ends_with("까지 열림") && end.contains(':'), "{end:?}: {html}");
     assert!(html.contains(&format!("<img src=\"/s/{TOKEN}/img/1\" alt=\"그림\"")), "{html}");
     assert!(html.contains("다른 노트") && html.contains("파일") && html.contains("<table>"), "{html}");
     // 이 서버 안 주소 링크는 모양 파일과 탭 아이콘 둘뿐이다(첨부·다른 노트 링크는 글자만)
@@ -492,7 +492,7 @@ fn share_server_takes_one_row_per_post() {
     assert!(html.contains(&format!("<form class=\"form\" method=\"post\" action=\"/s/{TOKEN}\"")), "{html}");
     assert!(html.contains("<input name=\"f0\" type=\"text\" maxlength=\"500\" required>"), "{html}");
     assert!(
-        html.contains("<select name=\"f1\"><option value=\"\">고르기</option><option>참석</option><option>불참</option></select>"),
+        html.contains("<select name=\"f1\"><option value=\"\">선택</option><option>참석</option><option>불참</option></select>"),
         "{html}"
     );
     assert!(
