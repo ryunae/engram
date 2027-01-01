@@ -721,6 +721,50 @@ pub(crate) fn lrows(rows: &[LRow]) -> String {
     format!(r#"<ul class="lrows">{li}</ul>"#)
 }
 
+/// 표 줄 하나(`.trows`). 노션 표처럼 칸이 있는 목록이다. 줄 전체가 `href` 로 가는 링크이고(제목 링크가 줄을 덮는다)
+/// 오른쪽 끝에 화살표만 있다. `chip` 은 예외 상태에만 다는 이미 그린 칩, `title` 은 글, `cells` 는 이스케이프를 마친 칸들이다.
+/// 칸 안의 바깥 링크(결과 주소)는 줄 링크 위에 떠서 따로 눌린다. `tuck` 이면 접힌 줄이다(`trows` 의 「그 밖 N」).
+pub(crate) struct TRow {
+    pub key: String,
+    pub href: String,
+    pub chip: String,
+    pub title: String,
+    pub cells: Vec<String>,
+    pub tuck: bool,
+}
+
+/// 표 줄 목록. `class` 가 칸 너비를 정한다(page.css `.trows.<class>`). `head` 는 제목 칸 다음 칸들의 이름이고
+/// 768 이상에서 맨 위 한 줄로 보인다. 768 아래에서는 칸 이름 줄이 없고 칸들이 제목 아래 한 줄에 세로줄로 이어진다.
+/// 접힌 줄이 있으면 `more` 가 「그 밖 N」 스위치의 id 다(빈 details, 새로 고쳐도 열린 채 남는다).
+pub(crate) fn trows(class: &str, head: &[&str], rows: &[TRow], more: &str) -> String {
+    let th: String = head.iter().map(|h| format!("<span>{}</span>", e(h))).collect();
+    let li: String = rows
+        .iter()
+        .map(|r| {
+            let chip = if r.chip.is_empty() { String::new() } else { format!("{} ", r.chip) };
+            let cells: String = r.cells.iter().map(|c| format!("<span>{c}</span>")).collect();
+            format!(
+                r#"<li data-move="{}"{}><span class="trn">{chip}<a href="{}">{}</a></span><span class="trc">{cells}</span>{}</li>"#,
+                e(&r.key),
+                if r.tuck { r#" class="tuck""# } else { "" },
+                e(&r.href),
+                e(&r.title),
+                icon("chevron-right")
+            )
+        })
+        .collect();
+    let folded = rows.iter().filter(|r| r.tuck).count();
+    let more = if folded == 0 || more.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<details id="{}" class="moresw"><summary>그 밖 {folded}</summary></details>"#, e(more))
+    };
+    format!(
+        r#"<ul class="trows {}"><li class="th" aria-hidden="true"><span>이름</span><span class="trc">{th}</span></li>{li}</ul>{more}"#,
+        e(class)
+    )
+}
+
 /// 켜고 끄기 단추(공용 부품). `role="switch"` 와 `aria-checked` 가 지금 상태다. 누르면 edit.js 가 동작 door 를 보낸다(`data-door` 는 연결 이름).
 /// 누르는 자리는 --ctl 높이이고 그림(막대와 동그라미)은 page.css `button.sw` 가 그린다.
 pub(crate) fn switch(door: &str, label: &str, on: bool) -> String {

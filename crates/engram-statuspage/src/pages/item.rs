@@ -323,7 +323,12 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         label = format!("{label}부터 {}", cli::repeat_text(rule)?);
     }
     let by_text = if truthy(&by) { s_of(&by)? } else { "" };
-    let meta: IndexSet<&str> = [word, status.as_str(), label.as_str(), by_text].into_iter().filter(|x| !x.is_empty()).collect();
+    // 할 일은 노션 할 일 표처럼 담당을 적는다. 만든 이와 담당이 같으면 담당만 남긴다
+    let owner_name = if is(kind, "task") { task_owner(it)? } else { String::new() };
+    let by_text = if !owner_name.is_empty() && owner_name == by_text { "" } else { by_text };
+    let owner_text = if owner_name.is_empty() { String::new() } else { format!("담당 {owner_name}") };
+    let meta: IndexSet<&str> =
+        [word, status.as_str(), label.as_str(), by_text, owner_text.as_str()].into_iter().filter(|x| !x.is_empty()).collect();
     let meta = meta.into_iter().collect::<Vec<_>>().join(" | ");
     let pid = at(it, "project_id")?;
     let project = if truthy(pid) {
@@ -331,6 +336,7 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
     } else {
         String::new()
     };
+    let project = if is(kind, "task") { project + &task_results(it)? } else { project };
     let (id, n, parts) = (str_of(at(it, "id")?), num(at(it, "body_part")?)?, num(at(it, "body_parts")?)?);
     let back = if n > 1 { format!(r#"<a href="/item/{id}?part={}">이전 페이지</a>"#, n - 1) } else { String::new() };
     let forth = if n < parts { format!(r#"<a href="/item/{id}?part={}">다음 페이지</a>"#, n + 1) } else { String::new() };
@@ -432,6 +438,30 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         area_box(it, choices)?,
         blocks.concat()
     ))
+}
+
+/// 할 일의 담당(노션 할 일 표의 담당 칸). 잡은 이(`assignee`)이고, 아무도 안 잡았으면 작업판 일을 맡긴 곳(작업 칸 `for`)이다.
+fn task_owner(it: &Value) -> R<String> {
+    let who = str_or(get(it, "assignee")?);
+    if !who.is_empty() {
+        return Ok(who);
+    }
+    Ok(match get(it, "props")? {
+        props @ Value::Dict(_) => str_or(get(props, "for")?),
+        _ => String::new(),
+    })
+}
+
+/// 할 일 머리 줄의 결과(노션 할 일 표의 결과 칸). 작업 칸의 PR 과 결과 주소를 짧은 이름 링크로 잇는다. 둘 다 없으면 빈 글이다.
+fn task_results(it: &Value) -> R<String> {
+    let Value::Dict(props) = get(it, "props")? else { return Ok(String::new()) };
+    let links: Vec<String> = ["pr", "result"]
+        .iter()
+        .filter_map(|k| props.get(*k).map(str_of))
+        .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+        .map(|url| format!(r#"<a href="{}" rel="noreferrer">{}</a>"#, e(&url), e(&super::feed::url_name(&url))))
+        .collect();
+    Ok(if links.is_empty() { String::new() } else { format!(r#" <span class="m">결과</span> {}"#, links.join(" ")) })
 }
 
 /// 미연결 언급 칸. 이 노트의 제목이나 별칭을 링크 없이 글로만 적은 항목을 연 때 읽어 보이고(edit.js), "연결"로 그 자리를 [[이름]] 으로 바꾼다.
@@ -1153,6 +1183,23 @@ mod tests {
             r#"{{"id": 9, "kind": "mention", "label": "언급됨", "props": {{}}, {ctx}
                  "item": {{"id": 7, "kind": "note", "title": "부른 노트", "status": "active", "aliases": []}}}}"#
         ))
+    }
+
+    /// 할 일 머리 줄의 담당과 결과(노션 할 일 표의 담당·결과 칸). 담당은 잡은 이, 없으면 맡긴 곳이다. 결과는 PR 과 결과 주소의 짧은 이름 링크다.
+    #[test]
+    fn task_head_shows_owner_and_result_links() {
+        let work = p(
+            r#"{"assignee": null, "props": {"for": "grok-build", "pr": "https://github.com/o/n/pull/7", "result": "https://preview.example.com/x", "evidence": "글"}}"#,
+        );
+        assert_eq!(task_owner(&work).unwrap(), "grok-build");
+        assert_eq!(
+            task_results(&work).unwrap(),
+            r#" <span class="m">결과</span> <a href="https://github.com/o/n/pull/7" rel="noreferrer">PR #7</a> <a href="https://preview.example.com/x" rel="noreferrer">preview.example.com</a>"#
+        );
+        assert_eq!(task_owner(&p(r#"{"assignee": "claude-code", "props": {"for": "agy"}}"#)).unwrap(), "claude-code");
+        let mine = p(r#"{"assignee": null, "props": {}}"#);
+        assert_eq!((task_owner(&mine).unwrap(), task_results(&mine).unwrap()), (String::new(), String::new()));
+        assert_eq!(task_results(&p(r#"{"props": null}"#)).unwrap(), "");
     }
 
     #[test]
