@@ -934,8 +934,16 @@ fn remote_work_list_hides_the_same_things() {
     assert_eq!(list(&get(&remote, &format!("/work?id={shop}")).1, "items"), [menu, after, coded]);
     assert_eq!(get(&read, &format!("/work?id={secret_project}")).0, 200);
 
+    // 저장소가 있는 열린 일 전체(드라이브 우편함의 「읽을 것」). 저장소 없는 일과 가린 일은 없고, 줄에 저장소가 붙는다.
+    // 차례는 저장소, 번호다
+    let front = add("a7", json!({"project": "가게", "repo": "a/b", "items": [{"title": "앞 저장소 일"}]}))[0];
+    let (st, w) = get(&remote, "/work?open=1");
+    assert_eq!((st, list(&w, "items"), w["more"].as_i64()), (200, vec![front, coded], Some(0)), "{w}");
+    assert_eq!((&w["items"][0]["repo"], &w["items"][1]["repo"]), (&json!("a/b"), &json!("o/r")));
+    assert!(!w.to_string().contains("비밀") && !w.to_string().contains("숨긴"), "{w}");
+
     // 입력 검사와 닫힌 작업판 경로
-    for bad in ["/work", "/work?repo=x", "/work?name="] {
+    for bad in ["/work", "/work?repo=x", "/work?name=", "/work?open=2", "/work?open=1&repo=o/r", "/work?open=1&name=%EA%B0%80%EA%B2%8C"] {
         assert_eq!(get(&remote, bad).0, 400, "{bad}");
     }
     let scope = (403, json!({"error": "token_scope"}));

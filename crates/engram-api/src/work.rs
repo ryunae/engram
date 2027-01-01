@@ -217,9 +217,60 @@ impl App {
     /// props 의 for·pr·kind. 마지막 글, 세션, 선행 번호, 날짜, 나머지 칸(막힌 까닭, 가지, 저장소 등)은 없다.
     /// 밖의 선행(outside)도 가린 일은 뺀다. 없는 프로젝트와 가린 프로젝트는 같은 답이다(번호는 not_found,
     /// 이름은 후보 없는 unknown_project). 그래서 가린 프로젝트가 있는지 알 수 없다.
+    /// `open=1` 은 프로젝트를 가리지 않고 저장소가 있는 열린 일(끝나거나 취소된 것 빼고)을 저장소·번호 차례로 준다.
+    /// 드라이브 우편함의 「읽을 것」 목록(`engram-inbox`)이 쓴다. 그때만 줄에 저장소(`repo`)가 붙는다.
     pub async fn work_remote(&self, q: &Q) -> R {
-        let repo = q.get("repo").map(|_| need_repo_str(first(q, "repo").unwrap_or(""))).transpose()?;
         let hide = crate::reads::hide_sql();
+        let (root, pick, order, row_more) = if q.contains_key("open") {
+            if first(q, "open") != Some("1") || ["id", "name", "repo"].iter().any(|k| q.contains_key(*k)) {
+                return Err(bad("open 은 1 이고 id, name, repo 와 같이 쓰지 않음"));
+            }
+            (
+                "null".to_owned(),
+                "s.status not in ('done', 'cancelled') and i.props ? 'repo'".to_owned(),
+                "i.props ->> 'repo', s.id",
+                ", 'repo', t.props -> 'repo'",
+            )
+        } else {
+            let (root, repo) = self.work_remote_place(q, &hide).await?;
+            let pick = format!(
+                "s.status <> 'cancelled' \
+                 and ({root}::bigint is null or i.project_id in (select id from tree) or i.id in (select core.member_ids({root}::bigint))) \
+                 and ({repo}::text is null or i.props ->> 'repo' = {repo}::text)"
+            );
+            let order = "s.status = 'done', \
+                         case when s.status = 'done' then (select max(e.occurred_at) from core.item_events e \
+                                                            where e.item_id = s.id and e.changes ? 'status') end desc, \
+                         s.id";
+            (root, pick, order, "")
+        };
+        self.sj(&format!(
+            "select set_config('TimeZone', core.tz(), false);\n\
+             with recursive tree (id) as (select {root}::bigint \
+                 union select l.from_id from core.links l join tree on l.to_id = tree.id and l.kind = 'parent'), \
+             picked as (select array( \
+                 select s.id from core.state_at('infinity') s join core.items i on i.id = s.id \
+                  where s.kind = 'task' and {pick} and not core.area_hidden(s.id, {hide}) \
+                  order by {order}) as every), \
+             shown as (select every, every[1:300] as ids from picked) \
+             select jsonb_build_object( \
+               'items', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'title', t.title, 'status', t.status, 'stage', t.stage, \
+                           'assignee', t.assignee, 'until', t.until, 'live', t.live, \
+                           'props', jsonb_strip_nulls(jsonb_build_object('for', t.props -> 'for', 'pr', t.props -> 'pr', 'kind', t.props -> 'kind')){row_more}) \
+                           order by array_position(shown.ids, t.id)), '[]') from core.work_tasks(shown.ids) t), \
+               'outside', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'title', s.title, 'status', s.status) order by s.id), '[]') \
+                             from core.state_at('infinity') s \
+                            where s.id in (select l.to_id from core.links l where l.from_id = any (shown.ids) and l.kind = 'depends_on') \
+                              and s.id <> all (shown.ids) and not core.area_hidden(s.id, {hide})), \
+               'more', cardinality(shown.every) - cardinality(shown.ids)) \
+             from shown"
+        ))
+        .await
+    }
+
+    /// `/work`(remote)의 자리: 프로젝트 뿌리 번호(SQL 글, 없으면 null)와 저장소(SQL 글).
+    async fn work_remote_place(&self, q: &Q, hide: &str) -> R<(String, String)> {
+        let repo = q.get("repo").map(|_| need_repo_str(first(q, "repo").unwrap_or(""))).transpose()?;
         let root = if q.contains_key("id") {
             let id = need_id(q)?;
             let seen = self
@@ -252,35 +303,7 @@ impl App {
         } else {
             return Err(bad("id, name, repo 중 하나가 없음"));
         };
-        let repo = lit_opt(repo.as_deref());
-        self.sj(&format!(
-            "select set_config('TimeZone', core.tz(), false);\n\
-             with recursive tree (id) as (select {root}::bigint \
-                 union select l.from_id from core.links l join tree on l.to_id = tree.id and l.kind = 'parent'), \
-             picked as (select array( \
-                 select s.id from core.state_at('infinity') s join core.items i on i.id = s.id \
-                  where s.kind = 'task' and s.status <> 'cancelled' \
-                    and ({root}::bigint is null or i.project_id in (select id from tree) or i.id in (select core.member_ids({root}::bigint))) \
-                    and ({repo}::text is null or i.props ->> 'repo' = {repo}::text) \
-                    and not core.area_hidden(s.id, {hide}) \
-                  order by s.status = 'done', \
-                           case when s.status = 'done' then (select max(e.occurred_at) from core.item_events e \
-                                                              where e.item_id = s.id and e.changes ? 'status') end desc, \
-                           s.id) as every), \
-             shown as (select every, every[1:300] as ids from picked) \
-             select jsonb_build_object( \
-               'items', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'title', t.title, 'status', t.status, 'stage', t.stage, \
-                           'assignee', t.assignee, 'until', t.until, 'live', t.live, \
-                           'props', jsonb_strip_nulls(jsonb_build_object('for', t.props -> 'for', 'pr', t.props -> 'pr', 'kind', t.props -> 'kind'))) \
-                           order by array_position(shown.ids, t.id)), '[]') from core.work_tasks(shown.ids) t), \
-               'outside', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'title', s.title, 'status', s.status) order by s.id), '[]') \
-                             from core.state_at('infinity') s \
-                            where s.id in (select l.to_id from core.links l where l.from_id = any (shown.ids) and l.kind = 'depends_on') \
-                              and s.id <> all (shown.ids) and not core.area_hidden(s.id, {hide})), \
-               'more', cardinality(shown.every) - cardinality(shown.ids)) \
-             from shown"
-        ))
-        .await
+        Ok((root, lit_opt(repo.as_deref())))
     }
 
     pub async fn work_start(&self, q: &Q) -> R {
