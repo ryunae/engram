@@ -249,7 +249,7 @@ fn page_html(view: &Value, token: &str) -> String {
         };
         let open = matches!(get("open"), Some(Value::Bool(true)));
         let until = until.replace("열리는", "받는");
-        let inner = if open { form_html(fields, token) } else { "<p class=\"sent\">마감했어요. 더 받지 않아요.</p>".to_owned() };
+        let inner = if open { form_html(fields, token) } else { "<p class=\"sent\">마감했어요.</p>".to_owned() };
         return shell(title, &format!("<h1>{}</h1>{until}{inner}", e(title)));
     }
     // 노트 화면처럼 본문 첫 줄이 제목과 같은 제목 줄이면 비운다(제목이 두 번 나오지 않고, 그 아래 그림과 인용이 맨 위 자리에 든다)
@@ -276,7 +276,7 @@ fn end_html(edited: Option<&str>, expires: Option<&str>) -> String {
     fn day(s: &str) -> Option<String> {
         Some(format!("{}/{}", s.get(5..7)?.parse::<u8>().ok()?, s.get(8..10)?.parse::<u8>().ok()?))
     }
-    let edited = edited.and_then(|s| Some((s, format!("{} {} 고침", day(s)?, s.get(11..16)?))));
+    let edited = edited.and_then(|s| Some((s, format!("{} {} 수정", day(s)?, s.get(11..16)?))));
     let expires = expires.and_then(|s| {
         let year = if edited.as_ref().is_some_and(|(e, _)| e.get(..4) == s.get(..4)) { String::new() } else { format!("{}/", s.get(..4)?) };
         Some(format!("{year}{}까지 열림", day(s)?))
@@ -322,11 +322,11 @@ fn form_html(fields: &[Value], token: &str) -> String {
                         .collect(),
                     _ => String::new(),
                 };
-                format!("<select name=\"f{i}\"{req}><option value=\"\">고르기</option>{opts}</select>")
+                format!("<select name=\"f{i}\"{req}><option value=\"\">선택</option>{opts}</select>")
             }
             _ => format!("<input name=\"f{i}\" type=\"text\" maxlength=\"500\"{req}>"),
         };
-        let must = if req.is_empty() { "" } else { " <span class=\"must\">꼭 적어 주세요</span>" };
+        let must = if req.is_empty() { "" } else { " <span class=\"must\">필수</span>" };
         out.push_str(&format!("<label><span class=\"l\">{}{must}</span>{input}</label>", e(text("name"))));
     }
     out.push_str("<button type=\"submit\">보내기</button></form>");
@@ -409,7 +409,7 @@ fn cross_site(h: &hyper::HeaderMap) -> bool {
 }
 
 fn missing_html() -> String {
-    shell("없는 링크", "<h1>없는 링크예요</h1><p class=\"until\">링크가 틀렸거나, 공유가 끝났거나, 주인이 공유를 끊었어요.</p>")
+    shell("없는 링크", "<h1>없는 링크예요</h1><p class=\"until\">주소가 잘못됐거나 공유가 끝난 링크예요.</p>")
 }
 
 fn hex_bytes(hex: &str) -> Option<Vec<u8>> {
@@ -498,21 +498,16 @@ async fn post(app: &App, a: &Ask<'_>) -> Got {
         }
     };
     if cross_site(a.headers) {
-        return note(
-            StatusCode::FORBIDDEN,
-            "못 받았어요",
-            "다른 사이트에서 온 보내기는 받지 않아요. 링크를 직접 열어 보내 주세요.",
-            "cross_site",
-        );
+        return note(StatusCode::FORBIDDEN, "보내지 못했어요", "링크를 직접 열어서 보내 주세요.", "cross_site");
     }
     if !json && !kind.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
-        return note(StatusCode::UNSUPPORTED_MEDIA_TYPE, "못 받았어요", "이 화면의 칸으로만 보낼 수 있어요.", "unsupported");
+        return note(StatusCode::UNSUPPORTED_MEDIA_TYPE, "보내지 못했어요", "이 화면의 입력 칸으로만 보낼 수 있어요.", "unsupported");
     }
     let Some(body) = a.body.filter(|b| b.len() <= POST_MAX) else {
-        return note(StatusCode::PAYLOAD_TOO_LARGE, "못 받았어요", "글이 너무 길어요. 줄여서 다시 보내 주세요.", "too_long");
+        return note(StatusCode::PAYLOAD_TOO_LARGE, "보내지 못했어요", "글이 너무 길어요. 줄여서 다시 보내 주세요.", "too_long");
     };
     let Some(vals) = (if json { json_values(body) } else { form_values(body) }) else {
-        return note(StatusCode::UNPROCESSABLE_ENTITY, "못 받았어요", "읽을 수 없는 글자가 있어요.", "bad");
+        return note(StatusCode::UNPROCESSABLE_ENTITY, "보내지 못했어요", "쓸 수 없는 글자가 있어요.", "bad");
     };
     let sql = format!("select share.submit('{}', {}::jsonb)", sha_hex(&token), engram_core::pg::lit_str(&vals));
     let out = match ask(app, &sql).await {
@@ -532,12 +527,12 @@ async fn post(app: &App, a: &Ask<'_>) -> Got {
         return got;
     }
     match out.get("error") {
-        Some(Value::Str(x)) if x == "closed" => note(StatusCode::CONFLICT, "마감했어요", "더 받지 않아요.", "closed"),
-        Some(Value::Str(x)) if x == "full" => note(StatusCode::CONFLICT, "마감했어요", "받을 수 있는 줄을 다 받았어요.", "full"),
+        Some(Value::Str(x)) if x == "closed" => note(StatusCode::CONFLICT, "마감했어요", "더 이상 받지 않아요.", "closed"),
+        Some(Value::Str(x)) if x == "full" => note(StatusCode::CONFLICT, "마감했어요", "받을 수 있는 수가 다 찼어요.", "full"),
         Some(Value::Str(x)) if x == "busy" => {
-            note(StatusCode::TOO_MANY_REQUESTS, "잠시 뒤에", "지금은 많이 들어오고 있어요. 1분 뒤에 다시 보내 주세요.", "busy")
+            note(StatusCode::TOO_MANY_REQUESTS, "잠시 뒤에", "보내는 사람이 많아요. 1분 뒤에 다시 보내 주세요.", "busy")
         }
-        _ => note(StatusCode::UNPROCESSABLE_ENTITY, "못 받았어요", "칸에 맞지 않는 값이 있어요. 돌아가서 다시 적어 주세요.", "bad"),
+        _ => note(StatusCode::UNPROCESSABLE_ENTITY, "보내지 못했어요", "칸에 맞지 않는 값이 있어요. 돌아가서 다시 적어 주세요.", "bad"),
     }
 }
 
@@ -561,7 +556,7 @@ async fn answer(app: &App, a: &Ask<'_>) -> (Got, &'static str) {
         // ponytail: 어느 토큰이든 같은 글을 보인다(링크가 있는지 알려 주지 않는다). 제목을 보이려면 세지 않는 읽기 함수가 있어야 한다
         // 돌아가기는 주소에 있던 토큰을 그대로 쓴다(읽는 링크의 의견이면 글로 돌아간다). 없는 토큰이면 돌아간 곳이 404 다
         Route::Page(token) if a.query == Some("sent") => {
-            (Got::html(StatusCode::OK, note_html("보냈어요", "잘 받았어요. 이 창은 닫아도 돼요.", Some(&token))), "page")
+            (Got::html(StatusCode::OK, note_html("보냈어요", "이 창은 닫아도 돼요.", Some(&token))), "page")
         }
         Route::Page(token) => match ask(app, &format!("select share.view('{}')", sha_hex(&token))).await {
             None => (down(), "page"),
@@ -785,13 +780,13 @@ mod tests {
         assert!(html.contains("<title>&lt;제목&gt;</title>") && html.contains("<h1>&lt;제목&gt;</h1>"), "{html}");
         assert!(html.contains("<p>본문</p>") && html.contains("noindex"), "{html}");
         // 고친 때와 끝나는 날은 글 끝의 한 줄이다(제목 밑이 아니다)
-        assert!(html.contains("</article><p class=\"until end\">12/7 06:40 고침 | 12/14까지 열림</p>"), "{html}");
+        assert!(html.contains("</article><p class=\"until end\">12/7 06:40 수정 | 12/14까지 열림</p>"), "{html}");
         let forever = engram_core::json::loads(r#"{"title": "t", "body": "", "expires_at": null}"#).unwrap();
         assert!(!page_html(&forever, T).contains("until"));
-        assert_eq!(end_html(Some("2026-12-17T06:40:00+09:00"), None), "<p class=\"until end\">12/17 06:40 고침</p>");
+        assert_eq!(end_html(Some("2026-12-17T06:40:00+09:00"), None), "<p class=\"until end\">12/17 06:40 수정</p>");
         assert_eq!(
             end_html(Some("2026-12-30T23:05:00+09:00"), Some("2027-01-06T00:00:00+09:00")),
-            "<p class=\"until end\">12/30 23:05 고침 | 2027/1/6까지 열림</p>"
+            "<p class=\"until end\">12/30 23:05 수정 | 2027/1/6까지 열림</p>"
         );
         assert_eq!(end_html(Some("이상한 값"), Some("x")), "");
     }
@@ -846,14 +841,11 @@ mod tests {
     fn form_page_and_posted_values() {
         let view = engram_core::json::loads(
             r#"{"title": "조사", "body": "", "kind": "form", "open": true, "expires_at": null,
-                "fields": [{"name": "<이름>", "format": "text", "required": true}, {"name": "고르기", "format": "select", "options": ["a\"b"]}]}"#,
+                "fields": [{"name": "<이름>", "format": "text", "required": true}, {"name": "선택", "format": "select", "options": ["a\"b"]}]}"#,
         )
         .unwrap();
         let html = page_html(&view, T);
-        assert!(
-            html.contains("&lt;이름&gt; <span class=\"must\">꼭 적어 주세요</span>") && html.contains("<option>a&quot;b</option>"),
-            "{html}"
-        );
+        assert!(html.contains("&lt;이름&gt; <span class=\"must\">필수</span>") && html.contains("<option>a&quot;b</option>"), "{html}");
         assert!(html.contains("name=\"f0\"") && html.contains("name=\"f1\"") && html.contains("보내기"), "{html}");
         // 칸은 차례 번호로만 받는다. 빈 번호는 빈 글자, 모르는 이름과 20번 넘는 칸은 버린다
         assert_eq!(form_values(b"f2=c%2Bd&f0=a+b&zz=1&f20=x&f=y").as_deref(), Some(r#"["a b", "", "c+d"]"#));

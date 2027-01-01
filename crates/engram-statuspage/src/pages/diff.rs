@@ -160,7 +160,7 @@ pub(crate) fn weave(title: Option<(&str, &str)>, pieces: &[Value], more: usize) 
         out += r#"<p class="m">제목과 본문이 지난번에 보낸 글과 같아요.</p>"#;
     }
     if more > 0 {
-        out += &format!(r#"<p class="m">그 밖에 {more}곳이 더 달라졌어요. 글 전체에서 보세요.</p>"#);
+        out += &format!(r#"<p class="m">{more}곳이 더 달라졌어요. 글 전체에서 확인해 주세요.</p>"#);
     }
     format!(r#"<div class="cweave">{out}</div>"#)
 }

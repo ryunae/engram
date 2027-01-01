@@ -416,11 +416,11 @@ fn editor_test_reason_texts_are_plain_korean() {
     let pinned = [
         ("version_conflict", "다른 곳에서 먼저 바뀌었어요. 확인하고 다시 해 주세요."),
         ("kept_text", "다른 곳에서 먼저 바뀌었어요. 수정한 내용은 입력칸에 남겨 두었어요. 확인하고 다시 저장해 주세요."),
-        ("not_found", "선택한 항목이 지워졌어요. 새로 고침해서 확인해 주세요."),
+        ("not_found", "선택한 항목이 지워졌어요. 새로고침해 주세요."),
         ("secret", "비밀번호나 API 키처럼 보이는 내용이라 저장하지 않았어요."),
         ("unknown_project", "그 프로젝트를 찾지 못했어요. 다시 선택해 주세요."),
         ("view_only", "이 기기에서는 보기만 돼요."),
-        ("api_timeout", "저장됐을 수 있어요. 새로 고침해서 확인해 주세요."),
+        ("api_timeout", "저장됐을 수 있어요. 새로고침해서 확인해 주세요."),
         ("", "Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."),
     ];
     for (code, t) in pinned {
@@ -697,7 +697,7 @@ fn editor_test_toss_buttons_sit_at_the_bottom() {
         &note,
         &[
             &format!(r#"<div class="dochead">{TITLE_H1}회고</h1>"#),
-            r##"<details class="dmenu"><summary aria-label="더 보기" title="더 보기"><svg class="i" aria-hidden="true"><use href="#i-ellipsis"/></svg></summary><div class="menu"><a class="olds" href="/item/42?old=0">버전 관리</a><button type="button" class="print">인쇄</button><button type="button" class="shr">공유</button><p class="gets"><span>파일로 받기</span><a href="/item/42/export?format=docx">워드</a><a href="/item/42/export?format=pdf">PDF</a><a href="/item/42/export?format=epub">EPUB</a><a href="/item/42/export?format=txt">txt</a><a href="/item/42/export?format=md">md</a></p><span class="h">지우기</span><div class="iacts""##,
+            r##"<details class="dmenu"><summary aria-label="더보기" title="더보기"><svg class="i" aria-hidden="true"><use href="#i-ellipsis"/></svg></summary><div class="menu"><a class="olds" href="/item/42?old=0">버전 관리</a><button type="button" class="print">인쇄</button><button type="button" class="shr">공유</button><p class="gets"><span>파일로 받기</span><a href="/item/42/export?format=docx">워드</a><a href="/item/42/export?format=pdf">PDF</a><a href="/item/42/export?format=epub">EPUB</a><a href="/item/42/export?format=txt">txt</a><a href="/item/42/export?format=md">md</a></p><span class="h">지우기</span><div class="iacts""##,
             r#"<button type="button" data-iop="drop">삭제<small>목록에서 숨김 | 복원 가능</small></button>"#,
             r#"<div class="wipe""#,
             r#"<button type="button" data-wipe="clear">기록 지우기<small>변경 기록만 지움 | 노트는 남음</small></button>"#,
@@ -903,7 +903,7 @@ fn editor_test_list_pages_say_title_once() {
     has(&kinds, r#"<section class="card project">"#);
     let status = w.main("/status");
     // 메뉴 이름과 같은 제목, 카드는 「상태」. 제목 옆은 전체 상태 알약(2026-12-07)
-    assert!(status.starts_with(r#"<div class="head"><h1>시스템</h1><span class="hpill ok">정상</span></div>"#), "{status}");
+    assert!(status.starts_with(r#"<div class="head"><h1>시스템</h1></div>"#), "{status}");
     has(&status, r#"<h2>상태 <span class="c"></span></h2>"#);
     // 목록 줄: 카드 안 링크는 마우스를 올릴 때만 밑줄, 그냥 목록도 점 없이 칸 줄(둘 다 노트 본문 .md 안은 빼고), 기호 없는 줄은 기호 칸을 접는다
     let css = page_css();

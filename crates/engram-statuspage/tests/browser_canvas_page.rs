@@ -415,7 +415,7 @@ fn canvas_browser_test_real_browser() {
             a.eq(p.eval(&format!("{IN}({id}, '{frame}')")), json!(true), format!("카드 {id} 는 {frame}"));
         }
         a.eq(p.count(&format!("{}.done", card(20))), 1, "끝낸 일은 흐리게");
-        a.check(c, "메모는 생각 공간에, 할 일은 줄에 서고 끝낸 일은 흐리게 제자리에 남는다");
+        a.check(c, "메모는 생각 공간에, 할 일은 프로젝트 줄에 서고 끝낸 일은 흐리게 제자리에 남는다");
 
         let mut a = Asserts::default();
         let before = p.rect(&card(21));
@@ -485,7 +485,7 @@ fn canvas_browser_test_real_browser() {
         drag(p, from, to);
         a.eq(ops(&s), json!([]), "묻기 전 ops");
         let asked = p.text("#cvtoast");
-        a.ok(asked.contains("인박스로 뺄까요"), &asked);
+        a.ok(asked.contains("인박스로 옮길까요"), &asked);
         p.click("#cvyes");
         p.quiet();
         a.eq(ops(&s), json!(["set", "spot"]), "ops"); // 놓아 둔 카드가 판을 떠나면 자리 열쇠도 지운다
@@ -1143,7 +1143,7 @@ fn canvas_browser_test_real_browser() {
         a.check(c, format!("{name}: 페이지 오류 없음"));
     }
     {
-        // 화이트보드: 위 생각 공간, 아래 움직이는 줄. 놓은 카드는 그 자리, 새 할 일은 줄 끝, 오래 끝낸 일은 접힘, 조용한 줄은 「나머지」
+        // 화이트보드: 위 생각 공간, 아래 움직이는 줄. 놓은 카드는 그 자리, 새 할 일은 프로젝트 줄 끝, 오래 끝낸 일은 접힘, 조용한 줄은 「나머지」
         let (mut p, s) = open(b, fx, 30, View::new(1440, 900));
         let mut a = Asserts::default();
         let (think, lane) = (p.rect(r#".sec[data-sec="think"]"#), p.rect(r#".sec[data-lane="31"]"#));
@@ -1154,8 +1154,8 @@ fn canvas_browser_test_real_browser() {
         let mut a = Asserts::default();
         let left = |p: &mut Page, sel: &str| p.eval(&format!("parseFloat(document.querySelector('{sel}').style.left)")).as_f64().unwrap();
         let (lx, put, fresh) = (left(&mut p, r#".sec[data-lane="31"]"#), left(&mut p, &card(302)), left(&mut p, &card(303)));
-        a.eq(put - lx, 300.0, "놓은 할 일은 줄 왼쪽에서 300");
-        a.ok(fresh > put, format!("판 밖 새 할 일은 줄 끝(놓은 카드 오른쪽) {fresh} > {put}"));
+        a.eq(put - lx, 300.0, "놓은 할 일은 프로젝트 줄 왼쪽에서 300");
+        a.ok(fresh > put, format!("판 밖 새 할 일은 프로젝트 줄 끝(놓은 카드 오른쪽) {fresh} > {put}"));
         // 줄 끝 카드는 판 너비에서 줄 안으로 내려가므로 (위, 왼쪽) 읽는 차례로 견준다
         let at = |p: &mut Page, id: i64| {
             p.eval(&format!("(n => [parseFloat(n.style.top), parseFloat(n.style.left)])(document.querySelector('[data-card=\"{id}\"]'))"))
@@ -1164,7 +1164,7 @@ fn canvas_browser_test_real_browser() {
         let newest = key(at(&mut p, 308));
         let older: Vec<(f64, f64)> = [303, 305, 306].iter().map(|&id| key(at(&mut p, id))).collect();
         a.ok(older.iter().all(|o| newest > *o), format!("가장 새 일이 줄 맨 끝 {newest:?} > {older:?}"));
-        a.check(c, "놓은 카드는 그 자리, 판 밖 새 할 일은 줄 끝에 붙는다");
+        a.check(c, "놓은 카드는 그 자리, 판 밖 새 할 일은 프로젝트 줄 끝에 붙는다");
 
         let mut a = Asserts::default();
         let d = p.eval("document.querySelector('#cvpaths').innerHTML");
@@ -1312,7 +1312,7 @@ fn canvas_browser_test_real_browser() {
         a.check(c, "'나머지'를 펴도 단추는 제자리이고 펼친 줄은 그 아래에 선다");
     }
     {
-        // 프로젝트 판은 메모는 생각 공간, 할 일은 줄. 할 일을 생각 공간에 놓으면 알려 주고 제자리로
+        // 프로젝트 판은 메모는 생각 공간, 할 일은 프로젝트 줄. 할 일을 생각 공간에 놓으면 알려 주고 제자리로
         let (mut p, s) = open(b, fx, 10, View::new(1440, 900));
         let mut a = Asserts::default();
         let spot = |p: &mut Page| {
@@ -1324,7 +1324,7 @@ fn canvas_browser_test_real_browser() {
         a.eq(ops(&s), json!([]), "ops");
         a.eq(spot(&mut p), home, "제자리");
         let t = p.text("#cvtoast");
-        a.ok(t.contains("할 일은 줄"), &t);
+        a.ok(t.contains("할 일은 프로젝트 줄"), &t);
         a.check(c, "프로젝트 판에서 할 일을 생각 공간에 놓으면 알려 주고 제자리로 돌아간다");
     }
 }

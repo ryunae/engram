@@ -1246,9 +1246,9 @@ fn in_qs(qs: &Qs) -> Qs {
 }
 
 /// 노트 한 장 화면의 왼쪽 틀(2026-12-20, 노트 1-3): `/notes` 와 같은 나무와, 이 노트를 연 목록(주소의 `in=` 조건)의 앞 `PAGE_ROWS` 줄
-/// (`in=n:<줄 수>` 를 주면 그만큼, 목록 칸의 「더 보기」).
+/// (`in=n:<줄 수>` 를 주면 그만큼, 목록 칸의 「더보기」).
 /// 화면이 원래 읽을 것(`jobs`)과 같이 읽어, 그린 틀과 그 답들을 돌려준다. 틀의 두 읽기는 못 읽어도 화면을 멈추지 않는다(`pages::note_side`).
-/// `page` 는 이 틀이 선 화면의 주소다(목록 칸의 정렬·쓴 사람·더 보기가 그 화면에 머문다). `it` 은 지금 노트다(먼저 읽은 화면만 준다). 주소에 `in` 이 아예 없으면(찾기·본문 링크·연결로 연 노트) 그 노트가 사는 곳의 목록을 읽는다(노트 1-4).
+/// `page` 는 이 틀이 선 화면의 주소다(목록 칸의 정렬·쓴 사람·더보기가 그 화면에 머문다). `it` 은 지금 노트다(먼저 읽은 화면만 준다). 주소에 `in` 이 아예 없으면(찾기·본문 링크·연결로 연 노트) 그 노트가 사는 곳의 목록을 읽는다(노트 1-4).
 /// 기본 목록에서 연 노트는 `in=all` 이 실려 와 기본 목록 그대로다.
 fn with_side<'a>(c: &Ctx<'a>, id: &str, page: &str, it: Option<&Value>, jobs: Vec<Job<'a>>) -> R<(String, Value)> {
     let (get, day, mut inq) = (c.get, today().iso(), in_qs(c.qs));
@@ -1574,7 +1574,6 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             "today" => || if this_week { get(&day_now) } else { Ok(Value::Null) },
             "projects" => move || if this_week { get("/projects").map(|p| Value::dict([("project", p)])) } else { Ok(Value::Null) },
             "retro" => || get(&retro),
-            "progress" => move || if this_week { work_read(get, "/progress") } else { Ok(Value::Null) },
         ])?;
         return page("주간 리뷰", pages::review_page(&got, lo, hi, now, owner)?);
     }
@@ -1698,14 +1697,14 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             today: today(),
         };
         let body = pages::type_table(&data, &note_schemas(get)?, q, sort, desc, rows_asked(qs, pages::TYPE_ROWS_MAX), &look)?;
-        let title = if matches!(data, Value::Null) { "틀 항목 표".to_owned() } else { format!("{name} 표") };
+        let title = if matches!(data, Value::Null) { "양식 표".to_owned() } else { format!("{name} 표") };
         return Ok(Out::Page(Drawn { code: 200, title, body, refresh: false, edit: true, here: None, write: false }));
     }
     if path == "/types" {
         let body = pages::types_page(&get("/types")?)?;
         return Ok(Out::Page(Drawn {
             code: 200,
-            title: "틀".to_owned(),
+            title: "양식".to_owned(),
             body,
             refresh: false,
             edit: true,

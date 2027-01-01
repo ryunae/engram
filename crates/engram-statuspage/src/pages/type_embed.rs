@@ -87,7 +87,7 @@ fn label(d: &Value) -> &str {
 /// 자리 하나의 안쪽. `data` 는 `GET /type/items`(없는 틀이면 `Null`).
 fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
     if matches!(data, Value::Null) {
-        return Ok(format!(r#"{NAME}{}</p><p class="m">이 이름의 틀을 찾지 못했어요.</p>"#, e(&s.name)));
+        return Ok(format!(r#"{NAME}{}</p><p class="m">이 이름의 양식이 없어요</p>"#, e(&s.name)));
     }
     let name = s_of(at(at(data, "type")?, "name")?)?;
     let all = items(at(at(data, "type")?, "props")?)?;
@@ -150,8 +150,7 @@ fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
     // 「+ 새 항목」 줄은 표 보기에만 있다. 본문에 적은 칸만 보이므로, 안 보이는 꼭 채울 칸은 그 줄이 따로 묻는다
     let add = if s.view.is_empty() { add_row(at(data, "type")?, &defs, &refs)? } else { String::new() };
     if list.is_empty() {
-        let none =
-            if needle.is_empty() { "이 틀을 쓰는 항목이 아직 없어요" } else { "찾는 말에 맞는 항목이 없어요" };
+        let none = if needle.is_empty() { "이 양식으로 만든 항목이 없어요" } else { "검색 결과가 없어요" };
         let empty = if add.is_empty() {
             String::new()
         } else {
@@ -183,7 +182,7 @@ fn embed(data: &Value, s: &Slot, today: Date) -> R<String> {
     // 고르기 칸이 없는 틀의 보드는 안내문만 나온다. 그 아래에는 「N개 가운데 M개」 를 붙이지 않는다
     let no_board = s.view == "board" && !all.iter().any(|d| is(d, "select"));
     let more = if list.len() > s.rows && !no_board {
-        format!(r#"<p class="m">{}개 가운데 {}개예요. <a href="{full}">표 전체 보기</a></p>"#, list.len(), s.rows)
+        format!(r#"<p class="m">{}개 중 {}개 | <a href="{full}">표 전체 보기</a></p>"#, list.len(), s.rows)
     } else {
         String::new()
     };
@@ -296,16 +295,14 @@ mod tests {
         assert_eq!(ids(&out), ["2", "3"], "{out}");
         assert!(out.contains(r#"<th scope="col">제목</th><th scope="col">쪽</th></tr>"#), "{out}");
         assert!(
-            out.contains(
-                r#"3개 가운데 2개예요. <a href="/types/items?type=%EB%8F%85%EC%84%9C&amp;sort=%EC%AA%BD&amp;desc=1">표 전체 보기</a>"#
-            ),
+            out.contains(r#"3개 중 2개 | <a href="/types/items?type=%EB%8F%85%EC%84%9C&amp;sort=%EC%AA%BD&amp;desc=1">표 전체 보기</a>"#),
             "{out}"
         );
         // 보이는 이름으로도 고르고, 찾기는 숨긴 칸의 값도 본다
         let (out, _) = page("> [!type] 독서\n> 찾기: 읽는 중\n> 칸: 쪽\n> 정렬: 상태", false);
         assert_eq!(ids(&out), ["2"], "{out}");
         assert_eq!(ids(&page("> [!type] 독서\n> 정렬: 제목 내림", false).0), ["1", "2", "3"]);
-        assert!(page("> [!type] 독서\n> 찾기: 없는 말", false).0.contains("찾는 말에 맞는 항목이 없어요"));
+        assert!(page("> [!type] 독서\n> 찾기: 없는 말", false).0.contains("검색 결과가 없어요"));
         // 같은 칸을 두 번 적으면(이름, 보이는 이름) 한 번만 나온다
         let (out, _) = page("> [!type] 독서\n> 칸: 쪽, 상태, state, 쪽", false);
         assert!(out.contains(r#"<th scope="col">제목</th><th scope="col">쪽</th><th scope="col">상태</th></tr>"#), "{out}");
@@ -361,7 +358,7 @@ mod tests {
             out.contains(r#"tcards"><ul><li><strong><a href="/item/3">가 &lt;책&gt;</a></strong><span><b>쪽</b> 90</span></li><li>"#),
             "{out}"
         );
-        assert!(!out.contains("/item/1\"") && out.contains("3개 가운데 2개예요.") && out.contains("view=cards"), "{out}");
+        assert!(!out.contains("/item/1\"") && out.contains("3개 중 2개 |") && out.contains("view=cards"), "{out}");
 
         // 달력: 이번 달. 달 넘기기와 날짜 칸 고르기는 없고 이름을 누르면 전체 화면의 달력으로 간다
         let d = json::loads(
@@ -390,9 +387,9 @@ mod tests {
         assert!(out.contains(r#"view=cal">독서</a>"#) && !out.contains("by="), "{out}");
         // 고르기 칸이 없는 틀의 보드는 안내문만 나오고 「N개 가운데 M개」 줄이 붙지 않는다
         let out = embed(&d, &Slot { name: "독서".to_owned(), rows: 1, view: "board", ..Slot::default() }, today).unwrap();
-        assert!(out.contains("고르기 칸이 없어요") && !out.contains("가운데") && out.ends_with("</section>"), "{out}");
+        assert!(out.contains("선택 칸이 필요해요") && !out.contains("가운데") && out.ends_with("</section>"), "{out}");
         let out = embed(&d, &Slot { name: "독서".to_owned(), rows: 1, view: "cards", ..Slot::default() }, today).unwrap();
-        assert!(out.contains("2개 가운데 1개예요."), "{out}");
+        assert!(out.contains("2개 중 1개 |"), "{out}");
         // 모르는 보기는 표
         assert!(page("> [!type] 독서\n> 보기: 지도", false).0.contains("<table"));
     }
@@ -420,7 +417,7 @@ mod tests {
         let s = Slot { name: "독서".to_owned(), cols: vec!["쪽".to_owned()], rows: ROWS, ..Slot::default() };
         let out = embed(&d, &s, Date::new(2026, 12, 15).unwrap()).unwrap();
         // 빈 표에도 줄이 있고, 안 보이는 꼭 채울 칸(상태)만 따로 묻는다. 보이는 칸(쪽)과 입력이 없는 연결 칸(책)은 묻지 않는다
-        assert!(out.contains("아직 없어요</p><section class=\"tview\">") && out.contains("</thead><tfoot>"), "{out}");
+        assert!(out.contains("이 양식으로 만든 항목이 없어요</p><section class=\"tview\">") && out.contains("</thead><tfoot>"), "{out}");
         assert!(out.contains(r#"<label>상태 <select data-n="state""#) && out.matches("<label>").count() == 1, "{out}");
     }
 
@@ -428,7 +425,7 @@ mod tests {
     fn unknown_type_and_plain_boxes_stay_text() {
         let (out, asked) = page("> [!type] 없는 <틀>\n\n> [!type]\n> 이름 없는 상자\n\n> [!type] 독서\n\n> [!type] 독서\n> 줄: 1", false);
         assert_eq!(asked, ["없는 <틀>", "독서"], "같은 틀은 한 번만 읽는다");
-        assert!(out.contains(r#"<p class="co-t">없는 &lt;틀&gt;</p><p class="m">이 이름의 틀을 찾지 못했어요.</p></div>"#), "{out}");
+        assert!(out.contains(r#"<p class="co-t">없는 &lt;틀&gt;</p><p class="m">이 이름의 양식이 없어요</p></div>"#), "{out}");
         assert!(out.contains(r#"<div class="bx bx-type"><p>이름 없는 상자</p></div>"#), "{out}");
         assert_eq!(ids(&out), ["3", "2", "1", "3"], "{out}");
         // 본문에 자리 글을 그대로 적어도 자리가 되지 않는다

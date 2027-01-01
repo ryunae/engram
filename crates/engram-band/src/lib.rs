@@ -97,7 +97,7 @@ pub fn find_alarm(d: &Value) -> Option<String> {
     // 견줄 날이 짝수면 가운데 둘 중 빠른 쪽이다. 느렸던 날 하나가 다음 날의 「평소」가 되면 같은 느림이 이어져도 띠가 꺼진다(D-8393)
     let mid = *base.get(base.len().checked_sub(1)? / 2)?;
     let p95 = num(last, "p95")?;
-    (mid > 0 && p95 > mid * FIND_RISE).then(|| format!("찾기가 느려짐(p95 {p95}ms, 평소 {mid}ms)"))
+    (mid > 0 && p95 > mid * FIND_RISE).then(|| format!("검색이 느려짐(p95 {p95}ms, 평소 {mid}ms)"))
 }
 
 /// `ops.brief_seen` 답으로 본 봇 기억 띠: 토큰 있는 봇이 7일 넘게 brief 안 읽음, 7일 넘은 확인 안 된 제안, 규칙 노트 없음.
@@ -123,7 +123,7 @@ pub fn brief_alarms(d: &Value) -> Vec<String> {
 /// 시작 안내 파일이 `BRIEF_FILE_STALE` 넘게 안 바뀌었으면 띠 글. 내보내기 실패 자체는 `brief-export` 장애가 따로 알린다(이것은 아예 안 돈 때).
 pub fn brief_file_alarm(sd: &Path) -> Option<&'static str> {
     let modified = fs::metadata(sd.join("last-brief.txt")).and_then(|m| m.modified()).ok()?;
-    (modified.elapsed().ok()? > BRIEF_FILE_STALE).then_some("시작 안내 파일이 이틀 넘게 안 바뀜")
+    (modified.elapsed().ok()? > BRIEF_FILE_STALE).then_some("시작 안내 파일이 이틀 넘게 갱신 안 됨")
 }
 
 /// 표식 파일의 첫 낱말(시각). 없거나 못 읽으면 None.
@@ -148,7 +148,7 @@ pub fn purge_alarm(open_secs: Option<i64>) -> Option<String> {
 pub fn prune_alarm(sd: &Path, now: i64) -> Option<&'static str> {
     let start = mark_at(sd, "prune-last-start")?;
     if now - start > PRUNE_IDLE_MICROS {
-        return Some("백업 정리가 3시간 넘게 안 돎");
+        return Some("백업 정리가 3시간 넘게 실행 안 됨");
     }
     let ended = mark_at(sd, "prune-last-end").is_some_and(|end| end >= start);
     (!ended && now - start > PRUNE_HUNG_MICROS).then_some("백업 정리가 끝나지 않음")
@@ -166,7 +166,7 @@ pub const WATCHED: &[(&str, &str, i64, &str)] = &[
     ("engram-agent-models", "agent-models", DAY_MICROS, "AI 모델 목록 갱신"),
     ("engram-audit-daily", "audit", DAY_MICROS, "의존성 권고 점검"),
     ("engram-restore-check", "", DAY_MICROS, "복원 점검"),
-    ("engram-pg-tests", "pg-tests", PG_TESTS_EVERY_MIN * 60 * 1_000_000, "판 바뀐 뒤 DB 시험"),
+    ("engram-pg-tests", "pg-tests", PG_TESTS_EVERY_MIN * 60 * 1_000_000, "DB 업데이트 뒤 시험"),
 ];
 
 /// 마지막 성공(`last-ok-<출처>`)이 예정 간격의 2배보다 오래된 배치마다 한 줄.
@@ -188,7 +188,7 @@ pub fn missed_alarms(sd: &Path, now: i64, restore_at: Option<i64>, open: &[&str]
         .map(|&(_, _, every, title)| {
             let gap =
                 if every >= DAY_MICROS { format!("{}일", 2 * every / DAY_MICROS) } else { format!("{}시간", 2 * every / HOUR_MICROS) };
-            format!("{title} {gap} 넘게 안 돎")
+            format!("{title} {gap} 넘게 실행 안 됨")
         })
         .collect()
 }

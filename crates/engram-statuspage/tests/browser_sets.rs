@@ -57,7 +57,7 @@ fn set_revert_asks_twice_and_rolls_back_when_it_fails() {
     a.eq(sent.borrow().len(), 0, "첫 누름은 보내지 않는다");
     p.click(btn);
     p.wait_for(&format!(
-        "!document.querySelector({btn:?}).disabled && document.querySelector('#set-head .said').textContent === '이미 되돌린 묶음이에요. 새로 고침해 주세요.'"
+        "!document.querySelector({btn:?}).disabled && document.querySelector('#set-head .said').textContent === '이미 되돌린 묶음이에요. 새로고침해 주세요.'"
     ));
     a.eq(sent.borrow().last().cloned(), Some(json!({"op": "set_revert", "set_id": 12})), "묶음 번호를 set_id 로 보낸다");
     a.eq(p.text(btn), "묶음 되돌리기".to_owned(), "실패하면 단추를 제자리로");

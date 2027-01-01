@@ -24,7 +24,7 @@ pub(super) fn inbox_category_select(accounts: &Value, on: &str) -> R<String> {
 /// door 는 바깥 문의 에이전트 앱이 넣은 줄이다(자동 확정에 들지 않는다). 다른 까닭이 없을 때만 이 묶음에 든다.
 pub(super) const WAITS: [(&str, &str, &str); 6] = [
     ("same", "장부에 같은 금액", ""),
-    ("category", "분류 못 정함", ""),
+    ("category", "분류 필요", ""),
     ("gateway", "결제 통로 이름뿐", "토스페이처럼 결제 통로 이름만 있어서 가게를 알 수 없어요."),
     ("large", "큰 금액", ""),
     ("locked", "마감한 달", "마감한 달의 내역이에요. 넣으려면 마감 화면에서 그 달 마감을 먼저 취소해요."),
@@ -113,7 +113,7 @@ pub(super) fn inbox_row(r: &Value, accounts: &Value, entities: &Value, repeat: b
 }
 
 /// 받은 내역 화면(2026-12-07 다시 짬). 위에서 아래로 읽는다:
-/// 1 요약 한 줄(자동 분류, 확인 필요, 결제수단 연결 건수)과 「N건 확정」 단추 하나, 2 결제수단 연결, 3 분류 짝짓기(봇 분류 이름을 장부 분류에),
+/// 1 요약 한 줄(자동 분류 건수와 합계)과 「N건 확정」 단추 하나, 2 결제수단 연결, 3 분류 짝짓기(봇 분류 이름을 장부 분류에),
 /// 4 확인 필요(까닭별 묶음, 줄을 누르면 그 아래에서 고침), 5 자동 분류(분류별 묶음, 접어 둠), 6 최근 확정 묶음(마감 전까지 취소).
 pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: usize) -> R<String> {
     let rows = items(get(inbox, "rows")?)?;
@@ -133,7 +133,6 @@ pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: 
     let known: Vec<&Value> = rows.iter().filter(|r| wait_of(r) != "instrument").collect();
     let auto: Vec<&Value> = known.iter().copied().filter(|r| wait_of(r).is_empty()).collect();
     let check: Vec<&Value> = known.iter().copied().filter(|r| !wait_of(r).is_empty()).collect();
-    let unknown_n: i128 = unknown.iter().map(|u| nk(u, "count")).sum();
     // 같은 거래처가 확인 필요에 둘 이상이면 「다음에도 같은 분류」를 켜 둔다
     let mut seen: HashMap<(String, &str), usize> = HashMap::new();
     for r in &check {
@@ -148,14 +147,8 @@ pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: 
         } else {
             format!(r#"<button type="button" class="pri" data-act="inb-auto" data-expect="{}">{}건 확정</button>"#, auto.len(), auto.len())
         };
-        let mut cells = vec![
-            ("자동 분류", format!("{}건", auto.len())),
-            ("자동 분류 합계", signed(auto_total)),
-            ("확인 필요", format!("{}건", check.len())),
-        ];
-        if unknown_n > 0 {
-            cells.push(("결제수단 연결", format!("{unknown_n}건")));
-        }
+        // 확정할 건수와 합계만 단추 곁에 둔다. 확인 필요와 결제수단 연결의 수는 그 구역 제목에 있다
+        let cells = [("자동 분류", format!("{}건", auto.len())), ("합계", signed(auto_total))];
         body += &format!(
             r#"<section class="card lsec linsum"><h2>받은 내역 <span class="c">{}</span></h2>{}<p class="msg" role="status"></p></section>"#,
             rows.len(),
@@ -182,7 +175,7 @@ pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: 
             })
             .collect();
         body += &format!(
-            r#"<section class="card lsec"><h2>결제수단 연결 <span class="c">{}</span></h2><p class="sub">처음 보는 카드나 통장이에요. 어느 계정인지 한 번 고르면 다음부터 알아서 맞춰요.</p><ul class="linst">{lis}</ul></section>"#,
+            r#"<section class="card lsec"><h2>결제수단 연결 <span class="c">{}</span></h2><p class="sub">처음 보는 카드나 통장이에요. 한 번 연결하면 다음부터 자동으로 연결돼요.</p><ul class="linst">{lis}</ul></section>"#,
             unknown.len()
         )
     }
@@ -227,7 +220,7 @@ pub fn ledger_inbox(inbox: &Value, accounts: &Value, entities: &Value, waiting: 
         if !other.is_empty() {
             let total: i128 = other.iter().map(|r| nk(r, "amount")).sum();
             let list: String = other.iter().map(|r| inbox_row(r, accounts, entities, repeat(r))).collect::<R<Vec<_>>>()?.concat();
-            groups += &grp("그 밖", &format!("{}건", other.len()), &signed(total), &list, true, "");
+            groups += &grp("기타", &format!("{}건", other.len()), &signed(total), &list, true, "");
         }
         body += &format!(r#"<section class="card lsec"><h2>확인 필요 <span class="c">{}</span></h2>{groups}</section>"#, check.len());
     }

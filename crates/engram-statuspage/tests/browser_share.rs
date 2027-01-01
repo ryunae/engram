@@ -148,7 +148,7 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         a.eq(p.eval(fit_js), json!(true), format!("{at}: 줄의 단추가 줄 밖으로 나가지 않는다"));
         a.eq(
             p.eval("[...document.querySelectorAll('.panel.share .slist li button')].map(b => b.textContent)"),
-            json!(["링크 복사", "다시 내보내기", "자동 반영 켜기", "의견 받기", "끊기"]),
+            json!(["링크 복사", "다시 내보내기", "자동 반영 켜기", "의견 받기", "공유 중지"]),
             format!("{at}: 줄의 단추"),
         );
         // 다시 복사: 링크 칸을 비운 뒤 목록의 「링크 복사」가 같은 링크를 다시 채운다
@@ -173,7 +173,11 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         p.eval("document.querySelector('.panel.share .slist button.scm').scrollIntoView({block: 'center'})");
         p.click(".panel.share .slist button.scm");
         p.wait_for("document.querySelector('.panel.share .said').textContent.startsWith('의견 칸을 켰어요')");
-        a.eq(p.eval(buttons), json!(["링크 복사", "다시 내보내기", "자동 반영 켜기", "의견 닫기", "끊기"]), format!("{at}: 켠 뒤의 단추"));
+        a.eq(
+            p.eval(buttons),
+            json!(["링크 복사", "다시 내보내기", "자동 반영 켜기", "의견 닫기", "공유 중지"]),
+            format!("{at}: 켠 뒤의 단추"),
+        );
         a.ok(p.text(".panel.share .slist li small").ends_with("의견 1개 받음"), format!("{at}: 받은 의견 수"));
         p.wait_shown(".ibx");
         a.eq(p.text(".ibx .ihead b"), "받은 의견 1".to_owned(), format!("{at}: 받은 의견 함"));
@@ -196,7 +200,7 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         p.wait_for("document.querySelector('.panel.share .said').textContent.startsWith('의견 칸을 닫았어요')");
         a.eq(
             p.eval(buttons),
-            json!(["링크 복사", "다시 내보내기", "자동 반영 켜기", "의견 받기", "끊기"]),
+            json!(["링크 복사", "다시 내보내기", "자동 반영 켜기", "의견 받기", "공유 중지"]),
             format!("{at}: 닫은 뒤의 단추"),
         );
         a.ok(p.text(".panel.share .slist li small").ends_with("의견 닫음"), format!("{at}: 닫음 표시"));
@@ -204,7 +208,7 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         // 자동 반영: 확인창 없이 한 번에 켜지고, 켠 뒤 안내 한 줄과 줄의 표시가 보인다. 끄기도 한 번
         p.click(".panel.share .slist button.sauto");
         p.wait_for(
-            "document.querySelector('.panel.share .said').textContent.startsWith('자동 반영을 켰어요. 고친 글이 바로 링크에 나가요')",
+            "document.querySelector('.panel.share .said').textContent.startsWith('자동 반영을 켰어요. 노트를 수정하면 링크에도 바로 반영돼요')",
         );
         a.eq(p.text(".panel.share .slist button.sauto"), "자동 반영 끄기".to_owned(), format!("{at}: 켠 뒤의 단추 이름"));
         a.ok(p.text(".panel.share .slist li small").contains("| 자동 반영 |"), format!("{at}: 줄의 자동 반영 표시"));
@@ -218,10 +222,10 @@ fn notes_share_panel_makes_lists_and_cuts_links() {
         );
 
         p.click(".panel.share .slist button.scut");
-        a.eq(p.text(".panel.share .slist button.scut"), "한 번 더 누르면 끊어요".to_owned(), format!("{at}: 한 번 누르면 묻는다"));
+        a.eq(p.text(".panel.share .slist button.scut"), "한 번 더 누르면 공유를 중지해요".to_owned(), format!("{at}: 한 번 누르면 묻는다"));
         p.click(".panel.share .slist button.scut");
         p.wait_for("document.querySelector('.panel.share .slist').hidden === true");
-        a.ok(p.text(".panel.share .said").starts_with("끊었어요"), format!("{at}: 끊었다고 알린다"));
+        a.ok(p.text(".panel.share .said").starts_with("공유를 중지했어요"), format!("{at}: 중지했다고 알린다"));
         // 만들 때 「글 끝에 의견 칸 두기」를 고르면 만든 링크에 바로 켠다
         p.click(".panel.share .scmt input");
         p.click(".panel.share button.smake");
@@ -371,7 +375,7 @@ fn form_link_collects_rows_under_the_note() {
         p.fill(".panel.share .sflds li:nth-child(2) [name=fopts]", "참석, 불참, 참석");
         pick(&mut p, ".panel.share .sflds li:nth-child(3) [name=ffmt]", "longtext");
         tap(&mut p, ".panel.share button.sfadd");
-        a.eq(p.count(".panel.share .sflds li"), 4, format!("{at}: 칸 더하기"));
+        a.eq(p.count(".panel.share .sflds li"), 4, format!("{at}: 칸 추가"));
         tap(&mut p, ".panel.share button.smake");
         p.wait_for("/칸 이름/.test(document.querySelector('.panel.share .said').textContent)");
         a.eq(sent.borrow().len(), 0, format!("{at}: 이름 없는 칸이 있으면 보내지 않는다"));
@@ -445,7 +449,7 @@ fn form_link_collects_rows_under_the_note() {
 
         // ── 고른 줄 넣기 → 화면을 다시 읽고 결과를 알린다
         tap(&mut p, ".ibx tr[data-row=\"1\"] input");
-        a.eq(p.text(".ibx .iput"), "고른 1줄 표에 넣기".to_owned(), format!("{at}: 고르면 단추 이름이 바뀐다"));
+        a.eq(p.text(".ibx .iput"), "선택한 1줄 표에 넣기".to_owned(), format!("{at}: 고르면 단추 이름이 바뀐다"));
         tap(&mut p, ".ibx .iput");
         p.wait_for("document.querySelectorAll('.ibx tbody tr').length === 2 && /1줄을 표에 넣었어요/.test(document.querySelector('.ibx .said').textContent)");
         a.eq(
@@ -465,7 +469,7 @@ fn form_link_collects_rows_under_the_note() {
 
         // ── 버리기는 두 번 눌러야 한다
         tap(&mut p, ".ibx .iall");
-        a.eq(p.text(".ibx .idrop"), "고른 1줄 버리기".to_owned(), format!("{at}: 모두 고르기"));
+        a.eq(p.text(".ibx .idrop"), "선택한 1줄 버리기".to_owned(), format!("{at}: 모두 선택"));
         tap(&mut p, ".ibx .idrop");
         a.eq(p.text(".ibx .idrop"), "한 번 더 누르면 1줄을 버려요".to_owned(), format!("{at}: 한 번 누르면 묻는다"));
         a.eq(sent.borrow().len(), 3, format!("{at}: 묻는 동안은 안 보낸다"));
@@ -575,7 +579,7 @@ fn received_rows_download_as_csv() {
 
         // ── 줄을 고르면 그 줄만
         tap(&mut p, ".ibx tr[data-row=\"2\"] input");
-        a.eq(p.text(".ibx .icsv"), "고른 1줄 CSV 내려받기".to_owned(), format!("{at}: 고르면 단추 이름이 바뀐다"));
+        a.eq(p.text(".ibx .icsv"), "선택한 1줄 CSV 내려받기".to_owned(), format!("{at}: 고르면 단추 이름이 바뀐다"));
         a.eq(p.eval("document.documentElement.scrollWidth - innerWidth"), json!(0), format!("{at}: 긴 단추 이름에도 가로 넘침 0"));
         tap(&mut p, ".ibx .icsv");
         a.eq(take(&mut p), format!("{HEAD}{TWO}"), format!("{at}: 고른 줄만"));
@@ -779,17 +783,21 @@ fn form_link_for_a_type_makes_items() {
         shot(&mut p, &format!("sharetype-{at}-pick"));
         tap(&mut p, ".panel.share button.smake");
         p.wait_shown(".ibx");
-        a.ok(p.text(".panel.share .slist li b").starts_with("받는 링크 | 틀 독서 | "), format!("{at}: 목록에 틀 이름"));
-        a.eq(p.text(".ibx .ihead .m"), "받는 링크 | 틀 독서 | 12/21 15:30까지 | 2줄 받음 | 열림".to_owned(), format!("{at}: 함의 머리 줄"));
+        a.ok(p.text(".panel.share .slist li b").starts_with("받는 링크 | 양식 독서 | "), format!("{at}: 목록에 틀 이름"));
+        a.eq(
+            p.text(".ibx .ihead .m"),
+            "받는 링크 | 양식 독서 | 12/21 15:30까지 | 2줄 받음 | 열림".to_owned(),
+            format!("{at}: 함의 머리 줄"),
+        );
         a.eq(p.text(".ibx .iput"), "모두 항목으로 넣기".to_owned(), format!("{at}: 단추 이름"));
         tap(&mut p, ".ibx tr[data-row=\"1\"] input");
-        a.eq(p.text(".ibx .iput"), "고른 1줄 항목으로 넣기".to_owned(), format!("{at}: 고르면 단추 이름이 바뀐다"));
+        a.eq(p.text(".ibx .iput"), "선택한 1줄 항목으로 넣기".to_owned(), format!("{at}: 고르면 단추 이름이 바뀐다"));
         tap(&mut p, ".ibx tr[data-row=\"1\"] input");
         tap(&mut p, ".ibx .iput");
         p.wait_for("document.querySelectorAll('.ibx tbody tr').length === 1 && /항목으로 넣었어요/.test(document.querySelector('.ibx .said').textContent)");
         a.eq(
             p.text(".ibx .said"),
-            "1줄을 '독서' 항목으로 넣었어요. 1줄은 틀의 칸에 맞지 않아 넣지 못했어요. 값을 확인한 뒤 버려 주세요.".to_owned(),
+            "1줄을 '독서' 항목으로 넣었어요. 1줄은 양식의 칸에 맞지 않아 넣지 못했어요. 값을 확인한 뒤 버려 주세요.".to_owned(),
             format!("{at}: 넣은 줄과 남은 줄"),
         );
         a.eq(p.count(".ibx tr.held[data-row=\"2\"]"), 1, format!("{at}: 남은 줄에 표시"));

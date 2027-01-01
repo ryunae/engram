@@ -128,7 +128,7 @@ fn notes_list_starts_near_the_top_and_keeps_every_tool() {
         let open = p.eval("(() => { const xs = [...document.querySelectorAll('.nbar .chips > .chip')], m = document.querySelector('main').getBoundingClientRect(); \
             return { n: xs.length, seen: xs.every(x => { const r = x.getBoundingClientRect(); return r.width > 0 && r.left >= m.left - 1 && r.right <= m.right + 1; }), \
             over: document.documentElement.scrollWidth - innerWidth }; })()");
-        a.eq(open, json!({"n": 43, "seen": true, "over": 0}), "태그 더 보기를 펼치면 전부 화면 안에 보인다");
+        a.eq(open, json!({"n": 43, "seen": true, "over": 0}), "태그 더보기를 펼치면 전부 화면 안에 보인다");
         shot(&mut p, &format!("notes-{width}-{scheme}-tags"));
         tap(&mut p, ".nbar details.tags > summary");
         a.eq(p.eval(SEEN)["barRow"].clone(), json!(1), "접으면 다시 한 줄");
@@ -144,7 +144,7 @@ fn notes_list_starts_near_the_top_and_keeps_every_tool() {
         a.eq(
             (tools, o["inside"].clone(), o["over"].clone()),
             (json!([]), json!(true), json!(0)),
-            format!("정렬/거르기를 펴면 도구가 다 보인다 {o}"),
+            format!("정렬/필터를 펴면 도구가 다 보인다 {o}"),
         );
         shot(&mut p, &format!("notes-{width}-{scheme}-opts"));
 
@@ -155,7 +155,7 @@ fn notes_list_starts_near_the_top_and_keeps_every_tool() {
         tap(&mut p, ".nopts details.dangle > summary");
         tap(&mut p, ".nbar details.nopt > summary");
         let shut = p.eval(SEEN);
-        a.eq((shut["barRow"].clone(), shut["tools"].clone()), (json!(1), json!(0)), "정렬/거르기를 접으면 다시 한 줄");
+        a.eq((shut["barRow"].clone(), shut["tools"].clone()), (json!(1), json!(0)), "정렬/필터를 접으면 다시 한 줄");
 
         // 쓰기: [+] 로 칸을 열고 한 줄 쓰고 Enter 면 남긴다. 쓰던 글이 있는 동안은 칸 밖을 눌러도 닫히지 않고, 남긴 뒤(빈 칸)에는 닫힌다
         tap(&mut p, ".nplus");

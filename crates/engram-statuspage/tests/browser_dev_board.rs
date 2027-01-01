@@ -83,7 +83,7 @@ fn dev_board_test_real_browser() {
     {
         let (mut p, _) = open(b, fx, "o/a", "", "");
         let mut a = Asserts::default();
-        a.ok(p.text("#dbbar [data-stage=done]").contains("끝남 3"), p.text("#dbbar"));
+        a.ok(p.text("#dbbar [data-stage=done]").contains("완료 3"), p.text("#dbbar"));
         a.ok(p.text("#dbbar [data-stage=todo]").contains("할 일 3"), p.text("#dbbar"));
         a.eq(p.count("#dbbar [data-stage]"), 5, "막대 칸 수");
         a.eq(p.errors(SKIP), vec![], "errors");
@@ -104,8 +104,8 @@ fn dev_board_test_real_browser() {
         a.check(&mut c, "손봐야 할 것: 막힘, 만료, 검토");
         let mut a = Asserts::default();
         a.eq(ids(&mut p, "#dbready li"), json!([105, 106]), "바로 잡을 수 있는 것");
-        a.ok(p.text("#dbready li[data-id=\"105\"]").contains("끝나면 #107 이 풀려요"), p.text("#dbready"));
-        a.check(&mut c, "바로 잡을 수 있는 것: ready 둘, 후행 있는 쪽에 '끝나면 #N 이 풀려요'");
+        a.ok(p.text("#dbready li[data-id=\"105\"]").contains("끝나면 #107 시작 가능"), p.text("#dbready"));
+        a.check(&mut c, "바로 잡을 수 있는 것: ready 둘, 후행 있는 쪽에 '끝나면 #N 시작 가능'");
         let mut a = Asserts::default();
         a.eq(p.count("#db .late"), 0, "day 없는 자료에서 기한 지남");
         a.check(&mut c, "기한 지남은 day 가 지난 일에만(없는 자료)");
@@ -159,7 +159,7 @@ fn dev_board_test_real_browser() {
         a.eq(s.borrow().polls, before + 1, "다시 받음");
         a.ok(p.visible("#dbside") && p.text("#dbside").contains("앞 일"), "칸 유지");
         a.eq(ids(&mut p, "#dbready li"), json!([106]), "끝난 105 는 바로 잡을 것에서 빠진다");
-        a.ok(p.text("#dbbar [data-stage=done]").contains("끝남 4"), p.text("#dbbar"));
+        a.ok(p.text("#dbbar [data-stage=done]").contains("완료 4"), p.text("#dbbar"));
         a.check(&mut c, "다시 받아도 오른쪽 칸이 남고 끝난 일은 끝남으로");
     }
     {
@@ -196,7 +196,7 @@ fn dev_board_test_real_browser() {
         a.eq(ids(&mut p, "#db li.new[data-id]"), json!([101]), "새 표시");
         p.click("#dbnewonly");
         a.eq(p.eval("[...document.querySelectorAll('#dbact li')].filter(n => !n.hidden).length"), json!(1), "새 것만");
-        a.check(&mut c, "새로 생긴 것: 마지막 본 때 뒤에 바뀐 일에 표시, '새로 생긴 것만'을 누르면 그것만");
+        a.check(&mut c, "새로 생긴 것: 마지막 본 때 뒤에 바뀐 일에 표시, '새 일만 보기'을 누르면 그것만");
     }
     {
         let (mut p, _) = open(b, fx, "o/b", "", "");
@@ -230,7 +230,7 @@ fn dev_board_test_real_browser() {
         let cols = p.eval("[...document.querySelectorAll('#dbkanban [data-col]')].map(n => n.dataset.col)");
         a.eq(cols, json!(["todo", "doing", "review", "blocked", "done"]), "칸 차례");
         let heads = p.eval("[...document.querySelectorAll('#dbkanban [data-col] h3')].map(n => n.textContent)");
-        a.eq(heads, json!(["할 일 3", "진행 2", "검토 1", "막힘 1", "끝남 3"]), "칸 수는 막대와 같다");
+        a.eq(heads, json!(["할 일 3", "진행 2", "검토 1", "막힘 1", "완료 3"]), "칸 수는 막대와 같다");
         a.eq(ids(&mut p, "#dbkanban [data-col=todo] li"), json!([105, 106, 107]), "할 일 칸");
         a.check(&mut c, "칸반 칸은 할 일, 진행, 검토, 막힘, 끝남, 수는 막대와 같다");
         let mut a = Asserts::default();
@@ -328,16 +328,16 @@ fn dev_board_test_real_browser() {
         a.eq(step(&mut p, 1), json!([201, 204, 207]), "1단계");
         a.eq(step(&mut p, 2), json!([202, 205, 208]), "2단계");
         a.eq(step(&mut p, 3), json!([203]), "3단계");
-        a.ok(p.text("#dbgraph [data-step=\"1\"] h3").contains("1/2 끝남"), p.text("#dbgraph [data-step=\"1\"] h3"));
+        a.ok(p.text("#dbgraph [data-step=\"1\"] h3").contains("1/2 완료"), p.text("#dbgraph [data-step=\"1\"] h3"));
         a.eq(p.count("#dbgraph li.ghost[data-id=\"207\"]"), 1, "판 밖 선행은 흐린 카드");
         a.check(&mut c, "단계: 선행 없는 일이 1단계, 칸 머리에 'n/m 끝남'");
         let mut a = Asserts::default();
-        a.ok(p.text("#dbchain").contains("남은 최장 사슬 2단계: #202 -> #203"), p.text("#dbchain"));
-        a.check(&mut c, "최장 사슬 문장 '남은 최장 사슬 k단계: #a -> #b'");
+        a.ok(p.text("#dbchain").contains("가장 긴 순서 2단계: #202 -> #203"), p.text("#dbchain"));
+        a.check(&mut c, "최장 사슬 문장 '가장 긴 순서 k단계: #a -> #b'");
         let mut a = Asserts::default();
-        a.ok(p.text("#dbgraph .loose").contains("선후 없는 일 1"), p.text("#dbgraph .loose"));
+        a.ok(p.text("#dbgraph .loose").contains("순서 없는 일 1"), p.text("#dbgraph .loose"));
         a.eq(p.count("#dbgraph [data-step] li[data-id=\"206\"]"), 0, "F 는 단계에 없다");
-        a.check(&mut c, "선후 없는 F 는 접힌 '선후 없는 일 1'");
+        a.check(&mut c, "선후 없는 F 는 접힌 '순서 없는 일 1'");
         let mut a = Asserts::default();
         a.eq(p.count("#dbgraph svg path.a"), 4, "선 수");
         a.check(&mut c, "선은 선후 수만큼");

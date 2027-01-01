@@ -108,7 +108,7 @@ fn notes_list_sorts_goes_dense_and_appends_more_in_place() {
             more,
             json!({"stay": true, "path": "/notes?n=100", "uniq": 100, "last": "/item/199?in=all", "next": "/notes?n=150", "note": "100/120개 표시",
                    "from": null, "over": 0}),
-            "더 보기는 그 자리에서 덧붙는다(목록 주소를 탭에 따로 남기지 않는다)",
+            "더보기는 그 자리에서 덧붙는다(목록 주소를 탭에 따로 남기지 않는다)",
         );
         shot(&mut p, &format!("{width}-more"));
 
@@ -139,6 +139,6 @@ fn notes_list_sorts_goes_dense_and_appends_more_in_place() {
         p.wait_for(&format!("location.search === '' && {ROWS} === 50"));
         a.eq(p.eval("localStorage.getItem('nsort')"), json!(null), "기본으로 돌아가면 남기지 않는다");
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
-        a.check(&mut c, format!("{width}: 노트 목록 정렬·촘촘한 줄·더 보기"));
+        a.check(&mut c, format!("{width}: 노트 목록 정렬·촘촘한 줄·더보기"));
     }
 }

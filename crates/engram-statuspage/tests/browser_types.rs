@@ -81,7 +81,7 @@ fn types_page_fits_and_sends_one_action() {
         a.eq(fits.clone(), json!({"wide": true, "out": []}), format!("{at}: 가로로 넘치지 않는다"));
         a.eq(
             p.eval("[...document.querySelectorAll('.tframe h2')].map(x => x.textContent.trim())"),
-            json!(["새 틀", "독서", "고객"]),
+            json!(["새 양식", "독서", "고객"]),
             format!("{at}: 틀 카드"),
         );
         // 열자마자: 새 틀 폼의 입력과 단추가 화면 안에 가려지지 않고 보인다
@@ -107,12 +107,12 @@ fn types_page_fits_and_sends_one_action() {
         a.eq(
             (form["n"].clone(), form["inside"].clone(), form["bare"].clone()),
             (json!(5), json!(true), json!(true)),
-            format!("{at}: 칸 더하기 폼이 화면 안 {form}"),
+            format!("{at}: 칸 추가 폼이 화면 안 {form}"),
         );
         if phone {
-            a.ok(form["font"].as_f64().unwrap_or(0.0) >= 16.0, format!("{at}: 칸 더하기 입력 글자 16px 이상 {form}"));
+            a.ok(form["font"].as_f64().unwrap_or(0.0) >= 16.0, format!("{at}: 칸 추가 입력 글자 16px 이상 {form}"));
             let hit = seen(&mut p, "form.tact[data-op=prop] :is(input:not([type=checkbox]), select, button, label.tchk)");
-            a.ok(hit["low"].as_i64().unwrap_or(0) >= 44, format!("{at}: 칸 더하기 누르는 곳 44px 이상 {hit}"));
+            a.ok(hit["low"].as_i64().unwrap_or(0) >= 44, format!("{at}: 칸 추가 누르는 곳 44px 이상 {hit}"));
         }
         a.eq(p.eval(FITS), json!({"wide": true, "out": []}), format!("{at}: 펼쳐도 가로로 넘치지 않는다"));
 
@@ -151,9 +151,9 @@ fn types_page_fits_and_sends_one_action() {
             a.eq(p.eval(SHOWN), json!([true, true, true, false]), format!("{at}: 누른 틀만 편다"));
         }
 
-        // 「고치기」를 펼치면 이름 바꾸기·선택지 더하기 폼이 화면 안에 보인다
+        // 칸 줄을 누르면 이름 바꾸기·선택지 더하기 폼이 화면 안에 보인다
         p.eval("document.querySelector('.tprops li').scrollIntoView({block: 'start'})");
-        p.click(".tprops li:first-child details.tmore > summary");
+        p.click(".tprops li:first-child > details > summary");
         p.wait_shown(".tprops li:first-child form[data-op=option] button.save");
         let fix = seen(&mut p, ".tprops li:first-child form.tact :is(input, button)");
         a.eq(
@@ -172,7 +172,7 @@ fn types_page_fits_and_sends_one_action() {
         a.eq(
             (chip["n"].clone(), chip["inside"].clone(), chip["bare"].clone()),
             (json!(1), json!(true), json!(true)),
-            format!("{at}: 틀 관리 칩이 화면 안 {chip}"),
+            format!("{at}: 양식 관리 칩이 화면 안 {chip}"),
         );
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
         a.check(&mut c, format!("{at}: 틀 화면"));

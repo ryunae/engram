@@ -77,6 +77,6 @@ fn memories_fold_opens_into_link_rows() {
          rows.every(a => a.getBoundingClientRect().height >= 44), document.documentElement.scrollWidth <= innerWidth]; }})()"
     ));
     a.eq(got, json!([["/item/41", "/item/40"], true, true]), "펼치면 기억마다 링크 줄, 누르는 자리 44px 이상, 옆으로 넘치지 않는다");
-    a.eq(p.eval(&format!("document.querySelector('{fold} p.m').textContent")), json!("그 밖 12개"), "줄로 못 보인 기억은 수만");
+    a.eq(p.eval(&format!("document.querySelector('{fold} p.m').textContent")), json!("외 12개"), "줄로 못 보인 기억은 수만");
     a.check(&mut c, "론도가 읽는 기억 접기가 펼쳐지고 줄이 기억으로 간다");
 }

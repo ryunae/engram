@@ -34,7 +34,7 @@ fn similar_group_previews_then_merges_only_the_ticked_names() {
     a.eq(
         p.eval("[...document.querySelectorAll('#similar [name=t]')].map(x => x.value + (x.checked ? '' : '-')).join()"),
         json!("카페,카 페,카페,북카페-"),
-        "표기만 다른 묶음은 모두, 품는 이름 묶음은 맨 앞만 골라져 있다",
+        "표기만 다른 묶음은 모두, 포함하는 이름 묶음은 맨 앞만 골라져 있다",
     );
     a.ok(!p.visible("#similar select") && !p.visible("#similar [name=target]"), "작업 고르기와 이름 칸은 보이지 않는다");
 

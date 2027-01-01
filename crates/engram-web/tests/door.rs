@@ -239,7 +239,7 @@ fn band_shows_what_the_old_screen_shows_in_the_same_order() {
     let html = page.text();
     let tag = band_tag(&html).unwrap_or_else(|| panic!("{html}"));
     // 옛 화면 띠와 같은 줄, 같은 차례(늘 켜 두는 완전 삭제 스위치 줄은 맨 뒤). 띠 글은 첫 줄과 나머지 수다
-    let lines = ["감시 ALERT", "백업 장애", "토큰 만료 임박 1개", "30일 넘게 안 고친 지식 노트 4개", "완전 삭제 스위치 열림 2시간째"];
+    let lines = ["감시 ALERT", "백업 장애", "토큰 만료 임박 1개", "30일 넘게 수정 안 한 지식 노트 4개", "완전 삭제 스위치 열림 2시간째"];
     assert!(tag.starts_with("<a class=\"band\" href=\"https://old.example:8769/status\""), "{tag}");
     assert!(tag.contains(&format!("data-count=\"{}\"", lines.len())), "{tag}");
     assert!(tag.contains(&format!("title=\"{}\"", lines.join("\n"))), "{tag}");
@@ -264,7 +264,7 @@ fn band_goes_to_the_stale_list_and_stays_plain_without_the_old_screen() {
     let (api, _) = band_api(json!({"tokens": [], "purge_open_secs": null}), json!({"old_knowledge": 2, "rows": []}));
     let s = site(&api.url(), "");
     let tag = band_tag(&get(s.local, "/old", &[]).text()).unwrap().to_owned();
-    assert!(tag.contains("href=\"https://old.example:8769/status#stale\""), "보이는 줄이 낡은 지식 노트면 그 목록으로: {tag}");
+    assert!(tag.contains("href=\"https://old.example:8769/status#stale\""), "보이는 줄이 오래된 지식 노트면 그 목록으로: {tag}");
     assert!(tag.contains("data-count=\"1\"") && !tag.contains("title="), "한 줄이면 마우스 올림 글이 없다: {tag}");
 
     // 옛 화면 주소가 없으면 누를 데 없는 글이다

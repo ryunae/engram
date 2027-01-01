@@ -23,7 +23,7 @@ fn brief_alarms_say_stale_bots_old_proposals_and_missing_rules() {
     let f = fs::File::create(dir.join("last-brief.txt")).unwrap();
     assert_eq!(brief_file_alarm(&dir), None);
     f.set_modified(std::time::SystemTime::now() - Duration::from_secs(49 * 3600)).unwrap();
-    assert_eq!(brief_file_alarm(&dir), Some("시작 안내 파일이 이틀 넘게 안 바뀜"));
+    assert_eq!(brief_file_alarm(&dir), Some("시작 안내 파일이 이틀 넘게 갱신 안 됨"));
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -33,17 +33,17 @@ fn find_alarm_only_when_p95_doubles_on_a_busy_day() {
     let d = |rows: Vec<engram_testkit::Value>| json::loads(&json!({"days": 8, "rows": rows}).to_string()).unwrap();
     assert_eq!(
         find_alarm(&d(vec![day(40, 2500), day(30, 1000), day(30, 1200), day(5, 9000)])).as_deref(),
-        Some("찾기가 느려짐(p95 2500ms, 평소 1000ms)"),
+        Some("검색이 느려짐(p95 2500ms, 평소 1000ms)"),
         "견줄 날이 둘이면 빠른 쪽이 평소다"
     );
     assert_eq!(
         find_alarm(&d(vec![day(40, 12000), day(10, 11860), day(145, 2299)])).as_deref(),
-        Some("찾기가 느려짐(p95 12000ms, 평소 2299ms)"),
+        Some("검색이 느려짐(p95 12000ms, 평소 2299ms)"),
         "어제가 느렸어도 평소가 되지 않아, 같은 느림이 이어지면 계속 띄운다"
     );
     assert_eq!(
         find_alarm(&d(vec![day(40, 2500), day(30, 1000), day(30, 1100), day(30, 1200)])).as_deref(),
-        Some("찾기가 느려짐(p95 2500ms, 평소 1100ms)")
+        Some("검색이 느려짐(p95 2500ms, 평소 1100ms)")
     );
     let on = |today: &str| json::loads(&json!({"days": 8, "today": today, "rows": [day(40, 9000), day(30, 1200)]}).to_string()).unwrap();
     assert!(find_alarm(&on("d")).is_some(), "맨 앞 줄이 오늘이면 띄운다");
@@ -67,7 +67,7 @@ fn prune_alarm_reads_start_and_end_marks() {
     assert_eq!(prune_alarm(sd, now), None, "한 시간 안에 돌고 끝남");
     put("prune-last-start", "2026-11-30T11:59:00+09:00 pid=1\n");
     put("prune-last-end", "2026-11-30T11:59:01+09:00 rc=0\n");
-    assert_eq!(prune_alarm(sd, now), Some("백업 정리가 3시간 넘게 안 돎"), "launchd 가 안 띄움");
+    assert_eq!(prune_alarm(sd, now), Some("백업 정리가 3시간 넘게 실행 안 됨"), "launchd 가 안 띄움");
     put("prune-last-start", "2026-11-30T14:17:05+09:00 pid=1\n");
     put("prune-last-end", "2026-11-30T13:17:06+09:00 rc=0\n");
     assert_eq!(prune_alarm(sd, now), Some("백업 정리가 끝나지 않음"), "시작 뒤 43분 끝 표식 없음");
@@ -98,16 +98,16 @@ fn missed_batches_get_one_line_each() {
     assert_eq!(
         missed_alarms(sd, now, Some(at("2026-12-16T04:00:00+09:00")), &[], on),
         [
-            "하루 AI 리포트 2일 넘게 안 돎",
-            "AI 모델 목록 갱신 2일 넘게 안 돎",
-            "복원 점검 2일 넘게 안 돎",
-            "판 바뀐 뒤 DB 시험 2시간 넘게 안 돎"
+            "하루 AI 리포트 2일 넘게 실행 안 됨",
+            "AI 모델 목록 갱신 2일 넘게 실행 안 됨",
+            "복원 점검 2일 넘게 실행 안 됨",
+            "DB 업데이트 뒤 시험 2시간 넘게 실행 안 됨"
         ],
         "못 읽는 표식(audit)은 적지 않는다"
     );
     assert_eq!(
         missed_alarms(sd, now, None, &["agent-models"], || vec!["engram-pg-tests"]),
-        ["하루 AI 리포트 2일 넘게 안 돎"],
+        ["하루 AI 리포트 2일 넘게 실행 안 됨"],
         "장애가 이미 떠 있거나 꺼 둔 배치는 겹쳐 적지 않는다"
     );
 }

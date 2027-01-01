@@ -85,10 +85,7 @@ fn undated_rows(d: &Value, ahead: &Value) -> R<String> {
     let li = list.iter().map(|it| task_row("open", it, &task_badge(it, "", "")?, true, true)).collect::<R<Vec<_>>>()?;
     let more = total - li.len() as i128;
     let tail = if more > 0 { format!(r#"<p class="m">외 {more}개</p>"#) } else { String::new() };
-    Ok(format!(
-        r#"<details id="undated"><summary>날짜 없는 할 일 {total}</summary><p class="m">줄을 누르면 날짜를 정할 수 있어요</p>{}{tail}</details>"#,
-        log(&li, "")
-    ))
+    Ok(format!(r#"<details id="undated"><summary>날짜 없는 할 일 {total}</summary>{}{tail}</details>"#, log(&li, "")))
 }
 
 fn open_count(tasks: &[Value]) -> R<usize> {
@@ -240,13 +237,13 @@ fn count_word(word: &str, n: usize) -> String {
     if n == 0 { String::new() } else { format!("{word} {n}") }
 }
 
-/// 글자로 찾은 것이 보인 것보다 더 있으면 `more` 에 지금 편 수(`n`)를 준다. 목록 끝에 「더 보기」가 붙고,
+/// 글자로 찾은 것이 보인 것보다 더 있으면 `more` 에 지금 편 수(`n`)를 준다. 목록 끝에 「더보기」가 붙고,
 /// `SEARCH_MAX` 까지 편 뒤에는 링크 대신 낱말을 더해 좁혀 보라는 말을 낸다.
 pub fn search_page(rows: &Value, q: &str, kind: Option<&str>, today: Date, more: Option<usize>) -> R<String> {
     // 검색어 안 거르기(API 의 query.rs)를 쓰는 법 한 줄
     let head = r#"<div class="head"><h1>검색</h1></div>"#.to_owned()
         + &search_bar(q, None)
-        + r#"<p class="m">거르기: tag:태그 area:영역 kind:task|note|event after:2026-12-01(그날부터) before:2027-01-01(그날 전까지) -뺄말</p>"#;
+        + r#"<p class="m">필터: tag:태그 area:영역 kind:task|note|event after:2026-12-01(그날부터) before:2027-01-01(그날 전까지) -제외할말</p>"#;
     let href = |k: Option<&str>, n: Option<&str>| {
         let mut pairs = vec![("q", q)];
         pairs.extend(k.map(|k| ("k", k)));
@@ -283,10 +280,10 @@ pub fn search_page(rows: &Value, q: &str, kind: Option<&str>, today: Date, more:
         let count = format!("{}개{}", list.len(), if more.is_some() { " 이상" } else { "" });
         let cap = match more {
             None => String::new(),
-            Some(n) if n >= SEARCH_MAX => format!(r#"<p class="m">최대 {SEARCH_MAX}개까지 표시 | 검색어를 추가해 좁혀 보세요</p>"#),
+            Some(n) if n >= SEARCH_MAX => format!(r#"<p class="m">최대 {SEARCH_MAX}개까지 표시 | 검색어를 더 넣어 주세요</p>"#),
             Some(n) => {
                 let next = (n + PAGE_ROWS).min(SEARCH_MAX).to_string();
-                format!(r#"<p class="more"><a class="chip" href="{}">{PAGE_ROWS}개 더 보기</a></p>"#, href(kind, Some(&next)))
+                format!(r#"<p class="more"><a class="chip" href="{}">{PAGE_ROWS}개 더보기</a></p>"#, href(kind, Some(&next)))
             }
         };
         // 종류 필터. 고르면 그 종류만 다시 찾는다(편 수는 처음으로)

@@ -324,7 +324,7 @@ fn phone_comes_back_to_the_place_it_left() {
     p.eval(&format!("document.querySelector(\"{row}\").scrollIntoView({{block: 'center'}})"));
     let left = p.eval(AT);
     a.ok(left["y"].as_i64().is_some_and(|y| y > 2000), format!("61번째 줄까지 내려왔다 {left}"));
-    a.eq(left["at"].clone(), json!("/notes?area=20&n=100"), "더 보기는 주소에 줄 수를 싣는다");
+    a.eq(left["at"].clone(), json!("/notes?area=20&n=100"), "더보기는 주소에 줄 수를 싣는다");
     p.tap(row);
     p.wait_for("location.pathname === '/item/61'");
     p.wait_shown(".nlist .nall");

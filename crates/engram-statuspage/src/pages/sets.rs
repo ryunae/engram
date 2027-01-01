@@ -114,7 +114,7 @@ pub fn set_fold(sets: &Value, actor: &Value, day: Date) -> R<String> {
     }
     let rows = mine.iter().take(SET_ROWS).map(|s| set_row(s)).collect::<R<Vec<_>>>()?;
     let more = mine.len() - rows.len();
-    let tail = if more > 0 { format!(r#"<p class="m">그 밖 {more}개</p>"#) } else { String::new() };
+    let tail = if more > 0 { format!(r#"<p class="m">외 {more}개</p>"#) } else { String::new() };
     Ok(format!(r#"<details class="fold sets"><summary>묶음 {}</summary>{}{tail}</details>"#, mine.len(), lrows(&rows)))
 }
 
@@ -130,9 +130,9 @@ fn field_word(f: &str) -> &'static str {
         "status" => "상태",
         "tags" => "태그",
         "project_id" => "프로젝트",
-        "props" => "틀 칸",
-        "assignee" => "맡은 이",
-        "repeat" => "되풀이",
+        "props" => "양식 칸",
+        "assignee" => "담당",
+        "repeat" => "반복",
         "tz" => "시간대",
         "made" => "새로 만듦",
         _ => "칸",
@@ -190,7 +190,7 @@ fn item_row(x: &Value) -> R<LRow> {
 fn link_row(x: &Value) -> R<LRow> {
     let (from, to) = (get(x, "from")?, get(x, "to")?);
     let name = |v: &Value| -> R<String> { Ok(text(v, "title")?.unwrap_or("제목 없음").to_owned()) };
-    let mut meta = vec![if text(x, "op")? == Some("remove") { "연결 뗌" } else { "연결 더함" }.to_owned()];
+    let mut meta = vec![if text(x, "op")? == Some("remove") { "연결 해제" } else { "연결 추가" }.to_owned()];
     meta.extend(text(x, "label")?.map(str::to_owned));
     Ok(LRow {
         key: format!("sl-{}", str_of(get(x, "link_id")?)),
@@ -325,7 +325,7 @@ mod tests {
             .collect();
         let html = set_fold(&v(&format!(r#"{{"total": 23, "rows": [{}]}}"#, rows.join(","))), &Value::str("b"), day()).unwrap();
         assert_eq!(html.matches("<li ").count(), SET_ROWS, "{html}");
-        assert!(html.contains("<summary>묶음 23</summary>") && html.contains("그 밖 3개"), "{html}");
+        assert!(html.contains("<summary>묶음 23</summary>") && html.contains("외 3개"), "{html}");
     }
 
     /// 되돌릴 수 있으면 단추, 되돌렸으면 누가 언제, 7일이 지났으면 그 까닭. 남긴 칸은 지금 값과 묶음 앞 값.
@@ -343,7 +343,7 @@ mod tests {
         assert!(html.contains("봇이 아직 쓰는 중이에요"), "{html}");
         assert!(html.contains("바뀐 항목 <span class=\"c\">2</span>") && html.contains("상태, 날짜, 칸"), "모르는 칸은 칸 {html}");
         assert!(html.contains(r#"<li data-move="si-8" class="dim">"#), "끝난 항목은 흐리게 {html}");
-        assert!(html.contains("가 노트 | 별") && html.contains("연결 더함 | 영역"), "{html}");
+        assert!(html.contains("가 노트 | 별") && html.contains("연결 추가 | 영역"), "{html}");
         assert!(!html.contains("되돌리지 않고 둔 것"), "{html}");
         assert!(html.contains(r#"href="/bots""#), "오늘 묶음은 오늘 화면으로 {html}");
         let done = one

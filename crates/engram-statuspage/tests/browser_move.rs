@@ -64,7 +64,7 @@ fn auto_refresh_slides_moved_rows_and_drops_new_ones() {
         } else {
             a.eq(got, json!([]), "움직임 줄이기면 움직이지 않는다");
         }
-        a.check(&mut c, format!("1분 새로 고침 줄 옮기기({motion})"));
+        a.check(&mut c, format!("1분 새로고침 줄 옮기기({motion})"));
     }
 }
 

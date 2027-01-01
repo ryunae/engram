@@ -2,17 +2,17 @@
 // 성공하면 새로 고침해서 서버가 그린 화면을 다시 본다. 브라우저 대화 상자(alert·confirm·prompt)는 쓰지 않는다.
 (()=>{
 const SAY={
- version_conflict:"다른 곳에서 먼저 바뀌었어요. 새로 고침해서 확인해 주세요.",
- not_found:"거래를 찾지 못했어요. 새로 고침해서 확인해 주세요.",
+ version_conflict:"다른 곳에서 먼저 바뀌었어요. 새로고침해 주세요.",
+ not_found:"거래를 찾지 못했어요. 새로고침해 주세요.",
  period_locked:"마감한 달이에요. 마감을 취소하거나 열린 달에 넣어 주세요.",
  unknown_account:"그 계정이 없어요. 다시 선택해 주세요.",
  unknown_entity:"선택한 개인/사업 항목이 없어요. 다시 선택해 주세요.",
  unbalanced:"차변과 대변 합이 맞지 않아요.",
- txn_closed:"이미 취소했거나 수정한 거래예요. 새로 고침해서 확인해 주세요.",
- txn_posted:"이미 확정한 거래예요. 새로 고침해서 확인해 주세요.",
- not_draft:"임시 저장이 아니에요. 새로 고침해서 확인해 주세요.",
+ txn_closed:"이미 취소했거나 수정한 거래예요. 새로고침해 주세요.",
+ txn_posted:"이미 확정한 거래예요. 새로고침해 주세요.",
+ not_draft:"임시 저장이 아니에요. 새로고침해 주세요.",
  not_posted:"확정한 거래만 수정할 수 있어요.",
- not_waiting:"이미 처리된 항목이 섞여 있어요. 새로 고침해서 확인해 주세요.",
+ not_waiting:"이미 처리된 항목이 섞여 있어요. 새로고침해 주세요.",
  run_changed:"묶음 안의 거래가 그 뒤에 바뀌어서 한 번에 취소할 수 없어요. 거래를 하나씩 취소해 주세요.",
  not_simple:"줄이 셋 이상인 거래가 섞여 있어요. 그 거래는 하나씩 수정해 주세요.",
  gateway_rule:"결제 통로 이름(토스페이 등)으로는 규칙을 만들 수 없어요. 가게 이름을 넣어 주세요.",
@@ -30,30 +30,30 @@ const SAY={
  not_owner:"소유자 기기에서만 할 수 있어요.",
  forbidden:"회계 기록을 수정할 권한이 없어요. 소유자 토큰을 확인해 주세요.",
  unauthorized:"회계 기록을 수정할 권한이 없어요. 소유자 토큰을 확인해 주세요.",
- api_timeout:"저장됐을 수 있어요. 새로 고침해서 확인해 주세요.",
- internal:"저장됐을 수 있어요. 새로 고침해서 확인해 주세요.",
+ api_timeout:"저장됐을 수 있어요. 새로고침해서 확인해 주세요.",
+ internal:"저장됐을 수 있어요. 새로고침해서 확인해 주세요.",
  account_taken:"같은 이름의 계정이 이미 있어요. 목록에서 선택해 주세요.",
- ledger_started:"계정이 이미 있어요. 새로 고침해서 확인해 주세요.",
+ ledger_started:"계정이 이미 있어요. 새로고침해 주세요.",
  entity_taken:"같은 이름의 개인/사업이 이미 있어요.",
  account_in_use:"거래가 있는 계정은 종류를 바꿀 수 없어요.",
  unknown_instrument:"결제수단을 먼저 통장이나 카드에 연결해 주세요.",
  no_category:"분류를 선택해 주세요.",
- already_matched:"그 거래는 이미 다른 받은 내역과 연결돼 있어요. 새로 고침해서 확인해 주세요.",
+ already_matched:"그 거래는 이미 다른 받은 내역과 연결돼 있어요. 새로고침해 주세요.",
  not_migrated:"확인 못 함은 시트에서 가져온 거래에만 쓸 수 있어요.",
  api_down:"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요.",
  "":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."};
-const FIELD={kind:"종류",rows:"고른 내역",label:"결제수단",name:"이름",type:"종류",institution:"기관",holder:"명의",pattern:"거래처 키워드",items:"묶음",amount:"금액",date:"날짜",account:"통장/카드",category:"분류",vat:"세액",reason:"사유",balance:"잔액",as_of:"날짜",lines:"줄",memo:"메모",counterparty:"거래처",ids:"고른 거래",expect:"건수",run:"묶음",side:"방향"};
+const FIELD={kind:"종류",rows:"선택한 내역",label:"결제수단",name:"이름",type:"종류",institution:"기관",holder:"명의",pattern:"거래처 키워드",items:"묶음",amount:"금액",date:"날짜",account:"통장/카드",category:"분류",vat:"세액",reason:"사유",balance:"잔액",as_of:"날짜",lines:"줄",memo:"메모",counterparty:"거래처",ids:"선택한 거래",expect:"건수",run:"묶음",side:"방향"};
 const HOLD=".MIGRATE.HOLD",KEEP="engram.ledger.last";
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const num=s=>{const t=String(s||"").replace(/[,\s원]/g,"");return /^-?\d{1,15}$/.test(t)?Number(t):null};
 const fmt=n=>n.toLocaleString("ko-KR");
 const say=(box,t,note)=>{const m=box&&(box.querySelector(".msg")||box.closest(".lsheet")?.querySelector(":scope>.msg"));if(m){m.textContent=t||"";m.classList.toggle("note",!!note)}};
-const why=(j,code)=>{const e=j?.error||"";if(e==="bad_request"&&j?.field&&FIELD[j.field])return`${FIELD[j.field]}을(를) 확인해 주세요.`;return SAY[e]||(code?`처리하지 못했어요(${e||code}).`:SAY[""])};
+const why=(j,code)=>{const e=j?.error||"";if(e==="bad_request"&&j?.field&&FIELD[j.field])return`${FIELD[j.field]} 값을 확인해 주세요.`;return SAY[e]||(code?`처리하지 못했어요(${e||code}).`:SAY[""])};
 const call=async b=>{try{const r=await fetch("/ledger/act",{method:"POST",cache:"no-store",headers:{"X-Engram-Edit":"1","Content-Type":"application/json"},body:JSON.stringify(b)});return[r.status,await r.json().catch(()=>({}))]}catch{return[0,{}]}};
 // 버튼·폼을 잠그고 보낸다. 성공하면 새로 고침
 const run=async(box,b,busy)=>{const btns=$$("button,input,select",box);btns.forEach(x=>x.disabled=true);busy?.classList.add("busy");say(box,"저장 중",true);
  const[code,j]=await call(b);
- if(code===200&&j.ok){say(box,"저장했어요. 새로 고치는 중",true);location.reload();return j}
+ if(code===200&&j.ok){say(box,"저장했어요.",true);location.reload();return j}
  btns.forEach(x=>x.disabled=false);busy?.classList.remove("busy");say(box,why(j,code));return null};
 const today=k=>{const d=new Date();d.setDate(d.getDate()+k);return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
 const keep={get(){try{return JSON.parse(localStorage.getItem(KEEP)||"{}")||{}}catch{return{}}},set(v){try{localStorage.setItem(KEEP,JSON.stringify(v))}catch{}}};
@@ -131,7 +131,7 @@ const openFix=host=>{const old=$(".lfix",host);if(old){old.remove();return}
 
 // ── 거래처 묶음: 한 번에 고치기·모두 맞아요, 규칙 빼기 ──
 const group=async(b,act)=>{const g=b.closest(".lgrp"),f=$(".lgform",g);let items=[];try{items=JSON.parse(g.dataset.items||"[]")}catch{}
- if(!items.length){say(f,"묶음에 거래가 없어요. 새로 고침해 주세요.");return}
+ if(!items.length){say(f,"묶음에 거래가 없어요. 새로고침해 주세요.");return}
  const body={op:"reclass",items:items.slice(0,500)};
  if(act==="grp-unv")body.unverified=true;
  if(act==="grp-fix"){const a=$("select[name=account]",f).value,en=$("select[name=entity]",f).value;

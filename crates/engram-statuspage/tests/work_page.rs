@@ -154,7 +154,7 @@ fn test_blocked_lines_say_hold_or_decision() {
     // 사용자가 정할 것(결정 대기)이 맨 위다. 나머지 수는 스위치가 말하고, 모든 폭에서 CSS 가 그 스위치 뒤로 접는다(12/18)
     let at = |word: &str| body.find(word).unwrap_or_else(|| panic!("{word}"));
     assert!(at("정할 일") < at("미룬 일") && at("미룬 일") < at("막힌 일"), "결정 대기 먼저, 나머지는 받은 순서");
-    assert_in(&body, r#"</li></ul><details id="m-check" class="moresw"><summary>그 밖 2</summary></details>"#);
+    assert_in(&body, r#"</li></ul><details id="m-check" class="moresw"><summary>2개 더보기</summary></details>"#);
     // 결정 대기뿐이면 스위치가 없다
     let only = json!({"now": [], "check": [row(4, "정할 일", "blocked", json!({"props": {"blocked_on": "규칙 둘", "kind": "decision"}}))]});
     let site = Site::start(merge(work_routes(), routes([("/work/now", only), ("/activity?days=7&per_actor=30", json!([]))])));

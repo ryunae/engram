@@ -202,7 +202,7 @@ fn list_filters_picks_moves_and_undoes() {
     a.ok(fits(&mut p), "가로로 넘치지 않는다");
     a.ok(!p.visible(".wlsel"), "고르기 전에는 묶음 막대가 없다");
     let tick_bit = p.eval("parseInt(document.querySelector('script[src^=\"/a/js-\"]').src.match(/js-(..)/)[1], 16) & 1");
-    a.eq(tick_bit, json!(0), "목록 보기는 1분 새로 고침을 싣지 않는다");
+    a.eq(tick_bit, json!(0), "목록 보기는 1분 새로고침을 싣지 않는다");
     let chips = p.eval("[...document.querySelectorAll('.wlchips .chip')].map(c => c.textContent).join()");
     a.eq(chips, json!("구상1,초고2,수정1,없음1,인물1,회차4,발행1,미발행3,빨강1"), "칩: 진행, 종류, 발행, 라벨과 그 수");
     let (bar, row) = (p.rect(".wlbar"), p.rect(".wlchips"));
@@ -792,7 +792,7 @@ fn replace_previews_picks_swaps_and_undoes() {
     p.click(".wlrr[data-ms='203'] .wlc input");
     a.eq(p.text(".wlrdo"), "선택한 글 1개에서 5곳 바꾸기".to_owned(), "끈 글은 뺀다");
     a.eq(sent.borrow().len(), 0, "찾기는 아무것도 쓰지 않는다");
-    a.check(&mut c, "찾아 바꾸기: 미리 보기와 글 고르기");
+    a.check(&mut c, "찾아 바꾸기: 미리 보기와 글 선택");
 
     let mut a = Asserts::default();
     p.click(".wlrdo");
@@ -852,12 +852,12 @@ fn replace_shows_fifty_rows_at_a_time_and_fits_phone() {
     a.eq(p.eval("document.querySelectorAll('.wlrs .wlrr:not([hidden])').length"), json!(50), "처음에는 50줄");
     a.ok(p.text(".wlfound").contains("한 글자라 다른 단어 안에서도 일치해요"), "한 글자면 경고한다");
     a.eq(p.text(".wlrdo"), "선택한 글 50개에서 100곳 바꾸기".to_owned(), "접힌 줄은 세지 않는다");
-    a.eq(p.text(".wlrmore"), "더 보기 10".to_owned(), "남은 줄 수");
+    a.eq(p.text(".wlrmore"), "더보기 10".to_owned(), "남은 줄 수");
     let h = (p.rect(".wlrdo").h, p.rect(".wlrmore").h, p.rect(".wlrt").h, p.rect(".wlrep button[type=submit]").h);
     a.ok(h.0 >= 44.0 && h.1 >= 44.0 && h.2 >= 44.0 && h.3 >= 44.0, format!("단추는 44px 이상이다 {h:?}"));
     p.eval("document.querySelector('.wlrmore').scrollIntoView({block: 'center'})");
     p.click(".wlrmore");
-    a.eq(p.eval("document.querySelectorAll('.wlrs .wlrr:not([hidden])').length"), json!(60), "더 보기로 나머지가 펴진다");
+    a.eq(p.eval("document.querySelectorAll('.wlrs .wlrr:not([hidden])').length"), json!(60), "더보기로 나머지가 펴진다");
     a.ok(!p.visible(".wlrmore"), "다 폈으면 단추가 사라진다");
     a.eq(p.text(".wlrdo"), "선택한 글 60개에서 120곳 바꾸기".to_owned(), "편 줄까지 센다");
     a.ok(fits(&mut p), "펴도 가로로 넘치지 않는다");
@@ -868,7 +868,7 @@ fn replace_shows_fifty_rows_at_a_time_and_fits_phone() {
     p.until("ms-replace", |_| !ops(&sent, "ms-replace").is_empty());
     a.eq(ops(&sent, "ms-replace")[0]["rows"].as_array().map(Vec::len), Some(60), "편 줄을 모두 보낸다");
     a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
-    a.check(&mut c, "찾아 바꾸기: 50줄씩 더 보기, 좁은 화면");
+    a.check(&mut c, "찾아 바꾸기: 50줄씩 더보기, 좁은 화면");
 }
 
 /// 서버가 그리는 것: 정확히 찾기는 목록 보기에서만, 말은 100자까지. 바꿀 말이 없으면 찾기만 한다. 본문 검색은 50건이 차면 「더 보기」로 200건까지 받는다.
@@ -885,7 +885,7 @@ fn replace_and_more_page() {
     let main = main_of(&w.get(&format!("/write/100?view=list&{}", enc(&[("find", "해린")]))).1);
     has(
         &main,
-        r#"<b>'해린'</b> 정확히 찾기 <span class="wlrn">글 3 | 7곳</span> <a class="wlback" href="/write/100?view=list">목록으로</a>"#,
+        r#"<b>'해린'</b> 정확히 검색 <span class="wlrn">글 3 | 7곳</span> <a class="wlback" href="/write/100?view=list">목록으로</a>"#,
     );
     has(&main, "<li><mark>해린</mark>은 등대로 올라갔다. 바람이 셌다. 그는...</li>");
     has(&main, "<li>&lt;b&gt;<mark>해린</mark>&amp;</li>");
@@ -922,7 +922,7 @@ fn replace_and_more_page() {
     // 본문 검색의 더 보기
     let q = enc(&[("q", "무전기")]);
     let main = main_of(&w.get(&format!("/write/100?view=list&{q}&body=1")).1);
-    has(&main, format!(r#" | <a class="wlmore" href="/write/100?view=list&amp;q={}&amp;body=1&amp;more=1">더 보기</a>"#, &q[2..]));
+    has(&main, format!(r#" | <a class="wlmore" href="/write/100?view=list&amp;q={}&amp;body=1&amp;more=1">더보기</a>"#, &q[2..]));
     hasnt(&main, "결과가 더 있을 수 있어요");
     let main = main_of(&w.get(&format!("/write/100?view=list&{q}&body=1&more=1")).1);
     has(&main, "200건까지만 보여요. 전부 보려면 '바꾸기'에서 정확히 찾아 주세요");

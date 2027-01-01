@@ -376,7 +376,7 @@ body.wfocus .wmid{max-width:680px;margin-inline:auto}
 .wcard.wband:active{background:none;transform:none}
 .wcard.wband.into{box-shadow:0 0 0 2px var(--action);border-radius:var(--r-l);background:var(--fill-1)}
 .wband>.bh{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl)}
-.wband>.bh>a{display:inline;min-height:0;padding:0;color:var(--text-1);text-decoration:none}
+.wband>.bh>a{display:inline-flex;align-items:center;min-height:var(--ctl);padding:0;color:var(--text-1);text-decoration:none}
 @media (hover:hover){.wband>.bh>a:hover{text-decoration:underline}}
 .wband>.bh>.m{margin:0;font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
 .wband>.bh>.grip{position:static;margin-left:auto}
@@ -387,7 +387,7 @@ body.wfocus .wmid{max-width:680px;margin-inline:auto}
 /* 끄는 카드가 들어와 있는 띠 */
 .wband:has(>.wcards>.wcard.dragging){background:var(--fill-1)}
 .wband .wnew{cursor:auto;user-select:text;-webkit-user-select:text}
-/* 인쇄(2026-11-27): 글 칸만 남긴다. 차례·패널·보기 전환·「수정」·「더 보기」는 뺀다 */
+/* 인쇄(2026-11-27): 글 칸만 남긴다. 차례·패널·보기 전환·「수정」·「더보기」는 뺀다 */
 @media print{
 .write{display:block!important}
 .write>aside,.wbar,.wpiece>header a,.wrnext{display:none!important}

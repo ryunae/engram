@@ -46,7 +46,9 @@ const on=box.querySelector("a.on");found=f;draw(on&&on!==box.querySelector("a")?
 move=d=>{const all=[...box.querySelectorAll("a")],i=all.findIndex(a=>a.className==="on");if(!all.length)return;
 const n=(i+d+all.length)%all.length;all.forEach((a,k)=>{a.className=k===n?"on":""});const li=all[n].parentNode,ul=li.parentNode,t=li.offsetTop-ul.offsetTop;
 if(t<ul.scrollTop)ul.scrollTop=t;else if(t+li.offsetHeight>ul.scrollTop+ul.clientHeight)ul.scrollTop=t+li.offsetHeight-ul.clientHeight},
-open=()=>{const was=box&&box.open;shut();if(was)return;found=[];box=document.createElement("dialog");box.className="go";box.setAttribute("aria-label","빠른 열기");
+open=()=>{const was=box&&box.open;shut();
+// 다른 창이 떠 있으면 그 위에 또 띄우지 않는다
+if(was||document.querySelector("dialog[open]"))return;found=[];box=document.createElement("dialog");box.className="go";box.setAttribute("aria-label","빠른 열기");
 const i=document.createElement("input");i.setAttribute("type","search");i.setAttribute("placeholder","제목, #태그, >화면 | Shift+Enter 새 노트");i.setAttribute("aria-label","빠른 열기");i.setAttribute("maxlength","200");
 box.append(i,document.createElement("ul"));document.body.append(box);box.showModal();draw();pull();i.addEventListener("input",ask);
 box.addEventListener("keydown",e=>{if(e.isComposing)return;if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();move(e.key==="ArrowDown"?1:-1)}

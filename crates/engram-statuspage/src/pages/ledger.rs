@@ -358,7 +358,7 @@ pub fn ledger_home(
         String::new()
     };
     Ok(format!(
-        r#"{}<div class="lsheet fields lhome" data-picks="{}">{waiting_note}<div class="lgrid"><section class="lmain"><div class="lmrow">{}<button type="button" class="pri lgo" data-go="ladd">내역 추가</button></div>{}<div class="lhrow"><h2 class="lh">이번 달 내역</h2><form class="lq" method="get" action="/ledger/find" role="search"><input type="search" name="q" maxlength="100" placeholder="내역 찾기" aria-label="내역 찾기"></form></div>{list}</section><aside class="lside">{}</aside></div></div>"#,
+        r#"{}<div class="lsheet fields lhome" data-picks="{}">{waiting_note}<div class="lgrid"><section class="lmain"><div class="lmrow">{}<button type="button" class="pri lgo" data-go="ladd">내역 추가</button></div>{}<div class="lhrow"><h2 class="lh">이번 달 내역</h2><form class="lq" method="get" action="/ledger/find" role="search"><input type="search" name="q" maxlength="100" placeholder="내역 검색" aria-label="내역 검색"></form></div>{list}</section><aside class="lside">{}</aside></div></div>"#,
         head("/ledger", waiting),
         picks_json(accounts, entities)?,
         month_bar("/ledger", month),
@@ -515,15 +515,6 @@ pub fn ledger_review(waiting: &Value, groups: &Value, rules: &Value, accounts: &
         }
     }
     let mut body = String::new();
-    if !rows.is_empty() {
-        let mut cells = vec![("검토할 거래", format!("{}건", rows.len()))];
-        for (name, k) in [("임시 저장", nd), ("거래처 묶음", ngt), ("개별 확인", nc), ("가져오기 보류", nh)] {
-            if k > 0 {
-                cells.push((name, format!("{k}건")));
-            }
-        }
-        body += &format!(r#"<section class="card lsec lrevsum"><h2>검토</h2>{}</section>"#, sumline(&cells, ""));
-    }
     if nd > 0 {
         body += &format!(
             r#"<section class="card lsec"><h2>임시 저장 <span class="c">{nd}</span></h2><p class="sub">확정해야 통계에 들어가요.</p><p class="acts"><button type="button" data-act="post-picked" class="pri">선택 확정</button><button type="button" data-act="post-all">모두 확정</button></p><ul class="ltxs">{drafts}</ul></section>"#
@@ -966,7 +957,7 @@ pub fn ledger_close(month: &str, periods: &Value, check: &Value, integrity: &Val
     }
     let act = if locked {
         format!(
-            r#"<form class="lunlock" data-month="{0}"><p class="sub">{1}은 마감했어요. 수정할 것은 열린 달에 조정 거래로 넣어 주세요.</p><label>마감 취소 사유<input name="reason" maxlength="200" required></label><button type="submit">마감 취소</button></form>"#,
+            r#"<form class="lunlock" data-month="{0}"><p class="sub">{1}은 마감했어요. 수정할 내역은 열린 달에 조정 거래로 추가해 주세요.</p><label>마감 취소 사유<input name="reason" maxlength="200" required></label><button type="submit">마감 취소</button></form>"#,
             e(month),
             e(&month_label(month))
         )
@@ -987,7 +978,7 @@ pub fn ledger_close(month: &str, periods: &Value, check: &Value, integrity: &Val
         )
     };
     let integ = match get(integrity, "ok")? {
-        Value::Bool(false) => r#"<p class="lnote bad">회계 검사에서 문제가 나왔어요. 시스템 화면을 확인해 주세요.</p>"#,
+        Value::Bool(false) => r#"<p class="lnote bad">회계 검사에서 문제를 찾았어요. 시스템 화면을 확인해 주세요.</p>"#,
         _ => "",
     };
     Ok(format!(
@@ -1060,7 +1051,7 @@ pub fn ledger_balances(rows: &Value, today: Date, waiting: usize) -> R<String> {
         format!(r#"<ul class="lbals">{list}</ul>"#)
     };
     Ok(format!(
-        r#"{}<div class="lsheet fields lbalances">{summary}<p class="sub">은행, 카드 앱의 잔액을 넣으면 차이를 기초 잔액으로 맞춰요.</p>{list}</div>"#,
+        r#"{}<div class="lsheet fields lbalances">{summary}<p class="sub">은행이나 카드 앱의 잔액을 입력하면 차이만큼 기초 잔액을 맞춰요.</p>{list}</div>"#,
         head("/ledger/balances", waiting)
     ))
 }
@@ -1172,7 +1163,7 @@ pub fn ledger_accounts(accounts: &Value, entities: &Value, waiting: usize) -> R<
 
 /// 주인 기기가 아닐 때.
 pub fn ledger_not_mine() -> String {
-    format!(r#"{}<section class="card"><p class="m">회계는 주인 기기에서만 열려요.</p></section>"#, page_head("회계", ""))
+    format!(r#"{}<section class="card"><p class="m">회계는 소유자 기기에서만 열려요.</p></section>"#, page_head("회계", ""))
 }
 
 /// 소유자 토큰이 없거나 범위가 모자랄 때.
@@ -1239,8 +1230,8 @@ pub fn ledger_find(f: &LedgerFind, found: Found<'_>, accounts: &Value, waiting: 
         .collect();
     let more_on = [&f.from, &f.to, &f.account, &f.min, &f.max, &f.state].iter().any(|s| !s.is_empty());
     let form = format!(
-        r#"<form class="lfind card" method="get" action="/ledger/find" role="search" autocomplete="off"><h2>찾기</h2>
-<div class="lqrow"><label>찾을 말<input type="search" name="q" value="{}" maxlength="100" placeholder="거래처, 메모, 분류, 금액"></label><button type="submit" class="pri">찾기</button></div>
+        r#"<form class="lfind card" method="get" action="/ledger/find" role="search" autocomplete="off"><h2>검색</h2>
+<div class="lqrow"><label>검색어<input type="search" name="q" value="{}" maxlength="100" placeholder="거래처, 메모, 분류, 금액"></label><button type="submit" class="pri">검색</button></div>
 <details class="lmore"{}><summary>기간, 금액, 계정, 상태</summary>
 <div class="lrange"><label>시작일<input name="from" value="{}" pattern="\d{{4}}-\d{{2}}-\d{{2}}" placeholder="YYYY-MM-DD"></label><label>종료일<input name="to" value="{}" pattern="\d{{4}}-\d{{2}}-\d{{2}}" placeholder="YYYY-MM-DD"></label></div>
 <div class="lrange"><label>최소 금액<input name="min" value="{}" inputmode="numeric" pattern="[0-9,]*" placeholder="0"></label><label>최대 금액<input name="max" value="{}" inputmode="numeric" pattern="[0-9,]*" placeholder="0"></label></div>
@@ -1284,7 +1275,7 @@ pub fn ledger_find(f: &LedgerFind, found: Found<'_>, accounts: &Value, waiting: 
                     list += &txn_li(t, "", "")?;
                 }
                 out += &format!(r#"<ul class="ltxs">{list}</ul>"#);
-                let cut = if more { format!(r#"<p class="lnote">앞의 {}건만 보여요. 거름을 더 좁혀 주세요.</p>"#, rows.len()) } else { String::new() };
+                let cut = if more { format!(r#"<p class="lnote">앞의 {}건만 보여요. 기간이나 금액을 더 좁혀 주세요.</p>"#, rows.len()) } else { String::new() };
                 let mut sums = String::new();
                 if inflow != 0 {
                     sums += &format!("<span>들어온 돈 {}</span>", signed(inflow));

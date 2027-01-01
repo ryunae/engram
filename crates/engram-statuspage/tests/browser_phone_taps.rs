@@ -280,7 +280,7 @@ fn add_hints_fit_their_fields_on_a_phone() {
         json!("이 프로젝트에 할 일 추가 | 내일 초안"),
         "프로젝트 화면의 안내 글",
     );
-    let all = ["이 영역에 할 일 추가 | 내일 초안", "이 사람과 이어진 할 일 추가 | 내일 전화", "이 장소와 이어진 할 일 추가 | 내일 전화"];
+    let all = ["이 영역에 할 일 추가 | 내일 초안", "이 사람과 관련된 할 일 추가 | 내일 전화", "이 장소와 관련된 할 일 추가 | 내일 전화"];
     a.eq(p.eval(&fits("form.add input[name=title]", &all)), json!([]), "할 일 추가 칸: 잘리는 안내 글 없음");
     p.goto("https://engram.test/routines");
     p.wait_shown("form.routine.new input[name=label]");

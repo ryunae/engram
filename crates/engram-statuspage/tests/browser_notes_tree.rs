@@ -165,7 +165,7 @@ fn notes_tree_opens_branches_and_remembers() {
         // 거르기 칸은 「정렬/거르기」 안에 접혀 있다. 접힌 칩에 건 것의 수가 보인다
         a.eq(
             (p.text("main .nopt > summary"), p.eval("document.querySelector('main .nfil > summary').textContent")),
-            ("정렬/거르기 1".to_owned(), json!("거르기 1")),
+            ("정렬/필터 1".to_owned(), json!("필터 1")),
             "거르기 칸도 같은 조건을 안다",
         );
         unfold(&mut p);
@@ -201,7 +201,7 @@ fn notes_tree_opens_branches_and_remembers() {
         a.eq(p.text(first), "봇이 쓴 노트".to_owned(), "봇 글 목록");
         a.eq(
             (p.text("main .nopt > summary"), p.eval("document.querySelector('main .nwho > summary').textContent")),
-            ("정렬/거르기 1".to_owned(), json!("쓴 사람: 봇 글")),
+            ("정렬/필터 1".to_owned(), json!("쓴 사람: 봇 글")),
             "쓴 사람 칩도 따라간다",
         );
         unfold(&mut p);
@@ -209,7 +209,7 @@ fn notes_tree_opens_branches_and_remembers() {
         a.eq(p.eval(OVER), json!(0), "봇 글 화면 넘침 없음");
         shot(&mut p, &format!("{width}-6-bot"));
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
-        a.check(&mut c, format!("{width}: 노트 나무"));
+        a.check(&mut c, format!("{width}: 노트 탐색"));
     }
     // 나무 칸이 서는 가장 좁은 폭(1200)과, 미리 읽기 칸까지 세 칸이 서는 폭(1800)에서도 넘치지 않는다
     for width in [1200, 1800] {
@@ -228,6 +228,6 @@ fn notes_tree_opens_branches_and_remembers() {
             a.ok(l.x + l.w <= pane.x && pane.x + pane.w <= 1800.0, format!("미리 읽기 칸 {pane:?}, 목록 {l:?}"));
         }
         shot(&mut p, &format!("{width}-first"));
-        a.check(&mut c, format!("{width}: 노트 나무 칸"));
+        a.check(&mut c, format!("{width}: 노트 탐색 칸"));
     }
 }

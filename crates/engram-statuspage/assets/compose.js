@@ -8,7 +8,7 @@ const today=()=>{const d=new Date();return `${d.getFullYear()}-${z(d.getMonth()+
 // [이름, 찾는 말, 커서 앞에 넣을 글, 커서 뒤에 넣을 글]
 const CMDS=[["제목","heading h 제목","## ",""],["할 일","todo task 할일 체크","- [ ] ",""],["목록","list bullet 목록","- ",""],
  ["번호 목록","ol number 번호","1. ",""],["인용","quote 인용","> ",""],["알림 상자","callout 콜아웃 알림 메모","> [!note] ",""],["팁 상자","tip callout 팁 알림","> [!tip] ",""],["주의 상자","warning caution callout 주의 경고 알림","> [!warning] ",""],["접는 문단","fold toggle details 접기 토글 펼치기","> [!note]- ","\n> "],
- ["숫자 칸","stats number kpi 숫자 칸 통계 지표","> [!stats]\n> - **","** 이름\n> - **0** 이름"],["단 나누기","cols columns 단 나누기 두 단 칼럼","> [!cols]\n> ","\n> ---\n> 오른쪽 단"],["카드 묶음","cards gallery 카드 묶음 갤러리","> [!cards]\n> - **","** 설명\n> - **제목** 설명"],["진행 순서","steps timeline 진행 순서 단계 차례","> [!steps]\n> 1. ","\n> 2. 다음 단계"],["보드","board kanban 보드 칸반 상태 묶기","> [!board] 상태\n> | 할 일 | 상태 |\n> |---|---|\n> | "," | 할 일 |"],["틀 표","type table database 틀 표 항목 데이터베이스","> [!type] ",""],["카드로 보는 표","gallery table cards 카드 표 갤러리 사진","> [!gallery]\n> | 사진 | 이름 | 설명 |\n> |---|---|---|\n> |  | "," |  |"],
+ ["숫자 칸","stats number kpi 숫자 칸 통계 지표","> [!stats]\n> - **","** 이름\n> - **0** 이름"],["단 나누기","cols columns 단 나누기 두 단 칼럼","> [!cols]\n> ","\n> ---\n> 오른쪽 단"],["카드 묶음","cards gallery 카드 묶음 갤러리","> [!cards]\n> - **","** 설명\n> - **제목** 설명"],["진행 순서","steps timeline 진행 순서 단계 차례","> [!steps]\n> 1. ","\n> 2. 다음 단계"],["보드","board kanban 보드 칸반 상태 묶기","> [!board] 상태\n> | 할 일 | 상태 |\n> |---|---|\n> | "," | 할 일 |"],["양식 표","type table database 양식 틀 표 항목 데이터베이스","> [!type] ",""],["카드로 보는 표","gallery table cards 카드 표 갤러리 사진","> [!gallery]\n> | 사진 | 이름 | 설명 |\n> |---|---|---|\n> |  | "," |  |"],
  ["코드","code 코드","```\n","\n```"],["표","table 표","| 칸 | 칸 |\n|---|---|\n| "," |  |"],["구분선","hr rule 구분선 줄","---\n",""],["형광펜","highlight mark 형광펜 강조","==","=="],["각주","footnote 각주 주석 설명","[^1]: ",""],
  ["오늘 날짜","date today 날짜 오늘","",""],["연결","link 연결 링크","[[",""],["수식","math tex 수식","$","$"],["수식 줄","mathblock display 수식 줄 블록","$$\n","\n$$"],["그림","image img photo picture 그림 사진","",""],["파일","file attach pdf doc 파일 첨부 문서","",""]];
 // 수식 안에서 「\」 뒤에 권하는 명령. 이름:보이는 글:뒤에 붙일 글. 그리는 쪽(mathml.rs)이 모두 알아야 한다(그쪽 시험이 이 줄을 읽는다)
@@ -348,7 +348,7 @@ const strip=ta=>{const bar=ta.bar;if(!bar?.isConnected||ta.closest("form.log,for
   s.addEventListener("pointerdown",e=>e.preventDefault());
   s.addEventListener("click",e=>{const b=e.target.closest("button"),p=b&&picsIn(ta.value)[[...s.children].indexOf(b)];if(p){ta.focus();ta.setSelectionRange(p.a,p.b)}})}
  if(!s.isConnected)bar.after(s);s.hidden=!ps.length;if(s.dataset.key===key)return;s.dataset.key=key;
- s.replaceChildren(...ps.map((p,n)=>{const b=document.createElement("button"),i=document.createElement("img");b.type="button";b.setAttribute("aria-label",`그림 ${n+1} 글자 고르기`);
+ s.replaceChildren(...ps.map((p,n)=>{const b=document.createElement("button"),i=document.createElement("img");b.type="button";b.setAttribute("aria-label",`그림 ${n+1} 선택`);
   i.src="/img/"+p.id;i.alt="";i.loading="lazy";b.append(i);return b}))};
 document.addEventListener("focusin",e=>{if(field(e.target))strip(e.target)});document.addEventListener("input",e=>{if(field(e.target))strip(e.target)});
 // Enter: 목록·할 일·번호 목록 항목에서 줄을 바꾸면 다음 항목 표시를 잇는다. 번호는 하나 올리고 뒤 번호를 다시 매긴다. 할 일은 빈 상자로 잇는다.
@@ -480,7 +480,7 @@ const lead=(ta,kind)=>{const v=ta.value,ls=v.split("\n"),a=ta.selectionStart,b=t
 const below=(ta,pre,post)=>{const v=ta.value,p=ta.selectionEnd,s=v.lastIndexOf("\n",p-1)+1,n=v.indexOf("\n",p),e=n<0?v.length:n,blank=!v.slice(s,e).trim(),at=blank?s:e,head=(blank?"":"\n")+pre;
  put(ta,at,e,head+post,at+head.length)};
 const FB=[["제목","제목",ta=>lead(ta,"h")],["체크","할 일 상자",ta=>lead(ta,"todo")],["목록","목록",ta=>lead(ta,"li")],["들여","들여쓰기",ta=>dent(ta,1)],["내어","내어쓰기",ta=>dent(ta,-1)],
- ["그림","그림 넣기",ta=>choose(ta)],["표","표 넣기",ta=>{const c=CMDS.find(x=>x[0]==="표");below(ta,c[2],c[3])}],["/","명령 고르기",ta=>{const v=ta.value,p=ta.selectionEnd;if(/^[ \t]*$/.test(v.slice(v.lastIndexOf("\n",p-1)+1,p)))put(ta,p,p,"/",p+1);else below(ta,"/","")}]];
+ ["그림","그림 넣기",ta=>choose(ta)],["표","표 넣기",ta=>{const c=CMDS.find(x=>x[0]==="표");below(ta,c[2],c[3])}],["/","명령 선택",ta=>{const v=ta.value,p=ta.selectionEnd;if(/^[ \t]*$/.test(v.slice(v.lastIndexOf("\n",p-1)+1,p)))put(ta,p,p,"/",p+1);else below(ta,"/","")}]];
 // 편집기(form.ned)에서는 서식 줄 끝에 「파일」 을 더 단다(위 막대의 그림·파일 단추는 폰에서 숨는다)
 const FDOC=["파일","파일 넣기",ta=>chooseDoc(ta)];
 // 「강조」 는 고른 글을 == 로 감싼다(형광펜). 다시 보기 카드가 이 글을 꺼내 보여 준다

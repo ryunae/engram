@@ -126,11 +126,11 @@ fn schedule_lists_allowed_jobs_with_state_and_controls() {
     let (code, body) = m.get("/schedule", true);
     assert_eq!(code, 200, "{body}");
     assert!(body.contains("<h1>예약 작업</h1>"), "{body}");
-    assert!(body.contains(&format!("com.{USER}.engram-agent-jobs")));
+    assert!(!body.contains(&format!("com.{USER}.engram-agent-jobs")), "작업 이름표는 줄에 적지 않는다");
     assert!(body.contains("1분마다"), "{body}");
     assert!(body.contains("매일 07:30"));
     assert!(body.contains("매시 07분"));
-    assert!(body.contains("늘 켜 둠"));
+    assert!(body.contains("항상 실행"));
     // 깔리지 않은 것도 줄로 남는다
     assert!(body.contains("설치 안 됨"));
     // 켜져 있는 것은 당연한 상태라 배지가 없고, 성공한 종료 코드도 적지 않는다
@@ -141,16 +141,16 @@ fn schedule_lists_allowed_jobs_with_state_and_controls() {
     assert!(body.contains("claude: not logged in"));
     // 바꾸기 단추는 허용된 것만: 서버·백업에는 없다
     let block = |name: &str| {
-        let label = format!("com.{USER}.{name}<");
+        let label = format!("<b>{name}</b>");
         let at = body.find(&label).unwrap_or_else(|| panic!("{name}"));
         let end = body[at..].find("</li>").unwrap() + at;
         body[at..end].to_owned()
     };
-    assert!(!block("engram").contains("<form"), "{}", block("engram"));
-    assert!(!block("engram-dump").contains("<form"));
-    assert!(block("engram-agent-jobs").contains(r#"name="every""#));
-    assert!(block("engram-agent-jobs").contains(">끄기</button>"));
-    assert!(block("engram-agent-report").contains(r#"name="h""#));
+    assert!(!block("API 서버").contains("<form"), "{}", block("API 서버"));
+    assert!(!block("백업").contains("<form"));
+    assert!(block("AI 요청 실행").contains(r#"name="every""#));
+    assert!(block("AI 요청 실행").contains(">끄기</button>"));
+    assert!(block("하루 AI 리포트").contains(r#"name="h""#));
     // 명령을 적는 칸은 없다
     assert!(!body.contains("ProgramArguments") && !body.contains(r#"name="cmd""#));
 }
@@ -161,7 +161,7 @@ fn schedule_is_owner_only() {
     // tailnet 쪽, 고칠 기기 목록이 비어 있으면 주인 기기가 아니다
     let (code, body) = m.get("/schedule", false);
     assert_eq!(code, 200);
-    assert!(body.contains("주인 기기에서만"), "{body}");
+    assert!(body.contains("소유자 기기에서만"), "{body}");
     assert!(!body.contains("com.example"), "{body}");
     let port = m.screen.port(false);
     let r = http::raw(

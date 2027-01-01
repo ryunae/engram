@@ -77,7 +77,7 @@ fn test_only_the_owner_screen_gets_a_file() {
     let s = Site::start(note_routes());
     // tailnet 쪽, 고칠 기기 목록이 비어 있으면 주인 기기가 아니다. 노트를 읽지도 않는다
     let r = s.send("/item/42/export?format=txt", false, "GET", &[("Host", MAGICDNS)]);
-    assert_eq!((r.status, r.text().as_str()), (403, "주인 기기에서만 받을 수 있어요"));
+    assert_eq!((r.status, r.text().as_str()), (403, "소유자 기기에서만 받을 수 있어요"));
     assert_eq!(r.header("Content-Disposition"), None);
     assert!(s.seen().is_empty(), "{:?}", s.seen());
     // 맥 안이어도 앞에 대리 서버가 있으면 주인 화면이 아니다

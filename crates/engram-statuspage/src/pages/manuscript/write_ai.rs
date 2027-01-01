@@ -70,7 +70,7 @@ fn finding_li(f: &Value) -> R<String> {
     if !open {
         return Ok(format!(
             r#"<li class="wfind" data-finding="{id}"><p class="wfq"><span class="badge">{kind}</span> {quote}</p>{note}<p class="m">{} | {} | {}</p><div class="wfact"><button type="button" data-fmark="open">다시 열기</button></div></li>"#,
-            if is(at(f, "status")?, "fixed") { "고침" } else { "넘김" },
+            if is(at(f, "status")?, "fixed") { "수정함" } else { "넘김" },
             e(&str_or(get(f, "decided_by")?)),
             short_time(get(f, "decided_at")?)?
         ));
@@ -81,7 +81,7 @@ fn finding_li(f: &Value) -> R<String> {
         format!(r#"<p class="wfq"><span class="badge">{kind}</span> {quote}</p><p class="m wlost">글이 바뀌었어요</p>"#)
     };
     Ok(format!(
-        r#"<li class="wfind" data-finding="{id}">{head}{note}{by}<div class="wfact"><button type="button" data-fmark="fixed">고침</button><button type="button" data-fmark="skipped">넘김</button></div></li>"#
+        r#"<li class="wfind" data-finding="{id}">{head}{note}{by}<div class="wfact"><button type="button" data-fmark="fixed">수정함</button><button type="button" data-fmark="skipped">넘김</button></div></li>"#
     ))
 }
 
@@ -151,7 +151,7 @@ fn ms_seat(assign: &Value) -> R<Option<(Option<&Value>, String)>> {
 /// 맥의 실행기가 맡는 담당(claude·gemini)이 있으면 제안·지적이 비었을 때 「맡기기」로 이끈다.
 fn ai_empty(assign: &Value) -> R<&'static str> {
     Ok(match ms_seat(assign)? {
-        Some((_, engine)) if matches!(engine.as_str(), "claude" | "gemini") => "'맡기기'를 누르면 여기에 생겨요",
+        Some((_, engine)) if matches!(engine.as_str(), "claude" | "gemini") => "아직 없어요",
         _ => "아직 없어요",
     })
 }
@@ -169,8 +169,16 @@ fn run_box(id: &str, assign: &Value, jobs: &Value, open: (usize, usize)) -> R<St
                 [model.as_str(), super::effort_name(&effort)].iter().filter(|x| !x.is_empty()).map(|x| format!(" | {}", e(x))).collect();
             format!("<b>{}</b>{extra}", e(super::engine_name(&engine)))
         }
-        "grok" => return Ok(r#"<div class="wrun"><p class="m">원고는 박스 봇이 맡아요. 아래 '봇에게 요청'을 써요.</p></div>"#.to_owned()),
-        _ => return Ok(r#"<div class="wrun"><p class="m">맡은 AI가 없어요. <a href="/ai">AI 담당</a>에서 정해요.</p></div>"#.to_owned()),
+        "grok" => {
+            return Ok(
+                r#"<div class="wrun"><p class="m">원고는 박스 봇이 담당해요. 아래 '봇에게 요청'을 눌러 주세요.</p></div>"#.to_owned()
+            );
+        }
+        _ => {
+            return Ok(
+                r#"<div class="wrun"><p class="m">담당 AI가 없어요. <a href="/ai">AI 담당</a>에서 선택해 주세요.</p></div>"#.to_owned()
+            );
+        }
     };
     let last = match jobs {
         Value::List(j) => j.first(),
@@ -183,7 +191,7 @@ fn run_box(id: &str, assign: &Value, jobs: &Value, open: (usize, usize)) -> R<St
     let job = RUN_JOBS.iter().find(|j| j.key == kind).unwrap_or(&RUN_JOBS[3]);
     let busy = matches!(state.as_str(), "queued" | "running");
     let note = match state.as_str() {
-        "queued" => "기다리는 중이에요. 맥이 1분 안에 시작해요.".to_owned(),
+        "queued" => "대기 중이에요. 1분 안에 시작해요.".to_owned(),
         "running" => job.busy.to_owned(),
         "done" => {
             // 몇 시에 끝났는지와 지금 열린 제안·지적 수. 0 이면 고칠 곳을 못 찾은 것(검사는 같은 지적이 이미 있으면 새로 올리지 않는다)
@@ -191,10 +199,10 @@ fn run_box(id: &str, assign: &Value, jobs: &Value, open: (usize, usize)) -> R<St
             let at = if at.len() == 5 { format!(" ({at})") } else { String::new() };
             let d = job.done;
             match (job.key, if job.key == "check" { open.1 } else { open.0 }) {
-                ("check", 0) => format!("{d} 끝났어요{at}. 고칠 곳을 못 찾았어요."),
-                ("check", n) => format!("{d} 끝났어요{at}. 위 지적 {n}개를 봐요."),
+                ("check", 0) => format!("{d} 끝났어요{at}. 수정할 곳이 없었어요."),
+                ("check", n) => format!("{d} 끝났어요{at}. 위 지적 {n}개를 확인해 주세요."),
                 (_, 0) => format!("{d} 끝났어요{at}. 바꿀 곳이 없었어요."),
-                (_, n) => format!("{d} 끝났어요{at}. 위 제안 {n}개를 봐요."),
+                (_, n) => format!("{d} 끝났어요{at}. 위 제안 {n}개를 확인해 주세요."),
             }
         }
         "failed" => {
@@ -215,7 +223,7 @@ fn run_box(id: &str, assign: &Value, jobs: &Value, open: (usize, usize)) -> R<St
         .collect();
     let off = if busy { " disabled" } else { "" };
     Ok(format!(
-        r#"<div class="wrun fields" data-scene="{id}"><p class="m">{who}에게 맡겨요</p><select class="wrunk" aria-label="맡길 일"{off}>{options}</select><button type="button" class="wrunb"{off}>맡기기</button><p class="m wrunst" role="status">{note}</p>{SAID}</div>"#
+        r#"<div class="wrun fields" data-scene="{id}"><p class="m">담당 {who}</p><select class="wrunk" aria-label="맡길 일"{off}>{options}</select><button type="button" class="wrunb"{off}>맡기기</button><p class="m wrunst" role="status">{note}</p>{SAID}</div>"#
     ))
 }
 
@@ -318,12 +326,12 @@ mod tests {
             engram_core::json::loads(&format!(r#"[{{"kind": "{kind}", "state": "done", "finished_at": "2026-11-29T08:55:46+09:00"}}]"#))
                 .unwrap()
         };
-        assert!(run_box("5", &seat, &job("polish"), (2, 0)).unwrap().contains("다듬기가 끝났어요 (08:55). 위 제안 2개를 봐요."));
+        assert!(run_box("5", &seat, &job("polish"), (2, 0)).unwrap().contains("다듬기가 끝났어요 (08:55). 위 제안 2개를 확인해 주세요."));
         assert!(run_box("5", &seat, &job("continue"), (0, 3)).unwrap().contains("이어 쓰기가 끝났어요 (08:55). 바꿀 곳이 없었어요."));
         assert!(run_box("5", &seat, &job("synopsis"), (1, 0)).unwrap().contains("장면 요약이 끝났어요"));
-        assert!(run_box("5", &seat, &job("check"), (2, 0)).unwrap().contains("검사가 끝났어요 (08:55). 고칠 곳을 못 찾았어요."));
+        assert!(run_box("5", &seat, &job("check"), (2, 0)).unwrap().contains("검사가 끝났어요 (08:55). 수정할 곳이 없었어요."));
         assert!(run_box("5", &seat, &job("polish"), (0, 0)).unwrap().contains(r#"<option value="polish" selected>"#));
-        assert_eq!(ai_empty(&seat).unwrap(), "'맡기기'를 누르면 여기에 생겨요");
+        assert_eq!(ai_empty(&seat).unwrap(), "아직 없어요");
     }
 
     /// 고르는 일은 화면 동작(aijob 의 job 칸)이 받는 것과 같다.
