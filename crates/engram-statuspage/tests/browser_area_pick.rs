@@ -86,7 +86,7 @@ fn area_picker_opens_filters_and_attaches() {
     a.eq(
         (got["open"].clone(), got["expanded"].clone(), got["paused"].clone()),
         (json!(true), json!("true"), json!(true)),
-        "펴지고 새로 고침이 쉰다",
+        "펴지고 새로고침이 쉰다",
     );
     a.eq(got["groups"].clone(), json!(["몸", "일", "집"]), "작은 영역을 거느린 큰 영역은 접힌 묶음");
     a.eq(got["shown"].clone(), json!(["사진", "여행 준비"]), "접힌 묶음 속 줄은 안 보인다");
@@ -111,7 +111,7 @@ fn area_picker_opens_filters_and_attaches() {
     a.eq(got["none"].clone(), json!(false), "맞는 줄이 있으면 빈 안내가 없다");
     p.fill("main input.afind", "없는 이름");
     let got = p.eval(STATE);
-    a.eq((got["shown"].clone(), got["none"].clone()), (json!([]), json!(true)), "없으면 「맞는 영역이 없어요」");
+    a.eq((got["shown"].clone(), got["none"].clone()), (json!([]), json!(true)), "없으면 「일치하는 영역이 없어요」");
     p.fill("main input.afind", "");
     a.eq(
         p.eval(STATE)["shown"].clone(),

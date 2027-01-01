@@ -401,7 +401,7 @@ fn editor_test_bulk_moves_picked_rows_one_by_one() {
                                     ["GET", "/edit?id=32", null],
                                     ["GET", "/edit?id=34", null], ["GET", "/here", null]])
     );
-    assert_eq!(out["said"], "2개를 내일(10/30)로 옮겼어요. 2개는 다른 곳에서 먼저 바뀌어 그대로 뒀어요.");
+    assert_eq!(out["said"], "2개를 내일(10/30)로 옮겼어요. 2개는 다른 곳에서 먼저 바뀌어 건너뛰었어요.");
 }
 
 #[test]
@@ -727,7 +727,7 @@ fn editor_test_changed_editor_is_never_dropped_silently() {
             const posts = () => calls.filter(c => c.url === "/edit").length, leave = () => fire("beforeunload", document.querySelector("body")).defaultPrevented;
             answer(c => c.url.startsWith("/edit?id=") ? [200, {task, projects}] : c.url === "/edit" ? [200, {ok: true, item: {...task, version: 9}}]
                         : c.url === "/here" ? [200, page] : [404, {}]);
-            await click(row(5)); title().value = "고치는 중";
+            await click(row(5)); title().value = "수정 중";
             await press(title(), "Escape"); out.esc = kept();
             const gets = calls.length;
             await click(row(4)); out.other = [...kept(), calls.length === gets];
@@ -748,9 +748,9 @@ fn editor_test_changed_editor_is_never_dropped_silently() {
     );
     assert_eq!(
         out,
-        json!({"esc": ["고치는 중", ask], "other": ["고치는 중", ask, true], "enter": ["고치는 중", ask, true],
-                           "same": ["고치는 중", ask], "tick": ["고치는 중", ask, 0], "add": ["고치는 중", ask, 0, "새 일"],
-                           "link": [true, "고치는 중", ask], "leave": true, "back": [true, false], "cancel": [true, 0]})
+        json!({"esc": ["수정 중", ask], "other": ["수정 중", ask, true], "enter": ["수정 중", ask, true],
+                           "same": ["수정 중", ask], "tick": ["수정 중", ask, 0], "add": ["수정 중", ask, 0, "새 일"],
+                           "link": [true, "수정 중", ask], "leave": true, "back": [true, false], "cancel": [true, 0]})
     );
 }
 

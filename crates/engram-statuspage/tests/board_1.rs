@@ -235,7 +235,7 @@ fn board_test_review_rows_pick_quiet_projects() {
             "마지막 기록 9/1 | 63일 전",
             r#"href="/project/1""#,
             r#"href="/project/7""#,
-            "14일 동안 기록이 없어요. '계속'은 작업일지 한 줄을 남겨요.",
+            "14일 동안 기록이 없는 프로젝트예요.",
             r#"<p class="said" role="status"></p>"#,
             r#"<section class="card project">"#,
         ],
@@ -392,14 +392,14 @@ fn board_test_task_rows_show_block_kind_and_before() {
     let tasks = json!([
         ptask(80, "막힌 일", DAY27, json!({"status": "blocked"})),
         ptask(81, "정할 일", DAY27, json!({"status": "blocked", "block_kind": "decision"})),
-        ptask(82, "기다리는 일", DAY27, json!({"before": [{"id": 9, "title": "먼저 할 일"}]})),
+        ptask(82, "대기 중인 일", DAY27, json!({"before": [{"id": 9, "title": "먼저 할 일"}]})),
         ptask(83, "오래 미룬 일", "2026-10-20", json!({"status": "blocked", "block_kind": "hold", "moves": 6})),
         ptask(84, "보통 일", DAY27, json!({})),
     ]);
     let task = card_of(&board_main(board().set(P27_PATH, with(&p27(), json!({"tasks": tasks, "undated": []})))), "task");
     has(&task, r#"<span>막힌 일</span><span class="badge"><span class="state blocked">막힘</span> 오늘까지</span>"#);
     has(&task, r#"<span>정할 일</span><span class="badge"><span class="state decision">결정 대기</span> 오늘까지</span>"#);
-    has(&task, r#"<span>기다리는 일</span><span class="badge">오늘까지 | 앞일: 먼저 할 일</span>"#);
+    has(&task, r#"<span>대기 중인 일</span><span class="badge">오늘까지 | 먼저 할 일: 먼저 할 일</span>"#);
     has(&task, r#"<span>오래 미룬 일</span><span class="badge hot"><span class="state hold">보류</span> 미룸 6번 | 10/20부터</span>"#);
     has(&task, r#"<span>보통 일</span><span class="badge">오늘까지</span>"#);
     assert_eq!(task.matches(r#"<span class="state"#).count(), 3, "칩은 막힌 일에만");
@@ -767,13 +767,13 @@ fn board_test_html_runs_only_the_script_the_page_drew() {
 
 #[test]
 fn board_test_status_shows_missing_vectors() {
-    for (missing, line) in [(json!(3), Some("벡터 없는 원문 3개")), (json!(0), None), (Value::Null, None)] {
+    for (missing, line) in [(json!(3), Some("준비 안 된 글 3개")), (json!(0), None), (Value::Null, None)] {
         let w = Web::with(board(), Opts { status: with(&status(), json!({"embed_missing": missing})), ..Opts::default() });
         let body = w.body("/status");
-        has(&body, r#"<span class="hpill ok">정상</span>"#);
+        hasnt(&body, "hpill ok");
         match line {
             Some(l) => has(&body, l),
-            None => hasnt(&body, "벡터 없는 원문"),
+            None => hasnt(&body, "준비 안 된 글"),
         }
     }
     let work = Tmp::new("board-status");
@@ -969,7 +969,7 @@ fn notes_test_notes_page_folds_tags_beyond_the_top() {
     has(top, ">tag11 89</a>");
     hasnt(top, ">tag12 88</a>");
     has(more, ">tag12 88</a>");
-    has(more, "태그 더 보기 18");
+    has(more, "태그 더보기 18");
     hasnt(&main, "rare");
 }
 
@@ -990,7 +990,7 @@ fn notes_test_notes_page_pages_by_fifty() {
             .set("/items?kind=note&limit=100", with(&notes(), json!({"total": 880, "items": rows(100)}))),
     );
     let main = w.main("/notes");
-    has(&main, r#"<a class="chip" href="/notes?n=100">50개 더 보기</a>"#);
+    has(&main, r#"<a class="chip" href="/notes?n=100">50개 더보기</a>"#);
     has(&main, "50/880개 표시");
     let more = w.main("/notes?n=100");
     has(&more, r#"href="/notes?n=150""#);
@@ -1022,9 +1022,9 @@ fn notes_test_notes_page_more_keeps_the_filter_and_stops_at_the_cap() {
     assert!(w.seen().iter().any(|p| p == &format!("{tag}&limit=50&offset=200")));
     // 화면의 끝(1000)에서는 링크 대신 좁혀 보라는 말
     let capped = w.main("/notes?tag=%EB%A9%94%EB%AA%A8&n=1000");
-    hasnt(&capped, "더 보기</a>");
+    hasnt(&capped, "더보기</a>");
     has(&capped, "1000/1200개 표시");
-    has(&capped, "검색이나 태그로 좁혀 보세요");
+    has(&capped, "나머지는 검색해서 찾아 주세요");
 }
 
 #[test]
@@ -1042,7 +1042,7 @@ fn notes_test_notes_page_stops_fetching_when_a_chunk_comes_back_short() {
     w.clear();
     let all = w.main("/notes?n=1000");
     // 다 보였으면 더 보기도, 몇 개 보임도 없다
-    hasnt(&all, "더 보기</a>");
+    hasnt(&all, "더보기</a>");
     hasnt(&all, "개 표시");
     // 두 쪽이 한 목록으로 이어지고 겹치지 않는다
     for title in ["노트 0번", "노트 199번", "노트 200번", "노트 229번"] {
@@ -1074,12 +1074,12 @@ fn notes_test_notes_page_sorts_and_shows_what_it_sorted_by() {
     has(&main, r#"<a class="chip" data-sort="" href="/notes">만든 순</a>"#);
     has(&main, r#"<a class="chip on" data-sort="links" href="/notes?sort=links">연결 많은 순</a>"#);
     has(&main, r#"<a class="chip" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;sort=links">메모 60</a>"#);
-    has(&main, r#"href="/notes?sort=links&amp;n=52">50개 더 보기"#);
+    has(&main, r#"href="/notes?sort=links&amp;n=52">50개 더보기"#);
     has(&main, r#"<span class="badge">2025/3/4 | mybot | 연결 12</span>"#);
     has(&main, r#"<span class="badge">10/27 | mybot | 연결 0</span>"#);
     let edited = w.main("/notes?tag=%EB%A9%94%EB%AA%A8&sort=edited");
-    has(&edited, r#"<span class="badge">10/27 | mybot | 고침 2025/12/31</span>"#);
-    has(&edited, r#"<a class="chip on" data-sort="edited" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;sort=edited">최근 고친 순</a>"#);
+    has(&edited, r#"<span class="badge">10/27 | mybot | 수정 2025/12/31</span>"#);
+    has(&edited, r#"<a class="chip on" data-sort="edited" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;sort=edited">최근 수정순</a>"#);
     // 기본과 모르는 값은 API 에 싣지 않는다. 찾을 때 기본은 잘 맞는 순서고, 새로 찾는 칸은 정렬을 들고 가지 않는다
     w.clear();
     let plain = w.main("/notes?sort=made");
@@ -1117,9 +1117,9 @@ fn notes_test_notes_page_narrows_by_who_area_project_type_and_days() {
     );
     has(
         &mine,
-        r#"<details class="nfil" id="nfil"><summary class="chip">거르기</summary><form class="nfilf fields" method="get" action="/notes"><label>영역 <select name="area"><option value="">전체</option><option value="20">큰 영역</option><option value="21">큰 영역 &gt; 작은 영역</option></select></label>"#,
+        r#"<details class="nfil" id="nfil"><summary class="chip">필터</summary><form class="nfilf fields" method="get" action="/notes"><label>영역 <select name="area"><option value="">전체</option><option value="20">큰 영역</option><option value="21">큰 영역 &gt; 작은 영역</option></select></label>"#,
     );
-    has(&mine, r#"<label>틀 <select name="type"><option value="">전체</option><option value="양식">양식</option></select></label>"#);
+    has(&mine, r#"<label>양식 <select name="type"><option value="">전체</option><option value="양식">양식</option></select></label>"#);
     hasnt(&mine, "지우기</a>");
     // 기본 화면만 끊긴 링크 칸을 둔다(화면이 /notes/broken 으로 따로 읽는다)
     has(&mine, r#"data-part="/notes/broken""#);
@@ -1128,7 +1128,7 @@ fn notes_test_notes_page_narrows_by_who_area_project_type_and_days() {
     has(&bots, r#"<summary class="chip">쓴 사람: 봇 글</summary>"#);
     has(&bots, r#"<a class="chip" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;who=bot">메모 60</a>"#);
     has(&bots, r#"<a class="chip" data-sort="title" href="/notes?sort=title&amp;who=bot">제목순</a>"#);
-    has(&bots, r#"href="/notes?who=bot&amp;n=51">50개 더 보기"#);
+    has(&bots, r#"href="/notes?who=bot&amp;n=51">50개 더보기"#);
     has(&bots, r#"aria-label="노트 검색"><input type="hidden" name="who" value="bot"></form>"#);
     has(w.main("/notes?who=all"), r#"<summary class="chip">쓴 사람: 전체</summary>"#);
     let seen = w.seen();
@@ -1142,7 +1142,7 @@ fn notes_test_notes_page_narrows_by_who_area_project_type_and_days() {
     assert!(w.seen().iter().any(|p| p == narrowed), "{:?}", w.seen());
     let look = "who=bot&amp;area=21&amp;project=1&amp;type=%EC%96%91%EC%8B%9D&amp;from=2026-12-01&amp;to=2026-12-10";
     has(&page, format!(r#"<a class="chip on" href="/notes?q=%EC%9E%8E&amp;sort=title&amp;{look}">메모 60</a>"#));
-    has(&page, format!(r#"href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;q=%EC%9E%8E&amp;sort=title&amp;{look}&amp;n=51">50개 더 보기"#));
+    has(&page, format!(r#"href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;q=%EC%9E%8E&amp;sort=title&amp;{look}&amp;n=51">50개 더보기"#));
     has(
         &page,
         r#"<a class="chip" href="/notes?tag=%EB%A9%94%EB%AA%A8&amp;q=%EC%9E%8E&amp;sort=title&amp;area=21&amp;project=1&amp;type=%EC%96%91%EC%8B%9D&amp;from=2026-12-01&amp;to=2026-12-10">내 글</a>"#,
@@ -1157,7 +1157,7 @@ fn notes_test_notes_page_narrows_by_who_area_project_type_and_days() {
     );
     has(
         &page,
-        r#"<summary class="chip">거르기 5</summary><form class="nfilf fields" method="get" action="/notes"><input type="hidden" name="tag" value="메모"><input type="hidden" name="q" value="잎"><input type="hidden" name="who" value="bot"><label>영역 "#,
+        r#"<summary class="chip">필터 5</summary><form class="nfilf fields" method="get" action="/notes"><input type="hidden" name="tag" value="메모"><input type="hidden" name="q" value="잎"><input type="hidden" name="who" value="bot"><label>영역 "#,
     );
     for picked in [
         r#"<option value="21" selected>큰 영역 &gt; 작은 영역</option>"#,
@@ -1174,7 +1174,7 @@ fn notes_test_notes_page_narrows_by_who_area_project_type_and_days() {
     w.clear();
     let odd = w.main("/notes?who=zzz&area=abc&project=1x&type=&from=2026-13-01&to=x");
     has(&odd, r#"<summary class="chip">쓴 사람: 내 글</summary>"#);
-    has(&odd, r#"<summary class="chip">거르기</summary>"#);
+    has(&odd, r#"<summary class="chip">필터</summary>"#);
     assert!(w.seen().iter().any(|p| p == "/items?kind=note&by=user&limit=50"), "{:?}", w.seen());
     let gone = w.main("/notes?project=999");
     has(&gone, r#"<option value="999" selected>999</option>"#);
@@ -1183,7 +1183,7 @@ fn notes_test_notes_page_narrows_by_who_area_project_type_and_days() {
     let w = Web::start(api);
     let any = w.main("/notes?who=bot");
     hasnt(&any, "쓴 사람");
-    has(&any, r#"<summary class="chip">거르기</summary>"#);
+    has(&any, r#"<summary class="chip">필터</summary>"#);
     assert!(w.seen().iter().any(|p| p == "/items?kind=note&limit=50"), "{:?}", w.seen());
 }
 
@@ -1612,11 +1612,11 @@ fn notes_test_page_seams_move_and_warn_when_they_cannot() {
     has(&one, r#"<div class="md"><p>가가가</p></div>"#);
     let two = w.main("/item/42?part=2");
     has(&two, r#"<div class="md"><h4 id="절">절</h4><p>나나나</p></div>"#);
-    hasnt(&two, "쪽 경계를 맞추지 못했어요");
+    hasnt(&two, "본문을 끝까지 불러오지 못했어요");
     // 읽는 사이 판이 바뀌어 다시 읽어도 못 맞추면 API 쪽 그대로 보이고 새로고침하라고 알린다
     let w = Web::start(r.set("/item?id=42", page(1, 2, parts[0])));
     let two = w.main("/item/42?part=2");
-    has(&two, "쪽 경계를 맞추지 못했어요. 새로고침해 주세요");
+    has(&two, "본문을 끝까지 불러오지 못했어요. 새로고침해 주세요");
     has(&two, "<p>나</p>");
     assert_eq!(w.seen().iter().filter(|p| *p == "/item?id=42").count(), 2, "판이 다르면 한 번 다시 읽는다 {:?}", w.seen());
 }
@@ -1651,12 +1651,12 @@ fn notes_test_seam_pages_render_on_their_own() {
         with(&said(), json!({"project_id": null, "body": parts[2], "body_parts": 6, "body_part": 3, "version": 2})),
     ));
     let two = w.main("/item/42?part=2");
-    has(&two, "쪽 경계를 맞추지 못했어요");
+    has(&two, "본문을 끝까지 불러오지 못했어요");
     assert_eq!(w.seen().iter().filter(|p| *p == "/item?id=42").count(), 2, "{:?}", w.seen());
     // 다른 쪽을 못 읽으면(판이 다른 것이 아님) 다시 읽지 않고 알린다
     let w = Web::start(r.set("/item?id=42&part=3", Value::Null));
     let two = w.main("/item/42?part=2");
-    has(&two, "쪽 경계를 맞추지 못했어요");
+    has(&two, "본문을 끝까지 불러오지 못했어요");
     assert_eq!(w.seen().iter().filter(|p| *p == "/item?id=42").count(), 1, "{:?}", w.seen());
 }
 
@@ -2326,10 +2326,10 @@ fn board_test_tasks_page_lists_the_rest_of_the_week() {
             r#"<span>주말 준비 <span class="pj">engram</span></span><span class="badge"><span class="state hold">보류</span> 10/31 토</span></li>"#,
             r#"<details id="done">"#,
             // 날짜 없는 할 일은 카드 안의 접힌 줄이다. 줄은 다른 할 일과 같은 모양이라 누르면 수정 칸이 열린다
-            r#"</details><details id="undated"><summary>날짜 없는 할 일 5</summary><p class="m">줄을 누르면 날짜를 정할 수 있어요</p><ul class="log">"#,
+            r#"</details><details id="undated"><summary>날짜 없는 할 일 5</summary><ul class="log">"#,
             r#"<li class="open" data-id="80" tabindex="0"><button type="button" class="tick" data-op="done""#,
             // 안 끝난 앞일은 칩이 아니라 흐린 글이다. 둘 이상이면 첫 제목과 나머지 수
-            r#"<span>언젠가 &lt;b&gt; <span class="pj">engram</span></span><span class="badge">앞일: 앞 &lt;일&gt; 외 1</span></li>"#,
+            r#"<span>언젠가 &lt;b&gt; <span class="pj">engram</span></span><span class="badge">먼저 할 일: 앞 &lt;일&gt; 외 1</span></li>"#,
             r#"<li class="open" data-id="81" tabindex="0">"#,
             // 종류를 고르지 않은 막힌 일도 「막힘」 칩으로 보인다
             r#"<span>막힌 언젠가</span><span class="badge"><span class="state blocked">막힘</span></span></li></ul><p class="m">외 3개</p></details>"#,
@@ -3142,7 +3142,7 @@ fn views_test_month_dates_card() {
 
 #[test]
 fn views_test_month_end_callout() {
-    let callout = r#"<div class="callout">월말 정리 전이에요. 남은 2건을 하나씩 정리해 보세요.</div>"#;
+    let callout = r#"<div class="callout">이번 달 할 일이 2건 남았어요.</div>"#;
     let pm = p_month();
     let done_only = with(
         &pm,
@@ -3274,12 +3274,12 @@ fn views_test_search_pages_by_fifty() {
     }
     let w = Web::start(routes.set(next(1, 1000), rows(1000, 1)));
     let main = w.main("/search?q=zz");
-    has(&main, r#"<a class="chip" href="/search?q=zz&amp;n=100">50개 더 보기</a>"#);
+    has(&main, r#"<a class="chip" href="/search?q=zz&amp;n=100">50개 더보기</a>"#);
     has(&main, "50개 이상");
     assert_eq!(main.matches(r#"href="/item/"#).count(), 50);
     // 다 편 뒤에는 링크가 없고 수가 그대로 나온다
     let all = w.main("/search?q=zz&n=100");
-    hasnt(&all, "더 보기</a>");
+    hasnt(&all, "더보기</a>");
     has(&all, "70개");
     hasnt(&all, "이상");
     assert!(w.seen().contains(&api(101)));
@@ -3288,13 +3288,13 @@ fn views_test_search_pages_by_fifty() {
     assert_eq!(past.matches(r#"href="/item/"#).count(), 230);
     has(&past, "230개");
     has(&past, r#"href="/item/329""#);
-    hasnt(&past, "더 보기</a>");
+    hasnt(&past, "더보기</a>");
     assert!(w.seen().contains(&next(51, 200)));
     // 끝(1000)에서는 링크 대신 좁혀 보라는 말. 더 큰 값도 1000 으로 본다
     for n in ["1000", "5000"] {
         let capped = w.main(&format!("/search?q=zz&n={n}"));
-        hasnt(&capped, "더 보기</a>");
-        has(&capped, "최대 1000개까지 표시 | 검색어를 추가해 좁혀 보세요");
+        hasnt(&capped, "더보기</a>");
+        has(&capped, "최대 1000개까지 표시 | 검색어를 더 넣어 주세요");
         assert_eq!(capped.matches(r#"href="/item/"#).count(), 1000);
     }
     // 뜻으로 찾은 줄을 이을 때(more=1)도 편 수가 이어진다
@@ -3321,7 +3321,7 @@ fn views_test_search_filters_by_kind() {
     let tasks = w.main("/search?q=zz&k=task");
     has(&tasks, r#"<a class="chip on" href="/search?q=zz&amp;k=task">할 일</a>"#);
     has(&tasks, r#"<a class="chip" href="/search?q=zz">전체</a>"#);
-    has(&tasks, r#"<a class="chip" href="/search?q=zz&amp;k=task&amp;n=100">50개 더 보기</a>"#);
+    has(&tasks, r#"<a class="chip" href="/search?q=zz&amp;k=task&amp;n=100">50개 더보기</a>"#);
     assert_eq!(tasks.matches(r#"href="/item/"#).count(), 50);
     // 검색어가 없으면 필터도 없고, 모르는 종류는 없는 화면이다
     hasnt(w.main("/search"), r#"class="chips""#);

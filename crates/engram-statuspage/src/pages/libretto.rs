@@ -41,8 +41,8 @@ const BLOCKS: [&str; 10] = [
 const FIXABLE: [&str; 3] = ["retry", "off", "stopped"];
 const OPEN: [&str; 4] = ["sending", "retry", "off", "stopped"];
 const ORIGIN: &str = "글의 원본은 리베레토";
-const EDITED: &str = "보낸 뒤 고침";
-const HELD: &str = "곁에 둔 새 글이 있음";
+const EDITED: &str = "보낸 뒤 수정함";
+const HELD: &str = "확인할 새 글 있음";
 
 // ---- 받은 값 읽기. 모양이 틀린 값은 없는 것으로 본다(화면이 끊기지 않게) ----
 
@@ -113,20 +113,16 @@ fn day_text(v: Option<&str>) -> Option<String> {
 pub fn lib_did_text(code: &str) -> Option<(&'static str, bool)> {
     Some(match code {
         "lib_sent" => ("리베레토로 보냈어요. 초안으로 들어갔고 이제 글의 원본은 리베레토예요.", false),
-        "lib_resent" => {
-            ("고친 글을 리베레토로 보냈어요. 초안은 고친 글로 바뀌었고, 공개한 글은 리베레토에서 공개를 눌러야 바뀌어요.", false)
-        }
-        "lib_held" => {
-            ("고친 글을 보냈어요. 리베레토에서도 고친 글이 있어 새 글을 곁에 뒀어요. 리베레토에서 열어 두 글을 견주어 골라 주세요.", false)
-        }
-        "lib_skipped" => ("이번 고침은 리베레토로 보내지 않아요. 노트를 또 고치면 다시 물어요.", false),
-        "lib_sending" => ("보내는 중이에요. 리베레토의 답이 늦어 뒤에서 마저 보내요.", false),
-        "lib_retry" => ("리베레토에 닿지 않아 다시 보낼 차례에 뒀어요. 켜져 있는 동안 저절로 다시 보내요.", true),
-        "lib_stopped" => ("리베레토가 받지 않아 멈췄어요. 까닭을 보고 다시 보내거나 취소해 주세요.", true),
+        "lib_resent" => ("수정한 글을 보냈어요. 이미 공개한 글은 리베레토에서 공개를 눌러야 바뀌어요.", false),
+        "lib_held" => ("리베레토에서도 글이 수정됐어요. 리베레토에서 두 글을 비교하고 하나를 선택해 주세요.", false),
+        "lib_skipped" => ("이번 수정은 보내지 않아요. 노트를 다시 수정하면 또 물어볼게요.", false),
+        "lib_sending" => ("보내는 중이에요. 리베레토 응답이 늦어지고 있어요.", false),
+        "lib_retry" => ("리베레토에 연결하지 못했어요. 자동으로 다시 보낼게요.", true),
+        "lib_stopped" => ("리베레토가 받지 않아 멈췄어요. 이유를 확인하고 다시 보내거나 취소해 주세요.", true),
         "lib_cancelled" => ("보내기를 취소했어요. 앞서 보낸 것이 이미 도착했을 수 있어요.", false),
-        "lib_on" => ("리베레토 연결을 켰어요. 저절로 나가는 글은 없어요.", false),
+        "lib_on" => ("리베레토 연결을 켰어요. 직접 보낸 노트만 나가요.", false),
         "lib_off" => ("리베레토 연결을 껐어요. 기다리던 보내기도 멈췄어요.", false),
-        "lib_same" => ("이미 그 상태라 그대로 뒀어요.", false),
+        "lib_same" => ("이미 적용된 상태예요.", false),
         _ => return None,
     })
 }
@@ -143,7 +139,7 @@ pub fn lib_block_text(code: &str) -> &'static str {
         "link_empty" => "본문이 없어 보내지 않아요.",
         "link_too_long" => "글이 너무 길어 보내지 않아요. 제목은 200자, 본문은 4만 자까지예요.",
         "send_open" => "이 노트의 보내기가 아직 끝나지 않았어요. 다시 보내거나 취소해 주세요.",
-        "already_sent" => "지난번에 보낸 글과 제목, 본문이 같아 다시 보내지 않아요. 노트를 고치면 달라진 곳을 보고 다시 보낼 수 있어요.",
+        "already_sent" => "지난번에 보낸 글과 같아요. 노트를 수정하면 다시 보낼 수 있어요.",
         _ => "보낼 수 없어요.",
     }
 }
@@ -152,7 +148,7 @@ pub fn lib_block_text(code: &str) -> &'static str {
 pub fn lib_state(state: &str) -> &'static str {
     match state {
         "sending" => "보내는 중",
-        "retry" => "다시 보낼 차례",
+        "retry" => "재전송 대기",
         "off" => "꺼져서 멈춤",
         "stopped" => "멈춤",
         "done" => "보냄",
@@ -164,12 +160,10 @@ pub fn lib_state(state: &str) -> &'static str {
 /// 보낸 줄 하나의 상태 풀이.
 fn state_note(state: &str) -> &'static str {
     match state {
-        "sending" => "보내는 중이에요. 잠시 뒤 저절로 바뀌어요.",
-        "retry" => {
-            "리베레토에 잠깐 닿지 않아 다시 보낼 차례예요. 연결이 켜져 있는 동안 75시간까지 저절로 다시 보내요. 지금 다시 보내도 같은 글이 가요."
-        }
-        "off" => "연결을 끄거나 다시 켜서 멈췄어요. 다시 켜도 저절로 나가지 않으니 글을 확인하고 다시 보내기를 눌러 주세요.",
-        "stopped" => "리베레토가 받지 않아 멈췄어요. 까닭을 고친 뒤 다시 보내거나 취소해 주세요.",
+        "sending" => "보내는 중이에요.",
+        "retry" => "리베레토에 연결하지 못해 75시간까지 자동으로 다시 보내요. 지금 바로 보내도 돼요.",
+        "off" => "연결이 꺼져서 멈췄어요. 글을 확인하고 다시 보내기를 눌러 주세요.",
+        "stopped" => "리베레토가 받지 않아 멈췄어요. 이유를 확인하고 다시 보내거나 취소해 주세요.",
         "done" => "리베레토가 받았어요. 이제 글의 원본은 리베레토예요.",
         "cancelled" => "취소한 보내기예요. 노트에서 다시 보낼 수 있어요.",
         _ => "",
@@ -180,7 +174,7 @@ fn state_note(state: &str) -> &'static str {
 fn answer_text(answer: &str) -> &'static str {
     match answer {
         "accepted" => "초안으로 받음",
-        "held" => "리베레토에서 고친 글이 있어 새 글을 곁에 둠",
+        "held" => "리베레토에서도 수정된 글이라 새 글을 따로 보관함",
         "same" => "같은 글이 이미 있음",
         "old" => "더 새 글이 있어 받지 않음",
         _ => "받음",
@@ -190,12 +184,12 @@ fn answer_text(answer: &str) -> &'static str {
 /// 보낸 줄이 멈춘 까닭. 모르는 코드는 코드를 함께 적는다(영문 소문자, 숫자, 밑줄만).
 fn error_text(code: &str) -> String {
     match code {
-        "bad_token" => "리베레토가 토큰을 받지 않았어요. 양쪽에 같은 토큰을 넣었는지 봐 주세요.".to_owned(),
+        "bad_token" => "리베레토가 토큰을 받지 않았어요. 양쪽에 같은 토큰을 넣었는지 확인해 주세요.".to_owned(),
         "connection_off" => "리베레토 쪽 연결이 꺼져 있어요. 토큰을 아직 넣지 않았거나 리베레토에서 껐어요.".to_owned(),
-        "gave_up" => "75시간 동안 닿지 않아 멈췄어요.".to_owned(),
-        "dns" | "unreachable" | "transport" => "리베레토에 닿지 않았어요.".to_owned(),
-        "timeout" => "리베레토가 늦게 답해 기다리다 멈췄어요.".to_owned(),
-        "redirect" => "리베레토가 다른 주소로 보내려 해 따라가지 않았어요. 설정 url 끝에 / 가 있는지 봐 주세요.".to_owned(),
+        "gave_up" => "75시간 동안 연결하지 못해 멈췄어요.".to_owned(),
+        "dns" | "unreachable" | "transport" => "리베레토에 연결하지 못했어요.".to_owned(),
+        "timeout" => "리베레토 응답이 늦어 멈췄어요.".to_owned(),
+        "redirect" => "리베레토 주소가 바뀌었어요. 설정의 url 끝에 / 가 있는지 확인해 주세요.".to_owned(),
         "store_down" => "리베레토의 저장소가 잠깐 멈췄어요.".to_owned(),
         "id_reused" => "같은 번호로 다른 글이 이미 갔어요. 취소한 뒤 노트에서 다시 보내 주세요.".to_owned(),
         "too_large" | "body_too_large" => "글이 너무 커서 받지 않았어요.".to_owned(),
@@ -209,8 +203,8 @@ fn error_short(code: &str) -> &'static str {
         "bad_token" => "토큰 거절",
         "connection_off" => "리베레토 쪽 꺼짐",
         "gave_up" => "75시간 지남",
-        "dns" | "unreachable" | "transport" => "닿지 않음",
-        "timeout" => "늦은 답",
+        "dns" | "unreachable" | "transport" => "연결 실패",
+        "timeout" => "응답 지연",
         "redirect" => "주소 바뀜",
         "store_down" => "저장소 멈춤",
         "id_reused" => "번호 겹침",
@@ -228,7 +222,7 @@ fn post_state(state: &str) -> &'static str {
         "draft" => "초안",
         "going" => "올라가는 중",
         "published" => "공개",
-        "editing" => "고치는 중",
+        "editing" => "수정 중",
         "dropped" => "버림",
         _ => "모름",
     }
@@ -237,12 +231,10 @@ fn post_state(state: &str) -> &'static str {
 /// 고친 글을 보내면 리베레토에서 일어나는 일. 그 글의 지금 상태마다 다르고, 모르면 어느 쪽에도 맞는 말이다.
 fn resend_post(state: &str) -> &'static str {
     match state {
-        "draft" => "리베레토의 초안이 고친 글로 바뀌어요. 리베레토에서 공개를 누르기 전에는 사이트에 나오지 않아요.",
-        "going" | "published" | "editing" => {
-            "공개한 글은 그대로 있어요. 리베레토에 고치는 글이 하나 생기고, 리베레토에서 공개를 눌러야 바뀌어요."
-        }
-        "dropped" => "리베레토에서 버린 글이에요. 보내면 초안으로 돌아와요. 리베레토에서 공개를 누르기 전에는 사이트에 나오지 않아요.",
-        _ => "공개한 글은 그대로 있어요. 아직 초안이면 초안이 고친 글로 바뀌어요. 어느 쪽이든 리베레토에서 공개를 눌러야 사이트에 나와요.",
+        "draft" => "리베레토의 초안이 수정한 글로 바뀌어요.",
+        "going" | "published" | "editing" => "공개한 글은 그대로예요. 리베레토에서 공개를 눌러야 바뀌어요.",
+        "dropped" => "리베레토에서 버린 글이에요. 보내면 초안으로 돌아가요.",
+        _ => "리베레토에서 공개를 눌러야 사이트에 나와요.",
     }
 }
 
@@ -261,11 +253,11 @@ fn posts_error(code: &str) -> String {
         "connection_off" => "리베레토 쪽 연결이 꺼져 있어요".to_owned(),
         "bad_token" => "리베레토가 토큰을 받지 않았어요".to_owned(),
         "store_down" => "리베레토의 저장소가 잠깐 멈췄어요".to_owned(),
-        "dns" | "unreachable" | "transport" | "crash" => "리베레토에 닿지 않았어요".to_owned(),
-        "timeout" => "리베레토가 늦게 답했어요".to_owned(),
-        "redirect" => "리베레토가 다른 주소로 보내려 해 따라가지 않았어요".to_owned(),
-        "bad_json" | "bad_data" | "too_large" => "리베레토의 답이 약속한 모양과 달라요".to_owned(),
-        c if c.starts_with("status_5") => "리베레토가 잠시 답하지 못했어요".to_owned(),
+        "dns" | "unreachable" | "transport" | "crash" => "리베레토에 연결하지 못했어요".to_owned(),
+        "timeout" => "리베레토 응답이 늦어요".to_owned(),
+        "redirect" => "리베레토 주소가 바뀌었어요".to_owned(),
+        "bad_json" | "bad_data" | "too_large" => "리베레토가 보낸 값의 형식이 달라요".to_owned(),
+        c if c.starts_with("status_5") => "리베레토가 잠시 응답하지 못했어요".to_owned(),
         other => match plain_code(other) {
             c if c.is_empty() => "리베레토가 글 목록을 주지 않았어요".to_owned(),
             c => format!("리베레토가 글 목록을 주지 않았어요({c})"),
@@ -371,7 +363,7 @@ fn post_extra(p: &Value) -> Vec<String> {
         out.push(format!("{d} 공개"));
     }
     if let Some(n) = int(p, "opens") {
-        out.push(format!("{n}번 읽음"));
+        out.push(format!("조회 {n}"));
     }
     out
 }
@@ -395,7 +387,7 @@ fn chip(word: &str, lv: &str) -> String {
 
 /// 주인 기기가 아닐 때.
 pub fn libretto_not_mine() -> String {
-    format!(r#"{}<section class="card"><p class="m">리베레토 연결은 주인 기기에서만 열려요.</p></section>"#, page_head("리베레토", ""))
+    format!(r#"{}<section class="card"><p class="m">리베레토 연결은 소유자 기기에서만 열려요.</p></section>"#, page_head("리베레토", ""))
 }
 
 /// 소유자 토큰이 없거나 범위가 모자랄 때.
@@ -423,14 +415,14 @@ fn switch_card(st: &Value, posts: &Value, today: Date) -> String {
     if !yes(st, "token") {
         rows.push(field("토큰", "없음"));
     }
-    rows.push(field("마지막 보냄", &when(txt(st, "last_done"), today).unwrap_or_else(|| "아직 없음".to_owned())));
+    rows.push(field("마지막 전송", &when(txt(st, "last_done"), today).unwrap_or_else(|| "아직 없음".to_owned())));
     if on {
         let at = when(txt(posts, "read_at"), today);
         let n = posts_of(posts).len();
-        rows.push(field("글 목록", &at.map_or_else(|| "아직 받지 못함".to_owned(), |at| format!("{n}편 | {at}에 받음"))));
+        rows.push(field("글 목록", &at.map_or_else(|| "아직 불러오지 못함".to_owned(), |at| format!("{n}편 | {at}에 불러옴"))));
     }
     let note = if !on {
-        note_line("켜도 저절로 나가는 글은 없어요. 노트에서 확인하고 누른 글만 초안으로 가요.")
+        note_line("직접 보낸 노트만 초안으로 들어가요.")
     } else if !yes(st, "ready") {
         let miss = match (txt(st, "site").is_some(), yes(st, "token")) {
             (false, false) => "받는 주소와 토큰 파일이 없어요",
@@ -528,7 +520,7 @@ pub fn libretto_home(h: &LibHome<'_>, did: Option<&str>, today: Date) -> R<Strin
                 meta.push(blanks_text(&blanks));
             }
         }
-        meta.extend(when(txt(r, "edited_at"), today).map(|t| format!("{t} 고침")));
+        meta.extend(when(txt(r, "edited_at"), today).map(|t| format!("{t} 수정")));
         fix.push(LRow {
             key: format!("lib:note:{item}"),
             href: Some(format!("/libretto/send/{item}")),
@@ -551,18 +543,18 @@ pub fn libretto_home(h: &LibHome<'_>, did: Option<&str>, today: Date) -> R<Strin
         if !held(p) && !blanks.is_empty() {
             meta.push(blanks_text(&blanks));
         }
-        meta.push(if held(p) { "리베레토에서 고르기" } else { "리베레토에서 마무리" }.to_owned());
-        meta.extend(when(txt(p, "edited"), today).map(|t| format!("{t} 고침")));
+        meta.push(if held(p) { "리베레토에서 선택" } else { "리베레토에서 마무리" }.to_owned());
+        meta.extend(when(txt(p, "edited"), today).map(|t| format!("{t} 수정")));
         fix.push(LRow {
             key: format!("lib:post:{}", txt(p, "doc").map_or_else(|| post_title(p), str::to_owned)),
             href: post_link(p),
             title: post_title(p),
-            chip: if held(p) { chip("고를 글 있음", "decision") } else { String::new() },
+            chip: if held(p) { chip("선택 필요", "decision") } else { String::new() },
             meta,
             dim: false,
         });
     }
-    out += &section("libfix", "손볼 글", &fix, "손볼 글이 없어요", "", matches!(h.open, Value::Null));
+    out += &section("libfix", "확인할 글", &fix, "확인할 글이 없어요", "", matches!(h.open, Value::Null));
 
     if there(val(h.posts, "answer")).is_some() {
         // 나온 글: 올라가는 중이 먼저, 그다음 공개한 때가 새것부터
@@ -573,11 +565,11 @@ pub fn libretto_home(h: &LibHome<'_>, did: Option<&str>, today: Date) -> R<Strin
         let rows: Vec<LRow> = shown.iter().map(|p| out_row(p)).collect();
         let a = val(h.posts, "answer");
         let tally = match (day_text(txt(a, "from")), day_text(txt(a, "to"))) {
-            (Some(f), Some(t)) if f == t => format!("읽음은 {t} 하루"),
-            (Some(f), Some(t)) => format!("읽음은 {f}부터 {t}까지"),
+            (Some(f), Some(t)) if f == t => format!("조회수는 {t} 하루"),
+            (Some(f), Some(t)) => format!("조회수는 {f}~{t}"),
             _ => String::new(),
         };
-        out += &section("libposts", "나온 글", &rows, "아직 공개한 글이 없어요", &tally, false);
+        out += &section("libposts", "공개한 글", &rows, "아직 공개한 글이 없어요", &tally, false);
         let mut dropped: Vec<&Value> = posts.iter().filter(|p| txt(p, "state") == Some("dropped")).collect();
         dropped.sort_by(newest("edited"));
         if !dropped.is_empty() {
@@ -623,7 +615,7 @@ fn section(kind: &str, title: &str, rows: &[LRow], empty: &str, tally: &str, fai
         note_line(empty)
     } else {
         let more = rows.len().saturating_sub(LIB_LIST);
-        let tail = if more > 0 { note_line(&format!("그 밖 {more}개")) } else { String::new() };
+        let tail = if more > 0 { note_line(&format!("외 {more}개")) } else { String::new() };
         lrows(&rows[..rows.len().min(LIB_LIST)]) + &tail
     };
     // 구역 옆 한 줄(예: 읽음을 센 기간)은 줄 위의 흐린 글이다
@@ -640,14 +632,14 @@ fn out_row(p: &Value) -> LRow {
         (_, Some(d)) => format!("{d} 공개"),
     }];
     if let Some(n) = int(p, "opens") {
-        meta.push(format!("{n}번 읽음"));
+        meta.push(format!("조회 {n}"));
     }
     meta.push(if txt(p, "doc").is_some() { "노트에서 보냄" } else { "리베레토에서 씀" }.to_owned());
     LRow {
         key: format!("lib:post:{}", txt(p, "doc").map_or_else(|| post_title(p), str::to_owned)),
         href: away(txt(p, "page")).or_else(|| post_link(p)),
         title: post_title(p),
-        chip: if state == "editing" { chip("고치는 중", "") } else { String::new() },
+        chip: if state == "editing" { chip("수정 중", "") } else { String::new() },
         meta,
         dim: false,
     }
@@ -676,7 +668,7 @@ pub struct LibCheck<'a> {
 }
 
 /// `(화면 이름, 본문)`. 받은 적 있는 노트를 고쳤으면 「고친 글 다시 보내기」다: 지난번에 보낸 글과 달라진 곳, 리베레토에서
-/// 일어날 일, 「고친 글 보내기」와 「이번에는 안 보냄」.
+/// 일어날 일, 「고친 글 보내기」와 「이번에는 보내지 않기」.
 pub fn libretto_check(c: &LibCheck<'_>, did: Option<&str>, today: Date) -> R<(String, String)> {
     let v = c.preview;
     let item = val(v, "item");
@@ -688,7 +680,7 @@ pub fn libretto_check(c: &LibCheck<'_>, did: Option<&str>, today: Date) -> R<(St
     // 받은 적 있고 지난번 글과 다르면 고친 글 다시 보내기(리베레토에서 버린 글이면 같은 글도 다시 간다)
     let resend = last.is_some() && !yes(v, "same");
     let skipped = resend && yes(v, "skipped");
-    let head = if resend { "고친 글 다시 보내기" } else { "보낼 글 확인" };
+    let head = if resend { "수정한 글 다시 보내기" } else { "보낼 글 확인" };
 
     let mut out = crumb_of(Some((c.id, note_title))) + &page_head(head, "") + &did_line(did) + r#"<div class="sheet read">"#;
     // 막는 까닭과 안내 줄은 한 덩어리(카드 사이 간격이 줄마다 벌어지지 않게)
@@ -704,21 +696,18 @@ pub fn libretto_check(c: &LibCheck<'_>, did: Option<&str>, today: Date) -> R<(St
     if resend {
         let state = posts_of(c.posts).first().and_then(|p| txt(p, "state")).unwrap_or("");
         intro += &note_line(resend_post(state));
-        intro +=
-            &note_line("리베레토에서 고친 것은 덮지 않아요. 그사이 리베레토에서도 고쳤다면 두 글을 나란히 두고 리베레토에서 고르게 해요.");
+        intro += &note_line("리베레토에서도 수정했다면 덮어쓰지 않아요. 리베레토에서 두 글 중 하나를 선택할 수 있어요.");
         if skipped {
-            intro += &note_line("이번 고침은 안 보내기로 했어요. 노트를 또 고치면 다시 물어요. 지금 보내도 돼요.");
+            intro += &note_line("이번 수정은 안 보내기로 했어요. 지금 보내도 돼요.");
         }
     } else {
-        intro += &note_line(
-            "보내면 리베레토에 초안으로 들어가고, 그 뒤 글의 원본은 리베레토예요. 노트를 고쳐도 리베레토 글은 저절로 바뀌지 않아요.",
-        );
+        intro += &note_line("리베레토에 초안으로 들어가요. 보낸 뒤 노트를 수정해도 리베레토 글은 바뀌지 않아요.");
     }
     out += &format!("<div>{intro}</div>");
     let (title, body) = (txt(v, "title").unwrap_or(""), txt(v, "body").unwrap_or(""));
     match there(val(v, "diff")).filter(|_| resend) {
         Some(d) => out += &diff_card(c.id, d, title, body, c.all),
-        None => out += &body_card("나갈 글", title, body),
+        None => out += &body_card("보낼 글", title, body),
     }
 
     // 칸 줄은 단추 바로 위다(무엇이 어디로 얼마나 나가는지 보고 누른다)
@@ -743,11 +732,11 @@ pub fn libretto_check(c: &LibCheck<'_>, did: Option<&str>, today: Date) -> R<(St
     }
     let lowered = count(v, "lowered");
     if lowered > 0 {
-        rows.push(field("내린 소제목", &format!("{lowered}개. 리베레토는 소제목을 ## 부터 받아 한 단계씩 내렸어요")));
+        rows.push(field("내린 소제목", &format!("{lowered}개(한 단계씩 낮춤)")));
     }
     let marks = count(v, "marks");
     if marks > 0 {
-        rows.push(field("확인 표시", &format!("{marks}곳. 리베레토에서 고치기 전에는 공개되지 않아요")));
+        rows.push(field("확인 표시", &format!("{marks}곳. 리베레토에서 수정해야 공개할 수 있어요")));
     }
     if let Some(l) = last {
         rows.push(field("받은 때", &when(txt(l, "done_at"), today).unwrap_or_default()));
@@ -763,17 +752,17 @@ pub fn libretto_check(c: &LibCheck<'_>, did: Option<&str>, today: Date) -> R<(St
         if resend {
             attrs.push(("resend", "true"));
         }
-        acts += &act("send", &attrs, if resend { "고친 글 보내기" } else { "리베레토로 보내기" }, true);
+        acts += &act("send", &attrs, if resend { "수정한 글 보내기" } else { "리베레토로 보내기" }, true);
     }
-    // 이번에는 안 보냄: 막는 까닭이 있어도(예: 민감 태그를 붙임) 묻지 않게 할 수 있다. 이미 안 보내기로 한 판이면 없다
+    // 이번에는 보내지 않기: 막는 까닭이 있어도(예: 민감 태그를 붙임) 묻지 않게 할 수 있다. 이미 안 보내기로 한 판이면 없다
     if resend && !skipped {
-        acts += &act("skip", &[("item", c.id), ("version", version.as_str())], "이번에는 안 보냄", false);
+        acts += &act("skip", &[("item", c.id), ("version", version.as_str())], "이번에는 보내지 않기", false);
     }
     if let Some(u) = last.and_then(|l| away(txt(l, "url"))) {
         acts += &open_link(&u);
     }
     if resend && !skipped && !acts.is_empty() {
-        out += &note_line("안 보내면 노트를 또 고칠 때까지 묻지 않아요.");
+        out += &note_line("안 보내면 노트를 다시 수정할 때까지 묻지 않아요.");
     }
     out += &acts_row(&acts);
     Ok((head.to_owned(), out + "</section></div>"))
@@ -784,9 +773,9 @@ fn diff_card(id: &str, d: &Value, title: &str, body: &str, all: bool) -> String 
     let t = there(val(d, "title")).map(|t| (txt(t, "before").unwrap_or(""), txt(t, "after").unwrap_or("")));
     let n = count(d, "count");
     let note = match (n, t.is_some()) {
-        (0, true) => "지난번에 보낸 글과 견줌, 제목만".to_owned(),
-        (n, true) => format!("지난번에 보낸 글과 견줌, 제목과 {n}곳"),
-        (n, false) => format!("지난번에 보낸 글과 견줌, {n}곳"),
+        (0, true) => "지난번에 보낸 글과 비교: 제목만".to_owned(),
+        (n, true) => format!("지난번에 보낸 글과 비교: 제목과 {n}곳"),
+        (n, false) => format!("지난번에 보낸 글과 비교: {n}곳"),
     };
     let here = format!("/libretto/send/{id}");
     let seg_a = |href: String, word: &str, on: bool| {
@@ -837,12 +826,12 @@ pub fn libretto_sent(s: &LibSent<'_>, did: Option<&str>, today: Date) -> R<(Stri
         && changed_of(s.resends).iter().any(|r| int(r, "send").as_deref() == Some(s.id))
     {
         intro += &format!(
-            r#"<p class="m">보낸 뒤 노트를 고쳤어요. 리베레토 글은 그대로예요. <a href="/libretto/send/{}">달라진 곳 보기</a></p>"#,
+            r#"<p class="m">보낸 뒤 노트를 수정했어요. 리베레토 글은 그대로예요. <a href="/libretto/send/{}">달라진 곳 보기</a></p>"#,
             e(item)
         );
     }
     out += &format!("<div>{intro}</div>");
-    out += &body_card(if state == "done" { "보낸 글" } else { "나갈 글" }, txt(row, "title").unwrap_or(""), txt(row, "body").unwrap_or(""));
+    out += &body_card(if state == "done" { "보낸 글" } else { "보낼 글" }, txt(row, "title").unwrap_or(""), txt(row, "body").unwrap_or(""));
 
     let mut rows = vec![field("상태", lib_state(state))];
     if state != "done" && state != "cancelled" {
@@ -864,10 +853,10 @@ pub fn libretto_sent(s: &LibSent<'_>, did: Option<&str>, today: Date) -> R<(Stri
         if let Some(dt) = txt(row, "detail").filter(|d| !d.trim().is_empty()) {
             why.push_str(&format!(" | {dt}"));
         }
-        rows.push(field("까닭", &why));
+        rows.push(field("이유", &why));
     }
     if let Some(a) = txt(row, "answer") {
-        rows.push(field("받은 답", answer_text(a)));
+        rows.push(field("응답", answer_text(a)));
     }
     if state == "done"
         && let Some(t) = when(txt(row, "done_at"), today)
@@ -955,7 +944,7 @@ pub fn libretto_side_card(s: &LibSide<'_>, today: Date) -> String {
             let warn = if again.is_some_and(|a| !yes(a, "skipped")) {
                 Some(EDITED)
             } else if held_now {
-                Some("고를 글 있음")
+                Some("선택 필요")
             } else {
                 None
             };
@@ -1036,16 +1025,16 @@ mod tests {
         let page = libretto_home(&h, None, DAY).unwrap();
         assert!(page.contains(r#"<span class="hpill m">꺼짐</span>"#), "{page}");
         assert!(page.contains(r#"data-lib="switch" data-on="true">연결 켜기</button>"#), "{page}");
-        assert!(!page.contains("손볼 글"), "{page}");
+        assert!(!page.contains("확인할 글"), "{page}");
         let on =
             j(r#"{"on": true, "site": "https://lib.example", "token": true, "ready": true, "last_done": "2026-12-28T05:00:00+00:00"}"#);
         let open =
             j(r#"[{"id": 9, "state": "stopped", "title": "<멈춘 글>", "error": "bad_token", "tried_at": "2026-12-29T01:00:00+00:00"}]"#);
         let sends = j(
-            r#"[{"id": 9, "state": "stopped", "title": "멈춘 글"}, {"id": 7, "state": "done", "title": "목록 밖 글", "doc": "d7", "url": "https://lib.example/admin/d7", "answer": "accepted", "item_id": 70}, {"id": 5, "state": "done", "title": "나온 글", "doc": "d5"}]"#,
+            r#"[{"id": 9, "state": "stopped", "title": "멈춘 글"}, {"id": 7, "state": "done", "title": "목록 밖 글", "doc": "d7", "url": "https://lib.example/admin/d7", "answer": "accepted", "item_id": 70}, {"id": 5, "state": "done", "title": "공개한 글", "doc": "d5"}]"#,
         );
         let posts = j(
-            r#"{"read_at": "2026-12-29T01:30:00+00:00", "reading": false, "answer": {"from": "2026-12-22", "to": "2026-12-28", "posts": [{"doc": "d5", "state": "published", "title": "나온 글", "page": "https://lib.example/p/d5", "admin": "https://lib.example/admin/d5", "published": "2026-12-27T01:00:00+00:00", "opens": 12}, {"doc": null, "state": "draft", "title": "쓰는 글", "admin": "https://lib.example/admin/x", "blanks": ["요약"], "edited": "2026-12-28T01:00:00+00:00"}, {"doc": "d3", "state": "dropped", "title": "버린 글", "admin": "https://lib.example/admin/d3"}]}}"#,
+            r#"{"read_at": "2026-12-29T01:30:00+00:00", "reading": false, "answer": {"from": "2026-12-22", "to": "2026-12-28", "posts": [{"doc": "d5", "state": "published", "title": "공개한 글", "page": "https://lib.example/p/d5", "admin": "https://lib.example/admin/d5", "published": "2026-12-27T01:00:00+00:00", "opens": 12}, {"doc": null, "state": "draft", "title": "쓰는 글", "admin": "https://lib.example/admin/x", "blanks": ["요약"], "edited": "2026-12-28T01:00:00+00:00"}, {"doc": "d3", "state": "dropped", "title": "버린 글", "admin": "https://lib.example/admin/d3"}]}}"#,
         );
         let resends = j(r#"[{"item_id": 70, "send": 7, "title": "고친 노트", "doc": "d7", "changed": true}]"#);
         let h = LibHome { state: &on, open: &open, sends: &sends, posts: &posts, resends: &resends };
@@ -1054,16 +1043,16 @@ mod tests {
         assert!(page.contains(r#"data-lib="switch" data-on="false">연결 끄기</button>"#));
         assert!(page.contains("리베레토 연결을 켰어요"));
         let at = |s: &str| page.find(s).unwrap_or_else(|| panic!("{s} 없음: {page}"));
-        assert!(at("손볼 글") < at("나온 글") && at("나온 글") < at("버린 글") && at("버린 글") < at("보낸 글 <span"), "{page}");
+        assert!(at("확인할 글") < at("공개한 글") && at("공개한 글") < at("버린 글") && at("버린 글") < at("보낸 글 <span"), "{page}");
         assert!(page.contains(r#"<a class="lr" href="/libretto/sends/9" rel="noreferrer"><span class="lt">&lt;멈춘 글&gt; <span class="state blocked">멈춤</span></span><small>토큰 거절 | 10:00</small>"#), "{page}");
-        assert!(page.contains(r#"href="/libretto/send/70""#) && page.contains(r#"<span class="state decision">보낸 뒤 고침</span>"#));
+        assert!(page.contains(r#"href="/libretto/send/70""#) && page.contains(r#"<span class="state decision">보낸 뒤 수정함</span>"#));
         assert!(page.contains(r#"href="https://lib.example/admin/x""#) && page.contains("요약 남음 | 리베레토에서 마무리"));
-        assert!(page.contains(r#"href="https://lib.example/p/d5""#) && page.contains("12/27 공개 | 12번 읽음 | 노트에서 보냄"));
-        assert!(page.contains(r#"<p class="m">읽음은 12/22부터 12/28까지</p><ul class="lrows">"#), "{page}");
+        assert!(page.contains(r#"href="https://lib.example/p/d5""#) && page.contains("12/27 공개 | 조회 12 | 노트에서 보냄"));
+        assert!(page.contains(r#"<p class="m">조회수는 12/22~12/28</p><ul class="lrows">"#), "{page}");
         // 목록에 있는 글은 보낸 글에 다시 없다
         let sent = &page[at("보낸 글 <span")..];
-        assert!(sent.contains("목록 밖 글") && !sent.contains(">나온 글<"), "{sent}");
-        assert!(page.contains("글 목록</span> 3편 | 10:30에 받음"), "{page}");
+        assert!(sent.contains("목록 밖 글") && !sent.contains(">공개한 글<"), "{sent}");
+        assert!(page.contains("글 목록</span> 3편 | 10:30에 불러옴"), "{page}");
     }
 
     #[test]
@@ -1097,13 +1086,14 @@ mod tests {
         );
         let posts = j(r#"{"answer": {"posts": [{"doc": "d7", "state": "published"}]}}"#);
         let (head, page) = libretto_check(&LibCheck { id: "42", preview: &preview, posts: &posts, all: false }, None, DAY).unwrap();
-        assert_eq!(head, "고친 글 다시 보내기");
-        assert!(page.contains("공개한 글은 그대로 있어요"), "{page}");
-        assert!(page.contains(r#"<p class="m">지난번에 보낸 글과 견줌, 제목과 1곳</p><div class="seg kinds""#), "{page}");
+        assert_eq!(head, "수정한 글 다시 보내기");
+        assert!(page.contains("공개한 글은 그대로예요"), "{page}");
+        assert!(page.contains(r#"<p class="m">지난번에 보낸 글과 비교: 제목과 1곳</p><div class="seg kinds""#), "{page}");
         assert!(page.contains(r#"<del><span class="vh">빠진 글 </span>라</del><ins><span class="vh">들어간 글 </span>다</ins>"#), "{page}");
         assert!(!page.contains(">x<"), "모르는 조각은 버린다");
         assert!(
-            page.contains(r#"data-resend="true">"#) && page.contains(r#"data-lib="skip" data-item="42" data-version="4">이번에는 안 보냄"#)
+            page.contains(r#"data-resend="true">"#)
+                && page.contains(r#"data-lib="skip" data-item="42" data-version="4">이번에는 보내지 않기"#)
         );
         assert!(page.contains(r#"href="https://lib.example/admin/d7""#));
         let (_, all) = libretto_check(&LibCheck { id: "42", preview: &preview, posts: &posts, all: true }, None, DAY).unwrap();
@@ -1145,7 +1135,7 @@ mod tests {
         assert!(new.contains(r#"<a class="btn" href="/libretto/send/42">"#) && new.contains("리베레토로 보내기"), "{new}");
         let stuck = side(&j(r#"[{"id": 9, "state": "retry"}]"#), &empty, &null);
         assert!(
-            stuck.contains(r#"<span class="state decision">다시 보낼 차례</span>"#) && stuck.contains(r#"href="/libretto/sends/9""#),
+            stuck.contains(r#"<span class="state decision">재전송 대기</span>"#) && stuck.contains(r#"href="/libretto/sends/9""#),
             "{stuck}"
         );
         let posts = j(
@@ -1156,7 +1146,7 @@ mod tests {
             &j(r#"[{"item_id": 42, "changed": true}]"#),
             &posts,
         );
-        assert!(done.contains("리베레토 공개 | 12/27 공개 | 4번 읽음 | 보낸 뒤 고침 | 글의 원본은 리베레토"), "{done}");
+        assert!(done.contains("리베레토 공개 | 12/27 공개 | 조회 4 | 보낸 뒤 수정함 | 글의 원본은 리베레토"), "{done}");
         assert!(
             done.contains(r#"href="/libretto/send/42">달라진 곳 보기"#) && done.contains(r#"href="https://lib.example/p/d7""#),
             "{done}"

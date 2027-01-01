@@ -51,7 +51,7 @@ fn note_prints_as_text_only() {
     for scheme in ["light", "dark"] {
         p.call("Emulation.setEmulatedMedia", json!({"media": "print", "features": [{"name": "prefers-color-scheme", "value": scheme}]}));
         let got = p.eval(SEEN);
-        a.eq((got["nav"].clone(), got["menu"].clone()), (json!(false), json!(false)), format!("{scheme}: 메뉴와 더 보기가 빠진다"));
+        a.eq((got["nav"].clone(), got["menu"].clone()), (json!(false), json!(false)), format!("{scheme}: 메뉴와 더보기가 빠진다"));
         a.eq(
             (got["title"].clone(), got["body"].clone(), got["links"].clone()),
             (json!(true), json!(true), json!(true)),

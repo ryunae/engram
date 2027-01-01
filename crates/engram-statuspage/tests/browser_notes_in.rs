@@ -319,7 +319,7 @@ fn opened_note_carries_the_list_condition_in_its_address() {
                   r = c.getBoundingClientRect(), v = s.getBoundingClientRect();
                   return [li.length, li.findIndex(x => x.contains(c)), s.querySelectorAll('li.out').length, s.querySelector('p.more')?.textContent ?? null,
                           r.top >= v.top && r.bottom <= v.bottom, location.search, scrollY]; })()"#;
-            a.eq(p.eval(tail), json!([51, 50, 1, "50개 더 보기 50/120개 표시", true, "", 0]), "읽은 줄 밖의 지금 노트는 목록 끝에");
+            a.eq(p.eval(tail), json!([51, 50, 1, "50개 더보기 50/120개 표시", true, "", 0]), "읽은 줄 밖의 지금 노트는 목록 끝에");
             a.ok(p.visible(".crumb") && p.rect(".crumb").y < p.rect(".dochead").y, "빵부스러기는 제목 위");
             shot(&mut p, &format!("{width}-home"));
             // 「더 보기」 는 쪽을 옮기지 않고 다음 줄만 덧붙인다. 따로 서 있던 지금 노트는 제자리(60번째)로 가고, 주소에 줄 수가 실린다
@@ -328,8 +328,8 @@ fn opened_note_carries_the_list_condition_in_its_address() {
             let more = p.eval(tail);
             a.eq(
                 (more[0].clone(), more[1].clone(), more[2].clone(), more[3].clone(), more[5].clone(), more[6].clone()),
-                (json!(100), json!(59), json!(0), json!("50개 더 보기 100/120개 표시"), json!("?in=project%3A5&in=n%3A100"), json!(0)),
-                format!("더 보기로 덧붙인 목록 {more}"),
+                (json!(100), json!(59), json!(0), json!("50개 더보기 100/120개 표시"), json!("?in=project%3A5&in=n%3A100"), json!(0)),
+                format!("더보기로 덧붙인 목록 {more}"),
             );
             // 정렬을 바꿔도 노트 화면에 머문다. 주소의 `in` 만 바뀌고 목록을 그 정렬로 다시 읽는다
             p.click(".nlh .nsort summary");

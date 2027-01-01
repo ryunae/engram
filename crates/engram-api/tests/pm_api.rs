@@ -1,4 +1,4 @@
-//! PM 연결(마이그레이션 129). PM 토큰(범위 pm)은 GET /pm/projects·/pm/project·/pm/timeline 과 POST /pm/record 만 되고, 연결이 열려 있을 때만 답한다.
+//! PM 연결(마이그레이션 130). PM 토큰(범위 pm)은 GET /pm/projects·/pm/project·/pm/timeline 과 POST /pm/record 만 되고, 연결이 열려 있을 때만 답한다.
 //! 처음엔 닫혀 있고(404 connection_off), 다른 길은 403 token_scope 다. 가린 프로젝트와 할 일은 없는 것처럼 빠진다.
 //! 확정한 점검은 작업일지 한 줄로 남고 같은 열쇠는 한 번만 든다. 답의 모양은 `engram-link` 의 `contract/pm/` 예시와 견준다.
 //! 예시 자료는 지어낸 것이다.

@@ -115,7 +115,7 @@ fn notes_tree_recent_branch_lists_opened_notes() {
         }
         let branch = ".ntr details[data-k='recent']";
         a.eq(p.eval(&format!("document.querySelector(\"{branch}\").open")), json!(false), "처음에는 접혀 있다");
-        a.eq(p.attr(&format!("{branch} > summary > a.tl"), "href"), Some("/notes?sort=edited".to_owned()), "줄은 최근 고친 순 목록으로");
+        a.eq(p.attr(&format!("{branch} > summary > a.tl"), "href"), Some("/notes?sort=edited".to_owned()), "줄은 최근 수정순 목록으로");
         // 접는 표시(줄 맨 앞)를 눌러 편다. 손가락 기기에서는 그 자리가 줄 높이만큼 넓다
         let r = p.rect(&format!("{branch} > summary"));
         let (x, y) = (r.x + if phone { r.h / 2.0 } else { 9.0 }, r.y + r.h / 2.0);

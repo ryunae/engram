@@ -88,6 +88,8 @@ const NO_HOME: &str = "프로젝트 없음";
 const NOTE_TYPES: [&str; 4] = [RETRO, "메모", "지식", "작업일지"];
 const NOTE_CHIPS: [&str; 2] = ["메모", "지식"]; // 회고는 노트 화면이 아니라 /retro 에 있다
 const IMPORT_NOTE_TYPE: &str = "볼트 노트";
+/// 기억 노트의 양식 이름. 쓰기와 수락은 기억 화면에서만 한다.
+const MEMORY_TYPE: &str = "기억";
 const LONG_BODY: &str = "본문이 길어 화면에서는 수정할 수 없어요. 봇이나 CLI로 수정해 주세요.";
 const SAID: &str = r#"<p class="said" role="status"></p>"#;
 const SUBKINDS: [(&str, &str); 6] =
@@ -431,7 +433,7 @@ fn before_text(it: &Value) -> R<Option<String>> {
     let Some(first) = list.first() else { return Ok(None) };
     let title = text_or(get(first, "title")?, "제목 없음")?;
     let title: String = if title.chars().count() > 16 { title.chars().take(16).collect::<String>() + "..." } else { title.to_owned() };
-    Ok(Some(if list.len() > 1 { format!("앞일: {title} 외 {}", list.len() - 1) } else { format!("앞일: {title}") }))
+    Ok(Some(if list.len() > 1 { format!("먼저 할 일: {title} 외 {}", list.len() - 1) } else { format!("먼저 할 일: {title}") }))
 }
 
 /// 할 일 줄 곁 글(`.badge`). 막힌 일이면 맨 앞에 종류 칩(막힘, 보류, 결정 대기. 칩은 이 예외에만), `text`(날짜, 미룸 같은 흐린 글),
@@ -563,7 +565,7 @@ fn add_form(day: Option<&str>, today: Date, projects: &Value, project: Option<&V
         None => false,
     };
     let label = match project {
-        Some(p) if who => format!("이 {} 이어진 할 일 추가 | 내일 전화", if is(get(p, "subkind")?, "place") { "장소와" } else { "사람과" }),
+        Some(p) if who => format!("이 {} 관련된 할 일 추가 | 내일 전화", if is(get(p, "subkind")?, "place") { "장소와" } else { "사람과" }),
         Some(p) => format!("이 {}에 할 일 추가 | 내일 초안", if is(get(p, "subkind")?, "area") { "영역" } else { "프로젝트" }),
         None if day.is_some_and(|d| !d.is_empty()) => "할 일 추가 | 내일 +프로젝트".to_owned(),
         None => format!("{INBOX}에 추가 | 우유 사기"),
@@ -757,7 +759,7 @@ pub(crate) fn trows(class: &str, head: &[&str], rows: &[TRow], more: &str) -> St
     let more = if folded == 0 || more.is_empty() {
         String::new()
     } else {
-        format!(r#"<details id="{}" class="moresw"><summary>그 밖 {folded}</summary></details>"#, e(more))
+        format!(r#"<details id="{}" class="moresw"><summary>{folded}개 더보기</summary></details>"#, e(more))
     };
     format!(
         r#"<ul class="trows {}"><li class="th" aria-hidden="true"><span>이름</span><span class="trc">{th}</span></li>{li}</ul>{more}"#,
@@ -779,11 +781,11 @@ pub(crate) fn switch(door: &str, label: &str, on: bool) -> String {
 /// 칸 하나는 44px 보다 작아 띠 전체가 누름 대상이다.
 pub(crate) fn ustrip(name: &str, now: (&str, &str), days: &[(&str, String)], ends: (&str, &str), summary: &str, body: &str) -> String {
     let cells: String = days.iter().map(|(cls, title)| format!(r#"<li class="{cls}" title="{}"></li>"#, e(title))).collect();
+    // 낱말이 비었으면(정상) 이름만 둔다
+    let word = if now.1.is_empty() { String::new() } else { format!(r#"<span class="{}">{}</span>"#, now.0, e(now.1)) };
     format!(
-        r#"<details class="ustrip"><summary><span class="uh"><b>{}</b><span class="{}">{}</span></span><ol class="ubars" aria-label="{}">{cells}</ol><span class="ux"><span>{}</span><span>{}</span><span>{}</span></span></summary>{body}</details>"#,
+        r#"<details class="ustrip"><summary><span class="uh"><b>{}</b>{word}</span><ol class="ubars" aria-label="{}">{cells}</ol><span class="ux"><span>{}</span><span>{}</span><span>{}</span></span></summary>{body}</details>"#,
         e(name),
-        now.0,
-        e(now.1),
         e(summary),
         e(ends.0),
         e(summary),
@@ -1054,18 +1056,18 @@ mod tests {
         assert_eq!(alarm_strip(&[]), "");
         let one = alarm_strip(&["백업 장애".to_owned()]);
         assert_eq!(one, r#"<a class="alarm" href="/status" role="status"><b>시스템 확인 필요</b><span>백업 장애</span></a>"#);
-        let lines = ["완전 삭제 스위치 열림 41일째", "30일 넘게 안 고친 지식 노트 4개", "\"따옴표\" 장애"].map(str::to_owned);
+        let lines = ["완전 삭제 스위치 열림 41일째", "30일 넘게 수정 안 한 지식 노트 4개", "\"따옴표\" 장애"].map(str::to_owned);
         assert_eq!(
             alarm_strip(&lines),
             concat!(
-                r#"<a class="alarm" href="/status#stale" role="status" title="30일 넘게 안 고친 지식 노트 4개"#,
+                r#"<a class="alarm" href="/status#stale" role="status" title="30일 넘게 수정 안 한 지식 노트 4개"#,
                 "\n&quot;따옴표&quot; 장애\n완전 삭제 스위치 열림 41일째",
-                r#"" aria-label="시스템 확인 필요: 30일 넘게 안 고친 지식 노트 4개, &quot;따옴표&quot; 장애, 완전 삭제 스위치 열림 41일째">"#,
-                r#"<b>시스템 확인 필요</b><span>30일 넘게 안 고친 지식 노트 4개 외 2건</span></a>"#
+                r#"" aria-label="시스템 확인 필요: 30일 넘게 수정 안 한 지식 노트 4개, &quot;따옴표&quot; 장애, 완전 삭제 스위치 열림 41일째">"#,
+                r#"<b>시스템 확인 필요</b><span>30일 넘게 수정 안 한 지식 노트 4개 외 2건</span></a>"#
             ),
-            "늘 켜진 삭제 스위치 줄은 뒤로, 나머지는 받은 순서대로. 보이는 줄이 낡은 지식 노트면 그 목록으로 간다"
+            "늘 켜진 삭제 스위치 줄은 뒤로, 나머지는 받은 순서대로. 보이는 줄이 오래된 지식 노트면 그 목록으로 간다"
         );
-        let other = alarm_strip(&["백업 장애".to_owned(), "30일 넘게 안 고친 지식 노트 4개".to_owned()]);
+        let other = alarm_strip(&["백업 장애".to_owned(), "30일 넘게 수정 안 한 지식 노트 4개".to_owned()]);
         assert!(other.starts_with(r#"<a class="alarm" href="/status" "#), "보이는 줄이 다른 것이면 시스템 화면 맨 위로 {other}");
     }
 

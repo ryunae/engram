@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// 목록은 이만큼씩 끊어 보이고 「더 보기」로 이만큼 더 연다(폰에서 한 화면이 수만 px 로 길어지지 않게).
+/// 목록은 이만큼씩 끊어 보이고 「더보기」로 이만큼 더 연다(폰에서 한 화면이 수만 px 로 길어지지 않게).
 pub const PAGE_ROWS: usize = 50;
 /// API 가 한 번에 주는 노트 수의 끝(limit 상한). 이보다 많이 펼 때는 offset 으로 나눠 받는다.
 pub const NOTES_CHUNK: usize = 200;
@@ -13,7 +13,7 @@ pub const SEARCH_MAX: usize = 1000;
 /// 검색을 거르는 종류(쿼리 `k`)와 화면에 적는 말.
 pub const SEARCH_KINDS: [(&str, &str); 3] = [("task", "할 일"), ("event", "일정"), ("note", "노트")];
 /// 노트 목록 정렬(쿼리 `sort`)과 화면에 적는 말. 맨 앞이 기본(남긴 때)이고 주소에 싣지 않는다.
-pub const NOTE_SORTS: [(&str, &str); 4] = [("made", "만든 순"), ("edited", "최근 고친 순"), ("title", "제목순"), ("links", "연결 많은 순")];
+pub const NOTE_SORTS: [(&str, &str); 4] = [("made", "만든 순"), ("edited", "최근 수정순"), ("title", "제목순"), ("links", "연결 많은 순")];
 /// 쓴 사람 고르기(쿼리 `who`)와 화면에 적는 말. 맨 앞이 기본(내 글: 남긴 이름표가 소유자)이고 주소에 싣지 않는다.
 /// `bot` 은 소유자가 아닌 이름표 전부, `all` 은 거르지 않는다.
 pub const NOTE_WHO: [(&str, &str); 3] = [("", "내 글"), ("bot", "봇 글"), ("all", "전체")];
@@ -65,7 +65,7 @@ fn note_li(it: &Value, owner: &Value, year: Option<&str>, from: &str, cur: bool,
     if let Value::Str(t) = get(it, "edited_at")?
         && let Some(d) = t.get(..10)
     {
-        meta += &format!(" | 고침 {}", md_y(d, year)?);
+        meta += &format!(" | 수정 {}", md_y(d, year)?);
     }
     let excerpt = ex_span(it)?;
     let others = tag_spans(items(tags)?.iter().filter(|t| !is(t, &kind)), by_bot(it, owner)?)?;
@@ -135,7 +135,7 @@ pub(super) fn crumb(it: &Value, owner: &Value) -> R<String> {
         path.push(("project", "0".to_owned(), "정리 안 됨".to_owned()));
     }
     let links: Vec<String> = path.iter().map(|(k, id, name)| format!(r#"<a href="/notes?{k}={id}{who}">{}</a>"#, e(name))).collect();
-    Ok(format!(r#"<div class="crumb" role="navigation" aria-label="사는 곳">{}</div>"#, links.join(r#"<span class="m">&gt;</span>"#)))
+    Ok(format!(r#"<div class="crumb" role="navigation" aria-label="위치">{}</div>"#, links.join(r#"<span class="m">&gt;</span>"#)))
 }
 
 /// 목록의 이름(목록 칸 머리, 노트 1-4): 건 조건을 나무의 가지 이름으로 읽는다. 조건이 없으면 「전체」(쓴 사람이 봇이면 「봇이 쓴 글」)다.
@@ -159,7 +159,7 @@ fn list_name(tree: &Value, tags: &[String], q: Option<&str>, narrow: &[(&str, &s
     if narrow.iter().any(|(k, _)| matches!(*k, "from" | "to")) {
         parts.push("기간".to_owned());
     }
-    parts.extend(q.filter(|q| !q.is_empty()).map(|q| format!("찾기 '{q}'")));
+    parts.extend(q.filter(|q| !q.is_empty()).map(|q| format!("검색 '{q}'")));
     match (parts.is_empty(), who) {
         (false, _) => parts.join(", "),
         (true, "bot") => "봇이 쓴 글".to_owned(),
@@ -281,8 +281,8 @@ fn shown(data: &Value) -> R<Shown<'_>> {
 /// 1200px 부터 보이고 그보다 좁으면 숨는다(page.css). 「목록」 단추로 접는 것은 edit.js 다.
 ///
 /// 목록 칸(노트 1-4): 머리에 목록 이름과 수(누르면 그 목록의 `/notes`), 정렬·쓴 사람 고르기(이 노트 화면에 머문 채 `in=` 만 바뀐다),
-/// 끝에 「더 보기」(`in=n:<줄 수>`, edit.js 가 다음 줄만 덧붙인다)가 선다. `it` 은 지금 노트다(버전 관리 화면은 없다).
-/// `page` 는 이 틀이 선 화면의 주소다(`/item/<id>`, 편집기는 `/item/<id>/edit`·`/notes/new`). 정렬·쓴 사람·더 보기가 그 화면에 머문다.
+/// 끝에 「더보기」(`in=n:<줄 수>`, edit.js 가 다음 줄만 덧붙인다)가 선다. `it` 은 지금 노트다(버전 관리 화면은 없다).
+/// `page` 는 이 틀이 선 화면의 주소다(`/item/<id>`, 편집기는 `/item/<id>/edit`·`/notes/new`). 정렬·쓴 사람·더보기가 그 화면에 머문다.
 /// 나무는 이 노트가 사는 가지를 표시하고, 노트가 읽은 줄 밖에 있으면(목록이 더 길 때만) 그 줄을 목록 끝에 따로 붙인다.
 ///
 /// 좁은 화면(1200px 아래, 노트 1-7)에서는 나무가 숨고 목록 칸은 머리의 목록 이름 한 줄만 남아 「목록으로 돌아가기」 가 된다(page.css).
@@ -392,7 +392,7 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
     } else {
         let list: String = more.iter().map(|t| chip(t, &format!("{t} {}", n_of(t)))).collect();
         format!(
-            r#"<details class="tags"><summary class="chip">태그 더 보기 {}</summary><div class="chips">{list}</div></details>"#,
+            r#"<details class="tags"><summary class="chip">태그 더보기 {}</summary><div class="chips">{list}</div></details>"#,
             more.len()
         )
     };
@@ -439,10 +439,10 @@ pub fn notes_page(data: &Value, tags: &[String], q: Option<&str>, owner: &Value)
         + &drawn
         + &up
         + &format!(
-            // 머리는 두 줄: 검색, 거르는 줄(태그 한 줄 + 「태그 더 보기」 + 「정렬/거르기」). 한 줄 쓰기는 접혀 있고 [+] 단추(edit.js)가 검색 아래에 편다.
+            // 머리는 두 줄: 검색, 거르는 줄(태그 한 줄 + 「태그 더보기」 + 「정렬/거르기」). 한 줄 쓰기는 접혀 있고 [+] 단추(edit.js)가 검색 아래에 편다.
             // 「정렬/거르기」 를 펴면 정렬, 쓴 사람, 거르기, 끊긴 링크, 기억, 틀 관리가 나온다. 옆의 수는 지금 건 것(쓴 사람과 거르기)이다. 편 것은 1분 새로 고침에도 남는다(id).
             // 「틀 관리」 는 노트의 틀(칸을 정해 둔 양식)을 만들고 고치는 화면
-            r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}<details class="nopt" id="nopt"><summary class="chip">정렬/거르기{}</summary><div class="nopts">{view}{whose}{narrowing}{dangle}<a class="chip" href="/memory">기억</a><a class="chip" href="/types">틀 관리</a></div></details></div></div>{body}{cap}</div>"#,
+            r#"<div class="sheet"><div class="nhead">{form}{}<div class="nbar"><div class="chips">{}</div>{fold}<details class="nopt" id="nopt"><summary class="chip">정렬/필터{}</summary><div class="nopts">{view}{whose}{narrowing}{dangle}<a class="chip" href="/memory">기억</a><a class="chip" href="/types">양식 관리</a></div></details></div></div>{body}{cap}</div>"#,
             note_line(tag_of(tags)),
             chips.concat(),
             if look.is_empty() { String::new() } else { format!(" {}", look.len()) }
@@ -497,10 +497,10 @@ fn filter_fold(data: &Value, now: &[(&str, &str)], hidden: &str, clear: &str) ->
     let n = if now.is_empty() { String::new() } else { format!(" {}", now.len()) };
     let wipe = if now.is_empty() { String::new() } else { format!(r#"<a class="chip" href="{}">지우기</a>"#, e(clear)) };
     Ok(format!(
-        r#"<details class="nfil" id="nfil"><summary class="chip">거르기{n}</summary><form class="nfilf fields" method="get" action="/notes">{hidden}{}{}{}<label>기간 <input type="date" name="from" value="{}" aria-label="기간 시작"></label><label>~ <input type="date" name="to" value="{}" aria-label="기간 끝"></label><button>거르기</button>{wipe}</form></details>"#,
+        r#"<details class="nfil" id="nfil"><summary class="chip">필터{n}</summary><form class="nfilf fields" method="get" action="/notes">{hidden}{}{}{}<label>기간 <input type="date" name="from" value="{}" aria-label="기간 시작"></label><label>~ <input type="date" name="to" value="{}" aria-label="기간 끝"></label><button>적용</button>{wipe}</form></details>"#,
         select("area", "영역", &areas),
         select("project", "프로젝트", &projects),
-        select("type", "틀", &types),
+        select("type", "양식", &types),
         e(at_now("from")),
         e(at_now("to"))
     ))
@@ -603,7 +603,7 @@ fn missing_sections(got: &Value) -> R<Vec<Value>> {
         .collect())
 }
 
-/// 목록 끝의 「더 보기」. 보인 수가 전체보다 적을 때만 나온다. `cap` 에 이른 뒤에는 링크 대신 좁혀 보라는 말을 낸다.
+/// 목록 끝의 「더보기」. 보인 수가 전체보다 적을 때만 나온다. `cap` 에 이른 뒤에는 링크 대신 좁혀 보라는 말을 낸다.
 /// 노트 목록에서는 누르면 쪽을 옮기지 않고 다음 줄만 덧붙인다(edit.js). 스크립트가 없으면 이 링크로 간다.
 fn more_link(shown: usize, total: i128, cap: usize, href: impl Fn(usize) -> String) -> String {
     if total <= shown as i128 {
@@ -611,10 +611,10 @@ fn more_link(shown: usize, total: i128, cap: usize, href: impl Fn(usize) -> Stri
     }
     let note = format!("{shown}/{total}개 표시");
     if shown >= cap {
-        return format!(r#"<p class="m">{note} | 더 줄이려면 검색이나 태그로 좁혀 보세요</p>"#);
+        return format!(r#"<p class="m">{note} | 나머지는 검색해서 찾아 주세요</p>"#);
     }
     let next = (shown + PAGE_ROWS).min(cap);
-    format!(r#"<p class="more"><a class="chip" href="{}">{PAGE_ROWS}개 더 보기</a> <span class="m">{note}</span></p>"#, e(&href(next)))
+    format!(r#"<p class="more"><a class="chip" href="{}">{PAGE_ROWS}개 더보기</a> <span class="m">{note}</span></p>"#, e(&href(next)))
 }
 
 /// 비교용 이름: 소문자로 바꾸고 띄어쓰기와 `-_.`를 뺀 것. 이것이 같으면 표기만 다른 태그다.
@@ -658,7 +658,7 @@ fn similar_tags<'a>(all: &'a [Value], pairs: &[Value]) -> R<Vec<TagGroup<'a>>> {
         if !keys[..i].contains(&keys[i]) {
             let g: Vec<usize> = (i..all.len()).filter(|&j| keys[j] == keys[i]).collect();
             if g.len() > 1 {
-                push("표기만 다름", true, g);
+                push("표기만 다른 이름", true, g);
             }
         }
     }
@@ -670,7 +670,7 @@ fn similar_tags<'a>(all: &'a [Value], pairs: &[Value]) -> R<Vec<TagGroup<'a>>> {
             }
         }
         if g.len() > 1 {
-            push("품는 이름", false, g);
+            push("포함하는 이름", false, g);
         }
     }
     for p in pairs {
@@ -678,7 +678,7 @@ fn similar_tags<'a>(all: &'a [Value], pairs: &[Value]) -> R<Vec<TagGroup<'a>>> {
         if let (Some(a), Some(b)) = (spot("a")?, spot("b")?)
             && keys[a] != keys[b]
         {
-            push("자주 같이 붙음", false, vec![a.min(b), a.max(b)]);
+            push("자주 함께 쓰는 태그", false, vec![a.min(b), a.max(b)]);
         }
     }
     Ok(out)
@@ -705,9 +705,7 @@ fn similar_card(all: &[Value], pairs: &[Value]) -> R<String> {
     let body = if groups.is_empty() {
         r#"<p class="m">합칠 만한 태그가 없어요</p>"#.to_owned()
     } else {
-        format!(
-            r#"<p class="m">선택한 태그를 그중 맨 앞 이름으로 합쳐요. 표기만 다른 묶음은 모두 선택해 두었어요. 나머지 묶음은 합칠 태그를 선택해 주세요. '합치기'를 누르면 바뀔 항목을 먼저 보여 줘요.</p><ul class="simlist">{lines}</ul>"#
-        )
+        format!(r#"<p class="m">선택한 태그를 맨 앞 이름으로 합쳐요.</p><ul class="simlist">{lines}</ul>"#)
     };
     Ok(card_opt("note", "비슷한 이름", groups.len(), &body, Opt { anchor: "similar", ..Opt::default() }))
 }
@@ -899,7 +897,7 @@ fn type_pick(types: &Value) -> R<String> {
         return Ok(String::new());
     }
     Ok(format!(
-        r#"<select class="ntype" name="type" aria-label="틀" title="새 노트의 틀. 본문 틀이 있으면 빈 글 칸에 채워져요"><option value="">틀 없음</option>{opts}</select>"#
+        r#"<select class="ntype" name="type" aria-label="양식" title="양식에 본문이 있으면 빈 글 칸에 채워져요"><option value="">양식 없음</option>{opts}</select>"#
     ))
 }
 
@@ -946,8 +944,8 @@ pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value, back
     let live = |l: &Value| get(l, "auto").is_ok_and(truthy) && !get(l, "expired").is_ok_and(truthy);
     let (hold, held) = match shares {
         Value::List(rows) if !rows.iter().any(live) => ("", ""),
-        Value::List(_) => (r#" data-hold="share""#, "자동 반영 켜짐: 저장을 눌러야 나갑니다"),
-        _ => (r#" data-hold="unknown""#, "공유 상태를 읽지 못해 자동 저장을 껐어요. 저장을 눌러야 저장돼요"),
+        Value::List(_) => (r#" data-hold="share""#, "공유 링크에 바로 반영되는 노트라 자동 저장을 껐어요. 저장을 눌러 주세요"),
+        _ => (r#" data-hold="unknown""#, "공유 상태를 불러오지 못해 자동 저장을 껐어요. 저장을 눌러 주세요"),
     };
     let have: Vec<&str> = items(at(it, "tags")?)?.iter().map(s_of).collect::<R<_>>()?;
     let mut types: Vec<&str> = NOTE_CHIPS.to_vec();
@@ -955,7 +953,7 @@ pub fn note_edit(it: &Value, links: &Value, known: &Value, choices: &Value, back
     let linked = shown_links(links, &[])?;
     Ok(ned_form(Ned {
         open: format!(
-            r#"<form class="note ned fields" data-id="{id}" data-version="{}" data-idle="{NOTE_IDLE_SECS}"{hold} aria-label="노트 고치기">"#,
+            r#"<form class="note ned fields" data-id="{id}" data-version="{}" data-idle="{NOTE_IDLE_SECS}"{hold} aria-label="노트 수정">"#,
             id_of(it, "version")?
         ),
         area: format!(
@@ -999,7 +997,7 @@ mod tests {
         assert_eq!(
             type_pick(&types).unwrap(),
             concat!(
-                r#"<select class="ntype" name="type" aria-label="틀" title="새 노트의 틀. 본문 틀이 있으면 빈 글 칸에 채워져요"><option value="">틀 없음</option>"#,
+                r#"<select class="ntype" name="type" aria-label="양식" title="양식에 본문이 있으면 빈 글 칸에 채워져요"><option value="">양식 없음</option>"#,
                 r###"<option value="장&lt;소&gt;" data-body="## 한줄평&#10;&#10;- &quot;좋음&quot; &lt;b&gt; {{date}}">장&lt;소&gt;</option>"###,
                 r#"<option value="독서" data-body="">독서</option></select>"#
             )
@@ -1078,7 +1076,7 @@ mod tests {
         assert!(html.contains(r#"<a href="/item/7?in=tag%3A%EB%A9%94%EB%AA%A8&amp;in=who%3Abot">첫 &lt;b&gt;</a>"#), "{html}");
         assert!(html.contains(r#"<a href="/item/8?in=tag%3A%EB%A9%94%EB%AA%A8&amp;in=who%3Abot" aria-current="true">둘째</a>"#), "{html}");
         assert_eq!(html.matches(r#"aria-current="true""#).count(), 1, "{html}");
-        assert!(html.ends_with("</ul></aside>") && !html.contains("더 보기"), "{html}");
+        assert!(html.ends_with("</ul></aside>") && !html.contains("더보기"), "{html}");
         // 목록을 못 읽었으면 칸에 머리만 서고, 조건이 없으면 주소도 맨 모양이다(이름은 「전체」, 줄의 링크는 in=all)
         let bare = json::loads(&format!(r#"{{"tree": {tree}}}"#)).unwrap();
         let html = note_side(&bare, &[], None, &owner, "8", None, "/item/8").unwrap();
@@ -1092,7 +1090,7 @@ mod tests {
         assert_eq!(note_side(&data("null", &rows), &tags, None, &owner, "8", None, "/item/8").unwrap(), "");
     }
 
-    /// 목록 칸(노트 1-4): 지금 노트가 사는 가지를 나무가 표시하고, 목록이 읽은 줄보다 길면 「더 보기」 가 서며,
+    /// 목록 칸(노트 1-4): 지금 노트가 사는 가지를 나무가 표시하고, 목록이 읽은 줄보다 길면 「더보기」 가 서며,
     /// 지금 노트가 읽은 줄 밖에 있으면 목록 끝에 따로 붙는다. 다 읽은 목록에 없는 노트는 붙이지 않는다.
     #[test]
     fn note_side_marks_the_home_branch_and_keeps_the_open_note_in_sight() {
@@ -1128,7 +1126,7 @@ mod tests {
         assert!(html.contains(r#"<a href="/item/9?in=tag%3A%EB%A9%94%EB%AA%A8" aria-current="true">먼 &lt;노트&gt;</a>"#), "{html}");
         assert!(
             html.ends_with(concat!(
-                r#"</ul><p class="more"><a class="chip" href="/item/9?in=tag%3A%EB%A9%94%EB%AA%A8&amp;in=n%3A52">50개 더 보기</a> "#,
+                r#"</ul><p class="more"><a class="chip" href="/item/9?in=tag%3A%EB%A9%94%EB%AA%A8&amp;in=n%3A52">50개 더보기</a> "#,
                 r#"<span class="m">2/120개 표시</span></p></aside>"#
             )),
             "{html}"
@@ -1183,14 +1181,14 @@ mod tests {
         assert_eq!(home(&it), [pair("project", "7")]);
         assert_eq!(
             crumb(&it, &owner).unwrap(),
-            r#"<div class="crumb" role="navigation" aria-label="사는 곳"><a href="/notes?area=20">집</a><span class="m">&gt;</span><a href="/notes?project=7">가게</a></div>"#
+            r#"<div class="crumb" role="navigation" aria-label="위치"><a href="/notes?area=20">집</a><span class="m">&gt;</span><a href="/notes?project=7">가게</a></div>"#
         );
         // 영역만: 작은 영역이 먼저고 큰 영역이 앞에 선다
         let it = note(&format!(r#", "project_id": null, "areas": [{big}, {small}]"#));
         assert_eq!(home(&it), [pair("area", "21")]);
         assert_eq!(
             crumb(&it, &owner).unwrap(),
-            r#"<div class="crumb" role="navigation" aria-label="사는 곳"><a href="/notes?area=20">집</a><span class="m">&gt;</span><a href="/notes?area=21">부엌 &lt;b&gt;</a></div>"#
+            r#"<div class="crumb" role="navigation" aria-label="위치"><a href="/notes?area=20">집</a><span class="m">&gt;</span><a href="/notes?area=21">부엌 &lt;b&gt;</a></div>"#
         );
         // 프로젝트 칸이 영역을 가리키면 그 영역이다
         let it = note(
@@ -1202,7 +1200,7 @@ mod tests {
         assert_eq!(home(&it), [pair("project", "0"), pair("who", "bot")]);
         assert_eq!(
             crumb(&it, &owner).unwrap(),
-            r#"<div class="crumb" role="navigation" aria-label="사는 곳"><a href="/notes?project=0&amp;who=bot">정리 안 됨</a></div>"#
+            r#"<div class="crumb" role="navigation" aria-label="위치"><a href="/notes?project=0&amp;who=bot">정리 안 됨</a></div>"#
         );
         assert_eq!(note_home(&it, &Value::Null).unwrap(), [pair("project", "0")]);
     }
@@ -1215,7 +1213,7 @@ mod tests {
         assert_eq!(list_name(&tree, &[], None, &[], ""), "전체");
         assert_eq!(list_name(&tree, &[], None, &[], "bot"), "봇이 쓴 글");
         assert_eq!(list_name(&tree, &tags, None, &[("area", "20"), ("from", "2026-01-01")], "bot"), "메모, 집, 기간");
-        assert_eq!(list_name(&tree, &[], Some("차"), &[("project", "7"), ("type", "레시피")], ""), "가게, 레시피, 찾기 '차'");
+        assert_eq!(list_name(&tree, &[], Some("차"), &[("project", "7"), ("type", "레시피")], ""), "가게, 레시피, 검색 '차'");
         assert_eq!(list_name(&tree, &[], None, &[("project", "0")], ""), "정리 안 됨");
         assert_eq!(list_name(&tree, &[], None, &[("project", "99"), ("area", "98")], ""), "프로젝트, 영역");
     }
@@ -1428,12 +1426,12 @@ mod tests {
         assert_eq!(
             groups,
             [
-                ("표기만 다름", "Rust,rust,r-ust".to_owned()),
-                ("품는 이름", "요리,집요리".to_owned()),
-                ("품는 이름", "cat,cat-food".to_owned()),
-                ("품는 이름", "노래,AI노래".to_owned()),
-                ("품는 이름", "메모,메모들".to_owned()),
-                ("자주 같이 붙음", "장마,우산".to_owned()),
+                ("표기만 다른 이름", "Rust,rust,r-ust".to_owned()),
+                ("포함하는 이름", "요리,집요리".to_owned()),
+                ("포함하는 이름", "cat,cat-food".to_owned()),
+                ("포함하는 이름", "노래,AI노래".to_owned()),
+                ("포함하는 이름", "메모,메모들".to_owned()),
+                ("자주 함께 쓰는 태그", "장마,우산".to_owned()),
             ]
         );
         let html = tags_page(&data, &Value::Null, PAGE_ROWS).unwrap();
@@ -1458,9 +1456,9 @@ mod tests {
         let data = json::loads(&format!(r#"{{"aliases": [], "ops": [], "tags": [{}]}}"#, tags.join(","))).unwrap();
         let html = tags_page(&data, &Value::int(4), PAGE_ROWS).unwrap();
         assert_eq!(html.matches(r#"name="t" value="#).count(), 50, "{html}");
-        assert!(html.contains(r#"href="/tags?max=4&amp;n=100">50개 더 보기"#), "{html}");
+        assert!(html.contains(r#"href="/tags?max=4&amp;n=100">50개 더보기"#), "{html}");
         assert!(html.contains("50/120개 표시"), "{html}");
         let all = tags_page(&data, &Value::Null, 120).unwrap();
-        assert!(!all.contains("더 보기</a>"), "{all}");
+        assert!(!all.contains("더보기</a>"), "{all}");
     }
 }

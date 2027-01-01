@@ -59,7 +59,7 @@ await reload();b.remove();q(box,"span").textContent=bad?"일부는 되돌리지 
 go=async d=>{if(d.busy||!mv?.to)return;const n=mv.ids.length;if(n>20&&!mv.sure){mv.sure=1;return tell(d,`${n}개를 한 번에 옮겨요. 맞으면 한 번 더 눌러 주세요.`)}
 d.busy=1;say(d);const o=q(d,`.wall .opt[data-dest="${mv.to}"]`),before=mv.end==="first"&&kids(o).find(k=>!mv.ids.includes(k)),runs=places(d,mv.ids),[c,b]=await call(body(mv.ids,mv.to,before));d.busy=0;
 if(c!==200)return say(d,b.error??"");remember(mv.to);d.close();st.sel.clear();await reload();offer(runs,n,o.dataset.name)};
-// 찾아 바꾸기(목록의 「바꾸기」). 결과는 서버가 그려 둔 것이고(?find=…&to=…), 여기서는 줄 고르기, 50줄씩 더 보기, 바꾸기와 되돌리기를 한다.
+// 찾아 바꾸기(목록의 「바꾸기」). 결과는 서버가 그려 둔 것이고(?find=…&to=…), 여기서는 줄 고르기, 50줄씩 더보기, 바꾸기와 되돌리기를 한다.
 // 꺼 둔 줄(off)과 편 줄 수(n)는 다시 읽어도 남고, 찾는 말이 바뀌면(ul 의 data-key) 처음으로 돌아간다. 접힌 줄은 바꾸지 않는다
 const rep={key:"",off:new Set,n:50,open:0},
 rrows=()=>all(".wlrs .wlrr"),
@@ -79,7 +79,7 @@ const[c,out]=await call({op:"ms-replace",id:+root(),find:b.dataset.find,with:b.d
 if(c!==200){b.disabled=false;return say(bar,out.error??"")}await reload();swapped(out)},
 unswap=async b=>{const box=b.closest(".wundo");if(box.busy)return;box.busy=1;b.disabled=true;const[c,out]=await call({op:"ms-unreplace",id:+root(),rows:box.rows});
 if(c!==200){box.busy=0;b.disabled=false;q(box,"span").textContent="되돌리지 못했어요. 다시 눌러 주세요.";return}
-await reload();b.remove();const bad=out.skipped.length;q(box,"span").textContent=bad?`${out.done.length}개를 되돌렸어요. ${skipped(out.skipped)}는 그대로 뒀어요.`:"되돌렸어요";if(!bad)setTimeout(()=>box.remove(),4000)};
+await reload();b.remove();const bad=out.skipped.length;q(box,"span").textContent=bad?`${out.done.length}개를 되돌렸어요. ${skipped(out.skipped)}는 건너뛰었어요.`:"되돌렸어요";if(!bad)setTimeout(()=>box.remove(),4000)};
 // 본문 검색과 「목록으로」. 주소만 바꾸고 화면을 다시 읽어 켜 둔 칩을 지킨다. 다시 읽기가 없으면 그 주소로 그냥 간다
 seekbody=async href=>{if(typeof reload!=="function")return location.assign(href);st.q="";history.replaceState(history.state,"",href);await reload()};
 self.wlMove={open,go};

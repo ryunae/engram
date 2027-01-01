@@ -1,10 +1,10 @@
 (()=>{let ed=null,ro=false;const SAY={
 "version_conflict": "다른 곳에서 먼저 바뀌었어요. 확인하고 다시 해 주세요.",
-"set_reverted": "이미 되돌린 묶음이에요. 새로 고침해 주세요.",
+"set_reverted": "이미 되돌린 묶음이에요. 새로고침해 주세요.",
 "set_too_old": "7일이 지나 되돌릴 수 없는 묶음이에요.",
-"merge_later": "그 뒤에 이 별을 다시 합친 묶음이 있어요. 늦은 묶음부터 되돌려 주세요.",
+"merge_later": "그 뒤에 다시 합친 기록이 있어요. 나중에 합친 것부터 되돌려 주세요.",
 "kept_text": "다른 곳에서 먼저 바뀌었어요. 수정한 내용은 입력칸에 남겨 두었어요. 확인하고 다시 저장해 주세요.",
-"not_found": "선택한 항목이 지워졌어요. 새로 고침해서 확인해 주세요.",
+"not_found": "선택한 항목이 지워졌어요. 새로고침해 주세요.",
 "secret": "비밀번호나 API 키처럼 보이는 내용이라 저장하지 않았어요.",
 "unknown_project": "그 프로젝트를 찾지 못했어요. 다시 선택해 주세요.",
 "view_only": "이 기기에서는 보기만 돼요.",
@@ -23,32 +23,32 @@
 "bad_request": "제목이나 날짜가 맞지 않아요. 수정해서 다시 해 주세요.",
 "source_key_reused": "앞서 보낸 내용이 이미 저장됐을 수 있어 다시 저장하지 않았어요. 확인한 뒤 다시 보내면 새로 저장해요.",
 "bad_day": "날짜를 끝까지 입력하거나 날짜 없음을 눌러 주세요.",
-"unknown_routine": "그 루틴을 찾지 못했어요. 새로 고침해서 확인해 주세요.",
+"unknown_routine": "그 루틴을 찾지 못했어요. 새로고침해 주세요.",
 "routine_exists": "같은 이름의 루틴이 이미 있어요. 다른 이름을 써 주세요.",
 "bad_routine": "이름을 입력하고 요일을 하나 이상 선택해 주세요.",
 "none_picked": "옮길 일을 하나 이상 선택해 주세요.",
 "no_title": "날짜와 +프로젝트 말고 할 일 제목도 입력해 주세요.",
 "no_such_project": "프로젝트가 없어요. +이름을 지우면 프로젝트 없이 추가해요.",
 "pick_project": "프로젝트가 없어요. 아래 후보를 누르면 그 프로젝트에 추가해요.",
-"unknown_area": "그 영역이 없어요. 새로 고침해서 확인해 주세요.",
-"invalid_link": "그렇게 이을 수 없어요. 영역은 두 단계까지라, 작은 영역을 가진 영역이나 이미 작은 영역인 곳 밑에는 못 둬요.",
-"no_stage": "이 프로젝트의 양식에는 그 단계의 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.",
-"invalid_status": "이 프로젝트의 양식에는 그 상태가 없어요. 봇이나 engram-cli project set 으로 바꿔 주세요.",
-"not_a_project": "프로젝트가 아니에요. 새로 고침해서 확인해 주세요.",
+"unknown_area": "그 영역이 없어요. 새로고침해 주세요.",
+"invalid_link": "연결할 수 없어요. 영역은 두 단계까지만 만들 수 있어요.",
+"no_stage": "이 프로젝트의 양식에는 그 단계의 상태가 없어요. 봇에게 바꿔 달라고 해 주세요.",
+"invalid_status": "이 프로젝트의 양식에는 그 상태가 없어요. 봇에게 바꿔 달라고 해 주세요.",
+"not_a_project": "프로젝트가 아니에요. 새로고침해 주세요.",
 "not_loggable": "할 일이나 프로젝트에만 작업일지를 남길 수 있어요.",
 "no_ev_title": "날짜와 시각 말고 일정 이름도 입력해 주세요.",
 "no_note_title": "@영역 말고 메모 내용도 입력해 주세요.",
 "alias_taken": "같은 이름이나 별칭의 프로젝트가 이미 있어요. 다른 이름을 써 주세요.",
-"unknown_with": "그 사람이나 장소가 없어요. 새로 고침해서 확인해 주세요.",
+"unknown_with": "그 사람이나 장소가 없어요. 새로고침해 주세요.",
 "who_taken": "이미 있는 이름이에요. 다른 사람이면 '김민수 A치과'처럼 구분 이름을 넣어 주세요.",
 "unsaved": "수정한 내용이 있어요. 저장하거나 닫기를 눌러 주세요.",
 "saved": "저장했어요.",
 "wait": "연결이 끊겼어요. 연결되면 저장할게요.",
 "out": "연결이 끊겼어요. 연결되면 추가할게요.",
 "long_body": "본문이 길어 화면에서는 수정할 수 없어요. 봇이나 CLI로 수정해 주세요.",
-"not_a_note": "노트나 일정이 아니에요. 새로 고침해서 확인해 주세요.",
-"api_timeout": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.",
-"internal": "저장됐을 수 있어요. 새로 고침해서 확인해 주세요.",
+"not_a_note": "노트나 일정이 아니에요. 새로고침해 주세요.",
+"api_timeout": "저장됐을 수 있어요. 새로고침해서 확인해 주세요.",
+"internal": "저장됐을 수 있어요. 새로고침해서 확인해 주세요.",
 "": "Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."
 },INBOX="인박스",NO_HOME="프로젝트 없음",DROP=["•", "취소"],H={"X-Engram-Edit":"1"},
 NAMES=["title","day","project_id","body","tag_list"],LABEL={title:"제목",day:"날짜",project_id:"프로젝트",body:"본문",tag_list:"태그"},
@@ -330,7 +330,7 @@ const[c,r]=await call("/edit",{op,id:+f.dataset.id,version:+f.dataset.version,..
 if(c!==200){if(r.error==="version_conflict"&&r.item){f.dataset.version=r.item.version;await reload()}return told(q(document,".iacts")||f,c,r)}
 if(op==="back")return location.assign("/item/"+f.dataset.id);
 if(op==="done"||op==="drop")undo(f.dataset.id,r.item?.version,f.dataset.kind==="task"?"reopen":"restore",q(document,"h1")?.textContent,op==="drop"&&f.dataset.kind!=="task"?"삭제했어요":op);return reload()},
-// 메모를 다른 노트 끝에 붙이기(napp): 더 보기의 「다른 노트에 붙이기」 가 찾기 칸을 열고, 이름을 치면 노트를 찾아(빠른 이동과 같은 찾기) 줄로 보인다.
+// 메모를 다른 노트 끝에 붙이기(napp): 더보기의 「다른 노트에 붙이기」 가 찾기 칸을 열고, 이름을 치면 노트를 찾아(빠른 이동과 같은 찾기) 줄로 보인다.
 // 고르면 묻지 않고 바로 붙이고 메모는 휴지통으로 간다. 「되돌리기」 가 8초 뜬다(붙인 노트 본문을 붙이기 전 판으로, 메모는 복원)
 NAPP={note_full:"붙이면 노트가 너무 길어져요(4만 자까지). 붙이지 않았어요.",not_a_note:"지운 노트이거나 노트가 아니라서 붙일 수 없어요.",not_found:"그 노트를 찾지 못했어요. 다시 찾아 주세요."},
 nfind=i=>{clearTimeout(i.tm);i.tm=setTimeout(async()=>{const p=i.closest(".napp"),l=q(p,".nappl"),v=i.value.trim(),me="/item/"+q(document,".iacts")?.dataset.id;let rows=[];
@@ -384,7 +384,10 @@ if(by&&(f.dataset.hold||f.clash))return false;if(!now.title){s.classList.remove(
 for(let again=1;;again=0){const body={op:"iset",id,version:+f.dataset.version,...ch};
 // keepalive 요청은 브라우저가 64KB 까지만 받는다. 긴 글은 보통 요청으로 보낸다(닫히는 중이면 못 갈 수 있고, 그때 글은 기기에 남아 있다)
 hold(f,1);const[c,b]=await call("/edit",body,by===2&&JSON.stringify(body).length<2e4);hold(f,0);
-if(c===200){f.dataset.version=b.item.version;f.clash=0;f.sent=null;nedKeep(f,now);calm(s,f.rest||"");return true}
+// 뗀 태그가 답에 남아 있으면 그 틀에 늘 붙는 태그다(core.types.tags). 칩을 다시 누르고 알린다
+const kept=(ch.tag_list&&b.item?.tags||[]).filter(x=>!now.tag_list.includes(x)&&f.orig.tag_list.includes(x));
+if(c===200){if(kept.length){const all=[...f.querySelectorAll("button.nt")];for(const x of all)if(kept.includes(x.dataset.tag))x.setAttribute("aria-pressed","true");now={...now,tag_list:all.map(x=>x.dataset.tag).filter(x=>now.tag_list.includes(x)||kept.includes(x))}}
+f.dataset.version=b.item.version;f.clash=0;f.sent=null;nedKeep(f,now);calm(s,kept.length?`이 양식에는 '${kept.join(", ")}' 태그가 항상 붙어요`:f.rest||"");return true}
 if(b.error==="version_conflict"&&b.item){const i=b.item,got={title:i.title,body:i.body??"",day:i.day??null,project_id:i.project_id??null,tag_list:i.tags??[]};f.dataset.version=i.version;
 if(again&&f.sent&&same(got,f.sent)){f.orig=f.sent;f.sent=null;[now,ch]=nedCh(f);if(!Object.keys(ch).length){nedKeep(f,now);return true}continue}
 f.sent=null;nclash(f);return false}
@@ -427,14 +430,14 @@ hold(f,1);let made=0,had=0,dead=0,stop="";const skip=[];
 for(const[i,x]of files.entries()){calm(s,`가져오는 중 ${i+1}/${files.length}`);
 if(!/\.(md|markdown|txt)$/i.test(x.name)&&!/^text\//.test(x.type)){skip.push(`${x.name}(글 파일 아님)`);continue}
 if(x.size>IMAX*4){skip.push(`${x.name}(4만 자 넘음)`);continue}
-let log;try{log=ilog(x.name,await itext(x))}catch{skip.push(`${x.name}(읽지 못함)`);continue}
+let log;try{log=ilog(x.name,await itext(x))}catch{skip.push(`${x.name}(불러오지 못함)`);continue}
 if([...log].length>IMAX){skip.push(`${x.name}(4만 자 넘음)`);continue}
 const[c,b]=await call("/edit",{op:"note",request_id:await irid(log,tags),log,...(tags.length&&{tags})});
 if(c===200){if(!b.replayed)made++;else if(b.item?.status==="cancelled")dead++;else had++;continue}
 if(c===400||b.error==="secret"){skip.push(`${x.name}(${b.error==="secret"?"비밀번호처럼 보이는 글":"저장할 수 없는 글자"})`);continue}
 stop=c===504?SAY.api_timeout:Object.hasOwn(SAY,b.error)?SAY[b.error]:SAY[""];break}
 hold(f,0);if(made)await reload();
-const n=q(document,"form.note")??f,ns=q(n,".said"),msg=[made&&`${made}개를 노트로 만들었어요.`,had&&`${had}개는 이미 있어 그대로 뒀어요.`,
+const n=q(document,"form.note")??f,ns=q(n,".said"),msg=[made&&`${made}개를 노트로 만들었어요.`,had&&`${had}개는 이미 있어 건너뛰었어요.`,
 dead&&`${dead}개는 전에 지운 노트와 같아 다시 만들지 않았어요.`,skip.length&&`건너뜀: ${skip.join(", ")}`,stop].filter(Boolean).join(" ");
 if(stop||skip.length){ns.classList.remove("note");ns.textContent=msg}else calm(ns,msg)},
 hm=(h,m)=>h<24&&m<60?`${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`:null,
@@ -562,7 +565,7 @@ const[s,r]=await call("/edit",to==="drop"?{op:"drop",id,version:k.version}:{op:"
 if(s===200){n++;if(to==="drop")gone.push([id,r.item?.version])}else if(r.error==="version_conflict")skip++;else{why=s===504?"api_timeout":r.error??"";break}}
 hold(box,0);await reload();if(gone.length)undo(gone.map(x=>x[0]),gone.map(x=>x[1]),"reopen",null,`${n}개를 ${done}`);
 const nc=q(document,".card.task");if(!nc)return;
-q(nc,".said").classList.toggle("note",!skip&&why===null);q(nc,".said").textContent=[n&&!gone.length?`${n}개를 ${done}.`:"",skip?`${skip}개는 다른 곳에서 먼저 바뀌어 그대로 뒀어요.`:"",
+q(nc,".said").classList.toggle("note",!skip&&why===null);q(nc,".said").textContent=[n&&!gone.length?`${n}개를 ${done}.`:"",skip?`${skip}개는 다른 곳에서 먼저 바뀌어 건너뛰었어요.`:"",
 why===null?"":Object.hasOwn(SAY,why)?SAY[why]:SAY[""]].filter(Boolean).join(" ")},
 chk=async b=>{const c=b.closest(".card"),k=b.dataset.key,done=b.getAttribute("aria-pressed")!=="true",g=q(b,".g"),txt=g.textContent,kids=[...g.children],
 show=(on,t,...x)=>{b.setAttribute("aria-pressed",String(on));g.textContent=t;g.append(...x)};b.disabled=true;show(done,done?"×":"");
@@ -599,12 +602,12 @@ tmove=(li,l)=>{const i=li&&l&&q(li,"[data-f]"),v=l?.dataset.v;let o;if(!i||l===l
 i.value=v;try{sessionStorage.setItem("tmove",li.dataset.id)}catch{}tcell(i);li.go?.then(ok=>{if(ok)return;try{sessionStorage.removeItem("tmove")}catch{}i.value=i.dataset.was;o?.remove()})},
 // 틀 표 맨 아래 「+ 새 항목」 줄(tfoot 의 tr.tnew). 제목과 채운 칸만 보내 그 틀의 항목을 만들고 화면을 다시 읽는다. 다시 읽은 뒤 알림과 커서는 아래 tnewDone 이 놓는다
 tnew=async tr=>{if(tr.busy)return;const w=tr.closest(".tview"),s=q(w,".said"),ti=q(tr,"[data-new=title]"),title=ti.value.trim(),day=q(tr,"[data-new=day]"),props={},no=t=>{s.classList.remove("note");s.textContent=t};
-if(!title){no("제목을 적어 주세요.");return ti.focus()}if(day&&!day.value){no("날짜를 골라 주세요.");return day.focus()}
+if(!title){no("제목을 적어 주세요.");return ti.focus()}if(day&&!day.value){no("날짜를 선택해 주세요.");return day.focus()}
 for(const i of tr.querySelectorAll("[data-f]")){const f=i.dataset.f,raw=i.type==="checkbox"?i.checked:i.value.trim(),v=f==="number"&&isFinite(+raw)?+raw:f==="multiselect"?raw.split(",").map(x=>x.trim()).filter(Boolean):raw;if(raw!==""&&raw!==false&&(!Array.isArray(v)||v.length))props[i.dataset.n]=v}
 const body={op:"tnew",request_id:tr.rid||=hex(),type:tr.dataset.type,kind:tr.dataset.kind,title};if(day)body.day=day.value;if(Object.keys(props).length)body.props=props;
 hold(tr,1);const[c,b]=await call("/edit",body);hold(tr,0);
 if(c===200){try{sessionStorage.setItem("tnew",JSON.stringify([tr.dataset.type,title]))}catch{}return location.reload()}
-if(b.error==="source_key_reused")tr.rid=null;if(b.error==="invalid_props")return no("칸 값을 확인해 주세요. 꼭 채워야 하는 칸이 비었거나 칸 종류와 선택지에 맞지 않아요.");if(b.error==="invalid_change")return no("이 틀에는 여기서 항목을 더할 수 없어요. 새로 고침해서 확인해 주세요.");told(w,c,b)},
+if(b.error==="source_key_reused")tr.rid=null;if(b.error==="invalid_props")return no("칸 값을 확인해 주세요. 필수 칸이 비었거나 종류, 선택지에 맞지 않는 값이 있어요.");if(b.error==="invalid_change")return no("이 양식은 여기서 항목을 추가할 수 없어요. 새로고침해 주세요.");told(w,c,b)},
 tnewDone=()=>{try{const d=JSON.parse(sessionStorage.getItem("tnew"));sessionStorage.removeItem("tnew");const tr=d&&[...document.querySelectorAll("tr.tnew")].find(x=>x.dataset.type===d[0]);if(!tr)return;calm(q(tr.closest(".tview"),".said"),`'${d[1]}' 항목을 추가했어요.`);q(tr,"[data-new=title]").focus()}catch{}},
 picked=f=>[...f.querySelectorAll("[data-d]")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>+x.dataset.d),
 press=(f,ds)=>f.querySelectorAll("[data-d]").forEach(x=>x.setAttribute("aria-pressed",ds.includes(+x.dataset.d))),
@@ -652,7 +655,7 @@ mlook=f=>{const rows=mrows(f),tb=q(f,"tbody"),why=f.why??new Map,ok=rows.filter(
 for(const r of rows.slice(0,MMAX)){const tr=document.createElement("tr"),no=r.bad??why.get(r.key);if(no)tr.className="bad";
 for(const t of[r.k?MWORD[r.k]:"?",r.title??r.v,no??r.line])tr.insertCell().textContent=t;tb.append(tr)}
 q(f,"table").hidden=!rows.length;const over=rows.length>MMAX;btn.disabled=!ok||over||!!f.busy;btn.textContent=ok?`${ok}줄 추가`:"추가";
-q(f,".parse").textContent=over?`한 번에 ${MMAX}줄까지 넣을 수 있어요. 지금 ${rows.length}줄이에요`:rows.length?[ok&&`${ok}줄을 넣을 수 있어요`,bad&&`${bad}줄은 못 읽어요`].filter(Boolean).join(" | "):""},
+q(f,".parse").textContent=over?`한 번에 ${MMAX}줄까지 넣을 수 있어요. 지금 ${rows.length}줄이에요`:rows.length?[ok&&`${ok}줄을 넣을 수 있어요`,bad&&`${bad}줄은 형식이 맞지 않아요`].filter(Boolean).join(" | "):""},
 msend=async f=>{if(f.busy)return;const rows=mrows(f);if(!rows.some(r=>!r.bad)||rows.length>MMAX)return;f.rids??=new Map;f.why=new Map;hold(f,1);mlook(f);
 const left=[];let made=0,stop="";
 for(const r of rows){if(r.bad||stop){left.push(r.raw);continue}const rid=f.rids.get(r.key)??hex();f.rids.set(r.key,rid);
@@ -662,7 +665,7 @@ if(b.error==="source_key_reused")f.rids.delete(r.key);f.why.set(r.key,b.error===
 const t=q(f,"textarea");t.value=left.join("\n");hold(f,0);if(made)await reload();
 // 다시 그린 화면에 칸이 새로 들어왔으면(다 넣어 칸이 빈 경우) 그 칸에 알린다. 남은 줄이 있으면 칸이 그대로 남아 있다
 const n=f.isConnected?f:q(document,".qadd form.many")??f;if(n!==f){n.rids=f.rids;n.why=f.why}mlook(n);
-const msg=[made&&`${made}줄을 넣었어요.`,n.why.size&&`${n.why.size}줄은 넣지 못했어요. 표의 까닭을 보고 고쳐 다시 눌러 주세요.`,stop].filter(Boolean).join(" ");
+const msg=[made&&`${made}줄을 넣었어요.`,n.why.size&&`${n.why.size}줄은 넣지 못했어요. 표에서 이유를 확인하고 수정해 주세요.`,stop].filter(Boolean).join(" ");
 const s=q(n,".said");if(n.why.size||stop){s.classList.remove("note");s.textContent=msg}else calm(s,msg)};
 on("input",e=>{const f=e.target.closest?.("form.many");if(f){f.why=null;q(f,".said").textContent="";mlook(f)}});
 on("submit",e=>{const f=e.target;if(f.matches?.("form.many")){e.preventDefault();msend(f)}});
@@ -721,17 +724,17 @@ addEventListener("beforeunload",e=>{if(all("[name]").some(x=>x.closest("form.ied
 if(q(document,"form.iedit,form.pedit,.workcards"))probe();
 on("engram:reloaded",()=>{if(q(document,"form.evq"))probe()}); // 달력은 일정을 펼칠 때 고치는 칸이 생긴다
 // 탭 바꾸기(/tabs): 고른 네 화면을 저장한다. 같은 화면을 두 번 고르면 저장하지 않고 알린다. 「기본값으로」는 빈 목록을 저장한다
-const tabset=async(f,keys)=>{const m=q(f,".msg");if(new Set(keys).size<keys.length){m.textContent="같은 화면을 두 번 골랐습니다.";return}
-const[c]=await call("/edit",{op:"order",name:"tabs",keys});if(c===200)location.reload();else m.textContent="저장하지 못했습니다."};
+const tabset=async(f,keys)=>{const m=q(f,".msg");if(new Set(keys).size<keys.length){m.textContent="같은 화면을 두 번 선택했어요.";return}
+const[c]=await call("/edit",{op:"order",name:"tabs",keys});if(c===200)location.reload();else m.textContent="저장하지 못했어요. 잠시 뒤 다시 해 주세요."};
 on("click",e=>{const f=e.target?.closest?.("button[data-reset]")?.closest("form.tabset");if(f)tabset(f,[])});
 // AI 담당(/ai): 자리마다 한 줄(.aiseat). 담당을 바꾸면 모델 칸을 그 회사의 공식 목록(.sheet.ai 의 data-models)으로 다시 채우고, 모델을 바꾸면 그 모델이 받는 effort 만 남긴다.
 // 저장 단추 하나가 바꾼 줄만 ai 동작으로 하나씩 보낸다. 칸을 비운 채 보내면 API 가 그 칸을 지우므로 이름표(data-labels)까지 함께 보낸다
-const AIEF={low:"낮음",medium:"보통",high:"높음",max:"최대"},AINOTE={off:"AI가 맡지 않아요.",grok:"Grok이 맡아요. 모델은 Grok 쪽 설정을 따라요.",claude:"",gemini:""},
-AISAY={unknown_model:"목록에 없는 모델이에요. 새로 고침해서 다시 골라 주세요.",unknown_module:"꺼진 모듈이에요. 새로 고침해 주세요.",not_owner:"소유자만 바꿀 수 있어요.",invalid_change:"고른 값이 맞지 않아요. API 키 실행을 켜면 한도도 넣어 주세요.",bad_request:"고른 값이 맞지 않아요. 다시 확인해 주세요."},
+const AIEF={low:"낮음",medium:"보통",high:"높음",max:"최대"},AINOTE={off:"",grok:"모델은 Grok 설정을 따라요.",claude:"",gemini:""},
+AISAY={unknown_model:"목록에 없는 모델이에요. 새로고침해서 다시 선택해 주세요.",unknown_module:"꺼진 기능이에요. 새로고침해 주세요.",not_owner:"소유자만 바꿀 수 있어요.",invalid_change:"선택한 값이 맞지 않아요. API 키 실행을 켜면 한도도 넣어 주세요.",bad_request:"선택한 값이 맞지 않아요. 다시 확인해 주세요."},
 aiEl=(r,n)=>r.querySelector(`[name=${n}]`),aiName=r=>q(r,".setname").textContent,
 aiList=r=>{let d={};try{d=JSON.parse(r.closest(".sheet.ai")?.dataset.models||"{}")}catch{}return d[aiEl(r,"engine").value]||[]},
 aiFill=(s,first,rows,keep)=>{s.replaceChildren(new Option(first,""),...rows.map(([v,t])=>new Option(t,v)));s.value=rows.some(r=>r[0]===keep)?keep:""},
-aiEffort=r=>{const m=aiEl(r,"model"),ef=aiEl(r,"effort"),row=aiList(r).find(x=>x[0]===m.value);aiFill(ef,"기본 effort",(row?.[2]||[]).map(k=>[k,`effort ${AIEF[k]||k}`]),ef.value);ef.disabled=!m.value},
+aiEffort=r=>{const m=aiEl(r,"model"),ef=aiEl(r,"effort"),row=aiList(r).find(x=>x[0]===m.value);aiFill(ef,"기본 추론 강도",(row?.[2]||[]).map(k=>[k,`추론 강도 ${AIEF[k]||k}`]),ef.value);ef.disabled=!m.value},
 aiEngine=r=>{const en=aiEl(r,"engine").value;q(r,"fieldset.aim").disabled=!/^(claude|gemini)$/.test(en);
  aiFill(aiEl(r,"model"),"기본 모델",aiList(r).map(([v,t])=>[v,t||v]),aiEl(r,"model").value);aiEffort(r);q(r,".aino").textContent=AINOTE[en]??""},
 aiBody=r=>{const b={op:"ai",module:r.dataset.module,engine:aiEl(r,"engine").value};try{b.labels=JSON.parse(r.dataset.labels||"[]")}catch{b.labels=[]}
@@ -947,8 +950,8 @@ paint=()=>{document.body.classList.toggle("lshut",shut());const h=document.query
 document.addEventListener("click",e=>{if(!e.target?.closest?.(".nlt"))return;try{localStorage.setItem("nlist",shut()?"1":"0")}catch{}paint()});
 document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
 // 본문만 바꿔 끼우기(2026-12-20, 노트 1-5): 넓은 화면(1200px~, 목록 칸이 보이는 폭)의 노트 한 건 화면에서 목록 칸의 노트를 누르면 쪽을 옮기지 않는다.
-// 그 주소의 화면을 받아 나무와 목록 칸을 뺀 나머지(사는 곳, 제목 줄, 본문, 정보 칸)만 바꿔 끼우고 주소를 바꾼다(pushState). 나무의 펼침과 두 칸의 스크롤, 「더 보기」 로 받은 줄은 그대로다.
-// 목록 칸은 지금 줄 표시와 이 노트 번호가 든 링크(정렬·쓴 사람, 더 보기)만, 나무는 표시(목록의 가지, 노트가 사는 가지)만 받은 화면대로 옮긴다. 뒤로·앞으로는 그 주소를 다시 받아 같은 방법으로 바꾼다.
+// 그 주소의 화면을 받아 나무와 목록 칸을 뺀 나머지(사는 곳, 제목 줄, 본문, 정보 칸)만 바꿔 끼우고 주소를 바꾼다(pushState). 나무의 펼침과 두 칸의 스크롤, 「더보기」 로 받은 줄은 그대로다.
+// 목록 칸은 지금 줄 표시와 이 노트 번호가 든 링크(정렬·쓴 사람, 더보기)만, 나무는 표시(목록의 가지, 노트가 사는 가지)만 받은 화면대로 옮긴다. 뒤로·앞으로는 그 주소를 다시 받아 같은 방법으로 바꾼다.
 // 받지 못했거나 받은 화면이 같은 목록의 노트 화면이 아니면 보통 링크처럼 간다. 쓰던 글이 있으면(dirty) 끼어들지 않는다. 버전 관리 화면에서는 하지 않는다.
 // 바꾼 뒤 engram:reloaded 를 알려 「목록」·「정보」 단추, 쓰던 글 되살리기, 받은 줄 함이 새 본문에 다시 걸리고, engram:opened 로 연 기록(최근)을 남긴다. 그 밖의 스크립트는 document 에서 듣는다.
 // 편집기도 같은 방법으로 열고 닫는다(2026-12-21, 노트 4-2): 제목 옆 「편집기」 를 누르면 가운데 칸만 편집기(form.ned)로 바꿔 끼우고, 편집기의 「노트」·Esc·목록의 다른 노트는 가운데 칸만 그 노트 화면으로 되돌린다.
@@ -1001,7 +1004,7 @@ document.addEventListener("keydown",e=>{if(!W.matches||e.defaultPrevented||e.isC
  if(e.key==="Enter"&&on&&live()){const r=read();if(!r)return;e.preventDefault();r.tabIndex=-1;r.focus({preventScroll:true})}
  else if((e.key==="ArrowLeft"||e.key==="ArrowRight")&&fold(e.key==="ArrowRight"))e.preventDefault()});
 document.addEventListener("keyup",()=>{const a=late;late=null;if(a?.isConnected)a.click()})}catch{}})();
-// 곁 칸(aside.rail, 2026-12-15): 넓은 화면(1200px 이상)에서 본문 옆 정보 칸을 「정보」 단추나 ⌘\ 로 접는다. 접은 것은 노트 편집기 옆 칸과 같은 이름(nside)으로 기기에 남는다. 넓은 화면에서는 목차를 펼쳐 둔다(창을 넓혀도). 더 보기 메뉴가 없는 버전 관리 화면은 버전 목록이 곧 할 일이라 단추를 두지 않고 접지도 않는다.
+// 곁 칸(aside.rail, 2026-12-15): 넓은 화면(1200px 이상)에서 본문 옆 정보 칸을 「정보」 단추나 ⌘\ 로 접는다. 접은 것은 노트 편집기 옆 칸과 같은 이름(nside)으로 기기에 남는다. 넓은 화면에서는 목차를 펼쳐 둔다(창을 넓혀도). 더보기 메뉴가 없는 버전 관리 화면은 버전 목록이 곧 할 일이라 단추를 두지 않고 접지도 않는다.
 // 왼쪽 틀(나무와 목록, 노트 1-3)이 선 노트 화면은 1600px 아래에서 본문이 읽는 폭보다 좁아진다. 손으로 접거나 편 적이 없는 기기에서는 그 폭에서 접어 둔다.
 (()=>{try{if(typeof matchMedia!=="function"||!document.querySelector?.("main .rail"))return;
 const W=matchMedia("(min-width:1200px)"),ROOMY=matchMedia("(min-width:1600px)"),
@@ -1036,7 +1039,7 @@ paint=()=>{const use=on(),h=document.querySelector("main .head");document.body.c
  if(h&&!b){b=el("button","npt","미리 읽기");b.setAttribute("type","button");h.append(b)}if(b)b.setAttribute("aria-pressed",String(!off()));
  if(!use){pane?.remove();pane=null;cur=null;return mark()}
  if(!pane){pane=el("aside","npane");pane.setAttribute("aria-label","노트 읽기");document.querySelector("main").after(pane)}
- const as=[...document.querySelectorAll("main ul.log a")].filter(idOf),blank=()=>pane.replaceChildren(el("p","m","노트를 고르면 여기에서 읽어요"));
+ const as=[...document.querySelectorAll("main ul.log a")].filter(idOf),blank=()=>pane.replaceChildren(el("p","m","노트를 선택해 주세요"));
  if(cur){if(as.some(a=>idOf(a)===cur))return mark();cur=null;seq++;pane.removeAttribute("aria-busy");return blank()}if(as[0])show(idOf(as[0]));else blank()},
 flip=()=>{try{localStorage.setItem("npane",off()?"1":"0")}catch{}paint()};
 document.addEventListener("click",e=>{if(e.target?.closest?.(".npt"))return flip();if(!on()||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
@@ -1054,7 +1057,7 @@ document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;
  const a=t.closest(".nsort a[data-sort]");if(a)return put("nsort",a.dataset.sort);
  if(t.closest(".ndense")){put("ndense",get("ndense")==="1"?"":"1");paint()}});
 document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
-// 노트 목록의 「더 보기」(2026-12-20): 쪽을 옮기지 않고, 그 링크의 화면을 받아 아직 없는 줄만 목록 끝에 덧붙이고 주소를 바꾼다(새로 고쳐도 같은 줄 수). 받지 못하면 보통 링크로 간다.
+// 노트 목록의 「더보기」(2026-12-20): 쪽을 옮기지 않고, 그 링크의 화면을 받아 아직 없는 줄만 목록 끝에 덧붙이고 주소를 바꾼다(새로 고쳐도 같은 줄 수). 받지 못하면 보통 링크로 간다.
 // /notes 의 목록과 노트 한 건 화면의 목록 칸(aside.nlist, 노트 1-4)이 같이 쓴다. 목록 칸 끝에 따로 선 지금 노트(li.out)는 새로 받은 줄에 제자리가 있을 수 있어 먼저 뺀다.
 // ponytail: 덧붙일 때마다 그 링크의 화면 전체(많아야 1,000줄)를 받는다. 느려지면 서버가 다음 줄만 주는 길을 만든다.
 (()=>{try{if(typeof DOMParser!=="function"||(location.pathname!=="/notes"&&!document.querySelector?.("main>aside.nlist")))return;
@@ -1128,7 +1131,7 @@ document.addEventListener("engram:reloaded",paint);paint()}catch{}})();
 // [+](button.nplus): 접혀 있는 한 줄 남기기 칸(form.note[data-line])을 찾기 칸 아래 제자리에 편다(body.npl). 그 칸에 「편집기」 도 있다. [+] 를 다시 누르거나 칸 밖을 누르거나 Esc 로 닫는다.
 // 넓은 화면(1200px~)도 같다(2026-12-21, 목록 머리 줄이기). 칸에 쓰던 글이 있으면 밖을 눌러도 닫지 않고, 쓰던 글이나 채울 제목(/notes?new=)을 들고 열린 화면은 편 채로 시작한다.
 // 단추는 여기서 단다(읽기만 하는 화면에는 단추를 그리지 않는다). 화면을 갈아 끼우면 다시 단다. 자리는 머리 줄 오른쪽이다(떠 있으면 그 높이 줄의 수·날짜를 가린다): 좁은 화면은 머리 줄 앞, 넓은 화면은 제목 줄(.head) 안.
-// 노트의 「< 목록 이름」(aside.nlist 의 a.nall): 바로 그 목록에서 온 노트면(document.referrer 가 같은 조건의 /notes) 새로 열지 않고 뒤로 간다. 보던 스크롤과 「더 보기」 로 받은 줄이 그대로다.
+// 노트의 「< 목록 이름」(aside.nlist 의 a.nall): 바로 그 목록에서 온 노트면(document.referrer 가 같은 조건의 /notes) 새로 열지 않고 뒤로 간다. 보던 스크롤과 「더보기」 로 받은 줄이 그대로다.
 (()=>{try{const B=document.body;if(typeof document.querySelector!=="function"||!B?.classList)return;
 const W=typeof matchMedia==="function"?matchMedia("(min-width:1200px)"):null,line=()=>document.querySelector("form.note[data-line] textarea"),
 inside=()=>location.pathname==="/notes"||!!document.querySelector("main>aside.nlist")&&!document.querySelector("main>form.ned"),
@@ -1175,18 +1178,18 @@ document.addEventListener("engram:reloaded",lay);W.addEventListener("change",lay
 (()=>{try{let told=null,went=0,got=new Map();const SAY={"view_only":"이 기기에서는 공유 링크를 다룰 수 없어요.",
 "edit_off":"공유를 쓸 수 없는 설정이에요.",
 "not_found":"공유할 수 있는 노트가 아니에요(원고 글이나 지운 노트는 안 돼요).",
-"share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크를 끊어 주세요.",
+"share_limit":"이 노트의 링크가 20개라 더 만들 수 없어요. 안 쓰는 링크의 공유를 중지해 주세요.",
 "share_no_public":"바깥에서 여는 주소가 아직 설정되지 않아 링크를 만들 수 없어요. 설정이 끝나면 다시 열어 주세요.",
 "share_too_many_images":"그림이 50장보다 많아 공유할 수 없어요.",
 "share_sensitive":"민감 태그가 붙은 노트는 공유할 수 없어요.",
-"bad_share_fields":"칸을 확인해 주세요. 이름은 서로 다르게 60자까지 적고 | 는 쓸 수 없어요. '고르기'에는 고를 것을 하나 넘게 적어 주세요.",
-"share_type_unfit":"이 틀로는 받을 수 없어요. 칸이 19개를 넘거나, 칸 이름이 '제목'이거나, 꼭 채우는 칸이 다른 항목을 가리키는 틀이에요.",
-"share_no_rows":"그 줄은 이미 넣었거나 버렸어요. 새로 고침해서 확인해 주세요.",
-"version_conflict":"노트가 다른 곳에서 먼저 바뀌었어요. 새로 고침한 뒤 다시 눌러 주세요.",
+"bad_share_fields":"칸을 확인해 주세요. 이름은 서로 다르게 60자까지 쓸 수 있고 | 는 쓸 수 없어요. '선택' 칸에는 선택지를 두 개 이상 적어 주세요.",
+"share_type_unfit":"이 양식으로는 받을 수 없어요. 칸이 19개를 넘거나, '제목'이라는 칸이 있거나, 필수 칸이 다른 항목을 가리켜요.",
+"share_no_rows":"그 줄은 이미 넣었거나 버렸어요. 새로고침해 주세요.",
+"version_conflict":"노트가 다른 곳에서 먼저 바뀌었어요. 새로고침한 뒤 다시 눌러 주세요.",
 "api_timeout":"응답이 늦어요. 목록을 다시 열어 확인해 주세요.",
 "":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
 H={"X-Engram-Edit":"1","Content-Type":"application/json"},
-FMT=[["text","글"],["longtext","긴 글"],["number","숫자"],["date","날짜"],["select","고르기"]],
+FMT=[["text","글"],["longtext","긴 글"],["number","숫자"],["date","날짜"],["select","선택"]],
 X='<svg class="i" aria-hidden="true"><use href="#i-x"/></svg>',
 hex=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join(""),
 call=async b=>{try{const r=await fetch("/share/act",{method:"POST",cache:"no-store",headers:H,body:JSON.stringify(b)});return[r.status,await r.json().catch(()=>({}))]}catch{return[0,{}]}},
@@ -1197,12 +1200,12 @@ btn=(cls,text)=>{const b=el("button",cls,text);b.type="button";return b},
 two=n=>String(n).padStart(2,"0"),
 when=s=>{const d=new Date(s);return isNaN(d)?"":`${d.getMonth()+1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`},
 till=x=>x.expired?"끝난 링크":x.expires_at?`${when(x.expires_at)}까지`:"끝나지 않음",
-state=x=>x.expired?"끝남":x.closed_at?x.kind==="read"?"의견 닫음":"마감":"열림",
+state=x=>x.expired?"만료":x.closed_at?x.kind==="read"?"의견 닫음":"마감":"열림",
 row=x=>{const li=el("li"),box=el("span","ib"),div=el("div"),acts=el("span","sacts"),form=x.kind==="form",cm=!form&&Array.isArray(x.fields),
- b=(cls,text)=>{const o=btn(cls,text);o.dataset.sid=x.id;return o},cut=b("bad scut","끊기");
- li.dataset.lv=x.expired?"stop":form&&x.closed_at?"warn":"ok";box.setAttribute("role","img");box.setAttribute("aria-label",x.expired?"끝남":form&&x.closed_at?"마감":"열림");
+ b=(cls,text)=>{const o=btn(cls,text);o.dataset.sid=x.id;return o},cut=b("bad scut","공유 중지");
+ li.dataset.lv=x.expired?"stop":form&&x.closed_at?"warn":"ok";box.setAttribute("role","img");box.setAttribute("aria-label",x.expired?"만료":form&&x.closed_at?"마감":"열림");
  box.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-link"/></svg>';
- div.append(el("b",0,(form?"받는 링크 | ":"")+(x.type?`틀 ${x.type} | `:"")+till(x)),el("small",0,`만든 때 ${when(x.created_at)}`+(x.refreshed_at?` | 다시 내보냄 ${when(x.refreshed_at)}`:"")+(x.images?` | 그림 ${x.images}장`:"")+` | ${+x.views||0}번 열림`+(form?` | ${x.received||0}줄 받음 | ${state(x)}`:(x.auto?x.stale?" | 자동 반영 실패":" | 자동 반영":x.stale?" | 노트가 바뀜":"")+(cm?` | 의견 ${x.received||0}개 받음`+(x.closed_at?" | 의견 닫음":""):""))));
+ div.append(el("b",0,(form?"받는 링크 | ":"")+(x.type?`양식 ${x.type} | `:"")+till(x)),el("small",0,`만든 때 ${when(x.created_at)}`+(x.refreshed_at?` | 다시 내보냄 ${when(x.refreshed_at)}`:"")+(x.images?` | 그림 ${x.images}장`:"")+` | ${+x.views||0}번 열림`+(form?` | ${x.received||0}줄 받음 | ${state(x)}`:(x.auto?x.stale?" | 자동 반영 실패":" | 자동 반영":x.stale?" | 노트가 바뀜":"")+(cm?` | 의견 ${x.received||0}개 받음`+(x.closed_at?" | 의견 닫음":""):""))));
  // 다시 내보내기는 읽는 링크만 한다(받는 링크는 본문 사본이 없다). 마감은 받는 링크만
  if(!x.expired){if(x.url){const c=b("scopy","링크 복사");c.dataset.url=x.url;acts.append(c)}if(!form){acts.append(b("sre","다시 내보내기"));const au=b("sauto",x.auto?"자동 반영 끄기":"자동 반영 켜기");if(x.auto)au.dataset.on=1;acts.append(au);if(cm&&!x.closed_at){const c=b("sclose","의견 닫기");c.dataset.cm=1;acts.append(c)}else acts.append(b("scm","의견 받기"))}else if(!x.closed_at)acts.append(b("sclose","마감"))}
  if(form)acts.append(b("scsv","CSV 내려받기"));
@@ -1213,8 +1216,8 @@ list=async p=>{const ul=p.querySelector(".slist");const[code,j]=await call({op:"
 fld=name=>{const li=el("li"),n=el("input"),f=el("select"),o=el("input"),lb=el("label"),c=el("input"),x=btn("sfdel");
  n.type="text";n.name="fname";n.maxLength=60;n.placeholder="칸 이름";n.setAttribute("aria-label","칸 이름");n.value=name||"";
  f.name="ffmt";f.setAttribute("aria-label","칸 종류");for(const[v,t]of FMT){const op=el("option",0,t);op.value=v;f.append(op)}
- o.type="text";o.name="fopts";o.placeholder="고를 것 | 쉼표로 나눠 적어요";o.setAttribute("aria-label","고를 것");o.hidden=true;
- c.type="checkbox";c.name="freq";lb.append(c,"꼭 채움");x.setAttribute("aria-label","칸 지우기");x.title="칸 지우기";x.innerHTML=X;li.append(n,f,lb,x,o);return li},
+ o.type="text";o.name="fopts";o.placeholder="선택지 | 쉼표로 구분";o.setAttribute("aria-label","선택지");o.hidden=true;
+ c.type="checkbox";c.name="freq";lb.append(c,"필수");x.setAttribute("aria-label","칸 지우기");x.title="칸 지우기";x.innerHTML=X;li.append(n,f,lb,x,o);return li},
 heads=()=>{const t=[...document.querySelectorAll(".sheet.doc table")].find(t=>!t.closest(".inbox"));
  return t?[...t.querySelectorAll("thead th")].map(h=>h.textContent.trim()).filter(Boolean).slice(0,20):[]},
 kind=p=>{const form=p.querySelector("select[name=kind]")?.value==="form",ul=p.querySelector(".sflds");if(!ul)return;
@@ -1222,9 +1225,9 @@ kind=p=>{const form=p.querySelector("select[name=kind]")?.value==="form",ul=p.qu
  if(form&&!ul.children.length){const h=heads();ul.append(...(h.length?h:[""]).map(fld))}if(form)types(p)},
 // 받을 곳 고르개에 노트·할 일 틀을 한 번 채운다. 틀을 고르면 칸 줄을 숨기고 그 틀로 받을 질문을 보인다
 types=async p=>{const sel=p.querySelector("select[name=stype]");if(!sel||sel.dataset.got)return;sel.dataset.got=1;const[code,j]=await call({op:"types"});
- if(code!==200||!Array.isArray(j.list)){delete sel.dataset.got;return}for(const t of j.list){const o=el("option",0,`틀: ${t.name}`);o.value=t.name;o.dataset.q=["제목",...(t.fields||[])].join(", ");sel.append(o)}},
+ if(code!==200||!Array.isArray(j.list)){delete sel.dataset.got;return}for(const t of j.list){const o=el("option",0,`양식: ${t.name}`);o.value=t.name;o.dataset.q=["제목",...(t.fields||[])].join(", ");sel.append(o)}},
 stype=p=>{const sel=p.querySelector("select[name=stype]"),q=p.querySelector(".stq"),on=!!sel.value;p.querySelector(".sflds").hidden=on;p.querySelector(".sfadd").hidden=on;
- q.hidden=!on;q.textContent=on?`질문: ${sel.selectedOptions[0].dataset.q}. 받은 줄은 '항목으로 넣기'를 누르면 이 틀의 항목이 돼요.`:""},
+ q.hidden=!on;q.textContent=on?`질문: ${sel.selectedOptions[0].dataset.q}. 받은 줄은 '항목으로 넣기'를 누르면 이 양식의 항목이 돼요.`:""},
 fields=p=>[...p.querySelectorAll(".sflds li")].map(li=>{const v=n=>li.querySelector(`[name=${n}]`),f={name:v("fname").value.trim(),format:v("ffmt").value};
  if(f.format==="select")f.options=[...new Set(v("fopts").value.split(",").map(s=>s.trim()).filter(Boolean))];if(v("freq").checked)f.required=true;return f}),
 open=p=>{p.hidden=false;say(p,"");kind(p);list(p);p.querySelector("select")?.focus()},
@@ -1241,16 +1244,16 @@ make=async(p,btn)=>{const got=p.querySelector(".sgot"),days=+(p.querySelector("s
 cmt=async(p,btn)=>{btn.disabled=true;const[code,j]=await call({op:"comments",id:+btn.dataset.sid});
  if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}await list(p);say(p,"의견 칸을 켰어요. 링크의 글 끝에 의견 칸이 보이고, 받은 의견은 본문 아래에 모여요.",true);load()},
 sure=(btn,text)=>{if(btn.classList.contains("sure"))return true;btn.classList.add("sure");btn.textContent=text;return false},
-cut=async(p,btn)=>{if(!sure(btn,btn.dataset.pending?`받은 줄 ${btn.dataset.pending}개도 지워져요. 한 번 더 누르면 끊어요`:"한 번 더 누르면 끊어요"))return;
+cut=async(p,btn)=>{if(!sure(btn,btn.dataset.pending?`받은 줄 ${btn.dataset.pending}개도 지워져요. 한 번 더 누르면 공유를 중지해요`:"한 번 더 누르면 공유를 중지해요"))return;
  btn.disabled=true;const[code,j]=await call({op:"revoke",id:+btn.dataset.sid});
- if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}say(p,"끊었어요. 이 링크는 이제 열리지 않아요.",true);list(p);load()},
+ if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}say(p,"공유를 중지했어요. 이 링크는 더 이상 열리지 않아요.",true);list(p);load()},
 // 의견 닫기(data-cm)는 다시 켤 수 있어 한 번에 닫는다
 shut=async(p,btn,after)=>{if(!btn.dataset.cm&&!sure(btn,"한 번 더 누르면 마감해요"))return;
  btn.disabled=true;const[code,j]=await call({op:"close",id:+btn.dataset.sid});
  if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}after()},
 recopy=(p,btn)=>{const got=p.querySelector(".sgot");got.querySelector("input").value=btn.dataset.url;got.hidden=false;return copy(got.querySelector("button.ccopy"))},
 auto=async(p,btn)=>{btn.disabled=true;const on=!btn.dataset.on,[code,j]=await call({op:"auto",id:+btn.dataset.sid,on});
- if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}await list(p);say(p,on?"자동 반영을 켰어요. 고친 글이 바로 링크에 나가요.":"자동 반영을 껐어요. 링크는 지금 글 그대로 남아요.",true)},
+ if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}await list(p);say(p,on?"자동 반영을 켰어요. 노트를 수정하면 링크에도 바로 반영돼요.":"자동 반영을 껐어요. 링크에는 지금 글이 남아 있어요.",true)},
 re=async(p,btn)=>{btn.disabled=true;const[code,j]=await call({op:"refresh",id:+btn.dataset.sid});
  if(code!==200||!j.ok){btn.disabled=false;say(p,why(j,code));return}await list(p);say(p,"다시 내보냈어요. 같은 링크에 지금 노트가 보여요.",true)},
 copy=async btn=>{const inp=btn.closest(".copyrow")?.querySelector("input");if(!inp||!inp.value)return;let ok=false;
@@ -1272,17 +1275,17 @@ down=async(p,btn)=>{const[code,j]=await call({op:"rows",item:+p.dataset.item}),x
 ver=id=>+(document.querySelector(`[data-id="${id}"][data-version]`)?.dataset.version||0),
 picked=s=>[...s.querySelectorAll("tbody input:checked")].map(c=>+c.closest("tr").dataset.row),
 mark=s=>{const n=picked(s).length,put=s.querySelector(".iput"),drop=s.querySelector(".idrop"),all=s.querySelector(".iall"),rows=s.querySelectorAll("tbody tr").length;
- if(put){const to=s.dataset.type?"항목으로":"표에";put.textContent=n?`고른 ${n}줄 ${to} 넣기`:`모두 ${to} 넣기`}if(drop){drop.disabled=!n;drop.classList.remove("sure");drop.textContent=n?`고른 ${n}줄 버리기`:"고른 줄 버리기"}
- const cv=s.querySelector(".icsv");if(cv)cv.textContent=n?`고른 ${n}줄 CSV 내려받기`:"CSV 내려받기";
+ if(put){const to=s.dataset.type?"항목으로":"표에";put.textContent=n?`선택한 ${n}줄 ${to} 넣기`:`모두 ${to} 넣기`}if(drop){drop.disabled=!n;drop.classList.remove("sure");drop.textContent=n?`선택한 ${n}줄 버리기`:"선택한 줄 버리기"}
+ const cv=s.querySelector(".icsv");if(cv)cv.textContent=n?`선택한 ${n}줄 CSV 내려받기`:"CSV 내려받기";
  if(all){all.checked=n>0&&n===rows;all.indeterminate=n>0&&n<rows}},
 sec=x=>{const s=el("section","ibx"),h=el("div","ihead"),fs=Array.isArray(x.fields)?x.fields:[],live=!x.expired&&!x.closed_at,cm=x.kind==="read";s.dataset.link=x.id;if(cm)s.dataset.cm=1;if(x.type)s.dataset.type=x.type;s.setAttribute("aria-label",cm?"받은 의견":"받은 줄");
- h.append(el("b",0,`${cm?"받은 의견":"받은 줄"} ${x.rows.length}`),el("span","m",cm?`읽는 링크 | ${till(x)} | 의견 ${x.received||0}개 받음 | ${state(x)}`:`받는 링크 | ${x.type?`틀 ${x.type} | `:""}${till(x)} | ${x.received||0}줄 받음 | ${state(x)}`));s.append(h);
+ h.append(el("b",0,`${cm?"받은 의견":"받은 줄"} ${x.rows.length}`),el("span","m",cm?`읽는 링크 | ${till(x)} | 의견 ${x.received||0}개 받음 | ${state(x)}`:`받는 링크 | ${x.type?`양식 ${x.type} | `:""}${till(x)} | ${x.received||0}줄 받음 | ${state(x)}`));s.append(h);
  const acts=el("div","ibtn");
  if(x.rows.length){const wrap=el("div","scroll"),t=el("table"),hr=el("tr"),tb=el("tbody"),th=el("th","ck"),all=el("input","iall");
-  all.type="checkbox";all.setAttribute("aria-label","모두 고르기");th.append(all);hr.append(th,...fs.map(f=>el("th",0,f.name)));
-  for(const r of x.rows){const tr=el("tr"),td=el("td","ck"),c=el("input");tr.dataset.row=r.id;c.type="checkbox";c.setAttribute("aria-label","이 줄 고르기");td.append(c);
+  all.type="checkbox";all.setAttribute("aria-label","모두 선택");th.append(all);hr.append(th,...fs.map(f=>el("th",0,f.name)));
+  for(const r of x.rows){const tr=el("tr"),td=el("td","ck"),c=el("input");tr.dataset.row=r.id;c.type="checkbox";c.setAttribute("aria-label","이 줄 선택");td.append(c);
    tr.append(td,...fs.map((_,i)=>el("td",0,String(r.vals?.[i]??""))));tb.append(tr)}
-  const head=el("thead");head.append(hr);t.append(head,tb);wrap.append(t);s.append(wrap);const d=btn("bad idrop","고른 줄 버리기");d.disabled=true;acts.append(btn("pri iput",x.type?"모두 항목으로 넣기":"모두 표에 넣기"),d)}
+  const head=el("thead");head.append(hr);t.append(head,tb);wrap.append(t);s.append(wrap);const d=btn("bad idrop","선택한 줄 버리기");d.disabled=true;acts.append(btn("pri iput",x.type?"모두 항목으로 넣기":"모두 표에 넣기"),d)}
  else s.append(el("p","m",cm?"아직 받은 의견이 없어요. 링크의 글 끝에서 보낸 의견이 여기에 보여요.":"아직 받은 줄이 없어요. 줄이 들어오면 여기에 보여요."));
  if(x.rows.length||!x.type&&kept(fs.map(f=>f.name)).length)acts.append(btn("icsv","CSV 내려받기"));
  if(live){const c=btn("iclose",cm?"의견 닫기":"마감");c.dataset.sid=x.id;if(cm)c.dataset.cm=1;acts.append(c)}
@@ -1298,7 +1301,7 @@ again=async()=>{if(typeof reload==="function"){await reload();if(told)load()}els
 put=async(s,btn)=>{const box=s.closest(".inbox"),rows=picked(s),ty=s.dataset.type,version=ty?0:ver(box.dataset.item);if(!ty&&!version){say(s,SAY.version_conflict);return}
  btn.disabled=true;say(s,ty?"항목으로 넣는 중":"표에 넣는 중",true);const[code,j]=await call({op:"accept",link:+s.dataset.link,...(ty?{}:{version}),...(rows.length?{rows}:{})});btn.disabled=false;
  if(code!==200||!j.ok){say(s,why(j,code));return}const held=Array.isArray(j.held)?j.held:[],n=+j.accepted||0,failed=Array.isArray(j.failed)?j.failed:[];
- if(ty){told={link:+s.dataset.link,text:[n?`${n}줄을 '${ty}' 항목으로 넣었어요.`:"",failed.length?`${failed.length}줄은 틀의 칸에 맞지 않아 넣지 못했어요. 값을 확인한 뒤 버려 주세요.`:"",held.length?`비밀번호나 키처럼 보이는 글이 있어 ${held.length}줄은 넣지 않았어요. 확인한 뒤 버려 주세요.`:""].filter(Boolean).join(" "),held:[...held.map(h=>h.id),...failed]};return load()}
+ if(ty){told={link:+s.dataset.link,text:[n?`${n}줄을 '${ty}' 항목으로 넣었어요.`:"",failed.length?`${failed.length}줄은 양식의 칸에 맞지 않아 넣지 못했어요. 값을 확인한 뒤 버려 주세요.`:"",held.length?`비밀번호나 키처럼 보이는 글이 있어 ${held.length}줄은 넣지 않았어요. 확인한 뒤 버려 주세요.`:""].filter(Boolean).join(" "),held:[...held.map(h=>h.id),...failed]};return load()}
  const text=(n?`${n}줄을 표에 넣었어요.`+(s.dataset.cm?" 다시 내보내면 링크의 글에도 보여요.":""):"")+(held.length?`${n?" ":""}비밀번호나 키처럼 보이는 글이 있어 ${held.length}줄은 넣지 않았어요. 확인한 뒤 버려 주세요.`:"");
  told={link:+s.dataset.link,text,held:held.map(h=>h.id)};if(n)return again();load()},
 drop=async(s,btn)=>{const rows=picked(s);if(!rows.length||!sure(btn,`한 번 더 누르면 ${rows.length}줄을 버려요`))return;
@@ -1329,7 +1332,7 @@ document.addEventListener("change",e=>{const t=e.target;if(!t?.closest)return;
 document.addEventListener("engram:reloaded",load);load()}catch{}})();
 // 미연결 언급(2026-12-08): 노트 아래 접힌 "링크 없는 언급"을 열 때 /unlinked 로 읽는다. 줄마다 "연결"을 누르면 그 항목 본문에서
 // 이 노트 이름을 링크 없이 적은 첫 자리를 [[이름]] 으로 바꾼다(mlink, 본 판과 다르면 막힘). 이으면 그 줄을 뺀다
-(()=>{try{const SAY={"version_conflict":"그 항목이 다른 곳에서 먼저 바뀌었어요. 새로 고침해서 다시 해 주세요.","no_mention":"그 항목에는 이제 링크 없이 적은 이름이 없어요. 새로 고침해서 확인해 주세요.","view_only":"이 기기에서는 보기만 돼요.","not_found":"그 항목이 지워졌어요. 새로 고침해서 확인해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
+(()=>{try{const SAY={"version_conflict":"그 항목이 다른 곳에서 먼저 바뀌었어요. 새로고침해서 다시 해 주세요.","no_mention":"그 항목에는 이제 링크 없이 적은 이름이 없어요. 새로고침해 주세요.","view_only":"이 기기에서는 보기만 돼요.","not_found":"그 항목이 지워졌어요. 새로고침해 주세요.","":"Engram에 연결할 수 없어요. 잠시 뒤 다시 해 주세요."},
 H={"X-Engram-Edit":"1","Content-Type":"application/json"},
 say=(d,t,calm)=>{const s=d.querySelector(".said");if(!s)return;s.classList.toggle("note",!!calm);s.textContent=t},
 el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x},
@@ -1345,7 +1348,7 @@ load=async d=>{if(d.dataset.got)return;d.dataset.got="1";let j=null;
 link=async(d,b)=>{if(b.disabled)return;b.disabled=true;let code=0,j={};
  try{const r=await fetch("/edit",{method:"POST",cache:"no-store",headers:H,body:JSON.stringify({op:"mlink",id:+b.dataset.id,version:+b.dataset.version,mention:b.dataset.name})});
   code=r.status;j=await r.json().catch(()=>({}))}catch{}
- if(code===200&&j.ok){const li=b.closest("li");if(li)li.remove();say(d,"연결했어요. 연결 목록에는 새로 고치면 보여요",true);return}
+ if(code===200&&j.ok){const li=b.closest("li");if(li)li.remove();say(d,"연결했어요. 연결 목록에는 새로고침하면 보여요",true);return}
  b.disabled=false;say(d,Object.hasOwn(SAY,j.error)?SAY[j.error]:SAY[""])};
 document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.matches&&d.matches("details.umen")&&d.open)load(d)},true);
 document.addEventListener("click",e=>{const b=e.target&&e.target.closest&&e.target.closest("button.ulink");const d=b&&b.closest("details.umen");if(d)link(d,b)})}catch{}})();
@@ -1428,8 +1431,8 @@ fetch("/heads?id="+m[1],{cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>
 const to=m[0]+(p?"?part="+p:"")+hash;if(to!==location.pathname+location.search+location.hash)location.replace(to)}).catch(()=>{})};
 hop();addEventListener("hashchange",hop)})();
 // 틀 화면(/types): form.tact 하나가 동작 하나다. /types/act 로 보내고(주인 기기만, 서버가 막는다) 되면 화면을 다시 읽는다
-(()=>{try{const SAY={"bad_request":"이름을 확인해 주세요. 비었거나, 너무 길거나, 이미 있는 이름이에요.","version_conflict":"다른 곳에서 먼저 바뀌었어요. 새로 고침한 뒤 다시 해 주세요.","invalid_type":"이 틀은 그렇게 바꿀 수 없어요.","invalid_props":"이 틀을 쓰는 항목과 맞지 않아 바꾸지 않았어요. 꼭 채우는 칸은 쓰는 항목이 없을 때만 더할 수 있어요.","type_in_use":"이 틀을 쓰는 항목과 맞지 않아 바꾸지 않았어요.","view_only":"이 기기에서는 보기만 돼요.","api_timeout":"응답이 늦어요. 새로 고침해서 확인해 주세요."},
-FIELD={"body":"본문 틀은 4만 자까지예요.","options":"고르기 종류는 선택지를 하나 이상 적고, 다른 종류는 선택지를 비워 주세요.","option":"이미 있는 선택지이거나 더할 수 없는 칸이에요."},
+(()=>{try{const SAY={"bad_request":"이름을 확인해 주세요. 비었거나, 너무 길거나, 이미 있는 이름이에요.","version_conflict":"다른 곳에서 먼저 바뀌었어요. 새로고침한 뒤 다시 해 주세요.","invalid_type":"이 양식은 그렇게 바꿀 수 없어요.","invalid_props":"이 양식을 쓰는 항목과 맞지 않아 바꾸지 않았어요. 필수 칸은 쓰는 항목이 없을 때만 추가할 수 있어요.","type_in_use":"이 양식을 쓰는 항목과 맞지 않아 바꾸지 않았어요.","view_only":"이 기기에서는 보기만 돼요.","api_timeout":"응답이 늦어요. 새로고침해 주세요."},
+FIELD={"body":"본문 양식은 4만 자까지예요.","options":"선택 종류는 선택지를 하나 이상 적고, 다른 종류는 선택지를 비워 주세요.","option":"이미 있는 선택지이거나 추가할 수 없는 칸이에요."},
 H={"X-Engram-Edit":"1","Content-Type":"application/json"};
 document.addEventListener("submit",async e=>{const f=e.target;if(!f?.matches?.("form.tact"))return;e.preventDefault();if(f.busy)return;f.busy=1;
  const d=f.dataset,b={op:d.op},s=f.querySelector(".said");if(d.type){b.type=d.type;b.version=+d.version}if(d.prop)b.prop=d.prop;
@@ -1442,19 +1445,19 @@ document.addEventListener("submit",async e=>{const f=e.target;if(!f?.matches?.("
 // 「모두 고르기」는 하나씩 볼 제안(data-solo: 봇이 짐작했거나 지시처럼 보이는 글)을 건드리지 않는다. 직접 고른 것은 그대로 수락된다.
 // 「고른 것 수락」은 고른 제안을 하나씩 같은 길로 보낸다. 다른 곳에서 먼저 바뀐 줄은 건너뛰고 수를 알린다. 끝나면 화면을 다시 읽는다
 (()=>{try{const H={"X-Engram-Edit":"1","Content-Type":"application/json"},TRIAGE="확인필요",
-SAY={view_only:"이 기기에서는 보기만 돼요.",edit_off:"고치기가 꺼져 있어요.",not_found:"그 기억이 지워졌어요. 새로 고침해 주세요.",api_timeout:"서버가 늦어요. 잠시 뒤에 다시 해 주세요.","":"저장하지 못했어요. 잠시 뒤에 다시 해 주세요."},
+SAY={view_only:"이 기기에서는 보기만 돼요.",edit_off:"수정 기능이 꺼져 있어요.",not_found:"그 기억이 지워졌어요. 새로고침해 주세요.",api_timeout:"서버가 늦어요. 잠시 뒤에 다시 해 주세요.","":"저장하지 못했어요. 잠시 뒤에 다시 해 주세요."},
 post=async b=>{try{const r=await fetch("/edit",{method:"POST",cache:"no-store",headers:H,body:JSON.stringify(b)});return[r.status,await r.json().catch(()=>({}))]}catch{return[0,{}]}},
 said=(box,t,calm)=>{const s=box?.querySelector(".said");if(s){s.textContent=t;s.classList.toggle("note",!!calm)}},
 why=(c,j)=>SAY[c===504?"api_timeout":j.error??""]??SAY[""],
 again=async()=>typeof reload==="function"?reload():location.reload(),
 accept=async li=>{const tags=JSON.parse(li.dataset.tags||"[]").filter(t=>t!==TRIAGE);return post({op:"iset",id:+li.dataset.id,version:+li.dataset.version,tag_list:tags})},
-many=async(box,rows)=>{if(box.busy)return;if(!rows.length)return said(box,"수락할 제안을 먼저 골라 주세요.");box.busy=1;box.setAttribute("aria-busy","true");let n=0,skip=0,stop=null;
+many=async(box,rows)=>{if(box.busy)return;if(!rows.length)return said(box,"수락할 제안을 먼저 선택해 주세요.");box.busy=1;box.setAttribute("aria-busy","true");let n=0,skip=0,stop=null;
  for(const li of rows){const[c,j]=await accept(li);if(c===200)n++;else if(j.error==="version_conflict")skip++;else{stop=why(c,j);break}}
- box.busy=0;box.setAttribute("aria-busy","false");const t=[n&&`${n}개를 수락했어요.`,skip&&`${skip}개는 다른 곳에서 먼저 바뀌어 그대로 뒀어요.`,stop].filter(Boolean).join(" ");
+ box.busy=0;box.setAttribute("aria-busy","false");const t=[n&&`${n}개를 수락했어요.`,skip&&`${skip}개는 다른 곳에서 먼저 바뀌어 건너뛰었어요.`,stop].filter(Boolean).join(" ");
  if(n)await again();said(document.querySelector(".mem .mbulk")||document.querySelector(".mem .mtools")||box,t,!skip&&!stop)},
 copy=async b=>{const t=document.querySelector(".mcopy textarea"),box=b.closest(".mtools");if(!t)return;let ok=false;
  try{await navigator.clipboard.writeText(t.value);ok=true}catch{const d=t.closest("details");if(d)d.open=true;t.focus();t.select();try{ok=document.execCommand("copy")}catch{}}
- said(box,ok?"복사했어요. 봇 대화 첫머리나 Gem 지시문에 붙여 넣어요.":"글을 골라 두었어요. 길게 눌러 복사해 주세요.",ok)};
+ said(box,ok?"복사했어요. 봇 대화 첫머리나 Gem 지시문에 붙여 넣어요.":"글을 선택해 두었어요. 길게 눌러 복사해 주세요.",ok)};
 document.addEventListener("click",async e=>{const b=e.target.closest?.("button");if(!b||!b.closest(".mem"))return;const li=b.closest("li.mem");
  if(b.matches(".mcp"))return copy(b);
  if(b.matches(".mall")){const ps=[...document.querySelectorAll(".mem li.prop:not([data-solo]) input.mpick")],on=ps.some(x=>!x.checked);ps.forEach(x=>x.checked=on);return}
@@ -1462,4 +1465,4 @@ document.addEventListener("click",async e=>{const b=e.target.closest?.("button")
  if(!li||b.disabled)return;b.disabled=true;const box=b.closest(".macts,.msups");
  let[c,j]=b.matches(".msup")?await post({op:"supersede",from:+li.dataset.id,to:+b.dataset.to}):[200,{}];
  if(c===200)[c,j]=b.matches(".macc,.msup")?await accept(li):await post({op:"drop",id:+li.dataset.id,version:+li.dataset.version});
- if(c===200)return again();b.disabled=false;said(box,j.error==="version_conflict"?"다른 곳에서 먼저 바뀌었어요. 새로 고침해서 확인해 주세요.":why(c,j))})}catch{}})();
+ if(c===200)return again();b.disabled=false;said(box,j.error==="version_conflict"?"다른 곳에서 먼저 바뀌었어요. 새로고침해 주세요.":why(c,j))})}catch{}})();

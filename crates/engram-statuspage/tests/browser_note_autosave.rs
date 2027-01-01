@@ -255,7 +255,13 @@ fn editor_saves_by_itself_and_stays() {
         let got = p.eval(NOW);
         a.eq(
             (got["said"].clone(), got["calm"].clone(), got["hold"].clone(), got["over"].clone(), got["tall"].clone()),
-            (json!("자동 반영 켜짐: 저장을 눌러야 나갑니다"), json!(true), json!("share"), json!(0), json!(0)),
+            (
+                json!("공유 링크에 바로 반영되는 노트라 자동 저장을 껐어요. 저장을 눌러 주세요"),
+                json!(true),
+                json!("share"),
+                json!(0),
+                json!(0),
+            ),
             format!("자동 반영을 켠 노트의 안내 {got}"),
         );
         shot(&mut p, &format!("{width}-자동반영"));
@@ -271,7 +277,7 @@ fn editor_saves_by_itself_and_stays() {
         let got = p.eval(NOW);
         a.eq(
             (last()["id"].clone(), got["at"].clone(), got["said"].clone()),
-            (json!(9), json!("/item/9/edit"), json!("자동 반영 켜짐: 저장을 눌러야 나갑니다")),
+            (json!(9), json!("/item/9/edit"), json!("공유 링크에 바로 반영되는 노트라 자동 저장을 껐어요. 저장을 눌러 주세요")),
             format!("손으로 저장하면 보내고 안내는 그대로 둔다 {got}"),
         );
         // 공유 목록을 못 읽은 노트도 저절로 보내지 않는다(켰는지 알 수 없다)
@@ -280,7 +286,7 @@ fn editor_saves_by_itself_and_stays() {
         let got = p.eval(NOW);
         a.eq(
             (got["hold"].clone(), got["said"].clone(), got["over"].clone()),
-            (json!("unknown"), json!("공유 상태를 읽지 못해 자동 저장을 껐어요. 저장을 눌러야 저장돼요"), json!(0)),
+            (json!("unknown"), json!("공유 상태를 불러오지 못해 자동 저장을 껐어요. 저장을 눌러 주세요"), json!(0)),
             format!("공유 상태를 못 읽은 노트 {got}"),
         );
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
@@ -404,4 +410,48 @@ fn editor_swaps_into_the_middle_column() {
         drop(p);
         a.check(&mut c, format!("{width}: 편집기 바꿔 끼우기"));
     }
+}
+
+/// 틀에 늘 붙는 태그(일기의 민감)는 떼고 저장해도 서버가 남긴다(`core.with_type_tags`). 편집기는 그 칩을 다시 누르고 알리고, 같은 것을 또 보내지 않는다.
+#[test]
+fn tag_kept_by_the_type_is_pressed_again() {
+    let routes = board()
+        .set("/item?id=7", with(&note(7, "첫 노트"), json!({"type": "일기", "tags": ["메모", "민감"]})))
+        .set("/links?id=7", json!({"out": [], "in": []}))
+        .set("/shares?item=7", json!([]));
+    let web = Web::with(routes, Opts { owner: Some("user"), ..Opts::default() });
+    let mut c = Checks::new("browser_note_autosave.rs K");
+    let mut b = common::browser();
+    let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+    let mut p = b.page(View::new(1440, 900), |r: &Req| match r.pathname() {
+        x if x.starts_with("/item/") => Answer::html(&web.body(r.path()), ""),
+        "/edit" if r.method == "POST" => {
+            sent.borrow_mut().push(r.json());
+            // 「메모」 는 떼어지고 「민감」 만 남는다
+            let v = 3 + sent.borrow().len();
+            Answer::json(200, &json!({"ok": true, "item": {"id": 7, "version": v, "tags": ["민감"]}}))
+        }
+        "/edit" => Answer::json(200, &json!({"ok": true})),
+        _ => Answer::Abort,
+    });
+    let mut a = Asserts::default();
+    let pressed = "[...document.querySelectorAll('form.ned .nt[aria-pressed=true]')].map(x => x.dataset.tag)";
+    p.goto("https://engram.test/item/7/edit");
+    p.wait_shown("form.ned .ntools .pvb");
+    a.eq(p.eval(pressed), json!(["메모", "민감"]), "처음 태그");
+    p.click("form.ned .nt[data-tag='메모']");
+    p.click("form.ned .nt[data-tag='민감']");
+    p.click("form.ned button.pri");
+    p.wait_for("document.querySelector('form.ned .said').textContent !== ''");
+    a.eq(json!(sent.borrow()[0]), json!({"op": "iset", "id": 7, "version": 3, "tag_list": []}), "뗀 대로 보낸다");
+    a.eq(
+        (p.eval(pressed), p.text("form.ned .said")),
+        (json!(["민감"]), "이 양식에는 '민감' 태그가 항상 붙어요".to_owned()),
+        "남은 태그만 다시 눌리고 까닭을 알린다",
+    );
+    p.click("form.ned button.pri");
+    p.idle(200);
+    a.eq(sent.borrow().len(), 1, "바뀐 것이 없으면 또 보내지 않는다");
+    drop(p);
+    a.check(&mut c, "틀에 늘 붙는 태그");
 }

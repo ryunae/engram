@@ -14,7 +14,7 @@ pub fn time_left(until: &Value) -> R<String> {
     let seconds = (end.micros - date::now().micros) as f64 / 1e6;
     let minutes = (seconds / 60.0).round_ties_even() as i64;
     if minutes < 1 {
-        return Ok("곧 끝남".to_owned());
+        return Ok("곧 만료".to_owned());
     }
     let (hours, rest) = (minutes / 60, minutes % 60);
     let (h, m) =
@@ -105,7 +105,7 @@ pub fn work_cards(work: &Value) -> R<String> {
     let others = if rest.is_empty() {
         String::new()
     } else {
-        format!(r#"<details id="m-check" class="moresw"><summary>그 밖 {}</summary></details>"#, rest.len())
+        format!(r#"<details id="m-check" class="moresw"><summary>{}개 더보기</summary></details>"#, rest.len())
     };
     first.append(&mut rest);
     Ok(format!(
@@ -392,11 +392,11 @@ pub fn module_page(t: &Value, m: &Value) -> R<String> {
 /// 거절 코드(engram-api fail.rs)를 쉬운 말로. 표에 없는 코드는 화면에 그대로 내지 않고 「기타 거절」로 적는다.
 const REJECT_WORDS: [(&str, &str); 28] = [
     ("version_conflict", "그사이 변경됨"),
-    ("not_claimed", "안 잡은 일"),
-    ("claimed", "남이 잡은 일"),
+    ("not_claimed", "맡지 않은 일"),
+    ("claimed", "다른 봇이 맡은 일"),
     ("done", "이미 끝난 일"),
-    ("blocked", "앞 일이 안 끝남"),
-    ("waiting", "기다리는 일"),
+    ("blocked", "먼저 할 일이 남음"),
+    ("waiting", "대기 중인 일"),
     ("reserved", "예약된 이름"),
     ("unknown_project", "없는 프로젝트"),
     ("unknown_area", "없는 영역"),
@@ -555,6 +555,9 @@ mod tests {
             (1..=13).map(|i| ev(i, &format!("1{}:00", i % 10), &format!("일 {i}"), "null", r#"{"status": "done"}"#)).collect();
         let html = done_card(items(&groups_of(&[("grok-build", rows)])).unwrap(), true, false).unwrap();
         assert_eq!(html.matches(r#" class="tuck""#).count(), 3, "{html}");
-        assert!(html.ends_with(r#"</ul><details id="done-more" class="moresw"><summary>그 밖 3</summary></details></section>"#), "{html}");
+        assert!(
+            html.ends_with(r#"</ul><details id="done-more" class="moresw"><summary>3개 더보기</summary></details></section>"#),
+            "{html}"
+        );
     }
 }

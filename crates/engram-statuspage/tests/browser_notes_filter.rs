@@ -62,7 +62,7 @@ fn notes_list_picks_who_and_narrows_by_area_and_days() {
         let mut a = Asserts::default();
         a.eq(p.text(first), "내가 쓴 노트".to_owned(), "기본은 내 글");
         // 쓴 사람과 거르기는 「정렬/거르기」 안에 접혀 있다. 건 것이 없으면 수가 없다
-        a.eq(p.text("main .nopt > summary"), "정렬/거르기".to_owned(), "접힌 칩");
+        a.eq(p.text("main .nopt > summary"), "정렬/필터".to_owned(), "접힌 칩");
         common::note_opts(&mut p);
         a.eq(p.text("main .nwho > summary"), "쓴 사람: 내 글".to_owned(), "쓴 사람 칩");
         a.eq(p.eval(OVER), json!(0), "처음 화면 넘침 없음");
@@ -76,7 +76,7 @@ fn notes_list_picks_who_and_narrows_by_area_and_days() {
         p.wait_for("location.search === '?who=bot'");
         p.wait_shown("main .ndense");
         a.eq(p.text(first), "봇이 쓴 노트".to_owned(), "봇 글 목록");
-        a.eq(p.text("main .nopt > summary"), "정렬/거르기 1".to_owned(), "접힌 칩에 건 것의 수");
+        a.eq(p.text("main .nopt > summary"), "정렬/필터 1".to_owned(), "접힌 칩에 건 것의 수");
         common::note_opts(&mut p);
         a.eq(p.text("main .nwho > summary"), "쓴 사람: 봇 글".to_owned(), "고른 쪽이 칩에 적힌다");
 
@@ -92,7 +92,7 @@ fn notes_list_picks_who_and_narrows_by_area_and_days() {
         tap(&mut p, ".nfilf button");
         p.wait_for("new URLSearchParams(location.search).get('area') === '21'");
         p.wait_shown("main .ndense");
-        a.eq(p.text("main .nopt > summary"), "정렬/거르기 3".to_owned(), "쓴 사람 하나와 거르기 둘");
+        a.eq(p.text("main .nopt > summary"), "정렬/필터 3".to_owned(), "쓴 사람 하나와 거르기 둘");
         common::note_opts(&mut p);
         let got = p.eval(
             "(() => { const u = new URLSearchParams(location.search), q = s => document.querySelector(s); \
@@ -101,7 +101,7 @@ fn notes_list_picks_who_and_narrows_by_area_and_days() {
         );
         a.eq(
             got,
-            json!({"who": "bot", "from": "2026-12-01", "sum": "거르기 2", "area": "큰 영역 > 작은 영역", "day": "2026-12-01", "wipe": "/notes?who=bot", "over": 0}),
+            json!({"who": "bot", "from": "2026-12-01", "sum": "필터 2", "area": "큰 영역 > 작은 영역", "day": "2026-12-01", "wipe": "/notes?who=bot", "over": 0}),
             "거른 화면",
         );
         a.eq(p.text(first), "거른 노트".to_owned(), "거른 목록");
@@ -117,7 +117,7 @@ fn notes_list_picks_who_and_narrows_by_area_and_days() {
         p.wait_for("location.search === '?who=bot'");
         p.wait_shown("main .ndense");
         common::note_opts(&mut p);
-        a.eq(p.text("main .nfil > summary"), "거르기".to_owned(), "지우면 거르기만 빠진다");
+        a.eq(p.text("main .nfil > summary"), "필터".to_owned(), "지우면 거르기만 빠진다");
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), "스크립트 오류 없음");
         a.check(&mut c, format!("{width}: 노트 목록 쓴 사람·거르기"));
     }

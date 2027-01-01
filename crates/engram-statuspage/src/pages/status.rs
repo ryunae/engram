@@ -5,7 +5,7 @@ use super::*;
 pub fn restore_text(s: &Value) -> R<String> {
     let rc = at(s, "restore_check")?;
     if truthy(at(s, "restore_running")?) {
-        return Ok("실행 중...(1분쯤 걸려요, 새로고침)".to_owned());
+        return Ok("실행 중이에요. 1분쯤 뒤에 새로고침해 주세요.".to_owned());
     }
     if !truthy(rc) {
         return Ok("아직 안 함".to_owned());
@@ -58,7 +58,7 @@ fn opens_section(t: &Value) -> R<String> {
         );
     }
     Ok(format!(
-        r#"{pages}<h2>접속한 날</h2><p>{}부터 {span}일 중 접속한 날 {}일 | 접속 횟수 {}번</p><div class="scroll"><table><tr><th>날짜</th><th>접속 횟수</th><th class="g"></th><th>이 맥</th><th>다른 기기</th><th>표시</th></tr>{rows}</table></div>"#,
+        r#"{pages}<h2>접속한 날</h2><p>{}부터 {span}일 중 접속한 날 {}일 | 접속 횟수 {}번</p><div class="scroll"><table><tr><th>날짜</th><th>접속 횟수</th><th class="g"></th><th>서버 기기</th><th>다른 기기</th><th>표시</th></tr>{rows}</table></div>"#,
         cli::md(since)?,
         str_of(at(t, "opened_days")?),
         str_of(at(t, "visits")?)
@@ -84,7 +84,7 @@ fn incidents_section(list: &Value) -> R<String> {
         );
     }
     Ok(format!(
-        r#"<section class="card"><h2>장애 기록</h2><p class="m">화면을 열어야 보여요. 최근 {}건(KST)</p><div class="scroll"><table><tr><th>시각</th><th>출처</th><th>상태</th><th>내용</th></tr>{body}</table></div></section>"#,
+        r#"<section class="card"><h2>장애 기록</h2><p class="m">최근 {}건</p><div class="scroll"><table><tr><th>시각</th><th>출처</th><th>상태</th><th>내용</th></tr>{body}</table></div></section>"#,
         rows.len()
     ))
 }
@@ -131,16 +131,14 @@ fn strips_section(list: &Value) -> R<String> {
         let first = format!("{}/{}", from.m, from.d);
         out += &ustrip(
             crate::incidents::label(&str_of(at(x, "source")?)),
-            if open { ("stop", "장애") } else { ("ok", "정상") },
+            if open { ("stop", "장애") } else { ("", "") },
             &days,
             (&first, "오늘"),
             &format!("{}일 중 장애 {n}일", days.len()),
             &body,
         );
     }
-    Ok(format!(
-        r#"<section class="card strips"><h2>최근 30일</h2><p class="m">띠를 누르면 그 기록이 아래로 펼쳐져요(KST)</p>{out}</section>"#
-    ))
+    Ok(format!(r#"<section class="card strips"><h2>최근 30일</h2>{out}</section>"#))
 }
 
 /// 목록이 없거나(옛 상태) 비었으면 빈 조각.
@@ -198,18 +196,20 @@ fn checks(s: &Value) -> R<Vec<Check>> {
     };
     let flag = |bad: bool, lv: Lv| if bad { lv } else { Lv::Ok };
     let pg = truthy(at(s, "postgres")?);
-    add(flag(!pg, Lv::Stop), "Postgres", if pg { "응답 있음" } else { "postgres 응답 없음" }, "");
+    add(flag(!pg, Lv::Stop), "Postgres", if pg { "응답 있음" } else { "응답 없음" }, "");
     let engram = at(s, "engram")?;
     let api = if is(engram, "up") {
         "응답 있음".to_owned()
     } else if is(engram, "functions_down") {
-        "DB 함수 실패(engram functions_down)".to_owned()
+        "DB 함수 실패".to_owned()
+    } else if is(engram, "db_down") {
+        "DB 응답 없음".to_owned()
     } else {
-        format!("engram {}", str_of(engram))
+        "응답 없음".to_owned()
     };
     add(flag(!is(engram, "up"), Lv::Warn), "Engram API", &api, "");
     let (halt, notice) = (truthy(at(s, "halted")?) || truthy(at(s, "alert")?), truthy(at(s, "notice")?));
-    let watch: Vec<&str> = [(halt, "감시 ALERT 있음"), (notice, "감시 NOTICE 있음")].iter().filter(|x| x.0).map(|x| x.1).collect();
+    let watch: Vec<&str> = [(halt, "멈춤 알림 있음"), (notice, "주의 알림 있음")].iter().filter(|x| x.0).map(|x| x.1).collect();
     let lv = if halt {
         Lv::Stop
     } else if notice {
@@ -220,11 +220,11 @@ fn checks(s: &Value) -> R<Vec<Check>> {
     add(lv, "감시 알림", &if watch.is_empty() { "없음".to_owned() } else { watch.join(", ") }, "");
     let stale = truthy(at(s, "backup_stale")?);
     let backup = format!("{}{}", short_time(at(s, "backup_at")?)?, if stale { " | 백업이 90분 넘게 없음" } else { "" });
-    add(flag(stale, Lv::Warn), "백업", &backup, "KST | 기준 90분 안");
+    add(flag(stale, Lv::Warn), "백업", &backup, "기준 90분 안");
     if let Value::Str(p) = get(s, "prune_alarm")? {
         add(Lv::Warn, "백업 정리", p, "");
     }
-    add(Lv::Note, "Drive 사본", &short_time(at(s, "drive_at")?)?, "KST");
+    add(Lv::Note, "Drive 사본", &short_time(at(s, "drive_at")?)?, "");
     let rc = at(s, "restore_check")?;
     let rc_lv = if !truthy(rc) {
         Lv::Note
@@ -240,11 +240,11 @@ fn checks(s: &Value) -> R<Vec<Check>> {
         flag(truthy(get(s, "drill_stale")?), Lv::Warn),
         "복원 연습",
         &drill,
-        &format!("기준 {}일 안 | 월 1회, 개인키로 맥에서 bin/engram-restore-drill", crate::drill::STALE_DAYS),
+        &format!("기준 {}일 안 | 한 달에 한 번 서버 기기에서 bin/engram-restore-drill 실행(개인키 필요)", crate::drill::STALE_DAYS),
     );
     let missing = get(s, "embed_missing")?;
-    let vectors = if truthy(missing) { format!("벡터 없는 원문 {}개", str_of(missing)) } else { "없음".to_owned() };
-    add(Lv::Note, "벡터", &vectors, "");
+    let vectors = if truthy(missing) { format!("준비 안 된 글 {}개", str_of(missing)) } else { "모두 준비됨".to_owned() };
+    add(Lv::Note, "의미 검색", &vectors, "");
     // 그림은 DB 에 들어가 백업에 함께 실린다. API 가 답하지 않으면 줄을 내지 않는다
     if let Ok(Value::Dict(img)) = get(s, "images") {
         let of = |k: &str| img.get(k).and_then(|v| str_of(v).parse::<u64>().ok()).unwrap_or(0);
@@ -286,7 +286,7 @@ pub fn stale_card(d: &Value) -> R<String> {
     let mut li = Vec::new();
     for r in rows {
         li.push(format!(
-            r#"<li data-pid="{}"><span></span><span>{}</span>{}<span class="rv"><button type="button" data-rv="fresh">아직 맞음</button></span></li>"#,
+            r#"<li data-pid="{}"><span></span><span>{}</span>{}<span class="rv"><button type="button" data-rv="fresh">확인</button></span></li>"#,
             id_of(r, "id")?,
             item_a(r)?,
             mark(&format!("마지막 기록 {}", cli::md(at(r, "last")?)?))
@@ -294,10 +294,8 @@ pub fn stale_card(d: &Value) -> R<String> {
     }
     let more =
         if total != rows.len().to_string() { format!(" 오래된 것부터 {}개만 보여요.", rows.len()) } else { String::new() };
-    let hint = format!(
-        r#"<p class="m">30일 넘게 고치지 않은 지식 노트예요. 읽어 보고 아직 맞으면 '아직 맞음'을 눌러요. 노트는 그대로 두고 확인한 기록만 남겨 여기와 띠에서 빠져요. 틀렸으면 노트를 열어 고쳐요.{more}</p>"#
-    );
-    Ok(card_opt("stale", "낡은 지식 노트", total, &format!("{}{hint}{SAID}", log(&li, "")), Opt { anchor: "stale", ..Opt::default() }))
+    let hint = format!(r#"<p class="m">30일 넘게 수정하지 않았어요. 내용이 아직 맞으면 '확인'을 눌러 주세요.{more}</p>"#);
+    Ok(card_opt("stale", "오래된 지식 노트", total, &format!("{}{hint}{SAID}", log(&li, "")), Opt { anchor: "stale", ..Opt::default() }))
 }
 
 /// 시스템 화면. `drift` 는 `/drift` 답이다(낡은 지식 노트 목록, 못 읽었으면 Null).
@@ -312,15 +310,13 @@ pub fn status_body(s: &Value, msg: &str, local: bool, opened: &Value, drift: &Va
             if truthy(at(s, "restore_running")?) { "disabled" } else { "" }
         )
     } else {
-        r#"<p class="m">복원 점검 버튼은 이 기기 안(127.0.0.1)에서만</p>"#.to_owned()
+        r#"<p class="m">복원 점검은 서버 기기에서 열었을 때만 실행할 수 있어요</p>"#.to_owned()
     };
-    let state = format!(
-        r#"<p class="m">{summary}</p>{list}{restore}<p><a href="/schedule">예약 작업</a> <span class="m">이 맥의 launchd 작업</span></p><p class="m">{}</p>"#,
-        e(msg)
-    );
+    let state = format!(r#"<p class="m">{summary}</p>{list}{restore}<p><a href="/schedule">예약 작업</a></p><p class="m">{}</p>"#, e(msg));
     Ok(format!(
-        r#"{}<div class="sheet">{}{}{}{}<section class="card">{}</section></div><p class="f">복호화 복원은 개인키가 있는 다른 기기에서만 가능</p>"#,
-        page_head_with("시스템", &pill(overall(s)?, &str_of(at(s, "overall")?))),
+        r#"{}<div class="sheet">{}{}{}{}<section class="card">{}</section></div><p class="f">암호화된 백업은 개인키가 있는 다른 기기에서만 복원할 수 있어요</p>"#,
+        // 정상이면 딱지를 달지 않는다(UI 규칙 6)
+        page_head_with("시스템", &if overall(s)? == "ok" { String::new() } else { pill(overall(s)?, &str_of(at(s, "overall")?)) }),
         card("status", "상태", "", &state),
         stale_card(drift)?,
         strips_section(get(s, "incidents_days")?)?,
@@ -350,7 +346,7 @@ mod tests {
         };
         let one = stale_card(&d(1)).unwrap();
         assert!(one.contains(r#"<li data-pid="7"><span></span><span><a href="/item/7">&lt;옛&gt; 지식</a></span>"#), "{one}");
-        assert!(one.contains(r#"<button type="button" data-rv="fresh">아직 맞음</button>"#));
+        assert!(one.contains(r#"<button type="button" data-rv="fresh">확인</button>"#));
         assert!(one.contains(r#"id="stale""#) && !one.contains("만 보여요"));
         assert!(stale_card(&d(40)).unwrap().contains("오래된 것부터 1개만 보여요"), "센 수보다 목록이 짧으면 알린다");
         assert_eq!(stale_card(&json::loads(r#"{"old_knowledge": 0, "old_notes": []}"#).unwrap()).unwrap(), "");
@@ -397,12 +393,8 @@ mod tests {
             .unwrap();
             status_body(&s, "", true, &json::loads(r#"{"days": []}"#).unwrap(), &Value::Null).unwrap()
         };
-        assert!(
-            body("functions_down").contains(&row("warn", "Engram API", "DB 함수 실패(engram functions_down)")),
-            "{}",
-            body("functions_down")
-        );
-        assert!(body("db_down").contains(&row("warn", "Engram API", "engram db_down")), "{}", body("db_down"));
+        assert!(body("functions_down").contains(&row("warn", "Engram API", "DB 함수 실패")), "{}", body("functions_down"));
+        assert!(body("db_down").contains(&row("warn", "Engram API", "DB 응답 없음")), "{}", body("db_down"));
         assert!(body("up").contains(&row("ok", "Engram API", "응답 있음")), "{}", body("up"));
         assert!(body("up").contains(r#"<div class="head"><h1>시스템</h1><span class="hpill warn">주의</span></div>"#), "제목 옆 알약");
     }
@@ -437,18 +429,18 @@ mod tests {
         let body = status_body(&s, "", false, &json::loads(r#"{"days": []}"#).unwrap(), &Value::Null).unwrap();
         for want in [
             r#"<p class="m">확인할 항목 7개</p><ul class="irows">"#.to_owned(),
-            row("stop", "Postgres", "postgres 응답 없음"),
-            row("warn", "감시 알림", "감시 NOTICE 있음"),
-            row("warn", "백업", "10/27 21:00 | 백업이 90분 넘게 없음 | KST | 기준 90분 안"),
+            row("stop", "Postgres", "응답 없음"),
+            row("warn", "감시 알림", "주의 알림 있음"),
+            row("warn", "백업", "10/27 21:00 | 백업이 90분 넘게 없음 | 기준 90분 안"),
             row("warn", "백업 정리", "백업 정리가 끝나지 않음"),
             r#"<span class="ib" role="img" aria-label="참고">"#.to_owned(),
             r#"<b>복원 점검</b> <span class="pill warn">주의</span><small>10/27 20:00 실패(비교 불일치) | 기준"#.to_owned(),
-            r#"<b>복원 연습</b> <span class="pill warn">주의</span><small>기록 없음 | 기준 35일 안 | 월 1회"#.to_owned(),
-            row("m", "벡터", "벡터 없는 원문 3개"),
+            r#"<b>복원 연습</b> <span class="pill warn">주의</span><small>기록 없음 | 기준 35일 안 | 한 달에 한 번"#.to_owned(),
+            row("m", "의미 검색", "준비 안 된 글 3개"),
             row("m", "그림", "12장, 3.5 MB | 한 장 2MB까지 | DB와 백업에 함께 실림"),
             r#"<b>토큰</b><small>곧 끝나는 토큰 없음 | 기준 만료까지 14일 넘게 남음</small>"#.to_owned(),
             row("warn", "열린 장애", "백업 장애: 백업 실패 &lt;rc=1&gt;"),
-            r#"<p class="m">복원 점검 버튼은 이 기기 안(127.0.0.1)에서만</p>"#.to_owned(),
+            r#"<p class="m">복원 점검은 서버 기기에서 열었을 때만 실행할 수 있어요</p>"#.to_owned(),
             r#"<span class="hpill stop">멈춤</span>"#.to_owned(),
         ] {
             assert!(body.contains(&want), "{want}\n{body}");
@@ -472,7 +464,7 @@ mod tests {
             r#"<li class="ok" title="11/8 장애 없음"></li>"#,
             r#"<li class="stop" title="12/7 장애"></li></ol>"#,
             r#"<span class="ux"><span>11/8</span><span>30일 중 장애 2일</span><span>오늘</span></span></summary><ul class="log"><li><span class="stop">장애</span> 12/06 23:50 | 백업 실패 &lt;rc=1&gt;</li></ul></details>"#,
-            r#"<b>내보내기</b><span class="ok">정상</span>"#,
+            r#"<b>내보내기</b></span><ol class="ubars""#,
             r#"<p class="m">이 기간 기록이 없어요</p>"#,
         ] {
             assert!(html.contains(want), "{want}\n{html}");

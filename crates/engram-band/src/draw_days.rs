@@ -108,7 +108,7 @@ fn alarms_of(t: &Track, days: &[Day], today: &str) -> Vec<String> {
     }
     let recent = &days[days.len().saturating_sub(t.slow_days)..];
     if recent.len() == t.slow_days && recent.iter().all(Day::slow_day) {
-        let streak = if t.slow_days > 1 { format!(" {}일 내리", t.slow_days) } else { String::new() };
+        let streak = if t.slow_days > 1 { format!(" {}일 연속", t.slow_days) } else { String::new() };
         let sec = t.slow_ms as f64 / 1000.0;
         out.push(format!("{}{streak} 느려짐(오늘 {}번 중 {}번이 {sec}초 넘음)", t.who, last.n, last.slow));
     }
@@ -175,7 +175,7 @@ mod tests {
         let today = "2026-12-18";
         let a = |d: &[Day]| alarms_of(&BOARD, d, today);
         let slow3 = [day("2026-12-15", 9, 1, 0), day("2026-12-16", 9, 6, 0), day("2026-12-17", 4, 3, 0), day(today, 3, 2, 0)];
-        assert_eq!(a(&slow3), ["대시보드가 3일 내리 느려짐(오늘 3번 중 2번이 0.5초 넘음)"]);
+        assert_eq!(a(&slow3), ["대시보드가 3일 연속 느려짐(오늘 3번 중 2번이 0.5초 넘음)"]);
         assert!(a(&slow3[..3]).is_empty(), "오늘 줄이 없으면 안 띄운다");
         assert!(a(&slow3[2..]).is_empty(), "이틀뿐이면 안 띄운다");
         let gap = [day("2026-12-16", 9, 6, 0), day("2026-12-17", 9, 1, 0), day(today, 3, 2, 0)];
@@ -194,7 +194,7 @@ mod tests {
         }
         assert_eq!(
             alarms(&dir, "2026-12-18"),
-            ["끊긴 링크가 늘어남(24개에서 25개로)", "대시보드가 3일 내리 느려짐(오늘 3번 중 3번이 0.5초 넘음)"]
+            ["끊긴 링크가 늘어남(24개에서 25개로)", "대시보드가 3일 연속 느려짐(오늘 3번 중 3번이 0.5초 넘음)"]
         );
         fs::remove_dir_all(&dir).unwrap();
     }

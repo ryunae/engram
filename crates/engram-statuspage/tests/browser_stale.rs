@@ -34,7 +34,7 @@ fn stale_notes_are_listed_and_marked_still_ok() {
     let home = before.body("/");
     assert!(
         home.contains(
-            r#"<a class="alarm" href="/status#stale" role="status"><b>시스템 확인 필요</b><span>30일 넘게 안 고친 지식 노트 2개</span></a>"#
+            r#"<a class="alarm" href="/status#stale" role="status"><b>시스템 확인 필요</b><span>30일 넘게 수정 안 한 지식 노트 2개</span></a>"#
         ),
         "{home}"
     );
@@ -84,6 +84,6 @@ fn stale_notes_are_listed_and_marked_still_ok() {
         a.eq(p.eval("document.querySelector(\"#stale li[data-pid='8']\") !== null"), json!(true), "다시 읽으면 누른 줄만 빠진다");
         a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "errors");
         drop(p);
-        a.check(&mut c, format!("낡은 지식 노트 {at}"));
+        a.check(&mut c, format!("오래된 지식 노트 {at}"));
     }
 }

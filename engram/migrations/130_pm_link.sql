@@ -1,4 +1,4 @@
--- 129: 토큰 범위 pm(PM 연결). 바깥 모듈 PM(여러 프로젝트를 한곳에서 점검하는 도구, 다른 저장소)이 엔그램을 부르는 토큰이다.
+-- 130: 토큰 범위 pm(PM 연결). 바깥 모듈 PM(여러 프로젝트를 한곳에서 점검하는 도구, 다른 저장소)이 엔그램을 부르는 토큰이다.
 -- 여기서는 DB 가 범위 이름 하나를 더 받게만 한다. 어느 길이 열리는지는 API 가 정한다(engram_core::module 의 PM_GETS, PM_RECORD).
 -- 스위치는 118 의 core.module_switches 를 그대로 쓴다(줄이 없으면 닫힘이라 처음엔 닫혀 있다).
 -- 함수는 engram/functions/core/pm_projects.sql, pm_project.sql, pm_timeline.sql, pm_record.sql, pm_state.sql.

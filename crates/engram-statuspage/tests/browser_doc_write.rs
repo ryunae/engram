@@ -156,7 +156,7 @@ fn long_note_saves_whole_body() {
     p.blur("form.iedit textarea[name=body]");
     p.until("저장 요청", |_| !sent.borrow().is_empty());
     let got = sent.borrow()[0].clone();
-    a.eq(got["op"].clone(), json!("iset"), "노트 고치기로 보낸다");
+    a.eq(got["op"].clone(), json!("iset"), "노트 수정로 보낸다");
     let want = whole.replace("꼬리 표식", "고친 꼬리 표식");
     a.eq(got["body"].as_str().map(|s| s.chars().count()), Some(want.chars().count()), "본문 전체를 보낸다");
     a.ok(got["body"].as_str() == Some(want.as_str()), "앞쪽 글이 그대로 남는다");

@@ -141,7 +141,7 @@ fn type_table_sorts_filters_and_saves_cells() {
         a.ok(p.eval("location.search").as_str().unwrap_or("").contains("type="), format!("{at}: 찾아도 틀은 그대로"));
         shot(&mut p, &format!("table-{at}-found"));
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
-        a.check(&mut c, format!("{at}: 틀 항목 표"));
+        a.check(&mut c, format!("{at}: 양식 표"));
     }
 }
 
@@ -469,7 +469,7 @@ fn type_table_adds_an_item_from_the_bottom_row() {
         p.wait_for("/제목을 적어/.test(document.querySelector('.tview .said').textContent)");
         p.fill("tr.tnew [data-new=title]", "송년회");
         p.press("Enter");
-        p.wait_for("/날짜를 골라/.test(document.querySelector('.tview .said').textContent)");
+        p.wait_for("/날짜를 선택/.test(document.querySelector('.tview .said').textContent)");
         a.eq(json!(*sent.borrow()), json!([]), format!("{at}: 제목이나 날짜가 없으면 보내지 않는다"));
         // 칸을 채운다(change 가 나도 칸 고치기로 가지 않는다). 숫자는 숫자로, 여러 개 고르기는 목록으로, 빈 칸은 빼고 보낸다
         p.eval(r#"(() => { const set = (s, v) => { const x = document.querySelector('tr.tnew ' + s); if (x.type === 'checkbox') x.checked = v; else x.value = v; x.dispatchEvent(new Event('change', {bubbles: true})); };
@@ -496,7 +496,7 @@ fn type_table_adds_an_item_from_the_bottom_row() {
         p.fill("tr.tnew [data-new=title]", "거절");
         p.eval("(() => { const d = document.querySelector('tr.tnew [data-new=day]'); d.value = '2026-12-31'; })()");
         p.click("tr.tnew button.tadd");
-        p.wait_for("/꼭 채워야 하는 칸/.test(document.querySelector('.tview .said').textContent)");
+        p.wait_for("/필수 칸이 비었거나/.test(document.querySelector('.tview .said').textContent)");
         a.eq(
             p.eval("document.querySelector('tr.tnew [data-new=title]').value"),
             json!("거절"),
@@ -505,7 +505,7 @@ fn type_table_adds_an_item_from_the_bottom_row() {
         a.eq(json!(sent.borrow().len()), json!(2), format!("{at}: 단추로도 보낸다"));
         shot(&mut p, &format!("add-{at}-refused"));
         a.eq(json!(p.errors(&["Failed to load resource", "fetching the script"])), json!([]), format!("{at}: 스크립트 오류 없음"));
-        a.check(&mut c, format!("{at}: 틀 항목 표의 새 항목 줄"));
+        a.check(&mut c, format!("{at}: 양식 표의 새 항목 줄"));
     }
 }
 

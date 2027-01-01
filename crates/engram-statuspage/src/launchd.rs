@@ -52,7 +52,7 @@ pub const JOBS: &[Job] = &[
     Job { name: "engram-prune", title: "오래된 기록 정리", toggle: false, change: Change::No },
     Job { name: "engram-export", title: "암호화 백업 내보내기", toggle: false, change: Change::Daily },
     Job { name: "engram-restore-check", title: "복원 점검", toggle: false, change: Change::Daily },
-    Job { name: "engram-agent-jobs", title: "AI 맡기기 실행", toggle: true, change: Change::Every },
+    Job { name: "engram-agent-jobs", title: "AI 요청 실행", toggle: true, change: Change::Every },
     Job { name: "engram-agent-report", title: "하루 AI 리포트", toggle: true, change: Change::Daily },
     Job { name: "engram-agent-models", title: "AI 모델 목록 갱신", toggle: true, change: Change::Daily },
     // 맥 캘린더를 읽어 일정으로 넣는다(캘린더에는 쓰지 않는다). 매시 한 번이라 화면에서 바꿀 일정 칸이 없다
@@ -60,7 +60,7 @@ pub const JOBS: &[Job] = &[
     // main 의존성 보안 권고 점검. 고칠 것이 있으면 draft PR 만 만든다(알림 없음)
     Job { name: "engram-audit-daily", title: "의존성 권고 점검", toggle: true, change: Change::Daily },
     // Postgres·확장 판이 바뀐 날만 main DB 시험. 실패는 상태 띠 한 줄
-    Job { name: "engram-pg-tests", title: "판 바뀐 뒤 DB 시험", toggle: true, change: Change::Every },
+    Job { name: "engram-pg-tests", title: "DB 업데이트 뒤 시험", toggle: true, change: Change::Every },
 ];
 
 const TAIL_LINES: usize = 3;
@@ -197,12 +197,12 @@ pub const SAID: &[(&str, &str, bool)] = &[
     ("same", "이미 그 상태예요.", true),
     ("unknown", "허용 목록에 없는 작업이에요.", false),
     ("fixed", "이 작업은 화면에서 바꿀 수 없어요.", false),
-    ("missing", "이 맥에 깔린 plist 가 없어요.", false),
+    ("missing", "설치되지 않은 작업이에요.", false),
     ("running", "지금 실행 중이에요. 끝난 뒤 다시 해 주세요.", false),
     ("bad_time", "시각은 0~23시, 0~59분으로 적어 주세요.", false),
     ("bad_every", "간격은 1~60분으로 적어 주세요.", false),
     ("shape", "일정 모양이 달라 화면에서 바꿀 수 없어요.", false),
-    ("cmd", "launchctl, plutil 실행이 실패했어요. 화면 서버 로그를 봐 주세요.", false),
+    ("cmd", "launchctl, plutil 실행이 실패했어요. 화면 서버 로그를 확인해 주세요.", false),
     ("no_launchd", "이 기기에서는 launchd 를 쓸 수 없어요.", false),
 ];
 

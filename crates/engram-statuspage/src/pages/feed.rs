@@ -171,11 +171,25 @@ fn prop_html(k: &str, v: &Value, actor: &Value, title: &str) -> Option<String> {
         "for" if is(actor, &text) => return None,
         "ref" if title.contains(&text) => return None,
         "ref" => prop(&text),
+        // 막힌 종류는 작업판 칩과 같은 낱말로만 적는다
+        "kind" if matches!(text.as_str(), "decision" | "hold") => prop(if text == "hold" { "보류" } else { "결정 대기" }),
         k => {
+            let k = prop_name(k);
             let shown = if chars(&text) > PROP_MAX { format!("{}...", slice(&text, 0, PROP_MAX)) } else { text };
             prop(&format!("{k} {shown}"))
         }
     })
+}
+
+/// 봇이 영문 이름으로 넣는 작업 칸을 화면에서 부르는 이름. 모르는 칸은 그대로 둔다.
+fn prop_name(k: &str) -> &str {
+    match k {
+        "blocked_on" => "막힌 이유",
+        "evidence" => "근거",
+        "goal" => "목표",
+        "done_when" => "완료 조건",
+        _ => k,
+    }
 }
 
 fn day_chip(v: &Value, label: &str) -> String {
@@ -207,7 +221,7 @@ fn event_line(c: &Value, older: &[Value], source: Option<&Value>, mut line: Line
         match k.as_str() {
             "body_cut" | "props" => {}
             "title" if made => {}
-            "title" => line.meta.push(prop("제목 고침")),
+            "title" => line.meta.push(prop("제목 수정")),
             "body" => {
                 // 첫 글 줄을 한 줄 미리보기처럼 표기를 떼고 보인다(`# 제목`, `[[링크]]`)
                 let body = cut_text(get(c, "changes")?, "body")?;
@@ -607,7 +621,7 @@ mod tests {
         assert!(got.starts_with(r#"<h3>11월 14일 토요일</h3><ul class="feed"><li class="f-edit">"#), "{got}");
         assert!(
             got.contains(concat!(
-                r#"<span class="meta"><span class="prop">제목 고침</span><span class="prop">날짜 11/15</span><span class="prop">상태 취소</span>"#,
+                r#"<span class="meta"><span class="prop">제목 수정</span><span class="prop">날짜 11/15</span><span class="prop">상태 취소</span>"#,
                 r#"<span class="prop">영역 붙임 개발</span><span class="prop">memo &lt;b&gt;</span><span class="ref">3 | v3</span>"#
             )),
             "{got}"

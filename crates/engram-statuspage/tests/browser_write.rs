@@ -267,7 +267,7 @@ fn wide_has_three_panes_cards_and_editor() {
     a.eq(p.count("[data-wl]"), 2, "색 같지 않은 값(깨진 색)은 data-wl 로 내지 않는다");
     p.eval("document.querySelector('.wcard[data-ms=\"202\"]').style.removeProperty('--wl'); reload()");
     p.wait_for("document.querySelector('.wcard[data-ms=\"202\"]').style.getPropertyValue('--wl') === '#123456'");
-    a.eq(tinted(&mut p), json!(["rgb(18, 52, 86)", "rgb(18, 52, 86)"]), "새로 고침 뒤에도 다시 칠한다");
+    a.eq(tinted(&mut p), json!(["rgb(18, 52, 86)", "rgb(18, 52, 86)"]), "새로고침 뒤에도 다시 칠한다");
     a.check(&mut c, "넓은 화면: 세 칸, 카드 격자, 차례 구역");
 
     // 누르는 곳의 모양: 올리면 옅게, 누르면 더 짙게
@@ -292,7 +292,7 @@ fn wide_has_three_panes_cards_and_editor() {
     let last = p.rect(".wcard[data-ms='203']");
     p.mouse_move(last.x + last.w * 0.8, last.y + last.h / 2.0, 8);
     a.ok(p.count(".wcard.dragging") == 1, "끄는 동안 표시가 붙는다");
-    a.ok(resting(&mut p), "끄는 동안 새로 고침이 쉰다");
+    a.ok(resting(&mut p), "끄는 동안 새로고침이 쉰다");
     let order = p.eval("[...document.querySelectorAll('.wcard')].map(c => c.dataset.ms).join()");
     a.eq(order, json!("202,203,201"), "끄는 대로 자리가 바뀐다");
     p.mouse_up();
@@ -320,7 +320,7 @@ fn wide_has_three_panes_cards_and_editor() {
     p.wait_for("!document.querySelector('.dragging') && !document.querySelector('.wcards').dataset.old");
     p.click("form.wadd [name=title]");
     p.type_text("넷째 장면");
-    a.ok(resting(&mut p), "새 글을 쓰는 동안 새로 고침이 쉰다");
+    a.ok(resting(&mut p), "새 글을 쓰는 동안 새로고침이 쉰다");
     p.press("Enter");
     p.until("ms-add", |_| !ops(&sent, "ms-add").is_empty());
     let add = ops(&sent, "ms-add")[0].clone();
@@ -341,7 +341,7 @@ fn wide_has_three_panes_cards_and_editor() {
     a.ok(p.visible(".wai") && !p.visible(".winfo"), "패널은 처음에 AI 칸이고 정보 칸은 단추로 고른다");
     p.click(".wmid .val.md");
     p.wait_shown(BODY);
-    a.ok(resting(&mut p), "고치는 동안 새로 고침이 쉰다");
+    a.ok(resting(&mut p), "고치는 동안 새로고침이 쉰다");
     p.eval(&format!("(() => {{ const t = document.querySelector({BODY:?}); t.setSelectionRange(t.value.length, t.value.length); }})()"));
     p.type_text(" 밖은 추웠다.");
     p.wait_for("localStorage.getItem('engram:draft:cell:201:body') !== null");
@@ -479,7 +479,7 @@ fn narrow_has_drawers_and_one_column() {
         let k = f64::from(step) / 6.0;
         touch(&mut p, "touchMove", Some((grip.0, grip.1 + (last.y + last.h * 0.9 - grip.1) * k)));
     }
-    a.ok(p.count(".wcard.dragging") == 1 && resting(&mut p), "손가락으로 끄는 동안 새로 고침이 쉰다");
+    a.ok(p.count(".wcard.dragging") == 1 && resting(&mut p), "손가락으로 끄는 동안 새로고침이 쉰다");
     // 떼기 전에 잠깐 멈춘다. 움직이던 채로 떼면 리눅스 Chromium 이 튕김으로 보고 바로 뒤의 누름(차례 단추)을 버린다
     p.idle(150);
     touch(&mut p, "touchEnd", None);
@@ -501,7 +501,7 @@ fn narrow_has_drawers_and_one_column() {
     let hs = sizes(&mut p, ".wbind a, .wbind .wclose");
     a.ok(hs.len() >= 6 && hs.iter().all(|h| *h >= 44.0), format!("차례 줄은 44px 이상이다 {hs:?}"));
     a.ok(fits(&mut p), "서랍을 열어도 가로로 넘치지 않는다");
-    a.ok(!resting(&mut p), "서랍만 열어 둔 것은 새로 고침을 막지 않는다");
+    a.ok(!resting(&mut p), "서랍만 열어 둔 것은 새로고침을 막지 않는다");
     // 새로 고침이 main 을 갈아 끼워도 서랍은 열린 채다
     p.eval("document.querySelector('.write').dataset.old = '1'; reload()");
     p.wait_for("!document.querySelector('.write').dataset.old");
@@ -610,7 +610,7 @@ fn compare_picks_pieces_and_stops_on_conflict() {
     a.ok(p.text(".wcmp").contains("제안한 사람 claude-code"), "누가 제안했는지 보인다");
     a.eq(p.text("button.cin"), "모두 반영".to_owned(), "다 골랐으면 '모두 반영'다");
     a.eq(p.attr(".wp[open] a.wgo", "aria-current"), Some("true".to_owned()), "AI 칸에 보고 있는 제안이 켜져 있다");
-    a.ok(resting(&mut p), "비교하는 동안 새로 고침이 쉰다");
+    a.ok(resting(&mut p), "비교하는 동안 새로고침이 쉰다");
     a.ok(fits(&mut p), "가로로 넘치지 않는다");
     a.check(&mut c, "비교: 가운데에 지금 글과 제안이 나란히, 조각마다 고르는 칸");
 
@@ -644,7 +644,7 @@ fn compare_picks_pieces_and_stops_on_conflict() {
     a.eq(p.count("button.cin") + p.count(".cpiece input"), 0, "넣기와 고르는 칸이 없다");
     a.eq(p.count("button.crej"), 1, "거절은 할 수 있다");
     a.eq(p.eval("location.href"), json!(COMPARE), "비교 화면에 머문다");
-    a.ok(!resting(&mut p), "넣을 수 없는 제안은 새로 고침을 막지 않는다");
+    a.ok(!resting(&mut p), "넣을 수 없는 제안은 새로고침을 막지 않는다");
     a.check(&mut c, "비교: 조각 고르기, 판이 다르면 넣지 않고 지금 글과 까닭을 보인다");
 
     // 넣기와 거절. 끝나면 본문으로 돌아간다
@@ -677,7 +677,7 @@ fn compare_picks_pieces_and_stops_on_conflict() {
         "누가 넣었고 넣기 전 글이 어디 있는지 보인다",
     );
     a.eq(heads(&mut p), json!("제안 때의 글|제안"), "왼쪽은 제안 때의 글이다");
-    a.ok(!resting(&mut p), "읽기만 하는 비교는 새로 고침을 막지 않는다");
+    a.ok(!resting(&mut p), "읽기만 하는 비교는 새로고침을 막지 않는다");
     a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
     a.check(&mut c, "비교: 넣기와 거절은 수락, 거절 길로만 가고, 닫힌 제안은 읽기만 한다");
 }
@@ -730,7 +730,7 @@ fn compare_stacks_on_phone() {
     a.eq(style(&mut p, ".ctext", "fontSize"), "16px".to_owned(), "글자는 16px 이다");
     let hs = sizes(&mut p, ".wcmp label.cpick, .wcmp button, .wcmp a.wgo");
     a.ok(hs.len() == 5 && hs.iter().all(|h| *h >= 44.0), format!("누르는 곳은 44px 이상이다 {hs:?}"));
-    a.ok(resting(&mut p), "비교하는 동안 새로 고침이 쉰다");
+    a.ok(resting(&mut p), "비교하는 동안 새로고침이 쉰다");
     a.check(&mut c, "좁은 화면 비교: 서랍에서 열고, 위아래로 쌓인다");
 
     // 조각 줄을 눌러 빼고 넣는다
@@ -1145,7 +1145,7 @@ fn findings_select_sentence_and_mark() {
 
     // 표시: 고침, 넘김, 다시 열기
     p.click(".wfind[data-finding='42'] button[data-fmark=fixed]");
-    p.until("고침", |_| ops(&sent, "ms-finding").len() == 1);
+    p.until("수정함", |_| ops(&sent, "ms-finding").len() == 1);
     p.wait_for("!document.querySelector('.wfinds').busy");
     p.click(".wfind[data-finding='41'] button[data-fmark=skipped]");
     p.until("넘김", |_| ops(&sent, "ms-finding").len() == 2);
@@ -1240,7 +1240,7 @@ fn ai_run_asks_the_assigned_worker() {
     p.goto(SCENE);
     p.wait_shown(".wmid .val.md");
     let mut a = Asserts::default();
-    a.eq(p.text(".wrun > p.m"), "Claude | opus | 높음에게 맡겨요".to_owned(), "담당, 모델, effort");
+    a.eq(p.text(".wrun > p.m"), "담당 Claude | opus | 높음".to_owned(), "담당, 모델, effort");
     a.eq(
         json!(p.eval(
             "[...document.querySelectorAll('select.wrunk option')].map(o => o.value + ':' + o.textContent + (o.selected ? '*' : ''))"
@@ -1248,8 +1248,8 @@ fn ai_run_asks_the_assigned_worker() {
         json!(["polish:다듬기*", "continue:이어 쓰기", "synopsis:장면 요약", "check:일관성 검사"]),
         "고를 일, 처음은 다듬기",
     );
-    a.eq(p.text(".wprops"), "'맡기기'를 누르면 여기에 생겨요".to_owned(), "빈 제안 칸은 맡기기로 이끈다");
-    a.eq(p.text(".wfinds > p.m"), "'맡기기'를 누르면 여기에 생겨요".to_owned(), "빈 지적 칸도");
+    a.eq(p.text(".wprops"), "아직 없어요".to_owned(), "빈 제안 칸은 맡기기로 이끈다");
+    a.eq(p.text(".wfinds > p.m"), "아직 없어요".to_owned(), "빈 지적 칸도");
     a.ok(
         p.eval("const r = document.querySelector('.wrun'); r.parentElement.matches('.wlive') && !r.nextElementSibling && r.parentElement.previousElementSibling?.matches('.wprops') && r.parentElement.nextElementSibling?.matches('.wreq')") == json!(true),
         "제안, 지적 아래, 봇에게 요청 위",
@@ -1258,7 +1258,7 @@ fn ai_run_asks_the_assigned_worker() {
     p.click("button.wrunb");
     p.until("거절", |_| ops(&sent, "aijob").len() == 1);
     p.wait_for("document.querySelector('.wrun .said').textContent !== ''");
-    a.eq(p.text(".wrun .said"), "맡은 AI가 없어요. AI 담당에서 정해 주세요.".to_owned(), "no_worker 안내");
+    a.eq(p.text(".wrun .said"), "담당 AI가 없어요. AI 담당에서 선택해 주세요.".to_owned(), "no_worker 안내");
     a.ok(p.eval("document.querySelector('button.wrunb').disabled") == json!(false), "다시 누를 수 있다");
     answer.set(200);
     p.click("button.wrunb");
@@ -1278,7 +1278,7 @@ fn ai_run_asks_the_assigned_worker() {
         p.eval("document.querySelector('button.wrunb').disabled && document.querySelector('select.wrunk').disabled") == json!(true),
         "기다리는 중이면 고를 수도 누를 수도 없다",
     );
-    a.ok(p.text(".wrunst").contains("기다리는 중이에요") && p.text(".wrun > p.m").contains("Gemini | gemini-3.8-flash에게"), "기다림 안내");
+    a.ok(p.text(".wrunst").contains("대기 중이에요") && p.text(".wrun > p.m").contains("담당 Gemini | gemini-3.8-flash"), "기다림 안내");
     // 쓰는 중이라 1분 새로 고침이 쉬어도, 단추가 꺼진 동안은 10초마다 이 칸만 새로 받아 끝난 것을 보인다
     finished.set(true);
     p.wait_for("document.querySelector('.wrunst')?.textContent.includes('다듬기가 끝났어요')");
@@ -1293,10 +1293,10 @@ fn ai_run_asks_the_assigned_worker() {
         "지난번 검사에 실패했어요: 로그인 필요 | claude 종료 1: <x>".to_owned(),
         "실패 까닭(글자 그대로, 종류 없는 옛 줄은 검사)",
     );
-    a.eq(p.text(".wrun > p.m"), "Claude에게 맡겨요".to_owned(), "모델이 없으면 이름만");
+    a.eq(p.text(".wrun > p.m"), "담당 Claude".to_owned(), "모델이 없으면 이름만");
     p.goto("http://engram.test/write/grok");
     p.wait_shown(".wrun");
-    a.ok(p.count("button.wrunb") == 0 && p.text(".wrun").contains("박스 봇이 맡아요"), "박스 봇 자리");
+    a.ok(p.count("button.wrunb") == 0 && p.text(".wrun").contains("박스 봇이 담당해요"), "박스 봇 자리");
     a.ok(!p.text(".wprops").contains("맡기기"), "박스 봇 자리는 빈 칸이 맡기기로 이끌지 않는다");
     p.goto("http://engram.test/write/off");
     p.wait_shown(".wrun");
@@ -1531,7 +1531,7 @@ fn cards_move_into_holders() {
     a.eq(p.text("dialog.wmove h2"), "'1장' 옮기기".to_owned(), "무엇을 옮기는지 보인다");
     let opts = "[...document.querySelectorAll('dialog.wmove option')].map(o => o.value + (o.disabled ? 'x' : '')).join()";
     a.eq(p.eval(opts), json!("100,110x,111x,112,120"), "자기(111)와 지금 든 곳(110)은 고를 수 없다");
-    a.ok(resting(&mut p), "창이 열려 있는 동안 새로 고침이 쉰다");
+    a.ok(resting(&mut p), "창이 열려 있는 동안 새로고침이 쉰다");
     p.click("dialog.wmove .wmove-x");
     p.wait_for("!document.querySelector('dialog.wmove').open");
     a.eq(ops(&sent, "ms-move").len(), 0, "취소하면 아무것도 나가지 않는다");
@@ -1620,7 +1620,7 @@ fn cards_cross_bands() {
     p.mouse_move(to.x + to.w * 0.1, to.y + to.h / 2.0, 8);
     a.eq(p.eval(home), json!("110"), "끄는 동안 카드가 가리킨 띠 안에 들어와 있다");
     a.eq(p.count(".wcard.into"), 0, "가장자리에서는 안으로 표시가 없다");
-    a.ok(resting(&mut p), "끄는 동안 새로 고침이 쉰다");
+    a.ok(resting(&mut p), "끄는 동안 새로고침이 쉰다");
     p.mouse_up();
     p.until("ms-move", |_| !ops(&sent, "ms-move").is_empty());
     a.eq(ops(&sent, "ms-move")[0].clone(), json!({"op": "ms-move", "id": 121, "parent": 110, "before": 112}), "다른 띠의 그 자리로 간다");
@@ -1959,7 +1959,7 @@ fn library_pane_reads_and_links_sheets() {
     a.eq(p.eval("location.pathname + location.search"), json!("/write/100?at=201"), "쓰던 글을 떠나지 않는다");
     p.eval("reload()");
     p.wait_shown("#wsh-302 .wshb .md");
-    a.ok(p.eval("document.querySelector('#wsh-302').open").as_bool().unwrap_or(false), "새로 고침 뒤에도 펼쳐 있다");
+    a.ok(p.eval("document.querySelector('#wsh-302').open").as_bool().unwrap_or(false), "새로고침 뒤에도 펼쳐 있다");
     a.check(&mut c, "자료 칸: 시트가 그 자리에서 펼쳐진다");
 
     // 잇기는 역할에 맞는 연결로, 끊기는 그 연결을 지운다
@@ -2207,7 +2207,7 @@ fn delete_asks_for_the_title_first() {
     a.eq(json!(*sent.borrow()), json!([{"op": "purge", "id": 204}]), "처음에는 미리 보기만 보낸다");
     let asked = p.text(&format!("{wipe} .ask"));
     a.ok(asked.contains("'버린 장면' 항목을 완전히 지워요") && asked.contains("되돌릴 수 없어요"), format!("지울 글을 말한다: {asked}"));
-    a.ok(resting(&mut p), "묻는 동안에는 1분 새로 고침이 쉰다");
+    a.ok(resting(&mut p), "묻는 동안에는 1분 새로고침이 쉰다");
     a.eq(
         p.eval(&format!("document.querySelector(\"{wipe} .ask button.bad\").disabled")),
         json!(true),
@@ -2346,7 +2346,7 @@ fn trash_empties_after_typing_the_count() {
     let side = p.rect(".wbind");
     let ask = p.rect(&format!("{wipe} .ask"));
     a.ok(ask.x >= side.x && ask.x + ask.w <= side.x + side.w + 1.0 && fits(&mut p), "확인 창이 차례 안에 들어간다");
-    a.ok(resting(&mut p), "묻는 동안에는 1분 새로 고침이 쉰다");
+    a.ok(resting(&mut p), "묻는 동안에는 1분 새로고침이 쉰다");
     type_sure(&mut p, wipe, "2");
     a.eq(p.eval(&format!("document.querySelector(\"{wipe} .ask button.bad\").disabled")), json!(true), "다른 수를 입력하면 누를 수 없다");
     type_sure(&mut p, wipe, "3");
@@ -2427,7 +2427,7 @@ fn reading_joins_the_writing_in_order() {
         a.eq(p.text("#r201 header .m"), "19자".to_owned(), "글자 수");
         a.eq(p.attr("#r202 header a", "href"), Some("/write/100?at=202&view=text".to_owned()), "'수정'은 그 글의 본문으로 간다");
         a.eq(p.count("#r203 .md") + p.count("#r111 .md"), 0, "빈 글은 제목 줄만 있다");
-        a.eq((p.count(".wread textarea"), p.count(".wread form"), p.count(".wrnext")), (0, 0, 0), "고치는 칸도 더 보기도 없다");
+        a.eq((p.count(".wread textarea"), p.count(".wread form"), p.count(".wrnext")), (0, 0, 0), "고치는 칸도 더보기도 없다");
         a.ok(!p.visible(".wai") && !p.visible(".winfo") && p.count(".wsnap") == 0, "패널이 없다");
         a.ok(fits(&mut p), "가로로 넘치지 않는다");
         let (mid, read) = (p.rect(".wmid"), p.rect(".wread"));
@@ -2457,7 +2457,7 @@ fn reading_joins_the_writing_in_order() {
     assert_eq!(ids, ["110", "111", "201", "202", "203", "112", "211"], "원고 전체의 차례");
     assert!(page.contains("<h2>3화 먼 길</h2>") && page.contains("겨울 원고 <span class=\"m\">글 7 | 32자</span>"), "회차 제목과 합계");
     assert!(!page.contains("서연") || !page.contains(r#"id="r113""#), "시트는 없다");
-    assert!(!page.contains(r#"http-equiv="refresh""#) || !page.contains("wread"), "읽는 동안 새로 고침이 없다");
+    assert!(!page.contains(r#"http-equiv="refresh""#) || !page.contains("wread"), "읽는 동안 새로고침이 없다");
     assert_eq!(w.get("/write/100?at=111&view=read&from=999").0, 404, "없는 글부터는 없다");
     assert_eq!(w.get("/write/100?at=111&view=read&from=211").0, 404, "고른 장 밖의 글부터는 없다");
     assert_eq!(w.get("/write/100?at=111&view=text&from=201").0, 404, "from 은 이어 보기에만 온다");
@@ -2468,9 +2468,8 @@ fn reading_joins_the_writing_in_order() {
     let (_, first) = w.get("/write/100?view=read");
     assert!(first.contains(r#"id="r201""#) && !first.contains(r#"id="r202""#), "넘치는 글 앞에서 끊는다");
     assert!(
-        first
-            .contains(r#"<p class="wrnext"><a href="/write/100?view=read&amp;from=202">더 보기</a><span class="m">남은 글 4개</span></p>"#),
-        "더 보기"
+        first.contains(r#"<p class="wrnext"><a href="/write/100?view=read&amp;from=202">더보기</a><span class="m">남은 글 4개</span></p>"#),
+        "더보기"
     );
     let (code, rest) = w.get("/write/100?view=read&from=202");
     assert_eq!(code, 200);
@@ -2512,7 +2511,7 @@ fn reference_pane_reads_another_note_beside_the_text() {
     let (mid, side) = (p.rect(".wmid"), p.rect(".wref"));
     a.ok(!p.visible(".wai") && mid.x + mid.w <= side.x + 1.0 && side.w >= 399.0, format!("오른쪽 패널에 넓게 선다 {} {}", side.x, side.w));
     a.ok(p.visible(BODY) || p.visible(".docbody .val"), "가운데의 본문 칸은 그대로다");
-    a.eq(p.attr("details.wrefpick", "open").is_some(), true, "고른 글이 없으면 글 고르기가 펴져 있다");
+    a.eq(p.attr("details.wrefpick", "open").is_some(), true, "고른 글이 없으면 글 선택이 펴져 있다");
     a.eq(p.count(".wrprev"), 0, "앞에 본문이 있는 글이 없으면 '앞 글'이 없다");
     let listed = |p: &mut Page<'_>| {
         p.eval("[...document.querySelectorAll('.wrefpick li')].filter(x => x.getClientRects().length).map(x => x.textContent).join('|')")
@@ -2530,7 +2529,7 @@ fn reference_pane_reads_another_note_beside_the_text() {
     a.eq(p.text(".wrefdoc h3"), "둘째 장면".to_owned(), "고른 글의 제목");
     a.ok(p.text(".wrefdoc .md").contains("역으로 갔다.") && p.text(".wrefdoc header .m") == "7자", "본문과 글자 수");
     a.eq(p.count(".wref textarea") + p.count(".wref form"), 0, "읽기만 한다");
-    a.ok(p.visible(".wref") && p.attr("details.wrefpick", "open").is_none(), "참조 칸이 그대로 열려 있고 글 고르기는 접힌다");
+    a.ok(p.visible(".wref") && p.attr("details.wrefpick", "open").is_none(), "참조 칸이 그대로 열려 있고 글 선택은 접힌다");
     a.ok(fits(&mut p), "가로로 넘치지 않는다");
 
     // 다른 글로 가도 참조는 남는다. 그 글에서는 「앞 글」이 첫 장면이다
@@ -2547,7 +2546,7 @@ fn reference_pane_reads_another_note_beside_the_text() {
     p.wait_for(&format!("location.href === {second:?}"));
     a.ok(p.count(".wrefdoc") == 0 && p.visible(".wref"), "닫으면 참조 글만 사라진다");
     a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
-    a.check(&mut c, "참조 칸: 글 고르기, 앞 글, 다른 글로 가도 남기");
+    a.check(&mut c, "참조 칸: 글 선택, 앞 글, 다른 글로 가도 남기");
     drop(p);
 
     assert_eq!(w.get("/write/100?at=201&ref=999").0, 404, "이 원고에 없는 글");
@@ -2798,7 +2797,7 @@ fn snapshots_compare_each_other_rename_and_filter() {
     p.click(".wsnaps li:first-child button.wsren");
     p.wait_shown("form.wsrenf input");
     a.eq(p.eval("document.querySelector('form.wsrenf input').value"), json!("퇴고 전"), "지금 이름이 들어 있다");
-    a.ok(resting(&mut p), "이름을 고치는 동안에는 1분 새로 고침이 쉰다");
+    a.ok(resting(&mut p), "이름을 고치는 동안에는 1분 새로고침이 쉰다");
     let (row, form) = (p.rect(".wsnaps li:first-child"), p.rect("form.wsrenf"));
     a.ok(form.x >= row.x && form.x + form.w <= row.x + row.w + 1.0 && fits(&mut p), "이름 칸이 그 줄 안에 선다");
     p.type_text("1차 퇴고");

@@ -457,7 +457,7 @@ fn test_change_lines_hide_import_snapshot_props() {
     assert_eq!(
         lines[..2],
         [
-            r#"<span class="prop">mybot</span><span class="prop">제목 고침</span><span class="ref">42 | v3</span>"#,
+            r#"<span class="prop">mybot</span><span class="prop">제목 수정</span><span class="ref">42 | v3</span>"#,
             r#"<span class="prop">mybot</span><span class="ref">42 | v4</span>"#
         ]
     );
@@ -474,7 +474,7 @@ fn test_api_down_keeps_status_page() {
     assert_in(&body, "Engram에 연결할 수 없어요");
     let (code, body) = site.get("/status");
     assert_eq!(code, 200);
-    assert_in(&body, r#"<span class="hpill ok">정상</span>"#);
+    assert_not_in(&body, "hpill ok");
 }
 
 // ---- Abandoned ----

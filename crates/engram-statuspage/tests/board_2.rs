@@ -466,6 +466,18 @@ fn daily_test_import_note_type_is_not_a_dashboard_card() {
     hasnt(day_main(board().set("/types", types).set(DAILY_PATH, json!([]))), "볼트 노트");
 }
 
+/// 민감이 늘 붙는 틀(일기)은 대시보드에 칸을 펴지 않는다. 다른 태그가 붙는 틀은 그대로 나온다.
+#[test]
+fn daily_test_private_note_type_is_not_a_dashboard_card() {
+    let types = json!([
+        {"name": "끼니", "kind": "note", "props": [{"name": "아침", "label": "아침"}], "tags": ["식단"]},
+        {"name": "일기", "kind": "note", "props": [{"name": "기분", "label": "기분"}], "tags": ["민감"]}
+    ]);
+    let (_, main) = day(board().set("/types", types).set(DAILY_PATH, json!([])));
+    has(&main, r#"<form class="fill fields" data-type="끼니""#);
+    hasnt(&main, r#"data-type="일기""#);
+}
+
 /// 원고는 대시보드에 내지 않는다(2026-11-25). 틀 「원고」의 프로젝트는 프로젝트 수에 들지 않고, 틀 「원고 글」은 그날 칸이 되지 않는다.
 /// 같은 자리에 둔 보통 프로젝트와 보통 틀은 그대로 나온다.
 #[test]
@@ -1176,7 +1188,7 @@ fn seen_test_status_shows_open_days() {
         assert_eq!(
             open_cells(&main),
             [
-                ["날짜", "접속 횟수", "이 맥", "다른 기기", "표시"].map(str::to_owned).to_vec(),
+                ["날짜", "접속 횟수", "서버 기기", "다른 기기", "표시"].map(str::to_owned).to_vec(),
                 row(ago[0], ["1", "1", "0", ""]),
                 row(ago[1], ["0", "0", "0", ""]),
                 row(ago[2], ["1", "0", "1", ""]),
@@ -2035,16 +2047,13 @@ fn views_test_weekly_review_gathers_the_week() {
     has(w.main("/?view=week"), r#"<a class="chip" href="/review?at=2026-10-26">주간 리뷰</a>"#);
 }
 
-/// 레벨(2026-12-12): 주간·월간 칸 줄 끝에 칸 하나, 주간 리뷰 요약 아래 한 줄. 일간에는 넣지 않는다.
+/// 레벨(2026-12-12): 주간·월간 칸 줄 끝에 칸 하나. 일간과 주간 리뷰에는 넣지 않는다(2027-01-02, 같은 수를 두 화면에 두지 않는다).
 /// 지금의 값이라 오늘이 든 기간에만 있고, API 가 그 길을 모르면(옛 API) 칸도 줄도 없이 그린다.
 #[test]
-fn views_test_level_sits_on_week_month_and_review_only() {
+fn views_test_level_sits_on_week_and_month_only() {
     let gauge = r#"<svg class="gauge" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="t" width="100" height="4"/><rect width="40" height="4"/></svg>"#;
     let tile = format!(
         r#"<a class="tile" href="/review"><span class="sub">레벨</span><b class="big">22</b><span class="sub">다음까지 60</span>{gauge}</a></div>"#
-    );
-    let line = format!(
-        r#"</div><p class="rvlv">이번 주에 쌓은 것 <b>33</b><span class="m"> | </span>레벨 <b>22</b>{gauge}<span class="m">다음까지 60</span></p>"#
     );
     let routes = || {
         board()
@@ -2057,8 +2066,7 @@ fn views_test_level_sits_on_week_month_and_review_only() {
     for path in ["/?view=week", "/?view=month"] {
         has(w.main(path), &tile); // 칸 줄의 맨 끝
     }
-    has(w.main("/review"), &line); // 요약 바로 아래
-    for path in ["/", "/?view=week&at=2026-10-22", "/review?at=2026-10-22"] {
+    for path in ["/", "/?view=week&at=2026-10-22", "/review", "/review?at=2026-10-22"] {
         let (code, body) = w.get(path);
         assert_eq!(code, 200, "{path}");
         hasnt(main_of(&body), "레벨");

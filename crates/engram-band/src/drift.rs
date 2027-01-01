@@ -16,7 +16,7 @@ fn num(d: &Value, k: &str) -> Option<i64> {
 }
 
 /// 낡은 지식 노트 줄의 앞머리. 띠가 이 줄을 맨 앞에 보이면 시스템 화면의 그 목록(#stale)으로 바로 간다(D-7960).
-pub const STALE_LINE: &str = "30일 넘게 안 고친 지식 노트";
+pub const STALE_LINE: &str = "30일 넘게 수정 안 한 지식 노트";
 
 /// 띠에 적을 줄. 답 모양이 다르면(옛 API) 아무것도 적지 않는다.
 pub fn alarms(d: &Value) -> Vec<String> {
@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn old_notes_show_as_a_count_only() {
-        assert_eq!(alarms(&d(4, &[0, 0])), ["30일 넘게 안 고친 지식 노트 4개"]);
+        assert_eq!(alarms(&d(4, &[0, 0])), ["30일 넘게 수정 안 한 지식 노트 4개"]);
         assert!(alarms(&d(0, &[0, 0])).is_empty(), "0 이면 안 보인다");
     }
 

@@ -43,7 +43,7 @@ fn run(harness: &str, src: &str) -> (Value, Vec<String>) {
 fn markdown_test_task_box_keeps_refresh() {
     let (out, errors) = run(BOX_HARNESS, &box_script());
     let mut c = Checks::new("browser_board.rs(task_box)");
-    c.check_d("노트에 체크 상자가 있어도 1분 새로 고침이 한 번 돈다", out == "1" && errors.is_empty(), format!("{out} {errors:?}"));
+    c.check_d("노트에 체크 상자가 있어도 1분 새로고침이 한 번 돈다", out == "1" && errors.is_empty(), format!("{out} {errors:?}"));
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn views_test_refresh_waits_for_typing_not_focus() {
     let want = json!({"typed": 0, "just_emptied": 0, "emptied": 1, "hidden": 0, "selected": 0, "touched": 0, "touch_over": 1, "scrolled": 0,
                       "unfocused_text": 0});
     let mut c = Checks::new("browser_board.rs(refresh)");
-    c.check_d("새로 고침은 포커스가 아니라 입력을 기다린다", got == want && errors.is_empty(), format!("{got} {errors:?}"));
+    c.check_d("새로고침은 포커스가 아니라 입력을 기다린다", got == want && errors.is_empty(), format!("{got} {errors:?}"));
 }
 
 /// 5분 넘게 아무도 건드리지 않은 화면은 5분에 한 번만 다시 받는다. 다시 건드리거나 가려졌다 보이면 곧바로 한 번 받고 1분 간격으로 돌아온다.
@@ -63,5 +63,5 @@ fn refresh_slows_down_on_an_untouched_screen() {
     let got: Value = serde_json::from_str(out.as_str().unwrap_or("null")).unwrap();
     let want = json!({"fresh": 4, "idle": 2, "quiet": 0, "wake": [[5100], 1], "back": 3, "hidden": 0, "shown": [[1000], 1]});
     let mut c = Checks::new("browser_board.rs(idle)");
-    c.check_d("건드리지 않는 화면은 새로 고침이 느려진다", got == want && errors.is_empty(), format!("{got} {errors:?}"));
+    c.check_d("건드리지 않는 화면은 새로고침이 느려진다", got == want && errors.is_empty(), format!("{got} {errors:?}"));
 }

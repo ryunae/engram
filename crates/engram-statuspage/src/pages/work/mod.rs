@@ -62,7 +62,9 @@ pub fn dev_picker_page(cards: &[Value]) -> R<String> {
         let work = if open == 0 && attn == 0 {
             String::new()
         } else {
-            format!(r#"<span{}>남은 일 {open} | 손볼 것 {attn}</span>"#, if attn > 0 { r#" class="attn""# } else { "" })
+            // 확인할 일은 있을 때만 적는다
+            let ask = if attn > 0 { format!(" | 확인할 일 {attn}") } else { String::new() };
+            format!(r#"<span{}>남은 일 {open}{ask}</span>"#, if attn > 0 { r#" class="attn""# } else { "" })
         };
         let foot =
             [when(at(c, "last")?)?, if truthy(at(c, "total")?) { format!("커밋 {}", commas(at(c, "total")?)?) } else { String::new() }]
@@ -78,7 +80,7 @@ pub fn dev_picker_page(cards: &[Value]) -> R<String> {
         );
     }
     if html.is_empty() {
-        html = r#"<p class="m">작업판에도 이 맥에도 저장소가 없어요</p>"#.to_owned();
+        html = r#"<p class="m">저장소가 없어요</p>"#.to_owned();
     }
     Ok(format!(r#"<h1>개발</h1><p class="m">최근 변경순</p><div class="dbcards">{html}</div>"#))
 }

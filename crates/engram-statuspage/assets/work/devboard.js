@@ -13,8 +13,8 @@ addEventListener("pagehide",leave);document.addEventListener("visibilitychange",
 
 // 작업판 단계 -> 보드 칸. 할 일 = ready, waiting, 진행 = doing, expired, 검토, 막힘, 끝남
 const stageOf=t=>t.stage==="ready"||t.stage==="waiting"?"todo":t.stage==="doing"||t.stage==="expired"?"doing":t.stage;
-const STAGE_NAME={todo:"할 일",doing:"진행",review:"검토",blocked:"막힘",done:"끝남"};
-const WORD={ready:"할 수 있음",waiting:"대기",doing:"진행",expired:"만료",review:"검토",blocked:"막힘",done:"끝남",cancelled:"취소"};
+const STAGE_NAME={todo:"할 일",doing:"진행",review:"검토",blocked:"막힘",done:"완료"};
+const WORD={ready:"할 수 있음",waiting:"대기",doing:"진행",expired:"만료",review:"검토",blocked:"막힘",done:"완료",cancelled:"취소"};
 const BAR=["done","review","doing","blocked","todo"];
 const TODAY=(()=>{const d=new Date(),z=n=>String(n).padStart(2,"0");return`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`})();
 const open=t=>t.status!=="done"&&t.status!=="cancelled";
@@ -30,7 +30,7 @@ const dayWord=d=>d===TODAY?"오늘":d.slice(5).replace("-","/").replace(/^0/,"")
 const prOf=t=>/^https?:\/\//.test((t.props||{}).pr||"")?t.props.pr:"";
 const who=t=>t.assignee||(t.props||{}).for||"";
 // 막힌 일의 종류(작업 칸 kind): hold 는 보류, decision 은 결정 대기, 없거나 모르는 값은 그냥 막힘
-const KIND={hold:["보류","hold","미룬 이유"],decision:["결정 대기","decision","정할 것"]};
+const KIND={hold:["보류","hold","미룬 이유"],decision:["결정 대기","decision","결정할 것"]};
 const blockOf=t=>(t.stage==="blocked"&&KIND[(t.props||{}).kind])||["막힘","blocked","막힌 이유"];
 const unlocks=t=>items().filter(x=>open(x)&&x.deps.includes(t.id)).map(x=>x.id);
 
@@ -46,9 +46,9 @@ function bar(){
 }
 function tools(){
  const tab=(k,n,key)=>`<button type="button" data-view="${k}"${VIEW===k?' aria-current="page"':""}>${n}<kbd>${key}</kbd></button>`;
- return`<div class="dbtools"><div class="dbtabs">${tab("doc","문서",1)}${tab("kanban","칸반",2)}${tab("graph","선후 그래프",3)}</div>
- <input id="dbfind" type="search" placeholder="#번호, 제목, 담당 찾기" aria-label="찾기" value="${esc(FIND)}">
- <button type="button" id="dbnewonly" aria-pressed="${NEWONLY}">${SEEN?"새로 생긴 것만":"새로 생긴 것 없음"}</button></div>`;
+ return`<div class="dbtools"><div class="dbtabs">${tab("doc","문서",1)}${tab("kanban","칸반",2)}${tab("graph","순서",3)}</div>
+ <input id="dbfind" type="search" placeholder="번호, 제목, 담당 검색" aria-label="검색" value="${esc(FIND)}">
+ <button type="button" id="dbnewonly" aria-pressed="${NEWONLY}">${SEEN?"새 일만 보기":"새 일 없음"}</button></div>`;
 }
 // 한 줄: 딱지 | #번호 | 제목 | 오른쪽 덧말
 function line(t,badge,cls,right){
@@ -69,10 +69,10 @@ function now(){
   ...all.filter(t=>t.stage==="expired").map(t=>line(t,"만료","expired",esc(who(t)))),
   ...all.filter(t=>t.stage==="review").map(t=>line(t,"검토","review",`${esc(who(t))} ${pr(t)}`))
  ];
- const ready=all.filter(t=>t.stage==="ready"&&!t.assignee).map(t=>{const u=unlocks(t);return line(t,"","ready",[u.length&&`끝나면 ${u.map(i=>"#"+i).join(", ")} 이 풀려요`,(t.props||{}).for&&"맡길 봇 "+esc(t.props.for)].filter(Boolean).join(" | "))});
+ const ready=all.filter(t=>t.stage==="ready"&&!t.assignee).map(t=>{const u=unlocks(t);return line(t,"","ready",[u.length&&`끝나면 ${u.map(i=>"#"+i).join(", ")} 시작 가능`,(t.props||{}).for&&"맡길 봇 "+esc(t.props.for)].filter(Boolean).join(" | "))});
  return`<section id="dbnow"><h2>지금 <small>${head}</small></h2><div class="chips">${chips}</div>
- <h3>손봐야 할 것 <small>${attn.length}</small></h3>${attn.length?"":'<p class="m">손봐야 할 것이 없어요</p>'}<ul id="dbattn" class="rows">${attn.join("")}</ul>
- <h3>바로 잡을 수 있는 것 <small>${ready.length}</small></h3>${ready.length?"":'<p class="m">바로 잡을 수 있는 일이 없어요</p>'}<ul id="dbready" class="rows">${ready.join("")}</ul></section>`;
+ <h3>확인할 일 <small>${attn.length}</small></h3>${attn.length?"":'<p class="m">확인할 일이 없어요</p>'}<ul id="dbattn" class="rows">${attn.join("")}</ul>
+ <h3>바로 시작할 수 있는 일 <small>${ready.length}</small></h3>${ready.length?"":'<p class="m">바로 시작할 수 있는 일이 없어요</p>'}<ul id="dbready" class="rows">${ready.join("")}</ul></section>`;
 }
 // 최근 활동: 일마다 마지막 작업일지와 머지된 PR 을 시간 차례로. 머지는 머지 시각(t)으로 친다
 function activity(){
@@ -83,7 +83,7 @@ function activity(){
   const t=byId(r.l.task)||{id:r.l.task,title:r.l.title||"",stage:""};   // 보드는 300개까지라 그 밖 일은 글에 실린 제목을 쓴다
   return`<li data-id="${t.id}" class="${SEEN&&r.at>SEEN?"new":""}" tabindex="0"><span class="when">${esc(ago(r.at))}</span><span class="key">#${t.id}</span><b>${esc(t.title)}</b><span class="tag">${esc(WORD[t.stage]||"")}</span><span class="tag">${esc(r.l.by)}</span><p>${esc(r.l.text)}</p></li>`;
  }).join("");
- const more=rows.length>SHOWN?`<button type="button" id="dbmore">더 보기 ${rows.length-SHOWN}</button>`:"";
+ const more=rows.length>SHOWN?`<button type="button" id="dbmore">${rows.length-SHOWN}개 더보기</button>`:"";
  return`<section><h2>최근 활동 <small>${rows.length}</small></h2>${html?"":'<p class="m">최근 활동이 없어요</p>'}<ul id="dbact" class="rows act">${html}</ul>${more}</section>`;
 }
 // 칸반: 칸마다 머리에 막대와 같은 수. 끝남은 최근 것만 보이고 나머지는 '외 N'
@@ -126,11 +126,11 @@ function graph(){
  let steps="";
  for(let k=1;k<=top;k++){
   const mine=placed.filter(t=>depth.get(t.id)===k).sort((a,b)=>a.id-b.id),real=mine.filter(t=>!t.ghost);
-  const cards=mine.map(t=>`<li data-id="${t.id}" class="${t.ghost?"ghost":stageOf(t)==="done"?"done":""}${chain.includes(t.id)?" chain":""}" tabindex="0"><span class="key">#${t.id} | ${esc(t.ghost?"밖의 선행":WORD[t.stage]||"")}</span><b>${esc(t.title)}</b><span class="right">${esc(who(t))}</span></li>`).join("");
-  steps+=`<div class="gstep" data-step="${k}"><h3>${k}단계 <small>${real.filter(t=>stageOf(t)==="done").length}/${real.length} 끝남</small></h3><ul>${cards}</ul></div>`;
+  const cards=mine.map(t=>`<li data-id="${t.id}" class="${t.ghost?"ghost":stageOf(t)==="done"?"done":""}${chain.includes(t.id)?" chain":""}" tabindex="0"><span class="key">#${t.id} | ${esc(t.ghost?"목록 밖의 일":WORD[t.stage]||"")}</span><b>${esc(t.title)}</b><span class="right">${esc(who(t))}</span></li>`).join("");
+  steps+=`<div class="gstep" data-step="${k}"><h3>${k}단계 <small>${real.filter(t=>stageOf(t)==="done").length}/${real.length} 완료</small></h3><ul>${cards}</ul></div>`;
  }
- const sentence=chain.length>1?`남은 최장 사슬 ${chain.length}단계: ${chain.map(i=>"#"+i).join(" -> ")}`:placed.length?"":"아직 선후로 이어진 일이 없어요. 일을 만들 때 --after 로 앞 일을 남기면 여기 선다.";
- const box=loose.length?`<details class="loose"><summary>선후 없는 일 ${loose.length}</summary><ul class="rows">${loose.map(t=>line(t,"","",esc(who(t)))).join("")}</ul></details>`:"";
+ const sentence=chain.length>1?`가장 긴 순서 ${chain.length}단계: ${chain.map(i=>"#"+i).join(" -> ")}`:placed.length?"":"순서가 정해진 일이 없어요";
+ const box=loose.length?`<details class="loose"><summary>순서 없는 일 ${loose.length}</summary><ul class="rows">${loose.map(t=>line(t,"","",esc(who(t)))).join("")}</ul></details>`:"";
  return`<div id="dbgraph"><p id="dbchain">${esc(sentence)}</p><div class="gwrap"><svg class="glines" aria-hidden="true"></svg><div class="gsteps">${steps}</div></div>${box}</div>`;
 }
 // 그린 뒤 카드 자리를 재서 선을 긋는다. 카드 오른쪽 가운데에서 다음 카드 왼쪽 가운데로
@@ -165,9 +165,9 @@ function side(){
  const l=logOf(t.id),u=unlocks(t),pr=prOf(t);
  box.innerHTML=`<button type="button" class="close" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button><p class="m">#${t.id} | ${esc(t.stage==="blocked"?blockOf(t)[0]:WORD[t.stage]||t.stage)}${who(t)?" | "+esc(who(t)):""}</p><h3>${esc(t.title)}</h3>
  ${(t.props||{}).blocked_on?`<p class="why${t.stage==="blocked"&&t.props.kind==="hold"?" hold":""}">${blockOf(t)[2]}: ${esc(t.props.blocked_on)}</p>`:""}${pr?`<p><a class="pr" href="${esc(pr)}" target="_blank" rel="noopener">PR 열기</a></p>`:""}
- ${t.deps.length?`<p class="m">앞 일 ${t.deps.map(i=>"#"+i).join(", ")}</p>`:""}${u.length?`<p class="m">뒤 일 ${u.map(i=>"#"+i).join(", ")}</p>`:""}
+ ${t.deps.length?`<p class="m">먼저 할 일 ${t.deps.map(i=>"#"+i).join(", ")}</p>`:""}${u.length?`<p class="m">다음 일 ${u.map(i=>"#"+i).join(", ")}</p>`:""}
  <h4>마지막 작업일지</h4>${l?`<p class="log"><span class="m">${esc(ago(Date.parse(l.at)))} | ${esc(l.by)}</span><br>${esc(l.text)}</p>`:t.last_note?`<p class="log">${esc(t.last_note)}</p>`:'<p class="m">아직 없어요</p>'}
- <a class="open" href="/item/${t.id}">항목 페이지 열기 ></a>`;
+ <a class="open" href="/item/${t.id}">할 일 열기 ></a>`;
  box.hidden=false;
 }
 function filter(){
@@ -179,7 +179,7 @@ function filter(){
  for(const n of root.querySelectorAll("#dbact li.merge"))n.hidden=!!q||(NEWONLY&&!n.classList.contains("new"));
 }
 function views(){
- if(!D.board)return'<p class="m">작업판을 불러오지 못했어요. 잠시 뒤 다시 불러와요.</p>'+activity();
+ if(!D.board)return'<p class="m">작업판을 불러오지 못했어요. 자동으로 다시 불러올게요.</p>'+activity();
  const c=D.board.counts||{};
  if(!items().length&&!Object.values(c).some(Boolean))return'<p class="m">아직 작업판 일이 없어요. git 활동만 보여요.</p>'+activity();
  if(VIEW==="kanban")return kanban();

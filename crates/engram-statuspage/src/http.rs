@@ -357,7 +357,7 @@ impl Asked {
                 let code = edits::status(why).ok_or_else(|| crash(format!("KeyError: {why}")))?;
                 return self.edit_reply(code, Value::dict([("error", Value::str(why))]), None, None, None);
             }
-            return Ok(self.out(403, "이 화면은 이 맥에서 127.0.0.1 로 연 브라우저에서만 돼요", TEXT, Vec::new(), NO_STORE));
+            return Ok(self.out(403, "이 화면은 서버 기기의 브라우저(127.0.0.1)에서만 열 수 있어요", TEXT, Vec::new(), NO_STORE));
         }
         match self.method.as_str() {
             "GET" => self.do_get(),
@@ -486,7 +486,7 @@ impl Asked {
             return Ok(self.out(404, "그런 노트가 없어요", TEXT, Vec::new(), NO_STORE));
         }
         if self.device().is_err() {
-            return Ok(self.out(403, "주인 기기에서만 받을 수 있어요", TEXT, Vec::new(), NO_STORE));
+            return Ok(self.out(403, "소유자 기기에서만 받을 수 있어요", TEXT, Vec::new(), NO_STORE));
         }
         let got = crate::note_export::export(&|p| ops.call("GET", p, None), id, &parse_qs(query))?;
         Ok(self.got_file(got, "note"))
@@ -1145,7 +1145,7 @@ impl Asked {
     fn schedule(&mut self) -> Reply {
         if let Err(r) = self.device() {
             say!("{} schedule refused {}", date::now_kst().iso(), r.code);
-            return self.out(403, "예약 작업은 주인 기기에서만 바꿀 수 있어요", TEXT, Vec::new(), NO_STORE);
+            return self.out(403, "예약 작업은 소유자 기기에서만 바꿀 수 있어요", TEXT, Vec::new(), NO_STORE);
         }
         // 앞문(handle)은 Origin 이 없어도 받는다. 여기서는 브라우저가 붙이는 Origin 이 꼭 있어야 하고(같은 출처인지는 앞문이 봤다),
         // Sec-Fetch-Site 가 있으면 same-origin 이어야 한다. 다른 사이트의 폼이 이 맥의 일정을 바꾸지 못하게 한다

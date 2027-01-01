@@ -158,7 +158,7 @@ fn card(it: &Value, defs: &[&Value], skip: &str) -> R<String> {
 pub(super) fn view_board(list: &[&Value], all: &[&Value], defs: &[&Value], here: Addr<'_>) -> R<String> {
     let picks: Vec<&Value> = all.iter().copied().filter(|d| get(d, "format").is_ok_and(|f| str_of(f) == "select")).collect();
     let Some(def) = picks.iter().find(|d| get(d, "name").is_ok_and(|n| str_of(n) == here.by)).or(picks.first()) else {
-        return Ok(r#"<p class="m">보드는 고르기 칸의 값으로 묶어요. 이 틀에는 고르기 칸이 없어요. <a href="/types">틀 화면</a>에서 더할 수 있어요.</p>"#.to_owned());
+        return Ok(r#"<p class="m">보드로 보려면 선택 칸이 필요해요. <a href="/types">양식</a>에서 추가할 수 있어요.</p>"#.to_owned());
     };
     let key = s_of(at(def, "name")?)?;
     let mut lanes: Vec<(String, Vec<&Value>)> = match get(def, "options") {
@@ -338,7 +338,7 @@ pub(super) fn add_row(typ: &Value, shown: &[&Value], all: &[&Value]) -> R<String
         tds += &format!(r#"<td data-th="{}">{}</td>"#, e(label_of(d)), blank(d)?);
     }
     Ok(format!(
-        r#"<tfoot><tr class="tnew" data-type="{}" data-kind="{kind}"><td data-th="새 항목"><span class="tnewt"><input data-new="title" placeholder="+ 새 항목" aria-label="새 항목 제목" maxlength="200" enterkeyhint="done">{asks}<button type="button" class="tadd">더하기</button></span></td>{tds}</tr></tfoot>"#,
+        r#"<tfoot><tr class="tnew" data-type="{}" data-kind="{kind}"><td data-th="새 항목"><span class="tnewt"><input data-new="title" placeholder="+ 새 항목" aria-label="새 항목 제목" maxlength="200" enterkeyhint="done">{asks}<button type="button" class="tadd">추가</button></span></td>{tds}</tr></tfoot>"#,
         e(name)
     ))
 }
@@ -364,7 +364,7 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
     }
     let picks = format!(r#"<p class="chips ttypes">{chips}</p>"#);
     if name.is_empty() {
-        return Ok(format!(r#"{}{picks}<p class="m">틀을 고르면 그 틀을 쓰는 항목이 표로 나와요.</p>"#, page_head_with("틀 항목 표", "")));
+        return Ok(format!(r#"{}{picks}<p class="m">양식을 선택해 주세요.</p>"#, page_head_with("양식 표", "")));
     }
     let defs = items(at(at(data, "type")?, "props")?)?;
     let cell = |it: &Value, key: &str| -> String {
@@ -441,12 +441,12 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         }
         body += &format!(r#"<tr data-id="{id}" data-version="{}">{tds}</tr>"#, str_of(at(it, "version")?));
     }
-    let count = if needle.is_empty() { format!("{total}개") } else { format!("{total}개 가운데 {}개", list.len()) };
+    let count = if needle.is_empty() { format!("{total}개") } else { format!("{total}개 중 {}개", list.len()) };
     let capped = if fetched >= TYPE_ROWS_MAX { format!(" 최근 {TYPE_ROWS_MAX}개 안에서 보여 줘요.") } else { String::new() };
     // 달력은 그 달의 항목을 다 놓는다. 나머지 보기는 표처럼 rows 개씩 보인다
     let more = if list.len() > rows && view != "cal" {
         format!(
-            r#"<p class="more"><a class="chip" href="{}">{PAGE_ROWS}개 더 보기</a> <span class="m">{}개 가운데 {rows}개</span></p>"#,
+            r#"<p class="more"><a class="chip" href="{}">{PAGE_ROWS}개 더보기</a> <span class="m">{}개 중 {rows}개</span></p>"#,
             e(&href(Addr { n: rows + PAGE_ROWS, ..here })),
             list.len()
         )
@@ -461,8 +461,7 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
             .collect();
     let add = if view.is_empty() { add_row(at(data, "type")?, &refs, &refs)? } else { String::new() };
     let table = if list.is_empty() {
-        let none =
-            if needle.is_empty() { "이 틀을 쓰는 항목이 아직 없어요" } else { "찾는 말에 맞는 항목이 없어요" };
+        let none = if needle.is_empty() { "이 양식으로 만든 항목이 없어요" } else { "검색 결과가 없어요" };
         // 빈 표에서도 첫 항목을 더할 수 있게 머리 줄과 「+ 새 항목」 줄은 남긴다
         let empty = if add.is_empty() {
             String::new()
@@ -518,7 +517,7 @@ pub fn type_table(data: &Value, types: &Value, q: &str, sort: &str, desc: bool, 
         )
     };
     Ok(format!(
-        r#"{}{picks}<section class="tview"><div class="tbar"><p class="calts tviews" role="group" aria-label="보기">{tabs}</p><form method="get" action="/types/items">{hidden}<input type="search" name="q" value="{}" maxlength="200" placeholder="이 표에서 찾기" aria-label="이 표에서 찾기"></form></div><p class="m">{count}{}{capped}{hint}</p>{SAID}{keep}{table}</section>"#,
+        r#"{}{picks}<section class="tview"><div class="tbar"><p class="calts tviews" role="group" aria-label="보기">{tabs}</p><form method="get" action="/types/items">{hidden}<input type="search" name="q" value="{}" maxlength="200" placeholder="이 표에서 검색" aria-label="이 표에서 검색"></form></div><p class="m">{count}{}{capped}{hint}</p>{SAID}{keep}{table}</section>"#,
         page_head_with(name, ""),
         e(q),
         // 뒤에 글이 이어질 때만 마침표를 찍는다
@@ -577,14 +576,12 @@ mod tests {
         ));
         let found = type_table(&data(), &types, "읽음", "", false, 50, &look("", "", None)).unwrap();
         assert_eq!(ids(&found), ["3"]);
-        assert!(found.contains("3개 가운데 1개"), "{found}");
-        assert!(
-            type_table(&data(), &types, "없는 말", "", false, 50, &look("", "", None)).unwrap().contains("찾는 말에 맞는 항목이 없어요")
-        );
+        assert!(found.contains("3개 중 1개"), "{found}");
+        assert!(type_table(&data(), &types, "없는 말", "", false, 50, &look("", "", None)).unwrap().contains("검색 결과가 없어요"));
         let cut = type_table(&data(), &types, "", "", false, 2, &look("", "", None)).unwrap();
         assert_eq!(ids(&cut), ["3", "2"]);
-        assert!(cut.contains("3개 가운데 2개"), "{cut}");
-        assert!(type_table(&Value::Null, &types, "", "", false, 50, &look("", "", None)).unwrap().contains("틀을 고르면"));
+        assert!(cut.contains("3개 중 2개"), "{cut}");
+        assert!(type_table(&Value::Null, &types, "", "", false, 50, &look("", "", None)).unwrap().contains("양식을 선택해 주세요"));
     }
 
     /// 틀에 정해 둔 기본 보기: 주소에 view 가 없으면 그 보기와 그 칸으로 열고, 다른 보기에서만 「이 보기를 기본으로」가 나온다.
@@ -688,14 +685,13 @@ mod tests {
         assert_eq!(values.last(), Some(&""), "「없음」 줄기에 놓으면 빈 값: {board}");
         assert!(values[..values.len() - 1].iter().zip(&lanes).all(|(v, l)| l.starts_with(v)), "{values:?} {lanes:?}");
         let found = type_table(&d, &types, "가", "", false, 50, &look("board", "", None)).unwrap();
-        assert!(
-            found.contains(r#"name="view" value="board""#) && found.contains("4개 가운데 1개") && !found.contains("/item/3"),
-            "{found}"
-        );
+        assert!(found.contains(r#"name="view" value="board""#) && found.contains("4개 중 1개") && !found.contains("/item/3"), "{found}");
         let cut = type_table(&d, &types, "", "", false, 2, &look("board", "", None)).unwrap();
         assert!(cut.contains("/item/3") && !cut.contains("/item/2\"") && cut.contains("view=board&amp;n=52"), "{cut}");
         let plain = json::loads(r#"{"type": {"name": "메모", "kind": "note", "version": 1, "props": []}, "total": 1, "items": [{"id": 1, "title": "가", "version": 1, "props": {}}]}"#).unwrap();
-        assert!(type_table(&plain, &types, "", "", false, 50, &look("board", "", None)).unwrap().contains("고르기 칸이 없어요"));
+        assert!(
+            type_table(&plain, &types, "", "", false, 50, &look("board", "", None)).unwrap().contains("보드로 보려면 선택 칸이 필요해요")
+        );
 
         // 카드: 커버가 있으면 맨 위 그림
         let cards = draw("cards", "", None);
@@ -760,7 +756,8 @@ mod tests {
         // 빈 표: 안내문 아래에 머리 줄과 더하는 줄
         let empty = of(r#""name": "독서", "kind": "note", "props": [{"name": "쪽", "format": "number"}]"#, "");
         assert!(
-            empty.contains("아직 없어요</p><div class=\"scroll\"><table class=\"ttable\"><thead>") && empty.contains("</thead><tfoot>"),
+            empty.contains("이 양식으로 만든 항목이 없어요</p><div class=\"scroll\"><table class=\"ttable\"><thead>")
+                && empty.contains("</thead><tfoot>"),
             "{empty}"
         );
         // 일정 틀은 날짜를 같이 묻는다

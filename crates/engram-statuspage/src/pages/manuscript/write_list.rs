@@ -11,10 +11,10 @@ use super::write::{W, grouped, holds, role_word, shut, wl};
 use super::*;
 use crate::edits::MS_ROLES;
 
-/// 본문 검색이 한 번에 받는 글 수(`screen::write_view` 의 `limit`). 이만큼 찼으면 「더 보기」로 `FIND_TOP` 까지 받는다.
+/// 본문 검색이 한 번에 받는 글 수(`screen::write_view` 의 `limit`). 이만큼 찼으면 「더보기」로 `FIND_TOP` 까지 받는다.
 const FIND_MAX: usize = 50;
 const FIND_TOP: usize = 200;
-/// 정확히 찾기가 처음에 보여 주는 줄 수. 나머지는 「더 보기」로 이만큼씩 편다(wlist.js).
+/// 정확히 찾기가 처음에 보여 주는 줄 수. 나머지는 「더보기」로 이만큼씩 편다(wlist.js).
 const EXACT_ROWS: usize = 50;
 
 /// 목록 보기에 주소로 온 찾기 값들. `exact` 는 `/ms/find-exact` 의 답(없으면 null)이고 `find`·`with`·`case` 는 그때의 말이다.
@@ -285,7 +285,7 @@ fn chips(types: &Value, rows: &[&Node<'_>], names: &HashMap<String, String>) -> 
 
 /// 정확히 찾기의 결과. 글마다 한 줄이고 앞의 세 곳을 앞뒤 글과 함께 보여 준다. 바꿀 말이 있으면 바뀌기 전(`del`)과 후(`ins`)가 나란히 나온다.
 /// 바꿀 수 있는 글에는 체크 칸이 있다(처음에는 모두 켜져 있다). 4만 자를 넘는 글은 표시만 한다(API 도 건너뛴다).
-/// `EXACT_ROWS` 줄을 넘는 줄은 접어 두고 「더 보기」로 편다. 접힌 줄은 바꾸지 않는다(wlist.js).
+/// `EXACT_ROWS` 줄을 넘는 줄은 접어 두고 「더보기」로 편다. 접힌 줄은 바꾸지 않는다(wlist.js).
 fn exact_view(w: &W<'_>, all: &[Node<'_>], book: &str, k: &Seek<'_>) -> R<String> {
     let paths: HashMap<&str, &[String]> = all.iter().map(|n| (n.id.as_str(), n.names.as_slice())).collect();
     let flat = |t: &str| e(&t.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).collect::<String>());
@@ -331,7 +331,7 @@ fn exact_view(w: &W<'_>, all: &[Node<'_>], book: &str, k: &Seek<'_>) -> R<String
         );
     }
     let head = format!(
-        r#"<p class="m wlfound"><b>'{}'</b> 정확히 찾기 <span class="wlrn">글 {} | {}곳</span>{}{} <a class="wlback" href="{}">목록으로</a></p>"#,
+        r#"<p class="m wlfound"><b>'{}'</b> 정확히 검색 <span class="wlrn">글 {} | {}곳</span>{}{} <a class="wlback" href="{}">목록으로</a></p>"#,
         e(k.find),
         rows.len(),
         int_of(at(k.exact, "hits")?)?,
@@ -343,7 +343,7 @@ fn exact_view(w: &W<'_>, all: &[Node<'_>], book: &str, k: &Seek<'_>) -> R<String
         return Ok(format!(r#"{head}<p class="m">일치하는 글이 없어요</p>"#));
     }
     let more = if rows.len() > EXACT_ROWS {
-        format!(r#"<button type="button" class="wlrmore">더 보기 <span class="num">{}</span></button>"#, rows.len() - EXACT_ROWS)
+        format!(r#"<button type="button" class="wlrmore">더보기 <span class="num">{}</span></button>"#, rows.len() - EXACT_ROWS)
     } else {
         String::new()
     };
@@ -417,14 +417,14 @@ pub(super) fn list(w: &W<'_>, tree: &Value, types: &Value, book: &str, lib: &Val
         None => String::new(),
         Some(f) => {
             let spots: i128 = rows.iter().filter_map(|n| f.get(&n.id)).map(|h| h.n).sum();
-            // 50건이 찼으면 「더 보기」로 200건까지 받는다. 거기서도 찼으면 빠짐없이 찾는 길(정확히 찾기)을 알린다
+            // 50건이 찼으면 「더보기」로 200건까지 받는다. 거기서도 찼으면 빠짐없이 찾는 길(정확히 찾기)을 알린다
             let got = items(at(found_raw, "items")?)?.len();
             let more = if k.more && got >= FIND_TOP {
                 " | 200건까지만 보여요. 전부 보려면 '바꾸기'에서 정확히 찾아 주세요".to_owned()
             } else if !k.more && got >= FIND_MAX {
                 let at = if w.at == w.root { String::new() } else { format!("at={}&amp;", e(w.at)) };
                 format!(
-                    r#" | <a class="wlmore" href="/write/{}?{at}view=list&amp;q={}&amp;body=1&amp;more=1">더 보기</a>"#,
+                    r#" | <a class="wlmore" href="/write/{}?{at}view=list&amp;q={}&amp;body=1&amp;more=1">더보기</a>"#,
                     e(w.root),
                     e(&crate::v::quote(term, ""))
                 )
@@ -454,7 +454,7 @@ pub(super) fn list(w: &W<'_>, tree: &Value, types: &Value, book: &str, lib: &Val
     let at_field = if w.at == w.root { String::new() } else { format!(r#"<input type="hidden" name="at" value="{}">"#, e(w.at)) };
     // 「바꾸기」 칸. 찾기 줄 아래에 펼쳐진다. 「찾기」는 미리 보기까지만 하고(GET), 바꾸는 단추는 결과 아래에 따로 있다
     let rep = format!(
-        r#"<form class="wlrep fields" method="get" action="/write/{}" aria-label="찾아 바꾸기"{}>{at_field}<input type="hidden" name="view" value="list"><input type="text" class="wlrq" name="find" maxlength="100" value="{}" placeholder="찾을 말" aria-label="찾을 말" autocomplete="off" required><input type="text" class="wlrw" name="to" maxlength="100" value="{}" placeholder="바꿀 말" aria-label="바꿀 말" autocomplete="off"><label class="wlrc"><input type="checkbox" name="case" value="1"{}>대소문자 구분</label><button type="submit">찾기</button><p class="m">본문에서 글자 그대로 찾아요. 제목과 줄거리는 바꾸지 않아요.</p></form>"#,
+        r#"<form class="wlrep fields" method="get" action="/write/{}" aria-label="찾아 바꾸기"{}>{at_field}<input type="hidden" name="view" value="list"><input type="text" class="wlrq" name="find" maxlength="100" value="{}" placeholder="찾을 말" aria-label="찾을 말" autocomplete="off" required><input type="text" class="wlrw" name="to" maxlength="100" value="{}" placeholder="바꿀 말" aria-label="바꿀 말" autocomplete="off"><label class="wlrc"><input type="checkbox" name="case" value="1"{}>대소문자 구분</label><button type="submit">찾기</button><p class="m">본문만 바꿔요. 제목과 줄거리는 그대로예요.</p></form>"#,
         e(w.root),
         if exact { "" } else { " hidden" },
         e(k.find),
@@ -462,7 +462,7 @@ pub(super) fn list(w: &W<'_>, tree: &Value, types: &Value, book: &str, lib: &Val
         if k.case { " checked" } else { "" }
     );
     Ok(format!(
-        r#"<section class="wlist" aria-label="목록"{}><h1>{} <span class="m">글 {}</span></h1><div class="wltop"><form class="wlbar fields" method="get" action="/write/{}" role="search">{at_field}<input type="hidden" name="view" value="list"><input type="search" class="wlq" name="q" maxlength="100" value="{}" placeholder="제목, 줄거리, 시점, 장소에서 찾기" aria-label="제목, 줄거리, 시점, 장소에서 찾기"><input type="hidden" name="body" value="1"><button type="submit" class="wlgo">본문 검색</button><button type="button" class="wlrt" aria-expanded="{}">바꾸기</button></form>{}</div>{rep}{head}{table}<div class="wlsel fields" role="region" aria-label="선택한 글" hidden><b class="wln"></b><button type="button" class="wlmv pri">옮기기</button><select class="wlset" aria-label="진행 바꾸기"><option value="">진행 바꾸기</option>{states}<option value="-">없음으로</option></select><button type="button" class="wlx">선택 해제</button>{SAID}</div></section>"#,
+        r#"<section class="wlist" aria-label="목록"{}><h1>{} <span class="m">글 {}</span></h1><div class="wltop"><form class="wlbar fields" method="get" action="/write/{}" role="search">{at_field}<input type="hidden" name="view" value="list"><input type="search" class="wlq" name="q" maxlength="100" value="{}" placeholder="제목, 줄거리, 시점, 장소 검색" aria-label="제목, 줄거리, 시점, 장소 검색"><input type="hidden" name="body" value="1"><button type="submit" class="wlgo">본문 검색</button><button type="button" class="wlrt" aria-expanded="{}">바꾸기</button></form>{}</div>{rep}{head}{table}<div class="wlsel fields" role="region" aria-label="선택한 글" hidden><b class="wln"></b><button type="button" class="wlmv pri">옮기기</button><select class="wlset" aria-label="진행 바꾸기"><option value="">진행 바꾸기</option>{states}<option value="-">없음으로</option></select><button type="button" class="wlx">선택 해제</button>{SAID}</div></section>"#,
         if found.is_some() { " data-body" } else { "" },
         e(book),
         all.iter().filter(|n| holds(n.r).is_ok_and(|h| !h)).count(),
@@ -497,6 +497,6 @@ pub(super) fn move_box(w: &W<'_>, tree: &Value, book: &str) -> R<String> {
         }
     }
     Ok(format!(
-        r#"<dialog class="wmove fields wfind" aria-labelledby="wmove-t"><form><h2 id="wmove-t">옮기기</h2><input type="search" name="q" maxlength="100" placeholder="옮길 곳 찾기" aria-label="옮길 곳 찾기"><div class="wdest" role="listbox" aria-label="옮길 곳"><p class="lab wrecent-l" hidden>최근에 옮긴 곳</p><div class="wrecent"></div><p class="lab wall-l">모든 장</p><div class="wall">{opts}</div><p class="m wnone" hidden>일치하는 곳이 없어요</p></div><div class="wend" role="group" aria-label="위치"><button type="button" data-end="last" aria-pressed="true">맨 뒤에</button><button type="button" data-end="first" aria-pressed="false">맨 앞에</button></div>{SAID}<span class="row"><button type="button" class="wmove-x">취소</button><button type="submit" class="pri">여기로 옮기기</button></span></form></dialog>"#
+        r#"<dialog class="wmove fields wfind" aria-labelledby="wmove-t"><form><h2 id="wmove-t">옮기기</h2><input type="search" name="q" maxlength="100" placeholder="옮길 곳 검색" aria-label="옮길 곳 검색"><div class="wdest" role="listbox" aria-label="옮길 곳"><p class="lab wrecent-l" hidden>최근에 옮긴 곳</p><div class="wrecent"></div><p class="lab wall-l">모든 장</p><div class="wall">{opts}</div><p class="m wnone" hidden>일치하는 곳이 없어요</p></div><div class="wend" role="group" aria-label="위치"><button type="button" data-end="last" aria-pressed="true">맨 뒤에</button><button type="button" data-end="first" aria-pressed="false">맨 앞에</button></div>{SAID}<span class="row"><button type="button" class="wmove-x">취소</button><button type="submit" class="pri">여기로 옮기기</button></span></form></dialog>"#
     ))
 }

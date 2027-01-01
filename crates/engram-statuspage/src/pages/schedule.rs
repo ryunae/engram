@@ -20,7 +20,7 @@ fn plan_text(p: &Plan) -> String {
         Plan::Every(n) => format!("{n}초마다"),
         Plan::Daily(h, m) => format!("매일 {h:02}:{m:02}"),
         Plan::Hourly(m) => format!("매시 {m:02}분"),
-        Plan::Always => "늘 켜 둠".to_owned(),
+        Plan::Always => "항상 실행".to_owned(),
         Plan::Other => "기타 일정".to_owned(),
         Plan::Nothing => "일정 없음".to_owned(),
     }
@@ -100,11 +100,10 @@ fn row(s: &Seen, now: date::Wall) -> String {
     }
     let tail = if s.tail.is_empty() { String::new() } else { format!(r#"<pre class="tail">{}</pre>"#, e(&s.tail.join("\n"))) };
     format!(
-        r#"<li class="job{}"><div class="jh"><b>{}</b>{state}</div><p class="m">{}</p><p class="m lbl">{}</p>{tail}{}</li>"#,
+        r#"<li class="job{}"><div class="jh"><b>{}</b>{state}</div><p class="m">{}</p>{tail}{}</li>"#,
         if s.failed() { " bad" } else { "" },
         e(s.job.title),
         e(&facts.join(" | ")),
-        e(&s.label),
         controls(s)
     )
 }
@@ -117,8 +116,8 @@ pub fn schedule_page(jobs: Option<&[Seen]>, said: Option<(&str, bool)>, now: dat
             let rows: String = jobs.iter().map(|s| row(s, now)).collect();
             format!(r#"{msg}<ul class="sched">{rows}</ul>"#)
         }
-        None if !mine => r#"<p class="m">예약 작업은 주인 기기에서만 볼 수 있어요.</p>"#.to_owned(),
-        None => format!(r#"{msg}<p class="m">이 기기에서는 launchd 를 쓸 수 없어요. 맥에서 열어 주세요.</p>"#),
+        None if !mine => r#"<p class="m">예약 작업은 소유자 기기에서만 볼 수 있어요.</p>"#.to_owned(),
+        None => format!(r#"{msg}<p class="m">예약 작업은 서버 기기에서만 볼 수 있어요.</p>"#),
     };
     Ok(format!(
         r#"{}<div class="sheet"><section class="card sched">{body}</section></div><p class="f"><a href="/status">시스템으로</a></p>"#,

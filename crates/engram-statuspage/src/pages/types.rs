@@ -28,12 +28,13 @@ fn prop_li(p: &Value, attrs: &str, editable: bool) -> R<String> {
         meta.push(options.join(", "));
     }
     if get(p, "required").is_ok_and(truthy) {
-        meta.push("꼭 채움".to_owned());
+        meta.push("필수".to_owned());
     }
     if get(p, "hidden").is_ok_and(truthy) {
         meta.push("숨김".to_owned());
     }
-    let mut tools = String::new();
+    let text = format!("<b>{}</b><small>{}</small>", e(&shown), e(&meta.join(" | ")));
+    // 수정할 수 있는 칸은 줄 전체가 여닫는 단추다(따로 작은 단추를 두지 않는다)
     if editable {
         let attrs = format!(r#"{attrs} data-prop="{}""#, e(&name));
         let mut forms = act_form(
@@ -51,12 +52,12 @@ fn prop_li(p: &Value, attrs: &str, editable: bool) -> R<String> {
                 "option",
                 &attrs,
                 r#"<label><span>새 선택지</span><input name="option" maxlength="40" required enterkeyhint="done"></label>"#,
-                "선택지 더하기",
+                "선택지 추가",
             );
         }
-        tools = format!(r#"<details class="tmore"><summary>고치기</summary>{forms}</details>"#);
+        return Ok(format!(r#"<li class="tedit"><details><summary><span>{text}</span></summary>{forms}</details></li>"#));
     }
-    Ok(format!(r#"<li><div><b>{}</b><small>{}</small></div>{tools}</li>"#, e(&shown), e(&meta.join(" | "))))
+    Ok(format!("<li><div>{text}</div></li>"))
 }
 
 fn type_card(t: &Value) -> R<String> {
@@ -80,7 +81,7 @@ fn type_card(t: &Value) -> R<String> {
     let add = if editable {
         let formats: String = TYPE_FORMATS.iter().map(|(v, n)| format!(r#"<option value="{v}">{n}</option>"#)).collect();
         let inner = format!(
-            r#"<label><span>칸 이름</span><input name="name" maxlength="40" required></label><label><span>종류</span><select name="format">{formats}</select></label><label><span>선택지 (고르기 종류일 때, 쉼표로 나눠요)</span><input name="options" maxlength="600" placeholder="예: 읽는 중, 다 읽음"></label><label class="tchk"><input type="checkbox" name="required"> 꼭 채우는 칸</label>"#
+            r#"<label><span>칸 이름</span><input name="name" maxlength="40" required></label><label><span>종류</span><select name="format">{formats}</select></label><label><span>선택지(선택 종류일 때, 쉼표로 구분)</span><input name="options" maxlength="600" placeholder="예: 읽는 중, 다 읽음"></label><label class="tchk"><input type="checkbox" name="required"> 필수 칸</label>"#
         );
         // 본문 틀: 이 틀로 본문 없이 만든 항목에 채워진다. 옛 API 는 body 를 주지 않으니 없으면 빈 글로 본다
         let body = get(t, "body").map(str_of).unwrap_or_default();
@@ -88,24 +89,29 @@ fn type_card(t: &Value) -> R<String> {
             "body",
             &attrs,
             &format!(
-                "<label><span>새 항목 본문에 채울 글. {{{{date}}}} 날짜, {{{{weekday}}}} 요일, {{{{time}}}} 시각, {{{{title}}}} 제목으로 바뀌어요. 비우면 채우지 않아요</span><textarea name=\"body\" rows=\"8\" maxlength=\"40000\">\n{}</textarea></label>",
+                "<label><span>새 항목에 넣을 본문({{{{date}}}} 날짜, {{{{weekday}}}} 요일, {{{{time}}}} 시각, {{{{title}}}} 제목)</span><textarea name=\"body\" rows=\"8\" maxlength=\"40000\">\n{}</textarea></label>",
                 e(&body)
             ),
-            "본문 틀 저장",
+            "본문 양식 저장",
         );
         format!(
-            r#"<details class="tmore"><summary>칸 더하기</summary>{}</details><details class="tmore"><summary>본문 틀{}</summary>{body_form}</details>"#,
-            act_form("prop", &attrs, &inner, "칸 더하기"),
+            r#"<details class="tmore"><summary>칸 추가</summary>{}</details><details class="tmore"><summary>본문 양식{}</summary>{body_form}</details>"#,
+            act_form("prop", &attrs, &inner, "칸 추가"),
             if body.is_empty() { "" } else { " 있음" }
         )
     } else {
-        r#"<p class="m">이 틀은 여기서 고치지 않아요</p>"#.to_owned()
+        String::new()
+    };
+    // 그 틀의 글에 DB 가 늘 붙이는 태그. 여기서 고치지는 않는다. 옛 API 는 tags 를 주지 않는다
+    let tags = match get(t, "tags")? {
+        Value::List(l) if !l.is_empty() => format!(" | 자동으로 붙는 태그 {}", l.iter().map(str_of).collect::<Vec<_>>().join(", ")),
+        _ => String::new(),
     };
     Ok(format!(
-        r#"<section class="card tframe"><h2>{}</h2><p class="m">{} 틀 | 칸 {}개</p>{list}{add}</section>"#,
+        r#"<section class="card tframe"><h2>{}</h2><p class="m">{} 양식{}</p>{list}{add}</section>"#,
         e(&name),
         e(kind_name),
-        props.len()
+        e(&tags)
     ))
 }
 
@@ -119,11 +125,10 @@ pub fn types_page(types: &Value) -> R<String> {
     let new = act_form(
         "new",
         "",
-        r#"<label><span>새 틀 이름</span><input name="name" maxlength="40" required placeholder="예: 독서 기록"></label>"#,
-        "틀 만들기",
+        r#"<label><span>이름</span><input name="name" maxlength="40" required placeholder="예: 독서 기록"></label>"#,
+        "양식 만들기",
     );
-    let intro = r#"<p class="m">틀은 노트에 칸을 정해 둔 양식이에요. 칸은 더하기만 하고 지우지 않아요. 틀을 바꾸면 그 틀을 쓰는 항목을 모두 다시 검사하고, 하나라도 어긋나면 바꾸지 않아요.</p>"#;
-    Ok(page_head("틀", list.len()) + &format!(r#"<div class="sheet">{intro}{}{cards}</div>"#, card("tframe", "새 틀", "", &new)))
+    Ok(page_head("양식", list.len()) + &format!(r#"<div class="sheet">{}{cards}</div>"#, card("tframe", "새 양식", "", &new)))
 }
 
 #[cfg(test)]
@@ -134,8 +139,8 @@ mod tests {
     fn types_page_offers_only_safe_changes() {
         let types = json::loads(
             r#"[{"name": "고객", "kind": "project", "subkinds": ["client"], "statuses": [], "version": 2, "props": [{"name": "담당", "format": "text"}]},
-                {"name": "루틴", "kind": "note", "subkinds": [], "statuses": [], "version": 1, "props": [{"name": "r1", "label": "물", "format": "select", "options": ["했음"]}]},
-                {"name": "독<서>", "kind": "note", "subkinds": [], "statuses": [], "version": 3, "body": "{{title}}\n<b>{{date}}</b>", "props": [
+                {"name": "루틴", "kind": "note", "subkinds": [], "statuses": [], "version": 1, "tags": [], "props": [{"name": "r1", "label": "물", "format": "select", "options": ["했음"]}]},
+                {"name": "독<서>", "kind": "note", "subkinds": [], "statuses": [], "version": 3, "tags": ["민<감", "나"], "body": "{{title}}\n<b>{{date}}</b>", "props": [
                     {"name": "state", "label": "상태", "format": "select", "options": ["읽는 중", "다 읽음"], "required": true},
                     {"name": "쪽", "format": "number"}, {"name": "아무", "format": "multiselect"}, {"name": "끝", "format": "check"}]}]"#,
         )
@@ -145,7 +150,7 @@ mod tests {
         let (book, client) = (html.find("독&lt;서&gt;").unwrap(), html.find("<h2>고객</h2>").unwrap());
         assert!(book < client && !html.contains("독<서>"), "{html}");
         assert!(html.contains(r#"<form class="tact fields" data-op="new">"#), "{html}");
-        assert!(html.contains("<b>상태</b><small>고르기 | 읽는 중, 다 읽음 | 꼭 채움</small>"), "{html}");
+        assert!(html.contains("<b>상태</b><small>선택 | 읽는 중, 다 읽음 | 필수</small>"), "{html}");
         assert!(html.contains("<b>끝</b><small>체크</small>") && html.contains("<b>쪽</b><small>숫자</small>"), "{html}");
         assert!(html.contains(r#"data-op="prop" data-type="독&lt;서&gt;" data-version="3""#), "{html}");
         assert!(html.contains(r#"data-op="label" data-type="독&lt;서&gt;" data-version="3" data-prop="state""#), "{html}");
@@ -153,17 +158,22 @@ mod tests {
         assert_eq!(html.matches(r#"data-op="option""#).count(), 1, "{html}");
         assert_eq!(html.matches(r#"data-op="prop""#).count(), 1, "{html}");
         assert_eq!(html.matches(r#"data-op="label""#).count(), 4, "{html}");
-        assert_eq!(html.matches("이 틀은 여기서 고치지 않아요").count(), 2, "{html}");
+        // 수정할 수 있는 칸은 줄 전체가 여닫는 단추이고, 수정할 수 없는 양식의 칸은 글뿐이다
+        assert_eq!(html.matches(r#"<li class="tedit"><details><summary><span><b>"#).count(), 4, "{html}");
+        assert!(html.contains("<li><div><b>담당</b><small>글</small></div></li>"), "{html}");
         assert!(html.contains(r#"<option value="check">체크</option>"#) && !html.contains("지우기"), "{html}");
         // 본문 틀 폼은 고칠 수 있는 틀에만, 지금 글이 글자로만 들어간다
         assert_eq!(html.matches(r#"data-op="body""#).count(), 1, "{html}");
         assert!(
             html.contains(
-                r#"<summary>본문 틀 있음</summary><form class="tact fields" data-op="body" data-type="독&lt;서&gt;" data-version="3">"#
+                r#"<summary>본문 양식 있음</summary><form class="tact fields" data-op="body" data-type="독&lt;서&gt;" data-version="3">"#
             ),
             "{html}"
         );
         assert!(html.contains("maxlength=\"40000\">\n{{title}}\n&lt;b&gt;{{date}}&lt;/b&gt;</textarea>"), "{html}");
+        // 늘 붙는 태그는 정해 둔 틀에만 보인다. 옛 API 처럼 tags 가 없어도 된다
+        assert_eq!(html.matches("자동으로 붙는 태그").count(), 1, "{html}");
+        assert!(html.contains(r#"<p class="m">노트 양식 | 자동으로 붙는 태그 민&lt;감, 나</p>"#), "{html}");
         // 폰에서 접는 스위치는 칸 목록 바로 앞에, 보이는 칸 수로
         assert!(html.contains(r#"<details class="moresw tfold"><summary>칸 4개</summary></details><ul class="irows tprops">"#), "{html}");
         assert_eq!(html.matches("tfold").count(), 3, "{html}");

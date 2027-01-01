@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use super::*;
+use engram_core::module::REMOTE_HIDE;
 
 const MARKED: [&str; 3] = ["done", "missed", "due"];
 const ROW_ORDER: [&str; 4] = ["carried", "open", "future", "done"];
@@ -471,7 +472,12 @@ fn field_block(daily: &Value, types: &Value, day: Date, note_ids: &[&Value]) -> 
                 continue;
             }
             let name = get(t, "name")?;
-            if matches!(name, Value::Null) || is(name, ROUTINE) || is(name, IMPORT_NOTE_TYPE) || is(name, crate::edits::MS_TYPE) {
+            // 「기억」은 기억 화면에서만 쓴다. 대시보드에 빈 칸을 펴 두지 않는다
+            if matches!(name, Value::Null) || [ROUTINE, IMPORT_NOTE_TYPE, crate::edits::MS_TYPE, MEMORY_TYPE].iter().any(|x| is(name, x)) {
+                continue;
+            }
+            // 민감이 늘 붙는 틀(일기)은 대시보드에 칸을 펴 두지 않는다. 그 칸은 그날 틀 노트를 만들어 본문을 칸 값으로 다시 쓰니, 손으로 쓰는 글과 맞지 않는다
+            if get(t, "tags").is_ok_and(|v| items(v).is_ok_and(|v| v.iter().any(|x| is(x, REMOTE_HIDE)))) {
                 continue;
             }
             let fields = schema_fields(get(t, "props")?);
@@ -1144,11 +1150,8 @@ fn month_grid(d: &Value, lo: Date, hi: Date, today: Date, word: &str) -> R<Strin
     let dates = format!(r#"<ul class="dates">{dates}</ul><details id="blank-days"><summary>빈 날도 보기</summary></details>"#);
     let n = left_count(&rows);
     let near_end = lo <= today && today <= hi && hi.since(today) < MONTH_END_DAYS && n != 0;
-    let callout = if near_end {
-        format!(r#"<div class="callout">월말 정리 전이에요. 남은 {n}건을 하나씩 정리해 보세요.</div>"#)
-    } else {
-        String::new()
-    };
+    let callout =
+        if near_end { format!(r#"<div class="callout">이번 달 할 일이 {n}건 남았어요.</div>"#) } else { String::new() };
     let mut counts: IndexMap<&str, &Value> = IndexMap::new();
     for t in items(at(p, "note_tags")?)? {
         counts.insert(s_of(at(t, "tag")?)?, at(t, "n")?);
@@ -1233,7 +1236,7 @@ fn quick_add(lo: Date, today: Date, projects: &Value) -> R<String> {
         .map(|(k, word)| format!(r#"<button type="button" data-q="{k}" aria-pressed="{}">{word}</button>"#, *k == "note"))
         .collect();
     Ok(format!(
-        r#"<div class="qadd" data-q="note"><div class="qseg" role="group" aria-label="더할 것">{kinds}</div>{}{}{}{}</div>"#,
+        r#"<div class="qadd" data-q="note"><div class="qseg" role="group" aria-label="추가할 항목">{kinds}</div>{}{}{}{}</div>"#,
         quick_note(),
         add_form(Some(&lo.iso()), today, projects, None)?,
         ev_form(lo, today),

@@ -811,14 +811,14 @@ pub fn soon() -> String {
 
 pub fn chain() -> Value {
     json!({"items": [row(1, "앞 일", "done", json!({"assignee": "mybot"})), row(2, "가운데 일", "doing", json!({"deps": [1], "assignee": "mybot", "live": true})),
-                     row(3, "뒷 일", "waiting", json!({"deps": [2], "waiting": [2]})), row(4, "선후 없는 일", "ready", json!({}))], "outside": [], "more": 0})
+                     row(3, "뒷 일", "waiting", json!({"deps": [2], "waiting": [2]})), row(4, "순서 없는 일", "ready", json!({}))], "outside": [], "more": 0})
 }
 
 /// `BOARDS`: `/work?id=<열쇠>` 의 답.
 pub fn boards() -> Vec<(&'static str, Value)> {
     let soon = soon();
     let cycle = json!({"items": [row(5, "서로 먼저 가", "ready", json!({"deps": [6]})), row(6, "서로 먼저 나", "ready", json!({"deps": [5]}))], "outside": [], "more": 0});
-    let outside = json!({"items": [row(7, "밖을 기다리는 일", "waiting", json!({"deps": [8, 9], "waiting": [8]}))],
+    let outside = json!({"items": [row(7, "밖을 대기 중인 일", "waiting", json!({"deps": [8, 9], "waiting": [8]}))],
                          "outside": [{"id": 8, "title": "다른 프로젝트의 일", "status": "todo"}, {"id": 9, "title": "끝난 밖의 일", "status": "done"}], "more": 0});
     let shown = json!({"items": [row(11, "진행 일", "doing", json!({"assignee": "codex", "live": true, "until": soon})),
                                  row(12, "만료 일", "expired", json!({"deps": [11], "assignee": "mybot", "until": "2026-01-01T00:00:00+09:00"})),

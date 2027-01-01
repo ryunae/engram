@@ -83,7 +83,7 @@ fn seats_can_be_chosen_and_saved() {
     a.eq(p.count("form.aiset button[type=submit]"), 1, "저장 단추는 하나");
     a.eq(opts(&mut p, &format!("{ms} select[name=model]")), json!(["", "claude-opus-5-5", "claude-sonnet-5-5"]), "Claude 모델만");
     a.eq(opts(&mut p, &format!("{ms} select[name=effort]")), json!(["", "low", "medium", "high", "max"]), "Opus 의 effort");
-    a.eq(p.text(r#"form.aiset .aiseat[data-module=work] .aino"#), "Grok이 맡아요. 모델은 Grok 쪽 설정을 따라요.".to_owned(), "Grok 설명");
+    a.eq(p.text(r#"form.aiset .aiseat[data-module=work] .aino"#), "모델은 Grok 설정을 따라요.".to_owned(), "Grok 설명");
     a.eq(
         p.eval(r#"[...document.querySelector('form.aiset .aiseat select[name=engine]').options].map(o => o.text)"#),
         json!(["끔", "Grok", "Claude", "Gemini"]),
@@ -159,7 +159,7 @@ fn seats_can_be_chosen_and_saved() {
         json!({"op": "ai", "module": "manuscript", "engine": "off", "labels": ["claude-code"]}),
         "끔은 모델 칸 없이",
     );
-    a.eq(p.text(&format!("{ms} .aino")), "AI가 맡지 않아요.".to_owned(), "끔의 설명");
+    a.eq(p.text(&format!("{ms} .aino")), String::new(), "끔에는 설명을 붙이지 않는다");
     a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "스크립트 오류가 없다");
     drop(p);
     a.check(&mut c, "AI 담당 390px");
@@ -167,6 +167,6 @@ fn seats_can_be_chosen_and_saved() {
     // 최근 실행 표와 메뉴
     let main = w.main("/ai");
     assert!(main.contains("login_expired") && main.contains("41.2초") && main.contains("$0.0123") && main.contains("API 키"), "{main}");
-    assert!(main.contains("이달 API $0.01 (어림)"), "이달 쓴 돈 {main}");
+    assert!(main.contains("이달 API $0.01 (추정)"), "이달 쓴 돈 {main}");
     assert!(w.body("/ai").contains(r#"<a href="/ai" class="on" aria-current="page">"#), "메뉴에 AI 담당이 있고 켜져 있다");
 }

@@ -5,7 +5,7 @@ AS $function$
 declare
   it core.items; v_type text; v_sub text; v_req jsonb; v_occ timestamptz; v_sha text; v_old text; v_doc bigint; v_eff jsonb;
   v_new integer; v_replayed boolean := false; v_noop boolean := false; v_item jsonb; v_who text; v_cur text;
-  v_area bigint := core.area_in(p_changes); v_asked jsonb := p_changes; v_head text; v_body text; v_said jsonb := '{}'; v_next jsonb;
+  v_area bigint := core.area_in(p_changes); v_asked jsonb := p_changes; v_head text; v_body text; v_said jsonb := '{}'; v_next jsonb; v_tags jsonb;
 begin
   perform core.gate(p_self_host, p_epoch);
   perform set_config('TimeZone', core.tz(), true);
@@ -41,6 +41,12 @@ begin
       v_head := core.title_line(v_body);
       if v_head is not null then v_req := v_req || jsonb_build_object('title', v_head, 'body', v_body); end if;
     end if;
+  end if;
+  -- 틀에 늘 붙는 태그(core.types.tags)는 뗄 수 없다. 태그나 틀을 고칠 때 빠진 것을 다시 붙이고, 보낸 태그와 달라지면 superseded 에 tags 로 알린다.
+  if v_type is not null and v_req ?| array['type', 'tags'] then
+    v_tags := core.with_type_tags(v_type, coalesce(v_req -> 'tags', to_jsonb(it.tags)));
+    if v_req ? 'tags' and v_req -> 'tags' <> v_tags then v_said := v_said || jsonb_build_object('tags', v_req -> 'tags'); end if;
+    v_req := v_req || jsonb_build_object('tags', v_tags);
   end if;
   -- 끝낸 일을 다시 열면 그 판의 PR 과 증거는 이번 일이 아니다. 지난 값은 변경 기록에 남는다.
   if it.kind = 'task' and v_req ->> 'status' in ('todo', 'blocked') and not v_req ? 'props' and it.props ?| array['pr', 'evidence']

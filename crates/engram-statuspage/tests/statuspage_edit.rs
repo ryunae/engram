@@ -792,9 +792,9 @@ fn test_statuspage_edit() {
     let now_note = w.item(&old_note["id"]);
     ck(
         &mut c,
-        "E23c 시스템 화면에 낡은 지식 노트 줄과 「아직 맞음」 단추가 서고, fresh 는 본문·제목을 그대로 두고 판만 하나 올려          원문 「아직 맞음」을 남기며 목록에서 뺀다. 할 일 id 의 fresh 는 400 not_a_note 다",
+        "E23c 시스템 화면에 오래된 지식 노트 줄과 「아직 맞음」 단추가 서고, fresh 는 본문·제목을 그대로 두고 판만 하나 올려          원문 「아직 맞음」을 남기며 목록에서 뺀다. 할 일 id 의 fresh 는 400 not_a_note 다",
         before.contains(&format!(r#"<li data-pid="{}">"#, old_note["id"]))
-            && before.contains(r#"data-rv="fresh">아직 맞음</button>"#)
+            && before.contains(r#"data-rv="fresh">확인</button>"#)
             && pressed[0].0 == 200
             && pressed[1] == err(400, "not_a_note")
             && now_note["version"] == old_note["version"].as_i64().unwrap_or(0) + 1
@@ -1193,7 +1193,7 @@ fn canvas_checks(c: &mut Checks, w: &World, t: &HashMap<String, Value>, projects
     let cell_off = edit(local, json!({"op": "cell", "id": person, "version": v, "name": "메모", "value": ""}));
     ck(
         c,
-        "E70 틀 항목 표의 칸 고치기는 그 칸만 바꾸고, 낡은 판은 409 version_conflict, 틀에 안 맞는 값과 없는 칸은 invalid_props 로 거절되며, 빈 값은 칸을 뺀다. 표에는 그 항목 줄과 고친 값이 나온다",
+        "E70 양식 표의 칸 고치기는 그 칸만 바꾸고, 낡은 판은 409 version_conflict, 틀에 안 맞는 값과 없는 칸은 invalid_props 로 거절되며, 빈 값은 칸을 뺀다. 표에는 그 항목 줄과 고친 값이 나온다",
         !frame.is_empty()
             && cell_set.0 == 200
             && cell_stale.0 == 409
@@ -1393,7 +1393,7 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
             && unknown.1["error"] == "unknown_model"
             && no_cap.0 == 400
             && ai_page.contains(r#"<option value="claude-opus-5-5" selected>Opus 5.5</option>"#)
-            && ai_page.contains(r#"<option value="high" selected>effort 높음</option>"#)
+            && ai_page.contains(r#"<option value="high" selected>추론 강도 높음</option>"#)
             && off.0 == 200
             && after["engine"] == "off"
             && after["model"].is_null(),
@@ -1965,7 +1965,7 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
     let plain = plain.as_str().unwrap_or("").to_owned();
     ck(
         c,
-        "E57 /write 의 ref 는 오른쪽 참조 칸에 이 원고의 다른 글을 본문과 함께 펴고(고치는 칸 없이), ref 가 없으면 글 고르기만 있다. \
+        "E57 /write 의 ref 는 오른쪽 참조 칸에 이 원고의 다른 글을 본문과 함께 펴고(고치는 칸 없이), ref 가 없으면 글 선택만 있다. \
          이 원고에 없는 글이면 404 다",
         ref_code == 200
             && ref_page.contains(r#"<aside class="wref" aria-label="참조" data-open>"#)
@@ -2076,7 +2076,7 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
             && flag_page.contains(r#"<h3>지적 <span class="m">2</span></h3>"#)
             && flag_page.find(r#"data-quote="둘째 줄""#) < flag_page.find(r#"data-quote="셋째 줄""#)
             && flag_page.contains(r#"<span class="badge">시간 어긋남</span> 셋째 줄</button><p>앞 장면은 밤이다</p>"#)
-            && flag_page.contains(r#"<button type="button" data-fmark="fixed">고침</button>"#)
+            && flag_page.contains(r#"<button type="button" data-fmark="fixed">수정함</button>"#)
             && flag_page.contains("engram-cli ms flag ")
             && fixed.0 == 200
             && fixed.1["finding"]["status"] == "fixed"
@@ -2515,7 +2515,7 @@ fn types_ops(c: &mut Checks, w: &World) {
     let l1 = act(json!({"op": "label", "type": "독서", "version": v("독서"), "prop": "상태", "label": "읽기 상태"}));
     ck(
         c,
-        "T4 칸 더하기(체크 포함), 선택지 더하기, 이름 바꾸기가 차례로 된다",
+        "T4 칸 추가(체크 포함), 선택지 추가, 이름 바꾸기가 차례로 된다",
         [&p1, &p2, &o1, &l1].iter().all(|r| r.0 == 200)
             && frame("독서")["props"]
                 == json!([{"name": "상태", "format": "select", "options": ["읽는 중", "다 읽음"], "label": "읽기 상태"}, {"name": "다 읽음", "format": "check"}]),
@@ -2646,7 +2646,7 @@ fn share_ops(c: &mut Checks, w: &World) {
     let path = made.1["path"].as_str().unwrap_or("").to_owned();
     ck(
         c,
-        "S2 주인 기기에서 링크를 만들고, 바깥 주소를 붙인 전체 링크를 준다",
+        "S2 소유자 기기에서 링크를 만들고, 바깥 주소를 붙인 전체 링크를 준다",
         made.0 == 200 && path.len() == 46 && path.starts_with("/s/") && made.1["url"] == format!("https://share.example:8443{path}"),
         &made,
     );
@@ -2740,7 +2740,7 @@ fn owner_cards(c: &mut Checks, w: &World) {
     }
     ck(
         c,
-        "E75 「AI 작업」 카드는 주인 기기에서 소유자 토큰으로 읽고, 토큰이 없거나 주인 기기가 아니면 카드만 빠진다",
+        "E75 「AI 작업」 카드는 소유자 기기에서 소유자 토큰으로 읽고, 토큰이 없거나 소유자 기기가 아니면 카드만 빠진다",
         bare == (200, false) && local == (200, true) && phone == (200, true) && bot == (200, false),
         (&bare, &local, &phone, &bot),
     );

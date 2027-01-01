@@ -323,7 +323,7 @@ fn event_add_waits_then_refused_comes_back_and_drop_clears() {
     p.click(".qadd form.evadd .said button.odrop");
     p.wait_for(&format!("{OUT_KEYS} === 0"));
     a.eq(p.text(".qadd form.evadd .said"), String::new(), "버리면 기다린다는 말도 지운다");
-    a.check(&mut c, "버리기는 기다리는 일정을 지운다");
+    a.check(&mut c, "버리기는 대기 중인 일정을 지운다");
 
     let mut a = Asserts::default();
     p.click(input);

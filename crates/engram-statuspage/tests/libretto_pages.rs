@@ -26,7 +26,7 @@ fn libretto_home_shows_the_switch_and_what_needs_a_hand() {
     let main = main_of(&body);
     has(&main, r#"<div class="head"><h1>리베레토</h1></div>"#);
     has(&main, r#"<button type="button" data-lib="switch" data-on="false">연결 끄기</button>"#);
-    in_order(&main, &["손볼 글 <span", "나온 글 <span"]);
+    in_order(&main, &["확인할 글 <span", "공개한 글 <span"]);
     // 보낸 글이 모두 리베레토 글 목록에 있으면 「보낸 글」 구역은 없다(나온 글에 있다)
     hasnt(&main, "보낸 글 <span");
     // 멈춘 보내기, 보낸 뒤 고친 노트, 리베레토에서 마무리할 초안이 손볼 글에 있다. 줄 전체가 링크다
@@ -36,7 +36,7 @@ fn libretto_home_shows_the_switch_and_what_needs_a_hand() {
     );
     has(
         &main,
-        r#"<a class="lr" href="/libretto/send/43" rel="noreferrer"><span class="lt">보낸 노트 <span class="state decision">보낸 뒤 고침</span></span><small>공개 | 09:00 고침</small>"#,
+        r#"<a class="lr" href="/libretto/send/43" rel="noreferrer"><span class="lt">보낸 노트 <span class="state decision">보낸 뒤 수정함</span></span><small>공개 | 09:00 수정</small>"#,
     );
     has(&main, r#"href="https://lib.example/admin/x""#);
     has(&main, r#"href="https://lib.example/p/d7""#);
@@ -62,7 +62,7 @@ fn libretto_off_reads_only_the_switch() {
     let main = w.main("/libretto");
     has(&main, r#"<span class="hpill m">꺼짐</span>"#);
     has(&main, r#"<button type="button" class="pri" data-lib="switch" data-on="true">연결 켜기</button>"#);
-    hasnt(&main, "손볼 글");
+    hasnt(&main, "확인할 글");
     assert!(!w.seen().iter().any(|s| s.starts_with("/libretto/")), "{:?}", w.seen());
 }
 
@@ -71,7 +71,7 @@ fn libretto_is_only_on_the_owner_device() {
     let w = Web::start(routes());
     let (code, body) = w.get_on("/libretto", false);
     assert_eq!(code, 403);
-    has(main_of(&body), "리베레토 연결은 주인 기기에서만 열려요.");
+    has(main_of(&body), "리베레토 연결은 소유자 기기에서만 열려요.");
     let (code, body) = w.get_on("/libretto/send/42", false);
     assert_eq!(code, 403, "{body}");
     assert!(!w.seen().iter().any(|s| s.starts_with("/libretto")), "주인이 아니면 API 를 부르지 않는다: {:?}", w.seen());
@@ -102,16 +102,16 @@ fn libretto_check_and_sent_pages() {
     has(&main, r#"<a href="/libretto">리베레토</a><span class="m">&gt;</span><a href="/item/42">보낼 노트</a>"#);
     has(&main, format!(r#"data-lib="send" data-item="42" data-version="4" data-print="{PRINT}">"#));
     hasnt(&main, "data-lib=\"skip\"");
-    // 고친 글: 달라진 곳과 「이번에는 안 보냄」. 보낸 뒤 글의 상태(공개)를 보고 리베레토에서 일어날 일을 말한다
+    // 고친 글: 달라진 곳과 「이번에는 보내지 않기」. 보낸 뒤 글의 상태(공개)를 보고 리베레토에서 일어날 일을 말한다
     let main = w.main("/libretto/send/43");
-    has(&main, "<h1>고친 글 다시 보내기</h1>");
-    has(&main, "공개한 글은 그대로 있어요");
+    has(&main, "<h1>수정한 글 다시 보내기</h1>");
+    has(&main, "공개한 글은 그대로예요");
     has(&main, r#"<del><span class="vh">빠진 글 </span>옛 줄</del><ins><span class="vh">들어간 글 </span>고친 줄</ins>"#);
-    has(&main, r#"data-lib="skip" data-item="43" data-version="4">이번에는 안 보냄</button>"#);
+    has(&main, r#"data-lib="skip" data-item="43" data-version="4">이번에는 보내지 않기</button>"#);
     has(&main, r#"data-resend="true">"#);
     let all = w.main("/libretto/send/43?all=1&did=lib_skipped");
     has(&all, r#"<a href="/libretto/send/43?all=1" class="on" aria-current="page">글 전체</a>"#);
-    has(&all, "이번 고침은 리베레토로 보내지 않아요.");
+    has(&all, "이번 수정은 보내지 않아요.");
     // 보낸 글: 멈춘 줄은 다시 보내기와 취소, 받은 줄은 열기와 달라진 곳
     let main = w.main("/libretto/sends/9");
     has(&main, r#"<span class="hpill stop">멈춤</span>"#);

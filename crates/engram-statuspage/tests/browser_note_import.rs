@@ -92,7 +92,7 @@ fn notes_import_files_and_print_button() {
         p.wait_for("/이미 있어/.test(document.querySelector('form.note .said').textContent)");
         let again: Vec<Value> = sent.borrow().iter().skip(2).map(|s| s["request_id"].clone()).collect();
         a.eq(json!(again), json!(first), format!("{at}: 다시 가져오면 같은 요청 번호"));
-        a.ok(p.text("form.note .said").starts_with("2개는 이미 있어 그대로 뒀어요."), format!("{at}: 이미 있다고 알린다"));
+        a.ok(p.text("form.note .said").starts_with("2개는 이미 있어 건너뛰었어요."), format!("{at}: 이미 있다고 알린다"));
 
         // 노트 한 건: ⋯ 메뉴의 「인쇄」가 인쇄 창을 연다
         p.goto("https://engram.test/item/42");

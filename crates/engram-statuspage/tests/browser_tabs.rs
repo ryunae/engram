@@ -47,7 +47,7 @@ fn phone_tabs_can_be_chosen() {
     p.eval(r#"(() => { const ss = document.querySelectorAll('form.tabset select'); ss[0].value = '/tasks'; })()"#);
     p.click("form.tabset button[type=submit]");
     p.until("알림", |p| {
-        p.eval("document.querySelector('form.tabset .msg').textContent").as_str() == Some("같은 화면을 두 번 골랐습니다.")
+        p.eval("document.querySelector('form.tabset .msg').textContent").as_str() == Some("같은 화면을 두 번 선택했어요.")
     });
     a.eq(sent.borrow().len(), 0, "겹치면 보내지 않는다");
 
