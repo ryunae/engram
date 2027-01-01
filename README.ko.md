@@ -93,7 +93,7 @@ engram-cli set 42 --version 3 --status blocked --actor claude-code
 
 - 기록은 노트가 아니라 행이다. 받은 말의 원문은 `documents`에 남기고 고치지 않는다. 할 일·일정·메모·프로젝트·작업일지는 `items` 한 표에 둔다. 작업일지(`kind` `log`, 091)는 봇과 작업판이 남기는 기록이라 노트 목록, 찾기, 캔버스, 연결 칸에 나오지 않고 할 일과 프로젝트의 작업일지 칸, 그날 한 일에만 나온다. 태그 `작업일지`, `결정기록`, `개선루프`를 단 노트는 작업일지로 들어간다. 변경 기록은 덧붙이기만 된다. 데이터베이스 트리거가 고치기·지우기·비우기를 거절한다.
 - 보기는 같은 행을 거른 것이다. 「오늘」, 「지난 날」, 프로젝트, 저널은 따로 저장하지 않는다. 지난 날의 할 일 상태·날짜는 그날 끝 전에 일어난 기록으로 계산한다. 일정의 시작·끝·버전은 항목과 같다. 제목·본문·태그·프로젝트 이름은 지금 값이라, 나중에 고친 이름이 지난 날에도 보인다.
-- 쓰는 문은 하나다. HTTP API 하나가 받고, CLI는 그 클라이언트다. MCP는 `engram-mcp`다. stdio로 `engram-cli`의 search, get, status, agenda, todos, brief, ms context, ms findings와 쓰기 여섯(remember, capture, set, work post, work claim, work done)만 띄운다. API는 127.0.0.1에서만 듣고, Host가 받는 이름이 아니거나 Origin 머리가 달린 요청(브라우저가 보낸 것)은 막는다.
+- 쓰는 문은 하나다. HTTP API 하나가 받고, CLI는 그 클라이언트다. MCP는 `engram-mcp`다. stdio로 `engram-cli`의 search, get, status, agenda, todos, brief, ms context, ms findings, work list와 쓰기 일곱(remember, capture, set, work add, work post, work claim, work done)만 띄운다. API는 127.0.0.1에서만 듣고, Host가 받는 이름이 아니거나 Origin 머리가 달린 요청(브라우저가 보낸 것)은 막는다.
 - 들어오는 문에서 거른다. 같은 출처키로 다시 오면 새로 만들지 않고 처음 결과를 돌려준다. 비밀값으로 보이면 422로 받지 않는다. 애매한 말은 봇이 `확인필요` 태그와 후보 2개를 붙여 남기고, 나중에 사람에게 묻는다(`engram-cli triage`).
 - 봇은 스킬을 붙여 들어온다. `skills/`의 `SKILL.md`가 절차다. 봇마다 사본을 만들지 않는다.
 - 휴대폰은 봇, 맥은 화면이다. 휴대폰에서는 봇에게 말하는 쪽이 빠르고, 맥에서는 화면에 바로 치는 쪽이 편하다. 그래서 매일 쓰는 일은 화면에서도 끝나게 하고, 키보드만으로(칸에 치고 Enter·⌘Enter) 되게 한다. 화면은 127.0.0.1에서 열고, 켜면 tailnet에서도 열린다. 화면에서 고치는 것은 할 일(줄과 할 일 페이지), 루틴, 그날 틀 노트 칸, 「검토할 프로젝트」, 프로젝트 만들기·고치기와 프로젝트 페이지의 할 일 추가, 작업일지·노트 남기기, 일간의 노트 한 줄, 노트·일정 고치기, 일정 추가, 일간 맨 위 「여러 줄」 칸의 여러 줄 붙여넣기(줄 앞의 `[할 일]`·`[일정]`·`[메모]`로 종류를 고르고, 없으면 할 일. 줄마다 그 칸과 같은 한 줄 풀이로 미리 보이고 한 번에 넣는다)이고, 이 맥과 `[status] edit_devices`의 사람 기기에서만 된다(「고치기 길」). 원고(`/write`)와 회계(`/ledger`)도 화면에서 쓴다. 별칭, 틀처럼 드문 일은 봇이나 CLI로만 한다.
@@ -111,7 +111,7 @@ engram-cli set 42 --version 3 --status blocked --actor claude-code
 - 암호화 덤프, 복원 점검
 - 거절 장부. 거절된 쓰기를 값 없이 누가·언제·왜만 남긴다(`engram-cli rejects`).
 - 봇의 항목 검색. `find`와 `search`가 키워드 원문과 가까운 벡터 원문을 모으고, 리랭커가 순서를 정한 뒤 원문 개수로 자른다. 노트는 원문이 아니라 지금 제목·본문으로 찾는다.
-- MCP. `engram-mcp`가 search, get, status, agenda, todos, brief, ms_context, ms_findings를 stdio로 붙인다. 쓰기 도구는 여섯이다: 기억 제안 `remember`, 할 일·노트·일정 한 건 `capture`, 항목 하나 바꾸기 `set`(판 번호 필수), 작업판 글 `work_post`, 작업판 잡기 `work_claim`, 작업판 끝내기 `work_done`(증거 필수). 모두 stdio만이다(이름표는 붙일 때 준 `ENGRAM_ACTOR`이고 봇이 주면 거절, 봇 토큰의 기억은 늘 확인 전 제안, write 범위가 없으면 403). 바깥에서 붙는 문은 `engram-mcp-http`다(기본 꺼짐, 「원격 MCP」).
+- MCP. `engram-mcp`가 search, get, status, agenda, todos, brief, ms_context, ms_findings, 작업판 목록 `work_list`(저장소나 프로젝트 필수)를 stdio로 붙인다. 쓰기 도구는 일곱이다: 기억 제안 `remember`, 할 일·노트·일정 한 건 `capture`, 항목 하나 바꾸기 `set`(판 번호 필수), 작업판 일 만들기 `work_add`(저장소나 프로젝트 필수, 같은 날 같은 내용이면 처음 일), 작업판 글 `work_post`, 작업판 잡기 `work_claim`, 작업판 끝내기 `work_done`(증거 필수). 모두 stdio만이다(이름표는 붙일 때 준 `ENGRAM_ACTOR`이고 봇이 주면 거절, 봇 토큰의 기억은 늘 확인 전 제안, write 범위가 없으면 403). 바깥에서 붙는 문은 `engram-mcp-http`다(기본 꺼짐, 읽기 여섯과 켜면 작업판 다섯, 「원격 MCP」).
 - 잘못 넣은 원문 지우기. 소유자만 하고, 기본은 미리 보기다.
 - 봇별 토큰과 범위. 설정 `engram_require_token = true`면 토큰 없는 쓰기는 401 `token_required`다(아래 「토큰」).
 - 다른 기기의 봇. tailnet 안에서 `tailscale serve`가 `/api` 경로를 이 맥의 127.0.0.1:8765로 넘기면 토큰으로 붙는다. 그 이름은 `engram_allowed_hosts`에 넣고 토큰 강제를 켠다. 인터넷에서 붙는 길은 없다.
@@ -203,7 +203,7 @@ git config core.hooksPath .githooks                   # pre-commit 은 --staged,
 |---|---|
 | `crates/engram-api` | HTTP API |
 | `crates/engram-cli` | 봇이 부르는 CLI(API 의 클라이언트) |
-| `crates/engram-mcp` | MCP 서버: stdio(`engram-mcp`, 읽기 도구와 `remember`·`capture`·`set`·`work_post`·`work_claim`·`work_done`)와 켜야 여는 읽기 전용 바깥 문(`engram-mcp-http`) |
+| `crates/engram-mcp` | MCP 서버: stdio(`engram-mcp`, 읽기 도구와 `work_list`, `remember`·`capture`·`set`·`work_add`·`work_post`·`work_claim`·`work_done`)와 켜야 여는 바깥 문(`engram-mcp-http`, 읽기와 작업판 목록·쓰기, 고정 토큰이나 OAuth 로그인) |
 | `crates/engram-statuspage` | 화면(API 의 클라이언트, DB 에 붙지 않음) |
 | `crates/engram-web` | 새 화면(따로 8772). 옛 화면으로 돌아가 걷어낼 예정 |
 | `crates/engram-share` | 공유 링크의 공개 쪽(`engram-share`). 의존을 적게 두려고 화면과 나눔 |
@@ -850,20 +850,36 @@ $PG/psql -X -v ON_ERROR_STOP=1 -d knowledge -v role=engram_share -v pw="$(cat ~/
 
 ### 원격 MCP
 
-`engram-mcp-http`는 바깥에서 붙는 MCP 손님(맞춤 커넥터 등)이 Engram을 읽는 문이다. 기본은 꺼져 있다. 설정에 `[mcp]` 칸이 없으면 시작하지 않는다.
+`engram-mcp-http`는 바깥에서 붙는 MCP 손님(claude.ai 맞춤 커넥터 등)이 Engram을 읽고, 켜 두면 작업판에 쓰는 문이다. 기본은 꺼져 있다. 설정에 `[mcp]` 칸이 없으면 시작하지 않는다.
 
-- 127.0.0.1의 한 포트만 듣는다. 443 HTTPS 입구(Cloudflare Tunnel, 리버스 프록시 등) 뒤에 둔다.
-- 도구는 search, get, status, agenda(날짜 범위의 일정과 할 일), todos(안 끝난 할 일), brief(시작 안내 한 장) 여섯이고 쓰기 도구는 없다. `POST /mcp` 하나에 JSON-RPC 메시지 하나를 받는다(Streamable HTTP, SSE와 세션은 없다).
-- 받는 토큰은 `remote` 범위 하나다. `engram-token --config … --new <이름표> --scope remote --days 90 --out <파일>`로 만든다. `remote`는 다른 범위와 섞어 줄 수 없다. 손님 쪽에는 요청 머리 `Authorization: Bearer egt_…`로 넣는다.
-- `remote` 범위는 API에서 `GET /find`, `/item`, `/health`, `/agenda`, `/todos`, `/brief`만 된다. `민감` 태그가 붙은 글은 찾기에도 번호로 읽기에도 일정·할 일 목록에도 나오지 않는다. `민감` 프로젝트에 든 것, `민감` 영역(과 큰 영역이 `민감`인 작은 영역)에 붙은 것도 어디에도 나오지 않고, 그 영역 이름은 다른 항목의 이름표에도 없다. 일정·할 일 목록에는 제목·날짜·시각·상태·프로젝트 이름만 나간다(본문 없음). 민감 글과 같은 원문에서 나온 할 일도 찾기에서 빠진다. 휴지통의 노트·일정과 지운 번호는 없는 번호와 같은 답이다. 다른 범위의 읽기는 바뀌지 않는다.
-- 틀린 토큰은 401이다(분당 30회를 넘으면 틀린 요청에만 429). 맞는 토큰은 분당 60회, 동시 4개까지다. 로그에 검색어, 번호, 토큰은 적지 않는다.
-- 켜기: 아래 칸을 설정에 적고 launchd 견본 `launchd/com.example.engram-mcp-http.plist`를 올린다. 끄기: 입구를 끊거나, 서비스를 내리거나(시스템 화면에서도 끈다), `engram-token --revoke <id>`.
+- 127.0.0.1의 한 포트만 듣는다. HTTPS 입구(Tailscale Funnel, Cloudflare Tunnel, 리버스 프록시 등) 뒤에 둔다.
+- 읽기 도구는 search, get, status, agenda(날짜 범위의 일정과 할 일), todos(안 끝난 할 일), brief(시작 안내 한 장) 여섯이다. `actor`와 `write_token_file`을 적으면 작업판 도구 다섯(`work_list` 목록, `work_add` 일 만들기, `work_claim`, `work_post`, `work_done`)이 더 열린다. `work_list`와 `work_add`는 `repo`(owner/name)나 `project`(프로젝트 이름) 중 하나가 꼭 있고, 저장소 없는 일(마케팅, 매장 등)은 `project`만 준다. 이 문의 자식은 루트 폴더에서 돌아 서버 폴더의 git 저장소를 집지 않는다. 기억 제안, `capture`, `set`, 원고 도구는 이 문에 없다. `POST /mcp` 하나에 JSON-RPC 메시지 하나를 받는다(Streamable HTTP, SSE와 세션은 없다).
+- 읽기 토큰은 `remote` 범위 하나다. `engram-token --config … --new <이름표> --scope remote --days 90 --out <파일>`로 만든다. `remote`는 다른 범위와 섞어 줄 수 없다.
+- `remote` 범위는 API에서 `GET /find`, `/item`, `/health`, `/agenda`, `/todos`, `/brief`, `/work`만 된다. `민감` 태그가 붙은 글은 찾기에도 번호로 읽기에도 일정·할 일 목록에도 나오지 않는다. `민감` 프로젝트에 든 것, `민감` 영역(과 큰 영역이 `민감`인 작은 영역)에 붙은 것도 어디에도 나오지 않고, 그 영역 이름은 다른 항목의 이름표에도 없다. 일정·할 일 목록에는 제목·날짜·시각·상태·프로젝트 이름만 나간다(본문 없음). 작업판 목록(`/work`)에는 일의 번호·제목·상태·단계·담당·잡은 기한과 칸 셋(맡길 봇 `for`, PR 주소 `pr`, 막힌 종류 `kind`)만 나간다. 본문, 마지막 작업일지, 막힌 까닭, 가지, 세션, 선행 번호는 없다. 가린 일과 가린 선행은 300개로 자르기 전에 빠져 `외 N개`에도 세지 않는다. 가린 프로젝트는 없는 프로젝트와 같은 답이고(이름은 후보 없는 409, 번호는 404) 비슷한 이름 후보도 싣지 않는다. 민감 글과 같은 원문에서 나온 할 일도 찾기에서 빠진다. 휴지통의 노트·일정과 지운 번호는 없는 번호와 같은 답이다. 회계는 닿지 않는다. 다른 범위의 읽기는 바뀌지 않는다.
+- 쓰기는 손님이 누구든 설정의 이름표(`actor`)와 그 이름표의 `work` 범위 토큰(`write_token_file`, `engram-token --new <이름표> --scope work`)으로만 한다. `remote`가 든 토큰은 API가 쓰기를 막으므로 읽기 토큰과 따로 만든다(같은 파일이면 시작하지 않는다). 작업판 일과 글은 `민감` 거르기가 없다(목록 읽기는 거른다). 작업판에 비밀값을 적지 않는다. PR 칸은 `https://` 주소만 받는다. 쓰기의 거절 답에서 프로젝트 후보(`candidates`)는 뺀다. 다만 `민감` 프로젝트 이름을 그대로 주면 그 프로젝트에 일이 만들어진다(그런 프로젝트가 있는지 알 수 있다).
+- 손님 확인은 둘 중 하나 이상이다.
+  - 고정 토큰: 요청 머리 `Authorization: Bearer egt_…`. 그 원문의 sha256을 `token_sha256`에 적는다. 읽기는 그 토큰으로 한다.
+  - 로그인(`[mcp.oauth]`): claude.ai 맞춤 커넥터가 쓰는 OAuth(손님 등록 DCR, PKCE S256). 401에 보호 자원 정보 주소(`WWW-Authenticate`)를 붙이고, 손님 등록·토큰은 바깥 문에, 허락 화면은 따로 든 포트(`consent_url`)에만 있다. 그 포트는 `tailscale serve`로 tailnet 안에만 걸고 Funnel에는 걸지 않는다. 허락은 `tailscale serve`가 적은 기기 주소를 `tailscale whois`로 물어 `devices`(없으면 `[status] edit_devices`)의 기기일 때만 받는다. 접근 토큰(`ema_…`)은 1시간이고 메모리에만, 갱신 토큰(`emr_…`)은 30일이고 쓸 때마다 바뀐다. `state_file`에는 손님과 허락의 sha256만 남는다(0600). 지우면 모든 허락이 풀리고 Claude에서 다시 연결한다. 읽기는 `read_token_file`의 remote 토큰으로 한다.
+- `allow_from`(CIDR 목록)을 적으면 바깥 문은 입구가 적은 `X-Forwarded-For` 한 값이 그 안일 때만 받는다(예: 앤트로픽이 나가는 주소 `160.79.104.0/21`). 입구가 손님 주소를 그 머리로 넘기는지 먼저 확인한다. 안 넘기면 모든 요청이 403이다.
+- 틀린 토큰은 401이다(분당 30회를 넘으면 틀린 요청에만 429). 맞는 토큰은 분당 60회, 동시 4개까지다. 손님 등록은 분당 10회. 로그에 검색어, 번호, 토큰, 손님 주소는 적지 않는다. 허락과 거절은 기기 이름과 함께 한 줄 남는다.
+- 켜기: 아래 칸을 설정에 적고 launchd 견본 `launchd/com.example.engram-mcp-http.plist`를 올린다. 끄기: 입구를 끊거나, 서비스를 내리거나(시스템 화면에서도 끈다), 읽기·쓰기 토큰을 `engram-token --revoke <id>`, 로그인 허락만 풀려면 서비스를 내리고 `state_file`을 지운다.
 
 ```toml
 [mcp]
 url = "http://127.0.0.1:8771"
 host = "mcp.example.com"          # 바깥 이름. 요청의 Host 가 이것과 같아야 한다
-token_sha256 = "<16진수 64자>"    # printf %s "$TOKEN" | shasum -a 256
+token_sha256 = "<16진수 64자>"    # 고정 토큰을 쓸 때. printf %s "$TOKEN" | shasum -a 256
+# read_token_file = "~/engram/tokens/mcp-read"     # 로그인 손님의 읽기(remote 범위)
+# actor = "claude-cloud"                           # 쓰기 이름표. 둘 다 적어야 작업판 도구(목록 포함)가 열린다
+# write_token_file = "~/engram/tokens/mcp-work"    # 그 이름표의 work 범위 토큰
+# allow_from = ["160.79.104.0/21"]
+
+# [mcp.oauth]
+# public_url = "https://mcp.example.com"                           # 바깥 주소. 커넥터에는 이 뒤에 /mcp 를 붙여 넣는다
+# authorize_url = "https://mac.example.ts.net:8774/oauth/authorize" # 허락 화면(tailnet 안)
+# consent_url = "http://127.0.0.1:8774"                            # 허락 화면이 듣는 곳. tailscale serve 로만 건다
+# state_file = "~/engram/state/mcp-oauth.json"
+# devices = ["<기기 StableID>"]                                     # 없으면 [status] edit_devices
 ```
 
 ### 지우기

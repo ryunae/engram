@@ -71,7 +71,7 @@ pub fn rondo_route(method: &str, path: &str) -> bool {
 }
 
 /// remote 토큰에 열리는 요청. GET 이고 경로가 글자 그대로 [`REMOTE_GETS`] 중 하나다. 그 밖은 모두 403 token_scope 다.
-/// 열린 경로의 거르기는 `http::serve` 가 경로마다 따로 부른다(`find_items` 의 hide, `item_remote`, `health_remote`, `agenda`·`todos`·`brief` 의 remote).
+/// 열린 경로의 거르기는 `http::serve` 가 경로마다 따로 부른다(`find_items` 의 hide, `item_remote`, `health_remote`, `agenda`·`todos`·`brief` 의 remote, `work_remote`).
 pub fn remote_route(method: &str, path: &str) -> bool {
     method == "GET" && engram_core::module::REMOTE_GETS.contains(&path)
 }
@@ -205,17 +205,21 @@ mod tests {
         assert!(!allows(&s(&["ledger"]), "read"));
     }
 
-    /// remote 는 여섯 GET 경로만 열리고, 아무 범위도 품지 않고, 섞여 있어도 remote 다.
+    /// remote 는 일곱 GET 경로만 열리고, 아무 범위도 품지 않고, 섞여 있어도 remote 다.
     #[test]
     fn remote_is_narrow() {
         let who = |v: &[&str]| Who { actor: "bot".into(), scopes: v.iter().map(|x| (*x).to_owned()).collect() };
         for p in &source_routes::gets() {
-            assert_eq!(remote_route("GET", p), ["/find", "/item", "/health", "/agenda", "/todos", "/brief"].contains(&p.as_str()), "{p}");
+            assert_eq!(
+                remote_route("GET", p),
+                ["/find", "/item", "/health", "/agenda", "/todos", "/brief", "/work"].contains(&p.as_str()),
+                "{p}"
+            );
         }
-        for p in ["/find", "/item", "/health", "/agenda", "/todos", "/brief", "/capture"] {
+        for p in ["/find", "/item", "/health", "/agenda", "/todos", "/brief", "/work", "/work/add", "/capture"] {
             assert!(!remote_route("POST", p) && !remote_route("PUT", p), "{p}");
         }
-        assert!(!remote_route("GET", "/item/") && !remote_route("GET", "/find/x"));
+        assert!(!remote_route("GET", "/item/") && !remote_route("GET", "/find/x") && !remote_route("GET", "/work/start"));
         assert!(who(&["remote"]).remote() && who(&["read", "remote"]).remote() && !who(&["read", "work"]).remote());
         for need in ["read", "work", "write", "owner", "ledger"] {
             assert!(!allows(&who(&["remote"]).scopes, need), "{need}");

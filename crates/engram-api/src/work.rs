@@ -163,6 +163,78 @@ impl App {
         self.sj(&format!("select core.work_view(null, {lit_repo})")).await
     }
 
+    /// remote 범위의 `/work`(바깥 문의 작업판 목록). `core.work_view` 와 같은 일을 같은 차례로 고르되, 가린 일
+    /// (`core.area_hidden`: 태그, 프로젝트, 영역, 큰 영역)은 300개로 자르기 전에 빼서 `more` 에도 세지 않는다.
+    /// 줄에는 목록 글(`engram-cli work list`)이 쓰는 칸만 싣는다: id, title, status, stage, assignee, until, live,
+    /// props 의 for·pr·kind. 마지막 글, 세션, 선행 번호, 날짜, 나머지 칸(막힌 까닭, 가지, 저장소 등)은 없다.
+    /// 밖의 선행(outside)도 가린 일은 뺀다. 없는 프로젝트와 가린 프로젝트는 같은 답이다(번호는 not_found,
+    /// 이름은 후보 없는 unknown_project). 그래서 가린 프로젝트가 있는지 알 수 없다.
+    pub async fn work_remote(&self, q: &Q) -> R {
+        let repo = q.get("repo").map(|_| need_repo_str(first(q, "repo").unwrap_or(""))).transpose()?;
+        let hide = crate::reads::hide_sql();
+        let root = if q.contains_key("id") {
+            let id = need_id(q)?;
+            let seen = self
+                .pg
+                .scalar(&format!(
+                    "select exists (select 1 from core.items where id = {id} and kind = 'project') and not core.area_hidden({id}, {hide})"
+                ))
+                .await?;
+            if seen != "t" {
+                return Err(reject("not_found"));
+            }
+            id.to_string()
+        } else if q.contains_key("name") {
+            let name = crate::args::need_name(q)?;
+            let found = self
+                .pg
+                .scalar(&format!(
+                    "select r ->> 'id' from core.resolve_project({}) r where r ? 'id' and not core.area_hidden((r ->> 'id')::bigint, {hide})",
+                    lit_str(name)
+                ))
+                .await?;
+            if found.is_empty() {
+                let body = [("project".to_owned(), Value::str(name)), ("candidates".to_owned(), Value::List(Vec::new()))];
+                return Err(Fail::Reject("unknown_project".into(), body.into_iter().collect()));
+            }
+            int_of(&found)?;
+            found
+        } else if repo.is_some() {
+            "null".to_owned()
+        } else {
+            return Err(bad("id, name, repo 중 하나가 없음"));
+        };
+        let repo = lit_opt(repo.as_deref());
+        self.sj(&format!(
+            "select set_config('TimeZone', core.tz(), false);\n\
+             with recursive tree (id) as (select {root}::bigint \
+                 union select l.from_id from core.links l join tree on l.to_id = tree.id and l.kind = 'parent'), \
+             picked as (select array( \
+                 select s.id from core.state_at('infinity') s join core.items i on i.id = s.id \
+                  where s.kind = 'task' and s.status <> 'cancelled' \
+                    and ({root}::bigint is null or i.project_id in (select id from tree) or i.id in (select core.member_ids({root}::bigint))) \
+                    and ({repo}::text is null or i.props ->> 'repo' = {repo}::text) \
+                    and not core.area_hidden(s.id, {hide}) \
+                  order by s.status = 'done', \
+                           case when s.status = 'done' then (select max(e.occurred_at) from core.item_events e \
+                                                              where e.item_id = s.id and e.changes ? 'status') end desc, \
+                           s.id) as every), \
+             shown as (select every, every[1:300] as ids from picked) \
+             select jsonb_build_object( \
+               'items', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'title', t.title, 'status', t.status, 'stage', t.stage, \
+                           'assignee', t.assignee, 'until', t.until, 'live', t.live, \
+                           'props', jsonb_strip_nulls(jsonb_build_object('for', t.props -> 'for', 'pr', t.props -> 'pr', 'kind', t.props -> 'kind'))) \
+                           order by array_position(shown.ids, t.id)), '[]') from core.work_tasks(shown.ids) t), \
+               'outside', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'title', s.title, 'status', s.status) order by s.id), '[]') \
+                             from core.state_at('infinity') s \
+                            where s.id in (select l.to_id from core.links l where l.from_id = any (shown.ids) and l.kind = 'depends_on') \
+                              and s.id <> all (shown.ids) and not core.area_hidden(s.id, {hide})), \
+               'more', cardinality(shown.every) - cardinality(shown.ids)) \
+             from shown"
+        ))
+        .await
+    }
+
     pub async fn work_start(&self, q: &Q) -> R {
         let actor = self.need_actor(q)?;
         let session = need_query_session(q)?;

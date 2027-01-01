@@ -20,6 +20,7 @@ manuscript = []
 work = []
 
 [dependencies]
+base64 = "0.22"
 engram-core = { path = "../engram-core" }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }

@@ -1,4 +1,4 @@
-//! 토큰 범위 remote(마이그레이션 101). 바깥 읽기 문의 토큰은 GET /find·/item·/health·/agenda·/todos·/brief 만 되고, `민감` 태그가 붙은 글은 안 보인다.
+//! 토큰 범위 remote(마이그레이션 101). 바깥 읽기 문의 토큰은 GET /find·/item·/health·/agenda·/todos·/brief·/work 만 되고, `민감` 태그가 붙은 글은 안 보인다.
 //! 같은 글이 read 토큰으로는 그대로 보이는지도 본다(다른 봇의 읽기는 바뀌지 않는다).
 
 mod common;
@@ -78,7 +78,7 @@ fn remote_scope_reads_only_what_is_not_hidden() {
     assert_eq!(st, 201, "{out}");
     let proposal = out["items"][0]["id"].as_i64().unwrap();
 
-    // 이 경로들은 안 열린다(열리는 다섯 가운데 /agenda·/todos 는 아래 시험이 본다)
+    // 이 경로들은 안 열린다(열리는 일곱 가운데 /agenda·/todos·/work 는 아래 시험이 본다)
     let scope = (403, json!({"error": "token_scope"}));
     for who in [&remote, &mixed] {
         for path in [
@@ -849,4 +849,101 @@ fn brief_by_caller() {
     let (st, out) = api.call("PUT", "/item", Some(&trash), &[("Authorization", &owner)]);
     assert_eq!(st, 200, "{out}");
     assert_eq!(rules_of(&brief(Some(&read))), Value::Null);
+}
+
+/// `/work`(바깥 문의 작업판 목록). remote 에는 가린 일(태그, 가린 프로젝트)과 가린 밖의 선행이 없고,
+/// 줄에는 목록 글이 쓰는 칸만 있다. 가린 프로젝트는 없는 프로젝트와 같은 답이고 후보를 싣지 않는다. read 에는 그대로 있다.
+#[test]
+fn remote_work_list_hides_the_same_things() {
+    let db = TestDb::migrated("remote_work");
+    let tmp = Tmp::new("remote_work");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let (remote, read) = (make(&db, 1, &["remote"]), make(&db, 2, &["read"]));
+    let get = |auth: &str, path: &str| api.call("GET", path, None, &[("Authorization", auth)]);
+    let owner_sql = |sql: &str| {
+        db.scalar(&format!("do $$ begin perform set_config('engram.owner', 'on', true); end $$; {sql} returning 1")).unwrap();
+    };
+    for (key, name) in [("w1", "가게"), ("w2", "비밀 계획")] {
+        let (st, out) = api.post("/project", &json!({"actor": "mybot", "name": name, "source_key": key, "subkind": "project"}));
+        assert!(st == 200 || st == 201, "{out}");
+    }
+    owner_sql("update core.items set tags = array['민감'] where kind = 'project' and title = '비밀 계획'");
+    let secret_project = db.scalar("select id from core.items where kind = 'project' and title = '비밀 계획'").unwrap();
+    let add = |key: &str, body: Value| {
+        let (st, out) = api.post("/work/add", &common::with(&json!({"actor": "mybot", "session": "s1", "source_key": key}), body));
+        assert_eq!(st, 201, "{out}");
+        ids(&out["items"])
+    };
+    let before = add("a1", json!({"project": "비밀 계획", "items": [{"title": "비밀 앞 일"}]}))[0];
+    let menu = add("a2", json!({"project": "가게", "items": [{"title": "메뉴판 고치기", "for": "mybot"}]}))[0];
+    let after = add("a3", json!({"project": "가게", "items": [{"title": "가게 뒤 일", "after": [before]}]}))[0];
+    let tagged = add("a4", json!({"project": "가게", "repo": "o/r", "items": [{"title": "숨긴 가게 일"}]}))[0];
+    owner_sql(&format!("update core.items set tags = array['민감'] where id = {tagged}"));
+    let coded = add("a5", json!({"project": "가게", "repo": "o/r", "items": [{"title": "저장소 일"}]}))[0];
+    owner_sql(&format!(
+        "update core.items set props = props || '{{\"pr\": \"https://github.com/o/r/pull/1\", \"branch\": \"claude/x\", \"blocked_on\": \"키\"}}' where id = {coded}"
+    ));
+    let secret_repo = add("a6", json!({"project": "비밀 계획", "repo": "o/r", "items": [{"title": "비밀 저장소 일"}]}))[0];
+
+    let list = |v: &Value, key: &str| -> Vec<i64> { v[key].as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect() };
+    let (st, w) = get(&remote, "/work?name=%EA%B0%80%EA%B2%8C");
+    assert_eq!((st, list(&w, "items"), list(&w, "outside"), w["more"].as_i64()), (200, vec![menu, after, coded], vec![], Some(0)), "{w}");
+    // 줄에는 정해진 칸만 있다. 마지막 글, 세션, 선행 번호, 가지, 막힌 까닭, 저장소는 없다
+    assert_eq!(
+        w["items"][0],
+        json!({"id": menu, "title": "메뉴판 고치기", "status": "todo", "stage": "ready", "assignee": null, "until": null, "live": false,
+               "props": {"for": "mybot"}})
+    );
+    assert_eq!(w["items"][1]["stage"], "waiting");
+    assert_eq!(w["items"][2]["props"], json!({"pr": "https://github.com/o/r/pull/1"}));
+    assert!(!w.to_string().contains("비밀") && !w.to_string().contains("숨긴"), "{w}");
+    // read 에는 가린 일과 가린 밖의 선행이 그대로 있다
+    let (st, r) = get(&read, "/work?name=%EA%B0%80%EA%B2%8C");
+    assert_eq!((st, list(&r, "items"), list(&r, "outside")), (200, vec![menu, after, tagged, coded], vec![before]), "{r}");
+    assert_eq!(r["items"][3]["props"]["blocked_on"], "키");
+
+    // 저장소로 찾기. 가린 일과 가린 프로젝트의 일은 없다
+    let (st, w) = get(&remote, "/work?repo=o/r");
+    assert_eq!((st, list(&w, "items")), (200, vec![coded]), "{w}");
+    assert_eq!(list(&get(&read, "/work?repo=o/r").1, "items"), [tagged, coded, secret_repo]);
+    let (st, w) = get(&remote, "/work?name=%EA%B0%80%EA%B2%8C&repo=o/r");
+    assert_eq!((st, list(&w, "items")), (200, vec![coded]), "{w}");
+
+    // 가린 프로젝트는 없는 프로젝트와 같다. 이름은 후보 없는 409, 번호는 404. 비슷한 이름도 후보로 나오지 않는다
+    for (path, name) in [
+        ("/work?name=%EB%B9%84%EB%B0%80%20%EA%B3%84%ED%9A%8D", "비밀 계획"),
+        ("/work?name=%EB%B9%84%EB%B0%80", "비밀"),
+        ("/work?name=%EC%97%86%EB%8A%94%20%EA%B3%B3", "없는 곳"),
+    ] {
+        let (st, out) = get(&remote, path);
+        assert_eq!(
+            (st, &out["error"], &out["project"], &out["candidates"]),
+            (409, &json!("unknown_project"), &json!(name), &json!([])),
+            "{path}"
+        );
+    }
+    assert_eq!(get(&read, "/work?name=%EB%B9%84%EB%B0%80").1["candidates"][0]["name"], "비밀 계획");
+    assert_eq!(get(&read, "/work?name=%EB%B9%84%EB%B0%80%20%EA%B3%84%ED%9A%8D").0, 200);
+    let missing = (404, json!({"error": "not_found"}));
+    for id in [secret_project.parse::<i64>().unwrap(), menu, 999_999] {
+        assert_eq!(get(&remote, &format!("/work?id={id}")), missing, "{id}");
+    }
+    let shop = db.scalar("select id from core.items where kind = 'project' and title = '가게'").unwrap();
+    assert_eq!(list(&get(&remote, &format!("/work?id={shop}")).1, "items"), [menu, after, coded]);
+    assert_eq!(get(&read, &format!("/work?id={secret_project}")).0, 200);
+
+    // 입력 검사와 닫힌 작업판 경로
+    for bad in ["/work", "/work?repo=x", "/work?name="] {
+        assert_eq!(get(&remote, bad).0, 400, "{bad}");
+    }
+    let scope = (403, json!({"error": "token_scope"}));
+    for path in ["/work/start?actor=mybot&session=s1", "/work/board?repo=o/r", "/work/now", "/work/unsaid?actor=mybot&session=s1"] {
+        assert_eq!(get(&remote, path), scope, "{path}");
+    }
+    for path in ["/work/add", "/work/post", "/work/claim", "/work/done", "/work/touch", "/work/release"] {
+        let body = json!({"actor": "mybot", "session": "s1", "id": menu, "text": "x", "items": [{"title": "x"}], "evidence": "x"});
+        assert_eq!(api.call("POST", path, Some(&body), &[("Authorization", &remote)]), scope, "{path}");
+    }
 }
