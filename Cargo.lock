@@ -806,6 +806,7 @@ dependencies = [
 name = "engram-mcp"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "engram-cli",
  "engram-core",
  "engram-testkit",
