@@ -4,6 +4,7 @@
 //!
 //! launchd 가 2분마다 부른다(`launchd/com.example.engram-inbox.plist`, 입구 `bin/engram-inbox`). 설정에 `[inbox]` 가 없으면
 //! 아무것도 안 하고 0 으로 끝난다. `--check` 는 API 를 부르지 않고 파일도 옮기지 않고 할 일만 적는다.
+//! 맥 드라이브 앱이 이름만 내려 둔 파일도 읽을 때 받게 이 프로세스의 입출력 정책을 바꾼다(`inbox::fetch_on_read`).
 //! 못 넣은 파일, 10분 넘게 남은 파일, 토큰 거절은 장애 기록 `inbox` 에 한 줄 남기고 1 로 끝난다. 설정이 틀리면 2.
 
 use std::process::ExitCode;
@@ -36,6 +37,10 @@ fn run() -> Result<u8, String> {
         engram_core::pyos::load_config(config.as_deref().unwrap_or(engram_cli::commands::DEFAULT_CONFIG)).map_err(|e| e.to_string())?;
     let Some(conf) = Conf::from_raw(&raw)? else { return Ok(0) };
     let check = a.on("check");
+    // 드라이브에 이름만 있는 파일도 읽을 때 받는다(launchd 아래 기본값은 받지 않음)
+    if let Err(e) = inbox::fetch_on_read() {
+        out(&format!("WARN {e}"));
+    }
     let Some(_held) = inbox::lock(&conf.state_dir)? else {
         out("BUSY 다른 engram-inbox 가 돌고 있음");
         return Ok(0);
