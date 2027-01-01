@@ -34,7 +34,8 @@ die() {
   [ -n "$REL" ] && [ "$INSTALLED" = 0 ] && rm -rf "$REL"
   exit 1
 }
-url_of() { sed -n "s/^$1 *= *\"\\(.*\\)\"/\\1/p" "$CFG" | head -1; }
+# 값 뒤에 붙은 주석은 버린다
+url_of() { sed -n "s/^$1 *= *\"\\([^\"]*\\)\".*/\\1/p" "$CFG" | head -1; }
 cd "$ROOT"
 
 NEW=$(git rev-parse --short=7 HEAD)
