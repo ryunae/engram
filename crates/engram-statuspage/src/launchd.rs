@@ -45,6 +45,8 @@ pub const JOBS: &[Job] = &[
     Job { name: "engram-share", title: "공유 링크 서버", toggle: true, change: Change::No },
     // 바깥 읽기 문(원격 MCP). 끄면 바깥에서 붙는 MCP 손님이 바로 끊긴다(급히 막는 스위치). 설정 [mcp] 가 없으면 올리지 않는다
     Job { name: "engram-mcp-http", title: "원격 MCP 문", toggle: true, change: Change::No },
+    // 드라이브 우편함. 끄면 드라이브에 둔 글이 작업판에 안 들어간다(급히 막는 스위치). 2분마다라 바꿀 일정 칸은 없다
+    Job { name: "engram-inbox", title: "드라이브 우편함", toggle: true, change: Change::No },
     Job { name: "pg-watchdog", title: "DB 감시", toggle: false, change: Change::No },
     Job { name: "engram-dump", title: "백업", toggle: false, change: Change::No },
     Job { name: "engram-prune", title: "오래된 기록 정리", toggle: false, change: Change::No },
