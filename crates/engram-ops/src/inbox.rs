@@ -613,6 +613,35 @@ fn export(conf: &Conf, r: &mut Report) {
     }
 }
 
+/// 맥의 드라이브 앱은 바깥에서 들어온 파일을 이름만 내려 두고(dataless) 내용은 읽을 때 받는다. launchd 가 띄운 프로세스는
+/// 시스템 기본값(받지 않음)을 따라서 그런 파일을 읽으면 EDEADLK(os error 11)가 난다. 이 프로세스만 읽을 때 받게 바꾼다
+/// (Apple TN3150, `getiopolicy_np(3)`). 맥이 아니면 할 일이 없다.
+pub fn fetch_on_read() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use dataless::*;
+        // SAFETY: 정수 셋을 받는 libSystem 함수다. 이 프로세스의 입출력 정책만 바꾼다.
+        if unsafe { setiopolicy_np(MATERIALIZE, SCOPE_PROCESS, ON) } != 0 {
+            return Err(format!("드라이브 파일을 읽을 때 받게 못 바꿈 ({})", std::io::Error::last_os_error()));
+        }
+    }
+    Ok(())
+}
+
+/// `<sys/resource.h>` 의 값. libc 크레이트에는 없다.
+#[cfg(target_os = "macos")]
+mod dataless {
+    pub const MATERIALIZE: libc::c_int = 3; // IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES
+    pub const SCOPE_PROCESS: libc::c_int = 0; // IOPOL_SCOPE_PROCESS
+    pub const ON: libc::c_int = 2; // IOPOL_MATERIALIZE_DATALESS_FILES_ON
+
+    unsafe extern "C" {
+        pub fn setiopolicy_np(iotype: libc::c_int, scope: libc::c_int, policy: libc::c_int) -> libc::c_int;
+        #[cfg(test)]
+        pub fn getiopolicy_np(iotype: libc::c_int, scope: libc::c_int) -> libc::c_int;
+    }
+}
+
 /// 같은 때 둘이 돌지 않게 `state_dir/inbox.lock` 을 잡는다. 이미 잡혀 있으면 `None`.
 pub fn lock(state_dir: &Path) -> Result<Option<fs::File>, String> {
     let path = state_dir.join("inbox.lock");
@@ -634,6 +663,15 @@ mod tests {
 
     fn p(s: &str) -> Result<Letter, String> {
         parse(s.as_bytes())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn fetch_on_read_turns_policy_on() {
+        use dataless::*;
+        fetch_on_read().unwrap();
+        // SAFETY: 정책을 읽기만 한다
+        assert_eq!(unsafe { getiopolicy_np(MATERIALIZE, SCOPE_PROCESS) }, ON);
     }
 
     #[test]
