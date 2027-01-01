@@ -574,6 +574,7 @@ fn item_acts_in(it: &Value, menu: bool) -> R<String> {
 }
 
 /// 영역 칸의 줄. 고를 수 있는 영역과 지금 붙은 영역을 합친다. link_id 가 없는 켠 줄은 프로젝트에서 따라와 못 뗀다.
+/// 줄마다 큰 영역 id(`up`, 없으면 null)와 그 영역에 든 할 일 수(`uses`, 고르기 목록이 센 todo, blocked, done, cancelled 의 합)를 싣는다.
 pub fn area_rows(it: &Value, choices: &Value) -> R<Vec<Value>> {
     let areas = get(it, "areas")?;
     let mut now: IndexMap<String, &Value> = IndexMap::new();
@@ -583,9 +584,15 @@ pub fn area_rows(it: &Value, choices: &Value) -> R<Vec<Value>> {
         }
     }
     let mut names: IndexMap<String, (&Value, &Value)> = IndexMap::new();
+    let mut uses: IndexMap<String, i128> = IndexMap::new();
     for c in items(choices)? {
         if is(at(c, "subkind")?, "area") {
             names.insert(str_of(at(c, "id")?), (at(c, "id")?, at(c, "name")?));
+            let mut n = 0;
+            for k in ["todo", "blocked", "done", "cancelled"] {
+                n += int_get(c, k, 0)?;
+            }
+            uses.insert(str_of(at(c, "id")?), n);
         }
     }
     for (k, a) in &now {
@@ -612,18 +619,24 @@ pub fn area_rows(it: &Value, choices: &Value) -> R<Vec<Value>> {
             None => None,
         })
     };
-    let (mut labels, mut owns): (IndexMap<String, String>, IndexMap<String, Option<String>>) = (IndexMap::new(), IndexMap::new());
+    let mut labels: IndexMap<String, String> = IndexMap::new();
+    let (mut owns, mut up_ids): (IndexMap<String, Option<String>>, IndexMap<String, Option<String>>) = (IndexMap::new(), IndexMap::new());
     for (k, (_, name)) in &names {
-        let parent = match now.get(k) {
-            Some(a) if truthy(get(a, "parent")?) => Some(s_of(at(at(a, "parent")?, "name")?)?.to_owned()),
+        let (parent, up) = match now.get(k) {
+            Some(a) if truthy(get(a, "parent")?) => {
+                let p = at(a, "parent")?;
+                let up = if truthy(get(p, "id")?) { Some(str_of(at(p, "id")?)) } else { ups.get(k).cloned() };
+                (Some(s_of(at(p, "name")?)?.to_owned()), up)
+            }
             _ => match ups.get(k) {
-                Some(up) => named(up)?,
-                None => None,
+                Some(up) => (named(up)?, Some(up.clone())),
+                None => (None, None),
             },
         };
         let name = s_of(name)?;
         labels.insert(k.clone(), parent.as_ref().map_or_else(|| name.to_owned(), |p| format!("{p} > {name}")));
         owns.insert(k.clone(), parent.map(|_| name.to_owned()));
+        up_ids.insert(k.clone(), up);
     }
     let rows = sort_keyed(names.iter().collect::<Vec<_>>(), |x| Ok(labels[x.0].clone()))?;
     rows.iter()
@@ -635,8 +648,10 @@ pub fn area_rows(it: &Value, choices: &Value) -> R<Vec<Value>> {
             Ok(Value::dict([
                 ("id", (*id).clone()),
                 ("name", Value::str(&labels[*k])),
-                // 작은 영역이면 제 이름만(큰 영역 칩 바로 뒤에 설 때 칩에는 「> 작은」만 쓴다, area_box·edit.js)
+                // 작은 영역이면 제 이름만(큰 영역 칩 바로 뒤에 설 때 칩에는 「> 작은」만 쓴다, area_box)
                 ("own", owns[*k].as_deref().map_or(Value::Null, Value::str)),
+                ("up", up_ids[*k].as_deref().map_or(Value::Null, Value::str)),
+                ("uses", Value::int(uses.get(*k).copied().unwrap_or(0))),
                 ("link_id", link),
                 ("via", via),
                 ("on", Value::Bool(now.contains_key(*k))),
@@ -654,25 +669,64 @@ fn sub_of<'a>(a: &'a Value, up: Option<&str>) -> R<Option<&'a str>> {
     Ok((s_of(at(a, "name")?)? == format!("{up} > {own}")).then_some(own))
 }
 
+/// 영역 칸 줄에 먼저 세우는 후보 수. 붙지 않은 영역이 이보다 하나 많을 때까지는 다 세우고 고르는 칸을 두지 않는다(2027-01-01).
+pub const AREA_HINTS: usize = 4;
+
 /// 영역 칸. 「저장」과 따로 누를 때마다 바로 붙이고 뗀다(화면 저장 한 번은 API 호출 한 번이다).
 /// 큰 영역과 그 작은 영역은 붙은 칩 한 묶음(`.agrp`)이다. 작은 영역 칩은 제 이름만 보이고 읽어 주는 이름은 「큰 > 작은」이다.
-/// 폰에서 칩 줄이 늘지 않게 한다(2026-12-18). edit.js 의 chip 도 같은 규칙이다.
+/// 폰에서 칩 줄이 늘지 않게 한다(2026-12-18).
+/// 영역이 많으면(2027-01-01, 큰 영역마다 작은 영역이 펼쳐져 50개 가까이 한 번에 보였다) 줄에는 붙은 영역과 후보(`area_hints`)만 세우고
+/// 나머지는 「영역 추가」가 줄 아래로 펴는 고르는 칸(`area_panel`)에서 고른다. 할 일 목록의 고치기 칸도 이 HTML 을 그대로 받는다(edit_form 의 area_box).
 pub fn area_box(it: &Value, choices: &Value) -> R<String> {
+    let rows = area_rows(it, choices)?;
+    if rows.is_empty() {
+        return Ok(String::new());
+    }
+    let id = id_of(it, "id")?;
+    let mut on = Vec::new();
+    for a in &rows {
+        if truthy(at(a, "on")?) {
+            on.push(a);
+        }
+    }
+    let (shown, panel) = if rows.len() - on.len() <= AREA_HINTS + 1 {
+        (area_chips(&rows.iter().collect::<Vec<_>>())?, String::new())
+    } else {
+        let mut chips = area_chips(&on)?;
+        chips.extend(area_chips(&area_hints(it, &rows)?)?);
+        chips.push(format!(
+            r#"<button type="button" class="aadd" aria-expanded="false" aria-controls="ap-{id}">영역 추가{}</button>"#,
+            icon("chevron-down")
+        ));
+        (chips, area_panel(&id, &rows)?)
+    };
+    Ok(format!(
+        r#"<div class="areas" data-id="{id}"><span class="m">영역</span> {} <span class="said" role="status"></span>{panel}</div>"#,
+        shown.join(" ")
+    ))
+}
+
+/// 영역 단추 하나. 칩 줄과 고르는 칸이 같은 단추라 누르면 어디서든 바로 붙고 뗀다(edit.js 의 area). `text` 는 HTML 이다.
+fn area_button(a: &Value, text: &str, label: Option<&str>) -> R<String> {
+    let (link_id, on, via) = (at(a, "link_id")?, truthy(at(a, "on")?), at(a, "via")?);
+    let linked = truthy(link_id);
+    let link = if linked { format!(r#" data-link="{}""#, int_of(link_id)?) } else { String::new() };
+    let shut = if on && !linked { " disabled" } else { "" };
+    let hint = if truthy(via) { format!(r#" title="{} 프로젝트에서 이어받음""#, e(s_of(via)?)) } else { String::new() };
+    let label = label.map_or_else(String::new, |l| format!(r#" aria-label="{}""#, e(l)));
+    Ok(format!(
+        r#"<button type="button" class="area" data-area="{}"{link} aria-pressed="{on}"{shut}{hint}{label}>{text}</button>"#,
+        id_of(a, "id")?
+    ))
+}
+
+/// 칩 줄의 묶음들. 큰 영역 칩 바로 뒤에 선 그 작은 영역 칩은 같은 묶음에 붙고 제 이름만 쓴다(`sub_of`).
+fn area_chips(rows: &[&Value]) -> R<Vec<String>> {
     let (mut groups, mut up): (Vec<String>, Option<String>) = (Vec::new(), None);
-    for a in area_rows(it, choices)? {
-        let full = s_of(at(&a, "name")?)?.to_owned();
-        let own = sub_of(&a, up.as_deref())?;
-        let label = if own.is_some() { format!(r#" aria-label="{}""#, e(&full)) } else { String::new() };
-        let (link_id, on, via) = (at(&a, "link_id")?, truthy(at(&a, "on")?), at(&a, "via")?);
-        let linked = truthy(link_id);
-        let link = if linked { format!(r#" data-link="{}""#, int_of(link_id)?) } else { String::new() };
-        let shut = if on && !linked { " disabled" } else { "" };
-        let hint = if truthy(via) { format!(r#" title="{} 프로젝트에서 이어받음""#, e(s_of(via)?)) } else { String::new() };
-        let chip = format!(
-            r#"<button type="button" class="area" data-area="{}"{link} aria-pressed="{on}"{shut}{hint}{label}>{}</button>"#,
-            id_of(&a, "id")?,
-            e(own.unwrap_or(&full))
-        );
+    for a in rows {
+        let full = s_of(at(a, "name")?)?.to_owned();
+        let own = sub_of(a, up.as_deref())?;
+        let chip = area_button(a, &e(own.unwrap_or(&full)), own.map(|_| full.as_str()))?;
         match (own, groups.last_mut()) {
             (Some(_), Some(g)) => *g += &chip,
             _ => {
@@ -681,14 +735,116 @@ pub fn area_box(it: &Value, choices: &Value) -> R<String> {
             }
         }
     }
-    if groups.is_empty() {
-        return Ok(String::new());
+    Ok(groups.iter().map(|g| format!(r#"<span class="agrp">{g}</span>"#)).collect())
+}
+
+/// 이름 맞추기에서 흔해서 뜻을 가르지 못하는 말. 영역 이름에 이런 말만 겹치면 후보로 세우지 않는다.
+const AREA_PLAIN_WORDS: [&str; 9] = ["기록", "정리", "방법", "준비", "생각", "관리", "메모", "공부", "지식"];
+
+/// 제목에 영역 이름이 들었나. 이름 통째나 이름의 첫 낱말(끝의 「과」「와」는 떼고, 흔한 말은 빼고)이 들면 든 것이다.
+/// 둘 다 2글자 이상이어야 한다(「집」이 「집중」에 걸리지 않게).
+/// 영역 이름은 「주제 + 흔한 말」(「식단 기록」, 「여행 준비」)이 많아 뒤 낱말로 맞추면 엉뚱한 영역이 걸린다(「소설 초안」과 「보고서 초안」).
+fn title_has(title: &str, name: &str) -> bool {
+    let name = name.to_lowercase();
+    if name.chars().count() >= 2 && title.contains(&name) {
+        return true;
     }
-    let groups: Vec<String> = groups.iter().map(|g| format!(r#"<span class="agrp">{g}</span>"#)).collect();
+    let Some(w) = name.split(|c: char| c.is_whitespace() || "(),/".contains(c)).find(|w| !w.is_empty()) else { return false };
+    let w = match w.strip_suffix('과').or_else(|| w.strip_suffix('와')) {
+        Some(s) if s.chars().count() >= 2 => s,
+        _ => w,
+    };
+    w.chars().count() >= 2 && !AREA_PLAIN_WORDS.contains(&w) && title.contains(w)
+}
+
+/// 줄에 먼저 세울 후보. 붙지 않은 영역 가운데 `AREA_HINTS` 개까지 이름순으로 돌려준다. 고르는 순서는
+/// 제목에 영역 이름이 든 것, 붙은 영역과 같은 큰 영역 아래 작은 영역, 할 일이 많이 든 것이다. 작은 영역을 거느린 큰 영역의 할 일 수는
+/// 작은 영역 것을 다 합친 값이라 수로는 뽑지 않는다. 어느 근거도 없는 영역은 세우지 않는다(지금 있는 자료만 쓴다: DB, API 변경 없음).
+fn area_hints<'a>(it: &Value, rows: &'a [Value]) -> R<Vec<&'a Value>> {
+    let title = str_or(get(it, if truthy(get(it, "title")?) { "title" } else { "name" })?).to_lowercase();
+    // near = 붙은 영역과 붙은 작은 영역의 큰 영역. 그 아래 작은 영역(붙은 것의 형제)이 둘째 근거다
+    let (mut on, mut near, mut ups) = (IndexSet::new(), IndexSet::new(), IndexSet::new());
+    for a in rows {
+        let up = get(a, "up")?;
+        if truthy(at(a, "on")?) {
+            on.insert(str_of(at(a, "id")?));
+            near.insert(str_of(at(a, "id")?));
+            if truthy(up) {
+                near.insert(str_of(up));
+            }
+        }
+        if truthy(up) {
+            ups.insert(str_of(up));
+        }
+    }
+    let mut scored = Vec::new();
+    for (n, a) in rows.iter().enumerate() {
+        let id = str_of(at(a, "id")?);
+        if on.contains(&id) {
+            continue;
+        }
+        let own = get(a, "own")?;
+        let name = if truthy(own) { s_of(own)? } else { s_of(at(a, "name")?)? };
+        let up = get(a, "up")?;
+        let uses = num(at(a, "uses")?)?;
+        let score = if title_has(&title, name) {
+            3
+        } else if truthy(up) && near.contains(&str_of(up)) {
+            2
+        } else if uses > 0 && !ups.contains(&id) {
+            1
+        } else {
+            0
+        };
+        if score > 0 {
+            scored.push((Reverse(score), Reverse(uses), n));
+        }
+    }
+    scored.sort();
+    let mut picked: Vec<usize> = scored.iter().take(AREA_HINTS).map(|x| x.2).collect();
+    picked.sort_unstable();
+    Ok(picked.into_iter().map(|n| &rows[n]).collect())
+}
+
+/// 영역 고르는 칸. 「영역 추가」를 누르면 칩 줄 아래로 펴진다(모달 없이, 오른쪽 패널 없이). 맨 위 찾기 칸에 이름 일부를 치면
+/// 맞는 영역만 남고(edit.js), 비우면 큰 영역 목록이다. 작은 영역을 거느린 큰 영역은 접힌 묶음이고, 펴면 큰 영역 자신이 맨 위 줄이다.
+/// 줄은 칩과 같은 `button.area` 라 줄 전체를 누르면 바로 붙고 뗀다. 묶음 id 가 있어야 1분 새로 고침이 접고 편 것을 지킨다.
+/// 목록에는 늘 클래스를 단다(카드 안 클래스 없는 목록은 줄마다 밑줄이 그어진다, page.css).
+fn area_panel(id: &str, rows: &[Value]) -> R<String> {
+    let mut keys = IndexSet::new();
+    for a in rows {
+        keys.insert(str_of(at(a, "id")?));
+    }
+    let mut kids: IndexMap<String, Vec<&Value>> = IndexMap::new();
+    let mut tops = Vec::new();
+    for a in rows {
+        let up = get(a, "up")?;
+        if truthy(up) && keys.contains(&str_of(up)) {
+            kids.entry(str_of(up)).or_default().push(a);
+        } else {
+            tops.push(a);
+        }
+    }
+    let mut lis = String::new();
+    for a in tops {
+        let (aid, full) = (str_of(at(a, "id")?), s_of(at(a, "name")?)?);
+        let Some(subs) = kids.get(&aid) else {
+            lis += &format!("<li>{}</li>", area_button(a, &e(full), Some(full))?);
+            continue;
+        };
+        let mut inner = format!("<li>{}</li>", area_button(a, &format!(r#"{}<span class="m">큰 영역</span>"#, e(full)), Some(full))?);
+        for s in subs {
+            let own = get(s, "own")?;
+            let text = if truthy(own) { s_of(own)? } else { s_of(at(s, "name")?)? };
+            inner += &format!("<li>{}</li>", area_button(s, &e(text), Some(s_of(at(s, "name")?)?))?);
+        }
+        lis += &format!(
+            r#"<li><details class="abig" id="ab-{id}-{aid}"><summary>{}</summary><ul class="asub">{inner}</ul></details></li>"#,
+            e(full)
+        );
+    }
     Ok(format!(
-        r#"<p class="areas" data-id="{}"><span class="m">영역</span> {} <span class="said" role="status"></span></p>"#,
-        id_of(it, "id")?,
-        groups.join(" ")
+        r#"<div class="apanel" id="ap-{id}" hidden><div class="apbox"><input type="search" class="afind" maxlength="100" autocomplete="off" placeholder="영역 찾기" aria-label="영역 찾기"><p class="m anone" hidden>맞는 영역이 없어요</p><ul class="alist">{lis}</ul></div></div>"#
     ))
 }
 
@@ -1340,5 +1496,102 @@ mod tests {
         let odd =
             p(r#"[{"version": 2, "at": null, "actor": "user", "chars": 1}, {"version": 1, "at": null, "actor": "user", "chars": 1}]"#);
         assert!(!old_page("7", &odd, None, None, &p(r#""user""#)).unwrap().contains("vmore"));
+    }
+
+    /// 지어낸 영역 목록. 큰 영역 「일」(1) 아래 회의·보고·기획, 「집」(5) 아래 청소·장보기, 작은 영역 없는 운동·사진·여행.
+    fn area_choices() -> Value {
+        let rows = [
+            (1, "일", None, 9),
+            (2, "회의", Some(1), 3),
+            (3, "보고", Some(1), 0),
+            (4, "기획", Some(1), 6),
+            (5, "집", None, 4),
+            (6, "청소", Some(5), 1),
+            (7, "장보기", Some(5), 3),
+            (8, "운동", None, 7),
+            (9, "사진", None, 0),
+            (10, "여행 준비", None, 2),
+        ];
+        let list: Vec<String> = rows
+            .iter()
+            .map(|(id, name, up, n)| {
+                let up = up.map_or("null".to_owned(), |u: i32| u.to_string());
+                format!(r#"{{"id": {id}, "name": "{name}", "subkind": "area", "parent_id": {up}, "todo": {n}, "done": 0}}"#)
+            })
+            .collect();
+        p(&format!("[{}]", list.join(",")))
+    }
+
+    fn area_task(title: &str, on: &str) -> Value {
+        p(&format!(r#"{{"id": 42, "kind": "task", "title": "{title}", "areas": [{on}]}}"#))
+    }
+
+    fn pressed(html: &str) -> Vec<String> {
+        html.split(r#"data-area=""#).skip(1).map(|x| x[..x.find('"').unwrap()].to_owned()).collect()
+    }
+
+    /// 영역이 많으면 줄에는 붙은 영역과 후보 넷만 서고, 나머지는 「영역 추가」가 펴는 칸에서 고른다(2027-01-01).
+    #[test]
+    fn area_box_shows_attached_and_hints_then_the_panel() {
+        let meet = r#"{"id": 2, "name": "회의", "link_id": 70, "via": null, "parent": {"id": 1, "name": "일"}}"#;
+        let got = area_box(&area_task("다음 주 보고서 초안", meet), &area_choices()).unwrap();
+        let (row, panel) = got.split_at(got.find(r#"<div class="apanel""#).unwrap());
+        // 붙은 「일 > 회의」 뒤에 후보 넷이 이름순으로 선다: 할 일 수가 많은 운동, 같은 큰 영역 아래 기획, 제목에 든 보고,
+        // 장보기(큰 영역 일·집은 합친 수라 빠진다)
+        assert_eq!(pressed(row), ["2", "8", "4", "3", "7"], "{row}");
+        assert!(row.starts_with(r#"<div class="areas" data-id="42"><span class="m">영역</span> "#), "{row}");
+        assert!(
+            row.contains(r#"<button type="button" class="area" data-area="2" data-link="70" aria-pressed="true">일 &gt; 회의</button>"#),
+            "{row}"
+        );
+        assert!(row.contains(r#"<button type="button" class="aadd" aria-expanded="false" aria-controls="ap-42">영역 추가"#), "{row}");
+        assert_eq!(row.matches(r#"class="said""#).count(), 1);
+        // 칸에는 열 영역이 다 있고, 작은 영역을 거느린 큰 영역만 접힌 묶음이다
+        assert_eq!(pressed(panel).len(), 10, "{panel}");
+        assert!(panel.starts_with(r#"<div class="apanel" id="ap-42" hidden>"#), "{panel}");
+        assert!(panel.contains(r#"<details class="abig" id="ab-42-1"><summary>일</summary><ul class="asub"><li><button type="button" class="area" data-area="1" aria-pressed="false" aria-label="일">일<span class="m">큰 영역</span></button></li>"#), "{panel}");
+        assert!(panel.contains(r#"data-area="2" data-link="70" aria-pressed="true" aria-label="일 &gt; 회의">회의</button>"#), "{panel}");
+        assert!(panel.contains(r#"<details class="abig" id="ab-42-5">"#) && !panel.contains(r#"id="ab-42-8""#), "{panel}");
+        assert!(
+            panel.contains(
+                r#"<li><button type="button" class="area" data-area="8" aria-pressed="false" aria-label="운동">운동</button></li>"#
+            ),
+            "{panel}"
+        );
+        assert!(panel.contains(r#"<p class="m anone" hidden>맞는 영역이 없어요</p>"#));
+    }
+
+    /// 붙지 않은 영역이 후보 수보다 하나 많을 때까지는 전처럼 다 세우고 고르는 칸을 두지 않는다. 영역이 없으면 칸도 없다.
+    #[test]
+    fn area_box_keeps_every_chip_when_areas_are_few() {
+        let few = p(r#"[{"id": 8, "name": "운동", "subkind": "area"}, {"id": 9, "name": "사진", "subkind": "area"},
+            {"id": 11, "name": "글", "subkind": "area"}, {"id": 12, "name": "돈", "subkind": "area"},
+            {"id": 13, "name": "몸", "subkind": "area"}, {"id": 14, "name": "책", "subkind": "project"}]"#);
+        let got = area_box(&area_task("아무 일", ""), &few).unwrap();
+        assert_eq!(pressed(&got).len(), 5, "{got}");
+        assert!(!got.contains("aadd") && !got.contains("apanel"), "{got}");
+        assert_eq!(area_box(&area_task("아무 일", ""), &p("[]")).unwrap(), "");
+    }
+
+    /// 후보는 근거가 있는 영역만이다. 붙은 것이 없고 제목도 안 맞으면 할 일 수가 많은 것부터, 수가 없는 영역은 세우지 않는다.
+    #[test]
+    fn area_hints_need_a_reason() {
+        let rows = area_rows(&area_task("산책", ""), &area_choices()).unwrap();
+        let ids = |v: Vec<&Value>| v.iter().map(|a| str_of(at(a, "id").unwrap())).collect::<Vec<_>>();
+        assert_eq!(ids(area_hints(&area_task("산책", ""), &rows).unwrap()), ["8", "4", "2", "7"]);
+        // 이름 통째나 첫 낱말이 제목에 들면 앞선다(여행 준비 = 「여행」)
+        assert_eq!(ids(area_hints(&area_task("여름 여행 숙소", ""), &rows).unwrap()), ["10", "8", "4", "2"]);
+        let none = p(r#"[{"id": 1, "name": "일", "subkind": "area"}, {"id": 2, "name": "집", "subkind": "area"}]"#);
+        assert!(area_hints(&area_task("산책", ""), &area_rows(&area_task("산책", ""), &none).unwrap()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn title_has_reads_whole_name_or_first_word() {
+        assert!(title_has("오늘 식단 사진", "식단 기록"));
+        assert!(title_has("사람 만나기", "사람과 약속"));
+        assert!(title_has("회의록 정리", "정리"), "이름 통째는 흔한 말이어도 맞는다");
+        assert!(!title_has("보고서 초안", "소설 초안"), "뒤 낱말로는 맞추지 않는다");
+        assert!(!title_has("회의 메모 정리", "정리 방법"), "첫 낱말이 흔한 말이면 맞추지 않는다");
+        assert!(!title_has("집중 시간", "집"), "한 글자 이름으로는 맞추지 않는다");
     }
 }

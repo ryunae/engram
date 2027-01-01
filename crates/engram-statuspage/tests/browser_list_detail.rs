@@ -26,7 +26,9 @@ fn tasks_and_inbox_edit_beside_the_list_on_very_wide_screens() {
             let view = if phone { View::new(width, 844).phone() } else { View::new(width, 900) };
             let mut p = b.page(view, |r: &Req| match r.pathname() {
                 _ if r.navigation => Answer::html(&html, ""),
-                "/edit" if r.method != "POST" => Answer::json(200, &json!({"task": edit_task(), "projects": edit_projects(), "areas": []})),
+                "/edit" if r.method != "POST" => {
+                    Answer::json(200, &json!({"task": edit_task(), "projects": edit_projects(), "area_box": ""}))
+                }
                 _ => Answer::Abort,
             });
             p.goto(&format!("http://engram.test{path}"));
