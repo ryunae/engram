@@ -136,7 +136,7 @@ fn test_values_are_escaped() {
     let site = Site::start(full());
     let body = site.get("/tasks").1;
     assert_in(&body, "가계부 &lt;script&gt;");
-    assert_eq!(body.matches("<script").count(), 1);
+    assert_eq!(body.matches("<script").count(), 2); // 머리의 움직임 글(motion.js)과 그 화면의 글
 }
 
 /// 서울은 자정을 넘겼고 기기(로스앤젤레스)는 아직 전날이다. 대시보드와 할 일 화면이 같은 날을 「오늘」로 쓴다.

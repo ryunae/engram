@@ -18,7 +18,8 @@ const r=kept(d.recent.map(x=>({h:x.href,t:x.title,k:x.kind}))),j=JSON.stringify(
 if(box){const on=box.querySelector("a.on");draw(on&&on!==box.querySelector("a")?on.getAttribute("href"):"")}}).catch(()=>{}),
 links=()=>{const seen=new Set(),out=[];for(const a of document.querySelectorAll("nav a[href]")){const h=a.getAttribute("href"),t=a.textContent.trim();
 if(!t||seen.has(h))continue;seen.add(h);out.push([h,t,a.querySelector("use")?.getAttribute("href")?.slice(3)])}return out},
-shut=()=>{const b=box;box=null;clearTimeout(timer);if(b){if(b.open)b.close();b.remove()}},
+// 닫으면 page.css 의 전환(--t-normal)이 끝난 뒤 뺀다. 움직임 줄이기면 바로 뺀다
+shut=()=>{const b=box;box=null;clearTimeout(timer);if(!b)return;if(b.open)b.close();const d=typeof still==="function"&&!still()?ms("--t-normal"):0;d?setTimeout(()=>b.remove(),d+40):b.remove()},
 NS="http://www.w3.org/2000/svg",ICON={note:"file-text",project:"folder",task:"list-todo",event:"calendar",tag:"tag"},
 span=(c,t)=>{const x=document.createElement("span");x.className=c;x.textContent=t;return x},
 row=(ul,h,t,note,ic,line)=>{const li=document.createElement("li"),a=document.createElement("a"),v=document.createElementNS(NS,"svg"),u=document.createElementNS(NS,"use"),b=span("t","");a.setAttribute("href",h);
@@ -50,7 +51,9 @@ open=()=>{const was=box&&box.open;shut();
 // 다른 창이 떠 있으면 그 위에 또 띄우지 않는다
 if(was||document.querySelector("dialog[open]"))return;found=[];box=document.createElement("dialog");box.className="go";box.setAttribute("aria-label","빠른 열기");
 const i=document.createElement("input");i.setAttribute("type","search");i.setAttribute("placeholder","제목, #태그, >화면 | Shift+Enter 새 노트");i.setAttribute("aria-label","빠른 열기");i.setAttribute("maxlength","200");
-box.append(i,document.createElement("ul"));document.body.append(box);box.showModal();draw();pull();i.addEventListener("input",ask);
+box.append(i,document.createElement("ul"));document.body.append(box);box.showModal();const ul=box.querySelector("ul");
+// 이 기기에 적어 둔 최근 줄이 없으면(처음 여는 기기) 서버 답이 올 때까지 잠깐(최대 0.2초) 목록을 비워 둔다. 화면 이름이 떴다가 최근 항목으로 통째로 바뀌어 보이지 않게
+if(!rec.length){ul.className="wait";const show=()=>ul.removeAttribute("class");setTimeout(show,200);pull().then(show)}else pull();draw();i.addEventListener("input",ask);
 box.addEventListener("keydown",e=>{if(e.isComposing)return;if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();move(e.key==="ArrowDown"?1:-1)}
 else if(e.key==="Enter"){e.preventDefault();const a=box.querySelector("a.on"),v=box.querySelector("input").value.trim();if(e.shiftKey&&v[0]!==">")visit(fresh(v));else if(a)visit(a.getAttribute("href"))}});
 const d=box;d.addEventListener("close",()=>{if(box===d)shut()});d.addEventListener("click",e=>{if(e.target===d)shut()})};

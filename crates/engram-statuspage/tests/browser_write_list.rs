@@ -697,7 +697,7 @@ fn chips_fade_the_rows_but_typing_does_not() {
     p.wait_for("!document.body.dataset.wmove");
     a.eq(p.eval(anim), json!([null, "none"]), "끝나면 표시가 빠진다");
     let t = p.eval("(() => { const cs = getComputedStyle(document.querySelector('.wl .wlr')); return [cs.transitionProperty, cs.transitionDuration]; })()");
-    a.eq(t, json!(["background-color", "0.1s"]), "줄을 고르면 바탕색이 이어서 바뀐다");
+    a.eq(t, json!(["background-color", "0.12s"]), "줄을 고르면 바탕색이 이어서 바뀐다");
     a.eq(json!(p.errors(&["Failed to load resource"])), json!([]), "스크립트 오류 없음");
     a.check(&mut c, "목록은 칩으로 거를 때만 옅게 바뀐다");
 }

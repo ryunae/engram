@@ -16,6 +16,9 @@ const CSS_TAIL: &str = include_str!("../assets/page.css");
 /// 모듈 agent(/ai)의 규칙. 작아서 따로 내지 않고 page 묶음에 잇는다.
 const AGENT_CSS: &str = include_str!("../assets/agent/ai.css");
 pub const ZONE: &str = include_str!("../assets/zone.js");
+/// 움직임 공용(펴고 접기, 비켜 주기, 쪽 사이 잇기). 스크립트가 있는 모든 화면의 머리에 따로 싣는다: 첫 그림 전에 돌아야 쪽 사이 전환을 잡는다.
+pub const MOTION: &str = include_str!("../assets/motion.js");
+pub static MOTION_TAG: LazyLock<String> = LazyLock::new(|| tag(MOTION));
 pub const REFRESH: &str = include_str!("../assets/refresh.js");
 pub const EDIT: &str = include_str!("../assets/edit.js");
 pub const COMPOSE: &str = include_str!("../assets/compose.js");

@@ -761,12 +761,18 @@ fn board_test_html_runs_only_the_script_the_page_drew() {
             assert_eq!(rules.get("style-src"), Some(&"'self'"), "{path}");
             assert_eq!(rules.get("frame-ancestors"), Some(&"'none'"), "{path}");
             assert!(!policy.contains("unsafe") && !policy.contains("sha256-"), "{path}");
-            assert_eq!(body.matches("<script").count(), 1, "{path}");
+            // 머리의 움직임 글(motion.js)과 그 화면의 글
+            assert_eq!(body.matches("<script").count(), 2, "{path}");
             assert_eq!(body.matches("<style").count(), 0, "{path}");
-            let script = between(&body, r#"<script src=""#, r#""></script>"#).unwrap_or_else(|| panic!("{path}"));
+            let scripts = between_all(&body, r#"<script src=""#, r#""></script>"#);
+            assert!(scripts.len() == 2 && scripts[0].starts_with("/a/motion."), "{path} {scripts:?}");
+            has(
+                between(&body, "<head>", "</head>").unwrap(),
+                r##"<link rel="expect" href="#main" blocking="render"><script src="/a/motion."##,
+            );
             let sheets = between_all(&body, r#"<link rel="stylesheet" href=""#, r#"">"#);
             assert_eq!(sheets.len(), 1, "{path}");
-            for file in sheets.iter().chain([&script]) {
+            for file in sheets.iter().chain(&scripts) {
                 assert!(file.starts_with("/a/"), "{path} {file}");
                 let got = w.send(file, local, "GET", &[]);
                 assert_eq!(got.status, 200, "{path} {file}");

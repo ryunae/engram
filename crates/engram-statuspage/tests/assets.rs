@@ -20,10 +20,10 @@ fn page_css() -> String {
     Calls::new().ok("pages.const", json!(["CSS"])).as_str().unwrap().to_owned()
 }
 
-/// 페이지가 싣는 `(CSS 주소, 스크립트 주소)`.
+/// 페이지가 싣는 `(CSS 주소, 스크립트 주소)`. 머리의 움직임 글(motion.js)은 빼고 그 화면의 글을 본다.
 fn files(body: &str) -> (String, String) {
     let css = between(body, r#"<link rel="stylesheet" href=""#, r#"">"#).unwrap().to_owned();
-    let js = between(body, r#"<script src=""#, r#""></script>"#).unwrap().to_owned();
+    let js = between_all(body, r#"<script src=""#, r#""></script>"#).into_iter().find(|x| x.starts_with("/a/js-")).unwrap().to_owned();
     (css, js)
 }
 
