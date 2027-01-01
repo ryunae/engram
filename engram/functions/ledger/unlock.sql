@@ -7,7 +7,7 @@ declare
   m0 date := date_trunc('month', p_month)::date;
 begin
   -- 잠금을 푼다. 사유가 있어야 하고 기록이 남는다. 기본은 풀지 않고 열린 달에 조정 거래를 둔다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if p_month is null or p_reason is null or length(btrim(p_reason)) not between 1 and 200 then
     raise exception 'kb_reject:invalid_change';
   end if;

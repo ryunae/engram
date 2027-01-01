@@ -4,7 +4,7 @@ CREATE OR REPLACE FUNCTION ledger.txn_guard()
 AS $function$
 begin
   -- 거래를 지키는 규칙. 함수를 거치지 않은 쓰기, 잠긴 달, posted·void 거래 고치기를 거절한다
-  perform core.assert_gated();
+  perform ledger.assert_gated();
   if tg_op = 'DELETE' then raise exception 'kb_reject:history_append_only'; end if;
   -- 잠그는 중(ledger.lock 이 같은 열쇠를 혼자 쥔다)이면 끝날 때까지 기다렸다가 잠긴 달인지 본다
   perform pg_advisory_xact_lock_shared(hashtext('ledger.lock'), new.book_id);
@@ -34,5 +34,3 @@ end $function$;
 
 drop trigger if exists guard on ledger.txns;
 create trigger guard before insert or update or delete on ledger.txns for each row execute function ledger.txn_guard ();
-drop trigger if exists no_truncate on ledger.txns;
-create trigger no_truncate before truncate on ledger.txns for each statement execute function core.reject('history_append_only');

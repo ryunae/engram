@@ -6,7 +6,7 @@ declare t ledger.txns;
 begin
   -- 검토 표시(confirmed·needs_review·unverified)만 바꾼다. 확정 거래에도 된다. 잠긴 달이면 트리거가 거절한다.
   -- unverified(확인 못 함)는 이관 거래(source migrate)의 확정 거래에만 둔다. 새로 받은 거래는 확인하거나 검토로 남긴다
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if p_review is null or p_review not in ('confirmed', 'needs_review', 'unverified') then raise exception 'kb_reject:invalid_change'; end if;
   select * into t from ledger.txns where id = p_id for update;
   if not found then raise exception 'kb_reject:not_found'; end if;

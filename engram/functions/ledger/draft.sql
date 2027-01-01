@@ -13,7 +13,7 @@ declare
 begin
   -- 초안 거래 하나. 봇(ledger 범위)도 만든다. 확정(post)은 소유자만 한다.
   -- source_key 가 같은 거래(취소한 것 빼고)가 있으면 새로 만들지 않고 그것을 돌려준다(replayed)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if src not in ('manual', 'import', 'recurring', 'migrate', 'adjust') then raise exception 'kb_reject:invalid_change'; end if;
   if key is not null and length(key) not between 1 and 200 then raise exception 'kb_reject:invalid_change'; end if;
   if key is not null then

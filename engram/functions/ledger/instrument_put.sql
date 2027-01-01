@@ -9,7 +9,7 @@ declare
   r   ledger.instruments;
 begin
   -- 받은 내역의 결제수단 이름을 통장·카드 계정에 잇는다({label, account}). 같은 이름(대소문자 무시)이 있으면 계정만 바꾼다. 소유자만(API 가 본다)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if jsonb_typeof(p) <> 'object' or length(lbl) not between 1 and 80 or jsonb_typeof(p -> 'account') is distinct from 'string' then
     raise exception 'kb_reject:invalid_change';
   end if;

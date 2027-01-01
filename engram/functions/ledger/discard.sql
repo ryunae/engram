@@ -5,7 +5,7 @@ AS $function$
 declare t ledger.txns;
 begin
   -- 초안 버리기. 지우지 않고 void 로 둔다(누가 왜 버렸는지 남게)
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   select * into t from ledger.txns where id = p_id for update;
   if not found then raise exception 'kb_reject:not_found'; end if;
   if t.state <> 'draft' then raise exception 'kb_reject:not_draft'; end if;

@@ -20,7 +20,7 @@ begin
   --    counterparty,review,lines[]}], legacy[{legacy_id,key,category,class,flow_type,amount_krw,raw}]}
   -- 모두 넣고 확정(posted)한 뒤 ledger.migrate_report 로 장부에서 다시 센다. apply 가 거짓(미리 보기)이거나
   -- 다시 센 값이 expect 와 하나라도 다르면 넣은 것을 모두 되돌리고 보고만 돌려준다. 이관은 한 번만 한다
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if jsonb_typeof(p) <> 'object' or jsonb_typeof(p -> 'apply') <> 'boolean' or jsonb_typeof(p -> 'expect') <> 'object'
      or (p ->> 'fingerprint') !~ '^[0-9a-f]{64}$'
      or jsonb_typeof(p -> 'entities') <> 'array' or jsonb_typeof(p -> 'accounts') <> 'array'

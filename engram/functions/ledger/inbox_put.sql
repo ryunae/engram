@@ -22,7 +22,7 @@ begin
   --     ref?(승인번호처럼 그 수단 안에서 거래를 하나로 가리키는 값), kind?(원거래유형), category?(봇이 붙인 분류 이름), memo?, source?.
   -- 같은 줄을 두 번 받지 않는다: ref 가 있으면 수단+ref, 없으면 수단·날짜·시각·거래처·금액과 이 묶음 안에서 같은 값의 순번으로 열쇠를 만든다.
   -- 장부 내용은 하나도 돌려주지 않는다(받은 수·이미 받은 수만). 쓰기 전용 토큰이 응답으로 장부를 엿보지 못하게.
-  perform core.gate(p_self_host, p_epoch);
+  perform ledger.gate(p_self_host, p_epoch);
   if jsonb_typeof(p) <> 'object' or jsonb_typeof(p -> 'items') <> 'array' or jsonb_array_length(p -> 'items') not between 1 and 200 then
     raise exception 'kb_reject:invalid_change';
   end if;

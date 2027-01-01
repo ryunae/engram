@@ -27,7 +27,7 @@ begin
   if p ? 'counterparty_item' and p -> 'counterparty_item' <> 'null' then
     if (p ->> 'counterparty_item') !~ '^[0-9]{1,18}$' then raise exception 'kb_reject:invalid_change'; end if;
     cpi := (p ->> 'counterparty_item')::bigint;
-    if not exists (select 1 from core.items where id = cpi) then raise exception 'kb_reject:not_found'; end if;
+    if not ledger.item_exists(cpi) then raise exception 'kb_reject:not_found'; end if;
   end if;
   return jsonb_build_object('date', d, 'time', t, 'memo', coalesce(p ->> 'memo', ''), 'counterparty', coalesce(p ->> 'counterparty', ''),
                             'counterparty_item', cpi, 'review', coalesce(p ->> 'review', 'confirmed'));
