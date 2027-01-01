@@ -158,10 +158,13 @@ impl App {
         self.raw.get("owner_actor").and_then(toml::Value::as_str)
     }
 
-    /// 바깥에서 오는 이름표인가: 설정 `[mcp] actor`(인터넷 MCP 문)와 `[inbox] actor`(드라이브 우편함).
+    /// 바깥에서 오는 이름표인가: 설정 `[mcp] actor`(인터넷 MCP 문), `[mcp.apps.<이름>] actor`(같은 문에 붙는 다른 앱, 꺼 둔 앱도),
+    /// `[inbox] actor`(드라이브 우편함).
     /// 이 이름표의 작업판 쓰기는 remote 읽기처럼 가린 프로젝트와 가린 일(`core.area_hidden`)을 없는 것으로 다룬다(`work.rs`).
     pub fn outside_actor(&self, a: &str) -> bool {
-        ["mcp", "inbox"].into_iter().any(|s| self.raw.get(s).and_then(|t| t.get("actor")).and_then(toml::Value::as_str) == Some(a))
+        let named = |t: &toml::Value| t.get("actor").and_then(toml::Value::as_str) == Some(a);
+        let apps = self.raw.get("mcp").and_then(|m| m.get("apps")).and_then(toml::Value::as_table);
+        ["mcp", "inbox"].into_iter().any(|s| self.raw.get(s).is_some_and(named)) || apps.is_some_and(|t| t.values().any(named))
     }
 
     /// 지우는 경로는 모두 DB 에 가기 전에 여기를 지난다. 설정에 소유자가 없으면 아무도 못 한다.

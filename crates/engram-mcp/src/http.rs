@@ -13,17 +13,25 @@
 //!   허락은 `X-Forwarded-For` 의 tailnet 주소를 `tailscale whois` 로 물어 등록 기기(`devices`, 없으면 `[status] edit_devices`)일 때만 받는다.
 //! - 쓰기는 손님이 누구든 설정의 이름표(`actor`)와 work 범위 토큰(`write_token_file`)으로만 한다. remote 범위가 든 토큰은 API 가 쓰기를 막으니 둘은 따로 만든다.
 //!   API 가 끊김·만료·범위를 다시 보고, `remote` 범위에서 가릴 글을 거른다. 이 문은 글자만 나른다.
+//! - 앱(`[mcp.apps.<이름>]`): Claude 말고 다른 에이전트 앱이 붙는 칸이다. 앱마다 읽기 토큰, 이름표와 쓰기 토큰, 돌아갈 곳, 도구, 하루 한도가 따로다.
+//!   손님 확인은 OAuth(돌아갈 곳이 그 앱의 것과 글자 그대로 같은 손님)나 고정 키(`Authorization: Bearer emk_…`, 설정에는 sha256 만)다.
+//!   `off = true` 나 칸을 지우고 다시 띄우면 그 앱만 끊긴다(그 앱의 OAuth 손님과 허락도 지운다). 이름표는 API 가 바깥 이름표로 본다(가린 프로젝트와 일은 없는 것).
+//!   등록을 거절한 돌아갈 곳은 로그에 한 줄로 남긴다. 주인이 그 값을 보고 앱 칸에 그대로 적는다(앞부분 맞추기는 하지 않는다).
 //! - `allow_from`(CIDR 목록)이 있으면 바깥 문의 요청은 `X-Forwarded-For` 한 값이 그 안일 때만 받는다(앤트로픽 나가는 주소 등). 없으면 보지 않는다.
 //! - 요청을 보는 순서(앞에서 걸리면 뒤는 보지 않는다): 경로 404 → `Host` 404 → `allow_from` 403 → (OAuth 길) → 토큰 401 → `Origin`·`Sec-Fetch-Site` 403
 //!   → POST 가 아니면 405 → 모르는 `MCP-Protocol-Version` 400 → 본문 64KB 초과 413 → 양 제한 429.
 //!   401 의 `WWW-Authenticate` 는 OAuth 가 있을 때만 붙인다(보호 자원 정보 주소).
 //! - POST 하나에 JSON-RPC 메시지 하나. 요청이면 `application/json` 답 하나, 알림이면 202. SSE 와 세션 id 는 쓰지 않는다.
 //! - 전역 잠금은 없다. 틀린 토큰은 그 요청만 401 이고 자식도 API 도 건드리지 않는다. 제한은 둘이고 서로 섞이지 않는다:
-//!   토큰이 틀린 요청(토큰 길의 실패 포함)은 분당 30회를 넘으면 그 뒤 틀린 요청에만 429, 토큰이 맞는 요청은 분당 60회와 동시 4개. 손님 등록은 분당 10회.
+//!   토큰이 틀린 요청(토큰 길의 실패 포함)은 분당 30회를 넘으면 그 뒤 틀린 요청에만 429, 토큰이 맞는 요청은 앱마다 분당 60회(앱 설정 `per_day` 가 있으면
+//!   하루(UTC, 한국 시각 9시에 다시 셈)에도 그만큼), 동시 자식은 모두 합쳐 4개. 손님 등록은 분당 10회.
 //! - 자식(`engram-cli`)은 환경을 물려받지 않는다(PATH, HOME, 설정 경로, 그 부름의 토큰, 작업판 쓰기에 `thread` 를 주면 그 세션만). 60초를 넘기면 죽인다.
 //!   자식의 stderr 는 답에 싣지 않고 이 서버의 로그에만 남긴다. 도구 결과는 100,000자에서 자른다.
-//! - 로그는 토큰이 맞은 요청마다 한 줄(시각, 요청 이름, 상태 코드, 걸린 시간, 답 글자 수)이다. 검색어, 번호, 토큰, 상대 주소는 적지 않는다.
-//!   허락 화면의 허락·거절은 기기 이름과 함께 한 줄. 토큰이 틀렸거나 경로가 틀린 요청은 분마다 한 줄로 묶는다.
+//! - 로그는 토큰이 맞은 요청마다 한 줄(시각, 앱, 요청 이름, 상태 코드, 걸린 시간, 답 글자 수)이다. 검색어, 번호, 토큰, 상대 주소는 적지 않는다.
+//!   허락 화면의 허락·거절은 앱과 기기 이름과 함께 한 줄. 토큰이 틀렸거나 경로가 틀린 요청은 분마다 한 줄로 묶는다.
+//! - 허락 화면은 허락·거절 뒤 303 이 아니라 바로 넘어가는 작은 화면(`<meta http-equiv="refresh">`)으로 돌려보낸다. 폼 전송 뒤의 넘김은 CSP `form-action` 이
+//!   모든 단계를 보므로, 돌아갈 곳이 다시 다른 곳으로 넘기는 앱(제미나이의 중계 주소 등)에서 막힌다.
+//! - `--new-key`(앱 고정 키 `emk_`)와 `--new-secret`(미리 등록한 손님의 비밀 `ems_`)은 새 값과 설정에 적을 sha256 을 찍고 끝난다.
 
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
@@ -32,10 +40,12 @@ use std::process::{Command, ExitCode};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use engram_core::json::{Value, dumps, loads};
-use engram_core::url::{parse_qs, urlsplit};
-use engram_mcp::oauth::{self, ACCESS_PREFIX, Bad, Store};
-use engram_mcp::{Door, NO_CLI, Remote, VERSIONS, Writer, cli_path, handle, label};
+use engram_core::url::{parse_qs, unquote, urlsplit};
+use engram_mcp::oauth::{self, ACCESS_PREFIX, Bad, CLAUDE, SECRET_PREFIX, Store};
+use engram_mcp::{Door, NO_CLI, REMOTE_READS, REMOTE_WORK, Remote, VERSIONS, Writer, cli_path, handle, label};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::http::request::Parts;
@@ -45,7 +55,24 @@ use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
-const USAGE: &str = "usage: engram-mcp-http [-h] --config CONFIG";
+const USAGE: &str = "usage: engram-mcp-http [-h] (--config CONFIG | --new-key | --new-secret)";
+/// 앱 고정 키의 머리.
+const KEY_PREFIX: &str = "emk_";
+/// 앱 설정 칸. 모르는 칸(틀린 철자 등)이 있으면 띄우지 않는다.
+const APP_KEYS: [&str; 12] = [
+    "label",
+    "read_token_file",
+    "actor",
+    "write_token_file",
+    "redirect_uris",
+    "key_sha256",
+    "client_id",
+    "client_secret_sha256",
+    "rotate_refresh",
+    "tools",
+    "per_day",
+    "off",
+];
 const PATHS: [&str; 2] = ["/mcp", "/"];
 const PRM: &str = "/.well-known/oauth-protected-resource";
 const OAUTH_PATHS: [&str; 5] =
@@ -61,7 +88,7 @@ const ACCEPT_WAIT: Duration = Duration::from_millis(200);
 const WHOIS_WAIT: Duration = Duration::from_secs(3);
 /// 함께 도는 자식 수. 넘으면 429.
 const CHILDREN: usize = 4;
-/// 토큰이 맞는 요청의 분당 한도.
+/// 토큰이 맞는 요청의 앱마다 분당 한도.
 const PER_MINUTE: u32 = 60;
 /// 토큰이 틀린 요청의 분당 한도. 넘으면 틀린 요청에만 429.
 const BAD_PER_MINUTE: u32 = 30;
@@ -74,7 +101,6 @@ const CONSENT_PER_MINUTE: u32 = 30;
 #[derive(Default)]
 struct Window {
     minute: u64,
-    ok: u32,
     bad: u32,
     missing: u32,
     outside: u32,
@@ -83,7 +109,6 @@ struct Window {
 }
 
 enum Seen {
-    Ok,
     Bad,
     Missing,
     Outside,
@@ -166,6 +191,27 @@ struct Conf {
     writer: Option<(String, PathBuf)>,
     allow_from: Vec<Net>,
     oauth: Option<OauthConf>,
+    /// `[mcp.apps.<이름>]`(꺼 둔 앱 포함, 이름 차례).
+    apps: Vec<AppConf>,
+}
+
+/// 설정 `[mcp.apps.<이름>]` 하나.
+#[derive(Debug, PartialEq)]
+struct AppConf {
+    name: String,
+    label: String,
+    read_token_file: PathBuf,
+    /// (이름표, work 토큰 파일)
+    writer: Option<(String, PathBuf)>,
+    /// OAuth 로 돌아갈 곳(글자 그대로). 비면 OAuth 로는 못 붙는다.
+    redirects: Vec<String>,
+    /// 고정 키(`emk_…`)의 sha256.
+    key: Option<[u8; 32]>,
+    preset: Option<oauth::Preset>,
+    rotate: bool,
+    tools: Option<Vec<String>>,
+    per_day: Option<u32>,
+    off: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -179,15 +225,72 @@ struct OauthConf {
     tailscale: String,
 }
 
+/// 앱 하나의 지금 분과 오늘(UTC 날) 요청 수.
+#[derive(Default)]
+struct Used {
+    minute: u64,
+    n: u32,
+    day: u64,
+    d: u32,
+}
+
+/// 붙는 앱 하나(첫 칸은 늘 `claude`). 이름표·토큰·도구·한도가 앱마다 따로다.
+struct Guest {
+    name: String,
+    label: String,
+    /// 읽기 토큰(remote 범위). claude 의 고정 토큰 길은 손님이 보낸 토큰을 그대로 쓴다.
+    read_token: Option<String>,
+    writer: Option<(String, String)>,
+    /// 고정 키의 sha256.
+    key: Option<[u8; 32]>,
+    tools: Option<Vec<String>>,
+    per_day: Option<u32>,
+    used: Mutex<Used>,
+}
+
+impl Guest {
+    /// 이 요청까지 지금 분에 몇 번, 오늘 몇 번.
+    fn bump(&self, minute: u64, day: u64) -> (u32, u32) {
+        let mut u = self.used.lock().unwrap_or_else(|e| e.into_inner());
+        if u.minute != minute {
+            (u.minute, u.n) = (minute, 0);
+        }
+        if u.day != day {
+            (u.day, u.d) = (day, 0);
+        }
+        u.n += 1;
+        u.d += 1;
+        (u.n, u.d)
+    }
+
+    fn open(&self, tool: &str) -> bool {
+        self.tools.as_ref().is_none_or(|t| t.iter().any(|x| x == tool))
+    }
+
+    /// 허락 화면에 보일 이 앱의 범위.
+    fn scope(&self) -> String {
+        let mut out = String::new();
+        match &self.tools {
+            None => out.push_str("<li>읽기: 찾기, 항목, 일정, 할 일, 시작 안내(민감 태그와 가린 영역 빼고)</li>"),
+            Some(t) => out.push_str(&format!("<li>도구: {}</li>", esc(&t.join(", ")))),
+        }
+        if let Some((actor, _)) = &self.writer
+            && REMOTE_WORK.iter().any(|n| self.open(n))
+        {
+            out.push_str(&format!("<li>쓰기: 작업판 일 만들기, 잡기, 글, 끝내기(이름표 {})</li>", esc(actor)));
+        }
+        out
+    }
+}
+
 struct App {
     cli: PathBuf,
     config: String,
     /// 바깥 이름(소문자). `Host` 가 이것과 같아야 한다.
     host: String,
     sha: Option<[u8; 32]>,
-    /// OAuth 손님의 읽기 토큰(remote 범위).
-    read_token: Option<String>,
-    writer: Option<(String, String)>,
+    /// 첫 칸은 `claude`(`[mcp]` 의 읽기 토큰·이름표), 그 뒤는 켜진 `[mcp.apps.*]`.
+    guests: Vec<Guest>,
     allow_from: Vec<Net>,
     oauth: Option<Oauth>,
     slots: Arc<Semaphore>,
@@ -212,7 +315,6 @@ impl App {
             *w = Window { minute: now, ..Window::default() };
         }
         let n = match seen {
-            Seen::Ok => &mut w.ok,
             Seen::Bad => &mut w.bad,
             Seen::Missing => &mut w.missing,
             Seen::Outside => &mut w.outside,
@@ -233,6 +335,27 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
     let raw = headers.get("authorization")?.to_str().ok()?.strip_prefix("Bearer ")?;
     let hex = raw.strip_prefix("egt_")?;
     (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).then_some(raw)
+}
+
+/// `Authorization: Bearer emk_<소문자 16진수 64자>`(앱 고정 키).
+fn app_key(headers: &HeaderMap) -> Option<&str> {
+    let raw = headers.get("authorization")?.to_str().ok()?.strip_prefix("Bearer ")?;
+    let hex = raw.strip_prefix(KEY_PREFIX)?;
+    (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).then_some(raw)
+}
+
+/// 토큰 길의 `Authorization: Basic`(RFC 6749 2.3.1, id 와 비밀은 폼 글자로 적은 뒤 base64). 머리가 없으면 None, 모양이 틀리면 Err.
+fn basic(headers: &HeaderMap) -> Result<Option<(String, String)>, ()> {
+    let Some(v) = headers.get("authorization") else { return Ok(None) };
+    let v = v.to_str().map_err(|_| ())?;
+    let Some((scheme, rest)) = v.split_once(' ') else { return Err(()) };
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return Err(());
+    }
+    let raw = String::from_utf8(STANDARD.decode(rest.trim()).map_err(|_| ())?).map_err(|_| ())?;
+    let (id, secret) = raw.split_once(':').ok_or(())?;
+    let form = |s: &str| unquote(&s.replace('+', " "));
+    Ok(Some((form(id), form(secret))))
 }
 
 /// `Authorization: Bearer ema_…`(OAuth 접근 토큰). 모양은 `Store::check` 가 본다.
@@ -291,8 +414,8 @@ impl Reply {
     }
 }
 
-/// 토큰까지 맞은 요청의 답. `(상태, 본문, 로그에 적을 이름)`. `token` 은 자식의 읽기 토큰이다.
-async fn call(app: &Arc<App>, head: &Parts, body: Option<Bytes>, token: String) -> (StatusCode, String, &'static str) {
+/// 토큰까지 맞은 요청의 답. `(상태, 본문, 로그에 적을 이름)`. `guest` 는 `app.guests` 의 자리, `token` 은 자식의 읽기 토큰이다.
+async fn call(app: &Arc<App>, head: &Parts, body: Option<Bytes>, guest: usize, token: String) -> (StatusCode, String, &'static str) {
     let no = |code: StatusCode| (code, String::new(), "-");
     if from_browser(&head.headers) {
         return no(StatusCode::FORBIDDEN);
@@ -306,13 +429,15 @@ async fn call(app: &Arc<App>, head: &Parts, body: Option<Bytes>, token: String) 
         return no(StatusCode::BAD_REQUEST);
     }
     let Some(body) = body else { return no(StatusCode::PAYLOAD_TOO_LARGE) };
-    if app.count(Seen::Ok) > PER_MINUTE {
+    let g = &app.guests[guest];
+    let (minute, day) = g.bump(app.started.elapsed().as_secs() / 60, now() / 86400);
+    if minute > PER_MINUTE || g.per_day.is_some_and(|max| day > max) {
         return no(StatusCode::TOO_MANY_REQUESTS);
     }
     // 자리는 자식이 끝날 때까지 쥔다. 손님이 끊겨도 자식은 끝까지(60초 안에) 돌기 때문이다
     let Ok(slot) = app.slots.clone().try_acquire_owned() else { return no(StatusCode::TOO_MANY_REQUESTS) };
-    let writer = app.writer.as_ref().map(|(actor, token)| Writer { actor: actor.clone(), token: token.clone() });
-    let (app, remote) = (app.clone(), Remote { token, config: app.config.clone(), writer });
+    let writer = g.writer.as_ref().map(|(actor, token)| Writer { actor: actor.clone(), token: token.clone() });
+    let (app, remote) = (app.clone(), Remote { token, config: app.config.clone(), writer, tools: g.tools.clone() });
     let done = tokio::task::spawn_blocking(move || {
         let _slot = slot;
         let door = Door { cli: &app.cli, remote: Some(&remote) };
@@ -351,19 +476,32 @@ fn oauth_public(app: &App, o: &Oauth, head: &Parts, body: Option<Bytes>) -> Repl
         let Ok(parsed) = std::str::from_utf8(&body).map_err(|_| ()).and_then(|t| loads(t).map_err(|_| ())) else {
             return Reply::oauth_error(StatusCode::BAD_REQUEST, "invalid_client_metadata");
         };
-        return match store.register(&parsed, &o.conf.redirects, now()) {
-            Ok(v) => {
+        return match store.register(&parsed, &o.conf, now()) {
+            Ok((v, name)) => {
                 if let Err(e) = store.save() {
                     eprintln!("engram-mcp-http: {e}");
                 }
-                eprintln!("{} 손님 등록", stamp());
+                eprintln!("{} 손님 등록 {name}", stamp());
                 Reply::json(StatusCode::CREATED, &v)
             }
-            Err(Bad(e)) => Reply::oauth_error(StatusCode::BAD_REQUEST, e),
+            Err(Bad(e)) => {
+                if e == "invalid_redirect_uri" {
+                    // 주인이 이 값을 보고 그 앱 칸의 redirect_uris 에 그대로 적는다
+                    eprintln!("{} 손님 등록 거절 돌아갈 곳 {}", stamp(), refused(&parsed));
+                }
+                Reply::oauth_error(StatusCode::BAD_REQUEST, e)
+            }
         };
     }
     let Ok(text) = std::str::from_utf8(&body) else { return Reply::oauth_error(StatusCode::BAD_REQUEST, "invalid_request") };
-    match store.token(&parse_qs(text), &o.conf, now()) {
+    let Ok(basic) = basic(&head.headers) else {
+        drop(store);
+        if app.count(Seen::Bad) > BAD_PER_MINUTE {
+            return Reply::empty(StatusCode::TOO_MANY_REQUESTS);
+        }
+        return Reply::oauth_error(StatusCode::UNAUTHORIZED, "invalid_client").with("www-authenticate", "Basic".to_owned());
+    };
+    match store.token(&parse_qs(text), basic.as_ref().map(|(i, s)| (i.as_str(), s.as_str())), &o.conf, now()) {
         Ok(v) => {
             if let Err(e) = store.save() {
                 eprintln!("engram-mcp-http: {e}");
@@ -376,9 +514,25 @@ fn oauth_public(app: &App, o: &Oauth, head: &Parts, body: Option<Bytes>) -> Repl
                 return Reply::empty(StatusCode::TOO_MANY_REQUESTS);
             }
             let code = if e == "invalid_client" { StatusCode::UNAUTHORIZED } else { StatusCode::BAD_REQUEST };
-            Reply::oauth_error(code, e)
+            let r = Reply::oauth_error(code, e);
+            if e == "invalid_client" && basic.is_some() { r.with("www-authenticate", "Basic".to_owned()) } else { r }
         }
     }
+}
+
+/// 등록을 거절한 돌아갈 곳(로그 한 줄). 보이는 ASCII 만, 넷까지, 하나에 300자까지.
+fn refused(body: &Value) -> String {
+    let Value::Dict(d) = body else { return "없음".to_owned() };
+    let Some(Value::List(l)) = d.get("redirect_uris") else { return "없음".to_owned() };
+    let shown: Vec<String> = l
+        .iter()
+        .take(4)
+        .map(|v| match v {
+            Value::Str(s) => s.chars().filter(|c| c.is_ascii_graphic()).take(300).collect(),
+            _ => "?".to_owned(),
+        })
+        .collect();
+    if shown.is_empty() { "없음".to_owned() } else { shown.join(" ") }
 }
 
 fn stamp() -> String {
@@ -405,20 +559,24 @@ async fn serve(app: Arc<App>, req: Request<Incoming>) -> Result<Response<Full<By
     if let Some(o) = app.oauth.as_ref().filter(|_| OAUTH_PATHS.contains(&path)) {
         return Ok(oauth_public(&app, o, &head, body).response());
     }
+    // (앱 자리, 자식의 읽기 토큰)
     let child = if let Some(sha) = &app.sha
         && let Some(token) = bearer(&head.headers).filter(|t| same(sha, &Sha256::digest(t.as_bytes())))
     {
-        Some(token.to_owned())
-    } else if let Some(token) = access(&head.headers)
-        && app.store().is_some_and(|s| s.check(token, now()))
-    {
-        app.read_token.clone()
+        Some((0, token.to_owned()))
+    } else if let Some(key) = app_key(&head.headers) {
+        let digest = Sha256::digest(key.as_bytes());
+        app.guests.iter().position(|g| g.key.is_some_and(|k| same(&k, &digest))).and_then(|i| Some((i, app.guests[i].read_token.clone()?)))
+    } else if let Some(token) = access(&head.headers) {
+        let at = app.store().and_then(|s| s.check(token, now()).and_then(|name| app.guests.iter().position(|g| g.name == name)));
+        at.and_then(|i| Some((i, app.guests[i].read_token.clone()?)))
     } else {
         None
     };
-    let reply = if let Some(token) = child {
-        let (code, text, name) = call(&app, &head, body, token).await;
-        eprintln!("{} {name} {} {}ms {}자", stamp(), code.as_u16(), t0.elapsed().as_millis(), text.chars().count());
+    let reply = if let Some((guest, token)) = child {
+        let (code, text, name) = call(&app, &head, body, guest, token).await;
+        let who = &app.guests[guest].name;
+        eprintln!("{} {who} {name} {} {}ms {}자", stamp(), code.as_u16(), t0.elapsed().as_millis(), text.chars().count());
         let mut r = Reply { code, ctype: None, body: text, head: Vec::new() };
         if code == StatusCode::OK {
             r.ctype = Some("application/json");
@@ -477,8 +635,13 @@ fn device_of(tailscale: &str, ip: IpAddr, devices: &[String]) -> Result<String, 
 }
 
 fn page(code: StatusCode, title: &str, inner: &str) -> Reply {
+    page_with(code, title, inner, "")
+}
+
+/// `more` 는 `<head>` 에 더할 것(이미 글자를 가린 것)이다.
+fn page_with(code: StatusCode, title: &str, inner: &str, more: &str) -> Reply {
     let body = format!(
-        "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+        "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">{more}\
          <title>{t}</title><style>body{{font:16px/1.5 -apple-system,system-ui,sans-serif;margin:0;padding:24px;max-width:560px}}\
          h1{{font-size:20px;margin:0 0 16px}}ul{{padding-left:20px}}li{{margin:4px 0}}.row{{display:flex;gap:12px;margin-top:24px}}\
          button{{font:inherit;min-height:44px;padding:0 20px;border-radius:8px;border:1px solid #888;background:#fff;color:#111}}\
@@ -492,19 +655,22 @@ fn page(code: StatusCode, title: &str, inner: &str) -> Reply {
 
 /// 허락 화면 답의 보안 머리. 다른 사이트가 이 화면을 틀에 넣어 누르게 하지 못하게 한다.
 /// `Referrer-Policy` 는 `same-origin` 이다. `no-referrer` 면 브라우저가 허락 글(POST)에 `Origin: null` 을 붙여(Fetch 표준)
-/// `Origin` 검사에 늘 막힌다. `same-origin` 은 같은 곳에만 주소를 보내니, 돌아가는 claude.ai 에는 허락 화면 주소가 가지 않는다.
-fn guarded(r: Reply, redirects: &[String]) -> Reply {
-    let targets: Vec<String> = redirects
-        .iter()
-        .filter_map(|u| {
-            let s = urlsplit(u).ok()?;
-            Some(format!("{}://{}", s.scheme?, s.netloc?))
-        })
-        .collect();
+/// `Origin` 검사에 늘 막힌다. `same-origin` 은 같은 곳에만 주소를 보내니, 돌아가는 앱에는 허락 화면 주소가 가지 않는다.
+/// 폼은 이 화면에만 보낸다(`form-action 'self'`). 앱으로 돌아가는 것은 폼의 넘김이 아니라 [`relay`] 화면이 한다.
+fn guarded(r: Reply) -> Reply {
     r.with("x-frame-options", "DENY".to_owned()).with("referrer-policy", "same-origin".to_owned()).with(
         "content-security-policy",
-        format!("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' {}", targets.join(" ")),
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'".to_owned(),
     )
+}
+
+/// 허락·거절 뒤 앱으로 바로 넘기는 화면. 303 으로 넘기면 브라우저가 그 뒤의 넘김(앱의 중계 주소가 또 넘기는 것)까지
+/// `form-action` 으로 보고 막는다(제미나이 포럼에 같은 일이 적혀 있다). 이 화면은 폼 전송의 넘김이 아니라 새 이동이라 막히지 않는다.
+fn relay(to: &str, allow: bool) -> Reply {
+    let u = esc(to);
+    let title = if allow { "허락했어요" } else { "거절했어요" };
+    let more = format!("<meta http-equiv=\"refresh\" content=\"0;url={u}\">");
+    guarded(page_with(StatusCode::OK, title, &format!("<p><a href=\"{u}\">돌아가기</a></p>"), &more))
 }
 
 /// 허락 화면(tailnet 안). GET 은 요청을 보고 화면을, POST 는 등록 기기에서 누른 허락·거절을 받는다.
@@ -521,25 +687,26 @@ async fn consent(app: Arc<App>, req: Request<Incoming>) -> Result<Response<Full<
     if app.count(Seen::Consent) > CONSENT_PER_MINUTE {
         return Ok(Reply::empty(StatusCode::TOO_MANY_REQUESTS).response());
     }
-    let wrong = |code, why: &str| guarded(page(code, "Claude 연결", &format!("<p>{}</p>", esc(why))), &o.conf.redirects);
+    let wrong = |code, why: &str| guarded(page(code, "Engram 연결", &format!("<p>{}</p>", esc(why))));
     let reply = match head.method {
         Method::GET => {
             let q = parse_qs(head.uri.query().unwrap_or(""));
             let mut store = o.store.lock().unwrap_or_else(|e| e.into_inner());
             match store.ask(&q, &o.conf, now()) {
                 Ok(id) => {
-                    let back = store.asked(&id, now()).and_then(|a| urlsplit(&a.redirect).ok()?.hostname()).unwrap_or_default();
-                    let write = app.writer.as_ref().map_or(String::new(), |(actor, _)| {
-                        format!("<li>쓰기: 작업판 일 만들기, 잡기, 글, 끝내기(이름표 {})</li>", esc(actor))
-                    });
+                    let asked = store.asked(&id, now());
+                    let back = asked.and_then(|a| urlsplit(&a.redirect).ok()?.hostname()).unwrap_or_default();
+                    let guest = asked.and_then(|a| app.guests.iter().find(|g| g.name == a.app)).unwrap_or(&app.guests[0]);
                     let inner = format!(
-                        "<p>돌아갈 곳: <b>{}</b></p><p>방금 Claude 에서 직접 연결을 누른 게 아니면 거절하세요.</p><ul><li>읽기: 찾기, 항목, 일정, 할 일, 시작 안내(민감 태그와 가린 영역 빼고)</li>{write}</ul>\
+                        "<p>돌아갈 곳: <b>{}</b></p><p>방금 {label} 에서 직접 연결을 누른 게 아니면 거절하세요.</p><ul>{}</ul>\
                          <form method=\"post\" action=\"{AUTHORIZE}\"><input type=\"hidden\" name=\"req\" value=\"{}\"><div class=\"row\">\
                          <button class=\"pri\" name=\"decision\" value=\"allow\">허락</button><button name=\"decision\" value=\"deny\">거절</button></div></form>",
                         esc(&back),
-                        esc(&id)
+                        guest.scope(),
+                        esc(&id),
+                        label = esc(&guest.label)
                     );
-                    guarded(page(StatusCode::OK, "Claude 연결 허락", &inner), &o.conf.redirects)
+                    guarded(page(StatusCode::OK, &format!("{} 연결 허락", guest.label), &inner))
                 }
                 Err(why) => wrong(StatusCode::BAD_REQUEST, why),
             }
@@ -574,9 +741,9 @@ async fn consent(app: Arc<App>, req: Request<Incoming>) -> Result<Response<Full<
             let allow = decision == "allow";
             let to = o.store.lock().unwrap_or_else(|e| e.into_inner()).decide(&id, allow, &o.conf, now());
             match to {
-                Ok(to) => {
-                    eprintln!("{} {} {name}", stamp(), if allow { "허락" } else { "거절" });
-                    Reply::empty(StatusCode::SEE_OTHER).with("location", to)
+                Ok((to, which)) => {
+                    eprintln!("{} {} {which} {name}", stamp(), if allow { "허락" } else { "거절" });
+                    relay(&to, allow)
                 }
                 Err(why) => wrong(StatusCode::BAD_REQUEST, why),
             }
@@ -586,16 +753,32 @@ async fn consent(app: Arc<App>, req: Request<Incoming>) -> Result<Response<Full<
     Ok(reply.response())
 }
 
-fn config_arg(mut it: impl Iterator<Item = String>) -> Result<Option<String>, String> {
+#[derive(Debug, PartialEq)]
+enum Cmd {
+    Help,
+    Serve(String),
+    /// 새 값을 만들 머리(`emk_` 나 `ems_`)와 설정에 적을 칸 이름.
+    New(&'static str, &'static str),
+}
+
+fn config_arg(mut it: impl Iterator<Item = String>) -> Result<Cmd, String> {
     let mut config = None;
+    let mut new = None;
     while let Some(a) = it.next() {
         match a.as_str() {
-            "-h" | "--help" => return Ok(None),
+            "-h" | "--help" => return Ok(Cmd::Help),
             "--config" => config = Some(it.next().ok_or("argument --config: expected one argument")?),
+            "--new-key" => new = Some(Cmd::New(KEY_PREFIX, "key_sha256")),
+            "--new-secret" => new = Some(Cmd::New(SECRET_PREFIX, "client_secret_sha256")),
             other => return Err(format!("unrecognized arguments: {other}")),
         }
     }
-    Ok(Some(config.ok_or("the following arguments are required: --config")?))
+    match (config, new) {
+        (None, Some(n)) => Ok(n),
+        (Some(c), None) => Ok(Cmd::Serve(c)),
+        (Some(_), Some(_)) => Err("--config 와 --new-key·--new-secret 은 함께 쓰지 않음".to_owned()),
+        (None, None) => Err("the following arguments are required: --config".to_owned()),
+    }
 }
 
 /// `http://127.0.0.1:<포트>` 의 포트.
@@ -608,6 +791,29 @@ fn https_origin(s: &str) -> bool {
     urlsplit(s).is_ok_and(|u| {
         u.scheme.as_deref() == Some("https") && u.hostname().is_some() && u.port().is_ok() && u.path.is_empty() && u.query.is_none()
     }) && !s.contains('@')
+}
+
+/// 16진수 64자(sha256).
+fn sha_hex(hex: &str, key: &str) -> Result<[u8; 32], String> {
+    let mut sha = [0u8; 32];
+    if hex.len() != 64 || !hex.is_ascii() {
+        return Err(format!("설정 {key} 는 16진수 64자"));
+    }
+    for (i, b) in sha.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| format!("설정 {key} 는 16진수 64자"))?;
+    }
+    Ok(sha)
+}
+
+/// 돌아갈 곳 하나. https 이고, 이름이 있고, 보이는 ASCII 만이고, 조각(`#`)·별표·따옴표·꺾쇠가 없다(허락 뒤 화면의 주소 칸에 그대로 들어간다).
+fn redirect_ok(r: &str) -> bool {
+    r.starts_with("https://")
+        && r.bytes().all(|b| b.is_ascii_graphic() && !b"#*\"'<>\\`{}|^".contains(&b))
+        && urlsplit(r).is_ok_and(|u| u.hostname().is_some() && u.port().is_ok() && !u.netloc.unwrap_or_default().contains('@'))
+}
+
+fn actor_ok(a: &str) -> bool {
+    a.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.()".contains(&b))
 }
 
 fn strings(v: Option<&toml::Value>, key: &str) -> Result<Option<Vec<String>>, String> {
@@ -633,21 +839,9 @@ fn mcp_conf(raw: &toml::Table) -> Result<Conf, String> {
     if host.is_empty() {
         return Err("설정 mcp.host 가 비었음".to_owned());
     }
-    let sha = match maybe("token_sha256")? {
-        None => None,
-        Some(hex) => {
-            let mut sha = [0u8; 32];
-            if hex.len() != 64 || !hex.is_ascii() {
-                return Err("설정 mcp.token_sha256 은 16진수 64자".to_owned());
-            }
-            for (i, b) in sha.iter_mut().enumerate() {
-                *b = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| "설정 mcp.token_sha256 은 16진수 64자")?;
-            }
-            Some(sha)
-        }
-    };
+    let sha = maybe("token_sha256")?.map(|hex| sha_hex(&hex, "mcp.token_sha256")).transpose()?;
     let writer = match (maybe("actor")?, maybe("write_token_file")?) {
-        (Some(a), Some(f)) if a.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.()".contains(&b)) => Some((a, engram_core::expand(&f))),
+        (Some(a), Some(f)) if actor_ok(&a) => Some((a, engram_core::expand(&f))),
         (Some(_), Some(_)) => return Err("설정 mcp.actor 는 영문·숫자·-_.() 만".to_owned()),
         (None, None) => None,
         _ => return Err("설정 mcp.actor 와 mcp.write_token_file 은 함께 적음".to_owned()),
@@ -684,7 +878,7 @@ fn mcp_conf(raw: &toml::Table) -> Result<Conf, String> {
                 return Err("설정 mcp.oauth.consent_url 은 mcp.url 과 다른 포트".to_owned());
             }
             let redirects = strings(t.get("redirect_uris"), "mcp.oauth.redirect_uris")?.unwrap_or_else(|| vec![CLAUDE_CALLBACK.to_owned()]);
-            if redirects.is_empty() || !redirects.iter().all(|r| r.starts_with("https://") && !r.contains(['#', ' '])) {
+            if redirects.is_empty() || !redirects.iter().all(|r| redirect_ok(r)) {
                 return Err("설정 mcp.oauth.redirect_uris 는 https 주소 목록".to_owned());
             }
             let status = raw.get("status").and_then(toml::Value::as_table);
@@ -716,10 +910,149 @@ fn mcp_conf(raw: &toml::Table) -> Result<Conf, String> {
             })
         }
     };
-    if sha.is_none() && oauth.is_none() {
-        return Err("설정 mcp.token_sha256 이나 [mcp.oauth] 가 있어야 함".to_owned());
+    let apps = apps_conf(mcp, oauth.as_ref(), writer.as_ref().map(|(a, _)| a.as_str()), sha)?;
+    if sha.is_none() && oauth.is_none() && !apps.iter().any(|a| !a.off && a.key.is_some()) {
+        return Err("설정 mcp.token_sha256 이나 [mcp.oauth] 나 앱 고정 키가 있어야 함".to_owned());
     }
-    Ok(Conf { port, host, sha, read_token_file, writer, allow_from, oauth })
+    Ok(Conf { port, host, sha, read_token_file, writer, allow_from, oauth, apps })
+}
+
+/// `[mcp.apps.<이름>]` 을 읽는다. 이름표·키·손님 id·돌아갈 곳은 앱끼리, 그리고 `[mcp]`·`[mcp.oauth]` 의 것과 겹치지 않아야 한다.
+fn apps_conf(mcp: &toml::Table, oauth: Option<&OauthConf>, actor: Option<&str>, sha: Option<[u8; 32]>) -> Result<Vec<AppConf>, String> {
+    let Some(apps) = mcp.get("apps") else { return Ok(Vec::new()) };
+    let apps = apps.as_table().ok_or("설정 mcp.apps 는 표")?;
+    let mut actors: Vec<String> = actor.into_iter().map(str::to_owned).collect();
+    let mut keys: Vec<[u8; 32]> = sha.into_iter().collect();
+    let mut redirects: Vec<String> = oauth.map(|o| o.redirects.clone()).unwrap_or_default();
+    let mut clients: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for (name, t) in apps {
+        let at = |k: &str| format!("mcp.apps.{name}.{k}");
+        if !(name.len() <= 32
+            && name.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
+            && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+            || name == CLAUDE
+        {
+            return Err(format!("설정 mcp.apps 의 이름 {name} 은 영문 소문자로 시작하는 소문자·숫자·- 32자까지(claude 빼고)"));
+        }
+        let t = t.as_table().ok_or(format!("설정 mcp.apps.{name} 은 표"))?;
+        if let Some(k) = t.keys().find(|k| !APP_KEYS.contains(&k.as_str())) {
+            return Err(format!("설정 {} 는 모르는 칸", at(k)));
+        }
+        let text = |k: &str| match t.get(k) {
+            None => Ok(None),
+            Some(v) => v
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| Some(s.to_owned()))
+                .ok_or(format!("설정 {} 는 빈 글자가 아닌 글자", at(k))),
+        };
+        let flag = |k: &str, default: bool| match t.get(k) {
+            None => Ok(default),
+            Some(v) => v.as_bool().ok_or(format!("설정 {} 는 true 나 false", at(k))),
+        };
+        let label = text("label")?.unwrap_or_else(|| name.clone());
+        if label.chars().count() > 40 || label.chars().any(char::is_control) {
+            return Err(format!("설정 {} 는 40자까지", at("label")));
+        }
+        let read_token_file =
+            engram_core::expand(&text("read_token_file")?.ok_or(format!("설정 {} 가 없음(remote 범위 토큰)", at("read_token_file")))?);
+        let writer = match (text("actor")?, text("write_token_file")?) {
+            (Some(a), Some(f)) if actor_ok(&a) => Some((a, engram_core::expand(&f))),
+            (Some(_), Some(_)) => return Err(format!("설정 {} 는 영문·숫자·-_.() 만", at("actor"))),
+            (None, None) => None,
+            _ => return Err(format!("설정 {} 와 {} 는 함께 적음", at("actor"), at("write_token_file"))),
+        };
+        if let Some((a, _)) = &writer {
+            if actors.contains(a) {
+                return Err(format!("설정 {} 의 {a} 는 다른 칸의 이름표와 같음", at("actor")));
+            }
+            actors.push(a.clone());
+        }
+        let uris = strings(t.get("redirect_uris"), &at("redirect_uris"))?.unwrap_or_default();
+        if uris.len() > 8 || !uris.iter().all(|r| redirect_ok(r)) {
+            return Err(format!("설정 {} 는 https 주소 여덟 개까지(#·*·따옴표 없이)", at("redirect_uris")));
+        }
+        if !uris.is_empty() && oauth.is_none() {
+            return Err(format!("설정 {} 는 [mcp.oauth] 가 있어야 씀", at("redirect_uris")));
+        }
+        for r in &uris {
+            if redirects.contains(r) {
+                return Err(format!("설정 {} 의 {r} 는 다른 앱의 돌아갈 곳과 같음", at("redirect_uris")));
+            }
+            redirects.push(r.clone());
+        }
+        let key = text("key_sha256")?.map(|h| sha_hex(&h, &at("key_sha256"))).transpose()?;
+        if let Some(k) = key {
+            if keys.contains(&k) {
+                return Err(format!("설정 {} 는 다른 키·토큰과 같음", at("key_sha256")));
+            }
+            keys.push(k);
+        }
+        let preset = match (text("client_id")?, text("client_secret_sha256")?) {
+            (None, None) => None,
+            (None, Some(_)) => return Err(format!("설정 {} 는 {} 와 함께 적음", at("client_secret_sha256"), at("client_id"))),
+            (Some(id), secret) => {
+                let shape = (8..=200).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+                if !shape || id.starts_with("emc_") {
+                    return Err(format!("설정 {} 는 영문·숫자·._- 8~200자(emc_ 로 시작하지 않음)", at("client_id")));
+                }
+                if uris.is_empty() {
+                    return Err(format!("설정 {} 는 {} 가 있어야 씀", at("client_id"), at("redirect_uris")));
+                }
+                if clients.contains(&id) {
+                    return Err(format!("설정 {} 는 다른 앱의 손님 id 와 같음", at("client_id")));
+                }
+                clients.push(id.clone());
+                let secret = secret
+                    .map(|h| sha_hex(&h, &at("client_secret_sha256")).map(|b| b.iter().map(|x| format!("{x:02x}")).collect()))
+                    .transpose()?;
+                Some(oauth::Preset { id, secret })
+            }
+        };
+        let tools = strings(t.get("tools"), &at("tools"))?;
+        if let Some(list) = &tools {
+            if list.is_empty() || !list.iter().all(|n| REMOTE_READS.contains(&n.as_str()) || REMOTE_WORK.contains(&n.as_str())) {
+                return Err(format!(
+                    "설정 {} 는 바깥 문 도구 이름 목록({}, {})",
+                    at("tools"),
+                    REMOTE_READS.join(", "),
+                    REMOTE_WORK.join(", ")
+                ));
+            }
+            if writer.is_none() && list.iter().any(|n| REMOTE_WORK.contains(&n.as_str())) {
+                return Err(format!("설정 {} 의 작업판 도구는 {} 가 있어야 씀", at("tools"), at("actor")));
+            }
+        }
+        let per_day = match t.get("per_day") {
+            None => None,
+            Some(v) => Some(
+                v.as_integer()
+                    .filter(|n| (1..=100_000).contains(n))
+                    .map(|n| n as u32)
+                    .ok_or(format!("설정 {} 는 1~100000", at("per_day")))?,
+            ),
+        };
+        let off = flag("off", false)?;
+        if !off && key.is_none() && uris.is_empty() {
+            return Err(format!("설정 mcp.apps.{name} 은 key_sha256 이나 redirect_uris 가 있어야 함(끄려면 off = true)"));
+        }
+        out.push(AppConf {
+            name: name.clone(),
+            label,
+            read_token_file,
+            writer,
+            redirects: uris,
+            key,
+            preset,
+            rotate: flag("rotate_refresh", true)?,
+            tools,
+            per_day,
+            off,
+        });
+    }
+    Ok(out)
 }
 
 /// 토큰 파일의 첫 줄(`egt_…`).
@@ -769,30 +1102,81 @@ fn build(config: &str) -> Result<(App, u16, Option<u16>), String> {
         Some((actor, path)) => Some((actor.clone(), token_file(path, "mcp.write_token_file")?)),
         None => None,
     };
-    if read_token.is_some() && writer.as_ref().is_some_and(|(_, w)| Some(w) == read_token.as_ref()) {
-        return Err("읽기 토큰과 쓰기 토큰은 다른 토큰이어야 함(remote 범위가 들면 API 가 쓰기를 막음)".to_owned());
+    let guest = |name: &str, label: &str, read_token, writer, key, tools, per_day| Guest {
+        name: name.to_owned(),
+        label: label.to_owned(),
+        read_token,
+        writer,
+        key,
+        tools,
+        per_day,
+        used: Mutex::default(),
+    };
+    let mut guests = vec![guest(CLAUDE, "Claude", read_token, writer, None, None, None)];
+    for a in conf.apps.iter().filter(|a| !a.off) {
+        let read = token_file(&a.read_token_file, &format!("mcp.apps.{}.read_token_file", a.name))?;
+        let writer = match &a.writer {
+            Some((actor, path)) => Some((actor.clone(), token_file(path, &format!("mcp.apps.{}.write_token_file", a.name))?)),
+            None => None,
+        };
+        guests.push(guest(&a.name, &a.label, Some(read), writer, a.key, a.tools.clone(), a.per_day));
+    }
+    // 토큰은 앱마다 따로다. 읽기 토큰과 쓰기 토큰도 따로다(remote 범위가 들면 API 가 쓰기를 막음). 하나만 끊을 수 있어야 한다
+    let mut seen: Vec<&String> = Vec::new();
+    for g in &guests {
+        for t in g.read_token.iter().chain(g.writer.iter().map(|(_, t)| t)) {
+            if seen.contains(&t) {
+                return Err(format!("토큰 파일 둘이 같은 토큰({})이어야 하지 않음. 읽기와 쓰기, 앱마다 다른 토큰을 씀", g.name));
+            }
+            seen.push(t);
+        }
     }
     let (oauth, consent_port) = match conf.oauth {
         Some(o) => {
             let a = urlsplit(&o.authorize).map_err(|_| "authorize_url")?;
             let (host, netloc) = (a.hostname().unwrap_or_default(), a.netloc.unwrap_or_default());
-            let store = Store::open(o.state.clone())?;
+            let mut store = Store::open(o.state.clone())?;
             let port = o.consent_port;
             let consent =
                 Consent { host, origin: format!("https://{}", netloc.to_ascii_lowercase()), devices: o.devices, tailscale: o.tailscale };
-            let conf = oauth::Conf { public: o.public, authorize: o.authorize, redirects: o.redirects, state: o.state };
+            let mut apps = vec![oauth::App {
+                name: CLAUDE.to_owned(),
+                label: "Claude".to_owned(),
+                redirects: o.redirects,
+                preset: None,
+                rotate: true,
+            }];
+            for a in conf.apps.iter().filter(|a| !a.off && !a.redirects.is_empty()) {
+                apps.push(oauth::App {
+                    name: a.name.clone(),
+                    label: a.label.clone(),
+                    redirects: a.redirects.clone(),
+                    preset: a.preset.clone(),
+                    rotate: a.rotate,
+                });
+            }
+            let conf = oauth::Conf { public: o.public, authorize: o.authorize, apps, state: o.state };
+            // 빠졌거나 꺼진 앱의 손님과 허락은 여기서 끊긴다
+            let (clients, grants) = store.prune(&conf);
+            if clients + grants > 0 {
+                store.save()?;
+                eprintln!("engram-mcp-http: 설정에 없는 앱의 손님 {clients}, 허락 {grants} 지움");
+            }
             (Some(Oauth { conf, consent, store: Mutex::new(store) }), Some(port))
         }
         None => (None, None),
     };
+    let off: Vec<&str> = conf.apps.iter().filter(|a| a.off).map(|a| a.name.as_str()).collect();
+    if !off.is_empty() {
+        eprintln!("engram-mcp-http: 꺼 둔 앱 {}", off.join(", "));
+    }
     let cli = cli_path().ok_or(NO_CLI)?;
     let app = App {
         cli,
         config: config.to_owned(),
         host: conf.host,
         sha: conf.sha,
-        read_token,
-        writer,
+        guests,
         allow_from: conf.allow_from,
         oauth,
         slots: Arc::new(Semaphore::new(CHILDREN)),
@@ -802,11 +1186,40 @@ fn build(config: &str) -> Result<(App, u16, Option<u16>), String> {
     Ok((app, conf.port, consent_port))
 }
 
+/// 시작 로그의 앱 하나. `claude(쓰기 claude-cloud, OAuth 허락 1)` 같은 꼴.
+fn describe(app: &App, g: &Guest) -> String {
+    let mut parts = vec![g.writer.as_ref().map_or("읽기만".to_owned(), |(a, _)| format!("쓰기 {a}"))];
+    if let Some(o) = &app.oauth
+        && o.conf.app(&g.name).is_some()
+    {
+        parts.push(format!("OAuth 허락 {}", app.store().map_or(0, |s| s.grants_of(&g.name))));
+    }
+    if g.key.is_some() {
+        parts.push("키".to_owned());
+    }
+    if let Some(t) = &g.tools {
+        parts.push(format!("도구 {}개", t.len()));
+    }
+    if let Some(n) = g.per_day {
+        parts.push(format!("하루 {n}회"));
+    }
+    format!("{}({})", g.name, parts.join(", "))
+}
+
 fn main() -> ExitCode {
     let config = match config_arg(std::env::args().skip(1)) {
-        Ok(Some(c)) => c,
-        Ok(None) => {
+        Ok(Cmd::Serve(c)) => c,
+        Ok(Cmd::Help) => {
             println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Ok(Cmd::New(prefix, key)) => {
+            // 값은 앱 설정 화면(비밀 칸)에 넣고, 설정 파일에는 sha256 만 적는다
+            let Some((value, sha)) = oauth::new_value(prefix) else {
+                eprintln!("engram-mcp-http: 난수를 못 읽음");
+                return ExitCode::from(1);
+            };
+            println!("{value}\n{key} = \"{sha}\"");
             return ExitCode::SUCCESS;
         }
         Err(m) => {
@@ -849,8 +1262,8 @@ fn main() -> ExitCode {
             eprintln!("engram-mcp-http: 허락 화면 http://{caddr}{AUTHORIZE} 듣는 중(tailnet 안에만 걸 것), 허락 {grants}개");
             tokio::spawn(accept(clistener, app.clone(), consent));
         }
-        let writes = app.writer.as_ref().map_or("없음".to_owned(), |(a, _)| a.clone());
-        eprintln!("engram-mcp-http: http://{addr}/mcp 듣는 중, 쓰기 이름표 {writes}");
+        let guests: Vec<String> = app.guests.iter().map(|g| describe(&app, g)).collect();
+        eprintln!("engram-mcp-http: http://{addr}/mcp 듣는 중, 앱 {}", guests.join(", "));
         accept(listener, app, serve).await;
         ExitCode::SUCCESS
     })
@@ -964,6 +1377,97 @@ mod tests {
         ] {
             assert!(parse(&format!("{sha}{bad}"), "", "").is_err(), "{bad}");
         }
+    }
+
+    const APP: &str = "[mcp.apps.gemini]\nread_token_file = \"/t/gemini-read\"\nactor = \"gemini\"\nwrite_token_file = \"/t/gemini-work\"\n\
+                       redirect_uris = [\"https://oauth-redirect.googleusercontent.com/r/x\"]\nrotate_refresh = false\n";
+
+    #[test]
+    fn apps_conf() {
+        let status = "[status]\nedit_devices = [\"nPHONE\"]\n";
+        let main = "actor = \"claude-cloud\"\nwrite_token_file = \"/t/work\"\n";
+        let c = parse(main, &format!("{OAUTH}{APP}"), status).unwrap();
+        let g = &c.apps[0];
+        assert_eq!(
+            (g.name.as_str(), g.label.as_str(), g.writer.clone(), g.rotate, g.key, g.off, g.tools.clone(), g.per_day),
+            ("gemini", "gemini", Some(("gemini".to_owned(), PathBuf::from("/t/gemini-work"))), false, None, false, None, None)
+        );
+        // 키만 있는 앱은 OAuth 없이도 되고, 문을 여는 유일한 길이어도 된다
+        let hex = "ab".repeat(32);
+        let keyed = format!(
+            "[mcp.apps.pickle]\nlabel = \"Pickle\"\nread_token_file = \"/t/p\"\nactor = \"pickle\"\nwrite_token_file = \"/t/pw\"\n\
+             key_sha256 = \"{hex}\"\ntools = [\"work_list\", \"work_add\"]\nper_day = 200\n"
+        );
+        let c = mcp_conf(&toml::from_str(&format!("{BASE}{keyed}")).unwrap()).unwrap();
+        assert_eq!(
+            (c.sha, c.apps[0].key.map(|k| k[0]), c.apps[0].per_day, c.apps[0].label.as_str()),
+            (None, Some(0xab), Some(200), "Pickle")
+        );
+        // 꺼 둔 앱만으로는 문을 열 수 없다
+        let off = keyed.replace("per_day = 200", "off = true");
+        assert!(mcp_conf(&toml::from_str(&format!("{BASE}{off}")).unwrap()).unwrap_err().contains("앱 고정 키"));
+        for (from, to) in [
+            ("[mcp.apps.gemini]", "[mcp.apps.claude]"),
+            ("[mcp.apps.gemini]", "[mcp.apps.Gemini]"),
+            ("[mcp.apps.gemini]", "[mcp.apps.1x]"),
+            ("rotate_refresh = false", "rotate_refresh = \"no\""),
+            ("rotate_refresh = false", "redirect_uri = \"x\""),
+            ("actor = \"gemini\"", "actor = \"claude-cloud\""),
+            ("actor = \"gemini\"\n", ""),
+            ("read_token_file = \"/t/gemini-read\"\n", ""),
+            ("/r/x\"]", "/r/x\", \"https://claude.ai/api/mcp/auth_callback\"]"),
+            ("/r/x\"]", "/r/*\"]"),
+            ("/r/x\"]", "/r/x#y\"]"),
+            ("/r/x\"]", "/r/x\\\"y\"]"),
+            ("https://oauth-redirect", "http://oauth-redirect"),
+            ("https://oauth-redirect", "https://u@oauth-redirect"),
+            ("rotate_refresh = false", "client_secret_sha256 = \"00\""),
+            ("rotate_refresh = false", "client_id = \"emc_0123456789\""),
+            ("rotate_refresh = false", "client_id = \"short\""),
+            ("rotate_refresh = false", "tools = [\"remember\"]"),
+            ("rotate_refresh = false", "tools = []"),
+            ("rotate_refresh = false", "per_day = 0"),
+            ("rotate_refresh = false", "label = \"a\\nb\""),
+        ] {
+            let app = APP.replace(from, to);
+            assert_ne!(app, APP, "{from}");
+            assert!(parse(main, &format!("{OAUTH}{app}"), status).is_err(), "{to}");
+        }
+        // 돌아갈 곳이 있는 앱은 [mcp.oauth] 가 있어야 한다. 작업판 도구는 이름표가 있어야 한다
+        assert!(parse(&format!("token_sha256 = \"{}\"\n", "0".repeat(64)), APP, "").unwrap_err().contains("[mcp.oauth]"));
+        let bare = keyed.replace("actor = \"pickle\"\nwrite_token_file = \"/t/pw\"\n", "");
+        assert!(mcp_conf(&toml::from_str(&format!("{BASE}{bare}")).unwrap()).unwrap_err().contains("actor"));
+        // 키는 앱끼리, [mcp] 토큰과 겹치지 않는다. 손님 id 도 앱끼리 겹치지 않는다
+        let twin = format!("{keyed}{}", keyed.replace("pickle]", "muse]").replace("\"pickle\"", "\"muse\""));
+        assert!(mcp_conf(&toml::from_str(&format!("{BASE}{twin}")).unwrap()).unwrap_err().contains("key_sha256"));
+        let same = format!("token_sha256 = \"{hex}\"\n{keyed}");
+        assert!(mcp_conf(&toml::from_str(&format!("{BASE}{same}")).unwrap()).unwrap_err().contains("key_sha256"));
+        let preset = APP.replace("rotate_refresh = false", "client_id = \"1234-abc.apps.example.com\"");
+        let c = parse(main, &format!("{OAUTH}{preset}"), status).unwrap();
+        assert_eq!(c.apps[0].preset, Some(oauth::Preset { id: "1234-abc.apps.example.com".to_owned(), secret: None }));
+        let other = preset.replace("gemini", "muse").replace("/r/x", "/r/y");
+        assert!(parse(main, &format!("{OAUTH}{preset}{other}"), status).unwrap_err().contains("client_id"));
+        assert_eq!(config_arg(["--new-key".to_owned()].into_iter()), Ok(Cmd::New(KEY_PREFIX, "key_sha256")));
+        assert!(config_arg(["--new-key".to_owned(), "--config".to_owned(), "x".to_owned()].into_iter()).is_err());
+    }
+
+    #[test]
+    fn basic_and_key_headers() {
+        let mut h = HeaderMap::new();
+        assert_eq!(basic(&h), Ok(None));
+        // id 와 비밀은 폼 글자로 적은 뒤 base64 다(RFC 6749 2.3.1)
+        h.insert("authorization", format!("Basic {}", STANDARD.encode("emc_a%3Ab:ems_%2B+x")).parse().unwrap());
+        assert_eq!(basic(&h), Ok(Some(("emc_a:b".to_owned(), "ems_+ x".to_owned()))));
+        for bad in ["Basic !!", "Basic", "Bearer x", &format!("Basic {}", STANDARD.encode("no-colon"))] {
+            h.insert("authorization", bad.parse().unwrap());
+            assert_eq!(basic(&h), Err(()), "{bad}");
+        }
+        let k = format!("emk_{}", "c3".repeat(32));
+        h.insert("authorization", format!("Bearer {k}").parse().unwrap());
+        assert_eq!((app_key(&h), bearer(&h)), (Some(k.as_str()), None));
+        h.insert("authorization", format!("Bearer {}", k.to_uppercase()).parse().unwrap());
+        assert_eq!(app_key(&h), None);
+        assert!(!redirect_ok("https://a.example/cb?x='1'") && redirect_ok("https://a.example:444/cb?x=1&y=2"));
     }
 
     #[test]
