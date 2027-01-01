@@ -984,6 +984,9 @@ mod mcp {
             ("search", json!({"q": "x", "area": 5})),
             ("todos", json!({"area": ["가족"]})),
             ("agenda", json!({"from": "2026-12-14", "area": null})),
+            // thread 는 바깥 문에만 있다. stdio 의 세션은 붙일 때의 환경(ENGRAM_SESSION 등)이다
+            ("work_claim", json!({"id": 1, "thread": "t1"})),
+            ("work_post", json!({"id": 1, "text": "x", "thread": "t1"})),
         ] {
             let reply = m.answer_by(&spy, &call(1, json!(name), arguments.clone())).unwrap();
             assert_eq!(reply["result"]["isError"], true, "{arguments}");

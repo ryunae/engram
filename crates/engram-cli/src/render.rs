@@ -997,6 +997,63 @@ fn part_line(it: &Value) -> R<Vec<String>> {
     Ok(vec![String::new(), format!("({}/{}쪽{more})", str_of(part), str_of(parts))])
 }
 
+/// 할 일의 작업판 칸(작업 틀 props)과 그 줄 이름. 있는 칸만 줄을 둔다.
+const WORK_PROPS: [(&str, &str); 5] = [("repo", "저장소"), ("branch", "브랜치"), ("pr", "PR"), ("result", "결과"), ("evidence", "증거")];
+
+/// 작업판 칸 줄. 할 일이 아니거나 칸이 없으면(옛 응답) 줄이 없다. 막힌 까닭(blocked_on)은 막힘·보류·결정 대기로 적는다.
+fn work_lines(it: &Value) -> R<Vec<String>> {
+    if !is(at(it, "kind")?, "task") {
+        return Ok(vec![]);
+    }
+    let Some(props @ Value::Dict(_)) = get_key(it, "props")? else { return Ok(vec![]) };
+    let mut out = Vec::new();
+    for (k, word) in WORK_PROPS {
+        let v = get_or(props, k)?;
+        if truthy(v) {
+            out.push(format!("- {word}: {}", one_line(v, 300)));
+        }
+    }
+    let why = get_or(props, "blocked_on")?;
+    if truthy(why) {
+        out.push(format!("- {}: {}", blocked_word(props)?, one_line(why, 300)));
+    }
+    Ok(out)
+}
+
+/// 최근 작업일지(바깥 문 `/item` 의 `journal`). 칸이 없으면(다른 범위, 옛 응답) 줄이 없다.
+fn journal_lines(it: &Value, owner: &Value) -> R<Vec<String>> {
+    let Some(j) = get_key(it, "journal")? else { return Ok(vec![]) };
+    let rows = items(at(j, "rows")?)?;
+    let total = num(at(j, "total")?)?;
+    let head = if total > rows.len() as i128 {
+        format!("### 작업일지 최근 {}개 (모두 {total}개)", rows.len())
+    } else {
+        "### 작업일지".to_owned()
+    };
+    let mut out = vec![String::new(), head];
+    if rows.is_empty() {
+        out.push("없음".to_owned());
+    }
+    for r in rows {
+        let when = text(r, "occurred_at")?;
+        let by = who(at(r, "created_by")?, get_key(r, "said_by")?, owner, USER);
+        out.push(format!(
+            "- {} {} | {by} | {} | id {}",
+            slice(&when, 0, 10),
+            hm(at(r, "occurred_at")?)?,
+            text(r, "title")?,
+            text(r, "id")?
+        ));
+        let body = get_or(r, "body")?;
+        if truthy(body) {
+            let more = if get_key(r, "body_cut")?.is_some_and(truthy) { " ..." } else { "" };
+            let body = format!("{}{more}", str_of(body));
+            out.extend(splitlines(&body, false).iter().map(|l| format!("  {l}")));
+        }
+    }
+    Ok(out)
+}
+
 pub fn render_item(it: &Value, owner: &Value) -> R<String> {
     let mut lines = state(it)?.into_iter();
     let head = lines.next().unwrap_or_default();
@@ -1005,10 +1062,12 @@ pub fn render_item(it: &Value, owner: &Value) -> R<String> {
         format!("{head} | {}", who(at(it, "created_by")?, get_key(it, "said_by")?, owner, USER)),
     ];
     out.extend(lines);
+    out.extend(work_lines(it)?);
     if yes(it, "body")? {
         out.push(String::new());
         out.push(s_of(at(it, "body")?)?.to_owned());
     }
+    out.extend(journal_lines(it, owner)?);
     out.extend(part_line(it)?);
     Ok(out.join("\n"))
 }

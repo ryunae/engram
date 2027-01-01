@@ -957,6 +957,62 @@ fn remote_work_list_hides_the_same_things() {
     }
 }
 
+/// remote `/item` 의 할 일 첫 쪽에는 최근 작업일지 다섯 개(오래된 것 먼저)와 그 수가 붙는다. 가린 작업일지는 싣지도 세지도 않고,
+/// 본문 끝의 그 일 연결은 뺀다. 할 일이 아니거나 read 토큰이면 붙지 않는다.
+#[test]
+fn remote_item_carries_recent_work_logs() {
+    let db = TestDb::migrated("remote_journal");
+    let tmp = Tmp::new("remote_journal");
+    let conf = common::conf(&tmp, "engram.toml", &[("engram_actors", strs(&["mybot", "user"])), ("owner_actor", s("user"))]);
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let (remote, read) = (make(&db, 1, &["remote"]), make(&db, 2, &["read"]));
+    let get = |auth: &str, path: &str| api.call("GET", path, None, &[("Authorization", auth)]);
+    let (st, out) = api.post("/project", &json!({"actor": "mybot", "name": "가게", "source_key": "proj", "subkind": "project"}));
+    assert!(st == 200 || st == 201, "{out}");
+    let add = |key: &str, title: &str| {
+        let body = json!({"actor": "mybot", "session": "door-t1", "source_key": key, "project": "가게", "items": [{"title": title}]});
+        let (st, out) = api.post("/work/add", &body);
+        assert_eq!(st, 201, "{out}");
+        ids(&out["items"])[0]
+    };
+    let write = |path: &str, key: &str, id: i64, text: &str| {
+        let body = json!({"actor": "mybot", "session": "door-t1", "source_key": key, "id": id, "text": text});
+        let (st, out) = api.post(path, &body);
+        assert_eq!(st, 200, "{path} {out}");
+    };
+    let (task, small) = (add("a1", "메뉴판 고치기"), add("a2", "가격표 고치기"));
+    write("/work/claim", "c1", task, "시작");
+    for n in 1..=5 {
+        write("/work/post", &format!("p{n}"), task, &format!("글 {n}"));
+    }
+    write("/work/post", "p6", task, "숨길 글\n비밀 내용");
+    db.scalar(&format!(
+        "do $$ begin perform set_config('engram.owner', 'on', true); end $$; \
+         update core.items set tags = array['민감'] where id = (select (j ->> 'id')::bigint \
+           from jsonb_array_elements(core.item_journal({task})) j where j ->> 'title' = '숨길 글') returning 1"
+    ))
+    .unwrap();
+    let (st, it) = get(&remote, &format!("/item?id={task}"));
+    assert_eq!(st, 200, "{it}");
+    let rows = it["journal"]["rows"].as_array().unwrap();
+    let titles: Vec<&str> = rows.iter().map(|r| r["title"].as_str().unwrap()).collect();
+    assert_eq!((it["journal"]["total"].as_i64(), titles), (Some(6), vec!["글 1", "글 2", "글 3", "글 4", "글 5"]), "{it}");
+    assert_eq!((&rows[0]["body"], &rows[0]["created_by"], &rows[0]["said_by"]), (&json!(""), &json!("mybot"), &json!("bot")), "{it}");
+    assert!(rows[0]["occurred_at"].as_str().is_some_and(|t| t.len() > 16), "{it}");
+    assert!(!it.to_string().contains("비밀") && !it.to_string().contains("숨길"), "{it}");
+    // 다섯 개보다 적으면 다 실린다. 첫 줄 뒤(스레드 줄)는 본문이고 끝의 일 연결은 빠진다
+    write("/work/claim", "c2", small, "시작\n스레드: t1");
+    let (_, it) = get(&remote, &format!("/item?id={small}"));
+    let row = &it["journal"]["rows"][0];
+    assert_eq!((it["journal"]["total"].as_i64(), &row["title"], &row["body"]), (Some(1), &json!("시작"), &json!("스레드: t1")), "{it}");
+    // read 토큰(다른 봇)의 /item 과 할 일이 아닌 항목(작업일지)에는 붙지 않는다
+    let (st, it) = get(&read, &format!("/item?id={task}"));
+    assert_eq!((st, it.get("journal")), (200, None), "{it}");
+    let (st, it) = get(&remote, &format!("/item?id={}", rows[0]["id"]));
+    assert_eq!((st, it["kind"].as_str(), it.get("journal")), (200, Some("log"), None), "{it}");
+}
+
 /// 바깥 이름표(설정 `[mcp] actor`, `[inbox] actor`)의 작업판 쓰기. 가린 프로젝트와 가린 일은 없는 것과 같은 거절이라,
 /// 일을 만들거나 잡아 보는 것으로 그것이 있는지 알 수 없다. 다른 이름표의 쓰기는 그대로다.
 #[test]

@@ -1,5 +1,5 @@
 //! 바깥 문(`engram-mcp-http`). 임시 폴더에 실행 파일 사본과 가짜 engram-cli 를 두고 빈 포트에 띄워 HTTP 로 본다.
-//! 가짜 CLI 는 부름을 적고, 받은 환경을 찍거나(status, work), 실패하거나(search, work post, 모르는 프로젝트), 긴 글을 낸다(get). API 와 DB 는 쓰지 않는다.
+//! 가짜 CLI 는 부름을 적고, 받은 환경(토큰, 폴더, 세션)을 찍거나(status, work), 실패하거나(search, work post, 모르는 프로젝트), 긴 글을 낸다(get). API 와 DB 는 쓰지 않는다.
 //! OAuth 시험의 가짜 `tailscale` 은 whois 에 기기 둘(등록한 폰, 등록 안 한 상자)을 답한다.
 //! 거르기(민감 글, 휴지통, 지운 번호)는 API 가 한다. 그 시험은 engram-api 의 `remote_api.rs` 다.
 
@@ -68,7 +68,7 @@ impl Door {
                    *--project=가린*) echo \"## 그런 프로젝트가 없어요: 가린\"; echo \"10.0.0.1\" >&2; exit 3 ;;\n\
                    *--project=없는*) echo '{{\"error\": \"unknown_project\", \"project\": \"없는\", \"candidates\": [{{\"id\": 9, \"name\": \"숨긴 곳\"}}]}}'; exit 3 ;;\n\
                  esac\n\
-                 case \"$2\" in post) echo '{{\"error\": \"claimed\"}}'; echo \"http://10.0.0.1:8765\" >&2; exit 1 ;; *) echo \"token=$ENGRAM_TOKEN pwd=$(pwd)\" ;; esac ;;\nesac\n",
+                 case \"$2\" in post) echo '{{\"error\": \"claimed\"}}'; echo \"http://10.0.0.1:8765\" >&2; exit 1 ;; *) echo \"token=$ENGRAM_TOKEN pwd=$(pwd)${{ENGRAM_SESSION:+ session=$ENGRAM_SESSION}}\" ;; esac ;;\nesac\n",
                 log.display()
             ),
         )
@@ -436,6 +436,68 @@ fn writer_opens_only_the_work_board() {
             "work done --json --actor=claude-cloud --report=**결론: 됐어요** --result=https://docs.example/a --evidence=됨 -- 41",
             "work report --json --actor=claude-cloud --report=--force -- 42",
             "work post --json --actor=claude-cloud --pr=https://github.com/o/n/pull/12 --text=--actor=user -- 41"
+        ]
+    );
+}
+
+/// 손님이 고른 `thread` 는 자식의 세션(`door-` 를 붙인 값)과 작업일지 끝 줄이 된다. 이름표와 토큰은 그대로다.
+#[test]
+fn thread_becomes_the_session_and_the_last_log_line() {
+    let d = Door::with(|tmp, _| writer(tmp));
+    let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).json();
+    let tools = r["result"]["tools"].as_array().unwrap();
+    let thread = |name: &str| tools.iter().find(|t| t["name"] == name).unwrap()["inputSchema"]["properties"]["thread"].clone();
+    for name in ["work_add", "work_post", "work_claim", "work_done", "work_report"] {
+        assert_eq!(thread(name), json!({"type": "string", "pattern": "^[A-Za-z0-9._-]{1,59}$"}), "{name}");
+        let desc = tools.iter().find(|t| t["name"] == name).unwrap()["description"].as_str().unwrap().to_owned();
+        assert!(desc.contains("thread 는 이 대화를 가르는 값") && desc.ends_with(NOTE), "{desc}");
+    }
+    for name in ["search", "get", "work_list"] {
+        assert_eq!(thread(name), Value::Null, "{name}");
+    }
+    let t = "cmsg_01NsTGR5N1V5n92d5hzKGPZY94XND8V7RAgM8gjPQypTxU";
+    let session = format!("token={} pwd=/ session=door-{t}", token(3));
+    let r = d.tool("work_claim", json!({"id": 41, "thread": t, "text": "시작해요\n"}));
+    assert_eq!(text_of(&r), (json!(false), format!("{NOTE}\n{session}")));
+    let r = d.tool("work_done", json!({"id": 41, "evidence": "됨", "thread": t}));
+    assert_eq!(text_of(&r), (json!(false), format!("{NOTE}\n{session}")));
+    let r = d.tool("work_add", json!({"title": "표", "repo": "o/n", "thread": t}));
+    assert_eq!(text_of(&r), (json!(false), format!("{NOTE}\n{session}")));
+    assert_eq!(text_of(&d.tool("work_report", json!({"id": 42, "report": "보고", "thread": t}))).0, json!(false));
+    // thread 가 없으면 세션이 비어 지금과 같다. 읽기는 thread 를 받지 않는다
+    let r = d.tool("work_claim", json!({"id": 43}));
+    assert_eq!(text_of(&r), (json!(false), format!("{NOTE}\ntoken={} pwd=/", token(3))));
+    let long = "a".repeat(60);
+    for (name, arguments) in [
+        ("work_claim", json!({"id": 41, "thread": "door:x"})),
+        ("work_claim", json!({"id": 41, "thread": "https://claude.ai/x"})),
+        ("work_claim", json!({"id": 41, "thread": ""})),
+        ("work_claim", json!({"id": 41, "thread": long})),
+        ("work_claim", json!({"id": 41, "thread": 7})),
+        ("work_post", json!({"id": 41, "text": "x", "thread": "a b"})),
+        ("work_list", json!({"repo": "o/n", "thread": t})),
+        ("get", json!({"id": 41, "thread": t})),
+    ] {
+        assert_eq!(text_of(&d.tool(name, arguments.clone())), (json!(true), "칸이 맞지 않아요".to_owned()), "{name} {arguments}");
+    }
+    // 59자까지는 받는다. 글(`text`)이 있는 쓰기는 작업일지 끝 줄에 남는다
+    let most = "b".repeat(59);
+    assert_eq!(text_of(&d.tool("work_claim", json!({"id": 44, "thread": most}))).0, json!(false));
+    let r = d.tool("work_post", json!({"id": 41, "text": "고침", "thread": t}));
+    assert_eq!(text_of(&r).0, json!(true));
+    // 가짜 CLI 는 부름을 한 줄로 적으니 글 속 줄바꿈이 줄을 나눈다
+    assert_eq!(
+        d.spawned(),
+        [
+            "work claim --json --actor=claude-cloud --text=시작해요".to_owned(),
+            format!("스레드: {t} -- 41"),
+            "work done --json --actor=claude-cloud --evidence=됨 -- 41".to_owned(),
+            "work add --json --actor=claude-cloud --repo=o/n --title=표".to_owned(),
+            "work report --json --actor=claude-cloud --report=보고 -- 42".to_owned(),
+            "work claim --json --actor=claude-cloud -- 43".to_owned(),
+            "work claim --json --actor=claude-cloud -- 44".to_owned(),
+            "work post --json --actor=claude-cloud --text=고침".to_owned(),
+            format!("스레드: {t} -- 41"),
         ]
     );
 }

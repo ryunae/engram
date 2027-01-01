@@ -148,6 +148,9 @@ fn hide_or_none(remote: bool) -> String {
     if remote { hide_sql() } else { "'{}'::text[]".to_owned() }
 }
 
+/// remote `/item` 의 할 일에 붙이는 최근 작업일지 수.
+const REMOTE_JOURNAL: usize = 5;
+
 /// `paged(item, part)`.
 pub fn paged(item: Value, part: i128) -> R {
     let mut item = into_dict(item)?;
@@ -457,6 +460,7 @@ impl App {
     /// remote 범위의 `/item`. 가린 항목(`core.area_hidden`: 가릴 태그가 자신·프로젝트·영역·큰 영역에 붙은 것), 숨긴 기억
     /// (`core.memory_hidden`: 확인 안 된 제안 등), 휴지통(cancelled)의 노트와 일정, 없는 번호, 지운 번호는 모두 본문 없는 같은 not_found 다. 지운 기록(purged)도 붙이지 않는다.
     /// 가린 항목을 뺐으니 `areas` 에 가린 영역은 없다. `with` 에 붙은 가린 항목(가린 영역 포함)은 뺀다.
+    /// 할 일의 첫 쪽에는 최근 작업일지(`journal`, [`remote_journal`](Self::remote_journal))를 붙인다. 바깥 문 봇이 앞 봇의 글을 읽는 곳이다.
     pub async fn item_remote(&self, q: &Q) -> R {
         let (item_id, part) = (need_id(q)?, need_part(q)?);
         let hide = hide_sql();
@@ -478,7 +482,41 @@ impl App {
         if binned {
             return Err(reject("not_found"));
         }
-        paged(item, part)
+        let task = at(&item, "kind")? == &Value::str("task");
+        let mut out = into_dict(paged(item, part)?)?;
+        if task && part == 1 {
+            out.insert("journal".into(), self.remote_journal(item_id, &hide).await?);
+        }
+        Ok(Value::Dict(out))
+    }
+
+    /// 할 일 하나의 최근 작업일지 [`REMOTE_JOURNAL`]개(오래된 것 먼저)와 그 수(`total`). 작업일지 하나하나도 항목과 같은 규칙으로 가린다
+    /// (`core.area_hidden`): 가린 것은 싣지도 세지도 않는다. 본문 끝의 그 일 연결(`[[#id]]`)은 빼고 [`trim_view`] 로 자른다.
+    /// 찾기(`/find`)가 작업일지를 빼는 것은 그대로다(091).
+    async fn remote_journal(&self, item_id: i64, hide: &str) -> R {
+        let got = self
+            .sj(&format!(
+                "with j as (select v, n from jsonb_array_elements(core.item_journal({item_id})) with ordinality t(v, n) \
+                   where not core.area_hidden((v ->> 'id')::bigint, {hide})) \
+                 select jsonb_build_object('total', (select count(*) from j), \
+                   'rows', coalesce((select jsonb_agg(z.v - 'tags' - 'day' order by z.n) from (select v, n from j order by n desc limit {REMOTE_JOURNAL}) z), '[]'))"
+            ))
+            .await?;
+        let mut got = into_dict(got)?;
+        let tail = format!("[[#{item_id}]]");
+        let rows = list_of(got.get("rows").ok_or(Fail::Crash("KeyError"))?)?
+            .iter()
+            .map(|r| {
+                let mut r = dict_of(r)?.clone();
+                if let Some(Value::Str(body)) = r.get("body") {
+                    let body = body.strip_suffix(&tail).unwrap_or(body).trim_end().to_owned();
+                    r.insert("body".into(), Value::Str(body));
+                }
+                Ok(trim_view(Value::Dict(r)))
+            })
+            .collect::<R<Vec<_>>>()?;
+        got.insert("rows".into(), Value::List(rows));
+        Ok(Value::Dict(got))
     }
 
     /// 항목 하나의 지금 상태. 본문은 part 쪽(기본 1)만 주고 body_parts 에 전체 쪽 수를 적는다.
