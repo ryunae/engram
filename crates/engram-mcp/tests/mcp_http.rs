@@ -204,6 +204,7 @@ fn six_tools_and_a_bare_child() {
         ("work_claim", json!({"id": 1})),
         ("set", json!({"id": 1, "version": 1, "status": "done"})),
         ("work_done", json!({"id": 1, "evidence": "x"})),
+        ("work_report", json!({"id": 1, "report": "x"})),
     ] {
         let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}));
         assert_eq!(r.json()["error"]["code"], -32602, "{name}");
@@ -351,7 +352,20 @@ fn writer_opens_only_the_work_board() {
     let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(
         names,
-        ["search", "get", "status", "agenda", "todos", "brief", "work_list", "work_add", "work_post", "work_claim", "work_done"]
+        [
+            "search",
+            "get",
+            "status",
+            "agenda",
+            "todos",
+            "brief",
+            "work_list",
+            "work_add",
+            "work_post",
+            "work_claim",
+            "work_done",
+            "work_report"
+        ]
     );
     // 기억·접수·항목 바꾸기는 쓰기 이름표가 있어도 열지 않는다
     for (name, arguments) in [
@@ -380,7 +394,12 @@ fn writer_opens_only_the_work_board() {
         text_of(&r),
         (json!(true), format!("Engram 이 답하지 못했어요\n{NOTE}\n{{\"error\": \"unknown_project\", \"project\": \"없는\"}}"))
     );
-    // 봇이 이름표를 고르지 못하고, PR 칸은 https 주소만이다(번호면 CLI 가 자기 폴더의 git 을 본다)
+    // 다른 봇에게 넘기는 for 칸과 끝낼 때의 보고·결과 주소, 사용자 할 일에 보고만 넣기
+    assert_eq!(text_of(&d.tool("work_add", json!({"title": "넘길 일", "project": "매장", "for": "mybot"}))).0, json!(false));
+    let r = d.tool("work_done", json!({"id": 41, "evidence": "됨", "report": "**결론: 됐어요**", "result": "https://docs.example/a"}));
+    assert_eq!(text_of(&r).0, json!(false));
+    assert_eq!(text_of(&d.tool("work_report", json!({"id": 42, "report": "--force"}))).0, json!(false));
+    // 봇이 이름표를 고르지 못하고, PR 칸과 결과 주소 칸은 https 주소만이다(번호면 CLI 가 자기 폴더의 git 을 본다)
     let bad = [
         ("work_claim", json!({"id": 41, "actor": "user"})),
         ("work_add", json!({"title": "x"})),
@@ -392,6 +411,10 @@ fn writer_opens_only_the_work_board() {
         ("work_post", json!({"id": 41, "text": "x", "pr": "12"})),
         ("work_post", json!({"id": 41, "text": "x", "pr": "http://github.com/o/n/pull/12"})),
         ("work_post", json!({"id": 41, "text": "x", "pr": "https://github.com/o/n/pull/12 x"})),
+        ("work_done", json!({"id": 41, "evidence": "x", "result": "http://docs.example/a"})),
+        ("work_done", json!({"id": 41, "evidence": "x", "result": "docs.example/a"})),
+        ("work_report", json!({"id": 41})),
+        ("work_report", json!({"id": 41, "report": "x", "actor": "user"})),
     ];
     for (name, arguments) in bad {
         assert_eq!(text_of(&d.tool(name, arguments.clone())), (json!(true), "칸이 맞지 않아요".to_owned()), "{name} {arguments}");
@@ -409,6 +432,9 @@ fn writer_opens_only_the_work_board() {
             "work list --project=매장 --repo=owner/name",
             "work list --project=가린",
             "work add --json --actor=claude-cloud --project=없는 --title=x",
+            "work add --json --actor=claude-cloud --project=매장 --for=mybot --title=넘길 일",
+            "work done --json --actor=claude-cloud --report=**결론: 됐어요** --result=https://docs.example/a --evidence=됨 -- 41",
+            "work report --json --actor=claude-cloud --report=--force -- 42",
             "work post --json --actor=claude-cloud --pr=https://github.com/o/n/pull/12 --text=--actor=user -- 41"
         ]
     );

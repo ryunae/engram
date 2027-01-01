@@ -22,7 +22,8 @@ impl App {
         matches!(name, Value::Str(s) if actors.is_some_and(|list| list.iter().any(|a| a.as_str() == Some(s))))
     }
 
-    /// claim·post·done·release. force 는 소유자만 보낸다.
+    /// claim·post·done·release·report. force 는 소유자만 보낸다.
+    /// done 의 report(본문 맨 위 보고)와 result(PR 이 아닌 결과 주소), report 의 report 는 노션 「봇 규칙」의 끝 모양이다.
     pub async fn work_write(self: &Arc<Self>, op: &str, d: D) -> R {
         let w = if need_flag(&d, "force")? { self.owner(&d)? } else { self.writer(&d)? };
         let w = format!("{w}, {}", lit_str(need_session(&d)?));
@@ -36,7 +37,13 @@ impl App {
         let args = match op {
             "claim" => format!("{}, {}, {tail}", lit_int(opt_int(&d, "ttl")?), lit_bool(need_flag(&d, "force")?)),
             "post" => format!("{}, {tail}, {mine}", jsonb(d.get("fields").unwrap_or(&Value::Dict(D::new())))),
-            "done" => format!("{}, {tail}, {mine}", lit_str(need_str(&d, "evidence")?)),
+            "done" => format!(
+                "{}, {tail}, {mine}, {}, {}",
+                lit_str(need_str(&d, "evidence")?),
+                lit_opt(opt_str(&d, "report")?),
+                lit_opt(opt_str(&d, "result")?)
+            ),
+            "report" => lit_str(need_str(&d, "report")?),
             _ => format!("{tail}, {mine}"),
         };
         let out = self.sj(&format!("select core.work_{op}({w}, {item}, {args})")).await?;
@@ -131,6 +138,11 @@ impl App {
             }
             for (k, v) in dict_of(it)? {
                 row.insert(k.clone(), v.clone());
+            }
+            // 바깥 이름표가 만든 일은 맡길 봇을 안 주면 자기 몫이다(노션 「봇 규칙」: 새 봇 할 일의 담당은 그 봇).
+            // 저장소 없는 일도 작업판 일이 되어(core.work_task) 사람 할 일 목록에 섞이지 않는다
+            if outside && !row.get("for").is_some_and(py::truthy) {
+                row.insert("for".into(), Value::str(self.actor(&d)?));
             }
             row.insert("project_id".into(), project.clone());
             need_str(&row, "title")?;

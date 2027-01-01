@@ -153,6 +153,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/work/claim", WRITE),
     ("POST", "/work/post", WRITE),
     ("POST", "/work/done", WRITE),
+    ("POST", "/work/report", WRITE),
     ("POST", "/work/release", WRITE),
     // 원고
     ("GET", "/ms/children", READ),
