@@ -1,12 +1,12 @@
 ---
 name: engram-calendar
-description: Engram 일정을 캘린더와 맞출 때 쓴다. 사용자가 약속을 넣거나 고치거나, 캘린더와 DB가 다를 때, 맥 캘린더의 일정을 Engram으로 읽어 올 때 적용한다.
+description: Engram 일정을 캘린더로 보내거나, 외부 달력(구글, 아이클라우드)의 일정을 Engram 화면에 함께 보일 때 쓴다.
 disable-model-invocation: true
 ---
 
 # Engram 일정
 
-> 상태: 읽기(`engram-calendar import`)는 된다. 맥 캘린더의 일정을 Engram 일정으로 넣고 고친다. 쓰기는 `engram-calendar preview`뿐이다. 캘린더를 부르지 않고 항목도 쓰지 않는다. 결과는 항상 `held`다.
+> 상태: 읽기(`engram-calendar pull`)는 된다. 외부 달력의 일정을 일정 화면과 대시보드에 함께 보여 준다. DB에는 넣지 않는다. 쓰기는 `engram-calendar preview`뿐이다. 캘린더를 부르지 않고 항목도 쓰지 않는다. 결과는 항상 `held`다.
 
 ## 캘린더로 쓰기 (미리보기만)
 
@@ -20,30 +20,30 @@ disable-model-invocation: true
 
 항목 원본은 DB다. 화면에서 보는 기준은 고른 캘린더이고 기본은 iCloud다. Google은 고를 수 있다. 둘 다 바뀌었을 때 캘린더 값을 남기는 쓰기는 아직 없다.
 
-## 캘린더에서 읽기
+## 외부 달력 보이기
 
-`engram-calendar import --actor <이름표> [--reader <읽기 도구> [--days N] | --file <파일>] [--area <영역>] [--dry-run]`
+`engram-calendar pull [--reader <읽기 도구> [--past N] [--days N] | --file <파일>] [--skip <이름>]...`
 
-맥 캘린더(폰에서 넣은 일정 포함)를 읽어 Engram 일정으로 넣는다. 캘린더에는 쓰지 않는다. Engram이 맥 캘린더를 직접 읽지는 않는다. 읽기 도구가 낸 JSON을 받는다.
+맥의 달력 앱에 들어 있는 달력(구글, 아이클라우드 등)을 읽어 `<state_dir>/calendar.json`에 남긴다. 일정 화면(`/events`)과 대시보드가 이 파일을 읽어 Engram 일정과 함께 보여 준다. 달력에도 DB에도 쓰지 않는다. 구글 계정은 맥의 시스템 설정 > 인터넷 계정에 더하고 캘린더를 켜야 읽힌다.
+
+Engram이 달력을 직접 읽지는 않는다. 읽기 도구가 낸 JSON을 받는다. `calendar`는 「계정 이름/달력 이름」이다.
 
 ```json
 {"timezone": "Asia/Seoul", "events": [
-  {"id": "…", "title": "치과", "all_day": false, "start": "2026-12-21T15:00:00+09:00", "end": "2026-12-21T16:00:00+09:00"},
-  {"id": "…", "title": "여행", "all_day": true, "start": "2026-12-24", "end": "2026-12-26"},
-  {"id": "…", "title": "운동", "all_day": false, "occurrence": "2026-12-22", "start": "…", "end": "…"}]}
+  {"id": "…", "calendar": "iCloud/개인", "title": "치과", "all_day": false, "start": "2026-12-21T15:00:00+09:00", "end": "2026-12-21T16:00:00+09:00"},
+  {"id": "…", "calendar": "Google/업무", "title": "출장", "all_day": true, "start": "2026-12-24", "end": "2026-12-26"}]}
 ```
 
-`--reader`를 주면 `<읽기 도구> read --days N --json`으로 띄운다(기본 30일). 없으면 `--file`, 그것도 없으면 표준 입력을 읽는다. 어느 캘린더를 읽을지는 읽기 도구가 정한다. 읽기 도구가 실패하거나 JSON이 아니면 아무것도 쓰지 않는다.
+`--reader`를 주면 `<읽기 도구> read --start <오늘-N> --end <오늘+N> --json`으로 띄운다. `--past`와 `--days`의 기본은 366일이다. 없으면 `--file`, 그것도 없으면 표준 입력을 읽는다. 종일 일정의 `end`는 마지막 날이다. 반복 일정은 회차마다 한 줄로 받는다.
 
-- 같은 일정은 한 번만 넣는다. 출처 키는 `calendar:<id>`, 반복 일정은 회차마다 `calendar:<id>:<occurrence>`다. 반복 일정은 읽은 기간 안의 회차가 각각 일정 하나가 된다.
-- 다시 읽었을 때 제목, 날짜, 끝 날짜, 시작, 끝이 달라졌으면 그 칸만 고친다. 본문, 태그, 영역, 연결은 건드리지 않는다. 가져온 일정의 이 다섯 칸을 Engram에서 고치면 다음 읽기에 캘린더 값으로 돌아간다. 고칠 것은 캘린더에서 고친다.
-- 캘린더에서 지워진 일정은 Engram에서 지우지 않는다. 읽은 기간 밖으로 옮겨진 일정도 그대로 남는다.
-- Engram에서 지운 일정이 캘린더에 남아 있으면 다음 읽기에 다시 생긴다.
-- 출처 키는 이름표마다 따로다. 늘 같은 `--actor`로 돌린다. 이름표를 바꾸면 같은 일정이 한 번 더 생긴다.
-- `--area`는 새로 만드는 일정에만 영역을 붙인다. 없는 영역이면 그 일정은 실패다. 영역을 모르면 주지 않는다.
-- Engram의 구독 주소(`/calendar.ics`)를 맥 캘린더가 받고 있어도 그 일정(`…engram-<id>-<날짜>@engram`)은 다시 들이지 않는다.
-- 장소와 메모는 가져오지 않는다.
+- 읽을 때마다 파일을 통째로 바꾼다. 달력에서 고치거나 지운 일정은 다음 읽기에 그대로 따라온다. 고칠 것은 그 달력에서 고친다.
+- 읽기 도구가 실패하거나 JSON이 아니면 앞의 파일을 그대로 둔다. 3시간 넘게 새로 읽지 못하면 일정 화면에 그 사실이 뜬다.
+- `--skip`은 「계정 이름/달력 이름」에 그 글자가 든 달력을 뺀다(대소문자를 가리지 않는다). 여러 번 줄 수 있다.
+- 이름이 같은 달력이 두 계정에 있으면 계정을 붙여 보인다(「개인 | 구글」). 계정 이름이 메일 주소여도 주소는 파일에 남기지 않는다.
+- 장소와 메모는 남기지 않는다.
+- Engram의 구독 주소(`/calendar.ics`)를 맥의 달력이 받고 있어도 그 일정(`…engram-<id>-<날짜>@engram`)은 다시 보이지 않는다.
+- 화면에서만 보인다. 검색, `engram-cli agenda`, MCP, 구독 주소, DB 백업에는 없다.
 
-답은 한 줄이다: `{"read": 7, "created": 6, "updated": 0, "same": 0, "own": 1, "failed": 0, "dry_run": false}`. `own`은 Engram이 낸 일정이라 건너뛴 수다. 실패가 있으면 종료 코드 1이고 까닭은 표준 오류에 일정마다 한 줄이다. `--dry-run`은 쓰지 않고 수만 센다. 처음 돌릴 때는 `--dry-run`으로 먼저 본다.
+답은 한 줄이다: `{"read": 8, "shown": 6, "skipped": 1, "own": 1, "failed": 0, "calendars": {"가족": 1, "개인 | 구글": 5}}`. `own`은 Engram이 낸 일정이라 뺀 수다. 못 읽은 일정이 있으면 나머지는 쓰고 종료 코드 1이며, 까닭은 표준 오류에 한 줄씩이다.
 
-정해진 때에 돌리려면 `launchd/com.example.engram-calendar.plist` 견본을 쓴다(`/bin/sh ~/engram/bin/engram-calendar import …`). 읽기 도구가 맥 캘린더 접근 허락을 받아 두어야 한다.
+정해진 때에 돌리려면 `launchd/com.example.engram-calendar.plist` 견본을 쓴다. 읽기 도구가 맥의 캘린더 접근 허락을 받아 두어야 한다. 그만 보이게 하려면 작업을 끄고 `calendar.json`을 지운다.

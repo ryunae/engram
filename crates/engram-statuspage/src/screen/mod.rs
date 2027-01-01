@@ -16,6 +16,7 @@ use crate::date::{self, Date, parse_stamp};
 use crate::edits::{self, E, Op, Refused};
 use crate::opens;
 use crate::ops::{Cfg, Ops, status_of};
+use crate::outside;
 use crate::pages::{self, Doc};
 use crate::v::{R, Stop, Value, at, chars, crash, get, is, items, num, s_of, same, str_of, truthy};
 
@@ -1061,6 +1062,9 @@ fn board_page(c: &Ctx<'_>, view: &str, day: Option<Date>) -> R<Out> {
         "status" => move || ops.status(),
     ]);
     let Value::Dict(mut d) = fetch_concurrently(all)? else { return Err(crash("TypeError: d")) };
+    if let Some(period) = d.get_mut("period") {
+        *period = outside::mix(std::mem::replace(period, Value::Null), outside_file(ops).as_ref(), lo, hi)?;
+    }
     let mut drawn = Vec::new();
     for card in DAY_CARDS {
         if let Some(v) = d.shift_remove(card.key) {
@@ -1087,6 +1091,11 @@ fn board_page(c: &Ctx<'_>, view: &str, day: Option<Date>) -> R<Out> {
         d.insert(k.to_owned(), v);
     }
     page("대시보드", pages::board(&Value::Dict(d), c.tiles)?)
+}
+
+/// 외부 달력 파일. 폴더를 모르면(설정에 없으면) 쓰지 않는 것으로 본다.
+fn outside_file(ops: &Ops) -> Option<Value> {
+    ops.cfg.state_dir().ok().and_then(|sd| outside::load(&sd))
 }
 
 fn get_of(d: &Value, k: &str) -> R<Value> {
@@ -1135,8 +1144,12 @@ fn events_page(c: &Ctx<'_>) -> R<Out> {
         Ok(fetch_concurrently(jobs!["item" => || get(&item), "links" => || get(&links)]).unwrap_or(Value::Null))
     };
     let got = fetch_concurrently(jobs!["grid" => || get(&grid), "ahead" => || get(&ahead), "picked" => more])?;
-    let cal = pages::Cal { at: span, today: now, sel, pick, picked: at(&got, "picked")? };
-    page("일정", pages::calendar_page(at(&got, "grid")?, at(&got, "ahead")?, &cal)?)
+    let file = outside_file(c.ops);
+    let mix = |k: &str, lo: Date, hi: Date| outside::mix(get_of(&got, k)?, file.as_ref(), lo, hi);
+    let (grid, ahead) = (mix("grid", lo, hi)?, mix("ahead", start, start.plus(41))?);
+    let late = outside::late(file.as_ref(), date::now());
+    let cal = pages::Cal { at: span, today: now, sel, pick, picked: at(&got, "picked")?, late: &late };
+    page("일정", pages::calendar_page(&grid, &ahead, &cal)?)
 }
 
 /// `/notes` 주소의 조건을 읽은 것. 노트 한 장 화면도 주소의 `in=이름:값` 을 같은 모양으로 풀어(`in_qs`) 이것으로 읽는다(노트 1-3).

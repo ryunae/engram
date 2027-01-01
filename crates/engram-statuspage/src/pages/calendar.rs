@@ -65,6 +65,8 @@ pub struct Cal<'a> {
     pub sel: Option<Date>,
     pub pick: Option<i64>,
     pub picked: &'a Value,
+    /// 외부 달력을 한동안 못 읽었으면 그 한 줄(`outside::late`). 아니면 빈 글이다.
+    pub late: &'a str,
 }
 
 /// `(\d{4})-(\d{2})` 온전히 맞는 달. `\d` 는 유니코드 숫자다.
@@ -109,7 +111,10 @@ fn cal_href(view: Span, day: Option<Date>, ev: Option<&Value>) -> R<String> {
         q += &format!("&d={d}");
     }
     let mut href = format!("/events?{q}");
-    if let Some(ev) = ev {
+    // 외부 달력의 일정은 펼칠 것이 없다. 그날 목록으로만 간다
+    if let Some(ev) = ev
+        && out_of(ev)?.is_none()
+    {
         href = format!("{href}&e={}#{}", int_of(at(ev, "id")?)?, ev_anchor(ev)?);
     }
     Ok(e(&href))
@@ -142,7 +147,7 @@ fn cal_chip(ev: &Value, c: &Cal) -> R<String> {
     // 좁은 칸에는 「종일」을 쓰지 않는다. 이어지는 막대 모양이 그 뜻이다
     let lead = ev_lead(ev)?;
     let lead = if lead == "종일" { String::new() } else { tm(&lead) };
-    let mut cls = String::from("ev");
+    let mut cls = format!("ev{}", hue_cls(ev)?);
     if is_pick(ev, c.pick, c.sel)? {
         cls += " on";
     }
@@ -151,11 +156,12 @@ fn cal_chip(ev: &Value, c: &Cal) -> R<String> {
         cls += if n < of { " cr" } else { "" };
     }
     Ok(format!(
-        r#"<a class="{cls}" href="{}" title="{} {}{}">{lead}{}</a>"#,
+        r#"<a class="{cls}" href="{}" title="{} {}{}{}">{lead}{}</a>"#,
         cal_href(c.at, Some(Date::of(ev_on(ev)?)?), Some(ev))?,
         e(&span_or_all(ev)?),
         es(ev, "title")?,
         e(&cli::span_tail(ev)?),
+        out_word(ev)?,
         es(ev, "title")?
     ))
 }
@@ -190,7 +196,11 @@ fn cal_cell(d: Date, evs: &[&Value], lines: usize, total: usize, c: &Cal) -> R<S
     let dots = if evs.is_empty() {
         String::new()
     } else {
-        format!(r#"<span class="dots" aria-hidden="true">{}{extra}</span>"#, "<i></i>".repeat(evs.len().min(CAL_DOTS)))
+        let dot = |ev: &&Value| -> R<String> {
+            let hue = hue_cls(ev)?;
+            Ok(if hue.is_empty() { "<i></i>".to_owned() } else { format!(r#"<i class="{}"></i>"#, hue.trim_start()) })
+        };
+        format!(r#"<span class="dots" aria-hidden="true">{}{extra}</span>"#, evs.iter().take(CAL_DOTS).map(dot).collect::<R<String>>()?)
     };
     Ok(format!(
         r#"<div class="{}" data-day="{d}"><a class="dn" href="{href}" aria-label="{label}"{now}><span>{}</span></a>{chips}{more}{dots}</div>"#,
@@ -305,7 +315,15 @@ fn quick_form(ev: &Value, c: &Cal) -> R<Option<String>> {
     )))
 }
 
+/// 외부 달력의 줄. 여기서 고치거나 펼칠 것이 없어 누르는 줄이 아니다.
+fn out_row(ev: &Value) -> R<String> {
+    Ok(format!(r#"<li><div class="evt ro">{}<span>{}{}</span></div></li>"#, tm(&span_or_all(ev)?), es(ev, "title")?, ev_tail(ev)?))
+}
+
 fn cal_row(ev: &Value, c: &Cal) -> R<String> {
+    if out_of(ev)?.is_some() {
+        return out_row(ev);
+    }
     let (month, sel, pick) = (c.at, c.sel, c.pick);
     let multi = cli::multi_day(ev)?;
     // 여러 날 일정과 반복 일정은 그 줄의 날을 고른 날로 삼는다. 자세히는 고른 날의 줄(고른 날이 없으면 첫날) 하나에만 펼친다
@@ -471,7 +489,7 @@ fn cal_panel(ahead: &Value, c: &Cal) -> R<String> {
     })
 }
 
-/// 자정부터 센 분. `HH:MM` 로 시작하지 않으면 없다.
+/// 자정부터 센 분. `HH:MM` 로 시작하지 않으면 없다. 하루의 끝인 `24:00` 도 받는다.
 fn minutes(v: &Value) -> Option<i64> {
     let Value::Str(t) = v else { return None };
     let b = t.as_bytes();
@@ -479,7 +497,8 @@ fn minutes(v: &Value) -> Option<i64> {
         return None;
     }
     let n = |i: usize| i64::from(b[i] - b'0') * 10 + i64::from(b[i + 1] - b'0');
-    (n(0) < 24 && n(3) < 60).then(|| n(0) * 60 + n(3))
+    let all = n(0) * 60 + n(3);
+    (n(3) < 60 && all <= 24 * 60).then_some(all)
 }
 
 /// 시간축에 놓는 일정의 (시작 분, 끝 분). 시작 시각이 있는 하루 일정만이다. 종일·여러 날 일정은 위의 종일 줄에 놓는다.
@@ -487,7 +506,7 @@ fn timed(ev: &Value) -> R<Option<(i64, i64)>> {
     if cli::multi_day(ev)?.is_some() {
         return Ok(None);
     }
-    let Some(s) = minutes(at(ev, "starts_at")?) else { return Ok(None) };
+    let Some(s) = minutes(at(ev, "starts_at")?).filter(|s| *s < 24 * 60) else { return Ok(None) };
     let e = minutes(at(ev, "ends_at")?).filter(|e| *e > s).unwrap_or(s + WK_LONG);
     Ok(Some((s, e.max(s + WK_SHORT).min(24 * 60))))
 }
@@ -521,10 +540,12 @@ pub fn lanes(spans: &[(i64, i64)]) -> Vec<(usize, usize)> {
 fn week_block(ev: &Value, at_min: (i64, i64), lane: (usize, usize), c: &Cal) -> R<String> {
     let on = if is_pick(ev, c.pick, c.sel)? { " on" } else { "" };
     Ok(format!(
-        r#"<a class="ev tv{on}" href="{}" title="{} {}" data-s="{}" data-e="{}" data-c="{}" data-n="{}">{}{}</a>"#,
+        r#"<a class="ev tv{}{on}" href="{}" title="{} {}{}" data-s="{}" data-e="{}" data-c="{}" data-n="{}">{}{}</a>"#,
+        hue_cls(ev)?,
         cal_href(c.at, Some(Date::of(ev_on(ev)?)?), Some(ev))?,
         e(&span_or_all(ev)?),
         es(ev, "title")?,
+        out_word(ev)?,
         at_min.0,
         at_min.1,
         lane.0,
@@ -604,11 +625,16 @@ pub fn calendar_page(p: &Value, ahead: &Value, c: &Cal) -> R<String> {
     let (lo, _) = c.at.bounds()?;
     let by = cal_days(at(p, "events")?)?;
     let panel = cal_panel(ahead, c)?;
+    let late = if c.late.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<p class="unread" role="status">{} <a href="/schedule">예약 작업</a></p>"#, e(c.late))
+    };
     let month = match c.at {
         Span::Month(m) => m,
         Span::Week(lo) | Span::Days(lo) => {
             return Ok(format!(
-                r#"<h1>일정</h1><div class="calv">{}{}{}{panel}</div>"#,
+                r#"<h1>일정</h1>{late}<div class="calv">{}{}{}{panel}</div>"#,
                 week_bar(lo, c)?,
                 week_head(c.at),
                 week_cells(&by, lo, c)?
@@ -638,7 +664,7 @@ pub fn calendar_page(p: &Value, ahead: &Value, c: &Cal) -> R<String> {
         cells += &cal_cell(d, evs, CAL_CHIPS, evs.len(), c)?;
     }
     Ok(format!(
-        r#"<h1>일정</h1><div class="calv">{bar}{head}<div class="cal" data-today="{}"{}>{cells}</div>{panel}</div>"#,
+        r#"<h1>일정</h1>{late}<div class="calv">{bar}{head}<div class="cal" data-today="{}"{}>{cells}</div>{panel}</div>"#,
         c.today,
         away_attrs()
     ))
@@ -662,7 +688,8 @@ mod tests {
     #[test]
     fn clock_reads_only_whole_times() {
         assert_eq!(minutes(&Value::str("09:30:00")), Some(570));
-        assert_eq!(minutes(&Value::str("24:00")), None);
+        assert_eq!(minutes(&Value::str("24:00:00")), Some(1440));
+        assert_eq!(minutes(&Value::str("24:01")), None);
         assert_eq!(minutes(&Value::str("9:30")), None);
         assert_eq!(minutes(&Value::Null), None);
     }

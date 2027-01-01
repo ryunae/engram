@@ -1,30 +1,33 @@
-//! 일정 미리보기와 캘린더 읽기.
+//! 일정 미리보기와 외부 달력 읽기.
 //!
 //!   engram-calendar preview --id <항목 id> --action create|edit|delete   캘린더를 부르지 않고 항목도 쓰지 않는다
-//!   engram-calendar import --actor A [--reader 도구 [--days N] | --file F] [--area 영역] [--dry-run]
+//!   engram-calendar pull [--reader 도구 [--past N] [--days N] | --file F] [--skip 이름]...
 //!
-//! `import` 는 맥 캘린더를 읽는 도구가 낸 JSON(`{"timezone": .., "events": [{id, title, start, end, all_day, occurrence?}]}`)을
-//! Engram 일정으로 넣는다. 캘린더에는 쓰지 않는다. 같은 일정은 출처 키 `calendar:<id>[:<회차 날짜>]` 로 한 번만 만들고,
-//! 제목·날짜·시각이 달라졌으면 그 칸만 고친다. 읽기 도구는 `<도구> read --days N --json` 으로 부른다. 없으면 표준 입력을 읽는다.
+//! `pull` 은 맥의 달력 앱(구글, 아이클라우드)을 읽는 도구가 낸 JSON(`{"timezone": .., "events": [{id, calendar, title, start, end, all_day}]}`)을
+//! `<state_dir>/calendar.json` 에 통째로 바꿔 쓴다. 일정 화면과 대시보드가 이 파일을 읽어 Engram 일정과 함께 보여 준다.
+//! 달력에도 DB 에도 쓰지 않는다. 읽기 도구는 `<도구> read --start D --end D --json` 으로 부른다. 없으면 표준 입력을 읽는다.
 
-use std::io::Read;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 
+use engram_base::date;
+use engram_cli::Stop;
 use engram_cli::args::{Act, Arg, Nargs, Ns, Parser};
-use engram_cli::{Status, Stop};
 use engram_core::json::{self, Value};
-use engram_core::pg::lit_str;
 use engram_core::py;
-use engram_ops::pg::Pg;
 use engram_ops::{err, out};
 
 const ACTIONS: [&str; 3] = ["create", "edit", "delete"];
 const PROVIDERS: [&str; 2] = ["icloud", "google"];
 const SHOWN: [&str; 8] = ["id", "kind", "title", "day", "end_day", "starts_at", "ends_at", "version"];
 const TIMEOUT: Duration = Duration::from_secs(30);
-/// 캘린더 값을 따라가는 칸. 본문·태그·영역·연결은 Engram 에서 붙인 그대로 둔다.
-const MIRRORED: [&str; 5] = ["title", "day", "end_day", "starts_at", "ends_at"];
+/// 한 번에 읽는 기간(일). 지난 일정과 앞으로의 일정을 1년씩 읽는다. 이 밖의 달로 가면 외부 일정이 없다.
+const YEAR: i128 = 366;
 
 fn int_conv(s: &str) -> Result<Value, String> {
     py::parse_int(s).map(Value::Int).ok_or_else(|| format!("invalid int value: {}", py::repr(&Value::str(s))))
@@ -65,15 +68,14 @@ fn sub_parser(prog: &str, name: &str) -> Option<Parser> {
             Arg::opt("--action").req().choices(&ACTIONS),
             Arg::flag("--family"),
         ],
-        "import" => vec![
+        "pull" => vec![
             engram_ops::help_arg(),
             Arg::opt("--config"),
-            Arg::opt("--actor").req(),
             Arg::opt("--reader"),
-            Arg::opt("--days").conv(int_conv).default(Value::int(30)),
+            Arg::opt("--past").conv(int_conv).default(Value::int(YEAR)),
+            Arg::opt("--days").conv(int_conv).default(Value::int(YEAR)),
             Arg::opt("--file"),
-            Arg::opt("--area"),
-            Arg::flag("--dry-run"),
+            Arg::opt("--skip").append(),
         ],
         _ => return None,
     };
@@ -99,41 +101,78 @@ fn split(at: &str) -> Option<(&str, Option<&str>)> {
     }
 }
 
-/// 읽은 일정 하나의 (출처 키, 따라갈 칸). Engram 이 낸 일정이면 `None`.
-fn want(e: &Value) -> Result<Option<(String, Value)>, String> {
-    let id = text(e, "id").ok_or("id 가 없음")?;
-    // 맥 캘린더가 Engram 의 구독 주소(/calendar.ics, UID `engram-<id>-<날짜>@engram`)를 받고 있으면 그 일정은 다시 들이지 않는다
-    if id.contains("engram-") && id.ends_with("@engram") {
+/// 읽은 일정 하나에서 화면이 쓰는 칸. Engram 이 낸 일정이면 `None`. 장소와 메모는 남기지 않는다.
+fn row(e: &Value) -> Result<Option<Value>, String> {
+    // 맥의 달력이 Engram 의 구독 주소(/calendar.ics, UID `engram-<id>-<날짜>@engram`)를 받고 있으면 그 일정은 이미 화면에 있다
+    if text(e, "id").is_some_and(|id| id.contains("engram-") && id.ends_with("@engram")) {
         return Ok(None);
     }
     let (day, starts) = text(e, "start").and_then(split).ok_or("start 를 못 읽음")?;
     let (last, ends) = text(e, "end").and_then(split).ok_or("end 를 못 읽음")?;
+    let first = date::Date::parse(day).ok_or("start 를 못 읽음")?;
+    let mut until = date::Date::parse(last).ok_or("end 를 못 읽음")?;
+    if until < first {
+        return Err("end 가 start 보다 앞섬".to_owned());
+    }
     let all_day = matches!(e, Value::Dict(m) if m.get("all_day") == Some(&Value::Bool(true)));
     let starts = starts.filter(|_| !all_day);
-    // 같은 날에 시작보다 늦지 않은 끝은 Engram 이 받지 않는다(invalid_event_range). 길이가 없는 일정은 끝을 비운다
-    let ends = ends.filter(|t| !all_day && starts.is_some() && (last != day || Some(*t) > starts));
+    // 길이가 없는 일정은 끝을 비운다
+    let mut ends = ends.filter(|t| starts.is_some() && (until != first || Some(*t) > starts));
+    // 자정에 끝나는 일정은 그 전날 24:00 에 끝난 것으로 본다. 다음 날 칸에 놓이지 않는다
+    if ends == Some("00:00:00") && until > first {
+        (until, ends) = (until.plus(-1), Some("24:00:00"));
+    }
     let opt = |v: Option<&str>| v.map_or(Value::Null, Value::str);
-    let key = match text(e, "occurrence") {
-        Some(o) => format!("calendar:{id}:{o}"),
-        None => format!("calendar:{id}"),
+    Ok(Some(Value::dict([
+        ("title", Value::str(text(e, "title").unwrap_or("(제목 없음)"))),
+        ("day", Value::str(day)),
+        ("end_day", if until > first { Value::Str(until.iso()) } else { Value::Null }),
+        ("starts_at", opt(starts)),
+        ("ends_at", opt(ends)),
+    ])))
+}
+
+/// 읽기 도구의 `calendar` 칸(「계정 이름/달력 이름」)을 (계정, 달력)으로 가른다. 계정 이름이 메일 주소이면 화면과 파일에 주소를 남기지 않는다.
+fn place(raw: &str) -> (String, String) {
+    let (account, name) = raw.split_once('/').unwrap_or(("", raw));
+    let low = account.to_lowercase();
+    let known = [("icloud", "아이클라우드"), ("google", "구글"), ("gmail", "구글"), ("naver", "네이버")];
+    let who = match known.iter().find(|(k, _)| low.contains(k)) {
+        Some((_, who)) => who,
+        None => account.rsplit_once('@').map_or(account, |x| x.1),
     };
-    Ok(Some((
-        key,
-        Value::dict([
-            ("title", Value::str(text(e, "title").unwrap_or("(제목 없음)"))),
-            ("day", Value::str(day)),
-            ("end_day", opt((last != day).then_some(last))),
-            ("starts_at", opt(starts)),
-            ("ends_at", opt(ends)),
-        ]),
-    )))
+    // 계정의 기본 달력은 이름이 계정 이름이나 메일 주소와 같다(구글, 네이버). 생일 달력은 맥이 영어로 낸다
+    let name = match name {
+        "Birthdays" => "생일",
+        n if n == account || n.contains('@') || n.is_empty() => who,
+        n => n,
+    };
+    (who.to_owned(), if name.is_empty() { "달력".to_owned() } else { name.to_owned() })
+}
+
+/// 달력마다 화면에 낼 이름. 이름이 같은 달력이 다른 계정에도 있으면 계정을 붙인다(「개인 | 구글」).
+fn names(raws: &BTreeSet<&str>) -> BTreeMap<String, String> {
+    let places: Vec<_> = raws.iter().map(|r| ((*r).to_owned(), place(r))).collect();
+    let twice = |who: &str, name: &str| places.iter().any(|(_, (w, n))| n == name && w != who);
+    places
+        .iter()
+        .map(|(raw, (who, name))| {
+            (raw.clone(), if twice(who, name) && !who.is_empty() && who != name { format!("{name} | {who}") } else { name.clone() })
+        })
+        .collect()
 }
 
 /// 읽기 도구의 JSON. `--reader` 는 도구를 띄우고, `--file` 은 파일을, 둘 다 없으면 표준 입력을 읽는다.
 fn read_input(a: &Ns) -> Result<Value, String> {
     let raw = if let Some(reader) = a.str("reader") {
+        let days = |k: &str| match a.get(k) {
+            Value::Int(n) => n.to_string().parse::<i64>().ok().filter(|n| (0..=3660).contains(n)),
+            _ => None,
+        };
+        let (past, next) = (days("past").ok_or("--past 는 0~3660")?, days("days").ok_or("--days 는 0~3660")?);
+        let today = date::now_kst().date;
         let o = Command::new(reader)
-            .args(["read", "--days", &py::str_of(a.get("days")), "--json"])
+            .args(["read", "--start", &today.plus(-past).iso(), "--end", &today.plus(next).iso(), "--json"])
             .output()
             .map_err(|e| format!("읽기 도구를 못 띄움: {e}"))?;
         if !o.status.success() {
@@ -142,7 +181,7 @@ fn read_input(a: &Ns) -> Result<Value, String> {
         }
         o.stdout
     } else if let Some(file) = a.str("file") {
-        std::fs::read(file).map_err(|e| format!("{file}: {e}"))?
+        fs::read(file).map_err(|e| format!("{file}: {e}"))?
     } else {
         let mut buf = Vec::new();
         std::io::stdin().read_to_end(&mut buf).map_err(|e| e.to_string())?;
@@ -151,28 +190,42 @@ fn read_input(a: &Ns) -> Result<Value, String> {
     json::loads_bytes(&raw).map_err(|_| "읽은 것이 JSON 이 아님".to_owned())
 }
 
-/// 쓰기 하나. 거절(4xx·5xx 답)은 그 일정만 실패로 세고 다음으로 간다. 닿지 않거나 늦으면 거기서 멈춘다.
-fn write(url: &str, method: &str, path: &str, body: &Value) -> Result<Result<Value, String>, Stop> {
-    match engram_cli::http::call(url, method, path, Some(json::dumps(body, false, false).as_bytes()), TIMEOUT) {
-        Ok(v) => Ok(Ok(v)),
-        Err(Stop::Api(Status::Code(c), body)) => Ok(Err(format!("{c} {}", engram_cli::render::reason(&body).unwrap_or_default()))),
-        Err(e) => Err(e),
-    }
+/// 한 번에 바꿔 쓴다(임시 파일, 600). 쓰다 멈춰도 화면은 앞의 파일을 읽는다.
+fn save(path: &Path, v: &Value) -> Result<(), String> {
+    let tmp = path.with_extension("json.tmp");
+    OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(json::dumps(v, false, false).as_bytes()).and_then(|()| f.sync_all()))
+        .and_then(|()| fs::rename(&tmp, path))
+        .map_err(|e| format!("{} 를 못 씀 ({e})", path.display()))
 }
 
-fn import(a: &Ns, raw: &toml::Table, url: &str) -> Result<u8, String> {
-    let actor = a.str("actor").unwrap_or("");
-    let dry = a.on("dry_run");
+fn pull(a: &Ns, raw: &toml::Table) -> Result<u8, String> {
+    let state = raw.get("paths").and_then(|p| p.get("state_dir")).and_then(|v| v.as_str()).ok_or("KeyError: 'state_dir'")?;
     let doc = read_input(a)?;
     let Value::Dict(top) = &doc else { return Err("읽은 것이 사전이 아님".to_owned()) };
     let Some(Value::List(events)) = top.get("events") else { return Err("events 가 없음".to_owned()) };
-    let tz = text(&doc, "timezone");
+    let skip: Vec<String> = match a.get("skip") {
+        Value::List(v) => v.iter().map(|s| py::str_of(s).to_lowercase()).filter(|s| !s.is_empty()).collect(),
+        _ => Vec::new(),
+    };
 
-    let (mut own, mut failed) = (0, 0);
-    let mut wants = Vec::new();
+    let (mut own, mut skipped, mut failed) = (0, 0, 0);
+    let mut kept = Vec::new();
     for e in events {
-        match want(e) {
-            Ok(Some(w)) => wants.push(w),
+        let calendar = text(e, "calendar").unwrap_or("");
+        // 일부만 같아도 뺀다. 계정 이름으로도 뺄 수 있다
+        let low = calendar.to_lowercase();
+        if skip.iter().any(|s| low.contains(s.as_str())) {
+            skipped += 1;
+            continue;
+        }
+        match row(e) {
+            Ok(Some(r)) => kept.push((calendar, r)),
             Ok(None) => own += 1,
             Err(why) => {
                 err(&format!("engram-calendar: 건너뜀 ({why})"));
@@ -181,111 +234,32 @@ fn import(a: &Ns, raw: &toml::Table, url: &str) -> Result<u8, String> {
         }
     }
 
-    // 이미 넣은 일정. 출처 키는 (actor, source_key) 로 하나뿐이라 같은 이름표로 넣은 것만 본다.
-    // Engram 에서 지운(purge) 일정은 원문도 같이 지워져 여기 없다. 캘린더에 남아 있으면 다시 만들어진다.
-    let mut known = indexmap::IndexMap::new();
-    if !wants.is_empty() {
-        let keys: Vec<String> = wants.iter().map(|(k, _)| lit_str(k)).collect();
-        let rows = Pg::new(raw, None)
-            .map_err(|e| e.to_string())?
-            .json(&format!(
-                "select d.source_key as key, core.item(i.id) as item from core.documents d \
-                 join core.items i on i.document_id = d.id where d.actor = {} and d.source_key in ({})",
-                lit_str(actor),
-                keys.join(", ")
-            ))
-            .map_err(|e| e.to_string())?;
-        if let Value::List(rows) = rows {
-            for r in rows {
-                if let Value::Dict(mut r) = r
-                    && let (Some(Value::Str(k)), Some(Value::Dict(it))) = (r.shift_remove("key"), r.shift_remove("item"))
-                {
-                    known.insert(k, it);
-                }
-            }
-        }
-    }
-
-    let (mut created, mut updated, mut same) = (0, 0, 0);
-    for (key, fields) in &wants {
-        let Value::Dict(f) = fields else { continue };
-        let (method, path, body) = match known.get(key) {
-            None => {
-                let mut item: indexmap::IndexMap<String, Value> =
-                    f.iter().filter(|(_, v)| **v != Value::Null).map(|(k, v)| (k.clone(), v.clone())).collect();
-                item.insert("kind".to_owned(), Value::str("event"));
-                // 읽기 도구의 시각대. Engram 시각대와 같으면 API 가 비운다. 고칠 때는 건드리지 않는다
-                if let Some(tz) = tz.filter(|_| f["starts_at"] != Value::Null) {
-                    item.insert("tz".to_owned(), Value::str(tz));
-                }
-                if let Some(area) = a.str("area") {
-                    item.insert("areas".to_owned(), Value::List(vec![Value::str(area)]));
-                }
-                let body = Value::dict([
-                    ("actor", Value::str(actor)),
-                    ("source_key", Value::str(key)),
-                    ("said_by", Value::str("bot")),
-                    ("text", Value::Str(format!("캘린더에서 읽음: {}", py::str_of(&f["title"])))),
-                    ("items", Value::List(vec![Value::Dict(item)])),
-                ]);
-                ("POST", "/capture", body)
-            }
-            Some(it) => {
-                let changes: indexmap::IndexMap<String, Value> = MIRRORED
-                    .iter()
-                    .filter(|k| it.get(**k).unwrap_or(&Value::Null) != &f[**k])
-                    .map(|k| ((*k).to_owned(), f[*k].clone()))
-                    .collect();
-                if changes.is_empty() {
-                    same += 1;
-                    continue;
-                }
-                let body = Value::dict([
-                    ("actor", Value::str(actor)),
-                    ("id", it.get("id").cloned().unwrap_or(Value::Null)),
-                    ("expected_version", it.get("version").cloned().unwrap_or(Value::Null)),
-                    ("changes", Value::Dict(changes)),
-                ]);
-                ("PUT", "/item", body)
-            }
-        };
-        let made = method == "POST";
-        if !dry {
-            match write(url, method, path, &body) {
-                // 그새 다른 실행이 같은 것을 넣었으면 API 가 새로 만들지 않고 replayed 로 답한다
-                Ok(Ok(Value::Dict(d))) if d.get("replayed") == Some(&Value::Bool(true)) => {
-                    same += 1;
-                    continue;
-                }
-                Ok(Ok(_)) => {}
-                Ok(Err(why)) => {
-                    err(&format!("engram-calendar: {key} 실패 ({why})"));
-                    failed += 1;
-                    continue;
-                }
-                Err(Stop::Api(status, _)) => {
-                    let (code, text) = status.exit();
-                    err(&format!("engram-calendar: {text}"));
-                    return Ok(code as u8);
-                }
-                Err(Stop::Crash(e) | Stop::Input(e) | Stop::Say(e)) => return Err(e),
-            }
-        }
-        if made {
-            created += 1;
-        } else {
-            updated += 1;
-        }
+    let shown = names(&kept.iter().map(|(c, _)| *c).collect());
+    let mut count: BTreeMap<&str, i128> = BTreeMap::new();
+    let mut rows = Vec::new();
+    for (calendar, r) in kept {
+        let (name, Value::Dict(mut r)) = (shown[calendar].as_str(), r) else { continue };
+        *count.entry(name).or_default() += 1;
+        r.insert("calendar".to_owned(), Value::str(name));
+        rows.push(Value::Dict(r));
     }
     let n = |v: usize| Value::int(v as i128);
+    let total = rows.len();
+    let file = Value::dict([
+        ("v", Value::int(1)),
+        ("read_at", Value::Str(date::now_kst().iso())),
+        ("timezone", text(&doc, "timezone").map_or(Value::Null, Value::str)),
+        ("calendars", Value::List(count.keys().map(|k| Value::str(*k)).collect())),
+        ("events", Value::List(rows)),
+    ]);
+    save(&engram_core::expand(state).join("calendar.json"), &file)?;
     let sum = Value::dict([
         ("read", n(events.len())),
-        ("created", n(created)),
-        ("updated", n(updated)),
-        ("same", n(same)),
+        ("shown", n(total)),
+        ("skipped", n(skipped)),
         ("own", n(own)),
         ("failed", n(failed)),
-        ("dry_run", Value::Bool(dry)),
+        ("calendars", Value::Dict(count.into_iter().map(|(k, v)| (k.to_owned(), Value::int(v))).collect())),
     ]);
     out(&json::dumps(&sum, false, false));
     Ok(u8::from(failed > 0))
@@ -297,7 +271,7 @@ fn run() -> Result<u8, String> {
         about: "",
         args: vec![
             engram_ops::help_arg(),
-            Arg { act: Act::Sub, choices: vec!["preview", "import"], ..Arg::pos("cmd").nargs(Nargs::Parser) }.req(),
+            Arg { act: Act::Sub, choices: vec!["preview", "pull"], ..Arg::pos("cmd").nargs(Nargs::Parser) }.req(),
         ],
         sub: Some(sub_parser),
     };
@@ -312,17 +286,14 @@ fn run() -> Result<u8, String> {
         .or_else(|| std::env::var("ENGRAM_CONFIG").ok().filter(|s| !s.is_empty()));
     let raw =
         engram_core::pyos::load_config(config.as_deref().unwrap_or(engram_cli::commands::DEFAULT_CONFIG)).map_err(|e| e.to_string())?;
+    if a.str("cmd") == Some("pull") {
+        return pull(&a, &raw);
+    }
     let url = match raw.get("engram_url") {
         Some(toml::Value::String(s)) => s.clone(),
         Some(_) => return Err("AttributeError: engram_url".to_owned()),
         None => return Err("KeyError: 'engram_url'".to_owned()),
     };
-    if a.str("cmd") == Some("import") {
-        if let Some(dir) = raw.get("token_dir").and_then(|v| v.as_str()).filter(|d| !d.is_empty()) {
-            let _ = engram_cli::http::TOKEN_DIR.set(engram_core::expand(dir));
-        }
-        return import(&a, &raw, &url);
-    }
     let ids = match a.get("id") {
         Value::List(ids) => ids.clone(),
         _ => Vec::new(),
@@ -390,5 +361,20 @@ mod tests {
         assert!(why(1, "google", "create", false, ev()).contains("\"refused\""));
         assert!(why(0, "icloud", "create", false, vec![]).contains("\"refused\""));
         assert!(why(1, "icloud", "create", false, vec![Value::str("task")]).contains("\"refused\""));
+    }
+
+    #[test]
+    fn calendar_names() {
+        // 이름이 하나뿐이면 그대로, 다른 계정에도 있으면 계정을 붙인다
+        // 경계 검사가 메일 주소를 막아 둘로 나눠 적는다
+        let (mine, main) = (format!("me{}gmail.com/개인", '@'), format!("me{0}gmail.com/me{0}gmail.com", '@'));
+        let all = BTreeSet::from(["iCloud/개인", "iCloud/가족", &mine, &main, "me@example.com/회의"]);
+        let got = names(&all);
+        let want = ["가족", "개인 | 아이클라우드", "회의", "구글", "개인 | 구글"];
+        assert_eq!(got.values().map(String::as_str).collect::<BTreeSet<_>>(), BTreeSet::from(want));
+        assert!(!got.values().any(|n| n.contains('@')));
+        assert_eq!(place("개인"), (String::new(), "개인".to_owned()));
+        assert_eq!(place("Naver Calendar/Naver Calendar").1, "네이버");
+        assert_eq!(place("Other/Birthdays").1, "생일");
     }
 }
