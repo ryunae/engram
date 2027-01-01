@@ -491,6 +491,8 @@ fn page(code: StatusCode, title: &str, inner: &str) -> Reply {
 }
 
 /// 허락 화면 답의 보안 머리. 다른 사이트가 이 화면을 틀에 넣어 누르게 하지 못하게 한다.
+/// `Referrer-Policy` 는 `same-origin` 이다. `no-referrer` 면 브라우저가 허락 글(POST)에 `Origin: null` 을 붙여(Fetch 표준)
+/// `Origin` 검사에 늘 막힌다. `same-origin` 은 같은 곳에만 주소를 보내니, 돌아가는 claude.ai 에는 허락 화면 주소가 가지 않는다.
 fn guarded(r: Reply, redirects: &[String]) -> Reply {
     let targets: Vec<String> = redirects
         .iter()
@@ -499,7 +501,7 @@ fn guarded(r: Reply, redirects: &[String]) -> Reply {
             Some(format!("{}://{}", s.scheme?, s.netloc?))
         })
         .collect();
-    r.with("x-frame-options", "DENY".to_owned()).with("referrer-policy", "no-referrer".to_owned()).with(
+    r.with("x-frame-options", "DENY".to_owned()).with("referrer-policy", "same-origin".to_owned()).with(
         "content-security-policy",
         format!("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' {}", targets.join(" ")),
     )
