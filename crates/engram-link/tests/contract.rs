@@ -298,3 +298,29 @@ fn board_read_sizes() {
                      "jobs": [{"group": "me", "title": "글", "repo": "garden", "at": "2026-12-28T17:29:40+09:00", "url": named}]});
     assert_eq!(BoardRead::read(one.to_string().as_bytes(), room).unwrap().jobs[0].url, None);
 }
+
+/// PM 이 남기는 글. 예시마다 읽히거나 그 칸에서 거절된다. 읽은 것을 다시 적으면 같은 것이다.
+#[test]
+fn pm_record_cases() {
+    for (name, case) in cases("pm/record") {
+        let got = PmRecord::read(case["message"].to_string().as_bytes());
+        let told = got.as_ref().map_or_else(refused, |_| json!({"state": "read"}));
+        assert_eq!(told, case["expect"], "{name} {got:?}");
+        if let Ok(r) = got {
+            assert_eq!(PmRecord::read(r.data().to_string().as_bytes()), Ok(r), "{name}");
+        }
+    }
+    let code = |raw: &str| PmRecord::read(raw.as_bytes()).unwrap_err().code;
+    assert_eq!((code("{"), code("[]"), code(&" ".repeat(RECORD_MAX + 1))), (Code::BadJson, Code::BadData, Code::TooLarge));
+}
+
+#[test]
+fn pm_waiting_is_one_number() {
+    let read = |raw: &str| PmWaiting::read(raw.as_bytes()).map(|w| w.0).map_err(|r| r.code);
+    assert_eq!(read(include_str!("../contract/pm/waiting.json")), Ok(3));
+    assert_eq!(read(r#"{"waiting": 0, "new": true}"#), Ok(0));
+    for raw in ["{}", "[]", r#"{"waiting": -1}"#, r#"{"waiting": "3"}"#, r#"{"waiting": 1.5}"#] {
+        assert_eq!(read(raw), Err(Code::BadData), "{raw}");
+    }
+    assert_eq!((read("<html>"), read(&" ".repeat(WAITING_MAX + 1))), (Err(Code::BadJson), Err(Code::TooLarge)));
+}

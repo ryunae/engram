@@ -34,6 +34,10 @@ mod models;
 #[cfg(feature = "manuscript")]
 mod ms;
 mod ocr;
+#[cfg(any(feature = "rondo", feature = "pm"))]
+mod outside;
+#[cfg(feature = "pm")]
+mod pm;
 mod proposals;
 mod purge;
 mod query;

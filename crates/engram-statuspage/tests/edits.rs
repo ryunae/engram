@@ -845,6 +845,7 @@ fn test_canvas_ops() {
     assert_eq!(e.answer(json!({"op": "unlock", "id": 7}), json!({"item": {"id": 7}})), json!({"ok": true}));
     // 론도 연결 켜고 끄기. on 은 참이나 거짓만
     assert_eq!(e.api(json!({"op": "door", "on": true}), "user"), json!(["POST", "/rondo/switch", {"actor": "user", "on": true}]));
+    assert_eq!(e.api(json!({"op": "pm_door", "on": false}), "user"), json!(["POST", "/pm/switch", {"actor": "user", "on": false}]));
     assert!(matches!(e.parse(json!({"op": "door", "on": "yes"})), Err(Fail::Refused(_))));
     assert!(matches!(e.parse(json!({"op": "door"})), Err(Fail::Refused(_))));
     // 봇 묶음 되돌리기. 주인 이름표로 보내고 번호는 숫자만

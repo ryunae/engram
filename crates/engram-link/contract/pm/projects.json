@@ -1,0 +1,30 @@
+{
+  "at": "2027-01-08T08:00:00.123456+00:00",
+  "today": "2027-01-08",
+  "projects": [
+    {
+      "id": 12,
+      "name": "정원 앱",
+      "stage": "진행중",
+      "due": "2027-02-26",
+      "last_at": "2027-01-06T05:20:00+00:00",
+      "todo": 4,
+      "blocked": 1,
+      "overdue": 1,
+      "done_week": 2,
+      "next_due": "2027-01-09"
+    },
+    {
+      "id": 15,
+      "name": "빈 프로젝트",
+      "stage": "계획중",
+      "due": null,
+      "last_at": null,
+      "todo": 0,
+      "blocked": 0,
+      "overdue": 0,
+      "done_week": 0,
+      "next_due": null
+    }
+  ]
+}

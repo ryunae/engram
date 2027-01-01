@@ -73,6 +73,8 @@ const MODULES: &[(&str, Screens)] = &[
     // 론도 연결은 따로 쪽이 없다. 대시보드 「AI 작업」 카드(DAY_CARDS), 할 일의 「AI가 끝낸 일」, 봇이 한 일(/bots)의 켜고 끄기로 나뉜다(pages/rondo.rs)
     ("rondo", no_screens),
     ("libretto", libretto::route),
+    // PM 연결도 쪽이 없다. 봇이 한 일(/bots)의 켜고 끄기 카드와 대시보드의 「확정할 점검」 칩(DAY_CHIPS)뿐이고 점검 화면은 PM 쪽에 있다
+    ("pm", no_screens),
 ];
 
 fn no_screens(_: &Ctx<'_>, _: &str) -> Option<R<Out>> {
@@ -101,6 +103,9 @@ const DAY_CARDS: &[DayCard] = &[
     #[cfg(feature = "agent")]
     DayCard { module: "agent", key: "report", api: "/agent/reports?limit=1", draw: pages::report_card },
 ];
+
+/// 모듈이 대시보드(오늘) 맨 위 확인할 것 줄에 내는 칩. 읽고 그리는 법은 [`DAY_CARDS`] 와 같고 `d.module_chips` 에 이어 붙인다.
+const DAY_CHIPS: &[DayCard] = &[DayCard { module: "pm", key: "pm_waiting", api: "/pm/waiting", draw: |v, _| pages::pm_chip(v) }];
 
 fn module_of(path: &str) -> Option<&'static (&'static str, Screens)> {
     let owner = engram_core::module::screen_owner(path)?;
@@ -1029,7 +1034,7 @@ fn board_page(c: &Ctx<'_>, view: &str, day: Option<Date>) -> R<Out> {
         ]);
         if lo == today() {
             // 모듈 카드는 오늘 화면에만. 못 읽어도(옛 API) 대시보드는 그린다
-            for card in DAY_CARDS.iter().filter(|x| ops.modules.is_on(x.module)) {
+            for card in DAY_CARDS.iter().chain(DAY_CHIPS).filter(|x| ops.modules.is_on(x.module)) {
                 all.extend(jobs![card.key => move || or_on_api(get(card.api), Value::Null)]);
             }
             // 받은 줄 알림 칩(`pages::got_chips`). 못 읽으면 줄이 없을 뿐이다
@@ -1068,6 +1073,13 @@ fn board_page(c: &Ctx<'_>, view: &str, day: Option<Date>) -> R<Out> {
         }
     }
     d.insert("module_cards".to_owned(), Value::List(drawn));
+    let mut chips = String::new();
+    for chip in DAY_CHIPS {
+        if let Some(v) = d.shift_remove(chip.key) {
+            chips += &(chip.draw)(&v, today())?;
+        }
+    }
+    d.insert("module_chips".to_owned(), Value::Str(chips));
     let modules = d.get("modules").unwrap_or(&Value::Null);
     let mut runs = Vec::new();
     for t in items(&ops.tiles)? {
@@ -1641,6 +1653,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
         let Some(day) = asked.map_or(Some(now), parse_day).filter(|d| *d <= now) else { return missing() };
         // 론도 연결 켜고 끄기는 오늘 화면에만 둔다(론도를 켠 설정에서만)
         let rondo = day == now && ops.modules.is_on("rondo");
+        let pm = day == now && ops.modules.is_on("pm");
         // 봇 묶음은 되돌릴 수 있는 7일 안의 날만 붙인다. 고른 날까지 닿게 묻고 그날 것만 봇마다 접어 둔다(pages::set_fold)
         let back = now.since(day);
         let sets = format!("/sets?days={}&limit=200", back + 1);
@@ -1651,11 +1664,14 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             "door" => move || if rondo { or_on_api(get("/rondo"), Value::Null) } else { Ok(Value::Null) },
             // 론도가 읽는 기억(론도 토큰의 /memories 와 같은 목록). 못 읽으면 카드 줄에 수만 남는다
             "mems" => move || if rondo { or_on_api(get("/rondo/memories"), Value::Null) } else { Ok(Value::Null) },
+            "pm" => move || if pm { or_on_api(get("/pm"), Value::Null) } else { Ok(Value::Null) },
+            "pm_waiting" => move || if pm { or_on_api(get("/pm/waiting"), Value::Null) } else { Ok(Value::Null) },
             "sets" => move || if back < pages::SET_DAYS { or_on_api(get(&sets), Value::Null) } else { Ok(Value::Null) },
         ])?;
         // 쓰기 거절은 봇 요청의 기록이라 오늘 「봇이 한 일」에 두되, 제목과 한 일 아래 맨 끝에 놓는다
         let rejects = pages::rejects_line(&Value::dict([("rejects", at(&got, "rejects")?.clone())]))?;
-        let door = pages::rondo_door(at(&got, "door")?, at(&got, "mems")?, now)?;
+        let door =
+            pages::rondo_door(at(&got, "door")?, at(&got, "mems")?, now)? + &pages::pm_door(at(&got, "pm")?, at(&got, "pm_waiting")?, now)?;
         return page(
             "봇이 한 일",
             pages::bots_day_page(at(&got, "day")?, owner, day, now, at(&got, "work")?, &door, at(&got, "sets")?)? + &rejects,

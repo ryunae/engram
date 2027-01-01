@@ -1520,6 +1520,26 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
         (&opened, &was_on, &shut, &bad_on, card(&page_on, true), card(&page_off, false), mems(&page_on), mems(&page_off)),
     );
 
+    // 봇이 한 일 화면 「PM 연결」: 론도와 따로 켜고 꺼진다
+    let pm_on = || w.admin("select core.module_switch('pm') ->> 'on'");
+    let card = |p: &str, on: bool| p.contains(r#"id="pm-door""#) && p.contains(&format!(r#"aria-checked="{on}" aria-label="PM 연결""#));
+    let first = bots();
+    let opened = edit(local, json!({"op": "pm_door", "on": true}));
+    let (was_on, page_on, other) = (pm_on(), bots(), door_on());
+    let shut = edit(local, json!({"op": "pm_door", "on": false}));
+    ck(
+        c,
+        "E39d pm_door 는 PM 연결을 켜고 끄고(봇이 한 일 화면 카드가 따라 바뀐다), 론도 연결은 그대로다",
+        card(&first, false)
+            && opened == (200, json!({"ok": true}))
+            && was_on == "true"
+            && card(&page_on, true)
+            && other == "false"
+            && shut == (200, json!({"ok": true}))
+            && pm_on() == "false",
+        (&opened, &was_on, &other, &shut, card(&first, false), card(&page_on, true)),
+    );
+
     // 봇 묶음: 봇이 한 일 화면은 봇마다 그날 묶음을 접어 두고, 묶음 화면의 「묶음 되돌리기」가 주인 이름표로 통째로 되돌린다
     let made = w.post(
         "/capture",

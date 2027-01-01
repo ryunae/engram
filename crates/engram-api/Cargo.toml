@@ -10,7 +10,7 @@ path = "src/main.rs"
 
 [features]
 # 끌 수 있는 모듈(engram-core `module.rs`). 기본은 모두 넣는다. 뺀 모듈은 설정에 있어도 꺼진 것으로 본다.
-default = ["manuscript", "work", "agent", "ledger", "rondo", "libretto"]
+default = ["manuscript", "work", "agent", "ledger", "rondo", "libretto", "pm"]
 manuscript = []
 work = []
 agent = []
@@ -19,6 +19,8 @@ ledger = []
 rondo = ["dep:engram-link"]
 # 리베레토 연결(/libretto). 노트를 초안으로 바깥(https)에 보내니 TLS 와 연결 형식(engram-link), 본문 변환(engram-mdhtml)을 넣는다.
 libretto = ["dep:engram-link", "dep:engram-mdhtml", "ureq/tls"]
+# PM 연결(/pm). 프로젝트와 할 일의 좁은 읽기와 확정한 점검 남기기(형식 engram-link). 빼면 PM 토큰은 늘 404 no_route 다.
+pm = ["dep:engram-link"]
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

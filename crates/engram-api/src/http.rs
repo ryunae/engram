@@ -229,12 +229,18 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
     let remote = who.as_ref().is_some_and(crate::token::Who::remote);
     // 론도 토큰(rondo)은 두 GET 경로만 지나가고, 연결 스위치가 열려 있을 때만 아래에서 걸러진 길로 간다
     let rondo = who.as_ref().is_some_and(crate::token::Who::rondo);
+    // PM 토큰(pm)은 두 GET 과 POST 하나만 지나가고, 연결 스위치가 열려 있을 때만 답한다
+    let pm = who.as_ref().is_some_and(crate::token::Who::pm);
     if remote {
         if !crate::token::remote_route(&line.method, &line.path) {
             return line.fail(reject("token_scope"));
         }
     } else if rondo {
         if !crate::token::rondo_route(&line.method, &line.path) {
+            return line.fail(reject("token_scope"));
+        }
+    } else if pm {
+        if !crate::token::pm_route(&line.method, &line.path) {
             return line.fail(reject("token_scope"));
         }
     } else if line.path != "/health"
@@ -245,6 +251,14 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
     // 꺼진 모듈(`[modules] enabled` 에 없는 것)의 경로는 없는 경로와 같다
     if app.modules.api_off(&line.path) {
         return line.no_route();
+    }
+    // 본문을 읽기 전에 본다. 스위치는 부를 때마다 DB 에서 읽는다(닫은 바로 다음 부름부터 막힌다)
+    if crate::token::pm_needs_door(pm, &line.path) {
+        match app.door_open("pm").await {
+            Ok(true) => {}
+            Ok(false) => return line.fail(reject("connection_off")),
+            Err(f) => return line.fail(f),
+        }
     }
     // 모듈이 꽂은 파일(장부 영수증 등)은 그 모듈의 읽기 범위도 있어야 내려받는다. 번호가 틀리면 처리기가 거절한다
     if line.method == "GET" && line.path == "/file" {
