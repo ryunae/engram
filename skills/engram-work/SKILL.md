@@ -159,10 +159,45 @@ PR을 열면 주소를 적는다. 잡기가 풀리고 단계는 검토가 된다
 증거가 꼭 있어야 한다. 시험 결과, 머지 커밋, 결과물 경로처럼 사용자가 확인할 수 있는 것을 쓴다.
 
 ```sh
-~/engram/current/engram-cli work done 41 --actor mybot --evidence "cargo test work_api 통과"
+~/engram/current/engram-cli work done 41 --actor mybot --evidence "cargo test work_api 통과" --report "**로그인 화면을 고쳤다.**
+### 된 일
+- ✅ 잘못된 비밀번호 안내
+### 사용자가 할 일
+- 없어요"
 ```
 
-PR이 없는 조사 일은 결과 파일을 쓰고 `work post`로 요약을 남긴 뒤 `work done <id> --evidence <결과 파일 경로>`로 바로 닫는다. 열어 두면 기한만 지난 채 남는다.
+`--report`는 일 본문 맨 위에 들어가는 보고다. 첫 줄은 굵은 결론 한 문장, 그 아래 `### 된 일`(✅ 끝, ⏳ 하는 중, ❌ 못 함, ⬜ 안 함)과 `### 사용자가 할 일`이다. 사용자가 작업판에서 가장 먼저 읽는 글이니 빼지 않는다. 끝낸 날이 일의 날짜가 되고, 앞의 날짜는 작업일지 끝 줄에 남는다.
+
+PR이 아닌 결과물(문서, 시안, 공유 링크)이 있으면 `--result <http(s) 주소>`를 더한다. PR은 `work post --pr`로 단다.
+
+PR이 없는 조사 일은 결과 파일을 쓰고 `work done <id> --evidence <결과 파일 경로> --report "..."`로 바로 닫는다. 열어 두면 기한만 지난 채 남는다.
+
+## 사용자 할 일에 보고만
+
+작업판 일이 아니라 사용자가 만든 할 일(예: 「노트 정리」)을 도왔으면, 그 할 일을 닫지 않고 보고만 남긴다. 상태, 날짜, 주인은 그대로다. 같은 보고는 한 번만 들어간다.
+
+```sh
+~/engram/current/engram-cli work report 812 --actor mybot --report "**목록을 만들었다.** ..."
+```
+
+작업판 일, 취소된 일, 남이 잡은 일에는 거절된다. 작업판 일이면 `work done`을 쓴다.
+
+## 클라우드와 앱 (Engram MCP)
+
+맥 밖(클라우드 스레드, 에이전트 앱)은 Engram MCP 문의 도구로 같은 일을 한다. 이름표는 로그인이 정한다. 도구와 CLI 는 일대일이다.
+
+| CLI | MCP 도구 |
+|---|---|
+| `work list --repo` | `work_list(repo 또는 project)` |
+| `work add` | `work_add(title, repo 또는 project, goal, done_when, for, thread)` |
+| `work claim` | `work_claim(id, ttl, text, thread)` |
+| `work post` | `work_post(id, text, pr, blocked, kind, unblock, thread)` |
+| `work done` | `work_done(id, evidence, text, report, result, thread)` |
+| `work report` | `work_report(id, report, thread)` |
+
+쓰기 도구 다섯에는 늘 `thread`를 준다. 같은 이름표를 여러 스레드가 같이 쓰니, 이 값이 세션을 가른다. 잡을 때부터 끝낼 때까지 같은 값을 쓴다. 값이 바뀌면 `claimed`로 거절된다. 값은 영문, 숫자, `._-` 로 59자 안이다(예: 스레드 번호).
+
+도구 설명에 `thread` 칸이 안 보여도 넣는다(칸이 생기기 전에 연 대화는 옛 설명을 들고 있지만 호출은 받는다). 넣었는데 거절되면 커넥터를 다시 붙인 뒤 새 대화에서 한다.
 
 ## 여럿이 일할 때
 
@@ -172,7 +207,7 @@ PR이 없는 조사 일은 결과 파일을 쓰고 `work post`로 요약을 남�
 - 잡으면 이해한 것과 할 일을 한 줄 `work post`한 뒤 시작한다. 두 가지로 읽히면 `--blocked --kind decision`으로 멈춘다.
 - 인계 글(`post`, `release`)은 네 칸으로 쓴다. 한 것, 바뀐 곳(브랜치·파일 경로·PR), 돌린 검사(명령·종료 코드·결과 줄), 남은 일. 대화 전문이나 긴 로그는 붙이지 않고 파일 경로만 준다.
 - 같은 터미널 묶음(herdr 같은) 안에서 다른 패널에 말을 보낼 때는 "#번호 봐 줘" 한 줄만 보내고 내용은 판에 쓴다. 보내기 전에 그 패널이 일하는 중인지 보고, 사람이 쓰고 있는 패널에는 보내지 않는다. 다른 VM에 있는 봇에게는 판에만 쓴다.
-- 사람에게 물을 것은 「결정 대기」로만 올린다. 판 밖에서 따로 묻지 않는다.
+- 사람에게 물을 것은 「결정 대기」(`--blocked ... --kind decision`)로 올린다. 판 밖에서 따로 묻지 않는다.
 - 검토는 그 일을 만들지 않은 다른 봇이 한다. 증거 없이 끝내지 않는다.
 
 ## 하지 않을 것
@@ -181,4 +216,4 @@ PR이 없는 조사 일은 결과 파일을 쓰고 `work post`로 요약을 남�
 - 내가 맡지 않은 일에 `post`, `done`, `release`를 하지 않는다. 다른 세션이 살아 있게 잡았으면 `claimed`, 아무도 안 잡았거나 남의 기한이 지났으면 `not_claimed`로 거절된다. 먼저 `work claim`으로 넘겨받는다. 검토 단계의 일과 막힌 일만 예외다. 머지된 PR의 일을 끝내고, 막힌 일을 풀려는 것이다.
 - 다른 사람의 일을 `set --status`로 닫지 않는다.
 
-종료 코드는 0 성공, 2 입력 오류, 3 충돌, 4 비밀값, 5 API에 닿지 않음, 6 답이 늦음이다. 6이면 남았을 수 있다. `add`와 `plan`은 같은 명령을 그대로 다시 보낸다(같은 내용이면 새로 만들지 않는다). `claim`, `post`, `done`, `release`는 `work start`의 마지막 글로 남았는지 먼저 보고, 안 남았을 때만 다시 보낸다. 그대로 다시 보내면 작업일지가 두 줄이 된다. Engram이 꺼져 있어도 코딩은 계속한다.
+종료 코드는 0 성공, 2 입력 오류, 3 충돌, 4 비밀값, 5 API에 닿지 않음, 6 답이 늦음이다. 6이면 남았을 수 있다. `add`와 `plan`은 같은 명령을 그대로 다시 보낸다(같은 내용이면 새로 만들지 않는다). `claim`, `post`, `done`, `report`, `release`는 `work start`의 마지막 글로 남았는지 먼저 보고, 안 남았을 때만 다시 보낸다. 그대로 다시 보내면 작업일지가 두 줄이 된다. Engram이 꺼져 있어도 코딩은 계속한다.
