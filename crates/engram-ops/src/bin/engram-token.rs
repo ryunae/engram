@@ -176,6 +176,7 @@ mod tests {
         assert_eq!(scopes("work, read,read").unwrap(), ["read", "work"]);
         assert!(scopes("").is_err());
         assert!(scopes("read,admin").is_err());
+        assert_eq!(scopes("work,meal,ledger_inbox").unwrap(), ["ledger_inbox", "meal", "work"]);
         assert_eq!(scopes("remote").unwrap(), ["remote"]);
         assert!(scopes("remote,read").is_err());
         assert_eq!(scopes("rondo").unwrap(), ["rondo"]);

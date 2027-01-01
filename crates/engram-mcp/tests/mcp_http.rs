@@ -63,6 +63,7 @@ impl Door {
                 "#!/bin/sh\necho \"$*\" >> \"{}\"\ncase \"$*\" in todos\\ --area=가린*) echo \"## 그런 영역이 없어요: 가린\"; echo \"10.0.0.1\" >&2; exit 3 ;; esac\n\
                  case \"$1\" in\n\
                  agenda|todos|brief) echo \"$1 줄\" ;;\n\
+                 meal|ledger) echo \"token=$ENGRAM_TOKEN\" ;;\n\
                  status) echo \"token=$ENGRAM_TOKEN config=$ENGRAM_CONFIG leak=${{LEAK:-none}}\" ;;\n\
                  search) echo \"http://10.0.0.1:8765 db_error\" >&2; echo half; exit 3 ;;\n\
                  get) awk 'BEGIN {{ for (i = 0; i < 100001; i++) printf \"가\" }}' ;;\n\
@@ -237,9 +238,13 @@ fn six_tools_and_a_bare_child() {
     assert_eq!(text.strip_prefix(&format!("{NOTE}\n")).map(|t| (t.chars().count(), t.chars().all(|c| c == '가'))), Some((100_000, true)));
 
     // 날짜 모양이 아니면 자식을 띄우지 않는다. 맞으면 자료 표시 줄이 붙는다
-    for bad in [json!({"from": "x"}), json!({"from": "2026-12-14", "to": "--help"}), json!({})] {
+    for (bad, why) in [
+        (json!({"from": "x"}), "from 는 2027-01-01 같은 날짜 모양만 받아요"),
+        (json!({"from": "2026-12-14", "to": "--help"}), "to 는 2027-01-01 같은 날짜 모양만 받아요"),
+        (json!({}), "from 칸이 없어요"),
+    ] {
         let r = d.tool("agenda", bad.clone());
-        assert_eq!(r["result"]["content"][0]["text"], "칸이 맞지 않아요", "{bad}");
+        assert_eq!(r["result"]["content"][0]["text"], format!("칸이 맞지 않아요: {why}"), "{bad}");
     }
     let r = d.tool("agenda", json!({"from": "2026-12-14", "to": "2026-12-20"}));
     assert_eq!(r["result"]["content"][0]["text"].as_str(), Some(format!("{NOTE}\nagenda 줄").as_str()));
@@ -420,25 +425,29 @@ fn writer_opens_only_the_work_board() {
     let r = d.tool("work_done", json!({"id": 41, "evidence": "됨", "report": "**결론: 됐어요**", "result": "https://docs.example/a"}));
     assert_eq!(text_of(&r).0, json!(false));
     assert_eq!(text_of(&d.tool("work_report", json!({"id": 42, "report": "--force"}))).0, json!(false));
-    // 봇이 이름표를 고르지 못하고, PR 칸과 결과 주소 칸은 https 주소만이다(번호면 CLI 가 자기 폴더의 git 을 본다)
+    // 봇이 이름표를 고르지 못하고, PR 칸과 결과 주소 칸은 https 주소만이다(번호면 CLI 가 자기 폴더의 git 을 본다).
+    // 답은 어느 칸이 왜 틀렸는지 알려 준다. 모르는 칸은 이름 대신 받는 칸을 알려 준다
+    let place = "repo 나 project 중 하나에 빈칸 아닌 값이 있어야 해요";
     let bad = [
-        ("work_claim", json!({"id": 41, "actor": "user"})),
-        ("work_add", json!({"title": "x"})),
-        ("work_add", json!({"title": "x", "project": " ", "repo": ""})),
-        ("work_add", json!({"title": "x", "project": 3})),
-        ("work_list", json!({})),
-        ("work_list", json!({"project": ""})),
-        ("work_list", json!({"repo": "o/n", "actor": "user"})),
-        ("work_post", json!({"id": 41, "text": "x", "pr": "12"})),
-        ("work_post", json!({"id": 41, "text": "x", "pr": "http://github.com/o/n/pull/12"})),
-        ("work_post", json!({"id": 41, "text": "x", "pr": "https://github.com/o/n/pull/12 x"})),
-        ("work_done", json!({"id": 41, "evidence": "x", "result": "http://docs.example/a"})),
-        ("work_done", json!({"id": 41, "evidence": "x", "result": "docs.example/a"})),
-        ("work_report", json!({"id": 41})),
-        ("work_report", json!({"id": 41, "report": "x", "actor": "user"})),
+        ("work_claim", json!({"id": 41, "actor": "user"}), "모르는 칸이 있어요. 받는 칸: id, ttl, text, thread"),
+        ("work_add", json!({"title": "x"}), place),
+        ("work_add", json!({"title": "x", "project": " ", "repo": ""}), place),
+        ("work_add", json!({"title": "x", "project": 3}), "project 는 글자만 받아요"),
+        ("work_list", json!({}), place),
+        ("work_list", json!({"project": ""}), place),
+        ("work_list", json!({"repo": "o/n", "actor": "user"}), "모르는 칸이 있어요. 받는 칸: project, repo"),
+        ("work_post", json!({"id": 41, "text": "x", "pr": "12"}), "pr 는 https 주소만 받아요"),
+        ("work_post", json!({"id": 41, "text": "x", "pr": "http://github.com/o/n/pull/12"}), "pr 는 https 주소만 받아요"),
+        ("work_post", json!({"id": 41, "text": "x", "pr": "https://github.com/o/n/pull/12 x"}), "pr 는 https 주소만 받아요"),
+        ("work_done", json!({"id": 41, "evidence": "x", "result": "http://docs.example/a"}), "result 는 https 주소만 받아요"),
+        ("work_done", json!({"id": 41, "evidence": "x", "result": "docs.example/a"}), "result 는 https 주소만 받아요"),
+        ("work_done", json!({"id": 41, "evidence": "x", "result": "ok"}), "result 는 https 주소만 받아요"),
+        ("work_report", json!({"id": 41}), "report 칸이 없어요"),
+        ("work_report", json!({"id": 41, "report": "x", "actor": "user"}), "모르는 칸이 있어요. 받는 칸: id, report, thread"),
     ];
-    for (name, arguments) in bad {
-        assert_eq!(text_of(&d.tool(name, arguments.clone())), (json!(true), "칸이 맞지 않아요".to_owned()), "{name} {arguments}");
+    for (name, arguments, why) in bad {
+        let want = (json!(true), format!("칸이 맞지 않아요: {why}"));
+        assert_eq!(text_of(&d.tool(name, arguments.clone())), want, "{name} {arguments}");
     }
     // 쓰기의 거절 까닭(API 답)은 싣고, 자식의 stderr(내부 주소)는 싣지 않는다
     let r = d.tool("work_post", json!({"id": 41, "text": "--actor=user", "pr": "https://github.com/o/n/pull/12"}));
@@ -459,6 +468,88 @@ fn writer_opens_only_the_work_board() {
             "work post --json --actor=claude-cloud --pr=https://github.com/o/n/pull/12 --text=--actor=user -- 41"
         ]
     );
+}
+
+/// 넣기 도구(식단, 가계부 받은 내역)는 `puts` 에 적은 손님에게만 열리고 쓰기 이름표와 토큰으로 띄운다. 칸이 틀리면 띄우지 않는다.
+#[test]
+fn puts_open_only_where_listed() {
+    let d = Door::with(|tmp, _| {
+        let app = apps(tmp).replace("per_day = 5\n", "puts = [\"meal_put\"]\n");
+        writer(tmp) + "puts = [\"meal_put\", \"ledger_inbox_put\"]\n" + &app
+    });
+    let names = |r: Value| -> Vec<String> {
+        r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect()
+    };
+    let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).json();
+    let tools = r["result"]["tools"].as_array().unwrap().clone();
+    assert_eq!(names(r)[12..], ["meal_put", "ledger_inbox_put"]);
+    let meal = tools.iter().find(|t| t["name"] == "meal_put").unwrap();
+    assert_eq!(
+        meal["inputSchema"],
+        json!({"type": "object", "properties": {"slot": {"type": "string", "enum": ["아침", "점심", "저녁", "간식"]}, "food": {"type": "string"},
+               "day": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "text": {"type": "string"}, "source_key": {"type": "string"}},
+               "required": ["slot", "food"], "additionalProperties": false})
+    );
+    let inbox = tools.iter().find(|t| t["name"] == "ledger_inbox_put").unwrap();
+    assert_eq!(inbox["inputSchema"]["properties"]["amount"], json!({"type": "integer", "minimum": 1}));
+    assert_eq!(inbox["inputSchema"]["required"], json!(["date", "instrument", "amount", "side"]));
+    assert!(inbox["inputSchema"]["properties"].get("door").is_none() && inbox["inputSchema"]["properties"].get("actor").is_none());
+    // 작업판만 쓰는 앱도 puts 에 적은 넣기는 열린다(tools 와 따로)
+    let send =
+        |k: &str, msg: &Value| d.send("POST", "/mcp", Some(msg.to_string().as_bytes()), &[("Authorization", &format!("Bearer {k}"))]);
+    let r = send(&key(1), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).json();
+    assert_eq!(names(r), ["work_list", "work_add", "work_post", "work_claim", "work_done", "work_report", "meal_put"]);
+    assert_eq!(send(&key(1), &call_tool("ledger_inbox_put", json!({}))).json()["error"]["code"], -32602);
+    let r = send(&key(1), &call_tool("meal_put", json!({"slot": "저녁", "food": "라면"})));
+    assert_eq!(text_of(&r.json()), (json!(false), format!("{NOTE}\ntoken={}", token(12))));
+    // claude 는 쓰기 토큰으로 넣는다. 자리 인자는 `--` 뒤라 `-` 로 시작하는 글도 옵션이 되지 않는다
+    let r = d.tool("meal_put", json!({"slot": "점심", "food": "-김밥, 라면", "day": "2027-01-01", "text": "점심은 김밥"}));
+    assert_eq!(text_of(&r), (json!(false), format!("{NOTE}\ntoken={}", token(3))));
+    let row =
+        json!({"date": "2027-01-01", "instrument": "카드", "amount": 12000, "side": "out", "counterparty": "-가게", "kind": "고정비"});
+    assert_eq!(text_of(&d.tool("ledger_inbox_put", row.clone())), (json!(false), format!("{NOTE}\ntoken={}", token(3))));
+    let with = |k: &str, v: Value| {
+        let mut r = row.clone();
+        r[k] = v;
+        r
+    };
+    let won = "amount 는 0보다 큰 정수(원, 쉼표 없이 15자리까지)만 받아요";
+    let bad = [
+        ("meal_put", json!({"slot": "야식", "food": "라면"}), "slot 는 아침, 점심, 저녁, 간식 중 하나만 받아요"),
+        ("meal_put", json!({"slot": "점심"}), "food 칸이 없어요"),
+        (
+            "meal_put",
+            json!({"slot": "점심", "food": "라면", "actor": "user"}),
+            "모르는 칸이 있어요. 받는 칸: slot, food, day, text, source_key",
+        ),
+        ("meal_put", json!({"slot": "점심", "food": "라면", "day": "오늘"}), "day 는 2027-01-01 같은 날짜 모양만 받아요"),
+        ("ledger_inbox_put", with("amount", json!(0)), won),
+        ("ledger_inbox_put", with("amount", json!(-5)), won),
+        ("ledger_inbox_put", with("amount", json!("12000")), won),
+        ("ledger_inbox_put", with("amount", json!(1_000_000_000_000_000_i64)), won),
+        ("ledger_inbox_put", with("side", json!("저축")), "side 는 out, in 중 하나만 받아요"),
+        (
+            "ledger_inbox_put",
+            with("door", json!(false)),
+            "모르는 칸이 있어요. 받는 칸: date, instrument, amount, side, counterparty, memo, category, kind, time, ref",
+        ),
+        ("ledger_inbox_put", with("date", json!("2027-1-1")), "date 는 2027-01-01 같은 날짜 모양만 받아요"),
+    ];
+    for (name, arguments, why) in bad {
+        let want = (json!(true), format!("칸이 맞지 않아요: {why}"));
+        assert_eq!(text_of(&d.tool(name, arguments.clone())), want, "{name} {arguments}");
+    }
+    assert_eq!(
+        d.spawned(),
+        [
+            "meal --json --actor=pickle --slot 저녁 -- 라면",
+            "meal --json --actor=claude-cloud --day 2027-01-01 --text=점심은 김밥 --slot 점심 -- -김밥, 라면",
+            "ledger inbox --json --actor=claude-cloud --counterparty=-가게 --kind=고정비 --side out -- 2027-01-01 카드 12000"
+        ]
+    );
+    let said = d.said();
+    assert!(said.contains("claude(쓰기 claude-cloud, 넣기 meal_put·ledger_inbox_put)"), "{said}");
+    assert!(said.contains("pickle(쓰기 pickle, 키, 도구 6개, 넣기 meal_put)"), "{said}");
 }
 
 /// 손님이 고른 `thread` 는 자식의 세션(`door-` 를 붙인 값)과 작업일지 끝 줄이 된다. 이름표와 토큰은 그대로다.
@@ -489,17 +580,19 @@ fn thread_becomes_the_session_and_the_last_log_line() {
     let r = d.tool("work_claim", json!({"id": 43}));
     assert_eq!(text_of(&r), (json!(false), format!("{NOTE}\ntoken={} pwd=/", token(3))));
     let long = "a".repeat(60);
-    for (name, arguments) in [
-        ("work_claim", json!({"id": 41, "thread": "door:x"})),
-        ("work_claim", json!({"id": 41, "thread": "https://claude.ai/x"})),
-        ("work_claim", json!({"id": 41, "thread": ""})),
-        ("work_claim", json!({"id": 41, "thread": long})),
-        ("work_claim", json!({"id": 41, "thread": 7})),
-        ("work_post", json!({"id": 41, "text": "x", "thread": "a b"})),
-        ("work_list", json!({"repo": "o/n", "thread": t})),
-        ("get", json!({"id": 41, "thread": t})),
+    let form = "thread 는 영문, 숫자, ._- 로 된 59자까지만 받아요";
+    for (name, arguments, why) in [
+        ("work_claim", json!({"id": 41, "thread": "door:x"}), form),
+        ("work_claim", json!({"id": 41, "thread": "https://claude.ai/x"}), form),
+        ("work_claim", json!({"id": 41, "thread": ""}), form),
+        ("work_claim", json!({"id": 41, "thread": long}), form),
+        ("work_claim", json!({"id": 41, "thread": 7}), form),
+        ("work_post", json!({"id": 41, "text": "x", "thread": "a b"}), form),
+        ("work_list", json!({"repo": "o/n", "thread": t}), "모르는 칸이 있어요. 받는 칸: project, repo"),
+        ("get", json!({"id": 41, "thread": t}), "모르는 칸이 있어요. 받는 칸: id, part"),
     ] {
-        assert_eq!(text_of(&d.tool(name, arguments.clone())), (json!(true), "칸이 맞지 않아요".to_owned()), "{name} {arguments}");
+        let want = (json!(true), format!("칸이 맞지 않아요: {why}"));
+        assert_eq!(text_of(&d.tool(name, arguments.clone())), want, "{name} {arguments}");
     }
     // 59자까지는 받는다. 글(`text`)이 있는 쓰기는 작업일지 끝 줄에 남는다
     let most = "b".repeat(59);

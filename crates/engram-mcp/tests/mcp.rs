@@ -22,6 +22,11 @@ const MCP: &str = env!("CARGO_BIN_EXE_engram-mcp");
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const BAD: &str = "칸이 맞지 않아요";
 
+/// 칸이 틀렸다는 답인가. 글은 `칸이 맞지 않아요: <까닭>` 이다.
+fn bad(result: &Value) -> bool {
+    result["isError"] == json!(true) && result["content"][0]["text"].as_str().is_some_and(|t| t.starts_with(&format!("{BAD}: ")))
+}
+
 type Out = (i32, String, String);
 /// 가짜 API 가 본 요청: 메서드, 경로, 본문, Authorization 머리.
 type Row = (String, String, Vec<u8>, Option<String>);
@@ -534,7 +539,7 @@ mod mcp {
             json!({"title": "x", "kind": "선호", "supersedes": "7"}),
         ] {
             let reply = m.answer_by(&spy, &call(1, json!("remember"), arguments.clone())).unwrap();
-            assert_eq!(reply["result"], json!({"content": [{"type": "text", "text": BAD}], "isError": true}), "{arguments}");
+            assert!(bad(&reply["result"]), "{arguments} {reply}");
         }
         assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
     }
@@ -639,7 +644,7 @@ mod mcp {
             json!({"kind": "task", "title": 1, "said_by": "user"}),
         ] {
             let reply = m.answer_by(&spy, &call(1, json!("capture"), arguments.clone())).unwrap();
-            assert_eq!(reply["result"], json!({"content": [{"type": "text", "text": BAD}], "isError": true}), "{arguments}");
+            assert!(bad(&reply["result"]), "{arguments} {reply}");
         }
         assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
         assert_eq!(m.paths().len(), mark);
@@ -710,7 +715,7 @@ mod mcp {
             ("work_add", json!({"title": "x", "project": ""})),
         ] {
             let reply = m.answer_by(&spy, &call(1, json!(name), arguments.clone())).unwrap();
-            assert_eq!(reply["result"], json!({"content": [{"type": "text", "text": BAD}], "isError": true}), "{name} {arguments}");
+            assert!(bad(&reply["result"]), "{name} {arguments} {reply}");
         }
         assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
     }
@@ -842,7 +847,7 @@ mod mcp {
             ("work_report", json!({"id": 41, "report": "x", "status": "done"})),
         ] {
             let reply = m.answer_by(&spy, &call(1, json!(name), arguments.clone())).unwrap();
-            assert_eq!(reply["result"], json!({"content": [{"type": "text", "text": BAD}], "isError": true}), "{name} {arguments}");
+            assert!(bad(&reply["result"]), "{name} {arguments} {reply}");
         }
         assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
     }
@@ -989,8 +994,7 @@ mod mcp {
             ("work_post", json!({"id": 1, "text": "x", "thread": "t1"})),
         ] {
             let reply = m.answer_by(&spy, &call(1, json!(name), arguments.clone())).unwrap();
-            assert_eq!(reply["result"]["isError"], true, "{arguments}");
-            assert_eq!(reply["result"]["content"][0]["text"], BAD);
+            assert!(bad(&reply["result"]), "{name} {arguments} {reply}");
         }
         assert_eq!(spawned(&log), Vec::<Vec<String>>::new());
         assert_eq!(m.paths(), Vec::<String>::new());
@@ -1326,10 +1330,35 @@ mod stdio {
             ("search", json!("x")),
         ];
         let got = m.replies(&bad.iter().enumerate().map(|(i, (name, args))| call(i as i64, json!(name), args.clone())).collect::<Vec<_>>());
-        assert_eq!(
-            got.iter().map(|r| r["result"].clone()).collect::<Vec<_>>(),
-            vec![json!({"content": [{"type": "text", "text": BAD}], "isError": true}); bad.len()]
-        );
+        assert_eq!(got.len(), bad.len());
+        assert!(got.iter().all(|r| self::bad(&r["result"])), "{got:?}");
+        assert_eq!(m.paths(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn test_bad_args_say_which_field() {
+        // 까닭은 첫 하나만, 도구 표의 칸 이름과 고정 글자로. 손님이 보낸 모르는 칸 이름과 값은 싣지 않는다
+        let m = M::new();
+        let cases = [
+            ("get", json!({"id": "12"}), "id 는 정수만 받아요"),
+            ("get", json!({"part": 2}), "id 칸이 없어요"),
+            ("get", json!([12]), "칸은 이름과 값의 객체로 줘요"),
+            ("search", json!({"q": "x", "secret-칸": 5}), "모르는 칸이 있어요. 받는 칸: q, area"),
+            ("status", json!({"part": 2}), "이 도구는 칸을 받지 않아요"),
+            ("agenda", json!({"from": "내일"}), "from 는 2027-01-01 같은 날짜 모양만 받아요"),
+            ("remember", json!({"title": "x", "kind": "메모"}), "kind 는 선호, 결정, 사실, 절차 중 하나만 받아요"),
+            ("capture", json!({"kind": "task", "title": "x", "said_by": "owner"}), "said_by 는 user, bot 중 하나만 받아요"),
+            ("work_list", json!({"repo": " "}), "repo 나 project 중 하나에 빈칸 아닌 값이 있어야 해요"),
+            ("work_done", json!({"id": 41, "evidence": true}), "evidence 는 글자만 받아요"),
+            ("work_post", json!({"id": 41, "text": "x", "unblock": "yes"}), "unblock 는 true 나 false 만 받아요"),
+            ("work_post", json!({"id": 41, "text": "x", "kind": "--force"}), "kind 는 hold, decision 중 하나만 받아요"),
+        ];
+        let got =
+            m.replies(&cases.iter().enumerate().map(|(i, (name, args, _))| call(i as i64, json!(name), args.clone())).collect::<Vec<_>>());
+        for ((name, args, why), r) in cases.iter().zip(&got) {
+            let text = format!("{BAD}: {why}");
+            assert_eq!(r["result"], json!({"content": [{"type": "text", "text": text}], "isError": true}), "{name} {args}");
+        }
         assert_eq!(m.paths(), Vec::<String>::new());
     }
 

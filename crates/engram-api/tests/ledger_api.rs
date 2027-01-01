@@ -1223,3 +1223,73 @@ fn ledger_find_by_text_amount_period_and_account() {
     assert_eq!(get("/ledger/find?q=obsidian", &bot).0, 200);
     assert_eq!(err(&get("/ledger/find?q=obsidian", &reader).1), Some("token_scope"));
 }
+
+/// 바깥 문의 앱이 넣은 받은 내역(마이그레이션 127). API 가 이름표로 door 표시를 붙이고(본문의 door 는 버린다), 그 줄은 분류가 정해져도
+/// 자동 확정에 들지 않고 주인이 하나씩 확정한다. 목록의 by 에 앱 이름표가 실린다. 앱 토큰(work, meal, ledger_inbox)은 넣기만 하고 읽지 못한다.
+#[test]
+fn ledger_inbox_from_an_app_waits_for_the_owner() {
+    let db = TestDb::migrated("ledger_inbox_door");
+    let tmp = Tmp::new("ledger_inbox_door");
+    let table = |actor: &str| {
+        let mut t = toml::Table::new();
+        t.insert("actor".into(), s(actor));
+        t
+    };
+    let mut mcp = table("claude-cloud");
+    let mut apps = toml::Table::new();
+    apps.insert("pickle".into(), toml::Value::Table(table("pickle")));
+    mcp.insert("apps".into(), toml::Value::Table(apps));
+    let conf = common::conf(
+        &tmp,
+        "engram.toml",
+        &[
+            ("engram_actors", strs(&["boxbot", "pickle", "claude-cloud", "user"])),
+            ("owner_actor", s("user")),
+            ("mcp", toml::Value::Table(mcp)),
+        ],
+    );
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    let me = make(&db, 1, "user", &["owner"]);
+    let inbox = make(&db, 2, "boxbot", &["ledger_inbox"]);
+    let app = make(&db, 3, "pickle", &["work", "meal", "ledger_inbox"]);
+    let get = |path: &str, auth: &str| api.call("GET", path, None, &[("Authorization", auth)]);
+    let post = |path: &str, body: Value, auth: &str| api.call("POST", path, Some(&body), &[("Authorization", auth)]);
+    for (code, name, ty) in [("CARD-H", "현대카드", "liability"), ("EXP.FOOD", "식비", "expense")] {
+        assert_eq!(post("/ledger/account", json!({"code": code, "name": name, "type": ty}), &me).0, 200);
+    }
+    assert_eq!(post("/ledger/instrument", json!({"label": "현대카드(0000)", "account": "CARD-H"}), &me).0, 200);
+    let row = |day: &str, cp: &str, amount: i64| json!({"date": day, "amount": amount, "counterparty": cp, "instrument": "현대카드(0000)", "category": "식비"});
+    // 상자 봇이 door 를 붙여 보내도 바깥 이름표가 아니면 버린다(자동 확정 그대로). 앱이 door 를 빼거나 false 로 보내도 API 가 붙인다
+    let (st, got) = post("/ledger/inbox", json!({"door": true, "items": [row("2026-11-04", "김밥집", -12000)]}), &inbox);
+    assert_eq!((st, got), (200, json!({"received": 1, "same": 0})));
+    let (st, got) = post("/ledger/inbox", json!({"door": false, "items": [row("2026-11-05", "분식집", -8000)]}), &app);
+    assert_eq!((st, got), (200, json!({"received": 1, "same": 0})));
+    assert_eq!(post("/ledger/inbox", json!({"items": [row("2026-11-05", "분식집", -8000)]}), &app).1, json!({"received": 0, "same": 1}));
+    assert_eq!(post("/ledger/inbox", json!({"items": [row("2026-11-06", "국숫집", -7000)]}), &app).1, json!({"received": 1, "same": 0}));
+    // 앱 토큰은 받은 내역도 장부도 읽지 못하고, 확정도 못 한다
+    assert_eq!(err(&get("/ledger/inbox", &app).1), Some("token_scope"));
+    assert_eq!(err(&get("/ledger/txns?waiting=1", &app).1), Some("token_scope"));
+    assert_eq!(err(&post("/ledger/inbox/auto", json!({"expect": 1}), &app).1), Some("token_scope"));
+    let (st, list) = get("/ledger/inbox", &me);
+    assert_eq!(st, 200, "{list}");
+    let rows = list["rows"].as_array().unwrap().clone();
+    let at = |cp: &str| rows.iter().find(|r| r["counterparty"] == cp).unwrap().clone();
+    assert_eq!((at("김밥집")["plan"].clone(), at("김밥집").get("by").cloned()), (json!({"account": "EXP.FOOD", "by": "name"}), None));
+    assert_eq!(
+        (at("분식집")["plan"].clone(), at("분식집")["by"].clone()),
+        (json!({"account": "EXP.FOOD", "by": "name", "wait": "door"}), json!("pickle"))
+    );
+    assert_eq!((list["auto"].clone(), list["waiting"].clone()), (json!(1), json!(3)));
+    let raw =
+        db.scalar("select string_agg(coalesce(raw ->> 'door', '-'), ',' order by import_id, row_no) from ledger.import_rows").unwrap();
+    assert_eq!(raw, "-,true,true");
+    // 한 번에 확정은 상자 봇 줄만. 앱 줄은 주인이 하나씩 확정한다
+    let (st, run) = post("/ledger/inbox/auto", json!({"expect": 1}), &me);
+    assert_eq!((st, run["n"].clone()), (200, json!(1)), "{run}");
+    let key = |r: &Value| json!({"import_id": r["import_id"], "row_no": r["row_no"]});
+    let (st, done) = post("/ledger/inbox/accept", json!({"rows": [key(&at("분식집"))], "category": "EXP.FOOD"}), &me);
+    assert_eq!(st, 200, "{done}");
+    let (_, list) = get("/ledger/inbox", &me);
+    assert_eq!((list["waiting"].clone(), list["rows"][0]["counterparty"].clone()), (json!(1), json!("국숫집")));
+}

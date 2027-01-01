@@ -414,14 +414,18 @@ impl App {
     }
 
     /// 받은 내역 넣기(`ledger.inbox_put`). 본문 {items: [{date, amount, instrument, …}] 1~200줄}. 장부 내용은 돌려주지 않는다.
+    /// 바깥 문 이름표(`outside_actor`: 인터넷 MCP 문에 붙은 앱)가 넣은 줄은 door 표시가 붙어 자동 확정에 들지 않는다.
+    /// door 는 본문이 아니라 이름표로 정한다(봇이 보낸 door 칸은 버린다).
     pub async fn ledger_inbox_put(&self, d: D) -> R {
         let w = self.writer(&d)?;
         match d.get("items") {
             Some(Value::List(x)) if (1..=INBOX_TOP).contains(&x.len()) => {}
             _ => return Err(bad(format!("items 는 1~{INBOX_TOP}줄"))),
         }
+        let door = self.outside_actor(self.actor(&d)?);
         let mut p = d.clone();
         p.shift_remove("actor");
+        p.insert("door".to_owned(), Value::Bool(door));
         self.sj(&format!("select ledger.inbox_put({w}, {})", jsonb(&Value::Dict(p)))).await
     }
 
