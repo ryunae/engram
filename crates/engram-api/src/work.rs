@@ -30,6 +30,9 @@ impl App {
         let mine = lit_bool(Some(actor) == self.owner_actor());
         let tail = format!("{}, {}", lit_opt(opt_str(&d, "source_key")?), lit_opt(opt_str(&d, "text")?));
         let item = need_int(&d, "id")?;
+        if self.outside_actor(actor) && self.hidden(item).await? {
+            return Err(reject("not_found"));
+        }
         let args = match op {
             "claim" => format!("{}, {}, {tail}", lit_int(opt_int(&d, "ttl")?), lit_bool(need_flag(&d, "force")?)),
             "post" => format!("{}, {tail}, {mine}", jsonb(d.get("fields").unwrap_or(&Value::Dict(D::new())))),
@@ -49,10 +52,27 @@ impl App {
         self.sj(&format!("select core.work_touch({w}, {}, {})", lit_int(opt_int(&d, "ttl")?), lit_bool(need_flag(&d, "end")?))).await
     }
 
+    /// 바깥 이름표(`outside_actor`)가 못 닿는 항목인가. remote 읽기와 같은 판정이다(`core.area_hidden`).
+    async fn hidden(&self, id: impl std::fmt::Display) -> R<bool> {
+        Ok(self.pg.scalar(&format!("select core.area_hidden({id}, {})", crate::reads::hide_sql())).await? == "t")
+    }
+
     /// 프로젝트를 안 주면 이 저장소의 프로젝트다(`core.repo_project`: 프로젝트의 칸 「저장소」, 없으면 취소 안 된 가장 최근 일). 없으면 묻게 한다.
-    async fn work_project(&self, name: Option<&str>, repo: Option<&str>) -> R {
+    /// `outside` 면(바깥 이름표) 가린 프로젝트는 없는 프로젝트와 같다: 맞는 이름도, 후보도, 저장소의 프로젝트도 못 된다.
+    /// 그래서 거절만 보고는 가린 프로젝트가 있는지 알 수 없다.
+    async fn work_project(&self, name: Option<&str>, repo: Option<&str>, outside: bool) -> R {
+        let hide = if outside { crate::reads::hide_sql() } else { "'{}'::text[]".to_owned() };
         if let Some(name) = name.filter(|n| !n.is_empty()) {
-            let out = self.sj(&format!("select core.resolve_project({})", lit_str(name))).await?;
+            let out = self
+                .sj(&format!(
+                    "select case when not r ? 'id' then jsonb_build_object('candidates', coalesce((select jsonb_agg(c order by n) \
+                         from jsonb_array_elements(r -> 'candidates') with ordinality x (c, n) \
+                         where not core.area_hidden((c ->> 'id')::bigint, {hide})), '[]')) \
+                     when core.area_hidden((r ->> 'id')::bigint, {hide}) then '{{\"candidates\": []}}'::jsonb else r end \
+                     from core.resolve_project({}) r",
+                    lit_str(name)
+                ))
+                .await?;
             if let Some(candidates) = dict_of(&out)?.get("candidates") {
                 let body = [("project".to_owned(), Value::str(name)), ("candidates".to_owned(), candidates.clone())];
                 return Err(Fail::Reject("unknown_project".into(), body.into_iter().collect()));
@@ -60,7 +80,11 @@ impl App {
             return at(&out, "id").cloned();
         }
         let found = match repo {
-            Some(repo) => self.pg.scalar(&format!("select core.repo_project({})", lit_str(repo))).await?,
+            Some(repo) => {
+                self.pg
+                    .scalar(&format!("select p from core.repo_project({}) p where not core.area_hidden(p, {hide})", lit_str(repo)))
+                    .await?
+            }
             None => String::new(),
         };
         if found.is_empty() {
@@ -72,6 +96,7 @@ impl App {
 
     pub async fn work_add(self: &Arc<Self>, d: D) -> R {
         let w = format!("{}, {}", self.writer(&d)?, lit_str(need_session(&d)?));
+        let outside = self.outside_actor(self.actor(&d)?);
         let items = match d.get("items") {
             Some(Value::List(items)) if (1..=100).contains(&items.len()) && items.iter().all(|it| matches!(it, Value::Dict(_))) => items,
             _ => return Err(bad("items 는 항목 1~100개")),
@@ -94,8 +119,9 @@ impl App {
             Some(v) if py::truthy(v) => Some(need_repo(Some(v))?),
             _ => None,
         };
-        let project = self.work_project(opt_str(&d, "project")?, repo.as_deref()).await?;
+        let project = self.work_project(opt_str(&d, "project")?, repo.as_deref(), outside).await?;
         let mut rows = Vec::with_capacity(items.len());
+        let mut after_ids: Vec<String> = Vec::new();
         for it in items {
             let mut row = D::new();
             for k in ["repo", "ref", "for"] {
@@ -128,8 +154,30 @@ impl App {
                 if !known {
                     return Err(bad(format!("after 를 모름: {}", py::str_of(a))));
                 }
+                // DB 가 받는 번호 모양만 미리 본다. 다른 모양은 DB 가 invalid_change 로 거절한다
+                if let Value::Int(n) = a
+                    && (1..=18).contains(&n.len())
+                    && n.bytes().all(|b| b.is_ascii_digit())
+                {
+                    after_ids.push(n.clone());
+                }
             }
             rows.push(Value::Dict(row));
+        }
+        // 바깥 이름표의 선행 번호: 가린 일은 없는 번호와 같은 거절(invalid_link)이다. 만들기 전에 보니 되풀이(같은 key)에서도 같다
+        if outside && !after_ids.is_empty() {
+            let list = after_ids.join(",");
+            let hide = crate::reads::hide_sql();
+            let seen = self
+                .pg
+                .scalar(&format!(
+                    "select bool_and(exists (select 1 from core.items i where i.id = x) and not core.area_hidden(x, {hide})) \
+                     from unnest(array[{list}]::bigint[]) x"
+                ))
+                .await?;
+            if seen != "t" {
+                return Err(reject("invalid_link"));
+            }
         }
         let out = self
             .sj(&format!(

@@ -947,3 +947,99 @@ fn remote_work_list_hides_the_same_things() {
         assert_eq!(api.call("POST", path, Some(&body), &[("Authorization", &remote)]), scope, "{path}");
     }
 }
+
+/// 바깥 이름표(설정 `[mcp] actor`, `[inbox] actor`)의 작업판 쓰기. 가린 프로젝트와 가린 일은 없는 것과 같은 거절이라,
+/// 일을 만들거나 잡아 보는 것으로 그것이 있는지 알 수 없다. 다른 이름표의 쓰기는 그대로다.
+#[test]
+fn outside_actor_writes_do_not_reach_hidden_work() {
+    let db = TestDb::migrated("remote_outside");
+    let tmp = Tmp::new("remote_outside");
+    let table = |actor: &str| {
+        let mut t = toml::Table::new();
+        t.insert("actor".into(), s(actor));
+        toml::Value::Table(t)
+    };
+    let conf = common::conf(
+        &tmp,
+        "engram.toml",
+        &[
+            ("engram_actors", strs(&["mybot", "user", "claude-cloud", "drive-inbox"])),
+            ("owner_actor", s("user")),
+            ("mcp", table("claude-cloud")),
+            ("inbox", table("drive-inbox")),
+        ],
+    );
+    let host = base().primary_host().to_owned();
+    let api = start_api(&conf, &db.name, &[("ENGRAM_SELF_HOST", host.as_str())], None);
+    for (key, name) in [("p1", "가게"), ("p2", "비밀 가게")] {
+        let (st, out) = api.post("/project", &json!({"actor": "mybot", "name": name, "source_key": key, "subkind": "project"}));
+        assert!(st == 200 || st == 201, "{out}");
+    }
+    db.scalar(
+        "do $$ begin perform set_config('engram.owner', 'on', true); end $$; \
+         update core.items set tags = array['민감'] where kind = 'project' and title = '비밀 가게' returning 1",
+    )
+    .unwrap();
+    let add = |actor: &str, key: &str, body: Value| {
+        api.post("/work/add", &common::with(&json!({"actor": actor, "session": "s1", "source_key": key}), body))
+    };
+    let made = |(st, out): (u16, Value)| {
+        assert_eq!(st, 201, "{out}");
+        ids(&out["items"])[0]
+    };
+    let secret = made(add("mybot", "a1", json!({"project": "비밀 가게", "repo": "o/secret", "items": [{"title": "비밀 일"}]})));
+    let shop = made(add("mybot", "a2", json!({"project": "가게", "repo": "o/r", "items": [{"title": "가게 일"}]})));
+    let tasks = || db.scalar("select count(*) from core.items where kind = 'task'").unwrap();
+
+    // 프로젝트 이름: 가린 프로젝트는 없는 이름과 같은 답이고, 후보에서도 빠진다
+    let unknown = |name: Value| (409, json!({"error": "unknown_project", "project": name, "candidates": [], "next": null}));
+    let strip_next = |(st, mut out): (u16, Value)| {
+        out["next"] = Value::Null;
+        (st, out)
+    };
+    for (i, name) in ["비밀 가게", "없는 곳"].into_iter().enumerate() {
+        let got = strip_next(add("claude-cloud", &format!("o{i}"), json!({"project": name, "items": [{"title": "x"}]})));
+        assert_eq!(got, unknown(json!(name)), "{name}");
+    }
+    let (st, out) = add("claude-cloud", "o2", json!({"project": "게", "items": [{"title": "x"}]}));
+    let names = |out: &Value| out["candidates"].as_array().unwrap().iter().map(|c| c["name"].clone()).collect::<Vec<_>>();
+    assert_eq!((st, names(&out)), (409, vec![json!("가게")]), "{out}");
+    let (st, out) = add("mybot", "m1", json!({"project": "게", "items": [{"title": "x"}]}));
+    assert_eq!((st, names(&out)), (409, vec![json!("가게"), json!("비밀 가게")]), "{out}");
+    // 드라이브 우편함 이름표도 바깥이다
+    let got = strip_next(add("drive-inbox", "i1", json!({"project": "비밀 가게", "items": [{"title": "x"}]})));
+    assert_eq!(got, unknown(json!("비밀 가게")));
+
+    // 저장소만: 그 저장소의 프로젝트가 가려졌으면 프로젝트를 모르는 것과 같다
+    let got = strip_next(add("claude-cloud", "o3", json!({"repo": "o/secret", "items": [{"title": "x"}]})));
+    assert_eq!(got, unknown(Value::Null));
+    let got = strip_next(add("claude-cloud", "o4", json!({"repo": "o/none", "items": [{"title": "x"}]})));
+    assert_eq!(got, unknown(Value::Null));
+
+    // 선행 번호: 가린 일은 없는 번호와 같은 거절이다
+    let link = |after: i64| add("claude-cloud", "o5", json!({"project": "가게", "items": [{"title": "뒤 일", "after": [after]}]}));
+    assert_eq!(link(secret), (400, json!({"error": "invalid_link"})));
+    assert_eq!(link(secret), link(999_999));
+    assert_eq!(tasks(), "2", "거절된 요청은 아무것도 만들지 않는다");
+    let outside_task = made(add("claude-cloud", "o6", json!({"project": "가게", "items": [{"title": "바깥 일", "after": [shop]}]})));
+    let repo_task = made(add("claude-cloud", "o7", json!({"repo": "o/r", "items": [{"title": "저장소 일"}]})));
+    assert_eq!(
+        db.scalar(&format!("select count(distinct project_id) from core.items where id in ({shop}, {outside_task}, {repo_task})")).unwrap(),
+        "1"
+    );
+
+    // 잡기·글·끝내기·놓기: 가린 일은 없는 번호와 같은 404
+    let write = |actor: &str, path: &str, id: i64| {
+        let body = json!({"actor": actor, "session": "s1", "id": id, "text": "x", "evidence": "x"});
+        api.post(path, &body)
+    };
+    for path in ["/work/claim", "/work/post", "/work/done", "/work/release"] {
+        assert_eq!(write("claude-cloud", path, secret), (404, json!({"error": "not_found"})), "{path}");
+        assert_eq!(write("claude-cloud", path, secret), write("claude-cloud", path, 999_999), "{path}");
+    }
+    let (st, out) = write("claude-cloud", "/work/claim", shop);
+    assert_eq!(st, 200, "{out}");
+    // 안쪽 이름표는 그대로 가린 일을 잡는다
+    let (st, out) = write("mybot", "/work/claim", secret);
+    assert_eq!(st, 200, "{out}");
+}
