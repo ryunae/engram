@@ -520,19 +520,19 @@ fn oauth_public(app: &App, o: &Oauth, head: &Parts, body: Option<Bytes>) -> Repl
     }
 }
 
-/// 등록을 거절한 돌아갈 곳(로그 한 줄). 보이는 ASCII 만, 넷까지, 하나에 300자까지.
+/// 등록을 거절한 돌아갈 곳(로그 한 줄). 보낸 수와, 보이는 ASCII 만 받는 수(`MAX_REDIRECTS`)까지, 하나에 300자까지.
 fn refused(body: &Value) -> String {
     let Value::Dict(d) = body else { return "없음".to_owned() };
     let Some(Value::List(l)) = d.get("redirect_uris") else { return "없음".to_owned() };
     let shown: Vec<String> = l
         .iter()
-        .take(4)
+        .take(oauth::MAX_REDIRECTS)
         .map(|v| match v {
             Value::Str(s) => s.chars().filter(|c| c.is_ascii_graphic()).take(300).collect(),
             _ => "?".to_owned(),
         })
         .collect();
-    if shown.is_empty() { "없음".to_owned() } else { shown.join(" ") }
+    if shown.is_empty() { "없음".to_owned() } else { format!("{}개: {}", l.len(), shown.join(" ")) }
 }
 
 fn stamp() -> String {
@@ -708,7 +708,11 @@ async fn consent(app: Arc<App>, req: Request<Incoming>) -> Result<Response<Full<
                     );
                     guarded(page(StatusCode::OK, &format!("{} 연결 허락", guest.label), &inner))
                 }
-                Err(why) => wrong(StatusCode::BAD_REQUEST, why),
+                Err(r) => {
+                    // 칸 이름만 남긴다. 값(state, code_challenge 등)은 손님이 정한 글자라 남기지 않는다
+                    eprintln!("{} 허락 화면 거절 칸 {}", stamp(), r.field);
+                    wrong(StatusCode::BAD_REQUEST, r.shown)
+                }
             }
         }
         Method::POST => 'post: {

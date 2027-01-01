@@ -37,6 +37,8 @@ const MAX_CLIENTS: usize = 40;
 const MAX_GRANTS: usize = 10;
 const MAX_ASKS: usize = 20;
 const MAX_OLD: usize = 20;
+/// 손님 등록 한 번에 받는 돌아갈 곳 수. Gemini 는 구글 돌아갈 곳 여섯을 한꺼번에 보낸다.
+pub const MAX_REDIRECTS: usize = 8;
 /// 이 문이 내주는 범위 이름. 뜻은 도구 목록이 정한다.
 pub const SCOPE: &str = "engram";
 const SCOPES: [&str; 2] = [SCOPE, "offline_access"];
@@ -130,6 +132,13 @@ impl Conf {
 /// 토큰·등록 길의 거절. 글자는 RFC 6749·7591 의 `error` 값이다.
 #[derive(Debug, PartialEq)]
 pub struct Bad(pub &'static str);
+
+/// 허락 화면을 열지 않은 까닭. `shown` 은 화면에 적는 한 줄, `field` 는 로그에 남기는 칸 이름이다(값은 남기지 않는다).
+#[derive(Debug, PartialEq)]
+pub struct Refused {
+    pub shown: &'static str,
+    pub field: &'static str,
+}
 
 /// 손님 하나(DCR 로 등록).
 #[derive(Clone, Debug, PartialEq)]
@@ -255,9 +264,12 @@ fn pkce_ok(s: &str) -> bool {
     (43..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
 }
 
+/// `state` 의 가장 긴 길이. 표준(RFC 6749)에는 한도가 없고, Gemini 는 1,100자 넘게 보낸다.
+const STATE_MAX: usize = 4096;
+
 /// `state` 는 손님이 정하는 글자다. 돌아갈 곳 주소에 실어 보내니 길이와 글자만 본다.
 fn state_ok(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 512 && s.bytes().all(|b| (0x21..0x7f).contains(&b))
+    !s.is_empty() && s.len() <= STATE_MAX && s.bytes().all(|b| (0x21..0x7f).contains(&b))
 }
 
 fn s256(verifier: &str) -> String {
@@ -407,7 +419,7 @@ impl Store {
     pub fn register(&mut self, body: &Value, conf: &Conf, now: u64) -> Result<(Value, String), Bad> {
         let Value::Dict(d) = body else { return Err(Bad("invalid_client_metadata")) };
         let redirects = texts(d.get("redirect_uris")).filter(|r| !r.is_empty()).ok_or(Bad("invalid_redirect_uri"))?;
-        if redirects.len() > 4 {
+        if redirects.len() > MAX_REDIRECTS {
             return Err(Bad("invalid_redirect_uri"));
         }
         let app = conf
@@ -490,28 +502,35 @@ impl Store {
         (clients.len(), before - self.grants.len())
     }
 
-    /// 허락 화면을 여는 요청(GET). 맞으면 기다리는 요청의 id 다. 틀리면 화면에 적을 한 줄이다(돌아갈 곳으로 보내지 않는다).
-    pub fn ask(&mut self, q: &IndexMap<String, Vec<String>>, conf: &Conf, now: u64) -> Result<String, &'static str> {
+    /// 허락 화면을 여는 요청(GET). 맞으면 기다리는 요청의 id 다. 틀리면 화면에 적을 한 줄과 걸린 칸이다(돌아갈 곳으로 보내지 않는다).
+    pub fn ask(&mut self, q: &IndexMap<String, Vec<String>>, conf: &Conf, now: u64) -> Result<String, Refused> {
         const BAD: &str = "요청 모양이 틀려요. 앱에서 다시 연결하세요";
-        let one = |k: &str| once(q, k).map_err(|()| BAD);
+        let bad = |field: &'static str| Refused { shown: BAD, field };
+        let one = |k: &'static str| once(q, k).map_err(|()| bad(k));
         if one("response_type")? != Some("code") {
-            return Err(BAD);
+            return Err(bad("response_type"));
         }
-        let client = one("client_id")?.ok_or(BAD)?;
-        let who = self.who(client, conf).ok_or("모르는 손님이에요. 앱에서 다시 연결하세요")?;
+        let client = one("client_id")?.ok_or(bad("client_id"))?;
+        let who = self
+            .who(client, conf)
+            .ok_or(Refused { shown: "모르는 손님이에요. 앱에서 다시 연결하세요", field: "client_id" })?;
         // 등록한 뒤 설정에서 뺀 돌아갈 곳도 받지 않는다
         let allowed = conf.app(who.app).map_or(&[][..], |a| a.redirects.as_slice());
-        let redirect =
-            one("redirect_uri")?.filter(|r| who.redirects.iter().any(|x| x == r) && allowed.iter().any(|x| x == r)).ok_or(BAD)?;
-        let challenge = one("code_challenge")?.filter(|c| pkce_ok(c)).ok_or(BAD)?;
-        if one("code_challenge_method")? != Some("S256") || !scope_ok(one("scope")?) {
-            return Err(BAD);
+        let redirect = one("redirect_uri")?
+            .filter(|r| who.redirects.iter().any(|x| x == r) && allowed.iter().any(|x| x == r))
+            .ok_or(bad("redirect_uri"))?;
+        let challenge = one("code_challenge")?.filter(|c| pkce_ok(c)).ok_or(bad("code_challenge"))?;
+        if one("code_challenge_method")? != Some("S256") {
+            return Err(bad("code_challenge_method"));
+        }
+        if !scope_ok(one("scope")?) {
+            return Err(bad("scope"));
         }
         if one("resource")?.is_some_and(|r| !conf.same_resource(r)) {
-            return Err(BAD);
+            return Err(bad("resource"));
         }
         let state = match one("state")? {
-            Some(s) if !state_ok(s) => return Err(BAD),
+            Some(s) if !state_ok(s) => return Err(bad("state")),
             s => s.map(str::to_owned),
         };
         let ask = Ask {
@@ -526,7 +545,7 @@ impl Store {
         while self.asks.len() >= MAX_ASKS {
             self.asks.shift_remove_index(0);
         }
-        let id = random(16).ok_or("내부 오류예요")?;
+        let id = random(16).ok_or(Refused { shown: "내부 오류예요", field: "random" })?;
         self.asks.insert(id.clone(), ask);
         Ok(id)
     }
@@ -874,12 +893,24 @@ mod tests {
         ] {
             let pairs = with(k, v);
             let pairs: Vec<(&str, &str)> = pairs.iter().map(|(a, b)| (*a, b.as_str())).collect();
-            assert!(s.ask(&q(&pairs), &c, 1).is_err(), "{k}={v}");
+            // 로그에 남길 칸 이름이 걸린 칸이다
+            assert_eq!(s.ask(&q(&pairs), &c, 1).map_err(|r| r.field), Err(k), "{k}={v}");
         }
         // 같은 칸이 두 번이면 거절
         let mut twice = base.clone();
         twice.push(("redirect_uri", CB));
-        assert!(s.ask(&q(&twice), &c, 1).is_err());
+        assert_eq!(s.ask(&q(&twice), &c, 1).map_err(|r| r.field), Err("redirect_uri"));
+        // state 는 Gemini 처럼 1,100자 넘게 와도 받고, 한도를 넘거나 보이지 않는 글자면 거절
+        let long = "A".repeat(1156);
+        let pairs = with("state", &long);
+        let pairs: Vec<(&str, &str)> = pairs.iter().map(|(a, b)| (*a, b.as_str())).collect();
+        let id = s.ask(&q(&pairs), &c, 1).unwrap();
+        assert_eq!(s.asked(&id, 1).and_then(|a| a.state.as_deref()), Some(long.as_str()));
+        for bad in ["A".repeat(STATE_MAX + 1), "a\u{7f}b".to_owned()] {
+            let pairs = with("state", &bad);
+            let pairs: Vec<(&str, &str)> = pairs.iter().map(|(a, b)| (*a, b.as_str())).collect();
+            assert_eq!(s.ask(&q(&pairs), &c, 1).map_err(|r| r.field), Err("state"));
+        }
         // 기다리는 요청은 10분 뒤 없다. 거절하면 코드 없이 돌아간다
         let id = s.ask(&q(&base), &c, 100).unwrap();
         assert!(s.asked(&id, 100 + ASK_TTL - 1).is_some() && s.asked(&id, 100 + ASK_TTL).is_none());
@@ -1037,6 +1068,20 @@ mod tests {
         ] {
             assert_eq!(s.register(&body(&bad), &c, 1), Err(Bad("invalid_redirect_uri")), "{bad}");
         }
+        // Gemini 는 구글 돌아갈 곳 여섯을 한꺼번에 보낸다. 모두 그 앱 목록 안이면 받고, 한도를 넘으면 받지 않는다
+        let six: Vec<String> = ["oauth-redirect", "oauth-redirect-sandbox", "oauth-redirect-test"]
+            .iter()
+            .flat_map(|h| ["r", "a"].map(|k| format!("https://{h}.googleusercontent.com/{k}/user_bound_custom-mcp-example")))
+            .collect();
+        let mut wide = apps_conf(&d);
+        wide.apps[1].redirects = six.clone();
+        let list = |v: &[String]| format!("[{}]", v.iter().map(|u| format!(r#""{u}""#)).collect::<Vec<_>>().join(","));
+        assert_eq!(s.register(&body(&list(&six)), &wide, 1).map(|(_, app)| app), Ok("gemini".to_owned()));
+        let mut many = six.clone();
+        many.extend((0..MAX_REDIRECTS - 5).map(|i| format!("{}{i}", six[0])));
+        wide.apps[1].redirects = many.clone();
+        assert!(many.len() > MAX_REDIRECTS);
+        assert_eq!(s.register(&body(&list(&many)), &wide, 1), Err(Bad("invalid_redirect_uri")));
         // 허락 화면은 그 앱 이름을 안다. 그 앱의 주소로만 돌아간다
         let gem = reg_to(&mut s, &c, GEM, 1);
         let ask = |s: &mut Store, client: &str, cb: &str| {
