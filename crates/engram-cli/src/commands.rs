@@ -30,6 +30,8 @@ pub const GROUPS: &[(&str, &str)] = &[
     ("work", "작업판: 일 잡기, 기록, 완료"),
     #[cfg(feature = "manuscript")]
     ("ms", "원고: 나무, 장면 문맥, 스냅샷, 제안, 지적. 스크리브너 패키지는 ms import, ms export (모듈)"),
+    #[cfg(feature = "ledger")]
+    ("ledger", "회계: 받은 내역에 거래 줄 넣기"),
 ];
 const TOP: &[&str] = &[
     "today",
@@ -47,6 +49,7 @@ const TOP: &[&str] = &[
     "types",
     "type",
     "daily",
+    "meal",
     "routine",
     "triage",
     "find",
@@ -72,6 +75,8 @@ const TOP: &[&str] = &[
     "work",
     #[cfg(feature = "manuscript")]
     "ms",
+    #[cfg(feature = "ledger")]
+    "ledger",
 ];
 
 pub type Body = Option<Vec<u8>>;
@@ -148,6 +153,16 @@ fn parse_days(s: &str) -> Result<Value, String> {
     days.sort();
     days.dedup();
     Ok(Value::List(days.into_iter().map(|d| Value::int(d as i128)).collect()))
+}
+
+/// 금액(원). 0 보다 큰 정수이고 천 단위 쉼표는 빼고 읽는다. 나가는지 들어오는지는 `--side` 가 정한다.
+#[cfg(feature = "ledger")]
+fn won(s: &str) -> Result<Value, String> {
+    let digits = s.replace(',', "");
+    match digits.parse::<i64>() {
+        Ok(n) if n > 0 && digits.bytes().all(|b| b.is_ascii_digit()) => Ok(Value::int(n.into())),
+        _ => Err(format!("금액은 0 보다 큰 원 단위 정수예요: {s}")),
+    }
 }
 
 fn field_pair(s: &str) -> Result<Value, String> {
@@ -361,6 +376,35 @@ fn command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
                 Arg::opt("--text").help("쓸 때 꼭 있다"),
             ],
         ),
+        "meal" => (
+            "식단 넣기: 그날 식단 노트의 끼니 칸에 먹은 것을 더한다. 이미 적힌 것은 두고, 지우거나 바꾸지 않는다",
+            vec![
+                Arg::pos("food").help("먹은 것. 여럿이면 쉼표로"),
+                Arg::opt("--slot").req().help("끼니(식단 틀의 칸 이름: 아침, 점심, 저녁, 간식)"),
+                Arg::opt("--day").help("YYYY-MM-DD, 없으면 오늘"),
+                actor(),
+                Arg::opt("--source-key").help("같은 키로 다시 보내면 한 번만 쓴다. 없으면 새 키"),
+                Arg::opt("--text").help("남긴 말. 없으면 「끼니 먹은 것」"),
+            ],
+        ),
+        #[cfg(feature = "ledger")]
+        "ledger inbox" => (
+            "받은 내역에 거래 줄 하나 넣기. 거래는 만들지 않고 주인이 확인한 뒤 장부에 든다. 답은 받은 수뿐이다",
+            vec![
+                Arg::pos("date").help("YYYY-MM-DD"),
+                Arg::pos("instrument").help("결제수단 이름"),
+                Arg::pos("amount").conv(won).help("금액(원), 0 보다 큰 수"),
+                Arg::opt("--side").choices(&["out", "in"]).req().help("out 은 나간 돈(지출·저축), in 은 들어온 돈"),
+                actor(),
+                Arg::opt("--counterparty").help("거래처나 세부 내역"),
+                Arg::opt("--memo"),
+                Arg::opt("--category").help("분류 이름"),
+                Arg::opt("--kind").help("거래 유형(예: 고정비)"),
+                Arg::opt("--time").help("HH:MM"),
+                Arg::opt("--ref").help("승인번호처럼 그 수단 안에서 거래 하나를 가리키는 값"),
+                Arg::opt("--source").help("어디서 본 줄인지"),
+            ],
+        ),
         "routine add" => ("루틴 더하기", routine_edit("add")),
         "routine set" => ("루틴 요일이나 이름 바꾸기. 요일은 오늘부터 적용된다", routine_edit("set")),
         "routine pause" => ("루틴 쉬기", routine_edit("pause")),
@@ -547,7 +591,13 @@ fn work_command(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             work_id(vec![
                 Arg::opt("--evidence").req().help("끝났다는 증거: 시험 결과, 머지 커밋, 결과물 경로"),
                 Arg::opt("--text").help("작업일지"),
+                Arg::opt("--report").help("본문 맨 위에 둘 보고: 결론 한 줄, 된 일, 사용자가 할 일"),
+                Arg::opt("--result").help("PR 이 아닌 결과물 주소(문서, 시안). http(s) 주소"),
             ]),
+        ),
+        "work report" => (
+            "사용자가 쓴 할 일 본문 맨 위에 보고만 넣기. 상태, 날, 담당은 그대로",
+            work_id(vec![Arg::opt("--report").req().help("보고: 결론 한 줄, 된 일, 사용자가 할 일")]),
         ),
         "work release" => (
             "내려놓기와 인계",
@@ -730,7 +780,9 @@ fn leaves(group: &str) -> Vec<&'static str> {
         "type" => vec!["put", "body"],
         "routine" => vec!["add", "set", "pause", "resume", "remove", "check", "uncheck", "list"],
         #[cfg(feature = "work")]
-        "work" => vec!["start", "list", "add", "plan", "claim", "post", "done", "release", "touch", "unsaid", "settle"],
+        "work" => vec!["start", "list", "add", "plan", "claim", "post", "done", "report", "release", "touch", "unsaid", "settle"],
+        #[cfg(feature = "ledger")]
+        "ledger" => vec!["inbox"],
         #[cfg(feature = "manuscript")]
         "ms" => vec![
             "init",
@@ -927,6 +979,25 @@ fn daily_request(a: &Ns) -> Result<Steps, Stop> {
     Ok(post("/daily", body))
 }
 
+fn meal_request(a: &Ns) -> Steps {
+    let mut body = dict([("actor", a.get("actor").clone()), ("slot", a.get("slot").clone()), ("food", a.get("food").clone())]);
+    given(&mut body, a, &["day", "source_key", "text"]);
+    post("/meal", body)
+}
+
+/// 줄 하나를 `{items: [줄]}` 로 보낸다. 금액은 `--side out` 이면 − 로 바꾼다(받은 내역은 통장·카드에서 본 부호로 둔다).
+#[cfg(feature = "ledger")]
+fn ledger_inbox_request(a: &Ns) -> Result<Steps, Stop> {
+    let n: i128 = match a.get("amount") {
+        Value::Int(n) => n.parse().map_err(|_| Stop::Crash("amount".to_owned()))?,
+        _ => return Err(Stop::Crash("amount".to_owned())),
+    };
+    let amount = if a.str("side") == Some("out") { -n } else { n };
+    let mut row = dict([("date", a.get("date").clone()), ("instrument", a.get("instrument").clone()), ("amount", Value::int(amount))]);
+    given(&mut row, a, &["time", "counterparty", "memo", "category", "kind", "ref", "source"]);
+    Ok(post("/ledger/inbox", dict([("actor", a.get("actor").clone()), ("items", Value::List(vec![Value::Dict(row)]))])))
+}
+
 fn type_put_request(a: &Ns) -> Result<Steps, Stop> {
     let spec = read_json(a.str("file").unwrap_or_default())?;
     let Value::Dict(spec) = spec else { return Err(no_props()) };
@@ -1083,6 +1154,9 @@ pub fn request(name: &str, a: &Ns) -> Result<Steps, Stop> {
             post("/type/body", dict([("actor", a.get("actor").clone()), ("name", a.get("name").clone()), ("body", Value::Str(text))]))
         }
         "daily" => daily_request(a)?,
+        "meal" => meal_request(a),
+        #[cfg(feature = "ledger")]
+        "ledger inbox" => ledger_inbox_request(a)?,
         "routine add" | "routine set" | "routine pause" | "routine resume" | "routine remove" => {
             let op = name.rsplit(' ').next().unwrap_or_default();
             let mut body = dict([("actor", a.get("actor").clone()), ("op", Value::str(op)), ("name", a.get("name").clone())]);

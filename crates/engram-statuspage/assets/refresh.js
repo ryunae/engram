@@ -2,7 +2,7 @@ let key=0,glides=0;for(const t of["keydown","pointerdown","scroll"])addEventList
 const q=(r,s)=>r.querySelector(s),all=s=>[...document.querySelectorAll(s)],
 dv=x=>{if(!x.matches("select"))return x.defaultValue??"";const o=[...x.querySelectorAll("option")];return(o.find(y=>y.defaultSelected)??o[0])?.value??""},
 // 쓰는 중: 열린 편집기·고르는 중·바꾼 칸이 있다. 1분 새로 고침(busy)과 당겨서 새로고침(pull.js)이 함께 본다
-dirty=()=>q(document,"form.editor,form.routine.dirty,.card.picking,.wipe.asking,.val[hidden],.dragging,.comparing,form.wsrenf,dialog[open],.sheet.more")||
+dirty=()=>q(document,"form.editor,form.routine.dirty,.card.picking,.areas.open,.wipe.asking,.val[hidden],.dragging,.comparing,form.wsrenf,dialog[open],.sheet.more")||
 all("input,textarea").some(x=>x.type!=="checkbox"&&x.value!==""&&x.value!==x.defaultValue)||all("form.iedit,form.pedit").some(f=>[...f.querySelectorAll("select")].some(x=>x.value!==dv(x))),
 busy=()=>document.hidden||Date.now()-key<5000||q(document,"form.add:focus-within,form.fill:focus-within")||dirty()||String(getSelection())!=="",
 page=async()=>{const r=await fetch(location.href,{cache:"no-store"});return r.ok?new DOMParser().parseFromString(await r.text(),"text/html"):null},

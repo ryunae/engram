@@ -849,6 +849,7 @@ dependencies = [
 name = "engram-ops"
 version = "0.1.0"
 dependencies = [
+ "engram-base",
  "engram-cli",
  "engram-core",
  "engram-testkit",

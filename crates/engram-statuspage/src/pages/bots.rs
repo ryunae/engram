@@ -115,6 +115,104 @@ pub fn work_cards(work: &Value) -> R<String> {
     ))
 }
 
+/// 노션 「봇 규칙」 보고 양식의 첫 줄(굵은 결론). 사용자 할 일에 보고만 넣은 기록(`work_report`)을 이것으로 알아본다.
+const REPORT_HEAD: &str = "**결론";
+/// 「끝낸 일」 표에서 펴 두는 줄 수. 나머지는 「그 밖 N」으로 편다.
+pub const DONE_SHOW: usize = 10;
+
+/// 「끝낸 일」 표의 줄 하나. 봇이 할 일을 끝낸 기록이거나(`report` 거짓), 사용자 할 일 본문 맨 위에 보고만 넣은 기록이다.
+struct Done {
+    id: String,
+    title: String,
+    who: String,
+    project: String,
+    links: Vec<(String, String)>,
+    at: String,
+    report: bool,
+}
+
+/// 봇 기록(`/activity` 묶음들)에서 「끝낸 일」 줄을 고른다. 한 할 일은 한 줄이다(끝낸 기록이 보고보다, 같으면 나중 것이 앞선다).
+/// 보고만 받은 할 일은 끝내기가 사용자 몫이라 맨 위에, 그 밖은 끝낸 시각이 늦은 것부터다.
+fn done_list(groups: &[Value]) -> R<Vec<Done>> {
+    let mut picked: IndexMap<String, Done> = IndexMap::new();
+    for g in groups {
+        let who = str_of(at(g, "actor")?);
+        for r in items(at(g, "rows")?)? {
+            if !is(get(r, "type")?, "event") || !is(get(r, "kind")?, "task") {
+                continue;
+            }
+            let Value::Dict(ch) = get(r, "changes")? else { continue };
+            let done = ch.get("status").is_some_and(|s| is(s, "done"));
+            let report = !done
+                && ch.keys().all(|k| k == "body" || k == "body_cut")
+                && ch.get("body").is_some_and(|b| str_of(b).trim_start().starts_with(REPORT_HEAD));
+            if !done && !report {
+                continue;
+            }
+            // 줄마다 그 항목의 프로젝트가 온다(`core.change_row`). 옛 줄에는 없어 그 기록이 정한 프로젝트를 쓴다
+            let project = match get(r, "project")? {
+                Value::Dict(p) => p.get("title").map(str_of).unwrap_or_default(),
+                _ => ch.get("project").filter(|p| truthy(p)).map(str_of).unwrap_or_default(),
+            };
+            let mut links = Vec::new();
+            if let Some(Value::Dict(props)) = ch.get("props") {
+                for k in ["pr", "result"] {
+                    let url = props.get(k).map(str_of).unwrap_or_default();
+                    if url.starts_with("https://") || url.starts_with("http://") {
+                        let name = feed::url_name(&url);
+                        links.push((url, name));
+                    }
+                }
+            }
+            let row = Done {
+                id: str_of(at(r, "item_id")?),
+                title: str_of(get(r, "title")?),
+                who: who.clone(),
+                project,
+                links,
+                at: str_of(at(r, "received_at")?),
+                report,
+            };
+            let keep = picked.get(&row.id).is_none_or(|old| (old.report && !row.report) || (old.report == row.report && row.at > old.at));
+            if keep {
+                picked.insert(row.id.clone(), row);
+            }
+        }
+    }
+    let mut rows: Vec<Done> = picked.into_values().collect();
+    rows.sort_by(|a, b| b.report.cmp(&a.report).then_with(|| b.at.cmp(&a.at)));
+    Ok(rows)
+}
+
+/// 「끝낸 일」 카드. 노션 할 일 표처럼 이름, 담당, 프로젝트, 결과, 끝낸 때 칸이다(`trows`). 줄이 없으면 카드도 없다.
+/// `who` 가 거짓이면(한 봇 화면) 담당 칸을 빼고, `days` 면(여러 날) 때 칸에 날짜를 붙인다.
+pub(super) fn done_card(groups: &[Value], who: bool, days: bool) -> R<String> {
+    let list = done_list(groups)?;
+    if list.is_empty() {
+        return Ok(String::new());
+    }
+    let mut rows = Vec::new();
+    for (i, d) in list.iter().enumerate() {
+        let links: Vec<String> =
+            d.links.iter().map(|(url, name)| format!(r#"<a href="{}" rel="noreferrer">{}</a>"#, e(url), e(name))).collect();
+        let when = Value::Str(d.at.clone());
+        let time = if days { format!("{} {}", md10(&when)?, cli::hm(&when)?) } else { cli::hm(&when)? };
+        let mut cells = if who { vec![e(&d.who)] } else { Vec::new() };
+        cells.extend([e(&d.project), links.join(" "), e(&time)]);
+        rows.push(TRow {
+            key: format!("done:{}", d.id),
+            href: format!("/item/{}", d.id),
+            chip: if d.report { state_chip("보고") } else { String::new() },
+            title: d.title.clone(),
+            cells,
+            tuck: i >= DONE_SHOW,
+        });
+    }
+    let (class, head): (&str, &[&str]) =
+        if who { ("fin", &["담당", "프로젝트", "결과", "시각"]) } else { ("fin solo", &["프로젝트", "결과", "때"]) };
+    Ok(card("bot", "끝낸 일", list.len(), &trows(class, head, &rows, "done-more")))
+}
+
 /// 담당만 바뀐 줄을 펴는 스위치. 빈 details 라서 새로 고쳐도 열린 채로 남는다(refresh.js 가 id 로 지킨다).
 pub(super) fn flow_switch(actor: &Value, folded: usize) -> R<String> {
     Ok(if folded == 0 {
@@ -182,7 +280,9 @@ pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work
         )
     };
     let cards = if day == today { work_cards(work)? } else { String::new() }; // 지금 하는 일은 오늘만 뜻이 있다
-    Ok(head + &format!(r#"<div class="sheet">{cards}{door}{}</div>"#, bare("bot", &inner)))
+    // 끝낸 일은 지난날에도 그날 한 일이다. 확인 필요 카드 다음, 론도 연결과 봇별 기록 앞에 둔다
+    let done = done_card(list, true, false)?;
+    Ok(head + &format!(r#"<div class="sheet">{cards}{done}{door}{}</div>"#, bare("bot", &inner)))
 }
 
 pub fn bots_page(groups: &Value, owner: &Value, one: bool, work: &Value) -> R<String> {
@@ -241,7 +341,9 @@ pub fn bots_page(groups: &Value, owner: &Value, one: bool, work: &Value) -> R<St
         };
         format!("{title}{shares}{blocks}")
     };
-    Ok(page_head("봇이 한 일", list.len()) + &format!(r#"<div class="sheet">{}{}</div>"#, work_cards(work)?, bare("bot", &inner)))
+    // 한 봇만 보는 화면이면 담당 칸은 늘 같은 이름이라 뺀다
+    let done = done_card(list, !one, true)?;
+    Ok(page_head("봇이 한 일", list.len()) + &format!(r#"<div class="sheet">{}{done}{}</div>"#, work_cards(work)?, bare("bot", &inner)))
 }
 
 pub fn run_rows(title: &str, m: &Value) -> R<Vec<Value>> {
@@ -377,5 +479,82 @@ mod tests {
         let html = bots_page(&groups, &Value::str("user"), false, &Value::Null).unwrap();
         assert!(html.contains("grokbot(개발봇)"), "{html}");
         assert!(html.contains("/bots/grokbot%28%EA%B0%9C%EB%B0%9C%EB%B4%87%29"), "{html}");
+    }
+
+    /// 봇 기록 한 줄(`core.change_row` 모양). `changes` 는 JSON 글이다.
+    fn ev(id: i64, at: &str, title: &str, project: &str, changes: &str) -> String {
+        format!(
+            r#"{{"type": "event", "received_at": "2027-01-01T{at}:00+09:00", "actor": "x", "item_id": {id}, "kind": "task", "title": "{title}", "version": 2, "said_by": "bot", "project": {project}, "changes": {changes}}}"#
+        )
+    }
+
+    fn groups_of(rows: &[(&str, Vec<String>)]) -> Value {
+        let list: Vec<String> = rows
+            .iter()
+            .map(|(actor, rows)| {
+                format!(
+                    r#"{{"actor": "{actor}", "total": {}, "asked": 0, "last_at": "2027-01-01T15:00:00+09:00", "rows": [{}]}}"#,
+                    rows.len(),
+                    rows.join(",")
+                )
+            })
+            .collect();
+        json::loads(&format!("[{}]", list.join(","))).unwrap()
+    }
+
+    /// 끝낸 일 표: 끝낸 기록과 보고만 넣은 기록만 고르고, 보고가 맨 위, 그 밖은 늦게 끝낸 것부터다. 한 할 일은 한 줄이다.
+    /// 칸은 담당, 프로젝트, 결과(PR 과 결과 주소를 짧은 이름 링크로), 시각이다.
+    #[test]
+    fn done_table_picks_done_and_report_rows() {
+        let pj = r#"{"id": 3, "title": "엔그램"}"#;
+        let done = r#"{"status": "done", "day": "2027-01-01", "props": {"repo": "o/n", "pr": "https://github.com/o/n/pull/41", "result": "https://docs.example.com/a"}}"#;
+        let groups = groups_of(&[
+            (
+                "claude-code",
+                vec![
+                    ev(1, "15:10", "검색 빠르게", pj, done),
+                    ev(2, "15:20", "제목만 바꿈", pj, r#"{"title": "제목만 바꿈"}"#),
+                    ev(3, "14:00", "본문 고침", "null", r#"{"body": "그냥 글"}"#),
+                    ev(1, "14:30", "검색 빠르게", pj, r#"{"status": "doing"}"#),
+                ],
+            ),
+            (
+                "agy",
+                vec![
+                    ev(4, "09:00", "치과 예약", "null", r#"{"body": "**결론: 전화는 직접 해야 해요.**\n### 된 일"}"#),
+                    ev(5, "11:00", "옛 줄", "null", r#"{"status": "done", "project": "옛 판"}"#),
+                ],
+            ),
+        ]);
+        let html = done_card(items(&groups).unwrap(), true, false).unwrap();
+        assert!(html.contains(r#"<h2>끝낸 일 <span class="c">3</span></h2>"#), "{html}");
+        assert!(html.contains(r#"<ul class="trows fin"><li class="th" aria-hidden="true"><span>이름</span><span class="trc"><span>담당</span><span>프로젝트</span><span>결과</span><span>시각</span></span></li>"#), "{html}");
+        // 보고는 칩을 달고 맨 위
+        assert!(html.contains(r#"<li data-move="done:4"><span class="trn"><span class="state">보고</span> <a href="/item/4">치과 예약</a></span><span class="trc"><span>agy</span><span></span><span></span><span>09:00</span></span>"#), "{html}");
+        assert!(html.contains(r#"<li data-move="done:1"><span class="trn"><a href="/item/1">검색 빠르게</a></span><span class="trc"><span>claude-code</span><span>엔그램</span><span><a href="https://github.com/o/n/pull/41" rel="noreferrer">PR #41</a> <a href="https://docs.example.com/a" rel="noreferrer">docs.example.com</a></span><span>15:10</span></span>"#), "{html}");
+        // 줄에 프로젝트가 없는 옛 기록은 그 기록이 정한 프로젝트를 쓴다
+        assert!(html.contains(r#"<span>agy</span><span>옛 판</span>"#), "{html}");
+        let at = |word: &str| html.find(word).unwrap_or_else(|| panic!("{word}"));
+        assert!(at("치과 예약") < at("검색 빠르게") && at("검색 빠르게") < at("옛 줄"), "보고 먼저, 그 밖은 늦은 것부터");
+        assert!(!html.contains("제목만 바꿈") && !html.contains("본문 고침"), "끝내지도 보고하지도 않은 줄은 없다");
+        assert_eq!(html.matches("/item/1\"").count(), 1, "한 할 일은 한 줄");
+        assert!(!html.contains("moresw"), "열 줄 아래면 접지 않는다");
+        // 한 봇 화면은 담당 칸이 없고 때 칸에 날짜가 붙는다
+        let one = done_card(items(&groups).unwrap(), false, true).unwrap();
+        assert!(one.contains(r#"<ul class="trows fin solo">"#) && one.contains("<span>1/1 15:10</span>"), "{one}");
+        assert!(!one.contains("<span>claude-code</span>"), "{one}");
+        // 끝낸 일이 없으면 카드도 없다
+        let none = groups_of(&[("claude-code", vec![ev(2, "15:20", "제목만 바꿈", pj, r#"{"title": "제목만 바꿈"}"#)])]);
+        assert_eq!(done_card(items(&none).unwrap(), true, false).unwrap(), "");
+    }
+
+    /// 열 줄이 넘으면 나머지는 접히고(`li.tuck`) 「그 밖 N」 스위치가 붙는다.
+    #[test]
+    fn done_table_folds_after_ten_rows() {
+        let rows: Vec<String> =
+            (1..=13).map(|i| ev(i, &format!("1{}:00", i % 10), &format!("일 {i}"), "null", r#"{"status": "done"}"#)).collect();
+        let html = done_card(items(&groups_of(&[("grok-build", rows)])).unwrap(), true, false).unwrap();
+        assert_eq!(html.matches(r#" class="tuck""#).count(), 3, "{html}");
+        assert!(html.ends_with(r#"</ul><details id="done-more" class="moresw"><summary>그 밖 3</summary></details></section>"#), "{html}");
     }
 }

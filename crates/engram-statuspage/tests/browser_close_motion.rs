@@ -32,7 +32,7 @@ fn row_editor_closes_smoothly() {
     // 닫히는 움직임을 보므로 움직임을 켠다
     let mut p = b.page(View::new(1280, 900).motion(), move |r: &Req| match r.pathname() {
         _ if r.navigation => Answer::html(&html, ""),
-        "/edit" if r.method != "POST" => Answer::json(200, &json!({"task": edit_task(), "projects": edit_projects(), "areas": []})),
+        "/edit" if r.method != "POST" => Answer::json(200, &json!({"task": edit_task(), "projects": edit_projects(), "area_box": ""})),
         _ => Answer::Abort,
     });
     p.goto(&format!("http://engram.test/?at={AT}"));
@@ -154,7 +154,7 @@ fn finished_task_lingers_before_it_leaves() {
     let mut b = common::browser();
     let mut p = b.page(View::new(1280, 900).motion(), move |r: &Req| match r.pathname() {
         "/edit" if r.method == "POST" => Answer::json(200, &json!({"ok": true, "item": {"id": 1, "version": 9}})),
-        "/edit" => Answer::json(200, &json!({"task": edit_task(), "projects": edit_projects(), "areas": []})),
+        "/edit" => Answer::json(200, &json!({"task": edit_task(), "projects": edit_projects(), "area_box": ""})),
         _ => Answer::html(&html, ""),
     });
     p.init_script(SPY);
@@ -205,7 +205,7 @@ fn task_panel_slides_from_the_right_when_wide() {
         let html = html.clone();
         let mut p = b.page(View::new(width, 900).motion(), move |r: &Req| match r.pathname() {
             _ if r.navigation => Answer::html(&html, ""),
-            "/edit" if r.method != "POST" => Answer::json(200, &json!({"task": edit_task(), "projects": edit_projects(), "areas": []})),
+            "/edit" if r.method != "POST" => Answer::json(200, &json!({"task": edit_task(), "projects": edit_projects(), "area_box": ""})),
             _ => Answer::Abort,
         });
         p.goto("http://engram.test/tasks");

@@ -70,7 +70,7 @@ fn cut_text(d: &Value, k: &str) -> R<String> {
 }
 
 /// 주소 하나를 짧은 이름으로. 풀 리퀘스트면 `PR #번호`, 아니면 호스트다.
-fn url_name(url: &str) -> String {
+pub(super) fn url_name(url: &str) -> String {
     if let Some((_, n)) = url.rsplit_once("/pull/") {
         let n: String = n.chars().take_while(char::is_ascii_digit).collect();
         if !n.is_empty() {
@@ -161,6 +161,10 @@ fn prop_html(k: &str, v: &Value, actor: &Value, title: &str) -> Option<String> {
     Some(match k {
         "pr" if text.starts_with("https://") || text.starts_with("http://") => {
             format!(r#"<a class="prop" href="{}" rel="noreferrer">{}</a>"#, e(&text), e(&url_name(&text)))
+        }
+        // 결과 주소(PR 이 아닌 문서, 시안)도 PR 처럼 짧은 이름의 링크다(`result https://...` 글 칩이던 것)
+        "result" if text.starts_with("https://") || text.starts_with("http://") => {
+            format!(r#"<a class="prop" href="{}" rel="noreferrer">결과 {}</a>"#, e(&text), e(&url_name(&text)))
         }
         "repo" => prop(text.rsplit('/').next().unwrap_or(&text)),
         "branch" => format!(r#"<span class="prop mono">{}</span>"#, e(&text)),
@@ -531,6 +535,15 @@ mod tests {
         assert!(got.contains(r#"<span class="ref">14 | v4</span></span><span class="sub"><b>원문</b>끝냈어</span></li>"#), "{got}");
         assert!(got.contains(r#"<li class="f-raw"><span class="tm">17:43</span><span class="act">원문</span><span class="what">혼자 남은 원문</span><span class="meta"><span class="ref">원문 9</span></span></li>"#), "{got}");
         assert_eq!(got.matches("<li").count(), 2);
+    }
+
+    /// 결과 주소(PR 이 아닌 주소)는 「결과 호스트」 링크 칩이다. 주소가 아닌 글은 글 칩 그대로다.
+    #[test]
+    fn result_url_is_a_short_link_chip() {
+        let got = prop_html("result", &Value::str("https://docs.example.com/a/b"), &Value::str("mybot"), "일").unwrap();
+        assert_eq!(got, r#"<a class="prop" href="https://docs.example.com/a/b" rel="noreferrer">결과 docs.example.com</a>"#);
+        let plain = prop_html("result", &Value::str("메모로 남김"), &Value::str("mybot"), "일").unwrap();
+        assert!(!plain.contains("<a "), "{plain}");
     }
 
     #[test]

@@ -281,13 +281,20 @@ pub fn screen_owner(path: &str) -> Option<&'static dyn Module> {
     ALL.iter().copied().find(|m| m.screens().iter().any(|h| under(path, h)))
 }
 
-/// 쓰기 경로가 요구하는 범위. 코어 경로는 write, 모듈 경로는 [`Module::write_scope`](기본은 work 또는 write).
+/// 쓰기 경로가 요구하는 범위. 코어 경로는 write(식단 넣기 [`MEAL_PUT`] 만 meal), 모듈 경로는 [`Module::write_scope`](기본은 work 또는 write).
 pub fn write_scope(path: &str) -> &'static str {
     if owner_only(path) {
         return "owner";
     }
+    if path == MEAL_PUT {
+        return "meal";
+    }
     api_owner(path).map_or("write", |m| m.write_scope(path))
 }
+
+/// 식단 넣기. 그날 「식단」 노트의 끼니 칸 하나에 먹은 것을 더하기만 한다(지우기·바꾸기 없음). meal 범위 토큰은 이것 하나만 쓴다.
+/// write 는 meal 을 품는다(write 는 `POST /daily` 로 같은 칸을 이미 바꿀 수 있다).
+pub const MEAL_PUT: &str = "/meal";
 
 /// 코어 경로 가운데 소유자만 쓰는 것. 노트 공유 링크(만들기·다시 내보내기·끊기·목록)는 바깥에 글을 내보내니 봇이 못 한다.
 /// 장애 띠 재료(`/band`)는 봇 이름표마다 토큰 만료일을 내니 소유자만 읽는다(새 화면이 주인 토큰으로 읽는다).
@@ -313,13 +320,15 @@ fn read_scope_in(all: &[&'static dyn Module], path: &str) -> &'static str {
 /// owner 는 전부를, write 는 work 를 품는다. ledger 는 owner 만 품는다(write 를 가진 개발봇이 장부를 못 보게).
 /// ledger_inbox 도 owner 만 품는다. 이 범위만 가진 봇은 받은 내역 넣기(`POST /ledger/inbox`) 말고는 아무것도 못 한다.
 /// ledger_owner 는 ledger 를 품고 owner 만 이것을 품는다. 장부 확정·정리를 맡은 봇의 범위다.
+/// meal 은 식단 넣기([`MEAL_PUT`]) 하나만 여는 범위다. owner 와 write 가 품는다. 바깥 앱의 쓰기 토큰에 work 와 같이 준다.
 /// remote 는 바깥에서 붙는 읽기 문(`engram-mcp-http`)의 범위다. 혼자만 쓰고, [`REMOTE_GETS`] 일곱 경로만 열리고,
 /// 가릴 태그([`REMOTE_HIDE`])가 붙은 글은 안 보인다. 아무것도 품지 않고 아무도 이 범위의 거르기를 타지 않는다.
 /// rondo 는 론도 연결([`Rondo`])의 범위다. remote 처럼 혼자만 쓰고 [`RONDO_GETS`] 두 경로만 열리며, 연결 스위치가
 /// 닫혀 있으면 그 둘도 404 다. 아무것도 품지 않는다(owner 는 품지만 owner 토큰이 이 범위의 거르기를 타지는 않는다).
-/// pm 은 PM 연결([`Pm`])의 범위다. 혼자만 쓰고 [`PM_GETS`] 두 읽기와 [`PM_RECORD`] 쓰기 하나만 열리며, 스위치가 닫혀 있으면
-/// 셋 다 404 다. 아무것도 품지 않는다.
-pub const SCOPES: [&str; 10] = ["read", "work", "write", "owner", "ledger", "ledger_inbox", "ledger_owner", "remote", "rondo", "pm"];
+/// pm 은 PM 연결([`Pm`])의 범위다. 혼자만 쓰고 [`PM_GETS`] 읽기 셋과 [`PM_RECORD`] 쓰기 하나만 열리며, 스위치가 닫혀 있으면
+/// 모두 404 다. 아무것도 품지 않는다.
+pub const SCOPES: [&str; 11] =
+    ["read", "work", "write", "owner", "ledger", "ledger_inbox", "ledger_owner", "remote", "rondo", "meal", "pm"];
 
 /// remote 범위에 열리는 GET 경로. 글자 그대로 같아야 한다(`/item/versions` 는 아니다).
 pub const REMOTE_GETS: [&str; 7] = ["/find", "/item", "/health", "/agenda", "/todos", "/brief", "/work"];
@@ -476,6 +485,9 @@ mod tests {
         assert_eq!(write_scope("/ms/finding/set"), "write");
         assert_eq!(write_scope("/agent/assign"), "write");
         assert_eq!(write_scope("/capture"), "write");
+        assert_eq!((write_scope("/meal"), read_scope("/meal")), ("meal", "read"));
+        assert_eq!(write_scope("/meal/x"), "write");
+        assert!(needs_token("meal") && SCOPES.contains(&"meal"));
         assert_eq!(screen_owner("/write/5").map(|m| m.name()), Some("manuscript"));
         assert_eq!(screen_owner("/dev").map(|m| m.name()), Some("work"));
         assert_eq!(screen_owner("/ai").map(|m| m.name()), Some("agent"));

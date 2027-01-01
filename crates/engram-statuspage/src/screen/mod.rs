@@ -837,9 +837,16 @@ fn project_choices(get: Get<'_>, t: &Value, got: &Value) -> R<Value> {
             if !is(at(p, "name")?, NO_PROJECT) {
                 let mut row =
                     Value::dict([("id", at(p, "id")?.clone()), ("name", at(p, "name")?.clone()), ("subkind", at(p, "subkind")?.clone())]);
-                // 영역 칩이 「큰 > 작은」을 알게 큰 영역을 싣는다(area_rows)
+                // 영역 칩이 「큰 > 작은」을 알게 큰 영역을 싣는다(area_rows). 든 할 일 수는 영역 칸의 후보 순서다(area_hints)
                 if let (Some(up), Value::Dict(d)) = (get_key(p, "parent_id")?, &mut row) {
                     d.insert("parent_id".to_owned(), up.clone());
+                }
+                if let (true, Value::Dict(d)) = (is(at(p, "subkind")?, "area"), &mut row) {
+                    for n in ["todo", "blocked", "done", "cancelled"] {
+                        if let Some(v) = get_key(p, n)? {
+                            d.insert(n.to_owned(), v.clone());
+                        }
+                    }
                 }
                 out.push(row);
             }
@@ -888,11 +895,12 @@ pub fn edit_form(get: Get<'_>, task_id: i64, owner: &Value) -> E<Value> {
     task.insert("tags".to_owned(), or_list("tags")?);
     task.insert("areas".to_owned(), or_list("areas")?);
     task.insert("with".to_owned(), or_list("with")?);
-    let areas = pages::area_rows(t, &rows)?;
+    // 영역 칸은 한 장 화면과 같은 HTML 이다(칩 줄, 후보, 고르는 칸). edit.js 가 고치기 칸의 빈 영역 줄과 바꿔 끼운다
+    let area_box = pages::area_box(t, &rows)?;
     Ok(Value::dict([
         ("task", Value::Dict(task)),
         ("projects", rows),
-        ("areas", Value::List(areas)),
+        ("area_box", Value::Str(area_box)),
         ("made", Value::Str(pages::made_line(t, owner, today())?)),
     ]))
 }
