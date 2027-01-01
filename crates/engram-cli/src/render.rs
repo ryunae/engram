@@ -1450,6 +1450,14 @@ pub fn render(name: &str, d: &Value, a: &Ns, owner: &Value) -> R<String> {
             format!("## 틀 {} 본문 틀을 {}", a.str("name").unwrap_or_default(), if a.on("clear") { "뗐어요" } else { "정했어요" })
         }
         "daily" => render_daily(d)?,
+        "meal" => {
+            format!("## {} {} {}", text(d, "day")?, text(d, "slot")?, if yes(d, "added")? { "식단에 넣었어요" } else { "이미 적혀 있어요" })
+        }
+        #[cfg(feature = "ledger")]
+        "ledger inbox" => {
+            let got = text(d, "received")?;
+            if got == "0" { "## 이미 받은 줄이에요".to_owned() } else { format!("## 받은 내역에 넣었어요 ({got}줄)") }
+        }
         "routine add" | "routine set" | "routine pause" | "routine resume" | "routine remove" => render_routine(d, a)?,
         "routine check" | "routine uncheck" => render_routine_check(d, a)?,
         "routine list" => render_routine_list(d, a)?,

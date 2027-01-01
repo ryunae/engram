@@ -8,8 +8,9 @@ AS $function$
   -- 결제수단 이름 중 계정에 잇지 않은 것은 unknown 에 건수와 함께 모은다.
   -- plan 은 자동 확정 판단(ledger.inbox_pick), auto 는 wait 없는 줄 수, labels 는 분류를 못 정한 줄의 봇 분류 이름(짝짓기 후보),
   -- maps 는 지금 분류 짝, runs 는 취소하지 않은 최근 확정 묶음 5개(locked: 마감한 달 거래가 있어 취소 못 함). 소유자만(API 가 본다)
+  -- by 는 바깥 문의 앱이 넣은 줄(door)에만 넣은 이름표다
   with r as (
-    select ir.import_id, ir.row_no, ir.raw, im.created_at as received_at,
+    select ir.import_id, ir.row_no, ir.raw, im.created_at as received_at, im.actor,
            (ir.raw ->> 'amount')::bigint as amount, (ir.raw ->> 'date')::date as date,
            ledger.instrument_of(ir.raw ->> 'instrument') as acc
       from ledger.import_rows ir join ledger.imports im on im.id = ir.import_id
@@ -30,6 +31,7 @@ AS $function$
                'kind', x.raw ->> 'kind', 'category_hint', x.raw ->> 'category', 'memo', x.raw ->> 'memo', 'source', x.raw ->> 'source',
                'received_at', x.received_at, 'side', x.side, 'account', (x.acc).code,
                'gateway', ledger.gateway(x.raw ->> 'counterparty'), 'plan', x.plan,
+               'by', case when x.raw -> 'door' = 'true'::jsonb then x.actor end,
                'suggest', case when (x.rule).id is not null then jsonb_strip_nulls(jsonb_build_object(
                    'rule_id', (x.rule).id, 'pattern', (x.rule).pattern,
                    'account', (select code from ledger.accounts where id = (x.rule).account_id),

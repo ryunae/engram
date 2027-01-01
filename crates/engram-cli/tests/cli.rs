@@ -2151,6 +2151,69 @@ mod cli {
         assert_fails(w.cli(&["daily", "날씨", "--day", "2026-02-30"]), 2, &["bad_request"]);
     }
 
+    /// 식단 넣기: 끼니는 `--slot`, 먹은 것은 자리 인자. 답은 날짜·끼니·넣었는지뿐이다.
+    #[test]
+    fn test_meal_request_and_render() {
+        let w = W::new();
+        w.route("POST", "/meal", 200, json!({"day": "2026-12-30", "slot": "점심", "added": true}));
+        let (rc, out, err) = w.cli(&["meal", "--slot", "점심", "--actor", "mybot", "--day", "2026-12-30", "--", "-김밥, 라면"]);
+        assert_eq!((rc, out.as_str(), err.as_str()), (0, "## 2026-12-30 점심 식단에 넣었어요\n", ""));
+        assert_eq!(w.sent(), json!({"actor": "mybot", "slot": "점심", "food": "-김밥, 라면", "day": "2026-12-30"}));
+        w.route("POST", "/meal", 200, json!({"day": "2026-12-30", "slot": "점심", "added": false}));
+        let (_, out, _) = w.cli(&["meal", "김밥", "--slot", "점심", "--actor", "mybot", "--source-key", "k1", "--text", "점심 김밥"]);
+        assert_eq!(out, "## 2026-12-30 점심 이미 적혀 있어요\n");
+        assert_eq!(w.sent(), json!({"actor": "mybot", "slot": "점심", "food": "김밥", "source_key": "k1", "text": "점심 김밥"}));
+        let sent = w.n();
+        for args in [
+            &["meal", "김밥", "--actor", "mybot"][..],
+            &["meal", "--slot", "점심", "--actor", "mybot"][..],
+            &["meal", "김밥", "--slot", "점심"][..],
+        ] {
+            assert_eq!(w.cli(args).0, 2, "{args:?}");
+        }
+        assert_eq!(w.n(), sent);
+    }
+
+    /// 받은 내역 넣기: 금액은 0 보다 큰 원이고 `--side out` 이면 − 로 보낸다. 답은 받은 수뿐이다.
+    #[test]
+    fn test_ledger_inbox_request_and_render() {
+        let w = W::new();
+        w.route("POST", "/ledger/inbox", 200, json!({"received": 1, "same": 0}));
+        let (rc, out, err) = w.cli(&[
+            "ledger",
+            "inbox",
+            "--side",
+            "out",
+            "--actor",
+            "mybot",
+            "--counterparty",
+            "분식집",
+            "--kind",
+            "고정비",
+            "--",
+            "2026-12-30",
+            "카드",
+            "12,000",
+        ]);
+        assert_eq!((rc, out.as_str(), err.as_str()), (0, "## 받은 내역에 넣었어요 (1줄)\n", ""));
+        assert_eq!(
+            w.sent(),
+            json!({"actor": "mybot", "items": [{"date": "2026-12-30", "instrument": "카드", "amount": -12000, "counterparty": "분식집", "kind": "고정비"}]})
+        );
+        w.route("POST", "/ledger/inbox", 200, json!({"received": 0, "same": 1}));
+        let (_, out, _) = w.cli(&["ledger", "inbox", "2026-12-30", "통장", "3000", "--side", "in", "--actor", "mybot"]);
+        assert_eq!(out, "## 이미 받은 줄이에요\n");
+        assert_eq!(w.sent()["items"][0]["amount"], json!(3000));
+        let sent = w.n();
+        for amount in ["0", "-5", "1.5", "만원"] {
+            let (rc, _, _) = w.cli(&["ledger", "inbox", "--side", "out", "--actor", "mybot", "--", "2026-12-30", "카드", amount]);
+            assert_eq!(rc, 2, "{amount}");
+        }
+        assert_eq!(w.cli(&["ledger", "inbox", "2026-12-30", "카드", "100", "--actor", "mybot"]).0, 2, "--side 는 꼭 있다");
+        assert_eq!(w.cli(&["ledger", "inbox", "2026-12-30", "카드", "100", "--side", "save", "--actor", "mybot"]).0, 2);
+        assert_eq!(w.n(), sent);
+    }
+
     #[test]
     fn test_daily_needs_actor() {
         let w = W::new();

@@ -4,6 +4,7 @@
 //!   설정에 `[mcp]` 칸이 없으면 시작하지 않는다.
 //! - 도구는 읽기 여섯(search, get, status, agenda, todos, brief)이 기본이다. 설정에 `actor` 와 `write_token_file` 이 있으면
 //!   작업판 여섯(work_list, work_add, work_post, work_claim, work_done, work_report)을 더 연다(`lib.rs` 의 `REMOTE_READS`, `REMOTE_WORK`).
+//!   `puts`(meal_put, ledger_inbox_put)에 적은 넣기 도구는 쓰기 토큰으로 띄운다. 넣기만 하고 읽지 못한다(`REMOTE_PUTS`).
 //!   같은 폴더의 `engram-cli` 를 띄우고, DB 에도 API 에도 직접 붙지 않는다.
 //! - 손님 확인은 두 가지이고 하나 이상 있어야 한다.
 //!   고정 토큰: `Authorization: Bearer egt_…` 의 sha256 이 `[mcp] token_sha256` 과 같아야 한다(상수 시간 비교). 그 토큰은 `remote` 범위로 만들고
@@ -45,7 +46,7 @@ use base64::engine::general_purpose::STANDARD;
 use engram_core::json::{Value, dumps, loads};
 use engram_core::url::{parse_qs, unquote, urlsplit};
 use engram_mcp::oauth::{self, ACCESS_PREFIX, Bad, CLAUDE, SECRET_PREFIX, Store};
-use engram_mcp::{Door, NO_CLI, REMOTE_READS, REMOTE_WORK, Remote, VERSIONS, Writer, cli_path, handle, label};
+use engram_mcp::{Door, NO_CLI, REMOTE_PUTS, REMOTE_READS, REMOTE_WORK, Remote, VERSIONS, Writer, cli_path, handle, label};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::http::request::Parts;
@@ -59,7 +60,7 @@ const USAGE: &str = "usage: engram-mcp-http [-h] (--config CONFIG | --new-key | 
 /// 앱 고정 키의 머리.
 const KEY_PREFIX: &str = "emk_";
 /// 앱 설정 칸. 모르는 칸(틀린 철자 등)이 있으면 띄우지 않는다.
-const APP_KEYS: [&str; 12] = [
+const APP_KEYS: [&str; 13] = [
     "label",
     "read_token_file",
     "actor",
@@ -70,6 +71,7 @@ const APP_KEYS: [&str; 12] = [
     "client_secret_sha256",
     "rotate_refresh",
     "tools",
+    "puts",
     "per_day",
     "off",
 ];
@@ -193,6 +195,8 @@ struct Conf {
     oauth: Option<OauthConf>,
     /// `[mcp.apps.<이름>]`(꺼 둔 앱 포함, 이름 차례).
     apps: Vec<AppConf>,
+    /// `[mcp] puts`: claude 손님이 쓰는 넣기 도구.
+    puts: Vec<String>,
 }
 
 /// 설정 `[mcp.apps.<이름>]` 하나.
@@ -210,6 +214,8 @@ struct AppConf {
     preset: Option<oauth::Preset>,
     rotate: bool,
     tools: Option<Vec<String>>,
+    /// 넣기 도구(`puts`, [`REMOTE_PUTS`] 안). 쓰기가 있어야 적는다.
+    puts: Vec<String>,
     per_day: Option<u32>,
     off: bool,
 }
@@ -244,6 +250,7 @@ struct Guest {
     /// 고정 키의 sha256.
     key: Option<[u8; 32]>,
     tools: Option<Vec<String>>,
+    puts: Vec<String>,
     per_day: Option<u32>,
     used: Mutex<Used>,
 }
@@ -278,6 +285,13 @@ impl Guest {
             && REMOTE_WORK.iter().any(|n| self.open(n))
         {
             out.push_str(&format!("<li>쓰기: 작업판 일 만들기, 잡기, 글, 끝내기(이름표 {})</li>", esc(actor)));
+        }
+        if let Some((actor, _)) = &self.writer
+            && !self.puts.is_empty()
+        {
+            let what: Vec<&str> =
+                self.puts.iter().map(|p| if p == "meal_put" { "식단" } else { "가계부 받은 내역(확인 뒤 장부)" }).collect();
+            out.push_str(&format!("<li>넣기만: {}. 읽지는 못함(이름표 {})</li>", what.join(", "), esc(actor)));
         }
         out
     }
@@ -437,7 +451,7 @@ async fn call(app: &Arc<App>, head: &Parts, body: Option<Bytes>, guest: usize, t
     // 자리는 자식이 끝날 때까지 쥔다. 손님이 끊겨도 자식은 끝까지(60초 안에) 돌기 때문이다
     let Ok(slot) = app.slots.clone().try_acquire_owned() else { return no(StatusCode::TOO_MANY_REQUESTS) };
     let writer = g.writer.as_ref().map(|(actor, token)| Writer { actor: actor.clone(), token: token.clone() });
-    let (app, remote) = (app.clone(), Remote { token, config: app.config.clone(), writer, tools: g.tools.clone() });
+    let (app, remote) = (app.clone(), Remote { token, config: app.config.clone(), writer, tools: g.tools.clone(), puts: g.puts.clone() });
     let done = tokio::task::spawn_blocking(move || {
         let _slot = slot;
         let door = Door { cli: &app.cli, remote: Some(&remote) };
@@ -820,6 +834,19 @@ fn actor_ok(a: &str) -> bool {
     a.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.()".contains(&b))
 }
 
+/// 넣기 도구 칸(`puts`). [`REMOTE_PUTS`] 안의 이름만, 겹침 없이. 쓰기 이름표가 있어야 적는다.
+fn puts_conf(v: Option<&toml::Value>, key: &str, actor: &str, writer: bool) -> Result<Vec<String>, String> {
+    let list = strings(v, key)?.unwrap_or_default();
+    let known = |n: &String| n == "meal_put" || (n == "ledger_inbox_put" && cfg!(feature = "ledger"));
+    if !list.iter().all(known) || (1..list.len()).any(|i| list[..i].contains(&list[i])) {
+        return Err(format!("설정 {key} 는 넣기 도구 이름 목록({})", REMOTE_PUTS.join(", ")));
+    }
+    if !list.is_empty() && !writer {
+        return Err(format!("설정 {key} 는 {actor} 가 있어야 씀"));
+    }
+    Ok(list)
+}
+
 fn strings(v: Option<&toml::Value>, key: &str) -> Result<Option<Vec<String>>, String> {
     let Some(v) = v else { return Ok(None) };
     let list = v.as_array().ok_or(format!("설정 {key} 는 글자 목록"))?;
@@ -914,11 +941,12 @@ fn mcp_conf(raw: &toml::Table) -> Result<Conf, String> {
             })
         }
     };
+    let puts = puts_conf(mcp.get("puts"), "mcp.puts", "mcp.actor", writer.is_some())?;
     let apps = apps_conf(mcp, oauth.as_ref(), writer.as_ref().map(|(a, _)| a.as_str()), sha)?;
     if sha.is_none() && oauth.is_none() && !apps.iter().any(|a| !a.off && a.key.is_some()) {
         return Err("설정 mcp.token_sha256 이나 [mcp.oauth] 나 앱 고정 키가 있어야 함".to_owned());
     }
-    Ok(Conf { port, host, sha, read_token_file, writer, allow_from, oauth, apps })
+    Ok(Conf { port, host, sha, read_token_file, writer, allow_from, oauth, apps, puts })
 }
 
 /// `[mcp.apps.<이름>]` 을 읽는다. 이름표·키·손님 id·돌아갈 곳은 앱끼리, 그리고 `[mcp]`·`[mcp.oauth]` 의 것과 겹치지 않아야 한다.
@@ -1029,6 +1057,7 @@ fn apps_conf(mcp: &toml::Table, oauth: Option<&OauthConf>, actor: Option<&str>, 
                 return Err(format!("설정 {} 의 작업판 도구는 {} 가 있어야 씀", at("tools"), at("actor")));
             }
         }
+        let puts = puts_conf(t.get("puts"), &at("puts"), &at("actor"), writer.is_some())?;
         let per_day = match t.get("per_day") {
             None => None,
             Some(v) => Some(
@@ -1052,6 +1081,7 @@ fn apps_conf(mcp: &toml::Table, oauth: Option<&OauthConf>, actor: Option<&str>, 
             preset,
             rotate: flag("rotate_refresh", true)?,
             tools,
+            puts,
             per_day,
             off,
         });
@@ -1106,24 +1136,25 @@ fn build(config: &str) -> Result<(App, u16, Option<u16>), String> {
         Some((actor, path)) => Some((actor.clone(), token_file(path, "mcp.write_token_file")?)),
         None => None,
     };
-    let guest = |name: &str, label: &str, read_token, writer, key, tools, per_day| Guest {
+    let guest = |name: &str, label: &str, read_token, writer, key, tools, puts, per_day| Guest {
         name: name.to_owned(),
         label: label.to_owned(),
         read_token,
         writer,
         key,
         tools,
+        puts,
         per_day,
         used: Mutex::default(),
     };
-    let mut guests = vec![guest(CLAUDE, "Claude", read_token, writer, None, None, None)];
+    let mut guests = vec![guest(CLAUDE, "Claude", read_token, writer, None, None, conf.puts.clone(), None)];
     for a in conf.apps.iter().filter(|a| !a.off) {
         let read = token_file(&a.read_token_file, &format!("mcp.apps.{}.read_token_file", a.name))?;
         let writer = match &a.writer {
             Some((actor, path)) => Some((actor.clone(), token_file(path, &format!("mcp.apps.{}.write_token_file", a.name))?)),
             None => None,
         };
-        guests.push(guest(&a.name, &a.label, Some(read), writer, a.key, a.tools.clone(), a.per_day));
+        guests.push(guest(&a.name, &a.label, Some(read), writer, a.key, a.tools.clone(), a.puts.clone(), a.per_day));
     }
     // 토큰은 앱마다 따로다. 읽기 토큰과 쓰기 토큰도 따로다(remote 범위가 들면 API 가 쓰기를 막음). 하나만 끊을 수 있어야 한다
     let mut seen: Vec<&String> = Vec::new();
@@ -1203,6 +1234,9 @@ fn describe(app: &App, g: &Guest) -> String {
     }
     if let Some(t) = &g.tools {
         parts.push(format!("도구 {}개", t.len()));
+    }
+    if !g.puts.is_empty() {
+        parts.push(format!("넣기 {}", g.puts.join("·")));
     }
     if let Some(n) = g.per_day {
         parts.push(format!("하루 {n}회"));
@@ -1371,6 +1405,15 @@ mod tests {
                 .unwrap();
         assert_eq!(c.writer, Some(("claude-cloud".to_owned(), PathBuf::from("/t/work"))));
         assert_eq!(c.allow_from, [Net { ip: IpAddr::from([160, 79, 104, 0]), bits: 21 }]);
+        assert!(c.puts.is_empty());
+        let w = format!("{sha}actor = \"claude-cloud\"\nwrite_token_file = \"/t/work\"\n");
+        let c = parse(&format!("{w}puts = [\"meal_put\", \"ledger_inbox_put\"]\n"), "", "").unwrap();
+        assert_eq!(c.puts, ["meal_put", "ledger_inbox_put"]);
+        // 넣기 도구는 이름표가 있어야 하고, 아는 이름만 겹침 없이 받는다
+        for bad in ["puts = [\"work_add\"]\n", "puts = [\"meal_put\", \"meal_put\"]\n", "puts = \"meal_put\"\n"] {
+            assert!(parse(&format!("{w}{bad}"), "", "").is_err(), "{bad}");
+        }
+        assert!(parse(&format!("{sha}puts = [\"meal_put\"]\n"), "", "").unwrap_err().contains("mcp.actor"));
         for bad in [
             "actor = \"claude-cloud\"\n",
             "write_token_file = \"/t/work\"\n",
@@ -1430,6 +1473,8 @@ mod tests {
             ("rotate_refresh = false", "client_id = \"short\""),
             ("rotate_refresh = false", "tools = [\"remember\"]"),
             ("rotate_refresh = false", "tools = []"),
+            ("rotate_refresh = false", "puts = [\"search\"]"),
+            ("rotate_refresh = false", "puts = [\"meal_put\", \"meal_put\"]"),
             ("rotate_refresh = false", "per_day = 0"),
             ("rotate_refresh = false", "label = \"a\\nb\""),
         ] {
@@ -1441,6 +1486,16 @@ mod tests {
         assert!(parse(&format!("token_sha256 = \"{}\"\n", "0".repeat(64)), APP, "").unwrap_err().contains("[mcp.oauth]"));
         let bare = keyed.replace("actor = \"pickle\"\nwrite_token_file = \"/t/pw\"\n", "");
         assert!(mcp_conf(&toml::from_str(&format!("{BASE}{bare}")).unwrap()).unwrap_err().contains("actor"));
+        // 넣기 도구는 tools 와 따로 정하고, 이름표가 있어야 쓴다
+        let put = keyed.replace("per_day = 200", "puts = [\"meal_put\"]");
+        let c = mcp_conf(&toml::from_str(&format!("{BASE}{put}")).unwrap()).unwrap();
+        assert_eq!(
+            (c.apps[0].puts.clone(), c.apps[0].tools.clone()),
+            (vec!["meal_put".to_owned()], Some(vec!["work_list".to_owned(), "work_add".to_owned()]))
+        );
+        let bare =
+            put.replace("actor = \"pickle\"\nwrite_token_file = \"/t/pw\"\n", "").replace("tools = [\"work_list\", \"work_add\"]\n", "");
+        assert!(mcp_conf(&toml::from_str(&format!("{BASE}{bare}")).unwrap()).unwrap_err().contains("mcp.apps.pickle.actor"));
         // 키는 앱끼리, [mcp] 토큰과 겹치지 않는다. 손님 id 도 앱끼리 겹치지 않는다
         let twin = format!("{keyed}{}", keyed.replace("pickle]", "muse]").replace("\"pickle\"", "\"muse\""));
         assert!(mcp_conf(&toml::from_str(&format!("{BASE}{twin}")).unwrap()).unwrap_err().contains("key_sha256"));

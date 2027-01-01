@@ -21,12 +21,14 @@ pub(super) fn inbox_category_select(accounts: &Value, on: &str) -> R<String> {
 
 /// 확인 필요한 까닭(DB `inbox_pick` 의 wait) `(값, 묶음 이름, 막힌 까닭)`. 이 순서로 보인다. 결제수단 모름(instrument)은 위 「결제수단 연결」이 맡는다.
 /// 묶음 이름이 까닭을 다 말하면 글은 비운다(같은 금액은 줄마다 적는다). 큰 금액의 글은 상한을 알 때 화면이 만든다.
-pub(super) const WAITS: [(&str, &str, &str); 5] = [
+/// door 는 바깥 문의 에이전트 앱이 넣은 줄이다(자동 확정에 들지 않는다). 다른 까닭이 없을 때만 이 묶음에 든다.
+pub(super) const WAITS: [(&str, &str, &str); 6] = [
     ("same", "장부에 같은 금액", ""),
     ("category", "분류 못 정함", ""),
     ("gateway", "결제 통로 이름뿐", "토스페이처럼 결제 통로 이름만 있어서 가게를 알 수 없어요."),
     ("large", "큰 금액", ""),
     ("locked", "마감한 달", "마감한 달의 내역이에요. 넣으려면 마감 화면에서 그 달 마감을 먼저 취소해요."),
+    ("door", "앱이 넣은 내역", ""),
 ];
 
 pub(super) fn inbox_key(r: &Value) -> String {
@@ -61,7 +63,9 @@ pub(super) fn inbox_row(r: &Value, accounts: &Value, entities: &Value, repeat: b
         Ok(Value::List(x)) => x.first().map(str_of),
         _ => None,
     };
-    let sub = [sk(r, "instrument"), hour_min(sk(r, "time")), sk(r, "kind"), sk(r, "category_hint"), sk(r, "memo")]
+    // 에이전트 앱이 넣은 줄(`by` = 그 앱의 이름표)은 끝에 적는다. 어느 묶음에 들어도 보인다
+    let by = if sk(r, "by").is_empty() { String::new() } else { format!("앱\u{a0}{}", sk(r, "by")) };
+    let sub = [sk(r, "instrument"), hour_min(sk(r, "time")), sk(r, "kind"), sk(r, "category_hint"), sk(r, "memo"), &by]
         .iter()
         .filter(|s| !s.is_empty())
         .copied()

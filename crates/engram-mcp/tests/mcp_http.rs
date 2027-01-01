@@ -63,6 +63,7 @@ impl Door {
                 "#!/bin/sh\necho \"$*\" >> \"{}\"\ncase \"$*\" in todos\\ --area=가린*) echo \"## 그런 영역이 없어요: 가린\"; echo \"10.0.0.1\" >&2; exit 3 ;; esac\n\
                  case \"$1\" in\n\
                  agenda|todos|brief) echo \"$1 줄\" ;;\n\
+                 meal|ledger) echo \"token=$ENGRAM_TOKEN\" ;;\n\
                  status) echo \"token=$ENGRAM_TOKEN config=$ENGRAM_CONFIG leak=${{LEAK:-none}}\" ;;\n\
                  search) echo \"http://10.0.0.1:8765 db_error\" >&2; echo half; exit 3 ;;\n\
                  get) awk 'BEGIN {{ for (i = 0; i < 100001; i++) printf \"가\" }}' ;;\n\
@@ -459,6 +460,78 @@ fn writer_opens_only_the_work_board() {
             "work post --json --actor=claude-cloud --pr=https://github.com/o/n/pull/12 --text=--actor=user -- 41"
         ]
     );
+}
+
+/// 넣기 도구(식단, 가계부 받은 내역)는 `puts` 에 적은 손님에게만 열리고 쓰기 이름표와 토큰으로 띄운다. 칸이 틀리면 띄우지 않는다.
+#[test]
+fn puts_open_only_where_listed() {
+    let d = Door::with(|tmp, _| {
+        let app = apps(tmp).replace("per_day = 5\n", "puts = [\"meal_put\"]\n");
+        writer(tmp) + "puts = [\"meal_put\", \"ledger_inbox_put\"]\n" + &app
+    });
+    let names = |r: Value| -> Vec<String> {
+        r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect()
+    };
+    let r = d.rpc(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).json();
+    let tools = r["result"]["tools"].as_array().unwrap().clone();
+    assert_eq!(names(r)[12..], ["meal_put", "ledger_inbox_put"]);
+    let meal = tools.iter().find(|t| t["name"] == "meal_put").unwrap();
+    assert_eq!(
+        meal["inputSchema"],
+        json!({"type": "object", "properties": {"slot": {"type": "string", "enum": ["아침", "점심", "저녁", "간식"]}, "food": {"type": "string"},
+               "day": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "text": {"type": "string"}, "source_key": {"type": "string"}},
+               "required": ["slot", "food"], "additionalProperties": false})
+    );
+    let inbox = tools.iter().find(|t| t["name"] == "ledger_inbox_put").unwrap();
+    assert_eq!(inbox["inputSchema"]["properties"]["amount"], json!({"type": "integer", "minimum": 1}));
+    assert_eq!(inbox["inputSchema"]["required"], json!(["date", "instrument", "amount", "side"]));
+    assert!(inbox["inputSchema"]["properties"].get("door").is_none() && inbox["inputSchema"]["properties"].get("actor").is_none());
+    // 작업판만 쓰는 앱도 puts 에 적은 넣기는 열린다(tools 와 따로)
+    let send =
+        |k: &str, msg: &Value| d.send("POST", "/mcp", Some(msg.to_string().as_bytes()), &[("Authorization", &format!("Bearer {k}"))]);
+    let r = send(&key(1), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).json();
+    assert_eq!(names(r), ["work_list", "work_add", "work_post", "work_claim", "work_done", "work_report", "meal_put"]);
+    assert_eq!(send(&key(1), &call_tool("ledger_inbox_put", json!({}))).json()["error"]["code"], -32602);
+    let r = send(&key(1), &call_tool("meal_put", json!({"slot": "저녁", "food": "라면"})));
+    assert_eq!(text_of(&r.json()), (json!(false), format!("{NOTE}\ntoken={}", token(12))));
+    // claude 는 쓰기 토큰으로 넣는다. 자리 인자는 `--` 뒤라 `-` 로 시작하는 글도 옵션이 되지 않는다
+    let r = d.tool("meal_put", json!({"slot": "점심", "food": "-김밥, 라면", "day": "2027-01-01", "text": "점심은 김밥"}));
+    assert_eq!(text_of(&r), (json!(false), format!("{NOTE}\ntoken={}", token(3))));
+    let row =
+        json!({"date": "2027-01-01", "instrument": "카드", "amount": 12000, "side": "out", "counterparty": "-가게", "kind": "고정비"});
+    assert_eq!(text_of(&d.tool("ledger_inbox_put", row.clone())), (json!(false), format!("{NOTE}\ntoken={}", token(3))));
+    let with = |k: &str, v: Value| {
+        let mut r = row.clone();
+        r[k] = v;
+        r
+    };
+    let bad = [
+        ("meal_put", json!({"slot": "야식", "food": "라면"})),
+        ("meal_put", json!({"slot": "점심"})),
+        ("meal_put", json!({"slot": "점심", "food": "라면", "actor": "user"})),
+        ("meal_put", json!({"slot": "점심", "food": "라면", "day": "오늘"})),
+        ("ledger_inbox_put", with("amount", json!(0))),
+        ("ledger_inbox_put", with("amount", json!(-5))),
+        ("ledger_inbox_put", with("amount", json!("12000"))),
+        ("ledger_inbox_put", with("amount", json!(1_000_000_000_000_000_i64))),
+        ("ledger_inbox_put", with("side", json!("저축"))),
+        ("ledger_inbox_put", with("door", json!(false))),
+        ("ledger_inbox_put", with("date", json!("2027-1-1"))),
+    ];
+    for (name, arguments) in bad {
+        assert_eq!(text_of(&d.tool(name, arguments.clone())), (json!(true), "칸이 맞지 않아요".to_owned()), "{name} {arguments}");
+    }
+    assert_eq!(
+        d.spawned(),
+        [
+            "meal --json --actor=pickle --slot 저녁 -- 라면",
+            "meal --json --actor=claude-cloud --day 2027-01-01 --text=점심은 김밥 --slot 점심 -- -김밥, 라면",
+            "ledger inbox --json --actor=claude-cloud --counterparty=-가게 --kind=고정비 --side out -- 2027-01-01 카드 12000"
+        ]
+    );
+    let said = d.said();
+    assert!(said.contains("claude(쓰기 claude-cloud, 넣기 meal_put·ledger_inbox_put)"), "{said}");
+    assert!(said.contains("pickle(쓰기 pickle, 키, 도구 6개, 넣기 meal_put)"), "{said}");
 }
 
 /// 손님이 고른 `thread` 는 자식의 세션(`door-` 를 붙인 값)과 작업일지 끝 줄이 된다. 이름표와 토큰은 그대로다.

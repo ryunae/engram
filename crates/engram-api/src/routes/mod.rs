@@ -66,6 +66,7 @@ pub fn posts(path: &str) -> Option<(Write, Done)> {
         "/remember" => route(|a, d| Box::pin(a.remember(d)), Done::Made),
         "/project" => route(|a, d| Box::pin(a.create_project(d)), Done::Made),
         "/daily" => route(|a, d| Box::pin(a.daily(d)), Done::Created),
+        "/meal" => route(|a, d| Box::pin(a.meal(d)), OK),
         "/routine" => route(|a, d| Box::pin(a.routine(d)), OK),
         "/alias" => route(|a, d| Box::pin(a.add_alias(d)), OK),
         "/alias/remove" => route(|a, d| Box::pin(a.remove_alias(d)), OK),

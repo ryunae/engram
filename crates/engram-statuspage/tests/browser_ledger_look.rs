@@ -45,13 +45,17 @@ fn txn(id: i64, state: &str, cp: &str, cat: &str, amount: i64) -> Value {
 }
 
 /// 받은 내역: 처음 보는 카드 하나, 규칙으로 자동 분류된 커피 둘, 장부에 같은 금액이 있는 줄 하나,
-/// 분류 못 정한 같은 거래처 둘(명세서 분류 「구독료」), 자동 확정 상한을 넘는 줄 하나. 최근 확정 묶음 둘(하나는 마감한 달).
+/// 분류 못 정한 같은 거래처 둘(명세서 분류 「구독료」), 자동 확정 상한을 넘는 줄 하나, 에이전트 앱(pickle)이 넣은 줄 하나.
+/// 최근 확정 묶음 둘(하나는 마감한 달).
 fn inbox() -> Value {
     let row = |n: i64, day: &str, cp: &str, amount: i64, same: Value, plan: Value| {
         json!({"import_id": 7, "row_no": n, "date": day, "time": "08:30:00", "amount": amount, "counterparty": cp, "category_hint": if cp == "넷플" { "구독료" } else { "" },
                "instrument": "신용카드(0000)", "side": "out", "account": "L.CARD", "gateway": false, "same": same, "plan": plan})
     };
     let food = json!({"account": "E.FOOD", "entity": "me", "by": "rule"});
+    let mut app =
+        row(7, "2026-11-08", "분식집", -8000, Value::Null, json!({"account": "E.FOOD", "entity": "me", "by": "rule", "wait": "door"}));
+    app["by"] = json!("pickle");
     json!({
         "rows": [
             row(1, "2026-11-03", "커피집", -4500, Value::Null, food.clone()),
@@ -59,7 +63,8 @@ fn inbox() -> Value {
             row(3, "2026-11-03", "동네 마트", -12000, json!([1]), json!({"wait": "same"})),
             row(4, "2026-11-05", "넷플", -17000, Value::Null, json!({"wait": "category"})),
             row(5, "2026-11-06", "넷플", -17000, Value::Null, json!({"wait": "category"})),
-            row(6, "2026-11-07", "가구점", -450000, Value::Null, json!({"account": "E.FOOD", "by": "map", "wait": "large"}))
+            row(6, "2026-11-07", "가구점", -450000, Value::Null, json!({"account": "E.FOOD", "by": "map", "wait": "large"})),
+            app
         ],
         "unknown": [{"label": "새카드(1111)", "count": 2}],
         "instruments": [{"label": "신용카드(0000)", "account": "L.CARD"}],
@@ -362,6 +367,7 @@ fn ledger_inbox_and_unverified_buttons() {
     assert!(main.contains("받은 내역") && !main.contains('\u{b7}'), "가운뎃점 없이: {main}");
     assert!(main.contains("신용카드(0000) | 08:30 | 구독료<") && !main.contains("08:30:00"), "시각은 시:분까지만: {main}");
     assert!(main.contains("300,000원보다 큰 금액"), "큰 금액 안내에 상한: {main}");
+    assert!(main.contains("신용카드(0000) | 08:30 | 앱\u{a0}pickle<"), "앱이 넣은 줄은 그 앱 이름표: {main}");
     let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut c = Checks::new("browser_ledger_look.rs");
     let mut b = common::browser();
@@ -391,9 +397,10 @@ fn ledger_inbox_and_unverified_buttons() {
         json!({
             "sections": ["받은 내역", "결제수단 연결", "분류 짝짓기", "확인 필요", "자동 분류", "최근 확정"],
             "auto": "2",
-            "groups": [["장부에 같은 금액", true], ["분류 못 정함", true], ["큰 금액", true], ["식비", false]],
-            "picked": [["동네 마트", "", false], ["넷플", "", true], ["넷플", "", true], ["가구점", "E.FOOD", false], ["커피집", "E.FOOD", false], ["커피집", "E.FOOD", false]],
-            "pri": ["inb-same", "inb-one", "inb-one", "inb-one", "inb-one", "inb-one"],
+            "groups": [["장부에 같은 금액", true], ["분류 못 정함", true], ["큰 금액", true], ["앱이 넣은 내역", true], ["식비", false]],
+            "picked": [["동네 마트", "", false], ["넷플", "", true], ["넷플", "", true], ["가구점", "E.FOOD", false], ["분식집", "E.FOOD", false],
+                       ["커피집", "E.FOOD", false], ["커피집", "E.FOOD", false]],
+            "pri": ["inb-same", "inb-one", "inb-one", "inb-one", "inb-one", "inb-one", "inb-one"],
             "undo": [true, false]
         }),
         "읽는 순서, 미리 고른 분류, 같은 거래처면 규칙 켜 둠, 마감한 묶음은 취소 없음",

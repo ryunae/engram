@@ -15,6 +15,10 @@ use crate::value::{at, dict_eq, dict_of, eq, i128_of, int_of, into_dict, list_eq
 const EMOJI_JOINERS: &str = "\u{200c}\u{200d}";
 const BLANK: &str = "\u{115f}\u{1160}\u{3164}\u{ffa0}\u{2800}";
 const ROUTINE_DAYS: i64 = 62;
+/// 식단 틀 이름. 날마다 노트 하나, 끼니마다 칸 하나(`POST /meal`).
+const MEAL: &str = "식단";
+/// 일간 노트 칸 한 값의 글자 수 한도(`POST /daily`, `POST /meal`).
+const DAILY_MAX: usize = 200;
 const RETRIES: usize = 5;
 const FRAME_HIDDEN: &str = "hidden 은 참거짓이고 꼭 있어야 하는 칸은 숨길 수 없어요";
 
@@ -478,6 +482,43 @@ fn daily_merge(cur: &D, want: &[(String, String)], only_empty: bool) -> (D, D, V
     (merged, was, kept)
 }
 
+/// 식단처럼 칸에 더하기만 한다. 값은 쉼표로 이은 것들이고, 이미 있는 것은 두고 없는 것만 뒤에 붙인다. 지우거나 바꾸지 않는다.
+/// 붙인 값이 [`DAILY_MAX`] 자를 넘으면 거절한다.
+fn daily_add(cur: &D, want: &[(String, String)]) -> R<(D, D, Vec<String>)> {
+    let (mut merged, mut was) = (cur.clone(), D::new());
+    for (k, v) in want {
+        let old = match cur.get(k) {
+            Some(Value::Str(o)) => o.trim().to_owned(),
+            _ => String::new(),
+        };
+        let have: Vec<&str> = old.split(',').map(str::trim).filter(|x| !x.is_empty()).collect();
+        let more: Vec<&str> = meal_pieces(v).into_iter().filter(|x| !have.contains(x)).collect();
+        if more.is_empty() {
+            continue;
+        }
+        let value = if old.is_empty() { more.join(", ") } else { format!("{old}, {}", more.join(", ")) };
+        if value.chars().count() > DAILY_MAX {
+            return Err(bad(format!("{k} 칸은 {DAILY_MAX}자까지")));
+        }
+        if !old.is_empty() {
+            was.insert(k.clone(), Value::Str(old));
+        }
+        merged.insert(k.clone(), Value::Str(value));
+    }
+    Ok((merged, was, Vec::new()))
+}
+
+/// 먹은 것 글을 쉼표로 나눈 것(앞뒤 빈칸 빼고, 빈 것과 겹친 것 빼고, 차례 그대로).
+fn meal_pieces(v: &str) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for x in v.split(',').map(str::trim).filter(|x| !x.is_empty()) {
+        if !out.contains(&x) {
+            out.push(x);
+        }
+    }
+    out
+}
+
 fn daily_day(day: Option<&str>) -> String {
     format!("to_char(coalesce({}::date, (now() at time zone core.tz())::date), 'YYYY-MM-DD')", lit_opt(day))
 }
@@ -713,6 +754,48 @@ impl App {
 
     /// (틀, 날)마다 노트 하나. 출처 키 daily:<날>:<틀> 원문이 만든 노트가 그날 노트다. 같은 값이면 아무것도 쓰지 않는다.
     pub async fn daily(self: &Arc<Self>, d: D) -> R {
+        self.daily_in(d, false).await
+    }
+
+    /// 식단 넣기(`POST /meal`, meal 범위). 본문 {actor, slot, food, day?, text?, source_key?}. 그날 「식단」 노트의 끼니 칸(slot)에
+    /// 먹은 것(food, 쉼표로 여럿)을 더한다. 이미 적힌 것은 두고, 지우거나 바꾸지 않는다. 노트가 없으면 만든다.
+    /// 답은 {day, slot, added}뿐이다(added 가 거짓이면 이미 적혀 있었다). 그날 다른 끼니와 칸의 글은 싣지 않는다
+    /// (바깥 앱이 넣기만 하고 읽지는 못하게). text(원문)가 없으면 「끼니 먹은 것」, source_key 가 없으면 이름표와 시각으로 만든다.
+    pub async fn meal(self: &Arc<Self>, d: D) -> R {
+        let actor = self.actor(&d)?.to_owned();
+        let slot = need_str(&d, "slot")?.trim().to_owned();
+        let food = meal_pieces(&one_line_value(&slot, need_str(&d, "food")?)?).join(", ");
+        if food.is_empty() {
+            return Err(bad("food 는 먹은 것 한 가지 이상"));
+        }
+        let given = |k: &str| match d.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Str(v)) if !v.trim().is_empty() => Ok(Some(v.clone())),
+            Some(_) => Err(bad(format!("{k} 는 빈 글이 아닌 글"))),
+        };
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_nanos());
+        let key = given("source_key")?.unwrap_or_else(|| format!("{actor}:meal:{nanos}"));
+        let said = given("text")?.unwrap_or_else(|| format!("{slot} {food}"));
+        let mut call = D::new();
+        call.insert("actor".into(), Value::str(&actor));
+        call.insert("type".into(), Value::str(MEAL));
+        call.insert("set".into(), Value::dict([(slot.as_str(), Value::str(&food))]));
+        call.insert("source_key".into(), Value::Str(key));
+        call.insert("text".into(), Value::Str(said));
+        if let Some(day) = d.get("day") {
+            call.insert("day".into(), day.clone());
+        }
+        let out = self.daily_in(call, true).await?;
+        let day = match at(&out, "item")? {
+            Value::Dict(it) => it.get("day").cloned().unwrap_or(Value::Null),
+            _ => Value::Null,
+        };
+        let added = !py::truthy(at(&out, "noop")?);
+        Ok(Value::dict([("day", day), ("slot", Value::Str(slot)), ("added", Value::Bool(added))]))
+    }
+
+    /// `add` 면 칸에 더하기만 한다([`daily_add`], 식단). 아니면 칸 값을 갈아 끼운다([`daily_merge`]).
+    async fn daily_in(self: &Arc<Self>, d: D, add: bool) -> R {
         let actor = self.actor(&d)?.to_owned();
         let typ = need_str(&d, "type")?.to_owned();
         let key = need_str(&d, "source_key")?.to_owned();
@@ -737,10 +820,10 @@ impl App {
             want.push((k.clone(), one_line_value(k, v)?));
         }
         let only_empty = d.get("only_empty").unwrap_or(&Value::Bool(false));
-        if want.iter().any(|(_, v)| v.chars().count() > 200) || !matches!(only_empty, Value::Bool(_)) {
-            return Err(bad("값은 200자까지, only_empty 는 true 또는 false"));
+        if want.iter().any(|(_, v)| v.chars().count() > DAILY_MAX) || !matches!(only_empty, Value::Bool(_)) {
+            return Err(bad(format!("값은 {DAILY_MAX}자까지, only_empty 는 true 또는 false")));
         }
-        let only_empty = py::truthy(only_empty);
+        let only_empty = py::truthy(only_empty) && !add;
         let _held = self.daily_lock.lock().await;
         let found = self
             .pg
@@ -812,7 +895,7 @@ impl App {
         }
         for attempt in 0..=RETRIES {
             let props = dict_of(at(&it, "props")?)?;
-            let (merged, was, kept) = daily_merge(props, &want, only_empty);
+            let (merged, was, kept) = if add { daily_add(props, &want)? } else { daily_merge(props, &want, only_empty) };
             let cancelled = text(&it, "status").is_ok_and(|s| s == "cancelled");
             let unchanged = dict_eq(&merged, props);
             let revive = cancelled && if only_empty { !unchanged } else { want.iter().any(|(_, v)| !v.is_empty()) };
