@@ -568,3 +568,95 @@ fn oauth_login_needs_a_listed_device_on_the_tailnet() {
     assert_eq!(mode & 0o777, 0o600);
     assert!(!text.contains(&access) && !text.contains(&refresh) && !text.contains(&again), "{text}");
 }
+
+/// 진짜 브라우저로 허락 단추를 누른다. tailscale serve 처럼 https 이름으로 온 요청을 허락 화면 포트에 그대로 넘기고
+/// (브라우저가 붙인 머리와 본문에 `X-Forwarded-For` 만 더한다), 문의 답을 머리째 돌려준다.
+/// 그래서 브라우저가 고르는 `Origin`·`Referer`, 화면의 `Referrer-Policy`, 돌아갈 때의 CSP `form-action` 이 모두 진짜로 돈다.
+/// 머리를 손으로 넣는 시험(위)은 `Referrer-Policy: no-referrer` 때문에 브라우저가 `Origin: null` 을 보내 막히던 것을 못 잡았다.
+#[test]
+fn consent_allow_works_in_a_real_browser() {
+    use engram_testkit::browser::{Answer, Browser, Reply, Req, View};
+    use std::cell::RefCell;
+
+    let d = Door::with(oauth);
+    let callback = "https://claude.ai/api/mcp/auth_callback";
+    let body = json!({"redirect_uris": [callback], "token_endpoint_auth_method": "none", "client_name": "Claude"});
+    let r = d.send("POST", "/oauth/register", Some(body.to_string().as_bytes()), &[]);
+    assert_eq!(r.status, 201, "{}", r.text());
+    let client = r.json()["client_id"].as_str().unwrap().to_owned();
+    let query = form(&[
+        ("response_type", "code"),
+        ("client_id", &client),
+        ("redirect_uri", callback),
+        ("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+        ("code_challenge_method", "S256"),
+        ("state", "xyz"),
+        ("resource", "https://mcp.example.com/mcp"),
+    ]);
+    let host = format!("door.example.ts.net:{}", d.consent);
+    let origin = format!("https://{host}");
+    let phone = cg(1);
+    let (to_door, to_claude) = (RefCell::new(Vec::<Req>::new()), RefCell::new(Vec::<Req>::new()));
+
+    let mut b = Browser::launch();
+    let mut p = b.page(View::new(800, 600), |r: &Req| {
+        if r.url.starts_with(&format!("{origin}/")) {
+            to_door.borrow_mut().push(r.clone());
+            let skip = ["host", "content-length", "connection"];
+            let mut h: Vec<(&str, &str)> = r
+                .headers
+                .iter()
+                .filter(|(k, _)| !skip.contains(&k.to_ascii_lowercase().as_str()))
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            h.extend([("Host", host.as_str()), ("X-Forwarded-For", phone.as_str())]);
+            let body = (r.method == "POST").then_some(r.body.as_slice());
+            let a = request(d.consent, &r.method, r.path(), body, &h);
+            let skip = ["content-length", "connection", "transfer-encoding"];
+            let headers = a.headers.into_iter().filter(|(k, _)| !skip.contains(&k.to_ascii_lowercase().as_str())).collect();
+            Answer::Reply(Reply { status: a.status, headers, body: a.body })
+        } else if r.url.starts_with(&format!("{callback}?")) {
+            to_claude.borrow_mut().push(r.clone());
+            Answer::html("<p id=\"back\">돌아옴</p>", "")
+        } else {
+            Answer::Abort
+        }
+    });
+    p.goto(&format!("{origin}/oauth/authorize?{query}"));
+    assert_eq!(p.text("button[value=allow]"), "허락");
+    p.click("button[value=allow]");
+    // 허락 단추가 사라질 때까지(돌아갔거나 거절 글이 떴거나)
+    p.wait_for("document.readyState === 'complete' && !document.querySelector('button[value=allow]')");
+    let (url, shown) = (p.eval("location.href").as_str().unwrap().to_owned(), p.eval("document.body.innerText"));
+    let errors = p.errors(&[]);
+    drop(p);
+    drop(b);
+
+    let header = |r: &Req, name: &str| r.headers.iter().find(|h| h.0.eq_ignore_ascii_case(name)).map(|h| h.1.clone());
+    let door = to_door.into_inner();
+    let post = door.iter().find(|r| r.method == "POST").unwrap_or_else(|| panic!("허락 글이 문에 안 감: {url} {shown} {door:?}"));
+    assert!(url.starts_with(&format!("{callback}?")), "{url}: {shown}\n보낸 머리 {:?}", post.headers);
+    // 막힌 폼 전송(CSP form-action)이나 다른 오류가 없다
+    assert_eq!(errors, Vec::<String>::new());
+    // 브라우저가 고른 Origin 이 허락 화면 주소와 같다(null 이 아니다). 같은 곳이라 Referer 도 간다
+    assert_eq!(header(post, "Origin"), Some(origin.clone()), "{post:?}");
+    assert!(header(post, "Referer").is_some_and(|v| v.starts_with(&format!("{origin}/oauth/authorize?"))), "{post:?}");
+    if let Some(site) = header(post, "Sec-Fetch-Site") {
+        assert_eq!(site, "same-origin");
+    }
+    // 코드를 달고 claude.ai 로 돌아가고, 허락 화면 주소(요청 칸)는 claude.ai 에 안 간다
+    let back = to_claude.into_inner();
+    assert_eq!(back.len(), 1, "{back:?}");
+    assert_eq!(header(&back[0], "Referer"), None, "{:?}", back[0]);
+    assert!(url.starts_with(&format!("{callback}?code=")) && url.contains("&state=xyz&iss="), "{url}");
+    let code = url.strip_prefix(&format!("{callback}?code=")).unwrap().split('&').next().unwrap();
+    let exchange = form(&[
+        ("grant_type", "authorization_code"),
+        ("code", code),
+        ("redirect_uri", callback),
+        ("client_id", &client),
+        ("code_verifier", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+    ]);
+    let r = d.send("POST", "/oauth/token", Some(exchange.as_bytes()), &[("Content-Type", "application/x-www-form-urlencoded")]);
+    assert_eq!(r.status, 200, "{}", r.text());
+}
