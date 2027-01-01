@@ -47,6 +47,14 @@ password_file = "~/.secrets/postgres-engram_share.pw"
 # state_file = "~/engram/state/mcp-oauth.json"
 # devices = ["<기기 StableID>"]                                       # 없으면 [status] edit_devices
 
+# 드라이브 우편함(engram-inbox). 클라우드 스레드가 드라이브 커넥터로 「받을 것」에 둔 JSON 파일을 2분마다 작업판에 넣는다.
+# 이 칸이 없으면 아무것도 안 한다. 자세한 것은 README.ko.md 「드라이브 우편함」, 스레드 쪽 규칙은 skills/engram-inbox/SKILL.md
+# [inbox]
+# dir = "~/Library/CloudStorage/<드라이브 폴더>/엔그램 우편함"   # 드라이브 앱이 내려받는 폴더. 실제 경로는 config/engram.toml 에만
+# actor = "claude-cloud"                          # 넣는 이름표. API 가 바깥 이름표로 봐서 가린 프로젝트와 가린 일에 닿지 못한다
+# token_file = "~/engram/tokens/inbox-work"       # 그 이름표의 work 범위 토큰
+# read_token_file = "~/engram/tokens/inbox-read"  # 「읽을 것/작업판.txt」를 읽는 remote 범위 토큰. 없으면 목록을 안 쓴다
+
 [paths]
 state_dir = "~/engram/state"
 backup_dir = "~/engram/backups"
