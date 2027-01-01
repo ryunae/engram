@@ -246,11 +246,6 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
     if app.modules.api_off(&line.path) {
         return line.no_route();
     }
-    // 회계를 registro 로 옮겼으면 장부 길은 받은 내역 넣기만 열려 있다
-    #[cfg(feature = "ledger")]
-    if crate::registro::closed(&app.raw, &line.method, &line.path) {
-        return line.fail(reject("ledger_moved"));
-    }
     // 모듈이 꽂은 파일(장부 영수증 등)은 그 모듈의 읽기 범위도 있어야 내려받는다. 번호가 틀리면 처리기가 거절한다
     if line.method == "GET" && line.path == "/file" {
         let check = match crate::args::need_id(&parse_qs(&query)) {
@@ -260,6 +255,11 @@ async fn serve(app: Arc<App>, req: Request) -> Response {
         if let Err(f) = check {
             return line.fail(f);
         }
+    }
+    // 회계를 registro 로 옮겼으면 장부 길은 받은 내역 넣기만 열려 있다
+    #[cfg(feature = "ledger")]
+    if crate::registro::closed(&app.raw, &line.method, &line.path) {
+        return line.fail(reject("ledger_moved"));
     }
     let route = match parts.method.as_str() {
         "GET" => {
