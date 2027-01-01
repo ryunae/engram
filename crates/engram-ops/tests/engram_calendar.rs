@@ -1,16 +1,13 @@
-//! 일정 미리보기와 캘린더 읽기. 미리보기는 `engram-calendar` 실행 파일을 가짜 API 서버에 붙여 본다. HOME 과 설정은 임시 폴더다.
-//! 읽기(`import`)는 시험 DB(`rt_`)에 진짜 API 를 빈 포트로 띄워 끝까지 본다. 맥 캘린더는 부르지 않는다(읽기 도구가 낼 JSON 을 준다).
-
-mod common;
+//! 일정 미리보기와 외부 달력 읽기. 미리보기는 `engram-calendar` 실행 파일을 가짜 API 서버에 붙여 본다. HOME 과 설정은 임시 폴더다.
+//! 읽기(`pull`)는 맥의 달력을 부르지 않는다(읽기 도구가 낼 JSON 을 준다).
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-use common::{conf, start_api};
-use engram_testkit::db::{TestDb, base};
 use engram_testkit::fake::{Fake, Reply, Req};
+use engram_testkit::time::Dt;
 use engram_testkit::{Tmp, Value, json};
 
 fn item(id: &str, kind: &str) -> Value {
@@ -108,187 +105,137 @@ fn test_missing_item_writes_nothing() {
     assert!(w.calls().iter().all(|r| r.method == "GET"));
 }
 
-/// 읽기 도구(`read --days N --json`)가 내는 모양.
+/// 읽기 도구(`read --start D --end D --json`)가 내는 모양.
 fn read_json(events: Value) -> String {
-    json!({"timezone": "Asia/Seoul", "range": ["2026-12-19", "2027-01-17"], "count": events.as_array().unwrap().len(), "events": events})
-        .to_string()
+    json!({"timezone": "Asia/Seoul", "count": events.as_array().unwrap().len(), "events": events}).to_string()
 }
 
-fn timed(id: &str, title: &str, start: &str, end: &str) -> Value {
-    json!({"calendar": "iCloud/개인", "title": title, "all_day": false, "id": id, "recurring": false,
-           "start": format!("{start}+09:00"), "end": format!("{end}+09:00")})
+fn timed(calendar: &str, id: &str, title: &str, start: &str, end: &str) -> Value {
+    json!({"calendar": calendar, "title": title, "all_day": false, "id": id, "recurring": false,
+           "start": format!("{start}+09:00"), "end": format!("{end}+09:00"), "location": "비밀 장소", "notes": "비밀 메모"})
 }
 
-struct Import {
-    db: TestDb,
+struct Pull {
     tmp: Tmp,
-    conf: PathBuf,
-    _api: common::Api,
 }
 
-impl Import {
-    fn new() -> Import {
-        let db = TestDb::migrated("calendar");
-        let tmp = Tmp::new("calendar-import");
-        let host = base().primary_host().to_owned();
-        let api =
-            start_api(&conf(&tmp, "api.toml", None, &[]), Some(&db.name), &[("ENGRAM_SELF_HOST", host.as_str())], &tmp.join("api.log"));
-        let over = [
-            ("db.name", toml::Value::String(db.name.clone())),
-            ("engram_url", toml::Value::String(format!("http://127.0.0.1:{}", api.port))),
-            ("token_dir", toml::Value::String(tmp.join("no-tokens").to_string_lossy().into_owned())),
-        ];
-        let conf = conf(&tmp, "tool.toml", None, &over);
-        Import { db, tmp, conf, _api: api }
+impl Pull {
+    fn new() -> Pull {
+        let tmp = Tmp::new("calendar-pull");
+        std::fs::create_dir(tmp.join("state")).unwrap();
+        std::fs::write(tmp.join("engram.toml"), format!("[paths]\nstate_dir = \"{}\"\n", tmp.join("state").display())).unwrap();
+        Pull { tmp }
     }
 
-    /// `engram-calendar import <args>` 에 `input` 을 표준 입력으로 준다. (rc, 요약, 표준 오류)
+    /// `engram-calendar pull <args>` 에 `input` 을 표준 입력으로 준다. (rc, 요약, 표준 오류)
     fn run(&self, args: &[&str], input: &str) -> (i32, Value, String) {
         let mut p = Command::new(env!("CARGO_BIN_EXE_engram-calendar"))
-            .args(["import", "--config", &self.conf.to_string_lossy()])
+            .arg("pull")
             .args(args)
-            .env_remove("ENGRAM_TOKEN")
-            .env_remove("ENGRAM_TOKEN_FILE")
+            .env("HOME", self.tmp.path())
+            .env("ENGRAM_CONFIG", self.tmp.join("engram.toml"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        std::io::Write::write_all(&mut p.stdin.take().unwrap(), input.as_bytes()).unwrap();
+        // 표준 입력을 읽지 않고 끝나는 실행도 있다(읽기 도구를 띄울 때)
+        let _ = std::io::Write::write_all(&mut p.stdin.take().unwrap(), input.as_bytes());
         let o = p.wait_with_output().unwrap();
         let sum = serde_json::from_slice(&o.stdout).unwrap_or(Value::Null);
         (o.status.code().unwrap_or(-1), sum, String::from_utf8_lossy(&o.stderr).into_owned())
     }
 
-    /// 출처 키로 넣은 일정의 지금 모습.
-    fn item(&self, key: &str) -> Value {
-        self.db.call(&format!(
-            "select core.item(i.id) from core.documents d join core.items i on i.document_id = d.id where d.source_key = '{key}'"
-        ))
+    fn path(&self) -> PathBuf {
+        self.tmp.join("state").join("calendar.json")
     }
 
-    fn events(&self) -> String {
-        self.db.scalar("select count(*) from core.items where kind = 'event'").unwrap()
+    fn file(&self) -> Value {
+        serde_json::from_slice(&std::fs::read(self.path()).unwrap()).unwrap()
     }
 }
 
 fn counts(sum: &Value) -> [i64; 5] {
-    ["created", "updated", "same", "own", "failed"].map(|k| sum[k].as_i64().unwrap_or(-1))
+    ["read", "shown", "skipped", "own", "failed"].map(|k| sum[k].as_i64().unwrap_or(-1))
 }
 
 #[test]
-fn test_import() {
-    let w = Import::new();
-    let host = base().primary_host();
+fn test_pull() {
+    let w = Pull::new();
     let first = json!([
-        timed("CAL:A", "치과", "2026-12-21T15:00:00", "2026-12-21T16:00:00"),
-        {"calendar": "iCloud/개인", "title": "여행", "all_day": true, "id": "CAL:B", "recurring": false, "start": "2026-12-24", "end": "2026-12-26"},
-        {"calendar": "iCloud/개인", "title": "운동", "all_day": false, "id": "CAL:C", "recurring": true, "occurrence": "2026-12-22",
-         "start": "2026-12-22T07:00:00+09:00", "end": "2026-12-22T08:00:00+09:00"},
-        {"calendar": "iCloud/개인", "title": "운동", "all_day": false, "id": "CAL:C", "recurring": true, "occurrence": "2026-12-29",
-         "start": "2026-12-29T07:00:00+09:00", "end": "2026-12-29T08:00:00+09:00"},
-        timed("CAL:D", "알림", "2026-12-23T09:00:00", "2026-12-23T09:00:00"),
-        timed("CAL:E", "밤샘", "2026-12-30T23:00:00", "2026-12-31T01:00:00"),
-        // Engram 이 낸 구독 일정이 맥 캘린더를 돌아 다시 온 것
-        timed("SUB:engram-7-20261102@engram", "되돌아온 일정", "2026-12-21T10:00:00", "2026-12-21T11:00:00"),
+        timed("iCloud/개인", "A", "치과", "2026-12-21T15:00:00", "2026-12-21T16:00:00"),
+        {"calendar": format!("me{}gmail.com/개인", '@'), "title": "여행", "all_day": true, "id": "B", "start": "2026-12-24", "end": "2026-12-26"},
+        {"calendar": "iCloud/가족", "title": "생신", "all_day": true, "id": "C", "start": "2026-12-28", "end": "2026-12-28"},
+        // 길이가 없는 일정, 밤을 넘기는 일정, 자정에 끝나는 일정
+        timed("iCloud/개인", "D", "알림", "2026-12-23T09:00:00", "2026-12-23T09:00:00"),
+        timed("iCloud/개인", "E", "밤샘", "2026-12-30T23:00:00", "2026-12-31T01:00:00"),
+        timed("iCloud/개인", "F", "송년회", "2026-12-31T20:00:00", "2027-01-01T00:00:00"),
+        timed("네이버/내 캘린더", "G", "겹치는 일정", "2026-12-21T15:00:00", "2026-12-21T16:00:00"),
+        // Engram 이 낸 구독 일정이 맥의 달력을 돌아 다시 온 것
+        timed("구독/Engram", "SUB:engram-7-20261102@engram", "되돌아온 일정", "2026-12-21T10:00:00", "2026-12-21T11:00:00"),
     ]);
+    let (rc, sum, err) = w.run(&["--skip", "네이버", "--skip", "공휴일"], &read_json(first));
+    assert_eq!((rc, counts(&sum)), (0, [8, 6, 1, 1, 0]), "{err}");
+    assert_eq!(sum["calendars"], json!({"가족": 1, "개인 | 구글": 1, "개인 | 아이클라우드": 4}));
 
-    // 미리 보기는 아무것도 쓰지 않는다
-    let (rc, sum, err) = w.run(&["--actor", "mybot", "--dry-run"], &read_json(first.clone()));
-    assert_eq!((rc, counts(&sum), sum["dry_run"].clone()), (0, [6, 0, 0, 1, 0], json!(true)), "{err}");
-    assert_eq!(w.events(), "0");
+    let got = w.file();
+    assert_eq!(got["calendars"], json!(["가족", "개인 | 구글", "개인 | 아이클라우드"]));
+    assert_eq!(got["timezone"], json!("Asia/Seoul"));
+    assert!(got["read_at"].as_str().unwrap().ends_with("+09:00"));
+    let row = |i: usize| ["title", "calendar", "day", "end_day", "starts_at", "ends_at"].map(|k| got["events"][i][k].clone());
+    let want = |t: &str, c: &str, rest: [Value; 4]| {
+        let [a, b, x, y] = rest;
+        [json!(t), json!(c), a, b, x, y]
+    };
+    let none = || Value::Null;
+    let mine = "개인 | 아이클라우드";
+    assert_eq!(row(0), want("치과", mine, [json!("2026-12-21"), none(), json!("15:00:00"), json!("16:00:00")]));
+    assert_eq!(row(1), want("여행", "개인 | 구글", [json!("2026-12-24"), json!("2026-12-26"), none(), none()]));
+    assert_eq!(row(2), want("생신", "가족", [json!("2026-12-28"), none(), none(), none()]));
+    assert_eq!(row(3), want("알림", mine, [json!("2026-12-23"), none(), json!("09:00:00"), none()]));
+    assert_eq!(row(4), want("밤샘", mine, [json!("2026-12-30"), json!("2026-12-31"), json!("23:00:00"), json!("01:00:00")]));
+    assert_eq!(row(5), want("송년회", mine, [json!("2026-12-31"), none(), json!("20:00:00"), json!("24:00:00")]));
+    // 메일 주소, 장소, 메모는 파일에 남지 않고, 파일은 주인만 읽는다
+    let text = std::fs::read_to_string(w.path()).unwrap();
+    assert!(!text.contains('@') && !text.contains("비밀"), "{text}");
+    assert_eq!(std::fs::metadata(w.path()).unwrap().permissions().mode() & 0o777, 0o600);
 
-    let (rc, sum, err) = w.run(&["--actor", "mybot"], &read_json(first.clone()));
-    assert_eq!((rc, counts(&sum), sum["read"].clone()), (0, [6, 0, 0, 1, 0], json!(7)), "{err}");
-    assert_eq!(w.events(), "6");
-    let a = w.item("calendar:CAL:A");
-    assert_eq!(
-        [&a["kind"], &a["title"], &a["day"], &a["end_day"], &a["starts_at"], &a["ends_at"], &a["tz"], &a["said_by"]],
-        [
-            &json!("event"),
-            &json!("치과"),
-            &json!("2026-12-21"),
-            &Value::Null,
-            &json!("15:00:00"),
-            &json!("16:00:00"),
-            &Value::Null,
-            &json!("bot")
-        ]
-    );
-    let b = w.item("calendar:CAL:B");
-    assert_eq!(
-        [&b["day"], &b["end_day"], &b["starts_at"], &b["ends_at"]],
-        [&json!("2026-12-24"), &json!("2026-12-26"), &Value::Null, &Value::Null]
-    );
-    // 반복 일정은 회차마다 한 줄
-    assert_eq!(w.item("calendar:CAL:C:2026-12-22")["day"], json!("2026-12-22"));
-    assert_eq!(w.item("calendar:CAL:C:2026-12-29")["day"], json!("2026-12-29"));
-    // 길이가 없는 일정은 끝을 비운다. 자정을 넘기면 끝 날짜가 붙는다
-    assert_eq!(w.item("calendar:CAL:D")["ends_at"], Value::Null);
-    let e = w.item("calendar:CAL:E");
-    assert_eq!([&e["end_day"], &e["ends_at"]], [&json!("2026-12-31"), &json!("01:00:00")]);
+    // 달력에서 지운 일정은 다음 읽기에 사라진다. 못 읽은 일정은 세고 나머지는 쓴다
+    let more = json!([timed("iCloud/개인", "A", "치과", "2026-12-22T15:00:00", "2026-12-22T16:00:00"), {"title": "날짜 없는 일정"}]);
+    let (rc, sum, err) = w.run(&[], &read_json(more.clone()));
+    assert_eq!((rc, counts(&sum)), (1, [2, 1, 0, 0, 1]), "{err}");
+    assert_eq!((w.file()["events"].as_array().unwrap().len(), w.file()["calendars"].clone()), (1, json!(["개인"])));
 
-    // 같은 것을 다시 읽으면 만들지도 고치지도 않는다
-    let (rc, sum, err) = w.run(&["--actor", "mybot"], &read_json(first.clone()));
-    assert_eq!((rc, counts(&sum)), (0, [0, 0, 6, 1, 0]), "{err}");
-    assert_eq!((w.events(), w.item("calendar:CAL:A")["version"].clone()), ("6".to_owned(), json!(1)));
+    // 같은 일정이 두 계정에 있으면 일정이 많은 달력 것만 한 번 보인다. 때나 제목이 다르면 둘 다, 한 달력 안의 것은 그대로
+    let twice = json!([
+        timed("Google/가족", "g1", "모임", "2026-12-21T15:00:00", "2026-12-21T16:00:00"),
+        timed("iCloud/가족", "i1", "모임", "2026-12-21T15:00:00", "2026-12-21T16:00:00"),
+        timed("iCloud/가족", "i2", "모임", "2026-12-22T15:00:00", "2026-12-22T16:00:00"),
+        timed("iCloud/가족", "i3", "모임", "2026-12-22T15:00:00", "2026-12-22T16:00:00"),
+        timed("Google/가족", "g2", "모임", "2026-12-23T15:00:00", "2026-12-23T16:00:00"),
+        timed("Google/업무", "g3", "모임", "2026-12-22T15:00:00", "2026-12-22T16:00:00"),
+    ]);
+    let (rc, sum, err) = w.run(&[], &read_json(twice));
+    assert_eq!((rc, counts(&sum), sum["same"].clone()), (0, [6, 4, 0, 0, 0], json!(2)), "{err}");
+    assert_eq!(sum["calendars"], json!({"가족 | 구글": 1, "가족 | 아이클라우드": 3}));
 
-    // Engram 에서 붙인 본문은 캘린더가 바뀌어도 남는다. 바뀐 칸만 고친다
-    let id = a["id"].as_i64().unwrap();
-    w.db.call(&format!(
-        "select core.update_item('{host}', {}, 'user', {id}, 1, '{{\"body\": \"진료 뒤 약국\"}}'::jsonb, null, null, null)",
-        base().epoch()
-    ));
-    let mut second = first.clone();
-    second[0] = timed("CAL:A", "치과 정기검진", "2026-12-22T10:30:00", "2026-12-22T11:00:00");
-    let (rc, sum, err) = w.run(&["--actor", "mybot", "--dry-run"], &read_json(second.clone()));
-    assert_eq!((rc, counts(&sum)), (0, [0, 1, 5, 1, 0]), "{err}");
-    assert_eq!(w.item("calendar:CAL:A")["title"], json!("치과"), "미리 보기는 고치지 않는다");
-    let (rc, sum, err) = w.run(&["--actor", "mybot"], &read_json(second.clone()));
-    assert_eq!((rc, counts(&sum)), (0, [0, 1, 5, 1, 0]), "{err}");
-    let a = w.item("calendar:CAL:A");
-    assert_eq!(
-        [&a["id"], &a["title"], &a["day"], &a["starts_at"], &a["ends_at"], &a["body"], &a["version"]],
-        [
-            &json!(id),
-            &json!("치과 정기검진"),
-            &json!("2026-12-22"),
-            &json!("10:30:00"),
-            &json!("11:00:00"),
-            &json!("진료 뒤 약국"),
-            &json!(3)
-        ]
-    );
-    assert_eq!(w.events(), "6");
-
-    // Engram 에서 지운 일정은 원문까지 지워진다. 캘린더에 남아 있으면 다음 읽기에 다시 생긴다
-    let d = w.item("calendar:CAL:D")["id"].as_i64().unwrap();
-    w.db.call(&format!("select core.purge_item('{host}', {}, 'user', {d}, false, 0, '시험 정리', true)", base().epoch()));
-    assert_eq!(w.events(), "5");
-    let (rc, sum, err) = w.run(&["--actor", "mybot"], &read_json(second.clone()));
-    assert_eq!((rc, counts(&sum), w.events()), (0, [1, 0, 5, 1, 0], "6".to_owned()), "{err}");
-
-    // 거절된 일정은 실패로 세고 다음으로 간다. 없는 영역은 만들지 않는다
-    let more = json!([timed("CAL:F", "새 일정", "2027-01-05T10:00:00", "2027-01-05T11:00:00"), {"title": "id 없는 일정"}]);
-    let (rc, sum, err) = w.run(&["--actor", "mybot", "--area", "없는영역"], &read_json(more.clone()));
-    assert_eq!((rc, counts(&sum), w.events()), (1, [0, 0, 0, 0, 2], "6".to_owned()), "{err}");
-    assert!(err.contains("unknown_area") && err.contains("id 가 없음"), "{err}");
-
-    // 읽기 도구를 직접 띄운다: `<도구> read --days N --json`
+    // 읽기 도구를 직접 띄운다: `<도구> read --start D --end D --json`
     let reader = w.tmp.join("reader");
-    let body = read_json(json!([more[0].clone()]));
-    std::fs::write(w.tmp.join("out.json"), &body).unwrap();
+    std::fs::write(w.tmp.join("out.json"), read_json(json!([]))).unwrap();
     std::fs::write(&reader, format!("#!/bin/sh\necho \"$*\" >'{0}/args'\ncat '{0}/out.json'\n", w.tmp.path().display())).unwrap();
     std::fs::set_permissions(&reader, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let (rc, sum, err) = w.run(&["--actor", "mybot", "--reader", &reader.to_string_lossy(), "--days", "7"], "");
-    assert_eq!((rc, counts(&sum), w.events()), (0, [1, 0, 0, 0, 0], "7".to_owned()), "{err}");
-    assert_eq!(std::fs::read_to_string(w.tmp.join("args")).unwrap().trim(), "read --days 7 --json");
+    let today = Dt::now_kst();
+    let (rc, sum, err) = w.run(&["--reader", &reader.to_string_lossy(), "--past", "7", "--days", "30"], "");
+    assert_eq!((rc, counts(&sum)), (0, [0, 0, 0, 0, 0]), "{err}");
+    let day = |n: i64| today.days(n).fmt("%Y-%m-%d");
+    assert_eq!(std::fs::read_to_string(w.tmp.join("args")).unwrap().trim(), format!("read --start {} --end {} --json", day(-7), day(30)));
 
-    // 읽기 도구가 실패하거나 JSON 이 아니면 아무것도 쓰지 않고 끝난다
+    // 읽기 도구가 실패하거나 JSON 이 아니면 앞의 파일을 그대로 둔다
+    let before = std::fs::read(w.path()).unwrap();
     std::fs::write(&reader, "#!/bin/sh\necho '캘린더 권한 없음' >&2\nexit 2\n").unwrap();
-    let (rc, _, err) = w.run(&["--actor", "mybot", "--reader", &reader.to_string_lossy()], "");
+    let (rc, _, err) = w.run(&["--reader", &reader.to_string_lossy()], "");
     assert!(rc == 1 && err.contains("캘린더 권한 없음"), "{rc} {err}");
-    let (rc, _, err) = w.run(&["--actor", "mybot"], "<html>");
+    let (rc, _, err) = w.run(&[], "<html>");
     assert!(rc == 1 && err.contains("JSON"), "{rc} {err}");
-    assert_eq!(w.events(), "7");
+    assert_eq!(std::fs::read(w.path()).unwrap(), before);
 }

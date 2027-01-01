@@ -338,6 +338,11 @@ fn asked_today(groups: &Value) -> R<String> {
 }
 
 fn item_a(it: &Value) -> R<String> {
+    if out_of(it)?.is_some() {
+        // 외부 달력의 일정은 글 페이지가 없다. 일정 화면의 그날로 간다
+        let day = ev_on(it)?;
+        return Ok(format!(r#"<a href="/events?m={}&amp;d={}">{}</a>"#, e(&slice(day, 0, 7)), e(day), es(it, "title")?));
+    }
     Ok(format!(r#"<a href="/item/{}">{}</a>"#, str_of(at(it, "id")?), es(it, "title")?))
 }
 
@@ -915,6 +920,24 @@ fn ev_on(ev: &Value) -> R<&str> {
     s_of(if truthy(on) { on } else { at(ev, "day")? })
 }
 
+/// 외부 달력(`outside.rs`)의 일정이면 그 달력 이름.
+fn out_of(ev: &Value) -> R<Option<&str>> {
+    Ok(match get(ev, "out")? {
+        Value::Str(name) => Some(name),
+        _ => None,
+    })
+}
+
+/// 달력 색의 class(앞에 빈칸 하나). Engram 일정이면 빈 글이다.
+fn hue_cls(ev: &Value) -> R<String> {
+    Ok(if out_of(ev)?.is_some() { format!(" ca{}", int_of(at(ev, "hue")?)?) } else { String::new() })
+}
+
+/// 마우스를 올렸을 때 제목 뒤에 적는 달력 이름.
+fn out_word(ev: &Value) -> R<String> {
+    Ok(out_of(ev)?.map_or(String::new(), |name| format!(" | {}", e(name))))
+}
+
 /// 전날부터 이어지는 여러 날 일정의 줄인가.
 fn ev_cont(ev: &Value) -> R<bool> {
     Ok(matches!(cli::multi_day(ev)?, Some((n, _)) if n > 1))
@@ -931,12 +954,15 @@ fn ev_lead(ev: &Value) -> R<String> {
     if cli::multi_day(ev)?.is_some() { cli::span(ev) } else { head5(at(ev, "starts_at")?) }
 }
 
-/// 제목 뒤 여러 날 표시(` (~12/13 11:00)`, ` (2/3일째)`, ` (끝)`)와 반복 규칙(`매주 월·수`). 한 번짜리 하루 일정은 빈 글이다.
+/// 제목 뒤 여러 날 표시(` (~12/13 11:00)`, ` (2/3일째)`, ` (끝)`)와 반복 규칙(`매주 월·수`), 외부 달력의 이름. 한 번짜리 하루 일정은 빈 글이다.
 fn ev_tail(ev: &Value) -> R<String> {
     let t = cli::span_tail(ev)?;
     let mut out = if t.is_empty() { String::new() } else { format!(r#"<span class="evspan">{}</span>"#, e(&t)) };
     if let Some(rule) = cli::repeat_of(ev)? {
         out += &format!(r#"<span class="evspan">{}</span>"#, e(&cli::repeat_text(rule)?));
+    }
+    if let Some(name) = out_of(ev)? {
+        out += &format!(r#"<span class="evspan evc"><i class="{}"></i>{}</span>"#, hue_cls(ev)?.trim_start(), e(name));
     }
     Ok(out + &ev_zone(ev)?)
 }

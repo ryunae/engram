@@ -267,9 +267,14 @@ fn boxes_unfold_instead_of_jumping() {
         p.press("Meta+k");
         p.wait_for("document.querySelector('dialog.go[open]')");
         p.eval(end);
+        // Esc 는 창을 먼저 닫고 close 이벤트를 다음 차례에 보낸다. 화면 코드가 그 이벤트를 받은 바로 뒤에 재야 늘 같은 때를 본다
+        p.eval(
+            "window.left = null; document.querySelector('dialog.go').addEventListener('close', () => { \
+             window.left = [!!document.querySelector('dialog.go[open]'), !!document.querySelector('dialog.go')]; }); true",
+        );
         p.press("Escape");
-        let left = p.eval("[!!document.querySelector('dialog.go[open]'), !!document.querySelector('dialog.go')]");
-        a.eq(left, json!([false, moves]), "빠른 열기는 닫힌 뒤 옅어지는 동안만 남는다");
+        p.wait_for("window.left");
+        a.eq(p.eval("window.left"), json!([false, moves]), "빠른 열기는 닫힌 뒤 옅어지는 동안만 남는다");
         p.eval(end);
         p.wait_for("!document.querySelector('dialog.go')");
         a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "errors");

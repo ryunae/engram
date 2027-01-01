@@ -4,28 +4,23 @@
 <dict>
 	<key>Label</key>
 	<string>com.example.engram-calendar</string>
-	<!-- 맥 캘린더를 읽어 Engram 일정으로 넣는다(캘린더에는 쓰지 않는다). skills/engram-calendar/SKILL.md
-	     actor 는 설정 engram_actors 에 있는 이름표, 토큰을 강제하면 그 이름표의 토큰이 token_dir 에 있어야 한다.
-	     reader 는 `read 뒤에 days N 과 json` 인자를 받아 일정 JSON 을 내는 도구다. 그 도구가 맥 캘린더 접근 허락을 받아 두어야 한다. -->
+	<!-- 맥의 달력 앱(구글, 아이클라우드)을 15분마다 읽어 일정 화면에 함께 보인다. 달력에도 DB 에도 쓰지 않는다. skills/engram-calendar/SKILL.md
+	     reader 는 `read 뒤에 start D, end D, json` 인자를 받아 일정 JSON 을 내는 도구다. 그 도구가 맥의 캘린더 접근 허락을 받아 두어야 한다.
+	     skip 은 보이지 않게 할 달력이다(계정 이름이나 달력 이름의 일부). -->
 	<key>ProgramArguments</key>
 	<array>
 		<string>/bin/sh</string>
 		<string>/Users/YOURNAME/engram/bin/engram-calendar</string>
-		<string>import</string>
-		<string>--actor</string>
-		<string>mybot</string>
+		<string>pull</string>
 		<string>--reader</string>
 		<string>/Users/YOURNAME/bin/calendar-reader</string>
-		<string>--days</string>
-		<string>30</string>
+		<string>--skip</string>
+		<string>공휴일</string>
 	</array>
-	<key>StartCalendarInterval</key>
-	<dict>
-		<key>Minute</key>
-		<integer>23</integer>
-	</dict>
+	<key>StartInterval</key>
+	<integer>900</integer>
 	<key>RunAtLoad</key>
-	<false/>
+	<true/>
 	<key>WorkingDirectory</key>
 	<string>/Users/YOURNAME/engram</string>
 	<key>StandardOutPath</key>

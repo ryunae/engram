@@ -41,6 +41,22 @@ fn details_without_id(main: &str) -> usize {
 // ======== Board ========
 
 #[test]
+fn board_test_outside_calendar_events_join_the_event_card() {
+    let w = Web::start(board());
+    let before = card_of(&w.main(&format!("/?at={DAY27}")), "event");
+    let one = |title: &str, day: &str, at: Value| json!({"calendar": "개인", "title": title, "day": day, "end_day": null, "starts_at": at, "ends_at": null});
+    let file = json!({"v": 1, "read_at": "2026-10-27T09:00:00+09:00", "timezone": "Asia/Seoul", "calendars": ["개인"],
+        "events": [one("새벽 운동", DAY27, json!("00:10:00")), one("다른 날", "2026-10-28", Value::Null)]});
+    std::fs::create_dir_all(w.opens().parent().unwrap()).unwrap();
+    std::fs::write(w.opens().with_file_name("calendar.json"), file.to_string()).unwrap();
+    let after = card_of(&w.main(&format!("/?at={DAY27}")), "event");
+    // 글 페이지가 없어 제목은 일정 화면의 그날로 간다
+    let row = r#"<span class="tm">00:10</span><a href="/events?m=2026-10&amp;d=2026-10-27">새벽 운동</a><span class="evspan evc"><i class="ca1"></i>개인</span>"#;
+    assert!(after.contains(row) && !after.contains("다른 날"), "{after}");
+    assert_eq!(after.matches("<li").count(), before.matches("<li").count() + 1);
+}
+
+#[test]
 fn board_test_today_board_draws_are_counted_one_line_a_day() {
     let w = Web::start(board());
     std::fs::create_dir_all(w.opens().parent().unwrap()).unwrap();

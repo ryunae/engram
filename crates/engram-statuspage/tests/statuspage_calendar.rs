@@ -651,3 +651,72 @@ fn test_repeat_occurrence_edits_only_title_and_times_in_place() {
     assert_in(&row, r#"</form><dl class="evd"><dt>반복</dt><dd>매주 화목 | 2026-11-12까지</dd></dl><div class="card evk evm">"#);
     assert_in(&row, r#"data-occ="detach" data-id="70" data-day="2026-11-05">이 날만 수정</button>"#);
 }
+
+/// `engram-calendar pull` 이 남기는 파일을 둔 화면. 시계는 11월 2일 12시다.
+fn outside_site(read_at: &str) -> Site {
+    let seventh = json!({"events": [ev(7, "병원 예약", "2026-11-03", Some("14:00:00"), None)]});
+    let ahead = with(&period("2026-11-03", Some("2026-12-14"), None), seventh);
+    let s = Site::start(put(week_routes(), "/period?from=2026-11-03&to=2026-12-14", ahead));
+    s.clock(CAL_NOW);
+    let one = |calendar: &str, title: &str, day: &str, end_day: Value, starts: Value, ends: Value| json!({"calendar": calendar, "title": title, "day": day, "end_day": end_day, "starts_at": starts, "ends_at": ends});
+    let no = || Value::Null;
+    let file = json!({"v": 1, "read_at": read_at, "timezone": "Asia/Seoul", "calendars": ["가족", "개인 | 구글"], "events": [
+        one("개인 | 구글", "강의 <1>", "2026-11-03", no(), json!("09:00:00"), json!("10:00:00")),
+        one("개인 | 구글", "늦은 회의", "2026-11-04", no(), json!("22:00:00"), json!("24:00:00")),
+        one("가족", "여행", "2026-11-05", json!("2026-11-07"), no(), no()),
+        one("가족", "지난여름", "2026-08-01", no(), no(), no()),
+    ]});
+    let state = s.screen.work.join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("calendar.json"), file.to_string()).unwrap();
+    s
+}
+
+#[test]
+fn test_outside_events_show_in_the_month_and_the_list() {
+    let s = outside_site("2026-11-02T11:50:00+09:00");
+    let main = page(&s, "/events?m=2026-11&d=2026-11-03");
+    // 그날 칸에 시작 시각 차례로 섞이고, 누르면 그날 목록으로만 간다
+    let cell = caps(&main, r#"<div class="cell sel" data-day="2026-11-03">"#, "</div>")[0];
+    assert_in(
+        cell,
+        r#"<a class="ev ca2" href="/events?m=2026-11&amp;d=2026-11-03" title="09:00~10:00 강의 &lt;1&gt; | 개인 | 구글"><span class="tm">09:00</span>강의 &lt;1&gt;</a><a class="ev" "#,
+    );
+    assert_in(cell, r#"<span class="dots" aria-hidden="true"><i class="ca2"></i><i></i></span>"#);
+    // 목록 줄은 읽기만 한다: 달력 이름과 점이 있고 링크, 고치는 칸, 번호가 없다
+    assert_in(
+        &main,
+        r#"<li><div class="evt ro"><span class="tm">09:00~10:00</span><span>강의 &lt;1&gt;<span class="evspan evc"><i class="ca2"></i>개인 | 구글</span></span></div></li><li id="ev-7">"#,
+    );
+    assert!(listed(&main).contains(&("11월 3일 화요일".to_owned(), "내일 | 2개".to_owned())), "{:?}", listed(&main));
+    // 여러 날 일정은 걸친 칸마다 이어진다
+    assert_in(&main, r#"<a class="ev ca1 cr" href="/events?m=2026-11&amp;d=2026-11-05""#);
+    assert_in(&main, r#"<a class="ev ca1 cl cr" href="/events?m=2026-11&amp;d=2026-11-06""#);
+    assert_in(&main, r#"<a class="ev ca1 cl" href="/events?m=2026-11&amp;d=2026-11-07""#);
+    assert_not_in(&main, "지난여름");
+    assert_not_in(&main, "외부 달력");
+}
+
+#[test]
+fn test_outside_event_until_midnight_fills_the_time_axis() {
+    let s = outside_site("2026-11-02T11:50:00+09:00");
+    let week = page(&s, "/events?w=2026-11-02");
+    assert_in(
+        &week,
+        r#"<a class="ev tv ca2" href="/events?w=2026-11-02&amp;d=2026-11-04" title="22:00~24:00 늦은 회의 | 개인 | 구글" data-s="1320" data-e="1440""#,
+    );
+}
+
+#[test]
+fn test_outside_calendar_says_when_it_is_late() {
+    let s = outside_site("2026-11-02T08:30:00+09:00");
+    let main = page(&s, "/events");
+    assert_in(
+        &main,
+        r#"<p class="unread" role="status">외부 달력을 11월 2일 08:30부터 읽지 못했어요. <a href="/schedule">예약 작업</a></p>"#,
+    );
+    std::fs::write(s.screen.work.join("state").join("calendar.json"), "{").unwrap();
+    let main = page(&s, "/events");
+    assert_in(&main, r#"<p class="unread" role="status">외부 달력을 읽지 못했어요. <a href="/schedule">예약 작업</a></p>"#);
+    assert_in(&main, r#"<span>주간 회의</span>"#);
+}
