@@ -10,7 +10,11 @@ mod common;
 
 use common::md_check::TAGS;
 
-const CSS: [(&str, &str); 2] = [("page.css", include_str!("../assets/page.css")), ("compose.css", include_str!("../assets/compose.css"))];
+const CSS: [(&str, &str); 3] = [
+    ("ui.css", include_str!("../../engram-ui/assets/ui.css")),
+    ("page.css", include_str!("../assets/page.css")),
+    ("compose.css", include_str!("../assets/compose.css")),
+];
 
 /// 본문(`.md`)을 품을 수 있는 틀. 카드 노트 줄·회고 카드, 시트(`.val.md`), 줄 편집기(`li.ed` 안 `form.editor` 의 `.pv`),
 /// 일지·노트 쓰는 칸(`form.log`, `form.note` 의 `.pv`), 문서형 노트(`.doc`), 그리고 이들을 감싸는 날·주 칸.
@@ -186,7 +190,7 @@ fn guard_catches_the_old_leaks() {
     assert!(leaks(".card a:not(:where(.md *)){x:y}.card details:not(:where(.md *))>summary{x:y}").is_empty());
 }
 
-/// 두 파일은 규칙마다 한 줄이다. 한 줄에 다시 몰아 적으면 한 글자만 고쳐도 diff 가 파일 전체가 되고 충돌을 손으로 못 푼다
+/// 세 파일은 규칙마다 한 줄이다. 한 줄에 다시 몰아 적으면 한 글자만 고쳐도 diff 가 파일 전체가 되고 충돌을 손으로 못 푼다
 /// (2026-11-27 까지 `page.css` 는 75KB 가 4줄, 한 줄이 41,547자였다).
 #[test]
 fn css_sources_keep_one_rule_per_line() {
