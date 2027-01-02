@@ -962,6 +962,7 @@ a.lane{align-items:center;padding:.5em 0;border-top:1px solid var(--line-2);colo
 .pprog{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-3);margin:0 0 var(--sp-3);font-size:var(--fs-s);color:var(--text-2)}
 .pprog .mapbar{flex:1 1 10em;max-width:20em;height:6px}
 .card.project a.go{display:inline-flex;align-items:center;gap:2px}
+.card.project a.go+a.go{margin-left:var(--sp-4)}
 .card.pwipe>details>summary{color:var(--text-2);font-size:var(--fs-s)}
 .card.pwipe .wipe{margin:var(--sp-3) 0 0}
 /* 주간 리뷰 맨 위 요약: 수 한 줄, 요일별 끝낸 일 막대, 주간 보기 링크 */

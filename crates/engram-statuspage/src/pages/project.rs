@@ -213,10 +213,12 @@ pub fn project_body(d: &Value, owner: &Value, types: &Value, today: Option<Date>
         area_box(p, names.unwrap_or(&Value::List(Vec::new())))?
     };
     let (n_done, n_todo, n_blocked) = (cli::len(at(d, "done")?)?, cli::len(at(d, "todo")?)?, cli::len(at(d, "blocked")?)?);
+    // PM 이 받는 것은 틀이 프로젝트인 것뿐이다(core.pm_projects)
+    let pm = if is(at(p, "subkind")?, "project") { pm_open(get(d, "pm")?, &str_of(id))? } else { String::new() };
     let canvas = if who || drawer {
         String::new()
     } else {
-        format!(r#"<p><a class="go" href="/canvas/{}">{}</a></p>"#, str_of(id), go_label("캔버스로 보기 >"))
+        format!(r#"<p><a class="go" href="/canvas/{}">{}</a>{pm}</p>"#, str_of(id), go_label("캔버스로 보기 >"))
     };
     let orgs = if is(at(p, "subkind")?, "person") { Some(org_choices(names)?) } else { None };
     let info = format!(

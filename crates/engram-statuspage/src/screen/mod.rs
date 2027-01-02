@@ -1487,6 +1487,7 @@ fn project_view(c: &Ctx<'_>, name: &str) -> R<Out> {
         let found = get(&format!("/resolve?{}", urlencode(&[("name", name)])))?;
         return Ok(Out::Moved(format!("/project/{}", str_of(at(&found, "id")?))));
     }
+    let pm = c.ops.modules.is_on("pm");
     let (full, changes, work) =
         (format!("/project?id={name}"), format!("/changes?id={name}&limit={}", pages::CHANGES_ASKED), format!("/work?id={name}"));
     let got = fetch_concurrently(jobs![
@@ -1495,10 +1496,13 @@ fn project_view(c: &Ctx<'_>, name: &str) -> R<Out> {
         "types" => move || note_schemas(get),   // 틀을 못 읽으면 공통 단계로 고친다
         "work" => || work_read(get, &work),
         "names" => move || projects(get, &HOME_KINDS),
+        // PM 화면 주소만 쓴다. 못 읽으면 「PM에서 열기」 줄만 없다
+        "pm" => move || if pm { or_on_api(get("/pm/waiting"), Value::Null) } else { Ok(Value::Null) },
     ])?;
     let Value::Dict(mut pj) = at(&got, "page")?.clone() else { return Err(crash("TypeError: page")) };
     pj.insert("changes".to_owned(), at(&got, "changes")?.clone());
     pj.insert("names".to_owned(), at(&got, "names")?.clone());
+    pj.insert("pm".to_owned(), at(&got, "pm")?.clone());
     let pj = Value::Dict(pj);
     let title = s_of(at(at(&pj, "project")?, "name")?)?.to_owned();
     page(title, pages::project_body(&pj, c.owner, at(&got, "types")?, Some(today()), at(&got, "work")?)?)

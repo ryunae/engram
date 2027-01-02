@@ -229,14 +229,25 @@ pub fn pm_chip(v: &Value) -> R<String> {
     })
 }
 
-/// 봇이 한 일 화면의 「PM 연결」. `st` 는 `GET /pm`(못 읽었으면 null, 카드가 없다). 모양은 [`rondo_door`] 와 같고 PM 이 볼 수 있는
+/// 프로젝트 화면의 「PM에서 열기」. `v` 는 `GET /pm/waiting`. PM 에 연결했는지는 PM 만 알아서 누구에게나 같은 글이고, 연결하는 단추는
+/// PM 의 그 프로젝트 화면에 있다. 연결이 꺼졌거나 PM 화면 주소가 설정에 없으면 없다.
+pub(super) fn pm_open(v: &Value, id: &str) -> R<String> {
+    if !truthy(v) || !truthy(get(v, "on")?) {
+        return Ok(String::new());
+    }
+    Ok(link(get(v, "room")?).map_or_else(String::new, |room| {
+        format!(r#"<a class="go" href="{}/project/{}" rel="noreferrer">{}</a>"#, e(&room), e(id), go_label("PM에서 열기 >"))
+    }))
+}
+
+/// 봇이 한 일 화면의 「PM 연결」. `st` 는 `GET /pm`(못 읽었으면 null, 카드가 없다). 모양은 [`rondo_door`] 와 같고 PM 에 연결할 수 있는
 /// 프로젝트 수와 PM 토큰을 마지막으로 쓴 때를 적는다.
 /// `waiting` 은 `GET /pm/waiting`. 켜졌는데 점검 수를 못 읽었으면 그렇게 적는다.
 pub fn pm_door(st: &Value, waiting: &Value, today: Date) -> R<String> {
     if !truthy(st) {
         return Ok(String::new());
     }
-    let mut meta = vec![format!("PM이 보는 프로젝트 {}개", int_get(st, "projects", 0)?)];
+    let mut meta = vec![format!("연결할 수 있는 프로젝트 {}개", int_get(st, "projects", 0)?)];
     let used = items(get(st, "tokens")?)?.iter().filter_map(|t| match get(t, "last_used_at") {
         Ok(Value::Str(s)) => date::here_of(s).map(|at| (at, s)),
         _ => None,
@@ -398,7 +409,7 @@ mod tests {
         assert!(!got.contains("class=\"dim\"") && got.contains("외 21개"), "{got}");
     }
 
-    /// PM 연결 카드: 못 읽었으면 없다. 볼 수 있는 프로젝트 수와 토큰 가운데 마지막으로 쓴 때를 적고, 토큰이 없으면 칩을 단다.
+    /// PM 연결 카드: 못 읽었으면 없다. 연결할 수 있는 프로젝트 수와 토큰 가운데 마지막으로 쓴 때를 적고, 토큰이 없으면 칩을 단다.
     #[test]
     fn pm_door_card() {
         assert_eq!(pm_door(&Value::Null, &Value::Null, day()).unwrap(), "");
@@ -412,12 +423,12 @@ mod tests {
         .unwrap();
         assert!(!on.contains("읽지 못했어요"), "{on}");
         assert!(on.contains(r#"id="pm-door""#) && on.contains(r#"aria-checked="true" aria-label="PM 연결" data-door="pm""#), "{on}");
-        assert!(on.contains("PM이 보는 프로젝트 9개 | 마지막으로 읽음 10:05") && !on.contains("토큰 없음"), "{on}");
+        assert!(on.contains("연결할 수 있는 프로젝트 9개 | 마지막으로 읽음 10:05") && !on.contains("토큰 없음"), "{on}");
         let off = pm_door(&board(r#"{"on": false, "projects": 0, "tokens": []}"#), &Value::Null, day()).unwrap();
         assert!(off.contains(">꺼짐") && off.contains("토큰 없음") && !off.contains("마지막으로"), "{off}");
         let st = board(r#"{"on": true, "projects": 9, "tokens": [{"id": 3, "last_used_at": null}]}"#);
         let lost = pm_door(&st, &board(r#"{"on": true, "ready": true, "count": null, "error": "connect", "room": null}"#), day()).unwrap();
-        assert!(lost.contains("PM이 보는 프로젝트 9개 | PM에서 점검 수를 읽지 못했어요"), "{lost}");
+        assert!(lost.contains("연결할 수 있는 프로젝트 9개 | PM에서 점검 수를 읽지 못했어요"), "{lost}");
     }
 
     /// 확정할 점검 칩: 0이거나 못 읽었으면 없다. 주소가 https 일 때만 링크다.
@@ -434,6 +445,22 @@ mod tests {
         );
         assert_eq!(chip("3", "null"), r#"<span class="pill warn">확정할 점검 3</span>"#);
         assert!(!chip("3", r#""javascript:alert(1)//""#).contains("href"));
+    }
+
+    /// 「PM에서 열기」: 연결이 켜졌고 주소가 https 일 때만 있다. 기다리는 점검이 없거나 수를 못 읽었어도 있다.
+    #[test]
+    fn pm_open_needs_the_door_and_a_room() {
+        let open = |on: bool, count: &str, room: &str| {
+            pm_open(&board(&format!(r#"{{"on": {on}, "ready": true, "count": {count}, "error": null, "room": {room}}}"#)), "12").unwrap()
+        };
+        let want = r#"<a class="go" href="https://room.example:8620/project/12" rel="noreferrer">PM에서 열기"#;
+        for count in ["0", "3", "null"] {
+            assert!(open(true, count, r#""https://room.example:8620""#).starts_with(want), "{count}");
+        }
+        assert_eq!(pm_open(&Value::Null, "12").unwrap(), "");
+        assert_eq!(open(false, "null", r#""https://room.example:8620""#), "");
+        assert_eq!(open(true, "0", "null"), "");
+        assert_eq!(open(true, "0", r#""javascript:alert(1)//""#), "");
     }
 
     /// 론도 연결 카드: 못 읽었으면 없다. 켜짐과 꺼짐은 단추의 aria-checked 이고, 토큰이 없으면 칩, 기억 수와 마지막으로 읽은 때를 한 줄로.

@@ -365,6 +365,18 @@ fn board_pm_waiting_chip() {
     hasnt(Web::start(board().set("/pm/waiting", told(json!(null), json!("connect")))).main("/"), "확정할 점검");
 }
 
+/// 프로젝트 화면의 「PM에서 열기」(2027-01-02). 기다리는 점검이 없어도 있고, PM 주소를 못 읽으면 줄만 없다.
+#[test]
+fn project_page_opens_in_pm() {
+    let told = json!({"on": true, "ready": true, "count": 0, "error": null, "room": "https://room.example"});
+    let w = Web::start(board().set("/pm/waiting", told));
+    let go = r#"</a><a class="go" href="https://room.example/project/2" rel="noreferrer">PM에서 열기"#;
+    in_order(&w.main("/project/2"), &["캔버스로 보기", go]);
+    let without = Web::start(board()).main("/project/2");
+    has(&without, "캔버스로 보기");
+    hasnt(&without, "PM에서 열기");
+}
+
 /// 받은 줄 알림(2026-12-15). 아직 표에 안 넣은 줄이 있는 노트마다 오늘 화면 맨 위 확인할 것 줄에 칩 하나(2026-12-16 부터 칩). 없으면 칩이 없고 다른 날에는 읽지도 않는다.
 #[test]
 fn board_test_today_says_received_rows_in_one_line() {
