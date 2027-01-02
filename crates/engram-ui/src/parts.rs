@@ -43,6 +43,22 @@ pub fn head(title: &str, engram: Option<&str>) -> String {
     format!(r#"<header class="head"><h1>{}</h1>{home}</header>"#, e(title))
 }
 
+/// 화면 메뉴: 화면이 여럿인 모듈의 큰 메뉴. 폰은 아래 막대, 패드는 왼쪽 좁은 칸, 데스크톱은 왼쪽 넓은 칸이고 이름은 늘 보인다.
+/// `<body class="mod">` 바로 아래, `<main>` 앞에 둔다. `name` 은 데스크톱에서 맨 위에 보이는 모듈 이름이고 첫 칸의 주소로 간다.
+/// 칸은 (주소, 아이콘, 이름)이고 `here` 와 같은 주소가 지금 화면이다. 폰에서 이름이 잘리지 않게 다섯 칸까지만 둔다.
+/// 아래에 붙여 두는 것이 있으면 CSS 의 `bottom` 에 `var(--menu-b)` 를 더한다.
+pub fn menu(name: &str, here: &str, items: &[(&str, &str, &str)]) -> String {
+    let home = items.first().map_or(String::new(), |(href, ..)| format!(r#"<a class="brand" href="{}">{}</a>"#, e(href), e(name)));
+    let links: String = items
+        .iter()
+        .map(|(href, pic, text)| {
+            let on = if *href == here { r#" class="on" aria-current="page""# } else { "" };
+            format!(r#"<a href="{}"{on}>{}{}</a>"#, e(href), icon(pic), e(text))
+        })
+        .collect();
+    format!(r#"<nav class="mnav" aria-label="{} 메뉴">{home}{links}</nav>"#, e(name))
+}
+
 /// 되돌아가기 한 줄. 제목 위에 둔다.
 pub fn back(href: &str, name: &str) -> String {
     format!(r#"<div class="crumb" role="navigation" aria-label="위치"><a href="{}">{}{}</a></div>"#, e(href), icon("chevron-left"), e(name))
@@ -145,19 +161,60 @@ pub fn section(title: &str, count: usize, body: &str) -> String {
     format!(r#"<section class="card"><h2>{}{n}</h2>{body}</section>"#, e(title))
 }
 
-/// 누르면 한 건으로 가는 줄. 줄 전체가 링크이고 오른쪽 끝에 화살표가 선다. `tags` 는 이름 뒤의 딱지(이미 그린 조각), `note` 는 아래 흐린 한 줄(비면 안 그림).
-pub fn row(href: &str, name: &str, tags: &str, note: &str) -> String {
-    let small = if note.is_empty() { String::new() } else { format!("<small>{}</small>", e(note)) };
-    let gap = if tags.is_empty() { "" } else { " " };
-    format!(
-        r#"<li><a class="lr" href="{}"><span class="lt">{}{gap}{tags}</span>{small}{}</a></li>"#,
-        e(href),
-        e(name),
-        icon("chevron-right")
-    )
+/// 제목 앞 점이 상태의 색인 [`section`]. 제목이 그 상태를 글로도 말해야 한다. `Plain` 은 `section` 과 같다.
+pub fn section_tone(tone: Tone, title: &str, count: usize, body: &str) -> String {
+    let class = match tone {
+        Tone::Plain => "card",
+        Tone::Ok => "card t-ok",
+        Tone::Warn => "card t-warn",
+        Tone::Stop => "card t-stop",
+    };
+    section(title, count, body).replacen(r#"class="card""#, &format!(r#"class="{class}""#), 1)
 }
 
-/// [`row`] 를 담는 목록. `rows` 는 이미 그린 줄들이다.
+/// 목록 줄 하나의 자리들. 쓰는 것만 적고 나머지는 `..Row::default()` 로 비워 둔다.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Row<'a> {
+    /// 누르면 가는 주소. 비면 누르지 않는 줄이다(화살표도 없다).
+    pub href: &'a str,
+    /// 이름 앞 상태 점.
+    pub dot: Option<Tone>,
+    pub name: &'a str,
+    /// 이름 뒤의 딱지(이미 그린 조각).
+    pub tags: &'a str,
+    /// 이름 아래 흐린 한 줄.
+    pub note: &'a str,
+    /// 오른쪽 끝의 글. 날짜나 금액.
+    pub side: &'a str,
+    /// 줄과 따로 눌리는 단추(이미 그린 `<button>` 이나 그것을 담은 `<form>`). 이 단추를 빼면 줄의 어디를 눌러도 `href` 로 간다.
+    pub act: &'a str,
+}
+
+/// [`Row`] 를 그린다. 이름과 아래 한 줄만 있는 흔한 줄은 [`row`] 가 짧다.
+pub fn row_of(r: Row<'_>) -> String {
+    let (link, act) = (!r.href.is_empty(), !r.act.is_empty());
+    let small = if r.note.is_empty() { String::new() } else { format!("<small>{}</small>", e(r.note)) };
+    let side = if r.side.is_empty() { String::new() } else { format!(r#"<span class="lv">{}</span>"#, e(r.side)) };
+    let gap = if r.tags.is_empty() { "" } else { " " };
+    let arrow = if link { icon("chevron-right") } else { String::new() };
+    let class = if r.dot.is_some() { "lr dotted" } else { "lr" };
+    let inner = format!(r#"<span class="lt">{}{}{gap}{}</span>{small}{side}"#, r.dot.map_or("", dot), e(r.name), r.tags);
+    let inner = if act { inner } else { inner + &arrow };
+    let line = if link {
+        format!(r#"<a class="{class}" href="{}">{inner}</a>"#, e(r.href))
+    } else {
+        format!(r#"<div class="{class}">{inner}</div>"#)
+    };
+    if act { format!(r#"<li class="lra">{line}{}{arrow}</li>"#, r.act) } else { format!("<li>{line}</li>") }
+}
+
+/// 누르면 한 건으로 가는 줄. 줄 전체가 링크이고 오른쪽 끝에 화살표가 선다. `tags` 는 이름 뒤의 딱지(이미 그린 조각), `note` 는 아래 흐린 한 줄(비면 안 그림).
+/// 상태 점, 오른쪽 글, 따로 눌리는 단추가 있거나 누르지 않는 줄은 [`row_of`].
+pub fn row(href: &str, name: &str, tags: &str, note: &str) -> String {
+    row_of(Row { href, name, tags, note, ..Row::default() })
+}
+
+/// [`row`] 와 [`row_of`] 를 담는 목록. `rows` 는 이미 그린 줄들이다.
 pub fn rows(rows: &str) -> String {
     format!(r#"<ul class="lrows">{rows}</ul>"#)
 }
@@ -170,6 +227,31 @@ pub fn buttons(acts: &str) -> String {
 /// 단추 모양 링크. `main` 이면 주 단추 색.
 pub fn link_button(href: &str, text: &str, main: bool) -> String {
     format!(r#"<a class="btn{}" href="{}">{}</a>"#, if main { " pri" } else { "" }, e(href), e(text))
+}
+
+/// 파일을 고르는 단추. `accept` 는 받을 종류(`image/*,.pdf`, 비면 모두), `attrs` 는 파일 칸에 더할, 앞에 빈칸을 둔 속성 조각(` multiple`, ` required`)이다.
+/// 고른 파일의 이름은 보이지 않으니, 고르면 바로 올리거나 이름을 적는 것은 화면 쪽 스크립트가 한다.
+pub fn file_button(text: &str, name: &str, accept: &str, attrs: &str) -> String {
+    let kinds = if accept.is_empty() { String::new() } else { format!(r#" accept="{}""#, e(accept)) };
+    format!(r#"<label class="upl">{}<input type="file" name="{}"{kinds}{attrs}></label>"#, e(text), e(name))
+}
+
+/// 되돌리기 어려운 일을 하기 전에 묻는 창. [`ask_button`] 이 연다. `title` 에 무엇을 할지 묻고, `body` 에는 대상과 결과를(이미 그린 조각, 없으면 빈 글),
+/// `act` 에는 그 일을 하는 단추 하나를 둔다(이미 그린 `<button>` 이나 그것을 담은 `<form>`. 「확인」 대신 하는 일을 적고, 지우기는 `class="bad"`).
+/// 「취소」는 저절로 앞에 서고 처음 초점도 거기다. 창 위에 창을 띄우지 않는다.
+pub fn ask(id: &str, title: &str, body: &str, act: &str) -> String {
+    format!(
+        r#"<dialog class="dlg" id="{0}" aria-labelledby="{0}-t"><div class="dg"><h2 id="{0}-t">{1}</h2>{body}<div class="row"><form method="dialog"><button autofocus>취소</button></form>{act}</div></div></dialog>"#,
+        e(id),
+        e(title)
+    )
+}
+
+/// [`ask`] 창을 여는 단추. `bad` 면 위험색. 스크립트 없이 연다(크롬 135, 파이어폭스 144, 사파리 26.2부터).
+/// 더 옛 브라우저도 받아야 하면 화면 쪽 스크립트가 `showModal()` 을 부른다.
+pub fn ask_button(id: &str, text: &str, bad: bool) -> String {
+    let class = if bad { r#" class="bad""# } else { "" };
+    format!(r#"<button type="button"{class} command="show-modal" commandfor="{}" aria-haspopup="dialog">{}</button>"#, e(id), e(text))
 }
 
 /// 알림 한 줄. `Plain`·`Ok` 는 회색, `Warn` 은 주의색, `Stop` 은 위험색 바탕. `text` 는 이미 그린 조각이다(링크를 넣을 수 있다. 글만이면 [`e`] 로 감싼다).
@@ -251,6 +333,15 @@ pub fn rowfix(day: &str, name: &str, meta: &str, amount: &str, body: &str, attrs
     )
 }
 
+/// 이름 앞에 상태 점이 있는 [`rowfix`].
+pub fn rowfix_dot(tone: Tone, day: &str, name: &str, meta: &str, amount: &str, body: &str, attrs: &str) -> String {
+    rowfix(day, name, meta, amount, body, attrs).replacen(
+        r#"<span class="rw"><b>"#,
+        &format!(r#"<span class="rw dotted"><b>{}"#, dot(tone)),
+        1,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,6 +359,13 @@ mod tests {
             check("c", "1", bad, true),
             section(bad, 2, ""),
             row("/p/1", bad, "", bad),
+            row_of(Row { name: bad, side: bad, dot: Some(Tone::Ok), ..Row::default() }),
+            section_tone(Tone::Ok, bad, 0, ""),
+            rowfix_dot(Tone::Ok, "", bad, "", "", "", ""),
+            menu(bad, "/", &[("/", "list", bad)]),
+            file_button(bad, "f", "", ""),
+            ask("x", bad, "", ""),
+            ask_button("x", bad, true),
             link_button("/", bad, true),
             said(Tone::Warn, &e(bad)),
             empty(bad),
@@ -299,6 +397,49 @@ mod tests {
         for name in used.split("#i-").skip(1).filter_map(|s| s.split('"').next()) {
             sprite(&[name]);
         }
+    }
+
+    /// 점, 오른쪽 글, 단추는 적은 줄에만 서고, 누르지 않는 줄에는 링크도 화살표도 없다.
+    #[test]
+    fn rows_draw_only_what_is_given() {
+        let plain = row("/p/1", "이름", "", "설명");
+        assert_eq!(
+            plain,
+            r##"<li><a class="lr" href="/p/1"><span class="lt">이름</span><small>설명</small><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></a></li>"##
+        );
+        let still = row_of(Row { name: "이름", side: "1월 2일", ..Row::default() });
+        assert_eq!(still, r#"<li><div class="lr"><span class="lt">이름</span><span class="lv">1월 2일</span></div></li>"#);
+        let both =
+            row_of(Row { href: "/p/1", dot: Some(Tone::Warn), name: "이름", act: "<button>되살리기</button>", ..Row::default() });
+        assert!(both.starts_with(
+            r#"<li class="lra"><a class="lr dotted" href="/p/1"><span class="lt"><i class="sdot warn"></i>이름</span></a><button>"#
+        ));
+        assert_eq!(both.matches("i-chevron-right").count(), 1, "{both}");
+    }
+
+    /// 상태 색을 더해도 나머지는 원래 부품과 같다.
+    #[test]
+    fn toned_parts_add_only_the_tone() {
+        assert_eq!(section_tone(Tone::Plain, "제목", 2, "안"), section("제목", 2, "안"));
+        assert_eq!(section_tone(Tone::Warn, "제목", 2, "안").replace(" t-warn", ""), section("제목", 2, "안"));
+        let fix = rowfix_dot(Tone::Stop, "월", "이름", "", "", "안", "");
+        assert_eq!(fix.replace(" dotted", "").replace(dot(Tone::Stop), ""), rowfix("월", "이름", "", "", "안", ""));
+    }
+
+    /// 지금 화면은 메뉴에서 하나뿐이고, 모듈 이름은 첫 칸으로 간다.
+    #[test]
+    fn menu_marks_here() {
+        let m = menu("블로그", "/posts", &[("/", "layout-dashboard", "현황"), ("/posts", "file-text", "글")]);
+        assert_eq!(m.matches("aria-current").count(), 1, "{m}");
+        assert!(m.contains(r#"<a class="brand" href="/">블로그</a>"#) && m.contains(r#"<a href="/posts" class="on""#), "{m}");
+    }
+
+    /// 창과 여는 단추는 같은 이름으로 이어지고, 처음 초점은 「취소」다.
+    #[test]
+    fn ask_opens_and_closes_without_script() {
+        let (d, b) = (ask("gone", "지울까요?", "", r#"<button class="bad">지우기</button>"#), ask_button("gone", "지우기", true));
+        assert!(d.contains(r#"id="gone" aria-labelledby="gone-t""#) && b.contains(r#"commandfor="gone""#), "{d}{b}");
+        assert!(d.find("autofocus>취소").unwrap() < d.find("지우기").unwrap());
     }
 
     /// 수가 0 이거나 글이 비면 그 자리를 만들지 않는다.

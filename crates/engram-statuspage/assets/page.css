@@ -337,7 +337,7 @@ dialog.go[open]{display:flex;flex-direction:column;align-items:stretch;gap:var(-
 dialog.go::backdrop{background:rgb(0 0 0/.3)}
 dialog.go li.wait a{pointer-events:none}
 dialog.go li.wait .sk.ic{flex:none;width:16px;height:16px}
-/* 창은 살짝 커지며 나타나고 배경이 함께 어두워진다(원고의 dialog.wmove 와 같은 움직임, write.css) */
+/* 창은 살짝 커지며 나타나고 배경이 함께 어두워진다(공용 dialog.dlg 와 같은 움직임, engram-ui 의 ui.css) */
 dialog.go{opacity:0;transform:scale(.98);transition:opacity var(--t-normal) var(--ease-exit),transform var(--t-normal) var(--ease-exit),overlay var(--t-normal) allow-discrete,display var(--t-normal) allow-discrete}
 dialog.go[open]{opacity:1;transform:none;transition:opacity var(--t-large) var(--ease),transform var(--t-large) var(--ease),overlay var(--t-large) allow-discrete,display var(--t-large) allow-discrete}
 dialog.go:not([open]),dialog.go:not([open])::backdrop{pointer-events:none}

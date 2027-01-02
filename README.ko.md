@@ -563,7 +563,12 @@ HTTPS 문으로 연 화면은 오프라인으로도 읽힌다(서비스 워커 `
 
 - 가져오기: 모듈의 `Cargo.toml`에 `engram-ui = { git = "https://github.com/ryunae/engram", rev = "<커밋>" }`. 바깥 크레이트에 기대지 않고, 빌드할 때만 쓰여 엔그램이 꺼져 있어도 모듈은 돈다.
 - 모양: `engram_ui::sheet("/a", 자기_CSS)`가 CSS 한 장을 만든다(값 → 공용 부품 → 자기 것). `FONTS`의 두 파일을 같은 길(`/a/pretendard-ks.woff2`, `/a/pretendard-ext.woff2`)에 `FONT_TYPE`으로 낸다. CSP를 쓰면 `font-src 'self'`가 있어야 한다.
-- 틀: `<body class="mod">`(칸을 나눠 넓게 쓰면 `mod wide`) 안에 `sprite(&[쓰는 아이콘])`, `<main>` 안에 `head(이름, 엔그램 주소)`와 `tabs(…)`. 그 아래는 `section`, `rows`·`row`, `grp`, `rowfix`, `sumline`, `stats`, `field`, `check`, `pick_one`, `buttons`, `badge`, `dot`, `said`로 그린다. 모두 HTML 글을 돌려주고 스크립트는 필요 없다(maud는 `PreEscaped`로 감싼다).
+- 틀: `<body class="mod">`(칸을 나눠 넓게 쓰면 `mod wide`) 안에 `sprite(&[쓰는 아이콘])`, `<main>` 안에 `head(이름, 엔그램 주소)`와 `tabs(…)`. 그 아래는 `section`, `rows`·`row`, `grp`, `rowfix`, `sumline`, `stats`, `field`, `check`, `pick_one`, `buttons`, `file_button`, `badge`, `dot`, `said`로 그린다. 모두 HTML 글을 돌려주고 스크립트는 필요 없다(maud는 `PreEscaped`로 감싼다).
+- 줄: 이름과 아래 한 줄이면 `row`, 더 있으면 `row_of(Row { … })`다. 이름 앞 상태 점(`dot`), 오른쪽 끝의 글(`side`), 따로 눌리는 단추(`act`)를 쓰는 것만 적고, 주소(`href`)를 비우면 누르지 않는 줄이 된다. 펼치는 줄의 상태 점은 `rowfix_dot`, 구역 제목 앞 점을 상태의 색으로 하는 것은 `section_tone`이다. 종류의 색은 모듈이 바깥 칸에 `--c`로 준다.
+- 화면 메뉴: 화면이 여럿이면 `<main>` 앞에 `menu(모듈 이름, 지금 주소, 칸들)`을 둔다. 폰은 아래 막대, 768px부터 왼쪽 좁은 칸, 1200px부터 이름까지 넓은 칸이다. 자리는 저절로 비운다. 아래에 붙여 두는 것은 `bottom`에 `var(--menu-b)`를, 왼쪽에 붙여 두는 것은 `left`에 `var(--menu-l)`을 더한다.
+- 확인 창: `ask(id, 묻는 말, 내용, 하는 단추)`를 그리고 `ask_button(id, 글, 위험한지)`로 연다. 스크립트 없이 열린다(크롬·엣지 135, 파이어폭스 144, 사파리 26.2부터). 더 옛 브라우저도 받으면 모듈의 스크립트가 그 `id`에 `showModal()`을 부른다. 다른 창은 `<dialog class="dlg">` 안에 `form` 하나를 두면 같은 모양이다.
+- 화면 이동: 크롬은 화면을 옮기는 사이에 창 크기가 바뀌거나 다른 곳을 또 누르면 콘솔에 `Transition was aborted because of invalid state`, `Transition was skipped` 오류를 남긴다. 움직임만 빠지고 이동은 그대로 된다. 스크립트를 쓰는 모듈이 이 줄도 없애려면 `<head>` 안에 미루지 않는 스크립트로 `MOVE_JS`를 둔다.
+- 대비: 기기에서 대비 높이기(`prefers-contrast: more`)를 켜면 글자와 선의 값이 저절로 진해진다. 모듈이 따로 할 것은 없다.
 - 지키기: 모듈 시험에서 `strays(자기_CSS)`와 `strays_in_code(파일마다)`가 빈 목록인지 본다. 공용 값 다시 적기, 공용 부품 모양 고쳐 적기, 손으로 그린 아이콘, 768·1200 밖의 경계값이 걸린다.
 - 모듈의 자기 CSS에는 배치와 그 모듈에만 있는 모양(그래프, 타임라인 등)만 둔다. 둘 이상이 쓰게 된 모양은 `engram-ui`로 옮긴다.
 

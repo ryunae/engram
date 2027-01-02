@@ -287,6 +287,7 @@ fn test_every_icon_in_the_code_is_in_the_sprite() {
             }
         }
     }
-    used.insert("puzzle".into());
+    // 여기서는 안 쓰고 모듈이 공용 부품(engram-ui)으로 쓰는 것
+    used.extend(["puzzle", "settings", "chart-column"].map(String::from));
     assert_eq!(used, names_between(sprite.as_str().unwrap(), "id=\"i-", "\""));
 }

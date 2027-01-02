@@ -379,7 +379,7 @@ fn move_options(w: &W<'_>, parent: &str, path: &str, depth: usize) -> R<String> 
 /// 옮길 곳을 고르는 창. 화면에 하나만 두고 「옮기기」 단추마다 같이 쓴다. 맨 뒤에 넣는다(차례는 카드를 끌어 바꾼다).
 fn move_box(w: &W<'_>, book: &str) -> R<String> {
     Ok(format!(
-        r#"<dialog class="wmove fields" aria-labelledby="wmove-t"><form><h2 id="wmove-t">옮기기</h2><label>옮길 곳<select name="parent"><option value="{root}" data-path="{root}">{} (맨 위)</option>{}</select></label>{SAID}<span class="row"><button type="button" class="wmove-x">취소</button><button type="submit" class="pri">여기로 옮기기</button></span></form></dialog>"#,
+        r#"<dialog class="dlg wmove fields" aria-labelledby="wmove-t"><form><h2 id="wmove-t">옮기기</h2><label>옮길 곳<select name="parent"><option value="{root}" data-path="{root}">{} (맨 위)</option>{}</select></label>{SAID}<span class="row"><button type="button" class="wmove-x">취소</button><button type="submit" class="pri">여기로 옮기기</button></span></form></dialog>"#,
         e(book),
         move_options(w, w.root, w.root, 1)?,
         root = w.root

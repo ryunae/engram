@@ -21,6 +21,8 @@ main{view-transition-name:page}
 ::view-transition-old(root),::view-transition-new(root),::view-transition-group(page){animation:none}
 ::view-transition-old(page){animation:fade-out var(--t-fast) var(--ease-exit) both}
 ::view-transition-new(page){animation:page-in var(--t-normal) var(--ease) both}
+::view-transition-group(mnav),::view-transition-new(mnav){animation:none}
+::view-transition-old(mnav){display:none}
 html{interpolate-size:allow-keywords}
 main details:not(.find)::details-content{height:0;overflow-y:clip;opacity:0;transition:height var(--t-normal) var(--ease-exit),opacity var(--t-normal) var(--ease-exit),content-visibility var(--t-normal) allow-discrete}
 main details:not(.find)[open]::details-content{height:auto;opacity:1;transition:height var(--t-slow) var(--ease),opacity var(--t-slow) var(--ease),content-visibility var(--t-slow) allow-discrete}
@@ -122,6 +124,7 @@ td,th{border-bottom:1px solid var(--line-2);padding:.2em .4em;text-align:left}
 button{font:inherit;font-size:var(--fs-s);font-weight:500;min-height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m);background:transparent;color:var(--text-1);cursor:pointer}
 @media (hover:hover){button:not(.tick,.val):hover:not(:disabled){background:var(--fill-1)}}
 button.bad,form.routine button[data-act=remove]{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 45%,transparent)}
+@media (prefers-contrast:more){button.bad{border-color:currentColor}}
 :is(button,.chk):disabled{opacity:var(--off);cursor:not-allowed}
 button.pri{background:var(--action);border-color:var(--action);color:var(--on-action);font-weight:500}
 @media (hover:hover){button.pri:hover:not(:disabled){background:var(--action-hover);border-color:var(--action-hover)}}
@@ -233,6 +236,44 @@ button.sw[aria-checked=true]::before{background:var(--action)}
 button.sw[aria-checked=true]::after{transform:translateX(16px)}
 button.sw:disabled{cursor:progress}
 .lrows .lr>button.sw{grid-column:2;grid-row:1/span 2}
+/* 줄 오른쪽 끝의 글(날짜, 금액). 화살표가 있으면 그 앞이다 */
+.lrows .lr>.lv{grid-column:2;grid-row:1/span 2;color:var(--text-2);font-size:var(--fs-xs);font-variant-numeric:tabular-nums;white-space:nowrap}
+.lrows .lr:has(>.lv~svg.i){grid-template-columns:minmax(0,1fr) auto auto}
+.lrows .lr>.lv~svg.i{grid-column:3}
+/* 이름 앞 상태 점(dotted). 아래 흐린 글도 이름에 맞춘다 */
+.dotted>:is(.lt,b)>.sdot{margin-right:var(--sp-2);vertical-align:.08em}
+.dotted>small{padding-left:var(--sp-4)}
+/* 줄 전체가 링크이면서 오른쪽에 따로 눌리는 단추가 있는 줄(lra). 단추를 빼면 어디를 눌러도 열리고, 밝아지는 것도 줄 전체다 */
+.lrows .lra{position:relative;display:flex;align-items:center;gap:var(--sp-2);margin:0 calc(-1*var(--sp-2));padding:var(--sp-1) var(--sp-2) var(--sp-1) 0;border-radius:var(--r-m)}
+.lrows .lra>.lr{flex:1;min-width:0;margin:0;padding-right:0}
+.lra>a.lr::before{content:"";position:absolute;inset:0;border-radius:inherit}
+.lra>:not(.lr,svg){position:relative;flex:none;margin:0}
+.lra>svg.i{color:var(--text-3)}
+@media (hover:hover){.lra:has(>a.lr:hover){background:var(--fill-1)}.lrows .lra>a.lr:hover{background:none}}
+.lrows .lra>a.lr:focus-visible{outline:0}
+.lra>a.lr:focus-visible::before{outline:2px solid var(--focus);outline-offset:-2px}
+/* 파일을 고르는 단추(upl): 단추와 같은 모양의 이름표 위에 투명한 파일 칸이 덮여 있어 누르거나 끌어다 놓는다 */
+.upl{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m);color:var(--text-1);font-size:var(--fs-s);font-weight:500;white-space:nowrap;cursor:pointer;overflow:hidden}
+.upl>input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+@media (hover:hover){.upl:hover{background:var(--fill-1)}}
+.upl:has(input:focus-visible){outline:2px solid var(--focus);outline-offset:1px}
+.upl:has(input:disabled){opacity:var(--off);pointer-events:none}
+/* 창(dialog.dlg): 안쪽은 form 이나 .dg 하나, 끝의 .row 에 단추를 오른쪽으로 모은다. 살짝 커지며 나타나고(--t-large) 뒤가 함께 어두워진다(--scrim). 닫힐 때는 한 단계 짧고, 닫히는 동안은 눌리지 않는다.
+   @starting-style 과 allow-discrete 를 모르는 브라우저에서는 바로 뜨고 바로 닫힌다 */
+dialog.dlg{width:min(26em,calc(100vw - 2*var(--sp-4)));margin:auto;padding:0;border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-overlay);color:var(--text-1);box-shadow:var(--shadow-modal)}
+dialog.dlg::backdrop{background:var(--scrim)}
+dialog.dlg{opacity:0;transform:scale(.98);transition:opacity var(--t-normal) var(--ease-exit),transform var(--t-normal) var(--ease-exit),overlay var(--t-normal) allow-discrete,display var(--t-normal) allow-discrete}
+dialog.dlg[open]{opacity:1;transform:none;transition:opacity var(--t-large) var(--ease),transform var(--t-large) var(--ease),overlay var(--t-large) allow-discrete,display var(--t-large) allow-discrete}
+dialog.dlg:not([open]),dialog.dlg:not([open])::backdrop{pointer-events:none}
+dialog.dlg::backdrop{opacity:0;transition:opacity var(--t-normal) var(--ease-exit),overlay var(--t-normal) allow-discrete,display var(--t-normal) allow-discrete}
+dialog.dlg[open]::backdrop{opacity:1;transition:opacity var(--t-large) var(--ease),overlay var(--t-large) allow-discrete,display var(--t-large) allow-discrete}
+@starting-style{dialog.dlg[open]{opacity:0;transform:scale(.98)}dialog.dlg[open]::backdrop{opacity:0}}
+@media (prefers-reduced-motion:reduce){dialog.dlg,dialog.dlg::backdrop{transition:none!important}}
+dialog.dlg>form,dialog.dlg>.dg{display:grid;gap:var(--sp-3);margin:0;padding:var(--sp-4)}
+dialog.dlg h2{margin:0;font-size:var(--fs-m);overflow-wrap:anywhere}
+dialog.dlg>.dg>p{margin:0}
+dialog.dlg .row{display:flex;justify-content:flex-end;gap:var(--sp-2)}
+dialog.dlg .row>form{margin:0}
 /* 좁은 화면과 손가락으로 누르는 화면. 눌리는 자리는 --ctl(44px)보다 작지 않다 */
 @media (max-width:1199px){body{display:block}}
 @media (max-width:767px){
@@ -260,6 +301,14 @@ main{padding:1em 1em 2em}
 @media (hover:hover){.head .home:hover{color:var(--text-1)}}
 /* 흐린 글 뒤에 붙는 딱지는 한 칸 띄운다 */
 .mod small>:is(.state,.badge){margin-left:var(--sp-1)}
+.mod .lr>.lt>.badge{margin-left:var(--sp-1)}
+/* 구역 제목 바로 아래 첫 줄은 제목의 선을 같이 쓴다 */
+.mod .card>h2+details.rowfix{border-top:0}
+/* 이름이 짧은 되돌아가기와 아이콘만 있는 화살표도 누르는 자리는 --ctl 보다 좁지 않다 */
+.mod .crumb a{min-width:var(--ctl)}
+.mod .arr{min-width:var(--ctl);justify-content:center}
+/* 화면을 옮길 때 미끄러지는 자리는 한 화면에 하나다. 탭 줄이 둘이면 앞의 것만 미끄러진다(이름이 겹치면 브라우저가 움직임을 통째로 뺀다) */
+.mod :is(.seg:has(>a.on),:has(.seg>a.on))~.seg>a.on::before,.mod :is(.seg:has(>a.on),:has(.seg>a.on))~* .seg>a.on::before{view-transition-name:none}
 /* 탭 이름 뒤의 수와 구역 제목 뒤의 수는 흐린 글자다 */
 .mod .seg .c{margin-left:var(--sp-1);color:var(--text-2);font-weight:400}
 /* 탭이 많아 폰에서 한 줄에 다 보여야 하면 even: 폭을 나눠 쓴다. 360px 에서도 탭 하나가 44px 보다 좁아지지 않는다 */
@@ -274,6 +323,10 @@ main{padding:1em 1em 2em}
 .sdot.ok{background:var(--ok)}
 .sdot.warn{background:var(--warn)}
 .sdot.stop{background:var(--danger)}
+/* 구역 제목 앞 점을 상태의 색으로. 종류의 색은 모듈이 바깥 칸에 --c 로 준다 */
+.card.t-ok{--c:var(--ok)}
+.card.t-warn{--c:var(--warn)}
+.card.t-stop{--c:var(--danger)}
 /* 이름과 입력 칸 한 쌍(field), 체크 칸(check), 칸을 쌓은 양식(fields stack) */
 .fields.stack{display:grid;gap:var(--sp-3);max-width:var(--entry-w);margin:0}
 .fd{display:grid;gap:var(--sp-1);min-width:0;color:var(--text-2);font-size:var(--fs-s)}
@@ -290,3 +343,27 @@ main{padding:1em 1em 2em}
 /* 단추 모양 링크의 주 단추 */
 a.btn.pri{border-color:var(--action);background:var(--action);color:var(--on-action)}
 @media (hover:hover){a.btn.pri:hover{border-color:var(--action-hover);background:var(--action-hover)}}
+/* 화면 메뉴(mnav): 화면이 여럿인 모듈의 큰 메뉴. 폰은 아래 막대, 패드는 왼쪽 좁은 칸(아이콘 위, 이름 아래), 데스크톱은 왼쪽 넓은 칸(아이콘 옆 이름). 모양은 엔그램의 메뉴와 같다.
+   body 바로 아래, main 앞에 둔다. 메뉴가 차지한 만큼은 --menu-b(아래)와 --menu-l(왼쪽)이다. 아래에 붙여 두는 것은 bottom 에 --menu-b 를 더한다 */
+.mod:has(>.mnav){--menu-b:calc(53px + env(safe-area-inset-bottom,0px));--menu-l:0px;padding:0 0 var(--menu-b) var(--menu-l)}
+.mnav{position:fixed;inset:auto 0 0;z-index:var(--z-nav);box-sizing:border-box;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);height:var(--menu-b);padding-bottom:env(safe-area-inset-bottom,0px);border-top:1px solid var(--line-2);background:color-mix(in srgb,var(--bg-canvas) 86%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);view-transition-name:mnav}
+.mnav a{position:relative;isolation:isolate;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;min-height:52px;padding:0 var(--sp-1);color:var(--text-3);font-size:var(--fs-xs);text-decoration:none;white-space:nowrap}
+.mnav a.on{color:var(--text-1);font-weight:500}
+.mnav a.on::before{content:"";position:absolute;inset:var(--sp-1) var(--sp-2);z-index:-1;border-radius:var(--r-m);background:var(--fill-2);view-transition-name:nav-on}
+.mnav a:focus-visible{outline-offset:-2px}
+.mnav svg.i{width:20px;height:20px}
+.mnav .brand{display:none}
+@media (min-width:768px){
+.mod:has(>.mnav){--menu-b:0px;--menu-l:var(--nav-w)}
+.mnav{inset:0 auto 0 0;display:flex;flex-direction:column;gap:2px;width:var(--menu-l);height:auto;padding:calc(var(--sp-3) + env(safe-area-inset-top,0px)) var(--sp-1) var(--sp-3);overflow-y:auto;border-top:0;border-right:1px solid var(--line-2);background:var(--bg-canvas);-webkit-backdrop-filter:none;backdrop-filter:none}
+.mnav a{flex:none;min-height:52px;padding:0 2px;border-radius:var(--r-m);color:var(--text-2);letter-spacing:-.02em;overflow:hidden}
+.mnav a.on::before{inset:0}
+}
+@media (min-width:768px) and (hover:hover){.mnav a:hover{background:var(--fill-1);color:var(--text-1)}}
+@media (min-width:1200px){
+.mod:has(>.mnav){--menu-l:var(--nav-open)}
+.mnav{padding-inline:var(--sp-2)}
+.mnav a{flex-direction:row;justify-content:flex-start;gap:var(--sp-2);min-height:var(--ctl);padding:0 var(--sp-2);font-size:var(--fs-m);letter-spacing:normal}
+.mnav svg.i{width:var(--icon);height:var(--icon)}
+.mnav .brand{display:flex;margin-bottom:var(--sp-2);color:var(--text-1);font-weight:600}
+}

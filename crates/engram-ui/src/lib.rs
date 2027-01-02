@@ -39,6 +39,10 @@ pub const FONTS: [(&str, &[u8]); 2] = [
 ];
 pub const FONT_TYPE: &str = "font/woff2";
 
+/// 화면을 옮기다 움직임이 끊기면(창 크기가 바뀌거나 다른 곳을 또 누르면) 크롬이 콘솔에 남기는 오류를 지우는 한 줄. 이동에는 영향이 없어 넣지 않아도 된다.
+/// `<head>` 안에 미루지 않는 스크립트로 둔다(`defer` 면 늦다).
+pub const MOVE_JS: &str = r#"for(const t of["pageswap","pagereveal"])addEventListener(t,e=>{for(const k of["ready","finished","updateCallbackDone"])e.viewTransition?.[k].catch(()=>{})})"#;
+
 /// 규칙마다 한 줄로 적은 CSS 에서 줄바꿈과 `}` 뒤 빈칸을 뗀다.
 pub fn minify(css: &str) -> String {
     let mut out = String::with_capacity(css.len());
@@ -78,11 +82,12 @@ mod tests {
         assert!(css.ends_with(".mine{color:var(--text-2)}"));
     }
 
-    /// 공용 CSS 가 부르는 값은 모두 tokens.css 에 있다.
+    /// 공용 CSS 가 부르는 값은 모두 tokens.css 나 그 안에 있다.
     #[test]
     fn every_token_exists() {
         for name in CSS.split("var(--").skip(1).filter_map(|s| s.split([',', ')']).next()) {
-            assert!(name == "c" || name == "arr" || TOKENS.contains(&format!("--{name}:")), "--{name}");
+            let set = format!("--{name}:");
+            assert!(name == "c" || name == "arr" || TOKENS.contains(&set) || CSS.contains(&set), "--{name}");
         }
     }
 
