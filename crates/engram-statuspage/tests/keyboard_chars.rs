@@ -171,7 +171,7 @@ fn comments_are_skipped_and_strings_are_read() {
 fn screen_text_names_modules_by_their_work() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut list = Vec::new();
-    for dir in ["src", "assets"] {
+    for dir in ["src", "assets", "../engram-ui/src", "../engram-ui/assets"] {
         files(&root.join(dir), &mut list);
     }
     let mut found = Vec::new();
