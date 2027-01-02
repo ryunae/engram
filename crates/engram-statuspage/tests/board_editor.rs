@@ -778,7 +778,8 @@ fn editor_test_note_toc_and_backlink_context() {
             r##"<p data-l="8"><a href="#하나">하나</a></p>"##,
             r##"<details class="toc"><summary><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>목차<span class="m">3</span></summary><ol><li class="t1"><a href="#하나">하나</a></li><li class="t2"><a href="#둘-굵게">둘 굵게</a></li><li class="t3"><a href="#셋">셋</a></li></ol></details>"##,
             r#"<a href="/item/7">부른 노트</a> <span class="m">메모</span><span class="ctx">회의에서 <mark>이것</mark> 을 정함</span></li>"#,
-            r#"<details class="umen" data-id="42"><summary>링크 없는 언급</summary><p class="m wait">불러오는 중</p><ul></ul><p class="said" role="status"></p></details>"#,
+            r#"<details class="umen" data-id="42"><summary>링크 없는 언급</summary><ul class="wait" aria-label="불러오는 중">"#,
+            r#"</ul><ul></ul><p class="said" role="status"></p></details>"#,
         ],
     );
     // 링크 없는 언급은 노트의 연결 카드에만 있다(할 일에는 없음)

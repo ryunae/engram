@@ -133,7 +133,7 @@ fn test_empty_month() {
     let s = site();
     let main = page(&s, "/events?m=2026-12");
     assert_eq!(main.matches(r#"<div class="cell"#).count(), 42);
-    assert_not_in(&main, r#"class="ev"#);
+    assert_not_in(&main, r#"<a class="ev"#);
     assert_not_in(&main, "aria-current");
     assert_in(&main, r#"<p class="m hint">날짜를 선택하세요</p>"#);
     let empty_day = page(&s, "/events?m=2026-12&d=2026-12-24");
@@ -150,7 +150,11 @@ fn test_list_runs_on_from_the_chosen_day() {
     let main = page(&s, "/events");
     assert_eq!(listed(&main), pairs(&[("11월 2일 월요일", "오늘 | 1개"), ("11월 3일 화요일", "내일 | 1개"), ("11월 5일 목요일", "4개")]));
     assert_eq!(main.matches(r#"<form class="evadd fields""#).count(), 1);
-    assert!(main.find(r#"<form class="evadd fields" data-day="2026-11-02""#).unwrap() < main.find(r#"<li id="ev-1""#).unwrap());
+    // 더하기 칸은 달력 위에 하나, 목록 안에는 없다
+    assert_in(
+        &main,
+        r#"<div class="calv"><form class="evadd fields" data-day="2026-11-02" data-today="2026-11-02"><input type="text" name="title" maxlength="200" placeholder="일정 추가 | 15:00 미팅""#,
+    );
     assert_not_in(&main, r#"<li id="ev-6""#); // 지난 일정은 그 날짜를 눌러야 보인다
     assert!(s.seen().iter().any(|p| p == "/period?from=2026-11-02&to=2026-12-13"));
 }
@@ -167,7 +171,12 @@ fn test_list_goes_past_the_grid() {
 fn test_month_without_a_chosen_day_lists_from_the_first() {
     let main = page(&site(), "/events?m=2027-01");
     assert_eq!(listed(&main), pairs(&[("1월 3일 일요일", "1개")]));
-    assert_not_in(&main, r#"<form class="evadd fields""#);
+    // 고른 날이 없으면 그달 첫날에 넣고, 어느 날인지 이름에 적는다
+    assert_in(
+        &main,
+        r#"<form class="evadd fields" data-day="2027-01-01" data-today="2026-11-02"><input type="text" name="title" maxlength="200" placeholder="1월 1일 일정 추가 | 15:00 미팅" aria-label="1월 1일 일정 추가">"#,
+    );
+    assert_eq!(main.matches(r#"<form class="evadd fields""#).count(), 1);
     assert_not_in(&main, r#"class="m hint""#);
 }
 

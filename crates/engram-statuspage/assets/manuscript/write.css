@@ -383,6 +383,11 @@ body.wfocus .wmid{max-width:680px;margin-inline:auto}
 .wband>.bh>.wmv{position:static}
 .wband>.wcards{margin-top:var(--sp-2)}
 /* 폰: 윗줄 단추 여섯(차례·본문/카드·정보·AI·집중·명조)이 375px 에서도 한 줄에 들어가게 사이와 안쪽 여백을 줄인다 */
+@media (pointer:coarse),(max-width:1199px){
+:is(form.wadd .row button,.wbar>button,.wband>.bh>a,.wpath a){min-width:var(--ctl);justify-content:center}
+.wpath a{display:inline-flex;align-items:center;justify-content:flex-start;min-height:var(--ctl)}
+.wcard:has(>.grip):has(>.wmv){min-height:calc(2*var(--ctl) + 2*var(--sp-1) + 2px)}
+}
 @media (max-width:767px){.wbar{gap:var(--sp-1)}.wbar>button{padding-inline:var(--sp-2);min-width:var(--ctl);justify-content:center}}
 /* 끄는 카드가 들어와 있는 띠 */
 .wband:has(>.wcards>.wcard.dragging){background:var(--fill-1)}

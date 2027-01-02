@@ -409,11 +409,9 @@ fn cal_tasks(ahead: &Value) -> R<IndexMap<String, Vec<&Value>>> {
     Ok(by)
 }
 
-/// 목록의 하루. 일정이나 할 일이 있는 날만 잇되, 고른 날은 비어도 남겨 일정을 더하게 한다.
+/// 목록의 하루. 일정이나 할 일이 있는 날만 잇되, 고른 날은 비어도 남긴다.
 fn cal_day(iso: &str, evs: &[&Value], tasks: &[&Value], c: &Cal) -> R<String> {
-    let (today, sel) = (c.today, c.sel);
-    let d = Date::of(iso)?;
-    let near = match d.since(today) {
+    let near = match Date::of(iso)?.since(c.today) {
         0 => "오늘 | ",
         1 => "내일 | ",
         _ => "",
@@ -424,14 +422,22 @@ fn cal_day(iso: &str, evs: &[&Value], tasks: &[&Value], c: &Cal) -> R<String> {
     } else {
         format!(r#"<ul class="evl">{rows}</ul>"#)
     };
-    let form = if Some(d) == sel { ev_form(d, today) } else { String::new() };
     let todo = if tasks.is_empty() { String::new() } else { format!(" | 할 일 {}", tasks.len()) };
     Ok(format!(
-        r#"<section class="dayl"><h2>{} <span class="c">{near}{}개{todo}</span></h2>{form}{list}{}</section>"#,
+        r#"<section class="dayl"><h2>{} <span class="c">{near}{}개{todo}</span></h2>{list}{}</section>"#,
         e(&day_label(iso)?),
         evs.len(),
         day_tasks(iso, tasks)?
     ))
+}
+
+/// 달력 위의 일정 더하기 칸. 할 일이나 노트의 더하기 칸과 같은 자리, 같은 크기다. 고른 날에 넣고, 고른 날이 없으면 오늘(보이는 틀에 없으면
+/// 그 틀의 첫날)에 넣는다. 늘 있어야 달을 넘겨도 달력 자리가 그대로다. 오늘이 아니면 어느 날인지 이름에 적는다.
+fn add_form(c: &Cal) -> R<String> {
+    let (lo, hi) = c.at.bounds()?;
+    let day = c.sel.unwrap_or(if lo <= c.today && c.today <= hi { c.today } else { c.at.start() });
+    let word = if day == c.today { "일정 추가".to_owned() } else { format!("{}월 {}일 일정 추가", day.m, day.d) };
+    Ok(ev_form_as(day, c.today, &word))
 }
 
 /// 「월」「주」 틀 고르기. 고른 날이 있으면 그 날을 든 달·주로, 없으면 지금 틀의 첫날이 든 달·주로 간다.
@@ -616,7 +622,7 @@ fn week_bar(lo: Date, c: &Cal) -> R<String> {
     ))
 }
 
-/// 일정 화면: 월요일에 시작하는 월 달력(또는 시간축이 있는 주간 보기)과 고른 날부터 이어지는 목록(ahead). 고른 날에서 일정을 더한다.
+/// 일정 화면: 월요일에 시작하는 월 달력(또는 시간축이 있는 주간 보기)과 고른 날부터 이어지는 목록(ahead). 일정은 달력 위의 칸에서 더한다.
 /// 목록에서 일정을 펼치면 그 자리에서 제목·날짜·시각을 고친다(quick_form). 옮기기는 날짜 칸을 고치는 것이다.
 /// 펼친 줄에는 메모(일정 본문)와 이어진 할 일, 「할 일 더하기」도 있고, 하루 목록은 일정 아래에 그날 할 일을 보인다. 달력 칸은 일정만 그려 칸 높이가 그대로다.
 /// 반복 일정(055)은 회차마다 한 줄이고, 펼친 줄에서 그 회차만 빼거나 따로 떼어 낸다.
@@ -624,7 +630,7 @@ fn week_bar(lo: Date, c: &Cal) -> R<String> {
 pub fn calendar_page(p: &Value, ahead: &Value, c: &Cal) -> R<String> {
     let (lo, _) = c.at.bounds()?;
     let by = cal_days(at(p, "events")?)?;
-    let panel = cal_panel(ahead, c)?;
+    let (form, panel) = (add_form(c)?, cal_panel(ahead, c)?);
     let late = if c.late.is_empty() {
         String::new()
     } else {
@@ -634,7 +640,7 @@ pub fn calendar_page(p: &Value, ahead: &Value, c: &Cal) -> R<String> {
         Span::Month(m) => m,
         Span::Week(lo) | Span::Days(lo) => {
             return Ok(format!(
-                r#"<h1>일정</h1>{late}<div class="calv">{}{}{}{panel}</div>"#,
+                r#"<h1>일정</h1>{late}<div class="calv">{form}{}{}{}{panel}</div>"#,
                 week_bar(lo, c)?,
                 week_head(c.at),
                 week_cells(&by, lo, c)?
@@ -664,7 +670,7 @@ pub fn calendar_page(p: &Value, ahead: &Value, c: &Cal) -> R<String> {
         cells += &cal_cell(d, evs, CAL_CHIPS, evs.len(), c)?;
     }
     Ok(format!(
-        r#"<h1>일정</h1>{late}<div class="calv">{bar}{head}<div class="cal" data-today="{}"{}>{cells}</div>{panel}</div>"#,
+        r#"<h1>일정</h1>{late}<div class="calv">{form}{bar}{head}<div class="cal" data-today="{}"{}>{cells}</div>{panel}</div>"#,
         c.today,
         away_attrs()
     ))

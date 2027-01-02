@@ -522,8 +522,8 @@ fn web_clip_fills_the_editor_from_the_hash() {
     }
 }
 
-/// 넓은 화면(1440px 이상) 편집기의 「나란히」(2026-12-17). 켜면 글 칸 오른쪽에 미리보기가 늘 보이고 쓰는 대로 다시 그린다.
-/// 켠 것은 기기에 남아 다시 열어도 나란히다. 1440px 밑에서는 단추가 숨고 바꿔 보기 그대로다.
+/// 넓은 화면(1200px 이상) 편집기의 「나란히」(2026-12-17). 켜면 글 칸 오른쪽에 미리보기가 늘 보이고 쓰는 대로 다시 그린다.
+/// 켠 것은 기기에 남아 다시 열어도 나란히다. 1200px 밑에서는 단추가 숨고 바꿔 보기 그대로다.
 #[test]
 fn wide_editor_shows_preview_side_by_side() {
     let w = Web::start(board());
@@ -533,7 +533,7 @@ fn wide_editor_shows_preview_side_by_side() {
     const SIDE: &str = r#"(() => { const f = document.querySelector('form.ned'), r = x => x.getBoundingClientRect(), t = r(f.querySelector('textarea')), v = r(f.querySelector('.pv')), s = r(f.querySelector('.nside'));
       return {split: f.classList.contains('split'), apart: t.width > 300 && v.width > 300 && t.right <= v.left + 1 && (s.width === 0 || v.right <= s.left + 1) && Math.abs(t.top - v.top) < 1,
               pvb: r(f.querySelector('.pvb')).width, page: document.documentElement.scrollWidth <= innerWidth, text: f.querySelector('.pv').textContent}; })()"#;
-    for (view, at) in [(View::new(1440, 900), "1440"), (View::new(1280, 800), "1280")] {
+    for (view, at) in [(View::new(1440, 900), "1440"), (View::new(1180, 820), "1180")] {
         let mut p = b.page(view, |r: &Req| match r.pathname() {
             "/notes/new" => Answer::html(&editor, ""),
             "/preview" if r.method == "POST" => {
@@ -544,7 +544,7 @@ fn wide_editor_shows_preview_side_by_side() {
         let mut a = Asserts::default();
         p.goto("https://engram.test/notes/new");
         p.wait_shown("form.ned .ntools .pvb");
-        if at == "1280" {
+        if at == "1180" {
             a.eq(
                 p.eval("document.querySelector('form.ned .nsp').getBoundingClientRect().width"),
                 json!(0),

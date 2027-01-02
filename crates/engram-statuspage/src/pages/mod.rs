@@ -1042,9 +1042,14 @@ fn away_attrs() -> String {
 /// 일정 더하기 칸. 「내일 15:00 원장님 미팅」처럼 날짜·시각·이름을 한 줄로 읽는다. 날짜가 없으면 칸의 날이다.
 /// 기기가 집이 아닌 곳에 있으면 시각을 그곳 시각으로 읽는다(`data-tz`, 시각 있는 일정에만 붙는다). 바꾸려면 일정의 「시간대」 칸에서 고친다.
 pub fn ev_form(day: Date, today: Date) -> String {
+    ev_form_as(day, today, "일정 추가")
+}
+
+/// 이름을 준 일정 더하기 칸. 달력에서는 어느 날에 넣는지 이름에 적는다.
+pub fn ev_form_as(day: Date, today: Date, word: &str) -> String {
     let tz = away_attrs();
     format!(
-        r#"<form class="evadd fields" data-day="{day}" data-today="{today}"{tz}><input type="text" name="title" maxlength="200" placeholder="일정 추가 | 15:00 미팅" aria-label="일정 추가"><p class="hints"></p><p class="parse" role="status"></p>{SAID}</form>"#
+        r#"<form class="evadd fields" data-day="{day}" data-today="{today}"{tz}><input type="text" name="title" maxlength="200" placeholder="{word} | 15:00 미팅" aria-label="{word}"><p class="hints"></p><p class="parse" role="status"></p>{SAID}</form>"#
     )
 }
 

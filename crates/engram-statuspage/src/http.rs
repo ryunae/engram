@@ -1099,6 +1099,7 @@ impl Asked {
         let (Some(bytes), true) = (bytes, IMAGE_MIMES.contains(&mime.as_str())) else {
             return Ok(self.out(502, &b"api"[..], "text/plain", Vec::new(), NO_STORE));
         };
+        crate::pics::learn(id, &bytes);
         let head =
             vec![("Content-Security-Policy", media::IMAGE_CSP.to_owned()), ("Cross-Origin-Resource-Policy", "same-origin".to_owned())];
         Ok(self.out(200, bytes, &mime, head, IMMUTABLE))

@@ -51,12 +51,13 @@ open=()=>{const was=box&&box.open;shut();
 // 다른 창이 떠 있으면 그 위에 또 띄우지 않는다
 if(was||document.querySelector("dialog[open]"))return;found=[];box=document.createElement("dialog");box.className="go";box.setAttribute("aria-label","빠른 열기");
 const i=document.createElement("input");i.setAttribute("type","search");i.setAttribute("placeholder","제목, #태그, >화면 | Shift+Enter 새 노트");i.setAttribute("aria-label","빠른 열기");i.setAttribute("maxlength","200");
-box.append(i,document.createElement("ul"));document.body.append(box);box.showModal();const ul=box.querySelector("ul");
-// 이 기기에 적어 둔 최근 줄이 없으면(처음 여는 기기) 서버 답이 올 때까지 잠깐(최대 0.2초) 목록을 비워 둔다. 화면 이름이 떴다가 최근 항목으로 통째로 바뀌어 보이지 않게
-if(!rec.length){ul.className="wait";const show=()=>ul.removeAttribute("class");setTimeout(show,200);pull().then(show)}else pull();draw();i.addEventListener("input",ask);
+box.append(i,document.createElement("ul"));document.body.append(box);box.showModal();const d=box,ul=box.querySelector("ul");
+// 이 기기에 적어 둔 최근 줄이 없으면(처음 여는 기기) 서버 답이 올 때까지 줄 모양의 막대(page.css 의 .sk)를 둔다. 화면 이름이 떴다가 최근 항목으로 통째로 바뀌어 보이지 않게
+if(rec.length){pull();draw()}else{for(let k=0;k<12;k++){const li=document.createElement("li"),a=document.createElement("a"),t=span("t","");li.className="wait";li.setAttribute("aria-hidden","true");t.append(span("sk w"+(k%3+1),""));a.append(span("sk ic",""),t,span("sk tl",""));li.append(a);ul.append(li)}
+const show=()=>{if(box===d&&ul.querySelector(".wait"))draw()};setTimeout(show,1500);pull().then(show)}i.addEventListener("input",ask);
 box.addEventListener("keydown",e=>{if(e.isComposing)return;if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();move(e.key==="ArrowDown"?1:-1)}
 else if(e.key==="Enter"){e.preventDefault();const a=box.querySelector("a.on"),v=box.querySelector("input").value.trim();if(e.shiftKey&&v[0]!==">")visit(fresh(v));else if(a)visit(a.getAttribute("href"))}});
-const d=box;d.addEventListener("close",()=>{if(box===d)shut()});d.addEventListener("click",e=>{if(e.target===d)shut()})};
+d.addEventListener("close",()=>{if(box===d)shut()});d.addEventListener("click",e=>{if(e.target===d)shut()})};
 // 없는 [[이름]] 을 눌러 온 새 노트 칸(/notes?new=이름): 첫 줄 제목을 채우고 그 아래에서 쓰기 시작한다. 이 기기에 쓰다 만 글이 있으면 그쪽이 먼저다(edit.js)
 {const n=location.pathname==="/notes"&&new URLSearchParams(location.search).get("new"),x=n&&n.trim()&&document.querySelector("form.note textarea");
 if(x&&!x.value.trim()){x.value="# "+n.trim().replace(/\s+/g," ").slice(0,200)+"\n\n";x.focus();x.setSelectionRange(x.value.length,x.value.length)}}

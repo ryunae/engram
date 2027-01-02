@@ -1986,6 +1986,10 @@ pub fn draw(ops: &Ops, path: &str, query: &str, msg: &str, local: bool, mine: bo
     // 장애 띠: 운영 문제가 있으면 어느 화면에서나 맨 위에 보인다. 시스템 화면은 같은 내용을 자세히 적으므로 뺀다
     let alarms = if path == "/status" { Vec::new() } else { ops.alarms() };
     let body = pages::alarm_strip(&alarms) + &drawn.body;
+    let body = crate::pics::sized(body, |id| {
+        let got = ops.call("GET", &format!("/image?id={id}"), None).ok()?;
+        engram_base::media::unhex(s_of(at(&got, "hex").ok()?).ok()?)
+    });
     let (html, policy) = pages::doc(title, &nav, &body, o);
     Ok((drawn.code, html.into_bytes(), vec![("Content-Security-Policy", policy)]))
 }

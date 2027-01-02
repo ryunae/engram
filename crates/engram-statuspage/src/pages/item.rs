@@ -471,8 +471,9 @@ fn task_results(it: &Value) -> R<String> {
 
 /// 미연결 언급 칸. 이 노트의 제목이나 별칭을 링크 없이 글로만 적은 항목을 연 때 읽어 보이고(edit.js), "연결"로 그 자리를 [[이름]] 으로 바꾼다.
 fn umen_box(id: impl Display) -> String {
+    let row = r#"<li><div class="uhead"><span class="sk w2"></span><span class="sk but"></span></div><span class="ctx"><span class="sk w3"></span></span></li>"#;
     format!(
-        r#"<details class="umen" data-id="{id}"><summary>링크 없는 언급</summary><p class="m wait">불러오는 중</p><ul></ul><p class="said" role="status"></p></details>"#
+        r#"<details class="umen" data-id="{id}"><summary>링크 없는 언급</summary><ul class="wait" aria-label="불러오는 중">{row}{row}</ul><ul></ul><p class="said" role="status"></p></details>"#
     )
 }
 

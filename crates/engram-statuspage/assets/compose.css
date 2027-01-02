@@ -108,6 +108,9 @@ form.ned .ntype{flex:0 1 auto;width:auto;min-width:5.5em;max-width:12em;text-ove
 @media (max-width:767px){form.ned .ntype{width:108px;padding-left:10px}form.ned .nbar :is(.pvb,.ninfo,.pri){padding-inline:10px}}
 form.ned .ntools{flex:none;display:flex}
 form.ned .ntools>.cbar{margin:0}
+/* 막대의 단추는 모두 같은 높이다. 나무와 목록 옆에 선 편집기는 좁아서 사이를 줄여 한 줄에 세운다 */
+form.ned .ntools button{min-height:var(--ctl-l)}
+@media (min-width:1200px){main:has(>details.ntree)>form.ned :is(.nbar,.ntools>.cbar){gap:var(--sp-1)}}
 form.ned .nbar>button{flex:none}
 form.ned:not(.split):has(>.pv:not([hidden])) .cbar>:is(.picb,.docb){display:none}
 /* 장애 띠는 편집기 위 막대 위에 온다. 다른 화면처럼 양옆 여백을 두고 안전 영역 아래에 놓으며, 그때 막대는 안전 영역 여백을 뺀다 */main:has(>form.ned)>a.alarm{margin:calc(var(--sp-2) + env(safe-area-inset-top,0px)) var(--sp-4) 0}
@@ -132,10 +135,10 @@ form.ned .nshut{display:none}
 form.ned .nfoc{display:none}
 @media (min-width:1200px){main:has(>details.ntree)>form.ned .nfoc{display:inline-block}}
 form.ned .nfoc[aria-pressed=true]{background:var(--fill-2)}
-/* 나란히(2026-12-17, compose.js 의 nsplit): 1440px 이상에서만 단추가 보이고, 켜면 글 칸과 미리보기가 반씩 나눠 쓴다. 바꿔 보기 단추는 숨긴다 */
+/* 나란히(2026-12-17, compose.js 의 nsplit): 1200px 이상이고 편집기 폭이 넉넉할 때만 단추가 보이고, 켜면 글 칸과 미리보기가 반씩 나눠 쓴다. 바꿔 보기 단추는 숨긴다 */
 form.ned .nsp{display:none}
-@media (min-width:1440px){
-form.ned .nsp{display:inline-block}
+@media (min-width:1200px){
+form.ned .nsp:not([hidden]){display:inline-block}
 form.note.ned.split{grid-template-columns:minmax(0,1fr) minmax(0,1fr) var(--side-w)}
 form.note.ned.split.shut{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 form.note.ned.split>.pv{grid-area:3/2;border-left:1px solid var(--line-2)}

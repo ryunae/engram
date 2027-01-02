@@ -207,6 +207,7 @@ fn type_views_in_a_note_fit_and_move_cards() {
         // 끌어 옮기기(2026-12-15): 노트 안 보드도 넓은 화면에서는 카드를 끌어 줄기에 놓는다. 보내는 것은 같은 cell 이고 본문 쓰는 칸은 안 열린다
         if !phone {
             sent.borrow_mut().clear();
+            p.wait_animations(); // 다시 읽은 쪽이 바뀌는 동안에는 누른 것이 카드에 닿지 않는다
             p.eval("document.querySelector('.val.md .tboard').scrollIntoView({block: 'center'})");
             let (from, to) = (p.rect(".val.md li[data-id='11'] span").center(), p.rect(".val.md .bx-lane[data-v='다 읽음']").center());
             p.mouse_move(from.0, from.1, 1);

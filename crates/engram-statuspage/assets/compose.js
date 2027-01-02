@@ -526,10 +526,10 @@ if(view()){view().addEventListener("resize",soon);view().addEventListener("scrol
 // Esc 는 「노트」 를 누른 것과 같다: 있는 노트는 edit.js 가 먼저 저장하고 가고(노트 4-2), 새 노트는 그냥 뒤로 간다(글은 기기에 남는다)
 // 노트 틀 안의 편집기(2026-12-20, 노트 4-1): 넓은 화면(1200px~)에서는 편집기가 노트 화면과 같은 틀(나무 | 목록 | 편집기)의 가운데 칸에 선다(서버가 그린다, page.css).
 // 「글만 보기」 단추와 ⌘\ 는 왼쪽(메뉴, 나무, 목록)과 오른쪽(정보 칸)을 같이 접어 글 칸만 남기고, 켠 것은 기기에 남는다(nfocus). 그때도 「정보」 로 정보 칸만 다시 펼 수 있다.
-// 틀 안에서는 노트 화면의 정보 칸처럼 1600px 아래에서 정보 칸을 접어 둔다(손으로 접거나 편 적이 없는 기기만). 틀이 없으면(좁은 화면, 나무를 못 읽은 화면) ⌘\ 는 예전처럼 정보 칸만 접는다
+// 틀 안에서는 노트 화면의 정보 칸처럼 남은 폭이 좁으면(motion.js 의 roomy) 정보 칸을 접어 둔다(손으로 접거나 편 적이 없는 기기만). 틀이 없으면(좁은 화면, 나무를 못 읽은 화면) ⌘\ 는 예전처럼 정보 칸만 접는다
 const NSIDE="nside",NFOC="nfocus",nedOf=x=>x?.closest?.("form.ned")||null,narrow=()=>{try{return matchMedia("(max-width:767px)").matches}catch{return false}};
-const FRAME=matchMedia("(min-width:1200px)"),ROOMY=matchMedia("(min-width:1600px)"),framed=()=>FRAME.matches&&!!document.querySelector("main>details.ntree~form.ned");
-const nsideOn=()=>{let v=null;try{v=localStorage.getItem(NSIDE)}catch{}return v===null?!framed()||ROOMY.matches:v!=="0"},nfocOn=()=>{try{return localStorage.getItem(NFOC)==="1"}catch{return false}};
+const FRAME=matchMedia("(min-width:1200px)"),framed=()=>FRAME.matches&&!!document.querySelector("main>details.ntree~form.ned");
+const nsideOn=()=>{let v=null;try{v=localStorage.getItem(NSIDE)}catch{}return v===null?!framed()||roomy():v!=="0"},nfocOn=()=>{try{return localStorage.getItem(NFOC)==="1"}catch{return false}};
 const nheads=v=>{const out=[];let o=0,on=null;for(const l of v.split("\n")){const f=/^[ \t]*(`{3,}|~{3,})(.*)$/.exec(l);
  if(f){if(!on)on=f[1];else if(f[1][0]===on[0]&&f[1].length>=on.length&&!f[2].trim())on=null}
  else if(!on){const m=/^(#{1,6})[ \t]+(.+?)[ \t#]*$/.exec(l);if(m)out.push({o,d:m[1].length,t:m[2]})}
@@ -552,12 +552,13 @@ const ntag=i=>{const box=nedOf(i).querySelector(".nts");for(const t of i.value.s
   b.setAttribute("aria-pressed","true")}i.value=""};
 const njump=(f,n)=>{const ta=f.querySelector("textarea"),h=nheads(ta.value)[n];if(!h)return;if(ta.hidden)f.querySelector(".pvb")?.click();if(narrow())ninfo(f,false);
  ta.focus({preventScroll:true});ta.setSelectionRange(h.o,h.o);const c=caret(ta,h.o);ta.scrollTop+=c.y-ta.getBoundingClientRect().top-c.lh};
-// 나란히(2026-12-17): 1440px 이상에서 「나란히」 를 켜면 글 칸 오른쪽에 미리보기가 늘 보이고, 쓰다 0.5초 쉬면 다시 그린다. 켠 것은 기기에 기억(nsplit). 좁아지면 바꿔 보기로 돌아간다
-const NSPLIT="nsplit",WIDE=matchMedia("(min-width:1440px)"),nsplitOn=()=>{try{return localStorage.getItem(NSPLIT)==="1"}catch{return false}};
+// 나란히(2026-12-17): 1200px 이상에서 「나란히」 를 켜면 글 칸 오른쪽에 미리보기가 늘 보이고, 쓰다 0.5초 쉬면 다시 그린다. 켠 것은 기기에 기억(nsplit).
+// 나무와 목록 옆이라 편집기 폭이 적는 칸 하나(--entry-w)보다 좁으면 단추를 숨기고 바꿔 보기로 돌아간다. 「글만 보기」 로 넓히면 다시 나란히다
+const NSPLIT="nsplit",WIDE=matchMedia("(min-width:1200px)"),nsplitOn=()=>{try{return localStorage.getItem(NSPLIT)==="1"}catch{return false}};
 let nsn=0,nsq=0;
 const ndraw=async f=>{const n=++nsn,h=await pvHtml(f.querySelector("textarea").value);if(n===nsn&&f.classList.contains("split"))f.querySelector(".pv").innerHTML=h==null?'<p class="m">미리볼 수 없어요</p>':h||'<p class="m">쓴 글이 없어요</p>'};
-const nsplit=f=>{const on=WIDE.matches&&nsplitOn(),ta=f.querySelector("textarea"),v=f.querySelector(".pv"),b=f.querySelector(".pvb");if(!v)return;
- f.querySelector(".nsp").setAttribute("aria-pressed",String(nsplitOn()));if(on===f.classList.contains("split"))return;f.classList.toggle("split",on);
+const nsplit=f=>{const fit=WIDE.matches&&!(f.clientWidth<parseFloat(token("--entry-w"))),on=fit&&nsplitOn(),ta=f.querySelector("textarea"),v=f.querySelector(".pv"),b=f.querySelector(".pvb");if(!v)return;
+ const sp=f.querySelector(".nsp");sp.hidden=!fit;sp.setAttribute("aria-pressed",String(nsplitOn()));if(on===f.classList.contains("split"))return;f.classList.toggle("split",on);
  ta.hidden=false;v.hidden=!on;if(b){b.textContent="미리보기";b.setAttribute("aria-pressed","false")}if(on)ndraw(f)};
 // 새 노트의 틀 고르기(2026-12-21, 노트 0-6). 위 막대의 select.ntype 에서 틀을 고르면 그 틀이 새 노트의 틀이 되고(edit.js 가 보낸다), 그 틀의 본문 틀(option 의 data-body)이 제목 줄 아래에 채워진다.
 // 제목 줄 아래에 쓴 글이 있으면 글은 건드리지 않는다. 앞서 채운 글 그대로면 쓴 글이 아니라서 새 틀의 글로 바꾸고, 「틀 없음」 이나 본문 틀이 없는 틀이면 걷는다.
@@ -596,7 +597,7 @@ const ninit=()=>{const f=typeof document.querySelector==="function"&&document.qu
  if(ty){let k="";try{k=localStorage.getItem("engram:draft:note:"+location.pathname)&&localStorage.getItem(NTYPE)||""}catch{}if(k&&[...ty.options].some(o=>o.value===k))ty.value=k;f.tb=nbody(ty)}
  ta.dispatchEvent(new Event("focusin",{bubbles:true}));nsync(f);
  const sp=document.createElement("button");sp.type="button";sp.className="nsp";sp.textContent="나란히";sp.setAttribute("aria-label","글과 미리보기 나란히");f.querySelector(".nfoc,.ninfo").before(sp);
- nsplit(f);f.addEventListener("submit",()=>setTimeout(()=>{f.classList.remove("split");nsplit(f)}));
+ nsplit(f);if(typeof ResizeObserver==="function")new ResizeObserver(()=>nsplit(f)).observe(f);f.addEventListener("submit",()=>setTimeout(()=>{f.classList.remove("split");nsplit(f)}));
  // 담은 글은 쓰던 글 뒤에 잇고, input 으로 알려 기기 보관(edit.js)과 위 막대 제목이 따라오게 한다(# 을 지운 뒤 새로고침해도 남는다)
  // 제목만 온 것(빠른 열기 Shift+Enter 의 #title=)은 직접 쓴 글이 아니다. 그대로 나가면 쓰던 글로 남지 않게 채운 글을 적어 둔다(ta.seed, edit.js 의 dsync 가 본다)
  const bare=/^#title=[^&]*$/.test(location.hash),c=f.dataset.id?"":clip();if(c){const was=ta.value.replace(/\s+$/,"");ta.value=was?was+"\n\n"+c:c;if(bare&&!was)ta.seed=ta.value;ta.dispatchEvent(new Event("input",{bubbles:true}))}
