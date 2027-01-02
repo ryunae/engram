@@ -501,9 +501,12 @@ fn place_of(it: &Value) -> R<&Value> {
     Ok(if truthy(project) { project } else { get(it, "area")? })
 }
 
+/// 제목과 흐린 곳 이름 사이의 빈칸(반각 폭). 줄이 바뀌면 앞 줄 끝에 남아, 다음 줄 글이 안으로 밀리지 않는다(margin 은 밀린다).
+const GAP: &str = "&ensp;";
+
 fn project_tag(it: &Value) -> R<String> {
     let place = place_of(it)?;
-    Ok(if truthy(place) { format!(r#" <span class="pj">{}</span>"#, e(s_of(place)?)) } else { String::new() })
+    Ok(if truthy(place) { format!("{GAP}<span class=\"pj\">{}</span>", e(s_of(place)?)) } else { String::new() })
 }
 
 fn counted(it: &Value) -> R<bool> {

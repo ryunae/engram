@@ -927,7 +927,7 @@ fn day_grid(d: &Value, tiles: &Value, plan: &Agenda<'_>, lo: Date, hi: Date, tod
                     }
                 }
             }
-            let tag = format!(r#" <a class="pj" href="/project/{key}">{}</a>"#, e(name));
+            let tag = format!("{GAP}<a class=\"pj\" href=\"/project/{key}\">{}</a>", e(name));
             groups.entry(name).or_default().push(tuck(i, task_row_tagged(r.0, r.1, &r.2, true, &tag)?));
         }
     }
@@ -1132,7 +1132,7 @@ fn date_li(day: Date, events: &[&Value], todo: usize, today: Date) -> R<String> 
     ))
 }
 
-fn month_grid(d: &Value, lo: Date, hi: Date, today: Date, word: &str) -> R<String> {
+fn month_grid(d: &Value, lo: Date, hi: Date, today: Date) -> R<String> {
     let p = at(d, "period")?;
     let events = at(p, "events")?;
     let mut by_day: IndexMap<&str, Vec<&Value>> = IndexMap::new();
@@ -1165,7 +1165,8 @@ fn month_grid(d: &Value, lo: Date, hi: Date, today: Date, word: &str) -> R<Strin
     let mut notes = Vec::new();
     for t in NOTE_TYPES {
         if let Some(c) = counts.get(t).filter(|c| truthy(c)) {
-            notes.push(bujo_li(Some("note"), &format!("{word} {}", str_of(c)), "", &typ(t), "", &Value::Null, "")?);
+            let href = e(&format!("/notes?{}", engram_core::py::urlencode(&[("tag", t)])));
+            notes.push(bujo_li(Some("note"), &format!(r#"<a href="{href}">{t}</a>"#), &mark(&str_of(c)), "", "", &Value::Null, "")?);
         }
     }
     let (mut left, mut done) = (Vec::new(), Vec::new());
@@ -1305,7 +1306,7 @@ pub fn board(d: &Value, tiles: &Value) -> R<String> {
     let (attn, body) = match &plan {
         Some(plan) => day_grid(d, tiles, plan, lo, hi, today, word)?,
         None if view == "week" => (String::new(), week_grid(d, lo, today)?),
-        None => (String::new(), month_grid(d, lo, hi, today, word)?),
+        None => (String::new(), month_grid(d, lo, hi, today)?),
     };
     // 주간 보기에서 그 주의 리뷰로 간다(앞날의 주에는 리뷰가 없다)
     let review = if view == "week" && lo <= shown {

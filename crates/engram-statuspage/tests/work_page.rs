@@ -141,15 +141,15 @@ fn test_blocked_lines_say_hold_or_decision() {
     // 줄은 상태 칩, 제목과 프로젝트 칩, 그 아래 흐린 사유 순서다
     assert_in(
         &body,
-        r#"<li class="wrow"><span class="state hold">보류</span><span class="wt"><a href="/item/3">미룬 일</a> <span class="pj">시험 스튜디오</span></span><span class="wwhy" title="다음 달에">다음 달에</span></li>"#,
+        r#"<li class="wrow"><span class="state hold">보류</span><span class="wt"><a href="/item/3">미룬 일</a>&ensp;<span class="pj">시험 스튜디오</span></span><span class="wwhy" title="다음 달에">다음 달에</span></li>"#,
     );
     assert_in(
         &body,
-        r#"<li class="wrow"><span class="state decision">결정 대기</span><span class="wt"><a href="/item/4">정할 일</a> <span class="pj">시험 스튜디오</span></span><span class="wwhy" title="규칙 둘">규칙 둘</span></li>"#,
+        r#"<li class="wrow"><span class="state decision">결정 대기</span><span class="wt"><a href="/item/4">정할 일</a>&ensp;<span class="pj">시험 스튜디오</span></span><span class="wwhy" title="규칙 둘">규칙 둘</span></li>"#,
     );
     assert_in(
         &body,
-        r#"<li class="wrow"><span class="state blocked">막힘</span><span class="wt"><a href="/item/5">막힌 일</a> <span class="pj">시험 스튜디오</span></span><span class="wwhy" title="키 없음">키 없음</span></li>"#,
+        r#"<li class="wrow"><span class="state blocked">막힘</span><span class="wt"><a href="/item/5">막힌 일</a>&ensp;<span class="pj">시험 스튜디오</span></span><span class="wwhy" title="키 없음">키 없음</span></li>"#,
     );
     // 사용자가 정할 것(결정 대기)이 맨 위다. 나머지 수는 스위치가 말하고, 모든 폭에서 CSS 가 그 스위치 뒤로 접는다(12/18)
     let at = |word: &str| body.find(word).unwrap_or_else(|| panic!("{word}"));
@@ -172,20 +172,20 @@ fn test_top_rows_are_cells_not_piped_text() {
     assert_eq!(cards.matches(r#"<li class="wrow">"#).count(), 5);
     assert_in(
         cards,
-        r#"<li class="wrow"><span class="wt"><a href="/item/31">돌고 있는 일</a> <span class="pj">큰 일</span></span><span class="wmeta"><span>codex</span><span>1시간 3"#,
+        r#"<li class="wrow"><span class="wt"><a href="/item/31">돌고 있는 일</a>&ensp;<span class="pj">큰 일</span></span><span class="wmeta"><span>codex</span><span>1시간 3"#,
     );
     assert_in(
         cards,
-        r#"<li class="wrow"><span class="state blocked">막힘</span><span class="wt"><a href="/item/32">막힌 일</a> <span class="pj">시험 스튜디오</span></span><span class="wmeta"><span>mybot</span></span><span class="wwhy" title="키가 없다">키가 없다</span></li>"#,
+        r#"<li class="wrow"><span class="state blocked">막힘</span><span class="wt"><a href="/item/32">막힌 일</a>&ensp;<span class="pj">시험 스튜디오</span></span><span class="wmeta"><span>mybot</span></span><span class="wwhy" title="키가 없다">키가 없다</span></li>"#,
     );
     assert_in(
         cards,
-        r#"<li class="wrow"><span class="state review">검토</span><span class="wt"><a href="/item/33">검토 일</a> <span class="pj">시험 스튜디오</span></span><span class="wmeta"><span>mybot</span></span><span class="wwhy"><a href="https://example.test/pull/9" rel="noopener">https://example.test/pull/9</a></span></li>"#,
+        r#"<li class="wrow"><span class="state review">검토</span><span class="wt"><a href="/item/33">검토 일</a>&ensp;<span class="pj">시험 스튜디오</span></span><span class="wmeta"><span>mybot</span></span><span class="wwhy"><a href="https://example.test/pull/9" rel="noopener">https://example.test/pull/9</a></span></li>"#,
     );
     // 잠금 풀기 단추는 오른쪽 글 뒤, 줄 안에 있다
     assert_in(
         cards,
-        r#"<span class="wt"><a href="/item/34">만료 일</a> <span class="pj">시험 스튜디오</span></span><span class="wmeta"><span>codex</span></span><button type="button" class="unlock" data-id="34">잠금 풀기</button></li>"#,
+        r#"<span class="wt"><a href="/item/34">만료 일</a>&ensp;<span class="pj">시험 스튜디오</span></span><span class="wmeta"><span>codex</span></span><button type="button" class="unlock" data-id="34">잠금 풀기</button></li>"#,
     );
 }
 

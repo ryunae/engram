@@ -451,20 +451,20 @@ fn board_test_task_rows_say_their_project() {
         &task,
         &[
             "<span>인박스 일</span>",
-            r#"<span>양산점 수업 오류 <a class="pj" href="/project/%EB%A6%AC%EB%B3%B8%EC%8A%A4%ED%8A%9C%EB%94%94%EC%98%A4%20%3C%ED%94%84%EB%A1%9C%ED%86%A0%ED%83%80%EC%9E%85%3E%20%ED%85%8C%EC%8A%A4%ED%8A%B8">리본스튜디오 &lt;프로토타입&gt; 테스트</a></span>"#,
+            r#"<span>양산점 수업 오류&ensp;<a class="pj" href="/project/%EB%A6%AC%EB%B3%B8%EC%8A%A4%ED%8A%9C%EB%94%94%EC%98%A4%20%3C%ED%94%84%EB%A1%9C%ED%86%A0%ED%83%80%EC%9E%85%3E%20%ED%85%8C%EC%8A%A4%ED%8A%B8">리본스튜디오 &lt;프로토타입&gt; 테스트</a></span>"#,
         ],
     );
     hasnt(&task, r#"class="grp""#);
     hasnt(&task, "날짜 없는 프로젝트 일"); // 날짜 없는 일은 일간 목록에 안 나온다
-    has(&task, r#"<span>끝낸 프로젝트 일 <span class="pj">engram</span></span>"#);
+    has(&task, r#"<span>끝낸 프로젝트 일&ensp;<span class="pj">engram</span></span>"#);
     let mut c = Calls::new();
     let week = c.ok("pages.task_bujo", json!([["open", with(&ptask(60, "주간 일", AT, json!({})), json!({"project": "가계 부"})), ""]]));
-    has(week.as_str().unwrap(), r#"<span>주간 일 <span class="pj">가계 부</span></span>"#);
+    has(week.as_str().unwrap(), r#"<span>주간 일&ensp;<span class="pj">가계 부</span></span>"#);
     let old = c.ok("pages.task_bujo", json!([["open", ptask(61, "옛 API 일", AT, json!({})), ""]]));
     hasnt(old.as_str().unwrap(), r#"class="pj""#);
     let w = Web::start(board());
     has(w.main("/tasks"), r#"<span class="pj">engram</span>"#); // 할 일 화면은 때로 묶고 프로젝트를 이름표로 적는다
-    has(w.page("/"), ".pj{display:inline-block;max-width:14em;overflow:hidden;text-overflow:ellipsis");
+    has(w.page("/"), ".pj{display:inline-block;max-width:14em;overflow:hidden;overflow:clip;text-overflow:ellipsis");
 }
 
 #[test]
@@ -487,10 +487,10 @@ fn board_test_day_tail_is_the_project_or_the_area() {
         &task,
         &[
             "<span>없는 일</span>",
-            r#"<span>둘 다 <a class="pj" href="/project/Engram">Engram</a></span>"#,
-            r#"<span>같은 곳 <a class="pj" href="/project/Engram">Engram</a></span>"#,
-            r#"<span>영역만 <a class="pj" href="/project/21">아버지</a></span>"#,
-            r#"<span>숫자 이름 <a class="pj" href="/project/13">2026</a></span>"#,
+            r#"<span>둘 다&ensp;<a class="pj" href="/project/Engram">Engram</a></span>"#,
+            r#"<span>같은 곳&ensp;<a class="pj" href="/project/Engram">Engram</a></span>"#,
+            r#"<span>영역만&ensp;<a class="pj" href="/project/21">아버지</a></span>"#,
+            r#"<span>숫자 이름&ensp;<a class="pj" href="/project/13">2026</a></span>"#,
         ],
     );
     assert_eq!(task.matches(r#"class="pj""#).count(), 4);
@@ -567,9 +567,9 @@ fn board_test_tasks_and_events_pages() {
             &tick("carried", 20, "밀린 일", r#"<span class="badge">10/25부터</span>"#),
             r#"<h3>오늘 <span class="c">3</span></h3>"#,
             r#"data-id="12""#,
-            r#"<span>API 붙이기 <span class="pj">engram</span></span>"#,
-            r#"<span>막힌 일 <span class="pj">engram</span></span><span class="badge"><span class="state blocked">막힘</span></span>"#,
-            r#"<span>가계부 &lt;script&gt; <span class="pj">가계 부</span></span>"#,
+            r#"<span>API 붙이기&ensp;<span class="pj">engram</span></span>"#,
+            r#"<span>막힌 일&ensp;<span class="pj">engram</span></span><span class="badge"><span class="state blocked">막힘</span></span>"#,
+            r#"<span>가계부 &lt;script&gt;&ensp;<span class="pj">가계 부</span></span>"#,
             r#"<details id="done"><summary>완료 1</summary>"#,
             &tick("done", 14, "완료한 일", r#"<span class="badge">완료 21:05 | claude-code</span>"#),
             "</section>",
@@ -1566,7 +1566,7 @@ fn journal_test_task_and_project_pages_take_work_logs() {
         )
     };
     let body = w.page("/item/13");
-    in_order(&main_of(&body), &[r#"<h2>작업일지 <span class="c">0</span></h2>"#, &form(13), "이 할 일에 연결된 작업일지가 아직 없어요"]);
+    in_order(&main_of(&body), &[r#"<h2>작업일지 <span class="c">0</span></h2>"#, &form(13)]);
     let scripts = between_all(&body, "<script>", "</script>");
     assert_eq!(scripts.len(), 1);
     has(scripts[0], r#"op:"log""#);
@@ -1581,10 +1581,11 @@ fn journal_test_task_and_project_pages_take_work_logs() {
 fn journal_test_task_page_without_work_logs() {
     let w = Web::start(task_routes(json!([])));
     let main = w.main("/item/13");
-    in_order(
-        &main,
-        &[r#"<h2>작업일지 <span class="c">0</span></h2>"#, "이 할 일에 연결된 작업일지가 아직 없어요", r#"<h2>연결 <span class="c">"#],
-    );
+    has(&main, r#"<h2>작업일지 <span class="c">0</span></h2>"#);
+    // 비었다는 말도, 빈 「연결」 칸도 없다(2027-01-02)
+    for gone in ["아직 없어요", r#"<h2>연결 <span class="c">"#] {
+        hasnt(&main, gone);
+    }
     hasnt(w.main("/item/42"), r#"class="card journal""#);
     assert!(!w.seen().iter().any(|p| p == "/journal?id=42"));
 }
@@ -1599,9 +1600,7 @@ fn journal_test_project_page_notes_and_changes() {
     in_order(
         &main,
         &[
-            r#"<h2>노트 <span class="c">"#,
             r#"<h2>최근 작업일지 <span class="c">"#,
-            r#"<h2>연결 <span class="c">"#,
             r#"<details id="changes"><summary>변경 기록"#,
             // 「봇이 한 일」과 같은 칸 모양이고, 여러 사람의 줄이 섞이므로 줄마다 이름표 딱지가 붙는다
             r#"<div class="bot"><h3>10월 29일 목요일</h3>"#,
@@ -1612,7 +1611,10 @@ fn journal_test_project_page_notes_and_changes() {
             ),
         ],
     );
-    hasnt(&main, "<h2>메모");
+    // 노트도 연결도 없는 프로젝트라 그 칸이 없다
+    for gone in ["<h2>메모", "<h2>노트", "<h2>연결"] {
+        hasnt(&main, gone);
+    }
     assert!(w.seen().iter().any(|p| p == "/changes?id=2&limit=20"));
     has(&main, r#"<summary>변경 기록 <span class="m">1개</span></summary>"#);
     // 받은 줄이 꽉 찼으면 더 있을 수 있다. 전체 수처럼 읽히지 않게 「최근」을 붙인다
@@ -2357,13 +2359,13 @@ fn board_test_tasks_page_lists_the_rest_of_the_week() {
             r#"<h3>이번 주 <span class="c">1</span></h3>"#,
             r#"<li class="open" data-id="70" tabindex="0">"#,
             // 막힌 일만 종류 칩(보류)이 날짜 앞에 선다
-            r#"<span>주말 준비 <span class="pj">engram</span></span><span class="badge"><span class="state hold">보류</span> 10/31 토</span></li>"#,
+            r#"<span>주말 준비&ensp;<span class="pj">engram</span></span><span class="badge"><span class="state hold">보류</span> 10/31 토</span></li>"#,
             r#"<details id="done">"#,
             // 날짜 없는 할 일은 카드 안의 접힌 줄이다. 줄은 다른 할 일과 같은 모양이라 누르면 수정 칸이 열린다
             r#"</details><details id="undated"><summary>날짜 없는 할 일 5</summary><ul class="log">"#,
             r#"<li class="open" data-id="80" tabindex="0"><button type="button" class="tick" data-op="done""#,
             // 안 끝난 앞일은 칩이 아니라 흐린 글이다. 둘 이상이면 첫 제목과 나머지 수
-            r#"<span>언젠가 &lt;b&gt; <span class="pj">engram</span></span><span class="badge">먼저 할 일: 앞 &lt;일&gt; 외 1</span></li>"#,
+            r#"<span>언젠가 &lt;b&gt;&ensp;<span class="pj">engram</span></span><span class="badge">먼저 할 일: 앞 &lt;일&gt; 외 1</span></li>"#,
             r#"<li class="open" data-id="81" tabindex="0">"#,
             // 종류를 고르지 않은 막힌 일도 「막힘」 칩으로 보인다
             r#"<span>막힌 언젠가</span><span class="badge"><span class="state blocked">막힘</span></span></li></ul><p class="m">외 3개</p></details>"#,
@@ -3098,7 +3100,7 @@ fn views_test_search_folds_closed_tasks() {
     has(only.as_str().unwrap(), "<summary>완료 1</summary>");
     hasnt(only.as_str().unwrap(), "검색 결과가 없어요");
     let none = Calls::new().ok("pages.search_page", json!([[rows[1]], "일", "2026-11-04"]));
-    hasnt(none.as_str().unwrap(), "<details");
+    hasnt(none.as_str().unwrap(), r#"<details id="done""#);
 }
 
 #[test]
@@ -3166,8 +3168,9 @@ fn views_test_month_dates_card() {
         &notes,
         &[
             r#"<h2>이달 노트 <span class="c">9</span>"#,
-            &li("note", "–", "이번 달 3", NO_BADGE, r#"<span class="typ">회고</span>"#, None),
-            &li("note", "–", "이번 달 5", NO_BADGE, r#"<span class="typ">메모</span>"#, None),
+            // 줄마다 그 태그의 노트 목록으로 간다
+            &li("note", "–", &format!(r#"<a href="/notes?tag={RETRO}">회고</a>"#), r#"<span class="badge">3</span>"#, "", None),
+            r#">메모</a></span><span class="badge">5</span></li>"#,
         ],
     );
     hasnt(&notes, "지식");

@@ -47,8 +47,11 @@ pub fn link_li(x: &Value, arrow: &str) -> R<String> {
 /// 연결이 이보다 많으면 종류별로 묶고, 묶음 하나가 이보다 길면 접어 둔다.
 const LINK_FOLD: usize = 10;
 
-/// 「연결」 카드. `tail` 은 목록 아래에 붙는 칸이다.
+/// 「연결」 카드. `tail` 은 목록 아래에 붙는 칸이다. 연결도 `tail` 도 없으면 카드를 내지 않는다(UI 규칙 5).
 pub fn links_card(linked: &[(&Value, &'static str)], tail: &str) -> R<String> {
+    if linked.is_empty() && tail.is_empty() {
+        return Ok(String::new());
+    }
     Ok(card("note", "연결", linked.len(), &(link_rows(linked)? + tail)))
 }
 
@@ -411,7 +414,9 @@ pub fn item_page(it: &Value, links: &Value, journal: &Value, owner: &Value, choi
         blocks.push(card("note", "본문", "", &(toc.clone() + &body + &turn)));
     }
     if !matches!(journal, Value::Null) {
-        let list = listed(items(journal)?, |j| journal_li(j, owner), "이 할 일에 연결된 작업일지가 아직 없어요")?;
+        // 비었으면 적는 칸만 둔다
+        let rows = items(journal)?;
+        let list = if rows.is_empty() { String::new() } else { listed(rows, |j| journal_li(j, owner), "")? };
         blocks.push(card("journal", "작업일지", cli::len(journal)?, &(log_form(at(it, "id")?)? + &list)));
     }
     blocks.push(links_card(&linked, "")?);

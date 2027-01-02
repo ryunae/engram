@@ -1280,7 +1280,7 @@ fn test_today_renders_with_projects(c: &Core, ck: &mut Checks) {
     };
     // 상태 화면은 열린 할 일을 「오늘」 묶음 안에 완료 단추와 프로젝트 이름표가 붙은 줄로, 끝낸 할 일은 접힌 「완료」 묶음 안에 다시 열기 단추 줄로 그린다
     let html_open = regex::Regex::new(&format!(
-        r#"<h3>오늘 <span class="c">\d+</span></h3><ul class="log">(?:<li [^\n]*?</li>)*?<li class="open" data-id="{op}" tabindex="0">{}<span>렌더 할 일 <span class="pj">렌더 프로젝트</span></span><span></span></li>"#,
+        r#"<h3>오늘 <span class="c">\d+</span></h3><ul class="log">(?:<li [^\n]*?</li>)*?<li class="open" data-id="{op}" tabindex="0">{}<span>렌더 할 일&ensp;<span class="pj">렌더 프로젝트</span></span><span></span></li>"#,
         tick("done", "false", "완료")
     ))
     .unwrap();

@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 use super::*;
 
 /// 한 일. 칸 이름(CSS)과 보이는 글자.
+/// 주인이 아직 수락하지 않은 기억에 붙는 태그.
+const CHECK_TAG: &str = "확인필요";
 const NEW: (&str, &str) = ("f-new", "생성");
 const NEW_NOTE: (&str, &str) = ("f-new f-note", "생성");
 const DONE: (&str, &str) = ("f-done", "완료");
@@ -232,7 +234,11 @@ fn event_line(c: &Value, older: &[Value], source: Option<&Value>, mut line: Line
             }
             "tags" if made => {
                 if let Value::List(tags) = v {
-                    line.meta.extend(tags.iter().map(|t| format!(r#"<span class="tag">#{}</span>"#, e(&str_of(t)))));
+                    // 태그는 흐린 글자이고 딱지는 아직 확인하지 않은 기억에만 단다(UI 규칙 6)
+                    line.meta.extend(tags.iter().map(|t| {
+                        let cls = if is(t, CHECK_TAG) { "tag ask" } else { "tag" };
+                        format!(r#"<span class="{cls}">#{}</span>"#, e(&str_of(t)))
+                    }));
                 }
             }
             "status" if is(v, "done") && !made => {}

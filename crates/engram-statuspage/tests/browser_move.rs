@@ -69,8 +69,9 @@ fn auto_refresh_slides_moved_rows_and_drops_new_ones() {
     }
 }
 
-/// 새 화면이 드러날 때 도는 움직임의 이름과 길이(ms), 이름이 붙은 글.
-const MOVED: &str = "addEventListener('pagereveal', async e => {
+/// 새 화면이 드러날 때 도는 움직임의 이름과 길이(ms), 이름이 붙은 글. 떠날 때 지운다: 뒤로 가면 쪽이 통째로 되살아나, 처음 열 때 적어 둔 값을 읽을 수 있다.
+const MOVED: &str = "addEventListener('pagehide', () => delete window.__moved);
+addEventListener('pagereveal', async e => {
   const moved = e.viewTransition;
   if (moved) await moved.ready;
   const all = moved ? document.getAnimations() : [];

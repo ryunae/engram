@@ -1599,6 +1599,7 @@ fn route(c: &Ctx<'_>, path: &str) -> R<Out> {
             "today" => || if this_week { get(&day_now) } else { Ok(Value::Null) },
             "projects" => move || if this_week { get("/projects").map(|p| Value::dict([("project", p)])) } else { Ok(Value::Null) },
             "retro" => || get(&retro),
+            "progress" => move || if this_week { work_read(get, "/progress") } else { Ok(Value::Null) },
         ])?;
         return page("주간 리뷰", pages::review_page(&got, lo, hi, now, owner)?);
     }

@@ -108,9 +108,10 @@ fn type_card(t: &Value) -> R<String> {
         _ => String::new(),
     };
     Ok(format!(
-        r#"<section class="card tframe"><h2>{}</h2><p class="m">{} 양식{}</p>{list}{add}</section>"#,
+        r#"<section class="card tframe"><h2>{}</h2><p class="m">{} 양식<span class="tn"> | 칸 {}개</span>{}</p>{list}{add}</section>"#,
         e(&name),
         e(kind_name),
+        props.len(),
         e(&tags)
     ))
 }
@@ -173,7 +174,10 @@ mod tests {
         assert!(html.contains("maxlength=\"40000\">\n{{title}}\n&lt;b&gt;{{date}}&lt;/b&gt;</textarea>"), "{html}");
         // 늘 붙는 태그는 정해 둔 틀에만 보인다. 옛 API 처럼 tags 가 없어도 된다
         assert_eq!(html.matches("자동으로 붙는 태그").count(), 1, "{html}");
-        assert!(html.contains(r#"<p class="m">노트 양식 | 자동으로 붙는 태그 민&lt;감, 나</p>"#), "{html}");
+        assert!(
+            html.contains(r#"<p class="m">노트 양식<span class="tn"> | 칸 4개</span> | 자동으로 붙는 태그 민&lt;감, 나</p>"#),
+            "{html}"
+        );
         // 폰에서 접는 스위치는 칸 목록 바로 앞에, 보이는 칸 수로
         assert!(html.contains(r#"<details class="moresw tfold"><summary>칸 4개</summary></details><ul class="irows tprops">"#), "{html}");
         assert_eq!(html.matches("tfold").count(), 3, "{html}");

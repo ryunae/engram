@@ -49,7 +49,7 @@ fn work_why(r: &Value) -> R<(String, String)> {
 /// 세로줄로 잇지 않고 칸마다 따로 둔다. `tail` 은 줄 끝 단추(잠금 풀기)다. 인자는 모두 이스케이프를 마친 글이다.
 /// 사유는 한 줄로 잘리므로 글뿐이면 `title` 에 전체를 둔다(링크면 주소가 이미 보인다).
 pub(super) fn work_row(chip: &str, title: &str, project: &str, meta: &[&str], why: &str, tail: &str) -> String {
-    let pj = if project.is_empty() { String::new() } else { format!(r#" <span class="pj">{project}</span>"#) };
+    let pj = if project.is_empty() { String::new() } else { format!("{GAP}<span class=\"pj\">{project}</span>") };
     let meta: String = meta.iter().filter(|m| !m.is_empty()).map(|m| format!("<span>{m}</span>")).collect();
     let meta = if meta.is_empty() { meta } else { format!(r#"<span class="wmeta">{meta}</span>"#) };
     let why = match why {

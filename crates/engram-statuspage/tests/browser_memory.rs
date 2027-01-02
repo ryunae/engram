@@ -221,14 +221,13 @@ fn memory_row_opens_no_editor_and_lingers_when_ended() {
                 *asked.borrow_mut() += 1;
                 Answer::json(404, &json!({"error": "not_found"}))
             }
+            "/item/1" => Answer::html("<main>기억 하나</main>", ""),
             _ => Answer::Abort,
         });
         p.init_script("new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(x => { if (x.matches?.('li.ed')) window.__ed = true }))).observe(document, {childList: true, subtree: true})");
         p.goto("http://engram.test/memory");
         p.wait_shown("main li.mem");
         let mut a = Asserts::default();
-        press(&mut p, "main li.mem[data-id='1'] .mb");
-        press(&mut p, "main li.mem[data-id='3'] .mt");
         for (n, (sel, kind)) in [("li.mem[data-id='2'] .macc", "keep"), ("li.mem[data-id='5'] .mdrop", "drop")].into_iter().enumerate() {
             press(&mut p, &format!("main {sel}"));
             if lingers {
@@ -242,6 +241,9 @@ fn memory_row_opens_no_editor_and_lingers_when_ended() {
         }
         a.eq((p.eval("!!window.__ed"), *asked.borrow()), (json!(false), 0), "할 일 수정 칸은 열리지 않는다");
         a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "errors");
+        // 줄은 어디를 눌러도 그 기억으로 간다(UI 규칙 8). 글 칸을 눌러 본다
+        press(&mut p, "main li.mem[data-id='1'] .mb");
+        p.wait_for("location.pathname === '/item/1'");
         drop(p);
         a.check(&mut c, format!("기억 줄 누르기와 끝내기({motion})"));
     }
