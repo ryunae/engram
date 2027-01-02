@@ -152,13 +152,14 @@ fn calendar_stays_while_only_the_list_changes() {
     let mut c = Checks::new("browser_move.rs");
     for (width, side) in [(1280, true), (800, false)] {
         let docs = docs.clone();
-        let mut p = b.page(View::new(width, 620).motion(), move |r: &Req| match docs.iter().find(|x| x.0 == r.path()) {
+        let mut p = b.page(View::new(width, 900).motion(), move |r: &Req| match docs.iter().find(|x| x.0 == r.path()) {
             Some(x) if r.navigation => Answer::html(&x.1, ""),
             _ => Answer::Abort,
         });
         p.init_script(MOVED);
         p.goto(&format!("http://engram.test{five}"));
-        p.eval("document.fonts.ready.then(() => scrollTo(0, 60))");
+        // 쪽을 일부러 길게 만들어 내려 둔다. 다음 쪽이 이만큼 길지 않아도 보던 높이를 지켜야 한다
+        p.eval("document.fonts.ready.then(() => { document.querySelector('.calv').style.paddingBottom = '400px'; scrollTo(0, 200); })");
         let mut a = Asserts::default();
         let day = |d: &str| format!(r#".cell[data-day="2026-11-{d}"] .dn"#);
         // 좁은 화면의 칸에는 일정 이름이 없어(점만) 목록의 줄을 누른다
@@ -175,7 +176,7 @@ fn calendar_stays_while_only_the_list_changes() {
             a.eq(has("::view-transition-group(vt-title)"), title == 1, format!("{width} {name}: 이름이 미끄러진다 {got}"));
             p.wait_for("!document.querySelector('.vt') && !document.documentElement.matches('.ga,.turn')");
             if side {
-                a.eq(p.eval("scrollY"), json!(60), format!("{width} {name}: 보던 높이"));
+                a.eq(p.eval("scrollY"), json!(200), format!("{width} {name}: 보던 높이"));
             }
         }
         p.click(r#".calbar a[href="/events?m=2026-12"]"#);
