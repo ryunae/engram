@@ -46,6 +46,8 @@ fn shortcut_opens_a_jump_box() {
         a.eq(p.eval(STATE)["open"].clone(), json!(false), "누르기 전에는 창이 없다");
         p.press("Meta+k");
         p.wait_shown("dialog.go");
+        // 처음 여는 기기에서는 최근 줄의 답이 올 때까지 막대가 선다. 줄은 그 뒤에 읽는다
+        p.wait_for("!document.querySelector('dialog.go li.wait')");
         let got = p.eval(STATE);
         a.eq(got["hrefs"].clone(), json!(nav.iter().map(|(h, _)| h.clone()).collect::<Vec<_>>()), "메뉴의 화면이 모두 보인다");
         a.eq((got["focus"].clone(), got["on"].clone()), (json!(true), json!(0)), "입력 칸에 커서가 있고 첫 줄이 골라져 있다");
