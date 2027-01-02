@@ -184,7 +184,7 @@ fn deploy_install(
     put(&ops.join("current/engram"), "old");
     put(
         &ops.join("config/engram.toml"),
-        "engram_url = \"http://api\"\nstatus_url = \"http://screen\"\n[mcp]\nurl = \"http://mcp\"\nhost = \"mcp.example.com\"\n[web]\nurl = \"http://web\"\n",
+        "engram_url = \"http://api\"   # 값 뒤 \"주석\"\nstatus_url = \"http://screen\"   # 화면\n[mcp]\nurl = \"http://mcp\"\nhost = \"mcp.example.com\"\n[web]\nurl = \"http://web\"\n",
     );
     put(&ops.join("logs/engram-dump.log"), "");
     fs::create_dir_all(ops.join("releases")).unwrap();
@@ -310,6 +310,7 @@ fn deploy_ok_installs_once() {
         "지금 릴리스(current/)에 없던 실행 파일도 BINS 에 있으면 새 릴리스에 들어간다. 첨부 글자 도우미(engram-ocr)도 든다"
     );
     assert!(calls.contains("curl http://mcp/mcp"), "다시 띄운 바깥 읽기 문도 확인한다: {calls}");
+    assert!(!curls(&calls).iter().any(|u| u.contains([' ', '"', '#'])), "설정 값 뒤의 주석은 주소에 안 들어간다: {calls}");
 }
 
 #[test]

@@ -308,6 +308,7 @@ fn run(name: &str, a: &Args<'_>) -> Result<Value, Fail> {
                 sel: a.day_opt(4, "sel")?,
                 pick,
                 picked: a.of(6, "picked")?,
+                late: "",
             };
             Value::Str(pages::calendar_page(a.of(0, "p")?, a.of(1, "ahead")?, &cal)?)
         }

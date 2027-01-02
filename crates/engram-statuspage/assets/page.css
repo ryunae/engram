@@ -620,6 +620,15 @@ svg.cols rect{fill:var(--text-2)}
 .ev.cl{margin-left:calc(-.3em - 1px);border-top-left-radius:0;border-bottom-left-radius:0}
 .ev.cr{margin-right:calc(-.3em - 1px);border-top-right-radius:0;border-bottom-right-radius:0}
 .evspan{color:var(--text-2);font-size:var(--fs-xs);margin-left:.3em}
+/* 외부 달력(outside.rs)의 색. 칸의 일정, 폰의 점, 이름 옆 점이 이 색을 쓴다 */
+.ca1{--c-event:var(--c-project)}
+.ca2{--c-event:var(--c-note)}
+.ca3{--c-event:var(--c-task)}
+.ca4{--c-event:var(--c-pink)}
+.ca5{--c-event:var(--ok)}
+.ca6{--c-event:var(--c-bot)}
+.evc{margin-left:.6em}
+.evc i{display:inline-block;width:7px;height:7px;margin-right:.35em;border-radius:50%;vertical-align:.08em;background:var(--c-event)}
 .cmore{position:relative;z-index:1;align-self:flex-start;padding:0 .2em;font-size:var(--fs-xs);font-weight:500;color:var(--text-1);text-decoration:none;cursor:pointer}
 .dots{display:none}
 .calts{display:inline-flex;gap:2px;margin-left:auto;padding:2px;border-radius:var(--r-m);background:var(--fill-1)}
@@ -663,7 +672,9 @@ main:has(.calv){max-width:72em}
 .evt .tm{flex:none;white-space:nowrap}
 .evt>span:last-child{min-width:0}
 .evt::after{content:"";flex:none;width:6px;height:6px;margin:0 2px 0 auto;border-right:1.5px solid var(--text-3);border-bottom:1.5px solid var(--text-3);transform:rotate(-45deg)}
-@media (hover:hover){.evt:hover{background:var(--fill-1)}}
+@media (hover:hover){.evt:not(.ro):hover{background:var(--fill-1)}}
+.evt.ro{cursor:default}
+.evt.ro::after{content:none}
 .evd{display:grid;grid-template-columns:auto 1fr;gap:.1em .9em;margin:0;font-size:var(--fs-s)}
 .evd dt{color:var(--text-2)}
 .evd dd{margin:0}

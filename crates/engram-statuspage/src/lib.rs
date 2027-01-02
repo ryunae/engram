@@ -24,6 +24,7 @@ mod launchd;
 mod note_export;
 mod opens;
 mod ops;
+mod outside;
 mod pages;
 mod screen;
 pub mod server;
