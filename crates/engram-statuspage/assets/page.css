@@ -1173,7 +1173,7 @@ ul.feed li.f-flow,.bot h3.flow{display:none}
 :is(details.bot,#changes):has(details.flowsw[open]) h3.flow{display:block}
 details:is(.flowsw,.moresw){margin:var(--sp-2) 0 0}
 details:is(.flowsw,.moresw)>summary{display:inline-flex;align-items:center;list-style:none;cursor:pointer;font-size:var(--fs-xs);color:var(--text-2);border:1px solid var(--line-1);border-radius:var(--r-l);padding:0 .7em;min-height:24px}
-@media (pointer:coarse),(max-width:1199px){.card details:is(.flowsw,.moresw)>summary{padding-block:max(.6em,calc((var(--ctl) - 1lh)/2))}}
+@media (pointer:coarse),(max-width:1199px){.card details:is(.flowsw,.moresw):not(:where(.md *))>summary{padding-block:max(.6em,calc((var(--ctl) - 1lh)/2))}}
 details:is(.flowsw,.moresw)>summary::-webkit-details-marker{display:none}
 details:is(.flowsw,.moresw)[open]>summary{background:var(--fill-2);color:var(--text-1)}
 @media (pointer:coarse){

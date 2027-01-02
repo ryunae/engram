@@ -35,16 +35,16 @@ pub fn strays(css: &str) -> Vec<String> {
                 bad("공용 값을 다시 정함", &what);
             }
             if raw_color(value) {
-                bad("색은 var(--…) 로", &what);
+                bad("색은 var(--이름) 로", &what);
             }
             if (name == "font-size" || name == "font") && sized(value) {
-                bad("글자 크기는 var(--fs-…) 로", &what);
+                bad("글자 크기는 var(--fs-이름) 로", &what);
             }
             if name == "font-family" && !(value.starts_with("var(") || value == "inherit") {
-                bad("글꼴은 var(--font-…) 로", &what);
+                bad("글꼴은 var(--font-이름) 로", &what);
             }
             if name.starts_with("border") && name.ends_with("radius") && sized(value) {
-                bad("모서리는 var(--r-…) 로", &what);
+                bad("모서리는 var(--r-이름) 로", &what);
             }
             if name.starts_with("border-left")
                 && ["2px", "3px", "4px", "5px", "6px", "8px"].iter().any(|w| value.split(' ').any(|v| v == *w))
@@ -52,7 +52,7 @@ pub fn strays(css: &str) -> Vec<String> {
                 bad("왼쪽 굵은 테두리 대신 점", &what);
             }
             if (name.starts_with("transition") || name.starts_with("animation")) && timed(value) {
-                bad("시간은 var(--t-…) 로", &what);
+                bad("시간은 var(--t-이름) 로", &what);
             }
         }
     });
