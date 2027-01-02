@@ -29,6 +29,7 @@ engram-core = { path = "../engram-core", features = ["db"] }
 engram-ics = { path = "../engram-ics" }
 engram-mdhtml = { path = "../engram-mdhtml" }
 engram-restore = { path = "../engram-restore" }
+engram-ui = { path = "../engram-ui" }
 flate2 = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }

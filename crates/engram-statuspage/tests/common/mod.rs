@@ -247,6 +247,14 @@ pub fn browser() -> Browser {
     b
 }
 
+/// 화면 CSS 를 `mark`(`@media` 머리)가 처음 나오는 데서 (앞, 뒤)로 가른다. 공용 부품(engram-ui)에도 좁은 화면 구간이 있어 그 뒤에서 찾는다.
+pub fn split_own<'a>(css: &'a str, mark: &str) -> (&'a str, &'a str) {
+    let shared = engram_ui::minify(engram_ui::CSS);
+    let own = css.find(&shared).expect("공용 부품이 화면 CSS 에 그대로 있다") + shared.len();
+    let at = own + css[own..].find(mark).unwrap_or_else(|| panic!("{mark}"));
+    (&css[..at], &css[at + mark.len()..])
+}
+
 /// 페이지의 `<link rel="stylesheet" href="/a/…">` 와 `<script src="/a/…"></script>` 를 그 글을 담은 `<style>`·`<script>` 로 바꾼다.
 /// 페이지 글에서 스크립트·CSS 를 잘라 읽는 시험이 쓴다(해시 주소로 옮기기 전과 같은 글을 본다).
 /// 머리에 싣는 움직임 글(motion.js)만 `<script data-motion>` 으로 적어, 첫 `<script>` 가 그 화면의 글인 것은 그대로다.

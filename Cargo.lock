@@ -938,6 +938,7 @@ dependencies = [
  "engram-mdhtml",
  "engram-restore",
  "engram-testkit",
+ "engram-ui",
  "flate2",
  "http-body-util",
  "hyper",
@@ -962,6 +963,10 @@ dependencies = [
  "tokio",
  "toml",
 ]
+
+[[package]]
+name = "engram-ui"
+version = "0.1.0"
 
 [[package]]
 name = "engram-url"

@@ -4,13 +4,13 @@
 
 mod common;
 
-use common::Calls;
+use common::{Calls, split_own};
 use engram_testkit::json;
 
 #[test]
 fn test_desktop_grid_and_phone_width_scope() {
     let css = Calls::new().ok("pages.const", json!(["CSS"]));
-    let (wide, phone) = css.as_str().unwrap().split_once("@media (max-width:767px){").unwrap();
+    let (wide, phone) = split_own(css.as_str().unwrap(), "@media (max-width:767px){");
     assert!(wide.contains(".grid.daily{display:grid;grid-template-columns:3fr 2fr}"));
     assert!(!wide.contains("40rem"));
     assert_eq!(phone.matches("40rem").count(), 2);

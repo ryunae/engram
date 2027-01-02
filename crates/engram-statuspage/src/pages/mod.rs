@@ -38,6 +38,10 @@ use std::fmt::Display;
 use engram_cli::render as cli;
 use engram_core::py::slice;
 use engram_core::{INBOX, ROUTINE, TRIAGE_TAG, json};
+use engram_ui::{bar, panel};
+#[cfg(feature = "ledger")]
+use engram_ui::{ghead, grp, option, rowfix, stats, sumline};
+pub use engram_ui::{icon, unread};
 use indexmap::{IndexMap, IndexSet};
 
 use crate::date::{self, Date};
@@ -273,16 +277,6 @@ pub fn alarm_strip(alarms: &[String]) -> String {
     )
 }
 
-/// 불러오지 못한 자리. 「없음」(빈 상태)과 달리 눈에 띄게 그리고 「다시 시도」를 둔다(2026-11-27).
-/// 「다시 시도」는 지금 주소를 다시 여는 링크라 스크립트가 없어도 된다.
-pub fn unread(what: &str) -> String {
-    format!(r#"<p class="unread" role="status">{what} <a href="">다시 시도</a></p>"#)
-}
-
-pub fn icon(name: &str) -> String {
-    format!(r##"<svg class="i" aria-hidden="true"><use href="#i-{name}"/></svg>"##)
-}
-
 pub fn nav_icon(href: &str) -> String {
     icon(NAV_ICONS.iter().find(|x| x.0 == href).map_or("puzzle", |x| x.1))
 }
@@ -344,15 +338,6 @@ fn item_a(it: &Value) -> R<String> {
         return Ok(format!(r#"<a href="/events?m={}&amp;d={}">{}</a>"#, e(&slice(day, 0, 7)), e(day), es(it, "title")?));
     }
     Ok(format!(r#"<a href="/item/{}">{}</a>"#, str_of(at(it, "id")?), es(it, "title")?))
-}
-
-/// 전체 가운데 얼마인지 보이는 가로 막대. 화면 정책이 인라인 style 을 막아 길이는 SVG 속성으로 넣는다.
-/// 숫자는 늘 옆 글자에 있어 막대는 읽어 주지 않는다. 0 이 아니면 한 칸은 보이게 한다.
-fn bar(n: i128, of: i128) -> String {
-    let pct = if n <= 0 || of <= 0 { 0 } else { (n * 100 / of).clamp(1, 100) };
-    format!(
-        r#"<svg class="gauge" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="t" width="100" height="4"/><rect width="{pct}" height="4"/></svg>"#
-    )
 }
 
 /// 값들의 흐름을 보이는 꺾은선. 가장 큰 값이 맨 위다. 전부 0 이거나 값이 하나면 그리지 않는다.
@@ -651,7 +636,8 @@ fn card_opt(kind: &str, title: &str, count: impl Display, rows: &str, o: Opt<'_>
     format!(r#"<section class="card {kind}"{anchor}><h2>{heading}{side}{more}</h2>{rows}</section>"#)
 }
 
-// ---- 공용 부품(2026-12-07). 새 모양은 여기와 page.css 「공용 부품」 칸에 두고 화면마다 다시 적지 않는다 ----
+// ---- 공용 부품(2026-12-07). 새 모양은 화면마다 다시 적지 않는다. 모듈도 쓰는 것(숫자 칸, 묶음, 줄 목록, 막대)은 크레이트 `engram-ui` 에,
+// 이 화면들만 쓰는 것은 여기와 page.css 「이 화면들만 쓰는 부품」 칸에 둔다 ----
 
 /// 상태 알약: 점과 한 낱말. `lv` 는 ok, warn, stop, m(참고) 가운데 하나다. 페이지 머리 제목 옆에 둔다.
 pub(crate) fn pill(lv: &str, word: &str) -> String {
@@ -798,61 +784,6 @@ pub(crate) fn ustrip(name: &str, now: (&str, &str), days: &[(&str, String)], end
         e(ends.0),
         e(summary),
         e(ends.1)
-    )
-}
-
-/// 숫자 칸 묶음(`.stats`): 칸마다 이름, 큰 숫자, 아래 한 줄. 칸 사이는 점선이다. 값과 아래 줄은 이미 그린 조각이다.
-#[cfg(feature = "ledger")]
-pub(crate) fn stats(cells: &[(&str, String, String)]) -> String {
-    let inner: String = cells.iter().map(|(name, value, note)| format!(r#"<div><small>{}</small>{value}{note}</div>"#, e(name))).collect();
-    format!(r#"<div class="stats">{inner}</div>"#)
-}
-
-/// 줄 아래 펼치는 칸(`.panel`): 굵은 이름과 닫기 단추가 있는 머리, 그 아래 `body`(이미 그린 조각). 처음에는 숨겨 둔다.
-/// 여는 단추는 화면 쪽 스크립트가 `hidden` 을 뗀다. 닫기(`.px`)는 edit.js 가 모든 `.panel` 에 똑같이 건다.
-pub(crate) fn panel(cls: &str, name: &str, attrs: &str, body: &str) -> String {
-    format!(
-        r#"<section class="panel {cls}"{attrs} hidden aria-label="{0}"><div class="phead"><b>{0}</b><button type="button" class="px" aria-label="닫기" title="닫기">{1}</button></div>{body}</section>"#,
-        e(name),
-        icon("x")
-    )
-}
-
-/// 요약 한 줄(`.sumline`): 이름과 숫자 몇 쌍, 그 줄 끝에 주 단추 하나(`act`, 이미 그린 조각, 없으면 빈 글).
-/// 숫자는 이미 그린 조각이다. 폰에서는 단추가 아래 줄 전체 폭으로 내려간다.
-#[cfg(feature = "ledger")]
-pub(crate) fn sumline(cells: &[(&str, String)], act: &str) -> String {
-    let dl: String = cells.iter().map(|(name, value)| format!("<div><dt>{}</dt><dd>{value}</dd></div>", e(name))).collect();
-    format!(r#"<div class="sumline"><dl>{dl}</dl>{act}</div>"#)
-}
-
-/// 묶음(`.grp`): 머리(굵은 이름, 회색 한 줄, 오른쪽 값)를 누르면 안의 줄(`body`)이 펼쳐진다.
-/// 선은 바깥일수록 진하다: 구역 제목 선(`--line-head`) > 묶음 테두리(`--line-1`) > 안 줄 사이(`--line-3`).
-/// `meta`·`side`·`body` 는 이미 그린 조각, `attrs` 는 앞에 빈칸을 둔 속성 조각이다.
-#[cfg(feature = "ledger")]
-pub(crate) fn grp(name: &str, meta: &str, side: &str, body: &str, open: bool, attrs: &str) -> String {
-    format!(
-        r#"<details class="grp"{attrs}{}><summary><span class="gw"><b>{}</b><small>{meta}</small></span><span class="gs">{side}</span></summary><div class="gb">{body}</div></details>"#,
-        if open { " open" } else { "" },
-        e(name)
-    )
-}
-
-/// 목록 안 묶음 머리(`.ghead`): 굵은 이름, 회색 한 줄, 오른쪽 값. 접지 않는 묶음(날짜별 목록 등)의 머리다.
-/// 머리 위 선은 --line-1, 그 아래 줄 사이는 --line-3 이라 묶음 경계가 줄 경계보다 진하다. `meta`·`side` 는 이미 그린 조각이다.
-#[cfg(feature = "ledger")]
-pub(crate) fn ghead(name: &str, meta: &str, side: &str) -> String {
-    format!(r#"<div class="ghead"><span class="gw"><b>{}</b><small>{meta}</small></span><span class="gs">{side}</span></div>"#, e(name))
-}
-
-/// 줄 아래 고치기(`.rowfix`): 한 줄 요약(날짜, 굵은 이름과 회색 한 줄, 오른쪽 금액)을 누르면 그 줄 바로 아래에 `body` 가 펼쳐진다.
-/// 묶음(`grp`) 안에 쌓아 쓴다. `meta`·`amount`·`body` 는 이미 그린 조각, `attrs` 는 앞에 빈칸을 둔 속성 조각이다.
-#[cfg(feature = "ledger")]
-pub(crate) fn rowfix(day: &str, name: &str, meta: &str, amount: &str, body: &str, attrs: &str) -> String {
-    format!(
-        r#"<details class="rowfix"{attrs}><summary><span class="rd">{}</span><span class="rw"><b>{}</b><small>{meta}</small></span><span class="ra">{amount}</span></summary><div class="rb">{body}</div></details>"#,
-        e(day),
-        e(name)
     )
 }
 
