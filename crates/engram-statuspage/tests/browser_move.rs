@@ -2,10 +2,12 @@
 //! - 1분 새로 고침 때 자리가 바뀐 줄은 옛 자리에서 미끄러지고 새 줄은 내려앉는다(refresh.js 의 slip). 움직임 줄이기면 그냥 바뀐다.
 //! - 목록 줄에서 한 건 화면으로 가거나 돌아오면 누른 줄 글과 그 화면의 제목이 한 이름(vt-title)으로 이어지고 0.3초 동안 펼쳐진다
 //!   (2027-01-02, 움직임 시안의 값. 메뉴로 옮길 때의 0.15초는 browser_nav_motion.rs).
+//! - 일정 화면의 날짜나 일정을 누르면 목록이 달력 옆에 선 화면에서는 달력과 보던 높이가 그대로고 목록만 바뀐다(2027-01-02).
 
 mod common;
 
 use common::board::*;
+use common::pages::{CAL_NOW, Site, calendar_routes};
 use engram_testkit::browser::{Answer, Asserts, Req, View};
 use engram_testkit::{Checks, Value, json};
 
@@ -129,5 +131,59 @@ fn row_title_carries_into_the_opened_page_and_back() {
             a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "errors");
             a.check(&mut c, format!("{from} 줄 제목이 {to} 제목으로 이어진다({motion})"));
         }
+    }
+}
+
+/// 일정 화면의 날짜와 일정은 같은 달력을 다시 여는 링크다. 1200 이상에서는 달력이 그대로 있고(쪽 전체 움직임 없음, 스크롤 높이 그대로) 옆 목록만 바뀌며,
+/// 누른 일정의 이름은 펼친 일정의 이름 자리로 이어진다. 목록이 달력 아래에 서는 좁은 화면에서는 누른 곳으로 내려간다. 달을 넘기는 단추는 전처럼 쪽이 통째로 움직인다.
+#[test]
+fn calendar_stays_while_only_the_list_changes() {
+    let site = Site::start(calendar_routes());
+    site.clock(CAL_NOW);
+    let (five, two, open) = ("/events?m=2026-11&d=2026-11-05", "/events?m=2026-11&d=2026-11-02", "/events?m=2026-11&d=2026-11-05&e=3");
+    let docs: Vec<(&str, String)> = [five, two, open, "/events?m=2026-12"]
+        .map(|x| {
+            let (code, body) = site.get(x);
+            assert_eq!(code, 200, "{x}");
+            (x, body)
+        })
+        .into();
+    let mut b = common::browser();
+    let mut c = Checks::new("browser_move.rs");
+    for (width, side) in [(1280, true), (800, false)] {
+        let docs = docs.clone();
+        let mut p = b.page(View::new(width, 620).motion(), move |r: &Req| match docs.iter().find(|x| x.0 == r.path()) {
+            Some(x) if r.navigation => Answer::html(&x.1, ""),
+            _ => Answer::Abort,
+        });
+        p.init_script(MOVED);
+        p.goto(&format!("http://engram.test{five}"));
+        p.eval("document.fonts.ready.then(() => scrollTo(0, 60))");
+        let mut a = Asserts::default();
+        let day = |d: &str| format!(r#".cell[data-day="2026-11-{d}"] .dn"#);
+        // 좁은 화면의 칸에는 일정 이름이 없어(점만) 목록의 줄을 누른다
+        let event = if side { r#".cal .ev[href*="e=3"]"# } else { r#".evdays .evt[href*="e=3"]"# };
+        for (name, sel, to, title) in [("날짜", day("02"), two, 0), ("다시 날짜", day("05"), five, 0), ("일정", event.to_owned(), open, 1)]
+        {
+            p.click(&sel);
+            p.wait_for(&format!("location.pathname + location.search === '{to}' && window.__moved"));
+            let got = p.eval("window.__moved");
+            let has = |part: &str| got["parts"].get(part).is_some();
+            a.eq(has("::view-transition-new(pane)"), side, format!("{width} {name}: 목록만 바뀐다 {got}"));
+            a.eq(has("::view-transition-new(page)"), !side, format!("{width} {name}: 쪽 전체 움직임 {got}"));
+            a.eq(got["title"].as_array().map(Vec::len), Some(title), format!("{width} {name}: 이어지는 이름 {got}"));
+            a.eq(has("::view-transition-group(vt-title)"), title == 1, format!("{width} {name}: 이름이 미끄러진다 {got}"));
+            p.wait_for("!document.querySelector('.vt') && !document.documentElement.matches('.ga,.turn')");
+            if side {
+                a.eq(p.eval("scrollY"), json!(60), format!("{width} {name}: 보던 높이"));
+            }
+        }
+        p.click(r#".calbar a[href="/events?m=2026-12"]"#);
+        p.wait_for("location.search === '?m=2026-12' && window.__moved");
+        let got = p.eval("window.__moved.parts");
+        a.eq(got["::view-transition-new(page)"].as_f64(), Some(150.0), format!("{width} 달 넘기기: {got}"));
+        a.eq(got.get("::view-transition-new(pane)").is_some(), false, format!("{width} 달 넘기기: {got}"));
+        a.eq(p.errors(&["Failed to load resource"]), Vec::<String>::new(), "errors");
+        a.check(&mut c, format!("일정 화면: 날짜와 일정을 누르면 목록만 바뀐다({width})"));
     }
 }

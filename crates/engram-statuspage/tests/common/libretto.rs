@@ -33,7 +33,7 @@ pub fn posts() -> Value {
            "answer": {"from": "2026-12-22", "to": "2026-12-28", "posts": [
                {"doc": "d7", "rev": 1, "state": "published", "title": "보낸 노트", "page": "https://lib.example/p/d7", "admin": "https://lib.example/admin/d7",
                 "published": "2026-12-28T06:00:00+00:00", "edited": null, "held": false, "blanks": [], "opens": 12},
-               {"doc": null, "rev": 1, "state": "draft", "title": "리베레토에서 쓰는 글", "page": null, "admin": "https://lib.example/admin/x",
+               {"doc": null, "rev": 1, "state": "draft", "title": "블로그에서 쓰는 글", "page": null, "admin": "https://lib.example/admin/x",
                 "published": null, "edited": "2026-12-28T07:00:00+00:00", "held": false, "blanks": ["요약"], "opens": null}]}})
 }
 

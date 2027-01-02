@@ -165,7 +165,7 @@ evTask=async f=>{const i=q(f,"[name=title]"),v=i.value.trim(),day=q(f,"[name=day
 if(!f.made){const[c,b]=await call("/edit",{op:"add",request_id:f.rid,title:v,...(day&&{day})});if(c!==200){hold(f,0);if(b.error==="source_key_reused")f.rid=null;return told(box,c,b)}f.made=b.item.id}
 const[c,b]=await call("/edit",{op:"attach",from:f.made,to:+f.dataset.ev});hold(f,0);if(c!==200)return told(box,c,b);await reload()},
 unlock=async b=>{b.disabled=true;const[c]=await call("/edit",{op:"unlock",id:+b.dataset.id});if(c===200)return reload();b.disabled=false;b.textContent="풀지 못했어요"},
-// 「론도 연결」과 「PM 연결」 켜고 끄기(button.sw, data-door 가 연결 이름). 먼저 단추를 바꿔 보이고(동그라미가 미끄러진다) 되면 다시 읽는다. 안 되면 되돌리고 그 줄 아래 글을 바꾼다
+// 「오케스트레이터 연결」과 「PM 연결」 켜고 끄기(button.sw, data-door 가 연결 이름). 먼저 단추를 바꿔 보이고(동그라미가 미끄러진다) 되면 다시 읽는다. 안 되면 되돌리고 그 줄 아래 글을 바꾼다
 door=async b=>{const on=b.getAttribute("aria-checked")!=="true";b.disabled=true;b.setAttribute("aria-checked",on);const[c]=await call("/edit",{op:b.dataset.door==="pm"?"pm_door":"door",on});if(c===200)return typeof reload==="function"?reload():location.reload();
 b.setAttribute("aria-checked",!on);b.disabled=false;const m=b.parentElement.querySelector("small");if(m)m.textContent="바꾸지 못했어요"},
 // 봇 묶음 화면의 「묶음 되돌리기」. 첫 누름은 단추를 「한 번 더 누르면 되돌려요」로 바꾸고(3초 뒤 제자리) 두 번째에 보낸다. 되면 다시 읽어 되돌린 모양과 남긴 칸을 보인다

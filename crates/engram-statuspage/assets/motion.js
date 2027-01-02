@@ -33,15 +33,23 @@ const t=document.startViewTransition(go);t.ready.catch(()=>{});t.finished.then(o
 // 쪽 사이(2026-12-29, 새 화면 움직임 「가」를 옮김. 2027-01-02 에 모든 목록으로 넓힘): 목록 줄에서 한 건 화면(항목, 프로젝트와 사람, 회계 내역, 봇 묶음, 원고)으로 가면
 // 누른 줄의 이름이 그 화면의 제목 자리로 이어지고 나머지는 올라오며 나타난다(.ga, --t-large). 돌아오면 거꾸로 간다. 메뉴로 옮길 때는 여기 걸리지 않아 0.15초 그대로다.
 // 이름은 두 쪽 다 .vt 를 붙여 준다(page.css 의 vt-title). 이름이 둘이면 브라우저가 전환을 통째로 건너뛰므로 쪽마다 하나(누른 줄, 없으면 제목)만 붙인다.
-// 노트 곁 목록(.nlist)은 두 쪽에 다 있어 제자리에 두고 줄로 치지 않는다
-{const ONE=/^\/(?:item|project|ledger\/txn|sets|write)\/\d+$/,FROM="engram-from",TO="engram-to",root=document.documentElement,
+// 노트 곁 목록(.nlist)은 두 쪽에 다 있어 제자리에 두고 줄로 치지 않는다.
+// 일정 화면(2027-01-02)의 날짜나 일정, 목록의 일정을 누르면 같은 달력이 다시 온다. 누른 일정의 이름이 펼친 일정의 이름 자리로 이어지고, 목록이 달력 옆에 선 화면에서는
+// 달력이 그대로 있고(보던 높이도) 목록만 바뀐다(.turn). 달이나 주를 넘기는 단추는 여기 걸리지 않는다
+{const ONE=/^\/(?:item|project|ledger\/txn|sets|write)\/\d+$/,FROM="engram-from",TO="engram-to",CAL="engram-cal",root=document.documentElement,
 head=()=>ONE.test(location.pathname)?document.querySelector(location.pathname.startsWith("/ledger/")?"main .ltxn>.card>h2":"main h1"):null,
 row=a=>{try{const u=new URL(a.href);return u.origin===location.origin&&ONE.test(u.pathname)&&a.closest("main li")&&!a.closest(".nlist")?u.pathname:""}catch{return""}},
 text=a=>a.querySelector(".lt,.lw>b")||a,mark=x=>x.classList.add("vt"),take=k=>{try{const v=sessionStorage.getItem(k);sessionStorage.removeItem(k);return v}catch{return null}},
-wipe=()=>{root.classList.remove("ga");document.querySelectorAll(".vt").forEach(x=>x.classList.remove("vt"))};
+cal=a=>{try{return location.pathname==="/events"&&!!a?.closest("main .calv>:is(.cal,.evdays)")&&new URL(a.href).pathname==="/events"}catch{return false}},
+beside=()=>{const[c,l]=["cal","evdays"].map(x=>document.querySelector("main .calv>."+x)?.getBoundingClientRect());return!!c&&!!l&&l.left>=c.right},
+wipe=()=>{root.classList.remove("ga","turn");document.querySelectorAll(".vt").forEach(x=>x.classList.remove("vt"))};
 let hit=null;addEventListener("click",e=>{hit=e.target?.closest?.("a[href]")||null},{capture:true});
-addEventListener("pageswap",e=>{const to=hit?row(hit):"",h=to?text(hit):head();try{sessionStorage.setItem(FROM,location.pathname);to?sessionStorage.setItem(TO,to):sessionStorage.removeItem(TO)}catch{}if(e.viewTransition&&h){mark(h);root.classList.add("ga")}});
-addEventListener("pagereveal",e=>{const from=take(FROM),on=take(TO)===location.pathname,t=e.viewTransition;if(!t)return;
+addEventListener("pageswap",e=>{if(cal(hit)){const ev=hit.matches(".ev")?hit:hit.matches(".evt")?hit.lastElementChild:null;try{sessionStorage.setItem(CAL,(ev?"1 ":"0 ")+scrollY)}catch{}
+if(e.viewTransition){root.classList.add("ga");if(beside())root.classList.add("turn");if(ev)mark(ev)}return}
+const to=hit?row(hit):"",h=to?text(hit):head();try{sessionStorage.setItem(FROM,location.pathname);to?sessionStorage.setItem(TO,to):sessionStorage.removeItem(TO)}catch{}if(e.viewTransition&&h){mark(h);root.classList.add("ga")}});
+addEventListener("pagereveal",e=>{const day=location.pathname==="/events"?take(CAL):null;if(day){const[ev,y]=day.split(" "),side=beside(),on=ev==="1"&&document.querySelector("main .evl>li.on>.evt")?.lastElementChild;if(side)scrollTo(0,+y);
+if(e.viewTransition){root.classList.add("ga");if(side)root.classList.add("turn");if(on)mark(on);e.viewTransition.finished.then(wipe,wipe)}return}
+const from=take(FROM),on=take(TO)===location.pathname,t=e.viewTransition;if(!t)return;
 const a=!on&&ONE.test(from||"")&&[...document.querySelectorAll("main li a[href]")].find(x=>{const r=x.getBoundingClientRect();return r.width>0&&r.bottom>0&&r.top<innerHeight&&row(x)===from}),h=a?text(a):head();
 if(h)mark(h);if(on||a)root.classList.add("ga");t.finished.then(wipe,wipe)});
 addEventListener("pageshow",e=>{if(e.persisted)wipe()})}

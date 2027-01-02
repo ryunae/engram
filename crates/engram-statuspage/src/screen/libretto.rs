@@ -30,10 +30,10 @@ fn shown(code: u16, title: &str, body: String, refresh: bool) -> R<Out> {
 
 fn libretto(c: &Ctx<'_>, page: Page<'_>) -> R<Out> {
     if !c.mine {
-        return shown(403, "리베레토", pages::libretto_not_mine(), false);
+        return shown(403, "블로그", pages::libretto_not_mine(), false);
     }
     match libretto_page(c, page) {
-        Err(Stop::Api(Status::Code(401 | 403), _)) => shown(403, "리베레토", pages::libretto_no_token(), false),
+        Err(Stop::Api(Status::Code(401 | 403), _)) => shown(403, "블로그", pages::libretto_no_token(), false),
         Err(Stop::Api(Status::Code(404), _)) => missing(),
         other => other,
     }
@@ -70,7 +70,7 @@ fn libretto_page(c: &Ctx<'_>, page: Page<'_>) -> R<Out> {
                 pages::LibHome { state: &state, open: pick("open"), sends: pick("sends"), posts: pick("posts"), resends: pick("resends") };
             Ok(Out::Page(Drawn {
                 code: 200,
-                title: "리베레토".to_owned(),
+                title: "블로그".to_owned(),
                 body: pages::libretto_home(&home, did, now)?,
                 refresh: true,
                 edit: false,
