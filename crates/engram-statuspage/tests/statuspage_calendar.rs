@@ -674,6 +674,8 @@ fn outside_site(read_at: &str) -> Site {
         one("개인 | 구글", "늦은 회의", "2026-11-04", no(), json!("22:00:00"), json!("24:00:00")),
         one("가족", "여행", "2026-11-05", json!("2026-11-07"), no(), no()),
         one("가족", "지난여름", "2026-08-01", no(), no(), no()),
+        // Engram 에도 있는 일정(7번). Engram 것만 한 번 보인다
+        one("가족", "병원 예약", "2026-11-03", no(), json!("14:00:00"), json!("15:00:00")),
     ]});
     let state = s.screen.work.join("state");
     std::fs::create_dir_all(&state).unwrap();
@@ -698,6 +700,7 @@ fn test_outside_events_show_in_the_month_and_the_list() {
         r#"<li><div class="evt ro"><span class="tm">09:00~10:00</span><span>강의 &lt;1&gt;<span class="evspan evc"><i class="ca2"></i>개인 | 구글</span></span></div></li><li id="ev-7">"#,
     );
     assert!(listed(&main).contains(&("11월 3일 화요일".to_owned(), "내일 | 2개".to_owned())), "{:?}", listed(&main));
+    assert_not_in(&main, "병원 예약<span class=\"evspan evc\">");
     // 여러 날 일정은 걸친 칸마다 이어진다
     assert_in(&main, r#"<a class="ev ca1 cr" href="/events?m=2026-11&amp;d=2026-11-05""#);
     assert_in(&main, r#"<a class="ev ca1 cl cr" href="/events?m=2026-11&amp;d=2026-11-06""#);
