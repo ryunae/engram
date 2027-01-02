@@ -1083,6 +1083,9 @@ a.lane{align-items:center;padding:.5em 0;border-top:1px solid var(--line-2);colo
 .rvsum>p{margin:0}
 .rvsum b{font-weight:600;font-variant-numeric:tabular-nums}
 .rvsum a.go{display:inline-flex;align-items:center;gap:2px;min-height:var(--ctl);margin-left:auto;font-size:var(--fs-s);color:var(--text-2);text-decoration:none}
+.rvlv{margin:0 0 var(--sp-2)}
+.rvlv b{font-weight:600;font-variant-numeric:tabular-nums}
+.rvlv svg.gauge{margin:0 .6em}
 .rvdays{flex:0 1 17.5em;min-width:12.5em}
 .rvdays svg{display:block;width:100%;height:36px}
 .rvdays rect{fill:var(--text-3)}
@@ -1917,6 +1920,7 @@ form.tact .said{flex:1 1 100%;margin:0}
 details.moresw.tfold{display:none}
 @media (max-width:767px){
 details.moresw.tfold{display:block}
+.tframe .tn{display:none}
 .tframe:has(>details.tfold:not([open]))>.tprops{display:none}
 }
 /* 노트 목록 미리 읽기(aside.npane, 2026-12-15, edit.js, 노트 1-5 에서 1800px -> 1440px): 1440px 이상의 /notes 는 왼쪽 목록(420px) + 오른쪽에 고른 노트. 칸은 화면 끝까지 쓰고 글은 그 가운데 읽는 폭(680px)이다. 「미리 읽기」 를 끄거나 그보다 좁으면 예전 한 칸 그대로다 */
