@@ -476,7 +476,7 @@ fn old_api_keeps_old_screen() {
     hasnt(&main, "목록</a>");
     has(
         &main,
-        r#"<dialog class="wmove fields" aria-labelledby="wmove-t"><form><h2 id="wmove-t">옮기기</h2><label>옮길 곳<select name="parent">"#,
+        r#"<dialog class="dlg wmove fields" aria-labelledby="wmove-t"><form><h2 id="wmove-t">옮기기</h2><label>옮길 곳<select name="parent">"#,
     );
     let (code, body) = w.get("/write/100?view=list");
     assert_eq!(code, 200);
@@ -487,7 +487,7 @@ fn old_api_keeps_old_screen() {
     let w = Web::start(routes());
     let main = main_of(&w.get("/write/100?view=list").1);
     has(&main, r#"<section class="wlist" aria-label="목록"><h1>등대지기 <span class="m">글 5</span></h1>"#);
-    has(&main, r#"<dialog class="wmove fields wfind""#);
+    has(&main, r#"<dialog class="dlg wmove fields wfind""#);
     // 휴지통의 글은 목록에는 없고 차례의 휴지통에만 한 번 나온다(나무를 읽으면 차례가 휴지통을 나무 전체에서 모은다)
     has(&main, r#"<span class="t">버린 화</span></a></li></ul><div class="wipe""#);
     assert_eq!(main.matches("버린 화").count(), 1, "{main}");

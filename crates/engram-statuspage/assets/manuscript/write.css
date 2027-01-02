@@ -91,23 +91,9 @@ html:has(.wfoot){scroll-padding-bottom:5em}
 .wcard.into{border-color:var(--action);box-shadow:0 0 0 2px var(--action);background:var(--fill-2)}
 .wcard .wmv{position:absolute;right:var(--sp-1);bottom:var(--sp-1);display:grid;place-items:center;width:var(--ctl);min-height:var(--ctl);padding:0;border:0;color:var(--text-3)}
 .wsum{margin:var(--sp-1) 0 0;font-variant-numeric:tabular-nums}
-dialog.wmove{width:min(26em,calc(100vw - 2*var(--sp-4)));margin:auto;padding:0;border:1px solid var(--line-1);border-radius:var(--r-l);background:var(--bg-overlay);color:var(--text-1);box-shadow:var(--shadow-modal)}
-dialog.wmove::backdrop{background:rgb(0 0 0/.32)}
-/* 모션(2026-11-27): 창은 살짝 커지며 나타나고(--t-large) 배경이 함께 어두워진다. 닫힐 때는 한 단계 짧게(--t-normal). 닫히는 동안은 눌리지 않는다.
-   @starting-style·allow-discrete 를 모르는 브라우저에서는 지금처럼 바로 뜨고 바로 닫힌다 */
-dialog.wmove{opacity:0;transform:scale(.98);transition:opacity var(--t-normal) var(--ease-exit),transform var(--t-normal) var(--ease-exit),overlay var(--t-normal) allow-discrete,display var(--t-normal) allow-discrete}
-dialog.wmove[open]{opacity:1;transform:none;transition:opacity var(--t-large) var(--ease),transform var(--t-large) var(--ease),overlay var(--t-large) allow-discrete,display var(--t-large) allow-discrete}
-dialog.wmove:not([open]),dialog.wmove:not([open])::backdrop{pointer-events:none}
-dialog.wmove::backdrop{opacity:0;transition:opacity var(--t-normal) var(--ease-exit),overlay var(--t-normal) allow-discrete,display var(--t-normal) allow-discrete}
-dialog.wmove[open]::backdrop{opacity:1;transition:opacity var(--t-large) var(--ease),overlay var(--t-large) allow-discrete,display var(--t-large) allow-discrete}
-@starting-style{dialog.wmove[open]{opacity:0;transform:scale(.98)}dialog.wmove[open]::backdrop{opacity:0}}
-@media (prefers-reduced-motion:reduce){dialog.wmove,dialog.wmove::backdrop{transition:none!important}}
-dialog.wmove form{display:grid;gap:var(--sp-3);margin:0;padding:var(--sp-4)}
-dialog.wmove h2{margin:0;font-size:var(--fs-m);overflow-wrap:anywhere}
+/* 옮기기 창의 틀과 움직임은 공용(engram-ui 의 dialog.dlg). 여기에는 안의 칸만 적는다 */
 dialog.wmove label{display:grid;gap:var(--sp-1);font-size:var(--fs-s);color:var(--text-2)}
 dialog.wmove select{width:100%;min-width:0}
-dialog.wmove .row{display:flex;justify-content:flex-end;gap:var(--sp-2)}
-dialog.wmove .said:empty{display:none}
 .wnew{border:1px dashed var(--line-1);border-radius:var(--r-l);padding:var(--sp-3)}
 form.wadd{display:grid;gap:var(--sp-2);margin:0}
 form.wadd .row{display:flex;gap:var(--sp-2)}
