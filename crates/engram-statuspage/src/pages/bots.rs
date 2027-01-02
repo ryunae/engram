@@ -246,10 +246,12 @@ pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work
     for g in list {
         drawn.push(feed::feed(items(at(g, "rows")?)?, owner, false, None)?);
     }
-    let mut blocks = String::new();
+    let most = drawn.iter().map(|f| f.lines as i128).max().unwrap_or(0);
+    let (mut blocks, mut shares) = (String::new(), String::new());
     for (g, f) in list.iter().zip(&drawn) {
         let actor = at(g, "actor")?;
         let name = e(&str_of(actor));
+        shares += &format!(r#"<li><span>{name}</span><span class="m">{}건</span>{}</li>"#, f.lines, bar(f.lines as i128, most));
         let tally: String = f.tally.iter().map(|(word, n)| format!(" | {word} {n}")).collect();
         let head =
             format!("{} | {}건{tally}{} | 마지막 {}", str_of(actor), f.lines, asked(int_get(g, "asked", 0)?), cli::hm(at(g, "last_at")?)?);
@@ -268,8 +270,14 @@ pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work
     let inner = if list.is_empty() {
         r#"<p class="m">이 날 봇이 남긴 것이 없어요</p>"#.to_owned()
     } else {
-        // 봇마다 건수는 그 봇의 머리 줄에 있다
-        format!(r#"<h2>{} 봇별 기록 <span class="c">봇 {}</span></h2>{blocks}"#, if day == today { "오늘" } else { "이 날" }, list.len())
+        // 봇이 둘 이상일 때만 견준다
+        let shares = if list.len() > 1 { format!(r#"<ul class="rates bots">{shares}</ul>"#) } else { String::new() };
+        // 막대가 무엇을 견주는지는 막대 위에 적는다(아래에 있으면 막대를 다 본 뒤에야 읽힌다)
+        format!(
+            r#"<h2>{} 봇별 기록 <span class="c">봇 {}</span></h2>{shares}{blocks}"#,
+            if day == today { "오늘" } else { "이 날" },
+            list.len()
+        )
     };
     let cards = if day == today { work_cards(work)? } else { String::new() }; // 지금 하는 일은 오늘만 뜻이 있다
     // 끝낸 일은 지난날에도 그날 한 일이다. 확인 필요 카드 다음, 론도 연결과 봇별 기록 앞에 둔다
@@ -279,9 +287,16 @@ pub fn bots_day_page(groups: &Value, owner: &Value, day: Date, today: Date, work
 
 pub fn bots_page(groups: &Value, owner: &Value, one: bool, work: &Value) -> R<String> {
     let list = items(groups)?;
-    let mut blocks = String::new();
+    let most = list.iter().map(|g| int_get(g, "total", 0)).collect::<R<Vec<_>>>()?.into_iter().max().unwrap_or(0);
+    let (mut blocks, mut shares) = (String::new(), String::new());
     for g in list {
         let (actor, last, total) = (at(g, "actor")?, at(g, "last_at")?, at(g, "total")?);
+        shares += &format!(
+            r#"<li><span>{}</span><span class="m">{}건</span>{}</li>"#,
+            e(&str_of(actor)),
+            str_of(total),
+            bar(int_get(g, "total", 0)?, most)
+        );
         let rows = items(at(g, "rows")?)?;
         let more = num(total)? - rows.len() as i128;
         let rest = if more <= 0 {
@@ -317,12 +332,14 @@ pub fn bots_page(groups: &Value, owner: &Value, one: bool, work: &Value) -> R<St
     let inner = if list.is_empty() {
         r#"<p class="m">최근 7일 동안 남긴 것이 없어요</p>"#.to_owned()
     } else {
+        // 봇이 둘 이상일 때만 견준다. 한 봇만 보는 화면에서는 막대가 늘 꽉 차서 뜻이 없다
+        let shares = if list.len() > 1 { format!(r#"<ul class="rates bots">{shares}</ul>"#) } else { String::new() };
         let title = if list.len() > 1 {
             format!(r#"<h2>최근 7일 봇별 기록 <span class="c">봇 {}</span></h2>"#, list.len())
         } else {
             r#"<p class="m">최근 7일</p>"#.to_owned()
         };
-        format!("{title}{blocks}")
+        format!("{title}{shares}{blocks}")
     };
     // 한 봇만 보는 화면이면 담당 칸은 늘 같은 이름이라 뺀다
     let done = done_card(list, !one, true)?;
@@ -432,6 +449,25 @@ pub fn rejects_line(d: &Value) -> R<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bots_show_seven_day_counts_as_bars_against_the_busiest_bot() {
+        let groups = json::loads(
+            r#"[{"actor": "cursor", "total": 200, "asked": 0, "last_at": "2026-11-12T09:09:00+09:00", "rows": []},
+                {"actor": "mybot", "total": 50, "asked": 0, "last_at": "2026-11-11T18:00:00+09:00", "rows": []}]"#,
+        )
+        .unwrap();
+        let html = bots_page(&groups, &Value::str("me"), false, &Value::Null).unwrap();
+        let want = format!(
+            r#"<ul class="rates bots"><li><span>cursor</span><span class="m">200건</span>{}</li><li><span>mybot</span><span class="m">50건</span>{}</li></ul>"#,
+            bar(200, 200),
+            bar(50, 200)
+        );
+        assert!(html.contains(&want), "{html}");
+        let one =
+            json::loads(r#"[{"actor": "cursor", "total": 200, "asked": 0, "last_at": "2026-11-12T09:09:00+09:00", "rows": []}]"#).unwrap();
+        assert!(!bots_page(&one, &Value::str("me"), true, &Value::Null).unwrap().contains("<svg"), "한 봇만 있으면 견줄 것이 없다");
+    }
 
     #[test]
     fn alias_name_is_shown_and_the_more_link_is_encoded() {

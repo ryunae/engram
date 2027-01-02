@@ -6,7 +6,7 @@ body{font:var(--fs-m)/var(--lh-body) var(--font-sans);display:flex;min-height:10
 svg.sprite{position:absolute;width:0;height:0;overflow:hidden}
 svg.i{width:var(--icon);height:var(--icon);flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 :focus-visible{outline:2px solid var(--focus);outline-offset:1px}
-a,button,summary,input,select,textarea,.chip,.chk,.ev,li[data-id],a.lane{transition:background-color var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease),opacity var(--t-fast) var(--ease),transform var(--t-fast) var(--ease)}
+a,button,summary,input,select,textarea,.tile,.chip,.chk,.ev,li[data-id],a.lane{transition:background-color var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease),opacity var(--t-fast) var(--ease),transform var(--t-fast) var(--ease)}
 button:active:not(:disabled),.chk:active:not(:disabled){transform:scale(.96)}
 @view-transition{navigation:auto}
 main{view-transition-name:page}
@@ -216,7 +216,13 @@ body.board main{max-width:none}
 .unlock{display:none}
 html.can .unlock{display:inline-block;margin-left:.5em}
 .pill{border-radius:var(--r-s);padding:2px var(--sp-2);font-size:var(--fs-xs);font-weight:500;background:color-mix(in srgb,currentColor 12%,transparent);text-decoration:none;white-space:nowrap}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5em,1fr));gap:var(--sp-2)}
+.tile{display:block;border:1px solid var(--line-2);border-radius:var(--r-l);padding:var(--sp-2) var(--sp-3);color:var(--text-1);text-decoration:none;background:var(--bg-raised)}
+@media (hover:hover){.tile:hover{background:var(--fill-1)}}
+.tile.hot{border-color:var(--warn);background:var(--warn-bg)}
+.tile.empty{border-style:dashed}
 .sub{display:block;color:var(--text-2);font-size:var(--fs-xs)}
+.big{display:block;font-size:var(--fs-xl);font-weight:600;line-height:1.25}
 .chips{display:flex;flex-wrap:wrap;row-gap:.15em;column-gap:.3em;margin:.2em 0 .8em}
 .tagbar{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:stretch;margin:0 0 .8em;padding:.4em 0;background:var(--bg-pane)}
 .tagbar input{flex:1 1 12em}
@@ -577,8 +583,21 @@ td.g svg.gauge{margin:0}
 .rates svg.gauge{margin:0}
 .wrates{max-width:28em;margin:var(--sp-2) 0 var(--sp-4)}
 .rates svg.gauge rect:not(.t){fill:var(--ok)}
+.rates.bots{max-width:28em}
+.rates.bots li{grid-template-columns:minmax(0,1fr) 33px auto 56px}
+.rates.bots li>span:first-child{grid-column:1}
+.rates.bots svg.cols{grid-column:2}
+.rates.bots .m{grid-column:3}
+.rates.bots svg.gauge{grid-column:4}
 svg.cols{width:33px;height:12px;flex:none}
 svg.cols rect{fill:var(--text-2)}
+.tile svg.spark{display:block;box-sizing:border-box;width:100%;height:16px;margin-top:var(--sp-1);padding-right:4px;overflow:visible}
+svg.spark polyline{fill:none;stroke:var(--text-2);stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+svg.spark polyline.end{stroke:var(--text-1);stroke-width:5}
+.tile svg.gauge{display:block;width:100%;margin:var(--sp-1) 0 0}
+.tile .spk{display:block;margin-top:2px;font-size:var(--fs-xs);color:var(--text-2)}
+@media (max-width:1199px){.tile .spk .w{display:none}}
+.rates.bots svg.gauge rect:not(.t){fill:var(--text-2)}
 .chk .g:empty{display:none}
 .chk[aria-pressed=true] .g{color:var(--ok)}
 .chk.free{color:var(--text-2)}
@@ -1160,6 +1179,13 @@ a.lane{grid-template-columns:minmax(0,1fr)}
 .lnow{display:none}
 .lnext{flex-wrap:wrap}
 .bandrow{grid-template-columns:6em minmax(0,1fr)}
+.tiles{grid-template-columns:repeat(auto-fit,minmax(6.75em,1fr))}
+.tiles .tile.hot{grid-column:span 2}
+.tile .sub:last-child{display:none}
+.tile .sub:has(+svg.spark){display:none}
+.tile.hot .sub:has(+svg.spark){display:block;white-space:nowrap}
+.tile.hot .sub+svg.spark{display:none}
+.tile.hot .spk{display:none}
 nav .brand{margin:0}
 .habits .miss{display:block;height:1.8em;margin:-.22em 0;background:color-mix(in srgb,var(--c-carry) 18%,transparent)}
 .arr .lbl{display:none}

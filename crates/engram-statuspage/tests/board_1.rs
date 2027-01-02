@@ -71,7 +71,7 @@ fn board_test_today_board_draws_are_counted_one_line_a_day() {
 }
 
 #[test]
-fn board_test_board_has_pills_and_no_tiles() {
+fn board_test_board_tiles_and_pills() {
     let w = Web::start(board());
     let (code, body) = w.get("/");
     assert_eq!(code, 200);
@@ -87,7 +87,7 @@ fn board_test_board_has_pills_and_no_tiles() {
     has(&main, r#"<section class="card event">"#);
     has(&main, r#"class="fold""#);
     let week = w.main(&format!("/?view=week&at={AT}"));
-    hasnt(&week, r#"class="tile"#); // 숫자 칸은 어느 보기에도 없다(2027-01-02)
+    in_order(&week, &[r#"<span class="sub">할 일</span>"#, r#"<span class="sub">일정</span>"#, r#"<span class="sub">분류</span>"#]); // 프로젝트 칸은 넷을 아우르는 「분류」다(2026-11-09)
     hasnt(&week, r#"href="/status">시스템"#);
     has(&week, format!(r#"<a class="pill warn" href="/notes?tag={TRIAGE}&amp;who=all">확인 필요 1</a>"#));
     has(&week, r#"<a href="/status">상태 <span class="ok">정상</span></a></p>"#);
@@ -105,7 +105,42 @@ fn board_test_board_has_pills_and_no_tiles() {
 }
 
 #[test]
-fn board_test_projects_page() {
+fn board_test_task_tile() {
+    let mut c = Calls::new();
+    let mut shown = |p: &Value| shown_tile(&mut c, json!({"href": "/tasks", "name": "할 일"}), "pages.task_tile", view_data(p, json!({})));
+    assert_eq!(shown(&p27()), tile("tile hot", "/tasks", "할 일", 7, "밀림 1 | 오늘 완료 1"));
+    let calm = with(&p27(), json!({"tasks": tasks27().into_iter().filter(|t| t["id"] != 20).collect::<Vec<_>>()}));
+    assert_eq!(shown(&calm), tile("tile", "/tasks", "할 일", 6, "밀림 0 | 오늘 완료 1"));
+    assert_eq!(shown(&period(DAY27, None, None, json!({}))), tile("tile empty", "/tasks", "할 일", 0, "오늘 없음"));
+}
+
+#[test]
+fn board_test_event_tile() {
+    let mut c = Calls::new();
+    let mut shown = |p: Value| shown_tile(&mut c, json!({"href": "/events", "name": "일정"}), "pages.event_tile", view_data(&p, json!({})));
+    assert_eq!(shown(p27()), tile("tile", "/events", "일정", "15:00", "치과 외 1"));
+    assert_eq!(
+        shown(with(&p27(), json!({"events": [pevent(32, "휴가", DAY27, Value::Null)]}))),
+        tile("tile", "/events", "일정", "종일", "휴가")
+    );
+    assert_eq!(shown(with(&p27(), json!({"events": []}))), tile("tile empty", "/events", "일정", 0, "오늘 없음"));
+    // 여러 날 일정(054): 그날이 가운데 날이면 「종일」, 끝날이면 「~끝 시각」이다
+    let stay = |nth: i64| {
+        json!({"id": 33, "title": "케니스테이", "day": "2026-10-26", "end_day": "2026-10-28", "starts_at": "15:00:00", "ends_at": "11:00:00",
+               "on": DAY27, "nth": nth, "of": 3})
+    };
+    assert_eq!(shown(with(&p27(), json!({"events": [stay(2)]}))), tile("tile", "/events", "일정", "종일", "케니스테이"));
+    assert_eq!(shown(with(&p27(), json!({"events": [stay(3)]}))), tile("tile", "/events", "일정", "~11:00", "케니스테이"));
+}
+
+#[test]
+fn board_test_project_tile_and_page() {
+    let mut c = Calls::new();
+    let projects = json!({"project": [listed_row(1, "engram", json!({})), listed_row(2, "가계 부", json!({}))],
+                          "client": [sub(10, "거래처 가", "client")], "repo": [sub(11, "저장소 가", "repo"), sub(12, "저장소 나", "repo")]});
+    let t = json!({"href": "/projects", "name": "프로젝트"});
+    let shown = shown_tile(&mut c, t.clone(), "pages.project_tile", view_data(&p27(), json!({"projects": projects})));
+    assert_eq!(shown, tile("tile", "/projects", "프로젝트", 2, "거래처 1 | 저장소 2"));
     let w = Web::start(board());
     let (code, body) = w.get("/projects");
     assert_eq!(code, 200);
@@ -113,6 +148,9 @@ fn board_test_projects_page() {
     // 거래처, 저장소는 접힌 묶음이 아니라 탭이다(2026-11-09). 탭과 종류별 목록은 board_test_projects_page_has_kind_tabs.
     in_order(&main, &["<h1>분류</h1>", r#"href="/project/1""#, r#"href="/project/2""#, r#"href="/inbox""#, "인박스</span>"]);
     hasnt(&main, r#"<details id="area">"#);
+    let empty =
+        shown_tile(&mut c, t, "pages.project_tile", view_data(&p27(), json!({"projects": {"project": [], "client": [], "repo": []}})));
+    assert_eq!(empty, tile("tile empty", "/projects", "프로젝트", 0, "아직 없어요"));
     let none = board().set("/projects", json!([])).set("/projects?subkind=client", json!([])).set("/projects?subkind=repo", json!([]));
     let w = Web::start(none);
     has(w.main("/projects"), "아직 없어요");
@@ -468,7 +506,9 @@ fn board_test_phone_layout_css() {
     let w = Web::start(board());
     let body = w.page("/");
     let phone = body.split_once("@media (max-width:767px){").unwrap().1.split("</style>").next().unwrap();
-    has(phone, PHONE_NAV);
+    for rule in [".tiles{grid-template-columns:repeat(auto-fit,minmax(6.75em,1fr))}", PHONE_NAV] {
+        has(phone, rule);
+    }
     for hidden in [".lists{display:none}", ".card{display:none}", ".grid{display:none}"] {
         hasnt(phone, hidden);
     }
@@ -1382,13 +1422,35 @@ fn notes_test_item_page_has_no_refresh() {
 }
 
 #[test]
-fn notes_test_day_board_has_a_note_chip_and_no_list() {
+fn notes_test_note_tiles_and_recent_list() {
+    let mut c = Calls::new();
+    let retro_t = json!({"href": format!("/notes?tag={RETRO}"), "name": "회고"});
+    let memo_t = json!({"href": "/notes", "name": "노트"});
+    let retro = |c: &mut Calls, n: Value| shown_tile(c, retro_t.clone(), "pages.retro_tile", view_data(&p27(), json!({"notes": n})));
+    let memo = |c: &mut Calls, n: Value| shown_tile(c, memo_t.clone(), "pages.note_tile", view_data(&p27(), json!({"notes": n})));
+    let retro_href = format!("/notes?tag={RETRO}");
+    assert_eq!(retro(&mut c, notes()), tile("tile", &retro_href, "회고", 3, "어제 | 전체 4"));
+    assert_eq!(memo(&mut c, notes()), tile("tile", "/notes", "노트", 1, "지식 1"));
     let main = board_main(no_retro_day(board()));
     hasnt(&main, "최근 노트");
     hasnt(&main, r#"<div class="tiles">"#);
     hasnt(&main, r#"class="card note""#);
     has(&main, r#"<a class="chip" href="/notes">노트 오늘 2</a>"#);
     hasnt(&main, r#"href="/item/42""#);
+    for (last_day, when) in [("2026-10-27", "오늘"), ("2026-10-20", "10/20")] {
+        let tags = notes()["tags"].as_array().unwrap().clone();
+        let mut first = vec![with(&tags[0], json!({"last_day": last_day}))];
+        first.extend(tags[1..].iter().cloned());
+        assert_eq!(
+            retro(&mut c, with(&notes(), json!({"tags": first}))),
+            tile("tile", &retro_href, "회고", 3, &format!("{when} | 전체 4"))
+        );
+    }
+    let tags = notes()["tags"].as_array().unwrap().clone();
+    let untyped = with(&notes(), json!({"tags": [tags[0], tags[2]]}));
+    assert_eq!(memo(&mut c, untyped), tile("tile", "/notes", "노트", 1, "종류 없음 1"));
+    assert_eq!(retro(&mut c, no_notes()), tile("tile empty", &retro_href, "회고", 0, "아직 없어요"));
+    assert_eq!(memo(&mut c, no_notes()), tile("tile empty", "/notes", "노트", 0, "아직 없어요"));
     let empty = board_main(no_retro_day(board()).set(P27_PATH, with(&p27(), json!({"notes": [], "notes_total": 0}))));
     has(&empty, r#"<a class="chip" href="/notes">노트 오늘 0</a>"#);
     hasnt(&empty, r#"class="card note""#);
@@ -1831,7 +1893,8 @@ fn bots_test_bots_groups_with_many_actors() {
         &[
             r#"<div class="head"><a class="arr" href="/bots?day="#,
             "요일</h1></div>", // 오늘은 다음 날로 가는 단추와 「오늘」 단추가 없다
-            r#"<h2>오늘 봇별 기록 <span class="c">봇 22</span></h2><details id="a-mybot""#,
+            r#"<h2>오늘 봇별 기록 <span class="c">봇 22</span></h2><ul class="rates bots">"#,
+            r#"<details id="a-mybot""#,
             "<summary>mybot | 3건 | 완료 1 | 삭제 1 | 원문 1 | 마지막 08:33</summary>",
             r#"<details id="a-bot-21""#,
             r#"<details id="a-bot-01""#,
@@ -1932,6 +1995,30 @@ fn bots_test_bots_purge_line() {
             r#"<span class="what">원문 #57 지워짐 | 항목 1개 | 지운 사람 user | 이유 잘못 넣음</span><span class="meta"></span></li>"#
         ),
     );
+}
+
+#[test]
+fn bots_test_bot_tile() {
+    let mut c = Calls::new();
+    // pages.BOT_TILE 의 값 함수는 다리를 건너지 못해 None 으로 간다
+    let mut shown = |groups: Value| {
+        shown_tile(
+            &mut c,
+            json!({"href": "/bots", "name": "봇이 한 일", "value": null}),
+            "pages.bot_tile",
+            view_data(&p27(), json!({"activity": groups})),
+        )
+    };
+    assert_eq!(shown(bots()), tile("tile", "/bots", "봇이 한 일", "기록 3", "마지막 10/29 08:33 mybot"));
+    let today =
+        json!([bot_group("mybot", "2026-10-27T08:33:00+09:00", 5, 2, None), bot_group("other", "2026-10-27T07:00:00+09:00", 1, 1, None)]);
+    assert_eq!(shown(today), tile("tile", "/bots", "봇이 한 일", "기록 3", "08:33 mybot"));
+    assert_eq!(shown(json!([])), tile("tile empty", "/bots", "봇이 한 일", "기록 0", "아직 없어요"));
+    let w = Web::start(board());
+    w.get("/?view=week&at=2026-10-27");
+    assert!(w.seen().iter().any(|p| p == "/activity?days=7&per_actor=3"));
+    let tiles = tiles_of(&w.main("/?view=week&at=2026-10-27"));
+    in_order(&tiles, &[r#"<span class="sub">분류</span>"#, r#"<span class="sub">봇이 한 일</span>"#]);
 }
 
 #[test]
@@ -2141,6 +2228,8 @@ fn said_by_test_bots_split_counts() {
         ),
     );
     hasnt(&board, r#"href="/bots">봇 기록"#);
+    let week = w.main(&format!("/?view=week&at={AT}"));
+    has(&week, tile("tile", "/bots", "봇이 한 일", "기록 6", "08:40 mybot | 내가 시킴 2"));
 }
 
 #[test]
@@ -3105,18 +3194,40 @@ fn views_test_month_end_callout() {
     hasnt(&main, "callout");
 }
 
+/// `re.findall(r'<a class="[^"]*" href="(?!/tasks|/events)[^"]*">.*?</a>', tiles)`.
+fn other_tiles(tiles: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for s in tiles.split(r#"<a class=""#).skip(1) {
+        let Some(r) = s[s.find('"').unwrap()..].strip_prefix(r#"" href=""#) else { continue };
+        if r.starts_with("/tasks") || r.starts_with("/events") {
+            continue;
+        }
+        let Some(r2) = r[r.find('"').unwrap()..].strip_prefix(r#"">"#) else { continue };
+        let Some(end) = r2.find("</a>") else { continue };
+        let whole = &s[..s.len() - r2.len() + end + 4];
+        out.push(format!(r#"<a class="{whole}"#));
+    }
+    out
+}
+
 #[test]
-fn views_test_no_view_has_number_tiles() {
+fn views_test_tiles_follow_period() {
     let w = Web::start(board().set("/period?from=2026-11-02&to=2026-11-08", period("2026-11-02", Some("2026-11-08"), Some(AT), json!({}))));
-    for path in [format!("/?at={AT}"), format!("/?view=week&at={AT}"), format!("/?view=month&at={AT}"), "/?view=week&at=2026-11-05".into()]
-    {
-        hasnt(w.main(&path), r#"class="tile"#);
-    }
-    // 칸에만 쓰던 길은 주간·월간에서 묻지 않는다
-    for gone in ["/projects", "/activity", "/progress", "/items?kind=note"] {
-        let asked = w.seen().iter().filter(|p| p.starts_with(gone)).count();
-        assert!(asked <= 1, "{gone} {asked} {:?}", w.seen());
-    }
+    hasnt(w.main(&format!("/?at={AT}")), r#"<div class="tiles">"#);
+    let day = view_data(&p29(), json!({}));
+    let mut c = Calls::new();
+    assert_eq!(c.ok("pages.task_tile", json!([day])), json!([6, "밀림 1 | 오늘 완료 1", "hot"]));
+    assert_eq!(c.ok("pages.event_tile", json!([day])), json!(["종일", "종일 휴가 외 1", ""]));
+    let [week, month, other] = [format!("/?view=week&at={AT}"), format!("/?view=month&at={AT}"), "/?view=week&at=2026-11-05".into()]
+        .map(|p| tiles_of(&w.main(&p)));
+    has(&week, tile("tile", "/tasks", "할 일", 2, "밀림 0 | 이번 주 완료 1"));
+    has(&week, tile("tile", "/events", "일정", "2개", "10/26 월요일 회의 외 1"));
+    has(&month, tile("tile", "/tasks", "할 일", 2, "밀림 0 | 이번 달 완료 1"));
+    has(&month, tile("tile", "/events", "일정", "3개", "10/3 개천절 외 2"));
+    assert_eq!(other_tiles(&week), other_tiles(&month));
+    assert_eq!(other_tiles(&week).len(), 4);
+    has(&other, tile("tile empty", "/tasks", "할 일", 0, "그 주 없음"));
+    has(&other, tile("tile empty", "/events", "일정", 0, "그 주 없음"));
 }
 
 #[test]
@@ -3310,7 +3421,12 @@ fn views_test_phone_css() {
     let body = w.body("/");
     let css = style_of(&body);
     let (wide, phone) = css.split_once("@media (max-width:767px){").unwrap();
-    for rule in [".grid,.daily,.week,.month{grid-template-columns:1fr}", PHONE_NAV] {
+    for rule in [
+        ".tiles{grid-template-columns:repeat(auto-fit,minmax(6.75em,1fr))}",
+        ".tile .sub:last-child{display:none}",
+        ".grid,.daily,.week,.month{grid-template-columns:1fr}",
+        PHONE_NAV,
+    ] {
         has(phone, rule);
     }
     // 빈 날 줄은 넓은 화면에서도 숨긴다

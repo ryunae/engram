@@ -117,6 +117,10 @@ fn module_routes() -> Routes {
     board().set("/activity?days=7&per_actor=200&actor=module-bot", json!([]))
 }
 
+fn unreachable_tile() -> String {
+    tile("tile empty", "/m/digest", "모듈 칸", "-", "연결 안 됨")
+}
+
 const DAILY_PATH: &str = "/daily?day=2026-10-29";
 
 fn weather_fields() -> Value {
@@ -487,8 +491,10 @@ fn daily_test_manuscripts_stay_off_the_dashboard() {
     has(&main, r#"<form class="fill fields" data-type="끼니""#);
     hasnt(&main, "원고 글");
     has(&main, r#"<a class="chip" href="/projects">할 일 남은 프로젝트 1</a>"#);
+    let week = w.main(&format!("/?view=week&at={AT}"));
+    has(tiles_of(&week), r#"href="/projects"><span class="sub">분류</span><b class="big">1</b>"#);
     hasnt(&main, "겨울 소설");
-    hasnt(w.main(&format!("/?view=week&at={AT}")), "겨울 소설");
+    hasnt(&week, "겨울 소설");
 }
 
 /// 메뉴 「원고」는 원고 고르기(/write)로만 간다(2026-11-25). 폰에서는 「더보기」에 든다.
@@ -642,15 +648,28 @@ fn with_tiles(tiles: Vec<Value>) -> Opts {
     Opts { tiles, ..Opts::default() }
 }
 
+/// `Modules.board_main(answer)`. 그 답을 주는 모듈 칸을 단 화면의 주간 main.
+fn module_week(answer: Value) -> (Web, Module, String) {
+    let m = Module::start(answer);
+    let w = Web::with(module_routes(), with_tiles(vec![m.tile()]));
+    let main = w.main(&format!("/?view=week&at={AT}"));
+    (w, m, main)
+}
+
 #[test]
-fn modules_test_module_page_and_answer_checks() {
+fn modules_test_module_tile_counts_only() {
     let m = Module::start(module_answer());
     let w = Web::with(module_routes(), with_tiles(vec![m.tile()]));
-    // 모듈의 수는 그 모듈 화면에만 있다. 주간 보기는 모듈에 묻지 않는다(2027-01-02)
-    w.main(&format!("/?view=week&at={AT}"));
-    assert_eq!(m.seen(), Vec::<String>::new());
-    let day = w.main("/");
+    in_order(
+        &tiles_of(&w.main(&format!("/?view=week&at={AT}"))),
+        &[
+            r#"<span class="sub">분류</span>"#, // 프로젝트 칸은 「분류」(2026-11-09)
+            &tile("tile", "/m/digest", "모듈 칸", 41, "방 | 미결 28"),
+            r#"<span class="sub">봇이 한 일</span>"#,
+        ],
+    );
     assert_eq!(m.seen(), ["/tile?days=7"]);
+    let day = w.main("/");
     has(&day, r#"<a class="chip" href="/m/digest">모듈 칸</a>"#);
     hasnt(&day, "연결 안 됨");
     let (code, body) = w.get("/m/digest");
@@ -667,10 +686,8 @@ fn modules_test_module_page_and_answer_checks() {
     );
     let mut counts = module_answer()["counts"].as_array().unwrap().clone();
     counts.extend([json!({"label": "가".repeat(25), "n": 0}), json!({"label": "넷째", "n": 4})]);
-    let wide = Module::start(with(&module_answer(), json!({"counts": counts})));
-    let wide = Web::with(module_routes(), with_tiles(vec![wide.tile()])).main("/m/digest");
-    has(&wide, format!("방 41 | 미결 28 | {} 0", "가".repeat(20)));
-    hasnt(&wide, "넷째");
+    let (_w, _m, wide) = module_week(with(&module_answer(), json!({"counts": counts})));
+    has(wide, tile("tile", "/m/digest", "모듈 칸", 41, &format!("방 | 미결 28 | {} 0", "가".repeat(20))));
     let mut c = Calls::new();
     let run = module_answer()["runs"][1].clone();
     let many = with(&module_answer(), json!({"runs": (0..250).map(|n| with(&run, json!({"n": n}))).collect::<Vec<_>>()}));
@@ -691,6 +708,8 @@ fn modules_test_module_page_and_answer_checks() {
         let mb = Module::start(b.clone());
         assert_eq!(c.ok("statuspage.module_data", json!([mb.url(), 7])), Value::Null, "{b}");
     }
+    let (_w, _m, listed) = module_week(json!([module_answer()]));
+    has(listed, unreachable_tile());
 }
 
 #[test]
@@ -742,6 +761,7 @@ fn modules_test_bot_card_rows_merge_runs() {
     let past = w.main(&format!("/?at={AT}"));
     hasnt(&past, r#"class="card bot""#);
     has(&past, r#"<a class="chip" href="/bots">봇 기록 3</a>"#);
+    has(w.main(&format!("/?view=week&at={AT}")), tile("tile", "/bots", "봇이 한 일", "기록 3", "08:33 mybot"));
 }
 
 #[test]
@@ -813,10 +833,10 @@ fn modules_test_module_slow_does_not_block() {
     let m = Module::slow(module_answer(), 5, 0);
     let w = Web::with(module_routes(), with_tiles(vec![m.tile()]));
     let began = Instant::now();
-    let (code, body) = w.get(&format!("/?at={AT}"));
+    let (code, body) = w.get(&format!("/?view=week&at={AT}"));
     assert!(began.elapsed() < Duration::from_secs(3), "{:?}", began.elapsed());
     assert_eq!(code, 200);
-    has(card_of(&main_of(&body), "bot"), "가계부"); // 모듈 줄만 빠지고 나머지는 그대로다
+    has(main_of(&body), unreachable_tile());
     let closed = engram_testkit::proc::free_port();
     let w = Web::with(
         module_routes(),
@@ -825,7 +845,7 @@ fn modules_test_module_slow_does_not_block() {
     let (code, body) = w.get("/m/digest");
     assert_eq!(code, 200);
     has(main_of(&body), "모듈에 연결할 수 없어요");
-    has(card_of(&w.main(&format!("/?at={AT}")), "bot"), "가계부");
+    has(w.main(&format!("/?view=week&at={AT}")), unreachable_tile());
 }
 
 #[test]
@@ -833,10 +853,10 @@ fn modules_test_module_dripping_answer_cut_at_two_seconds() {
     let m = Module::slow(module_answer(), 0, 1);
     let w = Web::with(module_routes(), with_tiles(vec![m.tile()]));
     let began = Instant::now();
-    let (code, body) = w.get(&format!("/?at={AT}"));
+    let (code, body) = w.get(&format!("/?view=week&at={AT}"));
     assert!(began.elapsed() < Duration::from_millis(2500), "{:?}", began.elapsed());
     assert_eq!(code, 200);
-    has(card_of(&main_of(&body), "bot"), "가계부");
+    has(main_of(&body), unreachable_tile());
 }
 
 /// `Modules.start_logged(tiles)`. 화면이 시작하며 남긴 로그 줄.
@@ -928,8 +948,8 @@ fn modules_test_nav_order_final() {
 
 #[test]
 fn modules_test_module_empty_counts() {
-    let m = Module::start(json!({"as_of": null, "counts": [], "runs": []}));
-    let w = Web::with(module_routes(), with_tiles(vec![m.tile()]));
+    let (w, _m, main) = module_week(json!({"as_of": null, "counts": [], "runs": []}));
+    has(main, tile("tile empty", "/m/digest", "모듈 칸", 0, "아직 없어요"));
     let main = w.main("/m/digest");
     has(&main, "아직 없어요");
     hasnt(&main, "기준");
@@ -2027,20 +2047,35 @@ fn views_test_weekly_review_gathers_the_week() {
     has(w.main("/?view=week"), r#"<a class="chip" href="/review?at=2026-10-26">주간 리뷰</a>"#);
 }
 
-/// 레벨(2026-12-12)은 주간·월간의 칸 하나였고, 숫자 칸을 뺄 때 같이 뺐다(2027-01-02). 어느 화면도 그 길을 묻지 않는다.
+/// 레벨(2026-12-12): 주간·월간 칸 줄 끝에 칸 하나. 일간과 주간 리뷰에는 넣지 않는다(2027-01-02, 같은 수를 두 화면에 두지 않는다).
+/// 지금의 값이라 오늘이 든 기간에만 있고, API 가 그 길을 모르면(옛 API) 칸도 줄도 없이 그린다.
 #[test]
-fn views_test_level_is_on_no_screen() {
-    let w = Web::start(
+fn views_test_level_sits_on_week_and_month_only() {
+    let gauge = r#"<svg class="gauge" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="t" width="100" height="4"/><rect width="40" height="4"/></svg>"#;
+    let tile = format!(
+        r#"<a class="tile" href="/review"><span class="sub">레벨</span><b class="big">22</b><span class="sub">다음까지 60</span>{gauge}</a></div>"#
+    );
+    let routes = || {
         board()
             .set("/period?from=2026-10-19&to=2026-10-25", period("2026-10-19", Some("2026-10-25"), Some("2026-10-29"), json!({})))
             .set("/day?date=2026-10-29", with(&today(), json!({"date": "2026-10-29"})))
-            .set("/items?kind=note&tag=%ED%9A%8C%EA%B3%A0&limit=200", json!({"total": 0, "tags": [], "items": []})),
-    );
+            .set("/items?kind=note&tag=%ED%9A%8C%EA%B3%A0&limit=200", json!({"total": 0, "tags": [], "items": []}))
+    };
+    let w = Web::start(routes().set("/progress", json!({"total": 2240, "per_level": 100, "level": 22, "into": 40, "week": 33})));
     w.clock(Some("2026-10-29T10:00:00+09:00"));
-    for path in ["/", "/?view=week", "/?view=month", "/?view=week&at=2026-10-22", "/review", "/review?at=2026-10-22"] {
+    for path in ["/?view=week", "/?view=month"] {
+        has(w.main(path), &tile); // 칸 줄의 맨 끝
+    }
+    for path in ["/", "/?view=week&at=2026-10-22", "/review", "/review?at=2026-10-22"] {
         let (code, body) = w.get(path);
         assert_eq!(code, 200, "{path}");
         hasnt(main_of(&body), "레벨");
     }
-    assert!(!w.seen().iter().any(|p| p == "/progress"));
+    let old = Web::start(routes());
+    old.clock(Some("2026-10-29T10:00:00+09:00"));
+    for path in ["/?view=week", "/?view=month", "/review"] {
+        let (code, body) = old.get(path);
+        assert_eq!(code, 200, "{path}");
+        hasnt(main_of(&body), "레벨");
+    }
 }
