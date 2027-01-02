@@ -1,7 +1,7 @@
-//! 노트 목록 미리 읽기(2026-12-15, 노트 1-5 에서 1800px -> 1440px). 1440px 이상의 /notes 는 왼쪽 목록 옆 칸에 고른 노트를 펼쳐 읽는다.
-//! 2560px 와 1440px 에서는 누르면 쪽을 옮기지 않고 옆 칸이 바뀌고, 두 번 누르거나 「한 장으로」 로 한 장 화면에 간다. ⌘\ 로 끄면 예전처럼 쪽을 옮긴다.
+//! 노트 목록 미리 읽기(2026-12-15, 노트 1-5 에서 1200px 부터). 1200px 이상의 /notes 는 왼쪽 목록 옆 칸에 고른 노트를 펼쳐 읽는다.
+//! 2560px, 1440px, 1200px 에서는 누르면 쪽을 옮기지 않고 옆 칸이 바뀌고, 두 번 누르거나 「한 장으로」 로 한 장 화면에 간다. ⌘\ 로 끄면 예전처럼 쪽을 옮긴다.
 //! 골라서 읽은 노트는 연 기록(`/seen`)을 그 노트의 주소로 남겨 「최근」 에 쌓인다. 화면이 뜰 때 저절로 펼쳐진 첫 노트는 남기지 않는다.
-//! 1280px 와 390px 폰은 옆 칸이 없고 예전 한 칸 그대로다(누르면 바로 열린다). 네 폭 모두 가로 넘침이 없다.
+//! 1180px 와 390px 폰은 옆 칸이 없고 예전 한 칸 그대로다(누르면 바로 열린다). 다섯 폭 모두 가로 넘침이 없다.
 
 mod common;
 
@@ -31,7 +31,7 @@ fn notes_list_opens_the_picked_note_beside_it_on_very_wide_screens() {
     );
     let mut c = Checks::new("browser_notes_pane.rs");
     let mut b = common::browser();
-    for (width, phone) in [(2560, false), (1440, false), (1280, false), (390, true)] {
+    for (width, phone) in [(2560, false), (1440, false), (1200, false), (1180, false), (390, true)] {
         let view = if phone { View::new(width, 844).phone() } else { View::new(width, 900) };
         let seen = std::cell::RefCell::new(Vec::new());
         let mut p = b.page(view, |r: &Req| match r.pathname() {
@@ -45,7 +45,7 @@ fn notes_list_opens_the_picked_note_beside_it_on_very_wide_screens() {
         p.goto("http://engram.test/notes");
         p.wait_shown("main ul.log a[href=\"/item/44?in=all\"]");
         let mut a = Asserts::default();
-        if width < 1440 {
+        if width < 1200 {
             let got = p.eval(SEEN);
             a.eq(
                 (got["over"].clone(), got["pane"].clone(), got["btn"].clone()),
@@ -72,7 +72,8 @@ fn notes_list_opens_the_picked_note_beside_it_on_very_wide_screens() {
                 (json!("회고"), json!("/item/42?in=all"), json!(["/item/42?in=all"])),
                 "맨 위 노트가 펼쳐지고 목록에 표시",
             );
-            a.ok(got["read"].as_f64().is_some_and(|x| (600.0..=760.0).contains(&x)), format!("글 읽는 폭 {got}"));
+            let least = if width == 1200 { 560.0 } else { 600.0 };
+            a.ok(got["read"].as_f64().is_some_and(|x| (least..=760.0).contains(&x)), format!("글 읽는 폭 {got}"));
             a.ok(got["list"].as_f64().is_some_and(|x| (420.0..=500.0).contains(&x)), format!("목록 칸 폭(목록 420px + 양쪽 여백) {got}"));
             // 다른 노트를 누르면 쪽은 그대로고 옆 칸이 바뀐다. 읽기만 한다(할 일 상자는 못 누른다)
             p.click("main ul.log a[href=\"/item/44?in=all\"]");

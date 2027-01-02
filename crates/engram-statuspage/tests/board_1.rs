@@ -784,7 +784,7 @@ fn board_test_html_runs_only_the_script_the_page_drew() {
             assert!(scripts.len() == 2 && scripts[0].starts_with("/a/motion."), "{path} {scripts:?}");
             has(
                 between(&body, "<head>", "</head>").unwrap(),
-                r##"<link rel="expect" href="#main" blocking="render"><script src="/a/motion."##,
+                r##"<link rel="expect" href="#ready" blocking="render"><script src="/a/motion."##,
             );
             let sheets = between_all(&body, r#"<link rel="stylesheet" href=""#, r#"">"#);
             assert_eq!(sheets.len(), 1, "{path}");

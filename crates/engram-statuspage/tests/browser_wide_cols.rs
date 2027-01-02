@@ -1,5 +1,5 @@
-//! 다단(2026-12-15). 1800px 이상에서 태그와 회고 목록은 여러 단으로 흐르고, 달력은 창 폭을 다 쓴다.
-//! 2560px 에서 오른쪽 빈 곳이 화면의 15% 아래고, 1440px 와 390px 폰은 예전 한 단 그대로다. 세 폭 모두 가로 넘침이 없다.
+//! 다단(2026-12-15). 1200px 이상에서 태그와 회고 목록은 여러 단으로 흐르고, 달력은 창 폭을 다 쓴다.
+//! 2560px 에서 오른쪽 빈 곳이 화면의 15% 아래고, 1180px 와 390px 폰은 한 단이다. 네 폭 모두 가로 넘침이 없다.
 
 mod common;
 
@@ -31,7 +31,7 @@ fn tags_retro_and_calendar_fill_very_wide_screens() {
     let mut b = common::browser();
     for (path, rows) in [("/retro", "main ul.log > li"), ("/tags", "ul.taglist > li"), ("/events", ".calv > *")] {
         let html = w.body(path);
-        for (width, phone) in [(2560u32, false), (1440, false), (390, true)] {
+        for (width, phone) in [(2560u32, false), (1440, false), (1180, false), (390, true)] {
             let view = if phone { View::new(width, 844).phone() } else { View::new(width, 1000) };
             let mut p = b.page(view, |r: &Req| if r.navigation { Answer::html(&html, "") } else { Answer::Abort });
             p.goto(&format!("http://engram.test{path}"));
@@ -42,7 +42,7 @@ fn tags_retro_and_calendar_fill_very_wide_screens() {
             if path != "/events" {
                 a.eq(got["overlap"].clone(), json!(false), format!("줄 겹침 없음 {got}"));
             }
-            if width >= 1800 {
+            if width >= 1200 {
                 a.ok(got["gap"].as_f64().is_some_and(|x| x < f64::from(width) * 0.15), format!("오른쪽 빈 곳이 화면의 15% 아래 {got}"));
                 a.ok(got["cols"].as_u64().is_some_and(|n| n >= 2), format!("여러 단 {got}"));
             } else if path == "/retro" {

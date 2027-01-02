@@ -1011,28 +1011,30 @@ document.addEventListener("keydown",e=>{if(!W.matches||e.defaultPrevented||e.isC
  else if((e.key==="ArrowLeft"||e.key==="ArrowRight")&&fold(e.key==="ArrowRight"))e.preventDefault()});
 document.addEventListener("keyup",()=>{const a=late;late=null;if(a?.isConnected)a.click()})}catch{}})();
 // 곁 칸(aside.rail, 2026-12-15): 넓은 화면(1200px 이상)에서 본문 옆 정보 칸을 「정보」 단추나 ⌘\ 로 접는다. 접은 것은 노트 편집기 옆 칸과 같은 이름(nside)으로 기기에 남는다. 넓은 화면에서는 목차를 펼쳐 둔다(창을 넓혀도). 더보기 메뉴가 없는 버전 관리 화면은 버전 목록이 곧 할 일이라 단추를 두지 않고 접지도 않는다.
-// 왼쪽 틀(나무와 목록, 노트 1-3)이 선 노트 화면은 1600px 아래에서 본문이 읽는 폭보다 좁아진다. 손으로 접거나 편 적이 없는 기기에서는 그 폭에서 접어 둔다.
+// 왼쪽 틀(나무와 목록, 노트 1-3)이 서서 남은 폭이 본문과 정보 칸을 나란히 두기에 좁으면(motion.js 의 roomy), 손으로 접거나 편 적이 없는 기기에서는 접어 둔다.
 (()=>{try{if(typeof matchMedia!=="function"||!document.querySelector?.("main .rail"))return;
-const W=matchMedia("(min-width:1200px)"),ROOMY=matchMedia("(min-width:1600px)"),
-shut=()=>{let v=null;try{v=localStorage.getItem("nside")}catch{}return v==="0"||(v===null&&!ROOMY.matches&&!!document.querySelector("main>aside.nlist"))},
+const W=matchMedia("(min-width:1200px)"),
+shut=()=>{let v=null;try{v=localStorage.getItem("nside")}catch{}return v==="0"||(v===null&&!!document.querySelector("main>aside.nlist")&&!roomy())},
 paint=()=>{const m=document.querySelector(".dochead .dmenu");document.body.classList.toggle("rshut",shut()&&!!m);let b=document.querySelector(".rlt");
  if(m&&!b){b=document.createElement("button");b.setAttribute("type","button");b.className="rlt";b.textContent="정보";b.setAttribute("aria-controls","rail");m.before(b)}
  if(b)b.setAttribute("aria-expanded",String(!shut()));const t=document.querySelector(".rail details.toc");if(t&&W.matches)t.open=true},
 flip=()=>{try{localStorage.setItem("nside",shut()?"1":"0")}catch{}paint()};
 document.addEventListener("click",e=>{if(e.target?.closest?.(".rlt"))flip()});
 document.addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.code==="Backslash"&&W.matches&&!e.isComposing&&document.querySelector("main .rail")&&document.querySelector(".dochead .dmenu")){e.preventDefault();flip()}});
-document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);ROOMY.addEventListener("change",paint);paint()}catch{}})();
-// 노트 목록 미리 읽기(2026-12-15, 노트 1-5 에서 1800px -> 1440px): 넓은 화면(1440px 이상)의 /notes 에서 노트를 누르면 쪽을 옮기지 않고 목록 옆 칸(aside.npane)에 그 노트를 펼쳐 읽는다.
+document.addEventListener("engram:reloaded",paint);W.addEventListener("change",paint);addEventListener("resize",paint);paint()}catch{}})();
+// 노트 목록 미리 읽기(2026-12-15): 데스크톱(1200px 이상)의 /notes 에서 노트를 누르면 쪽을 옮기지 않고 목록 옆 칸(aside.npane)에 그 노트를 펼쳐 읽는다.
 // 읽기만 한다(노트 화면을 받아 그린 본문만 옮긴다). 두 번 누르거나 칸의 「한 장으로」 로 한 장 화면에 간다. 「미리 읽기」 단추나 ⌘\ 로 끄면 예전처럼 누를 때 쪽을 옮기고, 끈 것은 기기에 남는다(npane).
 // 골라서(누르거나 j, k 로) 읽은 노트는 연 기록을 남겨 「최근」 에 쌓인다(engram:opened 에 그 노트의 주소를 싣는다). 화면이 뜰 때 저절로 뜨는 첫 노트는 고른 것이 아니라 남기지 않는다.
 (()=>{try{if(location.pathname!=="/notes"||typeof matchMedia!=="function"||typeof DOMParser!=="function")return;
-const W=matchMedia("(min-width:1440px)"),off=()=>{try{return localStorage.getItem("npane")==="0"}catch{return false}},on=()=>W.matches&&!off(),
+const W=matchMedia("(min-width:1200px)"),off=()=>{try{return localStorage.getItem("npane")==="0"}catch{return false}},on=()=>W.matches&&!off(),
 el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x},
 idOf=a=>(/^\/item\/(\d{1,18})(?:\?|$)/.exec(a?.getAttribute("href")||"")||[])[1];
 let pane=null,cur=null,seq=0;
 const hrefOf=id=>[...document.querySelectorAll("main ul.log a")].find(a=>idOf(a)===id)?.getAttribute("href")||"/item/"+id,
 mark=()=>{for(const a of document.querySelectorAll("main ul.log a"))if(cur&&idOf(a)===cur)a.setAttribute("aria-current","true");else a.removeAttribute("aria-current")},
-show=async(id,picked)=>{cur=id;mark();const n=++seq;pane.setAttribute("aria-busy","true");let doc=null;
+// 처음 열 때는 읽을 글과 같은 칸(제목, 본문 세 문단)에 막대를 둔다. 읽던 글이 있으면 그 글을 옅게 둔 채 바꾼다
+bones=()=>{const h=el("div","nph"),t=el("h2"),md=el("div","md");t.append(el("span","sk w2"));h.append(t,el("span","npfull"));h.lastChild.append(el("span","sk tl"));for(const n of[3,2,3]){const p=el("p");for(let k=1;k<=n;k++)p.append(el("span","sk w"+(k<n?4:n)));md.append(p)}pane.replaceChildren(h,md)},
+show=async(id,picked)=>{cur=id;mark();const n=++seq;if(pane.firstChild)pane.setAttribute("aria-busy","true");else bones();let doc=null;
  try{const r=await fetch("/item/"+id,{headers:{Accept:"text/html"}});if(r.ok)doc=new DOMParser().parseFromString(await r.text(),"text/html")}catch{}
  if(n!==seq||!pane)return;pane.removeAttribute("aria-busy");
  const h=el("div","nph"),full=el("a","npfull","한 장으로"),md=el("div","md"),src=doc?.querySelector(".sheet.doc .md");
@@ -1163,9 +1165,9 @@ document.addEventListener("click",e=>{const t=e.target;if(!t?.closest)return;if(
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&B.classList.contains("npl")&&!e.isComposing&&e.target?.getAttribute?.("aria-expanded")!=="true"){e.preventDefault();plus(false)}});
 if(location.pathname==="/notes"&&new URLSearchParams(location.search).get("new")?.trim())B.classList.add("npl");
 addEventListener("hashchange",paint);addEventListener("pageshow",ripe);W?.addEventListener("change",paint);document.addEventListener("engram:reloaded",paint);paint();ripe()}catch{}})();
-// 대시보드 세 칸(2026-12-15): 아주 넓은 화면(1800px 이상)이면 오른쪽 칸의 「봇이 한 일」 과 왼쪽 아래의 「변경 기록」 을 셋째 칸(.third)으로 옮긴다. 서버가 그리는 것은 두 칸 그대로다.
+// 대시보드 세 칸(2026-12-15): 데스크톱(1200px 이상)이면 오른쪽 칸의 「봇이 한 일」 과 왼쪽 아래의 「변경 기록」 을 셋째 칸(.third)으로 옮긴다. 서버가 그리는 것은 두 칸 그대로다.
 // 옮긴 카드는 순서 끌기에서 빠진다(data-order 를 뗀다). 창이 다시 좁아지면 두 카드를 제자리로 돌려놓는다(화면을 새로 받지 않아 쓰던 칸이 그대로다). 봇 카드 자리는 숨은 표시(.bothome)로 기억한다.
-(()=>{try{if(typeof matchMedia!=="function"||typeof document.querySelector!=="function")return;const W=matchMedia("(min-width:1800px)"),
+(()=>{try{if(typeof matchMedia!=="function"||typeof document.querySelector!=="function")return;const W=matchMedia("(min-width:1200px)"),
 lay=()=>{const g=document.querySelector("main .grid.daily"),side=g?.querySelector(":scope>.side");if(!side)return;const t=g.querySelector(":scope>.third");
  if(!W.matches){if(!t)return;const bot=t.querySelector(":scope>div:not(.card)"),ch=t.querySelector(":scope>.card.changes"),home=side.querySelector(":scope>.bothome");
   if(bot){bot.setAttribute("data-order","bot");if(home)home.replaceWith(bot);else side.append(bot)}if(ch)g.append(ch);return t.remove()}
@@ -1237,7 +1239,8 @@ stype=p=>{const sel=p.querySelector("select[name=stype]"),q=p.querySelector(".st
  q.hidden=!on;q.textContent=on?`질문: ${sel.selectedOptions[0].dataset.q}. 받은 줄은 '항목으로 넣기'를 누르면 이 양식의 항목이 돼요.`:""},
 fields=p=>[...p.querySelectorAll(".sflds li")].map(li=>{const v=n=>li.querySelector(`[name=${n}]`),f={name:v("fname").value.trim(),format:v("ffmt").value};
  if(f.format==="select")f.options=[...new Set(v("fopts").value.split(",").map(s=>s.trim()).filter(Boolean))];if(v("freq").checked)f.required=true;return f}),
-open=p=>{p.hidden=false;say(p,"");kind(p);list(p);unfold(p);p.querySelector("select")?.focus()},
+// 만든 링크 목록을 받은 뒤에 편다(길어도 0.3초). 먼저 펴면 줄이 나중에 들어와 아래가 한 번 더 밀린다
+open=async p=>{say(p,"");kind(p);await Promise.race([list(p),new Promise(ok=>setTimeout(ok,300))]);p.hidden=false;unfold(p);p.querySelector("select")?.focus()},
 make=async(p,btn)=>{const got=p.querySelector(".sgot"),days=+(p.querySelector("select[name=days]")?.value??7),form=p.querySelector("select[name=kind]")?.value==="form";
  const b={op:form?"form":"make",item:+p.dataset.item,days},ty=form&&p.querySelector("select[name=stype]")?.value;
  if(ty)b.type=ty;else if(form){b.fields=fields(p);const i=b.fields.findIndex(f=>!f.name);if(!b.fields.length||i>=0){say(p,"칸 이름을 적어 주세요.");p.querySelectorAll(".sflds [name=fname]")[i]?.focus();return}}
@@ -1345,7 +1348,7 @@ say=(d,t,calm)=>{const s=d.querySelector(".said");if(!s)return;s.classList.toggl
 el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x},
 load=async d=>{if(d.dataset.got)return;d.dataset.got="1";let j=null;
  try{const r=await fetch("/unlinked?id="+encodeURIComponent(d.dataset.id),{cache:"no-store"});if(r.ok)j=await r.json()}catch{}
- const wait=d.querySelector("p.wait");if(wait)wait.remove();
+ const wait=d.querySelector("ul.wait");if(wait)wait.remove();
  if(!j){d.dataset.got="";say(d,SAY[""]);return}
  const rows=Array.isArray(j.items)?j.items:[],ul=d.querySelector("ul");
  if(!rows.length){say(d,"링크 없이 이 이름을 적은 곳이 없어요",true);return}

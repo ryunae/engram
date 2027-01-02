@@ -386,8 +386,9 @@ pub fn doc(title: &str, nav_html: &str, main_html: &str, o: Doc) -> (String, Str
     let writes = o.refresh || o.edit;
     let bits = o.bits();
     let (js, hash) = bundle(bits);
-    // 움직임 공용은 머리에 싣고, 글 칸(main)이 다 들어온 뒤에 첫 그림을 그리게 한다: 쪽 사이 전환은 첫 그림 바로 앞에서 정해져,
-    // 그때 글이나 제목이 아직 없으면 누른 줄의 이름이 이어지지 않는다. 글은 한 덩어리로 내려와 기다림은 짧다
+    // 움직임 공용은 머리에 싣고, 글 칸(main)과 그 아래 글(스크립트)까지 끝난 뒤에 첫 그림을 그리게 한다(맨 끝 표시 #ready): 쪽 사이 전환은
+    // 첫 그림 바로 앞에서 정해져 그때 제목이 없으면 누른 줄의 이름이 이어지지 않고, 글이 늦게 와서 단추나 칸을 더하면 화면이 밀린다.
+    // 글은 한 덩어리로 내려오고 스크립트는 기기에 오래 남아 기다림은 짧다. 받지 못하면 기다리지 않는다
     let (motion, script, runs) = if js.is_empty() {
         (String::new(), String::new(), "'none'")
     } else {
@@ -401,8 +402,8 @@ pub fn doc(title: &str, nav_html: &str, main_html: &str, o: Doc) -> (String, Str
             String::new()
         };
         (
-            format!(r##"<link rel="expect" href="#main" blocking="render"><script src="/a/motion.{}.js"></script>"##, *MOTION_TAG),
-            format!(r#"<script src="/a/js-{bits:02x}.{hash}.js"></script>{more}"#),
+            format!(r##"<link rel="expect" href="#ready" blocking="render"><script src="/a/motion.{}.js"></script>"##, *MOTION_TAG),
+            format!(r#"<script src="/a/js-{bits:02x}.{hash}.js"></script>{more}<i id="ready" hidden></i>"#),
             "'self'",
         )
     };

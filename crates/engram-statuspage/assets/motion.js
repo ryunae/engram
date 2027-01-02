@@ -1,8 +1,11 @@
-// 움직임 공용(2027-01-02). 모든 화면의 머리에 따로 실린다(shell.rs 의 doc). 값은 tokens.css, 모양은 page.css. 움직임 줄이기거나 시험용 DOM 이면 모두 바로 바뀐다.
+// 움직임과 자리 잡기 공용(2027-01-02). 모든 화면의 머리에 따로 실린다(shell.rs 의 doc). 값은 tokens.css, 모양은 page.css. 움직임 줄이기거나 시험용 DOM 이면 모두 바로 바뀐다.
 let turns=0;
 // still: 움직임 줄이기거나 시험용 DOM 이면 참이고 그때는 모두 바로 바뀐다. ms, ease: tokens.css 의 시간과 빠르기
 const still=()=>typeof matchMedia!=="function"||typeof getComputedStyle!=="function"||matchMedia("(prefers-reduced-motion:reduce)").matches,
 token=k=>getComputedStyle(document.documentElement).getPropertyValue(k).trim(),ms=k=>parseFloat(token(k))||0,
+// 나무와 목록이 쓰고 남은 폭에 읽는 폭(680px)의 글과 정보 칸(--side-w)이 나란히 설 자리가 있는지. 창 폭에 경계를 두지 않고 남은 폭을 잰다
+roomy=()=>{const edge=[...document.querySelectorAll("main>details.ntree,main>aside.nlist")].reduce((x,e)=>Math.max(x,e.getBoundingClientRect().right),0);
+return innerWidth-edge>=680+(parseFloat(token("--side-w"))||0)+3*(parseFloat(token("--sp-6"))||0)},
 // 끌어 옮기기(2026-11-27): 자리가 바뀐 이웃들이 뚝 옮겨지지 않고 --t-normal 동안 미끄러져 비켜 준다(FLIP). go 가 DOM 을 바꾸고,
 // 그 앞뒤 자리 차이만큼 옮겼다가 제자리로 돌린다. 돌려주는 값은 움직인 시간(ms)이고 움직임 줄이기거나 안 움직였으면 0 이다.
 // 부르는 쪽은 그동안 다음 자리 바꾸기를 쉰다(움직이는 중인 자리를 읽고 도로 바꾸며 떨지 않게)
@@ -42,3 +45,7 @@ addEventListener("pagereveal",e=>{const from=take(FROM),on=take(TO)===location.p
 const a=!on&&ONE.test(from||"")&&[...document.querySelectorAll("main li a[href]")].find(x=>{const r=x.getBoundingClientRect();return r.width>0&&r.bottom>0&&r.top<innerHeight&&row(x)===from}),h=a?text(a):head();
 if(h)mark(h);if(on||a)root.classList.add("ga");t.finished.then(wipe,wipe)});
 addEventListener("pageshow",e=>{if(e.persisted)wipe()})}
+// 본문 그림의 자리(2027-01-02): 서버가 적어 준 가로세로(data-w, data-h, src/pics.rs)로 그림이 오기 전에 같은 비율과 높이를 비워 둔다. 글이 나중에 들어오는 칸(미리 읽기, 노트 바꿔 끼우기)도 그려지기 전에 잡힌다.
+// 폭은 그림이 온 뒤와 같다: 적은 너비(없으면 제 너비), 칸 폭, 화면 높이의 80%(compose.css 의 max-height) 가운데 작은 것. 칸 모양이 정해진 묶음과 커버, 갤러리는 뺀다
+if(document.nodeType===9)new MutationObserver(()=>{for(const i of document.querySelectorAll(".md img[data-w]:not([style])")){if(i.closest("p.pics:not(.n1),p.cover,.bx-gallery")){i.removeAttribute("data-w");continue}
+const k=i.dataset.w/i.dataset.h,w=i.getAttribute("width")||i.dataset.w;i.style.aspectRatio=k;i.style.width=`min(${/%$/.test(w)?w:w+"px"},100%,${80*k}vh)`}}).observe(document,{childList:true,subtree:true});

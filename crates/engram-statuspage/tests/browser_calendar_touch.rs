@@ -12,11 +12,11 @@ use engram_testkit::{Checks, Value, json};
 
 const SHEET: &str = r#"(() => {
   const f = document.querySelector('form.evsheet:not(.out)'), i = f && f.querySelector('input');
-  const list = document.querySelector('.dayl form.evadd');
+  const list = document.querySelector('.calv>form.evadd');
   return { open: !!f, day: f ? f.dataset.day : null, today: f ? f.dataset.today : null, head: f ? f.querySelector('.evsh b').textContent : null,
     focused: !!i && document.activeElement === i, inMain: !!f && !!f.closest('main'), url: location.pathname + location.search,
     sel: [...document.querySelectorAll('.cal .cell.sel')].map(c => c.dataset.day).join(),
-    listForm: list ? getComputedStyle(list).display : null, said: f ? f.querySelector('.parse').textContent : null,
+    listForm: list ? getComputedStyle(list).visibility : null, said: f ? f.querySelector('.parse').textContent : null,
     top: f ? Math.round(f.getBoundingClientRect().top) : null, scrollW: document.documentElement.scrollWidth };
 })()"#;
 
@@ -107,7 +107,7 @@ fn calendar_touch_tap_adds_and_swipe_turns_month() {
         a.eq(s["inMain"].clone(), json!(false), "목록을 새로 읽어도 남도록 main 밖에 둔다");
         a.eq(s["url"].clone(), json!("/events?m=2026-11&d=2026-11-05"), "주소는 그날로 바뀐다");
         a.eq(s["sel"].clone(), json!("2026-11-05"), "누른 칸이 골라진다");
-        a.eq(s["listForm"].clone(), json!("none"), "목록의 같은 더하기 칸은 겹치지 않게 숨긴다");
+        a.eq(s["listForm"].clone(), json!("hidden"), "달력 위의 같은 더하기 칸은 겹치지 않게 숨기고 자리는 남긴다");
         if s["top"].as_f64().unwrap_or(999.0) > 40.0 {
             a.eq(s["top"].clone(), json!("<= 40"), "더하기 칸은 화면 맨 위에 뜬다");
         }
@@ -134,7 +134,7 @@ fn calendar_touch_tap_adds_and_swipe_turns_month() {
             json!({"n": 1, "anim": "lift", "events": "none", "inert": true, "focused": false}),
             "더하기 칸은 뚝 사라지지 않고 위로 옅어지며 닫힌다(그동안 눌리지 않는다)",
         );
-        a.eq(p.eval(SHEET)["listForm"].clone(), json!("block"), "닫으면 목록의 더하기 칸이 돌아온다");
+        a.eq(p.eval(SHEET)["listForm"].clone(), json!("visible"), "닫으면 달력 위의 더하기 칸이 돌아온다");
         // 사라지는 중에 같은 날을 다시 누르면 새 칸이 뜬다
         p.tap(r#".cell[data-day="2026-11-05"] .dn"#);
         p.wait_for("document.querySelector('form.evsheet:not(.out)')");

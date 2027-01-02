@@ -248,7 +248,8 @@ fn boxes_unfold_instead_of_jumping() {
         // 펴지는 중을 읽으므로 그동안을 늘린다
         p.eval("document.documentElement.style.cssText = '--t-slow:1600ms;--t-normal:1600ms;--t-large:1600ms'; true");
         let mut a = Asserts::default();
-        let end = "document.getAnimations().forEach(x => x.finish()); true";
+        // 불러오는 막대(.sk)처럼 끝이 없는 움직임은 finish() 를 받지 못한다
+        let end = "document.getAnimations().filter(x => x.effect.getComputedTiming().endTime !== Infinity).forEach(x => x.finish()); true";
         for (what, press, sel) in
             [("여러 줄", "document.querySelector('.qseg button[data-q=many]').click()", ".qadd"), ("할 일 편집 칸", TOGGLE, "li.ed")]
         {

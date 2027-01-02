@@ -28,7 +28,7 @@ fn routes() -> Routes {
 }
 
 const SEEN: &str = r#"(() => { const c = document.querySelector('.sheet.doc .card'), r = c.getBoundingClientRect(),
-  d = document.querySelector('.docbody').getBoundingClientRect(), li = [...c.querySelectorAll('ul > li')];
+  d = document.querySelector('.docbody').getBoundingClientRect(), li = [...c.querySelectorAll('ul:not(.wait) > li')];
   return {over: document.documentElement.scrollWidth - innerWidth, left: r.left, right: r.right, below: r.top >= d.bottom, beside: r.left >= d.right,
     rows: li.map(x => x.querySelector('.m').textContent), marks: li.map(x => x.querySelector('.ctx mark')?.textContent ?? null),
     wide: li.filter(x => x.getBoundingClientRect().right > innerWidth + .5 || x.scrollWidth > x.clientWidth + 1).length,

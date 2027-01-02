@@ -26,6 +26,7 @@ mod opens;
 mod ops;
 mod outside;
 mod pages;
+mod pics;
 mod screen;
 pub mod server;
 mod tailnet;
