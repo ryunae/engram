@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::board::*;
-use common::{Calls, escape, inlined, with};
+use common::{Calls, escape, inlined, split_own, with};
 use engram_testkit::time::Dt;
 use engram_testkit::{Tmp, Value, json};
 
@@ -780,7 +780,7 @@ fn modules_test_bot_rows_stay_one_line() {
         bot_li("완료", r#"<a href="/item/7" title="가계부">가계부</a>&ensp;<span class="pj">살림 &lt;판&gt;</span>"#, "mybot", "08:20"),
     );
     let css = css_of(&body);
-    let wide = css.split("@media (max-width").next().unwrap();
+    let wide = split_own(&css, "@media (max-width").0;
     has(wide, ".wrow.one>.wt>:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}");
 }
 

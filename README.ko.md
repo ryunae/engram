@@ -11,7 +11,7 @@
 ## 한눈에
 
 - 2026-10-27에 시작해 매일 쓰는 운영 중인 시스템이다. 이 저장소는 공개용으로 새로 만든 것이라 커밋 이력이 짧다. 그 전의 커밋 1,700여 개와 PR 570여 개는 개인 값이 섞여 있어 비공개 보관본에 남겼다.
-- Rust 워크스페이스 크레이트 20개와 모듈 1개, Rust 약 24만 줄, SQL 약 2만 2천 줄(마이그레이션 123개, DB 함수 파일 404개), 시험 함수 2,300여 개(2026-12-29 기준).
+- Rust 워크스페이스 크레이트 21개와 모듈 1개, Rust 약 24만 줄, SQL 약 2만 2천 줄(마이그레이션 123개, DB 함수 파일 404개), 시험 함수 2,300여 개(2026-12-29 기준).
 - Grok 같은 봇 여럿이 한 사람의 일을 함께 굴린다. 봇은 이름표마다 따로 낸 토큰으로 API에 붙고, 토큰의 범위(읽기, 작업판, 받은 내역 넣기 등)만큼만 쓴다. 봇이 무엇을 바꿨는지는 지울 수 없는 변경 기록에 남고, 두 봇이 같은 것을 동시에 바꾸면 늦은 쪽이 409를 받는다.
 - 사람이 쓰는 화면, 봇이 쓰는 CLI와 MCP, 코딩 에이전트의 작업판이 모두 같은 API와 같은 Postgres를 본다.
 
@@ -205,6 +205,7 @@ git config core.hooksPath .githooks                   # pre-commit 은 --staged,
 | `crates/engram-cli` | 봇이 부르는 CLI(API 의 클라이언트) |
 | `crates/engram-mcp` | MCP 서버: stdio(`engram-mcp`, 읽기 도구와 `work_list`, `remember`·`capture`·`set`·`work_add`·`work_post`·`work_claim`·`work_done`·`work_report`)와 켜야 여는 바깥 문(`engram-mcp-http`, 읽기와 작업판 목록·쓰기, 고정 토큰이나 OAuth 로그인, 앱마다 이름표와 고정 키) |
 | `crates/engram-statuspage` | 화면(API 의 클라이언트, DB 에 붙지 않음) |
+| `crates/engram-ui` | 공용 화면 부품: 글꼴, 아이콘, 색과 크기, 입력 칸, 단추, 목록 줄. 화면과 따로 도는 모듈(가계부, PM 등)이 같은 것을 씀(「공용 화면 부품」) |
 | `crates/engram-web` | 새 화면(따로 8772). 옛 화면으로 돌아가 걷어낼 예정 |
 | `crates/engram-share` | 공유 링크의 공개 쪽(`engram-share`). 의존을 적게 두려고 화면과 나눔 |
 | `crates/engram-restore` | 매일 복원 점검(`engram-restore-check`). 화면의 복원 단추도 같은 코드를 부름 |
@@ -555,6 +556,16 @@ HTTPS 문으로 연 화면은 오프라인으로도 읽힌다(서비스 워커 `
 - 아이콘은 `engram/static/`에 있고, 로고를 바꾸면 `~/engram/current/engram-icons <원본.png>` 하나로 모두 다시 만든다.
 
 화면별 세부 동작(딱지 글자, 줄 차례, 칸 모양)은 여기 적지 않는다. 시험(`crates/engram-statuspage/tests/`)이 기준이다.
+
+### 공용 화면 부품
+
+엔그램 화면과 따로 도는 모듈(가계부, PM 등)은 글꼴, 아이콘, 색, 크기, 입력 칸, 단추, 목록 줄을 `crates/engram-ui` 한 곳에서 가져다 쓴다. 값과 모양을 모듈 저장소에 베껴 적지 않는다. 바꿀 때는 여기서 바꾸고 모듈은 `rev`만 올린다.
+
+- 가져오기: 모듈의 `Cargo.toml`에 `engram-ui = { git = "https://github.com/ryunae/engram", rev = "<커밋>" }`. 바깥 크레이트에 기대지 않고, 빌드할 때만 쓰여 엔그램이 꺼져 있어도 모듈은 돈다.
+- 모양: `engram_ui::sheet("/a", 자기_CSS)`가 CSS 한 장을 만든다(값 → 공용 부품 → 자기 것). `FONTS`의 두 파일을 같은 길(`/a/pretendard-ks.woff2`, `/a/pretendard-ext.woff2`)에 `FONT_TYPE`으로 낸다. CSP를 쓰면 `font-src 'self'`가 있어야 한다.
+- 틀: `<body class="mod">`(칸을 나눠 넓게 쓰면 `mod wide`) 안에 `sprite(&[쓰는 아이콘])`, `<main>` 안에 `head(이름, 엔그램 주소)`와 `tabs(…)`. 그 아래는 `section`, `rows`·`row`, `grp`, `rowfix`, `sumline`, `stats`, `field`, `check`, `pick_one`, `buttons`, `badge`, `dot`, `said`로 그린다. 모두 HTML 글을 돌려주고 스크립트는 필요 없다(maud는 `PreEscaped`로 감싼다).
+- 지키기: 모듈 시험에서 `strays(자기_CSS)`와 `strays_in_code(파일마다)`가 빈 목록인지 본다. 공용 값 다시 적기, 공용 부품 모양 고쳐 적기, 손으로 그린 아이콘, 768·1200 밖의 경계값이 걸린다.
+- 모듈의 자기 CSS에는 배치와 그 모듈에만 있는 모양(그래프, 타임라인 등)만 둔다. 둘 이상이 쓰게 된 모양은 `engram-ui`로 옮긴다.
 
 ### 새 화면(만드는 중)
 

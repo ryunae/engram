@@ -13,7 +13,7 @@ The core is a single Postgres database. Every bot reads the same skill text (`SK
 ## At a glance
 
 - A running system, in daily use since 2026-10-27. This repository was created fresh for publication, so its commit history is short. The earlier history (about 1,700 commits and 570 pull requests) contained personal values and stays in a private archive.
-- A Rust workspace of 20 crates and 1 module: about 240,000 lines of Rust, about 22,000 lines of SQL (123 migrations, 404 database function files), and more than 2,300 test functions (as of 2026-12-29).
+- A Rust workspace of 21 crates and 1 module: about 240,000 lines of Rust, about 22,000 lines of SQL (123 migrations, 404 database function files), and more than 2,300 test functions (as of 2026-12-29).
 - Bots such as Grok work on one person's tasks together. Each bot connects to the API with a token issued for its own label and can do only what the token's scopes allow (read, work board, ledger inbox, and so on). What a bot changed stays in an append-only change log, and when two bots change the same thing at once, the later one gets a 409.
 - The screens for the person, the CLI and MCP server for bots, and the work board for coding agents all use the same API and the same Postgres.
 
@@ -155,6 +155,7 @@ Not yet:
 | `crates/engram-cli` | The CLI client that bots call |
 | `crates/engram-mcp` | MCP server: stdio (`engram-mcp`, read tools plus `work_list`, `remember`, `capture`, `set`, `work_add`, `work_post`, `work_claim`, `work_done`, `work_report`) and the optional remote door (`engram-mcp-http`: reads, plus the work board list and writes when configured) |
 | `crates/engram-statuspage` | The screens (a client of the API, no database access) |
+| `crates/engram-ui` | Shared screen parts: fonts, icons, color and size tokens, fields, buttons, list rows. The screens and the separate modules (ledger, PM and so on) use the same crate |
 | `crates/engram-web` | The new screens (separately on 8772); being taken out in favour of the old screens |
 | `crates/engram-share` | The public side of shared note links (`engram-share`), kept apart from the screens with a small dependency tree |
 | `crates/engram-restore` | The daily restore check (`engram-restore-check`); the screens' restore button calls the same library |

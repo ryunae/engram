@@ -10,7 +10,7 @@ mod common;
 
 use common::board::*;
 use common::board3::*;
-use common::{Calls, Fail, escape, inlined, with};
+use common::{Calls, Fail, escape, inlined, split_own, with};
 use engram_testkit::{Value, json};
 
 const NAMES: [&str; 5] = ["engram", "가계 부", "거래처 가", "저장소 가", "저장소 나"];
@@ -666,7 +666,8 @@ fn editor_test_design_tokens() {
     let fs: Vec<String> = ["xs", "s", "m", "l", "xl", "read", "input"].iter().map(|k| format!("var(--fs-{k})")).collect();
     let sizes: Vec<&str> = css_values(&css, "font-size:").into_iter().filter(|s| !fs.iter().any(|f| f == s)).collect();
     // 본문 속 제목(.md h3~h6)만 em 이다. 본문 크기가 자리마다 달라 그 위에 얹는다(1em, 1.3em, 1.15em)
-    assert_eq!(sizes, [".6em", "1.15em", "1.3em", "16px!important", "1em"]);
+    // 탭이 많은 모듈의 탭 줄(.seg.even)은 폰 폭에 맞춰 xs 와 s 사이에서 줄어든다
+    assert_eq!(sizes, [".6em", "1.15em", "1.3em", "16px!important", "1em", "clamp(var(--fs-xs),3.4vw,var(--fs-s))"]);
     let r: Vec<String> = ["xs", "s", "m", "l", "pill"].iter().map(|k| format!("var(--r-{k})")).collect();
     let radii: Vec<&str> = css_values(&css, "border-radius:").into_iter().filter(|s| !r.iter().any(|f| f == s)).collect();
     assert_eq!(radii, ["0", "50%", "inherit"]);
@@ -678,12 +679,10 @@ fn editor_test_design_tokens() {
         &css,
         "button{font:inherit;font-size:var(--fs-s);font-weight:500;min-height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--line-1);border-radius:var(--r-m);",
     );
-    // re.search(r"([^{}]*)\{background:var\(--action\);…\}", css)[1]: 그 규칙 앞 고르개
+    // 주 단추 색을 칠하는 규칙의 고르개. 공용 `button.pri` 하나로 칠하고, 루틴의 저장만 제 규칙(바뀐 때만 칠함)이 있어 따로 적는다
     let rule = "{background:var(--action);border-color:var(--action);color:var(--on-action);font-weight:500}";
-    let before = &css[..css.find(rule).unwrap()];
-    let primary = &before[before.rfind(['{', '}']).map_or(0, |i| i + 1)..];
-    // 주 단추는 공용 `button.pri` 하나로 칠한다. 루틴의 저장만 제 규칙(바뀐 때만 칠함)이 있어 따로 적는다
-    assert_eq!(primary, "form.routine .save,.card.picking .bulk .dest button:first-child,button.pri");
+    let primary: Vec<&str> = css.match_indices(rule).map(|(at, _)| &css[css[..at].rfind(['{', '}']).map_or(0, |i| i + 1)..at]).collect();
+    assert_eq!(primary, ["button.pri", "form.routine .save,.card.picking .bulk .dest button:first-child"]);
 }
 
 /// 지우는 단추는 맨 아래 한 줄에 모은다(2026-11-09). 노트·일정의 「삭제」가 제목 밑에 혼자, 「기록 지우기」「완전 삭제」가
@@ -968,7 +967,7 @@ fn editor_test_phone_tabs_carry_every_link() {
     has(status, format!(r#"<details class="more on"><summary>{}더보기</summary>"#, icon("ellipsis"))); // 지금 페이지가 「더보기」 안이면 「더보기」가 진하다
     has(status, format!(r#"<a href="/status" class="on" aria-current="page">{}시스템</a>"#, nav_icon("/status")));
     let css = page_css();
-    let (wide, phone) = css.split_once("@media (max-width:767px){").unwrap();
+    let (wide, phone) = split_own(&css, "@media (max-width:767px){");
     has(wide, ".tabs{display:none}");
     for rule in [
         "body.board .tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);position:fixed;",

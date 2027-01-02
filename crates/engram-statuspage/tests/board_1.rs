@@ -9,7 +9,7 @@ mod common;
 use std::collections::HashMap;
 
 use common::board::*;
-use common::{Calls, inlined, md_check, with};
+use common::{Calls, inlined, md_check, split_own, with};
 use engram_testkit::time::Dt;
 use engram_testkit::{Tmp, Value, json};
 
@@ -3432,7 +3432,7 @@ fn views_test_phone_css() {
     let w = Web::start(board());
     let body = w.body("/");
     let css = style_of(&body);
-    let (wide, phone) = css.split_once("@media (max-width:767px){").unwrap();
+    let (wide, phone) = split_own(&css, "@media (max-width:767px){");
     for rule in [
         ".tiles{grid-template-columns:repeat(auto-fit,minmax(6.75em,1fr))}",
         ".tile .sub:last-child{display:none}",
@@ -3490,7 +3490,7 @@ fn views_test_phone_search_keeps_nav() {
     let w = Web::start(board());
     let body = w.body("/");
     let css = style_of(&body);
-    let phone = css.split_once("@media (max-width:767px){").unwrap().1;
+    let phone = split_own(&css, "@media (max-width:767px){").1;
     // 폰에서 위 메뉴는 로고만 남고 링크는 아래 탭 막대가 든다(test_phone_tabs_carry_every_link)
     // 묶음 이름 줄도 넓은 화면의 옆 메뉴에만 있다(폰은 「더보기」 안에 든다)
     assert_eq!(

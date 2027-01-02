@@ -1,17 +1,18 @@
 //! 실행 파일에 넣는 글자. 아이콘과 글꼴은 `engram/static` 이 정본이고, 화면 글자는 `assets/` 가 정본이다(여기서 바로 고친다).
+//! 따로 도는 모듈도 쓰는 공용 부품(값, 글꼴, 아이콘, 단추와 입력 칸 같은 모양)은 `engram-ui` 의 것을 그대로 쓴다.
 //! 모듈(engram-core `module.rs`)만 쓰는 글은 `assets/<모듈 이름>/` 에 둔다.
 
 use std::sync::LazyLock;
 
 use sha2::{Digest, Sha256};
 
-pub const TOKENS: &str = include_str!("../../../engram/static/tokens.css");
+pub use engram_ui::{ICON_SPRITE, TOKENS, minify};
+
 pub const CANVAS_CSS: &str = include_str!("../../../engram/static/canvas.css");
 pub const CANVAS_JS: &str = include_str!("../../../engram/static/canvas.js");
 /// 모듈 work 의 개발 보드(/dev)만 싣는 글.
 pub const DEVBOARD_CSS: &str = include_str!("../assets/work/devboard.css");
 pub const DEVBOARD_JS: &str = include_str!("../assets/work/devboard.js");
-pub const ICON_SPRITE: &str = include_str!("../../../engram/static/icons.svg");
 const CSS_TAIL: &str = include_str!("../assets/page.css");
 /// 모듈 agent(/ai)의 규칙. 작아서 따로 내지 않고 page 묶음에 잇는다.
 const AGENT_CSS: &str = include_str!("../assets/agent/ai.css");
@@ -66,22 +67,10 @@ pub const MERMAID_CSP: &str =
 pub const EDITOR: &str = include_str!("../assets/editor.html");
 pub const ICON_HEAD: &str = include_str!("../assets/icon-head.html");
 
-/// `re.sub(r"\n|(?<=\}) ", "", text)`. 앞 글자는 지우기 전의 글자다.
-pub fn minify(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut before = '\0';
-    for c in text.chars() {
-        if !(c == '\n' || (c == ' ' && before == '}')) {
-            out.push(c);
-        }
-        before = c;
-    }
-    out
-}
-
-/// `page.css` 와 `compose.css` 는 규칙마다 한 줄로 적어 두고(고친 줄만 diff 에 나오고 충돌이 규칙 단위로 난다) 내보낼 때 줄바꿈을 뗀다.
+/// 차례는 값, 공용 부품(`engram-ui` 의 ui.css), 이 화면들의 것이다. 뒤의 것이 앞의 것을 이긴다.
+/// CSS 는 규칙마다 한 줄로 적어 두고(고친 줄만 diff 에 나오고 충돌이 규칙 단위로 난다) 내보낼 때 줄바꿈을 뗀다.
 pub static CSS: LazyLock<String> =
-    LazyLock::new(|| minify(TOKENS) + &minify(CSS_TAIL) + &minify(AGENT_CSS) + &minify(COMPOSE_CSS) + &minify(PRINT_CSS));
+    LazyLock::new(|| [TOKENS, engram_ui::CSS, CSS_TAIL, AGENT_CSS, COMPOSE_CSS, PRINT_CSS].map(minify).concat());
 
 /// 해시 주소에 붙이는 내용 해시. SHA-256 앞 16자(64비트)다. 서버가 처음 그 파일을 쓸 때 한 번 센다.
 pub fn tag(text: &str) -> String {
@@ -114,8 +103,8 @@ pub fn sheet_href(name: &str) -> String {
 /// 경로, 파일, Content-Type.
 pub const ICONS: [(&str, &[u8], &str); 12] = [
     ("/favicon.ico", include_bytes!("../../../engram/static/favicon.ico"), "image/x-icon"),
-    ("/pretendard-ks.woff2", include_bytes!("../../../engram/static/pretendard-ks.woff2"), "font/woff2"),
-    ("/pretendard-ext.woff2", include_bytes!("../../../engram/static/pretendard-ext.woff2"), "font/woff2"),
+    ("/pretendard-ks.woff2", engram_ui::FONTS[0].1, engram_ui::FONT_TYPE),
+    ("/pretendard-ext.woff2", engram_ui::FONTS[1].1, engram_ui::FONT_TYPE),
     ("/nanum-myeongjo.woff2", include_bytes!("../../../engram/static/nanum-myeongjo.woff2"), "font/woff2"),
     ("/favicon-16.png", include_bytes!("../../../engram/static/favicon-16.png"), "image/png"),
     ("/favicon-32.png", include_bytes!("../../../engram/static/favicon-32.png"), "image/png"),

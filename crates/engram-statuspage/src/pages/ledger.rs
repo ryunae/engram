@@ -192,10 +192,6 @@ fn picks_json(accounts: &Value, entities: &Value) -> R<String> {
     Ok(e(&json::dumps(&Value::dict([("accounts", Value::List(acc)), ("entities", Value::List(ent))]), false, false)))
 }
 
-fn option(value: &str, text: &str, on: bool, attrs: &str) -> String {
-    format!(r#"<option value="{}"{}{attrs}>{}</option>"#, e(value), if on { " selected" } else { "" }, e(text))
-}
-
 /// 계정 고르기 칸. `types` 의 종류만, 종류마다 묶는다.
 fn account_select(name: &str, accounts: &Value, types: &[&str], label: &str) -> R<String> {
     let mut groups = String::new();

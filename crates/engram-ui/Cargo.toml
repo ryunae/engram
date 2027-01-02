@@ -1,0 +1,9 @@
+[package]
+name = "engram-ui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 공용 화면 부품: 토큰(색, 글자, 간격, 크기), 글꼴, 아이콘, 부품 CSS 와 그리는 함수. 옛 화면(engram-statuspage)과 따로 도는 모듈(가계부, PM 같은 것)이 같은 것을 쓴다.
+# 모듈은 다른 저장소에서 git 의존성으로 가져간다. 그래서 바깥 크레이트를 쓰지 않는다(표준 라이브러리만).
+[dependencies]
