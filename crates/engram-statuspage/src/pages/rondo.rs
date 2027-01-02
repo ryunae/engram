@@ -4,7 +4,7 @@
 //! 칩은 예외에만 단다(나를 기다림). 받은 글자(제목, 상태, 저장소)는 글자로만 그린다.
 //!
 //! 같은 줄 모양으로 할 일 화면에 「AI가 끝낸 일」([`rondo_lines_card`], `GET /rondo/lines`, 최근 7일)을 붙이고, 봇이 한 일 화면에
-//! 「론도 연결」 켜고 끄기([`rondo_door`], `GET /rondo`, 동작 door)와 그 아래 접은 「론도가 읽는 기억」(`GET /rondo/memories`)을 둔다.
+//! 「오케스트레이터 연결」 켜고 끄기([`rondo_door`], `GET /rondo`, 동작 door)와 그 아래 접은 「오케스트레이터가 읽는 기억」(`GET /rondo/memories`)을 둔다.
 //! 같은 모양의 「PM 연결」([`pm_door`], `GET /pm`, 동작 pm_door)과 대시보드의 「확정할 점검」 칩([`pm_chip`], `GET /pm/waiting`)도 여기서 그린다.
 
 use super::*;
@@ -15,7 +15,7 @@ pub const DONE_MOST: usize = 5;
 const LIST: usize = 30;
 /// 론도 일의 단계 수(board.read.v1 의 step 1~7).
 const STEPS: i64 = 7;
-/// 「론도가 읽는 기억」 접기에 보이는 줄 수(새것부터). 나머지는 수만 적는다.
+/// 「오케스트레이터가 읽는 기억」 접기에 보이는 줄 수(새것부터). 나머지는 수만 적는다.
 const MEMS: usize = 50;
 
 /// 받은 주소를 링크로 쓸 수 있는가. API 가 작업실 주소 안의 것만, PR 은 GitHub 모양만 남기지만 여기서도 https 만 쓴다.
@@ -143,7 +143,7 @@ pub fn rondo_card(b: &Value, today: Date) -> R<String> {
     let o = Opt { href: room.as_deref(), link: Some("작업실 >"), ..Opt::default() };
     if !matches!(get(b, "on")?, Value::Bool(true)) {
         let o = Opt { href: Some(DOOR_HREF), link: Some("켜기 >"), ..Opt::default() };
-        return Ok(card_opt("rondo", "AI 작업", "", r#"<p class="m">론도 연결이 꺼져 있어요</p>"#, o));
+        return Ok(card_opt("rondo", "AI 작업", "", r#"<p class="m">오케스트레이터 연결이 꺼져 있어요</p>"#, o));
     }
     let note = board_note(b, today)?.map_or(String::new(), |n| format!(r#"<p class="m" role="status">{}</p>"#, e(&n)));
     let jobs = match get(b, "answer")? {
@@ -177,7 +177,7 @@ pub fn rondo_card(b: &Value, today: Date) -> R<String> {
     Ok(card_opt("rondo", "AI 작업", live.len(), &body, o))
 }
 
-/// 봇이 한 일 화면의 「론도 연결」 카드 자리.
+/// 봇이 한 일 화면의 「오케스트레이터 연결」 카드 자리.
 pub const DOOR_HREF: &str = "/bots#rondo-door";
 
 /// 할 일 화면의 「AI가 끝낸 일」. `v` 는 `/rondo/lines?limit=20&fresh=1` 이다. 못 읽었거나(null) 연결이 꺼졌거나 줄이 없으면
@@ -199,7 +199,7 @@ pub fn rondo_lines_card(v: &Value, today: Date) -> R<String> {
     Ok(card_opt("rondo", "AI가 끝낸 일", total, &(lrows(&rows) + &tail), Opt { anchor: "rondo-lines", ..Opt::default() }))
 }
 
-/// 봇이 한 일 화면의 「론도 연결」. `st` 는 `GET /rondo`(못 읽었으면 null, 카드가 없다). 줄 하나에 지금 상태, 마지막으로 읽은 때,
+/// 봇이 한 일 화면의 「오케스트레이터 연결」. `st` 는 `GET /rondo`(못 읽었으면 null, 카드가 없다). 줄 하나에 지금 상태, 마지막으로 읽은 때,
 /// 오른쪽 끝 켜고 끄기 단추(공용 부품 `button.sw`)가 있다. 론도 토큰이 없으면 켜도 읽지 못하니 칩을 단다.
 /// `mems` 는 `GET /rondo/memories`(론도 토큰의 `/memories` 와 같은 목록, 꺼져 있어도 무엇이 갈지 보인다)이고 기억이 있으면
 /// 줄 아래 접기([`rondo_mems`])에 수와 목록을 둔다. 못 읽었거나 없으면 접기 없이 줄에 수만 적는다.
@@ -210,10 +210,10 @@ pub fn rondo_door(st: &Value, mems: &Value, today: Date) -> R<String> {
     let fold = rondo_mems(mems)?;
     let mut meta = Vec::new();
     if fold.is_empty() {
-        meta.push(format!("론도가 읽는 기억 {}개", int_get(st, "marked", 0)?));
+        meta.push(format!("오케스트레이터가 읽는 기억 {}개", int_get(st, "marked", 0)?));
     }
     meta.extend(when(get(st, "last_read")?, today).map(|t| format!("마지막으로 읽음 {t}")));
-    door_card(st, "rondo", "론도 연결", &meta, &fold)
+    door_card(st, "rondo", "오케스트레이터 연결", &meta, &fold)
 }
 
 /// 대시보드 맨 위 줄의 「확정할 점검 N」. `v` 는 `GET /pm/waiting`. 누르면 PM 의 점검 목록으로 간다(PM 화면 주소가 설정에 없으면 글자만).
@@ -265,7 +265,7 @@ fn door_card(st: &Value, name: &str, title: &str, meta: &[String], fold: &str) -
     Ok(card_opt(name, title, "", &body, Opt { anchor: &format!("{name}-door"), ..Opt::default() }))
 }
 
-/// 「론도가 읽는 기억」 접기. `m` 은 `GET /rondo/memories`(`{total, items: [{id, title, tags}]}`, 새것부터)이다.
+/// 「오케스트레이터가 읽는 기억」 접기. `m` 은 `GET /rondo/memories`(`{total, items: [{id, title, tags}]}`, 새것부터)이다.
 /// 줄은 그 기억으로 가는 링크이고 아래 줄에 태그(늘 붙는 론도, 지식은 빼고 셋까지)가 있다. 못 읽었거나(null) 기억이 없으면 빈 글이다.
 fn rondo_mems(m: &Value) -> R<String> {
     if !truthy(m) {
@@ -302,7 +302,7 @@ fn rondo_mems(m: &Value) -> R<String> {
     let total = usize::try_from(int_get(m, "total", 0)?).unwrap_or(0).max(all.len()).max(rows.len());
     let more = total - rows.len();
     let tail = if more > 0 { format!(r#"<p class="m">외 {more}개</p>"#) } else { String::new() };
-    Ok(format!(r#"<details id="rondo-mems"><summary>론도가 읽는 기억 {total}</summary>{}{tail}</details>"#, lrows(&rows)))
+    Ok(format!(r#"<details id="rondo-mems"><summary>오케스트레이터가 읽는 기억 {total}</summary>{}{tail}</details>"#, lrows(&rows)))
 }
 
 #[cfg(test)]
@@ -332,7 +332,7 @@ mod tests {
     fn missing_or_off() {
         assert_eq!(rondo_card(&Value::Null, day()).unwrap(), "");
         let off = rondo_card(&board(r#"{"on": false, "ready": true, "answer": null}"#), day()).unwrap();
-        assert!(off.contains("론도 연결이 꺼져 있어요") && !off.contains("lrows"), "{off}");
+        assert!(off.contains("오케스트레이터 연결이 꺼져 있어요") && !off.contains("lrows"), "{off}");
         assert!(off.contains(r#"href="/bots#rondo-door""#) && off.contains("켜기"), "꺼졌으면 켜는 자리로 간다 {off}");
     }
 
@@ -448,7 +448,7 @@ mod tests {
         )
         .unwrap();
         assert!(on.contains(r#"id="rondo-door""#) && on.contains(">켜짐<") && on.contains(r#"role="switch" aria-checked="true""#), "{on}");
-        assert!(on.contains("론도가 읽는 기억 12개 | 마지막으로 읽음 10:05") && !on.contains("토큰 없음"), "{on}");
+        assert!(on.contains("오케스트레이터가 읽는 기억 12개 | 마지막으로 읽음 10:05") && !on.contains("토큰 없음"), "{on}");
         assert!(!on.contains("rondo-mems"), "{on}");
         let off = rondo_door(&board(r#"{"on": false, "marked": 0, "tokens": [], "last_read": null}"#), &Value::Null, day()).unwrap();
         assert!(off.contains(">꺼짐") && off.contains(r#"aria-checked="false""#) && off.contains("토큰 없음"), "{off}");
@@ -459,7 +459,7 @@ mod tests {
             day(),
         )
         .unwrap();
-        assert!(none.contains("론도가 읽는 기억 0개") && !none.contains("<details"), "기억이 없으면 접기 없이 수만 {none}");
+        assert!(none.contains("오케스트레이터가 읽는 기억 0개") && !none.contains("<details"), "기억이 없으면 접기 없이 수만 {none}");
     }
 
     /// 론도가 읽는 기억: 줄 아래 접기에 수와 목록. 줄은 그 기억으로 가고, 태그는 론도·지식을 빼고 셋까지, 받은 글자는 글자로만.
@@ -474,8 +474,8 @@ mod tests {
               {"id": 7, "title": "커밋은 noreply 로", "tags": ["론도", "지식", "깃"]}]}"#,
         );
         let html = rondo_door(&st, &mems, day()).unwrap();
-        assert!(html.contains(r#"<details id="rondo-mems"><summary>론도가 읽는 기억 3</summary>"#), "{html}");
-        assert!(!html.contains("론도가 읽는 기억 3개"), "접기가 있으면 줄에 수를 다시 적지 않는다 {html}");
+        assert!(html.contains(r#"<details id="rondo-mems"><summary>오케스트레이터가 읽는 기억 3</summary>"#), "{html}");
+        assert!(!html.contains("오케스트레이터가 읽는 기억 3개"), "접기가 있으면 줄에 수를 다시 적지 않는다 {html}");
         assert!(html.contains(">꺼짐<") && html.contains("<small></small>"), "아래 줄 자리는 남긴다(실패 글 자리) {html}");
         let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} 없음: {html}"));
         assert!(at("rondo-door") < at("rondo-mems") && at("/item/41") < at("/item/40") && at("/item/40") < at("/item/7"), "{html}");
@@ -490,6 +490,9 @@ mod tests {
         let many = board(&format!(r#"{{"total": 55, "items": [{}]}}"#, many.join(",")));
         let html = rondo_door(&st, &many, day()).unwrap();
         assert_eq!(html.matches(r#"data-move="mem:"#).count(), MEMS, "{html}");
-        assert!(html.contains("론도가 읽는 기억 55</summary>") && html.contains("외 5개") && !html.contains("/item/5\""), "{html}");
+        assert!(
+            html.contains("오케스트레이터가 읽는 기억 55</summary>") && html.contains("외 5개") && !html.contains("/item/5\""),
+            "{html}"
+        );
     }
 }

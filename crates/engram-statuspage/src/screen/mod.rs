@@ -2009,7 +2009,7 @@ fn owner_read(path: &str) -> bool {
 }
 
 /// 이 화면이 주인 기기인지 물어야 하는지. 예약 작업과 장부, 그리고 주인 범위를 읽는 화면이다: 오늘 대시보드(모듈 카드 「AI 작업」과
-/// 받은 줄 칩), 할 일(「AI가 끝낸 일」), 봇이 한 일(「론도 연결」), 리베레토 연결(`/libretto` 와 그 아래).
+/// 받은 줄 칩), 할 일(「AI가 끝낸 일」), 봇이 한 일(「오케스트레이터 연결」), 리베레토 연결(`/libretto` 와 그 아래).
 /// 기기를 묻는 데 whois 가 드니 다른 화면에서는 묻지 않는다.
 pub fn asks_owner(path: &str) -> bool {
     let under = |head: &str| path == head || path.strip_prefix(head).is_some_and(|r| r.starts_with('/'));
