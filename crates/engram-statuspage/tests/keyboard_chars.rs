@@ -3,6 +3,7 @@
 //! 주석 밖 글에서 한글과 ASCII 가 아닌 글자를 찾는다.
 //! 걸리면: 칸을 나누는 가운뎃점은 세로줄( | ), 낱말을 잇는 가운뎃점은 쉼표나 /, 낫표는 ', 말줄임표는 ..., 화살표는 -> 나 >, 줄표는 - 나 ~ 로 쓴다.
 //! 그런 글자를 입력으로 받아 읽어야 하는 코드는 `'\u{b7}'` 처럼 적는다. 주석은 보지 않는다.
+//! 바깥 모듈은 프로젝트 이름이 아니라 하는 일로 적는다(2027-01-02 주인 결정): 리베레토는 「블로그」, 론도는 「오케스트레이터」.
 
 use std::path::{Path, PathBuf};
 
@@ -163,4 +164,27 @@ fn comments_are_skipped_and_strings_are_read() {
     let js = "const r=/[\"']/;\n// \u{b7}\nconst t=`a\u{203a}`,u='http://x';// \u{2192}\n";
     assert_eq!(code_only(js, "js").chars().filter(|c| !typed(*c)).collect::<String>(), "\u{203a}");
     assert_eq!(code_only("a{content:\"\u{b7}\"}/* \u{b7} */", "css").matches('\u{b7}').count(), 1);
+}
+
+/// 옛 화면의 글에 바깥 모듈의 프로젝트 이름이 나오지 않는다. 기억에 다는 태그 `론도`는 DB 값이라 그 글자 하나만 적힌 자리는 둔다.
+#[test]
+fn screen_text_names_modules_by_their_work() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut list = Vec::new();
+    for dir in ["src", "assets"] {
+        files(&root.join(dir), &mut list);
+    }
+    let mut found = Vec::new();
+    for p in list {
+        let ext = p.extension().unwrap().to_str().unwrap().to_owned();
+        let text = std::fs::read_to_string(&p).unwrap();
+        for (n, line) in code_only(&text, &ext).lines().enumerate() {
+            let line = line.replace("\"론도\"", "");
+            if ["론도", "리베레토"].iter().any(|x| line.contains(x)) {
+                found.push(format!("{}:{} {}", p.display(), n + 1, line.trim()));
+            }
+        }
+    }
+    found.sort();
+    assert!(found.is_empty(), "프로젝트 이름이 화면 글에 있음(블로그, 오케스트레이터로 적는다):\n{}", found.join("\n"));
 }

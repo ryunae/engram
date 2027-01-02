@@ -109,7 +109,7 @@ fn libretto_pages_fit_every_width() {
             if k == "note" {
                 p.wait_shown("#rail .libside");
                 let got = p.eval(r#"({slot: !!document.querySelector('section.libside[hidden]'), send: document.querySelector('.libside a.btn')?.getAttribute('href')})"#);
-                a.eq(got, json!({"slot": false, "send": "/libretto/send/42"}), format!("{} 노트: 리베레토 칸을 채움", at.0));
+                a.eq(got, json!({"slot": false, "send": "/libretto/send/42"}), format!("{} 노트: 블로그 칸을 채움", at.0));
             }
             shot(&mut p, &format!("after-{}", name(k)), at);
             a.eq(p.eval(LOOK)["bad"].clone(), json!([]), format!("{} {path}: 넘침, 누르는 높이, 주 단추", at.0));
@@ -148,7 +148,7 @@ fn libretto_buttons_send_and_show_the_answer() {
     p.wait_for("location.search === '?did=lib_off' && !!document.querySelector('main .said.note')");
     a.eq(
         p.eval("document.querySelector('main .said.note').textContent"),
-        json!("리베레토 연결을 껐어요. 기다리던 보내기도 멈췄어요."),
+        json!("블로그 연결을 껐어요. 기다리던 보내기도 멈췄어요."),
         "끈 알림",
     );
     // 보내기: 확인한 뒤 글이 바뀌었으면 단추 줄 아래에 까닭을 적고 단추를 다시 쓸 수 있게 한다
@@ -174,5 +174,5 @@ fn libretto_buttons_send_and_show_the_answer() {
         ],
         "보낸 동작",
     );
-    a.check(&mut c, "리베레토 단추가 보내고 답을 보인다");
+    a.check(&mut c, "블로그 단추가 보내고 답을 보인다");
 }

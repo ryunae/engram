@@ -12,7 +12,7 @@ use engram_testkit::{Value, json};
 /// 메뉴에서 리베레토가 지금 화면이다(아래 화면에서도).
 #[track_caller]
 fn nav_on(body: &str) {
-    has(body, format!(r#"<a href="/libretto" class="on" aria-current="page">{}리베레토</a>"#, icon("send")));
+    has(body, format!(r#"<a href="/libretto" class="on" aria-current="page">{}블로그</a>"#, icon("send")));
 }
 
 #[test]
@@ -24,7 +24,7 @@ fn libretto_home_shows_the_switch_and_what_needs_a_hand() {
     assert_eq!(code, 200, "{body}");
     nav_on(&body);
     let main = main_of(&body);
-    has(&main, r#"<div class="head"><h1>리베레토</h1></div>"#);
+    has(&main, r#"<div class="head"><h1>블로그</h1></div>"#);
     has(&main, r#"<button type="button" data-lib="switch" data-on="false">연결 끄기</button>"#);
     in_order(&main, &["확인할 글 <span", "공개한 글 <span"]);
     // 보낸 글이 모두 리베레토 글 목록에 있으면 「보낸 글」 구역은 없다(나온 글에 있다)
@@ -71,7 +71,7 @@ fn libretto_is_only_on_the_owner_device() {
     let w = Web::start(routes());
     let (code, body) = w.get_on("/libretto", false);
     assert_eq!(code, 403);
-    has(main_of(&body), "리베레토 연결은 소유자 기기에서만 열려요.");
+    has(main_of(&body), "블로그 연결은 소유자 기기에서만 열려요.");
     let (code, body) = w.get_on("/libretto/send/42", false);
     assert_eq!(code, 403, "{body}");
     assert!(!w.seen().iter().any(|s| s.starts_with("/libretto")), "주인이 아니면 API 를 부르지 않는다: {:?}", w.seen());
@@ -88,7 +88,7 @@ fn libretto_without_the_owner_token_says_so() {
     let w = Web::start(routes().fail("/libretto", 401, json!({"error": "token_required"})));
     let (code, body) = w.get("/libretto");
     assert_eq!(code, 403);
-    has(main_of(&body), "리베레토 연결을 읽으려면 소유자 토큰이 필요해요.");
+    has(main_of(&body), "블로그 연결을 읽으려면 소유자 토큰이 필요해요.");
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn libretto_check_and_sent_pages() {
     has(&body, "<title>보낼 글 확인 - Engram</title>");
     nav_on(&body);
     let main = main_of(&body);
-    has(&main, r#"<a href="/libretto">리베레토</a><span class="m">&gt;</span><a href="/item/42">보낼 노트</a>"#);
+    has(&main, r#"<a href="/libretto">블로그</a><span class="m">&gt;</span><a href="/item/42">보낼 노트</a>"#);
     has(&main, format!(r#"data-lib="send" data-item="42" data-version="4" data-print="{PRINT}">"#));
     hasnt(&main, "data-lib=\"skip\"");
     // 고친 글: 달라진 곳과 「이번에는 보내지 않기」. 보낸 뒤 글의 상태(공개)를 보고 리베레토에서 일어날 일을 말한다
@@ -117,7 +117,7 @@ fn libretto_check_and_sent_pages() {
     has(&main, r#"<span class="hpill stop">멈춤</span>"#);
     has(&main, r#"<button type="button" class="pri" data-lib="again" data-id="9">다시 보내기</button>"#);
     has(&main, r#"<button type="button" data-lib="cancel" data-id="9">보내기 취소</button>"#);
-    has(&main, "리베레토가 토큰을 받지 않았어요.");
+    has(&main, "블로그가 토큰을 받지 않았어요.");
     let main = w.main("/libretto/sends/7");
     has(&main, "<h1>보낸 글</h1>");
     has(&main, r#"<a href="/libretto/send/43">달라진 곳 보기</a>"#);
@@ -143,7 +143,7 @@ fn note_pages_hold_a_slot_for_the_libretto_box() {
     assert_eq!(code, 200);
     let side: Value = serde_json::from_str(&side).unwrap();
     let html = side["html"].as_str().unwrap();
-    has(html, r#"<section class="card libside" aria-label="리베레토"><h2>리베레토</h2>"#);
+    has(html, r#"<section class="card libside" aria-label="블로그"><h2>블로그</h2>"#);
     has(html, r#"<a class="btn" href="/libretto/send/42">"#);
     assert_eq!(w.get("/libretto/side?item=x").0, 400);
     // 다른 화면에는 싣지 않는다

@@ -16,8 +16,8 @@ main>a.alarm{view-transition-name:alarm}
 @media (prefers-reduced-motion:no-preference){
 .turn main>details.ntree{view-transition-name:side-tree}
 .turn main>aside.nlist{view-transition-name:side-list}
-.turn aside.npane{view-transition-name:pane}
-.turn:has(aside.npane) main{view-transition-name:none}
+.turn :is(aside.npane,.calv>.evdays){view-transition-name:pane}
+.turn:is(:has(aside.npane),:has(.calv)) main{view-transition-name:none}
 }
 ::view-transition-group(side-tree),::view-transition-new(side-tree),::view-transition-group(side-list),::view-transition-new(side-list),::view-transition-group(pane){animation:none}
 ::view-transition-old(side-tree),::view-transition-old(side-list){display:none}
