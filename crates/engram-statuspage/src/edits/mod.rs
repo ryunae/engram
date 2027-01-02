@@ -366,7 +366,7 @@ pub static OPS: &[Op] = &[
     Op { name: "attach", needs: &["from", "to"], call: attach, answer: link_answer, ..BASE },
     Op { name: "dep", needs: &["from", "to"], call: dep_link, answer: link_answer, ..BASE },
     Op { name: "unlock", needs: &["id"], fixed: &[("force", Lit::True)], call: unlock, answer: plain_answer, ..BASE },
-    // 봇이 한 일 화면 「론도 연결」, 「PM 연결」의 켜고 끄기(POST /rondo/switch, /pm/switch, 주인만). 설정에서 그 연결을 뺐으면 API 가 404 no_route 다
+    // 봇이 한 일 화면 「오케스트레이터 연결」, 「PM 연결」의 켜고 끄기(POST /rondo/switch, /pm/switch, 주인만). 설정에서 그 연결을 뺐으면 API 가 404 no_route 다
     Op { name: "door", needs: &["on"], call: door, answer: plain_answer, ..BASE },
     Op { name: "pm_door", needs: &["on"], call: pm_door, answer: plain_answer, ..BASE },
     // 봇 묶음 화면의 「묶음 되돌리기」(POST /sets/revert). 주인 이름표라 아무 묶음이나 되돌린다. 7일이 지났거나 이미 되돌렸으면 API 가 409 다.

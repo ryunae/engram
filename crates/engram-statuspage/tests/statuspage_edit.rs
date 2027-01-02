@@ -1473,7 +1473,7 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
         (&dep, &kinds, &held, &freed, &after),
     );
 
-    // 봇이 한 일 화면 「론도 연결」: 연결 API 는 owner 범위라 화면이 소유자 토큰 파일(token_dir/<owner_actor>)을 싣는다
+    // 봇이 한 일 화면 「오케스트레이터 연결」: 연결 API 는 owner 범위라 화면이 소유자 토큰 파일(token_dir/<owner_actor>)을 싣는다
     let raw = format!("egt_{}", "4d".repeat(32));
     let sha: String = Sha256::digest(raw.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     w.admin(&format!("select auth.token_new('user', array['owner']::text[], 30, '시험', '{sha}', 'user')"));
@@ -1500,14 +1500,14 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
     let bad_on = edit(local, json!({"op": "door", "on": "yes"}));
     let card = |p: &str, on: bool| p.contains(r#"id="rondo-door""#) && p.contains(&format!(r#"role="switch" aria-checked="{on}""#));
     let mems = |p: &str| {
-        p.contains(r#"<details id="rondo-mems"><summary>론도가 읽는 기억 1</summary>"#)
+        p.contains(r#"<details id="rondo-mems"><summary>오케스트레이터가 읽는 기억 1</summary>"#)
             && p.contains(&format!(r#"href="/item/{shown}""#))
             && p.contains("론도에 줄 기억")
             && !p.contains("론도 민감 기억")
     };
     ck(
         c,
-        "E39b door 는 론도 연결을 켜고 끄고(봇이 한 일 화면 카드가 따라 바뀐다), on 이 참이나 거짓이 아니면 400. 론도가 읽는 기억은 꺼져도 보이고 민감 태그는 빠진다",
+        "E39b door 는 오케스트레이터 연결을 켜고 끄고(봇이 한 일 화면 카드가 따라 바뀐다), on 이 참이나 거짓이 아니면 400. 오케스트레이터가 읽는 기억은 꺼져도 보이고 민감 태그는 빠진다",
         opened == (200, json!({"ok": true}))
             && was_on == "true"
             && card(&page_on, true)
@@ -1529,7 +1529,7 @@ fn other_ops(c: &mut Checks, w: &World, today: &str) {
     let shut = edit(local, json!({"op": "pm_door", "on": false}));
     ck(
         c,
-        "E39d pm_door 는 PM 연결을 켜고 끄고(봇이 한 일 화면 카드가 따라 바뀐다), 론도 연결은 그대로다",
+        "E39d pm_door 는 PM 연결을 켜고 끄고(봇이 한 일 화면 카드가 따라 바뀐다), 오케스트레이터 연결은 그대로다",
         card(&first, false)
             && opened == (200, json!({"ok": true}))
             && was_on == "true"
